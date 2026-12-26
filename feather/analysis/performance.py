@@ -6,7 +6,9 @@ Every glide here is a trim by `asb.Trim`, with `asb.AeroBuildup(model_size="medi
 `feather.design`, at sea level (ISA), unpowered, with the drag of the stopped propeller and the pod
 (`feather.design.parasite_drag_area`) as a negative thrust. Straight glides are
 trimmed by the ruddervators as elevators; banked glides by elevator and rudder together, with the
-sideslip as an extra unknown.
+sideslip as an extra unknown. As in `feather.design`, the wing is bent by its 1 g load and twisted as
+each glide twists it (`feather.design.elastic_twist`), except in `stall`, at speeds where the twist is
+small.
 
 Run as `python -m feather.analysis.performance [design.json ...]` to write the figures and a summary
 under build/performance/, for the 2023 design and the designs given.
@@ -22,6 +24,7 @@ import aerosandbox.numpy as np
 
 from feather import design as dsn_module
 from feather import hardware as hw
+from feather import structure
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN_2023 = ROOT / "designs" / "design_2023.json"
@@ -43,15 +46,17 @@ def _design(params):
     return params if isinstance(params, dsn_module.Design) else dsn_module.make_design(params)
 
 
-def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
-    n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
-    opti = asb.Opti()
-    gamma = opti.variable(
-        init_guess=np.full(n, -4.0) if n > 1 else -4.0, lower_bound=-45, upper_bound=0
-    )
+def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma) -> asb.Trim:
+    """An `asb.Trim` in `opti`, at one airspeed, of `design` with its wing as it deforms there: the angle of
+    attack is an unknown of its own, from which the twist follows, and equals the trim's."""
+    wing_structure = structure.wing(design.params)
+    weight = mass_props.mass * hw.g
+    alpha = opti.variable(init_guess=3.0, lower_bound=-20, upper_bound=30)
+    load_factor = 1 / np.cosd(bank_angle)
+    twist = dsn_module.elastic_twist(design, wing_structure, speed, alpha, load_factor, weight=weight)
     trim = asb.Trim(
-        airplane=design.airplane,
-        op_point=asb.OperatingPoint(velocity=speeds),
+        airplane=dsn_module.deformed_airplane(design, twist, dsn_module.bend(wing_structure, weight)),
+        op_point=asb.OperatingPoint(velocity=speed),
         mass_props=mass_props,
         controls=list(controls),
         bank_angle=bank_angle,
@@ -59,6 +64,16 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
         analysis=analysis,
         opti=opti,
     )
+    opti.subject_to(trim.op_point.alpha == alpha)
+    return trim
+
+
+def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
+    """One glide, at one airspeed, as a small `asb.Opti` problem."""
+    n = 1
+    opti = asb.Opti()
+    gamma = opti.variable(init_guess=-4.0, lower_bound=-45, upper_bound=0)
+    trim = _flexible_trim(opti, design, speeds, mass_props, controls, bank_angle, gamma)
     drag_area = dsn_module.parasite_drag_area(design.params)
     opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
     sol = opti.solve(verbose=False, max_iter=500)
@@ -78,13 +93,19 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
 
 
 def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
+    """
+    The glides, by fixed-point iteration on the flight path angle, gamma = -asin(D / W), and on the
+    wing's twist, from each trim's angle of attack: all at once first on the undeformed wing, then
+    each on its own deformed one (AeroSandbox's analyses take one geometry at a time).
+    """
     weight = mass_props.mass * hw.g
     drag_area = dsn_module.parasite_drag_area(design.params)
     n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
     gamma = np.full(n, -4.0) if n > 1 else -4.0
+    airplane = design.airplane
     for _ in range(10):
         trim = asb.Trim(
-            airplane=design.airplane,
+            airplane=airplane,
             op_point=asb.OperatingPoint(velocity=speeds),
             mass_props=mass_props,
             controls=list(controls),
@@ -97,6 +118,50 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
         if np.max(np.abs(new_gamma - gamma)) < 1e-3:  # [deg]
             break
         gamma = new_gamma
+    if n > 1:
+        def item(x, i):
+            return np.ravel(x)[i] if np.length(x) > 1 else x
+
+        def mass_item(i):
+            if len(mass_props) == 1:
+                return mass_props
+            return asb.MassProperties(**{k: item(v, i) for k, v in mass_props.__dict__.items()})
+
+        points = [
+            _deformed_glide(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i), item(gamma, i), item(trim.op_point.alpha, i))
+            for i in range(n)
+        ]
+        return {k: np.array([float(np.ravel(point[k])[0]) for point in points]) for k in points[0]}
+    return _deformed_glide(design, speeds, controls, bank_angle, mass_props, gamma, trim.op_point.alpha)
+
+
+def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alpha) -> dict:
+    """One glide on the deformed wing, iterated from the flight path angle and angle of attack [deg]
+    of the undeformed one."""
+    weight = mass_props.mass * hw.g
+    drag_area = dsn_module.parasite_drag_area(design.params)
+    wing_structure = structure.wing(design.params)
+    deflection = dsn_module.bend(wing_structure, weight)
+    for _ in range(10):
+        twist = dsn_module.elastic_twist(design, wing_structure, speed, alpha, 1 / np.cosd(bank_angle), weight=weight)
+        trim = asb.Trim(
+            airplane=dsn_module.deformed_airplane(design, twist, deflection),
+            op_point=asb.OperatingPoint(velocity=speed),
+            mass_props=mass_props,
+            controls=list(controls),
+            bank_angle=bank_angle,
+            flight_path_angle=gamma,
+            analysis=analysis,
+        )
+        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area
+        new_gamma = -np.degrees(np.arcsin(drag / weight))
+        new_alpha = trim.op_point.alpha
+        converged = abs(new_gamma - gamma) < 1e-3 and abs(new_alpha - alpha) < 1e-3  # [deg]
+        gamma, alpha = new_gamma, new_alpha
+        if converged:
+            break
+    speeds = speed
+    n = 1
     return dict(
         speed=np.broadcast_to(speeds, (n,)) if n > 1 else speeds,
         gamma=gamma,
@@ -223,15 +288,7 @@ def optimum(params, kind="min_sink", alpha_max=None) -> dict:
     opti = asb.Opti()
     speed = opti.variable(init_guess=3.5, lower_bound=0.5, upper_bound=30)
     gamma = opti.variable(init_guess=-4.0, lower_bound=-45, upper_bound=0)
-    trim = asb.Trim(
-        airplane=design.airplane,
-        op_point=asb.OperatingPoint(velocity=speed),
-        mass_props=design.mass_props_TOGW,
-        controls=["Elevator"],
-        flight_path_angle=gamma,
-        analysis=analysis,
-        opti=opti,
-    )
+    trim = _flexible_trim(opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma)
     drag_area = dsn_module.parasite_drag_area(design.params)
     opti.subject_to(
         [

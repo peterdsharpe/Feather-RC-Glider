@@ -109,6 +109,43 @@ def make_design(params: dict, wing_structure: dict = None) -> Design:
     )
 
 
+##### The wing's shape in flight (feather.structure)
+
+
+def bend(wing_structure: dict, weight):
+    """The wing's deflection at its stations [m] at 1 g, for an airplane of weight `weight` [N]."""
+    mass, _ = structure.mass_per_length(wing_structure)
+    load = structure.lift_per_length(wing_structure, weight) - hw.g * mass
+    return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load))
+
+
+def elastic_twist(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None):
+    """
+    The wing's twist at its stations [deg] at this airspeed [m/s], angle of attack [deg] and load factor:
+    its sections' pitching moment from NeuralFoil (at the angle of attack less the induced angle, at the
+    mean chord's Reynolds number), with their lift and weight (`structure.twist`), for an airplane of
+    `weight` [N] (default: the design's).
+    """
+    wing_area = design.wing.area()
+    aspect_ratio = design.wing.aspect_ratio()
+    weight = design.mass_props_TOGW.mass * hw.g if weight is None else weight
+    q = 0.5 * structure.RHO * velocity**2
+    CL = load_factor * weight / (q * wing_area)
+    Cm = geo.make_wing_airfoil(design.params).get_aero_from_neuralfoil(
+        alpha=alpha - 180 / np.pi * CL / (np.pi * aspect_ratio),
+        Re=asb.OperatingPoint(velocity=velocity).reynolds(design.wing.mean_aerodynamic_chord()),
+        model_size=model_size,
+    )["CM"]
+    return structure.twist(wing_structure, q, Cm, load_factor * weight, load_factor)
+
+
+def deformed_airplane(design: "Design", twist, deflection) -> asb.Airplane:
+    """`design`'s airplane, its wing twisted [deg] and bent [m] at its stations."""
+    shaped = copy.copy(design.airplane)
+    shaped.wings = [geo.make_wing(design.params, twist=twist, deflection=deflection), *design.airplane.wings[1:]]
+    return shaped
+
+
 def save_params(params: dict, path: Path) -> None:
     def to_json(v):
         if isinstance(v, (bool, str)):
@@ -264,7 +301,6 @@ def _problem(
 
     wing_structure = structure.wing(p)
     design = make_design(p, wing_structure)
-    airplane = design.airplane
     mass_props = design.mass_props_TOGW
     analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
     airfoil = geo.make_wing_airfoil(p)
@@ -286,17 +322,7 @@ def _problem(
         opti.subject_to(unknown / scale == expression / scale)
         return unknown
 
-    structure_mass, _ = structure.mass_per_length(wing_structure)
-    deflection = lifted(
-        structure.deflection(
-            wing_structure,
-            structure.bending_moment(
-                wing_structure, structure.lift_per_length(wing_structure, weight) - hw.g * structure_mass
-            ),
-        ),
-        np.ravel(g.get("deflection", np.zeros(n_stations))),
-        1e-2,
-    )
+    deflection = lifted(bend(wing_structure, weight), np.ravel(g.get("deflection", np.zeros(n_stations))), 1e-2)
     ratios = np.array(settings.speed_ratios)
     envelope_init_twists = (
         np.reshape(g["envelope_twists"], (len(ratios), n_stations)) if "envelope_twists" in g else [None] * len(ratios)
@@ -305,21 +331,12 @@ def _problem(
     def flexed(velocity, alpha, load_factor, init_twist=None):
         """The airplane with its wing as it deforms at this airspeed, angle of attack [deg] and load
         factor, and the wing's twist at its stations [deg] (initial guess `init_twist`)."""
-        q = 0.5 * structure.RHO * velocity**2
-        CL = load_factor * weight / (q * wing_area)
-        Cm = airfoil.get_aero_from_neuralfoil(
-            alpha=alpha - 180 / np.pi * CL / (np.pi * wing_aspect_ratio),  # Less the induced angle
-            Re=asb.OperatingPoint(velocity=velocity).reynolds(mac),
-            model_size=settings.model_size,
-        )["CM"]
         twist = lifted(
-            structure.twist(wing_structure, q, Cm, load_factor * weight, load_factor),
+            elastic_twist(design, wing_structure, velocity, alpha, load_factor, settings.model_size),
             np.zeros(n_stations) if init_twist is None else np.ravel(init_twist),
             1.0,
         )
-        shaped = copy.copy(airplane)
-        shaped.wings = [geo.make_wing(p, twist=twist, deflection=deflection), *airplane.wings[1:]]
-        return shaped, twist
+        return deformed_airplane(design, twist, deflection), twist
 
     def lift_to_drag(trim):
         return trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area)

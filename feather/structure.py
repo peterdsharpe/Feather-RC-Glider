@@ -101,7 +101,8 @@ def airfoil_section(airfoil, x_spar: float = geo.spar_x_over_c, n_points: int = 
     x_centroid = _trapezoid(t * x, x) / area
     z_c = _trapezoid((upper**2 - lower**2) / 2, x) / area
     fibres = np.concatenate([upper - z_c, z_c - lower])
-    z_max = 1e-4 * np.log(np.sum(np.exp((fibres - 0.1) / 1e-4))) + 0.1  # A smooth maximum
+    # A smooth maximum, within 2% of the largest; shifted to typical values, so that no exponential underflows
+    z_max = 3e-4 * np.log(np.sum(np.exp((fibres - 0.03) / 3e-4))) + 0.03
     dx = x[1:] - x[:-1]
     ds_upper = (dx**2 + (upper[1:] - upper[:-1]) ** 2) ** 0.5
     ds_lower = (dx**2 + (lower[1:] - lower[:-1]) ** 2) ** 0.5
