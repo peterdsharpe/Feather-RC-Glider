@@ -20,6 +20,13 @@ Sources (checked against the web on 2026-12-26; .scratch/assumptions-2026-12-26 
     [MA]       Model Aviation, balsa grades: https://www.modelaviation.com/balsa
     [KapyCAD]  Printed living hinges in PLA "snap within a few folds" (citing Balderrama-Armendariz,
                2019): flexures of PLA hold only below about 1% strain.
+    [HF]       HyperFlight: 5.5 x 3.3 in folding blades, 1.8 g a pair, 1.5 mm pin holes (code HF55X33);
+               the Sugar Glider's printed 25.5 mm spinner yoke, 2.4 g (SG-SPINNER); its assembly, 4.2 g.
+    [X-57]     NASA NTRS 20200002658: folded propeller blades add about 1.5% of the drag that fixed,
+               stopped ones add (full scale).
+    [MAcov]    Model Aviation, "Covering Materials for FF" (2025): Mylar 5 um 6.8 g/m^2; tissues 9-14
+               g/m^2; a weighed E-36 wing gained 6.5 g of Polyspan over 0.303 m^2 of covering.
+    [Joyner]   Model Aviation, "New Construction Materials For Gliders": foams for hot-wire cutting.
 """
 
 import aerosandbox.numpy as np
@@ -48,10 +55,13 @@ propeller_mass = 1.54e-3  # GWS EP-5030, 5 x 3 in [2023]
 propeller_band_mass = 0.06e-3  # [2023]
 propeller_blade_area = 14.1e-4  # Both blades, the integral of the chord from 15% of the radius out [UIUC]
 propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
-# A folding propeller would remove that drag, but none is sold for this motor's 1.5 mm shaft as a tractor.
-# The lightest assembly with a published mass is HyperFlight's for the Sugar Glider, 5.5 x 3.3 in, 4.2 g
-# with its spinner and yoke (for a T-Motor F1404): https://www.hyperflight.co.uk/products.asp?code=SG-PROP-ASSY
-folding_propeller_mass = 4.2e-3
+# A folding propeller removes nearly all of that drag. None is sold to fit the EX1103 as a tractor, so: a
+# printed yoke on Buzzard's 1.5 mm prop saver, carrying HyperFlight's 5.5 x 3.3 in folding blades [HF]. Its
+# mass is an estimate: blades 1.8 g [HF], yoke 1.0 g (HyperFlight's printed spinner yoke, with its spinner
+# shell, weighs 2.4 g [HF]), prop saver 0.3 g (not published). (HyperFlight's whole assembly: 4.2 g, for
+# another motor.) Folded back along the pod, the blades add 1.5% of the drag of stopped ones [X-57].
+folding_propeller_mass = 1.8e-3 + 1.0e-3 + 0.3e-3
+folding_propeller_drag_area = 0.015 * propeller_drag_area
 # The motor and the brick stand in the flow, which AeroBuildup's smooth pod leaves out: about 1.5 cm^2 at
 # a drag coefficient of about 0.8, an estimate (no data for such small parts).
 pod_excrescence_drag_area = 1.2e-4  # m^2
@@ -69,11 +79,11 @@ brick_mass = 4.30e-3  # [2023]; 4.32 g with its power lead [Buzzard], 4.28 g fro
 brick_size = (32.0e-3, 24.25e-3, 7.9e-3)  # Length, width, height [Buzzard]
 esc_current_max = 5.0  # A [Buzzard]
 
-# Lectron Pro 160 mAh 1S, with the brick's Molex 1.25 mm (UMX) plug; $8.99 for two [Buzzard]. (The 2023 pack
-# weighed 4.61 g for 150 mAh.)
-battery_mass = 4.08e-3  # As weighed by the vendor [Buzzard]
-battery_size = (38e-3, 12e-3, 7e-3)  # [Buzzard]
-battery_capacity = 160e-3 * 3600  # Coulombs (160 mAh)
+# The 1S 150 mAh pack on hand, with the brick's Molex 1.25 mm (UMX) plug. (A Lectron Pro 160 mAh weighs 4.08 g,
+# $8.99 for two [Buzzard]: 0.5 g less, if it comes to that.)
+battery_mass = 4.61e-3  # [2023]
+battery_size = (38e-3, 12e-3, 7e-3)  # Of the Lectron Pro 160 mAh, which is similar [Buzzard]
+battery_capacity = 150e-3 * 3600  # Coulombs (150 mAh)
 battery_voltage_nominal = 3.7
 battery_resistance = 0.15  # Estimated: new 1S packs of 150-260 mAh measure 0.1-0.2 ohm
 battery_usable_fraction = 0.8  # Of the rated capacity, to leave margin for age and cold: an estimate
@@ -110,20 +120,54 @@ foam_shear_modulus = 2.5e6 * _foam_scaling
 
 lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor's lowest, 0.40-1.24 g/cm^3
 
-### Wing spar: a pultruded carbon tube, 2 mm outer and 1 mm inner diameter. The 2023 build used a 3 x 2 mm
-# tube (5.6 g/m [DPP]), which is about 8 times stronger than this wing needs; the 2 x 1 mm tube still has a
-# margin of 2.7 at the ultimate load and bends 4% of the half-span at 1 g (feather/analysis/structures.py).
-spar_outer_diameter = 2e-3
-spar_inner_diameter = 1e-3
-spar_linear_density = 3.5e-3  # kg/m [DPP]; 1.5 g/cm^3 [PP]. Sold by Rock West and Easy Composites, among others.
+##### How the wing is built: each design names one of these in params["wing_construction"] (masses in
+# feather.mass, airfoil rules in feather.design):
+# - "cast_foam": the pour foam above, cast in 3D-printed molds around the spar (the 2023 concept);
+# - "foam_core": EPS cut with a hot wire on printed templates, covered, with a balsa trailing edge;
+# - "built_up": balsa ribs, leading and trailing edges and the spar, covered with film.
+# The last two are sums of their parts, and such sums run light: a weighed E-36 free-flight wing of this
+# size came out about twice its parts' sum, though it is built for a powered vertical climb [MAcov].
+WING_CONSTRUCTIONS = ("cast_foam", "foam_core", "built_up")
+balsa_density = 96.0  # kg/m^3: 6 lb/ft^3, light rib and strip stock [MA]
+eps_density = 16.0  # kg/m^3: 1 lb/ft^3 EPS [Joyner]
+# Hot-wire-cut EPS does not hold a thin edge, so the core stops short and a balsa strip makes the edge:
+trailing_edge_strip_area = 1.5e-3 * 10e-3 / 2  # A 1.5 x 10 mm tapered strip [m^2]
+leading_edge_strip_area = 3e-3 * 3e-3  # A 3 x 3 mm strip, for the built-up wing [m^2]
+rib_thickness = 1.5e-3
+rib_spacing = 50e-3
+# Coverings, per unit of covered (wetted) area:
+tissue_areal_density = 21e-3  # Polyspan or doped tissue as applied, on the foam core [MAcov]
+film_areal_density = 2 * 6.8e-3  # 5 um Mylar [MAcov] with its heat-set adhesive, estimated as much again
+
+### Wing spar: a pultruded carbon tube with a 0.5 mm wall, as the common 2 x 1, 3 x 2 and 4 x 3 mm tubes (Rock
+# West, Easy Composites, DPP and others sell them). Its outer diameter is a design parameter,
+# params["spar_diameter"], sized by the optimizer for strength and stiffness (feather.design).
+spar_wall = 0.5e-3
+spar_density = 1500.0  # kg/m^3 [PP]: 3.53 g/m for 2 x 1 mm, against 3.50 [DPP]; 5.9 for 3 x 2, against 5.6 [DPP]
 spar_youngs_modulus = 127e9  # Flexural, minimum [PP]
 spar_flexural_strength = 1.37e9  # Minimum [PP]
+
+
+def spar_inner_diameter(outer_diameter):
+    return outer_diameter - 2 * spar_wall
+
+
+def spar_linear_density(outer_diameter):
+    """Of the spar tube [kg/m]."""
+    return spar_density * np.pi / 4 * (outer_diameter**2 - spar_inner_diameter(outer_diameter) ** 2)
+
+
+def spar_second_moment(outer_diameter):
+    """Of the spar tube's section [m^4]."""
+    return np.pi / 64 * (outer_diameter**4 - spar_inner_diameter(outer_diameter) ** 4)
+
+
 spar_foam_cover = 0.5e-3  # Foam between the spar and the surface, on each side, so that it casts in
 
-### Tail boom: a Skyshark Zero Air tapered carbon tube, sold by Buzzard as "p000" in 2023 (now delisted there) and
-# by kite shops ($16-25). 826 mm long, the tube on hand [2023].
+### Tail boom: the Skyshark Zero Air tapered carbon tube on hand, 826 mm long, 7.0 g [2023] (sold by Buzzard as
+# "p000" in 2023, now by kite shops; Skyshark lists 7.5 g, kite shops 6.8-7 g).
 boom_length_max = 826e-3
-boom_mass_per_length = 7.5e-3 / boom_length_max  # 7.5 g [Skyshark]; 7.0 g [Buzzard], 6.8-7 g from kite shops
+boom_mass_per_length = 7.0e-3 / boom_length_max  # [2023]
 boom_outer_diameter_front = 6.7e-3  # [Buzzard]; [Skyshark] gives 6.86 mm
 boom_inner_diameter_front = 6.2e-3  # [Buzzard, Skyshark]
 boom_outer_diameter_rear = 5.2e-3  # [Buzzard]. [Skyshark]'s 4.95 mm "ID small end" does not fit 7 g: measure it.

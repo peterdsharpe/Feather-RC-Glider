@@ -415,10 +415,13 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
         (top(on_wing(0.35, 0.6)),
          f"Wing: S = {perf['wing_area']:.4f} m^2, AR = {perf['wing_aspect_ratio']:.2f}, "
          f"MAC = {perf['wing_mac']:.3f};\n"
-         f"cast in rigid pour foam, {params['foam_density'] / (u.lbm / u.foot ** 3):.1f} lb/ft^3 "
-         f"({params['foam_density']:.0f} kg/m^3)"),
+         + {
+             "cast_foam": f"cast in rigid pour foam, {params['foam_density']:.0f} kg/m^3",
+             "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
+             "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, film-covered",
+         }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
-         f"Spar (dashed): {hw.spar_outer_diameter * 1e3:g} mm OD carbon tube, cast in,\n"
+         f"Spar (dashed): {params['spar_diameter'] * 1e3:.1f} mm OD carbon tube,\n"
          f"to {geo.spar_span_fraction:.0%} of the half-span, at {geo.spar_x_over_c:.0%} chord"),
     ]
     for point, label in callouts:

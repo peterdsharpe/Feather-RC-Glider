@@ -62,6 +62,8 @@ DESIGN_2023 = dict(
     ballast_mass=0.0,
     ballast_x=0.0,
     folding_propeller=False,
+    wing_construction="cast_foam",
+    spar_diameter=3e-3,  # The 2023 design's 3 x 2 mm tube
 )
 
 
@@ -94,7 +96,7 @@ def make_design(params: dict) -> Design:
 
 def save_params(params: dict, path: Path) -> None:
     def to_json(v):
-        if isinstance(v, bool):
+        if isinstance(v, (bool, str)):
             return v
         v = np.array(v, dtype=float)
         return float(v) if v.ndim == 0 else v.tolist()
@@ -106,11 +108,12 @@ def save_params(params: dict, path: Path) -> None:
 
 def parasite_drag_area(params: dict):
     """
-    The drag area [m^2] that AeroBuildup leaves out: the stopped or windmilling propeller, unless it folds,
-    and the motor and brick standing in the flow (see `feather.hardware`).
+    The drag area [m^2] that AeroBuildup leaves out: the propeller, stopped or folded, and the motor and
+    brick standing in the flow (see `feather.hardware`).
     """
-    propeller = 0.0 if params["folding_propeller"] else hw.propeller_drag_area
-    return propeller + hw.pod_excrescence_drag_area
+    if params["folding_propeller"]:
+        return hw.folding_propeller_drag_area + hw.pod_excrescence_drag_area
+    return hw.propeller_drag_area + hw.pod_excrescence_drag_area
 
 
 def load_params(path: Path) -> dict:
@@ -122,7 +125,12 @@ class Settings:
     variant: str = "new_wing"  # "new_wing": keep the 2023 V-tail panels; "clean_sheet": size and stretch them too
     free_airfoil: bool = True
     free_planform: bool = True
+    # The span: fixed at `span`, or free between these bounds. In this model a larger airplane always sinks
+    # slower (the fixed parts weigh less per unit of wing area, and the Reynolds number rises), so a free
+    # span runs to its upper bound: the span is a choice of size (see optimize.py's span trade).
     span: float = 1.0
+    free_span: bool = False
+    span_bounds: tuple = (0.5, 3.0)
     foam_density: float = hw.foam_density
     model_size: str = "medium"  # Of NeuralFoil; AeroSandbox recommends "medium" below Re = 200k
 
@@ -153,8 +161,15 @@ class Settings:
 
     ### What makes it buildable
     boom_length_max: float = hw.boom_length_max
-    tip_thickness_preferred: float = 3e-3  # Of the wing at 90% of the half-span, to cast well [m]
-    # The wing airfoil, so that the foam casts, is stiff enough in torsion, and survives handling:
+    # The spar: strong enough for the ultimate load, the root bending moment of the lift (elliptic) at this
+    # load factor (1.5 times a limit of about 6: feather/analysis/structures.py has the stall limit at twice
+    # the min-sink speed, at least 5.3), and stiff enough that the tip rises at most this fraction of the
+    # half-span at 1 g (more costs lift as the dihedral grows; no source sets a number):
+    spar_load_factor: float = 9.0
+    tip_deflection_max: float = 0.05
+    tip_thickness_preferred: float = 3e-3  # Of a foam wing at 90% of the half-span, to cast or cut well [m]
+    # A foam wing's airfoil, so that the foam casts or cuts, is stiff enough in torsion, and survives
+    # handling (a built-up wing needs only room for the spar, and the edges):
     airfoil_thickness_min: float = 0.05  # Drela's HLG airfoils are 5-7% thick; the 2023 AG13 is 5.8%
     airfoil_relative_thickness_min: float = 0.35  # Over 5-70% of the chord, as a fraction of the maximum
     airfoil_TE_thickness_min: float = 0.006  # At 90% of the chord; AG13 has 0.0077
@@ -197,6 +212,8 @@ def _problem(
         )
 
     if free:
+        if settings.free_span:
+            variable("span", *settings.span_bounds)
         variable("wing_root_chord", 0.05, 0.4)
         variable("wing_dihedral", 0, 30)
         if settings.free_planform:
@@ -213,6 +230,7 @@ def _problem(
             variable("vtail_aspect_ratio", geo.vtail_aspect_ratio_2023 / 2, geo.vtail_aspect_ratio_2023 * 2)
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
+        variable("spar_diameter", 1.5e-3, 6e-3)
         variable("x_nose", upper_bound=0)
         variable("x_tail", lower_bound=0.1)
         variable("ballast_mass", lower_bound=0)
@@ -328,14 +346,22 @@ def _problem(
     tip_thickness = airfoil.max_thickness() * chord(0.9)
     boom_length = p["x_tail"] - p["x_nose"]
 
+    ### The spar, as a cantilever from the root: its stress at the ultimate load, and the tip's deflection at
+    # 1 g under a uniform load (an elliptic one deflects it a little less)
+    half_span = p["span"] / 2
+    half_weight = mass_props.mass * hw.g / 2
+    spar_I = hw.spar_second_moment(p["spar_diameter"])
+    root_moment = settings.spar_load_factor * half_weight * 4 / (3 * np.pi) * half_span
+    spar_stress = root_moment * p["spar_diameter"] / 2 / spar_I
+    tip_deflection = half_weight * half_span**3 / (8 * hw.spar_youngs_modulus * spar_I)
+    foam_wing = p["wing_construction"] in ("cast_foam", "foam_core")  # Cast or cut to the airfoil's shape
+
     ### Objective: the sink rate, plus the preference for ease of build
-    build_penalty = settings.ballast_penalty * p["ballast_mass"] / 1e-3 + (
-        settings.tip_thickness_penalty
-        * np.softmax(
+    build_penalty = settings.ballast_penalty * p["ballast_mass"] / 1e-3
+    if foam_wing:
+        build_penalty = build_penalty + settings.tip_thickness_penalty * np.softmax(
             0, (settings.tip_thickness_preferred - tip_thickness) / 1e-3, softness=0.1
-        )
-        ** 2
-    )
+        ) ** 2
     opti.minimize(sink_rate * (1 + build_penalty))
 
     trims = [design_point, envelope, turn]
@@ -347,13 +373,9 @@ def _problem(
                 p["x_nose"] + geo.pod_length + geo.pod_clearance <= 0,
                 p["ballast_x"] >= p["x_nose"],
                 p["ballast_x"] <= p["x_tail"],
-                spar_end_thickness
-                >= hw.spar_outer_diameter + 2 * hw.spar_foam_cover,
-                airfoil.max_thickness() >= settings.airfoil_thickness_min,
-                airfoil.local_thickness(np.linspace(0.05, 0.7, 27))
-                >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
-                # No bulges behind the thickest point, which the foam would not fill:
-                np.diff(airfoil.local_thickness(np.linspace(0.3, 0.95, 27))) <= 0,
+                spar_end_thickness >= p["spar_diameter"] + 2 * hw.spar_foam_cover,
+                spar_stress <= hw.spar_flexural_strength,
+                tip_deflection <= settings.tip_deflection_max * half_span,
                 airfoil.local_thickness(0.9) >= settings.airfoil_TE_thickness_min,
                 airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
                 static_margin >= settings.static_margin_min,
@@ -365,6 +387,16 @@ def _problem(
                 np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
             ]
         )
+        if foam_wing:
+            opti.subject_to(
+                [
+                    airfoil.max_thickness() >= settings.airfoil_thickness_min,
+                    airfoil.local_thickness(np.linspace(0.05, 0.7, 27))
+                    >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
+                    # No bulges behind the thickest point, which cast foam would not fill:
+                    np.diff(airfoil.local_thickness(np.linspace(0.3, 0.95, 27))) <= 0,
+                ]
+            )
         for trim in trims:
             opti.subject_to(
                 [
@@ -432,6 +464,8 @@ def _problem(
         roll_time_constant=-1 / modes["roll_subsidence"]["eigenvalue_real"],
         confidence=design_point.aero["analysis_confidence"],
         spar_end_thickness=spar_end_thickness,
+        spar_stress=spar_stress,
+        tip_deflection=tip_deflection,
         tip_thickness=tip_thickness,
         airfoil_max_thickness=airfoil.max_thickness(),
         airfoil_max_camber=airfoil.max_camber(),

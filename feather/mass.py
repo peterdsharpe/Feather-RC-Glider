@@ -10,6 +10,8 @@ Extra parameters (keys of `params`, besides those of `feather.geometry`):
     ballast_x           [m]
     vtail_areal_density Of the V-tail panels, per unit of their area, all fittings included [kg/m^2]
     folding_propeller   True for a folding propeller instead of the rigid GWS 5 x 3 (see `feather.hardware`)
+    wing_construction   One of `hardware.WING_CONSTRUCTIONS`
+    spar_diameter       Outer diameter of the wing's spar tube [m] (see `hardware.spar_wall`)
 """
 
 import aerosandbox as asb
@@ -58,14 +60,13 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
 
     mass_props = {}
 
-    ### Wing: a foam core cast around a carbon spar
-    mass_props["wing_core"] = wing.mass_properties(density=params["foam_density"])
+    ### Wing: its structure, as `params["wing_construction"]` says, and a carbon spar
+    mass_props.update(wing_structure(params, wing))
     root, end = geo.spar_ends(params)
     half_length = sum((end[i] - root[i]) ** 2 for i in range(3)) ** 0.5
     mirrored_end = [end[0], -end[1], end[2]]
-    mass_props["wing_spar"] = rod(
-        hw.spar_linear_density * half_length, root, end
-    ) + rod(hw.spar_linear_density * half_length, root, mirrored_end)
+    spar_mass = hw.spar_linear_density(params["spar_diameter"]) * half_length
+    mass_props["wing_spar"] = rod(spar_mass, root, end) + rod(spar_mass, root, mirrored_end)
 
     ### V-tail: flat panels, so their mass is proportional to their area (AeroSandbox's areal density is per
     # unit of wetted area, both faces)
@@ -105,6 +106,33 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
     ### Glue and adapters, in proportion to everything else
     mass_props["glue"] = total(mass_props) * hw.glue_fraction
     return mass_props
+
+
+def wing_structure(params: dict, wing: asb.Wing) -> dict:
+    """
+    The mass properties of the wing without its spar, by construction (see `hardware.WING_CONSTRUCTIONS`).
+    Parts spread over the wing are given the wing's own shape: a density over its volume, or an areal
+    density over its surface (AeroSandbox's is per unit of wetted area, both faces).
+    """
+    construction = params["wing_construction"]
+    if construction == "cast_foam":
+        return dict(wing_core=wing.mass_properties(density=params["foam_density"]))
+    trailing_edge = hw.balsa_density * hw.trailing_edge_strip_area * params["span"]
+    if construction == "foam_core":
+        volume = wing.volume()
+        return dict(
+            wing_core=wing.mass_properties(density=params["foam_density"] + trailing_edge / volume),
+            wing_covering=wing.mass_properties(areal_density=hw.tissue_areal_density),
+        )
+    if construction == "built_up":
+        volume = wing.volume()
+        ribs = hw.balsa_density * hw.rib_thickness / hw.rib_spacing * volume  # Each rib is a slice of the wing
+        leading_edge = hw.balsa_density * hw.leading_edge_strip_area * params["span"]
+        return dict(
+            wing_frame=wing.mass_properties(density=(ribs + leading_edge + trailing_edge) / volume),
+            wing_covering=wing.mass_properties(areal_density=hw.film_areal_density),
+        )
+    raise ValueError(f"Unknown wing construction {construction!r}")
 
 
 def total(mass_props: dict) -> asb.MassProperties:

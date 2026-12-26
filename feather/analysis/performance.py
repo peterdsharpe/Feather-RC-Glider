@@ -29,9 +29,14 @@ BUILD = ROOT / "build" / "performance"
 
 analysis = functools.partial(asb.AeroBuildup, model_size="medium")
 
-### The morning thermal of the brief: Allen's model at 30 m above ground, under a 500 m deep
-# convective boundary layer with a convective velocity scale of 1 m/s.
-CALM_MORNING = dict(z=30.0, zi=500.0, w_star=1.0)
+### Two thermals of Allen's model, 30 m above ground. Allen fit it to soundings at Desert Rock, Nevada, where
+# the convective velocity scale w* is zero at sunrise and largest near noon:
+# - EARLY_MORNING: a boundary layer 100 m deep and w* = 0.5 m/s, toward the weakest of his soundings (w* 0.46
+#   m/s, zi 25-100 m): the calm early morning Feather is meant for;
+# - MIDDAY: 500 m and w* = 1 m/s, about his January monthly mean: a weak midday thermal.
+EARLY_MORNING = dict(z=30.0, zi=100.0, w_star=0.5)
+MIDDAY = dict(z=30.0, zi=500.0, w_star=1.0)
+THERMALS = {"early morning": EARLY_MORNING, "midday": MIDDAY}
 
 
 def _design(params):
@@ -293,14 +298,15 @@ def speed_polar(params, speeds=None) -> dict:
     )
 
 
-def allen_thermal(z=CALM_MORNING["z"], zi=CALM_MORNING["zi"], w_star=CALM_MORNING["w_star"]) -> dict:
+def allen_thermal(z=MIDDAY["z"], zi=MIDDAY["zi"], w_star=MIDDAY["w_star"]) -> dict:
     """
     The size and strength of an updraft in Allen's model, at height z [m] above ground in a
     convective boundary layer of depth zi [m] with the convective velocity scale w_star [m/s].
 
     Source: M. J. Allen, "Updraft Model for Development of Autonomous Soaring Uninhabited Air
-    Vehicles", NASA/TM-2006-214419 (AIAA 2006-1510), eqs. for the mean updraft, the outer radius
-    r2 (at least 10 m), the core radius r1 and the peak updraft.
+    Vehicles", AIAA 2006-1510 (NTRS 20060004052), eqs. 11-15: the mean updraft, the outer radius r2
+    (at least 10 m), the core radius r1 and the peak updraft. The shape constants k1-k4 are those of
+    his MATLAB code (appendix B); his Table 3 prints another column as k4.
 
     Returns a dict: r1, r2 [m], w_mean, w_peak [m/s], and the shape constants k (of the profile).
     """
@@ -330,14 +336,14 @@ def allen_thermal(z=CALM_MORNING["z"], zi=CALM_MORNING["zi"], w_star=CALM_MORNIN
 def allen_updraft(r, thermal: dict = None):
     """
     The updraft [m/s] at the distance r [m] from the center of an Allen thermal (see
-    `allen_thermal`; default: `CALM_MORNING`): w = w_peak * (1 / (1 + |k1 r/r2 + k3|^k2) + k4 r/r2),
+    `allen_thermal`; default: `MIDDAY`): w = w_peak * (1 / (1 + |k1 r/r2 + k3|^k2) + k4 r/r2),
     and no less than zero.
 
     Allen's model also has a downdraft ring at the edge, but only above z = 0.5 zi, and a sink of the
     surrounding air, which depends on how far apart the thermals are; neither is modeled here, so
     this raises ValueError above 0.5 zi.
     """
-    thermal = allen_thermal(**CALM_MORNING) if thermal is None else thermal
+    thermal = allen_thermal(**MIDDAY) if thermal is None else thermal
     if thermal["z"] > 0.5 * thermal["zi"]:
         raise ValueError("Allen's downdraft ring, above z = 0.5 zi, is not modeled")
     k1, k2, k3, k4 = thermal["k"]
@@ -349,13 +355,13 @@ def allen_updraft(r, thermal: dict = None):
 def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dict = None) -> dict:
     """
     Steady banked glides, trimmed by elevator and rudder (the V-tail's ruddervators; Feather has no
-    ailerons), at the bank angles `bank_angles` [deg] (default 10 to 50 deg), each at the lift
+    ailerons), at the bank angles `bank_angles` [deg] (default 5 to 50 deg), each at the lift
     coefficient of minimum sink: at the minimum-sink speed times sqrt(load factor). (Off that
     lift coefficient the sink rises; at a given bank angle it is within a few mm/s of its minimum.)
 
     The turn radius is R = V^2 cos(gamma) / (g tan(bank)), and the climb rate in a thermal (see
-    `allen_updraft`; default `CALM_MORNING`) circled about its center is the updraft at R minus the
-    sink rate.
+    `allen_updraft`; default `MIDDAY`) circled about its center is the updraft at R minus the
+    sink rate; `in_thermal` gives it for another thermal from the same glides.
 
     Returns a dict of arrays over bank angle: bank_angle [deg], speed [m/s], sink_rate [m/s],
     radius [m], updraft [m/s], climb_rate [m/s], LD, elevator, rudder, sideslip [deg]; and
@@ -363,7 +369,6 @@ def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dic
     three best points) and thermal.
     """
     design = _design(params)
-    thermal = allen_thermal(**CALM_MORNING) if thermal is None else thermal
     if bank_angles is None:
         bank_angles = np.arange(5.0, 50.01, 5.0)
     bank_angles = np.array(bank_angles, dtype=float)
@@ -373,23 +378,28 @@ def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dic
     glides = glide(
         design, speeds, controls=("Elevator", "Rudder"), bank_angle=bank_angles, one_by_one=True
     )
-    sink_rate = glides["sink_rate"]
-    radius = speeds**2 * np.cosd(glides["gamma"]) / (hw.g * np.tand(bank_angles))
-    updraft = allen_updraft(radius, thermal)
-    result = dict(
+    circle = dict(
         bank_angle=bank_angles,
         speed=speeds,
-        sink_rate=sink_rate,
-        radius=radius,
-        updraft=updraft,
-        climb_rate=updraft - sink_rate,
+        sink_rate=glides["sink_rate"],
+        radius=speeds**2 * np.cosd(glides["gamma"]) / (hw.g * np.tand(bank_angles)),
         LD=glides["LD"],
         elevator=glides["Elevator"],
         rudder=glides["Rudder"],
         sideslip=glides["sideslip"],
     )
+    return in_thermal(circle, allen_thermal(**MIDDAY) if thermal is None else thermal)
+
+
+def in_thermal(circle: dict, thermal: dict) -> dict:
+    """The circling polar `circle` (from `circling_polar`) in the thermal `thermal` (from `allen_thermal`)."""
+    keys = ("bank_angle", "speed", "sink_rate", "radius", "LD", "elevator", "rudder", "sideslip")
+    result = {k: circle[k] for k in keys}
+    result["updraft"] = allen_updraft(result["radius"], thermal)
+    result["climb_rate"] = result["updraft"] - result["sink_rate"]
+    banks = result["bank_angle"]
     ok = np.isfinite(result["climb_rate"])  # Banked glides that could not be trimmed are NaN
-    banks, climbs = bank_angles[ok], result["climb_rate"][ok]
+    banks, climbs = banks[ok], result["climb_rate"][ok]
     i = int(np.clip(np.argmax(climbs), 1, len(banks) - 2))
     a, b, _ = np.polyfit(banks[i - 1 : i + 2], climbs[i - 1 : i + 2], 2)
     best_bank = float(np.clip(-b / (2 * a), banks[i - 1], banks[i + 1])) if a < 0 else float(banks[i])
@@ -471,61 +481,64 @@ def plot_speed_polar(designs: dict, path, polars: dict = None) -> dict:
 
 def plot_circling(designs: dict, path, circles: dict = None) -> dict:
     """
-    Circling polars of `designs` ({label: params}) in the morning thermal (`CALM_MORNING`), in two
-    panels over turn radius: the sink rate with the thermal's updraft for context, and the climb
-    rate, with the best bank angle marked and labeled. Saves to `path`. Returns the circling polars
-    ({label: `circling_polar` result}).
+    Circling polars of `designs` ({label: params}) in the two thermals of `THERMALS`, in three panels
+    over turn radius: the sink rate, with the thermals' updrafts for context; and the climb rate in
+    each thermal, with the best bank angle marked and labeled. Saves to `path`. Returns the circling
+    polars ({label: `circling_polar` result}, in the midday thermal).
     """
     import matplotlib.pyplot as plt
     import aerosandbox.tools.pretty_plots as p
 
     circles = circles or {label: circling_polar(params) for label, params in designs.items()}
     colors = design_colors(circles)
-    fig, axes = plt.subplots(2, 1, figsize=(7, 7), sharex=True)
-    thermal = next(iter(circles.values()))["thermal"]
-    r = np.linspace(0, 1.2 * thermal["r2"], 200)
-    axes[0].plot(r, allen_updraft(r, thermal), color="0.8", lw=3, zorder=0)
-    axes[0].annotate(
-        f"updraft, Allen's model:\nz = {thermal['z']:.0f} m, $z_i$ = {thermal['zi']:.0f} m, "
-        f"$w^*$ = {thermal['w_star']:.0f} m/s",
-        (0.5 * thermal["r2"], float(allen_updraft(0.5 * thermal["r2"], thermal))),
-        xytext=(8, 8), textcoords="offset points", color="0.5", fontsize=9,
-    )
+    thermals = {name: allen_thermal(**t) for name, t in THERMALS.items()}
+    fig, axes = plt.subplots(3, 1, figsize=(7, 9), sharex=True, gridspec_kw=dict(height_ratios=[1.2, 1, 1]))
+    r_max = 1.1 * max(t["r2"] for t in thermals.values())
+    r = np.linspace(0, r_max, 300)
+    for (name, thermal), shade in zip(thermals.items(), ["0.55", "0.8"]):
+        w = allen_updraft(r, thermal)
+        axes[0].plot(r, w, color=shade, lw=3, zorder=0)
+        i = int(np.argmin(np.abs(w - 0.5 * thermal["w_peak"])))
+        axes[0].annotate(
+            f"{name} updraft: $z_i$ = {thermal['zi']:.0f} m, $w^*$ = {thermal['w_star']:g} m/s",
+            (r[i], w[i]), xytext=(6, 4), textcoords="offset points", color="0.45", fontsize=8.5,
+        )
     labels = list(circles)
     for j, (label, circle) in enumerate(circles.items()):
         c = colors[label]
         lw = 1.5 if c == GRAY else 2.2
-        dy = 26 * j  # Labels of later designs stack above those of earlier ones
         axes[0].plot(circle["radius"], circle["sink_rate"], color=c, lw=lw)
         axes[0].annotate(
-            label, (circle["radius"][0], circle["sink_rate"][0]), xytext=(4, -6 - 14 * j),
-            textcoords="offset points", ha="left", va="top", color=c, fontsize=10,
+            f"{label} sink rate", (circle["radius"][0], circle["sink_rate"][0]), xytext=(-4, -6 - 14 * j),
+            textcoords="offset points", ha="right", va="top", color=c, fontsize=9.5,
         )
-        axes[1].plot(circle["radius"], circle["climb_rate"], color=c, lw=lw)
-        best = circle["best"]
-        axes[1].plot(best["radius"], best["climb_rate"], "o", color=c)
-        axes[1].annotate(
-            f"{best['climb_rate']:+.2f} m/s at {best['bank_angle']:.0f}° bank,\n"
-            f"R = {best['radius']:.1f} m, {best['speed']:.2f} m/s",
-            (best["radius"], best["climb_rate"]), xytext=(8, 4 + dy), textcoords="offset points",
-            ha="left", va="bottom", color=c, fontsize=9,
-        )
-        for bank in (15, 30, 45) if label == labels[-1] else ():  # Bank angles named once
+        for bank in (15, 25, 35) if label == labels[-1] else ():  # Bank angles named once
             if circle["bank_angle"][0] <= bank <= circle["bank_angle"][-1]:
                 axes[0].annotate(
                     f"{bank}°", (np.interp(bank, circle["bank_angle"], circle["radius"]),
                                  np.interp(bank, circle["bank_angle"], circle["sink_rate"])),
-                    xytext=(4, 3), textcoords="offset points", ha="left", va="bottom",
+                    xytext=(-2, 4), textcoords="offset points", ha="right", va="bottom",
                     color=c, fontsize=8,
                 )
-    axes[1].axhline(0, color="0.8", lw=1, zorder=0)
+        for ax, thermal in zip(axes[1:], thermals.values()):
+            climb = in_thermal(circle, thermal)
+            ax.plot(climb["radius"], climb["climb_rate"], color=c, lw=lw)
+            best = climb["best"]
+            ax.plot(best["radius"], best["climb_rate"], "o", color=c)
+            ax.annotate(
+                f"{label}: {best['climb_rate']:+.2f} m/s at {best['bank_angle']:.0f}° bank, R = {best['radius']:.1f} m",
+                (best["radius"], best["climb_rate"]), xytext=(10, 2 + 16 * j), textcoords="offset points",
+                ha="left", va="bottom", color=c, fontsize=9,
+            )
+    for ax, name in zip(axes[1:], thermals):
+        ax.axhline(0, color="0.8", lw=1, zorder=0)
+        ax.set_ylabel(f"Climb rate, {name}\nthermal [m/s]")
     axes[0].set_ylabel("Vertical speed [m/s]\n(sink rate; updraft)")
-    axes[1].set_ylabel("Climb rate in the thermal [m/s]")
     axes[0].set_ylim(bottom=0)
-    axes[1].set_xlim(left=0)
-    plt.sca(axes[1])
+    axes[-1].set_xlim(0, r_max)
+    plt.sca(axes[-1])
     p.show_plot(
-        "Circling at the lift coefficient of minimum sink", "Turn radius [m]", None,
+        "Circling at the lift coefficient of minimum sink, 30 m up", "Turn radius [m]", None,
         savefig=str(path), show=False, label_current_axes_only=True,
     )
     plt.close(fig)

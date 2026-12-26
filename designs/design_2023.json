@@ -36,5 +36,7 @@
     "foam_density": 43.0,
     "ballast_mass": 0.0,
     "ballast_x": 0.0,
-    "folding_propeller": false
+    "folding_propeller": false,
+    "wing_construction": "cast_foam",
+    "spar_diameter": 0.003
 }

@@ -95,11 +95,15 @@ def strip_spar(height, thickness) -> Spar:
     )
 
 
-def spar_options() -> list:
+def spar_options(params: dict) -> list:
     """The spars to compare: the design's (hardware.py) first, then the 2023 one (with its mass from
     [DPP]) and other stock carbon tubes and strips."""
     return [
-        tube_spar(hw.spar_outer_diameter, hw.spar_inner_diameter, hw.spar_linear_density),
+        tube_spar(
+            params["spar_diameter"],
+            hw.spar_inner_diameter(params["spar_diameter"]),
+            hw.spar_linear_density(params["spar_diameter"]),
+        ),
         tube_spar(3e-3, 2e-3, 5.6e-3),
         tube_spar(3e-3, 1.5e-3),
         strip_spar(3e-3, 0.5e-3),
@@ -235,7 +239,7 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, spar: Spar, n_s
 
 def compare_spars(dsn: d.Design, loads: dict, n_limit: float) -> list:
     """
-    For each of `spar_options()`: its mass in the whole wing [kg], tip deflection at n = 1 [m], spar
+    For each of `spar_options(params)`: its mass in the whole wing [kg], tip deflection at n = 1 [m], spar
     and foam (outboard) stress margins at the ultimate load (n_limit times `FACTOR_OF_SAFETY`), as
     strength / stress - 1, and whether it fits at the spar end inside the foam cover of hardware.py.
     """
@@ -246,7 +250,7 @@ def compare_spars(dsn: d.Design, loads: dict, n_limit: float) -> list:
     )
     room = float(airfoil.local_thickness(geo.spar_x_over_c)) * end_chord - 2 * hw.spar_foam_cover
     out = []
-    for spar in spar_options():
+    for spar in spar_options(params):
         one = wing_bending(dsn, loads, 1.0, spar)
         ult = wing_bending(dsn, loads, n_limit * FACTOR_OF_SAFETY, spar)
         out.append(
@@ -359,7 +363,7 @@ def wing_stiffness(dsn: d.Design, wing: asb.Wing, spar: Spar = None) -> dict:
     unidirectional carbon).
     """
     params = dsn.params
-    spar = spar or spar_options()[0]
+    spar = spar or spar_options(params)[0]
     section = airfoil_section(geo.make_wing_airfoil(params))
     half_span = params["span"] / 2
     eta = np.array([xs.xyz_le[1] for xs in wing.xsecs]) / (half_span * np.cosd(params["wing_dihedral"]))
@@ -428,7 +432,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
 ##### Report
 
 
-def plot_wing_bending(cases: dict, path: Path, show: bool = False):
+def plot_wing_bending(cases: dict, path: Path, spar_name: str, show: bool = False):
     """Stacked panels along the half-span: shear, bending moment, stress of spar and foam over their
     strength, and deflection, at n = 1 (blue) and at the ultimate load (red)."""
     fig, ax = plt.subplots(4, 1, figsize=(7, 9), sharex=True)
@@ -454,7 +458,7 @@ def plot_wing_bending(cases: dict, path: Path, show: bool = False):
     ax[3].set_ylabel("Deflection [mm]")
     ax[3].set_xlabel("Distance from the root along the span [mm]")
     ax[3].set_xlim(0, y[-1])
-    fig.suptitle(f"Wing bending, {spar_options()[0].name} spar")
+    fig.suptitle(f"Wing bending, {spar_name} spar")
     p.show_plot(None, savefig=str(path), show=show, rotate_axis_labels=False)
     plt.close(fig)
 
@@ -466,10 +470,12 @@ def main(path: str = "designs/design_2023.json"):
     loads = val.spanwise_loads(dsn, conditions["min_sink"])
     n = limit_load_factor(perf, loads)
     n_ult = n["n_limit"] * FACTOR_OF_SAFETY
-    spar = spar_options()[0]
+    spar = spar_options(params)[0]
     one = wing_bending(dsn, loads, 1.0, spar)
     ult = wing_bending(dsn, loads, n_ult, spar)
-    plot_wing_bending(dict(one=("n = 1", one), ultimate=(f"n = {n_ult:.1f} (ultimate)", ult)), OUTPUT_DIR / "wing_bending.png")
+    plot_wing_bending(
+        dict(one=("n = 1", one), ultimate=(f"n = {n_ult:.1f} (ultimate)", ult)), OUTPUT_DIR / "wing_bending.png", spar.name
+    )
     spars = compare_spars(dsn, loads, n["n_limit"])
     boom = tail_boom(dsn, perf)
     ae = wing_aeroelasticity(dsn, conditions["min_sink"])
