@@ -201,7 +201,7 @@ def mold_halves(params: dict):
     return upper, lower, midpoints, (t_upper, t_lower), y_max
 
 
-def _add_pins_and_root(params, upper, lower, pin_ys, t_upper):
+def _add_pins_and_root(params, upper, lower, pin_ys):
     """Registration pins at pin_ys, the pour and vent channels, and the spar's hole in the root wall."""
     for x, y in [p for pair in flange_points(params, pin_ys) for p in pair]:
         lower = lower.fuse(_cylinder(pin_diameter, (x, y, -1), (0, 0, 1), pin_height + 1))
@@ -286,7 +286,7 @@ def make_molds(params: dict) -> Molds:
     if upper_splits is None:
         raise ValueError("Cannot stagger the splits of the two halves within the bed.")
     pin_ys = [m for m in midpoints if m not in lower_splits and m not in upper_splits]
-    upper, lower = _add_pins_and_root(params, upper, lower, pin_ys, t_upper)
+    upper, lower = _add_pins_and_root(params, upper, lower, pin_ys)
     return Molds(
         upper=_split(params, upper, upper_splits, t_upper / 2, -root_wall, y_max),
         lower=_split(params, lower, lower_splits, -t_lower / 2, -root_wall, y_max),
