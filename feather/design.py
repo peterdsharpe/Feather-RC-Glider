@@ -125,9 +125,16 @@ class Settings:
     roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
     confidence_min: float = 0.8  # NeuralFoil's analysis confidence, for every airfoil at every speed
 
+    phugoid_damping_min: float = 0.0
+
     ### What makes it buildable
     boom_length_max: float = hw.boom_length_max
     tip_thickness_preferred: float = 3e-3  # Of the wing at 90% of the half-span, to cast well [m]
+    # The wing airfoil, so that the foam casts, is stiff enough in torsion, and survives handling:
+    airfoil_thickness_min: float = 0.05  # Drela's HLG airfoils are 5-7% thick; the 2023 AG13 is 5.8%
+    airfoil_relative_thickness_min: float = 0.35  # Over 5-70% of the chord, as a fraction of the maximum
+    airfoil_TE_thickness_min: float = 0.006  # At 90% of the chord; AG13 has 0.0077
+    airfoil_LE_radius_min: float = 0.004  # AG13 has 0.0045
 
     ### A minor preference for ease of build: relative increases of the objective (the sink rate)
     ballast_penalty: float = 0.01  # Per gram of ballast
@@ -275,7 +282,12 @@ def _problem(settings: Settings, start: dict, free: bool):
                 p["ballast_x"] <= p["x_tail"],
                 spar_end_thickness
                 >= hw.spar_outer_diameter + 2 * hw.spar_foam_cover,
-                airfoil.local_thickness(np.linspace(0.02, 0.95, 20)) >= 0.004,
+                airfoil.max_thickness() >= settings.airfoil_thickness_min,
+                airfoil.local_thickness(np.linspace(0.05, 0.7, 14))
+                >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
+                airfoil.local_thickness(0.9) >= settings.airfoil_TE_thickness_min,
+                airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
+                modes["phugoid"]["damping_ratio"] >= settings.phugoid_damping_min,
                 static_margin >= settings.static_margin_min,
                 modes["spiral"]["eigenvalue_real"]
                 <= np.log(2) / settings.spiral_time_to_double_min,
@@ -342,6 +354,8 @@ def _problem(settings: Settings, start: dict, free: bool):
         tip_thickness=tip_thickness,
         airfoil_max_thickness=airfoil.max_thickness(),
         airfoil_max_camber=airfoil.max_camber(),
+        airfoil_LE_radius=airfoil.LE_radius(),
+        airfoil_TE_thickness=airfoil.local_thickness(0.9),
         boom_length=boom_length,
         wing_area=wing_area,
         wing_mac=mac,
@@ -352,7 +366,12 @@ def _problem(settings: Settings, start: dict, free: bool):
 
 
 def _solve(opti, design, outputs, verbose):
-    sol = opti.solve(verbose=verbose, max_iter=1000, behavior_on_failure="return_last")
+    sol = opti.solve(
+        verbose=verbose,
+        max_iter=1000,
+        behavior_on_failure="return_last",
+        options={"ipopt.mu_strategy": "monotone"},  # Steadier with NeuralFoil airfoils
+    )
     params = {k: sol(v) for k, v in design.params.items()}
     return make_design(params), {k: sol(v) for k, v in outputs.items()}
 
