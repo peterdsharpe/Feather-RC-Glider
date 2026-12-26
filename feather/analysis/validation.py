@@ -200,14 +200,14 @@ def plot_airfoil_validation(results: list, path: Path, show: bool = False):
                         linewidth=lw,
                         alpha=0.9,
                     )
-        ax[0, j].set_title(f"Re = {Re / 1e3:.0f}k")
+        ax[0, j].text(0.04, 0.93, f"Re = {Re / 1e3:.0f}k", transform=ax[0, j].transAxes, va="top", fontsize=12)
         ax[-1, j].set_xlabel(r"Angle of attack $\alpha$ [deg]")
     for i, (_, label) in enumerate(quantities):
         ax[i, 0].set_ylabel(label)
     ax[1, 0].set_ylim(bottom=0)
     ax[3, 0].set_ylim(bottom=0)
     # Direct labels, in the first column, instead of a legend
-    a = ax[3, -1]
+    a = ax[1, -1]
     for k, (model, text) in enumerate(
         (
             ("xfoil", "XFoil"),
