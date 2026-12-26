@@ -69,9 +69,9 @@ def test_wing_structure(flight, loads, tmp_path):
     assert 0.02 < one["bending_moment"][0] < 0.08
     assert 0 < one["tip_deflection"] < 0.025
     spars = st.compare_spars(dsn, loads, n["n_limit"])
-    assert spars[0]["spar_margin"] > 0 and spars[0]["foam_margin"] > 0
+    assert spars[0]["spar_margin"] > 0 and spars[0]["wing_margin"] > 0
     ult = st.wing_bending(dsn, loads, 8.0, spar)
-    st.plot_wing_bending(dict(one=("n = 1", one), ultimate=("n = 8", ult)), tmp_path / "bending.png")
+    st.plot_wing_bending(dict(one=("n = 1", one), ultimate=("n = 8", ult)), tmp_path / "bending.png", spar.name)
 
 
 def test_tail_boom(flight):
