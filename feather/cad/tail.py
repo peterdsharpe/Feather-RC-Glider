@@ -278,8 +278,8 @@ def main(path: str = "designs/design_2023.json", out_dir: Path = Path("build/cad
         m = printed_mass(part, density)
         total += m
         print(f"{name:20s} {part.val().Volume() / 1e3:6.2f} cm^3  {m * 1e3:5.2f} g")
-    print(f"{'total':20s} {'':11s} {total * 1e3:5.2f} g  (model: hardware.vtail_mass x scale^2 = "
-          f"{hw.vtail_mass * params['vtail_scale'] ** 2 * 1e3:.2f} g for the panels)")
+    model = params["vtail_areal_density"] * geo.make_vtail(params).area()
+    print(f"{'total':20s} {'':11s} {total * 1e3:5.2f} g  (model: {model * 1e3:.2f} g for the panels)")
 
 
 if __name__ == "__main__":

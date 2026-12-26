@@ -53,6 +53,7 @@ DESIGN_2023 = dict(
     **kulfan_parameters("ag13"),
     vtail_scale=1.0,
     vtail_aspect_ratio=geo.vtail_aspect_ratio_2023,
+    vtail_areal_density=hw.vtail_areal_density_2023,
     vtail_dihedral=37.0,
     vtail_incidence=-4.667,
     x_nose=-0.1496,
@@ -60,6 +61,7 @@ DESIGN_2023 = dict(
     foam_density=hw.foam_density,
     ballast_mass=0.0,
     ballast_x=0.0,
+    folding_propeller=False,
 )
 
 
@@ -92,12 +94,23 @@ def make_design(params: dict) -> Design:
 
 def save_params(params: dict, path: Path) -> None:
     def to_json(v):
+        if isinstance(v, bool):
+            return v
         v = np.array(v, dtype=float)
         return float(v) if v.ndim == 0 else v.tolist()
 
     Path(path).write_text(
         json.dumps({k: to_json(v) for k, v in params.items()}, indent=4) + "\n"
     )
+
+
+def parasite_drag_area(params: dict):
+    """
+    The drag area [m^2] that AeroBuildup leaves out: the stopped or windmilling propeller, unless it folds,
+    and the motor and brick standing in the flow (see `feather.hardware`).
+    """
+    propeller = 0.0 if params["folding_propeller"] else hw.propeller_drag_area
+    return propeller + hw.pod_excrescence_drag_area
 
 
 def load_params(path: Path) -> dict:
@@ -131,7 +144,11 @@ class Settings:
     spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable
     dutch_roll_damping_min: float = 0.1
     roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
-    confidence_min: float = 0.8  # NeuralFoil's analysis confidence, for every airfoil at every speed
+    # NeuralFoil's analysis confidence: above 0.9 it very likely agrees with XFoil, at 0.8-0.9 "be careful"
+    # (AeroSandbox's accuracy page). The minimum-sink point, on which the objective rests, must be above 0.9;
+    # the other speeds and the turn above 0.8.
+    confidence_min: float = 0.8
+    design_confidence_min: float = 0.9
 
 
     ### What makes it buildable
@@ -206,6 +223,11 @@ def _problem(
     mass_props = design.mass_props_TOGW
     analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
 
+    drag_area = parasite_drag_area(p)
+
+    def lift_to_drag(trim):
+        return trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area)
+
     def glide(velocity, init_gamma, **kwargs):
         gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
         trim = asb.Trim(
@@ -217,7 +239,8 @@ def _problem(
             opti=opti,
             **kwargs,
         )
-        opti.subject_to(trim.thrust == 0)  # The propeller is folded
+        # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
+        opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
         return trim, gamma
 
     ### The design point: minimum sink, in a straight glide
@@ -345,10 +368,13 @@ def _problem(
         for trim in trims:
             opti.subject_to(
                 [
-                    trim.aero["L"] >= settings.LD_min * trim.aero["D"],
+                    lift_to_drag(trim) >= settings.LD_min,
                     trim.aero["analysis_confidence"] >= settings.confidence_min,
                 ]
             )
+        opti.subject_to(
+            design_point.aero["analysis_confidence"] >= settings.design_confidence_min
+        )
         for trim in [design_point, envelope]:
             opti.subject_to(
                 np.abs(trim.deflections["Elevator"]) <= settings.trim_deflection_max
@@ -371,12 +397,12 @@ def _problem(
         speed=speed,
         gamma=gamma,
         CL=design_point.aero["CL"],
-        LD=design_point.aero["L"] / design_point.aero["D"],
+        LD=lift_to_drag(design_point),
         alpha=design_point.op_point.alpha,
         elevator=design_point.deflections["Elevator"],
         reynolds=design_point.op_point.reynolds(mac),
         envelope_speeds=speed * ratios,
-        envelope_LD=envelope.aero["L"] / envelope.aero["D"],
+        envelope_LD=lift_to_drag(envelope),
         envelope_sink_rates=-speed * ratios * np.sind(envelope_gammas),
         envelope_gammas=envelope_gammas,
         envelope_alphas=envelope.op_point.alpha,
@@ -384,7 +410,7 @@ def _problem(
         envelope_confidence=envelope.aero["analysis_confidence"],
         turn_sink_rate=turn_sink_rate,
         turn_radius=(speed**2 * load_factor) / (hw.g * np.tand(settings.turn_bank_angle)),
-        turn_LD=turn.aero["L"] / turn.aero["D"],
+        turn_LD=lift_to_drag(turn),
         turn_elevator=turn.deflections["Elevator"],
         turn_rudder=turn.deflections["Rudder"],
         turn_sideslip=turn.op_point.beta,

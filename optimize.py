@@ -5,9 +5,10 @@ Optimize Feather, and compare the result with the 2023 design.
     uv run python optimize.py --trades    # Also the span and foam-density trades, about 2 hours more
 
 Three designs, each optimized from the one before: the 2023 design (analyzed only), a new wing on the
-2023 tail (new_wing), and the 2026 design, whose tail is new too. Writes designs/<name>.json (the
-design parameters) and designs/<name>.performance.json (what `feather.design` computes for it), and
-prints a comparison.
+2023 tail (new_wing), and the 2026 design, whose tail is new too, cut from balsa sheet instead of
+printed. All are built of the same parts and materials (`feather.hardware`), except the tail. Writes
+designs/<name>.json (the design parameters) and designs/<name>.performance.json (what
+`feather.design` computes for it), and prints a comparison.
 """
 
 import argparse
@@ -19,6 +20,7 @@ from pathlib import Path
 import aerosandbox.numpy as np
 
 from feather import design as d
+from feather import hardware as hw
 
 DESIGNS = Path(__file__).parent / "designs"
 
@@ -98,9 +100,10 @@ def main(trades: bool = False):
     new_wing, results["new wing"] = optimize(settings, start=design.params, guess=performance)
     save("new_wing", new_wing, results["new wing"])
 
-    ### The 2026 design: the V-tail's size and aspect ratio are free too
+    ### The 2026 design: a balsa V-tail, whose size and aspect ratio are free too
     settings = dataclasses.replace(settings, variant="clean_sheet")
-    design_2026, results["2026"] = optimize(settings, start=new_wing.params, guess=results["new wing"])
+    start = {**new_wing.params, "vtail_areal_density": hw.vtail_areal_density}
+    design_2026, results["2026"] = optimize(settings, start=start, guess=results["new wing"])
     save("design_2026", design_2026, results["2026"])
 
     sink = {k: v["sink_rate"] for k, v in results.items()}
@@ -116,10 +119,13 @@ def main(trades: bool = False):
 
 def run_trades(design: d.Design, performance: dict, settings: d.Settings) -> None:
     """
-    Writes designs/trades.json: the design re-optimized for other spans, and analyzed as it is with
-    other foam densities, since a cast wing can come out lighter or heavier than planned.
+    Writes designs/trades.json: the design re-optimized for other spans; and analyzed as it is with other
+    foam densities, since a cast wing can come out lighter or heavier than planned, and with a folding
+    propeller instead of the rigid one.
     """
-    trades = {"span": {settings.span: performance}, "foam_density": {}}
+    trades = {"span": {settings.span: performance}, "foam_density": {}, "propeller": {"rigid": performance}}
+    _, trades["propeller"]["folding"] = d.analyze({**design.params, "folding_propeller": True}, settings)
+    print(f"folding propeller: sink rate {trades['propeller']['folding']['sink_rate']:.4f} m/s", flush=True)
     for span in [0.8, 1.2, 1.5]:
         _, trades["span"][span] = optimize(
             dataclasses.replace(settings, span=span), start=design.params, guess=performance

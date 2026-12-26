@@ -44,7 +44,8 @@ FOAM_YOUNGS_MODULUS = 2 * hw.foam_shear_modulus * (1 + 0.3)
 CARBON_STRIP = dict(density=1.55e3, youngs_modulus=130e9, strength=1.4e9)
 BOOM_SHEAR_MODULUS = 5e9
 BOOM_STRENGTH = 0.6e9
-FACTOR_OF_SAFETY = 1.5
+FACTOR_OF_SAFETY = 1.5  # As CS 22.303 for full-size sailplanes
+N_LIMIT_MIN = 5.3  # CS 22.337, Utility category: +5.3 up to the maneuvering speed (full-size rules, by analogy)
 DEFLECTION_LIMIT = 0.05  # Of the half-span, at n = 1: more than this costs lift (dihedral grows) and looks wrong
 OUTPUT_DIR = Path("build") / "structures"
 
@@ -150,7 +151,8 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
     - The motor climb (thrust 0.59 N, below the weight) and the hand launch (about 5 m/s) load the
       wing less than either.
 
-    The limit is the smaller of the two. Returns a dict with all of these.
+    The limit is the smaller of the two, but at least `N_LIMIT_MIN`, as full-size sailplanes. Returns a
+    dict with all of these.
     """
     CL = perf["CL"]
     inner = loads["distance_from_root"] < 0.95 * loads["distance_from_root"][-1]
@@ -166,7 +168,7 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
         CL_max=CL_max,
         n_stall=n_stall,
         n_gust=n_gust,
-        n_limit=min(n_stall, n_gust),
+        n_limit=max(min(n_stall, n_gust), N_LIMIT_MIN),
         lift_slope=lift_slope,
         wing_loading=wing_loading,
     )

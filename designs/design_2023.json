@@ -28,11 +28,13 @@
     "wing_airfoil_TE_thickness": 0.0008679640806596008,
     "vtail_scale": 1.0,
     "vtail_aspect_ratio": 5.52303951274518,
+    "vtail_areal_density": 0.253269916765755,
     "vtail_dihedral": 37.0,
     "vtail_incidence": -4.667,
     "x_nose": -0.1496,
     "x_tail": 0.6765,
-    "foam_density": 32.03692674792029,
+    "foam_density": 43.0,
     "ballast_mass": 0.0,
-    "ballast_x": 0.0
+    "ballast_x": 0.0,
+    "folding_propeller": false
 }

@@ -3,7 +3,8 @@ Glide performance of a Feather design: the speed polar, the circling polar, and 
 thermal.
 
 Every glide here is a trim by `asb.Trim`, with `asb.AeroBuildup(model_size="medium")` as in
-`feather.design`, at sea level (ISA), with the propeller folded: no thrust. Straight glides are
+`feather.design`, at sea level (ISA), unpowered, with the drag of the stopped propeller and the pod
+(`feather.design.parasite_drag_area`) as a negative thrust. Straight glides are
 trimmed by the ruddervators as elevators; banked glides by elevator and rudder together, with the
 sideslip as an extra unknown.
 
@@ -53,7 +54,8 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
         analysis=analysis,
         opti=opti,
     )
-    opti.subject_to(trim.thrust == 0)
+    drag_area = dsn_module.parasite_drag_area(design.params)
+    opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
     sol = opti.solve(verbose=False, max_iter=500)
     trim, gamma = sol(trim), sol(gamma)
     speeds = np.broadcast_to(speeds, (n,)) if n > 1 else speeds
@@ -61,7 +63,7 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
         speed=speeds,
         gamma=gamma,
         sink_rate=-speeds * np.sind(gamma),
-        LD=trim.aero["L"] / trim.aero["D"],
+        LD=trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area),
         CL=trim.aero["CL"],
         alpha=trim.op_point.alpha,
         sideslip=trim.op_point.beta,
@@ -72,6 +74,7 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
 
 def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
     weight = mass_props.mass * hw.g
+    drag_area = dsn_module.parasite_drag_area(design.params)
     n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
     gamma = np.full(n, -4.0) if n > 1 else -4.0
     for _ in range(10):
@@ -84,7 +87,8 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
             flight_path_angle=gamma,
             analysis=analysis,
         )
-        new_gamma = -np.degrees(np.arcsin(trim.aero["D"] / weight))
+        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area
+        new_gamma = -np.degrees(np.arcsin(drag / weight))
         if np.max(np.abs(new_gamma - gamma)) < 1e-3:  # [deg]
             break
         gamma = new_gamma
@@ -92,7 +96,7 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
         speed=np.broadcast_to(speeds, (n,)) if n > 1 else speeds,
         gamma=gamma,
         sink_rate=-speeds * np.sind(gamma),
-        LD=trim.aero["L"] / trim.aero["D"],
+        LD=trim.aero["L"] / drag,
         CL=trim.aero["CL"],
         alpha=trim.op_point.alpha,
         sideslip=trim.op_point.beta,
@@ -223,7 +227,13 @@ def optimum(params, kind="min_sink", alpha_max=None) -> dict:
         analysis=analysis,
         opti=opti,
     )
-    opti.subject_to([trim.thrust == 0, trim.op_point.alpha <= alpha_max])
+    drag_area = dsn_module.parasite_drag_area(design.params)
+    opti.subject_to(
+        [
+            trim.thrust == -trim.op_point.dynamic_pressure() * drag_area,
+            trim.op_point.alpha <= alpha_max,
+        ]
+    )
     if kind == "min_sink":
         opti.minimize(-speed * np.sind(gamma))
     elif kind == "best_glide":
@@ -236,7 +246,7 @@ def optimum(params, kind="min_sink", alpha_max=None) -> dict:
     return dict(
         speed=speed,
         sink_rate=-speed * np.sind(gamma),
-        LD=float(trim.aero["L"] / trim.aero["D"]),
+        LD=float(trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area)),
         CL=float(trim.aero["CL"]),
         alpha=float(trim.op_point.alpha),
         elevator=float(trim.deflections["Elevator"]),

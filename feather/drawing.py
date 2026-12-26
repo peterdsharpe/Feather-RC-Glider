@@ -404,8 +404,8 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
 
     callouts = [
         (top(_mirror(vle[1] + 0.3 * (vte[1] - vle[1]))),
-         f"V-tail: flat plates of LW-PLA, {hw.lw_pla_density / 1e3:.2f} g/cm^3;\n"
-         f"living hinge (dashed) at {hw.vtail_hinge_x_over_c:.0%} chord, printed-in horns"),
+         f"V-tail: {hw.vtail_sheet_thickness * 1e3:g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3;\n"
+         f"tape hinge (dashed) at {hw.vtail_hinge_x_over_c:.0%} chord"),
         ((te_x + 0.15, Y0 - 0.01),
          f"Boom: tapered carbon tube, {hw.boom_outer_diameter_front * 1e3:.1f} to "
          f"{hw.boom_outer_diameter_rear * 1e3:.1f} mm OD"),
@@ -510,7 +510,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     T = hw.propeller_static_thrust_test
     pod = [
         (c + [0, 0, 0.6 * r],
-         f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in folding prop,\n"
+         f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in prop (rigid),\n"
          f"{T['thrust'] / hw.g * 1e3:.0f} gf static thrust"),
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
         ("brick", "brick: RX, ESC and\n2 linear servos"),
@@ -539,14 +539,14 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
                "move together as elevators\n"
                "and apart as rudders.\n"
                "Spectra-line pull-pull\n"
-               "linkages run from printed-in\n"
+               "linkages run from the\n"
                "horns to the brick's servos.")
     sheet.text((notes_x, y_tables - 8 * LINE), "Analysis", weight="bold")
     sheet.text((notes_x, y_tables - 9 * LINE),
                "AeroSandbox AeroBuildup with\n"
                f"NeuralFoil '{d.Settings().model_size}': trimmed\n"
                "glide at min sink, prop\n"
-               "folded.")
+               "stopped.")
 
     ##### Save
     path = Path(path)

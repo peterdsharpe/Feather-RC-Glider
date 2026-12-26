@@ -76,7 +76,7 @@ def geo_spar_x(params):
 def test_masses_match_the_model_on_the_2023_design():
     parts = assembly.printed_parts(DESIGN_2023)
     panels = sum(printed_mass(*parts[k]) for k in ("vtail_panel_right", "vtail_panel_left"))
-    assert panels == pytest.approx(hw.vtail_mass, rel=0.2)
+    assert panels == pytest.approx(hw.vtail_areal_density_2023 * 168.2e-4, rel=0.2)
     mounts = sum(printed_mass(*parts[k]) for k in ("motor_mount", "avionics_mount", "wing_mount"))
     assert 0.3 * hw.pod_mass < mounts < hw.pod_mass
 

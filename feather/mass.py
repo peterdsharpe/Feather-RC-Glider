@@ -5,13 +5,14 @@ Parts with a shape get their inertia from it (the wing core, the spar, the V-tai
 others are point masses. All mass properties are in geometry axes (see `feather.geometry`).
 
 Extra parameters (keys of `params`, besides those of `feather.geometry`):
-    foam_density     Of the wing core [kg/m^3]
-    ballast_mass     [kg]
-    ballast_x        [m]
+    foam_density        Of the wing core [kg/m^3]
+    ballast_mass        [kg]
+    ballast_x           [m]
+    vtail_areal_density Of the V-tail panels, per unit of their area, all fittings included [kg/m^2]
+    folding_propeller   True for a folding propeller instead of the rigid GWS 5 x 3 (see `feather.hardware`)
 """
 
 import aerosandbox as asb
-import aerosandbox.numpy as np
 
 from feather import geometry as geo
 from feather import hardware as hw
@@ -66,12 +67,9 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
         hw.spar_linear_density * half_length, root, end
     ) + rod(hw.spar_linear_density * half_length, root, mirrored_end)
 
-    ### V-tail: flat panels, so their mass is proportional to their area
-    vtail_area_2023 = 2 * np.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"])
-    vtail_mass = hw.vtail_mass * params["vtail_scale"] ** 2
-    mass_props["vtail"] = vtail.mass_properties(
-        areal_density=vtail_mass / (2 * params["vtail_scale"] ** 2 * vtail_area_2023)
-    )
+    ### V-tail: flat panels, so their mass is proportional to their area (AeroSandbox's areal density is per
+    # unit of wetted area, both faces)
+    mass_props["vtail"] = vtail.mass_properties(areal_density=params["vtail_areal_density"] / 2)
     mass_props["vtail_mount"] = point(hw.vtail_mount_mass, x_tail)
     mass_props["linkages"] = point(hw.linkages_mass, (x_nose + x_tail) / 2)
 
@@ -79,7 +77,11 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
     mass_props["motor"] = point(hw.motor_mass, x_nose + geo.motor_x, z=geo.motor_z)
     mass_props["motor_bolts"] = point(hw.motor_bolts_mass, x_nose)
     mass_props["propeller"] = point(
-        hw.propeller_mass + hw.propeller_band_mass, x_nose + geo.propeller_x, z=geo.motor_z
+        hw.folding_propeller_mass
+        if params["folding_propeller"]
+        else hw.propeller_mass + hw.propeller_band_mass,
+        x_nose + geo.propeller_x,
+        z=geo.motor_z,
     )
     mass_props["brick"] = point(
         hw.brick_mass, x_nose + geo.brick_x, z=boom_top + 1e-3 + hw.brick_size[2] / 2

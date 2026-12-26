@@ -3,16 +3,23 @@ Off-the-shelf parts and materials of Feather, with where each number comes from.
 
 All values are in SI units: meters, kilograms, seconds, newtons, volts, amps, ohms.
 
-Sources:
-    [2023]    Peter Sharpe's 2023 build of Feather: measured, or estimated where noted.
-    [Buzzard] https://www.buzzardmodels.com/4gram1spro-brick and the pages of its parts.
-    [UIUC]    UIUC Propeller Data Site, vol. 2, GWS direct-drive 5x3:
-              https://m-selig.ae.illinois.edu/props/volume-2/propDB-volume-2.html
-    [DPP]     https://www.dpp-pultrusion.com/en-NL/products/carbon-tube-d300x200
-    [PP]      Professional Plastics, carbon rods and tubes data sheet (pultruded, unidirectional).
-    [USC]     https://www.uscomposites.com/foam.html (2 lb/ft^3 pour foam)
-    [NIST]    NBSIR 81-1654: properties of 32 kg/m^3 polyurethane foam.
-    [CNCK]    https://www.cnckitchen.com/blog/colorfabb-lw-pla-testing-foaming-pla
+Sources (checked against the web on 2026-12-26; .scratch/assumptions-2026-12-26 has the notes):
+    [2023]     Peter Sharpe's 2023 build of Feather: measured, or estimated where noted.
+    [Buzzard]  https://www.buzzardmodels.com/4gram1spro-brick and the pages of its parts.
+    [UIUC]     UIUC Propeller Data Site, vol. 2, GWS direct-drive 5x3: performance and geometry
+               (data/gwsdd_5x3_geom.txt): https://m-selig.ae.illinois.edu/props/volume-2/propDB-volume-2.html
+    [Hoerner]  S. F. Hoerner, Fluid-Dynamic Drag, 1965, p. 13-21: stopped propellers.
+    [Sprunger] Sprunger, wind-tunnel drag of stopped and windmilling ~14 cm propellers below 5 m/s,
+               Goshen College, 2002: https://www.peter2000.co.uk/aviation/misc/prop.pdf
+    [DPP]      https://www.dpp-pultrusion.com/en-NL/products/carbon-tube-d200x100 (and d300x200)
+    [PP]       Goodwinds / Professional Plastics carbon rod and tube data (pultruded, unidirectional):
+               https://goodwinds.com/composite-resources/technical-material-specifications/
+    [USC]      https://www.uscomposites.com/foam.html and faq_foam.html (2 lb/ft^3 pour foam)
+    [NIST]     NBSIR 81-1654 and NBSIR 83-1684: polyurethane foams of 32 and 64 kg/m^3.
+    [Skyshark] https://www.skysharktubes.com/pt-series.html (Zero Air tube)
+    [MA]       Model Aviation, balsa grades: https://www.modelaviation.com/balsa
+    [KapyCAD]  Printed living hinges in PLA "snap within a few folds" (citing Balderrama-Armendariz,
+               2019): flexures of PLA hold only below about 1% strain.
 """
 
 import aerosandbox.numpy as np
@@ -27,11 +34,27 @@ motor_bolts_mass = 4 * 0.075e-3  # [2023]
 motor_diameter = 13.5e-3  # [Buzzard]
 motor_length = 16e-3  # Including the shaft [Buzzard]
 motor_kv = 6000  # rpm/V [Buzzard]
-motor_resistance = 0.8  # Effective, with the ESC and wires: (3.5 V - 1.3 V back-EMF) / 2.8 A in the thrust test below
+# Effective, with the ESC and wires: (3.5 V - 1.3 V back-EMF) / 2.8 A in the thrust test below. About twice a
+# comparable 1103 motor's own winding (0.4 ohm), the rest being the ESC, the lead and its connectors.
+motor_resistance = 0.8
 motor_no_load_current = 0.13  # A; Happymodel gives 0.12 to 0.14 A, at an unstated voltage
 
+# The GWS EP-5030 is a rigid, direct-drive propeller: it does not fold. The brick's ESC has no brake
+# setting, so in the glide it stops or windmills, nearly flat to the flow (blades 12-20 deg from the disc
+# plane [UIUC]). A stopped propeller's drag coefficient is 1.0-1.2 on its developed blade area [Hoerner],
+# and a low-pitch propeller windmilling drags as much or more [Sprunger]. At minimum sink this is about a
+# fifth of the airplane's drag.
 propeller_mass = 1.54e-3  # GWS EP-5030, 5 x 3 in [2023]
 propeller_band_mass = 0.06e-3  # [2023]
+propeller_blade_area = 14.1e-4  # Both blades, the integral of the chord from 15% of the radius out [UIUC]
+propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
+# A folding propeller would remove that drag, but none is sold for this motor's 1.5 mm shaft as a tractor.
+# The lightest assembly with a published mass is HyperFlight's for the Sugar Glider, 5.5 x 3.3 in, 4.2 g
+# with its spinner and yoke (for a T-Motor F1404): https://www.hyperflight.co.uk/products.asp?code=SG-PROP-ASSY
+folding_propeller_mass = 4.2e-3
+# The motor and the brick stand in the flow, which AeroBuildup's smooth pod leaves out: about 1.5 cm^2 at
+# a drag coefficient of about 0.8, an estimate (no data for such small parts).
+pod_excrescence_drag_area = 1.2e-4  # m^2
 propeller_diameter = 5 * u.inch
 propeller_pitch = 3 * u.inch
 propeller_static_thrust_test = dict(  # GWS EP-5030 on the EX1103 6000 kV, 1S [Buzzard]
@@ -40,16 +63,20 @@ propeller_static_thrust_test = dict(  # GWS EP-5030 on the EX1103 6000 kV, 1S [B
     voltage=3.5,
 )
 
-brick_mass = 4.30e-3  # Receiver with a 5 A ESC and two linear servos [2023]; 4.32 g with its power lead [Buzzard]
+# Crossover-RX MXL-RX62E: a receiver with a 5 A ESC and two linear servos built in. The 3-axis gyro (SR3X) is
+# only on its "-G" versions. Still sold, $69.99 with the motor and propeller [Buzzard].
+brick_mass = 4.30e-3  # [2023]; 4.32 g with its power lead [Buzzard], 4.28 g from its maker
 brick_size = (32.0e-3, 24.25e-3, 7.9e-3)  # Length, width, height [Buzzard]
 esc_current_max = 5.0  # A [Buzzard]
 
-battery_mass = 4.61e-3  # 1S 150 mAh LiPo [2023]
-battery_size = (38e-3, 12e-3, 7e-3)  # Of a Lectron Pro 160 mAh 1S pack, which is similar [Buzzard]
-battery_capacity = 150e-3 * 3600  # Coulombs (150 mAh)
+# Lectron Pro 160 mAh 1S, with the brick's Molex 1.25 mm (UMX) plug; $8.99 for two [Buzzard]. (The 2023 pack
+# weighed 4.61 g for 150 mAh.)
+battery_mass = 4.08e-3  # As weighed by the vendor [Buzzard]
+battery_size = (38e-3, 12e-3, 7e-3)  # [Buzzard]
+battery_capacity = 160e-3 * 3600  # Coulombs (160 mAh)
 battery_voltage_nominal = 3.7
-battery_resistance = 0.1  # Of a new 1S pack of this size: 0.07 to 0.12 ohm
-battery_usable_fraction = 0.8  # Of the rated capacity, to leave margin for age and cold
+battery_resistance = 0.15  # Estimated: new 1S packs of 150-260 mAh measure 0.1-0.2 ohm
+battery_usable_fraction = 0.8  # Of the rated capacity, to leave margin for age and cold: an estimate
 
 ### GWS EP-5030 propeller: thrust and power coefficients versus advance ratio J = V / (n D),
 # with n in revolutions per second; CT = T / (rho n^2 D^4), CP = P / (rho n^3 D^5). [UIUC], at 9047 rpm.
@@ -70,38 +97,48 @@ glue_fraction = 0.08  # Glue and adapters, as a fraction of the mass of everythi
 
 ##### Materials
 
-foam_density = 2 * u.lbm / u.foot ** 3  # 32 kg/m^3: rigid 2 lb/ft^3 polyurethane pour foam [USC]
-foam_compressive_strength = 0.28e6  # [NIST]
-foam_shear_strength = 0.22e6  # [NIST]
-foam_shear_modulus = 2.5e6  # Estimated: no source measured it; Gibson-Ashby scaling of [NIST] moduli
+### Wing foam: rigid polyurethane pour foam, sold as 2 lb/ft^3 (32 kg/m^3) at free rise [USC]. In a closed mold
+# it packs denser: the 2023 casting weighed about 35 g over 713 cm^3 with a 4.6 g spar, 43 kg/m^3. The vendor
+# advises at most 10% overfill (about 35 kg/m^3), and its 3 or 4 lb/ft^3 foam for castings [USC].
+foam_density = 43.0
+# Strengths and stiffness, from NIST's tests at 32 and 64 kg/m^3, which scale as density^1.2 [NIST]:
+_foam_scaling = (foam_density / 32) ** 1.2
+foam_compressive_strength = 0.28e6 * _foam_scaling  # [NIST]; 0.276 MPa at 32 kg/m^3 [USC]
+foam_shear_strength = 0.22e6 * _foam_scaling  # [NIST]; 0.207 MPa at 32 kg/m^3 [USC]
+# Nobody measured it: the low end of G = 3/8 E (Gibson and Ashby) with NIST's E of 6-14 MPa at 32 kg/m^3
+foam_shear_modulus = 2.5e6 * _foam_scaling
 
-lw_pla_density = 0.40e3  # Foamed LW-PLA as printed [2023]; tests reach 0.44-0.55 g/cm^3 [CNCK]
-lw_pla_youngs_modulus = 0.9e9  # At 44% of solid density [CNCK]
+lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor's lowest, 0.40-1.24 g/cm^3
 
 ### Wing spar: a pultruded carbon tube, 2 mm outer and 1 mm inner diameter. The 2023 build used a 3 x 2 mm
 # tube (5.6 g/m [DPP]), which is about 8 times stronger than this wing needs; the 2 x 1 mm tube still has a
 # margin of 2.7 at the ultimate load and bends 4% of the half-span at 1 g (feather/analysis/structures.py).
 spar_outer_diameter = 2e-3
 spar_inner_diameter = 1e-3
-spar_linear_density = 1550 * np.pi / 4 * (spar_outer_diameter**2 - spar_inner_diameter**2)  # 3.65 g/m
+spar_linear_density = 3.5e-3  # kg/m [DPP]; 1.5 g/cm^3 [PP]. Sold by Rock West and Easy Composites, among others.
 spar_youngs_modulus = 127e9  # Flexural, minimum [PP]
 spar_flexural_strength = 1.37e9  # Minimum [PP]
 spar_foam_cover = 0.5e-3  # Foam between the spar and the surface, on each side, so that it casts in
 
-### Tail boom: the Buzzard "p000" tapered carbon tube (Skyshark Zeroair, high-modulus, wrapped)
-boom_length_max = 826e-3  # The tube on hand [2023]
-boom_mass_per_length = 7.0e-3 / boom_length_max  # 7.0 g for 826 mm [Buzzard]
-boom_outer_diameter_front = 6.7e-3  # [Buzzard]
-boom_inner_diameter_front = 6.2e-3
-boom_outer_diameter_rear = 5.2e-3
+### Tail boom: a Skyshark Zero Air tapered carbon tube, sold by Buzzard as "p000" in 2023 (now delisted there) and
+# by kite shops ($16-25). 826 mm long, the tube on hand [2023].
+boom_length_max = 826e-3
+boom_mass_per_length = 7.5e-3 / boom_length_max  # 7.5 g [Skyshark]; 7.0 g [Buzzard], 6.8-7 g from kite shops
+boom_outer_diameter_front = 6.7e-3  # [Buzzard]; [Skyshark] gives 6.86 mm
+boom_inner_diameter_front = 6.2e-3  # [Buzzard, Skyshark]
+boom_outer_diameter_rear = 5.2e-3  # [Buzzard]. [Skyshark]'s 4.95 mm "ID small end" does not fit 7 g: measure it.
 boom_inner_diameter_rear = 4.4e-3
-boom_youngs_modulus = 200e9  # High-modulus carbon, estimated
+boom_youngs_modulus = 130e9  # Standard-modulus carbon [PP]; nobody publishes this tube's modulus
 
-##### The V-tail of the 2023 design: two flat panels printed in LW-PLA, each with a living hinge. They taper
-# from 0.9 mm thick at the root to 0.1 mm at the tip, 0.5 mm on average (measured on the 2023 STL).
-
-vtail_mass = 4.26e-3  # Both panels, with their hinges and horns [2023]
-vtail_planform = dict(  # One panel, measured from its root along its surface [2023]
+##### V-tail: two flat panels of 1 mm contest-grade balsa (4-6 lb/ft^3 [MA]), each ruddervator on a tape hinge.
+vtail_sheet_thickness = 1.0e-3
+vtail_sheet_density = 80.0  # kg/m^3: 5 lb/ft^3, the middle of contest grade [MA]
+# Mass per unit of panel area, with the tape hinges, horns and glue (about 0.3 g per dm^2, an estimate):
+vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + 0.03  # kg/m^2
+# The 2023 design drew printed LW-PLA panels with printed living hinges and horns: 4.26 g for both, over
+# 168.2 cm^2 [2023]. Printed PLA hinges crack within a few folds [KapyCAD].
+vtail_areal_density_2023 = 4.26e-3 / 168.2e-4  # kg/m^2
+vtail_planform = dict(  # The 2023 panel, measured from its root along its surface [2023]
     x_le=np.array([0, 0.28, 0.63, 0.93, 1.25, 1.75]) * u.inch,
     y_le=np.array([0, 2, 4, 5, 5.58, 6]) * u.inch,
     chord=np.array([2.75, 2.50, 2.06, 1.72, 1.36, 0.75]) * u.inch,

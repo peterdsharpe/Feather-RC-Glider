@@ -14,7 +14,7 @@ Assumptions:
   taken at 9047 rpm; at lower rpm, CT is scaled down by (rpm / 9047)^0.1 for the lower Reynolds
   number (an estimate: low-Re propeller data drop a few percent in CT for a 20% drop in rpm).
 - The thrust acts along the flight path. No propwash reaches the wing (the propeller is ahead of a
-  stick pod), and the folded propeller adds no drag in the glide.
+  stick pod). In the glide, the stopped propeller's drag is in `feather.design`'s sink rate.
 - Climbs are steady: no time or energy for the transition from launch to climb or climb to glide.
 - The receiver, flight controller and servos draw `avionics_current` all the time, an estimate.
 
@@ -44,7 +44,9 @@ from feather import hardware as hw
 rho = 1.225  # Sea-level standard air [kg/m^3]
 propeller_data_rpm = 9047  # Of the UIUC data [UIUC]
 propeller_reynolds_exponent = 0.1  # CT ~ rpm^0.1 below the data's rpm: an estimate (see above)
-avionics_current = 0.05  # Receiver, flight controller and idle servos [A]: an estimate, not measured
+# Receiver and idle servos [A]: an estimate, not measured. Micro receivers draw 20-30 mA at 5 V (FrSky XM,
+# XM+), about 40 mA from the cell through the brick's 5 V boost converter; idle servos a few mA each.
+avionics_current = 0.05
 launch_heights = (30.0, 60.0, 100.0)  # [m]
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -391,7 +393,7 @@ def analyze_mission(params: dict, n_speeds: int = 16, throttles=None) -> dict:
 
 FASTEST_COLOR = "#d62728"  # The full-throttle, fastest climb
 CHEAPEST_COLOR = "#ff7f0e"  # The least-energy climb, which the missions fly
-GLIDE_COLOR = "#1f77b4"  # Gliding on the folded propeller
+GLIDE_COLOR = "#1f77b4"  # Gliding, the motor off
 CONTEXT_COLOR = "0.7"
 
 

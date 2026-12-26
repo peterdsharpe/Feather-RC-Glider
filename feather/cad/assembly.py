@@ -106,7 +106,7 @@ def make_assembly(params: dict, parts: dict = None) -> cq.Assembly:
 
 def mass_report(params: dict, parts: dict = None) -> str:
     """
-    A table of the printed parts' masses [g], against the mass model's `pod_mass` and `vtail_mass`, with
+    A table of the printed parts' masses [g], against the mass model's `pod_mass` and V-tail, with
     `parts` = `printed_parts(params)`.
     """
     parts = printed_parts(params) if parts is None else parts
@@ -120,8 +120,8 @@ def mass_report(params: dict, parts: dict = None) -> str:
     lines += [
         "",
         f"Motor, avionics and wing mounts: {pod_total * 1e3:.2f} g; the model's hardware.pod_mass: {hw.pod_mass * 1e3:.2f} g",
-        f"V-tail panels: {panels * 1e3:.2f} g; the model's hardware.vtail_mass x vtail_scale^2: "
-        f"{hw.vtail_mass * params['vtail_scale'] ** 2 * 1e3:.2f} g",
+        f"V-tail panels: {panels * 1e3:.2f} g; the model's: "
+        f"{params['vtail_areal_density'] * geo.make_vtail(params).area() * 1e3:.2f} g",
         f"V-tail mount: {masses['vtail_mount'] * 1e3:.2f} g; not in the model, unless in its glue and adapters",
     ]
     return "\n".join(lines)
