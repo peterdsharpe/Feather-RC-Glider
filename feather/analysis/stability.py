@@ -202,20 +202,23 @@ def plot_modes(designs: dict, path, tables: dict = None) -> dict:
     ax.axvspan(0, 100, color="0.95", zorder=0)
     ax.annotate("unstable", (0.02, 0.97), xycoords=("data", "axes fraction"), color="0.5",
                 ha="left", va="top", fontsize=9)
+    labels = list(tables)
     for label, table in tables.items():
         c = colors[label]
         for row in table:
             ev = row["eigenvalue"]
             ax.plot(ev.real, abs(ev.imag), "o", color=c, ms=7 if c != pf.GRAY else 6)
-            text = MODE_LABELS.get(row["mode"], row["mode"])
-            if len(tables) > 1:
-                text = f"{text} ({label})"
-            ax.annotate(text, (ev.real, abs(ev.imag)), xytext=(5, 5), textcoords="offset points",
-                        color=c, fontsize=9)
+            if label == labels[-1]:  # Each mode named once, by the last design's point
+                ax.annotate(MODE_LABELS.get(row["mode"], row["mode"]), (ev.real, abs(ev.imag)),
+                            xytext=(0, 9), textcoords="offset points", ha="center", color="0.3",
+                            fontsize=9)
+            if row["mode"] == "dutch_roll" and len(labels) > 1:  # Each design named once
+                ax.annotate(label, (ev.real, abs(ev.imag)), xytext=(7, -3), textcoords="offset points",
+                            ha="left", va="top", color=c, fontsize=9)
     ax.set_xscale("symlog", linthresh=0.1)
     ax.set_ylim(bottom=-0.5)
     real = [row["eigenvalue"].real for t in tables.values() for row in t]
-    ax.set_xlim(1.5 * min(min(real), -1), max(1.0, 2 * max(real)))
+    ax.set_xlim(1.5 * min(min(real), -1), max(0.3, 2 * max(real)))
     p.show_plot(
         "Modes at the minimum-sink trim (AeroBuildup)",
         "Real part of eigenvalue [1/s] (symmetric log)",
@@ -246,14 +249,17 @@ def plot_cg_range(designs: dict, path, ranges: dict = None) -> dict:
         axes[1].plot(x, r["elevator"], color=c, lw=2)
         sm0 = 100 * np.interp(r["x_cg_design"], r["x_cg"], r["static_margin"])
         axes[0].plot(x0, sm0, "o", color=c)
-        axes[0].annotate(f"{label}: CG at {x0:.0f}% MAC, SM {sm0:.1f}%", (x0, sm0), xytext=(6, 4),
-                         textcoords="offset points", color=c, fontsize=9)
+        axes[0].annotate(f"{sm0:.1f}% at the CG\nof the design", (x0, sm0), xytext=(8, 4),
+                         textcoords="offset points", ha="left", va="bottom", color=c, fontsize=9)
+        axes[1].annotate(label, (x[-1], r["elevator"][-1]), xytext=(-6, 4),
+                         textcoords="offset points", ha="right", va="bottom", color=c, fontsize=10)
+        axes[1].plot(x0, np.interp(r["x_cg_design"], r["x_cg"], r["elevator"]), "o", color=c)
     axes[0].axhline(0, color="0.8", lw=1, zorder=0)
     axes[0].set_ylabel("Static margin [% MAC]")
     axes[1].set_ylabel("Elevator trim at min sink [deg]\n(+: trailing edge down)")
     plt.sca(axes[1])
     p.show_plot("CG range (AeroBuildup)", "CG behind the wing's root leading edge [% MAC]", None,
-                savefig=str(path), show=False)
+                savefig=str(path), show=False, label_current_axes_only=True)
     plt.close(fig)
     return ranges
 

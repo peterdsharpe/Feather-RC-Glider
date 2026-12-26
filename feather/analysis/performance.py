@@ -117,7 +117,8 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
 
     Returns a dict of arrays: speed [m/s], gamma [deg], sink_rate [m/s], LD, CL, alpha [deg],
     sideslip [deg], the deflection of each control [deg], and confidence (NeuralFoil's).
-    Raises RuntimeError if a glide cannot be trimmed (below stall, or beyond the controls' throw).
+    Glides that cannot be trimmed (below stall, or beyond the controls' throw) are NaN; if none
+    can, this raises RuntimeError.
     """
     mass_props = design.mass_props_TOGW if mass_props is None else mass_props
     n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
@@ -135,11 +136,20 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
             return mass_props
         return asb.MassProperties(**{k: item(v, i) for k, v in mass_props.__dict__.items()})
 
-    results = [
-        _solve_glides(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i))
-        for i in range(n)
-    ]
-    return {k: np.array([float(r[k]) for r in results]) for k in results[0]}
+    results = []
+    for i in range(n):
+        try:
+            results.append(
+                _solve_glides(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i))
+            )
+        except RuntimeError:
+            results.append(None)
+    found = [r for r in results if r is not None]
+    if not found:
+        raise RuntimeError("Found no trimmed glide at any of the given conditions")
+    return {
+        k: np.array([np.nan if r is None else float(r[k]) for r in results]) for k in found[0]
+    }
 
 
 def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
@@ -368,13 +378,12 @@ def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dic
         rudder=glides["Rudder"],
         sideslip=glides["sideslip"],
     )
-    i = int(np.clip(np.argmax(result["climb_rate"]), 1, len(bank_angles) - 2))
-    window = slice(i - 1, i + 2)
-    a, b, _ = np.polyfit(bank_angles[window], result["climb_rate"][window], 2)
-    best_bank = float(np.clip(-b / (2 * a), bank_angles[i - 1], bank_angles[i + 1])) if a < 0 else float(bank_angles[i])
-    best = {
-        k: float(np.interp(best_bank, bank_angles, v)) for k, v in result.items()
-    }
+    ok = np.isfinite(result["climb_rate"])  # Banked glides that could not be trimmed are NaN
+    banks, climbs = bank_angles[ok], result["climb_rate"][ok]
+    i = int(np.clip(np.argmax(climbs), 1, len(banks) - 2))
+    a, b, _ = np.polyfit(banks[i - 1 : i + 2], climbs[i - 1 : i + 2], 2)
+    best_bank = float(np.clip(-b / (2 * a), banks[i - 1], banks[i + 1])) if a < 0 else float(banks[i])
+    best = {k: float(np.interp(best_bank, banks, v[ok])) for k, v in result.items()}
     return dict(**result, best=best, thermal=thermal)
 
 
@@ -405,27 +414,29 @@ def plot_speed_polar(designs: dict, path, polars: dict = None) -> dict:
     polars = polars or {label: speed_polar(params) for label, params in designs.items()}
     colors = design_colors(polars)
     fig, axes = plt.subplots(3, 1, figsize=(7, 9), sharex=True)
-    for label, polar in polars.items():
+    for j, (label, polar) in enumerate(polars.items()):
         c = colors[label]
         lw = 1.5 if c == GRAY else 2.2
+        dy = 26 * j  # Labels of later designs stack above those of earlier ones
         for ax, key in zip(axes, ["sink_rate", "LD", "elevator"]):
             ax.plot(polar["speed"], polar[key], color=c, lw=lw)
         ms, bg = polar["min_sink"], polar["best_glide"]
         axes[0].plot(ms["speed"], ms["sink_rate"], "o", color=c)
         axes[0].annotate(
             f"min sink {ms['sink_rate']:.3f} m/s\nat {ms['speed']:.2f} m/s",
-            (ms["speed"], ms["sink_rate"]), xytext=(0, -10), textcoords="offset points",
-            ha="left", va="top", color=c, fontsize=9,
+            (ms["speed"], ms["sink_rate"]), xytext=(6, 8 + dy), textcoords="offset points",
+            ha="left", va="bottom", color=c, fontsize=9,
         )
+        axes[2].plot([ms["speed"], bg["speed"]], [ms["elevator"], bg["elevator"]], "o", color=c)
         axes[1].plot(bg["speed"], bg["LD"], "o", color=c)
         axes[1].annotate(
             f"best glide {bg['LD']:.1f}\nat {bg['speed']:.2f} m/s",
-            (bg["speed"], bg["LD"]), xytext=(6, 4), textcoords="offset points",
+            (bg["speed"], bg["LD"]), xytext=(6, 4 + dy), textcoords="offset points",
             ha="left", va="bottom", color=c, fontsize=9,
         )
         axes[1].annotate(
-            label, (polar["speed"][-1], polar["LD"][-1]), xytext=(4, 0),
-            textcoords="offset points", ha="left", va="center", color=c, fontsize=10,
+            label, (polar["speed"][-1], polar["LD"][-1]), xytext=(-4, 8 + 14 * j),
+            textcoords="offset points", ha="right", va="bottom", color=c, fontsize=10,
         )
         axes[2].annotate(
             "stall", (polar["speed"][0], polar["elevator"][0]), xytext=(4, 0),
@@ -434,7 +445,8 @@ def plot_speed_polar(designs: dict, path, polars: dict = None) -> dict:
     axes[0].set_ylabel("Sink rate [m/s]")
     axes[1].set_ylabel("Glide ratio L/D [-]")
     axes[2].set_ylabel("Elevator trim [deg]\n(+: trailing edge down)")
-    axes[0].set_ylim(bottom=0)
+    sink_max = max(polar["min_sink"]["sink_rate"] for polar in polars.values())
+    axes[0].set_ylim(0, 4 * sink_max)  # The fast end is clipped, to show the region of min sink
     axes[1].set_ylim(bottom=0)
     for ax in axes:
         ax.margins(x=0.12)
@@ -469,13 +481,15 @@ def plot_circling(designs: dict, path, circles: dict = None) -> dict:
         (0.5 * thermal["r2"], float(allen_updraft(0.5 * thermal["r2"], thermal))),
         xytext=(8, 8), textcoords="offset points", color="0.5", fontsize=9,
     )
-    for label, circle in circles.items():
+    labels = list(circles)
+    for j, (label, circle) in enumerate(circles.items()):
         c = colors[label]
         lw = 1.5 if c == GRAY else 2.2
+        dy = 26 * j  # Labels of later designs stack above those of earlier ones
         axes[0].plot(circle["radius"], circle["sink_rate"], color=c, lw=lw)
         axes[0].annotate(
-            label, (circle["radius"][0], circle["sink_rate"][0]), xytext=(4, 0),
-            textcoords="offset points", ha="left", va="center", color=c, fontsize=10,
+            label, (circle["radius"][0], circle["sink_rate"][0]), xytext=(4, -6 - 14 * j),
+            textcoords="offset points", ha="left", va="top", color=c, fontsize=10,
         )
         axes[1].plot(circle["radius"], circle["climb_rate"], color=c, lw=lw)
         best = circle["best"]
@@ -483,10 +497,10 @@ def plot_circling(designs: dict, path, circles: dict = None) -> dict:
         axes[1].annotate(
             f"{best['climb_rate']:+.2f} m/s at {best['bank_angle']:.0f}° bank,\n"
             f"R = {best['radius']:.1f} m, {best['speed']:.2f} m/s",
-            (best["radius"], best["climb_rate"]), xytext=(8, 4), textcoords="offset points",
+            (best["radius"], best["climb_rate"]), xytext=(8, 4 + dy), textcoords="offset points",
             ha="left", va="bottom", color=c, fontsize=9,
         )
-        for bank in (15, 30, 45):
+        for bank in (15, 30, 45) if label == labels[-1] else ():  # Bank angles named once
             if circle["bank_angle"][0] <= bank <= circle["bank_angle"][-1]:
                 axes[0].annotate(
                     f"{bank}°", (np.interp(bank, circle["bank_angle"], circle["radius"]),
