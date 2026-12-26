@@ -11,6 +11,7 @@ Run as `python -m feather.analysis.stability [design.json ...]` to write the fig
 under build/stability/, for the 2023 design and the designs given.
 """
 
+import copy
 import functools
 import json
 import sys
@@ -40,10 +41,24 @@ MODE_LABELS = {
 }
 
 
-def _alpha_derivatives(method, airplane, op_point) -> dict:
-    return method(airplane=airplane, op_point=op_point).run_with_stability_derivatives(
-        alpha=True, beta=False, p=False, q=False, r=False
-    )
+ALPHA_STEP = 1.0  # [deg], as `feather.design.Settings.stability_alpha_step`
+
+
+def _alpha_derivatives(method, airplane, op_point, step=ALPHA_STEP) -> dict:
+    """
+    CLa and Cma [1/rad] and the neutral point x_np [m], from the secants of CL and Cm over alpha +- `step`
+    [deg] at fixed controls. At these Reynolds numbers the lift curves have kinks, where the local
+    derivatives can take almost any value.
+    """
+    runs = []
+    for sign in (-1, 1):
+        shifted = copy.copy(op_point)
+        shifted.alpha = op_point.alpha + sign * step
+        runs.append(method(airplane=airplane, op_point=shifted).run())
+    d_alpha = np.radians(2 * step)
+    CLa = (runs[1]["CL"] - runs[0]["CL"]) / d_alpha
+    Cma = (runs[1]["Cm"] - runs[0]["Cm"]) / d_alpha
+    return dict(CLa=CLa, Cma=Cma, x_np=airplane.xyz_ref[0] - Cma / CLa * airplane.c_ref)
 
 
 def modes(params, min_sink: dict = None) -> list:
@@ -266,9 +281,9 @@ def plot_cg_range(designs: dict, path, ranges: dict = None) -> dict:
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    paths = [pf.AS_BUILT_2023] + [Path(a) for a in argv]
+    paths = [pf.DESIGN_2023] + [Path(a) for a in argv]
     designs = {
-        ("2023" if path == pf.AS_BUILT_2023 else path.stem): dsn_module.load_params(path)
+        ("2023" if path == pf.DESIGN_2023 else path.stem): dsn_module.load_params(path)
         for path in paths
     }
     BUILD.mkdir(parents=True, exist_ok=True)

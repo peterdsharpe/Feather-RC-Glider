@@ -49,7 +49,7 @@ if __name__ == "__main__":
         f"  (at 1 m: {fit(1.0) * 1e3:.1f} g)"
     )
 
-    designs = sys.argv[1:] or [str(ROOT / "designs" / "as_built_2023.json")]
+    designs = sys.argv[1:] or [str(ROOT / "designs" / "design_2023.json")]
 
     fig, ax = plt.subplots(figsize=(6, 4.5))
     plt.loglog(span, mass_wing * 1e3, ".", color="gray", alpha=0.6, markersize=8)
@@ -90,7 +90,7 @@ if __name__ == "__main__":
         axis.set_minor_formatter(plt.NullFormatter())
     ax.set_xticks([0.7, 1, 2, 3, 4])
     ax.set_yticks([20, 50, 100, 200, 500, 1000])
-    plt.title(f"Feather's wing weighs {ratios[0]:.0%} of the trend for its span")
+    plt.title(f"Feather's wing weighs {ratios[-1]:.0%} of the trend for its span")
     plt.xlabel("Span [m]")
     plt.ylabel("Wing mass [g]")
     plt.tight_layout()

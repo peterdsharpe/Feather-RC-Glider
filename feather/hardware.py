@@ -97,7 +97,7 @@ boom_outer_diameter_rear = 5.2e-3
 boom_inner_diameter_rear = 4.4e-3
 boom_youngs_modulus = 200e9  # High-modulus carbon, estimated
 
-##### The V-tail as built in 2023: two flat panels printed in LW-PLA, each with a living hinge. They taper
+##### The V-tail of the 2023 design: two flat panels printed in LW-PLA, each with a living hinge. They taper
 # from 0.9 mm thick at the root to 0.1 mm at the tip, 0.5 mm on average (measured on the 2023 STL).
 
 vtail_mass = 4.26e-3  # Both panels, with their hinges and horns [2023]

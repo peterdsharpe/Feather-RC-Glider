@@ -15,7 +15,7 @@ from feather.analysis import validation as val
 
 @pytest.fixture(scope="module")
 def flight():
-    params = d.load_params(ROOT / "designs" / "as_built_2023.json")
+    params = d.load_params(ROOT / "designs" / "design_2023.json")
     return val.flight_conditions(params)
 
 

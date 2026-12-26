@@ -5,7 +5,7 @@ Units: CadQuery works in millimeters, so every shape here is in mm, in geometry 
 `feather.geometry`: x aft, y right, z up, origin at the wing root leading edge) unless a function says
 it is in the panel's own, flat frame. Parameters come in meters and degrees, as everywhere else.
 
-Each panel is a flat plate with the planform `hardware.vtail_planform` x `vtail_scale`, placed where
+Each panel is a flat plate with the planform `hardware.vtail_planform`, scaled by `geometry.vtail_scales`, placed where
 `feather.geometry.make_vtail` puts it: root leading edge on the boom axis, rotated by `vtail_incidence`
 about its span line and then by `vtail_dihedral`. A printed living hinge at `hardware.vtail_hinge_x_over_c`
 splits off the ruddervator; it is a thin web between two V-grooves (the bevels) that close at +/- 25 deg
@@ -68,11 +68,11 @@ def planform(params: dict):
     The planform of one panel in its own flat frame [mm]: X aft from the root leading edge, Y along the span.
     Returns (y, x_le, chord) at the measured stations of `hardware.vtail_planform`, scaled.
     """
-    s = params["vtail_scale"] * MM
+    sx, sy = geo.vtail_scales(params)
     return (
-        np.array(hw.vtail_planform["y_le"]) * s,
-        np.array(hw.vtail_planform["x_le"]) * s,
-        np.array(hw.vtail_planform["chord"]) * s,
+        np.array(hw.vtail_planform["y_le"]) * sy * MM,
+        np.array(hw.vtail_planform["x_le"]) * sx * MM,
+        np.array(hw.vtail_planform["chord"]) * sx * MM,
     )
 
 
@@ -264,7 +264,7 @@ def vtail_parts(params: dict) -> dict:
     }
 
 
-def main(path: str = "designs/as_built_2023.json", out_dir: Path = Path("build/cad/parts")):
+def main(path: str = "designs/design_2023.json", out_dir: Path = Path("build/cad/parts")):
     from feather import design
 
     params = design.load_params(path)

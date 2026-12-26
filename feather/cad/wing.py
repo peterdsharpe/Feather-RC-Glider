@@ -205,7 +205,7 @@ def main(argv=None):
     from feather import design as d
 
     argv = sys.argv[1:] if argv is None else argv
-    params = d.load_params(argv[0] if argv else "designs/as_built_2023.json")
+    params = d.load_params(argv[0] if argv else "designs/design_2023.json")
     solid = wing_half_solid(params)
     paths = export(params)
     foam = volume(solid)  # mm^3

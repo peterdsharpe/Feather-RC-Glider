@@ -9,7 +9,8 @@ The design must, besides (see `Settings` for the numbers):
 - glide with L/D >= 6 from just below its minimum-sink speed to twice that speed, trimmed by the
   ruddervators alone, within a part of their throw that leaves the rest for maneuvering;
 - turn at a thermalling bank angle with the ruddervators alone (it has no ailerons);
-- be stable: a static margin, a damped Dutch roll, and a spiral mode that diverges slowly if at all;
+- be stable: a static margin, more up-elevator the slower it flies, a damped Dutch roll, and a
+  spiral mode that diverges slowly if at all;
 - be castable: the spar fits inside the foam, and the tip is not too thin;
 - stay where NeuralFoil is trustworthy.
 
@@ -19,7 +20,7 @@ A small penalty on ballast and on thin wing tips expresses a minor preference fo
 import copy
 import functools
 import json
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass
 from pathlib import Path
 
 import aerosandbox as asb
@@ -41,9 +42,9 @@ def kulfan_parameters(airfoil_name: str) -> dict:
     )
 
 
-### The design as built in 2023: the solution of the 2023 optimization, exported to XFLR5 then, and moved
+### The 2023 design: the solution of the 2023 optimization, exported to XFLR5 then, and moved
 # to this datum (the root leading edge of the wing).
-AS_BUILT_2023 = dict(
+DESIGN_2023 = dict(
     span=1.0,
     wing_root_chord=0.19622,
     wing_taper=0.4,
@@ -51,6 +52,7 @@ AS_BUILT_2023 = dict(
     wing_dihedral=11.0,
     **kulfan_parameters("ag13"),
     vtail_scale=1.0,
+    vtail_aspect_ratio=geo.vtail_aspect_ratio_2023,
     vtail_dihedral=37.0,
     vtail_incidence=-4.667,
     x_nose=-0.1496,
@@ -104,7 +106,7 @@ def load_params(path: Path) -> dict:
 
 @dataclass
 class Settings:
-    variant: str = "new_wing"  # "new_wing": keep the 2023 V-tail panels; "clean_sheet": size them too
+    variant: str = "new_wing"  # "new_wing": keep the 2023 V-tail panels; "clean_sheet": size and stretch them too
     free_airfoil: bool = True
     free_planform: bool = True
     span: float = 1.0
@@ -121,7 +123,11 @@ class Settings:
     turn_bank_angle: float = 25.0  # [deg]
     turn_deflection_max: float = 15.0  # Of each ruddervator in the turn: elevator plus rudder [deg]
     turn_sideslip_max: float = 10.0  # [deg]
+    # The static margin, -dCm/dCL about the CG at fixed controls, at the design point. At these Reynolds
+    # numbers, lift curves have kinks where the local derivative can take almost any value (an optimum
+    # had a local margin of +8% where that over +-1 deg was 0), so it is taken over +-stability_alpha_step.
     static_margin_min: float = 0.08
+    stability_alpha_step: float = 1.0  # [deg]
     spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable
     dutch_roll_damping_min: float = 0.1
     roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
@@ -187,6 +193,7 @@ def _problem(
         variable("vtail_incidence", -15, 15)
         if settings.variant == "clean_sheet":
             variable("vtail_scale", 0.5, 2)
+            variable("vtail_aspect_ratio", geo.vtail_aspect_ratio_2023 / 2, geo.vtail_aspect_ratio_2023 * 2)
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
         variable("x_nose", upper_bound=0)
@@ -197,7 +204,6 @@ def _problem(
     design = make_design(p)
     airplane = design.airplane
     mass_props = design.mass_props_TOGW
-    weight = mass_props.mass * hw.g
     analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
 
     def glide(velocity, init_gamma, **kwargs):
@@ -257,7 +263,14 @@ def _problem(
         airplane=design_point.airplane, op_point=design_point.op_point
     ).run_with_stability_derivatives()
     mac = design.wing.mean_aerodynamic_chord()
-    static_margin = (aero["x_np"] - mass_props.x_cg) / mac
+    static_margin_local = (aero["x_np"] - mass_props.x_cg) / mac
+    secant = []
+    for sign in (-1, 1):
+        op_point = copy.copy(design_point.op_point)
+        op_point.alpha = design_point.op_point.alpha + sign * settings.stability_alpha_step
+        secant.append(analysis(airplane=design_point.airplane, op_point=op_point).run())
+    # Moments are about the CG (asb.Trim puts xyz_ref there) and c_ref is the MAC:
+    static_margin = -(secant[1]["Cm"] - secant[0]["Cm"]) / (secant[1]["CL"] - secant[0]["CL"])
     modes = asb.get_modes(
         design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
     )
@@ -340,6 +353,11 @@ def _problem(
             opti.subject_to(
                 np.abs(trim.deflections["Elevator"]) <= settings.trim_deflection_max
             )
+        # More up-elevator (negative) the slower it flies: stable, with the stick fixed, between the speeds
+        elevators = [envelope.deflections["Elevator"][i] for i in range(len(ratios))]
+        elevators.append(design_point.deflections["Elevator"])
+        by_speed = [elevators[i] for i in np.argsort(list(ratios) + [1.0])]
+        opti.subject_to([faster >= slower for slower, faster in zip(by_speed[:-1], by_speed[1:])])
         for sign in [1, -1]:
             opti.subject_to(
                 np.abs(turn.deflections["Elevator"] + sign * turn.deflections["Rudder"])
@@ -373,11 +391,12 @@ def _problem(
         turn_gamma=turn_gamma,
         turn_alpha=turn.op_point.alpha,
         static_margin=static_margin,
+        static_margin_local=static_margin_local,
         horizontal_tail_volume=horizontal_tail_volume,
         vertical_tail_volume=vertical_tail_volume,
         spiral_parameter=spiral_parameter,
         roll_control=roll_control,
-        x_np=aero["x_np"],
+        x_np=mass_props.x_cg + static_margin * mac,
         Cnb=aero["Cnb"],
         Clb=aero["Clb"],
         spiral_eigenvalue=modes["spiral"]["eigenvalue_real"],
@@ -401,11 +420,15 @@ def _problem(
     return opti, design, outputs
 
 
+IPOPT_OPTIONS = {}  # Passed to IPOPT by every solve
+
+
 def _solve(opti, design, outputs, verbose, raise_on_failure=False):
     sol = opti.solve(
         verbose=verbose,
         max_iter=1000,
         behavior_on_failure="raise" if raise_on_failure else "return_last",
+        options=dict(IPOPT_OPTIONS),
     )
     params = {k: sol(v) for k, v in design.params.items()}
     performance = {k: sol(v) for k, v in outputs.items()}
@@ -415,7 +438,7 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False):
 
 def optimize(
     settings: Settings = Settings(),
-    start: dict = AS_BUILT_2023,
+    start: dict = DESIGN_2023,
     guess: dict | None = None,
     verbose: bool = False,
 ):

@@ -17,7 +17,9 @@ Parameters (keys of `params`):
     wing_airfoil_lower_weights
     wing_airfoil_leading_edge_weight
     wing_airfoil_TE_thickness    Trailing-edge thickness over chord [-]
-    vtail_scale                  Size of the V-tail panels relative to those built in 2023 [-]
+    vtail_scale                  Size of the V-tail panels relative to those of the 2023 design [-]
+    vtail_aspect_ratio           Of the two V-tail panels together: span squared over area, both along the
+                                 panels [-]
     vtail_dihedral               [deg]
     vtail_incidence              Of both panels, positive with the leading edge up [deg]
     x_nose                       Front face of the motor mount, where the boom starts [m]
@@ -36,11 +38,16 @@ vtail_root_on_boom = 0.7  # The boom ends at this fraction of the V-tail's root 
 # sections all have nearly the lift slope of a flat plate, and NeuralFoil agrees with XFoil on NACA 0003 (with
 # NACA 0002, trims at large deflections fall onto a stalled branch).
 vtail_airfoil = asb.Airfoil("naca0003")
+# Of the 2023 V-tail, both panels together, along the panels (about 5.5)
+vtail_aspect_ratio_2023 = float(
+    (2 * hw.vtail_planform["y_le"][-1]) ** 2
+    / (2 * np.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"]))
+)
 spar_x_over_c = 0.3  # The spar runs through this fraction of the chord, at the root and at its end
 spar_span_fraction = 0.8  # The spar ends at this fraction of the half-span
 
 ### The pod, relative to x_nose: the motor sits in front of the mount, the brick on top of the boom and
-# the battery below it, as built in 2023.
+# the battery below it, as in the 2023 design.
 motor_x = -0.3 * 25.4e-3  # Center of the motor
 motor_z = boom_z + 8.95e-3  # Axis of the motor, above the boom so that its bolts clear it (2023 mount)
 propeller_x = -0.7 * 25.4e-3
@@ -114,29 +121,38 @@ def make_wing(params: dict) -> asb.Wing:
     return asb.Wing(name="Wing", symmetric=True, xsecs=xsecs)
 
 
+def vtail_scales(params: dict) -> tuple:
+    """
+    The chordwise and spanwise scale factors [-] of the V-tail panels, relative to the 2023 panels:
+    `vtail_scale` sets their size and `vtail_aspect_ratio` stretches them along their span.
+    """
+    stretch = (params["vtail_aspect_ratio"] / vtail_aspect_ratio_2023) ** 0.5
+    return params["vtail_scale"] / stretch, params["vtail_scale"] * stretch
+
+
 def make_vtail(params: dict) -> asb.Wing:
     """
-    The V-tail: the 2023 panels, scaled by `vtail_scale`, with ruddervators.
+    The V-tail: panels of the 2023 shape, scaled as `vtail_scales` says, with ruddervators.
 
     Each panel has one control surface along its whole span, behind a living hinge. Moving both
     the same way is "Elevator" and moving them opposite ways is "Rudder"; AeroBuildup adds the two.
     """
-    scale = params["vtail_scale"]
+    sx, sy = vtail_scales(params)
     planform = hw.vtail_planform
-    root_chord = scale * planform["chord"][0]
+    root_chord = sx * planform["chord"][0]
     x_le_root = params["x_tail"] - vtail_root_on_boom * root_chord
     n = len(planform["chord"])
     xsecs = []
     for i in range(n):
-        y = scale * planform["y_le"][i]
+        y = sy * planform["y_le"][i]
         xsecs.append(
             asb.WingXSec(
                 xyz_le=[
-                    x_le_root + scale * planform["x_le"][i],
+                    x_le_root + sx * planform["x_le"][i],
                     y * np.cosd(params["vtail_dihedral"]),
                     boom_z + y * np.sind(params["vtail_dihedral"]),
                 ],
-                chord=scale * planform["chord"][i],
+                chord=sx * planform["chord"][i],
                 twist=params["vtail_incidence"],
                 airfoil=vtail_airfoil,
                 control_surfaces=[

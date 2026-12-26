@@ -27,6 +27,7 @@
     "wing_airfoil_leading_edge_weight": 0.18165426728628145,
     "wing_airfoil_TE_thickness": 0.0008679640806596008,
     "vtail_scale": 1.0,
+    "vtail_aspect_ratio": 5.52303951274518,
     "vtail_dihedral": 37.0,
     "vtail_incidence": -4.667,
     "x_nose": -0.1496,

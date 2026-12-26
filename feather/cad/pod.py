@@ -225,11 +225,13 @@ def wing_mount(params: dict) -> cq.Workplane:
         collars = collar if collars is None else collars.union(collar)
     ### Side walls, from the boom's axis up to the wing, on which the wing rests
     walls = _box(x0, x1, -s, s, z_boom, 30).cut(_box(x0 - 1, x1 + 1, -s + t, s - t, z_boom - 1, 31))
-    ### A web along the spar rib up to the spar, to carry the joiner; trimmed to the wing with the rest
-    web = _box(x_spar - t / 2, x_spar + t / 2, -s, s, z_boom, root[2])
-    saddle = collars.union(walls).union(ribs).union(web)
+    saddle = collars.union(walls).union(ribs)
     for side in (1, -1):
         saddle = saddle.cut(_wing_lower_cutter(params, side))
+    ### A web along the spar rib, from the boom up to the spar's axis, to carry the joiner. The spar runs on
+    # the airfoil's mean line, above the wing's lower surface, so the web stands into the foam, as the
+    # sockets do.
+    saddle = saddle.union(_box(x_spar - t / 2, x_spar + t / 2, -s, s, z_boom, root[2]))
 
     ### Spar joiner: a tube along each half of the spar, from the plane of symmetry
     r_spar = hw.spar_outer_diameter * MM / 2 + clearance
@@ -270,7 +272,7 @@ def pod_parts(params: dict) -> dict:
     }
 
 
-def main(path: str = "designs/as_built_2023.json", out_dir: Path = Path("build/cad/parts")):
+def main(path: str = "designs/design_2023.json", out_dir: Path = Path("build/cad/parts")):
     from feather import design
 
     params = design.load_params(path)

@@ -141,7 +141,7 @@ def export(params: dict, out_dir: Path = Path("build/cad")) -> None:
     (out_dir / "masses.txt").write_text(mass_report(params, parts) + "\n")
 
 
-def main(path: str = "designs/as_built_2023.json", out_dir: Path = Path("build/cad")):
+def main(path: str = "designs/design_2023.json", out_dir: Path = Path("build/cad")):
     from feather import design
 
     params = design.load_params(path)

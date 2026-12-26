@@ -21,7 +21,6 @@ which writes build/drawing/<design name>.png and .pdf.
 import sys
 from pathlib import Path
 
-import matplotlib
 
 import matplotlib.font_manager as fm
 import matplotlib.patches as mpatches
@@ -613,7 +612,7 @@ def _ordinates(sheet, view, features, y_base, gap=0.14):
 
 
 def main():
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("designs/as_built_2023.json")
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("designs/design_2023.json")
     params = d.load_params(path)
     out = make_drawing(params, Path("build/drawing") / path.stem, subtitle=path.stem)
     for f in out:

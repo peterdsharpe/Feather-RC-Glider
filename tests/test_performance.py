@@ -1,19 +1,19 @@
 """Smoke tests of feather.analysis.performance and feather.analysis.stability, on the 2023 design."""
 
+import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-
-from feather import design as d  # noqa: E402
-from feather.analysis import performance as pf  # noqa: E402
-from feather.analysis import stability as st  # noqa: E402
+from feather import design as d
+from feather.analysis import performance as pf
+from feather.analysis import stability as st
 
 
 @pytest.fixture(scope="module")
 def params():
-    return d.load_params(pf.AS_BUILT_2023)
+    return d.load_params(pf.DESIGN_2023)
 
 
 @pytest.fixture(scope="module")
@@ -22,10 +22,11 @@ def min_sink(params):
 
 
 def test_min_sink_matches_design_model(min_sink):
-    # The numbers of feather.design.analyze for the 2023 design
-    assert min_sink["sink_rate"] == pytest.approx(0.276, abs=0.002)
-    assert min_sink["speed"] == pytest.approx(3.50, abs=0.03)
-    assert min_sink["CL"] == pytest.approx(0.63, abs=0.01)
+    # feather.design.analyze, as optimize.py saved it
+    expected = json.loads(Path(pf.DESIGN_2023).with_suffix(".performance.json").read_text())
+    assert min_sink["sink_rate"] == pytest.approx(expected["sink_rate"], abs=0.002)
+    assert min_sink["speed"] == pytest.approx(expected["speed"], abs=0.03)
+    assert min_sink["CL"] == pytest.approx(expected["CL"], abs=0.01)
 
 
 def test_speed_polar(params):
@@ -80,4 +81,5 @@ def test_cg_range(params, min_sink):
     r = st.cg_range(params, min_sink=min_sink, x_cgs=None)
     assert np.all(np.diff(r["static_margin"]) < 0)  # Moving the CG aft destabilizes
     sm0 = np.interp(r["x_cg_design"], r["x_cg"], r["static_margin"])
-    assert sm0 == pytest.approx(0.085, abs=0.02)
+    expected = json.loads(Path(pf.DESIGN_2023).with_suffix(".performance.json").read_text())
+    assert sm0 == pytest.approx(expected["static_margin"], abs=0.01)  # As feather.design has it

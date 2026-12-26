@@ -6,10 +6,11 @@ import pytest
 
 from feather import design as d
 from feather import geometry as geo
+from feather import hardware as hw
 from feather.cad import molds as molds_cad
 from feather.cad import wing as wing_cad
 
-params = d.load_params("designs/as_built_2023.json")
+params = d.load_params("designs/design_2023.json")
 
 
 def test_wing_half_volume_matches_aerosandbox():
@@ -28,7 +29,7 @@ def test_wing_half_has_spar_bore():
     with_bore = wing_cad.wing_half_solid(params)
     assert with_bore.isValid()
     root, end = wing_cad.spar_axis(params)
-    bore = 3.14159 / 4 * 3.0**2 * ((end - root) ** 2).sum() ** 0.5  # mm^3
+    bore = 3.14159 / 4 * (hw.spar_outer_diameter * 1e3) ** 2 * ((end - root) ** 2).sum() ** 0.5  # mm^3
     assert without - wing_cad.volume(with_bore) == pytest.approx(bore, rel=0.05)
     assert wing_cad.check_spar_fits(params) >= 0.5
 

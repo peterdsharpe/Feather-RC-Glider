@@ -1,16 +1,19 @@
 """
 Optimize Feather, and compare the result with the 2023 design.
 
-    uv run python optimize.py             # The design variants, about 15 minutes
+    uv run python optimize.py             # The designs, about 20 minutes
     uv run python optimize.py --trades    # Also the span and foam-density trades, about an hour more
 
-Writes designs/<name>.json (the design parameters) and designs/<name>.performance.json (what
-`feather.design` computes for it), and prints a comparison.
+Three designs, each optimized from the one before: the 2023 design (analyzed only), a new wing on the
+2023 tail (new_wing), and the 2026 design, whose tail is new too. Writes designs/<name>.json (the
+design parameters) and designs/<name>.performance.json (what `feather.design` computes for it), and
+prints a comparison.
 """
 
 import argparse
 import dataclasses
 import json
+import time
 from pathlib import Path
 
 import aerosandbox.numpy as np
@@ -19,17 +22,18 @@ from feather import design as d
 
 DESIGNS = Path(__file__).parent / "designs"
 
-# Ease of build: the 2023 V-tail panels, boom and pod are built. A clean-sheet tail must beat the new wing
-# alone by this much to be worth building.
-CLEAN_SHEET_GAIN_REQUIRED = 0.03
-
-
 def optimize(settings: d.Settings, start: dict, guess: dict):
     """
     `feather.design.optimize`, then a check of the result's minimum sink from several starting speeds:
     if one sinks slower, the optimizer stopped at a local minimum over speed, so optimize again from it.
     """
+    t = time.time()
     design, performance = d.optimize(settings, start=start, guess=guess)
+    print(
+        f"  optimized in {(time.time() - t) / 60:.1f} min ({'converged' if performance['converged'] else 'NOT CONVERGED'}): "
+        f"sink rate {performance['sink_rate']:.4f} m/s",
+        flush=True,
+    )
     _, check = d.analyze(design.params, settings)
     if check["sink_rate"] < 0.995 * performance["sink_rate"]:
         print(
@@ -49,10 +53,6 @@ def save(name: str, design: d.Design, performance: dict) -> None:
         )
         + "\n"
     )
-
-
-def load_performance(name: str) -> dict:
-    return json.loads((DESIGNS / f"{name}.performance.json").read_text())
 
 
 def report(results: dict) -> None:
@@ -87,39 +87,31 @@ def main(trades: bool = False):
     results = {}
 
     # Each optimization starts from the previous design and its trimmed flight conditions.
-    _, results["2023"] = d.analyze(d.AS_BUILT_2023)
-    save("as_built_2023", d.make_design(d.AS_BUILT_2023), results["2023"])
+    _, results["2023"] = d.analyze(d.DESIGN_2023)
+    save("design_2023", d.make_design(d.DESIGN_2023), results["2023"])
 
     ### A new wing on the 2023 tail: first with the 2023 airfoil, then with its own
     settings = d.Settings(variant="new_wing", free_airfoil=False)
-    design, performance = optimize(settings, start=d.AS_BUILT_2023, guess=results["2023"])
+    design, performance = optimize(settings, start=d.DESIGN_2023, guess=results["2023"])
     print(f"New wing, 2023 airfoil: sink rate {performance['sink_rate']:.4f} m/s")
     settings = dataclasses.replace(settings, free_airfoil=True)
     new_wing, results["new wing"] = optimize(settings, start=design.params, guess=performance)
     save("new_wing", new_wing, results["new wing"])
 
-    ### A clean sheet: the V-tail's size is free too
-    settings_clean = dataclasses.replace(settings, variant="clean_sheet")
-    clean, results["clean sheet"] = optimize(
-        settings_clean, start=new_wing.params, guess=results["new wing"]
-    )
-    save("clean_sheet", clean, results["clean sheet"])
+    ### The 2026 design: the V-tail's size and aspect ratio are free too
+    settings = dataclasses.replace(settings, variant="clean_sheet")
+    design_2026, results["2026"] = optimize(settings, start=new_wing.params, guess=results["new wing"])
+    save("design_2026", design_2026, results["2026"])
 
-    gain = 1 - results["clean sheet"]["sink_rate"] / results["new wing"]["sink_rate"]
-    chosen = "clean_sheet" if gain > CLEAN_SHEET_GAIN_REQUIRED else "new_wing"
+    sink = {k: v["sink_rate"] for k, v in results.items()}
     print(
-        f"A clean-sheet tail sinks {gain:.1%} slower than the new wing on the 2023 tail; "
-        f"chosen: {chosen}."
+        f"Minimum sink rate: the new wing alone {1 - sink['new wing'] / sink['2023']:.1%} below 2023, "
+        f"with the new tail {1 - sink['2026'] / sink['2023']:.1%} below."
     )
-    (DESIGNS / "chosen.txt").write_text(chosen + "\n")
     report(results)
 
     if trades:
-        run_trades(
-            d.load_params(DESIGNS / f"{chosen}.json"),
-            load_performance(chosen),
-            settings_clean if chosen == "clean_sheet" else settings,
-        )
+        run_trades(design_2026.params, results["2026"], settings)
 
 
 def run_trades(start: dict, guess: dict, settings: d.Settings) -> None:

@@ -34,7 +34,7 @@ def test_powertrain():
 @pytest.fixture(scope="module")
 def result():
     return m.analyze_mission(
-        d.load_params(ROOT / "designs" / "as_built_2023.json"),
+        d.load_params(ROOT / "designs" / "design_2023.json"),
         n_speeds=8,
         throttles=[1.0, 0.85, 0.7],
     )

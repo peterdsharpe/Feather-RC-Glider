@@ -457,7 +457,7 @@ def plot_wing_bending(cases: dict, path: Path, show: bool = False):
     plt.close(fig)
 
 
-def main(path: str = "designs/as_built_2023.json"):
+def main(path: str = "designs/design_2023.json"):
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     params = d.load_params(path)
     dsn, perf, conditions = val.flight_conditions(params)
@@ -471,7 +471,6 @@ def main(path: str = "designs/as_built_2023.json"):
     spars = compare_spars(dsn, loads, n["n_limit"])
     boom = tail_boom(dsn, perf)
     ae = wing_aeroelasticity(dsn, conditions["min_sink"])
-    half_span = params["span"] / 2
 
     # The fastest speed at which a full-stall pull-up stays within the ultimate load of spar and foam
     n_spar = n_ult * (1 + min(spars[0]["spar_margin"], spars[0]["foam_margin"]))

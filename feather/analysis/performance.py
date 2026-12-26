@@ -23,7 +23,7 @@ from feather import design as dsn_module
 from feather import hardware as hw
 
 ROOT = Path(__file__).resolve().parents[2]
-AS_BUILT_2023 = ROOT / "designs" / "as_built_2023.json"
+DESIGN_2023 = ROOT / "designs" / "design_2023.json"
 BUILD = ROOT / "build" / "performance"
 
 analysis = functools.partial(asb.AeroBuildup, model_size="medium")
@@ -531,9 +531,9 @@ def _jsonable(x):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
-    paths = [AS_BUILT_2023] + [Path(a) for a in argv]
+    paths = [DESIGN_2023] + [Path(a) for a in argv]
     designs = {
-        ("2023" if path == AS_BUILT_2023 else path.stem): dsn_module.load_params(path)
+        ("2023" if path == DESIGN_2023 else path.stem): dsn_module.load_params(path)
         for path in paths
     }
     BUILD.mkdir(parents=True, exist_ok=True)

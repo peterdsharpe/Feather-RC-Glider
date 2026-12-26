@@ -8,18 +8,19 @@ cq = pytest.importorskip("cadquery")
 
 from feather import design as d  # noqa: E402
 from feather import hardware as hw  # noqa: E402
-from feather.cad import assembly, pod, tail  # noqa: E402
+from feather.cad import assembly, tail  # noqa: E402
 from feather.cad.tail import printed_mass  # noqa: E402
 
-AS_BUILT = d.load_params(Path(__file__).resolve().parents[1] / "designs/as_built_2023.json")
+DESIGN_2023 = d.load_params(Path(__file__).resolve().parents[1] / "designs/design_2023.json")
 CHANGED = {
-    **AS_BUILT,
+    **DESIGN_2023,
     **d.kulfan_parameters("sd7037"),
     "wing_root_chord": 0.17,
     "wing_taper": 0.3,
     "wing_rounding": 0.6,
     "wing_dihedral": 7.0,
     "vtail_scale": 1.3,
+    "vtail_aspect_ratio": 7.0,
     "vtail_dihedral": 30.0,
     "vtail_incidence": 2.0,
     "x_nose": -0.12,
@@ -27,9 +28,9 @@ CHANGED = {
 }
 
 
-@pytest.fixture(scope="module", params=["as_built", "changed"])
+@pytest.fixture(scope="module", params=["2023", "changed"])
 def parts(request):
-    params = AS_BUILT if request.param == "as_built" else CHANGED
+    params = DESIGN_2023 if request.param == "2023" else CHANGED
     return params, {k: v[0].val() for k, v in assembly.printed_parts(params).items()}
 
 
@@ -73,7 +74,7 @@ def geo_spar_x(params):
 
 
 def test_masses_match_the_model_on_the_2023_design():
-    parts = assembly.printed_parts(AS_BUILT)
+    parts = assembly.printed_parts(DESIGN_2023)
     panels = sum(printed_mass(*parts[k]) for k in ("vtail_panel_right", "vtail_panel_left"))
     assert panels == pytest.approx(hw.vtail_mass, rel=0.2)
     mounts = sum(printed_mass(*parts[k]) for k in ("motor_mount", "avionics_mount", "wing_mount"))
@@ -92,9 +93,9 @@ def test_panel_planform_matches_the_model():
 
 
 def test_export(tmp_path):
-    assembly.export(AS_BUILT, tmp_path)
+    assembly.export(DESIGN_2023, tmp_path)
     assert (tmp_path / "feather.step").stat().st_size > 1e5
     stls = {p.stem for p in (tmp_path / "parts").glob("*.stl")}
-    assert stls == set(assembly.printed_parts(AS_BUILT))
+    assert stls == set(assembly.printed_parts(DESIGN_2023))
     imported = cq.importers.importStep(str(tmp_path / "feather.step"))
     assert len(imported.solids().vals()) >= 10

@@ -33,7 +33,7 @@ def text_overlaps(fig) -> list:
 
 
 def modified() -> dict:
-    params = d.load_params(ROOT / "designs" / "as_built_2023.json")
+    params = d.load_params(ROOT / "designs" / "design_2023.json")
     params.update(vtail_scale=1.2, wing_dihedral=8.0, **d.kulfan_parameters("sd7037"))
     return params
 
@@ -41,7 +41,7 @@ def modified() -> dict:
 @pytest.mark.parametrize(
     "name, params",
     [
-        ("as_built_2023", d.load_params(ROOT / "designs" / "as_built_2023.json")),
+        ("design_2023", d.load_params(ROOT / "designs" / "design_2023.json")),
         ("modified", modified()),
     ],
 )

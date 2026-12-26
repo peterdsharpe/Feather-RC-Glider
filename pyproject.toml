@@ -4,7 +4,7 @@ version = "0.2.0"
 description = "Design and optimization of Feather, a 1 m, ~60 g RC motor-glider"
 requires-python = ">=3.11"
 dependencies = [
-    "aerosandbox==4.4.1",
+    "aerosandbox==4.5.0",
     "openpyxl>=3.1",
 ]
 

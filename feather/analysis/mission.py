@@ -515,12 +515,12 @@ def summary(results: dict) -> str:
     row("Min-sink speed [m/s]", lambda r: f"{r['perf']['speed']:.2f}")
     for key, name in [("fastest", "Fastest climb"), ("cheapest", "Least-energy climb")]:
         row(f"{name}: throttle", lambda r: f"{r[key]['throttle']:.0%}")
-        row(f"  airspeed [m/s]", lambda r: f"{r[key]['airspeed']:.2f}")
-        row(f"  climb rate [m/s]", lambda r: f"{r[key]['climb_rate']:.2f}")
-        row(f"  climb angle [deg]", lambda r: f"{r[key]['flight_path_angle']:.1f}")
-        row(f"  battery current [A]", lambda r: f"{r[key]['battery_current']:.2f}")
-        row(f"  energy [J/m]", lambda r: f"{r[key]['energy_per_height']:.2f}")
-        row(f"  battery to height efficiency", lambda r: f"{r['design'].mass_props_TOGW.mass * hw.g / r[key]['energy_per_height']:.1%}")
+        row("  airspeed [m/s]", lambda r: f"{r[key]['airspeed']:.2f}")
+        row("  climb rate [m/s]", lambda r: f"{r[key]['climb_rate']:.2f}")
+        row("  climb angle [deg]", lambda r: f"{r[key]['flight_path_angle']:.1f}")
+        row("  battery current [A]", lambda r: f"{r[key]['battery_current']:.2f}")
+        row("  energy [J/m]", lambda r: f"{r[key]['energy_per_height']:.2f}")
+        row("  battery to height efficiency", lambda r: f"{r['design'].mass_props_TOGW.mass * hw.g / r[key]['energy_per_height']:.1%}")
     for k, h in enumerate(launch_heights):
         prefix = f"To {h:.0f} m (least energy):"
         row(prefix + " climb time [s]", lambda r: f"{r['mission_cheapest']['climb_time'][k]:.1f}")
@@ -548,7 +548,7 @@ def summary(results: dict) -> str:
 
 
 def main(argv=None):
-    paths = [ROOT / "designs" / "as_built_2023.json"] + [
+    paths = [ROOT / "designs" / "design_2023.json"] + [
         Path(a) for a in (sys.argv[1:] if argv is None else argv)
     ]
     results = {}

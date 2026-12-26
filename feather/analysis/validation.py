@@ -336,7 +336,7 @@ def plot_spanwise_loads(loads: dict, dsn: d.Design, path: Path, show: bool = Fal
     plt.close(fig)
 
 
-def main(path: str = "designs/as_built_2023.json"):
+def main(path: str = "designs/design_2023.json"):
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     params = d.load_params(path)
     dsn, perf, conditions = flight_conditions(params)

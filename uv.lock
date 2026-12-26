@@ -15,7 +15,7 @@ resolution-markers = [
 
 [[package]]
 name = "aerosandbox"
-version = "4.4.1"
+version = "4.5.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "casadi" },
@@ -31,9 +31,9 @@ dependencies = [
     { name = "sortedcontainers" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/24/b7/8aa8ade684a14e78250afdccdd25919d5830bbe7177b5cef7ffb09a23452/aerosandbox-4.4.1.tar.gz", hash = "sha256:0ba11aaa5f0a855bc8350aeaa1b325ef2ecc03ff54f0ff598da4c3ce7a753322", size = 4063990, upload-time = "2026-12-26T07:00:30.746Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2e/7e/710c3bbd71c0bced0301c07ebe79b9053ebfd31a847a483eaf630e4171bb/aerosandbox-4.5.0.tar.gz", hash = "sha256:a98ee97ed246689336471507b217ae05460ce94bb3cffe360c62f12d958f98a1", size = 4077214, upload-time = "2026-12-26T12:37:34.753Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/31/88/cda4e3aeca3bfa129cba486a743a019d4683464e23924481002b57687a84/aerosandbox-4.4.1-py3-none-any.whl", hash = "sha256:e605a2a535076e3fd78af3f887684850302fbbecdce246124464a87f4542dbdc", size = 4951190, upload-time = "2026-12-26T07:00:28.396Z" },
+    { url = "https://files.pythonhosted.org/packages/2a/a1/66239cbb87cc672ccc6945c4598f3d61e8a19a2d6f918726804d2979e2bb/aerosandbox-4.5.0-py3-none-any.whl", hash = "sha256:74d350038ae76c6e94314bca4d11a27c7fb511abac0642cca0e122daaef1ca93", size = 4965223, upload-time = "2026-12-26T12:37:32.496Z" },
 ]
 
 [[package]]
@@ -599,7 +599,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aerosandbox", specifier = "==4.4.1" },
+    { name = "aerosandbox", specifier = "==4.5.0" },
     { name = "cadquery", marker = "extra == 'cad'", specifier = ">=2.6" },
     { name = "openpyxl", specifier = ">=3.1" },
 ]

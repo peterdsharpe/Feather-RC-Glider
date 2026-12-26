@@ -224,10 +224,14 @@ def _add_pins_and_root(params, upper, lower, pin_ys):
     hole = _cylinder(hole_diameter, start, direction, length + 1 / direction[1])
     z_c = root[2]
     r = hole_diameter / 2
+    side = 1 if z_c >= 0 else -1  # Which half the spar's axis is in
+    # The axis climbs or sinks through the wall (the spar runs on the mean line, which falls toward the
+    # tip), so the slot reaches this far past the parting surface, to open onto it everywhere:
+    pad = abs(direction[2]) * (length + 1 / direction[1]) + 1
     slot_face = cq.Face.makeFromWires(
         cq.Wire.makePolygon(
             [cq.Vector(start[0] + dx, start[1], start[2] - z_c + dz) for dx, dz in
-             [(-r, 0), (r, 0), (r, z_c), (-r, z_c)]],
+             [(-r, -side * pad), (r, -side * pad), (r, z_c), (-r, z_c)]],
             close=True,
         )
     )
@@ -235,7 +239,6 @@ def _add_pins_and_root(params, upper, lower, pin_ys):
     root_region = _box(-500, 1000, -root_wall - 1, 0, -100, 100)
     slot = slot.intersect(root_region)
     hole = hole.intersect(root_region)
-    side = 1 if z_c >= 0 else -1  # Which half the spar's axis is in
     slot_side = _box(-500, 1000, -root_wall - 1, 0, 0 if side > 0 else -100, 100 if side > 0 else 0)
     filler = slot.intersect(slot_side).cut(hole)
     if side > 0:
@@ -323,7 +326,7 @@ def main(argv=None):
     from feather import design as d
 
     argv = sys.argv[1:] if argv is None else argv
-    params = d.load_params(argv[0] if argv else "designs/as_built_2023.json")
+    params = d.load_params(argv[0] if argv else "designs/design_2023.json")
     molds = make_molds(params)
     for name, pieces, splits in [
         ("Upper", molds.upper, molds.upper_splits),
