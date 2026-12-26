@@ -39,22 +39,53 @@ def test_parts_are_valid_solids(parts):
     for name, shape in shapes.items():
         assert shape.isValid(), name
         assert len(shape.Solids()) == 1, name
-        assert shape.Volume() > 100, name  # mm^3
+        assert shape.Volume() > 50, name  # mm^3
+
+
+def test_panels_are_two_valid_solids(parts):
+    params, _ = parts
+    for name, (panel, _) in tail.vtail_panels(params).items():
+        solids = panel.val().Solids()
+        assert len(solids) == 2, name  # The fixed part and the ruddervator
+        for solid in solids:
+            assert solid.isValid(), name
+            assert solid.Volume() > 1000, name  # mm^3
 
 
 def test_parts_clear_the_boom_and_what_they_hold(parts):
     params, shapes = parts
-    held = dict(boom=assembly.boom(params), **assembly.bought_parts(params))
-    pairs = [(part, "boom") for part in shapes] + [
+    panels = {k: v[0].val() for k, v in tail.vtail_panels(params).items()}
+    held = dict(boom=assembly.boom(params), **assembly.bought_parts(params), **panels)
+    pairs = [(part, "boom") for part in [*shapes, *panels]] + [
         ("motor_mount", "motor"),
         ("avionics_mount", "brick"),
         ("avionics_mount", "battery"),
         ("motor_mount", "avionics_mount"),
         ("vtail_mount", "vtail_panel_right"),
         ("vtail_mount", "vtail_panel_left"),
+        ("vtail_horn_right", "vtail_panel_right"),
+        ("vtail_horn_left", "vtail_panel_left"),
+        ("vtail_horn_right", "vtail_panel_left"),
+        ("vtail_horn_left", "vtail_panel_right"),
     ]
     for a, b in pairs:
-        assert shapes[a].intersect(shapes.get(b) or held[b]).Volume() < 0.5, (a, b)  # mm^3
+        assert {**shapes, **held}[a].intersect({**shapes, **held}[b]).Volume() < 0.5, (a, b)  # mm^3
+
+
+@pytest.mark.parametrize("deflections", [(1, 1), (-1, -1), (1, -1)])
+def test_ruddervators_clear_at_full_travel(parts, deflections):
+    """Each ruddervator and its horn, deflected `travel` either way, clear the boom, the mount and the other panel."""
+    params, shapes = parts
+    moving, fixed = {}, {"boom": assembly.boom(params), "vtail_mount": shapes["vtail_mount"]}
+    for side, sign in zip((1, -1), deflections):
+        panel = tail.vtail_panel(params, side, sign * tail.travel).val().Solids()
+        fixed[f"fixed_{side}"], moving[f"ruddervator_{side}"] = panel
+        moving[f"horn_{side}"] = tail.vtail_horn(params, side, sign * tail.travel).val()
+    glued = {("horn_1", "ruddervator_1"), ("horn_-1", "ruddervator_-1")}
+    pairs = [(a, b) for a in moving for b in fixed] + [(a, b) for a in moving for b in moving if a < b]
+    for a, b in pairs:
+        if (a, b) not in glued:
+            assert moving[a].intersect({**fixed, **moving}[b]).Volume() < 0.5, (a, b)  # mm^3
 
 
 def test_wing_mount_fits_the_wing(parts):
@@ -75,17 +106,42 @@ def geo_spar_x(params):
 
 def test_masses_match_the_model_on_the_2023_design():
     parts = assembly.printed_parts(DESIGN_2023)
-    panels = sum(printed_mass(*parts[k]) for k in ("vtail_panel_right", "vtail_panel_left"))
-    assert panels == pytest.approx(hw.vtail_areal_density_2023 * 168.2e-4, rel=0.2)
     mounts = sum(printed_mass(*parts[k]) for k in ("motor_mount", "avionics_mount", "wing_mount"))
     assert 0.3 * hw.pod_mass < mounts < hw.pod_mass
+
+
+@pytest.mark.parametrize("params", [DESIGN_2023, CHANGED], ids=["2023", "changed"])
+def test_balsa_tail_masses_match_the_model(params):
+    """The balsa against the model's sheet, and the horns within its allowance for fittings (tape and glue too)."""
+    params = {**params, "vtail_areal_density": hw.vtail_areal_density}
+    area = d.make_design(params).vtail.area()  # Both panels [m^2]
+    sheet = hw.vtail_sheet_density * hw.vtail_sheet_thickness * area
+    balsa = sum(printed_mass(*v) for v in tail.vtail_panels(params).values())
+    assert balsa == pytest.approx(sheet, rel=0.2)
+    horns = sum(printed_mass(*v) for k, v in tail.vtail_parts(params).items() if k.startswith("vtail_horn"))
+    assert 0 < horns < params["vtail_areal_density"] * area - sheet
+
+
+def test_templates(tmp_path):
+    params = CHANGED
+    dxf, svg = tail.templates(params, tmp_path)
+    assert svg.stat().st_size > 500
+    cut = cq.importers.importDXF(str(dxf), include=["cut"]).faces().vals()  # Faces only of closed outlines
+    assert len(cut) == 2  # The fixed part with its tab, and the ruddervator
+    flat = tail.vtail_panel_flat(params).val()
+    assert sum(f.Area() for f in cut) == pytest.approx(flat.Volume() / tail.panel_thickness(params), rel=0.02)
+    box, ys = cq.Compound.makeCompound(cut).BoundingBox(), tail.planform(params)[0]
+    assert (box.ymin, box.ymax) == pytest.approx((tail.root_stations(params)[0], ys[-1]))
+    assert box.xmax == pytest.approx(flat.BoundingBox().xmax)
+    marks = cq.importers.importDXF(str(dxf), include=["horn"]).faces().vals()
+    assert [f.Area() for f in marks] == pytest.approx([tail.horn_foot[0] * tail.horn_foot[1]])
 
 
 def test_panel_planform_matches_the_model():
     params = CHANGED
     flat = tail.vtail_panel_flat(params)
     t = tail.panel_thickness(params)
-    area = sum(  # Of the plate's inner face, which the hinge groove splits in two
+    area = sum(  # Of the sheet's inner faces, of the fixed part and the ruddervator
         f.Area() for f in flat.faces("|Z").vals() if abs(f.Center().z - t / 2) < 1e-6 and f.normalAt().z > 0
     )
     model_area = d.make_design(params).vtail.area() / 2 * 1e6  # One panel [mm^2]

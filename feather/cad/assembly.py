@@ -1,12 +1,12 @@
 """
 CAD of the whole of Feather, in geometry axes (see `feather.geometry`) and millimeters: the wing's outer
-surface (from AeroSandbox), its spar, the boom, the motor, brick and battery, the propeller's disk, and
-every printed part of `feather.cad.pod` and `feather.cad.tail`.
+surface (from AeroSandbox), its spar, the boom, the motor, brick and battery, the propeller's disk, the
+balsa V-tail panels, and every printed part of `feather.cad.pod` and `feather.cad.tail`.
 
     uv run --no-sync python -m feather.cad.assembly [path/to/design.json]
 
-writes build/cad/feather.step (the assembly), build/cad/parts/*.stl (each printed part, the V-tail panels
-flat, as printed), and build/cad/masses.txt (the printed parts' masses, against the mass model's).
+writes build/cad/feather.step (the assembly), build/cad/parts/*.stl (each printed part, the horns standing
+on their feet, as printed), and build/cad/masses.txt (the parts' masses, against the mass model's).
 """
 
 import sys
@@ -24,6 +24,7 @@ from feather.cad.tail import MM, printed_mass
 context = cq.Color(0.6, 0.6, 0.6)
 carbon = cq.Color(0.2, 0.2, 0.2)
 printed = cq.Color(0.85, 0.35, 0.1)
+balsa = cq.Color(0.9, 0.8, 0.6)
 
 
 def printed_parts(params: dict) -> dict:
@@ -100,6 +101,8 @@ def make_assembly(params: dict, parts: dict = None) -> cq.Assembly:
     assembly.add(boom(params), name="boom", color=carbon)
     for name, shape in bought_parts(params).items():
         assembly.add(shape, name=name, color=context)
+    for name, (part, _) in tail.vtail_panels(params).items():
+        assembly.add(part.val(), name=name, color=balsa)
     for name, (part, _) in parts.items():
         assembly.add(part.val(), name=name, color=printed)
     return assembly
@@ -107,23 +110,34 @@ def make_assembly(params: dict, parts: dict = None) -> cq.Assembly:
 
 def mass_report(params: dict, parts: dict = None) -> str:
     """
-    A table of the printed parts' masses [g], against the mass model's `pod_mass` and V-tail, with
-    `parts` = `printed_parts(params)`.
+    A table of the parts' masses [g], the printed ones at 100 % infill, with `parts` = `printed_parts(params)`;
+    against the mass model's `pod_mass` and, for a balsa V-tail (`hardware.vtail_areal_density`), its panels
+    and their fittings.
     """
     parts = printed_parts(params) if parts is None else parts
+    panels = tail.vtail_panels(params)
     lines = [f"{'part':20s} {'volume [cm^3]':>14s} {'density [g/cm^3]':>17s} {'mass [g]':>9s}"]
     masses = {}
-    for name, (part, density) in parts.items():
+    for name, (part, density) in {**parts, **panels}.items():
         masses[name] = printed_mass(part, density)
         lines.append(f"{name:20s} {part.val().Volume() / 1e3:14.2f} {density / 1e3:17.2f} {masses[name] * 1e3:9.2f}")
     pod_total = sum(masses[k] for k in ("motor_mount", "avionics_mount", "wing_mount"))
-    panels = masses["vtail_panel_right"] + masses["vtail_panel_left"]
+    balsa = sum(masses[k] for k in panels)
+    horns = masses["vtail_horn_right"] + masses["vtail_horn_left"]
+    area = geo.make_vtail(params).area()
+    sheet = hw.vtail_sheet_density * hw.vtail_sheet_thickness * area
+    fittings = hw.vtail_areal_density * area - sheet
     lines += [
         "",
         f"Motor, avionics and wing mounts: {pod_total * 1e3:.2f} g; the model's hardware.pod_mass: {hw.pod_mass * 1e3:.2f} g",
-        f"V-tail panels: {panels * 1e3:.2f} g; the model's: "
-        f"{params['vtail_areal_density'] * geo.make_vtail(params).area() * 1e3:.2f} g",
-        f"V-tail mount: {masses['vtail_mount'] * 1e3:.2f} g; not in the model, unless in its glue and adapters",
+        f"V-tail balsa panels: {balsa * 1e3:.2f} g; the model's sheet (vtail_sheet_density x thickness x area): "
+        f"{sheet * 1e3:.2f} g",
+        f"V-tail horns: {horns * 1e3:.2f} g; the model's allowance for fittings: {fittings * 1e3:.2f} g, which also "
+        "holds the tape hinges and glue (not drawn)",
+        f"V-tail panels and horns: {(balsa + horns) * 1e3:.2f} g; the model's for a balsa tail "
+        f"(hardware.vtail_areal_density x area): {(sheet + fittings) * 1e3:.2f} g",
+        f"V-tail mount: {masses['vtail_mount'] * 1e3:.2f} g; the model's hardware.vtail_mount_mass: "
+        f"{hw.vtail_mount_mass * 1e3:.2f} g",
     ]
     return "\n".join(lines)
 
@@ -135,8 +149,8 @@ def export(params: dict, out_dir: Path = Path("build/cad")) -> None:
     parts = printed_parts(params)
     make_assembly(params, parts).export(str(out_dir / "feather.step"))
     for name, (part, _) in parts.items():
-        if name.startswith("vtail_panel"):  # Flat, as printed
-            part = tail.vtail_panel_flat(params)
+        if name.startswith("vtail_horn"):  # Standing on its foot, as printed
+            part = tail.vtail_horn_flat(params)
             part = part.mirror("XZ") if name.endswith("left") else part
         cq.exporters.export(part, str(parts_dir / f"{name}.stl"))
     (out_dir / "masses.txt").write_text(mass_report(params, parts) + "\n")
