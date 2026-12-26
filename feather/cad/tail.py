@@ -8,14 +8,15 @@ it is in the panel's own, flat frame. Parameters come in meters and degrees, as 
 
 Each panel is cut from 1 mm contest-grade balsa sheet (`hardware.vtail_sheet_thickness`) to the planform
 `hardware.vtail_planform`, scaled by `geometry.vtail_scales`, and placed where `feather.geometry.make_vtail`
-puts it, with the sheet's mid-plane on the aerodynamic surface: root leading edge on the boom axis, rotated
-by `vtail_incidence` about its span line and then by `vtail_dihedral`. The panel is cut in two along the
-hinge line, into the fixed part, with a root tab that is glued into the mount, and the ruddervator; tape
-bridges the 0.2 mm gap between them on both faces. The hinge of a rigid surface must be straight, so it is
-the straight line closest to `hardware.vtail_hinge_x_over_c` of the chord at the measured stations; the
-ruddervator's leading edge is sanded to a V so that it swings +/- 25 deg. A horn printed in PLA, glued on the
-ruddervator inside the V, takes the Spectra pull line; a torsion spring of 9 thou music wire, Z-bent and
-CA-glued across the hinge, pulls the surface back, as in 2023 (CAD/feather.png).
+puts it, with the sheet's mid-plane on the aerodynamic surface at the root: root leading edge on the boom
+axis, rotated by `vtail_incidence` about its span line and then by `vtail_dihedral`. (The model turns each
+section about its own leading edge; a flat sheet turns as one, so its tip sits a few mm off the model's.) The
+panel is cut in two along the hinge line, into the fixed part, with a root tab that is glued into the mount,
+and the ruddervator; tape bridges the 0.2 mm gap between them on both faces. The hinge of a rigid surface must
+be straight, so it is the straight line closest to `hardware.vtail_hinge_x_over_c` of the chord at the
+measured stations; the ruddervator's leading edge is sanded to a V so that it swings +/- 25 deg. A horn
+printed in PLA, glued on the ruddervator inside the V, takes the Spectra pull line; a torsion spring of 9 thou
+music wire, Z-bent and CA-glued across the hinge, pulls the surface back, as in 2023 (CAD/feather.png).
 
 The mount is a printed LW-PLA sleeve over the rear end of the boom with a socket for each panel's root tab
 and a guide for the two pull lines at its front, doing the job of the 2023 "VTail Mount" (CAD/STLs).
@@ -353,19 +354,23 @@ def templates(params: dict, out_dir: Path = Path("build/cad/templates")) -> list
         f"Feather V-tail panel, right (left: turn over), 1:1 [mm], from {hw.vtail_sheet_thickness * MM:g} mm balsa"
     )
 
-    doc = DxfDocument(setup=True).add_layer("cut", color=7).add_layer("socket", color=1).add_layer("horn", color=1)
+    doc = DxfDocument(setup=True)
+    for layer, color in (("cut", 7), ("socket", 1), ("horn", 1), ("note", 7)):
+        doc.add_layer(layer, color=color)
     for points in cuts:
         doc.add_shape(cq.Workplane("XY").polyline(points).close(), "cut")
     for layer, points in marks.items():
         doc.add_shape(cq.Workplane("XY").polyline(points), layer)
-    doc.msp.add_text(note, height=2.5, dxfattribs={"layer": "socket"}).set_placement((0, -6))
+    doc.msp.add_text(note, height=2.5, dxfattribs={"layer": "note"}).set_placement((0, -6))
     dxf = out_dir / "vtail_panel.dxf"
     doc.document.saveas(dxf)
 
     ### The same, as an SVG at 1:1 (Y up, as in the DXF), for a quick look or to print
     xs, ys = zip(*(p for points in cuts for p in points))
     x0, y0, x1, y1 = min(xs) - 5, min(ys) - 10, max(xs) + 5, max(ys) + 5
-    path = lambda pts, closed: "M " + " L ".join(f"{x:.3f},{-y:.3f}" for x, y in pts) + (" Z" if closed else "")  # noqa: E731
+    def path(pts, closed):
+        return "M " + " L ".join(f"{x:.3f},{-y:.3f}" for x, y in pts) + (" Z" if closed else "")
+
     svg = out_dir / "vtail_panel.svg"
     svg.write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{x1 - x0:.1f}mm" height="{y1 - y0:.1f}mm" '
@@ -392,7 +397,10 @@ def main(path: str = "designs/design_2023.json", out_dir: Path = Path("build/cad
         total += m
         print(f"{name:20s} {part.val().Volume() / 1e3:6.2f} cm^3  {m * 1e3:5.2f} g")
     model = hw.vtail_areal_density * geo.make_vtail(params).area()
-    print(f"{'total':20s} {'':11s} {total * 1e3:5.2f} g  (model, for balsa panels with their fittings: {model * 1e3:.2f} g)")
+    print(
+        f"{'total':20s} {'':11s} {total * 1e3:5.2f} g",
+        f"(model, for balsa panels with their fittings: {model * 1e3:.2f} g)",
+    )
 
 
 if __name__ == "__main__":

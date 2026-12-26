@@ -129,13 +129,22 @@ def mass_report(params: dict, parts: dict = None) -> str:
     fittings = hw.vtail_areal_density * area - sheet
     lines += [
         "",
-        f"Motor, avionics and wing mounts: {pod_total * 1e3:.2f} g; the model's hardware.pod_mass: {hw.pod_mass * 1e3:.2f} g",
+        f"Motor, avionics and wing mounts: {pod_total * 1e3:.2f} g; "
+        f"the model's hardware.pod_mass: {hw.pod_mass * 1e3:.2f} g",
         f"V-tail balsa panels: {balsa * 1e3:.2f} g; the model's sheet (vtail_sheet_density x thickness x area): "
         f"{sheet * 1e3:.2f} g",
         f"V-tail horns: {horns * 1e3:.2f} g; the model's allowance for fittings: {fittings * 1e3:.2f} g, which also "
         "holds the tape hinges and glue (not drawn)",
         f"V-tail panels and horns: {(balsa + horns) * 1e3:.2f} g; the model's for a balsa tail "
         f"(hardware.vtail_areal_density x area): {(sheet + fittings) * 1e3:.2f} g",
+        *(
+            [
+                f"  This design's mass model has another tail: {params['vtail_areal_density'] * area * 1e3:.2f} g "
+                f"(vtail_areal_density {params['vtail_areal_density']:.4f} kg/m^2)"
+            ]
+            if abs(params["vtail_areal_density"] - hw.vtail_areal_density) > 1e-9
+            else []
+        ),
         f"V-tail mount: {masses['vtail_mount'] * 1e3:.2f} g; the model's hardware.vtail_mount_mass: "
         f"{hw.vtail_mount_mass * 1e3:.2f} g",
     ]

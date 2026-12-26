@@ -5,7 +5,8 @@ Make all the CAD of a Feather design, and its exports to other aerodynamics tool
     uv run python make_cad.py [designs/<name>.json]
 
 Writes to build/cad/ (git-ignored): the wing half (STEP, STL), its foam-casting molds (STL), the
-printed parts and the whole airplane, the V-tail panel's cutting template, and the AVL and XFLR5 files. Defaults to the chosen design.
+printed parts and the whole airplane, the V-tail panel's cutting template, and the AVL and XFLR5 files.
+Defaults to the chosen design.
 """
 
 import sys
