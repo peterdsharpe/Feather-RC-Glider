@@ -3,11 +3,12 @@ import aerosandbox.numpy as np
 import aerosandbox.tools.units as u
 import pandas as pd
 import copy
+import shutil
+from pathlib import Path
 
-opti = asb.Opti(
-    # variable_categories_to_freeze="all",
-    # freeze_style="float"
-)
+HERE = Path(__file__).parent
+
+opti = asb.Opti()
 
 make_plots = True
 
@@ -20,22 +21,10 @@ wing_span = 1
 wing_dihedral_angle_deg = 11
 vtail_dihedral_angle_deg = 37
 
-airfoils = {
-    name: asb.Airfoil(
-        name=name,
-    ) for name in [
-        "ag04",
-        # "ag09",
-        "ag13",
-        "naca0008"
-    ]
+airfoils = {  # Section aerodynamics come from NeuralFoil, inside AeroBuildup.
+    name: asb.Airfoil(name=name)
+    for name in ["ag13", "naca0008"]
 }
-
-for v in airfoils.values():
-    v.generate_polars(
-        cache_filename=f"cache/{v.name}.json",
-        alphas=np.linspace(-10, 10, 21)
-    )
 
 ##### Section: Vehicle Overall Specs
 
@@ -52,30 +41,6 @@ op_point = asb.OperatingPoint(
     )
 )
 
-design_mass_TOGW = opti.variable(
-    init_guess=0.1,
-    lower_bound=1e-3
-)
-design_mass_TOGW = np.maximum(design_mass_TOGW, 1e-3)
-
-LD_cruise = opti.variable(
-    init_guess=15,
-    lower_bound=0.1,
-    log_transform=True
-)
-
-g = 9.81
-
-target_climb_angle = 45  # degrees
-
-thrust_cruise = (
-        design_mass_TOGW * g / LD_cruise
-)
-
-thrust_climb = (
-        design_mass_TOGW * g / LD_cruise +
-        design_mass_TOGW * g * np.sind(target_climb_angle)
-)
 
 ##### Section: Vehicle Definition
 
@@ -357,12 +322,7 @@ penalty = (mass_props["ballast"].x_cg / 1e3) ** 2
 
 opti.minimize(objective + penalty)
 
-### Additional constraint
-opti.subject_to([
-    LD_cruise == LD,
-    design_mass_TOGW == mass_props_TOGW.mass
-])
-
+### Additional constraints
 opti.subject_to([
     x_nose < -0.25 * wing_root_chord - 0.5 * u.inch,  # propeller must extend in front of wing
     x_tail - x_nose < 0.826,  # due to the length of carbon tube I have
@@ -382,33 +342,25 @@ if __name__ == '__main__':
     mass_props = sol(mass_props)
     mass_props_TOGW = sol(mass_props_TOGW)
     aero = sol(aero)
+    wing, vtail = airplane.wings
+    fuselage, = airplane.fuselages
 
-    wing_lowres = copy.deepcopy(wing)
-    xsecs_to_keep = np.arange(len(wing.xsecs)) % 2 == 0
-    xsecs_to_keep[0] = True
-    xsecs_to_keep[-1] = True
-    wing_lowres.xsecs = np.array(wing_lowres.xsecs)[xsecs_to_keep]
+    if shutil.which("avl") is not None:  # Optional cross-check with AVL, if it is installed
+        wing_lowres = copy.deepcopy(wing)
+        xsecs_to_keep = np.arange(len(wing.xsecs)) % 2 == 0
+        xsecs_to_keep[-1] = True
+        wing_lowres.xsecs = list(np.array(wing.xsecs)[xsecs_to_keep])
 
-    try:
         avl_aero = asb.AVL(
             airplane=asb.Airplane(
-                wings=[
-                    wing_lowres,
-                    vtail,
-                ],
+                wings=[wing_lowres, vtail],
                 fuselages=[fuselage]
             ),
             op_point=op_point,
             xyz_ref=mass_props_TOGW.xyz_cg,
-            working_directory=r"C:\Users\peter\Downloads\avl_debug"
         ).run()
-    except FileNotFoundError:
-        class EmptyDict:
-            def __getitem__(self, item):
-                return "Install AVL to see this."
-
-
-        avl_aero = EmptyDict()
+    else:
+        avl_aero = None
 
     import matplotlib.pyplot as plt
     import aerosandbox.tools.pretty_plots as p
@@ -422,25 +374,28 @@ if __name__ == '__main__':
         return f"{s(x):.6g}"
 
 
+    outputs = {
+        "mass_TOGW"           : f"{fmt(mass_props_TOGW.mass)} kg ({fmt(mass_props_TOGW.mass / u.lbm)} lbm)",
+        "L/D (actual)"        : fmt(LD),
+        "Cruise Airspeed"     : f"{fmt(op_point.velocity)} m/s",
+        "Cruise AoA"          : f"{fmt(op_point.alpha)} deg",
+        "Cruise CL"           : fmt(aero['CL']),
+        "Sink Rate"           : f"{fmt(sink_rate)} m/s",
+        "Cma"                 : fmt(aero['Cma']),
+        "Cnb"                 : fmt(aero['Cnb']),
+        "Cm"                  : fmt(aero['Cm']),
+        "Wing Reynolds Number": eng_string(op_point.reynolds(wing.mean_aerodynamic_chord())),
+        "CG location"         : "(" + ", ".join([fmt(xyz) for xyz in mass_props_TOGW.xyz_cg]) + ") m",
+        "Wing Span"           : f"{fmt(wing_span)} m ({fmt(wing_span / u.foot)} ft)",
+    }
+    if avl_aero is not None:
+        outputs.update({
+            f"AVL: {k}": fmt(avl_aero[k])
+            for k in ["Cma", "Cnb", "Cm", "Clb Cnr / Clr Cnb"]
+        })
+
     print_title("Outputs")
-    for k, v in {
-        "mass_TOGW"             : f"{fmt(mass_props_TOGW.mass)} kg ({fmt(mass_props_TOGW.mass / u.lbm)} lbm)",
-        "L/D (actual)"          : fmt(LD_cruise),
-        "Cruise Airspeed"       : f"{fmt(op_point.velocity)} m/s",
-        "Cruise AoA"            : f"{fmt(op_point.alpha)} deg",
-        "Cruise CL"             : fmt(aero['CL']),
-        "Sink Rate"             : f"{fmt(sink_rate)} m/s",
-        "Cma"                   : fmt(aero['Cma']),
-        "Cnb"                   : fmt(aero['Cnb']),
-        "Cm"                    : fmt(aero['Cm']),
-        "Wing Reynolds Number"  : eng_string(op_point.reynolds(sol(wing.mean_aerodynamic_chord()))),
-        "AVL: Cma"              : avl_aero['Cma'],
-        "AVL: Cnb"              : avl_aero['Cnb'],
-        "AVL: Cm"               : avl_aero['Cm'],
-        "AVL: Clb Cnr / Clr Cnb": avl_aero['Clb Cnr / Clr Cnb'],
-        "CG location"           : "(" + ", ".join([fmt(xyz) for xyz in mass_props_TOGW.xyz_cg]) + ") m",
-        "Wing Span"             : f"{fmt(wing_span)} m ({fmt(wing_span / u.foot)} ft)",
-    }.items():
+    for k, v in outputs.items():
         print(f"{k.rjust(25)} = {v}")
 
     fmtpow = lambda x: fmt(x) + " W"
@@ -452,7 +407,7 @@ if __name__ == '__main__':
     if make_plots:
         ##### Section: Geometry
         airplane.draw_three_view(show=False)
-        p.show_plot(tight_layout=False, savefig="figures/three_view.png")
+        p.show_plot(tight_layout=False, savefig=HERE / "figures" / "three_view.png")
 
         ##### Section: Mass Budget
         fig, ax = plt.subplots(figsize=(12, 5), subplot_kw=dict(aspect="equal"), dpi=300)
@@ -483,4 +438,4 @@ if __name__ == '__main__':
             arm_radius=20,
             y_max_labels=1.1
         )
-        p.show_plot(savefig="figures/mass_budget.png")
+        p.show_plot(savefig=HERE / "figures" / "mass_budget.png")
