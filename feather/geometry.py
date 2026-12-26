@@ -1,0 +1,225 @@
+"""
+The geometry of Feather, built from a dictionary of design parameters.
+
+Every function here works both with numbers and with optimization variables, so the same code
+builds the airplane inside the optimization and for analysis and CAD afterwards.
+
+Axes: AeroSandbox geometry axes. x points aft, y to the right, z up. The origin is the leading edge
+of the wing's root chord. Lengths are in meters, angles in degrees.
+
+Parameters (keys of `params`):
+    span                         Wing span along its surface, tip to tip [m]
+    wing_root_chord              [m]
+    wing_taper                   Linear part of the chord distribution, see `wing_chord_fraction`
+    wing_rounding                Elliptic part of the chord distribution, see `wing_chord_fraction`
+    wing_dihedral                Of each half of the wing, which is flat (a "V") [deg]
+    wing_airfoil_upper_weights   Kulfan (CST) weights of the wing airfoil, 8 per side
+    wing_airfoil_lower_weights
+    wing_airfoil_leading_edge_weight
+    wing_airfoil_TE_thickness    Trailing-edge thickness over chord [-]
+    vtail_scale                  Size of the V-tail panels relative to those built in 2023 [-]
+    vtail_dihedral               [deg]
+    vtail_incidence              Of both panels, positive with the leading edge up [deg]
+    x_nose                       Front face of the motor mount, where the boom starts [m]
+    x_tail                       Rear end of the boom [m]
+"""
+
+import aerosandbox as asb
+import aerosandbox.numpy as np
+
+from feather import hardware as hw
+
+wing_n_stations = 11  # Cross-sections of each half of the wing, closer together toward the tip
+boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
+vtail_root_on_boom = 0.7  # The boom ends at this fraction of the V-tail's root chord [-]
+vtail_airfoil = asb.Airfoil("naca0003")  # The panels are flat plates, about 2 mm thick
+spar_x_over_c = 0.3  # The spar runs through this fraction of the chord, at the root and at its end
+spar_span_fraction = 0.8  # The spar ends at this fraction of the half-span
+
+### The pod, relative to x_nose: the motor sits in front of the mount, the brick on top of the boom and
+# the battery below it, as built in 2023.
+motor_x = -0.3 * 25.4e-3  # Center of the motor
+propeller_x = -0.7 * 25.4e-3
+battery_x = 2.0 * 25.4e-3  # Center of the battery
+brick_x = 2.65 * 25.4e-3  # Center of the brick
+pod_length = 88e-3  # From x_nose to the end of the brick
+pod_width = hw.brick_size[1]
+pod_height = 22e-3  # Brick, boom, battery and the printed mount between them
+
+
+def wing_chord_fraction(eta, taper, rounding):
+    """
+    The chord over the root chord, at eta = y / half-span.
+
+    A straight taper plus an elliptic term that rounds the tip. With the trailing edge straight (see
+    `make_wing`), the leading edge is curved, as on Mark Drela's Apogee. The 2023 design had
+    taper = 0.4 and rounding = 0.47: a tip chord of 13% of the root chord.
+    """
+    return 1 - taper * eta - rounding * (1 - (1 - eta**2 + 1e-16) ** 0.5)
+
+
+def make_wing_airfoil(params: dict) -> asb.KulfanAirfoil:
+    return asb.KulfanAirfoil(
+        name="Feather wing",
+        upper_weights=params["wing_airfoil_upper_weights"],
+        lower_weights=params["wing_airfoil_lower_weights"],
+        leading_edge_weight=params["wing_airfoil_leading_edge_weight"],
+        TE_thickness=params["wing_airfoil_TE_thickness"],
+    )
+
+
+def wing_stations(params: dict):
+    """Positions of the wing's cross-sections, as fractions of the half-span, root to tip."""
+    return np.sinspace(0, 1, wing_n_stations, reverse_spacing=True)
+
+
+def wing_point(params: dict, eta, x):
+    """
+    The point at fraction `eta` of the half-span (right half) and at `x` along the root chord's direction
+    in the wing's own plane, before the dihedral. Returns [x, y, z].
+    """
+    y = eta * params["span"] / 2
+    return [
+        x,
+        y * np.cosd(params["wing_dihedral"]),
+        y * np.sind(params["wing_dihedral"]),
+    ]
+
+
+def make_wing(params: dict) -> asb.Wing:
+    """
+    The wing: two flat halves with a straight trailing edge, one airfoil throughout, and no twist.
+
+    No twist keeps each half of the mold flat at its parting line.
+    """
+    airfoil = make_wing_airfoil(params)
+    root_chord = params["wing_root_chord"]
+    xsecs = []
+    for eta in wing_stations(params):
+        chord = root_chord * wing_chord_fraction(
+            eta, params["wing_taper"], params["wing_rounding"]
+        )
+        xsecs.append(
+            asb.WingXSec(
+                xyz_le=wing_point(params, eta, root_chord - chord),
+                chord=chord,
+                airfoil=airfoil,
+            )
+        )
+    return asb.Wing(name="Wing", symmetric=True, xsecs=xsecs)
+
+
+def make_vtail(params: dict) -> asb.Wing:
+    """
+    The V-tail: the 2023 panels, scaled by `vtail_scale`, with ruddervators.
+
+    Each panel has one control surface along its whole span, behind a living hinge. Moving both
+    the same way is "Elevator" and moving them opposite ways is "Rudder"; AeroBuildup adds the two.
+    """
+    scale = params["vtail_scale"]
+    planform = hw.vtail_planform
+    root_chord = scale * planform["chord"][0]
+    x_le_root = params["x_tail"] - vtail_root_on_boom * root_chord
+    n = len(planform["chord"])
+    xsecs = []
+    for i in range(n):
+        y = scale * planform["y_le"][i]
+        xsecs.append(
+            asb.WingXSec(
+                xyz_le=[
+                    x_le_root + scale * planform["x_le"][i],
+                    y * np.cosd(params["vtail_dihedral"]),
+                    boom_z + y * np.sind(params["vtail_dihedral"]),
+                ],
+                chord=scale * planform["chord"][i],
+                twist=params["vtail_incidence"],
+                airfoil=vtail_airfoil,
+                control_surfaces=[
+                    asb.ControlSurface(
+                        name="Elevator",
+                        symmetric=True,
+                        hinge_point=hw.vtail_hinge_x_over_c,
+                    ),
+                    asb.ControlSurface(
+                        name="Rudder",
+                        symmetric=False,
+                        hinge_point=hw.vtail_hinge_x_over_c,
+                    ),
+                ]
+                if i < n - 1
+                else [],
+            )
+        )
+    return asb.Wing(name="V-tail", symmetric=True, xsecs=xsecs)
+
+
+def make_fuselage(params: dict) -> asb.Fuselage:
+    """
+    The pod and the tail boom, as one body: the motor, a rounded box around the brick and the battery,
+    and the tapered boom behind it.
+    """
+    x_nose = params["x_nose"]
+    x_tail = params["x_tail"]
+    r_motor = hw.motor_diameter / 2
+    boom_r_front = hw.boom_outer_diameter_front / 2
+    boom_r_rear = hw.boom_outer_diameter_rear / 2
+
+    def boom_radius(x):  # The boom tapers linearly from the nose to the tail
+        return boom_r_front + (boom_r_rear - boom_r_front) * (x - x_nose) / (
+            x_tail - x_nose
+        )
+
+    def circle(x, r):
+        return asb.FuselageXSec(xyz_c=[x, 0, boom_z], radius=r)
+
+    def box(x):
+        return asb.FuselageXSec(
+            xyz_c=[x, 0, boom_z], width=pod_width, height=pod_height, shape=3
+        )
+
+    x_motor_front = x_nose + motor_x - hw.motor_length / 2
+    x_pod_end = x_nose + pod_length
+    return asb.Fuselage(
+        name="Pod and boom",
+        xsecs=[
+            circle(x_motor_front, 0.6 * r_motor),
+            circle(x_motor_front + 3e-3, r_motor),
+            circle(x_nose, r_motor),
+            box(x_nose + 25e-3),
+            box(x_pod_end),
+            circle(x_pod_end + 20e-3, boom_radius(x_pod_end + 20e-3)),
+            circle(x_tail, boom_r_rear),
+        ],
+    )
+
+
+def make_airplane(params: dict) -> asb.Airplane:
+    wing = make_wing(params)
+    return asb.Airplane(
+        name="Feather",
+        wings=[wing, make_vtail(params)],
+        fuselages=[make_fuselage(params)],
+        s_ref=wing.area(),
+        c_ref=wing.mean_aerodynamic_chord(),
+        b_ref=wing.span(),
+    )
+
+
+def spar_ends(params: dict):
+    """
+    The two ends of the right half of the wing spar: a straight carbon tube from the root to
+    `spar_span_fraction` of the half-span, at `spar_x_over_c` of the local chord at both ends.
+    Returns (root, end), each [x, y, z].
+    """
+    root_chord = params["wing_root_chord"]
+    chord_end = root_chord * wing_chord_fraction(
+        spar_span_fraction, params["wing_taper"], params["wing_rounding"]
+    )
+    return (
+        wing_point(params, 0, spar_x_over_c * root_chord),
+        wing_point(
+            params,
+            spar_span_fraction,
+            root_chord - chord_end + spar_x_over_c * chord_end,
+        ),
+    )

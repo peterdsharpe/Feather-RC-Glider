@@ -1,0 +1,111 @@
+"""
+The mass model of Feather: the mass, center of gravity and inertia of each part.
+
+Parts with a shape get their inertia from it (the wing core, the spar, the V-tail, the boom). The
+others are point masses. All mass properties are in geometry axes (see `feather.geometry`).
+
+Extra parameters (keys of `params`, besides those of `feather.geometry`):
+    foam_density     Of the wing core [kg/m^3]
+    ballast_mass     [kg]
+    ballast_x        [m]
+"""
+
+import aerosandbox as asb
+import aerosandbox.numpy as np
+
+from feather import geometry as geo
+from feather import hardware as hw
+
+
+def rod(mass, start, end) -> asb.MassProperties:
+    """A thin, straight rod of uniform density between two points [x, y, z]."""
+    d = [end[i] - start[i] for i in range(3)]
+    length_squared = d[0] ** 2 + d[1] ** 2 + d[2] ** 2
+    k = mass / 12
+
+    def inertia(i, j):  # Of a rod about its center: m/12 * (L^2 * delta_ij - d_i * d_j)
+        return k * ((length_squared if i == j else 0) - d[i] * d[j])
+
+    return asb.MassProperties(
+        mass=mass,
+        x_cg=(start[0] + end[0]) / 2,
+        y_cg=(start[1] + end[1]) / 2,
+        z_cg=(start[2] + end[2]) / 2,
+        Ixx=inertia(0, 0),
+        Iyy=inertia(1, 1),
+        Izz=inertia(2, 2),
+        Ixy=inertia(0, 1),
+        Iyz=inertia(1, 2),
+        Ixz=inertia(0, 2),
+    )
+
+
+def point(mass, x, z=geo.boom_z) -> asb.MassProperties:
+    return asb.MassProperties(mass=mass, x_cg=x, z_cg=z)
+
+
+def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
+    """
+    Returns a dictionary of the mass properties of each part, with "glue" last. Add them up for the
+    whole airplane (see `total`).
+    """
+    wing, vtail = airplane.wings
+    x_nose = params["x_nose"]
+    x_tail = params["x_tail"]
+    boom_top = geo.boom_z + hw.boom_outer_diameter_front / 2
+    boom_bottom = geo.boom_z - hw.boom_outer_diameter_front / 2
+
+    mass_props = {}
+
+    ### Wing: a foam core cast around a carbon spar
+    mass_props["wing_core"] = wing.mass_properties(density=params["foam_density"])
+    root, end = geo.spar_ends(params)
+    half_length = sum((end[i] - root[i]) ** 2 for i in range(3)) ** 0.5
+    mirrored_end = [end[0], -end[1], end[2]]
+    mass_props["wing_spar"] = rod(
+        hw.spar_linear_density * half_length, root, end
+    ) + rod(hw.spar_linear_density * half_length, root, mirrored_end)
+
+    ### V-tail: flat panels, so their mass is proportional to their area
+    vtail_area_2023 = 2 * np.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"])
+    vtail_mass = hw.vtail_mass * params["vtail_scale"] ** 2
+    mass_props["vtail"] = vtail.mass_properties(
+        areal_density=vtail_mass / (2 * params["vtail_scale"] ** 2 * vtail_area_2023)
+    )
+    mass_props["linkages"] = point(hw.linkages_mass, (x_nose + x_tail) / 2)
+
+    ### Pod: motor, propeller, brick (receiver, ESC and servos), battery and the printed mounts
+    mass_props["motor"] = point(hw.motor_mass, x_nose + geo.motor_x)
+    mass_props["motor_bolts"] = point(hw.motor_bolts_mass, x_nose)
+    mass_props["propeller"] = point(
+        hw.propeller_mass + hw.propeller_band_mass, x_nose + geo.propeller_x
+    )
+    mass_props["brick"] = point(
+        hw.brick_mass, x_nose + geo.brick_x, z=boom_top + 1e-3 + hw.brick_size[2] / 2
+    )
+    mass_props["battery"] = point(
+        hw.battery_mass,
+        x_nose + geo.battery_x,
+        z=boom_bottom - 1e-3 - hw.battery_size[2] / 2,
+    )
+    mass_props["pod"] = point(hw.pod_mass, (x_nose + params["wing_root_chord"]) / 2)
+
+    ### Boom: a tapered tube from the nose to the tail
+    mass_props["boom"] = rod(
+        hw.boom_mass_per_length * (x_tail - x_nose),
+        [x_nose, 0, geo.boom_z],
+        [x_tail, 0, geo.boom_z],
+    )
+
+    mass_props["ballast"] = point(params["ballast_mass"], params["ballast_x"])
+
+    ### Glue and adapters, in proportion to everything else
+    mass_props["glue"] = total(mass_props) * hw.glue_fraction
+    return mass_props
+
+
+def total(mass_props: dict) -> asb.MassProperties:
+    result = asb.MassProperties(mass=0)
+    for v in mass_props.values():
+        result = result + v
+    return result

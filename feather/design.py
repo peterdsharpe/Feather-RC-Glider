@@ -1,0 +1,370 @@
+"""
+The design problem of Feather: minimum still-air sink rate, for an airplane that still flies well.
+
+`optimize()` finds the design; `analyze()` finds the performance of a given design. Both solve the
+same equations: the airplane glides, trimmed by its ruddervators, at its minimum-sink speed, at
+off-design speeds, and in a banked turn.
+
+The design must, besides (see `Settings` for the numbers):
+- glide with L/D >= 6 from just below its minimum-sink speed to twice that speed, trimmed by the
+  ruddervators alone, within a part of their throw that leaves the rest for maneuvering;
+- turn at a thermalling bank angle with the ruddervators alone (it has no ailerons);
+- be stable: a static margin, a damped Dutch roll, and a spiral mode that diverges slowly if at all;
+- be castable: the spar fits inside the foam, and the tip is not too thin;
+- stay where NeuralFoil is trustworthy.
+
+A small penalty on ballast and on thin wing tips expresses a minor preference for ease of build.
+"""
+
+import copy
+import functools
+import json
+from dataclasses import dataclass, field, asdict
+from pathlib import Path
+
+import aerosandbox as asb
+import aerosandbox.numpy as np
+import aerosandbox.tools.units as u
+
+from feather import geometry as geo
+from feather import hardware as hw
+from feather import mass as mass_model
+
+
+def kulfan_parameters(airfoil_name: str) -> dict:
+    """The Kulfan parameters of a known airfoil, keyed as in `feather.geometry`."""
+    airfoil = asb.KulfanAirfoil(airfoil_name)
+    return dict(
+        wing_airfoil_upper_weights=[float(w) for w in airfoil.upper_weights],
+        wing_airfoil_lower_weights=[float(w) for w in airfoil.lower_weights],
+        wing_airfoil_leading_edge_weight=float(airfoil.leading_edge_weight),
+        wing_airfoil_TE_thickness=float(airfoil.TE_thickness),
+    )
+
+
+### The design as built in 2023: the solution of the 2023 optimization, exported to XFLR5 then, and moved
+# to this datum (the root leading edge of the wing).
+AS_BUILT_2023 = dict(
+    span=1.0,
+    wing_root_chord=0.19622,
+    wing_taper=0.4,
+    wing_rounding=0.47,
+    wing_dihedral=11.0,
+    **kulfan_parameters("ag13"),
+    vtail_scale=1.0,
+    vtail_dihedral=37.0,
+    vtail_incidence=-4.667,
+    x_nose=-0.1496,
+    x_tail=0.6765,
+    foam_density=hw.foam_density,
+    ballast_mass=0.0,
+    ballast_x=0.0,
+)
+
+
+@dataclass
+class Design:
+    params: dict
+    airplane: asb.Airplane
+    mass_props: dict  # Of each part
+    mass_props_TOGW: asb.MassProperties  # Of the whole airplane
+
+    @property
+    def wing(self) -> asb.Wing:
+        return self.airplane.wings[0]
+
+    @property
+    def vtail(self) -> asb.Wing:
+        return self.airplane.wings[1]
+
+
+def make_design(params: dict) -> Design:
+    airplane = geo.make_airplane(params)
+    mass_props = mass_model.make_mass_props(params, airplane)
+    return Design(
+        params=params,
+        airplane=airplane,
+        mass_props=mass_props,
+        mass_props_TOGW=mass_model.total(mass_props),
+    )
+
+
+def save_params(params: dict, path: Path) -> None:
+    def to_json(v):
+        v = np.array(v, dtype=float)
+        return float(v) if v.ndim == 0 else v.tolist()
+
+    Path(path).write_text(
+        json.dumps({k: to_json(v) for k, v in params.items()}, indent=4) + "\n"
+    )
+
+
+def load_params(path: Path) -> dict:
+    return json.loads(Path(path).read_text())
+
+
+@dataclass
+class Settings:
+    variant: str = "new_wing"  # "new_wing": keep the 2023 V-tail panels; "clean_sheet": size them too
+    free_airfoil: bool = True
+    free_planform: bool = True
+    span: float = 1.0
+    foam_density: float = hw.foam_density
+    model_size: str = "medium"  # Of NeuralFoil; AeroSandbox recommends "medium" below Re = 200k
+
+    ### What makes it an airplane
+    LD_min: float = 6.0  # At every speed in the envelope and in the turn
+    speed_ratios: tuple = (0.9, 1.4, 2.0)  # Off-design speeds, over the minimum-sink speed
+    trim_deflection_max: float = 10.0  # Of the ruddervators as elevators [deg], of about 20 available
+    turn_bank_angle: float = 30.0  # Of a thermalling turn, at the lift coefficient of minimum sink [deg]
+    turn_deflection_max: float = 20.0  # Of each ruddervator in the turn: elevator plus rudder [deg]
+    turn_sideslip_max: float = 10.0  # [deg]
+    static_margin_min: float = 0.08
+    spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable
+    dutch_roll_damping_min: float = 0.1
+    roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
+    confidence_min: float = 0.8  # NeuralFoil's analysis confidence, for every airfoil at every speed
+
+    ### What makes it buildable
+    boom_length_max: float = hw.boom_length_max
+    tip_thickness_preferred: float = 3e-3  # Of the wing at 90% of the half-span, to cast well [m]
+
+    ### A minor preference for ease of build: relative increases of the objective (the sink rate)
+    ballast_penalty: float = 0.01  # Per gram of ballast
+    tip_thickness_penalty: float = 0.01  # Per (mm of thickness below tip_thickness_preferred)^2
+
+
+def _problem(settings: Settings, start: dict, free: bool):
+    """
+    Set up the equations. With `free`, the design is optimized, subject to the requirements; without
+    it, the design is `start`, and only the flight conditions are solved for.
+
+    Returns (opti, design, outputs), where `outputs` is a dict of the quantities to report.
+    """
+    opti = asb.Opti()
+    p = dict(start)
+    p["span"] = settings.span
+    p["foam_density"] = settings.foam_density
+
+    def variable(name, lower_bound=None, upper_bound=None, **kwargs):
+        p[name] = opti.variable(
+            init_guess=np.array(start[name]),
+            lower_bound=lower_bound,
+            upper_bound=upper_bound,
+            **kwargs,
+        )
+
+    if free:
+        variable("wing_root_chord", 0.05, 0.4)
+        variable("wing_dihedral", 0, 30)
+        if settings.free_planform:
+            variable("wing_taper", 0, 1)
+            variable("wing_rounding", 0, 1)
+        if settings.free_airfoil:
+            variable("wing_airfoil_upper_weights", -0.25, 0.75)
+            variable("wing_airfoil_lower_weights", -0.5, 0.5)
+            variable("wing_airfoil_leading_edge_weight", -1, 1)
+        variable("vtail_dihedral", 15, 60)
+        variable("vtail_incidence", -15, 15)
+        if settings.variant == "clean_sheet":
+            variable("vtail_scale", 0.5, 2)
+        elif settings.variant != "new_wing":
+            raise ValueError(f"Unknown variant {settings.variant!r}")
+        variable("x_nose", upper_bound=-0.5 * u.inch)  # The propeller is ahead of the wing
+        variable("x_tail", lower_bound=0.1)
+        variable("ballast_mass", lower_bound=0)
+        variable("ballast_x")
+
+    design = make_design(p)
+    airplane = design.airplane
+    mass_props = design.mass_props_TOGW
+    weight = mass_props.mass * hw.g
+    analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
+
+    def glide(velocity, init_gamma, **kwargs):
+        gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
+        trim = asb.Trim(
+            airplane=airplane,
+            op_point=asb.OperatingPoint(velocity=velocity),
+            mass_props=mass_props,
+            flight_path_angle=gamma,
+            analysis=analysis,
+            opti=opti,
+            **kwargs,
+        )
+        opti.subject_to(trim.thrust == 0)  # The propeller is folded
+        return trim, gamma
+
+    ### The design point: minimum sink, in a straight glide
+    speed = opti.variable(init_guess=3.3, lower_bound=1, upper_bound=20)
+    design_point, gamma = glide(speed, -4.0, controls=["Elevator"])
+    sink_rate = -speed * np.sind(gamma)
+
+    ### Off-design speeds
+    ratios = np.array(settings.speed_ratios)
+    envelope, envelope_gammas = glide(
+        speed * ratios, -5 * np.ones(len(ratios)), controls=["Elevator"]
+    )
+
+    ### A thermalling turn, at the lift coefficient of minimum sink
+    load_factor = 1 / np.cosd(settings.turn_bank_angle)
+    turn, turn_gamma = glide(
+        speed * load_factor**0.5,
+        -5.0,
+        controls=["Elevator", "Rudder"],
+        bank_angle=settings.turn_bank_angle,
+    )
+    turn_sink_rate = -speed * load_factor**0.5 * np.sind(turn_gamma)
+
+    ### Stability, at the design point
+    aero = analysis(
+        airplane=design_point.airplane, op_point=design_point.op_point
+    ).run_with_stability_derivatives()
+    mac = design.wing.mean_aerodynamic_chord()
+    static_margin = (aero["x_np"] - mass_props.x_cg) / mac
+    modes = asb.get_modes(
+        design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
+    )
+
+    ### Tail volumes and Drela's spiral parameter B, for rudder-only roll control
+    wing_area = design.wing.area()
+    vtail_area = design.vtail.area()
+    tail_arm = design.vtail.aerodynamic_center()[0] - mass_props.x_cg
+    horizontal_tail_volume = (
+        vtail_area * np.cosd(p["vtail_dihedral"]) ** 2 * tail_arm / (wing_area * mac)
+    )
+    vertical_tail_volume = (
+        vtail_area * np.sind(p["vtail_dihedral"]) ** 2 * tail_arm / (wing_area * p["span"])
+    )
+    spiral_parameter = (
+        tail_arm * p["wing_dihedral"] / (p["span"] * design_point.aero["CL"])
+    )
+    roll_control = vertical_tail_volume * spiral_parameter
+
+    ### Manufacturing
+    airfoil = geo.make_wing_airfoil(p)
+    root_chord = p["wing_root_chord"]
+
+    def chord(eta):
+        return root_chord * geo.wing_chord_fraction(
+            eta, p["wing_taper"], p["wing_rounding"]
+        )
+
+    spar_end_thickness = (
+        airfoil.local_thickness(geo.spar_x_over_c) * chord(geo.spar_span_fraction)
+    )
+    tip_thickness = airfoil.max_thickness() * chord(0.9)
+    boom_length = p["x_tail"] - p["x_nose"]
+
+    ### Objective: the sink rate, plus the preference for ease of build
+    build_penalty = settings.ballast_penalty * p["ballast_mass"] / 1e-3 + (
+        settings.tip_thickness_penalty
+        * np.softmax(
+            0, (settings.tip_thickness_preferred - tip_thickness) / 1e-3, softness=0.1
+        )
+        ** 2
+    )
+    opti.minimize(sink_rate * (1 + build_penalty))
+
+    trims = [design_point, envelope, turn]
+    if free:
+        opti.subject_to(
+            [
+                boom_length <= settings.boom_length_max,
+                p["ballast_x"] >= p["x_nose"],
+                p["ballast_x"] <= p["x_tail"],
+                spar_end_thickness
+                >= hw.spar_outer_diameter + 2 * hw.spar_foam_cover,
+                airfoil.local_thickness(np.linspace(0.02, 0.95, 20)) >= 0.004,
+                static_margin >= settings.static_margin_min,
+                modes["spiral"]["eigenvalue_real"]
+                <= np.log(2) / settings.spiral_time_to_double_min,
+                modes["dutch_roll"]["damping_ratio"]
+                >= settings.dutch_roll_damping_min,
+                roll_control >= settings.roll_control_min,
+                np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
+            ]
+        )
+        for trim in trims:
+            opti.subject_to(
+                [
+                    trim.aero["L"] >= settings.LD_min * trim.aero["D"],
+                    trim.aero["analysis_confidence"] >= settings.confidence_min,
+                ]
+            )
+        for trim in [design_point, envelope]:
+            opti.subject_to(
+                np.abs(trim.deflections["Elevator"]) <= settings.trim_deflection_max
+            )
+        for sign in [1, -1]:
+            opti.subject_to(
+                np.abs(turn.deflections["Elevator"] + sign * turn.deflections["Rudder"])
+                <= settings.turn_deflection_max
+            )
+
+    outputs = dict(
+        mass=mass_props.mass,
+        x_cg=mass_props.x_cg,
+        sink_rate=sink_rate,
+        speed=speed,
+        CL=design_point.aero["CL"],
+        LD=design_point.aero["L"] / design_point.aero["D"],
+        alpha=design_point.op_point.alpha,
+        elevator=design_point.deflections["Elevator"],
+        reynolds=design_point.op_point.reynolds(mac),
+        envelope_speeds=speed * ratios,
+        envelope_LD=envelope.aero["L"] / envelope.aero["D"],
+        envelope_sink_rates=-speed * ratios * np.sind(envelope_gammas),
+        envelope_alphas=envelope.op_point.alpha,
+        envelope_elevators=envelope.deflections["Elevator"],
+        envelope_confidence=envelope.aero["analysis_confidence"],
+        turn_sink_rate=turn_sink_rate,
+        turn_radius=(speed**2 * load_factor) / (hw.g * np.tand(settings.turn_bank_angle)),
+        turn_LD=turn.aero["L"] / turn.aero["D"],
+        turn_elevator=turn.deflections["Elevator"],
+        turn_rudder=turn.deflections["Rudder"],
+        turn_sideslip=turn.op_point.beta,
+        static_margin=static_margin,
+        horizontal_tail_volume=horizontal_tail_volume,
+        vertical_tail_volume=vertical_tail_volume,
+        spiral_parameter=spiral_parameter,
+        roll_control=roll_control,
+        x_np=aero["x_np"],
+        Cnb=aero["Cnb"],
+        Clb=aero["Clb"],
+        spiral_eigenvalue=modes["spiral"]["eigenvalue_real"],
+        dutch_roll_damping=modes["dutch_roll"]["damping_ratio"],
+        dutch_roll_frequency=modes["dutch_roll"]["eigenvalue_imag"] / (2 * np.pi),
+        phugoid_damping=modes["phugoid"]["damping_ratio"],
+        roll_time_constant=-1 / modes["roll_subsidence"]["eigenvalue_real"],
+        confidence=design_point.aero["analysis_confidence"],
+        spar_end_thickness=spar_end_thickness,
+        tip_thickness=tip_thickness,
+        airfoil_max_thickness=airfoil.max_thickness(),
+        airfoil_max_camber=airfoil.max_camber(),
+        boom_length=boom_length,
+        wing_area=wing_area,
+        wing_mac=mac,
+        wing_aspect_ratio=design.wing.aspect_ratio(),
+        build_penalty=build_penalty,
+    )
+    return opti, design, outputs
+
+
+def _solve(opti, design, outputs, verbose):
+    sol = opti.solve(verbose=verbose, max_iter=1000, behavior_on_failure="return_last")
+    params = {k: sol(v) for k, v in design.params.items()}
+    return make_design(params), {k: sol(v) for k, v in outputs.items()}
+
+
+def optimize(settings: Settings = Settings(), start: dict = AS_BUILT_2023, verbose: bool = False):
+    """Returns the optimized design and its performance (see `_problem` for the keys)."""
+    return _solve(*_problem(settings, start, free=True), verbose)
+
+
+def analyze(params: dict, settings: Settings = Settings(), verbose: bool = False):
+    """Returns the design and its performance, as `optimize` does, without changing the design."""
+    settings = copy.copy(settings)
+    settings.span = params["span"]
+    settings.foam_density = params["foam_density"]
+    return _solve(*_problem(settings, params, free=False), verbose)

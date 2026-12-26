@@ -8,5 +8,15 @@ dependencies = [
     "openpyxl>=3.1",
 ]
 
+[project.optional-dependencies]
+cad = [
+    "cadquery>=2.6",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
 [tool.uv]
 package = false
