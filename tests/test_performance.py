@@ -1,12 +1,10 @@
 """Smoke tests of feather.analysis.performance and feather.analysis.stability, on the 2023 design."""
 
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from feather import design as d  # noqa: E402
 from feather.analysis import performance as pf  # noqa: E402

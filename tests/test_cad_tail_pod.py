@@ -1,11 +1,9 @@
 """Smoke tests of the CAD of the V-tail, the pod and the assembly, on the 2023 design and on a changed one."""
 
-import sys
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # The repository has no pytest pythonpath setting
 cq = pytest.importorskip("cadquery")
 
 from feather import design as d  # noqa: E402

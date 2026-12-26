@@ -1,13 +1,11 @@
 """Smoke tests of feather.analysis.mission on the 2023 design."""
 
-import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))  # The repository is not an installed package
 
 from feather import design as d
 from feather import hardware as hw

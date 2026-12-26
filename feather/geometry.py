@@ -32,19 +32,24 @@ from feather import hardware as hw
 wing_n_stations = 11  # Cross-sections of each half of the wing, closer together toward the tip
 boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
 vtail_root_on_boom = 0.7  # The boom ends at this fraction of the V-tail's root chord [-]
-vtail_airfoil = asb.Airfoil("naca0003")  # The panels are flat plates, about 2 mm thick
+# The panels are flat plates about 1% of their chord thick. At the tail's Reynolds number of about 10k, thin
+# sections all have nearly the lift slope of a flat plate, and NeuralFoil agrees with XFoil on NACA 0003 (with
+# NACA 0002, trims at large deflections fall onto a stalled branch).
+vtail_airfoil = asb.Airfoil("naca0003")
 spar_x_over_c = 0.3  # The spar runs through this fraction of the chord, at the root and at its end
 spar_span_fraction = 0.8  # The spar ends at this fraction of the half-span
 
 ### The pod, relative to x_nose: the motor sits in front of the mount, the brick on top of the boom and
 # the battery below it, as built in 2023.
 motor_x = -0.3 * 25.4e-3  # Center of the motor
+motor_z = boom_z + 8.95e-3  # Axis of the motor, above the boom so that its bolts clear it (2023 mount)
 propeller_x = -0.7 * 25.4e-3
 battery_x = 2.0 * 25.4e-3  # Center of the battery
 brick_x = 2.65 * 25.4e-3  # Center of the brick
 pod_length = 88e-3  # From x_nose to the end of the brick
 pod_width = hw.brick_size[1]
 pod_height = 22e-3  # Brick, boom, battery and the printed mount between them
+pod_clearance = 5e-3  # Between the end of the pod and the wing's leading edge, which the brick would hit
 
 
 def wing_chord_fraction(eta, taper, rounding):
@@ -169,8 +174,8 @@ def make_fuselage(params: dict) -> asb.Fuselage:
             x_tail - x_nose
         )
 
-    def circle(x, r):
-        return asb.FuselageXSec(xyz_c=[x, 0, boom_z], radius=r)
+    def circle(x, r, z=boom_z):
+        return asb.FuselageXSec(xyz_c=[x, 0, z], radius=r)
 
     def box(x):
         return asb.FuselageXSec(
@@ -182,9 +187,9 @@ def make_fuselage(params: dict) -> asb.Fuselage:
     return asb.Fuselage(
         name="Pod and boom",
         xsecs=[
-            circle(x_motor_front, 0.6 * r_motor),
-            circle(x_motor_front + 3e-3, r_motor),
-            circle(x_nose, r_motor),
+            circle(x_motor_front, 0.6 * r_motor, motor_z),
+            circle(x_motor_front + 3e-3, r_motor, motor_z),
+            circle(x_nose, r_motor, motor_z),
             box(x_nose + 25e-3),
             box(x_pod_end),
             circle(x_pod_end + 20e-3, boom_radius(x_pod_end + 20e-3)),
@@ -208,18 +213,25 @@ def make_airplane(params: dict) -> asb.Airplane:
 def spar_ends(params: dict):
     """
     The two ends of the right half of the wing spar: a straight carbon tube from the root to
-    `spar_span_fraction` of the half-span, at `spar_x_over_c` of the local chord at both ends.
-    Returns (root, end), each [x, y, z].
+    `spar_span_fraction` of the half-span, on the airfoil's mean line at `spar_x_over_c` of the local
+    chord at both ends. Returns (root, end), each [x, y, z].
     """
     root_chord = params["wing_root_chord"]
     chord_end = root_chord * wing_chord_fraction(
         spar_span_fraction, params["wing_taper"], params["wing_rounding"]
     )
+    camber = make_wing_airfoil(params).local_camber(spar_x_over_c)
+    up = [0, -np.sind(params["wing_dihedral"]), np.cosd(params["wing_dihedral"])]  # Normal to the wing
+
+    def on_mean_line(eta, x, chord):
+        point = wing_point(params, eta, x)
+        return [point[i] + camber * chord * up[i] for i in range(3)]
+
     return (
-        wing_point(params, 0, spar_x_over_c * root_chord),
-        wing_point(
-            params,
+        on_mean_line(0, spar_x_over_c * root_chord, root_chord),
+        on_mean_line(
             spar_span_fraction,
             root_chord - chord_end + spar_x_over_c * chord_end,
+            chord_end,
         ),
     )

@@ -24,7 +24,6 @@ from pathlib import Path
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
-import aerosandbox.tools.units as u
 
 from feather import geometry as geo
 from feather import hardware as hw
@@ -116,8 +115,11 @@ class Settings:
     LD_min: float = 6.0  # At every speed in the envelope and in the turn
     speed_ratios: tuple = (0.9, 1.4, 2.0)  # Off-design speeds, over the minimum-sink speed
     trim_deflection_max: float = 10.0  # Of the ruddervators as elevators [deg], of about 20 available
-    turn_bank_angle: float = 30.0  # Of a thermalling turn, at the lift coefficient of minimum sink [deg]
-    turn_deflection_max: float = 20.0  # Of each ruddervator in the turn: elevator plus rudder [deg]
+    # A thermalling turn, at the lift coefficient of minimum sink. In a morning thermal 30 m up, the 2023
+    # design climbs best at 22 degrees of bank. Beyond about 26 degrees, its ruddervators reach angles at
+    # which NeuralFoil separates the flow behind their hinges.
+    turn_bank_angle: float = 25.0  # [deg]
+    turn_deflection_max: float = 15.0  # Of each ruddervator in the turn: elevator plus rudder [deg]
     turn_sideslip_max: float = 10.0  # [deg]
     static_margin_min: float = 0.08
     spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable
@@ -125,7 +127,6 @@ class Settings:
     roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
     confidence_min: float = 0.8  # NeuralFoil's analysis confidence, for every airfoil at every speed
 
-    phugoid_damping_min: float = 0.0
 
     ### What makes it buildable
     boom_length_max: float = hw.boom_length_max
@@ -141,10 +142,13 @@ class Settings:
     tip_thickness_penalty: float = 0.01  # Per (mm of thickness below tip_thickness_preferred)^2
 
 
-def _problem(settings: Settings, start: dict, free: bool):
+def _problem(settings: Settings, start: dict, free: bool, guess: dict | None = None):
     """
     Set up the equations. With `free`, the design is optimized, subject to the requirements; without
     it, the design is `start`, and only the flight conditions are solved for.
+
+    `guess`, the outputs of an earlier solve (of `start`, ideally), sets the initial guesses of the
+    flight conditions. Without it, they start untrimmed, which can end in a poor local optimum.
 
     Returns (opti, design, outputs), where `outputs` is a dict of the quantities to report.
     """
@@ -177,7 +181,7 @@ def _problem(settings: Settings, start: dict, free: bool):
             variable("vtail_scale", 0.5, 2)
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
-        variable("x_nose", upper_bound=-0.5 * u.inch)  # The propeller is ahead of the wing
+        variable("x_nose", upper_bound=0)
         variable("x_tail", lower_bound=0.1)
         variable("ballast_mass", lower_bound=0)
         variable("ballast_x")
@@ -222,6 +226,23 @@ def _problem(settings: Settings, start: dict, free: bool):
         bank_angle=settings.turn_bank_angle,
     )
     turn_sink_rate = -speed * load_factor**0.5 * np.sind(turn_gamma)
+
+    if guess is not None:
+        for expression, key in [
+            (speed, "speed"),
+            (gamma, "gamma"),
+            (design_point.op_point.alpha, "alpha"),
+            (design_point.deflections["Elevator"], "elevator"),
+            (envelope_gammas, "envelope_gammas"),
+            (envelope.op_point.alpha, "envelope_alphas"),
+            (envelope.deflections["Elevator"], "envelope_elevators"),
+            (turn_gamma, "turn_gamma"),
+            (turn.op_point.alpha, "turn_alpha"),
+            (turn.op_point.beta, "turn_sideslip"),
+            (turn.deflections["Elevator"], "turn_elevator"),
+            (turn.deflections["Rudder"], "turn_rudder"),
+        ]:
+            opti.set_initial(expression, np.array(guess[key]))
 
     ### Stability, at the design point
     aero = analysis(
@@ -278,6 +299,8 @@ def _problem(settings: Settings, start: dict, free: bool):
         opti.subject_to(
             [
                 boom_length <= settings.boom_length_max,
+                # The pod, with the brick on top of the boom, ends ahead of the wing:
+                p["x_nose"] + geo.pod_length + geo.pod_clearance <= 0,
                 p["ballast_x"] >= p["x_nose"],
                 p["ballast_x"] <= p["x_tail"],
                 spar_end_thickness
@@ -287,7 +310,6 @@ def _problem(settings: Settings, start: dict, free: bool):
                 >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
                 airfoil.local_thickness(0.9) >= settings.airfoil_TE_thickness_min,
                 airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
-                modes["phugoid"]["damping_ratio"] >= settings.phugoid_damping_min,
                 static_margin >= settings.static_margin_min,
                 modes["spiral"]["eigenvalue_real"]
                 <= np.log(2) / settings.spiral_time_to_double_min,
@@ -319,6 +341,7 @@ def _problem(settings: Settings, start: dict, free: bool):
         x_cg=mass_props.x_cg,
         sink_rate=sink_rate,
         speed=speed,
+        gamma=gamma,
         CL=design_point.aero["CL"],
         LD=design_point.aero["L"] / design_point.aero["D"],
         alpha=design_point.op_point.alpha,
@@ -327,6 +350,7 @@ def _problem(settings: Settings, start: dict, free: bool):
         envelope_speeds=speed * ratios,
         envelope_LD=envelope.aero["L"] / envelope.aero["D"],
         envelope_sink_rates=-speed * ratios * np.sind(envelope_gammas),
+        envelope_gammas=envelope_gammas,
         envelope_alphas=envelope.op_point.alpha,
         envelope_elevators=envelope.deflections["Elevator"],
         envelope_confidence=envelope.aero["analysis_confidence"],
@@ -336,6 +360,8 @@ def _problem(settings: Settings, start: dict, free: bool):
         turn_elevator=turn.deflections["Elevator"],
         turn_rudder=turn.deflections["Rudder"],
         turn_sideslip=turn.op_point.beta,
+        turn_gamma=turn_gamma,
+        turn_alpha=turn.op_point.alpha,
         static_margin=static_margin,
         horizontal_tail_volume=horizontal_tail_volume,
         vertical_tail_volume=vertical_tail_volume,
@@ -366,19 +392,26 @@ def _problem(settings: Settings, start: dict, free: bool):
 
 
 def _solve(opti, design, outputs, verbose):
-    sol = opti.solve(
-        verbose=verbose,
-        max_iter=1000,
-        behavior_on_failure="return_last",
-        options={"ipopt.mu_strategy": "monotone"},  # Steadier with NeuralFoil airfoils
-    )
+    sol = opti.solve(verbose=verbose, max_iter=1000, behavior_on_failure="return_last")
     params = {k: sol(v) for k, v in design.params.items()}
     return make_design(params), {k: sol(v) for k, v in outputs.items()}
 
 
-def optimize(settings: Settings = Settings(), start: dict = AS_BUILT_2023, verbose: bool = False):
-    """Returns the optimized design and its performance (see `_problem` for the keys)."""
-    return _solve(*_problem(settings, start, free=True), verbose)
+def optimize(
+    settings: Settings = Settings(),
+    start: dict = AS_BUILT_2023,
+    guess: dict | None = None,
+    verbose: bool = False,
+):
+    """
+    Returns the optimized design and its performance (see `_problem` for the keys).
+
+    Starts from the design `start`. Pass its performance as `guess` (from `analyze` or an earlier
+    `optimize`) to start from its trimmed flight conditions; otherwise this analyzes it first.
+    """
+    if guess is None:
+        _, guess = analyze(start, settings)
+    return _solve(*_problem(settings, start, free=True, guess=guess), verbose)
 
 
 def analyze(params: dict, settings: Settings = Settings(), verbose: bool = False):

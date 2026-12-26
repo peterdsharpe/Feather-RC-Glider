@@ -72,13 +72,14 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
     mass_props["vtail"] = vtail.mass_properties(
         areal_density=vtail_mass / (2 * params["vtail_scale"] ** 2 * vtail_area_2023)
     )
+    mass_props["vtail_mount"] = point(hw.vtail_mount_mass, x_tail)
     mass_props["linkages"] = point(hw.linkages_mass, (x_nose + x_tail) / 2)
 
     ### Pod: motor, propeller, brick (receiver, ESC and servos), battery and the printed mounts
-    mass_props["motor"] = point(hw.motor_mass, x_nose + geo.motor_x)
+    mass_props["motor"] = point(hw.motor_mass, x_nose + geo.motor_x, z=geo.motor_z)
     mass_props["motor_bolts"] = point(hw.motor_bolts_mass, x_nose)
     mass_props["propeller"] = point(
-        hw.propeller_mass + hw.propeller_band_mass, x_nose + geo.propeller_x
+        hw.propeller_mass + hw.propeller_band_mass, x_nose + geo.propeller_x, z=geo.motor_z
     )
     mass_props["brick"] = point(
         hw.brick_mass, x_nose + geo.brick_x, z=boom_top + 1e-3 + hw.brick_size[2] / 2
