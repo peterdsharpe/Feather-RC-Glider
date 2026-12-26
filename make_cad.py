@@ -5,7 +5,7 @@ Make all the CAD of a Feather design, and its exports to other aerodynamics tool
     uv run python make_cad.py [designs/<name>.json]
 
 Writes to build/cad/ (git-ignored): the wing half (STEP, STL), its foam-casting molds (STL), the
-printed parts and the whole airplane, and the AVL and XFLR5 files. Defaults to the chosen design.
+printed parts and the whole airplane, the V-tail panel's cutting template, and the AVL and XFLR5 files. Defaults to the chosen design.
 """
 
 import sys
@@ -36,7 +36,7 @@ def exports(params: dict, out_dir: Path = BUILD) -> list:
 
 
 def main(argv=None):
-    from feather.cad import assembly, molds, wing
+    from feather.cad import assembly, molds, tail, wing
 
     argv = sys.argv[1:] if argv is None else argv
     if argv:
@@ -53,6 +53,8 @@ def main(argv=None):
     assembly.export(params, BUILD)
     print((BUILD / "masses.txt").read_text())
     print(f"Wrote {BUILD / 'feather.step'}, {BUILD / 'parts'}/*.stl and {BUILD / 'masses.txt'}")
+    for p in tail.templates(params, BUILD / "templates"):
+        print(f"Wrote {p}")
     for p in exports(params):
         print(f"Wrote {p}")
 
