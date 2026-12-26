@@ -512,68 +512,59 @@ def _problem(
         opti.minimize(sink_rate - 1e-3 * climb_rate)
 
     trims = [design_point, *envelope, turn]
+    # The requirements, by name, so that their Lagrange multipliers can be reported: each is the rate at
+    # which the objective would fall if the requirement were relaxed by one unit of its own measure.
+    requirements = {}
     if free:
-        opti.subject_to(
-            [
-                boom_length <= settings.boom_length_max,
-                # The pod, with the brick on top of the boom, ends ahead of the wing:
-                p["x_nose"] + geo.pod_length + geo.pod_clearance <= 0,
-                p["ballast_x"] >= p["x_nose"],
-                p["ballast_x"] <= p["x_tail"],
-                stresses["spar"][has_spar] <= hw.spar_flexural_strength,
-                stresses["shared"][shares] <= wing_structure["strength"][shares],
-                spar_room[has_spar] >= 0,
-                p["spar_diameters"][has_spar[1:]] <= p["spar_diameters"][has_spar[:-1]],  # Stepped down
-                airfoil.local_thickness(0.9) >= settings.airfoil_TE_thickness_min,
-                airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
-                static_margin >= settings.static_margin_min,
-                static_margin_dive >= 0,
-                modes["spiral"]["eigenvalue_real"]
-                <= np.log(2) / settings.spiral_time_to_double_min,
-                modes["dutch_roll"]["damping_ratio"]
-                >= settings.dutch_roll_damping_min,
-                roll_control >= settings.roll_control_min,
-                np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
-                climb_rate >= settings.climb_rate_min,
-                power["battery_current"] <= hw.esc_current_max,
-            ]
-        )
-        if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
-            opti.subject_to(tail_reversal_q >= aeroelastic_q)
-        if foam_wing:
-            opti.subject_to(
-                [
-                    airfoil.max_thickness() >= settings.airfoil_thickness_min,
-                    airfoil.local_thickness(np.linspace(0.05, 0.7, 27))
-                    >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
-                    # No bulges behind the thickest point, which cast foam would not fill:
-                    np.diff(airfoil.local_thickness(np.linspace(0.3, 0.95, 27))) <= 0,
-                ]
-            )
-        for trim in trims:
-            opti.subject_to(
-                [
-                    lift_to_drag(trim) >= settings.LD_min,
-                    trim.aero["analysis_confidence"] >= settings.confidence_min,
-                ]
-            )
-        opti.subject_to(
-            design_point.aero["analysis_confidence"] >= settings.design_confidence_min
-        )
-        for trim in [design_point, *envelope]:
-            opti.subject_to(
-                np.abs(trim.deflections["Elevator"]) <= settings.trim_deflection_max
-            )
-        # More up-elevator (negative) the slower it flies: stable, with the stick fixed, between the speeds
         elevators = [trim.deflections["Elevator"] for trim in envelope]
         elevators.append(design_point.deflections["Elevator"])
-        by_speed = [elevators[i] for i in np.argsort(list(ratios) + [1.0])]
-        opti.subject_to([faster >= slower for slower, faster in zip(by_speed[:-1], by_speed[1:])])
-        for sign in [1, -1]:
-            opti.subject_to(
-                np.abs(turn.deflections["Elevator"] + sign * turn.deflections["Rudder"])
-                <= settings.turn_deflection_max
+        by_speed = [elevators[i] for i in np.argsort(list(ratios) + [1.0])]  # Slowest first
+        requirements.update(
+            boom_length=boom_length <= settings.boom_length_max,
+            # The pod, with the brick on top of the boom, ends ahead of the wing:
+            pod_clearance=p["x_nose"] + geo.pod_length + geo.pod_clearance <= 0,
+            ballast_ahead=p["ballast_x"] >= p["x_nose"],
+            ballast_behind=p["ballast_x"] <= p["x_tail"],
+            spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,
+            wing_strength=stresses["shared"][shares] / wing_structure["strength"][shares] <= 1,
+            spar_fit=spar_room[has_spar] >= 0,
+            spar_stepped_down=p["spar_diameters"][has_spar[1:]] <= p["spar_diameters"][has_spar[:-1]],
+            airfoil_TE_thickness=airfoil.local_thickness(0.9) >= settings.airfoil_TE_thickness_min,
+            airfoil_LE_radius=airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
+            static_margin=static_margin >= settings.static_margin_min,
+            static_margin_dive=static_margin_dive >= 0,
+            spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,
+            dutch_roll=modes["dutch_roll"]["damping_ratio"] >= settings.dutch_roll_damping_min,
+            roll_control=roll_control >= settings.roll_control_min,
+            turn_sideslip=np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
+            climb_rate=climb_rate >= settings.climb_rate_min,
+            climb_current=power["battery_current"] <= hw.esc_current_max,
+            LD=np.array([lift_to_drag(trim) for trim in trims]) >= settings.LD_min,
+            confidence=np.array([trim.aero["analysis_confidence"] for trim in trims]) >= settings.confidence_min,
+            design_confidence=design_point.aero["analysis_confidence"] >= settings.design_confidence_min,
+            trim_deflection=np.abs(np.array([t.deflections["Elevator"] for t in [design_point, *envelope]]))
+            <= settings.trim_deflection_max,
+            # More up-elevator (negative) the slower it flies: stable, with the stick fixed, between the speeds
+            trim_monotonic=np.array([faster - slower for slower, faster in zip(by_speed[:-1], by_speed[1:])]) >= 0,
+            turn_deflection=np.array(
+                [
+                    np.abs(turn.deflections["Elevator"] + sign * turn.deflections["Rudder"])
+                    for sign in [1, -1]
+                ]
             )
+            <= settings.turn_deflection_max,
+        )
+        if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
+            requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
+        if foam_wing:
+            requirements.update(
+                airfoil_thickness=airfoil.max_thickness() >= settings.airfoil_thickness_min,
+                airfoil_thickness_spread=airfoil.local_thickness(np.linspace(0.05, 0.7, 27))
+                >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
+                # No bulges behind the thickest point, which cast foam would not fill:
+                airfoil_no_bulge=np.diff(airfoil.local_thickness(np.linspace(0.3, 0.95, 27))) <= 0,
+            )
+    multipliers = {f"multiplier_{name}": opti.subject_to(constraint) for name, constraint in requirements.items()}
 
     outputs = dict(
         span=p["span"],
@@ -649,6 +640,7 @@ def _problem(
         wing_aspect_ratio=wing_aspect_ratio,
         build_penalty=build_penalty,
         **{f"mass_{name}": part.mass for name, part in design.mass_props.items()},
+        **multipliers,
     )
     return opti, design, outputs
 
@@ -662,9 +654,26 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None)
     )
     params = {k: sol(v) for k, v in design.params.items()}
     performance = {k: sol(v) for k, v in outputs.items()}
-    performance["converged"] = float(opti.stats()["success"])
-    performance["iterations"] = float(opti.stats()["iter_count"])
+    stats = opti.stats()
+    performance["converged"] = float(stats["success"])
+    performance["acceptable"] = float(stats["return_status"] == "Solved_To_Acceptable_Level")
+    performance["iterations"] = float(stats["iter_count"])
     return make_design(params), performance
+
+
+# IPOPT stops once the objective has changed by less than 1e-4 of itself over 20 iterations with the
+# constraints met to 1e-3, as "solved to acceptable level": with NeuralFoil's slightly noisy derivatives,
+# L-BFGS reaches the optimum's objective in a few hundred iterations and then sits on it without meeting
+# the default tolerances (a 1000-iteration run held 0.1733 m/s to 1e-4 from its 250th iteration on).
+ACCEPTABLE = {
+    "ipopt.acceptable_tol": 1e-2,
+    "ipopt.acceptable_iter": 20,
+    "ipopt.acceptable_obj_change_tol": 1e-4,
+    "ipopt.acceptable_constr_viol_tol": 1e-3,
+}
+# The exact-Hessian polish starts at a small barrier parameter, so that it stays at the point it is given
+# (from the default, 0.1, it first moves off the active bounds and climbs back for an hour).
+WARM_START = {"ipopt.mu_init": 1e-6, "ipopt.warm_start_init_point": "yes", "ipopt.warm_start_bound_push": 1e-9}
 
 
 def optimize(
@@ -672,6 +681,7 @@ def optimize(
     start: dict = DESIGN_2023,
     guess: dict | None = None,
     verbose: bool = False,
+    polish: bool = False,
 ):
     """
     Returns the optimized design and its performance (see `_problem` for the keys).
@@ -679,18 +689,24 @@ def optimize(
     Starts from the design `start`. Pass its performance as `guess` (from `analyze` or an earlier
     `optimize`) to start from its trimmed flight conditions; otherwise this analyzes it first.
 
-    Solves twice: with IPOPT's limited-memory (L-BFGS) Hessian, which gets close quickly but stops
-    short, then with the exact Hessian from there, which then converges in a few dozen iterations.
-    The exact Hessian alone, from the 2023 design, had not converged after 100 minutes.
+    Solves with IPOPT's limited-memory (L-BFGS) Hessian, to an acceptable level (`ACCEPTABLE`). With
+    `polish`, solves again with the exact Hessian from there (`WARM_START`), about 30 s an iteration.
     """
     if guess is None:
         _, guess = analyze(start, settings)
-    design, guess = _solve(
+    design, performance = _solve(
         *_problem(settings, start, free=True, guess=guess),
         verbose,
-        options={"ipopt.hessian_approximation": "limited-memory"},
+        options={"ipopt.hessian_approximation": "limited-memory", **ACCEPTABLE},
     )
-    return _solve(*_problem(settings, design.params, free=True, guess=guess), verbose)
+    if not polish:
+        return design, performance
+    return polish_optimum(settings, design.params, performance, verbose)
+
+
+def polish_optimum(settings: Settings, params: dict, guess: dict, verbose: bool = False):
+    """Solves again from an optimum (`params`, and its performance `guess`), with the exact Hessian."""
+    return _solve(*_problem(settings, params, free=True, guess=guess), verbose, options={**ACCEPTABLE, **WARM_START})
 
 
 def analyze(

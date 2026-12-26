@@ -35,9 +35,9 @@ RUNS = Path(__file__).parent / "build" / "runs"  # Every optimization's result, 
 
 def optimize(settings: d.Settings, start: dict, guess: dict):
     """
-    `feather.design.optimize`, then a check of the result's minimum sink from several starting speeds:
-    if one sinks slower, the optimizer stopped at a local minimum over speed, so optimize again from it.
-    Keeps the result in build/runs/.
+    `feather.design.optimize`, then a check of the result's minimum sink from two starting speeds, 20%
+    below and 25% above its own: if one sinks slower, the optimizer stopped at a local minimum over
+    speed, so optimize again from it. Keeps the result in build/runs/.
     """
     t = time.time()
     name = f"{option_name(start)}_climb_{settings.climb_rate_min:g}" + ("" if settings.free_span else f"_span_{settings.span:g}m")
@@ -47,7 +47,7 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         f"({'converged' if performance['converged'] else 'NOT CONVERGED'}): sink rate {performance['sink_rate']:.4f} m/s",
         flush=True,
     )
-    _, check = d.analyze(design.params, settings)
+    _, check = d.analyze(design.params, settings, init_speeds=(0.8 * performance["speed"], 1.25 * performance["speed"]))
     if check["sink_rate"] < 0.995 * performance["sink_rate"]:
         print(
             f"  It sinks {check['sink_rate']:.4f} m/s at {check['speed']:.2f} m/s, not {performance['sink_rate']:.4f} m/s "
@@ -112,9 +112,12 @@ def settings_for(settings: d.Settings, params: dict) -> d.Settings:
 
 
 def optimize_all(jobs: dict) -> dict:
-    """Runs `optimize` on each of `jobs` ({name: (settings, start, guess)}), two at a time."""
+    """Runs `optimize` on each of `jobs` ({name: (settings, start, guess)}, or {name: (function, *args)}),
+    two at a time."""
     with ProcessPoolExecutor(max_workers=2, mp_context=multiprocessing.get_context("spawn")) as pool:
-        futures = {name: pool.submit(optimize, *job) for name, job in jobs.items()}
+        futures = {
+            name: pool.submit(*job) if callable(job[0]) else pool.submit(optimize, *job) for name, job in jobs.items()
+        }
         return {name: future.result() for name, future in futures.items()}
 
 
@@ -122,14 +125,10 @@ def main(trades: bool = False):
     results = {}
     settings = d.Settings(variant="clean_sheet")
 
-    ### 1. The 2023 design
-    _, results["2023"] = d.analyze(d.DESIGN_2023)
-    save("design_2023", d.make_design(d.DESIGN_2023), results["2023"])
-
-    ### 2. Every way to build it, from the warm start
+    ### 1. The 2023 design, analyzed alongside 2., every way to build it, from the warm start
     start = d.load_params(DESIGNS / "start.json")
     guess = json.loads((DESIGNS / "start.performance.json").read_text())
-    jobs = {}
+    jobs = {"2023": (d.analyze, d.DESIGN_2023)}
     for construction in hw.WING_CONSTRUCTIONS:
         for folding in (False, True):
             params = {**start, "wing_construction": construction, "folding_propeller": folding}
@@ -137,14 +136,19 @@ def main(trades: bool = False):
             jobs[option_name(params)] = (settings_for(settings, params), params, guess)
     for name, (design, performance) in optimize_all(jobs).items():
         results[name] = performance
+        if name == "2023":
+            save("design_2023", design, performance)
+            continue
         save(f"option_{name}", design, performance)
         print(f"{name}: sink rate {performance['sink_rate']:.4f} m/s at {performance['span']:.2f} m span", flush=True)
 
-    ### 3. The best is the 2026 design
+    ### 3. The best is the 2026 design, polished with the exact Hessian
     options = [name for name in results if name != "2023"]
     best = min(options, key=lambda name: results[name]["sink_rate"])
-    design_2026 = d.make_design(d.load_params(DESIGNS / f"option_{best}.json"))
+    params = d.load_params(DESIGNS / f"option_{best}.json")
+    design_2026, results[best] = d.polish_optimum(settings_for(settings, params), params, results[best])
     save("design_2026", design_2026, results[best])
+    print(f"polished: sink rate {results[best]['sink_rate']:.4f} m/s at {results[best]['span']:.2f} m span", flush=True)
     print(
         f"The 2026 design: {best}, "
         f"{1 - results[best]['sink_rate'] / results['2023']['sink_rate']:.1%} less sink than 2023.",
