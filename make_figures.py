@@ -111,26 +111,36 @@ def airfoils(designs: dict, performances: dict, path: Path) -> None:
 
 
 def trades(path: Path) -> None:
-    """Minimum sink rate and mass of designs re-optimized for other spans (designs/trades.json)."""
-    span_trades = json.loads((DESIGNS / "trades.json").read_text())["span"]
-    spans = np.array([float(s) for s in span_trades])
-    order = np.argsort(spans)
-    spans = spans[order]
-    sink = np.array([span_trades[k]["sink_rate"] for k in span_trades])[order]
-    mass = np.array([span_trades[k]["mass"] for k in span_trades])[order] * 1e3
-    fig, (ax_sink, ax_mass) = plt.subplots(2, 1, figsize=(6, 6), sharex=True)
-    ax_sink.plot(spans, sink, ".-", color=performance.PALETTE[0])
-    ax_sink.set_ylabel("Minimum sink rate [m/s]")
-    ax_mass.plot(spans, mass, ".-", color=performance.PALETTE[0])
-    ax_mass.set_ylabel("Mass [g]")
-    for ax in [ax_sink, ax_mass]:
-        ax.axvline(1.0, color="gray", linewidth=0.8, linestyle=":")
-    ax_sink.annotate("Feather: 1 m", (1.0, sink.max()), xytext=(4, 0), textcoords="offset points", color="gray", fontsize=9)
-    plt.sca(ax_mass)
+    """
+    What a longer wing would buy (each span re-optimized) and what lighter or heavier foam would do to
+    the 2026 design as it is, from designs/trades.json.
+    """
+    data = json.loads((DESIGNS / "trades.json").read_text())
+    design_point = {"span": 1.0, "foam_density": d.load_params(DESIGNS / "design_2026.json")["foam_density"]}
+    labels = {"span": "Span [m]", "foam_density": "Foam density [kg/m$^3$]"}
+    notes = {"span": "each span re-optimized", "foam_density": "the 2026 design as it is"}
+    color = performance.PALETTE[0]
+    fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharey="row")
+    for column, trade in enumerate(["span", "foam_density"]):
+        x = np.array([float(k) for k in data[trade]])
+        order = np.argsort(x)
+        x = x[order]
+        sink = np.array([data[trade][k]["sink_rate"] for k in data[trade]])[order]
+        mass = np.array([data[trade][k]["mass"] for k in data[trade]])[order] * 1e3
+        for row, y in enumerate([sink, mass]):
+            ax = axes[row, column]
+            ax.plot(x, y, ".-", color=color)
+            i = np.argmin(np.abs(x - design_point[trade]))
+            ax.plot(x[i], y[i], "o", color=color, markersize=7)
+            if row == 0:
+                ax.annotate("2026 design", (x[i], y[i]), xytext=(6, 6), textcoords="offset points", color=color, fontsize=9)
+                ax.set_title(notes[trade], fontsize=10, color="0.3")
+        axes[1, column].set_xlabel(labels[trade])
+    axes[0, 0].set_ylabel("Minimum sink rate [m/s]")
+    axes[1, 0].set_ylabel("Mass [g]")
+    plt.sca(axes[1, 1])
     p.show_plot(
-        "What a longer wing would buy, each re-optimized",
-        "Span [m]",
-        None,
+        "What a longer wing would buy, and what lighter or heavier foam would do",
         savefig=path,
         show=False,
     )

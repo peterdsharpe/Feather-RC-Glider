@@ -420,19 +420,17 @@ def _problem(
     return opti, design, outputs
 
 
-IPOPT_OPTIONS = {}  # Passed to IPOPT by every solve
-
-
-def _solve(opti, design, outputs, verbose, raise_on_failure=False):
+def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None):
     sol = opti.solve(
         verbose=verbose,
         max_iter=1000,
         behavior_on_failure="raise" if raise_on_failure else "return_last",
-        options=dict(IPOPT_OPTIONS),
+        options=options,
     )
     params = {k: sol(v) for k, v in design.params.items()}
     performance = {k: sol(v) for k, v in outputs.items()}
     performance["converged"] = float(opti.stats()["success"])
+    performance["iterations"] = float(opti.stats()["iter_count"])
     return make_design(params), performance
 
 
@@ -447,10 +445,19 @@ def optimize(
 
     Starts from the design `start`. Pass its performance as `guess` (from `analyze` or an earlier
     `optimize`) to start from its trimmed flight conditions; otherwise this analyzes it first.
+
+    Solves twice: with IPOPT's limited-memory (L-BFGS) Hessian, which gets close quickly but stops
+    short, then with the exact Hessian from there, which then converges in a few dozen iterations.
+    The exact Hessian alone, from the 2023 design, had not converged after 100 minutes.
     """
     if guess is None:
         _, guess = analyze(start, settings)
-    return _solve(*_problem(settings, start, free=True, guess=guess), verbose)
+    design, guess = _solve(
+        *_problem(settings, start, free=True, guess=guess),
+        verbose,
+        options={"ipopt.hessian_approximation": "limited-memory"},
+    )
+    return _solve(*_problem(settings, design.params, free=True, guess=guess), verbose)
 
 
 def analyze(

@@ -1,8 +1,8 @@
 """
 Optimize Feather, and compare the result with the 2023 design.
 
-    uv run python optimize.py             # The designs, about 20 minutes
-    uv run python optimize.py --trades    # Also the span and foam-density trades, about an hour more
+    uv run python optimize.py             # The designs, about 1.5 hours
+    uv run python optimize.py --trades    # Also the span and foam-density trades, about 2 hours more
 
 Three designs, each optimized from the one before: the 2023 design (analyzed only), a new wing on the
 2023 tail (new_wing), and the 2026 design, whose tail is new too. Writes designs/<name>.json (the
@@ -111,25 +111,28 @@ def main(trades: bool = False):
     report(results)
 
     if trades:
-        run_trades(design_2026.params, results["2026"], settings)
+        run_trades(design_2026, results["2026"], settings)
 
 
-def run_trades(start: dict, guess: dict, settings: d.Settings) -> None:
-    """Re-optimize at other spans and foam densities; writes designs/trades.json."""
-    trades = {"span": {}, "foam_density": {}}
-    for span in [0.8, 1.0, 1.2, 1.5, 2.0]:
-        design, performance = optimize(
-            dataclasses.replace(settings, span=span), start=start, guess=guess
+def run_trades(design: d.Design, performance: dict, settings: d.Settings) -> None:
+    """
+    Writes designs/trades.json: the design re-optimized for other spans, and analyzed as it is with
+    other foam densities, since a cast wing can come out lighter or heavier than planned.
+    """
+    trades = {"span": {settings.span: performance}, "foam_density": {}}
+    for span in [0.8, 1.2, 1.5]:
+        _, trades["span"][span] = optimize(
+            dataclasses.replace(settings, span=span), start=design.params, guess=performance
         )
-        trades["span"][span] = {k: np.array(v).tolist() for k, v in performance.items()}
-        print(f"span {span} m: sink rate {performance['sink_rate']:.4f} m/s, mass {performance['mass'] * 1e3:.1f} g")
+        print(f"span {span} m: sink rate {trades['span'][span]['sink_rate']:.4f} m/s", flush=True)
     for density in [24, 32, 48, 64]:
-        design, performance = optimize(
-            dataclasses.replace(settings, foam_density=density), start=start, guess=guess
-        )
-        trades["foam_density"][density] = {k: np.array(v).tolist() for k, v in performance.items()}
-        print(f"foam {density} kg/m^3: sink rate {performance['sink_rate']:.4f} m/s, mass {performance['mass'] * 1e3:.1f} g")
-    (DESIGNS / "trades.json").write_text(json.dumps(trades, indent=4) + "\n")
+        _, trades["foam_density"][density] = d.analyze({**design.params, "foam_density": density}, settings)
+        print(f"foam {density} kg/m^3: sink rate {trades['foam_density'][density]['sink_rate']:.4f} m/s", flush=True)
+    as_lists = {
+        trade: {key: {k: np.array(v, dtype=float).tolist() for k, v in perf.items()} for key, perf in runs.items()}
+        for trade, runs in trades.items()
+    }
+    (DESIGNS / "trades.json").write_text(json.dumps(as_lists, indent=4) + "\n")
 
 
 if __name__ == "__main__":
