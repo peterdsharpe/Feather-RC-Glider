@@ -29,17 +29,20 @@ from feather import design as d
 from feather import hardware as hw
 
 DESIGNS = Path(__file__).parent / "designs"
+RUNS = Path(__file__).parent / "build" / "runs"  # Every optimization's result, by what it optimized
 
 def optimize(settings: d.Settings, start: dict, guess: dict):
     """
     `feather.design.optimize`, then a check of the result's minimum sink from several starting speeds:
     if one sinks slower, the optimizer stopped at a local minimum over speed, so optimize again from it.
+    Keeps the result in build/runs/.
     """
     t = time.time()
+    name = f"{settings.variant}_{option_name(start)}_{settings.span:g}m"
     design, performance = d.optimize(settings, start=start, guess=guess)
     print(
-        f"  optimized in {(time.time() - t) / 60:.1f} min ({'converged' if performance['converged'] else 'NOT CONVERGED'}): "
-        f"sink rate {performance['sink_rate']:.4f} m/s",
+        f"  {name}: optimized in {(time.time() - t) / 60:.1f} min "
+        f"({'converged' if performance['converged'] else 'NOT CONVERGED'}): sink rate {performance['sink_rate']:.4f} m/s",
         flush=True,
     )
     _, check = d.analyze(design.params, settings)
@@ -49,12 +52,14 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
             f"at {performance['speed']:.2f} m/s: optimizing again from there."
         )
         design, performance = d.optimize(settings, start=design.params, guess=check)
+    save(name, design, performance, RUNS)
     return design, performance
 
 
-def save(name: str, design: d.Design, performance: dict) -> None:
-    d.save_params(design.params, DESIGNS / f"{name}.json")
-    (DESIGNS / f"{name}.performance.json").write_text(
+def save(name: str, design: d.Design, performance: dict, directory: Path = DESIGNS) -> None:
+    directory.mkdir(parents=True, exist_ok=True)
+    d.save_params(design.params, directory / f"{name}.json")
+    (directory / f"{name}.performance.json").write_text(
         json.dumps(
             {k: np.array(v, dtype=float).tolist() for k, v in performance.items()},
             indent=4,
