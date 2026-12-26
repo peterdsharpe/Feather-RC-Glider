@@ -1,0 +1,556 @@
+"""
+Glide performance of a Feather design: the speed polar, the circling polar, and the climb rate in a
+thermal.
+
+Every glide here is a trim by `asb.Trim`, with `asb.AeroBuildup(model_size="medium")` as in
+`feather.design`, at sea level (ISA), with the propeller folded: no thrust. Straight glides are
+trimmed by the ruddervators as elevators; banked glides by elevator and rudder together, with the
+sideslip as an extra unknown.
+
+Run as `python -m feather.analysis.performance [design.json ...]` to write the figures and a summary
+under build/performance/, for the 2023 design and the designs given.
+"""
+
+import functools
+import json
+import sys
+from pathlib import Path
+
+import aerosandbox as asb
+import aerosandbox.numpy as np
+
+from feather import design as dsn_module
+from feather import hardware as hw
+
+ROOT = Path(__file__).resolve().parents[2]
+AS_BUILT_2023 = ROOT / "designs" / "as_built_2023.json"
+BUILD = ROOT / "build" / "performance"
+
+analysis = functools.partial(asb.AeroBuildup, model_size="medium")
+
+### The morning thermal of the brief: Allen's model at 30 m above ground, under a 500 m deep
+# convective boundary layer with a convective velocity scale of 1 m/s.
+CALM_MORNING = dict(z=30.0, zi=500.0, w_star=1.0)
+
+
+def _design(params):
+    return params if isinstance(params, dsn_module.Design) else dsn_module.make_design(params)
+
+
+def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
+    n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
+    opti = asb.Opti()
+    gamma = opti.variable(
+        init_guess=np.full(n, -4.0) if n > 1 else -4.0, lower_bound=-45, upper_bound=0
+    )
+    trim = asb.Trim(
+        airplane=design.airplane,
+        op_point=asb.OperatingPoint(velocity=speeds),
+        mass_props=mass_props,
+        controls=list(controls),
+        bank_angle=bank_angle,
+        flight_path_angle=gamma,
+        analysis=analysis,
+        opti=opti,
+    )
+    opti.subject_to(trim.thrust == 0)
+    sol = opti.solve(verbose=False, max_iter=500)
+    trim, gamma = sol(trim), sol(gamma)
+    speeds = np.broadcast_to(speeds, (n,)) if n > 1 else speeds
+    return dict(
+        speed=speeds,
+        gamma=gamma,
+        sink_rate=-speeds * np.sind(gamma),
+        LD=trim.aero["L"] / trim.aero["D"],
+        CL=trim.aero["CL"],
+        alpha=trim.op_point.alpha,
+        sideslip=trim.op_point.beta,
+        **trim.deflections,
+        confidence=trim.aero["analysis_confidence"],
+    )
+
+
+def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
+    weight = mass_props.mass * hw.g
+    n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
+    gamma = np.full(n, -4.0) if n > 1 else -4.0
+    for _ in range(10):
+        trim = asb.Trim(
+            airplane=design.airplane,
+            op_point=asb.OperatingPoint(velocity=speeds),
+            mass_props=mass_props,
+            controls=list(controls),
+            bank_angle=bank_angle,
+            flight_path_angle=gamma,
+            analysis=analysis,
+        )
+        new_gamma = -np.degrees(np.arcsin(trim.aero["D"] / weight))
+        if np.max(np.abs(new_gamma - gamma)) < 1e-3:  # [deg]
+            break
+        gamma = new_gamma
+    return dict(
+        speed=np.broadcast_to(speeds, (n,)) if n > 1 else speeds,
+        gamma=gamma,
+        sink_rate=-speeds * np.sind(gamma),
+        LD=trim.aero["L"] / trim.aero["D"],
+        CL=trim.aero["CL"],
+        alpha=trim.op_point.alpha,
+        sideslip=trim.op_point.beta,
+        **trim.deflections,
+        confidence=trim.aero["analysis_confidence"],
+    )
+
+
+def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=None, one_by_one=False) -> dict:
+    """
+    Trims `design` (a `feather.design.Design`) in unpowered glides at the airspeeds `speeds` [m/s],
+    banked by `bank_angle` [deg] (scalars or arrays), trimmed by `controls`, with the CG and the
+    mass of `mass_props` (default: the design's; may be an array of them).
+
+    A glide has no thrust, so the flight path angle gamma is an unknown too. All glides are first
+    solved at once, by fixed-point iteration on gamma = -asin(D / W) with `asb.Trim`'s own solver
+    (the drag hardly depends on gamma, so it converges in 3 or 4 steps, to 0.001 deg). If that
+    fails, or with `one_by_one`, each glide is solved alone as a small `asb.Opti` problem with the
+    thrust constrained to zero, as in `feather.design`: slower (about 2 s each), but robust where
+    `asb.Trim`'s Levenberg-Marquardt steps stall, as in banked glides near a jump in the
+    ruddervators' effectiveness.
+
+    Returns a dict of arrays: speed [m/s], gamma [deg], sink_rate [m/s], LD, CL, alpha [deg],
+    sideslip [deg], the deflection of each control [deg], and confidence (NeuralFoil's).
+    Glides that cannot be trimmed (below stall, or beyond the controls' throw) are NaN; if none
+    can, this raises RuntimeError.
+    """
+    mass_props = design.mass_props_TOGW if mass_props is None else mass_props
+    n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
+    if not one_by_one or n == 1:
+        try:
+            return _iterate_glides(design, speeds, controls, bank_angle, mass_props)
+        except RuntimeError:
+            pass
+
+    def item(x, i):
+        return x[i] if np.length(x) > 1 else x
+
+    def mass_item(i):
+        if len(mass_props) == 1:
+            return mass_props
+        return asb.MassProperties(**{k: item(v, i) for k, v in mass_props.__dict__.items()})
+
+    results = []
+    for i in range(n):
+        try:
+            results.append(
+                _solve_glides(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i))
+            )
+        except RuntimeError:
+            results.append(None)
+    found = [r for r in results if r is not None]
+    if not found:
+        raise RuntimeError("Found no trimmed glide at any of the given conditions")
+    return {
+        k: np.array([np.nan if r is None else float(r[k]) for r in results]) for k in found[0]
+    }
+
+
+def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
+    """
+    The stall of the trimmed airplane in a straight glide: the first maximum of the trimmed lift
+    coefficient over the angle of attack, and the airspeed there [m/s].
+
+    At each angle of attack in `alphas` [deg], the elevator is found for zero pitching moment about
+    the CG (by the secant method: the moment is nearly linear in the deflection), then the speed at
+    which that lift carries the weight. The Reynolds number depends on that speed, so this is done
+    twice. Beyond the first maximum NeuralFoil's lift can rise again in deep stall; that branch is
+    ignored, since a pilot cannot fly there.
+
+    Returns a dict: speed [m/s], CL, alpha [deg], elevator [deg].
+    """
+    design = _design(params)
+    mass_props = design.mass_props_TOGW
+    weight = mass_props.mass * hw.g
+    airplane = design.airplane
+    s_ref = airplane.s_ref
+    rho = asb.Atmosphere().density()
+    speeds = np.full_like(alphas, 3.0)
+
+    def moment_and_aero(deflections):
+        trimmed = airplane.with_control_deflections({"Elevator": deflections})
+        trimmed.xyz_ref = list(mass_props.xyz_cg)
+        aero = analysis(
+            airplane=trimmed, op_point=asb.OperatingPoint(velocity=speeds, alpha=alphas)
+        ).run()
+        return aero["Cm"], aero
+
+    for _ in range(2):
+        d0, d1 = np.zeros_like(alphas), np.full_like(alphas, 5.0)
+        m0, _ = moment_and_aero(d0)
+        m1, aero = moment_and_aero(d1)
+        for _ in range(2):  # Secant steps
+            d0, m0, d1 = d1, m1, d1 - m1 * (d1 - d0) / (m1 - m0)
+            m1, aero = moment_and_aero(d1)
+        CL, CD = aero["CL"], aero["CD"]
+        gamma = np.arctan2(CD, CL)
+        speeds = np.sqrt(2 * weight * np.cos(gamma) / (rho * s_ref * np.maximum(CL, 1e-3)))
+
+    falling = np.diff(CL) < 0
+    i = int(np.argmax(falling)) if np.any(falling) else len(CL) - 1
+    return dict(speed=float(speeds[i]), CL=float(CL[i]), alpha=float(alphas[i]), elevator=float(d1[i]))
+
+
+def optimum(params, kind="min_sink", alpha_max=None) -> dict:
+    """
+    The straight, trimmed glide of minimum sink rate (`kind="min_sink"`) or of best glide ratio
+    (`kind="best_glide"`), solved as a small `asb.Opti` problem, as `feather.design` does: the
+    speed and the flight path angle are unknowns, and the thrust is zero.
+
+    `alpha_max` [deg] keeps the solution below stall (default: the stall angle from `stall`).
+
+    Returns a dict: speed [m/s], sink_rate [m/s], LD, CL, alpha [deg], elevator [deg], gamma [deg],
+    reynolds (of the wing's mean aerodynamic chord), and trim (the solved `asb.Trim`).
+    """
+    design = _design(params)
+    if alpha_max is None:
+        alpha_max = stall(design)["alpha"]
+    opti = asb.Opti()
+    speed = opti.variable(init_guess=3.5, lower_bound=0.5, upper_bound=30)
+    gamma = opti.variable(init_guess=-4.0, lower_bound=-45, upper_bound=0)
+    trim = asb.Trim(
+        airplane=design.airplane,
+        op_point=asb.OperatingPoint(velocity=speed),
+        mass_props=design.mass_props_TOGW,
+        controls=["Elevator"],
+        flight_path_angle=gamma,
+        analysis=analysis,
+        opti=opti,
+    )
+    opti.subject_to([trim.thrust == 0, trim.op_point.alpha <= alpha_max])
+    if kind == "min_sink":
+        opti.minimize(-speed * np.sind(gamma))
+    elif kind == "best_glide":
+        opti.maximize(gamma)
+    else:
+        raise ValueError(f"Unknown kind {kind!r}")
+    sol = opti.solve(verbose=False, max_iter=500)
+    trim = sol(trim)
+    speed, gamma = float(sol(speed)), float(sol(gamma))
+    return dict(
+        speed=speed,
+        sink_rate=-speed * np.sind(gamma),
+        LD=float(trim.aero["L"] / trim.aero["D"]),
+        CL=float(trim.aero["CL"]),
+        alpha=float(trim.op_point.alpha),
+        elevator=float(trim.deflections["Elevator"]),
+        gamma=gamma,
+        reynolds=float(trim.op_point.reynolds(design.wing.mean_aerodynamic_chord())),
+        trim=trim,
+    )
+
+
+def speed_polar(params, speeds=None) -> dict:
+    """
+    Trimmed straight glides over airspeed: the speed polar.
+
+    `speeds` [m/s] default to 30 speeds from 2% above stall to 3 times the minimum-sink speed.
+
+    Returns a dict of arrays over speed: speed [m/s], sink_rate [m/s], LD, CL, alpha [deg],
+    elevator [deg] (positive trailing edge down), gamma [deg], confidence (NeuralFoil's, of the
+    worst airfoil); and of points: stall, min_sink and best_glide (dicts from `stall` and
+    `optimum`, without the trim objects).
+    """
+    design = _design(params)
+    stall_point = stall(design)
+    points = {
+        kind: optimum(design, kind, alpha_max=stall_point["alpha"])
+        for kind in ("min_sink", "best_glide")
+    }
+    for point in points.values():
+        point.pop("trim")
+    if speeds is None:
+        speeds = np.geomspace(1.02 * stall_point["speed"], 3 * points["min_sink"]["speed"], 30)
+    speeds = np.array(speeds, dtype=float)
+    glides = glide(design, speeds)
+    return dict(
+        speed=speeds,
+        sink_rate=glides["sink_rate"],
+        LD=glides["LD"],
+        CL=glides["CL"],
+        alpha=glides["alpha"],
+        elevator=glides["Elevator"],
+        gamma=glides["gamma"],
+        confidence=glides["confidence"],
+        stall=stall_point,
+        **points,
+    )
+
+
+def allen_thermal(z=CALM_MORNING["z"], zi=CALM_MORNING["zi"], w_star=CALM_MORNING["w_star"]) -> dict:
+    """
+    The size and strength of an updraft in Allen's model, at height z [m] above ground in a
+    convective boundary layer of depth zi [m] with the convective velocity scale w_star [m/s].
+
+    Source: M. J. Allen, "Updraft Model for Development of Autonomous Soaring Uninhabited Air
+    Vehicles", NASA/TM-2006-214419 (AIAA 2006-1510), eqs. for the mean updraft, the outer radius
+    r2 (at least 10 m), the core radius r1 and the peak updraft.
+
+    Returns a dict: r1, r2 [m], w_mean, w_peak [m/s], and the shape constants k (of the profile).
+    """
+    zzi = z / zi
+    w_mean = w_star * zzi ** (1 / 3) * (1 - 1.1 * zzi)
+    r2 = max(0.102 * zzi ** (1 / 3) * (1 - 0.25 * zzi) * zi, 10.0)
+    r1_over_r2 = 0.0011 * r2 + 0.14 if r2 < 600 else 0.8
+    r1 = r1_over_r2 * r2
+    w_peak = 3 * w_mean * (r2**3 - r2**2 * r1) / (r2**3 - r1**3)
+    ### Allen's table of the profile's shape constants k1..k4, by r1/r2; the nearest row is used.
+    r1_over_r2_table = np.array([0.14, 0.25, 0.36, 0.47, 0.58, 0.69, 0.80])
+    k_table = np.array(
+        [
+            [1.5352, 2.5826, -0.0113, -0.1950],
+            [1.5265, 3.6054, -0.0176, -0.1265],
+            [1.4866, 4.8356, -0.0320, -0.0818],
+            [1.2042, 7.7904, 0.0848, -0.0445],
+            [0.8816, 13.9720, 0.3404, -0.0216],
+            [0.7067, 23.9940, 0.5689, -0.0099],
+            [0.6189, 42.7965, 0.7157, -0.0033],
+        ]
+    )
+    k = k_table[int(np.argmin(np.abs(r1_over_r2_table - r1_over_r2)))]
+    return dict(r1=r1, r2=r2, w_mean=w_mean, w_peak=w_peak, k=k, z=z, zi=zi, w_star=w_star)
+
+
+def allen_updraft(r, thermal: dict = None):
+    """
+    The updraft [m/s] at the distance r [m] from the center of an Allen thermal (see
+    `allen_thermal`; default: `CALM_MORNING`): w = w_peak * (1 / (1 + |k1 r/r2 + k3|^k2) + k4 r/r2),
+    and no less than zero.
+
+    Allen's model also has a downdraft ring at the edge, but only above z = 0.5 zi, and a sink of the
+    surrounding air, which depends on how far apart the thermals are; neither is modeled here, so
+    this raises ValueError above 0.5 zi.
+    """
+    thermal = allen_thermal(**CALM_MORNING) if thermal is None else thermal
+    if thermal["z"] > 0.5 * thermal["zi"]:
+        raise ValueError("Allen's downdraft ring, above z = 0.5 zi, is not modeled")
+    k1, k2, k3, k4 = thermal["k"]
+    rr = np.abs(r) / thermal["r2"]
+    shape = 1 / (1 + np.abs(k1 * rr + k3) ** k2) + k4 * rr
+    return thermal["w_peak"] * np.maximum(shape, 0)
+
+
+def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dict = None) -> dict:
+    """
+    Steady banked glides, trimmed by elevator and rudder (the V-tail's ruddervators; Feather has no
+    ailerons), at the bank angles `bank_angles` [deg] (default 10 to 50 deg), each at the lift
+    coefficient of minimum sink: at the minimum-sink speed times sqrt(load factor). (Off that
+    lift coefficient the sink rises; at a given bank angle it is within a few mm/s of its minimum.)
+
+    The turn radius is R = V^2 cos(gamma) / (g tan(bank)), and the climb rate in a thermal (see
+    `allen_updraft`; default `CALM_MORNING`) circled about its center is the updraft at R minus the
+    sink rate.
+
+    Returns a dict of arrays over bank angle: bank_angle [deg], speed [m/s], sink_rate [m/s],
+    radius [m], updraft [m/s], climb_rate [m/s], LD, elevator, rudder, sideslip [deg]; and
+    best (the dict of these at the bank angle of the best climb, refined by a parabola through the
+    three best points) and thermal.
+    """
+    design = _design(params)
+    thermal = allen_thermal(**CALM_MORNING) if thermal is None else thermal
+    if bank_angles is None:
+        bank_angles = np.arange(5.0, 50.01, 5.0)
+    bank_angles = np.array(bank_angles, dtype=float)
+    if min_sink is None:
+        min_sink = optimum(design, "min_sink")
+    speeds = min_sink["speed"] / np.cosd(bank_angles) ** 0.5
+    glides = glide(
+        design, speeds, controls=("Elevator", "Rudder"), bank_angle=bank_angles, one_by_one=True
+    )
+    sink_rate = glides["sink_rate"]
+    radius = speeds**2 * np.cosd(glides["gamma"]) / (hw.g * np.tand(bank_angles))
+    updraft = allen_updraft(radius, thermal)
+    result = dict(
+        bank_angle=bank_angles,
+        speed=speeds,
+        sink_rate=sink_rate,
+        radius=radius,
+        updraft=updraft,
+        climb_rate=updraft - sink_rate,
+        LD=glides["LD"],
+        elevator=glides["Elevator"],
+        rudder=glides["Rudder"],
+        sideslip=glides["sideslip"],
+    )
+    ok = np.isfinite(result["climb_rate"])  # Banked glides that could not be trimmed are NaN
+    banks, climbs = bank_angles[ok], result["climb_rate"][ok]
+    i = int(np.clip(np.argmax(climbs), 1, len(banks) - 2))
+    a, b, _ = np.polyfit(banks[i - 1 : i + 2], climbs[i - 1 : i + 2], 2)
+    best_bank = float(np.clip(-b / (2 * a), banks[i - 1], banks[i + 1])) if a < 0 else float(banks[i])
+    best = {k: float(np.interp(best_bank, banks, v[ok])) for k, v in result.items()}
+    return dict(**result, best=best, thermal=thermal)
+
+
+##### Figures
+
+GRAY = "0.6"
+PALETTE = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e"]
+
+
+def design_colors(labels) -> dict:
+    """The colour of each design, the same in every figure: the first (the 2023 design, as context) is
+    gray; the others take saturated colours in order."""
+    return {
+        label: GRAY if i == 0 else PALETTE[(i - 1) % len(PALETTE)]
+        for i, label in enumerate(labels)
+    }
+
+
+def plot_speed_polar(designs: dict, path, polars: dict = None) -> dict:
+    """
+    Speed polars of `designs` ({label: params}), in three panels over airspeed: sink rate, glide
+    ratio and elevator trim, with the stall, minimum sink and best glide marked and labeled
+    directly. Saves to `path`. Returns the polars ({label: `speed_polar` result}).
+    """
+    import matplotlib.pyplot as plt
+    import aerosandbox.tools.pretty_plots as p
+
+    polars = polars or {label: speed_polar(params) for label, params in designs.items()}
+    colors = design_colors(polars)
+    fig, axes = plt.subplots(3, 1, figsize=(7, 9), sharex=True)
+    for j, (label, polar) in enumerate(polars.items()):
+        c = colors[label]
+        lw = 1.5 if c == GRAY else 2.2
+        dy = 26 * j  # Labels of later designs stack above those of earlier ones
+        for ax, key in zip(axes, ["sink_rate", "LD", "elevator"]):
+            ax.plot(polar["speed"], polar[key], color=c, lw=lw)
+        ms, bg = polar["min_sink"], polar["best_glide"]
+        axes[0].plot(ms["speed"], ms["sink_rate"], "o", color=c)
+        axes[0].annotate(
+            f"min sink {ms['sink_rate']:.3f} m/s\nat {ms['speed']:.2f} m/s",
+            (ms["speed"], ms["sink_rate"]), xytext=(6, 8 + dy), textcoords="offset points",
+            ha="left", va="bottom", color=c, fontsize=9,
+        )
+        axes[2].plot([ms["speed"], bg["speed"]], [ms["elevator"], bg["elevator"]], "o", color=c)
+        axes[1].plot(bg["speed"], bg["LD"], "o", color=c)
+        axes[1].annotate(
+            f"best glide {bg['LD']:.1f}\nat {bg['speed']:.2f} m/s",
+            (bg["speed"], bg["LD"]), xytext=(6, 4 + dy), textcoords="offset points",
+            ha="left", va="bottom", color=c, fontsize=9,
+        )
+        axes[1].annotate(
+            label, (polar["speed"][-1], polar["LD"][-1]), xytext=(-4, 8 + 14 * j),
+            textcoords="offset points", ha="right", va="bottom", color=c, fontsize=10,
+        )
+        axes[2].annotate(
+            "stall", (polar["speed"][0], polar["elevator"][0]), xytext=(4, 0),
+            textcoords="offset points", ha="left", va="center", color=c, fontsize=9,
+        )
+    axes[0].set_ylabel("Sink rate [m/s]")
+    axes[1].set_ylabel("Glide ratio L/D [-]")
+    axes[2].set_ylabel("Elevator trim [deg]\n(+: trailing edge down)")
+    sink_max = max(polar["min_sink"]["sink_rate"] for polar in polars.values())
+    axes[0].set_ylim(0, 4 * sink_max)  # The fast end is clipped, to show the region of min sink
+    axes[1].set_ylim(bottom=0)
+    for ax in axes:
+        ax.margins(x=0.12)
+    plt.sca(axes[2])
+    p.show_plot(
+        "Trimmed straight glides, sea level", "Airspeed [m/s]", None,
+        savefig=str(path), show=False, label_current_axes_only=True,
+    )
+    plt.close(fig)
+    return polars
+
+
+def plot_circling(designs: dict, path, circles: dict = None) -> dict:
+    """
+    Circling polars of `designs` ({label: params}) in the morning thermal (`CALM_MORNING`), in two
+    panels over turn radius: the sink rate with the thermal's updraft for context, and the climb
+    rate, with the best bank angle marked and labeled. Saves to `path`. Returns the circling polars
+    ({label: `circling_polar` result}).
+    """
+    import matplotlib.pyplot as plt
+    import aerosandbox.tools.pretty_plots as p
+
+    circles = circles or {label: circling_polar(params) for label, params in designs.items()}
+    colors = design_colors(circles)
+    fig, axes = plt.subplots(2, 1, figsize=(7, 7), sharex=True)
+    thermal = next(iter(circles.values()))["thermal"]
+    r = np.linspace(0, 1.2 * thermal["r2"], 200)
+    axes[0].plot(r, allen_updraft(r, thermal), color="0.8", lw=3, zorder=0)
+    axes[0].annotate(
+        f"updraft, Allen's model:\nz = {thermal['z']:.0f} m, $z_i$ = {thermal['zi']:.0f} m, "
+        f"$w^*$ = {thermal['w_star']:.0f} m/s",
+        (0.5 * thermal["r2"], float(allen_updraft(0.5 * thermal["r2"], thermal))),
+        xytext=(8, 8), textcoords="offset points", color="0.5", fontsize=9,
+    )
+    labels = list(circles)
+    for j, (label, circle) in enumerate(circles.items()):
+        c = colors[label]
+        lw = 1.5 if c == GRAY else 2.2
+        dy = 26 * j  # Labels of later designs stack above those of earlier ones
+        axes[0].plot(circle["radius"], circle["sink_rate"], color=c, lw=lw)
+        axes[0].annotate(
+            label, (circle["radius"][0], circle["sink_rate"][0]), xytext=(4, -6 - 14 * j),
+            textcoords="offset points", ha="left", va="top", color=c, fontsize=10,
+        )
+        axes[1].plot(circle["radius"], circle["climb_rate"], color=c, lw=lw)
+        best = circle["best"]
+        axes[1].plot(best["radius"], best["climb_rate"], "o", color=c)
+        axes[1].annotate(
+            f"{best['climb_rate']:+.2f} m/s at {best['bank_angle']:.0f}° bank,\n"
+            f"R = {best['radius']:.1f} m, {best['speed']:.2f} m/s",
+            (best["radius"], best["climb_rate"]), xytext=(8, 4 + dy), textcoords="offset points",
+            ha="left", va="bottom", color=c, fontsize=9,
+        )
+        for bank in (15, 30, 45) if label == labels[-1] else ():  # Bank angles named once
+            if circle["bank_angle"][0] <= bank <= circle["bank_angle"][-1]:
+                axes[0].annotate(
+                    f"{bank}°", (np.interp(bank, circle["bank_angle"], circle["radius"]),
+                                 np.interp(bank, circle["bank_angle"], circle["sink_rate"])),
+                    xytext=(4, 3), textcoords="offset points", ha="left", va="bottom",
+                    color=c, fontsize=8,
+                )
+    axes[1].axhline(0, color="0.8", lw=1, zorder=0)
+    axes[0].set_ylabel("Vertical speed [m/s]\n(sink rate; updraft)")
+    axes[1].set_ylabel("Climb rate in the thermal [m/s]")
+    axes[0].set_ylim(bottom=0)
+    axes[1].set_xlim(left=0)
+    plt.sca(axes[1])
+    p.show_plot(
+        "Circling at the lift coefficient of minimum sink", "Turn radius [m]", None,
+        savefig=str(path), show=False, label_current_axes_only=True,
+    )
+    plt.close(fig)
+    return circles
+
+
+def _jsonable(x):
+    if isinstance(x, dict):
+        return {k: _jsonable(v) for k, v in x.items()}
+    a = np.asarray(x, dtype=float)
+    return float(a) if a.ndim == 0 else a.tolist()
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    paths = [AS_BUILT_2023] + [Path(a) for a in argv]
+    designs = {
+        ("2023" if path == AS_BUILT_2023 else path.stem): dsn_module.load_params(path)
+        for path in paths
+    }
+    BUILD.mkdir(parents=True, exist_ok=True)
+    polars = plot_speed_polar(designs, BUILD / "speed_polar.png")
+    circles = plot_circling(designs, BUILD / "circling.png")
+    summary = {
+        label: dict(
+            stall=polars[label]["stall"],
+            min_sink=polars[label]["min_sink"],
+            best_glide=polars[label]["best_glide"],
+            circling_best=circles[label]["best"],
+        )
+        for label in designs
+    }
+    (BUILD / "summary.json").write_text(json.dumps(_jsonable(summary), indent=4) + "\n")
+    print(json.dumps(_jsonable(summary), indent=4))
+
+
+if __name__ == "__main__":
+    main()
