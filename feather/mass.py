@@ -128,8 +128,19 @@ def wing_structure(params: dict, wing: asb.Wing) -> dict:
         volume = wing.volume()
         ribs = hw.balsa_density * hw.rib_thickness / hw.rib_spacing * volume  # Each rib is a slice of the wing
         leading_edge = hw.balsa_density * hw.leading_edge_strip_area * params["span"]
+        # The D-tube: the wing's surface from the leading edge to the spar (that of a wing of the chords
+        # cut there), and the web at the spar, its height over the surface's arc, as more of the sheet
+        dtube = asb.Wing(
+            xsecs=[
+                asb.WingXSec(xyz_le=xs.xyz_le, chord=xs.chord * geo.spar_x_over_c, twist=xs.twist, airfoil=xs.airfoil)
+                for xs in wing.xsecs
+            ],
+            symmetric=wing.symmetric,
+        )
+        web = wing.xsecs[0].airfoil.local_thickness(geo.spar_x_over_c) / (2 * geo.spar_x_over_c)
         return dict(
             wing_frame=wing.mass_properties(density=(ribs + leading_edge + trailing_edge) / volume),
+            wing_dtube=dtube.mass_properties(areal_density=hw.balsa_density * hw.dtube_sheet_thickness * (1 + web)),
             wing_covering=wing.mass_properties(areal_density=hw.film_areal_density),
         )
     raise ValueError(f"Unknown wing construction {construction!r}")

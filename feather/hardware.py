@@ -27,6 +27,12 @@ Sources (checked against the web on 2026-12-26; .scratch/assumptions-2026-12-26 
     [MAcov]    Model Aviation, "Covering Materials for FF" (2025): Mylar 5 um 6.8 g/m^2; tissues 9-14
                g/m^2; a weighed E-36 wing gained 6.5 g of Polyspan over 0.303 m^2 of covering.
     [Joyner]   Model Aviation, "New Construction Materials For Gliders": foams for hot-wire cutting.
+    [MMM]      Pangell, "Intro to Structures Design for Model Aircraft" (freeflight.org): covering on an
+               open frame carries twist only in tension, along wrinkles; a closed tube is up to 224 times
+               stiffer in torsion than the same tube slotted.
+    [Drela]    Drela's built-up sailplanes close the wing's nose into a D-tube of balsa sheet: the
+               Allegro-Lite's is 1/16 in, 6 lb/ft^3 sheet, to 30% of the chord below and 45% above
+               (charlesriverrc.org, Allegro-Lite parts list); the Bubble Dancer's tip panel has 6 g of it.
 """
 
 import aerosandbox.numpy as np
@@ -124,7 +130,8 @@ lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor
 # feather.mass, airfoil rules in feather.design):
 # - "cast_foam": the pour foam above, cast in 3D-printed molds around the spar (the 2023 concept);
 # - "foam_core": EPS cut with a hot wire on printed templates, covered, with a balsa trailing edge;
-# - "built_up": balsa ribs, leading and trailing edges and the spar, covered with film.
+# - "built_up": balsa ribs, leading and trailing edges and the spar, with a D-tube of balsa sheet from
+#   the spar round the leading edge, all covered with film.
 # The last two are sums of their parts, and such sums run light: a weighed E-36 free-flight wing of this
 # size came out about twice its parts' sum, though it is built for a powered vertical climb [MAcov].
 WING_CONSTRUCTIONS = ("cast_foam", "foam_core", "built_up")
@@ -135,6 +142,10 @@ trailing_edge_strip_area = 1.5e-3 * 10e-3 / 2  # A 1.5 x 10 mm tapered strip [m^
 leading_edge_strip_area = 3e-3 * 3e-3  # A 3 x 3 mm strip, for the built-up wing [m^2]
 rib_thickness = 1.5e-3
 rib_spacing = 50e-3
+# The D-tube makes the built-up wing's nose a closed cell, which resists twist; film on an open frame
+# does not [MMM]. As Drela's [Drela], but of 1/32 in (0.8 mm) sheet, the thinnest common, for this
+# smaller wing; closed at the spar by a web of the same sheet.
+dtube_sheet_thickness = 0.8e-3
 # Coverings, per unit of covered (wetted) area:
 tissue_areal_density = 21e-3  # Polyspan or doped tissue as applied, on the foam core [MAcov]
 film_areal_density = 2 * 6.8e-3  # 5 um Mylar [MAcov] with its heat-set adhesive, estimated as much again
