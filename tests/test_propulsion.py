@@ -22,13 +22,6 @@ def design_2023():
     return d.make_design(d.load_params(ROOT / "designs" / "design_2023.json"))
 
 
-def mission_climb_rate(dsn, airspeed, climb_rate):
-    """`mission.climb`'s climb rate less the effect of the drag of the motor and brick, which it leaves out."""
-    q = 0.5 * pr.rho * np.asarray(airspeed) ** 2
-    weight = dsn.mass_props_TOGW.mass * hw.g
-    return climb_rate - airspeed * q * hw.pod_excrescence_drag_area / weight
-
-
 @pytest.mark.parametrize("folding", [False, True])
 def test_fit_matches_data(folding):
     """The smoothed interpolation passes within 0.0005 of each CT and CP point."""
@@ -62,7 +55,7 @@ def test_folding_powertrain():
 
 def test_climb_matches_mission(design_2023):
     speeds = [4.0, 5.5, 7.0]
-    expected = mission_climb_rate(design_2023, np.array(speeds), m.climb(design_2023, speeds).climb_rate[0])
+    expected = m.climb(design_2023, speeds).climb_rate[0]
     for speed, rate in zip(speeds, expected):
         opti = asb.Opti()
         trim, climb_rate, _ = pr.climb(opti, design_2023, analysis, init_speed=speed)
@@ -74,7 +67,7 @@ def test_climb_matches_mission(design_2023):
 def test_best_climb_matches_mission(design_2023):
     c = m.climb(design_2023, np.arange(4.5, 7.51, 0.25))
     best = m.best_climb_rate(c)
-    expected = mission_climb_rate(design_2023, best["airspeed"], best["climb_rate"])
+    expected = best["climb_rate"]
     opti = asb.Opti()
     trim, climb_rate, power = pr.climb(opti, design_2023, analysis)
     opti.maximize(climb_rate)

@@ -113,7 +113,7 @@ def spar_foam_cover(params: dict, n: int = 60) -> np.ndarray:
     surface (over the chord within one spar diameter), less the spar's radius.
     """
     root, end = spar_axis(params)
-    radius = params["spar_diameter"] * MM / 2
+    radius = params["spar_diameters"][0] * MM / 2
     covers = []
     for t in np.linspace(0, 1, n):
         x_c, y, z_c = root + t * (end - root)
@@ -174,7 +174,7 @@ def wing_half_solid(
     solid = cq.Solid.makeLoft(wires, ruled=False)
     if spar_bore:
         check_spar_fits(params)
-        bore = spar_solid(params, params["spar_diameter"] * MM, extend_root=1.0)
+        bore = spar_solid(params, params["spar_diameters"][0] * MM, extend_root=1.0)
         solid = solid.cut(bore).Solids()[0]
     return solid
 

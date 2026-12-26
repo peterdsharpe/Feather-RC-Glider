@@ -63,15 +63,13 @@ def test_wing_structure(flight, loads, tmp_path):
     dsn, perf, _ = flight
     n = st.limit_load_factor(perf, loads)
     assert 3 < n["n_limit"] < 10
-    spar = st.spar_options(dsn.params)[0]
-    one = st.wing_bending(dsn, loads, 1.0, spar)
+    one = st.wing_bending(dsn, loads, 1.0)
     # Net load on a half wing: half the lift less its weight, at the centroid of the lift
     assert 0.02 < one["bending_moment"][0] < 0.08
     assert 0 < one["tip_deflection"] < 0.025
-    spars = st.compare_spars(dsn, loads, n["n_limit"])
-    assert spars[0]["spar_margin"] > 0 and spars[0]["wing_margin"] > 0
-    ult = st.wing_bending(dsn, loads, 8.0, spar)
-    st.plot_wing_bending(dict(one=("n = 1", one), ultimate=("n = 8", ult)), tmp_path / "bending.png", spar.name)
+    ult = st.wing_bending(dsn, loads, 8.0)
+    assert ult["spar_stress_max"] < 1.37e9 and ult["wing_stress_ratio_max"] < 1  # The 2023 3 x 2 mm spar is strong
+    st.plot_wing_bending(dict(one=("n = 1", one), ultimate=("n = 8", ult)), tmp_path / "bending.png", "test")
 
 
 def test_tail_boom(flight):

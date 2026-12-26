@@ -234,7 +234,7 @@ def wing_mount(params: dict) -> cq.Workplane:
     saddle = saddle.union(_box(x_spar - t / 2, x_spar + t / 2, -s, s, z_boom, root[2]))
 
     ### Spar joiner: a tube along each half of the spar, from the plane of symmetry
-    r_spar = params["spar_diameter"] * MM / 2 + clearance
+    r_spar = params["spar_diameters"][0] * MM / 2 + clearance
     sockets, bores = None, None
     for side in (1, -1):
         d = cq.Vector(end[0] - root[0], side * (end[1] - root[1]), end[2] - root[2]).normalized()

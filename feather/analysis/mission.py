@@ -226,13 +226,16 @@ def climb(
     Steady, straight climbs of the design at each throttle and airspeed [m/s].
 
     The airplane is trimmed by its ruddervators (asb.Trim with AeroBuildup) at the flight path angle
-    gamma where the thrust T of the powertrain at that airspeed balances D + W sin(gamma). Since D
-    depends on gamma (the lift is W cos(gamma)), this is iterated: gamma = asin((T - D) / W).
+    gamma where the thrust T of the powertrain at that airspeed balances D + W sin(gamma), with D the
+    drag of AeroBuildup plus that of the motor and brick in the flow (hardware.pod_excrescence_drag_area;
+    the propeller spins). Since D depends on gamma (the lift is W cos(gamma)), this is iterated:
+    gamma = asin((T - D) / W).
     Where the airplane cannot be trimmed, the results are NaN.
     """
     throttle = onp.atleast_1d(onp.asarray(throttle, dtype=float))
     airspeed = onp.atleast_1d(onp.asarray(airspeed, dtype=float))
     T, V = onp.meshgrid(throttle, airspeed, indexing="ij")
+    pod_drag = 0.5 * rho * V.ravel() ** 2 * hw.pod_excrescence_drag_area
     power = powertrain(T, V, battery_voltage=battery_voltage)
     mass_props = dsn.mass_props_TOGW
     weight = mass_props.mass * hw.g
@@ -264,7 +267,7 @@ def climb(
         ok = onp.flatnonzero(onp.isfinite(gamma))
         results[:, ok] = trim(ok)
         new_gamma = onp.degrees(onp.arcsin(onp.clip(
-            (power["thrust"].ravel() - results[0]) / weight, -0.99, 0.99
+            (power["thrust"].ravel() - results[0] - pod_drag) / weight, -0.99, 0.99
         )))
         converged = onp.nanmax(onp.abs(new_gamma - gamma)) < 0.01
         gamma = new_gamma
@@ -284,7 +287,7 @@ def climb(
         airspeed=airspeed,
         flight_path_angle=gamma,
         climb_rate=climb_rate,
-        drag=results[0].reshape(shape),
+        drag=(results[0] + pod_drag).reshape(shape),
         alpha=results[1].reshape(shape),
         elevator=results[2].reshape(shape),
         power=power,

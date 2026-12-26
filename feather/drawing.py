@@ -421,7 +421,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
              "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, film-covered",
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
-         f"Spar (dashed): {params['spar_diameter'] * 1e3:.1f} mm OD carbon tube,\n"
+         f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
          f"to {geo.spar_span_fraction:.0%} of the half-span, at {geo.spar_x_over_c:.0%} chord"),
     ]
     for point, label in callouts:

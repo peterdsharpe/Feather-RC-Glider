@@ -1,0 +1,415 @@
+"""
+The structure of Feather, sized inside the optimization, and the wing's shape in flight.
+
+Each member is as big as the requirement that governs it demands, and no smaller than the thinnest
+stock sold (`feather.hardware`). At the small end of the design space the members sit at their stock
+limits, and the structure scales with the geometry alone; at the large end, strength, stiffness or
+aeroelastic stability take over. The wing bends and twists under its loads, and the aerodynamics see
+the wing so deformed (`flexed_wing`).
+
+Every function works with numbers and with optimization variables, as `feather.geometry` does.
+
+Requirements, from CS-22, the European rules for sailplanes, by analogy [CS22]:
+- Strength: the limit load factor 5.3 (Utility category, CS 22.337) up to the manoeuvring speed,
+  which is about the fastest speed of the flight envelope (twice the min-sink speed,
+  `design.Settings.speed_ratios`); ultimate loads are 1.5 times the limit loads (CS 22.303).
+- Aeroelastic stability: no divergence of the wing, and no divergence or control reversal of the
+  tail panels, up to 1.2 times the design dive speed V_D (CS 22.629), with V_D from CS 22.335(f).
+- Static stability up to V_D, with the tail boom's flex.
+
+Strip theory throughout: each station of the wing carries its own load, and twists about the spar,
+as on an unswept wing. On the real wing the spar sweeps back a little along the curved leading
+edge, which relieves divergence; that relief is left out (conservative). The lift is spread along
+the span as Schrenk's approximation says, and the sections' pitching moment comes from NeuralFoil.
+
+    [CS22] EASA, CS-22, "Sailplanes and Powered Sailplanes", Amendment 3, 2021.
+"""
+
+import aerosandbox.numpy as np
+
+from feather import geometry as geo
+from feather import hardware as hw
+
+N_LIMIT = 5.3
+FACTOR_OF_SAFETY = 1.5
+N_ULTIMATE = FACTOR_OF_SAFETY * N_LIMIT
+AEROELASTIC_MARGIN = 1.2  # On V_D [CS 22.629]
+RHO = 1.225  # Sea-level air [kg/m^3]
+# The spar of an optimized wing runs from the root to this fraction of the half-span, where the wing is
+# still deep enough for the thinnest tube; beyond, the wing's own structure carries the little moment left.
+SPAR_END = 0.9
+
+
+def dive_speed(mass, wing_area, CD_min):
+    """
+    The design dive speed V_D [m/s] of CS 22.335(f): 18 (W/S)^(1/3) (1 / C_D,min)^(1/3) km/h, with
+    the wing loading W/S in daN/m^2.
+    """
+    wing_loading = mass * hw.g / wing_area / 10
+    return 18 / 3.6 * (wing_loading / CD_min) ** (1 / 3)
+
+
+##### Integration along the span (on the wing's stations, in eta = y / half-span)
+
+
+def _cumulative_matrices(eta):
+    """
+    Matrices of the trapezoidal rule: (from_tip @ f)[i] is the integral of f from eta[i] to the tip,
+    and (from_root @ f)[i] the integral from the root to eta[i], both over eta.
+    """
+    eta = np.array(eta, dtype=float)
+    n = len(eta)
+    from_tip = np.zeros((n, n))
+    from_root = np.zeros((n, n))
+    for k in range(n - 1):
+        h = (eta[k + 1] - eta[k]) / 2
+        from_tip[: k + 1, k] += h
+        from_tip[: k + 1, k + 1] += h
+        from_root[k + 1 :, k] += h
+        from_root[k + 1 :, k + 1] += h
+    return from_tip, from_root
+
+
+def _trapezoid(f, x):
+    return np.sum((f[1:] + f[:-1]) / 2 * (x[1:] - x[:-1]))
+
+
+##### Sections
+
+
+def airfoil_section(airfoil, x_spar: float = geo.spar_x_over_c, n_points: int = 41) -> dict:
+    """
+    Section properties of the wing airfoil at unit chord (scale lengths by the chord c):
+
+    - of the solid section: 'area' (c^2), 'x_centroid' and 'z_centroid' (c), 'I' (about its
+      horizontal centroidal axis, c^4), 'J' (St. Venant's torsion constant of a thin solid section,
+      (1/3) of the integral of t^3 dx [Roark, Table 10.1], c^4) and 'z_max' (its farthest fibre from
+      that axis, c);
+    - of a thin shell over both surfaces: 'perimeter' and its 'perimeter_x_centroid' (c);
+    - of the nose cell, closed by a straight web at `x_spar`: 'cell_area' (c^2), 'cell_perimeter'
+      (the surfaces' arc plus the web, c), 'cell_I' (the integral of z^2 ds over them, about the
+      solid section's centroid, c^3; times a sheet's thickness, its second moment) and
+      'cell_x_centroid' (c). As a closed cell of sheet of thickness t and shear modulus G, its
+      torsional stiffness is Bredt and Batho's, GJ = 4 area^2 G t / perimeter;
+    - 'depth': the thickness at `x_spar` (c).
+    """
+    x = np.cosspace(0, 1, n_points)
+    upper = airfoil.upper_coordinates(x)[:, 1]
+    lower = airfoil.lower_coordinates(x)[:, 1]
+    t = upper - lower
+    area = _trapezoid(t, x)
+    x_centroid = _trapezoid(t * x, x) / area
+    z_c = _trapezoid((upper**2 - lower**2) / 2, x) / area
+    fibres = np.concatenate([upper - z_c, z_c - lower])
+    z_max = 1e-4 * np.log(np.sum(np.exp((fibres - 0.1) / 1e-4))) + 0.1  # A smooth maximum
+    dx = x[1:] - x[:-1]
+    ds_upper = (dx**2 + (upper[1:] - upper[:-1]) ** 2) ** 0.5
+    ds_lower = (dx**2 + (lower[1:] - lower[:-1]) ** 2) ** 0.5
+    x_mid = (x[1:] + x[:-1]) / 2
+    perimeter = np.sum(ds_upper + ds_lower)
+
+    xc = np.cosspace(0, x_spar, 25)
+    cu = airfoil.upper_coordinates(xc)[:, 1]
+    cl = airfoil.lower_coordinates(xc)[:, 1]
+    dxc = xc[1:] - xc[:-1]
+    dsu = (dxc**2 + (cu[1:] - cu[:-1]) ** 2) ** 0.5
+    dsl = (dxc**2 + (cl[1:] - cl[:-1]) ** 2) ** 0.5
+    zu = (cu[1:] + cu[:-1]) / 2 - z_c
+    zl = (cl[1:] + cl[:-1]) / 2 - z_c
+    web = cu[-1] - cl[-1]
+    arc = np.sum(dsu + dsl)
+    return dict(
+        area=area,
+        x_centroid=x_centroid,
+        z_centroid=z_c,
+        I=_trapezoid(((upper - z_c) ** 3 - (lower - z_c) ** 3) / 3, x),
+        J=_trapezoid(t**3, x) / 3,
+        z_max=z_max,
+        perimeter=perimeter,
+        perimeter_x_centroid=np.sum(x_mid * (ds_upper + ds_lower)) / perimeter,
+        cell_area=_trapezoid(cu - cl, xc),
+        cell_perimeter=arc + web,
+        cell_I=np.sum(zu**2 * dsu + zl**2 * dsl) + ((cu[-1] - z_c) ** 3 - (cl[-1] - z_c) ** 3) / 3,
+        cell_x_centroid=(np.sum((xc[1:] + xc[:-1]) / 2 * (dsu + dsl)) + x_spar * web) / (arc + web),
+        depth=web,
+    )
+
+
+def spar_tube(outer_diameter):
+    """
+    The spar tube at each station: pultruded carbon, its wall a quarter of its diameter up to
+    `hardware.spar_wall`, as stock tubes are. Returns 'I' [m^4], 'area' [m^2], 'EI', 'GJ' [N m^2] and
+    'mass_per_length' [kg/m]. GJ is that of a unidirectional tube, with the matrix-dominated shear
+    modulus G12 [hardware].
+    """
+    D = outer_diameter if np.is_casadi_type(outer_diameter) else np.array(outer_diameter, dtype=float)
+    wall = -2e-5 * np.log(np.exp(-hw.spar_wall / 2e-5) + np.exp(-D / 4 / 2e-5))  # A smooth min
+    d = D - 2 * wall
+    I = np.pi / 64 * (D**4 - d**4)
+    area = np.pi / 4 * (D**2 - d**2)
+    return dict(
+        I=I,
+        area=area,
+        EI=hw.spar_youngs_modulus * I,
+        GJ=hw.spar_shear_modulus * 2 * I,
+        mass_per_length=hw.spar_density * area,
+    )
+
+
+def sheet_buckling_stress(thickness, width):
+    """
+    The stress [Pa] at which a long, flat panel of balsa sheet, its grain along the load and its long
+    edges simply supported `width` apart, buckles: sigma = pi^2 t^2 / (6 b^2) (sqrt(E_L E_T) + 2 G_LT),
+    the orthotropic plate's (Timoshenko and Gere, "Theory of Elastic Stability", Sec. 9.11, with the
+    Poisson terms left out). E_T / E_L = 0.015, the Wood Handbook's ratio for balsa (from memory: its
+    Table 5-1 could not be fetched).
+    """
+    E_L = hw.balsa_youngs_modulus
+    return np.pi**2 * thickness**2 / (6 * width**2) * ((E_L * 0.015 * E_L) ** 0.5 + 2 * hw.balsa_shear_modulus)
+
+
+def wing(params: dict) -> dict:
+    """
+    The right half of the wing at its stations (`geometry.wing_stations`, root to tip), built as
+    params["wing_construction"] says (`hardware.WING_CONSTRUCTIONS`), with a carbon spar of outer
+    diameter params["spar_diameters"] at each station along `geometry.spar_x_over_c` of the chord (zero
+    where there is none; an optimized spar ends at `SPAR_END`):
+
+    - "cast_foam" and "foam_core": a solid section of foam (cast foam, or EPS under tissue with a balsa
+      trailing edge). The foam and the spar share the bending moment in proportion to their EI.
+    - "built_up": a nose cell of balsa sheet, params["dtube_thickness"] thick, closed by a web at the
+      spar (the D-tube), with balsa ribs and strips, under film. Where the wing is deep, its sheet
+      buckles between the leading edge and the spar at a small fraction of the ultimate load, so there
+      the spar alone carries the ultimate bending moment, though the D-tube stiffens the wing at 1 g;
+      beyond the spar, the D-tube carries it, up to its buckling stress (`sheet_buckling_stress`).
+
+    The covering's own stiffness is left out (no source gives tissue's or film's on a frame, and film
+    on an open frame carries shear only in tension [hardware: MMM]).
+
+    Returns a dict: arrays 'eta', 'y' (along the surface) [m], 'chord' [m], 'EI', 'GJ' [N m^2] of the
+    whole section, 'spar' (`spar_tube`), 'has_spar' (numbers: 1 where the spar runs, else 0), 'EI_shared'
+    [N m^2] (of the structure that shares the ultimate bending moment with the spar), 'E' and 'strength'
+    (of that structure's material [Pa]), 'shares' (numbers: 1 where it shares), 'z_max' [m], 'depth' (at
+    the spar) [m], 'cover' (the material needed between the spar and the surface) [m], and 'parts': for
+    each part of the wing, its mass per length [kg/m] and chordwise centroid [-] at each station.
+    """
+    construction = params["wing_construction"]
+    eta = geo.wing_stations(params)
+    half_span = params["span"] / 2
+    chord = params["wing_root_chord"] * geo.wing_chord_fraction(
+        eta, params["wing_taper"], params["wing_rounding"]
+    )
+    s = airfoil_section(geo.make_wing_airfoil(params))
+    spar_diameters = params["spar_diameters"]
+    if not np.is_casadi_type(spar_diameters):
+        spar_diameters = np.array(spar_diameters, dtype=float)
+    spar = spar_tube(spar_diameters)
+    ones = np.ones(len(eta))
+    has_spar = (eta <= SPAR_END + 1e-9) * 1.0
+    parts = dict(wing_spar=(spar["mass_per_length"], geo.spar_x_over_c * ones))
+
+    if construction in ("cast_foam", "foam_core"):
+        density = params["foam_density"]
+        if construction == "cast_foam":
+            G, strength = hw.foam_shear_modulus, hw.foam_compressive_strength
+        else:
+            G, strength = hw.eps_shear_modulus(density), hw.eps_compressive_strength(density)
+            parts["wing_covering"] = (
+                hw.tissue_areal_density * s["perimeter"] * chord,
+                s["perimeter_x_centroid"] * ones,
+            )
+            parts["wing_trailing_edge"] = (hw.balsa_density * hw.trailing_edge_strip_area * ones, 0.97 * ones)
+        E = 2 * G * (1 + 0.3)  # Isotropic foam, Poisson's ratio 0.3
+        EI_own = E * s["I"] * chord**4
+        shares = ones
+        strength = strength * ones
+        GJ_own = G * s["J"] * chord**4
+        parts["wing_core"] = (density * s["area"] * chord**2, s["x_centroid"] * ones)
+        cover = hw.spar_foam_cover * ones
+    elif construction == "built_up":
+        t = params["dtube_thickness"]
+        E = hw.balsa_youngs_modulus
+        strength = sheet_buckling_stress(t, geo.spar_x_over_c * chord)
+        EI_own = E * t * s["cell_I"] * chord**3
+        shares = 1 - has_spar
+        GJ_own = 4 * (s["cell_area"] * chord**2) ** 2 * hw.balsa_shear_modulus * t / (s["cell_perimeter"] * chord)
+        parts.update(
+            wing_dtube=(hw.balsa_density * t * s["cell_perimeter"] * chord, s["cell_x_centroid"] * ones),
+            wing_ribs=(hw.balsa_density * hw.rib_thickness / hw.rib_spacing * s["area"] * chord**2, s["x_centroid"] * ones),
+            wing_leading_edge=(hw.balsa_density * hw.leading_edge_strip_area * ones, 0.01 * ones),
+            wing_trailing_edge=(hw.balsa_density * hw.trailing_edge_strip_area * ones, 0.97 * ones),
+            wing_covering=(hw.film_areal_density * s["perimeter"] * chord, s["perimeter_x_centroid"] * ones),
+        )
+        cover = t * ones
+    else:
+        raise ValueError(f"Unknown wing construction {construction!r}")
+
+    return dict(
+        eta=eta,
+        y=eta * half_span,
+        half_span=half_span,
+        chord=chord,
+        spar_diameters=spar_diameters,
+        EI=EI_own + spar["EI"],
+        GJ=GJ_own + spar["GJ"],
+        spar=spar,
+        has_spar=has_spar,
+        EI_shared=shares * EI_own,
+        E=E,
+        strength=strength,
+        shares=shares,
+        z_max=s["z_max"] * chord,
+        depth=s["depth"] * chord,
+        cover=cover,
+        section=s,
+        parts=parts,
+    )
+
+
+def mass_per_length(ws: dict):
+    """Of the whole half wing at each station [kg/m], and its chordwise centroid [-]."""
+    mass = sum(m for m, _ in ws["parts"].values())
+    x = sum(m * x for m, x in ws["parts"].values()) / mass
+    return mass, x
+
+
+##### Loads and deformation
+
+
+def lift_per_length(ws: dict, lift):
+    """
+    The lift per unit span [N/m] at the stations of a wing that carries `lift` [N] (both halves), by
+    Schrenk's approximation: the mean of an elliptic distribution and one proportional to the chord.
+    """
+    eta, chord = ws["eta"], ws["chord"]
+    shape = (4 / np.pi) * (1 - eta**2 + 1e-12) ** 0.5 + chord / _trapezoid(chord, eta)
+    shape = shape / _trapezoid(shape, eta)  # Integrates to 1 over eta, here as in the continuum
+    return lift / 2 * shape / ws["half_span"]
+
+
+def bending_moment(ws: dict, load):
+    """The bending moment [N m] at the stations of the half wing, cantilevered at the root, under a net
+    load `load` [N/m] at the stations (lift less inertia)."""
+    from_tip, _ = _cumulative_matrices(ws["eta"])
+    L = ws["half_span"]
+    shear = L * np.dot(from_tip, load)
+    return L * np.dot(from_tip, shear)
+
+
+def deflection(ws: dict, moment):
+    """The deflection [m] normal to the wing at the stations, under the bending moment `moment`."""
+    _, from_root = _cumulative_matrices(ws["eta"])
+    L = ws["half_span"]
+    slope = L * np.dot(from_root, moment / ws["EI"])
+    return L * np.dot(from_root, slope)
+
+
+def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor):
+    """
+    The elastic twist [deg] of the stations, nose-up positive, from the torsion about the spar of the
+    sections' pitching moment about their quarter chord (`Cm`), their lift there (`lift` [N], both
+    halves, spread by `lift_per_length`), and the weight of the structure at its centroid, times
+    `load_factor`. The root is clamped.
+    """
+    from_tip, from_root = _cumulative_matrices(ws["eta"])
+    L = ws["half_span"]
+    c = ws["chord"]
+    mass, x_cg = mass_per_length(ws)
+    torque_per_length = (
+        dynamic_pressure * c**2 * Cm
+        + lift_per_length(ws, lift) * (geo.spar_x_over_c - 0.25) * c
+        + load_factor * hw.g * mass * (x_cg - geo.spar_x_over_c) * c
+    )
+    torque = L * np.dot(from_tip, torque_per_length)
+    return 180 / np.pi * L * np.dot(from_root, torque / ws["GJ"])
+
+
+def ultimate_stresses(ws: dict, weight):
+    """
+    The bending moment [N m] and stresses [Pa] at the stations at the ultimate load (`N_ULTIMATE` times
+    the 1 g load of an airplane of weight `weight` [N], less the wing's inertia): 'spar', and 'shared'
+    (in the outermost fibre of the structure that shares the moment with the spar, zero if none does).
+    """
+    mass, _ = mass_per_length(ws)
+    moment = bending_moment(ws, N_ULTIMATE * (lift_per_length(ws, weight) - hw.g * mass))
+    sharing = ws["spar"]["EI"] + ws["EI_shared"] + 1e-12
+    return dict(
+        moment=moment,
+        spar=moment * hw.spar_youngs_modulus * ws["spar_diameters"] / 2 / sharing,
+        shared=moment * ws["E"] * ws["z_max"] / sharing,
+    )
+
+
+def divergence_dynamic_pressure(ws: dict, lift_slope):
+    """
+    The wing's divergence dynamic pressure [Pa] by strip theory: the Rayleigh quotient of the torsional
+    stiffness and the aerodynamic moment about the spar, with the twist shaped as sin(pi eta / 2) (exact
+    for a uniform wing: pi^2 GJ / (4 L^2 e c a) [Bisplinghoff, Ashley and Halfman, Sec. 8-1]). `lift_slope`
+    is the sections' lift slope in the wing [1/rad].
+    """
+    eta, c, L = ws["eta"], ws["chord"], ws["half_span"]
+    mode = np.sin(np.pi * eta / 2)
+    mode_slope = np.pi / (2 * L) * np.cos(np.pi * eta / 2)
+    arm = (geo.spar_x_over_c - 0.25) * c
+    stiffness = L * _trapezoid(ws["GJ"] * mode_slope**2, eta)
+    aerodynamic = L * _trapezoid(lift_slope * arm * c * mode**2, eta)
+    return stiffness / aerodynamic
+
+
+##### The tail
+
+
+def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
+    """
+    The dynamic pressure [Pa] at which the V-tail's ruddervators lose all their effect (control
+    reversal), by strip theory on one flat panel of balsa sheet `sheet_thickness` thick:
+
+    - The fixed part of the panel (ahead of the hinge, `hardware.vtail_hinge_x_over_c`) twists about its
+      mid-chord, 0.3 of the panel's chord, with the stiffness of a thin plate, G c t^3 / 3 [Roark]; the
+      ruddervator, on tape, adds none. Divergence is the Rayleigh quotient of that stiffness and the
+      moment of the panel's lift about that axis, as for the wing.
+    - The ruddervator's own moment twists the panel against its lift. By thin-airfoil theory for a
+      40% flap, its lift effectiveness is CL_delta = 2 (pi - theta + sin theta) with cos theta = 0.2,
+      and its moment about the quarter chord -sin(theta) (1 - cos theta) / 2 [Abbott and von Doenhoff,
+      Sec. 8.4]; reversal comes at q_R = q_D CL_delta / (CL_delta - a Cm_delta / Cm_alpha), about the
+      twist axis [Bisplinghoff, Ashley and Halfman, Sec. 8-3], at 0.70 q_D.
+    """
+    sx, sy = geo.vtail_scales(params)
+    planform = hw.vtail_planform
+    y = sy * planform["y_le"]
+    chord = sx * planform["chord"]
+    span = y[-1]
+    eta = y / span
+    hinge = hw.vtail_hinge_x_over_c
+    axis = hinge / 2
+    GJ = hw.balsa_shear_modulus * hinge * chord * sheet_thickness**3 / 3
+    aspect_ratio = params["vtail_aspect_ratio"]
+    a = 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)  # Helmbold, per radian
+    mode = np.sin(np.pi * eta / 2)
+    mode_slope = np.pi / (2 * span) * np.cos(np.pi * eta / 2)
+    q_divergence = span * _trapezoid(GJ * mode_slope**2, eta) / (
+        span * _trapezoid(a * (axis - 0.25) * chord**2 * mode**2, eta)
+    )
+    theta = np.arccos(1 - 2 * (1 - hinge))
+    CL_delta = 2 * (np.pi - theta + np.sin(theta))
+    Cm_delta = -np.sin(theta) * (1 - np.cos(theta)) / 2 + CL_delta * (axis - 0.25)
+    Cm_alpha = 2 * np.pi * (axis - 0.25)
+    return q_divergence * CL_delta / (CL_delta - 2 * np.pi * Cm_delta / Cm_alpha)
+
+
+def boom_bending_stiffness(params: dict):
+    """The tail boom's EI [N m^2]: the tube on hand (`hardware`, at its mean diameter), scaled in
+    diameter by params["boom_scale"] with its wall in proportion."""
+    D = (hw.boom_outer_diameter_front + hw.boom_outer_diameter_rear) / 2
+    d = (hw.boom_inner_diameter_front + hw.boom_inner_diameter_rear) / 2
+    return hw.boom_youngs_modulus * np.pi / 64 * (D**4 - d**4) * params["boom_scale"] ** 4
+
+
+def tail_flex_factor(params: dict, dynamic_pressure, tail_lift_slope, tail_area, tail_arm):
+    """
+    The fraction of its rigid lift slope that the tail keeps on the flexible boom, 1 / (1 + q S a L^2 /
+    (2 EI)): the boom, a cantilever from the wing's trailing edge at the root, turns its tip by
+    F L^2 / (2 EI) under the tail's lift F at the tail arm L.
+    """
+    EI = boom_bending_stiffness(params)
+    return 1 / (1 + dynamic_pressure * tail_area * tail_lift_slope * tail_arm**2 / (2 * EI))

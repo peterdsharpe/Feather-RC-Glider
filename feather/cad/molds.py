@@ -217,7 +217,7 @@ def _add_pins_and_root(params, upper, lower, pin_ys):
     # surface, so that both halves lift off the spar; the other half fills the slot up to the spar.
     root, end = wing_cad.spar_axis(params)
     direction = (end - root) / np.linalg.norm(end - root)
-    hole_diameter = params["spar_diameter"] * wing_cad.MM + wing_cad.spar_clearance
+    hole_diameter = params["spar_diameters"][0] * wing_cad.MM + wing_cad.spar_clearance
     length = (root_wall + 2) / direction[1]
     start = root - direction * length
     hole = _cylinder(hole_diameter, start, direction, length + 1 / direction[1])

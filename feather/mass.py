@@ -5,19 +5,22 @@ Parts with a shape get their inertia from it (the wing core, the spar, the V-tai
 others are point masses. All mass properties are in geometry axes (see `feather.geometry`).
 
 Extra parameters (keys of `params`, besides those of `feather.geometry`):
-    foam_density        Of the wing core [kg/m^3]
+    foam_density        Of the wing core [kg/m^3], for a foam wing
     ballast_mass        [kg]
     ballast_x           [m]
     vtail_areal_density Of the V-tail panels, per unit of their area, all fittings included [kg/m^2]
     folding_propeller   True for a folding propeller instead of the rigid GWS 5 x 3 (see `feather.hardware`)
     wing_construction   One of `hardware.WING_CONSTRUCTIONS`
-    spar_diameter       Outer diameter of the wing's spar tube [m] (see `hardware.spar_wall`)
+    spar_diameters      Outer diameter of the wing's spar at each station of the wing [m] (`feather.structure`)
+    dtube_thickness     Of the balsa sheet of a built-up wing's D-tube [m]
+    boom_scale          Diameter of the boom, relative to the tube on hand (`hardware`) [-]
 """
 
 import aerosandbox as asb
 
 from feather import geometry as geo
 from feather import hardware as hw
+from feather import structure
 
 
 def rod(mass, start, end) -> asb.MassProperties:
@@ -47,12 +50,12 @@ def point(mass, x, z=geo.boom_z) -> asb.MassProperties:
     return asb.MassProperties(mass=mass, x_cg=x, z_cg=z)
 
 
-def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
+def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict = None) -> dict:
     """
     Returns a dictionary of the mass properties of each part, with "glue" last. Add them up for the
-    whole airplane (see `total`).
+    whole airplane (see `total`). `wing_structure`, if given, is `structure.wing(params)`.
     """
-    wing, vtail = airplane.wings
+    _, vtail = airplane.wings
     x_nose = params["x_nose"]
     x_tail = params["x_tail"]
     boom_top = geo.boom_z + hw.boom_outer_diameter_front / 2
@@ -60,13 +63,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
 
     mass_props = {}
 
-    ### Wing: its structure, as `params["wing_construction"]` says, and a carbon spar
-    mass_props.update(wing_structure(params, wing))
-    root, end = geo.spar_ends(params)
-    half_length = sum((end[i] - root[i]) ** 2 for i in range(3)) ** 0.5
-    mirrored_end = [end[0], -end[1], end[2]]
-    spar_mass = hw.spar_linear_density(params["spar_diameter"]) * half_length
-    mass_props["wing_spar"] = rod(spar_mass, root, end) + rod(spar_mass, root, mirrored_end)
+    ### Wing: its structure, as `params["wing_construction"]` says, and its spar (`feather.structure`)
+    mass_props.update(wing_parts(params, wing_structure))
 
     ### V-tail: flat panels, so their mass is proportional to their area (AeroSandbox's areal density is per
     # unit of wetted area, both faces)
@@ -96,7 +94,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
 
     ### Boom: a tapered tube from the nose to the tail
     mass_props["boom"] = rod(
-        hw.boom_mass_per_length * (x_tail - x_nose),
+        hw.boom_mass_per_length * params["boom_scale"] ** 2 * (x_tail - x_nose),
         [x_nose, 0, geo.boom_z],
         [x_tail, 0, geo.boom_z],
     )
@@ -108,42 +106,26 @@ def make_mass_props(params: dict, airplane: asb.Airplane) -> dict:
     return mass_props
 
 
-def wing_structure(params: dict, wing: asb.Wing) -> dict:
+def wing_parts(params: dict, ws: dict = None) -> dict:
     """
-    The mass properties of the wing without its spar, by construction (see `hardware.WING_CONSTRUCTIONS`).
-    Parts spread over the wing are given the wing's own shape: a density over its volume, or an areal
-    density over its surface (AeroSandbox's is per unit of wetted area, both faces).
+    The mass properties of each part of the wing, both halves: each part's mass per length at the
+    stations of `structure.wing` (`ws`), as rods between the stations along the part's chordwise
+    centroid.
     """
-    construction = params["wing_construction"]
-    if construction == "cast_foam":
-        return dict(wing_core=wing.mass_properties(density=params["foam_density"]))
-    trailing_edge = hw.balsa_density * hw.trailing_edge_strip_area * params["span"]
-    if construction == "foam_core":
-        volume = wing.volume()
-        return dict(
-            wing_core=wing.mass_properties(density=params["foam_density"] + trailing_edge / volume),
-            wing_covering=wing.mass_properties(areal_density=hw.tissue_areal_density),
-        )
-    if construction == "built_up":
-        volume = wing.volume()
-        ribs = hw.balsa_density * hw.rib_thickness / hw.rib_spacing * volume  # Each rib is a slice of the wing
-        leading_edge = hw.balsa_density * hw.leading_edge_strip_area * params["span"]
-        # The D-tube: the wing's surface from the leading edge to the spar (that of a wing of the chords
-        # cut there), and the web at the spar, its height over the surface's arc, as more of the sheet
-        dtube = asb.Wing(
-            xsecs=[
-                asb.WingXSec(xyz_le=xs.xyz_le, chord=xs.chord * geo.spar_x_over_c, twist=xs.twist, airfoil=xs.airfoil)
-                for xs in wing.xsecs
-            ],
-            symmetric=wing.symmetric,
-        )
-        web = wing.xsecs[0].airfoil.local_thickness(geo.spar_x_over_c) / (2 * geo.spar_x_over_c)
-        return dict(
-            wing_frame=wing.mass_properties(density=(ribs + leading_edge + trailing_edge) / volume),
-            wing_dtube=dtube.mass_properties(areal_density=hw.balsa_density * hw.dtube_sheet_thickness * (1 + web)),
-            wing_covering=wing.mass_properties(areal_density=hw.film_areal_density),
-        )
-    raise ValueError(f"Unknown wing construction {construction!r}")
+    ws = structure.wing(params) if ws is None else ws
+    eta, chord = ws["eta"], ws["chord"]
+    root_chord = params["wing_root_chord"]
+    out = {}
+    for name, (mass_per_length, x_over_c) in ws["parts"].items():
+        part = asb.MassProperties(mass=0)
+        for k in range(len(eta) - 1):
+            mass = (mass_per_length[k] + mass_per_length[k + 1]) / 2 * ws["half_span"] * (eta[k + 1] - eta[k])
+            a, b = (
+                geo.wing_point(params, eta[i], root_chord - chord[i] + x_over_c[i] * chord[i]) for i in (k, k + 1)
+            )
+            part = part + rod(mass, a, b) + rod(mass, [a[0], -a[1], a[2]], [b[0], -b[1], b[2]])
+        out[name] = part
+    return out
 
 
 def total(mass_props: dict) -> asb.MassProperties:

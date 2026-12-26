@@ -98,23 +98,30 @@ def wing_point(params: dict, eta, x):
     ]
 
 
-def make_wing(params: dict) -> asb.Wing:
+def make_wing(params: dict, twist=None, deflection=None) -> asb.Wing:
     """
-    The wing: two flat halves with a straight trailing edge, one airfoil throughout, and no twist.
+    The wing: two flat halves with a straight trailing edge, one airfoil throughout, and no built-in twist.
 
-    No twist keeps each half of the mold flat at its parting line.
+    No twist keeps each half of a mold flat at its parting line. In flight the wing bends and twists under
+    its loads: `twist` [deg, nose-up] and `deflection` [m, up, normal to the wing] at each station, from
+    `feather.structure`, give its shape then.
     """
     airfoil = make_wing_airfoil(params)
     root_chord = params["wing_root_chord"]
+    up = [0, -np.sind(params["wing_dihedral"]), np.cosd(params["wing_dihedral"])]
     xsecs = []
-    for eta in wing_stations(params):
+    for i, eta in enumerate(wing_stations(params)):
         chord = root_chord * wing_chord_fraction(
             eta, params["wing_taper"], params["wing_rounding"]
         )
+        xyz_le = wing_point(params, eta, root_chord - chord)
+        if deflection is not None:
+            xyz_le = [xyz_le[j] + deflection[i] * up[j] for j in range(3)]
         xsecs.append(
             asb.WingXSec(
-                xyz_le=wing_point(params, eta, root_chord - chord),
+                xyz_le=xyz_le,
                 chord=chord,
+                twist=0.0 if twist is None else twist[i],
                 airfoil=airfoil,
             )
         )
@@ -134,7 +141,7 @@ def make_vtail(params: dict) -> asb.Wing:
     """
     The V-tail: panels of the 2023 shape, scaled as `vtail_scales` says, with ruddervators.
 
-    Each panel has one control surface along its whole span, behind a living hinge. Moving both
+    Each panel has one control surface along its whole span, behind a tape hinge. Moving both
     the same way is "Elevator" and moving them opposite ways is "Rudder"; AeroBuildup adds the two.
     """
     sx, sy = vtail_scales(params)

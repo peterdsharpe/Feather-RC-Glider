@@ -136,27 +136,54 @@ lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor
 # size came out about twice its parts' sum, though it is built for a powered vertical climb [MAcov].
 WING_CONSTRUCTIONS = ("cast_foam", "foam_core", "built_up")
 balsa_density = 96.0  # kg/m^3: 6 lb/ft^3, light rib and strip stock [MA]
+# Balsa's stiffness: the Wood Handbook's ratios G_LT / E_L = 0.037 and G_LR / E_L = 0.054 give 98 and
+# 143 MPa at E_L = 2.65 GPa (Ramos, M.Sc. thesis, IST Lisbon, Table 5.2, after the Wood Handbook's
+# Table 5-1). Lighter sheet is less stiff, about in proportion to its density: at 6 lb/ft^3,
+balsa_shear_modulus = 80e6  # In the plane of a sheet, along the grain (G_LT)
+balsa_youngs_modulus = balsa_shear_modulus / 0.037  # Along the grain (E_L), 2.2 GPa
 eps_density = 16.0  # kg/m^3: 1 lb/ft^3 EPS [Joyner]
+
+
+def eps_shear_modulus(density):
+    """Of EPS [Pa]: 1.82, 2.27 and 2.73 MPa at 15, 17.5 and 20 kg/m^3, the characteristic values of
+    EN 13163 (EOTA TR019, Annex E.3.1.1, p. 57), as a power law."""
+    return 1.82e6 * (density / 15) ** 1.4
+
+
+def eps_compressive_strength(density):
+    """Of EPS [Pa], at 10% strain: its EN 13163 class, 60 kPa for EPS60 at about 15 kg/m^3 and 100 kPa
+    for EPS100 at about 20 kg/m^3, as a power law."""
+    return 60e3 * (density / 15) ** 1.8
+
+
 # Hot-wire-cut EPS does not hold a thin edge, so the core stops short and a balsa strip makes the edge:
 trailing_edge_strip_area = 1.5e-3 * 10e-3 / 2  # A 1.5 x 10 mm tapered strip [m^2]
 leading_edge_strip_area = 3e-3 * 3e-3  # A 3 x 3 mm strip, for the built-up wing [m^2]
-rib_thickness = 1.5e-3
-rib_spacing = 50e-3
+# Ribs of 1/16 in sheet, 2 in apart, the most that builders advise for film over a built-up wing
+# (forum practice; Drela's winch-launched wings use 3/32 in ribs, sized for the launch):
+rib_thickness = 1 / 16 * u.inch
+rib_spacing = 2 * u.inch
 # The D-tube makes the built-up wing's nose a closed cell, which resists twist; film on an open frame
-# does not [MMM]. As Drela's [Drela], but of 1/32 in (0.8 mm) sheet, the thinnest common, for this
-# smaller wing; closed at the spar by a web of the same sheet.
-dtube_sheet_thickness = 0.8e-3
+# does not [MMM]. As Drela's [Drela]; closed at the spar by a web of the same sheet. Its thickness is a
+# design parameter (params["dtube_thickness"]), at least the thinnest common sheet, 1/32 in:
+dtube_thickness_min = 1 / 32 * u.inch
 # Coverings, per unit of covered (wetted) area:
 tissue_areal_density = 21e-3  # Polyspan or doped tissue as applied, on the foam core [MAcov]
 film_areal_density = 2 * 6.8e-3  # 5 um Mylar [MAcov] with its heat-set adhesive, estimated as much again
 
-### Wing spar: a pultruded carbon tube with a 0.5 mm wall, as the common 2 x 1, 3 x 2 and 4 x 3 mm tubes (Rock
-# West, Easy Composites, DPP and others sell them). Its outer diameter is a design parameter,
-# params["spar_diameter"], sized by the optimizer for strength and stiffness (feather.design).
-spar_wall = 0.5e-3
+### Wing spar: pultruded carbon tubes, stepped down along the span. Their outer diameter at each station of
+# the wing is a design parameter, params["spar_diameters"], sized by the optimizer for the ultimate load
+# (feather.structure). Stock tubes have a wall of a quarter of their diameter up to 2 mm, then 0.5 mm:
+# 0.7 x 0.3 and 1.0 x 0.5 mm (Easy Composites, 0.4 and 0.8 g/m), 1.5 x 0.7 mm (Compositesplaza, 2.0 g/m),
+# 2 x 1, 3 x 2 and 4 x 3 mm (Hyperflight, 3.7, 6.0 and 8.7 g/m).
+spar_wall = 0.5e-3  # The most, at 2 mm and above
+spar_diameter_min = 0.7e-3  # The thinnest tube
 spar_density = 1500.0  # kg/m^3 [PP]: 3.53 g/m for 2 x 1 mm, against 3.50 [DPP]; 5.9 for 3 x 2, against 5.6 [DPP]
 spar_youngs_modulus = 127e9  # Flexural, minimum [PP]
 spar_flexural_strength = 1.37e9  # Minimum [PP]
+# In-plane shear modulus G12 of unidirectional carbon, which sets a tube's torsional stiffness: 4.47 GPa for
+# T300/QY8911 (Polymers 16, 2918, 2024, Table 1; PMC11511394)
+spar_shear_modulus = 4.5e9
 
 
 def spar_inner_diameter(outer_diameter):
@@ -184,12 +211,17 @@ boom_inner_diameter_front = 6.2e-3  # [Buzzard, Skyshark]
 boom_outer_diameter_rear = 5.2e-3  # [Buzzard]. [Skyshark]'s 4.95 mm "ID small end" does not fit 7 g: measure it.
 boom_inner_diameter_rear = 4.4e-3
 boom_youngs_modulus = 130e9  # Standard-modulus carbon [PP]; nobody publishes this tube's modulus
+# A boom of another size: a tube like it, its diameter and wall scaled by params["boom_scale"]
+boom_scale_min = 0.6  # About 4 mm across
 
-##### V-tail: two flat panels of 1 mm contest-grade balsa (4-6 lb/ft^3 [MA]), each ruddervator on a tape hinge.
-vtail_sheet_thickness = 1.0e-3
+##### V-tail: two flat panels of contest-grade balsa sheet (4-6 lb/ft^3 [MA]), each ruddervator on a tape hinge.
+# The sheet's thickness is a design parameter (params["vtail_sheet_thickness"]), at least 1/32 in:
+vtail_sheet_thickness_min = 1 / 32 * u.inch
+vtail_sheet_thickness = 1.0e-3  # Of the 2023 design's panels, for the mass of its balsa version
 vtail_sheet_density = 80.0  # kg/m^3: 5 lb/ft^3, the middle of contest grade [MA]
 # Mass per unit of panel area, with the tape hinges, horns and glue (about 0.3 g per dm^2, an estimate):
-vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + 0.03  # kg/m^2
+vtail_fittings_areal_density = 0.03  # kg/m^2
+vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + vtail_fittings_areal_density
 # The 2023 design drew printed LW-PLA panels with printed living hinges and horns: 4.26 g for both, over
 # 168.2 cm^2 [2023]. Printed PLA hinges crack within a few folds [KapyCAD].
 vtail_areal_density_2023 = 4.26e-3 / 168.2e-4  # kg/m^2

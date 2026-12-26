@@ -128,7 +128,7 @@ def powertrain(
     )
 
 
-def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False):
+def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airplane=None, speed=None):
     """
     A steady, straight climb of `design` (a `feather.design.Design`) at full throttle, at an airspeed
     that is an optimization variable, so that the optimizer can pick it.
@@ -138,13 +138,17 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False):
     leaves out. The propeller spins, so that drag is only the motor and brick in the flow
     (`hw.pod_excrescence_drag_area`). `analysis` is the aerodynamics analysis, as in `asb.Trim`.
 
+    `airplane` replaces `design.airplane` (e.g. with the wing as it deforms in the climb), and `speed`
+    the airspeed variable (one the caller made, to shape that airplane with).
+
     Returns (trim, climb_rate [m/s], powertrain dict); the airspeed is `trim.op_point.velocity`.
     The caller limits `power["battery_current"]`, e.g. to `hw.esc_current_max`.
     """
-    speed = opti.variable(init_guess=init_speed, lower_bound=1, upper_bound=20)
+    if speed is None:
+        speed = opti.variable(init_guess=init_speed, lower_bound=1, upper_bound=20)
     gamma = opti.variable(init_guess=15.0, lower_bound=-45, upper_bound=80)
     trim = asb.Trim(
-        airplane=design.airplane,
+        airplane=design.airplane if airplane is None else airplane,
         op_point=asb.OperatingPoint(velocity=speed),
         mass_props=design.mass_props_TOGW,
         controls=["Elevator"],

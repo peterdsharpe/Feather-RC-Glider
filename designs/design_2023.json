@@ -38,5 +38,20 @@
     "ballast_x": 0.0,
     "folding_propeller": false,
     "wing_construction": "cast_foam",
-    "spar_diameter": 0.003
+    "spar_diameters": [
+        0.003,
+        0.003,
+        0.003,
+        0.003,
+        0.003,
+        0.003,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+    ],
+    "dtube_thickness": 0.00079375,
+    "vtail_sheet_thickness": 0.001,
+    "boom_scale": 1.0
 }
