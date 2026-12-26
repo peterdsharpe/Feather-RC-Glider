@@ -1,0 +1,85 @@
+"""Smoke tests of feather.analysis.performance and feather.analysis.stability, on the 2023 design."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from feather import design as d  # noqa: E402
+from feather.analysis import performance as pf  # noqa: E402
+from feather.analysis import stability as st  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def params():
+    return d.load_params(pf.AS_BUILT_2023)
+
+
+@pytest.fixture(scope="module")
+def min_sink(params):
+    return pf.optimum(params, "min_sink")
+
+
+def test_min_sink_matches_design_model(min_sink):
+    # The numbers of feather.design.analyze for the 2023 design
+    assert min_sink["sink_rate"] == pytest.approx(0.276, abs=0.002)
+    assert min_sink["speed"] == pytest.approx(3.50, abs=0.03)
+    assert min_sink["CL"] == pytest.approx(0.63, abs=0.01)
+
+
+def test_speed_polar(params):
+    polar = pf.speed_polar(params, speeds=np.linspace(3.2, 8, 5))
+    assert polar["stall"]["speed"] < polar["min_sink"]["speed"] < polar["best_glide"]["speed"]
+    assert np.all(polar["sink_rate"] >= polar["min_sink"]["sink_rate"] - 1e-4)
+    assert np.all(polar["LD"] <= polar["best_glide"]["LD"] + 1e-3)
+    assert np.all(np.diff(polar["CL"]) < 0)
+
+
+def test_allen_thermal():
+    # The calm morning of the brief: r2 ~ 20 m, r1 ~ 3 m, mean ~ 0.37 m/s, peak ~ 0.9 m/s
+    thermal = pf.allen_thermal(z=30, zi=500, w_star=1)
+    assert thermal["r2"] == pytest.approx(20, abs=0.5)
+    assert thermal["r1"] == pytest.approx(3.2, abs=0.2)
+    assert thermal["w_mean"] == pytest.approx(0.37, abs=0.01)
+    assert thermal["w_peak"] == pytest.approx(0.92, abs=0.02)
+    r = np.linspace(0, thermal["r2"], 2001)
+    w = pf.allen_updraft(r, thermal)
+    area_mean = np.trapezoid(w * 2 * r, r) / thermal["r2"] ** 2
+    assert area_mean == pytest.approx(thermal["w_mean"], rel=0.05)  # Allen's shape fit is approximate
+
+
+def test_circling_polar(params, min_sink):
+    circle = pf.circling_polar(params, bank_angles=[15, 22.5, 30], min_sink=min_sink)
+    assert np.all(np.diff(circle["radius"]) < 0)
+    assert np.all(np.diff(circle["sink_rate"]) > 0)
+    assert circle["sink_rate"][0] > min_sink["sink_rate"]
+    assert 15 <= circle["best"]["bank_angle"] <= 30
+    assert circle["best"]["climb_rate"] > 0
+
+
+def test_modes(params, min_sink):
+    table = st.modes(params, min_sink)
+    names = {row["mode"] for row in table}
+    assert names == {"phugoid", "short_period", "roll_subsidence", "dutch_roll", "spiral"}
+    rows = {row["mode"]: row for row in table}
+    assert rows["short_period"]["eigenvalue"].real < 0
+    assert rows["roll_subsidence"]["time_constant"] > 0
+    assert len(st.format_modes(table).splitlines()) == 6
+
+
+def test_neutral_point_by_method(params, min_sink):
+    result = st.neutral_point_by_method(params, min_sink)
+    for name in st.METHODS:
+        entry = result[name]
+        assert entry["x_np"] == pytest.approx(result["x_cg"] + entry["static_margin"] * result["mac"])
+        assert entry["wing"]["CLa"] > 0 and entry["tail"]["CLa"] > 0
+
+
+def test_cg_range(params, min_sink):
+    r = st.cg_range(params, min_sink=min_sink, x_cgs=None)
+    assert np.all(np.diff(r["static_margin"]) < 0)  # Moving the CG aft destabilizes
+    sm0 = np.interp(r["x_cg_design"], r["x_cg"], r["static_margin"])
+    assert sm0 == pytest.approx(0.085, abs=0.02)
