@@ -95,11 +95,12 @@ def strip_spar(height, thickness) -> Spar:
 
 
 def spar_options() -> list:
-    """The spars to compare; the first is the one built in 2023, with its measured mass [DPP]."""
+    """The spars to compare: the design's (hardware.py) first, then the 2023 one (with its mass from
+    [DPP]) and other stock carbon tubes and strips."""
     return [
         tube_spar(hw.spar_outer_diameter, hw.spar_inner_diameter, hw.spar_linear_density),
+        tube_spar(3e-3, 2e-3, 5.6e-3),
         tube_spar(3e-3, 1.5e-3),
-        tube_spar(2e-3, 1e-3),
         strip_spar(3e-3, 0.5e-3),
         strip_spar(5e-3, 0.5e-3),
     ]
@@ -451,7 +452,7 @@ def plot_wing_bending(cases: dict, path: Path, show: bool = False):
     ax[3].set_ylabel("Deflection [mm]")
     ax[3].set_xlabel("Distance from the root along the span [mm]")
     ax[3].set_xlim(0, y[-1])
-    fig.suptitle("Wing bending, 2023 spar (3x2 mm tube)")
+    fig.suptitle(f"Wing bending, {spar_options()[0].name} spar")
     p.show_plot(None, savefig=str(path), show=show, rotate_axis_labels=False)
     plt.close(fig)
 
@@ -483,7 +484,7 @@ def main(path: str = "designs/as_built_2023.json"):
         f"3 m/s sharp gust {n['n_gust']:.2f}; limit n = {n['n_limit']:.2f}, ultimate (x{FACTOR_OF_SAFETY}) {n_ult:.2f}",
         f"Wing loading {n['wing_loading']:.2f} N/m^2, lift slope {n['lift_slope']:.2f} /rad",
         "",
-        f"Wing, 2023 spar: root bending moment {1e3 * one['bending_moment'][0]:.1f} N mm at n = 1; tip deflection "
+        f"Wing, {spar.name} spar: root bending moment {1e3 * one['bending_moment'][0]:.1f} N mm at n = 1; tip deflection "
         f"{1e3 * one['tip_deflection']:.1f} mm at n = 1, {1e3 * ult['tip_deflection']:.0f} mm at ultimate",
         f"  spar stress at ultimate {ult['spar_stress_max'] / 1e6:.0f} MPa of {spar.strength / 1e6:.0f}; foam stress (highest just outboard of the spar) "
         f"{ult['foam_stress_max'] / 1e6:.3f} MPa of {hw.foam_compressive_strength / 1e6:.2f}",

@@ -78,10 +78,12 @@ foam_shear_modulus = 2.5e6  # Estimated: no source measured it; Gibson-Ashby sca
 lw_pla_density = 0.40e3  # Foamed LW-PLA as printed [2023]; tests reach 0.44-0.55 g/cm^3 [CNCK]
 lw_pla_youngs_modulus = 0.9e9  # At 44% of solid density [CNCK]
 
-### Wing spar: a pultruded carbon tube, 3 mm outer and 2 mm inner diameter
-spar_outer_diameter = 3e-3
-spar_inner_diameter = 2e-3
-spar_linear_density = 5.6e-3  # kg/m [DPP]
+### Wing spar: a pultruded carbon tube, 2 mm outer and 1 mm inner diameter. The 2023 build used a 3 x 2 mm
+# tube (5.6 g/m [DPP]), which is about 8 times stronger than this wing needs; the 2 x 1 mm tube still has a
+# margin of 2.7 at the ultimate load and bends 4% of the half-span at 1 g (feather/analysis/structures.py).
+spar_outer_diameter = 2e-3
+spar_inner_diameter = 1e-3
+spar_linear_density = 1550 * np.pi / 4 * (spar_outer_diameter**2 - spar_inner_diameter**2)  # 3.65 g/m
 spar_youngs_modulus = 127e9  # Flexural, minimum [PP]
 spar_flexural_strength = 1.37e9  # Minimum [PP]
 spar_foam_cover = 0.5e-3  # Foam between the spar and the surface, on each side, so that it casts in

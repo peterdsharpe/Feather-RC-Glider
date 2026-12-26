@@ -142,13 +142,21 @@ class Settings:
     tip_thickness_penalty: float = 0.01  # Per (mm of thickness below tip_thickness_preferred)^2
 
 
-def _problem(settings: Settings, start: dict, free: bool, guess: dict | None = None):
+def _problem(
+    settings: Settings,
+    start: dict,
+    free: bool,
+    guess: dict | None = None,
+    init_speed: float = 3.3,
+):
     """
     Set up the equations. With `free`, the design is optimized, subject to the requirements; without
     it, the design is `start`, and only the flight conditions are solved for.
 
     `guess`, the outputs of an earlier solve (of `start`, ideally), sets the initial guesses of the
-    flight conditions. Without it, they start untrimmed, which can end in a poor local optimum.
+    flight conditions. Without it, they start untrimmed at `init_speed`, which can end in a poor local
+    optimum: at these Reynolds numbers, the lift curves of airfoils have kinks, so the sink rate can have
+    more than one minimum over speed.
 
     Returns (opti, design, outputs), where `outputs` is a dict of the quantities to report.
     """
@@ -207,7 +215,7 @@ def _problem(settings: Settings, start: dict, free: bool, guess: dict | None = N
         return trim, gamma
 
     ### The design point: minimum sink, in a straight glide
-    speed = opti.variable(init_guess=3.3, lower_bound=1, upper_bound=20)
+    speed = opti.variable(init_guess=init_speed, lower_bound=1, upper_bound=20)
     design_point, gamma = glide(speed, -4.0, controls=["Elevator"])
     sink_rate = -speed * np.sind(gamma)
 
@@ -306,8 +314,10 @@ def _problem(settings: Settings, start: dict, free: bool, guess: dict | None = N
                 spar_end_thickness
                 >= hw.spar_outer_diameter + 2 * hw.spar_foam_cover,
                 airfoil.max_thickness() >= settings.airfoil_thickness_min,
-                airfoil.local_thickness(np.linspace(0.05, 0.7, 14))
+                airfoil.local_thickness(np.linspace(0.05, 0.7, 27))
                 >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
+                # No bulges behind the thickest point, which the foam would not fill:
+                np.diff(airfoil.local_thickness(np.linspace(0.3, 0.95, 27))) <= 0,
                 airfoil.local_thickness(0.9) >= settings.airfoil_TE_thickness_min,
                 airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
                 static_margin >= settings.static_margin_min,
@@ -391,10 +401,16 @@ def _problem(settings: Settings, start: dict, free: bool, guess: dict | None = N
     return opti, design, outputs
 
 
-def _solve(opti, design, outputs, verbose):
-    sol = opti.solve(verbose=verbose, max_iter=1000, behavior_on_failure="return_last")
+def _solve(opti, design, outputs, verbose, raise_on_failure=False):
+    sol = opti.solve(
+        verbose=verbose,
+        max_iter=1000,
+        behavior_on_failure="raise" if raise_on_failure else "return_last",
+    )
     params = {k: sol(v) for k, v in design.params.items()}
-    return make_design(params), {k: sol(v) for k, v in outputs.items()}
+    performance = {k: sol(v) for k, v in outputs.items()}
+    performance["converged"] = float(opti.stats()["success"])
+    return make_design(params), performance
 
 
 def optimize(
@@ -414,9 +430,30 @@ def optimize(
     return _solve(*_problem(settings, start, free=True, guess=guess), verbose)
 
 
-def analyze(params: dict, settings: Settings = Settings(), verbose: bool = False):
-    """Returns the design and its performance, as `optimize` does, without changing the design."""
+def analyze(
+    params: dict,
+    settings: Settings = Settings(),
+    verbose: bool = False,
+    init_speeds: tuple = (2.5, 3.0, 3.5, 4.0),
+):
+    """
+    Returns the design and its performance, as `optimize` does, without changing the design.
+
+    Solves from each of `init_speeds` [m/s] and keeps the lowest minimum sink rate, since the sink rate
+    can have more than one minimum over speed.
+    """
     settings = copy.copy(settings)
     settings.span = params["span"]
     settings.foam_density = params["foam_density"]
-    return _solve(*_problem(settings, params, free=False), verbose)
+    best = None
+    for init_speed in init_speeds:
+        opti, design, outputs = _problem(settings, params, free=False, init_speed=init_speed)
+        try:
+            result = _solve(opti, design, outputs, verbose, raise_on_failure=True)
+        except RuntimeError:
+            continue
+        if best is None or result[1]["sink_rate"] < best[1]["sink_rate"]:
+            best = result
+    if best is None:
+        raise RuntimeError("No flight condition converged for this design.")
+    return best
