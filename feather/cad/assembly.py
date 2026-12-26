@@ -90,27 +90,32 @@ def bought_parts(params: dict) -> dict:
     }
 
 
-def make_assembly(params: dict) -> cq.Assembly:
-    """The whole airplane as a CadQuery assembly, in geometry axes [mm]."""
+def make_assembly(params: dict, parts: dict = None) -> cq.Assembly:
+    """The whole airplane as a CadQuery assembly, in geometry axes [mm], with `parts` = `printed_parts(params)`."""
+    parts = printed_parts(params) if parts is None else parts
     assembly = cq.Assembly(name="Feather")
     assembly.add(wing(params), name="wing", color=context)
     assembly.add(spar(params), name="spar", color=carbon)
     assembly.add(boom(params), name="boom", color=carbon)
     for name, shape in bought_parts(params).items():
         assembly.add(shape, name=name, color=context)
-    for name, (part, _) in printed_parts(params).items():
+    for name, (part, _) in parts.items():
         assembly.add(part.val(), name=name, color=printed)
     return assembly
 
 
-def mass_report(params: dict) -> str:
-    """A table of the printed parts' masses [g], against the mass model's `pod_mass` and `vtail_mass`."""
+def mass_report(params: dict, parts: dict = None) -> str:
+    """
+    A table of the printed parts' masses [g], against the mass model's `pod_mass` and `vtail_mass`, with
+    `parts` = `printed_parts(params)`.
+    """
+    parts = printed_parts(params) if parts is None else parts
     lines = [f"{'part':20s} {'volume [cm^3]':>14s} {'density [g/cm^3]':>17s} {'mass [g]':>9s}"]
     masses = {}
-    for name, (part, density) in printed_parts(params).items():
+    for name, (part, density) in parts.items():
         masses[name] = printed_mass(part, density)
         lines.append(f"{name:20s} {part.val().Volume() / 1e3:14.2f} {density / 1e3:17.2f} {masses[name] * 1e3:9.2f}")
-    pod_total = sum(masses[k] for k in pod.pod_parts(params))
+    pod_total = sum(masses[k] for k in ("motor_mount", "avionics_mount", "wing_mount"))
     panels = masses["vtail_panel_right"] + masses["vtail_panel_left"]
     lines += [
         "",
@@ -126,13 +131,14 @@ def export(params: dict, out_dir: Path = Path("build/cad")) -> None:
     """Writes feather.step, parts/*.stl and masses.txt to `out_dir`."""
     parts_dir = out_dir / "parts"
     parts_dir.mkdir(parents=True, exist_ok=True)
-    make_assembly(params).export(str(out_dir / "feather.step"))
-    for name, (part, _) in printed_parts(params).items():
+    parts = printed_parts(params)
+    make_assembly(params, parts).export(str(out_dir / "feather.step"))
+    for name, (part, _) in parts.items():
         if name.startswith("vtail_panel"):  # Flat, as printed
             part = tail.vtail_panel_flat(params)
             part = part.mirror("XZ") if name.endswith("left") else part
         cq.exporters.export(part, str(parts_dir / f"{name}.stl"))
-    (out_dir / "masses.txt").write_text(mass_report(params) + "\n")
+    (out_dir / "masses.txt").write_text(mass_report(params, parts) + "\n")
 
 
 def main(path: str = "designs/as_built_2023.json", out_dir: Path = Path("build/cad")):

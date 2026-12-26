@@ -172,17 +172,24 @@ def avionics_mount(params: dict) -> cq.Workplane:
 
 def _wing_lower_cutter(params: dict, side: int) -> cq.Workplane:
     """
-    Everything above the lower surface of one half of the wing near its root [mm]: the root airfoil's lower
-    surface, closed far above, extruded along that half's span (`wing_dihedral`). Its section lies in the
-    plane in which AeroSandbox draws the root airfoil (normal to the half's span).
+    Everything above the lower surface of one half of the wing, from the root to its next cross-section
+    [mm]: a ruled loft, as AeroSandbox lofts the wing, of the cross-sections' lower surfaces, each closed
+    far above, in the planes in which AeroSandbox draws them (normal to the half's span).
     """
-    c = params["wing_root_chord"] * MM
-    lower = geo.make_wing_airfoil(params).to_airfoil().lower_coordinates() * c
+    wing = geo.make_wing(params)
+    lower = geo.make_wing_airfoil(params).to_airfoil().lower_coordinates()
     lower = lower[np.argsort(lower[:, 0])]
-    pts = [(-5.0, lower[0, 1])] + [tuple(p) for p in lower] + [(c + 5, lower[-1, 1]), (c + 5, 60.0), (-5.0, 60.0)]
-    d = params["wing_dihedral"]
-    plane = cq.Plane(origin=(0, 0, 0), xDir=(1, 0, 0), normal=(0, -np.cosd(d), -np.sind(d)))
-    cutter = cq.Workplane(plane).polyline(pts).close().extrude(-60.0)  # Toward +y, along the span
+    wires = []
+    for i in (0, 1):
+        xsec = wing.xsecs[i]
+        xg, _, zg = wing._compute_frame_of_WingXSec(i)
+        c = float(xsec.chord) * MM
+        local = [(-5.0, lower[0, 1] * c)] + [(x * c, z * c) for x, z in lower]
+        local += [(c + 5, lower[-1, 1] * c), (c + 5, 60.0), (-5.0, 60.0)]
+        origin = np.array(xsec.xyz_le, dtype=float) * MM
+        pts = [cq.Vector(*(origin + u * np.array(xg) + w * np.array(zg))) for u, w in local]
+        wires.append(cq.Wire.makePolygon(pts, close=True))
+    cutter = cq.Workplane().add(cq.Solid.makeLoft(wires, ruled=True))
     return cutter.mirror("XZ") if side < 0 else cutter
 
 
@@ -245,7 +252,7 @@ def wing_mount(params: dict) -> cq.Workplane:
         )
         pegs = peg if pegs is None else pegs.union(peg)
     saddle = saddle.union(pegs)
-    return saddle.cut(bores).cut(_boom_bore(params, x0, x1))
+    return saddle.cut(bores).cut(_boom_bore(params, x0 - collar_length, x1 + collar_length))
 
 
 def pod_parts(params: dict) -> dict:
