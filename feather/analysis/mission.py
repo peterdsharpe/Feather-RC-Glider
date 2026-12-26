@@ -30,6 +30,7 @@ to build/mission/, for the 2023 design and for each design given.
 
 import functools
 import sys
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -225,7 +226,7 @@ def climb(
     The airplane is trimmed by its ruddervators (asb.Trim with AeroBuildup) at the flight path angle
     gamma where the thrust T of the powertrain at that airspeed balances D + W sin(gamma). Since D
     depends on gamma (the lift is W cos(gamma)), this is iterated: gamma = asin((T - D) / W).
-    Speeds at which the airplane cannot be trimmed raise a RuntimeError from asb.Trim.
+    Where the airplane cannot be trimmed, the results are NaN.
     """
     throttle = onp.atleast_1d(onp.asarray(throttle, dtype=float))
     airspeed = onp.atleast_1d(onp.asarray(airspeed, dtype=float))
@@ -235,20 +236,35 @@ def climb(
     weight = mass_props.mass * hw.g
     analysis = functools.partial(asb.AeroBuildup, model_size=model_size)
 
+    def trim(index):
+        """Trims the points `index`; returns D, alpha and elevator, NaN where there is no trim."""
+        try:
+            t = asb.Trim(
+                airplane=dsn.airplane,
+                op_point=asb.OperatingPoint(velocity=V.ravel()[index]),
+                mass_props=mass_props,
+                controls=["Elevator"],
+                flight_path_angle=gamma[index],
+                analysis=analysis,
+            )
+            return onp.stack([onp.broadcast_to(x, index.shape) for x in (
+                t.aero["D"], t.op_point.alpha, t.deflections["Elevator"]
+            )])
+        except RuntimeError:  # Split the points, to find those without a trim
+            if len(index) == 1:
+                return onp.full((3, 1), onp.nan)
+            half = len(index) // 2
+            return onp.concatenate([trim(index[:half]), trim(index[half:])], axis=1)
+
     gamma = onp.zeros(T.size)
+    results = onp.full((3, T.size), onp.nan)
     for _ in range(6):
-        trim = asb.Trim(
-            airplane=dsn.airplane,
-            op_point=asb.OperatingPoint(velocity=V.ravel()),
-            mass_props=mass_props,
-            controls=["Elevator"],
-            flight_path_angle=gamma,
-            analysis=analysis,
-        )
-        new_gamma = onp.degrees(
-            onp.arcsin(onp.clip((power["thrust"].ravel() - trim.aero["D"]) / weight, -0.99, 0.99))
-        )
-        converged = onp.max(onp.abs(new_gamma - gamma)) < 0.01
+        ok = onp.flatnonzero(onp.isfinite(gamma))
+        results[:, ok] = trim(ok)
+        new_gamma = onp.degrees(onp.arcsin(onp.clip(
+            (power["thrust"].ravel() - results[0]) / weight, -0.99, 0.99
+        )))
+        converged = onp.nanmax(onp.abs(new_gamma - gamma)) < 0.01
         gamma = new_gamma
         if converged:
             break
@@ -258,15 +274,17 @@ def climb(
     climb_rate = V * onp.sin(onp.radians(gamma))
     battery_current = power["battery_current"] + avionics_current
     with onp.errstate(divide="ignore", invalid="ignore"):
-        charge_per_height = onp.where(climb_rate > 0, battery_current / climb_rate, onp.inf)
+        charge_per_height = onp.where(
+            climb_rate > 0, battery_current / climb_rate, onp.where(onp.isnan(climb_rate), onp.nan, onp.inf)
+        )
     return Climb(
         throttle=throttle,
         airspeed=airspeed,
         flight_path_angle=gamma,
         climb_rate=climb_rate,
-        drag=onp.asarray(trim.aero["D"]).reshape(shape),
-        alpha=onp.asarray(trim.op_point.alpha).reshape(shape),
-        elevator=onp.asarray(trim.deflections["Elevator"]).reshape(shape),
+        drag=results[0].reshape(shape),
+        alpha=results[1].reshape(shape),
+        elevator=results[2].reshape(shape),
         power=power,
         battery_current=battery_current,
         energy_per_height=battery_voltage * charge_per_height,
@@ -276,13 +294,13 @@ def climb(
 
 def best_climb_rate(c: Climb, row: int = 0) -> dict:
     """The fastest climb on row `row` of the throttle grid (by default the first, full throttle)."""
-    j = int(onp.argmax(c.climb_rate[row]))
+    j = int(onp.nanargmax(c.climb_rate[row]))
     return _condition(c, row, j)
 
 
 def least_energy_climb(c: Climb) -> dict:
     """The throttle and airspeed of the grid that gain height for the least battery energy."""
-    i, j = onp.unravel_index(onp.argmin(c.energy_per_height), c.energy_per_height.shape)
+    i, j = onp.unravel_index(onp.nanargmin(c.energy_per_height), c.energy_per_height.shape)
     return _condition(c, int(i), int(j))
 
 
@@ -355,6 +373,9 @@ def analyze_mission(params: dict, n_speeds: int = 16, throttles=None) -> dict:
     c = climb(dsn, speeds, throttles)
     fastest = best_climb_rate(c)
     cheapest = least_energy_climb(c)
+    for name, condition in dict(fastest=fastest, cheapest=cheapest).items():
+        if condition["airspeed"] in (speeds[0], speeds[-1]):
+            warnings.warn(f"The {name} climb is at the edge of the speed grid: widen it.")
     return dict(
         design=dsn,
         perf=perf,
@@ -364,3 +385,187 @@ def analyze_mission(params: dict, n_speeds: int = 16, throttles=None) -> dict:
         mission_fastest=mission(fastest, perf["sink_rate"]),
         mission_cheapest=mission(cheapest, perf["sink_rate"]),
     )
+
+
+##### Figures and report
+
+FASTEST_COLOR = "#d62728"  # The full-throttle, fastest climb
+CHEAPEST_COLOR = "#ff7f0e"  # The least-energy climb, which the missions fly
+GLIDE_COLOR = "#1f77b4"  # Gliding on the folded propeller
+CONTEXT_COLOR = "0.7"
+
+
+def plot_climb_performance(result: dict, path: Path) -> None:
+    """Climb rate and battery energy per metre versus airspeed, at full and part throttle."""
+    import matplotlib.pyplot as plt
+    import aerosandbox.tools.pretty_plots as p
+
+    c = result["climb"]
+    fastest, cheapest = result["fastest"], result["cheapest"]
+    i_cheapest = int(onp.argmin(onp.abs(c.throttle - cheapest["throttle"])))
+    shown = sorted(
+        {0, i_cheapest, *range(0, len(c.throttle), 3)}, key=lambda i: -c.throttle[i]
+    )
+    fig, (ax_rate, ax_energy) = plt.subplots(2, 1, sharex=True, figsize=(7, 7))
+    for i in shown:
+        color = {0: FASTEST_COLOR, i_cheapest: CHEAPEST_COLOR}.get(i, CONTEXT_COLOR)
+        lw = 2 if color != CONTEXT_COLOR else 1.2
+        label = f"{c.throttle[i]:.0%}" + (" throttle" if i == 0 else "")
+        rate_ok = c.climb_rate[i] > 0
+        ax_rate.plot(c.airspeed, c.climb_rate[i], color=color, lw=lw)
+        energy = onp.where(rate_ok, c.energy_per_height[i], onp.nan)
+        ax_energy.plot(c.airspeed, energy, color=color, lw=lw)
+        if color != CONTEXT_COLOR:  # Label where the two highlighted lines are apart
+            k = int(0.85 * (len(c.airspeed) - 1))
+            ax_energy.annotate(
+                f"{c.throttle[i]:.0%}", (c.airspeed[k], energy[k]), xytext=(-6, 0), textcoords="offset points",
+                ha="right", va="center", color=color, fontsize=9,
+            )
+        if not onp.any(rate_ok):  # This throttle does not climb at all
+            continue
+        j = int(onp.nanargmax(onp.where(rate_ok, c.climb_rate[i], onp.nan)))
+        ax_rate.annotate(
+            label, (c.airspeed[j], c.climb_rate[i, j]), xytext=(0, 4),
+            textcoords="offset points", ha="center", va="bottom", color=color, fontsize=9,
+        )
+    ax_rate.plot(fastest["airspeed"], fastest["climb_rate"], "o", color=FASTEST_COLOR)
+    ax_rate.annotate(
+        f"Fastest: {fastest['climb_rate']:.2f} m/s at {fastest['airspeed']:.1f} m/s",
+        (fastest["airspeed"], fastest["climb_rate"]), xytext=(0, -12),
+        textcoords="offset points", color=FASTEST_COLOR, fontsize=9, va="top", ha="center",
+    )
+    ax_energy.plot(cheapest["airspeed"], cheapest["energy_per_height"], "o", color=CHEAPEST_COLOR)
+    ax_energy.annotate(
+        f"Least energy: {cheapest['energy_per_height']:.2f} J/m\n"
+        f"at {cheapest['throttle']:.0%} throttle and {cheapest['airspeed']:.1f} m/s",
+        (cheapest["airspeed"], cheapest["energy_per_height"]), xytext=(0, 45),
+        textcoords="offset points", color=CHEAPEST_COLOR, fontsize=9, ha="center",
+    )
+    v_ms = result["perf"]["speed"]
+    for ax in (ax_rate, ax_energy):
+        ax.axvline(v_ms, color=CONTEXT_COLOR, ls="--", lw=1)
+    ax_rate.text(v_ms, 0.02, " min-sink speed", color="0.5", fontsize=8, transform=ax_rate.get_xaxis_transform())
+    e_min = onp.nanmin(c.energy_per_height)
+    ax_energy.set_ylim(0.9 * e_min, 2 * e_min)
+    ax_rate.set_ylim(bottom=0)
+    ax_rate.set_ylabel("Climb rate [m/s]")
+    ax_energy.set_ylabel("Energy\nper height\n[J/m]")
+    ax_energy.set_xlabel("Airspeed [m/s]")
+    mass = result["design"].mass_props_TOGW.mass
+    p.show_plot(
+        f"Powered climb, {mass * 1e3:.1f} g, {hw.battery_voltage_nominal:.1f} V battery",
+        savefig=path,
+        show=False,
+    )
+
+
+def plot_mission(result: dict, path: Path) -> None:
+    """Height versus time over one charge, for each launch height: climbs and glides."""
+    import matplotlib.pyplot as plt
+    import aerosandbox.tools.pretty_plots as p
+
+    m = result["mission_cheapest"]
+    cheapest = result["cheapest"]
+    sink_rate = result["perf"]["sink_rate"]
+    usable_charge = hw.battery_capacity * hw.battery_usable_fraction
+    fig, axes = plt.subplots(len(m["heights"]), 1, sharex=True, figsize=(8, 6.5))
+    for k, (ax, h) in enumerate(zip(axes, m["heights"])):
+        t, charge = 0.0, usable_charge
+        charge_per_height = m["cycle_charge"][k] / h
+        while charge > 1e-9:
+            top = min(h, charge / charge_per_height)  # The last climb uses what is left
+            t_top = t + top / cheapest["climb_rate"]
+            t_end = t_top + top / sink_rate
+            ax.plot([t / 60, t_top / 60], [0, top], color=CHEAPEST_COLOR, lw=1.5)
+            ax.plot([t_top / 60, t_end / 60], [top, 0], color=GLIDE_COLOR, lw=1.5)
+            t, charge = t_end, charge - top * charge_per_height
+        ax.set_ylim(0, 1.25 * h)
+        ax.set_ylabel("Height [m]")
+        ax.text(
+            0.99, 0.97,
+            f"{m['climbs'][k]:.1f} climbs to {h:.0f} m, {m['flight_time'][k] / 60:.1f} min, "
+            f"{m['climbing_fraction'][k]:.0%} of it climbing",
+            transform=ax.transAxes, ha="right", va="top", fontsize=9,
+        )
+    h = m["heights"][-1]
+    t_top = h / cheapest["climb_rate"] / 60
+    axes[-1].annotate("climb", (t_top / 2, h / 2), xytext=(-4, 0), textcoords="offset points",
+                     ha="right", va="center", color=CHEAPEST_COLOR, fontsize=9)
+    axes[-1].annotate("glide", (t_top + h / sink_rate / 120, h / 2), xytext=(4, 0),
+                     textcoords="offset points", ha="left", va="bottom", color=GLIDE_COLOR, fontsize=9)
+    axes[-1].set_xlabel("Time [min]")
+    p.show_plot(
+        f"One charge: climbs at {cheapest['throttle']:.0%} throttle and {cheapest['climb_rate']:.2f} m/s, "
+        f"glides at {sink_rate:.3f} m/s sink",
+        savefig=path,
+        show=False,
+    )
+
+
+def summary(results: dict) -> str:
+    """A text table of the key numbers of each design (keyed by name), side by side."""
+    names = list(results)
+    rows = []
+
+    def row(label, f):
+        rows.append([label] + [f(results[n]) for n in names])
+
+    row("Mass [g]", lambda r: f"{r['design'].mass_props_TOGW.mass * 1e3:.1f}")
+    row("Min sink [m/s]", lambda r: f"{r['perf']['sink_rate']:.3f}")
+    row("Min-sink speed [m/s]", lambda r: f"{r['perf']['speed']:.2f}")
+    for key, name in [("fastest", "Fastest climb"), ("cheapest", "Least-energy climb")]:
+        row(f"{name}: throttle", lambda r: f"{r[key]['throttle']:.0%}")
+        row(f"  airspeed [m/s]", lambda r: f"{r[key]['airspeed']:.2f}")
+        row(f"  climb rate [m/s]", lambda r: f"{r[key]['climb_rate']:.2f}")
+        row(f"  climb angle [deg]", lambda r: f"{r[key]['flight_path_angle']:.1f}")
+        row(f"  battery current [A]", lambda r: f"{r[key]['battery_current']:.2f}")
+        row(f"  energy [J/m]", lambda r: f"{r[key]['energy_per_height']:.2f}")
+        row(f"  battery to height efficiency", lambda r: f"{r['design'].mass_props_TOGW.mass * hw.g / r[key]['energy_per_height']:.1%}")
+    for k, h in enumerate(launch_heights):
+        prefix = f"To {h:.0f} m (least energy):"
+        row(prefix + " climb time [s]", lambda r: f"{r['mission_cheapest']['climb_time'][k]:.1f}")
+        row("  climb energy [J]", lambda r: f"{r['mission_cheapest']['climb_energy'][k]:.0f}")
+        row("  glide time [s]", lambda r: f"{r['mission_cheapest']['glide_time'][k]:.0f}")
+        row("  climbs per charge", lambda r: f"{r['mission_cheapest']['climbs'][k]:.1f}")
+        row("  flight time per charge [min]", lambda r: f"{r['mission_cheapest']['flight_time'][k] / 60:.1f}")
+        row("  fraction of time climbing", lambda r: f"{r['mission_cheapest']['climbing_fraction'][k]:.1%}")
+    row("Flight time per charge, fastest climbs [min]", lambda r: f"{r['mission_fastest']['flight_time'][0] / 60:.1f}")
+
+    check = static_test_check()
+    widths = [max(len(r[i]) for r in rows + [[""] + names]) for i in range(len(names) + 1)]
+    lines = ["  ".join(s.ljust(w) for s, w in zip([""] + names, widths))]
+    lines += ["  ".join(s.ljust(w) for s, w in zip(r, widths)) for r in rows]
+    lines += [
+        "",
+        f"Battery {hw.battery_voltage_nominal} V open-circuit, {hw.battery_resistance} ohm; usable "
+        f"{hw.battery_capacity * hw.battery_usable_fraction / 3.6:.0f} mAh; avionics {avionics_current * 1e3:.0f} mA.",
+        f"Static test [Buzzard], 60 gf at 2.8 A and 3.5 V: the model needs {check['current_for_thrust']:.2f} A "
+        f"for 60 gf, and gives {check['thrust_at_current'] / hw.g * 1e3:.0f} gf at 2.8 A. Effective resistance "
+        f"from the thrust {check['resistance_from_thrust']:.2f} ohm, from the current "
+        f"{check['resistance_from_current']:.2f} ohm (model: {hw.motor_resistance} ohm).",
+    ]
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    paths = [ROOT / "designs" / "as_built_2023.json"] + [
+        Path(a) for a in (sys.argv[1:] if argv is None else argv)
+    ]
+    results = {}
+    for path in paths:
+        name = Path(path).stem
+        if name in results:
+            continue
+        result = analyze_mission(d.load_params(path))
+        out = OUT / name
+        out.mkdir(parents=True, exist_ok=True)
+        plot_climb_performance(result, out / "climb_performance.png")
+        plot_mission(result, out / "mission.png")
+        results[name] = result
+    text = summary(results)
+    (OUT / "summary.txt").write_text(text + "\n")
+    print(text)
+
+
+if __name__ == "__main__":
+    main()

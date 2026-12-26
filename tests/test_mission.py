@@ -1,0 +1,61 @@
+"""Smoke tests of feather.analysis.mission on the 2023 design."""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))  # The repository is not an installed package
+
+from feather import design as d
+from feather import hardware as hw
+from feather.analysis import mission as m
+
+
+def test_static_test_consistent():
+    """The motor model's resistance agrees with Buzzard's static test within 10%."""
+    check = m.static_test_check()
+    for key in ["resistance_from_thrust", "resistance_from_current"]:
+        assert check[key] == pytest.approx(hw.motor_resistance, rel=0.1)
+    assert 0.4 < check["thrust_at_current"] < 0.6  # [N], against 0.59 N measured
+
+
+def test_powertrain():
+    r = m.powertrain([1.0, 0.5], [0.0, 5.0])
+    assert np.all(r["battery_current"] < hw.esc_current_max)
+    assert r["thrust"][0] > r["thrust"][1] > 0
+    assert 0 < r["total_efficiency"][1] < r["propeller_efficiency"][1] < 1
+    ### The motor and propeller torques balance: the current gives the propeller's shaft power
+    kv = hw.motor_kv * np.pi / 30
+    torque = (r["motor_current"] - hw.motor_no_load_current) / kv
+    assert np.allclose(torque * r["rpm"] * np.pi / 30, r["shaft_power"], rtol=1e-6)
+
+
+@pytest.fixture(scope="module")
+def result():
+    return m.analyze_mission(
+        d.load_params(ROOT / "designs" / "as_built_2023.json"),
+        n_speeds=8,
+        throttles=[1.0, 0.85, 0.7],
+    )
+
+
+def test_climb_and_mission(result, tmp_path):
+    fastest, cheapest = result["fastest"], result["cheapest"]
+    assert 1.5 < fastest["climb_rate"] < 3.5  # [m/s]
+    assert fastest["airspeed"] > result["perf"]["speed"]
+    assert cheapest["energy_per_height"] <= fastest["energy_per_height"]
+    ### Energy balance: the propulsive power covers the drag and the gain in height
+    c = result["climb"]
+    weight = result["design"].mass_props_TOGW.mass * hw.g
+    assert np.allclose(
+        c.power["thrust"] * c.airspeed, (c.drag * c.airspeed + weight * c.climb_rate), rtol=2e-3
+    )
+    mission = result["mission_cheapest"]
+    assert np.all(np.diff(mission["climbs"]) < 0)
+    assert np.all((mission["flight_time"] > 10 * 60) & (mission["flight_time"] < 60 * 60))
+    m.plot_climb_performance(result, tmp_path / "climb_performance.png")
+    m.plot_mission(result, tmp_path / "mission.png")
+    assert "Min sink" in m.summary({"2023": result})
