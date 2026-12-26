@@ -1,6 +1,5 @@
 """Smoke test of the drawing sheet: it renders, legibly, for the 2023 design and for a modified one."""
 
-import sys
 from pathlib import Path
 
 import matplotlib
@@ -12,7 +11,6 @@ import matplotlib.text
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT))
 
 from feather import design as d
 from feather import drawing
