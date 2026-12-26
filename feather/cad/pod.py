@@ -53,6 +53,7 @@ peg_diameter = 3.0  # Rubber-band pegs
 peg_overhang = 5.0  # Beyond each side wall
 spar_socket_length = 15.0  # Along each spar, from the plane of symmetry
 collar_length = 6.0  # Of each collar on the boom, at the ribs
+linkage_hole = 1.5  # Diameter of the passages for the pull lines through the ribs
 
 
 def boom_radius(params: dict, x) -> float:
@@ -199,7 +200,8 @@ def wing_mount(params: dict) -> cq.Workplane:
     halves at their dihedral, made of two side walls and three ribs (front, at the spar, rear), each rib
     with a collar on the boom;
     sockets for the root ends of both spar tubes (`geometry.spar_ends`); and a rubber-band peg at the front
-    and rear, through the ribs below the boom, to hold the wing down. The wing's foam must be relieved
+    and rear, through the ribs below the boom, to hold the wing down; and passages over the boom for the
+    two pull lines. The wing's foam must be relieved
     around the spar sockets, which stand above the wing's lower surface.
     """
     c = params["wing_root_chord"] * MM
@@ -252,7 +254,11 @@ def wing_mount(params: dict) -> cq.Workplane:
         )
         pegs = peg if pegs is None else pegs.union(peg)
     saddle = saddle.union(pegs)
-    return saddle.cut(bores).cut(_boom_bore(params, x0 - collar_length, x1 + collar_length))
+    ### Passages for the two pull lines, over the boom, from the servos to the V-tail
+    z_line = z_boom + r_out + linkage_hole / 2 + 0.1
+    lines = _rod(x0 - collar_length, x1 + collar_length, linkage_hole, z_line, linkage_hole / 2)
+    lines = lines.union(_rod(x0 - collar_length, x1 + collar_length, -linkage_hole, z_line, linkage_hole / 2))
+    return saddle.cut(bores).cut(lines).cut(_boom_bore(params, x0 - collar_length, x1 + collar_length))
 
 
 def pod_parts(params: dict) -> dict:
