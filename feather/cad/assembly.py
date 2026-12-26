@@ -61,7 +61,8 @@ def wing(params: dict) -> cq.Shape:
 def spar(params: dict) -> cq.Shape:
     """Both halves of the spar tube [mm], from `geometry.spar_ends`."""
     root, end = ([float(v) * MM for v in p] for p in geo.spar_ends(params))
-    r_out, r_in = hw.spar_outer_diameter * MM / 2, hw.spar_inner_diameter * MM / 2
+    r_out = params["spar_diameter"] * MM / 2
+    r_in = hw.spar_inner_diameter(params["spar_diameter"]) * MM / 2
     return cq.Compound.makeCompound(
         [_tube(root, end, r_out, r_in), _tube(root, [end[0], -end[1], end[2]], r_out, r_in)]
     )

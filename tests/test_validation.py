@@ -63,7 +63,7 @@ def test_wing_structure(flight, loads, tmp_path):
     dsn, perf, _ = flight
     n = st.limit_load_factor(perf, loads)
     assert 3 < n["n_limit"] < 10
-    spar = st.spar_options()[0]
+    spar = st.spar_options(dsn.params)[0]
     one = st.wing_bending(dsn, loads, 1.0, spar)
     # Net load on a half wing: half the lift less its weight, at the centroid of the lift
     assert 0.02 < one["bending_moment"][0] < 0.08
