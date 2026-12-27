@@ -125,7 +125,7 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
         def mass_item(i):
             if len(mass_props) == 1:
                 return mass_props
-            return asb.MassProperties(**{k: item(v, i) for k, v in mass_props.__dict__.items()})
+            return mass_props[i]
 
         points = [
             _deformed_glide(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i), item(gamma, i), item(trim.op_point.alpha, i))
@@ -208,7 +208,7 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
     def mass_item(i):
         if len(mass_props) == 1:
             return mass_props
-        return asb.MassProperties(**{k: item(v, i) for k, v in mass_props.__dict__.items()})
+        return mass_props[i]
 
     results = []
     for i in range(n):
