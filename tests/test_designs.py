@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 
 from feather import design as d
+from feather import geometry as geo
 from feather import structure
 
 DESIGNS = sorted(
@@ -31,7 +32,16 @@ def test_airfoil_surfaces_do_not_cross(params):
 
 
 def test_spar_fits(params):
-    wing_structure = structure.wing(params)
-    room = np.array(wing_structure["depth"] - np.array(params["spar_diameters"]) - 2 * wing_structure["cover"], dtype=float)
+    """Where the spar really runs: on its straight line (`geometry.spar_x`), at whatever fraction of each
+    section's chord that falls in the wing as built (`geometry.make_wing`)."""
+    wing = geo.make_wing(params)
+    x_spar = float(geo.spar_x(params))
+    x_over_c = np.array(
+        [(x_spar - float(x.xyz_le[0])) / (float(x.chord) * np.cos(np.radians(float(x.twist)))) for x in wing.xsecs]
+    )
+    chord = np.array([float(x.chord) for x in wing.xsecs])
+    depth = np.array([float(x.airfoil.local_thickness(f)) for x, f in zip(wing.xsecs, x_over_c)]) * chord
+    cover = np.array(structure.wing(params)["cover"], dtype=float)
+    room = depth - np.array(params["spar_diameters"]) - 2 * cover
     has_spar = np.array(params["spar_diameters"]) > 0
     assert np.all(room[has_spar] >= -1e-6), f"the spar stands out of the wing by {-room[has_spar].min() * 1e3:.2f} mm"

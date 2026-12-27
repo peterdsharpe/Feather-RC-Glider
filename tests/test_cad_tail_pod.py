@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 cq = pytest.importorskip("cadquery")
@@ -15,9 +16,10 @@ DESIGN_2023 = d.load_params(Path(__file__).resolve().parents[1] / "designs/desig
 CHANGED = {
     **DESIGN_2023,
     **d.kulfan_parameters("sd7037"),
-    "wing_root_chord": 0.17,
-    "wing_taper": 0.3,
-    "wing_rounding": 0.6,
+    # Two straight-tapered panels a side, washed out, about a spar at 35%
+    "wing_chords": list(np.interp(DESIGN_2023["wing_station_eta"], [0, 0.6, 1], [0.17, 0.13, 0.05])),
+    "wing_twists": list(np.interp(DESIGN_2023["wing_station_eta"], [0, 1], [0, -2])),
+    "spar_x_over_c": 0.35,
     "wing_dihedral": 7.0,
     "vtail_scale": 1.3,
     "vtail_aspect_ratio": 7.0,
