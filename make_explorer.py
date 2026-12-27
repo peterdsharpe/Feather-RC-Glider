@@ -79,13 +79,9 @@ def _nan_to_none(v):
 
 
 def designs_available() -> list:
-    """The saved designs with their performance, but the start and any option that is the 2026 design
-    itself (optimize.py saves the best option under both names)."""
+    """The saved designs with their performance, but the warm start."""
     names = [p.stem for p in DESIGNS.glob("*.json") if not p.name.endswith(".performance.json")]
     names = [n for n in names if (DESIGNS / f"{n}.performance.json").exists() and n not in ("start", "trades", "compare")]
-    if "design_2026" in names:
-        best = json.loads((DESIGNS / "design_2026.json").read_text())
-        names = [n for n in names if not n.startswith("option_") or json.loads((DESIGNS / f"{n}.json").read_text()) != best]
     known = [n for n in LABELS if n in names]
     return known + sorted(set(names) - set(known))
 
@@ -391,8 +387,17 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.stage == "analyze":
         names = args.names or designs_available()
+        # A design saved under several names (the best at several floors, or the 2026 design) is analyzed once
+        groups = {}
+        for name in names:
+            groups.setdefault((DESIGNS / f"{name}.json").read_text(), []).append(name)
         with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            for line in pool.map(analyze_one, names):
+            for line, same in zip(pool.map(analyze_one, [g[0] for g in groups.values()]), groups.values()):
                 print(line, flush=True)
+                for name in same[1:]:
+                    data = json.loads((DATA / f"{same[0]}.json").read_text())
+                    data.update(name=name, label=label(name, data["params"]))
+                    (DATA / f"{name}.json").write_text(json.dumps(data, allow_nan=False, separators=(",", ":")))
+                    print(f"{name}: the same design as {same[0]}", flush=True)
     else:
         print(build())
