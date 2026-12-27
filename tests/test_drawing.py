@@ -34,7 +34,7 @@ def text_overlaps(fig) -> list:
 
 def modified() -> dict:
     params = d.load_params(ROOT / "designs" / "design_2023.json")
-    params.update(vtail_scale=1.2, wing_dihedral=8.0, **d.kulfan_parameters("sd7037"))
+    params.update(vtail_chords=[1.2 * c for c in params["vtail_chords"]], wing_dihedral=8.0, **d.kulfan_parameters("sd7037"))
     return params
 
 

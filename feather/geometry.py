@@ -78,8 +78,8 @@ def pod_size(params: dict) -> dict:
     shell = hw.pod_shell_thickness
     boom = boom_diameters(params, 0.0)[0]
     slot_length = L + 2 * battery_slide
-    cell_height = H + 2 * pod_fit_clearance
-    cell_width = W + 2 * pod_fit_clearance
+    cell_height = H + 3 * pod_fit_clearance  # Below the roof, and twice that above the floor (feather/cad/pod.py)
+    cell_width = W + 4 * pod_fit_clearance
     end = np.softmax(brick_x + hw.brick_size[0] / 2, battery_slot_front + slot_length, softness=1e-3)
     z_top = boom_z + boom / 2 + pod_tray + hw.brick_size[2] + shell
     z_bottom = boom_z - boom / 2 - pod_tray - cell_height - hw.pod_slot_wall - shell

@@ -37,12 +37,12 @@ motor_bolt_square = 6.3  # Side of the square of the 4 bolt holes (9.0 mm circle
 motor_bolt_hole = 2.2  # Measured
 motor_shaft_hole = 3.5  # Measured
 motor_plate = 1.2  # Thickness; 0.8 mm in 2023, in LW-PLA
-motor_socket_length = 10.0  # Of the boom socket behind the plate
+motor_socket_length = geo.battery_slot_front * MM - motor_plate  # Of the boom socket behind the plate, to the slot
 
 ### Avionics mount [mm]
-tray = 1.0  # Floor under the brick, and roof over the battery: the mass model's 1 mm gaps to the boom
+tray = geo.pod_tray * MM  # Floor under the brick, and roof over the battery
 lip = 1.5  # Height of the rims that locate the brick
-battery_slide = 10.0  # Either way, to set the CG
+battery_slide = geo.battery_slide * MM  # Either way, to set the CG
 battery_window = 3.0  # Lips left either side of the window in the bottom of the battery slot
 
 ### Wing mount [mm]
@@ -128,17 +128,19 @@ def motor_mount(params: dict) -> cq.Workplane:
 def avionics_layout(params: dict) -> dict:
     """
     Where the brick and battery go [mm]: {"brick": (x0, x1, z0, z1), "battery": (x0, x1, z0, z1)}, the
-    battery at the middle of its travel, with the same heights as in `feather.mass`.
+    battery (the design's cell, `hardware.battery`) at the middle of its travel, with the same heights as in
+    `feather.mass`.
     """
     x_nose = params["x_nose"] * MM
     z_boom = geo.boom_z * MM
     r = boom_radius(params, x_nose)
     L, _, H = (s * MM for s in hw.brick_size)
-    l, _, h = (s * MM for s in hw.battery_size)
-    xb, xp = x_nose + geo.brick_x * MM, x_nose + geo.battery_x * MM
+    l, _, h = (float(s) * MM for s in hw.battery(params)["size"])
+    xb, xp = x_nose + geo.brick_x * MM, x_nose + float(geo.battery_x(params)) * MM
+    z1 = z_boom - r - tray - clearance
     return {
         "brick": (xb - L / 2, xb + L / 2, z_boom + r + tray, z_boom + r + tray + H),
-        "battery": (xp - l / 2, xp + l / 2, z_boom - r - tray - h, z_boom - r - tray),
+        "battery": (xp - l / 2, xp + l / 2, z1 - h, z1),
     }
 
 
@@ -151,7 +153,7 @@ def avionics_mount(params: dict) -> cq.Workplane:
     bx0, bx1, bz0, _ = lay["brick"]
     px0, px1, _, pz1 = lay["battery"]
     W = hw.brick_size[1] * MM
-    w, h = hw.battery_size[1] * MM, hw.battery_size[2] * MM
+    w, h = (float(s) * MM for s in hw.battery(params)["size"][1:])
     z_boom = geo.boom_z * MM
     px0, px1 = px0 - battery_slide, px1 + battery_slide
     x0, x1 = min(bx0, px0), max(bx1, px1)

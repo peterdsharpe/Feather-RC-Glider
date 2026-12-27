@@ -54,7 +54,7 @@ def kulfan_parameters(airfoil_name: str) -> dict:
 
 # The 2023 design's tail adapter, sized as `structure.vtail_adapter_margins` asks at its dive speed (designs/
 # design_2023.json)
-VTAIL_ADAPTER_2023 = dict(vtail_adapter_wall=0.4e-3, vtail_tab_depth=5.04e-3)
+VTAIL_ADAPTER_2023 = dict(vtail_adapter_wall=0.4e-3, vtail_tab_depth=5.06e-3)
 
 ### The 2023 design: the solution of the 2023 optimization, exported to XFLR5 then, and moved
 # to this datum (the root leading edge of the wing).
