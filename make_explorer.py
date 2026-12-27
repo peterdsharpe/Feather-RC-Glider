@@ -34,17 +34,22 @@ DATA = OUT / "data"
 SOURCE = ROOT / "explorer"
 
 # The designs and how the page names them, in the order it lists them
+CONSTRUCTIONS = dict(
+    built_up="Built-up wing", foam_core="Hot-wire EPS core", xps_core="Hot-wire XPS (Foamular) core", cast_foam="Cast foam"
+)
 LABELS = {
-    "design_2026": "2026 design: built-up wing, folding prop",
-    "option_foam_core_folding": "Hot-wire EPS core, folding prop",
-    "option_xps_core_folding": "Hot-wire XPS (Foamular) core, folding prop",
-    "option_cast_foam_folding": "Cast foam (2023 concept), folding prop",
-    "option_built_up_rigid": "Built-up wing, rigid prop",
-    "option_foam_core_rigid": "Hot-wire EPS core, rigid prop",
-    "option_xps_core_rigid": "Hot-wire XPS (Foamular) core, rigid prop",
-    "option_cast_foam_rigid": "Cast foam, rigid prop",
+    "design_2026": "2026 design",
+    **{f"option_{c}_folding": f"{label}, folding prop" for c, label in CONSTRUCTIONS.items()},
+    **{f"option_{c}_ascent_{h}": f"{label}, {h} m per charge" for c, label in CONSTRUCTIONS.items() for h in (200, 300, 400)},
     "design_2023": "2023 design, as drawn",
 }
+
+
+def label(name: str, params: dict) -> str:
+    """A design's name on the page; the 2026 design's says how it is built."""
+    if name == "design_2026":
+        return f"2026 design: {CONSTRUCTIONS.get(params.get('wing_construction'), params.get('wing_construction'))}"
+    return LABELS.get(name, name)
 
 
 def jsonable(x):
@@ -266,7 +271,7 @@ def analyze_one(name: str) -> str:
     params = d.load_params(DESIGNS / f"{name}.json")
     perf = json.loads((DESIGNS / f"{name}.performance.json").read_text())
     dsn = d.make_design(params)
-    out = dict(name=name, label=LABELS.get(name, name), params=jsonable(params), performance=perf, errors={}, seconds={})
+    out = dict(name=name, label=label(name, params), params=jsonable(params), performance=perf, errors={}, seconds={})
     conditions = dict(
         min_sink=dict(velocity=perf["speed"], alpha=perf["alpha"], elevator=perf["elevator"]),
         slow=dict(velocity=perf["envelope_speeds"][0], alpha=perf["envelope_alphas"][0], elevator=perf["envelope_elevators"][0]),

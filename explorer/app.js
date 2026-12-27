@@ -1187,12 +1187,44 @@
   // 10. Trades: what the requirements and bounds cost, against the 2026 design
   TABS.trades = el => {
     const tr = F.trades;
-    if (!tr) { el.insertAdjacentHTML('beforeend', '<div class="na">The trades are not available: designs/trades.json was not found.</div>'); return; }
     const t = theme();
+    // Each construction re-optimized for each floor on the height per charge: designs option_<construction>_ascent_<floor>
+    const ascentRuns = (F.order || [])
+      .map(n => [n, n.match(/^option_(.+)_ascent_(\d+)$/)])
+      .filter(([n, m]) => m && F.designs[n] && F.designs[n].performance);
+    if (ascentRuns.length) {
+      block(el, '<h2>Height per charge against sink</h2><p>Each way to build the wing, optimized again for each floor on the height that one charge climbs in still air (climbs at full throttle, each followed by a glide at minimum sink, the avionics on throughout), with the battery sized by the optimizer. Pick a point\'s design in the selector above to see it in full.</p>', div => {
+        const sel = ((F.designs[current] || {}).params || {}).wing_construction;
+        const groups = {};
+        for (const [n, m] of ascentRuns) (groups[m[1]] = groups[m[1]] || []).push([+m[2], F.designs[n].performance]);
+        const names = { built_up: 'built-up', foam_core: 'EPS core', xps_core: 'XPS core', cast_foam: 'cast foam' };
+        const panel = (title, fn) => {
+          const traces = [], labels = [];
+          for (const [c, pts] of Object.entries(groups)) {
+            pts.sort((a, b) => a[0] - b[0]);
+            const color = c === sel ? t.a : t.ctx, text = names[c] || c;
+            const xs = pts.map(q => q[0]), ys = pts.map(q => fn(q[1]));
+            traces.push(line(xs, ys, color, { mode: 'lines+markers', marker: { size: 7, color }, name: text, hovertemplate: `${text}: %{y:.4g}<extra></extra>` }));
+            labels.push({ xs, ys, text, color });
+          }
+          return { title, traces, labels };
+        };
+        chart(plotDiv(div), {
+          xtitle: 'Height climbed per charge, required [m]',
+          panels: [
+            panel('Minimum sink rate [m/s]', p => p.sink_rate),
+            panel('Battery capacity [mAh]', p => p.battery_capacity / 3.6),
+            panel('All-up mass [g]', p => 1e3 * p.mass),
+            panel('Span [m]', p => p.span),
+          ],
+        });
+      });
+    }
+    if (!tr) { el.insertAdjacentHTML('beforeend', '<div class="na">The trades are not available: designs/trades.json was not found.</div>'); return; }
     const what = { '2026': 'The 2026 design: climb ≥ 1.5 m/s, span free, V-tail aspect ratio ≤ 2× the 2023 tail\'s', climb_1: 'Climb rate ≥ 1.0 m/s', climb_2: 'Climb rate ≥ 2.0 m/s', span_1m: 'Span held at 1 m', vtail_aspect_ratio_4x: 'V-tail aspect ratio ≤ 4× the 2023 tail\'s' };
     const names = Object.keys(tr);
     const ref = tr['2026'] || tr[names[0]];
-    const short2 = n => ({ '2026': '2026 design', climb_1: 'climb ≥ 1.0 m/s', climb_2: 'climb ≥ 2.0 m/s', span_1m: 'span = 1 m', vtail_aspect_ratio_4x: 'V-tail AR ≤ 4×' })[n] || n;
+    const short2 = n => (tr[n] && tr[n].label) || ({ '2026': '2026 design', climb_1: 'climb ≥ 1.0 m/s', climb_2: 'climb ≥ 2.0 m/s', span_1m: 'span = 1 m', vtail_aspect_ratio_4x: 'V-tail AR ≤ 4×' })[n] || n;
     block(el, `<h2>Trades: the 2026 design re-optimized under other requirements</h2><p>Each bar below the first is the 2026 design optimized again with one requirement or bound changed. The bars start at zero; the dotted line marks the 2026 design, and the labels give the change from it.</p>`, div => {
       const grid = document.createElement('div');
       grid.className = 'grid2';
@@ -1232,8 +1264,8 @@
       q('Turn sink rate, 25° bank', 'm/s', p => p.turn_sink_rate, 3),
       q('Converged', '', p => p.converged, 0),
     ];
-    block(el, `<h2>The trades in numbers</h2><div class="scroll"><table><thead><tr><th>Quantity</th><th class="unit">Unit</th>${names.map(k => `<th class="num" title="${esc(what[k] || k)}">${esc(short2(k))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
-      <ul class="meta">${names.map(k => `<li><b>${esc(short2(k))}</b>: ${esc(what[k] || k)}</li>`).join('')}</ul>`);
+    block(el, `<h2>The trades in numbers</h2><div class="scroll"><table><thead><tr><th>Quantity</th><th class="unit">Unit</th>${names.map(k => `<th class="num" title="${esc((tr[k] && tr[k].what) || what[k] || k)}">${esc(short2(k))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
+      <ul class="meta">${names.map(k => `<li><b>${esc(short2(k))}</b>: ${esc((tr[k] && tr[k].what) || what[k] || k)}</li>`).join('')}</ul>`);
   };
 
   ///// Selection, rendering and the hash
