@@ -36,6 +36,7 @@ corner_softness = 0.01  # Of the interpolation, in J
 # (0.6 of the 9x5 plus 0.4 of the 9x6) at the J below, the static point at J = 0, at D = 5.5 in. At the
 # same Reynolds number (n D^2 for similar blades) the 9 in data's 6000 rpm is 6000 (9 / 5.5)^2 rpm here.
 folding_propeller_diameter = 5.5 * u.inch
+folding_propeller_pitch = 3.3 * u.inch
 folding_propeller_data = dict(
     J=np.array([0.0, 0.129, 0.183, 0.237, 0.290, 0.342, 0.394, 0.447, 0.500, 0.527]),
     CT=np.array([0.1114, 0.1039, 0.0985, 0.0920, 0.0858, 0.0786, 0.0711, 0.0622, 0.0532, 0.0481]),

@@ -181,7 +181,9 @@ def _mesh(dsn, params) -> list:
     add("Motor", "propulsion",
         *cylinder([x_motor - hw.motor_length / 2, 0, geo.motor_z], [x_motor + hw.motor_length / 2, 0, geo.motor_z], hw.motor_diameter / 2),
         (-0.10, 0, 0), "#54a24b")
-    r_prop = hw.propeller_diameter / 2
+    from feather import propulsion
+
+    r_prop = propulsion.propellers[bool(params["folding_propeller"])][0] / 2
     x_prop = x_motor - hw.motor_length / 2 - 3e-3
     add("Propeller (disk)", "propulsion",
         *cylinder([x_prop - 0.5e-3, 0, geo.motor_z], [x_prop + 0.5e-3, 0, geo.motor_z], r_prop, n=32), (-0.18, 0, 0), "#b8c4a0")
@@ -197,7 +199,7 @@ def _mesh(dsn, params) -> list:
 
     for side in (1, -1):
         for k in range(len(stations) - 1):
-            if diameters[k] > 0:
+            if diameters[k] > 0 and diameters[k + 1] > 0:  # The spar ends at the last station that has one
                 p0, p1 = on_spar(stations[k]), on_spar(stations[k + 1])
                 p0[1], p1[1] = side * p0[1], side * p1[1]
                 add(f"Spar, {'right' if side > 0 else 'left'}, segment {k + 1}", "spar",
@@ -283,8 +285,8 @@ def analyze_one(name: str) -> str:
     run("mass", lambda: _mass(dsn))
     run("polar", lambda: pf.speed_polar(dsn))
     run("lift_curve", lambda: pf.trimmed_sweep(dsn))
-    try:  # The minimum-sink glide with its trim, from which the circling polar and stability start
-        min_sink = pf.optimum(dsn, "min_sink")
+    try:  # The minimum-sink glide with its trim (below the stall), from which circling and stability start
+        min_sink = pf.optimum(dsn, "min_sink", alpha_max=((out.get("polar") or {}).get("stall") or {}).get("alpha"))
     except Exception:  # Then each computes its own, and records why that fails
         min_sink = None
 
@@ -296,12 +298,10 @@ def analyze_one(name: str) -> str:
     run("circling", circling)
 
     def stability():
-        # These need the min-sink trim itself, which the polar's copy of the point has dropped
-        trimmed = pf.optimum(dsn, "min_sink", alpha_max=((out.get("polar") or {}).get("stall") or {}).get("alpha"))
         return dict(
-            modes=st.modes(params, min_sink=trimmed),
-            neutral_points=st.neutral_point_by_method(params, min_sink=trimmed),
-            cg_range=st.cg_range(params, min_sink=trimmed),
+            modes=st.modes(params, min_sink=min_sink),
+            neutral_points=st.neutral_point_by_method(params, min_sink=min_sink),
+            cg_range=st.cg_range(params, min_sink=min_sink),
         )
 
     run("stability", stability)

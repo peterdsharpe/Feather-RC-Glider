@@ -300,12 +300,16 @@
     return pts.map(([a, b]) => [mirror && i === 1 ? -a : a, mirror && j === 1 ? -b : b]);
   }
 
-  // The trimmed lift curve (data.lift_curve): stretches where C_L falls as alpha rises, below the alpha of its
-  // highest C_L (its own stall), as [alpha0, alpha1] [deg]
-  function liftDips(lc) {
+  // The trimmed lift curve (data.lift_curve): stretches where C_L falls as alpha rises, below the stall
+  // (alphaStall, the polar's: the highest lift before it falls 5%; else the curve's highest C_L), as
+  // [alpha0, alpha1] [deg]
+  function liftDips(lc, alphaStall) {
     const a = lc.alpha, c = lc.CL, bands = [];
     let kmax = -1;
-    for (let k = 0; k < a.length; k++) if (ok(c[k]) && ok(a[k]) && (kmax < 0 || c[k] > c[kmax])) kmax = k;
+    for (let k = 0; k < a.length; k++) {
+      if (!ok(c[k]) || !ok(a[k]) || (ok(alphaStall) && a[k] > alphaStall + 1e-9)) continue;
+      if (kmax < 0 || c[k] > c[kmax]) kmax = k;
+    }
     for (let k = 0; k + 1 <= kmax; k++) {
       if (!ok(c[k]) || !ok(c[k + 1])) continue;
       if (c[k + 1] <= c[k]) {
@@ -521,7 +525,7 @@
       const p2 = Object.assign(mk('Elevator to trim, trailing edge down [deg]', 'speed', 'elevator'), { free: true, xtitle: 'Airspeed [m/s]' });
       const sel = F.designs[current].lift_curve;
       if (sel) {
-        const { bands } = liftDips(sel);
+        const { bands } = liftDips(sel, get(F.designs[current].polar, 'stall', 'alpha'));
         const sb = bands.map(b => bandSpeeds(sel, b)).filter(Boolean);
         p1.shapes = dipShapes(bands, t); p1.ann = dipLabels(bands, t);
         p2.shapes = dipShapes(sb, t); p2.ann = dipLabels(sb, t);
@@ -842,7 +846,7 @@
     block(el, '<h2>Trimmed lift curve</h2>', div => {
       const lc = d.lift_curve, pol = d.polar;
       if (!lc) { div.insertAdjacentHTML('beforeend', na(d, 'lift_curve', 'The trimmed lift curve')); return; }
-      const { bands, alphaMax, CLmax } = liftDips(lc);
+      const { bands, alphaMax, CLmax } = liftDips(lc, get(pol, 'stall', 'alpha'));
       const marks = [['stall', get(pol, 'stall'), t.ink2], ['min sink', get(pol, 'min_sink'), t.a]].filter(m => m[1]);
       const p1 = {
         title: 'Trimmed lift coefficient C<sub>L</sub> [–]',

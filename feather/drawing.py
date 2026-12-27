@@ -32,6 +32,7 @@ import aerosandbox.tools.units as u
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
+from feather import propulsion
 
 PAGE = (8.5, 11.0)  # Letter, portrait [in]
 MARGIN = 0.45  # [in]
@@ -243,7 +244,8 @@ def _airplane_points(dsn):
 def _propeller(dsn):
     """The propeller disk: its center (from the mass model) and radius [m]."""
     m = dsn.mass_props["propeller"]
-    return dict(center=np.array([m.x_cg, 0.0, m.z_cg], dtype=float), radius=hw.propeller_diameter / 2)
+    diameter = propulsion.propellers[bool(dsn.params["folding_propeller"])][0]
+    return dict(center=np.array([m.x_cg, 0.0, m.z_cg], dtype=float), radius=diameter / 2)
 
 
 def _choose_scale(extent_x, extent_y, extent_z, width, height):
@@ -519,10 +521,18 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     x = MARGIN
     y = side([0, 0, hi[2]])[1]
     T = hw.propeller_static_thrust_test
+    if params["folding_propeller"]:
+        prop_text = (
+            f"{propulsion.folding_propeller_diameter / u.inch:g}x{propulsion.folding_propeller_pitch / u.inch:g} in "
+            f"folding prop\n(HyperFlight blades and spinner)"
+        )
+    else:
+        prop_text = (
+            f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in prop (rigid),\n"
+            f"{T['thrust'] / hw.g * 1e3:.0f} gf static thrust"
+        )
     pod = [
-        (c + [0, 0, 0.6 * r],
-         f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in prop (rigid),\n"
-         f"{T['thrust'] / hw.g * 1e3:.0f} gf static thrust"),
+        (c + [0, 0, 0.6 * r], prop_text),
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
         ("brick", "brick: RX, ESC and\n2 linear servos"),
         ("battery", f"1S {hw.battery_capacity / 3.6:.0f} mAh LiPo"),
