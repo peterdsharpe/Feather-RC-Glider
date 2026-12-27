@@ -277,7 +277,10 @@ def analyze_one(name: str) -> str:
     run("mesh", lambda: _mesh(dsn, params))
     run("mass", lambda: _mass(dsn))
     run("polar", lambda: pf.speed_polar(dsn))
-    min_sink = (out.get("polar") or {}).get("min_sink")
+    try:  # The minimum-sink glide with its trim, from which the circling polar and stability start
+        min_sink = pf.optimum(dsn, "min_sink")
+    except Exception:  # Then each computes its own, and records why that fails
+        min_sink = None
 
     def circling():
         circle = pf.circling_polar(dsn, min_sink=min_sink)
