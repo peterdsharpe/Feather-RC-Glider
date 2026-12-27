@@ -42,7 +42,7 @@ BOOM_STRENGTH = 0.6e9
 FACTOR_OF_SAFETY = structure.FACTOR_OF_SAFETY
 N_LIMIT_MIN = structure.N_LIMIT
 OUTPUT_DIR = Path("build") / "structures"
-STRUCTURE_NAMES = dict(cast_foam="foam", foam_core="foam", built_up="D-tube")
+STRUCTURE_NAMES = dict(cast_foam="foam", foam_core="foam", xps_core="foam", built_up="D-tube")
 
 
 ##### Load factor

@@ -2,7 +2,7 @@
 A drawing sheet of Feather, generated from its design parameters: top, front and side views with
 dimensions, callouts, an airfoil detail, and tables of its performance and mass breakdown.
 
-It replaces the 2023 SolidWorks drawing (CAD/feather.png). Every number on the sheet comes from the
+It replaces the 2023 SolidWorks drawing (docs/history/feather-2023.png). Every number on the sheet comes from the
 geometry (`feather.geometry`), the mass model (`feather.mass`), the hardware list (`feather.hardware`)
 and the analysis (`feather.design.analyze`).
 
@@ -418,6 +418,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
          + {
              "cast_foam": f"cast in rigid pour foam, {params['foam_density']:.0f} kg/m^3",
              "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
+             "xps_core": f"hot-wire-cut XPS (Foamular 150), {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, film-covered",
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),

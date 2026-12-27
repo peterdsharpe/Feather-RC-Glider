@@ -61,12 +61,12 @@ propeller_mass = 1.54e-3  # GWS EP-5030, 5 x 3 in [2023]
 propeller_band_mass = 0.06e-3  # [2023]
 propeller_blade_area = 14.1e-4  # Both blades, the integral of the chord from 15% of the radius out [UIUC]
 propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
-# A folding propeller removes nearly all of that drag. None is sold to fit the EX1103 as a tractor, so: a
-# printed yoke on Buzzard's 1.5 mm prop saver, carrying HyperFlight's 5.5 x 3.3 in folding blades [HF]. Its
-# mass is an estimate: blades 1.8 g [HF], yoke 1.0 g (HyperFlight's printed spinner yoke, with its spinner
-# shell, weighs 2.4 g [HF]), prop saver 0.3 g (not published). (HyperFlight's whole assembly: 4.2 g, for
-# another motor.) Folded back along the pod, the blades add 1.5% of the drag of stopped ones [X-57].
-folding_propeller_mass = 1.8e-3 + 1.0e-3 + 0.3e-3
+# A folding propeller removes nearly all of that drag. None is sold to fit the EX1103's bare 1.5 mm shaft as
+# a tractor, so: HyperFlight's Sugar Glider assembly, 5.5 x 3.3 in blades in a printed 25.5 mm spinner,
+# 4.2 g [HF] (made to bolt to a motor's bell with two M2 screws), on a small hub that grips the shaft and
+# carries those threads: 0.5 g with its screws, an estimate. Folded back along the pod, the blades add 1.5%
+# of the drag of stopped ones [X-57].
+folding_propeller_mass = 4.2e-3 + 0.5e-3
 folding_propeller_drag_area = 0.015 * propeller_drag_area
 # The motor and the brick stand in the flow, which AeroBuildup's smooth pod leaves out: about 1.5 cm^2 at
 # a drag coefficient of about 0.8, an estimate (no data for such small parts).
@@ -130,11 +130,12 @@ lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor
 # feather.mass, airfoil rules in feather.design):
 # - "cast_foam": the pour foam above, cast in 3D-printed molds around the spar (the 2023 concept);
 # - "foam_core": EPS cut with a hot wire on printed templates, covered, with a balsa trailing edge;
+# - "xps_core": the same in XPS (Foamular 150), as a CNC hot-wire cutter set up for it cuts;
 # - "built_up": balsa ribs, leading and trailing edges and the spar, with a D-tube of balsa sheet from
 #   the spar round the leading edge, all covered with film.
-# The last two are sums of their parts, and such sums run light: a weighed E-36 free-flight wing of this
+# The masses of the hot-wire cores and the built-up wing are sums of their parts, and such sums run light: a weighed E-36 free-flight wing of this
 # size came out about twice its parts' sum, though it is built for a powered vertical climb [MAcov].
-WING_CONSTRUCTIONS = ("cast_foam", "foam_core", "built_up")
+WING_CONSTRUCTIONS = ("cast_foam", "foam_core", "xps_core", "built_up")
 balsa_density = 96.0  # kg/m^3: 6 lb/ft^3, light rib and strip stock [MA]
 # Balsa's stiffness: the Wood Handbook's ratios G_LT / E_L = 0.037 and G_LR / E_L = 0.054 give 98 and
 # 143 MPa at E_L = 2.65 GPa (Ramos, M.Sc. thesis, IST Lisbon, Table 5.2, after the Wood Handbook's
@@ -156,7 +157,15 @@ def eps_compressive_strength(density):
     return 60e3 * (density / 15) ** 1.8
 
 
-# Hot-wire-cut EPS does not hold a thin edge, so the core stops short and a balsa strip makes the edge:
+# XPS, as Foamular 150 (Owens Corning), the foam MIT AeroAstro's CNC hot-wire cutter is set up for: ASTM C578
+# Type X, at least 1.3 lb/ft^3 (20.8 kg/m^3); compressive strength at least 15 psi (104 kPa) [OC150]. Owens
+# Corning gives no shear values; a static (EN 12090) test of XPS at 23.4 kg/m^3 gave 4.32 MPa (Taskin et
+# al.), the low end of the 4-12 MPa that tests of XPS at 23-36 kg/m^3 give (dynamic ones read higher).
+xps_density = 23.0  # kg/m^3, about the density of that test
+xps_shear_modulus = 4.3e6
+xps_compressive_strength = 104e3
+# Hot-wire-cut foam does not hold a thin edge, so the core stops short (about 0.8 mm thick, in practice)
+# and a balsa strip makes the edge:
 trailing_edge_strip_area = 1.5e-3 * 10e-3 / 2  # A 1.5 x 10 mm tapered strip [m^2]
 leading_edge_strip_area = 3e-3 * 3e-3  # A 3 x 3 mm strip, for the built-up wing [m^2]
 # Ribs of 1/16 in sheet, 2 in apart, the most that builders advise for film over a built-up wing
@@ -168,7 +177,9 @@ rib_spacing = 2 * u.inch
 # design parameter (params["dtube_thickness"]), at least the thinnest common sheet, 1/32 in:
 dtube_thickness_min = 1 / 32 * u.inch
 # Coverings, per unit of covered (wetted) area:
-tissue_areal_density = 21e-3  # Polyspan or doped tissue as applied, on the foam core [MAcov]
+# Tissue on a foam core, as applied: Kozo tissue with water-based polyurethane (Minwax Polycrylic) on blue
+# foam weighed 20.9-23.5 g/m^2 a side (HPA forum, "Covering Blue Foam"); Polyspan about 20 [MAcov]
+tissue_areal_density = 22e-3
 film_areal_density = 2 * 6.8e-3  # 5 um Mylar [MAcov] with its heat-set adhesive, estimated as much again
 
 ### Wing spar: pultruded carbon tubes, stepped down along the span. Their outer diameter at each station of

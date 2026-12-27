@@ -471,7 +471,7 @@ def _problem(
 
     tip_thickness = airfoil.max_thickness() * chord(0.9)
     boom_length = p["x_tail"] - p["x_nose"]
-    foam_wing = p["wing_construction"] in ("cast_foam", "foam_core")  # Cast or cut to the airfoil's shape
+    foam_wing = p["wing_construction"] in ("cast_foam", "foam_core", "xps_core")  # Cast or cut to the airfoil's shape
 
     ### Structure (feather.structure): strength at the ultimate load, and aeroelastic stability and
     # static stability up to the dive speed, with V_D from the lowest drag coefficient in the envelope

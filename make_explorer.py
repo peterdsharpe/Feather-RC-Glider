@@ -37,9 +37,11 @@ SOURCE = ROOT / "explorer"
 LABELS = {
     "design_2026": "2026 design: built-up wing, folding prop",
     "option_foam_core_folding": "Hot-wire EPS core, folding prop",
+    "option_xps_core_folding": "Hot-wire XPS (Foamular) core, folding prop",
     "option_cast_foam_folding": "Cast foam (2023 concept), folding prop",
     "option_built_up_rigid": "Built-up wing, rigid prop",
     "option_foam_core_rigid": "Hot-wire EPS core, rigid prop",
+    "option_xps_core_rigid": "Hot-wire XPS (Foamular) core, rigid prop",
     "option_cast_foam_rigid": "Cast foam, rigid prop",
     "design_2023": "2023 design, as drawn",
 }

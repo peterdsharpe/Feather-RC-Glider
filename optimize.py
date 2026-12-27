@@ -131,7 +131,7 @@ def option_name(params: dict) -> str:
 
 def settings_for(settings: d.Settings, params: dict) -> d.Settings:
     """`settings`, with the foam density of the design's wing construction."""
-    foam = hw.eps_density if params["wing_construction"] == "foam_core" else hw.foam_density
+    foam = {"foam_core": hw.eps_density, "xps_core": hw.xps_density}.get(params["wing_construction"], hw.foam_density)
     return dataclasses.replace(settings, foam_density=foam)
 
 

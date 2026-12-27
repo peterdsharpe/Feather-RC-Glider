@@ -7,7 +7,7 @@ carry: the motor at `geometry.motor_x`, the brick (receiver, ESC and servos) on 
 `geometry.brick_x` and the battery below it at `geometry.battery_x`, all relative to `x_nose`, and the wing
 on a saddle with the boom axis `geometry.boom_z` below the root chord line.
 
-Dimensions measured on the 2023 STLs (CAD/STLs, in mm):
+Dimensions measured on the 2023 STLs (CAD/STLs in the git history before 2026-12-27, in mm):
     Motor Mount: a 0.8 mm plate with 4 holes of 2.2 mm on a 6.3 mm square (a 9.0 mm circle) and a 3.5 mm
         center hole for the shaft's circlip; the motor axis 8.95 mm above the boom axis, so that the screws
         clear the boom; a 7.2 mm boom bore. In 2023 the same part carried the brick and battery on 1.2 mm

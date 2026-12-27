@@ -177,7 +177,7 @@ def wing(params: dict) -> dict:
     diameter params["spar_diameters"] at each station along `geometry.spar_x_over_c` of the chord (zero
     where there is none; an optimized spar ends at `SPAR_END`):
 
-    - "cast_foam" and "foam_core": a solid section of foam (cast foam, or EPS under tissue with a balsa
+    - "cast_foam", "foam_core" and "xps_core": a solid section of foam (cast foam, or EPS or XPS under tissue with a balsa
       trailing edge). The foam and the spar share the bending moment in proportion to their EI.
     - "built_up": a nose cell of balsa sheet, params["dtube_thickness"] thick, closed by a web at the
       spar (the D-tube), with balsa ribs and strips, under film. Where the wing is deep, its sheet
@@ -210,12 +210,15 @@ def wing(params: dict) -> dict:
     has_spar = (eta <= SPAR_END + 1e-9) * 1.0
     parts = dict(wing_spar=(spar["mass_per_length"], geo.spar_x_over_c * ones))
 
-    if construction in ("cast_foam", "foam_core"):
+    if construction in ("cast_foam", "foam_core", "xps_core"):
         density = params["foam_density"]
         if construction == "cast_foam":
             G, strength = hw.foam_shear_modulus, hw.foam_compressive_strength
         else:
-            G, strength = hw.eps_shear_modulus(density), hw.eps_compressive_strength(density)
+            if construction == "foam_core":
+                G, strength = hw.eps_shear_modulus(density), hw.eps_compressive_strength(density)
+            else:
+                G, strength = hw.xps_shear_modulus, hw.xps_compressive_strength
             parts["wing_covering"] = (
                 hw.tissue_areal_density * s["perimeter"] * chord,
                 s["perimeter_x_centroid"] * ones,

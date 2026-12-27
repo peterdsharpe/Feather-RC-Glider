@@ -16,15 +16,15 @@ and the ruddervator; tape bridges the 0.2 mm gap between them on both faces. The
 be straight, so it is the straight line closest to `hardware.vtail_hinge_x_over_c` of the chord at the
 measured stations; the ruddervator's leading edge is sanded to a V so that it swings +/- 25 deg. A horn
 printed in PLA, glued on the ruddervator inside the V, takes the Spectra pull line; a torsion spring of 9 thou
-music wire, Z-bent and CA-glued across the hinge, pulls the surface back, as in 2023 (CAD/feather.png).
+music wire, Z-bent and CA-glued across the hinge, pulls the surface back, as in 2023 (docs/history/feather-2023.png).
 
 The mount is a printed LW-PLA sleeve over the rear end of the boom with a socket for each panel's root tab
-and a guide for the two pull lines at its front, doing the job of the 2023 "VTail Mount" (CAD/STLs).
+and a guide for the two pull lines at its front, doing the job of the 2023 "VTail Mount" (its STL is in the git history, CAD/STLs, before 2026-12-27).
 
 `templates` writes a 1:1 cutting template of the right panel (DXF and SVG); the left panel is its mirror
 image, so cut it from the same template turned over.
 
-Dimensions measured on the 2023 STLs (CAD/STLs, in mm):
+Dimensions measured on the 2023 STLs (CAD/STLs in the git history before 2026-12-27, in mm):
     VTail Mount: sleeve bore 5.1 mm, wall about 1.2 mm; linkage guide tube with a 2.5 mm bore on top.
     VTail panel horn: 7 mm above the panel, 1.2 mm thick, its hole 5.5 mm from the hinge.
 """
