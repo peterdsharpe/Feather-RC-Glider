@@ -93,7 +93,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         x_nose + geo.battery_x,
         z=boom_bottom - 1e-3 - hw.battery_size[2] / 2,
     )
-    mass_props["pod"] = point(hw.pod_mass, (x_nose + params["wing_root_chord"]) / 2)
+    mass_props["pod"] = point(hw.pod_mass, (x_nose + params["wing_chords"][0]) / 2)
 
     ### Boom: a tapered tube from the nose to the tail
     along = np.linspace(0, 1, 11)
@@ -111,8 +111,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     wing = total({k: v for k, v in mass_props.items() if k.startswith("wing_")})
     mass_props["glue"] = (
         wing * hw.wing_glue_fraction[construction]
-        + point(hw.wing_joint_mass[construction], params["wing_root_chord"] / 2, z=geo.boom_z + boom_front)
-        + point(hw.airframe_extras_mass, (x_nose + params["wing_root_chord"]) / 2)
+        + point(hw.wing_joint_mass[construction], params["wing_chords"][0] / 2, z=geo.boom_z + boom_front)
+        + point(hw.airframe_extras_mass, (x_nose + params["wing_chords"][0]) / 2)
     )
     return mass_props
 
@@ -125,14 +125,13 @@ def wing_parts(params: dict, ws: dict = None) -> dict:
     """
     ws = structure.wing(params) if ws is None else ws
     eta, chord = ws["eta"], ws["chord"]
-    root_chord = params["wing_root_chord"]
     out = {}
     for name, (mass_per_length, x_over_c) in ws["parts"].items():
         part = asb.MassProperties(mass=0)
         for k in range(len(eta) - 1):
             mass = (mass_per_length[k] + mass_per_length[k + 1]) / 2 * ws["half_span"] * (eta[k + 1] - eta[k])
             a, b = (
-                geo.wing_point(params, eta[i], root_chord - chord[i] + x_over_c[i] * chord[i]) for i in (k, k + 1)
+                geo.wing_point(params, eta[i], geo.wing_leading_edge_x(params, chord[i]) + x_over_c[i] * chord[i]) for i in (k, k + 1)
             )
             part = part + rod(mass, a, b) + rod(mass, [a[0], -a[1], a[2]], [b[0], -b[1], b[2]])
         out[name] = part

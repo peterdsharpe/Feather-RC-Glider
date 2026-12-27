@@ -60,13 +60,14 @@ class Molds:
     lower_splits: list
 
 
-def _planform(params: dict, n: int = 200) -> np.ndarray:
-    """The outline of the wing half seen from above, (x, y) [mm], counterclockwise from the root leading edge."""
-    eta = np.sin(np.linspace(0, np.pi / 2, n))
+def _planform(params: dict) -> np.ndarray:
+    """The outline of the wing half seen from above, (x, y) [mm], counterclockwise from the root leading edge:
+    the leading edge from the root to the tip, then the trailing edge back, straight between the stations."""
+    eta = wing_cad.stations(params)
     y = eta * params["span"] / 2 * wing_cad.MM
-    x_le = wing_cad.x_leading_edge(params, eta)
-    x_te = params["wing_root_chord"] * wing_cad.MM
-    return np.vstack([np.column_stack([x_le, y]), [[x_te, y[-1]], [x_te, 0.0]]])
+    le = np.column_stack([wing_cad.x_leading_edge(params, eta), y])
+    te = np.column_stack([wing_cad.x_trailing_edge(params, eta), y])
+    return np.vstack([le, te[::-1]])
 
 
 def _distance_to_outline(outline: np.ndarray, points: np.ndarray) -> np.ndarray:
@@ -94,19 +95,26 @@ def flange_points(params: dict, y: np.ndarray, offset: float = bolt_offset) -> n
     trailing edge, at each spanwise position y. Returns an array (len(y), 2 sides, [x, y]) [mm].
     """
     outline = _planform(params)
-    x_te = params["wing_root_chord"] * wing_cad.MM
+    eta = wing_cad.stations(params)
+    y_stations = eta * params["span"] / 2 * wing_cad.MM
+    x_le = wing_cad.x_leading_edge(params, eta)
+    x_te = wing_cad.x_trailing_edge(params, eta)
+
+    def at_offset(outside, edge):
+        # Bisection, between a point well outside the planform and its edge: the planform is convex, so
+        # the distance falls monotonically between them.
+        for _ in range(50):
+            mid = (outside + edge) / 2
+            if _distance_to_outline(outline, np.array([[mid, yi]]))[0] > offset:
+                outside = mid
+            else:
+                edge = mid
+        return outside
+
     points = []
     for yi in y:
-        # Bisection, on the leading-edge side, between a point well ahead of the planform and the leading
-        # edge: the planform is convex, so the distance falls monotonically between them.
-        lo, hi = -offset - 1.0, np.interp(yi, outline[:-2, 1], outline[:-2, 0])
-        for _ in range(50):
-            mid = (lo + hi) / 2
-            if _distance_to_outline(outline, np.array([[mid, yi]]))[0] > offset:
-                lo = mid
-            else:
-                hi = mid
-        points.append([[lo, yi], [x_te + offset, yi]])
+        le, te = np.interp(yi, y_stations, x_le), np.interp(yi, y_stations, x_te)
+        points.append([[at_offset(le - offset - 1.0, le), yi], [at_offset(te + offset + 1.0, te), yi]])
     return np.array(points)
 
 
@@ -160,7 +168,7 @@ def _below_parting(params: dict, t_lower: float) -> cq.Solid:
             cq.Edge.makeLine(cq.Vector(x[0], y, bottom), points[0]),
         ]
         wires.append(cq.Wire.assembleEdges(edges))
-    under_wing = cq.Solid.makeLoft(wires, ruled=False)
+    under_wing = cq.Solid.makeLoft(wires, ruled=True)  # As the wing (`wing_cad.wing_half_solid`)
     return _box(-500, 1000, -1000, 1000, bottom, parting_z).fuse(under_wing)
 
 
@@ -207,7 +215,7 @@ def _add_pins_and_root(params, upper, lower, pin_ys):
         upper = upper.cut(_cylinder(pin_diameter + pin_clearance, (x, y, -1), (0, 0, 1), pin_height + 1.5))
 
     ### Pour and vent channels: half-round grooves in the upper half's parting surface, through the root wall
-    root_chord = params["wing_root_chord"] * wing_cad.MM
+    root_chord = params["wing_chords"][0] * wing_cad.MM
     for diameter, x_over_c in [(pour_diameter, pour_x_over_c), (vent_diameter, vent_x_over_c)]:
         upper = upper.cut(
             _cylinder(diameter, (x_over_c * root_chord, -root_wall - 1, 0), (0, 1, 0), root_wall + 1.5)

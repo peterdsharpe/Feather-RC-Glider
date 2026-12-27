@@ -20,7 +20,7 @@ def test_wing_half_volume_matches_aerosandbox():
     bb = solid.BoundingBox()
     assert bb.ymin == pytest.approx(0, abs=1e-3)
     assert bb.ymax == pytest.approx(params["span"] / 2 * 1e3, abs=1e-2)
-    assert bb.xmax == pytest.approx(params["wing_root_chord"] * 1e3, abs=1e-2)
+    assert bb.xmax == pytest.approx(params["wing_chords"][0] * 1e3, abs=1e-2)  # The root's trailing edge
 
 
 def test_wing_half_has_spar_bore():

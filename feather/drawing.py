@@ -435,7 +435,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
-         f"to {geo.spar_end(params):.0%} of the half-span, at {geo.spar_x_over_c:.0%} chord"),
+         f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),
     ]
     for point, label in callouts:
         sheet.leader(point, (free_x, y), label)
@@ -608,10 +608,12 @@ def _airfoil_detail(sheet, perf, wing, xy, width):
     sheet.arrow(a, b)
     sheet.text(b + [0.04, 0.06], _fmt(t * chord, 4), va="bottom")
     bottom = origin[1] + s * coords[:, 1].min() - 0.15 - LINE
+    twist = float(wing.xsecs[-1].twist) - float(xsec.twist)  # Built in, about the spar
     sheet.text((xy[0], bottom),
                f"Max thickness {t:.1%} at {x_t:.0%} chord,\n"
                f"max camber {perf['airfoil_max_camber']:.1%}. The same airfoil\n"
-               f"throughout, no twist.")
+               + (f"throughout, no twist." if abs(twist) < 0.05 else
+                  f"throughout; tip twisted {twist:+.1f} deg."))
 
 
 def _ordinates(sheet, view, features, y_base, gap=0.14):

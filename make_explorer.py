@@ -124,7 +124,7 @@ def _geometry(dsn) -> dict:
         stations=onp.asarray(geo.wing_stations(dsn.params), dtype=float).tolist(),
         spar_diameters=onp.asarray(dsn.params["spar_diameters"], dtype=float).tolist(),
         spar_end=geo.spar_end(dsn.params),
-        spar_x_over_c=geo.spar_x_over_c,
+        spar_x_over_c=float(dsn.params["spar_x_over_c"]),
     )
 
 
@@ -188,15 +188,13 @@ def _mesh(dsn, params) -> list:
     x_prop = x_motor - hw.motor_length / 2 - 3e-3
     add("Propeller (disk)", "propulsion",
         *cylinder([x_prop - 0.5e-3, 0, geo.motor_z], [x_prop + 0.5e-3, 0, geo.motor_z], r_prop, n=32), (-0.18, 0, 0), "#b8c4a0")
-    # The spar: a tube from each station to the next, of the inner station's diameter, on both halves, at
-    # spar_x_over_c of the local chord (the trailing edge is straight, at x = the root chord)
+    # The spar: a tube from each station to the next, of the inner station's diameter, on both halves, along
+    # the spar's straight line (spar_x_over_c of every chord)
     stations = onp.asarray(geo.wing_stations(params), dtype=float)
     diameters = onp.asarray(params["spar_diameters"], dtype=float)
-    root = params["wing_root_chord"]
 
     def on_spar(eta):
-        chord = root * geo.wing_chord_fraction(eta, params["wing_taper"], params["wing_rounding"])
-        return onp.array(geo.wing_point(params, eta, root - chord + geo.spar_x_over_c * chord), dtype=float)
+        return onp.array(geo.wing_point(params, eta, geo.spar_x(params)), dtype=float)
 
     for side in (1, -1):
         for k in range(len(stations) - 1):
