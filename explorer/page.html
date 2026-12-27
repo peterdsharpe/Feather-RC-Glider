@@ -66,7 +66,11 @@ thead th.pick:hover { text-decoration: underline; }
 .good { color: var(--ink); } .bad { color: var(--b); font-weight: 600; }
 table.wide { font-size: 14px; }
 table.wide tbody th { min-width: 15em; }
+/* The quantity column stays in view while the designs scroll past it */
+table.wide tr:not(.group) > th:first-child, table.modes tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: inset -1px 0 0 var(--rule); }
+@media (max-width: 600px) { table.wide tbody th { min-width: 9em; } }
 table.wide thead th { white-space: normal; }
+table.modes { min-width: 0; } table.modes thead th { white-space: normal; } table.modes tbody th { white-space: nowrap; }
 tr.group th { padding-top: 14px; color: var(--ink2); font-weight: 650; border-bottom-color: var(--rule); }
 
 figure { margin: 18px 0; }

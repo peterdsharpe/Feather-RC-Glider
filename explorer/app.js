@@ -3,29 +3,53 @@
 'use strict';
 (function () {
   const F = window.FEATHER || { order: [], designs: {}, trades: null, built: '' };
-  // Designs that duplicate another (option_built_up_folding is design_2026), left out of the selector and the comparisons
-  const HIDDEN = new Set(['option_built_up_folding']);
-  F.order = (F.order || []).filter(n => !HIDDEN.has(n) && F.designs[n]);
+  F.order = (F.order || []).filter(n => F.designs[n]);
   const G = 9.81; // [m/s^2], as feather.hardware.g
   const SPAR_STRENGTH = 1.37e9; // [Pa] flexural strength of the spar's carbon, feather.hardware.spar_flexural_strength
   const LAUNCH = [30, 60, 100]; // [m], feather.analysis.mission.launch_heights
   const SPEED_RATIOS = [0.9, 1.4, 2.0]; // Of the envelope, over the min-sink speed: feather.design.Settings.speed_ratios
   const STATIC_MARGIN_MIN = 0.08; // feather.design.Settings.static_margin_min
-  const SHORT = {
-    design_2026: '2026 design',
-    option_built_up_folding: 'Built-up, folding',
-    option_foam_core_folding: 'EPS core, folding',
-    option_xps_core_folding: 'XPS core, folding',
-    option_cast_foam_folding: 'Cast foam, folding',
-    option_built_up_rigid: 'Built-up, rigid',
-    option_foam_core_rigid: 'EPS core, rigid',
-    option_xps_core_rigid: 'XPS core, rigid',
-    option_cast_foam_rigid: 'Cast foam, rigid',
-    design_2023: '2023 design',
+  const CLIMB_RATE_MIN = 1.5; // [m/s], feather.design.Settings.climb_rate_min
+  const TURN_SIDESLIP_MAX = 10; // [deg], feather.design.Settings.turn_sideslip_max
+  const RUDDERVATOR_TRAVEL = 25; // [deg] each way, feather.hardware.ruddervator_travel
+  const RHO = 1.225; // [kg/m^3], asb.Atmosphere() at sea level, as the analyses fly
+  const BINDS = 1e-6; // A constraint's multiplier above this binds
+  // A design's name on the page: its label (make_explorer.py's), else its file name
+  const long = n => { const l = F.designs[n] && F.designs[n].label; return l || n; };
+  // Short names: "Built-up 300 m" for option_<construction>_ascent_<h>, else the label up to its first comma or colon
+  const ASCENT = /^option_(.+)_ascent_(\d+)$/;
+  const CONSTRUCTION = { built_up: 'Built-up', foam_core: 'EPS core', xps_core: 'XPS core', cast_foam: 'Cast foam' };
+  const constructionName = (c, n) => CONSTRUCTION[c] || long(n).split(/[,:]/)[0].replace(/^Hot-wire /, '').replace(/ wing$/, '') || c.replace(/_/g, ' ');
+  const short = n => {
+    const m = n.match(ASCENT);
+    return m ? `${constructionName(m[1], n)} ${m[2]} m` : long(n).split(/[,:]/)[0];
   };
-  // A design's name on the page: its label, or for a design make_explorer.py has no label for, the short one
-  const long = n => { const l = F.designs[n] && F.designs[n].label; return l && l !== n ? l : SHORT[n] || n; };
-  const short = n => SHORT[n] || long(n).split(/[,:]/)[0];
+  // Designs with identical params are one design saved under several names: SAME[n] lists them, in order
+  const sorted = v => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : Array.isArray(v) ? v.map(sorted) : v);
+  const SAME = {};
+  {
+    const groups = {};
+    for (const n of F.order) {
+      const key = F.designs[n].params ? JSON.stringify(sorted(F.designs[n].params)) : `name:${n}`;
+      (groups[key] = groups[key] || []).push(n);
+    }
+    for (const g of Object.values(groups)) for (const n of g) SAME[n] = g;
+  }
+  // The name of a design and its duplicates: "Built-up 200/300/400 m (= 2026)"
+  function groupName(n) {
+    const g = SAME[n] || [n];
+    if (g.length < 2) return short(n);
+    const asc = {}, other = [];
+    for (const m of g) {
+      const x = m.match(ASCENT);
+      if (x) (asc[x[1]] = asc[x[1]] || { n: m, h: [] }).h.push(+x[2]); else other.push(short(m).replace(/ design$/, ''));
+    }
+    const parts = Object.entries(asc).map(([c, a]) => `${constructionName(c, a.n)} ${a.h.sort((p, q) => p - q).join('/')} m`);
+    if (!parts.length) return other.join(' = ');
+    return parts.join(' = ') + (other.length ? ` (= ${other.join(', ')})` : '');
+  }
+  // Each design once, in order; a group of duplicates stands as the selected design when it holds it
+  const unique = () => F.order.filter(n => SAME[n][0] === n).map(n => (SAME[n].includes(current) ? current : n));
   let current = F.order[0];
   let shownTab = null;
   const rendered = {}; // tab id -> the state it was drawn for
@@ -215,7 +239,7 @@
   const mark = (x, y, color, name, o) => Object.assign({ x: [x], y: [y], type: 'scatter', mode: 'markers', name, marker: { color, size: 9, line: { color: theme().bg, width: 1.5 } } }, o || {});
 
   // In a comparison, the selected design in the accent color and the others in gray, drawn under it
-  function compareOrder() { return [...F.order.filter(n => n !== current), current].filter(n => F.designs[n]); }
+  function compareOrder() { return [...unique().filter(n => n !== current), current].filter(n => F.designs[n]); }
   function compareStyle(n, t) {
     const focus = n === current;
     return { color: focus ? t.a : t.ctx, width: focus ? 2.6 : 1.3, opacity: focus ? 1 : 0.75, focus };
@@ -260,6 +284,12 @@
     const ld6 = good.length ? { V: [fine.V[good[0]], fine.V[good[good.length - 1]]], atStall: good[0] === 0, atEnd: good[good.length - 1] === N - 1 } : null;
     return { smin, b5: band(0.05), b10: band(0.10), ld6 };
   }
+  // Labels of the optimizer's numbers that the page's analyses also give
+  const climbOptLabel = p => `the optimizer's climb (${ok(p.multiplier_climb_rate) && p.multiplier_climb_rate > BINDS ? 'at' : 'its'} ${CLIMB_RATE_MIN} m/s floor)`;
+  const turnLabel = p => {
+    const b = Math.abs(p.turn_sideslip);
+    return `the optimizer's turn model${ok(b) ? `, sideslip ${f(b, 1)}°${b >= TURN_SIDESLIP_MAX - 0.05 ? ` at its ${TURN_SIDESLIP_MAX}° bound` : ` (its bound ${TURN_SIDESLIP_MAX}°)`}` : ''}`;
+  };
   const rangeText = (r, n = 2) => (r ? `${r.atStall ? '≤' : ''}${f(r.V[0], n)}–${f(r.V[1], n)}${r.atEnd ? '+' : ''}` : '—');
 
   // The key numbers of a design, from its analyses where they ran and from the optimizer's results otherwise
@@ -277,18 +307,26 @@
       AR: get(d, 'geometry', 'wing_aspect_ratio') ?? p.wing_aspect_ratio,
       sink: ms.sink_rate ?? p.sink_rate,
       sinkSpeed: ms.speed ?? p.speed,
+      sinkSource: ok(ms.sink_rate) ? 'this page\'s analysis' : 'the optimizer\'s',
+      sinkOpt: p.sink_rate, // At the optimizer's design point
+      sinkOptSpeed: p.speed,
+      // The page's min sink and the optimizer's differ by more than 5%
+      sinkDiffers: ok(ms.sink_rate) && ok(p.sink_rate) && Math.abs(ms.sink_rate / p.sink_rate - 1) > 0.05,
       CL: ms.CL ?? p.CL,
       LD: bg.LD,
       LDspeed: bg.speed,
-      climb: fast ? fast.climb_rate : p.climb_rate,
-      climbSpeed: fast ? fast.airspeed : p.climb_speed,
+      climb: fast ? fast.climb_rate : null, // The fastest, full throttle: this page's analysis
+      climbSpeed: fast ? fast.airspeed : null,
+      climbOpt: p.climb_rate, // The optimizer's climb, which its floor holds up
+      climbOptSpeed: p.climb_speed,
       flight: cheap ? cheap.flight_time.map(x => (ok(x) ? x / 60 : null)) : null,
       ascent: p.total_ascent, // [m] climbed per charge in still air, in the newer designs' results
       heights: cheap ? cheap.heights : LAUNCH,
       stall: get(polar, 'stall', 'speed'),
       thermal: get(d, 'circling', 'midday', 'best', 'climb_rate'),
       thermalEarly: get(d, 'circling', 'early_morning', 'best', 'climb_rate'),
-      sm: get(d, 'stability', 'neutral_points', 'AeroBuildup', 'static_margin') ?? p.static_margin,
+      sm: get(d, 'stability', 'neutral_points', 'AeroBuildup', 'static_margin'),
+      smOpt: p.static_margin,
       xnp: get(d, 'stability', 'neutral_points', 'AeroBuildup', 'x_np') ?? p.x_np,
       xcg: get(d, 'mass', 'cg', 0) ?? p.x_cg,
     };
@@ -328,10 +366,38 @@
   }
   const dipShapes = (bands, t) => bands.map(b => ({ type: 'rect', x0: b[0], x1: b[1], y0: 0, y1: 1, yref: 'domain', fillcolor: rgba(t.b, 0.18), line: { width: 0 }, layer: 'below' }));
   const dipLabels = (bands, t) => bands.map((b, k) => label((b[0] + b[1]) / 2, 0, 'lift dip', t.b, { yref: 'domain', yanchor: 'bottom', xanchor: 'center', xshift: 0, yshift: 2 + 14 * (k % 2) }));
+  // An elevator axis [deg] clipped to the ruddervators' travel, with the travel marked where it shows
+  function travelAxis(panel, r, t) {
+    if (!r) return;
+    const T = RUDDERVATOR_TRAVEL, lo = Math.max(r[0], -T - 2), hi = Math.min(r[1], T + 2);
+    panel.y = { range: [lo, hi] };
+    for (const v of [-T, T]) {
+      if (v < lo || v > hi) continue;
+      panel.shapes = (panel.shapes || []).concat([hline(v, t.ctx, 'dash')]);
+      panel.ann = (panel.ann || []).concat([label(1, v, `ruddervator travel ${v > 0 ? '+' : '−'}${T}°`, t.ink2, { xref: 'domain', xanchor: 'right', yanchor: v > 0 ? 'top' : 'bottom', xshift: -2 })]);
+    }
+  }
   // A speed range to draw the elevator over: the slow end of the curve to 3 times the min-sink speed
   function lcSpeedRange(curves, msSpeed) {
     const lo = minOf(curves.map(lc => lc.speed)), hi = maxOf(curves.map(lc => lc.speed));
     return [0.95 * lo, Math.min(hi * 1.02, ok(msSpeed) ? 3 * msSpeed : hi)];
+  }
+
+  // Where a circling polar's trimmed glides start and end over its sweep of bank angles, and why they stop
+  function circlingEndText(c, who) {
+    if (!c) return '';
+    const m = c.midday, b = m.bank_angle;
+    const idx = b.map((_, k) => k).filter(k => ok(m.sink_rate[k]));
+    if (!idx.length) return `${who} trim found no steady turn at any bank.`;
+    const throw_ = k => Math.abs(m.elevator[k] || 0) + Math.abs(m.rudder[k] || 0); // Of one ruddervator: elevator plus rudder
+    const why = k => (throw_(k) >= 0.95 * RUDDERVATOR_TRAVEL
+      ? `where the ruddervators reach their ±${RUDDERVATOR_TRAVEL}° travel (elevator plus rudder ${f(throw_(k), 1)}°)`
+      : `with elevator plus rudder at ${f(throw_(k), 1)}° of the ruddervators' ±${RUDDERVATOR_TRAVEL}°: the trim solver found no steady turn past it, which may be the solver's limit, not the airplane's`);
+    const lo = idx[0], hi = idx[idx.length - 1];
+    let text = `${who} curves run from ${f(b[lo], 0)}° to ${f(b[hi], 0)}° bank.`;
+    if (hi < b.length - 1) text += ` They end at ${f(b[hi], 0)}°, ${why(hi)}.`;
+    if (lo > 0) text += ` Below ${f(b[lo], 0)}° no turn trimmed either.`;
+    return text;
   }
 
   ///// Tabs
@@ -348,9 +414,9 @@
         ${card('Span', f(k.span, 2), 'm')}
         ${card('Wing area', f(k.area, 3), 'm²')}
         ${card('Aspect ratio', f(k.AR, 1), '')}
-        ${card('Minimum sink', f(k.sink, 3), 'm/s', `at ${f(k.sinkSpeed, 2)} m/s, C<sub>L</sub> ${f(k.CL, 2)}`)}
+        ${card('Minimum sink', f(k.sink, 3), 'm/s', `${k.sinkSource}: at ${f(k.sinkSpeed, 2)} m/s, C<sub>L</sub> ${f(k.CL, 2)}${k.sinkSource !== 'the optimizer\'s' ? `. <span class="${k.sinkDiffers ? 'bad' : ''}">The optimizer's: ${f(k.sinkOpt, 3)} m/s at ${f(k.sinkOptSpeed, 2)} m/s${k.sinkDiffers ? ', more than 5% off' : ''}</span>` : ''}`)}
         ${card('Best glide ratio', f(k.LD, 1), '', ok(k.LDspeed) ? `L/D at ${f(k.LDspeed, 2)} m/s` : '')}
-        ${card('Climb rate', f(k.climb, 2), 'm/s', `full throttle, at ${f(k.climbSpeed, 2)} m/s`)}
+        ${card('Fastest climb', f(k.climb, 2), 'm/s', `this page's analysis: full throttle, at ${f(k.climbSpeed, 2)} m/s. ${climbOptLabel(p).replace(/^t/, 'T')}: ${f(k.climbOpt, 2)} m/s`)}
         ${ok(k.ascent) ? card('Height climbed per charge', f(k.ascent, 0), 'm', 'in still air, on the motor (the optimizer\'s)') : ''}
         ${card('Flight time per charge', flight ? f(flight[1], 0) : '—', 'min', flight ? `climbs to ${k.heights[1]} m on the cheapest climb, glides down in still air; ${k.heights[0]} m: ${f(flight[0], 0)} min, ${k.heights[2]} m: ${f(flight[2], 0)} min` : 'the mission analysis is not available')}
       </div>`);
@@ -363,31 +429,32 @@
     });
     const props = [
       ['Mass, all up', f(1e3 * k.mass, 1), 'g'],
-      ['Minimum sink rate', f(k.sink, 3), 'm/s'],
+      [`Minimum sink rate (${k.sinkSource})`, f(k.sink, 3), 'm/s'],
       ['… at airspeed', f(k.sinkSpeed, 2), 'm/s'],
       ['… at C<sub>L</sub>', f(k.CL, 3), '–'],
       ['… at angle of attack', f(get(d, 'polar', 'min_sink', 'alpha') ?? p.alpha, 2), 'deg'],
       ['… with elevator', f(get(d, 'polar', 'min_sink', 'elevator') ?? p.elevator, 2), 'deg'],
       ['… wing Reynolds number', (r => (ok(r) ? `${f(r / 1e3, 1)}k` : '—'))(get(d, 'polar', 'min_sink', 'reynolds') ?? p.reynolds), '–'],
-      ['Minimum sink rate, as the optimizer found it', f(p.sink_rate, 3), 'm/s'],
+      ['Minimum sink rate (the optimizer\'s, at its design point)', `${k.sinkDiffers ? '<span class="bad" title="more than 5% from this page\'s">≠</span> ' : ''}${f(p.sink_rate, 3)}`, 'm/s'],
       ['… at airspeed', f(p.speed, 2), 'm/s'],
       ['Best glide ratio L/D', f(k.LD, 1), '–'],
       ['… at airspeed', f(k.LDspeed, 2), 'm/s'],
       ['Stall speed (trimmed)', f(k.stall, 2), 'm/s'],
-      ['Static margin (AeroBuildup)', pct(k.sm), '% MAC'],
-      ['… as the optimizer found it', pct(p.static_margin), '% MAC'],
-      ['Neutral point x<sub>np</sub>', f(k.xnp, 4), 'm'],
+      ['Static margin (this page\'s analysis, AeroBuildup)', pct(k.sm), '% MAC'],
+      ['… the optimizer\'s', pct(p.static_margin), '% MAC'],
+      [`Neutral point x<sub>np</sub> (${ok(get(d, 'stability', 'neutral_points', 'AeroBuildup', 'x_np')) ? 'this page\'s analysis' : 'the optimizer\'s'})`, f(k.xnp, 4), 'm'],
       ['CG x<sub>cg</sub>', f(k.xcg, 4), 'm'],
       ['C<sub>nβ</sub>', f(p.Cnb, 4), '1/rad'],
       ['C<sub>lβ</sub>', f(p.Clb, 4), '1/rad'],
       ['Spiral parameter', f(p.spiral_parameter, 2), '–'],
       ['Horizontal tail volume', f(p.horizontal_tail_volume, 3), '–'],
       ['Vertical tail volume', f(p.vertical_tail_volume, 4), '–'],
-      ['Turn at 25° bank: sink rate', f(p.turn_sink_rate, 3), 'm/s'],
+      [`Turn at 25° bank (${turnLabel(p)}): sink rate`, f(p.turn_sink_rate, 3), 'm/s'],
       ['… radius', f(p.turn_radius, 2), 'm'],
       ['Best climb in a midday thermal', f(k.thermal, 2), 'm/s'],
       ['… in an early-morning thermal', f(k.thermalEarly, 2), 'm/s'],
-      ['Climb rate, full throttle', f(k.climb, 2), 'm/s'],
+      ['Fastest climb, full throttle (this page\'s analysis)', f(k.climb, 2), 'm/s'],
+      [climbOptLabel(p).replace(/^t/, 'T'), f(k.climbOpt, 2), 'm/s'],
       ...(ok(k.ascent) ? [['Height climbed per charge (optimizer)', f(k.ascent, 0), 'm']] : []),
       ['Dive speed V<sub>D</sub>', f(p.dive_speed, 1), 'm/s'],
       ['NeuralFoil confidence at min sink', f(p.confidence, 2), '–'],
@@ -400,7 +467,7 @@
       <div><h2>Mass breakdown</h2>${mass ? table(['Part', { text: 'Mass [g]', cls: 'num' }, { text: 'Share [%]', cls: 'num' }], massRows, 'narrow') : na(d, 'mass', 'The mass breakdown')}</div>
     </div>`);
     block(el, `<div class="grid2">
-      <div><h2>Flight dynamics</h2>${modesTable(d)}<p class="meta">Rigid-body modes at the minimum-sink trim (AeroBuildup's stability derivatives). Time to half or double: ln 2 / |Re λ|.</p></div>
+      <div><h2>Flight dynamics</h2>${modesTable(d)}${modesNote(d)}</div>
       <div><h2>Construction and control</h2><div class="text">${construction(d)}</div></div>
     </div>`);
   };
@@ -413,15 +480,34 @@
       const re = get(m, 'eigenvalue', 'real'), im = get(m, 'eigenvalue', 'imag');
       const half = ok(m.time_constant) ? m.time_constant * Math.LN2 : null;
       const twice = ok(m.time_to_double) ? m.time_to_double : null;
-      return row([names[m.mode] || esc(m.mode), `${sig(re, 3)} ${im < 0 ? '−' : '+'} ${sig(Math.abs(im), 3)}i`, f(m.damping_ratio, 3), ok(m.frequency) && m.frequency > 0 ? f(m.frequency, 3) : '—', half != null ? sig(half, 3) : twice != null ? `<span class="bad">(${sig(twice, 3)})</span>` : '—']);
+      return row([names[m.mode] || esc(m.mode), Math.abs(im) > 1e-9 ? `${sig(re, 3)} ± ${sig(Math.abs(im), 3)}i` : sig(re, 3), f(m.damping_ratio, 3), ok(m.frequency) && m.frequency > 0 ? f(m.frequency, 3) : '—', half != null ? sig(half, 3) : twice != null ? `<span class="bad">(${sig(twice, 3)})</span>` : '—']);
     });
-    return table(['Mode', { text: 'Eigenvalue λ [1/s]', cls: 'num' }, { text: 'Damping ratio', cls: 'num' }, { text: 'Frequency [Hz]', cls: 'num' }, { text: 'Time to half (or double) [s]', cls: 'num' }], rows);
+    return table(['Mode', { text: 'Eigenvalue λ [1/s]', cls: 'num' }, { text: 'Damping ratio', cls: 'num' }, { text: 'Frequency [Hz]', cls: 'num' }, { text: 'Time to half (or double) [s]', cls: 'num' }], rows, 'modes');
+  }
+  // What the modes table needs said: the overdamped modes, and why the phugoid is slow
+  function modesNote(d) {
+    const modes = get(d, 'stability', 'modes');
+    if (!modes) return '';
+    const out = ['Rigid-body modes at the minimum-sink trim (AeroBuildup\'s stability derivatives); a pair of complex roots shows as λ = Re ± Im·i. Time to half (or, in parentheses, to double): ln 2 / |Re λ|.'];
+    const over = modes.filter(m => ['phugoid', 'short_period', 'dutch_roll'].includes(m.mode) && !(Math.abs(get(m, 'eigenvalue', 'imag')) > 1e-9));
+    if (over.length) out.push(`${over.map(m => ({ phugoid: 'The phugoid', short_period: 'The short period', dutch_roll: 'The Dutch roll' })[m.mode]).join(' and ')} ${over.length > 1 ? 'are' : 'is'} overdamped: two real roots, of which the table shows the slower.`);
+    const ph = modes.find(m => m.mode === 'phugoid');
+    const im = ph && Math.abs(get(ph, 'eigenvalue', 'imag'));
+    const m = get(d, 'mass', 'total') ?? get(d, 'performance', 'mass'), S = get(d, 'geometry', 'wing_area'), c = get(d, 'geometry', 'wing_mac');
+    const V = get(d, 'polar', 'min_sink', 'speed') ?? get(d, 'performance', 'speed');
+    if (im > 1e-9 && ok(m) && ok(S) && ok(c) && ok(V)) {
+      const T = 2 * Math.PI / im, TL = Math.PI * Math.SQRT2 * V / G, mu = 2 * m / (RHO * S * c);
+      out.push(`<b>The phugoid is slow:</b> its period, ${f(T, 2)} s, is ${f(T / TL, 1)} times Lanchester's π√2·V/g = ${f(TL, 2)} s at V = ${f(V, 2)} m/s. Lanchester's period holds for a heavy airplane; this one is light for its wing: its relative density μ = 2m/(ρ S c̄) is ${f(mu, 1)}, where full-size airplanes run 20–100. At so low a μ the pitch damping couples into the phugoid and lengthens it. Not a bug: for the 2026 design (3.64 s against 1.22 s) it was checked against AeroSandbox's linearized matrix.`);
+    }
+    return `<p class="meta">${out.join(' ')}</p>`;
   }
 
   function construction(d) {
     const P = d.params || {}, p = d.performance || {}, g = d.geometry || {};
     const mm = x => f(1e3 * x, 1);
     const spar = (P.spar_diameters || []).filter(x => x > 0);
+    const ws = g.wing || [];
+    const taper = ws.length > 1 ? ws[ws.length - 1].chord / ws[0].chord : null;
     const wing = {
       built_up: `<b>Wing:</b> built up: balsa ribs (1/16 in, 2 in apart), leading and trailing edges, and a D-tube of ${mm(P.dtube_thickness)} mm balsa sheet from the spar round the nose, covered with Polyspan.`,
       foam_core: `<b>Wing:</b> a core of ${f(P.foam_density, 0)} kg/m³ EPS cut with a hot wire on printed templates, covered with tissue, with a balsa trailing-edge strip.`,
@@ -430,7 +516,7 @@
     }[P.wing_construction] || `<b>Wing:</b> ${esc(P.wing_construction || 'unknown construction')}.`;
     const parts = [
       wing,
-      `Its planform: ${f(p.span ?? P.span, 2)} m span, ${f(1e3 * P.wing_root_chord, 0)} mm root chord, taper ${f(P.wing_taper, 2)}, ${f(P.wing_dihedral, 1)}° dihedral; one optimized airfoil, ${pct(p.airfoil_max_thickness)}% thick with ${pct(p.airfoil_max_camber)}% camber.`,
+      `Its planform: ${f(p.span ?? P.span, 2)} m span, ${f(1e3 * P.wing_root_chord, 0)} mm root chord, ${ok(taper) ? `${f(1e3 * ws[ws.length - 1].chord, 0)} mm at the tip (tip/root chord ratio ${f(taper, 2)})` : ''}, ${f(P.wing_dihedral, 1)}° dihedral; one optimized airfoil, ${pct(p.airfoil_max_thickness)}% thick with ${pct(p.airfoil_max_camber)}% camber.`,
       spar.length ? `<b>Spar:</b> pultruded carbon tubes stepped down from ${mm(spar[0])} mm at the root to ${mm(spar[spar.length - 1])} mm, ending at ${f(100 * (g.spar_end ?? NaN), 0)}% of the half-span.` : '',
       `<b>Tail:</b> a V-tail of ${f(P.vtail_dihedral, 1)}° dihedral and aspect ratio ${f(P.vtail_aspect_ratio, 1)}, ${P.vtail_skin ? `sandwich panels of a ${mm(P.vtail_sheet_thickness)} mm ${esc(P.vtail_core || 'balsa')} core under ${esc(P.vtail_skin)} skins at ±45°` : `flat-plate panels of ${mm(P.vtail_sheet_thickness)} mm balsa sheet`}; on a carbon-tube boom from the nose to the tail, ${f(p.boom_length, 3)} m long.`,
       `<b>Propulsion:</b> the EX1103 6000 kV motor on a 1S ${f((P.battery_capacity || 540) / 3.6, 0)} mAh LiPo${P.battery_capacity ? ' (its capacity sized by the optimizer)' : ' (the pack on hand)'}, ${P.folding_propeller ? 'with a folding propeller (HyperFlight’s 5.5 × 3.3 in blades in a 25.5 mm spinner, on a hub on the motor’s shaft), which folds back along the pod in the glide' : 'with a rigid GWS EP-5030 5 × 3 in propeller, which stops or windmills in the glide and adds about a fifth of the drag at minimum sink'}.`,
@@ -453,29 +539,39 @@
   // 2. Compare: every design's key numbers and polars
   TABS.compare = el => {
     const t = theme();
-    const names = F.order.filter(n => F.designs[n]);
+    const names = unique();
     const K = Object.fromEntries(names.map(n => [n, keys(F.designs[n])]));
     const R = Object.fromEntries(names.map(n => {
       try { return [n, F.designs[n].polar ? robustness(F.designs[n].polar) : null]; } catch (e) { console.warn(e); return [n, null]; }
     }));
-    const head = ['Quantity', { text: 'Unit', cls: 'unit' }, ...names.map(n => ({ text: esc(short(n)), cls: `num pick${n === current ? ' focus' : ''}" data-design="${esc(n)}` }))];
+    const head = ['Quantity', { text: 'Unit', cls: 'unit' }, ...names.map(n => ({ text: esc(groupName(n)), cls: `num pick${n === current ? ' focus' : ''}" data-design="${esc(n)}` }))];
     const qrow = (q, unit, fn) => `<tr><th>${q}</th><td class="unit">${unit}</td>${names.map(n => `<td class="num${n === current ? ' focus' : ''}">${(() => { try { return fn(K[n], R[n], F.designs[n]); } catch (e) { return '—'; } })()}</td>`).join('')}</tr>`;
     const group = (text) => `<tr class="group"><th colspan="${names.length + 2}">${text}</th></tr>`;
+    const flag = '<span class="bad" title="this page\'s and the optimizer\'s differ by more than 5%">≠</span> ';
+    const pageSink = (k, d) => ok(get(d, 'polar', 'min_sink', 'sink_rate'));
+    const massDiffers = names.some(n => ok(get(F.designs[n], 'mass', 'total')) && ok(get(F.designs[n], 'performance', 'mass')) && Math.abs(F.designs[n].mass.total / F.designs[n].performance.mass - 1) > 1e-3);
+    const wingMass = d => { const ps = get(d, 'mass', 'parts'); return ps ? ps.filter(q => /^wing/.test(q.name)).reduce((s, q) => s + q.mass, 0) : null; };
     const rows = [
-      qrow('Mass', 'g', k => f(1e3 * k.mass, 1)),
+      qrow(massDiffers ? 'Mass (this page\'s mass model)' : 'Mass', 'g', k => f(1e3 * k.mass, 1)),
+      ...(massDiffers ? [qrow('… the optimizer\'s', 'g', (k, r, d) => f(1e3 * get(d, 'performance', 'mass'), 1))] : []),
+      qrow('Wing structure (every part of the wing, spar included)', 'g', (k, r, d) => f(1e3 * wingMass(d), 1)),
       qrow('Span', 'm', k => f(k.span, 2)),
       qrow('Wing area', 'm²', k => f(k.area, 3)),
       qrow('Aspect ratio', '–', k => f(k.AR, 1)),
-      qrow('Minimum sink rate', 'm/s', k => f(k.sink, 3)),
-      qrow('… at airspeed', 'm/s', k => f(k.sinkSpeed, 2)),
+      qrow('Minimum sink rate (this page\'s analysis)', 'm/s', (k, r, d) => (pageSink(k, d) ? `${k.sinkDiffers ? flag : ''}${f(k.sink, 3)}` : '—')),
+      qrow('… at airspeed', 'm/s', (k, r, d) => (pageSink(k, d) ? f(k.sinkSpeed, 2) : '—')),
+      qrow('Minimum sink rate (the optimizer\'s, at its design point)', 'm/s', k => `${k.sinkDiffers ? flag : ''}${f(k.sinkOpt, 3)}`),
+      qrow('… at airspeed', 'm/s', k => f(k.sinkOptSpeed, 2)),
       qrow('Best L/D', '–', k => f(k.LD, 1)),
       qrow('Stall speed', 'm/s', k => f(k.stall, 2)),
-      qrow('Climb rate, full throttle', 'm/s', k => f(k.climb, 2)),
+      qrow('Fastest climb, full throttle (this page\'s analysis)', 'm/s', k => f(k.climb, 2)),
+      qrow(`The optimizer's climb (its floor: ${CLIMB_RATE_MIN} m/s)`, 'm/s', k => f(k.climbOpt, 2)),
       qrow(`Flight time per charge, ${LAUNCH[1]} m climbs`, 'min', k => (k.flight ? f(k.flight[1], 0) : '—')),
-      ...(names.some(n => ok(K[n].ascent)) ? [qrow('Height climbed per charge', 'm', k => f(k.ascent, 0))] : []),
+      ...(names.some(n => ok(K[n].ascent)) ? [qrow('Height climbed per charge (the optimizer\'s)', 'm', k => f(k.ascent, 0))] : []),
       qrow('Best climb, midday thermal', 'm/s', k => f(k.thermal, 2)),
       qrow('Best climb, early-morning thermal', 'm/s', k => f(k.thermalEarly, 2)),
-      qrow('Static margin', '% MAC', k => pct(k.sm)),
+      qrow('Static margin (this page\'s analysis, AeroBuildup)', '% MAC', k => pct(k.sm)),
+      qrow('… the optimizer\'s', '% MAC', k => pct(k.smOpt)),
       group('Robustness, from the speed polar (≤: reaches the stall end of the polar; +: its fast end)'),
       qrow('Speeds within 5% of min sink', 'm/s', (k, r) => rangeText(r && r.b5)),
       qrow('… C<sub>L</sub> range', '–', (k, r) => (r ? `${f(r.b5.CL[0], 2)}–${f(r.b5.CL[1], 2)}` : '—')),
@@ -486,7 +582,7 @@
       qrow('Speeds with L/D ≥ 6', 'm/s', (k, r) => rangeText(r && r.ld6, 1)),
       qrow('… width', 'm/s', (k, r) => (r && r.ld6 ? f(r.ld6.V[1] - r.ld6.V[0], 1) : '—')),
     ];
-    const tdiv = block(el, `<h2>Key numbers</h2><p class="meta">Click a design's name to select it. The ranges are interpolated linearly along each design's speed polar, which runs from 1.02 times the trimmed stall speed to 3 times the minimum-sink speed.</p><div class="scroll"><table class="wide"><thead><tr>${head.map(h => (typeof h === 'string' ? `<th>${h}</th>` : `<th class="${h.cls}">${h.text}</th>`)).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
+    const tdiv = block(el, `<h2>Key numbers</h2><p class="meta">Click a design's name to select it. A design saved under several names (the same parameters) has one column. Where a number has two sources, the row says which: this page's analyses, run on the saved design, or the optimizer's own model at its design point; ${flag}marks a design whose two minimum sink rates differ by more than 5%. The ranges are interpolated linearly along each design's speed polar, which runs from 1.02 times the trimmed stall speed to 3 times the minimum-sink speed.</p><div class="scroll"><table class="wide"><thead><tr>${head.map(h => (typeof h === 'string' ? `<th>${h}</th>` : `<th class="${h.cls}">${h.text}</th>`)).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
     tdiv.querySelectorAll('th[data-design]').forEach(th => (th.onclick = () => select(th.dataset.design)));
 
     block(el, '<h2>Speed polars</h2>', div => {
@@ -498,10 +594,10 @@
         const traces = [], labels = [];
         for (const n of order) {
           const pol = F.designs[n].polar, st = compareStyle(n, t);
-          traces.push(line(pol.speed, pol[pn.key], st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
+          traces.push(line(pol.speed, pol[pn.key], st.color, { name: groupName(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
           const ys = pol[pn.key].filter(ok);
-          labels.push({ xs: pol.speed, ys: pol[pn.key], text: short(n), color: st.color, bold: st.focus });
-          if (pn.key === 'sink_rate' && pol.min_sink) traces.push(mark(pol.min_sink.speed, pol.min_sink.sink_rate, st.color, `${short(n)}: min sink`, { marker: { color: st.color, size: st.focus ? 9 : 6, line: { color: t.bg, width: 1 } } }));
+          labels.push({ xs: pol.speed, ys: pol[pn.key], text: groupName(n), color: st.color, bold: st.focus });
+          if (pn.key === 'sink_rate' && pol.min_sink) traces.push(mark(pol.min_sink.speed, pol.min_sink.sink_rate, st.color, `${groupName(n)}: min sink`, { marker: { color: st.color, size: st.focus ? 9 : 6, line: { color: t.bg, width: 1 } } }));
         }
         const all = order.map(n => F.designs[n].polar[pn.key]);
         const mins = order.map(n => get(F.designs[n].polar, 'min_sink', 'sink_rate')).filter(ok);
@@ -519,8 +615,8 @@
         const traces = [], labels = [];
         for (const n of order) {
           const lc = F.designs[n].lift_curve, st = compareStyle(n, t);
-          traces.push(line(lc[xk], lc[yk], st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
-          labels.push({ xs: lc[xk], ys: lc[yk], text: short(n), color: st.color, bold: st.focus });
+          traces.push(line(lc[xk], lc[yk], st.color, { name: groupName(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
+          labels.push({ xs: lc[xk], ys: lc[yk], text: groupName(n), color: st.color, bold: st.focus });
         }
         return { title, traces, labels };
       };
@@ -534,10 +630,10 @@
         p2.shapes = dipShapes(sb, t); p2.ann = dipLabels(sb, t);
       }
       p2.x = { range: lcSpeedRange(order.map(n => F.designs[n].lift_curve), maxOf(order.map(n => get(F.designs[n].polar, 'min_sink', 'speed')))) };
-      p2.y = { range: range(p2.traces.map(tr => tr.y.map((v, k) => (tr.x[k] <= p2.x.range[1] ? v : null))), 0.05) };
+      travelAxis(p2, range(p2.traces.map(tr => tr.y.map((v, k) => (tr.x[k] <= p2.x.range[1] ? v : null))), 0.05), t);
       chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 220 : 270 });
-      const missing = F.order.filter(n => !F.designs[n].lift_curve);
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides on the undeformed wing. The shaded bands mark where the selected design's C<sub>L</sub> falls as α rises, below its highest C<sub>L</sub>: a flat spot in its elevator–speed relation.${missing.length ? ` Not available for: ${missing.map(n => esc(short(n))).join(', ')}.` : ''}</p>`);
+      const missing = unique().filter(n => !F.designs[n].lift_curve);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides on the undeformed wing. The shaded bands mark where the selected design's C<sub>L</sub> falls as α rises, below its highest C<sub>L</sub>: a flat spot in its elevator–speed relation.${missing.length ? ` Not available for: ${missing.map(n => esc(groupName(n))).join(', ')}.` : ''}</p>`);
     });
 
     block(el, '<h2>Planforms</h2>', div => {
@@ -549,11 +645,11 @@
         // The right half only, so that each outline reads; the V-tail behind
         for (const secs of [g.wing, g.vtail]) {
           const pts = outline(secs, 1, 0, false);
-          traces.push(line(pts.map(q => q[0]), pts.map(q => q[1]), st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.focus ? 2.2 : 1.1 }, hoverinfo: 'name', fill: st.focus ? 'toself' : 'none', fillcolor: rgba(t.a, 0.1) }));
+          traces.push(line(pts.map(q => q[0]), pts.map(q => q[1]), st.color, { name: groupName(n), opacity: st.opacity, line: { color: st.color, width: st.focus ? 2.2 : 1.1 }, hoverinfo: 'name', fill: st.focus ? 'toself' : 'none', fillcolor: rgba(t.a, 0.1) }));
           for (const q of pts) { xmin = Math.min(xmin, q[1]); xmax = Math.max(xmax, q[1]); ymax = Math.max(ymax, q[0]); }
         }
         const tip = g.wing[g.wing.length - 1];
-        labels.push({ xs: [tip.te[1]], ys: [tip.te[0]], text: short(n), color: st.focus ? t.a : t.ink2, bold: st.focus });
+        labels.push({ xs: [tip.te[1]], ys: [tip.te[0]], text: groupName(n), color: st.focus ? t.a : t.ink2, bold: st.focus });
       }
       const plot = plotDiv(div);
       const w = plot.clientWidth || 800, ml = narrow() ? 46 : 58, mr = narrow() ? 60 : 110;
@@ -570,9 +666,9 @@
         for (const n of order) {
           const c = F.designs[n].circling, st = compareStyle(n, t);
           const y = get_(c);
-          traces.push(line(c.midday.bank_angle, y, st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
+          traces.push(line(c.midday.bank_angle, y, st.color, { name: groupName(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
           const ys = y.filter(ok);
-          labels.push({ xs: c.midday.bank_angle, ys: y, text: short(n), color: st.color, bold: st.focus });
+          labels.push({ xs: c.midday.bank_angle, ys: y, text: groupName(n), color: st.color, bold: st.focus });
         }
         return { title, traces, labels, y: { range: range(traces.map(tr => tr.y), 0.05) } };
       };
@@ -583,7 +679,7 @@
         mk('Climb rate, early-morning thermal [m/s]', c => c.early_morning.climb_rate),
       ];
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 190 : 220 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Steady banked glides at the lift coefficient of minimum sink, trimmed by the ruddervators, circling about the center of an Allen thermal 30 m up (midday: w* = 1 m/s, z<sub>i</sub> = 500 m; early morning: w* = 0.5 m/s, z<sub>i</sub> = 100 m). Each curve ends at the steepest bank the airplane can hold in a steady turn; past it, it cannot hold the bank.${F.order.some(n => !F.designs[n].circling) ? ` Not available for: ${F.order.filter(n => !F.designs[n].circling).map(n => esc(short(n))).join(', ')}.` : ''}</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Steady banked glides at the lift coefficient of minimum sink, trimmed by the ruddervators, circling about the center of an Allen thermal 30 m up (midday: w* = 1 m/s, z<sub>i</sub> = 500 m; early morning: w* = 0.5 m/s, z<sub>i</sub> = 100 m). Each curve spans the banks at which the trim found a steady turn, over a sweep of bank angles; it ends at the ruddervators' travel or where the trim solver fails. ${circlingEndText(F.designs[current].circling, 'The selected design\'s')}${unique().some(n => !F.designs[n].circling) ? ` Not available for: ${unique().filter(n => !F.designs[n].circling).map(n => esc(groupName(n))).join(', ')}.` : ''}</p>`);
     });
   };
 
@@ -868,6 +964,7 @@
         ann: [...dipLabels(sBands, t), ...marks.filter(m => ok(m[1].speed) && ok(m[1].elevator)).map(([n, q, c]) => label(q.speed, q.elevator, n, c, { yanchor: 'bottom', yshift: 8, xanchor: 'center', xshift: 0 }))],
         free: true, xtitle: 'Airspeed [m/s]', x: { range: lcSpeedRange([lc], get(pol, 'min_sink', 'speed')) },
       };
+      travelAxis(p2, range(lc.elevator.map((v, k) => (lc.speed[k] <= p2.x.range[1] ? v : null)), 0.05), t);
       chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 190 : 230 });
       const stallA = get(pol, 'stall', 'alpha');
       const dipText = bands.length
@@ -893,8 +990,11 @@
           shapes: [hline(0, t.ctx, 'solid')],
         },
       ];
+      // Room above the best points for their labels, below the panel's title
+      const cr = range([c.midday.climb_rate, c.early_morning.climb_rate], 0.08);
+      if (cr) panels[2].y = { range: [cr[0], cr[1] + 0.3 * (cr[1] - cr[0])] };
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 160 : 190 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides at the lift coefficient of minimum sink, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. The curves end at the steepest bank the airplane can hold in a steady turn; past it, it cannot hold the bank.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides at the lift coefficient of minimum sink, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} The optimizer's own 25° turn (Overview) is another model: its sideslip held within ${TURN_SIDESLIP_MAX}°, here ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
     });
 
     block(el, '<h2>Airfoil polars</h2>', div => {
@@ -923,7 +1023,7 @@
       const vt = af.vtail;
       one(`V-tail section C<sub>l</sub> [–], Re ${f(vt.Re / 1e3, 1)}k`, 'Angle of attack [deg]', [alpha], [vt.CL], ['tail'], false);
       one('V-tail section C<sub>d</sub> [–]', 'Section lift coefficient C<sub>l</sub> [–]', [vt.CL], [vt.CD], ['tail'], false);
-      div.insertAdjacentHTML('beforeend', `<p class="meta">NeuralFoil ("medium") at the Reynolds number of the mean chord at minimum sink. AeroBuildup assumes n<sub>crit</sub> = 9; 5 and 7 stand for a more turbulent sky. The tail's Reynolds number is scaled by its chord.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Section polars from NeuralFoil (model "medium", as AeroBuildup uses it), each at one Reynolds number: the wing's at Re = ${f(af.Re / 1e3, 1)}k, that of its mean aerodynamic chord at the optimizer's minimum-sink speed (${f(get(d, 'performance', 'speed'), 2)} m/s); the V-tail's at Re = ${f(vt.Re / 1e3, 1)}k, the wing's scaled by the ratio of their mean chords. AeroBuildup assumes n<sub>crit</sub> = 9; 5 and 7 stand for a more turbulent sky.</p>`);
     });
 
     block(el, '<h2>Spanwise loads</h2>', div => {
@@ -961,7 +1061,7 @@
     const t = theme();
     const p = d.performance || {}, st = d.stability, k = keys(d);
     block(el, `<h2>Static stability</h2><div class="cards">
-      ${card('Static margin', pct(k.sm), '% MAC', `AeroBuildup at min sink. The optimizer found ${pct(p.static_margin)}% (its bound: at least ${pct(STATIC_MARGIN_MIN, 0)}%), and ${pct(p.static_margin_dive)}% at the dive speed`)}
+      ${card('Static margin', pct(k.sm), '% MAC', `this page's analysis (AeroBuildup at min sink). The optimizer's: ${pct(p.static_margin)}% (its bound: at least ${pct(STATIC_MARGIN_MIN, 0)}%), and ${pct(p.static_margin_dive)}% at the dive speed`)}
       ${card('Neutral point', f(1e3 * k.xnp, 1), 'mm', `CG at ${f(1e3 * k.xcg, 1)} mm, from the wing's root leading edge`)}
       ${card('Tail volumes', `${f(p.horizontal_tail_volume, 3)}, ${f(p.vertical_tail_volume, 4)}`, '', 'horizontal, vertical')}
       ${card('Spiral parameter', f(p.spiral_parameter, 2), '', `C<sub>nβ</sub> ${f(p.Cnb, 3)}, C<sub>lβ</sub> ${f(p.Clb, 3)} [1/rad]; roll control V<sub>v</sub>B ${f(p.roll_control, 3)}`)}
@@ -980,7 +1080,7 @@
       ann.push(label(np.x_cg, 1, 'CG', t.b, { yref: 'domain', yanchor: 'top', xshift: 4 }));
       const xs = methods.map(m => np[m].x_np).concat([np.x_cg]);
       const lo = Math.min(...xs), hi = Math.max(...xs), span = Math.max(hi - lo, 0.2 * np.mac);
-      chart(plotDiv(div), { xtitle: 'x [m]', panels: [{ title: '', traces, ann, shapes, y: { range: [-0.7, methods.length - 0.3], showticklabels: false, ticks: '', showgrid: false, zeroline: false } }], height: 90 + 34 * methods.length, mt: 10, x: { range: [lo - 0.15 * span, hi + 0.6 * span] } });
+      chart(plotDiv(div), { xtitle: 'Neutral point and CG, x from the wing root\'s leading edge [m]', panels: [{ title: '', traces, ann, shapes, y: { range: [-0.7, methods.length - 0.3], showticklabels: false, ticks: '', showgrid: false, zeroline: false } }], height: 90 + 34 * methods.length, mt: 10, x: { range: [lo - 0.15 * span, hi + 0.6 * span] } });
       const rows = methods.map(m => row([names[m] || m, f(np[m].x_np, 4), pct(np[m].static_margin), f(np[m].CLa, 2), f(np[m].Cma, 3), f(get(np[m], 'wing', 'CLa'), 2), f(get(np[m], 'tail', 'CLa'), 3), f(np[m].tail_efficiency, 2)]));
       div.insertAdjacentHTML('beforeend', table(['Method', { text: 'x<sub>np</sub> [m]', cls: 'num' }, { text: 'Static margin [%]', cls: 'num' }, { text: 'C<sub>Lα</sub> [1/rad]', cls: 'num' }, { text: 'C<sub>mα</sub> [1/rad]', cls: 'num' }, { text: 'Wing C<sub>Lα</sub>', cls: 'num' }, { text: 'Tail C<sub>Lα</sub>', cls: 'num' }, { text: 'Tail efficiency', cls: 'num' }], rows) +
         `<p class="meta">Secants over ±1° at the minimum-sink trim, moments about the CG (x<sub>cg</sub> ${f(np.x_cg, 4)} m, MAC ${f(np.mac, 4)} m). Tail efficiency: the tail's lift slope in the airplane over its slope alone. The vortex lattice has no fuselage.</p>`);
@@ -999,7 +1099,7 @@
       div.insertAdjacentHTML('beforeend', `<p class="meta">The CG moved as by ballast of no mass, from 15% of the MAC ahead of the design's CG to 10% behind it, gliding at the design's minimum-sink speed (AeroBuildup).</p>`);
     });
     block(el, '<h2>Dynamic modes</h2>', div => {
-      div.insertAdjacentHTML('beforeend', modesTable(d));
+      div.insertAdjacentHTML('beforeend', modesTable(d) + modesNote(d));
       const modes = st && st.modes;
       if (!modes) return;
       const names = { phugoid: 'phugoid', short_period: 'short period', roll_subsidence: 'roll', dutch_roll: 'Dutch roll', spiral: 'spiral' };
@@ -1031,7 +1131,7 @@
     const pick = cond => ({ i: thr.findIndex(x => Math.abs(x - cond.throttle) < 1e-9), j: V.findIndex(x => Math.abs(x - cond.airspeed) < 1e-9) });
     const marks = [['fastest', pw.fastest, t.b], ['cheapest', pw.cheapest, t.a]];
     block(el, `<h2>Climb</h2><div class="cards">
-      ${card('Fastest climb', f(pw.fastest.climb_rate, 2), 'm/s', `full throttle at ${f(pw.fastest.airspeed, 2)} m/s, ${f(pw.fastest.battery_current, 2)} A`)}
+      ${card('Fastest climb', f(pw.fastest.climb_rate, 2), 'm/s', `this page's analysis: full throttle at ${f(pw.fastest.airspeed, 2)} m/s, ${f(pw.fastest.battery_current, 2)} A. ${climbOptLabel(d.performance || {}).replace(/^t/, 'T')}: ${f(get(d, 'performance', 'climb_rate'), 2)} m/s`)}
       ${card('Cheapest climb', f(pw.cheapest.climb_rate, 2), 'm/s', `${f(100 * pw.cheapest.throttle, 0)}% throttle at ${f(pw.cheapest.airspeed, 2)} m/s: ${f(pw.cheapest.energy_per_height, 1)} J/m, against ${f(pw.fastest.energy_per_height, 1)} J/m for the fastest`)}
     </div>`, div => {
       const shade = k => rgba(t.a, 1 - 0.65 * k / Math.max(1, thr.length - 1));
@@ -1059,7 +1159,7 @@
       const mf = pw.mission_fastest, mc = pw.mission_cheapest;
       (mc.heights || LAUNCH).forEach((h, k) => rows.push(row([`${f(h, 0)} m`, f(mc.flight_time[k] / 60, 1), f(mc.climbs[k], 1), pct(mc.climbing_fraction[k]), f(mf.flight_time[k] / 60, 1), f(mf.climbs[k], 1), pct(mf.climbing_fraction[k])])));
       div.insertAdjacentHTML('beforeend', table(['Climb to', { text: 'Cheapest: flight time [min]', cls: 'num' }, { text: 'climbs', cls: 'num' }, { text: 'climbing [%]', cls: 'num' }, { text: 'Fastest: flight time [min]', cls: 'num' }, { text: 'climbs', cls: 'num' }, { text: 'climbing [%]', cls: 'num' }], rows) +
-        `<p class="meta">Climb on the motor, glide down in still air at the minimum sink rate (${f(get(d, 'performance', 'sink_rate'), 3)} m/s), and repeat until the usable charge is spent; the avionics draw their current in the glide too.</p>`);
+        `<p class="meta">Climb on the motor, glide down in still air at the minimum sink rate (the optimizer's, ${f(get(d, 'performance', 'sink_rate'), 3)} m/s), and repeat until the usable charge is spent; the avionics draw their current in the glide too.</p>`);
     });
     block(el, '<h2>Power budget</h2>', div => {
       const W = (get(d, 'mass', 'total') ?? get(d, 'performance', 'mass')) * G;
@@ -1193,31 +1293,52 @@
       .map(n => [n, n.match(/^option_(.+)_ascent_(\d+)$/)])
       .filter(([n, m]) => m && F.designs[n] && F.designs[n].performance);
     if (ascentRuns.length) {
-      block(el, '<h2>Height per charge against sink</h2><p>Each way to build the wing, optimized again for each floor on the height that one charge climbs in still air (climbs at full throttle, each followed by a glide at minimum sink, the avionics on throughout), with the battery sized by the optimizer. Pick a point\'s design in the selector above to see it in full.</p>', div => {
+      const groups = {};
+      for (const [n, m] of ascentRuns) (groups[m[1]] = groups[m[1]] || { n, pts: [] }).pts.push([+m[2], F.designs[n].performance]);
+      for (const g of Object.values(groups)) g.pts.sort((a, b) => a[0] - b[0]);
+      const binds = p => ok(p.multiplier_total_ascent) && p.multiplier_total_ascent > BINDS;
+      const hs = xs => xs.map(q => f(q[0], 0)).join(', ') + ' m';
+      // For each construction: at which floors the height per charge binds, and what sizes the battery where it does not
+      let sizedByClimb = false;
+      const bindText = Object.entries(groups).map(([c, g]) => {
+        const on = g.pts.filter(q => binds(q[1])), off = g.pts.filter(q => !binds(q[1]));
+        const climbs = xs => [...new Set(xs.map(q => f(q[1].total_ascent, 0)))].join(', ');
+        let text = `<b>${esc(constructionName(c, g.n))}:</b> `;
+        if (!off.length) text += `the floor binds at each of ${hs(on)}.`;
+        else {
+          text += on.length ? `the floor binds at ${hs(on)}; not at ${hs(off)}, where the optimum climbs ${climbs(off)} m anyway.` : `the floor binds at none of ${hs(off)}: the optimum climbs ${climbs(off)} m anyway.`;
+          if (off.some(q => ok(q[1].multiplier_climb_rate) && q[1].multiplier_climb_rate > 0)) { text += ' The climb-rate floor sizes its battery there.'; sizedByClimb = true; }
+        }
+        return `<li>${text}</li>`;
+      });
+      const climbNote = !sizedByClimb ? '' : (`<p>Where the floor on the height does not bind, the floor on the climb rate, ${CLIMB_RATE_MIN} m/s at full throttle, sizes the battery: a bigger cell sags less under load, so it holds the climb rate, and the height per charge comes with it.</p>`);
+      block(el, `<h2>Height per charge against sink</h2><p>Each way to build the wing, optimized again for each floor on the height that one charge climbs in still air (climbs at full throttle, each followed by a glide at minimum sink, the avionics on throughout), with the battery sized by the optimizer. Where a point sits above the dashed line, its design climbs more than its floor asks, and the floor does not bind:</p><ul>${bindText.join('')}</ul>${climbNote}<p class="meta">The optimizer's numbers throughout. Pick a point's design in the selector above to see it in full.</p>`, div => {
         const sel = ((F.designs[current] || {}).params || {}).wing_construction;
-        const groups = {};
-        for (const [n, m] of ascentRuns) (groups[m[1]] = groups[m[1]] || []).push([+m[2], F.designs[n].performance]);
-        const names = { built_up: 'built-up', foam_core: 'EPS core', xps_core: 'XPS core', cast_foam: 'cast foam' };
         const panel = (title, fn) => {
           const traces = [], labels = [];
-          for (const [c, pts] of Object.entries(groups)) {
-            pts.sort((a, b) => a[0] - b[0]);
-            const color = c === sel ? t.a : t.ctx, text = names[c] || c;
-            const xs = pts.map(q => q[0]), ys = pts.map(q => fn(q[1]));
+          for (const [c, g] of Object.entries(groups)) {
+            const color = c === sel ? t.a : t.ctx, text = constructionName(c, g.n);
+            const xs = g.pts.map(q => q[0]), ys = g.pts.map(q => fn(q[1]));
             traces.push(line(xs, ys, color, { mode: 'lines+markers', marker: { size: 7, color }, name: text, hovertemplate: `${text}: %{y:.4g}<extra></extra>` }));
-            labels.push({ xs, ys, text, color });
+            labels.push({ xs, ys, text, color, bold: c === sel });
           }
           return { title, traces, labels };
         };
-        chart(plotDiv(div), {
-          xtitle: 'Height climbed per charge, required [m]',
-          panels: [
-            panel('Minimum sink rate [m/s]', p => p.sink_rate),
-            panel('Battery capacity [mAh]', p => p.battery_capacity / 3.6),
-            panel('All-up mass [g]', p => 1e3 * p.mass),
-            panel('Span [m]', p => p.span),
-          ],
-        });
+        const floors = Object.values(groups).flatMap(g => g.pts.map(q => q[0]));
+        const top = panel('Height climbed per charge [m]', p => p.total_ascent);
+        if (floors.length) {
+          const lo = Math.min(...floors), hi = Math.max(...floors);
+          top.traces.unshift(line([lo, hi], [lo, hi], t.ctx, { line: { color: t.ctx, width: 1.2, dash: 'dash' }, hoverinfo: 'skip', name: 'the floor' }));
+          top.ann = [label(lo, lo, 'climbed = floor', t.ink2, { yanchor: 'top', yshift: -4, xshift: 4 })];
+        }
+        const panels = [
+          panel('Minimum sink rate [m/s]', p => p.sink_rate),
+          panel('Battery capacity [mAh]', p => p.battery_capacity / 3.6),
+          panel('All-up mass [g]', p => 1e3 * p.mass),
+          panel('Span [m]', p => p.span),
+        ];
+        if (Object.values(groups).some(g => g.pts.some(q => ok(q[1].total_ascent)))) panels.unshift(top);
+        chart(plotDiv(div), { xtitle: 'Height climbed per charge, required (the floor) [m]', panels });
       });
     }
     if (!tr) { el.insertAdjacentHTML('beforeend', '<div class="na">The trades are not available: designs/trades.json was not found.</div>'); return; }
@@ -1248,7 +1369,9 @@
       one('Span', p => p.span, 'm', 2);
       one('Mass', p => 1e3 * p.mass, 'g', 1);
     });
-    const q = (name, unit, fn, n = 2) => `<tr><th>${name}</th><td class="unit">${unit}</td>${names.map(k => `<td class="num">${(() => { try { return f(fn(tr[k]), n); } catch (e) { return '—'; } })()}</td>`).join('')}</tr>`;
+    const qs = (name, unit, fn) => `<tr><th>${name}</th><td class="unit">${unit}</td>${names.map(k => `<td class="num">${(() => { try { return fn(tr[k]); } catch (e) { return '—'; } })()}</td>`).join('')}</tr>`;
+    const q = (name, unit, fn, n = 2) => qs(name, unit, p => f(fn(p), n));
+    const ascents = names.map(k => tr[k].total_ascent).filter(ok);
     const rows = [
       q('Minimum sink rate', 'm/s', p => p.sink_rate, 4),
       q('… change from 2026', '%', p => 100 * (p.sink_rate / ref.sink_rate - 1), 1),
@@ -1260,11 +1383,20 @@
       q('L/D at min sink', '–', p => p.LD, 1),
       q('Climb rate, full throttle', 'm/s', p => p.climb_rate),
       ...(names.some(k => ok(tr[k].total_ascent)) ? [q('Height climbed per charge', 'm', p => p.total_ascent, 0)] : []),
+      q('Battery capacity', 'mAh', p => p.battery_capacity / 3.6, 0),
+      ...(names.some(k => tr[k].params) ? [
+        qs('V-tail core', '', p => esc((p.params || {}).vtail_core || '—')),
+        qs('V-tail skin', '', p => ((p.params || {}).vtail_skin ? esc(p.params.vtail_skin) : (p.params ? 'none' : '—'))),
+        q('V-tail dihedral', 'deg', p => p.params.vtail_dihedral, 1),
+      ] : []),
+      q('Horizontal tail volume', '–', p => p.horizontal_tail_volume, 3),
+      q('Vertical tail volume', '–', p => p.vertical_tail_volume, 4),
+      q('Boom twist at full rudder', 'deg', p => p.boom_twist, 2),
       q('Static margin', '% MAC', p => 100 * p.static_margin, 1),
-      q('Turn sink rate, 25° bank', 'm/s', p => p.turn_sink_rate, 3),
+      q('Turn sink rate, 25° bank (the optimizer\'s turn model)', 'm/s', p => p.turn_sink_rate, 3),
       q('Converged', '', p => p.converged, 0),
     ];
-    block(el, `<h2>The trades in numbers</h2><div class="scroll"><table><thead><tr><th>Quantity</th><th class="unit">Unit</th>${names.map(k => `<th class="num" title="${esc((tr[k] && tr[k].what) || what[k] || k)}">${esc(short2(k))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    block(el, `<h2>The trades in numbers</h2>${ascents.length > 1 && Math.max(...ascents) - Math.min(...ascents) > 1 ? `<p>They do not climb the same height per charge: from ${f(Math.min(...ascents), 0)} to ${f(Math.max(...ascents), 0)} m (the row \u201cHeight climbed per charge\u201d), so a trade's change in sink rate comes with a change in climb.</p>` : ''}<div class="scroll"><table class="wide"><thead><tr><th>Quantity</th><th class="unit">Unit</th>${names.map(k => `<th class="num" title="${esc((tr[k] && tr[k].what) || what[k] || k)}">${esc(short2(k))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
       <ul class="meta">${names.map(k => `<li><b>${esc(short2(k))}</b>: ${esc((tr[k] && tr[k].what) || what[k] || k)}</li>`).join('')}</ul>`);
   };
 
@@ -1281,7 +1413,7 @@
   const size = document.getElementById('size'), ref = F.designs.design_2026;
   if (size && ref) { const k = keys(ref); size.textContent = `${f(k.span, 1)} m, ${f(1e3 * k.mass, 0)} g`; }
   const built = document.getElementById('built');
-  if (built) built.textContent = `${F.order.length} designs · built ${F.built || '—'}`;
+  if (built) built.textContent = `${F.order.length} designs (${unique().length} distinct) · built ${F.built || '—'}`;
 
   function stateKey(id) {
     const dark = matchMedia('(prefers-color-scheme: dark)').matches;

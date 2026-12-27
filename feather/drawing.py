@@ -548,7 +548,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     ##### Tables and notes along the bottom
     rows = performance_rows(perf)
     w = max(len(k) for k, _ in rows) + 3 + max(len(v) for _, v in rows)
-    _table(sheet, (PAGE[0] - MARGIN - w * CHAR, PAGE[1] - MARGIN - 0.1), "Overall properties", rows)
+    _table(sheet, (PAGE[0] - MARGIN - w * CHAR, PAGE[1] - MARGIN - 0.1), "Overall properties (optimizer's model)", rows)
     y_tables = y_base - 0.6
     _table(sheet, (MARGIN, y_tables), "Mass breakdown", mass_rows(dsn))
     airfoil_x = 3.35
