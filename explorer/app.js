@@ -1231,7 +1231,7 @@
       for (const k of [2, 3]) panels[k].ann.push(label(1, 1, 'failure', t.b, { xref: 'domain', xanchor: 'right', yanchor: 'bottom' }));
       chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 140 : 160 });
       const n = s.load_factor || {};
-      div.insertAdjacentHTML('beforeend', `<p class="meta">The right half of the wing as a cantilever under the min-sink lift distribution (LiftingLine) times the load factor, less its own weight. Limit load factor ${f(n.n_limit, 2)} (stall at ${f(n.speed, 1)} m/s: ${f(n.n_stall, 2)}; 3 m/s gust: ${f(n.n_gust, 2)}), times 1.5 for the ultimate load. Spar strength: ${f(SPAR_STRENGTH / 1e9, 2)} GPa, the flexural minimum of pultruded carbon. Tip deflection at 1 g: ${f(1e3 * s.one_g.tip_deflection, 1)} mm.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">The right half of the wing as a cantilever under the min-sink lift distribution (LiftingLine) times the load factor, less its own weight. Limit load factor ${f(n.n_limit, 2)} (stall at ${f(n.speed, 1)} m/s: ${f(n.n_stall, 2)}; 3 m/s gust: ${f(n.n_gust, 2)}), times 1.5 for the ultimate load. Spar strength: ${f(SPAR_STRENGTH / 1e9, 2)} GPa, the flexural minimum of pultruded carbon. Tip deflection at 1 g: ${f(1e3 * s.one_g.tip_deflection, 1)} mm.${s.one_g.sheet_buckling_load_factor != null ? ` The D-tube’s sheet buckles at ${f(s.one_g.sheet_buckling_load_factor, 2)} g where the spar runs (as a curved panel, after Bruhn C9): whole at 1 g, where it stiffens the wing, and buckled at the ultimate load, where the spar carries the bending alone.` : ''}</p>`);
     });
     block(el, '<h2>Twist</h2>', div => {
       const stations = get(d, 'geometry', 'stations');
@@ -1268,7 +1268,7 @@
       if (b) {
         const fi = b.failure_indices || {};
         const fiRows = Object.entries(fi).map(([k, v]) => row([esc(k.replace(/_/g, ' ')), `<span class="${v < 1 ? 'good' : 'bad'}">${f(v, 3)}</span>`]));
-        html += `<h3 style="margin-top:20px">Tail boom, under full ruddervator throw at ${f(b.speed, 2)} m/s, times 1.5</h3>` + table(['Failure index (fails at 1)', { text: 'Value [–]', cls: 'num' }], fiRows, 'narrow') +
+        html += `<h3 style="margin-top:20px">Tail boom, under full ruddervator throw at ${f(b.speed, 2)} m/s</h3><p class="meta">Forces, moments, stresses and failure indices times 1.5; deflections and the twist at the load itself, as the optimizer holds the twist to 5° (a stiffness limit takes no factor of safety).</p>` + table(['Failure index (fails at 1)', { text: 'Value [–]', cls: 'num' }], fiRows, 'narrow') +
           table(['Load case', { text: 'Value', cls: 'num' }, { text: 'Unit', cls: 'unit' }], [
             row(['Elevator: tail lift', f(b.lift, 3), { text: 'N', cls: 'unit' }]),
             row(['… tail heave', f(1e3 * b.heave, 1), { text: 'mm', cls: 'unit' }]),

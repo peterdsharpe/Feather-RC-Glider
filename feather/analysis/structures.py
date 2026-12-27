@@ -159,8 +159,10 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
     """
     The tail boom under the largest tail loads: full ruddervator throw (`deflection` [deg], of about
     20 available) as elevator and as rudder, at `speed_ratio` times the min-sink speed and the trim
-    angle of attack there, times `margin`. Tail forces from AeroBuildup on the V-tail alone (no
-    downwash, which would lower them).
+    angle of attack there. Tail forces from AeroBuildup on the V-tail alone (no downwash, which would
+    lower them). The forces, moments, stresses and failure indices are times `margin`; the deflections
+    and the twist are at the loads themselves, as `feather.design`'s boom_twist requirement takes them (a
+    limit on stiffness takes no factor of safety).
 
     The boom is clamped at the trailing edge of the wing's root (the end of the wing mount), and tapers
     linearly from the nose to the tail (geometry.boom_diameters). Returns the elevator case ('lift' [N], 'heave'
@@ -219,18 +221,18 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
         alpha=alpha,
         arm=arm,
         lift=Fz,
-        heave=float(up.heave[-1]),
+        heave=float(up.heave[-1]) / margin,
         side_force=Fy,
-        sideways=float(side.heave[-1]),
+        sideways=float(side.heave[-1]) / margin,
         torque=torque,
-        twist=float(side.twist[-1]),
+        twist=float(side.twist[-1]) / margin,
         bending_moment=M_root,
         stress=float(tube.get_stresses(bending_moment=M_root)["axial"]),
         failure_indices={k: float(v) for k, v in failure.items()},
         x=x,
-        heave_line=up.heave,
-        sideways_line=side.heave,
-        twist_line=side.twist,
+        heave_line=up.heave / margin,
+        sideways_line=side.heave / margin,
+        twist_line=side.twist / margin,
     )
 
 
