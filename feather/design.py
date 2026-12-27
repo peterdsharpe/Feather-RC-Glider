@@ -195,14 +195,17 @@ class Settings:
     # airfoil tuned to the laminar bubble at one lift coefficient.)
     objective_speed_ratios: tuple = (1.0,)  # Over the design point's speed
     objective_weights: tuple = (1.0,)
+    # The objective mixes that still-air sink with the circling sink in the design turn, both trimmed (Peter,
+    # 2026-12-27): the turn's share. The turn flies at its own speed of least sink at `turn_bank_angle`.
+    objective_turn_weight: float = 0.5
 
     ### What makes it an airplane
     LD_min: float = 6.0  # At every speed in the envelope and in the turn
     speed_ratios: tuple = (0.9, 1.4, 2.0)  # Off-design speeds, over the minimum-sink speed
     trim_deflection_max: float = 10.0  # Of the ruddervators as elevators [deg], of about 20 available
-    # A thermalling turn, at the lift coefficient of minimum sink. In a morning thermal 30 m up, the 2023
-    # design climbs best at 22 degrees of bank. Beyond about 26 degrees, its ruddervators reach angles at
-    # which NeuralFoil separates the flow behind their hinges.
+    # A thermalling turn, at its own speed of least sink. In a morning thermal 30 m up, the 2023 design climbs
+    # best at 22 degrees of bank. Beyond about 26 degrees, its ruddervators reach angles at which NeuralFoil
+    # separates the flow behind their hinges.
     turn_bank_angle: float = 25.0  # [deg]
     turn_deflection_max: float = 15.0  # Of each ruddervator in the turn: elevator plus rudder [deg]
     turn_sideslip_max: float = 10.0  # [deg]
@@ -218,6 +221,9 @@ class Settings:
     stability_alpha_step: float = 1.0  # [deg]
     spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable
     dutch_roll_damping_min: float = 0.1
+    # The short period's damping: MIL-F-8785C, Level 1, category B (cruise and gentle manoeuvres), 0.3 to 2;
+    # an overdamped short period (two real roots, damping 1 in asb.get_modes) meets it
+    short_period_damping_min: float = 0.3
     roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
     # At the slowest speed of the envelope, whose lift coefficient is the highest, so B the smallest: at the design
     # point it let the optimizer fly the design point fast and the airplane slower than it held (0.126 at its
@@ -449,10 +455,13 @@ def _problem(
     weights = np.array(settings.objective_weights, dtype=float) / np.sum(settings.objective_weights)
     objective_sink_rate = sum(w * sink_at(r) for r, w in zip(settings.objective_speed_ratios, weights))
 
-    ### A thermalling turn, at the lift coefficient of minimum sink
+    ### A thermalling turn, at its own speed of least sink (the objective's circling part)
     load_factor = 1 / np.cosd(settings.turn_bank_angle)
+    turn_speed = opti.variable(
+        init_guess=g.get("turn_speed", g.get("speed", init_speed) * load_factor**0.5), lower_bound=1, upper_bound=20
+    )
     turn, turn_gamma, turn_twist = glide(
-        speed * load_factor**0.5,
+        turn_speed,
         g.get("turn_gamma", -5.0),
         g.get("turn_alpha", 3.0),
         load_factor=load_factor,
@@ -460,7 +469,8 @@ def _problem(
         controls=["Elevator", "Rudder"],
         bank_angle=settings.turn_bank_angle,
     )
-    turn_sink_rate = -speed * load_factor**0.5 * np.sind(turn_gamma)
+    turn_sink_rate = -turn_speed * np.sind(turn_gamma)
+    objective = (1 - settings.objective_turn_weight) * objective_sink_rate + settings.objective_turn_weight * turn_sink_rate
 
     ### The climb on the motor, at full throttle, at the best speed (feather.propulsion)
     climb_speed = opti.variable(init_guess=g.get("climb_speed", 5.5), lower_bound=1, upper_bound=20)
@@ -600,9 +610,9 @@ def _problem(
             0, (settings.tip_thickness_preferred - tip_thickness) / 1e-3, softness=0.1
         ) ** 2
     if free:
-        opti.minimize(objective_sink_rate * (1 + build_penalty))
-    else:  # Analysis: the glides, and the best climb, which shares no unknowns with them
-        opti.minimize(sink_rate - 1e-3 * climb_rate)
+        opti.minimize(objective * (1 + build_penalty))
+    else:  # Analysis: the glides, the turn at its own best speed and the best climb, which share no unknowns
+        opti.minimize(sink_rate + turn_sink_rate - 1e-3 * climb_rate)
 
     trims = [design_point, *envelope, turn, *polar]
     # The requirements, by name, so that their Lagrange multipliers can be reported: each is the rate at
@@ -634,6 +644,7 @@ def _problem(
             static_margin_dive=static_margin_dive >= 0,
             spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,
             dutch_roll=modes["dutch_roll"]["damping_ratio"] >= settings.dutch_roll_damping_min,
+            short_period=modes["short_period"]["damping_ratio"] >= settings.short_period_damping_min,
             roll_control=roll_control >= settings.roll_control_min,
             horizontal_tail_volume=horizontal_tail_volume >= settings.horizontal_tail_volume_min,
             turn_sideslip=np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
@@ -644,7 +655,8 @@ def _problem(
             >= settings.total_ascent_min * (climb_drain * sink_rate + hw.avionics_current * climb_rate),
             LD=np.array([lift_to_drag(trim) for trim in trims]) >= settings.LD_min,
             confidence=np.array([trim.aero["analysis_confidence"] for trim in trims]) >= settings.confidence_min,
-            trim_deflection=np.abs(np.array([t.deflections["Elevator"] for t in [design_point, *envelope]]))
+            # The glides, and the climb on the motor (the thrust line's moment and the slipstream trim it too)
+            trim_deflection=np.abs(np.array([t.deflections["Elevator"] for t in [design_point, *envelope, climb]]))
             <= settings.trim_deflection_max,
             # More up-elevator (negative) the slower it flies: stable, with the stick fixed, between the speeds
             trim_monotonic=np.array([faster - slower for slower, faster in zip(by_speed[:-1], by_speed[1:])]) >= 0,
@@ -692,6 +704,9 @@ def _problem(
         envelope_elevators=np.array([trim.deflections["Elevator"] for trim in envelope]),
         envelope_confidence=np.array([trim.aero["analysis_confidence"] for trim in envelope]),
         objective_sink_rate=objective_sink_rate,
+        objective=objective,
+        turn_speed=turn_speed,
+        short_period_damping=modes["short_period"]["damping_ratio"],
         polar_speeds=speed * np.array(extra_ratios) if extra_ratios else np.zeros(0),
         polar_sink_rates=np.array([-speed * r * np.sind(gm) for r, gm in zip(extra_ratios, polar_gammas)]) if extra_ratios else np.zeros(0),
         polar_gammas=np.array(polar_gammas) if extra_ratios else np.zeros(0),
@@ -699,7 +714,7 @@ def _problem(
         polar_elevators=np.array([t.deflections["Elevator"] for t in polar]) if extra_ratios else np.zeros(0),
         polar_twists=np.concatenate(polar_twists) if extra_ratios else np.zeros(0),
         turn_sink_rate=turn_sink_rate,
-        turn_radius=(speed**2 * load_factor) / (hw.g * np.tand(settings.turn_bank_angle)),
+        turn_radius=turn_speed**2 / (hw.g * np.tand(settings.turn_bank_angle)),
         turn_LD=lift_to_drag(turn),
         turn_elevator=turn.deflections["Elevator"],
         turn_rudder=turn.deflections["Rudder"],
