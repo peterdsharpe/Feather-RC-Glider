@@ -46,12 +46,12 @@ def _design(params):
     return params if isinstance(params, dsn_module.Design) else dsn_module.make_design(params)
 
 
-def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma) -> asb.Trim:
+def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma, init_alpha=3.0) -> asb.Trim:
     """An `asb.Trim` in `opti`, at one airspeed, of `design` with its wing as it deforms there: the angle of
     attack is an unknown of its own, from which the twist follows, and equals the trim's."""
     wing_structure = structure.wing(design.params)
     weight = mass_props.mass * hw.g
-    alpha = opti.variable(init_guess=3.0, lower_bound=-20, upper_bound=30)
+    alpha = opti.variable(init_guess=init_alpha, lower_bound=-20, upper_bound=30)
     load_factor = 1 / np.cosd(bank_angle)
     twist = dsn_module.elastic_twist(design, wing_structure, speed, alpha, load_factor, weight=weight)
     trim = asb.Trim(
@@ -68,12 +68,21 @@ def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma)
     return trim
 
 
-def _solve_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
-    """One glide, at one airspeed, as a small `asb.Opti` problem."""
+def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict = None) -> dict:
+    """One glide, at one airspeed, as a small `asb.Opti` problem, started from `guess` (a result of this
+    function, of a glide nearby) if given."""
     n = 1
     opti = asb.Opti()
-    gamma = opti.variable(init_guess=-4.0, lower_bound=-45, upper_bound=0)
-    trim = _flexible_trim(opti, design, speeds, mass_props, controls, bank_angle, gamma)
+    gamma = opti.variable(init_guess=guess["gamma"] if guess else -4.0, lower_bound=-45, upper_bound=0)
+    trim = _flexible_trim(
+        opti, design, speeds, mass_props, controls, bank_angle, gamma, init_alpha=guess["alpha"] if guess else 3.0
+    )
+    if guess:  # The trim's own unknowns too
+        opti.set_initial(trim.op_point.alpha, guess["alpha"])
+        if len(controls) >= 2:
+            opti.set_initial(trim.op_point.beta, guess.get("sideslip", 0.0))
+        for control in controls:
+            opti.set_initial(trim.deflections[control], guess.get(control, 0.0))
     drag_area = dsn_module.parasite_drag_area(design.params)
     opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
     sol = opti.solve(verbose=False, max_iter=500)
@@ -175,7 +184,7 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
     )
 
 
-def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=None, one_by_one=False) -> dict:
+def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=None, one_by_one=False, guess=None) -> dict:
     """
     Trims `design` (a `feather.design.Design`) in unpowered glides at the airspeeds `speeds` [m/s],
     banked by `bank_angle` [deg] (scalars or arrays), trimmed by `controls`, with the CG and the
@@ -187,7 +196,9 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
     fails, or with `one_by_one`, each glide is solved alone as a small `asb.Opti` problem with the
     thrust constrained to zero, as in `feather.design`: slower (about 2 s each), but robust where
     `asb.Trim`'s Levenberg-Marquardt steps stall, as in banked glides near a jump in the
-    ruddervators' effectiveness.
+    ruddervators' effectiveness. Those start in turn from the last that trimmed (the first from
+    `guess`, a dict of gamma, alpha, sideslip and each control's deflection [deg], if given), so give
+    the conditions in an order in which each is near the one before, as bank angles in order.
 
     Returns a dict of arrays: speed [m/s], gamma [deg], sink_rate [m/s], LD, CL, alpha [deg],
     sideslip [deg], the deflection of each control [deg], and confidence (NeuralFoil's).
@@ -213,11 +224,11 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
     results = []
     for i in range(n):
         try:
-            results.append(
-                _solve_glides(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i))
-            )
+            result = _solve_glides(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i), guess)
         except RuntimeError:
-            results.append(None)
+            result = None
+        results.append(result)
+        guess = result or guess
     found = [r for r in results if r is not None]
     if not found:
         raise RuntimeError("Found no trimmed glide at any of the given conditions")
@@ -436,7 +447,12 @@ def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dic
         min_sink = optimum(design, "min_sink")
     speeds = min_sink["speed"] / np.cosd(bank_angles) ** 0.5
     glides = glide(
-        design, speeds, controls=("Elevator", "Rudder"), bank_angle=bank_angles, one_by_one=True
+        design,
+        speeds,
+        controls=("Elevator", "Rudder"),
+        bank_angle=bank_angles,
+        one_by_one=True,
+        guess=dict(gamma=min_sink["gamma"], alpha=min_sink["alpha"], Elevator=min_sink["elevator"]),
     )
     circle = dict(
         bank_angle=bank_angles,
