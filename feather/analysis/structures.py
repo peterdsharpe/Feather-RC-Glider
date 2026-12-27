@@ -98,7 +98,9 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
     Returns arrays along the span 'y' (distance from the root along the surface) [m]: 'shear' [N],
     'bending_moment' [Nm], 'heave' [m], 'spar_stress' and 'wing_stress' (in the wing's own structure,
     where it shares the moment) [Pa], 'wing_strength' [Pa], and scalars 'tip_deflection' [m],
-    'spar_stress_max', 'wing_stress_ratio_max' (stress over strength) and 'spar_end' [m].
+    'spar_stress_max', 'wing_stress_ratio_max' (stress over strength), 'spar_end' [m] and, for the
+    built-up wing, 'sheet_buckling_load_factor': the least load factor at which the D-tube's sheet
+    buckles where the spar runs, intact and sharing the moment with it by EI, as at 1 g (else None).
     """
     params = dsn.params
     ws = structure.wing(params)
@@ -128,6 +130,11 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
     shares = at(ws["shares"]) > 0.5
     wing_stress = np.where(shares, M * ws["E"] * at(ws["z_max"]) / sharing, 0)
     strength = at(ws["strength"])
+    intact = M * ws["E"] * at(ws["z_max"]) / at(ws["EI"])
+    inner = (y <= spar_end) & (intact > 0)
+    sheet_buckling = None
+    if params["wing_construction"] == "built_up" and inner.any():
+        sheet_buckling = float(np.min(load_factor * strength[inner] / intact[inner]))
     return dict(
         y=y,
         shear=beam.shear,
@@ -141,6 +148,7 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
         spar_stress_max=float(np.max(spar_stress)),
         wing_stress_ratio_max=float(np.max((wing_stress / strength)[y < 0.999 * half_span])),
         spar_end=spar_end,
+        sheet_buckling_load_factor=sheet_buckling,
     )
 
 

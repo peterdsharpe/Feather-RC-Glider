@@ -92,6 +92,8 @@ def airfoil_section(airfoil, x_spar: float = geo.spar_x_over_c, n_points: int = 
       solid section's centroid, c^3; times a sheet's thickness, its second moment) and
       'cell_x_centroid' (c). As a closed cell of sheet of thickness t and shear modulus G, its
       torsional stiffness is Bredt and Batho's, GJ = 4 area^2 G t / perimeter;
+    - 'nose_radius': the upper surface's radius of curvature between the leading edge and `x_spar`, from
+      its sag at mid-panel, as of a circular arc (c);
     - 'depth': the thickness at `x_spar` (c).
     """
     x = np.cosspace(0, 1, n_points)
@@ -120,6 +122,7 @@ def airfoil_section(airfoil, x_spar: float = geo.spar_x_over_c, n_points: int = 
     zl = (cl[1:] + cl[:-1]) / 2 - z_c
     web = cu[-1] - cl[-1]
     arc = np.sum(dsu + dsl)
+    sag = airfoil.upper_coordinates(np.array([x_spar / 2]))[0, 1] - (cu[0] + cu[-1]) / 2
     return dict(
         area=area,
         x_centroid=x_centroid,
@@ -133,6 +136,7 @@ def airfoil_section(airfoil, x_spar: float = geo.spar_x_over_c, n_points: int = 
         cell_perimeter=arc + web,
         cell_I=np.sum(zu**2 * dsu + zl**2 * dsl) + ((cu[-1] - z_c) ** 3 - (cl[-1] - z_c) ** 3) / 3,
         cell_x_centroid=(np.sum((xc[1:] + xc[:-1]) / 2 * (dsu + dsl)) + x_spar * web) / (arc + web),
+        nose_radius=x_spar**2 / (8 * np.fmax(sag, 1e-4)),
         depth=web,
     )
 
@@ -158,16 +162,25 @@ def spar_tube(outer_diameter):
     )
 
 
-def sheet_buckling_stress(thickness, width):
+def sheet_buckling_stress(thickness, width, radius=np.inf):
     """
-    The stress [Pa] at which a long, flat panel of balsa sheet, its grain along the load and its long
-    edges simply supported `width` apart, buckles: sigma = pi^2 t^2 / (6 b^2) (sqrt(E_L E_T) + 2 G_LT),
-    the orthotropic plate's (Timoshenko and Gere, "Theory of Elastic Stability", Sec. 9.11, with the
-    Poisson terms left out). E_T / E_L = 0.015, the Wood Handbook's ratio for balsa (from memory: its
-    Table 5-1 could not be fetched).
+    The stress [Pa] at which a long panel of balsa sheet, its grain along the load, its long edges
+    simply supported `width` apart and curved to `radius` across them, buckles. As Bruhn ("Analysis and
+    Design of Flight Vehicle Structures", C9) estimates a curved panel: the flat panel's stress plus 0.3
+    times the classical cylinder's, which allows for imperfections:
+
+    - the flat, orthotropic plate's: pi^2 t^2 / (6 b^2) (sqrt(E_L E_T) + 2 G_LT) (Timoshenko and Gere,
+      "Theory of Elastic Stability", Sec. 9.11, with the Poisson terms left out);
+    - the orthotropic cylinder's: (t / R) sqrt(E_L E_T / 3).
+
+    E_T / E_L = 0.015, the Wood Handbook's ratio for balsa (from memory: its Table 5-1 could not be
+    fetched). On a D-tube's nose (b^2 / (R t) of 15 to 55) the curvature raises the stress 2 to 4 times:
+    flat, the 2026 design's D-tube would buckle at 0.36 g, though the wing's 1 g stiffness counts it.
     """
     E_L = hw.balsa_youngs_modulus
-    return np.pi**2 * thickness**2 / (6 * width**2) * ((E_L * 0.015 * E_L) ** 0.5 + 2 * hw.balsa_shear_modulus)
+    E_T = 0.015 * E_L
+    flat = np.pi**2 * thickness**2 / (6 * width**2) * ((E_L * E_T) ** 0.5 + 2 * hw.balsa_shear_modulus)
+    return flat + 0.3 * thickness / radius * (E_L * E_T / 3) ** 0.5
 
 
 def wing(params: dict) -> dict:
@@ -181,7 +194,7 @@ def wing(params: dict) -> dict:
       trailing edge). The foam and the spar share the bending moment in proportion to their EI.
     - "built_up": a nose cell of balsa sheet, params["dtube_thickness"] thick, closed by a web at the
       spar (the D-tube), with balsa ribs and strips, under Polyspan. Where the wing is deep, its sheet
-      buckles between the leading edge and the spar at a small fraction of the ultimate load, so there
+      buckles between the leading edge and the spar below the ultimate load (2026: 1.6 g at the root), so there
       the spar alone carries the ultimate bending moment, though the D-tube stiffens the wing at 1 g;
       beyond the spar, the D-tube carries it, up to its buckling stress (`sheet_buckling_stress`).
 
@@ -234,7 +247,7 @@ def wing(params: dict) -> dict:
     elif construction == "built_up":
         t = params["dtube_thickness"]
         E = hw.balsa_youngs_modulus
-        strength = sheet_buckling_stress(t, geo.spar_x_over_c * chord)
+        strength = sheet_buckling_stress(t, geo.spar_x_over_c * chord, s["nose_radius"] * chord)
         EI_own = E * t * s["cell_I"] * chord**3
         shares = 1 - has_spar
         GJ_own = 4 * (s["cell_area"] * chord**2) ** 2 * hw.balsa_shear_modulus * t / (s["cell_perimeter"] * chord)
