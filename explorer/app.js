@@ -178,11 +178,14 @@
       for (const a of p.ann || []) annotations.push(Object.assign({ xref: xr, yref: yr }, a, a.xref === 'domain' ? { xref: xr + ' domain' } : {}, a.yref === 'domain' ? { yref: yr + ' domain' } : {}));
       for (const s of p.shapes || []) shapes.push(Object.assign({}, s, { xref: s.xref === 'domain' ? xr + ' domain' : xr, yref: s.yref === 'domain' ? yr + ' domain' : yr }));
       if (p.labels && p.labels.length) {
+        // On a log axis, ranges and annotations are in decades
         const logY = p.y && p.y.type === 'log';
-        const yRange = (p.y && p.y.range) || range(p.traces.map(tr => tr.y));
+        const tf = logY ? (v => (ok(v) && v > 0 ? Math.log10(v) : null)) : (v => v);
+        const yRange = (p.y && p.y.range) || range(p.traces.map(tr => (tr.y || []).map(tf)));
         if (!(p.y && p.y.range)) layout['yaxis' + i].range = yRange;
         const xRange = (spec.x && spec.x.range) || (p.x && p.x.range) || xAll;
-        if (!logY) annotations.push(...endLabels(p.labels, xRange, yRange, plotW, hpx, mr, xr, yr));
+        const items = p.labels.map(it => Object.assign({}, it, { ys: it.ys.map(tf) }));
+        annotations.push(...endLabels(items, xRange, yRange, plotW, hpx, mr, xr, yr));
       }
     });
     layout.annotations = annotations;
@@ -906,8 +909,7 @@
         if (i >= 0 && j >= 0) eh.traces.push(mark(cond.airspeed, cond.energy_per_height, col, name, { marker: { size: 11, color: col, symbol: 'diamond' } }));
       }
       pc.shapes = [hline(0, t.ctx, 'solid')];
-      eh.y = { type: 'log' };
-      eh.labels = [];
+      eh.y = { type: 'log', tickvals: [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000], range: [Math.log10(0.8 * minOf(eh.traces.map(tr => tr.y))), Math.log10(Math.min(1.2 * maxOf(eh.traces.map(tr => tr.y)), 30 * minOf(eh.traces.map(tr => tr.y))))] };
       chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panels: [pc, cur, eh], panelPx: narrow() ? 180 : 210, mr: narrow() ? 56 : 70 });
       div.insertAdjacentHTML('beforeend', '<p class="meta">Steady straight climbs at each throttle (ESC duty) and airspeed, trimmed by the elevator; gaps where it cannot trim. Fastest: the best climb rate at full throttle. Cheapest: the least battery energy per metre gained, which the missions fly. The energy axis is logarithmic.</p>');
     });
@@ -1060,14 +1062,13 @@
         grid.appendChild(box);
         const vals = order.map(k => fn(tr[k]));
         const r = fn(ref);
-        const bar = { type: 'bar', orientation: 'h', x: vals, y: order.map(short2), marker: { color: order.map(k => (k === '2026' ? t.ctx : t.a)) }, text: order.map((k, i) => (k === '2026' ? `${f(vals[i], n)} ${unit}` : `${f(vals[i], n)} (${vals[i] >= r ? '+' : ''}${f(100 * (vals[i] / r - 1), 1)}%)`)), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink, size: 12 }, hovertemplate: `%{y}: %{x:.4g} ${unit}<extra></extra>` };
+        const bar = { type: 'bar', orientation: 'h', x: vals, y: order.map(short2), marker: { color: order.map(k => (k === '2026' ? t.ctx : t.a)) }, text: order.map((k, i) => (k === '2026' ? `${f(vals[i], n)} ${unit}` : `${f(vals[i], n)} (${vals[i] >= r ? '+' : '−'}${f(Math.abs(100 * (vals[i] / r - 1)), 1)}%)`)), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink, size: 12 }, hovertemplate: `%{y}: %{x:.4g} ${unit}<extra></extra>` };
         const plot = plotDiv(box);
         Plotly.react(plot, [bar], base(t, {
-          height: 70 + 40 * order.length, margin: { l: narrow() ? 110 : 130, r: 20, t: 28, b: 44 }, bargap: 0.35,
+          height: 60 + 40 * order.length, margin: { l: narrow() ? 110 : 130, r: 20, t: 12, b: 44 }, bargap: 0.35,
           xaxis: axis(t, `${title} [${unit}]`, { range: [0, 1.4 * maxOf(vals)] }),
           yaxis: axis(t, null, { automargin: true, ticks: '', showline: false }),
           shapes: [{ type: 'line', x0: r, x1: r, y0: 0, y1: 1, yref: 'paper', line: { color: t.ctx, dash: 'dot', width: 1 } }],
-          annotations: [{ text: title, xref: 'paper', x: 0, xanchor: 'left', yref: 'paper', y: 1, yanchor: 'bottom', yshift: 6, showarrow: false, font: { size: 14, color: t.ink } }],
         }), CONFIG);
       };
       one('Minimum sink rate', p => p.sink_rate, 'm/s', 3);
