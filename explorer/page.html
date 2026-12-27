@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Feather design explorer</title>
+<style>
+/* One file, nothing loaded from elsewhere: it opens offline and on Linkify. Light and dark follow the system. */
+:root {
+  --bg: #fff; --panel: #f6f7f9; --ink: #1b1e23; --ink2: #4a515c; --ink3: #69717d; --rule: #d9dde3; --rule2: #eceef2;
+  /* One color per thing compared, the same in text, tables and figures. Gray is context. */
+  --a: #0b66a8; --b: #b34700; --context: #8a929d;
+}
+@media screen and (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181c; --panel: #1f2227; --ink: #e6e8eb; --ink2: #b4bac3; --ink3: #949ca7; --rule: #3a3f47; --rule2: #2b2f35;
+    --a: #5fb0ec; --b: #f2924a; --context: #7d8590;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+main { max-width: 1280px; margin: 0 auto; padding: 28px 32px 64px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; font-weight: 650; }
+h2 { font-size: 21px; margin: 36px 0 8px; font-weight: 650; }
+h3 { font-size: 17px; margin: 0 0 4px; }
+p, li { max-width: 72ch; }
+a { color: var(--a); }
+.lead { font-size: 18px; max-width: 72ch; margin: 0 0 10px; }
+.meta, figcaption, footer { color: var(--ink2); font-size: 14px; }
+.a { color: var(--a); } .b { color: var(--b); }
+
+/* The header: the design selector, which holds across the tabs */
+.picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0 0; }
+.picker label { font-weight: 600; }
+.picker select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 10px; max-width: 100%; }
+.picker .meta { margin: 0; }
+
+[role=tablist] { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--rule); margin: 18px 0 0; position: sticky; top: 0; background: var(--bg); z-index: 2; }
+[role=tab] { font: inherit; color: var(--ink2); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; cursor: pointer; white-space: nowrap; }
+[role=tab]:hover { color: var(--ink); }
+[role=tab][aria-selected=true] { color: var(--ink); font-weight: 600; border-bottom-color: var(--a); }
+:focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
+[hidden] { display: none; }
+[id] { scroll-margin-top: 60px; } /* below the sticky tabs */
+
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 18px 0; }
+.card { border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; background: var(--panel); }
+.card h3 { font-size: 14.5px; font-weight: 600; color: var(--ink2); }
+.card .big { font-size: 26px; font-weight: 650; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.card .big small { font-size: 15px; font-weight: 500; color: var(--ink2); }
+.card p { margin: 4px 0 0; color: var(--ink2); font-size: 14px; }
+
+.scroll { overflow-x: auto; margin: 14px 0; }
+table { border-collapse: collapse; min-width: 560px; width: 100%; font-size: 15px; }
+table.narrow { min-width: 0; width: auto; }
+th, td { text-align: left; vertical-align: top; padding: 6px 10px; border-bottom: 1px solid var(--rule2); }
+thead th { color: var(--ink2); font-weight: 600; border-bottom-color: var(--rule); vertical-align: bottom; }
+tbody th { font-weight: 500; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.unit, th.unit { color: var(--ink3); white-space: nowrap; }
+.focus { color: var(--a); font-weight: 650; }
+td.focus, th.focus { background: color-mix(in srgb, var(--a) 9%, transparent); }
+thead th.pick { cursor: pointer; }
+thead th.pick:hover { text-decoration: underline; }
+.good { color: var(--ink); } .bad { color: var(--b); font-weight: 600; }
+table.wide { font-size: 14px; }
+table.wide tbody th { min-width: 15em; }
+table.wide thead th { white-space: normal; }
+tr.group th { padding-top: 14px; color: var(--ink2); font-weight: 650; border-bottom-color: var(--rule); }
+
+figure { margin: 18px 0; }
+figure svg, figure img { display: block; width: 100%; max-width: 860px; height: auto; }
+figure img { background: #fff; border-radius: 6px; } /* a plot drawn for a white page */
+figure img.sheet { max-width: 100%; cursor: zoom-in; border: 1px solid var(--rule); }
+figcaption { max-width: 80ch; margin-top: 8px; }
+.plot { width: 100%; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 8px 28px; align-items: start; }
+.grid2 > * { min-width: 0; }
+@media (max-width: 600px) { .grid2 { grid-template-columns: 1fr; } }
+.na { border: 1px dashed var(--rule); border-radius: 8px; padding: 12px 14px; color: var(--ink2); background: var(--panel); margin: 14px 0; }
+.na details { margin-top: 6px; }
+.na pre { white-space: pre-wrap; font-size: 12px; max-height: 300px; overflow: auto; color: var(--ink3); }
+.text p { margin: 6px 0; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0; font-size: 15px; }
+.controls input[type=range] { width: 200px; accent-color: var(--a); }
+.controls button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+.controls label { white-space: nowrap; }
+.controls input[type=checkbox] { accent-color: var(--a); }
+
+/* The drawing sheet, enlarged */
+.lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); z-index: 10; overflow: auto; cursor: zoom-out; display: flex; align-items: flex-start; justify-content: center; }
+.lightbox img { width: auto; max-width: none; min-width: 100%; background: #fff; }
+@media (min-width: 1800px) { .lightbox img { min-width: 0; width: 1800px; } }
+
+footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px; }
+
+@media (max-width: 600px) { main { padding: 18px 12px 48px; } h1 { font-size: 25px; } table { font-size: 14px; } th, td { padding: 5px 6px; } }
+@media print { [role=tablist] { display: none; } [role=tabpanel][hidden] { display: block; } main { max-width: none; padding: 0; } .card, figure, tr { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Feather design explorer</h1>
+<p class="lead">Feather is a <span id="size">small</span> RC motor-glider designed for the lowest still-air sink rate: tail-only control on a V-tail, a carbon boom, a motor that climbs and then stops. This page shows each design the optimizer made and the analyses run on it, and compares them.</p>
+<div class="picker">
+  <label for="design">Design</label>
+  <select id="design"></select>
+  <p class="meta" id="built"></p>
+</div>
+
+<div role="tablist" aria-label="Sections">
+  <button role="tab" aria-controls="overview">Overview</button>
+  <button role="tab" aria-controls="compare">Compare</button>
+  <button role="tab" aria-controls="geometry">Geometry</button>
+  <button role="tab" aria-controls="view3d">3D</button>
+  <button role="tab" aria-controls="mass">Mass</button>
+  <button role="tab" aria-controls="aero">Aerodynamics</button>
+  <button role="tab" aria-controls="stability">Stability and control</button>
+  <button role="tab" aria-controls="power">Power and climb</button>
+  <button role="tab" aria-controls="structure">Structure</button>
+  <button role="tab" aria-controls="trades">Trades</button>
+</div>
+
+<section role="tabpanel" id="overview"></section>
+<section role="tabpanel" id="compare"></section>
+<section role="tabpanel" id="geometry"></section>
+<section role="tabpanel" id="view3d"></section>
+<section role="tabpanel" id="mass"></section>
+<section role="tabpanel" id="aero"></section>
+<section role="tabpanel" id="stability"></section>
+<section role="tabpanel" id="power"></section>
+<section role="tabpanel" id="structure"></section>
+<section role="tabpanel" id="trades"></section>
+
+<footer>Made by <code>make_explorer.py</code>: <code>analyze</code> runs the analyses of <code>feather/analysis</code> on each <code>designs/*.json</code>, and <code>build</code> writes this page from their results. The 3D view, the three-view and the drawing sheet come from the same parameters as the optimizer's model.</footer>
+</main>
+<script>/*PLOTLY*/</script>
+<script>/*DATA*/</script>
+<script>/*APP*/</script>
+<script>
+// Tabs: a click, the arrow keys, or a link to #tab=id opens one. The hash also holds the design:
+// #tab=aero&design=design_2026. Without scripts every section shows.
+const tabs = [...document.querySelectorAll('[role=tab]')];
+const panel = tab => document.getElementById(tab.getAttribute('aria-controls'));
+function show(tab) {
+  for (const t of tabs) {
+    t.setAttribute('aria-selected', t === tab);
+    t.tabIndex = t === tab ? 0 : -1;
+    panel(t).hidden = t !== tab;
+  }
+  if (window.Explorer) Explorer.shown(panel(tab).id);
+}
+const hashParams = () => new URLSearchParams(location.hash.slice(1));
+function writeHash(changes) {
+  const p = hashParams();
+  for (const [k, v] of Object.entries(changes)) p.set(k, v);
+  history.replaceState(null, '', '#' + p.toString());
+}
+const fromHash = () => {
+  const p = hashParams();
+  if (window.Explorer && p.get('design')) Explorer.select(p.get('design'), false);
+  const tab = tabs.find(t => panel(t).id === p.get('tab')) || tabs.find(t => t.getAttribute('aria-selected') === 'true') || tabs[0];
+  show(tab);
+};
+tabs.forEach((tab, i) => {
+  tab.onclick = () => { show(tab); writeHash({ tab: panel(tab).id }); };
+  tab.onkeydown = e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const next = tabs[(i + step + tabs.length) % tabs.length];
+    next.click(); next.focus();
+  };
+});
+fromHash();
+addEventListener('hashchange', fromHash);
+</script>
+</body>
+</html>

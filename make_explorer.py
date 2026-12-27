@@ -296,10 +296,12 @@ def analyze_one(name: str) -> str:
     run("circling", circling)
 
     def stability():
+        # These need the min-sink trim itself, which the polar's copy of the point has dropped
+        trimmed = pf.optimum(dsn, "min_sink", alpha_max=((out.get("polar") or {}).get("stall") or {}).get("alpha"))
         return dict(
-            modes=st.modes(params, min_sink=min_sink),
-            neutral_points=st.neutral_point_by_method(params, min_sink=min_sink),
-            cg_range=st.cg_range(params, min_sink=min_sink),
+            modes=st.modes(params, min_sink=trimmed),
+            neutral_points=st.neutral_point_by_method(params, min_sink=trimmed),
+            cg_range=st.cg_range(params, min_sink=trimmed),
         )
 
     run("stability", stability)
