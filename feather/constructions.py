@@ -798,8 +798,8 @@ def settings_of(params: dict) -> Settings:
 
 
 def variables_of(params: dict) -> dict:
-    """The construction's continuous design variables, from params."""
-    return {k: params[k] for k in VARIABLES}
+    """The construction's continuous design variables, from params (a list, as a saved design's, as an array)."""
+    return {k: onp.asarray(params[k], dtype=float) if isinstance(params[k], (list, tuple)) else params[k] for k in VARIABLES}
 
 
 def wing_structure(params: dict) -> dict:

@@ -206,3 +206,5 @@ def test_design_saves_with_its_stock(tmp_path):
     loaded = d.load_params(tmp_path / "design.json")
     assert loaded["construction_settings"] == params["construction_settings"]
     assert cs.settings_of(loaded) == cs.settings_of(params)
+    # And it builds as it was: its variables come back as lists
+    assert float(d.make_design(loaded).mass_props_TOGW.mass) == pytest.approx(float(d.make_design(params).mass_props_TOGW.mass), rel=1e-12)
