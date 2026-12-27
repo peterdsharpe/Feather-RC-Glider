@@ -13,7 +13,6 @@
   const TURN_SIDESLIP_MAX = 10; // [deg], feather.design.Settings.turn_sideslip_max
   const RUDDERVATOR_TRAVEL = 25; // [deg] each way, feather.hardware.ruddervator_travel
   const RHO = 1.225; // [kg/m^3], asb.Atmosphere() at sea level, as the analyses fly
-  const BINDS = 1e-6; // A constraint's multiplier above this binds
   // A design's name on the page: its label (make_explorer.py's), else its file name
   const long = n => { const l = F.designs[n] && F.designs[n].label; return l || n; };
   // Short names: "Built-up 300 m" for option_<construction>_ascent_<h>, else the label up to its first comma or colon
@@ -285,7 +284,7 @@
     return { smin, b5: band(0.05), b10: band(0.10), ld6 };
   }
   // Labels of the optimizer's numbers that the page's analyses also give
-  const climbOptLabel = p => `the optimizer's climb (${ok(p.multiplier_climb_rate) && p.multiplier_climb_rate > BINDS ? 'at' : 'its'} ${CLIMB_RATE_MIN} m/s floor)`;
+  const climbOptLabel = p => `the optimizer's climb (${ok(p.climb_rate) && p.climb_rate - CLIMB_RATE_MIN < 0.005 ? 'at' : 'its'} ${CLIMB_RATE_MIN} m/s floor)`;
   const turnLabel = p => {
     const b = Math.abs(p.turn_sideslip);
     return `the optimizer's turn model${ok(b) ? `, sideslip ${f(b, 1)}°${b >= TURN_SIDESLIP_MAX - 0.05 ? ` at its ${TURN_SIDESLIP_MAX}° bound` : ` (its bound ${TURN_SIDESLIP_MAX}°)`}` : ''}`;
@@ -630,7 +629,11 @@
         p2.shapes = dipShapes(sb, t); p2.ann = dipLabels(sb, t);
       }
       p2.x = { range: lcSpeedRange(order.map(n => F.designs[n].lift_curve), maxOf(order.map(n => get(F.designs[n].polar, 'min_sink', 'speed')))) };
-      travelAxis(p2, range(p2.traces.map(tr => tr.y.map((v, k) => (tr.x[k] <= p2.x.range[1] ? v : null))), 0.05), t);
+      // The axis spans the glides below each design's stall: past it the elevator hooks down to its travel
+      travelAxis(p2, range(order.map(n => {
+        const lc = F.designs[n].lift_curve, sa = get(F.designs[n].polar, 'stall', 'alpha');
+        return lc.elevator.map((v, k) => (lc.speed[k] <= p2.x.range[1] && (!ok(sa) || lc.alpha[k] <= sa) ? v : null));
+      }), 0.05), t);
       chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 220 : 270 });
       const missing = unique().filter(n => !F.designs[n].lift_curve);
       div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides on the undeformed wing. The shaded bands mark where the selected design's C<sub>L</sub> falls as α rises, below its highest C<sub>L</sub>: a flat spot in its elevator–speed relation.${missing.length ? ` Not available for: ${missing.map(n => esc(groupName(n))).join(', ')}.` : ''}</p>`);
@@ -964,9 +967,9 @@
         ann: [...dipLabels(sBands, t), ...marks.filter(m => ok(m[1].speed) && ok(m[1].elevator)).map(([n, q, c]) => label(q.speed, q.elevator, n, c, { yanchor: 'bottom', yshift: 8, xanchor: 'center', xshift: 0 }))],
         free: true, xtitle: 'Airspeed [m/s]', x: { range: lcSpeedRange([lc], get(pol, 'min_sink', 'speed')) },
       };
-      travelAxis(p2, range(lc.elevator.map((v, k) => (lc.speed[k] <= p2.x.range[1] ? v : null)), 0.05), t);
-      chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 190 : 230 });
       const stallA = get(pol, 'stall', 'alpha');
+      travelAxis(p2, range(lc.elevator.map((v, k) => (lc.speed[k] <= p2.x.range[1] && (!ok(stallA) || lc.alpha[k] <= stallA) ? v : null)), 0.05), t);
+      chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 190 : 230 });
       const dipText = bands.length
         ? `<span class="b">C<sub>L</sub> falls as α rises</span> over ${bands.map(b => `${f(b[0], 2)}–${f(b[1], 2)}°`).join(', ')}, below the curve's highest C<sub>L</sub> (${f(CLmax, 3)} at ${f(alphaMax, 2)}°): there the elevator–speed relation has a flat spot or turns back.`
         : `No dip: C<sub>L</sub> rises with α up to its highest value, ${f(CLmax, 3)} at ${f(alphaMax, 2)}°.`;
@@ -1296,18 +1299,20 @@
       const groups = {};
       for (const [n, m] of ascentRuns) (groups[m[1]] = groups[m[1]] || { n, pts: [] }).pts.push([+m[2], F.designs[n].performance]);
       for (const g of Object.values(groups)) g.pts.sort((a, b) => a[0] - b[0]);
-      const binds = p => ok(p.multiplier_total_ascent) && p.multiplier_total_ascent > BINDS;
+      // A floor binds where the design climbs no more than it asks (within 1 m): the multiplier is no test, as it
+      // can be a little above zero where the design climbs 100 m more (EPS core at 300 m: 1.4e-6)
+      const binds = q => ok(q[1].total_ascent) && q[1].total_ascent - q[0] < 1;
       const hs = xs => xs.map(q => f(q[0], 0)).join(', ') + ' m';
       // For each construction: at which floors the height per charge binds, and what sizes the battery where it does not
       let sizedByClimb = false;
       const bindText = Object.entries(groups).map(([c, g]) => {
-        const on = g.pts.filter(q => binds(q[1])), off = g.pts.filter(q => !binds(q[1]));
+        const on = g.pts.filter(binds), off = g.pts.filter(q => !binds(q));
         const climbs = xs => [...new Set(xs.map(q => f(q[1].total_ascent, 0)))].join(', ');
         let text = `<b>${esc(constructionName(c, g.n))}:</b> `;
         if (!off.length) text += `the floor binds at each of ${hs(on)}.`;
         else {
           text += on.length ? `the floor binds at ${hs(on)}; not at ${hs(off)}, where the optimum climbs ${climbs(off)} m anyway.` : `the floor binds at none of ${hs(off)}: the optimum climbs ${climbs(off)} m anyway.`;
-          if (off.some(q => ok(q[1].multiplier_climb_rate) && q[1].multiplier_climb_rate > 0)) { text += ' The climb-rate floor sizes its battery there.'; sizedByClimb = true; }
+          if (off.some(q => ok(q[1].climb_rate) && q[1].climb_rate - CLIMB_RATE_MIN < 0.005)) { text += ' The climb-rate floor sizes its battery there.'; sizedByClimb = true; }
         }
         return `<li>${text}</li>`;
       });
