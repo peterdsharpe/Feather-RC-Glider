@@ -669,10 +669,10 @@ def _problem(
     return opti, design, outputs
 
 
-def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None):
+def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None, max_iter=1000):
     sol = opti.solve(
         verbose=verbose,
-        max_iter=1000,
+        max_iter=max_iter,
         behavior_on_failure="raise" if raise_on_failure else "return_last",
         options=options,
     )
@@ -700,6 +700,7 @@ ACCEPTABLE = {
 # The exact-Hessian polish starts at a small barrier parameter, so that it stays at the point it is given
 # (from the default, 0.1, it first moves off the active bounds and climbs back for an hour).
 WARM_START = {"ipopt.mu_init": 1e-6, "ipopt.warm_start_init_point": "yes", "ipopt.warm_start_bound_push": 1e-9}
+POLISH_ITERATIONS = 200
 
 
 def optimize(
@@ -731,8 +732,17 @@ def optimize(
 
 
 def polish_optimum(settings: Settings, params: dict, guess: dict, verbose: bool = False):
-    """Solves again from an optimum (`params`, and its performance `guess`), with the exact Hessian."""
-    return _solve(*_problem(settings, params, free=True, guess=guess), verbose, options={**ACCEPTABLE, **WARM_START})
+    """
+    Solves again from an optimum (`params`, and its performance `guess`), with the exact Hessian, for at
+    most `POLISH_ITERATIONS` iterations: those that converge take about 100, and the iterations cost about
+    6 s each on a fast core (one that had not converged after 1000 had run 100 min).
+    """
+    return _solve(
+        *_problem(settings, params, free=True, guess=guess),
+        verbose,
+        options={**ACCEPTABLE, **WARM_START},
+        max_iter=POLISH_ITERATIONS,
+    )
 
 
 def analyze(
