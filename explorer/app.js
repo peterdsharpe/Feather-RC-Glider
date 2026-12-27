@@ -1351,11 +1351,15 @@
     const names = Object.keys(tr);
     const ref = tr['2026'] || tr[names[0]];
     const short2 = n => (tr[n] && tr[n].label) || ({ '2026': '2026 design', climb_1: 'climb ≥ 1.0 m/s', climb_2: 'climb ≥ 2.0 m/s', span_1m: 'span = 1 m', vtail_aspect_ratio_4x: 'V-tail AR ≤ 4×' })[n] || n;
-    block(el, `<h2>Trades: the 2026 design re-optimized under other requirements</h2><p>Each bar below the first is the 2026 design optimized again with one requirement or bound changed. The bars start at zero; the dotted line marks the 2026 design, and the labels give the change from it.</p>`, div => {
+    // The bars: the trades on the reference's own wing (a band trade on another wing has its own reference, in the table)
+    const wingOf = k => tr[k] && tr[k].params && tr[k].params.wing_construction;
+    const sameWing = names.filter(k => !ref.params || !wingOf(k) || wingOf(k) === ref.params.wing_construction);
+    const otherWing = names.filter(k => !sameWing.includes(k));
+    block(el, `<h2>Trades: the 2026 design re-optimized under other requirements</h2><p>Each bar below the first is the 2026 design optimized again with one requirement or bound changed. The bars start at zero; the dotted line marks the 2026 design, and the labels give the change from it.${otherWing.length ? ` ${otherWing.map(k => esc(short2(k))).join(' and ')}: in the table only, against the point design of that wing.` : ''}</p>`, div => {
       const grid = document.createElement('div');
       grid.className = 'grid2';
       div.appendChild(grid);
-      const order = [...names].reverse();
+      const order = [...sameWing].reverse();
       const one = (title, fn, unit, n) => {
         const box = document.createElement('div');
         grid.appendChild(box);
@@ -1381,6 +1385,8 @@
       q('Minimum sink rate', 'm/s', p => p.sink_rate, 4),
       q('… change from 2026', '%', p => 100 * (p.sink_rate / ref.sink_rate - 1), 1),
       qs('… of each run (the best shown)', 'm/s', p => (p.starts && p.starts.length > 1 ? p.starts.map(v => f(v, 4)).join(' / ') : '—')),
+      qs('Mean sink over 0.9–1.4 times the design speed (band trades)', 'm/s', p => (ok(p.band_reference) ? f(p.objective_sink_rate, 4) : '—')),
+      qs('… of the point design of that wing', 'm/s', p => (ok(p.band_reference) ? `${f(p.band_reference, 4)} (${f(100 * (p.objective_sink_rate / p.band_reference - 1), 1)}%)` : '—')),
       q('… at airspeed', 'm/s', p => p.speed),
       q('Span', 'm', p => p.span),
       q('Mass', 'g', p => 1e3 * p.mass, 1),
