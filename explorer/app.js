@@ -15,9 +15,11 @@
     design_2026: '2026 design',
     option_built_up_folding: 'Built-up, folding',
     option_foam_core_folding: 'EPS core, folding',
+    option_xps_core_folding: 'XPS core, folding',
     option_cast_foam_folding: 'Cast foam, folding',
     option_built_up_rigid: 'Built-up, rigid',
     option_foam_core_rigid: 'EPS core, rigid',
+    option_xps_core_rigid: 'XPS core, rigid',
     option_cast_foam_rigid: 'Cast foam, rigid',
     design_2023: '2023 design',
   };
@@ -421,16 +423,17 @@
     const mm = x => f(1e3 * x, 1);
     const spar = (P.spar_diameters || []).filter(x => x > 0);
     const wing = {
-      built_up: `<b>Wing:</b> built up: balsa ribs (1/16 in, 2 in apart), leading and trailing edges, and a D-tube of ${mm(P.dtube_thickness)} mm balsa sheet from the spar round the nose, covered with film.`,
+      built_up: `<b>Wing:</b> built up: balsa ribs (1/16 in, 2 in apart), leading and trailing edges, and a D-tube of ${mm(P.dtube_thickness)} mm balsa sheet from the spar round the nose, covered with Polyspan.`,
       foam_core: `<b>Wing:</b> a core of ${f(P.foam_density, 0)} kg/m³ EPS cut with a hot wire on printed templates, covered with tissue, with a balsa trailing-edge strip.`,
+      xps_core: `<b>Wing:</b> a core of ${f(P.foam_density, 0)} kg/m³ XPS (Foamular 150) cut with a CNC hot wire, covered with tissue, with a balsa trailing-edge strip.`,
       cast_foam: `<b>Wing:</b> cast from ${f(P.foam_density, 0)} kg/m³ pour foam in 3D-printed molds around the spar (the 2023 concept).`,
     }[P.wing_construction] || `<b>Wing:</b> ${esc(P.wing_construction || 'unknown construction')}.`;
     const parts = [
       wing,
       `Its planform: ${f(p.span ?? P.span, 2)} m span, ${f(1e3 * P.wing_root_chord, 0)} mm root chord, taper ${f(P.wing_taper, 2)}, ${f(P.wing_dihedral, 1)}° dihedral; one optimized airfoil, ${pct(p.airfoil_max_thickness)}% thick with ${pct(p.airfoil_max_camber)}% camber.`,
       spar.length ? `<b>Spar:</b> pultruded carbon tubes stepped down from ${mm(spar[0])} mm at the root to ${mm(spar[spar.length - 1])} mm, ending at ${f(100 * (g.spar_end ?? NaN), 0)}% of the half-span.` : '',
-      `<b>Tail:</b> a V-tail of ${f(P.vtail_dihedral, 1)}° dihedral and aspect ratio ${f(P.vtail_aspect_ratio, 1)}, flat-plate panels of ${mm(P.vtail_sheet_thickness)} mm sheet; on a carbon-tube boom from the nose to the tail, ${f(p.boom_length, 3)} m long.`,
-      `<b>Propulsion:</b> the EX1103 6000 kV motor on a 1S 150 mAh LiPo, ${P.folding_propeller ? 'with a folding propeller (HyperFlight 5.5 × 3.3 in blades on a printed yoke), which folds back along the pod in the glide' : 'with a rigid GWS EP-5030 5 × 3 in propeller, which stops or windmills in the glide and adds about a fifth of the drag at minimum sink'}.`,
+      `<b>Tail:</b> a V-tail of ${f(P.vtail_dihedral, 1)}° dihedral and aspect ratio ${f(P.vtail_aspect_ratio, 1)}, ${P.vtail_skin ? `sandwich panels of a ${mm(P.vtail_sheet_thickness)} mm ${esc(P.vtail_core || 'balsa')} core under ${esc(P.vtail_skin)} skins at ±45°` : `flat-plate panels of ${mm(P.vtail_sheet_thickness)} mm balsa sheet`}; on a carbon-tube boom from the nose to the tail, ${f(p.boom_length, 3)} m long.`,
+      `<b>Propulsion:</b> the EX1103 6000 kV motor on a 1S 150 mAh LiPo, ${P.folding_propeller ? 'with a folding propeller (HyperFlight’s 5.5 × 3.3 in blades in a 25.5 mm spinner, on a hub on the motor’s shaft), which folds back along the pod in the glide' : 'with a rigid GWS EP-5030 5 × 3 in propeller, which stops or windmills in the glide and adds about a fifth of the drag at minimum sink'}.`,
       `<b>Control:</b> no control surfaces on the wing. The two ruddervators of the V-tail work as elevator and rudder, driven by the brick's two linear servos (it also holds the receiver, ESC and flight controller) through Spectra-line linkages.`,
     ];
     return parts.filter(Boolean).map(s => `<p>${s}</p>`).join('');
