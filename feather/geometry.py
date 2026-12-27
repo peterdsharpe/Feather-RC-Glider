@@ -171,7 +171,7 @@ def migrate_planform(params: dict, shift=None) -> dict:
     breaks at the old cross-sections (`wing_n_stations`), the old chords there, no twist, and the spar at 30%
     of every chord, where the old one ran at the root.
 
-    The old wing's quarter-chord line swept back along its straight trailing edge. With the same chords about
+    The old wing's quarter-chord line swept back, toward its straight trailing edge. With the same chords about
     the straight spar, its leading edge moves forward by (1 - f) (c_root - c) at each station, and the wing's
     aerodynamic centre (the area-weighted quarter chord) by (1 - f) (c_root - MAC), with MAC the integral of
     c^2 over that of c: 51 mm on the 2026 design. The body, the tail and the ballast (`x_nose`, `x_tail`,
@@ -238,7 +238,7 @@ def make_wing(params: dict, twist=None, deflection=None) -> asb.Wing:
     for i, eta in enumerate(wing_stations(params)):
         total_twist = twists[i] if twist is None else twists[i] + twist[i]
         ahead = f * chords[i]  # Of the spar, along the chord
-        xyz_le = wing_point(params, eta, spar_x(params) - ahead * np.cosd(total_twist))
+        xyz_le = wing_point(params, eta, wing_leading_edge_x(params, chords[i]) + ahead * (1 - np.cosd(total_twist)))
         lift = ahead * np.sind(total_twist) + (0 if deflection is None else deflection[i])  # Along `up`
         xsecs.append(
             asb.WingXSec(
