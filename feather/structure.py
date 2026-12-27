@@ -364,13 +364,30 @@ def divergence_dynamic_pressure(ws: dict, lift_slope):
 ##### The tail
 
 
+def vtail_panel(params: dict, core_thickness) -> dict:
+    """The V-tail's sheet (`hardware.vtail_cores`, `hardware.vtail_skins`) with a core `core_thickness` thick:
+    its thickness [m], areal density with the fittings [kg/m^2], and torsional stiffness per unit of width
+    [N m^2 / m]: G t^3 / 3 for a bare sheet [Roark], and 2 G_s t_s (t + t_s)^2 more for two skins t_s thick
+    (a sandwich plate's 4 D_66)."""
+    core = hw.vtail_cores[params.get("vtail_core") or "balsa"]
+    skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(areal_density=0, thickness=0, shear_modulus=0)
+    t_s = skin["thickness"]
+    return dict(
+        thickness=core_thickness + 2 * t_s,
+        areal_density=core["density"] * core_thickness + 2 * skin["areal_density"] + hw.vtail_fittings_areal_density,
+        torsional_stiffness=core["shear_modulus"] * core_thickness**3 / 3
+        + 2 * skin["shear_modulus"] * t_s * (core_thickness + t_s) ** 2,
+    )
+
+
 def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     """
     The dynamic pressure [Pa] at which the V-tail's ruddervators lose all their effect (control
-    reversal), by strip theory on one flat panel of balsa sheet `sheet_thickness` thick:
+    reversal), by strip theory on one flat panel of the V-tail's sheet (`vtail_panel`), its core
+    `sheet_thickness` thick:
 
     - The fixed part of the panel (ahead of the hinge, `hardware.vtail_hinge_x_over_c`) twists about its
-      mid-chord, 0.3 of the panel's chord, with the stiffness of a thin plate, G c t^3 / 3 [Roark]; the
+      mid-chord, 0.3 of the panel's chord, with the sheet's torsional stiffness (`vtail_panel`); the
       ruddervator, on tape, adds none. Divergence is the Rayleigh quotient of that stiffness and the
       moment of the panel's lift about that axis, as for the wing.
     - The ruddervator's own moment twists the panel against its lift. By thin-airfoil theory for a
@@ -387,7 +404,7 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     eta = y / span
     hinge = hw.vtail_hinge_x_over_c
     axis = hinge / 2
-    GJ = hw.balsa_shear_modulus * hinge * chord * sheet_thickness**3 / 3
+    GJ = vtail_panel(params, sheet_thickness)["torsional_stiffness"] * hinge * chord
     aspect_ratio = params["vtail_aspect_ratio"]
     a = 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)  # Helmbold, per radian
     mode = np.sin(np.pi * eta / 2)

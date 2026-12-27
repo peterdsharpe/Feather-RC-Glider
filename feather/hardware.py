@@ -267,6 +267,22 @@ vtail_sheet_density = 80.0  # kg/m^3: 5 lb/ft^3, the middle of contest grade [MA
 # 0.09 g each in feather/cad, are in linkages_mass):
 vtail_fittings_areal_density = 0.02  # kg/m^2
 vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + vtail_fittings_areal_density
+# Or a sandwich: a light core under two thin skins, the same on both faces and mirrored at +-45 deg so that
+# the panel stays flat, as light gliders' tails are built (F3K: Rohacell 31 under 20 g/m^2 carbon; Charles
+# River RC: 1/16 in contest balsa under 0.5-0.75 oz/yd^2 glass in thin epoxy, pressed flat) [TL].
+# params["vtail_core"] names the core (default balsa), params["vtail_skin"] the skin (default none), and
+# params["vtail_sheet_thickness"] is the core's thickness.
+vtail_cores = dict(
+    balsa=dict(density=vtail_sheet_density, shear_modulus=balsa_shear_modulus, thickness_min=vtail_sheet_thickness_min),
+    rohacell=dict(density=32.0, shear_modulus=13e6, thickness_min=1e-3),  # Rohacell 31 IG-F [Evonik], from 1 mm [TL]
+)
+# Each skin as cured by hand, with as much resin as cloth (R&G's calculated weights), and its shear modulus in
+# the panel's plane at +-45 deg: that of woven E-glass, 8 GPa, and of carbon, 30 GPa, at 50% fiber by volume
+# [PC], taken at about 2/3 for a light hand layup's 35% or so (an estimate) [TL]:
+vtail_skins = dict(
+    glass=dict(areal_density=45e-3, thickness=0.027e-3, shear_modulus=5.5e9),  # 0.75 oz/yd^2 (25 g/m^2) E-glass
+    carbon=dict(areal_density=40e-3, thickness=0.03e-3, shear_modulus=20e9),  # 20 g/m^2 +-45 carbon spread tow
+)
 # The 2023 design drew printed LW-PLA panels with printed living hinges and horns: 4.26 g for both, over
 # 168.2 cm^2 [2023]. Printed PLA hinges crack within a few folds [KapyCAD].
 vtail_areal_density_2023 = 4.26e-3 / 168.2e-4  # kg/m^2

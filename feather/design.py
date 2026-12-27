@@ -291,10 +291,9 @@ def _problem(
         if settings.variant == "clean_sheet":
             variable("vtail_scale", 0.3, 5)
             variable("vtail_aspect_ratio", *(geo.vtail_aspect_ratio_2023 * r for r in settings.vtail_aspect_ratio_bounds))
-            variable("vtail_sheet_thickness", hw.vtail_sheet_thickness_min, 6e-3)
-            p["vtail_areal_density"] = (
-                hw.vtail_sheet_density * p["vtail_sheet_thickness"] + hw.vtail_fittings_areal_density
-            )
+            core = hw.vtail_cores[p.get("vtail_core") or "balsa"]
+            variable("vtail_sheet_thickness", core["thickness_min"], 6e-3)
+            p["vtail_areal_density"] = structure.vtail_panel(p, p["vtail_sheet_thickness"])["areal_density"]
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
         # The spar's diameter at each station that it reaches (`structure.SPAR_END`); none beyond

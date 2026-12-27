@@ -402,9 +402,16 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
         i = np.searchsorted(le[:, 1], eta * tip_y)  # The first section outboard of eta
         return _mirror(le[i] + x_over_c * (te[i] - le[i]))
 
+    if params.get("vtail_skin"):
+        tail_sheet = (
+            f"{params['vtail_sheet_thickness'] * 1e3:.2g} mm {params.get('vtail_core') or 'balsa'} core, "
+            f"{params['vtail_skin']} skins at +-45 deg"
+        )
+    else:
+        tail_sheet = f"{params['vtail_sheet_thickness'] * 1e3:.2g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3"
     callouts = [
         (top(_mirror(vle[1] + 0.3 * (vte[1] - vle[1]))),
-         f"V-tail: {params['vtail_sheet_thickness'] * 1e3:.2g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3;\n"
+         f"V-tail: {tail_sheet};\n"
          f"tape hinge (dashed) at {hw.vtail_hinge_x_over_c:.0%} chord"),
         ((te_x + 0.15, Y0 - 0.01),
          f"Boom: tapered carbon tube, {geo.boom_diameters(params, 0.0)[0] * 1e3:.1f} to "

@@ -176,7 +176,8 @@ def vtail_moving_root(params: dict):
     )
     x_hinge = sx * _hinge_x0_2023
     aft = sx * hw.vtail_planform["chord"][0] - x_hinge
-    t, travel = params["vtail_sheet_thickness"], hw.ruddervator_travel
+    skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(thickness=0)
+    t, travel = params["vtail_sheet_thickness"] + 2 * skin["thickness"], hw.ruddervator_travel
     incidence, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
     x = x_hinge + aft * np.cosd(travel) - t / 2 * np.sind(travel)
     z = aft * np.sind(travel) + t / 2 * np.cosd(travel)
