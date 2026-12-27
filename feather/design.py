@@ -412,13 +412,21 @@ def _problem(
 
     ### The objective's further speeds, those not already trimmed above
     extra_ratios = [r for r in settings.objective_speed_ratios if r != 1.0 and r not in settings.speed_ratios]
+
+    def polar_guess(key, size, default):  # A guess saved for these speeds, if it is (a point design saves none)
+        value = np.ravel(g[key]) if key in g else np.zeros(0)
+        return value if len(value) == size else default
+
+    polar_init_gammas = polar_guess("polar_gammas", len(extra_ratios), -4 * np.ones(len(extra_ratios)))
+    polar_init_alphas = polar_guess("polar_alphas", len(extra_ratios), 3 / np.array(extra_ratios, dtype=float) ** 2)
+    polar_init_twists = polar_guess("polar_twists", len(extra_ratios) * n_stations, None)
     polar, polar_gammas, polar_twists = [], [], []
     for k, ratio in enumerate(extra_ratios):
         trim, polar_gamma, polar_twist = glide(
             speed * ratio,
-            np.ravel(g.get("polar_gammas", -4 * np.ones(len(extra_ratios))))[k] if len(extra_ratios) else -4.0,
-            np.ravel(g.get("polar_alphas", 3 / np.array(extra_ratios) ** 2))[k] if len(extra_ratios) else 3.0,
-            init_twist=np.reshape(g["polar_twists"], (len(extra_ratios), n_stations))[k] if "polar_twists" in g else None,
+            polar_init_gammas[k],
+            polar_init_alphas[k],
+            init_twist=None if polar_init_twists is None else np.reshape(polar_init_twists, (len(extra_ratios), n_stations))[k],
             controls=["Elevator"],
         )
         polar.append(trim)
