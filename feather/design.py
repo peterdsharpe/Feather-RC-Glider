@@ -516,9 +516,12 @@ def _problem(
     # model (AeroSandbox's wing geometry expands its positions to scalar expressions, at great cost).
     n_stations = len(geo.wing_stations(p))
 
+    _lifted = []
+
     def lifted(expression, init_guess, scale):
         unknown = opti.variable(init_guess=init_guess, n_vars=n_stations, scale=scale)
         opti.subject_to(unknown / scale == expression / scale)
+        _lifted.append((f"lifted_{len(_lifted)}", unknown / scale - expression / scale))
         return unknown
 
     deflection = lifted(bend(wing_structure, weight), np.ravel(g.get("deflection", np.zeros(n_stations))), 1e-2)
@@ -539,7 +542,9 @@ def _problem(
                                    lower_bound=-CAMBER_MAX, upper_bound=CAMBER_MAX)
             rotation = -camber * np.pi / 180 / 0.8  # Of the trailing edge [rad, up], that the flap stands for
             reference = 0.5 * structure.RHO * velocity**2 * wing_structure["chord"] ** 2 * 0.1
-            opti.subject_to((rotation - flex["covering"]) / flex["compliance"] / reference == flex["moment"] / reference)
+            residual = (rotation - flex["covering"]) / flex["compliance"] / reference - flex["moment"] / reference
+            opti.subject_to(residual == 0)
+            _lifted.append((f"camber_{len(_lifted)}", residual))
         cambers.append(camber)
         return deformed_airplane(design, twist, deflection, camber), twist
 
@@ -933,6 +938,7 @@ def _problem(
                 airfoil_no_bulge=np.diff(airfoil.local_thickness(np.linspace(0.3, 0.95, 27))) <= 0,
             )
     multipliers = {f"multiplier_{name}": opti.subject_to(constraint) for name, constraint in requirements.items()}
+    lifted_residuals = dict(_lifted)
 
     outputs = dict(
         span=p["span"],
@@ -1051,6 +1057,9 @@ def _problem(
         **{f"mass_{name}": part.mass for name, part in design.mass_props.items()},
         **multipliers,
     )
+    # For diagnosis (not solved for or saved): each requirement by name, and the lifted unknowns' residuals
+    outputs["_requirements"] = requirements
+    outputs["_lifted"] = lifted_residuals
     return opti, design, outputs
 
 
@@ -1062,7 +1071,7 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
         options=options,
     )
     params = {k: sol(v) for k, v in design.params.items()}
-    performance = {k: sol(v) for k, v in outputs.items()}
+    performance = {k: sol(v) for k, v in outputs.items() if not k.startswith("_")}
     stats = opti.stats()
     performance["converged"] = float(stats["success"])
     performance["acceptable"] = float(stats["return_status"] == "Solved_To_Acceptable_Level")
