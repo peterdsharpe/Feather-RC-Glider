@@ -1,17 +1,20 @@
 """
 The design explorer: one HTML page to view and compare Feather's designs, which opens offline.
 
-    uv run --extra explorer python make_explorer.py analyze [name ...]   # every analysis it shows; heavy
-    uv run --extra explorer python make_explorer.py build                # the page, from those results
+    uv run --extra explorer python make_explorer.py analyze [name or path ...]   # every analysis it shows; heavy
+    uv run --extra explorer python make_explorer.py build                        # the page, from those results
 
-`analyze` runs, for each design (default: every designs/*.json with its performance, but the warm
-start), the glide and circling polars, stability, the climb and the mission, the structure, the spanwise
-loads, the airfoil's polars, the drawing sheet and a mesh of every part, and saves them as
+`analyze` runs, for each design (a name in designs/ or a path to its .json, with <name>.performance.json
+beside it; default: every designs/*.json with its performance, but the warm start), the glide and circling
+polars, stability, the climb and the mission, the structure, the spanwise loads, the stall progression, the
+airfoil's polars, the drawing sheet and a mesh of every part, and for a wing of the constructions of
+2026-12-27 its members' margins, mass by part, hours by task, aft flex and sections; and saves them as
 build/explorer/data/<name>.json. It takes a few minutes a design, one process each: run it on a remote
-box (`--workers` at a time), not on a shared workstation.
+box (`--workers` at a time), not on a shared workstation. A design in a directory named stand-ins is
+labeled a stand-in.
 
-`build` writes build/explorer/feather-explorer.html: explorer/page.html with explorer/app.js, the data,
-and plotly.js (from the `plotly` package of the `explorer` extra) inlined.
+`build` writes build/explorer/feather-explorer.html: explorer/page.html with explorer/app.js, the data of
+every design analyzed, and plotly.js (from the `plotly` package of the `explorer` extra) inlined.
 """
 
 import argparse
@@ -45,10 +48,25 @@ LABELS = {
 }
 
 
-def label(name: str, params: dict) -> str:
-    """A design's name on the page; the 2026 design's says how it is built."""
+# The constructions of 2026-12-27 (feather.constructions)
+CONSTRUCTIONS_2026 = {
+    "A": "built up, bottom open", "A'": "built up, bottom covered", "H": "foam nose, built-up aft",
+    "B'": "molded, carbon tissue", "B": "molded, glass",
+}
+
+
+def label(name: str, params: dict, stand_in: bool = False) -> str:
+    """A design's name on the page; the 2026 design's says how it is built, and a design of the constructions of
+    2026-12-27 its construction and stock (and whether it stands in for an optimized one)."""
+    construction = params.get("wing_construction")
+    if construction in CONSTRUCTIONS_2026:
+        stock = params.get("construction_settings") or {}
+        what = [f"{construction}, {CONSTRUCTIONS_2026[construction]}", f"{stock.get('cap_stock', 'strip 0.3 x 3 mm')} caps"]
+        if construction in ("H", "B'", "B"):
+            what.append(f"{stock.get('foam', 'EPS')} core")
+        return f"{name}: {', '.join(what)}" + (" (stand-in, napkin sizes)" if stand_in else "")
     if name == "design_2026":
-        return f"2026 design: {CONSTRUCTIONS.get(params.get('wing_construction'), params.get('wing_construction'))}"
+        return f"2026 design: {CONSTRUCTIONS.get(construction, construction)}"
     return LABELS.get(name, name)
 
 
@@ -106,6 +124,7 @@ def _geometry(dsn) -> dict:
     if fuselage is not None:
         for xs in fuselage.xsecs:
             body.append(dict(xyz=onp.array(xs.xyz_c, dtype=float).tolist(), width=float(xs.width), height=float(xs.height)))
+    from feather import design as d
     from feather import geometry as geo
 
     wing_af = geo.make_wing_airfoil(dsn.params)
@@ -122,9 +141,11 @@ def _geometry(dsn) -> dict:
         wing_aspect_ratio=float(dsn.wing.aspect_ratio()),
         vtail_area=float(dsn.vtail.area()),
         stations=onp.asarray(geo.wing_stations(dsn.params), dtype=float).tolist(),
-        spar_diameters=onp.asarray(dsn.params["spar_diameters"], dtype=float).tolist(),
-        spar_end=geo.spar_end(dsn.params),
         spar_x_over_c=float(dsn.params["spar_x_over_c"]),
+        # The tube spar of the earlier constructions; the caps and web of 2026-12-27's run to the tip
+        **(dict(cap_layers=onp.asarray(dsn.params["cap_layers"], dtype=float).tolist())
+           if d.is_2026_construction(dsn.params) else
+           dict(spar_diameters=onp.asarray(dsn.params["spar_diameters"], dtype=float).tolist(), spar_end=geo.spar_end(dsn.params))),
     )
 
 
@@ -176,8 +197,10 @@ def _mesh(dsn, params) -> list:
     boom_bottom = geo.boom_z - geo.boom_diameters(params, 0.0)[0] / 2
     add("Brick (receiver, ESC, servos)", "avionics",
         *box([x_nose + geo.brick_x, 0, boom_top + 1e-3 + hw.brick_size[2] / 2], hw.brick_size), (0, 0, 0.12), "#4c78a8")
+    battery = hw.battery(params)  # Placed as feather.mass places it
     add("Battery", "avionics",
-        *box([x_nose + geo.battery_x, 0, boom_bottom - 1e-3 - hw.battery_size[2] / 2], hw.battery_size), (0, 0, -0.16), "#e45756")
+        *box([x_nose + geo.battery_x(params), 0, boom_bottom - geo.pod_tray - geo.pod_fit_clearance - battery["size"][2] / 2],
+             battery["size"]), (0, 0, -0.16), "#e45756")
     x_motor = x_nose + geo.motor_x
     add("Motor", "propulsion",
         *cylinder([x_motor - hw.motor_length / 2, 0, geo.motor_z], [x_motor + hw.motor_length / 2, 0, geo.motor_z], hw.motor_diameter / 2),
@@ -189,7 +212,10 @@ def _mesh(dsn, params) -> list:
     add("Propeller (disk)", "propulsion",
         *cylinder([x_prop - 0.5e-3, 0, geo.motor_z], [x_prop + 0.5e-3, 0, geo.motor_z], r_prop, n=32), (-0.18, 0, 0), "#b8c4a0")
     # The spar: a tube from each station to the next, of the inner station's diameter, on both halves, along
-    # the spar's straight line (spar_x_over_c of every chord)
+    # the spar's straight line (spar_x_over_c of every chord). The constructions of 2026-12-27 have caps and a web
+    # inside the wing's skin instead, which the wing's mesh hides.
+    if params["wing_construction"] in CONSTRUCTIONS_2026:
+        return parts
     stations = onp.asarray(geo.wing_stations(params), dtype=float)
     diameters = onp.asarray(params["spar_diameters"], dtype=float)
 
@@ -246,8 +272,105 @@ def _drawing(params, perf) -> str:
         return base64.b64encode((path.with_suffix(".png")).read_bytes()).decode()
 
 
-def analyze_one(name: str) -> str:
-    """Every analysis of the design `name` that the page shows, saved as build/explorer/data/<name>.json.
+def _construction(dsn, perf) -> dict:
+    """A wing of the constructions of 2026-12-27 (`feather.constructions`): its members' margins along the span at
+    their loads (`structures.construction_margins`), its mass by part with the expected growth of glue and joint,
+    Peter's hands-on hours by task, the aft section's flex, and the rib's section and the section the air sees at
+    the root and the tip, at their chords [m], with the spar caps' stacks."""
+    from feather import constructions as cs
+    from feather import design as d
+    from feather import geometry as geo
+    from feather import hardware as hw
+    from feather.analysis import structures
+
+    params = dsn.params
+    sv, cv = cs.settings_of(params), cs.variables_of(params)
+    eta, chords = geo.wing_stations(params), geo.wing_chords(params)
+    airfoil = geo.make_wing_airfoil(params)
+    x_spar = params["spar_x_over_c"]
+    sec = d.wing_structure_of(params)["section"]
+    wing = {name[len("wing_"):]: float(mp.mass) for name, mp in dsn.mass_props.items() if name.startswith("wing_")}
+    fraction = hw.wing_glue_fraction[params["wing_construction"]]
+    build = cs.build(eta, chords, params["span"] / 2, airfoil, sv, cv, x_spar)
+
+    def outline(af, chord):
+        return (chord * onp.array(af.to_airfoil(n_coordinates_per_side=100).coordinates, dtype=float)).round(6).tolist()
+
+    air = d.air_sections(params)
+    sections = {}
+    for where, k in (("root", 0), ("tip", len(eta) - 1)):
+        c = float(chords[k])
+        sections[where] = dict(
+            chord=c, eta=float(eta[k]), rib=outline(airfoil, c), air=outline(air[k], c), x_spar=x_spar * c,
+            cap_width=sec["cap"]["width"], stack=float(onp.ravel(sec["stack"])[k]),
+            z_cap_top=float(onp.ravel(sec["z_cap_top"])[k]), z_cap_bottom=float(onp.ravel(sec["z_cap_bottom"])[k]),
+            cap_layers=float(onp.ravel(sec["cap_layers"])[k]),
+        )
+    return dict(
+        construction=params["wing_construction"],
+        settings=dataclasses.asdict(sv),
+        variables={k: v for k, v in cv.items()},
+        members=structures.construction_margins(dsn, perf),
+        mass=dict(parts=wing, glue=fraction * sum(wing.values()), glue_fraction=fraction,
+                  joint=hw.wing_joint_mass[params["wing_construction"]]),
+        hours=dict(total=build["hours"], breakdown=build["breakdown"], counts=build["counts"], parts=build["parts"],
+                   cricut_mats=build["cricut_mats"], cricut_mats_packed=cs.cricut_mats_packed(
+                       eta, chords, params["span"] / 2, airfoil, sv, cv, x_spar)["total"],
+                   minutes={k: list(v) for k, v in cs.TASK_MINUTES.items()}),
+        flex=dict(eta=eta, aft_length=sec["L_aft"], min_sink=perf["camber"], fastest=perf["camber_fastest"],
+                  min_sink_speed=perf["speed"], fastest_speed=onp.ravel(perf["envelope_speeds"])[-1],
+                  covering_te_rotation=onp.asarray(sec["covering_te_rotation"], dtype=float) * onp.ones(len(eta))),  # [rad, TE up]
+        sections=sections,
+    )
+
+
+def _stall(dsn, perf) -> dict:
+    """NACA TN 713's stall progression, as `design._problem` holds it (`handling.stall_margins`): at the stall onset
+    from the slowest speed of the envelope in straight flight, and in the design turn, each on the wing as it twists
+    there, with the section the air sees at the mean chord. Each case's strips: c_l at the stall onset, c_l,max and
+    Re per half, at the strip centers."""
+    import aerosandbox as asb
+
+    from feather import design as d
+    from feather import geometry as geo
+    from feather import handling
+
+    params, settings = dsn.params, d.Settings()
+    eta, chords = geo.wing_stations(params), geo.wing_chords(params)
+    n = len(eta)
+    mac = dsn.wing.mean_aerodynamic_chord()
+    airfoil = d.air_sections(params, [mac])[0] if d.is_2026_construction(params) else geo.make_wing_airfoil(params)
+    wing_args = dict(
+        eta=eta, half_span=params["span"] / 2, chord=chords, dihedral=params["wing_dihedral"], airfoil=airfoil,
+        x=geo.wing_leading_edge_x(params, chords, eta), xyz_ref=dsn.mass_props_TOGW.xyz_cg, model_size=settings.model_size,
+    )
+    built_in = onp.asarray(geo.wing_twists(params), dtype=float)
+    slow = int(onp.argmin(settings.speed_ratios))
+    envelope_twists = onp.reshape(onp.ravel(perf["envelope_twists"]), (len(settings.speed_ratios), n))
+    cases = dict(
+        straight=(asb.OperatingPoint(velocity=perf["envelope_speeds"][slow], alpha=perf["envelope_alphas"][slow]),
+                  envelope_twists[slow]),
+        turn=(handling.steady_turn(perf["turn_speed"], perf["turn_alpha"], perf["turn_sideslip"], settings.turn_bank_angle,
+                                   perf["turn_gamma"]), onp.ravel(perf["turn_twist"])),
+    )
+    out = dict(tn713_margin=handling.TN713_MARGIN, tn713_eta=handling.TN713_ETA, bank_angle=settings.turn_bank_angle)
+    for name, (op_point, twist) in cases.items():
+        r = handling.stall_margins(op_point, twist=built_in + twist, **wing_args)
+        out[name] = dict(speed=op_point.velocity, alpha=op_point.alpha, **{k: r[k] for k in (
+            "alpha_stall", "CL_stall", "eta_stall", "right_stall", "required_07", "margin_07", "criterion",
+            "margin_outboard", "criterion_outboard", "eta", "strips")})
+    return out
+
+
+def design_path(name_or_path: str) -> Path:
+    """A design's parameters: a path to its .json (its performance beside it, as <name>.performance.json), or the
+    name of one in designs/."""
+    path = Path(name_or_path)
+    return path if path.suffix == ".json" else DESIGNS / f"{name_or_path}.json"
+
+
+def analyze_one(name_or_path: str) -> str:
+    """Every analysis of the design (`design_path`) that the page shows, saved as build/explorer/data/<name>.json.
     Each part that fails is recorded with its traceback, and the rest go on."""
     import warnings
 
@@ -262,10 +385,13 @@ def analyze_one(name: str) -> str:
     from feather.analysis import validation as val
 
     t0 = time.time()
-    params = d.load_params(DESIGNS / f"{name}.json")
-    perf = json.loads((DESIGNS / f"{name}.performance.json").read_text())
+    path = design_path(name_or_path)
+    name = path.stem
+    params = d.load_params(path)
+    perf = json.loads(path.with_name(f"{name}.performance.json").read_text())
     dsn = d.make_design(params)
-    out = dict(name=name, label=label(name, params), params=jsonable(params), performance=perf, errors={}, seconds={})
+    out = dict(name=name, label=label(name, params, stand_in=path.parent.name == "stand-ins"), params=jsonable(params),
+               performance=perf, errors={}, seconds={})
     conditions = dict(
         min_sink=dict(velocity=perf["speed"], alpha=perf["alpha"], elevator=perf["elevator"]),
         slow=dict(velocity=perf["envelope_speeds"][0], alpha=perf["envelope_alphas"][0], elevator=perf["envelope_elevators"][0]),
@@ -341,6 +467,10 @@ def analyze_one(name: str) -> str:
         )
 
     run("structure", structure_)
+    if d.is_2026_construction(params):
+        run("construction", lambda: _construction(dsn, perf))
+    if "turn_twist" in perf and "envelope_twists" in perf:
+        run("stall", lambda: _stall(dsn, perf))
     run("airfoil", lambda: _airfoil(dsn, perf))
     run("drawing", lambda: _drawing(params, perf))
     out["seconds"]["total"] = time.time() - t0
@@ -358,7 +488,10 @@ def build() -> Path:
     page = (SOURCE / "page.html").read_text()
     app = (SOURCE / "app.js").read_text()
     plotly_js = (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text()
-    names = [n for n in designs_available() if (DATA / f"{n}.json").exists()]
+    # Every design analyzed: those of designs/ in their order, then the others (as the stand-ins) by name
+    analyzed = {p.stem for p in DATA.glob("*.json")}
+    names = [n for n in designs_available() if n in analyzed]
+    names += sorted(analyzed - set(names))
     data = dict(
         order=names,
         designs={n: json.loads((DATA / f"{n}.json").read_text()) for n in names},
@@ -380,22 +513,24 @@ def build() -> Path:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("stage", choices=["analyze", "build"])
-    parser.add_argument("names", nargs="*", help="designs to analyze (default: all)")
+    parser.add_argument("names", nargs="*", help="designs to analyze: names in designs/ or paths to .json files (default: all of designs/)")
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()
     if args.stage == "analyze":
-        names = args.names or designs_available()
+        # A glob of a directory of designs (build/round12/*.json) also matches their performance files
+        names = [n for n in args.names if not n.endswith(".performance.json")] or designs_available()
         # A design saved under several names (the best at several floors, or the 2026 design) is analyzed once
         groups = {}
         for name in names:
-            groups.setdefault((DESIGNS / f"{name}.json").read_text(), []).append(name)
+            groups.setdefault(design_path(name).read_text(), []).append(name)
         with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("spawn")) as pool:
             for line, same in zip(pool.map(analyze_one, [g[0] for g in groups.values()]), groups.values()):
                 print(line, flush=True)
-                for name in same[1:]:
-                    data = json.loads((DATA / f"{same[0]}.json").read_text())
+                first = design_path(same[0]).stem
+                for name in (design_path(n).stem for n in same[1:]):
+                    data = json.loads((DATA / f"{first}.json").read_text())
                     data.update(name=name, label=label(name, data["params"]))
                     (DATA / f"{name}.json").write_text(json.dumps(data, allow_nan=False, separators=(",", ":")))
-                    print(f"{name}: the same design as {same[0]}", flush=True)
+                    print(f"{name}: the same design as {first}", flush=True)
     else:
         print(build())

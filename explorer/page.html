@@ -11,11 +11,14 @@
   --bg: #fff; --panel: #f6f7f9; --ink: #1b1e23; --ink2: #4a515c; --ink3: #69717d; --rule: #d9dde3; --rule2: #eceef2;
   /* One color per thing compared, the same in text, tables and figures. Gray is context. */
   --a: #0b66a8; --b: #b34700; --context: #8a929d;
+  /* One color per wing construction of 2026-12-27 (A, A', H, B', B), on the Constructions tab */
+  --c-A: #0b66a8; --c-A1: #6a4fb0; --c-H: #1b7f4c; --c-B1: #b34700; --c-B: #a8326e;
 }
 @media screen and (prefers-color-scheme: dark) {
   :root {
     --bg: #16181c; --panel: #1f2227; --ink: #e6e8eb; --ink2: #b4bac3; --ink3: #949ca7; --rule: #3a3f47; --rule2: #2b2f35;
     --a: #5fb0ec; --b: #f2924a; --context: #7d8590;
+    --c-A: #5fb0ec; --c-A1: #b19cf0; --c-H: #52c48a; --c-B1: #f2924a; --c-B: #ec86bd;
   }
 }
 * { box-sizing: border-box; }
@@ -37,7 +40,7 @@ a { color: var(--a); }
 .picker .meta { margin: 0; }
 
 [role=tablist] { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--rule); margin: 18px 0 0; position: sticky; top: 0; background: var(--bg); z-index: 2; }
-[role=tab] { font: inherit; color: var(--ink2); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; cursor: pointer; white-space: nowrap; }
+[role=tab] { font: inherit; color: var(--ink2); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 10px; cursor: pointer; white-space: nowrap; }
 [role=tab]:hover { color: var(--ink); }
 [role=tab][aria-selected=true] { color: var(--ink); font-weight: 600; border-bottom-color: var(--a); }
 :focus-visible { outline: 2px solid var(--a); outline-offset: -2px; }
@@ -62,7 +65,8 @@ td.unit, th.unit { color: var(--ink3); white-space: nowrap; }
 .focus { color: var(--a); font-weight: 650; }
 td.focus, th.focus { background: color-mix(in srgb, var(--a) 9%, transparent); }
 thead th.pick { cursor: pointer; }
-thead th.pick:hover { text-decoration: underline; }
+thead th.pick:hover, tbody th.pick:hover { text-decoration: underline; }
+tbody th.pick { cursor: pointer; font-weight: 600; }
 .good { color: var(--ink); } .bad { color: var(--b); font-weight: 600; }
 table.wide { font-size: 14px; }
 table.wide tbody th { min-width: 15em; }
@@ -116,6 +120,7 @@ footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px;
 <div role="tablist" aria-label="Sections">
   <button role="tab" aria-controls="overview">Overview</button>
   <button role="tab" aria-controls="compare">Compare</button>
+  <button role="tab" aria-controls="constructions">Constructions</button>
   <button role="tab" aria-controls="geometry">Geometry</button>
   <button role="tab" aria-controls="view3d">3D</button>
   <button role="tab" aria-controls="mass">Mass</button>
@@ -128,6 +133,7 @@ footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px;
 
 <section role="tabpanel" id="overview"></section>
 <section role="tabpanel" id="compare"></section>
+<section role="tabpanel" id="constructions"></section>
 <section role="tabpanel" id="geometry"></section>
 <section role="tabpanel" id="view3d"></section>
 <section role="tabpanel" id="mass"></section>

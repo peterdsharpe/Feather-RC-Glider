@@ -96,17 +96,20 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
     factor, on a fine grid with the stiffness, mass and strength of `structure.wing` interpolated.
 
     Returns arrays along the span 'y' (distance from the root along the surface) [m]: 'shear' [N],
-    'bending_moment' [Nm], 'heave' [m], 'spar_stress' and 'wing_stress' (in the wing's own structure,
+    'bending_moment' [Nm], 'heave' [m]; for the constructions of 2026-12-27 (`design.wing_structure_of`) only
+    these, 'tip_deflection' and 'spar_end' (None), as their members' margins are `construction_margins`'.
+    For the earlier constructions also 'spar_stress' and 'wing_stress' (in the wing's own structure,
     where it shares the moment) [Pa], 'wing_strength' [Pa], and scalars 'tip_deflection' [m],
     'spar_stress_max', 'wing_stress_ratio_max' (stress over strength), 'spar_end' [m] and, for the
     built-up wing, 'sheet_buckling_load_factor': the least load factor at which the D-tube's sheet
     buckles where the spar runs, intact and sharing the moment with it by EI, as at 1 g (else None).
     """
     params = dsn.params
-    ws = structure.wing(params)
+    ws = d.wing_structure_of(params)
     half_span = params["span"] / 2
     eta_s = np.array(ws["eta"], dtype=float)
-    spar_end = float(np.max(eta_s[np.array(ws["has_spar"]) > 0])) * half_span
+    new = d.is_2026_construction(params)  # Caps and web to the tip: no tube spar, no shell that shares its moment
+    spar_end = half_span if new else float(np.max(eta_s[np.array(ws["has_spar"]) > 0])) * half_span
     y = np.unique(np.concatenate([np.linspace(0, half_span, n_stations), [spar_end]]))
     eta = y / half_span
 
@@ -123,6 +126,9 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
     beam = CantileverBeam(
         y=y, EI=EI, force_per_length=load_factor * lift, mass_per_length=at(mass), load_factor=load_factor, g=hw.g
     )
+    if new:  # The construction's members and their margins: `construction_margins`
+        return dict(y=y, shear=beam.shear, bending_moment=beam.bending_moment, heave=beam.heave,
+                    structure=params["wing_construction"], tip_deflection=float(beam.heave[-1]), spar_end=None)
     M = np.abs(beam.bending_moment)
     EI_spar = at(ws["spar"]["EI"])
     sharing = EI_spar + at(ws["EI_shared"]) + 1e-12
@@ -150,6 +156,32 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
         spar_end=spar_end,
         sheet_buckling_load_factor=sheet_buckling,
     )
+
+
+def construction_margins(dsn: d.Design, perf: dict) -> dict:
+    """
+    The members of a wing of the constructions of 2026-12-27 and their margins, at the loads that `design._problem`
+    sizes them for: the 1 g moment and shear of the wing's lift less its weight (`feather.structure`), times
+    `structure.N_ULTIMATE` for the ultimate load, and the aft section's ultimate moment about the spar that the
+    optimizer found (perf['aft_moment_ultimate']). Returns, at the wing's stations: 'eta', 'y' [m], 'moment_1g'
+    [N m], 'shear_1g' [N], 'n_ultimate', 'aft_moment_ultimate' [N m/m], and 'margins' {constraint: 1 - demand /
+    capacity} (`constructions.constraints`, >= 0 where the member holds).
+    """
+    from feather import constructions
+
+    params = dsn.params
+    ws = d.wing_structure_of(params)
+    weight = dsn.mass_props_TOGW.mass * hw.g
+    mass_per_length, _ = structure.mass_per_length(ws)
+    load_1g = structure.lift_per_length(ws, weight) - hw.g * mass_per_length
+    moment_1g = structure.bending_moment(ws, load_1g)
+    from_tip, _ = structure._cumulative_matrices(ws["eta"])
+    shear_1g = ws["half_span"] * np.dot(from_tip, load_1g)
+    aft = np.array(perf["aft_moment_ultimate"], dtype=float)
+    margins = constructions.constraints(ws["section"], constructions.variables_of(params), moment_1g,
+                                        structure.N_ULTIMATE * moment_1g, structure.N_ULTIMATE * shear_1g, aft)
+    return dict(eta=ws["eta"], y=ws["y"], moment_1g=moment_1g, shear_1g=shear_1g, n_ultimate=structure.N_ULTIMATE,
+                aft_moment_ultimate=aft, margins=margins)
 
 
 ##### Tail boom
@@ -251,7 +283,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
     airplane = airplane.copy()
     airplane.wings = [wing, *airplane.wings[1:]]
     params = dsn.params
-    ws = structure.wing(params)
+    ws = d.wing_structure_of(params)
     eta_s = np.array(ws["eta"], dtype=float)
     eta = np.array([xs.xyz_le[1] for xs in wing.xsecs], dtype=float) / (
         params["span"] / 2 * np.cosd(params["wing_dihedral"])
