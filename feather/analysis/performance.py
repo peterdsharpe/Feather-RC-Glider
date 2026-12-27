@@ -24,7 +24,6 @@ import aerosandbox.numpy as np
 
 from feather import design as dsn_module
 from feather import hardware as hw
-from feather import structure
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN_2023 = ROOT / "designs" / "design_2023.json"
@@ -49,13 +48,13 @@ def _design(params):
 def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma, init_alpha=3.0) -> asb.Trim:
     """An `asb.Trim` in `opti`, at one airspeed, of `design` with its wing as it deforms there: the angle of
     attack is an unknown of its own, from which the twist follows, and equals the trim's."""
-    wing_structure = structure.wing(design.params)
+    wing_structure = dsn_module.wing_structure_of(design.params)
     weight = mass_props.mass * hw.g
     alpha = opti.variable(init_guess=init_alpha, lower_bound=-20, upper_bound=30)
     load_factor = 1 / np.cosd(bank_angle)
-    twist = dsn_module.elastic_twist(design, wing_structure, speed, alpha, load_factor, weight=weight)
+    twist, camber = dsn_module.flight_shape(design, wing_structure, speed, alpha, load_factor, weight=weight)
     trim = asb.Trim(
-        airplane=dsn_module.deformed_airplane(design, twist, dsn_module.bend(wing_structure, weight)),
+        airplane=dsn_module.deformed_airplane(design, twist, dsn_module.bend(wing_structure, weight), camber),
         op_point=asb.OperatingPoint(velocity=speed),
         mass_props=mass_props,
         controls=list(controls),
@@ -86,13 +85,14 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
             opti.set_initial(trim.op_point.beta, guess.get("sideslip", 0.0))
         for control in controls:
             opti.set_initial(trim.deflections[control], guess.get(control, 0.0))
-    drag_area = dsn_module.parasite_drag_area(design.params)
+    drag_area = dsn_module.parasite_drag_area(design.params, speeds)
     opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
     if alpha_max is not None:
         opti.subject_to(trim.op_point.alpha <= alpha_max)
         opti.minimize(-speeds * np.sind(gamma))
     sol = opti.solve(verbose=False, max_iter=500)
     trim, gamma = sol(trim), sol(gamma)
+    drag_area = sol(drag_area) if np.is_casadi_type(drag_area) else drag_area
     if alpha_max is not None:
         speeds = float(sol(speeds))
     speeds = np.broadcast_to(speeds, (n,)) if n > 1 else speeds
@@ -116,7 +116,7 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
     each on its own deformed one (AeroSandbox's analyses take one geometry at a time).
     """
     weight = mass_props.mass * hw.g
-    drag_area = dsn_module.parasite_drag_area(design.params)
+    drag_area = dsn_module.parasite_drag_area(design.params, speeds)
     n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
     gamma = np.full(n, -4.0) if n > 1 else -4.0
     airplane = design.airplane
@@ -156,13 +156,13 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
     """One glide on the deformed wing, iterated from the flight path angle and angle of attack [deg]
     of the undeformed one."""
     weight = mass_props.mass * hw.g
-    drag_area = dsn_module.parasite_drag_area(design.params)
-    wing_structure = structure.wing(design.params)
+    drag_area = dsn_module.parasite_drag_area(design.params, speed)
+    wing_structure = dsn_module.wing_structure_of(design.params)
     deflection = dsn_module.bend(wing_structure, weight)
     for _ in range(10):
-        twist = dsn_module.elastic_twist(design, wing_structure, speed, alpha, 1 / np.cosd(bank_angle), weight=weight)
+        twist, camber = dsn_module.flight_shape(design, wing_structure, speed, alpha, 1 / np.cosd(bank_angle), weight=weight)
         trim = asb.Trim(
-            airplane=dsn_module.deformed_airplane(design, twist, deflection),
+            airplane=dsn_module.deformed_airplane(design, twist, deflection, camber),
             op_point=asb.OperatingPoint(velocity=speed),
             mass_props=mass_props,
             controls=list(controls),
@@ -355,7 +355,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
         opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma, init_alpha=start["alpha"]
     )
     opti.set_initial(trim.op_point.alpha, start["alpha"])
-    drag_area = dsn_module.parasite_drag_area(design.params)
+    drag_area = dsn_module.parasite_drag_area(design.params, speed)
     opti.subject_to(
         [
             trim.thrust == -trim.op_point.dynamic_pressure() * drag_area,
@@ -370,6 +370,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
         raise ValueError(f"Unknown kind {kind!r}")
     sol = opti.solve(verbose=False, max_iter=500)
     trim = sol(trim)
+    drag_area = float(sol(drag_area)) if np.is_casadi_type(drag_area) else drag_area
     speed, gamma = float(sol(speed)), float(sol(gamma))
     return dict(
         speed=speed,

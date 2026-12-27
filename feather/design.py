@@ -258,10 +258,14 @@ def parasite_drag_area(params: dict, speed=None):
 
 
 def rib_drag_area(params: dict, speed=None):
-    """The drag area [m^2] of the exposed rib tails at `speed` [m/s] (`constructions.rib_drag_area`); 0 if none."""
+    """
+    The drag area [m^2] of the exposed rib tails at `speed` [m/s, a number, an array or an expression]
+    (`constructions.rib_drag_area`); 0 if none. Laminar (Blasius) skin friction goes as V^-1/2, so this is the
+    area at 1 m/s over sqrt(speed).
+    """
     if speed is None or not is_2026_construction(params):
         return 0.0
-    return constructions.rib_drag_area(params, speed)
+    return constructions.rib_drag_area(params, 1.0) / speed**0.5
 
 
 def load_params(path: Path) -> dict:

@@ -276,7 +276,8 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
     stays straight. In flight the wing bends and twists under its loads: `twist` [deg, nose-up] and
     `deflection` [m, up, normal to the wing] at each station, from `feather.structure`, add to its shape then;
     it twists about the spar too. The aft section flexes under its load: `camber` [deg, trailing edge down] at
-    each station turns it about the spar, as a flap (AeroBuildup bends the camber line), on the strip outboard.
+    each station turns it about the spar, as a flap (AeroBuildup bends the camber line) on each strip between
+    stations, by the mean of its two stations'.
     """
     airfoil = make_wing_airfoil(params)
     f = params["spar_x_over_c"]
@@ -295,9 +296,11 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
                 chord=chords[i],
                 twist=total_twist,
                 airfoil=airfoil if airfoils is None else airfoils[i],
+                # Each strip, from this section to the next, flexes by the mean of its two stations'
                 control_surfaces=[]
-                if camber is None
-                else [asb.ControlSurface(name=f"Aft flex {i}", symmetric=True, hinge_point=f, deflection=camber[i])],
+                if camber is None or i == len(chords) - 1
+                else [asb.ControlSurface(name=f"Aft flex {i}", symmetric=True, hinge_point=f,
+                                         deflection=(camber[i] + camber[i + 1]) / 2)],
             )
         )
     return asb.Wing(name="Wing", symmetric=True, xsecs=xsecs)
