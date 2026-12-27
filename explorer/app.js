@@ -72,13 +72,20 @@
   const minOf = a => Math.min(...finite(a));
   const maxOf = a => Math.max(...finite(a));
   const D = () => F.designs[current];
-  const partName = n => String(n).replace(/_/g, ' ').replace(/\bdtube\b/g, 'D-tube').replace(/\bvtail\b/g, 'V-tail').replace(/^./, c => c.toUpperCase());
+  // The wing constructions of 2026-12-27 (feather.constructions), each with its own color (page.html's --c-*)
+  const KINDS = ['A', "A'", 'H', "B'", 'B'];
+  const KIND_VAR = { A: '--c-A', "A'": '--c-A1', H: '--c-H', "B'": '--c-B1', B: '--c-B' };
+  const KIND_NAME = { A: 'A', "A'": 'A′', H: 'H', "B'": 'B′', B: 'B' };
+  const KIND_TEXT = { A: 'built up, bottom open', "A'": 'built up, bottom covered', H: 'foam nose, built-up aft', "B'": 'molded, carbon tissue', B: 'molded, glass' };
+  const kindOf = d => get(d, 'params', 'wing_construction');
+  const isNew = d => KINDS.includes(kindOf(d));
+  const partName = n => String(n).replace(/_/g, ' ').replace(/\bdtube\b/g, 'D-tube').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^./, c => c.toUpperCase());
   const narrow = () => document.documentElement.clientWidth < 640;
 
   function theme() {
     const s = getComputedStyle(document.documentElement);
     const v = n => s.getPropertyValue(n).trim();
-    return { bg: v('--bg'), panel: v('--panel'), ink: v('--ink'), ink2: v('--ink2'), ink3: v('--ink3'), rule: v('--rule'), rule2: v('--rule2'), a: v('--a'), b: v('--b'), ctx: v('--context') };
+    return { bg: v('--bg'), panel: v('--panel'), ink: v('--ink'), ink2: v('--ink2'), ink3: v('--ink3'), rule: v('--rule'), rule2: v('--rule2'), a: v('--a'), b: v('--b'), ctx: v('--context'), c: Object.fromEntries(KINDS.map(k => [k, v(KIND_VAR[k])])) };
   }
   function rgba(hex, alpha) {
     const h = hex.replace('#', '');
@@ -501,10 +508,24 @@
     return `<p class="meta">${out.join(' ')}</p>`;
   }
 
+  // A wing of the constructions of 2026-12-27, in words (feather/constructions.py's docstring)
+  function constructionText(d) {
+    const P = d.params || {}, k = kindOf(d), cs = P.construction_settings || {}, mm = x => f(1e3 * x, 0);
+    const caps = `caps of ${esc(cs.cap_stock || 'strip 0.3 x 3 mm')} carbon, ${f((P.cap_layers || [])[0], 1)} layers at the root, stacked and staggered on a vertical-grain balsa web`;
+    const ribs = `Cricut-cut balsa ribs every ${mm(P.rib_spacing)} mm, their tails capped with carbon`;
+    return `<b>Wing (${KIND_NAME[k]}, ${KIND_TEXT[k]}):</b> ` + {
+      A: `${ribs}; ${caps}; a 1/64 in balsa D-box over riblets every ${mm(P.riblet_spacing)} mm; a carbon trailing-edge strip; heat-shrunk Mylar on top aft of the spar, the bottom open there.`,
+      "A'": `${ribs}; ${caps}; a 1/64 in balsa D-box over riblets every ${mm(P.riblet_spacing)} mm; a carbon trailing-edge strip; heat-shrunk Mylar top and bottom, glued to every rib.`,
+      H: `a hot-wired ${esc(cs.foam || 'EPS')} nose under one ply of glass, the ${caps} at its aft face; aft of the spar ${ribs.replace(/^C/, 'c')}, Mylar on top, the bottom open.`,
+      "B'": `a hot-wired ${esc(cs.foam || 'EPS')} core with carbon tissue on both faces, vacuum-bagged on Mylar sheets, with ${caps} in a slot at the spar.`,
+      B: `a hot-wired ${esc(cs.foam || 'EPS')} core with one ply of glass a face, vacuum-bagged on Mylar sheets, with ${caps} in a slot at the spar.`,
+    }[k];
+  }
+
   function construction(d) {
     const P = d.params || {}, p = d.performance || {}, g = d.geometry || {};
     const mm = x => f(1e3 * x, 1);
-    const spar = (P.spar_diameters || []).filter(x => x > 0);
+    const spar = isNew(d) ? [] : (P.spar_diameters || []).filter(x => x > 0); // The 2026-12-27 constructions' caps: in the wing's text
     const ws = g.wing || [];
     const taper = ws.length > 1 ? ws[ws.length - 1].chord / ws[0].chord : null;
     const wing = {
@@ -512,7 +533,7 @@
       foam_core: `<b>Wing:</b> a core of ${f(P.foam_density, 0)} kg/m³ EPS cut with a hot wire on printed templates, covered with tissue, with a balsa trailing-edge strip.`,
       xps_core: `<b>Wing:</b> a core of ${f(P.foam_density, 0)} kg/m³ XPS (Foamular 150) cut with a CNC hot wire, covered with tissue, with a balsa trailing-edge strip.`,
       cast_foam: `<b>Wing:</b> cast from ${f(P.foam_density, 0)} kg/m³ pour foam in 3D-printed molds around the spar (the 2023 concept).`,
-    }[P.wing_construction] || `<b>Wing:</b> ${esc(P.wing_construction || 'unknown construction')}.`;
+    }[P.wing_construction] || (isNew(d) ? constructionText(d) : `<b>Wing:</b> ${esc(P.wing_construction || 'unknown construction')}.`);
     const parts = [
       wing,
       `Its planform: ${f(p.span ?? P.span, 2)} m span, ${f(1e3 * P.wing_root_chord, 0)} mm root chord, ${ok(taper) ? `${f(1e3 * ws[ws.length - 1].chord, 0)} mm at the tip (tip/root chord ratio ${f(taper, 2)})` : ''}, ${f(P.wing_dihedral, 1)}° dihedral; one optimized airfoil, ${pct(p.airfoil_max_thickness)}% thick with ${pct(p.airfoil_max_camber)}% camber.`,
@@ -554,6 +575,7 @@
       qrow(massDiffers ? 'Mass (this page\'s mass model)' : 'Mass', 'g', k => f(1e3 * k.mass, 1)),
       ...(massDiffers ? [qrow('… the optimizer\'s', 'g', (k, r, d) => f(1e3 * get(d, 'performance', 'mass'), 1))] : []),
       qrow('Wing structure (every part of the wing, spar included)', 'g', (k, r, d) => f(1e3 * wingMass(d), 1)),
+      ...(names.some(n => isNew(F.designs[n])) ? [qrow('Hands-on hours to build the wing (constructions of 2026-12-27)', 'h', (k, r, d) => (isNew(d) ? f(get(d, 'performance', 'build_hours'), 1) : '—'))] : []),
       qrow('Span', 'm', k => f(k.span, 2)),
       qrow('Wing area', 'm²', k => f(k.area, 3)),
       qrow('Aspect ratio', '–', k => f(k.AR, 1)),
@@ -683,6 +705,287 @@
       ];
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 190 : 220 });
       div.insertAdjacentHTML('beforeend', `<p class="meta">Steady banked glides, each at its own speed of least sink below the stall, trimmed by the ruddervators, circling about the center of an Allen thermal 30 m up (midday: w* = 1 m/s, z<sub>i</sub> = 500 m; early morning: w* = 0.5 m/s, z<sub>i</sub> = 100 m). Each curve spans the banks at which a steady turn trims; the steeper the bank, the faster the turn flies. ${circlingEndText(F.designs[current].circling, 'The selected design\'s')}${unique().some(n => !F.designs[n].circling) ? ` Not available for: ${unique().filter(n => !F.designs[n].circling).map(n => esc(groupName(n))).join(', ')}.` : ''}</p>`);
+    });
+  };
+
+  // 2b. Constructions: the wings of 2026-12-27 (feather.constructions), each optimized with its own structure, mass,
+  // section aerodynamics, aft flex and Peter's hands-on hours; and for the selected one, what sizes it
+  const MEMBERS = {
+    cap_compressive_strength: ['cap compression', 'Spar caps: compressive strength of the top stack’s outer fibre, at the ultimate load'],
+    caps_fit: ['caps fit', 'Spar caps: the stacks and the web fit in the wing’s depth (web depth over the depth)'],
+    cap_buckling_on_web: ['cap buckling on web', 'Spar caps: buckling of the top stack on the web as an elastic foundation, at the ultimate load'],
+    web_shear_strength: ['web shear', 'Web: shear strength of the vertical-grain balsa, at the ultimate load'],
+    web_shear_buckling: ['web shear buckling', 'Web: shear buckling of the orthotropic strip, at the ultimate load'],
+    dbox_buckling_1g: ['D-box buckling, 1 g', 'D-box: the 1/64 in sheet on top must not buckle at 1 g, where its stiffness is counted'],
+    rib_tail_strength: ['rib tails', 'Rib tails: bending strain under the aft section’s ultimate load'],
+    covering_taut_1g: ['top film taut, 1 g', 'Top film: its shrink pre-strain exceeds the bending strain at 1 g'],
+    te_strip_strength: ['TE strip', 'Trailing-edge strip: strength between ribs under the films’ pull'],
+    nose_skin_wrinkling: ['nose ply wrinkling', 'Nose ply: face wrinkling on the foam, at the ultimate load'],
+    face_wrinkling: ['face wrinkling', 'Skins: face wrinkling on the core, at the ultimate load'],
+    core_shear: ['core shear', 'Core: shear in the aft section at the spar, at the aft section’s ultimate load'],
+    core_cells_across: ['core cells across', 'Core: enough foam cells across its thinnest point to be a continuum'],
+  };
+  const TASKS = {
+    setup: 'Set up board and jig', cricut_mat: 'Cricut mats', rib: 'Ribs', rib_cap: 'Rib caps', riblet: 'Riblets',
+    tab_removal: 'Jig tabs off', cap_layer: 'Spar cap layers', web_piece: 'Web pieces', dbox_m: 'D-box sheeting',
+    le_m: 'Leading edge', te_m: 'Trailing edge', sanding_m2: 'Sanding the frame', cover_panel: 'Film panels',
+    cover_m2: 'Film: iron and shrink', cover_rib: 'Bottom film to ribs', join: 'Join halves, tips',
+    hotwire_setup: 'Hot-wire setups', hotwire_pass: 'Hot-wire passes', slot: 'Spar slots', panel_joint: 'Core joints',
+    ply_half: 'Nose ply', ply_m2: 'Nose ply, by area', bag_half: 'Vacuum bagging', bag_m2: 'Bagging, by area',
+    demold_half: 'Demold and trim', le_finish_m: 'Finish bagged LE', nose_finish_m: 'Finish glassed nose', template_m: 'Templates',
+  };
+  const BINDS = 0.02; // A member binds where its margin falls below this anywhere along the span
+  const memberName = k => (MEMBERS[k] || [k.replace(/_/g, ' ')])[0];
+  const memberText = k => (MEMBERS[k] || [k, k.replace(/_/g, ' ')])[1];
+  // Each member's least margin along the span (the tip's last station, where the moment vanishes, included)
+  function leastMargins(c) {
+    const m = get(c, 'members', 'margins') || {};
+    return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, minOf(Array.isArray(v) ? v : [v])]));
+  }
+  const kindColor = (t, d) => t.c[kindOf(d)] || t.a;
+
+  // The members along the span, and the caps' layers: the Constructions and Structure tabs. Each member's use of
+  // its capacity, demand / capacity = 1 − margin, on a log axis: it fails at 1, and the members far from it spread
+  function membersChart(div, d, t) {
+    const c = d.construction, m = c.members, color = kindColor(t, d);
+    const y = m.y;
+    const least = leastMargins(c);
+    const keys = Object.keys(m.margins).sort((a, b) => least[b] - least[a]); // Binding ones drawn last, on top
+    const FLOOR = 1e-3;
+    const traces = [], labels = [];
+    for (const k of keys) {
+      const v = (Array.isArray(m.margins[k]) ? m.margins[k] : y.map(() => m.margins[k])).map(x => (ok(x) ? Math.max(1 - x, FLOOR) : null));
+      const binds = least[k] < BINDS;
+      const col = binds ? color : t.ctx;
+      traces.push(line(y, v, col, { name: memberName(k), mode: 'lines+markers', marker: { size: binds ? 5 : 3, color: col }, line: { color: col, width: binds ? 2.4 : 1.2 }, customdata: v.map(u => (ok(u) ? 1 - u : null)), hovertemplate: `${esc(memberName(k))}: uses %{y:.3f} of its capacity (margin %{customdata:.3f}) at %{x:.3f} m<extra>${esc(memberText(k))}</extra>` }));
+      // Labeled where it comes closest to failing
+      let j = 0;
+      v.forEach((u, i) => { if (ok(u) && u > v[j]) j = i; });
+      labels.push({ xs: [y[j]], ys: [v[j]], text: memberName(k), color: binds ? color : t.ink2, bold: binds });
+    }
+    const top = Math.max(1.5, 1.2 * maxOf(traces.map(tr => tr.y)));
+    const layers = get(d, 'geometry', 'cap_layers') || get(d, 'params', 'cap_layers') || [];
+    const half = (get(d, 'performance', 'span') || 1) / 2;
+    const stations = get(d, 'geometry', 'stations') || m.eta;
+    const panels = [
+      { title: 'Each member’s demand / capacity, at its load [–]', traces, labels, y: { type: 'log', dtick: 1, range: [Math.log10(FLOOR), Math.log10(top)] }, shapes: [hline(1, t.b, 'solid')], ann: [label(0, 0, 'fails above 1', t.b, { xref: 'domain', yanchor: 'bottom', yshift: 2, xshift: 2 })], h: 2.2 }, // An annotation on a log axis is placed in decades
+      { title: `Layers of cap stock (${esc(get(c, 'settings', 'cap_stock') || '')}) in each cap [–]`, traces: [line(stations.map(e => e * half), layers, color, { line: { color, width: 2.2, shape: 'hv' }, mode: 'lines+markers', marker: { size: 5, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })], y: { range: [0, 1.15 * Math.max(1, maxOf(layers))] } },
+    ];
+    chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 150 : 180, x: { range: [0, half * 1.01] }, mr: narrow() ? 90 : 150 });
+    const binding = keys.filter(k => least[k] < BINDS).reverse();
+    const rows = [...keys].reverse().map(k => {
+      const v = Array.isArray(m.margins[k]) ? m.margins[k] : y.map(() => m.margins[k]);
+      let j = 0;
+      v.forEach((x, i) => { if (ok(x) && x < v[j]) j = i; });
+      return row([`<span style="color:${least[k] < BINDS ? color : 'inherit'}">${esc(memberName(k))}</span>`, `<span class="${least[k] < 0 ? 'bad' : ''}">${f(least[k], 3)}</span>`, f(y[j], 3), { text: esc(memberText(k)), cls: '' }]);
+    });
+    div.insertAdjacentHTML('beforeend', `<p class="meta">At the loads the optimizer sizes the wing for: the 1 g lift less the wing’s weight, times ${f(m.n_ultimate, 2)} for the ultimate load, and the aft section’s ultimate moment about the spar (the worse of the limit load at the stall and V<sub>D</sub> on the fastest speed’s aft load). Each member is labeled where it comes closest to failing; below ${FLOOR}, at the floor of the axis. ${binding.length ? `In color, the members within ${BINDS} of failing somewhere (margin below ${BINDS}): ${binding.map(k => esc(memberName(k))).join(', ')}.` : `No member comes within ${BINDS} of failing.`} Caps fit: the share of the depth at the spar that the skins and the caps’ stacks take.</p>` +
+      table(['Member', { text: 'Least margin, 1 − demand / capacity [–]', cls: 'num' }, { text: 'There, from the root [m]', cls: 'num' }, 'What it checks'], rows, 'narrow'));
+  }
+
+  TABS.constructions = (el, d) => {
+    const t = theme();
+    const names = unique().filter(n => isNew(F.designs[n]) && ok(get(F.designs[n], 'performance', 'build_hours')));
+    const older = unique().filter(n => !isNew(F.designs[n]));
+    const P = n => F.designs[n].performance;
+    const bank = get(F.designs[names[0]], 'stall', 'bank_angle') || 25;
+    block(el, `<h2>Sink against hands-on hours</h2><p>Each way to build the wing, optimized with its own structure, mass, section aerodynamics and aft-section flex, with Peter’s hands-on hours priced in sink rate (the weight on hours). A curve per construction joins its designs that no other of its designs beats in both objective and hours; an open circle is beaten. Click a point to select its design.${older.length ? ` The earlier constructions (${older.map(n => esc(groupName(n))).join(', ')}) have no model of hours and are not shown.` : ''}</p>`, div => {
+      if (!names.length) { div.insertAdjacentHTML('beforeend', '<div class="na">No design of the constructions of 2026-12-27 (A, A′, H, B′, B) in this data.</div>'); return; }
+      const groups = {};
+      for (const n of names) (groups[kindOf(F.designs[n])] = groups[kindOf(F.designs[n])] || []).push(n);
+      const kinds = KINDS.filter(k => groups[k]);
+      const front = {};
+      for (const k of kinds) {
+        groups[k].sort((a, b) => P(a).build_hours - P(b).build_hours);
+        let best = Infinity;
+        front[k] = groups[k].filter(n => (P(n).objective < best - 1e-9 ? ((best = P(n).objective), true) : false));
+      }
+      const specs = [
+        ['Objective: the mean of still-air and circling sink [m/s]', p => p.objective, 4],
+        ['Still-air sink, the minimum [m/s]', p => p.sink_rate, 4],
+        [`Circling sink, ${f(bank, 0)}° bank [m/s]`, p => p.turn_sink_rate, 4],
+        ['All-up mass [g]', p => 1e3 * p.mass, 1],
+        ['Span [m]', p => p.span, 2],
+        ['Height climbed per charge [m]', p => p.total_ascent, 0],
+      ];
+      const panels = specs.map(([title, fn, nd], i) => {
+        const traces = [], labels = [], ann = [];
+        for (const k of kinds) {
+          const col = t.c[k], fr = front[k];
+          traces.push(line(fr.map(n => P(n).build_hours), fr.map(n => fn(P(n))), col, { hoverinfo: 'skip', line: { color: col, width: 2 } }));
+          for (const n of groups[k]) {
+            const onFront = fr.includes(n), sel = n === current;
+            traces.push(mark(P(n).build_hours, fn(P(n)), col, short(n), {
+              customdata: [n], marker: { color: onFront ? col : t.bg, size: sel ? 13 : 9, symbol: 'circle', line: { color: sel ? t.ink : col, width: sel ? 2.5 : 1.8 } },
+              hovertemplate: `${esc(short(n))}: %{y:.${nd}f} at %{x:.1f} h<extra></extra>`,
+            }));
+            if (i === 0) ann.push(label(P(n).build_hours, fn(P(n)), sel ? `<b>${esc(short(n))}</b>` : esc(short(n)), col, { yanchor: 'bottom', yshift: 7, xanchor: 'center', xshift: 0, font: { color: col, size: narrow() ? 10.5 : 11.5 } }));
+          }
+          if (i > 0) labels.push({ xs: groups[k].map(n => P(n).build_hours), ys: groups[k].map(n => fn(P(n))), text: `${KIND_NAME[k]}, ${KIND_TEXT[k]}`, color: col, bold: kindOf(d) === k });
+        }
+        const r = range(traces.map(tr => tr.y), 0.12);
+        return { title, traces, labels, ann, y: { range: i === 0 && r ? [r[0], r[1] + 0.15 * (r[1] - r[0])] : r } };
+      });
+      const hours = names.map(n => P(n).build_hours);
+      const plot = plotDiv(div);
+      chart(plot, { xtitle: 'Peter’s hands-on hours to build the wing [h]', panels, panelPx: narrow() ? 150 : 175, x: { range: range(hours, 0.1) }, mr: narrow() ? 90 : 200 });
+      plot.on('plotly_click', e => { const n = get(e, 'points', 0, 'customdata'); if (n && F.designs[n]) select(n); });
+      div.insertAdjacentHTML('beforeend', '<p class="meta">The optimizer’s numbers (<code>*.performance.json</code>). Hours count Peter’s own hands-on time (gluing, not cure; loading a Cricut mat, not its run), from per-task minutes in <code>feather/constructions.py</code>. The selected design has the dark ring.</p>');
+    });
+
+    if (names.length) {
+      const rows = names.map(n => {
+        const D_ = F.designs[n], p = D_.performance, c = D_.construction || {};
+        const least = leastMargins(c), bind = Object.keys(least).filter(k => least[k] < BINDS);
+        const wing = get(c, 'mass', 'parts');
+        const wingMass = wing ? Object.values(wing).reduce((a, b) => a + b, 0) + c.mass.glue + c.mass.joint : null;
+        const crit = v => (ok(v) ? `<span class="${v >= 0 ? 'good' : 'bad'}">${f(v, 3)}</span>` : '—');
+        const sel = n === current ? ' focus' : '';
+        return `<tr><th class="pick${sel}" data-design="${esc(n)}" style="color:${t.c[kindOf(D_)]}">${esc(short(n))}</th>${[
+          esc(`${KIND_NAME[kindOf(D_)]}, ${(D_.params.construction_settings || {}).cap_stock || ''}${(D_.params.construction_settings || {}).foam && ['H', "B'", 'B'].includes(kindOf(D_)) ? ', ' + D_.params.construction_settings.foam : ''}`),
+          f(p.build_hours, 1), f(p.objective, 4), f(p.sink_rate, 4), f(p.turn_sink_rate, 4), f(1e3 * p.mass, 1), f(1e3 * wingMass, 1), f(p.span, 2), f(p.total_ascent, 0),
+          crit(p.stall_criterion), crit(p.turn_stall_criterion), bind.length ? esc(bind.map(memberName).join(', ')) : 'none',
+        ].map((v, k) => `<td class="${k === 0 || k === 11 ? '' : 'num'}${sel}">${v}</td>`).join('')}</tr>`;
+      });
+      const tdiv = block(el, `<h2>The designs</h2>${table(['Design', 'Construction, stock', { text: 'Hours [h]', cls: 'num' }, { text: 'Objective [m/s]', cls: 'num' }, { text: 'Still-air sink [m/s]', cls: 'num' }, { text: 'Circling sink [m/s]', cls: 'num' }, { text: 'Mass [g]', cls: 'num' }, { text: 'Wing, with growth [g]', cls: 'num' }, { text: 'Span [m]', cls: 'num' }, { text: 'Height per charge [m]', cls: 'num' }, { text: 'Stall, straight [–]', cls: 'num' }, { text: 'Stall, turn [–]', cls: 'num' }, 'Binding members'], rows)}<p class="meta">Click a design’s name to select it. Stall: NACA TN 713’s criterion over the outer wing, the least c<sub>l,max</sub> − c<sub>l</sub> outboard of 0.7 b/2 at the stall onset less the margin it requires (≥ 0 passes). Binding members: those within ${BINDS} of failing somewhere along the span.</p>`);
+      tdiv.querySelectorAll('th[data-design]').forEach(th => (th.onclick = () => select(th.dataset.design)));
+    }
+
+    if (!isNew(d)) {
+      block(el, `<h2>${esc(long(d.name))}</h2><div class="na">The selected design’s wing is of an earlier construction (${esc(kindOf(d) || 'unknown')}), with a tube spar: its structure is on the Structure tab. Select a design of A, A′, H, B′ or B to see its members, mass, hours, stall progression, flex and sections.</div>`);
+      return;
+    }
+    const c = d.construction, p = d.performance || {}, color = kindColor(t, d);
+    if (!c) { el.insertAdjacentHTML('beforeend', na(d, 'construction', 'The construction’s analyses')); return; }
+    const half = (p.span || 1) / 2;
+    const wingParts = Object.entries(c.mass.parts);
+    const wingBare = wingParts.reduce((a, [, m]) => a + m, 0);
+    const least = leastMargins(c);
+    const binding = Object.keys(least).filter(k => least[k] < BINDS);
+    const sv = c.settings || {}, cv = c.variables || {};
+    const mm = x => f(1e3 * x, 1);
+    block(el, `<h2>${esc(long(d.name))}</h2>
+      <div class="cards">
+        ${card('Hands-on hours', f(c.hours.total, 1), 'h', `${f(c.hours.cricut_mats_packed, 0)} Cricut mats of balsa, packed`)}
+        ${card('Objective', f(p.objective, 4), 'm/s', `still air ${f(p.sink_rate, 4)}, circling ${f(p.turn_sink_rate, 4)} m/s`)}
+        ${card('Wing mass', f(1e3 * (wingBare + c.mass.glue + c.mass.joint), 1), 'g', `${f(1e3 * wingBare, 1)} g of parts, ${f(1e3 * (c.mass.glue + c.mass.joint), 1)} g of expected growth`)}
+        ${card('Binding members', String(binding.length), '', binding.length ? esc(binding.map(memberName).join(', ')) : `none within ${BINDS}`)}
+      </div>
+      <p>${esc(KIND_NAME[c.construction])}: ${esc(KIND_TEXT[c.construction])}. Caps of ${esc(sv.cap_stock || '')}, ${f(get(c, 'sections', 'root', 'cap_layers'), 2)} layers at the root${['A', "A'", 'H'].includes(c.construction) ? `; ribs every ${mm(cv.rib_spacing)} mm, their tails capped with ${f(1e3 * cv.rib_cap_thickness, 2)} mm carbon` : ''}${['A', "A'"].includes(c.construction) ? `; riblets under the D-box every ${mm(cv.riblet_spacing)} mm` : ''}${['H', "B'", 'B'].includes(c.construction) ? `; a ${esc(sv.foam || '')} core in ${f(sv.panels_per_half, 0)} hot-wired panels a half` : ''}.</p>`);
+
+    const grid = block(el, '<div class="grid2"><div class="mass-box"></div><div class="hours-box"></div></div>');
+    block($('.mass-box', grid), '<h2>Wing mass by part</h2>', div => {
+      const growth = [[`Glue (${pct(c.mass.glue_fraction, 0)}% of the parts)`, c.mass.glue], ['Center joint and tips', c.mass.joint]];
+      const items = [...wingParts.map(([k, m]) => [partName(k), m, false]).sort((a, b) => a[1] - b[1]), ...growth.map(([k, m]) => [k, m, true])];
+      const bar = { type: 'bar', orientation: 'h', x: items.map(q => 1e3 * q[1]), y: items.map(q => q[0]), marker: { color: items.map(q => (q[2] ? rgba(color, 0.4) : color)), line: { color, width: 1 } }, text: items.map(q => `${f(1e3 * q[1], 2)} g${q[2] ? ', growth' : ''}`), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink }, hovertemplate: '%{y}: %{x:.2f} g<extra></extra>' };
+      Plotly.react(plotDiv(div), [bar], base(t, {
+        height: 70 + 28 * items.length, margin: { l: narrow() ? 130 : 190, r: 20, t: 10, b: 46 }, bargap: 0.3,
+        xaxis: axis(t, 'Mass, both halves [g]', { range: [0, 1.4e3 * maxOf(items.map(q => q[1]))] }),
+        yaxis: axis(t, null, { automargin: true, ticks: '', showline: false }),
+      }), CONFIG);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Each part from its section’s mass per length along both halves (<code>constructions.section</code>). The pale bars are the expected growth that the parts leave out, carried apart from the margin: glue at ${pct(c.mass.glue_fraction, 0)}% of the parts, and the center joint and tips (<code>hardware.wing_glue_fraction</code>, <code>wing_joint_mass</code>).</p>`);
+    });
+    block($('.hours-box', grid), '<h2>Hours by task</h2>', div => {
+      const items = Object.entries(c.hours.breakdown).filter(([, h]) => h > 1e-6).sort((a, b) => a[1] - b[1]);
+      const per = k => (c.hours.minutes[k] || [null, ''])[0];
+      const bar = { type: 'bar', orientation: 'h', x: items.map(q => q[1]), y: items.map(q => TASKS[q[0]] || q[0]), marker: { color }, text: items.map(([k, h]) => `${f(h, 1)} h: ${sig(c.hours.counts[k], 3)} × ${per(k)} min`), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink }, customdata: items.map(([k]) => (c.hours.minutes[k] || [0, ''])[1]), hovertemplate: '%{y}: %{x:.2f} h<br>%{customdata}<extra></extra>' };
+      Plotly.react(plotDiv(div), [bar], base(t, {
+        height: 70 + 28 * items.length, margin: { l: narrow() ? 130 : 170, r: 20, t: 10, b: 46 }, bargap: 0.3,
+        xaxis: axis(t, 'Peter’s hands-on time [h]', { range: [0, 1.75 * maxOf(items.map(q => q[1]))] }),
+        yaxis: axis(t, null, { automargin: true, ticks: '', showline: false }),
+      }), CONFIG);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Total ${f(c.hours.total, 1)} h, both halves: each task’s count times its minutes (judged, or from build logs; hover a bar for what a unit is). Counts are continuous, as the optimizer trades them.</p>`);
+    });
+
+    block(el, '<h2>What sizes the structure</h2>', div => membersChart(div, d, t));
+
+    block(el, '<h2>Stall progression</h2>', div => {
+      const st = d.stall;
+      if (!st || !st.straight) { div.insertAdjacentHTML('beforeend', na(d, 'stall', 'The stall progression')); return; }
+      const S = st.straight, T = st.turn, x = S.eta.map(e => e * half), xt = T.eta.map(e => e * half);
+      const sub = (a, b) => a.map((v, k) => (ok(v) && ok(b[k]) ? v - b[k] : null));
+      const L = (xs, ys, col, name, dash, w = 2.2) => line(xs, ys, col, { name, line: { color: col, width: w, dash }, hovertemplate: `${name}: %{y:.3f} at %{x:.3f} m<extra></extra>` });
+      const e07 = st.tn713_eta * half;
+      const v07 = [vline(e07, t.ctx, 'dash')];
+      const a07 = label(e07, 1, '0.7 b/2', t.ink2, { yref: 'domain', yanchor: 'top', xshift: 4 });
+      const inner = 'inner half', outer = 'outer half';
+      const req = (r, col) => ({ type: 'line', x0: e07, x1: half, y0: r, y1: r, line: { color: col, width: 1.6, dash: 'solid' } });
+      const panels = [
+        { title: `Straight, at the stall onset (α ${f(S.alpha_stall, 2)}°, ${f(S.speed, 2)} m/s): section c<sub>l</sub> and c<sub>l,max</sub> [–]`,
+          traces: [L(x, S.strips.right.cl_max, t.ctx, 'c_l,max', 'solid', 1.6), L(x, S.strips.right.cl_stall, color, 'c_l', 'solid')],
+          labels: [{ xs: x, ys: S.strips.right.cl_max, text: 'c<sub>l,max</sub>', color: t.ink2 }, { xs: x, ys: S.strips.right.cl_stall, text: 'c<sub>l</sub>', color, bold: true }], shapes: v07, ann: [a07] },
+        { title: `In the ${f(st.bank_angle, 0)}° turn, at the stall onset (α ${f(T.alpha_stall, 2)}°, ${f(T.speed, 2)} m/s) [–]`,
+          traces: [L(xt, T.strips.right.cl_max, t.ctx, `c_l,max, ${inner}`, 'solid', 1.6), L(xt, T.strips.left.cl_max, t.ctx, `c_l,max, ${outer}`, 'dash', 1.6),
+            L(xt, T.strips.right.cl_stall, color, `c_l, ${inner}`, 'solid'), L(xt, T.strips.left.cl_stall, color, `c_l, ${outer}`, 'dash')],
+          labels: [{ xs: xt, ys: T.strips.right.cl_max, text: `c<sub>l,max</sub>, ${inner}`, color: t.ink2 }, { xs: xt, ys: T.strips.left.cl_max, text: `c<sub>l,max</sub>, ${outer}`, color: t.ink2 },
+            { xs: xt, ys: T.strips.right.cl_stall, text: `c<sub>l</sub>, ${inner}`, color, bold: true }, { xs: xt, ys: T.strips.left.cl_stall, text: `c<sub>l</sub>, ${outer}`, color }], shapes: v07 },
+        { title: 'Margin to the section’s stall, c<sub>l,max</sub> − c<sub>l</sub> [–]',
+          traces: [L(x, sub(S.strips.right.cl_max, S.strips.right.cl_stall), color, 'straight', 'solid'),
+            L(xt, sub(T.strips.right.cl_max, T.strips.right.cl_stall), color, `turn, ${inner}`, 'dash', 1.8), L(xt, sub(T.strips.left.cl_max, T.strips.left.cl_stall), color, `turn, ${outer}`, 'dot', 1.8)],
+          labels: [{ xs: x, ys: sub(S.strips.right.cl_max, S.strips.right.cl_stall), text: 'straight', color, bold: true },
+            { xs: xt, ys: sub(T.strips.right.cl_max, T.strips.right.cl_stall), text: `turn, ${inner}`, color }, { xs: xt, ys: sub(T.strips.left.cl_max, T.strips.left.cl_stall), text: `turn, ${outer}`, color }],
+          shapes: [...v07, hline(0, t.ctx, 'solid'), req(Math.max(S.required_07, T.required_07), t.b)],
+          ann: [label(e07, Math.max(S.required_07, T.required_07), `TN 713 asks ≥ ${Math.abs(T.required_07 - S.required_07) > 0.0005 ? `${f(S.required_07, 3)} straight, ${f(T.required_07, 3)} in the turn,` : f(S.required_07, 3)} outboard`, t.b, { yanchor: 'bottom', yshift: 2, xanchor: 'left', xshift: 2 })] },
+      ];
+      chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 160 : 190, x: { range: [0, half * 1.01] }, mr: narrow() ? 90 : 150 });
+      const passes = v => (ok(v) ? `<span class="${v >= 0 ? 'good' : 'bad'}">${f(v, 3)} (${v >= 0 ? 'passes' : 'fails'})</span>` : '—');
+      const rowsS = [
+        ['Speed', f(S.speed, 2), f(T.speed, 2), 'm/s'],
+        ['Angle of attack at the stall onset', f(S.alpha_stall, 2), f(T.alpha_stall, 2), 'deg'],
+        ['… of the trimmed flight it starts from', f(S.alpha, 2), f(T.alpha, 2), 'deg'],
+        ['Wing C<sub>L</sub> at the stall onset', f(S.CL_stall, 3), '—', '–'],
+        ['Where the stall starts, η', f(S.eta_stall, 2), `${f(T.eta_stall, 2)} (${f(100 * T.right_stall, 0)}% on the inner half)`, '–'],
+        ['Margin at 0.7 b/2, inner (right) / outer (left) half', `${f(S.margin_07.right, 3)}`, `${f(T.margin_07.right, 3)} / ${f(T.margin_07.left, 3)}`, '–'],
+        ['Least margin outboard of 0.7 b/2', f(S.margin_outboard.right, 3), `${f(T.margin_outboard.right, 3)} / ${f(T.margin_outboard.left, 3)}`, '–'],
+        ['TN 713’s required margin', f(S.required_07, 3), f(T.required_07, 3), '–'],
+        ['Criterion, least margin outboard less the required (≥ 0)', passes(S.criterion_outboard.right), `${passes(T.criterion_outboard.right)} / ${passes(T.criterion_outboard.left)}`, '–'],
+        ['… the optimizer’s', passes(p.stall_criterion), passes(p.turn_stall_criterion), '–'],
+      ].map(([q, a, b, u]) => row([q, a, b, { text: u, cls: 'unit' }]));
+      div.insertAdjacentHTML('beforeend', table(['Quantity', { text: 'Straight', cls: 'num' }, { text: `Turn, ${f(st.bank_angle, 0)}°`, cls: 'num' }, { text: 'Unit', cls: 'unit' }], rowsS, 'narrow') +
+        `<p class="meta">A lifting line of both halves with NeuralFoil’s c<sub>l,max</sub> at each strip’s own Reynolds number, on the section the air sees at the mean chord, the wing twisted as it flies there (<code>feather.handling</code>): the angle of attack raised from the slowest glide of the envelope, and from the design turn, until the first section reaches its c<sub>l,max</sub>. NACA TN 713 asks a margin of ${f(st.tn713_margin, 2)} at 0.7 b/2 there (more if the stall starts outboard of it); the optimizer holds it over the whole outer wing. In the turn the inner half flies slower. NeuralFoil is optimistic about c<sub>l,max</sub> below Re 100k, the more so toward the tip, so the real margin outboard is smaller.</p>`);
+    });
+
+    block(el, '<h2>Aft section’s flex</h2>', div => {
+      const fx = c.flex;
+      const x = fx.eta.map(e => e * half);
+      const te = cam => cam.map((v, k) => (ok(v) ? 1e3 * v * Math.PI / 180 * fx.aft_length[k] : null)); // The flap turns as far as the trailing edge deflects over the aft length
+      const film = fx.covering_te_rotation.map(r => -0.8 * r * 180 / Math.PI); // [rad, trailing edge up] to the flap's [deg, down]
+      const cases = [[`min sink, ${f(fx.min_sink_speed, 2)} m/s`, fx.min_sink, 'solid', 2.4], [`fastest, ${f(fx.fastest_speed, 2)} m/s`, fx.fastest, 'dash', 2]];
+      const hasFilm = film.some(v => Math.abs(v) > 1e-6);
+      const mk = (title, fn) => ({
+        title,
+        traces: [...cases.map(([n, cam, dash, w]) => line(x, fn(cam), color, { name: n, mode: 'lines+markers', marker: { size: 4, color }, line: { color, width: w, dash }, hovertemplate: `${n}: %{y:.3f} at %{x:.3f} m<extra></extra>` })),
+          ...(hasFilm ? [line(x, fn(film), t.ctx, { name: 'the film’s pull alone', line: { color: t.ctx, width: 1.4, dash: 'dot' }, hovertemplate: 'the film’s pull alone: %{y:.3f}<extra></extra>' })] : [])],
+        labels: [...cases.map(([n, cam]) => ({ xs: x, ys: fn(cam), text: n, color, bold: n.startsWith('min') })), ...(hasFilm ? [{ xs: x, ys: fn(film), text: 'the film’s pull alone', color: t.ink2 }] : [])],
+        shapes: [hline(0, t.ctx, 'solid')],
+      });
+      chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels: [mk('Aft section’s turn, as a flap at the spar, trailing edge down [deg]', cam => cam), mk('Trailing edge’s deflection, down [mm]', te)], panelPx: narrow() ? 160 : 190, x: { range: [0, half * 1.01] }, mr: narrow() ? 90 : 170 });
+      div.insertAdjacentHTML('beforeend', `<p class="meta">The optimizer’s flight shape at each station (<code>design.flight_shape</code>): the aft section’s compliance times the moment of its load about the spar (NeuralFoil’s edge velocities), plus the covering’s own pull${hasFilm ? ' (the dotted line: film on top only bends the rib tails up)' : ''}; flown as a flap at the spar that turns as far as the trailing edge deflects over the aft length (${f(1e3 * fx.aft_length[0], 0)} mm at the root).</p>`);
+    });
+
+    block(el, '<h2>Sections, as built and as the air sees them</h2>', div => {
+      for (const where of ['root', 'tip']) {
+        const sc = c.sections[where];
+        if (!sc) continue;
+        const X = pts => pts.map(q => 1e3 * q[0]), Z = pts => pts.map(q => 1e3 * q[1]);
+        const same = sc.rib.length === sc.air.length && sc.rib.every((q, k) => Math.abs(q[1] - sc.air[k][1]) < 2e-5);
+        const traces = [
+          line(X(sc.rib), Z(sc.rib), t.ctx, { name: 'rib', fill: 'toself', fillcolor: rgba(t.ctx, 0.22), line: { color: t.ctx, width: 1.2 }, hovertemplate: 'rib: %{x:.1f}, %{y:.2f} mm<extra></extra>' }),
+          line(X(sc.air), Z(sc.air), color, { name: 'the air sees', line: { color, width: 2 }, hovertemplate: 'the air sees: %{x:.1f}, %{y:.2f} mm<extra></extra>' }),
+        ];
+        const shapes = [], w = 1e3 * sc.cap_width, xs = 1e3 * sc.x_spar, h = 1e3 * sc.stack;
+        if (h > 0) for (const zc of [sc.z_cap_top, sc.z_cap_bottom]) shapes.push({ type: 'rect', x0: xs - w / 2, x1: xs + w / 2, y0: 1e3 * zc - h / 2, y1: 1e3 * zc + h / 2, fillcolor: t.ink, line: { width: 0 } });
+        shapes.push({ type: 'line', x0: xs, x1: xs, y0: 1e3 * sc.z_cap_bottom + h / 2, y1: 1e3 * sc.z_cap_top - h / 2, line: { color: t.ink2, width: 1.5 } });
+        const zc = 1e3 * sc.chord, zr = [minOf(Z(sc.rib).concat(Z(sc.air))) - 0.03 * zc - 1, maxOf(Z(sc.rib).concat(Z(sc.air))) + 0.06 * zc + 2];
+        const xr = [-4, 1e3 * sc.chord + 4];
+        const plot = plotDiv(div);
+        const W = plot.clientWidth || 800, ml = narrow() ? 46 : 58, mr = 16, mt = 30, mb = 46;
+        const height = Math.max(150, Math.round((W - ml - mr) * (zr[1] - zr[0]) / (xr[1] - xr[0]) + mt + mb));
+        const ann = [label(xs, 1e3 * sc.z_cap_top + h / 2, `caps: ${f(sc.cap_layers, 2)} layers, ${f(h, 2)} mm`, t.ink, { yanchor: 'bottom', yshift: 4, xanchor: 'center', xshift: 0 }),
+          label(1e3 * sc.chord, 0, same ? 'the air sees the airfoil itself' : 'the air sees (color); the rib (gray)', same ? t.ink2 : color, { xanchor: 'right', yanchor: 'top', yshift: -10, xshift: -2 })];
+        chart(plot, { xtitle: 'Chordwise x [mm]', height, ml, mr, mt, mb, x: { range: xr, zeroline: false }, panels: [{ title: `${where === 'root' ? 'Root' : 'Tip'}, ${f(1e3 * sc.chord, 0)} mm chord at η ${f(sc.eta, 2)}: z [mm]`, traces, shapes, ann, y: { range: zr, scaleanchor: 'x', scaleratio: 1, zeroline: false } }] });
+      }
+      div.insertAdjacentHTML('beforeend', `<p class="meta">At equal scales, in mm. Gray: the rib (or core) cut to the airfoil; color: the section the air sees (<code>design.air_sections</code>): ${['B', "B'"].includes(c.construction) ? 'molded on Mylar, the air sees the airfoil itself' : `films sagged between ribs ${mm(cv.rib_spacing)} mm apart${c.construction !== "A'" ? ', and under the open bottom the flow reattaching on the film behind the spar’s step' : ''}`}. Black: the spar caps’ stacks, ${f(1e3 * get(c, 'sections', 'root', 'cap_width'), 1)} mm wide, on the web.</p>`);
     });
   };
 
@@ -821,6 +1124,16 @@
 
     // Spar
     block(el, `<h2>Spar</h2>`, div => {
+      if (!g.spar_diameters) { // The constructions of 2026-12-27: stacked caps on a web, to the tip
+        const layers = g.cap_layers || [], color = kindColor(t, d);
+        chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panelPx: 200, x: { range: [0, half * 1.02] }, panels: [{
+          title: `Layers of cap stock (${esc(get(d, 'params', 'construction_settings', 'cap_stock') || 'strip 0.3 x 3 mm')}) in each spar cap [–]`,
+          traces: [line(g.stations.map(e => e * half), layers, color, { line: { color, width: 2.4, shape: 'hv' }, mode: 'lines+markers', marker: { size: 6, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })],
+          y: { range: [0, 1.15 * Math.max(1, maxOf(layers))] },
+        }] });
+        div.insertAdjacentHTML('beforeend', `<p class="meta">Carbon caps, top and bottom, stacked and staggered on a vertical-grain balsa web, at ${pct(g.spar_x_over_c, 0)}% of the local chord, from the root to the tip; each step holds from its station to the next. Their margins are on the Constructions tab.</p>`);
+        return;
+      }
       const eta = g.stations, dia = g.spar_diameters;
       const y = eta.map(e => e * half);
       const panel = {
@@ -1223,18 +1536,25 @@
       };
       const ratio = (st, sr) => st.map((v, k) => (ok(v) && ok(sr[k]) && sr[k] > 0 ? v / sr[k] : null));
       const spar = c => c.spar_stress.map(v => (ok(v) ? v / SPAR_STRENGTH : null));
+      const tube = !isNew(d); // The earlier constructions' tube spar; the 2026-12-27 ones' members are below
       const panels = [
         mk('Shear [N]', c => c.shear, { atRoot: true }),
         mk('Bending moment [N·m]', c => c.bending_moment, { atRoot: true }),
-        mk('Spar stress / its strength [–]', spar, { atRoot: true, extra: { shapes: [hline(1, t.b, 'solid')] } }),
-        mk(`Wing structure (${esc(s.one_g.structure || 'skin')}) stress / its strength [–]`, c => ratio(c.wing_stress, c.wing_strength), { atRoot: true, extra: { shapes: [hline(1, t.b, 'solid')] } }),
+        ...(tube ? [
+          mk('Spar stress / its strength [–]', spar, { atRoot: true, extra: { shapes: [hline(1, t.b, 'solid')] } }),
+          mk(`Wing structure (${esc(s.one_g.structure || 'skin')}) stress / its strength [–]`, c => ratio(c.wing_stress, c.wing_strength), { atRoot: true, extra: { shapes: [hline(1, t.b, 'solid')] } }),
+        ] : []),
         mk('Deflection [mm]', c => c.heave.map(v => (ok(v) ? 1e3 * v : null))),
       ];
-      panels[0].ann.push(label(s.one_g.spar_end, 1, 'spar ends', t.ink2, { yref: 'domain', yanchor: 'top' }));
-      for (const k of [2, 3]) panels[k].ann.push(label(1, 1, 'failure', t.b, { xref: 'domain', xanchor: 'right', yanchor: 'bottom' }));
+      if (ok(s.one_g.spar_end)) panels[0].ann.push(label(s.one_g.spar_end, 1, 'spar ends', t.ink2, { yref: 'domain', yanchor: 'top' }));
+      if (tube) for (const k of [2, 3]) panels[k].ann.push(label(1, 1, 'failure', t.b, { xref: 'domain', xanchor: 'right', yanchor: 'bottom' }));
       chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 140 : 160 });
       const n = s.load_factor || {};
-      div.insertAdjacentHTML('beforeend', `<p class="meta">The right half of the wing as a cantilever under the min-sink lift distribution (LiftingLine) times the load factor, less its own weight. Limit load factor ${f(n.n_limit, 2)} (stall at ${f(n.speed, 1)} m/s: ${f(n.n_stall, 2)}; 3 m/s gust: ${f(n.n_gust, 2)}), times 1.5 for the ultimate load. Spar strength: ${f(SPAR_STRENGTH / 1e9, 2)} GPa, the flexural minimum of pultruded carbon. Tip deflection at 1 g: ${f(1e3 * s.one_g.tip_deflection, 1)} mm.${s.one_g.sheet_buckling_load_factor != null ? ` The D-tube’s sheet buckles at ${f(s.one_g.sheet_buckling_load_factor, 2)} g where the spar runs (as a curved panel, after Bruhn C9): whole at 1 g, where it stiffens the wing, and buckled at the ultimate load, where the spar carries the bending alone.` : ''}</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">The right half of the wing as a cantilever under the min-sink lift distribution (LiftingLine) times the load factor, less its own weight. Limit load factor ${f(n.n_limit, 2)} (stall at ${f(n.speed, 1)} m/s: ${f(n.n_stall, 2)}; 3 m/s gust: ${f(n.n_gust, 2)}), times 1.5 for the ultimate load.${tube ? ` Spar strength: ${f(SPAR_STRENGTH / 1e9, 2)} GPa, the flexural minimum of pultruded carbon.` : ''} Tip deflection at 1 g: ${f(1e3 * s.one_g.tip_deflection, 1)} mm.${s.one_g.sheet_buckling_load_factor != null ? ` The D-tube’s sheet buckles at ${f(s.one_g.sheet_buckling_load_factor, 2)} g where the spar runs (as a curved panel, after Bruhn C9): whole at 1 g, where it stiffens the wing, and buckled at the ultimate load, where the spar carries the bending alone.` : ''}</p>`);
+    });
+    if (isNew(d)) block(el, '<h2>The wing’s members</h2>', div => {
+      if (!d.construction) { div.insertAdjacentHTML('beforeend', na(d, 'construction', 'The members’ margins')); return; }
+      membersChart(div, d, t);
     });
     block(el, '<h2>Twist</h2>', div => {
       const stations = get(d, 'geometry', 'stations');

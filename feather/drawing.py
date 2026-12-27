@@ -45,6 +45,9 @@ DIM = "0.35"  # Dimension and extension lines: gray, context
 THIN = 0.4  # [pt]
 OUTLINE = 0.8  # [pt]
 SCALES = [2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20]  # Drafting scales 1:n to choose from
+# The wing constructions of 2026-12-27 (feather.constructions), whose caps and web run to the tip
+WING_2026 = {"A": "built up, bottom open", "A'": "built up, bottom covered", "H": "foam nose, built-up aft",
+             "B'": "molded, carbon tissue", "B": "molded, glass"}
 
 
 def _monospace_font() -> str:
@@ -348,6 +351,14 @@ def performance_rows(perf: dict, settings: d.Settings = d.Settings()) -> list:
     ]
 
 
+def _spar_params(params: dict) -> dict:
+    """`params` for `geometry.spar_ends`: the caps and web of the constructions of 2026-12-27 run to the tip, whatever
+    the old tube's diameters (params["spar_diameters"]) say."""
+    if params["wing_construction"] not in WING_2026:
+        return params
+    return {**params, "spar_diameters": np.ones(len(geo.wing_stations(params))).tolist()}
+
+
 def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: dict | None = None,
                  subtitle: str = "") -> list:
     """
@@ -394,7 +405,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     le, te = _wing_planform(wing)
     for m in [lambda q: q, _mirror]:
         sheet.polygon(top(np.concatenate([m(le), m(te)[::-1]])), zorder=3)
-        root, end = (np.array(q, dtype=float) for q in geo.spar_ends(params))
+        root, end = (np.array(q, dtype=float) for q in geo.spar_ends(_spar_params(params)))
         sheet.line(top(m(np.array([root, end]))), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
     vle, vte = _wing_planform(vtail)
     # The hinge: one straight line from the ruddervator's root (the second section) to the tip
@@ -430,7 +441,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     te_x = top([te[0, 0], 0, 0])[0]
     free_x = te_x + 0.45
     y = top([0, -v_tip, 0])[1] - 0.3
-    root, end = (np.array(q, dtype=float) for q in geo.spar_ends(params))
+    root, end = (np.array(q, dtype=float) for q in geo.spar_ends(_spar_params(params)))
 
     def on_wing(eta, x_over_c):  # A point on the left half of the wing [m]
         i = np.searchsorted(le[:, 1], eta * tip_y)  # The first section outboard of eta
@@ -461,8 +472,13 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
              "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "xps_core": f"hot-wire-cut XPS (Foamular 150), {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, Polyspan-covered",
+             **{k: f"{k}: {v}" for k, v in WING_2026.items()},
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
+         f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps, "
+         f"{float(np.ravel(params['cap_layers'])[0]):.0f} layers at the root,\n"
+         f"on a balsa web to the tip, at {params['spar_x_over_c']:.0%} chord"
+         if params["wing_construction"] in WING_2026 else
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
          f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),
     ]
