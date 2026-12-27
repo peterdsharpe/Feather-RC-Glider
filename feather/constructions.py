@@ -108,6 +108,17 @@ def _smooth_max(values, relative_softness=0.02):
     return top + scale * np.log(sum(np.exp((v - top) / scale) for v in values))
 
 
+def _margin(capacity, demand, floor):
+    """
+    (capacity - demand) / (capacity + demand + floor), a member's margin for the optimizer: >= 0 where it holds, 0
+    where it just holds (as 1 - demand / capacity), and between -1 and 1 however small an iterate makes the member
+    or however big its load, where 1 - demand / capacity runs to minus infinity as the capacity vanishes (round 12
+    of 2026-12-27 ran into constraint violations of 1e6 that way). `floor`, a small fixed amount in the units of
+    both, keeps it finite where both vanish, as at the tip.
+    """
+    return (capacity - demand) / (capacity + demand + floor)
+
+
 def _smooth_min(values, relative_softness=0.02):
     return -_smooth_max([-v for v in values], relative_softness)
 
@@ -353,8 +364,9 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
         out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop, te_strip=te)
     else:
         E_s, t_s = skin["youngs_modulus"], skin["thickness"]
+        # The skins about the core, the core, and where the core runs out the skins bonded as a laminate (2 t_s thick)
         D = [E_s * t_s * (prof["thickness_aft"][i] * c) ** 2 / 2 + out["core_youngs_modulus"] * (prof["thickness_aft"][i] * c) ** 3 / 12
-             for i in range(len(_XI))]
+             + E_s * (2 * t_s) ** 3 / 12 for i in range(len(_XI))]
         aft_compliance = _aft_load_integral(D, L_aft)
         covering_te_rotation = 0 * c
 
@@ -416,25 +428,27 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     # Caps, at the ultimate load: the outer fibre of the top stack, in compression
     z_outer = sec["z_cap_top"] + sec["stack"] / 2 - sec["z_na_ultimate"]
     sigma_cap = moment_ultimate * E_c * z_outer / sec["EI_ultimate"]
-    out["cap_compressive_strength"] = 1 - sigma_cap / hw.carbon_compressive_strength
+    out["cap_compressive_strength"] = _margin(
+        hw.carbon_compressive_strength * sec["EI_ultimate"], moment_ultimate * E_c * z_outer, hw.carbon_compressive_strength * 1e-4
+    )
     # Caps' stability on the web: a beam on an elastic foundation (Hetenyi), P_cr = 2 sqrt(k EI), the
     # foundation the vertical-grain web, k = E_L t_w / (h_w / 2), against the stack's force at the ultimate load.
     # Sideways the D-box sheet or the skin holds the cap.
     # The web between the stacks: it must have room (`caps_fit`); where an iterate gives it none, the formulas below
     # see a sliver of it, so that they stay finite
     h_web = np.fmax(sec["h_web"], 1e-5)
-    out["caps_fit"] = sec["h_web"] / (prof["depth"] * c)
+    out["caps_fit"] = sec["h_web"] / (0.05 * c)
     k = E_b * sv.web_sheet / (h_web / 2)
     EI_stack = E_c * sec["cap"]["width"] * sec["stack"] ** 3 / 12
     P_cap = sigma_cap * sec["A_cap"]
-    out["cap_buckling_on_web"] = 1 - P_cap / (2 * (k * EI_stack) ** 0.5)
+    out["cap_buckling_on_web"] = _margin(2 * (k * EI_stack) ** 0.5, P_cap, 1e-3)
 
     # Web: shear strength along the grain, and the shear buckling of a long, specially orthotropic strip
     # (Seydel; Lekhnitskii): N_cr = 4 (D_v^3 D_s)^(1/4) (8.125 + 5.045 / theta) / h^2, theta = sqrt(D_v D_s) / D_3
     # >= 1, D_v = E_L t^3 / 12 across the strip (the grain), D_s = E_T t^3 / 12 along it, D_3 = 2 G t^3 / 12.
     t_w, h_w = sv.web_sheet, h_web
     tau = shear_ultimate / (t_w * h_w)
-    out["web_shear_strength"] = 1 - tau / hw.balsa_shear_strength
+    out["web_shear_strength"] = _margin(hw.balsa_shear_strength * t_w * np.fmax(sec["h_web"], 0), shear_ultimate, 1e-3)
     E_T = hw.balsa_transverse_ratio * E_b
     theta = (E_b * E_T) ** 0.5 / (2 * hw.balsa_shear_modulus)
     N_cr = 4 * (E_b**3 * E_T) ** 0.25 * t_w**3 / 12 * (8.125 + 5.045 / theta) / h_w**2
@@ -450,9 +464,11 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         # `_aft_load_integral`.
         eps_allow = min(hw.balsa_bending_strength / E_b, hw.carbon_compressive_strength / E_c)
         s = variables["rib_spacing"]
-        strains = [aft_moment_ultimate * s * (1 - _XI[i]) ** 3 * (prof["thickness_aft"][i] * c / 2) / sec["EI_rib_tail"][i]
-                   for i in range(len(_XI) - 3)]  # To 90% of the aft section, where the load still is
-        out["rib_tail_strength"] = 1 - _smooth_max(strains) / eps_allow
+        margins = [
+            _margin(eps_allow * sec["EI_rib_tail"][i], aft_moment_ultimate * s * (1 - _XI[i]) ** 3 * (prof["thickness_aft"][i] * c / 2), 1e-9)
+            for i in range(len(_XI) - 3)  # To 90% of the aft section, where the load still is
+        ]
+        out["rib_tail_strength"] = _smooth_min(margins)
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
         out["covering_taut_1g"] = 1 - eps_bend / (hw.mylar_shrink_stress / hw.mylar_youngs_modulus)
@@ -473,8 +489,7 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         # Core shear in the aft section at the spar: the aft load's shear V = 3 M0 / L (the linear load of
         # `_aft_load_integral`), over the sandwich's depth (tau = V / d)
         d0 = prof["thickness_aft"][0] * c
-        tau_core = 3 * aft_moment_ultimate / sec["L_aft"] / d0
-        out["core_shear"] = 1 - tau_core / sec["foam"]["shear_strength"]
+        out["core_shear"] = _margin(sec["foam"]["shear_strength"] * sec["L_aft"] * d0, 3 * aft_moment_ultimate, 1e-3)
         # No floor on the core's thickness aft: a foam's modulus and strength fall where it is only a few cells
         # thick [hardware: AND], but the core's work is done where it is thick (the faces' wrinkling at the nose's
         # top, the core's shear at the spar, above); toward the trailing edge the core is cut thin and the skins bond

@@ -55,7 +55,8 @@ def test_built_up_root_matches_napkin():
     assert sec["EI_ultimate"][0] == pytest.approx(3.16, rel=0.01)
     assert sec["EI"][0] - sec["EI_ultimate"][0] == pytest.approx(2.63, rel=0.03)  # Off-centre D-box, about its own axis
     con = cs.constraints(sec, variables(1.0), **{**loads(sec), "moment_ultimate": 0.99 * onp.ones(len(ETA))})
-    sigma = (1 - con["cap_compressive_strength"][0]) * hw.carbon_compressive_strength
+    g = con["cap_compressive_strength"][0]  # (C - D) / (C + D): demand over capacity is (1 - g) / (1 + g)
+    sigma = (1 - g) / (1 + g) * hw.carbon_compressive_strength
     assert sigma == pytest.approx(0.16e9, rel=0.05)
 
 

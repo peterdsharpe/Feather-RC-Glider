@@ -285,7 +285,8 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
     twists = wing_twists(params)
     up = [0, -np.sind(params["wing_dihedral"]), np.cosd(params["wing_dihedral"])]
     xsecs = []
-    for i, eta in enumerate(wing_stations(params)):
+    stations = wing_stations(params)
+    for i, eta in enumerate(stations):
         total_twist = twists[i] if twist is None else twists[i] + twist[i]
         ahead = f * chords[i]  # Of the spar, along the chord
         xyz_le = wing_point(params, eta, wing_leading_edge_x(params, chords[i], eta) + ahead * (1 - np.cosd(total_twist)))
@@ -298,7 +299,7 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
                 airfoil=airfoil if airfoils is None else airfoils[i],
                 # Each strip, from this section to the next, flexes by the mean of its two stations'
                 control_surfaces=[]
-                if camber is None or i == len(chords) - 1
+                if camber is None or i == len(stations) - 1
                 else [asb.ControlSurface(name=f"Aft flex {i}", symmetric=True, hinge_point=f,
                                          deflection=(camber[i] + camber[i + 1]) / 2)],
             )
