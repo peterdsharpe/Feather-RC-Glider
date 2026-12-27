@@ -149,7 +149,7 @@ def deformed_airplane(design: "Design", twist, deflection) -> asb.Airplane:
 
 def save_params(params: dict, path: Path) -> None:
     def to_json(v):
-        if isinstance(v, (bool, str)):
+        if v is None or isinstance(v, (bool, str)):  # None (as a tail with no skins) stays null, not NaN
             return v
         v = np.array(v, dtype=float)
         return float(v) if v.ndim == 0 else v.tolist()
