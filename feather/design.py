@@ -890,13 +890,17 @@ def _problem(
             <= settings.turn_deflection_max,
         )
         if is_2026_construction(p):
-            # Each member of the construction under its loads (`constructions.constraints`), the caps' layers
-            # stepped down from the root, and the airfoil's surfaces apart everywhere, so that its ribs can be cut:
-            # every other limit on its shape comes from the structure it holds and the air it meets
+            # Each member of the construction under its loads (`constructions.constraints`), and the airfoil's surfaces
+            # apart everywhere, so that its ribs can be cut: every other limit on its shape comes from the structure it
+            # holds and the air it meets. The surfaces as one smooth minimum (at most the least thickness, so none
+            # crosses): pointwise, where the optimizer thins the aft section to nothing (the ribs of an open bottom are
+            # structure only), dozens of the 99 were active at once with nearly parallel gradients, and the multipliers
+            # ran to 1e11 (round 12). Likewise the caps' layers are not held stepped down here: the moment falls
+            # outboard, so the relaxed layers do, and the rounding after the solve steps them (round12.py); the
+            # constraint duplicated the bounds where the outer stations' layers reached zero.
             requirements.update({f"wing_{name}": value >= 0 for name, value in construction_constraints.items()})
-            if settings.free_cap_layers:
-                requirements["cap_layers_stepped_down"] = p["cap_layers"][1:] <= p["cap_layers"][:-1]
-            requirements["airfoil_surfaces_apart"] = airfoil.local_thickness(np.linspace(0.01, 0.99, 99)) >= 0
+            thickness = airfoil.local_thickness(np.linspace(0.01, 0.99, 99))
+            requirements["airfoil_surfaces_apart"] = np.softmin(*[thickness[i] for i in range(99)], softness=1e-4) >= 0
         else:
             requirements.update(
                     spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,
