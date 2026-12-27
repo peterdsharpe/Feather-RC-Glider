@@ -229,10 +229,10 @@ class Settings:
     boom_length_max: float = np.inf  # Any length of tube can be bought; the one on hand is 826 mm long
     tip_thickness_preferred: float = 3e-3  # Of a foam wing at 90% of the half-span, to cast or cut well [m]
     # A foam wing's airfoil, so that the foam casts or cuts, is stiff enough in torsion, and survives
-    # handling (a built-up wing needs only room for the spar, and the edges):
+    # handling (a built-up wing needs only room for the spar, and the edges, and no surfaces that cross):
     airfoil_thickness_min: float = 0.05  # Drela's HLG airfoils are 5-7% thick; the 2023 AG13 is 5.8%
     airfoil_relative_thickness_min: float = 0.35  # Over 5-70% of the chord, as a fraction of the maximum
-    airfoil_TE_thickness_min: float = 0.006  # At 90% of the chord; AG13 has 0.0077
+    airfoil_TE_thickness_min: float = 0.006  # Anywhere from 5% to 90% of the chord; AG13 has 0.0077 at 90%
     airfoil_LE_radius_min: float = 0.004  # AG13 has 0.0045
 
     ### A minor preference for ease of build: relative increases of the objective (the sink rate)
@@ -588,7 +588,9 @@ def _problem(
             wing_strength=stresses["shared"][shares] / wing_structure["strength"][shares] <= 1,
             spar_fit=spar_room[has_spar] >= 0,
             spar_stepped_down=p["spar_diameters"][has_spar[1:]] <= p["spar_diameters"][has_spar[:-1]],
-            airfoil_TE_thickness=airfoil.local_thickness(0.9) >= settings.airfoil_TE_thickness_min,
+            # Nowhere thinner than the thinnest trailing edge that can be built: without it, a built-up
+            # wing's surfaces crossed (-2.8% of the chord at 70%), and NeuralFoil scored it all the same
+            airfoil_TE_thickness=airfoil.local_thickness(np.linspace(0.05, 0.9, 18)) >= settings.airfoil_TE_thickness_min,
             airfoil_LE_radius=airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
             static_margin=static_margin >= settings.static_margin_min,
             static_margin_dive=static_margin_dive >= 0,
@@ -704,6 +706,7 @@ def _problem(
         airfoil_max_camber=airfoil.max_camber(),
         airfoil_LE_radius=airfoil.LE_radius(),
         airfoil_TE_thickness=airfoil.local_thickness(0.9),
+        airfoil_min_thickness=np.min(airfoil.local_thickness(np.linspace(0.05, 0.9, 18))),
         boom_length=boom_length,
         wing_area=wing_area,
         wing_mac=mac,
