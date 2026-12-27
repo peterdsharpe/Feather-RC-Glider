@@ -135,6 +135,7 @@ def settings_for(settings: d.Settings, params: dict) -> d.Settings:
     return dataclasses.replace(settings, foam_density=foam)
 
 
+SETTINGS = d.Settings(variant="clean_sheet")  # The requirements: a balsa V-tail, sized and stretched
 WORKERS = 2  # Processes at a time: two on a shared workstation; on a remote box, one per job (--workers)
 
 
@@ -150,7 +151,7 @@ def optimize_all(jobs: dict) -> dict:
 
 def main(trades: bool = False):
     results = {}
-    settings = d.Settings(variant="clean_sheet")
+    settings = SETTINGS
 
     ### 1. The 2023 design, analyzed alongside 2., every way to build it, from the warm start
     start = d.load_params(DESIGNS / "start.json")
@@ -215,6 +216,6 @@ if __name__ == "__main__":
     if args.trades_only:
         params = d.load_params(DESIGNS / "design_2026.json")
         performance = json.loads((DESIGNS / "design_2026.performance.json").read_text())
-        run_trades(d.make_design(params), performance, settings_for(d.Settings(), params))
+        run_trades(d.make_design(params), performance, settings_for(SETTINGS, params))
     else:
         main(trades=args.trades)
