@@ -163,6 +163,20 @@ _hinge_slope_2023, _hinge_x0_2023 = onp.polyfit(
 )  # The hinge line of the 2023 panel: the least-squares straight line through `vtail_hinge_x_over_c` of the chord
 
 
+def vtail_hinge_fractions(planform: dict = hw.vtail_planform):
+    """
+    The ruddervator's hinge at each station of a V-tail panel's planform (in the 2023 panel's units, as
+    `hardware.vtail_planform`, perhaps with the ruddervator's root station added, as `make_vtail` does), as a
+    fraction of the local chord [-]: on one straight line, the least-squares line through
+    `hardware.vtail_hinge_x_over_c` of the measured stations' chords. A tape hinge is straight; at a fixed
+    fraction of a curved panel's chord it was not (off by up to 1.35 mm on the 2026 design's tail). The scaling
+    of `vtail_scales` keeps a straight line straight, so the fractions hold at any scale. 2023 stations:
+    0.59, 0.60, 0.64, 0.63, 0.60 and, at the tip, 0.47.
+    """
+    y, x, chord = (np.array(planform[k]) if not np.is_casadi_type(planform[k]) else planform[k] for k in ("y_le", "x_le", "chord"))
+    return (_hinge_slope_2023 * y + _hinge_x0_2023 - x) / chord
+
+
 def vtail_moving_root(params: dict):
     """
     Where each ruddervator starts, along the panel's span from the boom axis [m]: past the mount (the boom,
@@ -204,6 +218,7 @@ def make_vtail(params: dict) -> asb.Wing:
     root_chord = sx * planform["chord"][0]
     x_le_root = params["x_tail"] - vtail_root_on_boom * root_chord
     n = len(planform["chord"])
+    hinge = [(_hinge_slope_2023 * planform["y_le"][i] + _hinge_x0_2023 - planform["x_le"][i]) / planform["chord"][i] for i in range(n)]
     xsecs = []
     for i in range(n):
         y = sy * planform["y_le"][i]
@@ -221,12 +236,12 @@ def make_vtail(params: dict) -> asb.Wing:
                     asb.ControlSurface(
                         name="Elevator",
                         symmetric=True,
-                        hinge_point=hw.vtail_hinge_x_over_c,
+                        hinge_point=hinge[i],
                     ),
                     asb.ControlSurface(
                         name="Rudder",
                         symmetric=False,
-                        hinge_point=hw.vtail_hinge_x_over_c,
+                        hinge_point=hinge[i],
                     ),
                 ]
                 if 0 < i < n - 1

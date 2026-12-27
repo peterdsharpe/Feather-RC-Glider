@@ -87,11 +87,14 @@ def planform(params: dict):
 
 def hinge_x(params: dict, y):
     """
-    X of the hinge line [mm] at span station y [mm], in the panel's flat frame: the least-squares straight line
-    through `hardware.vtail_hinge_x_over_c` of the chord at the measured stations.
+    X of the hinge line [mm] at span station y [mm], in the panel's flat frame: the straight line of
+    `geometry.vtail_hinge_fractions`, the least-squares line through `hardware.vtail_hinge_x_over_c` of the chord
+    at the measured stations.
     """
     ys, x_le, chord = planform(params)
-    slope, x0 = np.polyfit(ys, x_le + hw.vtail_hinge_x_over_c * chord, 1)
+    # Through the straight line's points at the measured stations (geometry.vtail_hinge_fractions, the aerodynamic
+    # model's): the fit is exact
+    slope, x0 = np.polyfit(ys, x_le + geo.vtail_hinge_fractions() * chord, 1)
     return x0 + slope * np.asarray(y)
 
 

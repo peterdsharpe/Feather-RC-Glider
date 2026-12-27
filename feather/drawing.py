@@ -366,10 +366,13 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
         root, end = (np.array(q, dtype=float) for q in geo.spar_ends(params))
         sheet.line(top(m(np.array([root, end]))), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
     vle, vte = _wing_planform(vtail)
-    hinge = vle + hw.vtail_hinge_x_over_c * (vte - vle)
+    # The hinge: one straight line from the ruddervator's root (the second section) to the tip
+    fractions = np.array([float(x.control_surfaces[0].hinge_point) if x.control_surfaces else geo.vtail_hinge_fractions()[-1]
+                          for x in vtail.xsecs])
+    hinge = vle + fractions[:, None] * (vte - vle)
     for m in [lambda q: q, _mirror]:
         sheet.polygon(top(np.concatenate([m(vle), m(vte)[::-1]])), zorder=3)
-        sheet.line(top(m(hinge[:-1])), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
+        sheet.line(top(m(hinge[[1, -1]])), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
     sheet.polygon(top(_fuselage_outline(fuselage, 1)), lw=THIN * 1.5, zorder=4)
     prop = _propeller(dsn)
     c, r = prop["center"], prop["radius"]
@@ -414,7 +417,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     callouts = [
         (top(_mirror(vle[1] + 0.3 * (vte[1] - vle[1]))),
          f"V-tail: {tail_sheet};\n"
-         f"tape hinge (dashed) at {hw.vtail_hinge_x_over_c:.0%} chord"),
+         "tape hinge (dashed), straight"),
         ((te_x + 0.15, Y0 - 0.01),
          f"Boom: tapered carbon tube, {geo.boom_diameters(params, 0.0)[0] * 1e3:.1f} to "
          f"{geo.boom_diameters(params, 1.0)[0] * 1e3:.1f} mm OD"),

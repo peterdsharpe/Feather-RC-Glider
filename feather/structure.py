@@ -399,8 +399,8 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     reversal), by strip theory on one flat panel of the V-tail's sheet (`vtail_panel`), its core
     `sheet_thickness` thick:
 
-    - The fixed part of the panel (ahead of the hinge, `hardware.vtail_hinge_x_over_c`) twists about its
-      mid-chord, 0.3 of the panel's chord, with the sheet's torsional stiffness (`vtail_panel`); the
+    - The fixed part of the panel (ahead of the straight hinge, `geometry.vtail_hinge_fractions`) twists about
+      its mid-chord, about 0.3 of the panel's chord, with the sheet's torsional stiffness (`vtail_panel`); the
       ruddervator, on tape, adds none. Divergence is the Rayleigh quotient of that stiffness and the
       moment of the panel's lift about that axis, as for the wing.
     - The ruddervator's own moment twists the panel against its lift. By thin-airfoil theory for a
@@ -415,7 +415,7 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     chord = sx * planform["chord"]
     span = y[-1]
     eta = y / span
-    hinge = hw.vtail_hinge_x_over_c
+    hinge = geo.vtail_hinge_fractions(planform)  # At each station
     axis = hinge / 2
     GJ = vtail_panel(params, sheet_thickness)["torsional_stiffness"] * hinge * chord
     aspect_ratio = params["vtail_aspect_ratio"]
@@ -425,6 +425,8 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     q_divergence = span * _trapezoid(GJ * mode_slope**2, eta) / (
         span * _trapezoid(a * (axis - 0.25) * chord**2 * mode**2, eta)
     )
+    hinge = _trapezoid(hinge * chord**2, eta) / _trapezoid(chord**2, eta)  # For the flap's theory: one, by chord^2
+    axis = hinge / 2
     theta = np.arccos(1 - 2 * (1 - hinge))
     CL_delta = 2 * (np.pi - theta + np.sin(theta))
     Cm_delta = -np.sin(theta) * (1 - np.cos(theta)) / 2 + CL_delta * (axis - 0.25)
