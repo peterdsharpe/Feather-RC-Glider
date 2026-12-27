@@ -2,96 +2,142 @@
 
 by Peter Sharpe
 
------
+Feather is a small electric motor-glider, designed for the lowest sink rate it can reach in still air. It
+climbs on a tiny motor, then glides with the motor off, to stay up long on calm mornings and to work weak,
+low thermals.
 
-**Feather is a 1-meter-wingspan RC glider with an all-up weight of around 60 grams.**
+The 2023 design had a 1 m span and an estimated 60 g ([history](#history-the-2023-design)). In 2026 the
+design is redone from a clean sheet by numerical optimization, with everything free that can lower the sink
+rate: span, planform, airfoil, tail, structure, how the wing is built, and the propeller. Nothing of the
+2026 design is built yet.
 
-It's optimized to achieve the lowest possible sink-rate in still-air cruise flight, in order to maximize flight duration during calm early mornings and its ability to exploit low-altitude thermals for lift.
+## Why a motor-glider this small
 
-![three-view](./CAD/feather.png)
+Small RC gliders are usually thrown, javelin-style (hand-launch gliders), or spun by a wing tip
+(discus-launch gliders). A discus launch goes far higher, to about 70 m for the best pilots, but it loads
+the airframe to about 30 g, which makes the wing and boom heavier and rules out light tails such as a
+V-tail. Feather gets its height from a motor instead. Nothing has to survive a launch, so the airframe can
+be as light as gliding allows.
 
-([PDF](./CAD/feather.pdf))
+It is built around Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick)
+combo: one board with a receiver, a 5 A ESC and two linear servos, an EX1103 6000 kV motor, and a 1S
+150 mAh battery.
 
-![mass-budget](./figures/mass_budget.png)
+## What it is optimized for
 
-## Conceptual Design Considerations
+The objective is the minimum still-air sink rate, of an airplane that still flies well. The requirements
+(`Settings` in [feather/design.py](feather/design.py)) are:
 
-Remote-controlled gliders in this size range typically fall into one of two categories:
+- **Glide:** L/D of at least 6 at 0.9, 1.4 and 2 times the minimum-sink speed and in a 25° thermalling turn.
+  The glide is trimmed by the ruddervators alone (Feather has no ailerons), within 10° of their throw
+  (15° in the turn), and the trim moves the same way as the speed.
+- **Stability:** static margin at least 8%, and at least 0 at the dive speed; spiral time to double at
+  least 20 s; Dutch-roll damping ratio at least 0.1; roll control (Vv·B) at least 0.15; sideslip in the
+  turn within 10°.
+- **Climb:** at least 1.5 m/s on the motor (as CS-22 asks of powered sailplanes), within the ESC's current;
+  and at least 200 m of climb per charge in still air.
+- **Structure:** strength at the load factor 5.3 with a factor of safety of 1.5 (CS-22, Utility); the
+  ruddervators free of control reversal, and the boom free of the tail rolling it over, up to 1.2 times the
+  dive speed. Wing flutter and divergence are checked afterwards.
+- **Buildable airfoils and confidence:** limits on thickness, trailing-edge thickness and leading-edge
+  radius; NeuralFoil's confidence at least 0.9 at the design point and 0.8 elsewhere.
 
-- Hand-launch gliders (HLG), which are thrown "javelin-style" (like a football, but without the spiral)
-- Discus-launch gliders (DLG), which are launched by holding the glider by a wingtip and spinning your whole body in a circle (about the airplane's yaw axis), then releasing.
+At a Reynolds number of about 30,000, an airfoil optimized at one point tends to a cusped polar, good at that
+point only (Drela, "Pros and Cons of Airfoil Optimization", 1998). So the objective can instead be the mean
+sink rate over a band of speeds around the design speed (`Settings.objective_speed_ratios`).
 
-Discus-launch gliders can [achieve some truly unbelievable launch altitudes](https://www.youtube.com/watch?v=onFAnlK0M_4&t=24s) (up to 70 meters, for the pros). This has several key benefits:
+## How the design is computed
 
-1. Higher launch altitude means longer flight times, assuming a constant sink-rate.
-2. Higher launch altitude means more time to find thermals.
-3. At higher altitude, thermals are typically wider and have longer durations before dissipating.
-4. At higher altitude, thermals are typically stronger in magnitude. This is because the ground effectively acts as a no-penetration boundary condition for the 3D wind field, so getting farther away from the ground increases updraft and downdraft magnitudes. (Note: this is only true at relatively low altitudes, roughly <1 km, for complicated reasons that are beyond scope here...)
+- **Aerodynamics:** AeroSandbox 4.5.0's AeroBuildup, with NeuralFoil ("medium") for the airfoils, on the
+  wing as it deforms in flight: bent by its load and twisted by its pitching moment, by strip theory, with
+  the twist an unknown of the optimization.
+- **Structure** ([feather/structure.py](feather/structure.py)): each member as big as its governing
+  requirement demands, and no smaller than the thinnest stock sold. A stepped carbon spar is sized by the
+  ultimate load, sharing it with the wing's own structure (foam, or a balsa D-tube). The boom is sized by
+  stiffness, and the V-tail's sheet by control reversal.
+- **Mass** ([feather/mass.py](feather/mass.py)): each part, from the measured masses of the parts on hand
+  and sourced material data ([feather/hardware.py](feather/hardware.py)), plus the growth to expect for
+  glue, joints and small parts.
+- **Propulsion** ([feather/propulsion.py](feather/propulsion.py)): the battery, ESC and motor, with
+  propeller data from the UIUC Propeller Data Site.
+- **Solver:** IPOPT through CasADi (AeroSandbox's `Opti`), first with a limited-memory Hessian, then
+  polished with the exact one. Optima differ by start by a percent or two, so each candidate is the best of
+  several starts.
 
-But, discus-launch gliders have some significant drawbacks, all of which are associated with their violent launch conditions:
+The ways to build the wing (`hardware.WING_CONSTRUCTIONS`):
 
-1. The wing structural weight must be much higher (sometimes double what they would be for hand-launch gliders) to support the high launch forces, which can sometimes be as much as 30 G.
-2. Tailbooms must be much stiffer (read: heavier) to support the high yaw moment during launch as the airplane goes from spinning to straight flight.
-3. The design space for tail geometries is constrained by the need to minimize fuselage boom torsion. For example, a V-tail is typically undesirable, because the side force on the tail surfaces would cause excessive boom torsion. This results in lost performance at cruise.
-4. Vertical stabilizers typically use asymmetric airfoils in order to deal with the high vertical stabilizer lift coefficient during launch de-rotation. This results in lost performance at cruise.
+| Construction | What it is |
+|---|---|
+| `built_up` | Balsa ribs every 2 in on the carbon spar, a balsa D-tube nose, Polyspan covering |
+| `foam_core` | EPS foam (16 kg/m³) cut with a hot wire, under tissue in water-based polyurethane, with a balsa trailing edge |
+| `xps_core` | The same in Foamular 150 XPS (23 kg/m³), the foam a CNC hot-wire cutter is usually set up for |
+| `cast_foam` | Polyurethane pour foam (43 kg/m³), cast around the spar in 3D-printed molds (the 2023 plan) |
 
-Basically, DLGs launch higher than HLGs, but they are heavier and less efficient at cruise.
+Each is optimized with the rigid GWS 5×3 in propeller and with a folding one (HyperFlight's 5.5×3.3 in
+blades in a 25.5 mm spinner). The V-tail is flat sheet: balsa, or a sandwich of a balsa or Rohacell core
+under glass or carbon skins.
 
------
+## Status
 
-Feather aims to do something else, to combine the best parts of a DLG with the best parts of a HLG. 
+The candidates are being re-optimized with corrected masses (December 2026): a folding propeller as it can
+be bought, measured coverings, and the expected growth for glue and joints. A folding propeller is chosen.
+The construction of the wing is still open between the built-up wing and a hot-wire foam core. The
+comparison will be here, and in the [design explorer](#the-design-explorer).
 
-In recent years, electric powertrains have gotten so lightweight and integrated that it may be possible to achieve the same launch altitude as a DLG, but without any of the launch-force constraints.
+## Using the code
 
-Specifically, Feather uses a BLDC motor + propeller to get up to altitude, and then shuts off its powertrain to glide - it's your typical motor glider, but at an unprecedentedly-small scale.
+The code is Python 3.13 with [uv](https://docs.astral.sh/uv/):
 
-Feather is essentially built around [this powertrain](https://www.buzzardmodels.com/4gram1spro-brick), which is a pretty magical piece of technology. In short:
+```bash
+uv sync                                    # AeroSandbox and the rest
+uv sync --extra cad --extra explorer --group dev   # with CadQuery, plotly and pytest
+```
 
-For 15.3 grams, you get:
+| Command | What it does |
+|---|---|
+| `uv run python optimize.py --workers 7` | Optimizes every construction with each propeller, from [designs/start.json](designs/start.json), and saves the best as [designs/design_2026.json](designs/design_2026.json). Add `--trades` for what the requirements cost. |
+| `uv run --extra explorer python make_explorer.py analyze` | Runs every analysis that the design explorer shows, for each design in [designs/](designs). |
+| `uv run --extra explorer python make_explorer.py build` | Writes the design explorer, `build/explorer/feather-explorer.html`. |
+| `uv run --extra cad python make_cad.py designs/design_2026.json` | Makes the CAD in `build/cad/`: the wing, molds or templates, printed parts, the tail's cutting template, and AVL and XFLR5 files. |
+| `uv run python make_figures.py` | Makes the figures in [figures/](figures). |
+| `uv run python -m feather.analysis.structures designs/design_2026.json` | Prints the loads, stresses and aeroelastic margins of a design. |
+| `uv run pytest` | Runs the tests. |
 
-- A 1S 3.7V 150mAh LiPo battery
-- A 5-amp ESC for a BLDC motor
-- An EX1103-6000kv BLDC motor
-- A 5x3 propeller
-- Two BM5320 linear servos
-- An IMU + flight controller for PID stabilization to the servos
-- A FrSky-compatible RC receiver
+Each optimization holds about 8–12 GB and runs for minutes to an hour, so run `optimize.py` and
+`make_explorer.py analyze` on a machine with many cores, not on a shared one.
 
-which is pretty nuts. Given that the battery + receiver + 2 servos of a typical 1-meter DLG would weigh ~20 grams, we're essentially getting an entire powertrain for free, plus an additional 5 grams weight savings.
+### The design explorer
 
-The lack of a launch means we can build the main structural elements (wing and tailboom) much, much lighter, leading to **Feather's overall all-up weight of around 60 grams**. This compares to typical 1-meter-wingspan DLGs, the lightest of which weigh around 100 grams (assuming highest-end modern molded composite construction, etc.).
+One HTML page, opened offline, to view and compare the designs: the drawing sheet, the mass breakdown, the
+speed and circling polars, stability and control, the climb on the motor, the structure, a 3D view with an
+exploded view, and the trades.
 
-## Detailed Design Considerations
+## Repository layout
 
-Section to be written...
+| Path | What it holds |
+|---|---|
+| [feather/](feather) | The design: geometry, hardware data with its sources, mass, structure, propulsion, and the optimization problem ([design.py](feather/design.py)) |
+| [feather/analysis/](feather/analysis) | Analyses of a design: performance, stability, the climb and mission, structures, and checks against XFoil and other methods |
+| [feather/cad/](feather/cad) | CadQuery models: the wing, its molds, the pod, the tail, the assembly |
+| [designs/](designs) | Each design's parameters, `<name>.json`, and what the model computes for it, `<name>.performance.json` |
+| [explorer/](explorer) | The design explorer's page and script |
+| [historical_weights/](historical_weights) | Wing mass against span of 28 RC gliders, and a power-law fit |
+| [docs/history/](docs/history) | The 2023 design |
+| [tests/](tests) | The tests |
 
-## Build Progress
+## History: the 2023 design
 
-All components manufactured, except for the wing itself. 
+The 2023 design had a 1 m span, a cast-foam wing and a printed V-tail, and was estimated at 60 g.
 
-### Wing
+![The 2023 design](docs/history/feather-2023.png)
 
-The manufacturing process for wings cast out of foam is a bit of a black art, so a lot of experimentation is needed to get it right:
+([PDF](docs/history/feather-2023.pdf))
 
-#### Attempt 1
+Its wing was to be cast in polyurethane foam in 3D-printed PETG molds, sanded to 1000 grit and waxed. The
+first casting under-expanded: light and rigid, with a promising surface, but hard to release. The second
+used PVA release over the wax, which worked, but too much foam forced the mold halves apart against about
+40 lb of weights, so the shape was wrong and the wing heavy, about 35 g. A third casting was to split the
+difference in foam and clamp the mold shut. Re-analyzed in 2026 with the current model, the 2023 design
+sinks at about 0.34 m/s.
 
-Under-expanded, although foam is rigid, the wing is very light, and the surface finish is promising. Casting into a set of PETG 3d-printed molds, which are sanded to a 1000-grit finish (surprisingly, this only takes a few minutes with the right power tools!) and wax-coated.
-
-Release was tough.
-
-![wing-1](./build_photos/expanding-foam-attempt-1.jpg)
-
-#### Attempt 2
-
-In addition to wax, I also added PVA as a release agent for this attempt. That worked great.
-
-Added more foam to prevent under-expansion, but I erred a bit on the opposite side. The force of the expanding foam was
-so much that it forced the two halves of the mold apart (which was only held together by ~40 lbs of weights), resulting in the wrong outer mold line.
-
-Surface finish is acceptable (would need some sanding). As a consequence of too much foam, the wing is a bit heavy (~35 grams). Quite stiff, though.
-
-#### Attempt 3
-
-To be done, but changes will include:
-- Splitting the difference between the two foam amounts, to hopefully neither under- nor over-expand.
-- Clamping the mold using C-clamps rather than weights, to prevent the mold from opening up in the event of over-expansion (there is a release hole in the mold).
+![The first casting](docs/history/2023-expanding-foam-attempt.jpg)

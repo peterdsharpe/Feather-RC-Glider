@@ -1,7 +1,7 @@
 [project]
 name = "feather-rc-glider"
 version = "0.2.0"
-description = "Design and optimization of Feather, a 1 m, ~60 g RC motor-glider"
+description = "Design and optimization of Feather, a small RC motor-glider for the lowest still-air sink rate"
 requires-python = ">=3.11"
 dependencies = [
     "aerosandbox==4.5.0",
@@ -11,6 +11,9 @@ dependencies = [
 [project.optional-dependencies]
 cad = [
     "cadquery>=2.6",
+]
+explorer = [
+    "plotly>=7.3.0",
 ]
 
 [dependency-groups]
