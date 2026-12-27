@@ -180,7 +180,7 @@ def wing(params: dict) -> dict:
     - "cast_foam", "foam_core" and "xps_core": a solid section of foam (cast foam, or EPS or XPS under tissue with a balsa
       trailing edge). The foam and the spar share the bending moment in proportion to their EI.
     - "built_up": a nose cell of balsa sheet, params["dtube_thickness"] thick, closed by a web at the
-      spar (the D-tube), with balsa ribs and strips, under film. Where the wing is deep, its sheet
+      spar (the D-tube), with balsa ribs and strips, under Polyspan. Where the wing is deep, its sheet
       buckles between the leading edge and the spar at a small fraction of the ultimate load, so there
       the spar alone carries the ultimate bending moment, though the D-tube stiffens the wing at 1 g;
       beyond the spar, the D-tube carries it, up to its buckling stress (`sheet_buckling_stress`).
@@ -243,7 +243,7 @@ def wing(params: dict) -> dict:
             wing_ribs=(hw.balsa_density * hw.rib_thickness / hw.rib_spacing * s["area"] * chord**2, s["x_centroid"] * ones),
             wing_leading_edge=(hw.balsa_density * hw.leading_edge_strip_area * ones, 0.01 * ones),
             wing_trailing_edge=(hw.balsa_density * hw.trailing_edge_strip_area * ones, 0.97 * ones),
-            wing_covering=(hw.film_areal_density * s["perimeter"] * chord, s["perimeter_x_centroid"] * ones),
+            wing_covering=(hw.built_up_covering_areal_density * s["perimeter"] * chord, s["perimeter_x_centroid"] * ones),
         )
         cover = t * ones
     else:

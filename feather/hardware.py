@@ -153,7 +153,7 @@ lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor
 # - "foam_core": EPS cut with a hot wire on printed templates, covered, with a balsa trailing edge;
 # - "xps_core": the same in XPS (Foamular 150), as a CNC hot-wire cutter set up for it cuts;
 # - "built_up": balsa ribs, leading and trailing edges and the spar, with a D-tube of balsa sheet from
-#   the spar round the leading edge, all covered with film.
+#   the spar round the leading edge, all covered with Polyspan.
 # The masses of the hot-wire cores and the built-up wing are sums of their parts, and such sums run light: a weighed E-36 free-flight wing of this
 # size came out about twice its parts' sum, though it is built for a powered vertical climb [MAcov].
 WING_CONSTRUCTIONS = ("cast_foam", "foam_core", "xps_core", "built_up")
@@ -201,7 +201,10 @@ dtube_thickness_min = 1 / 32 * u.inch
 # Tissue on a foam core, as applied: Kozo tissue with water-based polyurethane (Minwax Polycrylic) on blue
 # foam weighed 20.9-23.5 g/m^2 a side (HPA forum, "Covering Blue Foam"); Polyspan about 20 [MAcov]
 tissue_areal_density = 22e-3
-film_areal_density = 2 * 6.8e-3  # 5 um Mylar [MAcov] with its heat-set adhesive, estimated as much again
+# A built-up wing's covering: Polyspan (a polyester tissue) doped on, as applied: 6.5 g over the 0.303 m^2 of
+# an E-36 wing's frame, about 21 g/m^2 [MAcov]. (5 um Mylar weighs 6.8 g/m^2 bare [MAcov], but its adhesive
+# can weigh more than the film; light iron-on film, as Oralight, about 36 g/m^2.)
+built_up_covering_areal_density = 21e-3
 
 ### Wing spar: pultruded carbon tubes, stepped down along the span. Their outer diameter at each station of
 # the wing is a design parameter, params["spar_diameters"], sized by the optimizer for the ultimate load

@@ -426,7 +426,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
              "cast_foam": f"cast in rigid pour foam, {params['foam_density']:.0f} kg/m^3",
              "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "xps_core": f"hot-wire-cut XPS (Foamular 150), {params['foam_density']:.0f} kg/m^3, tissue-covered",
-             "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, film-covered",
+             "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, Polyspan-covered",
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
