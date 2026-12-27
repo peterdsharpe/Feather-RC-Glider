@@ -237,20 +237,16 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
     }
 
 
-def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
+def trimmed_sweep(params, alphas=np.arange(-2.0, 20.01, 0.25)) -> dict:
     """
-    The stall of the trimmed airplane in a straight glide: the maximum of the trimmed lift coefficient
-    over the angle of attack before the lift first falls 5% below its running maximum, and the airspeed
-    there [m/s]. At these Reynolds numbers the trimmed lift can flatten, or dip by a few percent, where
-    the laminar bubble moves (on Feather's EPS option, near 1 degree); a pilot flies through such a dip.
+    The trimmed airplane in straight glides over the angles of attack `alphas` [deg], on its undeformed
+    wing: at each, the elevator is found for zero pitching moment about the CG (by the secant method:
+    the moment is nearly linear in the deflection), then the speed at which that lift carries the
+    weight. The Reynolds number depends on that speed, so this is done twice. Shows where the trimmed
+    lift curve flattens or dips, as where a laminar bubble moves, which few glides would miss.
 
-    At each angle of attack in `alphas` [deg], the elevator is found for zero pitching moment about
-    the CG (by the secant method: the moment is nearly linear in the deflection), then the speed at
-    which that lift carries the weight. The Reynolds number depends on that speed, so this is done
-    twice. Beyond the stall NeuralFoil's lift can rise again in deep stall; that branch is ignored,
-    since a pilot cannot fly there.
-
-    Returns a dict: speed [m/s], CL, alpha [deg], elevator [deg].
+    Returns a dict of arrays: alpha [deg], CL, CD, speed [m/s], sink_rate [m/s], elevator [deg],
+    confidence (NeuralFoil's); NaN where the trim fails.
     """
     design = _design(params)
     mass_props = design.mass_props_TOGW
@@ -258,6 +254,7 @@ def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
     airplane = design.airplane
     s_ref = airplane.s_ref
     rho = asb.Atmosphere().density()
+    alphas = np.array(alphas, dtype=float)
     speeds = np.full_like(alphas, 3.0)
 
     def moment_and_aero(deflections):
@@ -278,11 +275,36 @@ def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
         CL, CD = aero["CL"], aero["CD"]
         gamma = np.arctan2(CD, CL)
         speeds = np.sqrt(2 * weight * np.cos(gamma) / (rho * s_ref * np.maximum(CL, 1e-3)))
+    flying = CL > 1e-3
+    nan = np.full_like(alphas, np.nan)
+    return dict(
+        alpha=alphas,
+        CL=np.where(flying, CL, nan),
+        CD=np.where(flying, CD, nan),
+        speed=np.where(flying, speeds, nan),
+        sink_rate=np.where(flying, speeds * np.sin(gamma), nan),
+        elevator=np.where(flying, d1, nan),
+        confidence=np.where(flying, aero["analysis_confidence"], nan),
+    )
 
+
+def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
+    """
+    The stall of the trimmed airplane in a straight glide (`trimmed_sweep`): the maximum of the trimmed
+    lift coefficient over the angle of attack before the lift first falls 5% below its running maximum,
+    and the airspeed there [m/s]. At these Reynolds numbers the trimmed lift can flatten, or dip by a
+    few percent, where the laminar bubble moves (on Feather's EPS option, near 1 degree); a pilot flies
+    through such a dip. Beyond the stall NeuralFoil's lift can rise again in deep stall; that branch is
+    ignored, since a pilot cannot fly there.
+
+    Returns a dict: speed [m/s], CL, alpha [deg], elevator [deg].
+    """
+    sweep = trimmed_sweep(params, alphas)
+    CL = sweep["CL"]
     running_max = np.fmax.accumulate(np.where(np.isnan(CL), -np.inf, CL))
     past = np.flatnonzero(CL < 0.95 * running_max)
     i = int(np.nanargmax(CL[: past[0] if len(past) else len(CL)]))
-    return dict(speed=float(speeds[i]), CL=float(CL[i]), alpha=float(alphas[i]), elevator=float(d1[i]))
+    return dict(speed=float(sweep["speed"][i]), CL=float(CL[i]), alpha=float(sweep["alpha"][i]), elevator=float(sweep["elevator"][i]))
 
 
 def optimum(params, kind="min_sink", alpha_max=None) -> dict:

@@ -74,8 +74,13 @@ def _nan_to_none(v):
 
 
 def designs_available() -> list:
+    """The saved designs with their performance, but the start and any option that is the 2026 design
+    itself (optimize.py saves the best option under both names)."""
     names = [p.stem for p in DESIGNS.glob("*.json") if not p.name.endswith(".performance.json")]
     names = [n for n in names if (DESIGNS / f"{n}.performance.json").exists() and n not in ("start", "trades", "compare")]
+    if "design_2026" in names:
+        best = json.loads((DESIGNS / "design_2026.json").read_text())
+        names = [n for n in names if not n.startswith("option_") or json.loads((DESIGNS / f"{n}.json").read_text()) != best]
     known = [n for n in LABELS if n in names]
     return known + sorted(set(names) - set(known))
 
@@ -277,6 +282,7 @@ def analyze_one(name: str) -> str:
     run("mesh", lambda: _mesh(dsn, params))
     run("mass", lambda: _mass(dsn))
     run("polar", lambda: pf.speed_polar(dsn))
+    run("lift_curve", lambda: pf.trimmed_sweep(dsn))
     try:  # The minimum-sink glide with its trim, from which the circling polar and stability start
         min_sink = pf.optimum(dsn, "min_sink")
     except Exception:  # Then each computes its own, and records why that fails
