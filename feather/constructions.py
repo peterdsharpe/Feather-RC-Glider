@@ -413,7 +413,8 @@ def _dbox_buckling_stress(t, width, radius, riblet_spacing):
 def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ultimate, aft_moment_ultimate) -> dict:
     """
     The constraints on the section `sec` (`section`), each named after the effect it guards, as arrays at the
-    stations that must be >= 0 (1 - demand / capacity, so -0.5 is 50% over). Loads at the stations: the
+    stations that must be >= 0: each member's margin (`_margin`), so that its demand over its capacity is
+    (1 - g) / (1 + g); and caps_fit, the room left for the web over 5% of the chord. Loads at the stations: the
     bending moments [N m] at 1 g and at the ultimate load (positive: the top in compression), the shear [N] at
     the ultimate load, and the aft section's moment about the spar per unit span at the ultimate load [N m/m]
     (positive: trailing edge up, as the aft load of a cambered section).
@@ -452,12 +453,12 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     E_T = hw.balsa_transverse_ratio * E_b
     theta = (E_b * E_T) ** 0.5 / (2 * hw.balsa_shear_modulus)
     N_cr = 4 * (E_b**3 * E_T) ** 0.25 * t_w**3 / 12 * (8.125 + 5.045 / theta) / h_w**2
-    out["web_shear_buckling"] = 1 - tau * t_w / N_cr
+    out["web_shear_buckling"] = _margin(N_cr, tau * t_w, 1e-3)
 
     if kind in _BUILT_UP:
         # The D-box's top sheet at 1 g, where its stiffness is counted, at the highest point of the nose
         sigma = moment_1g * E_b * (prof["z_nose_top"] * c - sec["z_na"]) / sec["EI"]
-        out["dbox_buckling_1g"] = 1 - sigma / sec["dbox_buckling_stress"]
+        out["dbox_buckling_1g"] = _margin(sec["dbox_buckling_stress"], sigma, 1.0)
     if kind in _RIBBED:
         # Rib tails at the ultimate aft moment: the outer fibres' strain, against the first to fail of balsa in
         # bending (its modulus of rupture over E_L, 0.6%) and carbon in compression (1.1%). M(xi) as in
@@ -471,12 +472,12 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         out["rib_tail_strength"] = _smooth_min(margins)
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
-        out["covering_taut_1g"] = 1 - eps_bend / (hw.mylar_shrink_stress / hw.mylar_youngs_modulus)
+        out["covering_taut_1g"] = _margin(hw.mylar_shrink_stress / hw.mylar_youngs_modulus, eps_bend, 1e-9)
         # The trailing-edge strip, laid flat, carries the films' pull between ribs as a continuous beam: at most
         # w s^2 / 12 over its section modulus in the chord's plane, t b^2 / 6
         te = sec["te_strip"]
         sigma_te = sec["films"] * sec["film_tension"] * s**2 / 12 / (te["height"] * te["width"] ** 2 / 6)
-        out["te_strip_strength"] = (1 - sigma_te / hw.carbon_compressive_strength) * (1 + 0 * c)  # At every station
+        out["te_strip_strength"] = _margin(hw.carbon_compressive_strength, sigma_te, 1.0) * (1 + 0 * c)  # At every station
     if kind == "H" or kind in _MOLDED:
         # Face wrinkling of the skin on the foam at the ultimate load (Hoff and Mautner; Allen, "Analysis and
         # Design of Structural Sandwich Panels", 1969): sigma_wr = 0.5 (E_f E_c G_c)^(1/3)
@@ -484,7 +485,7 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         z_top = (prof["z_nose_top"] * c) - sec["z_na_ultimate"]
         sigma_face = moment_ultimate * skin["youngs_modulus"] * z_top / sec["EI_ultimate"]
         sigma_wr = 0.5 * (skin["youngs_modulus"] * sec["core_youngs_modulus"] * foam["shear_modulus"]) ** (1 / 3)
-        out["nose_skin_wrinkling" if kind == "H" else "face_wrinkling"] = 1 - sigma_face / sigma_wr
+        out["nose_skin_wrinkling" if kind == "H" else "face_wrinkling"] = _margin(sigma_wr, sigma_face, 1.0)
     if kind in _MOLDED:
         # Core shear in the aft section at the spar: the aft load's shear V = 3 M0 / L (the linear load of
         # `_aft_load_integral`), over the sandwich's depth (tau = V / d)
