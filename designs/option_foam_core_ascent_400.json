@@ -26,8 +26,16 @@
     ],
     "wing_airfoil_leading_edge_weight": 0.002708121945686002,
     "wing_airfoil_TE_thickness": 0.0008679640806596008,
-    "vtail_scale": 1.4144937305520795,
-    "vtail_aspect_ratio": 7.912988335525119,
+    "vtail_chords": [
+        0.0825441404872535,
+        0.07558753806998955,
+        0.06495844054169407,
+        0.05311656403209966,
+        0.03531410924909383,
+        0.0225120383147055
+    ],
+    "vtail_panel_span": 0.25802820520415565,
+    "vtail_hinge_fraction": 0.58,
     "vtail_dihedral": 58.056022434762895,
     "vtail_incidence": -4.232323666783358,
     "x_nose": -0.09300005657916428,
@@ -56,5 +64,7 @@
     "vtail_areal_density": 0.14200005080343786,
     "vtail_core": "rohacell",
     "vtail_skin": "glass",
-    "battery_capacity": 1188.668439198456
+    "battery_capacity": 1188.668439198456,
+    "vtail_adapter_wall": 0.0004,
+    "vtail_tab_depth": 0.007850960175181077
 }

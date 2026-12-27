@@ -17,9 +17,11 @@ Parameters (keys of `params`):
     wing_airfoil_lower_weights
     wing_airfoil_leading_edge_weight
     wing_airfoil_TE_thickness    Trailing-edge thickness over chord [-]
-    vtail_scale                  Size of the V-tail panels relative to those of the 2023 design [-]
-    vtail_aspect_ratio           Of the two V-tail panels together: span squared over area, both along the
-                                 panels [-]
+    vtail_chords                 Of each V-tail panel at `vtail_stations` [m]
+    vtail_panel_span             Of each V-tail panel, along it from the boom axis [m]
+    vtail_hinge_fraction         Of each V-tail chord ahead of the ruddervators' straight hinge line [-]
+    vtail_adapter_wall           Of the printed tail adapter (`vtail_adapter`) [m]
+    vtail_tab_depth              Of each panel's root tab in its socket in the adapter [m]
     vtail_dihedral               [deg]
     vtail_incidence              Of both panels, positive with the leading edge up [deg]
     x_nose                       Front face of the motor mount, where the boom starts [m]
@@ -34,7 +36,7 @@ from feather import hardware as hw
 
 wing_n_stations = 11  # Cross-sections of each half of the wing, closer together toward the tip
 boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
-vtail_root_on_boom = 0.7  # The boom ends at this fraction of the V-tail's root chord [-]
+vtail_n_stations = 6  # Of each V-tail panel, root to tip
 # The panels are flat plates about 1% of their chord thick. At the tail's Reynolds number of about 10k, thin
 # sections all have nearly the lift slope of a flat plate, and NeuralFoil agrees with XFoil on NACA 0003 (with
 # NACA 0002, trims at large deflections fall onto a stalled branch).
@@ -42,22 +44,53 @@ vtail_airfoil = asb.Airfoil("naca0003")
 # Of the 2023 V-tail, both panels together, along the panels (about 5.5)
 vtail_aspect_ratio_2023 = float(
     (2 * hw.vtail_planform["y_le"][-1]) ** 2
-    / (2 * np.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"]))
+    / (2 * onp.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"]))
 )
 spar_x_over_c = 0.3  # The spar runs through this fraction of the chord, at the root and at its end
 
 
 ### The pod, relative to x_nose: the motor sits in front of the mount, the brick on top of the boom and
-# the battery below it, as in the 2023 design.
+# the battery below it, as in the 2023 design (sizes in `pod_size`, built in feather/cad/pod.py).
 motor_x = -0.3 * 25.4e-3  # Center of the motor
 motor_z = boom_z + 8.95e-3  # Axis of the motor, above the boom so that its bolts clear it (2023 mount)
 propeller_x = -0.7 * 25.4e-3
-battery_x = 2.0 * 25.4e-3  # Center of the battery
 brick_x = 2.65 * 25.4e-3  # Center of the brick
-pod_length = 88e-3  # From x_nose to the end of the brick
-pod_width = hw.brick_size[1]
-pod_height = 22e-3  # Brick, boom, battery and the printed mount between them
+pod_tray = 1e-3  # Printed floor under the brick, and roof over the battery, on the boom
+pod_fit_clearance = 0.1e-3  # Of the battery in its slot, on each side (as of bores on the boom)
+battery_slot_front = 11.2e-3  # The slot starts behind the motor mount: its 1.2 mm plate and 10 mm boom socket
+battery_slide = 10e-3  # Of the battery in its slot, either way, to set the CG
 pod_clearance = 5e-3  # Between the end of the pod and the wing's leading edge, which the brick would hit
+
+
+def battery_x(params: dict):
+    """The battery's center, relative to x_nose [m], at the middle of its travel in the slot."""
+    return battery_slot_front + battery_slide + hw.battery(params)["size"][0] / 2
+
+
+def pod_size(params: dict) -> dict:
+    """
+    The pod: a rounded box around the brick on top of the boom and the cell in its slot below it, in its printed
+    shell (`hardware.pod_shell_thickness`). Returns [m]: length (from x_nose to the pod's end), width, height, z_top
+    and z_bottom (of the shell), and slot_area: of the battery slot's two sides and floor, along the cell and its
+    travel, for its mass.
+    """
+    L, W, H = hw.battery(params)["size"]
+    shell = hw.pod_shell_thickness
+    boom = boom_diameters(params, 0.0)[0]
+    slot_length = L + 2 * battery_slide
+    cell_height = H + 2 * pod_fit_clearance
+    cell_width = W + 2 * pod_fit_clearance
+    end = np.softmax(brick_x + hw.brick_size[0] / 2, battery_slot_front + slot_length, softness=1e-3)
+    z_top = boom_z + boom / 2 + pod_tray + hw.brick_size[2] + shell
+    z_bottom = boom_z - boom / 2 - pod_tray - cell_height - hw.pod_slot_wall - shell
+    return dict(
+        length=end + shell,
+        width=np.softmax(hw.brick_size[1], cell_width + 2 * hw.pod_slot_wall, softness=1e-3) + 2 * shell,
+        height=z_top - z_bottom,
+        z_top=z_top,
+        z_bottom=z_bottom,
+        slot_area=(2 * cell_height + cell_width) * slot_length,
+    )
 
 
 def wing_chord_fraction(eta, taper, rounding):
@@ -147,142 +180,224 @@ def boom_diameters(params: dict, along):
     return outer, outer - 2 * wall
 
 
-def vtail_scales(params: dict) -> tuple:
-    """
-    The chordwise and spanwise scale factors [-] of the V-tail panels, relative to the 2023 panels:
-    `vtail_scale` sets their size and `vtail_aspect_ratio` stretches them along their span.
-    """
-    stretch = (params["vtail_aspect_ratio"] / vtail_aspect_ratio_2023) ** 0.5
-    return params["vtail_scale"] / stretch, params["vtail_scale"] * stretch
+def vtail_stations(params: dict):
+    """Positions of the V-tail panel's stations, as fractions of its span from the boom axis, root to tip:
+    closer together toward the tip, where the chord changes fastest."""
+    return np.sinspace(0, 1, vtail_n_stations, reverse_spacing=True)
 
 
-_hinge_slope_2023, _hinge_x0_2023 = onp.polyfit(
-    hw.vtail_planform["y_le"],
-    onp.array(hw.vtail_planform["x_le"]) + hw.vtail_hinge_x_over_c * onp.array(hw.vtail_planform["chord"]),
-    1,
-)  # The hinge line of the 2023 panel: the least-squares straight line through `vtail_hinge_x_over_c` of the chord
+def vtail_from_2023_scaled(vtail_scale: float, vtail_aspect_ratio: float, hinge_fraction: float = 0.58) -> dict:
+    """
+    The V-tail parameters of a design whose panels were the 2023 panel (`hardware.vtail_planform`) scaled by
+    `vtail_scale` and stretched to `vtail_aspect_ratio` (the designs before 2026-12-27): its chords at
+    `vtail_stations`, straight between the measured stations, and its span. Its hinge, a straight line through about
+    0.6 of the 2023 panel's chords (0.47-0.64), is now at `hinge_fraction` of every chord: at 0.58 the migrated
+    designs keep their tail-reversal speed to 1%.
+    """
+    stretch = (vtail_aspect_ratio / vtail_aspect_ratio_2023) ** 0.5
+    sx, sy = vtail_scale / stretch, vtail_scale * stretch
+    y, chord = onp.asarray(hw.vtail_planform["y_le"]), onp.asarray(hw.vtail_planform["chord"])
+    return dict(
+        vtail_chords=(sx * onp.interp(vtail_stations({}) * y[-1], y, chord)).tolist(),
+        vtail_panel_span=float(sy * y[-1]),
+        vtail_hinge_fraction=hinge_fraction,
+    )
 
 
-def vtail_hinge_fractions(planform: dict = hw.vtail_planform):
+def vtail_point(params: dict, s, x, z=0.0):
     """
-    The ruddervator's hinge at each station of a V-tail panel's planform (in the 2023 panel's units, as
-    `hardware.vtail_planform`, perhaps with the ruddervator's root station added, as `make_vtail` does), as a
-    fraction of the local chord [-]: on one straight line, the least-squares line through
-    `hardware.vtail_hinge_x_over_c` of the measured stations' chords. A tape hinge is straight; at a fixed
-    fraction of a curved panel's chord it was not (off by up to 1.35 mm on the 2026 design's tail). The scaling
-    of `vtail_scales` keeps a straight line straight, so the fractions hold at any scale. 2023 stations:
-    0.59, 0.60, 0.64, 0.63, 0.60 and, at the tip, 0.47.
+    The point [x, y, z] of the right V-tail panel at `s` along its span from the boom axis, `x` aft of the hinge
+    line in the panel's plane, and `z` off that plane (toward the inside of the V). The panel is a flat sheet: its
+    hinge line is straight and unswept, through the boom's axis at x_tail; the sheet is turned by
+    `vtail_incidence` about it (leading edge up for positive), then by `vtail_dihedral`.
     """
-    y, x, chord = (np.array(planform[k]) if not np.is_casadi_type(planform[k]) else planform[k] for k in ("y_le", "x_le", "chord"))
-    return (_hinge_slope_2023 * y + _hinge_x0_2023 - x) / chord
+    i, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
+    chordwise = [np.cosd(i), np.sind(i) * np.sind(dihedral), -np.sind(i) * np.cosd(dihedral)]
+    spanwise = [0, np.cosd(dihedral), np.sind(dihedral)]
+    normal = [np.sind(i), -np.cosd(i) * np.sind(dihedral), np.cosd(i) * np.cosd(dihedral)]
+    origin = [params["x_tail"], 0, boom_z]
+    return [origin[k] + s * spanwise[k] + x * chordwise[k] + z * normal[k] for k in range(3)]
+
+
+def vtail_chords(params: dict):
+    """The panel's chords at `vtail_stations` [m], as an array (or the optimizer's variables)."""
+    c = params["vtail_chords"]
+    return c if np.is_casadi_type(c) else onp.asarray(c, dtype=float)
+
+
+def vtail_root_chord(params: dict, s):
+    """The chord [m] at `s` along the panel's span from the boom axis, for `s` between the root and the next station
+    (as the adapter and the ruddervator's root are): straight between them."""
+    chords = vtail_chords(params)
+    return chords[0] + s / (vtail_stations(params)[1] * params["vtail_panel_span"]) * (chords[1] - chords[0])
+
+
+def vtail_panel_area(params: dict):
+    """Of one panel, to the boom axis [m^2]."""
+    return params["vtail_panel_span"] * np.trapezoid(vtail_chords(params), vtail_stations(params))
+
+
+def vtail_aspect_ratio(params: dict):
+    """Of the two panels together: span squared over area, both along the panels [-]."""
+    return (2 * params["vtail_panel_span"]) ** 2 / (2 * vtail_panel_area(params))
+
+
+def vtail_adapter(params: dict) -> dict:
+    """
+    The tail adapter: a printed LW-PLA sleeve over the boom's end that holds both panels at their dihedral and
+    incidence. Its bore takes the boom's end, which stops at the hinge line, so that the sleeve holds the whole root
+    of each panel's fixed part and the ruddervators swing behind it. A socket for each panel's root tab stands out
+    of the sleeve along the panel's span; its two cheeks clamp the tab, glued, from the sleeve to the tab's depth.
+    The sheet's chord turns about the hinge line, which crosses the boom's axis, and so off the span only across the
+    sheet: a panel whose tab starts at the sleeve's surface stays at least that far from the axis, at any incidence,
+    and nothing cuts into the carbon.
+
+    The wall (params["vtail_adapter_wall"]) and the tab's depth (params["vtail_tab_depth"]) are sized by
+    `structure.vtail_adapter_margins`. Returns lengths [m] (s along the panel's span from the boom axis, x along
+    the boom) and the mass [kg] of the solid print:
+        bore_radius, outer_radius, wall, socket_thickness (across the cheeks), tab_root (s where the tab starts,
+        at the sleeve's surface), tab_tip (s where the fixed part's free root edge is), tab_length (chordwise, the
+        fixed part's root: from its leading edge to the hinge), x_front, x_back (the sleeve's ends), mass.
+    """
+    wall = params["vtail_adapter_wall"]
+    bore = boom_diameters(params, 1.0)[0] / 2 + hw.vtail_mount_bore_clearance
+    outer = bore + wall
+    tab_root = outer
+    tab_tip = tab_root + params["vtail_tab_depth"]
+    h = params["vtail_hinge_fraction"]
+    tab_length = h * vtail_root_chord(params, tab_tip)
+    thickness = vtail_sheet_thickness(params)
+    socket = thickness + hw.vtail_socket_clearance + 2 * wall
+    length = tab_length * np.cosd(params["vtail_incidence"]) + 2 * wall  # Along the boom, with a wall at each end
+    x_back = params["x_tail"] + wall
+    ### The solid: the sleeve, its end cap, and two sockets, each a box across the cheeks from the boom's axis out to
+    # the tab's tip, less the bore inside it and the slot
+    sleeve = np.pi * (outer**2 - bore**2) * length + np.pi * bore**2 * wall
+    sockets = 2 * (socket * length * (tab_tip - bore) - (thickness + hw.vtail_socket_clearance) * tab_length * (tab_tip - tab_root))
+    return dict(
+        bore_radius=bore,
+        outer_radius=outer,
+        wall=wall,
+        socket_thickness=socket,
+        tab_root=tab_root,
+        tab_tip=tab_tip,
+        tab_length=tab_length,
+        x_front=x_back - length,
+        x_back=x_back,
+        mass=hw.lw_pla_density * (sleeve + sockets),
+    )
+
+
+def vtail_sheet_thickness(params: dict):
+    """Of the panels' sheet [m]: the core and its skins (`hardware.vtail_skins`)."""
+    skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(thickness=0)
+    return params["vtail_sheet_thickness"] + 2 * skin["thickness"]
 
 
 def vtail_moving_root(params: dict):
     """
-    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the mount (the boom,
-    the sleeve's wall and the panel's root tab), and far enough out that, deflected `hw.ruddervator_travel`
-    into the V, its root trailing edge clears the plane of symmetry, and so the other ruddervator, by
-    `hw.ruddervator_gap` (as feather/cad/tail.py builds it).
+    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the tail adapter's socket
+    (`vtail_adapter`), and far enough out that, deflected `hw.ruddervator_travel` into the V, its root trailing
+    edge clears the plane of symmetry, and so the other ruddervator, by `hw.ruddervator_gap` (as
+    feather/cad/tail.py builds it).
     """
-    sx, _ = vtail_scales(params)
-    y_fixed = (
-        boom_diameters(params, 1.0)[0] / 2 + hw.vtail_mount_bore_clearance + hw.vtail_mount_wall + hw.vtail_tab_depth
-    )
-    x_hinge = sx * _hinge_x0_2023
-    aft = sx * hw.vtail_planform["chord"][0] - x_hinge
-    skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(thickness=0)
-    t, travel = params["vtail_sheet_thickness"] + 2 * skin["thickness"], hw.ruddervator_travel
+    y_fixed = vtail_adapter(params)["tab_tip"]
+    aft = (1 - params["vtail_hinge_fraction"]) * vtail_chords(params)[0]
+    t, travel = vtail_sheet_thickness(params), hw.ruddervator_travel
     incidence, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
-    x = x_hinge + aft * np.cosd(travel) - t / 2 * np.sind(travel)
+    x = aft * np.cosd(travel) - t / 2 * np.sind(travel)  # From the hinge
     z = aft * np.sind(travel) + t / 2 * np.cosd(travel)
     z = z * np.cosd(incidence) - x * np.sind(incidence)  # Negative incidence lifts the trailing edge into the V
-    return np.fmax(y_fixed, (z * np.sind(dihedral) + hw.ruddervator_gap) / np.cosd(dihedral))
+    return np.softmax(y_fixed, (z * np.sind(dihedral) + hw.ruddervator_gap) / np.cosd(dihedral), softness=1e-4)
 
 
 def make_vtail(params: dict) -> asb.Wing:
     """
-    The V-tail: panels of the 2023 shape, scaled as `vtail_scales` says, with ruddervators.
+    The V-tail: two flat panels with chords `vtail_chords` at `vtail_stations` of `vtail_panel_span`, straight
+    between them, on one straight, unswept hinge line with `vtail_hinge_fraction` of each chord ahead of it (see
+    `vtail_point`). The model's panels run to the boom's axis; the sheet starts at the tail adapter's sleeve.
 
     Each panel has one control surface behind a tape hinge, from `vtail_moving_root` to the tip. Moving both
     the same way is "Elevator" and moving them opposite ways is "Rudder"; AeroBuildup adds the two.
     """
-    sx, sy = vtail_scales(params)
-    planform = dict(hw.vtail_planform)
-    # A section where the ruddervator starts, between the root and the first measured station
-    y_moving = vtail_moving_root(params) / sy
-    fraction = y_moving / planform["y_le"][1]
-    planform = {
-        k: [v[0], v[0] + fraction * (v[1] - v[0]), *v[1:]] if k != "y_le" else [v[0], y_moving, *v[1:]]
-        for k, v in planform.items()
-    }
-    root_chord = sx * planform["chord"][0]
-    x_le_root = params["x_tail"] - vtail_root_on_boom * root_chord
-    n = len(planform["chord"])
-    hinge = [(_hinge_slope_2023 * planform["y_le"][i] + _hinge_x0_2023 - planform["x_le"][i]) / planform["chord"][i] for i in range(n)]
+    h = params["vtail_hinge_fraction"]
+    span = params["vtail_panel_span"]
+    stations = vtail_stations(params)
+    chords = vtail_chords(params)
+    # A section where the ruddervator starts, between the root and the next station
+    s_moving = vtail_moving_root(params)
+    s = [0.0, s_moving, *[eta * span for eta in stations[1:]]]
+    c = [chords[0], vtail_root_chord(params, s_moving), *[chords[k] for k in range(1, len(stations))]]
+    n = len(s)
     xsecs = []
-    for i in range(n):
-        y = sy * planform["y_le"][i]
+    for k in range(n):
         xsecs.append(
             asb.WingXSec(
-                xyz_le=[
-                    x_le_root + sx * planform["x_le"][i],
-                    y * np.cosd(params["vtail_dihedral"]),
-                    boom_z + y * np.sind(params["vtail_dihedral"]),
-                ],
-                chord=sx * planform["chord"][i],
+                # Each section turns about its leading edge by its twist: placed from the hinge, they make one
+                # flat sheet
+                xyz_le=vtail_point(params, s[k], -h * c[k]),
+                chord=c[k],
                 twist=params["vtail_incidence"],
                 airfoil=vtail_airfoil,
                 control_surfaces=[
-                    asb.ControlSurface(
-                        name="Elevator",
-                        symmetric=True,
-                        hinge_point=hinge[i],
-                    ),
-                    asb.ControlSurface(
-                        name="Rudder",
-                        symmetric=False,
-                        hinge_point=hinge[i],
-                    ),
+                    asb.ControlSurface(name="Elevator", symmetric=True, hinge_point=h),
+                    asb.ControlSurface(name="Rudder", symmetric=False, hinge_point=h),
                 ]
-                if 0 < i < n - 1
+                if 0 < k < n - 1
                 else [],
             )
         )
     return asb.Wing(name="V-tail", symmetric=True, xsecs=xsecs)
 
 
-def make_fuselage(params: dict) -> asb.Fuselage:
+def pod_xsecs(params: dict) -> list:
     """
-    The pod and the tail boom, as one body: the motor, a rounded box around the brick and the battery,
-    and the tapered boom behind it.
+    The cross-sections of the pod's shell (`pod_size`), from the motor mount's face at x_nose to where it closes
+    onto the boom: the motor's round face, the box around the brick and the cell, and a taper to the boom.
     """
     x_nose = params["x_nose"]
-    x_tail = params["x_tail"]
-    r_motor = hw.motor_diameter / 2
+    pod = pod_size(params)
+    z_box = (pod["z_top"] + pod["z_bottom"]) / 2
+    x_end = x_nose + pod["length"]
 
-    def boom_radius(x):  # The boom tapers linearly from the nose to the tail
-        return boom_diameters(params, (x - x_nose) / (x_tail - x_nose))[0] / 2
+    def box(x):
+        return asb.FuselageXSec(xyz_c=[x, 0, z_box], width=pod["width"], height=pod["height"], shape=3)
+
+    x_taper = x_end + 20e-3
+    boom = boom_diameters(params, (x_taper - x_nose) / (params["x_tail"] - x_nose))[0]
+    return [
+        asb.FuselageXSec(xyz_c=[x_nose, 0, motor_z], radius=hw.motor_diameter / 2),
+        box(x_nose + 25e-3),
+        box(x_end),
+        asb.FuselageXSec(xyz_c=[x_taper, 0, boom_z], radius=boom / 2),
+    ]
+
+
+def pod_wetted_area(params: dict):
+    """Of the pod's shell [m^2], from the motor mount's face to the boom: the area of its print."""
+    return asb.Fuselage(xsecs=pod_xsecs(params)).area_wetted()
+
+
+def make_fuselage(params: dict) -> asb.Fuselage:
+    """
+    The pod and the tail boom, as one body: the motor, the pod's shell around the brick and the battery
+    (`pod_xsecs`), and the tapered boom behind it. AeroBuildup takes the pod's drag from its wetted area and
+    fineness.
+    """
+    x_nose = params["x_nose"]
+    r_motor = hw.motor_diameter / 2
 
     def circle(x, r, z=boom_z):
         return asb.FuselageXSec(xyz_c=[x, 0, z], radius=r)
 
-    def box(x):
-        return asb.FuselageXSec(
-            xyz_c=[x, 0, boom_z], width=pod_width, height=pod_height, shape=3
-        )
-
     x_motor_front = x_nose + motor_x - hw.motor_length / 2
-    x_pod_end = x_nose + pod_length
     return asb.Fuselage(
         name="Pod and boom",
         xsecs=[
             circle(x_motor_front, 0.6 * r_motor, motor_z),
             circle(x_motor_front + 3e-3, r_motor, motor_z),
-            circle(x_nose, r_motor, motor_z),
-            box(x_nose + 25e-3),
-            box(x_pod_end),
-            circle(x_pod_end + 20e-3, boom_radius(x_pod_end + 20e-3)),
-            circle(x_tail, boom_radius(x_tail)),
+            *pod_xsecs(params),
+            circle(params["x_tail"], boom_diameters(params, 1.0)[0] / 2),
         ],
     )
 

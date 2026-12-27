@@ -26,8 +26,16 @@
     ],
     "wing_airfoil_leading_edge_weight": 0.18165426728628145,
     "wing_airfoil_TE_thickness": 0.0008679640806596008,
-    "vtail_scale": 1.0,
-    "vtail_aspect_ratio": 5.52303951274518,
+    "vtail_chords": [
+        0.06985,
+        0.06396322625715725,
+        0.05496873606113797,
+        0.044947975419467726,
+        0.029883290521755583,
+        0.019049999999999997
+    ],
+    "vtail_panel_span": 0.15239999999999998,
+    "vtail_hinge_fraction": 0.58,
     "vtail_areal_density": 0.253269916765755,
     "vtail_dihedral": 37.0,
     "vtail_incidence": -4.667,
@@ -53,5 +61,7 @@
     ],
     "dtube_thickness": 0.00079375,
     "vtail_sheet_thickness": 0.001,
-    "boom_scale": 1.0
+    "boom_scale": 1.0,
+    "vtail_adapter_wall": 0.0004,
+    "vtail_tab_depth": 0.005042579929523712
 }
