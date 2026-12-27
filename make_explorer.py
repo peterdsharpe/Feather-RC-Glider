@@ -517,7 +517,8 @@ if __name__ == "__main__":
     parser.add_argument("--workers", type=int, default=2)
     args = parser.parse_args()
     if args.stage == "analyze":
-        names = args.names or designs_available()
+        # A glob of a directory of designs (build/round12/*.json) also matches their performance files
+        names = [n for n in args.names if not n.endswith(".performance.json")] or designs_available()
         # A design saved under several names (the best at several floors, or the 2026 design) is analyzed once
         groups = {}
         for name in names:
