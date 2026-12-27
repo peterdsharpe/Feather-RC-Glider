@@ -209,3 +209,22 @@ def test_design_saves_with_its_stock(tmp_path):
     assert cs.settings_of(loaded) == cs.settings_of(params)
     # And it builds as it was: its variables come back as lists
     assert float(d.make_design(loaded).mass_props_TOGW.mass) == pytest.approx(float(d.make_design(params).mass_props_TOGW.mass), rel=1e-12)
+
+
+@pytest.mark.parametrize("kind", cs.CONSTRUCTIONS)
+def test_margins_give_demand_over_capacity(kind):
+    """Every member's margin but caps_fit (geometric: the web's room over 5% of the chord) is (C - D) / (C + D + floor),
+    as the explorer reads it: demand over capacity (1 - g) / (1 + g) lies in [0, inf) at any load, even 100 times the
+    ultimate (where 1 - D / C would run below -1; far beyond it the smooth minimum of the rib tails undershoots -1), and near 0 without one."""
+    sec = cs.section(AIRFOIL, CHORD, cs.Settings(kind), variables(1.0))
+    for scale in (0.0, 1.0, 100.0):
+        con = cs.constraints(sec, variables(1.0), **{k: scale * v for k, v in loads(sec).items()})
+        for name, g in con.items():
+            if name == "caps_fit":
+                continue
+            g = onp.asarray(g, dtype=float) * onp.ones(len(ETA))
+            assert onp.all((g > -1) & (g <= 1)), (name, scale, g)
+            ratio = (1 - g) / (1 + g)
+            assert onp.all(ratio >= 0), (name, scale)
+            if scale == 0.0:
+                assert onp.all(ratio < 0.05), name  # Give or take the floors and the smooth minima

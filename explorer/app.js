@@ -712,7 +712,7 @@
   // section aerodynamics, aft flex and Peter's hands-on hours; and for the selected one, what sizes it
   const MEMBERS = {
     cap_compressive_strength: ['cap compression', 'Spar caps: compressive strength of the top stack’s outer fibre, at the ultimate load'],
-    caps_fit: ['caps fit', 'Spar caps: the stacks and the web fit in the wing’s depth (web depth over the depth)'],
+    caps_fit: ['room for the web', 'The web’s depth between the caps’ stacks, over 5% of the chord: the stacks and skins must leave room for it'],
     cap_buckling_on_web: ['cap buckling on web', 'Spar caps: buckling of the top stack on the web as an elastic foundation, at the ultimate load'],
     web_shear_strength: ['web shear', 'Web: shear strength of the vertical-grain balsa, at the ultimate load'],
     web_shear_buckling: ['web shear buckling', 'Web: shear buckling of the orthotropic strip, at the ultimate load'],
@@ -734,53 +734,68 @@
     ply_half: 'Nose ply', ply_m2: 'Nose ply, by area', bag_half: 'Vacuum bagging', bag_m2: 'Bagging, by area',
     demold_half: 'Demold and trim', le_finish_m: 'Finish bagged LE', nose_finish_m: 'Finish glassed nose', template_m: 'Templates',
   };
-  const BINDS = 0.02; // A member binds where its margin falls below this anywhere along the span
+  // The optimizer's margin of each member is g = (C − D) / (C + D + floor) (constructions._margin), so its demand over
+  // capacity is (1 − g) / (1 + g), give or take the floor; caps_fit is geometric: the web's depth over 5% of the chord
+  const GEOMETRIC = 'caps_fit';
+  const BIND_DC = 0.95; // A member binds where its demand / capacity reaches this anywhere along the span
+  const BIND_ROOM = 0.1; // The web's room binds below this
   const memberName = k => (MEMBERS[k] || [k.replace(/_/g, ' ')])[0];
   const memberText = k => (MEMBERS[k] || [k, k.replace(/_/g, ' ')])[1];
-  // Each member's least margin along the span (the tip's last station, where the moment vanishes, included)
-  function leastMargins(c) {
-    const m = get(c, 'members', 'margins') || {};
-    return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, minOf(Array.isArray(v) ? v : [v])]));
+  const toDC = g => (ok(g) ? (1 - g) / (1 + g) : null);
+  const along = (m, k) => (Array.isArray(m.margins[k]) ? m.margins[k] : m.y.map(() => m.margins[k]));
+  // Each member's highest demand / capacity along the span, and the web's least room
+  function worst(c) {
+    const m = get(c, 'members');
+    if (!m) return {};
+    return Object.fromEntries(Object.keys(m.margins).map(k => [k, k === GEOMETRIC ? minOf(along(m, k)) : maxOf(along(m, k).map(toDC))]));
   }
+  const binds = (k, v) => (k === GEOMETRIC ? v < BIND_ROOM : v >= BIND_DC);
+  const bindingOf = c => Object.entries(worst(c)).filter(([k, v]) => binds(k, v)).map(([k]) => k);
   const kindColor = (t, d) => t.c[kindOf(d)] || t.a;
 
-  // The members along the span, and the caps' layers: the Constructions and Structure tabs. Each member's use of
-  // its capacity, demand / capacity = 1 − margin, on a log axis: it fails at 1, and the members far from it spread
+  // The members along the span, the web's room and the caps' layers: the Constructions and Structure tabs. Each
+  // member's demand / capacity on a log axis: it fails at 1, and the members far from it spread out
   function membersChart(div, d, t) {
     const c = d.construction, m = c.members, color = kindColor(t, d);
     const y = m.y;
-    const least = leastMargins(c);
-    const keys = Object.keys(m.margins).sort((a, b) => least[b] - least[a]); // Binding ones drawn last, on top
+    const W = worst(c);
+    const keys = Object.keys(m.margins).filter(k => k !== GEOMETRIC).sort((a, b) => W[a] - W[b]); // Binding ones on top
     const FLOOR = 1e-3;
     const traces = [], labels = [];
     for (const k of keys) {
-      const v = (Array.isArray(m.margins[k]) ? m.margins[k] : y.map(() => m.margins[k])).map(x => (ok(x) ? Math.max(1 - x, FLOOR) : null));
-      const binds = least[k] < BINDS;
-      const col = binds ? color : t.ctx;
-      traces.push(line(y, v, col, { name: memberName(k), mode: 'lines+markers', marker: { size: binds ? 5 : 3, color: col }, line: { color: col, width: binds ? 2.4 : 1.2 }, customdata: v.map(u => (ok(u) ? 1 - u : null)), hovertemplate: `${esc(memberName(k))}: uses %{y:.3f} of its capacity (margin %{customdata:.3f}) at %{x:.3f} m<extra>${esc(memberText(k))}</extra>` }));
-      // Labeled where it comes closest to failing
-      let j = 0;
-      v.forEach((u, i) => { if (ok(u) && u > v[j]) j = i; });
-      labels.push({ xs: [y[j]], ys: [v[j]], text: memberName(k), color: binds ? color : t.ink2, bold: binds });
+      const dc = along(m, k).map(toDC);
+      const v = dc.map(x => (ok(x) ? Math.max(x, FLOOR) : null));
+      const b = binds(k, W[k]), col = b ? color : t.ctx;
+      traces.push(line(y, v, col, { name: memberName(k), mode: 'lines+markers', marker: { size: b ? 5 : 3, color: col }, line: { color: col, width: b ? 2.4 : 1.2 }, customdata: dc, hovertemplate: `${esc(memberName(k))}: demand / capacity %{customdata:.3f} at %{x:.3f} m<extra>${esc(memberText(k))}</extra>` }));
+      let j = 0; // Labeled where it comes closest to failing
+      v.forEach((u, i) => { if (ok(u) && !(u <= v[j])) j = i; });
+      labels.push({ xs: [y[j]], ys: [v[j]], text: memberName(k), color: b ? color : t.ink2, bold: b });
     }
     const top = Math.max(1.5, 1.2 * maxOf(traces.map(tr => tr.y)));
     const layers = get(d, 'geometry', 'cap_layers') || get(d, 'params', 'cap_layers') || [];
     const half = (get(d, 'performance', 'span') || 1) / 2;
     const stations = get(d, 'geometry', 'stations') || m.eta;
     const panels = [
-      { title: 'Each member’s demand / capacity, at its load [–]', traces, labels, y: { type: 'log', dtick: 1, range: [Math.log10(FLOOR), Math.log10(top)] }, shapes: [hline(1, t.b, 'solid')], ann: [label(0, 0, 'fails above 1', t.b, { xref: 'domain', yanchor: 'bottom', yshift: 2, xshift: 2 })], h: 2.2 }, // An annotation on a log axis is placed in decades
-      { title: `Layers of cap stock (${esc(get(c, 'settings', 'cap_stock') || '')}) in each cap [–]`, traces: [line(stations.map(e => e * half), layers, color, { line: { color, width: 2.2, shape: 'hv' }, mode: 'lines+markers', marker: { size: 5, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })], y: { range: [0, 1.15 * Math.max(1, maxOf(layers))] } },
+      // An annotation on a log axis is placed in decades
+      { title: 'Each member’s demand / capacity, at its load [–]', traces, labels, y: { type: 'log', dtick: 1, range: [Math.log10(FLOOR), Math.log10(top)] }, shapes: [hline(1, t.b, 'solid')], ann: [label(0, 0, 'fails above 1', t.b, { xref: 'domain', yanchor: 'bottom', yshift: 2, xshift: 2 })], h: 2.2 },
     ];
+    if (m.margins[GEOMETRIC] != null) {
+      const room = along(m, GEOMETRIC), b = binds(GEOMETRIC, W[GEOMETRIC]), col = b ? color : t.ctx;
+      panels.push({ title: 'Room for the web: its depth between the caps’ stacks over 5% of the chord [–]', traces: [line(y, room, col, { mode: 'lines+markers', marker: { size: 4, color: col }, line: { color: col, width: b ? 2.4 : 1.6 }, hovertemplate: '%{y:.3f} at %{x:.3f} m<extra></extra>' })], shapes: [hline(0, t.b, 'solid')], ann: [label(0, 0, 'no room below 0', t.b, { xref: 'domain', yanchor: 'top', yshift: -2, xshift: 2 })], y: { range: [Math.min(-0.1, minOf(room) - 0.1), 1.1 * Math.max(1, maxOf(room))] } });
+    }
+    panels.push({ title: `Layers of cap stock (${esc(get(c, 'settings', 'cap_stock') || '')}) in each cap [–]`, traces: [line(stations.map(e => e * half), layers, color, { line: { color, width: 2.2, shape: 'hv' }, mode: 'lines+markers', marker: { size: 5, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })], y: { range: [0, 1.15 * Math.max(1, maxOf(layers))] } });
     chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 150 : 180, x: { range: [0, half * 1.01] }, mr: narrow() ? 90 : 150 });
-    const binding = keys.filter(k => least[k] < BINDS).reverse();
-    const rows = [...keys].reverse().map(k => {
-      const v = Array.isArray(m.margins[k]) ? m.margins[k] : y.map(() => m.margins[k]);
+    const binding = bindingOf(c);
+    const all = [...keys].reverse().concat(m.margins[GEOMETRIC] != null ? [GEOMETRIC] : []);
+    const rows = all.map(k => {
+      const geo_ = k === GEOMETRIC, vals = geo_ ? along(m, k) : along(m, k).map(toDC);
       let j = 0;
-      v.forEach((x, i) => { if (ok(x) && x < v[j]) j = i; });
-      return row([`<span style="color:${least[k] < BINDS ? color : 'inherit'}">${esc(memberName(k))}</span>`, `<span class="${least[k] < 0 ? 'bad' : ''}">${f(least[k], 3)}</span>`, f(y[j], 3), { text: esc(memberText(k)), cls: '' }]);
+      vals.forEach((x, i) => { if (ok(x) && (geo_ ? x < vals[j] : !(x <= vals[j]))) j = i; });
+      const bad = geo_ ? W[k] < 0 : W[k] > 1;
+      return row([`<span style="color:${binds(k, W[k]) ? color : 'inherit'}">${esc(memberName(k))}</span>`, geo_ ? '—' : `<span class="${bad ? 'bad' : ''}">${f(W[k], 3)}</span>`, geo_ ? `<span class="${bad ? 'bad' : ''}">${f(W[k], 3)}</span>` : '—', f(y[j], 3), { text: esc(memberText(k)), cls: '' }]);
     });
-    div.insertAdjacentHTML('beforeend', `<p class="meta">At the loads the optimizer sizes the wing for: the 1 g lift less the wing’s weight, times ${f(m.n_ultimate, 2)} for the ultimate load, and the aft section’s ultimate moment about the spar (the worse of the limit load at the stall and V<sub>D</sub> on the fastest speed’s aft load). Each member is labeled where it comes closest to failing; below ${FLOOR}, at the floor of the axis. ${binding.length ? `In color, the members within ${BINDS} of failing somewhere (margin below ${BINDS}): ${binding.map(k => esc(memberName(k))).join(', ')}.` : `No member comes within ${BINDS} of failing.`} Caps fit: the share of the depth at the spar that the skins and the caps’ stacks take.</p>` +
-      table(['Member', { text: 'Least margin, 1 − demand / capacity [–]', cls: 'num' }, { text: 'There, from the root [m]', cls: 'num' }, 'What it checks'], rows, 'narrow'));
+    div.insertAdjacentHTML('beforeend', `<p class="meta">At the loads the optimizer sizes the wing for: the 1 g lift less the wing’s weight, times ${f(m.n_ultimate, 2)} for the ultimate load, and the aft section’s ultimate moment about the spar (the worse of the limit load at the stall and V<sub>D</sub> on the fastest speed’s aft load). Demand / capacity is (1 − g) / (1 + g) of the optimizer’s margin g = (C − D) / (C + D + floor), give or take its small floor; each member is labeled where it comes closest to failing, and below ${FLOOR} sits at the floor of the axis. ${binding.length ? `In color, what binds (demand / capacity ≥ ${BIND_DC} somewhere, or room for the web below ${BIND_ROOM}): ${binding.map(k => esc(memberName(k))).join(', ')}.` : `Nothing binds: no demand / capacity reaches ${BIND_DC}, and the web has room.`}</p>` +
+      table(['Member', { text: 'Highest demand / capacity [–]', cls: 'num' }, { text: 'Least room for the web [–]', cls: 'num' }, { text: 'There, from the root [m]', cls: 'num' }, 'What it checks'], rows, 'narrow'));
   }
 
   TABS.constructions = (el, d) => {
@@ -836,7 +851,7 @@
     if (names.length) {
       const rows = names.map(n => {
         const D_ = F.designs[n], p = D_.performance, c = D_.construction || {};
-        const least = leastMargins(c), bind = Object.keys(least).filter(k => least[k] < BINDS);
+        const bind = bindingOf(c);
         const wing = get(c, 'mass', 'parts');
         const wingMass = wing ? Object.values(wing).reduce((a, b) => a + b, 0) + c.mass.glue + c.mass.joint : null;
         const crit = v => (ok(v) ? `<span class="${v >= 0 ? 'good' : 'bad'}">${f(v, 3)}</span>` : '—');
@@ -847,7 +862,7 @@
           crit(p.stall_criterion), crit(p.turn_stall_criterion), bind.length ? esc(bind.map(memberName).join(', ')) : 'none',
         ].map((v, k) => `<td class="${k === 0 || k === 11 ? '' : 'num'}${sel}">${v}</td>`).join('')}</tr>`;
       });
-      const tdiv = block(el, `<h2>The designs</h2>${table(['Design', 'Construction, stock', { text: 'Hours [h]', cls: 'num' }, { text: 'Objective [m/s]', cls: 'num' }, { text: 'Still-air sink [m/s]', cls: 'num' }, { text: 'Circling sink [m/s]', cls: 'num' }, { text: 'Mass [g]', cls: 'num' }, { text: 'Wing, with growth [g]', cls: 'num' }, { text: 'Span [m]', cls: 'num' }, { text: 'Height per charge [m]', cls: 'num' }, { text: 'Stall, straight [–]', cls: 'num' }, { text: 'Stall, turn [–]', cls: 'num' }, 'Binding members'], rows)}<p class="meta">Click a design’s name to select it. Stall: NACA TN 713’s criterion over the outer wing, the least c<sub>l,max</sub> − c<sub>l</sub> outboard of 0.7 b/2 at the stall onset less the margin it requires (≥ 0 passes). Binding members: those within ${BINDS} of failing somewhere along the span.</p>`);
+      const tdiv = block(el, `<h2>The designs</h2>${table(['Design', 'Construction, stock', { text: 'Hours [h]', cls: 'num' }, { text: 'Objective [m/s]', cls: 'num' }, { text: 'Still-air sink [m/s]', cls: 'num' }, { text: 'Circling sink [m/s]', cls: 'num' }, { text: 'Mass [g]', cls: 'num' }, { text: 'Wing, with growth [g]', cls: 'num' }, { text: 'Span [m]', cls: 'num' }, { text: 'Height per charge [m]', cls: 'num' }, { text: 'Stall, straight [–]', cls: 'num' }, { text: 'Stall, turn [–]', cls: 'num' }, 'Binding members'], rows)}<p class="meta">Click a design’s name to select it. Stall: NACA TN 713’s criterion over the outer wing, the least c<sub>l,max</sub> − c<sub>l</sub> outboard of 0.7 b/2 at the stall onset less the margin it requires (≥ 0 passes). Binding members: those whose demand / capacity reaches ${BIND_DC} somewhere along the span, and the room for the web if it falls below ${BIND_ROOM}.</p>`);
       tdiv.querySelectorAll('th[data-design]').forEach(th => (th.onclick = () => select(th.dataset.design)));
     }
 
@@ -860,8 +875,7 @@
     const half = (p.span || 1) / 2;
     const wingParts = Object.entries(c.mass.parts);
     const wingBare = wingParts.reduce((a, [, m]) => a + m, 0);
-    const least = leastMargins(c);
-    const binding = Object.keys(least).filter(k => least[k] < BINDS);
+    const binding = bindingOf(c);
     const sv = c.settings || {}, cv = c.variables || {};
     const mm = x => f(1e3 * x, 1);
     block(el, `<h2>${esc(long(d.name))}</h2>
@@ -869,7 +883,7 @@
         ${card('Hands-on hours', f(c.hours.total, 1), 'h', `${f(c.hours.cricut_mats_packed, 0)} Cricut mats of balsa, packed`)}
         ${card('Objective', f(p.objective, 4), 'm/s', `still air ${f(p.sink_rate, 4)}, circling ${f(p.turn_sink_rate, 4)} m/s`)}
         ${card('Wing mass', f(1e3 * (wingBare + c.mass.glue + c.mass.joint), 1), 'g', `${f(1e3 * wingBare, 1)} g of parts, ${f(1e3 * (c.mass.glue + c.mass.joint), 1)} g of expected growth`)}
-        ${card('Binding members', String(binding.length), '', binding.length ? esc(binding.map(memberName).join(', ')) : `none within ${BINDS}`)}
+        ${card('Binding members', String(binding.length), '', binding.length ? esc(binding.map(memberName).join(', ')) : `no demand / capacity reaches ${BIND_DC}`)}
       </div>
       <p>${esc(KIND_NAME[c.construction])}: ${esc(KIND_TEXT[c.construction])}. Caps of ${esc(sv.cap_stock || '')}, ${f(get(c, 'sections', 'root', 'cap_layers'), 2)} layers at the root${['A', "A'", 'H'].includes(c.construction) ? `; ribs every ${mm(cv.rib_spacing)} mm, their tails capped with ${f(1e3 * cv.rib_cap_thickness, 2)} mm carbon` : ''}${['A', "A'"].includes(c.construction) ? `; riblets under the D-box every ${mm(cv.riblet_spacing)} mm` : ''}${['H', "B'", 'B'].includes(c.construction) ? `; a ${esc(sv.foam || '')} core in ${f(sv.panels_per_half, 0)} hot-wired panels a half` : ''}.</p>`);
 
