@@ -185,6 +185,7 @@ class Settings:
     # The V-tail's aspect ratio, over the 2023 tail's: a judgment, since the flutter of its balsa panels on
     # their tape hinges, which bounds it, is not modeled (optimize.py's trades show what it costs)
     vtail_aspect_ratio_bounds: tuple = (0.5, 2.0)
+    vtail_dihedral_bounds: tuple = (15.0, 60.0)  # [deg]
     foam_density: float = hw.foam_density
     model_size: str = "medium"  # Of NeuralFoil; AeroSandbox recommends "medium" below Re = 200k
 
@@ -291,7 +292,7 @@ def _problem(
             variable("wing_airfoil_upper_weights", -0.25, 0.75)
             variable("wing_airfoil_lower_weights", -0.5, 0.5)
             variable("wing_airfoil_leading_edge_weight", -1, 1)
-        variable("vtail_dihedral", 15, 60)
+        variable("vtail_dihedral", *settings.vtail_dihedral_bounds)
         variable("vtail_incidence", -15, 15)
         if settings.variant == "clean_sheet":
             variable("vtail_scale", 0.3, 5)
