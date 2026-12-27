@@ -301,7 +301,9 @@
     block(el, `<h2>${esc(long(d.name))}</h2>
       <div class="cards">
         ${card('All-up mass', f(1e3 * k.mass, 1), 'g')}
-        ${card('Span', f(k.span, 2), 'm', `wing area ${f(k.area, 3)} m², aspect ratio ${f(k.AR, 1)}`)}
+        ${card('Span', f(k.span, 2), 'm')}
+        ${card('Wing area', f(k.area, 3), 'm²')}
+        ${card('Aspect ratio', f(k.AR, 1), '')}
         ${card('Minimum sink', f(k.sink, 3), 'm/s', `at ${f(k.sinkSpeed, 2)} m/s, C<sub>L</sub> ${f(k.CL, 2)}`)}
         ${card('Best glide ratio', f(k.LD, 1), '', ok(k.LDspeed) ? `L/D at ${f(k.LDspeed, 2)} m/s` : '')}
         ${card('Climb rate', f(k.climb, 2), 'm/s', `full throttle, at ${f(k.climbSpeed, 2)} m/s`)}
