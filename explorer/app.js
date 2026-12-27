@@ -113,20 +113,36 @@
     const span = hi - lo || Math.abs(hi) || 1;
     return [zero && lo === 0 ? 0 : lo - pad * span, zero && hi === 0 ? 0 : hi + pad * span];
   }
-  // Labels at the right edge, pushed apart so they do not overlap: [{y, text, color, bold}]
-  function endLabels(items, yRange, panelPx, ref) {
-    const minGap = (narrow() ? 13 : 15) * (yRange[1] - yRange[0]) / panelPx;
-    const order = items.map((it, k) => [it, k]).filter(([it]) => ok(it.y)).sort((p, q) => p[0].y - q[0].y);
-    const ys = order.map(([it]) => Math.min(Math.max(it.y, yRange[0]), yRange[1]));
-    for (let pass = 0; pass < 50; pass++) {
-      let moved = false;
-      for (let k = 1; k < ys.length; k++) {
-        const over = minGap - (ys[k] - ys[k - 1]);
-        if (over > 1e-12) { ys[k - 1] -= over / 2; ys[k] += over / 2; moved = true; }
+  // Direct labels at the end of each line (its last point inside the plot), moved up or down until they
+  // do not overlap: [{xs, ys, text, color, bold}]
+  function endLabels(items, xRange, yRange, plotW, panelPx, mr, xref, yref) {
+    const inside = (v, r) => v >= Math.min(...r) && v <= Math.max(...r);
+    const fs = narrow() ? 11 : 12.5, lh = fs + 3;
+    const placed = [];
+    const out = [];
+    const pts = items.map(it => {
+      for (let k = it.ys.length - 1; k >= 0; k--) {
+        if (ok(it.ys[k]) && ok(it.xs[k]) && inside(it.ys[k], yRange) && inside(it.xs[k], xRange)) return { it, x: it.xs[k], y: it.ys[k] };
       }
-      if (!moved) break;
+      return null;
+    }).filter(Boolean);
+    // The focus first, so that it keeps its place
+    pts.sort((p, q) => (q.it.bold ? 1 : 0) - (p.it.bold ? 1 : 0));
+    for (const p of pts) {
+      const X = (p.x - xRange[0]) / (xRange[1] - xRange[0]) * plotW;
+      const Y = (p.y - yRange[0]) / (yRange[1] - yRange[0]) * panelPx;
+      const w = 0.58 * fs * p.it.text.replace(/<[^>]*>/g, '').length + 6;
+      const right = X + 5 + w <= plotW + mr - 2;
+      const x0 = right ? X + 5 : X - 5 - w, x1 = x0 + w;
+      let shift = 0;
+      for (const s of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 8, -8]) {
+        const y0 = Y + s * lh - lh / 2 + (right ? 0 : lh / 2 + 2), y1 = y0 + lh;
+        if (y0 >= -2 && y1 <= panelPx + 2 && !placed.some(b => x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1])) { shift = s * lh + (right ? 0 : lh / 2 + 2); placed.push([x0, y0, x1, y1]); break; }
+      }
+      const text = p.it.bold ? `<b>${p.it.text}</b>` : p.it.text;
+      out.push(label(p.x, p.y, text, p.it.color, { xref, yref, xanchor: right ? 'left' : 'right', xshift: right ? 5 : -5, yshift: shift, font: { color: p.it.color, size: fs } }));
     }
-    return order.map(([it], k) => label(1, ys[k], it.bold ? `<b>${esc(it.text)}</b>` : esc(it.text), it.color, { xref: 'paper', yref: ref, xshift: 4 }));
+    return out;
   }
 
   // panels: [{title, traces, ann, shapes, y (axis options), h (relative height), labels (end labels)}]
@@ -136,7 +152,7 @@
     const nar = narrow();
     const ml = spec.ml || (nar ? 46 : 58), mb = spec.mb || 46, mt = spec.mt || 26;
     const anyLabels = spec.panels.some(p => p.labels && p.labels.length);
-    const mr = spec.mr != null ? spec.mr : anyLabels ? (nar ? 104 : 140) : 16;
+    const mr = spec.mr != null ? spec.mr : anyLabels ? (nar ? 60 : 110) : 16;
     const gap = spec.gap || 40;
     const weights = spec.panels.map(p => p.h || 1);
     const total = weights.reduce((a, b) => a + b, 0);
@@ -146,6 +162,9 @@
     const unit = (plotH - gap * (n - 1)) / total;
     const layout = base(t, { height, margin: { l: ml, r: mr, t: mt, b: mb } });
     const traces = [], annotations = [], shapes = [];
+    const plotW = Math.max(100, (el.clientWidth || 800) - ml - mr);
+    const xAll = anyLabels ? range(spec.panels.flatMap(p => (p.traces || []).map(tr => tr.x)), 0.02) : null;
+    if (anyLabels && !(spec.x && spec.x.range)) spec.x = Object.assign({}, spec.x, { range: xAll });
     let top = plotH;
     spec.panels.forEach((p, k) => {
       const i = k === 0 ? '' : String(k + 1);
@@ -159,9 +178,11 @@
       for (const a of p.ann || []) annotations.push(Object.assign({ xref: xr, yref: yr }, a, a.xref === 'domain' ? { xref: xr + ' domain' } : {}, a.yref === 'domain' ? { yref: yr + ' domain' } : {}));
       for (const s of p.shapes || []) shapes.push(Object.assign({}, s, { xref: s.xref === 'domain' ? xr + ' domain' : xr, yref: s.yref === 'domain' ? yr + ' domain' : yr }));
       if (p.labels && p.labels.length) {
+        const logY = p.y && p.y.type === 'log';
         const yRange = (p.y && p.y.range) || range(p.traces.map(tr => tr.y));
         if (!(p.y && p.y.range)) layout['yaxis' + i].range = yRange;
-        annotations.push(...endLabels(p.labels, yRange, hpx, yr));
+        const xRange = (spec.x && spec.x.range) || (p.x && p.x.range) || xAll;
+        if (!logY) annotations.push(...endLabels(p.labels, xRange, yRange, plotW, hpx, mr, xr, yr));
       }
     });
     layout.annotations = annotations;
@@ -399,7 +420,7 @@
       qrow('Speeds with L/D ≥ 6', 'm/s', (k, r) => rangeText(r && r.ld6, 1)),
       qrow('… width', 'm/s', (k, r) => (r && r.ld6 ? f(r.ld6.V[1] - r.ld6.V[0], 1) : '—')),
     ];
-    const tdiv = block(el, `<h2>Key numbers</h2><p class="meta">Click a design's name to select it. The ranges are interpolated linearly along each design's speed polar, which runs from 1.02 times the trimmed stall speed to 3 times the minimum-sink speed.</p><div class="scroll"><table><thead><tr>${head.map(h => (typeof h === 'string' ? `<th>${h}</th>` : `<th class="${h.cls}">${h.text}</th>`)).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
+    const tdiv = block(el, `<h2>Key numbers</h2><p class="meta">Click a design's name to select it. The ranges are interpolated linearly along each design's speed polar, which runs from 1.02 times the trimmed stall speed to 3 times the minimum-sink speed.</p><div class="scroll"><table class="wide"><thead><tr>${head.map(h => (typeof h === 'string' ? `<th>${h}</th>` : `<th class="${h.cls}">${h.text}</th>`)).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`);
     tdiv.querySelectorAll('th[data-design]').forEach(th => (th.onclick = () => select(th.dataset.design)));
 
     block(el, '<h2>Speed polars</h2>', div => {
@@ -413,14 +434,16 @@
           const pol = F.designs[n].polar, st = compareStyle(n, t);
           traces.push(line(pol.speed, pol[pn.key], st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
           const ys = pol[pn.key].filter(ok);
-          labels.push({ y: ys[ys.length - 1], text: short(n), color: st.color, bold: st.focus });
+          labels.push({ xs: pol.speed, ys: pol[pn.key], text: short(n), color: st.color, bold: st.focus });
           if (pn.key === 'sink_rate' && pol.min_sink) traces.push(mark(pol.min_sink.speed, pol.min_sink.sink_rate, st.color, `${short(n)}: min sink`, { marker: { color: st.color, size: st.focus ? 9 : 6, line: { color: t.bg, width: 1 } } }));
         }
         const all = order.map(n => F.designs[n].polar[pn.key]);
-        return { title: pn.title, traces, labels, y: { range: range(all, 0.05, pn.key === 'sink_rate') }, shapes: pn.key === 'LD' ? [hline(6, t.ctx)] : [], ann: pn.key === 'LD' ? [label(0, 6, 'L/D = 6', t.ctx, { xref: 'domain', yanchor: 'bottom', xshift: 2 })] : [] };
+        const mins = order.map(n => get(F.designs[n].polar, 'min_sink', 'sink_rate')).filter(ok);
+        const yr = pn.key === 'sink_rate' ? [0, Math.min(maxOf(all) * 1.02, Math.max(1, 1.5 * maxOf(mins)))] : range(all, 0.05);
+        return { title: pn.title, traces, labels, y: { range: yr }, shapes: pn.key === 'LD' ? [hline(6, t.ctx)] : [], ann: pn.key === 'LD' ? [label(0, 6, 'L/D = 6', t.ctx, { xref: 'domain', yanchor: 'bottom', xshift: 2 })] : [] };
       });
       chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panels, panelPx: narrow() ? 230 : 280 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides; the dots mark each design's minimum sink. The selected design is in color, the others in gray.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides; the dots mark each design's minimum sink. The selected design is in color, the others in gray. The sink-rate axis stops at 1 m/s, or 1.5 times the highest minimum.</p>`);
     });
 
     block(el, '<h2>Circling polars</h2>', div => {
@@ -432,7 +455,7 @@
           const y = get_(c);
           traces.push(line(c.midday.bank_angle, y, st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
           const ys = y.filter(ok);
-          labels.push({ y: ys[ys.length - 1], text: short(n), color: st.color, bold: st.focus });
+          labels.push({ xs: c.midday.bank_angle, ys: y, text: short(n), color: st.color, bold: st.focus });
         }
         return { title, traces, labels, y: { range: range(traces.map(tr => tr.y), 0.05) } };
       };
@@ -615,12 +638,13 @@
         <button id="reset-view" type="button">Reset view</button>
       </div>`);
     const plot = plotDiv(div);
-    const camera = { eye: { x: -1.25, y: -1.35, z: 0.85 }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 }, projection: { type: 'orthographic' } };
+    const zoom = narrow() ? 1.6 : 1;
+    const camera = { eye: { x: -0.95 * zoom, y: -1.0 * zoom, z: 0.65 * zoom }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 }, projection: { type: 'orthographic' } };
     const visible = Object.fromEntries(groups.map(g => [g, true]));
     const traces = parts.map(p => ({
       type: 'mesh3d', name: p.name, x: p.x, y: p.y, z: p.z, i: p.i, j: p.j, k: p.k,
       color: p.color === '#222222' && t.bg !== '#fff' ? '#6b7480' : p.color, flatshading: false,
-      lighting: { ambient: 0.55, diffuse: 0.7, specular: 0.15, roughness: 0.6, fresnel: 0.1 }, lightposition: { x: -100, y: -200, z: 300 },
+      lighting: { ambient: 0.75, diffuse: 0.55, specular: 0.1, roughness: 0.7, fresnel: 0.05, facenormalsepsilon: 0 }, lightposition: { x: -1e3, y: -2e3, z: 4e3 },
       hovertemplate: `${esc(p.name)}<extra></extra>`,
     }));
     const sceneAxis = title => ({ title: { text: title, font: { color: t.ink2 } }, color: t.ink2, gridcolor: t.rule2, zerolinecolor: t.rule, linecolor: t.rule, backgroundcolor: 'rgba(0,0,0,0)', showbackground: false, showspikes: false });
@@ -653,7 +677,7 @@
     const t = theme();
     const parts = [...m.parts].sort((a, b) => a.mass - b.mass);
     block(el, `<h2>Mass: ${f(1e3 * m.total, 1)} g</h2>
-      <div class="cards">${card('All-up mass', f(1e3 * m.total, 2), 'g')}${card('CG, x', f(1e3 * m.cg[0], 1), 'mm', `from the wing's root leading edge; z ${f(1e3 * m.cg[2], 1)} mm`)}${card('Inertia I<sub>xx</sub>, I<sub>yy</sub>, I<sub>zz</sub>', `${sig(1e6 * m.inertia.Ixx, 3)}, ${sig(1e6 * m.inertia.Iyy, 3)}, ${sig(1e6 * m.inertia.Izz, 3)}`, 'g·m²·10⁻³', 'about the CG')}</div>`);
+      <div class="cards">${card('All-up mass', f(1e3 * m.total, 2), 'g')}${card('CG, x', f(1e3 * m.cg[0], 1), 'mm', `from the wing's root leading edge; z ${f(1e3 * m.cg[2], 1)} mm`)}${card('Inertia I<sub>xx</sub>, I<sub>yy</sub>, I<sub>zz</sub>', `${sig(1e3 * m.inertia.Ixx, 3)}, ${sig(1e3 * m.inertia.Iyy, 3)}, ${sig(1e3 * m.inertia.Izz, 3)}`, 'g·m²', 'about the CG')}</div>`);
     block(el, '', div => {
       const nar = narrow();
       const bar = { type: 'bar', orientation: 'h', x: parts.map(p => 1e3 * p.mass), y: parts.map(p => partName(p.name)), marker: { color: t.a }, text: parts.map(p => `${f(1e3 * p.mass, 2)} g`), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink }, hovertemplate: '%{y}: %{x:.2f} g<extra></extra>' };
@@ -697,7 +721,7 @@
         return Object.assign({ title, traces, shapes }, extra || {});
       };
       const panels = [
-        mk('Sink rate [m/s]', 'sink_rate', { ann: pts.map(([name, p, c], k) => label(p.speed, 1, `${name} ${f(p.speed, 2)} m/s`, c === t.ctx ? t.ink2 : c, { yref: 'domain', yanchor: 'top', yshift: -14 * k, xshift: 4 })), y: { range: range(pol.sink_rate, 0.06, true) } }),
+        mk('Sink rate [m/s]', 'sink_rate', { ann: pts.map(([name, p, c], k) => label(p.speed, 1, `${name} ${f(p.speed, 2)} m/s`, c === t.ctx ? t.ink2 : c, { yref: 'domain', yanchor: 'top', yshift: -16 * k, xshift: 4 })), y: { range: [0, Math.min(1.02 * maxOf(pol.sink_rate), Math.max(1, 5 * (get(pol, 'min_sink', 'sink_rate') || 0.2)))] } }),
         mk('Glide ratio L/D [–]', 'LD', { shapes: [hline(6, t.ctx)], ann: [label(1, 6, 'L/D = 6', t.ink2, { xref: 'domain', xanchor: 'right', yanchor: 'bottom' })] }),
         mk('Lift coefficient C<sub>L</sub> [–]', 'CL'),
         mk('Elevator, trailing edge down [deg]', 'elevator'),
@@ -719,7 +743,7 @@
         {
           title: 'Climb rate in the thermal [m/s]',
           traces: best.flatMap(([name, b, dash]) => [line(bank, c[name === 'midday' ? 'midday' : 'early_morning'].climb_rate, t.a, { name, line: { color: t.a, width: 2, dash } }), b ? mark(b.bank_angle, b.climb_rate, t.a, `best, ${name}`) : null]).filter(Boolean),
-          labels: best.map(([name, b]) => { const ys = c[name === 'midday' ? 'midday' : 'early_morning'].climb_rate.filter(ok); return { y: ys[ys.length - 1], text: name, color: t.a }; }),
+          labels: best.map(([name]) => ({ xs: bank, ys: c[name === 'midday' ? 'midday' : 'early_morning'].climb_rate, text: name, color: t.a })),
           ann: best.filter(([, b]) => b && ok(b.climb_rate)).map(([name, b]) => label(b.bank_angle, b.climb_rate, `${f(b.climb_rate, 2)} m/s at ${f(b.bank_angle, 0)}°`, t.ink, { yanchor: 'bottom', yshift: 6, xanchor: 'center', xshift: 0 })),
           shapes: [hline(0, t.ctx, 'solid')],
         },
@@ -737,19 +761,20 @@
       const dashes = { 9: 'solid', 7: 'dash', 5: 'dot' };
       const ncs = Object.keys(af.wing).sort((a, b) => b - a);
       const alpha = af.alpha;
-      const one = (title, xtitle, xs, ys, names, labelsAtEnd) => {
+      const one = (title, xtitle, xs, ys, names, labelsAtEnd, dash = []) => {
         const box = document.createElement('div');
         grid.appendChild(box);
-        const traces = xs.map((x, k) => line(x, ys[k], t.a, { name: names[k], line: { color: t.a, width: k === 0 ? 2.4 : 1.6, dash: Object.values(dashes)[k] || 'solid' } }));
-        const labels = labelsAtEnd ? ys.map((y, k) => { const v = y.filter(ok); return { y: v[v.length - 1], text: names[k], color: t.a }; }) : [];
+        const traces = xs.map((x, k) => line(x, ys[k], t.a, { name: names[k], line: { color: t.a, width: k === 0 ? 2.4 : 1.6, dash: dash[k] || 'solid' } }));
+        const labels = labelsAtEnd ? ys.map((y, k) => ({ xs: xs[k], ys: y, text: names[k], color: t.a })) : [];
         chart(plotDiv(box), { xtitle, panels: [{ title, traces, labels }], panelPx: 260, mr: labelsAtEnd ? (narrow() ? 70 : 84) : 16 });
         return box;
       };
       const cl = ncs.map(n => af.wing[n].CL), cd = ncs.map(n => af.wing[n].CD);
       const names = ncs.map(n => `n<sub>crit</sub> ${n}`);
-      one(`Wing section C<sub>l</sub> [–], Re ${f(af.Re / 1e3, 1)}k`, 'Angle of attack [deg]', ncs.map(() => alpha), cl, names, true);
+      const dl = ncs.map(n => dashes[n]);
+      one(`Wing section C<sub>l</sub> [–], Re ${f(af.Re / 1e3, 1)}k`, 'Angle of attack [deg]', ncs.map(() => alpha), cl, names, true, dl);
       const endurance = ncs.map((n, k) => cl[k].map((c, j) => (ok(c) && ok(cd[k][j]) && c > 0 ? Math.pow(c, 1.5) / cd[k][j] : null)));
-      one('Wing section C<sub>l</sub><sup>1.5</sup>/C<sub>d</sub> [–]', 'Section lift coefficient C<sub>l</sub> [–]', cl, endurance, names, true);
+      one('Wing section C<sub>l</sub><sup>1.5</sup>/C<sub>d</sub> [–]', 'Section lift coefficient C<sub>l</sub> [–]', cl, endurance, names, true, dl);
       const vt = af.vtail;
       one(`V-tail section C<sub>l</sub> [–], Re ${f(vt.Re / 1e3, 1)}k`, 'Angle of attack [deg]', [alpha], [vt.CL], ['tail'], false);
       one('V-tail section C<sub>d</sub> [–]', 'Section lift coefficient C<sub>l</sub> [–]', [vt.CL], [vt.CD], ['tail'], false);
@@ -768,19 +793,19 @@
         {
           title: 'Section C<sub>l</sub> and NeuralFoil C<sub>l,max</sub> (thin) [–]',
           traces: cases.flatMap(([k, n, dash]) => [line(s[k].distance_from_root, s[k].CL, t.a, { name: `${n}: C_l`, line: { color: t.a, width: 2.2, dash } }), line(s[k].distance_from_root, s[k].CL_max, t.a, { name: `${n}: C_l,max`, line: { color: t.a, width: 1, dash }, opacity: 0.6 })]),
-          labels: cases.map(([k, n]) => ({ y: last(s[k].CL), text: n, color: t.a })), shapes: spar,
+          labels: cases.map(([k, n]) => ({ xs: s[k].distance_from_root, ys: s[k].CL, text: n, color: t.a })), shapes: spar,
         },
         {
           title: 'Stall margin C<sub>l,max</sub> − C<sub>l</sub> [–]',
           traces: cases.map(([k, n, dash]) => line(s[k].distance_from_root, s[k].stall_margin, t.a, { name: n, line: { color: t.a, width: 2.2, dash } })),
-          labels: cases.map(([k, n]) => ({ y: last(s[k].stall_margin), text: n, color: t.a })), shapes: spar.concat([hline(0, t.ctx, 'solid')]),
+          labels: cases.map(([k, n]) => ({ xs: s[k].distance_from_root, ys: s[k].stall_margin, text: n, color: t.a })), shapes: spar.concat([hline(0, t.ctx, 'solid')]),
           ann: ok(se) ? [label(se * half, 1, 'spar ends', t.ink2, { yref: 'domain', yanchor: 'top' })] : [],
         },
       ];
       if (cases.every(([k]) => s[k].lift_per_span)) panels.push({
         title: 'Lift per span [N/m]',
         traces: cases.map(([k, n, dash]) => line(s[k].distance_from_root, s[k].lift_per_span, t.a, { name: n, line: { color: t.a, width: 2.2, dash } })),
-        labels: cases.map(([k, n]) => ({ y: last(s[k].lift_per_span), text: n, color: t.a })), shapes: spar,
+        labels: cases.map(([k, n]) => ({ xs: s[k].distance_from_root, ys: s[k].lift_per_span, text: n, color: t.a })), shapes: spar,
       });
       chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 170 : 200, x: { range: [0, half] } });
       div.insertAdjacentHTML('beforeend', '<p class="meta">LiftingLine ("medium") on the trimmed airplane; the stall margin is smoothed over half a chord.</p>');
@@ -868,7 +893,7 @@
       const shade = k => rgba(t.a, 1 - 0.65 * k / Math.max(1, thr.length - 1));
       const mk = (title, grid) => {
         const traces = thr.map((th, k) => line(V, grid[k], shade(k), { name: `${f(100 * th, 0)}% throttle`, line: { color: shade(k), width: k === 0 ? 2.4 : 1.6 }, hovertemplate: `${f(100 * th, 0)}%: %{y:.3f} at %{x:.2f} m/s<extra></extra>` }));
-        const labels = thr.map((th, k) => { const v = grid[k].filter(ok); return { y: v[v.length - 1], text: `${f(100 * th, 0)}%`, color: shade(k) }; });
+        const labels = thr.map((th, k) => ({ xs: V, ys: grid[k], text: `${f(100 * th, 0)}%`, color: shade(k) }));
         return { title, traces, labels };
       };
       const pc = mk('Climb rate [m/s]', c.climb_rate), cur = mk('Battery current, avionics included [A]', c.battery_current);
@@ -979,7 +1004,7 @@
         ['climb', p.climb_twist, t.b, 'solid', 1.6],
       ].filter(sr => sr[1] && sr[1].length === n);
       const traces = series.map(([name, tw, col, dash, w]) => line(y, tw, col, { name, line: { color: col, width: w, dash }, hovertemplate: `${name}: %{y:.3f}° at %{x:.3f} m<extra></extra>` }));
-      const labels = series.map(([name, tw, col]) => ({ y: tw[tw.length - 1], text: name, color: col === t.ctx ? t.ink2 : col, bold: col === t.a }));
+      const labels = series.map(([name, tw, col]) => ({ xs: y, ys: tw, text: name, color: col === t.ctx ? t.ink2 : col, bold: col === t.a }));
       chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels: [{ title: 'Elastic twist, nose up [deg]', traces, labels, shapes: [hline(0, t.ctx, 'solid')] }], panelPx: 280 });
       div.insertAdjacentHTML('beforeend', `<p class="meta">The wing's twist under its aerodynamic moment and lift, as the optimizer solved it at each flight condition (the envelope's speeds are multiples of the min-sink speed, ${f(p.speed, 2)} m/s).</p>`);
     });
