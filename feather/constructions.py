@@ -41,7 +41,6 @@ from scipy.special import comb
 
 from feather import geometry as geo
 from feather import hardware as hw
-from feather import structure as st
 
 CONSTRUCTIONS = ("A", "A'", "H", "B'", "B")
 _BUILT_UP = ("A", "A'")
@@ -735,26 +734,25 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
     eta = onp.asarray(eta, dtype=float)
     chord = onp.asarray(chord, dtype=float)
     prof = profile(airfoil, x_spar)
-    fl = lambda v: float(v)  # noqa: E731
     parts = {}  # thickness: list of (length along the grain, height across it)
     if kind in _RIBBED:
         s = float(variables["rib_spacing"])
         y = onp.linspace(0, half_span, int(onp.floor(half_span / s)) + 1)
         for c in onp.interp(y / half_span, eta, chord):
             length = (1 - x_spar if kind == "H" else 1) * c
-            height = fl(prof["z_range_aft"] if kind == "H" else prof["z_range"]) * c + settings.rib_tab_height
+            height = float(prof["z_range_aft"] if kind == "H" else prof["z_range"]) * c + settings.rib_tab_height
             parts.setdefault(settings.rib_sheet, []).extend([(length, height)] * 2)  # Both halves
         if kind in _BUILT_UP:
             per_bay = max(int(onp.ceil(s / float(variables["riblet_spacing"]))) - 1, 0)
             for c in onp.interp(y[:-1] / half_span, eta, chord):
-                rise = fl(prof["z_nose_top"]) * c + settings.riblet_depth
+                rise = float(prof["z_nose_top"]) * c + settings.riblet_depth
                 parts[settings.rib_sheet].extend([(1.1 * x_spar * c, rise)] * 2 * per_bay)
             n_dbox = 2 * 2 * int(onp.ceil(half_span / hw.cutting_mat[1]))
             parts.setdefault(settings.dbox_sheet, []).extend([(hw.cutting_mat[1] - gap, hw.balsa_sheet_width - gap)] * n_dbox)
     # Web pieces: a sheet's width of span each, their grain up the depth
     y = onp.arange(0, half_span, hw.balsa_sheet_width) + hw.balsa_sheet_width / 2
     for c in onp.interp(y / half_span, eta, chord):
-        parts.setdefault(settings.web_sheet, []).extend([(fl(prof["depth"]) * c, hw.balsa_sheet_width - gap)] * 2)
+        parts.setdefault(settings.web_sheet, []).extend([(float(prof["depth"]) * c, hw.balsa_sheet_width - gap)] * 2)
     out, total = {}, 0
     for t, boxes in parts.items():
         sheets = []  # Each a list of shelves [height, length used]
