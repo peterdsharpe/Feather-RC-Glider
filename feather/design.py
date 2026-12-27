@@ -239,6 +239,8 @@ def save_params(params: dict, path: Path) -> None:
     def to_json(v):
         if v is None or isinstance(v, (bool, str)):  # None (as a tail with no skins) stays null, not NaN
             return v
+        if isinstance(v, dict):  # As the construction's stock choices (params["construction_settings"])
+            return {k: to_json(u) for k, u in v.items()}
         v = np.array(v, dtype=float)
         return float(v) if v.ndim == 0 else v.tolist()
 

@@ -196,3 +196,13 @@ def test_in_opti(kind):
     for name, g in con.items():
         if name != "core_cells_across":
             assert onp.all(sol(g) > -1e-6), name
+
+
+def test_design_saves_with_its_stock(tmp_path):
+    """A design of these constructions saves and loads with its stock choices (params["construction_settings"])."""
+    params = {**P, "wing_construction": "B'", "construction_settings": dict(cap_stock="rod 0.5 mm", foam="XPS")}
+    params.update(cs.initial_variables(len(ETA)))
+    d.save_params(params, tmp_path / "design.json")
+    loaded = d.load_params(tmp_path / "design.json")
+    assert loaded["construction_settings"] == params["construction_settings"]
+    assert cs.settings_of(loaded) == cs.settings_of(params)
