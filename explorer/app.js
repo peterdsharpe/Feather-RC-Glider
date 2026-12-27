@@ -18,7 +18,9 @@
     option_cast_foam_rigid: 'Cast foam, rigid',
     design_2023: '2023 design',
   };
-  const short = n => SHORT[n] || ((F.designs[n] && F.designs[n].label) || n).split(/[,:]/)[0];
+  // A design's name on the page: its label, or for a design make_explorer.py has no label for, the short one
+  const long = n => { const l = F.designs[n] && F.designs[n].label; return l && l !== n ? l : SHORT[n] || n; };
+  const short = n => SHORT[n] || long(n).split(/[,:]/)[0];
   let current = F.order[0];
   let shownTab = null;
   const rendered = {}; // tab id -> the state it was drawn for
@@ -296,7 +298,7 @@
   TABS.overview = (el, d) => {
     const k = keys(d), p = d.performance || {}, P = d.params || {};
     const flight = k.flight;
-    block(el, `<h2>${esc(d.label)}</h2>
+    block(el, `<h2>${esc(long(d.name))}</h2>
       <div class="cards">
         ${card('All-up mass', f(1e3 * k.mass, 1), 'g')}
         ${card('Span', f(k.span, 2), 'm', `wing area ${f(k.area, 3)} m², aspect ratio ${f(k.AR, 1)}`)}
@@ -308,7 +310,7 @@
     block(el, '<h2>Drawing sheet</h2>', div => {
       if (!d.drawing) { div.insertAdjacentHTML('beforeend', na(d, 'drawing', 'The drawing sheet')); return; }
       const fig = document.createElement('figure');
-      fig.innerHTML = `<img class="sheet" alt="Drawing sheet of ${esc(d.label)}: three views with dimensions" src="data:image/png;base64,${d.drawing}"><figcaption>Click to enlarge. Drawn from the design's parameters by <code>feather/drawing.py</code>.</figcaption>`;
+      fig.innerHTML = `<img class="sheet" alt="Drawing sheet of ${esc(long(d.name))}: three views with dimensions" src="data:image/png;base64,${d.drawing}"><figcaption>Click to enlarge. Drawn from the design's parameters by <code>feather/drawing.py</code>.</figcaption>`;
       div.appendChild(fig);
       $('img', fig).onclick = () => enlarge($('img', fig).src);
     });
@@ -1079,7 +1081,7 @@
     const names = Object.keys(tr);
     const ref = tr['2026'] || tr[names[0]];
     const short2 = n => ({ '2026': '2026 design', climb_1: 'climb ≥ 1.0 m/s', climb_2: 'climb ≥ 2.0 m/s', span_1m: 'span = 1 m', vtail_aspect_ratio_4x: 'V-tail AR ≤ 4×' })[n] || n;
-    block(el, `<h2>Trades: the 2026 design re-optimized under other requirements</h2><p>Each row is the 2026 design optimized again with one requirement or bound changed; the bars are drawn from zero, and the labels give the change from the 2026 design.</p>`, div => {
+    block(el, `<h2>Trades: the 2026 design re-optimized under other requirements</h2><p>Each bar below the first is the 2026 design optimized again with one requirement or bound changed. The bars start at zero; the dotted line marks the 2026 design, and the labels give the change from it.</p>`, div => {
       const grid = document.createElement('div');
       grid.className = 'grid2';
       div.appendChild(grid);
@@ -1089,11 +1091,11 @@
         grid.appendChild(box);
         const vals = order.map(k => fn(tr[k]));
         const r = fn(ref);
-        const bar = { type: 'bar', orientation: 'h', x: vals, y: order.map(short2), marker: { color: order.map(k => (k === '2026' ? t.ctx : t.a)) }, text: order.map((k, i) => (k === '2026' ? `${f(vals[i], n)} ${unit}` : `${f(vals[i], n)} (${vals[i] >= r ? '+' : '−'}${f(Math.abs(100 * (vals[i] / r - 1)), 1)}%)`)), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink, size: 12 }, hovertemplate: `%{y}: %{x:.4g} ${unit}<extra></extra>` };
+        const bar = { type: 'bar', orientation: 'h', x: vals, y: order.map(short2), marker: { color: order.map(k => (k === '2026' ? compareStyle('design_2026', t).color : rgba(t.ctx, 0.75))) }, text: order.map((k, i) => (k === '2026' ? `${f(vals[i], n)} ${unit}` : `${f(vals[i], n)} (${vals[i] >= r ? '+' : '−'}${f(Math.abs(100 * (vals[i] / r - 1)), 1)}%)`)), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink, size: 12 }, hovertemplate: `%{y}: %{x:.4g} ${unit}<extra></extra>` };
         const plot = plotDiv(box);
         Plotly.react(plot, [bar], base(t, {
           height: 60 + 40 * order.length, margin: { l: narrow() ? 110 : 130, r: 20, t: 12, b: 44 }, bargap: 0.35,
-          xaxis: axis(t, `${title} [${unit}]`, { range: [0, 1.4 * maxOf(vals)] }),
+          xaxis: axis(t, `${title} [${unit}]`, { range: [0, (narrow() ? 1.65 : 1.4) * maxOf(vals)] }),
           yaxis: axis(t, null, { automargin: true, ticks: '', showline: false }),
           shapes: [{ type: 'line', x0: r, x1: r, y0: 0, y1: 1, yref: 'paper', line: { color: t.ctx, dash: 'dot', width: 1 } }],
         }), CONFIG);
@@ -1127,7 +1129,7 @@
   for (const n of F.order) {
     const o = document.createElement('option');
     o.value = n;
-    o.textContent = (F.designs[n] && F.designs[n].label) || n;
+    o.textContent = long(n);
     select$.appendChild(o);
   }
   select$.onchange = () => select(select$.value);
