@@ -278,7 +278,9 @@
       stall: get(polar, 'stall', 'speed'),
       thermal: get(d, 'circling', 'midday', 'best', 'climb_rate'),
       thermalEarly: get(d, 'circling', 'early_morning', 'best', 'climb_rate'),
-      sm: p.static_margin,
+      sm: get(d, 'stability', 'neutral_points', 'AeroBuildup', 'static_margin') ?? p.static_margin,
+      xnp: get(d, 'stability', 'neutral_points', 'AeroBuildup', 'x_np') ?? p.x_np,
+      xcg: get(d, 'mass', 'cg', 0) ?? p.x_cg,
     };
   }
 
@@ -329,9 +331,10 @@
       ['Best glide ratio L/D', f(k.LD, 1), '–'],
       ['… at airspeed', f(k.LDspeed, 2), 'm/s'],
       ['Stall speed (trimmed)', f(k.stall, 2), 'm/s'],
-      ['Static margin', pct(p.static_margin), '% MAC'],
-      ['Neutral point x<sub>np</sub>', f(p.x_np, 4), 'm'],
-      ['CG x<sub>cg</sub>', f(get(d, 'mass', 'cg', 0) ?? p.x_cg, 4), 'm'],
+      ['Static margin (AeroBuildup)', pct(k.sm), '% MAC'],
+      ['… as the optimizer found it', pct(p.static_margin), '% MAC'],
+      ['Neutral point x<sub>np</sub>', f(k.xnp, 4), 'm'],
+      ['CG x<sub>cg</sub>', f(k.xcg, 4), 'm'],
       ['C<sub>nβ</sub>', f(p.Cnb, 4), '1/rad'],
       ['C<sub>lβ</sub>', f(p.Clb, 4), '1/rad'],
       ['Spiral parameter', f(p.spiral_parameter, 2), '–'],
@@ -349,7 +352,7 @@
     const massRows = mass ? [...mass].sort((a, b) => b.mass - a.mass).map(m => row([esc(partName(m.name)), f(1e3 * m.mass, 2), pct(m.mass / d.mass.total)])) : [];
     if (mass) massRows.push(row(['<b>Total</b>', `<b>${f(1e3 * d.mass.total, 2)}</b>`, '100.0']));
     block(el, `<div class="grid2">
-      <div><h2>Overall properties</h2>${table(['Quantity', { text: 'Value', cls: 'num' }, { text: 'Unit', cls: 'unit' }], props.map(([q, v, u]) => row([q, v, { text: u, cls: 'unit' }])), 'narrow')}</div>
+      <div><h2>Overall properties</h2>${table(['Quantity', { text: 'Value', cls: 'num' }, { text: 'Unit', cls: 'unit' }], props.map(([q, v, u]) => row([q, v, { text: u, cls: 'unit' }])), 'narrow')}<p class="meta">From this page's analyses where they ran. C<sub>nβ</sub>, C<sub>lβ</sub>, the spiral parameter, the tail volumes, the 25° turn, V<sub>D</sub> and the confidence are the optimizer's (<code>designs/*.performance.json</code>), as are the drawing sheet's numbers.</p></div>
       <div><h2>Mass breakdown</h2>${mass ? table(['Part', { text: 'Mass [g]', cls: 'num' }, { text: 'Share [%]', cls: 'num' }], massRows, 'narrow') : na(d, 'mass', 'The mass breakdown')}</div>
     </div>`);
     block(el, `<div class="grid2">
@@ -849,10 +852,10 @@
   // 7. Stability and control
   TABS.stability = (el, d) => {
     const t = theme();
-    const p = d.performance || {}, st = d.stability;
+    const p = d.performance || {}, st = d.stability, k = keys(d);
     block(el, `<h2>Static stability</h2><div class="cards">
-      ${card('Static margin', pct(p.static_margin), '% MAC', `at min sink (the optimizer's bound: at least ${pct(STATIC_MARGIN_MIN, 0)}%); ${pct(p.static_margin_dive)}% at the dive speed`)}
-      ${card('Neutral point', f(1e3 * p.x_np, 1), 'mm', `CG at ${f(1e3 * p.x_cg, 1)} mm`)}
+      ${card('Static margin', pct(k.sm), '% MAC', `AeroBuildup at min sink. The optimizer found ${pct(p.static_margin)}% (its bound: at least ${pct(STATIC_MARGIN_MIN, 0)}%), and ${pct(p.static_margin_dive)}% at the dive speed`)}
+      ${card('Neutral point', f(1e3 * k.xnp, 1), 'mm', `CG at ${f(1e3 * k.xcg, 1)} mm, from the wing's root leading edge`)}
       ${card('Tail volumes', `${f(p.horizontal_tail_volume, 3)}, ${f(p.vertical_tail_volume, 4)}`, '', 'horizontal, vertical')}
       ${card('Spiral parameter', f(p.spiral_parameter, 2), '', `C<sub>nβ</sub> ${f(p.Cnb, 3)}, C<sub>lβ</sub> ${f(p.Clb, 3)} [1/rad]; roll control V<sub>v</sub>B ${f(p.roll_control, 3)}`)}
     </div>`);
