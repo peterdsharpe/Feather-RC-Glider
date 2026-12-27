@@ -285,8 +285,10 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar: float =
             riblets=(hw.balsa_density * sv.rib_sheet * sv.riblet_depth * prof["nose_upper"]["S0"] * c * riblets_per_bay / s,
                      prof["nose_upper"]["Sx"] / prof["nose_upper"]["S0"] * ones),
         )
+        # The sheet's panels end at riblets or ribs, whichever are closer together
+        panel = _smooth_min([a + 0 * c, s + 0 * c], 0.02)
         out.update(riblets_per_bay=riblets_per_bay,
-                   dbox_buckling_stress=_dbox_buckling_stress(t, x_spar * c, _nose_radius(airfoil, x_spar) * c, a))
+                   dbox_buckling_stress=_dbox_buckling_stress(t, x_spar * c, _nose_radius(airfoil, x_spar) * c, panel))
     elif kind == "H":
         foam = hw.foam_cores[sv.foam]
         E_f = 2 * foam["shear_modulus"] * 1.3  # Isotropic, nu 0.3
@@ -345,7 +347,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar: float =
         # The trailing-edge strip, laid flat, bows between ribs under the films' pull, as a beam on supports s
         # apart: 5 w s^4 / (384 EI), w = films T
         te_scallop = 5 * films * T * s**4 / (384 * E_c * te["height"] * te["width"] ** 3 / 12)
-        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop)
+        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop, te_strip=te)
     else:
         E_s, t_s = skin["youngs_modulus"], skin["thickness"]
         D = [E_s * t_s * (prof["thickness_aft"][i] * c) ** 2 / 2 + out["core_youngs_modulus"] * (prof["thickness_aft"][i] * c) ** 3 / 12
@@ -373,18 +375,21 @@ def _nose_radius(airfoil, x_spar):
 def _dbox_buckling_stress(t, width, radius, riblet_spacing):
     """
     The compressive stress [Pa] at which the D-box's top sheet buckles between riblets `riblet_spacing` apart
-    (its loaded edges), its unloaded edges at the leading edge and the spar `width` apart, curved to `radius`:
-    the flat, simply supported orthotropic plate (Timoshenko and Gere, Sec. 9.11, Poisson terms left out),
-    sigma = pi^2 t^2 / 12 [E_L (m / a)^2 + 4 G_LT / b^2 + E_T (a / m)^2 / b^4], at its least over the number of
-    half-waves m (a smooth minimum over m = 1..6), plus 0.3 of the orthotropic cylinder's, as
-    `structure.sheet_buckling_stress` (Bruhn, C9). The grain runs spanwise.
+    (its loaded edges), its unloaded edges at the leading edge and the spar `width` apart, curved to `radius`.
+    Flat, a simply supported orthotropic plate (Timoshenko and Gere, Sec. 9.11, Poisson terms left out) buckles at
+    pi^2 t^2 / 12 [E_L (m / a)^2 + 4 G_LT / b^2 + E_T (a / m)^2 / b^4] at its least over the half-waves m. Over a
+    continuous m that least is the long plate's, pi^2 t^2 / (6 b^2) (sqrt(E_L E_T) + 2 G_LT), as
+    `structure.sheet_buckling_stress`; a panel shorter than b (E_L / E_T)^(1/4) buckles in one half-wave, which adds
+    pi^2 t^2 / 12 (sqrt(E_L) / a - sqrt(E_T) a / b^2)^2. So the sum, with that term's positive part (smooth), is
+    exact for short and long panels, and a little low between whole numbers of half-waves. Plus 0.3 of the
+    orthotropic cylinder's stress, which allows for imperfections (Bruhn, C9). The grain runs spanwise.
     """
     E_L = hw.balsa_youngs_modulus
     E_T = hw.balsa_transverse_ratio * E_L
     a, b = riblet_spacing, width
-    flats = [np.pi**2 * t**2 / 12 * (E_L * (m / a) ** 2 + 4 * hw.balsa_shear_modulus / b**2 + E_T * (a / m) ** 2 / b**4)
-             for m in range(1, 7)]
-    return _smooth_min(flats, 0.01) + 0.3 * t / radius * (E_L * E_T / 3) ** 0.5
+    short = _softplus(E_L**0.5 / a - E_T**0.5 * a / b**2, 0.01 * E_L**0.5 / b)
+    flat = np.pi**2 * t**2 / 12 * ((2 * (E_L * E_T) ** 0.5 + 4 * hw.balsa_shear_modulus) / b**2 + short**2)
+    return flat + 0.3 * t / radius * (E_L * E_T / 3) ** 0.5
 
 
 ##### Constraints
@@ -444,6 +449,11 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
         out["covering_taut_1g"] = 1 - eps_bend / (hw.mylar_shrink_stress / hw.mylar_youngs_modulus)
+        # The trailing-edge strip, laid flat, carries the films' pull between ribs as a continuous beam: at most
+        # w s^2 / 12 over its section modulus in the chord's plane, t b^2 / 6
+        te = sec["te_strip"]
+        sigma_te = sec["films"] * sec["film_tension"] * s**2 / 12 / (te["height"] * te["width"] ** 2 / 6)
+        out["te_strip_strength"] = (1 - sigma_te / hw.carbon_compressive_strength) * (1 + 0 * c)  # At every station
     if kind == "H" or kind in _MOLDED:
         # Face wrinkling of the skin on the foam at the ultimate load (Hoff and Mautner; Allen, "Analysis and
         # Design of Structural Sandwich Panels", 1969): sigma_wr = 0.5 (E_f E_c G_c)^(1/3)
@@ -515,7 +525,7 @@ def membrane_kept_fraction(rib_spacing, chord, x_spar: float = geo.spar_x_over_c
     difference, the film's deflection w satisfies Laplace's equation; a departure shaped as a half sine along
     the aft length L decays into the bay as cosh(pi (y - s/2) / L) / cosh(pi s / (2 L)), whose mean is
     tanh(pi s / (2 L)) / (pi s / (2 L)). Hepperle assumed 40% kept mid-bay at wide spacing (precedents.md);
-    at 50 mm on a 240 mm chord, 90% is kept mid-bay and 97% on average. (The pressure difference's own sag,
+    at 50 mm on a 240 mm chord, 90% is kept mid-bay and 93% on average. (The pressure difference's own sag,
     dp s^2 / (8 T), is 0.05 mm at twice the min-sink speed, napkin.py: left out.)
     """
     k = np.pi * rib_spacing / (2 * (1 - x_spar) * chord)
