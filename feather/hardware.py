@@ -110,15 +110,30 @@ battery_capacity_bounds = (100e-3 * 3600, 1100e-3 * 3600)  # [C]
 battery_C_rating = 25.0
 
 
+# - size: length, width and thickness, each a power law of the capacity, the least-squares lines in log-log through
+#   the 18 cells of 150-1100 mAh with listed dimensions, of nine makers (E-flite, Lectron Pro, Turnigy, Hi-Energy,
+#   GNB, BetaFPV, Tattu, Dualsky, Dogcom) [BAT]; rms scatter 17%, 22% and 12%. The cells of one capacity come long
+#   and narrow or short and wide (300 mAh: 37 x 18 or 67 x 12 mm), so the fit is a typical cell, and the pod is
+#   sized for it. At 150 mAh, 43 x 10.5 x 5.8 mm, against the 38 x 12 x 7 mm of the pack on hand; at 1100 mAh,
+#   75 x 25 x 7.3 mm (GNB 1100: 56 x 26 x 8).
+# [BAT] .scratch/research-2026-12-27/batteries.md: makers' and sellers' listings, and the Rotorama benchmark.
+battery_size_fit = dict(  # Of each dimension [m]: coefficient at 1 Ah, and exponent of the capacity in Ah
+    length=(72.6e-3, 0.281),
+    width=(24.2e-3, 0.439),
+    thickness=(7.26e-3, 0.111),
+)
+
+
 def battery(params: dict) -> dict:
-    """The design's battery: capacity [C], mass [kg], resistance [ohm] and current_max [A]. A design without
-    params["battery_capacity"] flies the pack on hand."""
-    if "battery_capacity" not in params:
+    """The design's battery: capacity [C], mass [kg], resistance [ohm], current_max [A] and size (length, width,
+    thickness) [m]. A design without params["battery_capacity"] flies the pack on hand."""
+    if "battery_capacity" not in params or params["battery_capacity"] is None:
         return dict(
             capacity=battery_capacity,
             mass=battery_mass,
             resistance=battery_resistance,
             current_max=battery_C_rating * battery_capacity / 3600,
+            size=battery_size,
         )
     capacity = params["battery_capacity"]
     return dict(
@@ -126,6 +141,7 @@ def battery(params: dict) -> dict:
         mass=0.64e-3 + 24.7e-3 * capacity / 3600,
         resistance=22.5e-3 / (capacity / 3600),
         current_max=battery_C_rating * capacity / 3600,
+        size=tuple(k * (capacity / 3600) ** e for k, e in battery_size_fit.values()),
     )
 
 ### GWS EP-5030 propeller: thrust and power coefficients versus advance ratio J = V / (n D),
@@ -142,7 +158,14 @@ linkages_mass = 1.0e-3  # Spectra-line pull-pull linkages, guides and horns
 # The printed motor, avionics and wing mounts: 4.15 g as solid prints of feather/cad (LW-PLA, and PLA for
 # the motor mount) for the 2023 design, plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.0e-3
-vtail_mount_mass = 0.52e-3  # Printed LW-PLA sleeve at the end of the boom, from feather/cad (2026-12-26)
+# Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
+# the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
+pod_slot_wall = 0.8e-3
+# The pod's shell: a printed LW-PLA fairing over the brick, the boom and the cell, one extrusion line thick, the
+# thinnest wall a 0.4 mm nozzle lays; light printed airframes use walls of 0.4-0.6 mm in LW-PLA (Planeprint Dash,
+# .scratch/research-2026-12-27b/precedents.md). Its area is the pod's wetted area (geometry.pod_size).
+print_wall_min = 0.4e-3
+pod_shell_thickness = print_wall_min
 
 ##### Expected growth: what the parts above leave out, as a builder can expect it (contingency for the
 # unexpected is not in it). Estimates, by the joints each way of building has:
@@ -306,9 +329,13 @@ vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + vtail_fittin
 # params["vtail_core"] names the core (default balsa), params["vtail_skin"] the skin (default none), and
 # params["vtail_sheet_thickness"] is the core's thickness.
 vtail_cores = dict(
-    balsa=dict(density=vtail_sheet_density, shear_modulus=balsa_shear_modulus, thickness_min=vtail_sheet_thickness_min),
-    rohacell=dict(density=32.0, shear_modulus=13e6, thickness_min=1e-3),  # Rohacell 31 IG-F [Evonik], from 1 mm [TL]
+    balsa=dict(density=vtail_sheet_density, shear_modulus=balsa_shear_modulus, thickness_min=vtail_sheet_thickness_min,
+               compressive_strength=0.4e6),
+    rohacell=dict(density=32.0, shear_modulus=13e6, thickness_min=1e-3,  # Rohacell 31 IG-F [Evonik], from 1 mm [TL]
+                  compressive_strength=0.4e6),
 )
+# compressive_strength: across the sheet, where a socket bears on it. Rohacell 31 IG-F: 0.4 MPa [Evonik]. Balsa of
+# 5 lb/ft^3 across its grain: about as much, an estimate (no source found; crush a coupon to check).
 # Each skin as cured by hand, with as much resin as cloth (R&G's calculated weights), and its shear modulus in
 # the panel's plane at +-45 deg: that of woven E-glass, 8 GPa, and of carbon, 30 GPa, at 50% fiber by volume
 # [PC], taken at about 2/3 for a light hand layup's 35% or so (an estimate) [TL]:
@@ -319,15 +346,26 @@ vtail_skins = dict(
 # The 2023 design drew printed LW-PLA panels with printed living hinges and horns: 4.26 g for both, over
 # 168.2 cm^2 [2023]. Printed PLA hinges crack within a few folds [KapyCAD].
 vtail_areal_density_2023 = 4.26e-3 / 168.2e-4  # kg/m^2
-vtail_planform = dict(  # The 2023 panel, measured from its root along its surface [2023]
+# The 2023 panel, measured from its root along its surface [2023]. Designs since 2026-12-27 have their own planform
+# (geometry.make_vtail); this one is kept to migrate the designs that scaled it.
+vtail_planform = dict(
     x_le=np.array([0, 0.28, 0.63, 0.93, 1.25, 1.75]) * u.inch,
     y_le=np.array([0, 2, 4, 5, 5.58, 6]) * u.inch,
     chord=np.array([2.75, 2.50, 2.06, 1.72, 1.36, 0.75]) * u.inch,
 )
 vtail_hinge_x_over_c = 0.6  # Estimated from the 2023 drawing
-# The tail mount (feather/cad/tail.py), which sets where the ruddervators start (geometry.vtail_moving_root):
-vtail_mount_wall = 0.8e-3  # Of the printed sleeve, around the boom
-vtail_mount_bore_clearance = 0.1e-3  # Radial, on the boom's outer diameter
-vtail_tab_depth = 3e-3  # Of each panel's root tab, in its socket
+### The tail adapter (geometry.vtail_adapter, feather/cad/tail.py): a printed LW-PLA sleeve over the boom's end, with
+# a socket for each panel's root tab. Its wall and the tab's depth are design parameters (params["vtail_adapter_wall"]
+# and params["vtail_tab_depth"]), sized by `structure.vtail_adapter_margins` for the ultimate tail load:
+vtail_mount_bore_clearance = 0.1e-3  # Radial, on the boom's outer diameter: a slip fit for a glued joint
+vtail_socket_clearance = 0.2e-3  # Of each socket on the sheet's thickness, total: a snug fit for a glued tab
+# LW-PLA's tensile strength as foamed (250 deg C, 45% flow), 10.8 MPa (ColorFabb TDS); its density as printed is
+# `lw_pla_density`
+lw_pla_strength = 10.8e6
+# The panel's lift coefficient at the ultimate tail load: it cannot lift more than at its stall. Thin flat plates at
+# Re 20-60k stall at CL 0.8-0.9 (Laitone 1997; Pelletier and Mueller 2000); NeuralFoil gives NACA 0003 0.93 at 25
+# deg, at low confidence. One-third of the ruddervator's throw at V_D (CS 22.423) adds less than stall does.
+vtail_lift_coefficient_max = 0.9
+ultimate_factor = 1.5  # CS 22.303
 ruddervator_travel = 25.0  # Each way [deg]
 ruddervator_gap = 1e-3  # Clearance around moving parts, total

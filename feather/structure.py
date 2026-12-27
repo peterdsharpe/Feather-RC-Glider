@@ -25,7 +25,6 @@ the span as Schrenk's approximation says, and the sections' pitching moment come
 """
 
 import aerosandbox.numpy as np
-import numpy as onp
 
 from feather import geometry as geo
 from feather import hardware as hw
@@ -399,34 +398,29 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     reversal), by strip theory on one flat panel of the V-tail's sheet (`vtail_panel`), its core
     `sheet_thickness` thick:
 
-    - The fixed part of the panel (ahead of the straight hinge, `geometry.vtail_hinge_fractions`) twists about
-      its mid-chord, about 0.3 of the panel's chord, with the sheet's torsional stiffness (`vtail_panel`); the
-      ruddervator, on tape, adds none. Divergence is the Rayleigh quotient of that stiffness and the
-      moment of the panel's lift about that axis, as for the wing.
+    - The fixed part of the panel (ahead of the straight hinge, `vtail_hinge_fraction` of the chord) twists about
+      its mid-chord with the sheet's torsional stiffness (`vtail_panel`); the ruddervator, on tape, adds none.
+      Divergence is the Rayleigh quotient of that stiffness and the moment of the panel's lift about that axis,
+      as for the wing.
     - The ruddervator's own moment twists the panel against its lift. By thin-airfoil theory for a
       40% flap, its lift effectiveness is CL_delta = 2 (pi - theta + sin theta) with cos theta = 0.2,
       and its moment about the quarter chord -sin(theta) (1 - cos theta) / 2 [Abbott and von Doenhoff,
       Sec. 8.4]; reversal comes at q_R = q_D CL_delta / (CL_delta - a Cm_delta / Cm_alpha), about the
       twist axis [Bisplinghoff, Ashley and Halfman, Sec. 8-3], at 0.70 q_D.
     """
-    sx, sy = geo.vtail_scales(params)
-    planform = hw.vtail_planform
-    y = sy * planform["y_le"]
-    chord = sx * planform["chord"]
-    span = y[-1]
-    eta = y / span
-    hinge = geo.vtail_hinge_fractions(planform)  # At each station
+    eta = geo.vtail_stations(params)
+    chord = geo.vtail_chords(params)
+    span = params["vtail_panel_span"]
+    hinge = params["vtail_hinge_fraction"]
     axis = hinge / 2
     GJ = vtail_panel(params, sheet_thickness)["torsional_stiffness"] * hinge * chord
-    aspect_ratio = params["vtail_aspect_ratio"]
+    aspect_ratio = geo.vtail_aspect_ratio(params)
     a = 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)  # Helmbold, per radian
     mode = np.sin(np.pi * eta / 2)
     mode_slope = np.pi / (2 * span) * np.cos(np.pi * eta / 2)
     q_divergence = span * _trapezoid(GJ * mode_slope**2, eta) / (
         span * _trapezoid(a * (axis - 0.25) * chord**2 * mode**2, eta)
     )
-    hinge = _trapezoid(hinge * chord**2, eta) / _trapezoid(chord**2, eta)  # For the flap's theory: one, by chord^2
-    axis = hinge / 2
     theta = np.arccos(1 - 2 * (1 - hinge))
     CL_delta = 2 * (np.pi - theta + np.sin(theta))
     Cm_delta = -np.sin(theta) * (1 - np.cos(theta)) / 2 + CL_delta * (axis - 0.25)
@@ -434,15 +428,42 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     return q_divergence * CL_delta / (CL_delta - 2 * np.pi * Cm_delta / Cm_alpha)
 
 
-def _area_centroid(y, chord):
-    """The spanwise centroid of area [m] of a panel whose chord is `chord` at the spanwise stations `y`."""
-    fine = onp.linspace(y[0], y[-1], 1001)
-    c = onp.interp(fine, y, chord)
-    return onp.trapezoid(c * fine, fine) / onp.trapezoid(c, fine)
+def vtail_area_centroid(params: dict):
+    """The spanwise centroid of one V-tail panel's area, from the boom axis [m], its chord straight between the
+    stations."""
+    eta, c = geo.vtail_stations(params), geo.vtail_chords(params)
+    area = moment = 0
+    for k in range(len(eta) - 1):  # Of each trapezoid between stations: its area, and that area's moment
+        d = eta[k + 1] - eta[k]
+        area = area + d * (c[k] + c[k + 1]) / 2
+        moment = moment + d * (c[k] * (2 * eta[k] + eta[k + 1]) + c[k + 1] * (eta[k] + 2 * eta[k + 1])) / 6
+    return params["vtail_panel_span"] * moment / area
 
 
-_vtail_area_centroid_2023 = _area_centroid(onp.array(hw.vtail_planform["y_le"]), onp.array(hw.vtail_planform["chord"]))
-_vtail_panel_area_2023 = onp.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"])
+def vtail_adapter_margins(params: dict, dynamic_pressure) -> dict:
+    """
+    The tail adapter's (`geometry.vtail_adapter`) loads over its strengths, at the ultimate tail load: each panel
+    at its stall (`hardware.vtail_lift_coefficient_max`) at `dynamic_pressure` (the dive speed's), times
+    `hardware.ultimate_factor`. The panel's lift, at its centroid of area, bends its root tab about the socket's
+    mouth with a moment m per unit of the tab's chordwise length. At most 1 holds:
+
+    - bearing: the tab turns in its socket as a lever, pressing on its faces with p = 6 m / d^2 at the mouth and
+      the bottom of a socket d deep (a linear pressure with no net force, whose moment is p d^2 / 6); the sheet's
+      core, crushed across its thickness (`hardware.vtail_cores`), carries it;
+    - cheeks: the socket's two cheeks, glued to the tab, carry m in bending, as plates of the wall's thickness t_w
+      either side of the sheet t: the stress m (t/2 + t_w) / I, I = 2 (t_w^3 / 12 + t_w ((t + t_w) / 2)^2), within
+      LW-PLA's strength (`hardware.lw_pla_strength`).
+    """
+    adapter = geo.vtail_adapter(params)
+    lift = hw.ultimate_factor * dynamic_pressure * hw.vtail_lift_coefficient_max * geo.vtail_panel_area(params)
+    moment = lift * (vtail_area_centroid(params) - adapter["tab_tip"]) / adapter["tab_length"]  # Per unit length
+    core = hw.vtail_cores[params.get("vtail_core") or "balsa"]
+    t, t_w, d = geo.vtail_sheet_thickness(params), adapter["wall"], params["vtail_tab_depth"]
+    I = 2 * (t_w**3 / 12 + t_w * ((t + t_w) / 2) ** 2)
+    return dict(
+        bearing=6 * moment / (core["compressive_strength"] * d**2),
+        cheeks=moment * (t / 2 + t_w) / (I * hw.lw_pla_strength),
+    )
 
 
 def boom_torsional_compliance(params: dict):
@@ -469,10 +490,10 @@ def tail_roll_moment_per_q(params: dict, flow_angle):
     both (.scratch/spar-2026-12-27/tail_roll_check.py). The panels' incidence and ruddervators roll with them,
     so their part of the tail's load does not change with the roll.
     """
-    sx, sy = geo.vtail_scales(params)
-    radius = sy * _vtail_area_centroid_2023
-    panel_area = sx * sy * _vtail_panel_area_2023
-    lift_slope = 2 * np.pi * params["vtail_aspect_ratio"] / (params["vtail_aspect_ratio"] + 4)
+    radius = vtail_area_centroid(params)
+    panel_area = geo.vtail_panel_area(params)
+    aspect_ratio = geo.vtail_aspect_ratio(params)
+    lift_slope = 2 * np.pi * aspect_ratio / (aspect_ratio + 4)
     return -2 * radius * panel_area * lift_slope * np.sind(params["vtail_dihedral"]) * np.radians(flow_angle)
 
 

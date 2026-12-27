@@ -52,6 +52,10 @@ def kulfan_parameters(airfoil_name: str) -> dict:
     )
 
 
+# The 2023 design's tail adapter, sized as `structure.vtail_adapter_margins` asks at its dive speed (designs/
+# design_2023.json)
+VTAIL_ADAPTER_2023 = dict(vtail_adapter_wall=0.4e-3, vtail_tab_depth=5.06e-3)
+
 ### The 2023 design: the solution of the 2023 optimization, exported to XFLR5 then, and moved
 # to this datum (the root leading edge of the wing). Its planform, as it was defined then: a straight trailing
 # edge, the chord a straight taper plus an elliptic term that rounds the tip. On the straight spar at 30% of every
@@ -65,8 +69,9 @@ DESIGN_2023 = geo.migrate_planform(dict(
     wing_rounding=0.47,
     wing_dihedral=11.0,
     **kulfan_parameters("ag13"),
-    vtail_scale=1.0,
-    vtail_aspect_ratio=geo.vtail_aspect_ratio_2023,
+    **geo.vtail_from_2023_scaled(1.0, geo.vtail_aspect_ratio_2023),
+    vtail_adapter_wall=VTAIL_ADAPTER_2023["vtail_adapter_wall"],
+    vtail_tab_depth=VTAIL_ADAPTER_2023["vtail_tab_depth"],
     vtail_areal_density=hw.vtail_areal_density_2023,
     vtail_dihedral=37.0,
     vtail_incidence=-4.667,
@@ -179,15 +184,15 @@ def load_params(path: Path) -> dict:
 
 @dataclass
 class Settings:
-    variant: str = "new_wing"  # "new_wing": keep the 2023 V-tail panels; "clean_sheet": size and stretch them too
+    variant: str = "new_wing"  # "new_wing": keep the start's V-tail panels; "clean_sheet": shape and size them too
     free_airfoil: bool = True
     free_planform: bool = True
     # The span: free between these bounds, or fixed at `span`
     free_span: bool = True
     span: float = 1.0
     span_bounds: tuple = (0.4, 4.0)
-    # The V-tail's aspect ratio, over the 2023 tail's: a judgment, since the flutter of its balsa panels on
-    # their tape hinges, which bounds it, is not modeled (optimize.py's trades show what it costs)
+    # The V-tail's aspect ratio (`geometry.vtail_aspect_ratio`), over the 2023 tail's: a judgment, since the flutter
+    # of its panels on their tape hinges, which bounds it, is not modeled (optimize.py's trades show what it costs)
     vtail_aspect_ratio_bounds: tuple = (0.5, 2.0)
     vtail_dihedral_bounds: tuple = (15.0, 60.0)  # [deg]
     foam_density: float = hw.foam_density
@@ -319,8 +324,12 @@ def _problem(
         variable("vtail_dihedral", *settings.vtail_dihedral_bounds)
         variable("vtail_incidence", -15, 15)
         if settings.variant == "clean_sheet":
-            variable("vtail_scale", 0.3, 5)
-            variable("vtail_aspect_ratio", *(geo.vtail_aspect_ratio_2023 * r for r in settings.vtail_aspect_ratio_bounds))
+            # The panel's chords at its stations, its span, and the tail adapter that holds it (`geometry.make_vtail`,
+            # `geometry.vtail_adapter`); the hinge stays at the start's fraction of the chord
+            variable("vtail_chords", lower_bound=0, scale=0.05)
+            variable("vtail_panel_span", lower_bound=0, scale=0.2)
+            variable("vtail_adapter_wall", lower_bound=hw.print_wall_min, scale=1e-3)
+            variable("vtail_tab_depth", lower_bound=0, scale=1e-2)
             core = hw.vtail_cores[p.get("vtail_core") or "balsa"]
             variable("vtail_sheet_thickness", core["thickness_min"], 6e-3)
             if settings.battery_free:  # From the start's cell, or the capacity of the pack on hand
@@ -563,7 +572,7 @@ def _problem(
     def helmbold(aspect_ratio):  # Lift slope of a wing [1/rad]
         return 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)
 
-    tail_lift_slope = helmbold(p["vtail_aspect_ratio"])
+    tail_lift_slope = helmbold(geo.vtail_aspect_ratio(p))
     wing_lift_slope = helmbold(wing_aspect_ratio)
     # The tail's part of the static margin, and the part of it that the flexible boom keeps at V_D
     tail_part = (
@@ -632,7 +641,7 @@ def _problem(
             wing_chords=p["wing_chords"] >= 0,
             boom_length=boom_length <= settings.boom_length_max,
             # The pod, with the brick on top of the boom, ends ahead of the wing:
-            pod_clearance=p["x_nose"] + geo.pod_length + geo.pod_clearance <= 0,
+            pod_clearance=p["x_nose"] + geo.pod_size(p)["length"] + geo.pod_clearance <= 0,
             ballast_ahead=p["ballast_x"] >= p["x_nose"],
             ballast_behind=p["ballast_x"] <= p["x_tail"],
             spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,
@@ -673,6 +682,13 @@ def _problem(
         )
         if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
             requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
+            vtail_aspect_ratio = geo.vtail_aspect_ratio(p) / geo.vtail_aspect_ratio_2023
+            requirements["vtail_aspect_ratio_min"] = vtail_aspect_ratio >= settings.vtail_aspect_ratio_bounds[0]
+            requirements["vtail_aspect_ratio_max"] = vtail_aspect_ratio <= settings.vtail_aspect_ratio_bounds[1]
+            # The tail adapter holds the panels at the ultimate tail load at the dive speed
+            adapter = structure.vtail_adapter_margins(p, 0.5 * structure.RHO * dive_speed**2)
+            requirements["vtail_adapter_bearing"] = adapter["bearing"] <= 1
+            requirements["vtail_adapter_cheeks"] = adapter["cheeks"] <= 1
         requirements["tail_roll"] = tail_roll <= 1
         requirements["boom_twist"] = boom_twist <= settings.boom_twist_max
         if foam_wing:
@@ -753,6 +769,10 @@ def _problem(
         confidence=design_point.aero["analysis_confidence"],
         dive_speed=dive_speed,
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
+        vtail_aspect_ratio=geo.vtail_aspect_ratio(p),
+        **{f"vtail_adapter_{k}": v for k, v in structure.vtail_adapter_margins(p, 0.5 * structure.RHO * dive_speed**2).items()},
+        pod_length=geo.pod_size(p)["length"],
+        pod_wetted_area=geo.pod_wetted_area(p),
         boom_twist=boom_twist,
         tail_roll_divergence_speed=structure.AEROELASTIC_MARGIN * dive_speed / np.fmax(tail_roll, 1e-6) ** 0.5,
         spar_stresses=stresses["spar"],

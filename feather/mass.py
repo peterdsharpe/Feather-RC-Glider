@@ -72,7 +72,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     ### V-tail: flat panels, so their mass is proportional to their area (AeroSandbox's areal density is per
     # unit of wetted area, both faces)
     mass_props["vtail"] = vtail.mass_properties(areal_density=params["vtail_areal_density"] / 2)
-    mass_props["vtail_mount"] = point(hw.vtail_mount_mass, x_tail)
+    adapter = geo.vtail_adapter(params)
+    mass_props["vtail_mount"] = point(adapter["mass"], (adapter["x_front"] + adapter["x_back"]) / 2)
     mass_props["linkages"] = point(hw.linkages_mass, (x_nose + x_tail) / 2)
 
     ### Pod: motor, propeller, brick (receiver, ESC and servos), battery and the printed mounts
@@ -88,12 +89,25 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     mass_props["brick"] = point(
         hw.brick_mass, x_nose + geo.brick_x, z=boom_top + 1e-3 + hw.brick_size[2] / 2
     )
+    battery = hw.battery(params)
     mass_props["battery"] = point(
-        hw.battery(params)["mass"],
-        x_nose + geo.battery_x,
-        z=boom_bottom - 1e-3 - hw.battery_size[2] / 2,
+        battery["mass"],
+        x_nose + geo.battery_x(params),
+        z=boom_bottom - geo.pod_tray - geo.pod_fit_clearance - battery["size"][2] / 2,
     )
-    mass_props["pod"] = point(hw.pod_mass, (x_nose + params["wing_chords"][0]) / 2)
+    ### The printed mounts and wires (`hardware.pod_mass`), with a slot for the design's own cell in place of that
+    # for the pack on hand, and the pod's shell, over its wetted area
+    pod = geo.pod_size(params)
+    slot_on_hand = geo.pod_size({**params, "battery_capacity": None})["slot_area"]
+    mass_props["pod"] = point(
+        hw.pod_mass + hw.lw_pla_density * hw.pod_slot_wall * (pod["slot_area"] - slot_on_hand),
+        (x_nose + params["wing_chords"][0]) / 2,
+    )
+    mass_props["pod_shell"] = point(
+        hw.lw_pla_density * hw.pod_shell_thickness * geo.pod_wetted_area(params),
+        x_nose + pod["length"] / 2,
+        z=(pod["z_top"] + pod["z_bottom"]) / 2,
+    )
 
     ### Boom: a tapered tube from the nose to the tail
     along = np.linspace(0, 1, 11)

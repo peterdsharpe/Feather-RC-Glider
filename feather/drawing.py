@@ -214,6 +214,35 @@ def _front_outline(wing):
     return np.array(upper + lower[::-1])
 
 
+def vtail_root_section(params: dict):
+    """The right V-tail panel's section where it leaves its socket in the tail adapter, in 3D, (m, 3) [m]: the
+    panel as built starts there (the model's runs on to the boom's axis, inside the adapter)."""
+    s = float(geo.vtail_adapter(params)["tab_tip"])
+    c = float(geo.vtail_root_chord(params, s))
+    h = params["vtail_hinge_fraction"]
+    xz = geo.vtail_airfoil.coordinates * c
+    return np.array([np.asarray(geo.vtail_point(params, s, x - h * c, z), dtype=float) for x, z in xz])
+
+
+def vtail_adapter_side_outline(params: dict):
+    """The tail adapter seen from the side, (m, 3) [m]: the hull of its sleeve and of the right socket (the left
+    one hides behind it), a box across the sheet from the boom's axis to the tab's tip."""
+    from scipy.spatial import ConvexHull
+
+    a = {k: float(v) for k, v in geo.vtail_adapter(params).items()}
+    c = float(geo.vtail_root_chord(params, a["tab_tip"]))
+    h, w, half = params["vtail_hinge_fraction"], a["wall"], a["socket_thickness"] / 2
+    z_boom = geo.boom_z
+    corners = [
+        np.asarray(geo.vtail_point(params, s, x, z), dtype=float)
+        for s in (0.0, a["tab_tip"]) for x in (-h * c - w, w) for z in (-half, half)
+    ]
+    corners += [np.array([x, 0, z_boom + z]) for x in (a["x_front"], a["x_back"]) for z in (-a["outer_radius"], a["outer_radius"])]
+    pts = np.array(corners)
+    hull = ConvexHull(pts[:, [0, 2]])
+    return pts[hull.vertices]
+
+
 def _fuselage_sections(fuselage, n=36):
     """The cross-sections of a fuselage, in 3D, as a list of (n, 3) arrays."""
     th = np.linspace(0, 2 * np.pi, n)
@@ -277,14 +306,16 @@ def mass_rows(dsn) -> list:
     names = dict(
         wing_core="wing core (foam)", wing_spar="wing spar", vtail="V-tail", linkages="linkages",
         motor="motor", motor_bolts="motor bolts", propeller="propeller + band",
-        brick="brick (RX, ESC, servos)", battery="battery", pod="pod (printed mounts)", boom="boom",
-        ballast="ballast", glue="glue + adapters",
+        brick="brick (RX, ESC, servos)", battery="battery", pod="pod (mounts, shell)", boom="boom",
+        ballast="ballast", glue="glue + adapters", vtail_mount="tail adapter",
     )
+    parts = {k: v.mass for k, v in dsn.mass_props.items() if k != "pod_shell"}
+    parts["pod"] = parts["pod"] + dsn.mass_props["pod_shell"].mass  # One row, to fit the sheet
     rows = []
-    for k, v in dsn.mass_props.items():
-        if k == "ballast" and v.mass < 1e-6:
+    for k, m in parts.items():
+        if k == "ballast" and m < 1e-6:
             continue
-        rows.append((names.get(k, k.replace("_", " ")), f"{v.mass * 1e3:5.2f} g ({v.mass / u.oz:.2f} oz)"))
+        rows.append((names.get(k, k.replace("_", " ")), f"{m * 1e3:5.2f} g ({m / u.oz:.2f} oz)"))
     m = dsn.mass_props_TOGW.mass
     rows.append(("total", f"{m * 1e3:5.2f} g ({m / u.oz:.2f} oz)"))
     return rows
@@ -367,9 +398,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
         sheet.line(top(m(np.array([root, end]))), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
     vle, vte = _wing_planform(vtail)
     # The hinge: one straight line from the ruddervator's root (the second section) to the tip
-    fractions = np.array([float(x.control_surfaces[0].hinge_point) if x.control_surfaces else geo.vtail_hinge_fractions()[-1]
-                          for x in vtail.xsecs])
-    hinge = vle + fractions[:, None] * (vte - vle)
+    hinge = vle + params["vtail_hinge_fraction"] * (vte - vle)
     for m in [lambda q: q, _mirror]:
         sheet.polygon(top(np.concatenate([m(vle), m(vte)[::-1]])), zorder=3)
         sheet.line(top(m(hinge[[1, -1]])), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=4)
@@ -478,9 +507,11 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
 
     ##### Side view
     sheet.polygon(side(_fuselage_outline(fuselage, 2)), lw=THIN * 1.5, zorder=4)
-    for w in [wing, vtail]:
+    # The V-tail as built: its panels from where they leave the tail adapter's sockets, the adapter over the boom
+    sheet.polygon(side(vtail_adapter_side_outline(params)), lw=THIN * 1.5, zorder=5)
+    for w, root in [(wing, None), (vtail, vtail_root_section(params))]:
         secs = _wing_sections(w)
-        sheet.polygon(side(secs[0]), lw=THIN * 1.5, zorder=3)
+        sheet.polygon(side(secs[0] if root is None else root), lw=THIN * 1.5, zorder=3)
         sheet.line(side(secs[-1]), lw=THIN)
         wle, wte = _wing_planform(w)
         sheet.line(side(wle), lw=OUTLINE)
@@ -612,7 +643,7 @@ def _airfoil_detail(sheet, perf, wing, xy, width):
     sheet.text((xy[0], bottom),
                f"Max thickness {t:.1%} at {x_t:.0%} chord,\n"
                f"max camber {perf['airfoil_max_camber']:.1%}. The same airfoil\n"
-               + (f"throughout, no twist." if abs(twist) < 0.05 else
+               + ("throughout, no twist." if abs(twist) < 0.05 else
                   f"throughout; tip twisted {twist:+.1f} deg."))
 
 

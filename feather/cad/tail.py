@@ -6,20 +6,20 @@ Units: CadQuery works in millimeters, so every shape here is in mm, in geometry 
 `feather.geometry`: x aft, y right, z up, origin at the wing root leading edge) unless a function says
 it is in the panel's own, flat frame. Parameters come in meters and degrees, as everywhere else.
 
-Each panel is cut from 1 mm contest-grade balsa sheet (`hardware.vtail_sheet_thickness`) to the planform
-`hardware.vtail_planform`, scaled by `geometry.vtail_scales`, and placed where `feather.geometry.make_vtail`
-puts it, with the sheet's mid-plane on the aerodynamic surface at the root: root leading edge on the boom
-axis, rotated by `vtail_incidence` about its span line and then by `vtail_dihedral`. (The model turns each
-section about its own leading edge; a flat sheet turns as one, so its tip sits a few mm off the model's.) The
-panel is cut in two along the hinge line, into the fixed part, with a root tab that is glued into the mount,
-and the ruddervator; tape bridges the 0.2 mm gap between them on both faces. The hinge of a rigid surface must
-be straight, so it is the straight line closest to `hardware.vtail_hinge_x_over_c` of the chord at the
-measured stations; the ruddervator's leading edge is sanded to a V so that it swings +/- 25 deg. A horn
-printed in PLA, glued on the ruddervator inside the V, takes the Spectra pull line; a torsion spring of 9 thou
-music wire, Z-bent and CA-glued across the hinge, pulls the surface back, as in 2023 (docs/history/feather-2023.png).
+Each panel is cut from the design's sheet (`params["vtail_sheet_thickness"]`, and its skins) to the planform of
+`feather.geometry.make_vtail`: its chords at `geometry.vtail_stations`, on one straight, unswept hinge line with
+`vtail_hinge_fraction` of each chord ahead of it. It is placed as the model places it (`geometry.vtail_point`):
+the sheet's mid-plane turned about the hinge line, which crosses the boom's axis at x_tail, by `vtail_incidence`
+and then by `vtail_dihedral`. The panel is cut in two along the hinge line, into the fixed part, with a root tab
+that is glued into the tail adapter, and the ruddervator; tape bridges the 0.2 mm gap between them on both faces.
+The ruddervator's leading edge is sanded to a V so that it swings +/- 25 deg. A horn printed in PLA, glued on the
+ruddervator inside the V, takes the Spectra pull line; a torsion spring of 9 thou music wire, Z-bent and
+CA-glued across the hinge, pulls the surface back, as in 2023 (docs/history/feather-2023.png).
 
-The mount is a printed LW-PLA sleeve over the rear end of the boom with a socket for each panel's root tab
-and a guide for the two pull lines at its front, doing the job of the 2023 "VTail Mount" (its STL is in the git history, CAD/STLs, before 2026-12-27).
+The mount is the tail adapter of `geometry.vtail_adapter`: a printed LW-PLA sleeve over the rear end of the boom,
+which stops at the hinge line, with a socket for each panel's root tab, as deep as the tab and as long as the fixed
+part's root chord, and a guide for the two pull lines at its front. It does the job of the 2023 "VTail Mount" (its
+STL is in the git history, CAD/STLs, before 2026-12-27).
 
 `templates` writes a 1:1 cutting template of the right panel (DXF and SVG); the left panel is its mirror
 image, so cut it from the same template turned over.
@@ -52,12 +52,8 @@ horn_hole_diameter = 1.0  # For the Spectra line
 horn_hole_arm = 5.5  # Of the line, from the hinge axis, normal to the panel
 horn_foot = (9.0, 5.0, 0.6)  # Chordwise, spanwise and thick: the face glued to the balsa
 
-### Mount, in mm
-mount_wall = hw.vtail_mount_wall * MM
-mount_bore_clearance = hw.vtail_mount_bore_clearance * MM  # Radial, on the boom's outer diameter
-slot_clearance = 0.2  # Of each socket on the sheet's thickness, total: a snug fit for a glued tab
-tab_depth = hw.vtail_tab_depth * MM  # Of each panel's root tab, into its socket
-tab_margin = 3.0  # From the root tab to the leading edge and to the hinge
+### Mount, in mm (its wall, bore and sockets from `geometry.vtail_adapter`)
+slot_clearance = hw.vtail_socket_clearance * MM  # Of each socket on the sheet's thickness, total
 guide_hole_diameter = 1.0
 guide_length = 4.0
 
@@ -68,67 +64,56 @@ def printed_mass(part: cq.Workplane, density: float) -> float:
 
 
 def panel_thickness(params: dict) -> float:
-    """Of each V-tail panel [mm]: the balsa sheet's."""
-    return params["vtail_sheet_thickness"] * MM
+    """Of each V-tail panel [mm]: the sheet's, with its skins."""
+    return float(geo.vtail_sheet_thickness(params)) * MM
+
+
+def adapter(params: dict) -> dict:
+    """`geometry.vtail_adapter`, its lengths in mm."""
+    return {k: float(v) * (1 if k == "mass" else MM) for k, v in geo.vtail_adapter(params).items()}
 
 
 def planform(params: dict):
     """
-    The planform of one panel in its own flat frame [mm]: X aft from the root leading edge, Y along the span.
-    Returns (y, x_le, chord) at the measured stations of `hardware.vtail_planform`, scaled.
+    The planform of one panel in its own flat frame [mm]: X aft from the root leading edge, Y along the span from
+    the boom axis. Returns (y, x_le, chord) at the stations of `geometry.vtail_stations`.
     """
-    sx, sy = geo.vtail_scales(params)
-    return (
-        np.array(hw.vtail_planform["y_le"]) * sy * MM,
-        np.array(hw.vtail_planform["x_le"]) * sx * MM,
-        np.array(hw.vtail_planform["chord"]) * sx * MM,
-    )
+    chord = geo.vtail_chords(params) * MM
+    y = np.asarray(geo.vtail_stations(params), dtype=float) * params["vtail_panel_span"] * MM
+    h = params["vtail_hinge_fraction"]
+    return y, h * chord[0] - h * chord, chord
 
 
-def hinge_x(params: dict, y):
-    """
-    X of the hinge line [mm] at span station y [mm], in the panel's flat frame: the straight line of
-    `geometry.vtail_hinge_fractions`, the least-squares line through `hardware.vtail_hinge_x_over_c` of the chord
-    at the measured stations.
-    """
-    ys, x_le, chord = planform(params)
-    # Through the straight line's points at the measured stations (geometry.vtail_hinge_fractions, the aerodynamic
-    # model's): the fit is exact
-    slope, x0 = np.polyfit(ys, x_le + geo.vtail_hinge_fractions() * chord, 1)
-    return x0 + slope * np.asarray(y)
+def hinge_x(params: dict, y=0.0):
+    """X of the hinge line [mm] in the panel's flat frame: straight and unswept, at `vtail_hinge_fraction` of every
+    chord."""
+    _, _, chord = planform(params)
+    return params["vtail_hinge_fraction"] * chord[0] + 0 * np.asarray(y)
 
 
 def bore_radius(params: dict) -> float:
     """Of the mount's bore over the rear end of the boom [mm]."""
-    return geo.boom_diameters(params, 1.0)[0] / 2 * MM + mount_bore_clearance
+    return adapter(params)["bore_radius"]
 
 
 def root_stations(params: dict):
     """
     Where each panel starts, along its span from the boom axis [mm]: (y_tab, y_fixed, y_moving).
 
-    The root tab runs from y_tab to y_fixed, in the socket; the fixed part of the panel starts at y_fixed;
-    the ruddervator starts at y_moving, far enough out that, deflected `travel` degrees into the V, it
-    clears the plane of symmetry (and so the other ruddervator) by `gap`.
+    The root tab runs from y_tab, the sleeve's surface, to y_fixed, in its socket; the fixed part of the panel
+    starts at y_fixed; the ruddervator starts at y_moving (`geometry.vtail_moving_root`), far enough out that,
+    deflected `travel` degrees into the V, it clears the plane of symmetry (and so the other ruddervator) by `gap`.
     """
-    y_tab = bore_radius(params) + mount_wall
-    y_fixed = y_tab + tab_depth
-    _, _, chord = planform(params)
-    t, incidence, dihedral = panel_thickness(params), params["vtail_incidence"], params["vtail_dihedral"]
-    ### The inner corner of the ruddervator's root trailing edge, at full travel into the V, in the flat frame
-    x_hinge = float(hinge_x(params, 0.0))
-    aft = chord[0] - x_hinge
-    x = x_hinge + aft * np.cosd(travel) - t / 2 * np.sind(travel)
-    z = aft * np.sind(travel) + t / 2 * np.cosd(travel)
-    z = z * np.cosd(incidence) - x * np.sind(incidence)  # Negative incidence lifts the trailing edge into the V
-    y_moving = max(y_fixed, (z * np.sind(dihedral) + gap) / np.cosd(dihedral))
-    return y_tab, y_fixed, y_moving
+    a = adapter(params)
+    return a["tab_root"], a["tab_tip"], float(geo.vtail_moving_root(params)) * MM
 
 
 def tab_x(params: dict) -> tuple:
-    """The chordwise extent of the root tab [mm], in the panel's flat frame."""
+    """The chordwise extent of the root tab [mm], in the panel's flat frame: the fixed part's root, from its leading
+    edge at y_fixed to the hinge."""
+    ys, x_le, _ = planform(params)
     _, y_fixed, _ = root_stations(params)
-    return tab_margin, float(hinge_x(params, y_fixed)) - tab_margin
+    return float(np.interp(y_fixed, ys, x_le)), float(hinge_x(params)) - hinge_gap / 2
 
 
 def horn_station(params: dict) -> tuple:
@@ -146,18 +131,12 @@ def outlines(params: dict) -> dict:
     ys, x_le, chord = planform(params)
     y_tab, y_fixed, y_moving = root_stations(params)
     x_tab = tab_x(params)
-    h = lambda y: float(hinge_x(params, y))  # noqa: E731
+    h = float(hinge_x(params))
     out = lambda y, x: [(float(np.interp(y, ys, x)), y)] + list(zip(x[ys > y], ys[ys > y]))  # noqa: E731
     x_te = x_le + chord
-    fixed = (
-        [(x_tab[0], y_tab), (x_tab[1], y_tab), (x_tab[1], y_fixed)]
-        + [(h(y_fixed) - hinge_gap / 2, y_fixed), (h(ys[-1]) - hinge_gap / 2, ys[-1])]
-        + out(y_fixed, x_le)[::-1]
-        + [(x_tab[0], y_fixed)]
-    )
-    ruddervator = [(h(y_moving) + hinge_gap / 2, y_moving), (h(ys[-1]) + hinge_gap / 2, ys[-1])] + out(
-        y_moving, x_te
-    )[::-1]
+    # The root tab is the fixed part's root, carried in to the sleeve's surface
+    fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab), (h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
+    ruddervator = [(h + hinge_gap / 2, y_moving), (h + hinge_gap / 2, ys[-1])] + out(y_moving, x_te)[::-1]
     return {"fixed": fixed, "ruddervator": ruddervator}
 
 
@@ -238,16 +217,15 @@ def vtail_horn_flat(params: dict, deflection: float = 0.0) -> cq.Workplane:
 
 def panel_to_geometry(part: cq.Workplane, params: dict, side: int = 1) -> cq.Workplane:
     """
-    Moves a shape from the right panel's flat frame to geometry axes [mm], as `geometry.make_vtail` places
-    the panel: incidence about the span line (leading edge up for positive), then dihedral, then to the
-    root leading edge. With side=-1, mirrors it to the left.
+    Moves a shape from the right panel's flat frame to geometry axes [mm], as `geometry.vtail_point` places
+    the panel: incidence about the hinge line (leading edge up for positive), then dihedral, then the hinge to
+    x_tail on the boom's axis. With side=-1, mirrors it to the left.
     """
-    _, _, chord = planform(params)
-    x_le_root = (params["x_tail"] - geo.vtail_root_on_boom * chord[0] / MM) * MM
     part = (
-        part.rotate((0, 0, 0), (0, 1, 0), params["vtail_incidence"])
+        part.translate((-float(hinge_x(params)), 0, 0))
+        .rotate((0, 0, 0), (0, 1, 0), params["vtail_incidence"])
         .rotate((0, 0, 0), (1, 0, 0), params["vtail_dihedral"])
-        .translate((x_le_root, 0, geo.boom_z * MM))
+        .translate((params["x_tail"] * MM, 0, geo.boom_z * MM))
     )
     return part.mirror("XZ") if side < 0 else part
 
@@ -264,38 +242,32 @@ def vtail_horn(params: dict, side: int = 1, deflection: float = 0.0) -> cq.Workp
 
 def vtail_mount(params: dict) -> cq.Workplane:
     """
-    The V-tail mount in geometry axes [mm]: a sleeve over the rear end of the boom, closed at x_tail, with a
-    socket for each panel's root tab (at the panel's dihedral and incidence) and a guide with one hole per
-    pull line on top of its front end.
+    The tail adapter in geometry axes [mm] (`geometry.vtail_adapter`): a sleeve over the rear end of the boom, its
+    bore stopping at the boom's end, x_tail, and closed behind it, with a socket for each panel's root tab (at the
+    panel's dihedral and incidence) and a guide with one hole per pull line on top of its front end.
     """
+    a = adapter(params)
     t = panel_thickness(params)
-    r_bore = bore_radius(params)
-    r_out = r_bore + mount_wall
+    r_bore, r_out, w = a["bore_radius"], a["outer_radius"], a["wall"]
     y_tab, y_fixed, _ = root_stations(params)
     x_tab = tab_x(params)
-    _, _, chord = planform(params)
-    x_le_root = (params["x_tail"] - geo.vtail_root_on_boom * chord[0] / MM) * MM
     x_tail = params["x_tail"] * MM
     z_boom = geo.boom_z * MM
 
-    ### Sockets, in the panel's flat frame, then placed like the panels
-    w = mount_wall
+    ### Sockets, in the panel's flat frame, then placed like the panels: from inside the sleeve out to the tab's tip
     slot_thickness = t + slot_clearance
+    x0, x1 = x_tab[0] - gap / 2, x_tab[1] + gap / 2  # The slot, with room for the tab
     socket = (
         cq.Workplane("XY")
-        .box(x_tab[1] - x_tab[0] + 2 * w, y_fixed + 2, slot_thickness + 2 * w, centered=(False, False, True))
-        .translate((x_tab[0] - w, -2, 0))
+        .box(x1 - x0 + 2 * w, y_fixed + 2, slot_thickness + 2 * w, centered=(False, False, True))
+        .translate((x0 - w, -2, 0))
     )
-    slot = (
-        cq.Workplane("XY")
-        .box(x_tab[1] - x_tab[0] + gap, tab_depth + 1, slot_thickness, centered=(False, False, True))
-        .translate((x_tab[0] - gap / 2, y_tab, 0))
+    slot = cq.Workplane("XY").box(x1 - x0, y_fixed - y_tab + 1, slot_thickness, centered=(False, False, True)).translate(
+        (x0, y_tab, 0)
     )
 
-    x_front = x_le_root + x_tab[0] - w
-    sleeve = (
-        cq.Workplane("YZ", origin=(x_front, 0, z_boom)).circle(r_out).extrude(x_tail + w - x_front)
-    )
+    x_front, x_back = a["x_front"] - gap / 2, a["x_back"]
+    sleeve = cq.Workplane("YZ", origin=(x_front, 0, z_boom)).circle(r_out).extrude(x_back - x_front)
     guide = (
         cq.Workplane("YZ", origin=(x_front, 0, z_boom + r_out + 0.3))
         .rect(2 * (guide_hole_diameter + w) + 1.0, 2 * (guide_hole_diameter / 2 + w))
@@ -306,7 +278,7 @@ def vtail_mount(params: dict) -> cq.Workplane:
         mount = mount.union(panel_to_geometry(socket, params, side))
     for side in (1, -1):
         mount = mount.cut(panel_to_geometry(slot, params, side))
-    bore = cq.Workplane("YZ", origin=(x_front - 1, 0, z_boom)).circle(r_bore).extrude(x_tail - x_front + 1)
+    bore = cq.Workplane("YZ", origin=(x_front - 5, 0, z_boom)).circle(r_bore).extrude(x_tail - x_front + 5)
     guide_holes = (
         cq.Workplane("YZ", origin=(x_front - 1, 0, z_boom + r_out + 0.3))
         .pushPoints([(s * (guide_hole_diameter / 2 + 0.5), 0) for s in (1, -1)])
@@ -354,7 +326,7 @@ def templates(params: dict, out_dir: Path = Path("build/cad/templates")) -> list
                  (x_horn + length, y_horn + width / 2), (x_horn, y_horn + width / 2), (x_horn, y_horn - width / 2)],
     }
     note = (
-        f"Feather V-tail panel, right (left: turn over), 1:1 [mm], from {hw.vtail_sheet_thickness * MM:g} mm balsa"
+        f"Feather V-tail panel, right (left: turn over), 1:1 [mm], from {panel_thickness(params):.2g} mm sheet"
     )
 
     doc = DxfDocument(setup=True)

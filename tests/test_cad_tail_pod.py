@@ -21,8 +21,12 @@ CHANGED = {
     "wing_twists": list(np.interp(DESIGN_2023["wing_station_eta"], [0, 1], [0, -2])),
     "spar_x_over_c": 0.35,
     "wing_dihedral": 7.0,
-    "vtail_scale": 1.3,
-    "vtail_aspect_ratio": 7.0,
+    "vtail_chords": [0.06, 0.058, 0.052, 0.044, 0.032, 0.02],  # Its own planform, tapered
+    "vtail_panel_span": 0.2,
+    "vtail_hinge_fraction": 0.62,
+    "vtail_adapter_wall": 0.6e-3,
+    "vtail_tab_depth": 8e-3,
+    "battery_capacity": 600e-3 * 3600,  # A cell of its own, bigger than the pack on hand
     "vtail_dihedral": 30.0,
     "vtail_incidence": 2.0,
     "x_nose": -0.12,

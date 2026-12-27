@@ -90,7 +90,7 @@ def bought_parts(params: dict) -> dict:
         "motor": motor,
         "propeller_disk": propeller,
         "brick": box(*lay["brick"], hw.brick_size[1] * MM),
-        "battery": box(*lay["battery"], hw.battery_size[1] * MM),
+        "battery": box(*lay["battery"], hw.battery(params)["size"][1] * MM),
     }
 
 
@@ -147,8 +147,8 @@ def mass_report(params: dict, parts: dict = None) -> str:
             if abs(params["vtail_areal_density"] - hw.vtail_areal_density) > 1e-9
             else []
         ),
-        f"V-tail mount: {masses['vtail_mount'] * 1e3:.2f} g; the model's hardware.vtail_mount_mass: "
-        f"{hw.vtail_mount_mass * 1e3:.2f} g",
+        f"V-tail mount: {masses['vtail_mount'] * 1e3:.2f} g; the model's (geometry.vtail_adapter): "
+        f"{float(geo.vtail_adapter(params)['mass']) * 1e3:.2f} g",
     ]
     return "\n".join(lines)
 

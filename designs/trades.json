@@ -432,8 +432,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.43217186282682973,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.5755211150147277,
-   "vtail_aspect_ratio": 10.079017288993565,
+   "vtail_chords": [
+    0.08146491682210434,
+    0.0745992685284575,
+    0.06410914117447118,
+    0.05242209132238982,
+    0.034852394799221156,
+    0.022217704587846637
+   ],
+   "vtail_panel_span": 0.32436143633722303,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 56.21631211254259,
    "vtail_incidence": -3.989280629634287,
    "x_nose": -0.1575904256983243,
@@ -462,7 +470,9 @@
    "vtail_areal_density": 0.1422124186218862,
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
-   "battery_capacity": 1456.742752092709
+   "battery_capacity": 1456.742752092709,
+   "vtail_adapter_wall": 0.0005065132627028012,
+   "vtail_tab_depth": 0.009863673919037707
   },
   "what": "The built-up wing at 300 m per charge, Rohacell + glass tail: the trades' reference"
  },
@@ -900,8 +910,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.4227503402049075,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.5347475678660933,
-   "vtail_aspect_ratio": 10.76304647096048,
+   "vtail_chords": [
+    0.07679356540902506,
+    0.0703216062899252,
+    0.06043300255064329,
+    0.04941611009847023,
+    0.03285389298953953,
+    0.020943699657006834
+   ],
+   "vtail_panel_span": 0.3265129820810012,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 56.853168902917,
    "vtail_incidence": -4.04099325879067,
    "x_nose": -0.18118304307434885,
@@ -930,7 +948,9 @@
    "vtail_areal_density": 0.17354488037530627,
    "vtail_core": "balsa",
    "vtail_skin": "glass",
-   "battery_capacity": 1386.7285009075838
+   "battery_capacity": 1386.7285009075838,
+   "vtail_adapter_wall": 0.0005872055679467175,
+   "vtail_tab_depth": 0.009947437034582162
   },
   "starts": [
    0.1776823928163903,
@@ -1371,8 +1391,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.2276747537747348,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.636233219689554,
-   "vtail_aspect_ratio": 10.540927871689728,
+   "vtail_chords": [
+    0.0827296659035741,
+    0.07575742789361974,
+    0.06510444050794116,
+    0.053235948310588775,
+    0.03539348090142136,
+    0.02256263615552021
+   ],
+   "vtail_panel_span": 0.34449309263377753,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 57.481806962582816,
    "vtail_incidence": -3.8652051576295947,
    "x_nose": -0.17033174776285176,
@@ -1401,7 +1429,9 @@
    "vtail_areal_density": 0.1320000001755395,
    "vtail_core": "rohacell",
    "vtail_skin": "carbon",
-   "battery_capacity": 1105.297059380043
+   "battery_capacity": 1105.297059380043,
+   "vtail_adapter_wall": 0.0005872841314111429,
+   "vtail_tab_depth": 0.010772917009310115
   },
   "starts": [
    0.18081866739510588,
@@ -1842,8 +1872,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.24199124065254898,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.5516418079021015,
-   "vtail_aspect_ratio": 10.373122425179004,
+   "vtail_chords": [
+    0.0790846517700143,
+    0.0724196059360618,
+    0.062235982099254454,
+    0.050890407785479846,
+    0.03383406764001731,
+    0.02156854139182208
+   ],
+   "vtail_panel_span": 0.32407245303766663,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 58.95225269125888,
    "vtail_incidence": -4.007341749963192,
    "x_nose": -0.18685838338178404,
@@ -1872,7 +1910,9 @@
    "vtail_areal_density": 0.16057016717749012,
    "vtail_core": "balsa",
    "vtail_skin": null,
-   "battery_capacity": 1059.2012249499744
+   "battery_capacity": 1059.2012249499744,
+   "vtail_adapter_wall": 0.0004,
+   "vtail_tab_depth": 0.010086149718161007
   },
   "starts": [
    0.1815050756342502
@@ -2312,8 +2352,16 @@
    ],
    "wing_airfoil_leading_edge_weight": 0.06757896000516271,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.9555695382690672,
-   "vtail_aspect_ratio": 6.890126742118265,
+   "vtail_chords": [
+    0.12229681419126717,
+    0.11198996129771716,
+    0.0962419656463536,
+    0.07869712524192254,
+    0.05232113426432067,
+    0.03335367659761832
+   ],
+   "vtail_panel_span": 0.33287621215512686,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 39.99929847324231,
    "vtail_incidence": -3.4751724571719804,
    "x_nose": -0.18845560851612553,
@@ -2342,7 +2390,9 @@
    "vtail_areal_density": 0.142027793845879,
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
-   "battery_capacity": 1134.7917898580968
+   "battery_capacity": 1134.7917898580968,
+   "vtail_adapter_wall": 0.0005184295348780118,
+   "vtail_tab_depth": 0.009981489511581166
   },
   "starts": [
    0.1844648485627099,
@@ -2784,8 +2834,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.4614711599479592,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.7649211553134956,
-   "vtail_aspect_ratio": 7.906760193587773,
+   "vtail_chords": [
+    0.10303422548589272,
+    0.09435077275569241,
+    0.08108319464563797,
+    0.06630178717972515,
+    0.044080196046943534,
+    0.02810024331433438
+   ],
+   "vtail_panel_span": 0.3218255234353395,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 46.88472694274274,
    "vtail_incidence": -3.8887728885856534,
    "x_nose": -0.18623568872313864,
@@ -2814,7 +2872,9 @@
    "vtail_areal_density": 0.1420000002732579,
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
-   "battery_capacity": 1350.228364247926
+   "battery_capacity": 1350.228364247926,
+   "vtail_adapter_wall": 0.000502789510609771,
+   "vtail_tab_depth": 0.009796044174031179
   },
   "starts": [
    0.17980758124602292,
@@ -3256,8 +3316,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.1920794793948122,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.4526203521393861,
-   "vtail_aspect_ratio": 11.040002118807962,
+   "vtail_chords": [
+    0.07176670908785156,
+    0.06571840015916726,
+    0.05647709792164043,
+    0.046181364008830966,
+    0.030703298746780024,
+    0.01957273884214133
+   ],
+   "vtail_panel_span": 0.31299153705415067,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 57.33010835080607,
    "vtail_incidence": -4.547009047832577,
    "x_nose": -0.172649320424362,
@@ -3285,7 +3353,9 @@
    "boom_scale": 1.1969095223054804,
    "vtail_areal_density": 0.14247625447122894,
    "vtail_core": "rohacell",
-   "vtail_skin": "glass"
+   "vtail_skin": "glass",
+   "vtail_adapter_wall": 0.00045585926841248037,
+   "vtail_tab_depth": 0.00930605751964016
   },
   "starts": [
    0.18498277252035852,
@@ -3727,8 +3797,16 @@
    ],
    "wing_airfoil_leading_edge_weight": 0.9722260564899666,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 0.9216529311509366,
-   "vtail_aspect_ratio": 7.879034311178457,
+   "vtail_chords": [
+    0.053899706252260475,
+    0.04935718119123336,
+    0.04241658878673406,
+    0.03468407547234266,
+    0.023059421345362714,
+    0.014699919886980127
+   ],
+   "vtail_panel_span": 0.16776439551999228,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 58.884090377695905,
    "vtail_incidence": -5.406363302560409,
    "x_nose": -0.09995138150936442,
@@ -3756,7 +3834,9 @@
    "boom_scale": 0.7090665599529611,
    "vtail_areal_density": 0.14200000042032992,
    "vtail_core": "rohacell",
-   "vtail_skin": "glass"
+   "vtail_skin": "glass",
+   "vtail_adapter_wall": 0.0004,
+   "vtail_tab_depth": 0.005206532637247045
   },
   "starts": [
    0.19595165250950916,
@@ -4198,8 +4278,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.42482911202627593,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.671954544149574,
-   "vtail_aspect_ratio": 10.909884784320253,
+   "vtail_chords": [
+    0.08309403899881117,
+    0.07609109258556919,
+    0.06539118536835442,
+    0.053470419791307906,
+    0.035549367330387445,
+    0.02266201063603941
+   ],
+   "vtail_panel_span": 0.3581215371712473,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 54.51914292068074,
    "vtail_incidence": -3.858909359899248,
    "x_nose": -0.1560321096523526,
@@ -4228,7 +4316,9 @@
    "vtail_areal_density": 0.16541879239696639,
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
-   "battery_capacity": 1618.4317897068008
+   "battery_capacity": 1618.4317897068008,
+   "vtail_adapter_wall": 0.0004062711406235934,
+   "vtail_tab_depth": 0.01089939497429028
   },
   "starts": [
    0.17535866144438245
@@ -4710,8 +4800,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.3815839013757099,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.5190878620218342,
-   "vtail_aspect_ratio": 11.04607873944409,
+   "vtail_chords": [
+    0.07502989036397573,
+    0.0687065691252782,
+    0.05904507144042235,
+    0.048281197821121544,
+    0.03209935592787626,
+    0.02046269737199338
+   ],
+   "vtail_panel_span": 0.32740314947355054,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 53.265474826067866,
    "vtail_incidence": -3.898556031111194,
    "x_nose": -0.17151535626415482,
@@ -4740,7 +4838,9 @@
    "vtail_areal_density": 0.20717809221004438,
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
-   "battery_capacity": 1608.0152923077617
+   "battery_capacity": 1608.0152923077617,
+   "vtail_adapter_wall": 0.0004,
+   "vtail_tab_depth": 0.009865264678399453
   },
   "starts": [
    0.18103488534070375,
@@ -5288,8 +5388,16 @@
    ],
    "wing_airfoil_leading_edge_weight": 0.0016400189262935486,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.327863115118757,
-   "vtail_aspect_ratio": 10.979825956792444,
+   "vtail_chords": [
+    0.06578260459496993,
+    0.06023862020748997,
+    0.05176788302641523,
+    0.04233063556711916,
+    0.0281431737206766,
+    0.01794071034408271
+   ],
+   "vtail_panel_span": 0.2853296655433035,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 56.542052920252324,
    "vtail_incidence": -4.639719379254257,
    "x_nose": -0.15932558022311877,
@@ -5318,7 +5426,9 @@
    "vtail_areal_density": 0.1427878479314028,
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
-   "battery_capacity": 1077.3064140054437
+   "battery_capacity": 1077.3064140054437,
+   "vtail_adapter_wall": 0.0004,
+   "vtail_tab_depth": 0.008620437001347543
   },
   "starts": [
    0.18660255370296927
@@ -5865,8 +5975,16 @@
    ],
    "wing_airfoil_leading_edge_weight": -0.19768496439155714,
    "wing_airfoil_TE_thickness": 0.0008679640806596008,
-   "vtail_scale": 1.2123404162996023,
-   "vtail_aspect_ratio": 11.04607886157422,
+   "vtail_chords": [
+    0.05987920138790003,
+    0.054832740250137936,
+    0.04712217632989554,
+    0.038531837825636205,
+    0.025617574392059084,
+    0.016330691287609098
+   ],
+   "vtail_panel_span": 0.26129105672436775,
+   "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 58.424663976378895,
    "vtail_incidence": -5.332286411120284,
    "x_nose": -0.15967392171252026,
@@ -5895,7 +6013,9 @@
    "vtail_areal_density": 0.14200000452940764,
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
-   "battery_capacity": 919.34665996868
+   "battery_capacity": 919.34665996868,
+   "vtail_adapter_wall": 0.0004,
+   "vtail_tab_depth": 0.007935472376208067
   },
   "starts": [
    0.18922686328846045
