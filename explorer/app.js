@@ -392,7 +392,7 @@
     const throw_ = k => Math.abs(m.elevator[k] || 0) + Math.abs(m.rudder[k] || 0); // Of one ruddervator: elevator plus rudder
     const why = k => (throw_(k) >= 0.95 * RUDDERVATOR_TRAVEL
       ? `where the ruddervators reach their ±${RUDDERVATOR_TRAVEL}° travel (elevator plus rudder ${f(throw_(k), 1)}°)`
-      : `with elevator plus rudder at ${f(throw_(k), 1)}° of the ruddervators' ±${RUDDERVATOR_TRAVEL}°: the trim solver found no steady turn past it, which may be the solver's limit, not the airplane's`);
+      : `with elevator plus rudder at ${f(throw_(k), 1)}° of the ruddervators’ ±${RUDDERVATOR_TRAVEL}°: past it no steady turn trims at any speed below the stall`);
     const lo = idx[0], hi = idx[idx.length - 1];
     let text = `${who} curves run from ${f(b[lo], 0)}° to ${f(b[hi], 0)}° bank.`;
     if (hi < b.length - 1) text += ` They end at ${f(b[hi], 0)}°, ${why(hi)}.`;
@@ -679,7 +679,7 @@
         mk('Climb rate, early-morning thermal [m/s]', c => c.early_morning.climb_rate),
       ];
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 190 : 220 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Steady banked glides at the lift coefficient of minimum sink, trimmed by the ruddervators, circling about the center of an Allen thermal 30 m up (midday: w* = 1 m/s, z<sub>i</sub> = 500 m; early morning: w* = 0.5 m/s, z<sub>i</sub> = 100 m). Each curve spans the banks at which the trim found a steady turn, over a sweep of bank angles; it ends at the ruddervators' travel or where the trim solver fails. ${circlingEndText(F.designs[current].circling, 'The selected design\'s')}${unique().some(n => !F.designs[n].circling) ? ` Not available for: ${unique().filter(n => !F.designs[n].circling).map(n => esc(groupName(n))).join(', ')}.` : ''}</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Steady banked glides, each at its own speed of least sink below the stall, trimmed by the ruddervators, circling about the center of an Allen thermal 30 m up (midday: w* = 1 m/s, z<sub>i</sub> = 500 m; early morning: w* = 0.5 m/s, z<sub>i</sub> = 100 m). Each curve spans the banks at which a steady turn trims; the steeper the bank, the faster the turn flies. ${circlingEndText(F.designs[current].circling, 'The selected design\'s')}${unique().some(n => !F.designs[n].circling) ? ` Not available for: ${unique().filter(n => !F.designs[n].circling).map(n => esc(groupName(n))).join(', ')}.` : ''}</p>`);
     });
   };
 
@@ -994,7 +994,7 @@
       const cr = range([c.midday.climb_rate, c.early_morning.climb_rate], 0.08);
       if (cr) panels[2].y = { range: [cr[0], cr[1] + 0.3 * (cr[1] - cr[0])] };
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 160 : 190 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides at the lift coefficient of minimum sink, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} The optimizer's own 25° turn (Overview) is another model: its sideslip held within ${TURN_SIDESLIP_MAX}°, here ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides, each at its own speed of least sink below the stall, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} The optimizer's own 25° turn (Overview) is another model: its sideslip held within ${TURN_SIDESLIP_MAX}°, here ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
     });
 
     block(el, '<h2>Airfoil polars</h2>', div => {
