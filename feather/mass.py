@@ -13,10 +13,11 @@ Extra parameters (keys of `params`, besides those of `feather.geometry`):
     wing_construction   One of `hardware.WING_CONSTRUCTIONS`
     spar_diameters      Outer diameter of the wing's spar at each station of the wing [m] (`feather.structure`)
     dtube_thickness     Of the balsa sheet of a built-up wing's D-tube [m]
-    boom_scale          Diameter of the boom, relative to the tube on hand (`hardware`) [-]
+    boom_scale          Diameter of the boom, relative to the tube on hand, its walls as thick (`geometry.boom_diameters`) [-]
 """
 
 import aerosandbox as asb
+import aerosandbox.numpy as np
 
 from feather import geometry as geo
 from feather import hardware as hw
@@ -58,8 +59,9 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     _, vtail = airplane.wings
     x_nose = params["x_nose"]
     x_tail = params["x_tail"]
-    boom_top = geo.boom_z + hw.boom_outer_diameter_front / 2
-    boom_bottom = geo.boom_z - hw.boom_outer_diameter_front / 2
+    boom_front = geo.boom_diameters(params, 0.0)[0]
+    boom_top = geo.boom_z + boom_front / 2
+    boom_bottom = geo.boom_z - boom_front / 2
 
     mass_props = {}
 
@@ -93,8 +95,10 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     mass_props["pod"] = point(hw.pod_mass, (x_nose + params["wing_root_chord"]) / 2)
 
     ### Boom: a tapered tube from the nose to the tail
+    along = np.linspace(0, 1, 11)
+    outer, inner = geo.boom_diameters(params, along)
     mass_props["boom"] = rod(
-        hw.boom_mass_per_length * params["boom_scale"] ** 2 * (x_tail - x_nose),
+        hw.boom_density * (x_tail - x_nose) * np.trapezoid(np.pi / 4 * (outer**2 - inner**2), along),
         [x_nose, 0, geo.boom_z],
         [x_tail, 0, geo.boom_z],
     )

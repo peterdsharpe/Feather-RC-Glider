@@ -60,7 +60,7 @@ def boom_radius(params: dict, x) -> float:
     """The boom's outer radius [mm] at x [mm]: it tapers linearly from x_nose to x_tail."""
     x_nose, x_tail = params["x_nose"] * MM, params["x_tail"] * MM
     f = (x - x_nose) / (x_tail - x_nose)
-    return MM / 2 * (hw.boom_outer_diameter_front + f * (hw.boom_outer_diameter_rear - hw.boom_outer_diameter_front))
+    return MM / 2 * geo.boom_diameters(params, f)[0]
 
 
 def _rod(x0, x1, y, z, r):

@@ -265,7 +265,8 @@ def _problem(
         variable("wing_root_chord", 0.05, 0.8)
         variable("wing_dihedral", 0, 30)
         if settings.free_planform:
-            variable("wing_taper", 0, 1)
+            # A negative taper widens the chord outboard, ahead of the rounded tip.
+            variable("wing_taper", -1, 1)
             variable("wing_rounding", 0, 1)
         if settings.free_airfoil:
             variable("wing_airfoil_upper_weights", -0.25, 0.75)
@@ -499,6 +500,20 @@ def _problem(
         design.vtail.aerodynamic_center()[0] - root_chord,  # From the end of the wing mount
     )
     static_margin_dive = static_margin - (1 - boom_flex) * tail_part
+    # The tail rolling the boom over (structure.tail_roll_moment_per_q) at 1.2 V_D, where the wing flies near
+    # its zero-lift angle and the flow meets the tail from above: its angle to the boom, from the design point's
+    # along the wing's lift slope, less the downwash
+    CL_aeroelastic = weight / (aeroelastic_q * wing_area)
+    flow_angle_aeroelastic = (
+        design_point.op_point.alpha
+        - 180 / np.pi * (design_point.aero["CL"] - CL_aeroelastic) / wing_lift_slope
+        - 180 / np.pi * 2 * CL_aeroelastic / (np.pi * wing_aspect_ratio)
+    )
+    tail_roll = (
+        aeroelastic_q
+        * structure.tail_roll_moment_per_q(p, flow_angle_aeroelastic)
+        * structure.boom_torsional_compliance(p)
+    )  # Below 1, the boom holds the tail at 1.2 V_D
 
     ### Objective: the sink rate, plus the preference for ease of build
     build_penalty = settings.ballast_penalty * p["ballast_mass"] / 1e-3
@@ -514,12 +529,16 @@ def _problem(
     trims = [design_point, *envelope, turn]
     # The requirements, by name, so that their Lagrange multipliers can be reported: each is the rate at
     # which the objective would fall if the requirement were relaxed by one unit of its own measure.
-    requirements = {}
+    # In analysis too, the minimum sink is sought where NeuralFoil trusts itself, as in the optimization.
+    requirements = dict(
+        design_confidence=design_point.aero["analysis_confidence"] >= settings.design_confidence_min
+    )
     if free:
         elevators = [trim.deflections["Elevator"] for trim in envelope]
         elevators.append(design_point.deflections["Elevator"])
         by_speed = [elevators[i] for i in np.argsort(list(ratios) + [1.0])]  # Slowest first
         requirements.update(
+            tip_chord=geo.wing_chord_fraction(1.0, p["wing_taper"], p["wing_rounding"]) >= 0,
             boom_length=boom_length <= settings.boom_length_max,
             # The pod, with the brick on top of the boom, ends ahead of the wing:
             pod_clearance=p["x_nose"] + geo.pod_length + geo.pod_clearance <= 0,
@@ -541,7 +560,6 @@ def _problem(
             climb_current=power["battery_current"] <= hw.esc_current_max,
             LD=np.array([lift_to_drag(trim) for trim in trims]) >= settings.LD_min,
             confidence=np.array([trim.aero["analysis_confidence"] for trim in trims]) >= settings.confidence_min,
-            design_confidence=design_point.aero["analysis_confidence"] >= settings.design_confidence_min,
             trim_deflection=np.abs(np.array([t.deflections["Elevator"] for t in [design_point, *envelope]]))
             <= settings.trim_deflection_max,
             # More up-elevator (negative) the slower it flies: stable, with the stick fixed, between the speeds
@@ -556,6 +574,7 @@ def _problem(
         )
         if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
             requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
+        requirements["tail_roll"] = tail_roll <= 1
         if foam_wing:
             requirements.update(
                 airfoil_thickness=airfoil.max_thickness() >= settings.airfoil_thickness_min,
@@ -620,6 +639,7 @@ def _problem(
         confidence=design_point.aero["analysis_confidence"],
         dive_speed=dive_speed,
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
+        tail_roll_divergence_speed=structure.AEROELASTIC_MARGIN * dive_speed / np.fmax(tail_roll, 1e-6) ** 0.5,
         spar_stresses=stresses["spar"],
         wing_stresses=stresses["shared"],
         wing_strength=wing_structure["strength"],
@@ -661,15 +681,17 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None)
     return make_design(params), performance
 
 
-# IPOPT stops once the objective has changed by less than 1e-4 of itself over 20 iterations with the
-# constraints met to 1e-3, as "solved to acceptable level": with NeuralFoil's slightly noisy derivatives,
-# L-BFGS reaches the optimum's objective in a few hundred iterations and then sits on it without meeting
-# the default tolerances (a 1000-iteration run held 0.1733 m/s to 1e-4 from its 250th iteration on).
+# IPOPT stops once the objective has changed by less than 1e-4 m/s an iteration over 15 iterations, with
+# the constraints met to 1e-2 and the scaled optimality error below 0.05, as "solved to acceptable level":
+# with NeuralFoil's slightly noisy derivatives, L-BFGS reaches the optimum's objective in a few hundred
+# iterations and then sits on it without meeting the default tolerances (a 1000-iteration run held
+# 0.1733 m/s to 1e-4 from its 250th iteration on, its dual infeasibility 0.01-0.02, its constraint
+# violation now and then 4e-3).
 ACCEPTABLE = {
-    "ipopt.acceptable_tol": 1e-2,
-    "ipopt.acceptable_iter": 20,
+    "ipopt.acceptable_tol": 5e-2,
+    "ipopt.acceptable_iter": 15,
     "ipopt.acceptable_obj_change_tol": 1e-4,
-    "ipopt.acceptable_constr_viol_tol": 1e-3,
+    "ipopt.acceptable_constr_viol_tol": 1e-2,
 }
 # The exact-Hessian polish starts at a small barrier parameter, so that it stays at the point it is given
 # (from the default, 0.1, it first moves off the active bounds and climbs back for an hour).

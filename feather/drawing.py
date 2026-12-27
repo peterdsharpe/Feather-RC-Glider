@@ -404,11 +404,11 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
 
     callouts = [
         (top(_mirror(vle[1] + 0.3 * (vte[1] - vle[1]))),
-         f"V-tail: {hw.vtail_sheet_thickness * 1e3:g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3;\n"
+         f"V-tail: {params['vtail_sheet_thickness'] * 1e3:.2g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3;\n"
          f"tape hinge (dashed) at {hw.vtail_hinge_x_over_c:.0%} chord"),
         ((te_x + 0.15, Y0 - 0.01),
-         f"Boom: tapered carbon tube, {hw.boom_outer_diameter_front * 1e3:.1f} to "
-         f"{hw.boom_outer_diameter_rear * 1e3:.1f} mm OD"),
+         f"Boom: tapered carbon tube, {geo.boom_diameters(params, 0.0)[0] * 1e3:.1f} to "
+         f"{geo.boom_diameters(params, 1.0)[0] * 1e3:.1f} mm OD"),
         (top([x_cg, 0, 0]) - [0, 0.05],
          f"CG {abs(x_np - x_cg):.3f} {'ahead of' if x_np >= x_cg else 'behind'} the neutral point:\n"
          f"static margin {perf['static_margin']:.1%} MAC"),

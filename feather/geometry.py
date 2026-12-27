@@ -128,6 +128,18 @@ def make_wing(params: dict, twist=None, deflection=None) -> asb.Wing:
     return asb.Wing(name="Wing", symmetric=True, xsecs=xsecs)
 
 
+def boom_diameters(params: dict, along):
+    """
+    The tail boom's outer and inner diameters [m] at `along` (0 at the nose, 1 at the tail): a tube like
+    the one on hand (`hardware`), its diameters scaled by params["boom_scale"] and its walls as thick.
+    """
+    outer = params["boom_scale"] * (
+        hw.boom_outer_diameter_front + along * (hw.boom_outer_diameter_rear - hw.boom_outer_diameter_front)
+    )
+    wall = hw.boom_wall_front + along * (hw.boom_wall_rear - hw.boom_wall_front)
+    return outer, outer - 2 * wall
+
+
 def vtail_scales(params: dict) -> tuple:
     """
     The chordwise and spanwise scale factors [-] of the V-tail panels, relative to the 2023 panels:
@@ -189,13 +201,9 @@ def make_fuselage(params: dict) -> asb.Fuselage:
     x_nose = params["x_nose"]
     x_tail = params["x_tail"]
     r_motor = hw.motor_diameter / 2
-    boom_r_front = hw.boom_outer_diameter_front / 2
-    boom_r_rear = hw.boom_outer_diameter_rear / 2
 
     def boom_radius(x):  # The boom tapers linearly from the nose to the tail
-        return boom_r_front + (boom_r_rear - boom_r_front) * (x - x_nose) / (
-            x_tail - x_nose
-        )
+        return boom_diameters(params, (x - x_nose) / (x_tail - x_nose))[0] / 2
 
     def circle(x, r, z=boom_z):
         return asb.FuselageXSec(xyz_c=[x, 0, z], radius=r)
@@ -216,7 +224,7 @@ def make_fuselage(params: dict) -> asb.Fuselage:
             box(x_nose + 25e-3),
             box(x_pod_end),
             circle(x_pod_end + 20e-3, boom_radius(x_pod_end + 20e-3)),
-            circle(x_tail, boom_r_rear),
+            circle(x_tail, boom_radius(x_tail)),
         ],
     )
 

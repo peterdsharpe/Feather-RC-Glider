@@ -47,13 +47,19 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         f"({'converged' if performance['converged'] else 'NOT CONVERGED'}): sink rate {performance['sink_rate']:.4f} m/s",
         flush=True,
     )
-    _, check = d.analyze(design.params, settings, init_speeds=(0.8 * performance["speed"], 1.25 * performance["speed"]))
+    try:
+        _, check = d.analyze(design.params, settings, init_speeds=(0.8 * performance["speed"], 1.25 * performance["speed"]))
+    except RuntimeError:  # Neither start trimmed: no sign of another minimum
+        check = performance
     if check["sink_rate"] < 0.995 * performance["sink_rate"]:
         print(
             f"  It sinks {check['sink_rate']:.4f} m/s at {check['speed']:.2f} m/s, not {performance['sink_rate']:.4f} m/s "
-            f"at {performance['speed']:.2f} m/s: optimizing again from there."
+            f"at {performance['speed']:.2f} m/s: optimizing again from there.",
+            flush=True,
         )
-        design, performance = d.optimize(settings, start=design.params, guess=check)
+        again = d.optimize(settings, start=design.params, guess=check)
+        if again[1]["sink_rate"] < performance["sink_rate"]:
+            design, performance = again
     save(name, design, performance, RUNS)
     return design, performance
 

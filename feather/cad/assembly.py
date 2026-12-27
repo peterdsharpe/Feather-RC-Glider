@@ -48,8 +48,9 @@ def boom(params: dict) -> cq.Shape:
     x1 = params["x_tail"] * MM
     p, d = cq.Vector(x0, 0, geo.boom_z * MM), cq.Vector(1, 0, 0)
     r = lambda dia: dia * MM / 2  # noqa: E731
-    outer = cq.Solid.makeCone(r(hw.boom_outer_diameter_front), r(hw.boom_outer_diameter_rear), x1 - x0, p, d)
-    inner = cq.Solid.makeCone(r(hw.boom_inner_diameter_front), r(hw.boom_inner_diameter_rear), x1 - x0, p, d)
+    (outer_front, inner_front), (outer_rear, inner_rear) = (geo.boom_diameters(params, a) for a in (0.0, 1.0))
+    outer = cq.Solid.makeCone(r(outer_front), r(outer_rear), x1 - x0, p, d)
+    inner = cq.Solid.makeCone(r(inner_front), r(inner_rear), x1 - x0, p, d)
     return outer.cut(inner)
 
 

@@ -17,7 +17,7 @@ Run as `python -m feather.analysis.structures [path/to/design.json]`; the figure
 with the table of margins, go to build/structures/.
 
 Numbers that hardware.py does not give, all estimates:
-    BOOM_SHEAR_MODULUS   G12 of the boom's carbon, as the spar's (hardware.spar_shear_modulus).
+    BOOM_SHEAR_MODULUS   G12 of the boom's carbon, as the spar's (hardware.boom_shear_modulus).
     BOOM_STRENGTH        Axial strength allowed in the wrapped high-modulus boom: 0.6 GPa, about half of
                          a pultruded tube's, since high-modulus fibre is weaker and wrapping adds seams.
 """
@@ -37,7 +37,7 @@ from feather import hardware as hw
 from feather import structure
 from feather.analysis import validation as val
 
-BOOM_SHEAR_MODULUS = hw.spar_shear_modulus
+BOOM_SHEAR_MODULUS = hw.boom_shear_modulus
 BOOM_STRENGTH = 0.6e9
 FACTOR_OF_SAFETY = structure.FACTOR_OF_SAFETY
 N_LIMIT_MIN = structure.N_LIMIT
@@ -155,7 +155,7 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
     downwash, which would lower them).
 
     The boom is clamped at the trailing edge of the wing's root (the end of the wing mount), and tapers
-    linearly from the nose to the tail (hardware.py, scaled by params["boom_scale"]). Returns the elevator case ('lift' [N], 'heave'
+    linearly from the nose to the tail (geometry.boom_diameters). Returns the elevator case ('lift' [N], 'heave'
     at the tail [m], 'stress' at the clamp [Pa]), the rudder case ('side_force' [N], 'sideways'
     deflection [m], 'twist' of the tail [deg], 'torque' [Nm]), and the buckling and strength
     failure indices of `TubeSection` at the clamp.
@@ -184,9 +184,7 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
 
     x = np.linspace(x_clamp, x_tail, 101)
     s = (x - x_nose) / (x_tail - x_nose)
-    scale = params["boom_scale"]
-    D_out = scale * (hw.boom_outer_diameter_front + s * (hw.boom_outer_diameter_rear - hw.boom_outer_diameter_front))
-    D_in = scale * (hw.boom_inner_diameter_front + s * (hw.boom_inner_diameter_rear - hw.boom_inner_diameter_front))
+    D_out, D_in = geo.boom_diameters(params, s)
     I = np.pi / 64 * (D_out**4 - D_in**4)
     EI = hw.boom_youngs_modulus * I
     GJ = BOOM_SHEAR_MODULUS * 2 * I

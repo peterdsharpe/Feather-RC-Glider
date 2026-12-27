@@ -97,7 +97,7 @@ def hinge_x(params: dict, y):
 
 def bore_radius(params: dict) -> float:
     """Of the mount's bore over the rear end of the boom [mm]."""
-    return hw.boom_outer_diameter_rear / 2 * MM + mount_bore_clearance
+    return geo.boom_diameters(params, 1.0)[0] / 2 * MM + mount_bore_clearance
 
 
 def root_stations(params: dict):

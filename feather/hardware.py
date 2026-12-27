@@ -211,8 +211,20 @@ boom_inner_diameter_front = 6.2e-3  # [Buzzard, Skyshark]
 boom_outer_diameter_rear = 5.2e-3  # [Buzzard]. [Skyshark]'s 4.95 mm "ID small end" does not fit 7 g: measure it.
 boom_inner_diameter_rear = 4.4e-3
 boom_youngs_modulus = 130e9  # Standard-modulus carbon [PP]; nobody publishes this tube's modulus
-# A boom of another size: a tube like it, its diameter and wall scaled by params["boom_scale"]
-boom_scale_min = 0.6  # About 4 mm across
+# In shear, G12 of unidirectional carbon (as the spar's): a lower bound, since a rolled tube with plies at
+# +-45 deg is several times stiffer in torsion. Twisting the tube on hand under a known torque would tell.
+boom_shear_modulus = spar_shear_modulus
+# A boom of another size: a tube like it, its diameters scaled by params["boom_scale"], its walls as thick
+# (geometry.boom_diameters): stiffness, not the wall, then sets its size. Its density, from its mass:
+boom_wall_front = (boom_outer_diameter_front - boom_inner_diameter_front) / 2  # 0.25 mm
+boom_wall_rear = (boom_outer_diameter_rear - boom_inner_diameter_rear) / 2  # 0.4 mm
+_along = np.linspace(0, 1, 101)
+_outer = boom_outer_diameter_front + _along * (boom_outer_diameter_rear - boom_outer_diameter_front)
+_inner = boom_inner_diameter_front + _along * (boom_inner_diameter_rear - boom_inner_diameter_front)
+boom_density = 7.0e-3 / (boom_length_max * np.trapezoid(np.pi / 4 * (_outer**2 - _inner**2), _along))  # 1.5 g/cm^3
+# The smallest: a bore of 1.2 mm at the tail (three walls), a mandrel to roll it on. Stiffness sets the size
+# well above it.
+boom_scale_min = 5 * boom_wall_rear / boom_outer_diameter_rear
 
 ##### V-tail: two flat panels of contest-grade balsa sheet (4-6 lb/ft^3 [MA]), each ruddervator on a tape hinge.
 # The sheet's thickness is a design parameter (params["vtail_sheet_thickness"]), at least 1/32 in:

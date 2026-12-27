@@ -26,6 +26,7 @@ the span as Schrenk's approximation says, and the sections' pitching moment come
 """
 
 import aerosandbox.numpy as np
+import numpy as onp
 
 from feather import geometry as geo
 from feather import hardware as hw
@@ -398,12 +399,52 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     return q_divergence * CL_delta / (CL_delta - 2 * np.pi * Cm_delta / Cm_alpha)
 
 
+def _area_centroid(y, chord):
+    """The spanwise centroid of area [m] of a panel whose chord is `chord` at the spanwise stations `y`."""
+    fine = onp.linspace(y[0], y[-1], 1001)
+    c = onp.interp(fine, y, chord)
+    return onp.trapezoid(c * fine, fine) / onp.trapezoid(c, fine)
+
+
+_vtail_area_centroid_2023 = _area_centroid(onp.array(hw.vtail_planform["y_le"]), onp.array(hw.vtail_planform["chord"]))
+_vtail_panel_area_2023 = onp.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"])
+
+
+def boom_torsional_compliance(params: dict):
+    """
+    The twist [rad] per unit of torque [N m] of the tail boom from the end of the wing mount (the trailing
+    edge of the wing's root) to the tail (`geometry.boom_diameters`), in shear modulus `hw.boom_shear_modulus`.
+    """
+    x0, x1 = params["wing_root_chord"], params["x_tail"]
+    s = np.linspace(0, 1, 9)
+    along = (x0 + s * (x1 - x0) - params["x_nose"]) / (params["x_tail"] - params["x_nose"])  # 0 at the nose
+    outer, inner = geo.boom_diameters(params, along)
+    polar = np.pi / 32 * (outer**4 - inner**4)
+    return (x1 - x0) * _trapezoid(1 / (hw.boom_shear_modulus * polar), s)
+
+
+def tail_roll_moment_per_q(params: dict, flow_angle):
+    """
+    The V-tail's moment about the boom [N m per rad of roll, per Pa of dynamic pressure] that rolling it
+    makes, turning it further when positive: rolled by theta about the boom, in a flow at `flow_angle` [deg]
+    to the boom (positive from below), the panels see a sideslip of about flow_angle * theta, whose
+    antisymmetric load on them, at their spanwise centroid of area r, makes a moment
+    -2 r S_panel a sin(Gamma) flow_angle theta. Its lift slope a = 2 pi A / (A + 4), for the antisymmetric
+    loading of lifting-line theory, is within 13% of the vortex lattice method and 27% of AeroBuildup, above
+    both (.scratch/spar-2026-12-27/tail_roll_check.py). The panels' incidence and ruddervators roll with them,
+    so their part of the tail's load does not change with the roll.
+    """
+    sx, sy = geo.vtail_scales(params)
+    radius = sy * _vtail_area_centroid_2023
+    panel_area = sx * sy * _vtail_panel_area_2023
+    lift_slope = 2 * np.pi * params["vtail_aspect_ratio"] / (params["vtail_aspect_ratio"] + 4)
+    return -2 * radius * panel_area * lift_slope * np.sind(params["vtail_dihedral"]) * np.radians(flow_angle)
+
+
 def boom_bending_stiffness(params: dict):
-    """The tail boom's EI [N m^2]: the tube on hand (`hardware`, at its mean diameter), scaled in
-    diameter by params["boom_scale"] with its wall in proportion."""
-    D = (hw.boom_outer_diameter_front + hw.boom_outer_diameter_rear) / 2
-    d = (hw.boom_inner_diameter_front + hw.boom_inner_diameter_rear) / 2
-    return hw.boom_youngs_modulus * np.pi / 64 * (D**4 - d**4) * params["boom_scale"] ** 4
+    """The tail boom's EI [N m^2], at its mean diameter (`geometry.boom_diameters`)."""
+    D, d = geo.boom_diameters(params, 0.5)
+    return hw.boom_youngs_modulus * np.pi / 64 * (D**4 - d**4)
 
 
 def tail_flex_factor(params: dict, dynamic_pressure, tail_lift_slope, tail_area, tail_arm):
