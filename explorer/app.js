@@ -607,8 +607,9 @@
         return xs.length ? [xs[0], xs[xs.length - 1]] : null;
       };
       const cross = crossing(g.wing_airfoil);
-      foil(g.wing_airfoil, 'Wing airfoil: y/c [–]', `${pct(p.airfoil_max_thickness)}% thick, ${pct(p.airfoil_max_camber)}% camber${cross ? `; <span style="color:${t.b}">the surfaces cross from x/c ${f(cross[0], 2)} to ${f(cross[1], 2)}</span>` : ''}`);
+      foil(g.wing_airfoil, 'Wing airfoil: y/c [–]', `${pct(p.airfoil_max_thickness)}% thick, ${pct(p.airfoil_max_camber)}% camber`);
       foil(g.vtail_airfoil, 'V-tail airfoil: y/c [–]', 'a thin flat plate');
+      if (cross) div.insertAdjacentHTML('beforeend', `<p class="meta"><span class="b">The wing airfoil's surfaces cross</span> from x/c ${f(cross[0], 2)} to ${f(cross[1], 2)}: its thickness there is negative.</p>`);
     });
 
     // Spar
@@ -802,7 +803,7 @@
           title: 'Stall margin C<sub>l,max</sub> − C<sub>l</sub> [–]',
           traces: cases.map(([k, n, dash]) => line(s[k].distance_from_root, s[k].stall_margin, t.a, { name: n, line: { color: t.a, width: 2.2, dash } })),
           labels: cases.map(([k, n]) => ({ xs: s[k].distance_from_root, ys: s[k].stall_margin, text: n, color: t.a })), shapes: spar.concat([hline(0, t.ctx, 'solid')]),
-          ann: ok(se) ? [label(se * half, 1, 'spar ends', t.ink2, { yref: 'domain', yanchor: 'top' })] : [],
+          ann: ok(se) ? [label(se * half, 0, 'spar ends', t.ink2, { yref: 'domain', yanchor: 'bottom', xanchor: 'right', xshift: -4 })] : [],
         },
       ];
       if (cases.every(([k]) => s[k].lift_per_span)) panels.push({
