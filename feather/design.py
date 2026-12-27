@@ -53,8 +53,12 @@ def kulfan_parameters(airfoil_name: str) -> dict:
 
 
 ### The 2023 design: the solution of the 2023 optimization, exported to XFLR5 then, and moved
-# to this datum (the root leading edge of the wing).
-DESIGN_2023 = dict(
+# to this datum (the root leading edge of the wing). Its planform, as it was defined then: a straight trailing
+# edge, the chord a straight taper plus an elliptic term that rounds the tip. On the straight spar at 30% of every
+# chord (`geometry.migrate_planform`), the wing's neutral point moves forward, and the body and the tail move
+# forward 65.7 mm with it, which keeps the static margin at the min-sink trim (AeroBuildup), as in
+# designs/design_2023.json.
+DESIGN_2023 = geo.migrate_planform(dict(
     span=1.0,
     wing_root_chord=0.19622,
     wing_taper=0.4,
@@ -79,7 +83,7 @@ DESIGN_2023 = dict(
     dtube_thickness=hw.dtube_thickness_min,  # Not built up
     vtail_sheet_thickness=hw.vtail_sheet_thickness,  # Printed, so not used
     boom_scale=1.0,  # The tube on hand
-)
+), shift=0.06565776148756439)
 
 
 @dataclass
@@ -291,12 +295,17 @@ def _problem(
     else:
         p["span"] = settings.span
     if free:
-        variable("wing_root_chord", 0.05, 0.8)
         variable("wing_dihedral", 0, 30)
         if settings.free_planform:
-            # A negative taper widens the chord outboard, ahead of the rounded tip.
-            variable("wing_taper", -1, 1)
-            variable("wing_rounding", 0, 1)
+            # The chord and the built-in twist at each of the planform's breaks. The root's twist is the datum: a
+            # twist of the whole wing is the same as an incidence of the tail and the body, which they have.
+            variable("wing_chords")
+            p["wing_twists"] = np.concatenate(
+                [np.array(start["wing_twists"][:1], dtype=float), opti.variable(init_guess=np.array(start["wing_twists"][1:]))]
+            )
+        else:  # The start's planform, scaled
+            p["wing_chords"] = opti.variable(init_guess=1.0) * np.array(start["wing_chords"], dtype=float)
+        variable("spar_x_over_c", 0, 1)  # Between the leading and the trailing edge
         if settings.free_airfoil:
             variable("wing_airfoil_upper_weights", -0.25, 0.75)
             variable("wing_airfoil_lower_weights", -0.5, 0.5)
@@ -525,14 +534,8 @@ def _problem(
     roll_control = vertical_tail_volume * spiral_parameter
 
     ### Manufacturing
-    root_chord = p["wing_root_chord"]
-
-    def chord(eta):
-        return root_chord * geo.wing_chord_fraction(
-            eta, p["wing_taper"], p["wing_rounding"]
-        )
-
-    tip_thickness = airfoil.max_thickness() * chord(0.9)
+    root_chord = p["wing_chords"][0]  # The root's trailing edge is at x = root_chord: its leading edge is the origin
+    tip_thickness = airfoil.max_thickness() * geo.wing_chords(p, 0.9)[0]
     boom_length = p["x_tail"] - p["x_nose"]
     foam_wing = p["wing_construction"] in ("cast_foam", "foam_core", "xps_core")  # Cast or cut to the airfoil's shape
 
@@ -616,7 +619,7 @@ def _problem(
         elevators.append(design_point.deflections["Elevator"])
         by_speed = [elevators[i] for i in np.argsort(list(ratios) + [1.0])]  # Slowest first
         requirements.update(
-            tip_chord=geo.wing_chord_fraction(1.0, p["wing_taper"], p["wing_rounding"]) >= 0,
+            wing_chords=p["wing_chords"] >= 0,
             boom_length=boom_length <= settings.boom_length_max,
             # The pod, with the brick on top of the boom, ends ahead of the wing:
             pod_clearance=p["x_nose"] + geo.pod_length + geo.pod_clearance <= 0,

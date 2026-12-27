@@ -171,7 +171,7 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
     failure indices of `TubeSection` at the clamp.
     """
     params = dsn.params
-    x_clamp = params["wing_root_chord"]
+    x_clamp = params["wing_chords"][0]  # The root's trailing edge
     x_tail = params["x_tail"]
     x_nose = params["x_nose"]
     ref = [x_clamp, 0, geo.boom_z]
@@ -242,7 +242,7 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
 def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
     """
     Divergence and flutter speeds [m/s] of the wing from `asb.AeroelasticAnalysis` (vortex lattice;
-    beam on the spar axis at `geometry.spar_x_over_c`; V-tail rigid), with the stiffness and mass of
+    beam on the spar axis, at params["spar_x_over_c"]; V-tail rigid), with the stiffness and mass of
     `structure.wing`, at the trimmed `condition`. Its static twist ('tip_twist_inviscid' [deg]) rests on
     inviscid moments, about twice the viscous ones here (see the module's docstring).
     """
@@ -263,7 +263,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
         op_point=op_point,
         EI=np.interp(eta, eta_s, np.array(ws["EI"], dtype=float)),
         GJ=np.interp(eta, eta_s, np.array(ws["GJ"], dtype=float)),
-        axis_x_over_c=geo.spar_x_over_c,
+        axis_x_over_c=params["spar_x_over_c"],
         mass_per_length=np.interp(eta, eta_s, mass),
         mass_x_over_c=float(np.sum(mass * np.array(x_cg, dtype=float)) / np.sum(mass)),
         spanwise_resolution=16,

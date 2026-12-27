@@ -1,5 +1,6 @@
 """
-CAD of the right half of Feather's wing: a foam core lofted through its airfoil, with a bore for the spar.
+CAD of the right half of Feather's wing: a foam core through its airfoil, ruled between the wing's stations as
+`feather.geometry.make_wing` builds it, with a bore for the spar.
 
 The half is built in its own plane, before the dihedral: x aft along the root chord, y outboard along the
 surface, z up, with the origin at the root leading edge and the flat root face at y = 0 (the axes of
@@ -22,7 +23,6 @@ from feather import hardware as hw
 
 MM = 1e3  # Millimeters per meter
 
-n_stations = 30  # Cross-sections of the loft, closer together toward the tip
 n_points = 60  # Points on each surface of each cross-section
 te_thickness_min_default = 0.5  # Trailing-edge thickness below which foam does not fill the mold [mm]
 spar_clearance = 0.2  # Diametral, between the spar and its bore or the hole in the mold [mm]
@@ -30,22 +30,30 @@ build_dir = Path("build/cad")
 
 
 def stations(params: dict) -> np.ndarray:
-    """Fractions of the half-span at which the loft has cross-sections, root to tip, clustered at the tip."""
-    return np.sin(np.linspace(0, np.pi / 2, n_stations))
+    """Fractions of the half-span at which the loft has cross-sections, root to tip: the wing's stations,
+    which hold the planform's breaks, so that a ruled loft between them is the wing's shape."""
+    return np.asarray(geo.wing_stations(params), dtype=float)
 
 
 def chord(params: dict, eta) -> np.ndarray:
     """The chord at fraction `eta` of the half-span [mm]."""
-    return (
-        params["wing_root_chord"]
-        * MM
-        * geo.wing_chord_fraction(np.asarray(eta, dtype=float), params["wing_taper"], params["wing_rounding"])
-    )
+    return np.asarray(geo.wing_chords(params, eta), dtype=float).reshape(np.shape(eta)) * MM
+
+
+def twist(params: dict, eta) -> np.ndarray:
+    """The built-in twist at fraction `eta` of the half-span [deg, nose-up]."""
+    return np.asarray(geo.wing_twists(params, eta), dtype=float).reshape(np.shape(eta))
 
 
 def x_leading_edge(params: dict, eta) -> np.ndarray:
-    """The leading edge's x at fraction `eta` of the half-span: the trailing edge is straight [mm]."""
-    return params["wing_root_chord"] * MM - chord(params, eta)
+    """The leading edge's x at fraction `eta` of the half-span [mm]: the spar's line runs at `spar_x_over_c` of
+    every chord."""
+    return float(geo.spar_x(params)) * MM - params["spar_x_over_c"] * chord(params, eta)
+
+
+def x_trailing_edge(params: dict, eta) -> np.ndarray:
+    """The trailing edge's x at fraction `eta` of the half-span, before the twist [mm]."""
+    return x_leading_edge(params, eta) + chord(params, eta)
 
 
 def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min_default):
@@ -55,7 +63,9 @@ def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min
 
     Where the airfoil is thinner than `te_thickness_min` [mm] (near the trailing edge, and most near the
     tip), both surfaces move apart about the camber line to make it that thick, so that the foam fills
-    the mold there. This changes the volume by far less than 1%.
+    the mold there. This changes the volume by far less than 1%. The section turns by its built-in twist
+    about the spar, as in `feather.geometry.make_wing`, and both surfaces are then resampled at the x of the
+    turned chord line's points.
     """
     airfoil = geo.make_wing_airfoil(params)
     x_over_c = (1 - np.cos(np.linspace(0, np.pi, n_points))) / 2
@@ -65,7 +75,16 @@ def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min
     thicken = np.maximum(0, te_thickness_min - (z_upper - z_lower)) / 2
     thicken[0] = 0  # The leading edge stays a point
     thicken[x_over_c < 0.5] = 0  # Only the trailing edge is thin
-    return x_leading_edge(params, eta) + x_over_c * c, z_upper + thicken, z_lower - thicken
+    t = np.radians(float(twist(params, eta)))
+    x_spar = float(geo.spar_x(params)) * MM
+    aft = (x_over_c - params["spar_x_over_c"]) * c  # Of the spar, along the chord
+
+    def turned(z):  # Nose-up about the spar: (x, z) of the surface
+        return x_spar + aft * np.cos(t) + z * np.sin(t), z * np.cos(t) - aft * np.sin(t)
+
+    x = x_spar + aft * np.cos(t)
+    (xu, zu), (xl, zl) = turned(z_upper + thicken), turned(z_lower - thicken)
+    return x, np.interp(x, xu, zu), np.interp(x, xl, zl)
 
 
 def _section_wire(params: dict, eta: float, te_thickness_min: float) -> cq.Wire:
@@ -164,14 +183,14 @@ def wing_half_solid(
     The right half of the wing's foam core, in its own plane (before the dihedral; flat root face at y = 0)
     [mm].
 
-    Lofted through the airfoil at `n_stations` cross-sections, so that it follows the curved leading
-    edge; the trailing edge is straight, at x = root chord, as in `feather.geometry.make_wing`. The
+    Ruled through the airfoil at the wing's stations (`stations`), as `feather.geometry.make_wing` builds it:
+    straight edges between them, and the spar's line at `spar_x_over_c` of every chord. The
     trailing edge is at least `te_thickness_min` [mm] thick (see `section`). With `spar_bore`, a straight
     bore for the 3 mm spar runs from the root face to the spar's end (see `spar_axis`), after checking
     that enough foam covers it (see `check_spar_fits`).
     """
     wires = [_section_wire(params, eta, te_thickness_min) for eta in stations(params)]
-    solid = cq.Solid.makeLoft(wires, ruled=False)
+    solid = cq.Solid.makeLoft(wires, ruled=True)
     if spar_bore:
         check_spar_fits(params)
         bore = spar_solid(params, params["spar_diameters"][0] * MM, extend_root=1.0)

@@ -18,8 +18,7 @@ Requirements, from CS-22, the European rules for sailplanes, by analogy [CS22]:
 - Static stability up to V_D, with the tail boom's flex.
 
 Strip theory throughout: each station of the wing carries its own load, and twists about the spar,
-as on an unswept wing. On the real wing the spar sweeps back a little along the curved leading
-edge, which relieves divergence; that relief is left out (conservative). The lift is spread along
+which is straight and unswept (`geometry.spar_x`), at the same fraction of every chord. The lift is spread along
 the span as Schrenk's approximation says, and the sections' pitching moment comes from NeuralFoil.
 
     [CS22] EASA, CS-22, "Sailplanes and Powered Sailplanes", Amendment 3, 2021.
@@ -78,7 +77,7 @@ def _trapezoid(f, x):
 ##### Sections
 
 
-def airfoil_section(airfoil, x_spar: float = geo.spar_x_over_c, n_points: int = 41) -> dict:
+def airfoil_section(airfoil, x_spar, n_points: int = 41) -> dict:
     """
     Section properties of the wing airfoil at unit chord (scale lengths by the chord c):
 
@@ -112,7 +111,8 @@ def airfoil_section(airfoil, x_spar: float = geo.spar_x_over_c, n_points: int = 
     x_mid = (x[1:] + x[:-1]) / 2
     perimeter = np.sum(ds_upper + ds_lower)
 
-    xc = np.cosspace(0, x_spar, 25)
+    # The leading edge's point a constant: sqrt(x) in Kulfan's class function has no derivative in x_spar at 0
+    xc = np.concatenate([np.zeros(1), x_spar * np.cosspace(0, 1, 25)[1:]])
     cu = airfoil.upper_coordinates(xc)[:, 1]
     cl = airfoil.lower_coordinates(xc)[:, 1]
     dxc = xc[1:] - xc[:-1]
@@ -187,7 +187,7 @@ def wing(params: dict) -> dict:
     """
     The right half of the wing at its stations (`geometry.wing_stations`, root to tip), built as
     params["wing_construction"] says (`hardware.WING_CONSTRUCTIONS`), with a carbon spar of outer
-    diameter params["spar_diameters"] at each station along `geometry.spar_x_over_c` of the chord (zero
+    diameter params["spar_diameters"] at each station, at params["spar_x_over_c"] of the chord (zero
     where there is none; an optimized spar ends at `SPAR_END`):
 
     - "cast_foam", "foam_core" and "xps_core": a solid section of foam (cast foam, or EPS or XPS under tissue with a balsa
@@ -202,7 +202,7 @@ def wing(params: dict) -> dict:
     on an open frame carries shear only in tension [hardware: MMM]).
 
     Returns a dict: arrays 'eta', 'y' (along the surface) [m], 'chord' [m], 'EI', 'GJ' [N m^2] of the
-    whole section, 'spar' (`spar_tube`), 'has_spar' (numbers: 1 where the spar runs, else 0), 'EI_shared'
+    whole section, 'spar_x_over_c' (a number), 'spar' (`spar_tube`), 'has_spar' (numbers: 1 where the spar runs, else 0), 'EI_shared'
     [N m^2] (of the structure that shares the ultimate bending moment with the spar), 'E' and 'strength'
     (of that structure's material [Pa]), 'shares' (numbers: 1 where it shares), 'z_max' [m], 'depth' (at
     the spar) [m], 'cover' (the material needed between the spar and the surface) [m], and 'parts': for
@@ -211,17 +211,16 @@ def wing(params: dict) -> dict:
     construction = params["wing_construction"]
     eta = geo.wing_stations(params)
     half_span = params["span"] / 2
-    chord = params["wing_root_chord"] * geo.wing_chord_fraction(
-        eta, params["wing_taper"], params["wing_rounding"]
-    )
-    s = airfoil_section(geo.make_wing_airfoil(params))
+    chord = geo.wing_chords(params)
+    f = params["spar_x_over_c"]
+    s = airfoil_section(geo.make_wing_airfoil(params), f)
     spar_diameters = params["spar_diameters"]
     if not np.is_casadi_type(spar_diameters):
         spar_diameters = np.array(spar_diameters, dtype=float)
     spar = spar_tube(spar_diameters)
     ones = np.ones(len(eta))
     has_spar = (eta <= SPAR_END + 1e-9) * 1.0
-    parts = dict(wing_spar=(spar["mass_per_length"], geo.spar_x_over_c * ones))
+    parts = dict(wing_spar=(spar["mass_per_length"], f * ones))
 
     if construction in ("cast_foam", "foam_core", "xps_core"):
         density = params["foam_density"]
@@ -247,7 +246,7 @@ def wing(params: dict) -> dict:
     elif construction == "built_up":
         t = params["dtube_thickness"]
         E = hw.balsa_youngs_modulus
-        strength = sheet_buckling_stress(t, geo.spar_x_over_c * chord, s["nose_radius"] * chord)
+        strength = sheet_buckling_stress(t, f * chord, s["nose_radius"] * chord)
         EI_own = E * t * s["cell_I"] * chord**3
         shares = 1 - has_spar
         GJ_own = 4 * (s["cell_area"] * chord**2) ** 2 * hw.balsa_shear_modulus * t / (s["cell_perimeter"] * chord)
@@ -264,6 +263,7 @@ def wing(params: dict) -> dict:
 
     return dict(
         eta=eta,
+        spar_x_over_c=f,
         y=eta * half_span,
         half_span=half_span,
         chord=chord,
@@ -335,8 +335,8 @@ def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor):
     mass, x_cg = mass_per_length(ws)
     torque_per_length = (
         dynamic_pressure * c**2 * Cm
-        + lift_per_length(ws, lift) * (geo.spar_x_over_c - 0.25) * c
-        + load_factor * hw.g * mass * (x_cg - geo.spar_x_over_c) * c
+        + lift_per_length(ws, lift) * (ws["spar_x_over_c"] - 0.25) * c
+        + load_factor * hw.g * mass * (x_cg - ws["spar_x_over_c"]) * c
     )
     torque = L * np.dot(from_tip, torque_per_length)
     return 180 / np.pi * L * np.dot(from_root, torque / ws["GJ"])
@@ -368,7 +368,7 @@ def divergence_dynamic_pressure(ws: dict, lift_slope):
     eta, c, L = ws["eta"], ws["chord"], ws["half_span"]
     mode = np.sin(np.pi * eta / 2)
     mode_slope = np.pi / (2 * L) * np.cos(np.pi * eta / 2)
-    arm = (geo.spar_x_over_c - 0.25) * c
+    arm = (ws["spar_x_over_c"] - 0.25) * c
     stiffness = L * _trapezoid(ws["GJ"] * mode_slope**2, eta)
     aerodynamic = L * _trapezoid(lift_slope * arm * c * mode**2, eta)
     return stiffness / aerodynamic
@@ -450,7 +450,7 @@ def boom_torsional_compliance(params: dict):
     The twist [rad] per unit of torque [N m] of the tail boom from the end of the wing mount (the trailing
     edge of the wing's root) to the tail (`geometry.boom_diameters`), in shear modulus `hw.boom_shear_modulus`.
     """
-    x0, x1 = params["wing_root_chord"], params["x_tail"]
+    x0, x1 = params["wing_chords"][0], params["x_tail"]
     s = np.linspace(0, 1, 9)
     along = (x0 + s * (x1 - x0) - params["x_nose"]) / (params["x_tail"] - params["x_nose"])  # 0 at the nose
     outer, inner = geo.boom_diameters(params, along)

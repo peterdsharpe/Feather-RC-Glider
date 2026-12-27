@@ -268,13 +268,13 @@ def spanwise_loads(dsn: d.Design, condition: dict) -> dict:
     """
     The loads along the right half of the wing from LiftingLine ("medium"), at `condition`, with
     NeuralFoil's section CL_max and the stall margin (CL_max - CL, smoothed over half a chord); see
-    `LiftingLine.get_spanwise_loads`. The reference axis is the spar, at `geometry.spar_x_over_c`.
+    `LiftingLine.get_spanwise_loads`. The reference axis is the spar, at params["spar_x_over_c"].
     """
     airplane, op_point = trimmed(dsn, condition)
     ll = asb.LiftingLine(airplane, op_point, model_size="medium", spanwise_resolution=8)
     ll.run()
     loads = ll.get_spanwise_loads(
-        wing=0, axis_x_over_c=geo.spar_x_over_c, include_stall_margin=True
+        wing=0, axis_x_over_c=dsn.params["spar_x_over_c"], include_stall_margin=True
     )
     return {
         k: np.asarray(v) if not isinstance(v, list) else v for k, v in loads.items()

@@ -9,9 +9,13 @@ of the wing's root chord. Lengths are in meters, angles in degrees.
 
 Parameters (keys of `params`):
     span                         Wing span along its surface, tip to tip [m]
-    wing_root_chord              [m]
-    wing_taper                   Linear part of the chord distribution, see `wing_chord_fraction`
-    wing_rounding                Elliptic part of the chord distribution, see `wing_chord_fraction`
+    wing_station_eta             The planform's stations (its breaks), as fractions of the half-span, root (0) to
+                                 tip (1); fixed for a design: ribs for a built-up wing, panel breaks for a hot-wired
+                                 one. Between them the edges are straight (see `make_wing`).
+    wing_chords                  At the stations [m]
+    wing_twists                  Built-in twist at the stations, nose-up, about the spar [deg]
+    spar_x_over_c                The spar's chord fraction, the same at every station [-]
+    wing_analysis_eta            Optional: the grid on which the wing is analyzed (`wing_stations`)
     wing_dihedral                Of each half of the wing, which is flat (a "V") [deg]
     wing_airfoil_upper_weights   Kulfan (CST) weights of the wing airfoil, 8 per side
     wing_airfoil_lower_weights
@@ -32,7 +36,7 @@ import numpy as onp
 
 from feather import hardware as hw
 
-wing_n_stations = 11  # Cross-sections of each half of the wing, closer together toward the tip
+wing_n_stations = 11  # Of the analysis grid, by default: closer together toward the tip
 boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
 vtail_root_on_boom = 0.7  # The boom ends at this fraction of the V-tail's root chord [-]
 # The panels are flat plates about 1% of their chord thick. At the tail's Reynolds number of about 10k, thin
@@ -44,7 +48,6 @@ vtail_aspect_ratio_2023 = float(
     (2 * hw.vtail_planform["y_le"][-1]) ** 2
     / (2 * np.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"]))
 )
-spar_x_over_c = 0.3  # The spar runs through this fraction of the chord, at the root and at its end
 
 
 ### The pod, relative to x_nose: the motor sits in front of the mount, the brick on top of the boom and
@@ -60,17 +63,6 @@ pod_height = 22e-3  # Brick, boom, battery and the printed mount between them
 pod_clearance = 5e-3  # Between the end of the pod and the wing's leading edge, which the brick would hit
 
 
-def wing_chord_fraction(eta, taper, rounding):
-    """
-    The chord over the root chord, at eta = y / half-span.
-
-    A straight taper plus an elliptic term that rounds the tip. With the trailing edge straight (see
-    `make_wing`), the leading edge is curved, as on Mark Drela's Apogee. The 2023 design had
-    taper = 0.4 and rounding = 0.47: a tip chord of 13% of the root chord.
-    """
-    return 1 - taper * eta - rounding * (1 - (1 - eta**2 + 1e-16) ** 0.5)
-
-
 def make_wing_airfoil(params: dict) -> asb.KulfanAirfoil:
     return asb.KulfanAirfoil(
         name="Feather wing",
@@ -81,9 +73,129 @@ def make_wing_airfoil(params: dict) -> asb.KulfanAirfoil:
     )
 
 
+def wing_breaks(params: dict):
+    """The planform's stations, as fractions of the half-span, root to tip: where its edges may kink."""
+    return onp.asarray(params["wing_station_eta"], dtype=float)
+
+
 def wing_stations(params: dict):
-    """Positions of the wing's cross-sections, as fractions of the half-span, root to tip."""
-    return np.sinspace(0, 1, wing_n_stations, reverse_spacing=True)
+    """
+    The wing's analysis grid, as fractions of the half-span, root to tip: its cross-sections in the
+    aerodynamics, and the stations at which `feather.structure` integrates. It is params["wing_analysis_eta"]
+    (by default `wing_n_stations`, closer together toward the tip) with the planform's breaks added, so that
+    the straight edges between the breaks, and so the ruled panels, are represented exactly.
+    """
+    grid = params.get("wing_analysis_eta")
+    grid = onp.asarray(np.sinspace(0, 1, wing_n_stations, reverse_spacing=True) if grid is None else grid, dtype=float)
+    if "wing_station_eta" not in params:
+        return grid
+    grid = onp.union1d(grid, wing_breaks(params))
+    return grid[onp.concatenate([[True], onp.diff(grid) > 1e-9])]
+
+
+def _between_breaks(params: dict, values, eta=None):
+    """`values` at the planform's breaks, interpolated linearly to `eta` (default: `wing_stations`)."""
+    breaks = wing_breaks(params)
+    eta = wing_stations(params) if eta is None else onp.atleast_1d(onp.asarray(eta, dtype=float))
+    weights = onp.stack([onp.interp(eta, breaks, row) for row in onp.eye(len(breaks))], axis=1)
+    if not np.is_casadi_type(values):
+        values = np.array(values, dtype=float)
+    return np.dot(weights, values)
+
+
+def wing_chords(params: dict, eta=None):
+    """The chords [m] at the wing's stations (`wing_stations`), or at fractions `eta` of the half-span."""
+    return _between_breaks(params, params["wing_chords"], eta)
+
+
+def wing_twists(params: dict, eta=None):
+    """The built-in twist [deg, nose-up] at the wing's stations (`wing_stations`), or at `eta`."""
+    return _between_breaks(params, params["wing_twists"], eta)
+
+
+def spar_x(params: dict):
+    """
+    The x of the spar [m]: one straight, unswept line, at `spar_x_over_c` of every chord. The root's
+    leading edge is the origin, so it runs at that fraction of the root chord.
+    """
+    return params["spar_x_over_c"] * params["wing_chords"][0]
+
+
+def wing_leading_edge_x(params: dict, chord):
+    """The x of the leading edge [m] where the chord is `chord`: the spar runs at `spar_x_over_c` of it."""
+    return spar_x(params) - params["spar_x_over_c"] * chord
+
+
+def wing_roughness(params: dict):
+    """
+    Of the planform's breaks: the sums of the squared second differences of the chords over the root chord
+    [-], and of the twists [deg^2]. Each is zero for edges and twist that run straight across the breaks; a
+    smoothing term for the optimization's objective.
+    """
+    def second_differences(v):
+        v = v if np.is_casadi_type(v) else np.array(v, dtype=float)
+        return v[2:] - 2 * v[1:-1] + v[:-2]
+
+    chords = params["wing_chords"]
+    return (
+        np.sum((second_differences(chords) / chords[0]) ** 2),
+        np.sum(second_differences(params["wing_twists"]) ** 2),
+    )
+
+
+def resample_wing(params: dict, eta) -> dict:
+    """
+    `params` with the planform's breaks moved to `eta` (root 0 to tip 1), say the 3-5 panel breaks of a
+    hot-wired wing: the chords and twists there linearly from the old breaks, and the spar's diameters at the
+    new stations (`wing_stations`, which hold the new breaks) those of the tube that runs there, each tube
+    running from its station to the next at that station's diameter; none past the old spar's end.
+    """
+    eta = onp.asarray(eta, dtype=float)
+    out = dict(params)
+    out.update(
+        wing_station_eta=eta.tolist(),
+        wing_chords=onp.asarray(wing_chords(params, eta), dtype=float).ravel().tolist(),
+        wing_twists=onp.asarray(wing_twists(params, eta), dtype=float).ravel().tolist(),
+    )
+    old, diameters = wing_stations(params), onp.asarray(params["spar_diameters"], dtype=float)
+    new = wing_stations(out)
+    index = onp.searchsorted(old, new + 1e-9) - 1
+    out["spar_diameters"] = onp.where(new <= spar_end(params) + 1e-9, diameters[index], 0.0).tolist()
+    return out
+
+
+def migrate_planform(params: dict, shift=None) -> dict:
+    """
+    `params` of a design saved with the old planform (`wing_root_chord`, `wing_taper`, `wing_rounding`: a
+    straight trailing edge, a straight taper plus an elliptic term that rounds the tip) in the new one: its
+    breaks at the old cross-sections (`wing_n_stations`), the old chords there, no twist, and the spar at 30%
+    of every chord, where the old one ran at the root.
+
+    The old wing's quarter-chord line swept back along its straight trailing edge. With the same chords about
+    the straight spar, its leading edge moves forward by (1 - f) (c_root - c) at each station, and the wing's
+    aerodynamic centre (the area-weighted quarter chord) by (1 - f) (c_root - MAC), with MAC the integral of
+    c^2 over that of c: 51 mm on the 2026 design. The body, the tail and the ballast (`x_nose`, `x_tail`,
+    `ballast_x`) move forward as much, so that the wing sits where it did on them, or by `shift` [m] if given
+    (the designs in designs/ moved so as to keep their static margin: about 5 mm more on the 2026 design, as
+    AeroBuildup moves the neutral point further than the area-weighted quarter chord when the sweep goes).
+    """
+    if "wing_chords" in params:
+        return params
+    out = {k: v for k, v in params.items() if k not in ("wing_root_chord", "wing_taper", "wing_rounding")}
+    eta = onp.asarray(np.sinspace(0, 1, wing_n_stations, reverse_spacing=True), dtype=float)
+    fraction = 1 - params["wing_taper"] * eta - params["wing_rounding"] * (1 - (1 - eta**2 + 1e-16) ** 0.5)
+    chords = params["wing_root_chord"] * fraction
+    f = 0.3
+    mac = onp.trapezoid(chords**2, eta) / onp.trapezoid(chords, eta)
+    shift = (1 - f) * (chords[0] - mac) if shift is None else shift
+    out.update(
+        wing_station_eta=eta.tolist(),
+        wing_chords=chords.tolist(),
+        wing_twists=[0.0] * len(eta),
+        spar_x_over_c=f,
+        **{k: params[k] - shift for k in ("x_nose", "x_tail", "ballast_x") if k in params},
+    )
+    return out
 
 
 def spar_end(params: dict) -> float:
@@ -107,28 +219,32 @@ def wing_point(params: dict, eta, x):
 
 def make_wing(params: dict, twist=None, deflection=None) -> asb.Wing:
     """
-    The wing: two flat halves with a straight trailing edge, one airfoil throughout, and no built-in twist.
+    The wing: two flat halves, one airfoil throughout, scaled to the chords at the wing's stations
+    (`wing_stations`), with straight edges between the planform's breaks. The spar is one straight, unswept
+    line at `spar_x` (`spar_x_over_c` of every chord): each station's leading edge is f c ahead of it and its
+    trailing edge (1 - f) c behind, so the panels between breaks are ruled surfaces.
 
-    No twist keeps each half of a mold flat at its parting line. In flight the wing bends and twists under
-    its loads: `twist` [deg, nose-up] and `deflection` [m, up, normal to the wing] at each station, from
-    `feather.structure`, give its shape then.
+    Each section turns about the spar by its built-in twist (`wing_twists`), as the jig sets it, so the spar
+    stays straight. In flight the wing bends and twists under its loads: `twist` [deg, nose-up] and
+    `deflection` [m, up, normal to the wing] at each station, from `feather.structure`, add to its shape then;
+    it twists about the spar too.
     """
     airfoil = make_wing_airfoil(params)
-    root_chord = params["wing_root_chord"]
+    f = params["spar_x_over_c"]
+    chords = wing_chords(params)
+    twists = wing_twists(params)
     up = [0, -np.sind(params["wing_dihedral"]), np.cosd(params["wing_dihedral"])]
     xsecs = []
     for i, eta in enumerate(wing_stations(params)):
-        chord = root_chord * wing_chord_fraction(
-            eta, params["wing_taper"], params["wing_rounding"]
-        )
-        xyz_le = wing_point(params, eta, root_chord - chord)
-        if deflection is not None:
-            xyz_le = [xyz_le[j] + deflection[i] * up[j] for j in range(3)]
+        total_twist = twists[i] if twist is None else twists[i] + twist[i]
+        ahead = f * chords[i]  # Of the spar, along the chord
+        xyz_le = wing_point(params, eta, spar_x(params) - ahead * np.cosd(total_twist))
+        lift = ahead * np.sind(total_twist) + (0 if deflection is None else deflection[i])  # Along `up`
         xsecs.append(
             asb.WingXSec(
-                xyz_le=xyz_le,
-                chord=chord,
-                twist=0.0 if twist is None else twist[i],
+                xyz_le=[xyz_le[j] + lift * up[j] for j in range(3)],
+                chord=chords[i],
+                twist=total_twist,
                 airfoil=airfoil,
             )
         )
@@ -302,24 +418,15 @@ def make_airplane(params: dict) -> asb.Airplane:
 def spar_ends(params: dict):
     """
     The two ends of the right half of the wing spar: a straight carbon tube from the root to `spar_end`,
-    on the airfoil's mean line at `spar_x_over_c` of the local chord at both ends. Returns (root, end),
-    each [x, y, z].
+    along `spar_x`, on the airfoil's mean line at both ends. Returns (root, end), each [x, y, z].
     """
-    root_chord = params["wing_root_chord"]
     end = spar_end(params)
-    chord_end = root_chord * wing_chord_fraction(end, params["wing_taper"], params["wing_rounding"])
-    camber = make_wing_airfoil(params).local_camber(spar_x_over_c)
+    chord_root, chord_end = params["wing_chords"][0], wing_chords(params, end)[0]
+    camber = make_wing_airfoil(params).local_camber(params["spar_x_over_c"])
     up = [0, -np.sind(params["wing_dihedral"]), np.cosd(params["wing_dihedral"])]  # Normal to the wing
 
-    def on_mean_line(eta, x, chord):
-        point = wing_point(params, eta, x)
+    def on_mean_line(eta, chord):
+        point = wing_point(params, eta, spar_x(params))
         return [point[i] + camber * chord * up[i] for i in range(3)]
 
-    return (
-        on_mean_line(0, spar_x_over_c * root_chord, root_chord),
-        on_mean_line(
-            end,
-            root_chord - chord_end + spar_x_over_c * chord_end,
-            chord_end,
-        ),
-    )
+    return on_mean_line(0, chord_root), on_mean_line(end, chord_end)

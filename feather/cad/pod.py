@@ -204,7 +204,7 @@ def wing_mount(params: dict) -> cq.Workplane:
     two pull lines. The wing's foam must be relieved
     around the spar sockets, which stand above the wing's lower surface.
     """
-    c = params["wing_root_chord"] * MM
+    c = params["wing_chords"][0] * MM
     x0, x1 = saddle_x[0] * c, saddle_x[1] * c
     z_boom = geo.boom_z * MM
     r_out = boom_radius(params, x0) + clearance + wall

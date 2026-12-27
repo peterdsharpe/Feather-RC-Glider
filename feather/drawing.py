@@ -435,7 +435,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
-         f"to {geo.spar_end(params):.0%} of the half-span, at {geo.spar_x_over_c:.0%} chord"),
+         f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),
     ]
     for point, label in callouts:
         sheet.leader(point, (free_x, y), label)
