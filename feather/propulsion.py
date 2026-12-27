@@ -79,6 +79,7 @@ def powertrain(
     throttle=1.0,
     battery_voltage=hw.battery_voltage_nominal,
     folding=False,
+    battery_resistance=hw.battery_resistance,
 ):
     """
     The steady operating point of battery, ESC, motor and propeller at a throttle (ESC duty cycle, 0 to
@@ -99,7 +100,7 @@ def powertrain(
         scale=100,
         lower_bound=1,
     )
-    resistance = hw.motor_resistance + throttle**2 * hw.battery_resistance  # Seen by the motor
+    resistance = hw.motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
     J = airspeed / (n * D)
     CT, CP = propeller_coefficients(J, 60 * n, folding)
     motor_current = (throttle * battery_voltage - 2 * np.pi * n / kv) / resistance
@@ -157,7 +158,9 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
         analysis=analysis,
         opti=opti,
     )
-    power = powertrain(opti, speed, throttle=1.0, folding=folding)
+    power = powertrain(
+        opti, speed, throttle=1.0, folding=folding, battery_resistance=hw.battery(design.params)["resistance"]
+    )
     opti.subject_to(
         trim.thrust
         == power["thrust"] - trim.op_point.dynamic_pressure() * hw.pod_excrescence_drag_area

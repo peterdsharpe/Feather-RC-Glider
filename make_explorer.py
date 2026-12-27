@@ -254,6 +254,7 @@ def analyze_one(name: str) -> str:
 
     warnings.filterwarnings("ignore")
     from feather import design as d
+    from feather import hardware as hw
     from feather import structure
     from feather.analysis import mission as m
     from feather.analysis import performance as pf
@@ -315,8 +316,8 @@ def analyze_one(name: str) -> str:
             climb=c,
             fastest=fastest,
             cheapest=cheapest,
-            mission_fastest=m.mission(fastest, perf["sink_rate"]),
-            mission_cheapest=m.mission(cheapest, perf["sink_rate"]),
+            mission_fastest=m.mission(fastest, perf["sink_rate"], capacity=hw.battery(params)["capacity"]),
+            mission_cheapest=m.mission(cheapest, perf["sink_rate"], capacity=hw.battery(params)["capacity"]),
         )
 
     run("power", power)

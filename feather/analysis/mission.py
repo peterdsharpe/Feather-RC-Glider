@@ -82,6 +82,7 @@ def powertrain(
     airspeed,
     battery_voltage=hw.battery_voltage_nominal,
     motor_resistance=hw.motor_resistance,
+    battery_resistance=hw.battery_resistance,
 ):
     """
     The steady operating point of battery, ESC, motor and propeller, at a throttle (ESC duty cycle,
@@ -102,7 +103,7 @@ def powertrain(
     )
     kv = hw.motor_kv * np.pi / 30  # [rad/s/V]
     D = hw.propeller_diameter
-    resistance = motor_resistance + throttle**2 * hw.battery_resistance  # Seen by the motor
+    resistance = motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
 
     def state(n):  # n: revolutions per second
         rpm = 60 * n
@@ -234,7 +235,7 @@ def climb(
     airspeed = onp.atleast_1d(onp.asarray(airspeed, dtype=float))
     T, V = onp.meshgrid(throttle, airspeed, indexing="ij")
     pod_drag = 0.5 * rho * V.ravel() ** 2 * hw.pod_excrescence_drag_area
-    power = powertrain(T, V, battery_voltage=battery_voltage)
+    power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"])
     mass_props = dsn.mass_props_TOGW
     weight = mass_props.mass * hw.g
     analysis = functools.partial(asb.AeroBuildup, model_size=model_size)
@@ -330,20 +331,21 @@ def mission(
     sink_rate: float,
     heights=launch_heights,
     battery_voltage=hw.battery_voltage_nominal,
+    capacity=hw.battery_capacity,
 ) -> dict:
     """
     Flights on one charge: climb from the ground to each height on the motor, at `climb_condition`
     (from `best_climb_rate` or `least_energy_climb`), then glide down in still air at `sink_rate`
     [m/s], and repeat until the usable charge is spent.
 
-    The usable charge is `battery_usable_fraction` of the rated capacity. The avionics draw
+    The usable charge is `battery_usable_fraction` of the rated `capacity` [C]. The avionics draw
     `avionics_current` in the glide too. Returns a dict of arrays, one value per height [m]:
     "climb_time", "glide_time", "cycle_time" [s], "climb_energy" (open-circuit voltage times charge,
     avionics included) [J], "climb_charge", "cycle_charge" [C], "climbs" (per charge, fractional),
     "flight_time" (per charge) [s], and "climbing_fraction" (of the flight time).
     """
     heights = onp.asarray(heights, dtype=float)
-    usable_charge = hw.battery_capacity * hw.battery_usable_fraction
+    usable_charge = capacity * hw.battery_usable_fraction
     climb_time = heights / climb_condition["climb_rate"]
     glide_time = heights / sink_rate
     climb_charge = climb_condition["battery_current"] * climb_time
@@ -385,8 +387,9 @@ def analyze_mission(params: dict, n_speeds: int = 16, throttles=None) -> dict:
         climb=c,
         fastest=fastest,
         cheapest=cheapest,
-        mission_fastest=mission(fastest, perf["sink_rate"]),
-        mission_cheapest=mission(cheapest, perf["sink_rate"]),
+        mission_fastest=mission(fastest, perf["sink_rate"], capacity=hw.battery(params)["capacity"]),
+        mission_cheapest=mission(cheapest, perf["sink_rate"], capacity=hw.battery(params)["capacity"]),
+        battery_capacity=hw.battery(params)["capacity"],
     )
 
 
@@ -470,7 +473,7 @@ def plot_mission(result: dict, path: Path) -> None:
     m = result["mission_cheapest"]
     cheapest = result["cheapest"]
     sink_rate = result["perf"]["sink_rate"]
-    usable_charge = hw.battery_capacity * hw.battery_usable_fraction
+    usable_charge = result.get("battery_capacity", hw.battery_capacity) * hw.battery_usable_fraction
     fig, axes = plt.subplots(len(m["heights"]), 1, sharex=True, figsize=(8, 6.5))
     for k, (ax, h) in enumerate(zip(axes, m["heights"])):
         t, charge = 0.0, usable_charge

@@ -89,7 +89,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         hw.brick_mass, x_nose + geo.brick_x, z=boom_top + 1e-3 + hw.brick_size[2] / 2
     )
     mass_props["battery"] = point(
-        hw.battery_mass,
+        hw.battery(params)["mass"],
         x_nose + geo.battery_x,
         z=boom_bottom - 1e-3 - hw.battery_size[2] / 2,
     )

@@ -97,6 +97,36 @@ battery_capacity = 150e-3 * 3600  # Coulombs (150 mAh)
 battery_voltage_nominal = 3.7
 battery_resistance = 0.15  # Estimated: new 1S packs of 150-260 mAh measure 0.1-0.2 ohm
 battery_usable_fraction = 0.8  # Of the rated capacity, to leave margin for age and cold: an estimate
+# Or a 1S LiPo cell whose capacity the optimizer sizes (params["battery_capacity"] [C]), after 33 cells sold for
+# micro RC airplanes and quadcopters, of 100-1100 mAh, at least two brands a size [BAT]:
+# - mass: 0.64 g + 24.7 g/Ah, the least-squares line through the 26 of 100-600 mAh (listed or weighed; rms
+#   0.71 g), 4.35 g at 150 mAh against the 4.61 g of the pack on hand;
+# - resistance: 22.5 mohm Ah / capacity, the middle of Rotorama's DC tests at a 30C load, leads included, of
+#   cells of 300-550 mAh (18-27 mohm Ah): 150 mohm at 150 mAh, as estimated for the pack on hand;
+# - current: at most 25C, the rating of the Lectron Pro 160 mAh that Buzzard pairs with the brick.
+# Buzzard sets the brick up for 130-220 mAh cells; its Mark 8 kit, on the same brick, allows 130-1600 mAh. Cells
+# of 300 mAh and more come with other plugs: re-terminate them for the brick's Molex PicoBlade (UMX).
+battery_capacity_bounds = (100e-3 * 3600, 1100e-3 * 3600)  # [C]
+battery_C_rating = 25.0
+
+
+def battery(params: dict) -> dict:
+    """The design's battery: capacity [C], mass [kg], resistance [ohm] and current_max [A]. A design without
+    params["battery_capacity"] flies the pack on hand."""
+    if "battery_capacity" not in params:
+        return dict(
+            capacity=battery_capacity,
+            mass=battery_mass,
+            resistance=battery_resistance,
+            current_max=battery_C_rating * battery_capacity / 3600,
+        )
+    capacity = params["battery_capacity"]
+    return dict(
+        capacity=capacity,
+        mass=0.64e-3 + 24.7e-3 * capacity / 3600,
+        resistance=22.5e-3 / (capacity / 3600),
+        current_max=battery_C_rating * capacity / 3600,
+    )
 
 ### GWS EP-5030 propeller: thrust and power coefficients versus advance ratio J = V / (n D),
 # with n in revolutions per second; CT = T / (rho n^2 D^4), CP = P / (rho n^3 D^5). [UIUC], at 9047 rpm.

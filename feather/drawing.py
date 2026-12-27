@@ -535,7 +535,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
         (c + [0, 0, 0.6 * r], prop_text),
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
         ("brick", "brick: RX, ESC and\n2 linear servos"),
-        ("battery", f"1S {hw.battery_capacity / 3.6:.0f} mAh LiPo"),
+        ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
         ("pod", "printed LW-PLA pod\nand wing mount"),
     ]
     for point, label in pod:

@@ -229,6 +229,9 @@ class Settings:
     # The height that one charge climbs in still air: each climb at full throttle, followed by a glide at
     # minimum sink, the avionics on throughout. 200 m is four climbs to 50 m, about 20 minutes in still air.
     total_ascent_min: float = 200.0  # [m]
+    # The battery's capacity: sized by the optimizer, over the cells sold (`hardware.battery`), or held at the
+    # start's (or the pack on hand, for a start without one)
+    battery_free: bool = True
 
 
     ### What makes it buildable
@@ -299,6 +302,9 @@ def _problem(
             variable("vtail_aspect_ratio", *(geo.vtail_aspect_ratio_2023 * r for r in settings.vtail_aspect_ratio_bounds))
             core = hw.vtail_cores[p.get("vtail_core") or "balsa"]
             variable("vtail_sheet_thickness", core["thickness_min"], 6e-3)
+            if settings.battery_free:  # From the start's cell, or the capacity of the pack on hand
+                start = {"battery_capacity": hw.battery_capacity, **start}
+                variable("battery_capacity", *hw.battery_capacity_bounds, scale=hw.battery_capacity)
             p["vtail_areal_density"] = structure.vtail_panel(p, p["vtail_sheet_thickness"])["areal_density"]
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
@@ -450,7 +456,8 @@ def _problem(
         opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed
     )
     opti.subject_to(climb.op_point.alpha == climb_alpha)
-    usable_charge = hw.battery_capacity * hw.battery_usable_fraction
+    battery = hw.battery(p)
+    usable_charge = battery["capacity"] * hw.battery_usable_fraction
     climb_drain = power["battery_current"] + hw.avionics_current  # Of the battery, in the climb [A]
 
     for expression, key in [
@@ -617,6 +624,7 @@ def _problem(
             turn_sideslip=np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
             climb_rate=climb_rate >= settings.climb_rate_min,
             climb_current=power["battery_current"] <= hw.esc_current_max,
+            battery_current=climb_drain <= battery["current_max"],
             total_ascent=usable_charge * climb_rate * sink_rate
             >= settings.total_ascent_min * (climb_drain * sink_rate + hw.avionics_current * climb_rate),
             LD=np.array([lift_to_drag(trim) for trim in trims]) >= settings.LD_min,
@@ -688,6 +696,8 @@ def _problem(
         climb_alpha=climb.op_point.alpha,
         climb_elevator=climb.deflections["Elevator"],
         climb_current=power["battery_current"],
+        battery_capacity=battery["capacity"],
+        battery_mass=battery["mass"],
         total_ascent=usable_charge / (climb_drain / climb_rate + hw.avionics_current / sink_rate),
         climb_rpm=power["rpm"],
         static_margin=static_margin,
