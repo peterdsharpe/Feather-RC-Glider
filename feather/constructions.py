@@ -475,9 +475,11 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         d0 = prof["thickness_aft"][0] * c
         tau_core = 3 * aft_moment_ultimate / sec["L_aft"] / d0
         out["core_shear"] = 1 - tau_core / sec["foam"]["shear_strength"]
-        # The core is a continuum only where it is several cells thick [hardware: AND]: its thinnest point aft
-        thinnest = _smooth_min([prof["thickness_aft"][i] * c for i in range(len(_XI) - 3)])
-        out["core_cells_across"] = 1 - hw.foam_cells_across_min * sec["foam"]["cell_size"] / thinnest
+        # No floor on the core's thickness aft: a foam's modulus and strength fall where it is only a few cells
+        # thick [hardware: AND], but the core's work is done where it is thick (the faces' wrinkling at the nose's
+        # top, the core's shear at the spar, above); toward the trailing edge the core is cut thin and the skins bond
+        # into a laminate beyond it, as bagged wings are built, and the aft section's stiffness there is the skins'
+        # (`section`'s aft_compliance prices it)
     return out
 
 
