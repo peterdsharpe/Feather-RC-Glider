@@ -1380,7 +1380,7 @@
     const rows = [
       q('Minimum sink rate', 'm/s', p => p.sink_rate, 4),
       q('… change from 2026', '%', p => 100 * (p.sink_rate / ref.sink_rate - 1), 1),
-      qs('… of each start (the best shown)', 'm/s', p => (p.starts && p.starts.length > 1 ? p.starts.map(v => f(v, 4)).join(' / ') : '—')),
+      qs('… of each run (the best shown)', 'm/s', p => (p.starts && p.starts.length > 1 ? p.starts.map(v => f(v, 4)).join(' / ') : '—')),
       q('… at airspeed', 'm/s', p => p.speed),
       q('Span', 'm', p => p.span),
       q('Mass', 'g', p => 1e3 * p.mass, 1),
@@ -1402,7 +1402,7 @@
       q('Turn sink rate, 25° bank (the optimizer\'s turn model)', 'm/s', p => p.turn_sink_rate, 3),
       q('Converged', '', p => p.converged, 0),
     ];
-    block(el, `<h2>The trades in numbers</h2>${ascents.length > 1 && Math.max(...ascents) - Math.min(...ascents) > 1 ? `<p>They do not climb the same height per charge: from ${f(Math.min(...ascents), 0)} to ${f(Math.max(...ascents), 0)} m (the row \u201cHeight climbed per charge\u201d), so a trade's change in sink rate comes with a change in climb.</p>` : ''}<p>Each trade is the best of two starts of the optimizer: from round 10's best built-up design, and from this reference. The row “… of each start” gives both: where they differ by as much as a trade's change, that change is within the optimizer's scatter.</p><div class="scroll"><table class="wide"><thead><tr><th>Quantity</th><th class="unit">Unit</th>${names.map(k => `<th class="num" title="${esc((tr[k] && tr[k].what) || what[k] || k)}">${esc(short2(k))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
+    block(el, `<h2>The trades in numbers</h2>${ascents.length > 1 && Math.max(...ascents) - Math.min(...ascents) > 1 ? `<p>They do not climb the same height per charge: from ${f(Math.min(...ascents), 0)} to ${f(Math.max(...ascents), 0)} m (the row \u201cHeight climbed per charge\u201d), so a trade's change in sink rate comes with a change in climb.</p>` : ''}<p>Each trade is the best of up to three runs of the optimizer: in full from round 10's best built-up design and from this reference, and by the exact Hessian alone from this reference. The row “… of each run” gives each: where they differ by as much as a trade's change, that change is within the optimizer's scatter.</p><div class="scroll"><table class="wide"><thead><tr><th>Quantity</th><th class="unit">Unit</th>${names.map(k => `<th class="num" title="${esc((tr[k] && tr[k].what) || what[k] || k)}">${esc(short2(k))}</th>`).join('')}</tr></thead><tbody>${rows.join('')}</tbody></table></div>
       <ul class="meta">${names.map(k => `<li><b>${esc(short2(k))}</b>: ${esc((tr[k] && tr[k].what) || what[k] || k)}</li>`).join('')}</ul>`);
   };
 
