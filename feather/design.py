@@ -74,7 +74,8 @@ DESIGN_2023 = dict(
     folding_propeller=False,
     wing_construction="cast_foam",
     # The 2023 design's 3 x 2 mm tube, to 80% of the half-span
-    spar_diameters=[3e-3 if eta <= geo.spar_span_fraction else 0.0 for eta in geo.wing_stations({})],
+    # A 3 x 2 mm tube to 0.8 of the half-span, here to the station nearest it (0.809)
+    spar_diameters=[3e-3 if eta <= 0.81 else 0.0 for eta in geo.wing_stations({})],
     dtube_thickness=hw.dtube_thickness_min,  # Not built up
     vtail_sheet_thickness=hw.vtail_sheet_thickness,  # Printed, so not used
     boom_scale=1.0,  # The tube on hand
@@ -181,6 +182,9 @@ class Settings:
     free_span: bool = True
     span: float = 1.0
     span_bounds: tuple = (0.4, 4.0)
+    # The V-tail's aspect ratio, over the 2023 tail's: a judgment, since the flutter of its balsa panels on
+    # their tape hinges, which bounds it, is not modeled (optimize.py's trades show what it costs)
+    vtail_aspect_ratio_bounds: tuple = (0.5, 2.0)
     foam_density: float = hw.foam_density
     model_size: str = "medium"  # Of NeuralFoil; AeroSandbox recommends "medium" below Re = 200k
 
@@ -276,7 +280,7 @@ def _problem(
         variable("vtail_incidence", -15, 15)
         if settings.variant == "clean_sheet":
             variable("vtail_scale", 0.3, 5)
-            variable("vtail_aspect_ratio", geo.vtail_aspect_ratio_2023 / 2, geo.vtail_aspect_ratio_2023 * 2)
+            variable("vtail_aspect_ratio", *(geo.vtail_aspect_ratio_2023 * r for r in settings.vtail_aspect_ratio_bounds))
             variable("vtail_sheet_thickness", hw.vtail_sheet_thickness_min, 6e-3)
             p["vtail_areal_density"] = (
                 hw.vtail_sheet_density * p["vtail_sheet_thickness"] + hw.vtail_fittings_areal_density

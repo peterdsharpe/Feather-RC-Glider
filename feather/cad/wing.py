@@ -139,7 +139,7 @@ def check_spar_fits(params: dict) -> float:
         raise ValueError(
             f"The spar does not fit in the wing: {cover.min():.2f} mm of foam covers it at "
             f"y = {where:.0f} mm from the root, and casting needs {required:.2f} mm. Thicken the "
-            f"airfoil or move the spar (feather.geometry.spar_x_over_c, spar_span_fraction)."
+            f"airfoil or move the spar (feather.geometry.spar_x_over_c, the spar_diameters)."
         )
     return float(cover.min())
 

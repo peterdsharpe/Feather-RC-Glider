@@ -2,13 +2,18 @@
 Optimize Feather: search the ways to build it for the lowest sink rate, at the size that physics picks,
 and compare with the 2023 design.
 
-    uv run python optimize.py             # The designs, about 3 hours (two optimizations at a time)
-    uv run python optimize.py --trades    # Also what the requirements cost, about 1.5 hours more
+    uv run python optimize.py --workers 7            # The designs: under an hour on a 32-core box
+    uv run python optimize.py --workers 7 --trades   # Also what the requirements cost
+    uv run python optimize.py --trades-only          # Only those, of designs/design_2026.json
+
+Each optimization runs in a process of its own and takes about 8 GB, so run this on a remote box (a
+Brev CPU instance), not on a shared workstation; on four shared cores it took about 5 hours.
 
 1. The 2023 design, analyzed as drawn (its printed tail, the cast foam wing, the rigid propeller).
 2. Every way to build the wing (`hardware.WING_CONSTRUCTIONS`) with the rigid or a folding propeller,
    each optimized with its span free (designs/option_<construction>_<propeller>.json), from the warm
-   start designs/start.json (an earlier optimum; any reasonable design will do, more slowly).
+   start designs/start.json (an earlier optimum; any reasonable design will do, more slowly), and each
+   polished with the exact Hessian.
 3. The best of these is the 2026 design (designs/design_2026.json).
 4. With --trades, designs/trades.json: the 2026 design re-optimized for other climb rates (the size of
    the airplane is bound by its fixed motor's climb), and with its span held at 1 m.
@@ -37,10 +42,15 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
     """
     `feather.design.optimize`, then a check of the result's minimum sink from two starting speeds, 20%
     below and 25% above its own: if one sinks slower, the optimizer stopped at a local minimum over
-    speed, so optimize again from it. Keeps the result in build/runs/.
+    speed, so optimize again from it. Then a polish with the exact Hessian (`feather.design.polish_optimum`),
+    kept if it converges. Keeps the result in build/runs/.
     """
     t = time.time()
-    name = f"{option_name(start)}_climb_{settings.climb_rate_min:g}" + ("" if settings.free_span else f"_span_{settings.span:g}m")
+    name = (
+        f"{option_name(start)}_climb_{settings.climb_rate_min:g}"
+        + ("" if settings.free_span else f"_span_{settings.span:g}m")
+        + ("" if settings.vtail_aspect_ratio_bounds == d.Settings().vtail_aspect_ratio_bounds else f"_vtail_AR_{settings.vtail_aspect_ratio_bounds[1]:g}x")
+    )
     design, performance = d.optimize(settings, start=start, guess=guess)
     print(
         f"  {name}: optimized in {(time.time() - t) / 60:.1f} min "
@@ -60,6 +70,14 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         again = d.optimize(settings, start=design.params, guess=check)
         if again[1]["sink_rate"] < performance["sink_rate"]:
             design, performance = again
+    polished = d.polish_optimum(settings, design.params, performance)
+    print(
+        f"  {name}: polished ({'converged' if polished[1]['converged'] else 'NOT CONVERGED, kept the L-BFGS result'}): "
+        f"sink rate {polished[1]['sink_rate']:.4f} m/s",
+        flush=True,
+    )
+    if polished[1]["converged"]:
+        design, performance = polished
     save(name, design, performance, RUNS)
     return design, performance
 
@@ -117,10 +135,13 @@ def settings_for(settings: d.Settings, params: dict) -> d.Settings:
     return dataclasses.replace(settings, foam_density=foam)
 
 
+WORKERS = 2  # Processes at a time: two on a shared workstation; on a remote box, one per job (--workers)
+
+
 def optimize_all(jobs: dict) -> dict:
     """Runs `optimize` on each of `jobs` ({name: (settings, start, guess)}, or {name: (function, *args)}),
-    two at a time."""
-    with ProcessPoolExecutor(max_workers=2, mp_context=multiprocessing.get_context("spawn")) as pool:
+    `WORKERS` at a time."""
+    with ProcessPoolExecutor(max_workers=WORKERS, mp_context=multiprocessing.get_context("spawn")) as pool:
         futures = {
             name: pool.submit(*job) if callable(job[0]) else pool.submit(optimize, *job) for name, job in jobs.items()
         }
@@ -148,13 +169,11 @@ def main(trades: bool = False):
         save(f"option_{name}", design, performance)
         print(f"{name}: sink rate {performance['sink_rate']:.4f} m/s at {performance['span']:.2f} m span", flush=True)
 
-    ### 3. The best is the 2026 design, polished with the exact Hessian
+    ### 3. The best is the 2026 design
     options = [name for name in results if name != "2023"]
     best = min(options, key=lambda name: results[name]["sink_rate"])
-    params = d.load_params(DESIGNS / f"option_{best}.json")
-    design_2026, results[best] = d.polish_optimum(settings_for(settings, params), params, results[best])
+    design_2026 = d.make_design(d.load_params(DESIGNS / f"option_{best}.json"))
     save("design_2026", design_2026, results[best])
-    print(f"polished: sink rate {results[best]['sink_rate']:.4f} m/s at {results[best]['span']:.2f} m span", flush=True)
     print(
         f"The 2026 design: {best}, "
         f"{1 - results[best]['sink_rate'] / results['2023']['sink_rate']:.1%} less sink than 2023.",
@@ -169,13 +188,15 @@ def main(trades: bool = False):
 def run_trades(design: d.Design, performance: dict, settings: d.Settings) -> None:
     """
     Writes designs/trades.json: the design re-optimized with other climb-rate requirements (the fixed
-    motor's climb bounds the airplane's size) and with its span held at 1 m, two at a time.
+    motor's climb bounds the airplane's size), with its span held at 1 m, and with its V-tail's aspect
+    ratio allowed to four times the 2023 tail's (twice is the default bound).
     """
     jobs = {
         f"climb_{rate:g}": (dataclasses.replace(settings, climb_rate_min=rate), design.params, performance)
         for rate in (1.0, 2.0)
     }
     jobs["span_1m"] = (dataclasses.replace(settings, free_span=False, span=1.0), design.params, performance)
+    jobs["vtail_aspect_ratio_4x"] = (dataclasses.replace(settings, vtail_aspect_ratio_bounds=(0.5, 4.0)), design.params, performance)
     trades = {"2026": performance}
     for name, (_, result) in optimize_all(jobs).items():
         trades[name] = result
@@ -186,5 +207,14 @@ def run_trades(design: d.Design, performance: dict, settings: d.Settings) -> Non
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--trades", action="store_true")
-    main(trades=parser.parse_args().trades)
+    parser.add_argument("--trades", action="store_true", help="then the trades of the 2026 design")
+    parser.add_argument("--trades-only", action="store_true", help="only the trades of designs/design_2026.json")
+    parser.add_argument("--workers", type=int, default=WORKERS, help="optimizations at a time")
+    args = parser.parse_args()
+    WORKERS = args.workers
+    if args.trades_only:
+        params = d.load_params(DESIGNS / "design_2026.json")
+        performance = json.loads((DESIGNS / "design_2026.performance.json").read_text())
+        run_trades(d.make_design(params), performance, settings_for(d.Settings(), params))
+    else:
+        main(trades=args.trades)

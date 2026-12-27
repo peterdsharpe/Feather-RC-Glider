@@ -44,8 +44,8 @@ MM = 1e3  # Millimeters per meter
 # nor do the hardware-driven sizes (horn, clearances).
 hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the tape
 bevel = 30.0  # Of each face of the V that the ruddervator's leading edge is sanded to, from the sheet's normal [deg]
-travel = 25.0  # Of each ruddervator, either way [deg]
-gap = 1.0  # Clearance around moving parts, total
+travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
+gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
 horn_thickness = 1.2  # Spanwise
 horn_height = 7.0  # Above the panel's inner face
 horn_hole_diameter = 1.0  # For the Spectra line
@@ -53,10 +53,10 @@ horn_hole_arm = 5.5  # Of the line, from the hinge axis, normal to the panel
 horn_foot = (9.0, 5.0, 0.6)  # Chordwise, spanwise and thick: the face glued to the balsa
 
 ### Mount, in mm
-mount_wall = 0.8
-mount_bore_clearance = 0.1  # Radial, on the boom's outer diameter
+mount_wall = hw.vtail_mount_wall * MM
+mount_bore_clearance = hw.vtail_mount_bore_clearance * MM  # Radial, on the boom's outer diameter
 slot_clearance = 0.2  # Of each socket on the sheet's thickness, total: a snug fit for a glued tab
-tab_depth = 3.0  # Of each panel's root tab, into its socket
+tab_depth = hw.vtail_tab_depth * MM  # Of each panel's root tab, into its socket
 tab_margin = 3.0  # From the root tab to the leading edge and to the hinge
 guide_hole_diameter = 1.0
 guide_length = 4.0
@@ -69,7 +69,7 @@ def printed_mass(part: cq.Workplane, density: float) -> float:
 
 def panel_thickness(params: dict) -> float:
     """Of each V-tail panel [mm]: the balsa sheet's."""
-    return hw.vtail_sheet_thickness * MM
+    return params["vtail_sheet_thickness"] * MM
 
 
 def planform(params: dict):

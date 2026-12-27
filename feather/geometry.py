@@ -28,6 +28,7 @@ Parameters (keys of `params`):
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
+import numpy as onp
 
 from feather import hardware as hw
 
@@ -44,7 +45,7 @@ vtail_aspect_ratio_2023 = float(
     / (2 * np.trapezoid(hw.vtail_planform["chord"], hw.vtail_planform["y_le"]))
 )
 spar_x_over_c = 0.3  # The spar runs through this fraction of the chord, at the root and at its end
-spar_span_fraction = 0.8  # The spar ends at this fraction of the half-span
+
 
 ### The pod, relative to x_nose: the motor sits in front of the mount, the brick on top of the boom and
 # the battery below it, as in the 2023 design.
@@ -83,6 +84,12 @@ def make_wing_airfoil(params: dict) -> asb.KulfanAirfoil:
 def wing_stations(params: dict):
     """Positions of the wing's cross-sections, as fractions of the half-span, root to tip."""
     return np.sinspace(0, 1, wing_n_stations, reverse_spacing=True)
+
+
+def spar_end(params: dict) -> float:
+    """Where the spar ends, as a fraction of the half-span: at the outermost station that has one."""
+    diameters = onp.asarray(params["spar_diameters"], dtype=float)
+    return float(wing_stations(params)[onp.flatnonzero(diameters > 0)[-1]])
 
 
 def wing_point(params: dict, eta, x):
@@ -149,15 +156,50 @@ def vtail_scales(params: dict) -> tuple:
     return params["vtail_scale"] / stretch, params["vtail_scale"] * stretch
 
 
+_hinge_slope_2023, _hinge_x0_2023 = onp.polyfit(
+    hw.vtail_planform["y_le"],
+    onp.array(hw.vtail_planform["x_le"]) + hw.vtail_hinge_x_over_c * onp.array(hw.vtail_planform["chord"]),
+    1,
+)  # The hinge line of the 2023 panel: the least-squares straight line through `vtail_hinge_x_over_c` of the chord
+
+
+def vtail_moving_root(params: dict):
+    """
+    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the mount (the boom,
+    the sleeve's wall and the panel's root tab), and far enough out that, deflected `hw.ruddervator_travel`
+    into the V, its root trailing edge clears the plane of symmetry, and so the other ruddervator, by
+    `hw.ruddervator_gap` (as feather/cad/tail.py builds it).
+    """
+    sx, _ = vtail_scales(params)
+    y_fixed = (
+        boom_diameters(params, 1.0)[0] / 2 + hw.vtail_mount_bore_clearance + hw.vtail_mount_wall + hw.vtail_tab_depth
+    )
+    x_hinge = sx * _hinge_x0_2023
+    aft = sx * hw.vtail_planform["chord"][0] - x_hinge
+    t, travel = params["vtail_sheet_thickness"], hw.ruddervator_travel
+    incidence, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
+    x = x_hinge + aft * np.cosd(travel) - t / 2 * np.sind(travel)
+    z = aft * np.sind(travel) + t / 2 * np.cosd(travel)
+    z = z * np.cosd(incidence) - x * np.sind(incidence)  # Negative incidence lifts the trailing edge into the V
+    return np.fmax(y_fixed, (z * np.sind(dihedral) + hw.ruddervator_gap) / np.cosd(dihedral))
+
+
 def make_vtail(params: dict) -> asb.Wing:
     """
     The V-tail: panels of the 2023 shape, scaled as `vtail_scales` says, with ruddervators.
 
-    Each panel has one control surface along its whole span, behind a tape hinge. Moving both
+    Each panel has one control surface behind a tape hinge, from `vtail_moving_root` to the tip. Moving both
     the same way is "Elevator" and moving them opposite ways is "Rudder"; AeroBuildup adds the two.
     """
     sx, sy = vtail_scales(params)
-    planform = hw.vtail_planform
+    planform = dict(hw.vtail_planform)
+    # A section where the ruddervator starts, between the root and the first measured station
+    y_moving = vtail_moving_root(params) / sy
+    fraction = y_moving / planform["y_le"][1]
+    planform = {
+        k: [v[0], v[0] + fraction * (v[1] - v[0]), *v[1:]] if k != "y_le" else [v[0], y_moving, *v[1:]]
+        for k, v in planform.items()
+    }
     root_chord = sx * planform["chord"][0]
     x_le_root = params["x_tail"] - vtail_root_on_boom * root_chord
     n = len(planform["chord"])
@@ -186,7 +228,7 @@ def make_vtail(params: dict) -> asb.Wing:
                         hinge_point=hw.vtail_hinge_x_over_c,
                     ),
                 ]
-                if i < n - 1
+                if 0 < i < n - 1
                 else [],
             )
         )
@@ -243,14 +285,13 @@ def make_airplane(params: dict) -> asb.Airplane:
 
 def spar_ends(params: dict):
     """
-    The two ends of the right half of the wing spar: a straight carbon tube from the root to
-    `spar_span_fraction` of the half-span, on the airfoil's mean line at `spar_x_over_c` of the local
-    chord at both ends. Returns (root, end), each [x, y, z].
+    The two ends of the right half of the wing spar: a straight carbon tube from the root to `spar_end`,
+    on the airfoil's mean line at `spar_x_over_c` of the local chord at both ends. Returns (root, end),
+    each [x, y, z].
     """
     root_chord = params["wing_root_chord"]
-    chord_end = root_chord * wing_chord_fraction(
-        spar_span_fraction, params["wing_taper"], params["wing_rounding"]
-    )
+    end = spar_end(params)
+    chord_end = root_chord * wing_chord_fraction(end, params["wing_taper"], params["wing_rounding"])
     camber = make_wing_airfoil(params).local_camber(spar_x_over_c)
     up = [0, -np.sind(params["wing_dihedral"]), np.cosd(params["wing_dihedral"])]  # Normal to the wing
 
@@ -261,7 +302,7 @@ def spar_ends(params: dict):
     return (
         on_mean_line(0, spar_x_over_c * root_chord, root_chord),
         on_mean_line(
-            spar_span_fraction,
+            end,
             root_chord - chord_end + spar_x_over_c * chord_end,
             chord_end,
         ),

@@ -108,7 +108,7 @@ linkages_mass = 1.0e-3  # Spectra-line pull-pull linkages, guides and horns
 # The printed motor, avionics and wing mounts: 4.15 g as solid prints of feather/cad (LW-PLA, and PLA for
 # the motor mount) for the 2023 design, plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.0e-3
-vtail_mount_mass = 0.46e-3  # Printed LW-PLA sleeve at the end of the boom, from feather/cad
+vtail_mount_mass = 0.52e-3  # Printed LW-PLA sleeve at the end of the boom, from feather/cad (2026-12-26)
 glue_fraction = 0.08  # Glue and adapters, as a fraction of the mass of everything else
 
 ##### Materials
@@ -231,8 +231,9 @@ boom_scale_min = 5 * boom_wall_rear / boom_outer_diameter_rear
 vtail_sheet_thickness_min = 1 / 32 * u.inch
 vtail_sheet_thickness = 1.0e-3  # Of the 2023 design's panels, for the mass of its balsa version
 vtail_sheet_density = 80.0  # kg/m^3: 5 lb/ft^3, the middle of contest grade [MA]
-# Mass per unit of panel area, with the tape hinges, horns and glue (about 0.3 g per dm^2, an estimate):
-vtail_fittings_areal_density = 0.03  # kg/m^2
+# Mass per unit of panel area of the tape hinges and glue (about 0.2 g per dm^2, an estimate; the horns,
+# 0.09 g each in feather/cad, are in linkages_mass):
+vtail_fittings_areal_density = 0.02  # kg/m^2
 vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + vtail_fittings_areal_density
 # The 2023 design drew printed LW-PLA panels with printed living hinges and horns: 4.26 g for both, over
 # 168.2 cm^2 [2023]. Printed PLA hinges crack within a few folds [KapyCAD].
@@ -243,3 +244,9 @@ vtail_planform = dict(  # The 2023 panel, measured from its root along its surfa
     chord=np.array([2.75, 2.50, 2.06, 1.72, 1.36, 0.75]) * u.inch,
 )
 vtail_hinge_x_over_c = 0.6  # Estimated from the 2023 drawing
+# The tail mount (feather/cad/tail.py), which sets where the ruddervators start (geometry.vtail_moving_root):
+vtail_mount_wall = 0.8e-3  # Of the printed sleeve, around the boom
+vtail_mount_bore_clearance = 0.1e-3  # Radial, on the boom's outer diameter
+vtail_tab_depth = 3e-3  # Of each panel's root tab, in its socket
+ruddervator_travel = 25.0  # Each way [deg]
+ruddervator_gap = 1e-3  # Clearance around moving parts, total
