@@ -68,11 +68,14 @@ def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma,
     return trim
 
 
-def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict = None) -> dict:
+def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict = None, alpha_max: float = None) -> dict:
     """One glide, at one airspeed, as a small `asb.Opti` problem, started from `guess` (a result of this
-    function, of a glide nearby) if given."""
+    function, of a glide nearby) if given. With `alpha_max` [deg], the airspeed is free instead (`speeds`
+    its first guess): the glide of least sink below that angle of attack."""
     n = 1
     opti = asb.Opti()
+    if alpha_max is not None:
+        speeds = opti.variable(init_guess=float(speeds), lower_bound=0.5, upper_bound=30)
     gamma = opti.variable(init_guess=guess["gamma"] if guess else -4.0, lower_bound=-45, upper_bound=0)
     trim = _flexible_trim(
         opti, design, speeds, mass_props, controls, bank_angle, gamma, init_alpha=guess["alpha"] if guess else 3.0
@@ -85,8 +88,13 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
             opti.set_initial(trim.deflections[control], guess.get(control, 0.0))
     drag_area = dsn_module.parasite_drag_area(design.params)
     opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
+    if alpha_max is not None:
+        opti.subject_to(trim.op_point.alpha <= alpha_max)
+        opti.minimize(-speeds * np.sind(gamma))
     sol = opti.solve(verbose=False, max_iter=500)
     trim, gamma = sol(trim), sol(gamma)
+    if alpha_max is not None:
+        speeds = float(sol(speeds))
     speeds = np.broadcast_to(speeds, (n,)) if n > 1 else speeds
     return dict(
         speed=speeds,
@@ -372,6 +380,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
         elevator=float(trim.deflections["Elevator"]),
         gamma=gamma,
         reynolds=float(trim.op_point.reynolds(design.wing.mean_aerodynamic_chord())),
+        alpha_max=float(alpha_max),
         trim=trim,
     )
 
@@ -470,9 +479,10 @@ def allen_updraft(r, thermal: dict = None):
 def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dict = None) -> dict:
     """
     Steady banked glides, trimmed by elevator and rudder (the V-tail's ruddervators; Feather has no
-    ailerons), at the bank angles `bank_angles` [deg] (default 5 to 50 deg), each at the lift
-    coefficient of minimum sink: at the minimum-sink speed times sqrt(load factor). (Off that
-    lift coefficient the sink rises; at a given bank angle it is within a few mm/s of its minimum.)
+    ailerons), at the bank angles `bank_angles` [deg] (default 5 to 50 deg), each at its own speed of
+    least sink, below the stall angle of `min_sink` (from `optimum`), bank by bank from the one before.
+    (At the minimum-sink lift coefficient throughout, the 2026 design's turns trimmed to 15 deg of bank,
+    and 10% faster to 27.5: the steeper the bank, the faster the turn must fly to stay trimmed.)
 
     The turn radius is R = V^2 cos(gamma) / (g tan(bank)), and the climb rate in a thermal (see
     `allen_updraft`; default `MIDDAY`) circled about its center is the updraft at R minus the
@@ -489,15 +499,23 @@ def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dic
     bank_angles = np.array(bank_angles, dtype=float)
     if min_sink is None:
         min_sink = optimum(design, "min_sink")
-    speeds = min_sink["speed"] / np.cosd(bank_angles) ** 0.5
-    glides = glide(
-        design,
-        speeds,
-        controls=("Elevator", "Rudder"),
-        bank_angle=bank_angles,
-        one_by_one=True,
-        guess=dict(gamma=min_sink["gamma"], alpha=min_sink["alpha"], Elevator=min_sink["elevator"]),
-    )
+    alpha_max = min_sink["alpha_max"] if "alpha_max" in min_sink else stall(design)["alpha"]
+    guess = dict(speed=min_sink["speed"], gamma=min_sink["gamma"], alpha=min_sink["alpha"], Elevator=min_sink["elevator"])
+    results = []
+    for bank in bank_angles:
+        try:
+            result = _solve_glides(
+                design, guess["speed"], ("Elevator", "Rudder"), bank, design.mass_props_TOGW, guess, alpha_max=alpha_max
+            )
+        except RuntimeError:
+            result = None
+        results.append(result)
+        guess = {k: float(v) for k, v in result.items()} if result else guess
+    found = [r for r in results if r is not None]
+    if not found:
+        raise RuntimeError("Found no trimmed turn at any of the given bank angles")
+    glides = {k: np.array([np.nan if r is None else float(r[k]) for r in results]) for k in found[0]}
+    speeds = glides["speed"]
     circle = dict(
         bank_angle=bank_angles,
         speed=speeds,
