@@ -219,6 +219,12 @@ class Settings:
     spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable
     dutch_roll_damping_min: float = 0.1
     roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
+    # At the slowest speed of the envelope, whose lift coefficient is the highest, so B the smallest: at the design
+    # point it let the optimizer fly the design point fast and the airplane slower than it held (0.126 at its
+    # true minimum sink, against 0.15).
+    # A floor on the horizontal tail volume, for a trade (0: none). Gusts in pitch are not modeled; sailplanes
+    # fly about 0.35-0.45.
+    horizontal_tail_volume_min: float = 0.0
     # NeuralFoil's analysis confidence: above 0.9 it very likely agrees with XFoil, at 0.8-0.9 "be careful"
     # (AeroSandbox's accuracy page). The minimum-sink point, on which the objective rests, must be above 0.9;
     # the other speeds and the turn above 0.8.
@@ -513,9 +519,9 @@ def _problem(
     vertical_tail_volume = (
         vtail_area * np.sind(p["vtail_dihedral"]) ** 2 * tail_arm / (wing_area * p["span"])
     )
-    spiral_parameter = (
-        tail_arm * p["wing_dihedral"] / (p["span"] * design_point.aero["CL"])
-    )
+    slowest = envelope[int(np.argmin(np.array(settings.speed_ratios)))]  # The highest lift coefficient flown
+    roll_control_CL = np.fmax(design_point.aero["CL"], slowest.aero["CL"])
+    spiral_parameter = tail_arm * p["wing_dihedral"] / (p["span"] * roll_control_CL)
     roll_control = vertical_tail_volume * spiral_parameter
 
     ### Manufacturing
@@ -629,6 +635,7 @@ def _problem(
             spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,
             dutch_roll=modes["dutch_roll"]["damping_ratio"] >= settings.dutch_roll_damping_min,
             roll_control=roll_control >= settings.roll_control_min,
+            horizontal_tail_volume=horizontal_tail_volume >= settings.horizontal_tail_volume_min,
             turn_sideslip=np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
             climb_rate=climb_rate >= settings.climb_rate_min,
             climb_current=power["battery_current"] <= hw.esc_current_max,
@@ -715,6 +722,7 @@ def _problem(
         horizontal_tail_volume=horizontal_tail_volume,
         vertical_tail_volume=vertical_tail_volume,
         spiral_parameter=spiral_parameter,
+        roll_control_CL=roll_control_CL,
         roll_control=roll_control,
         x_np=mass_props.x_cg + static_margin * mac,
         Cnb=aero["Cnb"],

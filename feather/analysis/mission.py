@@ -134,7 +134,7 @@ def powertrain(
 
     battery_current = throttle * s["motor_current"]
     battery_power = battery_voltage * battery_current
-    motor_voltage = throttle * (battery_voltage - battery_current * hw.battery_resistance)
+    motor_voltage = throttle * (battery_voltage - battery_current * battery_resistance)
     propulsive_power = s["thrust"] * airspeed
     with onp.errstate(divide="ignore", invalid="ignore"):
         return dict(

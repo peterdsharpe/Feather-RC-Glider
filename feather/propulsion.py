@@ -112,7 +112,7 @@ def powertrain(
     shaft_power = CP * rho * n**3 * D**5
     battery_current = throttle * motor_current
     battery_power = battery_voltage * battery_current
-    motor_voltage = throttle * (battery_voltage - battery_current * hw.battery_resistance)
+    motor_voltage = throttle * (battery_voltage - battery_current * battery_resistance)
     propulsive_power = thrust * airspeed
     return dict(
         rpm=60 * n,

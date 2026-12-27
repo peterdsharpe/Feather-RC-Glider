@@ -299,7 +299,11 @@ def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
 
     Returns a dict: speed [m/s], CL, alpha [deg], elevator [deg].
     """
-    sweep = trimmed_sweep(params, alphas)
+    return _stall_of(trimmed_sweep(params, alphas))
+
+
+def _stall_of(sweep: dict) -> dict:
+    """`stall`'s rule on a `trimmed_sweep`."""
     CL = sweep["CL"]
     running_max = np.fmax.accumulate(np.where(np.isnan(CL), -np.inf, CL))
     past = np.flatnonzero(CL < 0.95 * running_max)
@@ -307,24 +311,42 @@ def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
     return dict(speed=float(sweep["speed"][i]), CL=float(CL[i]), alpha=float(sweep["alpha"][i]), elevator=float(sweep["elevator"][i]))
 
 
-def optimum(params, kind="min_sink", alpha_max=None) -> dict:
+def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict:
     """
     The straight, trimmed glide of minimum sink rate (`kind="min_sink"`) or of best glide ratio
     (`kind="best_glide"`), solved as a small `asb.Opti` problem, as `feather.design` does: the
     speed and the flight path angle are unknowns, and the thrust is zero.
 
     `alpha_max` [deg] keeps the solution below stall (default: the stall angle from `stall`).
+    `start` (a dict of speed [m/s], alpha and gamma [deg]) is where the solution starts: by default
+    the best glide of that kind in a `trimmed_sweep` below the stall. Where the laminar bubble makes
+    the trimmed lift jump, the polar can have a second, poorer minimum at higher speed, at which a
+    fixed start stopped (an EPS core: 0.249 m/s at 3.70 m/s against 0.183 at 2.96).
 
     Returns a dict: speed [m/s], sink_rate [m/s], LD, CL, alpha [deg], elevator [deg], gamma [deg],
     reynolds (of the wing's mean aerodynamic chord), and trim (the solved `asb.Trim`).
     """
     design = _design(params)
-    if alpha_max is None:
-        alpha_max = stall(design)["alpha"]
+    if alpha_max is None or start is None:
+        sweep = trimmed_sweep(design)
+        if alpha_max is None:
+            alpha_max = _stall_of(sweep)["alpha"]
+        if start is None:
+            below = np.isfinite(sweep["sink_rate"]) & (sweep["alpha"] <= alpha_max)
+            merit = sweep["sink_rate"] if kind == "min_sink" else sweep["CD"] / sweep["CL"]
+            i = int(np.flatnonzero(below)[np.argmin(merit[below])])
+            start = dict(
+                speed=float(sweep["speed"][i]),
+                alpha=float(sweep["alpha"][i]),
+                gamma=-float(np.degrees(np.arctan2(sweep["CD"][i], sweep["CL"][i]))),
+            )
     opti = asb.Opti()
-    speed = opti.variable(init_guess=3.5, lower_bound=0.5, upper_bound=30)
-    gamma = opti.variable(init_guess=-4.0, lower_bound=-45, upper_bound=0)
-    trim = _flexible_trim(opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma)
+    speed = opti.variable(init_guess=start["speed"], lower_bound=0.5, upper_bound=30)
+    gamma = opti.variable(init_guess=start["gamma"], lower_bound=-45, upper_bound=0)
+    trim = _flexible_trim(
+        opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma, init_alpha=start["alpha"]
+    )
+    opti.set_initial(trim.op_point.alpha, start["alpha"])
     drag_area = dsn_module.parasite_drag_area(design.params)
     opti.subject_to(
         [
