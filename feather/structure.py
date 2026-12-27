@@ -357,6 +357,21 @@ def ultimate_stresses(ws: dict, weight):
     )
 
 
+def divergence_margin(ws: dict, lift_slope, dynamic_pressure):
+    """
+    1 less the aerodynamic moment about the spar over the torsional stiffness at `dynamic_pressure` [Pa], in the
+    Rayleigh quotient of `divergence_dynamic_pressure`: >= 0 where the wing does not diverge, as it never does with
+    its spar ahead of the quarter chord (no case to tell apart, as dividing by the moment would need).
+    """
+    eta, c, L = ws["eta"], ws["chord"], ws["half_span"]
+    mode = np.sin(np.pi * eta / 2)
+    mode_slope = np.pi / (2 * L) * np.cos(np.pi * eta / 2)
+    arm = (ws["spar_x_over_c"] - 0.25) * c
+    stiffness = L * _trapezoid(ws["GJ"] * mode_slope**2, eta)
+    aerodynamic = L * _trapezoid(lift_slope * arm * c * mode**2, eta)
+    return 1 - dynamic_pressure * aerodynamic / stiffness
+
+
 def divergence_dynamic_pressure(ws: dict, lift_slope):
     """
     The wing's divergence dynamic pressure [Pa] by strip theory: the Rayleigh quotient of the torsional

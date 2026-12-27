@@ -537,8 +537,9 @@ def make_fuselage(params: dict) -> asb.Fuselage:
     )
 
 
-def make_airplane(params: dict) -> asb.Airplane:
-    wing = make_wing(params)
+def make_airplane(params: dict, wing_airfoils=None) -> asb.Airplane:
+    """The airplane; `wing_airfoils`, if given, the airfoil the air sees at each of the wing's stations."""
+    wing = make_wing(params, airfoils=wing_airfoils)
     return asb.Airplane(
         name="Feather",
         wings=[wing, make_vtail(params)],

@@ -175,11 +175,18 @@ pod_shell_thickness = print_wall_min
 #   [BD]; smaller ribs mean more joints per gram.) A hot-wire core has its spar glued into a slot along its
 #   1.5 m, and its trailing-edge strip: about 5%, some 2 g (its tissue's finish is in
 #   `tissue_areal_density`). A cast wing has its spar cast in: 1%.
-wing_glue_fraction = dict(built_up=0.08, foam_core=0.05, xps_core=0.05, cast_foam=0.01)
+#   The constructions of feather.constructions: A and A' as built_up; H, a foam nose glued to the web and the
+#   ribs glued to it, 6%; the molded wings, whose resin is in their skins (feather.constructions), have their caps
+#   and web glued into a slot: 3%.
+wing_glue_fraction = dict(
+    built_up=0.08, foam_core=0.05, xps_core=0.05, cast_foam=0.01, **{"A": 0.08, "A'": 0.08, "H": 0.06, "B'": 0.03, "B": 0.03}
+)
 # - The wing's center joint and tips: a dihedral brace of thin plywood and doubled root ribs, and balsa tip
 #   blocks (Bubble Dancer: 1 g of tip on its 27 g panel [BD]); or a foam core's spar joiner and glass tape
 #   over its joint (some 0.5 g of tape and as much resin), the tips sanded from the core:
-wing_joint_mass = dict(built_up=1.0e-3, foam_core=1.0e-3, xps_core=1.0e-3, cast_foam=1.0e-3)
+wing_joint_mass = dict(
+    built_up=1.0e-3, foam_core=1.0e-3, xps_core=1.0e-3, cast_foam=1.0e-3, **{k: 1.0e-3 for k in ("A", "A'", "H", "B'", "B")}
+)
 # - The small parts of the pod and tail not in their masses above: the battery's strap, a hatch, the
 #   antenna's routing, the linkages' exits, and the glue of the boom into the pod and of the tail into its
 #   mount:
@@ -403,6 +410,9 @@ cap_stocks = {
 # rib tail, overlapping the spar and the trailing edge [GRG, JOY]. Their thickness is a design variable; their
 # width covers the rib's edge, with room for the glue (an estimate):
 rib_cap_width = 1.0e-3
+# The thinnest rib caps of free-flight practice: carbon tow or unidirectional tape, 0.08-0.13 mm (Joyner;
+# .scratch/research-2026-12-27b/precedents.md); the thinnest pultruded strip sold is 0.3 x 3 mm (materials.md)
+rib_cap_thickness_min = 0.1e-3
 
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160

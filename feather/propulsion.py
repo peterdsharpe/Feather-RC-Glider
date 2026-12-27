@@ -130,7 +130,7 @@ def powertrain(
     )
 
 
-def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airplane=None, speed=None):
+def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airplane=None, speed=None, extra_drag_area=0.0):
     """
     A steady, straight climb of `design` (a `feather.design.Design`) at full throttle, at an airspeed
     that is an optimization variable, so that the optimizer can pick it.
@@ -163,6 +163,6 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
     )
     opti.subject_to(
         trim.thrust
-        == power["thrust"] - trim.op_point.dynamic_pressure() * hw.pod_excrescence_drag_area
+        == power["thrust"] - trim.op_point.dynamic_pressure() * (hw.pod_excrescence_drag_area + extra_drag_area)
     )
     return trim, speed * np.sind(gamma), power

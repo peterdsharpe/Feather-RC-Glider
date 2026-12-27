@@ -34,7 +34,11 @@ from pathlib import Path
 import aerosandbox as asb
 import aerosandbox.numpy as np
 
+import neuralfoil
+
+from feather import constructions
 from feather import geometry as geo
+from feather import handling
 from feather import hardware as hw
 from feather import mass as mass_model
 from feather import propulsion
@@ -95,6 +99,7 @@ class Design:
     airplane: asb.Airplane
     mass_props: dict  # Of each part
     mass_props_TOGW: asb.MassProperties  # Of the whole airplane
+    air_sections: list | None = None  # The airfoil the air sees at each of the wing's stations (`air_sections`)
 
     @property
     def wing(self) -> asb.Wing:
@@ -105,15 +110,43 @@ class Design:
         return self.airplane.wings[1]
 
 
+def is_2026_construction(params: dict) -> bool:
+    """Whether the wing is built as one of `feather.constructions`' (A, A', H, B', B), not an earlier one."""
+    return params["wing_construction"] in constructions.CONSTRUCTIONS
+
+
+def wing_structure_of(params: dict) -> dict:
+    """The wing's structure: `constructions.wing_structure` for the constructions of 2026-12-27, else `structure.wing`."""
+    return constructions.wing_structure(params) if is_2026_construction(params) else structure.wing(params)
+
+
+def air_sections(params: dict, chords=None):
+    """
+    The airfoil the air sees at each of the wing's stations (or at `chords`): as built, an open bottom or films
+    sagging between ribs (`constructions.air_section`); None for the earlier constructions, whose air sees the
+    airfoil itself.
+    """
+    if not is_2026_construction(params):
+        return None
+    sv, cv = constructions.settings_of(params), constructions.variables_of(params)
+    airfoil = geo.make_wing_airfoil(params)
+    n = len(geo.wing_stations(params)) if chords is None else len(chords)
+    chords = geo.wing_chords(params) if chords is None else chords
+    return [constructions.air_section(airfoil, chords[i], sv, cv, params["spar_x_over_c"]) for i in range(n)]
+
+
 def make_design(params: dict, wing_structure: dict = None) -> Design:
-    """The design of `params`; `wing_structure`, if given, is `structure.wing(params)`."""
-    airplane = geo.make_airplane(params)
+    """The design of `params`; `wing_structure`, if given, is `wing_structure_of(params)`."""
+    sections = air_sections(params)
+    airplane = geo.make_airplane(params, wing_airfoils=sections)
+    wing_structure = wing_structure_of(params) if wing_structure is None else wing_structure
     mass_props = mass_model.make_mass_props(params, airplane, wing_structure)
     return Design(
         params=params,
         airplane=airplane,
         mass_props=mass_props,
         mass_props_TOGW=mass_model.total(mass_props),
+        air_sections=sections,
     )
 
 
@@ -127,30 +160,78 @@ def bend(wing_structure: dict, weight):
     return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load))
 
 
-def elastic_twist(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None):
+def section_aero(design: "Design", velocity, alpha, load_factor, model_size="medium", weight=None):
     """
-    The wing's twist at its stations [deg] at this airspeed [m/s], angle of attack [deg] and load factor:
-    its sections' pitching moment from NeuralFoil (at the angle of attack less the induced angle, at the
-    mean chord's Reynolds number), with their lift and weight (`structure.twist`), for an airplane of
-    `weight` [N] (default: the design's).
+    NeuralFoil's aerodynamics of the wing's section at this airspeed [m/s], angle of attack [deg] and load
+    factor, for an airplane of `weight` [N] (default: the design's): at the angle of attack less the induced
+    angle, at the mean chord's Reynolds number, of the section the air sees there (`air_sections`). Returns the
+    dynamic pressure [Pa] and NeuralFoil's dict, with its boundary layer.
     """
     wing_area = design.wing.area()
     aspect_ratio = design.wing.aspect_ratio()
     weight = design.mass_props_TOGW.mass * hw.g if weight is None else weight
     q = 0.5 * structure.RHO * velocity**2
     CL = load_factor * weight / (q * wing_area)
-    Cm = geo.make_wing_airfoil(design.params).get_aero_from_neuralfoil(
+    mac = design.wing.mean_aerodynamic_chord()
+    airfoil = geo.make_wing_airfoil(design.params)
+    if is_2026_construction(design.params):
+        airfoil = air_sections(design.params, [mac])[0]
+    aero = airfoil.get_aero_from_neuralfoil(
         alpha=alpha - 180 / np.pi * CL / (np.pi * aspect_ratio),
-        Re=asb.OperatingPoint(velocity=velocity).reynolds(design.wing.mean_aerodynamic_chord()),
+        Re=asb.OperatingPoint(velocity=velocity).reynolds(mac),
         model_size=model_size,
-    )["CM"]
-    return structure.twist(wing_structure, q, Cm, load_factor * weight, load_factor)
+    )
+    return q, aero
 
 
-def deformed_airplane(design: "Design", twist, deflection) -> asb.Airplane:
-    """`design`'s airplane, its wing twisted [deg] and bent [m] at its stations."""
+def aft_moment_coefficient(aero: dict, x_spar):
+    """
+    The moment about the spar, over q c^2, of the section's load aft of the spar, positive turning the trailing
+    edge up: the integral of (Cp_lower - Cp_upper) (x - x_spar) from the spar to the trailing edge, from
+    NeuralFoil's edge velocities (Cp = 1 - (u_e/V)^2) at its 32 stations along the chord.
+    """
+    x = np.array(neuralfoil.bl_x_points, dtype=float)
+    width = 1 / len(x)  # Evenly spaced, each the middle of its strip
+    total = 0
+    for i, xi in enumerate(x):
+        aft = 1 / (1 + np.exp(-(xi - x_spar) / 0.01))  # Behind the spar, smoothly (x_spar may be a variable)
+        load = aero[f"upper_bl_ue/vinf_{i}"] ** 2 - aero[f"lower_bl_ue/vinf_{i}"] ** 2
+        total = total + aft * load * (xi - x_spar) * width
+    return total
+
+
+def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None):
+    """
+    The wing's twist at its stations [deg, nose-up] at this airspeed [m/s], angle of attack [deg] and load
+    factor, and its aft section's turn [deg, trailing edge down] (None for the earlier constructions), for an
+    airplane of `weight` [N] (default: the design's). The twist: the sections' pitching moment
+    (`section_aero`), lift and weight about the spar (`structure.twist`). The aft section's turn: its compliance
+    times the moment of its load (`aft_moment_coefficient`), plus the covering's own pull
+    (`constructions.section`), as a flap at the spar that turns as far as the trailing edge deflects over the aft
+    length: 0.8 of the trailing edge's rotation, under a load that falls linearly to it (`geometry.make_wing`).
+    """
+    q, aero = section_aero(design, velocity, alpha, load_factor, model_size, weight)
+    weight = design.mass_props_TOGW.mass * hw.g if weight is None else weight
+    twist = structure.twist(wing_structure, q, aero["CM"], load_factor * weight, load_factor)
+    if not is_2026_construction(design.params):
+        return twist, None
+    sec = wing_structure["section"]
+    moment = q * wing_structure["chord"] ** 2 * aft_moment_coefficient(aero, design.params["spar_x_over_c"])
+    rotation = sec["covering_te_rotation"] + sec["aft_compliance"] * moment  # [rad, trailing edge up]
+    return twist, -180 / np.pi * 0.8 * rotation
+
+
+def elastic_twist(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None):
+    """The wing's twist at its stations [deg] (`flight_shape`)."""
+    return flight_shape(design, wing_structure, velocity, alpha, load_factor, model_size, weight)[0]
+
+
+def deformed_airplane(design: "Design", twist, deflection, camber=None) -> asb.Airplane:
+    """`design`'s airplane, its wing twisted [deg] and bent [m] at its stations, its aft section turned by `camber`
+    [deg, trailing edge down] (`flight_shape`)."""
     shaped = copy.copy(design.airplane)
-    shaped.wings = [geo.make_wing(design.params, twist=twist, deflection=deflection), *design.airplane.wings[1:]]
+    wing = geo.make_wing(design.params, twist=twist, deflection=deflection, airfoils=design.air_sections, camber=camber)
+    shaped.wings = [wing, *design.airplane.wings[1:]]
     return shaped
 
 
@@ -166,14 +247,21 @@ def save_params(params: dict, path: Path) -> None:
     )
 
 
-def parasite_drag_area(params: dict):
+def parasite_drag_area(params: dict, speed=None):
     """
     The drag area [m^2] that AeroBuildup leaves out: the propeller, stopped or folded, and the motor and
-    brick standing in the flow (see `feather.hardware`).
+    brick standing in the flow (see `feather.hardware`); and at `speed` [m/s], the faces of a built-up wing's
+    rib tails under an open bottom (`constructions.rib_drag_area`), in laminar skin friction.
     """
-    if params["folding_propeller"]:
-        return hw.folding_propeller_drag_area + hw.pod_excrescence_drag_area
-    return hw.propeller_drag_area + hw.pod_excrescence_drag_area
+    propeller = hw.folding_propeller_drag_area if params["folding_propeller"] else hw.propeller_drag_area
+    return propeller + hw.pod_excrescence_drag_area + rib_drag_area(params, speed)
+
+
+def rib_drag_area(params: dict, speed=None):
+    """The drag area [m^2] of the exposed rib tails at `speed` [m/s] (`constructions.rib_drag_area`); 0 if none."""
+    if speed is None or not is_2026_construction(params):
+        return 0.0
+    return constructions.rib_drag_area(params, speed)
 
 
 def load_params(path: Path) -> dict:
@@ -238,6 +326,8 @@ class Settings:
     # A floor on the horizontal tail volume, for a trade (0: none). Gusts in pitch are not modeled; sailplanes
     # fly about 0.35-0.45.
     horizontal_tail_volume_min: float = 0.0
+    # Stall progression and the margins to the stall (feather.handling), in straight flight and in the turn
+    stall_requirements: bool = True
     # NeuralFoil's analysis confidence: above 0.9 it very likely agrees with XFoil, at 0.8-0.9 "be careful"
     # (AeroSandbox's accuracy page). The minimum-sink point, on which the objective rests, must be above 0.9;
     # the other speeds and the turn above 0.8.
@@ -262,6 +352,19 @@ class Settings:
     airfoil_relative_thickness_min: float = 0.35  # Over 5-70% of the chord, as a fraction of the maximum
     airfoil_TE_thickness_min: float = 0.006  # Anywhere from 5% to 90% of the chord; AG13 has 0.0077 at 90%
     airfoil_LE_radius_min: float = 0.004  # AG13 has 0.0045
+
+    ### The wing's construction (feather.constructions, for the constructions of 2026-12-27). Peter's hands-on hours
+    # to build it, priced in sink rate [m/s per hour]: 0 leaves them out; a sweep over it traces each construction's
+    # sink against its hours.
+    hours_weight: float = 0.0
+    # The layers of cap stock: free (relaxed to a continuous number), or held at the start's (whole layers, rounded
+    # up after a relaxed solve)
+    free_cap_layers: bool = True
+    # The planform's smoothing across its breaks (geometry.wing_roughness), in sink rate [m/s]: per unit of the
+    # chords' roughness (squared second differences over the root chord) and per deg^2 of the twists'
+    chord_roughness_weight: float = 1e-2
+    twist_roughness_weight: float = 1e-5
+    wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
 
     ### A minor preference for ease of build: relative increases of the objective (the sink rate)
     ballast_penalty: float = 0.01  # Per gram of ballast
@@ -290,6 +393,9 @@ def _problem(
     p = dict(start)
     p["foam_density"] = settings.foam_density
     g = guess or {}
+    if is_2026_construction(p):  # Napkin sizes where the start has none
+        for key, value in constructions.initial_variables(len(geo.wing_stations(p))).items():
+            p.setdefault(key, value)
 
     def variable(name, lower_bound=None, upper_bound=None, **kwargs):
         p[name] = opti.variable(
@@ -315,6 +421,9 @@ def _problem(
         else:  # The start's planform, scaled
             p["wing_chords"] = opti.variable(init_guess=1.0) * np.array(start["wing_chords"], dtype=float)
         variable("spar_x_over_c", 0, 1)  # Between the leading and the trailing edge
+        if settings.free_planform:
+            p["wing_sweep"] = opti.variable(init_guess=start.get("wing_sweep", 0.0), lower_bound=settings.wing_sweep_bounds[0],
+                                            upper_bound=settings.wing_sweep_bounds[1])
         if settings.free_airfoil:
             variable("wing_airfoil_upper_weights", -0.25, 0.75)
             variable("wing_airfoil_lower_weights", -0.5, 0.5)
@@ -336,24 +445,41 @@ def _problem(
             p["vtail_areal_density"] = structure.vtail_panel(p, p["vtail_sheet_thickness"])["areal_density"]
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
-        # The spar's diameter at each station that it reaches (`structure.SPAR_END`); none beyond
         stations = geo.wing_stations(p)
-        n_spar = int(np.sum(stations <= structure.SPAR_END + 1e-9))
-        spar = opti.variable(
-            init_guess=np.maximum(np.array(start["spar_diameters"][:n_spar]), hw.spar_diameter_min),
-            lower_bound=hw.spar_diameter_min,
-            upper_bound=12e-3,
-        )
-        p["spar_diameters"] = np.concatenate([spar, np.zeros(len(stations) - n_spar)])
-        if p["wing_construction"] == "built_up":
-            variable("dtube_thickness", hw.dtube_thickness_min, 4e-3)
+        if is_2026_construction(p):
+            # The construction's continuous variables (`constructions.VARIABLES`); its stock is in its settings. The
+            # bounds on the spacings only keep the solver off nonsense: the films' sag, the rib tails' drag, the
+            # D-box's buckling and Peter's hours set them.
+            kind = constructions.settings_of(p).construction
+            if kind in ("A", "A'", "H"):
+                p["rib_spacing"] = opti.variable(init_guess=p["rib_spacing"], lower_bound=0.01, upper_bound=0.5, scale=0.05)
+                p["rib_cap_thickness"] = opti.variable(
+                    init_guess=np.fmax(p["rib_cap_thickness"], hw.rib_cap_thickness_min), lower_bound=hw.rib_cap_thickness_min,
+                    upper_bound=1e-3, scale=1e-4,
+                )
+            if kind in ("A", "A'"):
+                p["riblet_spacing"] = opti.variable(init_guess=p["riblet_spacing"], lower_bound=0.005, upper_bound=0.5, scale=0.02)
+            # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve)
+            if settings.free_cap_layers:
+                p["cap_layers"] = opti.variable(init_guess=np.array(p["cap_layers"], dtype=float), lower_bound=0, scale=1)
+        else:
+            # The spar's diameter at each station that it reaches (`structure.SPAR_END`); none beyond
+            n_spar = int(np.sum(stations <= structure.SPAR_END + 1e-9))
+            spar = opti.variable(
+                init_guess=np.maximum(np.array(start["spar_diameters"][:n_spar]), hw.spar_diameter_min),
+                lower_bound=hw.spar_diameter_min,
+                upper_bound=12e-3,
+            )
+            p["spar_diameters"] = np.concatenate([spar, np.zeros(len(stations) - n_spar)])
+            if p["wing_construction"] == "built_up":
+                variable("dtube_thickness", hw.dtube_thickness_min, 4e-3)
         variable("boom_scale", hw.boom_scale_min, 5)
         variable("x_nose", upper_bound=0)
         variable("x_tail", lower_bound=0.1)
         variable("ballast_mass", lower_bound=0)
         variable("ballast_x")
 
-    wing_structure = structure.wing(p)
+    wing_structure = wing_structure_of(p)
     design = make_design(p, wing_structure)
     mass_props = design.mass_props_TOGW
     analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
@@ -363,7 +489,8 @@ def _problem(
     wing_aspect_ratio = design.wing.aspect_ratio()
     weight = mass_props.mass * hw.g
 
-    drag_area = parasite_drag_area(p)
+    def drag_area(velocity):  # [m^2], beyond AeroBuildup's (`parasite_drag_area`)
+        return parasite_drag_area(p, velocity)
 
     ### The wing's shape in flight: bent by its 1 g load (the same in every condition), and twisted by
     # each condition's dynamic pressure, lift and pitching moment. Both are unknowns of their own, equal to
@@ -382,18 +509,21 @@ def _problem(
         np.reshape(g["envelope_twists"], (len(ratios), n_stations)) if "envelope_twists" in g else [None] * len(ratios)
     )
 
+    cambers = []  # The aft section's turn [deg] in each condition, in the order flown below (`flight_shape`)
+
     def flexed(velocity, alpha, load_factor, init_twist=None):
         """The airplane with its wing as it deforms at this airspeed, angle of attack [deg] and load
         factor, and the wing's twist at its stations [deg] (initial guess `init_twist`)."""
-        twist = lifted(
-            elastic_twist(design, wing_structure, velocity, alpha, load_factor, settings.model_size),
-            np.zeros(n_stations) if init_twist is None else np.ravel(init_twist),
-            1.0,
-        )
-        return deformed_airplane(design, twist, deflection), twist
+        twist, camber = flight_shape(design, wing_structure, velocity, alpha, load_factor, settings.model_size)
+        twist = lifted(twist, np.zeros(n_stations) if init_twist is None else np.ravel(init_twist), 1.0)
+        if camber is not None:
+            camber = lifted(camber, np.zeros(n_stations), 0.1)
+        cambers.append(camber)
+        return deformed_airplane(design, twist, deflection, camber), twist
 
     def lift_to_drag(trim):
-        return trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area)
+        velocity = trim.op_point.velocity
+        return trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity))
 
     def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, **kwargs):
         gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
@@ -412,7 +542,7 @@ def _problem(
             [
                 trim.op_point.alpha == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
-                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area,
+                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity),
             ]
         )
         return trim, gamma, twist
@@ -493,7 +623,8 @@ def _problem(
     climb_alpha = opti.variable(init_guess=g.get("climb_alpha", 1.0), lower_bound=-20, upper_bound=30)
     climb_airplane, climb_twist = flexed(climb_speed, climb_alpha, 1.0, g.get("climb_twist"))
     climb, climb_rate, power = propulsion.climb(
-        opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed
+        opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed,
+        extra_drag_area=rib_drag_area(p, climb_speed),
     )
     opti.subject_to(climb.op_point.alpha == climb_alpha)
     battery = hw.battery(p)
@@ -558,11 +689,12 @@ def _problem(
 
     ### Structure (feather.structure): strength at the ultimate load, and aeroelastic stability and
     # static stability up to the dive speed, with V_D from the lowest drag coefficient in the envelope
-    stresses = structure.ultimate_stresses(wing_structure, weight)
-    has_spar = np.flatnonzero(wing_structure["has_spar"]).tolist()
-    shares = np.flatnonzero(wing_structure["shares"][:-1]).tolist()  # Not at the tip, where the moment is zero
-    spar_room = wing_structure["depth"] - p["spar_diameters"] - 2 * wing_structure["cover"]
-    CD_min = envelope[-1].aero["CD"] + drag_area / wing_area
+    if not is_2026_construction(p):  # The tube spar and the shell or core that shares its moment
+        stresses = structure.ultimate_stresses(wing_structure, weight)
+        has_spar = np.flatnonzero(wing_structure["has_spar"]).tolist()
+        shares = np.flatnonzero(wing_structure["shares"][:-1]).tolist()  # Not at the tip, where the moment is zero
+        spar_room = wing_structure["depth"] - p["spar_diameters"] - 2 * wing_structure["cover"]
+    CD_min = envelope[-1].aero["CD"] + drag_area(speed * ratios[-1]) / wing_area
     dive_speed = structure.dive_speed(mass_props.mass, wing_area, CD_min)
     aeroelastic_q = 0.5 * structure.RHO * (structure.AEROELASTIC_MARGIN * dive_speed) ** 2
     tail_reversal_q = structure.tail_panel_reversal_dynamic_pressure(p, p["vtail_sheet_thickness"])
@@ -613,14 +745,74 @@ def _problem(
     ).run()["M_g"][0]
     boom_twist = np.degrees(structure.boom_torsional_compliance(p) * np.abs(rudder_moment))
 
+    ### Stall progression and the margins to the stall (feather.handling). NACA TN 713's criterion over the whole
+    # outer wing at the stall onset: in straight flight, at the slowest speed of the envelope, and on both halves in
+    # the design turn (its rates, sideslip and speed). And the flight below the stall onset: the slowest speed of the
+    # envelope in straight flight, and the turn with as much angle of attack to spare as that speed has over the
+    # design point, so that both fly 10% above their own stall speed.
+    eta = geo.wing_stations(p)
+    chords = geo.wing_chords(p)
+    built_in_twist = geo.wing_twists(p)
+    slow = int(np.argmin(ratios))
+    if settings.stall_requirements:
+        stall_airfoil = air_sections(p, [mac])[0] if is_2026_construction(p) else airfoil
+        wing_args = dict(
+            eta=eta, half_span=p["span"] / 2, chord=chords, dihedral=p["wing_dihedral"], airfoil=stall_airfoil,
+            x=geo.wing_leading_edge_x(p, chords, eta), xyz_ref=mass_props.xyz_cg, model_size=settings.model_size,
+        )
+        stall_straight = handling.stall_margins(
+            asb.OperatingPoint(velocity=speed * ratios[slow], alpha=envelope[slow].op_point.alpha),
+            twist=built_in_twist + envelope_twists[slow], **wing_args,
+        )
+        stall_turn = handling.stall_margins(
+            handling.steady_turn(turn_speed, turn.op_point.alpha, turn.op_point.beta, settings.turn_bank_angle, turn_gamma),
+            twist=built_in_twist + turn_twist, **wing_args,
+        )
+        stall_turn_criterion = np.softmin(*stall_turn["criterion_outboard"].values(), softness=0.005)
+
+    ### The wing's construction (feather.constructions): its members' strength and stability under their loads, and
+    # Peter's hands-on hours to build it
+    if is_2026_construction(p):
+        construction_settings, construction_variables = constructions.settings_of(p), constructions.variables_of(p)
+        mass_per_length, _ = structure.mass_per_length(wing_structure)
+        load_1g = structure.lift_per_length(wing_structure, weight) - hw.g * mass_per_length
+        moment_1g = structure.bending_moment(wing_structure, load_1g)
+        from_tip, _ = structure._cumulative_matrices(wing_structure["eta"])
+        shear_1g = wing_structure["half_span"] * np.dot(from_tip, load_1g)
+        # The aft section's load about the spar at the ultimate load, the worse of: the limit load factor at the stall
+        # (each station's lift, times the aft section's share of a section's moment at the stall onset, by NeuralFoil
+        # at the mean chord), and the dive speed's dynamic pressure on the aft load of the envelope's fastest speed
+        # (where the lift is low, the camber's aft load stays)
+        x_spar = p["spar_x_over_c"]
+        stall_alpha = stall_straight["alpha_stall"] if settings.stall_requirements else envelope[slow].op_point.alpha + 3
+        mac_air = air_sections(p, [mac])[0]
+        stall_aero = mac_air.get_aero_from_neuralfoil(
+            alpha=stall_alpha, Re=asb.OperatingPoint(velocity=speed * ratios[slow]).reynolds(mac), model_size=settings.model_size
+        )
+        aft_share_stall = aft_moment_coefficient(stall_aero, x_spar) / stall_aero["CL"]  # [m of moment per m of chord]
+        aft_stall = structure.N_LIMIT * structure.lift_per_length(wing_structure, weight) * chords * aft_share_stall
+        _, fast_aero = section_aero(design, speed * ratios[-1], envelope[-1].op_point.alpha, 1.0, settings.model_size)
+        aft_dive = 0.5 * structure.RHO * dive_speed**2 * chords**2 * aft_moment_coefficient(fast_aero, x_spar)
+        aft_ultimate = structure.FACTOR_OF_SAFETY * np.softmax(aft_stall, aft_dive, softness=2e-3)
+        construction_constraints = constructions.constraints(
+            wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
+            structure.N_ULTIMATE * shear_1g, aft_ultimate,
+        )
+        build = constructions.build(eta, chords, p["span"] / 2, airfoil, construction_settings, construction_variables, x_spar)
+        build_hours = build["hours"]
+    else:
+        build_hours = 0.0
+
     ### Objective: the sink rate, plus the preference for ease of build
     build_penalty = settings.ballast_penalty * p["ballast_mass"] / 1e-3
     if foam_wing:
         build_penalty = build_penalty + settings.tip_thickness_penalty * np.softmax(
             0, (settings.tip_thickness_preferred - tip_thickness) / 1e-3, softness=0.1
         ) ** 2
+    chord_roughness, twist_roughness = geo.wing_roughness(p)
+    smoothing = settings.chord_roughness_weight * chord_roughness + settings.twist_roughness_weight * twist_roughness
     if free:
-        opti.minimize(objective * (1 + build_penalty))
+        opti.minimize(objective * (1 + build_penalty) + settings.hours_weight * build_hours + smoothing)
     else:  # Analysis: the glides, the turn at its own best speed and the best climb, which share no unknowns
         opti.minimize(sink_rate + turn_sink_rate - 1e-3 * climb_rate)
 
@@ -642,14 +834,6 @@ def _problem(
             pod_clearance=p["x_nose"] + geo.pod_size(p)["length"] + geo.pod_clearance <= 0,
             ballast_ahead=p["ballast_x"] >= p["x_nose"],
             ballast_behind=p["ballast_x"] <= p["x_tail"],
-            spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,
-            wing_strength=stresses["shared"][shares] / wing_structure["strength"][shares] <= 1,
-            spar_fit=spar_room[has_spar] >= 0,
-            spar_stepped_down=p["spar_diameters"][has_spar[1:]] <= p["spar_diameters"][has_spar[:-1]],
-            # Nowhere thinner than the thinnest trailing edge that can be built: without it, a built-up
-            # wing's surfaces crossed (-2.8% of the chord at 70%), and NeuralFoil scored it all the same
-            airfoil_TE_thickness=airfoil.local_thickness(np.linspace(0.05, 0.9, 18)) >= settings.airfoil_TE_thickness_min,
-            airfoil_LE_radius=airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
             static_margin=static_margin >= settings.static_margin_min,
             static_margin_dive=static_margin_dive >= 0,
             spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,
@@ -678,6 +862,33 @@ def _problem(
             )
             <= settings.turn_deflection_max,
         )
+        if is_2026_construction(p):
+            # Each member of the construction under its loads (`constructions.constraints`), the caps' layers
+            # stepped down from the root, and the airfoil's surfaces apart everywhere, so that its ribs can be cut:
+            # every other limit on its shape comes from the structure it holds and the air it meets
+            requirements.update({f"wing_{name}": value >= 0 for name, value in construction_constraints.items()})
+            if settings.free_cap_layers:
+                requirements["cap_layers_stepped_down"] = p["cap_layers"][1:] <= p["cap_layers"][:-1]
+            requirements["airfoil_surfaces_apart"] = airfoil.local_thickness(np.linspace(0.01, 0.99, 99)) >= 0
+        else:
+            requirements.update(
+                    spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,
+                    wing_strength=stresses["shared"][shares] / wing_structure["strength"][shares] <= 1,
+                    spar_fit=spar_room[has_spar] >= 0,
+                    spar_stepped_down=p["spar_diameters"][has_spar[1:]] <= p["spar_diameters"][has_spar[:-1]],
+                    # Nowhere thinner than the thinnest trailing edge that can be built: without it, a built-up
+                    # wing's surfaces crossed (-2.8% of the chord at 70%), and NeuralFoil scored it all the same
+                    airfoil_TE_thickness=airfoil.local_thickness(np.linspace(0.05, 0.9, 18)) >= settings.airfoil_TE_thickness_min,
+                    airfoil_LE_radius=airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
+            )
+        if settings.stall_requirements:
+            requirements.update(
+                stall_progression=stall_straight["criterion_outboard"]["right"] >= 0,
+                stall_progression_turn=stall_turn_criterion >= 0,
+                stall_margin=stall_straight["alpha_stall"] >= envelope[slow].op_point.alpha,
+                stall_margin_turn=stall_turn["alpha_stall"] - turn.op_point.alpha
+                >= envelope[slow].op_point.alpha - design_point.op_point.alpha,
+            )
         if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
             requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
             vtail_aspect_ratio = geo.vtail_aspect_ratio(p) / geo.vtail_aspect_ratio_2023
@@ -688,6 +899,8 @@ def _problem(
             requirements["vtail_adapter_bearing"] = adapter["bearing"] <= 1
             requirements["vtail_adapter_cheeks"] = adapter["cheeks"] <= 1
         requirements["tail_roll"] = tail_roll <= 1
+        # The wing's torsional divergence, up to 1.2 V_D (CS 22.629; feather.structure)
+        requirements["wing_divergence"] = structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q) >= 0
         requirements["boom_twist"] = boom_twist <= settings.boom_twist_max
         if foam_wing:
             requirements.update(
@@ -766,6 +979,7 @@ def _problem(
         roll_time_constant=-1 / modes["roll_subsidence"]["eigenvalue_real"],
         confidence=design_point.aero["analysis_confidence"],
         dive_speed=dive_speed,
+        wing_divergence_margin=structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q),
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
         vtail_aspect_ratio=geo.vtail_aspect_ratio(p),
         **{f"vtail_adapter_{k}": v for k, v in structure.vtail_adapter_margins(p, 0.5 * structure.RHO * dive_speed**2).items()},
@@ -773,10 +987,29 @@ def _problem(
         pod_wetted_area=geo.pod_wetted_area(p),
         boom_twist=boom_twist,
         tail_roll_divergence_speed=structure.AEROELASTIC_MARGIN * dive_speed / np.fmax(tail_roll, 1e-6) ** 0.5,
-        spar_stresses=stresses["spar"],
-        wing_stresses=stresses["shared"],
-        wing_strength=wing_structure["strength"],
-        spar_room=spar_room,
+        **(
+            dict(**{f"wing_{k}": v for k, v in construction_constraints.items()}, aft_moment_ultimate=aft_ultimate)
+            if is_2026_construction(p)
+            else dict(spar_stresses=stresses["spar"], wing_stresses=stresses["shared"],
+                      wing_strength=wing_structure["strength"], spar_room=spar_room)
+        ),
+        **(
+            dict(
+                stall_alpha=stall_straight["alpha_stall"], stall_CL=stall_straight["CL_stall"], stall_eta=stall_straight["eta_stall"],
+                stall_margin_07=stall_straight["margin_07"]["right"], stall_criterion=stall_straight["criterion_outboard"]["right"],
+                turn_stall_alpha=stall_turn["alpha_stall"], turn_stall_eta=stall_turn["eta_stall"],
+                turn_stall_right=stall_turn["right_stall"], turn_stall_criterion=stall_turn_criterion,
+            )
+            if settings.stall_requirements
+            else {}
+        ),
+        build_hours=build_hours,
+        wing_sweep=p.get("wing_sweep", 0.0),
+        rib_drag_area=rib_drag_area(p, speed),
+        camber=cambers[0] if cambers[0] is not None else np.zeros(n_stations),
+        camber_fastest=cambers[len(ratios)] if cambers[0] is not None else np.zeros(n_stations),
+        chord_roughness=chord_roughness,
+        twist_roughness=twist_roughness,
         deflection=deflection,
         twist=design_twist,
         envelope_twists=np.concatenate([np.reshape(twist, (-1, 1)) for twist in envelope_twists]),

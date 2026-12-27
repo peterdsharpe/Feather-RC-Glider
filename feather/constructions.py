@@ -132,11 +132,14 @@ def profile(airfoil, x_spar=X_SPAR) -> dict:
     'Q' and second moment 'I0' of z about the chord line, 'Ax' of x), the surfaces at the spar, the highest
     point of the nose, and the thickness along the aft section at `_XI`.
     """
-    xn = np.cosspace(0, x_spar, _N_NOSE)
+    # The leading edge a constant 0, not 0 times a variable x_spar: the airfoil's class function goes as sqrt(x)
+    # there, and its derivative times 0 is NaN
+    xn = np.concatenate([np.array([0.0]), x_spar * onp.asarray(np.cosspace(0, 1, _N_NOSE), dtype=float)[1:]])
     xa = x_spar + (1 - x_spar) * _XI
-    xf = onp.concatenate([xn, xa[1:], [1.0]])
+    xf = np.concatenate([xn, xa[1:], np.array([1.0])])  # x_spar may be a variable: aerosandbox.numpy
+    n_full = _N_NOSE + len(_XI)
     zun, zln = airfoil.upper_coordinates(xn)[:, 1], airfoil.lower_coordinates(xn)[:, 1]
-    xa_full = onp.concatenate([xa, [1.0]])
+    xa_full = np.concatenate([xa, np.array([1.0])])
     zua, zla = airfoil.upper_coordinates(xa_full)[:, 1], airfoil.lower_coordinates(xa_full)[:, 1]
     zuf, zlf = airfoil.upper_coordinates(xf)[:, 1], airfoil.lower_coordinates(xf)[:, 1]
 
@@ -165,7 +168,7 @@ def profile(airfoil, x_spar=X_SPAR) -> dict:
         z_aft_top=_smooth_max([zua[i] for i in range(len(_XI))], 0.005),
         thickness_aft=thickness_aft,
         # Heights of the rib's outline (a cambered rib's bounding box on the sheet), whole and aft of the spar
-        z_range=_smooth_max([zuf[i] for i in range(len(xf))], 0.005) + _smooth_max([-zlf[i] for i in range(len(xf))], 0.005),
+        z_range=_smooth_max([zuf[i] for i in range(n_full)], 0.005) + _smooth_max([-zlf[i] for i in range(n_full)], 0.005),
         z_range_aft=_smooth_max([zua[i] for i in range(len(_XI))], 0.005) + _smooth_max([-zla[i] for i in range(len(_XI))], 0.005),
         z_mid_aft=[(zua[i] + zla[i]) / 2 for i in range(len(_XI))],
         aft_length=1 - x_spar,
@@ -417,7 +420,11 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     # Caps' stability on the web: a beam on an elastic foundation (Hetenyi), P_cr = 2 sqrt(k EI), the
     # foundation the vertical-grain web, k = E_L t_w / (h_w / 2), against the stack's force at the ultimate load.
     # Sideways the D-box sheet or the skin holds the cap.
-    k = E_b * sv.web_sheet / (sec["h_web"] / 2)
+    # The web between the stacks: it must have room (`caps_fit`); where an iterate gives it none, the formulas below
+    # see a sliver of it, so that they stay finite
+    h_web = np.fmax(sec["h_web"], 1e-5)
+    out["caps_fit"] = sec["h_web"] / (prof["depth"] * c)
+    k = E_b * sv.web_sheet / (h_web / 2)
     EI_stack = E_c * sec["cap"]["width"] * sec["stack"] ** 3 / 12
     P_cap = sigma_cap * sec["A_cap"]
     out["cap_buckling_on_web"] = 1 - P_cap / (2 * (k * EI_stack) ** 0.5)
@@ -425,7 +432,7 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     # Web: shear strength along the grain, and the shear buckling of a long, specially orthotropic strip
     # (Seydel; Lekhnitskii): N_cr = 4 (D_v^3 D_s)^(1/4) (8.125 + 5.045 / theta) / h^2, theta = sqrt(D_v D_s) / D_3
     # >= 1, D_v = E_L t^3 / 12 across the strip (the grain), D_s = E_T t^3 / 12 along it, D_3 = 2 G t^3 / 12.
-    t_w, h_w = sv.web_sheet, sec["h_web"]
+    t_w, h_w = sv.web_sheet, h_web
     tau = shear_ultimate / (t_w * h_w)
     out["web_shear_strength"] = 1 - tau / hw.balsa_shear_strength
     E_T = hw.balsa_transverse_ratio * E_b
@@ -777,3 +784,60 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
         total += mats
     out["total"] = total
     return out
+
+
+##### The wing, for feather.design and feather.mass
+
+
+VARIABLES = ("rib_spacing", "riblet_spacing", "cap_layers", "rib_cap_thickness")
+
+
+def settings_of(params: dict) -> Settings:
+    """The construction's discrete choices: params["wing_construction"], and params["construction_settings"]."""
+    return Settings(construction=params["wing_construction"], **(params.get("construction_settings") or {}))
+
+
+def variables_of(params: dict) -> dict:
+    """The construction's continuous design variables, from params."""
+    return {k: params[k] for k in VARIABLES}
+
+
+def wing_structure(params: dict) -> dict:
+    """
+    The right half of the wing at its stations (`geometry.wing_stations`), built as params["wing_construction"]
+    says: the dict that `feather.structure`'s loads and deformation take (as `structure.wing` returns it), its
+    parts named "wing_..." for `feather.mass`, with the construction's `section` under 'section' and its
+    `Settings` under 'settings'.
+    """
+    sv = settings_of(params)
+    eta = geo.wing_stations(params)
+    chord = geo.wing_chords(params)
+    sec = section(geo.make_wing_airfoil(params), chord, sv, variables_of(params), params["spar_x_over_c"])
+    half_span = params["span"] / 2
+    return dict(
+        eta=eta,
+        y=eta * half_span,
+        half_span=half_span,
+        chord=chord,
+        EI=sec["EI"],
+        GJ=sec["GJ"],
+        parts={f"wing_{name}": part for name, part in sec["parts"].items()},
+        spar_x_over_c=params["spar_x_over_c"],
+        section=sec,
+        settings=sv,
+    )
+
+
+def rib_drag_area(params: dict, speed):
+    """
+    The drag area [m^2] of the rib tails' exposed faces under an open bottom (A, H; zero otherwise), both halves,
+    at `speed` [m/s]: `rib_drag_coefficient` on each station's chord, along the span.
+    """
+    sv = settings_of(params)
+    if sv.construction not in ("A", "H"):
+        return 0.0
+    eta = geo.wing_stations(params)
+    chord = geo.wing_chords(params)
+    cd = rib_drag_coefficient(geo.make_wing_airfoil(params), chord, speed, sv, variables_of(params), params["spar_x_over_c"])
+    return _span_integral(cd * chord, eta, params["span"] / 2)  # Both halves
+
