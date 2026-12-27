@@ -41,6 +41,10 @@ import aerosandbox.tools.units as u
 g = 9.81  # m/s^2
 
 ##### Propulsion and avionics: the Buzzard 4gram 1S PRO-BRICK combo
+# The receiver and idle servos draw this all the time [A]: an estimate, not measured. Micro receivers draw
+# 20-30 mA at 5 V (FrSky XM, XM+), about 40 mA from the cell through the brick's 5 V boost converter; idle
+# servos a few mA each.
+avionics_current = 0.05
 
 motor_mass = 4.49e-3  # Happymodel EX1103 6000 kV, with its three-phase wires [2023]
 motor_bolts_mass = 4 * 0.075e-3  # [2023]
@@ -109,7 +113,24 @@ linkages_mass = 1.0e-3  # Spectra-line pull-pull linkages, guides and horns
 # the motor mount) for the 2023 design, plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.0e-3
 vtail_mount_mass = 0.52e-3  # Printed LW-PLA sleeve at the end of the boom, from feather/cad (2026-12-26)
-glue_fraction = 0.08  # Glue and adapters, as a fraction of the mass of everything else
+
+##### Expected growth: what the parts above leave out, as a builder can expect it (contingency for the
+# unexpected is not in it). Estimates, by the joints each way of building has:
+# - Glue, as a fraction of the wing's parts. The built-up wing has about six joints a rib (spar, leading and
+#   trailing edges, the D-tube's two edges, the web) at about 10 mg of CA each, and the sheet's seams: about
+#   8%. (Drela's Bubble Dancer tip panel, of three times the chord, carries 4% of glue on its weight sheet
+#   [BD]; smaller ribs mean more joints per gram.) A hot-wire core has its spar glued into a slot along its
+#   1.5 m, and its trailing-edge strip: about 5%, some 2 g (its tissue's finish is in
+#   `tissue_areal_density`). A cast wing has its spar cast in: 1%.
+wing_glue_fraction = dict(built_up=0.08, foam_core=0.05, xps_core=0.05, cast_foam=0.01)
+# - The wing's center joint and tips: a dihedral brace of thin plywood and doubled root ribs, and balsa tip
+#   blocks (Bubble Dancer: 1 g of tip on its 27 g panel [BD]); or a foam core's spar joiner and glass tape
+#   over its joint (some 0.5 g of tape and as much resin), the tips sanded from the core:
+wing_joint_mass = dict(built_up=1.0e-3, foam_core=1.0e-3, xps_core=1.0e-3, cast_foam=1.0e-3)
+# - The small parts of the pod and tail not in their masses above: the battery's strap, a hatch, the
+#   antenna's routing, the linkages' exits, and the glue of the boom into the pod and of the tail into its
+#   mount:
+airframe_extras_mass = 1.1e-3
 
 ##### Materials
 

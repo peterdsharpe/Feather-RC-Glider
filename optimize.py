@@ -50,6 +50,7 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         f"{option_name(start)}_climb_{settings.climb_rate_min:g}"
         + ("" if settings.free_span else f"_span_{settings.span:g}m")
         + ("" if settings.vtail_aspect_ratio_bounds == d.Settings().vtail_aspect_ratio_bounds else f"_vtail_AR_{settings.vtail_aspect_ratio_bounds[1]:g}x")
+        + ("" if tuple(settings.objective_speed_ratios) == (1.0,) else "_band")
     )
     design, performance = d.optimize(settings, start=start, guess=guess)
     print(
@@ -57,9 +58,11 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         f"({'converged' if performance['converged'] else 'NOT CONVERGED'}): sink rate {performance['sink_rate']:.4f} m/s",
         flush=True,
     )
-    try:
+    try:  # (Only a point design flies its design point at its minimum sink, which the check compares.)
+        if tuple(settings.objective_speed_ratios) != (1.0,):
+            raise RuntimeError
         _, check = d.analyze(design.params, settings, init_speeds=(0.8 * performance["speed"], 1.25 * performance["speed"]))
-    except RuntimeError:  # Neither start trimmed: no sign of another minimum
+    except RuntimeError:  # Neither start trimmed, or no point design: no sign of another minimum
         check = performance
     if check["sink_rate"] < 0.995 * performance["sink_rate"]:
         print(

@@ -43,7 +43,7 @@ def mass_budget(params: dict, path: Path) -> None:
         "vtail_mount": "V-tail mount",
         "brick": "Receiver, ESC, servos",
         "pod": "Pod mounts, wires",
-        "glue": "Glue and adapters",
+        "glue": "Glue, joints and small parts",
     }
     fig, ax = plt.subplots(figsize=(12, 5), subplot_kw=dict(aspect="equal"), dpi=300)
     p.pie(

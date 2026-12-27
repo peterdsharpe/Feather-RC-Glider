@@ -36,11 +36,12 @@ fit = asb.FittedModel(
 
 
 def feather_wing_mass(params: dict) -> float:
-    """The mass of the wing of a Feather design: foam core and spar, with its share of the glue [kg]."""
+    """The mass of the wing of a Feather design: its parts, with their expected growth (glue, joint and
+    tips) [kg]."""
     mass_props = d.make_design(params).mass_props
-    return (mass_props["wing_core"].mass + mass_props["wing_spar"].mass) * (
-        1 + hw.glue_fraction
-    )
+    construction = params["wing_construction"]
+    parts = sum(v.mass for k, v in mass_props.items() if k.startswith("wing_"))
+    return parts * (1 + hw.wing_glue_fraction[construction]) + hw.wing_joint_mass[construction]
 
 
 if __name__ == "__main__":

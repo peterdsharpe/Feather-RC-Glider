@@ -53,7 +53,8 @@ def point(mass, x, z=geo.boom_z) -> asb.MassProperties:
 
 def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict = None) -> dict:
     """
-    Returns a dictionary of the mass properties of each part, with "glue" last. Add them up for the
+    Returns a dictionary of the mass properties of each part, with "glue" (the expected growth:
+    `hardware`'s glue, joints and small parts that the parts leave out) last. Add them up for the
     whole airplane (see `total`). `wing_structure`, if given, is `structure.wing(params)`.
     """
     _, vtail = airplane.wings
@@ -105,8 +106,14 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
 
     mass_props["ballast"] = point(params["ballast_mass"], params["ballast_x"])
 
-    ### Glue and adapters, in proportion to everything else
-    mass_props["glue"] = total(mass_props) * hw.glue_fraction
+    ### The expected growth: the wing's glue, joint and tips, and the small parts of the pod and tail
+    construction = params["wing_construction"]
+    wing = total({k: v for k, v in mass_props.items() if k.startswith("wing_")})
+    mass_props["glue"] = (
+        wing * hw.wing_glue_fraction[construction]
+        + point(hw.wing_joint_mass[construction], params["wing_root_chord"] / 2, z=geo.boom_z + boom_front)
+        + point(hw.airframe_extras_mass, (x_nose + params["wing_root_chord"]) / 2)
+    )
     return mass_props
 
 

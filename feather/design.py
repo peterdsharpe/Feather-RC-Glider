@@ -188,6 +188,13 @@ class Settings:
     foam_density: float = hw.foam_density
     model_size: str = "medium"  # Of NeuralFoil; AeroSandbox recommends "medium" below Re = 200k
 
+    ### The objective: the sink rate at the design point alone, or a weighted mean of the sink rates at speeds
+    # around it, so that the glide is good over a range of trim rather than at one point. (Drela, "Pros and
+    # Cons of Airfoil Optimization", 1998: at low Reynolds numbers a point optimum has a cusped polar, its
+    # airfoil tuned to the laminar bubble at one lift coefficient.)
+    objective_speed_ratios: tuple = (1.0,)  # Over the design point's speed
+    objective_weights: tuple = (1.0,)
+
     ### What makes it an airplane
     LD_min: float = 6.0  # At every speed in the envelope and in the turn
     speed_ratios: tuple = (0.9, 1.4, 2.0)  # Off-design speeds, over the minimum-sink speed
@@ -213,6 +220,9 @@ class Settings:
     design_confidence_min: float = 0.9
     # At full throttle, at the best speed: CS 22.65 asks a powered sailplane to climb 360 m in 4 minutes
     climb_rate_min: float = 1.5  # [m/s]
+    # The height that one charge climbs in still air: each climb at full throttle, followed by a glide at
+    # minimum sink, the avionics on throughout. 200 m is four climbs to 50 m, about 20 minutes in still air.
+    total_ascent_min: float = 200.0  # [m]
 
 
     ### What makes it buildable
@@ -389,6 +399,31 @@ def _problem(
         envelope_gammas.append(envelope_gamma)
         envelope_twists.append(envelope_twist)
 
+    ### The objective's further speeds, those not already trimmed above
+    extra_ratios = [r for r in settings.objective_speed_ratios if r != 1.0 and r not in settings.speed_ratios]
+    polar, polar_gammas, polar_twists = [], [], []
+    for k, ratio in enumerate(extra_ratios):
+        trim, polar_gamma, polar_twist = glide(
+            speed * ratio,
+            np.ravel(g.get("polar_gammas", -4 * np.ones(len(extra_ratios))))[k] if len(extra_ratios) else -4.0,
+            np.ravel(g.get("polar_alphas", 3 / np.array(extra_ratios) ** 2))[k] if len(extra_ratios) else 3.0,
+            init_twist=np.reshape(g["polar_twists"], (len(extra_ratios), n_stations))[k] if "polar_twists" in g else None,
+            controls=["Elevator"],
+        )
+        polar.append(trim)
+        polar_gammas.append(polar_gamma)
+        polar_twists.append(polar_twist)
+
+    def sink_at(ratio):
+        if ratio == 1.0:
+            return sink_rate
+        if ratio in settings.speed_ratios:
+            return -speed * ratio * np.sind(envelope_gammas[list(settings.speed_ratios).index(ratio)])
+        return -speed * ratio * np.sind(polar_gammas[extra_ratios.index(ratio)])
+
+    weights = np.array(settings.objective_weights, dtype=float) / np.sum(settings.objective_weights)
+    objective_sink_rate = sum(w * sink_at(r) for r, w in zip(settings.objective_speed_ratios, weights))
+
     ### A thermalling turn, at the lift coefficient of minimum sink
     load_factor = 1 / np.cosd(settings.turn_bank_angle)
     turn, turn_gamma, turn_twist = glide(
@@ -410,6 +445,8 @@ def _problem(
         opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed
     )
     opti.subject_to(climb.op_point.alpha == climb_alpha)
+    usable_charge = hw.battery_capacity * hw.battery_usable_fraction
+    climb_drain = power["battery_current"] + hw.avionics_current  # Of the battery, in the climb [A]
 
     for expression, key in [
         (design_point.op_point.alpha, "alpha"),
@@ -526,11 +563,11 @@ def _problem(
             0, (settings.tip_thickness_preferred - tip_thickness) / 1e-3, softness=0.1
         ) ** 2
     if free:
-        opti.minimize(sink_rate * (1 + build_penalty))
+        opti.minimize(objective_sink_rate * (1 + build_penalty))
     else:  # Analysis: the glides, and the best climb, which shares no unknowns with them
         opti.minimize(sink_rate - 1e-3 * climb_rate)
 
-    trims = [design_point, *envelope, turn]
+    trims = [design_point, *envelope, turn, *polar]
     # The requirements, by name, so that their Lagrange multipliers can be reported: each is the rate at
     # which the objective would fall if the requirement were relaxed by one unit of its own measure.
     # In analysis too, the minimum sink is sought where NeuralFoil trusts itself, as in the optimization.
@@ -562,6 +599,8 @@ def _problem(
             turn_sideslip=np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
             climb_rate=climb_rate >= settings.climb_rate_min,
             climb_current=power["battery_current"] <= hw.esc_current_max,
+            total_ascent=usable_charge * climb_rate * sink_rate
+            >= settings.total_ascent_min * (climb_drain * sink_rate + hw.avionics_current * climb_rate),
             LD=np.array([lift_to_drag(trim) for trim in trims]) >= settings.LD_min,
             confidence=np.array([trim.aero["analysis_confidence"] for trim in trims]) >= settings.confidence_min,
             trim_deflection=np.abs(np.array([t.deflections["Elevator"] for t in [design_point, *envelope]]))
@@ -610,6 +649,13 @@ def _problem(
         envelope_alphas=np.array([trim.op_point.alpha for trim in envelope]),
         envelope_elevators=np.array([trim.deflections["Elevator"] for trim in envelope]),
         envelope_confidence=np.array([trim.aero["analysis_confidence"] for trim in envelope]),
+        objective_sink_rate=objective_sink_rate,
+        polar_speeds=speed * np.array(extra_ratios) if extra_ratios else np.zeros(0),
+        polar_sink_rates=np.array([-speed * r * np.sind(gm) for r, gm in zip(extra_ratios, polar_gammas)]) if extra_ratios else np.zeros(0),
+        polar_gammas=np.array(polar_gammas) if extra_ratios else np.zeros(0),
+        polar_alphas=np.array([t.op_point.alpha for t in polar]) if extra_ratios else np.zeros(0),
+        polar_elevators=np.array([t.deflections["Elevator"] for t in polar]) if extra_ratios else np.zeros(0),
+        polar_twists=np.concatenate(polar_twists) if extra_ratios else np.zeros(0),
         turn_sink_rate=turn_sink_rate,
         turn_radius=(speed**2 * load_factor) / (hw.g * np.tand(settings.turn_bank_angle)),
         turn_LD=lift_to_drag(turn),
@@ -623,6 +669,7 @@ def _problem(
         climb_alpha=climb.op_point.alpha,
         climb_elevator=climb.deflections["Elevator"],
         climb_current=power["battery_current"],
+        total_ascent=usable_charge / (climb_drain / climb_rate + hw.avionics_current / sink_rate),
         climb_rpm=power["rpm"],
         static_margin=static_margin,
         static_margin_local=static_margin_local,

@@ -228,14 +228,16 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
 
 def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
     """
-    The stall of the trimmed airplane in a straight glide: the first maximum of the trimmed lift
-    coefficient over the angle of attack, and the airspeed there [m/s].
+    The stall of the trimmed airplane in a straight glide: the maximum of the trimmed lift coefficient
+    over the angle of attack before the lift first falls 5% below its running maximum, and the airspeed
+    there [m/s]. At these Reynolds numbers the trimmed lift can flatten, or dip by a few percent, where
+    the laminar bubble moves (on Feather's EPS option, near 1 degree); a pilot flies through such a dip.
 
     At each angle of attack in `alphas` [deg], the elevator is found for zero pitching moment about
     the CG (by the secant method: the moment is nearly linear in the deflection), then the speed at
     which that lift carries the weight. The Reynolds number depends on that speed, so this is done
-    twice. Beyond the first maximum NeuralFoil's lift can rise again in deep stall; that branch is
-    ignored, since a pilot cannot fly there.
+    twice. Beyond the stall NeuralFoil's lift can rise again in deep stall; that branch is ignored,
+    since a pilot cannot fly there.
 
     Returns a dict: speed [m/s], CL, alpha [deg], elevator [deg].
     """
@@ -266,8 +268,9 @@ def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
         gamma = np.arctan2(CD, CL)
         speeds = np.sqrt(2 * weight * np.cos(gamma) / (rho * s_ref * np.maximum(CL, 1e-3)))
 
-    falling = np.diff(CL) < 0
-    i = int(np.argmax(falling)) if np.any(falling) else len(CL) - 1
+    running_max = np.fmax.accumulate(np.where(np.isnan(CL), -np.inf, CL))
+    past = np.flatnonzero(CL < 0.95 * running_max)
+    i = int(np.nanargmax(CL[: past[0] if len(past) else len(CL)]))
     return dict(speed=float(speeds[i]), CL=float(CL[i]), alpha=float(alphas[i]), elevator=float(d1[i]))
 
 
@@ -457,6 +460,9 @@ def in_thermal(circle: dict, thermal: dict) -> dict:
     banks = result["bank_angle"]
     ok = np.isfinite(result["climb_rate"])  # Banked glides that could not be trimmed are NaN
     banks, climbs = banks[ok], result["climb_rate"][ok]
+    if len(banks) < 3:  # Too few trimmed to refine: the best of them, if any
+        best = {k: float(v[ok][np.argmax(climbs)]) if len(banks) else np.nan for k, v in result.items()}
+        return dict(**result, best=best, thermal=thermal)
     i = int(np.clip(np.argmax(climbs), 1, len(banks) - 2))
     a, b, _ = np.polyfit(banks[i - 1 : i + 2], climbs[i - 1 : i + 2], 2)
     best_bank = float(np.clip(-b / (2 * a), banks[i - 1], banks[i + 1])) if a < 0 else float(banks[i])

@@ -44,9 +44,7 @@ from feather import hardware as hw
 rho = 1.225  # Sea-level standard air [kg/m^3]
 propeller_data_rpm = 9047  # Of the UIUC data [UIUC]
 propeller_reynolds_exponent = 0.1  # CT ~ rpm^0.1 below the data's rpm: an estimate (see above)
-# Receiver and idle servos [A]: an estimate, not measured. Micro receivers draw 20-30 mA at 5 V (FrSky XM,
-# XM+), about 40 mA from the cell through the brick's 5 V boost converter; idle servos a few mA each.
-avionics_current = 0.05
+avionics_current = hw.avionics_current
 launch_heights = (30.0, 60.0, 100.0)  # [m]
 
 ROOT = Path(__file__).resolve().parents[2]
