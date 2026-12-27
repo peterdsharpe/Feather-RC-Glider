@@ -65,6 +65,14 @@ ITERATIONS = 8  # Passes of the lifting line that bring each section's lift law 
 RELAXATION = 0.3  # Of each pass's new angles of attack: with more, sections at the laminar bubble's jump in c_l flip
 SIDES = ("right", "left")
 SOFTNESS_ALPHA = 0.1  # Of the smooth minimum over the span of the angle-of-attack margin to stall [deg]
+# The linear method (Anderson, NACA R-572, on which TN 713 rests; `stall_margins`' default): each section's lift
+# law is NeuralFoil's c_l secant between these angles of attack [deg], where it is attached; a slope floor far
+# below any real section's (2 pi per radian is 0.11 per degree), and one on the strips' lift per degree, keep it
+# finite on the optimizer's wildest iterates. The secant method's passes divided by slopes that ran to zero there
+# (round 12, 2026-12-27: stall onsets of -16,000 deg).
+LINEAR_ALPHAS = (0.0, 4.0)
+LINEAR_SLOPE_FLOOR = 0.03  # [1/deg]
+CL_PER_ALPHA_FLOOR = 0.01  # [1/deg]
 
 
 def _sigmoid(x):
@@ -291,6 +299,16 @@ def section_cl_max(airfoil: asb.Airfoil, Re, model_size: str = "medium") -> dict
     )
 
 
+def _linear_law(airfoil, Re, model_size: str) -> dict:
+    """Each section's lift law at its Reynolds number `Re` (an array): NeuralFoil's c_l secant over `LINEAR_ALPHAS`,
+    its slope [1/deg] floored smoothly at `LINEAR_SLOPE_FLOOR`, and its zero-lift angle [deg]."""
+    n = _length(Re)
+    a, b = LINEAR_ALPHAS
+    cl = airfoil.get_aero_from_neuralfoil(alpha=onp.repeat([a, b], n), Re=np.concatenate([Re, Re]), model_size=model_size)["CL"]
+    slope = np.softmax((cl[n:] - cl[:n]) / (b - a), LINEAR_SLOPE_FLOOR, softness=0.005)
+    return dict(lift_slope=slope, zero_lift_alpha=a - cl[:n] / slope)
+
+
 def _secant_to_stall(airfoil, Re, sections: dict, alpha, model_size: str) -> dict:
     """
     The lift law of each section through its c_l at angle of attack `alpha` [deg] and its maximum: the
@@ -305,12 +323,16 @@ def _secant_to_stall(airfoil, Re, sections: dict, alpha, model_size: str) -> dic
 
 
 def _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref, strips_per_panel, model_size,
-           at_stall: bool, iterations: int) -> dict:
+           at_stall: bool, iterations: int, method: str = "linear") -> dict:
     """
     The lifting line with NeuralFoil's sections, at `op_point.alpha` or, if `at_stall`, at the stall
-    onset: the section lift laws are secants (`_secant_to_stall`) through each section's angle of attack
-    in the previous solution, `iterations` times, starting from the secants just below the maximum.
+    onset. `method` "linear": the section lift laws are NeuralFoil's attached secants (`_linear_law`), one solve
+    (Anderson's method, NACA R-572). "secant": they are secants (`_secant_to_stall`) through each section's angle
+    of attack in the previous solution, `iterations` times, starting from the secants just below the maximum: closer
+    to NeuralFoil's c_l near the maximum, for analysis, but not robust inside an optimization.
     """
+    if method not in ("linear", "secant"):
+        raise ValueError(f"Unknown method {method!r}")
     eta = onp.asarray(eta, dtype=float)
     N = len(eta)
     x = _at_stations(x, N)
@@ -319,6 +341,8 @@ def _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref
     Re = np.concatenate([stations[s]["speed"] * chord / nu for s in SIDES])
     sections = section_cl_max(airfoil, Re, model_size)
     law = sections
+    if method == "linear":
+        law, iterations = _linear_law(airfoil, Re, model_size), 0
     alpha_stations = sections["alpha_cl_max"] - LIFT_SECANT  # Where the first lift laws start
     halves = (slice(0, N), slice(N, 2 * N))
     centers = strips(eta, strips_per_panel)["centers"]
@@ -339,7 +363,7 @@ def _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref
         if at_stall:
             # The angle of attack each strip has left to its maximum lift; the stall starts at the least
             # of them. A smooth minimum, never below the least.
-            to_stall = (cl_max - cl) / cl_per_alpha
+            to_stall = (cl_max - cl) / np.softmax(cl_per_alpha, CL_PER_ALPHA_FLOOR, softness=0.002)
             weights = np.exp(-(to_stall - np.min(to_stall)) / SOFTNESS_ALPHA)
             weights = weights / np.sum(weights)
             delta = np.sum(weights * to_stall)
@@ -370,6 +394,7 @@ def section_cl(
     strips_per_panel: int = 2,
     model_size: str = "medium",
     iterations: int = ITERATIONS,
+    method: str = "linear",
 ) -> dict:
     """
     The section lift coefficients along both halves of the wing (see `lifting_line` for the arguments)
@@ -379,7 +404,7 @@ def section_cl(
     `cl`, `cl_max`, `margin` (c_l,max - c_l) and `Re`, at the strip centers.
     """
     sol = _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref, strips_per_panel,
-                 model_size, at_stall=False, iterations=iterations)
+                 model_size, at_stall=False, iterations=iterations, method=method)
     n = sol["n"]
     out = dict(eta=sol["ll"]["eta"])
     for k, s in enumerate(SIDES):
@@ -402,6 +427,7 @@ def stall_margins(
     strips_per_panel: int = 2,
     model_size: str = "medium",
     iterations: int = ITERATIONS,
+    method: str = "linear",
 ) -> dict:
     """
     NACA TN 713's stall criterion for the wing (see `lifting_line` for the wing's arguments), in the
@@ -433,7 +459,7 @@ def stall_margins(
     `cl_max` and `Re` at the strip centers.
     """
     sol = _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref, strips_per_panel,
-                 model_size, at_stall=True, iterations=iterations)
+                 model_size, at_stall=True, iterations=iterations, method=method)
     ll, n, weights = sol["ll"], sol["n"], sol["weights"]
     eta_stall = np.sum(weights * onp.concatenate([ll["eta"], ll["eta"]]))
     required = TN713_MARGIN * np.softmax(1.0, eta_stall / TN713_ETA, softness=0.02)

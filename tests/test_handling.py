@@ -114,7 +114,7 @@ def test_section_cl_against_liftingline(wing, case, rms):
     the inner wing's sections at eta 0.55-0.8 sit at the laminar bubble's jump in c_l, where the nonlinear
     problem has more than one solution, so only the outer wing is compared there."""
     op, twist = wing[case]
-    sc = h.section_cl(*args(wing, case), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    sc = h.section_cl(*args(wing, case), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"], method="secant")
     w = geo.make_wing(wing["p"], twist=twist)
     plane = asb.Airplane(wings=[w], s_ref=w.area(), xyz_ref=wing["cg"])
     ll = asb.LiftingLine(plane, op, model_size="medium", spanwise_resolution=4, xyz_ref=wing["cg"])
@@ -131,14 +131,14 @@ def test_tn713_on_design_2026(wing):
     """design_2026 fails TN 713: in straight flight the stall starts near eta 0.9 (AeroSandbox's nonlinear
     LiftingLine, swept in alpha with these c_l,max, has it at eta 0.74-0.87 near alpha 7.5 deg), and in
     the design turn on the inner (right) wing near eta 0.7 (LiftingLine: eta 0.7 near alpha 3.5 deg)."""
-    straight = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    straight = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"], method="secant")
     assert 0.8 < straight["eta_stall"] < 0.95
     assert 5.5 < straight["alpha_stall"] < 8
     assert straight["margin_07"]["right"] == pytest.approx(straight["margin_07"]["left"])
     assert straight["required_07"] == pytest.approx(0.1 * straight["eta_stall"] / 0.7, abs=0.003)
     assert straight["criterion"]["right"] < 0
     assert straight["margin_outboard"]["right"] < 0.02  # The stall starts outboard of 0.7 b/2
-    turn = h.stall_margins(*args(wing, "turn"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    turn = h.stall_margins(*args(wing, "turn"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"], method="secant")
     assert turn["right_stall"] > 0.95
     assert 0.6 < turn["eta_stall"] < 0.75
     assert turn["alpha_stall"] < straight["alpha_stall"]
@@ -164,3 +164,23 @@ def test_casadi(wing):
         assert float(opti.debug.value(sym[key]["right"], opti.initial())) == pytest.approx(float(num[key]["right"]), abs=1e-6)
     gradient = opti.debug.value(cas.gradient(sym["criterion"]["right"], cas.vertcat(*cas.symvar(sym["criterion"]["right"]))), opti.initial())
     assert onp.all(onp.isfinite(gradient))
+
+
+def test_linear_method_agrees_and_stays_finite(wing):
+    """The linear method (the optimizer's) on design_2026: the stall starts outboard as with the secant method,
+    within a degree of its onset; and on wild planforms (chords scaled 0.2-3 times, 10 deg of wash-in or washout,
+    0-30 deg of dihedral), where the secant method's passes ran away, every output stays finite and in range."""
+    straight = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    secant = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"], method="secant")
+    assert straight["eta_stall"] > 0.7 and abs(straight["alpha_stall"] - secant["alpha_stall"]) < 1.0
+    op, twist = wing["straight"]
+    rng = onp.random.default_rng(0)
+    for _ in range(6):
+        scale = onp.exp(rng.uniform(onp.log(0.2), onp.log(3.0), len(wing["chord"])))
+        twists = twist + onp.linspace(0, rng.uniform(-10, 10), len(wing["chord"]))
+        chord = wing["chord"] * scale
+        r = h.stall_margins(op, wing["eta"], wing["half_span"], chord, twists, rng.uniform(0, 30), wing["airfoil"],
+                            x=wing["x"] - wing["chord"] / 4 + chord / 4, xyz_ref=wing["cg"])
+        assert -30 < float(r["alpha_stall"]) < 40 and 0 <= float(r["eta_stall"]) <= 1
+        assert all(-3 < float(v) < 3 for v in r["criterion_outboard"].values())
+
