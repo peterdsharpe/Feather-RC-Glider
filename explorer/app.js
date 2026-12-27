@@ -3,6 +3,9 @@
 'use strict';
 (function () {
   const F = window.FEATHER || { order: [], designs: {}, trades: null, built: '' };
+  // Designs that duplicate another (option_built_up_folding is design_2026), left out of the selector and the comparisons
+  const HIDDEN = new Set(['option_built_up_folding']);
+  F.order = (F.order || []).filter(n => !HIDDEN.has(n) && F.designs[n]);
   const G = 9.81; // [m/s^2], as feather.hardware.g
   const SPAR_STRENGTH = 1.37e9; // [Pa] flexural strength of the spar's carbon, feather.hardware.spar_flexural_strength
   const LAUNCH = [30, 60, 100]; // [m], feather.analysis.mission.launch_heights
@@ -147,7 +150,8 @@
     return out;
   }
 
-  // panels: [{title, traces, ann, shapes, y (axis options), h (relative height), labels (end labels)}]
+  // panels: [{title, traces, ann, shapes, y (axis options), h (relative height), labels (end labels),
+  //   free and xtitle (a panel with an x axis of its own)}]
   function chart(el, spec) {
     const t = theme();
     const n = spec.panels.length;
@@ -165,7 +169,7 @@
     const layout = base(t, { height, margin: { l: ml, r: mr, t: mt, b: mb } });
     const traces = [], annotations = [], shapes = [];
     const plotW = Math.max(100, (el.clientWidth || 800) - ml - mr);
-    const xAll = anyLabels ? range(spec.panels.flatMap(p => (p.traces || []).map(tr => tr.x)), 0.02) : null;
+    const xAll = anyLabels ? range(spec.panels.filter(p => !p.free).flatMap(p => (p.traces || []).map(tr => tr.x)), 0.02) : null;
     if (anyLabels && !(spec.x && spec.x.range)) spec.x = Object.assign({}, spec.x, { range: xAll });
     let top = plotH;
     spec.panels.forEach((p, k) => {
@@ -173,7 +177,9 @@
       const xr = 'x' + i, yr = 'y' + i;
       const hpx = unit * weights[k];
       layout['yaxis' + i] = axis(t, null, Object.assign({ domain: [Math.max(0, (top - hpx) / plotH), Math.min(1, top / plotH)], anchor: xr }, p.y || {}));
-      layout['xaxis' + i] = axis(t, k === n - 1 ? spec.xtitle : null, Object.assign({ anchor: yr, showticklabels: k === n - 1 }, k ? { matches: 'x' } : {}, spec.x || {}, p.x || {}));
+      layout['xaxis' + i] = p.free
+        ? axis(t, p.xtitle, Object.assign({ anchor: yr, showticklabels: true }, p.x || {}))
+        : axis(t, k === n - 1 ? spec.xtitle : p.xtitle || null, Object.assign({ anchor: yr, showticklabels: k === n - 1 || !!p.xtitle }, k && !spec.panels[0].free ? { matches: 'x' } : {}, spec.x || {}, p.x || {}));
       top -= hpx + gap;
       for (const tr of p.traces || []) traces.push(Object.assign({ xaxis: xr, yaxis: yr, hoverlabel: { namelength: -1 } }, tr));
       if (p.title) annotations.push({ text: p.title, xref: 'paper', x: 0, xanchor: 'left', xshift: -ml + 2, yref: yr + ' domain', y: 1, yanchor: 'bottom', yshift: 5, showarrow: false, font: { color: t.ink, size: nar ? 12.5 : 14 } });
@@ -185,7 +191,8 @@
         const tf = logY ? (v => (ok(v) && v > 0 ? Math.log10(v) : null)) : (v => v);
         const yRange = (p.y && p.y.range) || range(p.traces.map(tr => (tr.y || []).map(tf)));
         if (!(p.y && p.y.range)) layout['yaxis' + i].range = yRange;
-        const xRange = (spec.x && spec.x.range) || (p.x && p.x.range) || xAll;
+        const xRange = p.free ? (p.x && p.x.range) || range(p.traces.map(tr => tr.x), 0.02) : (spec.x && spec.x.range) || (p.x && p.x.range) || xAll;
+        if (p.free && !(p.x && p.x.range)) layout['xaxis' + i].range = xRange;
         const items = p.labels.map(it => Object.assign({}, it, { ys: it.ys.map(tf) }));
         annotations.push(...endLabels(items, xRange, yRange, plotW, hpx, mr, xr, yr));
       }
@@ -274,6 +281,7 @@
       climb: fast ? fast.climb_rate : p.climb_rate,
       climbSpeed: fast ? fast.airspeed : p.climb_speed,
       flight: cheap ? cheap.flight_time.map(x => (ok(x) ? x / 60 : null)) : null,
+      ascent: p.total_ascent, // [m] climbed per charge in still air, in the newer designs' results
       heights: cheap ? cheap.heights : LAUNCH,
       stall: get(polar, 'stall', 'speed'),
       thermal: get(d, 'circling', 'midday', 'best', 'climb_rate'),
@@ -290,6 +298,34 @@
     const pts = [...secs.map(s => [s.le[i], s.le[j]]), ...[...secs].reverse().map(s => [s.te[i], s.te[j]])];
     pts.push(pts[0]);
     return pts.map(([a, b]) => [mirror && i === 1 ? -a : a, mirror && j === 1 ? -b : b]);
+  }
+
+  // The trimmed lift curve (data.lift_curve): stretches where C_L falls as alpha rises, below the alpha of its
+  // highest C_L (its own stall), as [alpha0, alpha1] [deg]
+  function liftDips(lc) {
+    const a = lc.alpha, c = lc.CL, bands = [];
+    let kmax = -1;
+    for (let k = 0; k < a.length; k++) if (ok(c[k]) && ok(a[k]) && (kmax < 0 || c[k] > c[kmax])) kmax = k;
+    for (let k = 0; k + 1 <= kmax; k++) {
+      if (!ok(c[k]) || !ok(c[k + 1])) continue;
+      if (c[k + 1] <= c[k]) {
+        const last = bands[bands.length - 1];
+        if (last && Math.abs(last[1] - a[k]) < 1e-9) last[1] = a[k + 1]; else bands.push([a[k], a[k + 1]]);
+      }
+    }
+    return { bands, alphaMax: kmax >= 0 ? a[kmax] : null, CLmax: kmax >= 0 ? c[kmax] : null };
+  }
+  // The speeds [m/s] the curve flies over an alpha band
+  function bandSpeeds(lc, band) {
+    const v = lc.alpha.map((x, k) => (x >= band[0] - 1e-9 && x <= band[1] + 1e-9 ? lc.speed[k] : null)).filter(ok);
+    return v.length ? [Math.min(...v), Math.max(...v)] : null;
+  }
+  const dipShapes = (bands, t) => bands.map(b => ({ type: 'rect', x0: b[0], x1: b[1], y0: 0, y1: 1, yref: 'domain', fillcolor: rgba(t.b, 0.18), line: { width: 0 }, layer: 'below' }));
+  const dipLabels = (bands, t) => bands.map((b, k) => label((b[0] + b[1]) / 2, 0, 'lift dip', t.b, { yref: 'domain', yanchor: 'bottom', xanchor: 'center', xshift: 0, yshift: 2 + 14 * (k % 2) }));
+  // A speed range to draw the elevator over: the slow end of the curve to 3 times the min-sink speed
+  function lcSpeedRange(curves, msSpeed) {
+    const lo = minOf(curves.map(lc => lc.speed)), hi = maxOf(curves.map(lc => lc.speed));
+    return [0.95 * lo, Math.min(hi * 1.02, ok(msSpeed) ? 3 * msSpeed : hi)];
   }
 
   ///// Tabs
@@ -309,6 +345,7 @@
         ${card('Minimum sink', f(k.sink, 3), 'm/s', `at ${f(k.sinkSpeed, 2)} m/s, C<sub>L</sub> ${f(k.CL, 2)}`)}
         ${card('Best glide ratio', f(k.LD, 1), '', ok(k.LDspeed) ? `L/D at ${f(k.LDspeed, 2)} m/s` : '')}
         ${card('Climb rate', f(k.climb, 2), 'm/s', `full throttle, at ${f(k.climbSpeed, 2)} m/s`)}
+        ${ok(k.ascent) ? card('Height climbed per charge', f(k.ascent, 0), 'm', 'in still air, on the motor (the optimizer\'s)') : ''}
         ${card('Flight time per charge', flight ? f(flight[1], 0) : '—', 'min', flight ? `climbs to ${k.heights[1]} m on the cheapest climb, glides down in still air; ${k.heights[0]} m: ${f(flight[0], 0)} min, ${k.heights[2]} m: ${f(flight[2], 0)} min` : 'the mission analysis is not available')}
       </div>`);
     block(el, '<h2>Drawing sheet</h2>', div => {
@@ -345,6 +382,7 @@
       ['Best climb in a midday thermal', f(k.thermal, 2), 'm/s'],
       ['… in an early-morning thermal', f(k.thermalEarly, 2), 'm/s'],
       ['Climb rate, full throttle', f(k.climb, 2), 'm/s'],
+      ...(ok(k.ascent) ? [['Height climbed per charge (optimizer)', f(k.ascent, 0), 'm']] : []),
       ['Dive speed V<sub>D</sub>', f(p.dive_speed, 1), 'm/s'],
       ['NeuralFoil confidence at min sink', f(p.confidence, 2), '–'],
     ];
@@ -427,6 +465,7 @@
       qrow('Stall speed', 'm/s', k => f(k.stall, 2)),
       qrow('Climb rate, full throttle', 'm/s', k => f(k.climb, 2)),
       qrow(`Flight time per charge, ${LAUNCH[1]} m climbs`, 'min', k => (k.flight ? f(k.flight[1], 0) : '—')),
+      ...(names.some(n => ok(K[n].ascent)) ? [qrow('Height climbed per charge', 'm', k => f(k.ascent, 0))] : []),
       qrow('Best climb, midday thermal', 'm/s', k => f(k.thermal, 2)),
       qrow('Best climb, early-morning thermal', 'm/s', k => f(k.thermalEarly, 2)),
       qrow('Static margin', '% MAC', k => pct(k.sm)),
@@ -464,6 +503,34 @@
       });
       chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panels, panelPx: narrow() ? 230 : 280 });
       div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides; the dots mark each design's minimum sink. The selected design is in color, the others in gray. The sink-rate axis stops at 1 m/s, or 1.5 times the highest minimum.</p>`);
+    });
+
+    block(el, '<h2>Trimmed lift curves</h2>', div => {
+      const order = compareOrder().filter(n => F.designs[n].lift_curve);
+      if (!order.length) { div.insertAdjacentHTML('beforeend', '<div class="na">The trimmed lift curves: not available in this data.</div>'); return; }
+      const mk = (title, xk, yk) => {
+        const traces = [], labels = [];
+        for (const n of order) {
+          const lc = F.designs[n].lift_curve, st = compareStyle(n, t);
+          traces.push(line(lc[xk], lc[yk], st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.width } }));
+          labels.push({ xs: lc[xk], ys: lc[yk], text: short(n), color: st.color, bold: st.focus });
+        }
+        return { title, traces, labels };
+      };
+      const p1 = Object.assign(mk('Trimmed lift coefficient C<sub>L</sub> [–]', 'alpha', 'CL'), { free: true, xtitle: 'Angle of attack [deg]' });
+      const p2 = Object.assign(mk('Elevator to trim, trailing edge down [deg]', 'speed', 'elevator'), { free: true, xtitle: 'Airspeed [m/s]' });
+      const sel = F.designs[current].lift_curve;
+      if (sel) {
+        const { bands } = liftDips(sel);
+        const sb = bands.map(b => bandSpeeds(sel, b)).filter(Boolean);
+        p1.shapes = dipShapes(bands, t); p1.ann = dipLabels(bands, t);
+        p2.shapes = dipShapes(sb, t); p2.ann = dipLabels(sb, t);
+      }
+      p2.x = { range: lcSpeedRange(order.map(n => F.designs[n].lift_curve), maxOf(order.map(n => get(F.designs[n].polar, 'min_sink', 'speed')))) };
+      p2.y = { range: range(p2.traces.map(tr => tr.y.map((v, k) => (tr.x[k] <= p2.x.range[1] ? v : null))), 0.05) };
+      chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 220 : 270 });
+      const missing = F.order.filter(n => !F.designs[n].lift_curve);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides on the undeformed wing. The shaded bands mark where the selected design's C<sub>L</sub> falls as α rises, below its highest C<sub>L</sub>: a flat spot in its elevator–speed relation.${missing.length ? ` Not available for: ${missing.map(n => esc(short(n))).join(', ')}.` : ''}</p>`);
     });
 
     block(el, '<h2>Planforms</h2>', div => {
@@ -509,7 +576,7 @@
         mk('Climb rate, early-morning thermal [m/s]', c => c.early_morning.climb_rate),
       ];
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 190 : 220 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Steady banked glides at the lift coefficient of minimum sink, trimmed by the ruddervators, circling about the center of an Allen thermal 30 m up (midday: w* = 1 m/s, z<sub>i</sub> = 500 m; early morning: w* = 0.5 m/s, z<sub>i</sub> = 100 m).</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Steady banked glides at the lift coefficient of minimum sink, trimmed by the ruddervators, circling about the center of an Allen thermal 30 m up (midday: w* = 1 m/s, z<sub>i</sub> = 500 m; early morning: w* = 0.5 m/s, z<sub>i</sub> = 100 m). Each curve ends at the steepest bank the airplane can hold in a steady turn; past it, it cannot hold the bank.${F.order.some(n => !F.designs[n].circling) ? ` Not available for: ${F.order.filter(n => !F.designs[n].circling).map(n => esc(short(n))).join(', ')}.` : ''}</p>`);
     });
   };
 
@@ -765,9 +832,42 @@
         mk('Elevator, trailing edge down [deg]', 'elevator'),
       ];
       for (const p of panels.slice(1)) p.shapes = (p.shapes || []).concat(pts.map(([, q, c]) => vline(q.speed, c === t.a ? t.ctx : c, 'dot')));
+      const pv = get(d, 'performance', 'polar_speeds'), ps = get(d, 'performance', 'polar_sink_rates');
+      if (Array.isArray(pv) && Array.isArray(ps)) panels[0].traces.push({ type: 'scatter', mode: 'markers', x: pv, y: ps, name: 'optimizer', marker: { symbol: 'circle-open', size: 8, color: t.ink2, line: { width: 1.2 } }, hovertemplate: 'optimizer: %{y:.3f} m/s at %{x:.2f} m/s<extra></extra>' });
       chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panels, panelPx: narrow() ? 160 : 190 });
       const r = robustness(pol);
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides (AeroBuildup, the elevator trims). Within 5% of the minimum sink rate from ${rangeText(r && r.b5)} m/s (elevator travel ${f(r && r.b5.elevator, 2)}°), within 10% from ${rangeText(r && r.b10)} m/s; L/D ≥ 6 from ${rangeText(r && r.ld6, 1)} m/s.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides (AeroBuildup, the elevator trims)${Array.isArray(pv) ? '; open circles: the optimizer\'s own trimmed points' : ''}. Within 5% of the minimum sink rate from ${rangeText(r && r.b5)} m/s (elevator travel ${f(r && r.b5.elevator, 2)}°), within 10% from ${rangeText(r && r.b10)} m/s; L/D ≥ 6 from ${rangeText(r && r.ld6, 1)} m/s.</p>`);
+    });
+
+    block(el, '<h2>Trimmed lift curve</h2>', div => {
+      const lc = d.lift_curve, pol = d.polar;
+      if (!lc) { div.insertAdjacentHTML('beforeend', na(d, 'lift_curve', 'The trimmed lift curve')); return; }
+      const { bands, alphaMax, CLmax } = liftDips(lc);
+      const marks = [['stall', get(pol, 'stall'), t.ink2], ['min sink', get(pol, 'min_sink'), t.a]].filter(m => m[1]);
+      const p1 = {
+        title: 'Trimmed lift coefficient C<sub>L</sub> [–]',
+        traces: [line(lc.alpha, lc.CL, t.a, { name: 'C_L', mode: 'lines+markers', marker: { size: 3, color: t.a }, hovertemplate: 'C_L %{y:.3f} at %{x:.2f}°<extra></extra>' }),
+          ...marks.filter(m => ok(m[1].alpha) && ok(m[1].CL)).map(([n, q, c]) => mark(q.alpha, q.CL, c, n))],
+        shapes: dipShapes(bands, t),
+        ann: [...dipLabels(bands, t), ...marks.filter(m => ok(m[1].alpha) && ok(m[1].CL)).map(([n, q, c]) => label(q.alpha, q.CL, n, c, { yanchor: 'bottom', yshift: 8, xanchor: 'center', xshift: 0 }))],
+        free: true, xtitle: 'Angle of attack [deg]',
+      };
+      const sBands = bands.map(b => bandSpeeds(lc, b)).filter(Boolean);
+      const p2 = {
+        title: 'Elevator to trim, trailing edge down [deg]',
+        traces: [line(lc.speed, lc.elevator, t.a, { name: 'elevator', mode: 'lines+markers', marker: { size: 3, color: t.a }, hovertemplate: '%{y:.2f}° at %{x:.2f} m/s<extra></extra>' }),
+          ...marks.filter(m => ok(m[1].speed) && ok(m[1].elevator)).map(([n, q, c]) => mark(q.speed, q.elevator, c, n))],
+        shapes: dipShapes(sBands, t),
+        ann: [...dipLabels(sBands, t), ...marks.filter(m => ok(m[1].speed) && ok(m[1].elevator)).map(([n, q, c]) => label(q.speed, q.elevator, n, c, { yanchor: 'bottom', yshift: 8, xanchor: 'center', xshift: 0 }))],
+        free: true, xtitle: 'Airspeed [m/s]', x: { range: lcSpeedRange([lc], get(pol, 'min_sink', 'speed')) },
+      };
+      chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 190 : 230 });
+      const stallA = get(pol, 'stall', 'alpha');
+      const dipText = bands.length
+        ? `<span class="b">C<sub>L</sub> falls as α rises</span> over ${bands.map(b => `${f(b[0], 2)}–${f(b[1], 2)}°`).join(', ')}, below the curve's highest C<sub>L</sub> (${f(CLmax, 3)} at ${f(alphaMax, 2)}°): there the elevator–speed relation has a flat spot or turns back.`
+        : `No dip: C<sub>L</sub> rises with α up to its highest value, ${f(CLmax, 3)} at ${f(alphaMax, 2)}°.`;
+      const stallText = ok(stallA) && ok(alphaMax) && stallA < alphaMax - 0.3 ? ` The speed polar's stall (the first maximum, ${f(stallA, 2)}°) is below that highest C<sub>L</sub>.` : '';
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides on the undeformed wing (AeroBuildup), from −2° to 20°; gaps where the trim fails. The stall and min-sink marks come from the speed polar, on the flexible wing, so they can sit off the curve. ${dipText}${stallText}</p>`);
     });
 
     block(el, '<h2>Circling polar</h2>', div => {
@@ -787,7 +887,7 @@
         },
       ];
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 160 : 190 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides at the lift coefficient of minimum sink, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides at the lift coefficient of minimum sink, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. The curves end at the steepest bank the airplane can hold in a steady turn; past it, it cannot hold the bank.</p>`);
     });
 
     block(el, '<h2>Airfoil polars</h2>', div => {
@@ -1120,6 +1220,7 @@
       q('Aspect ratio', '–', p => p.wing_aspect_ratio, 1),
       q('L/D at min sink', '–', p => p.LD, 1),
       q('Climb rate, full throttle', 'm/s', p => p.climb_rate),
+      ...(names.some(k => ok(tr[k].total_ascent)) ? [q('Height climbed per charge', 'm', p => p.total_ascent, 0)] : []),
       q('Static margin', '% MAC', p => 100 * p.static_margin, 1),
       q('Turn sink rate, 25° bank', 'm/s', p => p.turn_sink_rate, 3),
       q('Converged', '', p => p.converged, 0),
@@ -1138,6 +1239,8 @@
     select$.appendChild(o);
   }
   select$.onchange = () => select(select$.value);
+  const size = document.getElementById('size'), ref = F.designs.design_2026;
+  if (size && ref) { const k = keys(ref); size.textContent = `${f(k.span, 1)} m, ${f(1e3 * k.mass, 0)} g`; }
   const built = document.getElementById('built');
   if (built) built.textContent = `${F.order.length} designs · built ${F.built || '—'}`;
 
@@ -1164,7 +1267,7 @@
     if (rendered[id] !== stateKey(id)) render(id);
   }
   function select(name, write = true) {
-    if (!F.designs[name] || name === current) { select$.value = current; return; }
+    if (!F.order.includes(name) || name === current) { select$.value = current; return; }
     current = name;
     select$.value = name;
     if (write && typeof writeHash === 'function') writeHash({ design: name });
