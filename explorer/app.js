@@ -280,6 +280,14 @@
     };
   }
 
+  // Leading edges root to tip, trailing edges tip to root: a closed outline of a surface in coordinates (i, j)
+  // (0 x, 1 y, 2 z), mirrored to the left side with `mirror`
+  function outline(secs, i, j, mirror) {
+    const pts = [...secs.map(s => [s.le[i], s.le[j]]), ...[...secs].reverse().map(s => [s.te[i], s.te[j]])];
+    pts.push(pts[0]);
+    return pts.map(([a, b]) => [mirror && i === 1 ? -a : a, mirror && j === 1 ? -b : b]);
+  }
+
   ///// Tabs
 
   const TABS = {};
@@ -311,7 +319,9 @@
       ['… at C<sub>L</sub>', f(k.CL, 3), '–'],
       ['… at angle of attack', f(get(d, 'polar', 'min_sink', 'alpha') ?? p.alpha, 2), 'deg'],
       ['… with elevator', f(get(d, 'polar', 'min_sink', 'elevator') ?? p.elevator, 2), 'deg'],
-      ['… wing Reynolds number', ok(p.reynolds) ? `${f(p.reynolds / 1e3, 1)}k` : '—', '–'],
+      ['… wing Reynolds number', (r => (ok(r) ? `${f(r / 1e3, 1)}k` : '—'))(get(d, 'polar', 'min_sink', 'reynolds') ?? p.reynolds), '–'],
+      ['Minimum sink rate, as the optimizer found it', f(p.sink_rate, 3), 'm/s'],
+      ['… at airspeed', f(p.speed, 2), 'm/s'],
       ['Best glide ratio L/D', f(k.LD, 1), '–'],
       ['… at airspeed', f(k.LDspeed, 2), 'm/s'],
       ['Stall speed (trimmed)', f(k.stall, 2), 'm/s'],
@@ -352,9 +362,9 @@
       const re = get(m, 'eigenvalue', 'real'), im = get(m, 'eigenvalue', 'imag');
       const half = ok(m.time_constant) ? m.time_constant * Math.LN2 : null;
       const twice = ok(m.time_to_double) ? m.time_to_double : null;
-      return row([names[m.mode] || esc(m.mode), `${sig(re, 3)} ${im < 0 ? '−' : '+'} ${sig(Math.abs(im), 3)}i`, f(m.damping_ratio, 3), ok(m.frequency) && m.frequency > 0 ? f(m.frequency, 3) : '—', half != null ? `${sig(half, 3)} (half)` : twice != null ? `<span class="bad">${sig(twice, 3)} (double)</span>` : '—']);
+      return row([names[m.mode] || esc(m.mode), `${sig(re, 3)} ${im < 0 ? '−' : '+'} ${sig(Math.abs(im), 3)}i`, f(m.damping_ratio, 3), ok(m.frequency) && m.frequency > 0 ? f(m.frequency, 3) : '—', half != null ? sig(half, 3) : twice != null ? `<span class="bad">(${sig(twice, 3)})</span>` : '—']);
     });
-    return table(['Mode', { text: 'Eigenvalue λ [1/s]', cls: 'num' }, { text: 'Damping ratio', cls: 'num' }, { text: 'Frequency [Hz]', cls: 'num' }, { text: 'Time to half or double [s]', cls: 'num' }], rows);
+    return table(['Mode', { text: 'Eigenvalue λ [1/s]', cls: 'num' }, { text: 'Damping ratio', cls: 'num' }, { text: 'Frequency [Hz]', cls: 'num' }, { text: 'Time to half (or double) [s]', cls: 'num' }], rows);
   }
 
   function construction(d) {
@@ -449,6 +459,29 @@
       div.insertAdjacentHTML('beforeend', `<p class="meta">Trimmed straight glides; the dots mark each design's minimum sink. The selected design is in color, the others in gray. The sink-rate axis stops at 1 m/s, or 1.5 times the highest minimum.</p>`);
     });
 
+    block(el, '<h2>Planforms</h2>', div => {
+      const order = compareOrder().filter(n => F.designs[n].geometry);
+      const traces = [], labels = [];
+      let xmin = Infinity, xmax = -Infinity, ymax = 0;
+      for (const n of order) {
+        const g = F.designs[n].geometry, st = compareStyle(n, t);
+        // The right half only, so that each outline reads; the V-tail behind
+        for (const secs of [g.wing, g.vtail]) {
+          const pts = outline(secs, 1, 0, false);
+          traces.push(line(pts.map(q => q[0]), pts.map(q => q[1]), st.color, { name: short(n), opacity: st.opacity, line: { color: st.color, width: st.focus ? 2.2 : 1.1 }, hoverinfo: 'name', fill: st.focus ? 'toself' : 'none', fillcolor: rgba(t.a, 0.1) }));
+          for (const q of pts) { xmin = Math.min(xmin, q[1]); xmax = Math.max(xmax, q[1]); ymax = Math.max(ymax, q[0]); }
+        }
+        const tip = g.wing[g.wing.length - 1];
+        labels.push({ xs: [tip.te[1]], ys: [tip.te[0]], text: short(n), color: st.focus ? t.a : t.ink2, bold: st.focus });
+      }
+      const plot = plotDiv(div);
+      const w = plot.clientWidth || 800, ml = narrow() ? 46 : 58, mr = narrow() ? 60 : 110;
+      const xr = [-0.02, ymax * 1.03], yr = [xmax + 0.03, xmin - 0.03];
+      const height = Math.round((w - ml - mr) * Math.abs(yr[1] - yr[0]) / (xr[1] - xr[0]) + 30 + 46);
+      chart(plot, { xtitle: 'Spanwise y [m]', height, ml, mr, mt: 30, x: { range: xr, zeroline: false }, panels: [{ title: 'Right halves of the wings and V-tails, seen from above: chordwise x [m], nose up', traces, labels, y: { range: yr, scaleanchor: 'x', scaleratio: 1, zeroline: false } }] });
+      div.insertAdjacentHTML('beforeend', '<p class="meta">At equal scales, x from each wing\'s root leading edge; labels at the wing tips.</p>');
+    });
+
     block(el, '<h2>Circling polars</h2>', div => {
       const order = compareOrder().filter(n => F.designs[n].circling);
       const mk = (title, get_) => {
@@ -479,12 +512,6 @@
     if (!g) { el.insertAdjacentHTML('beforeend', na(d, 'geometry', 'The geometry')); return; }
     const t = theme();
     const fill = rgba(t.a, 0.12);
-    const outline = (secs, i, j, mirror) => {
-      // Leading edges root to tip, trailing edges tip to root: a closed outline in coordinates (i, j)
-      const pts = [...secs.map(s => [s.le[i], s.le[j]]), ...[...secs].reverse().map(s => [s.te[i], s.te[j]])];
-      pts.push(pts[0]);
-      return pts.map(([a, b]) => [mirror && i === 1 ? -a : a, mirror && j === 1 ? -b : b]);
-    };
     const poly = (pts, o) => line(pts.map(p => p[0]), pts.map(p => p[1]), t.a, Object.assign({ fill: 'toself', fillcolor: fill, line: { color: t.a, width: 1.6 }, hoverinfo: 'skip' }, o || {}));
     const body = g.body || [];
     const dim = (x0, y0, x1, y1, text, o) => {
@@ -792,7 +819,6 @@
       const half = (get(d, 'performance', 'span') || 1) / 2;
       const se = get(d, 'geometry', 'spar_end');
       const spar = ok(se) ? [vline(se * half, t.ctx, 'dash')] : [];
-      const last = (y) => { const v = (y || []).filter(ok); return v[v.length - 1]; };
       const panels = [
         {
           title: 'Section C<sub>l</sub> and NeuralFoil C<sub>l,max</sub> (thin) [–]',
