@@ -114,9 +114,12 @@ def _margin(capacity, demand, floor):
     where it just holds (as 1 - demand / capacity), and between -1 and 1 however small an iterate makes the member
     or however big its load, where 1 - demand / capacity runs to minus infinity as the capacity vanishes (round 12
     of 2026-12-27 ran into constraint violations of 1e6 that way). `floor`, a small fixed amount in the units of
-    both, keeps it finite where both vanish, as at the tip.
+    both, keeps it finite where both vanish, as at the tip. The demand counts by its size (smoothly): the members are
+    symmetric (caps, webs, rib tails and skins alike top and bottom), so a load that an iterate reverses loads the
+    other face as much; with its sign, a negative demand had taken the margin past -1 and +1.
     """
-    return (capacity - demand) / (capacity + demand + floor)
+    load = (demand**2 + floor**2) ** 0.5
+    return (capacity - load) / (capacity + load + floor)
 
 
 def _smooth_min(values, relative_softness=0.02):
