@@ -1,0 +1,166 @@
+"""Tests of feather.handling: the lifting line, the sections' maximum lift, and TN 713's stall criterion."""
+import json
+
+import aerosandbox as asb
+import numpy as onp
+import pytest
+
+from feather import design as d, geometry as geo, handling as h
+
+DESIGN = "designs/design_2026.json"
+
+
+def ideal_slope(n):  # 2 pi per radian, in 1/deg, at n stations of both halves
+    return [onp.full(n, 2 * onp.pi * onp.pi / 180)] * 2
+
+
+@pytest.fixture(scope="module")
+def wing():
+    """design_2026's wing, at its stations, and its saved straight glide and design turn."""
+    p = d.load_params(DESIGN)
+    perf = json.loads(open(DESIGN.replace(".json", ".performance.json")).read())
+    xsecs = geo.make_wing(p).xsecs
+    chord = onp.array([float(x.chord) for x in xsecs])
+    cg = [float(v) for v in d.make_design(p).mass_props_TOGW.xyz_cg]
+    turn_speed = perf["speed"] / onp.cos(onp.radians(25.0)) ** 0.5
+    return dict(
+        p=p,
+        perf=perf,
+        eta=onp.asarray(geo.wing_stations(p)),
+        half_span=p["span"] / 2,
+        chord=chord,
+        x=onp.array([float(x.xyz_le[0]) for x in xsecs]) + chord / 4,
+        dihedral=p["wing_dihedral"],
+        airfoil=geo.make_wing_airfoil(p),
+        cg=cg,
+        straight=(asb.OperatingPoint(velocity=perf["speed"], alpha=perf["alpha"]), onp.array(perf["twist"])),
+        turn=(
+            h.steady_turn(turn_speed, perf["turn_alpha"], perf["turn_sideslip"], 25.0, perf["turn_gamma"]),
+            onp.array(perf["turn_twist"]),
+        ),
+    )
+
+
+def args(w, case):
+    op, twist = w[case]
+    return (op, w["eta"], w["half_span"], w["chord"], twist, w["dihedral"])
+
+
+def test_rectangular_wing_lift_slope():
+    """Prandtl's lifting line of a flat rectangular wing of aspect ratio 6 has a lift slope of about
+    2 pi / (1 + 2 (1 + tau) / AR), tau = 0.17 [Glauert]: 4.52 per radian."""
+    eta = onp.linspace(0, 1, 11)
+    ll = h.lifting_line(
+        asb.OperatingPoint(velocity=10, alpha=4), eta, 1.0, onp.full(11, 1 / 3), onp.zeros(11), 0.0,
+        ideal_slope(11), [onp.zeros(11)] * 2, strips_per_panel=3,
+    )
+    CL_alpha = 180 / onp.pi * onp.sum(ll["right"]["cl_per_alpha"] * ll["width"]) / 1.0
+    assert CL_alpha == pytest.approx(2 * onp.pi / (1 + 2 * 1.17 / 6), rel=0.03)
+    assert onp.allclose(ll["right"]["cl"], ll["left"]["cl"])
+    assert onp.allclose(ll["right"]["cl"], 4 * ll["right"]["cl_per_alpha"])  # Affine, through zero lift at 0
+
+
+def test_sideslip_turn_and_rates(wing):
+    """Sideslip from the right raises the right half's lift on a dihedral wing; in a right turn the right
+    (inner) half is slower; the lift agrees with a vortex lattice of the same wing within 15% (a lifting
+    line's lift runs up to about 10% above a vortex lattice's: AeroSandbox's LiftingLine docs)."""
+    n = len(wing["eta"])
+    op = asb.OperatingPoint(velocity=3.1, alpha=4.5, beta=10)
+    ll = h.lifting_line(op, wing["eta"], wing["half_span"], wing["chord"], onp.zeros(n), wing["dihedral"],
+                        ideal_slope(n), [onp.zeros(n)] * 2, x=wing["x"], xyz_ref=wing["cg"])
+    assert onp.all(ll["right"]["cl"] > ll["left"]["cl"])
+    turn, _ = wing["turn"]
+    flow = h.local_flow(turn, wing["eta"], wing["half_span"], onp.zeros(n), wing["dihedral"], wing["x"], wing["cg"])
+    assert flow["right"]["speed"][-1] < 0.65 * turn.velocity < flow["right"]["speed"][0]  # R = 2.1 m, b/2 = 0.96 m
+    assert flow["left"]["speed"][-1] > 1.3 * turn.velocity
+
+    w = geo.make_wing(wing["p"])
+    for xsec in w.xsecs:
+        xsec.airfoil = asb.Airfoil("naca0002")
+    plane = asb.Airplane(wings=[w], s_ref=w.area(), xyz_ref=wing["cg"])
+    vlm = asb.VortexLatticeMethod(plane, turn, spanwise_resolution=4, chordwise_resolution=6, xyz_ref=wing["cg"])
+    vlm.run()
+    ll = h.lifting_line(turn, wing["eta"], wing["half_span"], wing["chord"], onp.zeros(n), wing["dihedral"],
+                        ideal_slope(n), [onp.zeros(n)] * 2, x=wing["x"], xyz_ref=wing["cg"])
+    for side in h.SIDES:
+        loads = vlm.get_spanwise_loads(wing=0, side=side)
+        y = loads["distance_from_root"] / wing["half_span"]
+        inner = (y > 0.05) & (y < 0.9)
+        mine = onp.interp(y[inner], ll["eta"], ll[side]["cl"])
+        assert mine == pytest.approx(loads["CL"][inner], rel=0.15)
+
+
+def test_section_cl_max_is_the_first_peak(wing):
+    """The smooth maximum finds NeuralFoil's c_l peak before the lift first falls 5% below its running
+    maximum (as `performance.stall` does for the airplane), not the deep-stall branch beyond."""
+    af = wing["airfoil"]
+    Re = onp.array([15e3, 30e3, 50e3])
+    sections = h.section_cl_max(af, Re)
+    alphas = onp.arange(0, 20.01, 0.05)
+    for i, r in enumerate(Re):
+        cl = af.get_aero_from_neuralfoil(alpha=alphas, Re=r * onp.ones_like(alphas), model_size="medium")["CL"]
+        running = onp.fmax.accumulate(cl)
+        past = onp.flatnonzero(cl < 0.95 * running)
+        k = int(onp.argmax(cl[: past[0]]))
+        assert sections["cl_max"][i] == pytest.approx(cl[k], abs=0.02)
+        assert sections["alpha_cl_max"][i] == pytest.approx(alphas[k], abs=0.5)
+        assert cl.max() >= cl[k] + (0.1 if r < 20e3 else 0.0)  # The deep-stall branch, left out, lies higher at 15k
+    assert onp.all(sections["lift_slope"] > 0)
+
+
+@pytest.mark.parametrize("case, rms", [("straight", 0.04), ("turn", None)])
+def test_section_cl_against_liftingline(wing, case, rms):
+    """Section c_l along the span against AeroSandbox's nonlinear LiftingLine with NeuralFoil. In the turn
+    the inner wing's sections at eta 0.55-0.8 sit at the laminar bubble's jump in c_l, where the nonlinear
+    problem has more than one solution, so only the outer wing is compared there."""
+    op, twist = wing[case]
+    sc = h.section_cl(*args(wing, case), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    w = geo.make_wing(wing["p"], twist=twist)
+    plane = asb.Airplane(wings=[w], s_ref=w.area(), xyz_ref=wing["cg"])
+    ll = asb.LiftingLine(plane, op, model_size="medium", spanwise_resolution=4, xyz_ref=wing["cg"])
+    ll.run()
+    for side in h.SIDES if case == "straight" else ("left",):
+        loads = ll.get_spanwise_loads(wing=0, side=side)
+        y = loads["distance_from_root"] / wing["half_span"]
+        inner = y < 0.95
+        diff = onp.interp(y[inner], sc["eta"], sc[side]["cl"]) - loads["CL"][inner]
+        assert onp.sqrt(onp.mean(diff**2)) < (rms or 0.05)
+
+
+def test_tn713_on_design_2026(wing):
+    """design_2026 fails TN 713: in straight flight the stall starts near eta 0.9 (AeroSandbox's nonlinear
+    LiftingLine, swept in alpha with these c_l,max, has it at eta 0.74-0.87 near alpha 7.5 deg), and in
+    the design turn on the inner (right) wing near eta 0.7 (LiftingLine: eta 0.7 near alpha 3.5 deg)."""
+    straight = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    assert 0.8 < straight["eta_stall"] < 0.95
+    assert 5.5 < straight["alpha_stall"] < 8
+    assert straight["margin_07"]["right"] == pytest.approx(straight["margin_07"]["left"])
+    assert straight["required_07"] == pytest.approx(0.1 * straight["eta_stall"] / 0.7, abs=0.003)
+    assert straight["criterion"]["right"] < 0
+    assert straight["margin_outboard"]["right"] < 0.02  # The stall starts outboard of 0.7 b/2
+    turn = h.stall_margins(*args(wing, "turn"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    assert turn["right_stall"] > 0.95
+    assert 0.6 < turn["eta_stall"] < 0.75
+    assert turn["alpha_stall"] < straight["alpha_stall"]
+    assert turn["margin_07"]["right"] < 0.05 < 0.3 < turn["margin_07"]["left"]
+
+
+def test_casadi(wing):
+    """Inside an asb.Opti problem, with the chords and twists as variables, the criterion is the same as
+    with numbers, and its gradient is finite."""
+    import casadi as cas
+
+    op, twist = wing["straight"]
+    opti = asb.Opti()
+    chord = opti.variable(init_guess=wing["chord"])
+    twists = opti.variable(init_guess=twist)
+    x = wing["x"] - wing["chord"] / 4 + chord / 4
+    common = dict(xyz_ref=wing["cg"])
+    sym = h.stall_margins(op, wing["eta"], wing["half_span"], chord, twists, wing["dihedral"], wing["airfoil"], x=x, **common)
+    num = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], **common)
+    for key in ("alpha_stall", "eta_stall", "CL_stall", "required_07"):
+        assert float(opti.debug.value(sym[key], opti.initial())) == pytest.approx(float(num[key]), rel=1e-6)
+    for key in ("margin_07", "criterion", "margin_outboard"):
+        assert float(opti.debug.value(sym[key]["right"], opti.initial())) == pytest.approx(float(num[key]["right"]), abs=1e-6)
+    gradient = opti.debug.value(cas.gradient(sym["criterion"]["right"], cas.vertcat(*cas.symvar(sym["criterion"]["right"]))), opti.initial())
+    assert onp.all(onp.isfinite(gradient))
