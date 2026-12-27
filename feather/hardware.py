@@ -331,3 +331,81 @@ vtail_mount_bore_clearance = 0.1e-3  # Radial, on the boom's outer diameter
 vtail_tab_depth = 3e-3  # Of each panel's root tab, in its socket
 ruddervator_travel = 25.0  # Each way [deg]
 ruddervator_gap = 1e-3  # Clearance around moving parts, total
+
+##### The wing constructions of feather.constructions (2026-12-27): A, A' (built up), H (hybrid), B', B (molded).
+# Sources (.scratch/research-2026-12-27b/materials.md and precedents.md have the notes):
+#   [CPZ]  Compositesplaza, pultrusion profiles TDS (2017): standard-modulus carbon/epoxy, Vf 63%.
+#   [DPP]  DPP and R&G round rods, g/m.     [HYF] Hyperflight carbon strips, g/m.
+#   [RG]   R&G glass cloth, calculated hand-layup laminate at 35% fibre by volume.
+#   [WH]   USDA Wood Handbook (FPL-GTR-190), Table 5-3b, balsa at 12% moisture, specific gravity 0.16:
+#          modulus of rupture 21.6 MPa, compression along the grain 15.5 MPa, shear along the grain 2.1 MPa
+#          (from memory: the table could not be fetched; check it). Scaled here in proportion to density.
+#   [GRG]  Gregorie, F1A wing: carbon TE and carbon-capped ribs; riblets under the D-box.
+#   [JOY]  Joyner (Model Aviation): carbon rib caps 0.08-0.13 mm thick, top and bottom of each rib.
+#   [AND]  Andrews, Gioux, Onck and Gibson, "Size effects in ductile cellular solids", Int. J. Mech. Sci. 43
+#          (2001): a foam's modulus and strength fall below their bulk values once a section is less than
+#          about 6 cells across.
+
+### Pultruded carbon [CPZ]: the compressive strength is 64% of the tensile; nobody gives it for rods under
+# 1 mm (materials.md), so the bulk value stands for all stock here.
+carbon_youngs_modulus = 140e9
+carbon_tensile_strength = 2.5e9
+carbon_compressive_strength = 1.6e9
+carbon_density = 1550.0
+# Spar-cap stock: area [m^2], height normal to the wing [m], width [m] and mass per length [kg/m] [DPP, HYF].
+# A cap is a stack of layers of one stock, glued flat on the web, its ends staggered to step it down.
+cap_stocks = {
+    "rod 0.5 mm": dict(area=np.pi / 4 * 0.5e-3**2, height=0.5e-3, width=0.5e-3, mass_per_length=0.27e-3),
+    "rod 0.7 mm": dict(area=np.pi / 4 * 0.7e-3**2, height=0.7e-3, width=0.7e-3, mass_per_length=0.60e-3),
+    "rod 1.0 mm": dict(area=np.pi / 4 * 1.0e-3**2, height=1.0e-3, width=1.0e-3, mass_per_length=1.10e-3),
+    "strip 0.3 x 3 mm": dict(area=0.9e-6, height=0.3e-3, width=3e-3, mass_per_length=1.2e-3),
+    "strip 0.5 x 3 mm": dict(area=1.5e-6, height=0.5e-3, width=3e-3, mass_per_length=2.3e-3),
+}
+# The rib caps: strips of unidirectional carbon (spread tow or thin sheet) on the top and bottom edges of each
+# rib tail, overlapping the spar and the trailing edge [GRG, JOY]. Their thickness is a design variable; their
+# width covers the rib's edge, with room for the glue (an estimate):
+rib_cap_width = 1.0e-3
+
+### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
+_balsa_scale = balsa_density / 160
+balsa_bending_strength = 21.6e6 * _balsa_scale  # Modulus of rupture, along the grain: 13 MPa
+balsa_compressive_strength = 15.5e6 * _balsa_scale  # Along the grain: 9.3 MPa
+balsa_shear_strength = 2.1e6 * _balsa_scale  # Along the grain (as a vertical-grain web carries it): 1.3 MPa
+balsa_transverse_ratio = 0.015  # E_T / E_L, as in structure.sheet_buckling_stress
+# Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
+balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
+balsa_sheet_width = 4 * u.inch
+balsa_sheet_length = 36 * u.inch
+cutting_mat = (12 * u.inch, 24 * u.inch)  # Cricut's long mat: three 4 in sheets side by side, cut to 24 in
+
+### One ply of glass, 25 g/m^2 (style 106) at 0/90 deg [RG]: 45 g/m^2 and 0.027 mm as laminated by hand. Its
+# moduli are estimates (no source covers such light cloth: materials.md): 12-16 GPa along either fibre
+# direction at Vf 0.35, and an in-plane shear modulus of about 3 GPa (matrix-dominated).
+glass_ply = dict(areal_density=45e-3, thickness=0.027e-3, youngs_modulus=14e9, shear_modulus=3e9)
+# Carbon tissue (non-woven veil), about 17 g/m^2 (0.5 oz/yd^2), vacuum-bagged in about its weight of resin, as
+# Bauer's molded wings (precedents.md). Its modulus is an assumption, the napkin's (2 GPa), to measure: a
+# random-mat laminate at Vf of about 0.15 might reach 5-10 GPa. Shear modulus as isotropic, nu 0.33.
+carbon_tissue = dict(areal_density=34e-3, thickness=0.03e-3, youngs_modulus=2e9, shear_modulus=0.75e9)
+
+### Heat-shrunk Mylar (polyester film): areal density by thickness [MAcov], modulus about 4 GPa (DuPont gives
+# 3.5-4.5 GPa for Mylar A). The tension shrinking leaves in it is an ASSUMPTION, 3 MPa, to measure on a frame;
+# it sets how far the wing may bend before the film on top goes slack. The adhesive (3M 77 spray or a
+# heat-activated one, on the frame's edges only): about 2 g/m^2 of covered area, an estimate.
+mylar_films = {5e-6: 6.8e-3, 7.5e-6: 10.2e-3, 10e-6: 13.6e-3, 12.5e-6: 20.4e-3}  # thickness: kg/m^2
+mylar_youngs_modulus = 4e9
+mylar_shrink_stress = 3e6
+mylar_adhesive_areal_density = 2e-3
+
+### Foam cores, hot-wired. Shear strength: EPS data sheets (EN 13163 classes) give about 0.75 of the
+# compressive strength at 10% strain (from memory, not checked), and the same ratio is taken for XPS, whose
+# maker gives none (conservative: XPS is usually stronger in shear). Cell sizes: EPS is fused beads of about
+# 1-2 mm; XPS cells are about 0.2 mm (both estimates); with [AND], a core holds its bulk properties only where
+# it is at least 6 cells thick.
+foam_shear_to_compressive = 0.75
+foam_cores = {
+    "EPS": dict(density=eps_density, shear_modulus=eps_shear_modulus(eps_density),
+                shear_strength=foam_shear_to_compressive * eps_compressive_strength(eps_density), cell_size=1.5e-3),
+    "XPS": dict(density=xps_density, shear_modulus=xps_shear_modulus,
+                shear_strength=foam_shear_to_compressive * xps_compressive_strength, cell_size=0.2e-3),
+}
+foam_cells_across_min = 6  # [AND]
