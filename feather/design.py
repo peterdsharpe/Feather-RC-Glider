@@ -200,7 +200,13 @@ def aft_moment_coefficient(aero: dict, x_spar):
     return total
 
 
-def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None):
+# The aft section's turn in flight, as a flap [deg]: at most this much either way, where the flap model of a camber
+# line bent at the spar (AeroBuildup's) still stands for a flexed aft section
+CAMBER_MAX = 10.0
+
+
+def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None,
+                 parts=False):
     """
     The wing's twist at its stations [deg, nose-up] at this airspeed [m/s], angle of attack [deg] and load
     factor, and its aft section's turn [deg, trailing edge down] (None for the earlier constructions), for an
@@ -209,16 +215,22 @@ def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_f
     times the moment of its load (`aft_moment_coefficient`), plus the covering's own pull
     (`constructions.section`), as a flap at the spar that turns as far as the trailing edge deflects over the aft
     length: 0.8 of the trailing edge's rotation, under a load that falls linearly to it (`geometry.make_wing`).
+    With `parts`, also returns the aft section's moment [N m/m], the covering's turn [rad] and the compliance [rad per
+    N m/m] at each station (None for the earlier constructions), from which the optimization holds the turn as
+    stiffness times rotation equals moment, finite however flexible an iterate makes the aft section.
     """
     q, aero = section_aero(design, velocity, alpha, load_factor, model_size, weight)
     weight = design.mass_props_TOGW.mass * hw.g if weight is None else weight
     twist = structure.twist(wing_structure, q, aero["CM"], load_factor * weight, load_factor)
     if not is_2026_construction(design.params):
-        return twist, None
+        return (twist, None, None) if parts else (twist, None)
     sec = wing_structure["section"]
     moment = q * wing_structure["chord"] ** 2 * aft_moment_coefficient(aero, design.params["spar_x_over_c"])
     rotation = sec["covering_te_rotation"] + sec["aft_compliance"] * moment  # [rad, trailing edge up]
-    return twist, -180 / np.pi * 0.8 * rotation
+    camber = -180 / np.pi * 0.8 * rotation
+    if not parts:
+        return twist, camber
+    return twist, camber, dict(moment=moment, covering=sec["covering_te_rotation"], compliance=sec["aft_compliance"])
 
 
 def elastic_twist(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None):
@@ -239,8 +251,8 @@ def save_params(params: dict, path: Path) -> None:
     def to_json(v):
         if v is None or isinstance(v, (bool, str)):  # None (as a tail with no skins) stays null, not NaN
             return v
-        if isinstance(v, dict):  # As the construction's stock choices (params["construction_settings"])
-            return {k: to_json(u) for k, u in v.items()}
+        if isinstance(v, dict):  # The construction's stock choices
+            return {key: to_json(value) for key, value in v.items()}
         v = np.array(v, dtype=float)
         return float(v) if v.ndim == 0 else v.tolist()
 
@@ -520,10 +532,14 @@ def _problem(
     def flexed(velocity, alpha, load_factor, init_twist=None):
         """The airplane with its wing as it deforms at this airspeed, angle of attack [deg] and load
         factor, and the wing's twist at its stations [deg] (initial guess `init_twist`)."""
-        twist, camber = flight_shape(design, wing_structure, velocity, alpha, load_factor, settings.model_size)
+        twist, camber, flex = flight_shape(design, wing_structure, velocity, alpha, load_factor, settings.model_size, parts=True)
         twist = lifted(twist, np.zeros(n_stations) if init_twist is None else np.ravel(init_twist), 1.0)
-        if camber is not None:
-            camber = lifted(camber, np.zeros(n_stations), 0.1)
+        if flex is not None:  # Stiffness times rotation equals moment, in units of the aft section's moment at this speed
+            camber = opti.variable(init_guess=np.zeros(n_stations), n_vars=n_stations, scale=0.1,
+                                   lower_bound=-CAMBER_MAX, upper_bound=CAMBER_MAX)
+            rotation = -camber * np.pi / 180 / 0.8  # Of the trailing edge [rad, up], that the flap stands for
+            reference = 0.5 * structure.RHO * velocity**2 * wing_structure["chord"] ** 2 * 0.1
+            opti.subject_to((rotation - flex["covering"]) / flex["compliance"] / reference == flex["moment"] / reference)
         cambers.append(camber)
         return deformed_airplane(design, twist, deflection, camber), twist
 
