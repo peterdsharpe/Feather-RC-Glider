@@ -17,7 +17,10 @@ from feather import geometry as geo
 from feather import structure
 
 DESIGNS = Path(__file__).parent.parent / "designs"
-DESIGN_2026 = d.load_params(DESIGNS / "design_2026.json")
+SAVED_2026 = d.load_params(DESIGNS / "design_2026.json")
+# The 2026 design's chords about a straight spar at 30% of every chord, as a new design has them (the saved design
+# keeps its straight trailing edge, `wing_line_x_over_c` 1.0, as it was optimized before 2026-12-27)
+DESIGN_2026 = {k: v for k, v in SAVED_2026.items() if k != "wing_line_x_over_c"}
 
 
 def hot_wired() -> dict:
@@ -80,6 +83,7 @@ def test_migration_of_the_old_planform():
         del old[key]
     old.update(wing_root_chord=0.2, wing_taper=0.4, wing_rounding=0.47)
     new = geo.migrate_planform(old, shift=0.05)
+    assert new["wing_line_x_over_c"] == 1.0  # The old straight trailing edge
     eta = onp.asarray(new["wing_station_eta"])
     assert onp.allclose(eta, onp.asarray(geo.wing_stations({})))  # The old cross-sections
     chord = 0.2 * (1 - 0.4 * eta - 0.47 * (1 - onp.sqrt(1 - eta**2)))
@@ -89,12 +93,27 @@ def test_migration_of_the_old_planform():
     assert not {"wing_root_chord", "wing_taper", "wing_rounding"} & set(new)
     for key in ("x_nose", "x_tail", "ballast_x"):
         assert new[key] == pytest.approx(old[key] - 0.05)
-    # By default it moves the body as far as the wing's area-weighted quarter chord moves forward, from the
-    # straight trailing edge (leading edge at c_root - c) to the straight spar
+    # By default it is exact: the leading edge where it was (the trailing edge straight at the root's), and the
+    # body where it was
     default = geo.migrate_planform(old)
-    x_le_old, x_le_new = 0.2 - chord, onp.asarray(geo.wing_leading_edge_x(default, chord))
-    moved = onp.trapezoid(chord * (x_le_old - x_le_new), eta) / onp.trapezoid(chord, eta)
-    assert old["x_nose"] - default["x_nose"] == pytest.approx(moved)
+    assert onp.allclose(onp.asarray(geo.wing_leading_edge_x(default, chord, eta)), 0.2 - chord)
+    wing = geo.make_wing(default)
+    assert onp.allclose([float(x.xyz_le[0] + x.chord) for x in wing.xsecs], 0.2)
+    for key in ("x_nose", "x_tail", "ballast_x"):
+        assert default[key] == old[key]
+
+
+def test_swept_spar_is_straight():
+    """With `wing_sweep`, the spar stays one straight line at f of every chord, swept back by that angle."""
+    params = {**hot_wired(), "wing_sweep": 5.0}
+    wing = geo.make_wing({**params, "wing_twists": [0.0] * 4})
+    f = params["spar_x_over_c"]
+    spar = section_points(wing, f)
+    assert distance_from_line(spar).max() < 1e-9
+    y = spar[:, 1] / np.cosd(params["wing_dihedral"])  # Along the wing's own plane
+    assert onp.allclose(onp.diff(spar[:, 0]) / onp.diff(y), np.tand(5.0))
+    eta = geo.wing_stations(params)
+    assert onp.allclose(onp.asarray(geo.spar_x(params, eta)), spar[:, 0])
 
 
 @pytest.mark.parametrize(
@@ -188,8 +207,8 @@ def test_optimization_builds_and_iterates():
     import optimize
 
     guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
-    settings = optimize.settings_for(optimize.SETTINGS, DESIGN_2026)
-    opti, design, outputs = d._problem(settings, DESIGN_2026, free=True, guess=guess)
+    settings = optimize.settings_for(optimize.SETTINGS, SAVED_2026)
+    opti, design, outputs = d._problem(settings, SAVED_2026, free=True, guess=guess)
     assert np.is_casadi_type(design.params["wing_chords"]) and np.is_casadi_type(design.params["spar_x_over_c"])
     sol = opti.solve(
         max_iter=1,

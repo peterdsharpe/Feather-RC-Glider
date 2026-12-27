@@ -20,7 +20,7 @@ P = d.load_params(ROOT / "designs/design_2026.json")
 PERF = json.loads((ROOT / "designs/design_2026.performance.json").read_text())
 ETA = onp.asarray(geo.wing_stations(P), dtype=float)
 HALF = P["span"] / 2
-CHORD = P["wing_root_chord"] * geo.wing_chord_fraction(ETA, P["wing_taper"], P["wing_rounding"])
+CHORD = onp.asarray(geo.wing_chords(P, ETA), dtype=float)
 AIRFOIL = geo.make_wing_airfoil(P)
 N_ULT = 6.6 * 1.5  # napkin.py's: the stall-limited load at the envelope's top speed, times 1.5
 Q2 = 0.5 * 1.225 * (2 * PERF["speed"]) ** 2  # At twice the min-sink speed

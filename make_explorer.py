@@ -194,7 +194,7 @@ def _mesh(dsn, params) -> list:
     diameters = onp.asarray(params["spar_diameters"], dtype=float)
 
     def on_spar(eta):
-        return onp.array(geo.wing_point(params, eta, geo.spar_x(params)), dtype=float)
+        return onp.array(geo.wing_point(params, eta, geo.spar_x(params, eta)), dtype=float)
 
     for side in (1, -1):
         for k in range(len(stations) - 1):

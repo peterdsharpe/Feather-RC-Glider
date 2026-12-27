@@ -49,6 +49,7 @@ _MOLDED = ("B'", "B")
 _XI = onp.linspace(0, 0.98, 25)  # Along the aft section, spar (0) to trailing edge (1); the last 2% carry nothing
 _N_NOSE = 31
 NU_AIR = 1.5e-5  # Kinematic viscosity of air [m^2/s]
+X_SPAR = 0.3  # The spar's chord fraction when none is given (the designs' params["spar_x_over_c"]): napkin.py's
 
 
 @dataclass
@@ -124,7 +125,7 @@ def _arc(x, z):
     return dict(S0=np.sum(ds), S1=np.sum(zm * ds), S2=np.sum(zm**2 * ds), Sx=np.sum(xm * ds))
 
 
-def profile(airfoil, x_spar: float = geo.spar_x_over_c) -> dict:
+def profile(airfoil, x_spar=X_SPAR) -> dict:
     """
     The airfoil's geometry at unit chord, for the sections: the nose (leading edge to spar) and aft (spar to
     trailing edge) arcs of each surface (`_arc`), the solid nose and whole section (area 'A', first moment
@@ -210,7 +211,7 @@ def _aft_load_integral(D_list, L):
     return L * sum((integrand[i] + integrand[i + 1]) / 2 * (_XI[i + 1] - _XI[i]) for i in range(len(_XI) - 1))
 
 
-def section(airfoil, chord, settings: Settings, variables: dict, x_spar: float = geo.spar_x_over_c) -> dict:
+def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) -> dict:
     """
     The wing's section at each station, built as `settings.construction` says. Returns a dict of arrays at
     the stations:
@@ -517,7 +518,7 @@ def _refit(airfoil, z_upper, z_lower, name):
     )
 
 
-def membrane_kept_fraction(rib_spacing, chord, x_spar: float = geo.spar_x_over_c):
+def membrane_kept_fraction(rib_spacing, chord, x_spar=X_SPAR):
     """
     The fraction of the rib's departure from a straight line (spar to trailing edge) that heat-shrunk film keeps,
     averaged across a bay between ribs `rib_spacing` apart. Under equal tension both ways and no pressure
@@ -531,7 +532,7 @@ def membrane_kept_fraction(rib_spacing, chord, x_spar: float = geo.spar_x_over_c
     return np.tanh(k) / k
 
 
-def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar: float = geo.spar_x_over_c):
+def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR):
     """
     The airfoil the air sees at a station of chord `chord` (a number or a scalar expression), a KulfanAirfoil
     of the same order, its surfaces fitted (`_fit_surface`) to:
@@ -569,7 +570,7 @@ def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar: flo
     return _refit(airfoil, zu_air, zl_air, f"{airfoil.name} as built ({kind})")
 
 
-def rib_drag_coefficient(airfoil, chord, speed, settings: Settings, variables: dict, x_spar: float = geo.spar_x_over_c):
+def rib_drag_coefficient(airfoil, chord, speed, settings: Settings, variables: dict, x_spar=X_SPAR):
     """
     The drag of the rib tails' exposed faces under an open bottom (A, H), as a section drag coefficient on the
     chord: both faces of each rib below the film, in laminar skin friction (Blasius, mean C_f = 1.328 /
@@ -628,7 +629,7 @@ def _span_integral(f, eta, half_span):
     return 2 * half_span * _trap(f, onp.asarray(eta, dtype=float))
 
 
-def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x_spar: float = geo.spar_x_over_c) -> dict:
+def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x_spar=X_SPAR) -> dict:
     """
     Peter's hands-on hours to build the wing (both halves), its parts count, and the Cricut mats of balsa
     (12 x 24 in, three sheets of 4 in a mat, the grain along the 24 in): continuous in the design variables, so
@@ -723,7 +724,7 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
 
 
 def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, variables: dict,
-                       x_spar: float = geo.spar_x_over_c, gap: float = 2e-3) -> dict:
+                       x_spar=X_SPAR, gap: float = 2e-3) -> dict:
     """
     Whole Cricut mats of balsa for the wing, by packing (numbers only, for reports; `build` estimates them
     smoothly): each part's bounding box, its grain along the sheet's 24 in, packed first-fit-decreasing into

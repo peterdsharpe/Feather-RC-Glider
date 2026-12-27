@@ -75,11 +75,11 @@
     "vtail_hinge_fraction": 0.58,
     "vtail_dihedral": 59.99714470005735,
     "vtail_incidence": -4.955052856817053,
-    "x_nose": -0.15266101452076436,
-    "x_tail": 0.662564275478001,
+    "x_nose": -0.13670902676547864,
+    "x_tail": 0.6785162632332867,
     "foam_density": 43.0,
     "ballast_mass": 5.3581645460461325e-06,
-    "ballast_x": 0.23345667044510876,
+    "ballast_x": 0.24940865820039448,
     "wing_construction": "cast_foam",
     "folding_propeller": true,
     "spar_diameters": [
@@ -103,5 +103,6 @@
     "vtail_skin": "glass",
     "battery_capacity": 1182.75536871849,
     "vtail_adapter_wall": 0.0004,
-    "vtail_tab_depth": 0.008064569255292567
+    "vtail_tab_depth": 0.008064569255292567,
+    "wing_line_x_over_c": 1.0
 }

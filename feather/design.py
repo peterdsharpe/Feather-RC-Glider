@@ -57,11 +57,9 @@ def kulfan_parameters(airfoil_name: str) -> dict:
 VTAIL_ADAPTER_2023 = dict(vtail_adapter_wall=0.4e-3, vtail_tab_depth=5.06e-3)
 
 ### The 2023 design: the solution of the 2023 optimization, exported to XFLR5 then, and moved
-# to this datum (the root leading edge of the wing). Its planform, as it was defined then: a straight trailing
-# edge, the chord a straight taper plus an elliptic term that rounds the tip. On the straight spar at 30% of every
-# chord (`geometry.migrate_planform`), the wing's neutral point moves forward, and the body and the tail move
-# forward 65.7 mm with it, which keeps the static margin at the min-sink trim (AeroBuildup), as in
-# designs/design_2023.json.
+# to this datum (the root leading edge of the wing). Its planform, as it was defined then and built: a straight
+# trailing edge, the chord a straight taper plus an elliptic term that rounds the tip (`geometry.migrate_planform`
+# gives it exactly, with the spar at 30% of every chord as the 2023 model had it).
 DESIGN_2023 = geo.migrate_planform(dict(
     span=1.0,
     wing_root_chord=0.19622,
@@ -88,7 +86,7 @@ DESIGN_2023 = geo.migrate_planform(dict(
     dtube_thickness=hw.dtube_thickness_min,  # Not built up
     vtail_sheet_thickness=hw.vtail_sheet_thickness,  # Printed, so not used
     boom_scale=1.0,  # The tube on hand
-), shift=0.06565776148756439)
+))
 
 
 @dataclass

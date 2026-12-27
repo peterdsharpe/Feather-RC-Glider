@@ -76,11 +76,11 @@
     "vtail_areal_density": 0.253269916765755,
     "vtail_dihedral": 37.0,
     "vtail_incidence": -4.667,
-    "x_nose": -0.2152577614875644,
-    "x_tail": 0.6108422385124356,
+    "x_nose": -0.1496,
+    "x_tail": 0.6765,
     "foam_density": 43.0,
     "ballast_mass": 0.0,
-    "ballast_x": -0.06565776148756439,
+    "ballast_x": 0.0,
     "folding_propeller": false,
     "wing_construction": "cast_foam",
     "spar_diameters": [
@@ -100,5 +100,6 @@
     "vtail_sheet_thickness": 0.001,
     "boom_scale": 1.0,
     "vtail_adapter_wall": 0.0004,
-    "vtail_tab_depth": 0.005064759524312742
+    "vtail_tab_depth": 0.005064759524312742,
+    "wing_line_x_over_c": 1.0
 }

@@ -145,7 +145,7 @@ def wing_parts(params: dict, ws: dict = None) -> dict:
         for k in range(len(eta) - 1):
             mass = (mass_per_length[k] + mass_per_length[k + 1]) / 2 * ws["half_span"] * (eta[k + 1] - eta[k])
             a, b = (
-                geo.wing_point(params, eta[i], geo.wing_leading_edge_x(params, chord[i]) + x_over_c[i] * chord[i]) for i in (k, k + 1)
+                geo.wing_point(params, eta[i], geo.wing_leading_edge_x(params, chord[i], eta[i]) + x_over_c[i] * chord[i]) for i in (k, k + 1)
             )
             part = part + rod(mass, a, b) + rod(mass, [a[0], -a[1], a[2]], [b[0], -b[1], b[2]])
         out[name] = part

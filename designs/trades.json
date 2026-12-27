@@ -444,11 +444,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 56.21631211254259,
    "vtail_incidence": -3.989280629634287,
-   "x_nose": -0.1575904256983243,
-   "x_tail": 0.6058172778587272,
+   "x_nose": -0.10232257287230309,
+   "x_tail": 0.6610851306847484,
    "foam_density": 43.0,
    "ballast_mass": 1.186024700873503e-10,
-   "ballast_x": 0.1844381037227194,
+   "ballast_x": 0.2397059565487406,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -472,7 +472,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 1456.742752092709,
    "vtail_adapter_wall": 0.0005065132627028012,
-   "vtail_tab_depth": 0.009863673919037707
+   "vtail_tab_depth": 0.009863673919037707,
+   "wing_line_x_over_c": 1.0
   },
   "what": "The built-up wing at 300 m per charge, Rohacell + glass tail: the trades' reference"
  },
@@ -922,11 +923,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 56.853168902917,
    "vtail_incidence": -4.04099325879067,
-   "x_nose": -0.18118304307434885,
-   "x_tail": 0.6139761449797795,
+   "x_nose": -0.12556912504696893,
+   "x_tail": 0.6695900630071594,
    "foam_density": 43.0,
    "ballast_mass": 1.6875442844741115e-10,
-   "ballast_x": 0.17749048479136642,
+   "ballast_x": 0.2331044028187463,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -950,7 +951,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 1386.7285009075838,
    "vtail_adapter_wall": 0.0005872055679467175,
-   "vtail_tab_depth": 0.009947437034582162
+   "vtail_tab_depth": 0.009947437034582162,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.1776823928163903,
@@ -1403,11 +1405,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 57.481806962582816,
    "vtail_incidence": -3.8652051576295947,
-   "x_nose": -0.17033174776285176,
-   "x_tail": 0.5985464867793417,
+   "x_nose": -0.1083150906171193,
+   "x_tail": 0.6605631439250742,
    "foam_density": 43.0,
    "ballast_mass": 4.697830966196636e-12,
-   "ballast_x": 0.205997224201743,
+   "ballast_x": 0.26801388134747545,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -1431,7 +1433,8 @@
    "vtail_skin": "carbon",
    "battery_capacity": 1105.297059380043,
    "vtail_adapter_wall": 0.0005872841314111429,
-   "vtail_tab_depth": 0.010772917009310115
+   "vtail_tab_depth": 0.010772917009310115,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.18081866739510588,
@@ -1884,11 +1887,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 58.95225269125888,
    "vtail_incidence": -4.007341749963192,
-   "x_nose": -0.18685838338178404,
-   "x_tail": 0.6014962490921022,
+   "x_nose": -0.13561639749596038,
+   "x_tail": 0.6527382349779258,
    "foam_density": 43.0,
    "ballast_mass": 3.1325040189580565e-11,
-   "ballast_x": 0.19906756396547146,
+   "ballast_x": 0.2503095498512951,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -1912,7 +1915,8 @@
    "vtail_skin": null,
    "battery_capacity": 1059.2012249499744,
    "vtail_adapter_wall": 0.0004,
-   "vtail_tab_depth": 0.010086149718161007
+   "vtail_tab_depth": 0.010086149718161007,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.1815050756342502
@@ -2364,11 +2368,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 39.99929847324231,
    "vtail_incidence": -3.4751724571719804,
-   "x_nose": -0.18845560851612553,
-   "x_tail": 0.5901808155806055,
+   "x_nose": -0.123442227986909,
+   "x_tail": 0.6551941961098221,
    "foam_density": 43.0,
    "ballast_mass": 4.3361905951001527e-10,
-   "ballast_x": 0.1845124681149542,
+   "ballast_x": 0.24952584864417074,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -2392,7 +2396,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 1134.7917898580968,
    "vtail_adapter_wall": 0.0005184295348780118,
-   "vtail_tab_depth": 0.009981489511581166
+   "vtail_tab_depth": 0.009981489511581166,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.1844648485627099,
@@ -2846,11 +2851,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 46.88472694274274,
    "vtail_incidence": -3.8887728885856534,
-   "x_nose": -0.18623568872313864,
-   "x_tail": 0.6168102234378184,
+   "x_nose": -0.13380139447548592,
+   "x_tail": 0.6692445176854712,
    "foam_density": 43.0,
    "ballast_mass": 4.9233924503250225e-12,
-   "ballast_x": 0.2072700248935293,
+   "ballast_x": 0.259704319141182,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -2874,7 +2879,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 1350.228364247926,
    "vtail_adapter_wall": 0.000502789510609771,
-   "vtail_tab_depth": 0.009796044174031179
+   "vtail_tab_depth": 0.009796044174031179,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.17980758124602292,
@@ -3328,11 +3334,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 57.33010835080607,
    "vtail_incidence": -4.547009047832577,
-   "x_nose": -0.172649320424362,
-   "x_tail": 0.5524170707751395,
+   "x_nose": -0.17388447477994315,
+   "x_tail": 0.5511819164195584,
    "foam_density": 43.0,
    "ballast_mass": 1.021533572847687e-06,
-   "ballast_x": 0.18477286114403202,
+   "ballast_x": 0.18353770678845088,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -3355,7 +3361,8 @@
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
    "vtail_adapter_wall": 0.00045585926841248037,
-   "vtail_tab_depth": 0.00930605751964016
+   "vtail_tab_depth": 0.00930605751964016,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.18498277252035852,
@@ -3809,11 +3816,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 58.884090377695905,
    "vtail_incidence": -5.406363302560409,
-   "x_nose": -0.09995138150936442,
-   "x_tail": 0.5697625959750431,
+   "x_nose": -0.09299999017440162,
+   "x_tail": 0.5767139873100059,
    "foam_density": 43.0,
    "ballast_mass": 3.1868028327575257e-12,
-   "ballast_x": 0.26891807021816616,
+   "ballast_x": 0.27586946155312897,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -3836,7 +3843,8 @@
    "vtail_core": "rohacell",
    "vtail_skin": "glass",
    "vtail_adapter_wall": 0.0004,
-   "vtail_tab_depth": 0.005206532637247045
+   "vtail_tab_depth": 0.005206532637247045,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.19595165250950916,
@@ -4290,11 +4298,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 54.51914292068074,
    "vtail_incidence": -3.858909359899248,
-   "x_nose": -0.1560321096523526,
-   "x_tail": 0.610285341488153,
+   "x_nose": -0.0929999978617637,
+   "x_tail": 0.6733174532787419,
    "foam_density": 43.0,
    "ballast_mass": 2.951118215601529e-11,
-   "ballast_x": 0.2332264984587089,
+   "ballast_x": 0.2962586102492978,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -4318,7 +4326,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 1618.4317897068008,
    "vtail_adapter_wall": 0.0004062711406235934,
-   "vtail_tab_depth": 0.01089939497429028
+   "vtail_tab_depth": 0.01089939497429028,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.17535866144438245
@@ -4812,11 +4821,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 53.265474826067866,
    "vtail_incidence": -3.898556031111194,
-   "x_nose": -0.17151535626415482,
-   "x_tail": 0.5883276963742177,
+   "x_nose": -0.09299999100377694,
+   "x_tail": 0.6668430616345955,
    "foam_density": 43.0,
    "ballast_mass": 4.642287136744952e-12,
-   "ballast_x": 0.2136155554059535,
+   "ballast_x": 0.2921309206663314,
    "wing_construction": "built_up",
    "folding_propeller": true,
    "spar_diameters": [
@@ -4840,7 +4849,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 1608.0152923077617,
    "vtail_adapter_wall": 0.0004,
-   "vtail_tab_depth": 0.009865264678399453
+   "vtail_tab_depth": 0.009865264678399453,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.18103488534070375,
@@ -5400,11 +5410,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 56.542052920252324,
    "vtail_incidence": -4.639719379254257,
-   "x_nose": -0.15932558022311877,
-   "x_tail": 0.5810827986241364,
+   "x_nose": -0.09337480505699713,
+   "x_tail": 0.647033573790258,
    "foam_density": 16.0,
    "ballast_mass": 1.7594527267437803e-09,
-   "ballast_x": 0.1922209477106171,
+   "ballast_x": 0.25817172287673873,
    "wing_construction": "foam_core",
    "folding_propeller": true,
    "spar_diameters": [
@@ -5428,7 +5438,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 1077.3064140054437,
    "vtail_adapter_wall": 0.0004,
-   "vtail_tab_depth": 0.008620437001347543
+   "vtail_tab_depth": 0.008620437001347543,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.18660255370296927
@@ -5987,11 +5998,11 @@
    "vtail_hinge_fraction": 0.58,
    "vtail_dihedral": 58.424663976378895,
    "vtail_incidence": -5.332286411120284,
-   "x_nose": -0.15967392171252026,
-   "x_tail": 0.6139813651151504,
+   "x_nose": -0.09299999411275282,
+   "x_tail": 0.6806552927149179,
    "foam_density": 23.0,
    "ballast_mass": 1.5148618420478346e-10,
-   "ballast_x": 0.21711448270743997,
+   "ballast_x": 0.2837884103072074,
    "wing_construction": "xps_core",
    "folding_propeller": true,
    "spar_diameters": [
@@ -6015,7 +6026,8 @@
    "vtail_skin": "glass",
    "battery_capacity": 919.34665996868,
    "vtail_adapter_wall": 0.0004,
-   "vtail_tab_depth": 0.007935472376208067
+   "vtail_tab_depth": 0.007935472376208067,
+   "wing_line_x_over_c": 1.0
   },
   "starts": [
    0.18922686328846045

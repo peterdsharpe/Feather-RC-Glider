@@ -46,9 +46,9 @@ def twist(params: dict, eta) -> np.ndarray:
 
 
 def x_leading_edge(params: dict, eta) -> np.ndarray:
-    """The leading edge's x at fraction `eta` of the half-span [mm]: the spar's line runs at `spar_x_over_c` of
-    every chord."""
-    return float(geo.spar_x(params)) * MM - params["spar_x_over_c"] * chord(params, eta)
+    """The leading edge's x at fraction `eta` of the half-span [mm] (`geometry.wing_leading_edge_x`)."""
+    eta = np.asarray(eta, dtype=float)
+    return np.asarray(geo.wing_leading_edge_x(params, chord(params, eta) / MM, eta), dtype=float) * MM
 
 
 def x_trailing_edge(params: dict, eta) -> np.ndarray:
@@ -76,7 +76,7 @@ def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min
     thicken[0] = 0  # The leading edge stays a point
     thicken[x_over_c < 0.5] = 0  # Only the trailing edge is thin
     t = np.radians(float(twist(params, eta)))
-    x_spar = float(geo.spar_x(params)) * MM
+    x_spar = float(geo.spar_x(params, eta)) * MM
     aft = (x_over_c - params["spar_x_over_c"]) * c  # Of the spar, along the chord
 
     def turned(z):  # Nose-up about the spar: (x, z) of the surface

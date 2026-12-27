@@ -32,12 +32,12 @@ def test_airfoil_surfaces_do_not_cross(params):
 
 
 def test_spar_fits(params):
-    """Where the spar really runs: on its straight line (`geometry.spar_x`), at whatever fraction of each
-    section's chord that falls in the wing as built (`geometry.make_wing`)."""
+    """Where the spar really runs (`geometry.spar_x`: on a new design one straight line), at whatever fraction of
+    each section's chord that falls in the wing as built (`geometry.make_wing`)."""
     wing = geo.make_wing(params)
-    x_spar = float(geo.spar_x(params))
+    x_spar = np.asarray(geo.spar_x(params, geo.wing_stations(params)), dtype=float)
     x_over_c = np.array(
-        [(x_spar - float(x.xyz_le[0])) / (float(x.chord) * np.cos(np.radians(float(x.twist)))) for x in wing.xsecs]
+        [(xs - float(x.xyz_le[0])) / (float(x.chord) * np.cos(np.radians(float(x.twist)))) for xs, x in zip(x_spar, wing.xsecs)]
     )
     chord = np.array([float(x.chord) for x in wing.xsecs])
     depth = np.array([float(x.airfoil.local_thickness(f)) for x, f in zip(wing.xsecs, x_over_c)]) * chord
