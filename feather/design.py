@@ -205,6 +205,11 @@ class Settings:
     turn_bank_angle: float = 25.0  # [deg]
     turn_deflection_max: float = 15.0  # Of each ruddervator in the turn: elevator plus rudder [deg]
     turn_sideslip_max: float = 10.0  # [deg]
+    # The boom's twist under full rudder at the top of the envelope: twisted by theta, the tail turns its
+    # force with it, so a rudder input pitches by sin(theta) of its side force (9% at 5 deg). The 2023
+    # design twists 1.9 deg; unbounded, the 2026 design's thin boom and big tail twisted 50 deg.
+    boom_twist_max: float = 5.0  # [deg]
+    boom_twist_rudder: float = 20.0  # Full throw [deg], as in analysis.structures.tail_boom
     # The static margin, -dCm/dCL about the CG at fixed controls, at the design point. At these Reynolds
     # numbers, lift curves have kinks where the local derivative can take almost any value (an optimum
     # had a local margin of +8% where that over +-1 deg was 0), so it is taken over +-stability_alpha_step.
@@ -554,6 +559,17 @@ def _problem(
         * structure.tail_roll_moment_per_q(p, flow_angle_aeroelastic)
         * structure.boom_torsional_compliance(p)
     )  # Below 1, the boom holds the tail at 1.2 V_D
+    # The boom's twist under full rudder at the top of the envelope: the V-tail's moment about the boom by
+    # AeroBuildup on the tail alone, at the trim's angle of attack, without downwash (as
+    # analysis.structures.tail_boom), times the boom's compliance
+    tail_alone = asb.Airplane(
+        wings=[design.vtail], xyz_ref=[root_chord, 0, geo.boom_z], s_ref=1, c_ref=1, b_ref=1
+    ).with_control_deflections({"Rudder": settings.boom_twist_rudder})
+    rudder_moment = analysis(
+        airplane=tail_alone,
+        op_point=asb.OperatingPoint(velocity=speed * ratios[-1], alpha=envelope[-1].op_point.alpha),
+    ).run()["M_g"][0]
+    boom_twist = np.degrees(structure.boom_torsional_compliance(p) * np.abs(rudder_moment))
 
     ### Objective: the sink rate, plus the preference for ease of build
     build_penalty = settings.ballast_penalty * p["ballast_mass"] / 1e-3
@@ -619,6 +635,7 @@ def _problem(
         if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
             requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
         requirements["tail_roll"] = tail_roll <= 1
+        requirements["boom_twist"] = boom_twist <= settings.boom_twist_max
         if foam_wing:
             requirements.update(
                 airfoil_thickness=airfoil.max_thickness() >= settings.airfoil_thickness_min,
@@ -691,6 +708,7 @@ def _problem(
         confidence=design_point.aero["analysis_confidence"],
         dive_speed=dive_speed,
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
+        boom_twist=boom_twist,
         tail_roll_divergence_speed=structure.AEROELASTIC_MARGIN * dive_speed / np.fmax(tail_roll, 1e-6) ** 0.5,
         spar_stresses=stresses["spar"],
         wing_stresses=stresses["shared"],
