@@ -1,0 +1,379 @@
+"""
+The design explorer: one HTML page to view and compare Feather's designs, which opens offline.
+
+    uv run --extra explorer python make_explorer.py analyze [name ...]   # every analysis it shows; heavy
+    uv run --extra explorer python make_explorer.py build                # the page, from those results
+
+`analyze` runs, for each design (default: every designs/*.json with its performance, but the warm
+start), the glide and circling polars, stability, the climb and the mission, the structure, the spanwise
+loads, the airfoil's polars, the drawing sheet and a mesh of every part, and saves them as
+build/explorer/data/<name>.json. It takes a few minutes a design, one process each: run it on a remote
+box (`--workers` at a time), not on a shared workstation.
+
+`build` writes build/explorer/feather-explorer.html: explorer/page.html with explorer/app.js, the data,
+and plotly.js (from the `plotly` package of the `explorer` extra) inlined.
+"""
+
+import argparse
+import base64
+import dataclasses
+import json
+import multiprocessing
+import tempfile
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+import numpy as onp
+
+ROOT = Path(__file__).parent
+DESIGNS = ROOT / "designs"
+OUT = ROOT / "build" / "explorer"
+DATA = OUT / "data"
+SOURCE = ROOT / "explorer"
+
+# The designs and how the page names them, in the order it lists them
+LABELS = {
+    "design_2026": "2026 design: built-up wing, folding prop",
+    "option_foam_core_folding": "Hot-wire EPS core, folding prop",
+    "option_cast_foam_folding": "Cast foam (2023 concept), folding prop",
+    "option_built_up_rigid": "Built-up wing, rigid prop",
+    "option_foam_core_rigid": "Hot-wire EPS core, rigid prop",
+    "option_cast_foam_rigid": "Cast foam, rigid prop",
+    "design_2023": "2023 design, as drawn",
+}
+
+
+def jsonable(x):
+    """Numbers, arrays, complex numbers, dataclasses and nested containers, as JSON-ready values."""
+    if dataclasses.is_dataclass(x) and not isinstance(x, type):
+        return {f.name: jsonable(getattr(x, f.name)) for f in dataclasses.fields(x)}
+    if isinstance(x, dict):
+        return {str(k): jsonable(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [jsonable(v) for v in x]
+    if isinstance(x, (str, bool)) or x is None:
+        return x
+    a = onp.asarray(x)
+    if onp.iscomplexobj(a):
+        return {"real": jsonable(a.real), "imag": jsonable(a.imag)}
+    if a.dtype.kind in "fiu":
+        a = a.astype(float)
+        out = onp.where(onp.isfinite(a), a, onp.nan).tolist() if a.ndim else float(a)
+        return _nan_to_none(out)
+    return str(x)
+
+
+def _nan_to_none(v):
+    if isinstance(v, list):
+        return [_nan_to_none(u) for u in v]
+    return None if (isinstance(v, float) and not onp.isfinite(v)) else v
+
+
+def designs_available() -> list:
+    names = [p.stem for p in DESIGNS.glob("*.json") if not p.name.endswith(".performance.json")]
+    names = [n for n in names if (DESIGNS / f"{n}.performance.json").exists() and n not in ("start", "trades", "compare")]
+    known = [n for n in LABELS if n in names]
+    return known + sorted(set(names) - set(known))
+
+
+##### The analyses of one design
+
+
+def _geometry(dsn) -> dict:
+    """The outlines the three-view draws: every section's leading and trailing edge, both sides, and the
+    pod and boom as sections of width and height."""
+    def sections(wing):
+        out = []
+        for xs in wing.xsecs:
+            le = onp.array(xs.xyz_le, dtype=float)
+            twist = onp.radians(float(xs.twist))  # Nose-up positive, so the trailing edge drops
+            te = le + float(xs.chord) * onp.array([onp.cos(twist), 0, -onp.sin(twist)])
+            out.append(dict(le=le.tolist(), te=te.tolist(), chord=float(xs.chord), twist=float(xs.twist)))
+        return out
+
+    fuselage = dsn.airplane.fuselages[0] if dsn.airplane.fuselages else None
+    body = []
+    if fuselage is not None:
+        for xs in fuselage.xsecs:
+            body.append(dict(xyz=onp.array(xs.xyz_c, dtype=float).tolist(), width=float(xs.width), height=float(xs.height)))
+    from feather import geometry as geo
+
+    wing_af = geo.make_wing_airfoil(dsn.params)
+    tail_af = geo.vtail_airfoil
+    return dict(
+        wing=sections(dsn.wing),
+        vtail=sections(dsn.vtail),
+        body=body,
+        wing_airfoil=onp.array(wing_af.to_airfoil(n_coordinates_per_side=80).coordinates, dtype=float).round(5).tolist(),
+        vtail_airfoil=onp.array(tail_af.coordinates, dtype=float).round(5).tolist(),
+        wing_area=float(dsn.wing.area()),
+        wing_span=float(dsn.wing.span()),
+        wing_mac=float(dsn.wing.mean_aerodynamic_chord()),
+        wing_aspect_ratio=float(dsn.wing.aspect_ratio()),
+        vtail_area=float(dsn.vtail.area()),
+        stations=onp.asarray(geo.wing_stations(dsn.params), dtype=float).tolist(),
+        spar_diameters=onp.asarray(dsn.params["spar_diameters"], dtype=float).tolist(),
+        spar_end=geo.spar_end(dsn.params),
+        spar_x_over_c=geo.spar_x_over_c,
+    )
+
+
+def _mesh(dsn, params) -> list:
+    """Triangle meshes of the parts, for the 3D view, each with the direction it moves in the exploded view."""
+    from feather import geometry as geo
+    from feather import hardware as hw
+
+    parts = []
+
+    def add(name, group, points, faces, explode, color):
+        points = onp.asarray(points, dtype=float).round(5)
+        faces = onp.asarray(faces, dtype=int)
+        if faces.shape[1] == 4:  # Quads to triangles
+            faces = onp.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]])
+        parts.append(dict(
+            name=name, group=group, color=color, explode=list(map(float, explode)),
+            x=points[:, 0].tolist(), y=points[:, 1].tolist(), z=points[:, 2].tolist(),
+            i=faces[:, 0].tolist(), j=faces[:, 1].tolist(), k=faces[:, 2].tolist(),
+        ))
+
+    def box(center, size):
+        cx, cy, cz = center
+        sx, sy, sz = (s / 2 for s in size)
+        points = [[cx + a * sx, cy + b * sy, cz + c * sz] for a in (-1, 1) for b in (-1, 1) for c in (-1, 1)]
+        faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]]
+        return points, faces
+
+    def cylinder(start, end, radius, n=16):
+        start, end = onp.asarray(start, float), onp.asarray(end, float)
+        axis = end - start
+        axis = axis / onp.linalg.norm(axis)
+        ref = onp.array([0, 0, 1.0]) if abs(axis[2]) < 0.9 else onp.array([0, 1.0, 0])
+        u = onp.cross(axis, ref)
+        u /= onp.linalg.norm(u)
+        v = onp.cross(axis, u)
+        angles = onp.linspace(0, 2 * onp.pi, n, endpoint=False)
+        ring = [radius * (onp.cos(a) * u + onp.sin(a) * v) for a in angles]
+        points = [start + r for r in ring] + [end + r for r in ring]
+        faces = [[k, (k + 1) % n, n + (k + 1) % n, n + k] for k in range(n)]
+        return points, faces
+
+    add("Wing", "wing", *dsn.wing.mesh_body(method="quad", chordwise_resolution=24), (0, 0, 0.12), "#cfd8e3")
+    add("V-tail", "tail", *dsn.vtail.mesh_body(method="quad", chordwise_resolution=8), (0.18, 0, 0.08), "#e3d3c3")
+    for fuselage in dsn.airplane.fuselages:
+        add("Pod and boom", "fuselage", *fuselage.mesh_body(method="quad", tangential_resolution=16), (0, 0, -0.10), "#9aa3ad")
+    x_nose = params["x_nose"]
+    boom_top = geo.boom_z + geo.boom_diameters(params, 0.0)[0] / 2
+    boom_bottom = geo.boom_z - geo.boom_diameters(params, 0.0)[0] / 2
+    add("Brick (receiver, ESC, servos)", "avionics",
+        *box([x_nose + geo.brick_x, 0, boom_top + 1e-3 + hw.brick_size[2] / 2], hw.brick_size), (0, 0, 0.12), "#4c78a8")
+    add("Battery", "avionics",
+        *box([x_nose + geo.battery_x, 0, boom_bottom - 1e-3 - hw.battery_size[2] / 2], hw.battery_size), (0, 0, -0.16), "#e45756")
+    x_motor = x_nose + geo.motor_x
+    add("Motor", "propulsion",
+        *cylinder([x_motor - hw.motor_length / 2, 0, geo.motor_z], [x_motor + hw.motor_length / 2, 0, geo.motor_z], hw.motor_diameter / 2),
+        (-0.10, 0, 0), "#54a24b")
+    r_prop = hw.propeller_diameter / 2
+    x_prop = x_motor - hw.motor_length / 2 - 3e-3
+    add("Propeller (disk)", "propulsion",
+        *cylinder([x_prop - 0.5e-3, 0, geo.motor_z], [x_prop + 0.5e-3, 0, geo.motor_z], r_prop, n=32), (-0.18, 0, 0), "#b8c4a0")
+    # The spar: a tube from each station to the next, of the inner station's diameter, on both halves, at
+    # spar_x_over_c of the local chord (the trailing edge is straight, at x = the root chord)
+    stations = onp.asarray(geo.wing_stations(params), dtype=float)
+    diameters = onp.asarray(params["spar_diameters"], dtype=float)
+    root = params["wing_root_chord"]
+
+    def on_spar(eta):
+        chord = root * geo.wing_chord_fraction(eta, params["wing_taper"], params["wing_rounding"])
+        return onp.array(geo.wing_point(params, eta, root - chord + geo.spar_x_over_c * chord), dtype=float)
+
+    for side in (1, -1):
+        for k in range(len(stations) - 1):
+            if diameters[k] > 0:
+                p0, p1 = on_spar(stations[k]), on_spar(stations[k + 1])
+                p0[1], p1[1] = side * p0[1], side * p1[1]
+                add(f"Spar, {'right' if side > 0 else 'left'}, segment {k + 1}", "spar",
+                    *cylinder(p0, p1, diameters[k] / 2, n=10), (0, 0, 0.12), "#222222")
+    return parts
+
+
+def _mass(dsn) -> dict:
+    parts = [
+        dict(name=name, mass=float(mp.mass), x=float(mp.x_cg), y=float(mp.y_cg), z=float(mp.z_cg))
+        for name, mp in dsn.mass_props.items()
+    ]
+    total = dsn.mass_props_TOGW
+    return dict(
+        parts=parts,
+        total=float(total.mass),
+        cg=[float(total.x_cg), float(total.y_cg), float(total.z_cg)],
+        inertia=dict(Ixx=float(total.Ixx), Iyy=float(total.Iyy), Izz=float(total.Izz)),
+    )
+
+
+def _airfoil(dsn, perf) -> dict:
+    """NeuralFoil's polars of the wing's section at the design point's Reynolds number, at n_crit 5, 7 and 9
+    (9 is what AeroBuildup assumes), and of the tail's at its own."""
+    from feather import geometry as geo
+
+    alphas = onp.linspace(-4, 10, 57)
+    out = dict(alpha=alphas.tolist(), Re=float(perf["reynolds"]), wing={}, vtail={})
+    af = geo.make_wing_airfoil(dsn.params)
+    for n_crit in (5, 7, 9):
+        r = af.get_aero_from_neuralfoil(alpha=alphas, Re=perf["reynolds"], n_crit=n_crit, model_size="medium")
+        out["wing"][str(n_crit)] = {k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")}
+    tail_Re = perf["reynolds"] * dsn.vtail.mean_aerodynamic_chord() / dsn.wing.mean_aerodynamic_chord()
+    r = geo.vtail_airfoil.get_aero_from_neuralfoil(alpha=alphas, Re=tail_Re, model_size="medium")
+    out["vtail"] = dict(Re=float(tail_Re), **{k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")})
+    return out
+
+
+def _drawing(params, perf) -> str:
+    from feather import drawing
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "sheet"
+        drawing.make_drawing(params, path, perf=perf)
+        return base64.b64encode((path.with_suffix(".png")).read_bytes()).decode()
+
+
+def analyze_one(name: str) -> str:
+    """Every analysis of the design `name` that the page shows, saved as build/explorer/data/<name>.json.
+    Each part that fails is recorded with its traceback, and the rest go on."""
+    import warnings
+
+    warnings.filterwarnings("ignore")
+    from feather import design as d
+    from feather import structure
+    from feather.analysis import mission as m
+    from feather.analysis import performance as pf
+    from feather.analysis import stability as st
+    from feather.analysis import structures as structures
+    from feather.analysis import validation as val
+
+    t0 = time.time()
+    params = d.load_params(DESIGNS / f"{name}.json")
+    perf = json.loads((DESIGNS / f"{name}.performance.json").read_text())
+    dsn = d.make_design(params)
+    out = dict(name=name, label=LABELS.get(name, name), params=jsonable(params), performance=perf, errors={}, seconds={})
+    conditions = dict(
+        min_sink=dict(velocity=perf["speed"], alpha=perf["alpha"], elevator=perf["elevator"]),
+        slow=dict(velocity=perf["envelope_speeds"][0], alpha=perf["envelope_alphas"][0], elevator=perf["envelope_elevators"][0]),
+    )
+
+    def run(key, function):
+        t = time.time()
+        try:
+            out[key] = jsonable(function())
+        except Exception:  # Recorded, so that one analysis does not lose the rest
+            out[key] = None
+            out["errors"][key] = traceback.format_exc()
+        out["seconds"][key] = time.time() - t
+
+    run("geometry", lambda: _geometry(dsn))
+    run("mesh", lambda: _mesh(dsn, params))
+    run("mass", lambda: _mass(dsn))
+    run("polar", lambda: pf.speed_polar(dsn))
+    min_sink = (out.get("polar") or {}).get("min_sink")
+
+    def circling():
+        circle = pf.circling_polar(dsn, min_sink=min_sink)
+        early = pf.in_thermal(circle, pf.allen_thermal(**pf.EARLY_MORNING))
+        return dict(midday=circle, early_morning=early)
+
+    run("circling", circling)
+
+    def stability():
+        return dict(
+            modes=st.modes(params, min_sink=min_sink),
+            neutral_points=st.neutral_point_by_method(params, min_sink=min_sink),
+            cg_range=st.cg_range(params, min_sink=min_sink),
+        )
+
+    run("stability", stability)
+
+    def power():
+        speeds = perf["speed"] * onp.linspace(0.95, 2.6, 16)
+        throttles = onp.round(onp.arange(1.0, 0.39, -0.1), 2)
+        c = m.climb(dsn, speeds, throttles)
+        fastest, cheapest = m.best_climb_rate(c), m.least_energy_climb(c)
+        return dict(
+            climb=c,
+            fastest=fastest,
+            cheapest=cheapest,
+            mission_fastest=m.mission(fastest, perf["sink_rate"]),
+            mission_cheapest=m.mission(cheapest, perf["sink_rate"]),
+        )
+
+    run("power", power)
+
+    def spanwise():
+        return {k: val.spanwise_loads(dsn, c) for k, c in conditions.items()}
+
+    run("spanwise", spanwise)
+
+    def structure_():
+        loads = val.spanwise_loads(dsn, conditions["min_sink"])
+        n = structures.limit_load_factor(perf, loads)
+        n_ultimate = n["n_limit"] * structures.FACTOR_OF_SAFETY
+        return dict(
+            load_factor=n,
+            one_g=structures.wing_bending(dsn, loads, 1.0),
+            ultimate=structures.wing_bending(dsn, loads, n_ultimate),
+            n_ultimate=n_ultimate,
+            boom=structures.tail_boom(dsn, perf),
+            aeroelastic=structures.wing_aeroelasticity(dsn, conditions["min_sink"]),
+            required_speed=structure.AEROELASTIC_MARGIN * perf["dive_speed"],
+        )
+
+    run("structure", structure_)
+    run("airfoil", lambda: _airfoil(dsn, perf))
+    run("drawing", lambda: _drawing(params, perf))
+    out["seconds"]["total"] = time.time() - t0
+    DATA.mkdir(parents=True, exist_ok=True)
+    (DATA / f"{name}.json").write_text(json.dumps(out, allow_nan=False, separators=(",", ":")))
+    return f"{name}: {out['seconds']['total'] / 60:.1f} min, {len(out['errors'])} failed: {', '.join(out['errors']) or 'none'}"
+
+
+##### The page
+
+
+def build() -> Path:
+    import plotly
+
+    page = (SOURCE / "page.html").read_text()
+    app = (SOURCE / "app.js").read_text()
+    plotly_js = (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text()
+    names = [n for n in designs_available() if (DATA / f"{n}.json").exists()]
+    data = dict(
+        order=names,
+        designs={n: json.loads((DATA / f"{n}.json").read_text()) for n in names},
+        trades=json.loads((DESIGNS / "trades.json").read_text()) if (DESIGNS / "trades.json").exists() else None,
+        built=time.strftime("%Y-%m-%d %H:%M"),
+    )
+    blob = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
+    html = (
+        page.replace("/*PLOTLY*/", plotly_js)
+        .replace("/*DATA*/", f"window.FEATHER = {blob};")
+        .replace("/*APP*/", app)
+    )
+    OUT.mkdir(parents=True, exist_ok=True)
+    path = OUT / "feather-explorer.html"
+    path.write_text(html)
+    return path
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("stage", choices=["analyze", "build"])
+    parser.add_argument("names", nargs="*", help="designs to analyze (default: all)")
+    parser.add_argument("--workers", type=int, default=2)
+    args = parser.parse_args()
+    if args.stage == "analyze":
+        names = args.names or designs_available()
+        with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("spawn")) as pool:
+            for line in pool.map(analyze_one, names):
+                print(line, flush=True)
+    else:
+        print(build())
