@@ -48,8 +48,10 @@ def test_climb_and_mission(result, tmp_path):
     ### Energy balance: the propulsive power covers the drag and the gain in height
     c = result["climb"]
     weight = result["design"].mass_props_TOGW.mass * hw.g
+    trimmed = np.isfinite(c.climb_rate)  # NaN where the ruddervators cannot trim the climb
+    assert np.mean(trimmed) > 0.5
     assert np.allclose(
-        c.power["thrust"] * c.airspeed, (c.drag * c.airspeed + weight * c.climb_rate), rtol=2e-3
+        (c.power["thrust"] * c.airspeed)[trimmed], (c.drag * c.airspeed + weight * c.climb_rate)[trimmed], rtol=2e-3
     )
     mission = result["mission_cheapest"]
     assert np.all(np.diff(mission["climbs"]) < 0)

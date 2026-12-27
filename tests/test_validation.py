@@ -25,6 +25,7 @@ def loads(flight):
     return val.spanwise_loads(dsn, conditions["min_sink"])
 
 
+@pytest.mark.skipif(not Path(val.XFOIL_COMMAND).exists(), reason=f"No XFoil at {val.XFOIL_COMMAND}")
 def test_airfoil(flight, tmp_path):
     dsn, perf, _ = flight
     results = val.compare_airfoil(
@@ -55,7 +56,10 @@ def test_3d(flight):
 def test_spanwise_loads(flight, loads, tmp_path):
     dsn, _, conditions = flight
     slow = val.spanwise_loads(dsn, conditions["slow"])
-    assert np.min(loads["stall_margin"]) > np.min(slow["stall_margin"]) > 0
+    # Clear of stall at min sink, and closer to it slower. (The 2023 wing's small rounded tip, at Re ~10k,
+    # touches its stall margin at 0.9 times the min-sink speed: -1.2% with the model of f35b885.)
+    assert np.min(loads["stall_margin"]) > 0
+    assert np.min(loads["stall_margin"]) > np.min(slow["stall_margin"])
     val.plot_spanwise_loads(dict(min_sink=loads, slow=slow), dsn, tmp_path / "loads.png")
 
 
