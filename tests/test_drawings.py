@@ -1,0 +1,209 @@
+"""The drawing package (feather.drawings) and the bill of materials (feather.cad.bom): every sheet renders legibly
+(no overlapping or clipped text, a title block saying sheet n of N) for the stand-in designs and for changed ones,
+long lists paginate, a construction without a part skips its sheet, and the BOM merges and counts parts."""
+
+import json
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.text  # noqa: E402
+import numpy as np  # noqa: E402
+import pytest  # noqa: E402
+
+from feather import design as d  # noqa: E402
+from feather import drawing  # noqa: E402
+from feather import drawings as dr  # noqa: E402
+from feather.cad import bom  # noqa: E402
+from feather.cad import wing  # noqa: E402
+from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
+from feather.drawings import standin  # noqa: E402
+from test_drawing import text_overlaps  # noqa: E402
+
+STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+ROOT = Path(__file__).resolve().parents[1]
+pytestmark = pytest.mark.skipif(not STANDINS.exists(), reason="the stand-in designs are not on this machine")
+
+
+@pytest.fixture(autouse=True)
+def close_figures():
+    """Closes the figures a test kept open (it runs after monkeypatch has restored plt.close)."""
+    yield
+    plt.close("all")
+
+
+def load(name, **changes):
+    src = STANDINS / f"{name}_standin.json"
+    params = d.load_params(src)
+    params.update(changes)
+    return params, json.loads(src.with_suffix(".performance.json").read_text()), src
+
+
+def render(params, perf, path, monkeypatch, **kwargs):
+    """make_package's figures, kept open, and its paths."""
+    figures = []
+    monkeypatch.setattr(plt, "close", figures.append)
+    parts, stand = dr.package_parts(params)
+    paths = dr.make_package(params, perf, parts, path, standin_parts=stand, **kwargs)
+    pages = [f for f in figures if f.get_axes() and any(t.get_text().startswith("sheet ") for t in f.findobj(matplotlib.text.Text))]
+    return paths, pages, parts
+
+
+def texts(fig):
+    return [t.get_text() for t in fig.findobj(matplotlib.text.Text) if t.get_text().strip()]
+
+
+def clipped(fig):
+    """Texts that run off the page."""
+    r = fig.canvas.get_renderer()
+    W, H = fig.bbox.width, fig.bbox.height
+    out = []
+    for t in fig.findobj(matplotlib.text.Text):
+        if t.get_text().strip():
+            b = t.get_window_extent(r)
+            if b.x0 < -1 or b.y0 < -1 or b.x1 > W + 1 or b.y1 > H + 1:
+                out.append(t.get_text())
+    return out
+
+
+@pytest.mark.parametrize("name, changes", [
+    ("A_strip", {}),
+    ("H_strip", {}),
+    ("B1_xps", {}),
+    ("A_strip", dict(wing_sweep=20.0, rib_spacing=0.12)),  # A changed design: swept, ribs far apart
+    ("H_strip", dict(wing_sweep=-20.0, rib_spacing=0.3)),
+])
+def test_package_legible(name, changes, tmp_path, monkeypatch):
+    params, perf, src = load(name, **changes)
+    paths, pages, parts = render(params, perf, tmp_path / name, monkeypatch, png=False)
+    assert paths[0].suffix == ".pdf" and paths[0].stat().st_size > 50_000
+    n = len(pages)
+    titles = []
+    for i, fig in enumerate(pages):
+        t = texts(fig)
+        assert f"sheet {i + 1} of {n}" in t
+        assert any(s.startswith("Units mm") for s in t)
+        assert any(s.startswith("Scale ") for s in t)
+        assert text_overlaps(fig) == [], (i + 1, text_overlaps(fig)[:5])
+        assert clipped(fig) == [], (i + 1, clipped(fig)[:5])
+        titles.append(t)
+    flat = [" ".join(t) for t in titles]
+    kind = params["wing_construction"]
+    assert any("Foam:" in s for s in flat) == (kind in ("H", "B'", "B"))  # The foam sheet only where there is foam
+    assert any("Ribs at 1:1" in s for s in flat) == (kind in ("A", "A'", "H"))
+    for word in ("Wing half plan", "Section at the root", "Spar schedule", "Bill of materials", "Mass and CG", "Notes"):
+        assert any(word in s for s in flat), word
+    # Every rib of the rule (lane cad-builtup's) is in the rib table and on a 1:1 sheet
+    if kind in ("A", "A'", "H"):
+        ribs = dr.rib_rows(params, parts)
+        assert [r["y"] for r in ribs] == pytest.approx(standin.rib_stations(params), abs=0.1)
+        drawn = [s for s in flat if "Ribs at 1:1" in s]
+        for r in ribs:
+            assert any(f"Rib {r['n']}  y {r['y']:.1f}" in s for s in drawn)
+
+
+def test_pngs_and_pagination(tmp_path, monkeypatch):
+    """Ribs 15 mm apart: the rib table and the 1:1 ribs run on to more sheets; a PNG per sheet."""
+    params, perf, _ = load("A_strip", rib_spacing=0.015)
+    paths, pages, parts = render(params, perf, tmp_path / "dense", monkeypatch)
+    assert len(paths) == 1 + len(pages)
+    assert all(p.exists() and p.stat().st_size > 10_000 for p in paths)
+    n_ribs = len(dr.rib_rows(params, parts))
+    assert n_ribs == len(standin.rib_stations(params)) > 60
+    flat = [" ".join(texts(f)) for f in pages]
+    assert sum("Ribs at 1:1" in s for s in flat) >= 3
+    table = " ".join(s for s in flat if "Rib table" in s)
+    assert all(f" {r['n']} " in f" {table} " for r in dr.rib_rows(params, parts))
+
+
+def test_rib_tabs_from_outline():
+    """The rib table's tab heights: from the rib's lower edge, at the tab, down to the board."""
+    params, _, _ = load("A_strip")
+    parts = [p for p in standin.parts(params) if p.group == "rib"]
+    rows = dr.rib_rows(params, parts)
+    bz = standin.board_z(params)
+    for r in rows:
+        assert len(r["tabs"]) == 2
+        assert r["board_z"] == pytest.approx(bz)
+        x, _, zl = wing.section(params, r["y"] / (params["span"] / 2 * 1e3))
+        for (xt, _), h in zip(r["tabs"], r["tab_heights"]):
+            assert h == pytest.approx(np.interp(xt, x, zl) - bz)
+            assert h >= params.get("rib_tab_height", 0.010) * 1e3 - 1e-6  # The lowest rib's tab is the tab height
+
+
+def _simple(poly):
+    """Whether a closed polygon has no two non-adjacent edges crossing."""
+    p = np.asarray(poly, float)
+    n = len(p)
+    edges = [(p[i], p[(i + 1) % n]) for i in range(n)]
+
+    def cross(a, b, c, d):
+        def orient(p, q, r):
+            return np.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+        return orient(a, b, c) * orient(a, b, d) < 0 and orient(c, d, a) * orient(c, d, b) < 0
+
+    return not any(cross(*edges[i], *edges[j]) for i in range(n) for j in range(i + 2, n) if not (i == 0 and j == n - 1))
+
+
+@pytest.mark.parametrize("name", ["A_strip", "H_strip"])
+def test_standin_ribs_valid(name):
+    """The stand-in ribs: simple counterclockwise outlines, inside the section above the board."""
+    params, _, _ = load(name)
+    for p in standin.parts(params):
+        if p.group != "rib":
+            continue
+        assert _simple(p.outline), p.name
+        assert p.area() > 0 and bom.describe(p)[0] == "cut"
+        y = float(p.placement[1, 3])
+        x, zu, zl = wing.section(params, y / (params["span"] / 2 * 1e3))
+        u, v = p.outline.T
+        assert np.all(v <= np.interp(u, x, zu) + 1e-6)
+        assert np.all(v >= standin.board_z(params) - 1e-6)
+
+
+def test_bom_rows(tmp_path):
+    square = np.array([[0, 0], [10, 0], [10, 5], [0, 5]], float)
+    parts = [
+        FlatPart(name="rib_01", group="rib", material="balsa", thickness=1.0, density=100.0, outline=square),
+        FlatPart(name="rib_02", group="rib", material="balsa", thickness=1.0, density=100.0, outline=square.copy()),
+        FlatPart(name="rib_03", group="rib", material="balsa", thickness=1.0, density=100.0, outline=2 * square),
+        StockPart(name="cap", group="spar_cap", material="carbon", stock="strip 0.3 x 3 mm", section=(3.0, 0.3),
+                  density=1000.0, path=np.array([[0, 0, 0], [0, 100, 0]], float)),
+        SolidPart(name="motor", group="motor", material="bought", density=0, shape=None, mass_override=4.49e-3,
+                  mirrored_twin=False, frame="airplane"),
+    ]
+    rows = bom.bom_rows(parts)
+    assert [r["group"] for r in rows] == ["rib", "rib", "spar_cap", "motor"]
+    assert rows[0]["quantity"] == 4 and rows[0]["parts"] == "rib_01 .. rib_02 (2)"  # Two parts, each with a twin
+    assert rows[0]["mass_each_g"] == pytest.approx(50 * 1e-9 * 100 * 1e3)
+    assert rows[0]["mass_total_g"] == pytest.approx(4 * rows[0]["mass_each_g"])
+    assert rows[1]["size_mm"] == "20.0 x 10.0"
+    assert rows[2]["kind"] == "stock" and rows[2]["size_mm"] == "L 100.0" and rows[2]["quantity"] == 2
+    assert rows[3]["kind"] == "bought" and rows[3]["quantity"] == 1 and rows[3]["mass_total_g"] == pytest.approx(4.49)
+    assert bom.total_mass(rows) == pytest.approx(sum(p.mass() * bom.copies(p) for p in parts) * 1e3)
+    path = bom.write_csv(rows, tmp_path / "bom.csv")
+    lines = path.read_text().splitlines()
+    assert lines[0].split(",") == list(bom.COLUMNS) and len(lines) == 5
+
+
+def test_mass_check_rows():
+    """The mass sheet's rows: every mass model item, the CAD groups mapped to them; the stand-ins' web and film agree."""
+    params, _, _ = load("A_strip")
+    parts, _ = dr.package_parts(params)
+    rows = {r[0]: r for r in dr.mass_check_rows(params, parts)}
+    assert set(d.make_design(params).mass_props) <= set(rows)
+    for item in ("wing_web", "wing_covering", "wing_spar_caps"):
+        assert abs(float(rows[item][3].rstrip("%"))) < 2, rows[item]
+
+
+def test_general_arrangement_in_mm():
+    """The general arrangement, alone and as the package's first sheet, is dimensioned in mm."""
+    params, perf, _ = load("A_strip")
+    sheet, n = drawing.general_arrangement(params, perf, mass_table=False)
+    t = texts(sheet.fig)
+    assert f"{params['span'] * 1e3 * np.cos(np.radians(params['wing_dihedral'])):.0f}" in t
+    assert not any("Mass breakdown" in s for s in t)
+    plt.close(sheet.fig)
