@@ -113,11 +113,12 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     written["drawings"] = drawings.make_package(params, perf, parts, out / "drawings" / name, source=source)
     log(f"  {name}: drawings, {len(written['drawings']) - 1} sheets ({time.time() - t0:.0f} s)")
     rows = bom.bom_rows(parts)
-    written["bom"] = [bom.write_csv(rows, out / "bom.csv")]
+    totals = drawings.mass_totals(params, parts)
+    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals)]
     (out / "masses.txt").write_text(drawings.mass_report(params, parts) + "\n")
     written["masses"] = [out / "masses.txt"]
     written["avl"] = _aero_exports(params, out / "avl")
-    _readme(out, name, source, params, perf, parts, flown, tools, mats, problems, written)
+    _readme(out, name, source, params, totals, flown, tools, mats, problems, written)
     log(f"  {name}: done in {time.time() - t0:.0f} s")
     return written
 
@@ -138,8 +139,7 @@ def _git(*args) -> str:
         return "unknown"
 
 
-def _readme(out, name, source, params, perf, parts, flown, tools, mats, problems, written) -> None:
-    mass_cad = sum(p.mass() * bom.copies(p) for p in flown)
+def _readme(out, name, source, params, totals, flown, tools, mats, problems, written) -> None:
     dirty = "-dirty" if _git("status", "--porcelain", "--untracked-files=no") else ""
     lines = [
         f"Feather, {name}: CAD package",
@@ -149,17 +149,16 @@ def _readme(out, name, source, params, perf, parts, flown, tools, mats, problems
         "parts in parts/ sit on the right half, with the dihedral; the left half is their mirror image.",
         "",
         f"Parts: {len(flown)} flown ({sum(bom.copies(p) for p in flown)} pieces with the left half's), "
-        f"{len(tools)} tooling and patterns. CAD mass of the flown parts {mass_cad * 1e3:.2f} g; the mass model's "
-        f"all-up mass {float(perf.get('mass', float('nan'))) * 1e3:.2f} g (it adds glue and margins that have no part:"
-        " see masses.txt).",
+        f"{len(tools)} tooling and patterns. CAD mass of the flown parts as built {totals['cad_flown_g']:.2f} g; the mass "
+        f"model's all-up mass {totals['model_g']:.2f} g (it adds glue and margins that have no part: see masses.txt).",
         f"Cricut mats: {len(mats)}" + (f"; nesting PROBLEMS: {len(problems)} (cut/summary.txt)" if problems else "; nesting checked, no overlaps"),
         "",
         "What is where:",
     ]
-    for key, paths in written.items():
-        if paths:
-            folder = sorted({str(Path(p).relative_to(out).parts[0]) for p in paths})
-            lines.append(f"  {key:10s} {len(paths):4d} files in {', '.join(folder)}")
+    for key, paths in written.items():  # Each folder's files counted on disk
+        for folder in sorted({Path(p).relative_to(out).parts[0] for p in paths}):
+            n = sum(f.is_file() for f in (out / folder).rglob("*")) if (out / folder).is_dir() else int((out / folder).is_file())
+            lines.append(f"  {key:10s} {n:4d} files in {folder}{'/' if (out / folder).is_dir() else ''}")
     lines += ["", "See drawings/ for the drawing package (its Notes sheet lists every judged number)."]
     (out / "README.txt").write_text("\n".join(lines) + "\n")
 

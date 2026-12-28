@@ -3,7 +3,9 @@ The bill of materials of Feather's CAD package: one row per distinct part, from 
 (`feather.cad.parts` types, mm).
 
 Identical parts merge into one row: same kind, group, material, stock or thickness, size (to 0.1 mm) and mass (to
-0.01 g). A part's quantity in the airplane is its `quantity`, twice over if it has a mirrored twin on the left half.
+0.01 g). A part's quantity in the airplane is its `quantity`, twice over if it has a mirrored twin on the left half. Column
+`use`: "flown", or "tooling" for the jig, templates, patterns, mold sheets and foam blocks (`package.is_tooling`);
+`write_csv`'s totals count the flown rows only (`total_mass(rows, "flown")`).
 """
 
 import csv
@@ -13,7 +15,7 @@ import numpy as np
 
 from feather.cad.parts import FlatPart, StockPart
 
-COLUMNS = ("group", "parts", "kind", "material", "stock", "size_mm", "quantity", "mass_each_g", "mass_total_g")
+COLUMNS = ("group", "parts", "use", "kind", "material", "stock", "size_mm", "quantity", "mass_each_g", "mass_total_g")
 
 
 def copies(part) -> int:
@@ -45,20 +47,24 @@ def describe(part) -> tuple[str, str, str]:
 
 def bom_rows(parts) -> list[dict]:
     """
-    Rows of the BOM, in the order the parts first appear: group, parts (names merged), kind (cut, stock, printed,
-    bought, made), material, stock, size_mm, quantity (in the airplane), mass_each_g and mass_total_g.
+    Rows of the BOM, in the order the parts first appear: group, parts (names merged), use (flown, tooling), kind
+    (cut, stock, printed, bought, made), material, stock, size_mm, quantity (in the airplane), mass_each_g and
+    mass_total_g.
     """
+    from feather.cad.package import is_tooling
+
     rows = {}
     for part in parts:
         kind, stock, size = describe(part)
         m = part.mass() * 1e3
-        key = (kind, part.group, part.material, stock, size, round(m, 2))
+        use = "tooling" if is_tooling(part) else "flown"
+        key = (kind, part.group, use, part.material, stock, size, round(m, 2))
         if key in rows:
             row = rows[key]
             row["names"].append(part.name)
             row["quantity"] += copies(part)
         else:
-            rows[key] = dict(group=part.group, names=[part.name], kind=kind, material=part.material, stock=stock,
+            rows[key] = dict(group=part.group, names=[part.name], use=use, kind=kind, material=part.material, stock=stock,
                              size_mm=size, quantity=copies(part), mass_each_g=m)
     out = []
     for row in rows.values():
@@ -69,13 +75,14 @@ def bom_rows(parts) -> list[dict]:
     return out
 
 
-def total_mass(rows) -> float:
-    """[g] of the rows."""
-    return float(sum(r["mass_total_g"] for r in rows))
+def total_mass(rows, use=None) -> float:
+    """[g] of the rows of `use` ("flown", "tooling"; None: all)."""
+    return float(sum(r["mass_total_g"] for r in rows if use is None or r["use"] == use))
 
 
-def write_csv(rows, path) -> Path:
-    """Writes the rows as CSV (masses to 0.001 g); returns the path."""
+def write_csv(rows, path, totals: dict = None) -> Path:
+    """Writes the rows as CSV (masses to 0.001 g), then, with `totals` (`feather.drawings.mass_totals`), rows of
+    group TOTAL: the flown rows' sum (as cut), the flown parts as built and the model's all-up mass; returns the path."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", newline="") as f:
@@ -83,4 +90,10 @@ def write_csv(rows, path) -> Path:
         w.writeheader()
         for r in rows:
             w.writerow({**r, "mass_each_g": f"{r['mass_each_g']:.3f}", "mass_total_g": f"{r['mass_total_g']:.3f}"})
+        total = [] if totals is None else [
+            ("flown rows, as cut (the ribs with their jig tabs)", total_mass(rows, "flown")),
+            ("flown, as built (the tabs cut off): the CAD mass of masses.txt and README.txt", totals["cad_flown_g"]),
+            ("the mass model's all-up mass (glue and ballast included)", totals["model_g"])]
+        for what, g in total:
+            w.writerow(dict(group="TOTAL", parts=what, use="flown", mass_total_g=f"{g:.3f}"))
     return path

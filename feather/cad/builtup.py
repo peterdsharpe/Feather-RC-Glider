@@ -305,9 +305,20 @@ def _dihedral(params):
     return np.radians(params["wing_dihedral"])
 
 
+_ENDS = {}
+
+
 def cap_layer_ends(params) -> np.ndarray:
     """y [mm] where each spar cap layer ends (layer 1 first): at the midpoint between the last analysis station with
-    at least k layers (`params["cap_layers"]`, rounded to whole layers) and the next, or at the tip."""
+    at least k layers (`params["cap_layers"]`, rounded to whole layers) and the next, or at the tip; or, a strip
+    layer above the first, sooner: where the stacks with it would leave the web less than `DEPTH_MIN` (the model
+    checks its caps' room, caps_fit, at the stations only, for its own fractional layers; whole layers carried to
+    the midpoint can cross where the section thins between the stations). Layer 1 is never cut short, as the cap
+    would stop; where even it leaves no web, the caps meet (`conflicts`). Rods bundle one high: a rod more takes no
+    depth."""
+    key = _key(params)
+    if key in _ENDS:
+        return _ENDS[key].copy()
     y = np.asarray(geo.wing_stations(params), dtype=float) * _half_span(params)
     n = np.rint(np.asarray(params["cap_layers"], dtype=float)).astype(int)
     ends = []
@@ -317,7 +328,23 @@ def cap_layer_ends(params) -> np.ndarray:
             break
         j = j[-1]
         ends.append(y[-1] if j == len(y) - 1 else (y[j] + y[j + 1]) / 2)
-    return np.array(ends)
+    if not hw.cap_stocks[C.settings_of(params).cap_stock].get("bundled", False):
+        for k in range(2, len(ends) + 1):
+            room = lambda y_: Station(params, y_, n_layers=0).room(k) > DEPTH_MIN  # noqa: E731
+            ys = np.r_[y[y < ends[k - 1]], ends[k - 1]]
+            bad = [i for i, y_ in enumerate(ys) if not room(y_)]
+            if bad and bad[0] == 0:  # No room at the root: no layer k, nor any above it
+                del ends[k - 1:]
+                break
+            if bad:  # The room is linear in y within a panel: bisect the first span that loses it
+                a, b = ys[bad[0] - 1], ys[bad[0]]
+                while b - a > 1e-3:
+                    a, b = ((a + b) / 2, b) if room((a + b) / 2) else (a, (a + b) / 2)
+                ends[k - 1] = min(a, ends[k - 2])
+    if len(_ENDS) > 64:
+        _ENDS.clear()
+    _ENDS[key] = np.array(ends)
+    return _ENDS[key].copy()
 
 
 def layers_at(params, y) -> int:
@@ -342,7 +369,7 @@ class Station:
     """The section's geometry at span y [mm], in its chord's frame (x' from the leading edge, z' normal), with what
     turns it into the half's frame (`to_half`)."""
 
-    def __init__(self, params, y):
+    def __init__(self, params, y, n_layers=None):
         self.params = params
         self.sv = C.settings_of(params)
         self.kind = self.sv.construction
@@ -363,7 +390,7 @@ class Station:
         self.contour = np.vstack([up[::-1], lo[1:]])  # Counterclockwise, open at the trailing edge
         self._insets = {}
         # The model's section at this chord, with the cap layers present here
-        self.n_layers = layers_at(params, y)
+        self.n_layers = layers_at(params, y) if n_layers is None else n_layers
         variables = dict(C.variables_of(params), cap_layers=float(self.n_layers))
         self.model = C.section(airfoil, self.c / MM, self.sv, variables, params["spar_x_over_c"])
         self.cap = hw.cap_stocks[self.sv.cap_stock]
@@ -481,11 +508,16 @@ class Station:
         pts = [P + T * a - N * grow, P + T * b - N * grow, P + T * b + N * self.stack, P + T * a + N * self.stack]
         return _ccw(np.array(pts))
 
-    def stack_inner(self, upper, x):
-        """z' of the stack's inner face (toward the web) at x'."""
+    def stack_inner(self, upper, x, stack=None):
+        """z' of the stack's inner face (toward the web) at x', of this station's stack or one `stack` [mm] high."""
         P, T, N = self.cap_frame(upper)
-        Q = P + N * self.stack
+        Q = P + N * (self.stack if stack is None else stack)
         return Q[1] + (np.asarray(x) - Q[0]) * T[1] / T[0]
+
+    def room(self, n):
+        """The web's depth [mm] at the spar line between stacks of n strip layers."""
+        h = n * self.cap["height"] * MM
+        return float(self.stack_inner(True, self.xs, h) - self.stack_inner(False, self.xs, h))
 
     def web_polygon(self, x0=None, x1=None):
         x0 = self.xs - self.t_web / 2 if x0 is None else x0
@@ -1275,8 +1307,8 @@ def mass_check(params) -> list:
     return rows
 
 
-def mass_report(params) -> str:
-    """`mass_check` as text, each difference over 2% explained."""
+def mass_reasons(params) -> dict:
+    """{group: why its CAD mass differs from the model's} for the groups of `mass_check`."""
     sv = C.settings_of(params)
     hs = _half_span(params)
     n_ribs = len(rib_stations(params))
@@ -1286,7 +1318,8 @@ def mass_report(params) -> str:
     longer = float(np.mean([p.length() / np.ptp(p.path[:, 1]) for p in caps]))
     why = dict(
         spar_cap=f"the model's masses are per unit span; a member swept along the spar line is {longer:.3f} times "
-                 "longer (1/cos of its sweep); and the caps end in the canted plane of symmetry",
+                 "longer (1/cos of its sweep); the caps end in the canted plane of symmetry; and a layer above the "
+                 f"first ends sooner where it would leave the web less than {DEPTH_MIN} mm (`cap_layer_ends`)",
         web="as the caps; and the web stops where the stacks leave it less than "
             f"{DEPTH_MIN} mm (`conflicts`)",
         dbox="the model's sheet ends at the spar line, the CAD's at the caps' aft edge (the brief's rule), and is "
@@ -1308,6 +1341,12 @@ def mass_report(params) -> str:
         **{"film margin": f"the {FILM_GLUE_MARGIN:.0f} mm glue margin all round each pattern (judged), not in the model"},
         brace="the model's allowance for the whole joint, the tips and the doubled root ribs (hw.wing_joint_mass)",
     )
+    return why
+
+
+def mass_report(params) -> str:
+    """`mass_check` as text, each difference over 2% explained (`mass_reasons`)."""
+    why = mass_reasons(params)
     lines = [f"{'group':12s} {'CAD [g]':>9s} {'model [g]':>10s} {'diff':>7s}"]
     for group, cad, model in mass_check(params):
         diff = (cad / model - 1) if model > 0 else np.inf
