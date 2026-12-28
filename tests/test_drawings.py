@@ -10,6 +10,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.collections  # noqa: E402
 import matplotlib.text  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
@@ -69,6 +70,47 @@ def clipped(fig):
     return out
 
 
+def outside_border(fig):
+    """Lines, patches and texts (as clipped) that reach outside the sheet's border by more than 1.5 pixels."""
+    from matplotlib.transforms import Bbox
+
+    fig.canvas.draw()  # Lays out the leaders' arrows
+    r = fig.canvas.get_renderer()
+    ax = fig.axes[0]
+    W, H = fig.get_size_inches()
+    (x0, y0), (x1, y1) = ax.transData.transform([(dr.BORDER, dr.BORDER), (W - dr.BORDER, H - dr.BORDER)])
+    artists = list(ax.lines) + list(ax.patches) + list(ax.collections) + [t for t in ax.texts if t.get_text().strip()]
+    artists += [t.arrow_patch for t in ax.texts if getattr(t, "arrow_patch", None) is not None]
+    out = []
+    for a in artists:
+        if not a.get_visible():
+            continue
+        b = (a.get_datalim(ax.transData).transformed(ax.transData) if isinstance(a, matplotlib.collections.Collection)
+             else a.get_window_extent(r))
+        clips = [a.get_clip_box(), a.get_clip_path()] if a.get_clip_on() else []  # A Rectangle clips by its box
+        for clip in clips:
+            if clip is not None and b is not None:
+                b = Bbox.intersection(b, clip if isinstance(clip, Bbox) or hasattr(clip, "x0")
+                                      else clip.get_fully_transformed_path().get_extents())
+        if b is None:
+            continue
+        if b.x0 < x0 - 1.5 or b.y0 < y0 - 1.5 or b.x1 > x1 + 1.5 or b.y1 > y1 + 1.5:
+            out.append(a.get_text() if hasattr(a, "get_text") else repr(a))
+    return out
+
+
+def crossing_leaders(fig):
+    """Pairs of leader lines (the callouts' arrows) on `fig` that cross."""
+    segs = [(np.asarray(t.xy, float), np.asarray(t.get_position(), float)) for t in fig.axes[0].texts
+            if getattr(t, "arrow_patch", None) is not None and t.get_text().strip()]  # Point to the text's corner
+
+    def orient(p, q, r):
+        return np.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]))
+
+    return [(i, j) for i, (a, b) in enumerate(segs) for j, (c, e) in enumerate(segs[i + 1:], i + 1)
+            if orient(a, b, c) * orient(a, b, e) < 0 and orient(c, e, a) * orient(c, e, b) < 0]
+
+
 @pytest.mark.parametrize("name, changes", [
     ("A_strip", {}),
     ("H_strip", {}),
@@ -89,6 +131,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
         assert any(s.startswith("Scale ") for s in t)
         assert text_overlaps(fig) == [], (i + 1, text_overlaps(fig)[:5])
         assert clipped(fig) == [], (i + 1, clipped(fig)[:5])
+        assert outside_border(fig) == [], (i + 1, outside_border(fig)[:5])
         titles.append(t)
     flat = [" ".join(t) for t in titles]
     kind = params["wing_construction"]
@@ -233,3 +276,43 @@ def test_pod_sheet_draws_printed_parts(tmp_path, monkeypatch):
     t = " ".join(texts(fig))
     assert "motor_mount (LW-PLA, printed)" in t and "wing_mount" in t
     assert text_overlaps(fig) == [] and clipped(fig) == []
+
+
+def test_judged_constants():
+    """The notes' judged numbers: every one marked in the code that the construction uses, none that it does not."""
+    names = lambda kind: {f"{m}.{n}" for m, n, _, _ in dr.judged_constants(kind)}  # noqa: E731
+    a, h, b = names("A"), names("H"), names("B")
+    for key in ("cad.nesting.GAP", "constructions.build.nesting", "cad.builtup.FILM_GLUE_MARGIN", "cad.pod.motor_plate",
+                "constructions.Settings.riblet_depth", "drawings.STATION_TOL"):
+        assert key in a, key
+    assert not any(k.startswith(("cad.cores", "cad.hotwire")) for k in a) and "drawings.FOAM_MARGIN" not in a
+    assert {"cad.hotwire.kerf", "cad.cores.cloth_trim", "cad.builtup.TAB_GAP"} <= h and "cad.builtup.TAB_X_NOSE" not in h
+    assert "cad.builtup.TAB_WIDTH" not in b and "constructions.Settings.rib_tab_height" not in b
+    assert all("judged" in note.lower() for _, _, _, note in dr.judged_constants("A"))
+
+
+def test_riblets_and_notes(tmp_path, monkeypatch):
+    """The plan draws every riblet and tables them; the notes list the judged numbers and the model's glue; the
+    general arrangement's all-up mass is the mass sheet's model total; the pod sheet draws no tooling and its
+    leaders do not cross."""
+    params, perf, _ = load("A_strip")
+    paths, pages, parts = render(params, perf, tmp_path / "A", monkeypatch, png=False)
+    flat = [" ".join(texts(f)) for f in pages]
+    riblets = dr.riblet_rows(parts)
+    if any(p.group == "riblet" for p in parts):
+        assert len(riblets) == sum(p.group == "riblet" for p in parts) > 0
+        table = " ".join(s for s in flat if "Riblet table" in s)
+        for r in riblets:
+            assert f"{r['y']:.1f}" in table and f"{r['x1'] - r['x0']:.1f}" in table
+    notes = " ".join(s for s in flat if s.count("Notes") and "judged" in s)
+    assert "cad.nesting.GAP = 1.5" in notes and "hotwire" not in notes
+    glue = dr._model_masses(params)["glue"] * 1e3
+    assert f"glue, the expected growth, {glue:.2f} g" in notes
+    total = dr.model_total(params, parts) * 1e3
+    assert any(f"{total:.1f} g" in s for s in flat[:1]), "the general arrangement's all-up mass"
+    assert any(f"model all-up {total:.2f} g" in s for s in flat)
+    (pod,) = [f for f in pages if any("Pod at 1:1" in t for t in texts(f))]
+    assert not any("jig_" in t for t in texts(pod))
+    assert crossing_leaders(pod) == []
+    if any(p.group.startswith("jig_joining") for p in parts):
+        assert any("joining the halves" in s and "jig_joining_v_front" in s for s in flat)
