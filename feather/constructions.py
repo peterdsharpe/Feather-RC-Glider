@@ -221,8 +221,8 @@ def _sheet(E, t, arcs, c):
 def _rib_tail_EI(settings, variables, prof, c):
     """The bending stiffness [N m^2] of a rib tail at each of `_XI`: its two carbon caps on its top and bottom edges,
     inside the section's depth d, and the balsa between them (grain along the chord), d - 2 t_c deep. Each cap adds
-    its own w t_c^3 / 12, so that where an iterate leaves no room between the caps (`constraints`' rib_caps_fit) the
-    stiffness is that of the two caps bonded, never zero."""
+    its own w t_c^3 / 12, so that where the section is too thin for balsa between them (toward the trailing edge, where
+    free-flight ribs' caps meet) the stiffness is that of the two caps bonded, never zero."""
     t_rc = variables["rib_cap_thickness"]
     out = []
     for i in range(len(_XI)):
@@ -496,12 +496,9 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
             for i in range(len(_XI) - 3)  # To 90% of the aft section, where the load still is
         ]
         out["rib_tail_strength"] = _smooth_min(margins)
-        # The rib's two caps fit in its depth along the tail, to the trailing-edge strip, as the spar's caps must
-        # (caps_fit): the least depth there (smoothly) against the caps' 2 t_c
-        gate = sec["rib_tail_gate"]
-        depth = [prof["thickness_aft"][i] * c + (1 - gate[i]) * c for i in range(len(_XI))]  # The strip's part: none
-        least = np.softmin(*depth, softness=2e-5)  # Below the least by at most 0.06 mm
-        out["rib_caps_fit"] = _margin(least, 2 * variables["rib_cap_thickness"], 1e-6)
+        # No requirement that the rib's caps fit apart in its depth: toward the trailing edge they meet and bond, as on
+        # free-flight ribs, and the tail there is the two caps (`_rib_tail_EI`); the section as built is then no
+        # thinner than 2 t_c, a tenth of a millimetre or two
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
         out["covering_taut_1g"] = _margin(hw.mylar_shrink_stress / hw.mylar_youngs_modulus, eps_bend, 1e-9)

@@ -539,12 +539,21 @@ def _problem(
     _lifted = []
 
     def lifted(expression, init_guess, scale):
+        """An unknown equal to `expression`, which it stands for in the geometry; with no `init_guess`, it starts at
+        the expression's own value at the start, so that the start does not violate it (a deflection of zero, against
+        the 1 g bend of a 2 m wing, began round 12 with a violation of 13 in units of 10 mm)."""
+        if init_guess is None:
+            try:
+                init_guess = np.ravel(opti.value(expression, opti.initial()))
+            except Exception:
+                init_guess = np.zeros(n_stations)
         unknown = opti.variable(init_guess=init_guess, n_vars=n_stations, scale=scale)
         opti.subject_to(unknown / scale == expression / scale)
         _lifted.append((f"lifted_{len(_lifted)}", unknown / scale - expression / scale))
         return unknown
 
-    deflection = lifted(bend(wing_structure, weight), np.ravel(g.get("deflection", np.zeros(n_stations))), 1e-2)
+    saved_deflection = np.ravel(g["deflection"]) if "deflection" in g else np.zeros(0)
+    deflection = lifted(bend(wing_structure, weight), saved_deflection if len(saved_deflection) == n_stations else None, 1e-2)
     ratios = np.array(settings.speed_ratios)
     envelope_init_twists = (
         np.reshape(g["envelope_twists"], (len(ratios), n_stations)) if "envelope_twists" in g else [None] * len(ratios)
@@ -557,7 +566,7 @@ def _problem(
         """The airplane with its wing as it deforms at this airspeed, angle of attack [deg] and load
         factor, and the wing's twist at its stations [deg] (initial guess `init_twist`)."""
         twist, camber, flex = flight_shape(design, wing_structure, velocity, alpha, load_factor, settings.model_size, parts=True)
-        twist = lifted(twist, np.zeros(n_stations) if init_twist is None else np.ravel(init_twist), 1.0)
+        twist = lifted(twist, None if init_twist is None or np.size(init_twist) != n_stations else np.ravel(init_twist), 1.0)
         if flex is not None and not settings.aft_flex:
             camber = None
         elif flex is not None:  # A lifted unknown, as the twist, equal to the flex saturated at the flap model's range

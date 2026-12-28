@@ -226,5 +226,5 @@ def test_margins_give_demand_over_capacity(kind):
             assert onp.all((g > -1) & (g <= 1)), (name, scale, g)
             ratio = (1 - g) / (1 + g)
             assert onp.all(ratio >= 0), (name, scale)
-            if scale == 0.0 and name != "rib_caps_fit":  # Its demand is geometric: the caps' depth over the rib's
+            if scale == 0.0:
                 assert onp.all(ratio < 0.05), name  # Give or take the floors and the smooth minima
