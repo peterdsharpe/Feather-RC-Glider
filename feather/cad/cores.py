@@ -166,11 +166,9 @@ def _outer(params, y):
     return turned(zu), turned(zl)
 
 
-def _normals(poly, closed=True):
-    """Unit normals to the left of each edge of a polyline (inward of a counterclockwise polygon)."""
-    nxt = np.roll(poly, -1, axis=0) if closed else poly[1:]
-    cur = poly if closed else poly[:-1]
-    t = nxt - cur
+def _normals(poly):
+    """Unit normals to the left of each edge of a closed polygon (inward if it is counterclockwise)."""
+    t = np.roll(poly, -1, axis=0) - poly
     t = t / np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-12)
     return np.column_stack([-t[:, 1], t[:, 0]])
 
@@ -247,9 +245,6 @@ class Arc:
 
     def poly(self):
         return _take(self.curve, self.i0, self.i1)
-
-    def __getitem__(self, i):  # The polyline's points
-        return self.poly()[i]
 
 
 def _core_end_index(params, c: _Curves) -> float:
@@ -350,6 +345,11 @@ def _segments(params, panel: int, y: float) -> dict:
     else:
         ie = je = core_end_index(params, panel)
         (x_e, z_e_lo), (_, z_e_up) = Arc(loi, ie, ie).at(ie)[0], Arc(upi, je, je).at(je)[0]
+        if x_e - s.x_aft < core_edge_min(params):
+            raise ValueError(
+                f"Panel {panel + 1}'s {cs.settings_of(params).foam} core ends {x_e - s.x_aft:.2f} mm aft of the spar's slot "
+                f"at y = {y:.1f} mm: the section is thinner than the core's edge ({core_edge_min(params):g} mm) almost "
+                f"from the spar on, too thin for a hot-wired aft core. Thicken the aft section or use a finer foam.")
         mid = (z_e_lo + z_e_up) / 2
         out["core_front"] = [("lower", "curve", Arc(loi, 0, i_front)), ("wall", "line", front_wall),
                              ("upper", "curve", Arc(upi, j_front, 0))]
@@ -377,15 +377,6 @@ def _segments(params, panel: int, y: float) -> dict:
         out["slot"] = [("lower", "line", np.array([front_wall[0], aft_wall[0]])), ("aft", "line", aft_wall),
                        ("upper", "line", np.array([aft_wall[-1], front_wall[-1]])), ("front", "line", front_wall[::-1])]
     return out
-
-
-def _resample(poly, n):
-    """A polyline resampled to n points at equal fractions of its arc length."""
-    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(poly, axis=0), axis=1))])
-    if s[-1] < 1e-12:
-        return np.repeat(poly[:1], n, axis=0)
-    f = np.linspace(0, s[-1], n)
-    return np.column_stack([np.interp(f, s, poly[:, 0]), np.interp(f, s, poly[:, 1])])
 
 
 def _match_arcs(root: "Arc", tip: "Arc") -> list:
@@ -528,8 +519,8 @@ def _parts_of_outline(params):
 
 def _develop(params, outline: str, segs: tuple, signs: tuple):
     """
-    A skin developed flat: at the panels' ends and middles, its arc length from the leading edge (positive up)
-    along the outer curves `segs` (with `signs`), against y [mm]. Returns (y, v_min, v_max).
+    A skin developed flat: at the panels' ends and middles, its arc length from the leading edge along the outer
+    curves `segs`, each counted up (sign +1) or down (-1) from it, against y [mm]. Returns (y, v_min, v_max).
     """
     ys, lo, hi = [], [], []
     for p, (y0, y1) in enumerate(panels(params)):
@@ -538,10 +529,9 @@ def _develop(params, outline: str, segs: tuple, signs: tuple):
         for f in (0.0, 0.5, 1.0) if p == 0 else (0.5, 1.0):
             poly = (1 - f) * polys[0] + f * polys[1]
             lengths = [_length(segment(poly, ranges[s])) for s in segs]
-            vals = [sg * L for sg, L in zip(signs, lengths)] + [0.0]
             ys.append(y0 + f * (y1 - y0))
-            lo.append(min(vals))
-            hi.append(max(vals))
+            lo.append(-sum(L for sg, L in zip(signs, lengths) if sg < 0))
+            hi.append(sum(L for sg, L in zip(signs, lengths) if sg > 0))
     return np.array(ys), np.array(lo), np.array(hi)
 
 
@@ -641,3 +631,80 @@ def mass_check(params: dict) -> list[tuple[str, float, float]]:
         mpl = np.asarray(ws["section"]["parts"][name][0], dtype=float)
         out.append((group, cad[group], float(2 * np.trapezoid(mpl, ws["y"]))))
     return out
+
+
+def _per_panel(params, fn) -> float:
+    """fn(panel, y) [per mm of span] integrated along the half by Simpson's rule on each panel [x mm]."""
+    total = 0.0
+    for p, (y0, y1) in enumerate(panels(params)):
+        v = [fn(p, y) for y in (y0, (y0 + y1) / 2, y1)]
+        total += (v[0] + 4 * v[1] + v[2]) / 6 * (y1 - y0)
+    return total
+
+
+def mass_reconciliation(params: dict) -> dict:
+    """
+    What makes the CAD's cores and skins differ from the model's (`mass_check`), both halves [kg]: {group: {cause:
+    mass the CAD has less (+) or more (-) than the model}}, and under "residual" what they leave unexplained.
+
+    Core: the model counts foam over the airfoil's whole section (B', B) or its whole nose to the spar line (H). The
+    CAD's foam leaves out the slot of the caps and web (H: its half ahead of the spar line), the skins' own thickness,
+    and (B', B) the section aft of the core's end, thinner than `core_edge_min`. Skin: H's ply laps over the caps'
+    aft halves, aft of the spar line where the model's ends.
+    """
+    kind = params["wing_construction"]
+    if kind not in FOAMED:
+        return {}
+    rho = _foam(params)["density"] * 1e-9 * 2  # kg/mm^3, both halves
+    t = skin_thickness(params)
+    areal = cs.settings_of(params).skin["areal_density"] * 1e-6 * 2  # kg/mm^2, both halves
+
+    def slot_area(p, y):
+        return _polygon_area(_interp_section(params, p, y, matched(params, p))["slot"])
+
+    def closed(c, inset=False):
+        lo, up = (c.lower_in, c.upper_in) if inset else (c.lower, c.upper)
+        return np.vstack([lo, up[:0:-1]])
+
+    out = {"core": {}, "skin": {}}
+    if kind == "H":
+        def nose_arc(p, y):
+            c = _curves(params, y)
+            return _length(_take(c.upper, _at(c.upper, c.x_spar), 0)) + _length(_take(c.lower, 0, _at(c.lower, c.x_spar)))
+
+        def lap(p, y):
+            c = _curves(params, y)
+            s = slot_at(params, p, c)
+            return sum(_length(_take(curve, _at(curve, c.x_spar), _at(curve, s.x_aft))) for curve in (c.upper, c.lower))
+
+        out["core"]["slot ahead of the spar line (caps' notches, half the web)"] = rho * _per_panel(params, lambda p, y: slot_area(p, y) / 2)
+        out["core"]["the ply's thickness over the nose"] = rho * t * _per_panel(params, nose_arc)
+        out["skin"]["the ply's lap over the caps' aft halves"] = -areal * _per_panel(params, lap)
+    else:
+        def aft_area(p, y):
+            c = _curves(params, y)
+            fe, n = core_end_index(params, p), len(c.upper_in) - 1
+            return _polygon_area(np.vstack([_take(c.lower_in, fe, n), _take(c.upper_in, n, fe)]))
+
+        def inset_area(p, y):
+            c = _curves(params, y)
+            return _polygon_area(closed(c)) - _polygon_area(closed(c, inset=True))
+
+        out["core"]["slot of the caps and web"] = rho * _per_panel(params, slot_area)
+        out["core"]["the skins' thickness"] = rho * _per_panel(params, inset_area)
+        out["core"][f"aft of the core's end (thinner than {core_edge_min(params):g} mm)"] = rho * _per_panel(params, aft_area)
+    for group, cad, model in mass_check(params):
+        out[group]["residual"] = model - cad - sum(out[group].values())
+    return out
+
+
+def mass_notes(params: dict) -> list[str]:
+    """Lines for the package's masses.txt: each group's CAD and model masses, and what makes them differ
+    (`mass_reconciliation`)."""
+    rec = mass_reconciliation(params)
+    lines = []
+    for group, cad, model in mass_check(params):
+        lines.append(f"{group}: CAD {cad * 1e3:.2f} g, model {model * 1e3:.2f} g ({(cad / model - 1) * 100:+.1f}%), both halves")
+        for cause, m in rec[group].items():
+            lines.append(f"  {'less' if m >= 0 else 'more'} in the CAD, {cause}: {abs(m) * 1e3:.2f} g")
+    return lines

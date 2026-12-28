@@ -27,7 +27,15 @@ def _changed():
     return p
 
 
-DESIGNS = {"H": _load("H_strip"), "B'": _load("B1_xps"), "B": _load("B_xps"), "changed": _changed()}
+def _rods():
+    """B with rod caps (bundled side by side)."""
+    p = copy.deepcopy(_load("B_xps"))
+    p["construction_settings"] = {"cap_stock": "rod 0.7 mm", "foam": "XPS"}
+    p["cap_layers"] = [3, 3, 3, 3, 2, 2, 2, 2, 1, 1, 1]
+    return p
+
+
+DESIGNS = {"H": _load("H_strip"), "B'": _load("B1_xps"), "B": _load("B_xps"), "changed": _changed(), "rods": _rods()}
 
 
 def _simple(poly) -> bool:
@@ -128,11 +136,28 @@ def test_core_ends_no_thinner_than_its_edge():
                 assert np.ptp(end[:, 1]) >= cores.core_edge_min(p) - 0.01
 
 
+def test_too_thin_for_an_aft_core_raises():
+    p = copy.deepcopy(DESIGNS["rods"])
+    p["construction_settings"]["foam"] = "EPS"  # Its 1.5 mm beads: the core may end no thinner
+    with pytest.raises(ValueError, match="too thin for a hot-wired aft core"):
+        cores.section_layers(p, p["span"] / 2 * 1e3)
+
+
 def test_mass_check():
     for name, tol in (("B'", {"skin": 0.02, "core": 0.15}), ("B", {"skin": 0.02, "core": 0.15}),
                       ("H", {"skin": 0.05, "core": 0.05})):
         for group, cad, model in cores.mass_check(DESIGNS[name]):
             assert cad == pytest.approx(model, rel=tol[group]), (name, group)
+
+
+@pytest.mark.parametrize("name", list(DESIGNS))
+def test_mass_differences_explained(name):
+    """Every cause of a difference between the CAD's masses and the model's, quantified, leaves under 1% of it."""
+    p = DESIGNS[name]
+    rec = cores.mass_reconciliation(p)
+    for group, cad, model in cores.mass_check(p):
+        assert abs(rec[group]["residual"]) < 0.01 * model, (group, rec[group])
+    assert cores.mass_notes(p)[0].startswith("core: CAD")
 
 
 def test_ruled_solid_volume():
@@ -144,7 +169,7 @@ def test_ruled_solid_volume():
     assert wing_cad.volume(solid) == pytest.approx(cores._ruled_volume(polys) * (y1 - y0), rel=1e-4)
 
 
-@pytest.mark.parametrize("name", ["H", "B'", "changed"])
+@pytest.mark.parametrize("name", ["H", "B'", "changed", "rods"])
 def test_cuts_clear_the_core_by_the_kerf(name, tmp_path):
     p = DESIGNS[name]
     k = hotwire._kerf(p)
@@ -193,4 +218,10 @@ def test_parts_build():
             assert q.shape.isValid(), q.name
         if q.group in ("skin_pattern", "mold_sheet"):
             assert _simple(q.outline) and q.area() > 0
+    # The pattern without its trim margin is the skin's area (its volume over its thickness) within 1%
+    for side in ("skin_upper", "skin_lower"):
+        solid = sum(wing_cad.volume(q.shape) for q in parts if q.group == "skin" and q.name.endswith(side))
+        y, lo, hi = cores._develop(p, side, ("outer", "bridge_out"), (1, 1) if side == "skin_upper" else (-1, -1))
+        bare = abs(_area(cores._pattern_outline(y, lo, hi, 0.0)))
+        assert bare == pytest.approx(solid / cores.skin_thickness(p), rel=0.01)
     assert cores.parts(_load("A_strip")) == [] and cores.section_layers(_load("A_strip"), 0.0) == []
