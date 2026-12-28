@@ -166,7 +166,8 @@ class Sheet:
         """
         n = label.count("\n") + 1
         self.ax.annotate(
-            label, xy=point, xytext=xy_text, family=self.font, size=FONT_SIZE, color=INK, va="top",
+            label, xy=point, xytext=xy_text, family=self.font, size=FONT_SIZE, color=INK, va="top", zorder=7,
+            bbox=dict(fc="w", ec="none", pad=0.3, alpha=0.85),  # Legible where a swept wing runs under it
             arrowprops=dict(arrowstyle="-", color=INK, lw=THIN, shrinkA=2, shrinkB=0, relpos=(float(from_right), 1 - 0.5 / n)),
         )
         self.ax.plot(*point, "o", ms=1.6, color=INK, zorder=5)
@@ -558,8 +559,14 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
 
     ### Heights
     xr = te[:, 0].max()
-    sheet.dimension(side([xr, 0, 0]), side([xr, 0, te[-1, 2]]), -0.3, _fmt(te[-1, 2]))
-    sheet.line(side(np.array([[xr + 0.002, 0, 0], [xr + 0.3 / s + 0.005, 0, 0]])), color=DIM, lw=THIN)
+    if (max(vte[:, 0].max(), hi[0]) - xr) * s > 0.6:  # Behind the wing, clear of the V-tail's height
+        sheet.dimension(side([xr, 0, 0]), side([xr, 0, te[-1, 2]]), -0.3, _fmt(te[-1, 2]))
+        sheet.line(side(np.array([[xr + 0.002, 0, 0], [xr + 0.3 / s + 0.005, 0, 0]])), color=DIM, lw=THIN)
+    else:  # A swept wing's tip reaches the V-tail: dimension its height beyond the V-tail's
+        x_far = max(vte[:, 0].max(), hi[0])
+        sheet.dimension(side([x_far, 0, 0]), side([x_far, 0, te[-1, 2]]), -0.55, _fmt(te[-1, 2]))
+        sheet.line(side(np.array([[te[-1, 0] + 0.002, 0, te[-1, 2]], [x_far + 0.55 / s + 0.005, 0, te[-1, 2]]])),
+                   color=DIM, lw=THIN)
     v_top = vte[-1, 2]
     sheet.dimension(side([x_v_right, 0, v_root[2]]), side([x_v_right, 0, v_top]), -0.2,
                     _fmt(v_top - v_root[2]))

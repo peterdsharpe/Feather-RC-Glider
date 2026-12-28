@@ -160,7 +160,9 @@ class Page(drawing.Sheet):
         for k in (1, 2):
             self.line([[x0, y0 + h - (0.25 + (k - 1) * 0.2)], [x0 + w, y0 + h - (0.25 + (k - 1) * 0.2)]], lw=THIN, zorder=9)
         x = x0 + 0.06
-        self.text((x, y0 + h - 0.19), f"Feather  {meta['design']}", size=10, weight="bold", zorder=9)
+        name = f"Feather  {meta['design']}"
+        size = min(10.0, (w - 0.25 - 13 * 8 * 0.6 / 72) / (len(name) * 0.6 / 72))  # Room for "sheet nn of nn"
+        self.text((x, y0 + h - 0.19), name, size=size, weight="bold", zorder=9)
         self.text((x0 + w - 0.06, y0 + h - 0.19), f"sheet {n} of {total}", size=8, ha="right", zorder=9)
         self.text((x, y0 + h - 0.39), self.title, size=8, weight="bold", zorder=9)
         rows = [
@@ -391,8 +393,7 @@ def sheet_plan(params, perf, ctx):
     eta = np.asarray(geo.wing_stations(params), float)
     xs = np.asarray(geo.spar_x(params, eta), float) * MM
     page.line(P(xs, eta * b2), color="k", lw=THIN, ls=(0, (8, 2, 1, 2)), zorder=4)
-    e_mid = 0.5 * (eta[0] + eta[-1])
-    page.text(P(float(geo.spar_x(params, e_mid)) * MM, e_mid * b2) + [0.04, 0.03], "spar", va="bottom", size=FONT - 1)
+    page.text(P(xs[0], 0) + [-0.06, 0], "spar", ha="right", va="center", size=FONT - 1)
     # Ribs, labeled where there is room
     last = -1e9
     for r in ribs:
@@ -918,7 +919,8 @@ def sheet_pod(params, perf, ctx):
 
 def sheet_tooling(params, perf, ctx):
     parts = ctx["parts"]
-    jig = [p for p in parts if p.group.startswith("jig") or p.group in ("board", "gauge", "cradle")]
+    jig = [p for p in parts if p.group.startswith(("jig", "board", "gauge", "cradle", "comb", "rail"))
+           or (isinstance(p, SolidPart) and p.printed and p.frame != "airplane")]
     ribs = rib_rows(params, parts)
     if not jig and not ribs:
         return []
@@ -986,8 +988,12 @@ def mass_check_rows(params, parts) -> list:
     for p in parts:
         item = _model_item(p.group, kind)
         cad[item] = cad.get(item, 0.0) + p.mass() * bom.copies(p)
-    if "pod_shell" in model and "pod_shell" not in cad and "pod" in cad:
-        pass
+    # The ribs fly without their jig tabs (cut off after building): less each tab, its width by its height from the
+    # board to the section's lower surface
+    for r in rib_rows(params, parts):
+        p = r["pieces"][0]
+        tabs = sum(w * h for (_, w), h in zip(r["tabs"], r["tab_heights"]))
+        cad["wing_ribs"] -= tabs * p.thickness * 1e-9 * p.density * bom.copies(p)
     rows = []
     for item in list(model) + [k for k in cad if k not in model]:
         mm, cc = model.get(item), cad.get(item)
@@ -997,8 +1003,8 @@ def mass_check_rows(params, parts) -> list:
 
 
 MASS_REASONS = dict(
-    wing_ribs="the CAD ribs are discrete (whole ribs at their stations, their tabs, notches and seats); the model's are "
-              "continuous in the spacing (section area / s), with no tabs",
+    wing_ribs="the CAD ribs are discrete (whole ribs at their stations, with their notches and seats; counted without "
+              "their jig tabs, which are cut off); the model's are continuous in the spacing (section area / s)",
     wing_riblets="discrete in CAD, round(s / riblet spacing) - 1 a bay; continuous in the model",
     wing_trailing_edge="the strip runs along the trailing edge, longer than the span where the edge is swept; the "
                        "model counts its mass per length of span",
@@ -1006,12 +1012,26 @@ MASS_REASONS = dict(
 )
 
 
+def mass_report(params: dict, parts: list) -> str:
+    """The mass check as text (the package's masses.txt): `mass_check_rows`, and the totals."""
+    rows = mass_check_rows(params, parts)
+    w = max(len(r[0]) for r in rows)
+    lines = [f"{'item'.ljust(w)}  {'CAD g':>9}  {'model g':>9}  CAD/model - 1"]
+    lines += [f"{r[0].ljust(w)}  {r[1]:>9}  {r[2]:>9}  {r[3]}" for r in rows]
+    cad = sum(float(r[1]) for r in rows if r[1])
+    model = sum(float(r[2]) for r in rows if r[2])
+    lines.append(f"{'total'.ljust(w)}  {cad:9.3f}  {model:9.3f}")
+    over = [r[0] for r in rows if r[3] and abs(float(r[3].rstrip("%"))) > 2]
+    lines += [f"{item}: {MASS_REASONS.get(item, 'see the CAD lane mass check')}" for item in over]
+    return "\n".join(lines) + "\n"
+
+
 def sheet_mass(params, perf, ctx):
     rows = mass_check_rows(params, ctx["parts"])
     page = Page("Mass and CG", LETTER, "none")
     page.heading("Mass and CG: the CAD parts against the mass model (feather.mass), item by item",
-                 "Model: each wing part's mass per length (constructions.section) integrated by the trapezoidal rule "
-                 "over both halves at the wing's stations. Blank: not in that source.")
+                 "Model: each wing part's mass per length (constructions.section), trapezoidal rule over both halves at the "
+                 "wing's stations.\nCAD: both halves; the ribs less their jig tabs. Blank: not in that source.")
     cad_total = sum(float(r[1]) for r in rows if r[1])
     model = d.make_design(params).mass_props_TOGW
     bottom = _table(page, (EDGE, page.top - 0.65), ["item", "CAD g", "model g", "CAD/model - 1"], rows)

@@ -197,6 +197,8 @@ def test_mass_check_rows():
     assert set(d.make_design(params).mass_props) <= set(rows)
     for item in ("wing_web", "wing_covering", "wing_spar_caps"):
         assert abs(float(rows[item][3].rstrip("%"))) < 2, rows[item]
+    text = dr.mass_report(params, parts)
+    assert text.splitlines()[0].startswith("item") and "wing_ribs" in text and "total" in text
 
 
 def test_general_arrangement_in_mm():
