@@ -1051,6 +1051,13 @@ def _problem(
                 ]) >= 0
             thickness = [a.local_thickness(np.linspace(0.01, 0.99, 99))[i] for a in shape_airfoils for i in range(99)]
             requirements["airfoil_surfaces_apart"] = np.softmin(*thickness, softness=1e-4) >= 0
+            # The nose no sharper than the build holds (`hw.leading_edge_radius_min`), at the root and at the tip, each
+            # at its own chord: round 12's optimum had 0.06% of the chord (0.12 mm at the root), riding a 2-degree spike
+            # of NeuralFoil's polar at its confidence floor
+            end_chords = [geo.wing_chords(p, 0.0)[0], geo.wing_chords(p, 1.0)[0]]
+            requirements["leading_edge_radius"] = np.array(
+                [a.LE_radius() * c for a, c in zip(shape_airfoils if len(shape_airfoils) == 2 else shape_airfoils * 2, end_chords)]
+            ) >= hw.leading_edge_radius_min
         else:
             requirements.update(
                     spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,

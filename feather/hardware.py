@@ -422,6 +422,10 @@ rib_cap_thickness_min = 0.1e-3
 # apart or be crushed" [KBlade]; its stated floor, about a pencil's width, is for the thicker woods, and 1/32 in balsa
 # rib tails in practice run to about a millimetre at the trailing-edge stock.
 rib_tail_depth_min = 1.0e-3
+# The sharpest leading edge [m, radius] the build holds: an ASSUMPTION (judged), 0.5 mm, to check on a coupon: what a
+# balsa leading-edge strip keeps when sanded and handled without denting, and what 25 g/m^2 glass or carbon tissue
+# drapes over wet. Sharper noses also stall abruptly from the leading edge, which the section model does not see.
+leading_edge_radius_min = 0.5e-3
 
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160
