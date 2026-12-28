@@ -862,7 +862,7 @@
           crit(p.stall_criterion), crit(p.turn_stall_criterion), bind.length ? esc(bind.map(memberName).join(', ')) : 'none',
         ].map((v, k) => `<td class="${k === 0 || k === 11 ? '' : 'num'}${sel}">${v}</td>`).join('')}</tr>`;
       });
-      const tdiv = block(el, `<h2>The designs</h2>${table(['Design', 'Construction, stock', { text: 'Hours [h]', cls: 'num' }, { text: 'Objective [m/s]', cls: 'num' }, { text: 'Still-air sink [m/s]', cls: 'num' }, { text: 'Circling sink [m/s]', cls: 'num' }, { text: 'Mass [g]', cls: 'num' }, { text: 'Wing, with growth [g]', cls: 'num' }, { text: 'Span [m]', cls: 'num' }, { text: 'Height per charge [m]', cls: 'num' }, { text: 'Stall, straight [–]', cls: 'num' }, { text: 'Stall, turn [–]', cls: 'num' }, 'Binding members'], rows)}<p class="meta">Click a design’s name to select it. Stall: NACA TN 713’s criterion over the outer wing, the least c<sub>l,max</sub> − c<sub>l</sub> outboard of 0.7 b/2 at the stall onset less the margin it requires (≥ 0 passes). Binding members: those whose demand / capacity reaches ${BIND_DC} somewhere along the span, and the room for the web if it falls below ${BIND_ROOM}.</p>`);
+      const tdiv = block(el, `<h2>The designs</h2>${table(['Design', 'Construction, stock', { text: 'Hours [h]', cls: 'num' }, { text: 'Objective [m/s]', cls: 'num' }, { text: 'Still-air sink [m/s]', cls: 'num' }, { text: 'Circling sink [m/s]', cls: 'num' }, { text: 'Mass [g]', cls: 'num' }, { text: 'Wing, with growth [g]', cls: 'num' }, { text: 'Span [m]', cls: 'num' }, { text: 'Height per charge [m]', cls: 'num' }, { text: 'Stall, straight [–]', cls: 'num' }, { text: 'Stall, turn [–]', cls: 'num' }, 'Binding members'], rows)}<p class="meta">Click a design’s name to select it. Stall: the damping in roll that TN 713’s roll disturbance (0.1 of c<sub>l</sub> per 0.7 b/2 from the center) loses to stalled sections, against a wing that stalls at the center with 0.1 at 0.7 b/2, over what it adds (≥ 0 passes). Binding members: those whose demand / capacity reaches ${BIND_DC} somewhere along the span, and the room for the web if it falls below ${BIND_ROOM}.</p>`);
       tdiv.querySelectorAll('th[data-design]').forEach(th => (th.onclick = () => select(th.dataset.design)));
     }
 
@@ -923,7 +923,7 @@
       const v07 = [vline(e07, t.ctx, 'dash')];
       const a07 = label(e07, 1, '0.7 b/2', t.ink2, { yref: 'domain', yanchor: 'top', xshift: 4 });
       const inner = 'inner half', outer = 'outer half';
-      const req = (r, col) => ({ type: 'line', x0: e07, x1: half, y0: r, y1: r, line: { color: col, width: 1.6, dash: 'solid' } });
+      const ramp = col => ({ type: 'line', x0: 0, x1: half, y0: 0, y1: st.tn713_margin / st.tn713_eta, line: { color: col, width: 1.6, dash: 'solid' } });
       const panels = [
         { title: `Straight, at the stall onset (α ${f(S.alpha_stall, 2)}°, ${f(S.speed, 2)} m/s): section c<sub>l</sub> and c<sub>l,max</sub> [–]`,
           traces: [L(x, S.strips.right.cl_max, t.ctx, 'c_l,max', 'solid', 1.6), L(x, S.strips.right.cl_stall, color, 'c_l', 'solid')],
@@ -938,8 +938,8 @@
             L(xt, sub(T.strips.right.cl_max, T.strips.right.cl_stall), color, `turn, ${inner}`, 'dash', 1.8), L(xt, sub(T.strips.left.cl_max, T.strips.left.cl_stall), color, `turn, ${outer}`, 'dot', 1.8)],
           labels: [{ xs: x, ys: sub(S.strips.right.cl_max, S.strips.right.cl_stall), text: 'straight', color, bold: true },
             { xs: xt, ys: sub(T.strips.right.cl_max, T.strips.right.cl_stall), text: `turn, ${inner}`, color }, { xs: xt, ys: sub(T.strips.left.cl_max, T.strips.left.cl_stall), text: `turn, ${outer}`, color }],
-          shapes: [...v07, hline(0, t.ctx, 'solid'), req(Math.max(S.required_07, T.required_07), t.b)],
-          ann: [label(e07, Math.max(S.required_07, T.required_07), `TN 713 asks ≥ ${Math.abs(T.required_07 - S.required_07) > 0.0005 ? `${f(S.required_07, 3)} straight, ${f(T.required_07, 3)} in the turn,` : f(S.required_07, 3)} outboard`, t.b, { yanchor: 'bottom', yshift: 2, xanchor: 'left', xshift: 2 })] },
+          shapes: [...v07, hline(0, t.ctx, 'solid'), ramp(t.b)],
+          ann: [label(e07, st.tn713_margin, `roll disturbance: ${f(st.tn713_margin, 2)} per 0.7 b/2 from the center`, t.b, { yanchor: 'bottom', yshift: 2, xanchor: 'right', xshift: -2 })] },
       ];
       chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 160 : 190, x: { range: [0, half * 1.01] }, mr: narrow() ? 90 : 150 });
       const passes = v => (ok(v) ? `<span class="${v >= 0 ? 'good' : 'bad'}">${f(v, 3)} (${v >= 0 ? 'passes' : 'fails'})</span>` : '—');
@@ -952,11 +952,12 @@
         ['Margin at 0.7 b/2, inner (right) / outer (left) half', `${f(S.margin_07.right, 3)}`, `${f(T.margin_07.right, 3)} / ${f(T.margin_07.left, 3)}`, '–'],
         ['Least margin outboard of 0.7 b/2', f(S.margin_outboard.right, 3), `${f(T.margin_outboard.right, 3)} / ${f(T.margin_outboard.left, 3)}`, '–'],
         ['TN 713’s required margin', f(S.required_07, 3), f(T.required_07, 3), '–'],
-        ['Criterion, least margin outboard less the required (≥ 0)', passes(S.criterion_outboard.right), `${passes(T.criterion_outboard.right)} / ${passes(T.criterion_outboard.left)}`, '–'],
+        ['TN 713 over the outer wing: least margin outboard less the required (≥ 0)', passes(S.criterion_outboard.right), `${passes(T.criterion_outboard.right)} / ${passes(T.criterion_outboard.left)}`, '–'],
+        ['Criterion, damping in roll the stall costs in the disturbance, against a center-stalling wing (≥ 0)', passes(S.criterion_damping.right), `${passes(T.criterion_damping.right)} / ${passes(T.criterion_damping.left)}`, '–'],
         ['… the optimizer’s', passes(p.stall_criterion), passes(p.turn_stall_criterion), '–'],
       ].map(([q, a, b, u]) => row([q, a, b, { text: u, cls: 'unit' }]));
       div.insertAdjacentHTML('beforeend', table(['Quantity', { text: 'Straight', cls: 'num' }, { text: `Turn, ${f(st.bank_angle, 0)}°`, cls: 'num' }, { text: 'Unit', cls: 'unit' }], rowsS, 'narrow') +
-        `<p class="meta">A lifting line of both halves with NeuralFoil’s c<sub>l,max</sub> at each strip’s own Reynolds number, on the section the air sees at the mean chord, the wing twisted as it flies there (<code>feather.handling</code>): the angle of attack raised from the slowest glide of the envelope, and from the design turn, until the first section reaches its c<sub>l,max</sub>. NACA TN 713 asks a margin of ${f(st.tn713_margin, 2)} at 0.7 b/2 there (more if the stall starts outboard of it); the optimizer holds it over the whole outer wing. In the turn the inner half flies slower. NeuralFoil is optimistic about c<sub>l,max</sub> below Re 100k, the more so toward the tip, so the real margin outboard is smaller.</p>`);
+        `<p class="meta">A lifting line of both halves with NeuralFoil’s c<sub>l,max</sub> at each strip’s own Reynolds number, on the section the air sees at the mean chord, the wing twisted as it flies there (<code>feather.handling</code>): the angle of attack raised from the slowest glide of the envelope, and from the design turn, until the first section reaches its c<sub>l,max</sub>. NACA TN 713 asks a margin of ${f(st.tn713_margin, 2)} at 0.7 b/2 there (more if the stall starts outboard of it), of wings that all stalled first at the center. The margin is for damping in roll, and a roll rate changes each section’s angle of attack in proportion to its distance from the center: the optimizer asks that a roll disturbance of that size, ${f(st.tn713_margin, 2)} of c<sub>l</sub> per 0.7 b/2 from the center, lose no more damping in roll to stalled sections than on a wing that stalls at the center with ${f(st.tn713_margin, 2)} at 0.7 b/2, as TN 713’s wings did. In the turn the inner half flies slower. NeuralFoil is optimistic about c<sub>l,max</sub> below Re 100k, the more so toward the tip, so the real margin outboard is smaller.</p>`);
     });
 
     block(el, '<h2>Aft section’s flex</h2>', div => {

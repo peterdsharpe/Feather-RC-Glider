@@ -920,9 +920,9 @@ def _problem(
     ).run()["M_g"][0]
     boom_twist = np.degrees(structure.boom_torsional_compliance(p) * np.abs(rudder_moment))
 
-    ### Stall progression and the margins to the stall (feather.handling). NACA TN 713's criterion over the whole
-    # outer wing at the stall onset: in straight flight, at the slowest speed of the envelope, and on both halves in
-    # the design turn (its rates, sideslip and speed). And the flight below the stall onset, in lift: the slowest
+    ### Stall progression and the margins to the stall (feather.handling). NACA TN 713's margin at every section at the
+    # stall onset, grown from the root as a roll disturbance's angle of attack (`criterion_damping`): in straight flight,
+    # at the slowest speed of the envelope, and on both halves in the design turn (its rates, sideslip and speed). And the flight below the stall onset, in lift: the slowest
     # speed of the envelope in straight flight, and the turn as far above its own stall speed (10%).
     eta = geo.wing_stations(p)
     chords = geo.wing_chords(p)
@@ -942,7 +942,7 @@ def _problem(
             handling.steady_turn(turn_speed, turn.op_point.alpha, turn.op_point.beta, settings.turn_bank_angle, turn_gamma),
             twist=built_in_twist + turn_twist, **wing_args,
         )
-        stall_turn_criterion = np.softmin(*stall_turn["criterion_outboard"].values(), softness=0.005)
+        stall_turn_criterion = np.softmin(*stall_turn["criterion_damping"].values(), softness=0.005)
 
     ### The wing's construction (feather.constructions): its members' strength and stability under their loads, and
     # Peter's hands-on hours to build it
@@ -1074,7 +1074,7 @@ def _problem(
             )
         if settings.stall_requirements:
             requirements.update(
-                stall_progression=stall_straight["criterion_outboard"]["right"] >= 0,
+                stall_progression=stall_straight["criterion_damping"]["right"] >= 0,
                 stall_progression_turn=stall_turn_criterion >= 0,
                 # In lift, as Anderson's method states it (NACA R-572): the wing's lift at its stall onset at least
                 # what it carries at the slowest speed of the envelope, and in the turn at least the turn's over that
@@ -1200,7 +1200,9 @@ def _problem(
         **(
             dict(
                 stall_alpha=stall_straight["alpha_stall"], stall_CL=stall_straight["CL_stall"], stall_eta=stall_straight["eta_stall"],
-                stall_margin_07=stall_straight["margin_07"]["right"], stall_criterion=stall_straight["criterion_outboard"]["right"],
+                stall_margin_07=stall_straight["margin_07"]["right"], stall_criterion=stall_straight["criterion_damping"]["right"],
+                stall_criterion_outboard=stall_straight["criterion_outboard"]["right"],
+                turn_stall_criterion_outboard=np.softmin(*stall_turn["criterion_outboard"].values(), softness=0.005),
                 turn_stall_alpha=stall_turn["alpha_stall"], turn_stall_eta=stall_turn["eta_stall"],
                 # The stall margins in lift (the requirements stall_margin and stall_margin_turn), >= 0 to pass
                 stall_lift_margin=stall_straight["L_stall"] / envelope[slow].aero["wing_aero_components"][0].L - 1,

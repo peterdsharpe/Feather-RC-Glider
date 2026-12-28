@@ -160,10 +160,12 @@ def test_casadi(wing):
     num = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], **common)
     for key in ("alpha_stall", "eta_stall", "CL_stall", "required_07"):
         assert float(opti.debug.value(sym[key], opti.initial())) == pytest.approx(float(num[key]), rel=1e-6)
-    for key in ("margin_07", "criterion", "margin_outboard"):
+    for key in ("margin_07", "criterion", "margin_outboard", "criterion_damping"):
         assert float(opti.debug.value(sym[key]["right"], opti.initial())) == pytest.approx(float(num[key]["right"]), abs=1e-6)
-    gradient = opti.debug.value(cas.gradient(sym["criterion"]["right"], cas.vertcat(*cas.symvar(sym["criterion"]["right"]))), opti.initial())
-    assert onp.all(onp.isfinite(gradient))
+    for key in ("criterion", "criterion_damping"):
+        expression = sym[key]["right"]
+        gradient = opti.debug.value(cas.gradient(expression, cas.vertcat(*cas.symvar(expression))), opti.initial())
+        assert onp.all(onp.isfinite(gradient))
 
 
 def test_linear_method_agrees_and_stays_finite(wing):
@@ -183,6 +185,23 @@ def test_linear_method_agrees_and_stays_finite(wing):
                             x=wing["x"] - wing["chord"] / 4 + chord / 4, xyz_ref=wing["cg"])
         assert -30 < float(r["alpha_stall"]) < 40 and 0 <= float(r["eta_stall"]) <= 1
         assert all(-3 < float(v) < 3 for v in r["criterion_outboard"].values())
+        assert all(-3 < float(v) < 3 for v in r["criterion_damping"].values())
+
+
+def test_damping_criterion(wing):
+    """The optimizer's criterion, the damping in roll that TN 713's roll disturbance loses to the stall against a
+    center-stalling wing (`criterion_damping`): design_2026 fails it, as it fails TN 713; its wing made rectangular
+    at the same area fails it untwisted, its stall starting at eta 0.2, and passes it with 2 deg of linear washout.
+    """
+    op, twist = wing["straight"]
+    r = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
+    assert r["criterion_damping"]["right"] < -0.2
+    rectangle = onp.full_like(wing["chord"], onp.trapezoid(wing["chord"], wing["eta"]))
+    x = wing["x"] - wing["chord"] / 4 + rectangle / 4
+    for washout, sign in ((0.0, -1), (2.0, 1)):
+        r = h.stall_margins(op, wing["eta"], wing["half_span"], rectangle, twist - washout * wing["eta"], wing["dihedral"],
+                            wing["airfoil"], x=x, xyz_ref=wing["cg"])
+        assert sign * float(r["criterion_damping"]["right"]) > 0.02
 
 
 def test_induced_drag():

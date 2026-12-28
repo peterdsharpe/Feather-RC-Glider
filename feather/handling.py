@@ -23,6 +23,13 @@ Physics and sources:
   outboard of 0.7 b/2, the margin is "increased in the ratio of the distance from the center of the
   wing" to 0.7 b/2. Anderson's reason: that margin gives positive damping in roll at the stall, which
   should prevent a wing from dropping suddenly [TN713, p. 4].
+- The optimizer's criterion (`criterion_damping`) is that margin as the roll disturbance it stands for: a
+  roll rate changes each section's angle of attack in proportion to its distance from the center, by 0.1 of
+  c_l per 0.7 b/2 here. The sections whose margin is short of that stall; the lift they fail to add, times
+  its arm, is the damping in roll the stall costs. It may cost no more than on a wing like TN 713's, which
+  stalled at the center (made to by sharp leading edges there) with 0.1 at 0.7 b/2, "when stalling started
+  at the center" being the case its damping was calculated for [TN713, p. 4]: a margin growing from the
+  center as eta squared (c_l is flat at the plane of symmetry) to 0.1 at 0.7 b/2.
 
 NeuralFoil is optimistic about the maximum lift below Re 100k (E387 at Re 60k: 0.92 against 0.66
 measured; its docs: "Below 100,000, rely on neither NeuralFoil nor XFoil without a measurement"
@@ -590,12 +597,25 @@ def stall_margins(
         margin_outboard     per half: the least c_l,max - c_l from 0.7 b/2 to the tip at the stall onset
                             (a smooth minimum) [-]
         criterion_outboard  per half: margin_outboard - required_07 [-]
+        criterion_damping   per half: the damping in roll that TN 713's roll disturbance (0.1 of c_l per 0.7
+                            b/2 from the center) loses to the stall on a center-stalling wing with 0.1 at 0.7
+                            b/2, less what it loses here, over what it adds unstalled: >= 0 if the wing loses
+                            no more [-]
     TN 713's wings all stalled first at the center (sharp leading edges made them), so its margin at 0.7 b/2
     stood for the whole outer wing. On a wing without such devices the letter of it lets the tip stall
     first: with the stall at eta 0.9 it asks only 0.13 at 0.7 b/2, and wash-in at the tip, which makes the
     tip stall sooner, raises the margin there. `criterion_outboard` holds the margin over the whole outer
-    wing, as TN 713's wings had it, and fails whenever the stall starts outboard of 0.7 b/2.
-    and `eta` (the strip centers) and per half, in "strips": `cl_stall` (c_l at the stall onset),
+    wing, as TN 713's wings had it, and fails whenever the stall starts outboard of 0.7 b/2. But it is a
+    step at 0.7 b/2, and the optimizer met it with a planform that steps there too (round 12, attempt 7: a
+    chord waist at eta 0.59, where the stall started, and a bulge to 1.4 times the elliptic chord at 0.81).
+    The margin is for damping in roll: a roll rate p changes a section's angle of attack by p y / V, in
+    proportion to its distance from the center, so the margin that keeps a section flying in a roll
+    disturbance grows in that proportion. Asked of every section, that margin cannot be had near the
+    root, where c_l is flat; but there the arm is short. `criterion_damping` weighs each section's shortfall
+    by the lift it fails to add and its arm, and allows what the center-stalling wing loses. On design_2026's
+    wing made rectangular at its area it fails untwisted (-0.045) and passes with 1 deg of linear washout
+    (+0.043); tapered 0.5, it needs about 5 deg (the letter of TN 713 at 0.7 b/2, about 3.5).
+    It also returns `eta` (the strip centers) and, per half, in "strips": `cl_stall` (c_l at the stall onset),
     `cl_max` and `Re` at the strip centers.
     """
     sol = _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref, strips_per_panel,
@@ -604,9 +624,11 @@ def stall_margins(
     eta_stall = np.sum(weights * onp.concatenate([ll["eta"], ll["eta"]]))
     required = TN713_MARGIN * np.softmax(1.0, eta_stall / TN713_ETA, softness=0.02)
     at_07 = _interpolation_matrix(ll["eta"], onp.array([TN713_ETA]))[0]
+    disturbance = TN713_MARGIN * ll["eta"] / TN713_ETA  # The c_l a roll disturbance of TN 713's size adds
+    marginal = TN713_MARGIN * (ll["eta"] / TN713_ETA) ** 2  # The margin of a center-stalling wing like TN 713's
     out = dict(alpha_stall=op_point.alpha + sol["delta"], eta_stall=eta_stall, right_stall=np.sum(weights[:n]),
                required_07=required, eta=ll["eta"], margin_07={}, criterion={}, margin_outboard={},
-               criterion_outboard={}, strips={})
+               criterion_outboard={}, criterion_damping={}, strips={})
     lift = 0.0
     for k, s in enumerate(SIDES):
         part = slice(k * n, (k + 1) * n)
@@ -617,6 +639,10 @@ def stall_margins(
         least = np.exp(-(outboard - np.min(outboard)) / SOFTNESS_CL)
         out["margin_outboard"][s] = np.sum(least * outboard) / np.sum(least)
         out["criterion_outboard"][s] = out["margin_outboard"][s] - required
+        arm = ll["chord"] * ll["width"] * ll[s]["speed"] ** 2 * ll["eta"]  # Lift per unit of c_l, times its arm
+        lost = np.sum(arm * np.softmax(disturbance - (cl_max - cl_stall), 0, softness=SOFTNESS_CL))
+        lost_marginal = np.sum(arm * np.softmax(disturbance - marginal, 0, softness=SOFTNESS_CL))
+        out["criterion_damping"][s] = (lost_marginal - lost) / np.sum(arm * disturbance)
         out["strips"][s] = dict(cl_stall=cl_stall, cl_max=cl_max, Re=sol["Re"][part])
         lift = lift + np.sum(cl_stall * ll["chord"] * ll["width"] * ll[s]["speed"] ** 2) * np.cosd(dihedral)
     out["CL_stall"] = lift / (op_point.velocity**2 * 2 * np.sum(ll["width"] * ll["chord"]))
