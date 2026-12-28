@@ -55,7 +55,9 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
     design, performance = d.optimize(settings, start=start, guess=guess)
     print(
         f"  {name}: optimized in {(time.time() - t) / 60:.1f} min "
-        f"({'converged' if performance['converged'] else 'NOT CONVERGED'}): sink rate {performance['sink_rate']:.4f} m/s",
+        f"({'converged' if performance['converged'] else 'acceptable' if performance['acceptable'] else 'NOT CONVERGED'}"
+        f", best iterate {performance.get('best_iteration', float('nan')):.0f} of {performance.get('iterations', float('nan')):.0f}): "
+        f"sink rate {performance['sink_rate']:.4f} m/s, objective {performance.get('solver_objective', float('nan')):.4f}",
         flush=True,
     )
     try:  # (Only a point design flies its design point at its minimum sink, which the check compares.)
@@ -74,12 +76,17 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         if again[1]["sink_rate"] < performance["sink_rate"]:
             design, performance = again
     polished = d.polish_optimum(settings, design.params, performance)
+    # Kept if it converged, or if it found a feasible point (`design._solve`'s best iterate) of lower objective
+    better = polished[1]["converged"] or (
+        polished[1]["acceptable"] and polished[1]["solver_objective"] < performance.get("solver_objective", float("inf"))
+    )
     print(
-        f"  {name}: polished ({'converged' if polished[1]['converged'] else 'NOT CONVERGED, kept the L-BFGS result'}): "
-        f"sink rate {polished[1]['sink_rate']:.4f} m/s",
+        f"  {name}: polished ({'converged' if polished[1]['converged'] else 'acceptable' if better else 'NOT CONVERGED, kept the L-BFGS result'}): "
+        f"sink rate {polished[1]['sink_rate']:.4f} m/s, objective {polished[1]['solver_objective']:.4f} "
+        f"(L-BFGS {performance.get('solver_objective', float('nan')):.4f})",
         flush=True,
     )
-    if polished[1]["converged"]:
+    if better:
         design, performance = polished
     save(name, design, performance, RUNS)
     return design, performance

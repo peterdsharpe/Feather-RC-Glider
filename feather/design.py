@@ -28,11 +28,14 @@ A small penalty on ballast and on thin wing tips expresses a minor preference fo
 import copy
 import functools
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
+import casadi as cas
+import numpy as onp
 
 import neuralfoil
 
@@ -569,6 +572,7 @@ def _problem(
     mac = design.wing.mean_aerodynamic_chord()
     wing_aspect_ratio = design.wing.aspect_ratio()
     weight = mass_props.mass * hw.g
+    weight_ref = float(np.ravel(opti.value(weight, opti.initial()))[0])  # [N], a fixed scale for requirements in force
 
     def drag_area(velocity):  # [m^2], beyond AeroBuildup's (`parasite_drag_area`)
         return parasite_drag_area(p, velocity)
@@ -1010,9 +1014,10 @@ def _problem(
                 # speed's ratio squared, so that both fly as far above their own stall speed. Not in angle of
                 # attack: near the stall AeroBuildup's lift curve bends and the lifting line's stays straight, 4.4 deg
                 # apart at the same lift at 0.9 of min sink on round 12's B' start, which an angle margin counted
-                # against the wing.
-                stall_margin=stall_straight["L_stall"] / envelope[slow].aero["wing_aero_components"][0].L - 1 >= 0,
-                stall_margin_turn=stall_turn["L_stall"] * ratios[slow] ** 2 / turn.aero["wing_aero_components"][0].L - 1 >= 0,
+                # against the wing. As a difference over the start's weight, never over a trim's lift, which an
+                # iterate can take through zero.
+                stall_margin=(stall_straight["L_stall"] - envelope[slow].aero["wing_aero_components"][0].L) / weight_ref >= 0,
+                stall_margin_turn=(stall_turn["L_stall"] * ratios[slow] ** 2 - turn.aero["wing_aero_components"][0].L) / weight_ref >= 0,
             )
         if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
             requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
@@ -1168,20 +1173,85 @@ def _problem(
     return opti, design, outputs
 
 
+FEASIBLE = 1e-3  # The largest constraint violation of an iterate `_solve` may keep as its result [the constraints' units]
+
+
 def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None, max_iter=1000):
+    """
+    Solves `opti` and returns the design and its performance there. Keeps the best iterate the solver passed: the one of
+    least objective among those that met every constraint to `FEASIBLE`, if the solver's last is worse or infeasible.
+    L-BFGS reaches the optimum in a few hundred iterations and wanders about it without meeting its tolerances; on
+    round 12 two such runs sat within 1e-3 of feasible at 0.206 and 0.214 m/s for 200 iterations, then raised the
+    barrier parameter, left, and diverged (to a span of 27 mm). Its performance then says so: 'converged' 0,
+    'acceptable' 1, 'best_iteration' the iterate's number; 'violation' is the result's largest violation and
+    'solver_objective' the objective the solver minimized. With FEATHER_CHECKPOINT set to a file prefix, every 25th
+    iterate is saved there too, for diagnosis.
+    """
+    checkpoint = os.environ.get("FEATHER_CHECKPOINT")
+    best = dict(f=onp.inf, x=None, iteration=-1)
+    bounds = {}
+
+    def violation(g):
+        lbg, ubg = bounds["lbg"], bounds["ubg"]
+        below = onp.where(onp.isfinite(lbg), lbg - g, -onp.inf)
+        above = onp.where(onp.isfinite(ubg), g - ubg, -onp.inf)
+        return float(onp.max(onp.concatenate([below, above, [0.0]])))
+
+    def track(iteration):
+        x = onp.asarray(opti.debug.value(opti.x), dtype=float)
+        if not bounds:
+            bounds.update(lbg=onp.ravel(onp.asarray(opti.debug.value(opti.lbg), dtype=float)),
+                          ubg=onp.ravel(onp.asarray(opti.debug.value(opti.ubg), dtype=float)))
+        g = onp.ravel(onp.asarray(opti.debug.value(opti.g), dtype=float))
+        f = float(opti.debug.value(opti.f))
+        if onp.all(onp.isfinite(g)) and onp.isfinite(f) and violation(g) <= FEASIBLE and f < best["f"]:
+            best.update(f=f, x=x, iteration=iteration)
+        if checkpoint and iteration % 25 == 0:
+            onp.save(f"{checkpoint}_{iteration:04d}.npy", x)
+
     sol = opti.solve(
         verbose=verbose,
         max_iter=max_iter,
         behavior_on_failure="raise" if raise_on_failure else "return_last",
         options=options,
+        callback=track,
     )
-    params = {k: sol(v) for k, v in design.params.items()}
-    performance = {k: sol(v) for k, v in outputs.items() if not k.startswith("_")}
     stats = opti.stats()
-    performance["converged"] = float(stats["success"])
-    performance["acceptable"] = float(stats["return_status"] == "Solved_To_Acceptable_Level")
+    g_last = onp.ravel(onp.asarray(sol(opti.g), dtype=float))
+    f_last = float(sol(opti.f))
+    last_violation = violation(g_last) if bounds else 0.0
+    use_best = best["x"] is not None and (not stats["success"]) and (
+        not last_violation <= FEASIBLE or not f_last <= best["f"]
+    )
+    value = _AtIterate(sol, best["x"]) if use_best else sol
+    params = {k: value(v) for k, v in design.params.items()}
+    performance = {k: value(v) for k, v in outputs.items() if not k.startswith("_")}
+    performance["converged"] = float(stats["success"] and not use_best)
+    performance["acceptable"] = float(stats["return_status"] == "Solved_To_Acceptable_Level" or use_best)
     performance["iterations"] = float(stats["iter_count"])
+    performance["best_iteration"] = float(best["iteration"] if use_best else stats["iter_count"])
+    performance["solver_objective"] = float(best["f"] if use_best else f_last)
+    performance["violation"] = violation(onp.ravel(onp.asarray(value(opti.g), dtype=float))) if bounds else 0.0
     return make_design(params), performance
+
+
+class _AtIterate(asb.optimization.opti.OptiSol):
+    """A solution's values at another iterate `x` of the same problem (`_solve`'s best)."""
+
+    def __init__(self, sol, x):
+        super().__init__(sol.opti, sol._sol)
+        self._x = x
+        self._p = sol._sol.value(sol.opti.p) if sol.opti.p.numel() else []
+
+    def _value_scalar(self, x):
+        if not isinstance(x, cas.MX):
+            return self._sol.value(x)
+        opti = self.opti
+        out = onp.array(cas.Function("at_iterate", [opti.x, opti.p], [x])(self._x, self._p), dtype=float)
+        return float(out[0, 0]) if out.size == 1 else (out.ravel() if 1 in out.shape else out)
+
+    def _values_together(self, x):
+        return {}
 
 
 # IPOPT stops once the objective has changed by less than 1e-4 m/s an iteration over 15 iterations, with
