@@ -155,8 +155,11 @@ def profile(airfoil, x_spar=X_SPAR) -> dict:
     The airfoil's geometry at unit chord, for the sections: the nose (leading edge to spar) and aft (spar to
     trailing edge) arcs of each surface (`_arc`), the solid nose and whole section (area 'A', first moment
     'Q' and second moment 'I0' of z about the chord line, 'Ax' of x), the surfaces at the spar, the highest
-    point of the nose, and the thickness along the aft section at `_XI`.
+    point of the nose, and the thickness along the aft section at `_XI`. With a list of airfoils, one at each
+    station (`geometry.wing_airfoil_at`), each of these is an array along the stations (`geometry.per_station`).
     """
+    if isinstance(airfoil, (list, tuple)):
+        return geo.per_station(lambda a: profile(a, x_spar), airfoil)
     # The leading edge a constant 0, not 0 times a variable x_spar: the airfoil's class function goes as sqrt(x)
     # there, and its derivative times 0 is NaN
     xn = np.concatenate([np.array([0.0]), x_spar * onp.asarray(np.cosspace(0, 1, _N_NOSE), dtype=float)[1:]])
@@ -262,8 +265,8 @@ def _aft_load_integral(D_list, L, gate=None, tip_share=0.0):
 
 def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) -> dict:
     """
-    The wing's section at each station, built as `settings.construction` says. Returns a dict of arrays at
-    the stations:
+    The wing's section at each station, built as `settings.construction` says, of `airfoil` (one for all stations,
+    or a list, one at each: `geometry.wing_airfoil_at`). Returns a dict of arrays at the stations:
 
     - 'EI' [N m^2]: in bending at 1 g, of all that carries it there; 'EI_ultimate' and 'z_na_ultimate' [m], of
       what is left at the ultimate load (A, A': the caps alone, the D-box having buckled); 'z_na' [m], the
@@ -436,7 +439,10 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
 
 
 def _nose_radius(airfoil, x_spar):
-    """The upper nose's radius of curvature at unit chord, from its sag at mid-panel (`structure.airfoil_section`)."""
+    """The upper nose's radius of curvature at unit chord, from its sag at mid-panel (`structure.airfoil_section`); with a
+    list of airfoils, at each station."""
+    if isinstance(airfoil, (list, tuple)):
+        return geo.per_station(lambda a: dict(r=_nose_radius(a, x_spar)), airfoil)["r"]
     xs = onp.array([0.0, x_spar / 2, x_spar])
     zu = airfoil.upper_coordinates(xs)[:, 1]
     sag = zu[1] - (zu[0] + zu[2]) / 2
@@ -725,7 +731,7 @@ def _span_integral(f, eta, half_span):
 
 def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x_spar=X_SPAR) -> dict:
     """
-    Peter's hands-on hours to build the wing (both halves), its parts count, and the Cricut mats of balsa
+    Peter's hands-on hours to build the wing (both halves; `airfoil` one for all stations, or one at each), its parts count, and the Cricut mats of balsa
     (12 x 24 in, three sheets of 4 in a mat, the grain along the 24 in): continuous in the design variables, so
     the optimizer can trade hours. Returns 'hours' (the total), 'breakdown' {task: hours}, 'parts' {kind:
     count}, 'n_parts' and 'cricut_mats' (fractional; `cricut_mats_packed` counts whole mats by packing).
@@ -829,25 +835,29 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
     eta = onp.asarray(eta, dtype=float)
     chord = onp.asarray(chord, dtype=float)
     prof = profile(airfoil, x_spar)
+
+    def at(value, y):  # A profile's value at `y` along the half-span [m]: one for all, or between the stations'
+        return float(onp.interp(y / half_span, eta, onp.broadcast_to(onp.ravel(onp.asarray(value, dtype=float)), eta.shape)))
+
     parts = {}  # thickness: list of (length along the grain, height across it)
     if kind in _RIBBED:
         s = float(variables["rib_spacing"])
         y = onp.linspace(0, half_span, int(onp.floor(half_span / s)) + 1)
-        for c in onp.interp(y / half_span, eta, chord):
+        for yi, c in zip(y, onp.interp(y / half_span, eta, chord)):
             length = (1 - x_spar if kind == "H" else 1) * c
-            height = float(prof["z_range_aft"] if kind == "H" else prof["z_range"]) * c + settings.rib_tab_height
+            height = at(prof["z_range_aft"] if kind == "H" else prof["z_range"], yi) * c + settings.rib_tab_height
             parts.setdefault(settings.rib_sheet, []).extend([(length, height)] * 2)  # Both halves
         if kind in _BUILT_UP:
             per_bay = max(int(onp.ceil(s / float(variables["riblet_spacing"]))) - 1, 0)
-            for c in onp.interp(y[:-1] / half_span, eta, chord):
-                rise = float(prof["z_nose_top"]) * c + settings.riblet_depth
+            for yi, c in zip(y[:-1], onp.interp(y[:-1] / half_span, eta, chord)):
+                rise = at(prof["z_nose_top"], yi) * c + settings.riblet_depth
                 parts[settings.rib_sheet].extend([(1.1 * x_spar * c, rise)] * 2 * per_bay)
             n_dbox = 2 * 2 * int(onp.ceil(half_span / hw.cutting_mat[1]))
             parts.setdefault(settings.dbox_sheet, []).extend([(hw.cutting_mat[1] - gap, hw.balsa_sheet_width - gap)] * n_dbox)
     # Web pieces: a sheet's width of span each, their grain up the depth
     y = onp.arange(0, half_span, hw.balsa_sheet_width) + hw.balsa_sheet_width / 2
-    for c in onp.interp(y / half_span, eta, chord):
-        parts.setdefault(settings.web_sheet, []).extend([(float(prof["depth"]) * c, hw.balsa_sheet_width - gap)] * 2)
+    for yi, c in zip(y, onp.interp(y / half_span, eta, chord)):
+        parts.setdefault(settings.web_sheet, []).extend([(at(prof["depth"], yi) * c, hw.balsa_sheet_width - gap)] * 2)
     out, total = {}, 0
     for t, boxes in parts.items():
         sheets = []  # Each a list of shelves [height, length used]
@@ -899,7 +909,7 @@ def wing_structure(params: dict) -> dict:
     sv = settings_of(params)
     eta = geo.wing_stations(params)
     chord = geo.wing_chords(params)
-    sec = section(geo.make_wing_airfoil(params), chord, sv, variables_of(params), params["spar_x_over_c"])
+    sec = section(geo.wing_airfoil_at(params, eta), chord, sv, variables_of(params), params["spar_x_over_c"])
     half_span = params["span"] / 2
     return dict(
         eta=eta,
@@ -925,6 +935,6 @@ def rib_drag_area(params: dict, speed):
         return 0.0
     eta = geo.wing_stations(params)
     chord = geo.wing_chords(params)
-    cd = rib_drag_coefficient(geo.make_wing_airfoil(params), chord, speed, sv, variables_of(params), params["spar_x_over_c"])
+    cd = rib_drag_coefficient(geo.wing_airfoil_at(params, eta), chord, speed, sv, variables_of(params), params["spar_x_over_c"])
     return _span_integral(cd * chord, eta, params["span"] / 2)  # Both halves
 
