@@ -449,8 +449,10 @@ class Settings:
     # constructions of 2026-12-27: on, or off (the section as cut, for a staged solve)
     aft_flex: bool = True
     # NeuralFoil's analysis confidence: above 0.9 it very likely agrees with XFoil, at 0.8-0.9 "be careful"
-    # (AeroSandbox's accuracy page). The minimum-sink point, on which the objective rests, must be above 0.9;
-    # the other speeds and the turn above 0.8.
+    # (AeroSandbox's accuracy page). The wing's at the minimum-sink point, where the objective rests on its polars,
+    # must be above 0.9; every component's (the V-tail's too), at every speed and in the turn, above 0.8. The tail's
+    # deflected thin plate held to 0.9 sized the tail: in round 12 (attempt 7) it set the design point's minimum,
+    # 0.902 against the wing's 0.936, and the requirement had the largest multiplier.
     confidence_min: float = 0.8
     design_confidence_min: float = 0.9
     # At full throttle, at the best speed: CS 22.65 asks a powered sailplane to climb 360 m in 4 minutes
@@ -994,7 +996,7 @@ def _problem(
     # which the objective would fall if the requirement were relaxed by one unit of its own measure.
     # In analysis too, the minimum sink is sought where NeuralFoil trusts itself, as in the optimization.
     requirements = dict(
-        design_confidence=design_point.aero["analysis_confidence"] >= settings.design_confidence_min
+        design_confidence=design_point.aero["wing_aero_components"][0].analysis_confidence >= settings.design_confidence_min
     )
     if free:
         elevators = [trim.deflections["Elevator"] for trim in envelope]
@@ -1178,6 +1180,8 @@ def _problem(
         phugoid_damping=modes["phugoid"]["damping_ratio"],
         roll_time_constant=-1 / modes["roll_subsidence"]["eigenvalue_real"],
         confidence=design_point.aero["analysis_confidence"],
+        wing_confidence=design_point.aero["wing_aero_components"][0].analysis_confidence,
+        tail_confidence=design_point.aero["wing_aero_components"][1].analysis_confidence,
         dive_speed=dive_speed,
         wing_divergence_margin=structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q),
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
