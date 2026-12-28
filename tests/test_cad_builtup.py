@@ -110,11 +110,35 @@ def test_layer_end_rule_and_cap_mass():
     ends = b.cap_layer_ends(p)
     assert np.allclose(ends, [(y[2] + y[3]) / 2, (y[6] + y[7]) / 2, y[-1]][::-1])
     p0 = dict(p, cap_layers=[2.0] * (len(y) - 1) + [0.0])
-    assert np.allclose(b.cap_layer_ends(p0), [(y[-2] + y[-1]) / 2] * 2)
+    ends0 = b.cap_layer_ends(p0)  # Layer 2 ends sooner, where it would leave the web DEPTH_MIN: it cannot reach the tip
+    assert np.isclose(ends0[0], (y[-2] + y[-1]) / 2) and ends0[1] < ends0[0]
+    assert b.Station(p0, ends0[1] + 0.01, n_layers=0).room(2) <= b.DEPTH_MIN < b.Station(p0, ends0[1], n_layers=0).room(2)
     for p_ in (dict(p, wing_sweep=0.0), load("A_rod"), load("H_strip")):
         rows = {g: (c, m) for g, c, m in b.mass_check(p_)}
         cad, model = rows["spar_cap"]
         assert abs(cad / model - 1) < 0.01  # Exact but for the root's cant and the path's sweep
+
+
+@pytest.mark.parametrize("name", ["A_strip", "changed", "H_strip"])
+def test_web_covers_the_caps_whole_span(name):
+    """The web pieces abut from the root to the caps' end, and no layer runs where its stacks would cross: a layer
+    above the first ends where it would leave the web less than DEPTH_MIN (A_strip's second layer, at the midpoint
+    rule, crossed from y = 919 to 934.6 mm)."""
+    p = DESIGNS[name]()
+    hs = p["span"] / 2 * 1e3
+    root, tip = b.station(p, 0.0), b.station(p, hs)
+    along = np.hypot(tip.x_spar - root.x_spar, hs)
+    width = b.hw.balsa_sheet_width * 1e3
+    spans = sorted((int(q.name.split("_")[1]) * width + q.outline[:, 0].min(), int(q.name.split("_")[1]) * width + q.outline[:, 0].max())
+                   for q in b.parts(p) if q.group == "web")
+    assert spans[0][0] < 1.0
+    for (_, end), (start, _) in zip(spans[:-1], spans[1:]):
+        assert start <= end + 1e-6, (end, start)
+    ends = b.cap_layer_ends(p)
+    assert spans[-1][1] >= ends.max() * along / hs - 1e-6
+    for k, y_end in enumerate(ends):
+        for y in np.linspace(0, y_end, 60):
+            assert b.Station(p, y, n_layers=0).room(k + 1) > (b.DEPTH_MIN if k else 0.0) - 1e-9, (k + 1, y)
 
 
 def test_notches_are_the_models_stack():

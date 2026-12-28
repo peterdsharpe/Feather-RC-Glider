@@ -18,7 +18,10 @@ of the flat parts cut by hand (Mylar, glass, carbon tissue, templates).
   layers (DXF: CUT, SCORE, TEXT).
 - `pattern_sheets(parts)`: the hand-cut flat parts, one full-size sheet per material and thickness, written with
   the same writers.
-- `legend(mat)`: every copy on a mat, where it is, and whether its label and arrow fit on it.
+- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007: riblet 7; W03L: web piece 3 of the left
+  half), `TEXT_HEIGHTS` high, on the part; a part too small for it is nested with a box beside it, `LABEL_GAP` off,
+  where the label goes with a leader to the part. The grain arrow goes on the part where it fits.
+- `legend(mat)`: the codes' key, and every copy on a mat: its code, name, place, and where its label and arrow are.
 - `summary(mats, params)`: mats per material and thickness and their utilization, against the model's
   `constructions.build(...)["cricut_mats"]` and `constructions.cricut_mats_packed`.
 """
@@ -39,7 +42,11 @@ GAP = 1.5  # [mm] Between parts (judged)
 EDGE = 3.0  # [mm] From a part to its sheet's edge (judged)
 CELL = 0.5  # [mm] Of the placing raster
 CRICUT_MATERIALS = ("balsa",)  # Cut on the Cricut; every other flat part is a hand-cut pattern
-TEXT_HEIGHTS = (3.0, 2.0, 1.5, 1.0)  # [mm] Of a label, the largest that fits inside its part (judged)
+TEXT_HEIGHTS = (3.0, 2.5)  # [mm] Of a label, the largest that fits inside its part (judged: 2.5 mm reads at arm's length)
+LABEL_GAP = 1.0  # [mm] From a part to its label beside it, where the label does not fit on it (judged)
+# A part's short code (`code`): its name's words abbreviated, its numbers kept; L the left half's mirror twin
+WORDS = dict(rib="R", riblet="RL", web="W", nose="N", tail="T", dbox="D", top="T", bottom="B", film="F", brace="BR",
+             tab="TB", left="L")
 ARROW = (20.0, 3.0)  # [mm] Longest and shortest grain arrow (judged; the shortest fits on a 4 mm jig tab)
 ARROW_WIDTH = 1.0  # [mm] Across its head (judged: a Cricut pen's line is about 0.4 mm)
 PATTERN_GAP = 10.0  # [mm] Between parts on a pattern sheet (judged)
@@ -58,6 +65,8 @@ class Placed:
     grain: tuple | None  # In the mat's frame
     mirrored: bool
     transform: np.ndarray  # 3 x 3: the part's (u, v) to the mat's (x, y)
+    code: str = ""  # Short code drawn on the part (`code`); the name if empty
+    notes: dict | None = None  # Its label and arrow as laid out when nested (`_layout`), in the mat's frame
 
 
 @dataclass
@@ -144,6 +153,114 @@ def _segments_distance(a, b):
     return min(one_way(a, b), one_way(b, a))
 
 
+##### Codes, labels and grain arrows
+
+
+def code(name: str) -> str:
+    """The short code of a copy's name: each word by `WORDS` (else its first letter, capital), its numbers as they
+    are (a dash between two numbers), "_L" (the left half's mirror twin) as L: rib_03_nose_L is R03NL."""
+    out = ""
+    for w in name.split("_"):
+        if w.isdigit():
+            out += ("-" if out[-1:].isdigit() else "") + w
+        else:
+            out += WORDS.get(w.lower(), w[:1].upper())
+    return out
+
+
+def _layout(pl, beside=True):
+    """The label and the grain arrow of `pl` (anything with name, code, outline, holes, marks, grain in one frame):
+    dict(lines (polylines [mm]), label "on the part" or "beside", box (x, y, w, h) of a label beside, arrow bool).
+    The label goes on the part if it fits, with the longest arrow that leaves it room (else the longest arrow
+    beside it); else beside the part (below it, along the mat, or right of a part as wide as its sheet, across), the
+    longest arrow on the part alone. With `beside` False, a label that does not fit is left out."""
+    text = pl.code or pl.name
+
+    def label(avoid):
+        for h in TEXT_HEIGHTS:  # Along the mat, else across it
+            w, hh = _text_width(text, h)
+            at = _fit_box(pl, w, hh, avoid)
+            if at is not None:
+                return [np.vstack([p, p[:1]]) for p in _text_outlines(text, h, at)], (at[0], at[1], w, hh)
+            at = _fit_box(pl, hh, w, avoid)
+            if at is not None:  # Turned 90 deg: reads upward, its baseline on the box's right side
+                return [np.vstack([p, p[:1]]) for p in _text_outlines(text, h, at + [hh, 0], np.pi / 2)], (at[0], at[1], hh, w)
+        return None
+
+    def arrow(avoid=()):
+        if pl.grain is None:
+            return None, None
+        g = np.asarray(pl.grain) / np.linalg.norm(pl.grain)
+        horizontal = abs(g[0]) >= abs(g[1])
+        for length in np.linspace(ARROW[0], ARROW[1], 8):
+            size = (length, ARROW_WIDTH) if horizontal else (ARROW_WIDTH, length)
+            at = _fit_box(pl, *size, avoid=avoid, clearance=0.3)
+            if at is None:
+                continue
+            c = at + np.array(size) / 2
+            a, b = c - g * length / 2, c + g * length / 2
+            n = np.array([-g[1], g[0]])
+            yield [np.array([a, b]), np.array([b - g * 1.2 + n * ARROW_WIDTH / 2, b, b - g * 1.2 - n * ARROW_WIDTH / 2])], (at[0], at[1], *size)
+
+    for lines, box in (arrow() if pl.grain is not None else []):  # The longest arrow that leaves the label room
+        text_on = label([box])
+        if text_on is not None:
+            return dict(lines=lines + text_on[0], label="on the part", box=None, arrow=True)
+    text_on = label([])
+    if text_on is not None:
+        lines, _ = next(arrow([text_on[1]]), (None, None)) if pl.grain is not None else (None, None)
+        return dict(lines=text_on[0] + (lines or []), label="on the part", box=None, arrow=lines is not None)
+    lines, _ = next(arrow(), (None, None)) if pl.grain is not None else (None, None)
+    out = dict(lines=lines or [], label="none", box=None, arrow=lines is not None)
+    if not beside:
+        return out
+    # Beside the part: below it along the mat, or right of it across (a part as wide as its sheet)
+    ring = np.asarray(pl.outline)
+    lo, hi = ring.min(axis=0), ring.max(axis=0)
+    h = TEXT_HEIGHTS[-1]
+    w, hh = _text_width(text, h)
+    if getattr(pl, "across_room", np.inf) >= hi[1] - lo[1] + LABEL_GAP + hh:
+        x = (lo[0] + hi[0]) / 2 - w / 2
+        box = (x, lo[1] - LABEL_GAP - hh, w, hh)
+        glyphs = _text_outlines(text, h, (box[0], box[1]))
+        tip = np.array([box[0] + w / 2, box[1] + hh])
+    else:
+        box = (hi[0] + LABEL_GAP, (lo[1] + hi[1]) / 2 - w / 2, hh, w)
+        glyphs = _text_outlines(text, h, (box[0] + hh, box[1]), np.pi / 2)
+        tip = np.array([box[0], box[1] + w / 2])
+    # The leader: from the box's edge to the part's nearest point
+    seg = np.vstack([ring, ring[:1]])
+    d = seg[1:] - seg[:-1]
+    t = np.clip(np.einsum("ij,ij->i", tip - seg[:-1], d) / np.maximum((d**2).sum(1), 1e-12), 0, 1)
+    near = seg[:-1] + t[:, None] * d
+    target = near[np.argmin(np.hypot(*(near - tip).T))]
+    out["lines"] = out["lines"] + [np.vstack([p, p[:1]]) for p in glyphs] + [np.array([tip, target])]
+    out.update(label="beside", box=box)
+    return out
+
+
+@dataclass
+class _Draft:
+    """A copy turned onto its sheet but not yet placed: what `_layout` reads."""
+
+    name: str
+    code: str
+    outline: np.ndarray
+    holes: list
+    marks: list
+    grain: tuple | None
+    across_room: float = np.inf
+
+
+def _move(notes, t):
+    """`notes` (`_layout`'s) moved by the 3 x 3 transform t."""
+    box = notes["box"]
+    if box is not None:
+        a = _apply(t, [box[:2]])[0]
+        box = (a[0], a[1], box[2], box[3])
+    return dict(notes, lines=[_apply(t, p) for p in notes["lines"]], box=box)
+
+
 ##### Nesting
 
 
@@ -190,18 +307,28 @@ def nest(parts, mat=hw.cutting_mat, sheet_width=hw.balsa_sheet_width, materials=
 
 def _nest_group(material, thickness, parts, length, width, n_sheets):
     items = []
-    for name, part, mirrored, t in _copies(parts):
+    copies = _copies(parts)
+    codes = [code(name) for name, *_ in copies]
+    for (name, part, mirrored, t), c in zip(copies, codes):
         options = []
+        if codes.count(c) > 1:
+            c = name
         for o in _oriented(part, t):
             ring = _apply(o, part.outline)
             lo, hi = ring.min(axis=0), ring.max(axis=0)
-            options.append((o, lo, hi))
+            grain = None if part.grain is None else tuple(o[:2, :2] @ np.asarray(part.grain, dtype=float))
+            notes = _layout(_Draft(name, c, ring, [_apply(o, h) for h in part.holes], [_apply(o, mk) for mk in part.marks],
+                                   grain, width - 2 * EDGE))
+            if notes["box"] is not None:  # The label's box beside the part is nested with it
+                bx, by, bw, bh = notes["box"]
+                lo, hi = np.minimum(lo, [bx, by]), np.maximum(hi, [bx + bw, by + bh])
+            options.append((o, lo, hi, notes))
         size = options[0][2] - options[0][1]
         if size[0] > length - 2 * EDGE + 1e-6:
             raise ValueError(f"{name} is {size[0]:.1f} mm along its grain: longer than a {length:.0f} mm sheet")
         if size[1] > width + 1e-6:
             raise ValueError(f"{name} is {size[1]:.1f} mm across its grain: wider than a {width:.1f} mm sheet")
-        items.append(dict(name=name, part=part, mirrored=mirrored, options=options, size=size,
+        items.append(dict(name=name, code=c, part=part, mirrored=mirrored, options=options, size=size,
                           whole=size[1] > width - 2 * EDGE + 1e-6))
     items.sort(key=lambda it: (not it["whole"], -it["size"][1], -it["size"][0]))
     ny, nx = int(np.floor(width / CELL)), int(np.floor(length / CELL))
@@ -217,14 +344,18 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
             blocked[:e, :] = blocked[-e:, :] = True
         sheets.append(dict(blocked=blocked, whole=whole, placed=[]))
 
-    def position(sheet, it, o, lo, hi):
-        """The bottom-left free cell (i across, j along) for the part turned by `o`, and its mask; None if none."""
+    def position(sheet, it, o, lo, hi, notes):
+        """The bottom-left free cell (i across, j along) for the part turned by `o` (with its label's box beside it,
+        if any), and its mask; None if none."""
         h_c, w_c = int(np.ceil((hi[1] - lo[1]) / CELL)) + 1, int(np.ceil((hi[0] - lo[0]) / CELL)) + 1
         if it["whole"]:
             h_c = min(h_c, ny)
         if h_c > ny or w_c > nx:
             return None
         m = _mask(_apply(o, it["part"].outline), [_apply(o, h) for h in it["part"].holes], lo, (h_c, w_c))
+        if notes["box"] is not None:
+            bx, by, bw, bh = notes["box"]
+            m |= _mask(np.array([(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh)]), [], lo, (h_c, w_c))
         hits = fftconvolve(sheet["blocked"].astype(float), m[::-1, ::-1].astype(float), mode="valid")
         free = np.argwhere(hits < 0.5)
         if it["whole"]:  # Centered across the sheet
@@ -239,20 +370,20 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
         for s_index, sheet in enumerate(sheets):
             if sheet["whole"] != it["whole"]:
                 continue
-            for o, lo, hi in it["options"]:
-                found = position(sheet, it, o, lo, hi)
-                if found is not None and (best is None or (found[1], found[0]) < (best[4][1], best[4][0])):
-                    best = (s_index, o, lo, hi, found)
+            for o, lo, hi, notes in it["options"]:
+                found = position(sheet, it, o, lo, hi, notes)
+                if found is not None and (best is None or (found[1], found[0]) < (best[5][1], best[5][0])):
+                    best = (s_index, o, lo, hi, notes, found)
             if best is not None:
                 break
         if best is None:
             new_sheet(it["whole"])
-            o, lo, hi = it["options"][0]
-            found = position(sheets[-1], it, o, lo, hi)
+            o, lo, hi, notes = it["options"][0]
+            found = position(sheets[-1], it, o, lo, hi, notes)
             if found is None:
                 raise ValueError(f"{it['name']} does not fit an empty sheet")
-            best = (len(sheets) - 1, o, lo, hi, found)
-        s_index, o, lo, hi, (i, j, m) = best
+            best = (len(sheets) - 1, o, lo, hi, notes, found)
+        s_index, o, lo, hi, notes, (i, j, m) = best
         sheet = sheets[s_index]
         grown = ndimage.binary_dilation(np.pad(m, pad), structure=disk)
         r0, c0 = i - pad, j - pad
@@ -261,16 +392,17 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
         sheet["blocked"][rr0:rr1, cc0:cc1] |= grown[rr0 - r0:rr1 - r0, cc0 - c0:cc1 - c0]
         t = np.eye(3)
         t[:2, 2] = [j * CELL - lo[0], i * CELL - lo[1]]
-        sheet["placed"].append((it, t @ o))
+        sheet["placed"].append((it, t @ o, t, notes))
 
     mats = []
     for k, sheet in enumerate(sheets):
         mi, si = divmod(k, n_sheets)
         if si == 0:
             mats.append(Mat(material, thickness, mi, (length, n_sheets * width), width, n_sheets))
-        for it, t in sheet["placed"]:
+        for it, t, shift, notes in sheet["placed"]:
             tt = np.eye(3)
             tt[1, 2] = si * width
+            notes = _move(notes, tt @ shift)
             tt = tt @ t
             part = it["part"]
             grain = None if part.grain is None else tuple(tt[:2, :2] @ np.asarray(part.grain, dtype=float))
@@ -279,7 +411,7 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
             if np.linalg.det(tt[:2, :2]) < 0:  # A mirror image: keep the outline counterclockwise, holes clockwise
                 ring, holes = ring[::-1], [h[::-1] for h in holes]
             mats[-1].placed.append(Placed(it["name"], part, si, ring, holes, [_apply(tt, mk) for mk in part.marks],
-                                          grain, it["mirrored"], tt))
+                                          grain, it["mirrored"], tt, it["code"], notes))
     return mats
 
 
@@ -313,7 +445,8 @@ def pattern_sheets(parts, materials_excluded=CRICUT_MATERIALS) -> list:
             if np.linalg.det(tt[:2, :2]) < 0:
                 ring, holes = ring[::-1], [h[::-1] for h in holes]
             grain = None if part.grain is None else tuple(tt[:2, :2] @ np.asarray(part.grain, dtype=float))
-            mat.placed.append(Placed(name, part, 0, ring, holes, [_apply(tt, mk) for mk in part.marks], grain, mirrored, tt))
+            mat.placed.append(Placed(name, part, 0, ring, holes, [_apply(tt, mk) for mk in part.marks], grain, mirrored, tt,
+                                     code(name)))
         out.append(mat)
     return out
 
@@ -385,45 +518,21 @@ def _fit_box(placed, width, height, avoid=(), clearance=0.5):
 
 def annotations(placed: Placed):
     """
-    The grain arrow (along the grain, `ARROW` long at most) and the label (the copy's name, the largest of
-    `TEXT_HEIGHTS` that fits inside the part beside the arrow, along the mat or else across it) as polylines [mm]
-    in the mat's frame. Either is left out where it does not fit; returns (polylines, whether the label fits,
-    whether the arrow fits).
+    The grain arrow (along the grain, `ARROW` long at most) and the label (the copy's `code`, the largest of
+    `TEXT_HEIGHTS` that fits on the part beside the arrow, along the mat or else across it, or beside the part with a
+    leader) as polylines [mm] in the mat's frame, as `nest` laid them out (`_layout`); returns (polylines, whether
+    the label is drawn, whether the arrow is).
     """
-    def label(avoid):
-        for h in TEXT_HEIGHTS:  # Along the mat, else across it
-            w, hh = _text_width(placed.name, h)
-            at = _fit_box(placed, w, hh, avoid)
-            if at is not None:
-                return [np.vstack([p, p[:1]]) for p in _text_outlines(placed.name, h, at)]
-            at = _fit_box(placed, hh, w, avoid)
-            if at is not None:  # Turned 90 deg: reads upward, its baseline on the box's right side
-                return [np.vstack([p, p[:1]]) for p in _text_outlines(placed.name, h, at + [hh, 0], np.pi / 2)]
-        return None
+    notes = placed.notes if placed.notes is not None else _layout(placed)
+    return notes["lines"], notes["label"] != "none", notes["arrow"]
 
-    if placed.grain is None:
-        text = label([])
-        return (text or []), text is not None, False
-    # The longest grain arrow that leaves room for the label; failing that, the longest arrow alone
-    g = np.asarray(placed.grain) / np.linalg.norm(placed.grain)
-    horizontal = abs(g[0]) >= abs(g[1])
-    first = None
-    for length in np.linspace(ARROW[0], ARROW[1], 8):
-        size = (length, ARROW_WIDTH) if horizontal else (ARROW_WIDTH, length)
-        at = _fit_box(placed, *size, clearance=0.3)
-        if at is None:
-            continue
-        c = at + np.array(size) / 2
-        a, b = c - g * length / 2, c + g * length / 2
-        n = np.array([-g[1], g[0]])
-        arrow = [np.array([a, b]), np.array([b - g * 1.2 + n * ARROW_WIDTH / 2, b, b - g * 1.2 - n * ARROW_WIDTH / 2])]
-        first = first or arrow
-        text = label([(at[0], at[1], *size)])
-        if text is not None:
-            return arrow + text, True, True
-    text = label([]) if first is None else None
-    return (first or []) + (text or []), text is not None, first is not None
 
+def key(mats) -> list:
+    """Lines of the codes' key: each abbreviation used on `mats` (a Mat or a list) and the word it stands for."""
+    mats = [mats] if isinstance(mats, Mat) else mats
+    words = {w for m in mats for pl in m.placed if pl.code != pl.name for w in pl.name.split("_") if not w.isdigit()}
+    rows = sorted({(WORDS.get(w.lower(), w[:1].upper()), "left half's mirror twin" if w == "L" else w) for w in words})
+    return ["codes: " + ", ".join(f"{c} {w}" for c, w in rows) + "; numbers as in the part's name (R03N: rib_03_nose)"]
 
 
 ##### Writers
@@ -447,11 +556,16 @@ def write_svg(mat: Mat, path) -> Path:
         text += [d(t, False) for t in annotations(pl)[0]]
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{L:.3f}mm" height="{W:.3f}mm" viewBox="0 0 {L:.3f} {W:.3f}">',
            f"<title>{mat.name}: {mat.material} {mat.thickness:.2f} mm, {len(mat.placed)} parts, mm</title>",
+           "<desc>" + _xml("\n".join(key(mat) + [f"{pl.code} = {pl.name}" for pl in mat.placed])) + "</desc>",
            '<g id="cut" fill="none" stroke="#ff0000" stroke-width="0.1">', *cut, "</g>",
            '<g id="score" fill="none" stroke="#0000ff" stroke-width="0.1">', *score, "</g>",
            '<g id="text" fill="none" stroke="#000000" stroke-width="0.1">', *text, "</g>", "</svg>"]
     path.write_text("\n".join(svg))
     return path
+
+
+def _xml(text):
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 def write_dxf(mat: Mat, path) -> Path:
@@ -485,7 +599,8 @@ def render_png(mat: Mat, path, dpi=150) -> Path:
     import matplotlib.pyplot as plt
 
     L, W = mat.size
-    fig, ax = plt.subplots(figsize=(L / 25.4 * 0.6, W / 25.4 * 0.6))
+    rows = key(mat) + ["parts: see " + f"{mat.name}.txt (code, name, sheet, place)"]
+    fig, ax = plt.subplots(figsize=(L / 25.4 * 0.6, W / 25.4 * 0.6 + 0.25 * len(rows)))
     for s in range(mat.n_sheets):
         ax.add_patch(plt.Rectangle((0, s * mat.sheet_width), L, mat.sheet_width, fc="#f3e3c3" if s < mat.sheets_used() else "w",
                                    ec="0.5", lw=0.5))
@@ -503,23 +618,26 @@ def render_png(mat: Mat, path, dpi=150) -> Path:
     ax.set_ylim(0, W)
     ax.set_aspect("equal")
     ax.set_title(f"{mat.name}: {len(mat.placed)} parts, {mat.utilization():.0%} of {mat.sheets_used()} sheets used [mm]", fontsize=8)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0.25 * len(rows) / fig.get_size_inches()[1], 1, 1))
+    fig.text(0.01, 0.01, "\n".join(rows), fontsize=7, va="bottom", wrap=True)
     fig.savefig(path, dpi=dpi)
     plt.close(fig)
     return Path(path)
 
 
 def legend(mat: Mat) -> str:
-    """Every copy on the mat, with its sheet, its place [mm] and whether its label and grain arrow fit on it: the key to
-    parts too small to carry them (riblets 1.5 mm deep, say)."""
+    """The codes' key, then every copy on the mat: its code, name, sheet, its place [mm] and where its label and grain
+    arrow are (on the part, beside it with a leader; an arrow left off a part too small for it)."""
     lines = [f"{mat.name}: {mat.material} {mat.thickness:.3f} mm, mat {mat.size[0]:.1f} x {mat.size[1]:.1f} mm, sheets "
-             f"{mat.sheet_width:.1f} mm wide from y = 0; grain along x",
-             "part  sheet  x_min  y_min  x_max  y_max [mm]  label  arrow"]
+             f"{mat.sheet_width:.1f} mm wide from y = 0; grain along x on every part (arrow 'no': too small to carry one)",
+             *key(mat),
+             "code  part  sheet  x_min  y_min  x_max  y_max [mm]  label  arrow"]
     for pl in mat.placed:
         lo, hi = pl.outline.min(axis=0), pl.outline.max(axis=0)
-        _, label_ok, arrow_ok = annotations(pl)
-        lines.append(f"{pl.name}  {pl.sheet + 1}  {lo[0]:.1f}  {lo[1]:.1f}  {hi[0]:.1f}  {hi[1]:.1f}  "
-                     f"{'yes' if label_ok else 'no'}  {'yes' if arrow_ok else ('none' if pl.grain is None else 'no')}")
+        notes = pl.notes if pl.notes is not None else _layout(pl)
+        arrow = "yes" if notes["arrow"] else ("none" if pl.grain is None else "no")
+        lines.append(f"{pl.code or pl.name}  {pl.name}  {pl.sheet + 1}  {lo[0]:.1f}  {lo[1]:.1f}  {hi[0]:.1f}  {hi[1]:.1f}  "
+                     f"{notes['label'].replace(' ', '_')}  {arrow}")
     return "\n".join(lines)
 
 
@@ -528,7 +646,8 @@ def legend(mat: Mat) -> str:
 
 def summary(mats, params=None) -> str:
     """
-    Mats per material and thickness, with sheets used, parts and utilization; with `params`, the model's estimate
+    Mats per material and thickness, with sheets used, parts and utilization, and the pieces by group; with `params`,
+    for comparison, the hours model's estimate
     (`constructions.build`'s fractional 'cricut_mats', at its judged 70% nesting) and its shelf packing
     (`constructions.cricut_mats_packed`) of the same wing.
     """
@@ -542,7 +661,13 @@ def summary(mats, params=None) -> str:
         area = sum(m.part_area() for m in ms)
         util = area / (sheets * ms[0].sheet_width * ms[0].size[0])
         lines.append(f"{material:8s}  {t:14.3f}  {len(ms):4d}  {sheets:6d}  {parts:5d}  {util:.0%}")
-    lines.append(f"total mats: {len(mats)}")
+    lines.append(f"nested here: {len(mats)} mats")
+    for (material, t), ms in sorted(groups.items()):
+        count = {}
+        for m in ms:
+            for pl in m.placed:
+                count[pl.part.group] = count.get(pl.part.group, 0) + 1
+        lines.append(f"  {t:.3f} mm, pieces by group (both halves): " + ", ".join(f"{g} {n}" for g, n in sorted(count.items())))
     if params is not None:
         from feather import constructions as con
         from feather import geometry as geo
@@ -551,15 +676,21 @@ def summary(mats, params=None) -> str:
                 geo.make_wing_airfoil(params), con.settings_of(params), con.variables_of(params), params["spar_x_over_c"])
         built = con.build(*args)
         packed = con.cricut_mats_packed(*args)
-        lines.append(f"model: constructions.build cricut_mats = {float(built['cricut_mats']):.2f} (fractional, 70% nesting judged)")
-        lines.append("model: constructions.cricut_mats_packed = " + ", ".join(
-            f"{k * MM:.3f} mm: {v[0]} parts, {v[1]} sheets, {v[2]} mats" for k, v in packed.items() if k != "total")
-            + f"; total {packed['total']} mats")
+        lines.append(f"the hours model's estimates (feather.constructions), for comparison: {packed['total']} mats by its "
+                     f"shelf packing (cricut_mats_packed), {float(built['cricut_mats']):.2f} by area (build's smooth "
+                     "cricut_mats, 70% nesting judged)")
+        lines += [f"  {k * MM:.3f} mm: {v[0]} pieces, {v[1]} sheets, {v[2]} mats" for k, v in packed.items() if k != "total"]
+        lines += ["  Its pieces differ from the CAD's: it packs each part's bounding box in shelves (the CAD nests the",
+                  "  outlines), counts a rib as one piece (the CAD cuts A and A' ribs into a nose and a tail at the web),",
+                  "  floor(half span / spacing) + 1 ribs a half (the CAD: rib_stations, the tip a rib), ceil(s / a) - 1",
+                  "  riblets a bay (the CAD: round(s / a) - 1), and one web piece per sheet width of span (the CAD: one",
+                  "  per sheet width along the spar line)."]
     return "\n".join(lines)
 
 
 def check(mats) -> list:
-    """Problems with the nesting (empty if none): parts that overlap, come within `GAP` of each other, or come within
+    """Problems with the nesting (empty if none): parts that overlap, come within `GAP` of each other, a label beside
+    its part that lies on another, or parts that come within
     `EDGE` of their sheet's edges (a whole-sheet part's long edges excepted) or leave it."""
     problems = []
     for m in mats:
@@ -575,6 +706,16 @@ def check(mats) -> list:
                     problems.append(f"{m.name} {p.name}: within {EDGE} mm of the sheet's side")
                 if whole and (lo[1] < y0 - 1e-6 or hi[1] > y0 + m.sheet_width + 1e-6):
                     problems.append(f"{m.name} {p.name}: off its sheet")
+            for p in on:  # A label beside its part lies clear of every other part
+                box = None if p.notes is None else p.notes["box"]
+                if box is None:
+                    continue
+                bx, by, bw, bh = box
+                rect = np.array([(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh)])
+                for q in on:
+                    if q is not p and (MplPath(rect).contains_points(q.outline).any()
+                                       or MplPath(q.outline).contains_points(rect).any()):
+                        problems.append(f"{m.name}: {p.name}'s label is on {q.name}")
             for a in range(len(on)):
                 for b in range(a + 1, len(on)):
                     pa, pb = on[a], on[b]

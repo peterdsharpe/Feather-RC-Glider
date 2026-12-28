@@ -1087,16 +1087,58 @@ def _why(row) -> str:
     return row[4] or MASS_REASONS.get(row[0], "not explained here: see the CAD lane's own mass check")
 
 
-def mass_report(params: dict, parts: list) -> str:
-    """The mass check as text (the package's masses.txt): `mass_check_rows`, and the totals."""
+def mass_totals(params: dict, parts: list) -> dict:
+    """
+    The package's mass totals [g], one source for the README, masses.txt, bom.csv and the drawings:
+    cad_flown_g, the CAD's flown parts as built (`mass_check_rows`' CAD column: the ribs with their jig tabs cut off,
+    tooling and patterns left out); model_g, the mass model's all-up mass (`feather.mass`, glue and ballast
+    included); and, to explain them, cad_as_cut_g, the flown parts as cut (`package.is_tooling` False; the BOM's
+    rows, the ribs with their tabs), and model_rows_g, the sum of `mass_check_rows`' model column.
+    """
+    from feather.cad import package
+
     rows = mass_check_rows(params, parts)
+    flown = [p for p in parts if not package.is_tooling(p)]
+    return dict(cad_flown_g=sum(float(r[1]) for r in rows if r[1]),
+                model_g=float(d.make_design(params).mass_props_TOGW.mass) * 1e3,
+                cad_as_cut_g=sum(p.mass() * bom.copies(p) for p in flown) * 1e3,
+                model_rows_g=sum(float(r[2]) for r in rows if r[2]))
+
+
+def mass_report(params: dict, parts: list) -> str:
+    """The mass check as text (the package's masses.txt): `mass_check_rows`, the totals (`mass_totals`) and what
+    the rows' sums leave out or count twice, and each difference over 2% explained (the lanes' own notes)."""
+    rows = mass_check_rows(params, parts)
+    t = mass_totals(params, parts)
     w = max(len(r[0]) for r in rows)
     lines = [f"{'item'.ljust(w)}  {'CAD g':>9}  {'model g':>9}  CAD/model - 1"]
     lines += [f"{r[0].ljust(w)}  {r[1]:>9}  {r[2]:>9}  {r[3]}" for r in rows]
-    cad = sum(float(r[1]) for r in rows if r[1])
-    model = sum(float(r[2]) for r in rows if r[2])
-    lines.append(f"{'total'.ljust(w)}  {cad:9.3f}  {model:9.3f}")
-    lines += [f"{r[0]}: {_why(r)}" for r in rows if _over(r)]
+    lines.append(f"{'total'.ljust(w)}  {t['cad_flown_g']:9.3f}  {t['model_g']:9.3f}")
+    lines.append(f"CAD total: the flown parts as built. As cut (the BOM's rows, the ribs with their jig tabs) they weigh "
+                 f"{t['cad_as_cut_g']:.3f} g: {t['cad_as_cut_g'] - t['cad_flown_g']:.3f} g of tabs and of whatever "
+                 "the rows leave out.")
+    model = _model_masses(params)
+    extra = f"model total: feather.mass's all-up mass (its items sum to {sum(model.values()) * 1e3:.3f} g)."
+    diff = t["model_rows_g"] - t["model_g"]
+    if abs(diff) > 5e-4:
+        joint = hw.wing_joint_mass[params["wing_construction"]] * 1e3 if any(r[0] == "brace" for r in rows) else 0.0
+        mounts = [r for r in rows if r[0].startswith("motor, avionics") and r[2]]
+        wires = model.get("pod", 0.0) * 1e3 - float(mounts[0][2]) if mounts else 0.0
+        extra += (f" The model column sums to {t['model_rows_g']:.3f} g, {diff:+.3f} g: the brace's row takes the "
+                  f"joint's allowance ({joint:.3f} g, hardware.wing_joint_mass), which the model counts in its glue; "
+                  f"the mounts' row leaves out the pod's wires ({wires:.3f} g of hardware.pod_mass)"
+                  + (f"; {diff - joint + wires:+.3f} g otherwise" if abs(diff - joint + wires) > 5e-4 else "") + ".")
+    lines += textwrap.wrap(extra, 116)
+    lane_notes = {}
+    builtup = _lane("builtup")
+    if builtup is not None and hasattr(builtup, "mass_reasons"):
+        lane_notes.update(builtup.mass_reasons(params))
+    for _, text in _lane_mass_notes(params):
+        for ln in text:
+            head, _, why = ln.partition(": ")
+            lane_notes.setdefault(head.strip(), why)
+    lines.append("Differences over 2%, and why:")
+    lines += [f"{r[0]}: {r[4] or lane_notes.get(r[0]) or MASS_REASONS.get(r[0], 'not explained')}" for r in rows if _over(r)]
     return "\n".join(lines) + "\n"
 
 

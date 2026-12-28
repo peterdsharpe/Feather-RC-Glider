@@ -320,13 +320,38 @@ def test_cut_files(mats, tmp_path):
     assert {"CUT", "TEXT"} <= layers
     cut = [e for e in dxf.modelspace() if e.dxf.layer == "CUT"]
     assert len(cut) == len(m.placed)
-    # Every label lies inside its part
+    # Every label lies inside its part, or (with its leader) in its box beside it
+    from matplotlib.path import Path as MplPath
+
     for pl in m.placed[:40]:
         lines, label_ok, _ = nesting.annotations(pl)
-        from matplotlib.path import Path as MplPath
+        assert label_ok
+        if pl.notes["box"] is None:
+            for line in lines:
+                assert MplPath(pl.outline).contains_points(line).all(), pl.name
 
-        for line in lines:
-            assert MplPath(pl.outline).contains_points(line).all(), pl.name
+
+def test_every_part_has_a_legible_code(a_strip):
+    """On the real wing's mats (feather.cad.builtup), every copy carries its short code at least TEXT_HEIGHTS[-1]
+    high, on it or beside it with a leader; every part with a grain whose arrow is left off says so in the legend.
+    (The reviewed package had 37 of 138 parts unlabeled and labels 1 mm high.)"""
+    from feather.cad import builtup
+
+    mats = nesting.nest(builtup.parts(a_strip))
+    assert nesting.check(mats) == []
+    assert nesting.code("rib_03_nose_L") == "R03NL" and nesting.code("riblet_007") == "RL007"
+    for m in mats:
+        codes = [pl.code for pl in m.placed]
+        assert len(set(codes)) == len(codes)
+        text = nesting.legend(m).splitlines()
+        assert len(text) == len(m.placed) + 3
+        for pl, row in zip(m.placed, text[3:]):
+            lines, label_ok, arrow_ok = nesting.annotations(pl)
+            assert label_ok, pl.name
+            glyphs = np.vstack([ln for ln in lines if len(ln) > 3])  # Not the arrow's or the leader's lines
+            assert min(np.ptp(glyphs[:, 0]), np.ptp(glyphs[:, 1])) >= 0.95 * nesting.TEXT_HEIGHTS[-1], pl.name
+            assert row.split()[:2] == [pl.code, pl.name]
+            assert row.split()[-1] == ("yes" if arrow_ok else "no")
 
 
 def test_labels_fit_on_ribs(mats):
@@ -351,6 +376,6 @@ def test_pattern_sheets_of_hand_cut_parts():
 
 
 def test_summary_against_the_model(a_strip, mats):
-    assert len(nesting.legend(mats[0]).splitlines()) == len(mats[0].placed) + 2
+    assert len(nesting.legend(mats[0]).splitlines()) == len(mats[0].placed) + 3
     text = nesting.summary(mats, a_strip)
-    assert "cricut_mats_packed" in text and "total mats" in text
+    assert "cricut_mats_packed" in text and f"nested here: {len(mats)} mats" in text and "hours model" in text
