@@ -540,8 +540,15 @@ def _ruled_volume(polys) -> float:
     return (a0 + 4 * am + a1) / 6
 
 
+MIN_EDGE = 5e-7  # [mm] The shortest edge a ruled solid keeps (`ruled_solid`): over OpenCASCADE's 1e-7 mm (judged)
+
+
 def ruled_solid(polys, y0: float, y1: float) -> cq.Solid:
-    """The ruled solid between matched polygons (x, z) at y0 and y1 [mm]."""
+    """The ruled solid between matched polygons (x, z) at y0 and y1 [mm]. A vertex whose edge on to the next is under
+    `MIN_EDGE` at either end leaves both polygons (OpenCASCADE refuses an edge that short; the surface moves by less)."""
+    edges = [np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1) for p in polys]
+    keep = (edges[0] >= MIN_EDGE) & (edges[1] >= MIN_EDGE)
+    polys = [p[keep] for p in polys] if not keep.all() else polys
     wires = [cq.Wire.makePolygon([cq.Vector(px, y, pz) for px, pz in p], close=True) for p, y in zip(polys, (y0, y1))]
     return cq.Solid.makeLoft(wires, ruled=True)
 
