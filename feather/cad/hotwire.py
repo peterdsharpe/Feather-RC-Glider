@@ -106,8 +106,8 @@ def write_cuts(params: dict, out_dir) -> list[Path]:
             root, tip = c[name]
             path = out_dir / f"panel{p + 1}_{i + 1}_{name}.csv"
             header = [
-                f"Feather wing, {params['wing_construction']}, right half (the left half: the same cut, the root face on the other tower): panel {p + 1} of "
-                f"{len(cores.panels(params))}, pass {i + 1} ({name})",
+                f"Feather wing, {params['wing_construction']}, right half (the left half: the same cut, the root face on "
+                f"the other tower): panel {p + 1} of {len(cores.panels(params))}, pass {i + 1} ({name})",
                 f"Panel: root face y = {y0:.2f} mm, tip face y = {y1:.2f} mm from the wing root (along the span)",
                 f"Block: {foam}, {b['size'][0]:.0f} (X, chord) x {b['size'][2]:.0f} (Y, depth) x {b['size'][1]:.1f} "
                 f"(span) mm; its datum (X = 0, Y = 0, lower forward corner) at x = {b['x0']:.1f}, z = {b['z0']:.1f} mm "
