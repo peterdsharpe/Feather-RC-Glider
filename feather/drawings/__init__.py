@@ -805,7 +805,8 @@ def sheet_sections(params, perf, ctx):
                      "As built, in the rib's plane (x aft, z up, wing half frame); every layer from the CAD parts' "
                      "section_layers. Film and skins are thinner than the line: their thickness is in the table."
                      + (f"\n{_station_airfoil_note(params, frac)}" if geo.has_tip_airfoil(params) else ""))
-        origin = np.array([EDGE + 0.15 - s * x0, page.top - 0.75 - s * z1])
+        drop = 0.15 if geo.has_tip_airfoil(params) else 0.0  # Under the airfoil's line
+        origin = np.array([EDGE + 0.15 - s * x0, page.top - 0.75 - drop - s * z1])
         Q = lambda p, o=origin, s=s: o + s * np.asarray(p)  # noqa: E731
         page.polygon(Q(np.concatenate([np.stack([outer[0], outer[2]], 1), np.stack([outer[0], outer[1]], 1)[::-1]])),
                      lw=THIN, fill="w", zorder=2)
