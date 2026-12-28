@@ -223,7 +223,14 @@ def flap_effectiveness(hinge_x_over_c):
     return 1 - (theta - np.sin(theta)) / np.pi
 
 
-def induced_drag_correction(design: "Design", trim, twist, camber=None, model_size="medium", lifting_line=True):
+# The lifting line's strips a panel in every trim (`induced_drag_correction`): Richardson's extrapolation from 2 and
+# 4. On round 12's A' problem, 25 L-BFGS iterations took 5.5 s each with it, 6.0 at 2 and 10.4 at 4 (their paths
+# differ, so these are rough; the lifting line is a modest part of an iteration)
+LIFTING_LINE_STRIPS = "richardson"
+
+
+def induced_drag_correction(design: "Design", trim, twist, camber=None, model_size="medium", lifting_line=True,
+                            strips=LIFTING_LINE_STRIPS):
     """
     What to add to a trim's drag [N] for the wing's induced drag: the lifting line's (`handling.induced_drag`), in the
     trim's flight (its operating point, with a turn's rates) with the built-in twist plus `twist` [deg] (elastic) and
@@ -235,7 +242,9 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     `lift` and `rolling_moment`; AeroBuildup's moment about the CG, whose height off the root line moves it by the
     side force times a few millimetres). Returns the
     correction [N] and the lifting line's dict (D, L, e, delta); with `lifting_line` False, no correction, and
-    AeroBuildup's own induced drag and span efficiency in the dict.
+    AeroBuildup's own induced drag and span efficiency in the dict. `strips`: the lifting line's strips a panel; its
+    error is first order in their width, highest at the tip (round 12's wings: e 1.033, 1.017, 1.009 and 1.005 at
+    2, 4, 8 and 16), so "richardson" takes 2 D(4) - D(2): 1.001 there, within 0.5% of 16 strips'.
     """
     p = design.params
     eta = geo.wing_stations(p)
@@ -249,11 +258,19 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     if not lifting_line:
         q = trim.op_point.dynamic_pressure()
         return 0.0, dict(D=by_aerobuildup, L=lift, e=lift**2 / (q * np.pi * p["span"] ** 2 * by_aerobuildup), delta=0.0)
-    ll = handling.induced_drag(
-        trim.op_point, eta, p["span"] / 2, chords, geo.wing_twists(p) + twist, p["wing_dihedral"], airfoil,
-        x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=trim.mass_props.xyz_cg,
-        zero_lift_shift=shift, lift=lift, rolling_moment=wing.M_g[0], model_size=model_size,
-    )
+    def at(n):
+        return handling.induced_drag(
+            trim.op_point, eta, p["span"] / 2, chords, geo.wing_twists(p) + twist, p["wing_dihedral"], airfoil,
+            x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=trim.mass_props.xyz_cg,
+            zero_lift_shift=shift, lift=lift, rolling_moment=wing.M_g[0], model_size=model_size, strips_per_panel=n,
+        )
+
+    if strips == "richardson":
+        coarse, ll = at(2), dict(at(4))
+        ll["D"] = 2 * ll["D"] - coarse["D"]
+        ll["e"] = ll["L"] ** 2 / (trim.op_point.dynamic_pressure() * np.pi * p["span"] ** 2 * ll["D"])
+    else:
+        ll = at(strips)
     return ll["D"] - by_aerobuildup, ll
 
 
@@ -400,6 +417,7 @@ class Settings:
     stall_requirements: bool = True
     # The wing's induced drag from a lifting line of its load (`induced_drag_correction`), in place of AeroBuildup's
     lifting_line_induced_drag: bool = True
+    lifting_line_strips: object = LIFTING_LINE_STRIPS  # Strips a panel, or "richardson" (`induced_drag_correction`)
     # The aft section's flex under its load and the covering's pull, in every trim (`flight_shape`), for the
     # constructions of 2026-12-27: on, or off (the section as cut, for a staged solve)
     aft_flex: bool = True
@@ -648,7 +666,8 @@ def _problem(
         )
         # The wing's induced drag by the lifting line, in place of AeroBuildup's (`induced_drag_correction`)
         trim.induced_correction, trim.induced = induced_drag_correction(
-            design, trim, twist, camber, settings.model_size, settings.lifting_line_induced_drag
+            design, trim, twist, camber, settings.model_size, settings.lifting_line_induced_drag,
+            settings.lifting_line_strips,
         )
         opti.subject_to(
             [
@@ -739,7 +758,8 @@ def _problem(
         opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed,
         extra_drag_area=rib_drag_area(p, climb_speed),
         extra_drag=lambda trim: induced_drag_correction(
-            design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag
+            design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag,
+            settings.lifting_line_strips
         )[0],
     )
     opti.subject_to(climb.op_point.alpha == climb_alpha)

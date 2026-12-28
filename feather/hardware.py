@@ -24,6 +24,8 @@ Sources (checked against the web on 2026-12-26; .scratch/assumptions-2026-12-26 
                the Sugar Glider's printed 25.5 mm spinner yoke, 2.4 g (SG-SPINNER); its assembly, 4.2 g.
     [X-57]     NASA NTRS 20200002658: folded propeller blades add about 1.5% of the drag that fixed,
                stopped ones add (full scale).
+    [KBlade]   Let's Craft Instead, "All About How to Use the Cricut Maker's Knife Blade to Cut Wood" (2026), its
+               table of Cricut's limits: https://letscraftinstead.com/all-about-how-to-use-the-cricut-makers-knife-blade-to-cut-wood/
     [MAcov]    Model Aviation, "Covering Materials for FF" (2025): Mylar 5 um 6.8 g/m^2; tissues 9-14
                g/m^2; a weighed E-36 wing gained 6.5 g of Polyspan over 0.303 m^2 of covering.
     [Joyner]   Model Aviation, "New Construction Materials For Gliders": foams for hot-wire cutting.
@@ -414,6 +416,12 @@ rib_cap_width = 1.0e-3
 # The thinnest rib caps of free-flight practice: carbon tow or unidirectional tape, 0.08-0.13 mm (Joyner;
 # .scratch/research-2026-12-27b/precedents.md); the thinnest pultruded strip sold is 0.3 x 3 mm (materials.md)
 rib_cap_thickness_min = 0.1e-3
+# The shallowest rib tail [m] that is cut from the rib sheet (1/32 in balsa) and survives the weeding: an ASSUMPTION
+# (judged), 1.0 mm, to measure with a coupon of tapering strips on Peter's Cricut. The knife blade cuts balsa in
+# several passes under pressure, and Cricut's guidance for its woods warns that narrow sections "can separate, fall
+# apart or be crushed" [KBlade]; its stated floor, about a pencil's width, is for the thicker woods, and 1/32 in balsa
+# rib tails in practice run to about a millimetre at the trailing-edge stock.
+rib_tail_depth_min = 1.0e-3
 
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160

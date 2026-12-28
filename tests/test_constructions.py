@@ -190,14 +190,15 @@ def test_in_opti(kind):
     # the core's thickness is the airfoil's, not sized here
     mass = 2 * HALF * np.sum((sec["mass_per_length"][1:] + sec["mass_per_length"][:-1]) / 2 * onp.diff(ETA))
     opti.minimize(mass / 1e-3 + 0.5 * hours["hours"])
+    # (Not the rib tails' depth: the airfoil and the chords, which alone set it, are parameters here)
     for name, g in con.items():
-        if name != "core_cells_across":
+        if name not in ("core_cells_across", "rib_tail_depth"):
             opti.subject_to(g >= 0)
     opti.subject_to(sec["EI"] >= ref["EI"])  # Stand-in for the integration's stiffness requirements
     sol = opti.solve(verbose=False)
     assert 0.01 < sol(mass) < 0.06
     for name, g in con.items():
-        if name != "core_cells_across":
+        if name not in ("core_cells_across", "rib_tail_depth"):
             assert onp.all(sol(g) > -1e-6), name
 
 
@@ -222,7 +223,7 @@ def test_margins_give_demand_over_capacity(kind):
     for scale in (0.0, 1.0, 100.0):
         con = cs.constraints(sec, variables(1.0), **{k: scale * v for k, v in loads(sec).items()})
         for name, g in con.items():
-            if name == "caps_fit":
+            if name in ("caps_fit", "rib_tail_depth"):  # Geometric: no load in them
                 continue
             g = onp.asarray(g, dtype=float) * onp.ones(len(ETA))
             assert onp.all((g > -1) & (g <= 1)), (name, scale, g)

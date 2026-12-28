@@ -530,9 +530,15 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
             for i in range(len(_XI) - 3)  # To 90% of the aft section, where the load still is
         ]
         out["rib_tail_strength"] = _smooth_min(margins)
-        # No requirement that the rib's caps fit apart in its depth: toward the trailing edge they meet and bond, as on
-        # free-flight ribs, and the tail there is the two caps (`_rib_tail_EI`); the section as built is then no
-        # thinner than 2 t_c, a tenth of a millimetre or two
+        # The rib tails are cut from the rib sheet all the way to the trailing-edge strip, so nowhere shallower than a
+        # cut tail survives (`hw.rib_tail_depth_min`): on the rib tail (`rib_tail_gate`), not under the strip. The
+        # in-plane loads alone (the strength above; the films' pull, `section`) let the optimizer thin the aft
+        # section to the two caps bonded (round 12: 0.19% of the chord at 80%, 0.05 mm deep at a 24.5 mm tip), which
+        # no knife cuts from balsa.
+        # Geometric, as caps_fit: as a margin (depth - h_min) / (depth + h_min), h_min / depth its "demand over capacity"
+        gate, h_min = sec["rib_tail_gate"], hw.rib_tail_depth_min
+        out["rib_tail_depth"] = _smooth_min([gate[i] * _margin(prof["thickness_aft"][i] * c, h_min, 1e-5) + (1 - gate[i])
+                                             for i in range(len(_XI))])
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
         out["covering_taut_1g"] = _margin(hw.mylar_shrink_stress / hw.mylar_youngs_modulus, eps_bend, 1e-9)

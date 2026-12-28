@@ -292,9 +292,13 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
         ahead = f * chords[i]  # Of the spar, along the chord
         xyz_le = wing_point(params, eta, wing_leading_edge_x(params, chords[i], eta) + ahead * (1 - np.cosd(total_twist)))
         lift = ahead * np.sind(total_twist) + (0 if deflection is None else deflection[i])  # Along `up`
+        # The root section lies in the plane of symmetry, which both halves share: it turns there, its leading edge
+        # moving straight up. Along the half's normal, a twisted root's leading edge left y = 0, and the halves of a
+        # vortex lattice (or AVL) parted at the root: -1 deg of twist cost 5% of the lift (01a2a92b's hunt, 2026-12-28)
+        normal = [0, 0, 1] if i == 0 else up
         xsecs.append(
             asb.WingXSec(
-                xyz_le=[xyz_le[j] + lift * up[j] for j in range(3)],
+                xyz_le=[xyz_le[j] + lift * normal[j] for j in range(3)],
                 chord=chords[i],
                 twist=total_twist,
                 airfoil=airfoil if airfoils is None else airfoils[i],

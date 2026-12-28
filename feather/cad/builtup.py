@@ -88,6 +88,7 @@ TAB_WIDTH = 4.0  # Of a jig tab, along the chord [mm] (judged: five rib-sheet th
 TAB_X_NOSE = 0.12  # Of the chord, the nose tab's center (judged: clear of the leading-edge strip and the caps)
 TAB_X_TAIL = 0.75  # Of the chord, the tail tab's center (judged: far aft for a long base, where the tail is deep)
 TAB_GAP = 1.0  # H's front tab's front edge behind the spar caps [mm] (judged)
+TAB_EDGE = 0.5  # A tab moved onto a short rib piece keeps this far from the piece's ends [mm] (judged)
 TAB_OVERLAP = 0.25  # Of the rib's local depth, how far a tab's rectangle reaches into the rib to fuse with it (judged)
 FILM_GLUE_MARGIN = 5.0  # All round a film's pattern [mm] (judged, as the brief says)
 DEPTH_MIN = 0.05  # Thinner than this [mm], a rib tail or a web is not cut (judged: the Cricut's knife can't)
@@ -607,10 +608,21 @@ def _tab_centers(st: Station):
     return tuple(float(st.to_half(np.array([xi, 0.0]))[0]) for xi in x)
 
 
-def _with_tab(outline_half, x_center, z_board):
-    """A rib's outline (half frame) with a tab from its lower edge down to z_board, x_center +- TAB_WIDTH / 2."""
+def _tab_place(outline_half, x_center):
+    """Where a tab goes on a rib piece: (x_center, width) [mm], its width TAB_WIDTH or, on a piece too short for it
+    (near the tip), the piece's length less TAB_EDGE at each end; its center moved inside the piece if it falls off.
+    None if the piece is shorter than 2 TAB_EDGE + 1 mm."""
+    lo, hi = float(outline_half[:, 0].min()) + TAB_EDGE, float(outline_half[:, 0].max()) - TAB_EDGE
+    width = min(TAB_WIDTH, hi - lo)
+    if width < 1.0:
+        return None
+    return float(np.clip(x_center, lo + width / 2, hi - width / 2)), width
+
+
+def _with_tab(outline_half, x_center, z_board, width=TAB_WIDTH):
+    """A rib's outline (half frame) with a tab from its lower edge down to z_board, x_center +- width / 2."""
     p = outline_half
-    x0, x1 = x_center - TAB_WIDTH / 2, x_center + TAB_WIDTH / 2
+    x0, x1 = x_center - width / 2, x_center + width / 2
     xs = np.linspace(x0, x1, 9)
     # The rib's lower edge over the tab: the lowest crossing of each vertical with the outline
     lows, highs = [], []
@@ -868,13 +880,17 @@ def _build(params):
             for piece, outline in r["pieces"].items():
                 extra["rib_area"] += abs(_area(outline)) * stretch
                 marks = []
-                for xc in centers:
-                    in_piece = outline[:, 0].min() + TAB_WIDTH / 2 <= xc <= outline[:, 0].max() - TAB_WIDTH / 2
-                    if in_piece:
-                        outline, mark = _with_tab(outline, xc, z_board)
+                for k, xc in enumerate(centers):
+                    # Each tab on its own piece (A, A': the nose's under the nose, the tail's under the tail; H: both
+                    # under the tail), moved or narrowed onto it where the piece is short (`_tab_place`)
+                    mine = (k == 0) == (piece == "nose") if st.kind != "H" else piece != "nose"
+                    place = _tab_place(outline, xc) if mine else None
+                    if place is not None:
+                        xc, w = place
+                        outline, mark = _with_tab(outline, xc, z_board, w)
                         marks.append(mark)
-                        tab_list.append(dict(rib=f"rib_{i:02d}_{piece}", y=y, x0=xc - TAB_WIDTH / 2,
-                                             x1=xc + TAB_WIDTH / 2, z_board=z_board, z_top=float(mark[:, 1].min())))
+                        tab_list.append(dict(rib=f"rib_{i:02d}_{piece}", y=y, x0=xc - w / 2,
+                                             x1=xc + w / 2, z_board=z_board, z_top=float(mark[:, 1].min())))
                 uv = outline * [1.0, stretch]
                 grain = np.array([np.cos(st.t), -np.sin(st.t) * stretch])
                 parts.append(FlatPart(
