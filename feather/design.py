@@ -346,6 +346,9 @@ class Settings:
     horizontal_tail_volume_min: float = 0.0
     # Stall progression and the margins to the stall (feather.handling), in straight flight and in the turn
     stall_requirements: bool = True
+    # The aft section's flex under its load and the covering's pull, in every trim (`flight_shape`), for the
+    # constructions of 2026-12-27: on, or off (the section as cut, for a staged solve)
+    aft_flex: bool = True
     # NeuralFoil's analysis confidence: above 0.9 it very likely agrees with XFoil, at 0.8-0.9 "be careful"
     # (AeroSandbox's accuracy page). The minimum-sink point, on which the objective rests, must be above 0.9;
     # the other speeds and the turn above 0.8.
@@ -537,8 +540,14 @@ def _problem(
         factor, and the wing's twist at its stations [deg] (initial guess `init_twist`)."""
         twist, camber, flex = flight_shape(design, wing_structure, velocity, alpha, load_factor, settings.model_size, parts=True)
         twist = lifted(twist, np.zeros(n_stations) if init_twist is None else np.ravel(init_twist), 1.0)
-        if flex is not None:  # Stiffness times rotation equals moment, in units of the aft section's moment at this speed
-            camber = opti.variable(init_guess=np.zeros(n_stations), n_vars=n_stations, scale=0.1,
+        if flex is not None and not settings.aft_flex:
+            camber = None
+        elif flex is not None:  # Stiffness times rotation equals moment, in units of the aft section's moment at this speed
+            try:  # From the start's own equilibrium, where the covering's pull alone turns a thin tip's tail
+                init = np.clip(np.ravel(opti.value(camber, opti.initial())), -0.9 * CAMBER_MAX, 0.9 * CAMBER_MAX)
+            except Exception:
+                init = np.zeros(n_stations)
+            camber = opti.variable(init_guess=init, n_vars=n_stations, scale=0.1,
                                    lower_bound=-CAMBER_MAX, upper_bound=CAMBER_MAX)
             rotation = -camber * np.pi / 180 / 0.8  # Of the trailing edge [rad, up], that the flap stands for
             reference = 0.5 * structure.RHO * velocity**2 * wing_structure["chord"] ** 2 * 0.1
