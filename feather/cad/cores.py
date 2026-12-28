@@ -64,7 +64,7 @@ mold_sheet_density = 1390.0  # Polyester [kg/m^3]
 # A foam block's margins past its panel's cores (`foam_block`) [mm], judged: 10 on the chord (the wire's lead-in and
 # lead-out), 5 above and below (the cradle under the core); none on the span: the block is cut to the panel's length,
 # its end faces the root and tip planes, where the templates are pinned and the cut files' paths are given
-block_margin = (10.0, 5.0)  # (chord, depth)
+block_margin = (10.0, 5.0)  # (chord, depth) [mm] (judged)
 skin_materials = {"B'": "carbon_tissue", "B": "glass", "H": "glass"}
 FOAMED = ("H",) + cs._MOLDED
 
@@ -110,21 +110,15 @@ def _panel_of(params, y) -> int:
 
 def cap_layers_at(params: dict, y) -> int:
     """
-    Whole layers in each spar cap at span y [mm]. Layer k runs from the root to the midpoint between the last
-    analysis station (`geometry.wing_stations`) with at least k layers (params["cap_layers"]) and the next, or to
-    the tip: the rule of `feather.cad.builtup`, which reproduces the model's trapezoidal mass.
+    Whole layers in each spar cap at span y [mm], by `feather.cad.builtup`'s rule exactly (`builtup.layers_at`), so
+    that the slots hold the caps it lays: layer k runs from the root to the midpoint between the last analysis
+    station with at least k layers (params["cap_layers"]) and the next, or to the tip, which reproduces the model's
+    trapezoidal mass; a strip layer above the first ends sooner where it would leave the web less than
+    builtup.DEPTH_MIN (`builtup.cap_layer_ends`).
     """
-    y_st = np.asarray(geo.wing_stations(params), dtype=float) * _half(params)
-    n = np.asarray(params["cap_layers"], dtype=float)
-    count = 0
-    for k in range(1, int(np.ceil(n.max() - 1e-6)) + 1):
-        have = np.nonzero(n >= k - 1e-6)[0]
-        if not len(have):
-            break
-        j = have[-1]
-        end = y_st[-1] if j == len(y_st) - 1 else (y_st[j] + y_st[j + 1]) / 2
-        count += y <= end + 1e-9
-    return int(count)
+    from feather.cad import builtup
+
+    return builtup.layers_at(params, y)
 
 
 def cap_size(params: dict, layers: int) -> tuple[float, float]:

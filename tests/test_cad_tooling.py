@@ -1,7 +1,6 @@
 """Tests of the building jig (feather/cad/jig.py) and the Cricut nesting (feather/cad/nesting.py), on stand-in designs."""
 
 import copy
-import json
 from pathlib import Path
 
 import cadquery as cq

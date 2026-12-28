@@ -48,8 +48,8 @@ MM = 1e3  # Millimeters per meter
 
 ### Panel, in mm. Balsa comes in sheets of stock thickness, so the thickness does not scale with the panel;
 # nor do the hardware-driven sizes (horn, clearances).
-hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the tape
-bevel = 30.0  # Of each face of the V that the ruddervator's leading edge is sanded to, from the sheet's normal [deg]
+hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the tape (judged)
+bevel = 30.0  # Of each face of the V that the ruddervator's leading edge is sanded to, from the sheet's normal [deg] (judged)
 travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
 gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
 horn_thickness = 1.2  # Spanwise

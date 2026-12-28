@@ -73,7 +73,6 @@ JUDGED = {  # The drawings' own judged choices that are not numbers in code, for
     "Section stations": "root (y = 0), mid-span and 95% of the half-span",
 }
 POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spinner and the propeller's hub; layout)
-FOAM_MARGIN = (10.0, 10.0, 5.0)  # Span, chord, height margins of a foam block [mm] (judged)
 
 
 ##### Judged numbers in the code
@@ -90,7 +89,7 @@ JUDGED_USE = {  # (module, name or its prefix): the constructions that use a jud
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
     ("cad.jig", "CRADLE_"): FOAM, ("cad.jig", "RAIL_"): RIBBED, ("cad.jig", "REST_"): RIBBED, ("cad.jig", "LIP"): RIBBED,
     ("cad.jig", "GAUGE_"): RIBBED, ("cad.jig", "FIT"): RIBBED, ("cad.jig", "_TAB_LENGTH"): RIBBED,
-    ("drawings", "FOAM_MARGIN"): FOAM, ("drawings", "STATION_TOL"): RIBBED,
+    ("drawings", "STATION_TOL"): RIBBED,
 }
 
 
@@ -1277,18 +1276,17 @@ def sheet_bom(params, perf, ctx):
                      "Quantities in the whole airplane (both halves); size: flat parts' outline box, stock lengths, solids' box [mm].")
         bottom = _table(page, (EDGE, page.top - 0.6), header, chunk)
         if k == len(chunks) - 1:
-            flying = bom.total_mass([r for r in rows if not r["group"].startswith(FLIGHTLESS)])
+            flying = bom.total_mass(rows, use="flown")
             page.text((EDGE, bottom - 0.1), f"Total of the parts listed: {bom.total_mass(rows):.2f} g; of those that fly "
                       f"(not tooling): {flying:.2f} g", weight="bold")
         pages.append(page)
     return pages
 
 
-FLIGHTLESS = ("jig", "board", "template", "pattern", "mold", "cradle", "gauge", "comb", "rail", "block")  # Tooling
-
-
 def _flies(p) -> bool:
-    return not p.group.startswith(FLIGHTLESS)
+    from feather.cad.package import is_tooling  # (Here: the package imports this module)
+
+    return not is_tooling(p)
 
 
 def mass_check_rows(params, parts) -> list:
