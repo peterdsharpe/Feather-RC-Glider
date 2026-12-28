@@ -125,17 +125,46 @@ def wing_structure_of(params: dict) -> dict:
 
 def air_sections(params: dict, chords=None):
     """
-    The airfoil the air sees at each of the wing's stations (or at `chords`): as built, an open bottom or films
-    sagging between ribs (`constructions.air_section`); None for the earlier constructions, whose air sees the
-    airfoil itself.
+    The airfoil the air sees at each of the wing's stations, of the station's airfoil (`geometry.wing_airfoil_at`) at
+    its chord: as built, an open bottom or films sagging between ribs (`constructions.air_section`); None for the
+    earlier constructions, whose air sees the airfoil itself. With `chords`, the mean chord's airfoil
+    (`mean_chord_airfoil`) at each of them.
     """
     if not is_2026_construction(params):
         return None
     sv, cv = constructions.settings_of(params), constructions.variables_of(params)
-    airfoil = geo.make_wing_airfoil(params)
-    n = len(geo.wing_stations(params)) if chords is None else len(chords)
-    chords = geo.wing_chords(params) if chords is None else chords
-    return [constructions.air_section(airfoil, chords[i], sv, cv, params["spar_x_over_c"]) for i in range(n)]
+    if chords is not None:
+        airfoil = geo.wing_airfoil_at(params, geo.wing_centroid_eta(params))
+        return [constructions.air_section(airfoil, c, sv, cv, params["spar_x_over_c"]) for c in chords]
+    airfoils = geo.wing_airfoil_at(params, geo.wing_stations(params))
+    chords = geo.wing_chords(params)
+    return [constructions.air_section(airfoils[i], chords[i], sv, cv, params["spar_x_over_c"]) for i in range(len(airfoils))]
+
+
+def mean_chord_airfoils(params: dict, mac):
+    """
+    The section at each of the wing's stations as the lifting line takes it (`handling`, at each station's Reynolds
+    number): the station's airfoil (`geometry.wing_airfoil_at`) as the air sees it at the mean chord `mac`
+    (`constructions.air_section`), or itself for the earlier constructions. The stations that share an airfoil share
+    the section: one object for all the stations of a wing that has one airfoil.
+    """
+    airfoils = geo.wing_airfoil_at(params, geo.wing_stations(params))
+    if not is_2026_construction(params):
+        return airfoils
+    sv, cv = constructions.settings_of(params), constructions.variables_of(params)
+    built = {}
+    return [built.setdefault(id(a), constructions.air_section(a, mac, sv, cv, params["spar_x_over_c"])) for a in airfoils]
+
+
+def mean_chord_airfoil(params: dict, mac):
+    """
+    The wing's section at its mean chord `mac`, as the air sees it (`constructions.air_section`; the airfoil itself for
+    the earlier constructions): of the airfoil at the planform's centroid of area (`geometry.wing_centroid_eta`), which
+    is the area-weighted mean of the stations' airfoils, their parameters being linear in eta.
+    """
+    if not is_2026_construction(params):
+        return geo.wing_airfoil_at(params, geo.wing_centroid_eta(params))
+    return air_sections(params, [mac])[0]
 
 
 def make_design(params: dict, wing_structure: dict = None) -> Design:
@@ -167,7 +196,7 @@ def section_aero(design: "Design", velocity, alpha, load_factor, model_size="med
     """
     NeuralFoil's aerodynamics of the wing's section at this airspeed [m/s], angle of attack [deg] and load
     factor, for an airplane of `weight` [N] (default: the design's): at the angle of attack less the induced
-    angle, at the mean chord's Reynolds number, of the section the air sees there (`air_sections`). Returns the
+    angle, at the mean chord's Reynolds number, of the section the air sees there (`mean_chord_airfoil`). Returns the
     dynamic pressure [Pa] and NeuralFoil's dict, with its boundary layer.
     """
     wing_area = design.wing.area()
@@ -176,9 +205,7 @@ def section_aero(design: "Design", velocity, alpha, load_factor, model_size="med
     q = 0.5 * structure.RHO * velocity**2
     CL = load_factor * weight / (q * wing_area)
     mac = design.wing.mean_aerodynamic_chord()
-    airfoil = geo.make_wing_airfoil(design.params)
-    if is_2026_construction(design.params):
-        airfoil = air_sections(design.params, [mac])[0]
+    airfoil = mean_chord_airfoil(design.params, mac)
     aero = airfoil.get_aero_from_neuralfoil(
         alpha=alpha - 180 / np.pi * CL / (np.pi * aspect_ratio),
         Re=asb.OperatingPoint(velocity=velocity).reynolds(mac),
@@ -250,7 +277,7 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     eta = geo.wing_stations(p)
     chords = geo.wing_chords(p)
     mac = design.wing.mean_aerodynamic_chord()
-    airfoil = air_sections(p, [mac])[0] if is_2026_construction(p) else geo.make_wing_airfoil(p)
+    airfoil = mean_chord_airfoils(p, mac)
     shift = 0.0 if camber is None else -flap_effectiveness(p["spar_x_over_c"]) * camber
     wing = trim.aero["wing_aero_components"][0]
     by_aerobuildup = sum(wing.sectional_D_induced)  # Each strip's [N]
@@ -520,9 +547,14 @@ def _problem(
             p["wing_sweep"] = opti.variable(init_guess=start.get("wing_sweep", 0.0), lower_bound=settings.wing_sweep_bounds[0],
                                             upper_bound=settings.wing_sweep_bounds[1])
         if settings.free_airfoil:
-            variable("wing_airfoil_upper_weights", -0.25, 0.75)
-            variable("wing_airfoil_lower_weights", -0.5, 0.5)
-            variable("wing_airfoil_leading_edge_weight", -1, 1)
+            # The root's airfoil and the tip's (`geometry.wing_airfoil_at`), within the same bounds; the tip's starts as the
+            # start's, or as its root's if it has none. Each keeps the start's trailing-edge thickness.
+            start = {**{key: start[key.replace("wing_tip_", "wing_")] for key in geo.TIP_AIRFOIL_KEYS}, **start}
+            p.update({key: start[key] for key in geo.TIP_AIRFOIL_KEYS})
+            for name in ("wing_airfoil", "wing_tip_airfoil"):
+                variable(f"{name}_upper_weights", -0.25, 0.75)
+                variable(f"{name}_lower_weights", -0.5, 0.5)
+                variable(f"{name}_leading_edge_weight", -1, 1)
         variable("vtail_dihedral", *settings.vtail_dihedral_bounds)
         variable("vtail_incidence", -15, 15)
         if settings.variant == "clean_sheet":
@@ -585,7 +617,11 @@ def _problem(
     design = make_design(p, wing_structure)
     mass_props = design.mass_props_TOGW
     analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
-    airfoil = geo.make_wing_airfoil(p)
+    airfoil = geo.make_wing_airfoil(p)  # The root's
+    # The airfoils on which the requirements on its shape hold: the root's and the tip's, between which every station's
+    # is blended linearly (`geometry.wing_airfoil_at`), so that a requirement linear in the surfaces holds at every
+    # station if it holds at both
+    shape_airfoils = [airfoil, geo.wing_airfoil_at(p, 1.0)] if geo.has_tip_airfoil(p) else [airfoil]
     wing_area = design.wing.area()
     mac = design.wing.mean_aerodynamic_chord()
     wing_aspect_ratio = design.wing.aspect_ratio()
@@ -819,7 +855,7 @@ def _problem(
 
     ### Manufacturing
     root_chord = p["wing_chords"][0]  # The root's trailing edge is at x = root_chord: its leading edge is the origin
-    tip_thickness = airfoil.max_thickness() * geo.wing_chords(p, 0.9)[0]
+    tip_thickness = geo.wing_airfoil_at(p, 0.9).max_thickness() * geo.wing_chords(p, 0.9)[0]
     boom_length = p["x_tail"] - p["x_nose"]
     foam_wing = p["wing_construction"] in ("cast_foam", "foam_core", "xps_core")  # Cast or cut to the airfoil's shape
 
@@ -891,7 +927,7 @@ def _problem(
     built_in_twist = geo.wing_twists(p)
     slow = int(np.argmin(ratios))
     if settings.stall_requirements:
-        stall_airfoil = air_sections(p, [mac])[0] if is_2026_construction(p) else airfoil
+        stall_airfoil = mean_chord_airfoils(p, mac)
         wing_args = dict(
             eta=eta, half_span=p["span"] / 2, chord=chords, dihedral=p["wing_dihedral"], airfoil=stall_airfoil,
             x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=mass_props.xyz_cg, model_size=settings.model_size,
@@ -921,7 +957,7 @@ def _problem(
         # (where the lift is low, the camber's aft load stays)
         x_spar = p["spar_x_over_c"]
         stall_alpha = stall_straight["alpha_stall"] if settings.stall_requirements else envelope[slow].op_point.alpha + 3
-        mac_air = air_sections(p, [mac])[0]
+        mac_air = mean_chord_airfoil(p, mac)
         stall_aero = mac_air.get_aero_from_neuralfoil(
             alpha=stall_alpha, Re=asb.OperatingPoint(velocity=speed * ratios[slow]).reynolds(mac), model_size=settings.model_size
         )
@@ -934,7 +970,8 @@ def _problem(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
             structure.N_ULTIMATE * shear_1g, aft_ultimate,
         )
-        build = constructions.build(eta, chords, p["span"] / 2, airfoil, construction_settings, construction_variables, x_spar)
+        build = constructions.build(eta, chords, p["span"] / 2, geo.wing_airfoil_at(p, eta), construction_settings,
+                                    construction_variables, x_spar)
         build_hours = build["hours"]
     else:
         build_hours = 0.0
@@ -1012,8 +1049,8 @@ def _problem(
                 requirements["aft_flex_in_range"] = np.concatenate([
                     constructions._margin(CAMBER_MAX, raw, 0.1) for raw in raw_cambers
                 ]) >= 0
-            thickness = airfoil.local_thickness(np.linspace(0.01, 0.99, 99))
-            requirements["airfoil_surfaces_apart"] = np.softmin(*[thickness[i] for i in range(99)], softness=1e-4) >= 0
+            thickness = [a.local_thickness(np.linspace(0.01, 0.99, 99))[i] for a in shape_airfoils for i in range(99)]
+            requirements["airfoil_surfaces_apart"] = np.softmin(*thickness, softness=1e-4) >= 0
         else:
             requirements.update(
                     spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,
@@ -1022,8 +1059,9 @@ def _problem(
                     spar_stepped_down=p["spar_diameters"][has_spar[1:]] <= p["spar_diameters"][has_spar[:-1]],
                     # Nowhere thinner than the thinnest trailing edge that can be built: without it, a built-up
                     # wing's surfaces crossed (-2.8% of the chord at 70%), and NeuralFoil scored it all the same
-                    airfoil_TE_thickness=airfoil.local_thickness(np.linspace(0.05, 0.9, 18)) >= settings.airfoil_TE_thickness_min,
-                    airfoil_LE_radius=airfoil.LE_radius() >= settings.airfoil_LE_radius_min,
+                    airfoil_TE_thickness=np.concatenate([a.local_thickness(np.linspace(0.05, 0.9, 18)) for a in shape_airfoils])
+                    >= settings.airfoil_TE_thickness_min,
+                    airfoil_LE_radius=np.array([a.LE_radius() for a in shape_airfoils]) >= settings.airfoil_LE_radius_min,
             )
         if settings.stall_requirements:
             requirements.update(
@@ -1054,12 +1092,15 @@ def _problem(
             requirements["wing_divergence"] = structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q) >= 0
         requirements["boom_twist"] = boom_twist <= settings.boom_twist_max
         if foam_wing:
+            # Of the root's airfoil and the tip's: between them, the bulge and the thickness, linear in the surfaces, hold
+            # exactly; the spread, against the maximum thickness, nearly
             requirements.update(
-                airfoil_thickness=airfoil.max_thickness() >= settings.airfoil_thickness_min,
-                airfoil_thickness_spread=airfoil.local_thickness(np.linspace(0.05, 0.7, 27))
-                >= settings.airfoil_relative_thickness_min * airfoil.max_thickness(),
+                airfoil_thickness=np.array([a.max_thickness() for a in shape_airfoils]) >= settings.airfoil_thickness_min,
+                airfoil_thickness_spread=np.concatenate([
+                    a.local_thickness(np.linspace(0.05, 0.7, 27)) - settings.airfoil_relative_thickness_min * a.max_thickness()
+                    for a in shape_airfoils]) >= 0,
                 # No bulges behind the thickest point, which cast foam would not fill:
-                airfoil_no_bulge=np.diff(airfoil.local_thickness(np.linspace(0.3, 0.95, 27))) <= 0,
+                airfoil_no_bulge=np.concatenate([np.diff(a.local_thickness(np.linspace(0.3, 0.95, 27))) for a in shape_airfoils]) <= 0,
             )
     multipliers = {f"multiplier_{name}": opti.subject_to(constraint) for name, constraint in requirements.items()}
     lifted_residuals = dict(_lifted)

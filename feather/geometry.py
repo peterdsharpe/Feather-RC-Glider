@@ -21,6 +21,10 @@ Parameters (keys of `params`):
     wing_airfoil_lower_weights
     wing_airfoil_leading_edge_weight
     wing_airfoil_TE_thickness    Trailing-edge thickness over chord [-]
+    wing_tip_airfoil_upper_weights, wing_tip_airfoil_lower_weights, wing_tip_airfoil_leading_edge_weight,
+    wing_tip_airfoil_TE_thickness
+                                 Optional: the tip's airfoil, likewise; each station's is blended linearly in eta
+                                 from the root's (`wing_airfoil_at`). Without them, the root's airfoil throughout.
     vtail_chords                 Of each V-tail panel at `vtail_stations` [m]
     vtail_panel_span             Of each V-tail panel, along it from the boom axis [m]
     vtail_hinge_fraction         Of each V-tail chord ahead of the ruddervators' straight hinge line [-]
@@ -105,6 +109,82 @@ def make_wing_airfoil(params: dict) -> asb.KulfanAirfoil:
         leading_edge_weight=params["wing_airfoil_leading_edge_weight"],
         TE_thickness=params["wing_airfoil_TE_thickness"],
     )
+
+
+TIP_AIRFOIL_KEYS = tuple(f"wing_tip_airfoil_{k}" for k in ("upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness"))
+
+
+def has_tip_airfoil(params: dict) -> bool:
+    """Whether the design has a tip airfoil of its own (`wing_airfoil_at`)."""
+    return TIP_AIRFOIL_KEYS[0] in params
+
+
+def wing_airfoil_at(params: dict, eta):
+    """
+    The wing's airfoil at fraction `eta` of the half-span (a number: an airfoil; an array: a list, one at each): its
+    Kulfan parameters (the upper and lower weights, the leading-edge weight and the trailing-edge thickness) blended
+    linearly from the root's (`make_wing_airfoil`, eta 0) to the tip's (params["wing_tip_airfoil_..."], eta 1). So
+    the surfaces, and the thickness at any chord fraction, are blended linearly too: the Kulfan surface is linear in
+    its parameters. A design without a tip airfoil has the root's airfoil, this very object, at every station.
+    """
+    root = make_wing_airfoil(params)
+    scalar = np.is_casadi_type(eta) or onp.ndim(eta) == 0  # A number or an expression (`wing_centroid_eta`)
+    etas = [eta] if scalar else list(onp.ravel(onp.asarray(eta, dtype=float)))
+    if not has_tip_airfoil(params):
+        airfoils = [root] * len(etas)
+    else:
+        def blend(key, e):
+            r, t = (v if np.is_casadi_type(v) else onp.asarray(v, dtype=float)
+                    for v in (params[f"wing_airfoil_{key}"], params[f"wing_tip_airfoil_{key}"]))
+            return (1 - e) * r + e * t
+
+        airfoils = [
+            asb.KulfanAirfoil(
+                name="Feather wing" if np.is_casadi_type(e) else f"Feather wing at eta {float(e):.3f}",
+                **{key: blend(key, e) for key in ("upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness")},
+            )
+            for e in etas
+        ]
+    return airfoils[0] if scalar else airfoils
+
+
+def wing_centroid_eta(params: dict):
+    """The fraction of the half-span at the planform's centroid of area: of the chords, straight between the
+    planform's breaks, exactly (the integrals of c and of c eta over each panel)."""
+    eta, c = wing_breaks(params), params["wing_chords"]
+    area = moment = 0
+    for k in range(len(eta) - 1):
+        a, b = eta[k], eta[k + 1]
+        area = area + (b - a) * (c[k] + c[k + 1]) / 2
+        moment = moment + (b - a) / 6 * (c[k] * (2 * a + b) + c[k + 1] * (a + 2 * b))
+    return moment / area
+
+
+def per_station(function, airfoils):
+    """
+    `function(airfoil)` (a dict of numbers, expressions, and dicts, lists and tuples of them) for each station's airfoil
+    in `airfoils` (`wing_airfoil_at`), each leaf stacked into an array along the stations; just `function(airfoil)`,
+    with no stacking, where all the stations share one airfoil, as a wing without a tip airfoil does.
+    """
+    if all(a is airfoils[0] for a in airfoils):
+        return function(airfoils[0])
+    results = {}
+    values = [results.setdefault(id(a), function(a)) for a in airfoils]
+
+    def stack(items):
+        first = items[0]
+        if isinstance(first, dict):
+            return {k: stack([item[k] for item in items]) for k in first}
+        if isinstance(first, (list, tuple)):
+            return type(first)(stack([item[i] for item in items]) for i in range(len(first)))
+        if any(np.is_casadi_type(item) for item in items):
+            return np.concatenate([np.reshape(item, (1,)) if np.is_casadi_type(item) else onp.reshape(onp.asarray(item, dtype=float), (1,))
+                                   for item in items])
+        if isinstance(first, (int, float, onp.ndarray, onp.generic)):
+            return onp.array([float(item) for item in items])
+        return first  # Not a number (a name, a setting): the same at every station
+
+    return stack(values)
 
 
 def wing_breaks(params: dict):
@@ -266,8 +346,8 @@ def wing_point(params: dict, eta, x):
 
 def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=None) -> asb.Wing:
     """
-    The wing: two flat halves, one airfoil throughout (or `airfoils`, one at each station: the section the air
-    sees, `feather.constructions.air_section`), scaled to the chords at the wing's stations (`wing_stations`),
+    The wing: two flat halves, each station's airfoil (`wing_airfoil_at`; or `airfoils`, one at each station: the
+    section the air sees, `feather.constructions.air_section`), scaled to the chords at the wing's stations (`wing_stations`),
     with straight edges between the planform's breaks. The planform's straight line (`wing_line_x_over_c`, on a
     new design the spar's, `spar_x`) runs at the same fraction of every chord, swept by params["wing_sweep"]:
     each station's leading edge is f c ahead of it and its trailing edge (1 - f) c behind, so the panels between
@@ -280,7 +360,7 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
     each station turns it about the spar, as a flap (AeroBuildup bends the camber line) on each strip between
     stations, by the mean of its two stations'.
     """
-    airfoil = make_wing_airfoil(params)
+    airfoils = wing_airfoil_at(params, wing_stations(params)) if airfoils is None else airfoils
     f = params["spar_x_over_c"]
     chords = wing_chords(params)
     twists = wing_twists(params)
@@ -301,7 +381,7 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
                 xyz_le=[xyz_le[j] + lift * normal[j] for j in range(3)],
                 chord=chords[i],
                 twist=total_twist,
-                airfoil=airfoil if airfoils is None else airfoils[i],
+                airfoil=airfoils[i],
                 # Each strip, from this section to the next, flexes by the mean of its two stations'
                 control_surfaces=[]
                 if camber is None or i == len(stations) - 1
@@ -599,11 +679,11 @@ def spar_ends(params: dict):
     """
     end = spar_end(params)
     chord_root, chord_end = params["wing_chords"][0], wing_chords(params, end)[0]
-    camber = make_wing_airfoil(params).local_camber(params["spar_x_over_c"])
     up = [0, -np.sind(params["wing_dihedral"]), np.cosd(params["wing_dihedral"])]  # Normal to the wing
 
     def on_mean_line(eta, chord):
         point = wing_point(params, eta, spar_x(params, eta))
+        camber = wing_airfoil_at(params, eta).local_camber(params["spar_x_over_c"])
         return [point[i] + camber * chord * up[i] for i in range(3)]
 
     return on_mean_line(0, chord_root), on_mean_line(end, chord_end)

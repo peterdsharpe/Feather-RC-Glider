@@ -212,7 +212,7 @@ def wing(params: dict) -> dict:
     half_span = params["span"] / 2
     chord = geo.wing_chords(params)
     f = params["spar_x_over_c"]
-    s = airfoil_section(geo.make_wing_airfoil(params), f)
+    s = geo.per_station(lambda airfoil: airfoil_section(airfoil, f), geo.wing_airfoil_at(params, eta))  # At each station
     spar_diameters = params["spar_diameters"]
     if not np.is_casadi_type(spar_diameters):
         spar_diameters = np.array(spar_diameters, dtype=float)

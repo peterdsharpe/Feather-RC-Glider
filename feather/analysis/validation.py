@@ -342,7 +342,7 @@ def main(path: str = "designs/design_2023.json"):
     dsn, perf, conditions = flight_conditions(params)
     report = [f"Design {path}: {1e3 * perf['mass']:.1f} g, min sink {perf['sink_rate']:.3f} m/s at {perf['speed']:.2f} m/s, Re {perf['reynolds']:.0f}"]
 
-    results = compare_airfoil(geo.make_wing_airfoil(params), perf["reynolds"])
+    results = compare_airfoil(geo.wing_airfoil_at(params, geo.wing_centroid_eta(params)), perf["reynolds"])  # The mean chord's
     plot_airfoil_validation(results, OUTPUT_DIR / "airfoil_validation.png")
     report += ["", "Airfoil, NeuralFoil versus XFoil:"] + summarize_airfoil(results)
 

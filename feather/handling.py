@@ -88,6 +88,29 @@ def _at_stations(x, n: int):
     return x * onp.ones(n) if onp.ndim(x) == 0 and not np.is_casadi_type(x) else x
 
 
+def _cl(airfoil, alpha, Re, model_size: str):
+    """
+    NeuralFoil's c_l of `airfoil` at each angle of attack [deg] and Reynolds number of `alpha` and `Re` (arrays of one
+    length). `airfoil` is one for all stations, or a list of N, one at each: then entry m is station m mod N's, as
+    the stations' values run here (each half's N stations in turn, repeated), and each distinct airfoil is analyzed
+    at its own entries.
+    """
+    if not isinstance(airfoil, (list, tuple)) or all(a is airfoil[0] for a in airfoil):
+        one = airfoil[0] if isinstance(airfoil, (list, tuple)) else airfoil
+        return one.get_aero_from_neuralfoil(alpha=alpha, Re=Re, model_size=model_size)["CL"]
+    N, M = len(airfoil), _length(Re)
+    alpha = alpha * onp.ones(M) if onp.ndim(alpha) == 0 and not np.is_casadi_type(alpha) else alpha
+    groups = {}  # Entries of each distinct airfoil
+    for m in range(M):
+        groups.setdefault(id(airfoil[m % N]), (airfoil[m % N], []))[1].append(m)
+    parts, order = [], []
+    for a, entries in groups.values():
+        parts.append(a.get_aero_from_neuralfoil(alpha=alpha[entries], Re=Re[entries], model_size=model_size)["CL"])
+        order.extend(entries)
+    where = onp.argsort(onp.array(order))  # Of each entry in the parts, in order
+    return np.concatenate(parts)[where.tolist()]
+
+
 def _interpolation_matrix(eta, at) -> onp.ndarray:
     """The matrix that interpolates values at stations `eta` linearly to positions `at` (both numbers)."""
     eye = onp.eye(len(eta))
@@ -309,12 +332,8 @@ def section_cl_max(airfoil: asb.Airfoil, Re, model_size: str = "medium") -> dict
     """
     n = _length(Re)
     K = len(CL_MAX_ALPHAS)
-    aero = airfoil.get_aero_from_neuralfoil(
-        alpha=onp.repeat(CL_MAX_ALPHAS, n),
-        Re=np.concatenate([Re] * K),
-        model_size=model_size,
-    )
-    cls = [aero["CL"][k * n : (k + 1) * n] for k in range(K)]
+    CL = _cl(airfoil, onp.repeat(CL_MAX_ALPHAS, n), np.concatenate([Re] * K), model_size)
+    cls = [CL[k * n : (k + 1) * n] for k in range(K)]
     running, still_flying = cls[0], 1.0
     gates = []
     for cl in cls:
@@ -345,7 +364,7 @@ def _linear_law(airfoil, Re, model_size: str) -> dict:
     its slope [1/deg] floored smoothly at `LINEAR_SLOPE_FLOOR`, and its zero-lift angle [deg]."""
     n = _length(Re)
     a, b = LINEAR_ALPHAS
-    cl = airfoil.get_aero_from_neuralfoil(alpha=onp.repeat([a, b], n), Re=np.concatenate([Re, Re]), model_size=model_size)["CL"]
+    cl = _cl(airfoil, onp.repeat([a, b], n), np.concatenate([Re, Re]), model_size)
     slope = np.softmax((cl[n:] - cl[:n]) / (b - a), LINEAR_SLOPE_FLOOR, softness=0.005)
     return dict(lift_slope=slope, zero_lift_alpha=a - cl[:n] / slope)
 
@@ -358,7 +377,7 @@ def _secant_to_stall(airfoil, Re, sections: dict, alpha, model_size: str) -> dic
     jump in c_l between them. Returns `lift_slope` [1/deg] and `zero_lift_alpha` [deg].
     """
     alpha_low = np.softmin(alpha, sections["alpha_cl_max"] - LIFT_SECANT, softness=0.25)
-    cl_low = airfoil.get_aero_from_neuralfoil(alpha=alpha_low, Re=Re, model_size=model_size)["CL"]
+    cl_low = _cl(airfoil, alpha_low, Re, model_size)
     lift_slope = (sections["cl_max"] - cl_low) / (sections["alpha_cl_max"] - alpha_low)
     return dict(lift_slope=lift_slope, zero_lift_alpha=sections["alpha_cl_max"] - sections["cl_max"] / lift_slope)
 

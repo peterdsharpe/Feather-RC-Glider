@@ -26,9 +26,52 @@ def params(request):
 
 
 def test_airfoil_surfaces_do_not_cross(params):
-    airfoil = d.make_design(params).wing.xsecs[0].airfoil
-    thickness = np.array(airfoil.local_thickness(x_over_c=np.linspace(0.01, 0.99, 99)), dtype=float)
-    assert thickness.min() > 0, f"the surfaces cross: thickness {thickness.min():+.4f} of the chord"
+    """At every station: a design may have a tip airfoil of its own (`geometry.wing_airfoil_at`)."""
+    for xsec in d.make_design(params).wing.xsecs:
+        thickness = np.array(xsec.airfoil.local_thickness(x_over_c=np.linspace(0.01, 0.99, 99)), dtype=float)
+        assert thickness.min() > 0, f"the surfaces cross: thickness {thickness.min():+.4f} of the chord"
+
+
+def _with_tip(params, thickness_ratio):
+    """`params` with a tip airfoil of its own: the root's camber line, its thickness times `thickness_ratio`."""
+    up, lo = np.array(params["wing_airfoil_upper_weights"]), np.array(params["wing_airfoil_lower_weights"])
+    out = dict(params)
+    out.update(wing_tip_airfoil_upper_weights=((up + lo) / 2 + thickness_ratio * (up - lo) / 2).tolist(),
+               wing_tip_airfoil_lower_weights=((up + lo) / 2 - thickness_ratio * (up - lo) / 2).tolist(),
+               wing_tip_airfoil_leading_edge_weight=params["wing_airfoil_leading_edge_weight"],
+               wing_tip_airfoil_TE_thickness=params["wing_airfoil_TE_thickness"])
+    return out
+
+
+def test_tip_airfoil(params):
+    """
+    A saved design has one airfoil, the very same object at every station, so that its model is as it was (its wing's
+    numbers below are bitwise those of before the tip airfoil, .scratch/tip-airfoil-2026-12-28); a tip airfoil equal
+    to the root's builds the same wing; a thicker one leaves the root's station as it was, and each other station's
+    airfoil is the blend of the two by its eta.
+    """
+    eta = geo.wing_stations(params)
+    airfoils = geo.wing_airfoil_at(params, eta)
+    assert all(a is airfoils[0] for a in airfoils) and airfoils[0].name == geo.make_wing_airfoil(params).name
+
+    def wing(p):
+        ws = d.wing_structure_of(p)
+        mass = sum(m for m, _ in ws["parts"].values())
+        return np.ravel(np.asarray(ws["EI"], dtype=float)), np.ravel(np.asarray(mass, dtype=float))
+
+    EI, mass = wing(params)
+    EI_same, mass_same = wing(_with_tip(params, 1.0))
+    assert np.allclose(EI_same, EI, rtol=1e-12, atol=0) and np.allclose(mass_same, mass, rtol=1e-12, atol=0)
+
+    thicker = _with_tip(params, 1.3)
+    EI_tip, mass_tip = wing(thicker)
+    assert EI_tip[0] == pytest.approx(EI[0], rel=1e-12) and mass_tip[0] == pytest.approx(mass[0], rel=1e-12)
+    assert np.all(EI_tip[1:] > EI[1:]) and np.all(mass_tip[1:] > mass[1:])
+    x = np.linspace(0.05, 0.95, 19)
+    root, tip = (np.asarray(geo.wing_airfoil_at(thicker, e).local_thickness(x), dtype=float) for e in (0.0, 1.0))
+    assert np.all(tip > root)
+    for e, a in zip(eta, geo.wing_airfoil_at(thicker, eta)):
+        assert np.allclose(np.asarray(a.local_thickness(x), dtype=float), (1 - e) * root + e * tip, rtol=1e-9, atol=1e-12)
 
 
 def test_spar_fits(params):
