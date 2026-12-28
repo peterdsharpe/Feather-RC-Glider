@@ -90,6 +90,8 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     flat = [p for p in parts if isinstance(p, FlatPart)]
     mats = nesting.nest(flat)
     written["cut"] = []
+    (out / "cut").mkdir(parents=True, exist_ok=True)
+    (out / "templates").mkdir(parents=True, exist_ok=True)
     for m in mats:
         written["cut"] += [nesting.write_svg(m, out / "cut" / f"{m.name}.svg"), nesting.write_dxf(m, out / "cut" / f"{m.name}.dxf"),
                            nesting.render_png(m, out / "cut" / f"{m.name}.png")]
@@ -102,7 +104,9 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
         written["templates"] += [nesting.write_svg(m, out / "templates" / f"{m.name}.svg"),
                                  nesting.write_dxf(m, out / "templates" / f"{m.name}.dxf")]
     if params["wing_construction"] not in ("B'", "B"):  # The ribbed wings' building board
-        written["templates"] += jig.write_board_plan(params, out / "templates" / "board_plan.pdf", name)
+        tiles = jig.write_board_plan(params, out / "templates" / "board_plan.pdf", name)  # Its pages: (half, row, column)
+        written["templates"].append(out / "templates" / "board_plan.pdf")
+        log(f"  {name}: board plan, {len(tiles)} letter pages")
     written["hotwire"] = hotwire.write_cuts(params, out / "hotwire") if params["wing_construction"] in FOAM else []
     log(f"  {name}: {len(mats)} mats, patterns, hot-wire cuts ({time.time() - t0:.0f} s)")
 
