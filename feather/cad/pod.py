@@ -21,27 +21,37 @@ from pathlib import Path
 
 import aerosandbox.numpy as np
 import cadquery as cq
+import numpy as onp
 
 from feather import geometry as geo
 from feather import hardware as hw
+from feather.cad import tail
+from feather.cad.parts import SolidPart, StockPart
 from feather.cad.tail import MM, printed_mass
 
 pla_density = 1.24e3  # Solid PLA, for parts that must be stiff [kg/m^3] (NatureWorks Ingeo 4043D data sheet)
 
-wall = 0.8  # Of sleeves and trays [mm]
-clearance = 0.1  # Radial, of bores over the boom and the spar [mm]
+wall = hw.pod_slot_wall * MM  # Of sleeves, sockets and trays [mm]: the model's (`geometry.pod_xsecs` holds them)
+clearance = geo.pod_fit_clearance * MM  # Radial, of bores over the boom and the spar [mm]
+shell_wall = hw.pod_shell_thickness * MM  # Of the pod's printed shell [mm]
 
 ### Motor mount [mm]
 motor_axis_above_boom = 8.95  # Measured on the 2023 Motor Mount
 motor_bolt_square = 6.3  # Side of the square of the 4 bolt holes (9.0 mm circle), measured
 motor_bolt_hole = 2.2  # Measured
 motor_shaft_hole = 3.5  # Measured
-motor_plate = 1.2  # Thickness; 0.8 mm in 2023, in LW-PLA
+# The bolts: M2 countersunk (DIN 965: head 3.8 mm across, 1.2 mm high), sunk flush in the plate's back face, so that
+# the lower two clear the boom's front end, which starts at that face: with a socket head they would not on a boom
+# scaled up (boom_scale 1.32: the boom's top 1.4 mm below the lower bolts' axes). Judged: the 2023 drawing gives no
+# size; the 2.2 mm holes take M2.
+motor_bolt_head = (3.8, 1.2)  # Across, and high
+motor_bolt_length = 3.0  # Under the head, into the motor's base (judged)
+motor_plate = 1.2  # Thickness; 0.8 mm in 2023, in LW-PLA (judged)
 motor_socket_length = geo.battery_slot_front * MM - motor_plate  # Of the boom socket behind the plate, to the slot
 
 ### Avionics mount [mm]
 tray = geo.pod_tray * MM  # Floor under the brick, and roof over the battery
-lip = 1.5  # Height of the rims that locate the brick
+lip = geo.pod_lip * MM  # Height of the rims that locate the brick
 battery_slide = geo.battery_slide * MM  # Either way, to set the CG
 battery_window = 3.0  # Lips left either side of the window in the bottom of the battery slot
 
@@ -54,6 +64,25 @@ peg_overhang = 5.0  # Beyond each side wall
 spar_socket_length = 15.0  # Along each spar, from the plane of symmetry
 collar_length = 6.0  # Of each collar on the boom, at the ribs
 linkage_hole = 1.5  # Diameter of the passages for the pull lines through the ribs
+
+### Bought parts [mm]: sizes from `feather.hardware` where it has them; the rest judged, to draw them
+motor_can_length = 11.0  # Of the EX1103's can; the shaft makes up the rest of `hardware.motor_length` (judged)
+motor_shaft_diameter = 1.5  # The EX1103's bare shaft [hardware: HF]
+# The folding propeller [hardware: HF]: HyperFlight's 5.5 x 3.3 in blades (HF55X33, 1.8 g a pair, 1.5 mm pins) in
+# the Sugar Glider's printed 25.5 mm spinner yoke (2.4 g), on a hub that grips the shaft (0.5 g with its screws)
+folding_blade_diameter = 5.5 * 25.4
+folding_blade_mass = 1.8e-3 / 2  # Each [kg]
+spinner_diameter = 25.5
+spinner_mass = 2.4e-3  # [kg]
+prop_hub_mass = hw.folding_propeller_mass - 2 * folding_blade_mass - spinner_mass  # [kg]: 0.5 g
+spinner_length = 8.0  # (judged)
+prop_hub = (8.0, 4.0)  # Diameter and length, between the motor's bell and the yoke (judged)
+blade_chords = (12.0, 7.0)  # Root and tip, of each blade drawn flat (judged: HyperFlight gives no planform)
+blade_thickness = 1.2  # (judged)
+# The pull lines: Spectra braid, one per ruddervator, pulled by the brick's linear servos against the torsion spring
+# (docs/history/feather-2023.png). The brick carries its servos: no separate servo parts.
+pull_line_diameter = 0.2  # 20 lb Spectra braid (judged)
+pull_line_density = 970.0  # UHMWPE [kg/m^3]
 
 
 def boom_radius(params: dict, x) -> float:
@@ -82,34 +111,80 @@ def motor_axis(params: dict):
     return 0.0, geo.boom_z * MM + motor_axis_above_boom, params["x_nose"] * MM
 
 
+def shell_section(params: dict, i: int, inset: float = 0.0, n: int = 72) -> list:
+    """
+    The points [mm] of the pod shell's `i`-th cross-section (`geometry.pod_xsecs`), as AeroSandbox draws it
+    (`FuselageXSec.get_3D_coordinates`), with its width and height less `2 inset` [mm]: inset 0 is the shell's
+    outer surface, `shell_wall` its inner one.
+    """
+    xsec = geo.pod_xsecs(params)[i]
+    xsec = type(xsec)(
+        xyz_c=np.array(xsec.xyz_c, dtype=float),
+        width=float(xsec.width) - 2 * inset / MM,
+        height=float(xsec.height) - 2 * inset / MM,
+        shape=xsec.shape,
+    )
+    x, y, z = xsec.get_3D_coordinates(np.linspace(0, 2 * np.pi, n + 1)[:-1])
+    return [cq.Vector(MM * float(xi), MM * float(yi), MM * float(zi)) for xi, yi, zi in zip(x, y, z)]
+
+
+def _loft(sections: list) -> cq.Solid:
+    """A ruled loft through closed, periodic splines through each list of points: as AeroSandbox lofts a fuselage,
+    straight between its cross-sections."""
+    wires = [cq.Wire.assembleEdges([cq.Edge.makeSpline(points, periodic=True)]) for points in sections]
+    return cq.Solid.makeLoft(wires, ruled=True)
+
+
+def shell_inside(params: dict) -> cq.Solid:
+    """Everything inside the pod's shell [mm]: what the shell holds must lie in it."""
+    return _loft([shell_section(params, i, shell_wall) for i in range(len(geo.pod_xsecs(params)))])
+
+
+def pod_shell(params: dict) -> cq.Workplane:
+    """
+    The pod's shell [mm], in LW-PLA, `hardware.pod_shell_thickness` thick: the model's outer surface
+    (`geometry.pod_xsecs`) less the same sections, each `shell_wall` smaller across both ways. Open in front, where
+    the motor mount's plate closes it (glued at its rim), and behind, where it ends on the boom: there its last
+    section is the boom's bore, so that it feathers out onto the boom (judged: glued there). The pull lines leave it
+    through two holes in its taper.
+    """
+    xsecs = geo.pod_xsecs(params)
+    n = len(xsecs)
+    outer = _loft([shell_section(params, i) for i in range(n)])
+    x_taper = float(xsecs[-1].xyz_c[0]) * MM
+    r_bore = boom_radius(params, x_taper - 30.0) + clearance  # The boom tapers back: its largest radius there
+    inner = [shell_section(params, i, shell_wall) for i in range(n - 1)]
+    inner.append([cq.Vector(x_taper, r_bore * np.cos(t), geo.boom_z * MM + r_bore * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 73)[:-1]])
+    shell = cq.Workplane().add(outer).cut(cq.Workplane().add(_loft(inner)))
+    shell = shell.cut(_rod(x_taper - 40, x_taper + 1, 0, geo.boom_z * MM, r_bore))
+    for path in pull_line_paths(params).values():  # The pull lines' exits, through its taper
+        (x0, y, z), (x1, _, _) = path[0], path[1]
+        shell = shell.cut(_rod(x0, x_taper + 1, y, z, linkage_hole / 2))
+    return shell
+
+
 def motor_mount(params: dict) -> cq.Workplane:
     """
-    The motor mount [mm], in PLA: a plate for the EX1103's four bolts, front face at x_nose, with the
-    motor axis `motor_axis_above_boom` above the boom, a socket behind it for the front end of the boom,
-    and a gusset between the two.
+    The motor mount [mm], in PLA: a plate for the EX1103's four bolts, front face at x_nose, cut to the inside
+    of the pod shell's nose (`geometry.pod_xsecs`), which holds the motor's face and, `motor_axis_above_boom`
+    below it, a socket for the front end of the boom; a keel between the two, in the plane of symmetry. All of it
+    lies inside the shell.
     """
     _, z_motor, x_nose = motor_axis(params)
     z_boom = geo.boom_z * MM
     r_bore = boom_radius(params, x_nose) + clearance
     r_socket = r_bore + wall
-    r_plate = hw.motor_diameter * MM / 2 + 0.5
-    plate = (
-        cq.Workplane("YZ", origin=(x_nose, 0, 0))
-        .pushPoints([(0, z_motor), (0, z_boom)])
-        .circle(r_plate)  # The motor's footprint, and below it, the boom's
-        .extrude(motor_plate)
+    r_motor = hw.motor_diameter * MM / 2
+    nose = [cq.Vector(x_nose, p.y, p.z) for p in shell_section(params, 0, shell_wall)]
+    plate = cq.Workplane().add(
+        cq.Solid.extrudeLinear(cq.Face.makeFromWires(cq.Wire.assembleEdges([cq.Edge.makeSpline(nose, periodic=True)])),
+                               cq.Vector(motor_plate, 0, 0))
     )
-    plate = plate.intersect(_box(x_nose - 1, x_nose + motor_plate + 1, -r_plate, r_plate, z_boom - r_socket, z_motor + r_plate))
-    socket = _rod(x_nose, x_nose + motor_plate + motor_socket_length, 0, z_boom, r_socket)
-    gusset = (
+    x_end = x_nose + motor_plate + motor_socket_length
+    socket = _rod(x_nose, x_end, 0, z_boom, r_socket)
+    keel = (
         cq.Workplane("XZ", origin=(0, wall / 2, 0))
-        .polyline(
-            [
-                (x_nose + motor_plate - 0.01, z_boom),
-                (x_nose + motor_plate - 0.01, z_motor + r_plate - 2),
-                (x_nose + motor_plate + motor_socket_length, z_boom),
-            ]
-        )
+        .polyline([(x_nose + motor_plate - 0.01, z_boom), (x_nose + motor_plate - 0.01, z_motor + r_motor - 1.0), (x_end, z_boom)])
         .close()
         .extrude(wall)
     )
@@ -121,8 +196,39 @@ def motor_mount(params: dict) -> cq.Workplane:
         .extrude(motor_plate + 2)
     )
     shaft = _rod(x_nose - 1, x_nose + motor_plate + 1, 0, z_motor, motor_shaft_hole / 2)
-    socket_bore = _rod(x_nose + motor_plate, x_nose + motor_plate + motor_socket_length + 1, 0, z_boom, r_bore)
-    return plate.union(socket).union(gusset).cut(bolts).cut(shaft).cut(socket_bore)
+    bolts = bolts.union(motor_bolts(params, countersink_only=True))
+    socket_bore = _rod(x_nose + motor_plate, x_end + 1, 0, z_boom, r_bore)
+    mount = plate.union(socket).union(keel).intersect(cq.Workplane().add(shell_inside(params)))
+    return mount.cut(bolts).cut(shaft).cut(socket_bore)
+
+
+def motor_bolt_axes(params: dict) -> list:
+    """The (y, z) [mm] of the motor's four bolts, on a square of `motor_bolt_square` about the motor's axis."""
+    _, z_motor, _ = motor_axis(params)
+    h = motor_bolt_square / 2
+    return [(sy * h, z_motor + sz * h) for sy in (1, -1) for sz in (1, -1)]
+
+
+def motor_bolts(params: dict, countersink_only: bool = False) -> cq.Workplane:
+    """
+    The motor's four M2 countersunk bolts [mm] (`motor_bolt_head`), their heads flush with the plate's back face,
+    their shanks forward into the motor's base; or, with `countersink_only`, only their heads' cones, to cut from
+    the plate.
+    """
+    _, _, x_nose = motor_axis(params)
+    d, k = motor_bolt_head
+    x_back = x_nose + motor_plate
+    out = None
+    for y, z in motor_bolt_axes(params):
+        cone = cq.Solid.makeCone(motor_bolt_hole / 2 if countersink_only else 1.0, d / 2, k,
+                                 cq.Vector(x_back - k, y, z), cq.Vector(1, 0, 0))
+        bolt = cq.Workplane().add(cone)
+        if countersink_only:
+            bolt = bolt.union(_rod(x_back - 0.01, x_back + 0.01, y, z, d / 2))
+        else:
+            bolt = bolt.union(_rod(x_back - k - motor_bolt_length, x_back - k + 0.01, y, z, 1.0))
+        out = bolt if out is None else out.union(bolt)
+    return out
 
 
 def avionics_layout(params: dict) -> dict:
@@ -201,10 +307,15 @@ def wing_mount(params: dict) -> cq.Workplane:
     The wing mount [mm], in LW-PLA: a saddle on the boom whose top takes the lower surface of both wing
     halves at their dihedral, made of two side walls and three ribs (front, at the spar, rear), each rib
     with a collar on the boom;
-    sockets for the root ends of both spar tubes (`geometry.spar_ends`); and a rubber-band peg at the front
-    and rear, through the ribs below the boom, to hold the wing down; and passages over the boom for the
-    two pull lines. The wing's foam must be relieved
-    around the spar sockets, which stand above the wing's lower surface.
+    for a wing with a spar tube (the cast and hot-wired wings of before 2026-12-27), sockets for the root ends of
+    both tubes (`geometry.spar_ends`), whose foam must be relieved around them, as they stand above the wing's
+    lower surface; a rubber-band peg at the front and rear, through the ribs below the boom, to hold the wing
+    down; and passages over the boom for the two pull lines.
+
+    The constructions of `feather.constructions` (A, A', H, B', B) have no tube: their caps and web join at the
+    root, in the wing (`wing_joint_mass`), and the saddle only takes the root's lower surface. That is the
+    airfoil's on all five: the root rib's edge (A, A', H, whose bottom is open or filmed aft of the spar, the D-box
+    or the glass nose ahead of it), or the molded skin (B', B).
     """
     c = params["wing_chords"][0] * MM
     x0, x1 = saddle_x[0] * c, saddle_x[1] * c
@@ -230,6 +341,8 @@ def wing_mount(params: dict) -> cq.Workplane:
     saddle = collars.union(walls).union(ribs)
     for side in (1, -1):
         saddle = saddle.cut(_wing_lower_cutter(params, side))
+    if not has_spar_tube(params):
+        return _finish_wing_mount(params, saddle, None, x0, x1, z_peg, r_out)
     ### A web along the spar rib, from the boom up to the spar's axis, to carry the joiner. The spar runs on
     # the airfoil's mean line, above the wing's lower surface, so the web stands into the foam, as the
     # sockets do.
@@ -247,7 +360,21 @@ def wing_mount(params: dict) -> cq.Workplane:
         sockets = socket if sockets is None else sockets.union(socket)
         bores = bore if bores is None else bores.union(bore)
     saddle = saddle.union(sockets)
+    return _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out)
 
+
+def has_spar_tube(params: dict) -> bool:
+    """Whether the wing's spar is a carbon tube (`geometry.spar_ends`), as on the designs before 2026-12-27, rather
+    than the caps and web of `feather.constructions`."""
+    from feather import constructions
+
+    return params.get("wing_construction") not in constructions.CONSTRUCTIONS
+
+
+def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
+    """The saddle with its pegs, the passages for the pull lines, the boom's bore and the spar's (`bores`, or None)."""
+    z_boom = geo.boom_z * MM
+    s, t = saddle_width / 2, saddle_wall
     pegs = None
     for xp in (x0 + t / 2, x1 - t / 2):  # Through the front and rear ribs
         peg = (
@@ -262,7 +389,8 @@ def wing_mount(params: dict) -> cq.Workplane:
     z_line = z_boom + r_out + linkage_hole / 2 + 0.1
     lines = _rod(x0 - collar_length, x1 + collar_length, linkage_hole, z_line, linkage_hole / 2)
     lines = lines.union(_rod(x0 - collar_length, x1 + collar_length, -linkage_hole, z_line, linkage_hole / 2))
-    return saddle.cut(bores).cut(lines).cut(_boom_bore(params, x0 - collar_length, x1 + collar_length))
+    saddle = saddle if bores is None else saddle.cut(bores)
+    return saddle.cut(lines).cut(_boom_bore(params, x0 - collar_length, x1 + collar_length))
 
 
 def pod_parts(params: dict) -> dict:
@@ -271,7 +399,199 @@ def pod_parts(params: dict) -> dict:
         "motor_mount": (motor_mount(params), pla_density),
         "avionics_mount": (avionics_mount(params), hw.lw_pla_density),
         "wing_mount": (wing_mount(params), hw.lw_pla_density),
+        "pod_shell": (pod_shell(params), hw.lw_pla_density),
     }
+
+
+def _tube(start, end, r_out, r_in=0.0) -> cq.Shape:
+    """A straight tube [mm] from `start` to `end` (points in mm)."""
+    start, end = cq.Vector(*start), cq.Vector(*end)
+    d = end - start
+    solid = cq.Solid.makeCylinder(r_out, d.Length, start, d.normalized())
+    if r_in > 0:
+        solid = solid.cut(cq.Solid.makeCylinder(r_in, d.Length, start, d.normalized()))
+    return solid
+
+
+def boom_front(params: dict) -> float:
+    """Where the boom starts [mm]: at the motor mount plate's back face (the model's boom starts at x_nose)."""
+    return params["x_nose"] * MM + motor_plate
+
+
+def boom(params: dict) -> cq.Shape:
+    """The tapered carbon boom [mm] (`geometry.boom_diameters`), from the motor mount's plate to x_tail."""
+    x0, x1 = boom_front(params), params["x_tail"] * MM
+    p, d = cq.Vector(x0, 0, geo.boom_z * MM), cq.Vector(1, 0, 0)
+    f = (x0 - params["x_nose"] * MM) / (x1 - params["x_nose"] * MM)
+    (outer_front, inner_front), (outer_rear, inner_rear) = (geo.boom_diameters(params, a) for a in (f, 1.0))
+    outer = cq.Solid.makeCone(outer_front * MM / 2, outer_rear * MM / 2, x1 - x0, p, d)
+    inner = cq.Solid.makeCone(inner_front * MM / 2, inner_rear * MM / 2, x1 - x0, p, d)
+    return outer.cut(inner)
+
+
+def bought_shapes(params: dict) -> dict:
+    """The motor (its bolts' holes in its base), the propeller's disk, the brick and the battery [mm], where they sit."""
+    _, z_motor, x_nose = motor_axis(params)
+    r_can = hw.motor_diameter * MM / 2
+    motor = _tube((x_nose - motor_can_length, 0, z_motor), (x_nose, 0, z_motor), r_can).fuse(
+        _tube((x_nose - hw.motor_length * MM, 0, z_motor), (x_nose, 0, z_motor), motor_shaft_diameter / 2)
+    )
+    motor = motor.cut(motor_bolts(params).val())
+    x_prop = x_nose + geo.propeller_x * MM
+    propeller = _tube((x_prop - 0.25, 0, z_motor), (x_prop + 0.25, 0, z_motor), hw.propeller_diameter * MM / 2)
+    lay = avionics_layout(params)
+
+    def box(x0, x1, z0, z1, width):
+        return cq.Solid.makeBox(x1 - x0, width, z1 - z0, cq.Vector(x0, -width / 2, z0))
+
+    return {
+        "motor": motor,
+        "propeller_disk": propeller,
+        "brick": box(*lay["brick"], hw.brick_size[1] * MM),
+        "battery": box(*lay["battery"], float(hw.battery(params)["size"][1]) * MM),
+    }
+
+
+def propeller(params: dict) -> dict:
+    """
+    The propeller's parts [mm], open (under power), the blades in the plane through the motor's axis and y:
+    {name: (shape, mass [kg])}. A folding one (params["folding_propeller"]): two blades, the spinner yoke and the
+    hub on the shaft; else the rigid GWS EP-5030, as one part.
+    """
+    _, z_motor, x_nose = motor_axis(params)
+    x_prop = x_nose + geo.propeller_x * MM
+    x_bell = x_nose - motor_can_length
+
+    def blade(r0, r1, side):
+        c0, c1 = blade_chords
+        pts = [(r0, -c0 / 2), (r1, -c1 / 2), (r1, c1 / 2), (r0, c0 / 2)]
+        face = cq.Workplane("XY").polyline([(x_prop + v, side * u) for u, v in pts]).close().extrude(blade_thickness)
+        return face.translate((0, 0, z_motor - blade_thickness / 2)).val()
+
+    if not params["folding_propeller"]:
+        r = hw.propeller_diameter * MM / 2
+        hub = _tube((x_prop - 3, 0, z_motor), (x_bell, 0, z_motor), 3.0)
+        shape = cq.Compound.makeCompound([hub, blade(2.5, r, 1), blade(2.5, r, -1)])
+        return {"propeller": (shape, hw.propeller_mass + hw.propeller_band_mass)}
+    r_spinner, r_tip = spinner_diameter / 2, folding_blade_diameter / 2
+    x_spinner = x_prop - spinner_length / 2
+    return {
+        "spinner_yoke": (_tube((x_spinner, 0, z_motor), (x_spinner + spinner_length, 0, z_motor), r_spinner,
+                               motor_shaft_diameter / 2), spinner_mass),
+        "propeller_hub": (_tube((x_spinner + spinner_length, 0, z_motor), (x_bell, 0, z_motor), prop_hub[0] / 2,
+                                motor_shaft_diameter / 2), prop_hub_mass),
+        "propeller_blade_1": (blade(r_spinner - 2.0, r_tip, 1), folding_blade_mass),
+        "propeller_blade_2": (blade(r_spinner - 2.0, r_tip, -1), folding_blade_mass),
+    }
+
+
+def pull_line_paths(params: dict) -> dict:
+    """
+    The two pull lines' paths [mm] in geometry axes, {side: (N, 3) array}: from the brick's rear face, aft over the
+    boom through the passages in the wing mount, through the tail adapter's guide, to the hole in the
+    ruddervator's horn (the right line to the right horn). Where they leave the brick is judged: at the passages'
+    height, 1.5 mm either side of the plane of symmetry.
+    """
+    c = params["wing_chords"][0] * MM
+    x0, x1 = saddle_x[0] * c, saddle_x[1] * c
+    z_line = geo.boom_z * MM + boom_radius(params, x0) + clearance + wall + linkage_hole / 2 + 0.1
+    bx1 = avionics_layout(params)["brick"][1]
+    a = tail.adapter(params)
+    x_guide = a["x_front"] - tail.gap / 2
+    z_guide = geo.boom_z * MM + a["outer_radius"] + 0.3
+    y_guide = tail.guide_hole_diameter / 2 + 0.5
+    out = {}
+    for side in (1, -1):
+        x_h, y_h = tail.horn_station(params)
+        hole = tail.panel_matrix(params, side) @ onp.array([x_h + 1.5, y_h, tail.horn_hole_arm, 1.0])
+        out[side] = onp.array([
+            (bx1, side * linkage_hole, z_line),
+            (x1 + collar_length, side * linkage_hole, z_line),
+            (x_guide - 1.0, side * y_guide, z_guide),
+            (x_guide + tail.guide_length, side * y_guide, z_guide),
+            tuple(hole[:3]),
+        ])
+    return out
+
+
+def _bed(shape, rotation=onp.eye(3)) -> onp.ndarray:
+    """A 4 x 4 [mm] that turns `shape` by `rotation` and sets it on the bed: its lowest point on z = 0, centered."""
+    m = onp.eye(4)
+    m[:3, :3] = rotation
+    box = _transformed(shape, m).BoundingBox()
+    m[:3, 3] = [-(box.xmin + box.xmax) / 2, -(box.ymin + box.ymax) / 2, -box.zmin]
+    return m
+
+
+def _transformed(shape, m: onp.ndarray) -> cq.Shape:
+    """`shape` moved by the 4 x 4 `m` [mm]: a rotation and a translation, or with a reflection (det < 0, done as a
+    mirror in y = 0 first)."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.gp import gp_Trsf
+
+    shape = shape.val() if hasattr(shape, "val") else shape
+    m = onp.asarray(m, dtype=float)
+    if onp.linalg.det(m[:3, :3]) < 0:
+        shape, m = shape.mirror("XZ"), m @ onp.diag([1.0, -1.0, 1.0, 1.0])
+    t = gp_Trsf()
+    t.SetValues(*(float(v) for v in m[:3].ravel()))
+    return cq.Shape.cast(BRepBuilderAPI_Transform(shape.wrapped, t, True).Shape())
+
+
+X_UP = onp.array([[0.0, 0, -1], [0, 1, 0], [1, 0, 0]])  # Turns x into z: a part printed standing on its front face
+
+
+def parts(params: dict) -> list:
+    """
+    Every part of the pod and boom, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types:
+    the printed motor mount, avionics mount, wing mount and shell (each with its pose on the printer's bed), the
+    boom, the motor and its bolts, the propeller, the brick (with its receiver, ESC and two linear servos), the
+    battery, and the two pull lines. Not drawn: the wires and connectors that `hardware.pod_mass` holds.
+    """
+    printed = pod_parts(params)
+    poses = {  # How each prints (judged): the motor mount and the shell standing on their front faces, the others
+        # upright, as drawn
+        "motor_mount": X_UP, "pod_shell": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3),
+    }
+    out = [
+        SolidPart(name=k, group="printed", material="PLA" if density == pla_density else "LW-PLA", density=density,
+                  shape=shape, mirrored_twin=False, frame="airplane", printed=True,
+                  print_placement=_bed(shape, poses[k]), label=k.replace("_", " "))
+        for k, (shape, density) in printed.items()
+    ]
+    bought = bought_shapes(params)
+    cell = hw.battery(params)
+    L = (params["x_tail"] * MM - boom_front(params))
+    out += [
+        SolidPart(name="boom", group="boom", material="carbon", density=hw.boom_density, shape=boom(params),
+                  mirrored_twin=False, frame="airplane",
+                  label=f"Tapered carbon tube (Skyshark Zero Air, scaled x{params['boom_scale']:.2f}), cut to {L:.1f} mm"),
+        SolidPart(name="motor", group="bought", material="motor", density=0, shape=bought["motor"],
+                  mirrored_twin=False, frame="airplane", mass_override=hw.motor_mass, label="Happymodel EX1103 6000 kV"),
+        SolidPart(name="motor_bolts", group="bought", material="steel", density=0, shape=motor_bolts(params),
+                  quantity=1, mirrored_twin=False, frame="airplane", mass_override=hw.motor_bolts_mass,
+                  label=f"4 x M2 x {motor_bolt_length:g} countersunk"),
+        SolidPart(name="brick", group="bought", material="electronics", density=0, shape=bought["brick"],
+                  mirrored_twin=False, frame="airplane", mass_override=hw.brick_mass,
+                  label="Crossover-RX MXL-RX62E: receiver, 5 A ESC, two linear servos"),
+        SolidPart(name="battery", group="bought", material="LiPo", density=0, shape=bought["battery"],
+                  mirrored_twin=False, frame="airplane", mass_override=float(cell["mass"]),
+                  label=f"1S LiPo {float(cell['capacity']) / 3.6:.0f} mAh, "
+                        + " x ".join(f"{float(v) * MM:.1f}" for v in cell["size"]) + " mm"),
+    ]
+    out += [
+        SolidPart(name=k, group="propeller", material="bought", density=0, shape=shape, mirrored_twin=False,
+                  frame="airplane", mass_override=mass, label=k.replace("_", " "))
+        for k, (shape, mass) in propeller(params).items()
+    ]
+    out += [
+        StockPart(name=f"pull_line_{'right' if side > 0 else 'left'}", group="linkage", material="Spectra",
+                  stock=f"Spectra braid {pull_line_diameter:g} mm", section=(pull_line_diameter,),
+                  density=pull_line_density, path=path, mirrored_twin=False, frame="airplane",
+                  label="to the " + ("right" if side > 0 else "left") + " ruddervator's horn")
+        for side, path in pull_line_paths(params).items()
+    ]
+    return out
 
 
 def main(path: str = "designs/design_2023.json", out_dir: Path = Path("build/cad/parts")):
