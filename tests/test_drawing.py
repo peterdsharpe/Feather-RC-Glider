@@ -1,5 +1,6 @@
 """Smoke test of the drawing sheet: it renders, legibly, for the 2023 design and for a modified one."""
 
+import json
 from pathlib import Path
 
 import matplotlib
@@ -48,7 +49,9 @@ def modified() -> dict:
 def test_make_drawing(name, params, tmp_path, monkeypatch):
     figures = []
     monkeypatch.setattr(plt, "close", figures.append)  # Keep the figure, to check it
-    paths = drawing.make_drawing(params, tmp_path / name, subtitle=name)
+    # The 2023 design's analysis, for the tables only (an analysis takes minutes)
+    perf = json.loads((ROOT / "designs" / "design_2023.performance.json").read_text())
+    paths = drawing.make_drawing(params, tmp_path / name, subtitle=name, perf=perf)
     assert [p.suffix for p in paths] == [".png", ".pdf"]
     for p in paths:
         assert p.stat().st_size > 10_000

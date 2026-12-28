@@ -75,11 +75,12 @@ class View:
 class Sheet:
     """The axes of one sheet, in inches, with the drafting primitives the views need."""
 
-    def __init__(self):
-        self.fig = plt.figure(figsize=PAGE, dpi=DPI)
+    def __init__(self, page=PAGE):
+        self.page = page
+        self.fig = plt.figure(figsize=page, dpi=DPI)
         self.ax = self.fig.add_axes([0, 0, 1, 1])
-        self.ax.set_xlim(0, PAGE[0])
-        self.ax.set_ylim(0, PAGE[1])
+        self.ax.set_xlim(0, page[0])
+        self.ax.set_ylim(0, page[1])
         self.ax.set_aspect("equal")
         self.ax.axis("off")
         self.font = _monospace_font()
@@ -165,7 +166,8 @@ class Sheet:
         """
         n = label.count("\n") + 1
         self.ax.annotate(
-            label, xy=point, xytext=xy_text, family=self.font, size=FONT_SIZE, color=INK, va="top",
+            label, xy=point, xytext=xy_text, family=self.font, size=FONT_SIZE, color=INK, va="top", zorder=7,
+            bbox=dict(fc="w", ec="none", pad=0.3, alpha=0.85),  # Legible where a swept wing runs under it
             arrowprops=dict(arrowstyle="-", color=INK, lw=THIN, shrinkA=2, shrinkB=0, relpos=(float(from_right), 1 - 0.5 / n)),
         )
         self.ax.plot(*point, "o", ms=1.6, color=INK, zorder=5)
@@ -292,8 +294,9 @@ def _choose_scale(extent_x, extent_y, extent_z, width, height):
 
 ##### The sheet
 
-def _fmt(x, digits=3):
-    return f"{x:.{digits}f}"
+def _fmt(x, digits=0):
+    """A length [m] as mm."""
+    return f"{x * 1e3:.{digits}f}"
 
 
 def _table(sheet, xy, title, rows):
@@ -369,6 +372,22 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     """
     if perf is None:
         _, perf = d.analyze(params)
+    sheet, _ = general_arrangement(params, perf, title, subtitle)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out = [path.with_suffix(".png"), path.with_suffix(".pdf")]
+    for f in out:
+        sheet.fig.savefig(f, dpi=DPI)
+    plt.close(sheet.fig)
+    return out
+
+
+def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Glider", subtitle: str = "",
+                        mass_table: bool = True):
+    """
+    The sheet of `make_drawing`, unsaved: returns (sheet, n) with its scale 1:n. Without `mass_table`, the bottom
+    left corner is left free (for the drawing package's title block, which has the masses on a sheet of their own).
+    """
     dsn = d.make_design(params)
     wing, vtail = dsn.airplane.wings
     fuselage = dsn.airplane.fuselages[0]
@@ -398,8 +417,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     y = PAGE[1] - MARGIN - 0.2
     sheet.text((MARGIN, y), title, size=18, weight="bold")
     sheet.text((MARGIN, y - 0.28), "Peter Sharpe" + (f"  |  {subtitle}" if subtitle else ""), size=9)
-    sheet.text((MARGIN, y - 0.5), f"Dimensions in meters, x from the wing root leading edge.\n"
-                                  f"Scale 1:{n_scale:g} on letter paper.")
+    sheet.text((MARGIN, y - 0.5), f"Dimensions in mm; x from the wing\nroot leading edge. Scale 1:{n_scale:g}, letter.")
 
     ##### Top view
     le, te = _wing_planform(wing)
@@ -462,11 +480,11 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
          f"Boom: tapered carbon tube, {geo.boom_diameters(params, 0.0)[0] * 1e3:.1f} to "
          f"{geo.boom_diameters(params, 1.0)[0] * 1e3:.1f} mm OD"),
         (top([x_cg, 0, 0]) - [0, 0.05],
-         f"CG {abs(x_np - x_cg):.3f} {'ahead of' if x_np >= x_cg else 'behind'} the neutral point:\n"
+         f"CG {abs(x_np - x_cg) * 1e3:.1f} mm {'ahead of' if x_np >= x_cg else 'behind'} the neutral point:\n"
          f"static margin {perf['static_margin']:.1%} MAC"),
         (top(on_wing(0.35, 0.6)),
          f"Wing: S = {perf['wing_area']:.4f} m^2, AR = {perf['wing_aspect_ratio']:.2f}, "
-         f"MAC = {perf['wing_mac']:.3f};\n"
+         f"MAC = {perf['wing_mac'] * 1e3:.0f} mm;\n"
          + {
              "cast_foam": f"cast in rigid pour foam, {params['foam_density']:.0f} kg/m^3",
              "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
@@ -541,8 +559,14 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
 
     ### Heights
     xr = te[:, 0].max()
-    sheet.dimension(side([xr, 0, 0]), side([xr, 0, te[-1, 2]]), -0.3, _fmt(te[-1, 2]))
-    sheet.line(side(np.array([[xr + 0.002, 0, 0], [xr + 0.3 / s + 0.005, 0, 0]])), color=DIM, lw=THIN)
+    if (max(vte[:, 0].max(), hi[0]) - xr) * s > 0.6:  # Behind the wing, clear of the V-tail's height
+        sheet.dimension(side([xr, 0, 0]), side([xr, 0, te[-1, 2]]), -0.3, _fmt(te[-1, 2]))
+        sheet.line(side(np.array([[xr + 0.002, 0, 0], [xr + 0.3 / s + 0.005, 0, 0]])), color=DIM, lw=THIN)
+    else:  # A swept wing's tip reaches the V-tail: dimension its height beyond the V-tail's
+        x_far = max(vte[:, 0].max(), hi[0])
+        sheet.dimension(side([x_far, 0, 0]), side([x_far, 0, te[-1, 2]]), -0.55, _fmt(te[-1, 2]))
+        sheet.line(side(np.array([[te[-1, 0] + 0.002, 0, te[-1, 2]], [x_far + 0.55 / s + 0.005, 0, te[-1, 2]]])),
+                   color=DIM, lw=THIN)
     v_top = vte[-1, 2]
     sheet.dimension(side([x_v_right, 0, v_root[2]]), side([x_v_right, 0, v_top]), -0.2,
                     _fmt(v_top - v_root[2]))
@@ -600,7 +624,8 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
     w = max(len(k) for k, _ in rows) + 3 + max(len(v) for _, v in rows)
     _table(sheet, (PAGE[0] - MARGIN - w * CHAR, PAGE[1] - MARGIN - 0.1), "Overall properties (optimizer's model)", rows)
     y_tables = y_base - 0.6
-    _table(sheet, (MARGIN, y_tables), "Mass breakdown", mass_rows(dsn))
+    if mass_table:
+        _table(sheet, (MARGIN, y_tables), "Mass breakdown", mass_rows(dsn))
     airfoil_x = 3.35
     _airfoil_detail(sheet, perf, wing, (airfoil_x, y_tables), 6.0 - airfoil_x)
     notes_x = 6.2
@@ -618,15 +643,7 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
                f"NeuralFoil '{d.Settings().model_size}': trimmed\n"
                "glide at min sink, prop\n"
                "stopped.")
-
-    ##### Save
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    out = [path.with_suffix(".png"), path.with_suffix(".pdf")]
-    for f in out:
-        sheet.fig.savefig(f, dpi=DPI)
-    plt.close(sheet.fig)
-    return out
+    return sheet, n_scale
 
 
 def _airfoil_detail(sheet, perf, wing, xy, width):
@@ -653,7 +670,7 @@ def _airfoil_detail(sheet, perf, wing, xy, width):
     a = origin + s * np.array([x_t * chord, lower])
     b = origin + s * np.array([x_t * chord, upper])
     sheet.arrow(a, b)
-    sheet.text(b + [0.04, 0.06], _fmt(t * chord, 4), va="bottom")
+    sheet.text(b + [0.04, 0.06], _fmt(t * chord, 1), va="bottom")
     bottom = origin[1] + s * coords[:, 1].min() - 0.15 - LINE
     twist = float(wing.xsecs[-1].twist) - float(xsec.twist)  # Built in, about the spar
     sheet.text((xy[0], bottom),
