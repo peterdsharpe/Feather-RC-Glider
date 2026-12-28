@@ -69,11 +69,109 @@ COLORS = dict(rib="#e8c98f", riblet="#d9b46a", web="#c9a26b", dbox="#f0dca8", le
               rib_cap="#555555", te_strip="#444444", film="#4a90d9", core="#c8e6c9", skin="#8fbc8f", template="#dddddd")
 CONSTRUCTION = drawing.WING_2026
 RIBBED, FOAM = ("A", "A'", "H"), ("H", "B'", "B")
-JUDGED = {  # The drawings' own judged numbers, for the notes sheet
+JUDGED = {  # The drawings' own judged choices that are not numbers in code, for the notes sheet
     "Section stations": "root (y = 0), mid-span and 95% of the half-span",
-    "Foam block margins": "10 mm on the span and the chord, 5 mm above and below the section (judged)",
 }
+POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spinner and the propeller's hub; layout)
 FOAM_MARGIN = (10.0, 10.0, 5.0)  # Span, chord, height margins of a foam block [mm] (judged)
+
+
+##### Judged numbers in the code
+
+# The modules whose judged numbers the notes list (`judged_constants`), and the constructions that use each (None:
+# every one). feather.cad.molds is not in the package.
+JUDGED_MODULES = dict(constructions=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom",
+                                                                     "assembly", "pod", "tail", "package")},
+                      **{"cad.cores": FOAM, "cad.hotwire": FOAM, "drawings": None, "drawings.standin": None})
+JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
+    ("constructions", "Settings.riblet_depth"): ("A", "A'"), ("constructions", "Settings.le_strip_area"): ("A", "A'"),
+    ("constructions", "Settings.rib_tab_height"): RIBBED,
+    ("cad.builtup", "TAB_GAP"): ("H",), ("cad.builtup", "TAB_X_NOSE"): ("A", "A'"), ("cad.builtup", "TAB_"): RIBBED,
+    ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
+    ("cad.jig", "CRADLE_"): FOAM, ("cad.jig", "RAIL_"): RIBBED, ("cad.jig", "REST_"): RIBBED, ("cad.jig", "LIP"): RIBBED,
+    ("cad.jig", "GAUGE_"): RIBBED, ("cad.jig", "FIT"): RIBBED, ("cad.jig", "_TAB_LENGTH"): RIBBED,
+    ("drawings", "FOAM_MARGIN"): FOAM, ("drawings", "STATION_TOL"): RIBBED,
+}
+
+
+def _source_judged(path) -> list[tuple[str, str, str]]:
+    """(name, value, comment) of each assignment of a number in a module's source (one line, with a numeric literal)
+    whose own comment, the comment lines just above it, or the '###' heading of its block (with '(judged') says
+    "judged". Names in a class or function are dotted."""
+    import ast
+    import io
+    import tokenize
+
+    src = Path(path).read_text()
+    lines = src.splitlines()
+    comments = {}
+    for tok in tokenize.generate_tokens(io.StringIO(src).readline):
+        if tok.type == tokenize.COMMENT:
+            comments[tok.start[0]] = tok.string.lstrip("#").strip()
+
+    def above(n):
+        """The comment lines just above line n, and the '###' heading of its block (no blank line between)."""
+        own, k = [], n - 1
+        while k >= 1 and lines[k - 1].strip().startswith("#"):
+            own.insert(0, comments.get(k, ""))
+            k -= 1
+        head = None
+        for j in range(n - 1, 0, -1):
+            s = lines[j - 1].strip()
+            if not s:
+                break
+            if s.startswith("###"):
+                head = comments.get(j, "")
+                break
+        return own, head
+
+    out = []
+
+    def visit(node, prefix):
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, (ast.FunctionDef, ast.ClassDef)):
+                visit(child, prefix + child.name + ".")
+                continue
+            target = (child.targets[0] if isinstance(child, ast.Assign) and len(child.targets) == 1 else
+                      child.target if isinstance(child, ast.AnnAssign) and child.value is not None else None)
+            if not isinstance(target, ast.Name):
+                if not isinstance(child, (ast.Assign, ast.AnnAssign)):
+                    visit(child, prefix)
+                continue
+            numeric = any(isinstance(c, ast.Constant) and type(c.value) in (int, float) for c in ast.walk(child.value))
+            if child.value.lineno != child.value.end_lineno or not numeric:
+                continue
+            mine = comments.get(child.lineno, "")
+            own, head = above(child.lineno)
+            own = " ".join(own)
+            judged = "judged" in mine.lower() or "judged" in own.lower() or (head is not None and "(judged" in head.lower())
+            if judged:
+                note = mine if "judged" in mine.lower() else "; ".join(s for s in (mine, own if "judged" in own.lower()
+                                                                                    else head) if s)
+                out.append((prefix + target.id, ast.get_source_segment(src, child.value), note))
+
+    visit(ast.parse(src), "")
+    return out
+
+
+def judged_constants(kind: str, standin_parts: bool = False) -> list[tuple[str, str, str, str]]:
+    """(module, name, value as in the source, comment) of every judged number of the code that construction `kind`
+    uses: `_source_judged` over JUDGED_MODULES, less what JUDGED_USE gives to other constructions."""
+    root = Path(__file__).resolve().parents[1]
+    out = []
+    for mod, kinds in JUDGED_MODULES.items():
+        if (kinds is not None and kind not in kinds) or (mod == "drawings.standin" and not standin_parts):
+            continue
+        rel = mod.replace(".", "/")
+        path = root / (rel + "/__init__.py" if (root / rel).is_dir() else rel + ".py")
+        if not path.exists():
+            continue
+        for name, value, note in _source_judged(path):
+            rules = [(len(n), ks) for (m, n), ks in JUDGED_USE.items() if m == mod and name.startswith(n)]
+            if rules and kind not in max(rules, key=lambda r: r[0])[1]:  # The longest matching name or prefix rules
+                continue
+            out.append((mod, name, value, note))
+    return out
 
 
 ##### Sources of the parts
@@ -331,6 +429,53 @@ def rib_rows(params, parts) -> list[dict]:
     return rows
 
 
+def _mid_plane_y(part: FlatPart) -> float:
+    """y [mm] of a flat part's mid-plane: its placement's back face (w = 0) moved half its thickness along w."""
+    P = np.asarray(part.placement, float)
+    return float(P[1, 3] + np.cross(P[:3, 0], P[:3, 1])[1] * part.thickness / 2)
+
+
+def riblet_rows(parts) -> list[dict]:
+    """Each riblet (FlatPart of group 'riblet'), root to tip: name, y of its mid-plane, its x from and to (wing half
+    frame), length along x and greatest height [mm], and the part."""
+    rows = []
+    for p in _of(parts, "riblet", kind=FlatPart):
+        if p.placement is None:
+            continue
+        xz = rib_xz(p, p.outline)
+        rows.append(dict(name=p.name, y=_mid_plane_y(p), x0=float(xz[:, 0].min()), x1=float(xz[:, 0].max()),
+                         height=float(np.ptp(xz[:, 1])), part=p))
+    return sorted(rows, key=lambda r: r["y"])
+
+
+def _table_sheets(pages, page, y_top, note, header, rows, cont_title):
+    """`rows` in as many columns as fit the page's width from `y_top` down, then on more sheets titled `cont_title`:
+    each sheet's tables under `note`. Returns the last page and the y [in] under its tables."""
+    w = _table_width(header, rows) + 0.3
+    ncol = max(1, int(page.width // w))
+    note = textwrap.wrap(note, int(page.width / CHAR * FONT / (FONT - 0.5)))
+    head = (len(note) + 0.5) * LINE
+    per = max(1, int((y_top - head - page.bottom - LINE) / LINE))
+    if len(rows) <= per * ncol:  # One sheet: balance the columns
+        per = -(-len(rows) // ncol)
+    else:  # The first sheet's columns as deep as fit; the next sheets' deeper
+        first = rows[:per * ncol]
+        per_next = max(1, int((page.top - 0.5 - head - page.bottom - LINE) / LINE))
+        chunks = _paginate(first, per) + _paginate(rows[per * ncol:], per_next)
+    chunks = _paginate(rows, per) if len(rows) <= per * ncol else chunks
+    bottom = y_top
+    for k in range(0, len(chunks), ncol):
+        if k:
+            page = Page(cont_title, LETTER, "none")
+            page.heading(cont_title)
+            pages.append(page)
+            y_top = page.top - 0.5
+        page.text((EDGE, y_top), "\n".join(note), size=FONT - 0.5)
+        for c, chunk in enumerate(chunks[k:k + ncol]):
+            bottom = min(bottom, _table(page, (EDGE + c * w, y_top - head), header, chunk))
+    return page, bottom
+
+
 def _stock_ends(p: StockPart):
     y = np.asarray(p.path)[:, 1]
     return float(y.min()), float(y.max())
@@ -366,7 +511,16 @@ def _model_item(group, kind):
 
 ##### Sheets
 
+def model_total(params, parts) -> float:
+    """The mass model's all-up mass [kg], as the mass sheet gives it: `mass_totals`' (lane fix-data) where it exists."""
+    totals = globals().get("mass_totals")
+    if totals is not None:
+        return totals(params, parts)["model_g"] * 1e-3
+    return float(d.make_design(params).mass_props_TOGW.mass)
+
+
 def sheet_general(params, perf, ctx):
+    perf = dict(perf, mass=model_total(params, ctx["parts"]))  # The mass sheet's total
     sheet, n = drawing.general_arrangement(params, perf, subtitle=ctx["meta"]["design"], mass_table=False)
     page = Page("General arrangement", PORTRAIT, f"1:{n:g}", sheet=sheet)
     page.block_left = True
@@ -420,6 +574,11 @@ def sheet_plan(params, perf, ctx):
             last = q[0]
     if ribs:
         page.text(P(x_lo, 0) + [-0.15, 0.05], "rib", ha="right", va="bottom", size=FONT - 1.5)
+    # Riblets: each a short line at its plane, over its chordwise extent
+    riblets = riblet_rows(parts)
+    for r in riblets:
+        page.line(P(np.array([r["x0"], r["x1"]]), np.array([r["y"], r["y"]])), color=COLORS["riblet"], lw=OUTLINE,
+                  zorder=5)
     # Panel breaks
     breaks = geo.wing_breaks(params) * b2
     y_dim = P(x_hi, 0)[1] - 0.35
@@ -455,6 +614,9 @@ def sheet_plan(params, perf, ctx):
             page.ax.plot(*q, marker="x" if group == "web" else "+", ms=4, color="k", mew=THIN * 1.5, zorder=6)
         if joints:
             legend.append(f"{'x' if group == 'web' else '+'} {name}s at y " + ", ".join(f"{j:.1f}" for j in joints))
+    if riblets:
+        legend.append(f"- (light brown, ahead of the spar) riblets: {len(riblets)} a half, under the top D-box; "
+                      "each one's y and extent in the riblet table")
     legend = [ln for item in legend for ln in textwrap.wrap(item, int(page.width / CHAR), subsequent_indent="    ")]
     page.text((EDGE, y_dim - 0.45), "\n".join(legend))
     # Dimensions: half-span, root and tip chords, the tip's LE offset, the spar at the root
@@ -466,30 +628,30 @@ def sheet_plan(params, perf, ctx):
         page.line([P(le[0], 0), P(le[0], b2) + [0.65, 0]], color=DIM, lw=THIN, ls=(0, (2, 2)))
     # Rib table, as many columns as fit, then more sheets
     pages = [page]
-    if not ribs:
-        return pages
-    header = ["rib", "y", "chord", "twist", "x LE", "tab x", "tab h"]
-    rows = [[r["n"], f"{r['y']:.1f}", f"{r['chord']:.1f}", f"{r['twist']:+.2f}", f"{r['x_le']:.1f}",
-             "/".join(f"{x - r['x_le']:.0f}" for x, _ in r["tabs"]), "/".join(f"{h:.1f}" for h in r["tab_heights"])]
-            for r in ribs]
     y_top = y_dim - 0.6 - LINE * len(legend)
-    note = (f"Rib table [mm, deg]: y of the rib's plane; twist nose-up about the spar; tab x from the rib's LE; tab h "
-            f"from the rib's lower edge to the board (z = {ribs[0]['board_z']:.2f}).")
-    w = _table_width(header, rows) + 0.3
-    ncol = max(1, int(page.width // w))
-    per = max(1, int((y_top - page.bottom - 2 * LINE) / LINE))
-    if len(rows) <= per * ncol:  # One sheet: balance the columns
-        per = -(-len(rows) // ncol)
-    chunks = _paginate(rows, per)
-    for k in range(0, len(chunks), ncol):
-        if k:
-            page = Page("Wing half plan: rib table (continued)", LETTER, "none")
-            page.heading("Rib table (continued)")
+    if ribs:
+        header = ["rib", "y", "chord", "twist", "x LE", "tab x", "tab h"]
+        rows = [[r["n"], f"{r['y']:.1f}", f"{r['chord']:.1f}", f"{r['twist']:+.2f}", f"{r['x_le']:.1f}",
+                 "/".join(f"{x - r['x_le']:.0f}" for x, _ in r["tabs"]), "/".join(f"{h:.1f}" for h in r["tab_heights"])]
+                for r in ribs]
+        note = (f"Rib table [mm, deg]: y of the rib's plane; twist nose-up about the spar; tab x from the rib's LE; tab h "
+                f"from the rib's lower edge to the board (z = {ribs[0]['board_z']:.2f}).")
+        page, bottom = _table_sheets(pages, page, y_top, note, header, rows, "Wing half plan: rib table (continued)")
+        y_top = bottom - 0.3
+    if riblets:
+        sv = con.settings_of(params)
+        header = ["riblet", "y", "x from", "x to", "length", "height"]
+        rows = [[r["name"].replace("riblet_", ""), f"{r['y']:.1f}", f"{r['x0']:.1f}", f"{r['x1']:.1f}",
+                 f"{r['x1'] - r['x0']:.1f}", f"{r['height']:.2f}"] for r in riblets]
+        note = (f"Riblet table [mm]: y of the riblet's mid-plane; x from and to in the half's frame (from the root LE), "
+                f"from the LE strip to the spar caps; {sv.rib_sheet * MM:.3g} balsa, grain along x, "
+                f"{sv.riblet_depth * MM:.3g} deep below the D-box (height: the greatest, at the nose). x{bom.copies(riblets[0]['part'])} each (L and R).")
+        if y_top - page.bottom < 6 * LINE:  # No room left on this sheet
+            page = Page("Wing half plan: riblet table", LETTER, "none")
+            page.heading("Riblet table")
             pages.append(page)
             y_top = page.top - 0.5
-        page.text((EDGE, y_top), note, size=FONT - 0.5)
-        for c, chunk in enumerate(chunks[k:k + ncol]):
-            _table(page, (EDGE + c * w, y_top - 1.5 * LINE), header, chunk)
+        _table_sheets(pages, page, y_top, note, header, rows, "Wing half plan: riblet table (continued)")
     return pages
 
 
@@ -507,12 +669,19 @@ def sheet_ribs(params, perf, ctx):
     sv = con.settings_of(params)
     x_cursor, y_cursor, row_h = None, None, 0
     s = 1 / IN
+    sub = (f"{sv.rib_sheet * MM:.3g} mm ({sv.rib_sheet / 0.0254 * 64:.0f}/64 in) balsa, grain along the chord (arrow). "
+           "Each rib as it stands on the building board (dashed): its tabs' feet on the board.")
+    builtup = _lane("builtup")
+    if sv.construction in ("A", "A'") and builtup is not None and hasattr(builtup, "station"):
+        # The nose's front: the LE strip's aft face (its seat), from the airfoil's LE along the chord
+        seat = [float(builtup.station(params, r["y"]).le_square()[1]) for r in ribs]
+        sub += (f"\nEach rib's nose starts {min(seat):.2f}" + (f" to {max(seat):.2f}" if max(seat) - min(seat) > 0.005 else "")
+                + f" mm aft of the airfoil's leading edge, along its chord: the seat of the {sv.le_strip_area ** 0.5 * MM:.2f} mm "
+                f"square LE strip inside the {sv.dbox_sheet * MM:.3g} mm D-box (feather.cad.builtup).")
 
     def new_page():
         pg = Page("Ribs, full size", size, "1:1")
-        pg.heading("Ribs at 1:1 (check: the scale bar is 50 mm)",
-                   f"{sv.rib_sheet * MM:.3g} mm ({sv.rib_sheet / 0.0254 * 64:.0f}/64 in) balsa, grain along the chord (arrow). "
-                   "Each rib as it stands on the building board (dashed): its tabs' feet on the board.")
+        pg.heading("Ribs at 1:1 (check: the scale bar is 50 mm)", sub)
         bar = np.array([pg.size[0] - EDGE - 50 * s, pg.top - 0.15])
         pg.line([bar, bar + [50 * s, 0]], lw=OUTLINE * 1.5)
         for t in (0, 50 * s):
@@ -560,8 +729,9 @@ def sheet_ribs(params, perf, ctx):
     return pages
 
 
-def _layer_thickness(params, group, y):
-    """The model's thickness (or size) of a layer at span y [mm], as text."""
+def _layer_thickness(params, group, y, parts=()):
+    """The model's thickness (or size) of a layer at span y [mm], as text; of a group the model does not size, its
+    flat parts' material and thickness (`parts`)."""
     sv = con.settings_of(params)
     m = standin._model(params, y)
     f = standin._scalar
@@ -582,11 +752,14 @@ def _layer_thickness(params, group, y):
         return f"balsa {sv.le_strip_area ** 0.5 * MM:.2f} sq, sanded round"
     if group == "rib":
         return f"{sv.rib_sheet * MM:.3g} balsa"
+    if group == "riblet":
+        return f"{sv.rib_sheet * MM:.3g} balsa (rib sheet), {sv.riblet_depth * MM:.3g} deep below the D-box"
     if group == "rib_cap":
         return f"carbon {hw.rib_cap_width * MM:.2g} x {params['rib_cap_thickness'] * MM:.2g}"
     if group == "core":
         return f"{sv.foam} foam, {hw.foam_cores[sv.foam]['density']:.0f} kg/m^3"
-    return ""
+    flat = sorted({(p.material, round(p.thickness, 3)) for p in _of(parts, group, kind=FlatPart)})
+    return "; ".join(f"{m} {t:.3g} (the CAD part's)" for m, t in flat)
 
 
 def _draw_layers(page, layers, Q, window=None):
@@ -670,7 +843,7 @@ def sheet_sections(params, perf, ctx):
             if name == "spar":
                 zt, zl = np.interp(xs, outer[0], outer[1]), np.interp(xs, outer[0], outer[2])
                 page.dimension(Qk([a, zl]), Qk([a, zt]), 0.15, f"{zt - zl:.2f}")
-        rows = [[g, _layer_thickness(params, g, y)] for g in groups_seen]
+        rows = [[g, _layer_thickness(params, g, y, ctx["parts"])] for g in groups_seen]
         _table(page, (EDGE, lowest - 0.4), ["layer", "the model's size [mm] at this station"], rows)
         pages.append(page)
     return pages
@@ -843,8 +1016,14 @@ def sheet_vtail(params, perf, ctx):
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -0.35, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
-                   -(s * (y_moving - y_tab) + 0.3), f"{np.interp(y_moving, ys, chord):.1f}")
+                   -(s * (y_moving - y_tab) + 0.3), f"{np.interp(y_moving, ys, chord):.1f} at Y {y_moving:.1f}")
     page.dimension(P(x_le[-1], ys[-1]), P(x_le[-1] + chord[-1], ys[-1]), -0.2, f"{chord[-1]:.1f}")
+    # The outline's breakpoints (the planform's stations): their Y above the LE, X in the table
+    for yy, xl in zip(ys[1:], x_le[1:]):
+        a = P(xl, yy)
+        page.line([a + [0, 0.03], a + [0, 0.2]], color=DIM, lw=THIN)
+        page.text(a + [0, 0.23], f"{yy:.1f}", rotation=90, ha="center", va="bottom", size=FONT - 1.5)
+    page.text(P(x_le[0], ys[1]) + [-0.05, 0.23], "breakpoints, Y:", ha="right", va="bottom", size=FONT - 1.5)
     page.dimension(P(np.interp(y_tab, ys, x_le), y_tab), P(h, y_tab), -0.15, f"{h - np.interp(y_tab, ys, x_le):.1f}")
     for k, (yy, name) in enumerate(((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root"))):
         page.line([P(pts[:, 0].min() - 4, yy), P(xmax + 4, yy)], color=DIM, lw=THIN, ls=(0, (2, 2)))
@@ -858,10 +1037,19 @@ def sheet_vtail(params, perf, ctx):
             ["adapter x front / back (airplane)", f"{a['x_front']:.1f} / {a['x_back']:.1f}"],
             ["dihedral / incidence", f"{params['vtail_dihedral']:.2f} / {params['vtail_incidence']:+.2f} deg"]]
     _table(page, (EDGE, page.bottom + LINE * (len(rows) + 1)), ["V-tail", "mm"], rows)
+    brk = [[f"{yy:.1f}", f"{xl:.1f}", f"{xl + c:.1f}", f"{c:.1f}", f"{h - xl:.1f}", f"{xl + c - h:.1f}"]
+           for yy, xl, c in zip(ys, x_le, chord)]
+    x_brk = EDGE + _table_width(["V-tail", "mm"], rows) + 0.6
+    _table(page, (x_brk, page.bottom + LINE * (len(brk) + 3)), ["Y", "X LE", "X TE", "chord", "LE-hinge", "hinge-TE"],
+           brk, title="Outline's breakpoints [mm] (tail.planform; ruled between them)")
+    page.text((x_brk, page.bottom + LINE * 1.2), f"Y 0 is the boom's axis: the chord there, {chord[0]:.1f}, is the "
+              "general arrangement's root chord;\nthe panel itself starts at the tab root.", size=FONT - 0.5)
     return [page]
 
 
 def sheet_pod(params, perf, ctx):
+    from scipy.spatial import ConvexHull
+
     pod = _lane("pod")
     if pod is None or not hasattr(pod, "avionics_layout"):
         return []
@@ -871,19 +1059,44 @@ def sheet_pod(params, perf, ctx):
     x_nose = params["x_nose"] * MM
     root = wing.section(params, 0.0)
     x_end = root[0][-1] + 5
-    keep = outline[:, 0] <= x_end
+    x_lo = x_nose - POD_REACH
+    # The printed and bought parts of the fuselage lane in the pod's range (no tooling: the tooling sheets draw it):
+    # their silhouettes (hulls), with callouts in a column at the right
+    solids = []
+    for p in ctx["parts"]:
+        if not (isinstance(p, SolidPart) and p.frame == "airplane" and p.shape is not None and _flies(p)):
+            continue
+        shape = p.shape.val() if hasattr(p.shape, "val") else p.shape
+        bb = shape.BoundingBox()
+        if bb.xmax < x_lo or bb.xmin > x_end:
+            continue
+        verts = np.array([[v.x, v.z] for v in shape.tessellate(0.5)[0]])
+        solids.append((verts[ConvexHull(verts).vertices],
+                       f"{p.name} ({p.material}{', printed' if p.printed else ''}): {bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f}"))
     page = Page("Pod, full size", TABLOID, "1:1")
     s = 1 / IN
     page.heading("Pod at 1:1, side view (airplane frame: x aft from the wing root LE, z up)",
                  "The battery slides in its slot to set the CG: its travel and the CG's range dashed.")
-    zs = outline[keep][:, 2]
+    zs = outline[outline[:, 0] <= x_end][:, 2]
     m = dsn.mass_props_TOGW
     x_cg, z_cg = m.x_cg * MM, m.z_cg * MM
     o = np.array([EDGE + 0.8 - s * x_nose, page.top - 1.0 - s * max(zs.max(), z_cg + 10)])
     Q = lambda p: o + s * np.asarray(p)  # noqa: E731
+    # The view stops short of the callouts (broken there if the root chord runs on)
+    x_text = page.size[0] - EDGE - max([len(t) for _, t in solids], default=0) * CHAR - 0.1
+    x_cut = min(x_end, (x_text - 0.3 - o[0]) / s)
+    window = mpatches.Rectangle(Q([x_lo, -1e3]), s * (x_cut - x_lo), s * 2e3, transform=page.ax.transData)
+    keep = outline[:, 0] <= x_end
     page.polygon(Q(outline[keep][:, [0, 2]]), lw=THIN * 1.5, fill="#f2f2f2", zorder=2)
+    page.ax.patches[-1].set_clip_path(window)
     page.polygon(Q(np.concatenate([np.stack([root[0], root[2]], 1), np.stack([root[0], root[1]], 1)[::-1]])),
                  lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
+    page.ax.patches[-1].set_clip_path(window)
+    if x_cut < x_end:
+        zr = (root[2].min() - 3, root[1].max() + 3)
+        page.line(Q([[x_cut, zr[0]], [x_cut, zr[1]]]), lw=THIN, ls=(0, (6, 2)), zorder=6)
+        page.text(Q([x_cut, zr[0]]) + [-0.03, -0.05], f"view broken: the root chord runs on to x {root[0][-1]:.1f}",
+                  ha="right", va="top", size=FONT - 1.5)
     lay = pod.avionics_layout(params)
     for name, (a, b, c, e) in lay.items():
         page.polygon(Q([[a, c], [b, c], [b, e], [a, e]]), lw=THIN, fill="#d0d0ff" if name == "battery" else "#ffd0d0", zorder=4)
@@ -893,24 +1106,16 @@ def sheet_pod(params, perf, ctx):
     for sh in (-slide, slide):
         page.polygon(Q([[a + sh, c], [b + sh, c], [b + sh, e], [a + sh, e]]), lw=THIN, fill="none", zorder=5)
         page.ax.patches[-1].set_linestyle((0, (3, 2)))
-    # The printed and bought parts of the fuselage lane in the pod's range: their silhouettes (hulls), with callouts
-    from scipy.spatial import ConvexHull
-
-    ty = page.top - 0.6
-    for p in ctx["parts"]:
-        if not (isinstance(p, SolidPart) and p.frame == "airplane" and p.shape is not None):
-            continue
-        shape = p.shape.val() if hasattr(p.shape, "val") else p.shape
-        bb = shape.BoundingBox()
-        if bb.xmax < x_nose - 30 or bb.xmin > x_end:
-            continue
-        verts = np.array([[v.x, v.z] for v in shape.tessellate(0.5)[0]])
-        hull = verts[ConvexHull(verts).vertices]
+    shown = []
+    for hull, label in solids:
         page.polygon(Q(hull), lw=THIN, fill="none", zorder=5)
         page.ax.patches[-1].set_linestyle((0, (4, 1)))
-        page.leader(Q(hull[np.argmax(hull[:, 1])]), (min(Q([x_end + 10, 0])[0], page.size[0] - EDGE - 3.6), ty),
-                    f"{p.name} ({p.material}{', printed' if p.printed else ''}): {bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f}")
-        ty -= 2 * LINE
+        page.ax.patches[-1].set_clip_path(window)
+        inside = hull[(hull[:, 0] >= x_lo) & (hull[:, 0] <= x_cut)]
+        anchor = inside[np.argmax(inside[:, 1])] if len(inside) else np.array([np.clip(hull[0, 0], x_lo, x_cut), hull[:, 1].max()])
+        shown.append((Q(anchor), label))
+    if shown:  # Each leader to the slot that makes the leaders' total length least: no two cross
+        _callouts(page, shown, x_text, page.top - 0.6)
     zm = geo.motor_z * MM
     page.polygon(Q([[x_nose - hw.motor_length * MM, zm - hw.motor_diameter * MM / 2], [x_nose, zm - hw.motor_diameter * MM / 2],
                     [x_nose, zm + hw.motor_diameter * MM / 2], [x_nose - hw.motor_length * MM, zm + hw.motor_diameter * MM / 2]]),
@@ -925,14 +1130,34 @@ def sheet_pod(params, perf, ctx):
     page.dimension(Q([0, z_low]), Q([x_cg, z_low]), -0.15, f"CG {x_cg:.1f}", text_side=1)
     page.dimension(Q([a - slide, z_low]), Q([b + slide, z_low]), -0.5, f"slot {b - a + 2 * slide:.1f} (cell {b - a:.1f} +/- {slide:.0f})", text_side=1)
     page.dimension(Q([x_cg - dx, z_cg + 6]), Q([x_cg + dx, z_cg + 6]), 0.15, f"CG range {2 * dx:.1f}")
+    # The shell: its cross-sections (geometry.pod_xsecs) at their stations, its length and its greatest height
+    xs_ = [(float(q.xyz_c[0]) * MM, float(q.xyz_c[2]) * MM, float(q.width) * MM, float(q.height) * MM, float(q.shape))
+           for q in geo.pod_xsecs(params)]
+    big = max(range(len(xs_)), key=lambda k: (round(xs_[k][3], 3), k))  # The tallest, the aftmost of equals
+    for k, (xq, zq, wq, hq, _) in enumerate(xs_):
+        if k != big:  # That one's height is dimensioned
+            page.line(Q([[xq, zq - hq / 2], [xq, zq + hq / 2]]), color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)), zorder=6)
+        page.text(Q([xq, zq + hq / 2]) + [0, 0.04], f"S{k + 1}", ha="center", va="bottom", size=FONT - 1.5)
+    page.dimension(Q([xs_[0][0], z_low]), Q([xs_[-1][0], z_low]), -0.8, f"shell S1-S{len(xs_)} {xs_[-1][0] - xs_[0][0]:.1f}",
+                   text_side=1)
+    xq, zq, wq, hq, _ = xs_[big]
+    page.dimension(Q([xq, zq - hq / 2]), Q([xq, zq + hq / 2]), -0.15, f"{hq:.1f}", text_side=1)
     pz = geo.pod_size(params)
-    rows = [["pod length from x_nose / width / height", f"{float(pz['length']) * MM:.1f} / {float(pz['width']) * MM:.1f} / {float(pz['height']) * MM:.1f}"],
+    rows = [["pod (inside the shell) length from x_nose / width / height",
+             f"{float(pz['length']) * MM:.1f} / {float(pz['width']) * MM:.1f} / {float(pz['height']) * MM:.1f}"],
+            ["shell: length / greatest width / greatest height", f"{xs_[-1][0] - xs_[0][0]:.1f} / "
+             f"{max(q[2] for q in xs_):.1f} / {max(q[3] for q in xs_):.1f}"],
             ["battery", f"{hw.battery(params)['capacity'] / 3.6:.0f} mAh 1S, {' x '.join(f'{float(v) * MM:.1f}' for v in hw.battery(params)['size'])}"],
             ["brick (RX, ESC, servos)", " x ".join(f"{v * MM:.2f}" for v in hw.brick_size)],
             ["CG x, z (battery mid-travel)", f"{x_cg:.1f}, {z_cg:.1f}"],
             ["CG range by the battery's travel", f"{x_cg - dx:.1f} .. {x_cg + dx:.1f}"],
             ["neutral point x; static margin", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"]]
     _table(page, (EDGE, page.bottom + LINE * (len(rows) + 1)), ["pod", "mm"], rows)
+    srows = [[f"S{k + 1}", f"{xq:.1f}", f"{xq - xs_[0][0]:.1f}", f"{zq:.1f}", f"{wq:.1f}", f"{hq:.1f}", f"{e:g}"]
+             for k, (xq, zq, wq, hq, e) in enumerate(xs_)]
+    _table(page, (EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * (len(srows) + 2)),
+           ["section", "x", "from S1", "z center", "width", "height", "shape"], srows,
+           title="Shell's cross-sections [mm] (geometry.pod_xsecs; shape: superellipse exponent, 2 round); lofted between")
     return [page]
 
 
@@ -966,12 +1191,15 @@ def sheet_tooling(params, perf, ctx):
                          fill="k", lw=THIN, zorder=5)
     page.dimension(P(le.min(), 0), P(le.min(), b2), 0.3, f"{b2:.1f}")
     page.text(P(te.max(), 0) + [0, -0.2], "black: jig tabs' feet on the board; gray: ribs; dash-dot: spar", size=FONT - 1)
-    rows = [[_fit(r["parts"], 40), r["group"], r["kind"], r["material"], r["size_mm"], r["quantity"]] for r in bom.bom_rows(jig)]
     header = ["parts", "group", "kind", "material", "size", "qty"]
+    rows = [[r["parts"], r["group"], r["kind"], r["material"], r["size_mm"], r["quantity"]] for r in bom.bom_rows(jig)]
+    if rows:  # Names in full where the page has room for them
+        room = int((page.width - _table_width(header[1:], [r[1:] for r in rows])) / CHAR) - 2
+        rows = [[_fit(r[0], room)] + r[1:] for r in rows]
     pages = [page]
     if not rows:
         page.text((EDGE, P(te.max(), 0)[1] - 0.5), "Jig parts: none in this parts list (lane cad-tooling: feather.cad.jig).")
-        return pages
+        return pages + _sheet_joining(params, parts)
     y_top = P(te.max(), 0)[1] - 0.5
     first = max(1, int((y_top - page.bottom) / LINE) - 3)
     per = int((page.top - 0.6 - page.bottom) / LINE) - 3
@@ -983,7 +1211,53 @@ def sheet_tooling(params, perf, ctx):
             pages.append(page)
             y_top = page.top - 0.6
         _table(page, (EDGE, y_top), header, chunk, title="Jig parts (STL in printed/; identical parts merged)" if not k else None)
-    return pages
+    return pages + _sheet_joining(params, parts)
+
+
+def _sheet_joining(params, parts) -> list:
+    """The tooling in the airplane's frame (the joining V-blocks and tip stands): a front view (y right, z up) of
+    each solid's silhouette, at a scale that fits, with its box's width and height and a callout."""
+    from scipy.spatial import ConvexHull
+
+    solids = [p for p in parts if isinstance(p, SolidPart) and p.frame == "airplane" and not _flies(p) and p.shape is not None]
+    if not solids:
+        return []
+    views = []
+    for p in solids:
+        shape = p.shape.val() if hasattr(p.shape, "val") else p.shape
+        verts = np.array([[v.y, v.z] for v in shape.tessellate(0.5)[0]])
+        views.append((p, shape.BoundingBox(), verts[ConvexHull(verts).vertices]))
+    pts = np.concatenate([h for _, _, h in views])
+    page = Page("Tooling: joining the halves", LETTER, "")
+    room = (page.width - 4.2, page.top - 0.9 - page.bottom - 1.0)
+    n, s = _choose(np.ptp(pts, axis=0), room)
+    page.scale = f"1:{n:g}"
+    page.heading(f"Tooling: joining the halves, front view (airplane frame: y right, z up), 1:{n:g}",
+                 f"The halves' datum planes lie on the V-blocks' top faces, at the dihedral ({params['wing_dihedral']:.2f} "
+                 "deg each side), meeting in the plane of symmetry; the tip stands carry them farther out.")
+    o = np.array([EDGE + 0.4 - s * pts[:, 0].min(), page.top - 0.9 - s * pts[:, 1].max()])
+    Q = lambda q: o + s * np.asarray(q)  # noqa: E731
+    shown = []
+    for k, (p, bb, hull) in enumerate(views):
+        page.polygon(Q(hull), lw=THIN * (1.5 if k == 0 else 1), fill="#eeeeee" if k == 0 else "none", zorder=3 + k)
+        shown.append((Q(hull[np.argmax(hull[:, 1] + 1e-3 * hull[:, 0])]),
+                      f"{p.name} ({p.material}, printed): {bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f} (x y z)"))
+    lo, hi = pts.min(0), pts.max(0)
+    page.dimension(Q([lo[0], lo[1]]), Q([hi[0], lo[1]]), -0.2, f"{hi[0] - lo[0]:.1f}", text_side=1)
+    page.dimension(Q([hi[0], lo[1]]), Q([hi[0], hi[1]]), -0.2, f"{hi[1] - lo[1]:.1f}", text_side=1)
+    _callouts(page, shown, Q([hi[0], 0])[0] + 0.8, page.top - 0.9)
+    return [page]
+
+
+def _callouts(page, shown, x_text, y_top):
+    """Callouts [(point, label)] in a column at x_text from y_top down, each leader matched to a slot so that their
+    total length is least: then no two cross (uncrossing two would shorten them)."""
+    from scipy.optimize import linear_sum_assignment
+
+    slots = [np.array([x_text, y_top - 2 * LINE * k]) for k in range(len(shown))]
+    cost = np.array([[np.linalg.norm(a - b + [0, LINE / 2]) for b in slots] for a, _ in shown])  # To the leader's end
+    for i, j in zip(*linear_sum_assignment(cost)):
+        page.leader(shown[i][0], slots[j], shown[i][1])
 
 
 def sheet_bom(params, perf, ctx):
@@ -1110,7 +1384,7 @@ def sheet_mass(params, perf, ctx):
     model = d.make_design(params).mass_props_TOGW
     bottom = _table(page, (EDGE, page.top - 0.65), ["item", "CAD g", "model g", "CAD/model - 1"], [r[:4] for r in rows])
     over = [r for r in rows if _over(r)]
-    lines = [f"Totals: CAD parts {cad_total:.2f} g; model all-up {model.mass * 1e3:.2f} g "
+    lines = [f"Totals: CAD parts {cad_total:.2f} g; model all-up {model_total(params, ctx['parts']) * 1e3:.2f} g "
              f"(glue {(_model_masses(params).get('glue', 0)) * 1e3:.2f} g and ballast in the model only).",
              f"CG (model): x {model.x_cg * MM:.1f}, z {model.z_cg * MM:.1f} mm; neutral point x {perf['x_np'] * MM:.1f} mm; "
              f"static margin {perf['static_margin']:.1%} MAC."]
@@ -1149,6 +1423,20 @@ def _lane_mass_notes(params) -> list:
     return out
 
 
+def _allowances(params) -> list:
+    """The mass model's allowances that no CAD part has, with their values (feather.mass, feather.hardware)."""
+    kind = params["wing_construction"]
+    model = _model_masses(params)
+    wing_g = sum(v for k, v in model.items() if k.startswith("wing_")) * 1e3
+    out = [f"Mass model (feather.mass): glue, the expected growth, {model['glue'] * 1e3:.2f} g = the wing's "
+           f"{wing_g:.2f} g x {hw.wing_glue_fraction[kind]:.0%} (hardware.wing_glue_fraction) + the wing joint "
+           f"{hw.wing_joint_mass[kind] * 1e3:.2f} g (hardware.wing_joint_mass) + the pod's and tail's small parts "
+           f"{hw.airframe_extras_mass * 1e3:.2f} g (hardware.airframe_extras_mass); in no CAD part"]
+    out.append(f"Mass model: ballast {model.get('ballast', 0.0) * 1e3:.2f} g (a design variable); the model carries no "
+               "contingency margin beyond the glue")
+    return out
+
+
 def sheet_notes(params, perf, ctx):
     sv = con.settings_of(params)
     kind = sv.construction
@@ -1181,9 +1469,11 @@ def sheet_notes(params, perf, ctx):
     steps = seq.get(kind) or seq["A" if kind == "A'" else "B"]
     if kind == "A'":
         steps = steps + ["Cover the bottom aft of the spar too, glued to every rib"]
-    judged = [f"Settings (constructions.Settings, judged where marked there): rib tab height {sv.rib_tab_height * MM:.3g} mm, "
-              f"riblet depth {sv.riblet_depth * MM:.3g} mm, LE strip {sv.le_strip_area ** 0.5 * MM:.2f} mm sq"]
+    judged = ["Every number marked judged in the code that this construction uses: module.name = value as in the source "
+              "(the module's units; constructions' in m): its comment"]
     judged += [f"{k}: {v}" for k, v in JUDGED.items()]
+    judged += [f"{mod}.{name} = {value}: {note}" for mod, name, value, note in judged_constants(kind, ctx["standin"])]
+    judged += _allowances(params)
     if ctx["standin"]:
         judged.append(f"Stand-in parts (feather.drawings.standin; the CAD lanes' modules absent): tabs {standin.TAB_WIDTH:g} mm "
                       f"wide at {standin.TAB_X[0]:.0%} and {standin.TAB_X[1]:.0%} chord (H: 15% and 85% of the tail); no "
