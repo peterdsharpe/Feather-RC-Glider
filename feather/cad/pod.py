@@ -475,13 +475,14 @@ def propeller(params: dict) -> dict:
         return {"propeller": (shape, hw.propeller_mass + hw.propeller_band_mass)}
     r_spinner, r_tip = spinner_diameter / 2, folding_blade_diameter / 2
     x_spinner = x_prop - spinner_length / 2
+    blades = [blade(r_spinner - 2.0, r_tip, side) for side in (1, -1)]  # Their roots pinned in the yoke's slots
+    yoke = _tube((x_spinner, 0, z_motor), (x_spinner + spinner_length, 0, z_motor), r_spinner, motor_shaft_diameter / 2)
     return {
-        "spinner_yoke": (_tube((x_spinner, 0, z_motor), (x_spinner + spinner_length, 0, z_motor), r_spinner,
-                               motor_shaft_diameter / 2), spinner_mass),
+        "spinner_yoke": (yoke.cut(blades[0]).cut(blades[1]), spinner_mass),
         "propeller_hub": (_tube((x_spinner + spinner_length, 0, z_motor), (x_bell, 0, z_motor), prop_hub[0] / 2,
                                 motor_shaft_diameter / 2), prop_hub_mass),
-        "propeller_blade_1": (blade(r_spinner - 2.0, r_tip, 1), folding_blade_mass),
-        "propeller_blade_2": (blade(r_spinner - 2.0, r_tip, -1), folding_blade_mass),
+        "propeller_blade_1": (blades[0], folding_blade_mass),
+        "propeller_blade_2": (blades[1], folding_blade_mass),
     }
 
 

@@ -298,7 +298,7 @@ def spring_path(params: dict) -> onp.ndarray:
     _, y_horn = horn_station(params)
     h, (leg, run) = float(hinge_x(params)), spring_legs
     y0 = y_horn + horn_foot[1] / 2 + 3.0
-    z = -panel_thickness(params) / 2 - spring_wire / 2
+    z = -panel_thickness(params) / 2 - hinge_tape["thickness"] - spring_wire / 2  # Over the outer face's tape
     return onp.array([(h - leg, y0, z), (h, y0, z), (h, y0 + run, z), (h + leg, y0 + run, z)])
 
 
@@ -326,8 +326,13 @@ def parts(params: dict) -> list:
     _, _, y_moving = root_stations(params)
     h = float(hinge_x(params))
     tape = hinge_tape
-    tape_outline = [(h - tape["width"] / 2, y_moving), (h + tape["width"] / 2, y_moving),
-                    (h + tape["width"] / 2, ys[-1]), (h - tape["width"] / 2, ys[-1])]
+    def tape_outline(y0):
+        return [(h - tape["width"] / 2, y0), (h + tape["width"] / 2, y0), (h + tape["width"] / 2, ys[-1]),
+                (h - tape["width"] / 2, ys[-1])]
+
+    # The outer face's tape runs the whole hinge; the inner face's starts outboard of the horn's foot (judged)
+    _, y_horn = horn_station(params)
+    tape_roots = dict(outer=y_moving, inner=y_horn + horn_foot[1] / 2 + gap)
     out = []
     for side in (1, -1):
         name = "right" if side > 0 else "left"
@@ -347,7 +352,7 @@ def parts(params: dict) -> list:
             mirror, placement = _flat_placement(params, side, w)
             out.append(FlatPart(
                 name=f"vtail_hinge_tape_{name}_{face}", group="hinge", material="tape", thickness=tape["thickness"],
-                density=tape["density"], outline=_ccw(tape_outline, mirror), grain=None, mirrored_twin=False,
+                density=tape["density"], outline=_ccw(tape_outline(tape_roots[face]), mirror), grain=None, mirrored_twin=False,
                 frame="airplane", placement=placement, label=f"Hinge tape, {face} face (judged: clear tape)",
             ))
         m = panel_matrix(params, side)

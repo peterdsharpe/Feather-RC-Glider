@@ -496,9 +496,9 @@ def pod_xsecs(params: dict) -> list:
     where it closes onto the boom: the nose, the box around the brick and the cell, and a taper to the boom.
 
     The nose is a rounded box around the motor mount's plate (feather/cad/pod.py), which carries the motor and,
-    `motor_z - boom_z` below it, the socket on the boom's front end: from the motor's top down to the socket's
-    bottom (the boom, its fit clearance and a printed wall, `hardware.pod_slot_wall`), as wide as the wider of
-    the two, with the shell's wall outside. (Until 2026-12-28 it was the motor's round face alone, which left the
+    `motor_z - boom_z` below it, the socket on the boom's front end (the boom, its fit clearance and a printed
+    wall, `hardware.pod_slot_wall`): as tall as the two together and as wide as the wider, grown as the box is (below)
+    until both lie inside it, with the shell's wall outside. (Until 2026-12-28 it was the motor's round face alone, which left the
     boom's socket, the plate's lower lobe and its gusset outside the shell for the first ~11 mm.)
     """
     x_nose = params["x_nose"]
@@ -507,9 +507,17 @@ def pod_xsecs(params: dict) -> list:
     x_end = x_nose + pod["length"]
     shell = hw.pod_shell_thickness
     socket = boom_diameters(params, 0.0)[0] / 2 + pod_fit_clearance + hw.pod_slot_wall  # Its outer radius
-    nose_top = motor_z + hw.motor_diameter / 2 + shell
-    nose_bottom = boom_z - socket - shell
-    nose_width = np.softmax(hw.motor_diameter, 2 * socket, softness=1e-4) + 2 * shell
+    r_motor = hw.motor_diameter / 2
+    nose_top, nose_bottom = motor_z + r_motor, boom_z - socket  # Inside the shell
+    nose_z = (nose_top + nose_bottom) / 2
+    a, b = np.softmax(r_motor, socket, softness=1e-4), (nose_top - nose_bottom) / 2
+    angles = onp.linspace(0, 2 * onp.pi, 180, endpoint=False)
+    reach = [  # Of points round the motor's face and the socket, as of the box's corners below
+        (((r * onp.cos(t)) ** 2) ** 0.5 / a) ** 3 + (((z + r * onp.sin(t) - nose_z) ** 2) ** 0.5 / b) ** 3
+        for z, r in ((motor_z, r_motor), (boom_z, socket)) for t in angles
+    ]
+    grow = np.softmax(*reach, softness=1e-3) ** (1 / 3)
+    nose_width, nose_height = 2 * (grow * a + shell), 2 * (grow * b + shell)
 
     ### The box, a rounded one (a superellipse of exponent 3) that holds the corners of what it carries: the brick's
     # top, the rims of its tray beside it and the battery slot's floor. `pod_size` gives their bounding rectangle;
@@ -531,9 +539,7 @@ def pod_xsecs(params: dict) -> list:
     x_taper = x_end + 20e-3
     boom = boom_diameters(params, (x_taper - x_nose) / (params["x_tail"] - x_nose))[0]
     return [
-        asb.FuselageXSec(
-            xyz_c=[x_nose, 0, (nose_top + nose_bottom) / 2], width=nose_width, height=nose_top - nose_bottom, shape=3
-        ),
+        asb.FuselageXSec(xyz_c=[x_nose, 0, nose_z], width=nose_width, height=nose_height, shape=3),
         box(x_nose + battery_slot_front),  # Where the battery's slot starts
         box(x_end),
         asb.FuselageXSec(xyz_c=[x_taper, 0, boom_z], radius=boom / 2),
