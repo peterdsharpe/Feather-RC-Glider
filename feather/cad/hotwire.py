@@ -109,10 +109,10 @@ def write_cuts(params: dict, out_dir) -> list[Path]:
                 f"Feather wing, {params['wing_construction']}, right half (the left half: the same cut, the root face on "
                 f"the other tower): panel {p + 1} of {len(cores.panels(params))}, pass {i + 1} ({name})",
                 f"Panel: root face y = {y0:.2f} mm, tip face y = {y1:.2f} mm from the wing root (along the span)",
-                f"Block: {foam}, {b['size'][1]:.1f} (span: its end faces the root and tip faces) x {b['size'][0]:.0f} "
-                f"(X, chord) x {b['size'][2]:.0f} (Y, depth) mm; its datum (X = 0, Y = 0, lower forward corner) at "
-                f"x = {b['x0']:.1f}, z = {b['z0']:.1f} mm of the wing half's frame (x aft from the root's leading edge, "
-                f"z up)",
+                f"Block: {foam}, {b['size'][1]:.1f} (span, the panel's length: its end faces the root and tip faces) x "
+                f"{b['size'][0]:.0f} (X, chord) x {b['size'][2]:.0f} (Y, depth) mm; its datum (X = 0, Y = 0, lower "
+                f"forward corner) at x = {b['x0']:.1f}, z = {b['z0']:.1f} mm of the wing half's frame (x aft from the "
+                f"root's leading edge, z up)",
                 f"Kerf: the path runs {_kerf(params):.2f} mm outside the foam's faces (half the burned width; judged, "
                 f"calibrate); no other offset",
                 "Root (X, Y) and tip (U, V) points are synchronized row by row; the format of the MIT cutter is not "
