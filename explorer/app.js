@@ -963,7 +963,7 @@
       const fx = c.flex;
       const x = fx.eta.map(e => e * half);
       const te = cam => cam.map((v, k) => (ok(v) ? 1e3 * v * Math.PI / 180 * fx.aft_length[k] : null)); // The flap turns as far as the trailing edge deflects over the aft length
-      const film = fx.covering_te_rotation.map(r => -0.8 * r * 180 / Math.PI); // [rad, trailing edge up] to the flap's [deg, down]
+      const film = fx.covering_te_rotation.map(r => -r * 180 / Math.PI); // [rad, trailing edge up] to the flap's [deg, down]
       const cases = [[`min sink, ${f(fx.min_sink_speed, 2)} m/s`, fx.min_sink, 'solid', 2.4], [`fastest, ${f(fx.fastest_speed, 2)} m/s`, fx.fastest, 'dash', 2]];
       const hasFilm = film.some(v => Math.abs(v) > 1e-6);
       const mk = (title, fn) => ({

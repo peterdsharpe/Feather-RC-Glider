@@ -263,7 +263,7 @@ def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_f
     (`section_aero`), lift and weight about the spar (`structure.twist`). The aft section's turn: its compliance
     times the moment of its load (`aft_moment_coefficient`), plus the covering's own pull
     (`constructions.section`), as a flap at the spar that turns as far as the trailing edge deflects over the aft
-    length: 0.8 of the trailing edge's rotation, under a load that falls linearly to it (`geometry.make_wing`).
+    length (`constructions.section`'s turn of the aft section's chord line; `geometry.make_wing`).
     With `parts`, also returns the aft section's moment [N m/m], the covering's turn [rad] and the compliance [rad per
     N m/m] at each station (None for the earlier constructions), from which the optimization holds the turn as
     stiffness times rotation equals moment, finite however flexible an iterate makes the aft section.
@@ -276,7 +276,7 @@ def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_f
     sec = wing_structure["section"]
     moment = q * wing_structure["chord"] ** 2 * aft_moment_coefficient(aero, design.params["spar_x_over_c"])
     rotation = sec["covering_te_rotation"] + sec["aft_compliance"] * moment  # [rad, trailing edge up]
-    camber = -180 / np.pi * 0.8 * rotation
+    camber = -180 / np.pi * rotation
     if not parts:
         return twist, camber
     return twist, camber, dict(moment=moment, covering=sec["covering_te_rotation"], compliance=sec["aft_compliance"])
@@ -860,9 +860,8 @@ def _problem(
 
     ### Stall progression and the margins to the stall (feather.handling). NACA TN 713's criterion over the whole
     # outer wing at the stall onset: in straight flight, at the slowest speed of the envelope, and on both halves in
-    # the design turn (its rates, sideslip and speed). And the flight below the stall onset: the slowest speed of the
-    # envelope in straight flight, and the turn with as much angle of attack to spare as that speed has over the
-    # design point, so that both fly 10% above their own stall speed.
+    # the design turn (its rates, sideslip and speed). And the flight below the stall onset, in lift: the slowest
+    # speed of the envelope in straight flight, and the turn as far above its own stall speed (10%).
     eta = geo.wing_stations(p)
     chords = geo.wing_chords(p)
     built_in_twist = geo.wing_twists(p)
@@ -1006,9 +1005,14 @@ def _problem(
             requirements.update(
                 stall_progression=stall_straight["criterion_outboard"]["right"] >= 0,
                 stall_progression_turn=stall_turn_criterion >= 0,
-                stall_margin=stall_straight["alpha_stall"] >= envelope[slow].op_point.alpha,
-                stall_margin_turn=stall_turn["alpha_stall"] - turn.op_point.alpha
-                >= envelope[slow].op_point.alpha - design_point.op_point.alpha,
+                # In lift, as Anderson's method states it (NACA R-572): the wing's lift at its stall onset at least
+                # what it carries at the slowest speed of the envelope, and in the turn at least the turn's over that
+                # speed's ratio squared, so that both fly as far above their own stall speed. Not in angle of
+                # attack: near the stall AeroBuildup's lift curve bends and the lifting line's stays straight, 4.4 deg
+                # apart at the same lift at 0.9 of min sink on round 12's B' start, which an angle margin counted
+                # against the wing.
+                stall_margin=stall_straight["L_stall"] / envelope[slow].aero["wing_aero_components"][0].L - 1 >= 0,
+                stall_margin_turn=stall_turn["L_stall"] * ratios[slow] ** 2 / turn.aero["wing_aero_components"][0].L - 1 >= 0,
             )
         if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
             requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
@@ -1121,6 +1125,9 @@ def _problem(
                 stall_alpha=stall_straight["alpha_stall"], stall_CL=stall_straight["CL_stall"], stall_eta=stall_straight["eta_stall"],
                 stall_margin_07=stall_straight["margin_07"]["right"], stall_criterion=stall_straight["criterion_outboard"]["right"],
                 turn_stall_alpha=stall_turn["alpha_stall"], turn_stall_eta=stall_turn["eta_stall"],
+                # The stall margins in lift (the requirements stall_margin and stall_margin_turn), >= 0 to pass
+                stall_lift_margin=stall_straight["L_stall"] / envelope[slow].aero["wing_aero_components"][0].L - 1,
+                turn_stall_lift_margin=stall_turn["L_stall"] * ratios[slow] ** 2 / turn.aero["wing_aero_components"][0].L - 1,
                 turn_stall_right=stall_turn["right_stall"], turn_stall_criterion=stall_turn_criterion,
             )
             if settings.stall_requirements

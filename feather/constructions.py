@@ -241,12 +241,22 @@ def _rib_tail_gate(L_aft, width):
     return [_sigmoid((end - _XI[i]) / 0.01) for i in range(len(_XI))]
 
 
-def _aft_load_integral(D_list, L, gate=None):
-    """The TE rotation [rad] per unit aft moment per unit span [N m/m] of an aft section, a cantilever from the
-    spar of length L whose stiffness per unit span is D at `_XI`, under a load that falls linearly from the
-    spar to zero at the trailing edge: M(xi) = M0 (1 - xi)^3, so theta = L int (1 - xi)^3 / D dxi (with D
-    uniform, M0 L / (4 D), napkin.py's). `gate` (`_rib_tail_gate`), if given, ends it at the trailing-edge strip."""
-    integrand = [(1 - _XI[i]) ** 3 / D_list[i] * (1 if gate is None else gate[i]) for i in range(len(_XI))]
+def _aft_moment_shape(i, tip_share=0.0):
+    """The aft section's moment at `_XI[i]` per unit moment M0 at the spar: under a load that falls linearly from
+    the spar to zero at the trailing edge, (1 - xi)^3; the share `tip_share` of M0 that comes instead as a load at
+    the trailing edge (the films' chordwise share of a bay's load, brought by the trailing-edge strip to the rib
+    tails' ends: `section`), (1 - xi)."""
+    return (1 - tip_share) * (1 - _XI[i]) ** 3 + tip_share * (1 - _XI[i])
+
+
+def _aft_load_integral(D_list, L, gate=None, tip_share=0.0):
+    """The turn [rad] of an aft section's chord line (the trailing edge's deflection over the aft length L) per unit
+    aft moment per unit span [N m/m]: a cantilever from the spar whose stiffness per unit span is D at `_XI`, under
+    the moment `_aft_moment_shape`, by the unit-load method, delta / L = L int M(xi) (1 - xi) / D dxi. Under the
+    linear load alone with D uniform, M0 L / (5 D): 0.8 of the trailing edge's own rotation, napkin.py's
+    M0 L / (4 D). `gate` (`_rib_tail_gate`), if given, ends it at the trailing-edge strip."""
+    integrand = [_aft_moment_shape(i, tip_share) * (1 - _XI[i]) / D_list[i] * (1 if gate is None else gate[i])
+                 for i in range(len(_XI))]
     return L * sum((integrand[i] + integrand[i + 1]) / 2 * (_XI[i + 1] - _XI[i]) for i in range(len(_XI) - 1))
 
 
@@ -263,10 +273,11 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
       tension [hardware: MMM]) add nothing;
     - 'parts': for each part, (mass per length [kg/m], chordwise centroid [-]); 'mass_per_length' and
       'x_centroid' of their sum;
-    - 'aft_compliance' [rad per N m/m]: the trailing edge's rotation per unit aft moment per unit span about
-      the spar (`_aft_load_integral`), for a load-dependent camber change; 'covering_te_rotation' [rad]: the
-      turn of the trailing edge, up positive, that the Mylar's shrink tension alone makes (A, H: the film
-      on top only bends the rib tails, as Mylar is tight on one face only);
+    - 'aft_compliance' [rad per N m/m]: the turn of the aft section's chord line (spar to trailing edge: the
+      trailing edge's deflection over the aft length) per unit aft moment per unit span about the spar
+      (`_aft_load_integral`), for a load-dependent camber change; 'covering_te_rotation' [rad]: the same turn,
+      trailing edge up positive, that the Mylar's shrink tension alone makes (A, H: the film on top only bends
+      the rib tails, as Mylar is tight on one face only);
     - and what `constraints` needs.
     """
     c = chord
@@ -382,18 +393,31 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
         )
         EI_tail = _rib_tail_EI(sv, variables, prof, c)
         gate = _rib_tail_gate(L_aft, te["width"])
-        aft_compliance = _aft_load_integral([e / s for e in EI_tail], L_aft, gate)
+        # Between ribs the films carry the aft load two ways: spanwise to the rib tails along their length, and
+        # chordwise to the spar and the trailing-edge strip. Of a bay L long and s wide under equal tension both ways,
+        # the first mode's chordwise share is s^2 / (s^2 + L^2); the strip's part of it, the moment over L, comes to
+        # the rib tails as a load at their ends (`_aft_moment_shape`), and the strip bends between them in its weak
+        # direction (laid flat, E b h^3 / 12) as a continuous beam, by w s^4 / (720 EI) on average across a bay, a
+        # further turn of the chord line over L. On design_2026's root (240 mm) at napkin sizes, the share is 0.08 at
+        # 50 mm and 0.76 at 300 mm; the end loads raise the rib tails' compliance 13% and 120%, and the strip adds 0.1%
+        # and 80% of theirs (with 0.004 and 5 mm of forward scallop, `te_scallop`).
+        chordwise = s**2 / (s**2 + L_aft**2)
+        EI_te = E_c * te["width"] * te["height"] ** 3 / 12
+        aft_compliance = (_aft_load_integral([e / s for e in EI_tail], L_aft, gate, tip_share=chordwise)
+                          + chordwise * s**4 / (720 * EI_te * L_aft**2))
         # The film's shrink tension T, on top only, pulls along the upper surface: cut at xi, the rib tail
         # carries T s in compression and the moment T s (its half depth) [A, H]; on both faces it cancels.
         T = hw.mylar_shrink_stress * sv.mylar
         curvature = [(0 if sv.bottom_covered else 1) * T * s * (prof["thickness_aft"][i] * c / 2) / EI_tail[i] * gate[i]
                      for i in range(len(_XI))]
-        covering_te_rotation = L_aft * sum((curvature[i] + curvature[i + 1]) / 2 * (_XI[i + 1] - _XI[i])
-                                           for i in range(len(_XI) - 1))
-        # The trailing-edge strip, laid flat, bows between ribs under the films' pull, as a beam on supports s
-        # apart: 5 w s^4 / (384 EI), w = films T
-        te_scallop = 5 * films * T * s**4 / (384 * E_c * te["height"] * te["width"] ** 3 / 12)
-        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop, te_strip=te, rib_tail_gate=gate)
+        # The chord line's turn, the trailing edge's deflection over L (as `_aft_load_integral`): L int kappa (1 - xi)
+        covering_te_rotation = L_aft * sum((curvature[i] * (1 - _XI[i]) + curvature[i + 1] * (1 - _XI[i + 1])) / 2
+                                           * (_XI[i + 1] - _XI[i]) for i in range(len(_XI) - 1))
+        # The trailing-edge strip, laid flat, bows forward between ribs under the films' pull, as a continuous beam on
+        # supports s apart (each bay clamped by its neighbours): w s^4 / (384 EI) at mid-bay, w = films T
+        te_scallop = films * T * s**4 / (384 * E_c * te["height"] * te["width"] ** 3 / 12)
+        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop, te_strip=te, rib_tail_gate=gate,
+                   tip_share=chordwise)
     else:
         E_s, t_s = skin["youngs_modulus"], skin["thickness"]
         # The skins about the core, the core, and where the core runs out the skins bonded as a laminate (2 t_s thick)
@@ -494,11 +518,12 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     if kind in _RIBBED:
         # Rib tails at the ultimate aft moment: the outer fibres' strain, against the first to fail of balsa in
         # bending (its modulus of rupture over E_L, 0.6%) and carbon in compression (1.1%). M(xi) as in
-        # `_aft_load_integral`.
+        # `_aft_load_integral` (`_aft_moment_shape`, with the trailing-edge strip's share at the rib's end).
         eps_allow = min(hw.balsa_bending_strength / E_b, hw.carbon_compressive_strength / E_c)
         s = variables["rib_spacing"]
         margins = [
-            _margin(eps_allow * sec["EI_rib_tail"][i], aft_moment_ultimate * s * (1 - _XI[i]) ** 3 * (prof["thickness_aft"][i] * c / 2), 1e-9)
+            _margin(eps_allow * sec["EI_rib_tail"][i],
+                    aft_moment_ultimate * s * _aft_moment_shape(i, sec["tip_share"]) * (prof["thickness_aft"][i] * c / 2), 1e-9)
             for i in range(len(_XI) - 3)  # To 90% of the aft section, where the load still is
         ]
         out["rib_tail_strength"] = _smooth_min(margins)

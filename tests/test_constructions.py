@@ -73,10 +73,12 @@ def test_dbox_buckling():
 
 
 def test_aft_compliance_uniform_is_napkins():
-    """With a uniform stiffness the TE turns M0 L / (4 D), napkin.py's rib-tail formula."""
+    """With a uniform stiffness under the linear load, the chord line turns M0 L / (5 D): 0.8 of the trailing edge's
+    rotation M0 L / (4 D), napkin.py's rib-tail formula. All of the moment at the end instead: M0 L / (3 D)."""
     D = 0.067 / 0.05
     theta = cs._aft_load_integral([D] * len(cs._XI), 0.167)
-    assert theta == pytest.approx(0.167 / (4 * D), rel=3e-3)  # The trapezoidal rule on 25 points
+    assert theta == pytest.approx(0.8 * 0.167 / (4 * D), rel=3e-3)  # The trapezoidal rule on 25 points
+    assert cs._aft_load_integral([D] * len(cs._XI), 0.167, tip_share=1.0) == pytest.approx(0.167 / (3 * D), rel=3e-3)
 
 
 @pytest.mark.parametrize("kind", cs.CONSTRUCTIONS)

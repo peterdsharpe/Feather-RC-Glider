@@ -562,6 +562,7 @@ def stall_margins(
     Returns a dict:
         alpha_stall    the freestream angle of attack at the stall onset [deg]
         CL_stall       the wing's lift coefficient there (lift over q S, S along the surface) [-]
+        L_stall        the wing's lift there [N]
         eta_stall      where the stall starts, as a fraction of the half-span [-]
         right_stall    the share of the stall onset on the right half, 0 to 1 [-]
         margin_07      per half ("right", "left"): c_l,max - c_l at 0.7 b/2 at the stall onset [-]
@@ -600,4 +601,5 @@ def stall_margins(
         out["strips"][s] = dict(cl_stall=cl_stall, cl_max=cl_max, Re=sol["Re"][part])
         lift = lift + np.sum(cl_stall * ll["chord"] * ll["width"] * ll[s]["speed"] ** 2) * np.cosd(dihedral)
     out["CL_stall"] = lift / (op_point.velocity**2 * 2 * np.sum(ll["width"] * ll["chord"]))
+    out["L_stall"] = 0.5 * op_point.atmosphere.density() * lift
     return out

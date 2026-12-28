@@ -357,7 +357,7 @@ def _stall(dsn, perf) -> dict:
     for name, (op_point, twist) in cases.items():
         r = handling.stall_margins(op_point, twist=built_in + twist, **wing_args)
         out[name] = dict(speed=op_point.velocity, alpha=op_point.alpha, **{k: r[k] for k in (
-            "alpha_stall", "CL_stall", "eta_stall", "right_stall", "required_07", "margin_07", "criterion",
+            "alpha_stall", "CL_stall", "L_stall", "eta_stall", "right_stall", "required_07", "margin_07", "criterion",
             "margin_outboard", "criterion_outboard", "eta", "strips")})
     return out
 
