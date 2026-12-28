@@ -283,12 +283,18 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
     # Skin over the caps: the D-box sheet (A, A'), the ply on the nose (H) or the molded skin (B', B)
     skin = sv.skin
     t_skin = sv.dbox_sheet if kind in _BUILT_UP else skin["thickness"]
-    stack = n * cap["height"]
+    # A cap's height and width: strips stack (n high, one wide); rods bundle side by side (one high, n wide), as
+    # many as a fraction of one rod's height while n < 1, smoothly, so that a cap the solve does not want has none
+    if cap.get("bundled", False):
+        rods_high = np.softmin(n, 1.0, softness=0.05)
+        stack, cap_width = cap["height"] * rods_high, cap["width"] * n / rods_high
+    else:
+        stack, cap_width = n * cap["height"], cap["width"] * ones
     z_cap_top = prof["z_spar_upper"] * c - t_skin - stack / 2
     z_cap_bottom = prof["z_spar_lower"] * c + t_skin + stack / 2
     h_web = prof["depth"] * c - 2 * t_skin - 2 * stack  # Between the stacks' inner faces
     A_cap = n * cap["area"]
-    I_cap_own = E_c * cap["width"] * stack**3 / 12  # Of one stack, bonded, about its own centroid
+    I_cap_own = E_c * cap_width * stack**3 / 12  # Of one cap, bonded, about its own centroid
     caps = [(E_c * A_cap, E_c * A_cap * z, E_c * A_cap * z**2 + I_cap_own) for z in (z_cap_top, z_cap_bottom)]
 
     nose_arcs = [prof["nose_upper"], prof["nose_lower"]]
@@ -299,7 +305,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
         web=(hw.balsa_density * sv.web_sheet * h_web, x_spar * ones),
     )
     out = dict(construction=kind, settings=sv, chord=c, profile=prof, cap=cap, cap_layers=n, A_cap=A_cap,
-               z_cap_top=z_cap_top, z_cap_bottom=z_cap_bottom, h_web=h_web, t_skin=t_skin, stack=stack)
+               z_cap_top=z_cap_top, z_cap_bottom=z_cap_bottom, h_web=h_web, t_skin=t_skin, stack=stack, cap_width=cap_width)
 
     # The nose cell's area and its shear path (web included), for Bredt and Batho
     cell_area = prof["nose"]["A"] * c**2
@@ -466,7 +472,7 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     h_web = np.fmax(sec["h_web"], 1e-5)
     out["caps_fit"] = sec["h_web"] / (0.05 * c)
     k = E_b * sv.web_sheet / (h_web / 2)
-    EI_stack = E_c * sec["cap"]["width"] * sec["stack"] ** 3 / 12
+    EI_stack = E_c * sec["cap_width"] * sec["stack"] ** 3 / 12
     P_cap = sigma_cap * sec["A_cap"]
     out["cap_buckling_on_web"] = _margin(2 * (k * EI_stack) ** 0.5, P_cap, 1e-3)
 

@@ -398,11 +398,12 @@ carbon_tensile_strength = 2.5e9
 carbon_compressive_strength = 1.6e9
 carbon_density = 1550.0
 # Spar-cap stock: area [m^2], height normal to the wing [m], width [m] and mass per length [kg/m] [DPP, HYF].
-# A cap is a stack of layers of one stock, glued flat on the web, its ends staggered to step it down.
+# A cap of strips is a stack of layers glued flat, its ends staggered to step it down; a cap of rods is a bundle
+# laid side by side under the skin ("bundled"), one rod high, its rods ending in turn.
 cap_stocks = {
-    "rod 0.5 mm": dict(area=np.pi / 4 * 0.5e-3**2, height=0.5e-3, width=0.5e-3, mass_per_length=0.27e-3),
-    "rod 0.7 mm": dict(area=np.pi / 4 * 0.7e-3**2, height=0.7e-3, width=0.7e-3, mass_per_length=0.60e-3),
-    "rod 1.0 mm": dict(area=np.pi / 4 * 1.0e-3**2, height=1.0e-3, width=1.0e-3, mass_per_length=1.10e-3),
+    "rod 0.5 mm": dict(area=np.pi / 4 * 0.5e-3**2, height=0.5e-3, width=0.5e-3, mass_per_length=0.27e-3, bundled=True),
+    "rod 0.7 mm": dict(area=np.pi / 4 * 0.7e-3**2, height=0.7e-3, width=0.7e-3, mass_per_length=0.60e-3, bundled=True),
+    "rod 1.0 mm": dict(area=np.pi / 4 * 1.0e-3**2, height=1.0e-3, width=1.0e-3, mass_per_length=1.10e-3, bundled=True),
     "strip 0.3 x 3 mm": dict(area=0.9e-6, height=0.3e-3, width=3e-3, mass_per_length=1.2e-3),
     "strip 0.5 x 3 mm": dict(area=1.5e-6, height=0.5e-3, width=3e-3, mass_per_length=2.3e-3),
 }

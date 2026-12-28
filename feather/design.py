@@ -547,6 +547,7 @@ def _problem(
                 init_guess = np.ravel(opti.value(expression, opti.initial()))
             except Exception:
                 init_guess = np.zeros(n_stations)
+        init_guess = np.where(np.isfinite(init_guess), init_guess, 0.0)  # CasADi takes no NaN for a start
         unknown = opti.variable(init_guess=init_guess, n_vars=n_stations, scale=scale)
         opti.subject_to(unknown / scale == expression / scale)
         _lifted.append((f"lifted_{len(_lifted)}", unknown / scale - expression / scale))
