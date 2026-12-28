@@ -356,7 +356,8 @@ def parts(params: dict) -> list:
                 out.append(FlatPart(
                     name=f"vtail_{piece}_{name}{suffix}", group="vtail_skin" if suffix else "vtail_panel",
                     material=material, thickness=thickness, density=density, outline=_ccw(outline, mirror),
-                    grain=grain, mirrored_twin=False, frame="airplane", placement=placement,
+                    grain=None if grain is None else (grain[0], grain[1] * mirror), mirrored_twin=False, frame="airplane",
+                    placement=placement,
                     marks=[m * [1.0, mirror] for m in marks],
                     label=f"V-tail {piece}, {name}" + (f", {suffix[1:].replace('_', ' ')}" if suffix else "")
                     + (f"; sand a {bevel:g} deg bevel each face along its leading edge" if marks else ""),
