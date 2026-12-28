@@ -285,6 +285,19 @@ def rib_stations_of(parts) -> list[tuple[float, list]]:
     return [(round(y, 1), pieces) for y, pieces, _ in out]
 
 
+def _snap_stations(params, stations):
+    """The stations' y to the rib rule's (builtup.rib_stations, else the stand-ins'), where within STATION_TOL: a
+    canted root rib's mean y is off its station."""
+    mod = _lane("builtup")
+    rule = np.asarray(mod.rib_stations(params) if mod is not None and hasattr(mod, "rib_stations")
+                      else standin.rib_stations(params), dtype=float)
+    out = []
+    for y, pieces in stations:
+        k = int(np.argmin(np.abs(rule - y)))
+        out.append((round(float(rule[k]), 1) if abs(rule[k] - y) < STATION_TOL else y, pieces))
+    return out
+
+
 def _tabs(points_xz, tol=0.05):
     """The jig tabs of a rib piece in (x, z) [mm]: [(x_center, width)] of the runs of edges on its lowest z."""
     z0 = points_xz[:, 1].min()
@@ -304,7 +317,7 @@ def rib_rows(params, parts) -> list[dict]:
     """Each rib station: number, y, chord, twist, the board's z, the tabs' heights [mm]."""
     b2 = params["span"] / 2 * MM
     rows = []
-    for i, (y, pieces) in enumerate(rib_stations_of(parts)):
+    for i, (y, pieces) in enumerate(_snap_stations(params, rib_stations_of(parts))):
         xs, zu, zl = wing.section(params, min(y / b2, 1.0))
         tabs, zb = [], None
         for p in pieces:
@@ -324,7 +337,9 @@ def _stock_ends(p: StockPart):
 
 
 def _flat_span(p: FlatPart):
-    y = to_frame(p, p.outline)[:, 1]
+    """y range [mm] of a spanwise flat part (web, D-box, film): by its placement, or (a sheet developed flat, with no
+    placement) its u, which such parts run along the span."""
+    y = to_frame(p, p.outline)[:, 1] if p.placement is not None else np.asarray(p.outline, float)[:, 0]
     return float(y.min()), float(y.max())
 
 
@@ -426,7 +441,7 @@ def sheet_plan(params, perf, ctx):
     callouts = {}
     for _, y1, p in marks:
         if y1 < b2 - 1:
-            callouts.setdefault(round(y1, 1), []).append(p.label or p.name)
+            callouts.setdefault(round(y1, 1), []).append((p.label or p.name).split(":")[0])
     for k, (y1, labels) in enumerate(sorted(callouts.items())):
         q = P(float(geo.spar_x(params, y1 / b2)) * MM, y1)
         page.ax.plot(*q, marker="|", ms=9, color="k", zorder=6)
@@ -947,16 +962,24 @@ def sheet_tooling(params, perf, ctx):
                          fill="k", lw=THIN, zorder=5)
     page.dimension(P(le.min(), 0), P(le.min(), b2), 0.3, f"{b2:.1f}")
     page.text(P(te.max(), 0) + [0, -0.2], "black: jig tabs' feet on the board; gray: ribs; dash-dot: spar", size=FONT - 1)
-    rows = []
-    for p in jig:
-        kind, stock, size = bom.describe(p)
-        rows.append([p.name, p.group, p.material, size, bom.copies(p)])
-    if rows:
-        _table(page, (EDGE, P(te.max(), 0)[1] - 0.5), ["part", "group", "material", "size", "qty"], rows[:40],
-               title="Jig parts (STL in printed/)")
-    else:
+    rows = [[_fit(r["parts"], 40), r["group"], r["kind"], r["material"], r["size_mm"], r["quantity"]] for r in bom.bom_rows(jig)]
+    header = ["parts", "group", "kind", "material", "size", "qty"]
+    pages = [page]
+    if not rows:
         page.text((EDGE, P(te.max(), 0)[1] - 0.5), "Jig parts: none in this parts list (lane cad-tooling: feather.cad.jig).")
-    return [page]
+        return pages
+    y_top = P(te.max(), 0)[1] - 0.5
+    first = max(1, int((y_top - page.bottom) / LINE) - 3)
+    per = int((page.top - 0.6 - page.bottom) / LINE) - 3
+    chunks = [rows[:first]] + _paginate(rows[first:], per) if len(rows) > first else [rows]
+    for k, chunk in enumerate(chunks):
+        if k:
+            page = Page("Tooling: jig parts (continued)", LETTER, "none")
+            page.heading("Jig parts (continued)")
+            pages.append(page)
+            y_top = page.top - 0.6
+        _table(page, (EDGE, y_top), header, chunk, title="Jig parts (STL in printed/; identical parts merged)" if not k else None)
+    return pages
 
 
 def sheet_bom(params, perf, ctx):
@@ -975,13 +998,52 @@ def sheet_bom(params, perf, ctx):
                      "Quantities in the whole airplane (both halves); size: flat parts' outline box, stock lengths, solids' box [mm].")
         bottom = _table(page, (EDGE, page.top - 0.6), header, chunk)
         if k == len(chunks) - 1:
-            page.text((EDGE, bottom - 0.1), f"Total of the parts listed: {bom.total_mass(rows):.2f} g", weight="bold")
+            flying = bom.total_mass([r for r in rows if not r["group"].startswith(FLIGHTLESS)])
+            page.text((EDGE, bottom - 0.1), f"Total of the parts listed: {bom.total_mass(rows):.2f} g; of those that fly "
+                      f"(not tooling): {flying:.2f} g", weight="bold")
         pages.append(page)
     return pages
 
 
+FLIGHTLESS = ("jig", "board", "template", "pattern", "mold", "cradle", "gauge", "comb", "rail", "block")  # Tooling
+
+
+def _flies(p) -> bool:
+    return not p.group.startswith(FLIGHTLESS)
+
+
 def mass_check_rows(params, parts) -> list:
-    """(item, CAD g, model g, difference %) for each mass model item and each CAD group."""
+    """
+    (item, CAD g, model g, difference %, note) for each group: from the CAD lanes' own mass checks where they exist
+    (builtup.mass_check, cores.mass_check, assembly.mass_check: they know which parts fly and how each maps to the
+    model), else (stand-in parts) `generic_mass_rows`; the mass model's items no lane covers follow.
+    """
+    rows, covered = [], set()
+    lanes = [("builtup", lambda m: m.mass_check(params)), ("cores", lambda m: m.mass_check(params)),
+             ("assembly", lambda m: m.mass_check(params, [p for p in parts if p.frame == "airplane"]))]
+    for name, call in lanes:
+        mod = _lane(name)
+        if mod is None or not hasattr(mod, "mass_check") or (name == "assembly" and not hasattr(mod, "fuselage_parts")):
+            continue
+        for row in call(mod):
+            group, cad, model = row[:3]
+            note = row[3] if len(row) > 3 else ""
+            diff = "" if (not model or model < 1e-9 or cad is None) else f"{(cad - model) / model:+.1%}"
+            rows.append([str(group), "" if cad is None else f"{cad * 1e3:.3f}", "" if model is None else f"{model * 1e3:.3f}",
+                         diff, str(note)])
+        covered.add(name)
+    if not rows:
+        return generic_mass_rows(params, parts)
+    model = _model_masses(params)
+    for item in ("glue", "ballast"):  # The model's allowances, in no CAD part
+        if item in model:
+            rows.append([item, "", f"{model[item] * 1e3:.3f}", "", "the model's allowance"])
+    return rows
+
+
+def generic_mass_rows(params, parts) -> list:
+    """(item, CAD g, model g, difference %, note) for each mass model item and each CAD group (parts that fly)."""
+    parts = [p for p in parts if _flies(p)]
     kind = params["wing_construction"]
     model = _model_masses(params)
     cad = {}
@@ -998,7 +1060,8 @@ def mass_check_rows(params, parts) -> list:
     for item in list(model) + [k for k in cad if k not in model]:
         mm, cc = model.get(item), cad.get(item)
         diff = "" if (mm is None or cc is None or mm < 1e-9) else f"{(cc - mm) / mm:+.1%}"
-        rows.append([item, "" if cc is None else f"{cc * 1e3:.3f}", "" if mm is None else f"{mm * 1e3:.3f}", diff])
+        rows.append([item, "" if cc is None else f"{cc * 1e3:.3f}", "" if mm is None else f"{mm * 1e3:.3f}", diff,
+                     MASS_REASONS.get(item, "") if diff and abs(float(diff.rstrip("%"))) > 2 else ""])
     return rows
 
 
@@ -1012,6 +1075,14 @@ MASS_REASONS = dict(
 )
 
 
+def _over(row) -> bool:
+    return bool(row[3]) and abs(float(row[3].rstrip("%"))) > 2
+
+
+def _why(row) -> str:
+    return row[4] or MASS_REASONS.get(row[0], "not explained here: see the CAD lane's own mass check")
+
+
 def mass_report(params: dict, parts: list) -> str:
     """The mass check as text (the package's masses.txt): `mass_check_rows`, and the totals."""
     rows = mass_check_rows(params, parts)
@@ -1021,8 +1092,7 @@ def mass_report(params: dict, parts: list) -> str:
     cad = sum(float(r[1]) for r in rows if r[1])
     model = sum(float(r[2]) for r in rows if r[2])
     lines.append(f"{'total'.ljust(w)}  {cad:9.3f}  {model:9.3f}")
-    over = [r[0] for r in rows if r[3] and abs(float(r[3].rstrip("%"))) > 2]
-    lines += [f"{item}: {MASS_REASONS.get(item, 'see the CAD lane mass check')}" for item in over]
+    lines += [f"{r[0]}: {_why(r)}" for r in rows if _over(r)]
     return "\n".join(lines) + "\n"
 
 
@@ -1034,21 +1104,45 @@ def sheet_mass(params, perf, ctx):
                  "wing's stations.\nCAD: both halves; the ribs less their jig tabs. Blank: not in that source.")
     cad_total = sum(float(r[1]) for r in rows if r[1])
     model = d.make_design(params).mass_props_TOGW
-    bottom = _table(page, (EDGE, page.top - 0.65), ["item", "CAD g", "model g", "CAD/model - 1"], rows)
-    over = [r[0] for r in rows if r[3] and abs(float(r[3].rstrip("%"))) > 2]
+    bottom = _table(page, (EDGE, page.top - 0.65), ["item", "CAD g", "model g", "CAD/model - 1"], [r[:4] for r in rows])
+    over = [r for r in rows if _over(r)]
     lines = [f"Totals: CAD parts {cad_total:.2f} g; model all-up {model.mass * 1e3:.2f} g "
              f"(glue {(_model_masses(params).get('glue', 0)) * 1e3:.2f} g and ballast in the model only).",
              f"CG (model): x {model.x_cg * MM:.1f}, z {model.z_cg * MM:.1f} mm; neutral point x {perf['x_np'] * MM:.1f} mm; "
              f"static margin {perf['static_margin']:.1%} MAC."]
+    notes = _lane_mass_notes(params)
     if over:
         lines.append("Differences over 2%, and why:")
-        for item in over:
-            why = MASS_REASONS.get(item, "not explained by the drawings: see the CAD lane's own mass check")
-            lines += textwrap.wrap(f"- {item}: {why}", 120, subsequent_indent="    ")
+        for r in over:
+            why = r[4] or ("see the CAD lanes' notes below" if notes else _why(r))
+            lines += textwrap.wrap(f"- {r[0]}: {why}", 120, subsequent_indent="    ")
     if ctx["standin"]:
         lines.append("Stand-in parts (no CAD lane's module yet): simplified, and some groups (riblets, rib caps) missing.")
-    page.text((EDGE, bottom - 0.15), "\n".join(lines))
-    return [page]
+    for title, text in notes:
+        lines += ["", f"{title}:"] + [w for ln in text for w in (textwrap.wrap(ln, 120, subsequent_indent="    ") or [""])]
+    pages, y = [page], bottom - 0.15
+    for ln in lines:
+        if y < page.bottom + LINE:
+            page = Page("Mass and CG (continued)", LETTER, "none")
+            page.heading("Mass and CG (continued)")
+            pages.append(page)
+            y = page.top - 0.5
+        page.text((EDGE, y), ln)
+        y -= LINE
+    return pages
+
+
+def _lane_mass_notes(params) -> list:
+    """[(title, lines)]: the CAD lanes' own explanations of their mass checks (builtup.mass_report's lines after its
+    table, cores.mass_notes)."""
+    out = []
+    builtup, cores = _lane("builtup"), _lane("cores")
+    if builtup is not None and hasattr(builtup, "mass_report") and hasattr(builtup, "mass_check"):
+        text = builtup.mass_report(params).splitlines()
+        out.append(("Wing structure (feather.cad.builtup)", [ln for ln in text[len(builtup.mass_check(params)) + 1:] if ln.strip()]))
+    if cores is not None and hasattr(cores, "mass_notes") and params["wing_construction"] in FOAM:
+        out.append(("Foam cores and skins (feather.cad.cores)", list(cores.mass_notes(params))))
+    return out
 
 
 def sheet_notes(params, perf, ctx):
