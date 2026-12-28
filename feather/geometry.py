@@ -63,6 +63,7 @@ pod_fit_clearance = 0.1e-3  # Of the battery in its slot, on each side (as of bo
 battery_slot_front = 11.2e-3  # The slot starts behind the motor mount: its 1.2 mm plate and 10 mm boom socket
 battery_slide = 10e-3  # Of the battery in its slot, either way, to set the CG
 pod_clearance = 5e-3  # Between the end of the pod and the wing's leading edge, which the brick would hit
+pod_lip = 1.5e-3  # Of the rims on the brick's tray that locate it, a printed wall outside it (feather/cad/pod.py)
 
 
 def battery_x(params: dict):
@@ -491,22 +492,55 @@ def make_vtail(params: dict) -> asb.Wing:
 
 def pod_xsecs(params: dict) -> list:
     """
-    The cross-sections of the pod's shell (`pod_size`), from the motor mount's face at x_nose to where it closes
-    onto the boom: the motor's round face, the box around the brick and the cell, and a taper to the boom.
+    The cross-sections of the pod's shell (`pod_size`), outer surface, from the motor mount's face at x_nose to
+    where it closes onto the boom: the nose, the box around the brick and the cell, and a taper to the boom.
+
+    The nose is a rounded box around the motor mount's plate (feather/cad/pod.py), which carries the motor and,
+    `motor_z - boom_z` below it, the socket on the boom's front end (the boom, its fit clearance and a printed
+    wall, `hardware.pod_slot_wall`): as tall as the two together and as wide as the wider, grown as the box is (below)
+    until both lie inside it, with the shell's wall outside. (Until 2026-12-28 it was the motor's round face alone, which left the
+    boom's socket, the plate's lower lobe and its gusset outside the shell for the first ~11 mm.)
     """
     x_nose = params["x_nose"]
     pod = pod_size(params)
     z_box = (pod["z_top"] + pod["z_bottom"]) / 2
     x_end = x_nose + pod["length"]
+    shell = hw.pod_shell_thickness
+    socket = boom_diameters(params, 0.0)[0] / 2 + pod_fit_clearance + hw.pod_slot_wall  # Its outer radius
+    r_motor = hw.motor_diameter / 2
+    nose_top, nose_bottom = motor_z + r_motor, boom_z - socket  # Inside the shell
+    nose_z = (nose_top + nose_bottom) / 2
+    a, b = np.softmax(r_motor, socket, softness=1e-4), (nose_top - nose_bottom) / 2
+    angles = onp.linspace(0, 2 * onp.pi, 180, endpoint=False)
+    reach = [  # Of points round the motor's face and the socket, as of the box's corners below
+        (((r * onp.cos(t)) ** 2) ** 0.5 / a) ** 3 + (((z + r * onp.sin(t) - nose_z) ** 2) ** 0.5 / b) ** 3
+        for z, r in ((motor_z, r_motor), (boom_z, socket)) for t in angles
+    ]
+    grow = np.softmax(*reach, softness=1e-3) ** (1 / 3)
+    nose_width, nose_height = 2 * (grow * a + shell), 2 * (grow * b + shell)
+
+    ### The box, a rounded one (a superellipse of exponent 3) that holds the corners of what it carries: the brick's
+    # top, the rims of its tray beside it and the battery slot's floor. `pod_size` gives their bounding rectangle;
+    # its rounded box, of the same width and height, would cut the corners off. Grown alike both ways about its
+    # center, until the corner that sticks out most is on it.
+    a, b = pod["width"] / 2 - shell, pod["height"] / 2 - shell  # Inside the shell
+    boom_top = boom_z + boom_diameters(params, 0.0)[0] / 2
+    corners = [  # (half width, height above or below the center) inside the shell
+        (hw.brick_size[1] / 2, pod["z_top"] - shell - z_box),
+        (hw.brick_size[1] / 2 + hw.pod_slot_wall, boom_top + pod_tray + pod_lip - z_box),
+        (hw.battery(params)["size"][1] / 2 + 2 * pod_fit_clearance + hw.pod_slot_wall, z_box - pod["z_bottom"] - shell),
+    ]
+    reach = [(y / a) ** 3 + ((z**2) ** 0.5 / b) ** 3 for y, z in corners]  # 1 on the superellipse
+    grow = np.softmax(*reach, softness=1e-3) ** (1 / 3)
 
     def box(x):
-        return asb.FuselageXSec(xyz_c=[x, 0, z_box], width=pod["width"], height=pod["height"], shape=3)
+        return asb.FuselageXSec(xyz_c=[x, 0, z_box], width=2 * (grow * a + shell), height=2 * (grow * b + shell), shape=3)
 
     x_taper = x_end + 20e-3
     boom = boom_diameters(params, (x_taper - x_nose) / (params["x_tail"] - x_nose))[0]
     return [
-        asb.FuselageXSec(xyz_c=[x_nose, 0, motor_z], radius=hw.motor_diameter / 2),
-        box(x_nose + 25e-3),
+        asb.FuselageXSec(xyz_c=[x_nose, 0, nose_z], width=nose_width, height=nose_height, shape=3),
+        box(x_nose + battery_slot_front),  # Where the battery's slot starts
         box(x_end),
         asb.FuselageXSec(xyz_c=[x_taper, 0, boom_z], radius=boom / 2),
     ]

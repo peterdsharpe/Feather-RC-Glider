@@ -1,12 +1,15 @@
 """
-CAD of the whole of Feather, in geometry axes (see `feather.geometry`) and millimeters: the wing's outer
-surface (from AeroSandbox), its spar, the boom, the motor, brick and battery, the propeller's disk, the
-balsa V-tail panels, and every printed part of `feather.cad.pod` and `feather.cad.tail`.
+The assembly of Feather's CAD: every part of every module of `feather.cad` (`feather.cad.parts` types), placed in
+the airplane's frame (geometry axes, see `feather.geometry`) in millimeters, named and colored by group; and the
+mass check of the fuselage and tail against the mass model (`feather.mass`).
 
-    uv run --no-sync python -m feather.cad.assembly [path/to/design.json]
+`fuselage_parts(params)` is every part outside the wing: `pod.parts` (the pod, boom, motor, propeller, brick,
+battery, pull lines) and `tail.parts` (the V-tail's panels, skins, hinges, springs, horns and adapter).
 
-writes build/cad/feather.step (the assembly), build/cad/parts/*.stl (each printed part, the horns standing
-on their feet, as printed), and build/cad/masses.txt (the parts' masses, against the mass model's).
+    python -m feather.cad.assembly [path/to/design.json] [out_dir]
+
+writes out_dir/feather.step (the fuselage and tail, with the wing's outer surface as a placeholder),
+out_dir/parts/*.stl (each printed part, on the bed as printed) and out_dir/masses.txt.
 """
 
 import sys
@@ -14,167 +17,301 @@ from pathlib import Path
 
 import aerosandbox as asb
 import cadquery as cq
+import numpy as onp
 
+from feather import design as dsn
 from feather import geometry as geo
 from feather import hardware as hw
+from feather import mass as mass_model
 from feather.cad import pod, tail
-from feather.cad.tail import MM, printed_mass
+from feather.cad.parts import FlatPart, SolidPart, StockPart
+from feather.cad.tail import MM
 
-### Colors: gray for bought parts and context, one saturated color for what is printed
-context = cq.Color(0.6, 0.6, 0.6)
-carbon = cq.Color(0.2, 0.2, 0.2)
-printed = cq.Color(0.85, 0.35, 0.1)
-balsa = cq.Color(0.9, 0.8, 0.6)
+### Colors by group: gray for bought parts, dark for carbon, warm for wood, orange for prints
+COLORS = {
+    "printed": (0.85, 0.35, 0.1),
+    "bought": (0.55, 0.55, 0.6),
+    "propeller": (0.15, 0.15, 0.15),
+    "boom": (0.2, 0.2, 0.2),
+    "linkage": (0.9, 0.9, 0.2),
+    "hinge": (0.6, 0.8, 0.9),
+    "vtail_panel": (0.95, 0.85, 0.6),
+    "vtail_skin": (0.8, 0.9, 0.8),
+    "wing": (0.7, 0.7, 0.7),
+    "spar_cap": (0.15, 0.15, 0.15),
+    "rib": (0.9, 0.8, 0.6),
+    "web": (0.85, 0.75, 0.55),
+    "film": (0.8, 0.85, 1.0),
+    "core": (0.6, 0.75, 0.95),
+}
+# The model's wires and connectors, inside `hardware.pod_mass` with the mounts (its comment: 5.0 g less the 2023
+# design's 4.15 g of prints); not drawn
+pod_wires_mass = 0.85e-3
+
+
+def color(group: str) -> cq.Color:
+    """The color of a group; one from its name's hash for a group not listed."""
+    rgb = COLORS.get(group) or tuple(0.3 + 0.6 * ((hash(group) >> k) % 256) / 255 for k in (0, 8, 16))
+    return cq.Color(*rgb)
+
+
+def fuselage_parts(params: dict) -> list:
+    """Every part outside the wing (`pod.parts` and `tail.parts`), in the airplane's frame [mm]."""
+    return pod.parts(params) + tail.parts(params)
 
 
 def printed_parts(params: dict) -> dict:
-    """Every printed part: {name: (shape in geometry axes [mm], density [kg/m^3])}."""
+    """Every printed part of the pod and tail: {name: (shape in geometry axes [mm], density [kg/m^3])}."""
     return {**pod.pod_parts(params), **tail.vtail_parts(params)}
 
 
-def _tube(start, end, r_out, r_in=0.0):
-    """A straight tube [mm] from `start` to `end` (points in mm)."""
-    start, end = cq.Vector(*start), cq.Vector(*end)
-    d = end - start
-    solid = cq.Solid.makeCylinder(r_out, d.Length, start, d.normalized())
-    if r_in > 0:
-        solid = solid.cut(cq.Solid.makeCylinder(r_in, d.Length, start, d.normalized()))
-    return solid
-
-
 def boom(params: dict) -> cq.Shape:
-    """The tapered carbon boom [mm], from the motor mount's plate to x_tail."""
-    x0 = params["x_nose"] * MM + pod.motor_plate
-    x1 = params["x_tail"] * MM
-    p, d = cq.Vector(x0, 0, geo.boom_z * MM), cq.Vector(1, 0, 0)
-    r = lambda dia: dia * MM / 2  # noqa: E731
-    (outer_front, inner_front), (outer_rear, inner_rear) = (geo.boom_diameters(params, a) for a in (0.0, 1.0))
-    outer = cq.Solid.makeCone(r(outer_front), r(outer_rear), x1 - x0, p, d)
-    inner = cq.Solid.makeCone(r(inner_front), r(inner_rear), x1 - x0, p, d)
-    return outer.cut(inner)
+    """The tapered carbon boom [mm] (`pod.boom`)."""
+    return pod.boom(params)
+
+
+def bought_parts(params: dict) -> dict:
+    """The motor, propeller disk, brick and battery [mm], as simple solids where they sit (`pod.bought_shapes`)."""
+    return pod.bought_shapes(params)
 
 
 def wing(params: dict) -> cq.Shape:
-    """Both halves of the wing's foam core [mm], lofted by AeroSandbox from `geometry.make_wing`."""
+    """Both halves of the wing's outer surface [mm], lofted by AeroSandbox from `geometry.make_wing`: a placeholder
+    for the wing's own parts."""
     assembly = asb.Airplane(wings=[geo.make_wing(params)]).generate_cadquery_geometry()
     return assembly.toCompound()
 
 
-def spar(params: dict) -> cq.Shape:
-    """Both halves of the spar tube [mm], from `geometry.spar_ends`."""
-    root, end = ([float(v) * MM for v in p] for p in geo.spar_ends(params))
-    D = params["spar_diameters"][0]  # One straight tube, the root's
-    r_out = D * MM / 2
-    r_in = (D - 2 * min(hw.spar_wall, D / 4)) * MM / 2
-    return cq.Compound.makeCompound(
-        [_tube(root, end, r_out, r_in), _tube(root, [end[0], -end[1], end[2]], r_out, r_in)]
-    )
+def wing_placeholder(params: dict) -> SolidPart:
+    """`wing` as a part, for an assembly of the fuselage and tail alone. No mass: the wing's lanes carry it."""
+    return SolidPart(name="wing_placeholder", group="wing", material="placeholder", density=0.0, shape=wing(params),
+                     mirrored_twin=False, frame="airplane", mass_override=0.0, label="The wing's outer surface")
 
 
-def bought_parts(params: dict) -> dict:
-    """The motor, propeller disk, brick and battery [mm], as simple solids where they sit."""
-    _, z_motor, x_nose = pod.motor_axis(params)
-    r_can = hw.motor_diameter * MM / 2
-    can_length = 11.0  # Of the EX1103's can; the shaft makes up the rest of `hardware.motor_length`
-    motor = _tube((x_nose - can_length, 0, z_motor), (x_nose, 0, z_motor), r_can).fuse(
-        _tube((x_nose - hw.motor_length * MM, 0, z_motor), (x_nose, 0, z_motor), 0.75)
-    )
-    x_prop = x_nose + geo.propeller_x * MM
-    propeller = _tube((x_prop - 0.25, 0, z_motor), (x_prop + 0.25, 0, z_motor), hw.propeller_diameter * MM / 2)
-    lay = pod.avionics_layout(params)
-
-    def box(x0, x1, z0, z1, width):
-        return cq.Solid.makeBox(x1 - x0, width, z1 - z0, cq.Vector(x0, -width / 2, z0))
-
-    return {
-        "motor": motor,
-        "propeller_disk": propeller,
-        "brick": box(*lay["brick"], hw.brick_size[1] * MM),
-        "battery": box(*lay["battery"], hw.battery(params)["size"][1] * MM),
-    }
+##### Shapes of parts, in their frames
 
 
-def make_assembly(params: dict, parts: dict = None) -> cq.Assembly:
-    """The whole airplane as a CadQuery assembly, in geometry axes [mm], with `parts` = `printed_parts(params)`."""
-    parts = printed_parts(params) if parts is None else parts
+def move(shape: cq.Shape, m) -> cq.Shape:
+    """`shape` moved by the 4 x 4 `m` [mm]: a rotation and translation, or with a reflection (det < 0)."""
+    return pod._transformed(shape, m)
+
+
+def flat_shape(part: FlatPart) -> cq.Shape:
+    """A FlatPart's sheet [mm]: its outline less its holes, from w = 0 to its thickness, placed by `placement`."""
+    def wire(points):
+        return cq.Wire.makePolygon([cq.Vector(float(u), float(v), 0) for u, v in points], close=True)
+
+    face = cq.Face.makeFromWires(wire(part.outline), [wire(h) for h in part.holes])
+    solid = cq.Solid.extrudeLinear(face, cq.Vector(0, 0, part.thickness))
+    return solid if part.placement is None else move(solid, part.placement)
+
+
+def stock_shape(part: StockPart) -> cq.Shape:
+    """A StockPart [mm]: its section along each segment of its path (a round, or a rectangle whose height is along
+    `up`), as a compound of straight pieces."""
+    path = onp.asarray(part.path, dtype=float)
+    pieces = []
+    for k in range(len(path) - 1):
+        a, b = path[k], path[k + 1]
+        d = b - a
+        length = float(onp.linalg.norm(d))
+        if length < 1e-9:
+            continue
+        d = d / length
+        if len(part.section) == 1:
+            pieces.append(cq.Solid.makeCylinder(part.section[0] / 2, length, cq.Vector(*a), cq.Vector(*d)))
+            continue
+        up = onp.asarray(part.up[k] if part.up is not None else (0, 0, 1), dtype=float)
+        up = up - onp.dot(up, d) * d
+        if onp.linalg.norm(up) < 1e-9:  # The path along `up`: any normal
+            up = onp.cross(d, [1.0, 0, 0] if abs(d[0]) < 0.9 else [0, 1.0, 0])
+        up = up / onp.linalg.norm(up)
+        side = onp.cross(up, d)
+        width, height = part.section
+        plane = cq.Plane(origin=tuple(a), xDir=tuple(side), normal=tuple(d))
+        pieces.append(cq.Workplane(plane).rect(width, height).extrude(length).val())
+    return pieces[0] if len(pieces) == 1 else cq.Compound.makeCompound(pieces)
+
+
+def part_shape(part) -> cq.Shape:
+    """A part's shape [mm] in its frame."""
+    if isinstance(part, FlatPart):
+        return flat_shape(part)
+    if isinstance(part, StockPart):
+        return stock_shape(part)
+    return part.shape.val() if hasattr(part.shape, "val") else part.shape
+
+
+def placed(params: dict, part) -> list:
+    """
+    The part's instances in the airplane's frame [mm]: [(name, shape)]. A wing-half part goes on the right half,
+    turned about the root's leading edge (the x axis) by the dihedral, and its mirrored twin on the left; an
+    airplane-frame part stays as it is (with its twin mirrored, if it has one); a part in its own frame is not
+    placed.
+    """
+    if part.frame == "own":
+        return []
+    shape = part_shape(part)
+    if part.frame == "wing_half":
+        shape = shape.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), params["wing_dihedral"])
+    elif part.frame != "airplane":
+        raise ValueError(f"{part.name}: unknown frame {part.frame!r}")
+    out = [(part.name, shape)]
+    if part.mirrored_twin:
+        out.append((part.name + "_mirror", shape.mirror("XZ")))
+    return out
+
+
+def make_assembly(params: dict, parts: list = None) -> cq.Assembly:
+    """
+    The airplane as a CadQuery assembly [mm], in geometry axes: every part of `parts` (any lane's; by default the
+    fuselage and tail, `fuselage_parts`, with the wing's outer surface as a placeholder), placed (`placed`), named
+    by its name ("_mirror" on a left twin) and colored by its group.
+    """
+    parts = fuselage_parts(params) + [wing_placeholder(params)] if parts is None else parts
     assembly = cq.Assembly(name="Feather")
-    assembly.add(wing(params), name="wing", color=context)
-    assembly.add(spar(params), name="spar", color=carbon)
-    assembly.add(boom(params), name="boom", color=carbon)
-    for name, shape in bought_parts(params).items():
-        assembly.add(shape, name=name, color=context)
-    for name, (part, _) in tail.vtail_panels(params).items():
-        assembly.add(part.val(), name=name, color=balsa)
-    for name, (part, _) in parts.items():
-        assembly.add(part.val(), name=name, color=printed)
+    names = set()
+    for part in parts:
+        for name, shape in placed(params, part):
+            if name in names:
+                raise ValueError(f"Two parts named {name!r}")
+            names.add(name)
+            assembly.add(shape, name=name, color=color(part.group))
     return assembly
 
 
-def mass_report(params: dict, parts: dict = None) -> str:
+def write_step(assembly: cq.Assembly, path: Path) -> Path:
+    """Writes the assembly as STEP [mm]: each part a named, colored solid."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    assembly.save(str(path), exportType="STEP")
+    return path
+
+
+def write_stls(parts: list, out_dir: Path) -> list:
+    """Writes each printed part as STL [mm], on the bed as printed (its `print_placement`); returns the paths."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for part in parts:
+        if isinstance(part, SolidPart) and part.printed:
+            shape = part_shape(part)
+            shape = shape if part.print_placement is None else move(shape, part.print_placement)
+            paths.append(out_dir / f"{part.name}.stl")
+            cq.exporters.export(cq.Workplane().add(shape), str(paths[-1]))
+    return paths
+
+
+##### Mass check
+
+
+def model_masses(params: dict) -> dict:
+    """The mass model's items [kg] (`feather.mass.make_mass_props`), by name."""
+    props = mass_model.make_mass_props(params, geo.make_airplane(params), dsn.wing_structure_of(params))
+    return {k: float(v.mass) for k, v in props.items()}
+
+
+def mass_check(params: dict, parts: list = None) -> list:
     """
-    A table of the parts' masses [g], the printed ones at 100 % infill, with `parts` = `printed_parts(params)`;
-    against the mass model's `pod_mass` and, for a balsa V-tail (`hardware.vtail_areal_density`), its panels
-    and their fittings.
+    The fuselage's and tail's CAD masses against the model's, group by group: [(group, CAD [kg], model [kg], note)].
+    The model's V-tail (params["vtail_areal_density"] over both panels to the boom's axis) splits into its sheet
+    (the core and skins, `hardware.vtail_cores` and `vtail_skins`) and the fittings (`vtail_fittings_areal_density`:
+    the tape hinges and glue); its horns are in `hardware.linkages_mass`, with the pull lines and guides.
     """
-    parts = printed_parts(params) if parts is None else parts
-    panels = tail.vtail_panels(params)
-    lines = [f"{'part':20s} {'volume [cm^3]':>14s} {'density [g/cm^3]':>17s} {'mass [g]':>9s}"]
-    masses = {}
-    for name, (part, density) in {**parts, **panels}.items():
-        masses[name] = printed_mass(part, density)
-        lines.append(f"{name:20s} {part.val().Volume() / 1e3:14.2f} {density / 1e3:17.2f} {masses[name] * 1e3:9.2f}")
-    pod_total = sum(masses[k] for k in ("motor_mount", "avionics_mount", "wing_mount"))
-    balsa = sum(masses[k] for k in panels)
-    horns = masses["vtail_horn_right"] + masses["vtail_horn_left"]
-    area = geo.make_vtail(params).area()
-    sheet = hw.vtail_sheet_density * hw.vtail_sheet_thickness * area
-    fittings = hw.vtail_areal_density * area - sheet
-    lines += [
-        "",
-        f"Motor, avionics and wing mounts: {pod_total * 1e3:.2f} g; "
-        f"the model's hardware.pod_mass: {hw.pod_mass * 1e3:.2f} g",
-        f"V-tail balsa panels: {balsa * 1e3:.2f} g; the model's sheet (vtail_sheet_density x thickness x area): "
-        f"{sheet * 1e3:.2f} g",
-        f"V-tail horns: {horns * 1e3:.2f} g; the model's allowance for fittings: {fittings * 1e3:.2f} g, which also "
-        "holds the tape hinges and glue (not drawn)",
-        f"V-tail panels and horns: {(balsa + horns) * 1e3:.2f} g; the model's for a balsa tail "
-        f"(hardware.vtail_areal_density x area): {(sheet + fittings) * 1e3:.2f} g",
-        *(
-            [
-                f"  This design's mass model has another tail: {params['vtail_areal_density'] * area * 1e3:.2f} g "
-                f"(vtail_areal_density {params['vtail_areal_density']:.4f} kg/m^2)"
-            ]
-            if abs(params["vtail_areal_density"] - hw.vtail_areal_density) > 1e-9
-            else []
-        ),
-        f"V-tail mount: {masses['vtail_mount'] * 1e3:.2f} g; the model's (geometry.vtail_adapter): "
-        f"{float(geo.vtail_adapter(params)['mass']) * 1e3:.2f} g",
+    parts = fuselage_parts(params) if parts is None else parts
+    cad = {}
+    for part in parts:
+        cad[part.name] = part.mass() * part.quantity
+    model = model_masses(params)
+
+    def total(names):
+        return sum(cad[n] for n in names if n in cad)
+
+    def named(prefix):
+        return [p.name for p in parts if p.name.startswith(prefix)]
+
+    area = geo.make_vtail(params).area()  # Both panels, to the boom's axis [m^2]
+    fittings = hw.vtail_fittings_areal_density * area
+    springs = named("vtail_spring")
+    mounts = ["motor_mount", "avionics_mount", "wing_mount"]
+    propeller = [p.name for p in parts if p.group == "propeller"]
+    a = tail.adapter(params)
+    ### The sheet's area, the CAD's against the model's (both panels, mm^2), and where they differ: inside the sleeve's
+    # radius, where the model's panels run to the boom's axis, and the rest (aft of the hinge inboard of the
+    # ruddervator's root, cut away so that it swings clear; the hinge gap)
+    sheet_area = sum(p.area() for p in parts if p.group == "vtail_panel")
+    inside = 2 * a["tab_root"] * float(geo.vtail_root_chord(params, a["tab_root"] / MM / 2)) * MM
+    missing = area * MM**2 - sheet_area
+    sheet_note = (f"{sheet_area / 100:.1f} cm^2 of sheet against the model's {area * 1e4:.1f}: {inside / 100:.1f} inside "
+                  f"the sleeve's radius ({a['tab_root']:.1f} mm), where the model's panels run to the boom's axis, "
+                  f"{(missing - inside) / 100:.1f} aft of the hinge inboard of the ruddervators and in the hinge gap")
+    ### The shell: its full wall ahead of its taper, against the model's wall over the same sections
+    xsecs = geo.pod_xsecs(params)
+    shell = next((p for p in parts if p.name == "pod_shell"), None)
+    shell_note = "no shell"
+    if shell is not None:
+        x_end = float(xsecs[-2].xyz_c[0]) * MM
+        ahead = shell.shape.val().intersect(cq.Solid.makeBox(1e3, 1e3, 1e3, cq.Vector(x_end - 1e3, -500, -500)))
+        model_ahead = hw.lw_pla_density * hw.pod_shell_thickness * asb.Fuselage(xsecs=xsecs[:-1]).area_wetted()
+        shell_note = (f"ahead of its taper {ahead.Volume() * 1e-9 * shell.density * 1e3:.3f} g against the model's "
+                      f"{model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' holes")
+    rows = [
+        ("motor, avionics and wing mounts", total(mounts), model["pod"] - pod_wires_mass,
+         "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
+         "it does not scale with the root chord (the saddle) or the boom (sleeves, collars)"),
+        ("pod shell", total(["pod_shell"]), model["pod_shell"], shell_note),
+        ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
+        ("motor", total(["motor"]), model["motor"], "bought"),
+        ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),
+        ("propeller", total(propeller), model["propeller"], "bought"),
+        ("brick", total(["brick"]), model["brick"], "bought"),
+        ("battery", total(["battery"]), model["battery"], "bought"),
+        ("V-tail sheet (core and skins)", total([p.name for p in parts if p.group in ("vtail_panel", "vtail_skin")]),
+         model["vtail"] - fittings, sheet_note),
+        ("V-tail tape hinges and springs", total(named("vtail_hinge_tape")) + total(springs), fittings,
+         "model: vtail_fittings_areal_density, which also holds the glue (not drawn)"),
+        ("tail adapter", total(["vtail_mount"]), model["vtail_mount"],
+         "geometry.vtail_adapter's mass leaves out the pull lines' guide and the tab's chordwise fit (tail.gap) at the "
+         "sockets' ends and the sleeve's front"),
+        ("linkages: horns and pull lines", total(named("vtail_horn")) + total(named("pull_line")), model["linkages"],
+         "model: hardware.linkages_mass, a 2023 estimate of lines, guides and horns; the guides are printed in the "
+         "wing mount and the tail adapter, and so counted there"),
     ]
+    return rows
+
+
+def mass_report(params: dict, parts: list = None) -> str:
+    """`mass_check` as a table [g], the printed parts at 100 % infill, with each part's own mass after it."""
+    parts = fuselage_parts(params) if parts is None else parts
+    rows = mass_check(params, parts)
+    lines = [f"{'group':34s} {'CAD [g]':>8s} {'model [g]':>10s} {'diff':>7s}  note"]
+    for group, cad, model, note in rows:
+        diff = f"{(cad / model - 1) * 100:+6.1f}%" if model > 0 else "   n/a"
+        lines.append(f"{group:34s} {cad * 1e3:8.3f} {model * 1e3:10.3f} {diff}  {note}")
+    cad_total, model_total = sum(r[1] for r in rows), sum(r[2] for r in rows)
+    lines.append(f"{'total':34s} {cad_total * 1e3:8.3f} {model_total * 1e3:10.3f} {(cad_total / model_total - 1) * 100:+6.1f}%")
+    lines += ["", f"{'part':34s} {'mass [g]':>8s}  material"]
+    lines += [f"{p.name:34s} {p.mass() * p.quantity * 1e3:8.3f}  {p.material}" for p in parts]
     return "\n".join(lines)
 
 
-def export(params: dict, out_dir: Path = Path("build/cad")) -> None:
-    """Writes feather.step, parts/*.stl and masses.txt to `out_dir`."""
-    parts_dir = out_dir / "parts"
-    parts_dir.mkdir(parents=True, exist_ok=True)
-    parts = printed_parts(params)
-    make_assembly(params, parts).export(str(out_dir / "feather.step"))
-    for name, (part, _) in parts.items():
-        if name.startswith("vtail_horn"):  # Standing on its foot, as printed
-            part = tail.vtail_horn_flat(params)
-            part = part.mirror("XZ") if name.endswith("left") else part
-        cq.exporters.export(part, str(parts_dir / f"{name}.stl"))
-    (out_dir / "masses.txt").write_text(mass_report(params, parts) + "\n")
+def export(params: dict, out_dir: Path = Path("build/cad"), parts: list = None) -> Path:
+    """Writes feather.step (`make_assembly`), parts/*.stl (`write_stls`) and masses.txt to `out_dir`, of `parts`
+    (by default the fuselage and tail, with the wing as a placeholder); returns the STEP's path."""
+    out_dir = Path(out_dir)
+    fuselage = fuselage_parts(params) if parts is None else parts
+    step = write_step(make_assembly(params, fuselage + ([wing_placeholder(params)] if parts is None else [])),
+                      out_dir / "feather.step")
+    write_stls(fuselage, out_dir / "parts")
+    (out_dir / "masses.txt").write_text(mass_report(params, fuselage) + "\n")
+    return step
 
 
-def main(path: str = "designs/design_2023.json", out_dir: Path = Path("build/cad")):
-    from feather import design
-
-    params = design.load_params(path)
-    export(params, out_dir)
-    print((out_dir / "masses.txt").read_text())
-    print(f"Wrote {out_dir / 'feather.step'} and {out_dir / 'parts'}/*.stl")
+def main(path: str = "designs/design_2023.json", out_dir: str = "build/cad"):
+    params = dsn.load_params(path)
+    step = export(params, Path(out_dir))
+    print((Path(out_dir) / "masses.txt").read_text())
+    print(f"Wrote {step} and {Path(out_dir) / 'parts'}/*.stl")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:2])
+    main(*sys.argv[1:3])

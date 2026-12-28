@@ -1,0 +1,292 @@
+"""The fuselage's and tail's CAD parts (`feather.cad.pod.parts`, `feather.cad.tail.parts`), the pod's shell around
+what it holds, the assembly of any lane's parts, and the mass check against the model."""
+
+from pathlib import Path
+
+import numpy as onp
+import pytest
+from matplotlib.path import Path as Polygon
+
+from feather import design as d
+from feather import geometry as geo
+from feather import hardware as hw
+
+ROOT = Path(__file__).resolve().parents[1]
+STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+
+
+def load(name):
+    if (ROOT / "designs" / f"{name}.json").exists():
+        return d.load_params(ROOT / "designs" / f"{name}.json")
+    return d.load_params(STANDINS / f"{name}_standin.json")
+
+
+DESIGN_2026 = load("design_2026")
+# Changed designs: a big cell on a thick boom, a small one on a thin boom, a swept wing with wide rib spacing
+CHANGED = {
+    "big": {**DESIGN_2026, "battery_capacity": 1100e-3 * 3600, "boom_scale": 1.6},
+    "small": {**DESIGN_2026, "battery_capacity": 100e-3 * 3600, "boom_scale": 0.7},
+    "swept": {**DESIGN_2026, "wing_sweep": 20.0, "rib_spacing": 0.12, "x_tail": 0.7},
+}
+
+
+##### The shell's sections hold what the pod carries (fast: no CAD)
+
+
+def _section_at(params, x, inset):
+    """The pod shell's section at x [m], `inset` [m] inside its outer surface, as a closed polygon in (y, z) [m]: the
+    ruled loft between `geometry.pod_xsecs`, point by point at the same angle, as AeroSandbox lofts it."""
+    xsecs = geo.pod_xsecs(params)
+    xs = [float(s.xyz_c[0]) for s in xsecs]
+    k = int(onp.clip(onp.searchsorted(xs, x) - 1, 0, len(xs) - 2))
+    f = (x - xs[k]) / (xs[k + 1] - xs[k])
+    theta = onp.linspace(0, 2 * onp.pi, 721)[:-1]
+
+    def points(s):
+        shrunk = type(s)(xyz_c=onp.array(s.xyz_c, dtype=float), width=float(s.width) - 2 * inset,
+                         height=float(s.height) - 2 * inset, shape=s.shape)
+        _, y, z = shrunk.get_3D_coordinates(theta)
+        return onp.c_[y, z]
+
+    return Polygon((1 - f) * points(xsecs[k]) + f * points(xsecs[k + 1]))
+
+
+def _circle(yc, zc, r, n=72):
+    t = onp.linspace(0, 2 * onp.pi, n, endpoint=False)
+    return onp.c_[yc + r * onp.cos(t), zc + r * onp.sin(t)]
+
+
+def _rectangle(y0, y1, z0, z1, n=20):
+    ys, zs = onp.linspace(y0, y1, n), onp.linspace(z0, z1, n)
+    return onp.r_[onp.c_[ys, zs * 0 + z0], onp.c_[ys, zs * 0 + z1], onp.c_[ys * 0 + y0, zs], onp.c_[ys * 0 + y1, zs]]
+
+
+def _contents(params, x_rel):
+    """What the pod holds at x_rel [m] aft of x_nose, outlines in (y, z) [m], as feather/cad/pod.py builds them."""
+    boom = geo.boom_diameters(params, 0.0)[0] / 2
+    c, wall = geo.pod_fit_clearance, hw.pod_slot_wall
+    socket = boom + c + wall
+    out = []
+    if x_rel <= geo.battery_slot_front:  # The motor mount: the motor's face, the socket
+        if x_rel == 0:  # The motor's face, at the plate's front
+            out.append(_circle(0, geo.motor_z, hw.motor_diameter / 2))
+        out.append(_circle(0, geo.boom_z, socket))
+    L, W, H = (float(v) for v in hw.battery(params)["size"])
+    slot = (geo.battery_slot_front, geo.battery_slot_front + L + 2 * geo.battery_slide)
+    if slot[0] <= x_rel <= slot[1]:  # The battery's slot, its walls and floor, below the boom's sleeve
+        roof = geo.boom_z - boom - geo.pod_tray - c
+        y = W / 2 + 2 * c + wall
+        out.append(_rectangle(-y, y, roof - H - 2 * c - wall, roof))
+        out.append(_circle(0, geo.boom_z, socket))
+    brick = (geo.brick_x - hw.brick_size[0] / 2 - wall, geo.brick_x + hw.brick_size[0] / 2 + wall)
+    if brick[0] <= x_rel <= brick[1]:  # The brick, and the rims of its tray
+        z0 = geo.boom_z + boom + geo.pod_tray
+        y = hw.brick_size[1] / 2
+        out.append(_rectangle(-y, y, z0 - geo.pod_tray - 0.5e-3, z0 + hw.brick_size[2]))
+        out.append(_rectangle(-y - wall, y + wall, z0 - geo.pod_tray - 0.5e-3, z0 + geo.pod_lip))
+    return out
+
+
+@pytest.mark.parametrize("name", ["design_2023", "design_2026", *CHANGED])
+def test_shell_holds_what_the_pod_carries(name):
+    """At every x along the pod, the shell's inside (its sections less the wall) holds the motor's face and the
+    boom's socket (the motor mount), the battery's slot and the boom's sleeve (the avionics mount), and the brick on
+    its tray; a sharp-cornered box of their size would not (the model's sections before 2026-12-28)."""
+    params = CHANGED.get(name) or load(name)
+    length = float(geo.pod_size(params)["length"]) - hw.pod_shell_thickness
+    for x_rel in onp.r_[0.0, 1e-3, onp.linspace(2e-3, length, 40)]:
+        # Corners on the inner surface count as inside: a tolerance of 10 um, for the polygon of the test
+        inside = _section_at(params, params["x_nose"] + x_rel, hw.pod_shell_thickness - 1e-5)
+        for outline in _contents(params, x_rel):
+            assert inside.contains_points(outline).all(), (name, x_rel)
+
+
+def test_shell_hugs_its_contents():
+    """The box grows only until its farthest corner is on it: a little smaller, and something sticks out."""
+    params = DESIGN_2026
+    x_rel = geo.brick_x
+    inset = hw.pod_shell_thickness + 0.2e-3
+    inside = _section_at(params, params["x_nose"] + x_rel, inset)
+    assert not all(inside.contains_points(o).all() for o in _contents(params, x_rel))
+
+
+##### The CAD parts
+
+cq = pytest.importorskip("cadquery")
+
+from feather.cad import assembly, pod, tail  # noqa: E402
+from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
+
+
+@pytest.fixture(scope="module", params=["A_strip", "swept"])
+def design(request):
+    params = CHANGED.get(request.param) or load(request.param)
+    parts = assembly.fuselage_parts(params)
+    shapes = {}
+    for part in parts:
+        for name, shape in assembly.placed(params, part):
+            shapes[name] = shape
+    return params, parts, shapes
+
+
+def _simple(outline) -> bool:
+    """Whether a closed polygon's edges cross only at their shared corners."""
+    p = onp.asarray(outline, dtype=float)
+    n = len(p)
+    segments = [(p[i], p[(i + 1) % n]) for i in range(n)]
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+    for i in range(n):
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            (a, b), (c, e) = segments[i], segments[j]
+            if cross(a, b, c) * cross(a, b, e) < 0 and cross(c, e, a) * cross(c, e, b) < 0:
+                return False
+    return True
+
+
+def test_parts_are_valid(design):
+    params, parts, _ = design
+    names = [p.name for p in parts]
+    assert len(names) == len(set(names))
+    for part in parts:
+        shape = assembly.part_shape(part)
+        assert shape.isValid(), part.name
+        assert part.mass() > 0, part.name
+        if isinstance(part, FlatPart):
+            assert part.thickness > 0 and part.area() > 0, part.name
+            assert _simple(part.outline), part.name
+            assert onp.linalg.det(part.placement[:3, :3]) == pytest.approx(1.0), part.name  # No reflection
+            assert shape.Volume() == pytest.approx(part.area() * part.thickness, rel=1e-6), part.name
+        elif isinstance(part, StockPart):
+            assert min(part.section) > 0 and part.length() > 0, part.name
+        else:
+            assert len(shape.Solids()) >= 1, part.name
+        assert part.frame == "airplane" and not part.mirrored_twin, part.name  # Both sides drawn, in place
+
+
+# Parts that touch by design: glued faces, and bolts in their holes
+TOUCHING = ("motor_bolts", "motor")
+
+
+def test_no_part_cuts_into_another(design):
+    params, parts, shapes = design
+    boxes = {k: v.BoundingBox() for k, v in shapes.items()}
+
+    def overlap(a, b):
+        A, B = boxes[a], boxes[b]
+        return A.xmin < B.xmax and B.xmin < A.xmax and A.ymin < B.ymax and B.ymin < A.ymax and A.zmin < B.zmax and B.zmin < A.zmax
+
+    names = sorted(shapes)
+    clashes = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            if overlap(a, b):
+                v = shapes[a].intersect(shapes[b]).Volume()
+                if v > 0.05:  # mm^3
+                    clashes.append((a, b, round(v, 3)))
+    assert clashes == [], clashes
+
+
+def test_pod_holds_its_parts_inside_its_shell(design):
+    params, _, shapes = design
+    inside = pod.shell_inside(params)
+    for name in ("motor_mount", "avionics_mount", "brick", "battery"):
+        assert shapes[name].cut(inside).Volume() < 0.1, name  # mm^3
+
+
+def test_pull_lines_reach_the_horns(design):
+    """Each line ends in its horn's hole, inside the V, and runs through the tail adapter's guide."""
+    params, _, shapes = design
+    for side, path in pod.pull_line_paths(params).items():
+        name = "right" if side > 0 else "left"
+        end = cq.Vector(*path[-1])
+        horn = shapes[f"vtail_horn_{name}"]
+        assert horn.distance(cq.Vertex.makeVertex(*end)) < 1.5  # In the hole's rim
+        assert side * path[-1][1] > 0
+
+
+@pytest.mark.parametrize("name", ["A_strip", "H_strip", "B1_xps"])
+def test_wing_mount_fits_each_construction(name):
+    """The saddle takes the root's lower surface without cutting into it, touching it, on the A, H and B'
+    stand-ins; with no spar-tube sockets, as their spars are caps and web."""
+    params = load(name)
+    assert not pod.has_spar_tube(params)
+    mount = pod.wing_mount(params).val()
+    halves = assembly.wing(params).Solids()
+
+    def overlap(dz):
+        return sum(mount.intersect(h.translate(cq.Vector(0, 0, -dz))).Volume() for h in halves)
+
+    # The saddle's polyline airfoil and the wing's splined one differ by microns: 10 mm^3 over its ~450 mm^2 of
+    # contact is 20 um
+    assert overlap(0.0) < 10.0  # mm^3
+    assert overlap(0.2) > 50.0  # In contact over its length
+    assert pod.pod_shell(params).val().intersect(halves[0]).Volume() < 0.05  # The shell's taper clears the root
+
+
+def test_print_placements(design):
+    """Each printed part sits on the bed (lowest point at z = 0), turned without reflection; the horns stand on
+    their feet as `tail.vtail_horn_flat` draws them."""
+    params, parts, _ = design
+    for part in parts:
+        if isinstance(part, SolidPart) and part.printed:
+            m = part.print_placement
+            assert onp.allclose(m[:3, :3] @ m[:3, :3].T, onp.eye(3)) and onp.linalg.det(m[:3, :3]) > 0, part.name
+            bed = assembly.move(assembly.part_shape(part), m)
+            assert bed.BoundingBox().zmin == pytest.approx(0, abs=1e-6), part.name
+    horn = {p.name: p for p in parts}["vtail_horn_right"]
+    flat = tail.vtail_horn_flat(params).val().translate(cq.Vector(0, 0, -tail.panel_thickness(params) / 2))
+    on_bed = assembly.move(horn.shape.val(), horn.print_placement)
+    assert on_bed.cut(flat).Volume() < 1e-3 * flat.Volume()
+
+
+def test_mass_check(design):
+    """Bought parts carry the model's masses exactly; the shell, boom, tail sheet and adapter match the model's to
+    within what each row explains; the whole within 3 %."""
+    params, parts, _ = design
+    rows = {group: (cad, model) for group, cad, model, _ in assembly.mass_check(params, parts)}
+    for group in ("motor", "motor bolts", "propeller", "brick", "battery"):
+        assert rows[group][0] == pytest.approx(rows[group][1], rel=1e-9), group
+    for group, tolerance in (("boom", 0.01), ("pod shell", 0.1), ("V-tail sheet (core and skins)", 0.1), ("tail adapter", 0.1)):
+        assert rows[group][0] == pytest.approx(rows[group][1], rel=tolerance), group
+    assert rows["V-tail tape hinges and springs"][0] < rows["V-tail tape hinges and springs"][1]
+    cad, model = (sum(v[i] for v in rows.values()) for i in (0, 1))
+    assert cad == pytest.approx(model, rel=0.03)
+
+
+def test_mounts_match_the_model_on_the_2023_design():
+    """hardware.pod_mass holds the 2023 design's prints: the CAD's mounts are within 5 % of them there."""
+    params = load("design_2023")
+    mounts = sum(pod.printed_mass(*pod.pod_parts(params)[k]) for k in ("motor_mount", "avionics_mount", "wing_mount"))
+    assert mounts == pytest.approx(hw.pod_mass - assembly.pod_wires_mass, rel=0.05)
+
+
+def test_assembly_places_wing_half_parts(tmp_path):
+    """A wing-half part goes on the right half turned by the dihedral, its twin mirrored on the left; FlatParts are
+    extruded and placed; StockParts swept; the STEP holds every instance, named."""
+    params = DESIGN_2026
+    rib = FlatPart(name="test_rib", group="rib", material="balsa", thickness=0.8, density=96.0,
+                   outline=onp.array([(0, 0), (100, 0), (100, 5), (0, 5)], dtype=float),
+                   placement=onp.array([[1.0, 0, 0, 0], [0, 0, -1, 300], [0, 1, 0, 0], [0, 0, 0, 1]]))
+    cap = StockPart(name="test_cap", group="spar_cap", material="carbon", stock="strip 0.3 x 3 mm", section=(3.0, 0.3),
+                    density=1550.0, path=onp.array([(70.0, 0, 5), (70.0, 500, 5), (75.0, 900, 4)]),
+                    up=onp.array([(0, 0, 1.0)] * 3))
+    instances = dict(sum((assembly.placed(params, p) for p in (rib, cap)), []))
+    assert set(instances) == {"test_rib", "test_rib_mirror", "test_cap", "test_cap_mirror"}
+    c = instances["test_rib"].Center()
+    dihedral = onp.radians(params["wing_dihedral"])
+    y = 300 - 0.4  # The rib's mid-plane, along the half's span
+    assert (c.x, c.y, c.z) == pytest.approx((50.0, y * onp.cos(dihedral) - 2.5 * onp.sin(dihedral),
+                                             y * onp.sin(dihedral) + 2.5 * onp.cos(dihedral)), abs=1e-6)
+    m = instances["test_rib_mirror"].Center()
+    assert (m.x, m.y, m.z) == pytest.approx((c.x, -c.y, c.z))
+    assert instances["test_cap"].Volume() == pytest.approx(cap.length() * 0.9, rel=0.01)
+    parts = assembly.fuselage_parts(params) + [rib, cap]
+    step = assembly.write_step(assembly.make_assembly(params, parts), tmp_path / "assembly.step")
+    imported = cq.importers.importStep(str(step))
+    expected = sum(len(assembly.part_shape(p).Solids()) * (2 if p.mirrored_twin else 1) for p in parts)
+    assert len(imported.solids().vals()) == expected

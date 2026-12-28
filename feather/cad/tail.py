@@ -21,6 +21,10 @@ which stops at the hinge line, with a socket for each panel's root tab, as deep 
 part's root chord, and a guide for the two pull lines at its front. It does the job of the 2023 "VTail Mount" (its
 STL is in the git history, CAD/STLs, before 2026-12-27).
 
+`parts(params)` returns every part of the tail as `feather.cad.parts` types, in the airplane's frame: the panels' core
+and skins as FlatParts placed on both sides (the left one's outline turned over, so that no placement reflects), the
+hinge tapes, the torsion springs, the horns and the adapter.
+
 `templates` writes a 1:1 cutting template of the right panel (DXF and SVG); the left panel is its mirror
 image, so cut it from the same template turned over.
 
@@ -34,9 +38,11 @@ from pathlib import Path
 
 import aerosandbox.numpy as np
 import cadquery as cq
+import numpy as onp
 
 from feather import geometry as geo
 from feather import hardware as hw
+from feather.cad.parts import FlatPart, SolidPart, StockPart
 
 MM = 1e3  # Millimeters per meter
 
@@ -56,6 +62,12 @@ horn_foot = (9.0, 5.0, 0.6)  # Chordwise, spanwise and thick: the face glued to 
 slot_clearance = hw.vtail_socket_clearance * MM  # Of each socket on the sheet's thickness, total
 guide_hole_diameter = 1.0
 guide_length = 4.0
+
+### Hinge and spring, in mm (judged: the 2023 drawing names them, gives no sizes)
+hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (polypropylene film and its adhesive)
+spring_wire = 9 * 0.0254  # 9 thou music wire, Z-bent, CA-glued across the hinge on the outer face (2023)
+spring_legs = (6.0, 15.0)  # Each leg's length, chordwise into either part; the torsion length along the hinge
+spring_density = 7850.0  # Steel [kg/m^3]
 
 
 def printed_mass(part: cq.Workplane, density: float) -> float:
@@ -127,6 +139,10 @@ def outlines(params: dict) -> dict:
     """
     The cut outlines of the right panel in its flat frame [mm], as closed polygons {name: [(x, y), ...]}:
     the fixed part with its root tab, and the ruddervator. Each runs along the hinge, half the gap from it.
+
+    Between the socket's mouth (y_fixed) and the ruddervator's root (y_moving), the fixed part runs to the trailing
+    edge too, `hinge_gap` short of the ruddervator's root edge, which swings in its own plane: the model's panel
+    (`geometry.make_vtail`) is fixed and whole there.
     """
     ys, x_le, chord = planform(params)
     y_tab, y_fixed, y_moving = root_stations(params)
@@ -135,7 +151,12 @@ def outlines(params: dict) -> dict:
     out = lambda y, x: [(float(np.interp(y, ys, x)), y)] + list(zip(x[ys > y], ys[ys > y]))  # noqa: E731
     x_te = x_le + chord
     # The root tab is the fixed part's root, carried in to the sleeve's surface
-    fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab), (h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
+    fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab)]
+    y_aft = y_moving - hinge_gap  # Outboard edge of the fixed part aft of the hinge
+    if y_aft - y_fixed > 0.5:
+        root = [(float(np.interp(y_fixed, ys, x_te)), y_fixed)] + [(x, y) for x, y in zip(x_te, ys) if y_fixed < y < y_aft]
+        fixed += [(h - hinge_gap / 2, y_fixed)] + root + [(float(np.interp(y_aft, ys, x_te)), y_aft), (h - hinge_gap / 2, y_aft)]
+    fixed += [(h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
     ruddervator = [(h + hinge_gap / 2, y_moving), (h + hinge_gap / 2, ys[-1])] + out(y_moving, x_te)[::-1]
     return {"fixed": fixed, "ruddervator": ruddervator}
 
@@ -228,6 +249,161 @@ def panel_to_geometry(part: cq.Workplane, params: dict, side: int = 1) -> cq.Wor
         .translate((params["x_tail"] * MM, 0, geo.boom_z * MM))
     )
     return part.mirror("XZ") if side < 0 else part
+
+
+def panel_matrix(params: dict, side: int = 1) -> onp.ndarray:
+    """
+    The 4 x 4 [mm] that `panel_to_geometry` applies: from the right panel's flat frame to geometry axes, mirrored
+    to the left for side=-1 (a determinant of -1).
+    """
+    def rotation(axis, deg):
+        c, s_ = onp.cos(onp.radians(deg)), onp.sin(onp.radians(deg))
+        i, j = [k for k in range(3) if k != axis]
+        r = onp.eye(4)
+        r[i, i], r[i, j], r[j, i], r[j, j] = c, -s_, s_, c
+        return r if axis != 1 else r.T  # About y, z turns toward x
+
+    def shift(x, y, z):
+        m = onp.eye(4)
+        m[:3, 3] = x, y, z
+        return m
+
+    m = (shift(params["x_tail"] * MM, 0, geo.boom_z * MM) @ rotation(0, params["vtail_dihedral"])
+         @ rotation(1, params["vtail_incidence"]) @ shift(-float(hinge_x(params)), 0, 0))
+    return onp.diag([1.0, -1.0, 1.0, 1.0]) @ m if side < 0 else m
+
+
+def _flat_placement(params: dict, side: int, w: float) -> tuple:
+    """
+    (mirror, placement): how a FlatPart cut from the right panel's outline goes on panel `side`, its back face at
+    `w` [mm] off the mid-plane: on the right, as is; on the left, its outline turned over (v -> -v, `mirror` -1)
+    and placed by a rotation, so that the placement is never a reflection.
+    """
+    shift = onp.eye(4)
+    shift[2, 3] = w
+    flip = onp.diag([1.0, -1.0, 1.0, 1.0]) if side < 0 else onp.eye(4)
+    return (-1 if side < 0 else 1), panel_matrix(params, side) @ flip @ shift
+
+
+def _ccw(points, mirror: int = 1) -> onp.ndarray:
+    """(N, 2) points with v times `mirror`, counterclockwise, the closing point dropped."""
+    pts = onp.array(points, dtype=float) * [1.0, mirror]
+    if onp.allclose(pts[0], pts[-1]):
+        pts = pts[:-1]
+    x, y = pts.T
+    return pts if onp.dot(x, onp.roll(y, -1)) - onp.dot(y, onp.roll(x, -1)) > 0 else pts[::-1]
+
+
+def bevel_marks(params: dict) -> list:
+    """Polylines [mm, flat frame] of the ruddervator's bevel, on each face: its leading edge (the hinge, half the gap
+    aft) and the line `bevel` deg back from it to which the face is sanded (as `vtail_panel_flat` cuts it)."""
+    ys, _, _ = planform(params)
+    _, _, y_moving = root_stations(params)
+    t = panel_thickness(params)
+    x_le = float(hinge_x(params)) + hinge_gap / 2
+    width = (t / 2 - 0.02) * np.tand(bevel)
+    return [onp.array([(x, y_moving), (x, ys[-1])]) for x in (x_le, x_le + width)]
+
+
+def spring_path(params: dict) -> onp.ndarray:
+    """The torsion spring's Z [mm, flat frame, on the outer face]: forward into the fixed part, along the hinge,
+    aft into the ruddervator, outboard of the horn."""
+    _, y_horn = horn_station(params)
+    h, (leg, run) = float(hinge_x(params)), spring_legs
+    y0 = y_horn + horn_foot[1] / 2 + 3.0
+    z = -panel_thickness(params) / 2 - hinge_tape["thickness"] - spring_wire / 2  # Over the outer face's tape
+    return onp.array([(h - leg, y0, z), (h, y0, z), (h, y0 + run, z), (h + leg, y0 + run, z)])
+
+
+def parts(params: dict) -> list:
+    """
+    Every part of the tail, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types, both sides:
+    the panels' core (balsa or Rohacell, params["vtail_core"]) as FlatParts, the fixed part and the ruddervator
+    apart, and the skins on both faces (params["vtail_skin"], if any); the hinge tape on both faces; the printed
+    horns (on their feet, as printed) and the tail adapter; the torsion springs. The ruddervators' bevels are
+    marks on their cores (sanded after cutting); the solids of `vtail_panel` have them cut.
+    """
+    t = panel_thickness(params)
+    core_name = params.get("vtail_core") or "balsa"
+    core = hw.vtail_cores[core_name]
+    skin = hw.vtail_skins.get(params.get("vtail_skin"))
+    t_skin = skin["thickness"] * MM if skin else 0.0
+    t_core = t - 2 * t_skin
+    sheets = [(core_name, t_core, core["density"], -t_core / 2, (0.0, 1.0) if core_name == "balsa" else None, "")]
+    if skin:
+        rho = skin["areal_density"] / skin["thickness"]
+        diag = (2**-0.5, 2**-0.5)  # Its fibres at +-45 deg to the hinge
+        sheets += [(params["vtail_skin"], t_skin, rho, -t / 2, diag, "_outer_skin"),
+                   (params["vtail_skin"], t_skin, rho, t / 2 - t_skin, diag, "_inner_skin")]
+    ys, _, _ = planform(params)
+    _, _, y_moving = root_stations(params)
+    h = float(hinge_x(params))
+    tape = hinge_tape
+    def tape_outline(y0):
+        return [(h - tape["width"] / 2, y0), (h + tape["width"] / 2, y0), (h + tape["width"] / 2, ys[-1]),
+                (h - tape["width"] / 2, ys[-1])]
+
+    # The outer face's tape runs the whole hinge; the inner face's starts outboard of the horn's foot (judged)
+    _, y_horn = horn_station(params)
+    tape_roots = dict(outer=y_moving, inner=y_horn + horn_foot[1] / 2 + gap)
+    out = []
+    for side in (1, -1):
+        name = "right" if side > 0 else "left"
+        for material, thickness, density, w, grain, suffix in sheets:
+            mirror, placement = _flat_placement(params, side, w)
+            for piece, outline in outlines(params).items():
+                marks = bevel_marks(params) if piece == "ruddervator" and not suffix else []
+                out.append(FlatPart(
+                    name=f"vtail_{piece}_{name}{suffix}", group="vtail_skin" if suffix else "vtail_panel",
+                    material=material, thickness=thickness, density=density, outline=_ccw(outline, mirror),
+                    grain=None if grain is None else (grain[0], grain[1] * mirror), mirrored_twin=False, frame="airplane",
+                    placement=placement,
+                    marks=[m * [1.0, mirror] for m in marks],
+                    label=f"V-tail {piece}, {name}" + (f", {suffix[1:].replace('_', ' ')}" if suffix else "")
+                    + (f"; sand a {bevel:g} deg bevel each face along its leading edge" if marks else ""),
+                ))
+        for face, w in (("outer", -t / 2 - tape["thickness"]), ("inner", t / 2)):
+            mirror, placement = _flat_placement(params, side, w)
+            out.append(FlatPart(
+                name=f"vtail_hinge_tape_{name}_{face}", group="hinge", material="tape", thickness=tape["thickness"],
+                density=tape["density"], outline=_ccw(tape_outline(tape_roots[face]), mirror), grain=None, mirrored_twin=False,
+                frame="airplane", placement=placement, label=f"Hinge tape, {face} face (judged: clear tape)",
+            ))
+        m = panel_matrix(params, side)
+        path = (m @ onp.c_[spring_path(params), onp.ones(4)].T).T[:, :3]
+        normal = m[:3, :3] @ [0, 0, 1.0]
+        out.append(StockPart(
+            name=f"vtail_spring_{name}", group="hinge", material="music wire", stock="music wire 9 thou (0.23 mm)",
+            section=(spring_wire,), density=spring_density, path=path, up=onp.tile(normal, (4, 1)),
+            mirrored_twin=False, frame="airplane", label="Torsion spring, Z-bent, CA-glued across the hinge",
+        ))
+        horn = vtail_horn(params, side)
+        bed = onp.eye(4)
+        bed[2, 3] = -t / 2  # The horn's foot on the panel's face, z = t/2 in the flat frame
+        flip = onp.diag([1.0, -1.0, 1.0, 1.0]) if side < 0 else onp.eye(4)
+        out.append(SolidPart(
+            name=f"vtail_horn_{name}", group="printed", material="PLA", density=_pla_density(), shape=horn,
+            mirrored_twin=False, frame="airplane", printed=True,
+            print_placement=bed @ flip @ onp.linalg.inv(m), label=f"Horn, {name} ruddervator",
+        ))
+    mount = vtail_mount(params)
+    bed = onp.eye(4)
+    bed[:3, :3] = [[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]]  # Standing on its closed rear end: x -> -z
+    from feather.cad.pod import _transformed  # Here, as pod imports this module
+
+    bb = _transformed(mount, bed).BoundingBox()
+    bed[:3, 3] = [-(bb.xmin + bb.xmax) / 2, -(bb.ymin + bb.ymax) / 2, -bb.zmin]
+    out.append(SolidPart(
+        name="vtail_mount", group="printed", material="LW-PLA", density=hw.lw_pla_density, shape=mount,
+        mirrored_twin=False, frame="airplane", printed=True, print_placement=bed, label="Tail adapter",
+    ))
+    return out
+
+
+def _pla_density():
+    from feather.cad.pod import pla_density  # Here, as pod imports this module
+
+    return pla_density
 
 
 def vtail_panel(params: dict, side: int = 1, deflection: float = 0.0) -> cq.Workplane:
