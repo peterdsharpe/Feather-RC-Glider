@@ -26,10 +26,12 @@ How the foam is built:
   ply wraps the nose from the caps' aft edge on top round the leading edge to the caps' aft edge below: it
   overlaps the spar caps (`ply_overlap`, judged), which it ties to the nose.
 - B', B: per panel a front core (leading edge to the slot) and an aft core (slot to where the core ends), from one
-  block in three passes (top, bottom, slot; `constructions.build` counts 3). The core ends where it is thinner
-  than `core_edge_min` (judged); aft of that, the skins run straight to the trailing edge, as the Mylar sheets
-  bridge it, and bond there into a laminate 2 skins thick (constructions.constraints' comment): the wedge between
-  them (at most `core_edge_min` deep) is left to the laminating resin.
+  block in three passes (top, bottom, slot; `constructions.build` counts 3). The core ends at one chord fraction
+  along the half (`core_end_index`), so that neighbouring panels meet, where the thinnest of the panels' end
+  sections is `core_edge_min` (judged) thick; aft of that, the skins run straight to the trailing edge, as the
+  Mylar sheets bridge it, and bond there into a laminate 2 skins thick (constructions.constraints' comment): the
+  wedge between them (as deep as the core's end, `core_edge_min` where the section is thinnest) is left to the
+  laminating resin.
 - Cloth patterns: each skin developed flat (spanwise u, arc length from the leading edge v), with `cloth_trim`
   (judged) all round; Mylar mold sheets: the same development with `mold_margin` (judged) for the bag.
 
@@ -59,6 +61,10 @@ cloth_trim = 10.0  # Trim margin of a cloth pattern, all round [mm] (judged)
 mold_margin = 25.0  # Of a Mylar mold sheet past the skin, all round, for the bag's seal [mm] (judged)
 mold_sheet_thickness = 0.25  # Polyester (Mylar) mold sheet, 0.010 in [mm] (judged; the model has none)
 mold_sheet_density = 1390.0  # Polyester [kg/m^3]
+# A foam block's margins past its panel's cores (`foam_block`) [mm], judged: 10 on the chord (the wire's lead-in and
+# lead-out), 5 above and below (the cradle under the core); none on the span: the block is cut to the panel's length,
+# its end faces the root and tip planes, where the templates are pinned and the cut files' paths are given
+block_margin = (10.0, 5.0)  # (chord, depth)
 skin_materials = {"B'": "carbon_tissue", "B": "glass", "H": "glass"}
 FOAMED = ("H",) + cs._MOLDED
 
@@ -261,9 +267,15 @@ def _core_end_index(params, c: _Curves) -> float:
 
 
 def core_end_index(params: dict, panel: int) -> float:
-    """Where the molded core ends in a panel, as a fractional vertex index (a chord fraction): the more forward of its
-    ends' (`_core_end_index`), so that it is one ruling, at least `core_edge_min` thick along the panel."""
-    return min(_core_end_index(params, _curves(params, y)) for y in panels(params)[panel])
+    """Where the molded core ends in a panel, as a fractional vertex index (a chord fraction): the most forward of every
+    panel end's (`_core_end_index`). One chord fraction along each panel makes its end one ruling, at least
+    `core_edge_min` thick along it; the same at both sides of every joint makes neighbouring panels' cores meet
+    there: so one for the whole half. (`panel` is kept for the callers: the end does not depend on it.)"""
+    key = ("core_end", json.dumps(params, sort_keys=True, default=str))
+    if key not in _cache:
+        ys = sorted({y for ends in panels(params) for y in ends})
+        _cache[key] = min(_core_end_index(params, _curves(params, y)) for y in ys)
+    return _cache[key]
 
 
 @dataclass
@@ -571,15 +583,18 @@ def _patterns(params) -> list:
     return out
 
 
-def foam_block(params: dict, panel: int, margin: float = 10.0) -> dict:
+def foam_block(params: dict, panel: int) -> dict:
     """The panel's foam block [mm]: its datum (x0, z0) in the wing half's frame, size (x, y, z), and the faces' y.
-    The block's faces are the panel's root and tip planes; it holds both ends' cores with `margin` (judged)."""
+    The block's faces are the panel's root and tip planes; it holds both ends' cores with `block_margin` on the chord
+    and the depth, out to whole mm. The one source of a block's size: the cut files'
+    headers, the templates and the drawings take it from here."""
     y0, y1 = panels(params)[panel]
     polys = [p for name, (ps, _) in matched(params, panel).items() if name.startswith("core") or name == "envelope"
              for p in ps]
     pts = np.vstack(polys)
-    x0, z0 = np.floor(pts.min(axis=0) - margin)
-    x1, z1 = np.ceil(pts.max(axis=0) + margin)
+    mx, mz = block_margin
+    x0, z0 = np.floor(pts.min(axis=0) - [mx, mz])
+    x1, z1 = np.ceil(pts.max(axis=0) + [mx, mz])
     return dict(x0=float(x0), z0=float(z0), size=(float(x1 - x0), float(y1 - y0), float(z1 - z0)), y0=y0, y1=y1)
 
 
@@ -605,7 +620,7 @@ def parts(params: dict) -> list:
         X, Y, Z = b["size"]
         box = cq.Solid.makeBox(X, Y, Z, cq.Vector(b["x0"], y0, b["z0"]))
         out.append(SolidPart(name=f"panel{p + 1}_block", group="foam_block", material=foam_name, density=foam["density"],
-                             shape=box, label=f"{foam_name} block {X:.0f} x {Y:.0f} x {Z:.0f} mm (chord x span x depth)"))
+                             shape=box, label=f"{foam_name} block {Y:.1f} x {X:.0f} x {Z:.0f} mm (span x chord x depth)"))
     return out + _patterns(params)
 
 
@@ -649,7 +664,8 @@ def mass_reconciliation(params: dict) -> dict:
 
     Core: the model counts foam over the airfoil's whole section (B', B) or its whole nose to the spar line (H). The
     CAD's foam leaves out the slot of the caps and web (H: its half ahead of the spar line), the skins' own thickness,
-    and (B', B) the section aft of the core's end, thinner than `core_edge_min`. Skin: H's ply laps over the caps'
+    and (B', B) the section aft of the core's end (`core_end_index`: one chord fraction along the half, where its
+    thinnest section is `core_edge_min` thick). Skin: H's ply laps over the caps'
     aft halves, aft of the spar line where the model's ends.
     """
     kind = params["wing_construction"]
@@ -692,7 +708,8 @@ def mass_reconciliation(params: dict) -> dict:
 
         out["core"]["slot of the caps and web"] = rho * _per_panel(params, slot_area)
         out["core"]["the skins' thickness"] = rho * _per_panel(params, inset_area)
-        out["core"][f"aft of the core's end (thinner than {core_edge_min(params):g} mm)"] = rho * _per_panel(params, aft_area)
+        out["core"][f"aft of the core's end (one chord fraction along the half, where the thinnest section is "
+                    f"{core_edge_min(params):g} mm thick)"] = rho * _per_panel(params, aft_area)
     for group, cad, model in mass_check(params):
         out[group]["residual"] = model - cad - sum(out[group].values())
     return out
