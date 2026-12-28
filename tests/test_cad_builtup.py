@@ -1,0 +1,223 @@
+"""The built-up structure and every construction's spar (feather.cad.builtup): geometry and the mass check."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+pytest.importorskip("cadquery")
+
+from matplotlib.path import Path as MplPath  # noqa: E402
+
+from feather import constructions as C  # noqa: E402
+from feather import design as d  # noqa: E402
+from feather import geometry as geo  # noqa: E402
+from feather.cad import builtup as b  # noqa: E402
+from feather.cad import wing  # noqa: E402
+from feather.cad.parts import FlatPart, StockPart  # noqa: E402
+
+STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+NAMES = ["A_strip", "A1_strip", "A_rod", "H_strip", "B1_xps", "B_xps"]
+
+
+def load(name):
+    path = STANDINS / f"{name}_standin.json"
+    if not path.exists():
+        pytest.skip(f"no stand-in {path}")
+    return d.load_params(path)
+
+
+def changed():
+    """A design unlike the stand-ins: swept 20 deg, ribs 120 mm apart, the bottom covered, three cap layers."""
+    p = dict(load("A1_strip"))
+    p.update(wing_sweep=20.0, rib_spacing=0.12)
+    n = len(geo.wing_stations(p))
+    p["cap_layers"] = [3.0] * 3 + [2.0] * 4 + [1.0] * (n - 7)
+    return p
+
+
+DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed}
+
+
+@pytest.fixture(scope="module", params=list(DESIGNS))
+def design(request):
+    p = DESIGNS[request.param]()
+    return request.param, p, b.parts(p)
+
+
+def _inside(points, contour, tol):
+    """Each point inside the closed contour, or within tol [mm] of it."""
+    inside = MplPath(np.vstack([contour, contour[:1]])).contains_points(points)
+    return inside | (_distance_to_polyline(points, np.vstack([contour, contour[:1]])) < tol)
+
+
+def _distance_to_polyline(points, line):
+    a, c = line[:-1][None], line[1:][None]
+    p = points[:, None]
+    t = np.clip(np.sum((p - a) * (c - a), axis=2) / np.sum((c - a) ** 2, axis=2), 0, 1)
+    return np.min(np.linalg.norm(p - a - t[..., None] * (c - a), axis=2), axis=1)
+
+
+def test_builds_every_design(design):
+    name, p, parts = design
+    groups = {q.group for q in parts}
+    assert {"spar_cap", "web", "brace"} <= groups
+    kind = p["wing_construction"]
+    if kind in ("A", "A'"):
+        assert {"rib", "riblet", "rib_cap", "dbox", "le_strip", "te_strip", "film"} <= groups
+    if kind == "H":
+        assert {"rib", "rib_cap", "te_strip", "film"} <= groups and "dbox" not in groups
+    if kind in ("B'", "B"):
+        assert groups == {"spar_cap", "web", "brace"}
+    assert len({q.name for q in parts}) == len(parts)
+    for q in parts:
+        assert q.mass() > 0, q.name
+        if isinstance(q, FlatPart):
+            assert q.thickness > 0 and b._area(q.outline) > 0, q.name  # Counterclockwise
+            assert b._simple(q.outline), f"{name}: {q.name}'s outline crosses itself"
+            if q.placement is not None:
+                R = q.placement[:3, :3]
+                assert np.allclose(R.T @ R, np.eye(3), atol=1e-9) and np.linalg.det(R) > 0, q.name
+        if isinstance(q, StockPart):
+            assert all(s > 0 for s in q.section) and q.length() > 0, q.name
+
+
+def test_section_matches_the_loft():
+    """The dense outer surface is `wing.section`'s (te_thickness_min 0), turned about the spar alike."""
+    p = changed()
+    p["wing_twists"] = list(np.linspace(0, -3, len(p["wing_twists"])))
+    for eta in (0.0, 0.43, 1.0):
+        st = b.Station(p, eta * p["span"] / 2 * 1e3)
+        x, zu, zl = wing.section(p, eta, 0.0)
+        up, lo = st.to_half(st.outer_upper), st.to_half(st.outer_lower)
+        k = slice(1, -1)
+        assert np.allclose(np.interp(x[k], up[:, 0], up[:, 1]), zu[k], atol=0.01)  # wing.section resamples its 60
+        assert np.allclose(np.interp(x[k], lo[:, 0], lo[:, 1]), zl[k], atol=0.01)
+
+
+def test_rib_count_rule():
+    p = load("A_strip")
+    hs = p["span"] / 2 * 1e3
+    for s in (0.01, 0.05, 0.12, 0.5, 2.0):
+        y = b.rib_stations(dict(p, rib_spacing=s))
+        assert len(y) == max(2, round(hs / (s * 1e3)) + 1)
+        assert y[0] == 0 and np.isclose(y[-1], hs) and np.allclose(np.diff(y), np.diff(y)[0])
+
+
+def test_layer_end_rule_and_cap_mass():
+    p = changed()
+    y = np.asarray(geo.wing_stations(p)) * p["span"] / 2 * 1e3
+    ends = b.cap_layer_ends(p)
+    assert np.allclose(ends, [(y[2] + y[3]) / 2, (y[6] + y[7]) / 2, y[-1]][::-1])
+    p0 = dict(p, cap_layers=[2.0] * (len(y) - 1) + [0.0])
+    assert np.allclose(b.cap_layer_ends(p0), [(y[-2] + y[-1]) / 2] * 2)
+    for p_ in (dict(p, wing_sweep=0.0), load("A_rod"), load("H_strip")):
+        rows = {g: (c, m) for g, c, m in b.mass_check(p_)}
+        cad, model = rows["spar_cap"]
+        assert abs(cad / model - 1) < 0.01  # Exact but for the root's cant and the path's sweep
+
+
+def test_notches_are_the_models_stack():
+    for name in ("A_strip", "A_rod", "H_strip"):
+        p = load(name)
+        sv, v = C.settings_of(p), C.variables_of(p)
+        for y in b.rib_stations(p)[::4]:
+            st = b.station(p, y)
+            sec = C.section(geo.make_wing_airfoil(p), st.c / 1e3, sv, dict(v, cap_layers=float(st.n_layers)), p["spar_x_over_c"])
+            if not st.bundled or st.n_layers >= 2:  # The model's rods are one high, smoothly, only from 2 up
+                assert np.isclose(st.stack, float(sec["stack"]) * 1e3, atol=1e-4)
+                assert np.isclose(st.cap_width, float(sec["cap_width"]) * 1e3, atol=1e-4)
+            notch = st.cap_notch(True, 0.0)
+            P, T, N = st.cap_frame(True)
+            depth = np.ptp((notch - P) @ N)
+            width = np.ptp((notch - P) @ T)
+            assert np.isclose(depth, st.stack) and np.isclose(width, st.cap_width)
+            # The skin's inside at the spar is the model's, to the slope's second order
+            assert np.isclose(P[1], (float(sec["z_cap_top"]) + float(sec["stack"]) / 2) * 1e3, atol=0.01)
+
+
+def test_nose_is_the_outer_section_less_the_sheet():
+    """The rib nose's top and bottom edges lie the D-box sheet inside the outer section (within 0.01 mm), and every
+    rib piece lies inside the section."""
+    for name in ("A_strip", "A1_strip"):
+        p = load(name)
+        for r in b._build(p)["extra"]["ribs"][::3]:
+            st = r["station"]
+            nose = b._unturn(r["pieces"]["nose"], st.t, st.x_spar, st.xs)
+            _, x_seat = st.le_square()
+            edge = nose[(nose[:, 0] > x_seat + 0.2) & (nose[:, 0] < st.xs - st.cap_width / 2 - 0.2)]
+            dist = _distance_to_polyline(edge, st.contour)
+            assert len(edge) > 20 and np.allclose(dist, st.t_skin, atol=0.01), (name, r["y"], dist.min(), dist.max())
+            for piece in r["pieces"].values():
+                assert _inside(b._unturn(piece, st.t, st.x_spar, st.xs), st.contour, 1e-3).all()
+
+
+def _overlap(a, c):
+    f = b._bool("intersect", b._face(a), b._face(c))
+    return sum(abs(b._area(o)) for o in b._outlines(f)) if f.Faces() else 0.0
+
+
+def test_section_layers_do_not_cross(design):
+    name, p, parts = design
+    known = b.conflicts(p)
+    ys = b.rib_stations(p) if p["wing_construction"] in ("A", "A'", "H") else np.linspace(0, p["span"] / 2e-3, 5)
+    for y in (ys[0], ys[len(ys) // 2], ys[-1]):
+        if any(abs(y - yc) < 60 and what == "spar caps overlap" for yc, what, _ in known):
+            continue
+        layers = b.section_layers(p, y)
+        st = b.station(p, y)
+        outer = st.to_half(st.contour)
+        for i, (g, _, poly) in enumerate(layers):
+            assert b._simple(poly) and abs(b._area(poly)) > 0, (name, y, g)
+            if g in ("spar_cap", "web", "rib", "riblet", "rib_cap", "le_strip", "dbox", "brace"):
+                assert _inside(poly, outer, 0.01).all(), (name, y, g)
+            for g2, _, poly2 in layers[i + 1:]:
+                if "film" in (g, g2):
+                    continue
+                assert _overlap(poly, poly2) < 0.01, (name, y, g, g2)
+
+
+def test_known_conflicts():
+    """The A_strip stand-in's tilted caps cross near the tip, where its model leaves them 0.05 mm (see conflicts)."""
+    found = b.conflicts(load("A_strip"))
+    assert found and all(y > 800 for y, what, _ in found if what == "spar caps overlap")
+    assert not [c for c in b.conflicts(load("H_strip")) if c[1] == "spar caps overlap"]
+
+
+def test_mass_check(design):
+    name, p, parts = design
+    rows = {g: (c, m) for g, c, m in b.mass_check(p)}
+    # The model's masses are per unit span: a swept member is longer by 1/cos(its sweep)
+    longer = {}
+    for q in parts:
+        if isinstance(q, StockPart) and q.group in ("spar_cap", "le_strip", "te_strip"):
+            longer.setdefault(q.group, []).append(q.length() / np.ptp(q.path[:, 1]))
+    longer = {g: np.mean(v) for g, v in longer.items()}
+    longer["web"] = longer["spar_cap"]
+    for g in ("spar_cap", "web", "le_strip", "te_strip", "film"):
+        if g in rows:
+            cad, model = rows[g]
+            assert abs(cad / (model * longer.get(g, 1.0)) - 1) < 0.02, (name, g, cad, model)
+    if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
+        cad, model = rows["dbox"]
+        assert 0 < cad / model - 1 < 0.05, (name, cad, model)
+    for g in ("rib", "riblet", "rib_cap"):  # Discrete against continuous: within a fifth
+        if g in rows:
+            cad, model = rows[g]
+            assert abs(cad / model - 1) < 0.2, (name, g, cad, model)
+
+
+def test_board_and_tabs():
+    p = changed()
+    z = b.board_z(p)
+    ribs = [q for q in b.parts(p) if q.group == "rib"]
+    tabs = b.tabs(p)
+    for y in b.rib_stations(p):  # Two a rib
+        assert sum(np.isclose(t["y"], y) for t in tabs) == 2
+    for t in tabs:
+        assert t["z_board"] == z and t["z_top"] - z >= C.settings_of(p).rib_tab_height * 1e3 - 1e-9
+    for q in ribs:  # Every rib's lowest edge is the board, flat
+        v = q.outline[:, 1]
+        stretch = q.placement[2, 1]  # The root's v is z / cos(dihedral)
+        assert np.isclose(v.min() * stretch, z, atol=1e-6)
+        assert np.sum(np.isclose(v * stretch, z, atol=1e-6)) >= 2
