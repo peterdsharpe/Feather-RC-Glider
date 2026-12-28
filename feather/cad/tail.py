@@ -21,6 +21,10 @@ which stops at the hinge line, with a socket for each panel's root tab, as deep 
 part's root chord, and a guide for the two pull lines at its front. It does the job of the 2023 "VTail Mount" (its
 STL is in the git history, CAD/STLs, before 2026-12-27).
 
+`parts(params)` returns every part of the tail as `feather.cad.parts` types, in the airplane's frame: the panels' core
+and skins as FlatParts placed on both sides (the left one's outline turned over, so that no placement reflects), the
+hinge tapes, the torsion springs, the horns and the adapter.
+
 `templates` writes a 1:1 cutting template of the right panel (DXF and SVG); the left panel is its mirror
 image, so cut it from the same template turned over.
 
@@ -135,6 +139,10 @@ def outlines(params: dict) -> dict:
     """
     The cut outlines of the right panel in its flat frame [mm], as closed polygons {name: [(x, y), ...]}:
     the fixed part with its root tab, and the ruddervator. Each runs along the hinge, half the gap from it.
+
+    Between the socket's mouth (y_fixed) and the ruddervator's root (y_moving), the fixed part runs to the trailing
+    edge too, `hinge_gap` short of the ruddervator's root edge, which swings in its own plane: the model's panel
+    (`geometry.make_vtail`) is fixed and whole there.
     """
     ys, x_le, chord = planform(params)
     y_tab, y_fixed, y_moving = root_stations(params)
@@ -143,7 +151,12 @@ def outlines(params: dict) -> dict:
     out = lambda y, x: [(float(np.interp(y, ys, x)), y)] + list(zip(x[ys > y], ys[ys > y]))  # noqa: E731
     x_te = x_le + chord
     # The root tab is the fixed part's root, carried in to the sleeve's surface
-    fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab), (h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
+    fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab)]
+    y_aft = y_moving - hinge_gap  # Outboard edge of the fixed part aft of the hinge
+    if y_aft - y_fixed > 0.5:
+        root = [(float(np.interp(y_fixed, ys, x_te)), y_fixed)] + [(x, y) for x, y in zip(x_te, ys) if y_fixed < y < y_aft]
+        fixed += [(h - hinge_gap / 2, y_fixed)] + root + [(float(np.interp(y_aft, ys, x_te)), y_aft), (h - hinge_gap / 2, y_aft)]
+    fixed += [(h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
     ruddervator = [(h + hinge_gap / 2, y_moving), (h + hinge_gap / 2, ys[-1])] + out(y_moving, x_te)[::-1]
     return {"fixed": fixed, "ruddervator": ruddervator}
 

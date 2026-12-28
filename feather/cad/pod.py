@@ -1,5 +1,11 @@
 """
-CAD of Feather's pod: the printed motor mount, avionics mount and wing mount on the front of the boom.
+CAD of Feather's pod and boom: the printed motor mount, avionics mount, wing mount and shell on the front of the
+boom; the boom; the bought motor, its bolts, the propeller, the brick and the battery; and the pull lines to the
+ruddervators. `parts(params)` returns them all as `feather.cad.parts` types, in the airplane's frame.
+
+The shell is the model's (`geometry.pod_xsecs`, whose sections hold what the pod carries), `hardware.pod_shell_thickness`
+thick, and everything else of the pod lies inside it: the motor mount's plate is the shell's nose section less its
+wall, and the mount is cut to the shell's inside.
 
 Units: shapes are in mm, in geometry axes (see `feather.geometry`: x aft, y right, z up, origin at the wing
 root leading edge); parameters are in meters and degrees. The parts sit where the mass model puts what they
@@ -40,6 +46,7 @@ motor_axis_above_boom = 8.95  # Measured on the 2023 Motor Mount
 motor_bolt_square = 6.3  # Side of the square of the 4 bolt holes (9.0 mm circle), measured
 motor_bolt_hole = 2.2  # Measured
 motor_shaft_hole = 3.5  # Measured
+circlip_relief = 2.0  # Behind the plate, for the shaft's end and its circlip (judged)
 # The bolts: M2 countersunk (DIN 965: head 3.8 mm across, 1.2 mm high), sunk flush in the plate's back face, so that
 # the lower two clear the boom's front end, which starts at that face: with a socket head they would not on a boom
 # scaled up (boom_scale 1.32: the boom's top 1.4 mm below the lower bolts' axes). Judged: the 2023 drawing gives no
@@ -167,8 +174,8 @@ def motor_mount(params: dict) -> cq.Workplane:
     """
     The motor mount [mm], in PLA: a plate for the EX1103's four bolts, front face at x_nose, cut to the inside
     of the pod shell's nose (`geometry.pod_xsecs`), which holds the motor's face and, `motor_axis_above_boom`
-    below it, a socket for the front end of the boom; a keel between the two, in the plane of symmetry. All of it
-    lies inside the shell.
+    below it, a socket for the front end of the boom; a keel between the two, in the plane of symmetry, relieved
+    behind the shaft's hole for the shaft's end and its circlip. All of it lies inside the shell.
     """
     _, z_motor, x_nose = motor_axis(params)
     z_boom = geo.boom_z * MM
@@ -195,7 +202,8 @@ def motor_mount(params: dict) -> cq.Workplane:
         .circle(motor_bolt_hole / 2)
         .extrude(motor_plate + 2)
     )
-    shaft = _rod(x_nose - 1, x_nose + motor_plate + 1, 0, z_motor, motor_shaft_hole / 2)
+    # The shaft's hole, and behind it a relief in the keel for the shaft's end and its circlip
+    shaft = _rod(x_nose - 1, x_nose + motor_plate + circlip_relief, 0, z_motor, motor_shaft_hole / 2)
     bolts = bolts.union(motor_bolts(params, countersink_only=True))
     socket_bore = _rod(x_nose + motor_plate, x_end + 1, 0, z_boom, r_bore)
     mount = plate.union(socket).union(keel).intersect(cq.Workplane().add(shell_inside(params)))

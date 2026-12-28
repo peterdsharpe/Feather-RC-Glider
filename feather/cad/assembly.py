@@ -235,14 +235,30 @@ def mass_check(params: dict, parts: list = None) -> list:
     mounts = ["motor_mount", "avionics_mount", "wing_mount"]
     propeller = [p.name for p in parts if p.group == "propeller"]
     a = tail.adapter(params)
-    sheet_note = (f"panels from the sleeve's surface, {a['tab_root']:.1f} mm off the boom's axis; "
-                  "the model's run to the axis")
+    ### The sheet's area, the CAD's against the model's (both panels, mm^2), and where they differ: inside the sleeve's
+    # radius, where the model's panels run to the boom's axis, and the rest (aft of the hinge inboard of the
+    # ruddervator's root, cut away so that it swings clear; the hinge gap)
+    sheet_area = sum(p.area() for p in parts if p.group == "vtail_panel")
+    inside = 2 * a["tab_root"] * float(geo.vtail_root_chord(params, a["tab_root"] / MM / 2)) * MM
+    missing = area * MM**2 - sheet_area
+    sheet_note = (f"{sheet_area / 100:.1f} cm^2 of sheet against the model's {area * 1e4:.1f}: {inside / 100:.1f} inside "
+                  f"the sleeve's radius ({a['tab_root']:.1f} mm), where the model's panels run to the boom's axis, "
+                  f"{(missing - inside) / 100:.1f} aft of the hinge inboard of the ruddervators and in the hinge gap")
+    ### The shell: its full wall ahead of its taper, against the model's wall over the same sections
+    xsecs = geo.pod_xsecs(params)
+    shell = next((p for p in parts if p.name == "pod_shell"), None)
+    shell_note = "no shell"
+    if shell is not None:
+        x_end = float(xsecs[-2].xyz_c[0]) * MM
+        ahead = shell.shape.val().intersect(cq.Solid.makeBox(1e3, 1e3, 1e3, cq.Vector(x_end - 1e3, -500, -500)))
+        model_ahead = hw.lw_pla_density * hw.pod_shell_thickness * asb.Fuselage(xsecs=xsecs[:-1]).area_wetted()
+        shell_note = (f"ahead of its taper {ahead.Volume() * 1e-9 * shell.density * 1e3:.3f} g against the model's "
+                      f"{model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' holes")
     rows = [
         ("motor, avionics and wing mounts", total(mounts), model["pod"] - pod_wires_mass,
          "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
          "it does not scale with the root chord (the saddle) or the boom (sleeves, collars)"),
-        ("pod shell", total(["pod_shell"]), model["pod_shell"],
-         "its taper feathers out onto the boom, and the pull lines' holes"),
+        ("pod shell", total(["pod_shell"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),
@@ -250,12 +266,15 @@ def mass_check(params: dict, parts: list = None) -> list:
         ("brick", total(["brick"]), model["brick"], "bought"),
         ("battery", total(["battery"]), model["battery"], "bought"),
         ("V-tail sheet (core and skins)", total([p.name for p in parts if p.group in ("vtail_panel", "vtail_skin")]),
-         model["vtail"] - fittings, sheet_note + "; less the hinge gap"),
+         model["vtail"] - fittings, sheet_note),
         ("V-tail tape hinges and springs", total(named("vtail_hinge_tape")) + total(springs), fittings,
          "model: vtail_fittings_areal_density, which also holds the glue (not drawn)"),
-        ("tail adapter", total(["vtail_mount"]), model["vtail_mount"], "geometry.vtail_adapter"),
+        ("tail adapter", total(["vtail_mount"]), model["vtail_mount"],
+         "geometry.vtail_adapter's mass leaves out the pull lines' guide and the tab's chordwise fit (tail.gap) at the "
+         "sockets' ends and the sleeve's front"),
         ("linkages: horns and pull lines", total(named("vtail_horn")) + total(named("pull_line")), model["linkages"],
-         "model: hardware.linkages_mass (estimated in 2023), also the guides (printed in the mounts)"),
+         "model: hardware.linkages_mass, a 2023 estimate of lines, guides and horns; the guides are printed in the "
+         "wing mount and the tail adapter, and so counted there"),
     ]
     return rows
 
