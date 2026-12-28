@@ -77,7 +77,7 @@ def outside_border(fig):
     ax = fig.axes[0]
     W, H = fig.get_size_inches()
     (x0, y0), (x1, y1) = ax.transData.transform([(dr.BORDER, dr.BORDER), (W - dr.BORDER, H - dr.BORDER)])
-    artists = list(ax.lines) + list(ax.patches) + [t for t in ax.texts if t.get_text().strip()]
+    artists = list(ax.lines) + list(ax.patches) + list(ax.collections) + [t for t in ax.texts if t.get_text().strip()]
     artists += [t.arrow_patch for t in ax.texts if getattr(t, "arrow_patch", None) is not None]
     out = []
     for a in artists:

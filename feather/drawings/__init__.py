@@ -1216,8 +1216,9 @@ def sheet_tooling(params, perf, ctx):
 
 def _sheet_joining(params, parts) -> list:
     """The tooling in the airplane's frame (the joining V-blocks and tip stands): a front view (y right, z up) of
-    each solid's silhouette, at a scale that fits, with its box's width and height and a callout."""
-    from scipy.spatial import ConvexHull
+    each solid's silhouette (its faces' triangles, filled: a V-block's notch shows), at a scale that fits, with its
+    box's width and height and a callout."""
+    from matplotlib.collections import PolyCollection
 
     solids = [p for p in parts if isinstance(p, SolidPart) and p.frame == "airplane" and not _flies(p) and p.shape is not None]
     if not solids:
@@ -1225,9 +1226,10 @@ def _sheet_joining(params, parts) -> list:
     views = []
     for p in solids:
         shape = p.shape.val() if hasattr(p.shape, "val") else p.shape
-        verts = np.array([[v.y, v.z] for v in shape.tessellate(0.5)[0]])
-        views.append((p, shape.BoundingBox(), verts[ConvexHull(verts).vertices]))
-    pts = np.concatenate([h for _, _, h in views])
+        verts, tris = shape.tessellate(0.5)
+        verts = np.array([[v.y, v.z] for v in verts])
+        views.append((p, shape.BoundingBox(), verts, np.asarray(tris, int)))
+    pts = np.concatenate([v for _, _, v, _ in views])
     page = Page("Tooling: joining the halves", LETTER, "")
     room = (page.width - 4.2, page.top - 0.9 - page.bottom - 1.0)
     n, s = _choose(np.ptp(pts, axis=0), room)
@@ -1238,9 +1240,10 @@ def _sheet_joining(params, parts) -> list:
     o = np.array([EDGE + 0.4 - s * pts[:, 0].min(), page.top - 0.9 - s * pts[:, 1].max()])
     Q = lambda q: o + s * np.asarray(q)  # noqa: E731
     shown = []
-    for k, (p, bb, hull) in enumerate(views):
-        page.polygon(Q(hull), lw=THIN * (1.5 if k == 0 else 1), fill="#eeeeee" if k == 0 else "none", zorder=3 + k)
-        shown.append((Q(hull[np.argmax(hull[:, 1] + 1e-3 * hull[:, 0])]),
+    for k, (p, bb, verts, tris) in enumerate(views):
+        page.ax.add_collection(PolyCollection([Q(verts[t]) for t in tris], facecolors="#bbbbbb", edgecolors="#bbbbbb",
+                                              linewidths=0.2, alpha=0.6, zorder=3))
+        shown.append((Q(verts[np.argmax(verts[:, 1] + 1e-3 * verts[:, 0])]),
                       f"{p.name} ({p.material}, printed): {bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f} (x y z)"))
     lo, hi = pts.min(0), pts.max(0)
     page.dimension(Q([lo[0], lo[1]]), Q([hi[0], lo[1]]), -0.2, f"{hi[0] - lo[0]:.1f}", text_side=1)
