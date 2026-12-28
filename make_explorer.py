@@ -127,13 +127,25 @@ def _geometry(dsn) -> dict:
     from feather import design as d
     from feather import geometry as geo
 
-    wing_af = geo.make_wing_airfoil(dsn.params)
+    wing_af = geo.make_wing_airfoil(dsn.params)  # The root's
     tail_af = geo.vtail_airfoil
+
+    def coordinates(af):
+        return onp.array(af.to_airfoil(n_coordinates_per_side=80).coordinates, dtype=float).round(5).tolist()
+
+    def figures(af, eta):
+        return dict(eta=eta, thickness=float(af.max_thickness()), camber=float(af.max_camber()))
+
+    # A tip airfoil of its own (`geometry.wing_airfoil_at`): the root's and the tip's apart, each with its figures
+    tip = (dict(wing_tip_airfoil=coordinates(geo.wing_airfoil_at(dsn.params, 1.0)),
+                wing_airfoil_figures=dict(root=figures(wing_af, 0.0), tip=figures(geo.wing_airfoil_at(dsn.params, 1.0), 1.0)))
+           if geo.has_tip_airfoil(dsn.params) else {})
     return dict(
         wing=sections(dsn.wing),
         vtail=sections(dsn.vtail),
         body=body,
-        wing_airfoil=onp.array(wing_af.to_airfoil(n_coordinates_per_side=80).coordinates, dtype=float).round(5).tolist(),
+        wing_airfoil=coordinates(wing_af),
+        **tip,
         vtail_airfoil=onp.array(tail_af.coordinates, dtype=float).round(5).tolist(),
         wing_area=float(dsn.wing.area()),
         wing_span=float(dsn.wing.span()),
@@ -248,12 +260,13 @@ def _mass(dsn) -> dict:
 
 def _airfoil(dsn, perf) -> dict:
     """NeuralFoil's polars of the wing's section at the design point's Reynolds number, at n_crit 5, 7 and 9
-    (9 is what AeroBuildup assumes), and of the tail's at its own."""
+    (9 is what AeroBuildup assumes), and of the tail's at its own. The wing's: the airfoil at the planform's centroid
+    of area (`geometry.wing_centroid_eta`), the mean chord's; the root's throughout without a tip airfoil."""
     from feather import geometry as geo
 
     alphas = onp.linspace(-4, 10, 57)
     out = dict(alpha=alphas.tolist(), Re=float(perf["reynolds"]), wing={}, vtail={})
-    af = geo.make_wing_airfoil(dsn.params)
+    af = geo.wing_airfoil_at(dsn.params, geo.wing_centroid_eta(dsn.params))
     for n_crit in (5, 7, 9):
         r = af.get_aero_from_neuralfoil(alpha=alphas, Re=perf["reynolds"], n_crit=n_crit, model_size="medium")
         out["wing"][str(n_crit)] = {k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")}
@@ -286,7 +299,7 @@ def _construction(dsn, perf) -> dict:
     params = dsn.params
     sv, cv = cs.settings_of(params), cs.variables_of(params)
     eta, chords = geo.wing_stations(params), geo.wing_chords(params)
-    airfoil = geo.make_wing_airfoil(params)
+    airfoil = geo.wing_airfoil_at(params, eta)  # Each station's
     x_spar = params["spar_x_over_c"]
     sec = d.wing_structure_of(params)["section"]
     wing = {name[len("wing_"):]: float(mp.mass) for name, mp in dsn.mass_props.items() if name.startswith("wing_")}
@@ -301,7 +314,7 @@ def _construction(dsn, perf) -> dict:
     for where, k in (("root", 0), ("tip", len(eta) - 1)):
         c = float(chords[k])
         sections[where] = dict(
-            chord=c, eta=float(eta[k]), rib=outline(airfoil, c), air=outline(air[k], c), x_spar=x_spar * c,
+            chord=c, eta=float(eta[k]), rib=outline(airfoil[k], c), air=outline(air[k], c), x_spar=x_spar * c,
             cap_width=sec["cap"]["width"], stack=float(onp.ravel(sec["stack"])[k]),
             z_cap_top=float(onp.ravel(sec["z_cap_top"])[k]), z_cap_bottom=float(onp.ravel(sec["z_cap_bottom"])[k]),
             cap_layers=float(onp.ravel(sec["cap_layers"])[k]),
@@ -327,8 +340,8 @@ def _construction(dsn, perf) -> dict:
 def _stall(dsn, perf) -> dict:
     """NACA TN 713's stall progression, as `design._problem` holds it (`handling.stall_margins`): at the stall onset
     from the slowest speed of the envelope in straight flight, and in the design turn, each on the wing as it twists
-    there, with the section the air sees at the mean chord. Each case's strips: c_l at the stall onset, c_l,max and
-    Re per half, at the strip centers."""
+    there, with each station's section as the air sees it at the mean chord (`design.mean_chord_airfoils`). Each
+    case's strips: c_l at the stall onset, c_l,max and Re per half, at the strip centers."""
     import aerosandbox as asb
 
     from feather import design as d
@@ -339,7 +352,7 @@ def _stall(dsn, perf) -> dict:
     eta, chords = geo.wing_stations(params), geo.wing_chords(params)
     n = len(eta)
     mac = dsn.wing.mean_aerodynamic_chord()
-    airfoil = d.air_sections(params, [mac])[0] if d.is_2026_construction(params) else geo.make_wing_airfoil(params)
+    airfoil = d.mean_chord_airfoils(params, mac)
     wing_args = dict(
         eta=eta, half_span=params["span"] / 2, chord=chords, dihedral=params["wing_dihedral"], airfoil=airfoil,
         x=geo.wing_leading_edge_x(params, chords, eta) + chords / 4, xyz_ref=dsn.mass_props_TOGW.xyz_cg, model_size=settings.model_size,

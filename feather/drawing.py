@@ -627,7 +627,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     if mass_table:
         _table(sheet, (MARGIN, y_tables), "Mass breakdown", mass_rows(dsn))
     airfoil_x = 3.35
-    _airfoil_detail(sheet, perf, wing, (airfoil_x, y_tables), 6.0 - airfoil_x)
+    _airfoil_detail(sheet, perf, wing, (airfoil_x, y_tables), 6.0 - airfoil_x, params)
     notes_x = 6.2
     sheet.text((notes_x, y_tables), "Control", weight="bold")
     sheet.text((notes_x, y_tables - LINE),
@@ -646,10 +646,11 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     return sheet, n_scale
 
 
-def _airfoil_detail(sheet, perf, wing, xy, width):
+def _airfoil_detail(sheet, perf, wing, xy, width, params):
     """
     The wing's root airfoil at a scale that fits `width` [in], with its maximum thickness dimensioned,
-    its top left corner at `xy`.
+    its top left corner at `xy`; of a design with a tip airfoil of its own (`geometry.wing_airfoil_at`), the
+    tip's thickness and camber in the note.
     """
     xsec = wing.xsecs[0]
     chord = float(xsec.chord)
@@ -673,6 +674,15 @@ def _airfoil_detail(sheet, perf, wing, xy, width):
     sheet.text(b + [0.04, 0.06], _fmt(t * chord, 1), va="bottom")
     bottom = origin[1] + s * coords[:, 1].min() - 0.15 - LINE
     twist = float(wing.xsecs[-1].twist) - float(xsec.twist)  # Built in, about the spar
+    if geo.has_tip_airfoil(params):  # The root's own figures, and the tip's
+        root, tip = geo.make_wing_airfoil(params), geo.wing_airfoil_at(params, 1.0)
+        sheet.text((xy[0], bottom),
+                   f"Max thickness {t:.1%} at {x_t:.0%} chord,\n"
+                   f"max camber {float(root.max_camber()):.1%}. Blended linearly\n"
+                   f"to the tip's airfoil, {float(tip.max_thickness()):.1%} thick,\n"
+                   f"{float(tip.max_camber()):.1%} camber"
+                   + (", no twist." if abs(twist) < 0.05 else f"; tip twisted {twist:+.1f} deg."))
+        return
     sheet.text((xy[0], bottom),
                f"Max thickness {t:.1%} at {x_t:.0%} chord,\n"
                f"max camber {perf['airfoil_max_camber']:.1%}. The same airfoil\n"

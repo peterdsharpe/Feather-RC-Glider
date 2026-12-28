@@ -150,19 +150,50 @@ def test_incidence_gauge_reads_a_quarter_degree(a_strip, a_parts):
     of at least 0.15 mm at its end."""
     for i, y in enumerate(jig.rib_stations(a_strip)):
         g = next(p for p in a_parts if p.name == f"jig_incidence_gauge_{i:02d}").shape
-        v = np.array([p.toTuple() for p in g.Vertices()])
-        face = v[:, 1] - v[:, 2] * jig.rib_plane(a_strip, i)[1]  # Its face beside the rib, parallel to it
-        v = v[np.isclose(face, face.min(), atol=1e-6)]
-        x_spar = float(jig.geo.spar_x(a_strip, y / jig.half_span(a_strip))) * 1e3
-        top = v[(v[:, 2] > jig.board_z(a_strip) + jig.RAIL_HEIGHT_MAX + 1.5)
-                & (np.abs(v[:, 0] - x_spar) > jig.spar_member_width(a_strip, y) / 2 + 1.6)]
-        x0, x1 = jig.rib_x_range(a_strip, y)
-        top = top[(top[:, 0] > x0) & (top[:, 0] < x1)]  # Not the feet's ends
-        expected = jig.lower_edge(a_strip, y, top[:, 0])
-        assert np.abs(top[:, 2] - expected).max() < 0.01, i
-        length = top[:, 0].max() - top[:, 0].min()
-        assert length > 0.75 * (x1 - x0)
-        assert length * np.tan(np.radians(0.25)) > 0.15
+        _gauge_is_the_ribs_lower_edge(a_strip, i, y, g)
+
+
+def _gauge_is_the_ribs_lower_edge(a_strip, i, y, g):
+    """The gauge `g` of rib i, at y: its top edge the rib's lower edge, long enough to read 0.25 deg."""
+    v = np.array([p.toTuple() for p in g.Vertices()])
+    face = v[:, 1] - v[:, 2] * jig.rib_plane(a_strip, i)[1]  # Its face beside the rib, parallel to it
+    v = v[np.isclose(face, face.min(), atol=1e-6)]
+    x_spar = float(jig.geo.spar_x(a_strip, y / jig.half_span(a_strip))) * 1e3
+    top = v[(v[:, 2] > jig.board_z(a_strip) + jig.RAIL_HEIGHT_MAX + 1.5)
+            & (np.abs(v[:, 0] - x_spar) > jig.spar_member_width(a_strip, y) / 2 + 1.6)]
+    x0, x1 = jig.rib_x_range(a_strip, y)
+    top = top[(top[:, 0] > x0) & (top[:, 0] < x1)]  # Not the feet's ends
+    expected = jig.lower_edge(a_strip, y, top[:, 0])
+    assert np.abs(top[:, 2] - expected).max() < 0.01, i
+    length = top[:, 0].max() - top[:, 0].min()
+    assert length > 0.75 * (x1 - x0)
+    assert length * np.tan(np.radians(0.25)) > 0.15
+
+
+def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
+    """With a tip airfoil of its own (`geometry.wing_airfoil_at`), each rib's lower edge, and so its gauge and the
+    rails under it, is its station's airfoil's lower surface."""
+    p = copy.deepcopy(a_strip)
+    p["wing_tip_airfoil_upper_weights"] = (1.3 * np.asarray(p["wing_airfoil_upper_weights"], dtype=float)).tolist()
+    p["wing_tip_airfoil_lower_weights"] = (0.7 * np.asarray(p["wing_airfoil_lower_weights"], dtype=float)).tolist()
+    p["wing_tip_airfoil_leading_edge_weight"] = p["wing_airfoil_leading_edge_weight"]
+    p["wing_tip_airfoil_TE_thickness"] = p["wing_airfoil_TE_thickness"]
+    p["wing_twists"] = [0.0] * len(p["wing_twists"])  # Untwisted: the lower edge is the airfoil's, scaled and moved
+    hs = jig.half_span(p)
+    ys = jig.rib_stations(p)
+    rails = jig._rails(p)
+    for i in (1, len(ys) // 2, len(ys) - 1):
+        y = ys[i]
+        af = jig.geo.wing_airfoil_at(p, y / hs)
+        c = float(jig.geo.wing_chords(p, y / hs)[0]) * 1e3
+        x_le = float(jig.geo.wing_leading_edge_x(p, c / 1e3, y / hs)) * 1e3
+        u = (1 - np.cos(np.linspace(0, np.pi, jig.wing.n_points))) / 2  # `wing.section`'s points
+        u = u[u < 0.5]  # Ahead of its trailing-edge thickening
+        expected = af.lower_coordinates(u)[:, 1] * c
+        assert np.allclose(jig.lower_edge(p, y, x_le + u * c), expected, atol=1e-6), i
+        root = jig.geo.make_wing_airfoil(p).lower_coordinates(u)[:, 1] * c
+        assert i < len(ys) - 1 or np.abs(expected - root).max() > 0.05  # At the tip, not the root's airfoil
+        _gauge_is_the_ribs_lower_edge(p, i, y, jig._incidence_gauge(p, i, rails))
 
 
 def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):

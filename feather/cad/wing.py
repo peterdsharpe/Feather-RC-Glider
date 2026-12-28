@@ -58,7 +58,7 @@ def x_trailing_edge(params: dict, eta) -> np.ndarray:
 
 def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min_default):
     """
-    The airfoil at fraction `eta` of the half-span, scaled and placed: returns (x, z_upper, z_lower) [mm],
+    The airfoil at fraction `eta` of the half-span (the station's own, `geometry.wing_airfoil_at`), scaled and placed: returns (x, z_upper, z_lower) [mm],
     with x from the leading edge to the trailing edge (cosine-spaced) and both surfaces at the same x.
 
     Where the airfoil is thinner than `te_thickness_min` [mm] (near the trailing edge, and most near the
@@ -67,7 +67,7 @@ def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min
     about the spar, as in `feather.geometry.make_wing`, and both surfaces are then resampled at the x of the
     turned chord line's points.
     """
-    airfoil = geo.make_wing_airfoil(params)
+    airfoil = geo.wing_airfoil_at(params, float(eta))
     x_over_c = (1 - np.cos(np.linspace(0, np.pi, n_points))) / 2
     c = float(chord(params, eta))
     z_upper = airfoil.upper_coordinates(x_over_c)[:, 1] * c

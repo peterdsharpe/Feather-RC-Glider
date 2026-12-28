@@ -36,7 +36,18 @@ def changed():
     return p
 
 
-DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed}
+def tip(name="A_strip"):
+    """A stand-in with a thicker tip airfoil of its own (`geometry.wing_airfoil_at`): its upper weights 1.3 times the
+    root's, its lower weights 0.7 times."""
+    p = dict(load(name))
+    p["wing_tip_airfoil_upper_weights"] = (1.3 * np.asarray(p["wing_airfoil_upper_weights"], dtype=float)).tolist()
+    p["wing_tip_airfoil_lower_weights"] = (0.7 * np.asarray(p["wing_airfoil_lower_weights"], dtype=float)).tolist()
+    p["wing_tip_airfoil_leading_edge_weight"] = p["wing_airfoil_leading_edge_weight"]
+    p["wing_tip_airfoil_TE_thickness"] = p["wing_airfoil_TE_thickness"]
+    return p
+
+
+DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed, "tip": tip}
 
 
 @pytest.fixture(scope="module", params=list(DESIGNS))
@@ -95,6 +106,28 @@ def test_section_matches_the_loft():
         assert np.allclose(np.interp(x[k], lo[:, 0], lo[:, 1]), zl[k], atol=0.01)
 
 
+def test_each_station_its_own_airfoil():
+    """Each section, and so each rib, is its station's airfoil at its chord (`geometry.wing_airfoil_at`); without a tip
+    airfoil, the root's everywhere, exactly as before."""
+    for p in (tip(), tip("H_strip")):
+        hs = p["span"] / 2 * 1e3
+        for r in b._build(p)["extra"]["ribs"]:
+            st = r["station"]
+            af = geo.wing_airfoil_at(p, st.eta)
+            assert np.allclose(st.outer_upper[:, 1], af.upper_coordinates(st.x_over_c)[:, 1] * st.c, atol=1e-9)
+            assert np.allclose(st.outer_lower[:, 1], af.lower_coordinates(st.x_over_c)[:, 1] * st.c, atol=1e-9)
+            for piece in r["pieces"].values():  # Every rib piece inside its own station's section
+                assert _inside(b._unturn(piece, st.t, st.x_spar, st.xs), st.contour, 1e-3).all(), r["y"]
+        # The tip's section is the tip airfoil's, thicker than the root airfoil would make it there
+        st = b.station(p, hs)
+        root = geo.make_wing_airfoil(p).upper_coordinates(st.x_over_c)[:, 1] * st.c
+        assert np.max(st.outer_upper[:, 1] - root) > 0.1
+    p = load("A_strip")
+    st = b.Station(p, 0.7 * p["span"] / 2 * 1e3)
+    af = geo.make_wing_airfoil(p)
+    assert np.array_equal(st.outer_upper[:, 1], af.upper_coordinates(st.x_over_c)[:, 1] * st.c)
+
+
 def test_rib_count_rule():
     p = load("A_strip")
     hs = p["span"] / 2 * 1e3
@@ -119,7 +152,7 @@ def test_layer_end_rule_and_cap_mass():
         assert abs(cad / model - 1) < 0.01  # Exact but for the root's cant and the path's sweep
 
 
-@pytest.mark.parametrize("name", ["A_strip", "changed", "H_strip"])
+@pytest.mark.parametrize("name", ["A_strip", "changed", "H_strip", "tip"])
 def test_web_covers_the_caps_whole_span(name):
     """The web pieces abut from the root to the caps' end, and no layer runs where its stacks would cross: a layer
     above the first ends where it would leave the web less than DEPTH_MIN (A_strip's second layer, at the midpoint
@@ -142,12 +175,12 @@ def test_web_covers_the_caps_whole_span(name):
 
 
 def test_notches_are_the_models_stack():
-    for name in ("A_strip", "A_rod", "H_strip"):
-        p = load(name)
+    for name in ("A_strip", "A_rod", "H_strip", "tip"):
+        p = DESIGNS[name]()
         sv, v = C.settings_of(p), C.variables_of(p)
         for y in b.rib_stations(p)[::4]:
             st = b.station(p, y)
-            sec = C.section(geo.make_wing_airfoil(p), st.c / 1e3, sv, dict(v, cap_layers=float(st.n_layers)), p["spar_x_over_c"])
+            sec = C.section(geo.wing_airfoil_at(p, st.eta), st.c / 1e3, sv, dict(v, cap_layers=float(st.n_layers)), p["spar_x_over_c"])
             if not st.bundled or st.n_layers >= 2:  # The model's rods are one high, smoothly, only from 2 up
                 assert np.isclose(st.stack, float(sec["stack"]) * 1e3, atol=1e-4)
                 assert np.isclose(st.cap_width, float(sec["cap_width"]) * 1e3, atol=1e-4)

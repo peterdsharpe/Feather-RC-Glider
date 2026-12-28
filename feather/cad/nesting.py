@@ -672,8 +672,9 @@ def summary(mats, params=None) -> str:
         from feather import constructions as con
         from feather import geometry as geo
 
-        args = (geo.wing_stations(params), np.asarray(geo.wing_chords(params), dtype=float), params["span"] / 2,
-                geo.make_wing_airfoil(params), con.settings_of(params), con.variables_of(params), params["spar_x_over_c"])
+        eta = geo.wing_stations(params)
+        args = (eta, np.asarray(geo.wing_chords(params), dtype=float), params["span"] / 2, geo.wing_airfoil_at(params, eta),
+                con.settings_of(params), con.variables_of(params), params["spar_x_over_c"])
         built = con.build(*args)
         packed = con.cricut_mats_packed(*args)
         lines.append(f"the hours model's estimates (feather.constructions), for comparison: {packed['total']} mats by its "

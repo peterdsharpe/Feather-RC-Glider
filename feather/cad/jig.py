@@ -210,7 +210,7 @@ def _sec(params, y):
     layers = np.asarray(variables["cap_layers"], dtype=float)
     variables = dict(variables, cap_layers=np.array([layers[np.argmin(np.abs(stations - eta))]]))
     chord = np.asarray(geo.wing_chords(params, eta), dtype=float).ravel()
-    return con.section(geo.make_wing_airfoil(params), chord, settings(params), variables, params["spar_x_over_c"])
+    return con.section(geo.wing_airfoil_at(params, eta), chord, settings(params), variables, params["spar_x_over_c"])
 
 
 def spar_member_width(params, y) -> float:
