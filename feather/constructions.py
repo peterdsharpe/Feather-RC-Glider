@@ -263,10 +263,12 @@ def _aft_load_integral(D_list, L, gate=None, tip_share=0.0):
     return L * sum((integrand[i] + integrand[i + 1]) / 2 * (_XI[i + 1] - _XI[i]) for i in range(len(_XI) - 1))
 
 
-def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) -> dict:
+def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, length_factors=None) -> dict:
     """
     The wing's section at each station, built as `settings.construction` says, of `airfoil` (one for all stations,
-    or a list, one at each: `geometry.wing_airfoil_at`). Returns a dict of arrays at the stations:
+    or a list, one at each: `geometry.wing_airfoil_at`). `length_factors` ("spar", "leading_edge", "trailing_edge";
+    1 if not given): each spanwise member's length per unit span at the stations, along its own line, as
+    `wing_structure` finds them on a swept planform. Returns a dict of arrays at the stations:
 
     - 'EI' [N m^2]: in bending at 1 g, of all that carries it there; 'EI_ultimate' and 'z_na_ultimate' [m], of
       what is left at the ultimate load (A, A': the caps alone, the D-box having buckled); 'z_na' [m], the
@@ -293,7 +295,8 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
     n = variables["cap_layers"]
     E_c, E_b, G_b = hw.carbon_youngs_modulus, hw.balsa_youngs_modulus, hw.balsa_shear_modulus
     ones = 1 + 0 * c
-
+    lf = length_factors or {}
+    f_spar, f_le, f_te = (lf.get(k, 1.0) * ones for k in ("spar", "leading_edge", "trailing_edge"))
     # Skin over the caps: the D-box sheet (A, A'), the ply on the nose (H) or the molded skin (B', B)
     skin = sv.skin
     t_skin = sv.dbox_sheet if kind in _BUILT_UP else skin["thickness"]
@@ -315,8 +318,8 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
     all_arcs = nose_arcs + [prof["aft_upper"], prof["aft_lower"]]
     film_density = hw.mylar_films[sv.mylar] + hw.mylar_adhesive_areal_density
     parts = dict(
-        spar_caps=(2 * n * cap["mass_per_length"], x_spar * ones),
-        web=(hw.balsa_density * sv.web_sheet * h_web, x_spar * ones),
+        spar_caps=(2 * n * cap["mass_per_length"] * f_spar, x_spar * ones),
+        web=(hw.balsa_density * sv.web_sheet * h_web * f_spar, x_spar * ones),
     )
     out = dict(construction=kind, settings=sv, chord=c, profile=prof, cap=cap, cap_layers=n, A_cap=A_cap,
                z_cap_top=z_cap_top, z_cap_bottom=z_cap_bottom, h_web=h_web, t_skin=t_skin, stack=stack, cap_width=cap_width)
@@ -338,7 +341,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
         parts.update(
             dbox=(hw.balsa_density * t * nose_arc,
                   (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
-            leading_edge=(hw.balsa_density * sv.le_strip_area * ones, 0.005 * ones),
+            leading_edge=(hw.balsa_density * sv.le_strip_area * f_le, 0.005 * ones),
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,
                   (prof["nose"]["Ax"] + prof["aft"]["Ax"]) / (prof["nose"]["A"] + prof["aft"]["A"]) * ones),
             riblets=(hw.balsa_density * sv.rib_sheet * sv.riblet_depth * prof["nose_upper"]["S0"] * c * riblets_per_bay / s,
@@ -389,7 +392,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
         parts.update(
             rib_caps=(2 * hw.carbon_density * hw.rib_cap_width * variables["rib_cap_thickness"] * L_aft / s,
                       (x_spar + 1) / 2 * ones),
-            trailing_edge=(te["mass_per_length"] * ones, 0.99 * ones),
+            trailing_edge=(te["mass_per_length"] * f_te, 0.99 * ones),
             covering=(film_density * (upper_aft["S0"] + (lower_aft["S0"] if sv.bottom_covered else 0)) * c,
                       (upper_aft["Sx"] + (lower_aft["Sx"] if sv.bottom_covered else 0))
                       / (upper_aft["S0"] + (lower_aft["S0"] if sv.bottom_covered else 0)) * ones),
@@ -909,8 +912,22 @@ def wing_structure(params: dict) -> dict:
     sv = settings_of(params)
     eta = geo.wing_stations(params)
     chord = geo.wing_chords(params)
-    sec = section(geo.wing_airfoil_at(params, eta), chord, sv, variables_of(params), params["spar_x_over_c"])
     half_span = params["span"] / 2
+    # The spanwise members' lengths per unit span: the spar on the planform's straight line, swept by wing_sweep; the
+    # leading and trailing edges at slopes that the chord's taper adds to it, per station (the mean of the panels' on
+    # either side). Each member weighs its own length; the spar's bending moment is about its own axis
+    # (`structure.bending_moment`)
+    tan_sweep = np.tand(params.get("wing_sweep", 0.0))
+    f_line = geo.wing_line_x_over_c(params)
+    dy = onp.diff(onp.asarray(eta, dtype=float)) * half_span
+    slope = (chord[1:] - chord[:-1]) / dy
+    taper = np.concatenate([slope[:1], (slope[1:] + slope[:-1]) / 2, slope[-1:]])
+    factors = dict(
+        spar=(1 + tan_sweep**2) ** 0.5,
+        leading_edge=(1 + (tan_sweep - f_line * taper) ** 2) ** 0.5,
+        trailing_edge=(1 + (tan_sweep + (1 - f_line) * taper) ** 2) ** 0.5,
+    )
+    sec = section(geo.wing_airfoil_at(params, eta), chord, sv, variables_of(params), params["spar_x_over_c"], factors)
     return dict(
         eta=eta,
         y=eta * half_span,
@@ -920,6 +937,7 @@ def wing_structure(params: dict) -> dict:
         GJ=sec["GJ"],
         parts={f"wing_{name}": part for name, part in sec["parts"].items()},
         spar_x_over_c=params["spar_x_over_c"],
+        spar_length_factor=factors["spar"],
         section=sec,
         settings=sv,
     )

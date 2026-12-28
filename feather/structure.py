@@ -306,11 +306,13 @@ def lift_per_length(ws: dict, lift):
 
 def bending_moment(ws: dict, load):
     """The bending moment [N m] at the stations of the half wing, cantilevered at the root, under a net
-    load `load` [N/m] at the stations (lift less inertia)."""
+    load `load` [N/m] at the stations (lift less inertia). On a swept spar (ws["spar_length_factor"], 1 / cos of its
+    sweep, from `constructions.wing_structure`), each load's arm about the spar's own axis is its distance along the
+    spar, that factor times its spanwise distance; the shear is the same."""
     from_tip, _ = _cumulative_matrices(ws["eta"])
     L = ws["half_span"]
     shear = L * np.dot(from_tip, load)
-    return L * np.dot(from_tip, shear)
+    return ws.get("spar_length_factor", 1.0) * L * np.dot(from_tip, shear)
 
 
 def deflection(ws: dict, moment):

@@ -593,11 +593,13 @@ def _problem(
             if kind in ("A", "A'"):
                 p["riblet_spacing"] = opti.variable(init_guess=float(np.clip(p["riblet_spacing"], 0.0055, 0.45)),
                                                     log_transform=True, lower_bound=0.005, upper_bound=0.5)
-            # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve); a
-            # thousandth of a layer rounds to none
+            # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve): at least
+            # one, the least a cap can be, as the CAD builds it (builtup.cap_layer_ends never shortens the first). With a
+            # floor of a thousandth of a layer, the relaxed caps took 0.13-0.6 of one strip outboard; rounded up, they
+            # added 2-3 g that the requirements, analyzed but not re-solved, then missed (round 12, attempt 10)
             if settings.free_cap_layers:
-                p["cap_layers"] = opti.variable(init_guess=np.fmax(np.array(p["cap_layers"], dtype=float), 2e-3),
-                                                log_transform=True, lower_bound=1e-3)
+                p["cap_layers"] = opti.variable(init_guess=np.fmax(np.array(p["cap_layers"], dtype=float), 1.02),
+                                                log_transform=True, lower_bound=1.0)
         else:
             # The spar's diameter at each station that it reaches (`structure.SPAR_END`); none beyond
             n_spar = int(np.sum(stations <= structure.SPAR_END + 1e-9))
