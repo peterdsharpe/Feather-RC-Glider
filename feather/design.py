@@ -386,6 +386,8 @@ class Settings:
     chord_roughness_weight: float = 1e-2
     twist_roughness_weight: float = 1e-5
     wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
+    free_sweep: bool = True  # The sweep free between those bounds, or held at the start's
+    divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D
 
     ### A minor preference for ease of build: relative increases of the objective (the sink rate)
     ballast_penalty: float = 0.01  # Per gram of ballast
@@ -442,7 +444,7 @@ def _problem(
         else:  # The start's planform, scaled
             p["wing_chords"] = opti.variable(init_guess=1.0) * np.array(start["wing_chords"], dtype=float)
         variable("spar_x_over_c", 0, 1)  # Between the leading and the trailing edge
-        if settings.free_planform:
+        if settings.free_planform and settings.free_sweep:
             p["wing_sweep"] = opti.variable(init_guess=start.get("wing_sweep", 0.0), lower_bound=settings.wing_sweep_bounds[0],
                                             upper_bound=settings.wing_sweep_bounds[1])
         if settings.free_airfoil:
@@ -940,7 +942,8 @@ def _problem(
             requirements["vtail_adapter_cheeks"] = adapter["cheeks"] <= 1
         requirements["tail_roll"] = tail_roll <= 1
         # The wing's torsional divergence, up to 1.2 V_D (CS 22.629; feather.structure)
-        requirements["wing_divergence"] = structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q) >= 0
+        if settings.divergence_requirement:
+            requirements["wing_divergence"] = structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q) >= 0
         requirements["boom_twist"] = boom_twist <= settings.boom_twist_max
         if foam_wing:
             requirements.update(
