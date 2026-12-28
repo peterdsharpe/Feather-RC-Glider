@@ -1040,7 +1040,7 @@ def sheet_vtail(params, perf, ctx):
     brk = [[f"{yy:.1f}", f"{xl:.1f}", f"{xl + c:.1f}", f"{c:.1f}", f"{h - xl:.1f}", f"{xl + c - h:.1f}"]
            for yy, xl, c in zip(ys, x_le, chord)]
     x_brk = EDGE + _table_width(["V-tail", "mm"], rows) + 0.6
-    _table(page, (x_brk, page.bottom + LINE * (len(brk) + 3)), ["Y", "X LE", "X TE", "chord", "LE-hinge", "hinge-TE"],
+    _table(page, (x_brk, page.bottom + LINE * (len(brk) + 4)), ["Y", "X LE", "X TE", "chord", "LE-hinge", "hinge-TE"],
            brk, title="Outline's breakpoints [mm] (tail.planform; ruled between them)")
     page.text((x_brk, page.bottom + LINE * 1.2), f"Y 0 is the boom's axis: the chord there, {chord[0]:.1f}, is the "
               "general arrangement's root chord;\nthe panel itself starts at the tab root.", size=FONT - 0.5)

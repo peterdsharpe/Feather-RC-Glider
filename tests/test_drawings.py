@@ -10,6 +10,7 @@ import matplotlib
 matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt  # noqa: E402
+import matplotlib.collections  # noqa: E402
 import matplotlib.text  # noqa: E402
 import numpy as np  # noqa: E402
 import pytest  # noqa: E402
@@ -73,6 +74,7 @@ def outside_border(fig):
     """Lines, patches and texts (as clipped) that reach outside the sheet's border by more than 1.5 pixels."""
     from matplotlib.transforms import Bbox
 
+    fig.canvas.draw()  # Lays out the leaders' arrows
     r = fig.canvas.get_renderer()
     ax = fig.axes[0]
     W, H = fig.get_size_inches()
@@ -83,12 +85,15 @@ def outside_border(fig):
     for a in artists:
         if not a.get_visible():
             continue
-        b = a.get_window_extent(r)
-        clip = a.get_clip_path()
-        if clip is not None:
-            b = Bbox.intersection(b, clip.get_fully_transformed_path().get_extents())
-            if b is None:
-                continue
+        b = (a.get_datalim(ax.transData).transformed(ax.transData) if isinstance(a, matplotlib.collections.Collection)
+             else a.get_window_extent(r))
+        clips = [a.get_clip_box(), a.get_clip_path()] if a.get_clip_on() else []  # A Rectangle clips by its box
+        for clip in clips:
+            if clip is not None and b is not None:
+                b = Bbox.intersection(b, clip if isinstance(clip, Bbox) or hasattr(clip, "x0")
+                                      else clip.get_fully_transformed_path().get_extents())
+        if b is None:
+            continue
         if b.x0 < x0 - 1.5 or b.y0 < y0 - 1.5 or b.x1 > x1 + 1.5 or b.y1 > y1 + 1.5:
             out.append(a.get_text() if hasattr(a, "get_text") else repr(a))
     return out
