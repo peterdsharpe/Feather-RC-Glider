@@ -207,3 +207,20 @@ def test_general_arrangement_in_mm():
     assert f"{params['span'] * 1e3 * np.cos(np.radians(params['wing_dihedral'])):.0f}" in t
     assert not any("Mass breakdown" in s for s in t)
     plt.close(sheet.fig)
+
+
+def test_pod_sheet_draws_printed_parts(tmp_path, monkeypatch):
+    """The pod sheet draws the fuselage lane's printed parts (here feather.cad.pod's mounts) with callouts."""
+    from feather.cad import pod
+
+    params, perf, _ = load("A_strip")
+    parts, stand = dr.package_parts(params)
+    parts += [SolidPart(name=k, group="printed", material="LW-PLA", density=rho, shape=shape, printed=True,
+                        mirrored_twin=False, frame="airplane") for k, (shape, rho) in pod.pod_parts(params).items()]
+    figures = []
+    monkeypatch.setattr(plt, "close", figures.append)
+    dr.make_package(params, perf, parts, tmp_path / "pod", standin_parts=stand, png=False)
+    (fig,) = [f for f in figures if any("Pod at 1:1" in t for t in texts(f))]
+    t = " ".join(texts(fig))
+    assert "motor_mount (LW-PLA, printed)" in t and "wing_mount" in t
+    assert text_overlaps(fig) == [] and clipped(fig) == []

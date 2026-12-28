@@ -873,6 +873,24 @@ def sheet_pod(params, perf, ctx):
     for sh in (-slide, slide):
         page.polygon(Q([[a + sh, c], [b + sh, c], [b + sh, e], [a + sh, e]]), lw=THIN, fill="none", zorder=5)
         page.ax.patches[-1].set_linestyle((0, (3, 2)))
+    # The printed and bought parts of the fuselage lane in the pod's range: their silhouettes (hulls), with callouts
+    from scipy.spatial import ConvexHull
+
+    ty = page.top - 0.6
+    for p in ctx["parts"]:
+        if not (isinstance(p, SolidPart) and p.frame == "airplane" and p.shape is not None):
+            continue
+        shape = p.shape.val() if hasattr(p.shape, "val") else p.shape
+        bb = shape.BoundingBox()
+        if bb.xmax < x_nose - 30 or bb.xmin > x_end:
+            continue
+        verts = np.array([[v.x, v.z] for v in shape.tessellate(0.5)[0]])
+        hull = verts[ConvexHull(verts).vertices]
+        page.polygon(Q(hull), lw=THIN, fill="none", zorder=5)
+        page.ax.patches[-1].set_linestyle((0, (4, 1)))
+        page.leader(Q(hull[np.argmax(hull[:, 1])]), (min(Q([x_end + 10, 0])[0], page.size[0] - EDGE - 3.6), ty),
+                    f"{p.name} ({p.material}{', printed' if p.printed else ''}): {bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f}")
+        ty -= 2 * LINE
     zm = geo.motor_z * MM
     page.polygon(Q([[x_nose - hw.motor_length * MM, zm - hw.motor_diameter * MM / 2], [x_nose, zm - hw.motor_diameter * MM / 2],
                     [x_nose, zm + hw.motor_diameter * MM / 2], [x_nose - hw.motor_length * MM, zm + hw.motor_diameter * MM / 2]]),
