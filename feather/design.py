@@ -213,6 +213,47 @@ def saturated_camber(camber):
     return camber / (1 + (camber / CAMBER_MAX) ** 4) ** 0.25
 
 
+def flap_effectiveness(hinge_x_over_c):
+    """The change of a section's zero-lift angle per degree of a flap hinged at `hinge_x_over_c`, by thin-airfoil
+    theory: 1 - (theta - sin theta) / pi, with cos theta = 1 - 2 x_h (Abbott and von Doenhoff, Sec. 8.3)."""
+    theta = np.arccos(1 - 2 * hinge_x_over_c)
+    return 1 - (theta - np.sin(theta)) / np.pi
+
+
+def induced_drag_correction(design: "Design", trim, twist, camber=None, model_size="medium", lifting_line=True):
+    """
+    What to add to a trim's drag [N] for the wing's induced drag: the lifting line's (`handling.induced_drag`), in the
+    trim's flight (its operating point, with a turn's rates) with the built-in twist plus `twist` [deg] (elastic) and
+    the aft section's flex `camber` [deg] as a shift of the sections' zero-lift angles, less AeroBuildup's for the
+    wing in the trim. AeroBuildup (4.5.0) takes the induced drag from an untwisted wing's load: on the free planform
+    the optimizer found a waist near the tip and 6.6 deg of washout, which it counted as a span efficiency of 0.94,
+    where the vortex lattice found 0.60 and the lifting line 0.62 (.scratch/induced-2026-12-28). The lifting line's
+    drag is taken at the lift and the rolling moment that the wing carries in the trim (`handling.induced_drag`'s
+    `lift` and `rolling_moment`; AeroBuildup's moment about the CG, whose height off the root line moves it by the
+    side force times a few millimetres). Returns the
+    correction [N] and the lifting line's dict (D, L, e, delta); with `lifting_line` False, no correction, and
+    AeroBuildup's own induced drag and span efficiency in the dict.
+    """
+    p = design.params
+    eta = geo.wing_stations(p)
+    chords = geo.wing_chords(p)
+    mac = design.wing.mean_aerodynamic_chord()
+    airfoil = air_sections(p, [mac])[0] if is_2026_construction(p) else geo.make_wing_airfoil(p)
+    shift = 0.0 if camber is None else -flap_effectiveness(p["spar_x_over_c"]) * camber
+    wing = trim.aero["wing_aero_components"][0]
+    by_aerobuildup = sum(wing.sectional_D_induced)  # Each strip's [N]
+    lift = wing.L / np.cosd(p["wing_dihedral"])  # What the wing carries in the trim, in each half's own plane
+    if not lifting_line:
+        q = trim.op_point.dynamic_pressure()
+        return 0.0, dict(D=by_aerobuildup, L=lift, e=lift**2 / (q * np.pi * p["span"] ** 2 * by_aerobuildup), delta=0.0)
+    ll = handling.induced_drag(
+        trim.op_point, eta, p["span"] / 2, chords, geo.wing_twists(p) + twist, p["wing_dihedral"], airfoil,
+        x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=trim.mass_props.xyz_cg,
+        zero_lift_shift=shift, lift=lift, rolling_moment=wing.M_g[0], model_size=model_size,
+    )
+    return ll["D"] - by_aerobuildup, ll
+
+
 def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None,
                  parts=False):
     """
@@ -354,6 +395,8 @@ class Settings:
     horizontal_tail_volume_min: float = 0.0
     # Stall progression and the margins to the stall (feather.handling), in straight flight and in the turn
     stall_requirements: bool = True
+    # The wing's induced drag from a lifting line of its load (`induced_drag_correction`), in place of AeroBuildup's
+    lifting_line_induced_drag: bool = True
     # The aft section's flex under its load and the covering's pull, in every trim (`flight_shape`), for the
     # constructions of 2026-12-27: on, or off (the section as cut, for a staged solve)
     aft_flex: bool = True
@@ -582,12 +625,14 @@ def _problem(
 
     def lift_to_drag(trim):
         velocity = trim.op_point.velocity
-        return trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity))
+        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity) + trim.induced_correction
+        return trim.aero["L"] / drag
 
     def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, **kwargs):
         gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
         alpha = opti.variable(init_guess=init_alpha, lower_bound=-20, upper_bound=30)
         shaped, twist = flexed(velocity, alpha, load_factor, init_twist)
+        camber = cambers[-1]
         trim = asb.Trim(
             airplane=shaped,
             op_point=asb.OperatingPoint(velocity=velocity),
@@ -597,11 +642,15 @@ def _problem(
             opti=opti,
             **kwargs,
         )
+        # The wing's induced drag by the lifting line, in place of AeroBuildup's (`induced_drag_correction`)
+        trim.induced_correction, trim.induced = induced_drag_correction(
+            design, trim, twist, camber, settings.model_size, settings.lifting_line_induced_drag
+        )
         opti.subject_to(
             [
                 trim.op_point.alpha == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
-                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity),
+                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity) - trim.induced_correction,
             ]
         )
         return trim, gamma, twist
@@ -681,9 +730,13 @@ def _problem(
     climb_speed = opti.variable(init_guess=g.get("climb_speed", 5.5), lower_bound=1, upper_bound=20)
     climb_alpha = opti.variable(init_guess=g.get("climb_alpha", 1.0), lower_bound=-20, upper_bound=30)
     climb_airplane, climb_twist = flexed(climb_speed, climb_alpha, 1.0, g.get("climb_twist"))
+    climb_camber = cambers[-1]
     climb, climb_rate, power = propulsion.climb(
         opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed,
         extra_drag_area=rib_drag_area(p, climb_speed),
+        extra_drag=lambda trim: induced_drag_correction(
+            design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag
+        )[0],
     )
     opti.subject_to(climb.op_point.alpha == climb_alpha)
     battery = hw.battery(p)
@@ -753,7 +806,8 @@ def _problem(
         has_spar = np.flatnonzero(wing_structure["has_spar"]).tolist()
         shares = np.flatnonzero(wing_structure["shares"][:-1]).tolist()  # Not at the tip, where the moment is zero
         spar_room = wing_structure["depth"] - p["spar_diameters"] - 2 * wing_structure["cover"]
-    CD_min = envelope[-1].aero["CD"] + drag_area(speed * ratios[-1]) / wing_area
+    CD_min = (envelope[-1].aero["CD"] + drag_area(speed * ratios[-1]) / wing_area
+              + envelope[-1].induced_correction / (envelope[-1].op_point.dynamic_pressure() * wing_area))
     dive_speed = structure.dive_speed(mass_props.mass, wing_area, CD_min)
     aeroelastic_q = 0.5 * structure.RHO * (structure.AEROELASTIC_MARGIN * dive_speed) ** 2
     tail_reversal_q = structure.tail_panel_reversal_dynamic_pressure(p, p["vtail_sheet_thickness"])
@@ -817,7 +871,7 @@ def _problem(
         stall_airfoil = air_sections(p, [mac])[0] if is_2026_construction(p) else airfoil
         wing_args = dict(
             eta=eta, half_span=p["span"] / 2, chord=chords, dihedral=p["wing_dihedral"], airfoil=stall_airfoil,
-            x=geo.wing_leading_edge_x(p, chords, eta), xyz_ref=mass_props.xyz_cg, model_size=settings.model_size,
+            x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=mass_props.xyz_cg, model_size=settings.model_size,
         )
         stall_straight = handling.stall_margins(
             asb.OperatingPoint(velocity=speed * ratios[slow], alpha=envelope[slow].op_point.alpha),
@@ -1073,6 +1127,9 @@ def _problem(
             else {}
         ),
         build_hours=build_hours,
+        span_efficiency=design_point.induced["e"],
+        turn_span_efficiency=turn.induced["e"],
+        induced_correction=design_point.induced_correction / (design_point.op_point.dynamic_pressure() * wing_area),
         wing_sweep=p.get("wing_sweep", 0.0),
         rib_drag_area=rib_drag_area(p, speed),
         camber=cambers[0] if cambers[0] is not None else np.zeros(n_stations),

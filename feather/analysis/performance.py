@@ -64,6 +64,8 @@ def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma,
         opti=opti,
     )
     opti.subject_to(trim.op_point.alpha == alpha)
+    # The wing's induced drag by the lifting line, as in the optimization (`design.induced_drag_correction`)
+    trim.induced_correction = dsn_module.induced_drag_correction(design, trim, twist, camber)[0]
     return trim
 
 
@@ -86,11 +88,13 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
         for control in controls:
             opti.set_initial(trim.deflections[control], guess.get(control, 0.0))
     drag_area = dsn_module.parasite_drag_area(design.params, speeds)
-    opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
+    correction = trim.induced_correction
+    opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area - correction)
     if alpha_max is not None:
         opti.subject_to(trim.op_point.alpha <= alpha_max)
         opti.minimize(-speeds * np.sind(gamma))
     sol = opti.solve(verbose=False, max_iter=500)
+    correction = sol(correction)
     trim, gamma = sol(trim), sol(gamma)
     drag_area = sol(drag_area) if np.is_casadi_type(drag_area) else drag_area
     if alpha_max is not None:
@@ -100,7 +104,7 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
         speed=speeds,
         gamma=gamma,
         sink_rate=-speeds * np.sind(gamma),
-        LD=trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area),
+        LD=trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area + correction),
         CL=trim.aero["CL"],
         alpha=trim.op_point.alpha,
         sideslip=trim.op_point.beta,
@@ -170,7 +174,8 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
             flight_path_angle=gamma,
             analysis=analysis,
         )
-        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area
+        correction = dsn_module.induced_drag_correction(design, trim, twist, camber)[0]  # As in the optimization
+        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area + correction
         new_gamma = -np.degrees(np.arcsin(drag / weight))
         new_alpha = trim.op_point.alpha
         converged = abs(new_gamma - gamma) < 1e-3 and abs(new_alpha - alpha) < 1e-3  # [deg]
@@ -358,7 +363,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
     drag_area = dsn_module.parasite_drag_area(design.params, speed)
     opti.subject_to(
         [
-            trim.thrust == -trim.op_point.dynamic_pressure() * drag_area,
+            trim.thrust == -trim.op_point.dynamic_pressure() * drag_area - trim.induced_correction,
             trim.op_point.alpha <= alpha_max,
         ]
     )
@@ -368,14 +373,16 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
         opti.maximize(gamma)
     else:
         raise ValueError(f"Unknown kind {kind!r}")
+    correction = trim.induced_correction
     sol = opti.solve(verbose=False, max_iter=500)
+    correction = float(sol(correction))
     trim = sol(trim)
     drag_area = float(sol(drag_area)) if np.is_casadi_type(drag_area) else drag_area
     speed, gamma = float(sol(speed)), float(sol(gamma))
     return dict(
         speed=speed,
         sink_rate=-speed * np.sind(gamma),
-        LD=float(trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area)),
+        LD=float(trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area + correction)),
         CL=float(trim.aero["CL"]),
         alpha=float(trim.op_point.alpha),
         elevator=float(trim.deflections["Elevator"]),

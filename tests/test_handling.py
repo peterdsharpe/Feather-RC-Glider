@@ -184,3 +184,29 @@ def test_linear_method_agrees_and_stays_finite(wing):
         assert -30 < float(r["alpha_stall"]) < 40 and 0 <= float(r["eta_stall"]) <= 1
         assert all(-3 < float(v) < 3 for v in r["criterion_outboard"].values())
 
+
+def test_induced_drag():
+    """The lifting line's induced drag (`induced_drag`): an elliptic wing has a span efficiency of 1 (within the strips'
+    discretization); a rectangular flat plate of aspect ratio 6, the converged vortex lattice's 0.982; 5 deg of linear washout lowers the elliptic wing's at the same lift; and with a lift target the drag
+    goes as its square."""
+    eta = onp.asarray(geo.np.sinspace(0, 1, 21, reverse_spacing=True), dtype=float)
+    airfoil = asb.Airfoil("naca0008")
+    op = asb.OperatingPoint(velocity=10, alpha=4)
+    elliptic = 0.4 * onp.sqrt(onp.fmax(1 - eta**2, 1e-4))
+    flat = h.induced_drag(op, eta, 1.0, elliptic, onp.zeros(21), 0.0, airfoil, x=0.1, strips_per_panel=4)
+    assert flat["e"] == pytest.approx(1.0, abs=0.03)
+    rectangular = h.induced_drag(op, onp.linspace(0, 1, 21), 1.0, onp.full(21, 1 / 3), onp.zeros(21), 0.0, airfoil, x=0.1,
+                                 strips_per_panel=4)
+    assert rectangular["e"] == pytest.approx(0.982, rel=0.015)  # The converged vortex lattice's, AR 6 flat plate
+    # A rolling moment on the same lift costs drag; none leaves it as it was
+    rolled = h.induced_drag(op, eta, 1.0, elliptic, onp.zeros(21), 0.0, airfoil, x=0.1, strips_per_panel=4,
+                            lift=float(flat["L"]), rolling_moment=0.1 * float(flat["L"]))
+    level = h.induced_drag(op, eta, 1.0, elliptic, onp.zeros(21), 0.0, airfoil, x=0.1, strips_per_panel=4,
+                           lift=float(flat["L"]), rolling_moment=0.0)
+    assert float(level["D"]) == pytest.approx(float(flat["D"]), rel=1e-6) and float(rolled["D"]) > 1.02 * float(flat["D"])
+    washed = h.induced_drag(op, eta, 1.0, elliptic, -5 * eta, 0.0, airfoil, x=0.1, strips_per_panel=4, lift=float(flat["L"]))
+    assert washed["L"] == pytest.approx(flat["L"], rel=1e-9) and washed["e"] < 0.97 * flat["e"]
+    double = h.induced_drag(op, eta, 1.0, elliptic, onp.zeros(21), 0.0, airfoil, x=0.1, strips_per_panel=4,
+                            lift=2 * float(flat["L"]))
+    assert double["D"] == pytest.approx(4 * flat["D"], rel=0.02)
+

@@ -342,7 +342,7 @@ def _stall(dsn, perf) -> dict:
     airfoil = d.air_sections(params, [mac])[0] if d.is_2026_construction(params) else geo.make_wing_airfoil(params)
     wing_args = dict(
         eta=eta, half_span=params["span"] / 2, chord=chords, dihedral=params["wing_dihedral"], airfoil=airfoil,
-        x=geo.wing_leading_edge_x(params, chords, eta), xyz_ref=dsn.mass_props_TOGW.xyz_cg, model_size=settings.model_size,
+        x=geo.wing_leading_edge_x(params, chords, eta) + chords / 4, xyz_ref=dsn.mass_props_TOGW.xyz_cg, model_size=settings.model_size,
     )
     built_in = onp.asarray(geo.wing_twists(params), dtype=float)
     slow = int(onp.argmin(settings.speed_ratios))
