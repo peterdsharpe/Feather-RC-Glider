@@ -1,0 +1,196 @@
+"""Tests of the hot-wired foam (feather.cad.cores) and its templates and cut files (feather.cad.hotwire)."""
+
+import copy
+import csv
+
+import numpy as np
+import pytest
+
+from feather import design as d
+from feather.cad import cores, hotwire
+from feather.cad import wing as wing_cad
+
+STANDINS = "/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins/"
+
+
+def _load(name):
+    return d.load_params(f"{STANDINS}{name}_standin.json")
+
+
+def _changed():
+    """B' with a swept, twisted planform, wider ribs, and cap layers that end before the tip."""
+    p = copy.deepcopy(_load("B1_xps"))
+    p["wing_sweep"] = 20.0
+    p["rib_spacing"] = 0.12
+    p["wing_twists"] = [0.0, -0.5, -1.0, -1.5, -2.0, -2.5]
+    p["cap_layers"] = [3, 3, 3, 2, 2, 2, 1, 1, 1, 0, 0]
+    return p
+
+
+DESIGNS = {"H": _load("H_strip"), "B'": _load("B1_xps"), "B": _load("B_xps"), "changed": _changed()}
+
+
+def _simple(poly) -> bool:
+    """Whether a closed polygon's edges cross only at shared vertices of neighbours."""
+    a = poly
+    b = np.roll(poly, -1, axis=0)
+    n = len(a)
+
+    def orient(p, q, r):
+        return np.sign((q[..., 0] - p[..., 0]) * (r[..., 1] - p[..., 1]) - (q[..., 1] - p[..., 1]) * (r[..., 0] - p[..., 0]))
+
+    i, j = np.triu_indices(n, 2)
+    keep = ~((i == 0) & (j == n - 1))
+    i, j = i[keep], j[keep]
+    o1, o2 = orient(a[i], b[i], a[j]), orient(a[i], b[i], b[j])
+    o3, o4 = orient(a[j], b[j], a[i]), orient(a[j], b[j], b[i])
+    return not np.any((o1 * o2 < 0) & (o3 * o4 < 0))
+
+
+def _area(p):
+    return 0.5 * float(np.dot(p[:, 0], np.roll(p[:, 1], -1)) - np.dot(p[:, 1], np.roll(p[:, 0], -1)))
+
+
+def test_panels_are_the_breaks():
+    p = DESIGNS["B'"]
+    y = cores.panels(p)
+    half = p["span"] / 2 * 1e3
+    assert len(y) == len(p["wing_station_eta"]) - 1
+    assert y[0][0] == 0 and y[-1][1] == pytest.approx(half)
+    assert all(a[1] == b[0] for a, b in zip(y[:-1], y[1:]))
+
+
+def test_cap_layers_follow_builtup_rule():
+    p = DESIGNS["changed"]
+    eta = np.asarray(wing_cad.stations(p))
+    y = eta * p["span"] / 2 * 1e3
+    # Layer 3 ends midway between stations 2 and 3; none is left midway between stations 8 and 9
+    mid = (y[2] + y[3]) / 2
+    assert cores.cap_layers_at(p, mid - 0.01) == 3 and cores.cap_layers_at(p, mid + 0.01) == 2
+    assert cores.cap_layers_at(p, (y[8] + y[9]) / 2 + 0.01) == 0
+    assert cores.cap_size(p, 2) == pytest.approx((3.0, 0.6))
+
+
+@pytest.mark.parametrize("name", list(DESIGNS))
+def test_section_layers_valid(name):
+    p = DESIGNS[name]
+    half = p["span"] / 2 * 1e3
+    for y in np.linspace(0, half, 9):
+        layers = cores.section_layers(p, y)
+        (xu, zu), (xl, zl) = (q.T for q in cores._outer(p, y))
+        assert {g for g, _, _ in layers} == {"core", "skin", "slot"}
+        for group, _, poly in layers:
+            assert _area(poly) > 0, (group, y)  # Counterclockwise, positive
+            assert _simple(poly), (group, y)
+            # Inside the outer section, to 0.1 mm: the ruled surface between a twisted panel's ends departs from
+            # wing.section's by up to 0.08 mm near the trailing edge, and the skins' straight bridges aft of the core
+            # from a reflexed lower surface by as much
+            tol = 0.1
+            inside = (poly[:, 1] <= np.interp(poly[:, 0], xu, zu) + tol) & (poly[:, 1] >= np.interp(poly[:, 0], xl, zl) - tol)
+            assert inside.all(), (group, y)
+        cores_ = [poly for g, _, poly in layers if g == "core"]
+        slot = [poly for g, _, poly in layers if g == "slot"][0]
+        # The cores and the slot meet but do not overlap: their areas add up to the hull they share
+        for core in cores_:
+            from matplotlib.path import Path
+
+            inside = Path(slot).contains_points(core, radius=-1e-6)
+            assert not inside.any(), y
+
+
+def test_molded_section_is_the_ruled_wing():
+    """Midway along a panel, the as-cut section (the ruled surface) is the outer section inset by the skin."""
+    p = DESIGNS["changed"]
+    t = cores.skin_thickness(p)
+    for i, (y0, y1) in enumerate(cores.panels(p)):
+        y = (y0 + y1) / 2
+        (x, zu), (xl, zl) = (q.T for q in cores._outer(p, y))
+        upper = cores.section_layers(p, y)[0][2]  # The front core
+        top = upper[upper[:, 1] > (np.interp(upper[:, 0], x, zu) + np.interp(upper[:, 0], xl, zl)) / 2]
+        top = top[(top[:, 0] > x[0] + 2) & (top[:, 0] < cores.slot_at(p, i, cores._curves(p, y)).x_front - 0.1)]
+        # Each point's distance to the outer surface, the skin's thickness to 0.01 mm
+        xf = np.linspace(x[0], x[-1], 20000)
+        surface = np.column_stack([xf, np.interp(xf, x, zu)])
+        dist = np.array([np.min(np.linalg.norm(surface - q, axis=1)) for q in top])
+        # A panel of linear chord c and twist theta is not quite ruled (z goes as c theta, quadratic along it): the cut
+        # departs from it midway by up to |dc dtheta| |x/c - x_spar| / 4
+        dc = abs(np.diff(np.interp([y0, y1], wing_cad.stations(p) * p["span"] / 2e-3, wing_cad.chord(p, wing_cad.stations(p))))[0])
+        dtheta = np.radians(abs(np.diff(wing_cad.twist(p, np.array([y0, y1]) / (p["span"] / 2e-3)))[0]))
+        assert np.max(np.abs(dist - t)) < 0.002 + dc * dtheta * p["spar_x_over_c"] / 4
+
+
+def test_core_ends_no_thinner_than_its_edge():
+    for p in (DESIGNS["B'"], DESIGNS["changed"]):
+        for i, _ in enumerate(cores.panels(p)):
+            polys, ranges = cores.matched(p, i)["core_aft"]
+            for f in (0, 0.5, 1):
+                end = cores.segment((1 - f) * polys[0] + f * polys[1], ranges["end"])
+                assert np.ptp(end[:, 1]) >= cores.core_edge_min(p) - 0.01
+
+
+def test_mass_check():
+    for name, tol in (("B'", {"skin": 0.02, "core": 0.15}), ("B", {"skin": 0.02, "core": 0.15}),
+                      ("H", {"skin": 0.05, "core": 0.05})):
+        for group, cad, model in cores.mass_check(DESIGNS[name]):
+            assert cad == pytest.approx(model, rel=tol[group]), (name, group)
+
+
+def test_ruled_solid_volume():
+    p = DESIGNS["H"]
+    y0, y1 = cores.panels(p)[1]
+    polys = cores.matched(p, 1)["core"][0]
+    solid = cores.ruled_solid(polys, y0, y1)
+    assert solid.isValid()
+    assert wing_cad.volume(solid) == pytest.approx(cores._ruled_volume(polys) * (y1 - y0), rel=1e-4)
+
+
+@pytest.mark.parametrize("name", ["H", "B'", "changed"])
+def test_cuts_clear_the_core_by_the_kerf(name, tmp_path):
+    p = DESIGNS[name]
+    k = hotwire._kerf(p)
+    for i, _ in enumerate(cores.panels(p)):
+        c = hotwire.cuts(p, i)
+        datum = np.array([c["block"]["x0"], c["block"]["z0"]])
+        X, _, Z = c["block"]["size"]
+        polys, _ = cores.matched(p, i)[hotwire._outline_name(p)]
+        for end in (0, 1):
+            core = polys[end] - datum
+            a, b = core, np.roll(core, -1, axis=0)
+            for name_ in ("top", "bottom"):
+                path = c[name_][end]
+                assert len(c[name_][0]) == len(c[name_][1])
+                # Distance from each point of the path to the core's outline
+                ab = b - a
+                ap = path[:, None, :] - a[None]
+                f = np.clip(np.sum(ap * ab, axis=2) / np.maximum(np.sum(ab * ab, axis=1), 1e-12), 0, 1)
+                dist = np.linalg.norm(ap - f[..., None] * ab, axis=2).min(axis=1)
+                assert dist.min() > k * 0.9, (name_, i, end)
+                assert (path[:, 0] >= -1e-9).all() and (path[:, 0] <= X + 1e-9).all()
+                assert (path[:, 1] >= 0).all() and (path[:, 1] <= Z).all()
+    files = hotwire.write_cuts(p, tmp_path)
+    passes = 2 if p["wing_construction"] == "H" else 3
+    assert len(files) == passes * len(cores.panels(p))
+    rows = [r for r in csv.reader(line for line in open(files[0]) if not line.startswith("#"))]
+    assert rows[0] == ["X", "Y", "U", "V"] and all(len(r) == 4 for r in rows[1:])
+
+
+def test_templates():
+    p = DESIGNS["B'"]
+    t = hotwire.templates(p)
+    assert len(t) == 2 * len(cores.panels(p))
+    for part in t:
+        assert _area(part.outline) > 0 and _simple(part.outline)
+        assert part.placement is not None and np.allclose(part.placement[:3, :3] @ [1, 0, 0], [1, 0, 0])
+
+
+def test_parts_build():
+    p = DESIGNS["B'"]
+    parts = cores.parts(p)
+    groups = {q.group for q in parts}
+    assert groups == {"core", "skin", "foam_block", "skin_pattern", "mold_sheet"}
+    for q in parts:
+        if q.group in ("core", "skin"):
+            assert q.shape.isValid(), q.name
+        if q.group in ("skin_pattern", "mold_sheet"):
+            assert _simple(q.outline) and q.area() > 0
+    assert cores.parts(_load("A_strip")) == [] and cores.section_layers(_load("A_strip"), 0.0) == []
