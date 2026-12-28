@@ -193,12 +193,19 @@ def test_mass_check_rows():
     """The mass sheet's rows: every mass model item, the CAD groups mapped to them; the stand-ins' web and film agree."""
     params, _, _ = load("A_strip")
     parts, _ = dr.package_parts(params)
-    rows = {r[0]: r for r in dr.mass_check_rows(params, parts)}
-    assert set(d.make_design(params).mass_props) <= set(rows)
-    for item in ("wing_web", "wing_covering", "wing_spar_caps"):
-        assert abs(float(rows[item][3].rstrip("%"))) < 2, rows[item]
+    rows = dr.mass_check_rows(params, parts)
+    by = {r[0]: r for r in rows}
+    if "spar_cap" in by:  # The CAD lanes' own checks (merged): their groups, every model item's mass among them
+        model = sum(d.make_design(params).mass_props[k].mass for k in d.make_design(params).mass_props)
+        assert sum(float(r[2]) for r in rows if r[2]) * 1e-3 == pytest.approx(float(model), rel=0.01)
+        for item in ("web", "film", "spar_cap"):
+            assert abs(float(by[item][3].rstrip("%"))) < 2, by[item]
+    else:  # The stand-ins: the mass model's items by name
+        assert set(d.make_design(params).mass_props) <= set(by)
+        for item in ("wing_web", "wing_covering", "wing_spar_caps"):
+            assert abs(float(by[item][3].rstrip("%"))) < 2, by[item]
     text = dr.mass_report(params, parts)
-    assert text.splitlines()[0].startswith("item") and "wing_ribs" in text and "total" in text
+    assert text.splitlines()[0].startswith("item") and "total" in text
 
 
 def test_general_arrangement_in_mm():

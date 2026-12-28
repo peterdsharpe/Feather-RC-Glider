@@ -484,7 +484,8 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
 
     # Caps, at the ultimate load: the outer fibre of the top stack, in compression
     z_outer = sec["z_cap_top"] + sec["stack"] / 2 - sec["z_na_ultimate"]
-    sigma_cap = moment_ultimate * E_c * z_outer / sec["EI_ultimate"]
+    # (Over EI plus a nanonewton square metre: where the rounded caps end the caps' EI is 0, and their force 0 / 0)
+    sigma_cap = moment_ultimate * E_c * z_outer / (sec["EI_ultimate"] + 1e-9)
     out["cap_compressive_strength"] = _margin(
         hw.carbon_compressive_strength * sec["EI_ultimate"], moment_ultimate * E_c * z_outer, hw.carbon_compressive_strength * 1e-4
     )
@@ -498,7 +499,9 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     k = E_b * sv.web_sheet / (h_web / 2)
     EI_stack = E_c * sec["cap_width"] * sec["stack"] ** 3 / 12
     P_cap = sigma_cap * sec["A_cap"]
-    out["cap_buckling_on_web"] = _margin(2 * (k * EI_stack) ** 0.5, P_cap, 1e-3)
+    # (k EI plus a micronewton squared: where the rounded caps end, a stack of none, sqrt(0) has no derivative, and the
+    # whole-layer design's solve stopped at its first iterate on a NaN)
+    out["cap_buckling_on_web"] = _margin(2 * (k * EI_stack + 1e-12) ** 0.5, P_cap, 1e-3)
 
     # Web: shear strength along the grain, and the shear buckling of a long, specially orthotropic strip
     # (Seydel; Lekhnitskii): N_cr = 4 (D_v^3 D_s)^(1/4) (8.125 + 5.045 / theta) / h^2, theta = sqrt(D_v D_s) / D_3

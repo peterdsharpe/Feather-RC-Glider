@@ -165,7 +165,7 @@ def pod_shell(params: dict) -> cq.Workplane:
     shell = cq.Workplane().add(outer).cut(cq.Workplane().add(_loft(inner)))
     shell = shell.cut(_rod(x_taper - 40, x_taper + 1, 0, geo.boom_z * MM, r_bore))
     for path in pull_line_paths(params).values():  # The pull lines' exits, through its taper
-        (x0, y, z), (x1, _, _) = path[0], path[1]
+        x0, y, z = path[0]
         shell = shell.cut(_rod(x0, x_taper + 1, y, z, linkage_hole / 2))
     return shell
 

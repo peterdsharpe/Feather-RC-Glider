@@ -52,6 +52,9 @@ class FlatPart:
     label: str = ""  # Text to draw on it (its name, station, grain arrow's caption)
     placement: np.ndarray | None = None  # 4 x 4 [mm]: (u, v, 0) to `frame`; the sheet's back face at w = 0
     frame: str = "wing_half"
+    # A sheet formed to a curved surface in the wing (a D-box sheet, a film): its 3-D sections in `frame` [mm], a list
+    # of (M, 3) rows across it, with `placement` None; `feather.cad.builtup.formed_shape` makes its shape
+    formed: list | None = None
 
     def area(self) -> float:
         """[mm^2], the outline less its holes."""

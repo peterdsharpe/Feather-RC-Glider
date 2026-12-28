@@ -1185,7 +1185,8 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
     barrier parameter, left, and diverged (to a span of 27 mm). Its performance then says so: 'converged' 0,
     'acceptable' 1, 'best_iteration' the iterate's number; 'violation' is the result's largest violation and
     'solver_objective' the objective the solver minimized. With FEATHER_CHECKPOINT set to a file prefix, every 25th
-    iterate is saved there too, for diagnosis.
+    iterate is saved there too, for diagnosis; FEATHER_RESUME_X (saved iterates, newest first, os.pathsep apart) starts
+    the next solve of their size from the first of them, once.
     """
     checkpoint = os.environ.get("FEATHER_CHECKPOINT")
     best = dict(f=onp.inf, x=None, iteration=-1)
@@ -1208,6 +1209,14 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
             best.update(f=f, x=x, lam_g=onp.asarray(opti.debug.value(opti.lam_g), dtype=float), iteration=iteration)
         if checkpoint and iteration % 25 == 0:
             onp.save(f"{checkpoint}_{iteration:04d}.npy", x)
+
+    resume = os.environ.pop("FEATHER_RESUME_X", None)  # Saved iterates (FEATHER_CHECKPOINT's), newest first: the
+    for path in (resume.split(os.pathsep) if resume else []):  # first of this problem's size starts the solve
+        x0 = onp.load(path)
+        if x0.size == opti.nx:
+            opti.set_initial(opti.x, x0)
+            print(f"  (design._solve: from the iterate saved in {path})", flush=True)
+            break
 
     sol = opti.solve(
         verbose=verbose,

@@ -2,11 +2,12 @@
 Make all the CAD of a Feather design, and its exports to other aerodynamics tools.
 
     uv sync --extra cad
-    uv run python make_cad.py [designs/<name>.json]
+    uv run python make_cad.py [designs/<name>.json] [out_dir]
 
-Writes to build/cad/ (git-ignored): the wing half (STEP, STL), its foam-casting molds (STL), the
-printed parts and the whole airplane, the V-tail panel's cutting template, and the AVL and XFLR5 files.
-Defaults to the chosen design.
+A design of the constructions of 2026-12-27 (A, A', H, B', B) gets its whole CAD package, models and drawings, in
+build/cad/<name>/ (`feather.cad.package`, which says what is where). An earlier design writes to build/cad/
+(git-ignored): the wing half (STEP, STL), its foam-casting molds (STL), the printed parts and the whole airplane,
+the V-tail panel's cutting template, and the AVL and XFLR5 files. Defaults to the chosen design.
 """
 
 import sys
@@ -46,6 +47,11 @@ def main(argv=None):
         path = ROOT / "designs" / f"{(ROOT / 'designs' / 'chosen.txt').read_text().strip()}.json"
     params = d.load_params(path)
     print(f"Design: {path}")
+    if d.is_2026_construction(params):  # The constructions of 2026-12-27: the whole CAD package (feather.cad.package)
+        from feather.cad import package
+
+        package.main([str(path), *argv[1:2]])
+        return
 
     for p in wing.export(params).values():
         print(f"Wrote {p}")

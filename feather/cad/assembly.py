@@ -135,6 +135,10 @@ def stock_shape(part: StockPart) -> cq.Shape:
 
 def part_shape(part) -> cq.Shape:
     """A part's shape [mm] in its frame."""
+    if isinstance(part, FlatPart) and part.formed is not None:  # A sheet formed to the wing (`parts.FlatPart.formed`)
+        from feather.cad import builtup
+
+        return builtup.formed_shape(part)
     if isinstance(part, FlatPart):
         return flat_shape(part)
     if isinstance(part, StockPart):

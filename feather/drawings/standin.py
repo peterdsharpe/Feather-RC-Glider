@@ -58,7 +58,6 @@ def _scalar(a):
 def rib_outline(params, y, bz):
     """(N, 2) in (x, z) [mm], counterclockwise: the section (H: aft of the web) with two tabs down to `bz`."""
     x, zu, zl = _section(params, y)
-    c = x[-1] - x[0]
     kind = params["wing_construction"]
     x0 = x[0]
     if kind == "H":

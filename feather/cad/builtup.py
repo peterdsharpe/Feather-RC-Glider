@@ -1146,7 +1146,6 @@ def section_layers(params, y) -> list:
     st = station(params, y)
     out = []
     to = st.to_half
-    hs = _half_span(params)
 
     def band(outer, inner, x0, x1):
         o, i_ = _between(outer, x0, x1), _between(inner, x0, x1)

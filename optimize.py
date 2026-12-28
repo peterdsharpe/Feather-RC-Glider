@@ -38,12 +38,12 @@ from feather import hardware as hw
 DESIGNS = Path(__file__).parent / "designs"
 RUNS = Path(__file__).parent / "build" / "runs"  # Every optimization's result, by what it optimized
 
-def optimize(settings: d.Settings, start: dict, guess: dict):
+def optimize(settings: d.Settings, start: dict, guess: dict, polish: bool = True):
     """
     `feather.design.optimize`, then a check of the result's minimum sink from two starting speeds, 20%
     below and 25% above its own: if one sinks slower, the optimizer stopped at a local minimum over
     speed, so optimize again from it. Then a polish with the exact Hessian (`feather.design.polish_optimum`),
-    kept if it converges. Keeps the result in build/runs/.
+    kept if it converges (or, with `polish` False, none). Keeps the result in build/runs/.
     """
     t = time.time()
     name = (
@@ -76,6 +76,9 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         if again[1]["sink_rate"] < performance["sink_rate"]:
             design, performance = again
     save(name + "_lbfgs", design, performance, RUNS)  # Before the polish, which can fail
+    if not polish:
+        save(name, design, performance, RUNS)
+        return design, performance
     try:
         polished = d.polish_optimum(settings, design.params, performance)
     except Exception as error:  # noqa: BLE001

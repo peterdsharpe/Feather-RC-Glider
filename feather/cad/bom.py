@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from feather.cad.parts import FlatPart, SolidPart, StockPart
+from feather.cad.parts import FlatPart, StockPart
 
 COLUMNS = ("group", "parts", "kind", "material", "stock", "size_mm", "quantity", "mass_each_g", "mass_total_g")
 

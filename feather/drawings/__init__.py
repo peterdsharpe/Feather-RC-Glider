@@ -717,7 +717,11 @@ def sheet_spar(params, perf, ctx):
     for k, p in enumerate(webs):
         y0, y1 = _flat_span(p)
         page.ax.add_patch(mpatches.Rectangle((x_root + s * y0, yw), s * (y1 - y0), 0.25, fc=COLORS["web"], ec="k", lw=THIN))
-        page.text((x_root + s * (y0 + y1) / 2, yw + 0.125), f"W{k}", ha="center", va="center", size=FONT - 1.5)
+        label = f"W{k}"
+        if s * (y1 - y0) > (len(label) + 1) * CHAR * (FONT - 1.5) / FONT:  # Inside its box, if it fits
+            page.text((x_root + s * (y0 + y1) / 2, yw + 0.125), label, ha="center", va="center", size=FONT - 1.5)
+        else:  # Below a narrow box, staggered so that neighbours do not collide
+            page.text((x_root + s * (y0 + y1) / 2, yw - 0.07 - 0.11 * (k % 2)), label, ha="center", va="top", size=FONT - 1.5)
     if webs:
         page.text((x_root - 0.05, yw + 0.125), "web", ha="right", va="center", size=FONT - 1)
     del hscale
