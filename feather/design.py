@@ -687,8 +687,27 @@ def _problem(
 
     def lift_to_drag(trim):
         velocity = trim.op_point.velocity
-        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity) + trim.induced_correction
+        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity) + trim.induced_correction
+                + getattr(trim, "couple_drag", 0.0))
         return trim.aero["L"] / drag
+
+    def couple_drag(trim):
+        """
+        The drag [N] that the sections' own moments owe a rotating airplane: AeroBuildup adds each strip's pitching
+        moment as a couple, which in a turn's rotation omega does work omega . C. With the moments in trim (omega . M = 0),
+        its drag D then has D V = (each strip's drag times its own airspeed) - omega . C: a nose-up couple pays for
+        lift tilted forward, as thrust that no flow gives (the wake's dissipation is the strips' drag). So the drag
+        is D + omega . C / V, C the components' moments less their strips' forces' (round 12, attempt 10: A' wings grew
+        reflexed root chords of 0.9-1.5 m and turned at L/D 22.5, sinking 0.145 m/s against 0.177 straight).
+        """
+        op = trim.op_point
+        rotation = op.convert_axes(op.p, op.q, op.r, from_axes="body", to_axes="geometry")
+        power = 0.0
+        for comp in [*trim.aero["wing_aero_components"], *trim.aero["fuselage_aero_components"]]:
+            for i in range(3):
+                strips = sum(np.cross(x, F, manual=True)[i] for F, x in comp.sectional_loads)
+                power = power + rotation[i] * (comp.M_g[i] - strips)
+        return power / op.velocity
 
     def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, **kwargs):
         gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
@@ -709,11 +728,13 @@ def _problem(
             design, trim, twist, camber, settings.model_size, settings.lifting_line_induced_drag,
             settings.lifting_line_strips,
         )
+        trim.couple_drag = couple_drag(trim) if "bank_angle" in kwargs else 0.0  # Only the turn rotates
         opti.subject_to(
             [
                 trim.op_point.alpha == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
-                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity) - trim.induced_correction,
+                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity) - trim.induced_correction
+                - trim.couple_drag,
             ]
         )
         return trim, gamma, twist
@@ -1150,6 +1171,7 @@ def _problem(
         turn_sink_rate=turn_sink_rate,
         turn_radius=turn_speed**2 / (hw.g * np.tand(settings.turn_bank_angle)),
         turn_LD=lift_to_drag(turn),
+        turn_couple_drag=turn.couple_drag,  # [N] (`couple_drag`)
         turn_elevator=turn.deflections["Elevator"],
         turn_rudder=turn.deflections["Rudder"],
         turn_sideslip=turn.op_point.beta,
