@@ -194,7 +194,7 @@ def aft_moment_coefficient(aero: dict, x_spar):
     width = 1 / len(x)  # Evenly spaced, each the middle of its strip
     total = 0
     for i, xi in enumerate(x):
-        aft = 1 / (1 + np.exp(-(xi - x_spar) / 0.01))  # Behind the spar, smoothly (x_spar may be a variable)
+        aft = 0.5 * (1 + np.tanh((xi - x_spar) / 0.02))  # Behind the spar, smoothly (x_spar may be a variable)
         load = aero[f"upper_bl_ue/vinf_{i}"] ** 2 - aero[f"lower_bl_ue/vinf_{i}"] ** 2
         total = total + aft * load * (xi - x_spar) * width
     return total

@@ -103,7 +103,7 @@ def _smooth_max(values, relative_softness=0.02):
     fraction of the values' mean magnitude, so that it works at any scale; above the maximum by at most
     `relative_softness` ln(len(values)) of that mean.
     """
-    scale = relative_softness * (sum(values[i] ** 2 for i in range(len(values))) / len(values)) ** 0.5 + 1e-30
+    scale = relative_softness * (sum(values[i] ** 2 for i in range(len(values))) / len(values) + 1e-30) ** 0.5
     top = sum(values) / len(values)
     return top + scale * np.log(sum(np.exp((v - top) / scale) for v in values))
 
@@ -116,15 +116,24 @@ def _margin(capacity, demand, floor):
     of 2026-12-27 ran into constraint violations of 1e6 that way). `floor`, a small fixed amount in the units of
     both, keeps it finite where both vanish, as at the tip. The demand counts by its size (smoothly): the members are
     symmetric (caps, webs, rib tails and skins alike top and bottom), so a load that an iterate reverses loads the
-    other face as much; with its sign, a negative demand had taken the margin past -1 and +1.
+    other face as much; with its sign, a negative demand had taken the margin past -1 and +1. A demand well below the
+    floor counts as none, so that a member with no load holds even with no capacity (the tip, where the moment and
+    the shear vanish, and the cap layers may end).
     """
-    load = (demand**2 + floor**2) ** 0.5
+    load = (demand**2 + floor**2) ** 0.5 - floor
     capacity = (capacity + (capacity**2 + floor**2) ** 0.5) / 2  # Its positive part, smoothly: none is negative
     return (capacity - load) / (capacity + load + floor)
 
 
 def _smooth_min(values, relative_softness=0.02):
     return -_smooth_max([-v for v in values], relative_softness)
+
+
+def _sigmoid(x):
+    """A smooth step from 0 to 1, in the form that cannot overflow: 1 / (1 + exp(-x)) has the derivative
+    exp(-x) / (1 + exp(-x))^2, inf / inf past x of about -709 (a rib tail's gate where an iterate shrinks the tip's aft
+    section to nothing, in round 12)."""
+    return 0.5 * (1 + np.tanh(x / 2))
 
 
 def _softplus(x, softness):
@@ -196,7 +205,7 @@ def profile(airfoil, x_spar=X_SPAR) -> dict:
 
 def _sum_bending(elements):
     """The neutral axis [m] and EI [N m^2] about it of elements given as (EA, EQ, EI0) about the chord line."""
-    EA = sum(e[0] for e in elements)
+    EA = sum(e[0] for e in elements) + 1e-6  # A micronewton: finite where no element is left (no cap layers at a tip)
     EQ = sum(e[1] for e in elements)
     EI0 = sum(e[2] for e in elements)
     z_na = EQ / EA
@@ -229,7 +238,7 @@ def _rib_tail_gate(L_aft, width):
     aft length `L_aft` [m] (smoothly, over 1% of it): the rib ends at the strip, and over the strip's width the strip
     is the structure, far stiffer than a rib's feather edge would be."""
     end = 1 - width / L_aft
-    return [1 / (1 + np.exp(-(end - _XI[i]) / 0.01)) for i in range(len(_XI))]
+    return [_sigmoid((end - _XI[i]) / 0.01) for i in range(len(_XI))]
 
 
 def _aft_load_integral(D_list, L, gate=None):
@@ -613,7 +622,7 @@ def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SP
         film = zu_air - settings.mylar / chord
         step = zs[0] - airfoil.lower_coordinates(onp.array([x_spar]))[0, 1]
         reattach = 7 * step
-        blend = 1 / (1 + np.exp(-8 * ((x - x_spar) / reattach - 0.5)))
+        blend = _sigmoid(8 * ((x - x_spar) / reattach - 0.5))
         zl_air = zl + blend * (film - zl)
     return _refit(airfoil, zu_air, zl_air, f"{airfoil.name} as built ({kind})")
 
