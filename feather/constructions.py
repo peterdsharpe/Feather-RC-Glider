@@ -119,6 +119,7 @@ def _margin(capacity, demand, floor):
     other face as much; with its sign, a negative demand had taken the margin past -1 and +1.
     """
     load = (demand**2 + floor**2) ** 0.5
+    capacity = (capacity + (capacity**2 + floor**2) ** 0.5) / 2  # Its positive part, smoothly: none is negative
     return (capacity - load) / (capacity + load + floor)
 
 
@@ -127,8 +128,9 @@ def _smooth_min(values, relative_softness=0.02):
 
 
 def _softplus(x, softness):
-    """A smooth max(x, 0)."""
-    return softness * np.log(1 + np.exp(x / softness))
+    """A smooth max(x, 0), in the form that cannot overflow: log(1 + exp(x / softness)) is inf past x / softness of
+    about 709 (5 mm of depth at a softness of 0.01 mm, or a rib 36 times its riblets' spacing)."""
+    return np.fmax(x, 0) + softness * np.log(1 + np.exp(-np.fabs(x) / softness))
 
 
 def _arc(x, z):
@@ -208,23 +210,34 @@ def _sheet(E, t, arcs, c):
 
 
 def _rib_tail_EI(settings, variables, prof, c):
-    """The bending stiffness [N m^2] of a rib tail at each of `_XI`: its balsa, grain along the chord, and its
-    two carbon caps on the edges."""
+    """The bending stiffness [N m^2] of a rib tail at each of `_XI`: its two carbon caps on its top and bottom edges,
+    inside the section's depth d, and the balsa between them (grain along the chord), d - 2 t_c deep. Each cap adds
+    its own w t_c^3 / 12, so that where an iterate leaves no room between the caps (`constraints`' rib_caps_fit) the
+    stiffness is that of the two caps bonded, never zero."""
     t_rc = variables["rib_cap_thickness"]
     out = []
     for i in range(len(_XI)):
         d = prof["thickness_aft"][i] * c
-        out.append(hw.balsa_youngs_modulus * settings.rib_sheet * d**3 / 12
-                   + 2 * hw.carbon_youngs_modulus * hw.rib_cap_width * t_rc * ((d + t_rc) / 2) ** 2)
+        balsa = _softplus(d - 2 * t_rc, 1e-5)
+        out.append(hw.balsa_youngs_modulus * settings.rib_sheet * balsa**3 / 12
+                   + 2 * hw.carbon_youngs_modulus * hw.rib_cap_width * t_rc * (((d - t_rc) / 2) ** 2 + t_rc**2 / 12))
     return out
 
 
-def _aft_load_integral(D_list, L):
+def _rib_tail_gate(L_aft, width):
+    """At each of `_XI`, 1 on the rib tail and 0 on the trailing-edge strip, which covers the last `width` [m] of the
+    aft length `L_aft` [m] (smoothly, over 1% of it): the rib ends at the strip, and over the strip's width the strip
+    is the structure, far stiffer than a rib's feather edge would be."""
+    end = 1 - width / L_aft
+    return [1 / (1 + np.exp(-(end - _XI[i]) / 0.01)) for i in range(len(_XI))]
+
+
+def _aft_load_integral(D_list, L, gate=None):
     """The TE rotation [rad] per unit aft moment per unit span [N m/m] of an aft section, a cantilever from the
     spar of length L whose stiffness per unit span is D at `_XI`, under a load that falls linearly from the
     spar to zero at the trailing edge: M(xi) = M0 (1 - xi)^3, so theta = L int (1 - xi)^3 / D dxi (with D
-    uniform, M0 L / (4 D), napkin.py's)."""
-    integrand = [(1 - _XI[i]) ** 3 / D_list[i] for i in range(len(_XI))]
+    uniform, M0 L / (4 D), napkin.py's). `gate` (`_rib_tail_gate`), if given, ends it at the trailing-edge strip."""
+    integrand = [(1 - _XI[i]) ** 3 / D_list[i] * (1 if gate is None else gate[i]) for i in range(len(_XI))]
     return L * sum((integrand[i] + integrand[i + 1]) / 2 * (_XI[i + 1] - _XI[i]) for i in range(len(_XI) - 1))
 
 
@@ -353,18 +366,19 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR) 
                       / (upper_aft["S0"] + (lower_aft["S0"] if sv.bottom_covered else 0)) * ones),
         )
         EI_tail = _rib_tail_EI(sv, variables, prof, c)
-        aft_compliance = _aft_load_integral([e / s for e in EI_tail], L_aft)
+        gate = _rib_tail_gate(L_aft, te["width"])
+        aft_compliance = _aft_load_integral([e / s for e in EI_tail], L_aft, gate)
         # The film's shrink tension T, on top only, pulls along the upper surface: cut at xi, the rib tail
         # carries T s in compression and the moment T s (its half depth) [A, H]; on both faces it cancels.
         T = hw.mylar_shrink_stress * sv.mylar
-        curvature = [(0 if sv.bottom_covered else 1) * T * s * (prof["thickness_aft"][i] * c / 2) / EI_tail[i]
+        curvature = [(0 if sv.bottom_covered else 1) * T * s * (prof["thickness_aft"][i] * c / 2) / EI_tail[i] * gate[i]
                      for i in range(len(_XI))]
         covering_te_rotation = L_aft * sum((curvature[i] + curvature[i + 1]) / 2 * (_XI[i + 1] - _XI[i])
                                            for i in range(len(_XI) - 1))
         # The trailing-edge strip, laid flat, bows between ribs under the films' pull, as a beam on supports s
         # apart: 5 w s^4 / (384 EI), w = films T
         te_scallop = 5 * films * T * s**4 / (384 * E_c * te["height"] * te["width"] ** 3 / 12)
-        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop, te_strip=te)
+        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop, te_strip=te, rib_tail_gate=gate)
     else:
         E_s, t_s = skin["youngs_modulus"], skin["thickness"]
         # The skins about the core, the core, and where the core runs out the skins bonded as a laminate (2 t_s thick)
@@ -473,6 +487,12 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
             for i in range(len(_XI) - 3)  # To 90% of the aft section, where the load still is
         ]
         out["rib_tail_strength"] = _smooth_min(margins)
+        # The rib's two caps fit in its depth along the tail, to the trailing-edge strip, as the spar's caps must
+        # (caps_fit): the least depth there (smoothly) against the caps' 2 t_c
+        gate = sec["rib_tail_gate"]
+        depth = [prof["thickness_aft"][i] * c + (1 - gate[i]) * c for i in range(len(_XI))]  # The strip's part: none
+        least = np.softmin(*depth, softness=2e-5)  # Below the least by at most 0.06 mm
+        out["rib_caps_fit"] = _margin(least, 2 * variables["rib_cap_thickness"], 1e-6)
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
         out["covering_taut_1g"] = _margin(hw.mylar_shrink_stress / hw.mylar_youngs_modulus, eps_bend, 1e-9)

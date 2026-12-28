@@ -205,6 +205,14 @@ def aft_moment_coefficient(aero: dict, x_spar):
 CAMBER_MAX = 10.0
 
 
+def saturated_camber(camber):
+    """`camber` [deg] as the aerodynamics take it: itself within the flap model's range (1.5% less at half of
+    `CAMBER_MAX`), and never past CAMBER_MAX, however flexible an iterate makes the aft section; its slope falls off as
+    (camber / CAMBER_MAX)^-5 beyond, so that a wild iterate's camber carries no wild gradient. A requirement holds the
+    camber itself within CAMBER_MAX (`_problem`'s aft_flex_in_range)."""
+    return camber / (1 + (camber / CAMBER_MAX) ** 4) ** 0.25
+
+
 def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None,
                  parts=False):
     """
@@ -473,18 +481,25 @@ def _problem(
             # The construction's continuous variables (`constructions.VARIABLES`); its stock is in its settings. The
             # bounds on the spacings only keep the solver off nonsense: the films' sag, the rib tails' drag, the
             # D-box's buckling and Peter's hours set them.
+            # Sizes are log-transformed, so that they stay positive at every iterate: AeroSandbox holds a variable's
+            # bounds as constraints, which an iterate may violate, and these sizes divide (round 12 met a rib spacing
+            # of 6.8 mm against its 10 mm bound, and masses of 140 kg).
             kind = constructions.settings_of(p).construction
             if kind in ("A", "A'", "H"):
-                p["rib_spacing"] = opti.variable(init_guess=p["rib_spacing"], lower_bound=0.01, upper_bound=0.5, scale=0.05)
+                p["rib_spacing"] = opti.variable(init_guess=float(np.clip(p["rib_spacing"], 0.011, 0.45)), log_transform=True,
+                                                 lower_bound=0.01, upper_bound=0.5)
                 p["rib_cap_thickness"] = opti.variable(
-                    init_guess=np.fmax(p["rib_cap_thickness"], hw.rib_cap_thickness_min), lower_bound=hw.rib_cap_thickness_min,
-                    upper_bound=1e-3, scale=1e-4,
+                    init_guess=float(np.clip(p["rib_cap_thickness"], 1.05 * hw.rib_cap_thickness_min, 0.9e-3)), log_transform=True,
+                    lower_bound=hw.rib_cap_thickness_min, upper_bound=1e-3,
                 )
             if kind in ("A", "A'"):
-                p["riblet_spacing"] = opti.variable(init_guess=p["riblet_spacing"], lower_bound=0.005, upper_bound=0.5, scale=0.02)
-            # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve)
+                p["riblet_spacing"] = opti.variable(init_guess=float(np.clip(p["riblet_spacing"], 0.0055, 0.45)),
+                                                    log_transform=True, lower_bound=0.005, upper_bound=0.5)
+            # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve); a
+            # thousandth of a layer rounds to none
             if settings.free_cap_layers:
-                p["cap_layers"] = opti.variable(init_guess=np.array(p["cap_layers"], dtype=float), lower_bound=0, scale=1)
+                p["cap_layers"] = opti.variable(init_guess=np.fmax(np.array(p["cap_layers"], dtype=float), 2e-3),
+                                                log_transform=True, lower_bound=1e-3)
         else:
             # The spar's diameter at each station that it reaches (`structure.SPAR_END`); none beyond
             n_spar = int(np.sum(stations <= structure.SPAR_END + 1e-9))
@@ -536,6 +551,7 @@ def _problem(
     )
 
     cambers = []  # The aft section's turn [deg] in each condition, in the order flown below (`flight_shape`)
+    raw_cambers = []  # And as the structure gives it, before the flap model's saturation
 
     def flexed(velocity, alpha, load_factor, init_twist=None):
         """The airplane with its wing as it deforms at this airspeed, angle of attack [deg] and load
@@ -544,18 +560,13 @@ def _problem(
         twist = lifted(twist, np.zeros(n_stations) if init_twist is None else np.ravel(init_twist), 1.0)
         if flex is not None and not settings.aft_flex:
             camber = None
-        elif flex is not None:  # Stiffness times rotation equals moment, in units of the aft section's moment at this speed
-            try:  # From the start's own equilibrium, where the covering's pull alone turns a thin tip's tail
-                init = np.clip(np.ravel(opti.value(camber, opti.initial())), -0.9 * CAMBER_MAX, 0.9 * CAMBER_MAX)
+        elif flex is not None:  # A lifted unknown, as the twist, equal to the flex saturated at the flap model's range
+            raw_cambers.append(camber)
+            try:  # From the start's own flex
+                init = np.ravel(opti.value(saturated_camber(camber), opti.initial()))
             except Exception:
                 init = np.zeros(n_stations)
-            camber = opti.variable(init_guess=init, n_vars=n_stations, scale=0.1,
-                                   lower_bound=-CAMBER_MAX, upper_bound=CAMBER_MAX)
-            rotation = -camber * np.pi / 180 / 0.8  # Of the trailing edge [rad, up], that the flap stands for
-            reference = 0.5 * structure.RHO * velocity**2 * wing_structure["chord"] ** 2 * 0.1
-            residual = (rotation - flex["covering"]) / flex["compliance"] / reference - flex["moment"] / reference
-            opti.subject_to(residual == 0)
-            _lifted.append((f"camber_{len(_lifted)}", residual))
+            camber = lifted(saturated_camber(camber), init, 1.0)
         cambers.append(camber)
         return deformed_airplane(design, twist, deflection, camber), twist
 
@@ -910,6 +921,10 @@ def _problem(
             # outboard, so the relaxed layers do, and the rounding after the solve steps them (round12.py); the
             # constraint duplicated the bounds where the outer stations' layers reached zero.
             requirements.update({f"wing_{name}": value >= 0 for name, value in construction_constraints.items()})
+            if raw_cambers:  # The flex within the flap model's range in every trim, as a bounded margin
+                requirements["aft_flex_in_range"] = np.concatenate([
+                    constructions._margin(CAMBER_MAX, raw, 0.1) for raw in raw_cambers
+                ]) >= 0
             thickness = airfoil.local_thickness(np.linspace(0.01, 0.99, 99))
             requirements["airfoil_surfaces_apart"] = np.softmin(*[thickness[i] for i in range(99)], softness=1e-4) >= 0
         else:
