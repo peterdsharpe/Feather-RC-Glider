@@ -2,6 +2,7 @@
 
 import copy
 import csv
+import re
 
 import numpy as np
 import pytest
@@ -146,8 +147,12 @@ def test_too_thin_for_an_aft_core_raises():
 def test_mass_check():
     for name, tol in (("B'", {"skin": 0.02, "core": 0.15}), ("B", {"skin": 0.02, "core": 0.15}),
                       ("H", {"skin": 0.05, "core": 0.05})):
+        rec = cores.mass_reconciliation(DESIGNS[name])["core"]
         for group, cad, model in cores.mass_check(DESIGNS[name]):
-            assert cad == pytest.approx(model, rel=tol[group]), (name, group)
+            # The molded core ends at one chord fraction along the half (`core_end_index`): the stand-ins' from 41%
+            # chord, the model's foam aft of it is not cut (`mass_reconciliation` says how much)
+            aft = sum(m for cause, m in rec.items() if cause.startswith("aft of the core's end")) if group == "core" else 0
+            assert cad + aft == pytest.approx(model, rel=tol[group]), (name, group)
 
 
 @pytest.mark.parametrize("name", list(DESIGNS))
@@ -225,3 +230,77 @@ def test_parts_build():
         bare = abs(_area(cores._pattern_outline(y, lo, hi, 0.0)))
         assert bare == pytest.approx(solid / cores.skin_thickness(p), rel=0.01)
     assert cores.parts(_load("A_strip")) == [] and cores.section_layers(_load("A_strip"), 0.0) == []
+
+
+def _read_cut(path):
+    """A cut file's block header (span, chord, depth, x0, z0) [mm] and its root and tip paths in the wing half's (x, z)."""
+    lines = open(path).read().splitlines()
+    block = next(line for line in lines if line.startswith("# Block:"))
+    m = re.search(r", ([\d.]+) \(span.* x ([\d.]+) \(X, chord\) x ([\d.]+) \(Y, depth\).* x = (-?[\d.]+), z = (-?[\d.]+) mm",
+                  block)
+    span, chord, depth, x0, z0 = (float(v) for v in m.groups())
+    rows = np.array([[float(v) for v in line.split(",")] for line in lines if line and line[0] in "-0123456789"])
+    return (span, chord, depth, x0, z0), rows[:, :2] + [x0, z0], rows[:, 2:] + [x0, z0]
+
+
+def _distance(points, poly):
+    """Each point's distance to an open polyline."""
+    a, b = poly[:-1], poly[1:]
+    ab, ap = b - a, points[:, None, :] - a[None]
+    f = np.clip(np.sum(ap * ab, axis=2) / np.maximum(np.sum(ab * ab, axis=1), 1e-12), 0, 1)
+    return np.linalg.norm(ap - f[..., None] * ab, axis=2).min(axis=1)
+
+
+@pytest.mark.parametrize("name", ["H", "B'", "B", "changed"])
+def test_panels_meet_at_joints(name, tmp_path):
+    """Each panel's root path in its cut files is the previous panel's tip path (one section of the wing) to 0.05 mm:
+    the surfaces, and (B', B) the core's aft end; H's aft face at the web holds each panel's own caps, so not it."""
+    p = DESIGNS[name]
+    hotwire.write_cuts(p, tmp_path)
+    for i in range(1, len(cores.panels(p))):
+        y = cores.panels(p)[i][0]
+        c = cores._curves(p, y)
+        x_front = min(cores.slot_at(p, j, c).x_front for j in (i - 1, i))
+        for n, pass_ in ((1, "top"), (2, "bottom")):
+            _, _, tip = _read_cut(tmp_path / f"panel{i}_{n}_{pass_}.csv")
+            _, root, _ = _read_cut(tmp_path / f"panel{i + 1}_{n}_{pass_}.csv")
+            tip, root = tip[1:-1], root[1:-1]  # Not the lead-in and lead-out, at each block's own edges
+            assert np.ptp(tip[:, 0]) == pytest.approx(np.ptp(root[:, 0]), abs=0.05), (i, pass_)  # The airfoil's span
+            if p["wing_construction"] == "H":
+                assert _distance(tip[tip[:, 0] < x_front - 1], root).max() < 0.05, (i, pass_)
+                assert _distance(root[root[:, 0] < x_front - 1], tip).max() < 0.05, (i, pass_)
+            else:
+                assert _distance(tip, root).max() < 0.05 and _distance(root, tip).max() < 0.05, (i, pass_)
+
+
+@pytest.mark.parametrize("name", ["H", "B'"])
+def test_block_sizes_agree(name, tmp_path, monkeypatch):
+    """Every block's size, in the cut files' headers, the parts, the templates and the foam sheet, is `foam_block`'s."""
+    from feather import drawings
+
+    p = DESIGNS[name]
+    blocks = [cores.foam_block(p, i) for i in range(len(cores.panels(p)))]
+    for i, b in enumerate(blocks):
+        X, Y, Z = b["size"]
+        assert Y == pytest.approx(cores.panels(p)[i][1] - cores.panels(p)[i][0])  # Its faces the panel's ends
+        for path in hotwire.write_cuts(p, tmp_path):
+            if path.name.startswith(f"panel{i + 1}_"):
+                assert _read_cut(path)[0] == pytest.approx((round(Y, 1), X, Z, b["x0"], b["z0"]))
+    labels = {q.name: q.label for q in cores.parts(p) if q.group == "foam_block"}
+    for i, b in enumerate(blocks):
+        X, Y, Z = b["size"]
+        assert f"{Y:.1f} x {X:.0f} x {Z:.0f} mm" in labels[f"panel{i + 1}_block"]
+    for t in hotwire.templates(p):
+        X, _, Z = blocks[int(re.match(r"panel(\d+)_", t.name).group(1)) - 1]["size"]
+        assert (t.outline >= 0).all() and (t.outline <= [X, Z]).all(), t.name
+    tables = []
+    table = drawings._table
+    monkeypatch.setattr(drawings, "_table", lambda page, xy, header, rows, title=None: (
+        tables.append((header, rows)), table(page, xy, header, rows, title))[1])
+    drawings.sheet_foam(p, None, None)
+    header, rows = next(t for t in tables if "block L x W x H" in t[0])
+    col = header.index("block L x W x H")
+    assert [r[col] for r in rows] == [f"{b['size'][1]:.1f} x {b['size'][0]:.0f} x {b['size'][2]:.0f}" for b in blocks]
+    import matplotlib.pyplot as plt
+
+    plt.close("all")

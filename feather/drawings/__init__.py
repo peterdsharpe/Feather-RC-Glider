@@ -779,21 +779,19 @@ def sheet_foam(params, perf, ctx):
         mid = P(np.interp((y0 + y1) / 2, y, le) + 0.15 * np.interp((y0 + y1) / 2, y, te - le), (y0 + y1) / 2)
         page.text(mid, f"P{k + 1}", ha="center", va="center", size=FONT - 0.5)
         secs = [wing.section(params, yy / b2) for yy in (y0, y1)]
-        polys = core_polys(y0) + core_polys(y1)
-        if not polys:
+        if not core_polys(y0) + core_polys(y1) or not hasattr(cores, "foam_block"):
             continue
-        pts = np.concatenate(polys)
-        L = y1 - y0 + 2 * FOAM_MARGIN[0]
-        W = np.ptp(pts[:, 0]) + 2 * FOAM_MARGIN[1]
-        H = np.ptp(pts[:, 1]) + 2 * FOAM_MARGIN[2]
+        W, L, H = cores.foam_block(params, k)["size"]  # The block of the cut files and templates
         rows.append([f"P{k + 1}", f"{y0:.1f}", f"{y1:.1f}", f"{secs[0][0][-1] - secs[0][0][0]:.1f}",
                      f"{secs[1][0][-1] - secs[1][0][0]:.1f}", f"{secs[1][0][0] - secs[0][0][0]:+.1f}",
                      f"{float(wing.twist(params, y0 / b2)):+.2f}/{float(wing.twist(params, y1 / b2)):+.2f}",
-                     f"{L:.0f} x {W:.0f} x {H:.0f}"])
+                     f"{L:.1f} x {W:.0f} x {H:.0f}"])
     page.dimension(P(le.min(), 0), P(le.min(), b2), 0.3, f"{b2:.1f}")
     header = ["panel", "root y", "tip y", "root c", "tip c", "LE shift", "twist r/t", "block L x W x H"]
     bottom = _table(page, (EDGE, P(te.max(), 0)[1] - 0.45), header, rows,
-                    title="Panels [mm, deg]; block: the cores' extent at both ends plus judged margins")
+                    title="Panels [mm, deg]; block L x W x H: span x chord x depth, the cores' extent plus "
+                          f"{cores.block_margin[0]:g} on the chord, {cores.block_margin[1]:g} above and below (judged)"
+                          if rows else None)
     # Every panel end's core section, overlaid in the rib's plane
     allp = [q for yy in sorted(cores_at) for q in cores_at[yy]]
     if allp:
