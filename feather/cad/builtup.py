@@ -11,7 +11,7 @@ open is a named constant here, marked "judged". The section at a span station is
 (x' aft along the chord from the leading edge, z' normal to it), then turned nose-up about the spar by the
 built-in twist, as `feather.cad.wing.section` and the loft turn it:
 
-- the outer surface is the wing's airfoil (`geometry.make_wing_airfoil`) at the station's chord, sampled as
+- the outer surface is the station's airfoil (`geometry.wing_airfoil_at`) at its chord, sampled as
   `wing.section` samples it but more densely (`N_SURFACE`), with no trailing-edge thickening (a carbon strip
   makes the trailing edge here, not foam);
 - skins lie inside it: an inset of the outer contour normal to the surface, by the D-box sheet (A, A') or the skin
@@ -336,7 +336,7 @@ def cap_layer_ends(params) -> np.ndarray:
             if bad and bad[0] == 0:  # No room at the root: no layer k, nor any above it
                 del ends[k - 1:]
                 break
-            if bad:  # The room is linear in y within a panel: bisect the first span that loses it
+            if bad:  # The room is linear in y within a panel (with a tip airfoil, quadratic): bisect the first span that loses it
                 a, b = ys[bad[0] - 1], ys[bad[0]]
                 while b - a > 1e-3:
                     a, b = ((a + b) / 2, b) if room((a + b) / 2) else (a, (a + b) / 2)
@@ -381,7 +381,7 @@ class Station:
         self.t = np.radians(float(np.asarray(geo.wing_twists(params, eta)).ravel()[0]))
         self.x_spar = float(geo.spar_x(params, eta)) * MM
         self.xs = params["spar_x_over_c"] * self.c
-        airfoil = geo.make_wing_airfoil(params)
+        airfoil = geo.wing_airfoil_at(params, eta)  # The station's own
         u = (1 - np.cos(np.linspace(0, np.pi, N_SURFACE))) / 2
         self.x_over_c = u
         up = np.stack([u * self.c, airfoil.upper_coordinates(u)[:, 1] * self.c], axis=1)

@@ -771,6 +771,22 @@ def _draw_layers(page, layers, Q, window=None):
             patch.set_clip_path(window)
 
 
+def _airfoil_text(airfoil) -> str:
+    return f"{float(airfoil.max_thickness()):.1%} thick, {float(airfoil.max_camber()):.1%} camber"
+
+
+def _station_airfoil_note(params, eta) -> str:
+    """The airfoil of the section at fraction `eta` of the half-span (`geometry.wing_airfoil_at`), as text, for a design
+    with a tip airfoil of its own: the root's and the tip's labeled apart, and a station between them as their blend."""
+    root, tip = geo.make_wing_airfoil(params), geo.wing_airfoil_at(params, 1.0)
+    if eta == 0:
+        return f"Airfoil: the root's (eta 0), {_airfoil_text(root)}."
+    if eta == 1:
+        return f"Airfoil: the tip's (eta 1), {_airfoil_text(tip)}."
+    return (f"Airfoil: at eta {eta:.3f}, blended linearly from the root's (eta 0, {_airfoil_text(root)}) to the tip's "
+            f"(eta 1, {_airfoil_text(tip)}): {_airfoil_text(geo.wing_airfoil_at(params, eta))}.")
+
+
 def sheet_sections(params, perf, ctx):
     b2 = params["span"] / 2 * MM
     pages = []
@@ -787,8 +803,10 @@ def sheet_sections(params, perf, ctx):
         page.scale = f"{_scale_text(n, enl)}; details as marked"
         page.heading(f"Section at the {label}, y = {y:.1f} (scale {_scale_text(n, enl)}; details as marked)",
                      "As built, in the rib's plane (x aft, z up, wing half frame); every layer from the CAD parts' "
-                     "section_layers. Film and skins are thinner than the line: their thickness is in the table.")
-        origin = np.array([EDGE + 0.15 - s * x0, page.top - 0.75 - s * z1])
+                     "section_layers. Film and skins are thinner than the line: their thickness is in the table."
+                     + (f"\n{_station_airfoil_note(params, frac)}" if geo.has_tip_airfoil(params) else ""))
+        drop = 0.15 if geo.has_tip_airfoil(params) else 0.0  # Under the airfoil's line
+        origin = np.array([EDGE + 0.15 - s * x0, page.top - 0.75 - drop - s * z1])
         Q = lambda p, o=origin, s=s: o + s * np.asarray(p)  # noqa: E731
         page.polygon(Q(np.concatenate([np.stack([outer[0], outer[2]], 1), np.stack([outer[0], outer[1]], 1)[::-1]])),
                      lw=THIN, fill="w", zorder=2)

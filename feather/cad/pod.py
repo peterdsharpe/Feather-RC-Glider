@@ -294,11 +294,11 @@ def _wing_lower_cutter(params: dict, side: int) -> cq.Workplane:
     far above, in the planes in which AeroSandbox draws them (normal to the half's span).
     """
     wing = geo.make_wing(params)
-    lower = geo.make_wing_airfoil(params).to_airfoil().lower_coordinates()
-    lower = lower[np.argsort(lower[:, 0])]
     wires = []
     for i in (0, 1):
         xsec = wing.xsecs[i]
+        lower = xsec.airfoil.to_airfoil().lower_coordinates()  # The station's airfoil (`geometry.wing_airfoil_at`)
+        lower = lower[np.argsort(lower[:, 0])]
         xg, _, zg = wing._compute_frame_of_WingXSec(i)
         c = float(xsec.chord) * MM
         local = [(-5.0, lower[0, 1] * c)] + [(x * c, z * c) for x, z in lower]

@@ -43,6 +43,16 @@ def load(name, **changes):
     return params, json.loads(src.with_suffix(".performance.json").read_text()), src
 
 
+def with_tip(params):
+    """`params` with a thicker tip airfoil of its own (`geometry.wing_airfoil_at`): its upper weights 1.3 times the
+    root's, its lower weights 0.7 times."""
+    return dict(params,
+                wing_tip_airfoil_upper_weights=(1.3 * np.asarray(params["wing_airfoil_upper_weights"], dtype=float)).tolist(),
+                wing_tip_airfoil_lower_weights=(0.7 * np.asarray(params["wing_airfoil_lower_weights"], dtype=float)).tolist(),
+                wing_tip_airfoil_leading_edge_weight=params["wing_airfoil_leading_edge_weight"],
+                wing_tip_airfoil_TE_thickness=params["wing_airfoil_TE_thickness"])
+
+
 def render(params, perf, path, monkeypatch, **kwargs):
     """make_package's figures, kept open, and its paths."""
     figures = []
@@ -117,9 +127,13 @@ def crossing_leaders(fig):
     ("B1_xps", {}),
     ("A_strip", dict(wing_sweep=20.0, rib_spacing=0.12)),  # A changed design: swept, ribs far apart
     ("H_strip", dict(wing_sweep=-20.0, rib_spacing=0.3)),
+    ("B1_xps", dict(tip=True)),  # A tip airfoil of its own
 ])
 def test_package_legible(name, changes, tmp_path, monkeypatch):
+    changes = dict(changes)
+    tip = changes.pop("tip", False)
     params, perf, src = load(name, **changes)
+    params = with_tip(params) if tip else params
     paths, pages, parts = render(params, perf, tmp_path / name, monkeypatch, png=False)
     assert paths[0].suffix == ".pdf" and paths[0].stat().st_size > 50_000
     n = len(pages)
@@ -259,6 +273,24 @@ def test_general_arrangement_in_mm():
     assert f"{params['span'] * 1e3 * np.cos(np.radians(params['wing_dihedral'])):.0f}" in t
     assert not any("Mass breakdown" in s for s in t)
     plt.close(sheet.fig)
+
+
+def test_sections_label_the_station_airfoil():
+    """The sections sheets name each station's airfoil, the root's and the tip's apart, when the design has a tip airfoil
+    of its own; the general arrangement says the airfoil is blended. Without one, neither text changes."""
+    params, perf, _ = load("A_strip")
+    tip = with_tip(params)
+    flat = [" ".join(texts(pg.fig)) for pg in dr.sheet_sections(tip, perf, {"parts": []})]
+    assert "Airfoil: the root's (eta 0), 6.0% thick" not in flat[0] and "Airfoil: the root's (eta 0), 4.1% thick" in flat[0]
+    assert "Airfoil: at eta 0.500, blended linearly from the root's (eta 0, 4.1% thick" in flat[1]
+    assert "to the tip's (eta 1, 6.0% thick" in flat[2] and "Airfoil: at eta 0.950" in flat[2]
+    assert not any("Airfoil:" in s for s in (" ".join(texts(pg.fig)) for pg in dr.sheet_sections(params, perf, {"parts": []})))
+    for p, words, absent in ((tip, ("Blended linearly", "to the tip's airfoil, 6.0% thick,"), "The same airfoil"),
+                             (params, ("The same airfoil",), "Blended")):
+        sheet, _ = drawing.general_arrangement(p, perf, mass_table=False)
+        t = texts(sheet.fig)
+        assert all(any(w in s for s in t) for w in words) and not any(absent in s for s in t), words
+        plt.close(sheet.fig)
 
 
 def test_pod_sheet_draws_printed_parts(tmp_path, monkeypatch):

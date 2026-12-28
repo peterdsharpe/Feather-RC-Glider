@@ -48,7 +48,7 @@ def _model(params, y):
     v = con.variables_of(params)
     layers = np.interp(eta, geo.wing_stations(params), np.asarray(params["cap_layers"], dtype=float))
     v = {**v, "cap_layers": np.atleast_1d(layers)}
-    return con.section(geo.make_wing_airfoil(params), c, con.settings_of(params), v, params["spar_x_over_c"])
+    return con.section(geo.wing_airfoil_at(params, eta), c, con.settings_of(params), v, params["spar_x_over_c"])
 
 
 def _scalar(a):

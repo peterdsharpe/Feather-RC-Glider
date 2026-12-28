@@ -13,7 +13,12 @@ How the foam is built:
   (`feather.geometry.wing_breaks`), where the planform has straight edges and linear chord and twist: one ruled cut
   between the panel's end sections, point by point at the same chord fraction. (With twist the model's panel is not
   quite ruled, its z going as chord times twist: the cut departs from it midway by up to |dc dtheta| |x/c - x_spar|
-  / 4, 0.09 mm at the trailing edge for 0.5 deg over a 56 mm change of chord; none untwisted.)
+  / 4, 0.09 mm at the trailing edge for 0.5 deg over a 56 mm change of chord; none untwisted.) Each end's section is
+  its own station's airfoil (`geometry.wing_airfoil_at`), so with a tip airfoil the root and tip templates differ.
+  The model blends the airfoil linearly in eta, its z at a chord fraction going as chord times the blended ordinate:
+  the cut departs from it midway by |dc dz| / 4 too, dz the change of the unit-chord ordinate along the panel (0.07
+  mm, near the thickest point, for a tip 6.0% thick to a 4.1% root over a 56 mm change of chord; none with one
+  airfoil).
 - Sections (`section_layers`): the outer section is `feather.cad.wing.section` (the airfoil scaled, twisted about
   the spar as the loft is). The foam is that section inset normal to the surface by the skin
   (`constructions.Settings.skin`'s thickness). The slot of the spar is the I of the caps and the web: the caps'
@@ -183,7 +188,36 @@ def offset(poly: np.ndarray, d: float) -> np.ndarray:
     prev_same = np.roll(same, 1)
     n1[prev_same] = n2[prev_same]
     miter = (n1 + n2) / np.maximum(1 + np.sum(n1 * n2, axis=1), 0.2)[:, None]
-    return poly + d * miter
+    return _untangle(poly + d * miter)
+
+
+LOOP_SPAN = 24  # Edges apart, at most, of two edges that an offset's local loop crosses (`_untangle`; judged)
+
+
+def _untangle(poly: np.ndarray) -> np.ndarray:
+    """
+    A closed polygon with its offset's local loops cut off, vertex for vertex: where edge i crosses edge j (at most
+    `LOOP_SPAN` edges on, round the polygon) at X, vertices i + 1 to j move onto the straight lines from vertex i to X
+    and from X to vertex j + 1, evenly, the middle one to X: the trimmed offset of a curve sharper than the offset (a
+    leading edge of radius under the skin's thickness), with no repeated points. A polygon without such crossings
+    comes back as it is.
+    """
+    n = len(poly)
+    out = poly.copy()
+    for k in range(2, min(LOOP_SPAN, n - 1) + 1):  # Edge i against edge i + k, the nearest crossings first
+        a, b = out, np.roll(out, -1, axis=0)
+        c, e = np.roll(a, -k, axis=0), np.roll(b, -k, axis=0)
+        r, q = b - a, e - c
+        den = r[:, 0] * q[:, 1] - r[:, 1] * q[:, 0]
+        ok = np.abs(den) > 1e-15
+        w = c - a
+        t = np.where(ok, (w[:, 0] * q[:, 1] - w[:, 1] * q[:, 0]) / np.where(ok, den, 1), -1)
+        u = np.where(ok, (w[:, 0] * r[:, 1] - w[:, 1] * r[:, 0]) / np.where(ok, den, 1), -1)
+        for i in np.flatnonzero(ok & (t > 0) & (t < 1) & (u > 0) & (u < 1)):
+            x, m = a[i] + t[i] * r[i], (k + 1) // 2  # The crossing; vertex i + m goes to it
+            f = np.arange(1, k + 1)[:, None]
+            out[(i + f[:, 0]) % n] = np.where(f <= m, a[i] + f / m * (x - a[i]), x + (f - m) / (k + 1 - m) * (e[i] - x))
+    return out
 
 
 @dataclass
@@ -506,8 +540,15 @@ def _ruled_volume(polys) -> float:
     return (a0 + 4 * am + a1) / 6
 
 
+MIN_EDGE = 5e-7  # [mm] The shortest edge a ruled solid keeps (`ruled_solid`): over OpenCASCADE's 1e-7 mm (judged)
+
+
 def ruled_solid(polys, y0: float, y1: float) -> cq.Solid:
-    """The ruled solid between matched polygons (x, z) at y0 and y1 [mm]."""
+    """The ruled solid between matched polygons (x, z) at y0 and y1 [mm]. A vertex whose edge on to the next is under
+    `MIN_EDGE` at either end leaves both polygons (OpenCASCADE refuses an edge that short; the surface moves by less)."""
+    edges = [np.linalg.norm(np.roll(p, -1, axis=0) - p, axis=1) for p in polys]
+    keep = (edges[0] >= MIN_EDGE) & (edges[1] >= MIN_EDGE)
+    polys = [p[keep] for p in polys] if not keep.all() else polys
     wires = [cq.Wire.makePolygon([cq.Vector(px, y, pz) for px, pz in p], close=True) for p, y in zip(polys, (y0, y1))]
     return cq.Solid.makeLoft(wires, ruled=True)
 

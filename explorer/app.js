@@ -536,7 +536,7 @@
     }[P.wing_construction] || (isNew(d) ? constructionText(d) : `<b>Wing:</b> ${esc(P.wing_construction || 'unknown construction')}.`);
     const parts = [
       wing,
-      `Its planform: ${f(p.span ?? P.span, 2)} m span, ${f(1e3 * P.wing_root_chord, 0)} mm root chord, ${ok(taper) ? `${f(1e3 * ws[ws.length - 1].chord, 0)} mm at the tip (tip/root chord ratio ${f(taper, 2)})` : ''}, ${f(P.wing_dihedral, 1)}° dihedral; one optimized airfoil, ${pct(p.airfoil_max_thickness)}% thick with ${pct(p.airfoil_max_camber)}% camber.`,
+      `Its planform: ${f(p.span ?? P.span, 2)} m span, ${f(1e3 * P.wing_root_chord, 0)} mm root chord, ${ok(taper) ? `${f(1e3 * ws[ws.length - 1].chord, 0)} mm at the tip (tip/root chord ratio ${f(taper, 2)})` : ''}, ${f(P.wing_dihedral, 1)}° dihedral; ${g.wing_airfoil_figures ? `a root airfoil ${pct(g.wing_airfoil_figures.root.thickness)}% thick with ${pct(g.wing_airfoil_figures.root.camber)}% camber, blended linearly along the span to a tip airfoil ${pct(g.wing_airfoil_figures.tip.thickness)}% thick with ${pct(g.wing_airfoil_figures.tip.camber)}% camber` : `one optimized airfoil, ${pct(p.airfoil_max_thickness)}% thick with ${pct(p.airfoil_max_camber)}% camber`}.`,
       spar.length ? `<b>Spar:</b> pultruded carbon tubes stepped down from ${mm(spar[0])} mm at the root to ${mm(spar[spar.length - 1])} mm, ending at ${f(100 * (g.spar_end ?? NaN), 0)}% of the half-span.` : '',
       `<b>Tail:</b> a V-tail of ${f(P.vtail_dihedral, 1)}° dihedral and aspect ratio ${f(P.vtail_aspect_ratio, 1)}, ${P.vtail_skin ? `sandwich panels of a ${mm(P.vtail_sheet_thickness)} mm ${esc(P.vtail_core || 'balsa')} core under ${esc(P.vtail_skin)} skins at ±45°` : `flat-plate panels of ${mm(P.vtail_sheet_thickness)} mm balsa sheet`}; on a carbon-tube boom from the nose to the tail, ${f(p.boom_length, 3)} m long.`,
       `<b>Propulsion:</b> the EX1103 6000 kV motor on a 1S ${f((P.battery_capacity || 540) / 3.6, 0)} mAh LiPo${P.battery_capacity ? ' (its capacity sized by the optimizer)' : ' (the pack on hand)'}, ${P.folding_propeller ? 'with a folding propeller (HyperFlight’s 5.5 × 3.3 in blades in a 25.5 mm spinner, on a hub on the motor’s shaft), which folds back along the pod in the glide' : 'with a rigid GWS EP-5030 5 × 3 in propeller, which stops or windmills in the glide and adds about a fifth of the drag at minimum sink'}.`,
@@ -1130,6 +1130,17 @@
         const xs = Array.from({ length: 99 }, (_, k) => (k + 1) / 100).filter(x => at(up, x) - at(lo, x) < 0);
         return xs.length ? [xs[0], xs[xs.length - 1]] : null;
       };
+      if (g.wing_tip_airfoil) { // A tip airfoil of its own, blended linearly in eta to the root's
+        const fig = g.wing_airfoil_figures, ends = [['root', g.wing_airfoil], ['tip', g.wing_tip_airfoil]];
+        for (const [end, coords] of ends) foil(coords, `Wing airfoil, ${end} (eta ${f(fig[end].eta, 0)}): y/c [–]`, `${pct(fig[end].thickness)}% thick, ${pct(fig[end].camber)}% camber`);
+        foil(g.vtail_airfoil, 'V-tail airfoil: y/c [–]', 'a thin flat plate');
+        for (const [end, coords] of ends) {
+          const cr = crossing(coords);
+          if (cr) div.insertAdjacentHTML('beforeend', `<p class="meta"><span class="b">The wing’s ${end} airfoil’s surfaces cross</span> from x/c ${f(cr[0], 2)} to ${f(cr[1], 2)}: its thickness there is negative.</p>`);
+        }
+        div.insertAdjacentHTML('beforeend', `<p class="meta">Between the root and the tip, each station’s airfoil is the two blended linearly in eta, the fraction of the half-span.</p>`);
+        return;
+      }
       const cross = crossing(g.wing_airfoil);
       foil(g.wing_airfoil, 'Wing airfoil: y/c [–]', `${pct(p.airfoil_max_thickness)}% thick, ${pct(p.airfoil_max_camber)}% camber`);
       foil(g.vtail_airfoil, 'V-tail airfoil: y/c [–]', 'a thin flat plate');

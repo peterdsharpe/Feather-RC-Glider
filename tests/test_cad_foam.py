@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from feather import design as d
+from feather import geometry as geo
 from feather.cad import cores, hotwire
 from feather.cad import wing as wing_cad
 
@@ -36,7 +37,19 @@ def _rods():
     return p
 
 
-DESIGNS = {"H": _load("H_strip"), "B'": _load("B1_xps"), "B": _load("B_xps"), "changed": _changed(), "rods": _rods()}
+def _tip(name="B1_xps"):
+    """A stand-in with a thicker tip airfoil of its own (`geometry.wing_airfoil_at`): its upper weights 1.3 times the
+    root's, its lower weights 0.7 times."""
+    p = copy.deepcopy(_load(name))
+    p["wing_tip_airfoil_upper_weights"] = (1.3 * np.asarray(p["wing_airfoil_upper_weights"], dtype=float)).tolist()
+    p["wing_tip_airfoil_lower_weights"] = (0.7 * np.asarray(p["wing_airfoil_lower_weights"], dtype=float)).tolist()
+    p["wing_tip_airfoil_leading_edge_weight"] = p["wing_airfoil_leading_edge_weight"]
+    p["wing_tip_airfoil_TE_thickness"] = p["wing_airfoil_TE_thickness"]
+    return p
+
+
+DESIGNS = {"H": _load("H_strip"), "B'": _load("B1_xps"), "B": _load("B_xps"), "changed": _changed(), "rods": _rods(),
+           "tip": _tip(), "H tip": _tip("H_strip")}
 
 
 def _simple(poly) -> bool:
@@ -109,7 +122,11 @@ def test_section_layers_valid(name):
 
 def test_molded_section_is_the_ruled_wing():
     """Midway along a panel, the as-cut section (the ruled surface) is the outer section inset by the skin."""
-    p = DESIGNS["changed"]
+    for name in ("changed", "tip"):
+        _molded_section_is_the_ruled_wing(DESIGNS[name])
+
+
+def _molded_section_is_the_ruled_wing(p):
     t = cores.skin_thickness(p)
     for i, (y0, y1) in enumerate(cores.panels(p)):
         y = (y0 + y1) / 2
@@ -122,14 +139,51 @@ def test_molded_section_is_the_ruled_wing():
         surface = np.column_stack([xf, np.interp(xf, x, zu)])
         dist = np.array([np.min(np.linalg.norm(surface - q, axis=1)) for q in top])
         # A panel of linear chord c and twist theta is not quite ruled (z goes as c theta, quadratic along it): the cut
-        # departs from it midway by up to |dc dtheta| |x/c - x_spar| / 4
+        # departs from it midway by up to |dc dtheta| |x/c - x_spar| / 4; and with a tip airfoil, by |dc dz| / 4, dz
+        # the change of the unit-chord ordinate along the panel
         dc = abs(np.diff(np.interp([y0, y1], wing_cad.stations(p) * p["span"] / 2e-3, wing_cad.chord(p, wing_cad.stations(p))))[0])
         dtheta = np.radians(abs(np.diff(wing_cad.twist(p, np.array([y0, y1]) / (p["span"] / 2e-3)))[0]))
-        assert np.max(np.abs(dist - t)) < 0.002 + dc * dtheta * p["spar_x_over_c"] / 4
+        u = np.linspace(0, 1, 201)
+        dz = np.max(np.abs(np.diff([geo.wing_airfoil_at(p, y_ / (p["span"] / 2e-3)).upper_coordinates(u)[:, 1] for y_ in (y0, y1)], axis=0)))
+        assert np.max(np.abs(dist - t)) < 0.002 + dc * (dtheta * p["spar_x_over_c"] + dz) / 4
+
+
+def test_templates_are_each_stations_airfoil():
+    """Each panel's root and tip outlines are their own stations' airfoils (`geometry.wing_airfoil_at`), so the
+    templates differ; midway, the ruled cut departs from the model's blended section by |dc dz| / 4 (0.07 mm here)."""
+    p = DESIGNS["tip"]
+    hs = p["span"] / 2 * 1e3
+    u = (1 - np.cos(np.linspace(0, np.pi, cores.section_points))) / 2
+    flat = dict(p, wing_twists=[0.0] * len(p["wing_twists"]))  # Untwisted: vertex k at chord fraction u[k]
+    worst = 0.0
+    for i, (y0, y1) in enumerate(cores.panels(p)):
+        for y in (y0, y1):
+            upper, lower = cores._outer(flat, y)
+            c = float(wing_cad.chord(p, y / hs))
+            af = geo.wing_airfoil_at(p, y / hs)
+            assert np.allclose(upper[:, 1], af.upper_coordinates(u)[:, 1] * c, atol=1e-9)
+            assert np.allclose(lower[:, 1], af.lower_coordinates(u)[:, 1] * c, atol=1e-9)
+        ends = [np.vstack(cores._outer(p, y)) for y in (y0, y1)]
+        mid = np.vstack(cores._outer(p, (y0 + y1) / 2))
+        departure = np.max(np.linalg.norm((ends[0] + ends[1]) / 2 - mid, axis=1))
+        dc = abs(float(wing_cad.chord(p, y1 / hs)) - float(wing_cad.chord(p, y0 / hs)))
+        dz = max(np.max(np.abs(geo.wing_airfoil_at(p, y1 / hs).upper_coordinates(u)[:, 1] - geo.wing_airfoil_at(p, y0 / hs).upper_coordinates(u)[:, 1])),
+                 np.max(np.abs(geo.wing_airfoil_at(p, y1 / hs).lower_coordinates(u)[:, 1] - geo.wing_airfoil_at(p, y0 / hs).lower_coordinates(u)[:, 1])))
+        assert departure <= dc * dz / 4 + 1e-6, i
+        worst = max(worst, departure)
+    assert 0.03 < worst < 0.1
+    root, tip = (cores.matched(p, 0)["envelope"][0][k] for k in (0, 1))
+    th = [np.ptp(poly[:, 1]) / np.ptp(poly[:, 0]) for poly in (root, tip)]
+    assert th[1] > th[0] * 1.05  # The panel's tip template is the thicker blend's
+    # Without a tip airfoil, the sections are the root airfoil's, exactly
+    q = DESIGNS["B'"]
+    upper, _ = cores._outer(q, 300.0)
+    c = float(wing_cad.chord(q, 300.0 / (q["span"] / 2e-3)))
+    assert np.array_equal(upper[:, 1], geo.make_wing_airfoil(q).upper_coordinates(u)[:, 1] * c)
 
 
 def test_core_ends_no_thinner_than_its_edge():
-    for p in (DESIGNS["B'"], DESIGNS["changed"]):
+    for p in (DESIGNS["B'"], DESIGNS["changed"], DESIGNS["tip"]):
         for i, _ in enumerate(cores.panels(p)):
             polys, ranges = cores.matched(p, i)["core_aft"]
             for f in (0, 0.5, 1):
@@ -174,7 +228,7 @@ def test_ruled_solid_volume():
     assert wing_cad.volume(solid) == pytest.approx(cores._ruled_volume(polys) * (y1 - y0), rel=1e-4)
 
 
-@pytest.mark.parametrize("name", ["H", "B'", "changed", "rods"])
+@pytest.mark.parametrize("name", ["H", "B'", "changed", "rods", "tip"])
 def test_cuts_clear_the_core_by_the_kerf(name, tmp_path):
     p = DESIGNS[name]
     k = hotwire._kerf(p)
@@ -251,7 +305,7 @@ def _distance(points, poly):
     return np.linalg.norm(ap - f[..., None] * ab, axis=2).min(axis=1)
 
 
-@pytest.mark.parametrize("name", ["H", "B'", "B", "changed"])
+@pytest.mark.parametrize("name", ["H", "B'", "B", "changed", "tip", "H tip"])
 def test_panels_meet_at_joints(name, tmp_path):
     """Each panel's root path in its cut files is the previous panel's tip path (one section of the wing) to 0.05 mm:
     the surfaces, and (B', B) the core's aft end; H's aft face at the web holds each panel's own caps, so not it."""

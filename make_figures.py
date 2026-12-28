@@ -60,7 +60,8 @@ def mass_budget(params: dict, path: Path) -> None:
 
 
 def airfoils(designs: dict, performances: dict, path: Path) -> None:
-    """The wing airfoil of each design: its shape, and its polar at the design's own Reynolds number."""
+    """The wing airfoil of each design: its shape (the root's, and a tip airfoil of its own dashed), and the root's polar
+    at the design's own Reynolds number."""
     colors = performance.design_colors(list(designs))
     fig, (ax_shape, ax_polar) = plt.subplots(
         2, 1, figsize=(7, 7), gridspec_kw=dict(height_ratios=[1, 2.6])
@@ -71,6 +72,11 @@ def airfoils(designs: dict, performances: dict, path: Path) -> None:
         x, y = airfoil.coordinates.T
         ax_shape.plot(x, y, color=colors[label], linewidth=2 if label != "2023" else 1.5)
         name = f"{label}: {airfoil.max_thickness():.1%} thick, {airfoil.max_camber():.1%} camber"
+        if geo.has_tip_airfoil(params):  # A tip airfoil of its own (`geometry.wing_airfoil_at`), dashed
+            tip = geo.wing_airfoil_at(params, 1.0)
+            ax_shape.plot(*tip.coordinates.T, "--", color=colors[label], linewidth=1.5)
+            name = (f"{label}: root {airfoil.max_thickness():.1%} thick, {airfoil.max_camber():.1%} camber; "
+                    f"tip (dashed) {tip.max_thickness():.1%}, {tip.max_camber():.1%}")
         ax_shape.annotate(
             name,
             (0.5, airfoil.local_camber(0.5) + airfoil.local_thickness(0.5) / 2),
