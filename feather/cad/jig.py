@@ -58,7 +58,7 @@ MM = 1e3
 BED = (220.0, 220.0, 250.0)
 BED_MARGIN = 5.0  # Kept clear round a part on the bed (judged)
 FIT = 0.10  # [mm] A rail's pocket over the rib sheet's thickness, for LW-PLA (judged; check with the fit coupon)
-FIT_LENGTH = 0.30  # [mm] A pocket over the tab's length: chordwise play does not turn the rib (judged)
+FIT_LENGTH = FIT  # [mm] A pocket over the tab's length: as little play as across it (a short tab rocks in it)
 CLEAR = 1.0  # [mm] Between a jig part and a part it does not locate (judged)
 KEY_CLEARANCE = 0.15  # [mm] Each side of a dovetail key in its socket (judged, LW-PLA)
 LW_PLA_INFILL = 1.0  # Rails print solid: thin walls (judged)
@@ -146,11 +146,17 @@ def lower_edge(params, y, x) -> np.ndarray:
 def rib_tabs(params) -> list:
     """
     For each rib, root to tip, the chordwise extents [mm] ((x0, x1), (x0, x1)) of its front and rear jig tab
-    (`builtup.rib_tabs` once it has one; until then `_TAB_LENGTH` long, centered at `_TAB_AT` of the rib).
+    (`builtup.tabs`; until it lands, `_TAB_LENGTH` long, centered at `_TAB_AT` of the rib).
     """
     b = _builtup()
-    if b is not None and hasattr(b, "rib_tabs"):
-        return [tuple(tuple(float(v) for v in tab) for tab in rib) for rib in b.rib_tabs(params)]
+    if b is not None and hasattr(b, "tabs"):  # Dicts of rib (piece), y, x0, x1: grouped by station, front first
+        ys = rib_stations(params)
+        out = [[] for _ in ys]
+        for tab in b.tabs(params):
+            out[int(np.argmin(np.abs(ys - float(tab["y"]))))].append((float(tab["x0"]), float(tab["x1"])))
+        if any(len(rib) != 2 for rib in out):
+            raise ValueError("The jig holds ribs by two tabs each: builtup.tabs gives " + str([len(r) for r in out]))
+        return [tuple(sorted(rib)) for rib in out]
     at = _TAB_AT["H" if params["wing_construction"] == "H" else "A"]
     out = []
     for y in rib_stations(params):

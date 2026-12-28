@@ -40,7 +40,8 @@ EDGE = 3.0  # [mm] From a part to its sheet's edge (judged)
 CELL = 0.5  # [mm] Of the placing raster
 CRICUT_MATERIALS = ("balsa",)  # Cut on the Cricut; every other flat part is a hand-cut pattern
 TEXT_HEIGHTS = (3.0, 2.0, 1.5, 1.0)  # [mm] Of a label, the largest that fits inside its part (judged)
-ARROW = (20.0, 6.0)  # [mm] Longest and shortest grain arrow (judged)
+ARROW = (20.0, 3.0)  # [mm] Longest and shortest grain arrow (judged; the shortest fits on a 4 mm jig tab)
+ARROW_WIDTH = 1.0  # [mm] Across its head (judged: a Cricut pen's line is about 0.4 mm)
 PATTERN_GAP = 10.0  # [mm] Between parts on a pattern sheet (judged)
 
 
@@ -339,9 +340,9 @@ def _text_width(text, height):
     return ext.width, ext.y1 - min(ext.y0, 0)
 
 
-def _fit_box(placed, width, height, avoid=()):
+def _fit_box(placed, width, height, avoid=(), clearance=0.5):
     """The lower-left corner [mm] nearest the part's centroid of an axis-aligned box `width` x `height` that lies
-    inside the part, 0.5 mm clear of its edges and marks and of the boxes `avoid`; None if none fits."""
+    inside the part, `clearance` clear of its edges and marks and of the boxes `avoid`; None if none fits."""
     ring = placed.outline
     lo, hi = ring.min(axis=0), ring.max(axis=0)
     cell = 0.25
@@ -367,7 +368,7 @@ def _fit_box(placed, width, height, avoid=()):
         i0, i1 = int((by - lo[1]) / cell), int(np.ceil((by + bh - lo[1]) / cell))
         j0, j1 = int((bx - lo[0]) / cell), int(np.ceil((bx + bw - lo[0]) / cell))
         edge[max(i0, 0):max(i1, 0), max(j0, 0):max(j1, 0)] = True
-    clear = int(np.ceil(0.5 / cell))
+    clear = int(np.ceil(clearance / cell))
     blocked = ndimage.binary_dilation(edge, structure=np.ones((2 * clear + 1, 2 * clear + 1)))
     bh, bw = int(np.ceil(height / cell)), int(np.ceil(width / cell))
     if bh > shape[0] or bw > shape[1]:
@@ -408,14 +409,14 @@ def annotations(placed: Placed):
     horizontal = abs(g[0]) >= abs(g[1])
     first = None
     for length in np.linspace(ARROW[0], ARROW[1], 8):
-        size = (length, 2.0) if horizontal else (2.0, length)
-        at = _fit_box(placed, *size)
+        size = (length, ARROW_WIDTH) if horizontal else (ARROW_WIDTH, length)
+        at = _fit_box(placed, *size, clearance=0.3)
         if at is None:
             continue
         c = at + np.array(size) / 2
         a, b = c - g * length / 2, c + g * length / 2
         n = np.array([-g[1], g[0]])
-        arrow = [np.array([a, b]), np.array([b - g * 1.5 + n * 0.8, b, b - g * 1.5 - n * 0.8])]
+        arrow = [np.array([a, b]), np.array([b - g * 1.2 + n * ARROW_WIDTH / 2, b, b - g * 1.2 - n * ARROW_WIDTH / 2])]
         first = first or arrow
         text = label([(at[0], at[1], *size)])
         if text is not None:
