@@ -21,7 +21,8 @@ half's frame), so that the board sets each rib's height and twist, and the jig s
 - incidence gauges (`jig_incidence_gauge`), one per rib: a plate that stands on the board beside the rib, its top
   edge the rib's lower edge as the model has it. Any error in the rib's angle opens a wedge of light between
   them: 0.25 deg over the gauge's length (most of the chord) is 0.2 mm at a 48 mm tip chord and 1 mm at a 240 mm
-  root, which shows against a lamp. Use them before the rests go down (they are notched over the rails only).
+  root, which shows against a lamp. Use them before the rests go down (they are notched over the rails only). On H
+  the nose's cradle covers the board ahead of the ribs, so the gauge's front foot stands on the front rail's top.
 - a dihedral gauge (`jig_dihedral_gauge`): a wedge that sets the root rib's cant (the dihedral) against the board;
 - a fit coupon (`jig_fit_coupon`): pockets at the rib sheet's thickness plus 0 to 0.2 mm, to choose the fit
   allowance on Peter's printer and sheet before printing the rails (`FIT`).
@@ -542,6 +543,13 @@ def _incidence_gauge(params, i, rails) -> cq.Solid:
     ext = [(float(np.interp(y, r.y, r.x_extent()[:, 0])) - CLEAR, float(np.interp(y, r.y, r.x_extent()[:, 1])) + CLEAR,
             float(r.top(y)) + CLEAR) for r in rails]
     xa, xb = min(x0, min(e[0] for e in ext)) - GAUGE_FOOT, max(x1, max(e[1] for e in ext)) + GAUGE_FOOT
+    bottom = [(xa, zb)]
+    if params["wing_construction"] == "H":
+        # The nose's cradle covers the board ahead of the front rail: the gauge's front foot stands on the rail's top
+        # (printed flat, as the board's datum less the rail's height), its aft foot on the board
+        front = ext.pop(int(np.argmin([e[0] for e in ext])))
+        xa = front[0] + CLEAR + 0.5
+        bottom = [(xa, front[2] - CLEAR), (front[1], front[2] - CLEAR), (front[1], zb)]
     top = [(xb, z[-1])] + list(zip(x[::-1], z[::-1])) + [(xa, z[0])]
     merged = []  # Notches that touch become one
     for lo, hi, h in sorted(ext):
@@ -549,9 +557,12 @@ def _incidence_gauge(params, i, rails) -> cq.Solid:
             merged[-1] = (merged[-1][0], max(hi, merged[-1][1]), max(h, merged[-1][2]))
         else:
             merged.append((lo, hi, h))
-    bottom = [(xa, zb)]
     for lo, hi, h in merged:
-        bottom += [(lo, zb), (lo, h), (hi, h), (hi, zb)]
+        if lo <= bottom[-1][0] + 1e-9:  # Overlaps the front foot on H's rail: rise from it
+            bottom = bottom[:-1] if bottom[-1][1] == zb and len(bottom) > 1 else bottom
+            bottom += [(bottom[-1][0], h), (hi, h), (hi, zb)]
+        else:
+            bottom += [(lo, zb), (lo, h), (hi, h), (hi, zb)]
     bottom += [(xb, zb)]
     pts = bottom + top
     # Beside the rib's outboard face, parallel to it (the root rib's is canted: so is its gauge)
