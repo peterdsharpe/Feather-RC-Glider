@@ -21,19 +21,26 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   strips stack (layer 1 against the skin), rods bundle side by side, one high. Layer k of a cap runs from the
   plane of symmetry to the midpoint between the last analysis station with at least k layers
   (`params["cap_layers"]`, rounded to whole layers) and the next, or to the tip: so the CAD's caps weigh what the
-  model's trapezoidal rule gives;
+  model's trapezoidal rule gives. (The model takes the caps flat; tilted, their edges take up to slope x width / 2
+  of the web's room: `conflicts` lists where the stacks then meet);
 - the web (`Settings.web_sheet`, grain vertical) is centered on the spar line between the stacks' inner faces;
 - ribs (`Settings.rib_sheet`, grain along the chord) are cut apart at the web into a nose (A, A': from the leading-
   edge strip's aft face to the web's front face) and a tail (from the web's aft face, or the brace's, to the
   trailing-edge strip's front edge, `constructions._rib_tail_gate`), notched for the caps;
 - the D-box (`Settings.dbox_sheet`, grain spanwise) runs from the leading edge, where the top and bottom sheets
-  meet over the leading-edge strip, round the nose to the spar caps' aft edge, top and bottom;
-- the leading-edge strip is a square of `Settings.le_strip_area` at the nose inside the D-box, its front corners
-  sanded to the sheet's inside (judged shape);
-- the trailing-edge strip (`Settings.te_strip`, carbon) lies flat in the chord's plane over the last of the chord,
-  centered on the mean line;
+  meet over the leading-edge strip, round the nose to the spar caps' aft edge, top and bottom, developed flat by
+  unfolding its mid-surface (exact on the ruled panels of an untwisted wing), in pieces at most a Cricut mat long
+  that end on ribs. A D-box sheet or film has no rigid placement: its `placement` is None, and its attribute
+  `formed` holds its formed surface's 3-D rows (`formed_shape` makes the CadQuery shape);
+- the leading-edge strip is a square of `Settings.le_strip_area` at the nose inside the D-box, its front face at the
+  sheet's inside at the leading edge, centered between the sheets, its front corners sanded to the sheet's inside
+  (judged shape); the rib noses butt against its aft face (a flat seat);
+- the trailing-edge strip (`Settings.te_strip`, carbon) lies flat over the last of the chord, on the mean line
+  from its point at the strip's front edge to the trailing edge's (it stands proud of a trailing edge thinner than
+  the strip, under the film);
 - rib caps (carbon, `hw.rib_cap_width` x `rib_cap_thickness`) run on each rib tail's top and bottom edges from the
-  spar caps' aft edge to the trailing-edge strip;
+  spar caps' aft edge (or the brace's aft face) to the trailing-edge strip, or to where the tail is too thin to cut
+  (`DEPTH_MIN`), whence the caps meet and bond;
 - the films (Mylar, `Settings.mylar`) cover the top aft of the spar caps (A, H) and the bottom too (A'), cut with a
   `FILM_GLUE_MARGIN` all round (judged).
 
@@ -56,7 +63,10 @@ plane of symmetry and the brace alone carries the root's ultimate bending moment
 brace is only as deep as the web, where 1/32 in birch ply would see some 150 MPa on Feather's 0.76 N m, and
 carbon plate takes 500 MPa), on the web's aft face between the stacks' inner faces, `BRACE_ARM` web depths out
 along each half; its thickness the thinnest of `BRACE_PLATES` whose section modulus carries the root's ultimate
-moment (`feather.structure`) at `BRACE_STRENGTH`. The rib tails it passes start at its aft face.
+moment (`feather.structure`) at `BRACE_STRENGTH`. The rib tails it passes start at its aft face; on H, B' and B the
+nose's foam or the core's slot must leave room for it (lane cad-foam). It is one flat part in the airplane's frame
+(`mirrored_twin` False), exact for a spar line with no sweep; on a swept spar its label says it fits only
+approximately.
 
 Run `python -m feather.cad.builtup design.json [out_dir]` to write the half's structure as STEP.
 """
@@ -70,7 +80,7 @@ import numpy as np
 from feather import constructions as C
 from feather import geometry as geo
 from feather import hardware as hw
-from feather.cad.parts import MM, FlatPart, SolidPart, StockPart, _polygon_area
+from feather.cad.parts import MM, FlatPart, StockPart, _polygon_area
 
 N_SURFACE = 241  # Points on each surface of a section (`wing.section` has 60; the offsets want more near the nose)
 N_ARC = 81  # Points across a developed sheet (D-box, film) at each station
@@ -1175,7 +1185,6 @@ def section_layers(params, y) -> list:
             for k in (0, 1):
                 out.append(("rib_cap", "carbon", band(st.inset(0.0)[k], st.inset(st.t_rc)[k], r["body"]["x_rib_caps"], x_end)))
         if kind in ("A", "A'") and not near:
-            y_r = rib_stations(params)
             for p in b["parts"]:
                 if p.group == "riblet" and abs(p.placement[1, 3] - st.t_rib / 2 - y) <= st.t_rib:
                     out.append(("riblet", "balsa", p.outline))
@@ -1201,7 +1210,6 @@ def conflicts(params) -> list:
         st = station(params, y)
         if st.n_layers == 0:
             continue
-        P, T, N = st.cap_frame(True)
         corners = [st.cap_notch(True, 0.0), st.cap_notch(False, 0.0)]
         x = np.linspace(min(c[:, 0].min() for c in corners), max(c[:, 0].max() for c in corners), 41)
         gap = float(np.min(st.stack_inner(True, x) - st.stack_inner(False, x)))
@@ -1250,6 +1258,48 @@ def mass_check(params) -> list:
             rows.append((group, m_cad, model.get(key, 0.0)))
     rows.append(("brace", cad.get("brace", 0.0), hw.wing_joint_mass[sv.construction]))
     return rows
+
+
+def mass_report(params) -> str:
+    """`mass_check` as text, each difference over 2% explained."""
+    sv = C.settings_of(params)
+    hs = _half_span(params)
+    n_ribs = len(rib_stations(params))
+    s_model = float(params["rib_spacing"]) * MM
+    b = _build(params)
+    caps = [p for p in b["parts"] if p.group == "spar_cap"]
+    longer = float(np.mean([p.length() / np.ptp(p.path[:, 1]) for p in caps]))
+    why = dict(
+        spar_cap=f"the model's masses are per unit span; a member swept along the spar line is {longer:.3f} times "
+                 "longer (1/cos of its sweep); and the caps end in the canted plane of symmetry",
+        web="as the caps; and the web stops where the stacks leave it less than "
+            f"{DEPTH_MIN} mm (`conflicts`)",
+        dbox="the model's sheet ends at the spar line, the CAD's at the caps' aft edge (the brief's rule), and is "
+             "developed on the mid-surface of the swept, tapered nose",
+        le_strip="its path runs along the leading edge's own sweep (1/cos, as the caps); as bought (its sanded corners "
+                 "not taken off)",
+        te_strip="its path runs along the trailing edge's own sweep (1/cos, as the caps)",
+        rib=f"{n_ribs} ribs a half (the root and the tip included) against the model's half-span / spacing = "
+            f"{hs / s_model:.1f}; and as built (tabs cut off), less "
+            + ("the leading-edge strip's seat, " if sv.construction in ("A", "A'") else "")
+            + "the web and brace, the caps' notches and the trailing-edge strip's zone, which the model's solid "
+              "section counts",
+        riblet=f"round(s / a) - 1 = {max(0, int(round(np.diff(rib_stations(params))[0] / (float(params['riblet_spacing']) * MM))) - 1)}"
+               " a bay against the model's smooth count, each from the leading-edge strip to the caps' front edge "
+               "where the model's runs the whole nose arc",
+        rib_cap=f"{n_ribs} ribs a half against {hs / s_model:.1f} (as the ribs), each from the caps' aft edge to the "
+                "trailing-edge strip where the model's runs the whole aft length",
+        film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",
+        **{"film margin": f"the {FILM_GLUE_MARGIN:.0f} mm glue margin all round each pattern (judged), not in the model"},
+        brace="the model's allowance for the whole joint, the tips and the doubled root ribs (hw.wing_joint_mass)",
+    )
+    lines = [f"{'group':12s} {'CAD [g]':>9s} {'model [g]':>10s} {'diff':>7s}"]
+    for group, cad, model in mass_check(params):
+        diff = (cad / model - 1) if model > 0 else np.inf
+        lines.append(f"{group:12s} {cad * 1e3:9.3f} {model * 1e3:10.3f} "
+                     + (f"{diff * 100:6.1f}%" if model > 0 else "      -")
+                     + (f"  {why.get(group, '')}" if abs(diff) > 0.02 else ""))
+    return "\n".join(lines)
 
 
 ##### Solids, for the demo STEP
@@ -1325,8 +1375,7 @@ def main(argv=None):
     params = d.load_params(argv[0])
     out = Path(argv[1]) if len(argv) > 1 else Path("build/cad_builtup")
     name = Path(argv[0]).stem
-    for group, m_cad, m_model in mass_check(params):
-        print(f"{group:12s} CAD {m_cad * 1e3:7.3f} g   model {m_model * 1e3:7.3f} g")
+    print(mass_report(params))
     print(f"Wrote {export_step(params, out / f'{name}_structure.step')}")
 
 
