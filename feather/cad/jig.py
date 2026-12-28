@@ -355,8 +355,8 @@ def _pieces(strip: Strip, keep_clear, z0) -> list:
     width = float(np.min(np.diff(strip.x_extent(), axis=1)))
     tongue_root = 0.35 * width
     key = 6.0  # [mm] Length of a tongue (judged), less where slots are close
-    gaps = np.diff(np.sort(np.concatenate([keep_clear, strip.y[[0, -1]]])))
-    key = float(min(key, max(2.0, (gaps.min() if len(gaps) else key) / 2 - 2)))
+    gaps = np.diff(np.sort(keep_clear))  # Between ribs: a cut falls between two of them
+    key = float(min(key, max(2.0, (gaps.min() if len(gaps) else 2 * key + 4) / 2 - 2)))
     cuts = _split_points(strip, np.asarray(keep_clear), key + 1.5)
     if not cuts:
         return [body]
@@ -990,3 +990,49 @@ def synthesized_flat_parts(params) -> list:
             continue
         flat(f"web_{k + 1:02d}", "web", web_t, [(0, 0), (y1 - y, 0), (y1 - y, heights[1]), (0, heights[0])], (0.0, 1.0))
     return out
+
+
+##### Printing and the demo
+
+
+def bed_shapes(part: SolidPart) -> dict:
+    """A printed part's shapes on the bed, by file name: the part, and for a wing-half part with a mirror twin the left
+    half's, "<name>_L", mirrored (y to -y) and placed on the bed anew (a mirrored print, not the right's turned over:
+    a rest's sloped top or a canted pocket is handed)."""
+    out = {part.name: transformed(part.shape, part.print_placement)}
+    if part.mirrored_twin:
+        mirrored = part.shape.mirror("XZ")
+        lay = part.print_placement.copy()  # The same face down: undo the turn, mirror, and fit again
+        lay[:3, 3] = 0
+        r = lay[:3, :3]
+        mirror = np.diag([1.0, -1.0, 1.0])
+        lay_left = np.eye(4)
+        lay_left[:3, :3] = mirror @ r @ mirror
+        out[part.name + "_L"] = transformed(mirrored, bed_placement(mirrored, lay_left))
+    return out
+
+
+def main(argv=None):
+    """`python -m feather.cad.jig design.json [out_dir]`: the jig's printed parts as STL on the bed (both halves'),
+    the foam cradles as STEP, and the board plan as a tiled PDF."""
+    import sys
+    from pathlib import Path
+
+    from feather import design as d
+
+    argv = sys.argv[1:] if argv is None else argv
+    params = d.load_params(argv[0])
+    out = Path(argv[1] if len(argv) > 1 else "build/cad/jig")
+    (out / "printed").mkdir(parents=True, exist_ok=True)
+    for part in parts(params):
+        if isinstance(part, SolidPart) and part.printed:
+            for name, shape in bed_shapes(part).items():
+                cq.exporters.export(shape, str(out / "printed" / f"{name}.stl"), tolerance=0.02, angularTolerance=0.1)
+        elif isinstance(part, SolidPart):
+            cq.exporters.export(part.shape, str(out / f"{part.name}.step"))
+    pages = write_board_plan(params, out / "board_plan.pdf", Path(argv[0]).stem)
+    print(f"Wrote {out}: {len(list((out / 'printed').glob('*.stl')))} STL, board plan of {len(pages)} pages")
+
+
+if __name__ == "__main__":
+    main()

@@ -118,6 +118,20 @@ def test_every_printed_part_fits_the_bed(a_parts):
     assert all(p.group.startswith("jig_") for p in a_parts)
 
 
+def test_left_half_prints_are_mirror_images_on_the_bed(a_parts):
+    for p in a_parts:
+        if getattr(p, "printed", False) and p.mirrored_twin and (p.name.endswith("_1") or p.name.endswith("gauge_00")
+                                                                 or p.name == "jig_tip_stand"):
+            shapes = jig.bed_shapes(p)
+            left = shapes[p.name + "_L"]
+            assert left.isValid()
+            assert left.Volume() == pytest.approx(shapes[p.name].Volume(), rel=1e-6)
+            bb = left.BoundingBox()
+            assert bb.zmin == pytest.approx(0, abs=1e-6) and bb.xmin >= 0 and bb.ymin >= 0
+            assert bb.xmax <= jig.BED[0] and bb.ymax <= jig.BED[1] and bb.zmax <= jig.BED[2]
+            assert bb.zlen == pytest.approx(shapes[p.name].BoundingBox().zlen, abs=1e-6)  # The same face down
+
+
 def test_rail_pieces_rejoin_the_whole_rail(a_strip, a_parts):
     """The keyed pieces of a rail add up to the whole rail (less the keys' clearance) and each is one solid."""
     rails = jig._rails(a_strip)
@@ -334,5 +348,6 @@ def test_pattern_sheets_of_hand_cut_parts():
 
 
 def test_summary_against_the_model(a_strip, mats):
+    assert len(nesting.legend(mats[0]).splitlines()) == len(mats[0].placed) + 2
     text = nesting.summary(mats, a_strip)
     assert "cricut_mats_packed" in text and "total mats" in text

@@ -18,6 +18,7 @@ of the flat parts cut by hand (Mylar, glass, carbon tissue, templates).
   layers (DXF: CUT, SCORE, TEXT).
 - `pattern_sheets(parts)`: the hand-cut flat parts, one full-size sheet per material and thickness, written with
   the same writers.
+- `legend(mat)`: every copy on a mat, where it is, and whether its label and arrow fit on it.
 - `summary(mats, params)`: mats per material and thickness and their utilization, against the model's
   `constructions.build(...)["cricut_mats"]` and `constructions.cricut_mats_packed`.
 """
@@ -507,6 +508,20 @@ def render_png(mat: Mat, path, dpi=150) -> Path:
     return Path(path)
 
 
+def legend(mat: Mat) -> str:
+    """Every copy on the mat, with its sheet, its place [mm] and whether its label and grain arrow fit on it: the key to
+    parts too small to carry them (riblets 1.5 mm deep, say)."""
+    lines = [f"{mat.name}: {mat.material} {mat.thickness:.3f} mm, mat {mat.size[0]:.1f} x {mat.size[1]:.1f} mm, sheets "
+             f"{mat.sheet_width:.1f} mm wide from y = 0; grain along x",
+             "part  sheet  x_min  y_min  x_max  y_max [mm]  label  arrow"]
+    for pl in mat.placed:
+        lo, hi = pl.outline.min(axis=0), pl.outline.max(axis=0)
+        _, label_ok, arrow_ok = annotations(pl)
+        lines.append(f"{pl.name}  {pl.sheet + 1}  {lo[0]:.1f}  {lo[1]:.1f}  {hi[0]:.1f}  {hi[1]:.1f}  "
+                     f"{'yes' if label_ok else 'no'}  {'yes' if arrow_ok else ('none' if pl.grain is None else 'no')}")
+    return "\n".join(lines)
+
+
 ##### Summary
 
 
@@ -591,6 +606,7 @@ def main(argv=None):
         write_svg(m, out / f"{m.name}.svg")
         write_dxf(m, out / f"{m.name}.dxf")
         render_png(m, out / f"{m.name}.png")
+        (out / f"{m.name}.txt").write_text(legend(m) + "\n")
     for m in pattern_sheets(parts):
         write_svg(m, out / f"pattern_{m.name}.svg")
         write_dxf(m, out / f"pattern_{m.name}.dxf")
