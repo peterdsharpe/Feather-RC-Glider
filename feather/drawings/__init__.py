@@ -153,7 +153,7 @@ class Page(drawing.Sheet):
             self.text((EDGE, self.top - 0.32), sub)
 
     def title_block(self, n, total, meta, left=False):
-        w, h = BLOCK
+        w, h = (2.95, BLOCK[1]) if left else BLOCK  # The general arrangement's notes start 3.35 in from the left
         x0 = BORDER if left else self.size[0] - BORDER - w
         y0 = BORDER
         self.ax.add_patch(mpatches.Rectangle((x0, y0), w, h, fc="w", ec="k", lw=OUTLINE, zorder=8))
@@ -253,13 +253,34 @@ def _of(parts, *groups, kind=None):
     return [p for p in parts if p.group in groups and (kind is None or isinstance(p, kind))]
 
 
+STATION_TOL = 3.0  # [mm]: rib pieces closer than this in y are one station (judged: under the 10 mm least spacing)
+
+
+def rib_xz(part: FlatPart, uv) -> np.ndarray:
+    """
+    A rib's points as drawn [mm]: its true shape, x along the chord and z up its plane, in the wing half's frame where
+    the plane is the frame's (x, z) at the rib's y. A rib whose u runs along x and v up (canted or not: the root rib is
+    canted by the dihedral) is drawn from (u, v) about its placement's origin, true shape; any other is projected on (x, z).
+    """
+    uv = np.asarray(uv, dtype=float)
+    P = None if part.placement is None else np.asarray(part.placement, dtype=float)
+    if P is not None and abs(P[0, 0]) > 0.99 and P[2, 1] > 0.9:
+        return np.stack([P[0, 3] + P[0, 0] * uv[:, 0], P[2, 3] + uv[:, 1]], axis=1)
+    return to_frame(part, uv)[:, [0, 2]]
+
+
 def rib_stations_of(parts) -> list[tuple[float, list]]:
-    """The rib parts grouped by station: [(y [mm], [parts])], root to tip."""
-    out = {}
-    for p in _of(parts, "rib", kind=FlatPart):
-        y = float(np.mean(to_frame(p, p.outline)[:, 1]))
-        out.setdefault(round(y, 1), []).append(p)
-    return sorted(out.items())
+    """The rib parts grouped by station (pieces within STATION_TOL in y): [(y [mm], [parts])], root to tip."""
+    ribs = sorted(((float(np.mean(to_frame(p, p.outline)[:, 1])), p) for p in _of(parts, "rib", kind=FlatPart)),
+                  key=lambda t: t[0])
+    out = []
+    for y, p in ribs:
+        if out and y - out[-1][2] < STATION_TOL:
+            out[-1][1].append(p)
+            out[-1][2] = y
+        else:
+            out.append([y, [p], y])
+    return [(round(y, 1), pieces) for y, pieces, _ in out]
 
 
 def _tabs(points_xz, tol=0.05):
@@ -285,7 +306,7 @@ def rib_rows(params, parts) -> list[dict]:
         xs, zu, zl = wing.section(params, min(y / b2, 1.0))
         tabs, zb = [], None
         for p in pieces:
-            pts = to_frame(p, p.outline)[:, [0, 2]]
+            pts = rib_xz(p, p.outline)
             t, z0 = _tabs(pts)
             tabs += t
             zb = z0 if zb is None else min(zb, z0)
@@ -462,7 +483,7 @@ def sheet_ribs(params, perf, ctx):
         return []
     boxes = []
     for r in ribs:
-        pts = np.concatenate([to_frame(p, p.outline)[:, [0, 2]] for p in r["pieces"]])
+        pts = np.concatenate([rib_xz(p, p.outline) for p in r["pieces"]])
         boxes.append((pts.min(0), pts.max(0)))
     widest = max(b[1][0] - b[0][0] for b in boxes) + 2 * GAP + 20
     size = LETTER if widest / IN <= LETTER[0] - 2 * EDGE else TABLOID
@@ -498,12 +519,12 @@ def sheet_ribs(params, perf, ctx):
         origin = np.array([x_cursor + 0.45 - lo[0] * s, y_cursor - 0.5 - hi[1] * s])
         Q = lambda pts: origin + s * np.asarray(pts)  # noqa: E731
         for p in r["pieces"]:
-            pts = to_frame(p, p.outline)[:, [0, 2]]
+            pts = rib_xz(p, p.outline)
             page.polygon(Q(pts), lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
             for hole in p.holes:
-                page.polygon(Q(to_frame(p, hole)[:, [0, 2]]), lw=THIN, fill="w", zorder=4)
+                page.polygon(Q(rib_xz(p, hole)), lw=THIN, fill="w", zorder=4)
             for m in p.marks:
-                page.line(Q(to_frame(p, m)[:, [0, 2]]), color=DIM, lw=THIN, zorder=4)
+                page.line(Q(rib_xz(p, m)), color=DIM, lw=THIN, zorder=4)
         zb = r["board_z"]
         page.line(Q([[lo[0] - 3, zb], [hi[0] + 3, zb]]), color=DIM, lw=THIN, ls=(0, (4, 2)), zorder=2)
         # Grain arrow along the chord, above the rib
@@ -862,7 +883,7 @@ def sheet_pod(params, perf, ctx):
     for sh in (-dx, dx):
         page.line(Q([[x_cg + sh, z_cg - 3], [x_cg + sh, z_cg + 3]]), lw=THIN, ls=(0, (2, 1)))
     z_low = min(zs.min(), root[2].min()) - 4
-    page.dimension(Q([x_nose, z_low]), Q([0, z_low]), -0.15, f"{-x_nose:.1f}", text_side=1)
+    page.dimension(Q([x_nose, z_low]), Q([0, z_low]), -0.15, f"motor face to wing LE {-x_nose:.1f}", text_side=1)
     page.dimension(Q([0, z_low]), Q([x_cg, z_low]), -0.15, f"CG {x_cg:.1f}", text_side=1)
     page.dimension(Q([a - slide, z_low]), Q([b + slide, z_low]), -0.5, f"slot {b - a + 2 * slide:.1f} (cell {b - a:.1f} +/- {slide:.0f})", text_side=1)
     page.dimension(Q([x_cg - dx, z_cg + 6]), Q([x_cg + dx, z_cg + 6]), 0.15, f"CG range {2 * dx:.1f}")
@@ -957,6 +978,16 @@ def mass_check_rows(params, parts) -> list:
     return rows
 
 
+MASS_REASONS = dict(
+    wing_ribs="the CAD ribs are discrete (whole ribs at their stations, their tabs, notches and seats); the model's are "
+              "continuous in the spacing (section area / s), with no tabs",
+    wing_riblets="discrete in CAD, round(s / riblet spacing) - 1 a bay; continuous in the model",
+    wing_trailing_edge="the strip runs along the trailing edge, longer than the span where the edge is swept; the "
+                       "model counts its mass per length of span",
+    wing_leading_edge="the strip runs along the swept leading edge; the model counts its mass per length of span",
+)
+
+
 def sheet_mass(params, perf, ctx):
     rows = mass_check_rows(params, ctx["parts"])
     page = Page("Mass and CG", LETTER, "none")
@@ -972,11 +1003,12 @@ def sheet_mass(params, perf, ctx):
              f"CG (model): x {model.x_cg * MM:.1f}, z {model.z_cg * MM:.1f} mm; neutral point x {perf['x_np'] * MM:.1f} mm; "
              f"static margin {perf['static_margin']:.1%} MAC."]
     if over:
-        lines.append("Differences over 2%: " + ", ".join(over) + ".")
-        lines += textwrap.wrap(
-            "Why: ribs and riblets are discrete in CAD and continuous in the model (span / s + 1 ribs of the local "
-            "section), and the CAD ribs have notches, tabs and seats the model does not count; see each lane's mass "
-            "check for the rest." + (" Stand-in parts (no CAD lane yet) are simplified." if ctx["standin"] else ""), 110)
+        lines.append("Differences over 2%, and why:")
+        for item in over:
+            why = MASS_REASONS.get(item, "not explained by the drawings: see the CAD lane's own mass check")
+            lines += textwrap.wrap(f"- {item}: {why}", 120, subsequent_indent="    ")
+    if ctx["standin"]:
+        lines.append("Stand-in parts (no CAD lane's module yet): simplified, and some groups (riblets, rib caps) missing.")
     page.text((EDGE, bottom - 0.15), "\n".join(lines))
     return [page]
 
@@ -1018,24 +1050,31 @@ def sheet_notes(params, perf, ctx):
     judged += [f"{k}: {v}" for k, v in JUDGED.items()]
     if ctx["standin"]:
         judged.append(f"Stand-in parts (feather.drawings.standin; the CAD lanes' modules absent): tabs {standin.TAB_WIDTH:g} mm "
-                      f"wide at {standin.TAB_X[0]:.0%} and {standin.TAB_X[1]:.0%} chord; no notches or seats. NOT FOR BUILDING.")
+                      f"wide at {standin.TAB_X[0]:.0%} and {standin.TAB_X[1]:.0%} chord (H: 15% and 85% of the tail); no "
+                      "notches or seats. NOT FOR BUILDING.")
     for lane in ("builtup", "cores", "hotwire", "jig", "pod", "tail"):
         m = _lane(lane)
         for name in ("JUDGED", "judged"):
             if m is not None and isinstance(getattr(m, name, None), dict):
                 judged += [f"{lane}: {k}: {v}" for k, v in getattr(m, name).items()]
+    pages = [page]
     y = page.top - 0.5
-    for title, items in (("Materials", mats), ("Adhesives", adhesives),
-                         (f"Build sequence ({kind}: {CONSTRUCTION.get(kind, '')})", [f"{i + 1}. {s}" for i, s in enumerate(steps)]),
+    for title, items in (("Materials", mats), ("Adhesives (judged: usual practice)", adhesives),
+                         (f"Build sequence ({kind}: {CONSTRUCTION.get(kind, '')}; in short)",
+                          [f"{i + 1}. {s}" for i, s in enumerate(steps)]),
                          ("Judged numbers", judged)):
-        page.text((EDGE, y), title, weight="bold")
-        y -= LINE
-        for it in items:
-            for k, ln in enumerate(textwrap.wrap(it, int(page.width / CHAR) - 4)):
-                page.text((EDGE + (0.15 if k else 0), y), ln)
+        for j, it in enumerate([None] + items):
+            lines = [title] if it is None else textwrap.wrap(it, int(page.width / CHAR) - 4)
+            if y - LINE * len(lines) < page.bottom:  # Run on to another sheet
+                page = Page("Notes (continued)", LETTER, "none")
+                page.heading("Notes (continued)")
+                pages.append(page)
+                y = page.top - 0.5
+            for k, ln in enumerate(lines):
+                page.text((EDGE + (0.15 if k else 0), y), ln, weight="bold" if it is None else "normal")
                 y -= LINE
         y -= 0.5 * LINE
-    return [page]
+    return pages
 
 
 SHEETS = [sheet_general, sheet_plan, sheet_ribs, sheet_sections, sheet_spar, sheet_foam, sheet_vtail, sheet_pod,

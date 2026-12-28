@@ -168,7 +168,8 @@ def parts(params: dict) -> list:
         for name, group in zip(names, ("core", "skin")):
             mpl = np.asarray(sec["parts"][name][0], dtype=float)
             m = b2 / MM * float(np.sum((mpl[1:] + mpl[:-1]) / 2 * np.diff(eta)))
-            out.append(SolidPart(name=name, group=group, material="foam" if group == "core" else "glass",
+            skin = "carbon_tissue" if kind == "B'" else "glass"
+            out.append(SolidPart(name=name, group=group, material="foam" if group == "core" else skin,
                                  density=0, shape=None, mass_override=m))
     # The fuselage and tail: bought parts with the model's masses, and the boom
     dsn_masses = _fuselage_masses(params)
@@ -227,8 +228,9 @@ def section_layers(params: dict, y: float) -> list:
         core = np.concatenate([np.stack([x[keep], zu[keep] - t_skin], 1)[::-1], np.stack([x[keep], zl[keep] + t_skin], 1)])
         out.append(("core", "foam", core))
     if kind in ("B'", "B"):
-        out.append(("skin", "glass", _band(x, zu, t_skin, x[0], x_te, -1)))
-        out.append(("skin", "glass", _band(x, zl, t_skin, x[0], x_te, 1)))
+        skin = "carbon_tissue" if kind == "B'" else "glass"
+        out.append(("skin", skin, _band(x, zu, t_skin, x[0], x_te, -1)))
+        out.append(("skin", skin, _band(x, zl, t_skin, x[0], x_te, 1)))
         for keep in (x < xs - cw / 2, x > xs + cw / 2):
             core = np.concatenate([np.stack([x[keep], zu[keep] - t_skin], 1)[::-1], np.stack([x[keep], zl[keep] + t_skin], 1)])
             out.append(("core", "foam", core))
