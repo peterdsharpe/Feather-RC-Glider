@@ -75,7 +75,13 @@ def optimize(settings: d.Settings, start: dict, guess: dict):
         again = d.optimize(settings, start=design.params, guess=check)
         if again[1]["sink_rate"] < performance["sink_rate"]:
             design, performance = again
-    polished = d.polish_optimum(settings, design.params, performance)
+    save(name + "_lbfgs", design, performance, RUNS)  # Before the polish, which can fail
+    try:
+        polished = d.polish_optimum(settings, design.params, performance)
+    except Exception as error:  # noqa: BLE001
+        print(f"  {name}: the polish failed ({type(error).__name__}: {error}); kept the L-BFGS result", flush=True)
+        save(name, design, performance, RUNS)
+        return design, performance
     # Kept if it converged, or if it found a feasible point (`design._solve`'s best iterate) of lower objective
     better = polished[1]["converged"] or (
         polished[1]["acceptable"] and polished[1]["solver_objective"] < performance.get("solver_objective", float("inf"))

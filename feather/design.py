@@ -1205,7 +1205,7 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
         g = onp.ravel(onp.asarray(opti.debug.value(opti.g), dtype=float))
         f = float(opti.debug.value(opti.f))
         if onp.all(onp.isfinite(g)) and onp.isfinite(f) and violation(g) <= FEASIBLE and f < best["f"]:
-            best.update(f=f, x=x, iteration=iteration)
+            best.update(f=f, x=x, lam_g=onp.asarray(opti.debug.value(opti.lam_g), dtype=float), iteration=iteration)
         if checkpoint and iteration % 25 == 0:
             onp.save(f"{checkpoint}_{iteration:04d}.npy", x)
 
@@ -1223,9 +1223,20 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
     use_best = best["x"] is not None and (not stats["success"]) and (
         not last_violation <= FEASIBLE or not f_last <= best["f"]
     )
-    value = _AtIterate(sol, best["x"]) if use_best else sol
-    params = {k: value(v) for k, v in design.params.items()}
-    performance = {k: value(v) for k, v in outputs.items() if not k.startswith("_")}
+    value = sol
+    if use_best:
+        try:  # The outputs at the best iterate; if they cannot be had there, at the last (as before)
+            at_best = _AtIterate(sol, best["x"], best["lam_g"])
+            params = {k: at_best(v) for k, v in design.params.items()}
+            performance = {k: at_best(v) for k, v in outputs.items() if not k.startswith("_")}
+            value = at_best
+        except Exception as error:  # noqa: BLE001
+            print(f"  (design._solve: the best iterate could not be evaluated, {type(error).__name__}: {error}; kept the last)",
+                  flush=True)
+            use_best = False
+    if not use_best:
+        params = {k: sol(v) for k, v in design.params.items()}
+        performance = {k: sol(v) for k, v in outputs.items() if not k.startswith("_")}
     performance["converged"] = float(stats["success"] and not use_best)
     performance["acceptable"] = float(stats["return_status"] == "Solved_To_Acceptable_Level" or use_best)
     performance["iterations"] = float(stats["iter_count"])
@@ -1238,16 +1249,17 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
 class _AtIterate(asb.optimization.opti.OptiSol):
     """A solution's values at another iterate `x` of the same problem (`_solve`'s best)."""
 
-    def __init__(self, sol, x):
+    def __init__(self, sol, x, lam_g):
         super().__init__(sol.opti, sol._sol)
-        self._x = x
+        self._x, self._lam_g = x, lam_g
         self._p = sol._sol.value(sol.opti.p) if sol.opti.p.numel() else []
 
     def _value_scalar(self, x):
         if not isinstance(x, cas.MX):
             return self._sol.value(x)
-        opti = self.opti
-        out = onp.array(cas.Function("at_iterate", [opti.x, opti.p], [x])(self._x, self._p), dtype=float)
+        opti = self.opti  # The outputs hold the requirements' multipliers (lam_g) as well as the variables
+        out = onp.array(cas.Function("at_iterate", [opti.x, opti.p, opti.lam_g], [x])(self._x, self._p, self._lam_g),
+                        dtype=float)
         return float(out[0, 0]) if out.size == 1 else (out.ravel() if 1 in out.shape else out)
 
     def _values_together(self, x):
