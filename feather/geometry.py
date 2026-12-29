@@ -535,6 +535,13 @@ def vtail_moving_root(params: dict):
     return np.softmax(y_fixed, (z * np.sind(dihedral) + hw.ruddervator_gap) / np.cosd(dihedral), softness=1e-4)
 
 
+def vtail_moving_root_limit(params: dict):
+    """The farthest out a ruddervator may start [m]: `hw.ruddervator_gap` short of the panel's next station, up to
+    which the root's chord is straight (`vtail_root_chord`). `design` requires it, and with it that the adapter's tab,
+    which ends inboard of the ruddervator, lies in the panel."""
+    return vtail_stations(params)[1] * params["vtail_panel_span"] - hw.ruddervator_gap
+
+
 def make_vtail(params: dict) -> asb.Wing:
     """
     The V-tail: two flat panels with chords `vtail_chords` at `vtail_stations` of `vtail_panel_span`, straight
@@ -548,8 +555,9 @@ def make_vtail(params: dict) -> asb.Wing:
     span = params["vtail_panel_span"]
     stations = vtail_stations(params)
     chords = vtail_chords(params)
-    # A section where the ruddervator starts, between the root and the next station
-    s_moving = vtail_moving_root(params)
+    # A section where the ruddervator starts, between the root and the next station: an iterate that asks for more gets
+    # the limit (smoothly), as sections that cross make an area and a mass without meaning
+    s_moving = np.softmin(vtail_moving_root(params), vtail_moving_root_limit(params), softness=1e-4)
     s = [0.0, s_moving, *[eta * span for eta in stations[1:]]]
     c = [chords[0], vtail_root_chord(params, s_moving), *[chords[k] for k in range(1, len(stations))]]
     n = len(s)

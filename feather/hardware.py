@@ -339,18 +339,26 @@ vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + vtail_fittin
 # params["vtail_sheet_thickness"] is the core's thickness.
 vtail_cores = dict(
     balsa=dict(density=vtail_sheet_density, shear_modulus=balsa_shear_modulus, thickness_min=vtail_sheet_thickness_min,
-               compressive_strength=0.4e6),
+               compressive_strength=0.4e6, youngs_modulus=balsa_youngs_modulus, youngs_modulus_across=0.015 * balsa_youngs_modulus,
+               bending_strength=21.6e6 * vtail_sheet_density / 160),
     rohacell=dict(density=32.0, shear_modulus=13e6, thickness_min=1e-3,  # Rohacell 31 IG-F [Evonik], from 1 mm [TL]
-                  compressive_strength=0.4e6),
+                  compressive_strength=0.4e6, youngs_modulus=36e6, youngs_modulus_across=36e6, bending_strength=0.8e6),
 )
 # compressive_strength: across the sheet, where a socket bears on it. Rohacell 31 IG-F: 0.4 MPa [Evonik]. Balsa of
 # 5 lb/ft^3 across its grain: about as much, an estimate (no source found; crush a coupon to check).
+# Bending along the span, the balsa's grain (feather/cad/tail.py): balsa's modulus of rupture, 21.6 MPa at 160 kg/m^3
+# [WH], scaled to this density as `balsa_bending_strength` is, and across the sheet E_T = 0.015 E_L
+# (`balsa_transverse_ratio`). Rohacell 31 IG-F: modulus 36 MPa, flexural strength 0.8 MPa ([Evonik], from memory: check).
 # Each skin as cured by hand, with as much resin as cloth (R&G's calculated weights), and its shear modulus in
 # the panel's plane at +-45 deg: that of woven E-glass, 8 GPa, and of carbon, 30 GPa, at 50% fiber by volume
 # [PC], taken at about 2/3 for a light hand layup's 35% or so (an estimate) [TL]:
+# Along the span, across which their fibres run at 45 deg, [PC] gives woven glass 12.2 GPa and carbon 19.1 GPa, and both
+# 120 MPa in tension and in compression (the resin's: it fails in shear), at the same 50%; also taken at 2/3 (judged).
 vtail_skins = dict(
-    glass=dict(areal_density=45e-3, thickness=0.027e-3, shear_modulus=5.5e9),  # 0.75 oz/yd^2 (25 g/m^2) E-glass
-    carbon=dict(areal_density=40e-3, thickness=0.03e-3, shear_modulus=20e9),  # 20 g/m^2 +-45 carbon spread tow
+    glass=dict(areal_density=45e-3, thickness=0.027e-3, shear_modulus=5.5e9,  # 0.75 oz/yd^2 (25 g/m^2) E-glass
+               youngs_modulus=8e9, strength=80e6),
+    carbon=dict(areal_density=40e-3, thickness=0.03e-3, shear_modulus=20e9,  # 20 g/m^2 +-45 carbon spread tow
+                youngs_modulus=12.7e9, strength=80e6),
 )
 # The 2023 design drew printed LW-PLA panels with printed living hinges and horns: 4.26 g for both, over
 # 168.2 cm^2 [2023]. Printed PLA hinges crack within a few folds [KapyCAD].
