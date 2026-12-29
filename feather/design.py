@@ -1080,11 +1080,14 @@ def _problem(
         # the min-sink speed, the torque of A1_h5_b5, in round 14d, nearly cancelled at 1 g: 1.65 times the D-box's
         # capacity at the angle it flies.)
         q_dive = 0.5 * structure.RHO * dive_speed**2
-        torques = []
-        for n in (0.0, 1.0):
+        torques, dive_alphas = [], []
+        for i, n in enumerate((0.0, 1.0)):
             CL_dive = n * weight / (q_dive * wing_area)
             start_alpha = envelope[-1].op_point.alpha_deg - 180 / np.pi * (envelope[-1].aero["CL"] - CL_dive) / wing_lift_slope
-            alpha_dive = opti.variable(init_guess=float(opti.value(start_alpha, opti.initial())), lower_bound=-20, upper_bound=20)
+            saved = np.ravel(g.get("dive_alphas", []))
+            alpha_dive = opti.variable(init_guess=float(saved[i]) if len(saved) == 2 else float(opti.value(start_alpha, opti.initial())),
+                                       lower_bound=-20, upper_bound=20)
+            dive_alphas.append(alpha_dive)
             _, dive_aero = section_aero(design, dive_speed, alpha_dive, n, settings.model_size)
             opti.subject_to(dive_aero["CL"] == CL_dive)
             torques.append(structure.torque(wing_structure, q_dive, dive_aero["CM"], n * weight, n))
@@ -1336,7 +1339,8 @@ def _problem(
         boom_twist=boom_twist,
         tail_roll_divergence_speed=structure.AEROELASTIC_MARGIN * dive_speed / np.fmax(tail_roll, 1e-6) ** 0.5,
         **(
-            dict(**{f"wing_{k}": v for k, v in construction_constraints.items()}, aft_moment_ultimate=aft_ultimate, torque_dive=torque_dive)
+            dict(**{f"wing_{k}": v for k, v in construction_constraints.items()}, aft_moment_ultimate=aft_ultimate, torque_dive=torque_dive,
+                 dive_alphas=np.array(dive_alphas))
             if is_2026_construction(p)
             else dict(spar_stresses=stresses["spar"], wing_stresses=stresses["shared"],
                       wing_strength=wing_structure["strength"], spar_room=spar_room)
