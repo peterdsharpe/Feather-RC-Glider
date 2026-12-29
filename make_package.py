@@ -228,13 +228,14 @@ def what_if(params: dict, min_sink: dict) -> list:
     return out
 
 
-def limits(params: dict) -> dict:
-    """The requirements' bounds (`feather.design.Settings`, `feather.hardware`) that the page draws and lists."""
+def limits(params: dict, settings: dict | None = None) -> dict:
+    """The requirements' bounds (`feather.design.Settings`, `feather.hardware`) that the page draws and lists: with
+    those that the design's optimization changed (`settings`, its <name>.settings.json, if it has one)."""
     from feather import design as d
     from feather import hardware as hw
     from feather import structure
 
-    s = d.Settings()
+    s = d.Settings(**(settings or {}))
     return dict(
         LD_min=s.LD_min, static_margin_min=s.static_margin_min, climb_rate_min=s.climb_rate_min, total_ascent_min=s.total_ascent_min,
         turn_bank_angle=s.turn_bank_angle, turn_sideslip_max=s.turn_sideslip_max, boom_twist_max=s.boom_twist_max,
@@ -346,6 +347,8 @@ def make(design: Path, out: Path, log=functools.partial(print, flush=True)) -> P
     params = d.load_params(design)
     perf_path = design.with_name(f"{design.stem}.performance.json")
     perf = json.loads(perf_path.read_text())
+    settings_path = design.with_name(f"{design.stem}.settings.json")
+    settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
     new = out.with_name(out.name + ".partial")
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
@@ -362,7 +365,7 @@ def make(design: Path, out: Path, log=functools.partial(print, flush=True)) -> P
     about = cad.pop("about")
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
-        cad, sequence=sequence.build_sequence(params, perf), limits=limits(params), joint=joint(params),
+        cad, sequence=sequence.build_sequence(params, perf), limits=limits(params, settings), joint=joint(params),
         what_if=what_if(params, min_sink) if min_sink else [], commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), source=design.name,
     ))
