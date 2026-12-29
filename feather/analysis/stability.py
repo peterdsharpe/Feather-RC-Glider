@@ -99,14 +99,15 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
 
     Returns a dict of arrays over polar["speed"], NaN where the polar is: speed [m/s], static_margin (secants over
     +-`ALPHA_STEP`), short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
-    roll_eigenvalue and spiral_eigenvalue [1/s].
+    roll_eigenvalue, spiral_eigenvalue and phugoid_eigenvalue (its real part) [1/s]: above zero the mode grows.
     """
     design = pf._design(params)
     mass_props = design.mass_props_TOGW
     wing_structure = dsn_module.wing_structure_of(design.params)
     deflection = dsn_module.bend(wing_structure, mass_props.mass * hw.g)
     method = functools.partial(pf.analysis, n_crit=n_crit)
-    names = ("static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue")
+    names = ("static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
+             "phugoid_eigenvalue")
     out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
     for i, (speed, alpha, elevator) in enumerate(zip(polar["speed"], polar["alpha"], polar["elevator"])):
         if not np.isfinite(alpha):
@@ -124,6 +125,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
             out[f"{name}_damping"][i] = float(mode[name]["damping_ratio"])
         out["roll_eigenvalue"][i] = float(mode["roll_subsidence"]["eigenvalue_real"])
         out["spiral_eigenvalue"][i] = float(mode["spiral"]["eigenvalue_real"])
+        out["phugoid_eigenvalue"][i] = float(mode["phugoid"]["eigenvalue_real"])
     return dict(speed=np.array(polar["speed"], dtype=float), **out)
 
 

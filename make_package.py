@@ -234,6 +234,7 @@ def limits(params: dict, settings: dict | None = None) -> dict:
     from feather import design as d
     from feather import hardware as hw
     from feather import structure
+    from feather.drawings import sequence
 
     s = d.Settings(**(settings or {}))
     return dict(
@@ -242,7 +243,7 @@ def limits(params: dict, settings: dict | None = None) -> dict:
         trim_deflection_max=s.trim_deflection_max, short_period_damping_min=s.short_period_damping_min,
         dutch_roll_damping_min=s.dutch_roll_damping_min, roll_control_min=s.roll_control_min, confidence_min=s.confidence_min,
         design_confidence_min=s.design_confidence_min, ruddervator_travel=hw.ruddervator_travel, n_ultimate=structure.N_ULTIMATE,
-        aeroelastic_margin=structure.AEROELASTIC_MARGIN, step_drag_coefficient=hw.step_drag_coefficient,
+        n_limit=structure.N_LIMIT, cg_tolerance=sequence.CG_TOLERANCE, aeroelastic_margin=structure.AEROELASTIC_MARGIN, step_drag_coefficient=hw.step_drag_coefficient,
         lw_pla_density=hw.lw_pla_density, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
     )
 
@@ -256,6 +257,17 @@ def joint(params: dict) -> dict | None:
     b = {k: float(v) for k, v in builtup._brace(params).items()}
     return dict(b, plate_strength=builtup.BRACE_STRENGTH, plate_margin=builtup.BRACE_STRENGTH / b["stress"],
                 bond_strength=builtup.BRACE_BOND_STRENGTH, fitting_factor=builtup.FITTING_FACTOR)
+
+
+def other_wings(paths: list, note: str = "") -> dict:
+    """The designs at `paths` (.json, each with its .performance.json beside it) that the page sets beside one another, in
+    their order: one of this design's own construction and the other wings of its round. `note`: what to know of them."""
+    rows = []
+    for path in map(Path, paths):
+        perf = json.loads(path.with_name(f"{path.stem}.performance.json").read_text())
+        rows.append(dict(name=path.stem, construction=json.loads(path.read_text())["wing_construction"],
+                         **{k: perf[k] for k in ("sink_rate", "turn_sink_rate", "mass", "build_hours")}))
+    return dict(designs=rows, note=note)
 
 
 ##### The folder
@@ -293,6 +305,9 @@ def write_tables(d: dict, out: Path) -> None:
                 "elevator_deg": q["elevator"], "neuralfoil_confidence": q["confidence"],
                 **({k: v for k, v in st.items() if k != "speed"} if st else {}),
             })
+    if (d.get("structure") or {}).get("full_elevator"):
+        e = d["structure"]["full_elevator"]
+        _csv(out / "full_elevator.csv", {"speed_m_s": e["speed"], "load_factor_g": e["load_factor"]})
     if d.get("circling"):
         c = d["circling"]["midday"]
         _csv(out / "turn.csv", {"bank_deg": c["bank_angle"], "speed_m_s": c["speed"], "sink_rate_m_s": c["sink_rate"], "radius_m": c["radius"],
@@ -333,8 +348,8 @@ def write_page(out: Path) -> Path:
     return out / "index.html"
 
 
-def make(design: Path, out: Path, log=functools.partial(print, flush=True)) -> Path:
-    """The whole package of the design at `design`, in `out`."""
+def make(design: Path, out: Path, others: dict = None, log=functools.partial(print, flush=True)) -> Path:
+    """The whole package of the design at `design`, in `out`; `others`: `other_wings`."""
     import plotly  # noqa: F401  (The page's charts, at the end: missing, it fails here, before the long part)
 
     from feather import design as d
@@ -367,7 +382,7 @@ def make(design: Path, out: Path, log=functools.partial(print, flush=True)) -> P
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf), limits=limits(params, settings), joint=joint(params),
         what_if=what_if(params, min_sink) if min_sink else [], commit=package._git("rev-parse", "--short", "HEAD"),
-        built=time.strftime("%Y-%m-%d"), source=design.name,
+        built=time.strftime("%Y-%m-%d"), others=others,
     ))
     page = new / "analysis" / "page.json"
     page.write_text(json.dumps(dict(order=[data["name"]], designs={data["name"]: data}, trades=None, built=time.strftime("%Y-%m-%d %H:%M")),
@@ -390,8 +405,17 @@ if __name__ == "__main__":
     parser.add_argument("design", type=Path, help="the design's .json, its .performance.json beside it")
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--page-only", action="store_true", help="only write out_dir/index.html again, from its analysis/page.json")
+    parser.add_argument("--others", type=Path, nargs="+", default=[], metavar="DESIGN",
+                        help="designs to set beside one another: one of this construction, then the other wings of its round")
+    parser.add_argument("--others-note", default="", help="what the page says of them")
     args = parser.parse_args()
+    others = other_wings(args.others, args.others_note) if args.others else None
     if args.page_only:
+        if others:
+            page = args.out_dir / "analysis" / "page.json"
+            data = json.loads(page.read_text())
+            data["designs"][data["order"][0]]["package"]["others"] = others
+            page.write_text(json.dumps(data, allow_nan=False, separators=(",", ":")))
         print(write_page(args.out_dir))
     else:
-        make(args.design, args.out_dir)
+        make(args.design, args.out_dir, others)

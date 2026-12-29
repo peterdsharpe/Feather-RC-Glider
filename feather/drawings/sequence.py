@@ -14,6 +14,7 @@ MM = 1e3
 CG_TOLERANCE = 1.0  # [mm] (judged: about 0.5% of the mean chord of static margin)
 LW_PLA_START = "Start at 250 C, 45% flow, 40 mm/s, fan off, no retraction (judged, after ColorFabb's data sheet: each printer differs)"
 PLA_START = "210 C, 0.15 mm layers, 100% infill (judged)"
+TRIAL_ARM = 60.0  # [mm] From the trial root joint to each support (judged: with no D-box to hold them, longer caps fold sideways first)
 SPRING_BEYOND = 10.0  # [deg] Past the full throw, where a free torsion spring holds its ruddervator (judged)
 
 
@@ -56,6 +57,22 @@ def _by_hand(params) -> dict:
     out = np.ceil(brace["y1"] + 5)
     return dict(way=(out, out * v[0] / v[1]), i=int(np.argmin(np.abs(builtup.rib_stations(params) - proof["y"]))), y=proof["y"],
                 moment=proof["moment"], mass=proof["mass"] * 1e3)
+
+
+def _trial_joint(params) -> str:
+    """What to try before the wing is built: the judged limits of its shape, and a root joint loaded until it breaks."""
+    kind, brace = params["wing_construction"], builtup._brace(params)
+    pieces = ([f"sand a balsa leading edge to a radius of {hw.leading_edge_radius_min * MM:.1f} mm, and measure it"] if kind in ("A", "A'") else []) + (
+        [f"cut a rib tail down to {hw.rib_tail_depth_min * MM:.1f} mm"] if kind in ("A", "A'", "H") else [])
+    root = builtup.station(params, 0.0)
+    into = brace["bond_area"] / min(brace["thickness"], root.cap_width)  # Of a straight joint with the swept one's glue on each cap
+    needed = builtup.FITTING_FACTOR * 2 * brace["moment"] / (TRIAL_ARM / MM) / hw.g  # [kg]
+    return (f"Before the wing, trials in spare stock. {'; '.join(pieces).capitalize() + '. ' if pieces else ''}Then a trial root joint, straight: two stubs of spar, each "
+            f"{TRIAL_ARM + 20:.0f} mm of cap over and under a hardwood strip {root.cap_width:.0f} mm wide and {root.h_web:.1f} mm deep, their ends 1 mm apart; "
+            f"the brace's plate glued between the caps, {into:.0f} mm into each stub (the real joint's {brace['bond_area']:.0f} mm^2 on each cap). Cured, lay it on supports "
+            f"{TRIAL_ARM:.0f} mm either side of the gap and hang weight from its middle until it breaks. {needed:.1f} kg is the ultimate load ({brace['moment']:.2f} N m, times "
+            f"{builtup.FITTING_FACTOR:g} for a fitting); {needed * brace['bond_margin']:.1f} kg is what {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa in the glue (judged) gives. "
+            f"Under {needed:.1f} kg, do not build the wing with this joint")
 
 
 def _wing_ribbed(params) -> list:
@@ -190,7 +207,7 @@ def build_sequence(params, perf=None) -> list:
     trim = float((perf or {}).get("elevator", np.nan))
     band = pod.rubber_paths(params)["wing_band"]
     around = np.sum(np.linalg.norm(np.diff(band, axis=0), axis=1)) / pod.rubber["stretch"]
-    out = [("Wing", _wing_ribbed(params) if ribbed else _wing_molded(params))]
+    out = [("Wing", [_trial_joint(params), *(_wing_ribbed(params) if ribbed else _wing_molded(params))])]
     out.append(("Pod and boom", [
         f"Boom: {pod.boom_stock(params)}; cut to {boom:.1f} mm from its thick end; dust off, seal the ends with CA",
         "Bolt the motor to its mount from behind (countersunk heads flush), its three leads through the hole beside the socket; glue the "

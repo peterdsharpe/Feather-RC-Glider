@@ -75,6 +75,16 @@ def test_page_is_one_offline_file(tmp_path):
     assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]
 
 
+def test_other_wings_come_from_their_files(tmp_path):
+    numbers = dict(sink_rate=0.17, turn_sink_rate=0.25, mass=0.064, build_hours=10.7)
+    for name, kind in (("own", "A"), ("other", "H")):
+        (tmp_path / f"{name}.json").write_text(json.dumps(dict(wing_construction=kind)))
+        (tmp_path / f"{name}.performance.json").write_text(json.dumps(dict(numbers, span=1.5)))
+    others = make_package.other_wings([tmp_path / "own.json", tmp_path / "other.json"], "of the round before")
+    assert others["designs"] == [dict(numbers, name="own", construction="A"), dict(numbers, name="other", construction="H")]
+    assert others["note"] == "of the round before"
+
+
 def test_a_folder_of_other_things_is_kept(tmp_path):
     pytest.importorskip("plotly")
     pytest.importorskip("cadquery")
@@ -100,3 +110,24 @@ def test_analyses_follow_the_design_s_own_speeds(saved):
     more.setdefault("turn_speed", 1.05 * perf["speed"])  # Not saved with this design
     if "turn_twist" in perf:
         assert make_explorer._stall(dsn, more)["straight"]["speed"] == pytest.approx(min(perf["envelope_speeds"]))
+
+
+def test_full_elevator_reaches_the_limit_load_at_the_maneuvering_speed():
+    dsn = d.make_design(d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json"))
+    coarse = structures.full_elevator(dsn, speeds=[3.0, 4.0, 5.0, 6.0])
+    assert np.all(np.diff(coarse["load_factor"]) > 0)
+    speed = coarse["maneuvering_speed"]
+    assert 4 < speed < 5  # Between the two speeds whose loads stand on either side of the limit
+    assert structures.full_elevator(dsn, speeds=[speed])["load_factor"][0] == pytest.approx(structures.N_LIMIT_MIN, rel=0.01)
+    assert np.isnan(structures.full_elevator(dsn, speeds=[2.0, 3.0])["maneuvering_speed"])  # Never past it
+
+
+def test_dive_twist_is_each_dive_s_own():
+    """At the dive speed and each dive's angle of attack: the first at no lift, the second at 1 g; far more than in a glide."""
+    dsn = d.make_design(d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json"))
+    twist = structures.dive_twist(dsn, dict(dive_speed=10.0, dive_alphas=[-2.8, -2.6]))
+    ws = d.wing_structure_of(dsn.params)
+    glide = d.elastic_twist(dsn, ws, 2.3, 6.7, 1.0)
+    for name, alpha, n in (("no_lift", -2.8, 0.0), ("one_g", -2.6, 1.0)):
+        assert twist[name] == pytest.approx(d.elastic_twist(dsn, ws, 10.0, alpha, n))
+        assert twist[name][0] == 0 and twist[name][-1] < -5 * abs(glide[-1])

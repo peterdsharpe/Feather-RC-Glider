@@ -3,6 +3,7 @@
 long lists paginate, a construction without a part skips its sheet, and the BOM merges and counts parts."""
 
 import json
+import re
 from pathlib import Path
 
 import matplotlib
@@ -401,6 +402,11 @@ def test_build_sequence(name):
         assert at("Dry-fit the halves") < at("Join, standing on the tabs") < at("Proof-load the joint") < at("Cover the top aft")
         proof = builtup.proof_load(params)
         assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(builtup._brace(params)["moment"])
+    # A trial joint before anything of the wing, to break above the ultimate moment times the fitting factor
+    trial, brace = text[0], builtup._brace(params)
+    kg, promised = (float(re.search(rf"([\d.]+) kg is {words}", trial)[1]) for words in ("the ultimate load", "what"))
+    assert kg * 9.81 / 2 * sequence.TRIAL_ARM * 1e-3 == pytest.approx(builtup.FITTING_FACTOR * brace["moment"], rel=0.03)
+    assert promised / kg == pytest.approx(brace["bond_margin"], rel=0.05) and "trial root joint" in trial
 
 
 def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
