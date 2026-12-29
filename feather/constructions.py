@@ -400,7 +400,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         riblets_per_bay = _softplus(s / a - 1, 0.05)
         rib_area = (prof["nose"]["A"] + prof["aft"]["A"]) * c**2
         parts.update(
-            dbox=(hw.balsa_density * t * nose_arc,
+            dbox=((hw.balsa_density * t + hw.dbox_sealer_areal_density) * nose_arc,  # Its sheet and the dope that seals it
                   (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
             leading_edge=(hw.balsa_density * sv.le_strip_area * f_le, 0.005 * ones),
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,

@@ -63,7 +63,7 @@ def consumables(params) -> list[dict]:
            ("slow epoxy, 30 min or more", "dihedral brace and root ribs, boom, collars, shell", "2 x 15 g")]
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
-                ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on, not in the mass model",
+                ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",
                  "50 ml"),
                 ("packing tape, 50 mm", "on the cradles' tops: glue lets go", "3 m")]
     if ribbed:
@@ -154,7 +154,7 @@ def write_csv(rows, path, totals: dict = None, used_up=()) -> Path:
         w.writerows(used_up)
         total = [] if totals is None else [
             ("flown rows, as cut (the ribs with their jig tabs)", total_mass(rows, "flown")),
-            ("flown, as built (the tabs cut off): the CAD mass of masses.txt and README.txt", totals["cad_flown_g"]),
+            ("flown, as built (the tabs cut off, a bare D-box sealed): the CAD mass of masses.txt and README.txt", totals["cad_flown_g"]),
             ("the mass model's all-up mass (glue and ballast included)", totals["model_g"])]
         for what, g in total:
             w.writerow(dict(group="TOTAL", parts=what, use="flown", mass_total_g=f"{g:.3f}"))

@@ -443,6 +443,10 @@ leading_edge_radius_min = 0.5e-3
 # 1000, was found: .scratch/round14-2026-12-29/step-drag.md. A glide test, open against faired, would settle it.
 step_drag_coefficient = 0.08
 
+# The clear nitrate dope that keeps damp out of the bare D-box (A, A'), on its outside, dry [kg/m^2]: one thin coat,
+# thinned 1:1 (judged). A water-based sealer would warp sheet this thin.
+dbox_sealer_areal_density = 4e-3
+
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160
 balsa_bending_strength = 21.6e6 * _balsa_scale  # Modulus of rupture, along the grain: 13 MPa

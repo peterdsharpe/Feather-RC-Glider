@@ -125,7 +125,7 @@ def _wing_ribbed(params) -> list:
         "not come back to its height, and the joint is not to fly",
     ]
     if box:
-        steps.append(f"Seal the bare D-box: sand it, one thin coat of clear nitrate dope thinned 1:1 outside, {builtup.SEALER * 1e3:.0f} g/m^2 dry "
+        steps.append(f"Seal the bare D-box: sand it, one thin coat of clear nitrate dope thinned 1:1 outside, {hw.dbox_sealer_areal_density * 1e3:.0f} g/m^2 dry "
                      f"({builtup.sealer_mass(params) * 1e3:.1f} g on the wing); let it dry in the cradle")
     if kind == "A'":
         steps += [

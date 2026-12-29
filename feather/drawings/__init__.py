@@ -86,7 +86,7 @@ JUDGED_MODULES = dict(constructions=None, **{f"cad.{m}": None for m in ("parts",
 JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
     ("constructions", "Settings.riblet_depth"): ("A", "A'"), ("constructions", "Settings.le_strip_area"): ("A", "A'"),
     ("constructions", "Settings.rib_tab_height"): RIBBED,
-    ("cad.builtup", "SEALER"): ("A", "A'"), ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
+    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
     ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"), ("cad.jig", "WEB_SQUARE"): ("A", "A'"),
     ("cad.jig", "FENCE_"): RIBBED, ("cad.jig", "POCKET_"): RIBBED, ("cad.jig", "JOIN_"): RIBBED, ("cad.jig", "V_ARM"): ("B'", "B"),
@@ -1529,9 +1529,9 @@ def mass_totals(params: dict, parts: list) -> dict:
     included); and, to explain them, cad_as_cut_g, the flown parts as cut (`package.is_tooling` False; the BOM's
     rows, the ribs with their tabs), and model_rows_g, the sum of `mass_check_rows`' model column; and cad_all_up_g,
     the CAD's all-up mass: its flown parts, and the model's glue and ballast less the brace, pegs and bands, which the CAD
-    draws and the model counts in its glue.
+    draws and the model counts in its glue; and sealer_g, the dope on a bare D-box, in cad_flown_g but in no part.
     """
-    from feather.cad import package
+    from feather.cad import builtup, package
 
     rows = mass_check_rows(params, parts)
     flown = [p for p in parts if not package.is_tooling(p)]
@@ -1541,6 +1541,7 @@ def mass_totals(params: dict, parts: list) -> dict:
     return dict(cad_flown_g=cad, cad_all_up_g=cad + (model.get("glue", 0.0) + model.get("ballast", 0.0) - in_glue) * 1e3,
                 model_g=float(d.make_design(params).mass_props_TOGW.mass) * 1e3,
                 cad_as_cut_g=sum(p.mass() * bom.copies(p) for p in flown) * 1e3,
+                sealer_g=builtup.sealer_mass(params) * 1e3 if params["wing_construction"] in ("A", "A'") else 0.0,
                 model_rows_g=sum(float(r[2]) for r in rows if r[2]))
 
 
@@ -1554,8 +1555,8 @@ def mass_report(params: dict, parts: list) -> str:
     lines += [f"{r[0].ljust(w)}  {r[1]:>9}  {r[2]:>9}  {r[3]}" for r in rows]
     lines.append(f"{'total'.ljust(w)}  {t['cad_flown_g']:9.3f}  {t['model_g']:9.3f}")
     lines.append(f"CAD total: the flown parts as built. As cut (the BOM's rows, the ribs with their jig tabs) they weigh "
-                 f"{t['cad_as_cut_g']:.3f} g: {t['cad_as_cut_g'] - t['cad_flown_g']:.3f} g of tabs and of whatever "
-                 "the rows leave out.")
+                 f"{t['cad_as_cut_g']:.3f} g: {t['cad_as_cut_g'] - (t['cad_flown_g'] - t['sealer_g']):.3f} g of tabs and of whatever "
+                 f"the rows leave out; the D-box's sealer, {t['sealer_g']:.3f} g, is in the total and in no part.")
     lines.append(f"CAD all up: {t['cad_all_up_g']:.3f} g, the flown parts with the model's glue and ballast, less the brace, pegs "
                  f"and bands, which the model counts in its glue: {t['cad_all_up_g'] - t['model_g']:+.3f} g on the model's.")
     model = _model_masses(params)
@@ -1670,8 +1671,8 @@ def sheet_notes(params, perf, ctx):
                  *(["Laminating epoxy for the skins" + (" (vacuum-bagged on Mylar)" if kind not in RIBBED else "")] if skin or kind in FOAM else []),
                  *([f"Heat-activated adhesive under the film (its {hw.mylar_adhesive_areal_density * 1e3:.0f} g/m^2 is in the film's mass)"] if kind in RIBBED else [])]
     if kind in ("A", "A'"):
-        adhesives.append(f"One thin coat of clear nitrate dope on the bare D-box, {_lane('builtup').SEALER * 1e3:.0f} g/m^2 dry (judged): "
-                         f"{_lane('builtup').sealer_mass(params) * 1e3:.2f} g that the mass model does NOT have")
+        adhesives.append(f"One thin coat of clear nitrate dope on the bare D-box, {hw.dbox_sealer_areal_density * 1e3:.0f} g/m^2 dry (judged): "
+                         f"{_lane('builtup').sealer_mass(params) * 1e3:.2f} g, in the D-box's mass")
     judged = ["Every number marked judged in the code that this construction uses: module.name = value as in the source "
               "(the module's units; constructions' in m): its comment"]
     judged += [f"{k}: {v}" for k, v in JUDGED.items()]

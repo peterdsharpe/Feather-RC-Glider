@@ -119,9 +119,6 @@ BRACE_BOND_STRENGTH = 10e6
 BRACE_BOND_MARGIN = 1.5  # (judged)
 BRACE_GLUE = 0.05  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
 BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
-# The clear nitrate dope that keeps damp out of the bare D-box, on its outside, dry [kg/m^2]: one thin coat, thinned 1:1
-# (judged; not in the mass model). A water-based sealer would warp sheet this thin.
-SEALER = 4e-3
 FITTING_FACTOR = 1.15  # On a fitting's load, whose strength no test proves (CS 22.625)
 _CACHE, _BRACES = {}, {}
 
@@ -795,8 +792,8 @@ def proof_load(params) -> dict:
 
 
 def sealer_mass(params) -> float:
-    """Of the dope on the D-box's outside, both halves' [kg] (A, A'): `SEALER`; in no part, and not in the mass model."""
-    return sum(p.area() * (2 if p.mirrored_twin else 1) for p in parts(params) if p.group == "dbox") * 1e-6 * SEALER
+    """Of the dope on the D-box's outside, both halves' [kg] (A, A'): `hw.dbox_sealer_areal_density`; in no part, but in the mass model's D-box and in `mass_check`'s."""
+    return sum(p.area() * (2 if p.mirrored_twin else 1) for p in parts(params) if p.group == "dbox") * 1e-6 * hw.dbox_sealer_areal_density
 
 
 def film_pull(params) -> float:
@@ -1556,6 +1553,8 @@ def mass_check(params) -> list:
                 rows.append(("film", covered, model.get(key, 0.0)))
                 rows.append(("film margin", m_cad - covered, 0.0))
                 continue
+            if group == "dbox":
+                m_cad += sealer_mass(params)
             rows.append((group, m_cad, model.get(key, 0.0)))
     rows.append(("brace", cad.get("brace", 0.0), hw.wing_joint_mass[sv.construction]))
     return rows
