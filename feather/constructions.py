@@ -1092,6 +1092,8 @@ def wing_structure(params: dict) -> dict:
         y=eta * half_span,
         half_span=half_span,
         chord=chord,
+        twists=geo.wing_twists(params),
+        wing_sweep=params.get("wing_sweep", 0.0),
         EI=sec["EI"],
         GJ=sec["GJ"],
         parts={f"wing_{name}": part for name, part in sec["parts"].items()},

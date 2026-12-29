@@ -18,8 +18,9 @@ Requirements, from CS-22, the European rules for sailplanes, by analogy [CS22]:
 - Static stability up to V_D, with the tail boom's flex.
 
 Strip theory throughout: each station of the wing carries its own load, and twists about the spar,
-which is straight and unswept (`geometry.spar_x`), at the same fraction of every chord. The lift is spread along
-the span as Schrenk's approximation says, and the sections' pitching moment comes from NeuralFoil.
+which is straight (`geometry.spar_x`), at the same fraction of every chord; its sweep counts in the wing's divergence.
+The lift is spread along the span as Schrenk's approximation says, for the torque with what the twist moves of it
+(`torque`), and the sections' pitching moment comes from NeuralFoil.
 
     [CS22] EASA, CS-22, "Sailplanes and Powered Sailplanes", Amendment 3, 2021.
 """
@@ -46,6 +47,11 @@ def dive_speed(mass, wing_area, CD_min):
     """
     wing_loading = mass * hw.g / wing_area / 10
     return 18 / 3.6 * (wing_loading / CD_min) ** (1 / 3)
+
+
+def helmbold(aspect_ratio):
+    """The lift slope of a wing [1/rad] of this aspect ratio, by Helmbold's formula."""
+    return 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)
 
 
 ##### Integration along the span (on the wing's stations, in eta = y / half-span)
@@ -200,8 +206,8 @@ def wing(params: dict) -> dict:
     The covering's own stiffness is left out (no source gives tissue's or film's on a frame, and film
     on an open frame carries shear only in tension [hardware: MMM]).
 
-    Returns a dict: arrays 'eta', 'y' (along the surface) [m], 'chord' [m], 'EI', 'GJ' [N m^2] of the
-    whole section, 'spar_x_over_c' (a number), 'spar' (`spar_tube`), 'has_spar' (numbers: 1 where the spar runs, else 0), 'EI_shared'
+    Returns a dict: arrays 'eta', 'y' (along the surface) [m], 'chord' [m], 'twists' (built in) [deg], 'EI',
+    'GJ' [N m^2] of the whole section, 'wing_sweep' [deg], 'spar_x_over_c' (a number), 'spar' (`spar_tube`), 'has_spar' (numbers: 1 where the spar runs, else 0), 'EI_shared'
     [N m^2] (of the structure that shares the ultimate bending moment with the spar), 'E' and 'strength'
     (of that structure's material [Pa]), 'shares' (numbers: 1 where it shares), 'z_max' [m], 'depth' (at
     the spar) [m], 'cover' (the material needed between the spar and the surface) [m], and 'parts': for
@@ -266,6 +272,8 @@ def wing(params: dict) -> dict:
         y=eta * half_span,
         half_span=half_span,
         chord=chord,
+        twists=geo.wing_twists(params),
+        wing_sweep=params.get("wing_sweep", 0.0),
         spar_diameters=spar_diameters,
         EI=EI_own + spar["EI"],
         GJ=GJ_own + spar["GJ"],
@@ -323,28 +331,46 @@ def deflection(ws: dict, moment):
     return L * np.dot(from_root, slope)
 
 
-def torque(ws: dict, dynamic_pressure, Cm, lift, load_factor):
+# Terms of the lift that the twist moves, in `torque`: each is about q / q_D of the one before, with q_D the dynamic
+# pressure at which the twist would grow without end at a fixed lift. Round 14's three wings get there at 13.5 to 22.5
+# m/s, with V_D at 10: at most 0.55 there, and 0.55^9 = 0.5% is left out; 4% at the 0.69 = 1 / 1.2^2 of the margin on V_D.
+TWIST_TERMS = 8
+
+
+def torque(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope):
     """
     The torque about the spar [N m, nose-up positive] at the stations, of the sections' pitching moment about their
-    quarter chord (`Cm`), their lift there (`lift` [N], both halves, spread by `lift_per_length`), and the weight of
-    the structure at its centroid, times `load_factor`.
+    quarter chord (`Cm`), their lift there (`lift` [N], both halves), and the weight of the structure at its centroid,
+    times `load_factor`.
+
+    The lift is spread by `lift_per_length`, plus what the twist, built in (ws["twists"]) and elastic, moves along the
+    span at the same total, since the airplane trims to it: by strip theory, dynamic pressure x chord x `lift_slope`
+    [1/rad] times the twist less its mean over the wing's area. The elastic twist follows from the torque in turn:
+    `TWIST_TERMS` times over, in place of a linear solve, which an optimizer's iterate past q_D would break.
     """
-    from_tip, _ = _cumulative_matrices(ws["eta"])
+    from_tip, from_root = _cumulative_matrices(ws["eta"])
     L = ws["half_span"]
     c = ws["chord"]
+    arm = (ws["spar_x_over_c"] - 0.25) * c
     mass, x_cg = mass_per_length(ws)
-    torque_per_length = (
+    planform_torque = L * np.dot(from_tip, (
         dynamic_pressure * c**2 * Cm
-        + lift_per_length(ws, lift) * (ws["spar_x_over_c"] - 0.25) * c
+        + lift_per_length(ws, lift) * arm
         + load_factor * hw.g * mass * (x_cg - ws["spar_x_over_c"]) * c
-    )
-    return L * np.dot(from_tip, torque_per_length)
+    ))
+    total = planform_torque
+    for _ in range(TWIST_TERMS + 1):  # The first of the built-in twist and the planform's torque
+        local_twist = np.radians(ws["twists"]) + L * np.dot(from_root, total / ws["GJ"])
+        moved = local_twist - _trapezoid(local_twist * c, ws["eta"]) / _trapezoid(c, ws["eta"])
+        total = planform_torque + L * np.dot(from_tip, dynamic_pressure * c * lift_slope * moved * arm)
+    return total
 
 
-def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor):
+def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope):
     """The elastic twist [deg] of the stations, nose-up positive, under `torque`. The root is clamped."""
     _, from_root = _cumulative_matrices(ws["eta"])
-    return 180 / np.pi * ws["half_span"] * np.dot(from_root, torque(ws, dynamic_pressure, Cm, lift, load_factor) / ws["GJ"])
+    total = torque(ws, dynamic_pressure, Cm, lift, load_factor, lift_slope)
+    return 180 / np.pi * ws["half_span"] * np.dot(from_root, total / ws["GJ"])
 
 
 def ultimate_stresses(ws: dict, weight):
@@ -363,35 +389,48 @@ def ultimate_stresses(ws: dict, weight):
     )
 
 
+def _twist_of_twist(ws: dict, lift_slope, local_twist):
+    """
+    The elastic twist [rad, nose-up, in the flow's direction] at the stations, per Pa of dynamic pressure, under the
+    lift that a twist `local_twist` [rad] makes by strip theory, at the quarter chord, with the root clamped. The spar,
+    swept by ws["wing_sweep"], turns the wing by its torsion, and, bending up, turns a swept-back wing nose-down (and
+    one swept forward nose-up) by the sine of the sweep.
+    """
+    from_tip, from_root = _cumulative_matrices(ws["eta"])
+    L, sweep = ws["half_span"], ws["wing_sweep"]
+    load = lift_slope * ws["chord"] * local_twist
+    # About the spar: an arm shorter by cos(sweep), along a length longer by its inverse
+    torsion = L * np.dot(from_root, L * np.dot(from_tip, load * (ws["spar_x_over_c"] - 0.25) * ws["chord"]) / ws["GJ"])
+    # Its slope along the spar: the moment's arm and the length that it bends are both longer
+    slope = L * np.dot(from_root, L**2 * np.dot(from_tip, np.dot(from_tip, load)) / ws["EI"]) / np.cosd(sweep) ** 2
+    return np.cosd(sweep) * torsion - np.sind(sweep) * slope
+
+
+DIVERGENCE_ITERATIONS = 6
+
+
 def divergence_margin(ws: dict, lift_slope, dynamic_pressure):
     """
-    1 less the aerodynamic moment about the spar over the torsional stiffness at `dynamic_pressure` [Pa], in the
-    Rayleigh quotient of `divergence_dynamic_pressure`: >= 0 where the wing does not diverge, as it never does with
-    its spar ahead of the quarter chord (no case to tell apart, as dividing by the moment would need).
+    1 less the twist that a twist makes (`_twist_of_twist`) over itself at `dynamic_pressure` [Pa], in the mode that
+    grows the most: >= 0 where the wing does not diverge, and over 1 where the twist undoes itself, as with the spar
+    ahead of the quarter chord. `lift_slope` is the sections' lift slope in the wing [1/rad].
+
+    The mode comes from `DIVERGENCE_ITERATIONS` power iterations from sin(pi eta / 2), a uniform wing's; the next one's
+    twist, projected on it, gives the ratio. At divergence the next mode is less than half as strong, and the speed
+    within 0.2% of the eigenvalue's on round 14's wings. Well swept back on a soft spar, no real mode is left (the
+    twist would swing, not grow) and the ratio is no eigenvalue: it can then ask for more stiffness than needed.
     """
-    eta, c, L = ws["eta"], ws["chord"], ws["half_span"]
-    mode = np.sin(np.pi * eta / 2)
-    mode_slope = np.pi / (2 * L) * np.cos(np.pi * eta / 2)
-    arm = (ws["spar_x_over_c"] - 0.25) * c
-    stiffness = L * _trapezoid(ws["GJ"] * mode_slope**2, eta)
-    aerodynamic = L * _trapezoid(lift_slope * arm * c * mode**2, eta)
-    return 1 - dynamic_pressure * aerodynamic / stiffness
+    mode = np.sin(np.pi * ws["eta"] / 2)
+    for _ in range(DIVERGENCE_ITERATIONS):
+        mode = dynamic_pressure * _twist_of_twist(ws, lift_slope, mode)
+    grown = dynamic_pressure * _twist_of_twist(ws, lift_slope, mode)
+    return 1 - np.sum(mode * grown) / (np.sum(mode**2) + 1e-60)  # (With the spar at the quarter chord, the mode is 0)
 
 
 def divergence_dynamic_pressure(ws: dict, lift_slope):
-    """
-    The wing's divergence dynamic pressure [Pa] by strip theory: the Rayleigh quotient of the torsional
-    stiffness and the aerodynamic moment about the spar, with the twist shaped as sin(pi eta / 2) (exact
-    for a uniform wing: pi^2 GJ / (4 L^2 e c a) [Bisplinghoff, Ashley and Halfman, Sec. 8-1]). `lift_slope`
-    is the sections' lift slope in the wing [1/rad].
-    """
-    eta, c, L = ws["eta"], ws["chord"], ws["half_span"]
-    mode = np.sin(np.pi * eta / 2)
-    mode_slope = np.pi / (2 * L) * np.cos(np.pi * eta / 2)
-    arm = (ws["spar_x_over_c"] - 0.25) * c
-    stiffness = L * _trapezoid(ws["GJ"] * mode_slope**2, eta)
-    aerodynamic = L * _trapezoid(lift_slope * arm * c * mode**2, eta)
-    return stiffness / aerodynamic
+    """The wing's divergence dynamic pressure [Pa], at which `divergence_margin` is 0 (the ratio in it goes as the
+    dynamic pressure); negative where the wing never diverges."""
+    return 1 / (1 - divergence_margin(ws, lift_slope, 1.0))
 
 
 ##### The tail
@@ -504,8 +543,7 @@ def tail_panel_divergence_margin(params: dict, sheet_thickness, dynamic_pressure
     the straight hinge's: its x is negative, and it does not diverge.
     """
     panel = _vtail_free_panel(params)
-    aspect_ratio = geo.vtail_aspect_ratio(params)
-    a = 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)  # Helmbold, per radian
+    a = helmbold(geo.vtail_aspect_ratio(params))
     twist = _vtail_twist(params, sheet_thickness, panel, panel["area"], 0 * panel["area"])
     x = dynamic_pressure * a * np.sum(panel["area"] * twist) / np.sum(panel["area"])
     return (1 - x) / (1 + x**2) ** 0.5

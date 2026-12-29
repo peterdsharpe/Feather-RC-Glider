@@ -6,6 +6,7 @@ from pathlib import Path
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
+import casadi as cas
 import numpy as onp
 import pytest
 
@@ -461,3 +462,82 @@ def test_cap_ends_solve():
     assert 0.02 < second < 0.9 and abs(third) < 1e-4, (second, third)
     assert min(float(onp.min(sol(value))) for value in g.values()) == pytest.approx(0, abs=1e-5)
     assert len(cs.cap_ends_built(ended([second, third]))) == 2  # The third is not built
+
+
+##### The wing's torsion (feather.structure): divergence, and the lift that its twist moves
+
+
+def uniform_wing(n=14, **changes):
+    o = onp.ones(n)
+    return {**dict(eta=onp.sin(onp.linspace(0, onp.pi / 2, n)), half_span=0.8, chord=0.2 * o, GJ=0.1 * o, EI=3.0 * o,
+                   spar_x_over_c=0.35, wing_sweep=0.0, twists=0.0 * o, parts=dict(spar=(0.02 * o, 0.35 * o))), **changes}
+
+
+# Round 14's A_h1_b4_x, whose GJ falls to a fortieth of the root's at the tip
+ROUND_14 = uniform_wing(
+    eta=onp.array([0, 0.156, 0.25, 0.309, 0.454, 0.5, 0.588, 0.707, 0.75, 0.809, 0.891, 0.951, 0.988, 1]),
+    chord=onp.array([243, 227, 216, 206, 180, 172, 143, 105, 90.9, 87, 81.6, 77.7, 75.3, 74.5]) * 1e-3,
+    GJ=onp.array([231, 180, 154, 131, 85.3, 73.5, 41.9, 15.9, 10.3, 8.94, 7.25, 6.17, 5.57, 5.38]) * 1e-3,
+    EI=onp.array([4.43, 3.6, 3.16, 2.75, 1.89, 1.66, 0.992, 0.393, 0.253, 0.224, 0.186, 0.161, 0.147, 0.142]),
+    spar_x_over_c=0.32106,
+)
+
+
+def divergence_speed(ws, lift_slope):
+    return (2 * float(st.divergence_dynamic_pressure(ws, lift_slope)) / st.RHO) ** 0.5
+
+
+def test_divergence_of_a_uniform_wing():
+    """The exact dynamic pressure of an unswept one, pi^2 GJ / (4 L^2 e c a) [Bisplinghoff, Ashley and Halfman, Sec. 8-1]."""
+    ws, a = uniform_wing(), 5.0
+    exact = onp.pi**2 * 0.1 / (4 * 0.8**2 * (0.1 * 0.2) * 0.2 * a)
+    assert float(st.divergence_dynamic_pressure(ws, a)) == pytest.approx(exact, rel=0.01)
+    assert float(st.divergence_margin(ws, a, exact)) == pytest.approx(0, abs=0.01)
+    assert float(st.divergence_margin(ws, a, exact / 2)) == pytest.approx(0.5, abs=0.01)
+
+
+@pytest.mark.parametrize("sweep, speed", [(-10, 9.80), (0, 10.88), (5.271, 11.77), (10, 12.95)])
+def test_divergence_of_a_tapered_wing(sweep, speed):
+    """The coupled strip equations' speed on 201 stations or more, by their eigenvalues, the swept spar's bending with
+    them (.scratch/twist-2026-12-29/divergence.py). A twist shaped as sin(pi eta / 2) gave 12.2 m/s unswept."""
+    assert divergence_speed({**ROUND_14, "wing_sweep": sweep}, 5.158) == pytest.approx(speed, rel=0.02)
+
+
+def test_no_divergence_with_the_spar_ahead():
+    """With the spar at the quarter chord or ahead of it, unswept or swept back, the margin is 1 or more, finite with
+    its derivatives through the quarter chord; swept forward, the spar's bending alone diverges."""
+    opti = asb.Opti()
+    x, sweep = opti.variable(init_guess=0.25), opti.variable(init_guess=0.0)
+    margin = st.divergence_margin({**ROUND_14, "spar_x_over_c": x, "wing_sweep": sweep}, 5.158, 91.0)
+    slopes = opti.array(cas.jacobian(opti.casadi(margin), opti.casadi(opti.x)))
+    for x_spar in (0.15, 0.25, 0.3):
+        for degrees in (-20.0, 0.0, 10.0):
+            opti.set_initial(x, x_spar), opti.set_initial(sweep, degrees)
+            value, slope = (onp.asarray(opti.value(e, opti.initial()), dtype=float) for e in (margin, slopes))
+            assert onp.isfinite(value).all() and onp.isfinite(slope).all()
+            assert float(value) == pytest.approx(
+                float(st.divergence_margin({**ROUND_14, "spar_x_over_c": x_spar, "wing_sweep": degrees}, 5.158, 91.0)), rel=1e-9)
+            if x_spar <= 0.25 and degrees >= 0:
+                assert float(value) >= 1 - 1e-9
+    assert float(st.divergence_margin({**ROUND_14, "spar_x_over_c": 0.25, "wing_sweep": -20.0}, 5.158, 400.0)) < 0
+
+
+def test_twist_moves_the_lift():
+    """The torque and the twist are the coupled strip equations' (a linear solve), at V0 and at 0.55 of the dynamic
+    pressure where they grow without end; the moved lift adds up to nothing, so that a built-in twist alone, at no lift
+    and no moment, washes the wing out further; and the torque without it is the planform's."""
+    ws = {**ROUND_14, "twists": -4.0 * ROUND_14["eta"]}
+    eta, c, half, a, n = ws["eta"], ws["chord"], ws["half_span"], 5.158, len(ws["eta"])
+    from_tip, from_root = st._cumulative_matrices(eta)
+    weights = onp.diff(onp.concatenate([[0], (eta[1:] + eta[:-1]) / 2, [1]])) * c
+    to_mean = onp.eye(n) - onp.outer(onp.ones(n), weights / weights.sum())
+    per_twist = half * from_tip @ onp.diag((ws["spar_x_over_c"] - 0.25) * c**2 * a) @ to_mean  # Torque per Pa and rad
+    compliance = half * from_root @ onp.diag(1 / ws["GJ"])
+    free = 1 / onp.max(onp.linalg.eigvals(compliance @ per_twist).real)
+    for q in (3.4, 0.55 * free):
+        planform = onp.asarray(st.torque(ws, q, -0.08, 0.6, 1.0, 0.0), dtype=float)
+        exact = onp.linalg.solve(onp.eye(n) - q * compliance @ per_twist, compliance @ (planform + q * per_twist @ onp.radians(ws["twists"])))
+        torque = planform + q * per_twist @ (onp.radians(ws["twists"]) + exact)
+        assert onp.allclose(st.twist(ws, q, -0.08, 0.6, 1.0, a), onp.degrees(exact), atol=0.01 * onp.degrees(abs(exact).max()))
+        assert onp.allclose(st.torque(ws, q, -0.08, 0.6, 1.0, a), torque, atol=0.01 * abs(torque).max())
+    assert st.twist(ws, 3.4, 0.0, 0.0, 0.0, a)[-1] < -0.01
