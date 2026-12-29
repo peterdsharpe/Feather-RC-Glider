@@ -104,7 +104,7 @@ def _cl(airfoil, alpha, Re, model_size: str):
     """
     if not isinstance(airfoil, (list, tuple)) or all(a is airfoil[0] for a in airfoil):
         one = airfoil[0] if isinstance(airfoil, (list, tuple)) else airfoil
-        return one.get_aero_from_neuralfoil(alpha=alpha, Re=Re, model_size=model_size)["CL"]
+        return one.get_aero_from_neuralfoil(alpha_deg=alpha, Re=Re, model_size=model_size)["CL"]
     N, M = len(airfoil), _length(Re)
     alpha = alpha * onp.ones(M) if onp.ndim(alpha) == 0 and not np.is_casadi_type(alpha) else alpha
     groups = {}  # Entries of each distinct airfoil
@@ -112,7 +112,7 @@ def _cl(airfoil, alpha, Re, model_size: str):
         groups.setdefault(id(airfoil[m % N]), (airfoil[m % N], []))[1].append(m)
     parts, order = [], []
     for a, entries in groups.values():
-        parts.append(a.get_aero_from_neuralfoil(alpha=alpha[entries], Re=Re[entries], model_size=model_size)["CL"])
+        parts.append(a.get_aero_from_neuralfoil(alpha_deg=alpha[entries], Re=Re[entries], model_size=model_size)["CL"])
         order.extend(entries)
     where = onp.argsort(onp.array(order))  # Of each entry in the parts, in order
     return np.concatenate(parts)[where.tolist()]
@@ -149,7 +149,7 @@ def steady_turn(velocity, alpha, beta, bank_angle, flight_path_angle=0.0, g: flo
     The operating point of a steady turn, with its body rates, as `asb.Trim` sets them: the airplane
     rotates about the vertical at g tan(bank) / V. Angles [deg]; positive bank is a turn to the right.
     """
-    op_point = asb.OperatingPoint(velocity=velocity, alpha=alpha, beta=beta)
+    op_point = asb.OperatingPoint(velocity=velocity, alpha_deg=alpha, beta_deg=beta)
     turn_rate = g * np.tand(bank_angle) / velocity  # [rad/s]
     down = (
         -np.sind(flight_path_angle),
@@ -220,7 +220,7 @@ def lifting_line(
     The circulation of strip i is G_i = V_i c_i c_l,i / 2 (Kutta-Joukowski, with V_i the speed in the
     section's plane), and its angle of attack is its geometric one plus the normal velocity that all
     horseshoes induce there, over V_i. Since c_l is affine in the angle of attack, and so in the
-    freestream's, the solution is too: `cl` at `op_point.alpha` and `cl_per_alpha` per degree of it.
+    freestream's, the solution is too: `cl` at `op_point.alpha_deg` and `cl_per_alpha` per degree of it.
 
     `collocation` "quarter": Prandtl's, each strip's induced angle taken on the bound-vortex line and added to its lift
     law's angle of attack. On a swept or kinked quarter-chord line the neighbours' bound legs then induce flow there
@@ -252,7 +252,7 @@ def lifting_line(
     # its lift, as thin-airfoil theory has it (Pistolesi's theorem)
     flow = local_flow(op_point, s["centers"], half_span, t, dihedral, xc + c / 2, xyz_ref)
     alpha_up = op_point.copy()
-    alpha_up.alpha = op_point.alpha + 1
+    alpha_up.alpha_deg = op_point.alpha_deg + 1
     flow_up = local_flow(alpha_up, s["centers"], half_span, t, dihedral, xc + c / 2, xyz_ref)
 
     # Horseshoes: bound legs from left to right on the quarter-chord line, trailing legs aft along x.
@@ -392,7 +392,7 @@ def _secant_to_stall(airfoil, Re, sections: dict, alpha, model_size: str) -> dic
 def _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref, strips_per_panel, model_size,
            at_stall: bool, iterations: int, method: str = "linear") -> dict:
     """
-    The lifting line with NeuralFoil's sections, at `op_point.alpha` or, if `at_stall`, at the stall
+    The lifting line with NeuralFoil's sections, at `op_point.alpha_deg` or, if `at_stall`, at the stall
     onset. `method` "linear": the section lift laws are NeuralFoil's attached secants (`_linear_law`), one solve
     (Anderson's method, NACA R-572). "secant": they are secants (`_secant_to_stall`) through each section's angle
     of attack in the previous solution, `iterations` times, starting from the secants just below the maximum: closer
@@ -626,7 +626,7 @@ def stall_margins(
     at_07 = _interpolation_matrix(ll["eta"], onp.array([TN713_ETA]))[0]
     disturbance = TN713_MARGIN * ll["eta"] / TN713_ETA  # The c_l a roll disturbance of TN 713's size adds
     marginal = TN713_MARGIN * (ll["eta"] / TN713_ETA) ** 2  # The margin of a center-stalling wing like TN 713's
-    out = dict(alpha_stall=op_point.alpha + sol["delta"], eta_stall=eta_stall, right_stall=np.sum(weights[:n]),
+    out = dict(alpha_stall=op_point.alpha_deg + sol["delta"], eta_stall=eta_stall, right_stall=np.sum(weights[:n]),
                required_07=required, eta=ll["eta"], margin_07={}, criterion={}, margin_outboard={},
                criterion_outboard={}, criterion_damping={}, strips={})
     lift = 0.0

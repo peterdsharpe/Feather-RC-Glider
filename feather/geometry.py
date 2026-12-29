@@ -380,13 +380,13 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
             asb.WingXSec(
                 xyz_le=[xyz_le[j] + lift * normal[j] for j in range(3)],
                 chord=chords[i],
-                twist=total_twist,
+                twist_deg=total_twist,
                 airfoil=airfoils[i],
                 # Each strip, from this section to the next, flexes by the mean of its two stations'
                 control_surfaces=[]
                 if camber is None or i == len(stations) - 1
                 else [asb.ControlSurface(name=f"Aft flex {i}", symmetric=True, hinge_point=f,
-                                         deflection=(camber[i] + camber[i + 1]) / 2)],
+                                         deflection_deg=(camber[i] + camber[i + 1]) / 2)],
             )
         )
     return asb.Wing(name="Wing", symmetric=True, xsecs=xsecs)
@@ -561,7 +561,7 @@ def make_vtail(params: dict) -> asb.Wing:
                 # flat sheet
                 xyz_le=vtail_point(params, s[k], -h * c[k]),
                 chord=c[k],
-                twist=params["vtail_incidence"],
+                twist_deg=params["vtail_incidence"],
                 airfoil=vtail_airfoil,
                 control_surfaces=[
                     asb.ControlSurface(name="Elevator", symmetric=True, hinge_point=h),

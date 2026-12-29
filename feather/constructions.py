@@ -446,7 +446,7 @@ def _nose_radius(airfoil, x_spar):
     list of airfoils, at each station."""
     if isinstance(airfoil, (list, tuple)):
         return geo.per_station(lambda a: dict(r=_nose_radius(a, x_spar)), airfoil)["r"]
-    xs = onp.array([0.0, x_spar / 2, x_spar])
+    xs = np.array([0.0, x_spar / 2, x_spar])
     zu = airfoil.upper_coordinates(xs)[:, 1]
     sag = zu[1] - (zu[0] + zu[2]) / 2
     return x_spar**2 / (8 * _softplus(sag, 1e-4) + 1e-6)
@@ -657,16 +657,16 @@ def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SP
     zl = airfoil.lower_coordinates(x)[:, 1]
     f = membrane_kept_fraction(variables["rib_spacing"], chord, x_spar)
     aft = (x > x_spar) * 1.0
-    zs = airfoil.upper_coordinates(onp.array([x_spar, 1.0]))[:, 1]
+    zs = airfoil.upper_coordinates(np.array([x_spar, 1.0]))[:, 1]
     line_u = zs[0] + (zs[1] - zs[0]) * (x - x_spar) / (1 - x_spar)
     zu_air = zu + aft * (1 - f) * (line_u - zu)
     if settings.bottom_covered:
-        zls = airfoil.lower_coordinates(onp.array([x_spar, 1.0]))[:, 1]
+        zls = airfoil.lower_coordinates(np.array([x_spar, 1.0]))[:, 1]
         line_l = zls[0] + (zls[1] - zls[0]) * (x - x_spar) / (1 - x_spar)
         zl_air = zl + aft * (1 - f) * (line_l - zl)
     else:
         film = zu_air - settings.mylar / chord
-        step = zs[0] - airfoil.lower_coordinates(onp.array([x_spar]))[0, 1]
+        step = zs[0] - airfoil.lower_coordinates(np.array([x_spar]))[0, 1]
         reattach = 7 * step
         blend = _sigmoid(8 * ((x - x_spar) / reattach - 0.5))
         zl_air = zl + blend * (film - zl)

@@ -207,7 +207,7 @@ def section_aero(design: "Design", velocity, alpha, load_factor, model_size="med
     mac = design.wing.mean_aerodynamic_chord()
     airfoil = mean_chord_airfoil(design.params, mac)
     aero = airfoil.get_aero_from_neuralfoil(
-        alpha=alpha - 180 / np.pi * CL / (np.pi * aspect_ratio),
+        alpha_deg=alpha - 180 / np.pi * CL / (np.pi * aspect_ratio),
         Re=asb.OperatingPoint(velocity=velocity).reynolds(mac),
         model_size=model_size,
     )
@@ -718,7 +718,7 @@ def _problem(
             airplane=shaped,
             op_point=asb.OperatingPoint(velocity=velocity),
             mass_props=mass_props,
-            flight_path_angle=gamma,
+            flight_path_angle_deg=gamma,
             analysis=analysis,
             opti=opti,
             **kwargs,
@@ -728,10 +728,10 @@ def _problem(
             design, trim, twist, camber, settings.model_size, settings.lifting_line_induced_drag,
             settings.lifting_line_strips,
         )
-        trim.couple_drag = couple_drag(trim) if "bank_angle" in kwargs else 0.0  # Only the turn rotates
+        trim.couple_drag = couple_drag(trim) if "bank_angle_deg" in kwargs else 0.0  # Only the turn rotates
         opti.subject_to(
             [
-                trim.op_point.alpha == alpha,
+                trim.op_point.alpha_deg == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
                 trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity) - trim.induced_correction
                 - trim.couple_drag,
@@ -805,7 +805,7 @@ def _problem(
         load_factor=load_factor,
         init_twist=g.get("turn_twist"),
         controls=["Elevator", "Rudder"],
-        bank_angle=settings.turn_bank_angle,
+        bank_angle_deg=settings.turn_bank_angle,
     )
     turn_sink_rate = -turn_speed * np.sind(turn_gamma)
     objective = (1 - settings.objective_turn_weight) * objective_sink_rate + settings.objective_turn_weight * turn_sink_rate
@@ -823,27 +823,27 @@ def _problem(
             settings.lifting_line_strips
         )[0],
     )
-    opti.subject_to(climb.op_point.alpha == climb_alpha)
+    opti.subject_to(climb.op_point.alpha_deg == climb_alpha)
     battery = hw.battery(p)
     usable_charge = battery["capacity"] * hw.battery_usable_fraction
     climb_drain = power["battery_current"] + hw.avionics_current  # Of the battery, in the climb [A]
 
     for expression, key in [
-        (design_point.op_point.alpha, "alpha"),
-        (design_point.deflections["Elevator"], "elevator"),
-        (turn.op_point.alpha, "turn_alpha"),
-        (turn.op_point.beta, "turn_sideslip"),
-        (turn.deflections["Elevator"], "turn_elevator"),
-        (turn.deflections["Rudder"], "turn_rudder"),
-        (climb.op_point.alpha, "climb_alpha"),
-        (climb.deflections["Elevator"], "climb_elevator"),
+        (design_point.op_point.alpha_deg, "alpha"),
+        (design_point.deflections_deg["Elevator"], "elevator"),
+        (turn.op_point.alpha_deg, "turn_alpha"),
+        (turn.op_point.beta_deg, "turn_sideslip"),
+        (turn.deflections_deg["Elevator"], "turn_elevator"),
+        (turn.deflections_deg["Rudder"], "turn_rudder"),
+        (climb.op_point.alpha_deg, "climb_alpha"),
+        (climb.deflections_deg["Elevator"], "climb_elevator"),
     ]:
         if key in g:
             opti.set_initial(expression, np.array(g[key]))
     for i, trim in enumerate(envelope):
         for expression, key in [
-            (trim.op_point.alpha, "envelope_alphas"),
-            (trim.deflections["Elevator"], "envelope_elevators"),
+            (trim.op_point.alpha_deg, "envelope_alphas"),
+            (trim.deflections_deg["Elevator"], "envelope_elevators"),
         ]:
             if key in g:
                 opti.set_initial(expression, np.ravel(g[key])[i])
@@ -856,7 +856,7 @@ def _problem(
     secant = []
     for sign in (-1, 1):
         op_point = copy.copy(design_point.op_point)
-        op_point.alpha = design_point.op_point.alpha + sign * settings.stability_alpha_step
+        op_point.alpha_deg = design_point.op_point.alpha_deg + sign * settings.stability_alpha_step
         secant.append(analysis(airplane=design_point.airplane, op_point=op_point).run())
     # Moments are about the CG (asb.Trim puts xyz_ref there) and c_ref is the MAC:
     static_margin = -(secant[1]["Cm"] - secant[0]["Cm"]) / (secant[1]["CL"] - secant[0]["CL"])
@@ -922,7 +922,7 @@ def _problem(
     # along the wing's lift slope, less the downwash
     CL_aeroelastic = weight / (aeroelastic_q * wing_area)
     flow_angle_aeroelastic = (
-        design_point.op_point.alpha
+        design_point.op_point.alpha_deg
         - 180 / np.pi * (design_point.aero["CL"] - CL_aeroelastic) / wing_lift_slope
         - 180 / np.pi * 2 * CL_aeroelastic / (np.pi * wing_aspect_ratio)
     )
@@ -936,10 +936,10 @@ def _problem(
     # analysis.structures.tail_boom), times the boom's compliance
     tail_alone = asb.Airplane(
         wings=[design.vtail], xyz_ref=[root_chord, 0, geo.boom_z], s_ref=1, c_ref=1, b_ref=1
-    ).with_control_deflections({"Rudder": settings.boom_twist_rudder})
+    ).with_control_deflections(deflections_deg={"Rudder": settings.boom_twist_rudder})
     rudder_moment = analysis(
         airplane=tail_alone,
-        op_point=asb.OperatingPoint(velocity=speed * ratios[-1], alpha=envelope[-1].op_point.alpha),
+        op_point=asb.OperatingPoint(velocity=speed * ratios[-1], alpha_deg=envelope[-1].op_point.alpha_deg),
     ).run()["M_g"][0]
     boom_twist = np.degrees(structure.boom_torsional_compliance(p) * np.abs(rudder_moment))
 
@@ -958,11 +958,11 @@ def _problem(
             x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=mass_props.xyz_cg, model_size=settings.model_size,
         )
         stall_straight = handling.stall_margins(
-            asb.OperatingPoint(velocity=speed * ratios[slow], alpha=envelope[slow].op_point.alpha),
+            asb.OperatingPoint(velocity=speed * ratios[slow], alpha_deg=envelope[slow].op_point.alpha_deg),
             twist=built_in_twist + envelope_twists[slow], **wing_args,
         )
         stall_turn = handling.stall_margins(
-            handling.steady_turn(turn_speed, turn.op_point.alpha, turn.op_point.beta, settings.turn_bank_angle, turn_gamma),
+            handling.steady_turn(turn_speed, turn.op_point.alpha_deg, turn.op_point.beta_deg, settings.turn_bank_angle, turn_gamma),
             twist=built_in_twist + turn_twist, **wing_args,
         )
         stall_turn_criterion = np.softmin(*stall_turn["criterion_damping"].values(), softness=0.005)
@@ -981,14 +981,14 @@ def _problem(
         # at the mean chord), and the dive speed's dynamic pressure on the aft load of the envelope's fastest speed
         # (where the lift is low, the camber's aft load stays)
         x_spar = p["spar_x_over_c"]
-        stall_alpha = stall_straight["alpha_stall"] if settings.stall_requirements else envelope[slow].op_point.alpha + 3
+        stall_alpha = stall_straight["alpha_stall"] if settings.stall_requirements else envelope[slow].op_point.alpha_deg + 3
         mac_air = mean_chord_airfoil(p, mac)
         stall_aero = mac_air.get_aero_from_neuralfoil(
-            alpha=stall_alpha, Re=asb.OperatingPoint(velocity=speed * ratios[slow]).reynolds(mac), model_size=settings.model_size
+            alpha_deg=stall_alpha, Re=asb.OperatingPoint(velocity=speed * ratios[slow]).reynolds(mac), model_size=settings.model_size
         )
         aft_share_stall = aft_moment_coefficient(stall_aero, x_spar) / stall_aero["CL"]  # [m of moment per m of chord]
         aft_stall = structure.N_LIMIT * structure.lift_per_length(wing_structure, weight) * chords * aft_share_stall
-        _, fast_aero = section_aero(design, speed * ratios[-1], envelope[-1].op_point.alpha, 1.0, settings.model_size)
+        _, fast_aero = section_aero(design, speed * ratios[-1], envelope[-1].op_point.alpha_deg, 1.0, settings.model_size)
         aft_dive = 0.5 * structure.RHO * dive_speed**2 * chords**2 * aft_moment_coefficient(fast_aero, x_spar)
         aft_ultimate = structure.FACTOR_OF_SAFETY * np.softmax(aft_stall, aft_dive, softness=2e-3)
         construction_constraints = constructions.constraints(
@@ -1022,8 +1022,8 @@ def _problem(
         design_confidence=design_point.aero["wing_aero_components"][0].analysis_confidence >= settings.design_confidence_min
     )
     if free:
-        elevators = [trim.deflections["Elevator"] for trim in envelope]
-        elevators.append(design_point.deflections["Elevator"])
+        elevators = [trim.deflections_deg["Elevator"] for trim in envelope]
+        elevators.append(design_point.deflections_deg["Elevator"])
         by_speed = [elevators[i] for i in np.argsort(list(ratios) + [1.0])]  # Slowest first
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
@@ -1039,7 +1039,7 @@ def _problem(
             short_period=modes["short_period"]["damping_ratio"] >= settings.short_period_damping_min,
             roll_control=roll_control >= settings.roll_control_min,
             horizontal_tail_volume=horizontal_tail_volume >= settings.horizontal_tail_volume_min,
-            turn_sideslip=np.abs(turn.op_point.beta) <= settings.turn_sideslip_max,
+            turn_sideslip=np.abs(turn.op_point.beta_deg) <= settings.turn_sideslip_max,
             climb_rate=climb_rate >= settings.climb_rate_min,
             climb_current=power["battery_current"] <= hw.esc_current_max,
             battery_current=climb_drain <= battery["current_max"],
@@ -1048,13 +1048,13 @@ def _problem(
             LD=np.array([lift_to_drag(trim) for trim in trims]) >= settings.LD_min,
             confidence=np.array([trim.aero["analysis_confidence"] for trim in trims]) >= settings.confidence_min,
             # The glides, and the climb on the motor (the thrust line's moment and the slipstream trim it too)
-            trim_deflection=np.abs(np.array([t.deflections["Elevator"] for t in [design_point, *envelope, climb]]))
+            trim_deflection=np.abs(np.array([t.deflections_deg["Elevator"] for t in [design_point, *envelope, climb]]))
             <= settings.trim_deflection_max,
             # More up-elevator (negative) the slower it flies: stable, with the stick fixed, between the speeds
             trim_monotonic=np.array([faster - slower for slower, faster in zip(by_speed[:-1], by_speed[1:])]) >= 0,
             turn_deflection=np.array(
                 [
-                    np.abs(turn.deflections["Elevator"] + sign * turn.deflections["Rudder"])
+                    np.abs(turn.deflections_deg["Elevator"] + sign * turn.deflections_deg["Rudder"])
                     for sign in [1, -1]
                 ]
             )
@@ -1146,8 +1146,8 @@ def _problem(
         gamma=gamma,
         CL=design_point.aero["CL"],
         LD=lift_to_drag(design_point),
-        alpha=design_point.op_point.alpha,
-        elevator=design_point.deflections["Elevator"],
+        alpha=design_point.op_point.alpha_deg,
+        elevator=design_point.deflections_deg["Elevator"],
         reynolds=design_point.op_point.reynolds(mac),
         envelope_speeds=speed * ratios,
         envelope_LD=np.array([lift_to_drag(trim) for trim in envelope]),
@@ -1155,8 +1155,8 @@ def _problem(
             [-speed * ratio * np.sind(gamma_i) for ratio, gamma_i in zip(ratios, envelope_gammas)]
         ),
         envelope_gammas=np.array(envelope_gammas),
-        envelope_alphas=np.array([trim.op_point.alpha for trim in envelope]),
-        envelope_elevators=np.array([trim.deflections["Elevator"] for trim in envelope]),
+        envelope_alphas=np.array([trim.op_point.alpha_deg for trim in envelope]),
+        envelope_elevators=np.array([trim.deflections_deg["Elevator"] for trim in envelope]),
         envelope_confidence=np.array([trim.aero["analysis_confidence"] for trim in envelope]),
         objective_sink_rate=objective_sink_rate,
         objective=objective,
@@ -1165,22 +1165,22 @@ def _problem(
         polar_speeds=speed * np.array(extra_ratios) if extra_ratios else np.zeros(0),
         polar_sink_rates=np.array([-speed * r * np.sind(gm) for r, gm in zip(extra_ratios, polar_gammas)]) if extra_ratios else np.zeros(0),
         polar_gammas=np.array(polar_gammas) if extra_ratios else np.zeros(0),
-        polar_alphas=np.array([t.op_point.alpha for t in polar]) if extra_ratios else np.zeros(0),
-        polar_elevators=np.array([t.deflections["Elevator"] for t in polar]) if extra_ratios else np.zeros(0),
+        polar_alphas=np.array([t.op_point.alpha_deg for t in polar]) if extra_ratios else np.zeros(0),
+        polar_elevators=np.array([t.deflections_deg["Elevator"] for t in polar]) if extra_ratios else np.zeros(0),
         polar_twists=np.concatenate(polar_twists) if extra_ratios else np.zeros(0),
         turn_sink_rate=turn_sink_rate,
         turn_radius=turn_speed**2 / (hw.g * np.tand(settings.turn_bank_angle)),
         turn_LD=lift_to_drag(turn),
         turn_couple_drag=turn.couple_drag,  # [N] (`couple_drag`)
-        turn_elevator=turn.deflections["Elevator"],
-        turn_rudder=turn.deflections["Rudder"],
-        turn_sideslip=turn.op_point.beta,
+        turn_elevator=turn.deflections_deg["Elevator"],
+        turn_rudder=turn.deflections_deg["Rudder"],
+        turn_sideslip=turn.op_point.beta_deg,
         turn_gamma=turn_gamma,
-        turn_alpha=turn.op_point.alpha,
+        turn_alpha=turn.op_point.alpha_deg,
         climb_rate=climb_rate,
         climb_speed=climb_speed,
-        climb_alpha=climb.op_point.alpha,
-        climb_elevator=climb.deflections["Elevator"],
+        climb_alpha=climb.op_point.alpha_deg,
+        climb_elevator=climb.deflections_deg["Elevator"],
         climb_current=power["battery_current"],
         battery_capacity=battery["capacity"],
         battery_mass=battery["mass"],

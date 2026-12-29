@@ -4,7 +4,7 @@ version = "0.2.0"
 description = "Design and optimization of Feather, a small RC motor-glider for the lowest still-air sink rate"
 requires-python = ">=3.11"
 dependencies = [
-    "aerosandbox==4.5.0",
+    "aerosandbox @ git+https://github.com/peterdsharpe/AeroSandbox@7f3e260b",  # 5.0, unreleased (branch v5)
     "openpyxl>=3.1",
 ]
 
