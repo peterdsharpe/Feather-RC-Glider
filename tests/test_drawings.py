@@ -439,7 +439,7 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     assert all(rows[p.name].split(" x ")[1] in spar for p in parts if p.group == "web" and p.name in rows and isinstance(p, FlatPart))  # Heights as cut
     joint = next(s for s in flat if "Detail: root joint" in s)
     assert f"the web starts here, y {y0:.1f}" in joint and f"the web starts at y {y0:.1f}" in " ".join(spar.split())
-    pod_sheet, shell = next(s for s in flat if "Pod at 1:1" in s), max(p.shape.val().BoundingBox().xlen for p in parts if p.name.startswith("pod_shell"))
+    pod_sheet, shell = next(s for s in flat if "Pod at 1:1" in s), max(bom.extent(p.shape.val())[0] for p in parts if p.name.startswith("pod_shell"))
     assert f"shell {shell:.1f}" in pod_sheet
     assert all("Feather A: built-up wing, open bottom" in s for s in flat)  # Its plain name, in every title block
     for word in ("Detail: wing mount", "Detail: root joint", "Detail: pod across", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
