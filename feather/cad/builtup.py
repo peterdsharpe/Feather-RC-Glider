@@ -891,8 +891,13 @@ def _te_parts(params) -> list:
         along = (d[i - 1] + d[i]) / np.linalg.norm(d[i - 1] + d[i])
         up = ups[i] - np.dot(ups[i], along) * along
         up /= np.linalg.norm(up)
-        middle = path[i] - up * te["height"] * MM
-        out.append(StockPart(name=f"te_splice_{i:02d}", group="brace", path=middle + np.outer([-s["arm"], s["arm"]], along), up=np.array([up, up]), **common,
+        run = [path[i] - up * te["height"] * MM]
+        for k, sign in ((i - 1, -1), (i, 1)):  # Straight in plan, its ends pressed flat against each strip
+            face = ups[i] - np.dot(ups[i], d[k]) * d[k]
+            face /= np.linalg.norm(face)
+            end = run[0] + sign * s["arm"] * along
+            run.append(end - up * (np.dot(end - path[i], face) + te["height"] * MM) / np.dot(up, face))
+        out.append(StockPart(name=f"te_splice_{i:02d}", group="brace", path=np.array([run[1], run[0], run[2]]), up=np.array([up, up, up]), **common,
                              label=f"splice under the trailing-edge strip's joint at rib {i:02d}: a straight {2 * s['arm']:.0f} mm of the same strip"))
     return out
 

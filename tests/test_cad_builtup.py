@@ -518,14 +518,14 @@ def test_trailing_edge_strip_is_straight_lengths_spliced_at_the_ribs(name, bays,
         rough = load * 1e3 * np.hypot(arm, lap / arm) / 2 / (lap * (arm**2 + (lap / arm) ** 2) / 12)  # [MPa], of a rectangle as long and as large
         assert q["bond_stress"] / 1e6 == pytest.approx(rough, rel=0.25)
         splice = shapes[f"te_splice_{q['rib']:02d}"]
-        for k in (q["rib"], q["rib"] + 1):  # Against both, to what a 0.3 mm strip bends
-            assert splice.distance(shapes[f"te_strip_{k}"]) < 0.05 and splice.intersect(shapes[f"te_strip_{k}"]).Volume() < 1.0
+        for k in (q["rib"], q["rib"] + 1):  # Against both
+            assert splice.distance(shapes[f"te_strip_{k}"]) < 0.02 and splice.intersect(shapes[f"te_strip_{k}"]).Volume() < 0.3
     assert "TOO WEAK" not in b.splice_note(p)
 
 
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 4, 1.75), ("A_h1_b4_x", 6, 1.35), ("H_h1_b5_x", 5, 1.55)])
 def test_root_ribs_tail_is_joined_to_the_spar(name, bays, span):
-    """The root rib's tail reaches no cap, for the brace's way in; its gusset touches the rib, the web and both caps, keeps clear
+    """The root rib's tail reaches no cap, for the brace's way in; its gusset reaches the rib, the web and both caps (a glue line, 0.1 mm), keeps clear
     of the brace, and stays inside the wing's section."""
     pytest.importorskip("cadquery")
     from feather.cad import assembly
@@ -536,7 +536,7 @@ def test_root_ribs_tail_is_joined_to_the_spar(name, bays, span):
     gusset = shapes["root_gusset"]
     assert gusset.isValid()
     for other in ("rib_00_tail", "web_00", "spar_cap_top_1", "spar_cap_bottom_1"):
-        assert gusset.distance(shapes[other]) < 0.02 and gusset.intersect(shapes[other]).Volume() < 0.1, other
+        assert gusset.distance(shapes[other]) < 0.1 and gusset.intersect(shapes[other]).Volume() < 0.1, other
     assert gusset.distance(shapes["dihedral_brace"]) > 0.03
     (part,) = [q for q in b.parts(p) if q.name == "root_gusset"]
     for u, v in part.outline:

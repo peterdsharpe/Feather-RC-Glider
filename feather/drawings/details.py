@@ -363,7 +363,7 @@ def sheet_edge_strips(params, perf, ctx):
             page.polygon([J(*corners[0]), J(*corners[1]), J(*(corners[1] + 17 * d)), J(*(corners[0] + 17 * d))], fill="#a8a8a8", lw=dr.THIN * 1.5, zorder=3)
         t_rib, x_end = jig.rib_sheet(params), builtup.station(params, ribs[i]).to_half(np.array([builtup.station(params, ribs[i]).x_te, 0.0]))[0]
         page.polygon([J(x_end - 6, ribs[i] - t_rib / 2), J(x_end - 6, ribs[i] + t_rib / 2), J(x_end, ribs[i] + t_rib / 2), J(x_end, ribs[i] - t_rib / 2)], fill=FILL["balsa"], lw=dr.THIN, zorder=2)
-        a, b = splice.path[:, :2]
+        a, b = splice.path[[0, -1], :2]
         along = (b - a) / np.linalg.norm(b - a)
         across = np.array([along[1], -along[0]]) * w / 2
         page.polygon([J(*(a - across)), J(*(b - across)), J(*(b + across)), J(*(a + across))], fill="#555555", lw=dr.OUTLINE, zorder=5)
@@ -382,7 +382,7 @@ def sheet_edge_strips(params, perf, ctx):
                 page.polygon(S(poly), fill=dr.COLORS[group], lw=dr.THIN, zorder=4 if group != "rib" else 3)
                 page.ax.patches[-1].set_clip_path(window)
         m, e, u = st.te_strip()
-        middle = splice.path.mean(axis=0)[[0, 2]]
+        middle = splice.path[1][[0, 2]]
         e, u = st.normal_to_3d(e)[[0, 2]], st.normal_to_3d(u)[[0, 2]]
         h = splice.section[1]
         page.polygon([S(middle + e * p * w / 2 + u * q * h / 2) for p, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))], fill="#b03030", lw=dr.THIN, zorder=6)
