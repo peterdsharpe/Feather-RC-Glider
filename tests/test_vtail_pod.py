@@ -49,8 +49,8 @@ def test_hinge_is_straight_and_unswept(name):
     vtail = geo.make_vtail(p)
     points = []
     for i, xsec in enumerate(vtail.xsecs):
-        le = onp.asarray(vtail._compute_xyz_le_of_WingXSec(i), dtype=float)
-        te = onp.asarray(vtail._compute_xyz_te_of_WingXSec(i), dtype=float)
+        le = onp.asarray(vtail._compute_xyz_of_WingXSec(i, 0, 0), dtype=float)
+        te = onp.asarray(vtail._compute_xyz_of_WingXSec(i, 1, 0), dtype=float)
         points.append(le + p["vtail_hinge_fraction"] * (te - le))
         if xsec.control_surfaces:
             assert xsec.control_surfaces[0].hinge_point == p["vtail_hinge_fraction"]
@@ -155,6 +155,6 @@ def test_problem_builds_and_iterates():
         max_iter=1, behavior_on_failure="return_last", verbose=False,
         options={"ipopt.hessian_approximation": "limited-memory"},
     )
-    assert opti.stats()["iter_count"] == 1
+    assert sol.stats()["iter_count"] == 1
     assert onp.isfinite(float(sol(outputs["sink_rate"])))
     assert float(sol(outputs["pod_length"])) > 0.05

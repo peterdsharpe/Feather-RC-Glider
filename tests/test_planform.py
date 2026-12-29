@@ -141,13 +141,13 @@ def test_washout_through_make_wing():
     params["wing_twists"] = list(onp.linspace(0, -3, n))
     elastic = onp.linspace(0, 0.5, n)
     wing = geo.make_wing(params, twist=elastic)
-    assert onp.allclose([float(x.twist) for x in wing.xsecs], onp.linspace(0, -3, n) + elastic)
+    assert onp.allclose([float(x.twist_deg) for x in wing.xsecs], onp.linspace(0, -3, n) + elastic)
     # Washed out, the tip's trailing edge stands up, by (1 - f) c sin(3 deg) above the spar
     f, c_tip = params["spar_x_over_c"], params["wing_chords"][-1]
     rise = section_points(geo.make_wing(params), 1.0)[-1] - section_points(geo.make_wing(params), f)[-1]
     assert rise[2] == pytest.approx((1 - f) * c_tip * np.sind(3) * np.cosd(params["wing_dihedral"]), rel=1e-3)
     # It unloads the tips: less lift at the same angle of attack, and the airplane flies
-    op_point = asb.OperatingPoint(velocity=3.0, alpha=4.0)
+    op_point = asb.OperatingPoint(velocity=3.0, alpha_deg=4.0)
     lift = [
         float(asb.AeroBuildup(asb.Airplane(wings=[geo.make_wing(p)]), op_point, model_size="small").run()["CL"])
         for p in (DESIGN_2026, params)
@@ -216,7 +216,7 @@ def test_optimization_builds_and_iterates():
         verbose=False,
         options={"ipopt.hessian_approximation": "limited-memory"},
     )
-    stats = opti.stats()
+    stats = sol.stats()
     assert stats["iter_count"] == 1 and stats["return_status"] == "Maximum_Iterations_Exceeded"
     chords = onp.asarray(sol(design.params["wing_chords"]), dtype=float)
     assert onp.all(onp.isfinite(chords)) and onp.all(chords > 0)
