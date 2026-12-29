@@ -363,6 +363,10 @@ def main(path: str = "designs/design_2026.json"):
     ae = wing_aeroelasticity(dsn, conditions["min_sink"])
     required = structure.AEROELASTIC_MARGIN * perf["dive_speed"]
     structure_name = ult["structure"]
+    q_dive = 0.5 * structure.RHO * perf["dive_speed"] ** 2
+    sheet = max(float(np.max(v)) for v in structure.vtail_sheet_loads(params, q_dive).values())
+    tail_divergence = structure.tail_panel_divergence_margin(
+        params, params["vtail_sheet_thickness"], structure.AEROELASTIC_MARGIN**2 * q_dive)
 
     r = [f"Design {path}: {1e3 * perf['mass']:.1f} g, min sink at {perf['speed']:.2f} m/s, CL {perf['CL']:.3f}"]
     r += [
@@ -397,6 +401,8 @@ def main(path: str = "designs/design_2026.json"):
         f"  divergence vs 1.2 V_D                   {ae['divergence_speed'] / required - 1:+.2f}",
         f"  flutter vs 1.2 V_D                      {ae['flutter_speed'] / required - 1:+.2f}",
         f"  tail control reversal vs 1.2 V_D        {perf['tail_reversal_speed'] / required - 1:+.2f}",
+        f"  tail panel's sheet, stalled at V_D      {1 / sheet - 1:+.2f}",
+        f"  tail panel's divergence at 1.2 V_D      {float(tail_divergence):+.2f} (structure.tail_panel_divergence_margin)",
     ]
     text = "\n".join(r)
     (OUTPUT_DIR / "structures.txt").write_text(text + "\n")

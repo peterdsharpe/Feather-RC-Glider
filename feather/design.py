@@ -60,7 +60,7 @@ def kulfan_parameters(airfoil_name: str) -> dict:
 
 # The 2023 design's tail adapter, sized as `structure.vtail_adapter_margins` asks at its dive speed (designs/
 # design_2023.json)
-VTAIL_ADAPTER_2023 = dict(vtail_adapter_wall=0.4e-3, vtail_tab_depth=5.06e-3)
+VTAIL_ADAPTER_2023 = dict(vtail_adapter_wall=0.4e-3, vtail_tab_depth=5.1e-3)
 
 ### The 2023 design: the solution of the 2023 optimization, exported to XFLR5 then, and moved
 # to this datum (the root leading edge of the wing). Its planform, as it was defined then and built: a straight
@@ -924,6 +924,8 @@ def _problem(
     dive_speed = structure.dive_speed(mass_props.mass, wing_area, CD_min)
     aeroelastic_q = 0.5 * structure.RHO * (structure.AEROELASTIC_MARGIN * dive_speed) ** 2
     tail_reversal_q = structure.tail_panel_reversal_dynamic_pressure(p, p["vtail_sheet_thickness"])
+    tail_divergence_margin = structure.tail_panel_divergence_margin(p, p["vtail_sheet_thickness"], aeroelastic_q)
+    vtail_sheet_loads = np.concatenate(list(structure.vtail_sheet_loads(p, 0.5 * structure.RHO * dive_speed**2).values()))
 
     def helmbold(aspect_ratio):  # Lift slope of a wing [1/rad]
         return 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)
@@ -1137,6 +1139,7 @@ def _problem(
             )
         if settings.variant == "clean_sheet":  # A balsa tail (the 2023 one is printed)
             requirements["tail_reversal"] = tail_reversal_q / aeroelastic_q >= 1
+            requirements["tail_divergence"] = tail_divergence_margin >= 0
             vtail_aspect_ratio = geo.vtail_aspect_ratio(p) / geo.vtail_aspect_ratio_2023
             requirements["vtail_aspect_ratio_min"] = vtail_aspect_ratio >= settings.vtail_aspect_ratio_bounds[0]
             requirements["vtail_aspect_ratio_max"] = vtail_aspect_ratio <= settings.vtail_aspect_ratio_bounds[1]
@@ -1144,6 +1147,11 @@ def _problem(
             adapter = structure.vtail_adapter_margins(p, 0.5 * structure.RHO * dive_speed**2)
             requirements["vtail_adapter_bearing"] = adapter["bearing"] <= 1
             requirements["vtail_adapter_cheeks"] = adapter["cheeks"] <= 1
+            # And so does the panels' sheet: load over strength at most 1, as a bounded margin, since a chord that an
+            # iterate shrinks to nothing sends the ratio to infinity
+            requirements["vtail_sheet_strength"] = constructions._margin(1, vtail_sheet_loads, 1e-6) >= 0
+            # The ruddervator starts, and the adapter's tab ends, short of the panel's next station
+            requirements["vtail_root"] = (geo.vtail_moving_root_limit(p) - geo.vtail_moving_root(p)) / p["vtail_panel_span"] >= 0
         requirements["tail_roll"] = tail_roll <= 1
         # The wing's torsional divergence, up to 1.2 V_D (CS 22.629; feather.structure)
         if settings.divergence_requirement:
@@ -1235,6 +1243,8 @@ def _problem(
         dive_speed=dive_speed,
         wing_divergence_margin=structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q),
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
+        tail_divergence_margin=tail_divergence_margin,
+        vtail_sheet_loads=vtail_sheet_loads,
         vtail_aspect_ratio=geo.vtail_aspect_ratio(p),
         **{f"vtail_adapter_{k}": v for k, v in structure.vtail_adapter_margins(p, 0.5 * structure.RHO * dive_speed**2).items()},
         pod_length=geo.pod_size(p)["length"],

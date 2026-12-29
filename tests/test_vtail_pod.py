@@ -6,6 +6,7 @@ from pathlib import Path
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
+import casadi as cas
 import numpy as onp
 import pytest
 
@@ -63,14 +64,15 @@ def test_hinge_is_straight_and_unswept(name):
 @pytest.mark.parametrize("name", NAMES)
 def test_migrated_tails_fly_as_before(name):
     """The migrated tail's area (within 2%) and its aerodynamic centre from the boom's end (within 5 mm, about 2% of
-    the tail arm), its reversal speed and its roll moment (within 2%), against the scaled 2023 panel's."""
+    the tail arm) and its roll moment (within 2%), against the scaled 2023 panel's; and its reversal speed, by its
+    compliance from the socket's mouth, within 8% of the old Rayleigh quotient's from the boom's axis."""
     p = load(name)
     area, x_ac, x_cg, reversal, roll = BEFORE[name]
     vtail = geo.make_vtail(p)
     assert float(vtail.area()) == pytest.approx(area, rel=0.02)
     assert float(vtail.aerodynamic_center()[0] - p["x_tail"]) == pytest.approx(x_ac - X_TAIL_BEFORE[name], abs=5e-3)
     q = structure.tail_panel_reversal_dynamic_pressure(p, p["vtail_sheet_thickness"])
-    assert float((2 * q / structure.RHO) ** 0.5) == pytest.approx(reversal, rel=0.02)
+    assert float((2 * q / structure.RHO) ** 0.5) == pytest.approx(reversal, rel=0.08)
     assert float(structure.tail_roll_moment_per_q(p, 5.0)) == pytest.approx(roll, rel=0.02)
 
 
@@ -139,10 +141,125 @@ def test_functions_are_casadi_compatible():
         structure.tail_panel_reversal_dynamic_pressure(params, params["vtail_sheet_thickness"]),
         structure.tail_roll_moment_per_q(params, 5.0),
         *structure.vtail_adapter_margins(params, 80.0).values(),
+        structure.tail_panel_divergence_margin(params, params["vtail_sheet_thickness"], 80.0),
+        *[loads[k] for loads in structure.vtail_sheet_loads(params, 80.0).values() for k in range(5)],
         d.make_design(params).mass_props_TOGW.mass,
     ]
     for symbolic, number in zip(values(q), values(p)):
         assert float(opti.value(symbolic, opti.initial())) == pytest.approx(float(number), rel=1e-9)
+
+
+Q_DIVE = 0.5 * structure.RHO * 11.74**2  # At design_2026's dive speed [Pa]
+
+
+def necked(chord, name="design_2026"):
+    """The design with a V-tail panel `chord` [m] wide from the boom to its second station, past the socket's mouth."""
+    p = load(name)
+    return {**p, "vtail_chords": [chord, chord, *p["vtail_chords"][2:]]}
+
+
+def aeroelastic(p):
+    """The reversal speed [m/s], and the divergence margin and the sheet's largest load over strength at `Q_DIVE`."""
+    t = p["vtail_sheet_thickness"]
+    q = float(structure.tail_panel_reversal_dynamic_pressure(p, t))
+    loads = structure.vtail_sheet_loads(p, Q_DIVE)
+    return (2 * q / structure.RHO) ** 0.5, float(structure.tail_panel_divergence_margin(p, t, 1.44 * Q_DIVE)), max(
+        float(onp.max(v)) for v in loads.values())
+
+
+def test_sheet_strength_by_hand():
+    """A uniform panel of bare balsa: at the socket's mouth, the stall lift outboard of it at half its length, on the
+    fixed part's section modulus. design_2026's sheet, sized without this check, carries a third of the load."""
+    p = {**load("design_2026"), "vtail_chords": [0.06] * 6, "vtail_core": "balsa", "vtail_skin": None, "vtail_sheet_thickness": 2e-3}
+    arm = p["vtail_panel_span"] - float(geo.vtail_adapter(p)["tab_tip"])
+    moment = hw.ultimate_factor * Q_DIVE * hw.vtail_lift_coefficient_max * 0.06 * arm**2 / 2
+    stress = moment / (p["vtail_hinge_fraction"] * 0.06 * 2e-3**2 / 6)
+    loads = structure.vtail_sheet_loads(p, Q_DIVE)
+    assert set(loads) == {"core"}
+    assert float(loads["core"][0]) == pytest.approx(stress / hw.vtail_cores["balsa"]["bending_strength"], rel=2e-3)
+    assert aeroelastic(load("design_2026"))[2] == pytest.approx(3.0, abs=0.1)
+
+
+def test_compliance_against_closed_forms():
+    """On a uniform panel clamped at the socket's mouth, GJ theta'' + q m = 0: the ruddervator's couple m gives a mean
+    twist of q m L^2 / (3 GJ), and the lift, at the arm e, diverges at q = pi^2 GJ / (4 L^2 e c a), which the margin's
+    one-term estimate, 3 GJ / (L^2 e c a), exceeds by 22%."""
+    p = {**load("design_2026"), "vtail_chords": [0.06] * 6}
+    h, c, t = p["vtail_hinge_fraction"], 0.06, p["vtail_sheet_thickness"]
+    L = p["vtail_panel_span"] - float(geo.vtail_adapter(p)["tab_tip"])
+    GJ = structure.vtail_panel(p, t)["torsional_stiffness"] * h * c
+    theta = onp.arccos(2 * h - 1)
+    couple = onp.sin(theta) * (1 - onp.cos(theta)) / 2 * c**2
+    q = (onp.pi - theta + onp.sin(theta)) / onp.pi * 3 * GJ / (couple * L**2)
+    assert float(structure.tail_panel_reversal_dynamic_pressure(p, t)) == pytest.approx(q, rel=0.01)
+    AR = float(geo.vtail_aspect_ratio(p))
+    slope = 2 * onp.pi * AR / (2 + (AR**2 + 4) ** 0.5)
+    q = 3 * GJ / (L**2 * (h / 2 - 0.25) * c**2 * slope)
+    assert float(structure.tail_panel_divergence_margin(p, t, q)) == pytest.approx(0, abs=0.01)
+
+
+def test_a_narrow_neck_fails():
+    """The narrower the panel's neck, the higher its stress and the lower its reversal speed, to zero, and it diverges;
+    design_2026's plain taper keeps 1.5 times the reversal speed it needs, and does not diverge."""
+    speed, margin, load_plain = aeroelastic(load("design_2026"))
+    assert speed == pytest.approx(21.3, abs=0.1) and speed > 1.5 * 1.2 * 11.74 and margin > 0
+    necks = [aeroelastic(necked(c)) for c in (20e-3, 6e-3, 1e-3, 1e-4)]
+    speeds, margins, loads = zip(*necks)
+    assert speed > speeds[0] > speeds[1] > speeds[2] > speeds[3] and speeds[1] < 1.2 * 11.74 and speeds[3] < 2
+    assert margin > margins[0] > margins[1] > margins[2] > margins[3] > -1 and margins[1] < 0
+    assert load_plain < loads[0] < loads[1] < loads[2] and loads[1] > 20
+
+
+@pytest.mark.parametrize("chords", [[1e-4] * 6, [1e-4, 0.1, 1e-4, 0.1, 0.1, 1e-4], [0.08, 0.07, 0.06, 0.05, 0.03, 1e-4], [1e-4, 1e-4, 0.3, 0.2, 0.2, 0.01],
+                                    [0.0, 0.0, 0.3, 0.2, 0.2, 0.0]])
+def test_no_nan_at_vanishing_chords(chords):
+    """The sheet's requirements and their derivatives by the chords, the span and the tab are finite with chords of
+    0.1 mm, and of some of zero, and with a tab that ends at the panel's next station, or runs past it."""
+    p = load("design_2026")
+    to_station = float(geo.vtail_stations(p)[1] * p["vtail_panel_span"] - geo.vtail_adapter(p)["tab_root"])
+    for tab in (5e-3, to_station, 0.15):
+        p = {**load("design_2026"), "vtail_tab_depth": tab}
+        opti = asb.Opti()
+        for name, value in dict(vtail_chords=chords, vtail_panel_span=p["vtail_panel_span"], vtail_tab_depth=tab).items():
+            p[name] = opti.variable(init_guess=onp.array(value))
+        t = p["vtail_sheet_thickness"]
+        outputs = np.concatenate([
+            *structure.vtail_sheet_loads(p, Q_DIVE).values(),
+            np.array([structure.tail_panel_reversal_dynamic_pressure(p, t), structure.tail_panel_divergence_margin(p, t, Q_DIVE)]),
+        ])
+        jacobian = opti.array(cas.jacobian(opti.casadi(outputs), opti.casadi(opti.x)))
+        assert onp.isfinite(onp.asarray(opti.value(outputs, opti.initial()), dtype=float)).all()
+        assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
+
+
+def test_sections_never_cross():
+    """However deep the tab, the V-tail's sections stay in order, and its area and mass near their own; where the
+    ruddervator would start past the next station, the requirement `vtail_root` fails."""
+    p = load("design_2026")
+    span = p["vtail_panel_span"]
+    for tab in (5e-3, 0.0875, 0.1, 0.2):
+        q = {**p, "vtail_tab_depth": tab}
+        vtail = geo.make_vtail(q)
+        along = [onp.hypot(x.xyz_le[1], x.xyz_le[2] - geo.boom_z) for x in vtail.xsecs]
+        assert along[1] <= float(geo.vtail_moving_root_limit(q)) + 2e-3 and along[1] < span * geo.vtail_stations(q)[1]
+        assert onp.all(onp.diff([float(x.xyz_le[1]) for x in vtail.xsecs]) > 0)
+        assert float(vtail.area()) == pytest.approx(float(geo.make_vtail(p).area()), rel=0.01)
+        assert float(vtail.mass_properties(areal_density=0.07).mass) == pytest.approx(0.07 * 2 * float(vtail.area()), rel=0.05)
+    assert geo.vtail_moving_root(p) < geo.vtail_moving_root_limit(p) < geo.vtail_moving_root(q)
+
+
+def test_plain_vtail():
+    """A start's necked V-tail replaced by a plain taper: the same area and aerodynamic center, every requirement on the
+    panels and the adapter met, and the chords straight down to the tip."""
+    p = {**necked(6e-3), "vtail_dihedral": 60.0}
+    out = structure.plain_vtail(p, 11.74)
+    assert float(geo.vtail_panel_area(out)) == pytest.approx(float(geo.vtail_panel_area(p)), rel=1e-6)
+    assert float(geo.make_vtail(out).aerodynamic_center()[0]) == pytest.approx(float(geo.make_vtail(p).aerodynamic_center()[0]), abs=1e-4)
+    assert onp.all(onp.diff(out["vtail_chords"]) < 0)
+    speed, margin, load = aeroelastic(out)
+    assert speed >= 1.2 * 11.74 and margin >= 0 and load <= 1
+    assert max(float(v) for v in structure.vtail_adapter_margins(out, Q_DIVE).values()) <= 1
+    assert geo.vtail_moving_root(out) <= geo.vtail_moving_root_limit(out)
 
 
 def test_problem_builds_and_iterates():

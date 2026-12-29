@@ -395,54 +395,152 @@ def divergence_dynamic_pressure(ws: dict, lift_slope):
 
 def vtail_panel(params: dict, core_thickness) -> dict:
     """The V-tail's sheet (`hardware.vtail_cores`, `hardware.vtail_skins`) with a core `core_thickness` thick:
-    its thickness [m], areal density with the fittings [kg/m^2], and torsional stiffness per unit of width
-    [N m^2 / m]: G t^3 / 3 for a bare sheet [Roark], and 2 G_s t_s (t + t_s)^2 more for two skins t_s thick
-    (a sandwich plate's 4 D_66)."""
+    its thickness [m], areal density with the fittings [kg/m^2], and per unit of width [N m^2 / m] its stiffness
+
+    - in torsion: G t^3 / 3 for a bare sheet [Roark], and 2 G_s t_s (t + t_s)^2 more for two skins t_s thick
+      (a sandwich plate's 4 D_66);
+    - in bending along the span: E t^3 / 12 for a bare sheet, and E_s t_s (t + t_s)^2 / 2 more for the skins."""
     core = hw.vtail_cores[params.get("vtail_core") or "balsa"]
-    skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(areal_density=0, thickness=0, shear_modulus=0)
+    skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(areal_density=0, thickness=0, shear_modulus=0, youngs_modulus=0)
     t_s = skin["thickness"]
     return dict(
         thickness=core_thickness + 2 * t_s,
         areal_density=core["density"] * core_thickness + 2 * skin["areal_density"] + hw.vtail_fittings_areal_density,
         torsional_stiffness=core["shear_modulus"] * core_thickness**3 / 3
         + 2 * skin["shear_modulus"] * t_s * (core_thickness + t_s) ** 2,
+        bending_stiffness=core["youngs_modulus"] * core_thickness**3 / 12
+        + skin["youngs_modulus"] * t_s * (core_thickness + t_s) ** 2 / 2,
     )
+
+
+VTAIL_CELLS = 4  # Of the integrals along the panel, between two of its stations
+
+
+def _vtail_free_panel(params: dict) -> dict:
+    """
+    One V-tail panel from the mouth of its socket in the adapter, which clamps it, to its tip, in `VTAIL_CELLS` cells
+    between each two of its stations: of each cell, 's' (its middle, from the boom axis), 'ds' and 'chord' [m] and
+    'area' [m^2]; 'chord_edges' [m]; and of the cells' ends at the mouth and at the stations but the tip, 's_stations'
+    and 'chord_stations' [m]. A chord counts by its positive part (smoothly, to 0.05 mm), so that a panel that an
+    iterate shrinks to nothing stays finite.
+    """
+    eta, chords = geo.vtail_stations(params), geo.vtail_chords(params)
+    n = len(eta) - 1
+    mouth = geo.vtail_adapter(params)["tab_tip"]
+    ends = np.array([mouth, *[eta[k] * params["vtail_panel_span"] for k in range(1, n + 1)]])
+    chord_ends = np.array([geo.vtail_root_chord(params, mouth), *[chords[k] for k in range(1, n + 1)]])
+    chord_ends = (chord_ends + (chord_ends**2 + 1e-4**2) ** 0.5) / 2
+    fine = np.linspace(0, n, n * VTAIL_CELLS + 1)
+    between = np.stack([np.interp(fine, np.arange(n + 1), row) for row in np.eye(n + 1)], axis=1)
+    s, c = np.dot(between, ends), np.dot(between, chord_ends)
+    ds, chord = s[1:] - s[:-1], (c[1:] + c[:-1]) / 2
+    return dict(
+        s=(s[1:] + s[:-1]) / 2, ds=ds, chord=chord, area=chord * ds, chord_edges=c,
+        s_stations=ends[:-1], chord_stations=chord_ends[:-1],
+    )
+
+
+def _vtail_twist(params: dict, core_thickness, panel: dict, lift, couple):
+    """
+    The elastic twist [rad, nose-up] at the cells of `_vtail_free_panel` under a `lift` [N] at each cell's quarter
+    chord and a nose-up `couple` [N m] on it, both per unit of dynamic pressure: the integral of torque / GJ from the
+    socket's mouth outboard, so that a narrow neck adds its compliance in series.
+
+    The fixed part (ahead of the hinge, `vtail_hinge_fraction` of the chord) carries it; the ruddervator, on tape,
+    adds none. Its axis, the middle of its width, is x(s) = -hinge chord / 2 from the straight hinge line (positive
+    aft), so a neck, which lies at the hinge line, carries the lift of the wide panel outboard far ahead of itself.
+    A plate-beam whose sections stay straight, w = v(s) - x theta(s), gives the torque about it
+    GJ theta' = x V - (integral of lift x_ac from s to the tip) - x' M + couples, with the shear V and the bending
+    moment M: x' M is what a swept axis turns of the bending into twist.
+    """
+    hinge = params["vtail_hinge_fraction"]
+    s, ds, c = panel["s"], panel["ds"], panel["chord_edges"]
+    outboard = np.triu(np.ones((len(s), len(s))), 1) + 0.5 * np.eye(len(s))  # Of each cell's middle
+    axis, axis_step = -hinge * panel["chord"] / 2, -hinge * (c[1:] - c[:-1]) / 2  # Its step along a cell: x' ds
+    shear = np.dot(outboard, lift)
+    moment = np.dot(outboard, lift * s) - s * shear
+    torque = axis * shear + np.dot(outboard, lift * (hinge - 0.25) * panel["chord"] + couple)
+    # The mean of 1 / chord over a cell is one over its ends' logarithmic mean: here by Polya and Szego's
+    # approximation, within 1% up to a ratio of 10, and without its 0 / 0 at equal ends
+    log_mean = 2 / 3 * (c[1:] * c[:-1]) ** 0.5 + (c[1:] + c[:-1]) / 6
+    GJ = vtail_panel(params, core_thickness)["torsional_stiffness"] * hinge * log_mean
+    return np.dot(outboard.T, (torque * ds - moment * axis_step) / GJ)
 
 
 def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     """
-    The dynamic pressure [Pa] at which the V-tail's ruddervators lose all their effect (control
-    reversal), by strip theory on one flat panel of the V-tail's sheet (`vtail_panel`), its core
-    `sheet_thickness` thick:
+    The dynamic pressure [Pa] at which the V-tail's ruddervators lose all their effect (control reversal), by strip
+    theory on one flat panel of the V-tail's sheet (`vtail_panel`), its core `sheet_thickness` thick, clamped at the
+    mouth of its socket.
 
-    - The fixed part of the panel (ahead of the straight hinge, `vtail_hinge_fraction` of the chord) twists about
-      its mid-chord with the sheet's torsional stiffness (`vtail_panel`); the ruddervator, on tape, adds none.
-      Divergence is the Rayleigh quotient of that stiffness and the moment of the panel's lift about that axis,
-      as for the wing.
-    - The ruddervator's own moment twists the panel against its lift. By thin-airfoil theory for a
-      40% flap, its lift effectiveness is CL_delta = 2 (pi - theta + sin theta) with cos theta = 0.2,
-      and its moment about the quarter chord -sin(theta) (1 - cos theta) / 2 [Abbott and von Doenhoff,
-      Sec. 8.4]; reversal comes at q_R = q_D CL_delta / (CL_delta - a Cm_delta / Cm_alpha), about the
-      twist axis [Bisplinghoff, Ashley and Halfman, Sec. 8-3], at 0.70 q_D.
+    By thin-airfoil theory a ruddervator's lift effectiveness is CL_delta = 2 (pi - theta + sin theta), with cos theta
+    = 2 hinge - 1, and its moment about the quarter chord Cm_delta = -sin(theta) (1 - cos theta) / 2 [Abbott and von
+    Doenhoff, Sec. 8.4]. At reversal the twist's lift cancels the ruddervator's, so that this couple alone turns the
+    panel, whatever the axis (a couple has no arm) and the lift slope (it scales both lifts alike): the twist, averaged
+    by the chord, is then -CL_delta / (2 pi) per radian of deflection. The twist comes from its compliance
+    (`_vtail_twist`), so a soft neck lowers the speed, to zero as it vanishes. For a rigid panel on a torsion spring
+    this is exact [Bisplinghoff, Ashley and Halfman, Sec. 8-3]; against the solution of the panel's strip equations,
+    which lets the lifts cancel only in sum, it is within 5% in speed on a uniform panel, and below it on a tapered
+    one (design_2026: 21.3 against 27.0 m/s), whose axis, swept aft, washes the nose-down twist out again.
     """
-    eta = geo.vtail_stations(params)
-    chord = geo.vtail_chords(params)
-    span = params["vtail_panel_span"]
-    hinge = params["vtail_hinge_fraction"]
-    axis = hinge / 2
-    GJ = vtail_panel(params, sheet_thickness)["torsional_stiffness"] * hinge * chord
+    panel = _vtail_free_panel(params)
+    theta = np.arccos(1 - 2 * (1 - params["vtail_hinge_fraction"]))
+    CL_delta = 2 * (np.pi - theta + np.sin(theta))
+    couple = np.sin(theta) * (1 - np.cos(theta)) / 2 * panel["area"] * panel["chord"]
+    twist = _vtail_twist(params, sheet_thickness, panel, 0 * couple, couple)
+    return CL_delta / (2 * np.pi) * np.sum(panel["area"]) / np.sum(panel["area"] * twist)
+
+
+def tail_panel_divergence_margin(params: dict, sheet_thickness, dynamic_pressure):
+    """
+    At least 0 where the V-tail's panels do not diverge at `dynamic_pressure` [Pa], and always between -1 and 1.42:
+    (1 - x) / sqrt(1 + x^2), with x the lift that the panel's twist adds, per unit of the lift that twists it
+    (`_vtail_twist`), for a lift spread as the chord. That spread is a rigid panel's on a soft neck, for which x = 1 is
+    divergence exactly; on a uniform panel its speed is 10% above the exact one. A tapered panel's axis is swept aft of
+    the straight hinge's: its x is negative, and it does not diverge.
+    """
+    panel = _vtail_free_panel(params)
     aspect_ratio = geo.vtail_aspect_ratio(params)
     a = 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)  # Helmbold, per radian
-    mode = np.sin(np.pi * eta / 2)
-    mode_slope = np.pi / (2 * span) * np.cos(np.pi * eta / 2)
-    q_divergence = span * _trapezoid(GJ * mode_slope**2, eta) / (
-        span * _trapezoid(a * (axis - 0.25) * chord**2 * mode**2, eta)
+    twist = _vtail_twist(params, sheet_thickness, panel, panel["area"], 0 * panel["area"])
+    x = dynamic_pressure * a * np.sum(panel["area"] * twist) / np.sum(panel["area"])
+    return (1 - x) / (1 + x**2) ** 0.5
+
+
+def vtail_sheet_loads(params: dict, dynamic_pressure) -> dict:
+    """
+    The V-tail sheet's bending stresses over its strengths, at the socket's mouth and at each of the panel's stations
+    outboard of it but the tip, at the ultimate tail load of `vtail_adapter_margins` spread as the chord. At most 1
+    holds, there and so everywhere: between stations the chord is straight, and moment over chord has no maximum.
+    The fixed part's width alone carries the moment, `vtail_hinge_fraction` of the chord: the ruddervator hangs on
+    tape. Core and skins bend as one section (`vtail_panel`), so each takes the stress of its own modulus:
+
+    - core: at its faces, over its bending strength along the span, the balsa's grain (feather/cad/tail.py);
+    - skins (if any): over their strength, the same in tension and in compression, or over the stress at which they
+      wrinkle on the core if that is lower, 0.5 (E_s E_c G_c)^(1/3) (Hoff and Mautner; Allen, "Analysis and Design of
+      Structural Sandwich Panels", 1969), with the core's modulus across the sheet.
+
+    The core's shear, far from its strength wherever the bending arm is over a few millimetres, is left out, and so
+    is the torque's shear in the skins, whose fibres, at 45 deg, carry it at over twice the stress.
+    """
+    panel = _vtail_free_panel(params)
+    pressure = hw.ultimate_factor * dynamic_pressure * hw.vtail_lift_coefficient_max
+    n = len(panel["s"])
+    outboard = np.array([[float(j >= k) for j in range(n)] for k in range(0, n, VTAIL_CELLS)])  # Of each station
+    # The cells' areas and their centroids, so that the moments are exact for a chord straight between the stations
+    c0, c1 = panel["chord_edges"][:-1], panel["chord_edges"][1:]
+    centroid = panel["s"] + panel["ds"] * (c1 - c0) / (6 * (c0 + c1))
+    moment = pressure * (np.dot(outboard, panel["area"] * centroid) - panel["s_stations"] * np.dot(outboard, panel["area"]))
+    t = params["vtail_sheet_thickness"]
+    curvature = moment / (
+        params["vtail_hinge_fraction"] * panel["chord_stations"] * vtail_panel(params, t)["bending_stiffness"]
     )
-    theta = np.arccos(1 - 2 * (1 - hinge))
-    CL_delta = 2 * (np.pi - theta + np.sin(theta))
-    Cm_delta = -np.sin(theta) * (1 - np.cos(theta)) / 2 + CL_delta * (axis - 0.25)
-    Cm_alpha = 2 * np.pi * (axis - 0.25)
-    return q_divergence * CL_delta / (CL_delta - 2 * np.pi * Cm_delta / Cm_alpha)
+    core, skin = hw.vtail_cores[params.get("vtail_core") or "balsa"], hw.vtail_skins.get(params.get("vtail_skin"))
+    loads = dict(core=core["youngs_modulus"] * curvature * t / 2 / core["bending_strength"])
+    if skin:
+        wrinkling = 0.5 * (skin["youngs_modulus"] * core["youngs_modulus_across"] * core["shear_modulus"]) ** (1 / 3)
+        loads["skins"] = skin["youngs_modulus"] * curvature * (t / 2 + skin["thickness"]) / min(skin["strength"], wrinkling)
+    return loads
 
 
 def vtail_area_centroid(params: dict):
@@ -481,6 +579,43 @@ def vtail_adapter_margins(params: dict, dynamic_pressure) -> dict:
         bearing=6 * moment / (core["compressive_strength"] * d**2),
         cheeks=moment * (t / 2 + t_w) / (I * hw.lw_pla_strength),
     )
+
+
+def plain_vtail(params: dict, dive_speed: float) -> dict:
+    """
+    `params` (numbers) with a plain tapered V-tail in place of theirs, as a start for an optimization: the 2023 panel
+    (`hardware.vtail_planform`), whose shape design_2026's tail has too, scaled to their tail's area, at their angles,
+    and with the boom's end moved to keep the tail's aerodynamic center, and so its volumes. Its core, tab and adapter
+    wall are the least, on grids of 0.05, 0.1 and 0.05 mm, that carry the ultimate tail load at `dive_speed` [m/s] and
+    keep the panels from reversal and divergence at `AEROELASTIC_MARGIN` times it. Raises ValueError where none does.
+    """
+    panel = geo.vtail_from_2023_scaled(1.0, geo.vtail_aspect_ratio_2023, params["vtail_hinge_fraction"])
+    scale = float((geo.vtail_panel_area(params) / geo.vtail_panel_area(panel)) ** 0.5)
+    panel = geo.vtail_from_2023_scaled(scale, geo.vtail_aspect_ratio_2023, params["vtail_hinge_fraction"])
+    out = dict(params, **panel, vtail_tab_depth=0.0, vtail_adapter_wall=hw.print_wall_min)
+    q = 0.5 * RHO * dive_speed**2
+    q_aeroelastic = AEROELASTIC_MARGIN**2 * q
+    core = hw.vtail_cores[params.get("vtail_core") or "balsa"]
+
+    def least(name, values, holds):
+        for value in values:
+            out[name] = float(value)
+            if holds():
+                return
+        raise ValueError(f"No {name} up to {values[-1]:.4g} m holds the plain V-tail")
+
+    least("vtail_sheet_thickness", np.arange(core["thickness_min"], 6e-3, 0.05e-3), lambda: (
+        max(float(np.max(v)) for v in vtail_sheet_loads(out, q).values()) <= 1
+        and tail_panel_reversal_dynamic_pressure(out, out["vtail_sheet_thickness"]) >= q_aeroelastic
+        and tail_panel_divergence_margin(out, out["vtail_sheet_thickness"], q_aeroelastic) >= 0))
+    # The wall moves the tab outboard, and so relieves it: the tab first, at the thinnest wall
+    least("vtail_tab_depth", np.arange(1e-3, 0.1, 0.1e-3), lambda: vtail_adapter_margins(out, q)["bearing"] <= 1)
+    least("vtail_adapter_wall", np.arange(hw.print_wall_min, 5e-3, 0.05e-3), lambda: vtail_adapter_margins(out, q)["cheeks"] <= 1)
+    out["x_tail"] += float(geo.make_vtail(params).aerodynamic_center()[0] - geo.make_vtail(out).aerodynamic_center()[0])
+    if geo.vtail_moving_root(out) > geo.vtail_moving_root_limit(out):
+        raise ValueError("The plain V-tail's ruddervator starts past the panel's next station")
+    out["vtail_areal_density"] = vtail_panel(out, out["vtail_sheet_thickness"])["areal_density"]
+    return out
 
 
 def boom_torsional_compliance(params: dict):
