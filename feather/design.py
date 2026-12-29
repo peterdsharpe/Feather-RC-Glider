@@ -881,13 +881,24 @@ def _problem(
         airplane=design_point.airplane, op_point=design_point.op_point
     ).run_with_stability_derivatives()
     static_margin_local = (aero["x_np"] - mass_props.x_cg) / mac
-    secant = []
-    for sign in (-1, 1):
-        op_point = copy.copy(design_point.op_point)
-        op_point.alpha_deg = design_point.op_point.alpha_deg + sign * settings.stability_alpha_step
-        secant.append(analysis(airplane=design_point.airplane, op_point=op_point).run())
-    # Moments are about the CG (asb.Trim puts xyz_ref there) and c_ref is the MAC:
-    static_margin = -(secant[1]["Cm"] - secant[0]["Cm"]) / (secant[1]["CL"] - secant[0]["CL"])
+
+    def static_margin_at(trim):
+        """Over +-`stability_alpha_step` about a trimmed glide, in the wing's shape there. Moments are about the CG
+        (asb.Trim puts xyz_ref there) and c_ref is the MAC."""
+        secant = []
+        for sign in (-1, 1):
+            op_point = copy.copy(trim.op_point)
+            op_point.alpha_deg = trim.op_point.alpha_deg + sign * settings.stability_alpha_step
+            secant.append(analysis(airplane=trim.airplane, op_point=op_point).run())
+        return -(secant[1]["Cm"] - secant[0]["Cm"]) / (secant[1]["CL"] - secant[0]["CL"])
+
+    static_margin = static_margin_at(design_point)
+    # At every other glide too. Held at the design point only, the optimizer put that point on a kink of the wing's lift
+    # curve: attempt 12's designs had +0.08 there and -0.14 to 0 at 0.9 and 1.1-1.4 times its speed
+    if free:
+        glides = [(1.0, design_point), *zip(settings.speed_ratios, envelope), *zip(extra_ratios, polar)]
+        glides = [trim for _, trim in sorted(glides, key=lambda pair: pair[0])]  # Slowest first
+        static_margins = np.array([static_margin if trim is design_point else static_margin_at(trim) for trim in glides])
     modes = asb.get_modes(
         design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
     )
@@ -1050,15 +1061,13 @@ def _problem(
         design_confidence=design_point.aero["wing_aero_components"][0].analysis_confidence >= settings.design_confidence_min
     )
     if free:
-        elevators = [trim.deflections_deg["Elevator"] for trim in envelope]
-        elevators.append(design_point.deflections_deg["Elevator"])
-        by_speed = [elevators[i] for i in np.argsort(list(ratios) + [1.0])]  # Slowest first
+        by_speed = [trim.deflections_deg["Elevator"] for trim in glides]
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
             boom_length=boom_length <= settings.boom_length_max,
             # The pod, with the brick on top of the boom, ends ahead of the wing:
             pod_clearance=p["x_nose"] + geo.pod_size(p)["length"] + geo.pod_clearance <= 0,
-            static_margin=static_margin >= settings.static_margin_min,
+            static_margin=static_margins >= settings.static_margin_min,  # At every glide
             static_margin_dive=static_margin_dive >= 0,
             spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,
             dutch_roll=modes["dutch_roll"]["damping_ratio"] >= settings.dutch_roll_damping_min,
@@ -1213,6 +1222,7 @@ def _problem(
         total_ascent=usable_charge / (climb_drain / climb_rate + hw.avionics_current / sink_rate),
         climb_rpm=power["rpm"],
         static_margin=static_margin,
+        **(dict(glide_static_margins=static_margins) if free else {}),
         static_margin_local=static_margin_local,
         static_margin_dive=static_margin_dive,
         boom_flex_at_dive=boom_flex,
