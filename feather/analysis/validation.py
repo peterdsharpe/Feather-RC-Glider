@@ -65,11 +65,11 @@ def trimmed(dsn: d.Design, condition: dict):
     """The airplane with its trim deflection, its CG as reference, and the operating point."""
     mp = dsn.mass_props_TOGW
     airplane = dsn.airplane.with_control_deflections(
-        {"Elevator": condition["elevator"]}
+        deflections_deg={"Elevator": condition["elevator"]}
     )
     airplane.xyz_ref = [mp.x_cg, mp.y_cg, mp.z_cg]
     op_point = asb.OperatingPoint(
-        velocity=condition["velocity"], alpha=condition["alpha"]
+        velocity=condition["velocity"], alpha_deg=condition["alpha"]
     )
     return airplane, op_point
 
@@ -115,7 +115,7 @@ def compare_airfoil(
             )
             polars = [xf.alpha(sweep) for sweep in (up, down) if len(sweep)]
             xfoil = {
-                k: np.concatenate([pol[k] for pol in polars])
+                k: np.concatenate([pol["alpha_deg" if k == "alpha" else k] for pol in polars])
                 for k in ("alpha", "CL", "CD", "CM")
             }
             order = np.argsort(xfoil["alpha"])
@@ -124,7 +124,7 @@ def compare_airfoil(
             result = dict(Re=Re, n_crit=n_crit, xfoil=xfoil)
             for size in ("medium", "large"):
                 nf = airfoil.get_aero_from_neuralfoil(
-                    alpha=xfoil["alpha"], Re=Re, n_crit=n_crit, model_size=size
+                    alpha_deg=xfoil["alpha"], Re=Re, n_crit=n_crit, model_size=size
                 )
                 nf = dict(
                     alpha=xfoil["alpha"],
@@ -248,8 +248,8 @@ def compare_3d(dsn: d.Design, condition: dict) -> dict:
     out = {}
     for name, analysis in analyses.items():
         aero = analysis.run()
-        if "CDi" in aero:
-            CDi = aero["CDi"]
+        if "CD_induced" in aero:
+            CDi = aero["CD_induced"]
         elif "D_induced" in aero:
             CDi = aero["D_induced"] / q_S
         else:

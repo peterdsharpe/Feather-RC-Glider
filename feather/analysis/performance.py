@@ -58,12 +58,12 @@ def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma,
         op_point=asb.OperatingPoint(velocity=speed),
         mass_props=mass_props,
         controls=list(controls),
-        bank_angle=bank_angle,
-        flight_path_angle=gamma,
+        bank_angle_deg=bank_angle,
+        flight_path_angle_deg=gamma,
         analysis=analysis,
         opti=opti,
     )
-    opti.subject_to(trim.op_point.alpha == alpha)
+    opti.subject_to(trim.op_point.alpha_deg == alpha)
     # The wing's induced drag by the lifting line, as in the optimization (`design.induced_drag_correction`)
     trim.induced_correction = dsn_module.induced_drag_correction(design, trim, twist, camber)[0]
     return trim
@@ -82,16 +82,16 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
         opti, design, speeds, mass_props, controls, bank_angle, gamma, init_alpha=guess["alpha"] if guess else 3.0
     )
     if guess:  # The trim's own unknowns too
-        opti.set_initial(trim.op_point.alpha, guess["alpha"])
+        opti.set_initial(trim.op_point.alpha_deg, guess["alpha"])
         if len(controls) >= 2:
-            opti.set_initial(trim.op_point.beta, guess.get("sideslip", 0.0))
+            opti.set_initial(trim.op_point.beta_deg, guess.get("sideslip", 0.0))
         for control in controls:
-            opti.set_initial(trim.deflections[control], guess.get(control, 0.0))
+            opti.set_initial(trim.deflections_deg[control], guess.get(control, 0.0))
     drag_area = dsn_module.parasite_drag_area(design.params, speeds)
     correction = trim.induced_correction
     opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area - correction)
     if alpha_max is not None:
-        opti.subject_to(trim.op_point.alpha <= alpha_max)
+        opti.subject_to(trim.op_point.alpha_deg <= alpha_max)
         opti.minimize(-speeds * np.sind(gamma))
     sol = opti.solve(verbose=False, max_iter=500)
     correction = sol(correction)
@@ -106,9 +106,9 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
         sink_rate=-speeds * np.sind(gamma),
         LD=trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area + correction),
         CL=trim.aero["CL"],
-        alpha=trim.op_point.alpha,
-        sideslip=trim.op_point.beta,
-        **trim.deflections,
+        alpha=trim.op_point.alpha_deg,
+        sideslip=trim.op_point.beta_deg,
+        **trim.deflections_deg,
         confidence=trim.aero["analysis_confidence"],
     )
 
@@ -130,8 +130,8 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
             op_point=asb.OperatingPoint(velocity=speeds),
             mass_props=mass_props,
             controls=list(controls),
-            bank_angle=bank_angle,
-            flight_path_angle=gamma,
+            bank_angle_deg=bank_angle,
+            flight_path_angle_deg=gamma,
             analysis=analysis,
         )
         drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area
@@ -149,11 +149,11 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
             return mass_props[i]
 
         points = [
-            _deformed_glide(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i), item(gamma, i), item(trim.op_point.alpha, i))
+            _deformed_glide(design, item(speeds, i), controls, item(bank_angle, i), mass_item(i), item(gamma, i), item(trim.op_point.alpha_deg, i))
             for i in range(n)
         ]
         return {k: np.array([float(np.ravel(point[k])[0]) for point in points]) for k in points[0]}
-    return _deformed_glide(design, speeds, controls, bank_angle, mass_props, gamma, trim.op_point.alpha)
+    return _deformed_glide(design, speeds, controls, bank_angle, mass_props, gamma, trim.op_point.alpha_deg)
 
 
 def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alpha) -> dict:
@@ -170,14 +170,14 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
             op_point=asb.OperatingPoint(velocity=speed),
             mass_props=mass_props,
             controls=list(controls),
-            bank_angle=bank_angle,
-            flight_path_angle=gamma,
+            bank_angle_deg=bank_angle,
+            flight_path_angle_deg=gamma,
             analysis=analysis,
         )
         correction = dsn_module.induced_drag_correction(design, trim, twist, camber)[0]  # As in the optimization
         drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area + correction
         new_gamma = -np.degrees(np.arcsin(drag / weight))
-        new_alpha = trim.op_point.alpha
+        new_alpha = trim.op_point.alpha_deg
         converged = abs(new_gamma - gamma) < 1e-3 and abs(new_alpha - alpha) < 1e-3  # [deg]
         gamma, alpha = new_gamma, new_alpha
         if converged:
@@ -190,9 +190,9 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
         sink_rate=-speeds * np.sind(gamma),
         LD=trim.aero["L"] / drag,
         CL=trim.aero["CL"],
-        alpha=trim.op_point.alpha,
-        sideslip=trim.op_point.beta,
-        **trim.deflections,
+        alpha=trim.op_point.alpha_deg,
+        sideslip=trim.op_point.beta_deg,
+        **trim.deflections_deg,
         confidence=trim.aero["analysis_confidence"],
     )
 
@@ -271,10 +271,10 @@ def trimmed_sweep(params, alphas=np.arange(-2.0, 20.01, 0.25)) -> dict:
     speeds = np.full_like(alphas, 3.0)
 
     def moment_and_aero(deflections):
-        trimmed = airplane.with_control_deflections({"Elevator": deflections})
+        trimmed = airplane.with_control_deflections(deflections_deg={"Elevator": deflections})
         trimmed.xyz_ref = list(mass_props.xyz_cg)
         aero = analysis(
-            airplane=trimmed, op_point=asb.OperatingPoint(velocity=speeds, alpha=alphas)
+            airplane=trimmed, op_point=asb.OperatingPoint(velocity=speeds, alpha_deg=alphas)
         ).run()
         return aero["Cm"], aero
 
@@ -359,12 +359,12 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
     trim = _flexible_trim(
         opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma, init_alpha=start["alpha"]
     )
-    opti.set_initial(trim.op_point.alpha, start["alpha"])
+    opti.set_initial(trim.op_point.alpha_deg, start["alpha"])
     drag_area = dsn_module.parasite_drag_area(design.params, speed)
     opti.subject_to(
         [
             trim.thrust == -trim.op_point.dynamic_pressure() * drag_area - trim.induced_correction,
-            trim.op_point.alpha <= alpha_max,
+            trim.op_point.alpha_deg <= alpha_max,
         ]
     )
     if kind == "min_sink":
@@ -384,8 +384,8 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
         sink_rate=-speed * np.sind(gamma),
         LD=float(trim.aero["L"] / (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area + correction)),
         CL=float(trim.aero["CL"]),
-        alpha=float(trim.op_point.alpha),
-        elevator=float(trim.deflections["Elevator"]),
+        alpha=float(trim.op_point.alpha_deg),
+        elevator=float(trim.deflections_deg["Elevator"]),
         gamma=gamma,
         reynolds=float(trim.op_point.reynolds(design.wing.mean_aerodynamic_chord())),
         alpha_max=float(alpha_max),

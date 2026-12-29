@@ -114,9 +114,9 @@ def _geometry(dsn) -> dict:
         out = []
         for xs in wing.xsecs:
             le = onp.array(xs.xyz_le, dtype=float)
-            twist = onp.radians(float(xs.twist))  # Nose-up positive, so the trailing edge drops
+            twist = onp.radians(float(xs.twist_deg))  # Nose-up positive, so the trailing edge drops
             te = le + float(xs.chord) * onp.array([onp.cos(twist), 0, -onp.sin(twist)])
-            out.append(dict(le=le.tolist(), te=te.tolist(), chord=float(xs.chord), twist=float(xs.twist)))
+            out.append(dict(le=le.tolist(), te=te.tolist(), chord=float(xs.chord), twist=float(xs.twist_deg)))
         return out
 
     fuselage = dsn.airplane.fuselages[0] if dsn.airplane.fuselages else None
@@ -268,10 +268,10 @@ def _airfoil(dsn, perf) -> dict:
     out = dict(alpha=alphas.tolist(), Re=float(perf["reynolds"]), wing={}, vtail={})
     af = geo.wing_airfoil_at(dsn.params, geo.wing_centroid_eta(dsn.params))
     for n_crit in (5, 7, 9):
-        r = af.get_aero_from_neuralfoil(alpha=alphas, Re=perf["reynolds"], n_crit=n_crit, model_size="medium")
+        r = af.get_aero_from_neuralfoil(alpha_deg=alphas, Re=perf["reynolds"], n_crit=n_crit, model_size="medium")
         out["wing"][str(n_crit)] = {k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")}
     tail_Re = perf["reynolds"] * dsn.vtail.mean_aerodynamic_chord() / dsn.wing.mean_aerodynamic_chord()
-    r = geo.vtail_airfoil.get_aero_from_neuralfoil(alpha=alphas, Re=tail_Re, model_size="medium")
+    r = geo.vtail_airfoil.get_aero_from_neuralfoil(alpha_deg=alphas, Re=tail_Re, model_size="medium")
     out["vtail"] = dict(Re=float(tail_Re), **{k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")})
     return out
 
@@ -361,7 +361,7 @@ def _stall(dsn, perf) -> dict:
     slow = int(onp.argmin(settings.speed_ratios))
     envelope_twists = onp.reshape(onp.ravel(perf["envelope_twists"]), (len(settings.speed_ratios), n))
     cases = dict(
-        straight=(asb.OperatingPoint(velocity=perf["envelope_speeds"][slow], alpha=perf["envelope_alphas"][slow]),
+        straight=(asb.OperatingPoint(velocity=perf["envelope_speeds"][slow], alpha_deg=perf["envelope_alphas"][slow]),
                   envelope_twists[slow]),
         turn=(handling.steady_turn(perf["turn_speed"], perf["turn_alpha"], perf["turn_sideslip"], settings.turn_bank_angle,
                                    perf["turn_gamma"]), onp.ravel(perf["turn_twist"])),
@@ -369,7 +369,7 @@ def _stall(dsn, perf) -> dict:
     out = dict(tn713_margin=handling.TN713_MARGIN, tn713_eta=handling.TN713_ETA, bank_angle=settings.turn_bank_angle)
     for name, (op_point, twist) in cases.items():
         r = handling.stall_margins(op_point, twist=built_in + twist, **wing_args)
-        out[name] = dict(speed=op_point.velocity, alpha=op_point.alpha, **{k: r[k] for k in (
+        out[name] = dict(speed=op_point.velocity, alpha=op_point.alpha_deg, **{k: r[k] for k in (
             "alpha_stall", "CL_stall", "L_stall", "eta_stall", "right_stall", "required_07", "margin_07", "criterion",
             "margin_outboard", "criterion_outboard", "criterion_damping", "eta", "strips")})
     return out

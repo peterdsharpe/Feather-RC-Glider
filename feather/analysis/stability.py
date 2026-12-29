@@ -53,7 +53,7 @@ def _alpha_derivatives(method, airplane, op_point, step=ALPHA_STEP) -> dict:
     runs = []
     for sign in (-1, 1):
         shifted = copy.copy(op_point)
-        shifted.alpha = op_point.alpha + sign * step
+        shifted.alpha_deg = op_point.alpha_deg + sign * step
         runs.append(method(airplane=airplane, op_point=shifted).run())
     d_alpha = np.radians(2 * step)
     CLa = (runs[1]["CL"] - runs[0]["CL"]) / d_alpha
@@ -184,10 +184,10 @@ def cg_range(params, x_cgs=None, min_sink: dict = None) -> dict:
     )
     speed = min_sink["speed"]
     glides = pf.glide(design, speed, mass_props=shifted)
-    airplane = design.airplane.with_control_deflections({"Elevator": glides["Elevator"]})
+    airplane = design.airplane.with_control_deflections(deflections_deg={"Elevator": glides["Elevator"]})
     airplane.xyz_ref = [x_cgs, mass_props.y_cg, mass_props.z_cg]
     aero = _alpha_derivatives(
-        METHODS["AeroBuildup"], airplane, asb.OperatingPoint(velocity=speed, alpha=glides["alpha"])
+        METHODS["AeroBuildup"], airplane, asb.OperatingPoint(velocity=speed, alpha_deg=glides["alpha"])
     )
     return dict(
         x_cg=x_cgs,

@@ -248,11 +248,11 @@ def climb(
                 op_point=asb.OperatingPoint(velocity=V.ravel()[index]),
                 mass_props=mass_props,
                 controls=["Elevator"],
-                flight_path_angle=gamma[index],
+                flight_path_angle_deg=gamma[index],
                 analysis=analysis,
             )
             return onp.stack([onp.broadcast_to(x, index.shape) for x in (
-                t.aero["D"], t.op_point.alpha, t.deflections["Elevator"]
+                t.aero["D"], t.op_point.alpha_deg, t.deflections_deg["Elevator"]
             )])
         except RuntimeError:  # Split the points, to find those without a trim
             if len(index) == 1:

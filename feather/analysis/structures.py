@@ -209,11 +209,11 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
     ref = [x_clamp, 0, geo.boom_z]
     V = speed_ratio * perf["speed"]
     alpha = float(np.interp(speed_ratio, [1, *d.Settings().speed_ratios], [perf["alpha"], *perf["envelope_alphas"]]))
-    op_point = asb.OperatingPoint(velocity=V, alpha=alpha)
+    op_point = asb.OperatingPoint(velocity=V, alpha_deg=alpha)
 
     def tail_aero(controls):
         tail = asb.Airplane(wings=[dsn.vtail], xyz_ref=ref, s_ref=1, c_ref=1, b_ref=1)
-        tail = tail.with_control_deflections(controls)
+        tail = tail.with_control_deflections(deflections_deg=controls)
         return asb.AeroBuildup(tail, op_point, model_size="medium").run()
 
     elevator = tail_aero({"Elevator": deflection})
@@ -257,14 +257,14 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
         side_force=Fy,
         sideways=float(side.heave[-1]) / margin,
         torque=torque,
-        twist=float(side.twist[-1]) / margin,
+        twist=float(side.twist_deg[-1]) / margin,
         bending_moment=M_root,
         stress=float(tube.get_stresses(bending_moment=M_root)["axial"]),
-        failure_indices={k: float(v) for k, v in failure.items()},
+        failure_indices={k: float(np.max(v, axis=-1)) for k, v in failure.items()},  # The worst of its cases (5.0)
         x=x,
         heave_line=up.heave / margin,
         sideways_line=side.heave / margin,
-        twist_line=side.twist / margin,
+        twist_line=side.twist_deg / margin,
     )
 
 
@@ -305,7 +305,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
     return dict(
         divergence_speed=float(analysis.get_divergence_speed()),
         flutter_speed=float(analysis.get_flutter_speed()),
-        tip_twist_inviscid=float(np.asarray(aero["twist"])[-1]),
+        tip_twist_inviscid=float(np.asarray(aero["twist_deg"])[-1]),
         GJ_root=float(ws["GJ"][0]),
     )
 

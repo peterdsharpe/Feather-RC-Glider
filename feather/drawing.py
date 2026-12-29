@@ -192,8 +192,8 @@ def _mirror(pts):
 def _wing_planform(wing):
     """Leading- and trailing-edge points of the right half of a wing, root to tip, each (n, 3)."""
     n = len(wing.xsecs)
-    le = np.array([wing._compute_xyz_le_of_WingXSec(i) for i in range(n)], dtype=float)
-    te = np.array([wing._compute_xyz_te_of_WingXSec(i) for i in range(n)], dtype=float)
+    le = np.array([wing._compute_xyz_of_WingXSec(i, 0, 0) for i in range(n)], dtype=float)
+    te = np.array([wing._compute_xyz_of_WingXSec(i, 1, 0) for i in range(n)], dtype=float)
     return le, te
 
 
@@ -202,7 +202,7 @@ def _wing_sections(wing):
     sections = []
     for i, xsec in enumerate(wing.xsecs):
         xg, _, zg = wing._compute_frame_of_WingXSec(i)
-        le = np.asarray(wing._compute_xyz_le_of_WingXSec(i), dtype=float)
+        le = np.asarray(wing._compute_xyz_of_WingXSec(i, 0, 0), dtype=float)
         c = xsec.airfoil.coordinates * float(xsec.chord)
         sections.append(le + np.outer(c[:, 0], xg) + np.outer(c[:, 1], zg))
     return sections
@@ -673,7 +673,7 @@ def _airfoil_detail(sheet, perf, wing, xy, width, params):
     sheet.arrow(a, b)
     sheet.text(b + [0.04, 0.06], _fmt(t * chord, 1), va="bottom")
     bottom = origin[1] + s * coords[:, 1].min() - 0.15 - LINE
-    twist = float(wing.xsecs[-1].twist) - float(xsec.twist)  # Built in, about the spar
+    twist = float(wing.xsecs[-1].twist_deg) - float(xsec.twist_deg)  # Built in, about the spar
     if geo.has_tip_airfoil(params):  # The root's own figures, and the tip's
         root, tip = geo.make_wing_airfoil(params), geo.wing_airfoil_at(params, 1.0)
         sheet.text((xy[0], bottom),
