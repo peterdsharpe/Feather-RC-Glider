@@ -85,6 +85,8 @@ rubber = dict(width=1.6, thickness=1.1, density=930.0, stretch=2.0)
 ### The battery bay [mm]
 strap_stub = (1.5, 1.6)  # Diameter and length of the straps' stubs outside the slot's walls (judged)
 hatch_gap = 0.2  # Round the hatch in its opening (judged)
+shell_lip = 1.5  # Of the bottom half's lip above the parting, inside the top half, and of its foot below (judged)
+shell_lip_gap = 0.1  # Between the lip and the top half (judged)
 lead_hole = 2.0  # In the motor's plate, for its three leads (judged)
 
 ### Bought parts [mm]: sizes from `feather.hardware` where it has them; the rest judged, to draw them
@@ -171,7 +173,7 @@ def pod_shell(params: dict) -> cq.Workplane:
     (`geometry.pod_xsecs`) less the same sections, each `shell_wall` smaller across both ways. Open in front, where
     the motor mount's plate closes it (glued at its rim), and behind, where it ends on the boom: there its last
     section is the boom's bore, so that it feathers out onto the boom (judged: glued there). The pull lines leave it
-    through two holes in its taper.
+    through a notch in its taper. It prints in two halves (`shell_halves`).
     """
     xsecs = geo.pod_xsecs(params)
     n = len(xsecs)
@@ -182,10 +184,48 @@ def pod_shell(params: dict) -> cq.Workplane:
     inner.append([cq.Vector(x_taper, r_bore * np.cos(t), geo.boom_z * MM + r_bore * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 73)[:-1]])
     shell = cq.Workplane().add(outer).cut(cq.Workplane().add(_loft(inner)))
     shell = shell.cut(_rod(x_taper - 40, x_taper + 1, 0, geo.boom_z * MM, r_bore))
-    for path in pull_line_paths(params).values():  # The pull lines' exits, through its taper
-        x0, y, z = path[0]
-        shell = shell.cut(_rod(x0, x_taper + 1, y, z, linkage_hole / 2))
+    # The pull lines' exit: a notch down to the parting, so that the top half lifts off with the lines tied
+    lines = pull_line_paths(params)
+    _, y, z = lines[1][0]
+    y, z, x_box = y + linkage_hole / 2, z + linkage_hole / 2, float(xsecs[-2].xyz_c[0]) * MM
+    shell = shell.cut(_box(x_box, x_taper + 1, -y, y, geo.boom_z * MM, z))
     return shell.cut(_hatch_box(params))
+
+
+def parting_line(params: dict) -> list:
+    """
+    The (x, z) [mm] of the line, seen from the side, along which the shell's halves part: through the middle of each of
+    its cross-sections, where each is widest, so that each half goes on and comes off straight up or down, past
+    everything the shell holds.
+    """
+    return [(float(q.xyz_c[0]) * MM, float(q.xyz_c[2]) * MM) for q in geo.pod_xsecs(params)]
+
+
+def _below_parting(params: dict, raised: float = 0.0) -> cq.Workplane:
+    """Everything below the parting, `raised` [mm] above it."""
+    line = [(x, z + raised) for x, z in parting_line(params)]
+    line = [(line[0][0] - 5, line[0][1]), *line, (line[-1][0] + 5, line[-1][1])]
+    return cq.Workplane("XZ", origin=(0, 100, 0)).polyline([*line, (line[-1][0], -200), (line[0][0], -200)]).close().extrude(200)
+
+
+def shell_halves(params: dict) -> dict:
+    """
+    The shell's two halves as printed [mm], {"pod_shell_bottom", "pod_shell_top"}, parted along `parting_line`. The bottom
+    one is glued on from below, with the battery's hatch in it. The top one comes off, for the brick, the motor's leads
+    and the lines at the servos: it sits over a lip that stands `shell_lip` above the parting inside it, along the box from
+    the slot's front to the taper (`shell_lip_gap` of room), and is held by tape round the pod.
+    """
+    whole, below = pod_shell(params), _below_parting(params)
+    (x0, _), (x1, _) = parting_line(params)[1:3]
+
+    def ring(inset):
+        return cq.Workplane().add(_loft([shell_section(params, i, inset) for i in (1, 2)]))
+
+    band = _below_parting(params, shell_lip).cut(_below_parting(params, -shell_lip))
+    lip_ = ring(shell_wall + shell_lip_gap).cut(ring(2 * shell_wall + shell_lip_gap)).intersect(band)
+    foot = ring(shell_wall - 0.01).cut(ring(shell_wall + shell_lip_gap + 0.01)).intersect(band).intersect(below)  # Joins it to the wall
+    lip_ = lip_.union(foot).intersect(_box(x0 + 0.5, x1 - 0.5, -100, 100, -200, 200))
+    return {"pod_shell_bottom": whole.intersect(below).union(lip_), "pod_shell_top": whole.cut(below)}
 
 
 def _hatch_box(params: dict, gap: float = 0.0) -> cq.Workplane:
@@ -577,7 +617,7 @@ def pod_parts(params: dict) -> dict:
         "motor_mount": (motor_mount(params), pla_density),
         "avionics_mount": (avionics_mount(params), hw.lw_pla_density),
         "wing_mount": (wing_mount(params), hw.lw_pla_density),
-        "pod_shell": (pod_shell(params), hw.lw_pla_density),
+        **{k: (v, hw.lw_pla_density) for k, v in shell_halves(params).items()},
         "pod_hatch": (pod_hatch(params), hw.lw_pla_density),
     }
 
@@ -726,7 +766,7 @@ def pull_line_paths(params: dict) -> dict:
     out = {}
     for side in (1, -1):
         x_h, y_h = tail.horn_station(params)
-        hole = tail.panel_matrix(params, side) @ onp.array([x_h + 1.5, y_h, tail.horn_hole_arm, 1.0])
+        hole = tail.panel_matrix(params, side) @ onp.array([x_h + 1.5, y_h, tail.horn_hole_z(params), 1.0])
         out[side] = onp.array([
             (bx1, side * linkage_hole, z_line),
             (x1 + collar_length, side * linkage_hole, z_line),
@@ -775,7 +815,7 @@ def parts(params: dict) -> list:
     printed = pod_parts(params)
     poses = {  # How each prints (judged): the motor mount and the shell standing on their front faces, the others
         # upright, as drawn
-        "motor_mount": X_UP, "pod_shell": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3), "pod_hatch": X_UP,
+        "motor_mount": X_UP, "pod_shell_bottom": X_UP, "pod_shell_top": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3), "pod_hatch": X_UP,
     }
     out = [
         SolidPart(name=k, group="printed", material="PLA" if density == pla_density else "LW-PLA", density=density,

@@ -251,16 +251,16 @@ def mass_check(params: dict, parts: list = None) -> list:
                   f"{(missing - inside) / 100:.1f} aft of the hinge inboard of the ruddervators and in the hinge gap")
     ### The shell: its full wall ahead of its taper, against the model's wall over the same sections
     xsecs = geo.pod_xsecs(params)
-    shell = next((p for p in parts if p.name == "pod_shell"), None)
+    shell = [p for p in parts if p.name in ("pod_shell_bottom", "pod_shell_top")]
     shell_note = "no shell"
     hatch = next((p.shape.val() for p in parts if p.name == "pod_hatch"), None)
-    if shell is not None:
+    if shell:
         x_end = float(xsecs[-2].xyz_c[0]) * MM
-        ahead = shell.shape.val().intersect(cq.Solid.makeBox(1e3, 1e3, 1e3, cq.Vector(x_end - 1e3, -500, -500)))
+        front = cq.Solid.makeBox(1e3, 1e3, 1e3, cq.Vector(x_end - 1e3, -500, -500))
         model_ahead = hw.lw_pla_density * hw.pod_shell_thickness * asb.Fuselage(xsecs=xsecs[:-1]).area_wetted()
-        ahead = ahead.Volume() + (0.0 if hatch is None else hatch.Volume())
-        shell_note = (f"ahead of its taper {ahead * 1e-9 * shell.density * 1e3:.3f} g against the model's "
-                      f"{model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' holes")
+        ahead = sum(p.shape.val().intersect(front).Volume() for p in shell) + (0.0 if hatch is None else hatch.Volume())
+        shell_note = (f"ahead of its taper {ahead * 1e-9 * shell[0].density * 1e3:.3f} g (the lip between its halves too) against the "
+                      f"model's {model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' notch")
     rows = [
         ("motor, avionics and wing mounts", total(mounts), model["pod"] - pod_wires_mass,
          "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
@@ -268,7 +268,7 @@ def mass_check(params: dict, parts: list = None) -> list:
         ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
         ("pegs, wing band, battery straps", total([p.name for p in parts if p.group == "fastening"]), 0.0,
          "the model has them in its glue: hardware.airframe_extras_mass"),
-        ("pod shell and hatch", total(["pod_shell", "pod_hatch"]), model["pod_shell"], shell_note),
+        ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),
