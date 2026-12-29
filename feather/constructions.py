@@ -959,10 +959,11 @@ def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate)
         return constraints(sec, variables, moment, n_ultimate * moment, n_ultimate * shear, 0 * chord)
 
     outboard, inboard = at(onp.arange(n) + 1.0), at(onp.arange(n) + 2.0)
-    # A layer that has gone (its end at the root) asks for no room: its share of the root's station, which fades there
+    # A layer that has gone (its end at the root) asks for no room: what it hurts counts by its share of the root's
+    # station, which fades there, and holds (a margin of 1) without it (not 0, which would repeat the bound on its end)
     present = np.array([i[0] for i in integrals]) / _covered(1.0, eta)[0][0]
     return {**{f"{k}_at_cap_ends": outboard[k] for k in _HELPED_BY_LAYERS if k in outboard},
-            **{f"{k}_at_cap_ends": inboard[k] * present for k in _HURT_BY_LAYERS}}
+            **{f"{k}_at_cap_ends": 1 - present * (1 - inboard[k]) for k in _HURT_BY_LAYERS}}
 
 
 ##### The wing, for feather.design and feather.mass
