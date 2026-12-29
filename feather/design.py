@@ -478,9 +478,13 @@ class Settings:
     # to build it, priced in sink rate [m/s per hour]: 0 leaves them out; a sweep over it traces each construction's
     # sink against its hours.
     hours_weight: float = 0.0
-    # The layers of cap stock: free (relaxed to a continuous number), or held at the start's (whole layers, rounded
-    # up after a relaxed solve)
-    free_cap_layers: bool = True
+    # What is bought or counted, at a value that exists: names of design variables held at the start's values (sheet and
+    # strip thicknesses, the boom, the cell, whole "cap_layers"), and the ribs as whole bays in each half, with whole
+    # riblets in each (A, A'; None: both spacings free). A result with these free is a guide to which stock to hold, not
+    # a design to build: rounded afterwards, round 12's designs each missed three to nine requirements.
+    held: tuple = ()
+    rib_bays: int | None = None
+    riblets_per_bay: int = 0
     # The planform's smoothing across its breaks (geometry.wing_roughness), in sink rate [m/s]: per unit of the
     # chords' roughness (squared second differences over the root chord) and per deg^2 of the twists'
     chord_roughness_weight: float = 1e-2
@@ -521,6 +525,8 @@ def _problem(
             p.setdefault(key, value)
 
     def variable(name, lower_bound=None, upper_bound=None, **kwargs):
+        if name in settings.held:  # (p has the start's)
+            return
         p[name] = opti.variable(
             init_guess=np.array(start[name]),
             lower_bound=lower_bound,
@@ -583,20 +589,25 @@ def _problem(
             # of 6.8 mm against its 10 mm bound, and masses of 140 kg).
             kind = constructions.settings_of(p).construction
             if kind in ("A", "A'", "H"):
-                p["rib_spacing"] = opti.variable(init_guess=float(np.clip(p["rib_spacing"], 0.011, 0.45)), log_transform=True,
-                                                 lower_bound=0.01, upper_bound=0.5)
-                p["rib_cap_thickness"] = opti.variable(
-                    init_guess=float(np.clip(p["rib_cap_thickness"], 1.05 * hw.rib_cap_thickness_min, 0.9e-3)), log_transform=True,
-                    lower_bound=hw.rib_cap_thickness_min, upper_bound=1e-3,
-                )
-            if kind in ("A", "A'"):
+                if settings.rib_bays:  # As the CAD lays them out (`builtup.rib_stations`)
+                    p["rib_spacing"] = p["span"] / 2 / settings.rib_bays
+                    p["riblet_spacing"] = p["rib_spacing"] / (settings.riblets_per_bay + 1)
+                else:
+                    p["rib_spacing"] = opti.variable(init_guess=float(np.clip(p["rib_spacing"], 0.011, 0.45)), log_transform=True,
+                                                     lower_bound=0.01, upper_bound=0.5)
+                if "rib_cap_thickness" not in settings.held:
+                    p["rib_cap_thickness"] = opti.variable(
+                        init_guess=float(np.clip(p["rib_cap_thickness"], 1.05 * hw.rib_cap_thickness_min, 0.9e-3)), log_transform=True,
+                        lower_bound=hw.rib_cap_thickness_min, upper_bound=1e-3,
+                    )
+            if kind in ("A", "A'") and not settings.rib_bays:
                 p["riblet_spacing"] = opti.variable(init_guess=float(np.clip(p["riblet_spacing"], 0.0055, 0.45)),
                                                     log_transform=True, lower_bound=0.005, upper_bound=0.5)
             # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve): at least
             # one, the least a cap can be, as the CAD builds it (builtup.cap_layer_ends never shortens the first). With a
             # floor of a thousandth of a layer, the relaxed caps took 0.13-0.6 of one strip outboard; rounded up, they
             # added 2-3 g that the requirements, analyzed but not re-solved, then missed (round 12, attempt 10)
-            if settings.free_cap_layers:
+            if "cap_layers" not in settings.held:
                 p["cap_layers"] = opti.variable(init_guess=np.fmax(np.array(p["cap_layers"], dtype=float), 1.02),
                                                 log_transform=True, lower_bound=1.0)
         else:
