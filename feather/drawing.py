@@ -29,6 +29,7 @@ import numpy as np
 import aerosandbox.tools.pretty_plots as p  # noqa: F401 (sets the repository's plot style)
 import aerosandbox.tools.units as u
 
+from feather import constructions
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
@@ -472,6 +473,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         )
     else:
         tail_sheet = f"{params['vtail_sheet_thickness'] * 1e3:.2g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3"
+    layers_at_root = (len(constructions.cap_ends_built(params)) if "cap_ends" in params else
+                      float(np.ravel(params.get("cap_layers", 0))[0]))
     callouts = [
         (top(_mirror(vle[1] + 0.3 * (vte[1] - vle[1]))),
          f"V-tail: {tail_sheet};\n"
@@ -494,7 +497,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps, "
-         f"{float(np.ravel(params['cap_layers'])[0]):.0f} layers at the root,\n"
+         f"{layers_at_root:.0f} layers at the root,\n"
          f"on a balsa web to the tip, at {params['spar_x_over_c']:.0%} chord"
          if params["wing_construction"] in WING_2026 else
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"

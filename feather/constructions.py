@@ -20,7 +20,9 @@ continuous design variables (a dict, `initial_variables`):
 
     rib_spacing        [m]  between ribs (A, A', H)
     riblet_spacing     [m]  between the riblets under the D-box (A, A'); the ribs count as riblets
-    cap_layers         [-]  layers of cap stock in each spar cap, at each station (a relaxed integer)
+    cap_layers         [-]  layers of cap stock in each spar cap, at each station (a relaxed integer); or, where a
+                            design has them, params["cap_ends"] [-]: where each layer above the first ends, as a
+                            fraction of the half-span (`cap_layers_of_ends` gives the layers at the stations)
     rib_cap_thickness  [m]  of the carbon caps on the rib tails (A, A', H)
 
 Everything evaluates with floats and inside an `asb.Opti` problem: aerosandbox.numpy throughout, no branch
@@ -886,6 +888,83 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
     return out
 
 
+##### Where each layer of a spar cap ends
+
+
+def _covered(end, eta):
+    """
+    What a strip from the root to the fraction `end` of the half-span covers of the stations `eta`: the integral from 0
+    to `end` of each station's hat function (1 there, falling linearly to 0 at its neighbours), and each hat's value at
+    `end`, the weights that interpolate linearly there. Both from u, the fraction of each panel that the strip covers.
+    The integrals' first derivatives (the hats) are continuous, so no smoothing is needed; they sum to `end`, also
+    past the root and the tip, where an iterate may be (u is not clipped there), so that their slope never vanishes.
+    """
+    h = onp.diff(eta)
+    inner = onp.arange(len(h))
+    u = np.clip((end - eta[:-1]) / h, onp.where(inner > 0, 0.0, -onp.inf), onp.where(inner < len(h) - 1, 1.0, onp.inf))
+    zero, one = onp.zeros(1), onp.ones(1)
+    integrals = np.concatenate([h * (u - u**2 / 2), zero]) + np.concatenate([zero, h * u**2 / 2])
+    return integrals, np.concatenate([one, u]) - np.concatenate([u, zero])
+
+
+def cap_layers_of_ends(ends, eta):
+    """
+    The layers in each spar cap at the stations `eta`, for stiffness, mass and hours: the first, which runs to the tip,
+    and of each other the share of the station's hat function that lies inboard of its end (`_covered`). So the
+    trapezoidal rule gives each strip's mass exactly, wherever it ends in its panel; a layer whose end goes to the root
+    fades from the first station, its mass falling in proportion to its length to the last.
+    """
+    eta = onp.asarray(eta, dtype=float)
+    whole = _covered(1.0, eta)[0]
+    return onp.ones(len(eta)) + sum(_covered(ends[i], eta)[0] / whole for i in range(np.length(ends)))
+
+
+def cap_ends_built(params: dict):
+    """Where each layer that is built ends, as fractions of the half-span, the first (1, the tip) first: of
+    params["cap_ends"], those that leave a strip longer than it is wide (numbers only, for the CAD and the drawings)."""
+    ends = onp.sort(onp.asarray(params["cap_ends"], dtype=float))[::-1]  # (In order but for a solver's tolerance)
+    width = hw.cap_stocks[settings_of(params).cap_stock]["width"]
+    return onp.concatenate([[1.0], ends[ends * params["span"] / 2 > width]])
+
+
+# The requirements at a layer's end (`cap_end_constraints`): those that the layer helps, just outboard of it, and those
+# that it hurts (it takes its thickness from the web's depth), just inboard
+_HELPED_BY_LAYERS = ("cap_compressive_strength", "cap_buckling_on_web", "web_shear_buckling", "dbox_buckling_1g",
+                     "covering_taut_1g", "nose_skin_wrinkling", "face_wrinkling")
+_HURT_BY_LAYERS = ("caps_fit", "web_shear_strength")
+
+
+def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate) -> dict:
+    """
+    The constraints (`constraints`, >= 0) at the end of each cap layer above the first (params["cap_ends"]), named
+    "..._at_cap_ends": every one that the caps' layers enter, on the side of the end where it is the harder to meet.
+    The stations count a layer that ends near them in part (`cap_layers_of_ends`), and the drop itself lies between
+    them. Of the wing `ws` (`wing_structure`), under its bending moment [N m] and shear [N] at 1 g at the stations, times
+    `n_ultimate` at the ultimate load. The section at an end is the wing's own there (its chord, and its airfoil's
+    blend); the shear is linear between the stations, and the moment its integral, as `structure.bending_moment` has it.
+    """
+    ends = params["cap_ends"]
+    n = np.length(ends)
+    if n == 0:
+        return {}
+    eta, chords, variables = onp.asarray(ws["eta"], dtype=float), ws["chord"], variables_of(params)
+    integrals, hats = zip(*(_covered(ends[i], eta) for i in range(n)))
+    airfoils = [geo.wing_airfoil_at(params, ends[i]) for i in range(n)]
+    chord = np.array([np.sum(hat * chords) for hat in hats])
+    shear = np.array([np.sum(hat * shear_1g) for hat in hats])
+    moment = moment_1g[0] - ws["spar_length_factor"] * ws["half_span"] * np.array([np.sum(i * shear_1g) for i in integrals])
+
+    def at(layers):
+        sec = section(airfoils, chord, ws["settings"], {**variables, "cap_layers": layers}, params["spar_x_over_c"])
+        return constraints(sec, variables, moment, n_ultimate * moment, n_ultimate * shear, 0 * chord)
+
+    outboard, inboard = at(onp.arange(n) + 1.0), at(onp.arange(n) + 2.0)
+    # A layer that has gone (its end at the root) asks for no room: its share of the root's station, which fades there
+    present = np.array([i[0] for i in integrals]) / _covered(1.0, eta)[0][0]
+    return {**{f"{k}_at_cap_ends": outboard[k] for k in _HELPED_BY_LAYERS if k in outboard},
+            **{f"{k}_at_cap_ends": inboard[k] * present for k in _HURT_BY_LAYERS}}
+
+
 ##### The wing, for feather.design and feather.mass
 
 
@@ -898,7 +977,10 @@ def settings_of(params: dict) -> Settings:
 
 
 def variables_of(params: dict) -> dict:
-    """The construction's continuous design variables, from params (a list, as a saved design's, as an array)."""
+    """The construction's continuous design variables, from params (a list, as a saved design's, as an array); the caps'
+    layers at the stations from where they end, if the design says so (params["cap_ends"], `cap_layers_of_ends`)."""
+    if "cap_ends" in params:
+        params = {**params, "cap_layers": cap_layers_of_ends(params["cap_ends"], geo.wing_stations(params))}
     return {k: onp.asarray(params[k], dtype=float) if isinstance(params[k], (list, tuple)) else params[k] for k in VARIABLES}
 
 

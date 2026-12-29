@@ -155,10 +155,22 @@ def _geometry(dsn) -> dict:
         stations=onp.asarray(geo.wing_stations(dsn.params), dtype=float).tolist(),
         spar_x_over_c=float(dsn.params["spar_x_over_c"]),
         # The tube spar of the earlier constructions; the caps and web of 2026-12-27's run to the tip
-        **(dict(cap_layers=onp.asarray(dsn.params["cap_layers"], dtype=float).tolist())
+        **(_cap_layers(dsn.params)
            if d.is_2026_construction(dsn.params) else
            dict(spar_diameters=onp.asarray(dsn.params["spar_diameters"], dtype=float).tolist(), spar_end=geo.spar_end(dsn.params))),
     )
+
+
+def _cap_layers(params) -> dict:
+    """The layers of cap stock at the stations; and of a design that says where each ends (params["cap_ends"]), the
+    layers as they are built: 'cap_layer_steps', each of its 'layers' from its 'eta' to the next."""
+    from feather import constructions as cs
+
+    out = dict(cap_layers=onp.asarray(cs.variables_of(params)["cap_layers"], dtype=float).tolist())
+    if "cap_ends" in params:
+        ends = cs.cap_ends_built(params)
+        out["cap_layer_steps"] = dict(eta=[0.0, *ends[::-1].tolist()], layers=[*range(len(ends), 0, -1), 1])
+    return out
 
 
 def _mesh(dsn, params) -> list:

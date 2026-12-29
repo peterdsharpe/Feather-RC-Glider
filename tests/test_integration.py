@@ -8,6 +8,7 @@ from pathlib import Path
 
 import casadi as cas
 import numpy as onp
+import pytest
 
 import optimize
 from feather import constructions as cs
@@ -31,14 +32,40 @@ def test_problem_builds_with_a_finite_jacobian():
     assert 5 < float(opti.value(outputs["build_hours"], opti.initial())) < 40
 
 
-def test_page_margins_are_the_optimizers():
+def test_cap_ends_are_unknowns():
+    """A design that says where its cap layers end has those as unknowns in place of the layers at the stations, unless
+    held by either name. A layer ended at the root still moves the constraints: no direction is left in which nothing
+    changes (as a free ballast's position without ballast was)."""
+    params = {k: v for k, v in d.load_params(DESIGNS / "design_2026.json").items() if k != "wing_line_x_over_c"}
+    params.update(wing_construction="A", construction_settings={})
+    params.update(cs.initial_variables(len(geo.wing_stations(params))), cap_ends=[0.5, 0.0])
+    guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
+    settings = optimize.settings_for(optimize.SETTINGS, params)
+    for name in ("cap_ends", "cap_layers"):
+        opti, design, outputs = d._problem(dataclasses.replace(settings, held=(name,)), params, free=True, guess=guess)
+        assert design.params["cap_ends"] == [0.5, 0.0] and "cap_ends_in_order" not in outputs["_requirements"]
+        n_held = opti.nx
+    opti, design, outputs = d._problem(settings, params, free=True, guess=guess)
+    assert "cap_layers" not in design.params and opti.nx == n_held + 2
+    assert {"cap_ends_in_order", "wing_cap_compressive_strength_at_cap_ends"} <= set(outputs["_requirements"])
+    x, ends, g = opti.casadi(opti.x), opti.casadi(design.params["cap_ends"]), opti.casadi(opti.g)
+    value = lambda e: onp.asarray(opti.value(opti.array(e), opti.initial()), dtype=float)  # noqa: E731
+    columns = onp.argmax(onp.abs(value(cas.jacobian(ends, x))), axis=1)
+    slopes = value(cas.jacobian(g, x))[:, columns]
+    assert onp.allclose(value(ends).ravel(), [0.5, 0.0]) and onp.isfinite(slopes).all()
+    order = 3  # Rows of cap_ends_in_order, which move with the ends whatever the wing does
+    assert onp.all((onp.abs(slopes) > 1e-6).sum(axis=0) > order + 20)
+
+
+@pytest.mark.parametrize("ends", [{}, {"cap_ends": [0.6, 0.2]}])
+def test_page_margins_are_the_optimizers(ends):
     """The explorer's members' margins (`analysis.structures.construction_margins`) are the optimizer's constraints at
-    the same loads: H's, with its foam nose, at the start of an analysis."""
+    the same loads: H's, with its foam nose, at the start of an analysis; also where each cap layer ends."""
     from feather.analysis import structures
 
     params = {k: v for k, v in d.load_params(DESIGNS / "design_2026.json").items() if k != "wing_line_x_over_c"}
     params.update(wing_construction="H", construction_settings=dict(cap_stock="strip 0.3 x 3 mm"))
-    params.update(cs.initial_variables(len(geo.wing_stations(params))))
+    params.update(cs.initial_variables(len(geo.wing_stations(params))), **ends)
     # As design.analyze sets them: the span and foam that an analysis holds
     settings = dataclasses.replace(optimize.SETTINGS, span=params["span"], foam_density=params["foam_density"])
     opti, design, outputs = d._problem(settings, params, free=False)
@@ -47,3 +74,7 @@ def test_page_margins_are_the_optimizers():
     assert "nose_skin_wrinkling" in page["margins"]
     for name, margin in page["margins"].items():
         assert onp.allclose(onp.asarray(margin, dtype=float) * onp.ones(len(page["eta"])), value(outputs[f"wing_{name}"]), rtol=1e-6, atol=1e-9), name
+    assert ("margins_at_cap_ends" in page) == bool(ends)
+    for name, margin in page.get("margins_at_cap_ends", {}).items():
+        assert len(margin) == len(page["y_cap_ends"]) == 2
+        assert onp.allclose(margin, value(outputs[f"wing_{name}_at_cap_ends"]), rtol=1e-6, atol=1e-9), name

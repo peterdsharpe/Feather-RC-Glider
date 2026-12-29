@@ -117,9 +117,9 @@ def cap_layers_at(params: dict, y) -> int:
     """
     Whole layers in each spar cap at span y [mm], by `feather.cad.builtup`'s rule exactly (`builtup.layers_at`), so
     that the slots hold the caps it lays: layer k runs from the root to the midpoint between the last analysis
-    station with at least k layers (params["cap_layers"]) and the next, or to the tip, which reproduces the model's
-    trapezoidal mass; a strip layer above the first ends sooner where it would leave the web less than
-    builtup.DEPTH_MIN (`builtup.cap_layer_ends`).
+    station with at least k layers (params["cap_layers"]) and the next, or to the tip, or to its own end where the
+    design has one (params["cap_ends"]), which reproduces the model's trapezoidal mass; a strip layer above the first
+    ends sooner where it would leave the web less than builtup.DEPTH_MIN (`builtup.cap_layer_ends`).
     """
     from feather.cad import builtup
 

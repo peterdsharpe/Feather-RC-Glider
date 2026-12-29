@@ -479,9 +479,9 @@ class Settings:
     # sink against its hours.
     hours_weight: float = 0.0
     # What is bought or counted, at a value that exists: names of design variables held at the start's values (sheet and
-    # strip thicknesses, the boom, the cell, whole "cap_layers"), and the ribs as whole bays in each half, with whole
-    # riblets in each (A, A'; None: both spacings free). A result with these free is a guide to which stock to hold, not
-    # a design to build: rounded afterwards, round 12's designs each missed three to nine requirements.
+    # strip thicknesses, the boom, the cell, whole "cap_layers" or their "cap_ends"), and the ribs as whole bays in each half,
+    # with whole riblets in each (A, A'; None: both spacings free). A result with these free is a guide to which stock to
+    # hold, not a design to build: rounded afterwards, round 12's designs each missed three to nine requirements.
     held: tuple = ()
     rib_bays: int | None = None
     riblets_per_bay: int = 0
@@ -523,6 +523,8 @@ def _problem(
     if is_2026_construction(p):  # Napkin sizes where the start has none
         for key, value in constructions.initial_variables(len(geo.wing_stations(p))).items():
             p.setdefault(key, value)
+        if "cap_ends" in p:  # In place of the layers at the stations, which follow from them (`constructions.variables_of`)
+            p.pop("cap_layers")
 
     def variable(name, lower_bound=None, upper_bound=None, **kwargs):
         if name in settings.held:  # (p has the start's)
@@ -607,7 +609,12 @@ def _problem(
             # one, the least a cap can be, as the CAD builds it (builtup.cap_layer_ends never shortens the first). With a
             # floor of a thousandth of a layer, the relaxed caps took 0.13-0.6 of one strip outboard; rounded up, they
             # added 2-3 g that the requirements, analyzed but not re-solved, then missed (round 12, attempt 10)
-            if "cap_layers" not in settings.held:
+            # Or, where the design has them, where each layer above the first ends, each inboard of the one below it
+            # (the requirement cap_ends_in_order holds their bounds, 0 and 1, too)
+            if "cap_ends" in p:
+                if np.length(p["cap_ends"]) and "cap_layers" not in settings.held:  # Held by either name
+                    variable("cap_ends")
+            elif "cap_layers" not in settings.held:
                 p["cap_layers"] = opti.variable(init_guess=np.fmax(np.array(p["cap_layers"], dtype=float), 1.02),
                                                 log_transform=True, lower_bound=1.0)
         else:
@@ -1023,6 +1030,10 @@ def _problem(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
             structure.N_ULTIMATE * shear_1g, aft_ultimate,
         )
+        if "cap_ends" in p:
+            construction_constraints.update(
+                constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE)
+            )
         build = constructions.build(eta, chords, p["span"] / 2, geo.wing_airfoil_at(p, eta), construction_settings,
                                     construction_variables, x_spar)
         build_hours = build["hours"]
@@ -1096,6 +1107,8 @@ def _problem(
             # outboard, so the relaxed layers do, and the rounding after the solve steps them (round12.py); the
             # constraint duplicated the bounds where the outer stations' layers reached zero.
             requirements.update({f"wing_{name}": value >= 0 for name, value in construction_constraints.items()})
+            if np.is_symbolic(p.get("cap_ends")):  # 1 >= the second layer's end >= the third's ... >= 0
+                requirements["cap_ends_in_order"] = -np.diff(np.concatenate([np.ones(1), p["cap_ends"], np.zeros(1)])) >= 0
             if raw_cambers:  # The flex within the flap model's range in every trim, as a bounded margin
                 requirements["aft_flex_in_range"] = np.concatenate([
                     constructions._margin(CAMBER_MAX, raw, 0.1) for raw in raw_cambers

@@ -146,7 +146,13 @@ def test_layer_end_rule_and_cap_mass():
     ends0 = b.cap_layer_ends(p0)  # Layer 2 ends sooner, where it would leave the web DEPTH_MIN: it cannot reach the tip
     assert np.isclose(ends0[0], (y[-2] + y[-1]) / 2) and ends0[1] < ends0[0]
     assert b.Station(p0, ends0[1] + 0.01, n_layers=0).room(2) <= b.DEPTH_MIN < b.Station(p0, ends0[1], n_layers=0).room(2)
-    for p_ in (dict(p, wing_sweep=0.0), load("A_rod"), load("H_strip")):
+    # Where the design says where each layer ends, there; a layer ended within a strip's width of the root is not built
+    own = {k: v for k, v in p.items() if k != "cap_layers"} | dict(cap_ends=[0.72, 0.31, 0.001])
+    assert np.allclose(b.cap_layer_ends(own), np.array([1.0, 0.72, 0.31]) * y[-1])
+    assert [b.layers_at(own, f * y[-1]) for f in (0, 0.30, 0.32, 0.71, 0.73, 1)] == [3, 3, 2, 2, 1, 1]
+    caps = [q for q in b.parts(own) if q.group == "spar_cap"]
+    assert sorted({round(float(q.path[-1, 1]), 6) for q in caps}) == sorted(np.round(b.cap_layer_ends(own), 6)) and len(caps) == 6
+    for p_ in (dict(p, wing_sweep=0.0), dict(own, wing_sweep=0.0, cap_ends=[0.72, 0.31]), load("A_rod"), load("H_strip")):
         rows = {g: (c, m) for g, c, m in b.mass_check(p_)}
         cad, model = rows["spar_cap"]
         assert abs(cad / model - 1) < 0.01  # Exact but for the root's cant and the path's sweep
