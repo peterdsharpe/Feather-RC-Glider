@@ -589,7 +589,8 @@ def _strips(params) -> list:
 
 def _dihedral_gauge(params) -> cq.Solid:
     """The root fence: a wedge on the board whose outboard face is the root rib's inboard face, the plane of symmetry,
-    canted by the dihedral, from the rear tab forward to the leading edge (or as far as the bed allows)."""
+    canted by the dihedral, from the rear tab forward to the leading edge (or as far as the bed allows); with a notch, open
+    at the top and inboard, through which the dihedral brace (or its dummy) stands out of the half."""
     zb = board_z(params)
     tan = np.tan(np.radians(dihedral(params)))
     y0 = rib_y_at(params, 0, zb) - rib_sheet(params) / 2 / np.cos(np.radians(dihedral(params)))  # That face at the board
@@ -598,7 +599,12 @@ def _dihedral_gauge(params) -> cq.Solid:
     x1 = rib_tabs(params)[0][1][1] + RAIL_WALL
     x0 = max(float(x[0]), x1 - (BED[0] - 2 * BED_MARGIN))
     pts = [(x0, y0 - FENCE_DEPTH, zb), (x0, y0, zb), (x0, y0 + h * tan, zb + h), (x0, y0 - FENCE_DEPTH, zb + h)]
-    return _prism(pts, (x1 - x0, 0, 0))
+    fence = _prism(pts, (x1 - x0, 0, 0))
+    b = _builtup()
+    brace = b._brace(params)
+    _, _, bottom = b._brace_edges(params, brace["x"], brace["thickness"], brace["y1"])
+    w, z = brace["thickness"] / 2 + CLEAR, float(bottom[0].min()) - CLEAR
+    return fence.cut(cq.Solid.makeBox(2 * w, FENCE_DEPTH + 50, h + 10, cq.Vector(brace["x"] - w, y0 - FENCE_DEPTH - 10, z)))
 
 
 def _fit_coupon(params) -> cq.Solid:

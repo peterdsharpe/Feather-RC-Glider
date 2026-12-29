@@ -159,7 +159,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
         sheets = {w: next(s for s in flat if w in s) for w in ("V-tail panel at 1:1", "Bill of materials", "Notes: ", "Wing half plan (")}
         assert all("1.5 mm rohacell core, glass skins at +-45 deg" in sheets[w] for w in ("V-tail panel at 1:1", "Notes: "))
         bill = " ".join(s for s in flat if "Bill of materials" in s)
-        assert all(w in bill for w in ("rohacell", "1.5 mm sheet", "glass", "0.027 mm sheet"))
+        assert all(w in bill for w in ("rohacell", "1.5 mm sheet", "25 g/m^2 E-glass, style 106, 0.027 mm cured", "nitrate dope", "slow epoxy", "foam tape"))
         half = params["span"] / 2e-3
         assert f"D-box joints at y {half / 2:.1f}" in sheets["Wing half plan ("] and f"cap layers end at y {half / 2:.1f}" in sheets["Wing half plan ("]
         assert "riblets: 48 a half" in sheets["Wing half plan ("]
@@ -397,6 +397,24 @@ def test_build_sequence(name):
     wing = sum(float(m.mass) for k, m in masses.items() if k.startswith("wing_"))
     assert 1 - b["per_slide"] == pytest.approx(wing / sum(float(m.mass) for m in masses.values()), abs=0.06)  # Its glue too
     assert f"margin {builtup._brace(params)['bond_margin']:.2f}" in builtup.brace_note(params)
+    if name in ("A_strip", "H_strip"):  # The joint is proved before it is covered, at the limit load's moment
+        assert at("Dry-fit the halves") < at("Join, standing on the tabs") < at("Proof-load the joint") < at("Cover the top aft")
+        proof = builtup.proof_load(params)
+        assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(builtup._brace(params)["moment"])
+
+
+def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
+    """A': the bottom film goes on and is shrunk with the wing on its back, where the iron reaches it, before the top. H: the
+    caps are on the nose before the glass that covers them, and the ribs come after both."""
+    from feather.drawings import sequence
+
+    def order(name, *words):
+        steps = sequence.build_sequence(d.load_params(ROOT / "tests" / "data" / f"{name}.json"))[0][1]
+        at = [next(i for i, s in enumerate(steps) if w in s) for w in words]
+        assert at == sorted(at) and len(set(at)) == len(at), (words, at)
+
+    order("A1_h1_b5_thincaps", "Bottom rib caps on", "Turn the wing over", "Shrink it as it lies, the bottom up", "Cover the top aft of the spar")
+    order("H_h1_b5_x", "glue the web upright", "Slow epoxy on the bottom cap", "Wrap the cloth round the leading edge", "Rib tails down", "Top rib caps")
 
 
 def test_one_number_for_each_quantity(tmp_path, monkeypatch):
@@ -417,5 +435,12 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     spar = next(s for s in flat if "Spar schedule" in s)
     y0, y1, _ = builtup.web_span(params)
     assert f"{builtup.station(params, y0).h_web:.2f}-" in spar and "wedge" in spar
-    for word in ("Detail: wing mount", "Detail: root joint", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
+    rows = {r["parts"]: r["size_mm"] for r in bom.bom_rows(parts) if r["group"] == "web"}
+    assert all(rows[p.name].split(" x ")[1] in spar for p in parts if p.group == "web" and p.name in rows and isinstance(p, FlatPart))  # Heights as cut
+    joint = next(s for s in flat if "Detail: root joint" in s)
+    assert f"the web starts here, y {y0:.1f}" in joint and f"the web starts at y {y0:.1f}" in " ".join(spar.split())
+    pod_sheet, shell = next(s for s in flat if "Pod at 1:1" in s), max(bom.extent(p.shape.val())[0] for p in parts if p.name.startswith("pod_shell"))
+    assert f"shell {shell:.1f}" in pod_sheet
+    assert all("Feather A: built-up wing, open bottom" in s for s in flat)  # Its plain name, in every title block
+    for word in ("Detail: wing mount", "Detail: root joint", "Detail: pod across", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
         assert any(word in s for s in flat), word

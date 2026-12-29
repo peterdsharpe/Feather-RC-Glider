@@ -70,7 +70,9 @@ carbon plate takes 500 MPa), standing on edge between the stacks' inner faces in
 ends), its edges glued to the caps' inner faces with epoxy. Two things size it, at the root's ultimate moment
 (`feather.structure`): its section modulus, at `BRACE_STRENGTH`; and its bond, which takes each cap's force (the moment
 over the caps' distance, times `FITTING_FACTOR`) through the area where the brace's edge lies on the cap, at
-`BRACE_BOND_STRENGTH` (`_brace`). It is one flat part in the airplane's frame (`mirrored_twin` False), straight across
+`BRACE_BOND_STRENGTH`, with a margin of `BRACE_BOND_MARGIN` (`_brace`). Each half slides onto it along its own spar caps
+(`slide_direction`), so its edges are no deeper than the gap between the caps anywhere on that way (`_brace_edges`), and the
+root rib is open over it (`_brace_way`). It is one flat part in the airplane's frame (`mirrored_twin` False), straight across
 the swept spar's V, which it crosses halfway along each arm: the sweep, not the arm, then limits the area. The rib
 pieces it passes end at its faces; on H, B' and B the foam is relieved by hand where it stands.
 
@@ -113,8 +115,15 @@ BRACE_ARM_MAX = 40.0  # [mm] (judged: ahead of the first riblets and ribs)
 # 31 MPa lap shear of a toughened epoxy (3M DP420) on etched aluminium (its data sheet, from memory: check), for a
 # hand-abraded, uneven glue line and the shear's peaks at the overlap's ends. CA is brittle and takes no gap: not here.
 BRACE_BOND_STRENGTH = 10e6
+# The least margin of that bond: its strength is judged, one half's is made blind, and nothing else holds the wing together.
+BRACE_BOND_MARGIN = 1.5  # (judged)
+BRACE_GLUE = 0.05  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
+BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
+# The clear nitrate dope that keeps damp out of the bare D-box, on its outside, dry [kg/m^2]: one thin coat, thinned 1:1
+# (judged; not in the mass model). A water-based sealer would warp sheet this thin.
+SEALER = 4e-3
 FITTING_FACTOR = 1.15  # On a fitting's load, whose strength no test proves (CS 22.625)
-_CACHE = {}
+_CACHE, _BRACES = {}, {}
 
 
 ##### Small 2-D geometry (numpy; boolean operations through OpenCASCADE's faces)
@@ -674,13 +683,49 @@ def riblets_per_bay(params) -> int:
     return max(0, int(round(np.diff(rib_stations(params))[0] / (float(params["riblet_spacing"]) * MM))) - 1)
 
 
+def slide_direction(params) -> np.ndarray:
+    """The unit vector [half's frame] along which a half slides onto the brace: along its spar caps, in plan along the swept
+    spar line and in height midway between the caps. Across them (square to the root) a swept spar's would jam: the gap
+    between the caps changes along the chord, and the straight plate crosses them."""
+    y = 2 * BRACE_ARM_MAX
+    a, b = station(params, 0.0), station(params, y)
+    middle = [(st.stack_inner(True, st.xs) + st.stack_inner(False, st.xs)) / 2 for st in (a, b)]
+    v = np.array([(b.x_spar - a.x_spar) / y, 1.0, float(middle[1] - middle[0]) / y])
+    return v / np.linalg.norm(v)
+
+
+def _brace_edges(params, x, t, y1, glue=BRACE_GLUE, n=17):
+    """(y, top, bottom) [mm, half's frame] of the edges of a plate `t` thick, its middle plane at x, from y = 0 to y1, on its
+    front and aft faces (the last axis), as filed to the caps' slope: the highest and lowest that slide in along
+    `slide_direction` past every place between the root and their own, less `glue`."""
+    y = np.linspace(0.0, y1, n)
+    sts = [station(params, q) for q in y]
+    x_spar = np.array([st.x_spar for st in sts])
+    rise = slide_direction(params)
+    rise = rise[2] / rise[1]
+    out = []
+    for upper, pick, sign in ((True, np.min, -1), (False, np.max, 1)):
+        z = np.array([[st.stack_inner(upper, st.xs + np.array([-1.0, 1.0])) for st in sts]])[0]  # Straight across the chord
+        z0, dz = z.mean(axis=1), (z[:, 1] - z[:, 0]) / 2
+        edge = []
+        for i in range(n):  # The point's distance behind the spar line stays as the half slides
+            off = x + np.array([-0.5, 0.5]) * t - x_spar[i]
+            edge.append(pick(z0[: i + 1, None] + dz[: i + 1, None] * off + rise * (y[i] - y[: i + 1, None]), axis=0))
+        out.append(np.array(edge) + sign * glue)
+    return y, out[0], out[1]
+
+
 def _brace(params):
     """The dihedral brace [mm]: its thickness, arm (each side, from the plane of symmetry), y0 and y1 (that plane and the
-    arm's end, in the half's frame at the spar's height), x (its middle plane's), height and bond_area [mm^2]; and what
-    it carries: moment [N m] at the root, ultimate, stress [Pa], force [N] in each cap, and bond_margin."""
+    arm's end, in the half's frame at the spar's height), x (its middle plane's), height (at the middle) and bond_area
+    [mm^2]; and what it carries: moment [N m] at the root, ultimate, stress [Pa], force [N] in each cap, and bond_margin.
+    The lightest plate whose bond's margin is at least `BRACE_BOND_MARGIN` and its own at least 1."""
     from feather import mass as mass_model
     from feather import structure
 
+    key = _key(params)
+    if key in _BRACES:
+        return _BRACES[key]
     ws = C.wing_structure(params)
     m = mass_model.total(mass_model.make_mass_props(params, geo.make_airplane(params), ws)).mass
     mpl, _ = structure.mass_per_length(ws)
@@ -700,17 +745,32 @@ def _brace(params):
         y = np.linspace(0, arm, 201)
         over = np.clip((w + t) / 2 - np.abs(slope * (arm / 2 - y)), 0, min(t, w))  # The cap's width on its edge
         area = float(np.trapezoid(over, y))
-        return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y_sym + float(arm), moment=moment, height=h,
-                    x=root.x_spar + slope * (y_sym + arm / 2), slope=slope,
-                    stress=6 * moment / (t * 1e-3 * (h * 1e-3) ** 2), force=force, bond_area=area,
+        x, y1 = root.x_spar + slope * (y_sym + arm / 2), y_sym + float(arm)
+        _, top, bottom = _brace_edges(params, x, t, y1, n=2)
+        d = np.maximum(np.linspace(*(top[0] - bottom[0]), 9), DEPTH_MIN)  # Across its thickness, at the middle
+        inertia = float(np.trapezoid(d**3 / 12, np.linspace(0, t, 9)))
+        return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y1, moment=moment, height=float(d.mean()), x=x, slope=slope,
+                    stress=moment * float(d.max()) / 2 / inertia * 1e9, force=force, bond_area=area,
                     bond_margin=BRACE_BOND_STRENGTH * area * 1e-6 / (FITTING_FACTOR * force))
 
     arms = np.arange(np.ceil(2 * BRACE_ARM * h) / 2, BRACE_ARM_MAX + 0.1, 0.5)
     sized = [size(t, a) for t in BRACE_PLATES for a in arms]
-    good = [b for b in sized if b["stress"] <= BRACE_STRENGTH and b["bond_margin"] >= 1]
+    good = [b for b in sized if b["stress"] <= BRACE_STRENGTH and b["bond_margin"] >= BRACE_BOND_MARGIN]
     if good:  # The lightest
-        return min(good, key=lambda b: (b["thickness"] * b["arm"], b["thickness"]))
-    return max(sized, key=lambda b: min(b["bond_margin"], BRACE_STRENGTH / b["stress"]))  # `brace_note` says so
+        out = min(good, key=lambda b: (b["thickness"] * b["arm"], b["thickness"]))
+    else:
+        out = max(sized, key=lambda b: min(b["bond_margin"] / BRACE_BOND_MARGIN, BRACE_STRENGTH / b["stress"]))  # `brace_note` says so
+    if len(_BRACES) > 64:
+        _BRACES.clear()
+    _BRACES[key] = out
+    return out
+
+
+def _brace_way(params, brace, y) -> np.ndarray:
+    """The room [mm behind the spar line, front and aft] that the brace takes at span y on its way in along the caps: that of
+    all of it that passes there."""
+    off = brace["x"] - np.array([station(params, q).x_spar for q in (min(y, brace["y1"]), brace["y1"])])
+    return np.array([off.min(), off.max()]) + np.array([-1, 1]) * (brace["thickness"] / 2 + BRACE_ROOM)
 
 
 def brace_note(params) -> str:
@@ -719,8 +779,37 @@ def brace_note(params) -> str:
     note = (f"root ultimate moment {b['moment']:.2f} N m: {b['stress'] / 1e6:.0f} MPa in the plate against "
             f"{BRACE_STRENGTH / 1e6:.0f}, margin {BRACE_STRENGTH / b['stress']:.2f}; each cap's {b['force']:.0f} N x "
             f"{FITTING_FACTOR} (CS 22.625) through {b['bond_area']:.1f} mm^2 of epoxy at {BRACE_BOND_STRENGTH / 1e6:.0f} MPa "
-            f"(judged), margin {b['bond_margin']:.2f}")
-    return note + ("" if min(b["bond_margin"], BRACE_STRENGTH / b["stress"]) >= 1 else "; TOO WEAK: no flat plate carries it")
+            f"(judged), margin {b['bond_margin']:.2f} (at least {BRACE_BOND_MARGIN:g})")
+    weak = b["bond_margin"] < BRACE_BOND_MARGIN or b["stress"] > BRACE_STRENGTH
+    return note + ("; TOO WEAK: no flat plate carries it with that margin" if weak else "")
+
+
+def proof_load(params) -> dict:
+    """The joint's proof load: the joined half-wings on two supports under the spar at y [mm] either side of the root (the rib
+    nearest 0.25 m or so), and `mass` [kg] hung at the middle, which bends the root as the limit load does (the ultimate
+    moment over `hw.ultimate_factor`)."""
+    ribs = rib_stations(params)[1:]
+    y = float(ribs[np.argmin(np.abs(ribs - 200.0))])
+    moment = _brace(params)["moment"] / hw.ultimate_factor
+    return dict(y=y, moment=moment, mass=2 * moment / (y * 1e-3) / hw.g)
+
+
+def sealer_mass(params) -> float:
+    """Of the dope on the D-box's outside, both halves' [kg] (A, A'): `SEALER`; in no part, and not in the mass model."""
+    return sum(p.area() * (2 if p.mirrored_twin else 1) for p in parts(params) if p.group == "dbox") * 1e-6 * SEALER
+
+
+def film_pull(params) -> float:
+    """What the shrunk film pulls away from each bottom rib cap with [N per m of rib], where the lower surface is hollow
+    (A'): its tension times the hollow's curvature (of the parabola nearest the surface aft of the spar) times the ribs' spacing."""
+    tension = hw.mylar_shrink_stress * C.settings_of(params).mylar
+    curvature = []
+    for y in rib_stations(params):
+        st = station(params, y)
+        _, lower = st.inset(0.0)
+        x, z = lower[lower[:, 0] > st.x_cap_aft].T * 1e-3
+        curvature.append(-2 * np.polyfit(x - x.mean(), z, 2)[0])
+    return max(0.0, tension * max(curvature) * float(rib_stations(params)[1]) * 1e-3)
 
 
 def web_span(params) -> tuple:
@@ -751,7 +840,7 @@ def web_span(params) -> tuple:
 
 def _rib_body(st: Station, brace=None, wedge=False):
     """The rib at station st, in its chord frame: {'nose': outline or None, 'tail': outline}, apart by the web, or by the
-    brace in its place, or, where only the wedge fits between the caps, by the caps; and where its caps start and its balsa ends."""
+    brace's way in (`_brace_way`), or, where only the wedge fits between the caps, by the caps; and where its caps start and its balsa ends."""
     kind = st.kind
     out = {}
     notches = [n for n in (st.cap_notch(True), st.cap_notch(False)) if n is not None]
@@ -761,7 +850,7 @@ def _rib_body(st: Station, brace=None, wedge=False):
             face = _bool("cut", face, _face(n))
         return face
 
-    x_web = np.array([-0.5, 0.5]) * (st.x_cap_aft - st.x_cap_front if wedge else st.t_web) if brace is None else brace["x"] - st.x_spar + np.array([-0.5, 0.5]) * brace["thickness"]
+    x_web = np.array([-0.5, 0.5]) * (st.x_cap_aft - st.x_cap_front if wedge else st.t_web) if brace is None else _brace_way(st.params, brace, st.y)
     if kind in ("A", "A'"):
         square, x_seat = st.le_square()
         nose = st.inset_face(st.t_skin, x_seat, st.xs + x_web[0])
@@ -850,6 +939,16 @@ def tabs(params) -> list:
 
 
 ##### Developed sheets
+
+
+def _from_symmetry(params, path) -> np.ndarray:
+    """A strip's path from y = 0 out [mm, half's frame], its first point moved along its first segment to the plane of
+    symmetry, which the dihedral cants."""
+    path = np.array(path, dtype=float)
+    a, v = path[0], (path[1] - path[0]) / (path[1, 1] - path[0, 1])
+    t = np.tan(_dihedral(params))
+    path[0] = a + v * (a[2] * t / (1 - v[2] * t))
+    return path
 
 
 def _circle_xy(p1, p2, r1, r2, ref):
@@ -1127,7 +1226,7 @@ def _build(params):
     cap_density = cap["mass_per_length"] / cap["area"]
     for k, y_end in enumerate(ends):
         for side, upper in (("top", True), ("bottom", False)):
-            path, ups = [], []
+            path, ups, chordwise = [], [], []
             for y in y_st[y_st <= y_end + 1e-9]:
                 st = station(params, min(y, y_end - 1e-6) if y >= y_end else y)
                 P, T, N = st.cap_frame(upper)
@@ -1136,11 +1235,14 @@ def _build(params):
                     center = P + T * st.rod_offsets(k + 1)[k] + N * h / 2
                 else:
                     center = P + N * (k + 0.5) * h
-                p3 = st.to_3d(center[None, :], canted=(y <= 0))[0]
+                p3 = st.to_3d(center[None, :])[0]
                 path.append(p3)
                 ups.append(-st.normal_to_3d(N))
-            path = np.array(path)
+                chordwise.append(st.normal_to_3d(T))
+            path = _from_symmetry(params, path)
             path[-1, 1] = y_end
+            flat = np.cross(chordwise, np.gradient(path, axis=0))  # Flat on the skin, along the chord and along itself
+            ups = flat / np.linalg.norm(flat, axis=1)[:, None] * np.sign(np.sum(flat * ups, axis=1))[:, None]
             parts.append(StockPart(
                 name=f"spar_cap_{side}_{k + 1}", group="spar_cap", material="carbon", stock=sv.cap_stock,
                 section=(cap["width"] * MM,) if cap.get("bundled") else (cap["width"] * MM, cap["height"] * MM),
@@ -1201,36 +1303,36 @@ def _build(params):
                                   f"span, sanded from {h_fill[0]:.2f} to {h_fill[-1]:.2f} mm high"))
 
     # Dihedral brace, in the web's place at the root, across both halves (airplane frame), its edges on the caps: its
-    # outline at the higher (lower) of the top (bottom) cap's inner face over its thickness, to be filed to their slope
+    # outline as deep as slides in between them (`_brace_edges`), to be filed to their slope across its thickness
     t_b, arm = brace["thickness"], brace["arm"]
-    y_b = np.linspace(0, brace["y1"], 9)
-    faces = np.array([[station(params, y).stack_inner(upper, station(params, y).xs + brace["x"] - station(params, y).x_spar
-                                                      + np.array([-0.5, 0.5]) * t_b) for upper in (True, False)] for y in y_b])
-    bt, bb = faces[:, 0].max(axis=1), faces[:, 1].min(axis=1)
-    bevels = np.degrees(np.arctan((faces[0, :, 1] - faces[0, :, 0]) / t_b))
+    y_b, tops, bots = _brace_edges(params, brace["x"], t_b, brace["y1"])
+    bevels = np.degrees(np.arctan([(e[0, 1] - e[0, 0]) / t_b for e in (tops, bots)]))
 
     def to_air(y, z):  # The half's (y, z) to the airplane's (y, z)
         return np.stack([y * np.cos(g) - z * np.sin(g), y * np.sin(g) + z * np.cos(g)], axis=-1)
 
-    right_top, right_bot = to_air(y_b, bt), to_air(y_b, bb)
     # Its edges meet the plane of symmetry where each half's edge crosses it
     def at_center(line):
         a, b = line[0], line[1]
         return a + (b - a) * (0 - a[0]) / (b[0] - a[0])
 
-    rt = np.vstack([[at_center(right_top)], right_top[right_top[:, 0] > 0]])
-    rb = np.vstack([[at_center(right_bot)], right_bot[right_bot[:, 0] > 0]])
-    mirror = np.array([-1.0, 1.0])
-    outline = np.vstack([rb, rt[::-1], (rt * mirror)[1:], (rb * mirror)[::-1][:-1]])
-    outline = _ccw(_dedupe(outline))
+    def both_halves(top, bottom):
+        right_top, right_bot = to_air(y_b, top), to_air(y_b, bottom)
+        rt = np.vstack([[at_center(right_top)], right_top[right_top[:, 0] > 0]])
+        rb = np.vstack([[at_center(right_bot)], right_bot[right_bot[:, 0] > 0]])
+        mirror = np.array([-1.0, 1.0])
+        return _dedupe(np.vstack([rb, rt[::-1], (rt * mirror)[1:], (rb * mirror)[::-1][:-1]]))
+
+    outline = _ccw(both_halves(tops.max(axis=1), bots.min(axis=1)))  # The blank, before its edges are filed
     x_face = brace["x"] - t_b / 2
     parts.append(FlatPart(
         name="dihedral_brace", group="brace", material="carbon_plate", thickness=t_b, density=BRACE_DENSITY,
         outline=outline, grain=(1.0, 0.0), mirrored_twin=False, frame="airplane",
-        label=(f"dihedral brace, {t_b} mm carbon plate, {2 * arm:.0f} mm long, on edge between the caps; its top edge filed "
+        label=(f"dihedral brace, {t_b} mm carbon plate, {2 * arm:.0f} mm long, on edge between the caps, {BRACE_GLUE:g} mm of glue at each; its top edge filed "
                f"{abs(bevels[0]):.1f} deg and its bottom edge {abs(bevels[1]):.1f} deg to their slope, "
                f"{'higher' if bevels[0] > 0 else 'lower'} and {'higher' if bevels[1] > 0 else 'lower'} behind; " + brace_note(params)),
         placement=_placement([x_face, 0.0, 0.0], [0, 1, 0], [0, 0, 1])))
+    parts[-1].formed = [np.insert(both_halves(tops[:, k], bots[:, k]), 0, x_face + k * t_b, axis=1) for k in (0, 1)]  # As filed
     extra["brace"], extra["web_span"] = brace, (web_from, web_to, fill_to)
 
     # D-box sheets (A, A'), leading edge round the nose to the caps' aft edge, pieces at most a mat's length
@@ -1271,11 +1373,11 @@ def _build(params):
         for y in y_le:
             st = station(params, y)
             sq, _ = st.le_square()
-            path.append(st.to_3d(sq.mean(axis=0)[None, :], canted=(y <= 0))[0])
+            path.append(st.to_3d(sq.mean(axis=0)[None, :])[0])
             ups.append(st.normal_to_3d(np.array([0.0, 1.0])))
         parts.append(StockPart(
             name="le_strip", group="le_strip", material="balsa", stock=f"{a_le:.2f} mm sq hard balsa (1/16 in)",
-            section=(a_le, a_le), density=balsa, path=np.array(path), up=np.array(ups),
+            section=(a_le, a_le), density=balsa, path=_from_symmetry(params, path), up=np.array(ups),
             label="leading-edge strip, front corners sanded to the D-box's inside"))
     if ribbed:
         te = hw.cap_stocks[sv.te_strip]
@@ -1283,12 +1385,12 @@ def _build(params):
         for y in y_le:
             st = station(params, y)
             m, e, nrm = st.te_strip()
-            path.append(st.to_3d(m[None, :], canted=(y <= 0))[0])
+            path.append(st.to_3d(m[None, :])[0])
             ups.append(st.normal_to_3d(nrm))
         parts.append(StockPart(
             name="te_strip", group="te_strip", material="carbon", stock=sv.te_strip,
             section=(te["width"] * MM, te["height"] * MM), density=te["mass_per_length"] / te["area"],
-            path=np.array(path), up=np.array(ups), label="trailing-edge strip, laid flat"))
+            path=_from_symmetry(params, path), up=np.array(ups), label="trailing-edge strip, laid flat"))
 
         # Films: top aft of the caps (A, H), and the bottom too (A'); a pattern with its glue margin all round
         film_density = (hw.mylar_films[sv.mylar] + hw.mylar_adhesive_areal_density) / (sv.mylar * MM) * 1e3  # kg/m^3
@@ -1320,12 +1422,12 @@ def parts(params) -> list:
 
 
 def formed_shape(part):
-    """The CadQuery shape of a formed sheet (a D-box sheet: a solid lofted through its sections; a film: a ruled
+    """The CadQuery shape of a formed sheet (the brace as filed, between its two faces; a D-box sheet: a solid lofted through its sections; a film: a ruled
     shell through its surface), in the wing half's frame."""
     sections = part.formed[:: max(1, len(part.formed) // 24)] + ([part.formed[-1]] if (len(part.formed) - 1) % max(1, len(part.formed) // 24) else [])
     step = max(1, len(sections[0]) // 64)
     sections = [np.vstack([s[::step], s[-1:]]) if (len(s) - 1) % step else s[::step] for s in sections]
-    if part.group == "dbox":
+    if part.group in ("dbox", "brace"):
         return _loft(sections)
     return _ruled_shell(sections)
 
@@ -1520,7 +1622,7 @@ def solid_of(part):
     import cadquery as cq
 
     if isinstance(part, FlatPart):
-        if part.placement is None:
+        if part.formed is not None:
             return formed_shape(part)
         face = _face(_decimate(part.outline))
         solid = cq.Solid.extrudeLinear(face, cq.Vector(0, 0, part.thickness))

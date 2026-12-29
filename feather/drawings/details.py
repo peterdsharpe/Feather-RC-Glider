@@ -50,7 +50,7 @@ def visible_edges(shape, view) -> list:
             continue
         BRepLib.BuildCurves3d_s(c)
         for e in cq.Shape.cast(c).Edges():
-            out.append(np.array([[v.x, v.y] for v in e.positions(np.linspace(0, 1, 2 if e.geomType() == "LINE" else 12))]))
+            out.append(np.array([[v.x, v.y] for v in e.positions(np.linspace(0, 1, 2 if e.geomType() == "LINE" else 40))]))
     return out
 
 
@@ -76,6 +76,74 @@ def _slab(shape, x0, x1):
 def _note(page, xy, text, width):
     lines = [ln for t in text for ln in textwrap.wrap(t, width, subsequent_indent="  ")]
     page.text(xy, "\n".join(lines))
+
+
+def sheet_pod_sections(params, perf, ctx):
+    """The pod across: the shell's halves, the tray, the battery's slot, straps and hatch, and the lines' notch; and how the
+    shell goes on."""
+    from feather import drawings as dr
+
+    if pod.has_spar_tube(params):
+        return []
+    page = dr.Page("Detail: pod across", dr.TABLOID, "2:1")
+    page.heading("The pod across, 2:1, seen from ahead: what the shell holds, and how it opens",
+                 "The bottom half of the shell is glued on; the top half sits over its lip and is only taped, so that the brick, the leads and the lines stay within reach.\n"
+                 "The battery leaves through the hatch below, once its two rubber straps are off their stubs.")
+    fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_hatch="#f9cb9c",
+                 boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", battery_strap_front="#806040", battery_strap_rear="#806040")
+    shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pull_line")}
+    fills.update({k: FILL["wire"] for k in shapes if k.startswith("pull_line")})
+    lay, strap = pod.avionics_layout(params), pod.strap_stations(params)[1]
+    x_brick = float(np.clip(strap + 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
+    x_taper = pod.parting_line(params)[2][0]
+    y_line, z_line = pod.linkage_hole, pod.pull_line_paths(params)[1][0][2]
+    xb, zb = pod.boom_radius(params, strap), geo.boom_z * MM
+    s = 2 / dr.IN
+    top = page.top - 1.0
+    z_hi, z_lo = lay["brick"][3] + 4, lay["battery"][2] - 6
+    cuts = [("Through the rear strap", strap, 0.0), ("Through the brick", x_brick, 0.0), ("At the lines' notch", pod.shell_end(params) - 2.5, 0.0), ("Opened", x_brick, 1.0)]
+    labels = {}
+    for k, (title, x, apart) in enumerate(cuts):
+        o = np.array([dr.EDGE + 1.75 + 3.95 * k, top - s * (z_hi + 14)])
+        drawn = []
+        for name, shape in shapes.items():
+            if apart and name.startswith("battery_strap"):
+                continue
+            piece = _slab(shape, x - 0.02, x + 0.02)
+            if not piece.Solids():
+                continue
+            dz = apart * {"pod_shell_top": 13.0, "pod_hatch": -15.0, "battery": -9.0}.get(name, 0.0)
+            drawn.append((piece.translate(cq.Vector(0, 0, dz)), fills[name]))
+            labels.setdefault(title, {})[name] = dz
+        Q = _draw(page, drawn, "front", o, s)
+        page.text(Q([-19, z_hi + 14]) + [0, 0.1], f"{title}, x {x:.1f}", weight="bold")
+        if k == 1:
+            half = pod.hw.brick_size[1] * MM / 2
+            page.dimension(Q([-half, z_lo - 3]), Q([half, z_lo - 3]), -0.1, f"brick {2 * half:.1f}", text_side=1)
+            w = geo.pod_xsecs(params)[1].width * MM / 2
+            page.dimension(Q([-w, z_lo - 3]), Q([w, z_lo - 3]), -0.45, f"shell {2 * w:.1f}", text_side=1)
+        if k == 0:
+            y1 = pod.battery_slot(params)[2]
+            page.dimension(Q([-y1, z_lo - 3]), Q([y1, z_lo - 3]), -0.1, f"slot {2 * y1:.1f}", text_side=1)
+        if k == 2:
+            page.dimension(Q([-y_line, z_lo + 8]), Q([y_line, z_lo + 8]), -0.1, f"lines {2 * y_line:.1f} apart", text_side=1)
+    # What the colors are, by swatches
+    y = page.bottom + 1.8
+    page.text((dr.EDGE, y + 0.3), "Colors", weight="bold")
+    for name, text in (("pod_shell_top", "shell, top half: taped, comes straight up"), ("pod_shell_bottom", "shell, bottom half: glued from below, with the lip"), ("pod_hatch", "battery hatch: taped"),
+                       ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("battery_strap_rear", "rubber strap, under the cell and round its stubs"),
+                       ("boom", "boom")):
+        page.ax.add_patch(mpatches.Rectangle((dr.EDGE, y - 0.02), 0.22, 0.13, fc=fills[name], ec="k", lw=dr.THIN))
+        page.text((dr.EDGE + 0.32, y), text)
+        y -= 0.21
+    (x_a, _), (x_b, _) = pod.parting_line(params)[1:3]
+    _note(page, (dr.EDGE + 5.2, page.bottom + 2.1), [
+        f"- Parting: through the middle of each cross-section, where it is widest, so each half draws straight off. From x {x_a:.1f} to {x_b:.1f} it is level, at z {pod.parting_line(params)[1][1]:.1f}",
+        f"- Lip on the bottom half, x {x_a + 0.5:.1f} to {x_b - 0.5:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
+        f"- The top half's notch, {2 * y_line + pod.linkage_hole:.1f} wide, from the boom up past the lines at z {z_line:.1f}: they stay tied while it comes off",
+        f"- Order: boom in the motor mount; avionics mount and wing mount on from the tail; brick; bottom half; lines tied; top half; tape",
+        f"- Straps at x {pod.strap_stations(params)[0]:.1f} and {strap:.1f}, on stubs {pod.strap_stub[1]:g} long, {pod.strap_stub[0]:g} dia; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
+    return [page]
 
 
 def sheet_wing_mount(params, perf, ctx):
@@ -178,7 +246,13 @@ def sheet_root_joint(params, perf, ctx):
                  lw=dr.OUTLINE, fill="#444444", zorder=6)
     page.text([P(-reach, 0)[0], page.top - 0.85], "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
     page.line([P(0, root.x_spar - 8.5), P(0, root.x_spar + 11)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
-    page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}; the web starts here", text_side=1)
+    page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}; the web starts here, y {y0:.1f} on the plan", text_side=1)
+    if params["wing_construction"] in dr.RIBBED or abs(b["slope"]) > 0.02:  # How the left half comes on: along its caps
+        u = np.array([1.0, b["slope"]])
+        tail_, tip = np.array([-reach, xs[-1] - 7.0]), np.array([-reach + 12.0, xs[-1] - 7.0 - 12.0 * b["slope"]])
+        page.arrowhead(P(*tail_), P(*tip))
+        page.line([P(*tail_), P(*tip)], color=dr.DIM, lw=dr.OUTLINE, zorder=9)
+        page.text(P(-reach, tip[1]) + [0, 0.12], f"the left half slides on this way, along its caps ({np.degrees(np.arctan(u[1])):.1f} deg aft)", size=dr.FONT - 0.5)
     page.dimension(P(reach + 1, xs[-1] - w / 2), P(reach + 1, xs[-1] + w / 2), 0.15, f"cap {w:.1f}")
     page.dimension(P(-b["arm"] - 1, x_b + t_b / 2), P(-b["arm"] - 1, x_b - t_b / 2), 0.3, f"{t_b:g}")
     page.line([P(-reach, x_0), P(3, x_0)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
@@ -201,15 +275,19 @@ def sheet_root_joint(params, perf, ctx):
     lo, hi = uv.min(axis=0), uv.max(axis=0)
     page.dimension(E([lo[0], lo[1]]), E([hi[0], lo[1]]), -0.45, f"{hi[0] - lo[0]:.1f}", text_side=1)
     mid = uv[np.abs(uv[:, 0]) < 0.05][:, 1]
-    page.text(E([0.0, mid.mean()]), f"{np.ptp(mid):.2f} deep\nat the middle", color="w", ha="center", size=dr.FONT - 1, zorder=9)
+    page.text(E([0.0, mid.max() + root.stack]) + [0, 0.2], f"{np.ptp(mid):.2f} deep at the middle", ha="center", size=dr.FONT - 1, zorder=9)
     out = uv @ [np.cos(g), np.sin(g)]  # Along the right half
     end = uv[out > out.max() - 0.01]
     page.dimension(E(end[np.argmin(end[:, 1])]), E(end[np.argmax(end[:, 1])]), -0.35, f"{np.linalg.norm(end[np.argmax(end[:, 1])] - end[np.argmin(end[:, 1])]):.2f}")
-    _note(page, (dr.EDGE, page.bottom + 0.75), [
+    _, tops, bots = builtup._brace_edges(params, b["x"], b["thickness"], b["y1"])
+    filed = (tops - bots)[[0, -1]]
+    _note(page, (dr.EDGE, page.bottom + 1.0), [
         part.label[0].upper() + part.label[1:] + ".",
+        f"Filed, it is {filed[0][0]:.2f} deep at its front face and {filed[0][1]:.2f} at its aft face at the middle, {filed[1][0]:.2f} and {filed[1][1]:.2f} at its ends: as "
+        "deep as passes between the caps all the way in, so that it stops home on their taper. The root ribs are cut back to let it by.",
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
         f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps. It goes into the right half on the "
-        "jig; the left half slides on when the halves are joined."], 120)
+        "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes)."], 120)
     return [page]
 
 
@@ -260,17 +338,20 @@ def sheet_tail_linkage(params, perf, ctx):
     ox4 = max(ox + s * bb.ymax + 1.0 + s4 * 14, page.size[0] - dr.EDGE - s4 * 25 - 0.2)
     o4 = np.array([ox4, page.top - 2.3])
     L = lambda p: o4 + s4 * np.asarray(p, dtype=float)  # noqa: E731
-    bevel = (t / 2 - 0.02) * np.tan(np.radians(tail.bevel))
+    bevel, z_h = tail.bevel_width(params), tail.hinge_z(params)
     g = tail.hinge_gap / 2
     fixed = np.array([[-13, -t / 2], [-g, -t / 2], [-g, t / 2], [-13, t / 2]])
-    moving = np.array([[g, -0.02], [g + bevel, -t / 2], [22, -t / 2], [22, t / 2], [g + bevel, t / 2], [g, 0.02]])
+    moving = np.array([[g, -t / 2], [22, -t / 2], [22, t / 2], [g + bevel, t / 2]])
+    t_tape = max(tail.hinge_tape["thickness"], 0.15)  # Drawn thick enough to see
+    tape = np.array([[-tail.hinge_tape["width"] / 2, z_h - t_tape], [tail.hinge_tape["width"] / 2, z_h - t_tape], [tail.hinge_tape["width"] / 2, z_h], [-tail.hinge_tape["width"] / 2, z_h]])
     fl, _, ft = tail.horn_foot
     horn = np.array([[x_h, t / 2], [x_h + fl, t / 2], [x_h + fl, t / 2 + ft], [x_h + 3, t / 2 + tail.horn_height], [x_h, t / 2 + tail.horn_height]])
-    hole = np.array([x_h + 1.5, tail.horn_hole_arm])
+    z_hole = tail.horn_hole_z(params)
+    hole = np.array([x_h + 1.5, z_hole])
 
     def turned(p, deg):
         c_, s_ = np.cos(np.radians(deg)), np.sin(np.radians(deg))
-        return np.asarray(p) @ np.array([[c_, s_], [-s_, c_]])
+        return (np.asarray(p) - [0, z_h]) @ np.array([[c_, s_], [-s_, c_]]) + [0, z_h]
 
     for deg in (tail.travel, -tail.travel):
         for poly in (moving, horn):
@@ -279,16 +360,18 @@ def sheet_tail_linkage(params, perf, ctx):
     page.polygon(L(moving), lw=dr.THIN * 1.5, fill="#f4e4c0", zorder=3)
     page.polygon(L(horn), lw=dr.THIN * 1.5, fill=FILL["printed"], zorder=3)
     page.ax.add_patch(mpatches.Circle(L(hole), s4 * tail.horn_hole_diameter / 2, fc="w", ec="k", lw=dr.THIN, zorder=5))
-    page.line([L(hole), L([-13, tail.horn_hole_arm - 1.2])], color="#b03030", lw=1.0, zorder=6)
-    page.arrowhead(L([-9, tail.horn_hole_arm - 0.93]), L([-13, tail.horn_hole_arm - 1.2]))
-    z_s = -t / 2 - tail.hinge_tape["thickness"] - tail.spring_wire / 2
+    page.line([L(hole), L([-13, z_hole - 1.2])], color="#b03030", lw=1.0, zorder=6)
+    page.arrowhead(L([-9, z_hole - 0.93]), L([-13, z_hole - 1.2]))
+    page.polygon(L(tape), lw=dr.THIN, fill="#4a90d9", zorder=6)
+    page.leader(L([-2.4, z_h - t_tape / 2]), L([-13, z_h - 2.6]), "hinge tape: this face only")
+    z_s = -t / 2 - tail.hinge_tape["thickness"] - tail.spring_wire / 2 - 0.4  # Drawn clear of the tape
     page.line([L([-tail.spring_legs[0], z_s]), L([tail.spring_legs[0], z_s])], color="#3050a0", lw=1.4, zorder=6)
     page.text(L([-13, tail.horn_height + t / 2 + 6]), "Hinge and horn, section, 4:1 (inside of the V up)", weight="bold")
-    page.text(L([-13, tail.horn_hole_arm + 0.6]), "pull line, to the servo", size=dr.FONT - 0.5)
-    page.text(L([-13, z_s - 2.2]), f"return spring: 9 thou music wire, legs {tail.spring_legs[0]:g},\n{tail.spring_legs[1]:g} along the hinge, on the outer face", size=dr.FONT - 0.5)
-    page.dimension(L([16, 0]), L([16, tail.horn_hole_arm]), -0.25, f"{tail.horn_hole_arm:g} arm")
-    page.angle(L([0, 0]), s4 * 23.5, 0, tail.travel, f"{tail.travel:g}°")
-    page.angle(L([0, 0]), s4 * 23.5, 0, -tail.travel, f"{tail.travel:g}°")
+    page.text(L([-13, z_hole + 0.6]), "pull line, to the servo", size=dr.FONT - 0.5)
+    page.text(L([-13, z_s - 4.2]), f"return spring: 9 thou music wire, legs {tail.spring_legs[0]:g},\n{tail.spring_legs[1]:g} along the hinge, on the outer face", size=dr.FONT - 0.5)
+    page.dimension(L([16, z_h]), L([16, z_hole]), -0.25, f"{tail.horn_hole_arm:g} arm")
+    page.angle(L([0, z_h]), s4 * 23.5, 0, tail.travel, f"{tail.travel:g}°")
+    page.angle(L([0, z_h]), s4 * 23.5, 0, -tail.travel, f"{tail.travel:g}°")
     # The lines' run, side view of the airplane, to scale
     lines = pod.pull_line_paths(params)[1]
     span = lines[-1][0] - lines[0][0]

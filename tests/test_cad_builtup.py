@@ -300,14 +300,14 @@ def test_mass_check(design):
     if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
         cad, model = rows["dbox"]
         assert 0 < cad / model - 1 < 0.05, (name, cad, model)
-    # Discrete against continuous, the ribs counted as the CAD has them, the root and the tip both: within a quarter (the
+    # Discrete against continuous, the ribs counted as the CAD has them, the root and the tip both: within 30% (the
     # model's ribs are solid out to the surface, where the sheet and the caps lie over a thin one's)
     half = p["span"] / 2
     for g in ("rib", "riblet", "rib_cap"):
         if g in rows:
             cad, model = rows[g]
             ribs = len(b.rib_stations(p)) / (half / p["rib_spacing"]) if g != "riblet" else 1
-            assert abs(cad / (model * ribs) - 1) < 0.25, (name, g, cad, model)
+            assert abs(cad / (model * ribs) - 1) < 0.3, (name, g, cad, model)  # The root rib is open over the brace too
 
 
 @pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip", "stock", "thin"])
@@ -423,12 +423,50 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
     assert area == pytest.approx(brace["bond_area"], rel=0.02)
     margin = b.BRACE_BOND_STRENGTH * area * 1e-6 / (b.FITTING_FACTOR * force)
     assert margin == pytest.approx(brace["bond_margin"], rel=0.02)
-    stress = 6 * brace["moment"] / (brace["thickness"] * 1e-3 * (root.h_web * 1e-3) ** 2)
-    if min(margin, b.BRACE_STRENGTH / stress) >= 0.98:
+    # Its section at the middle, between the caps there, as a rectangle of its mean depth: near the filed trapezoid's
+    xs = np.array([brace["x"] - t, brace["x"] + t]) - root.x_spar + root.xs
+    depth = np.mean(root.stack_inner(True, xs) - root.stack_inner(False, xs)) - 2 * b.BRACE_GLUE
+    assert depth == pytest.approx(brace["height"], abs=0.02)
+    assert 6 * brace["moment"] / (brace["thickness"] * 1e-3 * (depth * 1e-3) ** 2) == pytest.approx(brace["stress"], rel=0.15)
+    if margin >= b.BRACE_BOND_MARGIN - 0.02 and brace["stress"] <= b.BRACE_STRENGTH:
         assert "TOO WEAK" not in part.label
     else:
         assert "TOO WEAK" in part.label
     assert f"margin {brace['bond_margin']:.2f}" in part.label
     assert part.mass() < b.hw.wing_joint_mass[p["wing_construction"]]  # With the glue and the tips' to come
     if name in ("A_strip", "stock"):
-        assert margin > 0.98
+        assert margin > 1.48
+
+
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", None, None), ("A1_h1_b5_thincaps", None, None), ("H_h1_b5_x", None, None),
+                                              ("A_h1_b4_x", 6, 1.4), ("A_h1_b4_x", 3, 1.7)])
+def test_each_half_slides_onto_the_brace(name, bays, span):
+    """The filed brace enters each half along its spar caps, all the way home, past the caps, web, root rib, sheets and rib
+    caps; square to the root, a swept wing's would jam. Its bond has its margin, and the joint's mass its allowance."""
+    cq = pytest.importorskip("cadquery")
+    from feather.cad import assembly
+
+    p = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
+    if bays is not None:
+        p.update(span=span, rib_spacing=span / 2 / bays)
+        p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
+    brace = b._brace(p)
+    (part,) = [q for q in b.parts(p) if q.name == "dihedral_brace"]
+    assert brace["bond_margin"] >= 1.5 and brace["stress"] <= b.BRACE_STRENGTH and "TOO WEAK" not in part.label
+    assert part.mass() + 4 * brace["bond_area"] * 0.2 * 1.2e-9 < 0.7 * b.hw.wing_joint_mass[p["wing_construction"]]  # 0.2 mm of epoxy; the rest for the tips
+    plate = assembly.part_shape(part)
+    assert plate.isValid() and plate.Volume() < part.area() * part.thickness  # Filed from its blank
+    near = [q for q in b.parts(p) if q.group in ("spar_cap", "web", "dbox", "rib", "rib_cap", "riblet", "le_strip")]
+    obstacles = {n: s for q in near for n, s in assembly.placed(p, q) if s.BoundingBox().ymin < 60 and s.BoundingBox().ymax > -60}
+    g = np.radians(p["wing_dihedral"])
+
+    def worst(way, side):
+        x, y, z = way
+        way = np.array([x, side * (y * np.cos(g) - z * np.sin(g)), y * np.sin(g) + z * np.cos(g)])
+        half = [s for n, s in obstacles.items() if n.endswith("_mirror") == (side < 0)]
+        return max(plate.translate(cq.Vector(*(-way * k))).intersect(s).Volume() for k in (0.0, 0.5, 2.0, 5.0, 10.0, 15.0, brace["y1"]) for s in half)
+
+    for side in (1, -1):
+        assert worst(b.slide_direction(p), side) < 0.05  # mm^3
+    if name == "A1_h1_b5_thincaps" and bays is None:
+        assert worst((0.0, 1.0, 0.0), -1) > 0.5  # As it was drawn before
