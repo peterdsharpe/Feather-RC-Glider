@@ -614,7 +614,8 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         # section to the two caps bonded (round 12: 0.19% of the chord at 80%, 0.05 mm deep at a 24.5 mm tip), which
         # no knife cuts from balsa.
         # Geometric, as caps_fit: as a margin (depth - h_min) / (depth + h_min), h_min / depth its "demand over capacity"
-        gate, h_min = sec["rib_tail_gate"], hw.rib_tail_depth_min
+        # The balsa alone, between the grooves of its two caps, which lie inside the section (feather/cad/builtup.py)
+        gate, h_min = sec["rib_tail_gate"], hw.rib_tail_depth_min + 2 * variables["rib_cap_thickness"]
         out["rib_tail_depth"] = _smooth_min([gate[i] * _margin(prof["thickness_aft"][i] * c, h_min, 1e-5) + (1 - gate[i])
                                              for i in range(len(_XI))])
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
