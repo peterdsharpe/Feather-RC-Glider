@@ -79,7 +79,7 @@ def _note(page, xy, text, width):
 
 
 def sheet_pod_sections(params, perf, ctx):
-    """The pod across: the shell's halves, the tray, the battery's slot, straps and hatch, and the lines' notch; and how the
+    """The pod across: the shell's halves, the tray, the battery's slot and hatch with its pad, and the lines' notch; and how the
     shell goes on."""
     from feather import drawings as dr
 
@@ -88,31 +88,30 @@ def sheet_pod_sections(params, perf, ctx):
     page = dr.Page("Detail: pod across", dr.TABLOID, "2:1")
     page.heading("The pod across, 2:1, seen from ahead: what the shell holds, and how it opens",
                  "The bottom half of the shell is glued on; the top half sits over its lip and is only taped, so that the brick, the leads and the lines stay within reach.\n"
-                 "The battery leaves through the hatch below, once its two rubber straps are off their stubs.")
+                 "The battery leaves through the hatch below. The foam pad in the hatch holds it up against its roof; tape right across the pod's belly holds the hatch.")
     fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_hatch="#f9cb9c",
-                 boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", battery_strap_front="#806040", battery_strap_rear="#806040")
+                 boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", battery_pad="#e0b0e0")
     shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pull_line")}
     fills.update({k: FILL["wire"] for k in shapes if k.startswith("pull_line")})
-    lay, strap = pod.avionics_layout(params), pod.strap_stations(params)[1]
-    x_brick = float(np.clip(strap + 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
+    lay, pad = pod.avionics_layout(params), pod.battery_pad(params)
+    x_brick = float(np.clip(lay["battery"][1] - 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
+    x_cell = lay["battery"][0] + 5
     x_taper = pod.parting_line(params)[2][0]
     y_line, z_line = pod.linkage_hole, pod.pull_line_paths(params)[1][0][2]
-    xb, zb = pod.boom_radius(params, strap), geo.boom_z * MM
+    xb, zb = pod.boom_radius(params, x_cell), geo.boom_z * MM
     s = 2 / dr.IN
     top = page.top - 1.0
     z_hi, z_lo = lay["brick"][3] + 4, lay["battery"][2] - 6
-    cuts = [("Through the rear strap", strap, 0.0), ("Through the brick", x_brick, 0.0), ("At the lines' notch", pod.shell_end(params) - 2.5, 0.0), ("Opened", x_brick, 1.0)]
+    cuts = [("Through the cell's front", x_cell, 0.0), ("Through the brick", x_brick, 0.0), ("At the lines' notch", pod.shell_end(params) - 2.5, 0.0), ("Opened", x_brick, 1.0)]
     labels = {}
     for k, (title, x, apart) in enumerate(cuts):
         o = np.array([dr.EDGE + 1.75 + 3.95 * k, top - s * (z_hi + 14)])
         drawn = []
         for name, shape in shapes.items():
-            if apart and name.startswith("battery_strap"):
-                continue
             piece = _slab(shape, x - 0.02, x + 0.02)
             if not piece.Solids():
                 continue
-            dz = apart * {"pod_shell_top": 13.0, "pod_hatch": -15.0, "battery": -9.0}.get(name, 0.0)
+            dz = apart * {"pod_shell_top": 13.0, "pod_hatch": -17.0, "battery_pad": -17.0, "battery": -9.0}.get(name, 0.0)
             drawn.append((piece.translate(cq.Vector(0, 0, dz)), fills[name]))
             labels.setdefault(title, {})[name] = dz
         Q = _draw(page, drawn, "front", o, s)
@@ -131,7 +130,7 @@ def sheet_pod_sections(params, perf, ctx):
     y = page.bottom + 1.8
     page.text((dr.EDGE, y + 0.3), "Colors", weight="bold")
     for name, text in (("pod_shell_top", "shell, top half: taped, comes straight up"), ("pod_shell_bottom", "shell, bottom half: glued from below, with the lip"), ("pod_hatch", "battery hatch: taped"),
-                       ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("battery_strap_rear", "rubber strap, under the cell and round its stubs"),
+                       ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("battery_pad", "soft foam pad, glued in the hatch"),
                        ("boom", "boom")):
         page.ax.add_patch(mpatches.Rectangle((dr.EDGE, y - 0.02), 0.22, 0.13, fc=fills[name], ec="k", lw=dr.THIN))
         page.text((dr.EDGE + 0.32, y), text)
@@ -142,7 +141,8 @@ def sheet_pod_sections(params, perf, ctx):
         f"- Lip on the bottom half, x {x_a + 0.5:.1f} to {x_b - 0.5:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
         f"- The top half's notch, {2 * y_line + pod.linkage_hole:.1f} wide, from the boom up past the lines at z {z_line:.1f}: they stay tied while it comes off",
         f"- Order: boom in the motor mount; avionics mount and wing mount on from the tail; brick; bottom half; lines tied; top half; tape",
-        f"- Straps at x {pod.strap_stations(params)[0]:.1f} and {strap:.1f}, on stubs {pod.strap_stub[1]:g} long, {pod.strap_stub[0]:g} dia; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
+        f"- Brick: {pod.brick_tape:g} of transfer tape under it, {geo.pod_brick_room * MM - pod.brick_tape:.1f} clear over it at the least, under the shell's top",
+        f"- Pad: {pod.pad_width:g} x {pad['x1'] - pad['x0']:.0f}, cut {pad['thickness']:.1f} thick for a gap of {pad['z1'] - pad['z0']:.1f} under the cell; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
     return [page]
 
 
@@ -241,6 +241,13 @@ def sheet_root_joint(params, perf, ctx):
             a, c = max(pts[:, 0].min(), root.x_spar - 8), min(pts[:, 0].max(), root.x_spar + 11)
             for side in (1, -1):
                 page.polygon([P(0, a), P(side * root.t_rib, a), P(side * root.t_rib, c), P(0, c)], lw=dr.THIN, fill=FILL["balsa"], zorder=2)
+        gusset = next(p for p in builtup.parts(params) if p.name == "root_gusset")
+        ends = np.array([[gusset.outline[:, 0].min(), 0.0], [gusset.outline[:, 0].max(), 0.0]])
+        a, c = ((gusset.placement @ np.array([u, v, 0.0, 1.0]))[:2] for u, v in ends)
+        off = gusset.placement[:2, 2] * gusset.thickness
+        for side in (1, -1):
+            page.polygon([P(side * (q[1] - y_s), q[0]) for q in (a, c, c + off, a + off)], lw=dr.THIN * 1.5, fill="#d9a050", zorder=5)
+        page.leader(P((a[1] + c[1]) / 2 - y_s, (a[0] + c[0]) / 2 + 0.6), P(b["arm"] + 4, b["x"] + 9.0), f"root gusset: {gusset.thickness:.2g} balsa on edge, {np.ptp(ends[:, 0]):.0f} long")
     x_b, t_b = b["x"], b["thickness"]
     page.polygon([P(-b["arm"], x_b - t_b / 2), P(b["arm"], x_b - t_b / 2), P(b["arm"], x_b + t_b / 2), P(-b["arm"], x_b + t_b / 2)],
                  lw=dr.OUTLINE, fill="#444444", zorder=6)
@@ -288,6 +295,192 @@ def sheet_root_joint(params, perf, ctx):
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
         f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps. It goes into the right half on the "
         "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes)."], 120)
+    return [page]
+
+
+def _strip_edges(part) -> dict:
+    """Of a mitred length of strip: its middle, front and aft edges' lengths [mm], and each end's angle off square [deg]."""
+    d = part.path[1] - part.path[0]
+    length = float(np.linalg.norm(d))
+    d = d / length
+    side = np.cross(part.up[0], d)
+    side = side * -np.sign(side[0])  # Forward
+    slants = [float(np.dot(side, n) / np.dot(d, n)) for n in part.ends]
+    front = length + part.section[0] / 2 * (slants[0] - slants[1])
+    return dict(middle=length, front=front, aft=2 * length - front, ends=[abs(float(np.degrees(np.arctan(s)))) for s in slants])
+
+
+def sheet_edge_strips(params, perf, ctx):
+    """The trailing-edge strip's lengths, their mitres and splices, and the leading-edge strip's cracks."""
+    from feather import drawings as dr
+
+    if params["wing_construction"] not in dr.RIBBED:
+        return []
+    parts = {p.name: p for p in ctx["parts"]}
+    strips = [p for name, p in parts.items() if name.startswith("te_strip_")]
+    splices = builtup.te_splices(params)
+    le = parts.get("le_strip")
+    hs, ribs = params["span"] / 2 * MM, builtup.rib_stations(params)
+    page = dr.Page("Detail: edge strips", dr.TABLOID, "")
+    page.heading("The trailing-edge strip, one straight length a bay" + (", and the leading-edge strip" if le is not None else ""),
+                 "Carbon strip does not bend edgewise: cut each length to the table, mitre it, and splice each joint from below once the jig's tabs are off. The left half's are the mirror image."
+                 + (" The balsa strip is cracked half through at each turn." if le is not None else ""))
+    # The half's plan: the strips' lengths, numbered
+    te = np.array([strips[0].path[0], *(p.path[1] for p in strips)])
+    lines = [te] + ([le.path] if le is not None else [])
+    lo, hi = min(q[:, 0].min() for q in lines), max(q[:, 0].max() for q in lines)
+    n, s = dr._choose((hs, hi - lo), (page.width - 1.5, 2.3))
+    page.scale = f"plan 1:{n:g}; joint 5:1 and 10:1"
+    P = dr._plan_view(page, params, (dr.EDGE + 0.6, page.top - 1.0 + s * lo), s)
+    page.text((dr.EDGE + 0.3, page.top - 0.7), f"Right half in plan, 1:{n:g}, leading edge up", weight="bold")
+    for y in ribs:
+        page.line(P(np.array([np.interp(y, q[:, 1], q[:, 0]) for q in (lines[-1], te)]), np.array([y, y])), color=dr.DIM, lw=dr.THIN)
+    page.line(P(te[:, 0], te[:, 1]), lw=1.8, color="#222222")
+    for k, (a, b) in enumerate(zip(te[:-1], te[1:])):
+        page.text(P((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) + [0, -0.17], f"T{k + 1}", ha="center", size=dr.FONT)
+    for q in te[1:-1]:
+        page.ax.plot(*P(q[0], q[1]), "o", ms=4, mfc="w", mec="k", zorder=6)
+    if le is not None:
+        page.line(P(le.path[:, 0], le.path[:, 1]), lw=1.8, color=dr.COLORS["le_strip"])
+        for k, u, turn in builtup.turns(le.path):
+            page.ax.plot(*P(*le.path[k, :2]), "v", ms=4, mfc="w", mec="k", zorder=6)
+    y_top = float(P(hi, 0)[1]) - 0.75
+    # The sharpest joint, from below and across
+    if splices:
+        worst = max(splices, key=lambda q: abs(q["turn"]))
+        i, splice = worst["rib"], parts[f"te_splice_{worst['rib']:02d}"]
+        s5, w, at = 5 / dr.IN, strips[0].section[0], te[i]
+        o = np.array([dr.EDGE + 3.9, y_top - 1.15])
+        J = lambda x, y: o + s5 * np.array([y - at[1], x - at[0]])  # noqa: E731  # From below: outboard to the right, aft up
+        page.text((dr.EDGE + 0.3, y_top), f"Joint at rib {i}, turn {abs(worst['turn']):.1f} deg, from below, 5:1 (aft up)", weight="bold")
+        for part, far in ((strips[i - 1], 0), (strips[i], 1)):
+            shape = assembly.part_shape(part)
+            xy = np.unique(np.round([v.toTuple()[:2] for v in shape.Vertices()], 6), axis=0)
+            near = xy[np.argsort(np.linalg.norm(xy - at[:2], axis=1))[:4]]
+            d = (part.path[1] - part.path[0])[:2] * (1 if far else -1)
+            d = d / np.linalg.norm(d)
+            corners = [near[np.argmin(near[:, 0])], near[np.argmax(near[:, 0])]]
+            page.polygon([J(*corners[0]), J(*corners[1]), J(*(corners[1] + 17 * d)), J(*(corners[0] + 17 * d))], fill="#a8a8a8", lw=dr.THIN * 1.5, zorder=3)
+        t_rib, x_end = jig.rib_sheet(params), builtup.station(params, ribs[i]).to_half(np.array([builtup.station(params, ribs[i]).x_te, 0.0]))[0]
+        page.polygon([J(x_end - 6, ribs[i] - t_rib / 2), J(x_end - 6, ribs[i] + t_rib / 2), J(x_end, ribs[i] + t_rib / 2), J(x_end, ribs[i] - t_rib / 2)], fill=FILL["balsa"], lw=dr.THIN, zorder=2)
+        a, b = splice.path[:, :2]
+        along = (b - a) / np.linalg.norm(b - a)
+        across = np.array([along[1], -along[0]]) * w / 2
+        page.polygon([J(*(a - across)), J(*(b - across)), J(*(b + across)), J(*(a + across))], fill="#555555", lw=dr.OUTLINE, zorder=5)
+        page.dimension(J(*(a + across)), J(*(b + across)), 0.35, f"splice {2 * worst['arm']:.0f}, its middle on the joint", text_side=1)
+        page.text(J(x_end - 6, ribs[i] + 0.8), "rib's tail", size=dr.FONT - 0.5)
+        # Across, 10:1
+        s10, st = 10 / dr.IN, builtup.station(params, ribs[i])
+        x_te = float(st.to_half(np.array([st.c, 0.0]))[0])
+        y_up = page.top - 0.7
+        o2 = np.array([dr.EDGE + 14.2, y_up - 2.0]) - s10 * np.array([x_te, float(st.to_half(st.te_strip()[0])[1])])
+        S = lambda q: o2 + s10 * np.asarray(q, dtype=float)  # noqa: E731
+        page.text((dr.EDGE + 9.0, y_up), f"Section at rib {i}, 10:1: the last {12} mm of the chord", weight="bold")
+        window = mpatches.Rectangle(S([x_te - 12, -50]), s10 * 14, s10 * 100, transform=page.ax.transData)
+        for group, _, poly in dr.section_layers(params, ribs[i]):
+            if group in ("rib", "rib_cap", "te_strip", "film"):
+                page.polygon(S(poly), fill=dr.COLORS[group], lw=dr.THIN, zorder=4 if group != "rib" else 3)
+                page.ax.patches[-1].set_clip_path(window)
+        m, e, u = st.te_strip()
+        middle = splice.path.mean(axis=0)[[0, 2]]
+        e, u = st.normal_to_3d(e)[[0, 2]], st.normal_to_3d(u)[[0, 2]]
+        h = splice.section[1]
+        page.polygon([S(middle + e * p * w / 2 + u * q * h / 2) for p, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))], fill="#b03030", lw=dr.THIN, zorder=6)
+        page.leader(S(middle - u * h / 2), S(middle - [6.0, 3.0]), "splice, epoxied under the strip")
+        page.leader(S(st.to_half(m)), S(middle + np.array([-1.0, 4.0])), "TE strip")
+        y_top = float(J(at[0] - 7, at[1])[1]) - 0.45
+    header = ["length", "from rib", "to", "middle", "front edge", "aft edge", "inner end", "outer end"]
+    rows = []
+    for k, p in enumerate(strips):
+        q = _strip_edges(p)
+        rows.append([f"T{k + 1}", k, k + 1, f"{q['middle']:.1f}", f"{q['front']:.1f}", f"{q['aft']:.1f}", *(f"{a:.1f}" for a in q["ends"])])
+    pages = [page]
+    table = [(header, rows, "Trailing-edge lengths [mm]; ends: degrees off square")]
+    if splices:
+        table.append((["joint at rib", "turn deg", "splice", "MPa in it", "margin", "MPa in glue", "margin"],
+                      [[q["rib"], f"{q['turn']:+.1f}", f"{2 * q['arm']:.0f}", f"{q['stress'] / 1e6:.0f}", f"{q['margin']:.1f}", f"{q['bond_stress'] / 1e6:.1f}", f"{q['bond_margin']:.2f}"] for q in splices],
+                      "Splices (turn: + aft, going outboard)"))
+    if le is not None and builtup.turns(le.path):
+        table.append((["crack", "from the root", "turn deg"], [[k + 1, f"{u:.1f}", f"{a:+.1f}"] for k, (_, u, a) in enumerate(builtup.turns(le.path))],
+                      f"Leading-edge strip, {le.length():.1f} long: cracks"))
+    room = max(1, int((y_top - page.bottom - 0.6) / dr.LINE))
+    for first in range(0, max(len(t[1]) for t in table), 10**9 if len(rows) <= room else 60):  # Many bays: tables on sheets of their own
+        if len(rows) > room:
+            page = dr.Page("Detail: edge strips (continued)", dr.TABLOID, "none")
+            page.heading("Edge strips: the lengths and the joints")
+            pages.append(page)
+            y_top = page.top - 0.6
+        x = dr.EDGE
+        for head, body, title in table:
+            part = body[first:first + (60 if len(rows) > room else len(body))]
+            if part:
+                dr._table(page, (x, y_top), head, part, title=title)
+            x += max(dr._table_width(head, body), len(title) * dr.CHAR) + 0.5
+    if splices:
+        _note(pages[0], (dr.EDGE, pages[0].bottom + 0.35), ["Splices: " + builtup.splice_note(params) + "."], 150)
+    return pages
+
+
+def sheet_propeller(params, perf, ctx):
+    """The folding propeller: the printed hub, the bought blades and spinner, open and folded."""
+    from feather import drawings as dr
+
+    if not params["folding_propeller"] or pod.has_spar_tube(params):
+        return []
+    page = dr.Page("Detail: propeller", dr.TABLOID, "1:1; hub 5:1")
+    page.heading("The folding propeller: bought blades and spinner on a printed hub",
+                 "Buy HyperFlight's blades HF55X33 (5.5 x 3.3 in, a pair) and spinner SG-SPINNER (25.5 mm, for 1.5 mm pins and 4.1 mm roots). Print the hub (its STL):\n"
+                 "the spinner is made to screw to a motor's face, which this motor, with its bare shaft, does not have.")
+    shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"]}
+    _, z_m, x_nose = pod.motor_axis(params)
+    s = 1 / dr.IN
+    fills = dict(propeller_blade_1="#c8c8c8", propeller_blade_2="#c8c8c8", spinner_yoke="#e8c0a0", propeller_hub="#b03030", motor="#d0d0ff", pod_shell_top="#b6d7a8")
+    o = np.array([dr.EDGE + 1.2 - s * (x_nose - 30), page.top - 4.2])
+    Q = _draw(page, [(shapes[k], f) for k, f in fills.items()], "top", o, s)
+    page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, 1:1: open under power; dashed: folded back in the glide", weight="bold")
+    hub = shapes["propeller_hub"].BoundingBox()
+    x_pin = x_nose + geo.propeller_x * MM
+    # Folded: each blade turns back about its pin until it lies on the shell at its widest
+    widest = [(q.xyz_c[0] * MM, q.width * MM / 2) for q in geo.pod_xsecs(params)[:3]]
+    half = pod.blade_chords[1] / 2
+    fold = max(0.0, max(np.arctan2(w - pod.blade_hinge + pod.blade_thickness, x - x_pin) for x, w in widest if x > x_pin + 5))
+    long = pod.folding_blade_diameter / 2 - pod.blade_hinge
+    for side in (1, -1):
+        tip = np.array([x_pin + long * np.cos(fold), side * (pod.blade_hinge + long * np.sin(fold))])
+        root = np.array([x_pin, side * pod.blade_hinge])
+        across = np.array([-np.sin(fold), side * np.cos(fold)]) * pod.blade_thickness / 2
+        page.ax.add_patch(mpatches.Polygon([Q(p) for p in (root - across, tip - across, tip + across, root + across)], closed=True, fc="none", ec="k", lw=dr.THIN * 1.5, ls=(0, (4, 2)), zorder=9))
+        page.ax.plot(*Q(root), "o", ms=3, color="k", zorder=9)
+    r = pod.folding_blade_diameter / 2
+    page.dimension(Q([x_pin - 14, -r]), Q([x_pin - 14, r]), 0.15, f"{2 * r:.1f}")
+    page.dimension(Q([x_pin - 6.5, -pod.blade_hinge]), Q([x_pin - 6.5, pod.blade_hinge]), 0.1, f"pins {2 * pod.blade_hinge:.0f}")
+    page.text(Q([x_pin + long + 4, pod.blade_hinge + long * np.sin(fold) + 3]), f"folded, {np.degrees(fold):.1f} deg off the axis, on the shell", size=dr.FONT - 0.5)
+    # The hub, 5:1: from ahead and from the side
+    s5, d = 5 / dr.IN, pod.prop_hub_diameter
+    o1 = np.array([dr.EDGE + 9.6, page.top - 2.6])
+    H = lambda p: o1 + s5 * np.asarray(p, dtype=float)  # noqa: E731
+    page.text((dr.EDGE + 8.3, page.top - 0.95), "The hub, 5:1: its face, and through its screws", weight="bold")
+    page.ax.add_patch(mpatches.Circle(H([0, 0]), s5 * d / 2, fc=FILL["printed"], ec="k", lw=dr.OUTLINE, zorder=3))
+    holes = [(0.0, pod.motor_shaft_diameter + 2 * pod.prop_hub_fit)] + [(e * pod.prop_hub_screws / 2, pod.prop_hub_pilot) for e in (1, -1)]
+    for y, dia in holes:
+        page.ax.add_patch(mpatches.Circle(H([y, 0]), s5 * dia / 2, fc="w", ec="k", lw=dr.THIN * 1.5, zorder=4))
+    page.dimension(H([-d / 2, -d / 2]), H([d / 2, -d / 2]), -0.15, f"{d:g} dia", text_side=1)
+    page.dimension(H([-pod.prop_hub_screws / 2, d / 2]), H([pod.prop_hub_screws / 2, d / 2]), 0.15, f"{pod.prop_hub_screws:g}: check on the spinner", text_side=1)
+    o1 = np.array([dr.EDGE + 12.6, page.top - 2.6])
+    long_h = hub.xlen
+    page.polygon([H([0, -d / 2]), H([long_h, -d / 2]), H([long_h, d / 2]), H([0, d / 2])], fill=FILL["printed"], lw=dr.OUTLINE, zorder=3)
+    for y, dia in holes:
+        page.polygon([H([0, y - dia / 2]), H([long_h, y - dia / 2]), H([long_h, y + dia / 2]), H([0, y + dia / 2])], fill="w", lw=dr.THIN, zorder=4)
+        page.leader(H([long_h - 0.2, y]), H([long_h + 4, y]), f"{dia:g} dia" + (", glued on the shaft" if y == 0 else ", for an M2 screw"))
+    page.dimension(H([0, -d / 2]), H([long_h, -d / 2]), -0.15, f"{long_h:.1f}", text_side=1)
+    _note(page, (dr.EDGE + 8.3, page.top - 4.4), [
+        "- " + pod.hub_note(params)[0].upper() + pod.hub_note(params)[1:],
+        f"- The hub stands on the shaft between the bell and the spinner; the shaft, {hw.motor_length * MM - pod.motor_can_length:.0f} long ahead of the bell (judged), ends inside the spinner",
+        "- Two M2 screws through the spinner cut their thread in the hub. Choose their length on the bench: 2 to 2.5 in the hub, never as far as the bell",
+        "- The screws' spacing is judged. If the spinner's differs, drill the hub through the spinner's own holes",
+        "- Blades: their curved faces forward, on 1.5 mm pins, free to fall back by themselves. In the glide the air folds them against the shell; under power they swing out",
+        "- The spinner and blades are drawn as plain shapes: HyperFlight gives sizes and masses, no drawing",
+        "- Balance it on the shaft before the first run, and stay out of its plane"], 88)
     return [page]
 
 
@@ -368,7 +561,8 @@ def sheet_tail_linkage(params, perf, ctx):
     page.line([L([-tail.spring_legs[0], z_s]), L([tail.spring_legs[0], z_s])], color="#3050a0", lw=1.4, zorder=6)
     page.text(L([-13, tail.horn_height + t / 2 + 6]), "Hinge and horn, section, 4:1 (inside of the V up)", weight="bold")
     page.text(L([-13, z_hole + 0.6]), "pull line, to the servo", size=dr.FONT - 0.5)
-    page.text(L([-13, z_s - 4.2]), f"return spring: 9 thou music wire, legs {tail.spring_legs[0]:g},\n{tail.spring_legs[1]:g} along the hinge, on the outer face", size=dr.FONT - 0.5)
+    y_spring = tail.spring_path(params)[:, 1]
+    page.text(L([-13, z_s - 4.2]), f"return spring: 9 thou music wire, legs {tail.spring_legs[0]:g},\n{tail.spring_legs[1]:g} along the hinge, on the outer face,\nY {y_spring.min():.1f} to {y_spring.max():.1f} from the boom's axis", size=dr.FONT - 0.5)
     page.dimension(L([16, z_h]), L([16, z_hole]), -0.25, f"{tail.horn_hole_arm:g} arm")
     page.angle(L([0, z_h]), s4 * 23.5, 0, tail.travel, f"{tail.travel:g}°")
     page.angle(L([0, z_h]), s4 * 23.5, 0, -tail.travel, f"{tail.travel:g}°")
@@ -445,7 +639,7 @@ def sheet_jig_section(params, perf, ctx):
     s2 = 2 / dr.IN
     o2 = np.array([dr.EDGE + 9.6, page.bottom + 0.55])
     R = lambda p: o2 + s2 * (np.asarray(p, dtype=float) - [0, zb])  # noqa: E731
-    fence = jig._dihedral_gauge(params).BoundingBox()
+    fence = jig._root_fence(params).BoundingBox()
     c, t = np.tan(np.radians(params["wing_dihedral"])), jig.rib_sheet(params)
     y_f = jig.rib_y_at(params, 0, zb) - t / 2
     h = fence.zmax - zb

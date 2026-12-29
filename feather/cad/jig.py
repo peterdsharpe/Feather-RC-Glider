@@ -16,7 +16,7 @@ top sheet, pressed down into the cradle. Everything lifts straight up:
   the board. They hold each rib at its station (y), its chordwise place (x) and upright. The root rib stands in
   the plane of symmetry, canted by the dihedral: its pockets lean as it does and are open inboard, as a leaning tab
   cannot lift out of a closed one.
-- root fence (`jig_dihedral_gauge`): a wedge taped down inboard of the root rib, its face the plane of symmetry: it
+- root fence (`jig_root_fence`): a wedge taped down inboard of the root rib, its face the plane of symmetry: it
   sets the root rib's cant, holds its tabs in their open pockets, and stops every member's root end. It comes away first.
 - rest (`jig_rest`) under the trailing-edge strip, whose top is at the height of the strip at every rib, ruled
   between ribs, with a lip behind it, and slots that clear the ribs. Where it would run into a rail (near the tip, at
@@ -587,7 +587,7 @@ def _strips(params) -> list:
     return rails + ([_cradle(params, rails)] if params["wing_construction"] in con._BUILT_UP else []) + _rests(params, rails)
 
 
-def _dihedral_gauge(params) -> cq.Solid:
+def _root_fence(params) -> cq.Solid:
     """The root fence: a wedge on the board whose outboard face is the root rib's inboard face, the plane of symmetry,
     canted by the dihedral, from the rear tab forward to the leading edge (or as far as the bed allows); with a notch, open
     at the top and inboard, through which the dihedral brace (or its dummy) stands out of the half."""
@@ -796,7 +796,7 @@ def plan_lines(params) -> dict:
             out["jig"].append(np.vstack([np.column_stack([e[:, 0], strip.y]), np.column_stack([e[::-1, 1], strip.y[::-1]]),
                                          [(e[0, 0], strip.y[0])]]))
             out["labels"].append((e[0, 0], strip.y[0] - 6, strip.name.removeprefix("jig_")))
-        bb = _dihedral_gauge(params).BoundingBox()  # The root fence, its foot
+        bb = _root_fence(params).BoundingBox()  # The root fence, its foot
         y1 = rib_y_at(params, 0, zb) - t / 2
         out["jig"].append(np.array([(bb.xmin, bb.ymin), (bb.xmax, bb.ymin), (bb.xmax, y1), (bb.xmin, y1), (bb.xmin, bb.ymin)]))
         out["labels"].append((bb.xmin, bb.ymin - 6, f"root fence (R00 leans {dihedral(params):.2f} deg outboard)"))
@@ -857,8 +857,12 @@ def parts(params) -> list:
         for i in range(len(ys)):
             printed(f"jig_incidence_gauge_{i:02d}", "jig_incidence_gauge", _incidence_gauge(params, i, rails),
                     lay=gauge_lay(params, i), label=f"Incidence gauge of rib {i:02d}")
-        printed("jig_dihedral_gauge", "jig_dihedral_gauge", _dihedral_gauge(params), infill=CRADLE_INFILL,
+        printed("jig_root_fence", "jig_root_fence", _root_fence(params), infill=CRADLE_INFILL,
                 label=f"Root fence: the root rib's cant, {dihedral(params):.2f} deg")
+        brace = next(p for p in _builtup().parts(params) if p.name == "dihedral_brace")
+        out.append(FlatPart(name="jig_dummy_brace", group="jig_dummy_brace", material=brace.material, thickness=brace.thickness, density=brace.density,
+                            outline=brace.outline, grain=brace.grain, mirrored_twin=False, frame="own",
+                            label="dummy of the dihedral brace, its edges filed by its wrap of release film: it keeps the left half's slot"))
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
                 label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm")
         if params["wing_construction"] != "H":

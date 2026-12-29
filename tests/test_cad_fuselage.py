@@ -85,7 +85,7 @@ def _contents(params, x_rel):
     if brick[0] <= x_rel <= brick[1]:  # The brick, and the rims of its tray
         z0 = geo.boom_z + boom + geo.pod_tray
         y = hw.brick_size[1] / 2
-        out.append(_rectangle(-y, y, z0 - geo.pod_tray - 0.5e-3, z0 + hw.brick_size[2]))
+        out.append(_rectangle(-y, y, z0 - geo.pod_tray - 0.5e-3, z0 + hw.brick_size[2] + geo.pod_brick_room))
         out.append(_rectangle(-y - wall, y + wall, z0 - geo.pod_tray - 0.5e-3, z0 + geo.pod_lip))
     return out
 
@@ -232,7 +232,8 @@ def test_wing_mount_carries_the_wing_at_its_structure(name):
 
     if name != "B1_xps":
         ribs = shapes({"rib_cap_00_bottom"})  # The tails' lower edges (the tails themselves still have their jig tabs)
-        wing = ribs + shapes({"rib_00_nose", "spar_cap_bottom_1", "te_strip"})
+        wing = ribs + shapes({"rib_00_nose", "spar_cap_bottom_1", "te_strip_1"})
+        assert overlap(shapes({"root_gusset"}), 0.0) < 0.01 and len(shapes({"root_gusset"})) == 2  # Over the lips
         assert overlap(wing, 0.0) < 1.5  # mm^3: some um over the seat
         assert overlap(ribs, 0.2) > 6.0  # In contact along the tails, the canted caps by an edge
     else:  # The molded skin: the wing's outer surface
@@ -255,8 +256,8 @@ def test_wing_mount_carries_the_wing_at_its_structure(name):
 
 
 def test_the_battery_comes_out(design):
-    """The cell drops straight out of the pod: with the hatch and the straps off, nothing is under it anywhere along its
-    travel; the hatch closes the opening but for its gap; the straps pass under the cell and round their stubs."""
+    """The cell drops straight out of the pod: with the hatch and its pad off, nothing is under it anywhere along its
+    travel; the hatch closes the opening but for its gap; the pad, from the hatch to the cell, goes out through the opening."""
     params, parts, shapes = design
     if pod.has_spar_tube(params):
         pytest.skip("the pods of before 2026-12-27 have a floor under the cell")
@@ -267,10 +268,38 @@ def test_the_battery_comes_out(design):
         assert way.intersect(shapes[name]).Volume() < 1e-3, name
     assert way.intersect(shapes["pod_hatch"]).Volume() > 50.0
     assert shapes["pod_hatch"].intersect(shapes["pod_shell_bottom"]).Volume() < 1e-6
-    straps = [p for p in parts if p.name.startswith("battery_strap")]
-    assert len(straps) == 2
-    for p in straps:
-        assert p.path[:, 2].min() < box.zmin and p.path[:, 1].max() > box.ymax and box.xmin < p.path[0, 0] < box.xmax
+    pad = shapes["battery_pad"].BoundingBox()
+    assert pad.zmax == pytest.approx(box.zmin, abs=1e-6) and pad.xmin < box.xmin - slide + 2 and pad.xmax > box.xmax + slide - 2
+    assert shapes["battery_pad"].distance(shapes["pod_hatch"]) < 0.05
+    hatch = shapes["pod_hatch"].BoundingBox()
+    assert hatch.xmin < pad.xmin and pad.xmax < hatch.xmax and hatch.ymin < pad.ymin and pad.ymax < hatch.ymax
+
+
+def test_the_shell_clears_the_brick(design):
+    """The shell's top goes on with room over the brick, which stands on its tape."""
+    _, _, shapes = design
+    assert shapes["brick"].distance(shapes["avionics_mount"]) == pytest.approx(0.0, abs=pod.brick_tape + 1e-6)
+    assert shapes["brick"].BoundingBox().zmin - pod.brick_tape == pytest.approx(shapes["avionics_mount"].BoundingBox().zmax - pod.lip, abs=1e-3)
+    assert shapes["brick"].distance(shapes["pod_shell_top"]) > 0.25
+
+
+def test_the_propeller_folds_and_its_hub_prints(design):
+    """A printed hub joins the spinner to the motor's bare shaft, from its bell to the spinner's back, its screws clear of the
+    shaft and within its rim; the bill names what to buy."""
+    from feather.cad import bom
+
+    params, parts, shapes = design
+    if not params["folding_propeller"]:
+        pytest.skip("a rigid propeller")
+    (hub,) = [p for p in parts if p.name == "propeller_hub"]
+    box, bell, yoke = (shapes[k].BoundingBox() for k in ("propeller_hub", "motor", "spinner_yoke"))
+    assert hub.printed and len(shapes["propeller_hub"].Solids()) == 1 and shapes["propeller_hub"].isValid()
+    assert box.xmin == pytest.approx(yoke.xmax) and box.xmax == pytest.approx(bell.xmax - pod.motor_can_length) and bell.xmin < box.xmin
+    assert pod.pla_density * shapes["propeller_hub"].Volume() * 1e-9 < hub.mass()  # The rest: its screws
+    assert (pod.prop_hub_screws - pod.prop_hub_pilot - pod.motor_shaft_diameter) / 2 > 0.8 and (pod.prop_hub_diameter - pod.prop_hub_screws - pod.prop_hub_pilot) / 2 > 0.8
+    bill = {r["parts"]: r["stock"] for r in bom.bom_rows(parts) if r["group"] == "propeller"}
+    text = " ".join(bill.values())
+    assert "HF55X33" in text and "SG-SPINNER" in text and "M2" in bill["propeller_hub"]
 
 
 @pytest.mark.parametrize("name", FINAL)
@@ -313,7 +342,7 @@ def test_pegs_bands_and_wires_are_in_the_bill(design):
     if pod.has_spar_tube(params):
         pytest.skip("the wing of before 2026-12-27 is glued on its tube's sockets")
     bill = " ".join(r["parts"] + r["stock"] for r in bom.bom_rows(parts))
-    for word in ("wing_peg_front", "wing_band", "battery_strap", "wires and connectors", "contest rubber"):
+    for word in ("wing_peg_front", "wing_band", "battery_pad", "wires and connectors", "contest rubber"):
         assert word in bill, word
     (boom,) = [r for r in bom.bom_rows(parts) if r["group"] == "boom"]
     assert boom["kind"] == "bought"

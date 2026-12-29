@@ -46,7 +46,7 @@ TEXT_HEIGHTS = (3.0, 2.5)  # [mm] Of a label, the largest that fits inside its p
 LABEL_GAP = 1.0  # [mm] From a part to its label beside it, where the label does not fit on it (judged)
 # A part's short code (`code`): its name's words abbreviated, its numbers kept; L the left half's mirror twin
 WORDS = dict(rib="R", riblet="RL", web="W", nose="N", tail="T", dbox="D", top="T", bottom="B", film="F", brace="BR",
-             tab="TB", left="L")
+             tab="TB", left="L", gusset="G")
 ARROW = (20.0, 3.0)  # [mm] Longest and shortest grain arrow (judged; the shortest fits on a 4 mm jig tab)
 ARROW_WIDTH = 1.0  # [mm] Across its head (judged: a Cricut pen's line is about 0.4 mm)
 PATTERN_GAP = 10.0  # [mm] Between parts on a pattern sheet (judged)

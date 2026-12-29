@@ -79,11 +79,13 @@ frame_thickness = 2.0  # Of the front and rear frames (judged)
 saddle_slide = 10.0  # Of the saddle on the boom, either way, before it is glued, to set the CG (judged; `slide_range`)
 peg_hole = peg_diameter + 0.1  # The pegs are 3 mm bamboo skewers, glued in (judged)
 bamboo_density = 700.0  # [kg/m^3] (judged)
-# Contest rubber strip, 1/16 in: the wing's band and the battery's straps [mm, kg/m^3] (judged)
+# Contest rubber strip, 1/16 in: the wing's band [mm, kg/m^3] (judged)
 rubber = dict(width=1.6, thickness=1.1, density=930.0, stretch=2.0)
 
 ### The battery bay [mm]
-strap_stub = (1.5, 1.6)  # Diameter and length of the straps' stubs outside the slot's walls (judged)
+brick_tape = 0.1  # Double-sided transfer tape under the brick (judged: foam tape, 1 mm, would press it into the shell)
+pad_foam = dict(density=30.0, squeeze=1.3)  # Soft polyethylene foam [kg/m^3], cut so many times as thick as its gap (judged)
+pad_width = 12.0  # (judged: inside the hatch's edges)
 hatch_gap = 0.2  # Round the hatch in its opening (judged)
 shell_lip = 1.5  # Of the bottom half's lip above the parting, inside the top half, and of its foot below (judged)
 shell_lip_gap = 0.1  # Between the lip and the top half (judged)
@@ -91,7 +93,7 @@ lead_hole = 2.0  # In the motor's plate, for its three leads (judged)
 
 ### Bought parts [mm]: sizes from `feather.hardware` where it has them; the rest judged, to draw them
 motor_can_length = 11.0  # Of the EX1103's can; the shaft makes up the rest of `hardware.motor_length` (judged)
-motor_shaft_diameter = 1.5  # The EX1103's bare shaft [hardware: HF]
+motor_shaft_diameter = 1.5  # The EX1103's bare shaft (Happymodel's data)
 # The folding propeller [hardware: HF]: HyperFlight's 5.5 x 3.3 in blades (HF55X33, 1.8 g a pair, 1.5 mm pins) in
 # the Sugar Glider's printed 25.5 mm spinner yoke (2.4 g), on a hub that grips the shaft (0.5 g with its screws)
 folding_blade_diameter = 5.5 * 25.4
@@ -100,7 +102,13 @@ spinner_diameter = 25.5
 spinner_mass = 2.4e-3  # [kg]
 prop_hub_mass = hw.folding_propeller_mass - 2 * folding_blade_mass - spinner_mass  # [kg]: 0.5 g
 spinner_length = 8.0  # (judged)
-prop_hub = (8.0, 4.0)  # Diameter and length, between the motor's bell and the yoke (judged)
+# The hub is printed, as none is sold: it is glued on the motor's shaft between its bell and the spinner, which two M2 screws
+# hold to it (HyperFlight's page: "Mounts using two M2 bolts onto the front of the motor").
+prop_hub_diameter = 9.0  # (judged: 1.2 mm of wall round the screws)
+prop_hub_screws = 5.0  # Between its two screws' axes (judged: the usual two-hole mount of 1.5 mm shaft motors; check on the spinner)
+prop_hub_pilot = 1.6  # Of their holes, for M2 to cut its thread (judged)
+prop_hub_fit = 0.05  # Of glue round the shaft (judged; drill it out by hand)
+blade_hinge = 13.0  # Of each blade's pin from the axis: 26 mm across the pins [HF]
 blade_chords = (12.0, 7.0)  # Root and tip, of each blade drawn flat (judged: HyperFlight gives no planform)
 blade_thickness = 1.2  # (judged)
 # The pull lines: Spectra braid, one per ruddervator, pulled by the brick's linear servos against the torsion spring
@@ -321,12 +329,13 @@ def avionics_layout(params: dict) -> dict:
     x_nose = params["x_nose"] * MM
     z_boom = geo.boom_z * MM
     r = boom_radius(params, x_nose)
+    z_tray = z_boom + r + tray
     L, _, H = (s * MM for s in hw.brick_size)
     l, _, h = (float(s) * MM for s in hw.battery(params)["size"])
     xb, xp = x_nose + geo.brick_x * MM, x_nose + float(geo.battery_x(params)) * MM
     z1 = z_boom - r - tray - clearance
     return {
-        "brick": (xb - L / 2, xb + L / 2, z_boom + r + tray, z_boom + r + tray + H),
+        "brick": (xb - L / 2, xb + L / 2, z_tray + brick_tape, z_tray + brick_tape + H),
         "battery": (xp - l / 2, xp + l / 2, z1 - h, z1),
     }
 
@@ -338,22 +347,26 @@ def battery_slot(params: dict) -> tuple:
             z0 - 2 * clearance, z1)
 
 
-def strap_stations(params: dict) -> list:
-    """x [mm] of the battery's two straps, on the cell over its whole travel."""
-    x0, x1, _, _ = avionics_layout(params)["battery"]
-    reach = max((x1 - x0) / 2 - battery_slide - 2.0, 3.0)
-    return [(x0 + x1) / 2 - reach, (x0 + x1) / 2 + reach]
+def battery_pad(params: dict) -> dict:
+    """The foam pad glued in the hatch, which holds the cell up against its roof wherever it slides [mm]: x0 and x1, z0 (the
+    hatch's inside at the pad's edges) and z1 (the cell's underside), and thickness, as cut."""
+    x0, x1, _, _, _ = battery_slot(params)
+    z1 = avionics_layout(params)["battery"][2]
+    inside = onp.array([p.toTuple()[1:] for p in shell_section(params, 1, shell_wall, 720)])
+    low = inside[inside[:, 1] < z1]
+    z0 = float(onp.interp(pad_width / 2, *low[onp.argsort(low[:, 0])].T))
+    return dict(x0=x0 + 1.0, x1=x1 - 1.0, z0=z0, z1=z1, thickness=pad_foam["squeeze"] * (z1 - z0))
 
 
 def avionics_mount(params: dict) -> cq.Workplane:
     """
     The avionics mount [mm], in LW-PLA: a sleeve on the boom carrying a tray for the brick on top and, below, a slot,
     open at the bottom, in which the battery slides `battery_slide` either way to trim the CG. The cell goes in from
-    below, through the shell's hatch (`pod_hatch`), and two rubber straps under it, on stubs outside the slot's walls,
-    hold it up against the slot's roof. (On the wings with a spar tube, of before 2026-12-27, the slot has a floor.)
+    below, through the shell's hatch (`pod_hatch`), whose foam pad (`battery_pad`) holds it up against the slot's roof. (On the wings with a spar tube, of before 2026-12-27, the slot has a floor.)
     """
     lay = avionics_layout(params)
     bx0, bx1, bz0, _ = lay["brick"]
+    bz0 -= brick_tape
     px0, px1, _, pz1 = lay["battery"]
     W = hw.brick_size[1] * MM
     w, h = (float(s) * MM for s in hw.battery(params)["size"][1:])
@@ -376,19 +389,8 @@ def avionics_mount(params: dict) -> cq.Workplane:
         slot = slot.cut(_box(px0 + 4, px1 - 4, -yi + battery_window, yi - battery_window, zi0 - wall - 1, zi0 + 0.1))
     else:
         slot = slot.cut(_box(px0 - 1, px1 + 1, -yi, yi, zi0 - wall - 1, zi0 + 0.1))
-        d, reach = strap_stub
-        for x in strap_stations(params):
-            stub = cq.Workplane("XZ", origin=(x, yi + wall + reach, _strap_z(params))).circle(d / 2).extrude(2 * (yi + wall + reach))
-            slot = slot.union(stub.cut(_box(x - d, x + d, -yi - wall / 2, yi + wall / 2, zi0 - 1, zi1 + 1)))
-            slot = slot.cut(_box(x - 2 * d, x + 2 * d, -yi - 2 * wall, yi + 2 * wall, zi0 - wall - 1, zi0 + 3 * clearance))  # The strap
         slot = slot.intersect(cq.Workplane().add(shell_inside(params)))
     return sleeve.union(brick_tray).union(slot).cut(_boom_bore(params, x0, x1))
-
-
-def _strap_z(params: dict) -> float:
-    """z [mm] of the straps' stubs: a third of the slot's height below its top."""
-    _, _, _, z0, z1 = battery_slot(params)
-    return z1 - (z1 - z0) / 3
 
 
 def _wing_lower_cutter(params: dict, side: int) -> cq.Workplane:
@@ -625,8 +627,7 @@ def pod_parts(params: dict) -> dict:
 def rubber_paths(params: dict) -> dict:
     """
     The rubber bands' closed paths as stretched [mm], {name: (N, 3)}: the wing's, a loop from one end of the front peg
-    over the wing to the other end of the rear peg, under it, and back crosswise (its strands cross over the root); and
-    the battery's two straps, each from its stub under the cell to the stub across, and back.
+    over the wing to the other end of the rear peg, under it, and back crosswise (its strands cross over the root).
     """
     out = {}
     if not has_spar_tube(params):
@@ -641,14 +642,6 @@ def rubber_paths(params: dict) -> dict:
                     (s["x_rear"] + r, -sy * y, s["z_peg"]), (s["x_rear"], -sy * y, z)]
 
         out["wing_band"] = onp.array([*over(1), *over(-1)[::-1], over(1)[0]])
-    _, _, yi, z0, _ = battery_slot(params)
-    y_s, z_s = yi + wall + rubber["thickness"], _strap_z(params)
-    z_low = avionics_layout(params)["battery"][2] - rubber["thickness"] / 2 / rubber["stretch"] ** 0.5 - 0.02
-    d = strap_stub[0] / 2 + rubber["width"] / 2 / rubber["stretch"] ** 0.5 + 0.05
-    for name, x in zip(("front", "rear"), strap_stations(params)):
-        out[f"battery_strap_{name}"] = onp.array([
-            (x - d, y_s, z_s), (x - d, y_s, z_low), (x - d, -y_s, z_low), (x - d, -y_s, z_s + d), (x + d, -y_s, z_s + d),
-            (x + d, -y_s, z_low), (x + d, y_s, z_low), (x + d, y_s, z_s + d), (x - d, y_s, z_s + d), (x - d, y_s, z_s)])
     return out
 
 
@@ -736,13 +729,25 @@ def propeller(params: dict) -> dict:
     x_spinner = x_prop - spinner_length / 2
     blades = [blade(r_spinner - 2.0, r_tip, side) for side in (1, -1)]  # Their roots pinned in the yoke's slots
     yoke = _tube((x_spinner, 0, z_motor), (x_spinner + spinner_length, 0, z_motor), r_spinner, motor_shaft_diameter / 2)
+    hub = _tube((x_spinner + spinner_length, 0, z_motor), (x_bell, 0, z_motor), prop_hub_diameter / 2, motor_shaft_diameter / 2 + prop_hub_fit)
+    for side in (1, -1):
+        y = side * prop_hub_screws / 2
+        hub = hub.cut(_tube((x_spinner + spinner_length - 1, y, z_motor), (x_bell + 1, y, z_motor), prop_hub_pilot / 2))
     return {
         "spinner_yoke": (yoke.cut(blades[0]).cut(blades[1]), spinner_mass),
-        "propeller_hub": (_tube((x_spinner + spinner_length, 0, z_motor), (x_bell, 0, z_motor), prop_hub[0] / 2,
-                                motor_shaft_diameter / 2), prop_hub_mass),
+        "propeller_hub": (hub, prop_hub_mass),
         "propeller_blade_1": (blades[0], folding_blade_mass),
         "propeller_blade_2": (blades[1], folding_blade_mass),
     }
+
+
+def hub_note(params: dict) -> str:
+    """The glue of the propeller's hub on the motor's shaft, at the motor's greatest torque: its current at `esc_current_max`."""
+    length = propeller(params)["propeller_hub"][0].BoundingBox().xlen
+    torque = 60 / (2 * onp.pi * hw.motor_kv) * hw.esc_current_max  # [N m]
+    shear = torque / (onp.pi * motor_shaft_diameter * length * 1e-6 * motor_shaft_diameter / 2 * 1e-3)
+    return (f"{length:.1f} mm long; at the ESC's {hw.esc_current_max:g} A the motor turns it with {torque * 1e3:.1f} N mm: {shear / 1e6:.1f} MPa in the glue on "
+            "the shaft, against some 5 (judged, a glue line in printed PLA)")
 
 
 def pull_line_paths(params: dict) -> dict:
@@ -801,6 +806,14 @@ def _transformed(shape, m: onp.ndarray) -> cq.Shape:
     return cq.Shape.cast(BRepBuilderAPI_Transform(shape.wrapped, t, True).Shape())
 
 
+def _turned_to_fit(shape) -> onp.ndarray:
+    """`_bed` of an upright part, turned about z until it fits the printer's bed: a long one lies across its diagonal."""
+    from feather.cad import jig
+
+    m = jig.bed_placement(shape.val() if hasattr(shape, "val") else shape)
+    return _bed(shape, m[:3, :3])
+
+
 X_UP = onp.array([[0.0, 0, -1], [0, 1, 0], [1, 0, 0]])  # Turns x into z: a part printed standing on its front face
 
 
@@ -809,7 +822,7 @@ def parts(params: dict) -> list:
     Every part of the pod and boom, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types:
     the printed motor mount, avionics mount, wing mount and shell (each with its pose on the printer's bed), the
     boom, the motor and its bolts, the propeller, the brick (with its receiver, ESC and two linear servos), the
-    battery, the pegs and rubber bands of the wing and the battery, the wires (one length for all of them, with the
+    battery and the hatch's pad under it, the pegs and rubber band of the wing, the wires (one length for all of them, with the
     mass `hardware.pod_mass` allows them), and the two pull lines.
     """
     printed = pod_parts(params)
@@ -820,7 +833,7 @@ def parts(params: dict) -> list:
     out = [
         SolidPart(name=k, group="printed", material="PLA" if density == pla_density else "LW-PLA", density=density,
                   shape=shape, mirrored_twin=False, frame="airplane", printed=True,
-                  print_placement=_bed(shape, poses[k]), label=k.replace("_", " "))
+                  print_placement=_turned_to_fit(shape) if k == "wing_mount" and not has_spar_tube(params) else _bed(shape, poses[k]), label=k.replace("_", " "))
         for k, (shape, density) in printed.items()
     ]
     bought = bought_shapes(params)
@@ -843,11 +856,14 @@ def parts(params: dict) -> list:
                   label=f"1S LiPo {float(cell['capacity']) / 3.6:.0f} mAh, "
                         + " x ".join(f"{float(v) * MM:.1f}" for v in cell["size"]) + " mm"),
     ]
-    out += [
-        SolidPart(name=k, group="propeller", material="bought", density=0, shape=shape, mirrored_twin=False,
-                  frame="airplane", mass_override=mass, label=k.replace("_", " "))
-        for k, (shape, mass) in propeller(params).items()
-    ]
+    blade = "HyperFlight HF55X33, 5.5 x 3.3 in, of a pair"
+    labels = dict(propeller="GWS EP-5030", spinner_yoke="HyperFlight SG-SPINNER, 25.5 mm, folding", propeller_blade_1=blade, propeller_blade_2=blade,
+                  propeller_hub="PLA, with the spinner's two M2 screws")
+    for k, (shape, mass) in propeller(params).items():
+        printed_ = k == "propeller_hub"
+        out.append(SolidPart(name=k, group="propeller", material="PLA" if printed_ else "bought", density=pla_density if printed_ else 0, shape=shape,
+                             mirrored_twin=False, frame="airplane", mass_override=mass, printed=printed_,
+                             print_placement=_bed(shape, X_UP) if printed_ else None, label=labels[k]))
     out += [
         StockPart(name=f"pull_line_{'right' if side > 0 else 'left'}", group="linkage", material="Spectra",
                   stock=f"Spectra braid {pull_line_diameter:g} mm", section=(pull_line_diameter,),
@@ -873,6 +889,12 @@ def parts(params: dict) -> list:
             section=(rubber["width"] * thin, rubber["thickness"] * thin), density=rubber["density"], path=path,
             up=onp.tile([0.0, 0.0, 1.0], (len(path), 1)), mirrored_twin=False, frame="airplane",
             label=f"drawn as stretched {rubber['stretch']:g} times"))
+    pad = battery_pad(params)
+    out.append(StockPart(
+        name="battery_pad", group="fastening", material="soft foam", stock=f"soft polyethylene foam, {pad['thickness']:.0f} mm, glued in the hatch, as pressed",
+        section=(pad_width, pad["z1"] - pad["z0"]), density=pad_foam["density"] * pad_foam["squeeze"],
+        path=onp.array([(x, 0.0, (pad["z0"] + pad["z1"]) / 2) for x in (pad["x0"], pad["x1"])]), up=onp.tile([0.0, 0.0, 1.0], (2, 1)),
+        mirrored_twin=False, frame="airplane", label="holds the cell up against its roof"))
     ### The wires: the battery's lead and plug and the motor's three leads, drawn as one straight length ahead of the brick
     x_nose = params["x_nose"] * MM
     x_b, z_b = avionics_layout(params)["brick"][0], avionics_layout(params)["brick"][2] + 3.0

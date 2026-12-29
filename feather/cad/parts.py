@@ -78,6 +78,7 @@ class StockPart:
     path: np.ndarray  # (N, 3) polyline in `frame` [mm]: where the section's center runs
     up: np.ndarray | None = None  # (N, 3) unit vectors of the section's height direction along the path
     heights: np.ndarray | None = None  # (N,) the section's height along the path, of a strip sanded to a taper [mm]
+    ends: np.ndarray | None = None  # (2, 3) of a straight strip: the normals of the planes its ends are cut to (None: square)
     quantity: int = 1
     mirrored_twin: bool = True
     frame: str = "wing_half"

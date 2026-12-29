@@ -161,7 +161,7 @@ def test_the_half_lifts_off_the_jig(a_strip):
 
 def test_every_printed_part_fits_the_bed(a_parts):
     printed = [p for p in a_parts if getattr(p, "printed", False)]
-    assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_cradle", "jig_incidence_gauge", "jig_dihedral_gauge",
+    assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_cradle", "jig_incidence_gauge", "jig_root_fence",
                                           "jig_fit_coupon", "jig_web_square", "jig_joining"}
     for p in printed:
         shape = p.shape
@@ -254,7 +254,7 @@ def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):
     g = np.radians(a_strip["wing_dihedral"])
     zb = jig.datum_z(a_strip)
     # The dihedral gauge's face is the root rib's inboard face: canted by the dihedral
-    gauge = next(p for p in a_parts if p.name == "jig_dihedral_gauge").shape
+    gauge = next(p for p in a_parts if p.name == "jig_root_fence").shape
     bb = gauge.BoundingBox()
     for z in (zb + 1, zb + 10):
         y_face = jig.rib_y_at(a_strip, 0, z) - jig.rib_sheet(a_strip) / 2
