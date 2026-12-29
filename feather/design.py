@@ -140,6 +140,16 @@ def air_sections(params: dict, chords=None):
     return [constructions.air_section(airfoils[i], chords[i], sv, cv, params["spar_x_over_c"]) for i in range(len(airfoils))]
 
 
+def air_chords(params: dict):
+    """The chord the air sees at each of the wing's stations (`constructions.air_chords`: short of the planform's by the
+    trailing edge's scallop between ribs); the planform's for the earlier constructions. The wing's area and mean chord
+    in the aerodynamics (`Design.wing`) are of these."""
+    chords = geo.wing_chords(params)
+    if not is_2026_construction(params):
+        return chords
+    return constructions.air_chords(chords, constructions.settings_of(params), constructions.variables_of(params))
+
+
 def mean_chord_airfoils(params: dict, mac):
     """
     The section at each of the wing's stations as the lifting line takes it (`handling`, at each station's Reynolds
@@ -169,7 +179,7 @@ def mean_chord_airfoil(params: dict, mac):
 def make_design(params: dict, wing_structure: dict = None) -> Design:
     """The design of `params`; `wing_structure`, if given, is `wing_structure_of(params)`."""
     sections = air_sections(params)
-    airplane = geo.make_airplane(params, wing_airfoils=sections)
+    airplane = geo.make_airplane(params, wing_airfoils=sections, wing_air_chords=air_chords(params))
     wing_structure = wing_structure_of(params) if wing_structure is None else wing_structure
     mass_props = mass_model.make_mass_props(params, airplane, wing_structure)
     return Design(
@@ -274,7 +284,7 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     """
     p = design.params
     eta = geo.wing_stations(p)
-    chords = geo.wing_chords(p)
+    chords = air_chords(p)
     mac = design.wing.mean_aerodynamic_chord()
     airfoil = mean_chord_airfoils(p, mac)
     shift = 0.0 if camber is None else -flap_effectiveness(p["spar_x_over_c"]) * camber
@@ -287,7 +297,7 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     def at(n):
         return handling.induced_drag(
             trim.op_point, eta, p["span"] / 2, chords, geo.wing_twists(p) + twist, p["wing_dihedral"], airfoil,
-            x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=trim.mass_props.xyz_cg,
+            x=geo.wing_leading_edge_x(p, geo.wing_chords(p), eta) + chords / 4, xyz_ref=trim.mass_props.xyz_cg,
             zero_lift_shift=shift, lift=lift, rolling_moment=wing.M_g[0], model_size=model_size, strips_per_panel=n,
         )
 
@@ -337,7 +347,8 @@ def deformed_airplane(design: "Design", twist, deflection, camber=None) -> asb.A
     """`design`'s airplane, its wing twisted [deg] and bent [m] at its stations, its aft section turned by `camber`
     [deg, trailing edge down] (`flight_shape`)."""
     shaped = copy.copy(design.airplane)
-    wing = geo.make_wing(design.params, twist=twist, deflection=deflection, airfoils=design.air_sections, camber=camber)
+    wing = geo.make_wing(design.params, twist=twist, deflection=deflection, airfoils=design.air_sections, camber=camber,
+                         air_chords=air_chords(design.params))
     shaped.wings = [wing, *design.airplane.wings[1:]]
     return shaped
 
@@ -981,9 +992,10 @@ def _problem(
     slow = int(np.argmin(ratios))
     if settings.stall_requirements:
         stall_airfoil = mean_chord_airfoils(p, mac)
+        chords_air = air_chords(p)
         wing_args = dict(
-            eta=eta, half_span=p["span"] / 2, chord=chords, dihedral=p["wing_dihedral"], airfoil=stall_airfoil,
-            x=geo.wing_leading_edge_x(p, chords, eta) + chords / 4, xyz_ref=mass_props.xyz_cg, model_size=settings.model_size,
+            eta=eta, half_span=p["span"] / 2, chord=chords_air, dihedral=p["wing_dihedral"], airfoil=stall_airfoil,
+            x=geo.wing_leading_edge_x(p, chords, eta) + chords_air / 4, xyz_ref=mass_props.xyz_cg, model_size=settings.model_size,
         )
         stall_straight = handling.stall_margins(
             asb.OperatingPoint(velocity=speed * ratios[slow], alpha_deg=envelope[slow].op_point.alpha_deg),
@@ -1019,9 +1031,11 @@ def _problem(
         _, fast_aero = section_aero(design, speed * ratios[-1], envelope[-1].op_point.alpha_deg, 1.0, settings.model_size)
         aft_dive = 0.5 * structure.RHO * dive_speed**2 * chords**2 * aft_moment_coefficient(fast_aero, x_spar)
         aft_ultimate = structure.FACTOR_OF_SAFETY * np.softmax(aft_stall, aft_dive, softness=2e-3)
+        # The torque at the dive speed, for the D-box's shear: 1 g, and the envelope's fastest speed's section moment
+        torque_dive = structure.torque(wing_structure, 0.5 * structure.RHO * dive_speed**2, fast_aero["CM"], weight, 1.0)
         construction_constraints = constructions.constraints(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
-            structure.N_ULTIMATE * shear_1g, aft_ultimate,
+            structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive,
         )
         if "cap_ends" in p:
             construction_constraints.update(
@@ -1254,7 +1268,7 @@ def _problem(
         boom_twist=boom_twist,
         tail_roll_divergence_speed=structure.AEROELASTIC_MARGIN * dive_speed / np.fmax(tail_roll, 1e-6) ** 0.5,
         **(
-            dict(**{f"wing_{k}": v for k, v in construction_constraints.items()}, aft_moment_ultimate=aft_ultimate)
+            dict(**{f"wing_{k}": v for k, v in construction_constraints.items()}, aft_moment_ultimate=aft_ultimate, torque_dive=torque_dive)
             if is_2026_construction(p)
             else dict(spar_stresses=stresses["spar"], wing_stresses=stresses["shared"],
                       wing_strength=wing_structure["strength"], spar_room=spar_room)

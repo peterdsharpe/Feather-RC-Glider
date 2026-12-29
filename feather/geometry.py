@@ -344,7 +344,7 @@ def wing_point(params: dict, eta, x):
     ]
 
 
-def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=None) -> asb.Wing:
+def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=None, air_chords=None) -> asb.Wing:
     """
     The wing: two flat halves, each station's airfoil (`wing_airfoil_at`; or `airfoils`, one at each station: the
     section the air sees, `feather.constructions.air_section`), scaled to the chords at the wing's stations (`wing_stations`),
@@ -358,7 +358,8 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
     `deflection` [m, up, normal to the wing] at each station, from `feather.structure`, add to its shape then;
     it twists about the spar too. The aft section flexes under its load: `camber` [deg, trailing edge down] at
     each station turns it about the spar, as a flap (AeroBuildup bends the camber line) on each strip between
-    stations, by the mean of its two stations'.
+    stations, by the mean of its two stations'. `air_chords`, if given, the chord the air sees at each station, its
+    trailing edge short of the planform's (`feather.constructions.air_chords`).
     """
     airfoils = wing_airfoil_at(params, wing_stations(params)) if airfoils is None else airfoils
     f = params["spar_x_over_c"]
@@ -379,7 +380,7 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
         xsecs.append(
             asb.WingXSec(
                 xyz_le=[xyz_le[j] + lift * normal[j] for j in range(3)],
-                chord=chords[i],
+                chord=chords[i] if air_chords is None else air_chords[i],
                 twist_deg=total_twist,
                 airfoil=airfoils[i],
                 # Each strip, from this section to the next, flexes by the mean of its two stations'
@@ -667,9 +668,10 @@ def make_fuselage(params: dict) -> asb.Fuselage:
     )
 
 
-def make_airplane(params: dict, wing_airfoils=None) -> asb.Airplane:
-    """The airplane; `wing_airfoils`, if given, the airfoil the air sees at each of the wing's stations."""
-    wing = make_wing(params, airfoils=wing_airfoils)
+def make_airplane(params: dict, wing_airfoils=None, wing_air_chords=None) -> asb.Airplane:
+    """The airplane; `wing_airfoils` and `wing_air_chords`, if given, the airfoil and the chord the air sees at each of the
+    wing's stations."""
+    wing = make_wing(params, airfoils=wing_airfoils, air_chords=wing_air_chords)
     return asb.Airplane(
         name="Feather",
         wings=[wing, make_vtail(params)],

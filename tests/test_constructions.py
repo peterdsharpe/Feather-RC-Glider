@@ -23,6 +23,8 @@ HALF = P["span"] / 2
 CHORD = onp.asarray(geo.wing_chords(P, ETA), dtype=float)
 AIRFOIL = geo.make_wing_airfoil(P)
 N_ULT = 6.6 * 1.5  # napkin.py's: the stall-limited load at the envelope's top speed, times 1.5
+Q_DIVE = 0.5 * 1.225 * PERF["dive_speed"] ** 2
+ROUND_12 = json.loads((ROOT / "tests/data/round12_attempt12.json").read_text())  # Attempt 12's relaxed A_strip_h5_b, A1_strip_h2
 Q2 = 0.5 * 1.225 * (2 * PERF["speed"]) ** 2  # At twice the min-sink speed
 
 
@@ -40,7 +42,8 @@ def loads(sec, chord=CHORD):
     from_tip, _ = st._cumulative_matrices(ETA)
     V = HALF * np.dot(from_tip, load)
     return dict(moment_1g=M1, moment_ultimate=N_ULT * M1, shear_ultimate=N_ULT * V,
-                aft_moment_ultimate=1.5 * 0.0525 * Q2 * chord**2)
+                aft_moment_ultimate=1.5 * 0.0525 * Q2 * chord**2,
+                torque_dive=HALF * np.dot(from_tip, -0.05 * Q_DIVE * chord**2))
 
 
 def total_mass(sec):
@@ -70,6 +73,108 @@ def test_dbox_buckling():
                     for m in range(1, 200)) + 0.3 * t / R * (E_L * E_T / 3) ** 0.5
         assert cs._dbox_buckling_stress(t, b, R, a) == pytest.approx(exact, rel=0.05)
         assert cs._dbox_buckling_stress(t, b, R, a) <= exact * (1 + 1e-9)
+
+
+def shear_buckling_by_series(t, a, b, radius=onp.inf, modes=30):
+    """The shear flow [N/m] at which a simply supported orthotropic panel a x b (grain along a), curved to `radius` across
+    b, buckles: a double sine series (Donnell's equations for the curvature)."""
+    E_L, E_T, G = hw.balsa_youngs_modulus, hw.balsa_transverse_ratio * hw.balsa_youngs_modulus, hw.balsa_shear_modulus
+    m, n = (i.ravel() for i in onp.meshgrid(onp.arange(1, modes + 1), onp.arange(1, modes + 1), indexing="ij"))
+    al, be = m * onp.pi / a, n * onp.pi / b
+    bending = t**3 / 12 * (E_L * al**4 + 4 * G * al**2 * be**2 + E_T * be**4)
+    shell = al**4 / radius**2 * t / (al**4 / E_T + al**2 * be**2 / G + be**4 / E_L)
+    K = (bending + shell) * a * b / 4
+
+    def cos_sin(i, j, length):  # The integral of cos(i pi x / L) sin(j pi x / L)
+        return onp.where((i + j) % 2 == 1, 2 * length / onp.pi * j / onp.where(i == j, 1, j**2 - i**2), 0.0)
+
+    W = al[:, None] * be[None, :] * cos_sin(m[:, None], m[None, :], a) * cos_sin(n[None, :], n[:, None], b)
+    return 1 / onp.abs(onp.linalg.eigvalsh((W + W.T) / onp.sqrt(K[:, None] * K[None, :]))).max()
+
+
+def test_dbox_shear_buckling():
+    """The closed form against the series, flat, over the riblet spacings, widths and sheets the optimizer can visit; and
+    the curvature it leaves out only adds."""
+    sheet = hw.balsa_sheet_stocks[0]
+    for t in hw.balsa_sheet_stocks[:3]:
+        for a in (0.01, 0.028, 0.05, 0.1, 0.2, 0.5):
+            for b in (0.02, 0.04, 0.07, 0.1):
+                ratio = cs._dbox_shear_buckling_flow(t, b, a) / shear_buckling_by_series(t, a, b)
+                assert 0.92 < ratio < 1.04, (t, a, b, ratio)
+    for a, b, radius, most in ((0.028, 0.076, 0.134, 1.05), (0.279, 0.076, 0.134, 5.0)):
+        curved = shear_buckling_by_series(sheet, a, b, radius)
+        assert 1 < curved / cs._dbox_shear_buckling_flow(sheet, b, a) < most
+
+
+def round_12_margins(name, **changes):
+    """The least of each margin along the span of a design of round 12, at no load but the dive speed's torque and the
+    films' pull; and its wing's structure."""
+    saved = ROUND_12[name]
+    params = {**saved["params"], **changes}
+    design, ws = d.make_design(params), cs.wing_structure(params)
+    _, aero = d.section_aero(design, saved["fastest_speed"], saved["fastest_alpha"], 1.0)
+    torque = st.torque(ws, 0.5 * st.RHO * saved["dive_speed"] ** 2, aero["CM"], design.mass_props_TOGW.mass * hw.g, 1.0)
+    none = onp.zeros(len(ws["eta"]))
+    margins = cs.constraints(ws["section"], cs.variables_of(params), none, none, none, none, torque)
+    return {k: float(onp.min(onp.asarray(v, dtype=float))) for k, v in margins.items()}, ws
+
+
+def test_dbox_needs_riblets():
+    """Round 12's A_strip_h5_b has none, and its sheet, 279 mm between ribs, buckles under 5% of the dive speed's shear;
+    with riblets 28 mm apart it holds."""
+    assert round_12_margins("A_strip_h5_b")[0]["dbox_shear_buckling"] < -0.9
+    assert round_12_margins("A_strip_h5_b", riblet_spacing=0.028)[0]["dbox_shear_buckling"] > 0
+
+
+def te_strip_buckling_by_differences(EI, s, T, L, nx=16, ny=32):
+    """The uniform compression [N] at which the strip buckles over one bay s wide: a beam pinned at the ribs on the edge of
+    a membrane under tension T, L deep and fixed at the spar and the ribs, by finite differences."""
+    hx, hy = L / nx, s / ny
+    m = ny - 1
+    second = (2 * onp.eye(m) - onp.eye(m, k=1) - onp.eye(m, k=-1)) / hy**2  # -d^2/dy^2, zero at the ribs
+    # The membrane's energy: rows 1 (next to the spar) to nx (the strip, whose row has half a cell)
+    along = onp.diag([1.0] * (nx - 1) + [0.5])
+    across = onp.diag([2.0] * (nx - 1) + [1.0]) - onp.eye(nx, k=1) - onp.eye(nx, k=-1)
+    K = T * (onp.kron(across, onp.eye(m)) / hx**2 + onp.kron(along, second)) * hx * hy
+    K[-m:, -m:] += EI * second @ second * hy
+    held = onp.linalg.inv(onp.linalg.inv(K)[-m:, -m:])  # The strip's stiffness, the membrane following it
+    return onp.linalg.eigvals(onp.linalg.solve(second * hy, held)).real.min()
+
+
+def test_te_strip_buckling():
+    """The closed form against a membrane by finite differences: short bays (one half-wave) and long (several). Round 12's
+    A1_strip_h2 misses: its strip would buckle at 0.8 of its largest compression, by both, over a whole bay (as it falls
+    off inboard, over all three bays, at 1.05 of it), and the 0.5 mm strip holds."""
+    te = hw.cap_stocks["strip 0.3 x 3 mm"]
+    EI = hw.carbon_youngs_modulus * te["width"] * te["height"] ** 3 / 12
+    for s in (0.03, 0.05, 0.1, 0.15, 0.25, 0.38):
+        for T in (22.5, 45.0):
+            for L in (0.06, 0.1, 0.17):
+                ratio = cs._te_strip_buckling_load(EI, s, T, L) / te_strip_buckling_by_differences(EI, s, T, L)
+                assert 0.88 < ratio < 1.03, (s, T, L, ratio)
+    margins, ws = round_12_margins("A1_strip_h2")
+    assert -0.15 < margins["te_strip_buckling"] < 0
+    sec, s = ws["section"], ROUND_12["A1_strip_h2"]["params"]["rib_spacing"]
+    reference = te_strip_buckling_by_differences(EI, s, sec["films"] * sec["film_tension"], sec["L_aft"][-1])
+    assert 0.75 < reference / sec["te_compression"][-1] < 0.9
+    thicker = {**ROUND_12["A1_strip_h2"]["params"]["construction_settings"], "te_strip": "strip 0.5 x 3 mm"}
+    assert round_12_margins("A1_strip_h2", construction_settings=thicker)[0]["te_strip_buckling"] > 0
+
+
+def test_te_scallop_shortens_the_chord():
+    """The air sees the chord less the mean scallop, on the airplane and in the lifting line alike, and always some chord;
+    molded wings, and the earlier constructions, all of it."""
+    params = ROUND_12["A_strip_h5_b"]["params"]
+    chord, air = onp.asarray(geo.wing_chords(params), dtype=float), onp.asarray(d.air_chords(params), dtype=float)
+    scallop = 8 / 15 * float(cs.wing_structure(params)["section"]["te_scallop"])
+    assert chord - air == pytest.approx(scallop * onp.ones(len(chord)), rel=0.03)
+    assert 1.5e-3 < scallop < 3e-3
+    wing, planform = d.make_design(params).wing, geo.make_wing(params)
+    assert float(planform.area() - wing.area()) == pytest.approx(scallop * params["span"], rel=0.03)
+    assert wing.xsecs[3].xyz_le[0] == pytest.approx(planform.xsecs[3].xyz_le[0], abs=1e-12)
+    assert onp.all(cs.air_chords(onp.array([1e-3, 0.2]), cs.Settings("A"), {**variables(), "rib_spacing": 0.5}) > 0)
+    assert cs.air_chords(CHORD, cs.Settings("B"), variables()) is CHORD
+    assert onp.array_equal(d.air_chords(P), CHORD)
 
 
 def test_aft_compliance_uniform_is_napkins():
@@ -230,7 +335,7 @@ def test_margins_give_demand_over_capacity(kind):
             assert onp.all((g > -1) & (g <= 1)), (name, scale, g)
             ratio = (1 - g) / (1 + g)
             assert onp.all(ratio >= 0), (name, scale)
-            if scale == 0.0:
+            if scale == 0.0 and name != "te_strip_buckling":  # (Its load is the films' pull, whatever the flight's)
                 assert onp.all(ratio < 0.05), name  # Give or take the floors and the smooth minima
 
 
@@ -300,7 +405,7 @@ def test_cap_ends_requirements_hold_between_the_stations():
         truth = cs.constraints(sec, whole, M_fine, N_ULT * M_fine, N_ULT * V_fine, 0 * M_fine)
         stations = cs.constraints(ws["section"], var, M, N_ULT * M, N_ULT * V, 0 * M)
         ends = cs.cap_end_constraints(params, ws, M, V, N_ULT)
-        assert set(ends) == {f"{k}_at_cap_ends" for k in truth if k not in ("rib_tail_strength", "rib_tail_depth", "te_strip_strength")}
+        assert set(ends) == {f"{k}_at_cap_ends" for k in truth if k not in ("rib_tail_strength", "rib_tail_depth", "te_strip_strength", "te_strip_buckling")}
         for name, g in ends.items():
             name = name.removesuffix("_at_cap_ends")
             room = 0.05 if name in cs._HURT_BY_LAYERS and end < ETA[1] else 2e-3

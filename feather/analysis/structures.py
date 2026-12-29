@@ -163,7 +163,8 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     The members of a wing of the constructions of 2026-12-27 and their margins, at the loads that `design._problem`
     sizes them for: the 1 g moment and shear of the wing's lift less its weight (`feather.structure`), times
     `structure.N_ULTIMATE` for the ultimate load, and the aft section's ultimate moment about the spar that the
-    optimizer found (perf['aft_moment_ultimate']). Returns, at the wing's stations: 'eta', 'y' [m], 'moment_1g'
+    optimizer found (perf['aft_moment_ultimate']), and its torque at the dive speed (perf['torque_dive']; a performance saved
+    before it was, without the D-box's shear margin). Returns, at the wing's stations: 'eta', 'y' [m], 'moment_1g'
     [N m], 'shear_1g' [N], 'n_ultimate', 'aft_moment_ultimate' [N m/m], and 'margins' {constraint: 1 - demand /
     capacity} (`constructions.constraints`, >= 0 where the member holds); and of a design that says where its cap layers
     end (params["cap_ends"]), 'y_cap_ends' [m] and 'margins_at_cap_ends' (`constructions.cap_end_constraints`) there.
@@ -180,7 +181,8 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     shear_1g = ws["half_span"] * np.dot(from_tip, load_1g)
     aft = np.array(perf["aft_moment_ultimate"], dtype=float)
     margins = constructions.constraints(ws["section"], constructions.variables_of(params), moment_1g,
-                                        structure.N_ULTIMATE * moment_1g, structure.N_ULTIMATE * shear_1g, aft)
+                                        structure.N_ULTIMATE * moment_1g, structure.N_ULTIMATE * shear_1g, aft,
+                                        np.array(perf["torque_dive"], dtype=float) if "torque_dive" in perf else None)
     at_ends = {}
     if "cap_ends" in params:
         at_ends = dict(y_cap_ends=np.array(params["cap_ends"], dtype=float) * ws["half_span"],
