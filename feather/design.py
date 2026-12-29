@@ -856,8 +856,8 @@ def _problem(
     # trim's L/D at -3 against 6)
     for i, trim in enumerate(polar):
         for expression, key in [
-            (trim.op_point.alpha, "polar_alphas"),
-            (trim.deflections["Elevator"], "polar_elevators"),
+            (trim.op_point.alpha_deg, "polar_alphas"),
+            (trim.deflections_deg["Elevator"], "polar_elevators"),
         ]:
             if key in g and np.size(g[key]) == len(polar):
                 opti.set_initial(expression, np.ravel(g[key])[i])
