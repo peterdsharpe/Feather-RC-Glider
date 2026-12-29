@@ -33,7 +33,7 @@ def wing():
         dihedral=p["wing_dihedral"],
         airfoil=geo.make_wing_airfoil(p),
         cg=cg,
-        straight=(asb.OperatingPoint(velocity=perf["speed"], alpha=perf["alpha"]), onp.array(perf["twist"])),
+        straight=(asb.OperatingPoint(velocity=perf["speed"], alpha_deg=perf["alpha"]), onp.array(perf["twist"])),
         turn=(
             h.steady_turn(turn_speed, perf["turn_alpha"], perf["turn_sideslip"], 25.0, perf["turn_gamma"]),
             onp.array(perf["turn_twist"]),
@@ -51,7 +51,7 @@ def test_rectangular_wing_lift_slope():
     2 pi / (1 + 2 (1 + tau) / AR), tau = 0.17 [Glauert]: 4.52 per radian."""
     eta = onp.linspace(0, 1, 11)
     ll = h.lifting_line(
-        asb.OperatingPoint(velocity=10, alpha=4), eta, 1.0, onp.full(11, 1 / 3), onp.zeros(11), 0.0,
+        asb.OperatingPoint(velocity=10, alpha_deg=4), eta, 1.0, onp.full(11, 1 / 3), onp.zeros(11), 0.0,
         ideal_slope(11), [onp.zeros(11)] * 2, strips_per_panel=3,
     )
     CL_alpha = 180 / onp.pi * onp.sum(ll["right"]["cl_per_alpha"] * ll["width"]) / 1.0
@@ -65,7 +65,7 @@ def test_sideslip_turn_and_rates(wing):
     (inner) half is slower; the lift agrees with a vortex lattice of the same wing within 15% (a lifting
     line's lift runs up to about 10% above a vortex lattice's: AeroSandbox's LiftingLine docs)."""
     n = len(wing["eta"])
-    op = asb.OperatingPoint(velocity=3.1, alpha=4.5, beta=10)
+    op = asb.OperatingPoint(velocity=3.1, alpha_deg=4.5, beta_deg=10)
     ll = h.lifting_line(op, wing["eta"], wing["half_span"], wing["chord"], onp.zeros(n), wing["dihedral"],
                         ideal_slope(n), [onp.zeros(n)] * 2, x=wing["x"], xyz_ref=wing["cg"])
     assert onp.all(ll["right"]["cl"] > ll["left"]["cl"])
@@ -98,7 +98,7 @@ def test_section_cl_max_is_the_first_peak(wing):
     sections = h.section_cl_max(af, Re)
     alphas = onp.arange(0, 20.01, 0.05)
     for i, r in enumerate(Re):
-        cl = af.get_aero_from_neuralfoil(alpha=alphas, Re=r * onp.ones_like(alphas), model_size="medium")["CL"]
+        cl = af.get_aero_from_neuralfoil(alpha_deg=alphas, Re=r * onp.ones_like(alphas), model_size="medium")["CL"]
         running = onp.fmax.accumulate(cl)
         past = onp.flatnonzero(cl < 0.95 * running)
         k = int(onp.argmax(cl[: past[0]]))
@@ -210,7 +210,7 @@ def test_induced_drag():
     goes as its square."""
     eta = onp.asarray(geo.np.sinspace(0, 1, 21, reverse_spacing=True), dtype=float)
     airfoil = asb.Airfoil("naca0008")
-    op = asb.OperatingPoint(velocity=10, alpha=4)
+    op = asb.OperatingPoint(velocity=10, alpha_deg=4)
     elliptic = 0.4 * onp.sqrt(onp.fmax(1 - eta**2, 1e-4))
     flat = h.induced_drag(op, eta, 1.0, elliptic, onp.zeros(21), 0.0, airfoil, x=0.1, strips_per_panel=4)
     assert flat["e"] == pytest.approx(1.0, abs=0.03)

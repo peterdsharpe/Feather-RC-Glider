@@ -147,7 +147,7 @@ def spar_tube(outer_diameter):
     'mass_per_length' [kg/m]. GJ is that of a unidirectional tube, with the matrix-dominated shear
     modulus G12 [hardware].
     """
-    D = outer_diameter if np.is_casadi_type(outer_diameter) else np.array(outer_diameter, dtype=float)
+    D = outer_diameter if np.is_symbolic(outer_diameter) else np.array(outer_diameter, dtype=float)
     wall = -2e-5 * np.log(np.exp(-hw.spar_wall / 2e-5) + np.exp(-D / 4 / 2e-5))  # A smooth min
     d = D - 2 * wall
     I = np.pi / 64 * (D**4 - d**4)
@@ -214,7 +214,7 @@ def wing(params: dict) -> dict:
     f = params["spar_x_over_c"]
     s = geo.per_station(lambda airfoil: airfoil_section(airfoil, f), geo.wing_airfoil_at(params, eta))  # At each station
     spar_diameters = params["spar_diameters"]
-    if not np.is_casadi_type(spar_diameters):
+    if not np.is_symbolic(spar_diameters):
         spar_diameters = np.array(spar_diameters, dtype=float)
     spar = spar_tube(spar_diameters)
     ones = np.ones(len(eta))

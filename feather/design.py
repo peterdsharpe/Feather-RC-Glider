@@ -34,7 +34,6 @@ from pathlib import Path
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
-import casadi as cas
 import numpy as onp
 
 import neuralfoil
@@ -1302,7 +1301,7 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
     the next solve of their size from the first of them, once.
     """
     checkpoint = os.environ.get("FEATHER_CHECKPOINT")
-    best = dict(f=onp.inf, x=None, iteration=-1)
+    best = dict(f=onp.inf, values=None, iteration=-1)
     bounds = {}
 
     def violation(g):
@@ -1312,14 +1311,14 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
         return float(onp.max(onp.concatenate([below, above, [0.0]])))
 
     def track(iteration):
-        x = onp.asarray(opti.debug.value(opti.x), dtype=float)
+        here = opti.debug  # The solver's iterate: the values of the variables and the duals (lam_g)
         if not bounds:
-            bounds.update(lbg=onp.ravel(onp.asarray(opti.debug.value(opti.lbg), dtype=float)),
-                          ubg=onp.ravel(onp.asarray(opti.debug.value(opti.ubg), dtype=float)))
-        g = onp.ravel(onp.asarray(opti.debug.value(opti.g), dtype=float))
-        f = float(opti.debug.value(opti.f))
+            bounds.update(lbg=onp.ravel(onp.asarray(here(opti.lbg), dtype=float)),
+                          ubg=onp.ravel(onp.asarray(here(opti.ubg), dtype=float)))
+        x, g, f = (onp.ravel(onp.asarray(v, dtype=float)) for v in here([opti.x, opti.g, opti.f]))
+        f = float(f[0])
         if onp.all(onp.isfinite(g)) and onp.isfinite(f) and violation(g) <= FEASIBLE and f < best["f"]:
-            best.update(f=f, x=x, lam_g=onp.asarray(opti.debug.value(opti.lam_g), dtype=float), iteration=iteration)
+            best.update(f=f, values=here.values, iteration=iteration)
         if checkpoint and iteration % 25 == 0:
             onp.save(f"{checkpoint}_{iteration:04d}.npy", x)
 
@@ -1338,17 +1337,17 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
         options=options,
         callback=track,
     )
-    stats = opti.stats()
+    stats = sol.stats()
     g_last = onp.ravel(onp.asarray(sol(opti.g), dtype=float))
     f_last = float(sol(opti.f))
     last_violation = violation(g_last) if bounds else 0.0
-    use_best = best["x"] is not None and (not stats["success"]) and (
+    use_best = best["values"] is not None and (not stats["success"]) and (
         not last_violation <= FEASIBLE or not f_last <= best["f"]
     )
     value = sol
     if use_best:
         try:  # The outputs at the best iterate; if they cannot be had there, at the last (as before)
-            at_best = _AtIterate(sol, best["x"], best["lam_g"])
+            at_best = asb.OptiSol(opti, best["values"])  # The outputs hold the requirements' multipliers (lam_g) too
             params = {k: at_best(v) for k, v in design.params.items()}
             performance = {k: at_best(v) for k, v in outputs.items() if not k.startswith("_")}
             value = at_best
@@ -1366,26 +1365,6 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
     performance["solver_objective"] = float(best["f"] if use_best else f_last)
     performance["violation"] = violation(onp.ravel(onp.asarray(value(opti.g), dtype=float))) if bounds else 0.0
     return make_design(params), performance
-
-
-class _AtIterate(asb.optimization.opti.OptiSol):
-    """A solution's values at another iterate `x` of the same problem (`_solve`'s best)."""
-
-    def __init__(self, sol, x, lam_g):
-        super().__init__(sol.opti, sol._sol)
-        self._x, self._lam_g = x, lam_g
-        self._p = sol._sol.value(sol.opti.p) if sol.opti.p.numel() else []
-
-    def _value_scalar(self, x):
-        if not isinstance(x, cas.MX):
-            return self._sol.value(x)
-        opti = self.opti  # The outputs hold the requirements' multipliers (lam_g) as well as the variables
-        out = onp.array(cas.Function("at_iterate", [opti.x, opti.p, opti.lam_g], [x])(self._x, self._p, self._lam_g),
-                        dtype=float)
-        return float(out[0, 0]) if out.size == 1 else (out.ravel() if 1 in out.shape else out)
-
-    def _values_together(self, x):
-        return {}
 
 
 # IPOPT stops once the objective has changed by less than 1e-4 m/s an iteration over 15 iterations, with

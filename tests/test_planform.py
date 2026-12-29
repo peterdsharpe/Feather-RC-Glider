@@ -198,7 +198,7 @@ def test_casadi_and_floats_agree():
         lambda p: structure.twist(structure.wing(p), 10.0, -0.1, 0.8, 1.0),
     ):
         expression = function(symbolic)
-        assert np.is_casadi_type(expression)
+        assert np.is_symbolic(expression)
         assert onp.allclose(onp.ravel(opti.value(expression, opti.initial())), onp.ravel(onp.asarray(function(params), dtype=float)))
 
 
@@ -209,7 +209,7 @@ def test_optimization_builds_and_iterates():
     guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
     settings = optimize.settings_for(optimize.SETTINGS, SAVED_2026)
     opti, design, outputs = d._problem(settings, SAVED_2026, free=True, guess=guess)
-    assert np.is_casadi_type(design.params["wing_chords"]) and np.is_casadi_type(design.params["spar_x_over_c"])
+    assert np.is_symbolic(design.params["wing_chords"]) and np.is_symbolic(design.params["spar_x_over_c"])
     sol = opti.solve(
         max_iter=1,
         behavior_on_failure="return_last",

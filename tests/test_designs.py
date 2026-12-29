@@ -80,7 +80,7 @@ def test_spar_fits(params):
     wing = geo.make_wing(params)
     x_spar = np.asarray(geo.spar_x(params, geo.wing_stations(params)), dtype=float)
     x_over_c = np.array(
-        [(xs - float(x.xyz_le[0])) / (float(x.chord) * np.cos(np.radians(float(x.twist)))) for xs, x in zip(x_spar, wing.xsecs)]
+        [(xs - float(x.xyz_le[0])) / (float(x.chord) * np.cos(np.radians(float(x.twist_deg)))) for xs, x in zip(x_spar, wing.xsecs)]
     )
     chord = np.array([float(x.chord) for x in wing.xsecs])
     depth = np.array([float(x.airfoil.local_thickness(f)) for x, f in zip(wing.xsecs, x_over_c)]) * chord

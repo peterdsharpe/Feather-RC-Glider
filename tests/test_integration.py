@@ -23,8 +23,10 @@ def test_problem_builds_with_a_finite_jacobian():
     params.update(cs.initial_variables(len(geo.wing_stations(params))))
     guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
     opti, design, outputs = d._problem(optimize.settings_for(optimize.SETTINGS, params), params, free=True, guess=guess)
-    x0 = opti.debug.value(opti.x, opti.initial())
-    jacobian = onp.array(cas.DM(cas.Function("J", [opti.x], [cas.jacobian(opti.g, opti.x)])(x0)))
+    # AeroSandbox 5's unknowns are its own arrays: CasADi differentiates their translation (`opti.casadi`), and
+    # `opti.array` brings the result back, to evaluate at the start
+    jacobian = onp.asarray(opti.value(opti.array(cas.jacobian(opti.casadi(opti.g), opti.casadi(opti.x))), opti.initial()),
+                           dtype=float)
     assert onp.isfinite(jacobian).all()
     assert 5 < float(opti.value(outputs["build_hours"], opti.initial())) < 40
 

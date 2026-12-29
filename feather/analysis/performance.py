@@ -96,7 +96,7 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
     sol = opti.solve(verbose=False, max_iter=500)
     correction = sol(correction)
     trim, gamma = sol(trim), sol(gamma)
-    drag_area = sol(drag_area) if np.is_casadi_type(drag_area) else drag_area
+    drag_area = sol(drag_area) if np.is_symbolic(drag_area) else drag_area
     if alpha_max is not None:
         speeds = float(sol(speeds))
     speeds = np.broadcast_to(speeds, (n,)) if n > 1 else speeds
@@ -377,7 +377,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
     sol = opti.solve(verbose=False, max_iter=500)
     correction = float(sol(correction))
     trim = sol(trim)
-    drag_area = float(sol(drag_area)) if np.is_casadi_type(drag_area) else drag_area
+    drag_area = float(sol(drag_area)) if np.is_symbolic(drag_area) else drag_area
     speed, gamma = float(sol(speed)), float(sol(gamma))
     return dict(
         speed=speed,

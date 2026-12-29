@@ -87,12 +87,12 @@ def _sigmoid(x):
 
 
 def _length(x) -> int:
-    return np.length(x) if np.is_casadi_type(x) else onp.size(x)
+    return np.length(x) if np.is_symbolic(x) else onp.size(x)
 
 
 def _at_stations(x, n: int):
     """`x` at each of `n` stations: a number for all, or already an array."""
-    return x * onp.ones(n) if onp.ndim(x) == 0 and not np.is_casadi_type(x) else x
+    return x * onp.ones(n) if onp.ndim(x) == 0 and not np.is_symbolic(x) else x
 
 
 def _cl(airfoil, alpha, Re, model_size: str):
@@ -106,7 +106,7 @@ def _cl(airfoil, alpha, Re, model_size: str):
         one = airfoil[0] if isinstance(airfoil, (list, tuple)) else airfoil
         return one.get_aero_from_neuralfoil(alpha_deg=alpha, Re=Re, model_size=model_size)["CL"]
     N, M = len(airfoil), _length(Re)
-    alpha = alpha * onp.ones(M) if onp.ndim(alpha) == 0 and not np.is_casadi_type(alpha) else alpha
+    alpha = alpha * onp.ones(M) if onp.ndim(alpha) == 0 and not np.is_symbolic(alpha) else alpha
     groups = {}  # Entries of each distinct airfoil
     for m in range(M):
         groups.setdefault(id(airfoil[m % N]), (airfoil[m % N], []))[1].append(m)

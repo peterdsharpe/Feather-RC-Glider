@@ -128,19 +128,19 @@ def wing_airfoil_at(params: dict, eta):
     its parameters. A design without a tip airfoil has the root's airfoil, this very object, at every station.
     """
     root = make_wing_airfoil(params)
-    scalar = np.is_casadi_type(eta) or onp.ndim(eta) == 0  # A number or an expression (`wing_centroid_eta`)
+    scalar = np.is_symbolic(eta) or onp.ndim(eta) == 0  # A number or an expression (`wing_centroid_eta`)
     etas = [eta] if scalar else list(onp.ravel(onp.asarray(eta, dtype=float)))
     if not has_tip_airfoil(params):
         airfoils = [root] * len(etas)
     else:
         def blend(key, e):
-            r, t = (v if np.is_casadi_type(v) else onp.asarray(v, dtype=float)
+            r, t = (v if np.is_symbolic(v) else onp.asarray(v, dtype=float)
                     for v in (params[f"wing_airfoil_{key}"], params[f"wing_tip_airfoil_{key}"]))
             return (1 - e) * r + e * t
 
         airfoils = [
             asb.KulfanAirfoil(
-                name="Feather wing" if np.is_casadi_type(e) else f"Feather wing at eta {float(e):.3f}",
+                name="Feather wing" if np.is_symbolic(e) else f"Feather wing at eta {float(e):.3f}",
                 **{key: blend(key, e) for key in ("upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness")},
             )
             for e in etas
@@ -177,8 +177,8 @@ def per_station(function, airfoils):
             return {k: stack([item[k] for item in items]) for k in first}
         if isinstance(first, (list, tuple)):
             return type(first)(stack([item[i] for item in items]) for i in range(len(first)))
-        if any(np.is_casadi_type(item) for item in items):
-            return np.concatenate([np.reshape(item, (1,)) if np.is_casadi_type(item) else onp.reshape(onp.asarray(item, dtype=float), (1,))
+        if any(np.is_symbolic(item) for item in items):
+            return np.concatenate([np.reshape(item, (1,)) if np.is_symbolic(item) else onp.reshape(onp.asarray(item, dtype=float), (1,))
                                    for item in items])
         if isinstance(first, (int, float, onp.ndarray, onp.generic)):
             return onp.array([float(item) for item in items])
@@ -212,7 +212,7 @@ def _between_breaks(params: dict, values, eta=None):
     breaks = wing_breaks(params)
     eta = wing_stations(params) if eta is None else onp.atleast_1d(onp.asarray(eta, dtype=float))
     weights = onp.stack([onp.interp(eta, breaks, row) for row in onp.eye(len(breaks))], axis=1)
-    if not np.is_casadi_type(values):
+    if not np.is_symbolic(values):
         values = np.array(values, dtype=float)
     return np.dot(weights, values)
 
@@ -268,7 +268,7 @@ def wing_roughness(params: dict):
     smoothing term for the optimization's objective.
     """
     def second_differences(v):
-        v = v if np.is_casadi_type(v) else np.array(v, dtype=float)
+        v = v if np.is_symbolic(v) else np.array(v, dtype=float)
         return v[2:] - 2 * v[1:-1] + v[:-2]
 
     chords = params["wing_chords"]
@@ -446,7 +446,7 @@ def vtail_point(params: dict, s, x, z=0.0):
 def vtail_chords(params: dict):
     """The panel's chords at `vtail_stations` [m], as an array (or the optimizer's variables)."""
     c = params["vtail_chords"]
-    return c if np.is_casadi_type(c) else onp.asarray(c, dtype=float)
+    return c if np.is_symbolic(c) else onp.asarray(c, dtype=float)
 
 
 def vtail_root_chord(params: dict, s):
