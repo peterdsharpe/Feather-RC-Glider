@@ -1201,19 +1201,31 @@
         <button id="reset-view" type="button">Reset view</button>
       </div>`);
     const plot = plotDiv(div);
-    const zoom = narrow() ? 2.4 : 0.75;
-    const camera = { eye: { x: -0.95 * zoom, y: -1.0 * zoom, z: 0.65 * zoom }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 }, projection: { type: 'orthographic' } };
+    const camera = { eye: { x: -0.95, y: -1.0, z: 0.65 }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 }, projection: { type: 'orthographic' } };
     const visible = Object.fromEntries(groups.map(g => [g, true]));
+    const ON_DARK = { '#222222': '#6b7480', '#3c424b': '#b4bcc7', '#59616d': '#8f99a6' }; // Carbon, on the dark page
     const traces = parts.map(p => ({
       type: 'mesh3d', name: p.name, x: p.x, y: p.y, z: p.z, i: p.i, j: p.j, k: p.k,
-      color: p.color === '#222222' && t.bg !== '#fff' ? '#6b7480' : p.color, flatshading: !!p.flat, opacity: p.opacity ?? 1,
+      color: (t.bg !== '#fff' && ON_DARK[p.color]) || p.color, flatshading: !!p.flat, opacity: p.opacity ?? 1,
       lighting: { ambient: 0.75, diffuse: 0.55, specular: 0.1, roughness: 0.7, fresnel: 0.05, facenormalsepsilon: 0 }, lightposition: { x: -1e3, y: -2e3, z: 4e3 },
       hovertemplate: `${esc(p.name)}<extra></extra>`,
     }));
-    const sceneAxis = title => ({ title: { text: title, font: { color: t.ink2 } }, color: t.ink2, gridcolor: t.rule2, zerolinecolor: t.rule, linecolor: t.rule, backgroundcolor: 'rgba(0,0,0,0)', showbackground: false, showspikes: false });
+    // The axes' ranges with the parts moved by the factor s, at equal scales; a meter as long on the screen whatever s
+    const frame = s => {
+      const at = (k, i) => {
+        let lo = Infinity, hi = -Infinity;
+        for (const p of parts) for (const v of p[k]) { lo = Math.min(lo, v + s * p.explode[i]); hi = Math.max(hi, v + s * p.explode[i]); }
+        return [lo - 0.03, hi + 0.03];
+      };
+      return ['x', 'y', 'z'].map(at);
+    };
+    const widest = Math.max(...frame(0).map(r => r[1] - r[0])), perMeter = (narrow() ? 1.7 : 2.9) / widest;
+    const aspect = ranges => Object.fromEntries(ranges.map((r, i) => ['xyz'[i], perMeter * (r[1] - r[0])]));
+    const ranges = frame(0);
+    const sceneAxis = (title, range) => ({ range, title: { text: title, font: { color: t.ink2 } }, color: t.ink2, gridcolor: t.rule2, zerolinecolor: t.rule, linecolor: t.rule, backgroundcolor: 'rgba(0,0,0,0)', showbackground: false, showspikes: false });
     Plotly.react(plot, traces, base(t, {
       height: narrow() ? 460 : 680, margin: { l: 0, r: 0, t: 0, b: 0 },
-      scene: { aspectmode: 'data', camera, xaxis: sceneAxis('x [m]'), yaxis: sceneAxis('y [m]'), zaxis: sceneAxis('z [m]'), dragmode: 'orbit' },
+      scene: { aspectmode: 'manual', aspectratio: aspect(ranges), camera, xaxis: sceneAxis('x [m]', ranges[0]), yaxis: sceneAxis('y [m]', ranges[1]), zaxis: sceneAxis('z [m]', ranges[2]), dragmode: 'orbit' },
     }), CONFIG);
     const slider = $('#explode', div), out = $('#explode-value', div);
     slider.oninput = () => {
@@ -1224,6 +1236,8 @@
         y: parts.map(p => p.y.map(v => v + s * p.explode[1])),
         z: parts.map(p => p.z.map(v => v + s * p.explode[2])),
       });
+      const r = frame(s);
+      Plotly.relayout(plot, { 'scene.xaxis.range': r[0], 'scene.yaxis.range': r[1], 'scene.zaxis.range': r[2], 'scene.aspectratio': aspect(r) });
     };
     div.querySelectorAll('input[data-group]').forEach(box => (box.onchange = () => {
       visible[box.dataset.group] = box.checked;
@@ -1349,7 +1363,7 @@
       const cr = range([c.midday.climb_rate, c.early_morning.climb_rate], 0.08);
       if (cr) panels[2].y = { range: [cr[0], cr[1] + 0.3 * (cr[1] - cr[0])] };
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 160 : 190 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides, each at its own speed of least sink below the stall, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} The optimizer's own 25° turn (Overview) is another model: its sideslip held within ${TURN_SIDESLIP_MAX}°, here ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides, each at its own speed of least sink below the stall, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} The optimizer's own 25° turn is another model: its sideslip held within ${TURN_SIDESLIP_MAX}°, here ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
     });
 
     block(el, '<h2>Airfoil polars</h2>', div => {

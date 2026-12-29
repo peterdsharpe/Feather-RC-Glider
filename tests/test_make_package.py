@@ -97,5 +97,6 @@ def test_analyses_follow_the_design_s_own_speeds(saved):
         more[key] = [v[0], v[1], (v[1] + v[2]) / 2, v[2]]
     more["envelope_twists"] = np.vstack([twists[:2], twists[1:2], twists[2:]]).tolist()
     assert structures.tail_boom(dsn, more)["alpha"] == pytest.approx(structures.tail_boom(dsn, perf)["alpha"], abs=1e-6)
+    more.setdefault("turn_speed", 1.05 * perf["speed"])  # Not saved with this design
     if "turn_twist" in perf:
         assert make_explorer._stall(dsn, more)["straight"]["speed"] == pytest.approx(min(perf["envelope_speeds"]))

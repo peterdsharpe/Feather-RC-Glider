@@ -125,7 +125,7 @@
   TABS.shape = el => {
     TABS.view3d(el, d);
     $('h2', el).textContent = 'The CAD’s parts, assembled';
-    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, thinned for this view. The exact shapes: ${link('cad/assembly.step')} and ${link('cad/parts/', 'cad/parts/')}. Untick the film and the D-box to see the frame.</p>`);
+    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, thinned for this view. The exact shapes: ${link('cad/assembly.step')} and ${link('cad/parts/', 'cad/parts/')}. Untick the film and the D-box to see the frame. The small tabs under the ribs stand in the jig and are cut off later.</p>`);
     TABS.geometry(el, d);
     if (layers <= 1) el.lastElementChild.remove(); // The spar's layers, drawn along the span: nothing to see with one
   };
@@ -275,7 +275,7 @@
       ${card('Tip twist, fastest', f((p.envelope_twists || []).flat().slice(-1)[0], 2), 'deg', `at ${f(maxOf(p.envelope_speeds), 1)} m/s`)}
       ${card('Divergence speed', f(ae.divergence_speed, 1), 'm/s', `vortex lattice; ${f(required, 1)} m/s required`)}
       ${card('Flutter speed of the wing', f(ae.flutter_speed, 1), 'm/s', 'the same method; the tail’s is not computed')}</div>
-      <p>The optimizer’s own divergence margin is ${f(100 * p.wing_divergence_margin, 1)}% in dynamic pressure${Math.abs(p.wing_divergence_margin) < 5e-3 ? ': it sits on that limit' : ''}. The two methods differ by a few percent of speed, so treat the dive speed of ${f(p.dive_speed, 1)} m/s as a limit never to exceed.</p>`);
+      <p>The optimizer’s own divergence speed, by a simpler method, is ${f(required / Math.sqrt(1 - p.wing_divergence_margin), 1)} m/s${p.wing_divergence_margin < 5e-3 ? ', at its limit' : ''}. Treat the dive speed of ${f(p.dive_speed, 1)} m/s as one never to exceed.</p>`);
     more(el, 'More: bending, each member along the span, twist at every speed, the boom', box => TABS.structure(box, d));
   };
 
@@ -327,7 +327,7 @@
       return Object.values(by).map(q => (q.length < 3 || !ALIKE.includes(q[0].group) ? q : [{ ...q[0], parts: `${q[0].group} (${q.length} sizes)`, size_mm: 'see CSV', quantity: q.reduce((s, r) => s + r.quantity, 0), mass_total_g: q.reduce((s, r) => s + r.mass_total_g, 0) }])).flat();
     };
     const flown = kind => merge(pk.bom.filter(r => r.use === 'flown' && r.kind === kind));
-    block(el, `<h2>Bill of materials</h2><p>${link('bill-of-materials.csv', 'Every row as CSV')}. Glues, solvents, and tapes other than the hinges’ are not listed.</p>${group('Buy', flown('bought'))}${group('Cut to length', flown('stock'))}${group('Cut from sheet', flown('cut'))}${group('Print', flown('printed'))}${group('Make', flown('made'))}`);
+    block(el, `<h2>Bill of materials</h2><p>${link('bill-of-materials.csv', 'Every row as CSV')}. Glues, solvents, and tapes other than the hinges’ are not listed.${P.folding_propeller ? ' The propeller is HyperFlight’s 5.5 × 3.3 in folding blades in a 25.5 mm spinner, on a hub on the motor’s shaft.' : ''}${P.vtail_skin ? ` The tail’s ${esc(P.vtail_skin)} skins are one layer of ${{ glass: '25 g/m² cloth', carbon: '20 g/m² spread tow' }[P.vtail_skin] || 'cloth'} a side, laid at ±45°.` : ''}</p>${group('Buy', flown('bought'))}${group('Cut to length', flown('stock'))}${group('Cut from sheet', flown('cut'))}${group('Print', flown('printed'))}${group('Make', flown('made'))}`);
   };
 
   ///// Drawings

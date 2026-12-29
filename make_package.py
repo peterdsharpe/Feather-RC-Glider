@@ -43,15 +43,15 @@ PRINTED = "print"
 # How the 3D view groups the CAD's parts (`feather.cad.parts` groups): its name on the page, color, opacity, and the way
 # it moves in the exploded view [m, x aft, y right, z up]
 VIEW_GROUPS = {
-    "Film": (("film",), "#9db8d6", 0.35, (0, 0, 0.30)),
-    "D-box sheets": (("dbox",), "#d9b98a", 1.0, (-0.22, 0, 0.12)),
-    "Foam and skins": (("core", "skin"), "#c9d6e6", 1.0, (0, 0, 0.18)),
-    "Ribs and riblets": (("rib", "riblet", "rib_cap"), "#c79a5b", 1.0, (0, 0, 0.12)),
+    "Film": (("film",), "#9db8d6", 0.35, (0, 0, 0.18)),
+    "D-box sheets": (("dbox",), "#d9b98a", 1.0, (-0.13, 0, 0.07)),
+    "Foam and skins": (("core", "skin"), "#c9d6e6", 1.0, (0, 0, 0.11)),
+    "Ribs and riblets": (("rib", "riblet", "rib_cap"), "#c79a5b", 1.0, (0, 0, 0.07)),
     "Spar, leading and trailing edge": (("spar_cap", "web", "brace", "le_strip", "te_strip"), "#3c424b", 1.0, (0, 0, 0.0)),
-    "V-tail": (("vtail_panel", "vtail_skin", "hinge"), "#7fae9a", 1.0, (0.15, 0, 0.08)),
-    "Boom": (("boom",), "#59616d", 1.0, (0, 0, -0.12)),
-    "Printed parts": (("printed",), "#d9763a", 1.0, (0, 0, -0.24)),
-    "Motor, battery and electronics": (("bought", "propeller", "wiring", "linkage", "fastening"), "#6f7f95", 1.0, (-0.10, 0, -0.36)),
+    "V-tail": (("vtail_panel", "vtail_skin", "hinge"), "#7fae9a", 1.0, (0.09, 0, 0.05)),
+    "Boom": (("boom",), "#59616d", 1.0, (0, 0, -0.07)),
+    "Printed parts": (("printed",), "#d9763a", 1.0, (0, 0, -0.14)),
+    "Motor, battery and electronics": (("bought", "propeller", "wiring", "linkage", "fastening"), "#6f7f95", 1.0, (-0.06, 0, -0.21)),
 }
 
 

@@ -40,7 +40,8 @@ def test_speed_polar(params):
 def test_speed_polar_in_smooth_air_and_its_stability(params):
     """Every glide from the stall up trims, outward from minimum sink, and none is a trim beyond the stall; the stability
     over speed is there at each, and the margin near minimum sink is the design's."""
-    polar = pf.speed_polar(params, speeds=np.linspace(3.0, 6.0, 5), n_crit=11)
+    slowest = 1.05 * pf.stall(params, n_crit=11)["speed"]
+    polar = pf.speed_polar(params, speeds=np.linspace(slowest, 6.0, 5), n_crit=11)
     assert polar["n_crit"] == 11
     assert np.all(np.isfinite(polar["sink_rate"]))
     assert np.all(polar["alpha"] <= polar["stall"]["alpha"] + 1)
