@@ -1,5 +1,6 @@
 """The built-up structure and every construction's spar (feather.cad.builtup): geometry and the mass check."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -47,7 +48,16 @@ def tip(name="A_strip"):
     return p
 
 
-DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed, "tip": tip}
+def stock():
+    """Attempt 12's A_strip_h5_b, 3% thick at its root, built of stock: 4 rib bays of 6 riblets, caps 0.4 mm on the
+    ribs, a second cap layer to half the half-span."""
+    p = json.loads((Path(__file__).parent / "data/round12_attempt12.json").read_text())["A_strip_h5_b"]["params"]
+    spacing = p["span"] / 2 / 4
+    p.pop("cap_layers", None)
+    return dict(p, cap_ends=[0.5], rib_spacing=spacing, riblet_spacing=spacing / 7, rib_cap_thickness=0.4e-3, boom_scale=1.0)
+
+
+DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed, "tip": tip, "stock": stock}
 
 
 @pytest.fixture(scope="module", params=list(DESIGNS))
@@ -104,6 +114,21 @@ def test_section_matches_the_loft():
         k = slice(1, -1)
         assert np.allclose(np.interp(x[k], up[:, 0], up[:, 1]), zu[k], atol=0.01)  # wing.section resamples its 60
         assert np.allclose(np.interp(x[k], lo[:, 0], lo[:, 1]), zl[k], atol=0.01)
+
+
+def test_insets_of_a_cornered_nose():
+    """The insets of a nose with a corner at its leading edge (`stock`'s, at the root) by the D-box's sheet, by half of it
+    and by the rib caps lie that far inside the surface, each branch running aft from one leading edge."""
+    p = stock()
+    for y in np.linspace(0, p["span"] / 2e-3, 9):
+        st = b.Station(p, y)
+        for depth in (st.t_skin / 2, st.t_skin, st.t_rc):
+            up, lo = st.inset(depth)
+            assert np.array_equal(up[0], lo[0])
+            for branch in (up, lo):
+                assert np.all(np.diff(branch[:, 0]) > 0), (y, depth)
+                ahead = branch[branch[:, 0] < st.xs]
+                assert np.allclose(_distance_to_polyline(ahead, st.contour), depth, atol=0.01), (y, depth)
 
 
 def test_each_station_its_own_airfoil():
@@ -259,13 +284,16 @@ def test_mass_check(design):
     if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
         cad, model = rows["dbox"]
         assert 0 < cad / model - 1 < 0.05, (name, cad, model)
-    for g in ("rib", "riblet", "rib_cap"):  # Discrete against continuous: within a fifth
+    # Discrete against continuous: within a fifth, the ribs counted as the CAD has them, the root and the tip both
+    half = p["span"] / 2
+    for g in ("rib", "riblet", "rib_cap"):
         if g in rows:
             cad, model = rows[g]
-            assert abs(cad / model - 1) < 0.2, (name, g, cad, model)
+            ribs = len(b.rib_stations(p)) / (half / p["rib_spacing"]) if g != "riblet" else 1
+            assert abs(cad / (model * ribs) - 1) < 0.2, (name, g, cad, model)
 
 
-@pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip"])
+@pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip", "stock"])
 def test_riblets_under_both_sheets(name):
     """At each riblet station one riblet on the D-box's top sheet and one on its bottom sheet: each `riblet_depth`
     deep (or to the middle of a nose shallower than two), its outer edge on the inside of its sheet, clear of the

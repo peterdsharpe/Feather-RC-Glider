@@ -228,11 +228,14 @@ def _bool(op, a, b):
     return out.clean() if op == "fuse" else out
 
 
-def _branches(contour, i_le, n_check=80):
+def _branches(contour, i_le, outer, n_check=80):
     """An offset contour, given as upper (trailing edge to leading edge) then lower (leading edge to trailing edge)
     with the leading edge's vertex at i_le, split there into upper and lower branches, each leading edge to trailing
     edge. Where the inset is deeper than the nose's radius, the two branches cross ahead of the vertex (a swallowtail):
-    they are cut at their first crossing, which becomes the inset's leading edge."""
+    they are cut at their last crossing ahead of mid-chord, which becomes the inset's leading edge (a nose with a
+    corner, as attempt 12's A_strip_h5_b has at its root, crosses twice). Where they do not cross, but the inset has
+    turned their first edges back on those of the `outer` contour (a corner inset by more than its edges are long), those
+    edges go, and the next ones meet."""
     up, lo = contour[: i_le + 1][::-1], contour[i_le:]
     m, k = min(n_check, len(up) - 1), min(n_check, len(lo) - 1)
     p, q = up[:m][:, None], up[1 : m + 1][:, None]
@@ -243,10 +246,28 @@ def _branches(contour, i_le, n_check=80):
         u = _cross(r - p, q - p) / d
     hit = (np.abs(d) > 1e-15) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1)
     hit[0, 0] = False  # The shared vertex
+    with np.errstate(invalid="ignore"):
+        hit &= p[..., 0] + np.nan_to_num(t) * (q - p)[..., 0] < np.ptp(contour[:, 0]) / 2
     if hit.any():
-        i, j = np.argwhere(hit)[np.argmin(np.sum(np.argwhere(hit), axis=1))]
+        i, j = np.argwhere(hit)[np.argmax(np.sum(np.argwhere(hit), axis=1))]
         x = up[i] + t[i, j] * (up[i + 1] - up[i])
-        up, lo = np.vstack([[x], up[i + 1:]]), np.vstack([[x], lo[j + 1:]])
+        return np.vstack([[x], up[i + 1:]]), np.vstack([[x], lo[j + 1:]])
+
+    def first_kept(b, o):  # The first edge that still runs its way
+        return int(np.argmax(np.sum(np.diff(b, axis=0) * np.diff(o, axis=0), axis=1) > 0))
+
+    i, j = first_kept(up, outer[: i_le + 1][::-1]), first_kept(lo, outer[i_le:])
+    while (i or j) and i + 1 < len(up) and j + 1 < len(lo):
+        a, b = up[i + 1] - up[i], lo[j + 1] - lo[j]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t, u = _cross(lo[j] - up[i], b) / _cross(a, b), _cross(lo[j] - up[i], a) / _cross(a, b)
+        if t >= 1 or u >= 1:  # Past an edge's end: the next
+            i, j = i + (t >= 1), j + (u >= 1)
+            continue
+        x, inset = up[i] + t * a, np.linalg.norm(contour[0] - outer[0])
+        if max(np.linalg.norm(x - up[i]), np.linalg.norm(x - lo[j])) < inset:  # Else nearly in line: no corner
+            return np.vstack([[x], up[i + (t >= 0):]]), np.vstack([[x], lo[j + (u >= 0):]])
+        break
     return up, lo
 
 
@@ -428,7 +449,7 @@ class Station:
             if d == 0:
                 self._insets[d] = (self.outer_upper, self.outer_lower)
             else:
-                up, lo = _branches(_offset(self.contour, d), N_SURFACE - 1)
+                up, lo = _branches(_offset(self.contour, d), N_SURFACE - 1, self.contour)
                 self._insets[d] = _truncate(up, lo)
         return self._insets[d]
 
@@ -544,6 +565,21 @@ class Station:
         x_f = up[0, 0]
         zc = 0.5 * (self.z_upper(self.t_skin, x_f + a / 2) + self.z_lower(self.t_skin, x_f + a / 2))
         return _box(x_f, x_f + a, zc - a / 2, zc + a / 2), x_f + a
+
+    def le_strip_polygon(self):
+        """The square with its corners sanded to the sheet's inside. (By numpy: OpenCASCADE's intersection of the two,
+        which touch at the inset's leading edge, came out empty at the root of a 3% thick airfoil.)"""
+        (x0, z0), _, (x1, z1), _ = self.le_square()[0]
+        up, lo = self.inset(self.t_skin)
+        x = np.union1d(up[:, 0], lo[:, 0])
+        x = np.r_[x0, x[(x > x0) & (x < x1)], x1]
+        for b, z in ((up, z1), (lo, z0)):  # Where the sheet's inside crosses the square's edge
+            d = np.interp(x, b[:, 0], b[:, 1]) - z
+            k = np.flatnonzero(d[:-1] * d[1:] < 0)
+            x = np.union1d(x, x[k] + (x[k + 1] - x[k]) * d[k] / (d[k] - d[k + 1]))
+        top = np.minimum(np.interp(x, up[:, 0], up[:, 1]), z1)
+        bottom = np.maximum(np.interp(x, lo[:, 0], lo[:, 1]), z0)
+        return _dedupe(np.vstack([np.stack([x, bottom], axis=1), np.stack([x, top], axis=1)[::-1]]))
 
     def te_strip(self):
         """(center, along, normal) of the trailing-edge strip in the chord frame: laid flat on the mean line of the
@@ -1218,9 +1254,7 @@ def section_layers(params, y) -> list:
             op = np.vstack([o[0:1], _between(o, o[0, 0], st.x_cap_aft)[1:]])
             ip = np.vstack([i_[0:1], _between(i_, i_[0, 0], st.x_cap_aft)[1:]])
             out.append(("dbox", "balsa", to(_ccw(np.vstack([op, ip[::-1]])))))
-        sq, _ = st.le_square()
-        le = _outlines(_bool("intersect", _face(sq), st.inset_face(st.t_skin)))
-        out.append(("le_strip", "balsa", to(le[0])))
+        out.append(("le_strip", "balsa", to(st.le_strip_polygon())))
     for upper in (True, False):
         for poly in st.cap_layer_polygons(upper):
             out.append(("spar_cap", "carbon", to(poly)))

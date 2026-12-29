@@ -209,11 +209,12 @@ def package_parts(params: dict) -> tuple[list, bool]:
 
 
 def section_layers(params: dict, y: float) -> list:
-    """(group, material, polygon (x, z) [mm]) at span y [mm]: builtup's and cores' if they exist, else stand-ins."""
+    """(group, material, polygon (x, z) [mm]) at span y [mm]: builtup's and cores' if they exist, else stand-ins. Not the
+    foam's empty slot, which the caps and the web fill."""
     mods = [m for m in (_lane("builtup"), _lane("cores")) if m is not None and hasattr(m, "section_layers")]
     if not mods:
         return standin.section_layers(params, y)
-    return [layer for m in mods for layer in m.section_layers(params, y)]
+    return [layer for m in mods for layer in m.section_layers(params, y) if layer[1] != "empty"]
 
 
 ##### Pages
@@ -482,8 +483,13 @@ def _stock_ends(p: StockPart):
 
 def _flat_span(p: FlatPart):
     """y range [mm] of a spanwise flat part (web, D-box, film): by its placement, or (a sheet developed flat, with no
-    placement) its u, which such parts run along the span."""
-    y = to_frame(p, p.outline)[:, 1] if p.placement is not None else np.asarray(p.outline, float)[:, 0]
+    placement) from its first formed section to its last, or by its u, which such parts run along the span."""
+    if p.placement is not None:
+        y = to_frame(p, p.outline)[:, 1]
+    elif p.formed is not None:
+        y = np.array([np.asarray(s, float)[:, 1].mean() for s in (p.formed[0], p.formed[-1])])
+    else:
+        y = np.asarray(p.outline, float)[:, 0]
     return float(y.min()), float(y.max())
 
 
@@ -606,7 +612,7 @@ def sheet_plan(params, perf, ctx):
         legend.append(f"| cap layers end at y {y1:.1f}: " + ", ".join(sorted(set(labels))))
     for group, xf, name in (("web", None, "web joint"), ("dbox", "le", "D-box joint")):
         spans = sorted(_flat_span(p) for p in _of(parts, group, kind=FlatPart))
-        joints = sorted({round(a, 1) for a, _ in spans if a > 1})
+        joints = sorted({round(a, 1) for a, _ in spans if a > b2 / 100})  # The first pieces start at the root, canted
         for j in joints:
             xj = float(geo.spar_x(params, j / b2)) * MM if xf is None else wing.section(params, j / b2)[0][0]
             q = P(xj, j)
@@ -787,6 +793,16 @@ def _station_airfoil_note(params, eta) -> str:
             f"(eta 1, {_airfoil_text(tip)}): {_airfoil_text(geo.wing_airfoil_at(params, eta))}.")
 
 
+def _inside_point(poly, a, b):
+    """A point inside the closed polygon `poly` (N, 2), midway along its extent within x of [a, b], halfway through its
+    uppermost thickness there."""
+    x = (max(a, poly[:, 0].min()) + min(b, poly[:, 0].max())) / 2
+    p, q = poly, np.roll(poly, -1, axis=0)
+    k = (p[:, 0] <= x) != (q[:, 0] <= x)
+    z = np.sort(p[k, 1] + (x - p[k, 0]) / (q[k, 0] - p[k, 0]) * (q[k, 1] - p[k, 1]))
+    return np.array([x, (z[-1] + z[-2]) / 2])
+
+
 def sheet_sections(params, perf, ctx):
     b2 = params["span"] / 2 * MM
     pages = []
@@ -852,8 +868,7 @@ def sheet_sections(params, perf, ctx):
                 done.add(group)
                 if group not in groups_seen:
                     groups_seen.append(group)
-                cx = np.clip(inside[:, 0].mean(), a, b)
-                callouts.append((inside[np.argmin(np.abs(inside[:, 0] - cx))], f"{group} ({material})"))
+                callouts.append((_inside_point(poly, a, b), f"{group} ({material})"))
             for near, text in sorted(callouts, key=lambda c: -c[0][1]):  # Top to bottom, so leaders don't cross
                 page.leader(Qk(near), (bx + sk * (b - a) + 0.15, ty), text)
                 ty -= 2 * LINE
@@ -982,19 +997,24 @@ def sheet_foam(params, perf, ctx):
                     title="Panels [mm, deg]; block L x W x H: span x chord x depth, the cores' extent plus "
                           f"{cores.block_margin[0]:g} on the chord, {cores.block_margin[1]:g} above and below (judged)"
                           if rows else None)
-    # Every panel end's core section, overlaid in the rib's plane
-    allp = [q for yy in sorted(cores_at) for q in cores_at[yy]]
-    if allp:
-        pts = np.concatenate(allp)
-        n2, s2 = _enlarge((np.ptp(pts[:, 0]), np.ptp(pts[:, 1])), (page.width - 0.5, bottom - page.bottom - 0.6))
+    # Every panel end's core section, side by side from root to tip
+    sections = {yy: cores_at[yy] for yy in sorted(cores_at) if cores_at[yy]}
+    if sections:
+        spans = {yy: np.concatenate(q) for yy, q in sections.items()}
+        z = np.concatenate(list(spans.values()))[:, 1]
+        gap = 0.3
+        n2, s2 = _enlarge((sum(np.ptp(p[:, 0]) for p in spans.values()), np.ptp(z)),
+                          (page.width - 0.5 - gap * (len(spans) - 1), bottom - page.bottom - 0.8))
         page.scale = f"1:{n:g} (plan); sections {_scale_text(n2, s2 * IN >= 1)}"
-        o = np.array([EDGE + 0.2 - s2 * pts[:, 0].min(), bottom - 0.5 - s2 * pts[:, 1].max()])
-        for i, yy in enumerate(sorted(cores_at)):
-            for q in cores_at[yy]:
-                qq = o + s2 * q
-                page.line(np.concatenate([qq, qq[:1]]), lw=THIN * (1.5 if i == 0 else 0.8), color="k" if i == 0 else "0.4")
-        page.text((EDGE, bottom - 0.2), f"Core sections at every panel end, root bold ({_scale_text(n2, s2 * IN >= 1)}; "
-                  "x aft, z up, wing half frame)", weight="bold")
+        x0 = EDGE + 0.2
+        for yy, polys in sections.items():
+            o = np.array([x0 - s2 * spans[yy][:, 0].min(), bottom - 0.5 - s2 * z.max()])
+            for q in polys:
+                page.polygon(o + s2 * q, lw=THIN, fill=COLORS["core"])
+            page.text((x0, o[1] + s2 * z.min() - 0.08), f"y {yy:.1f}", va="top", size=FONT - 1)
+            x0 += s2 * np.ptp(spans[yy][:, 0]) + gap
+        page.text((EDGE, bottom - 0.2), f"Core sections at every panel end ({_scale_text(n2, s2 * IN >= 1)}; "
+                  "x aft, z up)", weight="bold")
     return [page]
 
 
@@ -1027,7 +1047,7 @@ def sheet_vtail(params, perf, ctx):
     fx, fy, _ = tail.horn_foot
     page.polygon(P(np.array([hx, hx + fx, hx + fx, hx]),  # hx is where the foot starts, aft of the hinge
                    np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
-    page.leader(P(hx + fx / 2, hy), P(pts[:, 0].max() + 25, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
+    page.leader(P(hx + fx / 2, hy), P(pts[:, 0].max() + 17, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
                 f"{tail.horn_hole_arm:g} from the hinge, {tail.horn_height:g} high")
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -0.35, f"{ys[-1] - y_tab:.1f}", text_side=1)
@@ -1043,7 +1063,7 @@ def sheet_vtail(params, perf, ctx):
     page.dimension(P(np.interp(y_tab, ys, x_le), y_tab), P(h, y_tab), -0.15, f"{h - np.interp(y_tab, ys, x_le):.1f}")
     for k, (yy, name) in enumerate(((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root"))):
         page.line([P(pts[:, 0].min() - 4, yy), P(xmax + 4, yy)], color=DIM, lw=THIN, ls=(0, (2, 2)))
-        page.text(P(xmax, yy) - [0.02, 0.62], f"{name} {yy:.1f}", rotation=90, ha="right", va="top", size=FONT - 1.5)
+        page.text(P(h - 2, yy) + [0.03, 0], name, rotation=90, ha="left", va="bottom", size=FONT - 1.5, zorder=6)
     a = tail.adapter(params)
     rows = [["tab root / fixed root / ruddervator root, Y", f"{y_tab:.2f} / {y_fixed:.2f} / {y_moving:.2f}"],
             ["hinge gap", f"{tail.hinge_gap:g}"], ["bevel of the V, each face", f"{tail.bevel:g} deg"],
@@ -1108,11 +1128,15 @@ def sheet_pod(params, perf, ctx):
     page.polygon(Q(np.concatenate([np.stack([root[0], root[2]], 1), np.stack([root[0], root[1]], 1)[::-1]])),
                  lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
     page.ax.patches[-1].set_clip_path(window)
+    dx = dsn.mass_props["battery"].mass * geo.battery_slide * MM / m.mass  # The CG's travel with the cell's
+    cg_in_view = x_cg + dx + 5 < x_cut
+    z_low = min(zs.min(), root[2].min()) - 4  # Below the bodies, for the dimensions
     if x_cut < x_end:
         zr = (root[2].min() - 3, root[1].max() + 3)
         page.line(Q([[x_cut, zr[0]], [x_cut, zr[1]]]), lw=THIN, ls=(0, (6, 2)), zorder=6)
-        page.text(Q([x_cut, zr[0]]) + [-0.03, -0.05], f"view broken: the root chord runs on to x {root[0][-1]:.1f}",
-                  ha="right", va="top", size=FONT - 1.5)
+        page.text(Q([x_cut, z_low]) + [-0.03, -0.3], f"view broken: the root chord runs on to x {root[0][-1]:.1f}"
+                  + ("" if cg_in_view else f";\nthe CG lies beyond it, at x {x_cg:.1f} +/- {dx:.1f}, z {z_cg:.1f}"),
+                  ha="right", va="top", size=FONT - 1)
     lay = pod.avionics_layout(params)
     for name, (a, b, c, e) in lay.items():
         page.polygon(Q([[a, c], [b, c], [b, e], [a, e]]), lw=THIN, fill="#d0d0ff" if name == "battery" else "#ffd0d0", zorder=4)
@@ -1137,15 +1161,15 @@ def sheet_pod(params, perf, ctx):
                     [x_nose, zm + hw.motor_diameter * MM / 2], [x_nose - hw.motor_length * MM, zm + hw.motor_diameter * MM / 2]]),
                  lw=THIN, fill="#cccccc", zorder=4)
     page.text(Q([x_nose - hw.motor_length * MM / 2, zm + hw.motor_diameter * MM / 2 + 2]), "motor", ha="center", va="bottom", size=FONT - 1)
-    dx = dsn.mass_props["battery"].mass * slide / m.mass
-    page.cg_symbol(Q([x_cg, z_cg]))
-    for sh in (-dx, dx):
-        page.line(Q([[x_cg + sh, z_cg - 3], [x_cg + sh, z_cg + 3]]), lw=THIN, ls=(0, (2, 1)))
-    z_low = min(zs.min(), root[2].min()) - 4
+    if cg_in_view:
+        page.cg_symbol(Q([x_cg, z_cg]))
+        for sh in (-dx, dx):
+            page.line(Q([[x_cg + sh, z_cg - 3], [x_cg + sh, z_cg + 3]]), lw=THIN, ls=(0, (2, 1)))
+        page.dimension(Q([x_cg - dx, z_cg + 6]), Q([x_cg + dx, z_cg + 6]), 0.15, f"CG range {2 * dx:.1f}")
     page.dimension(Q([x_nose, z_low]), Q([0, z_low]), -0.15, f"motor face to wing LE {-x_nose:.1f}", text_side=1)
-    page.dimension(Q([0, z_low]), Q([x_cg, z_low]), -0.15, f"CG {x_cg:.1f}", text_side=1)
+    if cg_in_view:
+        page.dimension(Q([0, z_low]), Q([x_cg, z_low]), -0.15, f"CG {x_cg:.1f}", text_side=1)
     page.dimension(Q([a - slide, z_low]), Q([b + slide, z_low]), -0.5, f"slot {b - a + 2 * slide:.1f} (cell {b - a:.1f} +/- {slide:.0f})", text_side=1)
-    page.dimension(Q([x_cg - dx, z_cg + 6]), Q([x_cg + dx, z_cg + 6]), 0.15, f"CG range {2 * dx:.1f}")
     # The shell: its cross-sections (geometry.pod_xsecs) at their stations, its length and its greatest height
     xs_ = [(float(q.xyz_c[0]) * MM, float(q.xyz_c[2]) * MM, float(q.width) * MM, float(q.height) * MM, float(q.shape))
            for q in geo.pod_xsecs(params)]
@@ -1226,7 +1250,7 @@ def sheet_tooling(params, perf, ctx):
             page.heading("Jig parts (continued)")
             pages.append(page)
             y_top = page.top - 0.6
-        _table(page, (EDGE, y_top), header, chunk, title="Jig parts (STL in printed/; identical parts merged)" if not k else None)
+        _table(page, (EDGE, y_top), header, chunk, title="Jig parts (STL in jig/printed/; identical parts merged)" if not k else None)
     return pages + _sheet_joining(params, parts)
 
 
@@ -1282,7 +1306,7 @@ def _callouts(page, shown, x_text, y_top):
 def sheet_bom(params, perf, ctx):
     rows = bom.bom_rows(ctx["parts"])
     header = ["group", "parts", "kind", "material", "stock", "size", "qty", "each g", "total g"]
-    table = [[r["group"], _fit(r["parts"], 34), r["kind"], r["material"], _fit(r["stock"], 30), r["size_mm"], r["quantity"],
+    table = [[r["group"], _fit(r["parts"], 34), r["kind"], r["material"], _fit(r["stock"], 48), r["size_mm"], r["quantity"],
               f"{r['mass_each_g']:.3f}", f"{r['mass_total_g']:.2f}"] for r in rows]
     pages = []
     probe = Page("Bill of materials", LETTER, "none")
@@ -1468,13 +1492,14 @@ def sheet_mass(params, perf, ctx):
 
 
 def _lane_mass_notes(params) -> list:
-    """[(title, lines)]: the CAD lanes' own explanations of their mass checks (builtup.mass_report's lines after its
-    table, cores.mass_notes)."""
+    """[(title, lines)]: the CAD lanes' own explanations of their mass checks (builtup.mass_reasons of the differences
+    over 2%, cores.mass_notes)."""
     out = []
     builtup, cores = _lane("builtup"), _lane("cores")
-    if builtup is not None and hasattr(builtup, "mass_report") and hasattr(builtup, "mass_check"):
-        text = builtup.mass_report(params).splitlines()
-        out.append(("Wing structure (feather.cad.builtup)", [ln for ln in text[len(builtup.mass_check(params)) + 1:] if ln.strip()]))
+    if builtup is not None and hasattr(builtup, "mass_reasons") and hasattr(builtup, "mass_check"):
+        why = builtup.mass_reasons(params)
+        out.append(("Wing structure (feather.cad.builtup)", [f"{g}: {why[g]}" for g, cad, model in builtup.mass_check(params)
+                                                             if g in why and abs(cad - model) > 0.02 * model]))
     if cores is not None and hasattr(cores, "mass_notes") and params["wing_construction"] in FOAM:
         out.append(("Foam cores and skins (feather.cad.cores)", list(cores.mass_notes(params))))
     return out

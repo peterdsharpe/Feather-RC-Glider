@@ -18,7 +18,7 @@ of the flat parts cut by hand (Mylar, glass, carbon tissue, templates).
   layers (DXF: CUT, SCORE, TEXT).
 - `pattern_sheets(parts)`: the hand-cut flat parts, one full-size sheet per material and thickness, written with
   the same writers.
-- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007: riblet 7; W03L: web piece 3 of the left
+- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007T: riblet 7 on the top sheet; W03L: web piece 3 of the left
   half), `TEXT_HEIGHTS` high, on the part; a part too small for it is nested with a box beside it, `LABEL_GAP` off,
   where the label goes with a leader to the part. The grain arrow goes on the part where it fits.
 - `legend(mat)`: the codes' key, and every copy on a mat: its code, name, place, and where its label and arrow are.

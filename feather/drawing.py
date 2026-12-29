@@ -570,7 +570,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     ### Boom length, below the side view
     x_nose, x_tail = params["x_nose"], params["x_tail"]
     z_boom = geo.boom_z
-    below = side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05
+    below = max(side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05, 0.33)  # Its text clear of the neutral point's
     sheet.dimension(side([x_nose, 0, z_boom]), side([x_tail, 0, z_boom]), -below, f"boom {_fmt(x_tail - x_nose)}",
                     text_side=-1)
 
