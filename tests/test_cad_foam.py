@@ -93,6 +93,27 @@ def test_cap_layers_follow_builtup_rule():
     assert cores.cap_size(p, 2) == pytest.approx((3.0, 0.6))
 
 
+def test_layers_agree_where_the_design_ends_them():
+    """Of a design that says where each cap layer ends (params["cap_ends"]), the slots, the jig's seats (rods, whose
+    bundle's width counts them) and the drawings' sections and strips have the layers that `builtup` lays, on both sides of
+    each end; the slot of a hot-wire panel holds those at its root."""
+    from feather.cad import builtup, jig
+    from feather.drawings import standin
+
+    p = {k: v for k, v in DESIGNS["rods"].items() if k != "cap_layers"} | dict(cap_ends=[0.62, 0.33])
+    half, rod = p["span"] / 2 * 1e3, 0.7
+    assert builtup.cap_layer_ends(p) == pytest.approx([half, 0.62 * half, 0.33 * half])
+    for eta, n in ((0.0, 3), (0.329, 3), (0.331, 2), (0.619, 2), (0.621, 1), (1.0, 1)):
+        y = eta * half
+        assert builtup.layers_at(p, y) == cores.cap_layers_at(p, y) == n
+        assert jig.spar_member_width(p, y) == pytest.approx(n * rod, rel=0.04)  # The model's rods, smoothly one high
+        assert float(standin._model(p, y)["cap_layers"][0]) == n
+    strips = [q for q in standin.parts(p) if q.group == "spar_cap"]
+    assert sorted({round(float(q.path[-1, 1]) / half, 6) for q in strips}) == [0.33, 0.62, 1.0]
+    for k, (y0, _) in enumerate(cores.panels(p)):
+        assert cores.panel_cap(p, k)[0] == pytest.approx(rod * builtup.layers_at(p, y0))
+
+
 @pytest.mark.parametrize("name", list(DESIGNS))
 def test_section_layers_valid(name):
     p = DESIGNS[name]

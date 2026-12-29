@@ -232,3 +232,127 @@ def test_margins_give_demand_over_capacity(kind):
             assert onp.all(ratio >= 0), (name, scale)
             if scale == 0.0:
                 assert onp.all(ratio < 0.05), name  # Give or take the floors and the smooth minima
+
+
+##### Where each cap layer ends (params["cap_ends"])
+
+
+def ended(ends, **changes):
+    """design_2026 as construction A, its cap layers above the first ending at `ends`."""
+    params = {**P, "wing_construction": "A", "construction_settings": {}, **cs.initial_variables(len(ETA)), **changes}
+    del params["cap_layers"]
+    return {**params, "cap_ends": ends}
+
+
+def under_load(ws, load_factor):
+    """The wing's moment and shear at its stations under `load_factor` times its 1 g load."""
+    load = load_factor * (st.lift_per_length(ws, PERF["mass"] * hw.g) - hw.g * st.mass_per_length(ws)[0])
+    return st.bending_moment(ws, load), ws["half_span"] * st._cumulative_matrices(ws["eta"])[0] @ load
+
+
+def test_cap_ends_in_the_stations_layers():
+    """The caps weigh what strips of those lengths do, wherever they end; ends at the tip give whole layers, and one
+    midway between two stations differs from them ([2]*5 + [1]*6) at those two stations only, in the share of a layer
+    that moves between them. The layers' slope over an end is continuous, and does not vanish at the root."""
+    for ends in ([0.0], [0.05], [ETA[4]], [0.7, 0.33], [1.0, 1.0, 0.0]):
+        n = cs.cap_layers_of_ends(ends, ETA)
+        assert onp.trapezoid(n, ETA) == pytest.approx(1 + sum(ends), rel=1e-14)
+        assert onp.all((n >= 1) & (n <= 1 + len(ends)))
+    assert onp.array_equal(cs.cap_layers_of_ends([], ETA), onp.ones(len(ETA)))
+    assert onp.array_equal(cs.cap_layers_of_ends([0.0], ETA), onp.ones(len(ETA)))
+    assert onp.allclose(cs.cap_layers_of_ends([1.0], ETA), 2.0, rtol=1e-14)
+    off = cs.cap_layers_of_ends([(ETA[4] + ETA[5]) / 2], ETA) - onp.array([2.0] * 5 + [1.0] * 6)
+    assert onp.allclose(off[[0, 1, 2, 3, 6, 7, 8, 9, 10]], 0, atol=1e-14) and 0 < -off[4] < 0.15 and 0 < off[5] < 0.15
+    d_ = 1e-6
+    slope = lambda e: (cs.cap_layers_of_ends([e + d_], ETA) - cs.cap_layers_of_ends([e - d_], ETA)) / (2 * d_)  # noqa: E731
+    for e in ETA:
+        assert onp.allclose(slope(e - 2 * d_), slope(e + 2 * d_), rtol=1e-3, atol=0.05), e  # Against slopes of 5-160 a half-span
+        assert onp.trapezoid(slope(e), ETA) == pytest.approx(1, rel=1e-6)
+
+
+def test_cap_ends_weigh_and_cost_as_layers():
+    """At the midpoints and at the tip, the mass, the hours and the 1 g bend of the layers' [2]*5 + [1]*6 and [2]*11."""
+    for ends, layers in (([(ETA[4] + ETA[5]) / 2], [2.0] * 5 + [1.0] * 6), ([1.0], [2.0] * 11)):
+        a = {k: v for k, v in ended(ends).items() if k != "cap_ends"} | {"cap_layers": layers}
+        b = {**ended(ends), "cap_layers": [9.0] * 11}  # The ends say it, whatever layers a design still lists
+        of = [d.make_design(p) for p in (a, b)]
+        assert float(of[1].mass_props_TOGW.mass) == pytest.approx(float(of[0].mass_props_TOGW.mass), rel=1e-12)
+        hours = [cs.build(ETA, CHORD, HALF, AIRFOIL, cs.settings_of(p), cs.variables_of(p))["hours"] for p in (a, b)]
+        assert hours[1] == pytest.approx(hours[0], rel=1e-12)
+        bends = [d.bend(d.wing_structure_of(p), PERF["mass"] * hw.g) for p in (a, b)]
+        assert onp.allclose(bends[1], bends[0], rtol=2e-3)
+
+
+def test_cap_ends_requirements_hold_between_the_stations():
+    """With the requirements at a layer's end, the wing's least margin is at most that of the wing with whole layers on a
+    fine grid, wherever the layer ends; from the stations alone, whose layers are shares, it is optimistic. (The two that
+    a layer hurts, by its thickness, are up to 0.05 optimistic where it ends in the first panel, as it fades there.)"""
+    fine = onp.linspace(0, 0.995, 300)
+    optimistic = 0
+    for end in onp.linspace(0.02, 0.85, 25):  # Where a second layer fits: design_2026 is a tube's wing, thin at the tip
+        params = ended([end], spar_x_over_c=0.3)
+        ws, var = d.wing_structure_of(params), cs.variables_of(params)
+        M, V = under_load(ws, 1.5)
+        integrals, hats = (onp.array(x) for x in zip(*(cs._covered(e, ETA) for e in fine)))
+        M_fine, V_fine = M[0] - ws["spar_length_factor"] * HALF * integrals @ V, hats @ V
+        whole = {**var, "cap_layers": 1.0 + (fine <= end)}
+        sec = cs.section(AIRFOIL, geo.wing_chords(params, fine), ws["settings"], whole, 0.3)
+        truth = cs.constraints(sec, whole, M_fine, N_ULT * M_fine, N_ULT * V_fine, 0 * M_fine)
+        stations = cs.constraints(ws["section"], var, M, N_ULT * M, N_ULT * V, 0 * M)
+        ends = cs.cap_end_constraints(params, ws, M, V, N_ULT)
+        assert set(ends) == {f"{k}_at_cap_ends" for k in truth if k not in ("rib_tail_strength", "rib_tail_depth", "te_strip_strength")}
+        for name, g in ends.items():
+            name = name.removesuffix("_at_cap_ends")
+            room = 0.05 if name in cs._HURT_BY_LAYERS and end < ETA[1] else 2e-3
+            assert min(onp.min(stations[name]), onp.min(g)) <= onp.min(truth[name]) + room, (name, end)
+            optimistic = max(optimistic, onp.min(stations[name]) - onp.min(truth[name]))
+    assert optimistic > 0.02
+
+
+def test_layer_that_is_gone_asks_for_no_room():
+    """Two layers more, both ended at the root, where the stacks of three would leave the web no room: neither asks for
+    any, and the root's own requirements are the first layer's alone."""
+    params = ended([0.0, 0.0], construction_settings=dict(cap_stock="strip 0.5 x 3 mm"),
+                   wing_chords=[0.45 * c for c in P["wing_chords"]])
+    ws = d.wing_structure_of(params)
+    M, V = under_load(ws, 1.0)
+    ends = cs.cap_end_constraints(params, ws, M, V, N_ULT)
+    assert onp.array_equal(ends["caps_fit_at_cap_ends"], [1, 1]) and onp.array_equal(ends["web_shear_strength_at_cap_ends"], [1, 1])
+    three = {**cs.variables_of(params), "cap_layers": 3.0 * onp.ones(len(ETA))}
+    full = cs.section(AIRFOIL, 0.45 * CHORD, ws["settings"], three, P["spar_x_over_c"])
+    assert full["h_web"][0] < 0 < ws["section"]["h_web"][0]
+
+
+def test_cap_ends_solve():
+    """A least-mass sizing with two ends as the unknowns, by the exact Hessian: the numbers are the floats', the second
+    layer ends where the D-box and the caps need it and no further (a requirement binds), the third, which
+    nothing needs, goes to the root, and the solve converges there, quickly: no direction is left in which nothing changes."""
+    opti = asb.Opti()
+    start = onp.array([0.6, 0.4])
+    ends = opti.variable(init_guess=start)
+    params = ended(ends)
+
+    def problem(params, load_factor=3.0, n=0.6 * N_ULT):  # At 3 g the D-box buckles on one layer; the web's shear holds
+        ws = d.wing_structure_of(params)
+        M, V = under_load(ws, load_factor)
+        g = cs.constraints(ws["section"], cs.variables_of(params), M, n * M, n * V, 0 * M)
+        g.update(cs.cap_end_constraints(params, ws, M, V, n))
+        mass, _ = st.mass_per_length(ws)
+        caps = {k: v for k, v in g.items() if k.startswith(("cap_", "dbox")) or k.endswith("_at_cap_ends")}
+        return 2 * HALF * np.sum((mass[1:] + mass[:-1]) / 2 * onp.diff(ETA)), caps
+
+    mass, g = problem(params)
+    ref_mass, ref_g = problem(ended(start.tolist()))
+    assert opti.value(mass, opti.initial()) == pytest.approx(ref_mass, rel=1e-12)
+    for name in ref_g:
+        assert onp.allclose(onp.ravel(opti.value(g[name], opti.initial())), ref_g[name], rtol=1e-8, atol=1e-11), name
+    opti.minimize(mass / 1e-3)
+    opti.subject_to(-np.diff(np.concatenate([onp.ones(1), ends, onp.zeros(1)])) >= 0)
+    for value in g.values():
+        opti.subject_to(value >= 0)
+    sol = opti.solve(verbose=False)
+    second, third = sol(ends)
+    assert sol.stats()["success"] and sol.stats()["iter_count"] < 60
+    assert 0.02 < second < 0.9 and abs(third) < 1e-4, (second, third)
+    assert min(float(onp.min(sol(value))) for value in g.values()) == pytest.approx(0, abs=1e-5)
+    assert len(cs.cap_ends_built(ended([second, third]))) == 2  # The third is not built

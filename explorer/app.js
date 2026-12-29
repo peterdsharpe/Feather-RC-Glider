@@ -511,7 +511,7 @@
   // A wing of the constructions of 2026-12-27, in words (feather/constructions.py's docstring)
   function constructionText(d) {
     const P = d.params || {}, k = kindOf(d), cs = P.construction_settings || {}, mm = x => f(1e3 * x, 0);
-    const caps = `caps of ${esc(cs.cap_stock || 'strip 0.3 x 3 mm')} carbon, ${f((P.cap_layers || [])[0], 1)} layers at the root, stacked and staggered on a vertical-grain balsa web`;
+    const caps = `caps of ${esc(cs.cap_stock || 'strip 0.3 x 3 mm')} carbon, ${f(capLayers({ cap_layers: P.cap_layers, ...d.geometry }).n[0], 1)} layers at the root, stacked and staggered on a vertical-grain balsa web`;
     const ribs = `Cricut-cut balsa ribs every ${mm(P.rib_spacing)} mm, their tails capped with carbon`;
     return `<b>Wing (${KIND_NAME[k]}, ${KIND_TEXT[k]}):</b> ` + {
       A: `${ribs}; ${caps}; a 1/64 in balsa D-box over riblets every ${mm(P.riblet_spacing)} mm; a carbon trailing-edge strip; heat-shrunk Mylar on top aft of the spar, the bottom open there.`,
@@ -743,11 +743,21 @@
   const memberText = k => (MEMBERS[k] || [k, k.replace(/_/g, ' ')])[1];
   const toDC = g => (ok(g) ? (1 - g) / (1 + g) : null);
   const along = (m, k) => (Array.isArray(m.margins[k]) ? m.margins[k] : m.y.map(() => m.margins[k]));
+  // A member's margin against the distance from the root: at the stations, and where each cap layer ends if the design says
+  const series = (m, k) => {
+    const at = m.y.map((y, i) => [y, along(m, k)[i]]);
+    const ends = get(m, 'margins_at_cap_ends', k);
+    if (ends) at.push(...m.y_cap_ends.map((y, i) => [y, ends[i]]));
+    at.sort((a, b) => a[0] - b[0]);
+    return { y: at.map(p => p[0]), v: at.map(p => p[1]) };
+  };
+  // The layers of cap stock against the fraction of the half-span: as built where the design says where each ends
+  const capLayers = g => (g.cap_layer_steps ? { x: g.cap_layer_steps.eta, n: g.cap_layer_steps.layers } : { x: g.stations, n: g.cap_layers || [] });
   // Each member's highest demand / capacity along the span, and the web's least room
   function worst(c) {
     const m = get(c, 'members');
     if (!m) return {};
-    return Object.fromEntries(Object.keys(m.margins).map(k => [k, k === GEOMETRIC ? minOf(along(m, k)) : maxOf(along(m, k).map(toDC))]));
+    return Object.fromEntries(Object.keys(m.margins).map(k => [k, k === GEOMETRIC ? minOf(series(m, k).v) : maxOf(series(m, k).v.map(toDC))]));
   }
   const binds = (k, v) => (k === GEOMETRIC ? v < BIND_ROOM : v >= BIND_DC);
   const bindingOf = c => Object.entries(worst(c)).filter(([k, v]) => binds(k, v)).map(([k]) => k);
@@ -757,13 +767,12 @@
   // member's demand / capacity on a log axis: it fails at 1, and the members far from it spread out
   function membersChart(div, d, t) {
     const c = d.construction, m = c.members, color = kindColor(t, d);
-    const y = m.y;
     const W = worst(c);
     const keys = Object.keys(m.margins).filter(k => k !== GEOMETRIC).sort((a, b) => W[a] - W[b]); // Binding ones on top
     const FLOOR = 1e-3;
     const traces = [], labels = [];
     for (const k of keys) {
-      const dc = along(m, k).map(toDC);
+      const { y, v: margin } = series(m, k), dc = margin.map(toDC);
       const v = dc.map(x => (ok(x) ? Math.max(x, FLOOR) : null));
       const b = binds(k, W[k]), col = b ? color : t.ctx;
       traces.push(line(y, v, col, { name: memberName(k), mode: 'lines+markers', marker: { size: b ? 5 : 3, color: col }, line: { color: col, width: b ? 2.4 : 1.2 }, customdata: dc, hovertemplate: `${esc(memberName(k))}: demand / capacity %{customdata:.3f} at %{x:.3f} m<extra>${esc(memberText(k))}</extra>` }));
@@ -772,23 +781,22 @@
       labels.push({ xs: [y[j]], ys: [v[j]], text: memberName(k), color: b ? color : t.ink2, bold: b });
     }
     const top = Math.max(1.5, 1.2 * maxOf(traces.map(tr => tr.y)));
-    const layers = get(d, 'geometry', 'cap_layers') || get(d, 'params', 'cap_layers') || [];
+    const layers = capLayers({ stations: m.eta, cap_layers: get(d, 'params', 'cap_layers'), ...d.geometry });
     const half = (get(d, 'performance', 'span') || 1) / 2;
-    const stations = get(d, 'geometry', 'stations') || m.eta;
     const panels = [
       // An annotation on a log axis is placed in decades
       { title: 'Each member’s demand / capacity, at its load [–]', traces, labels, y: { type: 'log', dtick: 1, range: [Math.log10(FLOOR), Math.log10(top)] }, shapes: [hline(1, t.b, 'solid')], ann: [label(0, 0, 'fails above 1', t.b, { xref: 'domain', yanchor: 'bottom', yshift: 2, xshift: 2 })], h: 2.2 },
     ];
     if (m.margins[GEOMETRIC] != null) {
-      const room = along(m, GEOMETRIC), b = binds(GEOMETRIC, W[GEOMETRIC]), col = b ? color : t.ctx;
+      const { y, v: room } = series(m, GEOMETRIC), b = binds(GEOMETRIC, W[GEOMETRIC]), col = b ? color : t.ctx;
       panels.push({ title: 'Room for the web: its depth between the caps’ stacks over 5% of the chord [–]', traces: [line(y, room, col, { mode: 'lines+markers', marker: { size: 4, color: col }, line: { color: col, width: b ? 2.4 : 1.6 }, hovertemplate: '%{y:.3f} at %{x:.3f} m<extra></extra>' })], shapes: [hline(0, t.b, 'solid')], ann: [label(0, 0, 'no room below 0', t.b, { xref: 'domain', yanchor: 'top', yshift: -2, xshift: 2 })], y: { range: [Math.min(-0.1, minOf(room) - 0.1), 1.1 * Math.max(1, maxOf(room))] } });
     }
-    panels.push({ title: `Layers of cap stock (${esc(get(c, 'settings', 'cap_stock') || '')}) in each cap [–]`, traces: [line(stations.map(e => e * half), layers, color, { line: { color, width: 2.2, shape: 'hv' }, mode: 'lines+markers', marker: { size: 5, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })], y: { range: [0, 1.15 * Math.max(1, maxOf(layers))] } });
+    panels.push({ title: `Layers of cap stock (${esc(get(c, 'settings', 'cap_stock') || '')}) in each cap [–]`, traces: [line(layers.x.map(e => e * half), layers.n, color, { line: { color, width: 2.2, shape: 'hv' }, mode: 'lines+markers', marker: { size: 5, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })], y: { range: [0, 1.15 * Math.max(1, maxOf(layers.n))] } });
     chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 150 : 180, x: { range: [0, half * 1.01] }, mr: narrow() ? 90 : 150 });
     const binding = bindingOf(c);
     const all = [...keys].reverse().concat(m.margins[GEOMETRIC] != null ? [GEOMETRIC] : []);
     const rows = all.map(k => {
-      const geo_ = k === GEOMETRIC, vals = geo_ ? along(m, k) : along(m, k).map(toDC);
+      const geo_ = k === GEOMETRIC, { y, v } = series(m, k), vals = geo_ ? v : v.map(toDC);
       let j = 0;
       vals.forEach((x, i) => { if (ok(x) && (geo_ ? x < vals[j] : !(x <= vals[j]))) j = i; });
       const bad = geo_ ? W[k] < 0 : W[k] > 1;
@@ -1151,13 +1159,13 @@
     // Spar
     block(el, `<h2>Spar</h2>`, div => {
       if (!g.spar_diameters) { // The constructions of 2026-12-27: stacked caps on a web, to the tip
-        const layers = g.cap_layers || [], color = kindColor(t, d);
+        const layers = capLayers(g), color = kindColor(t, d);
         chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panelPx: 200, x: { range: [0, half * 1.02] }, panels: [{
           title: `Layers of cap stock (${esc(get(d, 'params', 'construction_settings', 'cap_stock') || 'strip 0.3 x 3 mm')}) in each spar cap [–]`,
-          traces: [line(g.stations.map(e => e * half), layers, color, { line: { color, width: 2.4, shape: 'hv' }, mode: 'lines+markers', marker: { size: 6, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })],
-          y: { range: [0, 1.15 * Math.max(1, maxOf(layers))] },
+          traces: [line(layers.x.map(e => e * half), layers.n, color, { line: { color, width: 2.4, shape: 'hv' }, mode: 'lines+markers', marker: { size: 6, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })],
+          y: { range: [0, 1.15 * Math.max(1, maxOf(layers.n))] },
         }] });
-        div.insertAdjacentHTML('beforeend', `<p class="meta">Carbon caps, top and bottom, stacked and staggered on a vertical-grain balsa web, at ${pct(g.spar_x_over_c, 0)}% of the local chord, from the root to the tip; each step holds from its station to the next. Their margins are on the Constructions tab.</p>`);
+        div.insertAdjacentHTML('beforeend', `<p class="meta">Carbon caps, top and bottom, stacked and staggered on a vertical-grain balsa web, at ${pct(g.spar_x_over_c, 0)}% of the local chord, from the root to the tip; ${g.cap_layer_steps ? 'each step is where a layer ends' : 'each step holds from its station to the next'}. Their margins are on the Constructions tab.</p>`);
         return;
       }
       const eta = g.stations, dia = g.spar_diameters;

@@ -12,7 +12,7 @@ import numpy as np
 from feather import constructions as con
 from feather import geometry as geo
 from feather import hardware as hw
-from feather.cad import wing
+from feather.cad import builtup, wing
 from feather.cad.parts import FlatPart, SolidPart, StockPart
 
 MM = 1e3
@@ -46,7 +46,10 @@ def _model(params, y):
     eta = float(y) / half_span(params)
     c = np.atleast_1d(np.asarray(geo.wing_chords(params, eta), dtype=float))
     v = con.variables_of(params)
-    layers = np.interp(eta, geo.wing_stations(params), np.asarray(params["cap_layers"], dtype=float))
+    if "cap_ends" in params:  # The layers there (`builtup.layers_at`)
+        layers = float(builtup.layers_at(params, y))
+    else:
+        layers = np.interp(eta, geo.wing_stations(params), np.asarray(params["cap_layers"], dtype=float))
     v = {**v, "cap_layers": np.atleast_1d(layers)}
     return con.section(geo.wing_airfoil_at(params, eta), c, con.settings_of(params), v, params["spar_x_over_c"])
 
@@ -136,12 +139,15 @@ def parts(params: dict) -> list:
                                     density=hw.balsa_density, grain=(1.0, 0.0),
                                     outline=np.array([[y0, 0], [y1, 0], [y1, arc(y1)], [y0, arc(y0)]]),
                                     placement=_placement_span(0, (0, 1, 0))))
-    # Spar caps: layer k to the midpoint after the last station with >= k layers
-    layers = np.asarray(params["cap_layers"], dtype=float)
+    # Spar caps: layer k to the midpoint after the last station with >= k layers, or to its own end
     cap = hw.cap_stocks[sv.cap_stock]
-    for k in range(1, int(round(layers.max())) + 1):
-        last = np.nonzero(layers >= k - 1e-6)[0].max()
-        end = eta[-1] if last == len(eta) - 1 else (eta[last] + eta[last + 1]) / 2
+    if "cap_ends" in params:
+        ends = builtup.cap_layer_ends(params) / b2
+    else:
+        layers = np.asarray(params["cap_layers"], dtype=float)
+        lasts = [np.nonzero(layers >= k - 1e-6)[0].max() for k in range(1, int(round(layers.max())) + 1)]
+        ends = [eta[-1] if last == len(eta) - 1 else (eta[last] + eta[last + 1]) / 2 for last in lasts]
+    for k, end in enumerate(ends, start=1):
         es = np.concatenate([eta[eta < end], [end]])
         for face, sign in (("top", 1), ("bottom", -1)):
             path = []

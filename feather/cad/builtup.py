@@ -20,9 +20,10 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
 - the spar caps lie on the skin's inside at the spar line, centered on it and tilted to the surface's slope there:
   strips stack (layer 1 against the skin), rods bundle side by side, one high. Layer k of a cap runs from the
   plane of symmetry to the midpoint between the last analysis station with at least k layers
-  (`params["cap_layers"]`, rounded to whole layers) and the next, or to the tip: so the CAD's caps weigh what the
-  model's trapezoidal rule gives. (The model takes the caps flat; tilted, their edges take up to slope x width / 2
-  of the web's room: `conflicts` lists where the stacks then meet);
+  (`params["cap_layers"]`, rounded to whole layers) and the next, or to the tip; or, where the design says so, to its
+  own end (`params["cap_ends"]`): so the CAD's caps weigh what the model's trapezoidal rule gives. (The model takes
+  the caps flat; tilted, their edges take up to slope x width / 2 of the web's room: `conflicts` lists where the
+  stacks then meet);
 - the web (`Settings.web_sheet`, grain vertical) is centered on the spar line between the stacks' inner faces;
 - ribs (`Settings.rib_sheet`, grain along the chord) are cut apart at the web into a nose (A, A': from the leading-
   edge strip's aft face to the web's front face) and a tail (from the web's aft face, or the brace's, to the
@@ -310,8 +311,9 @@ _ENDS = {}
 
 def cap_layer_ends(params) -> np.ndarray:
     """y [mm] where each spar cap layer ends (layer 1 first): at the midpoint between the last analysis station with
-    at least k layers (`params["cap_layers"]`, rounded to whole layers) and the next, or at the tip; or, a strip
-    layer above the first, sooner: where the stacks with it would leave the web less than `DEPTH_MIN` (the model
+    at least k layers (`params["cap_layers"]`, rounded to whole layers) and the next, or at the tip; of a design with
+    `params["cap_ends"]`, where that says, the first at the tip (`constructions.cap_ends_built`); or, a strip layer
+    above the first, sooner: where the stacks with it would leave the web less than `DEPTH_MIN` (without cap_ends, the model
     checks its caps' room, caps_fit, at the stations only, for its own fractional layers; whole layers carried to
     the midpoint can cross where the section thins between the stations). Layer 1 is never cut short, as the cap
     would stop; where even it leaves no web, the caps meet (`conflicts`). Rods bundle one high: a rod more takes no
@@ -320,8 +322,10 @@ def cap_layer_ends(params) -> np.ndarray:
     if key in _ENDS:
         return _ENDS[key].copy()
     y = np.asarray(geo.wing_stations(params), dtype=float) * _half_span(params)
-    n = np.rint(np.asarray(params["cap_layers"], dtype=float)).astype(int)
-    ends = []
+    if "cap_ends" in params:
+        n, ends = np.zeros(0), (C.cap_ends_built(params) * _half_span(params)).tolist()
+    else:
+        n, ends = np.rint(np.asarray(params["cap_layers"], dtype=float)).astype(int), []
     for k in range(1, int(n.max()) + 1 if n.size else 1):
         j = np.flatnonzero(n >= k)
         if len(j) == 0:

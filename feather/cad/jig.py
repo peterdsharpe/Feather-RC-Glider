@@ -203,12 +203,14 @@ def rib_y_at(params, i, z) -> float:
 
 
 def _sec(params, y):
-    """The construction's section at span y [mm], at the rib's own chord (cap layers of the nearest station)."""
+    """The construction's section at span y [mm], at the rib's own chord (cap layers of the nearest station;
+    of a design that says where each layer ends, the layers there: `builtup.layers_at`)."""
     eta = y / half_span(params)
     stations = geo.wing_stations(params)
     variables = con.variables_of(params)
     layers = np.asarray(variables["cap_layers"], dtype=float)
-    variables = dict(variables, cap_layers=np.array([layers[np.argmin(np.abs(stations - eta))]]))
+    here = float(_builtup().layers_at(params, y)) if "cap_ends" in params else layers[np.argmin(np.abs(stations - eta))]
+    variables = dict(variables, cap_layers=np.array([here]))
     chord = np.asarray(geo.wing_chords(params, eta), dtype=float).ravel()
     return con.section(geo.wing_airfoil_at(params, eta), chord, settings(params), variables, params["spar_x_over_c"])
 
