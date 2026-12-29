@@ -120,7 +120,7 @@ def _wing_ribbed(params) -> list:
         "Clothes-pegs on the root ribs; overnight",
         "Cut the tabs off at their marks. Bottom rib caps on, scarfed and lapped under the TE strip, each tail held to its incidence "
         "gauge while the glue sets, as the top cap alone springs it",
-        f"Proof-load the joint before covering: the wing right way up on two foam blocks under the spar at ribs {hand['i']:02d}, y {hand['y']:.0f} mm; hang {hand['mass']:.0f} g "
+        f"Proof-load the joint before covering: the wing right way up on two foam blocks under the spar at rib {hand['i']:02d} each side, y {hand['y']:.0f} mm; hang {hand['mass']:.0f} g "
         f"from a strap 20 mm wide round the root at the spar, for a minute. That is the limit load's {hand['moment']:.2f} N m. A creak, or a tip that does "
         "not come back to its height, and the joint is not to fly",
     ]

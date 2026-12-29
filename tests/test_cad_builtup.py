@@ -438,8 +438,9 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
         assert margin > 1.48
 
 
-@pytest.mark.parametrize("name, bays", [("A_h1_b4_x", None), ("A1_h1_b5_thincaps", None), ("H_h1_b5_x", None), ("A_h1_b4_x", 6), ("H_h1_b5_x", 3)])
-def test_each_half_slides_onto_the_brace(name, bays):
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", None, None), ("A1_h1_b5_thincaps", None, None), ("H_h1_b5_x", None, None),
+                                              ("A_h1_b4_x", 6, 1.4), ("A_h1_b4_x", 3, 1.7)])
+def test_each_half_slides_onto_the_brace(name, bays, span):
     """The filed brace enters each half along its spar caps, all the way home, past the caps, web, root rib, sheets and rib
     caps; square to the root, a swept wing's would jam. Its bond has its margin, and the joint's mass its allowance."""
     cq = pytest.importorskip("cadquery")
@@ -447,7 +448,7 @@ def test_each_half_slides_onto_the_brace(name, bays):
 
     p = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
     if bays is not None:
-        p.update(rib_spacing=p["span"] / 2 / bays)
+        p.update(span=span, rib_spacing=span / 2 / bays)
         p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
     brace = b._brace(p)
     (part,) = [q for q in b.parts(p) if q.name == "dihedral_brace"]
