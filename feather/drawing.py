@@ -421,7 +421,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     sheet.text((MARGIN, y - 0.5), f"Dimensions in mm; x from the wing\nroot leading edge. Scale 1:{n_scale:g}, letter.")
 
     ##### Top view
-    le, te = _wing_planform(wing)
+    le, te = _wing_planform(geo.make_wing(params))  # The parts' chords (the model's air may see a shorter one)
     for m in [lambda q: q, _mirror]:
         sheet.polygon(top(np.concatenate([m(le), m(te)[::-1]])), zorder=3)
         root, end = (np.array(q, dtype=float) for q in geo.spar_ends(_spar_params(params)))
@@ -443,7 +443,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
 
     ### Dimensions of the top view
     tip_y = le[-1, 1]
-    sheet.dimension(top([le[0, 0], tip_y, 0]), top([te[0, 0], tip_y, 0]), 0.22, _fmt(te[0, 0] - le[0, 0]))
+    sheet.dimension(top([le[0, 0], tip_y, 0]), top([te[0, 0], tip_y, 0]), 0.22, _fmt(te[0, 0] - le[0, 0], 1))
     for q in [le[0], te[0]]:  # Extension lines from the root chord up to the dimension
         sheet.line(top(np.array([q + [0, 0.004, 0], [q[0], tip_y, 0]])), color=DIM, lw=THIN, zorder=1)
     v_tip = max(vle[-1, 1], vte[-1, 1])
@@ -490,8 +490,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps, "
-         f"{layers_at_root:.0f} layers at the root,\n"
-         f"on a balsa web to the tip, at {params['spar_x_over_c']:.0%} chord"
+         f"{layers_at_root:.0f} layer{'' if round(layers_at_root) == 1 else 's'} at the root,\n"
+         f"on a balsa web, at {params['spar_x_over_c']:.0%} chord"
          if params["wing_construction"] in WING_2026 else
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
          f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),
@@ -523,7 +523,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     root_f = front(le[0])
     radius = 0.8 * s * tip[1]
     sheet.line([root_f, root_f - [0, radius + 0.05]], color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)))
-    sheet.angle(root_f, radius, -90, -90 + gamma, f"{gamma:.1f}°")
+    sheet.angle(root_f, radius, -90, -90 + gamma, f"{params['wing_dihedral']:.2f}°")
     v_root = vle[0]
     v_tip_pt = vle[-1]
     v_len = np.sum(np.linalg.norm(np.diff(vle[:, 1:], axis=0), axis=1))
@@ -532,7 +532,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     vr_f = front(v_root)
     vradius = 0.75 * s * v_len
     sheet.line([vr_f, vr_f - [0, vradius + 0.05]], color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)))
-    sheet.angle(vr_f, vradius, -90, -90 + vgamma, f"{vgamma:.1f}°")
+    sheet.angle(vr_f, vradius, -90, -90 + vgamma, f"{params['vtail_dihedral']:.2f}°")
     sheet.text(front([0, -tip[1], 0.5 * (lo[2] + hi[2])]) - [0, 0.22], "Front view", weight="bold", ha="center")
 
     ##### Side view
@@ -571,7 +571,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     x_nose, x_tail = params["x_nose"], params["x_tail"]
     z_boom = geo.boom_z
     below = max(side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05, 0.33)  # Its text clear of the neutral point's
-    sheet.dimension(side([x_nose, 0, z_boom]), side([x_tail, 0, z_boom]), -below, f"boom {_fmt(x_tail - x_nose)}",
+    x_cut = x_nose + hw.motor_plate_thickness  # Behind the motor mount's plate
+    sheet.dimension(side([x_cut, 0, z_boom]), side([x_tail, 0, z_boom]), -below, f"boom, as cut, {_fmt(x_tail - x_cut, 1)}",
                     text_side=-1)
 
     ### Positions along x: ordinate dimensions below the side view
@@ -630,9 +631,9 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
                "Tail-only: the ruddervators\n"
                "move together as elevators\n"
                "and apart as rudders.\n"
-               "Spectra-line pull-pull\n"
-               "linkages run from the\n"
-               "horns to the brick's servos.")
+               "Each has a Spectra pull\n"
+               "line to its servo in the\n"
+               "brick and a return spring.")
     sheet.text((notes_x, y_tables - 8 * LINE), "Analysis", weight="bold")
     sheet.text((notes_x, y_tables - 9 * LINE),
                "AeroSandbox AeroBuildup with\n"

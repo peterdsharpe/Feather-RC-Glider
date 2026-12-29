@@ -268,9 +268,11 @@ def test_mass_check_rows():
     by = {r[0]: r for r in rows}
     if "spar_cap" in by:  # The CAD lanes' own checks (merged): their groups, every model item's mass among them
         model = sum(d.make_design(params).mass_props[k].mass for k in d.make_design(params).mass_props)
-        assert sum(float(r[2]) for r in rows if r[2]) * 1e-3 == pytest.approx(float(model), rel=0.01)
+        joint = float(by["brace"][2])  # The brace's row has the joint's allowance, which the glue's holds too
+        assert (sum(float(r[2]) for r in rows if r[2]) - joint) * 1e-3 == pytest.approx(float(model), rel=0.001)
         for item in ("web", "film", "spar_cap"):
-            assert abs(float(by[item][3].rstrip("%"))) < 2, by[item]
+            # The web's: the brace in its place at the root, a wider wedge outboard
+            assert abs(float(by[item][3].rstrip("%"))) < (15 if item == "web" else 2), by[item]
     else:  # The stand-ins: the mass model's items by name
         assert set(d.make_design(params).mass_props) <= set(by)
         for item in ("wing_web", "wing_covering", "wing_spar_caps"):
@@ -328,11 +330,11 @@ def test_judged_constants():
     """The notes' judged numbers: every one marked in the code that the construction uses, none that it does not."""
     names = lambda kind: {f"{m}.{n}" for m, n, _, _ in dr.judged_constants(kind)}  # noqa: E731
     a, h, b = names("A"), names("H"), names("B")
-    for key in ("cad.nesting.GAP", "constructions.build.nesting", "cad.builtup.FILM_GLUE_MARGIN", "cad.pod.motor_plate",
+    for key in ("cad.nesting.GAP", "constructions.build.nesting", "cad.builtup.FILM_GLUE_MARGIN", "cad.pod.frame_thickness",
                 "constructions.Settings.riblet_depth", "drawings.STATION_TOL"):
         assert key in a, key
     assert not any(k.startswith(("cad.cores", "cad.hotwire")) for k in a) and "drawings.FOAM_MARGIN" not in a
-    assert {"cad.hotwire.kerf", "cad.cores.cloth_trim", "cad.builtup.TAB_GAP"} <= h and "cad.builtup.TAB_X_NOSE" not in h
+    assert {"cad.hotwire.kerf", "cad.cores.cloth_trim", "cad.builtup.TAB_GAP"} <= h and "cad.jig.CRADLE_INFILL" not in h
     assert "cad.builtup.TAB_WIDTH" not in b and "constructions.Settings.rib_tab_height" not in b
     assert all("judged" in note.lower() for _, _, _, note in dr.judged_constants("A"))
 
@@ -361,4 +363,59 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
     assert not any("jig_" in t for t in texts(pod))
     assert crossing_leaders(pod) == []
     if any(p.group.startswith("jig_joining") for p in parts):
-        assert any("joining the halves" in s and "jig_joining_v_front" in s for s in flat)
+        assert any("joining the halves" in s and "jig_joining_root" in s and "jig_tip_stand (the left half's)" in s for s in flat)
+
+
+@pytest.mark.parametrize("name", ["A_strip", "H_strip", "B1_xps"])
+def test_build_sequence(name):
+    """The build sequence covers the whole airplane, in an order that can be built: the D-box closed before it leaves the
+    jig, the halves joined while their tabs are on, the balance before the wing's mount is glued and the lines tied; and it
+    says the same numbers as the parts."""
+    from feather.cad import builtup, pod
+    from feather.drawings import sequence
+
+    params, perf, _ = load(name)
+    stages = sequence.build_sequence(params, perf)
+    assert [w in t for w, (t, _) in zip(("Wing", "Pod", "Tail", "Balance", "Linkage"), stages)] == [True] * 5
+    text = [step for _, steps in stages for step in steps]
+
+    def at(words):
+        (k,) = [i for i, step in enumerate(text) if words in step]
+        return k
+
+    if name == "A_strip":
+        assert at("Bottom D-box sheets first") < at("Rib tails down") < at("Epoxy the brace") < at("Close the box on the jig") < at("Off the jig only")
+    if name in ("A_strip", "H_strip"):
+        assert at("Off the jig only") < at("Join, standing on the tabs") < at("Cut the tabs off")
+        assert f"leans {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")]
+    assert at("Measure it with two kitchen scales") < at("glue its three collars") < at("Only now")
+    b = sequence.balance(params)
+    assert b["x"] == pytest.approx(float(d.make_design(params).mass_props_TOGW.x_cg) * 1e3)
+    assert 0.4 < b["per_slide"] < 0.9 and b["slide"] == pod.slide_range(params)
+    # The wing moved aft by the slide, all else in place: the CG relative to the wing, by the model's own masses
+    masses = d.make_design(params).mass_props
+    wing = sum(float(m.mass) for k, m in masses.items() if k.startswith("wing_"))
+    assert 1 - b["per_slide"] == pytest.approx(wing / sum(float(m.mass) for m in masses.values()), abs=0.06)  # Its glue too
+    assert f"margin {builtup._brace(params)['bond_margin']:.2f}" in builtup.brace_note(params)
+
+
+def test_one_number_for_each_quantity(tmp_path, monkeypatch):
+    """The sheets agree: root chord, boom as cut, V-tail's dihedral, the linkage, the web's height."""
+    from feather.cad import builtup
+
+    params, perf, _ = load("A_strip")
+    _, pages, parts = render(params, perf, tmp_path / "A", monkeypatch, png=False)
+    flat = [" ".join(texts(f)) for f in pages]
+    chord = f"{params['wing_chords'][0] * 1e3:.1f}"
+    assert chord in flat[0] and chord in next(s for s in flat if "Wing half plan (" in s)
+    (boom,) = [p for p in parts if p.name == "boom"]
+    cut = f"{boom.shape.BoundingBox().xlen:.1f}"
+    assert f"boom, as cut, {cut}" in flat[0]
+    assert any(f"cut to {cut} mm" in s or cut in s for s in flat if "Bill of materials" in s)
+    assert f"{params['vtail_dihedral']:.2f}" in flat[0]
+    assert not any("pull-pull" in s for s in flat) and any("a pull line and a return spring a side" in s for s in flat)
+    spar = next(s for s in flat if "Spar schedule" in s)
+    y0, y1, _ = builtup.web_span(params)
+    assert f"{builtup.station(params, y0).h_web:.2f}-" in spar and "wedge" in spar
+    for word in ("Detail: wing mount", "Detail: root joint", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
+        assert any(word in s for s in flat), word

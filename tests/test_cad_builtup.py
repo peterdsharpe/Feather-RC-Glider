@@ -190,7 +190,8 @@ def test_layer_end_rule_and_cap_mass():
 
 @pytest.mark.parametrize("name", ["A_strip", "changed", "H_strip", "tip"])
 def test_web_covers_the_caps_whole_span(name):
-    """The web pieces abut from the root to the caps' end, and no layer runs where its stacks would cross: a layer
+    """The brace, the web pieces and the wedge abut from the root to the caps' end; no web is shallower than
+    `WEB_DEPTH_MIN`, nor a piece shorter than `WEB_PIECE_MIN`; and no layer runs where its stacks would cross: a layer
     above the first ends where it would leave the web less than DEPTH_MIN (A_strip's second layer, at the midpoint
     rule, crossed from y = 919 to 934.6 mm)."""
     p = DESIGNS[name]()
@@ -198,13 +199,23 @@ def test_web_covers_the_caps_whole_span(name):
     root, tip = b.station(p, 0.0), b.station(p, hs)
     along = np.hypot(tip.x_spar - root.x_spar, hs)
     width = b.hw.balsa_sheet_width * 1e3
+    web = [q for q in b.parts(p) if q.group == "web"]
+    pieces = [q for q in web if isinstance(q, FlatPart)]
     spans = sorted((int(q.name.split("_")[1]) * width + q.outline[:, 0].min(), int(q.name.split("_")[1]) * width + q.outline[:, 0].max())
-                   for q in b.parts(p) if q.group == "web")
-    assert spans[0][0] < 1.0
+                   for q in pieces)
+    assert np.isclose(spans[0][0], b._brace(p)["y1"] * along / hs, atol=1e-6)
     for (_, end), (start, _) in zip(spans[:-1], spans[1:]):
         assert start <= end + 1e-6, (end, start)
+    for q in pieces:
+        assert np.ptp(q.outline[:, 0]) >= b.WEB_PIECE_MIN - 1e-6
     ends = b.cap_layer_ends(p)
-    assert spans[-1][1] >= ends.max() * along / hs - 1e-6
+    (wedge,) = [q for q in web if isinstance(q, StockPart)]  # Every one of these designs has one
+    assert np.isclose(wedge.path[0, 1] * along / hs, spans[-1][1], atol=1e-3)
+    # No higher than its stock, though the gap widens by a layer's two strips where one ends
+    assert wedge.heights[0] <= b.WEB_DEPTH_MIN + 1e-3 and wedge.heights.max() <= wedge.section[1]
+    for y in np.linspace(b._brace(p)["y1"], wedge.path[0, 1] - 1e-3, 30):
+        assert b.Station(p, y).h_web >= b.WEB_DEPTH_MIN - 0.01, y
+    assert wedge.path[-1, 1] >= ends.max() - 1e-6 or b.station(p, wedge.path[-1, 1] + 0.5).h_web <= b.DEPTH_MIN + 0.02
     for k, y_end in enumerate(ends):
         for y in np.linspace(0, y_end, 60):
             assert b.Station(p, y, n_layers=0).room(k + 1) > (b.DEPTH_MIN if k else 0.0) - 1e-9, (k + 1, y)
@@ -284,8 +295,8 @@ def test_mass_check(design):
     # Both weigh a swept member by its own length (`constructions.wing_structure`)
     for g in ("spar_cap", "web", "le_strip", "te_strip", "film"):
         if g in rows:
-            cad, model = rows[g]
-            assert abs(cad / model - 1) < 0.02, (name, g, cad, model)
+            cad, model = rows[g]  # The web's: the brace in its place at the root, a wider wedge in its place outboard
+            assert abs(cad / model - 1) < (0.15 if g == "web" else 0.02), (name, g, cad, model)
     if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
         cad, model = rows["dbox"]
         assert 0 < cad / model - 1 < 0.05, (name, cad, model)
@@ -355,8 +366,69 @@ def test_board_and_tabs():
         assert sum(np.isclose(t["y"], y) for t in tabs) == 2
     for t in tabs:
         assert t["z_board"] == z and t["z_top"] - z >= C.settings_of(p).rib_tab_height * 1e3 - 1e-9
+    assert all(t["rib"].endswith("_tail") for t in tabs)  # None under a nose: the D-box's bottom sheet, or foam, is there
     for q in ribs:  # Every rib's lowest edge is the board, flat
+        if q.name.endswith("_nose"):
+            continue
         v = q.outline[:, 1]
         stretch = q.placement[2, 1]  # The root's v is z / cos(dihedral)
         assert np.isclose(v.min() * stretch, z, atol=1e-6)
         assert np.sum(np.isclose(v * stretch, z, atol=1e-6)) >= 2
+
+
+@pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
+def test_rib_caps_reach_the_trailing_edge_strip(name):
+    """Each rib's caps run on to the trailing-edge strip and lap it where the section has room over it (else they butt
+    on its edge), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
+    p = DESIGNS[name]()
+    te_w = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
+    for r in b._build(p)["extra"]["ribs"]:
+        st, body = r["station"], r["body"]
+        strip = st.te_strip_polygon()
+        for upper in (True, False):
+            seg, t, n = st.rib_cap(upper, body["x_rib_caps"], body["x_tail_end"])
+            inner = seg - n * t[:, None]
+            x = st.x_te + 0.2 * te_w
+            (m, e, _), z = st.te_strip(), (st.z_upper if upper else st.z_lower)(0.0, x)
+            over = abs(z - (m[1] + (x - m[0]) * e[1] / e[0])) * e[0] - st.te_h / 2  # The section's room over the strip there
+            assert seg[-1, 0] >= (x - 0.01 if over > 0.03 else st.x_te - 1e-6), (r["y"], upper, over)  # Lapped on it, or to it
+            assert np.isclose(t[seg[:, 0] <= body["x_rib_caps"] + 1.0].max(), st.t_rc)
+            lap = seg[:, 0] >= st.x_te + 0.2  # Past the strip's front corners, which its slope moves
+            over = inner[lap]
+            gap = _distance_to_polyline(over, strip[[2, 3]] if upper else strip[[0, 1]])
+            room = st.t_rc - t[lap]  # A cap thinner than the room over the strip leaves glue there
+            assert np.all((gap < 0.03) | (room < 1e-9)), (r["y"], upper, gap.max())
+            assert _overlap(np.vstack([seg, inner[::-1]]), strip) < 0.01
+    ribs = {q.name: q for q in b.parts(p) if q.group == "rib_cap"}
+    assert all(q.heights is not None and np.isclose(q.heights.max(), q.section[1]) for q in ribs.values())
+
+
+@pytest.mark.parametrize("name", ["A_strip", "A_rod", "H_strip", "B_xps", "stock", "changed"])
+def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
+    """The dihedral brace: at the root's ultimate moment its plate and its glue to each cap hold, by areas and moments
+    counted here afresh; or, where no flat plate can, its label says so. Its outline lies on both caps."""
+    p = DESIGNS[name]()
+    brace = b._brace(p)
+    (part,) = [q for q in b.parts(p) if q.name == "dihedral_brace"]
+    root = b.station(p, 0.0)
+    lever = (root.h_web + root.stack) * 1e-3
+    force = brace["moment"] / lever
+    # The overlap in plan of the plate's edge and a cap, as polygons
+    y = np.array([brace["y0"], brace["y1"]])
+    x = np.array([b.station(p, v).x_spar for v in y])
+    w, t = root.cap_width / 2, brace["thickness"] / 2
+    cap = b._ccw(np.array([[y[0], x[0] - w], [y[1], x[1] - w], [y[1], x[1] + w], [y[0], x[0] + w]]))
+    plate = b._ccw(b._box(y[0], y[1], brace["x"] - t, brace["x"] + t))
+    area = _overlap(cap, plate)
+    assert area == pytest.approx(brace["bond_area"], rel=0.02)
+    margin = b.BRACE_BOND_STRENGTH * area * 1e-6 / (b.FITTING_FACTOR * force)
+    assert margin == pytest.approx(brace["bond_margin"], rel=0.02)
+    stress = 6 * brace["moment"] / (brace["thickness"] * 1e-3 * (root.h_web * 1e-3) ** 2)
+    if min(margin, b.BRACE_STRENGTH / stress) >= 0.98:
+        assert "TOO WEAK" not in part.label
+    else:
+        assert "TOO WEAK" in part.label
+    assert f"margin {brace['bond_margin']:.2f}" in part.label
+    assert part.mass() < b.hw.wing_joint_mass[p["wing_construction"]]  # With the glue and the tips' to come
+    if name in ("A_strip", "stock"):
+        assert margin > 0.98

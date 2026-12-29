@@ -36,13 +36,16 @@ def describe(part) -> tuple[str, str, str]:
     if isinstance(part, StockPart):
         section = " x ".join(f"{s:.3g}" for s in part.section) if len(part.section) == 2 else f"dia {part.section[0]:.3g}"
         return "stock", f"{part.stock} ({section} mm)", f"L {part.length():.1f}"
-    kind = "printed" if part.printed else "bought" if part.material == "bought" else "made"
-    size = ""
-    if part.shape is not None:
-        shape = part.shape.val() if hasattr(part.shape, "val") else part.shape
-        bb = shape.BoundingBox()
-        size = f"{bb.xlen:.1f} x {bb.ylen:.1f} x {bb.zlen:.1f}"
-    return kind, "", size
+    bought = part.material == "bought" or part.group in ("bought", "boom")
+    kind = "printed" if part.printed else "bought" if bought else "made"
+    shape = None if part.shape is None else part.shape.val() if hasattr(part.shape, "val") else part.shape
+    size = "" if shape is None else " x ".join(f"{v:.1f}" for v in extent(shape))
+    return kind, part.label if bought else "", size
+
+
+def extent(shape) -> np.ndarray:
+    """A shape's size along x, y and z [mm], from its surface (OpenCASCADE's bounding box is loose on splined ones)."""
+    return _bbox([v.toTuple() for v in shape.tessellate(0.02)[0]])
 
 
 def bom_rows(parts) -> list[dict]:

@@ -49,7 +49,7 @@ def _inside(shape, point):
 
 def test_rails_hold_every_tab_without_play_or_forcing(a_strip):
     """Each tab's pocket is the rib sheet plus FIT wide, across the rib's plane (canted at the root), and the tab's
-    length plus FIT_LENGTH long; the walls round it are solid."""
+    length plus FIT_LENGTH long; the walls round it are solid, but the root's is open inboard, where the fence closes it."""
     rails = jig._rails(a_strip)
     zb = jig.board_z(a_strip)
     t = jig.rib_sheet(a_strip)
@@ -64,7 +64,7 @@ def test_rails_hold_every_tab_without_play_or_forcing(a_strip):
                 assert not _inside(rail, (xm, y, z)), (k, i)  # The tab's place is open
                 assert not _inside(rail, (xm, y + t / 2 + jig.FIT / 2 - 0.02, z))
                 assert _inside(rail, (xm, y + t / 2 + jig.FIT / 2 + 0.02, z)), (k, i)  # Walls: no more play than FIT
-                assert _inside(rail, (xm, y - t / 2 - jig.FIT / 2 - 0.02, z))
+                assert _inside(rail, (xm, y - t / 2 - jig.FIT / 2 - 0.02, z)) == (i > 0)
                 assert not _inside(rail, (x1 + jig.FIT_LENGTH / 2 - 0.02, y, z))
                 assert _inside(rail, (x1 + jig.FIT_LENGTH / 2 + 0.02, y, z))
 
@@ -93,21 +93,75 @@ def test_rails_and_rests_clear_the_ribs(a_strip):
         assert solid.BoundingBox().zmin == pytest.approx(zb, abs=1e-6)
 
 
-def test_rests_carry_their_strips_at_the_model_height(a_strip):
-    """The LE rest's top is the LE strip's bottom (the section's leading edge less half the strip); the spar rest's is
-    the skin's inner face at the spar."""
-    rails = jig._rails(a_strip)
-    rests = {r.name: r for r in jig._rests(a_strip, rails)}
-    a = np.sqrt(jig.settings(a_strip).le_strip_area) * 1e3
+def test_rest_carries_the_trailing_edge_strip(a_strip):
+    """The TE rest's top is the strip's lower face, on the section's mean line; there is no rest under the LE strip or the
+    spar cap, which lie on the D-box's bottom sheet in its cradle."""
+    rests = {r.name: r for r in jig._rests(a_strip, jig._rails(a_strip))}
+    assert set(rests) == {"jig_rest_te"}
+    te = hw.cap_stocks[jig.settings(a_strip).te_strip]
     for i, y in enumerate(jig.rib_stations(a_strip)[:3]):
         x, zu, zl = jig.outer_section(a_strip, y)
-        sec = rests["jig_rest_le"].sections[i + 1]
-        assert np.sort(sec[:, 1])[2] == pytest.approx(zl[0] - a / 2, abs=1e-9)
+        z = np.interp(x[-1] - te["width"] * 1e3 / 2, x, (zu + zl) / 2) - te["height"] * 1e3 / 2
+        assert np.sort(rests["jig_rest_te"].sections[i + 1][:, 1])[2] == pytest.approx(z, abs=1e-9)
+
+
+def _packed(p):
+    """The design built of stock, as `test_cad_builtup.stock`: 3 or so bays, its planform's breaks at the ribs."""
+    from feather import geometry as geo
+
+    p = geo.resample_wing(p, [0, 1 / 3, 2 / 3, 1])
+    p.pop("cap_layers", None)
+    return dict(p, cap_ends=[0.5], rib_spacing=p["span"] / 6, riblet_spacing=p["span"] / 42)
+
+
+@pytest.mark.parametrize("make", [lambda p: p, _packed], ids=["a_strip", "three_bays"])
+def test_the_d_box_closes_in_its_cradle(a_strip, make):
+    """The jig holds the D-box while it is closed (the build sequence): a cradle whose top is the outer lower surface, from
+    the leading edge to the caps' aft edge, at every rib, riblet and between them, twist included; on the board; nothing of
+    it, of the rails or of the rest above what they carry, so that the half lifts straight up; no tab through the sheet."""
+    from feather.cad import builtup
+
+    p = make(a_strip)
+    rails = jig._rails(p)
+    cradle = jig._cradle(p, rails)
+    solid = cradle.solid()
+    assert solid.isValid() and solid.BoundingBox().zmin == pytest.approx(jig.board_z(p), abs=1e-6)
+    hs = jig.half_span(p)
+    for y in (3.0, 0.21 * hs, 0.5 * hs, 0.83 * hs, hs - 1.0):
+        st = builtup.station(p, y)
+        lower = st.to_half(st.outer_lower)
+        aft = float(st.to_half(np.array([st.x_cap_aft, 0.0]))[0])
+        for f in (0.03, 0.3, 0.6, 0.95):  # From the leading edge to the caps' aft edge
+            x = lower[0, 0] + f * (aft - lower[0, 0])
+            z = float(np.interp(x, lower[:, 0], lower[:, 1]))
+            assert _inside(solid, (x, y, z - 0.06)) and not _inside(solid, (x, y, z + 0.06)), (y, f)  # 0.06 mm: 0.05 deg
+        front = lower[0, 0] - 5.0  # The shelf, at the leading edge's height
+        assert _inside(solid, (front, y, lower[0, 1] - 0.05)) and not _inside(solid, (front, y, lower[0, 1] + 0.05))
+        # The cradle ends short of the front rail
+        rail = float(np.interp(y, rails[0].y, rails[0].x_extent()[:, 0]))
+        assert aft - 2.0 <= float(np.interp(y, cradle.y, cradle.x_extent()[:, 1])) <= rail - jig.CLEAR + 1e-6
+    for i, y in enumerate(jig.rib_stations(p)):  # Every tab stands aft of the D-box
+        aft = float(jig.geo.spar_x(p, y / hs)) * 1e3 + jig.spar_member_width(p, y) / 2
+        assert jig.rib_tabs(p)[i][0][0] > aft + jig.RAIL_WALL
+
+
+def test_the_half_lifts_off_the_jig(a_strip):
+    """Once the fence is away, the half's ribs clear the rails all the way up: the root's leaning tabs out of their open
+    pockets, which would have held them had they been closed."""
+    from feather.cad import assembly, builtup
+
+    rails = [r.solid() for r in jig._rails(a_strip)]
+    ribs = [q for q in builtup.parts(a_strip) if q.name in ("rib_00_tail", "rib_01_tail")]
+    for q in ribs:
+        shape = assembly.part_shape(q)
+        for dz in (0.0, 1.0, 3.0, 5.5):
+            up = shape.translate(cq.Vector(0, 0, dz))
+            assert sum(up.intersect(r).Volume() for r in rails) < 1e-3, (q.name, dz)
 
 
 def test_every_printed_part_fits_the_bed(a_parts):
     printed = [p for p in a_parts if getattr(p, "printed", False)]
-    assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_incidence_gauge", "jig_dihedral_gauge",
+    assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_cradle", "jig_incidence_gauge", "jig_dihedral_gauge",
                                           "jig_fit_coupon", "jig_web_square", "jig_joining"}
     for p in printed:
         shape = p.shape
@@ -147,7 +201,7 @@ def test_rail_pieces_rejoin_the_whole_rail(a_strip, a_parts):
 
 def test_incidence_gauge_reads_a_quarter_degree(a_strip, a_parts):
     """Each gauge's top edge is its rib's lower edge, over most of the chord, so that 0.25 deg of error opens a gap
-    of at least 0.15 mm at its end."""
+    of at least 0.1 mm at its end."""
     for i, y in enumerate(jig.rib_stations(a_strip)):
         g = next(p for p in a_parts if p.name == f"jig_incidence_gauge_{i:02d}").shape
         _gauge_is_the_ribs_lower_edge(a_strip, i, y, g)
@@ -161,13 +215,13 @@ def _gauge_is_the_ribs_lower_edge(a_strip, i, y, g):
     x_spar = float(jig.geo.spar_x(a_strip, y / jig.half_span(a_strip))) * 1e3
     top = v[(v[:, 2] > jig.board_z(a_strip) + jig.RAIL_HEIGHT_MAX + 1.5)
             & (np.abs(v[:, 0] - x_spar) > jig.spar_member_width(a_strip, y) / 2 + 1.6)]
-    x0, x1 = jig.rib_x_range(a_strip, y)
+    x0, x1 = jig.tail_x_range(a_strip, y)
     top = top[(top[:, 0] > x0) & (top[:, 0] < x1)]  # Not the feet's ends
     expected = jig.lower_edge(a_strip, y, top[:, 0])
     assert np.abs(top[:, 2] - expected).max() < 0.01, i
     length = top[:, 0].max() - top[:, 0].min()
-    assert length > 0.75 * (x1 - x0)
-    assert length * np.tan(np.radians(0.25)) > 0.15
+    assert length > 0.7 * (x1 - x0)
+    assert length * np.tan(np.radians(0.25)) > 0.1
 
 
 def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
@@ -206,16 +260,24 @@ def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):
         y_face = jig.rib_y_at(a_strip, 0, z) - jig.rib_sheet(a_strip) / 2
         x = (bb.xmin + bb.xmax) / 2
         assert _inside(gauge, (x, y_face - 0.02, z)) and not _inside(gauge, (x, y_face + 0.02, z))
-    # The V-blocks' tops are both halves' datum planes, turned by the dihedral into the airplane's frame
-    for v in (p for p in a_parts if p.name.startswith("jig_joining_v")):
-        bb = v.shape.BoundingBox()
-        x = (bb.xmin + bb.xmax) / 2
-        for side in (1, -1):
-            for y_half in (5.0, 40.0, 90.0):
-                y_air = side * (y_half * np.cos(g) - zb * np.sin(g))
-                z_air = y_half * np.sin(g) + zb * np.cos(g)
-                if abs(y_air) < jig.V_ARM - 1:
-                    assert _inside(v.shape, (x, y_air, z_air - 0.02)) and not _inside(v.shape, (x, y_air, z_air + 0.02))
+    # The joining jig stands both halves on their tabs, at the dihedral: each tab of the root ribs in a pocket of the root
+    # block, and those of the tip stand's rib on its top; both on one board
+    ribs = jig.rib_tabs(a_strip)
+    block, stand = (next(p for p in a_parts if p.name == n).shape for n in ("jig_joining_root", "jig_tip_stand"))
+    assert block.BoundingBox().zmin == pytest.approx(stand.BoundingBox().zmin, abs=1e-6)
+    t, k = jig.rib_sheet(a_strip), jig.joining_rib(a_strip)
+    for x0, x1 in ribs[0]:
+        for y_air in (-t / 2, t / 2):  # Both halves' tabs, side by side in the plane of symmetry
+            z = zb / np.cos(g)
+            for x in (x0 + 0.1, x1 - 0.1):
+                assert _inside(block, (x, y_air, z - 0.02)) and not _inside(block, (x, y_air, z + 0.02))
+            assert _inside(block, (x0 - 0.3, y_air, z + 1)) and _inside(block, (x1 + 0.3, y_air, z + 1))  # Its walls
+        assert _inside(block, ((x0 + x1) / 2, t + 0.3, z + 1)) and _inside(block, ((x0 + x1) / 2, -t - 0.3, z + 1))
+    y = float(jig.rib_stations(a_strip)[k])
+    for x in np.ravel(ribs[k]):
+        y_air, z_air = jig.to_airplane(a_strip, y, zb)
+        assert _inside(stand, (x, y_air, z_air - 0.02)) and not _inside(stand, (x, y_air, z_air + 0.02))
+    assert k == len(ribs) - 1  # The tip's, on these spans
 
 
 def test_changed_design_builds(swept):
@@ -233,7 +295,7 @@ def test_tight_ribs_twisted_and_swept_forward(a_strip):
     p = copy.deepcopy(a_strip)
     p.update(wing_sweep=-20.0, rib_spacing=0.012, wing_twists=[0, -0.5, -1, -1.5, -2, -2.5])
     rails = jig._rails(p)
-    assert len(rails[0].slots) == len(jig.rib_stations(p))
+    assert len(rails[0].slots) == len(jig.rib_stations(p)) + 1  # And the root's open end
     tip = len(jig.rib_stations(p)) - 1
     g = jig._incidence_gauge(p, tip, rails)
     assert g.isValid()
