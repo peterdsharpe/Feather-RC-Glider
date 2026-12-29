@@ -123,7 +123,8 @@ def test_air_sections():
         assert open_bottom.local_thickness(x).min() > -2e-4
         assert open_bottom.local_thickness(onp.array([0.8]))[0] < 0.3 * AIRFOIL.local_thickness(onp.array([0.8]))[0]
     assert cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, cs.Settings("A'"), var)[0] == 0
-    assert 0 < cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, cs.Settings("A"), var)[0] < 0.003
+    step = hw.step_drag_coefficient * cs.profile(AIRFOIL, cs.X_SPAR)["depth"]  # The spar's step, beside the rib tails' friction
+    assert 0 < cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, cs.Settings("A"), var)[0] - step < 0.003
 
 
 def test_build_hours():

@@ -675,17 +675,21 @@ def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SP
 
 def rib_drag_coefficient(airfoil, chord, speed, settings: Settings, variables: dict, x_spar=X_SPAR):
     """
-    The drag of the rib tails' exposed faces under an open bottom (A, H), as a section drag coefficient on the
-    chord: both faces of each rib below the film, in laminar skin friction (Blasius, mean C_f = 1.328 /
-    sqrt(Re_L) over the aft length L, at `speed`), 2 C_f (aft area) / (s c). Zero where the bottom is covered
-    or molded (A', B', B), where only the films' sag (`air_section`) shows the ribs.
+    The drag that an open bottom (A, H) adds to the section the air sees (`air_section`), as a section drag
+    coefficient on the chord. Zero where the bottom is covered or molded (A', B', B), where only the films' sag shows
+    the ribs.
+
+    - The rib tails' exposed faces: both faces of each rib below the film, in laminar skin friction (Blasius, mean
+      C_f = 1.328 / sqrt(Re_L) over the aft length L, at `speed`), 2 C_f (aft area) / (s c).
+    - The step behind the spar, h deep: the shear along the separated bubble, which `air_section`'s fairing leaves
+      out, `hardware.step_drag_coefficient` h / c.
     """
     if settings.construction not in ("A", "H"):
         return 0 * chord
     prof = profile(airfoil, x_spar)
     L = (1 - x_spar) * chord
     cf = 1.328 / (speed * L / NU_AIR) ** 0.5
-    return 2 * cf * prof["aft"]["A"] * chord / variables["rib_spacing"]
+    return 2 * cf * prof["aft"]["A"] * chord / variables["rib_spacing"] + hw.step_drag_coefficient * prof["depth"]
 
 
 ##### Peter's hands-on hours

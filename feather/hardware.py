@@ -414,7 +414,8 @@ cap_stocks = {
 # width covers the rib's edge, with room for the glue (an estimate):
 rib_cap_width = 1.0e-3
 # The thinnest rib caps of free-flight practice: carbon tow or unidirectional tape, 0.08-0.13 mm (Joyner;
-# .scratch/research-2026-12-27b/precedents.md); the thinnest pultruded strip sold is 0.3 x 3 mm (materials.md)
+# .scratch/research-2026-12-27b/precedents.md); the thinnest pultruded strip sold 3 mm wide is 0.3 mm
+# (materials.md); 1.0 mm wide, 0.13, 0.4 and 0.5 mm (DPP, R&G, Free Flight Supplies, Wind Catcher RC)
 rib_cap_thickness_min = 0.1e-3
 # The shallowest rib tail [m] that is cut from the rib sheet (1/32 in balsa) and survives the weeding: an ASSUMPTION
 # (judged), 1.0 mm, to measure with a coupon of tapering strips on Peter's Cricut. The knife blade cuts balsa in
@@ -426,6 +427,12 @@ rib_tail_depth_min = 1.0e-3
 # balsa leading-edge strip keeps when sanded and handled without denting, and what 25 g/m^2 glass or carbon tissue
 # drapes over wet. Sharper noses also stall abruptly from the leading edge, which the section model does not see.
 leading_edge_radius_min = 0.5e-3
+
+# The drag of the step under an open-bottomed wing (A, H), on the step's depth: an ESTIMATE from a shear balance along
+# the separated bubble (0.11 of the step's depth, at a lower-surface pressure coefficient of 0.28 ahead of it), between
+# 0.03 (laminar to reattachment) and 0.18 (turbulent joints, Hoerner). No measurement at this step Reynolds number, about
+# 1000, was found: .scratch/round14-2026-12-29/step-drag.md. A glide test, open against faired, would settle it.
+step_drag_coefficient = 0.08
 
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160
