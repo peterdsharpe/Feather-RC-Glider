@@ -210,22 +210,77 @@ def test_pull_lines_reach_the_horns(design):
 
 
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "B1_xps"])
-def test_wing_mount_fits_each_construction(name):
-    """The saddle takes the root's lower surface without cutting into it, touching it, on the A, H and B'
-    stand-ins; with no spar-tube sockets, as their spars are caps and web."""
+def test_wing_mount_carries_the_wing_at_its_structure(name):
+    """The saddle bears on the wing where it has structure, without cutting into it: on both root ribs (A, H) along most
+    of their tails, and on both bottom spar caps (or the sheet or skin under them); with no spar-tube sockets, as their
+    spars are caps and web. It clears the pod's shell and can slide either way."""
+    from feather.cad import builtup
+
     params = load(name)
     assert not pod.has_spar_tube(params)
     mount = pod.wing_mount(params).val()
+    assert mount.isValid() and len(mount.Solids()) == 1
+
+    def shapes(names):
+        return [s for q in builtup.parts(params) if q.name in names for _, s in assembly.placed(params, q)]
+
+    def overlap(what, dz):
+        return sum(mount.translate(cq.Vector(0, 0, dz)).intersect(s).Volume() for s in what)
+
+    if name != "B1_xps":
+        ribs = shapes({"rib_cap_00_bottom"})  # The tails' lower edges (the tails themselves still have their jig tabs)
+        wing = ribs + shapes({"rib_00_nose", "spar_cap_bottom_1", "te_strip"})
+        assert overlap(wing, 0.0) < 1.5  # mm^3: some um over the seat
+        assert overlap(ribs, 0.2) > 6.0  # In contact along the tails, the canted caps by an edge
+    else:  # The molded skin: the wing's outer surface
+        halves = assembly.wing(params).Solids()
+        assert overlap(halves, 0.0) < 20.0 and overlap(halves, 0.2) > 50.0
+    # Under each half's bottom cap, the bulkhead's top is the outer lower surface there
+    s = pod.saddle_layout(params)
+    for side in (1, -1):
+        for y in (4.0, 9.0):
+            x = s["x_spar"] + s["slope"] * y
+            column = cq.Solid.makeBox(0.1, 0.1, 60, cq.Vector(x, side * y, -20)).intersect(mount).BoundingBox()
+            g = onp.radians(params["wing_dihedral"])
+            st = builtup.station(params, (y + column.zmax * onp.sin(g)) / onp.cos(g))
+            lower = float(st.to_half(onp.array([st.xs, st.z_lower(0.0, st.xs)]))[1])
+            assert column.zmax == pytest.approx((lower + y * onp.sin(g)) / onp.cos(g), abs=0.15), (side, y)
+    ahead, aft = pod.slide_range(params)
+    assert ahead > 3.0 and aft > 3.0
     halves = assembly.wing(params).Solids()
-
-    def overlap(dz):
-        return sum(mount.intersect(h.translate(cq.Vector(0, 0, -dz))).Volume() for h in halves)
-
-    # The saddle's polyline airfoil and the wing's splined one differ by microns: 10 mm^3 over its ~450 mm^2 of
-    # contact is 20 um
-    assert overlap(0.0) < 10.0  # mm^3
-    assert overlap(0.2) > 50.0  # In contact over its length
     assert pod.pod_shell(params).val().intersect(halves[0]).Volume() < 0.05  # The shell's taper clears the root
+
+
+def test_the_battery_comes_out(design):
+    """The cell drops straight out of the pod: with the hatch and the straps off, nothing is under it anywhere along its
+    travel; the hatch closes the opening but for its gap; the straps pass under the cell and round their stubs."""
+    params, parts, shapes = design
+    if pod.has_spar_tube(params):
+        pytest.skip("the pods of before 2026-12-27 have a floor under the cell")
+    box = shapes["battery"].BoundingBox()
+    slide = pod.battery_slide
+    way = cq.Solid.makeBox(box.xlen + 2 * slide - 0.02, box.ylen, 60, cq.Vector(box.xmin - slide + 0.01, box.ymin, box.zmax - 60))
+    for name in ("pod_shell", "avionics_mount", "boom"):
+        assert way.intersect(shapes[name]).Volume() < 1e-3, name
+    assert way.intersect(shapes["pod_hatch"]).Volume() > 50.0
+    assert shapes["pod_hatch"].intersect(shapes["pod_shell"]).Volume() < 1e-6
+    straps = [p for p in parts if p.name.startswith("battery_strap")]
+    assert len(straps) == 2
+    for p in straps:
+        assert p.path[:, 2].min() < box.zmin and p.path[:, 1].max() > box.ymax and box.xmin < p.path[0, 0] < box.xmax
+
+
+def test_pegs_bands_and_wires_are_in_the_bill(design):
+    from feather.cad import bom
+
+    params, parts, _ = design
+    if pod.has_spar_tube(params):
+        pytest.skip("the wing of before 2026-12-27 is glued on its tube's sockets")
+    bill = " ".join(r["parts"] + r["stock"] for r in bom.bom_rows(parts))
+    for word in ("wing_peg_front", "wing_band", "battery_strap", "wires and connectors", "contest rubber"):
+        assert word in bill, word
+    (boom,) = [r for r in bom.bom_rows(parts) if r["group"] == "boom"]
+    assert boom["kind"] == "bought"
 
 
 def test_print_placements(design):
@@ -251,7 +306,7 @@ def test_mass_check(design):
     rows = {group: (cad, model) for group, cad, model, _ in assembly.mass_check(params, parts)}
     for group in ("motor", "motor bolts", "propeller", "brick", "battery"):
         assert rows[group][0] == pytest.approx(rows[group][1], rel=1e-9), group
-    for group, tolerance in (("boom", 0.01), ("pod shell", 0.1), ("V-tail sheet (core and skins)", 0.1), ("tail adapter", 0.1)):
+    for group, tolerance in (("boom", 0.01), ("pod shell and hatch", 0.1), ("V-tail sheet (core and skins)", 0.1), ("tail adapter", 0.1)):
         assert rows[group][0] == pytest.approx(rows[group][1], rel=tolerance), group
     assert rows["V-tail tape hinges and springs"][0] < rows["V-tail tape hinges and springs"][1]
     cad, model = (sum(v[i] for v in rows.values()) for i in (0, 1))

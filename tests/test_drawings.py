@@ -332,7 +332,7 @@ def test_judged_constants():
                 "constructions.Settings.riblet_depth", "drawings.STATION_TOL"):
         assert key in a, key
     assert not any(k.startswith(("cad.cores", "cad.hotwire")) for k in a) and "drawings.FOAM_MARGIN" not in a
-    assert {"cad.hotwire.kerf", "cad.cores.cloth_trim", "cad.builtup.TAB_GAP"} <= h and "cad.builtup.TAB_X_NOSE" not in h
+    assert {"cad.hotwire.kerf", "cad.cores.cloth_trim", "cad.builtup.TAB_GAP"} <= h and "cad.jig.CRADLE_INFILL" not in h
     assert "cad.builtup.TAB_WIDTH" not in b and "constructions.Settings.rib_tab_height" not in b
     assert all("judged" in note.lower() for _, _, _, note in dr.judged_constants("A"))
 

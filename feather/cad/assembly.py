@@ -34,6 +34,8 @@ COLORS = {
     "propeller": (0.15, 0.15, 0.15),
     "boom": (0.2, 0.2, 0.2),
     "linkage": (0.9, 0.9, 0.2),
+    "fastening": (0.75, 0.55, 0.3),
+    "wiring": (0.8, 0.1, 0.1),
     "hinge": (0.6, 0.8, 0.9),
     "vtail_panel": (0.95, 0.85, 0.6),
     "vtail_skin": (0.8, 0.9, 0.8),
@@ -44,9 +46,7 @@ COLORS = {
     "film": (0.8, 0.85, 1.0),
     "core": (0.6, 0.75, 0.95),
 }
-# The model's wires and connectors, inside `hardware.pod_mass` with the mounts (its comment: 5.0 g less the 2023
-# design's 4.15 g of prints); not drawn
-pod_wires_mass = 0.85e-3
+pod_wires_mass = pod.pod_wires_mass
 
 
 def color(group: str) -> cq.Color:
@@ -128,6 +128,7 @@ def stock_shape(part: StockPart) -> cq.Shape:
         up = up / onp.linalg.norm(up)
         side = onp.cross(up, d)
         width, height = part.section
+        height = height if part.heights is None else float(part.heights[k] + part.heights[k + 1]) / 2
         plane = cq.Plane(origin=tuple(a), xDir=tuple(side), normal=tuple(d))
         pieces.append(cq.Workplane(plane).rect(width, height).extrude(length).val())
     return pieces[0] if len(pieces) == 1 else cq.Compound.makeCompound(pieces)
@@ -252,17 +253,22 @@ def mass_check(params: dict, parts: list = None) -> list:
     xsecs = geo.pod_xsecs(params)
     shell = next((p for p in parts if p.name == "pod_shell"), None)
     shell_note = "no shell"
+    hatch = next((p.shape.val() for p in parts if p.name == "pod_hatch"), None)
     if shell is not None:
         x_end = float(xsecs[-2].xyz_c[0]) * MM
         ahead = shell.shape.val().intersect(cq.Solid.makeBox(1e3, 1e3, 1e3, cq.Vector(x_end - 1e3, -500, -500)))
         model_ahead = hw.lw_pla_density * hw.pod_shell_thickness * asb.Fuselage(xsecs=xsecs[:-1]).area_wetted()
-        shell_note = (f"ahead of its taper {ahead.Volume() * 1e-9 * shell.density * 1e3:.3f} g against the model's "
+        ahead = ahead.Volume() + (0.0 if hatch is None else hatch.Volume())
+        shell_note = (f"ahead of its taper {ahead * 1e-9 * shell.density * 1e3:.3f} g against the model's "
                       f"{model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' holes")
     rows = [
         ("motor, avionics and wing mounts", total(mounts), model["pod"] - pod_wires_mass,
          "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
          "it does not scale with the root chord (the saddle) or the boom (sleeves, collars)"),
-        ("pod shell", total(["pod_shell"]), model["pod_shell"], shell_note),
+        ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
+        ("pegs, wing band, battery straps", total([p.name for p in parts if p.group == "fastening"]), 0.0,
+         "the model has them in its glue: hardware.airframe_extras_mass"),
+        ("pod shell and hatch", total(["pod_shell", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),

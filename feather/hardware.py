@@ -156,13 +156,14 @@ propeller_data = dict(
 
 ##### Small parts, estimated in 2023
 
-linkages_mass = 1.0e-3  # Spectra-line pull-pull linkages, guides and horns
+linkages_mass = 1.0e-3  # Spectra pull lines (each against a return spring), guides and horns
 # The printed motor, avionics and wing mounts: 4.15 g as solid prints of feather/cad (LW-PLA, and PLA for
 # the motor mount) for the 2023 design, plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.0e-3
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3
+motor_plate_thickness = 1.2e-3  # Of the motor mount's plate, behind which the boom starts; 0.8 mm in 2023 (judged)
 # The pod's shell: a printed LW-PLA fairing over the brick, the boom and the cell, one extrusion line thick, the
 # thinnest wall a 0.4 mm nozzle lays; light printed airframes use walls of 0.4-0.6 mm in LW-PLA (Planeprint Dash,
 # .scratch/research-2026-12-27b/precedents.md). Its area is the pod's wetted area (geometry.pod_size).

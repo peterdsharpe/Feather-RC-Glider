@@ -77,6 +77,7 @@ class StockPart:
     density: float  # [kg/m^3]
     path: np.ndarray  # (N, 3) polyline in `frame` [mm]: where the section's center runs
     up: np.ndarray | None = None  # (N, 3) unit vectors of the section's height direction along the path
+    heights: np.ndarray | None = None  # (N,) the section's height along the path, of a strip sanded to a taper [mm]
     quantity: int = 1
     mirrored_twin: bool = True
     frame: str = "wing_half"
@@ -91,8 +92,12 @@ class StockPart:
         return float(np.pi * self.section[0] ** 2 / 4) if len(self.section) == 1 else float(self.section[0] * self.section[1])
 
     def mass(self) -> float:
-        """[kg] of one copy."""
-        return self.length() * self.section_area() * 1e-9 * self.density
+        """[kg] of one copy, as sanded."""
+        volume = self.length() * self.section_area()
+        if self.heights is not None:
+            steps = np.linalg.norm(np.diff(np.asarray(self.path, dtype=float), axis=0), axis=1)
+            volume = self.section[0] * float(np.sum(steps * (self.heights[:-1] + self.heights[1:]) / 2))
+        return volume * 1e-9 * self.density
 
 
 @dataclass
