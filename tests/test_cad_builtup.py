@@ -48,16 +48,21 @@ def tip(name="A_strip"):
     return p
 
 
-def stock():
+def thin():
+    """Attempt 12's A1_strip_h2, 190 mm of chord 3.5% thick at mid-span, with 4 rib bays of 6 riblets."""
+    return stock("A1_strip_h2")
+
+
+def stock(name="A_strip_h5_b"):
     """Attempt 12's A_strip_h5_b, 3% thick at its root, built of stock: 4 rib bays of 6 riblets, caps 0.4 mm on the
     ribs, a second cap layer to half the half-span."""
-    p = json.loads((Path(__file__).parent / "data/round12_attempt12.json").read_text())["A_strip_h5_b"]["params"]
+    p = json.loads((Path(__file__).parent / "data/round12_attempt12.json").read_text())[name]["params"]
     spacing = p["span"] / 2 / 4
     p.pop("cap_layers", None)
     return dict(p, cap_ends=[0.5], rib_spacing=spacing, riblet_spacing=spacing / 7, rib_cap_thickness=0.4e-3, boom_scale=1.0)
 
 
-DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed, "tip": tip, "stock": stock}
+DESIGNS = {name: (lambda name=name: load(name)) for name in NAMES} | {"changed": changed, "tip": tip, "stock": stock, "thin": thin}
 
 
 @pytest.fixture(scope="module", params=list(DESIGNS))
@@ -284,16 +289,17 @@ def test_mass_check(design):
     if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
         cad, model = rows["dbox"]
         assert 0 < cad / model - 1 < 0.05, (name, cad, model)
-    # Discrete against continuous: within a fifth, the ribs counted as the CAD has them, the root and the tip both
+    # Discrete against continuous, the ribs counted as the CAD has them, the root and the tip both: within a quarter (the
+    # model's ribs are solid out to the surface, where the sheet and the caps lie over a thin one's)
     half = p["span"] / 2
     for g in ("rib", "riblet", "rib_cap"):
         if g in rows:
             cad, model = rows[g]
             ribs = len(b.rib_stations(p)) / (half / p["rib_spacing"]) if g != "riblet" else 1
-            assert abs(cad / (model * ribs) - 1) < 0.2, (name, g, cad, model)
+            assert abs(cad / (model * ribs) - 1) < 0.25, (name, g, cad, model)
 
 
-@pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip", "stock"])
+@pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip", "stock", "thin"])
 def test_riblets_under_both_sheets(name):
     """At each riblet station one riblet on the D-box's top sheet and one on its bottom sheet: each `riblet_depth`
     deep (or to the middle of a nose shallower than two), its outer edge on the inside of its sheet, clear of the
@@ -316,8 +322,7 @@ def test_riblets_under_both_sheets(name):
             on = off < 1e-6
             assert on.sum() > 20 and np.isclose(on.mean(), 0.5, atol=0.05), q.name  # One edge of the two
             assert _inside(pts, st.contour, 1e-3).all()
-            middle = 0.5 * (st.z_upper(st.t_skin, pts[:, 0]) + st.z_lower(st.t_skin, pts[:, 0]))
-            assert np.all((off < depth + 0.02) | (np.abs(pts[:, 1] - middle) < 0.02)), q.name
+            assert off.max() < depth + 0.02, q.name
         assert _overlap(*(q.outline for q in pair)) < 1e-6
 
 

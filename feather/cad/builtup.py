@@ -283,7 +283,7 @@ def _truncate(upper, lower, depth_min=0.0):
         end = min(upper[-1, 0], lower[-1, 0])
     else:
         j = bad[0]
-        end = x[j] if j == 0 else x[j - 1] + (x[j] - x[j - 1]) * gap[j - 1] / (gap[j - 1] - gap[j])
+        end = x[j] if j == 0 or gap[j - 1] <= 0 else x[j - 1] + (x[j] - x[j - 1]) * gap[j - 1] / (gap[j - 1] - gap[j])
 
     def cut(b):
         k = b[:, 0] < end - 1e-9
@@ -1013,10 +1013,12 @@ def _build(params):
                     seat = _between(st.inset(st.t_skin)[i], x_seat, st.x_cap_front)  # Its edge against the sheet
                     x = seat[:, 0]
                     mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))  # Which neither side's crosses
-                    b = st.inset(st.t_skin + depth)[i]
-                    s_in = -1 if side == "top" else 1  # Of z', into the section
-                    inner = np.where((x >= b[0, 0]) & (x <= b[-1, 0]), np.interp(x, b[:, 0], b[:, 1]), s_in * np.inf)
-                    free = np.stack([x, s_in * np.minimum(s_in * inner, s_in * mid)], axis=1)
+                    # Its free edge `depth` deeper, from this surface alone (the section's inset ends where the two cross)
+                    whole = _offset(st.contour, st.t_skin + depth)
+                    deep = whole[N_SURFACE - 1 :: -1] if side == "top" else whole[N_SURFACE - 1 :]
+                    deep = deep[np.r_[True, deep[1:, 0] > np.maximum.accumulate(deep[:, 0])[:-1]]]  # Not the nose's loop
+                    limit = np.maximum if side == "top" else np.minimum
+                    free = np.stack([x, limit(np.interp(x, deep[:, 0], deep[:, 1]), mid)], axis=1)
                     outline = st.to_half(_ccw(np.vstack([free, seat[::-1]])))
                     parts.append(FlatPart(
                         name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
@@ -1371,8 +1373,8 @@ def mass_reasons(params) -> dict:
         rib=f"{n_ribs} ribs a half (the root and the tip included) against the model's half-span / spacing = "
             f"{hs / s_model:.1f}; and as built (tabs cut off), less "
             + ("the leading-edge strip's seat, " if sv.construction in ("A", "A'") else "")
-            + "the web and brace, the caps' notches and the trailing-edge strip's zone, which the model's solid "
-              "section counts",
+            + "the web and brace, the caps' notches, the sheet and rib caps over its edges and the trailing-edge "
+              "strip's zone, which the model's solid section counts",
         riblet=f"round(s / a) - 1 = {riblets_per_bay(params)} stations a bay against the model's smooth count, one "
                "under each sheet, each from the leading-edge strip to the caps' front edge where the model's run the "
                "whole nose arc, top and bottom",
