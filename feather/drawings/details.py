@@ -182,7 +182,8 @@ def sheet_root_joint(params, perf, ctx):
     page.dimension(P(reach + 1, xs[-1] - w / 2), P(reach + 1, xs[-1] + w / 2), 0.15, f"cap {w:.1f}")
     page.dimension(P(-b["arm"] - 1, x_b + t_b / 2), P(-b["arm"] - 1, x_b - t_b / 2), 0.3, f"{t_b:g}")
     page.line([P(-reach, x_0), P(3, x_0)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
-    page.dimension(P(-b["arm"] - 4, x_b), P(-b["arm"] - 4, x_0), 0.3, f"{x_b - x_0:.2f}")
+    if abs(x_b - x_0) > 0.05:  # On a swept spar
+        page.dimension(P(-b["arm"] - 4, x_b), P(-b["arm"] - 4, x_0), 0.3, f"{x_b - x_0:.2f}")
     # Elevation: the brace in the airplane's frame, and the caps' inner faces
     z_top = uv[:, 1].max() + (reach - b["arm"]) * np.sin(g) + 1
     o2 = np.array([o[0], P(0, x_0 + behind)[1] - 0.75 - s * z_top])
