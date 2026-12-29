@@ -326,7 +326,8 @@ def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_f
     """
     q, aero = section_aero(design, velocity, alpha, load_factor, model_size, weight)
     weight = design.mass_props_TOGW.mass * hw.g if weight is None else weight
-    twist = structure.twist(wing_structure, q, aero["CM"], load_factor * weight, load_factor)
+    twist = structure.twist(wing_structure, q, aero["CM"], load_factor * weight, load_factor,
+                            structure.helmbold(design.wing.aspect_ratio()))
     if not is_2026_construction(design.params):
         return (twist, None, None) if parts else (twist, None)
     sec = wing_structure["section"]
@@ -980,11 +981,8 @@ def _problem(
     tail_divergence_margin = structure.tail_panel_divergence_margin(p, p["vtail_sheet_thickness"], aeroelastic_q)
     vtail_sheet_loads = np.concatenate(list(structure.vtail_sheet_loads(p, 0.5 * structure.RHO * dive_speed**2).values()))
 
-    def helmbold(aspect_ratio):  # Lift slope of a wing [1/rad]
-        return 2 * np.pi * aspect_ratio / (2 + (aspect_ratio**2 + 4) ** 0.5)
-
-    tail_lift_slope = helmbold(geo.vtail_aspect_ratio(p))
-    wing_lift_slope = helmbold(wing_aspect_ratio)
+    tail_lift_slope = structure.helmbold(geo.vtail_aspect_ratio(p))
+    wing_lift_slope = structure.helmbold(wing_aspect_ratio)
     # The tail's part of the static margin, and the part of it that the flexible boom keeps at V_D
     tail_part = (
         horizontal_tail_volume
@@ -1090,7 +1088,7 @@ def _problem(
             dive_alphas.append(alpha_dive)
             _, dive_aero = section_aero(design, dive_speed, alpha_dive, n, settings.model_size)
             opti.subject_to(dive_aero["CL"] == CL_dive)
-            torques.append(structure.torque(wing_structure, q_dive, dive_aero["CM"], n * weight, n))
+            torques.append(structure.torque(wing_structure, q_dive, dive_aero["CM"], n * weight, n, wing_lift_slope))
         torque_dive = np.softmax(*[(t**2 + 1e-4**2) ** 0.5 for t in torques], softness=1e-3)
         construction_constraints = constructions.constraints(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,

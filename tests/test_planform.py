@@ -195,7 +195,7 @@ def test_casadi_and_floats_agree():
         lambda p: geo.make_wing(p).aerodynamic_center()[0],
         lambda p: structure.wing(p)["depth"],
         lambda p: structure.wing(p)["EI"],
-        lambda p: structure.twist(structure.wing(p), 10.0, -0.1, 0.8, 1.0),
+        lambda p: structure.twist(structure.wing(p), 10.0, -0.1, 0.8, 1.0, 5.0),
     ):
         expression = function(symbolic)
         assert np.is_symbolic(expression)
