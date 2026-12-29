@@ -50,6 +50,7 @@ def test_speed_polar_in_smooth_air_and_its_stability(params):
     expected = json.loads(Path(pf.DESIGN_2023).with_suffix(".performance.json").read_text())
     assert result["static_margin"][0] == pytest.approx(expected["static_margin"], abs=0.03)
     assert result["short_period_damping"][0] > 0.3
+    assert result["phugoid_eigenvalue"][0] * result["phugoid_damping"][0] < 0  # A mode that grows has a negative damping ratio
     missing = st.over_speed(params, dict(speed=[2.0], alpha=[np.nan], elevator=[np.nan]))
     assert np.isnan(missing["static_margin"][0])
 

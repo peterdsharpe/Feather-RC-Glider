@@ -86,6 +86,33 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
     )
 
 
+def full_elevator(dsn: d.Design, speeds=None) -> dict:
+    """
+    The load factor that full up elevator (`hw.ruddervator_travel`) can pull, by airspeed, and the maneuvering speed: the
+    fastest [m/s] at which it stays within the spar's limit, `N_LIMIT_MIN`. Below that speed the wing stalls first.
+
+    Quasi-steady, without the pitch rate's relief: the airplane pitches up as long as its moment about the CG is nose-up, so
+    the load is the most lift on the way to the angle of attack where it balances, or to the stall if it balances nowhere
+    before it. AeroBuildup on the undeformed wing. `speeds` [m/s]: where to compute it (default 2 to 12). Returns 'speed' and 'load_factor' (arrays), and 'maneuvering_speed' (NaN if none of the speeds is past it).
+    """
+    speeds = np.arange(2.0, 12.01, 0.5) if speeds is None else np.array(speeds, dtype=float)
+    mass_props = dsn.mass_props_TOGW
+    airplane = dsn.airplane.with_control_deflections(deflections_deg={"Elevator": -hw.ruddervator_travel})
+    airplane.xyz_ref = list(mass_props.xyz_cg)
+    alpha = np.arange(-6.0, 21.0, 0.5)
+    load_factor = []
+    for speed in speeds:
+        aero = asb.AeroBuildup(airplane, asb.OperatingPoint(velocity=speed, alpha_deg=alpha)).run()
+        balanced = np.flatnonzero(np.array(aero["Cm"]) <= 0)
+        end = balanced[0] + 1 if len(balanced) else len(alpha)
+        load_factor.append(float(np.max(np.array(aero["L"])[:end])) / (float(mass_props.mass) * hw.g))
+    load_factor = np.array(load_factor)
+    over = np.flatnonzero(load_factor > N_LIMIT_MIN)
+    k = over[0] if len(over) else 0  # Between k - 1 and k, by the square of the speed
+    limit = np.nan if k == 0 else float(np.interp(N_LIMIT_MIN, load_factor[k - 1 : k + 1], speeds[k - 1 : k + 1] ** 2)) ** 0.5
+    return dict(speed=speeds, load_factor=load_factor, maneuvering_speed=limit)
+
+
 ##### Wing bending
 
 
@@ -318,6 +345,18 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
         tip_twist_inviscid=float(np.asarray(aero["twist_deg"])[-1]),
         GJ_root=float(ws["GJ"][0]),
     )
+
+
+def dive_twist(dsn: d.Design, perf: dict) -> dict:
+    """
+    The wing's elastic twist [deg, nose-up] at its stations at the dive speed, in a dive at no lift ('no_lift') and at 1 g
+    ('one_g'), each at the angle of attack the optimization found for it (perf['dive_alphas']).
+    As `design.elastic_twist` in every glide: its lift grows with the twist without end (`structure.torque`), where the outer
+    wing's sections would stall at such angles, so it overstates the twist at the tip.
+    """
+    ws = d.wing_structure_of(dsn.params)
+    return {name: d.elastic_twist(dsn, ws, perf["dive_speed"], alpha, n)
+            for name, n, alpha in zip(("no_lift", "one_g"), (0.0, 1.0), np.ravel(perf["dive_alphas"]))}
 
 
 ##### Report

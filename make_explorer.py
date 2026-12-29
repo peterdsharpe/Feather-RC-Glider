@@ -493,6 +493,8 @@ def analyze_one(name_or_path: str, data_dir: Path = DATA) -> str:
             n_ultimate=n_ultimate,
             boom=structures.tail_boom(dsn, perf),
             aeroelastic=structures.wing_aeroelasticity(dsn, conditions["min_sink"]),
+            full_elevator=structures.full_elevator(dsn),
+            dive_twist=structures.dive_twist(dsn, perf) if "dive_alphas" in perf else None,
             required_speed=structure.AEROELASTIC_MARGIN * perf["dive_speed"],
         )
 

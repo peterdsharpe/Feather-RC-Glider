@@ -80,7 +80,7 @@
   const KIND_TEXT = { A: 'built up, bottom open', "A'": 'built up, bottom covered', H: 'foam nose, built-up aft', "B'": 'molded, carbon tissue', B: 'molded, glass' };
   const kindOf = d => get(d, 'params', 'wing_construction');
   const isNew = d => KINDS.includes(kindOf(d));
-  const partName = n => String(n).replace(/_/g, ' ').replace(/\bdtube\b/g, 'D-tube').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^./, c => c.toUpperCase());
+  const partName = n => String(n).replace(/_/g, ' ').replace(/\bdtube\b/g, 'D-tube').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^brick$/, 'receiver, ESC, and servos').replace(/^./, c => c.toUpperCase());
   const narrow = () => document.documentElement.clientWidth < 640;
 
   function theme() {
@@ -1034,9 +1034,10 @@
       };
     };
     const merge = (p, ...dims) => { for (const m of dims) { p.traces.push(...m.traces); p.ann.push(...m.ann); p.shapes.push(...m.shapes); } return p; };
-    const half = g.wing_span / 2;
     const wing = g.wing, tail = g.vtail;
     const root = wing[0], tip = wing[wing.length - 1];
+    const half = g.wing_span / 2; // Along the wing
+    const reach = tip.le[1]; // Across, from the plane of symmetry to the tip
     const xs = [...wing.flatMap(s => [s.le[0], s.te[0]]), ...tail.flatMap(s => [s.le[0], s.te[0]]), ...body.map(b => b.xyz[0])];
     const xmin = Math.min(...xs), xmax = Math.max(...xs);
 
@@ -1051,7 +1052,7 @@
     };
 
     // Top view: span across, nose up
-    block(el, `<h2>Three views</h2><p class="meta">Wing span ${f(g.wing_span, 3)} m, area ${f(g.wing_area, 4)} m², aspect ratio ${f(g.wing_aspect_ratio, 2)}, mean aerodynamic chord ${f(1e3 * g.wing_mac, 1)} mm; V-tail area ${f(1e4 * g.vtail_area, 1)} cm² (both panels). Equal scales; dimensions in mm. The outlines join the sections' leading and trailing edges; the pod and boom are drawn from their sections.</p>`, div => {
+    block(el, `<h2>Three views</h2><p class="meta">Wing span ${f(g.wing_span, 3)} m along the wing and ${f(2 * reach, 3)} m from tip to tip, area ${f(g.wing_area, 4)} m², aspect ratio ${f(g.wing_aspect_ratio, 2)}, mean aerodynamic chord ${f(1e3 * g.wing_mac, 1)} mm; V-tail area ${f(1e4 * g.vtail_area, 1)} cm² (both panels). Equal scales; dimensions in mm. The outlines join the sections' leading and trailing edges; the pod and boom are drawn from their sections.</p>`, div => {
       const top = { traces: [], ann: [], shapes: [] };
       for (const m of [false, true]) {
         top.traces.push(poly(outline(wing, 1, 0, m)), poly(outline(tail, 1, 0, m)));
@@ -1062,14 +1063,14 @@
       }
       const yTop = xmin - 0.06;
       merge(top,
-        dim(-half, yTop, half, yTop, `span ${f(1e3 * g.wing_span, 0)}`, { yanchor: 'bottom', yshift: 2, symbols: ['line-ew', 'line-ew'] }),
+        dim(-reach, yTop, reach, yTop, `${f(2e3 * reach, 0)} from tip to tip`, { yanchor: 'bottom', yshift: 2, symbols: ['line-ew', 'line-ew'] }),
         dim(root.le[1] + 0.02, root.le[0], root.le[1] + 0.02, root.te[0], `root chord ${f(1e3 * root.chord, 0)}`, { xanchor: 'left', xshift: 4, symbols: ['line-ew', 'line-ew'] }),
       );
       const tTip = tail[tail.length - 1];
       top.ann.push(label(tTip.le[1], (tTip.le[0] + tTip.te[0]) / 2, `V-tail, ${f(1e3 * 2 * tTip.le[1], 0)} across`, t.ink2, { xshift: 10 }));
-      top.ann.push(label(-half, (tip.le[0] + tip.te[0]) / 2, `tip chord ${f(1e3 * tip.chord, 0)}`, t.ink2, { xanchor: 'left', xshift: 6 }));
+      top.ann.push(label(-reach, (tip.le[0] + tip.te[0]) / 2, `tip chord ${f(1e3 * tip.chord, 0)}`, t.ink2, { xanchor: 'left', xshift: 6 }));
       const pad = 0.05 * g.wing_span;
-      view(plotDiv(div), top, [-half - pad, half + pad], [xmax + 0.03, yTop - 0.06], 'Spanwise y [m]', 'Top view: chordwise x [m], nose up');
+      view(plotDiv(div), top, [-reach - pad, reach + pad], [xmax + 0.03, yTop - 0.06], 'Spanwise y [m]', 'Top view: chordwise x [m], nose up');
     });
 
     // Front view
@@ -1087,13 +1088,14 @@
         fr.traces.push(line(th.map(a => (b.width / 2) * Math.cos(a)), th.map(a => b.xyz[2] + (b.height / 2) * Math.sin(a)), t.ctx, { fill: 'toself', fillcolor: rgba(t.ctx, 0.35), line: { color: t.ctx, width: 1 }, hoverinfo: 'skip' }));
       }
       const P = d.params || {};
-      fr.ann.push(label(half * 0.55, tip.le[2] * 0.55 + root.le[2] * 0.45, `dihedral ${f(P.wing_dihedral, 1)}°`, t.ink2, { yanchor: 'top', yshift: -8 }));
+      fr.ann.push(label(reach * 0.55, tip.le[2] * 0.55 + root.le[2] * 0.45, `dihedral ${f(P.wing_dihedral, 1)}°`, t.ink2, { yanchor: 'top', yshift: -8 }));
       const tTip = tail[tail.length - 1];
       fr.ann.push(label(tTip.le[1], tTip.le[2], `V-tail ${f(P.vtail_dihedral, 1)}°`, t.ink2, { xshift: 8 }));
-      merge(fr, dim(half + 0.03, root.le[2], half + 0.03, tip.le[2], `${f(1e3 * (tip.le[2] - root.le[2]), 0)}`, { xanchor: 'left', xshift: 4, symbols: ['line-ew', 'line-ew'] }));
+      merge(fr, dim(reach + 0.03, root.le[2], reach + 0.03, tip.le[2], `${f(1e3 * (tip.le[2] - root.le[2]), 0)}`, { xanchor: 'left', xshift: 4, symbols: ['line-ew', 'line-ew'] }));
       const zs = [...wing, ...tail].flatMap(s => [s.le[2], s.te[2]]).concat(body.map(b => b.xyz[2] - b.height / 2));
       const pad = 0.05 * g.wing_span;
-      view(plotDiv(div), fr, [-half - pad, half + pad], [Math.min(...zs) - 0.03, Math.max(...zs) + 0.04], 'Spanwise y [m]', 'Front view: height z [m]');
+      view(plotDiv(div), fr, [-reach - pad, reach + (narrow() ? 2.5 : 1) * pad], [Math.min(...zs) - 0.03, Math.max(...zs) + 0.04], 'Spanwise y [m]', `Front view: height z [m]${narrow() ? '' : '. Solid: leading edges; dotted: trailing edges'}`);
+      if (narrow()) div.insertAdjacentHTML('beforeend', '<p class="meta">Solid: leading edges; dotted: trailing edges.</p>');
     });
 
     // Side view
@@ -1128,14 +1130,16 @@
         grid.appendChild(box);
         const c = plotDiv(box);
         const x = coords.map(q => q[0]), y = coords.map(q => q[1]);
-        const panel = { title, traces: [line(x, y, t.a, { fill: 'toself', fillcolor: rgba(t.a, 0.12), hovertemplate: 'x/c %{x:.3f}, y/c %{y:.4f}<extra></extra>' })], ann: note ? [label(0.5, 1, note, t.ink2, { xref: 'x', yref: 'domain', xanchor: 'center', xshift: 0, yanchor: 'top' })] : [] };
+        const panel = { title, traces: [line(x, y, t.a, { fill: 'toself', fillcolor: rgba(t.a, 0.12), hovertemplate: 'x/c %{x:.3f}, y/c %{y:.4f}<extra></extra>' })], ann: [] };
         const w = c.clientWidth || 500;
         const yr = [Math.min(...y) - 0.03, Math.max(...y) + 0.05];
         const ml = narrow() ? 46 : 58;
         const height = Math.round((w - ml - 16) * (yr[1] - yr[0]) / 1.06 + 76);
         panel.y = { range: yr, scaleanchor: 'x', scaleratio: 1 };
         chart(c, { xtitle: 'x/c [–]', panels: [panel], height, x: { range: [-0.03, 1.03] }, mt: 30, ml });
+        box.insertAdjacentHTML('beforeend', `<p class="meta">${note}</p>`);
       };
+      const tailNote = `${pct(2 * maxOf(g.vtail_airfoil.map(q => q[1])), 0)}% thick: how the aerodynamics take the flat panel`; // Symmetric
       // Where the surfaces cross (negative thickness), if they do
       const crossing = coords => {
         const k0 = coords.reduce((m, q, k) => (q[0] < coords[m][0] ? k : m), 0);
@@ -1147,7 +1151,7 @@
       if (g.wing_tip_airfoil) { // A tip airfoil of its own, blended linearly in eta to the root's
         const fig = g.wing_airfoil_figures, ends = [['root', g.wing_airfoil], ['tip', g.wing_tip_airfoil]];
         for (const [end, coords] of ends) foil(coords, `Wing airfoil, ${end} (eta ${f(fig[end].eta, 0)}): y/c [–]`, `${pct(fig[end].thickness)}% thick, ${pct(fig[end].camber)}% camber`);
-        foil(g.vtail_airfoil, 'V-tail airfoil: y/c [–]', 'a thin flat plate');
+        foil(g.vtail_airfoil, 'V-tail airfoil: y/c [–]', tailNote);
         for (const [end, coords] of ends) {
           const cr = crossing(coords);
           if (cr) div.insertAdjacentHTML('beforeend', `<p class="meta"><span class="b">The wing’s ${end} airfoil’s surfaces cross</span> from x/c ${f(cr[0], 2)} to ${f(cr[1], 2)}: its thickness there is negative.</p>`);
@@ -1157,7 +1161,7 @@
       }
       const cross = crossing(g.wing_airfoil);
       foil(g.wing_airfoil, 'Wing airfoil: y/c [–]', `${pct(p.airfoil_max_thickness)}% thick, ${pct(p.airfoil_max_camber)}% camber`);
-      foil(g.vtail_airfoil, 'V-tail airfoil: y/c [–]', 'a thin flat plate');
+      foil(g.vtail_airfoil, 'V-tail airfoil: y/c [–]', tailNote);
       if (cross) div.insertAdjacentHTML('beforeend', `<p class="meta"><span class="b">The wing airfoil's surfaces cross</span> from x/c ${f(cross[0], 2)} to ${f(cross[1], 2)}: its thickness there is negative.</p>`);
     });
 
@@ -1363,7 +1367,7 @@
       const cr = range([c.midday.climb_rate, c.early_morning.climb_rate], 0.08);
       if (cr) panels[2].y = { range: [cr[0], cr[1] + 0.3 * (cr[1] - cr[0])] };
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 160 : 190 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides, each at its own speed of least sink below the stall, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} The optimizer's own 25° turn is another model: its sideslip held within ${TURN_SIDESLIP_MAX}°, here ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides, each at its own speed of least sink below the stall, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} No limit is set on the sideslip here; the optimizer's own 25° turn flies at the speed that holds it within ${TURN_SIDESLIP_MAX}°, there ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
     });
 
     block(el, '<h2>Airfoil polars</h2>', div => {
@@ -1836,6 +1840,6 @@
   // TABS and the helpers: for a page that adds tabs of its own (explorer/package.js)
   window.Explorer = {
     shown, select, TABS,
-    kit: { F, $, esc, ok, f, sig, pct, get, minOf, maxOf, narrow, theme, rgba, na, block, table, row, card, axis, base, label, vline, hline, range, chart, plotDiv, line, mark, CONFIG, keys, robustness, partName, enlarge, worst, memberName, memberText, membersChart, series, GEOMETRIC, TASKS, speedRatios, constructionText },
+    kit: { F, $, esc, ok, f, sig, pct, get, minOf, maxOf, narrow, theme, rgba, na, block, table, row, card, axis, base, label, vline, hline, range, chart, plotDiv, line, mark, CONFIG, keys, robustness, partName, enlarge, worst, memberName, memberText, membersChart, series, GEOMETRIC, TASKS, speedRatios, constructionText, KIND_NAME, KIND_TEXT },
   };
 })();
