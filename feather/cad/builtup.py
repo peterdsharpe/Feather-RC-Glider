@@ -48,7 +48,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
 Ribs: `rib_stations`. The root rib stands in the plane of symmetry as the dihedral puts it (canted by the
 dihedral in the half's frame, its back face on that plane), so that it meets its twin's; the tip is the last rib
 (judged: the model's planform ends square at the tip chord, and a tip block would add mass and span that it does
-not count). Riblets (A, A'): round(s / riblet_spacing) - 1 in each bay, evenly spaced.
+not count). Riblets (A, A'): round(s / riblet_spacing) - 1 stations in each bay, evenly spaced, with
+one riblet under the D-box's top sheet and one on its bottom sheet at each (the same shear flow runs in both).
 
 Jig tabs (for lane cad-tooling): every rib (nose and tail) is cut with two tabs that stand on the building board,
 the plane z = `board_z(params)` of the half's frame: rectangles `TAB_WIDTH` wide along x, with vertical sides (in
@@ -396,7 +397,7 @@ class Station:
         # The model's section at this chord, with the cap layers present here
         self.n_layers = layers_at(params, y) if n_layers is None else n_layers
         variables = dict(C.variables_of(params), cap_layers=float(self.n_layers))
-        self.model = C.section(airfoil, self.c / MM, self.sv, variables, params["spar_x_over_c"])
+        self.model = C.section(airfoil, np.array([self.c / MM]), self.sv, variables, params["spar_x_over_c"])  # Of one station
         self.cap = hw.cap_stocks[self.sv.cap_stock]
         self.t_skin = float(self.model["t_skin"]) * MM
         self.t_web = self.sv.web_sheet * MM
@@ -582,6 +583,12 @@ def rib_stations(params) -> np.ndarray:
     hs = _half_span(params)
     n = max(2, int(round(hs / (float(params["rib_spacing"]) * MM))) + 1)
     return np.linspace(0.0, hs, n)
+
+
+def riblets_per_bay(params) -> int:
+    """Riblet stations between two ribs: round(s / riblet_spacing) - 1, s the ribs' spacing as built (`rib_stations`):
+    n of a design with n whole riblets a bay, its riblet_spacing rib_spacing / (n + 1)."""
+    return max(0, int(round(np.diff(rib_stations(params))[0] / (float(params["riblet_spacing"]) * MM))) - 1)
 
 
 def _brace(params):
@@ -955,11 +962,10 @@ def _build(params):
                     up=st.normal_to_3d(nrm), label=f"rib {i:02d} {side} cap"))
         extra["ribs"] = ribs
 
-    # Riblets (A, A'), under the top D-box from the leading-edge strip to the spar caps
+    # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps
     if built_up:
         y_r = rib_stations(params)
-        s, a = np.diff(y_r)[0], float(params["riblet_spacing"]) * MM
-        per_bay = max(0, int(round(s / a)) - 1)
+        per_bay = riblets_per_bay(params)
         depth = sv.riblet_depth * MM
         k = 0
         for y0, y1 in zip(y_r[:-1], y_r[1:]):
@@ -967,17 +973,19 @@ def _build(params):
                 y = y0 + (y1 - y0) * j / (per_bay + 1)
                 st = station(params, y)
                 _, x_seat = st.le_square()
-                top = _between(st.inset(st.t_skin)[0], x_seat, st.x_cap_front)
-                x = top[:, 0]
-                mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))
-                bu = st.inset(st.t_skin + depth)[0]
-                inner = np.where((x >= bu[0, 0]) & (x <= bu[-1, 0]), np.interp(x, bu[:, 0], bu[:, 1]), -np.inf)
-                bottom = np.stack([x, np.maximum(inner, mid)], axis=1)
-                outline = st.to_half(_ccw(np.vstack([bottom, top[::-1]])))
-                parts.append(FlatPart(
-                    name=f"riblet_{k:03d}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
-                    outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d}, y = {y:.1f} mm",
-                    placement=_placement([0.0, y + st.t_rib / 2, 0.0], [1, 0, 0], [0, 0, 1])))
+                for i, side in enumerate(("top", "bottom")):
+                    seat = _between(st.inset(st.t_skin)[i], x_seat, st.x_cap_front)  # Its edge against the sheet
+                    x = seat[:, 0]
+                    mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))  # Which neither side's crosses
+                    b = st.inset(st.t_skin + depth)[i]
+                    s_in = -1 if side == "top" else 1  # Of z', into the section
+                    inner = np.where((x >= b[0, 0]) & (x <= b[-1, 0]), np.interp(x, b[:, 0], b[:, 1]), s_in * np.inf)
+                    free = np.stack([x, s_in * np.minimum(s_in * inner, s_in * mid)], axis=1)
+                    outline = st.to_half(_ccw(np.vstack([free, seat[::-1]])))
+                    parts.append(FlatPart(
+                        name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
+                        outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d} {side}, y = {y:.1f} mm",
+                        placement=_placement([0.0, y + st.t_rib / 2, 0.0], [1, 0, 0], [0, 0, 1])))
                 k += 1
 
     # Spar caps: each layer from the plane of symmetry to its end, top and bottom
@@ -1318,27 +1326,22 @@ def mass_reasons(params) -> dict:
     n_ribs = len(rib_stations(params))
     s_model = float(params["rib_spacing"]) * MM
     b = _build(params)
-    caps = [p for p in b["parts"] if p.group == "spar_cap"]
-    longer = float(np.mean([p.length() / np.ptp(p.path[:, 1]) for p in caps]))
     why = dict(
-        spar_cap=f"the model's masses are per unit span; a member swept along the spar line is {longer:.3f} times "
-                 "longer (1/cos of its sweep); the caps end in the canted plane of symmetry; and a layer above the "
+        spar_cap="the caps end in the canted plane of symmetry; and a layer above the "
                  f"first ends sooner where it would leave the web less than {DEPTH_MIN} mm (`cap_layer_ends`)",
         web="as the caps; and the web stops where the stacks leave it less than "
             f"{DEPTH_MIN} mm (`conflicts`)",
         dbox="the model's sheet ends at the spar line, the CAD's at the caps' aft edge (the brief's rule), and is "
              "developed on the mid-surface of the swept, tapered nose",
-        le_strip="its path runs along the leading edge's own sweep (1/cos, as the caps); as bought (its sanded corners "
-                 "not taken off)",
-        te_strip="its path runs along the trailing edge's own sweep (1/cos, as the caps)",
+        le_strip="as bought (its sanded corners not taken off)",
         rib=f"{n_ribs} ribs a half (the root and the tip included) against the model's half-span / spacing = "
             f"{hs / s_model:.1f}; and as built (tabs cut off), less "
             + ("the leading-edge strip's seat, " if sv.construction in ("A", "A'") else "")
             + "the web and brace, the caps' notches and the trailing-edge strip's zone, which the model's solid "
               "section counts",
-        riblet=f"round(s / a) - 1 = {max(0, int(round(np.diff(rib_stations(params))[0] / (float(params['riblet_spacing']) * MM))) - 1)}"
-               " a bay against the model's smooth count, each from the leading-edge strip to the caps' front edge "
-               "where the model's runs the whole nose arc",
+        riblet=f"round(s / a) - 1 = {riblets_per_bay(params)} stations a bay against the model's smooth count, one "
+               "under each sheet, each from the leading-edge strip to the caps' front edge where the model's run the "
+               "whole nose arc, top and bottom",
         rib_cap=f"{n_ribs} ribs a half against {hs / s_model:.1f} (as the ribs), each from the caps' aft edge to the "
                 "trailing-edge strip where the model's runs the whole aft length",
         film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",

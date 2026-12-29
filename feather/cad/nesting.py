@@ -683,9 +683,7 @@ def summary(mats, params=None) -> str:
         lines += [f"  {k * MM:.3f} mm: {v[0]} pieces, {v[1]} sheets, {v[2]} mats" for k, v in packed.items() if k != "total"]
         lines += ["  Its pieces differ from the CAD's: it packs each part's bounding box in shelves (the CAD nests the",
                   "  outlines), counts a rib as one piece (the CAD cuts A and A' ribs into a nose and a tail at the web),",
-                  "  floor(half span / spacing) + 1 ribs a half (the CAD: rib_stations, the tip a rib), ceil(s / a) - 1",
-                  "  riblets a bay (the CAD: round(s / a) - 1), and one web piece per sheet width of span (the CAD: one",
-                  "  per sheet width along the spar line)."]
+                  "  and one web piece per sheet width of span (the CAD: one per sheet width along the spar line)."]
     return "\n".join(lines)
 
 

@@ -186,17 +186,18 @@ def test_notches_are_the_models_stack():
         sv, v = C.settings_of(p), C.variables_of(p)
         for y in b.rib_stations(p)[::4]:
             st = b.station(p, y)
-            sec = C.section(geo.wing_airfoil_at(p, st.eta), st.c / 1e3, sv, dict(v, cap_layers=float(st.n_layers)), p["spar_x_over_c"])
+            sec = C.section(geo.wing_airfoil_at(p, st.eta), np.array([st.c / 1e3]), sv,
+                            dict(v, cap_layers=float(st.n_layers)), p["spar_x_over_c"])
             if not st.bundled or st.n_layers >= 2:  # The model's rods are one high, smoothly, only from 2 up
-                assert np.isclose(st.stack, float(sec["stack"]) * 1e3, atol=1e-4)
-                assert np.isclose(st.cap_width, float(sec["cap_width"]) * 1e3, atol=1e-4)
+                assert np.isclose(st.stack, sec["stack"] * 1e3, atol=1e-4)
+                assert np.isclose(st.cap_width, sec["cap_width"] * 1e3, atol=1e-4)
             notch = st.cap_notch(True, 0.0)
             P, T, N = st.cap_frame(True)
             depth = np.ptp((notch - P) @ N)
             width = np.ptp((notch - P) @ T)
             assert np.isclose(depth, st.stack) and np.isclose(width, st.cap_width)
             # The skin's inside at the spar is the model's, to the slope's second order
-            assert np.isclose(P[1], (float(sec["z_cap_top"]) + float(sec["stack"]) / 2) * 1e3, atol=0.01)
+            assert np.isclose(P[1], (sec["z_cap_top"] + sec["stack"] / 2) * 1e3, atol=0.01)
 
 
 def test_nose_is_the_outer_section_less_the_sheet():
@@ -250,17 +251,11 @@ def test_known_conflicts():
 def test_mass_check(design):
     name, p, parts = design
     rows = {g: (c, m) for g, c, m in b.mass_check(p)}
-    # The model's masses are per unit span: a swept member is longer by 1/cos(its sweep)
-    longer = {}
-    for q in parts:
-        if isinstance(q, StockPart) and q.group in ("spar_cap", "le_strip", "te_strip"):
-            longer.setdefault(q.group, []).append(q.length() / np.ptp(q.path[:, 1]))
-    longer = {g: np.mean(v) for g, v in longer.items()}
-    longer["web"] = longer["spar_cap"]
+    # Both weigh a swept member by its own length (`constructions.wing_structure`)
     for g in ("spar_cap", "web", "le_strip", "te_strip", "film"):
         if g in rows:
             cad, model = rows[g]
-            assert abs(cad / (model * longer.get(g, 1.0)) - 1) < 0.02, (name, g, cad, model)
+            assert abs(cad / model - 1) < 0.02, (name, g, cad, model)
     if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
         cad, model = rows["dbox"]
         assert 0 < cad / model - 1 < 0.05, (name, cad, model)
@@ -268,6 +263,48 @@ def test_mass_check(design):
         if g in rows:
             cad, model = rows[g]
             assert abs(cad / model - 1) < 0.2, (name, g, cad, model)
+
+
+@pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip"])
+def test_riblets_under_both_sheets(name):
+    """At each riblet station one riblet on the D-box's top sheet and one on its bottom sheet: each `riblet_depth`
+    deep (or to the middle of a nose shallower than two), its outer edge on the inside of its sheet, clear of the
+    leading-edge strip and of the caps; the two never cross."""
+    p = DESIGNS[name]()
+    riblets = [q for q in b.parts(p) if q.group == "riblet"]
+    n = b.riblets_per_bay(p) * (len(b.rib_stations(p)) - 1)
+    assert n > 0 and sorted(q.name for q in riblets) == sorted(f"riblet_{k:03d}_{s}" for k in range(n) for s in ("top", "bottom"))
+    by = {q.name: q for q in riblets}
+    for k in range(0, n, 4):
+        pair = [by[f"riblet_{k:03d}_{s}"] for s in ("top", "bottom")]
+        y = pair[0].placement[1, 3] - pair[0].thickness / 2
+        assert np.allclose(pair[0].placement, pair[1].placement)
+        st = b.station(p, y)
+        depth = st.sv.riblet_depth * 1e3
+        for i, q in enumerate(pair):
+            pts = b._unturn(q.outline, st.t, st.x_spar, st.xs)
+            assert pts[:, 0].min() >= st.le_square()[1] - 1e-6 and pts[:, 0].max() <= st.x_cap_front + 1e-6
+            off = _distance_to_polyline(pts, st.inset(st.t_skin)[i])
+            on = off < 1e-6
+            assert on.sum() > 20 and np.isclose(on.mean(), 0.5, atol=0.05), q.name  # One edge of the two
+            assert off.max() < depth + 0.02 and _inside(pts, st.contour, 1e-3).all()
+        assert _overlap(*(q.outline for q in pair)) < 1e-6
+
+
+def test_whole_riblets_and_bays():
+    """A design of whole bays and riblets (`design.Settings.rib_bays`, `riblets_per_bay`) is built with that many, and
+    the model's mats count as many of each."""
+    p = load("A_strip")
+    half = p["span"] / 2
+    for bays in range(1, 25):
+        for n in range(12):
+            q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
+            assert (len(b.rib_stations(q)) - 1, b.riblets_per_bay(q)) == (bays, n)
+    for bays, n in ((3, 6), (4, 6), (7, 4)):
+        q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
+        eta = geo.wing_stations(q)
+        packed = C.cricut_mats_packed(eta, geo.wing_chords(q), half, geo.wing_airfoil_at(q, eta), C.settings_of(q), C.variables_of(q))
+        assert packed[C.settings_of(q).rib_sheet][0] == 2 * (bays + 1) + 2 * 2 * n * bays
 
 
 def test_board_and_tabs():

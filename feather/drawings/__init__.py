@@ -614,7 +614,7 @@ def sheet_plan(params, perf, ctx):
         if joints:
             legend.append(f"{'x' if group == 'web' else '+'} {name}s at y " + ", ".join(f"{j:.1f}" for j in joints))
     if riblets:
-        legend.append(f"- (light brown, ahead of the spar) riblets: {len(riblets)} a half, under the top D-box; "
+        legend.append(f"- (light brown, ahead of the spar) riblets: {len(riblets)} a half, on the D-box's top and bottom sheets; "
                       "each one's y and extent in the riblet table")
     legend = [ln for item in legend for ln in textwrap.wrap(item, int(page.width / CHAR), subsequent_indent="    ")]
     page.text((EDGE, y_dim - 0.45), "\n".join(legend))
@@ -644,7 +644,7 @@ def sheet_plan(params, perf, ctx):
                  f"{r['x1'] - r['x0']:.1f}", f"{r['height']:.2f}"] for r in riblets]
         note = (f"Riblet table [mm]: y of the riblet's mid-plane; x from and to in the half's frame (from the root LE), "
                 f"from the LE strip to the spar caps; {sv.rib_sheet * MM:.3g} balsa, grain along x, "
-                f"{sv.riblet_depth * MM:.3g} deep below the D-box (height: the greatest, at the nose). x{bom.copies(riblets[0]['part'])} each (L and R).")
+                f"{sv.riblet_depth * MM:.3g} deep below the D-box's sheet (height: the greatest, at the nose); at each y one on the top sheet and one on the bottom. x{bom.copies(riblets[0]['part'])} each (L and R).")
         if y_top - page.bottom < 6 * LINE:  # No room left on this sheet
             page = Page("Wing half plan: riblet table", LETTER, "none")
             page.heading("Riblet table")
@@ -752,7 +752,7 @@ def _layer_thickness(params, group, y, parts=()):
     if group == "rib":
         return f"{sv.rib_sheet * MM:.3g} balsa"
     if group == "riblet":
-        return f"{sv.rib_sheet * MM:.3g} balsa (rib sheet), {sv.riblet_depth * MM:.3g} deep below the D-box"
+        return f"{sv.rib_sheet * MM:.3g} balsa (rib sheet), {sv.riblet_depth * MM:.3g} deep below the D-box's sheet"
     if group == "rib_cap":
         return f"carbon {hw.rib_cap_width * MM:.2g} x {params['rib_cap_thickness'] * MM:.2g}"
     if group == "core":
@@ -1008,8 +1008,9 @@ def sheet_vtail(params, perf, ctx):
     page = Page("V-tail panel, full size", size, "1:1")
     s = 1 / IN
     t = tail.panel_thickness(params)
-    page.heading(f"V-tail panel at 1:1 (right; the left is its mirror image): {t:.2f} mm sheet",
-                 "Panel's flat frame: X aft from the root LE (down the sheet), Y along the span from the boom's axis (right).")
+    page.heading(f"V-tail panel at 1:1 (right; the left is its mirror image): {t:.2f} mm thick",
+                 "Panel's flat frame: X aft from the root LE (down the sheet), Y along the span from the boom's axis (right).\n"
+                 f"Sheet: {geo.vtail_sheet_text(params)}.")
     o = np.array([EDGE + 0.4, page.top - 0.9 + s * pts[:, 0].min()])
     P = lambda x, y: np.stack([o[0] + s * np.asarray(y, float), o[1] - s * np.asarray(x, float)], -1)  # noqa: E731
     for name, poly in out.items():
@@ -1024,9 +1025,9 @@ def sheet_vtail(params, perf, ctx):
     y_tab, y_fixed, y_moving = tail.root_stations(params)
     hx, hy = tail.horn_station(params)
     fx, fy, _ = tail.horn_foot
-    page.polygon(P(np.array([hx - fx / 2, hx + fx / 2, hx + fx / 2, hx - fx / 2]),
+    page.polygon(P(np.array([hx, hx + fx, hx + fx, hx]),  # hx is where the foot starts, aft of the hinge
                    np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
-    page.leader(P(hx, hy), P(pts[:, 0].max() + 25, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
+    page.leader(P(hx + fx / 2, hy), P(pts[:, 0].max() + 25, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
                 f"{tail.horn_hole_arm:g} from the hinge, {tail.horn_height:g} high")
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -0.35, f"{ys[-1] - y_tab:.1f}", text_side=1)
@@ -1363,10 +1364,7 @@ def generic_mass_rows(params, parts) -> list:
 MASS_REASONS = dict(
     wing_ribs="the CAD ribs are discrete (whole ribs at their stations, with their notches and seats; counted without "
               "their jig tabs, which are cut off); the model's are continuous in the spacing (section area / s)",
-    wing_riblets="discrete in CAD, round(s / riblet spacing) - 1 a bay; continuous in the model",
-    wing_trailing_edge="the strip runs along the trailing edge, longer than the span where the edge is swept; the "
-                       "model counts its mass per length of span",
-    wing_leading_edge="the strip runs along the swept leading edge; the model counts its mass per length of span",
+    wing_riblets="discrete in CAD, round(s / riblet spacing) - 1 a bay under each D-box sheet; continuous in the model",
 )
 
 
@@ -1505,6 +1503,10 @@ def sheet_notes(params, perf, ctx):
             + (f", D-box {sv.dbox_sheet * MM:.3g} mm" if kind in ("A", "A'") else "") + ")",
             f"Carbon caps {sv.cap_stock}; TE strip {sv.te_strip}" if kind in RIBBED else f"Carbon caps {sv.cap_stock}",
             ]
+    core, skin = params.get("vtail_core") or "balsa", hw.vtail_skins.get(params.get("vtail_skin"))
+    mats.append(f"V-tail {geo.vtail_sheet_text(params)}"
+                + (f": core {hw.vtail_cores[core]['density']:.0f} kg/m^3, each skin {skin['areal_density'] * 1e3:.0f} g/m^2 as cured"
+                   if skin else ""))
     if kind in RIBBED:
         mats.append(f"Mylar film {sv.mylar * 1e6:.1f} um, heat-shrunk; rib caps carbon {hw.rib_cap_width * MM:.2g} x "
                     f"{params['rib_cap_thickness'] * MM:.2g} mm")
@@ -1517,7 +1519,8 @@ def sheet_notes(params, perf, ctx):
     seq = {
         "A": ["Cut ribs, riblets, D-box and web pieces on the Cricut (cut/)", "Pin the board plan; set the jig on it",
               "Stand the ribs on their tabs in the jig; check incidence with the gauges", "Glue the bottom caps, the web pieces, the top caps",
-              "Riblets, LE strip, D-box top and bottom; TE strip; rib caps", "Off the jig: cut the tabs off; join the halves at the dihedral",
+              "LE strip; riblets on the D-box's top and bottom sheets; the top sheet, TE strip and top rib caps on",
+              "Off the jig: cut the tabs off; the bottom sheet and rib caps on; join the halves at the dihedral",
               "Cover the top aft of the spar with Mylar; shrink"],
         "H": ["Hot-wire the nose cores (hotwire/), join the panels", "Glass the nose (one ply), peel ply",
               "Ribs (tails) on their tabs in the jig against the nose's aft face", "Caps and web at the nose's aft face",

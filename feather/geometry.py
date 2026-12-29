@@ -519,21 +519,41 @@ def vtail_sheet_thickness(params: dict):
     return params["vtail_sheet_thickness"] + 2 * skin["thickness"]
 
 
-def vtail_moving_root(params: dict):
+def vtail_sheet_text(params: dict) -> str:
+    """What the panels' sheet is, for the drawings and the cutting template."""
+    core, t = params.get("vtail_core") or "balsa", params["vtail_sheet_thickness"] * 1e3
+    if params.get("vtail_skin"):
+        return f"{t:.3g} mm {core} core, {params['vtail_skin']} skins at +-45 deg"
+    return f"{t:.3g} mm {'contest balsa' if core == 'balsa' else core}, {hw.vtail_cores[core]['density']:.0f} kg/m^3"
+
+
+def vtail_ruddervator_clearance(params: dict):
     """
-    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the tail adapter's socket
-    (`vtail_adapter`), and far enough out that, deflected `hw.ruddervator_travel` into the V, its root trailing
-    edge clears the plane of symmetry, and so the other ruddervator, by `hw.ruddervator_gap` (as
-    feather/cad/tail.py builds it).
+    At each of `vtail_stations`, how far [m] the ruddervator's trailing edge there, deflected `hw.ruddervator_travel`
+    into the V, clears the plane of symmetry, and so the other ruddervator, by more than `hw.ruddervator_gap` (as
+    feather/cad/tail.py builds it). Linear between the stations, as the chords are.
     """
-    y_fixed = vtail_adapter(params)["tab_tip"]
-    aft = (1 - params["vtail_hinge_fraction"]) * vtail_chords(params)[0]
+    aft = (1 - params["vtail_hinge_fraction"]) * vtail_chords(params)
     t, travel = vtail_sheet_thickness(params), hw.ruddervator_travel
     incidence, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
     x = aft * np.cosd(travel) - t / 2 * np.sind(travel)  # From the hinge
     z = aft * np.sind(travel) + t / 2 * np.cosd(travel)
     z = z * np.cosd(incidence) - x * np.sind(incidence)  # Negative incidence lifts the trailing edge into the V
-    return np.softmax(y_fixed, (z * np.sind(dihedral) + hw.ruddervator_gap) / np.cosd(dihedral), softness=1e-4)
+    return vtail_stations(params) * params["vtail_panel_span"] * np.cosd(dihedral) - z * np.sind(dihedral) - hw.ruddervator_gap
+
+
+def vtail_moving_root(params: dict):
+    """
+    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the tail adapter's socket
+    (`vtail_adapter`), and where its trailing edge, deflected into the V, clears the other ruddervator
+    (`vtail_ruddervator_clearance`): with the chord it has there, between the root's and the next station's. Where
+    the chord grows too fast to clear by the next station, at that station (smoothly), past `vtail_moving_root_limit`;
+    `design` requires that it clears at every station outboard too.
+    """
+    at_axis, at_next = [vtail_ruddervator_clearance(params)[k] for k in (0, 1)]  # Below zero (the axis), and above
+    clears = -at_axis / (np.softmax(0.0, at_next, softness=1e-4) - at_axis)  # Of the way to the next station
+    return np.softmax(vtail_adapter(params)["tab_tip"], clears * vtail_stations(params)[1] * params["vtail_panel_span"],
+                      softness=1e-4)
 
 
 def vtail_moving_root_limit(params: dict):
