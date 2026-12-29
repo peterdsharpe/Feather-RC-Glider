@@ -128,12 +128,18 @@ def crossing_leaders(fig):
     ("A_strip", dict(wing_sweep=20.0, rib_spacing=0.12)),  # A changed design: swept, ribs far apart
     ("H_strip", dict(wing_sweep=-20.0, rib_spacing=0.3)),
     ("B1_xps", dict(tip=True)),  # A tip airfoil of its own
+    ("A_strip", dict(stock=True)),
 ])
 def test_package_legible(name, changes, tmp_path, monkeypatch):
     changes = dict(changes)
     tip = changes.pop("tip", False)
+    stock = changes.pop("stock", False)
     params, perf, src = load(name, **changes)
     params = with_tip(params) if tip else params
+    if stock:  # Built of stock: 4 rib bays of 6 riblets, a second cap layer to mid-span, a skinned foam tail; the CG far aft
+        params.update(cap_ends=[0.5], rib_spacing=params["span"] / 8, riblet_spacing=params["span"] / 56, boom_scale=1.0,
+                      vtail_core="rohacell", vtail_skin="glass", vtail_sheet_thickness=1.5e-3)
+        params.pop("cap_layers")
     paths, pages, parts = render(params, perf, tmp_path / name, monkeypatch, png=False)
     assert paths[0].suffix == ".pdf" and paths[0].stat().st_size > 50_000
     n = len(pages)
@@ -149,6 +155,14 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
         titles.append(t)
     flat = [" ".join(t) for t in titles]
     kind = params["wing_construction"]
+    if stock:
+        sheets = {w: next(s for s in flat if w in s) for w in ("V-tail panel at 1:1", "Bill of materials", "Notes: ", "Wing half plan (")}
+        assert all("1.5 mm rohacell core, glass skins at +-45 deg" in sheets[w] for w in ("V-tail panel at 1:1", "Notes: "))
+        bill = " ".join(s for s in flat if "Bill of materials" in s)
+        assert all(w in bill for w in ("rohacell", "1.5 mm sheet", "glass", "0.027 mm sheet"))
+        half = params["span"] / 2e-3
+        assert f"D-box joints at y {half / 2:.1f}" in sheets["Wing half plan ("] and f"cap layers end at y {half / 2:.1f}" in sheets["Wing half plan ("]
+        assert "riblets: 48 a half" in sheets["Wing half plan ("]
     assert any("Foam:" in s for s in flat) == (kind in ("H", "B'", "B"))  # The foam sheet only where there is foam
     assert any("Ribs at 1:1" in s for s in flat) == (kind in ("A", "A'", "H"))
     for word in ("Wing half plan", "Section at the root", "Spar schedule", "Bill of materials", "Mass and CG", "Notes"):
@@ -336,7 +350,7 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         table = " ".join(s for s in flat if "Riblet table" in s)
         for r in riblets:
             assert f"{r['y']:.1f}" in table and f"{r['x1'] - r['x0']:.1f}" in table
-    notes = " ".join(s for s in flat if s.count("Notes") and "judged" in s)
+    notes = " ".join(s for s in flat if "Notes: " in s or "Notes (continued)" in s)
     assert "cad.nesting.GAP = 1.5" in notes and "hotwire" not in notes
     glue = dr._model_masses(params)["glue"] * 1e3
     assert f"glue, the expected growth, {glue:.2f} g" in notes

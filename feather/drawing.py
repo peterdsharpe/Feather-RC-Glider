@@ -466,18 +466,11 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         i = np.searchsorted(le[:, 1], eta * tip_y)  # The first section outboard of eta
         return _mirror(le[i] + x_over_c * (te[i] - le[i]))
 
-    if params.get("vtail_skin"):
-        tail_sheet = (
-            f"{params['vtail_sheet_thickness'] * 1e3:.2g} mm {params.get('vtail_core') or 'balsa'} core, "
-            f"{params['vtail_skin']} skins at +-45 deg"
-        )
-    else:
-        tail_sheet = f"{params['vtail_sheet_thickness'] * 1e3:.2g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3"
     layers_at_root = (len(constructions.cap_ends_built(params)) if "cap_ends" in params else
                       float(np.ravel(params.get("cap_layers", 0))[0]))
     callouts = [
         (top(_mirror(vle[1] + 0.3 * (vte[1] - vle[1]))),
-         f"V-tail: {tail_sheet};\n"
+         f"V-tail: {geo.vtail_sheet_text(params)};\n"
          "tape hinge (dashed), straight"),
         ((te_x + 0.15, Y0 - 0.01),
          f"Boom: tapered carbon tube, {geo.boom_diameters(params, 0.0)[0] * 1e3:.1f} to "
@@ -577,7 +570,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     ### Boom length, below the side view
     x_nose, x_tail = params["x_nose"], params["x_tail"]
     z_boom = geo.boom_z
-    below = side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05
+    below = max(side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05, 0.33)  # Its text clear of the neutral point's
     sheet.dimension(side([x_nose, 0, z_boom]), side([x_tail, 0, z_boom]), -below, f"boom {_fmt(x_tail - x_nose)}",
                     text_side=-1)
 

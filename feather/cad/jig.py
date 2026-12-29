@@ -977,12 +977,13 @@ def synthesized_flat_parts(params) -> list:
         for i in range(len(ys) - 1):
             for k in range(per_bay):
                 y = ys[i] + (k + 1) * (ys[i + 1] - ys[i]) / (per_bay + 1)
-                x, zu, _ = outer_section(params, y)
+                x, zu, zl = outer_section(params, y)
                 xs = float(geo.spar_x(params, y / hs)) * MM
                 keep = x <= xs
-                arc = float(np.sum(np.hypot(np.diff(x[keep]), np.diff(zu[keep]))))
-                flat(f"riblet_{i:02d}_{k + 1}", "riblet", rib_t,
-                     [(0, 0), (arc, 0), (arc, sv.riblet_depth * MM), (0, sv.riblet_depth * MM)], (1.0, 0.0))
+                for side, z in (("top", zu), ("bottom", zl)):  # One under each sheet
+                    arc = float(np.sum(np.hypot(np.diff(x[keep]), np.diff(z[keep]))))
+                    flat(f"riblet_{i:02d}_{k + 1}_{side}", "riblet", rib_t,
+                         [(0, 0), (arc, 0), (arc, sv.riblet_depth * MM), (0, sv.riblet_depth * MM)], (1.0, 0.0))
         piece = hw.cutting_mat[1] * MM - 6 - 2  # [mm] Along the span (judged)
         y0 = 0.0
         k = 0

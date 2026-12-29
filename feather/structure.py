@@ -616,8 +616,8 @@ def plain_vtail(params: dict, dive_speed: float) -> dict:
     least("vtail_tab_depth", np.arange(1e-3, 0.1, 0.1e-3), lambda: vtail_adapter_margins(out, q)["bearing"] <= 1)
     least("vtail_adapter_wall", np.arange(hw.print_wall_min, 5e-3, 0.05e-3), lambda: vtail_adapter_margins(out, q)["cheeks"] <= 1)
     out["x_tail"] += float(geo.make_vtail(params).aerodynamic_center()[0] - geo.make_vtail(out).aerodynamic_center()[0])
-    if geo.vtail_moving_root(out) > geo.vtail_moving_root_limit(out):
-        raise ValueError("The plain V-tail's ruddervator starts past the panel's next station")
+    if geo.vtail_moving_root(out) > geo.vtail_moving_root_limit(out) or np.min(geo.vtail_ruddervator_clearance(out)[2:]) < 0:
+        raise ValueError("The plain V-tail's ruddervators do not clear each other by the panel's next station")
     out["vtail_areal_density"] = vtail_panel(out, out["vtail_sheet_thickness"])["areal_density"]
     return out
 

@@ -921,13 +921,13 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
     parts = {}  # thickness: list of (length along the grain, height across it)
     if kind in _RIBBED:
         s = float(variables["rib_spacing"])
-        y = onp.linspace(0, half_span, int(onp.floor(half_span / s)) + 1)
+        y = onp.linspace(0, half_span, max(2, int(round(half_span / s)) + 1))  # As the CAD's ribs and riblets
         for yi, c in zip(y, onp.interp(y / half_span, eta, chord)):
             length = (1 - x_spar if kind == "H" else 1) * c
             height = at(prof["z_range_aft"] if kind == "H" else prof["z_range"], yi) * c + settings.rib_tab_height
             parts.setdefault(settings.rib_sheet, []).extend([(length, height)] * 2)  # Both halves
         if kind in _BUILT_UP:
-            per_bay = max(int(onp.ceil(s / float(variables["riblet_spacing"]))) - 1, 0)
+            per_bay = max(int(round(float(y[1]) / float(variables["riblet_spacing"]))) - 1, 0)
             for yi, c in zip(y[:-1], onp.interp(y[:-1] / half_span, eta, chord)):
                 rise = at(prof["z_nose_top"], yi) * c + settings.riblet_depth
                 parts[settings.rib_sheet].extend([(1.1 * x_spar * c, rise)] * 2 * 2 * per_bay)  # Top and bottom, both halves

@@ -132,6 +132,7 @@ def test_functions_are_casadi_compatible():
         q[name] = opti.variable(init_guess=onp.array(p[name]))
     values = lambda params: [  # noqa: E731
         geo.vtail_moving_root(params),
+        *[geo.vtail_ruddervator_clearance(params)[k] for k in range(geo.vtail_n_stations)],
         geo.vtail_aspect_ratio(params),
         geo.vtail_adapter(params)["mass"],
         geo.make_vtail(params).area(),
@@ -246,6 +247,46 @@ def test_sections_never_cross():
         assert float(vtail.area()) == pytest.approx(float(geo.make_vtail(p).area()), rel=0.01)
         assert float(vtail.mass_properties(areal_density=0.07).mass) == pytest.approx(0.07 * 2 * float(vtail.area()), rel=0.05)
     assert geo.vtail_moving_root(p) < geo.vtail_moving_root_limit(p) < geo.vtail_moving_root(q)
+
+
+WIDENING = [0.02, 0.09, 0.1, 0.09, 0.06, 0.03]  # Chords [m] that grow from a narrow root, as attempts 11 and 12 liked
+
+
+@pytest.mark.parametrize("chords, dihedral, incidence", [(None, 40.0, 0.0), (WIDENING, 45.0, -5.0), (WIDENING, 35.0, 3.0), ([0.1] * 6, 60.0, -5.0)])
+def test_ruddervators_clear_each_other(chords, dihedral, incidence):
+    """From where it starts to its tip, each ruddervator at full throw into the V, by the chord it has there, stays
+    `hw.ruddervator_gap` off the plane of symmetry; and it starts no farther out than that takes, or the socket's
+    mouth."""
+    p = {**load("design_2026"), "vtail_dihedral": dihedral, "vtail_incidence": incidence}
+    p["vtail_chords"] = p["vtail_chords"] if chords is None else chords
+    start, limit, span = float(geo.vtail_moving_root(p)), float(geo.vtail_moving_root_limit(p)), p["vtail_panel_span"]
+    assert start < limit and onp.all(geo.vtail_ruddervator_clearance(p)[2:] >= 0)
+
+    def clear(s):
+        """The least |y| [m] of the deflected trailing edge at s, over the gap: both faces."""
+        aft = (1 - p["vtail_hinge_fraction"]) * onp.interp(s / span, geo.vtail_stations(p), p["vtail_chords"])
+        turn, half = onp.radians(hw.ruddervator_travel), float(geo.vtail_sheet_thickness(p)) / 2
+        points = [geo.vtail_point(p, s, aft * onp.cos(turn) - z * onp.sin(turn), aft * onp.sin(turn) + z * onp.cos(turn)) for z in (-half, half)]
+        return min(float(q[1]) for q in points) - hw.ruddervator_gap
+
+    assert min(clear(s) for s in onp.linspace(start, span, 200)) > -1e-9
+    socket = float(geo.vtail_adapter(p)["tab_tip"])
+    assert start < socket + 1e-4 or clear(start) < 2e-4  # m: the smooth maximum's softness, 0.1 mm
+
+
+def test_a_chord_that_outgrows_the_clearance():
+    """Attempt 12's A_strip_h0 grew its tail's chord faster than the V opens, so that no start inboard of the next
+    station clears; one that does so a station later, behind a neck, clears at the start and not there. The requirements
+    say so, finitely, with their derivatives."""
+    for chords, fails in (([1e-3, 0.27, 0.3, 0.12, 1e-3, 1e-3], "root"), ([1e-3, 0.009, 0.45, 0.26, 0.26, 0.007], "outboard")):
+        p = {**load("design_2026"), "vtail_dihedral": 60.0, "vtail_incidence": -4.6, "vtail_panel_span": 0.24}
+        opti = asb.Opti()
+        p["vtail_chords"] = opti.variable(init_guess=onp.array(chords))
+        out = np.concatenate([np.array([geo.vtail_moving_root(p) - geo.vtail_moving_root_limit(p)]), geo.vtail_ruddervator_clearance(p)[2:]])
+        jacobian = opti.array(cas.jacobian(opti.casadi(out), opti.casadi(opti.x)))
+        value = onp.asarray(opti.value(out, opti.initial()), dtype=float)
+        assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
+        assert (value[0] > 0) == (fails == "root") and (fails == "root" or value[1:].min() < 0)
 
 
 def test_plain_vtail():

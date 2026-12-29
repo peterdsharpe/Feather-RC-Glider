@@ -114,7 +114,8 @@ def root_stations(params: dict):
 
     The root tab runs from y_tab, the sleeve's surface, to y_fixed, in its socket; the fixed part of the panel
     starts at y_fixed; the ruddervator starts at y_moving (`geometry.vtail_moving_root`), far enough out that,
-    deflected `travel` degrees into the V, it clears the plane of symmetry (and so the other ruddervator) by `gap`.
+    deflected `travel` degrees into the V, it clears the plane of symmetry (and so the other ruddervator) by `gap`
+    with the chord it has there.
     """
     a = adapter(params)
     return a["tab_root"], a["tab_tip"], float(geo.vtail_moving_root(params)) * MM
@@ -501,9 +502,7 @@ def templates(params: dict, out_dir: Path = Path("build/cad/templates")) -> list
         "horn": [(x_horn, y_horn - width / 2), (x_horn + length, y_horn - width / 2),
                  (x_horn + length, y_horn + width / 2), (x_horn, y_horn + width / 2), (x_horn, y_horn - width / 2)],
     }
-    note = (
-        f"Feather V-tail panel, right (left: turn over), 1:1 [mm], from {panel_thickness(params):.2g} mm sheet"
-    )
+    note = f"Feather V-tail panel, right (left: turn over), 1:1 [mm]: {geo.vtail_sheet_text(params)}"
 
     doc = DxfDocument(setup=True)
     for layer, color in (("cut", 7), ("socket", 1), ("horn", 1), ("note", 7)):

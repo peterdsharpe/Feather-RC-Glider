@@ -48,7 +48,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
 Ribs: `rib_stations`. The root rib stands in the plane of symmetry as the dihedral puts it (canted by the
 dihedral in the half's frame, its back face on that plane), so that it meets its twin's; the tip is the last rib
 (judged: the model's planform ends square at the tip chord, and a tip block would add mass and span that it does
-not count). Riblets (A, A'): round(s / riblet_spacing) - 1 in each bay, evenly spaced.
+not count). Riblets (A, A'): round(s / riblet_spacing) - 1 stations in each bay, evenly spaced, with
+one riblet under the D-box's top sheet and one on its bottom sheet at each (the same shear flow runs in both).
 
 Jig tabs (for lane cad-tooling): every rib (nose and tail) is cut with two tabs that stand on the building board,
 the plane z = `board_z(params)` of the half's frame: rectangles `TAB_WIDTH` wide along x, with vertical sides (in
@@ -227,11 +228,14 @@ def _bool(op, a, b):
     return out.clean() if op == "fuse" else out
 
 
-def _branches(contour, i_le, n_check=80):
+def _branches(contour, i_le, outer, n_check=80):
     """An offset contour, given as upper (trailing edge to leading edge) then lower (leading edge to trailing edge)
     with the leading edge's vertex at i_le, split there into upper and lower branches, each leading edge to trailing
     edge. Where the inset is deeper than the nose's radius, the two branches cross ahead of the vertex (a swallowtail):
-    they are cut at their first crossing, which becomes the inset's leading edge."""
+    they are cut at their last crossing ahead of mid-chord, which becomes the inset's leading edge (a nose with a
+    corner, as attempt 12's A_strip_h5_b has at its root, crosses twice). Where they do not cross, but the inset has
+    turned their first edges back on those of the `outer` contour (a corner inset by more than its edges are long), those
+    edges go, and the next ones meet."""
     up, lo = contour[: i_le + 1][::-1], contour[i_le:]
     m, k = min(n_check, len(up) - 1), min(n_check, len(lo) - 1)
     p, q = up[:m][:, None], up[1 : m + 1][:, None]
@@ -242,10 +246,28 @@ def _branches(contour, i_le, n_check=80):
         u = _cross(r - p, q - p) / d
     hit = (np.abs(d) > 1e-15) & (t >= 0) & (t <= 1) & (u >= 0) & (u <= 1)
     hit[0, 0] = False  # The shared vertex
+    with np.errstate(invalid="ignore"):
+        hit &= p[..., 0] + np.nan_to_num(t) * (q - p)[..., 0] < np.ptp(contour[:, 0]) / 2
     if hit.any():
-        i, j = np.argwhere(hit)[np.argmin(np.sum(np.argwhere(hit), axis=1))]
+        i, j = np.argwhere(hit)[np.argmax(np.sum(np.argwhere(hit), axis=1))]
         x = up[i] + t[i, j] * (up[i + 1] - up[i])
-        up, lo = np.vstack([[x], up[i + 1:]]), np.vstack([[x], lo[j + 1:]])
+        return np.vstack([[x], up[i + 1:]]), np.vstack([[x], lo[j + 1:]])
+
+    def first_kept(b, o):  # The first edge that still runs its way
+        return int(np.argmax(np.sum(np.diff(b, axis=0) * np.diff(o, axis=0), axis=1) > 0))
+
+    i, j = first_kept(up, outer[: i_le + 1][::-1]), first_kept(lo, outer[i_le:])
+    while (i or j) and i + 1 < len(up) and j + 1 < len(lo):
+        a, b = up[i + 1] - up[i], lo[j + 1] - lo[j]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            t, u = _cross(lo[j] - up[i], b) / _cross(a, b), _cross(lo[j] - up[i], a) / _cross(a, b)
+        if t >= 1 or u >= 1:  # Past an edge's end: the next
+            i, j = i + (t >= 1), j + (u >= 1)
+            continue
+        x, inset = up[i] + t * a, np.linalg.norm(contour[0] - outer[0])
+        if max(np.linalg.norm(x - up[i]), np.linalg.norm(x - lo[j])) < inset:  # Else nearly in line: no corner
+            return np.vstack([[x], up[i + (t >= 0):]]), np.vstack([[x], lo[j + (u >= 0):]])
+        break
     return up, lo
 
 
@@ -261,7 +283,7 @@ def _truncate(upper, lower, depth_min=0.0):
         end = min(upper[-1, 0], lower[-1, 0])
     else:
         j = bad[0]
-        end = x[j] if j == 0 else x[j - 1] + (x[j] - x[j - 1]) * gap[j - 1] / (gap[j - 1] - gap[j])
+        end = x[j] if j == 0 or gap[j - 1] <= 0 else x[j - 1] + (x[j] - x[j - 1]) * gap[j - 1] / (gap[j - 1] - gap[j])
 
     def cut(b):
         k = b[:, 0] < end - 1e-9
@@ -396,7 +418,7 @@ class Station:
         # The model's section at this chord, with the cap layers present here
         self.n_layers = layers_at(params, y) if n_layers is None else n_layers
         variables = dict(C.variables_of(params), cap_layers=float(self.n_layers))
-        self.model = C.section(airfoil, self.c / MM, self.sv, variables, params["spar_x_over_c"])
+        self.model = C.section(airfoil, np.array([self.c / MM]), self.sv, variables, params["spar_x_over_c"])  # Of one station
         self.cap = hw.cap_stocks[self.sv.cap_stock]
         self.t_skin = float(self.model["t_skin"]) * MM
         self.t_web = self.sv.web_sheet * MM
@@ -427,7 +449,7 @@ class Station:
             if d == 0:
                 self._insets[d] = (self.outer_upper, self.outer_lower)
             else:
-                up, lo = _branches(_offset(self.contour, d), N_SURFACE - 1)
+                up, lo = _branches(_offset(self.contour, d), N_SURFACE - 1, self.contour)
                 self._insets[d] = _truncate(up, lo)
         return self._insets[d]
 
@@ -544,6 +566,21 @@ class Station:
         zc = 0.5 * (self.z_upper(self.t_skin, x_f + a / 2) + self.z_lower(self.t_skin, x_f + a / 2))
         return _box(x_f, x_f + a, zc - a / 2, zc + a / 2), x_f + a
 
+    def le_strip_polygon(self):
+        """The square with its corners sanded to the sheet's inside. (By numpy: OpenCASCADE's intersection of the two,
+        which touch at the inset's leading edge, came out empty at the root of a 3% thick airfoil.)"""
+        (x0, z0), _, (x1, z1), _ = self.le_square()[0]
+        up, lo = self.inset(self.t_skin)
+        x = np.union1d(up[:, 0], lo[:, 0])
+        x = np.r_[x0, x[(x > x0) & (x < x1)], x1]
+        for b, z in ((up, z1), (lo, z0)):  # Where the sheet's inside crosses the square's edge
+            d = np.interp(x, b[:, 0], b[:, 1]) - z
+            k = np.flatnonzero(d[:-1] * d[1:] < 0)
+            x = np.union1d(x, x[k] + (x[k + 1] - x[k]) * d[k] / (d[k] - d[k + 1]))
+        top = np.minimum(np.interp(x, up[:, 0], up[:, 1]), z1)
+        bottom = np.maximum(np.interp(x, lo[:, 0], lo[:, 1]), z0)
+        return _dedupe(np.vstack([np.stack([x, bottom], axis=1), np.stack([x, top], axis=1)[::-1]]))
+
     def te_strip(self):
         """(center, along, normal) of the trailing-edge strip in the chord frame: laid flat on the mean line of the
         last of the chord, from its point at the strip's front edge to the trailing edge's."""
@@ -582,6 +619,12 @@ def rib_stations(params) -> np.ndarray:
     hs = _half_span(params)
     n = max(2, int(round(hs / (float(params["rib_spacing"]) * MM))) + 1)
     return np.linspace(0.0, hs, n)
+
+
+def riblets_per_bay(params) -> int:
+    """Riblet stations between two ribs: round(s / riblet_spacing) - 1, s the ribs' spacing as built (`rib_stations`):
+    n of a design with n whole riblets a bay, its riblet_spacing rib_spacing / (n + 1)."""
+    return max(0, int(round(np.diff(rib_stations(params))[0] / (float(params["riblet_spacing"]) * MM))) - 1)
 
 
 def _brace(params):
@@ -955,11 +998,10 @@ def _build(params):
                     up=st.normal_to_3d(nrm), label=f"rib {i:02d} {side} cap"))
         extra["ribs"] = ribs
 
-    # Riblets (A, A'), under the top D-box from the leading-edge strip to the spar caps
+    # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps
     if built_up:
         y_r = rib_stations(params)
-        s, a = np.diff(y_r)[0], float(params["riblet_spacing"]) * MM
-        per_bay = max(0, int(round(s / a)) - 1)
+        per_bay = riblets_per_bay(params)
         depth = sv.riblet_depth * MM
         k = 0
         for y0, y1 in zip(y_r[:-1], y_r[1:]):
@@ -967,17 +1009,21 @@ def _build(params):
                 y = y0 + (y1 - y0) * j / (per_bay + 1)
                 st = station(params, y)
                 _, x_seat = st.le_square()
-                top = _between(st.inset(st.t_skin)[0], x_seat, st.x_cap_front)
-                x = top[:, 0]
-                mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))
-                bu = st.inset(st.t_skin + depth)[0]
-                inner = np.where((x >= bu[0, 0]) & (x <= bu[-1, 0]), np.interp(x, bu[:, 0], bu[:, 1]), -np.inf)
-                bottom = np.stack([x, np.maximum(inner, mid)], axis=1)
-                outline = st.to_half(_ccw(np.vstack([bottom, top[::-1]])))
-                parts.append(FlatPart(
-                    name=f"riblet_{k:03d}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
-                    outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d}, y = {y:.1f} mm",
-                    placement=_placement([0.0, y + st.t_rib / 2, 0.0], [1, 0, 0], [0, 0, 1])))
+                for i, side in enumerate(("top", "bottom")):
+                    seat = _between(st.inset(st.t_skin)[i], x_seat, st.x_cap_front)  # Its edge against the sheet
+                    x = seat[:, 0]
+                    mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))  # Which neither side's crosses
+                    # Its free edge `depth` deeper, from this surface alone (the section's inset ends where the two cross)
+                    whole = _offset(st.contour, st.t_skin + depth)
+                    deep = whole[N_SURFACE - 1 :: -1] if side == "top" else whole[N_SURFACE - 1 :]
+                    deep = deep[np.r_[True, deep[1:, 0] > np.maximum.accumulate(deep[:, 0])[:-1]]]  # Not the nose's loop
+                    limit = np.maximum if side == "top" else np.minimum
+                    free = np.stack([x, limit(np.interp(x, deep[:, 0], deep[:, 1]), mid)], axis=1)
+                    outline = st.to_half(_ccw(np.vstack([free, seat[::-1]])))
+                    parts.append(FlatPart(
+                        name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
+                        outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d} {side}, y = {y:.1f} mm",
+                        placement=_placement([0.0, y + st.t_rib / 2, 0.0], [1, 0, 0], [0, 0, 1])))
                 k += 1
 
     # Spar caps: each layer from the plane of symmetry to its end, top and bottom
@@ -1210,9 +1256,7 @@ def section_layers(params, y) -> list:
             op = np.vstack([o[0:1], _between(o, o[0, 0], st.x_cap_aft)[1:]])
             ip = np.vstack([i_[0:1], _between(i_, i_[0, 0], st.x_cap_aft)[1:]])
             out.append(("dbox", "balsa", to(_ccw(np.vstack([op, ip[::-1]])))))
-        sq, _ = st.le_square()
-        le = _outlines(_bool("intersect", _face(sq), st.inset_face(st.t_skin)))
-        out.append(("le_strip", "balsa", to(le[0])))
+        out.append(("le_strip", "balsa", to(st.le_strip_polygon())))
     for upper in (True, False):
         for poly in st.cap_layer_polygons(upper):
             out.append(("spar_cap", "carbon", to(poly)))
@@ -1318,27 +1362,22 @@ def mass_reasons(params) -> dict:
     n_ribs = len(rib_stations(params))
     s_model = float(params["rib_spacing"]) * MM
     b = _build(params)
-    caps = [p for p in b["parts"] if p.group == "spar_cap"]
-    longer = float(np.mean([p.length() / np.ptp(p.path[:, 1]) for p in caps]))
     why = dict(
-        spar_cap=f"the model's masses are per unit span; a member swept along the spar line is {longer:.3f} times "
-                 "longer (1/cos of its sweep); the caps end in the canted plane of symmetry; and a layer above the "
+        spar_cap="the caps end in the canted plane of symmetry; and a layer above the "
                  f"first ends sooner where it would leave the web less than {DEPTH_MIN} mm (`cap_layer_ends`)",
         web="as the caps; and the web stops where the stacks leave it less than "
             f"{DEPTH_MIN} mm (`conflicts`)",
         dbox="the model's sheet ends at the spar line, the CAD's at the caps' aft edge (the brief's rule), and is "
              "developed on the mid-surface of the swept, tapered nose",
-        le_strip="its path runs along the leading edge's own sweep (1/cos, as the caps); as bought (its sanded corners "
-                 "not taken off)",
-        te_strip="its path runs along the trailing edge's own sweep (1/cos, as the caps)",
+        le_strip="as bought (its sanded corners not taken off)",
         rib=f"{n_ribs} ribs a half (the root and the tip included) against the model's half-span / spacing = "
             f"{hs / s_model:.1f}; and as built (tabs cut off), less "
             + ("the leading-edge strip's seat, " if sv.construction in ("A", "A'") else "")
-            + "the web and brace, the caps' notches and the trailing-edge strip's zone, which the model's solid "
-              "section counts",
-        riblet=f"round(s / a) - 1 = {max(0, int(round(np.diff(rib_stations(params))[0] / (float(params['riblet_spacing']) * MM))) - 1)}"
-               " a bay against the model's smooth count, each from the leading-edge strip to the caps' front edge "
-               "where the model's runs the whole nose arc",
+            + "the web and brace, the caps' notches, the sheet and rib caps over its edges and the trailing-edge "
+              "strip's zone, which the model's solid section counts",
+        riblet=f"round(s / a) - 1 = {riblets_per_bay(params)} stations a bay against the model's smooth count, one "
+               "under each sheet, each from the leading-edge strip to the caps' front edge where the model's run the "
+               "whole nose arc, top and bottom",
         rib_cap=f"{n_ribs} ribs a half against {hs / s_model:.1f} (as the ribs), each from the caps' aft edge to the "
                 "trailing-edge strip where the model's runs the whole aft length",
         film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",

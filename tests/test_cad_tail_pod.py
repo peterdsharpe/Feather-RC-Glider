@@ -34,9 +34,15 @@ CHANGED = {
 }
 
 
-@pytest.fixture(scope="module", params=["2023", "changed"])
+# A chord that grows from a narrow root, on a steep V, skinned foam: its ruddervators would meet if they started by the
+# root's chord
+WIDENING = {**CHANGED, "vtail_chords": [0.02, 0.09, 0.1, 0.09, 0.06, 0.03], "vtail_dihedral": 45.0, "vtail_incidence": -5.0,
+            "vtail_core": "rohacell", "vtail_skin": "glass", "vtail_sheet_thickness": 2.0e-3}
+
+
+@pytest.fixture(scope="module", params=["2023", "changed", "widening"])
 def parts(request):
-    params = DESIGN_2023 if request.param == "2023" else CHANGED
+    params = {"2023": DESIGN_2023, "changed": CHANGED, "widening": WIDENING}[request.param]
     return params, {k: v[0].val() for k, v in assembly.printed_parts(params).items()}
 
 

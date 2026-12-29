@@ -18,7 +18,7 @@ of the flat parts cut by hand (Mylar, glass, carbon tissue, templates).
   layers (DXF: CUT, SCORE, TEXT).
 - `pattern_sheets(parts)`: the hand-cut flat parts, one full-size sheet per material and thickness, written with
   the same writers.
-- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007: riblet 7; W03L: web piece 3 of the left
+- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007T: riblet 7 on the top sheet; W03L: web piece 3 of the left
   half), `TEXT_HEIGHTS` high, on the part; a part too small for it is nested with a box beside it, `LABEL_GAP` off,
   where the label goes with a leader to the part. The grain arrow goes on the part where it fits.
 - `legend(mat)`: the codes' key, and every copy on a mat: its code, name, place, and where its label and arrow are.
@@ -683,9 +683,7 @@ def summary(mats, params=None) -> str:
         lines += [f"  {k * MM:.3f} mm: {v[0]} pieces, {v[1]} sheets, {v[2]} mats" for k, v in packed.items() if k != "total"]
         lines += ["  Its pieces differ from the CAD's: it packs each part's bounding box in shelves (the CAD nests the",
                   "  outlines), counts a rib as one piece (the CAD cuts A and A' ribs into a nose and a tail at the web),",
-                  "  floor(half span / spacing) + 1 ribs a half (the CAD: rib_stations, the tip a rib), ceil(s / a) - 1",
-                  "  riblets a bay (the CAD: round(s / a) - 1), and one web piece per sheet width of span (the CAD: one",
-                  "  per sheet width along the spar line)."]
+                  "  and one web piece per sheet width of span (the CAD: one per sheet width along the spar line)."]
     return "\n".join(lines)
 
 
