@@ -421,6 +421,11 @@ class Settings:
     ### What makes it an airplane
     LD_min: float = 6.0  # At every speed in the envelope and in the turn
     speed_ratios: tuple = (0.9, 1.4, 2.0)  # Off-design speeds, over the minimum-sink speed
+    # The air's and the surface's quietness: NeuralFoil's n_crit, 9 throughout; and further values at which the glides at
+    # the objective's speeds are trimmed too, held to the same L/D and confidence, and weighed alike in the objective. At 9
+    # alone, round 14d's wings cruised at the foot of a jump in the section's lift (cl 0.7 to 0.9 within a degree, a
+    # laminar bubble closing), which at 11 lies past the lift they need at 0.9 V0.
+    extra_n_crits: tuple = ()
     trim_deflection_max: float = 10.0  # Of the ruddervators as elevators [deg], of about 20 available
     # A thermalling turn, at its own speed of least sink. In a morning thermal 30 m up, the 2023 design climbs
     # best at 22 degrees of bank. Beyond about 26 degrees, its ruddervators reach angles at which NeuralFoil
@@ -727,7 +732,7 @@ def _problem(
         drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity) + trim.induced_correction)
         return trim.aero["L"] / drag
 
-    def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, **kwargs):
+    def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, n_crit=9.0, **kwargs):
         gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
         alpha = opti.variable(init_guess=init_alpha, lower_bound=-20, upper_bound=30)
         shaped, twist = flexed(velocity, alpha, load_factor, init_twist)
@@ -737,7 +742,7 @@ def _problem(
             op_point=asb.OperatingPoint(velocity=velocity),
             mass_props=mass_props,
             flight_path_angle_deg=gamma,
-            analysis=analysis,
+            analysis=functools.partial(analysis, n_crit=n_crit),
             opti=opti,
             **kwargs,
         )
@@ -808,6 +813,38 @@ def _problem(
 
     weights = np.array(settings.objective_weights, dtype=float) / np.sum(settings.objective_weights)
     objective_sink_rate = sum(w * sink_at(r) for r, w in zip(settings.objective_speed_ratios, weights))
+
+    ### The same glides at the further values of n_crit, in the shape that n_crit 9's section moments give the wing
+    def guess_at(ratio):  # Of the glide at this speed at n_crit 9: its path, angle of attack, elevator and twist
+        if ratio == 1.0:
+            return g.get("gamma", -4.0), g.get("alpha", 3.0), g.get("elevator", 0.0), g.get("twist")
+        name, k = ("envelope", list(settings.speed_ratios).index(ratio)) if ratio in settings.speed_ratios else ("polar", extra_ratios.index(ratio))
+        size = len(ratios) if name == "envelope" else len(extra_ratios)
+        twists = polar_guess(f"{name}_twists", size * n_stations, None)
+        return (polar_guess(f"{name}_gammas", size, -5 * np.ones(size))[k], polar_guess(f"{name}_alphas", size, 3 / ratio**2 * np.ones(size))[k],
+                polar_guess(f"{name}_elevators", size, np.zeros(size))[k], None if twists is None else np.reshape(twists, (size, n_stations))[k])
+
+    conditions = [(n_crit, ratio) for n_crit in settings.extra_n_crits for ratio in settings.objective_speed_ratios]
+    robust, robust_gammas, robust_twists = [], [], []
+    for k, (n_crit, ratio) in enumerate(conditions):
+        init_gamma, init_alpha, init_elevator, init_twist = guess_at(ratio)
+        saved = [polar_guess(f"robust_{key}", len(conditions), None) for key in ("gammas", "alphas", "elevators")]
+        if all(v is not None for v in saved):
+            init_gamma, init_alpha, init_elevator = (float(v[k]) for v in saved)
+        saved_twists = polar_guess("robust_twists", len(conditions) * n_stations, None)
+        if saved_twists is not None:
+            init_twist = np.reshape(saved_twists, (len(conditions), n_stations))[k]
+        trim, robust_gamma, robust_twist = glide(speed * ratio, init_gamma, init_alpha, init_twist=init_twist, n_crit=n_crit, controls=["Elevator"])
+        opti.set_initial(trim.op_point.alpha_deg, init_alpha)
+        opti.set_initial(trim.deflections_deg["Elevator"], init_elevator)
+        robust.append(trim)
+        robust_gammas.append(robust_gamma)
+        robust_twists.append(robust_twist)
+    robust_sinks = [-speed * ratio * np.sind(gamma_) for (_, ratio), gamma_ in zip(conditions, robust_gammas)]
+    nominal_sink_rate = objective_sink_rate
+    if conditions:
+        objective_sink_rate = (nominal_sink_rate + sum(
+            w * v for w, v in zip(list(weights) * len(settings.extra_n_crits), robust_sinks))) / (1 + len(settings.extra_n_crits))
 
     ### A thermalling turn, at its own speed of least sink (the objective's circling part)
     load_factor = 1 / np.cosd(settings.turn_bank_angle)
@@ -901,7 +938,9 @@ def _problem(
     if free:
         glides = [(1.0, design_point), *zip(settings.speed_ratios, envelope), *zip(extra_ratios, polar)]
         glides = [trim for _, trim in sorted(glides, key=lambda pair: pair[0])]  # Slowest first
-        static_margins = np.array([static_margin if trim is design_point else static_margin_at(trim) for trim in glides])
+        static_margins = np.array(  # And in the climb, faster than most of them (the propeller's own effects left out)
+            [static_margin if trim is design_point else static_margin_at(trim) for trim in glides] + [static_margin_at(climb)]
+        )
     modes = asb.get_modes(
         design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
     )
@@ -1036,8 +1075,20 @@ def _problem(
         _, fast_aero = section_aero(design, speed * ratios[-1], envelope[-1].op_point.alpha_deg, 1.0, settings.model_size)
         aft_dive = 0.5 * structure.RHO * dive_speed**2 * chords**2 * aft_moment_coefficient(fast_aero, x_spar)
         aft_ultimate = structure.FACTOR_OF_SAFETY * np.softmax(aft_stall, aft_dive, softness=2e-3)
-        # The torque at the dive speed, for the D-box's shear: 1 g, and the envelope's fastest speed's section moment
-        torque_dive = structure.torque(wing_structure, 0.5 * structure.RHO * dive_speed**2, fast_aero["CM"], weight, 1.0)
+        # The torque at the dive speed, for the D-box's shear, the larger of a dive at no lift and of 1 g, each at the angle
+        # of attack that carries it there: the section's moment changes fast with it at low lift. (With the moment at twice
+        # the min-sink speed, the torque of A1_h5_b5, in round 14d, nearly cancelled at 1 g: 1.65 times the D-box's
+        # capacity at the angle it flies.)
+        q_dive = 0.5 * structure.RHO * dive_speed**2
+        torques = []
+        for n in (0.0, 1.0):
+            CL_dive = n * weight / (q_dive * wing_area)
+            start_alpha = envelope[-1].op_point.alpha_deg - 180 / np.pi * (envelope[-1].aero["CL"] - CL_dive) / wing_lift_slope
+            alpha_dive = opti.variable(init_guess=float(opti.value(start_alpha, opti.initial())), lower_bound=-20, upper_bound=20)
+            _, dive_aero = section_aero(design, dive_speed, alpha_dive, n, settings.model_size)
+            opti.subject_to(dive_aero["CL"] == CL_dive)
+            torques.append(structure.torque(wing_structure, q_dive, dive_aero["CM"], n * weight, n))
+        torque_dive = np.softmax(*[(t**2 + 1e-4**2) ** 0.5 for t in torques], softness=1e-3)
         construction_constraints = constructions.constraints(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
             structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive,
@@ -1065,7 +1116,7 @@ def _problem(
     else:  # Analysis: the glides, the turn at its own best speed and the best climb, which share no unknowns
         opti.minimize(sink_rate + turn_sink_rate - 1e-3 * climb_rate)
 
-    trims = [design_point, *envelope, turn, *polar]
+    trims = [design_point, *envelope, turn, *polar, *robust]
     # The requirements, by name, so that their Lagrange multipliers can be reported: each is the rate at
     # which the objective would fall if the requirement were relaxed by one unit of its own measure.
     # In analysis too, the minimum sink is sought where NeuralFoil trusts itself, as in the optimization.
@@ -1228,6 +1279,13 @@ def _problem(
         polar_alphas=np.array([t.op_point.alpha_deg for t in polar]) if extra_ratios else np.zeros(0),
         polar_elevators=np.array([t.deflections_deg["Elevator"] for t in polar]) if extra_ratios else np.zeros(0),
         polar_twists=np.concatenate(polar_twists) if extra_ratios else np.zeros(0),
+        nominal_sink_rate=nominal_sink_rate,  # The band's at n_crit 9 (objective_sink_rate's mean is over extra_n_crits too)
+        **(dict(
+            robust_sinks=np.array(robust_sinks), robust_gammas=np.array(robust_gammas),  # n_crit by n_crit, by speed
+            robust_alphas=np.array([t.op_point.alpha_deg for t in robust]),
+            robust_elevators=np.array([t.deflections_deg["Elevator"] for t in robust]),
+            robust_twists=np.concatenate(robust_twists),
+        ) if conditions else {}),
         turn_sink_rate=turn_sink_rate,
         turn_radius=turn_speed**2 / (hw.g * np.tand(settings.turn_bank_angle)),
         turn_LD=lift_to_drag(turn),
