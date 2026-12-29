@@ -629,8 +629,8 @@ class Station:
 
         x_s = self.rib_cap_scarf(x_tail_end)
         lap = np.linspace(self.x_te, self.c - 1e-6, 40)
-        ends = np.flatnonzero(over_strip(lap) < 0.02)  # Feathered out: thinner than a glue line [mm]
-        lap = lap[: ends[0]] if len(ends) else lap
+        room = np.flatnonzero(over_strip(lap) >= 0.02)  # Beyond the last, feathered out: thinner than a glue line [mm]
+        lap = lap[: room[-1] + 1] if len(room) else lap[:1]
         b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_s)[:, 0]
         x = np.r_[b[:-1], np.linspace(x_s, self.x_te, 8), lap[1:]]
         seg = np.stack([x, z(0, x)], axis=1)
