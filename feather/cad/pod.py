@@ -627,6 +627,16 @@ def boom_front(params: dict) -> float:
     return params["x_nose"] * MM + motor_plate
 
 
+def boom_stock(params: dict) -> str:
+    """The tube to buy for the boom, and what is wrong with it, if the one sold does not fit the design."""
+    length = params["x_tail"] * MM - boom_front(params)
+    sold = hw.boom_length_max * MM
+    out = f"Skyshark Zero Air tapered carbon tube, as bought ({sold:.0f} mm)"
+    if abs(params["boom_scale"] - 1) >= 5e-3:
+        out = f"Tapered carbon tube {params['boom_scale']:.2f} times the Skyshark Zero Air across, NOT ONE WE KNOW ON SALE"
+    return out + (f", {length - sold:.0f} mm TOO SHORT" if length > sold + 0.05 else "")
+
+
 def boom(params: dict) -> cq.Shape:
     """The tapered carbon boom [mm] (`geometry.boom_diameters`), from the motor mount's plate to x_tail."""
     x0, x1 = boom_front(params), params["x_tail"] * MM
@@ -779,9 +789,7 @@ def parts(params: dict) -> list:
     out += [
         SolidPart(name="boom", group="boom", material="carbon", density=hw.boom_density, shape=boom(params),
                   mirrored_twin=False, frame="airplane",
-                  label=(f"Skyshark Zero Air tapered carbon tube, as bought, cut to {L:.1f} mm" if abs(params["boom_scale"] - 1) < 5e-3 else
-                         f"Tapered carbon tube {params['boom_scale']:.2f} times the Skyshark Zero Air across: NOT ONE ON SALE THAT WE KNOW; "
-                         f"cut to {L:.1f} mm")),
+                  label=f"{boom_stock(params)}, cut to {L:.1f} mm"),
         SolidPart(name="motor", group="bought", material="motor", density=0, shape=bought["motor"],
                   mirrored_twin=False, frame="airplane", mass_override=hw.motor_mass, label="Happymodel EX1103 6000 kV"),
         SolidPart(name="motor_bolts", group="bought", material="steel", density=0, shape=motor_bolts(params),

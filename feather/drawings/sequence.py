@@ -122,8 +122,7 @@ def build_sequence(params, perf=None) -> list:
     around = np.sum(np.linalg.norm(np.diff(band, axis=0), axis=1)) / pod.rubber["stretch"]
     out = [("Wing", _wing_ribbed(params) if ribbed else _wing_molded(params))]
     out.append(("Pod and boom", [
-        f"Cut the Skyshark Zero Air tube to {boom:.1f} mm from its thick end; dust off, seal the ends with CA" if
-        abs(params["boom_scale"] - 1) < 5e-3 else f"Boom, {boom:.1f} mm long: a tube {params['boom_scale']:.2f} times the Zero Air; none is on hand",
+        f"Boom: {pod.boom_stock(params)}; cut to {boom:.1f} mm from its thick end; dust off, seal the ends with CA",
         "Bolt the motor to its mount from behind (countersunk heads flush), its three leads through the hole beside the socket; glue the "
         "boom into the socket, against the plate",
         "Glue the avionics mount on the boom, its slot starting at the motor mount's socket, tray up. Brick on the tray with thin foam "

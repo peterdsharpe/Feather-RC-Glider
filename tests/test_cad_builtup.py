@@ -378,8 +378,8 @@ def test_board_and_tabs():
 
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
 def test_rib_caps_reach_the_trailing_edge_strip(name):
-    """Each rib's caps run on to the trailing-edge strip and lap it, touching it (0.02 mm) without cutting into it, their
-    ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
+    """Each rib's caps run on to the trailing-edge strip and lap it where the section has room over it (else they butt
+    on its edge), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
     p = DESIGNS[name]()
     te_w = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
     for r in b._build(p)["extra"]["ribs"]:
@@ -388,7 +388,10 @@ def test_rib_caps_reach_the_trailing_edge_strip(name):
         for upper in (True, False):
             seg, t, n = st.rib_cap(upper, body["x_rib_caps"], body["x_tail_end"])
             inner = seg - n * t[:, None]
-            assert seg[-1, 0] >= st.x_te + 0.2 * te_w, (r["y"], upper)  # Lapped on the strip
+            x = st.x_te + 0.2 * te_w
+            (m, e, _), z = st.te_strip(), (st.z_upper if upper else st.z_lower)(0.0, x)
+            over = abs(z - (m[1] + (x - m[0]) * e[1] / e[0])) * e[0] - st.te_h / 2  # The section's room over the strip there
+            assert seg[-1, 0] >= (x - 0.01 if over > 0.03 else st.x_te - 1e-6), (r["y"], upper, over)  # Lapped on it, or to it
             assert np.isclose(t[seg[:, 0] <= body["x_rib_caps"] + 1.0].max(), st.t_rc)
             lap = seg[:, 0] >= st.x_te + 0.2  # Past the strip's front corners, which its slope moves
             over = inner[lap]

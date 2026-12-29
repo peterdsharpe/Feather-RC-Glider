@@ -1638,7 +1638,7 @@ def sheet_notes(params, perf, ctx):
     if kind in FOAM:
         mats.append(f"Foam {sv.foam} {hw.foam_cores[sv.foam]['density']:.0f} kg/m^3; skin "
                     f"{'carbon tissue' if kind == chr(66) + chr(39) else 'glass ply'} {sv.skin['thickness'] * MM:.3g} mm")
-    adhesives = ["Thin CA: caps to web, ribs to caps, rib caps; aliphatic (Titebond) for balsa joints and the D-box's sheets",
+    adhesives = ["Thin CA: caps to web, ribs to caps, rib caps; aliphatic (Titebond) for balsa joints" + (" and the D-box's sheets" if kind in ("A", "A'") else ""),
                  f"Slow epoxy, abraded surfaces: the dihedral brace to the caps, whose bond carries the wing ({_lane('builtup').brace_note(params)})",
                  "Laminating epoxy for the glass or tissue skins (vacuum-bagged on Mylar for B', B)",
                  "Heat-activated adhesive under the film (counted in the film's areal density)"]

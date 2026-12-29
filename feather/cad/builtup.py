@@ -795,7 +795,7 @@ def _tab_places(st: Station, tail_half):
     width = min(TAB_WIDTH, (spare - gap) / 2)
     if width < 1.0:
         raise ValueError(f"The rib at y = {st.y:.0f} mm has {end - aft:.1f} mm of balsa behind the spar: no room for two jig tabs")
-    front = aft + gap + width / 2
+    front = max(aft + gap, float(tail_half[:, 0].min()) + TAB_EDGE) + width / 2  # On the root rib, behind the brace
     rear = float(st.to_half(np.array([TAB_X_TAIL * st.c, 0.0]))[0])
     return [(front, width), (float(np.clip(rear, front + width + TAB_APART, end - width / 2)), width)]
 

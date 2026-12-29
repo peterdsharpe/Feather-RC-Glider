@@ -59,4 +59,4 @@ def test_make_drawing(name, params, tmp_path, monkeypatch):
     assert tuple(fig.get_size_inches()) == drawing.PAGE
     assert text_overlaps(fig) == []
     texts = " ".join(t.get_text() for t in fig.findobj(matplotlib.text.Text))
-    assert f"{params['wing_dihedral']:.1f}°" in texts
+    assert f"{params['wing_dihedral']:.2f}°" in texts
