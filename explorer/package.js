@@ -75,11 +75,11 @@
       <line x1="${X(-tipToTip / 2)}" x2="${X(-tipToTip / 2)}" y1="${Y(x0)}" y2="${Y(x1)}" stroke="var(--ink3)"/><text x="${(+X(-tipToTip / 2) + 8).toFixed(1)}" y="${(+Y(x1) - 8).toFixed(1)}">${f(1e3 * (x1 - x0), 0)} mm long</text></svg>`;
   }
   const LIMIT = {
-    leading_edge_radius: `the sharpest nose that can be built (${f(1e3 * L.leading_edge_radius_min, 1)} mm radius, judged)`, roll_control: 'enough roll from the rudders alone', stall_progression: 'a stall that does not begin at the tips, straight ahead',
+    leading_edge_radius: `the sharpest nose that can be built (${f(1e3 * L.leading_edge_radius_min, 1)} mm radius, an estimate)`, roll_control: 'enough roll from the rudders alone', stall_progression: 'a stall that does not begin at the tips, straight ahead',
     stall_progression_turn: 'a stall that does not begin at the tips, in the turn', stall_margin: 'distance to the stall at the slowest speed', stall_margin_turn: 'distance to the stall in the turn', static_margin: `static margin at every speed (at least ${pct(L.static_margin_min, 0)}%)`,
     static_margin_dive: 'stability at the dive speed', boom_length: 'the boom’s length (the tube on hand)', vtail_taper: 'the V-tail no wider at its tips than at its root', design_confidence: `NeuralFoil’s confidence at least sink (at least ${L.design_confidence_min})`, confidence: `NeuralFoil’s confidence at the other speeds (at least ${L.confidence_min})`,
     turn_sideslip: `sideslip in the turn (at most ${f(L.turn_sideslip_max, 0)}°)`, turn_deflection: 'ruddervator throw in the turn', wing_divergence: 'the wing’s torsional divergence', boom_twist: `the boom’s twist under full rudder (at most ${f(L.boom_twist_max, 0)}°)`, LD: `glide ratio of at least ${f(L.LD_min, 0)}`,
-    climb_rate: `climb of at least ${f(L.climb_rate_min, 1)} m/s`, total_ascent: `at least ${f(L.total_ascent_min, 0)} m per charge`, trim_deflection: 'ruddervator throw to trim', trim_monotonic: 'more up-elevator the slower it flies', wing_rib_tail_depth: 'the thinnest rib tail that can be cut (judged)', wing_te_strip_buckling: 'the trailing-edge strip’s buckling',
+    climb_rate: `climb of at least ${f(L.climb_rate_min, 1)} m/s`, total_ascent: `at least ${f(L.total_ascent_min, 0)} m per charge`, trim_deflection: 'ruddervator throw to trim', trim_monotonic: 'more up-elevator the slower it flies', wing_rib_tail_depth: 'the thinnest rib tail that can be cut (an estimate)', wing_te_strip_buckling: 'the trailing-edge strip’s buckling',
     airfoil_surfaces_apart: 'an airfoil whose surfaces do not cross', tail_reversal: 'reversal of the ruddervators', tail_divergence: 'divergence of the tail’s panels', tail_roll: 'the tail rolling the boom over', vtail_adapter_bearing: 'the tail adapter’s sockets', battery_current: 'the battery’s current', climb_current: 'the ESC’s current', pod_clearance: 'the pod ending ahead of the wing',
     wing_dbox_shear_buckling: 'shear buckling of the D-box', wing_cap_buckling_on_web: 'buckling of the spar caps', wing_cap_compressive_strength: 'strength of the spar caps', vtail_sheet_strength: 'strength of the tail’s panels', aft_flex_in_range: 'flex of the wing’s aft section', wing_chords: 'the chords’ bounds',
   };
@@ -95,7 +95,7 @@
       `<b>Landing loads</b> are not computed: the wing is sized for flight at ${f(L.n_ultimate / 1.5, 1)} g with a factor of 1.5, and nothing is sized for landing.`,
       div != null ? `<b>Twisting off in a dive.</b> The wing should hold to ${f(required, 1)} m/s (${f(L.aeroelastic_margin, 1)} times the dive speed). The vortex-lattice check puts its divergence at ${div < required ? `<span class="bad">${f(div, 1)} m/s, ${f(100 * (1 - div / required), 1)}% short</span>` : `${f(div, 1)} m/s`}.` : '',
       openBottom && step.length > 1 ? `<b>The open bottom’s drag</b> is an estimate; no measurement was found. Over its likely range, the least sink is ${f(minOf(step.map(q => q[2])), 3)} to ${f(maxOf(step.map(q => q[2])), 3)} m/s.` : '',
-      heavy ? `<b>Weight.</b> No part has been weighed as built. 5 g over the estimate costs ${f(1e3 * (heavy[2] - sinkOf('polar')), 0)} mm/s of sink.` : '',
+      heavy ? `<b>Weight.</b> The masses of the parts to be built are computed. 5 g over the estimate costs ${f(1e3 * (heavy[2] - sinkOf('polar')), 0)} mm/s of sink.` : '',
     ].filter(Boolean);
   };
   TABS.summary = el => {
@@ -232,11 +232,12 @@
   ///// Structure
 
   const dc = k => worst(d.construction)[k]; // A wing member's highest demand over capacity along the span
+  const member = k => memberName(k).replace(/^TE strip/, 'trailing-edge strip');
   TABS.strength = el => {
     const t = theme(), c = d.construction, b = get(d, 'structure', 'boom') || {}, j = pk.joint;
     const members = Object.keys(get(c, 'members', 'margins') || {}).filter(k => k !== GEOMETRIC);
     const used = [
-      ...members.map(k => [`Wing: ${memberName(k)}`, dc(k), memberText(k)]),
+      ...members.map(k => [`Wing: ${member(k)}`, dc(k), memberText(k)]),
       ...(j ? [['Root joint: glue', 1 / j.bond_margin, `At the ultimate load, on a judged ${f(j.bond_strength / 1e6, 0)} MPa`], ['Root joint: plate', 1 / j.plate_margin, 'Bending of the carbon plate at the ultimate load']] : []),
       ['Wing: divergence speed', ok(ae.divergence_speed) ? required / ae.divergence_speed : null, 'The speed required over the vortex lattice’s divergence speed'],
       ['Wing: flutter speed', ok(ae.flutter_speed) ? required / ae.flutter_speed : null, 'The speed required over the flutter speed'],
@@ -266,7 +267,7 @@
         const has = checks.filter(k => get(c, 'members', 'margins', k) != null && k !== GEOMETRIC);
         if (!has.length) return '';
         const top = has.reduce((a, k) => (dc(k) > dc(a) ? k : a));
-        return row([name, words(what), words(dc(top) > 0.95 ? `<b>${esc(memberName(top))}</b>` : esc(otherwise)), `${f(100 * dc(top), 0)}% (${esc(memberName(top))})`]);
+        return row([name, words(what), words(dc(top) > 0.95 ? `<b>${esc(member(top))}</b>` : esc(otherwise)), `${f(100 * dc(top), 0)}% (${esc(member(top))})`]);
       });
       div.insertAdjacentHTML('beforeend', table(['Part', 'As built', 'What sizes it', num('Its most used limit')], parts));
     });
@@ -350,7 +351,8 @@
       ${openBottom ? '<li><b>The drag of the open bottom.</b> The air separates behind the spar, under the wing. Its drag is an estimate, and so is the shape the air sees there.</li>' : ''}
       <li><b>Gusts</b> in pitch and roll, and how it feels to steer with the rudders alone.</li>
       <li><b>Damp and heat:</b> warping of thin balsa, slack film.</li>
-      <li><b>The real airplane.</b> No part has been made, weighed, or flown.</li></ul>`);
+      <li><b>The build sequence,</b> which has been read through and never carried out.</li>
+      <li><b>The real airplane.</b> Nothing has been built or flown. Of the masses, only those of bought parts are measured or published.</li></ul>`);
     const what = [
       ['The airfoils’ polars come from NeuralFoil, a fit to XFoil', `NeuralFoil’s own confidence is ${f(Math.min(...conf), 2)} to ${f(Math.max(...conf), 2)} at the speeds designed for (1 is best)`, ok(sm) ? `Least sink ${f(base_, 3)} m/s in ordinary air, ${f(sm, 3)} in very smooth air: ${sm > base_ ? 'smoother air is not better for this wing' : 'the smoother, the better'}` : '', 'Time glides in calm air, early in the morning'],
       ...pk.what_if.map(([name, value, sink]) => [name.replace(/ -(\d)/, ' −$1'), value, `Least sink ${f(sink, 3)} m/s, ${sink >= base_ ? '+' : '−'}${f(Math.abs(1e3 * (sink - base_)), 0)} mm/s`, name.startsWith('Drag') ? 'Glide one wing with the bottom open, then faired' : 'Weigh each part as it is made, against the CAD’s mass']),
@@ -360,6 +362,6 @@
       ['Hours', `${f(p.build_hours, 1)} h for the wing, from judged minutes per task`, 'The choice of rib and riblet spacing rests on them', 'Time the first half'],
     ];
     block(el, `<h2>The assumptions that matter</h2><p>“Judged” marks an estimate that no source or test backs.</p>${table(['Assumption', 'Value', 'If it is wrong', 'How to find out'], what.map(q => row([q[0], ...q.slice(1).map(x => words(x))])))}<p class="meta">Each “if” flies the finished design as it is, trimmed again at its new speed of least sink. Every judged number in the code, with its reason, is in the drawings’ notes: ${pk.sheets.filter(q => q[1].startsWith('Notes')).map((q, k) => link(q[0], `sheet ${pk.sheets.indexOf(q) + 1}`)).join(', ')}.</p>`);
-    block(el, `<h2>How the numbers were made</h2><p>The airplane was optimized as a whole for least sink, half in a straight glide and half in the turn, with the wing’s shape, structure, mass, and hours in one model. The aerodynamics are AeroSandbox’s AeroBuildup with NeuralFoil, and a lifting line for the wing’s induced drag, on the wing as it bends and twists in flight. The glides, turns, climbs, and structure on this page were computed again from the finished design, by the same models. That checks the optimizer’s arithmetic. It does not test the models against a real airplane.</p>`);
+    block(el, `<h2>How the numbers were made</h2><p>The airplane was optimized as a whole for least sink, half in a straight glide and half in the turn, with the wing’s shape, structure, mass, and hours in one model. The aerodynamics are AeroSandbox’s AeroBuildup with NeuralFoil, and a lifting line for the wing’s induced drag, on the wing as it bends and twists in flight. The glides, turns, climbs, and structure on this page were computed again from the finished design, by the same models (the charts of the climb by a simpler one). That checks the optimizer’s arithmetic. It does not test the models against a real airplane.</p>`);
   };
 })();
