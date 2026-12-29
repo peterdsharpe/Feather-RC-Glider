@@ -190,7 +190,7 @@ wing_glue_fraction = dict(
 wing_joint_mass = dict(
     built_up=1.0e-3, foam_core=1.0e-3, xps_core=1.0e-3, cast_foam=1.0e-3, **{k: 1.0e-3 for k in ("A", "A'", "H", "B'", "B")}
 )
-# - The small parts of the pod and tail not in their masses above: the battery's strap, a hatch, the
+# - The small parts of the pod and tail not in their masses above: the battery's pad, a hatch, the
 #   antenna's routing, the linkages' exits, and the glue of the boom into the pod and of the tail into its
 #   mount:
 airframe_extras_mass = 1.1e-3

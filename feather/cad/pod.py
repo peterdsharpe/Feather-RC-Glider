@@ -891,7 +891,7 @@ def parts(params: dict) -> list:
             label=f"drawn as stretched {rubber['stretch']:g} times"))
     pad = battery_pad(params)
     out.append(StockPart(
-        name="battery_pad", group="fastening", material="soft foam", stock=f"soft polyethylene foam, {pad['thickness']:.0f} mm, glued in the hatch, as pressed",
+        name="battery_pad", group="fastening", material="soft foam", stock=f"PE foam, cut {pad['thickness']:.0f} mm, pressed to",
         section=(pad_width, pad["z1"] - pad["z0"]), density=pad_foam["density"] * pad_foam["squeeze"],
         path=onp.array([(x, 0.0, (pad["z0"] + pad["z1"]) / 2) for x in (pad["x0"], pad["x1"])]), up=onp.tile([0.0, 0.0, 1.0], (2, 1)),
         mirrored_twin=False, frame="airplane", label="holds the cell up against its roof"))

@@ -247,7 +247,7 @@ def sheet_root_joint(params, perf, ctx):
         off = gusset.placement[:2, 2] * gusset.thickness
         for side in (1, -1):
             page.polygon([P(side * (q[1] - y_s), q[0]) for q in (a, c, c + off, a + off)], lw=dr.THIN * 1.5, fill="#d9a050", zorder=5)
-        page.leader(P((a[1] + c[1]) / 2 - y_s, (a[0] + c[0]) / 2 + 0.6), P(b["arm"] + 4, b["x"] + 9.0), f"root gusset: {gusset.thickness:.2g} balsa on edge, {np.ptp(ends[:, 0]):.0f} long")
+        page.leader(P((a[1] + c[1]) / 2 - y_s, (a[0] + c[0]) / 2 + 0.6), P(3.0, b["x"] + b["thickness"] / 2) - [0, 1.2], f"root gusset: {gusset.thickness:.2g} balsa on edge, {np.ptp(ends[:, 0]):.0f} long")
     x_b, t_b = b["x"], b["thickness"]
     page.polygon([P(-b["arm"], x_b - t_b / 2), P(b["arm"], x_b - t_b / 2), P(b["arm"], x_b + t_b / 2), P(-b["arm"], x_b + t_b / 2)],
                  lw=dr.OUTLINE, fill="#444444", zorder=6)
@@ -330,7 +330,7 @@ def sheet_edge_strips(params, perf, ctx):
     lines = [te] + ([le.path] if le is not None else [])
     lo, hi = min(q[:, 0].min() for q in lines), max(q[:, 0].max() for q in lines)
     n, s = dr._choose((hs, hi - lo), (page.width - 1.5, 2.3))
-    page.scale = f"plan 1:{n:g}; joint 5:1 and 10:1"
+    page.scale = f"plan 1:{n:g}; joint 5:1, 10:1"
     P = dr._plan_view(page, params, (dr.EDGE + 0.6, page.top - 1.0 + s * lo), s)
     page.text((dr.EDGE + 0.3, page.top - 0.7), f"Right half in plan, 1:{n:g}, leading edge up", weight="bold")
     for y in ribs:
