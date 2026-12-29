@@ -614,7 +614,10 @@ def _problem(
         variable("x_nose", upper_bound=0)
         variable("x_tail", lower_bound=0.1)
         variable("ballast_mass", lower_bound=0)
-        variable("ballast_x")
+        # Ballast, if any, goes in the nose, where a gram moves the CG furthest; the free nose and tail set the CG
+        # otherwise. (A free position would be a direction of zero curvature whenever there is no ballast, as at
+        # every optimum so far.)
+        p["ballast_x"] = p["x_nose"]
 
     wing_structure = wing_structure_of(p)
     design = make_design(p, wing_structure)
@@ -1044,8 +1047,6 @@ def _problem(
             boom_length=boom_length <= settings.boom_length_max,
             # The pod, with the brick on top of the boom, ends ahead of the wing:
             pod_clearance=p["x_nose"] + geo.pod_size(p)["length"] + geo.pod_clearance <= 0,
-            ballast_ahead=p["ballast_x"] >= p["x_nose"],
-            ballast_behind=p["ballast_x"] <= p["x_tail"],
             static_margin=static_margin >= settings.static_margin_min,
             static_margin_dive=static_margin_dive >= 0,
             spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,
