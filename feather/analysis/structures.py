@@ -216,7 +216,9 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
     x_nose = params["x_nose"]
     ref = [x_clamp, 0, geo.boom_z]
     V = speed_ratio * perf["speed"]
-    alpha = float(np.interp(speed_ratio, [1, *d.Settings().speed_ratios], [perf["alpha"], *perf["envelope_alphas"]]))
+    speeds, alphas = np.array([perf["speed"], *perf["envelope_speeds"]]), np.array([perf["alpha"], *perf["envelope_alphas"]])
+    order = np.argsort(speeds)  # The design's own envelope, whatever speeds its optimization flew
+    alpha = float(np.interp(V, speeds[order], alphas[order]))
     op_point = asb.OperatingPoint(velocity=V, alpha_deg=alpha)
 
     def tail_aero(controls):

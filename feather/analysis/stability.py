@@ -91,6 +91,42 @@ def modes(params, min_sink: dict = None) -> list:
     return table
 
 
+def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
+    """
+    The stability at every glide of a speed polar (`performance.speed_polar`): a design held to a static margin at a few
+    speeds was unstable between two of them. Each in the wing's shape there, at the polar's angle of attack and elevator,
+    about the CG (AeroBuildup).
+
+    Returns a dict of arrays over polar["speed"], NaN where the polar is: speed [m/s], static_margin (secants over
+    +-`ALPHA_STEP`), short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
+    roll_eigenvalue and spiral_eigenvalue [1/s].
+    """
+    design = pf._design(params)
+    mass_props = design.mass_props_TOGW
+    wing_structure = dsn_module.wing_structure_of(design.params)
+    deflection = dsn_module.bend(wing_structure, mass_props.mass * hw.g)
+    method = functools.partial(pf.analysis, n_crit=n_crit)
+    names = ("static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue")
+    out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
+    for i, (speed, alpha, elevator) in enumerate(zip(polar["speed"], polar["alpha"], polar["elevator"])):
+        if not np.isfinite(alpha):
+            continue
+        twist, camber = dsn_module.flight_shape(design, wing_structure, speed, alpha, 1.0)
+        airplane = dsn_module.deformed_airplane(design, twist, deflection, camber)
+        airplane = airplane.with_control_deflections(deflections_deg={"Elevator": elevator})
+        airplane.xyz_ref = list(mass_props.xyz_cg)
+        op_point = asb.OperatingPoint(velocity=speed, alpha_deg=alpha)
+        secant = _alpha_derivatives(method, airplane, op_point)
+        aero = method(airplane=airplane, op_point=op_point).run_with_stability_derivatives()
+        mode = asb.get_modes(airplane, op_point, mass_props, aero, g=hw.g)
+        out["static_margin"][i] = float(-secant["Cma"] / secant["CLa"])
+        for name in ("short_period", "dutch_roll", "phugoid"):
+            out[f"{name}_damping"][i] = float(mode[name]["damping_ratio"])
+        out["roll_eigenvalue"][i] = float(mode["roll_subsidence"]["eigenvalue_real"])
+        out["spiral_eigenvalue"][i] = float(mode["spiral"]["eigenvalue_real"])
+    return dict(speed=np.array(polar["speed"], dtype=float), **out)
+
+
 def format_modes(table: list) -> str:
     """The table from `modes`, as text."""
     lines = [f"{'mode':16s} {'eigenvalue [1/s]':>22s} {'damping':>8s} {'f [Hz]':>7s} {'tau [s]':>8s} {'t2 [s]':>8s}"]

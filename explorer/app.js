@@ -7,7 +7,6 @@
   const G = 9.81; // [m/s^2], as feather.hardware.g
   const SPAR_STRENGTH = 1.37e9; // [Pa] flexural strength of the spar's carbon, feather.hardware.spar_flexural_strength
   const LAUNCH = [30, 60, 100]; // [m], feather.analysis.mission.launch_heights
-  const SPEED_RATIOS = [0.9, 1.4, 2.0]; // Of the envelope, over the min-sink speed: feather.design.Settings.speed_ratios
   const STATIC_MARGIN_MIN = 0.08; // feather.design.Settings.static_margin_min
   const CLIMB_RATE_MIN = 1.5; // [m/s], feather.design.Settings.climb_rate_min
   const TURN_SIDESLIP_MAX = 10; // [deg], feather.design.Settings.turn_sideslip_max
@@ -72,6 +71,8 @@
   const minOf = a => Math.min(...finite(a));
   const maxOf = a => Math.max(...finite(a));
   const D = () => F.designs[current];
+  // The envelope's speeds that the design was optimized at, over its min-sink speed
+  const speedRatios = d => { const p = (d && d.performance) || {}; return (p.envelope_speeds || []).map(v => Number((v / p.speed).toFixed(3))); };
   // The wing constructions of 2026-12-27 (feather.constructions), each with its own color (page.html's --c-*)
   const KINDS = ['A', "A'", 'H', "B'", 'B'];
   const KIND_VAR = { A: '--c-A', "A'": '--c-A1', H: '--c-H', "B'": '--c-B1', B: '--c-B' };
@@ -511,7 +512,8 @@
   // A wing of the constructions of 2026-12-27, in words (feather/constructions.py's docstring)
   function constructionText(d) {
     const P = d.params || {}, k = kindOf(d), cs = P.construction_settings || {}, mm = x => f(1e3 * x, 0);
-    const caps = `caps of ${esc(cs.cap_stock || 'strip 0.3 x 3 mm')} carbon, ${f(capLayers({ cap_layers: P.cap_layers, ...d.geometry }).n[0], 1)} layers at the root, stacked and staggered on a vertical-grain balsa web`;
+    const n = capLayers({ cap_layers: P.cap_layers, ...d.geometry }).n[0], strip = esc((cs.cap_stock || 'strip 0.3 x 3 mm').replace(/^(strip|rod) (.*)$/, '$2 carbon $1'));
+    const caps = `spar caps of ${strip}, ${n > 1 ? `${f(n, Number.isInteger(n) ? 0 : 1)} layers at the root, stacked and staggered` : 'one layer'}, on a vertical-grain balsa web`;
     const ribs = `Cricut-cut balsa ribs every ${mm(P.rib_spacing)} mm, their tails capped with carbon`;
     return `<b>Wing (${KIND_NAME[k]}, ${KIND_TEXT[k]}):</b> ` + {
       A: `${ribs}; ${caps}; a 1/64 in balsa D-box over riblets every ${mm(P.riblet_spacing)} mm; a carbon trailing-edge strip; heat-shrunk Mylar on top aft of the spar, the bottom open there.`,
@@ -718,6 +720,7 @@
     web_shear_buckling: ['web shear buckling', 'Web: shear buckling of the orthotropic strip, at the ultimate load'],
     dbox_buckling_1g: ['D-box buckling, 1 g', 'D-box: the 1/64 in sheet on top must not buckle at 1 g, where its stiffness is counted'],
     dbox_shear_buckling: ['D-box shear buckling', 'D-box: its sheets must not buckle in shear between riblets under the torque at the dive speed, up to which its torsional stiffness is counted'],
+    rib_tail_depth: ['rib tails, thinnest cut', 'Rib tails: the thinnest that can be cut over their depth (a judged limit of the Cricut)'],
     rib_tail_strength: ['rib tails', 'Rib tails: bending strain under the aft section’s ultimate load'],
     covering_taut_1g: ['top film taut, 1 g', 'Top film: its shrink pre-strain exceeds the bending strain at 1 g'],
     te_strip_strength: ['TE strip', 'Trailing-edge strip: strength between ribs under the films’ pull'],
@@ -1167,7 +1170,7 @@
           traces: [line(layers.x.map(e => e * half), layers.n, color, { line: { color, width: 2.4, shape: 'hv' }, mode: 'lines+markers', marker: { size: 6, color }, hovertemplate: '%{y:.2f} layers from %{x:.3f} m<extra></extra>' })],
           y: { range: [0, 1.15 * Math.max(1, maxOf(layers.n))] },
         }] });
-        div.insertAdjacentHTML('beforeend', `<p class="meta">Carbon caps, top and bottom, stacked and staggered on a vertical-grain balsa web, at ${pct(g.spar_x_over_c, 0)}% of the local chord, from the root to the tip; ${g.cap_layer_steps ? 'each step is where a layer ends' : 'each step holds from its station to the next'}. Their margins are on the Constructions tab.</p>`);
+        div.insertAdjacentHTML('beforeend', `<p class="meta">Carbon caps, top and bottom, stacked and staggered on a vertical-grain balsa web, at ${pct(g.spar_x_over_c, 0)}% of the local chord, from the root to the tip; ${g.cap_layer_steps ? 'each step is where a layer ends' : 'each step holds from its station to the next'}.${document.getElementById('constructions') ? ' Their margins are on the Constructions tab.' : ''}</p>`);
         return;
       }
       const eta = g.stations, dia = g.spar_diameters;
@@ -1198,12 +1201,12 @@
         <button id="reset-view" type="button">Reset view</button>
       </div>`);
     const plot = plotDiv(div);
-    const zoom = narrow() ? 1.6 : 1;
+    const zoom = narrow() ? 2.4 : 0.75;
     const camera = { eye: { x: -0.95 * zoom, y: -1.0 * zoom, z: 0.65 * zoom }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 }, projection: { type: 'orthographic' } };
     const visible = Object.fromEntries(groups.map(g => [g, true]));
     const traces = parts.map(p => ({
       type: 'mesh3d', name: p.name, x: p.x, y: p.y, z: p.z, i: p.i, j: p.j, k: p.k,
-      color: p.color === '#222222' && t.bg !== '#fff' ? '#6b7480' : p.color, flatshading: false,
+      color: p.color === '#222222' && t.bg !== '#fff' ? '#6b7480' : p.color, flatshading: !!p.flat, opacity: p.opacity ?? 1,
       lighting: { ambient: 0.75, diffuse: 0.55, specular: 0.1, roughness: 0.7, fresnel: 0.05, facenormalsepsilon: 0 }, lightposition: { x: -1e3, y: -2e3, z: 4e3 },
       hovertemplate: `${esc(p.name)}<extra></extra>`,
     }));
@@ -1381,7 +1384,7 @@
     block(el, '<h2>Spanwise loads</h2>', div => {
       const s = d.spanwise;
       if (!s) { div.insertAdjacentHTML('beforeend', na(d, 'spanwise', 'The spanwise loads')); return; }
-      const cases = [['min_sink', 'min sink', 'solid'], ['slow', `slow (${SPEED_RATIOS[0]}× speed)`, 'dash']].filter(c => s[c[0]]);
+      const cases = [['min_sink', 'min sink', 'solid'], ['slow', `slow (${speedRatios(d)[0]}× speed)`, 'dash']].filter(c => s[c[0]]);
       const half = (get(d, 'performance', 'span') || 1) / 2;
       const se = get(d, 'geometry', 'spar_end');
       const spar = ok(se) ? [vline(se * half, t.ctx, 'dash')] : [];
@@ -1601,7 +1604,7 @@
       const env = p.envelope_twists || [];
       const series = [
         ['min sink', p.twist, t.a, 'solid', 2.6],
-        ...SPEED_RATIOS.map((r, k) => [`${r}× speed`, env.slice(k * n, (k + 1) * n), t.ctx, ['dot', 'dash', 'longdash'][k], 1.6]),
+        ...speedRatios(d).map((r, k) => [`${r}× speed`, env.slice(k * n, (k + 1) * n).flat(), t.ctx, ['dot', 'dash', 'longdash', 'longdashdot'][k % 4], 1.6]),
         ['turn, 25° bank', p.turn_twist, t.ctx, 'dashdot', 1.6],
         ['climb', p.climb_twist, t.b, 'solid', 1.6],
       ].filter(sr => sr[1] && sr[1].length === n);
@@ -1770,7 +1773,7 @@
 
   ///// Selection, rendering and the hash
 
-  const select$ = document.getElementById('design');
+  const select$ = document.getElementById('design') || document.createElement('select'); // A page of one design has none
   for (const n of F.order) {
     const o = document.createElement('option');
     o.value = n;
@@ -1816,5 +1819,9 @@
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => shownTab && shown(shownTab));
   let resizeTimer;
   addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => shownTab && shown(shownTab), 250); });
-  window.Explorer = { shown, select };
+  // TABS and the helpers: for a page that adds tabs of its own (explorer/package.js)
+  window.Explorer = {
+    shown, select, TABS,
+    kit: { F, $, esc, ok, f, sig, pct, get, minOf, maxOf, narrow, theme, rgba, na, block, table, row, card, axis, base, label, vline, hline, range, chart, plotDiv, line, mark, CONFIG, keys, robustness, partName, enlarge, worst, memberName, memberText, membersChart, series, GEOMETRIC, TASKS, speedRatios, constructionText },
+  };
 })();

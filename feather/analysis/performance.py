@@ -45,9 +45,10 @@ def _design(params):
     return params if isinstance(params, dsn_module.Design) else dsn_module.make_design(params)
 
 
-def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma, init_alpha=3.0) -> asb.Trim:
+def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma, init_alpha=3.0, n_crit=9.0) -> asb.Trim:
     """An `asb.Trim` in `opti`, at one airspeed, of `design` with its wing as it deforms there: the angle of
-    attack is an unknown of its own, from which the twist follows, and equals the trim's."""
+    attack is an unknown of its own, from which the twist follows, and equals the trim's. `n_crit` is NeuralFoil's in
+    the trim; the wing's shape keeps that of n_crit 9, as in `feather.design`."""
     wing_structure = dsn_module.wing_structure_of(design.params)
     weight = mass_props.mass * hw.g
     alpha = opti.variable(init_guess=init_alpha, lower_bound=-20, upper_bound=30)
@@ -60,7 +61,7 @@ def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma,
         controls=list(controls),
         bank_angle_deg=bank_angle,
         flight_path_angle_deg=gamma,
-        analysis=analysis,
+        analysis=functools.partial(analysis, n_crit=n_crit),
         opti=opti,
     )
     opti.subject_to(trim.op_point.alpha_deg == alpha)
@@ -69,7 +70,8 @@ def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma,
     return trim
 
 
-def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict = None, alpha_max: float = None) -> dict:
+def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict = None, alpha_max: float = None,
+                  n_crit: float = 9.0) -> dict:
     """One glide, at one airspeed, as a small `asb.Opti` problem, started from `guess` (a result of this
     function, of a glide nearby) if given. With `alpha_max` [deg], the airspeed is free instead (`speeds`
     its first guess): the glide of least sink below that angle of attack."""
@@ -79,7 +81,7 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
         speeds = opti.variable(init_guess=float(speeds), lower_bound=0.5, upper_bound=30)
     gamma = opti.variable(init_guess=guess["gamma"] if guess else -4.0, lower_bound=-45, upper_bound=0)
     trim = _flexible_trim(
-        opti, design, speeds, mass_props, controls, bank_angle, gamma, init_alpha=guess["alpha"] if guess else 3.0
+        opti, design, speeds, mass_props, controls, bank_angle, gamma, init_alpha=guess["alpha"] if guess else 3.0, n_crit=n_crit
     )
     if guess:  # The trim's own unknowns too
         opti.set_initial(trim.op_point.alpha_deg, guess["alpha"])
@@ -250,10 +252,10 @@ def glide(design, speeds, controls=("Elevator",), bank_angle=0.0, mass_props=Non
     }
 
 
-def trimmed_sweep(params, alphas=np.arange(-2.0, 20.01, 0.25)) -> dict:
+def trimmed_sweep(params, alphas=np.arange(-2.0, 20.01, 0.25), n_crit: float = 9.0) -> dict:
     """
     The trimmed airplane in straight glides over the angles of attack `alphas` [deg], on its undeformed
-    wing: at each, the elevator is found for zero pitching moment about the CG (by the secant method:
+    wing, at NeuralFoil's `n_crit`: at each, the elevator is found for zero pitching moment about the CG (by the secant method:
     the moment is nearly linear in the deflection), then the speed at which that lift carries the
     weight. The Reynolds number depends on that speed, so this is done twice. Shows where the trimmed
     lift curve flattens or dips, as where a laminar bubble moves, which few glides would miss.
@@ -274,7 +276,7 @@ def trimmed_sweep(params, alphas=np.arange(-2.0, 20.01, 0.25)) -> dict:
         trimmed = airplane.with_control_deflections(deflections_deg={"Elevator": deflections})
         trimmed.xyz_ref = list(mass_props.xyz_cg)
         aero = analysis(
-            airplane=trimmed, op_point=asb.OperatingPoint(velocity=speeds, alpha_deg=alphas)
+            airplane=trimmed, op_point=asb.OperatingPoint(velocity=speeds, alpha_deg=alphas), n_crit=n_crit
         ).run()
         return aero["Cm"], aero
 
@@ -301,7 +303,7 @@ def trimmed_sweep(params, alphas=np.arange(-2.0, 20.01, 0.25)) -> dict:
     )
 
 
-def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
+def stall(params, alphas=np.arange(0.0, 20.01, 0.25), n_crit: float = 9.0) -> dict:
     """
     The stall of the trimmed airplane in a straight glide (`trimmed_sweep`): the maximum of the trimmed
     lift coefficient over the angle of attack before the lift first falls 5% below its running maximum,
@@ -312,7 +314,7 @@ def stall(params, alphas=np.arange(0.0, 20.01, 0.25)) -> dict:
 
     Returns a dict: speed [m/s], CL, alpha [deg], elevator [deg].
     """
-    return _stall_of(trimmed_sweep(params, alphas))
+    return _stall_of(trimmed_sweep(params, alphas, n_crit))
 
 
 def _stall_of(sweep: dict) -> dict:
@@ -324,13 +326,14 @@ def _stall_of(sweep: dict) -> dict:
     return dict(speed=float(sweep["speed"][i]), CL=float(CL[i]), alpha=float(sweep["alpha"][i]), elevator=float(sweep["elevator"][i]))
 
 
-def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict:
+def optimum(params, kind="min_sink", alpha_max=None, start: dict = None, n_crit: float = 9.0) -> dict:
     """
     The straight, trimmed glide of minimum sink rate (`kind="min_sink"`) or of best glide ratio
     (`kind="best_glide"`), solved as a small `asb.Opti` problem, as `feather.design` does: the
     speed and the flight path angle are unknowns, and the thrust is zero.
 
-    `alpha_max` [deg] keeps the solution below stall (default: the stall angle from `stall`).
+    `alpha_max` [deg] keeps the solution below stall (default: the stall angle from `stall`). `n_crit` is NeuralFoil's:
+    9 for ordinary air, 11 for very smooth air and a clean wing.
     `start` (a dict of speed [m/s], alpha and gamma [deg]) is where the solution starts: by default
     the best glide of that kind in a `trimmed_sweep` below the stall. Where the laminar bubble makes
     the trimmed lift jump, the polar can have a second, poorer minimum at higher speed, at which a
@@ -341,7 +344,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
     """
     design = _design(params)
     if alpha_max is None or start is None:
-        sweep = trimmed_sweep(design)
+        sweep = trimmed_sweep(design, n_crit=n_crit)
         if alpha_max is None:
             alpha_max = _stall_of(sweep)["alpha"]
         if start is None:
@@ -357,7 +360,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
     speed = opti.variable(init_guess=start["speed"], lower_bound=0.5, upper_bound=30)
     gamma = opti.variable(init_guess=start["gamma"], lower_bound=-45, upper_bound=0)
     trim = _flexible_trim(
-        opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma, init_alpha=start["alpha"]
+        opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma, init_alpha=start["alpha"], n_crit=n_crit
     )
     opti.set_initial(trim.op_point.alpha_deg, start["alpha"])
     drag_area = dsn_module.parasite_drag_area(design.params, speed)
@@ -393,11 +396,13 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None) -> dict
     )
 
 
-def speed_polar(params, speeds=None) -> dict:
+def speed_polar(params, speeds=None, n_crit: float = 9.0) -> dict:
     """
-    Trimmed straight glides over airspeed: the speed polar.
+    Trimmed straight glides over airspeed: the speed polar, at NeuralFoil's `n_crit` (`optimum`).
 
-    `speeds` [m/s] default to 30 speeds from 2% above stall to 3 times the minimum-sink speed.
+    `speeds` [m/s] default to 30 speeds from 2% above stall to 3 times the minimum-sink speed. Each glide starts from the
+    last that trimmed on its side of minimum sink, outward from there: started from the slowest, one trim beyond the
+    stall (alpha 22 deg) was the next one's guess, and 13 of 30 glides of a design were lost. A trim beyond the stall is NaN.
 
     Returns a dict of arrays over speed: speed [m/s], sink_rate [m/s], LD, CL, alpha [deg],
     elevator [deg] (positive trailing edge down), gamma [deg], confidence (NeuralFoil's, of the
@@ -405,9 +410,9 @@ def speed_polar(params, speeds=None) -> dict:
     `optimum`, without the trim objects).
     """
     design = _design(params)
-    stall_point = stall(design)
+    stall_point = stall(design, n_crit=n_crit)
     points = {
-        kind: optimum(design, kind, alpha_max=stall_point["alpha"])
+        kind: optimum(design, kind, alpha_max=stall_point["alpha"], n_crit=n_crit)
         for kind in ("min_sink", "best_glide")
     }
     for point in points.values():
@@ -415,8 +420,21 @@ def speed_polar(params, speeds=None) -> dict:
     if speeds is None:
         speeds = np.geomspace(1.02 * stall_point["speed"], 3 * points["min_sink"]["speed"], 30)
     speeds = np.array(speeds, dtype=float)
-    glides = glide(design, speeds)
+    found = {}
+    middle = int(np.searchsorted(speeds, points["min_sink"]["speed"]))
+    for side in (range(middle, len(speeds)), range(middle - 1, -1, -1)):
+        guess = {**points["min_sink"], "Elevator": points["min_sink"]["elevator"]}
+        for i in side:
+            try:
+                result = _solve_glides(design, speeds[i], ("Elevator",), 0.0, design.mass_props_TOGW, guess, n_crit=n_crit)
+            except RuntimeError:
+                continue
+            if result["alpha"] <= stall_point["alpha"] + 1.0:  # The stall is the undeformed wing's
+                found[i] = guess = {k: float(v) for k, v in result.items()}
+    glides = {k: np.array([found[i][k] if i in found else np.nan for i in range(len(speeds))])
+              for k in ("sink_rate", "LD", "CL", "alpha", "Elevator", "gamma", "confidence")}
     return dict(
+        n_crit=n_crit,
         speed=speeds,
         sink_rate=glides["sink_rate"],
         LD=glides["LD"],

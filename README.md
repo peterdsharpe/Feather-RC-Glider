@@ -99,6 +99,7 @@ uv sync --extra cad --extra explorer --group dev   # with CadQuery, plotly and p
 | `uv run --extra explorer python make_explorer.py analyze` | Runs every analysis that the design explorer shows, for each design in [designs/](designs). |
 | `uv run --extra explorer python make_explorer.py build` | Writes the design explorer, `build/explorer/feather-explorer.html`. |
 | `uv run --extra cad python make_cad.py designs/design_2026.json` | Makes the CAD in `build/cad/`: the wing, molds or templates, printed parts, the tail's cutting template, and AVL and XFLR5 files. |
+| `uv run --extra cad --extra explorer python make_package.py designs/<name>.json <folder>` | Makes the whole design package of a wing of the December 2026 constructions: a page that explains the design (`index.html`), the drawings, the CAD, the cut and print files, the jig and the numbers. Takes about 15 minutes. |
 | `uv run python make_figures.py` | Makes the figures in [figures/](figures). |
 | `uv run python -m feather.analysis.structures designs/design_2026.json` | Prints the loads, stresses and aeroelastic margins of a design. |
 | `uv run pytest` | Runs the tests. |
@@ -120,7 +121,7 @@ exploded view, and the trades.
 | [feather/analysis/](feather/analysis) | Analyses of a design: performance, stability, the climb and mission, structures, and checks against XFoil and other methods |
 | [feather/cad/](feather/cad) | CadQuery models: the wing, its molds, the pod, the tail, the assembly |
 | [designs/](designs) | Each design's parameters, `<name>.json`, and what the model computes for it, `<name>.performance.json` |
-| [explorer/](explorer) | The design explorer's page and script |
+| [explorer/](explorer) | The design explorer's page and script, and the design package's (`package.html`, `package.js`), which builds on them |
 | [historical_weights/](historical_weights) | Wing mass against span of 28 RC gliders, and a power-law fit |
 | [docs/history/](docs/history) | The 2023 design |
 | [tests/](tests) | The tests |

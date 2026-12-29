@@ -59,3 +59,11 @@ def test_climb_and_mission(result, tmp_path):
     m.plot_climb_performance(result, tmp_path / "climb_performance.png")
     m.plot_mission(result, tmp_path / "mission.png")
     assert "Min sink" in m.summary({"2023": result})
+
+
+def test_climb_keeps_the_points_that_trim(result):
+    """A speed too slow to fly is NaN, and the speeds beside it keep their climbs."""
+    alone = m.climb(result["design"], [4.0], [1.0])
+    c = m.climb(result["design"], [0.8, 4.0], [1.0])
+    assert np.isnan(c.climb_rate[0, 0]) and np.isnan(c.elevator[0, 0])
+    assert c.climb_rate[0, 1] == pytest.approx(alone.climb_rate[0, 0], abs=1e-4)
