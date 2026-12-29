@@ -822,6 +822,11 @@ def _problem(
             design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag,
             settings.lifting_line_strips
         )[0],
+        # From the guess's climb: else its shaft speed starts at 60% of the motor's no-load speed and its path at 15
+        # deg, the torque balance off by 13 A (round 12, every start since attempt 3)
+        init_gamma=float(np.degrees(np.arcsin(np.clip(g["climb_rate"] / g["climb_speed"], -0.9, 0.9))))
+        if "climb_rate" in g and "climb_speed" in g else 15.0,
+        init_rpm=float(g["climb_rpm"]) if "climb_rpm" in g else None,
     )
     opti.subject_to(climb.op_point.alpha == climb_alpha)
     battery = hw.battery(p)
@@ -846,6 +851,16 @@ def _problem(
             (trim.deflections["Elevator"], "envelope_elevators"),
         ]:
             if key in g:
+                opti.set_initial(expression, np.ravel(g[key])[i])
+    # The objective's further speeds too: their trims' own unknowns (asb.Trim's alpha and elevator) otherwise start at
+    # zero, untrimmed, whatever the guess (since attempt 8 of round 12: violations of 13 at every start, and one
+    # trim's L/D at -3 against 6)
+    for i, trim in enumerate(polar):
+        for expression, key in [
+            (trim.op_point.alpha, "polar_alphas"),
+            (trim.deflections["Elevator"], "polar_elevators"),
+        ]:
+            if key in g and np.size(g[key]) == len(polar):
                 opti.set_initial(expression, np.ravel(g[key])[i])
 
     ### Stability, at the design point

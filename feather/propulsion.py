@@ -80,10 +80,12 @@ def powertrain(
     battery_voltage=hw.battery_voltage_nominal,
     folding=False,
     battery_resistance=hw.battery_resistance,
+    init_rpm=None,
 ):
     """
     The steady operating point of battery, ESC, motor and propeller at a throttle (ESC duty cycle, 0 to
-    1) and an airspeed [m/s], which may be arrays of one length, or optimization variables.
+    1) and an airspeed [m/s], which may be arrays of one length, or optimization variables. `init_rpm`, the
+    shaft speed's start [rpm] (an earlier solve's), or 60% of the no-load speed.
 
     Adds the shaft speed to `opti` as a variable, and the torque balance of motor [Drela] and propeller
     [UIUC] as a constraint. Returns a dict of expressions, with the keys of `mission.powertrain`:
@@ -96,7 +98,7 @@ def powertrain(
     no_load_speed = throttle * battery_voltage * kv / (2 * np.pi)  # [rev/s], without the I0 term
     size = max(np.length(airspeed), np.length(throttle))
     n = opti.variable(  # The shaft speed [rev/s]
-        init_guess=0.6 * (no_load_speed * np.ones(size) if size > 1 else no_load_speed),
+        init_guess=0.6 * (no_load_speed * np.ones(size) if size > 1 else no_load_speed) if init_rpm is None else init_rpm / 60,
         scale=100,
         lower_bound=1,
     )
@@ -131,7 +133,7 @@ def powertrain(
 
 
 def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airplane=None, speed=None, extra_drag_area=0.0,
-          extra_drag=None):
+          extra_drag=None, init_gamma=15.0, init_rpm=None):
     """
     A steady, straight climb of `design` (a `feather.design.Design`) at full throttle, at an airspeed
     that is an optimization variable, so that the optimizer can pick it.
@@ -149,7 +151,7 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
     """
     if speed is None:
         speed = opti.variable(init_guess=init_speed, lower_bound=1, upper_bound=20)
-    gamma = opti.variable(init_guess=15.0, lower_bound=-45, upper_bound=80)
+    gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=80)
     trim = asb.Trim(
         airplane=design.airplane if airplane is None else airplane,
         op_point=asb.OperatingPoint(velocity=speed),
@@ -160,7 +162,8 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
         opti=opti,
     )
     power = powertrain(
-        opti, speed, throttle=1.0, folding=folding, battery_resistance=hw.battery(design.params)["resistance"]
+        opti, speed, throttle=1.0, folding=folding, battery_resistance=hw.battery(design.params)["resistance"],
+        init_rpm=init_rpm,
     )
     opti.subject_to(
         trim.thrust
