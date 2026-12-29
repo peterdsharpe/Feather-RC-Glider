@@ -1486,6 +1486,10 @@ ACCEPTABLE = {
     "ipopt.acceptable_iter": 15,
     "ipopt.acceptable_obj_change_tol": 1e-4,
     "ipopt.acceptable_constr_viol_tol": 1e-2,
+    # From a start near the optimum, IPOPT's adaptive barrier parameter otherwise jumps to about 1 within a few iterations
+    # and pushes the design off its active bounds: on A_strip_h5 from four starts, none came back in 32 min; with this cap,
+    # three did (AeroSandbox v5's convergence study, 2026-12-29)
+    "ipopt.mu_max": 1e-3,
 }
 # The exact-Hessian polish starts at a small barrier parameter, so that it stays at the point it is given
 # (from the default, 0.1, it first moves off the active bounds and climbs back for an hour).
