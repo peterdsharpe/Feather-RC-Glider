@@ -37,6 +37,23 @@ def test_speed_polar(params):
     assert np.all(np.diff(polar["CL"]) < 0)
 
 
+def test_speed_polar_in_smooth_air_and_its_stability(params):
+    """Every glide from the stall up trims, outward from minimum sink, and none is a trim beyond the stall; the stability
+    over speed is there at each, and the margin near minimum sink is the design's."""
+    slowest = 1.05 * pf.stall(params, n_crit=11)["speed"]
+    polar = pf.speed_polar(params, speeds=np.linspace(slowest, 6.0, 5), n_crit=11)
+    assert polar["n_crit"] == 11
+    assert np.all(np.isfinite(polar["sink_rate"]))
+    assert np.all(polar["alpha"] <= polar["stall"]["alpha"] + 1)
+    ordinary = pf.speed_polar(params, speeds=[3.4])
+    result = st.over_speed(params, ordinary)
+    expected = json.loads(Path(pf.DESIGN_2023).with_suffix(".performance.json").read_text())
+    assert result["static_margin"][0] == pytest.approx(expected["static_margin"], abs=0.03)
+    assert result["short_period_damping"][0] > 0.3
+    missing = st.over_speed(params, dict(speed=[2.0], alpha=[np.nan], elevator=[np.nan]))
+    assert np.isnan(missing["static_margin"][0])
+
+
 def test_allen_thermal():
     # The calm morning of the brief: r2 ~ 20 m, r1 ~ 3 m, mean ~ 0.37 m/s, peak ~ 0.9 m/s
     thermal = pf.allen_thermal(z=30, zi=500, w_star=1)

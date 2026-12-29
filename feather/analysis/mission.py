@@ -224,11 +224,9 @@ def climb(
     """
     Steady, straight climbs of the design at each throttle and airspeed [m/s].
 
-    The airplane is trimmed by its ruddervators (asb.Trim with AeroBuildup) at the flight path angle
-    gamma where the thrust T of the powertrain at that airspeed balances D + W sin(gamma), with D the
-    drag of AeroBuildup plus that of the motor and brick in the flow (hardware.pod_excrescence_drag_area;
-    the propeller spins). Since D depends on gamma (the lift is W cos(gamma)), this is iterated:
-    gamma = asin((T - D) / W).
+    The airplane is trimmed by its ruddervators (asb.Trim with AeroBuildup), all points at once, at the flight path angle
+    where the thrust of the powertrain at that airspeed balances the weight along the path and the drag: AeroBuildup's
+    plus that of the motor and brick in the flow (hardware.pod_excrescence_drag_area; the propeller spins).
     Where the airplane cannot be trimmed, the results are NaN.
     """
     throttle = onp.atleast_1d(onp.asarray(throttle, dtype=float))
@@ -237,41 +235,21 @@ def climb(
     pod_drag = 0.5 * rho * V.ravel() ** 2 * hw.pod_excrescence_drag_area
     power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"])
     mass_props = dsn.mass_props_TOGW
-    weight = mass_props.mass * hw.g
     analysis = functools.partial(asb.AeroBuildup, model_size=model_size)
 
-    def trim(index):
-        """Trims the points `index`; returns D, alpha and elevator, NaN where there is no trim."""
-        try:
-            t = asb.Trim(
-                airplane=dsn.airplane,
-                op_point=asb.OperatingPoint(velocity=V.ravel()[index]),
-                mass_props=mass_props,
-                controls=["Elevator"],
-                flight_path_angle_deg=gamma[index],
-                analysis=analysis,
-            )
-            return onp.stack([onp.broadcast_to(x, index.shape) for x in (
-                t.aero["D"], t.op_point.alpha_deg, t.deflections_deg["Elevator"]
-            )])
-        except RuntimeError:  # Split the points, to find those without a trim
-            if len(index) == 1:
-                return onp.full((3, 1), onp.nan)
-            half = len(index) // 2
-            return onp.concatenate([trim(index[:half]), trim(index[half:])], axis=1)
-
-    gamma = onp.zeros(T.size)
-    results = onp.full((3, T.size), onp.nan)
-    for _ in range(6):
-        ok = onp.flatnonzero(onp.isfinite(gamma))
-        results[:, ok] = trim(ok)
-        new_gamma = onp.degrees(onp.arcsin(onp.clip(
-            (power["thrust"].ravel() - results[0] - pod_drag) / weight, -0.99, 0.99
-        )))
-        converged = onp.nanmax(onp.abs(new_gamma - gamma)) < 0.01
-        gamma = new_gamma
-        if converged:
-            break
+    try:
+        trim = asb.Trim(
+            airplane=dsn.airplane,
+            op_point=asb.OperatingPoint(velocity=V.ravel()),
+            mass_props=mass_props,
+            controls=["Elevator"],
+            thrust=power["thrust"].ravel() - pod_drag,
+            analysis=analysis,
+        )
+    except asb.Trim.TrimError as error:  # Some points have no trim: NaN there, and the rest as found
+        trim = error.trim
+    gamma, drag, alpha, elevator = (onp.broadcast_to(x, T.size) for x in (
+        trim.flight_path_angle_deg, trim.aero["D"], trim.op_point.alpha_deg, trim.deflections_deg["Elevator"]))
 
     shape = T.shape
     gamma = gamma.reshape(shape)
@@ -286,9 +264,9 @@ def climb(
         airspeed=airspeed,
         flight_path_angle=gamma,
         climb_rate=climb_rate,
-        drag=(results[0] + pod_drag).reshape(shape),
-        alpha=results[1].reshape(shape),
-        elevator=results[2].reshape(shape),
+        drag=(drag + pod_drag).reshape(shape),
+        alpha=alpha.reshape(shape),
+        elevator=elevator.reshape(shape),
         power=power,
         battery_current=battery_current,
         energy_per_height=battery_voltage * charge_per_height,

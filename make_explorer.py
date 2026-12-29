@@ -36,6 +36,8 @@ OUT = ROOT / "build" / "explorer"
 DATA = OUT / "data"
 SOURCE = ROOT / "explorer"
 
+SMOOTH_N_CRIT = 11.0  # NeuralFoil's n_crit for very smooth air and a clean wing; 9 is ordinary air
+
 # The designs and how the page names them, in the order it lists them
 CONSTRUCTIONS = dict(
     built_up="Built-up wing", foam_core="Hot-wire EPS core", xps_core="Hot-wire XPS (Foamular) core", cast_foam="Cast foam"
@@ -370,8 +372,8 @@ def _stall(dsn, perf) -> dict:
         x=geo.wing_leading_edge_x(params, geo.wing_chords(params), eta) + chords / 4, xyz_ref=dsn.mass_props_TOGW.xyz_cg, model_size=settings.model_size,
     )
     built_in = onp.asarray(geo.wing_twists(params), dtype=float)
-    slow = int(onp.argmin(settings.speed_ratios))
-    envelope_twists = onp.reshape(onp.ravel(perf["envelope_twists"]), (len(settings.speed_ratios), n))
+    slow = int(onp.argmin(perf["envelope_speeds"]))  # The design's own envelope, whatever speeds its optimization flew
+    envelope_twists = onp.reshape(onp.ravel(perf["envelope_twists"]), (len(perf["envelope_speeds"]), n))
     cases = dict(
         straight=(asb.OperatingPoint(velocity=perf["envelope_speeds"][slow], alpha_deg=perf["envelope_alphas"][slow]),
                   envelope_twists[slow]),
@@ -394,8 +396,8 @@ def design_path(name_or_path: str) -> Path:
     return path if path.suffix == ".json" else DESIGNS / f"{name_or_path}.json"
 
 
-def analyze_one(name_or_path: str) -> str:
-    """Every analysis of the design (`design_path`) that the page shows, saved as build/explorer/data/<name>.json.
+def analyze_one(name_or_path: str, data_dir: Path = DATA) -> str:
+    """Every analysis of the design (`design_path`) that the page shows, saved as <data_dir>/<name>.json.
     Each part that fails is recorded with its traceback, and the rest go on."""
     import warnings
 
@@ -435,6 +437,7 @@ def analyze_one(name_or_path: str) -> str:
     run("mesh", lambda: _mesh(dsn, params))
     run("mass", lambda: _mass(dsn))
     run("polar", lambda: pf.speed_polar(dsn))
+    run("polar_smooth", lambda: pf.speed_polar(dsn, n_crit=SMOOTH_N_CRIT))
     run("lift_curve", lambda: pf.trimmed_sweep(dsn))
     try:  # The minimum-sink glide with its trim (below the stall), from which circling and stability start
         min_sink = pf.optimum(dsn, "min_sink", alpha_max=((out.get("polar") or {}).get("stall") or {}).get("alpha"))
@@ -456,6 +459,8 @@ def analyze_one(name_or_path: str) -> str:
         )
 
     run("stability", stability)
+    run("stability_over_speed", lambda: {key: st.over_speed(dsn, {k: onp.array(v, dtype=float) for k, v in out[key].items() if isinstance(v, list)},
+                                                            out[key]["n_crit"]) for key in ("polar", "polar_smooth")})
 
     def power():
         speeds = perf["speed"] * onp.linspace(0.95, 2.6, 16)
@@ -499,8 +504,8 @@ def analyze_one(name_or_path: str) -> str:
     run("airfoil", lambda: _airfoil(dsn, perf))
     run("drawing", lambda: _drawing(params, perf))
     out["seconds"]["total"] = time.time() - t0
-    DATA.mkdir(parents=True, exist_ok=True)
-    (DATA / f"{name}.json").write_text(json.dumps(out, allow_nan=False, separators=(",", ":")))
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / f"{name}.json").write_text(json.dumps(out, allow_nan=False, separators=(",", ":")))
     return f"{name}: {out['seconds']['total'] / 60:.1f} min, {len(out['errors'])} failed: {', '.join(out['errors']) or 'none'}"
 
 
@@ -528,6 +533,7 @@ def build() -> Path:
         page.replace("/*PLOTLY*/", plotly_js)
         .replace("/*DATA*/", f"window.FEATHER = {blob};")
         .replace("/*APP*/", app)
+        .replace("/*PACKAGE*/", "")  # Only a design's package has a script of its own (make_package.py)
     )
     OUT.mkdir(parents=True, exist_ok=True)
     path = OUT / "feather-explorer.html"

@@ -1,0 +1,102 @@
+"""The design package (make_package.py): the 3D view's meshes, the folder, and the analyses at a design's own speeds."""
+
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import make_explorer
+import make_package
+from feather import design as d
+from feather.analysis import structures
+
+ROOT = Path(__file__).resolve().parents[1]
+DESIGN = ROOT / "designs" / "design_2026.json"
+
+
+@pytest.fixture(scope="module")
+def saved():
+    return d.load_params(DESIGN), json.loads(DESIGN.with_suffix(".performance.json").read_text())
+
+
+def test_simplified_outline_keeps_its_shape():
+    circle = 20 * np.stack([np.cos(a := np.linspace(0, 2 * np.pi, 400, endpoint=False)), np.sin(a)], axis=1)
+    thin = make_package._simplified(circle, 0.05)
+    assert 20 < len(thin) < 80
+    assert np.ptp(thin, axis=0) == pytest.approx([40, 40], abs=0.1)
+    square = np.array([(0, 0), (5, 0), (10, 0), (10, 10), (0, 10), (0, 5)], dtype=float)
+    assert {tuple(q) for q in make_package._simplified(square, 0.05)} >= {(0, 0), (10, 0), (10, 10), (0, 10)}
+
+
+def test_part_mesh_sits_where_the_cad_puts_it():
+    pytest.importorskip("cadquery")
+    from feather.cad import assembly
+    from feather.cad.parts import FlatPart, StockPart
+
+    params = dict(wing_dihedral=11.0)
+    cap = StockPart(name="cap", group="spar_cap", material="carbon", stock="strip", section=(3.0, 0.3), density=1500.0,
+                    path=np.array([(80.0, 0, 5), (78, 400, 5), (70, 800, 3)]))
+    rib = FlatPart(name="rib", group="rib", material="balsa", thickness=0.8, density=100.0,
+                   outline=np.array([(0, 0), (150, 0), (150, 6), (0, 8)], dtype=float),
+                   placement=np.array([(1, 0, 0, 0), (0, 0, 1, 200), (0, 1, 0, 0), (0, 0, 0, 1)], dtype=float))
+    band = StockPart(name="band", group="fastening", material="rubber", stock="loop", section=(1.1, 0.8), density=1e3,
+                     path=np.array([(0.0, 0, 0), (0, 0, 20), (30, 0, 20), (30, 0, 20)]), mirrored_twin=False, frame="airplane")
+    (points, _), = make_package.part_mesh(params, band)  # Up its own section's axis, and a point twice
+    assert np.all(np.isfinite(points)) and np.ptp(points[:, 2]) == pytest.approx(20, abs=1.2)
+    for part in (cap, rib):
+        meshes = make_package.part_mesh(params, part)
+        shapes = assembly.placed(params, part)
+        assert len(meshes) == len(shapes) == 2  # The right half's and its twin
+        for (points, faces), (_, shape) in zip(meshes, shapes):
+            box = shape.BoundingBox()
+            assert points.min(axis=0) == pytest.approx([box.xmin, box.ymin, box.zmin], abs=0.3)
+            assert points.max(axis=0) == pytest.approx([box.xmax, box.ymax, box.zmax], abs=0.3)
+            assert faces.max() < len(points)
+    view = make_package.cad_mesh(params, [cap, rib])
+    assert [g["name"] for g in view] == ["Ribs and riblets", "Spar, leading and trailing edge"]
+    assert all(max(g["i"]) < len(g["x"]) and max(np.abs(g["y"])) < 0.81 for g in view)  # In meters
+
+
+def test_page_is_one_offline_file(tmp_path):
+    (tmp_path / "analysis").mkdir()
+    (tmp_path / "cut").mkdir()
+    (tmp_path / "cut" / "mat 1.svg").write_text("<svg/>")
+    data = dict(order=["x"], designs=dict(x=dict(name="x", note="</script>", package={})), trades=None, built="")
+    (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
+    pytest.importorskip("plotly")
+    html = make_package.write_page(tmp_path).read_text()
+    assert not re.search(r"/\*(PLOTLY|DATA|APP|PACKAGE)\*/", html)
+    assert not re.search(r"<(script|link|img)[^>]*(src|href)=[\"']?https?:", html)
+    assert html.count("<main>") == html.count("</main>") == 1 and "Feather design explorer</h1>" not in html
+    shown = json.loads(re.search(r"window\.FEATHER = (\{.*?\});</script>", html, re.S)[1])
+    assert shown["designs"]["x"]["note"] == "</script>"
+    assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]
+
+
+def test_a_folder_of_other_things_is_kept(tmp_path):
+    pytest.importorskip("plotly")
+    pytest.importorskip("cadquery")
+    (tmp_path / "notes.txt").write_text("mine")
+    with pytest.raises(SystemExit):
+        make_package.make(DESIGN, tmp_path)
+    assert (tmp_path / "notes.txt").read_text() == "mine"
+
+
+def test_analyses_follow_the_design_s_own_speeds(saved):
+    """A design trimmed at a fourth speed: the boom's angle of attack at 2 V0 and the stall from the slowest speed, which
+    took `Settings().speed_ratios`' three speeds before, whatever the design flew."""
+    params, perf = saved
+    dsn = d.make_design(params)
+    more = dict(perf)
+    n = len(np.ravel(perf["envelope_twists"])) // len(perf["envelope_speeds"])
+    twists = np.reshape(np.ravel(perf["envelope_twists"]), (-1, n))
+    for key in ("envelope_speeds", "envelope_alphas"):  # The third speed again, a little slower
+        v = np.ravel(perf[key])
+        more[key] = [v[0], v[1], (v[1] + v[2]) / 2, v[2]]
+    more["envelope_twists"] = np.vstack([twists[:2], twists[1:2], twists[2:]]).tolist()
+    assert structures.tail_boom(dsn, more)["alpha"] == pytest.approx(structures.tail_boom(dsn, perf)["alpha"], abs=1e-6)
+    more.setdefault("turn_speed", 1.05 * perf["speed"])  # Not saved with this design
+    if "turn_twist" in perf:
+        assert make_explorer._stall(dsn, more)["straight"]["speed"] == pytest.approx(min(perf["envelope_speeds"]))
