@@ -1047,7 +1047,7 @@ def sheet_vtail(params, perf, ctx):
     fx, fy, _ = tail.horn_foot
     page.polygon(P(np.array([hx, hx + fx, hx + fx, hx]),  # hx is where the foot starts, aft of the hinge
                    np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
-    page.leader(P(hx + fx / 2, hy), P(pts[:, 0].max() + 17, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
+    page.leader(P(hx + fx / 2, hy), P(h + 7, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
                 f"{tail.horn_hole_arm:g} from the hinge, {tail.horn_height:g} high")
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -0.35, f"{ys[-1] - y_tab:.1f}", text_side=1)
