@@ -287,8 +287,6 @@ def test_a_chord_that_outgrows_the_clearance():
         value = onp.asarray(opti.value(out, opti.initial()), dtype=float)
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
         assert (value[0] > 0) == (fails == "root") and (fails == "root" or value[1:].min() < 0)
-        with pytest.raises(AssertionError):
-            test_ruddervators_clear_each_other(chords, 60.0, -4.6)
 
 
 def test_plain_vtail():

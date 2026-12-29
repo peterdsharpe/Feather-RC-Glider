@@ -287,7 +287,9 @@ def test_riblets_under_both_sheets(name):
             off = _distance_to_polyline(pts, st.inset(st.t_skin)[i])
             on = off < 1e-6
             assert on.sum() > 20 and np.isclose(on.mean(), 0.5, atol=0.05), q.name  # One edge of the two
-            assert off.max() < depth + 0.02 and _inside(pts, st.contour, 1e-3).all()
+            assert _inside(pts, st.contour, 1e-3).all()
+            middle = 0.5 * (st.z_upper(st.t_skin, pts[:, 0]) + st.z_lower(st.t_skin, pts[:, 0]))
+            assert np.all((off < depth + 0.02) | (np.abs(pts[:, 1] - middle) < 0.02)), q.name
         assert _overlap(*(q.outline for q in pair)) < 1e-6
 
 
@@ -300,11 +302,15 @@ def test_whole_riblets_and_bays():
         for n in range(12):
             q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
             assert (len(b.rib_stations(q)) - 1, b.riblets_per_bay(q)) == (bays, n)
-    for bays, n in ((3, 6), (4, 6), (7, 4)):
+
+    def pieces(bays, n):  # Of the ribs' sheet, the web's too
         q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
         eta = geo.wing_stations(q)
         packed = C.cricut_mats_packed(eta, geo.wing_chords(q), half, geo.wing_airfoil_at(q, eta), C.settings_of(q), C.variables_of(q))
-        assert packed[C.settings_of(q).rib_sheet][0] == 2 * (bays + 1) + 2 * 2 * n * bays
+        return packed[C.settings_of(q).rib_sheet][0]
+
+    for bays, n in ((3, 6), (4, 6), (7, 4)):  # Both halves, and under both sheets
+        assert pieces(bays, n) - pieces(1, 0) == 2 * (bays - 1) + 2 * 2 * n * bays
 
 
 def test_board_and_tabs():

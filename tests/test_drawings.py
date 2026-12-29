@@ -336,7 +336,7 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         table = " ".join(s for s in flat if "Riblet table" in s)
         for r in riblets:
             assert f"{r['y']:.1f}" in table and f"{r['x1'] - r['x0']:.1f}" in table
-    notes = " ".join(s for s in flat if s.count("Notes") and "judged" in s)
+    notes = " ".join(s for s in flat if "Notes: " in s or "Notes (continued)" in s)
     assert "cad.nesting.GAP = 1.5" in notes and "hotwire" not in notes
     glue = dr._model_masses(params)["glue"] * 1e3
     assert f"glue, the expected growth, {glue:.2f} g" in notes
