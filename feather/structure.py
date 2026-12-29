@@ -347,6 +347,9 @@ def torque(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope):
     span at the same total, since the airplane trims to it: by strip theory, dynamic pressure x chord x `lift_slope`
     [1/rad] times the twist less its mean over the wing's area. The elastic twist follows from the torque in turn:
     `TWIST_TERMS` times over, in place of a linear solve, which an optimizer's iterate past q_D would break.
+
+    No section stalls in it. At V_D the wings of round 14 twist by 14 to 34 deg: with the lift coefficients held within
+    -0.8 and 1.2, the torque of two of them there is a quarter to a half less outboard, and 10 to 17% more at the root.
     """
     from_tip, from_root = _cumulative_matrices(ws["eta"])
     L = ws["half_span"]

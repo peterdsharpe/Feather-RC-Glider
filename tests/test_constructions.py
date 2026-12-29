@@ -114,7 +114,8 @@ def round_12_margins(name, **changes):
     params = {**saved["params"], **changes}
     design, ws = d.make_design(params), cs.wing_structure(params)
     _, aero = d.section_aero(design, saved["fastest_speed"], saved["fastest_alpha"], 1.0)
-    torque = st.torque(ws, 0.5 * st.RHO * saved["dive_speed"] ** 2, aero["CM"], design.mass_props_TOGW.mass * hw.g, 1.0)
+    torque = st.torque(ws, 0.5 * st.RHO * saved["dive_speed"] ** 2, aero["CM"], design.mass_props_TOGW.mass * hw.g, 1.0,
+                       st.helmbold(design.wing.aspect_ratio()))
     none = onp.zeros(len(ws["eta"]))
     margins = cs.constraints(ws["section"], cs.variables_of(params), none, none, none, none, torque)
     return {k: float(onp.min(onp.asarray(v, dtype=float))) for k, v in margins.items()}, ws
