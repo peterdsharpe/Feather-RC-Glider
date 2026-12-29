@@ -480,11 +480,11 @@ class Settings:
     hours_weight: float = 0.0
     # What is bought or counted, at a value that exists: names of design variables held at the start's values (sheet and
     # strip thicknesses, the boom, the cell, whole "cap_layers" or their "cap_ends"), and the ribs as whole bays in each half,
-    # with whole riblets in each (A, A'; None: both spacings free). A result with these free is a guide to which stock to
+    # with whole riblets in each (A, A'); None leaves a spacing free. A result with these free is a guide to which stock to
     # hold, not a design to build: rounded afterwards, round 12's designs each missed three to nine requirements.
     held: tuple = ()
     rib_bays: int | None = None
-    riblets_per_bay: int = 0
+    riblets_per_bay: int | None = None
     # The planform's smoothing across its breaks (geometry.wing_roughness), in sink rate [m/s]: per unit of the
     # chords' roughness (squared second differences over the root chord) and per deg^2 of the twists'
     chord_roughness_weight: float = 1e-2
@@ -593,7 +593,6 @@ def _problem(
             if kind in ("A", "A'", "H"):
                 if settings.rib_bays:  # As the CAD lays them out (`builtup.rib_stations`)
                     p["rib_spacing"] = p["span"] / 2 / settings.rib_bays
-                    p["riblet_spacing"] = p["rib_spacing"] / (settings.riblets_per_bay + 1)
                 else:
                     p["rib_spacing"] = opti.variable(init_guess=float(np.clip(p["rib_spacing"], 0.011, 0.45)), log_transform=True,
                                                      lower_bound=0.01, upper_bound=0.5)
@@ -602,7 +601,9 @@ def _problem(
                         init_guess=float(np.clip(p["rib_cap_thickness"], 1.05 * hw.rib_cap_thickness_min, 0.9e-3)), log_transform=True,
                         lower_bound=hw.rib_cap_thickness_min, upper_bound=1e-3,
                     )
-            if kind in ("A", "A'") and not settings.rib_bays:
+            if kind in ("A", "A'") and settings.riblets_per_bay is not None:
+                p["riblet_spacing"] = p["rib_spacing"] / (settings.riblets_per_bay + 1)
+            elif kind in ("A", "A'"):
                 p["riblet_spacing"] = opti.variable(init_guess=float(np.clip(p["riblet_spacing"], 0.0055, 0.45)),
                                                     log_transform=True, lower_bound=0.005, upper_bound=0.5)
             # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve): at least
@@ -707,27 +708,8 @@ def _problem(
 
     def lift_to_drag(trim):
         velocity = trim.op_point.velocity
-        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity) + trim.induced_correction
-                + getattr(trim, "couple_drag", 0.0))
+        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity) + trim.induced_correction)
         return trim.aero["L"] / drag
-
-    def couple_drag(trim):
-        """
-        The drag [N] that the sections' own moments owe a rotating airplane: AeroBuildup adds each strip's pitching
-        moment as a couple, which in a turn's rotation omega does work omega . C. With the moments in trim (omega . M = 0),
-        its drag D then has D V = (each strip's drag times its own airspeed) - omega . C: a nose-up couple pays for
-        lift tilted forward, as thrust that no flow gives (the wake's dissipation is the strips' drag). So the drag
-        is D + omega . C / V, C the components' moments less their strips' forces' (round 12, attempt 10: A' wings grew
-        reflexed root chords of 0.9-1.5 m and turned at L/D 22.5, sinking 0.145 m/s against 0.177 straight).
-        """
-        op = trim.op_point
-        rotation = op.convert_axes(op.p, op.q, op.r, from_axes="body", to_axes="geometry")
-        power = 0.0
-        for comp in [*trim.aero["wing_aero_components"], *trim.aero["fuselage_aero_components"]]:
-            for i in range(3):
-                strips = sum(np.cross(x, F, manual=True)[i] for F, x in comp.sectional_loads)
-                power = power + rotation[i] * (comp.M_g[i] - strips)
-        return power / op.velocity
 
     def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, **kwargs):
         gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
@@ -748,13 +730,11 @@ def _problem(
             design, trim, twist, camber, settings.model_size, settings.lifting_line_induced_drag,
             settings.lifting_line_strips,
         )
-        trim.couple_drag = couple_drag(trim) if "bank_angle_deg" in kwargs else 0.0  # Only the turn rotates
         opti.subject_to(
             [
                 trim.op_point.alpha_deg == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
                 trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity) - trim.induced_correction
-                - trim.couple_drag,
             ]
         )
         return trim, gamma, twist
@@ -1227,7 +1207,6 @@ def _problem(
         turn_sink_rate=turn_sink_rate,
         turn_radius=turn_speed**2 / (hw.g * np.tand(settings.turn_bank_angle)),
         turn_LD=lift_to_drag(turn),
-        turn_couple_drag=turn.couple_drag,  # [N] (`couple_drag`)
         turn_elevator=turn.deflections_deg["Elevator"],
         turn_rudder=turn.deflections_deg["Rudder"],
         turn_sideslip=turn.op_point.beta_deg,

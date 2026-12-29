@@ -16,7 +16,7 @@ resolution-markers = [
 [[package]]
 name = "aerosandbox"
 version = "5.0.0.dev0"
-source = { git = "https://github.com/peterdsharpe/AeroSandbox?rev=7f3e260b#7f3e260be5da4f2d8f7c1e5ce169b53ddd87db7d" }
+source = { git = "https://github.com/peterdsharpe/AeroSandbox?rev=6378e966#6378e9666107fe67c0e82aa6723943594cfeedd4" }
 dependencies = [
     { name = "casadi" },
     { name = "dill" },
@@ -597,7 +597,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aerosandbox", git = "https://github.com/peterdsharpe/AeroSandbox?rev=7f3e260b" },
+    { name = "aerosandbox", git = "https://github.com/peterdsharpe/AeroSandbox?rev=6378e966" },
     { name = "cadquery", marker = "extra == 'cad'", specifier = ">=2.6" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "plotly", marker = "extra == 'explorer'", specifier = ">=7.3.0" },
