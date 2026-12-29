@@ -12,12 +12,15 @@ from feather import geometry as geo
 from feather import hardware as hw
 
 ROOT = Path(__file__).resolve().parents[1]
+FINAL = ("A_h1_b4_x", "A1_h1_b5_thincaps", "H_h1_b5_x")  # The designs of 2026-12-29 whose packages were reviewed
 STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
 
 
 def load(name):
     if (ROOT / "designs" / f"{name}.json").exists():
         return d.load_params(ROOT / "designs" / f"{name}.json")
+    if name in FINAL:
+        return d.load_params(ROOT / "tests" / "data" / f"{name}.json")
     return d.load_params(STANDINS / f"{name}_standin.json")
 
 
@@ -260,14 +263,47 @@ def test_the_battery_comes_out(design):
     box = shapes["battery"].BoundingBox()
     slide = pod.battery_slide
     way = cq.Solid.makeBox(box.xlen + 2 * slide - 0.02, box.ylen, 60, cq.Vector(box.xmin - slide + 0.01, box.ymin, box.zmax - 60))
-    for name in ("pod_shell", "avionics_mount", "boom"):
+    for name in ("pod_shell_bottom", "pod_shell_top", "avionics_mount", "boom"):
         assert way.intersect(shapes[name]).Volume() < 1e-3, name
     assert way.intersect(shapes["pod_hatch"]).Volume() > 50.0
-    assert shapes["pod_hatch"].intersect(shapes["pod_shell"]).Volume() < 1e-6
+    assert shapes["pod_hatch"].intersect(shapes["pod_shell_bottom"]).Volume() < 1e-6
     straps = [p for p in parts if p.name.startswith("battery_strap")]
     assert len(straps) == 2
     for p in straps:
         assert p.path[:, 2].min() < box.zmin and p.path[:, 1].max() > box.ymax and box.xmin < p.path[0, 0] < box.xmax
+
+
+@pytest.mark.parametrize("name", FINAL)
+def test_the_pod_goes_together_in_the_sequences_order(name):
+    """Each part of the pod moves into its place, in the build sequence's order and from the side it says, past everything
+    already there; with the shell's top off, the brick lifts out and nothing lies over the lines, which are tied by then."""
+    from feather.drawings import sequence
+
+    params = load(name)
+    shapes = {n: s for p in assembly.fuselage_parts(params) for n, s in assembly.placed(params, p)}
+    tail_, up, down = (1, 0, 0), (0, 0, 1), (0, 0, -1)
+    length = params["x_tail"] * 1e3 - pod.boom_front(params)
+    order = [("avionics_mount", tail_), ("wing_mount", tail_), ("brick", up), ("pod_shell_bottom", down), ("battery", down), ("pod_hatch", down),
+             ("pull_line_right", None), ("pull_line_left", None), ("pod_shell_top", up)]
+    there = ["motor_mount", "motor", "motor_bolts", "boom"]
+    for part, way in order:
+        far = (0.0,) if way is None else (0.0, 0.3, 1.0, 3.0, 8.0, 16.0, 30.0, 45.0) if way != tail_ else (0.0, 1.0, 20.0, 100.0, 0.5 * length, length)
+        for d_ in far:
+            moved = shapes[part] if way is None else shapes[part].translate(cq.Vector(*(d_ * w for w in way)))
+            for other in there:
+                assert moved.intersect(shapes[other]).Volume() < 0.05, (part, d_, other)  # mm^3
+        there.append(part)
+    # The same order in words
+    steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)
+    words = ["glue the boom into the socket", "slide on the avionics mount", "then the wing mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "a Spectra line from each servo",
+             "Shell's top on"]
+    at = [steps.index(w) for w in words]
+    assert at == sorted(at)
+    # Both halves of the shell reach the boom behind, and close on each other
+    top, bottom, whole = shapes["pod_shell_top"], shapes["pod_shell_bottom"], pod.pod_shell(params).val()
+    assert whole.cut(top).cut(bottom).Volume() < 0.05
+    end = cq.Solid.makeBox(0.3, 50, 50, cq.Vector(pod.shell_end(params) - 0.6, -25, -35))
+    assert pod.boom(params).distance(whole.intersect(end)) < 2 * pod.clearance
 
 
 def test_pegs_bands_and_wires_are_in_the_bill(design):

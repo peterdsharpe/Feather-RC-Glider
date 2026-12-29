@@ -49,6 +49,14 @@ SCALES = [2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20]  # Drafting scales 1:n to choos
 # The wing constructions of 2026-12-27 (feather.constructions), whose caps and web run to the tip
 WING_2026 = {"A": "built up, bottom open", "A'": "built up, bottom covered", "H": "foam nose, built-up aft",
              "B'": "molded, carbon tissue", "B": "molded, glass"}
+WING_NAMES = {"A": "built-up wing, open bottom", "A'": "built-up wing, covered bottom", "H": "foam-nosed wing, open bottom",
+              "B'": "molded wing, carbon tissue", "B": "molded wing, glass"}
+
+
+def plain_name(params: dict) -> str:
+    """What to call a design on its drawings, e.g. "Feather A: built-up wing, open bottom"."""
+    kind = params["wing_construction"]
+    return f"Feather {kind}: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
 
 
 def _monospace_font() -> str:
@@ -416,7 +424,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
 
     ##### Header
     y = PAGE[1] - MARGIN - 0.2
-    sheet.text((MARGIN, y), title, size=18, weight="bold")
+    sheet.text((MARGIN, y), title, size=min(18, 4.6 * 72 / (0.6 * len(title))), weight="bold")  # Clear of the performance table
     sheet.text((MARGIN, y - 0.28), "Peter Sharpe" + (f"  |  {subtitle}" if subtitle else ""), size=9)
     sheet.text((MARGIN, y - 0.5), f"Dimensions in mm; x from the wing\nroot leading edge. Scale 1:{n_scale:g}, letter.")
 
@@ -651,7 +659,7 @@ def _airfoil_detail(sheet, perf, wing, xy, width, params):
     """
     xsec = wing.xsecs[0]
     chord = float(xsec.chord)
-    airfoil = xsec.airfoil
+    airfoil = geo.wing_airfoil_at(params, 0.0)  # As built (the wing's sections are as the air sees them, their film sagged)
     for n in [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8]:
         s = 1 / (n * u.inch)
         if chord * s <= width - 0.1:

@@ -171,17 +171,17 @@ def pod_shell(params: dict) -> cq.Workplane:
     """
     The pod's shell [mm], in LW-PLA, `hardware.pod_shell_thickness` thick: the model's outer surface
     (`geometry.pod_xsecs`) less the same sections, each `shell_wall` smaller across both ways. Open in front, where
-    the motor mount's plate closes it (glued at its rim), and behind, where it ends on the boom: there its last
-    section is the boom's bore, so that it feathers out onto the boom (judged: glued there). The pull lines leave it
+    the motor mount's plate closes it (glued at its rim), and behind, where it ends on the boom: its wall runs on down to
+    the boom's bore there, and feathers out on it over its last millimeter (judged: glued there). The pull lines leave it
     through a notch in its taper. It prints in two halves (`shell_halves`).
     """
     xsecs = geo.pod_xsecs(params)
     n = len(xsecs)
     outer = _loft([shell_section(params, i) for i in range(n)])
     x_taper = float(xsecs[-1].xyz_c[0]) * MM
-    r_bore = boom_radius(params, x_taper - 30.0) + clearance  # The boom tapers back: its largest radius there
+    r_bore, r_end = boom_radius(params, x_taper - 2.0) + clearance, float(xsecs[-1].width) * MM / 2 - shell_wall
     inner = [shell_section(params, i, shell_wall) for i in range(n - 1)]
-    inner.append([cq.Vector(x_taper, r_bore * np.cos(t), geo.boom_z * MM + r_bore * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 73)[:-1]])
+    inner.append([cq.Vector(x_taper, r_end * np.cos(t), geo.boom_z * MM + r_end * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 73)[:-1]])
     shell = cq.Workplane().add(outer).cut(cq.Workplane().add(_loft(inner)))
     shell = shell.cut(_rod(x_taper - 40, x_taper + 1, 0, geo.boom_z * MM, r_bore))
     # The pull lines' exit: a notch down to the parting, so that the top half lifts off with the lines tied
