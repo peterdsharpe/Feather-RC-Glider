@@ -420,12 +420,11 @@ def rib_rows(params, parts) -> list[dict]:
     rows = []
     for i, (y, pieces) in enumerate(_snap_stations(params, rib_stations_of(parts))):
         xs, zu, zl = wing.section(params, min(y / b2, 1.0))
-        tabs, zb = [], None
-        for p in pieces:
-            pts = rib_xz(p, p.outline)
-            t, z0 = _tabs(pts)
-            tabs += t
-            zb = z0 if zb is None else min(zb, z0)
+        tabs = []
+        feet = [_tabs(rib_xz(p, p.outline)) for p in pieces]
+        zb = min(z0 for _, z0 in feet)
+        for t, z0 in feet:
+            tabs += t if z0 < zb + 0.05 else []  # The pieces that stand on the board (a nose lies on the D-box's sheet)
         heights = [float(np.interp(x, xs, zl) - zb) for x, _ in sorted(tabs)]
         rows.append(dict(n=i, y=y, chord=float(wing.chord(params, min(y / b2, 1.0))), twist=float(wing.twist(params, min(y / b2, 1.0))),
                          x_le=float(xs[0]), tabs=sorted(tabs), tab_heights=heights, board_z=zb, pieces=pieces))
@@ -643,7 +642,7 @@ def sheet_plan(params, perf, ctx):
                  "/".join(f"{x - r['x_le']:.0f}" for x, _ in r["tabs"]), "/".join(f"{h:.1f}" for h in r["tab_heights"])]
                 for r in ribs]
         note = (f"Rib table [mm, deg]: y of the rib's plane; twist nose-up about the spar; tab x from the rib's LE; tab h "
-                f"from the rib's lower edge to the board (z = {ribs[0]['board_z']:.2f}).")
+                f"from the rib's lower edge to the board (z = {ribs[-1]['board_z']:.2f}); rib 0 leans {params['wing_dihedral']:.2f} deg outboard.")
         page, bottom = _table_sheets(pages, page, y_top, note, header, rows, "Wing half plan: rib table (continued)")
         y_top = bottom - 0.3
     if riblets:
@@ -700,7 +699,7 @@ def sheet_ribs(params, perf, ctx):
 
     for r, (lo, hi) in zip(ribs, boxes):
         w, h = (hi[0] - lo[0]) * s, (hi[1] - lo[1]) * s
-        title = (f"Rib {r['n']}  y {r['y']:.1f}  twist {r['twist']:+.2f} deg  x{bom.copies(r['pieces'][0])} (L and R)")
+        title = (f"Rib {r['n']}  y {r['y']:.1f}" + (f"  leans {params['wing_dihedral']:.2f} deg" if r["n"] == 0 else "") + f"  twist {r['twist']:+.2f} deg  x{bom.copies(r['pieces'][0])} (L and R)")
         need_w, need_h = max(w + 0.8, len(title) * CHAR + 0.6), h + 0.85
         if page is None or x_cursor + need_w > page.size[0] - EDGE:
             if page is not None:
@@ -1245,7 +1244,7 @@ def sheet_tooling(params, perf, ctx):
     n, s = _choose((b2, te.max() - le.min()), (page.width - 0.8, 2.4))
     page.scale = f"1:{n:g} (plan)"
     page.heading("Tooling: the building board plan (overview; full size in templates/) and the jig parts",
-                 f"Plan at 1:{n:g}. Each rib stands on its two tabs on the board (z = {ribs[0]['board_z']:.2f} in the wing "
+                 f"Plan at 1:{n:g}. Each rib stands on its two tabs on the board (z = {ribs[-1]['board_z']:.2f} in the wing "
                  "half frame) at its station; the printed jig holds it there." if ribs else "")
     origin = (EDGE + 0.4, page.top - 0.85 + s * le.min())
     P = _plan_view(page, params, origin, s)
@@ -1323,7 +1322,7 @@ def _sheet_joining(params, parts) -> list:
     lo, hi = pts.min(axis=0), pts.max(axis=0)
     mid = page.size[0] / 2
     front = np.array([mid, page.top - 1.0 - s * hi[2]])  # y right, z up: seen from behind
-    plan = np.array([mid, front[1] + s * lo[2] - 0.95 + s * lo[0]])  # y right, x down
+    plan = np.array([mid, front[1] + s * lo[2] - 1.15 + s * min(lo[0], 0.0)])  # y right, x down
     F = lambda q: front + s * np.asarray(q)[..., [1, 2]]  # noqa: E731
     T = lambda q: plan + s * np.stack([np.asarray(q)[..., 1], -np.asarray(q)[..., 0]], axis=-1)  # noqa: E731
     shown = []

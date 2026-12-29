@@ -751,7 +751,7 @@ def web_span(params) -> tuple:
 
 def _rib_body(st: Station, brace=None, wedge=False):
     """The rib at station st, in its chord frame: {'nose': outline or None, 'tail': outline}, apart by the web, or by the
-    brace or the wedge in its place; and where its caps start and its balsa ends."""
+    brace in its place, or, where only the wedge fits between the caps, by the caps; and where its caps start and its balsa ends."""
     kind = st.kind
     out = {}
     notches = [n for n in (st.cap_notch(True), st.cap_notch(False)) if n is not None]
@@ -761,7 +761,7 @@ def _rib_body(st: Station, brace=None, wedge=False):
             face = _bool("cut", face, _face(n))
         return face
 
-    x_web = np.array([-0.5, 0.5]) * (np.sqrt(st.sv.le_strip_area) * MM if wedge else st.t_web) if brace is None else brace["x"] - st.x_spar + np.array([-0.5, 0.5]) * brace["thickness"]
+    x_web = np.array([-0.5, 0.5]) * (st.x_cap_aft - st.x_cap_front if wedge else st.t_web) if brace is None else brace["x"] - st.x_spar + np.array([-0.5, 0.5]) * brace["thickness"]
     if kind in ("A", "A'"):
         square, x_seat = st.le_square()
         nose = st.inset_face(st.t_skin, x_seat, st.xs + x_web[0])

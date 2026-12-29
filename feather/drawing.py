@@ -491,7 +491,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps, "
          f"{layers_at_root:.0f} layer{'' if round(layers_at_root) == 1 else 's'} at the root,\n"
-         f"on a balsa web to the tip, at {params['spar_x_over_c']:.0%} chord"
+         f"on a balsa web, at {params['spar_x_over_c']:.0%} chord"
          if params["wing_construction"] in WING_2026 else
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
          f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),

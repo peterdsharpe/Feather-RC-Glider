@@ -150,7 +150,8 @@ def _readme(out, name, source, params, totals, flown, tools, mats, problems, wri
         "",
         f"Parts: {len(flown)} flown ({sum(bom.copies(p) for p in flown)} pieces with the left half's), "
         f"{len(tools)} tooling and patterns. CAD mass of the flown parts as built {totals['cad_flown_g']:.2f} g; the mass "
-        f"model's all-up mass {totals['model_g']:.2f} g (it adds glue and margins that have no part: see masses.txt).",
+        f"model's all-up mass {totals['model_g']:.2f} g (it adds glue that has no part: see masses.txt; with it the CAD's all-up "
+        f"mass is {totals.get('cad_all_up_g', float('nan')):.2f} g).",
         f"Cricut mats: {len(mats)}" + (f"; nesting PROBLEMS: {len(problems)} (cut/summary.txt)" if problems else "; nesting checked, no overlaps"),
         "",
         "What is where:",

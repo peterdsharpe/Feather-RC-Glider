@@ -141,15 +141,19 @@ def sheet_root_joint(params, perf, ctx):
     y0, y1, _ = builtup.web_span(params)
     root = builtup.station(params, 0.0)
     g = np.radians(params["wing_dihedral"])
-    n = 5
+    part = next(p for p in builtup.parts(params) if p.name == "dihedral_brace")
+    uv = np.asarray(part.outline)
+    y_s = b["y0"]  # Where the plane of symmetry meets the half at the spar's height: both halves are drawn from there
+    reach = min(b["arm"] + 12.0, 32.0)
+    ahead, behind = 9.2 + max(0.0, -b["slope"] * reach), 11.0 + max(0.0, b["slope"] * reach - 9.0)
+    tall = ahead + behind + np.ptp(uv[:, 1]) + (reach - b["arm"]) * np.sin(g) + 3  # Of both views [mm]
+    n = next((k for k in (5, 4, 3, 2) if tall * k / dr.IN < 5.4), 1)
     s = n / dr.IN
     page = dr.Page("Detail: root joint", dr.TABLOID, f"{n}:1")
     page.heading(f"Root joint at {n}:1: the dihedral brace, on edge between the spar caps, in the web's place",
                  f"{b['thickness']:g} mm carbon plate, {2 * b['arm']:.1f} long. Its edges are glued to the caps' inner faces with slow epoxy.")
-    y_s = b["y0"]  # Where the plane of symmetry meets the half at the spar's height: both halves are drawn from there
-    reach = min(b["arm"] + 12.0, 32.0)
     # Plan: y to the right, x aft down the sheet, unfolded along each half
-    o = np.array([page.size[0] / 2, page.top - 2.9])
+    o = np.array([page.size[0] / 2, page.top - 1.05 - s * ahead])
     x_0 = root.x_spar + b["slope"] * y_s
     P = lambda y, x: o + s * np.array([y, -(x - x_0)])  # noqa: E731
     w = root.cap_width
@@ -172,7 +176,7 @@ def sheet_root_joint(params, perf, ctx):
     x_b, t_b = b["x"], b["thickness"]
     page.polygon([P(-b["arm"], x_b - t_b / 2), P(b["arm"], x_b - t_b / 2), P(b["arm"], x_b + t_b / 2), P(-b["arm"], x_b + t_b / 2)],
                  lw=dr.OUTLINE, fill="#444444", zorder=6)
-    page.text(P(-reach, root.x_spar - 9.2), "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
+    page.text([P(-reach, 0)[0], page.top - 0.85], "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
     page.line([P(0, root.x_spar - 8.5), P(0, root.x_spar + 11)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}; the web starts here", text_side=1)
     page.dimension(P(reach + 1, xs[-1] - w / 2), P(reach + 1, xs[-1] + w / 2), 0.15, f"cap {w:.1f}")
@@ -180,9 +184,8 @@ def sheet_root_joint(params, perf, ctx):
     page.line([P(-reach, x_0), P(3, x_0)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(P(-b["arm"] - 4, x_b), P(-b["arm"] - 4, x_0), 0.3, f"{x_b - x_0:.2f}")
     # Elevation: the brace in the airplane's frame, and the caps' inner faces
-    part = next(p for p in builtup.parts(params) if p.name == "dihedral_brace")
-    uv = np.asarray(part.outline)
-    o2 = np.array([o[0], P(0, root.x_spar + 11)[1] - 1.55 - s * uv[:, 1].max()])
+    z_top = uv[:, 1].max() + (reach - b["arm"]) * np.sin(g) + 1
+    o2 = np.array([o[0], P(0, x_0 + behind)[1] - 0.75 - s * z_top])
     E = lambda p: o2 + s * np.asarray(p, dtype=float)  # noqa: E731
     for side in (1, -1):
         for upper in (True, False):
@@ -193,12 +196,13 @@ def sheet_root_joint(params, perf, ctx):
                     [*zip(y_s + ys, z_in), *zip(y_s + ys[::-1], z_out[::-1])]]
             page.polygon([E(q) for q in quad], lw=dr.THIN, fill="#9a9a9a", zorder=3)
     page.polygon(E(uv), lw=dr.OUTLINE, fill="#666666", zorder=4)
-    page.text(E([-reach, uv[:, 1].max() + 6]), "Brace from behind, as it stands in the airplane, between the caps (its outline before its edges are filed to their slope)", weight="bold")
+    page.text(E([-reach, z_top]) + [0, 0.15], "Brace from behind, as it stands in the airplane, between the caps (its outline before its edges are filed to their slope)", weight="bold")
     lo, hi = uv.min(axis=0), uv.max(axis=0)
     page.dimension(E([lo[0], lo[1]]), E([hi[0], lo[1]]), -0.45, f"{hi[0] - lo[0]:.1f}", text_side=1)
     mid = uv[np.abs(uv[:, 0]) < 0.05][:, 1]
-    page.dimension(E([0.0, mid.min()]), E([0.0, mid.max()]), -0.35, f"{np.ptp(mid):.2f}")
-    end = uv[uv[:, 0] > hi[0] - 1.0]
+    page.text(E([0.0, mid.mean()]), f"{np.ptp(mid):.2f} deep\nat the middle", color="w", ha="center", size=dr.FONT - 1, zorder=9)
+    out = uv @ [np.cos(g), np.sin(g)]  # Along the right half
+    end = uv[out > out.max() - 0.01]
     page.dimension(E(end[np.argmin(end[:, 1])]), E(end[np.argmax(end[:, 1])]), -0.35, f"{np.linalg.norm(end[np.argmax(end[:, 1])] - end[np.argmin(end[:, 1])]):.2f}")
     _note(page, (dr.EDGE, page.bottom + 0.75), [
         part.label[0].upper() + part.label[1:] + ".",
@@ -211,31 +215,32 @@ def sheet_root_joint(params, perf, ctx):
 def sheet_tail_linkage(params, perf, ctx):
     from feather import drawings as dr
 
-    page = dr.Page("Detail: tail adapter and linkage", dr.TABLOID, "2:1; linkage 4:1")
-    page.heading("Tail adapter and linkage: " + sequence.linkage_text(params),
-                 "Each line runs from its servo over the boom to its horn, and pulls the ruddervator into the V; the spring pulls it back out.")
     a = tail.adapter(params)
     mount = tail.vtail_mount(params).val()
+    bb = mount.BoundingBox()
+    n2 = next((k for k in (2, 1.5) if (bb.xlen + 12 + bb.ylen) * k / dr.IN < 6.7 and (bb.ylen + bb.zlen) * k / dr.IN < 5.0), 1)
+    page = dr.Page("Detail: tail adapter and linkage", dr.TABLOID, f"{n2:g}:1; linkage 4:1")
+    page.heading("Tail adapter and linkage: " + sequence.linkage_text(params),
+                 "Each line runs from its servo over the boom to its horn, and pulls the ruddervator into the V; the spring pulls it back out.")
     x0, x1 = a["x_front"] - tail.gap / 2, a["x_back"]
     zb = geo.boom_z * MM
-    s = 2 / dr.IN
+    s = n2 / dr.IN
     length = x1 - x0
-    bb = mount.BoundingBox()
     shapes = [(_slab(pod.boom(params), x0 - 12, x1), FILL["boom"]), (mount, FILL["printed"])]
     o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), page.top - 0.95 - s * bb.zmax])
     Q = _draw(page, shapes, "side", o, s)
-    page.text((dr.EDGE + 0.5, page.top - 0.72), "Adapter, side view, 2:1", weight="bold")
+    page.text((dr.EDGE + 0.5, page.top - 0.72), f"Adapter, side view, {n2:g}:1", weight="bold")
     page.dimension(Q([x0, bb.zmin]), Q([x1, bb.zmin]), -0.2, f"{length:.1f}", text_side=1)
     page.dimension(Q([params["x_tail"] * MM, bb.zmin]), Q([x1, bb.zmin]), -0.55, f"{x1 - params['x_tail'] * MM:.1f} wall behind the boom", text_side=1)
     o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), Q([0, bb.zmin])[1] - 1.25 - s * bb.ymax])
     Q = _draw(page, shapes, "top", o, s)
-    page.text(Q([x0 - 12, bb.ymax]) + [-0.4, 0.12], "Top view, 2:1", weight="bold")
+    page.text(Q([x0 - 12, bb.ymax]) + [-0.4, 0.12], f"Top view, {n2:g}:1", weight="bold")
     page.dimension(Q([x0 - 12.5, -a["outer_radius"]]), Q([x0 - 12.5, a["outer_radius"]]), 0.12, f"{2 * a['outer_radius']:.1f}")
     # From ahead, with the panels' roots
     ox = dr.EDGE + 1.9 + s * (length + 12) + s * bb.ymax
     o = np.array([ox, page.top - 0.95 - s * bb.zmax])
     Q = _draw(page, [(mount, FILL["printed"])], "front", o, s)
-    page.text(Q([-bb.ymax, bb.zmax]) + [0, 0.23], "From ahead, 2:1", weight="bold")
+    page.text(Q([-bb.ymax, bb.zmax]) + [0, 0.23], f"From ahead, {n2:g}:1", weight="bold")
     v = np.radians(params["vtail_dihedral"])
     r = 1.05 * bb.ymax / np.cos(v)
     for side in (1, -1):
