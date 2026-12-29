@@ -578,9 +578,14 @@ def _problem(
         variable("vtail_dihedral", *settings.vtail_dihedral_bounds)
         variable("vtail_incidence", -15, 15)
         if settings.variant == "clean_sheet":
-            # The panel's chords at its stations, its span, and the tail adapter that holds it (`geometry.make_vtail`,
-            # `geometry.vtail_adapter`); the hinge stays at the start's fraction of the chord
-            variable("vtail_chords", lower_bound=0, scale=0.05)
+            # The panel's chords, its span, and the tail adapter that holds it (`geometry.make_vtail`,
+            # `geometry.vtail_adapter`); the hinge stays at the start's fraction of the chord. The panel is a trapezoid, by
+            # its root's chord and its tip's: with every station's free, the optimizer cut necks and zigzags into it (round
+            # 14: 46, 124, 48, 83, 0 and 5 mm), whose aerodynamics AeroBuildup does not resolve (it gave a panel necked at
+            # the root 2.2 times the lift of a vortex lattice)
+            if "vtail_chords" not in settings.held:
+                ends = opti.variable(init_guess=np.array(start["vtail_chords"], dtype=float)[np.array([0, -1])], lower_bound=0, scale=0.05)
+                p["vtail_chords"] = ends[0] + (ends[1] - ends[0]) * onp.asarray(geo.vtail_stations(p), dtype=float)
             variable("vtail_panel_span", lower_bound=0, scale=0.2)
             variable("vtail_adapter_wall", lower_bound=hw.print_wall_min, scale=1e-3)
             variable("vtail_tab_depth", lower_bound=0, scale=1e-2)
