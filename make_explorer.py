@@ -349,13 +349,13 @@ def _stall(dsn, perf) -> dict:
     from feather import handling
 
     params, settings = dsn.params, d.Settings()
-    eta, chords = geo.wing_stations(params), geo.wing_chords(params)
+    eta, chords = geo.wing_stations(params), d.air_chords(params)
     n = len(eta)
     mac = dsn.wing.mean_aerodynamic_chord()
     airfoil = d.mean_chord_airfoils(params, mac)
     wing_args = dict(
         eta=eta, half_span=params["span"] / 2, chord=chords, dihedral=params["wing_dihedral"], airfoil=airfoil,
-        x=geo.wing_leading_edge_x(params, chords, eta) + chords / 4, xyz_ref=dsn.mass_props_TOGW.xyz_cg, model_size=settings.model_size,
+        x=geo.wing_leading_edge_x(params, geo.wing_chords(params), eta) + chords / 4, xyz_ref=dsn.mass_props_TOGW.xyz_cg, model_size=settings.model_size,
     )
     built_in = onp.asarray(geo.wing_twists(params), dtype=float)
     slow = int(onp.argmin(settings.speed_ratios))

@@ -323,14 +323,13 @@ def deflection(ws: dict, moment):
     return L * np.dot(from_root, slope)
 
 
-def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor):
+def torque(ws: dict, dynamic_pressure, Cm, lift, load_factor):
     """
-    The elastic twist [deg] of the stations, nose-up positive, from the torsion about the spar of the
-    sections' pitching moment about their quarter chord (`Cm`), their lift there (`lift` [N], both
-    halves, spread by `lift_per_length`), and the weight of the structure at its centroid, times
-    `load_factor`. The root is clamped.
+    The torque about the spar [N m, nose-up positive] at the stations, of the sections' pitching moment about their
+    quarter chord (`Cm`), their lift there (`lift` [N], both halves, spread by `lift_per_length`), and the weight of
+    the structure at its centroid, times `load_factor`.
     """
-    from_tip, from_root = _cumulative_matrices(ws["eta"])
+    from_tip, _ = _cumulative_matrices(ws["eta"])
     L = ws["half_span"]
     c = ws["chord"]
     mass, x_cg = mass_per_length(ws)
@@ -339,8 +338,13 @@ def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor):
         + lift_per_length(ws, lift) * (ws["spar_x_over_c"] - 0.25) * c
         + load_factor * hw.g * mass * (x_cg - ws["spar_x_over_c"]) * c
     )
-    torque = L * np.dot(from_tip, torque_per_length)
-    return 180 / np.pi * L * np.dot(from_root, torque / ws["GJ"])
+    return L * np.dot(from_tip, torque_per_length)
+
+
+def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor):
+    """The elastic twist [deg] of the stations, nose-up positive, under `torque`. The root is clamped."""
+    _, from_root = _cumulative_matrices(ws["eta"])
+    return 180 / np.pi * ws["half_span"] * np.dot(from_root, torque(ws, dynamic_pressure, Cm, lift, load_factor) / ws["GJ"])
 
 
 def ultimate_stresses(ws: dict, weight):
