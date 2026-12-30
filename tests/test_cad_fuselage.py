@@ -118,9 +118,9 @@ def test_the_shell_is_smooth(name):
         assert onp.abs(onp.diff(slope)).max() < 12 and abs(slope[0]) < 8 and abs(slope[-1]) < 5, name  # deg; 33 to 48 at the corners before
         tail_ = x[:-1] - params["x_nose"] >= float(box["x1"]) - 1e-6
         assert slope[tail_].min() > -21, name  # deg: 1.5 times the rule's mean, and the top's
-    assert w[0] == h[0] == pytest.approx(geo.pod_front_radius) and 0.5e-3 < geo.spinner_diameter / 2 - w[0] < 1.6e-3 and xsecs[0].shape == xsecs[-1].shape == 2
+    assert (w[0], h[0]) == pytest.approx([geo.pod_front_radius] * 2) and 0.5e-3 < geo.spinner_diameter / 2 - w[0] < 1.6e-3 and xsecs[0].shape == xsecs[-1].shape == 2
     boom = geo.boom_diameters(params, float(box["x3"]) / (params["x_tail"] - params["x_nose"]))[0] / 2
-    assert w[-1] == h[-1] == pytest.approx(boom + geo.pod_fit_clearance + hw.pod_shell_thickness, abs=0.2e-3)
+    assert (w[-1], h[-1]) == pytest.approx([boom + geo.pod_fit_clearance + hw.pod_shell_thickness] * 2, abs=0.2e-3)
 
 
 def test_shell_hugs_its_contents():

@@ -98,7 +98,7 @@ def pod_box(params: dict) -> dict:
     The shell round the brick and the cell, and how far it runs. Inside its wall it is a superellipse of exponent `pod_shape`, on
     which the brick's upper corners and the lower corners of the cell's slot stand. Relative to x_nose and to the boom's axis [m]:
     x0 and x1 (where it is full: the brick on its tray), x2 (the slot's end), x3 (the shell's end, on the boom); half_width, top
-    and bottom (of the shell, both positive); at x2, half_width_2 and bottom_2; and slot_width, slot_bottom (half, the cell's slot
+    and bottom (of the shell, both positive); at x2, half_width_2 and bottom_2; end_radius, at x3; and slot_width, slot_bottom (half, the cell's slot
     with its walls and floor).
     """
     n, shell, wall = pod_shape, hw.pod_shell_thickness, hw.pod_slot_wall
@@ -120,7 +120,8 @@ def pod_box(params: dict) -> dict:
     b = (brick_top + slot_bottom) / (reach(brick_width, a) + reach(slot_width, a))
     center = brick_top - b * reach(brick_width, a)
     top, bottom = center + b, b - center
-    r_end = pod_end_radius(params)
+    # Where it ends, its bore on the boom and its wall, printed whole: a turn of tape covers the edge
+    r_end = boom_diameters(params, x2 / (params["x_tail"] - params["x_nose"]))[0] / 2 + pod_fit_clearance + shell
     # At the slot's end the top and the sides have begun to close towards the boom, and the slot's corners still stand on the shell
     x3 = x2 + (bottom + shell - r_end) / np.tand(pod_boat_tail_deg)
     closed = _ease((x2 - x1) / (x3 - x1))
@@ -130,12 +131,7 @@ def pod_box(params: dict) -> dict:
     b2 = (top_2 + slot_bottom) / (1 + reach(slot_width, a2))
     bottom_2 = np.softmax(bottom, 2 * b2 - top_2, softness=0.1e-3)
     return dict(x0=x0, x1=x1, x2=x2, x3=x3, half_width=a + shell, top=top + shell, bottom=bottom + shell, half_width_2=a2 + shell,
-                bottom_2=bottom_2 + shell, slot_width=slot_width, slot_bottom=slot_bottom)
-
-
-def pod_end_radius(params: dict):
-    """The shell's outer radius [m] where it ends: its bore on the boom and its wall, printed whole; a turn of tape covers its edge."""
-    return boom_diameters(params, 0.0)[0] / 2 + pod_fit_clearance + hw.pod_shell_thickness
+                bottom_2=bottom_2 + shell, slot_width=slot_width, slot_bottom=slot_bottom, end_radius=r_end)
 
 
 def _ease(f):
@@ -692,7 +688,7 @@ def pod_xsecs(params: dict) -> list:
     cell. Close enough together that straight lines between them stay within 0.1 mm of the curves.
     """
     x_nose, box = params["x_nose"], pod_box(params)
-    r_front, r_end = pod_front_radius, pod_end_radius(params)
+    r_front, r_end = pod_front_radius, box["end_radius"]
     x0, x1, x2, x3 = (box[k] for k in ("x0", "x1", "x2", "x3"))
 
     def cubic(f, y0, y1, slope1):
