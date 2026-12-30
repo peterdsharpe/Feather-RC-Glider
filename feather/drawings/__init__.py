@@ -696,7 +696,8 @@ def sheet_ribs(params, perf, ctx):
         seat = [float(builtup.station(params, r["y"]).le_square()[1]) for r in ribs]
         sub += (f"\nEach rib's nose starts {min(seat):.2f}" + (f" to {max(seat):.2f}" if max(seat) - min(seat) > 0.005 else "")
                 + f" mm aft of the airfoil's leading edge, along its chord: the seat of the {sv.le_strip_area ** 0.5 * MM:.2f} mm "
-                f"square LE strip inside the {sv.dbox_sheet * MM:.3g} mm D-box (feather.cad.builtup).")
+                f"square LE strip inside the {sv.dbox_sheet * MM:.3g} mm D-box (feather.cad.builtup)."
+                "\nBlack along the edges: the rib caps, the top one on over the spar into the nose's edge. Red: the joint strip under the bottom one (Detail: rib joint).")
 
     def new_page():
         pg = Page("Ribs, full size", size, "1:1")
@@ -719,7 +720,7 @@ def sheet_ribs(params, perf, ctx):
             x_cursor, row_h = EDGE, 0
             if page is None or y_cursor - need_h < page.bottom:
                 page = new_page()
-                y_cursor = page.top - 0.55
+                y_cursor = page.top - 0.55 - LINE * max(sub.count("\n") - 1, 0)
         origin = np.array([x_cursor + 0.45 - lo[0] * s, y_cursor - 0.5 - hi[1] * s])
         Q = lambda pts: origin + s * np.asarray(pts)  # noqa: E731
         for p in r["pieces"]:
@@ -741,6 +742,9 @@ def sheet_ribs(params, perf, ctx):
         if lo[0] < xsp < hi[0]:
             page.line(Q([[xsp, zb], [xsp, hi[1] + 1]]), color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)), zorder=5)
             page.dimension(Q([lo[0], hi[1]]), Q([xsp, hi[1]]), 0.1, f"spar {xsp - lo[0]:.1f}")
+        for p in _of(ctx["parts"], "rib_cap", kind=StockPart):  # The carbon on its edges
+            if p.name.startswith((f"rib_cap_{r['n']:02d}_", f"rib_joint_{r['n']:02d}")):
+                page.line(Q(np.asarray(p.path)[:, [0, 2]]), color="#b03030" if "joint" in p.name else "k", lw=OUTLINE, zorder=6)
         for (xt, wt), ht in zip(r["tabs"], r["tab_heights"]):
             page.dimension(Q([xt + wt / 2, zb]), Q([xt + wt / 2, zb + ht]), -0.12, f"{ht:.1f}")
         x_cursor += need_w
@@ -1740,7 +1744,7 @@ def sheet_notes(params, perf, ctx):
         mats.append(f"Foam {sv.foam} {hw.foam_cores[sv.foam]['density']:.0f} kg/m^3; skin one ply of {bom.cloth('carbon_tissue' if kind == chr(66) + chr(39) else 'glass', full=True)}, "
                     f"{sv.skin['areal_density'] * 1e3:.0f} g/m^2 and {sv.skin['thickness'] * MM:.3g} mm as cured")
     adhesives = ["Thin CA: caps to web, ribs to caps, rib caps; aliphatic (Titebond) for balsa joints" + (" and the D-box's sheets" if kind in ("A", "A'") else ""),
-                 f"Slow epoxy, abraded surfaces: the dihedral brace to the caps, whose bond carries the wing ({_lane('builtup').brace_note(params)})",
+                 f"Slow epoxy, abraded surfaces: the dihedral brace to the caps, whose bond carries the wing ({_lane('builtup').brace_note(params)})" + ("; and the bottom rib caps' front ends to the joint strips" if kind in ("A", "A'") else ""),
                  *(["Laminating epoxy for the skins" + (" (vacuum-bagged on Mylar)" if kind not in RIBBED else "")] if skin or kind in FOAM else []),
                  *([f"Heat-activated adhesive under the film (its {hw.mylar_adhesive_areal_density * 1e3:.0f} g/m^2 is in the film's mass)"] if kind in RIBBED else [])]
     if kind in ("A", "A'"):
@@ -1787,7 +1791,7 @@ def sheet_details(params, perf, ctx):
         return []
     from feather.drawings import details  # (Here: it draws with this module's pages)
 
-    return [page for f in (details.sheet_pod_sections, details.sheet_propeller, details.sheet_wing_mount, details.sheet_root_joint, details.sheet_edge_strips, details.sheet_tail_linkage, details.sheet_jig_section)
+    return [page for f in (details.sheet_pod_sections, details.sheet_propeller, details.sheet_wing_mount, details.sheet_root_joint, details.sheet_rib_joint, details.sheet_edge_strips, details.sheet_tail_linkage, details.sheet_jig_section)
             for page in f(params, perf, ctx)]
 
 

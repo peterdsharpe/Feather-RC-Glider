@@ -45,6 +45,11 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   films' pull across it (`te_splices`). The leading-edge strip, of balsa, is cracked where it turns (`turns`);
 - the root rib's tail stands behind the brace's way in, clear of the caps: a balsa gusset behind the brace, `_root_gusset`,
   joins it to them and to the web;
+- the rib caps carry each rib tail's moment past the spar, on A and A' (`Station.over_spar`): the top one runs on, over the
+  spar cap and along the nose's edge, nearly to the leading-edge strip, under the D-box's sheet; so does under the bottom spar
+  cap a strip of the same carbon, the joint strip, whose aft end lies on the tail's edge, where the bottom cap is glued to it
+  (`JOINT_LAP`), as that goes on only after the box is closed. Where they cross the spar caps the sheet's inside is pressed in by
+  their thickness; ahead of there they lie in the nose's edges, which are cut lower by as much;
 - rib caps (carbon, `hw.rib_cap_width` x `rib_cap_thickness`) run on each rib tail's top and bottom edges from the
   spar caps' aft edge (or the brace's aft face) onto the trailing-edge strip. Their aft ends are sanded to a scarf on
   the inside (`Station.rib_cap_thickness_at`): from full thickness where the balsa ends (too thin to cut, `DEPTH_MIN`,
@@ -110,6 +115,10 @@ DEPTH_MIN = 0.05  # Thinner than this [mm], a rib tail is not cut (judged: the C
 WEB_DEPTH_MIN = hw.rib_tail_depth_min * MM
 WEB_PIECE_MIN = 10.0  # A last web piece shorter than this [mm] is not cut: the wedge starts at the last joint (judged)
 RIB_CAP_SCARF = 3.0  # Of the rib caps' aft ends ahead of the trailing-edge strip, at least [mm] (judged: 10:1 or so)
+JOINT_RAMP = 8.0  # Behind the spar caps, over which a top rib cap sinks under the D-box's sheet [mm] (judged: a slope of 1:30)
+JOINT_LAP = 4.0  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves [mm] (`structures.rib_beams` checks it)
+JOINT_STEP = 8.0  # Ahead of the spar caps, over which cap and joint strip sink into the edges of the nose [mm] (judged, as JOINT_RAMP)
+JOINT_NOSE = 2.0  # From the leading-edge strip to their front ends [mm] (judged: clear of its glue and its sanding)
 SLIVER = 0.05  # Pieces of a boolean smaller than this [mm^2] are dropped
 BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Carbon plate as sold [mm] (judged: common stock)
 BRACE_STRENGTH = 500e6  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
@@ -658,6 +667,22 @@ class Station:
         nrm = np.stack([-nrm[:, 1], nrm[:, 0]], axis=1) * sign
         return seg, np.clip(t, 0.01, self.t_rc), nrm / np.linalg.norm(nrm, axis=1)[:, None]
 
+    def over_spar(self, upper, x_tail, x_end, depth):
+        """What of a rib cap (`upper`), or of a joint strip, lies from the nose to x' `x_end` on the tail: (points of its outer face,
+        thickness, outward normals), as `rib_cap`. Its outer face is `depth` [mm] inside the section at `x_end`; the sheet's
+        thickness less its own where it crosses the spar cap, to the tail's front at `x_tail`; and the sheet's on the nose. A cap thicker than a third
+        of the sheet is sanded down to that on its way there, or the sheet could not take it in."""
+        t = min(self.t_rc, self.t_skin / 3)
+        crossing = self.t_skin - t
+        knots = np.array([self.x_cap_front - JOINT_STEP, self.x_cap_front, max(self.x_cap_aft, x_tail), x_end])
+        b = _between(self.inset(0.0)[0 if upper else 1], self.le_square()[1] + JOINT_NOSE, x_end)
+        x = np.union1d(b[:, 0], knots)
+        z = (self.z_upper if upper else self.z_lower)(0.0, x)
+        nrm = np.stack([-np.gradient(z, x), np.ones(len(x))], axis=1) * (1 if upper else -1)
+        nrm /= np.linalg.norm(nrm, axis=1)[:, None]
+        inside = np.interp(x, knots, [self.t_skin, crossing, crossing, depth])
+        return np.stack([x, z], axis=1) - nrm * inside[:, None], np.interp(x, knots[2:], [t, self.t_rc if upper else t]), nrm
+
     def to_half(self, points):
         """Chord frame to the half's frame (x, z) at this station."""
         return _turn(points, self.t, self.x_spar, self.xs)
@@ -1071,7 +1096,30 @@ def _rib_body(st: Station, brace=None, wedge=False):
     out["tail"] = _outlines(less_caps(tail))[0]
     out["x_tail_end"] = x_end
     out["x_rib_caps"] = x_aft
+    if kind in ("A", "A'"):  # The top cap's way to the nose, and the joint strip's, which ends ahead of the front tab
+        front, width = _tab_places(st, st.to_half(out["tail"]))[0]
+        x_tab = float(_unturn(np.array([front - width / 2, st.to_half(np.array([x_aft, 0.0]))[1]]), st.t, st.x_spar, st.xs)[0])
+        out["joint"] = [st.over_spar(True, x_aft, x_aft + JOINT_RAMP, 0.0), st.over_spar(False, x_aft, min(x_aft + JOINT_LAP, x_tab - 0.3), st.t_rc)]
+        for piece in [k for k in ("nose", "tail") if out[k] is not None]:
+            face = _face(out[piece])
+            for seg, t, nrm in out["joint"]:
+                face = _bool("cut", face, _face(_ccw(np.vstack([seg + nrm, (seg - nrm * t[:, None])[::-1]]))))
+            out[piece] = _outlines(face)[0]
     return out
+
+
+def _carbon(r) -> list:
+    """The carbon strips on a rib of `_ribs`: (name's stem, side, (points of the outer face, thickness, outward normals)), as `Station.rib_cap`."""
+    st, body, laps = r["station"], r["body"], not r["spliced"]
+    x0, x1 = body["x_rib_caps"], body["x_tail_end"]
+    if "joint" not in body:
+        return [("rib_cap", "top", st.rib_cap(True, x0, x1)), ("rib_cap", "bottom", st.rib_cap(False, x0, x1, laps))]
+    over, strip = body["joint"]
+    aft = st.rib_cap(True, x0 + JOINT_RAMP, x1)
+    seg, t, nrm = st.rib_cap(False, x0, x1, laps)
+    t = np.minimum(t, np.interp(seg[:, 0], [x0, strip[0][-1, 0]], [st.t_skin - strip[1][0], st.t_rc]))  # A thick one, on the strip
+    return [("rib_cap", "top", tuple(np.concatenate([a[:-1], b]) for a, b in zip(over, aft))),
+            ("rib_cap", "bottom", (seg, t, nrm)), ("rib_joint", "bottom", strip)]
 
 
 def _tab_places(st: Station, tail_half):
@@ -1373,22 +1421,24 @@ def _build(params):
                     marks=[m * [1.0, stretch] for m in marks],
                     label=f"rib {i:02d} {piece}, y = {y:.1f} mm" + (" (root, canted by the dihedral)" if i == 0 else ""),
                     placement=T))
-            # Rib caps, top and bottom of the tail, from the caps' aft edge to the tail's end
-            for side, upper in (("top", True), ("bottom", False)):
-                seg, t_cap, nrm = st.rib_cap(upper, r["body"]["x_rib_caps"], r["body"]["x_tail_end"], upper or not r["spliced"])
+            # Rib caps, top and bottom of the tail, and the strips that carry them past the spar
+            for stem, side, (seg, t_cap, nrm) in _carbon(r):
                 path = st.to_3d(seg - nrm * t_cap[:, None] / 2, canted=(i == 0))
                 if i == 0:  # On the rib's mid-plane
                     path += st.t_rib / 2 * np.array([0.0, np.cos(g), -np.sin(g)])
                 elif i == n - 1:
                     path[:, 1] -= st.t_rib / 2
+                length = float(np.sum(np.linalg.norm(np.diff(path, axis=0), axis=1)))
                 parts.append(StockPart(
-                    name=f"rib_cap_{i:02d}_{side}", group="rib_cap", material="carbon",
-                    stock=f"carbon strip {hw.rib_cap_width * MM:.1f} x {st.t_rc:.2f} mm",
-                    section=(hw.rib_cap_width * MM, st.t_rc), density=hw.carbon_density, path=path,
+                    name=f"{stem}_{i:02d}" + (f"_{side}" if stem == "rib_cap" else ""), group="rib_cap", material="carbon",
+                    stock=f"carbon strip {hw.rib_cap_width * MM:.1f} x {np.max(t_cap):.2f} mm",
+                    section=(hw.rib_cap_width * MM, float(np.max(t_cap))), density=hw.carbon_density, path=path,
                     up=st.normal_to_3d(nrm), heights=t_cap,
-                    label=f"rib {i:02d} {side} cap, its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
+                    label=f"rib {i:02d} joint strip, {length:.0f} mm: under the bottom spar cap, along the nose's lower edge, and {seg[-1, 0] - r['body']['x_rib_caps']:.1f} mm of the tail's, under its bottom cap"
+                    if stem == "rib_joint" else f"rib {i:02d} {side} cap" + (", on over the spar cap and along the nose" if side == "top" and "joint" in r["body"] else "")
+                          + f", its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
                           f"sanded to a scarf on the inside: {t_cap[seg[:, 0] <= st.x_te + 1e-9][-1]:.2f} mm at the TE strip's front, "
-                          + ("lapped on it" if upper or not r["spliced"] else "where it ends on the splice")))
+                          + ("lapped on it" if side == "top" or not r["spliced"] else "where it ends on the splice")))
         extra["ribs"] = ribs
 
     # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps
@@ -1645,12 +1695,18 @@ def section_layers(params, y) -> list:
         o, i_ = _between(outer, x0, x1), _between(inner, x0, x1)
         return to(_ccw(np.vstack([o, i_[::-1]])))
 
+    near = [r for r in b["extra"].get("ribs", ()) if abs(r["y"] - y) <= r["station"].t_rib]
     if kind in ("A", "A'"):
         ou, ol = st.inset(0.0)
         iu, il = st.inset(st.t_skin)
-        for o, i_ in ((ou, iu), (ol, il)):
+        for k, (o, i_) in enumerate(((ou, iu), (ol, il))):
             op = np.vstack([o[0:1], _between(o, o[0, 0], st.x_cap_aft)[1:]])
             ip = np.vstack([i_[0:1], _between(i_, i_[0, 0], st.x_cap_aft)[1:]])
+            if near:  # Pressed in where a rib's strip crosses the spar cap
+                seg = near[0]["body"]["joint"][k][0]
+                x = np.union1d(ip[:, 0], seg[(seg[:, 0] > ip[0, 0]) & (seg[:, 0] < st.x_cap_aft), 0])
+                z, over = np.interp(x, ip[:, 0], ip[:, 1]), (x >= seg[0, 0]) & (x >= st.x_cap_front - JOINT_STEP)
+                ip = np.stack([x, np.where(over, (np.minimum if k else np.maximum)(z, np.interp(x, seg[:, 0], seg[:, 1])), z)], axis=1)
             out.append(("dbox", "balsa", to(_ccw(np.vstack([op, ip[::-1]])))))
         out.append(("le_strip", "balsa", to(st.le_strip_polygon())))
     for upper in (True, False):
@@ -1668,14 +1724,11 @@ def section_layers(params, y) -> list:
         if web is not None:
             out.append(("web", "balsa", to(_ccw(web))))
     if kind in ("A", "A'", "H"):
-        ribs = b["extra"]["ribs"]
-        near = [r for r in ribs if abs(r["y"] - y) <= r["station"].t_rib]
         if near:
             r = near[0]
             for piece, outline in r["pieces"].items():
                 out.append(("rib", "balsa", outline))
-            for upper in (True, False):
-                seg, t_cap, nrm = st.rib_cap(upper, r["body"]["x_rib_caps"], r["body"]["x_tail_end"], upper or not r["spliced"])
+            for _, _, (seg, t_cap, nrm) in _carbon(r):
                 out.append(("rib_cap", "carbon", to(_ccw(np.vstack([seg, (seg - nrm * t_cap[:, None])[::-1]])))))
         if kind in ("A", "A'") and not near:
             for p in b["parts"]:
@@ -1778,8 +1831,8 @@ def mass_reasons(params) -> dict:
         riblet=f"round(s / a) - 1 = {riblets_per_bay(params)} stations a bay against the model's smooth count, one "
                "under each sheet, each from the leading-edge strip to the caps' front edge where the model's run the "
                "whole nose arc, top and bottom",
-        rib_cap=f"{n_ribs} ribs a half against {hs / s_model:.1f} (as the ribs), each from the caps' aft edge onto the "
-                "trailing-edge strip where the model's runs the whole aft length",
+        rib_cap=f"{n_ribs} ribs a half against {hs / s_model:.1f} (as the ribs), each onto the trailing-edge strip where the model's runs the whole aft length"
+                + ("; and the tops run on along the noses, with a joint strip under each bottom one, which the model does not have" if sv.construction in ("A", "A'") else ""),
         film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",
         **{"film margin": f"the {FILM_GLUE_MARGIN:.0f} mm glue margin all round each pattern (judged), not in the model"},
         brace="the brace, the ribs' gussets and the trailing edge's splices, against the model's allowance for the whole joint, "

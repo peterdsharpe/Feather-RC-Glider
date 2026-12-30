@@ -84,6 +84,11 @@ def _distance_to_polyline(points, line):
     return np.min(np.linalg.norm(p - a - t[..., None] * (c - a), axis=2), axis=1)
 
 
+def q_section(parts):
+    """The rib caps' width and thickness [mm]."""
+    return next(q.section for q in parts if q.group == "rib_cap")
+
+
 def test_builds_every_design(design):
     name, p, parts = design
     groups = {q.group for q in parts}
@@ -301,8 +306,8 @@ def test_web_that_ends_on_a_joint_has_no_empty_piece():
 
 
 def test_nose_is_the_outer_section_less_the_sheet():
-    """The rib nose's top and bottom edges lie the D-box sheet inside the outer section (within 0.01 mm), and every
-    rib piece lies inside the section."""
+    """The rib nose's top and bottom edges lie the D-box sheet inside the outer section (within 0.01 mm), and the carbon on them deeper
+    where that lies in them; and every rib piece lies inside the section."""
     for name in ("A_strip", "A1_strip"):
         p = load(name)
         for r in b._build(p)["extra"]["ribs"][::3]:
@@ -311,7 +316,7 @@ def test_nose_is_the_outer_section_less_the_sheet():
             _, x_seat = st.le_square()
             edge = nose[(nose[:, 0] > x_seat + 0.2) & (nose[:, 0] < st.xs - st.cap_width / 2 - 0.2)]
             dist = _distance_to_polyline(edge, st.contour)
-            assert len(edge) > 20 and np.allclose(dist, st.t_skin, atol=0.01), (name, r["y"], dist.min(), dist.max())
+            assert len(edge) > 20 and dist.min() > st.t_skin - 0.01 and dist.max() < st.t_skin + st.t_rc + 0.01, (name, r["y"], dist.min(), dist.max())
             for piece in r["pieces"].values():
                 assert _inside(b._unturn(piece, st.t, st.x_spar, st.xs), st.contour, 1e-3).all()
 
@@ -365,6 +370,9 @@ def test_mass_check(design):
     for g in ("rib", "riblet", "rib_cap"):
         if g in rows:
             cad, model = rows[g]
+            if g == "rib_cap" and p["wing_construction"] != "H":  # What carries them past the spar is not in the model
+                past = sum(q.length() for q in parts if q.name.startswith("rib_joint_")) * 2 * np.prod(q_section(parts)) * 1e-9 * b.hw.carbon_density
+                cad -= 1.9 * past  # The top caps' about as long, less the lap
             ribs = len(b.rib_stations(p)) / (half / p["rib_spacing"]) if g != "riblet" else 1
             assert abs(cad / (model * ribs) - 1) < 0.3, (name, g, cad, model)  # The root rib is open over the brace too
 
@@ -462,6 +470,36 @@ def test_rib_caps_reach_the_trailing_edge_strip(name):
             assert _overlap(np.vstack([seg, inner[::-1]]), strip) < 0.01
     ribs = {q.name: q for q in b.parts(p) if q.group == "rib_cap"}
     assert all(q.heights is not None and np.isclose(q.heights.max(), q.section[1]) for q in ribs.values())
+
+
+@pytest.mark.parametrize("name", ["A_strip", "A1_strip", "changed", "stock", "gentle"])
+def test_rib_caps_run_on_past_the_spar(name):
+    """Carbon from each tail to its nose, top and bottom: the top cap in one length from the trailing-edge strip nearly to the leading-edge
+    strip, a joint strip from there to under the bottom cap, ahead of the front jig tab; both against the outside of the spar
+    cap all across it, inside the section, the top cap no steeper than 1:20 to the surface, and clear of the balsa."""
+    p = d.load_params(Path(__file__).parent / "data/A_gentle_small.json") if name == "gentle" else DESIGNS[name]()
+    parts = {q.name: q for q in b.parts(p)}
+    for r in b._build(p)["extra"]["ribs"]:
+        i, st = r["index"], r["station"]
+        strips = {side: next((seg, t, n) for stem, s, (seg, t, n) in b._carbon(r) if s == side and (stem == "rib_joint") == (side == "bottom")) for side in ("top", "bottom")}
+        assert np.isclose(strips["top"][0][-1, 0], st.rib_cap(True, r["body"]["x_rib_caps"], r["body"]["x_tail_end"])[0][-1, 0])
+        for side, (seg, t, n) in strips.items():
+            inner = seg - n * t[:, None]
+            assert seg[0, 0] < st.le_square()[1] + 4 and np.all(np.diff(seg[:, 0]) > 0) and np.diff(seg[:, 0]).max() < 6
+            assert _inside(seg, st.contour, 0.01).all()
+            P, T, N = st.cap_frame(side == "top")
+            on = (inner[:, 0] > st.x_cap_front) & (inner[:, 0] < st.x_cap_aft)
+            assert on.sum() > 1 and np.abs((inner[on] - P) @ N).max() < 0.03  # The surface's curve over a flat cap
+            x = np.arange(seg[0, 0], min(seg[-1, 0], st.x_te - 4), 1.0)
+            depth = _distance_to_polyline(np.stack([x, np.interp(x, seg[:, 0], seg[:, 1])], axis=1), st.contour)
+            assert side == "bottom" or np.abs(np.diff(depth)).max() < 0.05  # The joint strip's as the tab leaves it room: `structures.rib_joints`
+            for piece in r["pieces"].values():
+                assert _overlap(st.to_half(np.vstack([seg, inner[::-1]])), piece) < 0.02, (i, side)
+        strip, (low, _, _) = strips["bottom"][0], st.rib_cap(False, r["body"]["x_rib_caps"], r["body"]["x_tail_end"], not r["spliced"])
+        tab = min(q["x0"] for q in b.tabs(p) if q["rib"] == f"rib_{i:02d}_tail")
+        assert strip[-1, 0] - low[0, 0] > 1.5 and st.to_half(strip[-1:])[0, 0] < tab
+        assert np.linalg.norm(strip[-1] - [strip[-1, 0], np.interp(strip[-1, 0], low[:, 0], low[:, 1])]) < st.t_rc + 0.02  # Against the bottom cap
+        assert {f"rib_joint_{i:02d}", f"rib_cap_{i:02d}_top", f"rib_cap_{i:02d}_bottom"} <= set(parts)
 
 
 @pytest.mark.parametrize("name", ["A_strip", "A_rod", "H_strip", "B_xps", "stock", "changed"])

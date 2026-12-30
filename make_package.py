@@ -283,6 +283,7 @@ HOURS_LEFT_OUT = dict(
     trial_joint=("Trial root joint: cut, glue and load it", 60),
     braces=("The brace and its dummy: file and fit", 40),
     te_splice=("A splice under a joint of the trailing-edge strip", 5),
+    rib_joint=("A joint strip under the bottom spar cap, at each rib: cut, press in, glue", 0.75),
     proof_load=("Proof load of the root joint", 15),
     dope=("Sand and dope the D-box", 25),
     rib=("A rib: each half has its own at the root, the model one for both", None),  # Its own minutes in the model
@@ -296,7 +297,7 @@ def hours_left_out(construction: dict, bom: list) -> list:
     hours = construction["hours"]
     rib = sum(hours["minutes"][task][0] * n for task, n in (("rib", 1), ("tab_removal", 1), ("rib_cap", 2)))
     ribs = sum(r["quantity"] for r in bom if r["group"] == "rib" and "_tail" in r["parts"]) - hours["counts"]["rib"]
-    counts = dict(te_splice=sum(r["quantity"] for r in bom if "te_splice" in r["parts"]), rib=max(round(ribs), 0))
+    counts = dict(**{k: sum(r["quantity"] for r in bom if k in r["parts"]) for k in ("te_splice", "rib_joint")}, rib=max(round(ribs), 0))
     rows = [(what, int(counts.get(k, 1)), rib if minutes is None else minutes) for k, (what, minutes) in HOURS_LEFT_OUT.items()]
     return [row for row in rows if row[1]]
 
