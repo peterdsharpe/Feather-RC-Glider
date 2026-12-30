@@ -468,8 +468,8 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     chord = f"{params['wing_chords'][0] * 1e3:.1f}"
     assert chord in flat[0] and chord in next(s for s in flat if "Wing half plan (" in s)
     (boom,) = [p for p in parts if p.name == "boom"]
-    cut = f"{boom.shape.BoundingBox().xlen:.1f}"
-    assert f"boom, as cut, {cut}" in flat[0]
+    cut = re.search(r"boom, as cut, ([\d.]+)", flat[0])[1]
+    assert float(cut) == pytest.approx(boom.shape.BoundingBox().xlen, abs=0.11)  # (A box is a little loose)
     assert any(f"cut to {cut} mm" in s or cut in s for s in flat if "Bill of materials" in s)
     assert f"{params['vtail_dihedral']:.2f}" in flat[0]
     assert not any("pull-pull" in s for s in flat) and any("a carbon pushrod a side" in s for s in flat)
