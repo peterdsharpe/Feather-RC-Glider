@@ -42,9 +42,13 @@ def test_wing_forced_and_tail_free(construction, op_point):
         xsec.airfoil = geo.vtail_airfoil
     plain.wings = wings
     free, forced = (drags(asb.AeroBuildup(plain, op_point, model_size="medium", xtr_lower=x).run()) for x in (1.0, x_spar))
-    assert forced[0] > 1.01 * free[0] and abs(forced[1] / free[1] - 1) > 0.003  # It matters to both
+    assert forced[0] > 1.01 * free[0]
     assert aero[0] == pytest.approx(forced[0], rel=2e-3)  # The tail's upwash moves a little
-    assert aero[1] == pytest.approx(free[1], rel=2e-3)  # The wing's downwash moves a little
+    # The tail alone, without the wing's downwash, which its transition moves
+    tails = [asb.Airplane(wings=[a.wings[1]], s_ref=1, c_ref=1, b_ref=1) for a in (airplane, plain)]
+    tail = drags(transition.wing_analysis(params, model_size="medium")(tails[0], op_point).run())
+    free_tail, forced_tail = (drags(asb.AeroBuildup(tails[1], op_point, model_size="medium", xtr_lower=x).run()) for x in (1.0, x_spar))
+    assert tail == pytest.approx(free_tail, rel=1e-9) and abs(forced_tail / free_tail - 1) > 0.003
     # The tail's own method, which the other analyses call, gives the same
     assert aero == pytest.approx(drags(asb.AeroBuildup(airplane, op_point, model_size="medium", xtr_lower=x_spar).run()), rel=1e-9)
     # An analysis that leaves the wing free is an error, not a silence
