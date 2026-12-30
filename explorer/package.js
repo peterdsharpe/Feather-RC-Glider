@@ -207,12 +207,13 @@
   ].filter(Boolean);
   // The slow motions that grow by themselves at the speeds it was designed for (make_package.slow_modes), in one line for the pilot
   const slowMotions = () => {
-    const SEE = { spiral: 'a bank left alone steepens', phugoid: 'a slow swoop, up and down, builds up', divergence: 'the nose leaves its trim, up or down, and may not come back' };
+    const SEE = { spiral: 'a bank left alone steepens', phugoid: 'a slow swoop, up and down, builds up', divergence: 'the nose leaves its trim, up or down' };
     const by = {}; // Of both airs together, as he cannot tell which he flies in
     air.forEach(([k]) => (get(pk, 'slow_modes', 'air', k, 'grows') || []).filter(q => !q.below).forEach(q => { (by[q.mode] = by[q.mode] || []).push(q); }));
     const said = Object.entries(by).map(([mode, q]) => {
       const V = [...new Set(q.flatMap(x => x.speeds).sort((a, b) => a - b).map(v => f(v, 1)))], fast = Math.min(...q.map(x => x.time_to_double));
-      return `<li>${SEE[mode]}: at ${list(V)} m/s, doubling in ${fast < 10 ? f(fast, 1) : f(fast, 0)} s${V.length > 1 ? ' at worst' : ''}</li>`;
+      const wander = mode !== 'divergence' ? '' : q.every(x => ok(x.wander)) ? `, and stops by itself about ${f(Math.max(...q.map(x => x.wander)), 1)}° away` : ', and may not come back';
+      return `<li>${SEE[mode]}: at ${list(V)} m/s, doubling in ${fast < 10 ? f(fast, 1) : f(fast, 0)} s${V.length > 1 ? ' at worst' : ''}${wander}</li>`;
     });
     return said.length ? `<b>Do not let go of the sticks for long.</b> At some speeds, by the computed model, a slow motion grows by itself:<ul class="plain">${said.join('')}</ul>Correct it as it starts, with small inputs: the bank with the rudder, the pitch with the elevator (${tabLink('steady', 'Stability')}).` : '';
   };
@@ -386,11 +387,11 @@
       const slow = get(pk, 'slow_modes', 'air') || {}, neutral = get(pk, 'slow_modes', 'neutral_time');
       const MODE = {
         spiral: ['The spiral', 'a bank left alone steepens'], phugoid: ['The phugoid', 'a slow swoop, up and down, builds up'],
-        divergence: ['A divergence in pitch', 'the nose leaves its trim, up or down, and does not swing back, in place of the phugoid'],
+        divergence: ['A divergence in pitch', 'the nose leaves its trim, up or down, in place of the phugoid'],
       };
       const doubles = q => `doubling in ${f(q.time_to_double, q.time_to_double < 10 ? 1 : 0)} s`;
       const growing = air.flatMap(([k, n]) => ((slow[k] || {}).grows || []).filter(q => !q.below).map(q =>
-        `<li><b>${MODE[q.mode][0]}</b> in ${n} at ${q.speeds.map(V => f(V, 2)).join(', ')} m/s: ${MODE[q.mode][1]}, ${doubles(q)}${q.speeds.length > 1 ? ' at the worst' : ''}.${q.mode === 'divergence' && q.static_margin > 0 ? ` Yet over ±1° of angle of attack it is stable there, by a static margin of ${pct(q.static_margin)}%: this may be only a jump in the derivatives, which are taken at a point.` : ''}</li>`)).join('');
+        `<li><b>${MODE[q.mode][0]}</b> in ${n} at ${q.speeds.map(V => f(V, 2)).join(', ')} m/s: ${MODE[q.mode][1]}, ${doubles(q)}${q.speeds.length > 1 ? ' at the worst' : ''}.${q.mode !== 'divergence' ? '' : ok(q.wander) ? ` It does not go far: the computed pitching moment balances again at most ${f(q.wander, 1)}° away, controls held. The cause is a narrow step in the computed lift of the wing, where its airfoils’ laminar flow gives way.` : ' No new balance was found within 2° of the trim.'}</li>`)).join('');
       // What each does at each air's speed of least sink
       const SAY = { 'dies out': 'dies out by itself', neutral: `is about neutral (over ${f(neutral, 0)} s to double or halve)`, grows: 'grows' };
       const calm = air.filter(([k]) => get(slow, k, 'at_min_sink')).map(([k, n]) => {

@@ -582,8 +582,8 @@ def slow_modes(data: dict) -> dict:
 
     A mode is 'neutral' if it takes more than `Settings.spiral_time_to_double_min` to double or halve. The slow pitching mode is
     the phugoid, a swoop, unless it has no damping ratio: then one of its two roots is real and positive, a 'divergence' in pitch.
-    Its 'static_margin' is the least of those speeds', over +-1 deg of angle of attack: above zero, the divergence may be only
-    a jump of the derivatives, which are at a point, at a laminar bubble."""
+    Its 'static_margin' is the least of those speeds', over +-1 deg of angle of attack, and its 'wander' [deg] the most
+    (`stability.pitch_wander`), None if the nose does not find a balance again."""
     from feather import design as d
 
     perf, neutral = data["performance"], np.log(2) / d.Settings().spiral_time_to_double_min
@@ -605,6 +605,9 @@ def slow_modes(data: dict) -> dict:
                     worst = max(found, key=lambda i: at[i][mode])
                     grows.append(dict(mode=mode, below=below, speeds=[q["speed"][i] for i in found], speed=q["speed"][worst], time_to_double=np.log(2) / at[worst][mode],
                                       static_margin=min(q["static_margin"][i] for i in found)))
+                    if mode == "divergence":
+                        wander = [(q.get("pitch_wander") or [None] * len(q["speed"]))[i] for i in found]
+                        grows[-1]["wander"] = None if any(w is None or not np.isfinite(w) for w in wander) else max(wander)
         out[air] = dict(grows=grows)
         least = (data.get("stability_at_min_sink") or {}).get(air)
         if least:

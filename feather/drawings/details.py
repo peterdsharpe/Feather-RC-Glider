@@ -448,10 +448,10 @@ def sheet_rib_joint(params, perf, ctx):
         shares = structures.rib_joints(params, moments, 3 * moments / np.array([(q["station"].c - q["station"].xs) * 1e-3 for q in ribs]))
         dr._table(page, (dr.EDGE + dr._table_width(header, rows) + 0.6, y_t), ["rib", "N mm", *shares], [[q["index"], f"{moments[k] * MM:.0f}", *(f"{v[k]:.2f}" for v in shares.values())] for k, q in enumerate(ribs)],
                   title="Moment at the spar, ultimate, and the share of each strength")
-    _note(page, (dr.EDGE, bottom - 0.25), [
+    _note(page, (dr.EDGE, bottom - 0.12), [
         f"Lap: epoxy on carbon at {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa (judged). Kink: where a strip bends, off the balsa's edge at {hw.balsa_cross_grain_strength / 1e6:.1f} MPa across the grain (judged). Nose: the rib's balsa, {hw.balsa_shear_strength / 1e6:.2f} MPa in shear, {hw.balsa_bending_strength / 1e6:.0f} in bending (Wood Handbook, scaled by density). "
         f"Sheet: the strips on the D-box's sheet, whose grain they cross, at {hw.balsa_rolling_shear_strength / 1e6:.2f} MPa (rolling shear, a fifth of that along the grain). Shear: the tail on the web and the spar caps' edges, or by its gussets.",
-        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap.", *([sequence.trial_rib_note(params, perf)] if perf and "aft_moment_ultimate" in perf else [])], 165)
+        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap.", *([sequence.trial_rib_note(params, perf)] if perf and "aft_moment_ultimate" in perf else [])], 196)
     return [page]
 
 
@@ -769,8 +769,11 @@ def sheet_tail_linkage(params, perf, ctx):
     ahead = {f"guide {k + 1}": f"\n{v:.1f} ahead" for k, v in enumerate(tail.guide_distances(params))}
     marks = [(line[0, 0], "servo", "left"), *[(x, f"wing mount, {k}", "center") for x, k in zip(tail.rod_passage(params)[0][::2], ("front", "rear"))], *[(x, f"guide {k + 1}", "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
     ends = [-np.inf, -np.inf]  # Of each row of labels: a label that would touch its neighbour goes a row lower
-    for x, name, ha in sorted(marks):
+    marks = sorted(marks)
+    for k, (x, name, ha) in enumerate(marks):
         wide_ = max(map(len, (name, f"x {x:.1f}", ahead.get(name, "")))) * dr.CHAR
+        if ha == "center" and k + 1 < len(marks) and R([marks[k + 1][0], 0])[0] < R([x, 0])[0] + wide_ / 2 + 0.05:  # Clear of the next one's line, which passes it
+            ha = "right"
         left = R([x, 0])[0] - dict(left=0, center=0.5, right=1)[ha] * wide_
         row = int(left < ends[0] + 0.1)
         ends[row] = left + wide_

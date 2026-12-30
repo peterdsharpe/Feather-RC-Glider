@@ -62,6 +62,27 @@ def _alpha_derivatives(method, airplane, op_point, step=ALPHA_STEP) -> dict:
     return dict(CLa=CLa, Cma=Cma, x_np=airplane.xyz_ref[0] - Cma / CLa * airplane.c_ref)
 
 
+def pitch_wander(method, airplane, op_point, reach=2.0, step=0.1) -> float:
+    """
+    How far [deg] the nose can leave an unstable trim, controls and wing shape held, until the pitching moment about the CG holds it
+    again: the farther of the nearest stable balances either side, or infinity if there is none within `reach` on one.
+    """
+    offsets = np.linspace(-reach, reach, 2 * round(reach / step) + 1)
+    Cm = []
+    for offset in offsets:
+        shifted = copy.copy(op_point)
+        shifted.alpha_deg = op_point.alpha_deg + offset
+        Cm.append(float(np.ravel(method(airplane=airplane, op_point=shifted).run()["Cm"])[0]))
+    Cm, middle = np.array(Cm), len(offsets) // 2
+    Cm = Cm - Cm[middle]
+    ends = []
+    for side in (-1, 1):  # Outward from the trim: the moment pushes away, until it turns back
+        out = side * Cm[middle::side]
+        back = next((i for i in range(2, len(out)) if out[i - 1] > 0 >= out[i]), None)
+        ends.append(np.inf if back is None and np.any(out > 0) else 0.0 if back is None else step * (back - 1 + out[back - 1] / (out[back - 1] - out[back])))
+    return float(max(ends))
+
+
 def modes(params, min_sink: dict = None) -> list:
     """
     The rigid-body modes at the minimum-sink trim, from `asb.get_modes` with AeroBuildup's
@@ -100,7 +121,8 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
 
     Returns a dict of arrays over polar["speed"], NaN where the polar is: speed [m/s], static_margin (secants over
     +-`ALPHA_STEP`), short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
-    roll_eigenvalue, spiral_eigenvalue and phugoid_eigenvalue (its real part) [1/s]: above zero the mode grows.
+    roll_eigenvalue, spiral_eigenvalue and phugoid_eigenvalue (its real part) [1/s]: above zero the mode grows; and, where the slow
+    pitching mode is no oscillation but leaves the trim, pitch_wander [deg] (`pitch_wander`), else NaN.
     """
     design = pf._design(params)
     mass_props = design.mass_props_TOGW
@@ -108,7 +130,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
     deflection = dsn_module.bend(wing_structure, mass_props.mass * hw.g)
     method = pf.analysis(design.params, n_crit=n_crit)
     names = ("static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
-             "phugoid_eigenvalue")
+             "phugoid_eigenvalue", "pitch_wander")
     out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
     for i, (speed, alpha, elevator) in enumerate(zip(polar["speed"], polar["alpha"], polar["elevator"])):
         if not np.isfinite(alpha):
@@ -127,6 +149,8 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
         out["roll_eigenvalue"][i] = float(mode["roll_subsidence"]["eigenvalue_real"])
         out["spiral_eigenvalue"][i] = float(mode["spiral"]["eigenvalue_real"])
         out["phugoid_eigenvalue"][i] = float(mode["phugoid"]["eigenvalue_real"])
+        if out["phugoid_eigenvalue"][i] > 0 and np.isnan(out["phugoid_damping"][i]):
+            out["pitch_wander"][i] = pitch_wander(method, airplane, op_point)
     return dict(speed=np.array(polar["speed"], dtype=float), **out)
 
 

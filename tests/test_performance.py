@@ -130,3 +130,16 @@ def test_airfoil_error_is_the_wing_s_own():
     assert pf._stall_of(weak)["CL"] == pytest.approx(0.9 * pf._stall_of(asis)["CL"], rel=0.02)
     assert weak["CL"][:4] == pytest.approx(asis["CL"][:4], rel=0.01)
     assert pf.trimmed_sweep(design, alphas)["CL"] == pytest.approx(asis["CL"])
+
+
+def test_pitch_wander_finds_the_next_balance():
+    """A moment that pushes the nose away from its trim and holds it 0.4 deg above and 0.3 below; and one that never turns back."""
+    import types
+
+    def method(moment):
+        return lambda airplane, op_point: types.SimpleNamespace(run=lambda: {"Cm": moment(op_point.alpha_deg - 3.0)})
+
+    trim = types.SimpleNamespace(alpha_deg=3.0)
+    assert st.pitch_wander(method(lambda a: a * (0.4 - a) * (a + 0.3)), None, trim) == pytest.approx(0.4, abs=0.02)
+    assert st.pitch_wander(method(lambda a: a), None, trim) == np.inf
+    assert st.pitch_wander(method(lambda a: -a), None, trim) == 0.0  # Stable: it stays
