@@ -86,7 +86,7 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 | Servos | Their force is not published. Each must push 60 g over 6.6 mm; that is 1.5 times the computed load | Hang the weight on them before building anything |
 | Root joint | The strengths of its carbon plate and glue are estimates | Load a trial joint until it breaks |
 | Wing twist in a dive | It diverges at 12.3 m/s, just above the 12.2 m/s asked. Balsa 25% softer lowers that to 10.4 m/s | Measure the finished D-box in twist |
-| Pitch stability | The static margin was held at the speeds checked. Near 2.6 m/s, between two of them, it falls to about 4%, and the nose may drift off its trim | Correct early, with small inputs |
+| Pitch stability | The static margin was held at the speeds checked. Near 2.6 m/s, between two of them, it falls to about 4%. At 2.8 to 2.9 m/s the nose can drift off its trim, by the model at most 0.5° | Correct early, with small inputs |
 | Weight | 5 g more costs 4 mm/s. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 11 mm/s | Weigh every part |
 | Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
 
@@ -103,7 +103,7 @@ uv sync --extra cad --extra explorer --group dev   # CadQuery for the CAD, plotl
 
 | Command | What it does |
 |---|---|
-| `uv run python make_package.py designs/feather_A.json build/feather-A` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 15 minutes |
+| `uv run python make_package.py designs/feather_A.json build/feather-A` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 40 minutes |
 | `uv run python optimize.py` | Optimizes the design again from the saved one, and prints how the two compare. About 35 minutes, on a machine with memory to spare |
 | `uv run python make_figures.py build/feather-A` | Makes this page's figures. The picture of the airplane needs a Chromium |
 | `uv run pytest tests/test_designs.py` | Runs one file of tests. All of them together take hours |
