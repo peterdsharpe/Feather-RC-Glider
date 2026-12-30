@@ -9,6 +9,7 @@ from feather import constructions as con
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
+from feather import structure
 from feather.cad import bom, builtup, jig, nesting, pod, tail, wing_mount
 
 MM = 1e3
@@ -288,12 +289,15 @@ def box_twist(params) -> dict:
     """The twist of a half's closed D-box between two ribs under a known torque, by the stiffness that the wing's divergence
     speed rests on (`structure.wing`'s GJ): `inner` and `outer`, the ribs' numbers, `weight` [g], moved by `arm` [mm] along a
     stick across the outer one, the `stick`'s length [mm], and the `twist` [deg] that this makes. The weight's own place on the
-    wing stays, so its bending drops out."""
+    wing stays, so its bending drops out. And `slower`: {how much more it twists: by how much the divergence speed falls}, both
+    as shares, by the optimizer's method (`structure.divergence_dynamic_pressure`): the spar's bending, which sheds load, stays as it is."""
     ws, y = d.wing_structure_of(params), builtup.rib_stations(params)
     inner, outer, stick, arm, weight = 1, len(y) - 1, 300.0, 200.0, 5.0
     span = np.linspace(y[inner], y[outer], 201)
     compliance = np.trapezoid(1 / np.interp(span, np.asarray(ws["eta"], float) * y[-1], np.asarray(ws["GJ"], float)), span) / MM  # [rad/(N m)]
-    return dict(inner=inner, outer=outer, stick=stick, arm=arm, weight=weight, twist=float(np.degrees(weight / 1e3 * hw.g * arm / MM * compliance)))
+    slope = structure.helmbold(params["span"] / np.mean(geo.wing_chords(params, np.linspace(0, 1, 101))))
+    q = lambda more: float(structure.divergence_dynamic_pressure({**ws, "GJ": np.asarray(ws["GJ"], float) / (1 + more)}, slope))  # noqa: E731
+    return dict(inner=inner, outer=outer, stick=stick, arm=arm, weight=weight, slower={k: 1 - (q(k) / q(0.0)) ** 0.5 for k in (0.1, 0.4)}, twist=float(np.degrees(weight / 1e3 * hw.g * arm / MM * compliance)))
 
 
 def _box_twist_text(params) -> str:
@@ -302,8 +306,8 @@ def _box_twist_text(params) -> str:
     rise = t["stick"] * np.radians(t["twist"])
     return (f"Measure how stiff the closed D-box is in twist, each half once it is off the jig: the wing's divergence speed in a dive rests on it, and balsa sheet varies. Lay the root end on the table's edge, the nose up to rib {t['inner']:02d} between two soft foam blocks with sandbags on top, the rest standing out free. "
             f"Tape a light stick {t['stick']:.0f} mm long along the chord on rib {t['outer']:02d}, its middle over the spar, marked {t['arm'] / 2:.0f} mm ahead of the spar and as far behind it. Hang {t['weight']:.0f} g from the front mark, and measure the height of the stick's two ends over the floor; move the weight to the rear mark, and measure again. "
-            f"The front end's height less the rear end's changes by {rise:.0f} mm ({t['twist']:.1f} deg of twist) if the box is as stiff as the model takes it. More means a softer box: 10% more takes 5% off the speed never to exceed, and 44% more takes 17% off (it goes as the root of the stiffness). Write the lower speed on the wing. "
-            "Over 44%, look for an open seam first, and do not dive that wing")
+            f"The front end's height less the rear end's changes by {rise:.0f} mm ({t['twist']:.1f} deg of twist) if the box is as stiff as the model takes it. More means a softer box: " + ", ".join(f"with {100 * k:.0f}% more, take {100 * v:.0f}% off the speed never to exceed" for k, v in t["slower"].items()) + ". Write the lower speed on the wing. "
+            "With still more twist, look for an open seam first, and do not dive that wing")
 
 
 def _tail_skins(params) -> list:

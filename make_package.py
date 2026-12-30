@@ -441,20 +441,28 @@ def what_if(params: dict, perf: dict, min_sink: dict) -> list:
     return out
 
 
-def soft_balsa(params: dict, min_sink: dict, share: float = 0.75) -> dict:
-    """The wing's divergence speed [m/s], as `structures.wing_aeroelasticity` has it for the page, with balsa of `share` of the
-    shear modulus that the model takes."""
+def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) -> dict:
+    """The wing's 'divergence_speed' [m/s], as `structures.wing_aeroelasticity` has it for the page, with balsa of `share` of the
+    shear modulus that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself (None: with
+    none from a quarter up to all of it)."""
+    from scipy.optimize import brentq
+
     from feather import design as d
     from feather import hardware as hw
     from feather.analysis import structures
 
     kept = hw.balsa_shear_modulus
-    try:
+
+    def speed(share):
         hw.balsa_shear_modulus = share * kept
-        found = structures.wing_aeroelasticity(d.make_design(params), dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"]))
-    finally:
-        hw.balsa_shear_modulus = kept
-    return dict(share=share, modulus=kept, divergence_speed=found["divergence_speed"])
+        try:
+            return structures.wing_aeroelasticity(d.make_design(params), dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"]))["divergence_speed"]
+        finally:
+            hw.balsa_shear_modulus = kept
+
+    past = lambda x: speed(x) - perf["dive_speed"]  # noqa: E731
+    return dict(share=share, modulus=kept, divergence_speed=speed(share),
+                at_dive_speed=brentq(past, 0.25, 1.0, xtol=0.005) if past(0.25) < 0 < past(1.0) else None)
 
 
 def film_limits(params: dict, perf: dict) -> dict | None:
@@ -547,6 +555,7 @@ HOURS_LEFT_OUT = dict(
     rib_joint=("A joint strip under the bottom spar cap, at each rib: cut, press in, glue", 0.75),
     proof_load=("Proof load of the root joint", 15),
     dope=("Sand and dope the D-box", 25),
+    box_twist=("Measure each half's D-box in twist, under a weight", 20),
     rib=("A rib: each half has its own at the root, the model one for both", None),  # Its own minutes in the model
 )
 
@@ -657,7 +666,9 @@ def linkage(params: dict, perf: dict) -> dict:
     from feather.cad import tail
 
     straps = tail.strap_margins(params, perf["dive_speed"])
-    return {k: float(v) for k, v in tail.pushrod_loads(params, perf).items()} | dict(
+    loads = {k: float(v) for k, v in tail.pushrod_loads(params, perf).items()}
+    return loads | dict(
+        test=1.5 * (max(loads["full"], loads["dive"]) + loads["friction"]),  # [N] As the build sequence's test of the servos
         needed_stroke=float(sum(tail.rod_travel(params, 0.0))), strap_margin=min(float(v) for c in straps["cases"].values() for k, v in c.items() if k not in ("tension", "peel")),
         knock_force=float(straps["knock_force"]))
 
@@ -798,7 +809,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf),
         what_if=what_if(params, perf, min_sink) if min_sink else [], film_limits=film_limits(params, perf),
-        soft_balsa=soft_balsa(params, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=package._git("rev-parse", "--short", "HEAD"),
+        soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
         build_twist=build_twist(params, min_sink) if min_sink else None,
         more_current=more_current(perf, data["power"]) if data.get("power") else None,
