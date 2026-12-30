@@ -458,6 +458,10 @@ class Settings:
     horizontal_tail_volume_min: float = 0.0
     # Stall progression and the margins to the stall (feather.handling), in straight flight and in the turn
     stall_requirements: bool = True
+    # Of `handling.stall_margins`' criterion_damping in straight flight. At zero the wing is TN 713's marginal one, which is not
+    # gentle: by the nonlinear lifting line, wings above 0.15 keep 65% or more of their damping in roll over the last tenth of
+    # their lift, and those at 0 to 0.1 most often 25-50% (round 17)
+    stall_progression_min: float = 0.15
     # The wing's induced drag from a lifting line of its load (`induced_drag_correction`), in place of AeroBuildup's
     lifting_line_induced_drag: bool = True
     lifting_line_strips: object = LIFTING_LINE_STRIPS  # Strips a panel, or "richardson" (`induced_drag_correction`)
@@ -1198,7 +1202,7 @@ def _problem(
             )
         if settings.stall_requirements:
             requirements.update(
-                stall_progression=stall_straight["criterion_damping"] >= 0,
+                stall_progression=stall_straight["criterion_damping"] >= settings.stall_progression_min,
                 stall_progression_turn=stall_turn["criterion_damping"] >= 0,
                 # In lift, as Anderson's method states it (NACA R-572): the wing's lift at its stall onset at least
                 # what it carries at the slowest speed of the envelope, and in the turn at least the turn's over that

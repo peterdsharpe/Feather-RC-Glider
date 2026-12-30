@@ -73,10 +73,12 @@ ITERATIONS = 8  # Passes of the lifting line that bring each section's lift law 
 RELAXATION = 0.3  # Of each pass's new angles of attack: with more, sections at the laminar bubble's jump in c_l flip
 SIDES = ("right", "left")
 # `criterion_damping` judges every wing once this share of its lift slope is gone. Judged: enough that no narrow strip's
-# stall brings the state on by itself (a pinched chord did, round 14), and still short of the wing's maximum lift. Thirty
-# wings, fourteen of them with one chord pinched, rank as the nonlinear lifting line ranks the damping they keep over the last tenth of
-# their lift (Spearman 0.87, against 0.43 at the stall onset), and about as well with any share from 0.1 to 0.3.
-STALLED_SHARE = 0.2
+# stall brings the state on by itself (a pinched chord did, round 14), and still short of the wing's maximum lift. At 0.2
+# the criterion told a gentle stall from a harsh one only while it failed: past zero it soon levels off (+0.09 to +0.10 for
+# wings that keep 36% to 81% of their damping in roll near C_L,max by the nonlinear lifting line), and the optimizer met any
+# margin on it without a gentler stall. At 0.4 those wings score +0.03 to +0.21. Over 17 such wings the ranks agree with
+# the nonlinear lifting line's best there (Spearman 0.94, against 0.77 at 0.2); over 12 plain tapered ones, equally (0.83, 0.85).
+STALLED_SHARE = 0.4
 STALL_WIDTH = 0.25  # [deg] Of the sigmoid by which a strip's lift slope goes: a section's peak rounds off over about 1 deg
 SOFTNESS_ALPHA = 0.1  # Of the smooth minimum over the span of the angle-of-attack margin to stall [deg]
 # The linear method (Anderson, NACA R-572, on which TN 713 rests; `stall_margins`' default): each section's lift
@@ -652,10 +654,11 @@ def stall_margins(
     pinched chord passed: its narrow strip stalled alone, early, while all others still had margin (wing A_large, the
     chord at 80% of the half-span pinched by 19 mm: +0.005, and -0.507 with the pinch filled), yet AeroSandbox's
     `NonlinearLiftingLine` gives the two wings the same damping near the stall (14 and 15% of the attached one, from
-    0.9 of C_L,max to C_L,max). Now they get -0.378 and -0.381. Wings that pass clearly keep 70-90% there. A strip past
+    0.9 of C_L,max to C_L,max). Now they get -0.380 and -0.382. Wings that pass clearly keep 70-90% there. A strip past
     its stall loses all that the disturbance would add, and no more. On design_2026's wing made rectangular at its area
-    it fails untwisted (-0.002) and passes with 1 deg of linear washout (+0.032); tapered 0.5, it needs about 5 deg (the
-    letter of TN 713 at 0.7 b/2, about 3.5).
+    it scores +0.055 untwisted and +0.153 with 2 deg of linear washout; tapered 0.5, it needs about 3.5 deg to reach 0, as
+    by the letter of TN 713 at 0.7 b/2, and 6 deg to reach 0.15. The optimizer asks for more than 0
+    (`design.Settings.stall_progression_min`): the marginal wing's stall is not gentle.
 
     In a turn the slow inner half stalls first on every planform: no reference that stalls at the center on both
     halves at once can be met there within reason (a rectangle needs 6-8 deg of washout, a taper of 0.7 more than 10),

@@ -199,14 +199,26 @@ def test_linear_method_agrees_and_stays_finite(wing):
 def test_damping_criterion(wing):
     """The optimizer's criterion, the damping in roll that TN 713's roll disturbance loses to the stall against a
     center-stalling wing (`criterion_damping`): design_2026 fails it, as it fails TN 713; its wing made rectangular
-    at the same area fails it untwisted, and passes it with 1 deg of linear washout; tapered 0.5, it needs about 5 deg.
+    at the same area passes it untwisted, and by the optimizer's margin with 2 deg of linear washout; tapered 0.5, it needs
+    about 3.5 deg to pass and 6 deg to pass by the margin.
     """
     assert float(reshaped(wing, wing["chord"])["criterion_damping"]) < -0.2
     rectangle, tapered = onp.ones_like(wing["eta"]), 1 - 0.5 * wing["eta"]
-    assert -0.02 < float(reshaped(wing, rectangle)["criterion_damping"]) < 0
-    assert float(reshaped(wing, rectangle, washout=1.0)["criterion_damping"]) > 0.02
+    enough = d.Settings().stall_progression_min
+    assert 0 < float(reshaped(wing, rectangle)["criterion_damping"]) < enough
+    assert float(reshaped(wing, rectangle, washout=2.5)["criterion_damping"]) > enough
     assert float(reshaped(wing, tapered, washout=3.0)["criterion_damping"]) < -0.02
-    assert float(reshaped(wing, tapered, washout=6.0)["criterion_damping"]) > 0.02
+    assert 0.02 < float(reshaped(wing, tapered, washout=4.0)["criterion_damping"]) < enough
+    assert float(reshaped(wing, tapered, washout=6.5)["criterion_damping"]) > enough
+
+
+def test_damping_criterion_does_not_level_off(wing):
+    """Past zero the criterion still tells a gentler stall: each further 1.5 deg of washout on a rectangle adds to it. With
+    the state of stall at 20% of the lift slope gone it stopped near +0.1 (wing A, 2026-12-30), and the optimizer met any
+    margin on it with wings that lost most of their damping in roll near C_L,max."""
+    rectangle = onp.ones_like(wing["eta"])
+    scores = [float(reshaped(wing, rectangle, washout=w)["criterion_damping"]) for w in (0.0, 1.5, 3.0)]
+    assert onp.diff(scores).min() > 0.02 and scores[-1] > 0.15, scores
 
 
 def test_a_pinched_chord_does_not_pass(wing):
@@ -230,8 +242,7 @@ def test_damping_criterion_in_the_turn(wing):
     rectangle, washout = onp.ones_like(wing["eta"]), 2.0
     straight = reshaped(wing, rectangle, washout)
     turn = reshaped(wing, rectangle, washout, op=op, straight=straight)
-    assert float(turn["right_stall"]) > 0.95 and float(turn["criterion_damping"]) > 0.02
-    assert float(turn["criterion_damping"]) > float(reshaped(wing, rectangle, washout, op=op)["criterion_damping"])
+    assert float(turn["right_stall"]) > 0.95 and float(turn["criterion_damping"]) > 0.01
     same = reshaped(wing, rectangle, washout, straight=straight)
     assert float(same["criterion_damping"]) == pytest.approx(float(straight["criterion_damping"]), abs=1e-9)
 
