@@ -1156,7 +1156,14 @@ def sheet_vtail(params, perf, ctx):
     y_strap = y_fixed + tail.strap_lap
     page.line(P(np.array([x_strap[0], x_strap[0], x_strap[1], x_strap[1]]), np.array([y_fixed, y_strap, y_strap, y_fixed])), color="#2080a0", lw=1.0, ls=(0, (4, 2)), zorder=6)
     page.leader(P(x_strap[0] + 6, y_strap), P(x_strap[0] + 4, y_strap + 14), f"glass straps, both faces:\nto Y {y_strap:.1f}")
-    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand all free edges round; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
+    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand the front edges and tips round; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
+    skinned = hw.vtail_skins.get(params.get("vtail_skin")) is not None
+    if skinned:  # The core's taper, before the skins: from the hinge, as the blank's other edges are cut off later
+        a, b = tail.taper_line(params)
+        page.line(P([h + a, h + b], [y_moving, ys[-1]]), color="#b03030", lw=THIN * 1.5, ls=(0, (6, 2)), zorder=6)
+        y_t = 0.62 * ys[-1]
+        page.dimension(P(h, y_t), P(h + float(np.interp(y_t, [y_moving, ys[-1]], [a, b])), y_t), 0.0, f"{a:.1f}" if abs(a - b) < 0.05 else f"{a:.1f} to {b:.1f}")
+        page.text(P(h + a + 0.45 * tail.te_taper, 0.42 * ys[-1]), f"core sanded from {t - 2 * hw.vtail_skins[params['vtail_skin']]['thickness'] * MM:.1f} here to {tail.te_thickness:g} at the edge, before the skins", ha="center", va="center", size=FONT - 1, zorder=6)
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -0.35, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
@@ -1176,6 +1183,7 @@ def sheet_vtail(params, perf, ctx):
     rows = [["tab root / fixed root / ruddervator root, Y", f"{y_tab:.2f} / {y_fixed:.2f} / {y_moving:.2f}"],
             ["hinge gap", f"{tail.hinge_gap:g}"], ["bevel, back from the outer face", f"{tail.bevel:g} deg, {tail.bevel_width(params):.2f} at the inner"],
             ["travel", f"+/- {tail.travel:g} deg"],
+            *([["blank over the outline: front, root, tip / trailing edge", f"{tail.blank_margin:g} / 0"]] if skinned else []),
             ["adapter bore radius / wall / outer radius", f"{a['bore_radius']:.2f} / {a['wall']:.2f} / {a['outer_radius']:.2f}"],
             ["adapter socket across cheeks", f"{a['socket_thickness']:.2f}"],
             ["adapter x front / back (airplane)", f"{a['x_front']:.1f} / {a['x_back']:.1f}"],

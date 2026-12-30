@@ -59,7 +59,7 @@ def end_heights(part) -> tuple[float, float]:
 def consumables(params) -> list[dict]:
     """Rows of the BOM (`COLUMNS`, no masses: what dries or stays of them is in the model's glue, but for the D-box's
     sealer) for what is used up: glues, tapes, abrasives and the layups' film."""
-    from feather.cad import builtup
+    from feather.cad import builtup, wing_mount
 
     kind = params["wing_construction"]
     built_up, ribbed = kind in ("A", "A'"), kind in ("A", "A'", "H")
@@ -79,7 +79,10 @@ def consumables(params) -> list[dict]:
         out.append(("Mylar release sheet, 0.1-0.2 mm", "under and over the layups; wiped with release wax", "0.5 m^2"))
         out.append(("release wax", "the Mylar sheets of the layups", "a little"))
     if ribbed:
-        out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace; no wax near the joint", "50 x 50 mm"))
+        brace, block = builtup._brace(params), wing_mount.layout(params)  # One wrap round the dummy brace, one round its block, 10 to lap
+        w, h = 2 * brace["arm"] + 10, 2 * (brace["thickness"] + brace["height"]) + 10
+        a, b = 2 * wing_mount.block_half[1] + 10, 2 * (block["x_spar"] - block["x_front"] + 20) + 10
+        out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace, one round its block; no wax near the joint", f"{np.ceil(max(w, a) / 10) * 10:.0f} x {np.ceil((h + b) / 10) * 10:.0f} mm"))
     out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's front end in its socket", "1 m"),
             (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it", "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
@@ -170,6 +173,8 @@ def stock_to_buy(params, parts) -> list[dict]:
         grams = sum(p.mass() * copies(p) for p in parts if getattr(p, "printed", False) and p.material == material) * 1e3
         if grams:
             out.append((f"{material} filament", "g", f"{grams:.0f} g of parts" + (", the jig's among them" if material == "LW-PLA" else ""), f"{np.ceil(grams * 1.5 / 10) * 10:.0f}"))
+    if any(p.name == "antenna_sleeve" for p in parts):
+        out.append(("hook-up wire, PVC, 1.2 mm across (26 AWG)", "100 long", "its insulation is the antenna's sleeve; for a lead to mend too", 1))
     if params["wing_construction"] not in ("A", "A'"):
         out.append((f"foam board, {builtup.C.settings_of(params).foam}", "see hotwire/", "the cores' blocks", "as cut"))
     return [dict(zip(COLUMNS, ("stock to buy", item, "bought", "bought", "", need, size, buy, "", ""))) for item, size, need, buy in out]
@@ -187,7 +192,7 @@ def tools(params) -> list[dict]:
     ribbed, built_up = params["wing_construction"] in ("A", "A'", "H"), params["wing_construction"] in ("A", "A'")
     half = params["span"] / 2 * 1e3
     plate = f", {builtup._brace(params)['thickness']:g} mm plate" if params["wing_construction"] in ("A", "A'", "H", "B'", "B") else ""
-    out = [("flat board, 0.2 mm true", "the wing half's jig stands on it", f"{half + 100:.0f} x 350 mm"),
+    out = [("flat boards, 0.2 mm true", "one for each half's jig: both stand while the film is shrunk in turns", f"2 of {half + 100:.0f} x 350 mm"),
            ("flat surface for the joining (a table)", "both halves stand on it, tip to tip; shims under the stands", f"{joining_length(params):.0f} x 300 mm"),
            ("printer, 0.4 mm nozzle", "the jig, the pod, the mounts, the horns", "bed 220 x 220 mm"),
            ("carbon cutting: razor saw or diamond disk", f"strips, rib caps{plate}, the boom (wear a mask; wet it)", "one"),
@@ -199,6 +204,9 @@ def tools(params) -> list[dict]:
            ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
            ("weights, 10 to 200 g", "the servos' push (part 1, step 1), the tail's trial", "a set"),
            ("multimeter, to 1 A", "the brick's current (part 1, step 1)", "one"),
+           ("transmitter that binds to the brick (its listing has the protocol)", "V-tail mix, sub-trim, failsafe; the range check", "one"),
+           ("charger for one LiPo cell, with its plug", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),
+           ("hobby knife and spare blades", "sheets, tape, film, the prints' whiskers", "one"),
            ("soldering iron, fine tip", "the motor's leads", "one")]
     blank = tail.blank(params)
     if blank is not None:  # The V-tail's skins
@@ -212,7 +220,7 @@ def tools(params) -> list[dict]:
     if ribbed:
         out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),
                 ("towels, a sheet of card", "under the wing and over the jig, which softens near 60 C, while the film is ironed", "2, 1"),
-                ("foam blocks, clothes-pegs, a 20 mm strap", "the joined wing's rests; the root ribs; the proof load", "4, 4, 1")]
+                ("foam blocks; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
     return [dict(zip(COLUMNS, ("tool", item, "kept", "bought", "", use, amount, "", "", ""))) for item, use, amount in out]
 
 
@@ -268,6 +276,8 @@ def bom_rows(parts) -> list[dict]:
         else:
             rows[key] = dict(group=part.group, names=[part.name], use=use, kind=kind, material=part.material, stock=stock,
                              size_mm=size, quantity=copies(part), mass_each_g=m, mass_total_g=m * copies(part))
+        if part.name.startswith("blade_elastic"):  # Drawn as two arcs, above and below: one loop
+            rows[key]["quantity"] = 1
     out = []
     for row in rows.values():
         names = row.pop("names")

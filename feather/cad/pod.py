@@ -78,7 +78,8 @@ brick_tape = geo.pod_brick_tape * MM
 cell_band = dict(width=1.6, thickness=1.1, density=930.0, stretch=1.6)  # 1/16 in contest rubber (judged stretch: some 1 N in each strand)
 hatch_reach = 3.0  # Of the hatch beyond the slot's walls, for a finger at the bands' hooks (judged)
 hatch_gap = 0.2  # Round the hatch in its opening (judged)
-hatch_tail = 6.5  # Of the hatch behind the cell's travel, for its screw (judged)
+hatch_tail = 7.3  # Of the hatch behind the cell's travel, for its screw (judged)
+hatch_insert_wall = 1.5  # Of the boss round the insert that the hatch's screw goes into (judged: it carries the hatch alone, against the wing's 1.8)
 hatch_hook = 1.6  # Of its two hooks over the opening's front edge (judged)
 belly_ply = dict(glass=0.025, resin=0.025)  # On the hatch, which lands: one ply of 25 g/m^2 glass and as much epoxy [kg/m^2] (judged)
 shell_lip = 1.5  # Of the bottom half's lip above the parting, inside the top half, and of its foot below (judged)
@@ -89,7 +90,7 @@ exit_width = 2.2  # Of the rods' holes in the cone: also the cooling air's way o
 shell_screw = dict(d=2.0, head=(3.8, 1.2), length=6.0, density=1140.0)  # Nylon M2 x 6, countersunk (DIN 963): one each for the shell's top, its bottom and the hatch
 shell_pad = 1.0  # Thickness of the shell round each (judged)
 antenna = dict(diameter=0.5, length=31.0, hole=1.4)  # The receiver's, its bare quarter wave at 2.4 GHz, and its hole (judged: Buzzard gives none)
-antenna_sleeve = dict(outer=1.2, length=8.0, density=2200.0)  # PTFE tube, a drop of CA to the shell's bottom half (judged)
+antenna_sleeve = dict(outer=1.2, length=8.0, density=1400.0)  # PVC insulation off hook-up wire, a drop of CA to the shell's bottom half, which does not hold PTFE (judged)
 
 ### Bought parts [mm]: sizes from `feather.hardware` where it has them; the rest judged, to draw them
 motor_can_length = 11.0  # Of the EX1103's can; the shaft makes up the rest of `hardware.motor_length` (judged)
@@ -320,7 +321,9 @@ def shell_halves(params: dict) -> dict:
         x, z = shell_screw_place(params, up)
         out[name] = _countersunk(params, half, x, z, up)
     x, z, block = _hatch_boss(params)
-    out["pod_shell_bottom"] = out["pod_shell_bottom"].union(block).cut(cq.Workplane("XY", origin=(x, 0, z)).circle(0.8).extrude(20))
+    across, long, _ = hatch_insert(params)
+    out["pod_shell_bottom"] = out["pod_shell_bottom"].union(block).cut(cq.Workplane("XY", origin=(x, 0, z - 3)).circle(across / 2).extrude(3 + long))
+    out["pod_shell_bottom"] = out["pod_shell_bottom"].cut(cq.Workplane("XY", origin=(x, 0, z)).circle(shell_screw["d"] / 2 + 0.1).extrude(20))
     return out
 
 
@@ -349,14 +352,25 @@ def _countersunk(params: dict, piece: cq.Workplane, x: float, z: float, up: int)
 
 
 def _hatch_boss(params: dict) -> tuple:
-    """x and z [mm] of the hole's lower end, and the boss for the hatch's screw: it grows from the bottom half's wall behind the opening, over the hatch's end."""
+    """x of the hatch's screw and z of its insert's mouth [mm], and the boss that holds the insert: it grows from the bottom half's wall behind the opening, over the hatch's end."""
     x, _ = hatch_screw_place(params)
     x1 = battery_slot(params)[1] + hatch_tail
     z, _, b, _ = shell_curves(params, x)
     z0 = float(z - b) + shell_pad
-    block = _box(x - 2.3, x1 + 3.0, -2.3, 2.3, z0 - 5, z0 + shell_screw["length"] - shell_pad + 0.6)
+    a = hatch_insert(params)[0] / 2 + hatch_insert_wall
+    block = _box(x - a, x1 + 3.0, -a, a, z0 - 5, z0 + shell_screw["length"] - shell_pad + 0.6)
     over = shell_loft(params, shell_pad + 0.1, x - 6, x1 + 6).union(shell_loft(params, shell_wall - 0.15, x1 + 0.2, x1 + 6))
-    return x, z0 - 3, block.intersect(over)
+    r = hatch_insert(params)[0] / 2
+    mouth = max(float(z - b) for z, _, b, _ in (shell_curves(params, q) for q in (x - r, x, x + r))) + shell_pad + 0.1  # Flush at the higher side of the sloping boss
+    return x, mouth, block.intersect(over)
+
+
+def hatch_insert(params: dict) -> tuple:
+    """(across, long, mass [kg]) of the brass insert [mm] that the hatch's screw goes into: the same as the wing's front one, as the screw comes out at every charge."""
+    from feather.cad import wing_mount
+
+    s = wing_mount.screws["front"]
+    return (*s["insert"], s["insert_mass"])
 
 
 def _screws_shape(places) -> cq.Workplane:
@@ -988,6 +1002,10 @@ def parts(params: dict) -> list:
                          frame="airplane", label=f"2 x M2 x {plate_screw['length']:g} nylon, pan head: the motor's plate to its mount"))
     out.append(SolidPart(name="shell_screws", group="fastening", material="nylon", density=shell_screw["density"], shape=shell_screws(params), mirrored_twin=False,
                          frame="airplane", label=f"3 x M2 x {shell_screw['length']:g} nylon, countersunk: the shell's top, its bottom and the hatch"))
+    x, z, _ = _hatch_boss(params)
+    across, long, m = hatch_insert(params)
+    out.append(SolidPart(name="hatch_insert", group="fastening", material="brass", density=0, shape=_tube((x, 0, z), (x, 0, z + long), across / 2, shell_screw["d"] / 2), mirrored_twin=False,
+                         frame="airplane", mass_override=m, label=f"M2 x {long:g} heat-set insert, {across:g} across, in the shell's bottom half: the hatch's screw goes into it"))
     if params["folding_propeller"]:
         out += [StockPart(name=k, group="fastening", material="elastic", stock=f"elastic thread {blade_elastic['diameter']:g} mm, one loop round both blades' roots", section=(blade_elastic["diameter"],),
                           density=blade_elastic["density"], path=path, mirrored_twin=False, frame="airplane", label="folds the blades") for k, path in blade_elastic_paths(params).items()]
@@ -1000,7 +1018,7 @@ def parts(params: dict) -> list:
                          section=(d,), density=pod_wires_mass / (onp.pi * d**2 / 4 * length * 1e-9), path=path, mirrored_twin=False,
                          frame="airplane", label="drawn as one length; the mass is the model's allowance"))
     out.append(SolidPart(name="antenna_sleeve", group="wiring", material="plastic", density=antenna_sleeve["density"], shape=antenna_sleeve_shape(params), mirrored_twin=False,
-                         frame="airplane", label=f"PTFE tube, {antenna_sleeve['length']:g} mm, round the antenna where it leaves the shell"))
+                         frame="airplane", label=f"PVC insulation off hook-up wire, {antenna_sleeve['length']:g} mm, round the antenna where it leaves the shell"))
     out.append(StockPart(name="antenna", group="wiring", material="wire", stock="the receiver's own antenna", section=(antenna["diameter"],), density=1e-3,
                          path=antenna_path(params), mirrored_twin=False, frame="airplane", label="out of the pod, at 45 deg to the carbon boom; its mass is in the brick's"))
     return out
