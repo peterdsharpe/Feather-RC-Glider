@@ -264,11 +264,12 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
     g = onp.radians(params["wing_dihedral"])
     for y in (-5.0, 5.0):
         for x in (m["x_front"] + 6, m["x_rear"] - 6, m["x_spar"]):
+            if abs(y) > onp.interp(x, *wing_mount._plan(params)[:2]) - 1:  # Beside the pylon's narrow nose
+                continue
             top = cq.Solid.makeBox(0.1, 0.1, 60, cq.Vector(x, y, -20)).intersect(mount).BoundingBox().zmax
             st = builtup.station(params, (abs(y) + top * onp.sin(g)) / onp.cos(g))
             lower = float(st.to_half(onp.array([st.xs + x - st.x_spar, st.z_lower(0.0, st.xs + x - st.x_spar)]))[1])
-            if abs(y) < abs(onp.interp(x, *wing_mount._plan(params)[:2])) - 1:
-                assert top == pytest.approx((lower + abs(y) * onp.sin(g)) / onp.cos(g), abs=0.1), (x, y)
+            assert top == pytest.approx((lower + abs(y) * onp.sin(g)) / onp.cos(g), abs=0.1), (x, y)
     ahead, aft = wing_mount.slide_range(params)
     assert ahead == aft == 10.0
 
