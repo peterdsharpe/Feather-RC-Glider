@@ -201,7 +201,7 @@ def _wing_ribbed(params, sheets) -> list:
             "strip, ribs, riblets and cap (aliphatic: time to place them), the front edge taped to the shelf, sandbags end to end: they "
             "press the box down into the cradle, which holds the built-in twist until the glue has cured overnight",
             lift + ". The closed box holds the twist now",
-            _box_twist_text(params),
+            *_box_twist(params),
             f"Let the leading edge's rod in, off the jig, the half in soft foam: trim the two sheets' front edges flush with each other, file a groove {hw.cap_stocks[hw.leading_edge_rod]['width'] * MM:g} mm wide and deep along the seam with a folded strip of 240 paper, "
             "wick the carbon rod in with thin CA, in lengths that butt where the edge turns. It takes the knocks of grass stems that the bare balsa would dent at. Then sand the nose round until the paper just touches the rod, never into it (carbon dust: a mask), 240 paper on a soft block, in strokes along the span, working from both surfaces to the front. "
             "At each rib the nose gauge with that rib's notches (one more than its number; turned over for the left half) goes on square to the chord, to its bottom, with no light round it. Radius, root to tip: "
@@ -300,14 +300,16 @@ def box_twist(params) -> dict:
     return dict(inner=inner, outer=outer, stick=stick, arm=arm, weight=weight, slower={k: 1 - (q(k) / q(0.0)) ** 0.5 for k in (0.1, 0.4)}, twist=float(np.degrees(weight / 1e3 * hw.g * arm / MM * compliance)))
 
 
-def _box_twist_text(params) -> str:
-    """How to measure the D-box's stiffness in twist, on which the speed never to exceed rests."""
+def _box_twist(params) -> list:
+    """The steps to measure the D-box's stiffness in twist, on which the speed never to exceed rests."""
     t = box_twist(params)
     rise = t["stick"] * np.radians(t["twist"])
-    return (f"Measure how stiff the closed D-box is in twist, each half once it is off the jig: the wing's divergence speed in a dive rests on it, and balsa sheet varies. Lay the root end on the table's edge, the nose up to rib {t['inner']:02d} between two soft foam blocks with sandbags on top, the rest standing out free. "
-            f"Tape a light stick {t['stick']:.0f} mm long along the chord on rib {t['outer']:02d}, its middle over the spar, marked {t['arm'] / 2:.0f} mm ahead of the spar and as far behind it. Hang {t['weight']:.0f} g from the front mark, and measure the height of the stick's two ends over the floor; move the weight to the rear mark, and measure again. "
-            f"The front end's height less the rear end's changes by {rise:.0f} mm ({t['twist']:.1f} deg of twist) if the box is as stiff as the model takes it. More means a softer box: " + ", ".join(f"with {100 * k:.0f}% more, take {100 * v:.0f}% off the speed never to exceed" for k, v in t["slower"].items()) + ". Write the lower speed on the wing. "
-            "With still more twist, look for an open seam first, and do not dive that wing")
+    slower = "; ".join(f"{(1 + k) * rise:.0f} mm, take {100 * v:.0f}% off it" for k, v in t["slower"].items())
+    return [f"Measure how stiff the closed D-box is in twist, for balsa varies, and the speed never to exceed rests on it. Lay the root end on the table's edge, its D-box up to rib {t['inner']:02d} between two soft foam blocks, sandbags on top. The rest stands out free.",
+            f"Tape a light stick {t['stick']:.0f} mm long along the chord on rib {t['outer']:02d}, its middle over the spar. Mark it {t['arm'] / 2:.0f} mm ahead of the spar and {t['arm'] / 2:.0f} mm behind.",
+            f"Hang {t['weight']:.0f} g from the front mark, and measure the height of the stick's two ends over the floor. Move the weight to the rear mark, and measure again.",
+            f"Take the front end's height less the rear end's, each time: the two differ by {rise:.0f} mm ({t['twist']:.1f} deg of twist) if the box is as stiff as the model's. Pass: no more than that. If it is more, lower the speed never to exceed, and write it on the wing: at {slower}. "
+            "With still more, look for an open seam, and do not dive that wing"]
 
 
 def _tail_skins(params) -> list:
