@@ -238,7 +238,8 @@ def climb(
     throttle = onp.atleast_1d(onp.asarray(throttle, dtype=float))
     airspeed = onp.atleast_1d(onp.asarray(airspeed, dtype=float))
     T, V = onp.meshgrid(throttle, airspeed, indexing="ij")
-    pod_drag = 0.5 * rho * V.ravel() ** 2 * (hw.pod_excrescence_drag_area + d.rib_drag_area(dsn.params, V.ravel()))
+    pod_drag = 0.5 * rho * V.ravel() ** 2 * (
+        hw.pod_excrescence_drag_area + d.exposed_drag_area(dsn.params) + d.rib_drag_area(dsn.params, V.ravel()))
     power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"],
                        folding=dsn.params["folding_propeller"])
     mass_props = dsn.mass_props_TOGW

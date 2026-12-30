@@ -379,11 +379,17 @@ def save_params(params: dict, path: Path) -> None:
 def parasite_drag_area(params: dict, speed=None):
     """
     The drag area [m^2] that AeroBuildup leaves out: the propeller, stopped or folded, and the motor and
-    brick standing in the flow (see `feather.hardware`); and at `speed` [m/s], the faces of a built-up wing's
+    brick standing in the flow (see `feather.hardware`); what holds and moves the wing and the tail (`exposed_drag_area`); and at `speed` [m/s], the faces of a built-up wing's
     rib tails under an open bottom (`constructions.rib_drag_area`), in laminar skin friction.
     """
     propeller = hw.folding_propeller_drag_area if params["folding_propeller"] else hw.propeller_drag_area
-    return propeller + hw.pod_excrescence_drag_area + rib_drag_area(params, speed)
+    return propeller + hw.pod_excrescence_drag_area + exposed_drag_area(params) + rib_drag_area(params, speed)
+
+
+def exposed_drag_area(params: dict) -> float:
+    """The drag area [m^2] of the mounts, the wing's band and pegs, the horns, springs and lines (`hardware.exposed_drag_areas`),
+    on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
+    return sum(hw.exposed_drag_areas.values()) if is_2026_construction(params) else 0.0
 
 
 def rib_drag_area(params: dict, speed=None):
@@ -894,7 +900,7 @@ def _problem(
     climb_camber = cambers[-1]
     climb, climb_rate, power = propulsion.climb(
         opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed,
-        extra_drag_area=rib_drag_area(p, climb_speed),
+        extra_drag_area=rib_drag_area(p, climb_speed) + exposed_drag_area(p),
         extra_drag=lambda trim: induced_drag_correction(
             design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag,
             settings.lifting_line_strips
