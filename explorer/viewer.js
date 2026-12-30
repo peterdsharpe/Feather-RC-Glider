@@ -12,11 +12,11 @@ window.FeatherViewer = (function () {
 
   // color, roughness, metalness, clearcoat, grain (its contrast), edge (its color; else the part's own, darker)
   const LOOKS = {
-    balsa: { color: '#d2b588', rough: 0.82, grain: 0.34 },
+    balsa: { color: '#ccb48c', rough: 0.82, grain: 0.34 },
     bamboo: { color: '#c79a55', rough: 0.55, grain: 0.3 },
     carbon: { color: '#25282c', rough: 0.36, clear: 0.35, grain: 0.35, edge: '#0c0d0f', edgeDark: '#8b95a1' },
     film: { color: '#a9c8e8', rough: 0.12, alpha: 0.14, edge: '#5f7f9f', edgeDark: '#9fc0df' },
-    glass: { color: '#dfe2dc', rough: 0.34, clear: 0.4, edge: '#8d9189' },
+    glass: { color: '#cdd1cb', rough: 0.34, clear: 0.4, edge: '#8d9189' },
     foam: { color: '#e4d8bf', rough: 0.95 },
     'foamed print': { color: '#d9703a', rough: 0.72 },
     print: { color: '#b8481c', rough: 0.5 },
@@ -140,7 +140,7 @@ window.FeatherViewer = (function () {
       key.shadow.radius = 2.5;
       key.shadow.intensity = 0.72;
       const fill = this.fill = new T.DirectionalLight('#e6eeff', 0.3);
-      this.scene.add(key, key.target, fill, fill.target, new T.AmbientLight('#eef2ff', dark ? 0.25 : 0.35));
+      this.scene.add(key, key.target, fill, fill.target, new T.AmbientLight('#eef2ff', dark ? 0.2 : 0.22));
       this.perspective = new T.PerspectiveCamera(FOV, 1, 1, 1e4);
       this.orthographic = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
       this.ortho = false;
@@ -385,7 +385,7 @@ window.FeatherViewer = (function () {
         const d = this.ortho ? distance : Math.max(distance - it.sphere.center.clone().sub(at).dot(back) - it.sphere.radius, 0.3 * distance);
         const px = it.sphere.radius / (d * TAN) * this.size[1] / 2, mm = this.size[1] / 2 / (d * TAN); // Pixels: the part's radius; a millimeter
         const o = it.lit ? 1 : Math.min(1, Math.max(0, (px - 5) / 30)) * Math.min(0.72, 0.16 + 0.12 * mm) * Math.min(1, Math.max(0, ((it.part.thin || 99) * mm - 1.5) / 3));
-        it.lines.visible = o > 0.02;
+        it.lines.visible = o > 0.02 && !(this.quick && !it.lit);
         it.lines.material.opacity = o;
       }
     }
@@ -404,7 +404,7 @@ window.FeatherViewer = (function () {
     light(item, color) {
       item.lit = !!color;
       item.object.material.emissive.set(color || '#000');
-      item.object.material.emissiveIntensity = color ? (item.film ? 0.5 : 0.38) : 0;
+      item.object.material.emissiveIntensity = color ? (item.film ? 0.4 : 0.16) : 0;
       if (item.lines) { item.lines.material.color.set(color || item.tone); item.lines.material.linewidth = color ? 1.8 : 1; }
     }
 
@@ -485,7 +485,7 @@ window.FeatherViewer = (function () {
 
     tick(t) {
       this.frame = 0;
-      const { here, goal } = this;
+      const { here, goal, stage } = this;
       if (!here || !this.stageEl.clientWidth) return;
       const dt = Math.min((t - (this.last || t)) / 1e3, 0.05) || 1 / 60, k = 1 - Math.exp(-dt / this.pace);
       if (this.exploding != null) {
@@ -503,10 +503,11 @@ window.FeatherViewer = (function () {
       } else Object.assign(here, { ...goal, at: goal.at.clone() });
       const still = !moving && this.exploding == null;
       if (!still && this.last && t - this.last > 1) this.slow = 0.7 * (this.slow || 16) + 0.3 * (t - this.last); // [ms] a frame
-      if (still ? this.ratio !== SHARP : this.slow > 42 && this.ratio > 1) {
-        this.ratio = still ? SHARP : Math.max(1, this.ratio / 1.4);
+      if (still ? this.ratio !== SHARP : this.slow > 42 && !stage.quick) {
+        stage.quick = !still && this.ratio === 1; // Then without the edges
+        this.ratio = still ? SHARP : Math.max(1, this.ratio / 1.5);
         this.slow = 16;
-        this.stage.resize(...this.stage.size, this.ratio);
+        stage.resize(...stage.size, this.ratio);
       }
       this.last = still ? 0 : t;
       this.stage.draw(here);
