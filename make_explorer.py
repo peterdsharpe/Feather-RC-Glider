@@ -381,13 +381,35 @@ def _stall(dsn, perf) -> dict:
                                    perf["turn_gamma"]), onp.ravel(perf["turn_twist"])),
     )
     out = dict(tn713_margin=handling.TN713_MARGIN, tn713_eta=handling.TN713_ETA, bank_angle=settings.turn_bank_angle)
+    lifts = {}  # Of the wing at the stall onset [N], by case
     straight = None  # The first case's result, which the turn's needs
     for name, (op_point, twist) in cases.items():
         r = straight = handling.stall_margins(op_point, twist=built_in + twist, straight=straight, **wing_args)
         out[name] = dict(speed=op_point.velocity, alpha=op_point.alpha_deg, **{k: r[k] for k in (
             "alpha_stall", "CL_stall", "L_stall", "eta_stall", "right_stall", "required_07", "margin_07", "criterion",
             "margin_outboard", "criterion_outboard", "criterion_damping", "eta", "strips")})
+        lifts[name] = float(r["L_stall"])
+    if "turn_stall_lift_margin" in perf:
+        out["turn_stall"] = _turn_stall(perf, lifts["turn"], lambda speed: handling.stall_margins(
+            handling.steady_turn(speed, perf["turn_alpha"], perf["turn_sideslip"], settings.turn_bank_angle, perf["turn_gamma"]),
+            twist=built_in + cases["turn"][1], **wing_args))
     return out
+
+
+def _turn_stall(perf, L_stall: float, stall_at) -> dict:
+    """The airspeed at which the design turn's first section stalls [m/s], where (eta, a fraction of the half-span) and on
+    which half ('inner' or 'outer'): the speed at which `stall_at(speed)` (`handling.stall_margins`' result there), at the
+    bank, sideslip and twist of the design turn, has the lift the turn needs at every speed. `L_stall` is that lift at the
+    stall at the turn's own speed. perf's turn_stall_lift_margin is the share by which it exceeds the need with the turn at
+    the slowest speed's share of its own, the lift going with the speed squared. That flatters it: the slower the
+    turn, the tighter, and the slower its inner wing (wing A: 2.35 m/s, against 2.51 so)."""
+    from scipy.optimize import brentq
+
+    ratio = min(perf["envelope_speeds"]) / perf["speed"]
+    need = L_stall * ratio**2 / (1 + perf["turn_stall_lift_margin"])
+    speed = brentq(lambda v: float(stall_at(v)["L_stall"]) - need, 0.6 * perf["turn_speed"], 1.2 * perf["turn_speed"], xtol=0.005)
+    r = stall_at(speed)
+    return dict(speed=speed, eta=float(r["eta_stall"]), half="inner" if float(r["right_stall"]) > 0.5 else "outer")
 
 
 def design_path(name_or_path: str) -> Path:
@@ -440,8 +462,9 @@ def analyze_one(name_or_path: str, data_dir: Path = DATA) -> str:
     run("polar", lambda: pf.speed_polar(dsn))
     run("polar_smooth", lambda: pf.speed_polar(dsn, n_crit=SMOOTH_N_CRIT))
     run("lift_curve", lambda: pf.trimmed_sweep(dsn))
-    try:  # The minimum-sink glide with its trim (below the stall), from which circling and stability start
-        min_sink = pf.optimum(dsn, "min_sink", alpha_max=((out.get("polar") or {}).get("stall") or {}).get("alpha"))
+    try:  # The minimum-sink glide with its trim (below the stall), from which circling and stability start: the polar's
+        start = (out.get("polar") or {}).get("min_sink")
+        min_sink = pf.optimum(dsn, "min_sink", alpha_max=(start or {}).get("alpha_max"), start=start)
     except Exception:  # Then each computes its own, and records why that fails
         min_sink = None
 
@@ -464,6 +487,8 @@ def analyze_one(name_or_path: str, data_dir: Path = DATA) -> str:
     run("stability", stability)
     run("stability_over_speed", lambda: {key: st.over_speed(dsn, {k: onp.array(v, dtype=float) for k, v in out[key].items() if isinstance(v, list)},
                                                             out[key]["n_crit"]) for key in ("polar", "polar_smooth")})
+    run("stability_at_min_sink", lambda: {key: st.over_speed(dsn, {k: [v] for k, v in out[key]["min_sink"].items()}, out[key]["n_crit"])
+                                          for key in ("polar", "polar_smooth")})
 
     def power():
         speeds = perf["speed"] * onp.linspace(0.95, 2.6, 16)

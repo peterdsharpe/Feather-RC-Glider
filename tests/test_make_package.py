@@ -143,3 +143,75 @@ def test_the_page_s_joint_and_springs():
     s = make_package.springs(params, dict(elevator=5.0, envelope_speeds=[2.0, 4.5], dive_speed=10.0))
     assert s["spring_trim"] == pytest.approx(s["margin_trim"] * s["air_trim"]) and s["spring_full"] == pytest.approx(s["margin_full"] * s["air_full"])
     json.dumps(s)
+
+
+@pytest.fixture(scope="module")
+def gentle():
+    data = ROOT / "tests" / "data"
+    return d.load_params(data / "A_gentle_small.json"), json.loads((data / "A_gentle_small.performance.json").read_text())
+
+
+def test_the_turn_s_stall_speed(gentle):
+    """Where the inner wing's first section stalls with just the lift the turn needs: faster than by the lift going with
+    the speed squared, as a slower turn is a tighter one, and slower than the turn itself."""
+    params, perf = gentle
+    stall = make_explorer._stall(d.make_design(params), perf)["turn_stall"]
+    squared = perf["turn_speed"] * min(perf["envelope_speeds"]) / perf["speed"] / (1 + perf["turn_stall_lift_margin"]) ** 0.5
+    assert squared < stall["speed"] < perf["turn_speed"]
+    assert stall["half"] == "inner" and 0.7 < stall["eta"] < 0.95
+
+
+def test_slow_modes_say_what_the_eigenvalues_do():
+    perf = dict(speed=2.3, envelope_speeds=[2.1, 4.6])
+    air = dict(speed=[2.0, 2.1, 2.3, 2.5, 2.7, 9.0], spiral_eigenvalue=[1.4, 0.3, -0.5, 0.01, -0.2, 5.0],
+               phugoid_eigenvalue=[-0.4, -0.2, -0.3, 0.9, -0.3, None], phugoid_damping=[0.2, 0.1, 0.4, None, 0.5, None])
+    least = dict(speed=[2.3], spiral_eigenvalue=[-0.01], phugoid_eigenvalue=[-0.3], phugoid_damping=[0.4])
+    found = make_package.slow_modes(dict(performance=perf, stability_over_speed=dict(polar=air), stability_at_min_sink=dict(polar=least)))
+    grows = {(q["mode"], q["below"]): q for q in found["air"]["polar"]["grows"]}
+    assert set(grows) == {("spiral", False), ("divergence", False), ("spiral", True)}  # 0.01 1/s is neutral; past the charts, nothing
+    assert grows["spiral", False]["speeds"] == [2.1] and not grows["spiral", False]["alone"]
+    assert grows["divergence", False]["speeds"] == [2.5] and grows["divergence", False]["alone"]  # A real root is no swoop
+    assert grows["spiral", True]["time_to_double"] == pytest.approx(np.log(2) / 1.4)
+    assert found["air"]["polar"]["at_min_sink"]["modes"] == dict(spiral="neutral", phugoid="dies out")
+
+
+def test_sizes_take_one_source_for_the_least_sink(tmp_path, monkeypatch):
+    from feather.analysis import performance
+
+    keys = dict(turn_sink_rate=0.25, mass=0.064, total_ascent=400, build_hours=11, sink_rate=0.2)
+    for name, span in (("large", 1.6), ("small", 1.4)):
+        (tmp_path / f"{name}.json").write_text("{}")
+        (tmp_path / f"{name}.performance.json").write_text(json.dumps(dict(keys, span=span)))
+    monkeypatch.setattr(performance, "speed_polar", lambda params: dict(min_sink=dict(sink_rate=0.170)))
+    own = dict(name="large", performance=dict(keys, span=1.6), polar=dict(min_sink=dict(sink_rate=0.169)))
+    paths = [tmp_path / "large.json", tmp_path / "small.json"]
+    rows = make_package.sizes(paths, own, log=lambda _: None)
+    assert [(r["name"], r["own"], r["sink_rate"]) for r in rows] == [("small", False, 0.170), ("large", True, 0.169)]
+    with pytest.raises(SystemExit):
+        make_package.sizes(paths[1:], own, log=lambda _: None)
+
+
+def test_more_current_costs_time_and_height(gentle):
+    _, perf = gentle
+    costs = make_package.more_current(perf, dict(cheapest=dict(climb_rate=0.75, battery_current=1.12)))
+    assert costs["minutes"] > 0 and 0 < costs["height"] < perf["total_ascent"]
+    assert make_package.more_current(perf, dict(cheapest=dict(climb_rate=0.75, battery_current=1.12)), extra=0.0)["height"] == 0
+
+
+def test_build_twist_asks_for_rudder(gentle):
+    from feather.analysis import performance
+
+    params, _ = gentle
+    twist = make_package.build_twist(params, performance.optimum(params, "min_sink"))
+    assert 0.3 < twist["rudder"] < 3 and 0.3 < twist["sideslip"] < 3
+    assert abs(twist["sink_more"]) < 0.01 and abs(twist["sink_more_up"]) < 0.01
+
+
+def test_hours_left_out_are_counted_from_the_parts():
+    minutes = dict(rib=[4, ""], tab_removal=[1, ""], rib_cap=[2, ""])
+    bom = [dict(group="rib", parts=f"rib_0{k}_{end}", quantity=2.0) for k in range(6) for end in ("nose", "tail")]
+    bom.append(dict(group="brace", parts="te_splice_01 .. te_splice_04 (4)", quantity=8.0))
+    rows = make_package.hours_left_out(dict(construction="A", hours=dict(counts=dict(rib=11.0), minutes=minutes)), bom)
+    counts = {what.split(":")[0]: (n, each) for what, n, each in rows}
+    assert counts["A rib"] == (1, 9) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
+    assert make_package.hours_left_out(dict(construction="H"), bom) == []

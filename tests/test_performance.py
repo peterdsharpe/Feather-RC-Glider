@@ -102,3 +102,13 @@ def test_cg_range(params, min_sink):
     sm0 = np.interp(r["x_cg_design"], r["x_cg"], r["static_margin"])
     expected = json.loads(Path(pf.DESIGN_2023).with_suffix(".performance.json").read_text())
     assert sm0 == pytest.approx(expected["static_margin"], abs=0.01)  # As feather.design has it
+
+
+def test_least_sink_is_the_polar_s_least():
+    """Wing A in very smooth air has a second, poorer minimum of sink: from a start of 0.184 m/s at 2.17 m/s the solver
+    went to it (0.190 m/s at 2.52 m/s, while the polar had 0.185 at 2.19)."""
+    design = d.make_design(d.load_params(Path(__file__).parent / "data" / "A_gentle_small.json"))
+    polar = pf.speed_polar(design, speeds=[2.19, 2.5, 2.8], n_crit=11)
+    assert polar["min_sink"]["sink_rate"] <= np.nanmin(polar["sink_rate"]) + 1e-6
+    assert polar["min_sink"]["speed"] == pytest.approx(2.21, abs=0.03)
+    assert polar["best_glide"]["LD"] >= np.nanmax(polar["LD"]) - 1e-3

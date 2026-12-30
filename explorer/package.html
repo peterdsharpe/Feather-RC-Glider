@@ -46,8 +46,9 @@ td.wrap { min-width: 16em; max-width: 60ch; }
 .files { columns: 260px; font-size: 14px; padding-left: 18px; } .files li { overflow-wrap: anywhere; }
 code { overflow-wrap: anywhere; }
 thead th.num { white-space: normal; }
-/* A table wider than its place fades at the edge it goes on past */
-.scroll { background: linear-gradient(to right, var(--bg) 30%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--bg) 30%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, color-mix(in srgb, var(--ink) 22%, transparent), transparent) left / 14px 100% no-repeat scroll, linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right / 14px 100% no-repeat scroll; }
+/* A table, or the row of tabs, wider than its place fades at the edge it goes on past */
+.scroll, [role=tablist] { background: linear-gradient(to right, var(--bg) 30%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--bg) 30%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, color-mix(in srgb, var(--ink) 22%, transparent), transparent) left / 14px 100% no-repeat scroll, linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right / 14px 100% no-repeat scroll; }
+[role=tablist] { background-color: var(--bg); } /* Opaque: the page scrolls under it */
 @media (max-width: 600px) { /* Each row a block, its cells under one another with their columns' names */
   table.stack { min-width: 0; } table.stack thead { display: none; }
   table.stack tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--rule); }
