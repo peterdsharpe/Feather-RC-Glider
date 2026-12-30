@@ -114,7 +114,10 @@ def _draw_faceted(page, shapes, view, origin, s, zorder=3):
 
 def _slab(shape, x0, x1):
     """What of a shape lies between x0 and x1 [mm]."""
-    return shape.intersect(cq.Solid.makeBox(x1 - x0, 400, 400, cq.Vector(x0, -200, -200)))
+    # Solid by solid: of a rod drawn as a compound of straight pieces that touch, the whole's intersection can come out null
+    box, near = cq.Solid.makeBox(x1 - x0, 400, 400, cq.Vector(x0, -200, -200)), [(s, s.BoundingBox()) for s in shape.Solids()]
+    pieces = [q for s, b in near if b.xmin < x1 and b.xmax > x0 for q in s.intersect(box).Solids()]
+    return pieces[0] if len(pieces) == 1 else cq.Compound.makeCompound(pieces)
 
 
 def _note(page, xy, text, width):
