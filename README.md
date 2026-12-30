@@ -19,11 +19,11 @@ motor, then glides with the propeller folded, on calm mornings and in weak therm
 | Best glide | 14 : 1, at 2.8 m/s |
 | Climb | 1.7 m/s at full throttle; about 450 m in all from one charge at 60% throttle |
 | Power | EX1103 6000 kV motor, folding 5.5 × 3.3 in propeller, one 300 mAh LiPo cell |
-| Control | Two ruddervators on the V-tail and the motor; nothing moves on the wing |
+| Control | The motor, and two ruddervators on the V-tail; nothing moves on the wing |
 | Work | About 15 hands-on hours for the wing; the tail and the pod are not estimated |
 
-The wing is built up: Cricut-cut balsa ribs and a thin balsa D-box on a spar of carbon strips, with film on
-the top only. Behind the spar, the bottom is open. That saves the weight of a second film and the work of
+The wing is built up: Cricut-cut balsa ribs and a closed nose of thin balsa sheet (the D-box) on a spar of
+carbon strips, with film on the top only. Behind the spar, the bottom is open. That saves the weight of a second film and the work of
 putting it on. The V-tail is a foam sandwich under glass, on a tapered carbon boom, and the pod is printed.
 
 ![Mass by part: the wing 16.1 g, the V-tail 9.9 g, the motor and propeller 9.5 g, and so on](figures/mass.png)
@@ -84,7 +84,7 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 | What | Why it is uncertain | What to do first |
 |---|---|---|
 | Airfoil drag | The wing flies at a Reynolds number of about 27,000, where NeuralFoil's error is not known. With 20% more drag, the least sink is 0.20 m/s | Time glides in calm air |
-| Servos | Their force is not published. Each must push 60 g over 6.6 mm, with a margin of 1.5 | Hang the weight on them before building anything |
+| Servos | Their force is not published. Each must push 60 g over 6.6 mm; that is 1.5 times the computed load | Hang the weight on them before building anything |
 | Root joint | The strengths of its carbon plate and glue are estimates | Load a trial joint until it breaks |
 | Wing twist in a dive | It diverges at 12.3 m/s, just above the 12.2 m/s asked. Balsa 25% softer lowers that to 10.4 m/s | Measure the finished D-box in twist |
 | Pitch stability | The static margin was held at the speeds checked. Near 2.6 m/s, between two of them, it falls to about 4%, and the nose may drift off its trim | Correct early, with small inputs |
@@ -129,7 +129,7 @@ compared before this one was chosen.
 
 The first Feather had a span of 1 m, a wing of cast foam, and a printed V-tail. Two wings were cast in 3D-printed molds:
 one would not release cleanly, and the other got too much foam, which forced the mold open and made it heavy. By
-today's model, that design would weigh 73 g and sink at 0.34 m/s.
+today's model, that design would weigh 73 g and sink at 0.34 m/s, more than the drawing's own estimates.
 
 ![The 2023 design](docs/history/feather-2023.png)
 

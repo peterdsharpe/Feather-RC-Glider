@@ -122,7 +122,7 @@ def plot_span(path: Path) -> None:
 
 
 def plot_airplane(package: Path, path: Path) -> None:
-    """The airplane, from its package's 3D view (make_renders.py), cropped to what it draws."""
+    """The airplane, from its package's 3D view (make_renders.py), cropped to it and the near part of its shadow."""
     import io
 
     from PIL import Image, ImageChops
@@ -132,7 +132,7 @@ def plot_airplane(package: Path, path: Path) -> None:
     page = json.loads((package / "analysis" / "page.json").read_text())
     mesh = page["designs"][page["order"][0]]["mesh"]
     picture = Image.open(io.BytesIO(make_renders.render(mesh, dict(hero=dict(make_renders.VIEWS["hero"], background=make_renders.LIGHT)))["hero"])).convert("RGB")
-    box = ImageChops.difference(picture, Image.new("RGB", picture.size, "white")).point(lambda v: 255 * (v > 8)).getbbox()
+    box = ImageChops.difference(picture, Image.new("RGB", picture.size, "white")).point(lambda v: 255 * (v > 50)).getbbox()
     picture = picture.crop((max(box[0] - 30, 0), max(box[1] - 30, 0), min(box[2] + 30, picture.width), min(box[3] + 10, picture.height)))
     picture.resize((1600, round(1600 * picture.height / picture.width)), Image.LANCZOS).save(path, quality=88)
 
