@@ -1116,8 +1116,10 @@ def _carbon(r) -> list:
         return [("rib_cap", "top", st.rib_cap(True, x0, x1)), ("rib_cap", "bottom", st.rib_cap(False, x0, x1, laps))]
     over, strip = body["joint"]
     aft = st.rib_cap(True, x0 + JOINT_RAMP, x1)
+    seg, t, nrm = st.rib_cap(False, x0, x1, laps)
+    t = np.minimum(t, np.interp(seg[:, 0], [x0, strip[0][-1, 0]], [st.t_skin - strip[1][0], st.t_rc]))  # A thick one, on the strip
     return [("rib_cap", "top", tuple(np.concatenate([a[:-1], b]) for a, b in zip(over, aft))),
-            ("rib_cap", "bottom", st.rib_cap(False, x0, x1, laps)), ("rib_joint", "bottom", strip)]
+            ("rib_cap", "bottom", (seg, t, nrm)), ("rib_joint", "bottom", strip)]
 
 
 def _tab_places(st: Station, tail_half):

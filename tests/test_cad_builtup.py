@@ -490,8 +490,9 @@ def test_rib_caps_run_on_past_the_spar(name):
             P, T, N = st.cap_frame(side == "top")
             on = (inner[:, 0] > st.x_cap_front) & (inner[:, 0] < st.x_cap_aft)
             assert on.sum() > 1 and np.abs((inner[on] - P) @ N).max() < 0.03  # The surface's curve over a flat cap
-            depth = _distance_to_polyline(seg[seg[:, 0] < st.x_te - 4], st.contour)
-            assert np.abs(np.diff(depth) / np.diff(seg[seg[:, 0] < st.x_te - 4, 0])).max() < 0.05
+            x = np.arange(seg[0, 0], min(seg[-1, 0], st.x_te - 4), 1.0)
+            depth = _distance_to_polyline(np.stack([x, np.interp(x, seg[:, 0], seg[:, 1])], axis=1), st.contour)
+            assert np.abs(np.diff(depth)).max() < 0.05
             for piece in r["pieces"].values():
                 assert _overlap(st.to_half(np.vstack([seg, inner[::-1]])), piece) < 0.02, (i, side)
         strip, (low, _, _) = strips["bottom"][0], st.rib_cap(False, r["body"]["x_rib_caps"], r["body"]["x_tail_end"], not r["spliced"])
