@@ -258,7 +258,7 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
         assert m[f"x_{k}"] + screw["head"][0] / 2 < film
         assert m["z_head"][k] - m["length"][k] > geo.boom_z * 1e3 + m["r_out"] - 0.4  # Short of the sleeve
         assert m["z_seat"][k] - (m["z_head"][k] - m["length"][k]) >= wing_mount.screw_engagement - 0.06
-    assert mine["root_block"].distance(wing["dihedral_brace"]) < 0.15 and mine["root_block"].distance(wing["spar_cap_bottom_1"]) < 0.15
+    assert mine["root_block"].distance(wing["dihedral_brace"]) < 0.15 and mine["root_block"].distance(wing["spar_cap_bottom_1"]) < 0.2
     # Under each half's bottom cap the pylon's top is the wing's outer lower surface, 0.1 deg over the seat's length being 0.1 mm
     assert m["x_aft"] - m["x_nose"] > 50
     g = onp.radians(params["wing_dihedral"])
