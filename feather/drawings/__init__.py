@@ -531,6 +531,10 @@ def sheet_general(params, perf, ctx):
     sheet, n = drawing.general_arrangement(params, perf, title=ctx["meta"]["name"], subtitle=ctx["meta"]["design"], mass_table=False)
     page = Page("General arrangement", PORTRAIT, f"1:{n:g}", sheet=sheet)
     page.block_left = True
+    rows = drawing.performance_rows(perf)  # Under their table, as `general_arrangement` places it
+    x = page.size[0] - EDGE - (max(len(k) for k, _ in rows) + 3 + max(len(v) for _, v in rows)) * CHAR
+    page.text((x, page.size[1] - EDGE - 0.1 - (len(rows) + 1.6) * LINE), "The optimizer's own trim, at its design speed. The\ndesign page (index.html) flies the finished airplane\n"
+              "again: at the speed that sinks it least, and with\nthe least static margin of all its speeds. So its\nfigures differ a little from these.", size=FONT - 1)
     return [page]
 
 
@@ -1085,7 +1089,7 @@ def sheet_vtail(params, perf, ctx):
     fx, fy, _ = tail.horn_foot
     page.polygon(P(np.array([hx, hx + fx, hx + fx, hx]),  # hx is where the foot starts, aft of the hinge
                    np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
-    page.leader(P(hx + fx / 2, hy), P(h + 7, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
+    page.leader(P(hx + fx / 2, hy), P(h + 15, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
                 f"{tail.horn_hole_arm:g} above the hinge (the taped outer face), {tail.horn_height:g} high")
     spring = tail.spring_path(params)
     page.line(P(spring[:, 0], spring[:, 1]), color="#3050a0", lw=1.2, zorder=6)
@@ -1436,6 +1440,13 @@ def sheet_bom(params, perf, ctx):
                       f"(not tooling): {flying:.2f} g", weight="bold")
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
+    page = Page("Bill of materials: stock to buy", LETTER, "none")
+    page.heading("Bill of materials: stock to buy", f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more of each for spoilage (judged). Sizes as sold [mm].")
+    pages.append(page)
+    last = page.top - 0.6
+    for name, count, size, need in [("stock", "buy", "of", "what the parts take"), *([r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"]))]:
+        page.text((EDGE, last), f"{name:40s}{count:>7s}  {size:20s}{need}", weight="bold" if name == "stock" else "normal")
+        last -= LINE
     if last - page.bottom < LINE * (len(used) + len(tools) + 8):
         page = Page("Bill of materials (continued)", LETTER, "none")
         page.heading("Bill of materials: what is used up, and the tools")

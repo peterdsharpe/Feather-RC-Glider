@@ -14,8 +14,8 @@ and then by `vtail_dihedral`. The panel is cut in two along the hinge line, into
 that is glued into the tail adapter, and the ruddervator, hinged by tape over the 0.2 mm gap between them on the outer
 face alone (tape on both faces would have to stretch: the surface turns about one of them), its leading edge beveled
 back from that face so that it swings +/- 25 deg about it. A horn printed in PLA, glued on the
-ruddervator inside the V, takes the Spectra pull line; a torsion spring of 9 thou music wire, Z-bent and
-CA-glued across the hinge, pulls the surface back, as in 2023 (docs/history/feather-2023.png).
+ruddervator inside the V, takes the Spectra pull line; a torsion spring of music wire, Z-bent and CA-glued across the
+hinge, pulls the surface back, as in 2023 (docs/history/feather-2023.png), against the air too (`return_spring`).
 
 The mount is the tail adapter of `geometry.vtail_adapter`: a printed LW-PLA sleeve over the rear end of the boom,
 which stops at the hinge line, with a socket for each panel's root tab, as deep as the tab and as long as the fixed
@@ -43,6 +43,7 @@ import numpy as onp
 
 from feather import geometry as geo
 from feather import hardware as hw
+from feather import structure
 from feather.cad.parts import FlatPart, SolidPart, StockPart
 
 MM = 1e3  # Millimeters per meter
@@ -66,8 +67,14 @@ guide_length = 4.0
 
 ### Hinge and spring, in mm (judged: the 2023 drawing names them, gives no sizes)
 hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (polypropylene film and its adhesive)
-spring_wire = 9 * 0.0254  # 9 thou music wire, Z-bent, CA-glued across the hinge on the outer face (2023)
-spring_legs = (6.0, 15.0)  # Each leg's length, chordwise into either part; the torsion length along the hinge
+# Music wire, Z-bent, CA-glued across the hinge on the outer face, as in 2023, but 12 thou where that had 9: the thinnest
+# that `return_spring` finds strong enough for a run this short (9 thou, 15 mm long, let the surface float up in a dive)
+spring_thou = 12
+spring_wire = spring_thou * 0.0254
+spring_legs = (10.0, 28.0)  # Each leg's length, chordwise into either part; the torsion length along the hinge (judged)
+spring_shear_modulus = 82.7e9  # Of music wire under 0.8 mm [Pa] (Shigley, Table 10-5, from memory: check)
+spring_strength = 0.45 * 2211e6 / spring_wire**0.145  # Its yield in torsion [Pa] (Shigley, Tables 10-4 and 10-6, from memory: check)
+spring_factor = 1.5  # Of its moment on the air's, which would let the ruddervator float into the V (`hw.ultimate_factor`'s)
 spring_density = 7850.0  # Steel [kg/m^3]
 
 
@@ -317,6 +324,58 @@ def spring_path(params: dict) -> onp.ndarray:
     return onp.array([(h - leg, y0, z), (h, y0, z), (h, y0 + run, z), (h + leg, y0 + run, z)])
 
 
+def air_moment(params: dict, speed, deflection):
+    """
+    The air's moment about the hinge [N mm] on a ruddervator deflected `deflection` [deg] out of the V, at `speed` [m/s],
+    positive back into the V: thin-airfoil theory's (Glauert's plain flap), which is `hinge_moment_coefficient` c_f^2 a
+    unit of span. It is an upper bound: at these Reynolds numbers NeuralFoil's pressures on a flapped NACA 0003 give 60 to 90%
+    of it. The panel's own angle to the flow is left out: in a trimmed glide it is opposite to the deflection, and relieves it.
+    """
+    y, y_moving = planform(params)[0], root_stations(params)[2]
+    along = onp.linspace(y_moving, y[-1], 101)
+    c_f = (1 - params["vtail_hinge_fraction"]) * onp.interp(along, y, planform(params)[2])
+    q = 0.5 * structure.RHO * onp.asarray(speed) ** 2
+    return q * hinge_moment_coefficient(params["vtail_hinge_fraction"]) * onp.radians(deflection) * onp.trapezoid(c_f**2, along) * 1e-6
+
+
+def hinge_moment_coefficient(hinge: float) -> float:
+    """-dCh/d(deflection) [1/rad], on the flap's chord squared, of a flap hinged at x/c = `hinge`: thin-airfoil theory."""
+    t_h = onp.arccos(1 - 2 * hinge)
+    n = 20000
+    t = t_h + (onp.arange(n) + 0.5) / n * (onp.pi - t_h)  # The flap, x/c = (1 - cos t) / 2
+    load = 4 * ((1 - t_h / onp.pi) / onp.tan(t / 2) + onp.log(onp.sin((t + t_h) / 2) / onp.sin((t - t_h) / 2)) / onp.pi)
+    arm = (1 - onp.cos(t)) / 2 - hinge
+    return float(onp.sum(load * arm * onp.sin(t) / 2) * (onp.pi - t_h) / n / (1 - hinge) ** 2)
+
+
+def return_spring(params: dict, perf: dict) -> dict:
+    """
+    The return springs' setting and what it holds, from the design's `perf` (its speeds and elevator deflections).
+
+    The line only pulls, into the V: the spring alone holds the ruddervator out against the air. It must do so with
+    `spring_factor` at the glide's trim (the most elevator of any of its trimmed glides) up to the dive speed, and at full
+    throw out of the V up to the fastest speed the design is trimmed for. The spring is a torsion bar as long as its run:
+    its moment falls evenly to none at the angle to which it is bent, `free` [deg] out of the V, the least that does it, to
+    5 deg. Returns also `rate` [N mm/deg], `moment` {deflection out of the V [deg]: [N mm]} at full throw in, neutral, trim and
+    full throw out; `trim` [deg]; `dive` and `fast`, those speeds [m/s]; `air_trim` and `air_full`, the air's moments there
+    [N mm]; `margin_trim` and `margin_full` (the spring's over the air's); `held_full` [m/s], the speed up to which it holds full throw with its factor;
+    `stress` [Pa], its most, at full throw in; `pull_neutral` and `pull` [N], the line's at the horn in still air at neutral,
+    and at full throw into the V at `fast`, where the servo works against spring and air both.
+    """
+    rate = spring_shear_modulus * onp.pi * (spring_wire * 1e-3) ** 4 / 32 / (spring_legs[1] * 1e-3) * 1e3 * onp.pi / 180
+    trims = onp.concatenate([onp.ravel(perf[k]) for k in ("elevator", "envelope_elevators", "polar_elevators", "robust_elevators") if k in perf])
+    trim, dive, fast = max(float(onp.max(trims)), 0.0), float(perf["dive_speed"]), float(onp.max(perf["envelope_speeds"]))
+    air_trim, air_full = float(air_moment(params, dive, trim)), float(air_moment(params, fast, travel))
+    free = 5 * onp.ceil(max(trim + spring_factor * air_trim / rate, travel + spring_factor * air_full / rate) / 5)
+    moment = {v: rate * (free - v) for v in (-travel, 0.0, trim, travel)}
+    lever = horn_hole_arm * onp.cos(onp.radians(travel))
+    return dict(rate=rate, free=float(free), moment=moment, trim=trim, dive=dive, fast=fast, air_trim=air_trim, air_full=air_full,
+                margin_trim=moment[trim] / air_trim if air_trim else onp.inf, margin_full=moment[travel] / air_full,
+                held_full=fast * onp.sqrt(moment[travel] / (spring_factor * air_full)),
+                stress=16 * moment[-travel] * 1e-3 / (onp.pi * (spring_wire * 1e-3) ** 3),
+                pull_neutral=moment[0.0] / horn_hole_arm, pull=(moment[-travel] + air_full) / lever)
+
+
 def parts(params: dict) -> list:
     """
     Every part of the tail, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types, both sides:
@@ -371,7 +430,7 @@ def parts(params: dict) -> list:
         path = (m @ onp.c_[spring_path(params), onp.ones(4)].T).T[:, :3]
         normal = m[:3, :3] @ [0, 0, 1.0]
         out.append(StockPart(
-            name=f"vtail_spring_{name}", group="hinge", material="music wire", stock="music wire 9 thou (0.23 mm)",
+            name=f"vtail_spring_{name}", group="hinge", material="music wire", stock=f"music wire {spring_thou} thou ({spring_wire:.2f} mm)",
             section=(spring_wire,), density=spring_density, path=path, up=onp.tile(normal, (4, 1)),
             mirrored_twin=False, frame="airplane", label="Torsion spring, Z-bent, CA-glued across the hinge",
         ))

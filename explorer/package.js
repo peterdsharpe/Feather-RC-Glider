@@ -121,7 +121,7 @@
     const j = pk.joint, step = whatIf('Drag of the open bottom'), heavy = whatIf('All-up mass +5')[0];
     const div = ok(ae.divergence_speed) ? ae.divergence_speed : null;
     return [
-      j ? `<b>The wing’s root joint.</b> The two halves meet on a ${f(j.thickness, 1)} mm carbon plate glued between the spar caps. Its glue carries the ultimate load with ${j.bond_margin >= 1 ? `${f(100 * (j.bond_margin - 1), 0)}% to spare` : `<span class="bad">${f(100 * (1 - j.bond_margin), 0)}% too little</span>`}, if it holds ${f(j.bond_strength / 1e6, 0)} MPa: an estimate with no test behind it. Load a trial joint until it breaks first (${buildPart(/^Wing/)}, step 1).` : '',
+      j ? `<b>The wing’s root joint.</b> The two halves meet on a ${f(j.thickness, 1)} mm carbon plate glued between the spar caps. At the ultimate load times ${f(j.fitting_factor, 2)}, the factor for a fitting, ${[['the plate', j.plate_margin, j.plate_strength], ['the glue', j.bond_margin, j.bond_strength]].sort((a, b) => a[1] - b[1]).map(([what, margin, strength]) => `${what} has ${margin >= 1 ? `${f(100 * (margin - 1), 0)}% to spare` : `<span class="bad">${f(100 * (1 - margin), 0)}% too little</span>`} if it holds ${f(strength / 1e6, 0)} MPa`).join(', and ')}: estimates with no test behind them. Load a trial joint until it breaks first (${buildPart(/^Wing/)}, step 1).` : '',
       `<b>Flutter of the V-tail</b> on its tape hinges is not computed. Fly the first dives in small steps of speed.`,
       `<b>Landing loads</b> are not computed: the wing is sized for flight at ${f(L.n_ultimate / 1.5, 1)} g with a factor of 1.5, and nothing is sized for landing.`,
       dc('dbox_shear_buckling') > 0.95 ? `<b>The D-box in a dive.</b> At ${f(p.dive_speed, 1)} m/s its balsa sheet carries ${f(100 * dc('dbox_shear_buckling'), 0)}% of the load at which it buckles, by balsa’s nominal stiffness and with no factor of safety.` : '',
@@ -328,7 +328,7 @@
     const members = Object.keys(get(c, 'members', 'margins') || {}).filter(k => k !== GEOMETRIC);
     const used = [
       ...members.map(k => [`Wing: ${member(k)}`, dc(k), memberText(k)]),
-      ...(j ? [['Root joint: glue', 1 / j.bond_margin, `At the ultimate load, on a judged ${f(j.bond_strength / 1e6, 0)} MPa`], ['Root joint: plate', 1 / j.plate_margin, 'Bending of the carbon plate at the ultimate load']] : []),
+      ...(j ? [['Root joint: glue', 1 / j.bond_margin, `At the ultimate load times ${f(j.fitting_factor, 2)}, on a judged ${f(j.bond_strength / 1e6, 0)} MPa`], ['Root joint: plate', 1 / j.plate_margin, `Bending at the ultimate load times ${f(j.fitting_factor, 2)}, on a judged ${f(j.plate_strength / 1e6, 0)} MPa`]] : []),
       ['Wing: divergence speed', ok(ae.divergence_speed) ? required / ae.divergence_speed : null, 'The speed required over the vortex lattice’s divergence speed'],
       ['Wing: flutter speed', ok(ae.flutter_speed) ? required / ae.flutter_speed : null, 'The speed required over the flutter speed'],
       ['Boom: twist, full rudder', p.boom_twist / L.boom_twist_max, `The optimizer’s twist over the ${f(L.boom_twist_max, 0)}° allowed`],
@@ -404,7 +404,7 @@
     const mats = files('cut').filter(q => q.endsWith('.png'));
     block(el, `<h2>Cut on the Cricut: ${mats.length} mats</h2><div class="sheets mats">${mats.map(q => `<div><a href="${href(q)}"><img loading="lazy" alt="Mat ${esc(stem(q))}" src="${href(q)}"></a>${esc(stem(q).replace(/^balsa_([\d.]+)_(\d+)$/, 'Balsa $1 mm, mat $2'))}: ${['svg', 'dxf', 'txt'].filter(x => pk.files.cut.includes(`cut/${stem(q)}.${x}`)).map(x => link(`cut/${stem(q)}.${x}`, x === 'txt' ? 'legend' : x.toUpperCase())).join(' · ')}</div>`).join('')}</div><p class="meta">${link('cut/summary.txt', 'The mats and what is on them')}. Cricut Design Space takes the SVG; check its size after import.</p>`);
     const list = (folder, title, note) => (files(folder).length ? `<h3>${title}</h3><p class="meta">${note}</p><ul class="files">${files(folder).map(q => `<li>${link(q, q.slice(folder.length + 1))}</li>`).join('')}</ul>` : '');
-    block(el, `<h2>Print, cut by hand, and the jig</h2><div class="two"><div>${list('print', 'Printed parts of the airplane', `STL, on the bed as printed. The masses assume LW-PLA foamed to a density of ${f(L.lw_pla_density / 1e3, 2)} g/cm³, except the motor mount and horns, in PLA.`)}${list('templates', 'Templates, full size', 'Print at 100% and check a length. The building board’s plan is tiled on letter paper.')}${list('hotwire', 'Hot-wire cuts', 'Root and tip coordinates, cut together.')}</div><div><details><summary><h3 style="display:inline">The jig’s ${files('jig').length} parts</h3></summary>${list('jig', '', 'Names ending in _L are the left half’s.')}</details></div></div>`);
+    block(el, `<h2>Print, cut by hand, and the jig</h2><div class="two"><div>${list('print', 'Printed parts of the airplane', `STL, on the bed as printed. The masses assume LW-PLA foamed to a density of ${f(L.lw_pla_density / 1e3, 2)} g/cm³, except the motor mount, the horns, and the propeller’s hub, in solid PLA.`)}${list('templates', 'Templates, full size', 'Print at 100% and check a length. The building board’s plan is tiled on letter paper.')}${list('hotwire', 'Hot-wire cuts', 'Root and tip coordinates, cut together.')}</div><div><details><summary><h3 style="display:inline">The jig’s ${files('jig').length} parts</h3></summary>${list('jig', '', 'Names ending in _L are the left half’s.')}</details></div></div>`);
     const buy = r => r.stock || r.material;
     const ALIKE = ['rib', 'riblet', 'rib_cap', 'web', 'dbox']; // Many sizes of one thing: a row each in the CSV
     // What a row is made of: its material and stock, without saying a word twice
@@ -428,6 +428,7 @@
       return Object.values(by).map(q => (q.length < 3 || !ALIKE.includes(q[0].group) ? q : [{ ...q[0], parts: `${q[0].group} (${q.length} sizes)`, size_mm: 'see CSV', quantity: q.reduce((s, r) => s + r.quantity, 0), mass_total_g: q.reduce((s, r) => s + r.mass_total_g, 0) }])).flat();
     };
     const flown = kind => merge(pk.bom.filter(r => r.use === 'flown' && r.kind === kind));
+    if (pk.stock) block(el, `<h2>Stock to buy</h2><p>For the flown parts, the trial root joint, and the jig, with a margin for spoilage.</p>${table(['Stock', num('Buy'), 'Of [mm, unless it says]', 'What the parts take'], pk.stock.map(r => row([esc(r.parts), String(r.quantity), esc(r.size_mm), words(esc(r.stock))])))}`);
     block(el, `<h2>Bill of materials</h2><p>${link('bill-of-materials.csv', 'Every row as CSV')}. Glues, solvents, and tapes other than the hinges’ are only in the CSV. A maker’s name means that part was chosen; the package has no prices and no list of shops.${P.folding_propeller ? ' The propeller is HyperFlight’s 5.5 × 3.3 in folding blades in a 25.5 mm spinner, on a hub on the motor’s shaft.' : ''}${P.vtail_skin ? ` The tail’s ${esc(P.vtail_skin)} skins are one layer of ${{ glass: '25 g/m² cloth', carbon: '20 g/m² spread tow' }[P.vtail_skin] || 'cloth'} a side, laid at ±45°.` : ''}</p>${group('Buy', flown('bought'))}${group('Cut to length', flown('stock'))}${group('Cut from sheet', flown('cut'))}${group('Print', flown('printed'))}${group('Make', flown('made'))}`);
   };
 
@@ -441,7 +442,7 @@
   ///// Assumptions
 
   TABS.assumptions = el => {
-    const j = pk.joint, base_ = sinkOf('polar');
+    const j = pk.joint, s = pk.springs, base_ = sinkOf('polar');
     const conf = [p.confidence, ...(p.envelope_confidence || [])];
     const sm = sinkOf('polar_smooth');
     const leastSure = air.map(([k, n]) => [n, ...d[k].speed.map((V, i) => [d[k].confidence[i], V]).filter(([x, V]) => ok(x) && V >= 0.995 * slowest && V <= fastest).reduce((a, q) => (q[0] < a[0] ? q : a))]).filter(q => q[1] < L.confidence_min);
@@ -449,7 +450,8 @@
     block(el, `<p>“Judged” marks an estimate that no source or test backs.</p><h2>What was not checked</h2><ul class="plain">
       <li><b>Flutter of the V-tail,</b> its panels and ruddervators on tape hinges with springs. The wing’s flutter was computed; the tail’s divergence and control reversal too.</li>
       <li><b>Landing and handling loads,</b> on the wing, pod, boom, and tail.</li>
-      ${j ? '<li><b>The strength of the glued root joint.</b> The number used is judged; no test or data for this joint was found.</li>' : ''}
+      ${j ? '<li><b>The strength of the glued root joint.</b> The numbers used for its plate and its glue are judged; no test or data for this joint was found.</li>' : ''}
+      ${s ? `<li><b>The return springs and the servos’ pull.</b> The springs are sized, by thin-airfoil theory, to hold the ruddervators against the air: ${f(s.margin_trim, 1)} times its moment at the glide’s trim at the dive speed, ${f(s.dive, 1)} m/s, and ${f(s.margin_full, 1)} times at full throw out of the V at ${f(s.fast, 1)} m/s. Above ${f(s.held_full * Math.sqrt(1.5), 1)} m/s the air pushes a surface at full throw out part of the way back. They cost the servos a steady ${f(1e3 * s.hold / 9.81, 0)} g of pull in the glide, and ${f(1e3 * s.pull / 9.81, 0)} g at full throw into the V at ${f(s.fast, 1)} m/s. Nobody states what the brick’s servos pull: hang that weight on them first (${buildPart(/^Tail/)}).</li>` : ''}
       ${openBottom ? '<li><b>The drag of the open bottom.</b> The air separates behind the spar, under the wing. Its drag is an estimate, and so is the shape the air sees there.</li>' : ''}
       <li><b>Gusts</b> in pitch and roll, and how it feels to steer with the rudders alone.</li>
       <li><b>Damp and heat:</b> warping of thin balsa, slack film.</li>
@@ -458,7 +460,8 @@
     const what = [
       ['The airfoils’ polars come from NeuralFoil, a fit to XFoil', `NeuralFoil’s own confidence is ${f(Math.min(...conf), 2)} to ${f(Math.max(...conf), 2)} at the speeds designed for (1 is best)${doubt}. Its error at a Reynolds number of ${REYNOLDS} is not known`, ok(sm) ? `Least sink ${f(base_, 3)} m/s in ordinary air, ${f(sm, 3)} in very smooth air: ${sm > base_ ? 'smoother air is not better for this wing' : 'the smoother, the better'}` : '', `Time glides in calm air, early in the morning.${ok(sm) ? ` If that air is very smooth, the prediction to test is ${f(sm, 3)} m/s` : ''}`],
       ...pk.what_if.map(([name, value, sink]) => [name.replace(/ -(\d)/, ' −$1'), value, `Least sink ${f(sink, 3)} m/s, ${sink >= base_ ? '+' : '−'}${f(Math.abs(1e3 * (sink - base_)), 0)} mm/s`, name.startsWith('Drag') ? 'Glide one wing with the bottom open, then faired' : 'Weigh each part as it is made, against the CAD’s mass']),
-      ...(j ? [['Strength of the glue in the root joint', `${f(j.bond_strength / 1e6, 0)} MPa over ${f(j.bond_area, 0)} mm² (judged)`, `At ${f(j.bond_strength / 1e6 / j.bond_margin, 1)} MPa it fails at the ultimate load times ${f(j.fitting_factor, 2)}, the factor for a fitting`, 'Load a trial joint to failure']] : []),
+      ...(j ? [['Strength of the glue in the root joint', `${f(j.bond_strength / 1e6, 0)} MPa over ${f(j.bond_area, 0)} mm² (judged)`, `At ${f(j.bond_strength / 1e6 / j.bond_margin, 1)} MPa it fails at the ultimate load times ${f(j.fitting_factor, 2)}, the factor for a fitting`, 'Load a trial joint to failure'],
+        ['Strength of the carbon plate in the root joint', `${f(j.plate_strength / 1e6, 0)} MPa in bending (judged)`, `At ${f(j.plate_strength / 1e6 / j.plate_margin, 0)} MPa it fails at that load`, 'The same trial joint']] : []),
       ['The sharpest leading edge that can be built', `${f(1e3 * L.leading_edge_radius_min, 1)} mm radius (judged)`, active.some(q => q[0] === 'leading_edge_radius') ? 'The airfoil is at this limit: a blunter nose costs sink' : 'The airfoil’s nose is blunter than this', 'Sand a trial piece, and measure it'],
       ['The thinnest rib tail that can be cut', `${f(1e3 * L.rib_tail_depth_min, 1)} mm of balsa (judged)`, dc('rib_tail_depth') > 0.95 ? 'The ribs are at this limit: thicker tails cost sink' : 'The ribs are thicker than this', 'Cut a tapered trial strip'],
       ['Hours', `${f(p.build_hours, 1)} h for the wing, from judged minutes per task`, 'The choice of rib and riblet spacing rests on them', 'Time the first half'],

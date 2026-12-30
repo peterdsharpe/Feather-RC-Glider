@@ -197,7 +197,7 @@ def sheet_wing_mount(params, perf, ctx):
         "- Bulkhead under both bottom spar caps" + (", a stop behind them" if lips else ""),
         f"- Pegs: {pod.peg_diameter:g} mm bamboo, {2 * (s_['half'] + pod.peg_overhang):.0f} long, glued in the lugs",
         f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {pod.slide_range(params)[0]:.0f} forward, {pod.slide_range(params)[1]:.0f} aft",
-        f"- Two {pod.linkage_hole:g} holes over the boom pass the pull lines", "- Glue the three collars last"], 50)
+        f"- Pull lines: two {pod.linkage_hole:g} holes each in the front frame and the spar bulkhead; over the rear collar they run in the open", "- Glue the three collars last"], 50)
     return [page]
 
 
@@ -560,7 +560,8 @@ def sheet_tail_linkage(params, perf, ctx):
     page.text(L([-13, tail.horn_height + t / 2 + 6]), "Hinge and horn, section, 4:1 (inside of the V up)", weight="bold")
     page.text(L([-13, z_hole + 0.6]), "pull line, to the servo", size=dr.FONT - 0.5)
     y_spring = tail.spring_path(params)[:, 1]
-    page.text(L([-13, z_s - 4.2]), f"return spring: 9 thou music wire, legs {tail.spring_legs[0]:g},\n{tail.spring_legs[1]:g} along the hinge, on the outer face,\nY {y_spring.min():.1f} to {y_spring.max():.1f} from the boom's axis", size=dr.FONT - 0.5)
+    page.text(L([-13, z_s - 4.2]), f"return spring: {tail.spring_thou} thou music wire, legs {tail.spring_legs[0]:g},\n{tail.spring_legs[1]:g} along the hinge, on the outer face,\n"
+              + (f"bent to {tail.return_spring(params, perf)['free']:.0f} deg out of the V when free,\n" if "dive_speed" in perf else "") + f"Y {y_spring.min():.1f} to {y_spring.max():.1f} from the boom's axis", size=dr.FONT - 0.5)
     page.dimension(L([16, z_h]), L([16, z_hole]), -0.25, f"{tail.horn_hole_arm:g} arm")
     page.angle(L([0, z_h]), s4 * 23.5, 0, tail.travel, f"{tail.travel:g}°")
     page.angle(L([0, z_h]), s4 * 23.5, 0, -tail.travel, f"{tail.travel:g}°")
@@ -576,7 +577,7 @@ def sheet_tail_linkage(params, perf, ctx):
     page.polygon([R([x_b[0], zb - rad[0]]), R([x_b[1], zb - rad[1]]), R([x_b[1], zb + rad[1]]), R([x_b[0], zb + rad[0]])], lw=dr.THIN, fill=FILL["boom"])
     page.line([R(q) for q in lines[:, [0, 2]]], color="#b03030", lw=0.8, zorder=6)
     page.text((dr.EDGE + 0.4, yr + 0.95), f"The right line's run, side view, 1:{n:g}; the left's is its mirror image", weight="bold")
-    names = ["servo, at the brick", "wing mount's last passage", "guide", None, "horn"]
+    names = ["servo, at the brick", "spar bulkhead, the wing mount's last passage", "guide", None, "horn"]
     for q, name in zip(lines, names):
         if name:
             page.line([R([q[0], q[2]]), R([q[0], zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)

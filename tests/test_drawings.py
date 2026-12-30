@@ -404,9 +404,19 @@ def test_build_sequence(name):
         assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(builtup._brace(params)["moment"])
     # A trial joint before anything of the wing, to break above the ultimate moment times the fitting factor
     trial, brace = text[0], builtup._brace(params)
-    kg, promised = (float(re.search(rf"([\d.]+) kg is {words}", trial)[1]) for words in ("the ultimate load", "what"))
+    kg = float(re.search(r"passes if it carries ([\d.]+) kg, the ultimate load", trial)[1])
+    first = re.search(r"Expect the (plate|glue) first", trial)[1]
+    promised = {part: float(re.search(rf"the {part} (?:first, )?at about ([\d.]+) kg", trial)[1]) for part in ("plate", "glue")}
     assert kg * 9.81 / 2 * sequence.TRIAL_ARM * 1e-3 == pytest.approx(builtup.FITTING_FACTOR * brace["moment"], rel=0.03)
-    assert promised / kg == pytest.approx(brace["bond_margin"], rel=0.05) and "trial root joint" in trial
+    assert promised["plate"] / kg == pytest.approx(brace["plate_margin"], rel=0.05) and promised["glue"] / kg == pytest.approx(brace["bond_margin"], rel=0.05)
+    assert first == ("plate" if brace["plate_margin"] <= brace["bond_margin"] else "glue") and "trial root joint" in trial
+    assert f"filed to {builtup.brace_trial_depth(params):.2f} mm" in trial  # As weak as the real plate at its weakest
+    if name == "A_strip":  # The nose: the strip chamfered before each sheet covers it, rounded off the jig, to the gauges
+        assert at("lower front corner") < at("upper front corner") < at("Close the box on the jig") < at("Sand the nose round") < at("Join, standing on the tabs")
+        assert "the top sheet's aft 5 mm" in text[at("The film's adhesive")]
+    if name in ("A_strip", "H_strip"):
+        assert float(re.search(r"at least ([\d.]+) m long", text[at("Join, standing on the tabs")])[1]) >= params["span"]
+    assert at("First the servos") < at("Springs of 12 thou") < at("What they hold")
 
 
 def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():

@@ -72,9 +72,9 @@ plane of symmetry and the brace alone carries the root's ultimate bending moment
 brace is only as deep as the web, where 1/32 in birch ply would see some 150 MPa on Feather's 0.76 N m, and
 carbon plate takes 500 MPa), standing on edge between the stacks' inner faces in the web's place (the web starts at its
 ends), its edges glued to the caps' inner faces with epoxy. Two things size it, at the root's ultimate moment
-(`feather.structure`): its section modulus, at `BRACE_STRENGTH`; and its bond, which takes each cap's force (the moment
-over the caps' distance, times `FITTING_FACTOR`) through the area where the brace's edge lies on the cap, at
-`BRACE_BOND_STRENGTH`, with a margin of `BRACE_BOND_MARGIN` (`_brace`). Each half slides onto it along its own spar caps
+(`feather.structure`), times `FITTING_FACTOR`: its section modulus, at `BRACE_STRENGTH` with a margin of `BRACE_MARGIN`; and
+its bond, which takes each cap's force (that moment over the caps' distance) through the area where the brace's edge lies on
+the cap, at `BRACE_BOND_STRENGTH` with a margin of `BRACE_BOND_MARGIN` (`_brace`). Each half slides onto it along its own spar caps
 (`slide_direction`), so its edges are no deeper than the gap between the caps anywhere on that way (`_brace_edges`), and the
 root rib is open over it (`_brace_way`). It is one flat part in the airplane's frame (`mirrored_twin` False), straight across
 the swept spar's V, which it crosses halfway along each arm: the sweep, not the arm, then limits the area. The rib
@@ -110,8 +110,9 @@ WEB_DEPTH_MIN = hw.rib_tail_depth_min * MM
 WEB_PIECE_MIN = 10.0  # A last web piece shorter than this [mm] is not cut: the wedge starts at the last joint (judged)
 RIB_CAP_SCARF = 3.0  # Of the rib caps' aft ends ahead of the trailing-edge strip, at least [mm] (judged: 10:1 or so)
 SLIVER = 0.05  # Pieces of a boolean smaller than this [mm^2] are dropped
-BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0)  # Carbon plate as sold [mm] (judged: common stock)
+BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Carbon plate as sold [mm] (judged: common stock)
 BRACE_STRENGTH = 500e6  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
+BRACE_MARGIN = 1.25  # The least margin of its bending on that strength, `FITTING_FACTOR` in it (judged: for the plate's scatter and its filing)
 BRACE_DENSITY = hw.carbon_density  # [kg/m^3]
 BRACE_ARM = 3.0  # Of the brace along each half, in web depths, at least (judged: Saint-Venant, the load spreads)
 BRACE_ARM_MAX = 40.0  # [mm] (judged: ahead of the first riblets and ribs)
@@ -724,8 +725,9 @@ def _brace_edges(params, x, t, y1, glue=BRACE_GLUE, n=17):
 def _brace(params):
     """The dihedral brace [mm]: its thickness, arm (each side, from the plane of symmetry), y0 and y1 (that plane and the
     arm's end, in the half's frame at the spar's height), x (its middle plane's), height (at the middle) and bond_area
-    [mm^2]; and what it carries: moment [N m] at the root, ultimate, stress [Pa], force [N] in each cap, and bond_margin.
-    The lightest plate whose bond's margin is at least `BRACE_BOND_MARGIN` and its own at least 1."""
+    [mm^2]; and what it carries: moment [N m] at the root, ultimate, stress [Pa] and force [N] in each cap at that moment, and
+    plate_margin and bond_margin, both with `FITTING_FACTOR`. The lightest plate whose margins are at least `BRACE_MARGIN` and
+    `BRACE_BOND_MARGIN`."""
     from feather import mass as mass_model
     from feather import structure
 
@@ -755,17 +757,18 @@ def _brace(params):
         _, top, bottom = _brace_edges(params, x, t, y1, n=2)
         d = np.maximum(np.linspace(*(top[0] - bottom[0]), 9), DEPTH_MIN)  # Across its thickness, at the middle
         inertia = float(np.trapezoid(d**3 / 12, np.linspace(0, t, 9)))
+        stress = moment * float(d.max()) / 2 / inertia * 1e9
         return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y1, moment=moment, height=float(d.mean()), x=x, slope=slope,
-                    stress=moment * float(d.max()) / 2 / inertia * 1e9, force=force, bond_area=area,
+                    stress=stress, plate_margin=BRACE_STRENGTH / (FITTING_FACTOR * stress), force=force, bond_area=area,
                     bond_margin=BRACE_BOND_STRENGTH * area * 1e-6 / (FITTING_FACTOR * force))
 
     arms = np.arange(np.ceil(2 * BRACE_ARM * h) / 2, BRACE_ARM_MAX + 0.1, 0.5)
     sized = [size(t, a) for t in BRACE_PLATES for a in arms]
-    good = [b for b in sized if b["stress"] <= BRACE_STRENGTH and b["bond_margin"] >= BRACE_BOND_MARGIN]
+    good = [b for b in sized if b["plate_margin"] >= BRACE_MARGIN and b["bond_margin"] >= BRACE_BOND_MARGIN]
     if good:  # The lightest
         out = min(good, key=lambda b: (b["thickness"] * b["arm"], b["thickness"]))
     else:
-        out = max(sized, key=lambda b: min(b["bond_margin"] / BRACE_BOND_MARGIN, BRACE_STRENGTH / b["stress"]))  # `brace_note` says so
+        out = max(sized, key=lambda b: min(b["bond_margin"] / BRACE_BOND_MARGIN, b["plate_margin"] / BRACE_MARGIN))  # `brace_note` says so
     if len(_BRACES) > 64:
         _BRACES.clear()
     _BRACES[key] = out
@@ -782,12 +785,21 @@ def _brace_way(params, brace, y) -> np.ndarray:
 def brace_note(params) -> str:
     """The dihedral brace's loads and margins at the root's ultimate moment, for its label and the notes."""
     b = _brace(params)
-    note = (f"root ultimate moment {b['moment']:.2f} N m: {b['stress'] / 1e6:.0f} MPa in the plate against "
-            f"{BRACE_STRENGTH / 1e6:.0f}, margin {BRACE_STRENGTH / b['stress']:.2f}; each cap's {b['force']:.0f} N x "
-            f"{FITTING_FACTOR} (CS 22.625) through {b['bond_area']:.1f} mm^2 of epoxy at {BRACE_BOND_STRENGTH / 1e6:.0f} MPa "
+    plate = (f"{FITTING_FACTOR} x {b['stress'] / 1e6:.0f} MPa in the plate against {BRACE_STRENGTH / 1e6:.0f} (judged), margin "
+             f"{b['plate_margin']:.2f} (at least {BRACE_MARGIN:g})")
+    bond = (f"each cap's {FITTING_FACTOR} x {b['force']:.0f} N through {b['bond_area']:.1f} mm^2 of epoxy at {BRACE_BOND_STRENGTH / 1e6:.0f} MPa "
             f"(judged), margin {b['bond_margin']:.2f} (at least {BRACE_BOND_MARGIN:g})")
-    weak = b["bond_margin"] < BRACE_BOND_MARGIN or b["stress"] > BRACE_STRENGTH
-    return note + ("; TOO WEAK: no flat plate carries it with that margin" if weak else "")
+    first, then = (plate, bond) if b["plate_margin"] <= b["bond_margin"] else (bond, plate)
+    weak = b["bond_margin"] < BRACE_BOND_MARGIN or b["plate_margin"] < BRACE_MARGIN
+    return (f"root ultimate moment {b['moment']:.2f} N m, with {FITTING_FACTOR} for a fitting (CS 22.625): {first}; {then}"
+            + ("; TOO WEAK: no flat plate carries it with those margins" if weak else ""))
+
+
+def brace_trial_depth(params) -> float:
+    """The depth [mm] of a square-edged plate as thick as the brace that a moment bends to the same stress as the brace's filed
+    section at its middle, its weakest: a trial joint's plate."""
+    b = _brace(params)
+    return float(np.sqrt(6 * b["moment"] / (b["stress"] * b["thickness"] * 1e-3)) * 1e3)
 
 
 def proof_load(params) -> dict:

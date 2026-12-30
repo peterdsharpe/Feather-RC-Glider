@@ -5,6 +5,7 @@ design's own numbers from the modules that size the parts (`feather.cad`), so th
 
 import numpy as np
 
+from feather import constructions as con
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
@@ -16,7 +17,6 @@ LW_PLA_START = "Start at 250 C, 45% flow, 40 mm/s, fan off, no retraction (judge
 PLA_START = "210 C, 0.15 mm layers, 100% infill (judged)"
 TRIAL_ARM = 60.0  # [mm] From the trial root joint to each support (judged: with no D-box to hold them, longer caps fold sideways first)
 STICK, SHRINK = 100, 140  # [deg C] of the iron, to tack the film's adhesive and to shrink the film (judged, usual for both; their labels win)
-SPRING_BEYOND = 10.0  # [deg] Past the full throw, where a free torsion spring holds its ruddervator (judged)
 
 
 def balance(params) -> dict:
@@ -63,17 +63,23 @@ def _by_hand(params) -> dict:
 def _trial_joint(params) -> str:
     """What to try before the wing is built: the judged limits of its shape, and a root joint loaded until it breaks."""
     kind, brace = params["wing_construction"], builtup._brace(params)
-    pieces = ([f"sand a balsa leading edge to a radius of {hw.leading_edge_radius_min * MM:.1f} mm, and measure it"] if kind in ("A", "A'") else []) + (
+    pieces = ([f"sheet a short balsa leading edge as the steps below do, and sand it round to the root's nose gauge (jig_nose_gauge_00, radius {jig.nose_radius(params, 0.0):.2f} mm)"]
+              if kind in ("A", "A'") else []) + (
         [f"cut a rib tail down to {hw.rib_tail_depth_min * MM:.1f} mm"] if kind in ("A", "A'", "H") else [])
     root = builtup.station(params, 0.0)
     into = brace["bond_area"] / min(brace["thickness"], root.cap_width)  # Of a straight joint with the swept one's glue on each cap
     needed = builtup.FITTING_FACTOR * 2 * brace["moment"] / (TRIAL_ARM / MM) / hw.g  # [kg]
-    return (f"Before the wing, trials in spare stock. {'; '.join(pieces).capitalize() + '. ' if pieces else ''}Then a trial root joint, straight: two stubs of spar, each "
-            f"{TRIAL_ARM + 20:.0f} mm of cap over and under a hardwood strip {root.cap_width:.0f} mm wide and {root.h_web:.1f} mm deep, their ends 1 mm apart; "
-            f"the brace's plate glued between the caps, {into:.0f} mm into each stub (the real joint's {brace['bond_area']:.0f} mm^2 on each cap). Cured, lay it on supports "
-            f"{TRIAL_ARM:.0f} mm either side of the gap and hang weight from its middle until it breaks. {needed:.1f} kg is the ultimate load ({brace['moment']:.2f} N m, times "
-            f"{builtup.FITTING_FACTOR:g} for a fitting); {needed * brace['bond_margin']:.1f} kg is what {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa in the glue (judged) gives. "
-            f"Under {needed:.1f} kg, do not build the wing with this joint")
+    deep = builtup.brace_trial_depth(params)
+    breaks = sorted([(brace["plate_margin"], "the plate", f"{builtup.BRACE_STRENGTH / 1e6:.0f} MPa"),
+                     (brace["bond_margin"], "the glue", f"{builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa")])
+    expected = " and ".join(f"{part} {'at' if k else 'first, at'} about {needed * margin:.1f} kg (at {strength}, judged)" for k, (margin, part, strength) in enumerate(breaks))
+    return (f"Before the wing, trials in spare stock. {'; '.join(pieces).capitalize() + '. ' if pieces else ''}Then a trial root joint, straight, its plate as weak as the real one's: a piece of the "
+            f"brace's {brace['thickness']:g} mm plate {2 * into + 1:.0f} mm long, its edges square and filed to {deep:.2f} mm deep, which is as strong as the brace's filed section at its middle, its weakest. Two stubs of spar, each "
+            f"{TRIAL_ARM + 20:.0f} mm of cap over and under a hardwood strip {root.cap_width:.0f} mm wide and {deep + 2 * builtup.BRACE_GLUE:.2f} mm deep, their ends 1 mm apart, the strip short of them by {into:.1f} mm, "
+            f"where the plate is glued between the caps as in the wing (the real joint's {brace['bond_area']:.0f} mm^2 on each cap). Cured, lay it on supports "
+            f"{TRIAL_ARM:.0f} mm either side of the gap and hang weight from its middle until it breaks. It passes if it carries {needed:.1f} kg, the ultimate load ({brace['moment']:.2f} N m, times "
+            f"{builtup.FITTING_FACTOR:g} for a fitting). Expect {expected}: note which broke, and at what. "
+            f"If it breaks under {needed:.1f} kg, do not build the wing with this joint")
 
 
 def _strips_text(params) -> str:
@@ -107,15 +113,22 @@ def _wing_ribbed(params) -> list:
             "Glue the bottom spar cap on the sheet, flush with its aft edge, under a sandbag. " + _strips_text(params),
             f"Rib tails down into the rails, their notch on the cap; the root rib leans {cant:.2f} deg outboard, its face on the fence. "
             "No light between any rib and its gauge; then glue them to the cap (the root rib, clear of it, waits for its gusset) and the TE strip",
-            "On the sheet, glued: the LE strip, the rib noses, the bottom riblets. Crack the strip half through where it turns (the strips' sheet), CA in the crack",
+            "Chamfer the LE strip's lower front corner to the bottom sheet's inside, about 1 mm back from its front face, before it goes in. On the sheet, glued: the LE strip, its front face "
+            f"{con.settings_of(params).dbox_sheet * MM:.1f} mm behind the leading edge, the rib noses, the bottom riblets. Crack the strip half through where it turns (the strips' sheet), CA in the crack",
             fit,
             f"Web pieces on the bottom cap against the web squares, from y {y0:.0f} (the brace's end){wedge}. " + slot + gusset,
             "Top cap into the notches, on web and brace. Top riblets between LE strip and cap, flush with the ribs' edges. Top rib caps, "
             "their aft ends sanded to a scarf, lapped on the TE strip",
+            "Before the box is closed, chamfer the LE strip's upper front corner to the top sheet's inside: a sanding block along the span, lying on the rib noses' and riblets' top edges, "
+            "until the strip carries on their curve, about 1 mm back from its front face. Take nothing off the ribs, nor off the bottom sheet's front edge. The top sheet then lies on the strip without a step",
             "Close the box on the jig: wet the top sheets, form them over the frame under sandbags, let them dry; then glue them to LE "
             "strip, ribs, riblets and cap (aliphatic: time to place them), the front edge taped to the shelf, sandbags end to end: they "
             "press the box down into the cradle, which holds the washout until the glue has cured overnight",
             lift + ". The closed box holds the twist now",
+            "Sand the nose round, off the jig, the half in soft foam: trim the two sheets' front edges flush with each other, then 240 paper on a soft block, in strokes along the span, working from both surfaces to the front. "
+            "At each rib the nose gauge with that rib's notches (one more than its number; turned over for the left half) goes on square to the chord, to its bottom, with no light round it. Radius, root to tip: "
+            + ", ".join(f"{jig.nose_radius(params, y):.2f}" for y in builtup.rib_stations(params)) + f" mm. Sharper than {hw.leading_edge_radius_min * MM:.1f} mm it dents and stalls abruptly; blunter, it sinks faster. "
+            f"First try the gauges themselves: a drill's shank of {jig.nose_drill(params):.1f} mm must reach the bottom of the slot, or clear it with a needle file",
         ]
     else:
         ahead = jig.CLEAR + 4
@@ -140,7 +153,7 @@ def _wing_ribbed(params) -> list:
         "The other half the same way, on the plan's left pages and the parts named _L",
         f"Dry-fit the halves. The left one slides onto the brace ALONG ITS SPAR CAPS, at the dihedral, not square to the root: start it {hand['way'][0]:.0f} mm "
         f"out and {hand['way'][1]:.1f} mm {'aft' if hand['way'][1] >= 0 else 'forward'} of home. File the brace where it binds, until the root ribs meet",
-        f"Join, standing on the tabs: the root block at the middle of a flat board, a tip stand each side under rib {i:02d}, its middle "
+        f"Join, standing on the tabs, on a flat surface at least {bom.joining_length(params) / MM:.2f} m long (a table; a straightedge finds no hollow over 0.5 mm, or shim the stands): the root block at its middle, a tip stand each side under rib {i:02d}, its middle "
         f"{y_stand:.1f} mm from the plane of symmetry. Abrade the caps' inner faces and the brace; slow epoxy on the brace's edges, inside the left "
         "caps and on the root ribs; slide the left half on, in the hands, then set both down. Both root ribs' tabs in the block's pockets, and no gap under any tab on the stands: a gap is twist. "
         "Clothes-pegs on the root ribs; overnight",
@@ -155,13 +168,14 @@ def _wing_ribbed(params) -> list:
         steps.append(f"Seal the bare D-box: sand it, one thin coat of clear nitrate dope thinned 1:1 outside, {hw.dbox_sealer_areal_density * 1e3:.0f} g/m^2 dry "
                      f"({builtup.sealer_mass(params) * 1e3:.1f} g on the wing); let it dry in the cradle")
     up = 2 * jig.half_span(params) * np.sin(np.radians(cant)) * np.cos(np.radians(cant))
-    iron = (f"The film's adhesive goes on the frame's edges only: the spar cap, the TE strip, the root and the tip rib; let it dry, then iron the film on at about {STICK} C and shrink "
+    aft = f"the {'top sheet' if box else 'glass'}'s aft {builtup.FILM_GLUE_MARGIN:.0f} mm, over the spar cap"
+    iron = (f"The film's adhesive goes on the frame's edges only: {aft}, the TE strip, the root and the tip rib; let it dry, then iron the film on at about {STICK} C and shrink "
             f"at about {SHRINK} C (judged: the labels win; try both on scrap)")
     if kind == "A'":
         steps += [
-            "Bottom film first. Turn the wing over, each D-box on soft foam blocks under the ribs. Brush heat-activated adhesive on caps, TE strip "
+            f"Bottom film first. Turn the wing over, each D-box on soft foam blocks under the ribs. Brush heat-activated adhesive on the bottom sheet's aft {builtup.FILM_GLUE_MARGIN:.0f} mm, over the spar cap, on the TE strip "
             f"and the WHOLE length of every bottom rib cap: over the hollow the shrunk film pulls off each with about {builtup.film_pull(params):.1f} N per m of rib. Iron the "
-            "film on the spar cap, press it into the hollow along each rib, middle first, then on the TE strip. Try it on a spare rib first",
+            "film on the sheet's aft edge, press it into the hollow along each rib, middle first, then on the TE strip. Try it on a spare rib first",
             "Shrink it as it lies, the bottom up, where the iron reaches it, only until it is flat, keeping 5 mm off the ribs, so that their glue stays cold",
             "Turn it back. Cover the top aft of the spar; shrink it with each half lying in its cradle; then finish top and bottom in turns, a little "
             "at a time. Sight both halves' ribs in line after each: a twist comes out with heat on the other side",
@@ -203,6 +217,29 @@ def _spring_at(params) -> str:
     return f"Y {y.min():.0f} to {y.max():.0f} from the boom's axis (the panel's sheet)"
 
 
+def _springs(params, perf) -> list:
+    """The steps for the ruddervators' return springs, with what they hold (`tail.return_spring`)."""
+    leg, run = tail.spring_legs
+    what = (f"of {tail.spring_thou} thou ({tail.spring_wire:.2f} mm) music wire, Z-bent, legs {leg:g} mm and {run:g} mm along the hinge, on the outer faces, {_spring_at(params)}")
+    fix = "Each leg in CA under a 12 x 12 mm scrap of 25 g/m^2 glass; the length along the hinge stays free to twist"
+    if not perf or "dive_speed" not in perf:
+        return [f"Springs {what}. {fix}. The angle they are bent to follows from the design's speeds (feather.cad.tail.return_spring)"]
+    s = tail.return_spring(params, perf)
+    grams = 1e3 / hw.g
+    out = tail.travel
+    return [
+        f"First the servos. The springs need lines that pull {s['pull'] * grams:.0f} g ({s['pull']:.1f} N) at full throw into the V at {s['fast']:.1f} m/s, and {s['moment'][s['trim']] / tail.horn_hole_arm * grams:.0f} g all through a glide; "
+        f"nobody states what the brick's servos pull. Power it, hang {10 * np.ceil(s['pull'] * grams / 10):.0f} g from each servo's arm, and see it lifted through the whole stroke, three times. If it is not, stop: "
+        "softer springs mean a lower dive speed, as the square root of their moment",
+        f"Springs {what}: bent so that, free, each would hold its ruddervator {s['free']:.0f} deg out of the V. {fix}. Check it with a scale: the line must pull {s['pull_neutral'] * grams:.0f} g at the horn's hole, "
+        "within 10%, to hold the ruddervator in the fixed panel's plane, or bend a leg",
+        f"What they hold: the line only pulls in, so the spring alone keeps the air from floating a ruddervator up into the V. At the glide's most trim, {s['trim']:.1f} deg out, it gives {s['moment'][s['trim']]:.1f} N mm against the "
+        f"air's {s['air_trim']:.1f} at the dive speed, {s['dive']:.1f} m/s: {s['margin_trim']:.2f} times. At full throw out, {s['moment'][out]:.1f} N mm against {s['air_full']:.1f} at {s['fast']:.1f} m/s: {s['margin_full']:.2f} times "
+        f"(at least {tail.spring_factor:g} wanted of both; the air by thin-airfoil theory, an upper bound). Above {s['held_full']:.1f} m/s full throw out has less than that, and above {s['held_full'] * tail.spring_factor**0.5:.1f} m/s the air takes part of it back"
+        + (f". OVERSTRESSED: {s['stress'] / 1e6:.0f} MPa in the wire, over its {tail.spring_strength / 1e6:.0f}: this tail needs thicker wire" if s["stress"] > tail.spring_strength else ""),
+    ]
+
+
 def _propeller(params) -> list:
     if not params["folding_propeller"]:
         return ["Propeller, once the motor's direction is checked: press it on the shaft"]
@@ -217,7 +254,7 @@ def print_settings(params) -> list:
     out = [f"LW-PLA (it foams in the nozzle), 0.4 mm nozzle and line, 0.2 mm layers, foamed to {hw.lw_pla_density / 1e3:.2f} g/cm^3, which every mass here assumes. {LW_PLA_START}",
            f"Check it first: an open box 20 x 20 x 20 mm, one 0.4 mm wall, no floor, must weigh {box:.2f} g; trim the flow, then the temperature. Solid "
            "PLA would make these parts three times as heavy",
-           f"PLA (motor mount, horns, propeller hub): {PLA_START}"]
+           f"Solid PLA (motor mount, horns, propeller hub: foamed, the hub could shed the propeller): {PLA_START}"]
     how = dict(motor_mount="on its front face; solid", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
                wing_mount="on its lugs, as it stands; walls of two lines, solid; supports under the keel and collars",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
@@ -261,8 +298,7 @@ def build_sequence(params, perf=None) -> list:
         f"Lay both pieces outer face up, {tail.hinge_gap:g} mm apart, and tape them there, on that face only: tape on both would have to stretch. "
         f"Swing it {tail.travel:g} deg either way: it must fall freely",
         "Glue the horns on the inner faces (inside the V), their foot just behind the bevel",
-        f"Springs of 9 thou music wire, Z-bent, on the outer faces, {_spring_at(params)}: free, each must hold its ruddervator {tail.travel + SPRING_BEYOND:.0f} deg "
-        f"to the outside ({SPRING_BEYOND:g} past full throw, judged), so that the line never goes slack",
+        *_springs(params, perf),
         f"Glue the panels' tabs into the adapter's sockets. Slip the adapter on the boom, its end at the bore's bottom ({a['wall']:.1f} mm of "
         "wall behind it). With the wing strapped on, sight from behind: turn the adapter until both panels stand alike to the wing; glue",
     ]))
@@ -277,8 +313,8 @@ def build_sequence(params, perf=None) -> list:
         "Only if the slide runs out: nose ballast glued behind the motor's plate, beside the boom's socket",
     ]))
     out.append((f"Linkage: {linkage_text(params)}", [
-        "Only now, as the slide changes their length, and with the shell's top off: a Spectra line from each servo, out over the boom, the passages over the "
-        "boom in the wing's mount, the adapter's guide, to the horn's hole on its own side. The line pulls the ruddervator into the V; "
+        "Only now, as the slide changes their length, and with the shell's top off: a Spectra line from each servo, out over the boom, the wing mount's two passages (its front "
+        "frame and its spar bulkhead) and over its rear collar, the adapter's guide, to the horn's hole on its own side. The line pulls the ruddervator into the V; "
         "the spring pulls it back out",
         "Servos centered, V-tail mix on" + (f"; tie the lines with the ruddervators {abs(trim):.1f} deg trailing edge "
                                            f"{'down (out of the V)' if trim >= 0 else 'up (into the V)'}, the glide's trim" if np.isfinite(trim) else ""),

@@ -28,6 +28,9 @@ top sheet, pressed down into the cradle. Everything lifts straight up:
   rib's angle opens a wedge of light between them: 0.25 deg over the gauge's length (most of the tail) is 0.11 mm at a
   48 mm tip chord and 0.7 mm at a 240 mm root, which shows against a lamp. The bottom rib caps, glued on off the jig, are
   checked on them too.
+- nose gauges (`jig_nose_gauge`, A, A'), one per rib: a plate with a slot of the outer section's shape, `NOSE_REACH` back from the
+  leading edge, square to the chord: the nose is sanded until the slot goes on with no light round it. Small notches in its
+  front edge count its rib, one more than its number. It is turned over for the left half;
 - a fit coupon (`jig_fit_coupon`): pockets at the rib sheet's thickness plus 0 to 0.2 mm, to choose the fit
   allowance on Peter's printer and sheet before printing the rails (`FIT`).
 
@@ -78,6 +81,8 @@ REST_WIDTH = 8.0  # [mm] Of a rest, chordwise (judged)
 LIP = 1.0  # [mm] Height of a rest's lips at most (judged)
 GAUGE_THICKNESS = 2.0  # [mm] Of an incidence gauge's plate (judged)
 GAUGE_FOOT = 8.0  # [mm] Of an incidence gauge's feet on the board, ahead of and behind the rails (judged)
+NOSE_REACH = 8.0  # [mm] Of a nose gauge's slot behind the leading edge (judged: past the round, onto both surfaces)
+NOSE_WALL = 6.0  # [mm] Of a nose gauge round its slot (judged)
 CRADLE_INFILL = 0.25  # Of a printed cradle, its walls and skins included (judged: 3 walls, 15% infill)
 FENCE_DEPTH = 25.0  # [mm] Along the span, of the root fence (judged)
 FENCE_OVER = 3.0  # [mm] Of the root fence above the root section (judged)
@@ -576,6 +581,36 @@ def _incidence_gauge(params, i, rails) -> cq.Solid:
     return _prism([(p[0], y0 + p[1] * cant + off, p[1]) for p in pts], (0, GAUGE_THICKNESS, 0))
 
 
+def _nose_gauge(params, i) -> cq.Solid:
+    """The plate that checks the nose at rib i, once sanded: a slot of the outer section's own shape, open aft."""
+    y = float(rib_stations(params)[i])
+    st = _builtup().station(params, y)
+    x = st.outer_upper[:, 0]
+    x = np.append(x[x < NOSE_REACH], NOSE_REACH)
+    top, bottom = (np.interp(x, *line.T) for line in (st.outer_upper, st.outer_lower))
+    lo, hi = bottom.min() - NOSE_WALL, top.max() + NOSE_WALL
+    edge = [(NOSE_REACH, hi), (-NOSE_WALL, hi)]
+    pitch = min(1.8, (hi - lo - 2.0) / (i + 1))
+    for k in range(i + 1):  # Its rib's number, and one, in notches 1 mm deep down its front edge
+        z = hi - 1.5 - pitch * k
+        edge += [(-NOSE_WALL, z), (1 - NOSE_WALL, z - 0.3 * pitch), (-NOSE_WALL, z - 0.6 * pitch)]
+    edge += [(-NOSE_WALL, lo), (NOSE_REACH, lo)]
+    slot = [*zip(x[::-1], bottom[::-1]), *zip(x[1:], top[1:])]
+    pts = st.to_half(np.array(edge + slot))
+    return _prism([(q[0], y, q[1]) for q in pts], (0, GAUGE_THICKNESS, 0))
+
+
+def nose_radius(params, y) -> float:
+    """Of the outer section's leading edge [mm] at span y [mm]."""
+    eta = float(np.clip(y / half_span(params), 0, 1))
+    return float(geo.wing_airfoil_at(params, eta).LE_radius()) * float(np.ravel(geo.wing_chords(params, eta))[0]) * MM
+
+
+def nose_drill(params) -> float:
+    """The drill [mm, to 0.1 below] whose shank reaches the bottom of every nose gauge's slot, printed true."""
+    return float(np.floor(20 * min(nose_radius(params, y) for y in rib_stations(params)) + 0.05) / 10)
+
+
 def gauge_lay(params, i) -> np.ndarray:
     """The turn that lays rib i's incidence gauge on its face on the bed."""
     return _rx(-(np.pi / 2 - np.arctan(rib_plane(params, i)[1])))
@@ -866,6 +901,9 @@ def parts(params) -> list:
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
                 label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm")
         if params["wing_construction"] != "H":
+            for i in range(len(ys)):
+                printed(f"jig_nose_gauge_{i:02d}", "jig_nose_gauge", _nose_gauge(params, i), lay=_rx(np.pi / 2), twin=False,
+                        label=f"Nose gauge at rib {i:02d}, nose radius {nose_radius(params, ys[i]):.2f} mm; {i + 1} notches")
             printed("jig_web_square", "jig_web_square", _web_square(params), quantity=WEB_SQUARES, twin=False, frame="own",
                     label="Holds the web plumb; stands on the front rail")
     if params["wing_construction"] not in con._BUILT_UP:

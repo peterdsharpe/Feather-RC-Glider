@@ -191,7 +191,7 @@ def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dic
     flown = [p for p in parts if not package.is_tooling(p)]
     return dict(
         sheets=[(f"drawings/sheet_{k + 1:02d}.png", title) for k, title in enumerate(titles)],
-        bom=bom.bom_rows(parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, flown), about=about,
+        bom=bom.bom_rows(parts), stock=bom.stock_to_buy(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, flown), about=about,
     )
 
 
@@ -249,14 +249,23 @@ def limits(params: dict, settings: dict | None = None) -> dict:
 
 
 def joint(params: dict) -> dict | None:
-    """The root joint's plate and glue (`feather.cad.builtup`), for the wings that have them."""
+    """The root joint's plate and glue (`feather.cad.builtup`), for the wings that have them; both margins with the fitting factor."""
     from feather.cad import builtup
 
     if not hasattr(builtup, "_brace"):
         return None
     b = {k: float(v) for k, v in builtup._brace(params).items()}
-    return dict(b, plate_strength=builtup.BRACE_STRENGTH, plate_margin=builtup.BRACE_STRENGTH / b["stress"],
-                bond_strength=builtup.BRACE_BOND_STRENGTH, fitting_factor=builtup.FITTING_FACTOR)
+    return dict(b, plate_strength=builtup.BRACE_STRENGTH, bond_strength=builtup.BRACE_BOND_STRENGTH, fitting_factor=builtup.FITTING_FACTOR)
+
+
+def springs(params: dict, perf: dict) -> dict:
+    """The ruddervators' return springs (`feather.cad.tail.return_spring`), and the moments at trim and at full throw out."""
+    from feather.cad import tail
+
+    s = tail.return_spring(params, perf)
+    moment = s.pop("moment")
+    return {k: float(v) for k, v in s.items()} | dict(thou=tail.spring_thou, spring_trim=moment[s["trim"]], spring_full=moment[tail.travel],
+                                                      hold=moment[s["trim"]] / tail.horn_hole_arm)
 
 
 def other_wings(paths: list, note: str = "") -> dict:
@@ -380,7 +389,7 @@ def make(design: Path, out: Path, others: dict = None, log=functools.partial(pri
     about = cad.pop("about")
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
-        cad, sequence=sequence.build_sequence(params, perf), limits=limits(params, settings), joint=joint(params),
+        cad, sequence=sequence.build_sequence(params, perf), limits=limits(params, settings), joint=joint(params), springs=springs(params, perf),
         what_if=what_if(params, min_sink) if min_sink else [], commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), others=others,
     ))

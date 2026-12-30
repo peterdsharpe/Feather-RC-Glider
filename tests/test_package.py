@@ -66,6 +66,44 @@ def test_one_set_of_mass_totals(a_strip):
     assert "otherwise" not in text  # The model column's sum is explained in full
 
 
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 4, 1.35), ("A_h1_b4_x", 6, 1.75), ("H_h1_b5_x", 5, 1.6)])
+def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
+    """The lengths, sheets, film and cloth to buy hold all that the parts take and a spare; and the halves' joining has a surface
+    as long as the span."""
+    from feather.cad import nesting
+    from feather.cad.parts import StockPart
+
+    p = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
+    p.update(span=span, rib_spacing=span / 2 / bays)
+    p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
+    parts, _ = drawings.package_parts(p)
+    rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
+    mats = nesting.nest([q for q in parts if isinstance(q, FlatPart)])
+    sheets = [r for k, r in rows.items() if k.startswith("balsa sheet")]
+    assert sum(r["quantity"] for r in sheets) >= sum(m.sheets_used() for m in mats) + len(sheets)
+    caps = [q.length() for q in parts if isinstance(q, StockPart) and q.group == "spar_cap" for _ in range(bom.copies(q))]
+    cap = next(r for k, r in rows.items() if "carbon strip 0.3 x 3 mm" in k)
+    assert 1e3 * cap["quantity"] > sum(caps) + 4 * 80 + 1000  # The trial joint's, and a spare
+    assert "trial joint" in cap["stock"] and max(caps) < bom.CARBON_LENGTH
+    films = sum(bom.copies(q) for q in parts if q.group == "film")
+    assert next(r for k, r in rows.items() if k.startswith("Mylar"))["quantity"] > films
+    assert any(k.startswith("hardwood strip") for k in rows) and any(k.startswith("carbon plate") for k in rows)
+    if p.get("vtail_skin") == "glass":
+        wing = 2 * 0.06 * span if name.startswith("H") else 0.0  # Its nose's, both surfaces of some 60 mm at the least
+        assert float(next(r for k, r in rows.items() if "E-glass" in k)["quantity"]) > wing + sum(q.area() * bom.copies(q) for q in parts if q.group == "vtail_skin") * 1e-6
+    table = next(r for r in bom.tools(p) if "joining" in r["parts"])
+    assert float(table["size_mm"].split(" x ")[0]) >= p["span"] * 1e3
+    out = list(csv.DictReader(open(bom.write_csv(bom.bom_rows(parts), tmp_path / "bom.csv", None, bom.stock_to_buy(p, parts)))))
+    assert sum(r["group"] == "stock to buy" for r in out) == len(rows)
+
+
+def test_lengths_are_cut_from_what_is_sold():
+    assert bom._lengths([600, 600, 390, 390], 1000) == 2
+    assert bom._lengths([600, 600, 399, 399], 1000) == 3  # No room for the cut between them
+    assert bom._lengths([500, 500], 1000) == 2 and bom._lengths([1000], 1000) == 1
+    assert [bom._with_spare(n) for n in (1, 4, 5, 8)] == [2, 5, 7, 10]
+
+
 def test_readme_counts_each_folder_on_disk(tmp_path):
     (tmp_path / "avl").mkdir()
     for k in range(5):
