@@ -16,7 +16,7 @@ from feather import geometry as geo
 from feather import hardware as hw
 from feather import structure
 
-DESIGNS = Path(__file__).resolve().parents[1] / "designs"
+ROOT = Path(__file__).resolve().parents[1]
 NAMES = ["design_2023", "design_2026", "option_cast_foam_ascent_300", "option_foam_core_ascent_300"]
 
 # Of each design before the migration of 2026-12-27 (its 2023 panel scaled, the hinge straight through about 0.6 of its
@@ -39,8 +39,12 @@ BEFORE = {
 }
 
 
+def folder(name):
+    return ROOT / ("designs" if name == "design_2023" else "tests/data")
+
+
 def load(name):
-    return d.load_params(DESIGNS / f"{name}.json")
+    return d.load_params(folder(name) / f"{name}.json")
 
 
 @pytest.mark.parametrize("name", NAMES)
@@ -93,7 +97,7 @@ def test_nothing_cuts_into_the_boom(name):
                 assert onp.hypot(point[1], point[2] - geo.boom_z) >= adapter["bore_radius"] - 1e-9
     root = drawing.vtail_root_section(p)
     assert onp.hypot(root[:, 1], root[:, 2] - geo.boom_z).min() > adapter["outer_radius"]
-    perf = json.loads((DESIGNS / f"{name}.performance.json").read_text())
+    perf = json.loads((folder(name) / f"{name}.performance.json").read_text())
     margins = structure.vtail_adapter_margins(p, 0.5 * structure.RHO * perf["dive_speed"] ** 2)
     assert max(float(v) for v in margins.values()) <= 1 + 1e-6
     assert adapter["wall"] >= hw.print_wall_min - 1e-12
@@ -307,7 +311,7 @@ def test_problem_builds_and_iterates():
     """The clean-sheet optimization, with the V-tail's chords, span and adapter and the cell free, builds and runs an
     IPOPT iteration."""
     p = load("design_2026")
-    perf = json.loads((DESIGNS / "design_2026.performance.json").read_text())
+    perf = json.loads((ROOT / "tests/data/design_2026.performance.json").read_text())
     opti, _, outputs = d._problem(d.Settings(variant="clean_sheet"), p, free=True, guess=perf)
     sol = opti.solve(
         max_iter=1, behavior_on_failure="return_last", verbose=False,

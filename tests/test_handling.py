@@ -7,7 +7,7 @@ import pytest
 
 from feather import design as d, geometry as geo, handling as h
 
-DESIGN = "designs/design_2026.json"
+DESIGN = "tests/data/design_2026.json"
 
 
 def ideal_slope(n):  # 2 pi per radian, in 1/deg, at n stations of both halves

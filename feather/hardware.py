@@ -499,6 +499,8 @@ balsa_rolling_shear_strength = 0.2 * balsa_shear_strength  # 0.25 MPa
 balsa_rolling_shear_modulus = 0.005 * balsa_youngs_modulus  # As the strength, from memory: check
 # Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
 balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
+# The V-tail cores' thicknesses, as they are sold [m]: Rohacell 31's judged to be as IG 51's
+vtail_core_stocks = dict(rohacell=(1.0e-3, 1.5e-3, 2.0e-3, 3.0e-3), balsa=balsa_sheet_stocks[1:])
 balsa_sheet_width = 4 * u.inch
 balsa_sheet_length = 36 * u.inch
 cutting_mat = (12 * u.inch, 24 * u.inch)  # Cricut's long mat: three 4 in sheets side by side, cut to 24 in

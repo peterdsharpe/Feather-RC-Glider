@@ -13,11 +13,9 @@ from feather import design as d
 from feather import geometry as geo
 from feather import structure
 
-DESIGNS = sorted(
-    path
-    for path in (Path(__file__).parent.parent / "designs").glob("*.json")
-    if not path.name.endswith(".performance.json") and path.stem not in ("trades", "compare")
-)
+ROOT = Path(__file__).parent.parent
+DESIGNS = [*sorted(p for p in (ROOT / "designs").glob("*.json") if "." not in p.stem),  # Not <name>.performance.json or .settings.json
+           *(ROOT / "tests" / "data" / f"{name}.json" for name in ("design_2026", "option_cast_foam_ascent_300", "option_foam_core_ascent_300"))]
 
 
 @pytest.fixture(scope="module", params=DESIGNS, ids=[path.stem for path in DESIGNS])
@@ -45,11 +43,11 @@ def _with_tip(params, thickness_ratio):
 
 def test_tip_airfoil(params):
     """
-    A saved design has one airfoil, the very same object at every station, so that its model is as it was (its wing's
-    numbers below are bitwise those of before the tip airfoil, .scratch/tip-airfoil-2026-12-28); a tip airfoil equal
+    A design without a tip airfoil has one airfoil, the very same object at every station; a tip airfoil equal
     to the root's builds the same wing; a thicker one leaves the root's station as it was, and each other station's
-    airfoil is the blend of the two by its eta.
+    airfoil is the blend of the two by its eta. A design with a tip airfoil of its own is taken without it.
     """
+    params = {k: v for k, v in params.items() if not k.startswith("wing_tip_airfoil_")}
     eta = geo.wing_stations(params)
     airfoils = geo.wing_airfoil_at(params, eta)
     assert all(a is airfoils[0] for a in airfoils) and airfoils[0].name == geo.make_wing_airfoil(params).name

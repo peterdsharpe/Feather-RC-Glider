@@ -50,7 +50,7 @@ def tip(name="A_strip"):
 
 def thin():
     """Wing A as last solved (2026-12-30): 196 mm of chord, 3.5% thick at its root."""
-    return d.load_params(Path(__file__).parent / "data/A_current.json")
+    return d.load_params(Path(__file__).parents[1] / "designs/feather_A.json")
 
 
 def stock(name="A_strip_h5_b"):
@@ -546,14 +546,14 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
 
 
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", None, None), ("A1_h1_b5_thincaps", None, None), ("H_h1_b5_x", None, None),
-                                              ("A_h1_b4_x", 6, 1.35), ("A_current", None, None), ("A_gentle_small", None, None), ("H_h1_b5_x", 5, 1.55)])
+                                              ("A_h1_b4_x", 6, 1.35), ("feather_A", None, None), ("A_gentle_small", None, None), ("H_h1_b5_x", 5, 1.55)])
 def test_each_half_slides_onto_the_brace(name, bays, span):
     """The filed brace enters each half along its spar caps, all the way home, past the caps, web, root rib, sheets and rib
     caps; square to the root, a swept wing's would jam. Its bond has its margin, and the joint's mass its allowance."""
     cq = pytest.importorskip("cadquery")
     from feather.cad import assembly
 
-    p = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
+    p = thin() if name == "feather_A" else d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
     if bays is not None:
         p.update(span=span, rib_spacing=span / 2 / bays)
         p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))

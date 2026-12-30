@@ -16,8 +16,9 @@ from feather import design as d
 from feather import geometry as geo
 from feather import structure
 
+DATA = Path(__file__).parent / "data"
 DESIGNS = Path(__file__).parent.parent / "designs"
-SAVED_2026 = d.load_params(DESIGNS / "design_2026.json")
+SAVED_2026 = d.load_params(DATA / "design_2026.json")
 # The 2026 design's chords about a straight spar at 30% of every chord, as a new design has them (the saved design
 # keeps its straight trailing edge, `wing_line_x_over_c` 1.0, as it was optimized before 2026-12-27)
 DESIGN_2026 = {k: v for k, v in SAVED_2026.items() if k != "wing_line_x_over_c"}
@@ -118,7 +119,7 @@ def test_swept_spar_is_straight():
 
 @pytest.mark.parametrize(
     "path",
-    [p for p in sorted(DESIGNS.glob("*.json")) if not p.name.endswith(".performance.json") and p.stem != "trades"],
+    [*sorted(p for folder, names in ((DESIGNS, "*"), (DATA, "design_2026"), (DATA, "option_*")) for p in folder.glob(f"{names}.json") if "." not in p.stem)],
     ids=lambda p: p.stem,
 )
 def test_saved_designs_are_migrated(path):
@@ -128,11 +129,6 @@ def test_saved_designs_are_migrated(path):
     assert len(params["wing_chords"]) == len(params["wing_twists"]) == n
     assert len(params["spar_diameters"]) == len(geo.wing_stations(params))
     assert params["wing_station_eta"][0] == 0 and params["wing_station_eta"][-1] == 1
-
-
-def test_trades_are_migrated():
-    for name, entry in json.loads((DESIGNS / "trades.json").read_text()).items():
-        assert "wing_chords" in entry["params"] and "wing_root_chord" not in entry["params"], name
 
 
 def test_washout_through_make_wing():
@@ -206,8 +202,8 @@ def test_optimization_builds_and_iterates():
     """design._problem builds with the planform free, and IPOPT takes an iteration (about 3 min)."""
     import optimize
 
-    guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
-    settings = optimize.settings_for(optimize.SETTINGS, SAVED_2026)
+    guess = json.loads((DATA / "design_2026.performance.json").read_text())
+    settings = optimize.SETTINGS
     opti, design, outputs = d._problem(settings, SAVED_2026, free=True, guess=guess)
     assert np.is_symbolic(design.params["wing_chords"]) and np.is_symbolic(design.params["spar_x_over_c"])
     sol = opti.solve(

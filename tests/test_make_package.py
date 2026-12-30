@@ -16,7 +16,7 @@ from feather import design as d
 from feather.analysis import structures
 
 ROOT = Path(__file__).resolve().parents[1]
-DESIGN = ROOT / "designs" / "design_2026.json"
+DESIGN = ROOT / "tests" / "data" / "design_2026.json"
 
 
 @pytest.fixture(scope="module")
