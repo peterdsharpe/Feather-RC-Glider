@@ -251,7 +251,7 @@ def test_wing_mount_carries_the_wing_at_its_structure(name):
     spars are caps and web. It clears the pod's shell and can slide either way."""
     from feather.cad import builtup
 
-    params = load(name)
+    params = {**load(name), "x_nose": -0.13}  # Long enough for the pod to end ahead of the mount (`design`'s requirement pod_clearance)
     assert not pod.has_spar_tube(params)
     mount = pod.wing_mount(params).val()
     assert mount.isValid() and len(mount.Solids()) == 1
