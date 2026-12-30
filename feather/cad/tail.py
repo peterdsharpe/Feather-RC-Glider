@@ -69,6 +69,7 @@ rod_density, rod_modulus = 1600.0, 130e9  # [kg/m^3], [Pa] (standard-modulus car
 wire_diameter = 0.5  # Music wire, of each rod's two ends
 wire_density, wire_modulus = 7850.0, 200e9  # [kg/m^3], [Pa]
 horn_hole_diameter = wire_diameter  # Printed undersize, drilled to the wire
+rod_friction = 0.25  # Of a carbon rod on printed PLA (judged)
 hole_play = 0.02  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire (judged)
 rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judged: 1 MPa in the glue at 13 N)
 rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
@@ -96,16 +97,26 @@ bond_strength = 3e6  # Of epoxy on sanded carbon or glass, pulled or sheared [Pa
 hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (polypropylene film and its adhesive)
 
 
-blank_margin = 5.0  # Of a skinned panel's blank over its outline [mm] (judged)
+### The panels' edges, in mm
+te_taper, te_thickness = 10.0, 0.5  # A skinned core's rear is sanded from both faces, over so far, to so thin, before the skins go on (judged)
+
+
+blank_margin = 5.0  # Of a skinned panel's blank over its outline, but at the trailing edge, where the taper ends on the outline [mm] (judged)
 LAYUP_PRESSURE = 5e3  # On the panels' skins while they cure [Pa] (judged: 50 g on each cm^2)
 
 
 def blank(params: dict):
-    """(length, width) [mm] of the blank that a skinned panel is cut from, `blank_margin` over its outline all round; None without skins."""
+    """(length, width) [mm] of the blank that a skinned panel is cut from, `blank_margin` over its outline, but at the trailing edge; None without skins."""
     if hw.vtail_skins.get(params.get("vtail_skin")) is None:
         return None
     points = onp.vstack([onp.asarray(v, dtype=float) for v in outlines(params).values()])
-    return tuple(float(v) for v in onp.sort(onp.ptp(points, axis=0) + 2 * blank_margin)[::-1])
+    return tuple(float(v) for v in onp.sort(onp.ptp(points, axis=0) + [blank_margin, 2 * blank_margin])[::-1])
+
+
+def taper_line(params: dict) -> tuple:
+    """How far behind the hinge line [mm] the core's taper starts, at the ruddervator's root and at the tip: `te_taper` ahead of the trailing edge."""
+    ys, x_le, chord = planform(params)
+    return tuple(float(onp.interp(y, ys, x_le + chord)) - float(hinge_x(params)) - te_taper for y in (root_stations(params)[2], ys[-1]))
 
 
 def printed_mass(part: cq.Workplane, density: float) -> float:
@@ -204,9 +215,8 @@ def outlines(params: dict) -> dict:
     The cut outlines of the right panel in its flat frame [mm], as closed polygons {name: [(x, y), ...]}:
     the fixed part with its root tab, and the ruddervator. Each runs along the hinge, half the gap from it.
 
-    Between the socket's mouth (y_fixed) and the ruddervator's root (y_moving), the fixed part runs to the trailing
-    edge too, `hinge_gap` short of the ruddervator's root edge, which swings in its own plane: the model's panel
-    (`geometry.make_vtail`) is fixed and whole there.
+    Between the socket's mouth (y_fixed) and the ruddervator's root (y_moving) there is nothing behind the hinge, where the adapter ends too:
+    a corner there would hang loose behind it (until 2026-12-30 it did: 2 to 3% of the panel, which the model's `geometry.make_vtail` still has).
     """
     ys, x_le, chord = planform(params)
     y_tab, y_fixed, y_moving = root_stations(params)
@@ -216,13 +226,55 @@ def outlines(params: dict) -> dict:
     x_te = x_le + chord
     # The root tab is the fixed part's root, carried in to the sleeve's surface
     fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab)]
-    y_aft = y_moving - hinge_gap  # Outboard edge of the fixed part aft of the hinge
-    if y_aft - y_fixed > 0.5:
-        root = [(float(np.interp(y_fixed, ys, x_te)), y_fixed)] + [(x, y) for x, y in zip(x_te, ys) if y_fixed < y < y_aft]
-        fixed += [(h - hinge_gap / 2, y_fixed)] + root + [(float(np.interp(y_aft, ys, x_te)), y_aft), (h - hinge_gap / 2, y_aft)]
     fixed += [(h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
     ruddervator = [(h + hinge_gap / 2, y_moving), (h + hinge_gap / 2, ys[-1])] + out(y_moving, x_te)[::-1]
     return {"fixed": fixed, "ruddervator": ruddervator}
+
+
+def formed_sections(params: dict, piece: str, layer: str) -> list:
+    """
+    The closed sections [mm, the right panel's flat frame], (N, 3) each, root to tip, of a panel's `piece` ("fixed", "ruddervator") as it flies, of its `layer`: "core",
+    "outer" or "inner" (the skins, on -Z and +Z; without skins the core is the whole panel). The front edge is a half circle, but the tab's, which stays square in its socket; the
+    ruddervator's front is beveled (`bevel`); its rear is sanded off evenly from both faces over the last `te_taper` to `te_thickness`, and the skins close over that.
+    """
+    ys, x_le, chord = planform(params)
+    y_tab, y_fixed, y_moving = root_stations(params)
+    half = panel_thickness(params) / 2
+    skin = hw.vtail_skins.get(params.get("vtail_skin"))
+    t_skin = skin["thickness"] * MM if skin else 0.0
+    h, out = float(hinge_x(params)), []
+    a = onp.radians(onp.linspace(-90, 90, 19))
+    square = onp.stack([1 - onp.cos(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a))), onp.sin(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a)))], 1)
+    round_ = onp.stack([1 - onp.cos(a), onp.sin(a)], 1)
+    r = half - t_skin  # Of the core
+    if piece == "fixed":
+        stations = [(y_tab, square), (y_fixed, square), (y_fixed + 1.0, round_)] + [(y, round_) for y in ys[ys > y_fixed + 1.5]]
+    else:
+        stations = [(y, None) for y in onp.r_[y_moving, ys[ys > y_moving]]]
+    for y, nose in stations:
+        if piece == "fixed":
+            x0, x1 = float(onp.interp(max(y, y_fixed), ys, x_le)), h - hinge_gap / 2
+            if layer == "core":
+                p = onp.vstack([[x0, 0] + nose * [half, half], [[x1, half], [x1, -half]]])
+                p[:, 1] = onp.clip(p[:, 1], -r, r)
+            else:
+                x0 += 0.8 * half if nose is round_ else 0.0  # Sanded away ahead of there
+                p = onp.array([[x0, r], [x0, half], [x1, half], [x1, r]])
+        else:
+            x0, x1 = h + hinge_gap / 2, float(onp.interp(y, ys, x_le + chord))
+            x2, slope = x1 - te_taper, onp.tan(onp.radians(bevel))
+            z_te = te_thickness / 2 if skin else r  # A bare sheet's edge is only rounded off by hand
+            back = lambda z: x0 + (z + half) * slope  # The bevel  # noqa: E731
+            if layer == "core":
+                p = onp.array([[back(-r), -r], [x2, -r], [x1, -z_te], [x1, z_te], [x2, r], [back(r), r]])
+            else:
+                p = onp.array([[back(r), r], [x2, r], [x1, z_te], [x1, z_te + t_skin], [x2, half], [back(half), half]])
+                if layer == "outer":
+                    p = onp.array([[back(-r), r], [x2, r], [x1, z_te], [x1, z_te + t_skin], [x2, half], [x0, half]])
+        if layer == "outer":
+            p = p * [1.0, -1.0]
+        out.append(onp.c_[p[:, 0], onp.full(len(p), y), p[:, 1]])
+    return out
 
 
 def _deflect(part: cq.Workplane, params: dict, deflection: float) -> cq.Workplane:
@@ -441,14 +493,16 @@ def _rod_beam(params: dict, side: int = 1, deflection: float = 0.0):
 
 def _rod_bow(params: dict) -> dict:
     """The bend that the climb to the horn puts in a rod: `lengths` [mm] between its supports, and `bow` [mm], the most by which it
-    leaves the straight line between each two; `EI` [N mm^2]; `moment` [N mm], its greatest; `lean` [N], its push on the last guide."""
+    leaves the straight line between each two; `EI` [N mm^2]; `moment` [N mm], its greatest; `lean` [N], its push on the last guide, and `leans`, on all
+    that hold it."""
     x, beam = _rod_beam(params)
     EI = rod_modulus * 1e-6 * onp.pi * rod_diameter**4 / 64
     lengths = onp.hypot(onp.diff(x), onp.linalg.norm(onp.diff(beam(x), axis=0), axis=1))
     u = onp.linspace(0, 1, 21)[:, None]
     bow = [float(onp.max(onp.linalg.norm(beam(a + (b - a) * u[:, 0]) - (beam(a) + (beam(b) - beam(a)) * u), axis=1))) for a, b in zip(x, x[1:])]
     third = 6 * beam.c[0]  # Of each span: its shear over EI
-    return dict(lengths=lengths, bow=onp.array(bow), EI=EI, moment=EI * float(onp.max(onp.linalg.norm(beam(x, 2), axis=1))), lean=EI * float(onp.linalg.norm(third[-1] - third[-2])))
+    return dict(lengths=lengths, bow=onp.array(bow), EI=EI, moment=EI * float(onp.max(onp.linalg.norm(beam(x, 2), axis=1))), lean=EI * float(onp.linalg.norm(third[-1] - third[-2])),
+                leans=EI * float(onp.sum(onp.linalg.norm(onp.diff(onp.vstack([0 * third[:1], third, 0 * third[:1]]), axis=0), axis=1))))
 
 
 def pushrod_paths(params: dict, deflection: float = 0.0) -> dict:
@@ -474,7 +528,8 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
     full throw there. `buckling`: what buckles the longest length between guides, a pinned strut (Euler). `play` [deg], of the ruddervator:
     the wire in its two holes (in the guides there is none: the bent rod leans on them with `lean` [N], whichever way it is
     pushed). `give` [deg], what the rod yields at `dive`: its bowed spans, its length, the V and the boom's end apart. `step` [deg], a click
-    of the transmitter's trim; `range` [deg], what the V gives either way. `stroke` [mm], of the servo, from full throw to full throw.
+    of the transmitter's trim; `range` [deg], what the V gives either way. `friction` [N], of the bent rod on all that hold it (`rod_friction`), which the servo has to overcome besides the air.
+    `stroke` [mm], of the servo, from full throw to full throw.
     `trim`, `glide_speed`, `fast_speed`, `dive_speed`.
     """
     trims = onp.concatenate([onp.ravel(perf[k]) for k in ("elevator", "envelope_elevators", "polar_elevators", "robust_elevators") if k in perf])
@@ -501,8 +556,30 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
     deg = onp.degrees(1 / lever(trim))
     pull, push = rod_travel(params, trim)
     return out | dict(play=2 * hole_play * deg, give=float(grows + stretch + v) * deg, step=trim_step * deg, range=adjuster_range * deg,
-                      lean=float(bend["lean"]), stress=bend["moment"] / (onp.pi * rod_diameter**3 / 32) * 1e6,
+                      lean=float(bend["lean"]), friction=rod_friction * float(bend["leans"]), stress=bend["moment"] / (onp.pi * rod_diameter**3 / 32) * 1e6,
                       stroke=pull + push, trim=trim, most=most, glide_speed=slow, fast_speed=fast, dive_speed=dive)
+
+
+def servo_test_load(params: dict, perf: dict) -> float:
+    """What each servo must lift in its test [g, up to the next 10]: 1.5 times the most that the air asks of it within the flying limits and the rod's
+    friction (`pushrod_loads`). The one number for it: the build sequence, the page and its assumptions."""
+    loads = pushrod_loads(params, perf)
+    return float(10 * onp.ceil(1.5 * (max(loads["full"], loads["dive"]) + loads["friction"]) / hw.g * 100))
+
+
+def guide_distances(params: dict) -> onp.ndarray:
+    """How far ahead of the tail adapter's front edge each guide's middle is [mm], front to rear: the adapter is glued before them, the wing's mount after."""
+    return adapter(params)["x_front"] - pushrod_guides(params)[:, 0]
+
+
+def loose_guides(params: dict, slid: float = 0.0) -> list:
+    """The numbers of the guides (from 1) that the wing's mount would touch on its way along the boom before it is glued (`wing_mount.slide_range`), or, `slid` [mm] farther aft, for its glue:
+    they are glued after it."""
+    from feather.cad import wing_mount
+
+    (x0, _, x1), (fore, aft) = rod_passage(params)[0], wing_mount.slide_range(params)
+    x0, x1 = x0 - fore - guide_length / 2 - 0.5, x1 + aft + slid + guide_length / 2 + 0.5
+    return [k + 1 for k, x in enumerate(pushrod_guides(params)[:, 0]) if x0 < x < x1]
 
 
 def pushrod_guide(params: dict, x: float, y: float, z: float) -> cq.Workplane:
@@ -568,7 +645,7 @@ def parts(params: dict) -> list:
     apart, and the skins on both faces (params["vtail_skin"], if any); the hinge tape on the outer face; the printed
     horns (on their feet, as printed), the tail adapter and its glass straps; the pushrods, their wire ends and their
     guides. The ruddervators' bevels are
-    marks on their cores (sanded after cutting); the solids of `vtail_panel` have them cut.
+    marks on their cores (sanded after cutting); as they fly, their edges sanded, their `formed` sections have them (`formed_sections`); the solids of `vtail_panel`, for the clearances, have the bevel and square edges.
     """
     t = panel_thickness(params)
     core_name = params.get("vtail_core") or "balsa"
@@ -605,6 +682,8 @@ def parts(params: dict) -> list:
                     marks=[m * [1.0, mirror] for m in marks],
                     label=f"V-tail {piece}, {name}" + (f", {suffix[1:].replace('_', ' ')}" if suffix else "")
                     + (f"; bevel its leading edge {bevel:g} deg, back from the outer face" if marks else ""),
+                    formed=[p @ panel_matrix(params, side)[:3, :3].T + panel_matrix(params, side)[:3, 3]
+                            for p in formed_sections(params, piece, suffix[1:].split("_")[0] or "core")],
                 ))
         mirror, placement = _flat_placement(params, side, -t / 2 - tape["thickness"])
         out.append(FlatPart(

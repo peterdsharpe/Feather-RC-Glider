@@ -267,3 +267,25 @@ def test_the_straps_carry_the_tail(final, request):
     q = tail._fairing_sections(final)
     assert np.abs(q[0][1]).max() < tail.bore_radius(final) + 0.1
     assert -q[1][1][:, 1].min() - tail.bore_radius(final) < 1.8 * tail.adapter_ramp
+
+
+def test_panels_have_no_square_edge_to_the_wind_and_nothing_loose_behind_the_hinge(final):
+    """As they fly: a half circle in front, behind no thicker than the thinned core and two plies, and the fixed part no farther aft than the hinge, where the adapter ends too."""
+    parts = {p.name: p for p in tail.parts(final) if p.group in ("vtail_panel", "vtail_skin") and "right" in p.name}
+    t, back = tail.panel_thickness(final), np.linalg.inv(tail.panel_matrix(final))
+    for p in parts.values():
+        assert assembly.part_shape(p).isValid(), p.name
+    if final.get("vtail_skin") is None:
+        return
+
+    def flat(piece, y):  # The points of a piece's core and skins at `y` of the panel
+        rows = [r @ back[:3, :3].T + back[:3, 3] for p in parts.values() if p.name.startswith(f"vtail_{piece}") for r in p.formed]
+        return np.vstack([r for r in rows if abs(r[0, 1] - y) < 1e-6])
+
+    tip = float(tail.planform(final)[0][-1])
+    nose, rear = flat("fixed", tip), flat("ruddervator", tip)
+    ahead = nose[nose[:, 0] < nose[:, 0].min() + t / 2 - 0.05]
+    assert np.hypot(ahead[:, 0] - nose[:, 0].min() - t / 2, ahead[:, 2]).max() <= t / 2 + 0.03  # (Its points are chords of the circle)
+    assert np.ptp(rear[rear[:, 0] > rear[:, 0].max() - 1e-6, 2]) == pytest.approx(tail.te_thickness + 2 * 0.027, abs=0.01)
+    assert np.ptp(rear[:, 2]) == pytest.approx(t, abs=1e-6) and nose[:, 0].max() < float(tail.hinge_x(final))
+    assert max(x for x, _ in tail.outlines(final)["fixed"]) < float(tail.hinge_x(final))

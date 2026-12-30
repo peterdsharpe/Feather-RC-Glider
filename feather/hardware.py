@@ -86,13 +86,17 @@ pod_excrescence_drag_area = 0.3e-4  # m^2
 # What else stands in the air on the designs of `feather.constructions`, and is in no aerodynamic model (Peter, 2026-12-30): drag
 # areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the tail's in `tail_mount`; the rods' friction
-# along their length as on a thin cylinder. Their sum is likely 2.0 cm^2, between 1.3 and 3.0
+# along their length as on a thin cylinder. Their sum is likely 2.4 cm^2, between 1.6 and 3.5
 exposed_drag_areas = dict(
     # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
-    # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate's friction on both faces: 0.5 and 0.2
-    wing_mount=0.7e-4,
+    # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate of 40 x 18 mm: friction on both faces, 0.2 more for its
+    # thickness: 0.5 and 0.3 (0.2 for that of 36 x 11 until 2026-12-30)
+    wing_mount=0.8e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
+    # The V-tail's trailing edges, 0.55 mm thick where the model's NACA 0003 has 0.06: Hoerner's base drag, 0.135 Cf^(-1/3) (h / c)^(4/3) with both faces'
+    # laminar friction Cf 0.022, 0.0005 on 500 cm^2 (0.15 to 0.5). Square, as thick as the panel, they had 0.0029, 1.4 cm^2 (until 2026-12-30, in no model)
+    tail_edges=0.3e-4,
     horns=0.3e-4,  # 0.33 cm^2, two fins edge-on
     pushrods=0.3e-4,  # Two of 0.7 mm: friction, half in the boom's boundary layer; the climb to the horns and the wire ends across the flow
     pushrod_guides=0.2e-4,  # 6 or 7 of some 0.2 cm^2 in the boom's boundary layer, 7 to 10 mm thick, at a fifth to a third of the dynamic pressure, at 0.5
@@ -178,11 +182,14 @@ propeller_data = dict(
 
 linkages_mass = 1.0e-3  # As built in 2023: two lines, their guides and horns
 # On the designs of `feather.constructions`: two 0.7 mm carbon pushrods (0.9 g), their wire ends, guides and horns, as feather/cad/tail.py
-# has them, 1.45 g, and their glue
-pushrods_mass = 1.5e-3
+# has them, 1.7 g with 7 guides (1.45 until 2026-12-30), and their glue
+pushrods_mass = 1.75e-3
 # The motor's plate and mount (PETG), the avionics and wing mounts (LW-PLA): 4.68 g as solid prints of feather/cad for the 2023
 # design (4.15 g until 2026-12-30, with the motor glued in for good), plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.5e-3
+# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon with its grip (2.25 g) and the block in the wing (0.6) for the 2023
+# saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
+mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3
@@ -209,14 +216,14 @@ wing_glue_fraction = dict(
 )
 # - The wing's center joint and tips: a dihedral brace of thin plywood and doubled root ribs, and balsa tip
 #   blocks (Bubble Dancer: 1 g of tip on its 27 g panel [BD]); or a foam core's spar joiner and glass tape
-#   over its joint (some 0.5 g of tape and as much resin), the tips sanded from the core:
+#   over its joint (some 0.5 g of tape and as much resin), the tips sanded from the core. Estimates:
 wing_joint_mass = dict(
     built_up=1.0e-3, foam_core=1.0e-3, xps_core=1.0e-3, cast_foam=1.0e-3, **{k: 1.0e-3 for k in ("A", "A'", "H", "B'", "B")}
 )
 # - The small parts of the pod and tail not in their masses above: the battery's pad, a hatch, the
 #   antenna's routing, the linkages' exits, and the glue of the boom into the pod and of the tail into its
 #   mount:
-airframe_extras_mass = 1.1e-3
+airframe_extras_mass = 1.1e-3  # An estimate
 
 ##### Materials
 
@@ -442,6 +449,9 @@ cap_stocks = {
     "strip 0.3 x 3 mm": dict(area=0.9e-6, height=0.3e-3, width=3e-3, mass_per_length=1.2e-3),
     "strip 0.5 x 3 mm": dict(area=1.5e-6, height=0.5e-3, width=3e-3, mass_per_length=2.3e-3),
 }
+# Let in flush at the wing's very front, in the seam of the D-box's sheets (A, A'): bare 6 lb/ft^3 balsa, sanded to a radius of some 0.5 mm, takes a dent
+# from the first grass stem; the rod spreads the knock. Its own radius is half that, so the nose sanded to its gauge just touches it (Peter's builder's audit, 2026-12-30)
+leading_edge_rod = "rod 0.5 mm"
 # The rib caps: strips of unidirectional carbon (spread tow or thin sheet) on the top and bottom edges of each
 # rib tail, overlapping the spar and the trailing edge [GRG, JOY]. Their thickness is a design variable; their
 # width covers the rib's edge, with room for the glue (an estimate):
@@ -486,7 +496,7 @@ balsa_cross_grain_strength = 1.0e6 * _balsa_scale  # 0.6 MPa
 # In rolling shear (across the grain, on the sheet's face: a chordwise pull on the spanwise-grained D-box): 18-28% of the shear
 # strength along it, and a modulus G_RT of 0.005 E_L for balsa ([WH], both from memory: check)
 balsa_rolling_shear_strength = 0.2 * balsa_shear_strength  # 0.25 MPa
-balsa_rolling_shear_modulus = 0.005 * balsa_youngs_modulus
+balsa_rolling_shear_modulus = 0.005 * balsa_youngs_modulus  # As the strength, from memory: check
 # Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
 balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 balsa_sheet_width = 4 * u.inch
@@ -513,13 +523,13 @@ skin_cloths = dict(glass=(25e-3, "E-glass, style 106", "plain weave, 0.75 oz/yd^
 carbon_tissue = dict(areal_density=34e-3, thickness=0.03e-3, youngs_modulus=2e9, shear_modulus=0.75e9)
 
 ### Heat-shrunk Mylar (polyester film): areal density by thickness [MAcov], modulus about 4 GPa (DuPont gives
-# 3.5-4.5 GPa for Mylar A). The tension shrinking leaves in it is an ASSUMPTION, 3 MPa, to measure on a frame;
-# it sets how far the wing may bend before the film on top goes slack. The adhesive (3M 77 spray or a
-# heat-activated one, on the frame's edges only): about 2 g/m^2 of covered area, an estimate.
+# 3.5-4.5 GPa for Mylar A).
 mylar_films = {5e-6: 6.8e-3, 7.5e-6: 10.2e-3, 10e-6: 13.6e-3, 12.5e-6: 20.4e-3}  # thickness: kg/m^2
 mylar_youngs_modulus = 4e9
+# The tension shrinking leaves in it is an ASSUMPTION, 3 MPa, to measure on a frame: it sets how far the wing may bend before the
+# film on top goes slack, and it presses on the rib caps and the trailing-edge strip.
 mylar_shrink_stress = 3e6
-mylar_adhesive_areal_density = 2e-3
+mylar_adhesive_areal_density = 2e-3  # Of covered area; 3M 77 spray or a heat-activated one, on the frame's edges only: an estimate
 
 ### Foam cores, hot-wired. Shear strength: EPS data sheets (EN 13163 classes) give about 0.75 of the
 # compressive strength at 10% strain (from memory, not checked), and the same ratio is taken for XPS, whose

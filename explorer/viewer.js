@@ -41,6 +41,7 @@ window.FeatherViewer = (function () {
     pod: { name: 'Pod', az: -128, el: 20, place: 'pod' },
     root: { name: 'Wing root', az: -138, el: 38, place: 'wing', near: 75 },
     tail: { name: 'Tail', az: -52, el: 24, place: 'tail' },
+    horns: { name: 'Horns', az: 20, el: 48, only: /vtail_horn|pushrod_wire_rear/, still: true }, // (For make_renders.py: no button)
   };
 
   const GRAIN = /* glsl */`
@@ -342,8 +343,8 @@ window.FeatherViewer = (function () {
     }
 
     view(name) {
-      const { az, el, place, near } = VIEWS[name];
-      let boxes = this.items.filter(it => it.group.visible && (!place || it.part.place === place)).map(it => it.now);
+      const { az, el, place, near, only } = VIEWS[name];
+      let boxes = this.items.filter(it => it.group.visible && (!place || it.part.place === place) && (!only || only.test(it.part.name))).map(it => it.now);
       if (near) {
         const root = new T.Box3(new T.Vector3(-1e4, -near, -1e4), new T.Vector3(1e4, near, 1e4));
         boxes = boxes.filter(b => b.intersectsBox(root)).map(b => b.clone().intersect(root)); // (The dihedral lifts a clipped box's outer end: a loose fit)
@@ -434,7 +435,7 @@ window.FeatherViewer = (function () {
       this.partName = partName;
       const groups = [...new Set(mesh.parts.map(p => p.group))];
       const states = [...new Set(mesh.parts.map(p => p.state).filter(Boolean))], places = new Set(mesh.parts.map(p => p.place));
-      const views = Object.entries(VIEWS).filter(([, v]) => !v.place || places.has(v.place));
+      const views = Object.entries(VIEWS).filter(([, v]) => !v.still && (!v.place || places.has(v.place)));
       el.classList.add('viewer');
       el.innerHTML = `
         <div class="bar"><span class="seg" role="group" aria-label="Views">${views.map(([k, v], n) => `<button type="button" data-view="${k}" title="Key ${n + 1}">${v.name}</button>`).join('')}</span>

@@ -374,11 +374,12 @@ def _construction(dsn, perf) -> dict:
     )
 
 
-def _stall(dsn, perf) -> dict:
+def _stall(dsn, perf, max_lift: float = 1.0) -> dict:
     """NACA TN 713's stall progression, as `design._problem` holds it (`handling.stall_margins`): at the stall onset
     from the slowest speed of the envelope in straight flight, and in the design turn, each on the wing as it twists
     there, with each station's section as the air sees it at the mean chord (`design.mean_chord_airfoils`). Each
-    case's strips: c_l at the stall onset, c_l,max and Re per half, at the strip centers."""
+    case's strips: c_l at the stall onset, c_l,max and Re per half, at the strip centers. `max_lift`: of the turn's stall
+    speed only, the share of its lift at the stall that the wing really has."""
     import aerosandbox as asb
 
     from feather import design as d
@@ -413,9 +414,13 @@ def _stall(dsn, perf) -> dict:
             "margin_outboard", "criterion_outboard", "criterion_damping", "eta", "strips")})
         lifts[name] = float(r["L_stall"])
     if "turn_stall_lift_margin" in perf:
-        out["turn_stall"] = _turn_stall(perf, lifts["turn"], lambda speed: handling.stall_margins(
-            handling.steady_turn(speed, perf["turn_alpha"], perf["turn_sideslip"], settings.turn_bank_angle, perf["turn_gamma"]),
-            twist=built_in + cases["turn"][1], **wing_args))
+        def stall_at(speed):
+            r = handling.stall_margins(
+                handling.steady_turn(speed, perf["turn_alpha"], perf["turn_sideslip"], settings.turn_bank_angle, perf["turn_gamma"]),
+                twist=built_in + cases["turn"][1], **wing_args)
+            return {**r, "L_stall": max_lift * r["L_stall"]}
+
+        out["turn_stall"] = _turn_stall(perf, lifts["turn"], stall_at)
     return out
 
 

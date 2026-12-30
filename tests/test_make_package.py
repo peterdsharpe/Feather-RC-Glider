@@ -117,7 +117,8 @@ def test_the_view_of_a_whole_design(gentle):
         if q["name"] != "film_top":  # A surface
             assert _open_edges(faces) == 0 and _volume(points, faces) > 0, q["name"]
         assert rows[int(q["row"]) - 1]["group"] == next(p.group for p in flown if p.name == q["name"]), q["name"]
-    blades = [q for q in view["parts"] if "blade" in q["name"]]
+    blades = [q for q in view["parts"] if q["name"].startswith("propeller_blade")]
+    assert all(q["explode"][2] == 0 for q in view["parts"] if q["name"].startswith("blade_elastic"))  # It goes with them, ahead
     assert {q["state"] for q in blades} == {"open", "folded"} and len({tuple(q["explode"]) for q in blades}) == 1
     assert {q["place"] for q in view["parts"]} == {"wing", "boom", "pod", "tail"}
 
@@ -312,3 +313,54 @@ def test_hours_left_out_are_counted_from_the_parts():
     assert counts["A rib"] == (1, 9) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
     assert counts["A joint strip under the bottom spar cap, at each rib"][0] == 2
     assert make_package.hours_left_out(dict(construction="H"), bom) == []
+
+
+def test_soft_balsa_diverges_sooner(gentle, monkeypatch):
+    """The page's divergence speed with softer balsa: its own method's, and the dive speed itself at the share it names."""
+    from feather import hardware as hw
+
+    params, perf = gentle
+    kept, at = hw.balsa_shear_modulus, {k: perf[k] for k in ("speed", "alpha", "elevator")}
+    soft = make_package.soft_balsa(params, perf, at)
+    assert hw.balsa_shear_modulus == kept
+
+    def speed(share):
+        monkeypatch.setattr(hw, "balsa_shear_modulus", share * kept)
+        return structures.wing_aeroelasticity(d.make_design(params), dict(velocity=at["speed"], alpha=at["alpha"], elevator=at["elevator"]))["divergence_speed"]
+
+    # As the root of the stiffness, or more: the swept spar's bending sheds load, and gets no softer
+    assert 0.75 < soft["divergence_speed"] / speed(1.0) <= 0.75**0.5 + 0.005
+    assert speed(soft["at_dive_speed"]) == pytest.approx(perf["dive_speed"], rel=0.005)
+
+
+def test_film_limits_are_where_the_margins_end(gentle, monkeypatch):
+    from feather import hardware as hw
+
+    params, perf = gentle
+    film = make_package.film_limits(params, perf)
+    assert film["assumed"] == hw.mylar_shrink_stress and film["film"] in hw.mylar_films
+    limits = dict(film["limits"])
+    assert limits["covering_taut_1g"] < film["assumed"] < limits["rib_cap_wrinkling"] < limits["rib_cap_wrinkling_limit"]  # The design flies between
+    for member, sign in (("covering_taut_1g", 1), ("rib_cap_wrinkling", -1)):
+        for step in (-1, 1):  # Just under it and just over it
+            monkeypatch.setattr(hw, "mylar_shrink_stress", limits[member] * (1 + 0.01 * step))
+            assert np.sign(np.min(structures.construction_margins(d.make_design(params), perf)["margins"][member])) == sign * step
+    assert make_package.film_limits({**params, "wing_construction": "B"}, perf) is None
+
+
+def test_box_twist_is_the_model_s(gentle):
+    """The build's trial of the closed D-box: the twist of a uniform tube is T L / GJ, and the box's lies between its two ends'."""
+    pytest.importorskip("cadquery")
+    from feather.cad import builtup
+    from feather.drawings import sequence
+
+    params, perf = gentle
+    t, ws = sequence.box_twist(params), d.wing_structure_of(params)
+    y = builtup.rib_stations(params)
+    torque, length = t["weight"] / 1e3 * 9.81 * t["arm"] / 1e3, (y[t["outer"]] - y[t["inner"]]) / 1e3
+    assert np.degrees(torque * length / ws["GJ"][0]) < t["twist"] < np.degrees(torque * length / ws["GJ"][-1])
+    assert torque / 2 < 0.5 * float(np.min(2 * ws["section"]["cell_area"] * ws["section"]["dbox_shear_buckling_flow"]))  # Far from buckling its sheet
+    assert 0.04 < t["slower"][0.1] < 0.08 and t["slower"][0.4] > 1 - 1.4**-0.5
+    steps = sequence.build_sequence(params, perf)[0][1]
+    k = next(i for i, s in enumerate(steps) if s.startswith("Measure how stiff the closed D-box"))
+    assert steps[k - 1].startswith("Off the jig") and f"changes by {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]

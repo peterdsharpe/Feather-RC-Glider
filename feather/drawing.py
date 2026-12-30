@@ -155,7 +155,7 @@ class Sheet:
         side = n * sign * text_side  # Where the text goes
         mid = (a2 + b2) / 2 + 0.035 * side
         self.text(mid, label, ha="center", va="bottom" if side @ up > 0 else "top", rotation=angle,
-                  rotation_mode="anchor")
+                  rotation_mode="anchor", zorder=9, bbox=dict(fc="w", ec="none", pad=0.3))  # Lines that pass stop at it
 
     def angle(self, center, radius, from_deg, to_deg, label):
         """An angular dimension: an arc of `radius` [in] about `center`, between two sheet directions."""
@@ -354,7 +354,7 @@ def performance_rows(perf: dict, settings: d.Settings = d.Settings()) -> list:
         ("Cnb", f"{perf['Cnb']:.4f} /rad"),
         ("Clb", f"{perf['Clb']:.4f} /rad"),
         (f"{settings.turn_bank_angle:.0f} deg turn: sink", f"{perf['turn_sink_rate']:.3f} m/s, "
-                                                       f"radius {perf['turn_radius']:.2f} m"),
+                                                       f"radius {perf['turn_radius']:.1f} m"),
         ("Phugoid damping", f"{perf['phugoid_damping']:.2f}"),
         ("Dutch roll freq.", f"{perf['dutch_roll_frequency']:.2f} Hz"),
         ("damping", f"{perf['dutch_roll_damping']:.2f}"),
@@ -497,9 +497,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
              **{k: f"{k}: {v}" for k, v in WING_2026.items()},
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
-         f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps, "
-         f"{layers_at_root:.0f} layer{'' if round(layers_at_root) == 1 else 's'} at the root,\n"
-         f"on a balsa web, at {params['spar_x_over_c']:.0%} chord"
+         f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps,\n"
+         f"{layers_at_root:.0f} layer{'' if round(layers_at_root) == 1 else 's'} at the root, on a balsa web, at {params['spar_x_over_c']:.0%} chord"
          if params["wing_construction"] in WING_2026 else
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
          f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),
@@ -579,7 +578,9 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     x_nose, x_tail = params["x_nose"], params["x_tail"]
     z_boom = geo.boom_z
     below = max(side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05, 0.33)  # Its text clear of the neutral point's
-    x_cut = x_nose + hw.motor_plate_thickness  # Behind the motor mount's plate
+    from feather.cad import pod as cad_pod  # The drawn boom's own front end
+
+    x_cut = cad_pod.boom_front(params) / 1e3
     sheet.dimension(side([x_cut, 0, z_boom]), side([x_tail, 0, z_boom]), -below, f"boom, as cut, {_fmt(x_tail - x_cut, 1)}",
                     text_side=-1)
 
@@ -612,8 +613,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         )
     pod = [
         (c + [0, 0, 0.6 * r], prop_text),
+        ("brick", "brick: RX, ESC and\n2 linear servos"),  # Before the motor: their leaders would cross
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
-        ("brick", "brick: RX, ESC and\n2 linear servos"),
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
         ("pod", "printed LW-PLA pod\nand wing mount"),
     ]
@@ -653,8 +654,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     sheet.text((notes_x, y_tables - 9 * LINE),
                "AeroSandbox AeroBuildup with\n"
                f"NeuralFoil '{d.Settings().model_size}': trimmed\n"
-               "glide at min sink, prop\n"
-               "stopped.")
+               "glide at min sink, the\n"
+               "propeller " + ("folded." if params["folding_propeller"] else "stopped."))
     return sheet, n_scale
 
 

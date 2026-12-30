@@ -518,6 +518,8 @@ class Settings:
     # to build it, priced in sink rate [m/s per hour]: 0 leaves them out; a sweep over it traces each construction's
     # sink against its hours.
     hours_weight: float = 0.0
+    # The preference for a smaller span (through doors, in a car, on a shelf), in sink rate [m/s per m]: 0 leaves it out
+    span_weight: float = 0.0
     # What is bought or counted, at a value that exists: names of design variables held at the start's values (sheet and
     # strip thicknesses, the boom, the cell, whole "cap_layers" or their "cap_ends"), and the ribs as whole bays in each half,
     # with whole riblets in each (A, A'); None leaves a spacing free. A result with these free is a guide to which stock to
@@ -1142,7 +1144,7 @@ def _problem(
     chord_roughness, twist_roughness = geo.wing_roughness(p)
     smoothing = settings.chord_roughness_weight * chord_roughness + settings.twist_roughness_weight * twist_roughness
     if free:
-        opti.minimize(objective * (1 + build_penalty) + settings.hours_weight * build_hours + smoothing)
+        opti.minimize(objective * (1 + build_penalty) + settings.hours_weight * build_hours + settings.span_weight * p["span"] + smoothing)
     else:  # Analysis: the glides, the turn at its own best speed and the best climb, which share no unknowns
         opti.minimize(sink_rate + turn_sink_rate - 1e-3 * climb_rate)
 

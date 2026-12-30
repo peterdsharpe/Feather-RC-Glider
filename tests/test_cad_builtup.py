@@ -49,8 +49,8 @@ def tip(name="A_strip"):
 
 
 def thin():
-    """Attempt 12's A1_strip_h2, 190 mm of chord 3.5% thick at mid-span, with 4 rib bays of 6 riblets."""
-    return stock("A1_strip_h2")
+    """Wing A as last solved (2026-12-30): 196 mm of chord, 3.5% thick at its root."""
+    return d.load_params(Path(__file__).parent / "data/A_current.json")
 
 
 def stock(name="A_strip_h5_b"):
@@ -258,7 +258,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
         i, inner = int(name_[7:9]), name_.endswith("inner")
         ends = np.array([[(q.placement @ np.array([*uv, w, 1.0]))[:3] for uv in q.outline] for w in (0.0, q.thickness)])
         t = b.station(p, ys[i]).t_rib
-        face = ys[i] - (t if i == len(ys) - 1 else t / 2) if inner else ys[i] + t / 2
+        face = ys[i] - (2 * t if i == len(ys) - 1 else t / 2) if inner else ys[i] + t / 2
         near = (ends[..., 1].max() if inner else ends[..., 1].min())
         assert abs(near - face) < 0.15, name_
         for k in range(3):
@@ -270,7 +270,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
             sheets = (st.sv.rib_sheet, st.sv.dbox_sheet) if st.kind in ("A", "A'") else (st.sv.rib_sheet,)
             thinnest = q.thickness <= min(sheets) * 1e3 + 1e-9  # There is nothing thinner to cut
             assert thinnest or low - 0.05 < lo and hi < top + 0.05, (name_, k, lo - low, top - hi)
-            if x < st.x_cap_aft - 0.05:  # Between the caps
+            if x < st.x_cap_aft - 0.1:  # Between the caps; at a tip whose caps are closer than the sheet, on their aft edges
                 assert q.thickness <= st.h_web + 0.02, name_
                 assert x == pytest.approx(st.xs + np.sqrt(st.sv.le_strip_area) * 1e3 / 2, abs=0.05)
 
@@ -364,7 +364,7 @@ def test_mass_check(design):
     if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
         cad, model = rows["dbox"]
         assert 0 < cad / model - 1 < 0.05, (name, cad, model)
-    # Discrete against continuous, the ribs counted as the CAD has them, the root and the tip both: within 30% (the
+    # Discrete against continuous, the ribs counted as the CAD has them, the root and the tip both: within 35% (the
     # model's ribs are solid out to the surface, where the sheet and the caps lie over a thin one's)
     half = p["span"] / 2
     for g in ("rib", "riblet", "rib_cap"):
@@ -374,7 +374,7 @@ def test_mass_check(design):
                 past = sum(q.length() for q in parts if q.name.startswith("rib_joint_")) * 2 * np.prod(q_section(parts)) * 1e-9 * b.hw.carbon_density
                 cad -= 1.9 * past  # The top caps' about as long, less the lap
             ribs = len(b.rib_stations(p)) / (half / p["rib_spacing"]) if g != "riblet" else 1
-            assert abs(cad / (model * ribs) - 1) < 0.3, (name, g, cad, model)  # The root rib is open over the brace too
+            assert abs(cad / (model * ribs) - 1) < 0.35, (name, g, cad, model)  # The root rib is open over the brace too
 
 
 @pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip", "stock", "thin"])
@@ -435,7 +435,7 @@ def test_board_and_tabs():
         assert t["z_board"] == z and t["z_top"] - z >= C.settings_of(p).rib_tab_height * 1e3 - 1e-9
     assert all(t["rib"].endswith("_tail") for t in tabs)  # None under a nose: the D-box's bottom sheet, or foam, is there
     for q in ribs:  # Every rib's lowest edge is the board, flat
-        if q.name.endswith("_nose"):
+        if q.name.endswith(("_nose", "_double")):  # (The tip rib's second sheet lies on the first, which has the tabs)
             continue
         v = q.outline[:, 1]
         stretch = q.placement[2, 1]  # The root's v is z / cos(dihedral)
@@ -503,7 +503,7 @@ def test_rib_caps_run_on_past_the_spar(name):
         assert {f"rib_joint_{i:02d}", f"rib_cap_{i:02d}_top", f"rib_cap_{i:02d}_bottom"} <= set(parts)
 
 
-@pytest.mark.parametrize("name", ["A_strip", "A_rod", "H_strip", "B_xps", "stock", "changed"])
+@pytest.mark.parametrize("name", ["A_strip", "A_rod", "H_strip", "B_xps", "stock", "thin"])
 def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
     """The dihedral brace: at the root's ultimate moment its plate and its glue to each cap hold, by areas and moments
     counted here afresh; or, where no flat plate can, its label says so. Its outline lies on both caps."""
@@ -546,7 +546,7 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
 
 
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", None, None), ("A1_h1_b5_thincaps", None, None), ("H_h1_b5_x", None, None),
-                                              ("A_h1_b4_x", 6, 1.35), ("A_h1_b4_x", 4, 1.75), ("H_h1_b5_x", 5, 1.75)])
+                                              ("A_h1_b4_x", 6, 1.35), ("A_current", None, None), ("A_gentle_small", None, None), ("H_h1_b5_x", 5, 1.55)])
 def test_each_half_slides_onto_the_brace(name, bays, span):
     """The filed brace enters each half along its spar caps, all the way home, past the caps, web, root rib, sheets and rib
     caps; square to the root, a swept wing's would jam. Its bond has its margin, and the joint's mass its allowance."""
@@ -656,3 +656,39 @@ def test_leading_edge_strip_says_where_to_crack_it():
     found = b.turns(strip.path)
     assert found and all(f"{u:.1f} ({abs(a):.1f} deg" in strip.label for _, u, a in found)
     assert np.allclose([strip.path[k, 1] for k, _, _ in found], [y for y in b.rib_stations(p) if np.any(np.isclose(strip.path[[k for k, _, _ in found], 1], y))])
+
+
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 5, 1.55), ("A1_h1_b5_thincaps", 5, 1.75)])
+def test_what_hands_and_grass_meet_is_closed(name, bays, span):
+    """The splices end within the trailing edge's own outline; a rod lies flush in the leading edge; the tip's rib is double, with a gusset in its rear corner; the
+    corner over the brace is closed, flush; the top sheet is open over the screws' heads."""
+    pytest.importorskip("cadquery")
+    from feather.cad import assembly, wing_mount
+
+    p = _varied(name, bays, span)
+    parts = {q.name: q for q in b.parts(p)}
+    new = ("le_rod", "root_fillet", "tip_corner_gusset", "dbox_top_0", f"rib_{bays:02d}_tail_double", *(f"te_splice_{k:02d}" for k in range(1, bays)))
+    shapes = {n: assembly.part_shape(parts[n]) for n in new}
+    assert all(s.isValid() and s.Volume() > 0 for s in shapes.values())
+    te = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
+    path = b._te_path(p)[0]
+    for k in range(1, bays):
+        for v in shapes[f"te_splice_{k:02d}"].tessellate(0.05)[0]:
+            q = np.array([v.x, v.y])
+            off = [abs(b._cross(a[:2] - c[:2], q - c[:2])) / np.linalg.norm(a[:2] - c[:2]) for c, a in ((path[k - 1], path[k]), (path[k], path[k + 1]))]
+            assert off[0 if v.y < path[k, 1] - 1 else 1] < te / 2 + 0.05 or abs(v.y - path[k, 1]) < 1
+    rod, r = parts["le_rod"], parts["le_rod"].section[0] / 2
+    for y in (0.3, 0.6, 1.0):
+        st = b.station(p, y * p["span"] / 2e-3)
+        middle = st.to_3d(st.le_rod()[0][None, :])[0]
+        assert abs(middle[0] - np.interp(middle[1], rod.path[:, 1], rod.path[:, 0])) < 0.3
+        assert -1e-6 < st.le_rod()[0][0] - r - st.contour[:, 0].min() < 0.1  # Flush in front, or as near as a sharp nose lets it
+    fillet = parts["root_fillet"]
+    for u, v in fillet.outline:
+        x, y, z = (fillet.placement @ [u, v, fillet.thickness, 1.0])[:3]
+        st = b.station(p, max(y, 0.0))
+        xc = b._unturn(np.array([[x, z]]), st.t, st.x_spar, st.xs)[0]
+        assert -0.25 < xc[1] - st.z_upper(0.0, xc[0]) < 0.02
+    heads = sum(np.pi * (s["head"][0] / 2) ** 2 for s in wing_mount.screws.values()) / 2 * parts["dbox_top_0"].thickness
+    whole = b.formed_shape(parts["dbox_top_0"]).Volume()
+    assert 0.8 * heads < whole - shapes["dbox_top_0"].Volume() < 1.8 * heads

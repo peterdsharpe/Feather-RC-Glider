@@ -105,8 +105,11 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         hw.pod_mass + hw.lw_pla_density * hw.pod_slot_wall * (pod["slot_area"] - slot_on_hand),
         (x_nose + params["wing_chords"][0]) / 2,
     )
+    ours = params["wing_construction"] in constructions.CONSTRUCTIONS
+    if ours:
+        mass_props["pod"] = mass_props["pod"] + point(hw.mounts_growth_mass, 0.4 * params["wing_chords"][0])
     mass_props["pod_shell"] = point(
-        hw.lw_pla_density * hw.pod_shell_thickness * geo.pod_wetted_area(params),
+        hw.lw_pla_density * hw.pod_shell_thickness * geo.pod_wetted_area(params) + (hw.pod_shell_fittings_mass if ours else 0.0),
         x_nose + 0.42 * pod["end"],  # Its skin's centroid, within 1 mm on the designs of 2026-12-30
         z=(pod["z_top"] + pod["z_bottom"]) / 2,
     )
