@@ -720,7 +720,7 @@ def sheet_ribs(params, perf, ctx):
             x_cursor, row_h = EDGE, 0
             if page is None or y_cursor - need_h < page.bottom:
                 page = new_page()
-                y_cursor = page.top - 0.55
+                y_cursor = page.top - 0.55 - LINE * max(sub.count("\n") - 1, 0)
         origin = np.array([x_cursor + 0.45 - lo[0] * s, y_cursor - 0.5 - hi[1] * s])
         Q = lambda pts: origin + s * np.asarray(pts)  # noqa: E731
         for p in r["pieces"]:
@@ -1744,7 +1744,7 @@ def sheet_notes(params, perf, ctx):
         mats.append(f"Foam {sv.foam} {hw.foam_cores[sv.foam]['density']:.0f} kg/m^3; skin one ply of {bom.cloth('carbon_tissue' if kind == chr(66) + chr(39) else 'glass', full=True)}, "
                     f"{sv.skin['areal_density'] * 1e3:.0f} g/m^2 and {sv.skin['thickness'] * MM:.3g} mm as cured")
     adhesives = ["Thin CA: caps to web, ribs to caps, rib caps; aliphatic (Titebond) for balsa joints" + (" and the D-box's sheets" if kind in ("A", "A'") else ""),
-                 f"Slow epoxy, abraded surfaces: the dihedral brace to the caps, whose bond carries the wing ({_lane('builtup').brace_note(params)})",
+                 f"Slow epoxy, abraded surfaces: the dihedral brace to the caps, whose bond carries the wing ({_lane('builtup').brace_note(params)})" + ("; and the bottom rib caps' front ends to the joint strips" if kind in ("A", "A'") else ""),
                  *(["Laminating epoxy for the skins" + (" (vacuum-bagged on Mylar)" if kind not in RIBBED else "")] if skin or kind in FOAM else []),
                  *([f"Heat-activated adhesive under the film (its {hw.mylar_adhesive_areal_density * 1e3:.0f} g/m^2 is in the film's mass)"] if kind in RIBBED else [])]
     if kind in ("A", "A'"):

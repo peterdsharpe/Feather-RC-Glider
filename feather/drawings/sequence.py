@@ -84,9 +84,12 @@ def _trial_rib(params, perf, sheets) -> str:
             f"{lap:.0f} mm of slow epoxy, as on {_sheet(sheets, 'Detail: rib joint')}. Glue the nose's flat side to the edge of a board, to {builtup.JOINT_STEP:.0f} mm short of the spar, the rib upside down, for the air bends the tail up")
     if not perf or "aft_moment_ultimate" not in perf:
         return text + f"; hang weight {TRIAL_RIB:.0f} mm behind the spar, where the load follows from the design's (feather.analysis.structures.rib_beams)"
-    grams = float(rib_moments(params, perf).max()) / (TRIAL_RIB / MM) / hw.g * 1e3
+    from feather.analysis import structures
+
+    most = float(rib_moments(params, perf).max())
+    grams, share = most / (TRIAL_RIB / MM) / hw.g * 1e3, structures.rib_joints(params, [most] * 2, [most / (TRIAL_RIB / MM)] * 2)
     return (text + f". Cured, hang weight from the tail {TRIAL_RIB:.0f} mm behind the spar, a finger's breadth of tape on either side to keep it from folding over. It passes if it carries {np.ceil(grams):.0f} g, the most any rib bears at the ultimate load; "
-            "go on until it breaks, and note where: at the lap, at the bends of the strips or in the balsa. Under that, no wing with this joint")
+            f"go on until it breaks, and note where: the lap should part at about {grams / share['lap'][1]:.0f} g, the strips lift at their bends at about {grams / share['kink'][1]:.0f} (judged strengths). Under {np.ceil(grams):.0f} g, no wing with this joint")
 
 
 def _trial_joint(params, sheets, perf=None) -> str:
@@ -154,7 +157,7 @@ def _wing_ribbed(params, sheets) -> list:
     bare = f"rib{'s' if len(bare) > 1 else ''} {' and '.join(bare)}" if bare else ""
     corner = (f". Gussets (G) of {bare}, once the top cap is on: from behind, flat in the corners of tail and caps, halfway up, their front edge in between the caps to the wedge as far as they leave room; CA along tail and caps"
               if bare else "")
-    butts = f" ({bare}, outboard of the web, have none: their front end butts on the caps' aft edges and waits for its gussets)" if bare else ""
+    butts = f" ({bare}, outboard of the web, have no notch: their front end butts on the caps' aft edges and waits for its gussets)" if bare else ""
     gusset = ". Root gusset (RG) on edge behind the brace, from the web and the caps to the root rib's face: that rib's tail reaches no web"
     lift = ("Off the jig only when all of it has cured: slide the root fence away first (the root rib's pockets are open on its side), "
             "peel the tapes, and lift the half straight up by the spar at both ends: nothing hooks under it. Draw the left half's dummy out along the caps")
@@ -165,7 +168,7 @@ def _wing_ribbed(params, sheets) -> list:
             "Bottom D-box sheets first: wet them, lay them in the cradle, front edge against the shelf, sandbags on, and let them dry "
             "there, so that they lie in it with no force. Tape their front edge to the shelf; glue their joints",
             f"Before the bottom spar cap, the joint strips, one at each rib: rib cap carbon, cut to the table on {_sheet(sheets, 'Detail: rib joint')}. Each lies on the sheet along its rib's line, in line with the rails' pockets, its front end {builtup.JOINT_NOSE:.0f} mm behind the LE strip's place and its aft end "
-            f"standing out behind the sheet; the sheet still damp, press it in with a thumbnail where the spar cap will cross it, flush ({t_rc:.2f} mm), and fix it with CA. Then glue the bottom spar cap on sheet and strips, flush with the sheet's aft edge, under a sandbag. " + _strips_text(params, sheets),
+            f"standing out behind the sheet; wet the spot where the spar cap will cross it, press it in there with a thumbnail, flush ({t_rc:.2f} mm), and fix it with CA once dry. Then glue the bottom spar cap on sheet and strips, flush with the sheet's aft edge, under a sandbag. " + _strips_text(params, sheets),
             f"Rib tails down into the rails, their notch on the cap, their front end's lower edge on the joint strip, in CA{butts}; the root rib leans {cant:.2f} deg outboard, its face on the fence. "
             "No light between any rib and its gauge; then glue them to the cap (the root rib, clear of it, waits for its gusset) and the TE strip",
             "Chamfer the LE strip's lower front corner to the bottom sheet's inside, about 1 mm back from its front face, before it goes in. On the sheet, glued: the LE strip, its front face "

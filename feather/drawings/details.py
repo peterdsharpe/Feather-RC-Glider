@@ -313,7 +313,7 @@ def sheet_rib_joint(params, perf, ctx):
     st, (top, strip) = r["station"], r["body"]["joint"]
     t_c, t_s = st.t_rc, st.t_skin
     x_lap = strip[0][-1, 0] - r["body"]["x_rib_caps"]
-    page = dr.Page("Detail: rib joint", dr.TABLOID, "")
+    page = dr.Page("Detail: rib joint", dr.TABLOID, "as noted")
     page.heading("The rib caps past the spar: how a rib's tail is held", f"Carbon strip {hw.rib_cap_width * MM:g} x {t_c:.2f} mm on every rib, on edges cut lower for it. The top cap is one length; the bottom one goes on last, onto a joint strip that is under the spar cap from the start.")
     layers = dr.section_layers(params, r["y"])
     colors = {**dr.COLORS, "rib_cap": "#b03030", "spar_cap": "#666666"}
@@ -336,11 +336,10 @@ def sheet_rib_joint(params, perf, ctx):
     behind = max(builtup.JOINT_RAMP, x_lap) + 5
     Q, y_low = view(f"Rib {r['index']}, nose and spar", 0.0, st.x_cap_aft + behind, (page.width - 0.6, 2.6), dr.EDGE + 0.3, page.top - 0.65)
     x_seat = st.le_square()[1]
-    up = lambda x: Q([x, st.z_upper(0.0, x)])  # noqa: E731
-    page.dimension(up(top[0][0, 0]), up(st.x_cap_front), 0.3, f"in the nose's edges {st.x_cap_front - top[0][0, 0]:.1f}", text_side=1)
-    page.leader(Q([x_seat + builtup.JOINT_NOSE, st.z_lower(t_s, x_seat + builtup.JOINT_NOSE)]), Q([x_seat, st.z_lower(0.0, x_seat)]) + [0.3, -0.45], f"both strips start {builtup.JOINT_NOSE:g} behind the LE strip")
-    Q, y_low = view(f"The same, at the spar", st.x_cap_front - builtup.JOINT_STEP - 3, st.x_cap_aft + behind, (page.width - 4.2, 2.6), dr.EDGE + 0.3, y_low - 0.75)
-    low = lambda x: Q([x, st.z_lower(0.0, x)])  # noqa: E731
+    up, low = (lambda x: Q([x, st.z_upper(0.0, x)])), (lambda x: Q([x, st.z_lower(0.0, x)]))
+    page.dimension(low(strip[0][0, 0]), low(st.x_cap_front), -0.4, f"in the nose's edges, top and bottom, {st.x_cap_front - strip[0][0, 0]:.1f}", text_side=1)
+    page.leader(Q([x_seat + builtup.JOINT_NOSE, st.z_upper(t_s, x_seat + builtup.JOINT_NOSE)]), Q([x_seat, st.z_upper(0.0, x_seat)]) + [0.0, 0.8], f"both strips start {builtup.JOINT_NOSE:g} behind the LE strip")
+    Q, y_low = view("The same, at the spar", st.x_cap_front - builtup.JOINT_STEP - 3, st.x_cap_aft + behind, (page.width - 4.2, 2.6), dr.EDGE + 0.3, y_low - 0.75)
     x_f, x_a = st.x_cap_front, st.x_cap_aft
     page.dimension(up(x_f - builtup.JOINT_STEP), up(x_f), 0.3, f"rises {t_c:.2f} over {builtup.JOINT_STEP:g}", text_side=1)
     page.dimension(up(x_a), up(x_a + builtup.JOINT_RAMP), 0.3, f"rises {t_s - t_c:.2f} over {builtup.JOINT_RAMP:g}", text_side=1)
@@ -353,7 +352,7 @@ def sheet_rib_joint(params, perf, ctx):
     header = ["rib", "y", "top cap", "bottom cap", "joint strip", "aft of the sheet", "lap"]
     rows = [[q["index"], f"{q['y']:.1f}", *(f"{lengths[name]:.1f}" for name in (f"rib_cap_{q['index']:02d}_top", f"rib_cap_{q['index']:02d}_bottom", f"rib_joint_{q['index']:02d}")),
              f"{q['body']['joint'][1][0][-1, 0] - q['station'].x_cap_aft:.1f}", f"{q['body']['joint'][1][0][-1, 0] - q['body']['x_rib_caps']:.1f}"] for q in ribs]
-    y_t = y_low - 1.35
+    y_t = y_low - 0.75
     bottom = dr._table(page, (dr.EDGE, y_t), header, rows, title="Carbon on the ribs, lengths along the strip [mm]")
     if perf and "aft_moment_ultimate" in perf:
         moments = sequence.rib_moments(params, perf)
@@ -363,7 +362,7 @@ def sheet_rib_joint(params, perf, ctx):
     _note(page, (dr.EDGE, bottom - 0.25), [
         f"Lap: epoxy on carbon at {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa (judged). Kink: where a strip bends, off the balsa's edge at {hw.balsa_cross_grain_strength / 1e6:.1f} MPa across the grain (judged). Nose: the rib's balsa, {hw.balsa_shear_strength / 1e6:.2f} MPa in shear, {hw.balsa_bending_strength / 1e6:.0f} in bending (Wood Handbook, scaled by density). "
         f"Sheet: the strips on the D-box's sheet, whose grain they cross, at {hw.balsa_rolling_shear_strength / 1e6:.2f} MPa (rolling shear, a fifth of that along the grain). Shear: the tail on the web and the spar caps' edges, or by its gussets.",
-        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut."], 150)
+        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap."], 165)
     return [page]
 
 

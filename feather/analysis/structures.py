@@ -304,7 +304,7 @@ def rib_joints(params, moments, shears) -> dict:
     out = {k: [] for k in ("lap", "kink", "nose", "sheet", "shear")}
     for r, M, V in zip(built["extra"]["ribs"], onp.abs(moments), onp.abs(shears)):
         st, ((top, _, _), (strip, _, _)) = r["station"], r["body"]["joint"]
-        t_c, sheet, stack = st.t_rc * 1e-3, st.t_skin * 1e-3, st.stack * 1e-3
+        t_c, sheet, stack = r["body"]["joint"][1][1][0] * 1e-3, st.t_skin * 1e-3, st.stack * 1e-3
         z = lambda x: (onp.interp(x, top[:, 0], top[:, 1]) - onp.interp(x, strip[:, 0], strip[:, 1])) * 1e-3 - t_c  # noqa: E731
         force = M / z(st.x_cap_aft)
         lap = (strip[-1, 0] - r["body"]["x_rib_caps"]) * 1e-3

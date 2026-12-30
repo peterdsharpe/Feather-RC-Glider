@@ -670,8 +670,10 @@ class Station:
     def over_spar(self, upper, x_tail, x_end, depth):
         """What of a rib cap (`upper`), or of a joint strip, lies from the nose to x' `x_end` on the tail: (points of its outer face,
         thickness, outward normals), as `rib_cap`. Its outer face is `depth` [mm] inside the section at `x_end`; the sheet's
-        thickness less its own where it crosses the spar cap, to the tail's front at `x_tail`; and the sheet's on the nose."""
-        crossing = max(self.t_skin - self.t_rc, 0.0)
+        thickness less its own where it crosses the spar cap, to the tail's front at `x_tail`; and the sheet's on the nose. A cap thicker than a third
+        of the sheet is sanded down to that on its way there, or the sheet could not take it in."""
+        t = min(self.t_rc, self.t_skin / 3)
+        crossing = self.t_skin - t
         knots = np.array([self.x_cap_front - JOINT_STEP, self.x_cap_front, max(self.x_cap_aft, x_tail), x_end])
         b = _between(self.inset(0.0)[0 if upper else 1], self.le_square()[1] + JOINT_NOSE, x_end)
         x = np.union1d(b[:, 0], knots)
@@ -679,7 +681,7 @@ class Station:
         nrm = np.stack([-np.gradient(z, x), np.ones(len(x))], axis=1) * (1 if upper else -1)
         nrm /= np.linalg.norm(nrm, axis=1)[:, None]
         inside = np.interp(x, knots, [self.t_skin, crossing, crossing, depth])
-        return np.stack([x, z], axis=1) - nrm * inside[:, None], np.full(len(x), self.t_rc), nrm
+        return np.stack([x, z], axis=1) - nrm * inside[:, None], np.interp(x, knots[2:], [t, self.t_rc if upper else t]), nrm
 
     def to_half(self, points):
         """Chord frame to the half's frame (x, z) at this station."""
@@ -1427,8 +1429,8 @@ def _build(params):
                 length = float(np.sum(np.linalg.norm(np.diff(path, axis=0), axis=1)))
                 parts.append(StockPart(
                     name=f"{stem}_{i:02d}" + (f"_{side}" if stem == "rib_cap" else ""), group="rib_cap", material="carbon",
-                    stock=f"carbon strip {hw.rib_cap_width * MM:.1f} x {st.t_rc:.2f} mm",
-                    section=(hw.rib_cap_width * MM, st.t_rc), density=hw.carbon_density, path=path,
+                    stock=f"carbon strip {hw.rib_cap_width * MM:.1f} x {np.max(t_cap):.2f} mm",
+                    section=(hw.rib_cap_width * MM, float(np.max(t_cap))), density=hw.carbon_density, path=path,
                     up=st.normal_to_3d(nrm), heights=t_cap,
                     label=f"rib {i:02d} joint strip, {length:.0f} mm: under the bottom spar cap, along the nose's lower edge, and {seg[-1, 0] - r['body']['x_rib_caps']:.1f} mm of the tail's, under its bottom cap"
                     if stem == "rib_joint" else f"rib {i:02d} {side} cap" + (", on over the spar cap and along the nose" if side == "top" and "joint" in r["body"] else "")
