@@ -1194,64 +1194,16 @@
     });
   };
 
-  // 4. 3D: the mesh of each part, with an exploded view
+  // 4. 3D: every part (explorer/viewer.js)
   TABS.view3d = (el, d) => {
-    const parts = d.mesh;
-    if (!parts) { el.insertAdjacentHTML('beforeend', na(d, 'mesh', 'The 3D model')); return; }
-    const t = theme();
-    const groups = [...new Set(parts.map(p => p.group))];
+    if (!get(d.mesh, 'parts')) { el.insertAdjacentHTML('beforeend', na(d, 'mesh', 'The 3D model')); return; }
     const groupNames = { wing: 'Wing', tail: 'V-tail', fuselage: 'Pod and boom', avionics: 'Brick and battery', propulsion: 'Motor and propeller', spar: 'Spar' };
-    const div = block(el, `<h2>3D model</h2>
-      <div class="controls">
-        <label>Explode <input type="range" min="0" max="1.5" step="0.05" value="0" id="explode"> <span id="explode-value">0.00</span>×</label>
-        ${groups.map(g => `<label><input type="checkbox" data-group="${esc(g)}" checked> ${esc(groupNames[g] || g)}</label>`).join('')}
-        <button id="reset-view" type="button">Reset view</button>
-      </div>`);
-    const plot = plotDiv(div);
-    const camera = { eye: { x: -0.95, y: -1.0, z: 0.65 }, up: { x: 0, y: 0, z: 1 }, center: { x: 0, y: 0, z: 0 }, projection: { type: 'orthographic' } };
-    const visible = Object.fromEntries(groups.map(g => [g, true]));
-    const ON_DARK = { '#222222': '#6b7480', '#3c424b': '#b4bcc7', '#59616d': '#8f99a6' }; // Carbon, on the dark page
-    const traces = parts.map(p => ({
-      type: 'mesh3d', name: p.name, x: p.x, y: p.y, z: p.z, i: p.i, j: p.j, k: p.k,
-      color: (t.bg !== '#fff' && ON_DARK[p.color]) || p.color, flatshading: !!p.flat, opacity: p.opacity ?? 1,
-      lighting: { ambient: 0.75, diffuse: 0.55, specular: 0.1, roughness: 0.7, fresnel: 0.05, facenormalsepsilon: 0 }, lightposition: { x: -1e3, y: -2e3, z: 4e3 },
-      hovertemplate: `${esc(p.name)}<extra></extra>`,
-    }));
-    // The axes' ranges with the parts moved by the factor s, at equal scales; a meter as long on the screen whatever s
-    const frame = s => {
-      const at = (k, i) => {
-        let lo = Infinity, hi = -Infinity;
-        for (const p of parts) for (const v of p[k]) { lo = Math.min(lo, v + s * p.explode[i]); hi = Math.max(hi, v + s * p.explode[i]); }
-        return [lo - 0.03, hi + 0.03];
-      };
-      return ['x', 'y', 'z'].map(at);
-    };
-    const widest = Math.max(...frame(0).map(r => r[1] - r[0])), perMeter = (narrow() ? 1.7 : 2.9) / widest;
-    const aspect = ranges => Object.fromEntries(ranges.map((r, i) => ['xyz'[i], perMeter * (r[1] - r[0])]));
-    const ranges = frame(0);
-    const sceneAxis = (title, range) => ({ range, title: { text: title, font: { color: t.ink2 } }, color: t.ink2, gridcolor: t.rule2, zerolinecolor: t.rule, linecolor: t.rule, backgroundcolor: 'rgba(0,0,0,0)', showbackground: false, showspikes: false });
-    Plotly.react(plot, traces, base(t, {
-      height: narrow() ? 460 : 680, margin: { l: 0, r: 0, t: 0, b: 0 },
-      scene: { aspectmode: 'manual', aspectratio: aspect(ranges), camera, xaxis: sceneAxis('x [m]', ranges[0]), yaxis: sceneAxis('y [m]', ranges[1]), zaxis: sceneAxis('z [m]', ranges[2]), dragmode: 'orbit' },
-    }), CONFIG);
-    const slider = $('#explode', div), out = $('#explode-value', div);
-    slider.oninput = () => {
-      const s = Number(slider.value);
-      out.textContent = s.toFixed(2);
-      Plotly.restyle(plot, {
-        x: parts.map(p => p.x.map(v => v + s * p.explode[0])),
-        y: parts.map(p => p.y.map(v => v + s * p.explode[1])),
-        z: parts.map(p => p.z.map(v => v + s * p.explode[2])),
-      });
-      const r = frame(s);
-      Plotly.relayout(plot, { 'scene.xaxis.range': r[0], 'scene.yaxis.range': r[1], 'scene.zaxis.range': r[2], 'scene.aspectratio': aspect(r) });
-    };
-    div.querySelectorAll('input[data-group]').forEach(box => (box.onchange = () => {
-      visible[box.dataset.group] = box.checked;
-      Plotly.restyle(plot, { visible: parts.map(p => visible[p.group]) });
-    }));
-    $('#reset-view', div).onclick = () => Plotly.relayout(plot, { 'scene.camera': camera });
-    div.insertAdjacentHTML('beforeend', `<p class="meta">Orthographic, at equal scales. Drag to turn, scroll to zoom. The exploded view moves each part along its own direction by the factor [m].</p>`);
+    const div = block(el, '<h2>3D model</h2>'), box = document.createElement('div');
+    div.appendChild(box);
+    try { new FeatherViewer(box, d.mesh, { dark: matchMedia('(prefers-color-scheme: dark)').matches, groupNames, partName }); } catch (e) {
+      console.warn(e);
+      box.innerHTML = '<div class="na">The 3D view needs WebGL 2, which this browser does not offer or has turned off.</div>';
+    }
   };
 
   // 5. Mass
@@ -1816,6 +1768,7 @@
     const el = document.getElementById(id);
     if (!el || !TABS[id]) return;
     el.querySelectorAll('.js-plotly-plot').forEach(p => Plotly.purge(p));
+    el.querySelectorAll('.viewer').forEach(p => p.viewer && p.viewer.dispose());
     el.innerHTML = '';
     const d = D();
     if (!d && id !== 'trades') { el.innerHTML = '<div class="na">No design data: run <code>make_explorer.py analyze</code>, then <code>build</code>.</div>'; return; }
