@@ -427,8 +427,8 @@
         ['Spar caps', `${esc(stock(sv.cap_stock))}, ${f(layers, 0)} layer${layers > 1 ? 's' : ''} at the root`, ['cap_compressive_strength', 'cap_buckling_on_web', 'caps_fit'], layers <= 1 ? 'one layer is the least there is' : 'its layers follow the bending moment'],
         ['Spar web', `${mm(sv.web_sheet)} balsa, grain upright`, ['web_shear_strength', 'web_shear_buckling'], 'cut from the ribs’ sheet'],
         ['D-box', `${mm(sv.dbox_sheet)} balsa sheet`, ['dbox_buckling_1g', 'dbox_shear_buckling'], 'it gives the wing its stiffness in twist, against divergence'],
-        ['Ribs', `${mm(sv.rib_sheet)} balsa, every ${mm(v.rib_spacing, 0)}`, ['rib_tail_strength', 'rib_tail_depth'], 'their spacing trades weight and hours against the film’s sag'],
-        ['Rib caps', `carbon, ${mm(v.rib_cap_thickness)} thick`, ['rib_tail_strength'], 'stock size'],
+        ['Ribs', `${mm(sv.rib_sheet)} balsa, every ${mm(v.rib_spacing, 0)}`, ['rib_tail_strength', 'rib_tail_shear', 'rib_tail_depth'], 'their spacing trades weight and hours against the film’s sag'],
+        ['Rib caps', `carbon, ${mm(v.rib_cap_thickness)} thick`, ['rib_tail_strength', 'rib_cap_wrinkling', 'rib_tail_sideways'], 'stock size'],
         ['Trailing-edge strip', `${esc(stock(sv.te_strip))}`, ['te_strip_strength', 'te_strip_buckling'], 'stock size'],
         ['Film', `Mylar, ${f(1e6 * sv.mylar, 1)} µm`, ['covering_taut_1g'], 'stock size'],
       ].map(([name, what, checks, otherwise]) => {

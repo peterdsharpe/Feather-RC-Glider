@@ -458,6 +458,9 @@ balsa_bending_strength = 21.6e6 * _balsa_scale  # Modulus of rupture, along the 
 balsa_compressive_strength = 15.5e6 * _balsa_scale  # Along the grain: 9.3 MPa, 4% over [WH]'s 14.9 scaled
 balsa_shear_strength = 2.1e6 * _balsa_scale  # Along the grain (as a vertical-grain web carries it): 1.3 MPa
 balsa_transverse_ratio = 0.015  # E_T / E_L, as in structure.sheet_buckling_stress
+# Across the grain, in tension: JUDGED, 1 MPa at 160 kg/m^3 scaled the same way (no source found; pull a butt-glued coupon).
+# It is what an end-grain joint on the side of a vertical-grain web holds: a tenth or less of the strength along the grain
+balsa_cross_grain_strength = 1.0e6 * _balsa_scale  # 0.6 MPa
 # Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
 balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 balsa_sheet_width = 4 * u.inch
