@@ -361,7 +361,8 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert re.search(rf"sheet\s+{number}\b", notes), title
     assert 'the sheet "' not in " ".join(notes.split())
     # The static margin is said to be the design speed's, where it is given
-    assert all("design speed" in s for s in flat if "tatic margin" in s and "%" in s)
+    given = [s for s in flat if f"{perf['static_margin']:.1%} MAC" in s]
+    assert len(given) == 3 and all("design speed" in s for s in given)
     if any(p.name.startswith("gusset_") for p in parts):
         assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
     glue = dr._model_masses(params)["glue"] * 1e3
