@@ -84,7 +84,7 @@ belly_ply = dict(glass=0.025, resin=0.025)  # On the hatch, which lands: one ply
 shell_lip = 1.5  # Of the bottom half's lip above the parting, inside the top half, and of its foot below (judged)
 shell_lip_gap = 0.1  # Between the lip and the top half (judged)
 ### The shell's tail cone and screws [mm]
-tongue, tongue_gap = 2.0, 0.15  # Of the halves' rear ends in the cone: length, and room all round (judged: a half tilts 4 deg to pass the spinner)
+tongue, tongue_gap = 2.0, 0.15  # Of the halves' rear ends in the cone: length, and room all round (judged: before they are drawn out the top half tilts 4.5 deg, past the spinner, the bottom one 3 deg)
 exit_width = 2.2  # Of the rods' holes in the cone: also the cooling air's way out, 0.5 cm^2 in all (judged; `hardware.pod_excrescence_drag_area` has 0.3 of stream)
 shell_screw = dict(d=2.0, head=(3.8, 1.2), length=6.0, density=1140.0)  # Nylon M2 x 6, countersunk (DIN 963): one each for the shell's top, its bottom and the hatch
 shell_pad = 1.0  # Thickness of the shell round each (judged)

@@ -355,7 +355,7 @@ def test_the_cell_is_held_without_the_hatch(design):
         assert hatch.ymin < band.ymin and band.ymax < hatch.ymax and shapes[name].distance(shapes["pod_hatch"]) > 0.1
     assert stop.xmax == pytest.approx(cell.xmin) and stop.xmin == pytest.approx(pod.battery_slot(params)[0])
     assert shapes["avionics_mount"].distance(shapes["battery_stop"]) < 0.01 and shapes["avionics_mount"].distance(shapes["motor_mount"]) < 0.01
-    assert mount.xmin == pytest.approx(shapes["motor_mount"].BoundingBox().xmax)
+    assert mount.xmin == pytest.approx(shapes["motor_mount"].BoundingBox().xmax, abs=0.15)  # (OpenCASCADE's boxes are that loose; the distance above is exact)
     # The belly's glass is all that is below the hatch
     assert shapes["belly_glass"].distance(shapes["pod_hatch"]) < 1e-3 and shapes["belly_glass"].BoundingBox().zmin < hatch.zmin + 1e-6
 
@@ -379,7 +379,7 @@ def test_the_propeller_folds_and_its_hub_prints(design):
     (hub,) = [p for p in parts if p.name == "propeller_hub"]
     box, bell, yoke = (shapes[k].BoundingBox() for k in ("propeller_hub", "motor", "spinner_yoke"))
     assert hub.printed and len(shapes["propeller_hub"].Solids()) == 1 and shapes["propeller_hub"].isValid()
-    assert box.xmax == pytest.approx(bell.xmax - pod.motor_can_length) and bell.xmin < box.xmin
+    assert box.xmax == pytest.approx(bell.xmax - pod.motor_can_length, abs=0.05) and bell.xmin < box.xmin
     assert shapes["propeller_hub"].distance(shapes["spinner_yoke"]) < 1e-6  # Against the spinner's web
     assert yoke.xmin < bell.xmin and params["x_nose"] * 1e3 - 1.0 < yoke.xmax < params["x_nose"] * 1e3  # The spinner encloses the motor
     assert pod.pla_density * shapes["propeller_hub"].Volume() * 1e-9 < hub.mass()  # The rest: its screws
@@ -473,12 +473,12 @@ def shared(a, b) -> float:
 
 
 def _untucked(params, part, shape, d_):
-    """A half of the shell, or the hatch, `d_` [mm] on its way off: its free end swings out to 4 deg or so, then it is drawn out of its other end, then away."""
+    """A half of the shell, or the hatch, `d_` [mm] on its way off: its free end swings out (the top by 4.5 deg, past the spinner), then it is drawn out of its other end, then away."""
     up = {"pod_shell_top": 1, "pod_shell_bottom": -1, "pod_hatch": -1}[part]
     box = shape.BoundingBox()
     hatch = part == "pod_hatch"
     pivot = cq.Vector(box.xmin if hatch else box.xmax, 0, 0.5 * (box.zmin + box.zmax))
-    angle = min(d_, 8.0) / 8.0 * (6.0 if hatch else 4.5)
+    angle = min(d_, 8.0) / 8.0 * {"pod_shell_top": 4.5, "pod_shell_bottom": 3.0, "pod_hatch": 6.0}[part]
     out = shape.rotate(pivot, pivot + cq.Vector(0, 1, 0), angle * up * (-1 if hatch else 1))
     return out.translate(cq.Vector((1 if hatch else -1) * min(max(d_ - 8.0, 0.0) / 2, 3.0), 0, up * max(d_ - 16.0, 0.0)))
 
@@ -504,6 +504,8 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
             for other in there:
                 if _near(moved, shapes[other]):
                     assert shared(moved, shapes[other]) < 0.05, (part, d_, other)  # mm^3
+            if part == "pod_shell_top":  # In the field it comes off with the propeller on
+                assert not _near(moved, shapes["spinner_yoke"]) or shared(moved, shapes["spinner_yoke"]) < 0.05, d_
         there.append(part)
     # The same order in words
     steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)
