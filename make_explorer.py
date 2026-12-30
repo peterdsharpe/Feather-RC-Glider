@@ -381,8 +381,9 @@ def _stall(dsn, perf) -> dict:
                                    perf["turn_gamma"]), onp.ravel(perf["turn_twist"])),
     )
     out = dict(tn713_margin=handling.TN713_MARGIN, tn713_eta=handling.TN713_ETA, bank_angle=settings.turn_bank_angle)
+    straight = None  # The first case's result, which the turn's needs
     for name, (op_point, twist) in cases.items():
-        r = handling.stall_margins(op_point, twist=built_in + twist, **wing_args)
+        r = straight = handling.stall_margins(op_point, twist=built_in + twist, straight=straight, **wing_args)
         out[name] = dict(speed=op_point.velocity, alpha=op_point.alpha_deg, **{k: r[k] for k in (
             "alpha_stall", "CL_stall", "L_stall", "eta_stall", "right_stall", "required_07", "margin_07", "criterion",
             "margin_outboard", "criterion_outboard", "criterion_damping", "eta", "strips")})

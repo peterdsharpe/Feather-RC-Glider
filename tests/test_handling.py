@@ -46,6 +46,14 @@ def args(w, case):
     return (op, w["eta"], w["half_span"], w["chord"], twist, w["dihedral"])
 
 
+def reshaped(w, shape, washout=0.0, op=None, **kwargs):
+    """`stall_margins` in design_2026's glide (or `op`), with its chords' shape `shape` at its area and `washout` [deg]
+    of linear washout added."""
+    chord = shape * onp.trapezoid(w["chord"], w["eta"]) / onp.trapezoid(shape, w["eta"])
+    return h.stall_margins(op or w["straight"][0], w["eta"], w["half_span"], chord, w["straight"][1] - washout * w["eta"],
+                           w["dihedral"], w["airfoil"], x=w["x"] - w["chord"] / 4 + chord / 4, xyz_ref=w["cg"], **kwargs)
+
+
 def test_rectangular_wing_lift_slope():
     """Prandtl's lifting line of a flat rectangular wing of aspect ratio 6 has a lift slope of about
     2 pi / (1 + 2 (1 + tau) / AR), tau = 0.17 [Glauert]: 4.52 per radian."""
@@ -160,10 +168,10 @@ def test_casadi(wing):
     num = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], **common)
     for key in ("alpha_stall", "eta_stall", "CL_stall", "required_07"):
         assert float(opti.debug.value(sym[key], opti.initial())) == pytest.approx(float(num[key]), rel=1e-6)
-    for key in ("margin_07", "criterion", "margin_outboard", "criterion_damping"):
+    for key in ("margin_07", "criterion", "margin_outboard"):
         assert float(opti.debug.value(sym[key]["right"], opti.initial())) == pytest.approx(float(num[key]["right"]), abs=1e-6)
-    for key in ("criterion", "criterion_damping"):
-        expression = sym[key]["right"]
+    assert float(opti.debug.value(sym["criterion_damping"], opti.initial())) == pytest.approx(float(num["criterion_damping"]), abs=1e-6)
+    for expression in (sym["criterion"]["right"], sym["criterion_damping"]):
         gradient = opti.debug.value(cas.gradient(expression, cas.vertcat(*cas.symvar(expression))), opti.initial())
         assert onp.all(onp.isfinite(gradient))
 
@@ -185,23 +193,65 @@ def test_linear_method_agrees_and_stays_finite(wing):
                             x=wing["x"] - wing["chord"] / 4 + chord / 4, xyz_ref=wing["cg"])
         assert -30 < float(r["alpha_stall"]) < 40 and 0 <= float(r["eta_stall"]) <= 1
         assert all(-3 < float(v) < 3 for v in r["criterion_outboard"].values())
-        assert all(-3 < float(v) < 3 for v in r["criterion_damping"].values())
+        assert -1 < float(r["criterion_damping"]) < 1
 
 
 def test_damping_criterion(wing):
     """The optimizer's criterion, the damping in roll that TN 713's roll disturbance loses to the stall against a
     center-stalling wing (`criterion_damping`): design_2026 fails it, as it fails TN 713; its wing made rectangular
-    at the same area fails it untwisted, its stall starting at eta 0.2, and passes it with 2 deg of linear washout.
+    at the same area fails it untwisted, and passes it with 1 deg of linear washout; tapered 0.5, it needs about 5 deg.
     """
-    op, twist = wing["straight"]
-    r = h.stall_margins(*args(wing, "straight"), wing["airfoil"], x=wing["x"], xyz_ref=wing["cg"])
-    assert r["criterion_damping"]["right"] < -0.2
-    rectangle = onp.full_like(wing["chord"], onp.trapezoid(wing["chord"], wing["eta"]))
-    x = wing["x"] - wing["chord"] / 4 + rectangle / 4
-    for washout, sign in ((0.0, -1), (2.0, 1)):
-        r = h.stall_margins(op, wing["eta"], wing["half_span"], rectangle, twist - washout * wing["eta"], wing["dihedral"],
-                            wing["airfoil"], x=x, xyz_ref=wing["cg"])
-        assert sign * float(r["criterion_damping"]["right"]) > 0.02
+    assert float(reshaped(wing, wing["chord"])["criterion_damping"]) < -0.2
+    rectangle, tapered = onp.ones_like(wing["eta"]), 1 - 0.5 * wing["eta"]
+    assert -0.02 < float(reshaped(wing, rectangle)["criterion_damping"]) < 0
+    assert float(reshaped(wing, rectangle, washout=1.0)["criterion_damping"]) > 0.02
+    assert float(reshaped(wing, tapered, washout=3.0)["criterion_damping"]) < -0.02
+    assert float(reshaped(wing, tapered, washout=6.0)["criterion_damping"]) > 0.02
+
+
+def test_a_pinched_chord_does_not_pass(wing):
+    """A narrow strip that stalls early does not decide the damping criterion: pinching the chord at 80% of the
+    half-span by 30% moves the stall onset out to there on wings that stall outboard already, and raises the criterion
+    neither on them nor on a wing that passes. Judged at the stall onset, until round 14, it rose from -0.40 to -0.09 on
+    the first of these, and from -0.42 to -0.26 on the second."""
+    pinch = 1 - 0.3 * onp.fmax(0, 1 - abs(wing["eta"] - 0.8) / 0.2)
+    for tip, washout, passes in ((0.5, 0.0, False), (0.35, 2.0, False), (0.5, 6.0, True)):
+        chord = 1 - (1 - tip) * wing["eta"]
+        plain, pinched = reshaped(wing, chord, washout), reshaped(wing, chord * pinch, washout)
+        assert passes or float(pinched["eta_stall"]) > float(plain["eta_stall"]) + 0.15
+        assert (float(plain["criterion_damping"]) > 0) == passes
+        assert float(pinched["criterion_damping"]) < float(plain["criterion_damping"]) + 0.005
+
+
+def test_damping_criterion_in_the_turn(wing):
+    """In the design turn the inner half stalls first on any planform: against the marginal wing in the same turn, a
+    washed-out rectangle passes, and a wing without a turn (the straight result against itself) gets its straight value."""
+    op, twist = wing["turn"]
+    rectangle, washout = onp.ones_like(wing["eta"]), 2.0
+    straight = reshaped(wing, rectangle, washout)
+    turn = reshaped(wing, rectangle, washout, op=op, straight=straight)
+    assert float(turn["right_stall"]) > 0.95 and float(turn["criterion_damping"]) > 0.02
+    assert float(turn["criterion_damping"]) > float(reshaped(wing, rectangle, washout, op=op)["criterion_damping"])
+    same = reshaped(wing, rectangle, washout, straight=straight)
+    assert float(same["criterion_damping"]) == pytest.approx(float(straight["criterion_damping"]), abs=1e-9)
+
+
+def test_damping_criterion_with_a_vanishing_tip(wing):
+    """The damping criterion and its gradient by the chords stay finite as the tip chord goes to zero, and the criterion
+    moves smoothly with it."""
+    import casadi as cas
+
+    x_le = wing["x"] - wing["chord"] / 4
+    values = []
+    for tip in (1e-2, 1e-3, 1e-4, 1e-5):
+        opti = asb.Opti()
+        chord = opti.variable(init_guess=wing["chord"][0] * (1 - wing["eta"]) + tip)
+        r = h.stall_margins(wing["straight"][0], wing["eta"], wing["half_span"], chord, wing["straight"][1],
+                            wing["dihedral"], wing["airfoil"], x=x_le + chord / 4, xyz_ref=wing["cg"])["criterion_damping"]
+        values.append(float(opti.debug.value(r, opti.initial())))
+        gradient = opti.debug.value(cas.gradient(r, cas.vertcat(*cas.symvar(r))), opti.initial())
+        assert onp.all(onp.isfinite(gradient)) and onp.abs(gradient).max() < 100  # [1/m]
+    assert -1 < min(values) and max(values) < 1 and abs(values[-1] - values[-2]) < 0.01
 
 
 def test_induced_drag():

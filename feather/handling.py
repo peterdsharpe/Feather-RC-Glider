@@ -26,10 +26,11 @@ Physics and sources:
 - The optimizer's criterion (`criterion_damping`) is that margin as the roll disturbance it stands for: a
   roll rate changes each section's angle of attack in proportion to its distance from the center, by 0.1 of
   c_l per 0.7 b/2 here. The sections whose margin is short of that stall; the lift they fail to add, times
-  its arm, is the damping in roll the stall costs. It may cost no more than on a wing like TN 713's, which
-  stalled at the center (made to by sharp leading edges there) with 0.1 at 0.7 b/2, "when stalling started
-  at the center" being the case its damping was calculated for [TN713, p. 4]: a margin growing from the
-  center as eta squared (c_l is flat at the plane of symmetry) to 0.1 at 0.7 b/2.
+  its arm, is the damping in roll the stall costs, taken once a fixed share of the wing's lift slope is gone.
+  It may cost no more than on a wing like TN 713's, which stalled at the center (made to by sharp leading
+  edges there) with 0.1 at 0.7 b/2, "when stalling started at the center" being the case its damping was
+  calculated for [TN713, p. 4]: a margin growing from the center as eta squared (c_l is flat at the plane of
+  symmetry) to 0.1 at 0.7 b/2.
 
 NeuralFoil is optimistic about the maximum lift below Re 100k (E387 at Re 60k: 0.92 against 0.66
 measured; its docs: "Below 100,000, rely on neither NeuralFoil nor XFoil without a measurement"
@@ -71,6 +72,12 @@ SOFTNESS_CL = 0.01  # Of the smooth maxima of c_l [-]: about the change of c_l o
 ITERATIONS = 8  # Passes of the lifting line that bring each section's lift law to its own angle of attack
 RELAXATION = 0.3  # Of each pass's new angles of attack: with more, sections at the laminar bubble's jump in c_l flip
 SIDES = ("right", "left")
+# `criterion_damping` judges every wing once this share of its lift slope is gone. Judged: enough that no narrow strip's
+# stall brings the state on by itself (a pinched chord did, round 14), and still short of the wing's maximum lift. Thirty
+# wings, fourteen of them with one chord pinched, rank as the nonlinear lifting line ranks the damping they keep over the last tenth of
+# their lift (Spearman 0.87, against 0.43 at the stall onset), and about as well with any share from 0.1 to 0.3.
+STALLED_SHARE = 0.2
+STALL_WIDTH = 0.25  # [deg] Of the sigmoid by which a strip's lift slope goes: a section's peak rounds off over about 1 deg
 SOFTNESS_ALPHA = 0.1  # Of the smooth minimum over the span of the angle-of-attack margin to stall [deg]
 # The linear method (Anderson, NACA R-572, on which TN 713 rests; `stall_margins`' default): each section's lift
 # law is NeuralFoil's c_l secant between these angles of attack [deg], where it is attached; a slope floor far
@@ -84,6 +91,29 @@ CL_PER_ALPHA_FLOOR = 0.01  # [1/deg]
 
 def _sigmoid(x):
     return 0.5 * (1 + np.tanh(x / 2))
+
+
+def _alpha_at_stalled_share(to_stall, lift_slope):
+    """
+    The angle of attack [deg] at which `STALLED_SHARE` of the lift slope of a wing's strips is gone: a weighted quantile
+    of `to_stall`, the angles at which the strips stall [deg], each with its own `lift_slope`, going over
+    `STALL_WIDTH`. By bisection and then two Newton steps, which make its first and second derivatives exact.
+    """
+    share = lift_slope / np.sum(lift_slope)
+
+    def gone(alpha):
+        return share * _sigmoid((alpha - to_stall) / STALL_WIDTH)
+
+    low, high = np.min(to_stall) - 20 * STALL_WIDTH, np.max(to_stall) + 20 * STALL_WIDTH
+    for _ in range(30):
+        middle = (low + high) / 2
+        before = np.sum(gone(middle)) < STALLED_SHARE
+        low, high = np.where(before, middle, low), np.where(before, high, middle)
+    alpha = (low + high) / 2
+    for _ in range(2):
+        g = gone(alpha)
+        alpha = alpha - (np.sum(g) - STALLED_SHARE) * STALL_WIDTH / np.sum(g * (1 - g / share))
+    return alpha
 
 
 def _length(x) -> int:
@@ -574,6 +604,7 @@ def stall_margins(
     model_size: str = "medium",
     iterations: int = ITERATIONS,
     method: str = "linear",
+    straight: dict = None,
 ) -> dict:
     """
     NACA TN 713's stall criterion for the wing (see `lifting_line` for the wing's arguments), in the
@@ -583,7 +614,8 @@ def stall_margins(
     at least 0.1, times eta_stall / 0.7 if the stall starts outboard of 0.7 b/2. The lift laws are as
     in `section_cl`, at the stall onset.
 
-    In a turn to the right (positive bank, `steady_turn`), the right half is the inner wing.
+    In a turn to the right (positive bank, `steady_turn`), the right half is the inner wing. `straight` is then this
+    function's result for the same wing in straight flight, for `criterion_damping`.
 
     Returns a dict:
         alpha_stall    the freestream angle of attack at the stall onset [deg]
@@ -597,10 +629,12 @@ def stall_margins(
         margin_outboard     per half: the least c_l,max - c_l from 0.7 b/2 to the tip at the stall onset
                             (a smooth minimum) [-]
         criterion_outboard  per half: margin_outboard - required_07 [-]
-        criterion_damping   per half: the damping in roll that TN 713's roll disturbance (0.1 of c_l per 0.7
-                            b/2 from the center) loses to the stall on a center-stalling wing with 0.1 at 0.7
-                            b/2, less what it loses here, over what it adds unstalled: >= 0 if the wing loses
-                            no more [-]
+        damping_kept        of the damping in roll of both halves in TN 713's roll disturbance (0.1 of c_l per 0.7
+                            b/2 from the center), the share left once `STALLED_SHARE` of the wing's lift slope is
+                            gone [-]
+        criterion_damping   damping_kept, less that of a center-stalling wing with 0.1 at 0.7 b/2 at the same state;
+                            in a turn (with `straight`), of that wing in the same turn: >= 0 if the wing loses no
+                            more [-]
     TN 713's wings all stalled first at the center (sharp leading edges made them), so its margin at 0.7 b/2
     stood for the whole outer wing. On a wing without such devices the letter of it lets the tip stall
     first: with the stall at eta 0.9 it asks only 0.13 at 0.7 b/2, and wash-in at the tip, which makes the
@@ -612,11 +646,29 @@ def stall_margins(
     proportion to its distance from the center, so the margin that keeps a section flying in a roll
     disturbance grows in that proportion. Asked of every section, that margin cannot be had near the
     root, where c_l is flat; but there the arm is short. `criterion_damping` weighs each section's shortfall
-    by the lift it fails to add and its arm, and allows what the center-stalling wing loses. On design_2026's
-    wing made rectangular at its area it fails untwisted (-0.045) and passes with 1 deg of linear washout
-    (+0.043); tapered 0.5, it needs about 5 deg (the letter of TN 713 at 0.7 b/2, about 3.5).
+    by the lift it fails to add and its arm, and allows what the center-stalling wing loses.
+
+    The state it weighs them at is one of the whole wing, not the stall onset. At the onset (until round 14) a
+    pinched chord passed: its narrow strip stalled alone, early, while all others still had margin (wing A_large, the
+    chord at 80% of the half-span pinched by 19 mm: +0.005, and -0.507 with the pinch filled), yet AeroSandbox's
+    `NonlinearLiftingLine` gives the two wings the same damping near the stall (14 and 15% of the attached one, from
+    0.9 of C_L,max to C_L,max). Now they get -0.378 and -0.381. Wings that pass clearly keep 70-90% there. A strip past
+    its stall loses all that the disturbance would add, and no more. On design_2026's wing made rectangular at its area
+    it fails untwisted (-0.002) and passes with 1 deg of linear washout (+0.032); tapered 0.5, it needs about 5 deg (the
+    letter of TN 713 at 0.7 b/2, about 3.5).
+
+    In a turn the slow inner half stalls first on every planform: no reference that stalls at the center on both
+    halves at once can be met there within reason (a rectangle needs 6-8 deg of washout, a taper of 0.7 more than 10),
+    and at the stall onset only pinched wings met it. But the outer half goes on damping: in a 25 deg turn the nonlinear
+    lifting line keeps 55-80% of the whole wing's damping at 0.90-0.97 of C_L,max, on tapers of 0.35 to 1, washed out
+    or not. So the turn may cost what it costs a gentle wing: the marginal wing flies the same turn, each of its strips'
+    stall angles shifted as the turn shifts this wing's.
+
+    The other outputs are read at the first strip's stall, by TN 713's letter: a pinch raises `margin_07` and
+    `criterion` as it raised the damping's, so no requirement rests on them. The lift there (`L_stall`) does carry
+    one: a pinch only lowers it, so it is conservative.
     It also returns `eta` (the strip centers) and, per half, in "strips": `cl_stall` (c_l at the stall onset),
-    `cl_max` and `Re` at the strip centers.
+    `cl_max`, `Re` and `to_stall` (the angle of attack from the onset to the strip's own stall [deg]) at the strip centers.
     """
     sol = _solve(op_point, eta, half_span, chord, twist, dihedral, airfoil, x, xyz_ref, strips_per_panel,
                  model_size, at_stall=True, iterations=iterations, method=method)
@@ -624,11 +676,12 @@ def stall_margins(
     eta_stall = np.sum(weights * onp.concatenate([ll["eta"], ll["eta"]]))
     required = TN713_MARGIN * np.softmax(1.0, eta_stall / TN713_ETA, softness=0.02)
     at_07 = _interpolation_matrix(ll["eta"], onp.array([TN713_ETA]))[0]
-    disturbance = TN713_MARGIN * ll["eta"] / TN713_ETA  # The c_l a roll disturbance of TN 713's size adds
-    marginal = TN713_MARGIN * (ll["eta"] / TN713_ETA) ** 2  # The margin of a center-stalling wing like TN 713's
     out = dict(alpha_stall=op_point.alpha_deg + sol["delta"], eta_stall=eta_stall, right_stall=np.sum(weights[:n]),
                required_07=required, eta=ll["eta"], margin_07={}, criterion={}, margin_outboard={},
-               criterion_outboard={}, criterion_damping={}, strips={})
+               criterion_outboard={}, strips={})
+    # Each strip's lift slope [1/deg], and the angle of attack from the stall onset to its own stall [deg]
+    slope = np.softmax(np.concatenate([ll[s]["cl_per_alpha"] for s in SIDES]), CL_PER_ALPHA_FLOOR, softness=0.002)
+    to_stall = (sol["cl_max"] - sol["cl"]) / slope
     lift = 0.0
     for k, s in enumerate(SIDES):
         part = slice(k * n, (k + 1) * n)
@@ -639,12 +692,23 @@ def stall_margins(
         least = np.exp(-(outboard - np.min(outboard)) / SOFTNESS_CL)
         out["margin_outboard"][s] = np.sum(least * outboard) / np.sum(least)
         out["criterion_outboard"][s] = out["margin_outboard"][s] - required
-        arm = ll["chord"] * ll["width"] * ll[s]["speed"] ** 2 * ll["eta"]  # Lift per unit of c_l, times its arm
-        lost = np.sum(arm * np.softmax(disturbance - (cl_max - cl_stall), 0, softness=SOFTNESS_CL))
-        lost_marginal = np.sum(arm * np.softmax(disturbance - marginal, 0, softness=SOFTNESS_CL))
-        out["criterion_damping"][s] = (lost_marginal - lost) / np.sum(arm * disturbance)
-        out["strips"][s] = dict(cl_stall=cl_stall, cl_max=cl_max, Re=sol["Re"][part])
+        out["strips"][s] = dict(cl_stall=cl_stall, cl_max=cl_max, Re=sol["Re"][part], to_stall=to_stall[part])
         lift = lift + np.sum(cl_stall * ll["chord"] * ll["width"] * ll[s]["speed"] ** 2) * np.cosd(dihedral)
+    # The damping in roll of both halves in TN 713's roll disturbance, of what it is unstalled, on this wing and on the
+    # marginal one, each once `STALLED_SHARE` of its lift slope is gone
+    eta_both = onp.concatenate([ll["eta"], ll["eta"]])
+    force = np.concatenate([ll["chord"] * ll["width"] * ll[s]["speed"] ** 2 for s in SIDES])  # Lift per unit of c_l
+    disturbance = TN713_MARGIN * eta_both / TN713_ETA  # The c_l it adds, or takes on the other half
+    marginal = TN713_MARGIN * (eta_both / TN713_ETA) ** 2 / slope
+    if straight is not None:
+        marginal = marginal + to_stall - np.concatenate([straight["strips"][s]["to_stall"] for s in SIDES])
+    kept = []
+    for angles in (to_stall, marginal):
+        margin = slope * (angles - _alpha_at_stalled_share(angles, force * slope))
+        # Each strip adds c_l up to its margin: none past its stall, and no more than the disturbance
+        added = SOFTNESS_CL * (np.softplus(margin / SOFTNESS_CL) - np.softplus((margin - disturbance) / SOFTNESS_CL))
+        kept.append(np.sum(force * eta_both * added) / np.sum(force * eta_both * disturbance))
+    out["damping_kept"], out["criterion_damping"] = kept[0], kept[0] - kept[1]
     out["CL_stall"] = lift / (op_point.velocity**2 * 2 * np.sum(ll["width"] * ll["chord"]))
     out["L_stall"] = 0.5 * op_point.atmosphere.density() * lift
     return out
