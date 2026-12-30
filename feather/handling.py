@@ -75,7 +75,7 @@ SIDES = ("right", "left")
 # `criterion_damping` judges every wing once this share of its lift slope is gone. Judged: enough that no narrow strip's
 # stall brings the state on by itself (a pinched chord did, round 14), and still short of the wing's maximum lift. At 0.2
 # the criterion told a gentle stall from a harsh one only while it failed: past zero it soon levels off (+0.09 to +0.10 for
-# wings that keep 36% to 81% of their damping in roll near C_L,max by the nonlinear lifting line), and the optimizer met any
+# wings with 0 to 3 deg of washout added, whose stalls the nonlinear lifting line tells apart), and the optimizer met any
 # margin on it without a gentler stall. At 0.4 those wings score +0.03 to +0.21. Over 17 such wings the ranks agree with
 # the nonlinear lifting line's best there (Spearman 0.94, against 0.77 at 0.2); over 12 plain tapered ones, equally (0.83, 0.85).
 STALLED_SHARE = 0.4

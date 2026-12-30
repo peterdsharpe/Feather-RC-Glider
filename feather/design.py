@@ -459,8 +459,8 @@ class Settings:
     # Stall progression and the margins to the stall (feather.handling), in straight flight and in the turn
     stall_requirements: bool = True
     # Of `handling.stall_margins`' criterion_damping in straight flight. At zero the wing is TN 713's marginal one, which is not
-    # gentle: by the nonlinear lifting line, wings above 0.15 keep 65% or more of their damping in roll over the last tenth of
-    # their lift, and those at 0 to 0.1 most often 25-50% (round 17)
+    # gentle: by the nonlinear lifting line, averaged over the last tenth of the wing's lift, wings near zero keep 42-60% of their
+    # damping in roll, and those at 0.15 or more 63-72% (round 17)
     stall_progression_min: float = 0.15
     # The wing's induced drag from a lifting line of its load (`induced_drag_correction`), in place of AeroBuildup's
     lifting_line_induced_drag: bool = True
