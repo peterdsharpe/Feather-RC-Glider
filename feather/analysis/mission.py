@@ -2,7 +2,8 @@
 Powered climb, and the mission per battery charge: climb on the motor, then glide down at minimum sink.
 
 The powertrain is the Buzzard 4gram 1S PRO-BRICK combo (see `feather.hardware`): an EX1103 6000 kV
-motor on a 5 A ESC, a GWS EP-5030 (5 x 3 in) propeller, and a 1S 150 mAh LiPo.
+motor on a 5 A ESC, a 1S LiPo of the design's capacity, and the design's propeller: the GWS EP-5030 (5 x 3 in)
+or the 5.5 x 3.3 in folding one (`feather.propulsion.propellers`).
 
 Assumptions:
 - Mark Drela's first-order motor model [Drela], with the resistance of the ESC and the wires lumped
@@ -10,8 +11,8 @@ Assumptions:
   the battery's terminal voltage, and draws d times the motor current from the battery.
 - The battery is an open-circuit voltage behind its internal resistance. The open-circuit voltage is
   the nominal 3.7 V, the average over a discharge, unless given.
-- The propeller follows the UIUC CT and CP versus J data [UIUC], interpolated linearly. Those were
-  taken at 9047 rpm; at lower rpm, CT is scaled down by (rpm / 9047)^0.1 for the lower Reynolds
+- The propeller follows the UIUC CT and CP versus J data [UIUC], interpolated linearly. The GWS's were
+  taken at 9047 rpm (the folding one's: `feather.propulsion`); at lower rpm, CT is scaled down by (rpm / 9047)^0.1 for the lower Reynolds
   number (an estimate: low-Re propeller data drop a few percent in CT for a 20% drop in rpm).
 - The thrust acts along the flight path. No propwash reaches the wing (the propeller is ahead of a
   stick pod). In the glide, the stopped propeller's drag is in `feather.design`'s sink rate.
@@ -39,10 +40,11 @@ import numpy as onp
 
 from feather import design as d
 from feather import hardware as hw
+from feather import propulsion
 from feather import transition
 
 rho = 1.225  # Sea-level standard air [kg/m^3]
-propeller_data_rpm = 9047  # Of the UIUC data [UIUC]
+propeller_data_rpm = propulsion.propellers[False][2]  # Of the UIUC data of the GWS EP-5030 [UIUC]
 propeller_reynolds_exponent = 0.1  # CT ~ rpm^0.1 below the data's rpm: an estimate (see above)
 avionics_current = hw.avionics_current
 launch_heights = (30.0, 60.0, 100.0)  # [m]
@@ -54,15 +56,16 @@ OUT = ROOT / "build" / "mission"
 ##### Powertrain
 
 
-def propeller_coefficients(J, rpm):
+def propeller_coefficients(J, rpm, folding=False):
     """
-    CT and CP of the GWS EP-5030 at advance ratio J = V / (n D) and speed `rpm` [UIUC].
+    CT and CP of the GWS EP-5030, or of the `folding` propeller, at advance ratio J = V / (n D) and speed `rpm`
+    (`feather.propulsion.propellers`).
 
-    Linear interpolation of the data; beyond the last point (J = 0.563), linear extrapolation, so
-    that the thrust reaches zero near J = 0.59 and turns negative (windmilling) past it.
-    Below 9047 rpm, CT is scaled by (rpm / 9047)^0.1; CP is not.
+    Linear interpolation of the data; beyond the last point (the GWS's: J = 0.563), linear extrapolation, so
+    that the thrust reaches zero (near J = 0.59) and turns negative (windmilling) past it.
+    Below the data's rpm, CT is scaled by (rpm / data's)^0.1; CP is not.
     """
-    data = hw.propeller_data
+    _, data, data_rpm = propulsion.propellers[bool(folding)]
     J = onp.asarray(J, dtype=float)
 
     def interp(y):
@@ -73,7 +76,7 @@ def propeller_coefficients(J, rpm):
             y[-1] + slope * (J - data["J"][-1]),
         )
 
-    reynolds_factor = onp.minimum(onp.asarray(rpm) / propeller_data_rpm, 1) ** propeller_reynolds_exponent
+    reynolds_factor = onp.minimum(onp.asarray(rpm) / data_rpm, 1) ** propeller_reynolds_exponent
     return interp(data["CT"]) * reynolds_factor, interp(data["CP"])
 
 
@@ -83,12 +86,13 @@ def powertrain(
     battery_voltage=hw.battery_voltage_nominal,
     motor_resistance=hw.motor_resistance,
     battery_resistance=hw.battery_resistance,
+    folding=False,
 ):
     """
     The steady operating point of battery, ESC, motor and propeller, at a throttle (ESC duty cycle,
     0 to 1) and an airspeed [m/s]. Both may be arrays, which broadcast.
 
-    `battery_voltage` is the open-circuit voltage of the cell [V]. The rpm at which the motor torque
+    `battery_voltage` is the open-circuit voltage of the cell [V]; `folding`: with the folding propeller. The rpm at which the motor torque
     [Drela] equals the propeller torque [UIUC] is found by bisection.
 
     Returns a dict of arrays, SI units: "rpm", "J", "thrust" [N], "motor_current", "motor_voltage",
@@ -102,13 +106,13 @@ def powertrain(
         onp.asarray(throttle, dtype=float), onp.asarray(airspeed, dtype=float)
     )
     kv = hw.motor_kv * np.pi / 30  # [rad/s/V]
-    D = hw.propeller_diameter
+    D = propulsion.propellers[bool(folding)][0]
     resistance = motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
 
     def state(n):  # n: revolutions per second
         rpm = 60 * n
         J = airspeed / onp.maximum(n * D, 1e-9)
-        CT, CP = propeller_coefficients(J, rpm)
+        CT, CP = propeller_coefficients(J, rpm, folding)
         motor_current = (throttle * battery_voltage - 2 * np.pi * n / kv) / resistance
         motor_torque = (motor_current - hw.motor_no_load_current) / kv
         propeller_torque = CP / (2 * np.pi) * rho * n**2 * D**5
@@ -225,15 +229,18 @@ def climb(
     Steady, straight climbs of the design at each throttle and airspeed [m/s].
 
     The airplane is trimmed by its ruddervators (asb.Trim with AeroBuildup), all points at once, at the flight path angle
-    where the thrust of the powertrain at that airspeed balances the weight along the path and the drag: AeroBuildup's
-    plus that of the motor and brick in the flow (hardware.pod_excrescence_drag_area; the propeller spins).
+    where the thrust of the powertrain (with the design's own propeller) at that airspeed balances the weight along the
+    path and the drag: AeroBuildup's plus that of the motor and brick in the flow (hardware.pod_excrescence_drag_area; the
+    propeller spins) and of the exposed rib tails (`feather.design.rib_drag_area`). Unlike the optimizer's climb
+    (`feather.propulsion.climb`), on the wing as built, not as the air twists it.
     Where the airplane cannot be trimmed, the results are NaN.
     """
     throttle = onp.atleast_1d(onp.asarray(throttle, dtype=float))
     airspeed = onp.atleast_1d(onp.asarray(airspeed, dtype=float))
     T, V = onp.meshgrid(throttle, airspeed, indexing="ij")
-    pod_drag = 0.5 * rho * V.ravel() ** 2 * hw.pod_excrescence_drag_area
-    power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"])
+    pod_drag = 0.5 * rho * V.ravel() ** 2 * (hw.pod_excrescence_drag_area + d.rib_drag_area(dsn.params, V.ravel()))
+    power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"],
+                       folding=dsn.params["folding_propeller"])
     mass_props = dsn.mass_props_TOGW
     analysis = transition.wing_analysis(dsn.params, model_size=model_size)
 
@@ -310,6 +317,7 @@ def mission(
     heights=launch_heights,
     battery_voltage=hw.battery_voltage_nominal,
     capacity=hw.battery_capacity,
+    avionics_current=avionics_current,
 ) -> dict:
     """
     Flights on one charge: climb from the ground to each height on the motor, at `climb_condition`

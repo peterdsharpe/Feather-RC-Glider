@@ -198,7 +198,7 @@ def test_web_covers_the_caps_whole_span(name):
     hs = p["span"] / 2 * 1e3
     root, tip = b.station(p, 0.0), b.station(p, hs)
     along = np.hypot(tip.x_spar - root.x_spar, hs)
-    width = b.hw.balsa_sheet_width * 1e3
+    width = b.ROOM[1]
     web = [q for q in b.parts(p) if q.group == "web"]
     pieces = [q for q in web if isinstance(q, FlatPart)]
     spans = sorted((int(q.name.split("_")[1]) * width + q.outline[:, 0].min(), int(q.name.split("_")[1]) * width + q.outline[:, 0].max())
@@ -211,14 +211,63 @@ def test_web_covers_the_caps_whole_span(name):
     ends = b.cap_layer_ends(p)
     (wedge,) = [q for q in web if isinstance(q, StockPart)]  # Every one of these designs has one
     assert np.isclose(wedge.path[0, 1] * along / hs, spans[-1][1], atol=1e-3)
-    # No higher than its stock, though the gap widens by a layer's two strips where one ends
-    assert wedge.heights[0] <= b.WEB_DEPTH_MIN + 1e-3 and wedge.heights.max() <= wedge.section[1]
+    # No higher than its stock, though the gap widens by a layer's two strips where one ends; the web may stop at its last joint
+    joint = np.isclose((wedge.path[0, 1] * along / hs + 0.01) % width, 0.0, atol=0.02)
+    assert (joint or wedge.heights[0] <= b.WEB_DEPTH_MIN + 1e-3) and wedge.heights.max() <= wedge.section[1]
     for y in np.linspace(b._brace(p)["y1"], wedge.path[0, 1] - 1e-3, 30):
         assert b.Station(p, y).h_web >= b.WEB_DEPTH_MIN - 0.01, y
     assert wedge.path[-1, 1] >= ends.max() - 1e-6 or b.station(p, wedge.path[-1, 1] + 0.5).h_web <= b.DEPTH_MIN + 0.02
     for k, y_end in enumerate(ends):
         for y in np.linspace(0, y_end, 60):
             assert b.Station(p, y, n_layers=0).room(k + 1) > (b.DEPTH_MIN if k else 0.0) - 1e-9, (k + 1, y)
+
+
+def _depth(outline, x):
+    p, q = outline, np.roll(outline, -1, axis=0)
+    k = (p[:, 0] <= x) != (q[:, 0] <= x)
+    return np.ptp(p[k, 1] + (x - p[k, 0]) / (q[k, 0] - p[k, 0]) * (q[k, 1] - p[k, 1]))
+
+
+@pytest.mark.parametrize("name", ["A_strip", "changed", "thin", "tip"])
+def test_no_rib_piece_ends_in_a_spur(name):
+    """Beside the spar a rib's nose and tail end square, as deep as can be cut: where the caps all but meet, neither goes in
+    between them (the small wing A's tip rib ended there in a spur 1.1 mm long and 0.01 mm deep, 2026-12-30)."""
+    p = DESIGNS[name]()
+    for r in b._build(p)["extra"]["ribs"]:
+        for piece, at in (("nose", r["pieces"]["nose"][:, 0].max() - 0.05), ("tail", r["pieces"]["tail"][:, 0].min() + 0.05)):
+            assert _depth(r["pieces"][piece], at) >= 0.5, (r["index"], piece)
+
+
+@pytest.mark.parametrize("name", ["A_strip", "changed", "thin", "tip", "H_strip"])
+def test_rib_tails_without_a_web_have_gussets(name):
+    """Every rib outboard of the web, whose tail only butts on the caps' edges, has a gusset in each corner of tail and caps:
+    against the tail's face, against the wedge or the caps' aft edges, clear of the caps and inside the section."""
+    p = DESIGNS[name]()
+    _, web_to, fill_to = b.web_span(p)
+    gussets = {q.name: q for q in b.parts(p) if q.name.startswith("gusset_")}
+    ys, end = b.rib_stations(p), b.cap_layer_ends(p)[0]
+    wanted = {(i, side) for i, y in enumerate(ys) for side, reach in (("inner", y), ("outer", y + b.TAIL_GUSSET + 1))
+              if web_to < y <= end and reach <= min(end, ys[-1])}
+    assert (wanted or name == "thin") and set(gussets) == {f"gusset_{i:02d}_{side}" for i, side in wanted}
+    for name_, q in gussets.items():
+        i, inner = int(name_[7:9]), name_.endswith("inner")
+        ends = np.array([[(q.placement @ np.array([*uv, w, 1.0]))[:3] for uv in q.outline] for w in (0.0, q.thickness)])
+        t = b.station(p, ys[i]).t_rib
+        face = ys[i] - (t if i == len(ys) - 1 else t / 2) if inner else ys[i] + t / 2
+        near = (ends[..., 1].max() if inner else ends[..., 1].min())
+        assert abs(near - face) < 0.15, name_
+        for k in range(3):
+            y = float(np.clip(ends[:, k, 1].mean(), 0, ys[-1]))
+            st = b.station(p, y)
+            x = float(ends[:, k, 0].mean()) - st.x_spar + st.xs
+            lo, hi = sorted(ends[:, k, 2])
+            top, low = (float(st.to_half(np.array([[x, f(0.0, x)]]))[0, 1]) for f in (st.z_upper, st.z_lower))
+            sheets = (st.sv.rib_sheet, st.sv.dbox_sheet) if st.kind in ("A", "A'") else (st.sv.rib_sheet,)
+            thinnest = q.thickness <= min(sheets) * 1e3 + 1e-9  # There is nothing thinner to cut
+            assert thinnest or low - 0.05 < lo and hi < top + 0.05, (name_, k, lo - low, top - hi)
+            if x < st.x_cap_aft - 0.05:  # Between the caps
+                assert q.thickness <= st.h_web + 0.02, name_
+                assert x == pytest.approx(st.xs + np.sqrt(st.sv.le_strip_area) * 1e3 / 2, abs=0.05)
 
 
 def test_notches_are_the_models_stack():

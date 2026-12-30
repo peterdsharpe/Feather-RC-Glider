@@ -1,5 +1,6 @@
 """Smoke tests of feather.analysis.mission on the 2023 design."""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -67,3 +68,16 @@ def test_climb_keeps_the_points_that_trim(result):
     c = m.climb(result["design"], [0.8, 4.0], [1.0])
     assert np.isnan(c.climb_rate[0, 0]) and np.isnan(c.elevator[0, 0])
     assert c.climb_rate[0, 1] == pytest.approx(alone.climb_rate[0, 0], abs=1e-4)
+
+
+def test_the_climb_is_on_the_design_s_own_propeller():
+    """The folding propeller's data and diameter for a design that has it: at full throttle at the optimizer's climb speed, its
+    current, shaft speed and (within the wing's twist) climb rate."""
+    data = ROOT / "tests" / "data"
+    params, perf = d.load_params(data / "A_gentle_small.json"), json.loads((data / "A_gentle_small.performance.json").read_text())
+    c = m.climb(d.make_design(params), [0.97 * perf["climb_speed"]], [1.0])
+    assert c.power["battery_current"][0, 0] == pytest.approx(perf["climb_current"], rel=0.01)
+    assert c.power["rpm"][0, 0] == pytest.approx(perf["climb_rpm"], rel=0.01)
+    assert c.climb_rate[0, 0] == pytest.approx(perf["climb_rate"], rel=0.05)
+    rigid = m.powertrain(1.0, 4.0)
+    assert m.powertrain(1.0, 4.0, folding=True)["battery_current"] > 1.05 * rigid["battery_current"]

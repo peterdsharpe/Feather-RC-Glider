@@ -61,6 +61,7 @@ from feather import constructions as con
 from feather import geometry as geo
 from feather import hardware as hw
 from feather.cad import wing
+from feather.cad.nesting import ROOM
 from feather.cad.parts import FlatPart, SolidPart
 
 MM = 1e3
@@ -95,6 +96,7 @@ V_WIDTH = 20.0  # [mm] Chordwise, of a joining V-block (judged)
 V_BASE = 5.0  # [mm] Under the V-block's apex (judged)
 TIP_STAND_ETA = 0.45  # Fraction of the half-span at which a tip stand carries the half (judged)
 TIP_STAND_SIZE = 30.0  # [mm] Square footprint of a tip stand (judged)
+TWIST = (0.25, 0.5)  # [deg] A rib may stand off the design's angle, and the most (judged: Peter does not accept 1 to 2)
 WEB_SQUARE = 20.0  # [mm] Along the span, of a web square (judged)
 WEB_SQUARES = 4  # A half's set (judged)
 
@@ -359,25 +361,21 @@ class Strip:
 
 
 def _split_points(strip: Strip, keep_clear: np.ndarray, clear: float):
-    """Spanwise y [mm] of the cuts that divide a strip into pieces that fit the bed, away from its slots."""
+    """Spanwise y [mm] of the cuts that divide a strip into the fewest pieces that fit the bed, as nearly alike in length as
+    its slots allow."""
     usable = BED[0] - 2 * BED_MARGIN - 12  # Room for the key and the strip's width across (judged)
     ext = strip.x_extent()
     xc = (ext[:, 0] + ext[:, 1]) / 2
-    cuts, start = [], strip.y[0]
-    y_end = strip.y[-1]
-    while True:
-        # The longest piece from `start` that fits: along its path, about its length; the bed's diagonal is not used
-        ys = np.linspace(start, y_end, 2000)
-        x = np.interp(ys, strip.y, xc)
-        length = np.concatenate([[0], np.cumsum(np.hypot(np.diff(ys), np.diff(x)))])
-        if length[-1] <= usable:
-            return cuts
-        candidates = ys[(length <= usable) & (ys > start + 2 * clear)]
-        ok = [y for y in candidates[::-1] if np.all(np.abs(keep_clear - y) > clear)]
-        if not ok:
-            raise ValueError(f"No place to cut {strip.name} clear of its slots between y = {start:.0f} and {candidates[-1]:.0f} mm")
-        cuts.append(float(ok[0]))
-        start = cuts[-1]
+    ys = np.linspace(strip.y[0], strip.y[-1], 8001)
+    # Lengths along its path; the bed's diagonal is not used
+    length = np.concatenate([[0], np.cumsum(np.hypot(np.diff(ys), np.diff(np.interp(ys, strip.y, xc))))])
+    ok = np.flatnonzero(np.all(np.abs(ys[:, None] - np.r_[ys[0] - clear, keep_clear, ys[-1] + clear]) > clear, axis=1))
+    fewest = int(np.ceil(length[-1] / usable - 1e-9))
+    for n in range(fewest, 3 * fewest + 1):
+        cuts = [ok[np.argmin(np.abs(length[ok] - length[-1] * q / n))] for q in range(1, n)] if len(ok) else []
+        if len(cuts) == n - 1 and np.all(np.diff([0.0, *length[cuts], length[-1]]) <= usable):
+            return [float(ys[k]) for k in cuts]
+    raise ValueError(f"No place to cut {strip.name} clear of its slots into pieces under {usable:.0f} mm")
 
 
 def _pieces(strip: Strip, keep_clear, z0) -> list:
@@ -544,16 +542,31 @@ def _cradle(params, rails) -> Strip:
     return Strip("jig_cradle", np.r_[-10.0, ys], [sections[0]] + sections, [_root_cutter(params)])
 
 
+def _gauge_range(params, i, rails) -> tuple:
+    """x [mm] from which to which rib i's incidence gauge meets the rib's lower edge."""
+    y = float(rib_stations(params)[i])
+    x0, x1 = tail_x_range(params, y)
+    x1 -= hw.cap_stocks[settings(params).te_strip]["width"] * MM + 1.0  # Ahead of the TE strip's seat
+    xa = min(float(np.interp(y, r.y, r.x_extent()[:, 0])) for r in rails) + 0.5  # Its front end, on the front rail
+    return max(x0 + 1.5, xa), x1  # Clear of the bottom cap and its notch in the rib
+
+
+def twist_light(params, angle=TWIST[0]) -> list:
+    """[(on its gauge, between its two tabs' middles)] of each rib [mm]: how far a turn by `angle` [deg] opens the one end."""
+    rails = _rails(params)
+    turn = np.tan(np.radians(angle))
+    return [(turn * float(np.diff(_gauge_range(params, i, rails))[0]), turn * (sum(tabs[1]) - sum(tabs[0])) / 2) for i, tabs in enumerate(rib_tabs(params))]
+
+
 def _incidence_gauge(params, i, rails) -> cq.Solid:
     """The plate that checks rib i's angle on the board: its top edge the rib's lower edge, notched over the rails."""
     zb = board_z(params)
     y = float(rib_stations(params)[i])
     ext = [(float(np.interp(y, r.y, r.x_extent()[:, 0])) - CLEAR, float(np.interp(y, r.y, r.x_extent()[:, 1])) + CLEAR,
             float(r.top(y)) + CLEAR) for r in rails]
-    x0, x1 = tail_x_range(params, y)
-    x1 -= hw.cap_stocks[settings(params).te_strip]["width"] * MM + 1.0  # Ahead of the TE strip's seat
+    x0, x1 = _gauge_range(params, i, rails)
     xa = min(e[0] for e in ext) + CLEAR + 0.5  # Its front end, on the front rail
-    x = np.linspace(max(x0 + 1.5, xa), x1, 120)  # Clear of the bottom cap and its notch in the rib
+    x = np.linspace(x0, x1, 120)
     z = lower_edge(params, y, x)
     xb = max(x1, max(e[1] for e in ext)) + GAUGE_FOOT
     # The nose's cradle covers the board ahead of the front rail: the gauge's front foot stands on the rail's top
@@ -899,7 +912,7 @@ def parts(params) -> list:
                             outline=brace.outline, grain=brace.grain, mirrored_twin=False, frame="own",
                             label="dummy of the dihedral brace, its edges filed by its wrap of release film: it keeps the left half's slot"))
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
-                label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm")
+                label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm: print and try it before the rails")
         if params["wing_construction"] != "H":
             for i in range(len(ys)):
                 printed(f"jig_nose_gauge_{i:02d}", "jig_nose_gauge", _nose_gauge(params, i), lay=_rx(np.pi / 2), twin=False,
@@ -1082,7 +1095,7 @@ def synthesized_flat_parts(params) -> list:
                     arc = float(np.sum(np.hypot(np.diff(x[keep]), np.diff(z[keep]))))
                     flat(f"riblet_{i:02d}_{k + 1}_{side}", "riblet", rib_t,
                          [(0, 0), (arc, 0), (arc, sv.riblet_depth * MM), (0, sv.riblet_depth * MM)], (1.0, 0.0))
-        piece = hw.cutting_mat[1] * MM - 6 - 2  # [mm] Along the span (judged)
+        piece = ROOM[0]
         y0 = 0.0
         k = 0
         while y0 < hs - 1:
@@ -1092,12 +1105,12 @@ def synthesized_flat_parts(params) -> list:
                 x, zu, _ = outer_section(params, y)
                 xs = float(geo.spar_x(params, y / hs)) * MM
                 keep = x <= xs
-                widths.append(min(float(np.sum(np.hypot(np.diff(x[keep]), np.diff(zu[keep])))), hw.balsa_sheet_width * MM))
+                widths.append(min(float(np.sum(np.hypot(np.diff(x[keep]), np.diff(zu[keep])))), ROOM[1]))
             for side in ("top", "bottom"):
                 flat(f"dbox_{side}_{k + 1}", "dbox", sv.dbox_sheet * MM,
                      [(0, 0), (y1 - y0, 0), (y1 - y0, widths[1]), (0, widths[0])], (1.0, 0.0))
             y0, k = y1, k + 1
-    w = hw.balsa_sheet_width * MM
+    w = ROOM[1]
     for k, y in enumerate(np.arange(0, hs, w)):
         y1 = min(hs, y + w)
         heights = []

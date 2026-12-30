@@ -26,6 +26,8 @@ Sources (checked against the web on 2026-12-26; .scratch/assumptions-2026-12-26 
                stopped ones add (full scale).
     [KBlade]   Let's Craft Instead, "All About How to Use the Cricut Maker's Knife Blade to Cut Wood" (2026), its
                table of Cricut's limits: https://letscraftinstead.com/all-about-how-to-use-the-cricut-makers-knife-blade-to-cut-wood/
+    [Cricut]   Cricut Help, "Cutting balsa with the Knife Blade" and "Preparing materials" (read 2026-12-30):
+               help.cricut.com/hc/en-us/articles/360009556693 and .../360009431914
     [MAcov]    Model Aviation, "Covering Materials for FF" (2025): Mylar 5 um 6.8 g/m^2; tissues 9-14
                g/m^2; a weighed E-36 wing gained 6.5 g of Polyspan over 0.303 m^2 of covering.
     [Joyner]   Model Aviation, "New Construction Materials For Gliders": foams for hot-wire cutting.
@@ -393,9 +395,9 @@ ruddervator_gap = 1e-3  # Clearance around moving parts, total
 #   [CPZ]  Compositesplaza, pultrusion profiles TDS (2017): standard-modulus carbon/epoxy, Vf 63%.
 #   [DPP]  DPP and R&G round rods, g/m.     [HYF] Hyperflight carbon strips, g/m.
 #   [RG]   R&G glass cloth, calculated hand-layup laminate at 35% fibre by volume.
-#   [WH]   USDA Wood Handbook (FPL-GTR-190), Table 5-3b, balsa at 12% moisture, specific gravity 0.16:
-#          modulus of rupture 21.6 MPa, compression along the grain 15.5 MPa, shear along the grain 2.1 MPa
-#          (from memory: the table could not be fetched; check it). Scaled here in proportion to density.
+#   [WH]   USDA Wood Handbook (FPL-GTR-190), Table 5-5a, balsa at 12% moisture, specific gravity 0.16:
+#          modulus of rupture 21.6 MPa, compression along the grain 14.9 MPa, shear along the grain 2.1 MPa
+#          (read 2026-12-30). Scaled here in proportion to density.
 #   [GRG]  Gregorie, F1A wing: carbon TE and carbon-capped ribs; riblets under the D-box.
 #   [JOY]  Joyner (Model Aviation): carbon rib caps 0.08-0.13 mm thick, top and bottom of each rib.
 #   [AND]  Andrews, Gioux, Onck and Gibson, "Size effects in ductile cellular solids", Int. J. Mech. Sci. 43
@@ -453,7 +455,7 @@ dbox_sealer_areal_density = 4e-3
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160
 balsa_bending_strength = 21.6e6 * _balsa_scale  # Modulus of rupture, along the grain: 13 MPa
-balsa_compressive_strength = 15.5e6 * _balsa_scale  # Along the grain: 9.3 MPa
+balsa_compressive_strength = 15.5e6 * _balsa_scale  # Along the grain: 9.3 MPa, 4% over [WH]'s 14.9 scaled
 balsa_shear_strength = 2.1e6 * _balsa_scale  # Along the grain (as a vertical-grain web carries it): 1.3 MPa
 balsa_transverse_ratio = 0.015  # E_T / E_L, as in structure.sheet_buckling_stress
 # Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
@@ -461,6 +463,13 @@ balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 balsa_sheet_width = 4 * u.inch
 balsa_sheet_length = 36 * u.inch
 cutting_mat = (12 * u.inch, 24 * u.inch)  # Cricut's long mat: three 4 in sheets side by side, cut to 24 in
+# What its knife blade cuts of that mat (feather/cad/nesting.py; the hours model, `constructions.build`, counts the whole mat):
+# 10.5 x 23.5 in, at least 1/4 in from the wood's edges, or the blade breaks; wood at most 11 in wide, or it passes under
+# the star wheels; balsa of 1/32, 1/16 and 3/32 in; pieces at least 0.75 in each way [Cricut].
+cricut_wood = (11 * u.inch, 23.5 * u.inch)
+cricut_edge = 1 / 4 * u.inch
+cricut_balsa = tuple(k / 32 * u.inch for k in (1, 2, 3))
+cricut_piece_min = 0.75 * u.inch
 
 ### One ply of glass, 25 g/m^2 (style 106) at 0/90 deg [RG]: 45 g/m^2 and 0.027 mm as laminated by hand. Its
 # moduli are estimates (no source covers such light cloth: materials.md): 12-16 GPa along either fibre
