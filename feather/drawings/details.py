@@ -758,14 +758,11 @@ def sheet_tail_linkage(params, perf, ctx):
         page.polygon([R([x - w, zb + 2]), R([x + w, zb + 2]), R([x + w, z + 1.1]), R([x - w, z + 1.1])], lw=dr.THIN, fill=FILL["printed"], zorder=5)
     page.line([R(q) for q in line[:, [0, 2]]], color="#303030", lw=1.0, zorder=6)
     page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image. Measure the guides' places ahead of the tail adapter's front edge", weight="bold")
-    marks = [(line[0, 0], "servo", "left"), *[(x, f"wing mount, {k}", "center") for x, k in zip(tail.rod_passage(params)[0][::2], ("front", "rear"))], *[(x, f"guide {k + 1}", "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
+    marks = [(line[0, 0], "servo", "left"), *[(x, f"wing mount, {k}", "left") for x, k in zip(tail.rod_passage(params)[0][::2], ("front", "rear"))], *[(x, f"guide {k + 1}", "right" if x < tail.rod_passage(params)[0][0] else "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
     ahead = {f"guide {k + 1}": v for k, v in enumerate(tail.guide_distances(params))}
-    last = -np.inf
-    for x, name, ha in sorted(marks):
-        low = 0.55 if R([x, zb])[0] - last < 1.1 else 0.0  # Under its neighbor's, where that is close
-        last = R([x, zb])[0] if not low else -np.inf
-        page.line([R([x, zb - 4]), R([x, zb - 14]) - [0, low]], color=dr.DIM, lw=dr.THIN, zorder=5)
-        page.text(R([x, zb - 15]) + [0, -0.12 - low], f"{name}\nx {x:.1f}" + (f"\n{ahead[name]:.1f} ahead" if name in ahead else ""), ha=ha, size=dr.FONT - 0.5)
+    for x, name, ha in marks:
+        page.line([R([x, zb - 4]), R([x, zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)
+        page.text(R([x, zb - 15]) + [0, -0.12], f"{name}\nx {x:.1f}" + (f"\n{ahead[name]:.1f} ahead" if name in ahead else ""), ha=ha, size=dr.FONT - 0.5)
     notes = [f"- Throws: {sequence.throw_text(params, perf)}"]
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)

@@ -1520,7 +1520,7 @@ def sheet_bom(params, perf, ctx):
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
     page = Page("Bill of materials: stock to buy", LETTER, "none")
-    page.heading("Bill of materials: stock to buy", f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more of each for spoilage (judged), but for what is bought whole. Sizes as sold [mm].")
+    page.heading("Bill of materials: stock to buy", f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more for spoilage (judged), but for what is bought whole. Sizes [mm].")
     pages.append(page)
     y = page.top - 0.6
     lists = [("Stock to buy", ("what", "how many", "of", "what the parts take"), [[r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"])]),
@@ -1528,8 +1528,8 @@ def sheet_bom(params, perf, ctx):
              ("Tools", ("tools", "how many", "", "for"), [[a, b, "", c] for a, b, c in tools])]
     for title, head, rows in lists:  # Each column as wide as its longest entry, up to 46 characters; the last takes the rest
         wide = [min(46, max(len(r[k]) for r in [head, *rows])) for k in range(3)]
-        at = np.cumsum([0, *(w + 2 if w else 0 for w in wide)])
-        room = [*wide, int(page.width / CHAR) - at[3]]
+        at = np.cumsum([0, *(w + 3 if w else 0 for w in wide)])
+        room = [*wide, int(page.width / CHAR) - at[3] - 6]
         for k, row in enumerate([(title, "", "", ""), head, *rows]):
             cells = [[title]] + [[""]] * 3 if not k else [textwrap.wrap(c, max(w, 1)) or [""] for c, w in zip(row, room)]
             n = max(map(len, cells))

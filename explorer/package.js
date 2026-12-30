@@ -62,7 +62,7 @@
     const [a, b] = n < 0 ? where : [n + 1, pk.sequence[n][1].findIndex(s => text.test(s)) + 1];
     return tabLink('build', `Build, part ${a}, step ${b}`);
   };
-  const servoTest = step(/first the servos/i, [1, 1]), jointTest = step(/trial root joint/i, [1, 2]), trialCut = step(/trial cut/i, [1, 2]), boxTest = step(/how stiff the closed D-box/i, [1, 14]);
+  const servoTest = step(/from each arm/i, [1, 5]), jointTest = step(/load the trial root joint/i, [1, 14]), trialCut = step(/trial cut/i, [1, 6]), boxTest = step(/how stiff the closed D-box/i, [1, 14]);
   const buildPart = title => tabLink('build', `Build, part ${part(title)}`);
   // The fastest speed at which the optimizer checked the design, and the fastest glide computed at all, with NeuralFoil's
   // confidence there: [speed, confidence]
@@ -498,7 +498,7 @@
 
   TABS.build = el => {
     block(el, `<h2>Build sequence</h2><p>In this order, because later steps close off earlier ones. The words are those of the drawings’ notes; parts have the same names in the drawings, the cut files, and the jig. The “brick” is the receiver, ESC, and servos in one unit. “Judged” marks an estimate that no source or test backs.</p>` +
-      pk.sequence.map(([title, steps], n) => `<details class="more" ${n ? '' : 'open'}><summary>${n + 1}. ${esc(title)}</summary><ol class="steps">${steps.map(s => `<li>${esc(s)}</li>`).join('')}</ol></details>`).join(''));
+      pk.sequence.map(([title, steps], n) => `<details class="more" ${n ? '' : 'open'}><summary>${n + 1}. ${esc(title)}</summary><ol class="steps">${steps.map(s => `<li>${esc(s).replace('Pass: ', '<b>Pass:</b> ')}</li>`).join('')}</ol></details>`).join(''));
     const stem = q => q.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
     const mats = files('cut').filter(q => q.endsWith('.png'));
     block(el, `<h2>Cut on the Cricut: ${mats.length} mats</h2><div class="sheets mats">${mats.map(q => `<div><a href="${href(q)}"><img loading="lazy" alt="Mat ${esc(stem(q))}" src="${href(q)}"></a>${esc(stem(q).replace(/^balsa_([\d.]+)_(\d+)$/, 'Balsa $1 mm, mat $2'))}: ${['svg', 'dxf', 'txt'].filter(x => pk.files.cut.includes(`cut/${stem(q)}.${x}`)).map(x => link(`cut/${stem(q)}.${x}`, x === 'txt' ? 'legend' : x.toUpperCase())).join(' · ')}</div>`).join('')}</div><p class="meta">${link('cut/summary.txt', 'The mats and what is on them')}. Cricut Design Space takes the SVG; check its size after import.</p>`);

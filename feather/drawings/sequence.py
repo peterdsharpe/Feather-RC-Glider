@@ -176,7 +176,7 @@ def _trials(params, sheets, perf=None) -> list:
                 f"If they fail, fit a new blade, tape the sheet's whole back, and use more passes. If they fail again, cut by hand: the ribs from {_sheet(sheets, 'Ribs, full size')}, the rest from the mats' drawings (cut/, SVG), printed at full size."]
         if not nesting.on_cricuts_list(sv.dbox_sheet * MM):
             out.append(f"Cut one gusset or strip of the D-box's {sv.dbox_sheet * MM:.1f} mm balsa too: it is not on Cricut's list. Pass: a clean edge. If not, cut its long sheets by hand from templates/.")
-        out.append(f"Sheet a short balsa leading edge and sand it round to the root's nose gauge (jig_nose_gauge_00). Pass: no light round it, radius {jig.nose_radius(params, 0.0):.2f} mm.")
+        out.append(f"Sheet a short balsa leading edge, and sand it round to the root's nose gauge (print jig_nose_gauge_00). Pass: no light round it, radius {jig.nose_radius(params, 0.0):.2f} mm.")
     if kind in ("A", "A'", "H"):
         out.append(f"Cut a spare rib tail down to {hw.rib_tail_depth_min * MM:.1f} mm deep, the thinnest of the wing's, and handle it. Pass: it does not split.")
     out += [f"Make a trial root joint, straight. File its plate from the brace's {thick:g} mm carbon, {2 * t['into'] + 1:.0f} mm long, edges square. Pass: {t['deep']:.2f} mm deep, as the brace is at its middle.",
@@ -448,14 +448,14 @@ def _pushrods(params, perf, sheets) -> list:
     rod = next(p for p in tail.pushrod_parts(params) if p.name == "pushrod_right").length()
     deg, ahead, loose = np.degrees(1 / tail.horn_hole_arm), tail.guide_distances(params), tail.loose_guides(params, GLUE_ROOM)
     step = trim_clicks(params, perf)["step"] if perf and "envelope_speeds" in perf else tail.trim_step * deg
-    first = ", and there through guide 1" if guides[0, 0] < tail.passage_end(params) else ""
+    ahead_of = guides[0, 0] < tail.passage_end(params)  # Of the wing's mount: guide 1 goes on from the front, once the rods are through
     into, out = tail.rod_travel(params, 0.0)
     apart = f" Leave guide{'s' if len(loose) > 1 else ''} {' and '.join(map(str, loose))} loose: the wing's mount slides there." if loose else ""
     return [
         "Fit the linkage before the balance, for it weighs behind the CG. The shell's top stays off, the wing's mount loose on the boom.",
         f"Cut two {tail.rod_diameter:g} mm carbon rods. Pass: {rod:.0f} mm long.",
         f"Bend the rear wires, a Z each ({_sheet(sheets, 'Detail: tail adapter and linkage')}), and turn them into the horns' holes, from the V's middle outward.",
-        f"Slide the {len(guides)} guides on both rods, in their order on the print's bed, the tall one last. Lead the rods from behind through the wing mount's passages{first}.",
+        f"Slide guides {2 if ahead_of else 1} to {len(guides)} on both rods, in their order on the print's bed, the tall one last, at the rods' rear. Lead the rods from behind through the wing mount's passages" + (", then through guide 1." if ahead_of else "."),
         f"Lay each rod's end beside its horn's wire, {tail.rod_lap:.0f} mm of it. Bind them with thread and wet it with thin CA.",
         f"Glue the guides on the boom with slow epoxy, all in line from above, their middles " + ", ".join(f"{x:.0f}" for x in ahead) + f" mm ahead of the tail adapter's front edge.{apart} Pass: the rods slide by a few grams.",
         "Servos centered, trims at zero, V-tail mix on. Tape both ruddervators in the plane of their fixed panels.",
@@ -562,7 +562,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"Drill the horns' holes to {tail.horn_hole_diameter:g} mm. Pass: the wire turns in them without shake.",
         "Glue the horns on the inner faces (inside the V), their foot just behind the bevel, the hole over the hinge.",
         "Glue the panels' tabs into the adapter's sockets: the print sets their angles.",
-        f"Screw the wing on as in step {seat}.1. Slip the adapter on the boom, its end at the bore's bottom, and turn it. Pass: seen from behind, both panels stand alike to the wing.",
+        f"Screw the wing on as in step {seat}.1. Slip the adapter on the boom, its end at the bore's bottom. Hold the wing level with the brick's tray, and turn the adapter. Pass: seen from behind, both panels stand alike to the wing.",
         "Glue the adapter there with slow epoxy all round the boom.",
         *_straps(params, perf),
     ]))

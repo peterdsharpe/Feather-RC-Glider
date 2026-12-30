@@ -85,7 +85,7 @@ def consumables(params) -> list[dict]:
         a, b = 2 * wing_mount.block_half[1] + 10, 2 * (block["x_spar"] - block["x_front"] + 20) + 10
         out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace, one round its block; no wax near the joint", f"{np.ceil(max(w, a) / 10) * 10:.0f} x {np.ceil((h + b) / 10) * 10:.0f} mm"))
     out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's front end in its socket", "1 m"),
-            (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it", "30 x 20 mm"),
+            (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it" + ("; slips under the TE splices while they cure" if ribbed else ""), "300 x 20 mm" if ribbed else "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
     return [dict(zip(COLUMNS, ("consumable", item, "used up", "bought", "", use, amount, "as needed", "", ""))) for item, use, amount in out]
@@ -249,8 +249,8 @@ def tools(params) -> list[dict]:
            ("M2 pan-head driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
            ("flat screwdriver, 3 mm; 2.2, 3.2 mm drills, a countersink", "the wing's two nylon screws", "one each"),
            ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
-           ("weights, 10 to 200 g", "the servos' push (part 1, step 1), the tail's trial", "a set"),
-           ("multimeter, to 1 A", "the brick's current (part 1, step 1)", "one"),
+           ("weights, 10 to 200 g", "the servos' push, the tail's and the trials' loads", "a set"),
+           ("multimeter, to 1 A", "the brick's current", "one"),
            ("transmitter that binds to the brick (its listing has the protocol)", "V-tail mix, sub-trim, failsafe; the range check", "one"),
            ("charger for one LiPo cell, with its plug", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),
            ("hobby knife and spare blades", "sheets, tape, film, the prints' whiskers", "one"),
