@@ -15,7 +15,7 @@ Sheets, in order (a construction without a part skips its sheet; long lists run 
     10  Tooling: the building board plan, a section through the jig, the jig parts (A, A', H), the joining jig
     11  Bill of materials (`feather.cad.bom`)
     12  Mass and CG: CAD against the mass model, group by group
-    13  Notes: materials, adhesives, build sequence (`feather.drawings.sequence`), every judged number
+    13  Notes: materials, adhesives, build sequence (`feather.drawings.sequence`), the judged numbers to check
 
 Every sheet has a title block (design, construction, sheet n of N, scale, units mm, date, the params file and
 the git commit). Sizes: letter landscape, letter portrait (the general arrangement) or tabloid landscape (11 x 17
@@ -185,22 +185,22 @@ TO_CHECK = (
     ("cad.jig", "BED", "the printer's bed", lambda v: " x ".join(f"{q:g}" for q in v) + " mm", "a common size", "if yours is smaller, the jig must be split again"),
     ("cad.jig", "FIT", "a jig pocket wider than the rib's sheet", lambda v: f"{v:g} mm", "foamed plastic comes out differently on each printer", "print the fit coupon first"),
     ("cad.bom", "CARBON_LENGTH", "carbon strip and rod, as sold", lambda v: f"{v:g} mm", "the usual length", "if yours is shorter, count the pieces again"),
-    ("cad.bom", "SPOILAGE", "stock bought beyond what the parts take", lambda v: f"{v:.0%}", "a first build spoils some", "buy more if it is your first balsa wing"),
+    ("cad.bom", "SPOILAGE", "stock bought beyond what the parts take", lambda v: f"{v:.0%}", "room for spoiled pieces", "buy more if it is your first balsa wing"),
     ("cad.builtup", "BRACE_STRENGTH", "the brace's carbon plate, in bending", lambda v: f"{v / 1e6:g} MPa", "data sheets give 500 to 600", "load the trial root joint before you build the wing"),
     ("cad.builtup", "BRACE_BOND_STRENGTH", "slow epoxy on abraded carbon, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "the same trial; abrade, and no CA there"),
     ("cad.tail", "bond_strength", "epoxy on sanded carbon or glass, at the tail", lambda v: f"{v / 1e6:g} MPa", "set low", "proof-load the tail"),
     ("cad.wing_mount", "nylon_strength", "the wing's nylon screws, in tension", lambda v: f"{v / 1e6:g} MPa", "data sheets give 80 dry, 50 to 60 in moist air", "snug, no more; change a screw that has stretched"),
-    ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "sizes the front screw", "a harder one shears that screw: carry spares"),
-    ("cad.wing_mount", "nose_strike", "a landing on the nose", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "sizes the wing mount", "after a harder one look at the mount and its glue"),
-    ("cad.wing_mount", "handling_force", "a push on a wing's tip, held by the grip", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "sizes the wing mount", "steady the wing with the other hand"),
-    ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "more shows in the glide", "each rib's gauge (rib table): the light under it"),
+    ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
+    ("cad.wing_mount", "nose_strike", "a landing on the nose", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "after a harder one look at the mount and its glue"),
+    ("cad.wing_mount", "handling_force", "a push on a wing's tip, held by the grip", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "steady the wing with the other hand"),
+    ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
     ("cad.pod", "cell_band", "the battery's rubber bands, stretched", lambda v: f"{v['stretch']:g} times", "about 1 N in each strand", "shake it: the battery may not move"),
-    ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{v / hw.g / 10:.0f} g on each cm^2", "presses the glass flat, and spares the foam", "weigh the books"),
-    ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "must fall freely, 25 deg either way"),
-    ("cad.tail", "hole_play", "a wire looser than its hole", lambda v: f"{v:g} mm", "the tail's free play comes from it", "drill to the wire; no shake"),
+    ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess, not tried", "weigh the books; try it on an offcut"),
+    ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "the ruddervator must fall freely"),
+    ("cad.tail", "hole_play", "a hole wider than the wire in it", lambda v: f"{v:g} mm", "the tail's free play comes from it", "drill to the wire; no shake"),
     ("cad.tail", "trim_step", "a click of trim moves the rod", lambda v: f"{v:g} mm", "0.5% of the servos' stroke", "watch a ruddervator over 10 clicks"),
-    ("cad.tail", "adjuster_range", "what the front wire's V gives", lambda v: f"{v:g} mm either way", "more would kink the wire", "for more, bind the rod again"),
+    ("cad.tail", "adjuster_range", "what the front wire's V gives", lambda v: f"{v:g} mm either way", "a guess, not tried", "try it on a spare wire first"),
 )
 
 

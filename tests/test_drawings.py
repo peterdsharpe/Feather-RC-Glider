@@ -110,13 +110,15 @@ def outside_border(fig):
 
 
 def struck_texts(fig):
-    """Texts with something other than one plain color behind or over them: a view's edge, a line, a filled patch. The sheet is drawn with its
-    letters invisible, and each text's place is then looked at. (Not the slanted texts, whose boxes take in what is beside them.)"""
+    """Texts that a view's edge, a line or a filled patch runs through or hides: the sheet is drawn with its letters and without, and each text's
+    place must be of one plain color without them, and change with them. Not seen: slanted texts, whose boxes take in what is beside them, and what
+    a label's own white backing (`Sheet.dimension`, `Sheet.leader`) covers."""
     shown = [t for t in fig.findobj(matplotlib.text.Text) if t.get_text().strip() and t.get_visible() and t.get_rotation() % 90 < 0.01]
     alphas = [t.get_alpha() for t in shown]
     fig.canvas.draw()
     r = fig.canvas.get_renderer()
     boxes = [matplotlib.text.Text.get_window_extent(t, r) for t in shown]  # Without leaders
+    lettered = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(int)
     for t in shown:
         t.set_alpha(0)
     fig.canvas.draw()
@@ -129,10 +131,25 @@ def struck_texts(fig):
         trim = [1.0, trim[0]] if t.get_rotation() % 180 < 0.01 else [trim[0], 1.0]
         x0, x1 = (int(round(v)) for v in (b.x0 + trim[0], b.x1 - trim[0]))
         y0, y1 = (int(round(pixels.shape[0] - v)) for v in (b.y1 - trim[1], b.y0 + trim[1]))
-        under = pixels[max(y0, 0):y1, max(x0, 0):x1].reshape(-1, 3)
-        if len(under) and (np.abs(under - np.median(under, axis=0)).max(axis=1) > 60).sum() > 3:
+        under, over = (q[max(y0, 0):y1, max(x0, 0):x1].reshape(-1, 3) for q in (pixels, lettered))
+        if len(under) and ((np.abs(under - np.median(under, axis=0)).max(axis=1) > 60).sum() > 3 or np.abs(over - under).max() < 60):
             out.append(t.get_text())
     return out
+
+
+def test_struck_texts():
+    """The check itself: it finds the text that a line crosses and those wholly or half under a patch, and not the clear ones."""
+    page = dr.Page("Trial")
+    page.text((1, 7), "clear")
+    page.text((1, 6), "crossed")
+    page.line([[0.9, 6.03], [2, 6.06]])
+    page.text((1, 5), "hidden")
+    page.polygon([[0.8, 4.8], [3, 4.8], [3, 5.3], [0.8, 5.3]], fill="#e8c0a0", zorder=5)
+    page.text((1, 4), "half hidden")
+    page.polygon([[1.3, 3.8], [3, 3.8], [3, 4.3], [1.3, 4.3]], fill="#e8c0a0", zorder=5)
+    page.polygon([[0.8, 2.8], [3, 2.8], [3, 3.3], [0.8, 3.3]], fill="#e8c0a0")
+    page.text((1, 3), "on a plain part", zorder=6)
+    assert struck_texts(page.fig) == ["crossed", "hidden", "half hidden"]
 
 
 def crossing_leaders(fig):
