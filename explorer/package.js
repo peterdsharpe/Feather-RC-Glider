@@ -61,9 +61,9 @@
   const servoTest = step(/first the servos/i, [1, 1]), jointTest = step(/trial root joint/i, [1, 2]), trialCut = step(/trial cut/i, [1, 2]);
   const buildPart = title => tabLink('build', `Build, part ${part(title)}`);
   // The fastest speed at which the optimizer checked the design, and the fastest glide computed at all, with NeuralFoil's
-  // least confidence there: [speed, confidence]
+  // confidence there: [speed, confidence]
   const checked = maxOf(p.envelope_speeds || [2 * p.speed]);
-  const lastGlide = air.map(([k]) => d[k].speed.map((V, i) => [V, d[k].confidence[i]]).filter(q => ok(q[1])).pop()).filter(Boolean).reduce((a, q) => [Math.max(a[0], q[0]), Math.min(a[1], q[1])], [0, 1]);
+  const lastGlide = air.map(([k]) => d[k].speed.map((V, i) => [V, d[k].confidence[i]]).filter(q => ok(q[1])).pop()).filter(Boolean).reduce((a, q) => (q[0] > a[0] ? q : a), [0, 1]);
   const turnStall = get(d, 'stall', 'turn_stall');
   const list = q => (q.length < 2 ? q.join('') : `${q.slice(0, -1).join(', ')} and ${q[q.length - 1]}`);
   // At full throttle: what the battery gives [W], and what becomes heat in motor, ESC and leads
@@ -201,7 +201,7 @@
     const differs = (x, more, less, unit, n = 0) => [Math.abs(x) < 0.5 / 10 ** n ? '' : `${f(Math.abs(x), n)} ${unit} ${x > 0 ? more : less}`, x];
     const parts = [ // What the smaller does against the larger: its text, and whether that is a gain
       [differs(mm, 'more sink in a straight glide', 'less sink in a straight glide', 'mm/s', 1), mm < 0],
-      [differs(turn, 'more in the turn', 'less in the turn', 'mm/s', 1), turn < 0],
+      [differs(turn, 'more sink in the turn', 'less sink in the turn', 'mm/s', 1), turn < 0],
       [differs(1e3 * (small.mass - big.mass), 'heavier', 'lighter', 'g', 1), small.mass < big.mass],
       [differs(small.total_ascent - big.total_ascent, 'more height per charge', 'less height per charge', 'm'), small.total_ascent > big.total_ascent],
       [differs(small.build_hours - big.build_hours, 'more work on the wing', 'less work on the wing', 'h', 1), small.build_hours < big.build_hours],
@@ -356,7 +356,7 @@
       };
       const doubles = q => `doubling in ${f(q.time_to_double, q.time_to_double < 10 ? 1 : 0)} s`;
       const growing = air.flatMap(([k, n]) => ((slow[k] || {}).grows || []).filter(q => !q.below).map(q =>
-        `<li><b>${MODE[q.mode][0]}</b> in ${n} at ${q.speeds.map(V => f(V, 2)).join(', ')} m/s: ${MODE[q.mode][1]}, ${doubles(q)}${q.speeds.length > 1 ? ' at the worst' : ''}.${q.alone ? ' The speeds beside it do not have it, so it may be only a jump in the model’s derivatives.' : ''}</li>`)).join('');
+        `<li><b>${MODE[q.mode][0]}</b> in ${n} at ${q.speeds.map(V => f(V, 2)).join(', ')} m/s: ${MODE[q.mode][1]}, ${doubles(q)}${q.speeds.length > 1 ? ' at the worst' : ''}.${q.mode === 'divergence' && q.static_margin > 0 ? ` Yet over ±1° of angle of attack it is stable there, by a static margin of ${pct(q.static_margin)}%: this may be only a jump in the derivatives, which are taken at a point.` : ''}</li>`)).join('');
       // What each does at each air's speed of least sink
       const SAY = { 'dies out': 'dies out by itself', neutral: `is about neutral (over ${f(neutral, 0)} s to double or halve)`, grows: 'grows' };
       const calm = air.filter(([k]) => get(slow, k, 'at_min_sink')).map(([k, n]) => {
@@ -365,8 +365,11 @@
         return `At the speed of least sink in ${n}, ${f(q.speed, 2)} m/s, ${same ? `${list(m.map(x => name(x[0])))} ${{ 'dies out': 'both die out by themselves', neutral: `are both about neutral (over ${f(neutral, 0)} s to double or halve)`, grows: 'both grow' }[m[0][1]]}` : list(m.map(x => `${name(x[0])} ${SAY[x[1]]}`))}.`;
       }).join(' ');
       // Slower than the design's slowest speed, which the figures above leave out
-      const slower = air.flatMap(([k, n]) => ((slow[k] || {}).grows || []).filter(q => q.below).map(q => [k, n, q]));
-      const below = slower.length ? `<p>All of this leaves out the speeds under ${f(slowest, 2)} m/s, the slowest that the airplane was designed for. There, close to the stall, it is worse: ${list(slower.map(([k, n, q]) => `at ${f(q.speed, 2)} m/s in ${n}, ${f(100 * (q.speed / d[k].stall.speed - 1), 0)}% above the stall, ${MODE[q.mode][0].replace(/^./, c => c.toLowerCase())} grows, ${doubles(q)}`))}.</p>` : '';
+      const slower = air.map(([k, n]) => {
+        const q = ((slow[k] || {}).grows || []).filter(x => x.below), V = [...new Set(q.map(x => x.speed))];
+        return V.map(v => `at ${f(v, 2)} m/s in ${n}, ${f(100 * (v / d[k].stall.speed - 1), 0)}% above the stall, ${list(q.filter(x => x.speed === v).map(x => `${MODE[x.mode][0].replace(/^./, c => c.toLowerCase())} grows, ${doubles(x)}`))}`);
+      }).flat();
+      const below = slower.length ? `<p>All of this leaves out the speeds under ${f(slowest, 2)} m/s, the slowest that the airplane was designed for. There, close to the stall, it is worse: ${slower.join('; ')}.</p>` : '';
       const all = least.every(q => q[1] > 0);
       div.insertAdjacentHTML('beforeend', `<p>${all ? 'Statically stable in pitch at every speed it was designed to fly' : '<span class="bad">Unstable in pitch at some speeds</span>'}: the static margin is at least ${least.map(q => `${pct(q[1])}% in ${q[0]} (at ${f(q[2], 2)} m/s)`).join(' and ')}. The optimizer held ${pct(L.static_margin_min, 0)}% at ${f(1 + (p.envelope_speeds || []).length + (p.polar_speeds || []).length, 0)} speeds of ordinary air and in the climb; this chart computes ${f(have[0] ? S[have[0][0]].speed.filter(v => v <= vmax).length : 0, 0)} speeds, those between included.</p>${growing ? `<p>Statically stable is not hands-off. At these speeds a slow motion still grows by itself:</p><ul class="plain">${growing}</ul><p>The pilot has to correct it as it starts: the bank with the rudder, the pitch with the elevator.</p>` : ''}${calm ? `<p>${calm}</p>` : ''}${below}`);
       // A single speed's jump far off the others would flatten the panel: it is marked at the edge instead

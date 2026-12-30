@@ -164,13 +164,15 @@ def test_the_turn_s_stall_speed(gentle):
 def test_slow_modes_say_what_the_eigenvalues_do():
     perf = dict(speed=2.3, envelope_speeds=[2.1, 4.6])
     air = dict(speed=[2.0, 2.1, 2.3, 2.5, 2.7, 9.0], spiral_eigenvalue=[1.4, 0.3, -0.5, 0.01, -0.2, 5.0],
-               phugoid_eigenvalue=[-0.4, -0.2, -0.3, 0.9, -0.3, None], phugoid_damping=[0.2, 0.1, 0.4, None, 0.5, None])
+               phugoid_eigenvalue=[-0.4, -0.2, -0.3, 0.9, -0.3, None], phugoid_damping=[0.2, 0.1, 0.4, None, 0.5, None],
+               static_margin=[0.3, 0.1, 0.08, 0.05, 0.06, 0.1])
     least = dict(speed=[2.3], spiral_eigenvalue=[-0.01], phugoid_eigenvalue=[-0.3], phugoid_damping=[0.4])
     found = make_package.slow_modes(dict(performance=perf, stability_over_speed=dict(polar=air), stability_at_min_sink=dict(polar=least)))
     grows = {(q["mode"], q["below"]): q for q in found["air"]["polar"]["grows"]}
     assert set(grows) == {("spiral", False), ("divergence", False), ("spiral", True)}  # 0.01 1/s is neutral; past the charts, nothing
-    assert grows["spiral", False]["speeds"] == [2.1] and not grows["spiral", False]["alone"]
-    assert grows["divergence", False]["speeds"] == [2.5] and grows["divergence", False]["alone"]  # A real root is no swoop
+    assert grows["spiral", False]["speeds"] == [2.1]
+    assert grows["divergence", False]["speeds"] == [2.5]  # A real root is no swoop
+    assert grows["divergence", False]["static_margin"] == 0.05
     assert grows["spiral", True]["time_to_double"] == pytest.approx(np.log(2) / 1.4)
     assert found["air"]["polar"]["at_min_sink"]["modes"] == dict(spiral="neutral", phugoid="dies out")
 
