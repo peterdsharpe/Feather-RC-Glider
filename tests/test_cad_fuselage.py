@@ -187,6 +187,8 @@ def test_no_part_cuts_into_another(design):
     clashes = []
     for i, a in enumerate(names):
         for b in names[i + 1:]:
+            if {a, b} <= {"vtail_mount", "vtail_strap_outer", "vtail_strap_inner"}:
+                continue  # Cloth laid on a faceted print: test_cad_tail_pod's test_the_straps_carry_the_tail
             if overlap(a, b):
                 v = shapes[a].intersect(shapes[b]).Volume()
                 if v > 0.05:  # mm^3
@@ -371,9 +373,9 @@ def test_mass_check(design):
     rows = {group: (cad, model) for group, cad, model, _ in assembly.mass_check(params, parts)}
     for group in ("motor", "motor bolts", "propeller", "brick", "battery"):
         assert rows[group][0] == pytest.approx(rows[group][1], rel=1e-9), group
-    for group, tolerance in (("boom", 0.01), ("pod shell and hatch", 0.1), ("V-tail sheet (core and skins)", 0.1), ("tail adapter", 0.1)):
+    for group, tolerance in (("boom", 0.01), ("pod shell and hatch", 0.1), ("V-tail sheet (core and skins)", 0.1), ("tail adapter and its straps", 0.2)):
         assert rows[group][0] == pytest.approx(rows[group][1], rel=tolerance), group
-    assert rows["V-tail tape hinges and springs"][0] < rows["V-tail tape hinges and springs"][1]
+    assert rows["V-tail tape hinges"][0] < rows["V-tail tape hinges"][1]
     cad, model = (sum(v[i] for v in rows.values()) for i in (0, 1))
     assert cad == pytest.approx(model, rel=0.03)
 
