@@ -1,6 +1,6 @@
 """
 CAD of Feather's pod and boom: the printed motor mount, avionics mount, wing mount and shell on the front of the
-boom; the boom; the bought motor, its bolts, the propeller, the brick and the battery; and the pull lines to the
+boom (the wing's is `feather.cad.wing_mount`'s); the boom; the bought motor, its bolts, the propeller, the brick and the battery; and the pull lines to the
 ruddervators. `parts(params)` returns them all as `feather.cad.parts` types, in the airplane's frame.
 
 The shell is the model's (`geometry.pod_xsecs`, whose sections hold what the pod carries), `hardware.pod_shell_thickness`
@@ -62,25 +62,7 @@ lip = geo.pod_lip * MM  # Height of the rims that locate the brick
 battery_slide = geo.battery_slide * MM  # Either way, to set the CG
 battery_window = 3.0  # Lips left either side of the window in the bottom of the battery slot
 
-### Wing mount [mm]
-saddle_width = 20.0  # Across the side walls; 19.5 mm in 2023
-saddle_wall = 1.2
-saddle_x = (0.08, 0.75)  # Front and rear, over the root chord
-peg_diameter = 3.0  # Rubber-band pegs
-peg_overhang = 5.0  # Beyond each side wall
-spar_socket_length = 15.0  # Along each spar, from the plane of symmetry
-collar_length = 6.0  # Of each collar on the boom, at the ribs
-linkage_hole = 1.5  # Diameter of the passages for the pull lines through the ribs
-# The saddle of the constructions without a spar tube (`_saddle`)
-keel_wall = 0.8  # Of the keel under the root ribs, two extrusion lines (judged)
-seat = 1.0  # Thickness of the keel's seat under the root ribs, below them (judged)
-seat_lip = 0.8  # Of its lips beside them, wide and high (judged)
-frame_thickness = 2.0  # Of the front and rear frames (judged)
-saddle_slide = 10.0  # Of the saddle on the boom, either way, before it is glued, to set the CG (judged; `slide_range`)
-peg_hole = peg_diameter + 0.1  # The pegs are 3 mm bamboo skewers, glued in (judged)
-bamboo_density = 700.0  # [kg/m^3] (judged)
-# Contest rubber strip, 1/16 in: the wing's band [mm, kg/m^3] (judged)
-rubber = dict(width=1.6, thickness=1.1, density=930.0, stretch=2.0)
+linkage_hole = 1.5  # Diameter of the pull lines' passages [mm] (`feather.cad.wing_mount`; the shell's notch)
 
 ### The battery bay [mm]
 brick_tape = 0.1  # Double-sided transfer tape under the brick (judged: foam tape, 1 mm, would press it into the shell)
@@ -394,194 +376,9 @@ def avionics_mount(params: dict) -> cq.Workplane:
     return sleeve.union(brick_tray).union(slot).cut(_boom_bore(params, x0, x1))
 
 
-def _wing_lower_cutter(params: dict, side: int) -> cq.Workplane:
-    """
-    Everything above the lower surface of one half of the wing, from the root to its next cross-section
-    [mm]: a ruled loft, as AeroSandbox lofts the wing, of the cross-sections' lower surfaces, each closed
-    far above, in the planes in which AeroSandbox draws them (normal to the half's span).
-    """
-    wing = geo.make_wing(params)
-    wires = []
-    for i in (0, 1):
-        xsec = wing.xsecs[i]
-        lower = xsec.airfoil.to_airfoil().lower_coordinates()  # The station's airfoil (`geometry.wing_airfoil_at`)
-        lower = lower[np.argsort(lower[:, 0])]
-        xg, _, zg = wing._compute_frame_of_WingXSec(i)
-        c = float(xsec.chord) * MM
-        local = [(-5.0, lower[0, 1] * c)] + [(x * c, z * c) for x, z in lower]
-        local += [(c + 5, lower[-1, 1] * c), (c + 5, 60.0), (-5.0, 60.0)]
-        origin = np.array(xsec.xyz_le, dtype=float) * MM
-        pts = [cq.Vector(*(origin + u * np.array(xg) + w * np.array(zg))) for u, w in local]
-        wires.append(cq.Wire.makePolygon(pts, close=True))
-    cutter = cq.Workplane().add(cq.Solid.makeLoft(wires, ruled=True))
-    return cutter.mirror("XZ") if side < 0 else cutter
-
-
-def wing_mount(params: dict) -> cq.Workplane:
-    """
-    The wing mount [mm], in LW-PLA: a saddle on the boom whose top takes the lower surface of both wing
-    halves at their dihedral, made of two side walls and three ribs (front, at the spar, rear), each rib
-    with a collar on the boom;
-    for a wing with a spar tube (the cast and hot-wired wings of before 2026-12-27), sockets for the root ends of
-    both tubes (`geometry.spar_ends`), whose foam must be relieved around them, as they stand above the wing's
-    lower surface; a rubber-band peg at the front and rear, through the ribs below the boom, to hold the wing
-    down; and passages over the boom for the two pull lines.
-
-    The constructions of `feather.constructions` (A, A', H, B', B) have no tube: `_saddle`.
-    """
-    if not has_spar_tube(params):
-        return _saddle(params)
-    c = params["wing_chords"][0] * MM
-    x0, x1 = saddle_x[0] * c, saddle_x[1] * c
-    z_boom = geo.boom_z * MM
-    r_out = boom_radius(params, x0) + clearance + wall
-    z_peg = z_boom - r_out - peg_diameter / 2
-    z_bottom = z_peg - peg_diameter / 2
-    root, end = geo.spar_ends(params)
-    root = [float(v) * MM for v in root]
-    end = [float(v) * MM for v in end]
-    x_spar = root[0]
-    s = saddle_width / 2
-    t = saddle_wall
-
-    ribs, collars = None, None
-    for xr in (x0, x_spar - t / 2, x1 - t):
-        rib = _box(xr, xr + t, -s, s, z_bottom, 30)
-        collar = _rod(xr + t / 2 - collar_length / 2, xr + t / 2 + collar_length / 2, 0, z_boom, r_out)
-        ribs = rib if ribs is None else ribs.union(rib)
-        collars = collar if collars is None else collars.union(collar)
-    ### Side walls, from the boom's axis up to the wing, on which the wing rests
-    walls = _box(x0, x1, -s, s, z_boom, 30).cut(_box(x0 - 1, x1 + 1, -s + t, s - t, z_boom - 1, 31))
-    saddle = collars.union(walls).union(ribs)
-    for side in (1, -1):
-        saddle = saddle.cut(_wing_lower_cutter(params, side))
-    ### A web along the spar rib, from the boom up to the spar's axis, to carry the joiner. The spar runs on
-    # the airfoil's mean line, above the wing's lower surface, so the web stands into the foam, as the
-    # sockets do.
-    saddle = saddle.union(_box(x_spar - t / 2, x_spar + t / 2, -s, s, z_boom, root[2]))
-
-    ### Spar joiner: a tube along each half of the spar, from the plane of symmetry
-    r_spar = params["spar_diameters"][0] * MM / 2 + clearance
-    sockets, bores = None, None
-    for side in (1, -1):
-        d = cq.Vector(end[0] - root[0], side * (end[1] - root[1]), end[2] - root[2]).normalized()
-        start = cq.Vector(*root) - d * 0.5
-        tube = cq.Workplane(cq.Plane(origin=start, xDir=(0, 0, 1) if abs(d.z) < 0.9 else (1, 0, 0), normal=d))
-        socket = tube.circle(r_spar + wall).extrude(spar_socket_length + 0.5)
-        bore = tube.circle(r_spar).extrude(spar_socket_length + 1)
-        sockets = socket if sockets is None else sockets.union(socket)
-        bores = bore if bores is None else bores.union(bore)
-    saddle = saddle.union(sockets)
-    return _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out)
-
-
 def shell_end(params: dict) -> float:
     """x [mm] where the pod's shell ends on the boom."""
     return float(geo.pod_xsecs(params)[-1].xyz_c[0]) * MM
-
-
-def saddle_layout(params: dict) -> dict:
-    """The saddle's stations [mm]: x_front and x_rear (its frames' middles, the pegs under them), x_spar (at the root),
-    slope (dx/dy of the spar line), cap (its width), z_peg, and half (its half width)."""
-    from feather.cad import builtup
-
-    c, hs = params["wing_chords"][0] * MM, params["span"] / 2 * MM
-    root = builtup.station(params, 0.0)
-    x_front = max(saddle_x[0] * c, shell_end(params) + 1.0 + collar_length / 2)
-    r_out = boom_radius(params, x_front) + clearance + wall
-    slope = float(builtup.station(params, hs).x_spar - root.x_spar) / hs
-    return dict(x_front=x_front, x_rear=c + 1.0 + collar_length / 2, cap=root.cap_width,
-                x_spar=root.x_spar + slope * builtup._brace(params)["y0"],  # Where the dihedral puts the plane of symmetry
-                slope=slope / onp.cos(onp.radians(params["wing_dihedral"])),
-                z_peg=geo.boom_z * MM - r_out - peg_hole / 2 - 0.5, half=saddle_width / 2, r_out=r_out)
-
-
-def slide_range(params: dict) -> tuple:
-    """How far [mm] the saddle can slide on the boom, forward and aft of its designed place, before it is glued: forward to
-    1 mm behind the shell's end."""
-    ahead = saddle_layout(params)["x_front"] - collar_length / 2 - shell_end(params) - 1.0
-    return float(min(saddle_slide, max(ahead, 0.0))), saddle_slide
-
-
-def _saddle(params: dict) -> cq.Workplane:
-    """
-    The wing mount of a wing without a spar tube [mm], in LW-PLA. It carries the wing where the wing has structure:
-    a keel in the plane of symmetry, from the boom up to a seat along the two root ribs, from the front frame to the
-    trailing edge; a bulkhead across the boom under both halves' bottom spar caps, swept as they are; and a front frame
-    under the D-box (or the glassed nose). On an open-bottomed wing (A, H), low lips beside the root ribs and behind
-    the caps locate it. The collars slide on the boom until the airplane is balanced (`slide_range`), then are glued.
-    A bamboo peg through a lug under the front collar and one under the rear collar, behind the trailing edge, take the
-    rubber band that holds the wing down.
-    """
-    s = saddle_layout(params)
-    z_boom, half, r_out = geo.boom_z * MM, s["half"], s["r_out"]
-    x_f, x_r, x_te = s["x_front"], s["x_rear"], params["wing_chords"][0] * MM
-    wing = [_wing_lower_cutter(params, side) for side in (1, -1)]  # All above the lower surface, each half's
-
-    def up_to_wing(part, dz=0.0):
-        for w in wing:
-            part = part.cut(w.translate((0, 0, dz)))
-        return part
-
-    def gusset(x0, x1, slope):
-        """A wall across, x0 to x1 at the root and swept by `slope`, from the collar out to the half width at the wing."""
-        plan = None
-        for side in (1, -1):
-            wedge = (cq.Workplane("XY", origin=(0, 0, z_boom))
-                     .polyline([(x0, 0), (x0 + slope * half, side * half), (x1 + slope * half, side * half), (x1, 0)]).close().extrude(40))
-            plan = wedge if plan is None else plan.union(wedge)
-        z_out = 3.0 - half * 0.2  # Under its outer end, this far above the boom's axis + r_out
-        front = (cq.Workplane("YZ", origin=(min(x0, x1) - 1, 0, 0))
-                 .polyline([(-r_out, z_boom), (r_out, z_boom), (half, z_boom + r_out + max(z_out, 0.5)), (half, 40), (-half, 40),
-                            (-half, z_boom + r_out + max(z_out, 0.5))]).close().extrude(x1 - x0 + abs(slope) * half + 2))
-        return plan.intersect(front)
-
-    ### Along the root ribs: prisms across y of the root section's lower surface
-    root = geo.make_wing(params).xsecs[0]
-    lower = onp.asarray(root.airfoil.to_airfoil().lower_coordinates(), dtype=float)
-    lower = lower[onp.argsort(lower[:, 0])] * float(root.chord) * MM
-    t = onp.radians(float(root.twist_deg))
-    turned = onp.array(root.xyz_le, dtype=float)[[0, 2]] * MM + onp.stack(
-        [lower[:, 0] * onp.cos(t) + lower[:, 1] * onp.sin(t), lower[:, 1] * onp.cos(t) - lower[:, 0] * onp.sin(t)], axis=1)
-
-    def along(x0, x1, y0, y1, dz0, dz1):
-        """Between the root's lower surface moved by dz1 and by dz0 (None: the boom's axis), from x0 to x1, y0 to y1."""
-        x = onp.unique(onp.r_[x0, x1, turned[(turned[:, 0] > x0) & (turned[:, 0] < x1), 0]])
-        z = onp.interp(x, *turned.T)  # On past the trailing edge at its height
-        base = [(x1, z_boom), (x0, z_boom)] if dz0 is None else list(zip(x[::-1], z[::-1] + dz0))
-        return cq.Workplane("XZ", origin=(0, y1, 0)).polyline([*zip(x, z + dz1), *base]).close().extrude(y1 - y0)
-
-    t_rib = _rib_pair_half_width(params)
-    seat_half = t_rib + seat_lip
-    saddle = along(x_f, x_r, -keel_wall / 2, keel_wall / 2, None, -seat / 2).union(along(x_f, x_te, -seat_half, seat_half, -seat, 0.0))
-    saddle = saddle.union(up_to_wing(gusset(x_f - frame_thickness / 2, x_f + frame_thickness / 2, 0.0)))
-    x_c = s["x_spar"]
-    saddle = saddle.union(up_to_wing(gusset(x_c - s["cap"] / 2, x_c + s["cap"] / 2, s["slope"])))
-    if params["wing_construction"] in ("A", "H"):
-        x_l = x_c + s["cap"] / 2 + 0.3  # Behind the caps
-        stop = up_to_wing(gusset(x_l - 0.5, x_l + 1.2, s["slope"]), seat_lip)
-        room = up_to_wing(gusset(x_l - 1.0, x_l, s["slope"]).union(_box(x_l - 5, x_l + 9, -seat_half, seat_half, z_boom, 41)))
-        room = gusset(x_l - 1.0, x_l, s["slope"]).union(_box(x_l - 5, x_l + 9, -seat_half, seat_half, z_boom, 41)).cut(room)
-        saddle = saddle.union(stop.cut(room))
-        for y0 in (-seat_half, t_rib):
-            saddle = saddle.union(along(x_l + 0.5, x_te - 4.5, y0, y0 + seat_lip, -seat / 2, seat_lip))
-    z_peg = s["z_peg"]
-    for x in (x_f, x_c, x_r):
-        saddle = saddle.union(_rod(x - collar_length / 2, x + collar_length / 2, 0, z_boom, r_out))
-    for x in (x_f, x_r):  # The pegs' lugs
-        lug = _box(x - collar_length / 2, x + collar_length / 2, -3.0, 3.0, z_peg - peg_hole / 2 - 1.2, z_boom)
-        saddle = saddle.union(lug).cut(cq.Workplane("XZ", origin=(x, 10, z_peg)).circle(peg_hole / 2).extrude(20))
-    for y in (linkage_hole, -linkage_hole):  # The pull lines, over the boom
-        saddle = saddle.cut(_rod(x_f - collar_length, x_r + collar_length, y, z_boom + r_out + linkage_hole / 2 + 0.1, linkage_hole / 2))
-    return saddle.cut(_boom_bore(params, x_f - collar_length / 2, x_r + collar_length))
-
-
-def _rib_pair_half_width(params: dict) -> float:
-    """Half the width [mm] of the two root ribs side by side with their caps, and 0.1 mm of room."""
-    from feather import constructions
-
-    t = constructions.settings_of(params).rib_sheet * MM
-    return max(t, t / 2 + hw.rib_cap_width * MM / 2) + 0.1
 
 
 def has_spar_tube(params: dict) -> bool:
@@ -592,58 +389,17 @@ def has_spar_tube(params: dict) -> bool:
     return params.get("wing_construction") not in constructions.CONSTRUCTIONS
 
 
-def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
-    """The saddle with its pegs, the passages for the pull lines, the boom's bore and the spar's (`bores`, or None)."""
-    z_boom = geo.boom_z * MM
-    s, t = saddle_width / 2, saddle_wall
-    pegs = None
-    for xp in (x0 + t / 2, x1 - t / 2):  # Through the front and rear ribs
-        peg = (
-            cq.Workplane("XZ", origin=(0, s + peg_overhang, 0))
-            .center(xp, z_peg)
-            .circle(peg_diameter / 2)
-            .extrude(saddle_width + 2 * peg_overhang)
-        )
-        pegs = peg if pegs is None else pegs.union(peg)
-    saddle = saddle.union(pegs)
-    ### Passages for the two pull lines, over the boom, from the servos to the V-tail
-    z_line = z_boom + r_out + linkage_hole / 2 + 0.1
-    lines = _rod(x0 - collar_length, x1 + collar_length, linkage_hole, z_line, linkage_hole / 2)
-    lines = lines.union(_rod(x0 - collar_length, x1 + collar_length, -linkage_hole, z_line, linkage_hole / 2))
-    saddle = saddle if bores is None else saddle.cut(bores)
-    return saddle.cut(lines).cut(_boom_bore(params, x0 - collar_length, x1 + collar_length))
-
-
 def pod_parts(params: dict) -> dict:
     """The printed parts of the pod: {name: (shape in geometry axes [mm], density [kg/m^3])}."""
+    from feather.cad import wing_mount
+
     return {
         "motor_mount": (motor_mount(params), pla_density),
         "avionics_mount": (avionics_mount(params), hw.lw_pla_density),
-        "wing_mount": (wing_mount(params), hw.lw_pla_density),
+        "wing_mount": (wing_mount.mount(params), hw.lw_pla_density),
         **{k: (v, hw.lw_pla_density) for k, v in shell_halves(params).items()},
         "pod_hatch": (pod_hatch(params), hw.lw_pla_density),
     }
-
-
-def rubber_paths(params: dict) -> dict:
-    """
-    The rubber bands' closed paths as stretched [mm], {name: (N, 3)}: the wing's, a loop from one end of the front peg
-    over the wing to the other end of the rear peg, under it, and back crosswise (its strands cross over the root).
-    """
-    out = {}
-    if not has_spar_tube(params):
-        s = saddle_layout(params)
-        c, r, y = params["wing_chords"][0] * MM, peg_diameter / 2 + rubber["thickness"], s["half"] + peg_overhang - 2
-        g = onp.tan(onp.radians(params["wing_dihedral"]))
-        top = float(onp.max(geo.wing_airfoil_at(params, 0.0).upper_coordinates()[:, 1])) * c + y * g + 1
-        z = s["z_peg"] - peg_hole / 2 - 1.2 - rubber["thickness"]  # Under the lugs
-
-        def over(sy):  # From the front peg's end at side sy, round each peg, to the rear peg's at the other side
-            return [(s["x_front"], sy * y, z), (s["x_front"] - r, sy * y, s["z_peg"]), (-2.0, sy * y, y * g - 1), (0.35 * c, sy * y * 0.3, top), (c + 1.5, -sy * y, y * g + 1),
-                    (s["x_rear"] + r, -sy * y, s["z_peg"]), (s["x_rear"], -sy * y, z)]
-
-        out["wing_band"] = onp.array([*over(1), *over(-1)[::-1], over(1)[0]])
-    return out
 
 
 def _tube(start, end, r_out, r_in=0.0) -> cq.Shape:
@@ -754,16 +510,18 @@ def hub_note(params: dict) -> str:
 def pull_line_paths(params: dict) -> dict:
     """
     The two pull lines' paths [mm] in geometry axes, {side: (N, 3) array}: from the brick's rear face, aft over the
-    boom through the passages in the wing mount (a saddle's are in its front frame and its spar bulkhead; from there the lines
-    run in the open over its rear collar), through the tail adapter's guide, to the hole in the
+    boom through the passages in the wing mount (a pylon's are two straight holes), through the tail adapter's guide, to the hole in the
     ruddervator's horn (the right line to the right horn). Where they leave the brick is judged: at the passages'
     height, 1.5 mm either side of the plane of symmetry.
     """
+    from feather.cad import wing_mount
+
     c = params["wing_chords"][0] * MM
-    x0, x1 = saddle_x[0] * c, saddle_x[1] * c + collar_length
+    x0, x1 = wing_mount.saddle_x[0] * c, wing_mount.saddle_x[1] * c + wing_mount.collar_length
+    through = None
     if not has_spar_tube(params):
-        s = saddle_layout(params)
-        x0, x1 = s["x_front"], s["x_spar"] + s["cap"] / 2 + 1.5  # The bulkhead's rear face, with its stop
+        s = wing_mount.layout(params)
+        x0, x1, through = s["x_nose"], s["x_tail"], s["z_line"]
     z_line = geo.boom_z * MM + boom_radius(params, x0) + clearance + wall + linkage_hole / 2 + 0.1
     bx1 = avionics_layout(params)["brick"][1]
     a = tail.adapter(params)
@@ -776,7 +534,7 @@ def pull_line_paths(params: dict) -> dict:
         hole = tail.panel_matrix(params, side) @ onp.array([x_h + 1.5, y_h, tail.horn_hole_z(params), 1.0])
         out[side] = onp.array([
             (bx1, side * linkage_hole, z_line),
-            (x1, side * linkage_hole, z_line),
+            *([(x1, side * linkage_hole, z_line)] if through is None else [(x, side * wing_mount.passage_y, through) for x in (x0, x1)]),
             (x_guide - 1.0, side * y_guide, z_guide),
             (x_guide + tail.guide_length, side * y_guide, z_guide),
             tuple(hole[:3]),
@@ -808,14 +566,6 @@ def _transformed(shape, m: onp.ndarray) -> cq.Shape:
     return cq.Shape.cast(BRepBuilderAPI_Transform(shape.wrapped, t, True).Shape())
 
 
-def _turned_to_fit(shape) -> onp.ndarray:
-    """`_bed` of an upright part, turned about z until it fits the printer's bed: a long one lies across its diagonal."""
-    from feather.cad import jig
-
-    m = jig.bed_placement(shape.val() if hasattr(shape, "val") else shape)
-    return _bed(shape, m[:3, :3])
-
-
 X_UP = onp.array([[0.0, 0, -1], [0, 1, 0], [1, 0, 0]])  # Turns x into z: a part printed standing on its front face
 
 
@@ -824,18 +574,20 @@ def parts(params: dict) -> list:
     Every part of the pod and boom, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types:
     the printed motor mount, avionics mount, wing mount and shell (each with its pose on the printer's bed), the
     boom, the motor and its bolts, the propeller, the brick (with its receiver, ESC and two linear servos), the
-    battery and the hatch's pad under it, the pegs and rubber band of the wing, the wires (one length for all of them, with the
+    battery and the hatch's pad under it, the wing's screws and block, the wires (one length for all of them, with the
     mass `hardware.pod_mass` allows them), and the two pull lines.
     """
+    from feather.cad import wing_mount
+
     printed = pod_parts(params)
     poses = {  # How each prints (judged): the motor mount and the shell standing on their front faces, the others
         # upright, as drawn
-        "motor_mount": X_UP, "pod_shell_bottom": X_UP, "pod_shell_top": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3), "pod_hatch": X_UP,
+        "motor_mount": X_UP, "pod_shell_bottom": X_UP, "pod_shell_top": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3) if has_spar_tube(params) else X_UP, "pod_hatch": X_UP,
     }
     out = [
         SolidPart(name=k, group="printed", material="PLA" if density == pla_density else "LW-PLA", density=density,
                   shape=shape, mirrored_twin=False, frame="airplane", printed=True,
-                  print_placement=_turned_to_fit(shape) if k == "wing_mount" and not has_spar_tube(params) else _bed(shape, poses[k]), label=k.replace("_", " "))
+                  print_placement=_bed(shape, poses[k]), label=k.replace("_", " "))
         for k, (shape, density) in printed.items()
     ]
     bought = bought_shapes(params)
@@ -875,22 +627,7 @@ def parts(params: dict) -> list:
     ]
     if has_spar_tube(params):
         return out
-    s = saddle_layout(params)
-    reach = s["half"] + peg_overhang
-    out += [
-        StockPart(name=f"wing_peg_{name}", group="fastening", material="bamboo", stock="bamboo skewer 3 mm", section=(peg_diameter,),
-                  density=bamboo_density, path=onp.array([(s[f"x_{name}"], -reach, s["z_peg"]), (s[f"x_{name}"], reach, s["z_peg"])]),
-                  mirrored_twin=False, frame="airplane", label=f"{name} peg of the wing's rubber band")
-        for name in ("front", "rear")
-    ]
-    for name, path in rubber_paths(params).items():
-        around = float(onp.sum(onp.linalg.norm(onp.diff(path, axis=0), axis=1))) / rubber["stretch"]
-        thin = rubber["stretch"] ** -0.5  # As stretched
-        out.append(StockPart(
-            name=name, group="fastening", material="rubber", stock=f"contest rubber 1/16 in, tied in a loop {around:.0f} mm round, slack",
-            section=(rubber["width"] * thin, rubber["thickness"] * thin), density=rubber["density"], path=path,
-            up=onp.tile([0.0, 0.0, 1.0], (len(path), 1)), mirrored_twin=False, frame="airplane",
-            label=f"drawn as stretched {rubber['stretch']:g} times"))
+    out += wing_mount.parts(params)
     pad = battery_pad(params)
     out.append(StockPart(
         name="battery_pad", group="fastening", material="soft foam", stock=f"PE foam, cut {pad['thickness']:.0f} mm, pressed to",

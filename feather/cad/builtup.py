@@ -43,6 +43,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   the strip, under the film). It does not bend edgewise, and the trailing edge turns at the ribs: one straight length a bay,
   mitred where two meet on a rib, and under each such joint a splice of the same strip, which carries the bending of the
   films' pull across it (`te_splices`). The leading-edge strip, of balsa, is cracked where it turns (`turns`);
+- the root rib has no nose: the wing mount's block fills the D-box there, across both halves (`wing_mount.root_block`), and the root
+  rib caps' strips end on it;
 - the root rib's tail stands behind the brace's way in, clear of the caps: a balsa gusset behind the brace, `_root_gusset`,
   joins it to them and to the web;
 - the rib caps carry each rib tail's moment past the spar, on A and A' (`Station.over_spar`): the top one runs on, over the
@@ -81,7 +83,7 @@ ends), its edges glued to the caps' inner faces with epoxy. Two things size it, 
 its bond, which takes each cap's force (that moment over the caps' distance) through the area where the brace's edge lies on
 the cap, at `BRACE_BOND_STRENGTH` with a margin of `BRACE_BOND_MARGIN` (`_brace`). Each half slides onto it along its own spar caps
 (`slide_direction`), so its edges are no deeper than the gap between the caps anywhere on that way (`_brace_edges`), and the
-root rib is open over it (`_brace_way`). It is one flat part in the airplane's frame (`mirrored_twin` False), straight across
+root rib is open over it (`_brace_way`). It leans as the caps do (`_brace_lean`), and so has square edges: nothing to file but its outline. It is one flat part in the airplane's frame (`mirrored_twin` False), straight across
 the swept spar's V, which it crosses halfway along each arm: the sweep, not the arm, then limits the area. The rib
 pieces it passes end at its faces; on H, B' and B the foam is relieved by hand where it stands.
 
@@ -119,6 +121,7 @@ JOINT_RAMP = 8.0  # Behind the spar caps, over which a top rib cap sinks under t
 JOINT_LAP = 4.0  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves [mm] (`structures.rib_beams` checks it)
 JOINT_STEP = 8.0  # Ahead of the spar caps, over which cap and joint strip sink into the edges of the nose [mm] (judged, as JOINT_RAMP)
 JOINT_NOSE = 2.0  # From the leading-edge strip to their front ends [mm] (judged: clear of its glue and its sanding)
+ROOT_STRIP = 1.0  # How far the root ribs' run on ahead of the spar caps, on the block there [mm] (judged: clear of the wing's rear screw)
 SLIVER = 0.05  # Pieces of a boolean smaller than this [mm^2] are dropped
 BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Carbon plate as sold [mm] (judged: common stock)
 BRACE_STRENGTH = 500e6  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
@@ -667,16 +670,17 @@ class Station:
         nrm = np.stack([-nrm[:, 1], nrm[:, 0]], axis=1) * sign
         return seg, np.clip(t, 0.01, self.t_rc), nrm / np.linalg.norm(nrm, axis=1)[:, None]
 
-    def over_spar(self, upper, x_tail, x_end, depth):
+    def over_spar(self, upper, x_tail, x_end, depth, x_start=None):
         """What of a rib cap (`upper`), or of a joint strip, lies from the nose to x' `x_end` on the tail: (points of its outer face,
-        thickness, outward normals), as `rib_cap`. Its outer face is `depth` [mm] inside the section at `x_end`; the sheet's
+        thickness, outward normals), as `rib_cap`; from x' `x_start`, if that is given. Its outer face is `depth` [mm] inside the section at `x_end`; the sheet's
         thickness less its own where it crosses the spar cap, to the tail's front at `x_tail`; and the sheet's on the nose. A cap thicker than a third
         of the sheet is sanded down to that on its way there, or the sheet could not take it in."""
         t = min(self.t_rc, self.t_skin / 3)
         crossing = self.t_skin - t
         knots = np.array([self.x_cap_front - JOINT_STEP, self.x_cap_front, max(self.x_cap_aft, x_tail), x_end])
-        b = _between(self.inset(0.0)[0 if upper else 1], self.le_square()[1] + JOINT_NOSE, x_end)
-        x = np.union1d(b[:, 0], knots)
+        x_start = self.le_square()[1] + JOINT_NOSE if x_start is None else x_start
+        b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_end)
+        x = np.union1d(b[:, 0], knots[knots > x_start])
         z = (self.z_upper if upper else self.z_lower)(0.0, x)
         nrm = np.stack([-np.gradient(z, x), np.ones(len(x))], axis=1) * (1 if upper else -1)
         nrm /= np.linalg.norm(nrm, axis=1)[:, None]
@@ -728,13 +732,23 @@ def slide_direction(params) -> np.ndarray:
     return v / np.linalg.norm(v)
 
 
+def _brace_lean(params) -> tuple:
+    """How the brace leans: the slope (dz/dx) of its thickness, the mean of the two caps' at the root, so that its edges are square; and
+    how far forward [mm per mm along the half] it stands, therefore, where the dihedral takes it higher."""
+    root = station(params, 0.0)
+    slope = np.tan(np.mean([np.arctan2(*root.cap_frame(upper)[1][::-1]) for upper in (True, False)]) - root.t)
+    return float(slope), float(np.sin(_dihedral(params)) * slope)
+
+
 def _brace_edges(params, x, t, y1, glue=BRACE_GLUE, n=17):
-    """(y, top, bottom) [mm, half's frame] of the edges of a plate `t` thick, its middle plane at x, from y = 0 to y1, on its
-    front and aft faces (the last axis), as filed to the caps' slope: the highest and lowest that slide in along
+    """(y, top, bottom) [mm, half's frame] of the edges of a plate `t` thick, its middle plane at x in the plane of symmetry, from y = 0 to
+    y1, on its front and aft faces (the last axis), leaning as `_brace_lean`, its edges square: the highest and lowest that slide in along
     `slide_direction` past every place between the root and their own, less `glue`."""
     y = np.linspace(0.0, y1, n)
     sts = [station(params, q) for q in y]
+    lean, forward = _brace_lean(params)
     x_spar = np.array([st.x_spar for st in sts])
+    x = x - forward * y
     rise = slide_direction(params)
     rise = rise[2] / rise[1]
     out = []
@@ -743,9 +757,10 @@ def _brace_edges(params, x, t, y1, glue=BRACE_GLUE, n=17):
         z0, dz = z.mean(axis=1), (z[:, 1] - z[:, 0]) / 2
         edge = []
         for i in range(n):  # The point's distance behind the spar line stays as the half slides
-            off = x + np.array([-0.5, 0.5]) * t - x_spar[i]
+            off = x[i] + np.array([-0.5, 0.5]) * t - x_spar[i] + sign * lean * sts[0].h_web / 2
             edge.append(pick(z0[: i + 1, None] + dz[: i + 1, None] * off + rise * (y[i] - y[: i + 1, None]), axis=0))
-        out.append(np.array(edge) + sign * glue)
+        across = np.array([-0.5, 0.5]) * t * lean  # Square to the plate: the deeper corner sets the edge
+        out.append(pick(np.array(edge) - across, axis=1)[:, None] + across + sign * glue)
     return y, out[0], out[1]
 
 
@@ -774,18 +789,18 @@ def _brace(params):
     w = root.cap_width
     middle = root.to_half(np.array([root.xs, (root.stack_inner(True, root.xs) + root.stack_inner(False, root.xs)) / 2]))
     y_sym = float(middle[1]) * np.tan(_dihedral(params))  # Where the half meets the plane of symmetry, at the spar's height
+    lean, forward = _brace_lean(params)
 
     def size(t, arm):
         """The brace `t` thick with arms `arm` long from the plane of symmetry, crossing the spar line halfway along each."""
         y = np.linspace(0, arm, 201)
-        over = np.clip((w + t) / 2 - np.abs(slope * (arm / 2 - y)), 0, min(t, w))  # The cap's width on its edge
+        over = np.clip((w + t) / 2 - np.abs((slope + forward) * (arm / 2 - y)), 0, min(t, w))  # The cap's width on its edge
         area = float(np.trapezoid(over, y))
-        x, y1 = root.x_spar + slope * (y_sym + arm / 2), y_sym + float(arm)
+        x, y1 = root.x_spar + slope * (y_sym + arm / 2) + forward * (y_sym + arm / 2), y_sym + float(arm)
         _, top, bottom = _brace_edges(params, x, t, y1, n=2)
-        d = np.maximum(np.linspace(*(top[0] - bottom[0]), 9), DEPTH_MIN)  # Across its thickness, at the middle
-        inertia = float(np.trapezoid(d**3 / 12, np.linspace(0, t, 9)))
-        stress = moment * float(d.max()) / 2 / inertia * 1e9
-        return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y1, moment=moment, height=float(d.mean()), x=x, slope=slope,
+        d = max(float(top[0, 0] - bottom[0, 0]) / np.hypot(1.0, lean), DEPTH_MIN)  # Square to its edges, at the middle
+        stress = moment / (t * d**2 / 6) * 1e9
+        return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y1, moment=moment, height=d, x=x, slope=slope, lean=lean, forward=forward,
                     stress=stress, plate_margin=BRACE_STRENGTH / (FITTING_FACTOR * stress), force=force, bond_area=area,
                     bond_margin=BRACE_BOND_STRENGTH * area * 1e-6 / (FITTING_FACTOR * force))
 
@@ -805,8 +820,9 @@ def _brace(params):
 def _brace_way(params, brace, y) -> np.ndarray:
     """The room [mm behind the spar line, front and aft] that the brace takes at span y on its way in along the caps: that of
     all of it that passes there."""
-    off = brace["x"] - np.array([station(params, q).x_spar for q in (min(y, brace["y1"]), brace["y1"])])
-    return np.array([off.min(), off.max()]) + np.array([-1, 1]) * (brace["thickness"] / 2 + BRACE_ROOM)
+    ends = (min(y, brace["y1"]), brace["y1"])
+    off = brace["x"] - np.array([station(params, q).x_spar + brace["forward"] * q for q in ends])
+    return np.array([off.min(), off.max()]) + np.array([-1, 1]) * (brace["thickness"] / 2 + abs(brace["lean"]) * brace["height"] / 2 + BRACE_ROOM)
 
 
 def brace_note(params) -> str:
@@ -823,10 +839,8 @@ def brace_note(params) -> str:
 
 
 def brace_trial_depth(params) -> float:
-    """The depth [mm] of a square-edged plate as thick as the brace that a moment bends to the same stress as the brace's filed
-    section at its middle, its weakest: a trial joint's plate."""
-    b = _brace(params)
-    return float(np.sqrt(6 * b["moment"] / (b["stress"] * b["thickness"] * 1e-3)) * 1e3)
+    """The depth [mm] of a trial joint's plate, as thick as the brace: the brace's own at its middle, its weakest."""
+    return _brace(params)["height"]
 
 
 def proof_load(params) -> dict:
@@ -1099,7 +1113,9 @@ def _rib_body(st: Station, brace=None, wedge=False):
     if kind in ("A", "A'"):  # The top cap's way to the nose, and the joint strip's, which ends ahead of the front tab
         front, width = _tab_places(st, st.to_half(out["tail"]))[0]
         x_tab = float(_unturn(np.array([front - width / 2, st.to_half(np.array([x_aft, 0.0]))[1]]), st.t, st.x_spar, st.xs)[0])
-        out["joint"] = [st.over_spar(True, x_aft, x_aft + JOINT_RAMP, 0.0), st.over_spar(False, x_aft, min(x_aft + JOINT_LAP, x_tab - 0.3), st.t_rc)]
+        # The root ribs' end on the block there, at the spar caps' front edge (`wing_mount.root_block`), clear of the wing's rear screw
+        start = st.x_cap_front - ROOT_STRIP if st.y == 0 else None
+        out["joint"] = [st.over_spar(True, x_aft, x_aft + JOINT_RAMP, 0.0, start), st.over_spar(False, x_aft, min(x_aft + JOINT_LAP, x_tab - 0.3), st.t_rc, start)]
         for piece in [k for k in ("nose", "tail") if out[k] is not None]:
             face = _face(out[piece])
             for seg, t, nrm in out["joint"]:
@@ -1132,7 +1148,7 @@ def _tab_places(st: Station, tail_half):
     width = min(TAB_WIDTH, (spare - gap) / 2)
     if width < 1.0:
         raise ValueError(f"The rib at y = {st.y:.0f} mm has {end - aft:.1f} mm of balsa behind the spar: no room for two jig tabs")
-    front = max(aft + gap, float(tail_half[:, 0].min()) + TAB_EDGE) + width / 2  # On the root rib, behind the brace
+    front = max(aft + gap, float(tail_half[:, 0].min()) + JOINT_LAP + 0.5) + width / 2  # On the root rib, behind the brace and the joint strip's lap
     rear = float(st.to_half(np.array([TAB_X_TAIL * st.c, 0.0]))[0])
     return [(front, width), (float(np.clip(rear, front + width + TAB_APART, end - width / 2)), width)]
 
@@ -1406,6 +1422,8 @@ def _build(params):
             i, y, st = r["index"], r["y"], r["station"]
             T, stretch = _rib_placement(params, y, i, n, st.t_rib)
             for piece, outline in r["pieces"].items():
+                if i == 0 and piece == "nose":  # The block across the root is in its place (`wing_mount.root_block`)
+                    continue
                 extra["rib_area"] += abs(_area(outline)) * stretch
                 marks = []
                 for xc, w in _tab_places(st, outline) if piece == "tail" else ():
@@ -1553,11 +1571,10 @@ def _build(params):
             heights=h_fill, label=f"wedge between the caps outboard of the web, y {web_to:.0f}-{fill_to:.0f} mm, grain along the "
                                   f"span, sanded from {h_fill[0]:.2f} to {h_fill[-1]:.2f} mm high"))
 
-    # Dihedral brace, in the web's place at the root, across both halves (airplane frame), its edges on the caps: its
-    # outline as deep as slides in between them (`_brace_edges`), to be filed to their slope across its thickness
-    t_b, arm = brace["thickness"], brace["arm"]
+    # Dihedral brace, in the web's place at the root, across both halves (airplane frame), its edges on the caps: as deep as
+    # slides in between them (`_brace_edges`), leaning as they do, so with square edges
+    t_b, arm, a_b = brace["thickness"], brace["arm"], np.arctan(brace["lean"])
     y_b, tops, bots = _brace_edges(params, brace["x"], t_b, brace["y1"])
-    bevels = np.degrees(np.arctan([(e[0, 1] - e[0, 0]) / t_b for e in (tops, bots)]))
 
     def to_air(y, z):  # The half's (y, z) to the airplane's (y, z)
         return np.stack([y * np.cos(g) - z * np.sin(g), y * np.sin(g) + z * np.cos(g)], axis=-1)
@@ -1567,23 +1584,20 @@ def _build(params):
         a, b = line[0], line[1]
         return a + (b - a) * (0 - a[0]) / (b[0] - a[0])
 
-    def both_halves(top, bottom):
-        right_top, right_bot = to_air(y_b, top), to_air(y_b, bottom)
-        rt = np.vstack([[at_center(right_top)], right_top[right_top[:, 0] > 0]])
-        rb = np.vstack([[at_center(right_bot)], right_bot[right_bot[:, 0] > 0]])
-        mirror = np.array([-1.0, 1.0])
-        return _dedupe(np.vstack([rb, rt[::-1], (rt * mirror)[1:], (rb * mirror)[::-1][:-1]]))
-
-    outline = _ccw(both_halves(tops.max(axis=1), bots.min(axis=1)))  # The blank, before its edges are filed
-    x_face = brace["x"] - t_b / 2
+    right_top, right_bot = to_air(y_b, tops.mean(axis=1)), to_air(y_b, bots.mean(axis=1))
+    rt = np.vstack([[at_center(right_top)], right_top[right_top[:, 0] > 0]])
+    rb = np.vstack([[at_center(right_bot)], right_bot[right_bot[:, 0] > 0]])
+    mirror = np.array([-1.0, 1.0])
+    outline = _dedupe(np.vstack([rb, rt[::-1], (rt * mirror)[1:], (rb * mirror)[::-1][:-1]]))
+    z_mid = (rt[0, 1] + rb[0, 1]) / 2
+    outline = _ccw((outline - [0.0, z_mid]) / [1.0, np.cos(a_b)])  # In its leaning plane, from its middle
+    aft, up = np.array([np.cos(a_b), 0.0, np.sin(a_b)]), np.array([-np.sin(a_b), 0.0, np.cos(a_b)])
     parts.append(FlatPart(
         name="dihedral_brace", group="brace", material="carbon_plate", thickness=t_b, density=BRACE_DENSITY,
         outline=outline, grain=(1.0, 0.0), mirrored_twin=False, frame="airplane",
-        label=(f"dihedral brace, {t_b} mm carbon plate, {2 * arm:.0f} mm long, on edge between the caps, {BRACE_GLUE:g} mm of glue at each; its top edge filed "
-               f"{abs(bevels[0]):.1f} deg and its bottom edge {abs(bevels[1]):.1f} deg to their slope, "
-               f"{'higher' if bevels[0] > 0 else 'lower'} and {'higher' if bevels[1] > 0 else 'lower'} behind; " + brace_note(params)),
-        placement=_placement([x_face, 0.0, 0.0], [0, 1, 0], [0, 0, 1])))
-    parts[-1].formed = [np.insert(both_halves(tops[:, k], bots[:, k]), 0, x_face + k * t_b, axis=1) for k in (0, 1)]  # As filed
+        label=(f"dihedral brace, {t_b} mm carbon plate, {2 * arm:.0f} mm long, on edge between the caps, {BRACE_GLUE:g} mm of glue at each; its edges "
+               f"square, it leans {abs(np.degrees(a_b)):.1f} deg {'forward' if a_b > 0 else 'aft'}, as the caps do; " + brace_note(params)),
+        placement=_placement(np.array([brace["x"] - brace["forward"] * brace["y0"], 0.0, z_mid]) - aft * t_b / 2, [0, 1, 0], up)))
     extra["brace"], extra["web_span"] = brace, (web_from, web_to, fill_to)
 
     # D-box sheets (A, A'), leading edge round the nose to the caps' aft edge, pieces at most as long as the Cricut cuts
@@ -1664,12 +1678,12 @@ def parts(params) -> list:
 
 
 def formed_shape(part):
-    """The CadQuery shape of a formed sheet (the brace as filed, between its two faces; a D-box sheet: a solid lofted through its sections; a film: a ruled
+    """The CadQuery shape of a formed sheet (a D-box sheet: a solid lofted through its sections; a film: a ruled
     shell through its surface), in the wing half's frame."""
     sections = part.formed[:: max(1, len(part.formed) // 24)] + ([part.formed[-1]] if (len(part.formed) - 1) % max(1, len(part.formed) // 24) else [])
     step = max(1, len(sections[0]) // 64)
     sections = [np.vstack([s[::step], s[-1:]]) if (len(s) - 1) % step else s[::step] for s in sections]
-    if part.group in ("dbox", "brace"):
+    if part.group == "dbox":
         return _loft(sections)
     return _ruled_shell(sections)
 
@@ -1714,7 +1728,7 @@ def section_layers(params, y) -> list:
             out.append(("spar_cap", "carbon", to(poly)))
     brace, (web_from, web_to, fill_to) = b["brace"], b["extra"]["web_span"]
     if y < web_from:
-        x0 = st.xs + brace["x"] - st.x_spar - brace["thickness"] / 2
+        x0 = st.xs + brace["x"] - brace["forward"] * y - st.x_spar - brace["thickness"] / 2
         bw = st.web_polygon(x0, x0 + brace["thickness"])
         if bw is not None:
             out.append(("brace", "carbon_plate", to(_ccw(bw))))
@@ -1727,7 +1741,7 @@ def section_layers(params, y) -> list:
         if near:
             r = near[0]
             for piece, outline in r["pieces"].items():
-                out.append(("rib", "balsa", outline))
+                out.append(("printed", "LW-PLA", outline) if r["index"] == 0 and piece == "nose" else ("rib", "balsa", outline))
             for _, _, (seg, t_cap, nrm) in _carbon(r):
                 out.append(("rib_cap", "carbon", to(_ccw(np.vstack([seg, (seg - nrm * t_cap[:, None])[::-1]])))))
         if kind in ("A", "A'") and not near:
