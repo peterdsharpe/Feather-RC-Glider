@@ -438,10 +438,13 @@ rib_tail_depth_min = 1.0e-3
 leading_edge_radius_min = 0.5e-3
 
 # The drag of the step under an open-bottomed wing (A, H), on the step's depth: an ESTIMATE from a shear balance along
-# the separated bubble (0.11 of the step's depth, at a lower-surface pressure coefficient of 0.28 ahead of it), between
-# 0.03 (laminar to reattachment) and 0.18 (turbulent joints, Hoerner). No measurement at this step Reynolds number, about
-# 1000, was found: .scratch/round14-2026-12-29/step-drag.md. A glide test, open against faired, would settle it.
-step_drag_coefficient = 0.08
+# the separated bubble, K_e (1 - Cp_s): K_e 0.07 (0.02 to 0.21), Cp_s the lower side's pressure coefficient ahead of the
+# step, 0.28; so 0.014 to 0.15. The shear along the bubble less the friction of the fairing that stands for it
+# (`constructions.air_section`), which is turbulent (`feather.transition`): K_e was 0.11 until 2026-12-30, when the fairing's
+# friction was laminar, and part of that is now counted there. No measurement at this step (Reynolds number about 1000 on
+# its depth) was found, and the shear layer is only probably transitional before it reattaches (judged, 75%):
+# .scratch/round14-2026-12-29/step-drag.md. A glide test, open against faired, would settle it.
+step_drag_coefficient = 0.05
 
 # The clear nitrate dope that keeps damp out of the bare D-box (A, A'), on its outside, dry [kg/m^2]: one thin coat,
 # thinned 1:1 (judged). A water-based sealer would warp sheet this thin.

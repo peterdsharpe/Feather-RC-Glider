@@ -35,6 +35,7 @@ from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
 from feather import structure
+from feather import transition
 from feather.analysis import validation as val
 
 BOOM_SHEAR_MODULUS = hw.boom_shear_modulus
@@ -102,7 +103,7 @@ def full_elevator(dsn: d.Design, speeds=None) -> dict:
     alpha = np.arange(-6.0, 21.0, 0.5)
     load_factor = []
     for speed in speeds:
-        aero = asb.AeroBuildup(airplane, asb.OperatingPoint(velocity=speed, alpha_deg=alpha)).run()
+        aero = transition.wing_analysis(dsn.params)(airplane, asb.OperatingPoint(velocity=speed, alpha_deg=alpha)).run()
         balanced = np.flatnonzero(np.array(aero["Cm"]) <= 0)
         end = balanced[0] + 1 if len(balanced) else len(alpha)
         load_factor.append(float(np.max(np.array(aero["L"])[:end])) / (float(mass_props.mass) * hw.g))
@@ -251,7 +252,7 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
     def tail_aero(controls):
         tail = asb.Airplane(wings=[dsn.vtail], xyz_ref=ref, s_ref=1, c_ref=1, b_ref=1)
         tail = tail.with_control_deflections(deflections_deg=controls)
-        return asb.AeroBuildup(tail, op_point, model_size="medium").run()
+        return transition.wing_analysis(params, model_size="medium")(tail, op_point).run()
 
     elevator = tail_aero({"Elevator": deflection})
     rudder = tail_aero({"Rudder": deflection})
@@ -327,7 +328,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
     )
     mass, x_cg = structure.mass_per_length(ws)
     mass = np.array(mass, dtype=float)
-    analysis = asb.AeroelasticAnalysis(
+    analysis = transition.wing_analysis(params, asb.AeroelasticAnalysis)(
         airplane=airplane,
         op_point=op_point,
         EI=np.interp(eta, eta_s, np.array(ws["EI"], dtype=float)),

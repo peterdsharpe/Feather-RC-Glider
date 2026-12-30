@@ -45,6 +45,7 @@ from feather import hardware as hw
 from feather import mass as mass_model
 from feather import propulsion
 from feather import structure
+from feather import transition
 
 
 def kulfan_parameters(airfoil_name: str) -> dict:
@@ -162,7 +163,8 @@ def mean_chord_airfoils(params: dict, mac):
         return airfoils
     sv, cv = constructions.settings_of(params), constructions.variables_of(params)
     built = {}
-    return [built.setdefault(id(a), constructions.air_section(a, mac, sv, cv, params["spar_x_over_c"])) for a in airfoils]
+    return [built.setdefault(id(a), _with_transition(params, constructions.air_section(a, mac, sv, cv, params["spar_x_over_c"])))
+            for a in airfoils]
 
 
 def mean_chord_airfoil(params: dict, mac):
@@ -173,7 +175,12 @@ def mean_chord_airfoil(params: dict, mac):
     """
     if not is_2026_construction(params):
         return geo.wing_airfoil_at(params, geo.wing_centroid_eta(params))
-    return air_sections(params, [mac])[0]
+    return _with_transition(params, air_sections(params, [mac])[0])
+
+
+def _with_transition(params: dict, section):
+    """`section`, to be analyzed alone, with the flow under it turbulent behind an open bottom's step (`feather.transition`)."""
+    return transition.OpenBottomAirfoil(section, transition.lower_transition(params)) if transition.has_open_bottom(params) else section
 
 
 def make_design(params: dict, wing_structure: dict = None) -> Design:
@@ -676,7 +683,7 @@ def _problem(
     wing_structure = wing_structure_of(p)
     design = make_design(p, wing_structure)
     mass_props = design.mass_props_TOGW
-    analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
+    analysis = transition.wing_analysis(p, model_size=settings.model_size)
     airfoil = geo.make_wing_airfoil(p)  # The root's
     # The airfoils on which the requirements on its shape hold: the root's and the tip's, between which every station's
     # is blended linearly (`geometry.wing_airfoil_at`), so that a requirement linear in the surfaces holds at every

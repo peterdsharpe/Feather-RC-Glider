@@ -42,6 +42,7 @@ import numpy as onp
 from scipy.special import comb
 
 from feather import hardware as hw
+from feather.transition import FreeTransitionAirfoil, has_open_bottom
 
 wing_n_stations = 11  # Of the analysis grid, by default: closer together toward the tip
 boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
@@ -50,6 +51,7 @@ vtail_n_stations = 6  # Of each V-tail panel, root to tip
 # sections all have nearly the lift slope of a flat plate, and NeuralFoil agrees with XFoil on NACA 0003 (with
 # NACA 0002, trims at large deflections fall onto a stalled branch).
 vtail_airfoil = asb.Airfoil("naca0003")
+_vtail_airfoil_free = FreeTransitionAirfoil(vtail_airfoil)  # Beside an open-bottomed wing, whose own transition is forced
 # Of the 2023 V-tail, both panels together, along the panels (about 5.5)
 vtail_aspect_ratio_2023 = float(
     (2 * hw.vtail_planform["y_le"][-1]) ** 2
@@ -600,6 +602,7 @@ def make_vtail(params: dict) -> asb.Wing:
     s = [0.0, s_moving, *[eta * span for eta in stations[1:]]]
     c = [chords[0], vtail_root_chord(params, s_moving), *[chords[k] for k in range(1, len(stations))]]
     n = len(s)
+    airfoil = _vtail_airfoil_free if has_open_bottom(params) else vtail_airfoil
     xsecs = []
     for k in range(n):
         xsecs.append(
@@ -609,7 +612,7 @@ def make_vtail(params: dict) -> asb.Wing:
                 xyz_le=vtail_point(params, s[k], -h * c[k]),
                 chord=c[k],
                 twist_deg=params["vtail_incidence"],
-                airfoil=vtail_airfoil,
+                airfoil=airfoil,
                 control_surfaces=[
                     asb.ControlSurface(name="Elevator", symmetric=True, hinge_point=h),
                     asb.ControlSurface(name="Rudder", symmetric=False, hinge_point=h),
