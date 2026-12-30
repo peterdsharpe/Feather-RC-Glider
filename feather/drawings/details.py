@@ -396,10 +396,10 @@ def sheet_rib_joint(params, perf, ctx):
 
     if params["wing_construction"] not in ("A", "A'"):
         return []
-    ribs, sv = builtup._build(params)["extra"]["ribs"], builtup.C.settings_of(params)
+    ribs, _sv = builtup._build(params)["extra"]["ribs"], builtup.C.settings_of(params)
     lengths = {p.name: p.length() for p in ctx["parts"] if p.group == "rib_cap"}
     r = ribs[1]
-    st, (top, strip) = r["station"], r["body"]["joint"]
+    st, (_top, strip) = r["station"], r["body"]["joint"]
     t_c, t_s = st.t_rc, st.t_skin
     x_lap = strip[0][-1, 0] - r["body"]["x_rib_caps"]
     page = dr.Page("Detail: rib joint", dr.TABLOID, "as noted")
@@ -701,7 +701,7 @@ def sheet_tail_linkage(params, perf, ctx):
     w2 = tail.hinge_tape["width"] / 2
     tape = np.array([[-w2, z_h - t_tape], [w2, z_h - t_tape], [w2, z_h], [-w2, z_h]])
     horn, z_hole = tail.horn_outline(params), tail.horn_hole_z(params)
-    hole = np.array([0.0, z_hole])
+    np.array([0.0, z_hole])
 
     def turned(p, deg):
         c_, s_ = np.cos(np.radians(deg)), np.sin(np.radians(deg))

@@ -202,7 +202,7 @@ def _fit_coupon() -> list:
 def _twist_text(params) -> str:
     """The twist's tolerance, as light under each rib's gauge."""
     light = [g for g, _ in jig.twist_light(params)]
-    return f"Pass: a wedge of light at one end of at most " + ", ".join(f"{g:.2f}" for g in light) + f" mm, root to tip ({jig.TWIST[0]:g} deg). Twice that ({jig.TWIST[1]:g} deg) is the limit."
+    return "Pass: a wedge of light at one end of at most " + ", ".join(f"{g:.2f}" for g in light) + f" mm, root to tip ({jig.TWIST[0]:g} deg). Twice that ({jig.TWIST[1]:g} deg) is the limit."
 
 
 def _wing_ribbed(params, sheets) -> list:
@@ -226,7 +226,7 @@ def _wing_ribbed(params, sheets) -> list:
     gusset = "Glue the root gusset (RG) on edge behind the brace, from the web and the caps to the root rib's face."
     corner = [f"Glue the gussets (G) of {bare} from behind, flat in the corners of tail and caps, halfway up, their front edge between the caps. CA along tail and caps."] if bare else []
     te = [f"Lay the TE strip on its rest: {len(builtup.te_splices(params)) + 1} straight lengths, one a bay, their ends mitred to the table on {strips} to meet at each inner rib. Do not bend it edgewise. A touch of CA at each mitre."]
-    check = f"Try every rib against its incidence gauge. Pass: no light between them. If there is, find what lifts the rib."
+    check = "Try every rib against its incidence gauge. Pass: no light between them. If there is, find what lifts the rib."
     tip = "Glue the tip's second rib (rib tail double) to the first, and the tip's gusset flat in its corner with the TE strip."
     lift = "Off the jig, once all of it has cured: slide the root fence away, peel the tapes, and lift the half straight up by the spar at both ends. Draw the left half's dummy out along the caps."
     if box:
@@ -409,7 +409,7 @@ def _tail_skins(params, sheets) -> list:
             f"Sand the core's rear from both faces, evenly, from a line {back} behind the hinge line to the edge ({_sheet(sheets, 'V-tail panel, full size')}), the block on a strip of tape at the line. Pass: {tail.te_thickness:g} mm thick at the edge.",
             f"Cut two plies of {bom.cloth(name)} for each blank, on the bias (threads at +-45 deg to the hinge), {tail.blank_margin:g} mm over its rear edge.",
             f"Wet each ply on a waxed Mylar sheet with laminating epoxy: weigh the cloth, mix {epoxy:.1f} times that, and blot the rest.",
-            f"Lay the core between two plies, both faces at once, so that it stays flat. Put it between two flat boards that end at the taper's line, soft foam over and under the taper.",
+            "Lay the core between two plies, both faces at once, so that it stays flat. Put it between two flat boards that end at the taper's line, soft foam over and under the taper.",
             f"Load the boards evenly with {tail.LAYUP_PRESSURE * np.prod(tail.blank(params)) * 1e-6 / hw.g:.0f} kg a panel, overnight. Peel it and weigh it. Pass: {(hw.vtail_cores[core]['density'] * params['vtail_sheet_thickness'] + 2 * skin['areal_density']) * 1e3:.0f} g/m^2; much more, and it was too wet.",
             f"Trim the skins to the core at the trailing edge, and take no more off there. Pass: {tail.te_thickness + 2 * skin['thickness'] * MM:.2f} mm thick."]
 
@@ -457,7 +457,7 @@ def _pushrods(params, perf, sheets) -> list:
         f"Bend the rear wires, a Z each ({_sheet(sheets, 'Detail: tail adapter and linkage')}), and turn them into the horns' holes, from the V's middle outward.",
         f"Slide guides {2 if ahead_of else 1} to {len(guides)} on both rods, in their order on the print's bed, the tall one last, at the rods' rear. Lead the rods from behind through the wing mount's passages" + (", then through guide 1." if ahead_of else "."),
         f"Lay each rod's end beside its horn's wire, {tail.rod_lap:.0f} mm of it. Bind them with thread and wet it with thin CA.",
-        f"Glue the guides on the boom with slow epoxy, all in line from above, their middles " + ", ".join(f"{x:.0f}" for x in ahead) + f" mm ahead of the tail adapter's front edge.{apart} Pass: the rods slide by a few grams.",
+        "Glue the guides on the boom with slow epoxy, all in line from above, their middles " + ", ".join(f"{x:.0f}" for x in ahead) + f" mm ahead of the tail adapter's front edge.{apart} Pass: the rods slide by a few grams.",
         "Servos centered, trims at zero, V-tail mix on. Tape both ruddervators in the plane of their fixed panels.",
         f"Bend the front wires: a hook through the servo's hole, then a V {tail.adjuster[2]:g} mm high, lying flat. Hook them in, and bind and CA them to the rods as they lie. Peel the tape. Pass: neither ruddervator moves.",
         f"Throws: set {tail.travel:g} deg either way on the transmitter. Pass: the servo draws the rod {into:.1f} mm forward to full throw into the V, and pushes it {out:.1f} mm aft to full throw out.",

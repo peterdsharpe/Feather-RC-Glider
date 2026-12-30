@@ -340,7 +340,7 @@ def test_film_limits_are_where_the_margins_end(gentle, monkeypatch):
     film = make_package.film_limits(params, perf)
     assert film["assumed"] == hw.mylar_shrink_stress and film["film"] in hw.mylar_films
     limits = dict(film["limits"])
-    assert limits["covering_taut_1g"] < film["assumed"] < limits["rib_cap_wrinkling"]  # The design flies between the two
+    assert limits["covering_taut_1g"] < film["assumed"] < limits["rib_cap_wrinkling"] < limits["rib_cap_wrinkling_limit"]  # The design flies between
     for member, sign in (("covering_taut_1g", 1), ("rib_cap_wrinkling", -1)):
         for step in (-1, 1):  # Just under it and just over it
             monkeypatch.setattr(hw, "mylar_shrink_stress", limits[member] * (1 + 0.01 * step))
@@ -363,4 +363,4 @@ def test_box_twist_is_the_model_s(gentle):
     assert 0.04 < t["slower"][0.1] < 0.08 and t["slower"][0.4] > 1 - 1.4**-0.5
     steps = sequence.build_sequence(params, perf)[0][1]
     k = next(i for i, s in enumerate(steps) if s.startswith("Measure how stiff the closed D-box"))
-    assert steps[k - 1].startswith("Off the jig")
+    assert steps[k - 1].startswith("Off the jig") and f"differ by {300 * np.radians(t['twist']):.0f} mm" in steps[k + 3]
