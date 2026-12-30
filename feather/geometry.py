@@ -39,6 +39,7 @@ Parameters (keys of `params`):
 import aerosandbox as asb
 import aerosandbox.numpy as np
 import numpy as onp
+from scipy.special import comb
 
 from feather import hardware as hw
 
@@ -110,6 +111,22 @@ def make_wing_airfoil(params: dict) -> asb.KulfanAirfoil:
         leading_edge_weight=params["wing_airfoil_leading_edge_weight"],
         TE_thickness=params["wing_airfoil_TE_thickness"],
     )
+
+
+def upper_curvature(airfoil: asb.KulfanAirfoil, x_over_c):
+    """
+    The second derivative d2y/dx2 [1/chord] of the airfoil's upper side at `x_over_c` (numbers inside 0 to 1): negative where
+    the side bulges outward, positive where it is hollow. Exact, and linear in the airfoil's weights: each term of a Kulfan
+    surface is a constant times x^a (1 - x)^b. (AeroSandbox has it as `KulfanAirfoil.curvature` from its commit 134ba065 on.)
+    """
+    x = onp.asarray(x_over_c, dtype=float)[:, None]
+    n = np.length(airfoil.upper_weights) - 1
+    k = onp.arange(n + 1)
+    a = onp.append(k + airfoil.N1, 1.0)  # The last term is Kulfan's leading-edge modification
+    b = onp.append(n - k + airfoil.N2, n + 1.5)
+    terms = onp.append(comb(n, k), 1.0) * x**a * (1 - x) ** b
+    terms = terms * (a * (a - 1) / x**2 - 2 * a * b / (x * (1 - x)) + b * (b - 1) / (1 - x) ** 2)
+    return np.dot(terms, np.concatenate([airfoil.upper_weights, np.reshape(np.array(airfoil.leading_edge_weight), (1,))]))
 
 
 TIP_AIRFOIL_KEYS = tuple(f"wing_tip_airfoil_{k}" for k in ("upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness"))

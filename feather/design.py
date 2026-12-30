@@ -242,6 +242,7 @@ def aft_moment_coefficient(aero: dict, x_spar):
 # The aft section's turn in flight, as a flap [deg]: at most this much either way, where the flap model of a camber
 # line bent at the spar (AeroBuildup's) still stands for a flexed aft section
 CAMBER_MAX = 10.0
+CONVEX_TOP_X = (1 - onp.cos(onp.linspace(0, onp.pi, 62)[1:-1])) / 2  # Where the upper side is held convex, x/c
 
 
 def saturated_camber(camber):
@@ -397,6 +398,8 @@ def load_params(path: Path) -> dict:
 class Settings:
     variant: str = "new_wing"  # "new_wing": keep the start's V-tail panels; "clean_sheet": shape and size them too
     free_airfoil: bool = True
+    round_nose: bool = True  # The first Kulfan weights of a free airfoil's two sides opposite: a round leading edge
+    convex_top: bool = True  # No hollow in the upper side, which the film spans (`geometry.upper_curvature`)
     free_planform: bool = True
     # The span: free between these bounds, or fixed at `span`
     free_span: bool = True
@@ -583,7 +586,13 @@ def _problem(
             p.update({key: start[key] for key in geo.TIP_AIRFOIL_KEYS})
             for name in ("wing_airfoil", "wing_tip_airfoil"):
                 variable(f"{name}_upper_weights", -0.25, 0.75)
-                variable(f"{name}_lower_weights", -0.5, 0.5)
+                if settings.round_nose and f"{name}_lower_weights" not in settings.held:
+                    # A round nose: near it a side is its first weight times sqrt(x), so that only opposite first weights join
+                    # the sides in one parabola (Peter, 2026-12-30). With 0.144 above and 0.001 below, the nose was flat below
+                    aft = opti.variable(init_guess=np.array(start[f"{name}_lower_weights"][1:]), lower_bound=-0.5, upper_bound=0.5)
+                    p[f"{name}_lower_weights"] = np.concatenate([-p[f"{name}_upper_weights"][:1], aft])
+                else:
+                    variable(f"{name}_lower_weights", -0.5, 0.5)
                 variable(f"{name}_leading_edge_weight", -1, 1)
         variable("vtail_dihedral", *settings.vtail_dihedral_bounds)
         variable("vtail_incidence", -15, 15)
@@ -1181,6 +1190,12 @@ def _problem(
                 ]) >= 0
             thickness = [a.local_thickness(np.linspace(0.01, 0.99, 99))[i] for a in shape_airfoils for i in range(99)]
             requirements["airfoil_surfaces_apart"] = np.softmin(*thickness, softness=1e-4) >= 0
+            if settings.convex_top and settings.free_airfoil:
+                # The film pulled over a hollow top bridges it, and the sheet of the nose bends one way only. At the root and the
+                # tip: between them the sides are blended linearly, and so is this. Times x^1.5, as which it grows at the nose
+                x = CONVEX_TOP_X
+                requirements["airfoil_top_convex"] = np.concatenate([
+                    geo.upper_curvature(a, x) * x**1.5 for a in shape_airfoils]) <= 0
             # The nose no sharper than the build holds (`hw.leading_edge_radius_min`), at the root and at the tip, each
             # at its own chord: round 12's optimum had 0.06% of the chord (0.12 mm at the root), riding a 2-degree spike
             # of NeuralFoil's polar at its confidence floor
