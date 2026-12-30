@@ -693,7 +693,7 @@ def sheet_tail_linkage(params, perf, ctx):
     G = _draw(page, [(guide, FILL["printed"])], "front", np.array([x_g + s4 * 4, y_g - s4 * gb.zmax]), s4)
     page.text((x_g, y_g + 0.12), "Guide, from ahead, 4:1", weight="bold")
     page.dimension(G([-tail.rod_y, gb.zmin]), G([tail.rod_y, gb.zmin]), -0.12, f"{2 * tail.rod_y:g}", text_side=1)
-    page.leader(G([tail.rod_y, guides[0][1]]), G([tail.rod_y + 3.5, guides[0][1] + 0.5]), f"{tail.guide_bore:g} dia, {tail.guide_length:g} long")
+    page.leader(G([tail.rod_y, guides[0][2]]), G([tail.rod_y + 3.5, guides[0][2] + 0.5]), f"{tail.guide_bore:g} dia, {tail.guide_length:g} long")
     page.text(G([-4, gb.zmin]) + [0, -0.55], f"{tail.rod_height(params):.1f} above the boom's axis;\nthe last one {tail.last_guide_shift[1]:g} more, its bores {2 * (tail.rod_y + tail.last_guide_shift[0]):g} apart", size=dr.FONT - 0.5)
     wire = next(p for p in tail.pushrod_parts(params) if p.name == "pushrod_wire_front_right").path
     x_w = x_g + 2.5
