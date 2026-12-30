@@ -354,7 +354,7 @@ def performance_rows(perf: dict, settings: d.Settings = d.Settings()) -> list:
         ("Cnb", f"{perf['Cnb']:.4f} /rad"),
         ("Clb", f"{perf['Clb']:.4f} /rad"),
         (f"{settings.turn_bank_angle:.0f} deg turn: sink", f"{perf['turn_sink_rate']:.3f} m/s, "
-                                                       f"radius {perf['turn_radius']:.2f} m"),
+                                                       f"radius {perf['turn_radius']:.1f} m"),
         ("Phugoid damping", f"{perf['phugoid_damping']:.2f}"),
         ("Dutch roll freq.", f"{perf['dutch_roll_frequency']:.2f} Hz"),
         ("damping", f"{perf['dutch_roll_damping']:.2f}"),
@@ -497,9 +497,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
              **{k: f"{k}: {v}" for k, v in WING_2026.items()},
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
-         f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps, "
-         f"{layers_at_root:.0f} layer{'' if round(layers_at_root) == 1 else 's'} at the root,\n"
-         f"on a balsa web, at {params['spar_x_over_c']:.0%} chord"
+         f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps,\n"
+         f"{layers_at_root:.0f} layer{'' if round(layers_at_root) == 1 else 's'} at the root, on a balsa web, at {params['spar_x_over_c']:.0%} chord"
          if params["wing_construction"] in WING_2026 else
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
          f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),
