@@ -87,6 +87,7 @@ JUDGED_MODULES = dict(constructions=None, hardware=None, structure=None, **{f"ca
 JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
     ("constructions", "Settings.riblet_depth"): ("A", "A'"), ("constructions", "Settings.le_strip_area"): ("A", "A'"),
     ("constructions", "Settings.rib_tab_height"): RIBBED,
+    ("constructions", "TASK_MINUTES"): (),  # The page's hours show each task's
     ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("hardware", "carbon_tissue"): ("B'",), ("hardware", "foam_shear_to_compressive"): FOAM, ("hardware", "mylar_"): RIBBED, ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
     ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"), ("cad.jig", "WEB_SQUARE"): ("A", "A'"),
