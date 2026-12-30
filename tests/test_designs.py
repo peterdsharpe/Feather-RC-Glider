@@ -24,9 +24,10 @@ def params(request):
 
 
 def test_airfoil_surfaces_do_not_cross(params):
-    """At every station: a design may have a tip airfoil of its own (`geometry.wing_airfoil_at`)."""
-    for xsec in d.make_design(params).wing.xsecs:
-        thickness = np.array(xsec.airfoil.local_thickness(x_over_c=np.linspace(0.01, 0.99, 99)), dtype=float)
+    """At every station, as cut: a design may have a tip airfoil of its own (`geometry.wing_airfoil_at`), and the section that the air sees
+    under an open bottom (`constructions.air_section`) is the film alone aft of the spar."""
+    for airfoil in geo.wing_airfoil_at(params, geo.wing_stations(params)):
+        thickness = np.array(airfoil.local_thickness(x_over_c=np.linspace(0.01, 0.99, 99)), dtype=float)
         assert thickness.min() > 0, f"the surfaces cross: thickness {thickness.min():+.4f} of the chord"
 
 
@@ -74,7 +75,10 @@ def test_tip_airfoil(params):
 
 def test_spar_fits(params):
     """Where the spar really runs (`geometry.spar_x`: on a new design one straight line), at whatever fraction of
-    each section's chord that falls in the wing as built (`geometry.make_wing`)."""
+    each section's chord that falls in the wing as built (`geometry.make_wing`). A spar of caps on a web fits if the web has room between them."""
+    if d.is_2026_construction(params):
+        assert np.all(np.asarray(d.wing_structure_of(params)["section"]["h_web"], dtype=float) > 0)
+        return
     wing = geo.make_wing(params)
     x_spar = np.asarray(geo.spar_x(params, geo.wing_stations(params)), dtype=float)
     x_over_c = np.array(

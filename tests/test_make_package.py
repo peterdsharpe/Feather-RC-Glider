@@ -130,8 +130,6 @@ def test_the_viewer_uses_what_the_bundle_has():
     assert set(re.findall(r"\bT\.([A-Z]\w+)", viewer)) == exported
     looks = set(re.findall(r"^    '?([\w ]+)'?: \{ color:", viewer, re.M))
     assert set(make_package.LOOKS.values()) | {"plastic"} <= looks
-    used = re.findall(r'"([\w ]+)"\)\n', (ROOT / "make_explorer.py").read_text())
-    assert {"glass", "carbon", "board"} <= set(used) and set(used) & looks
 
 
 def test_a_picture_of_the_view(tmp_path):
@@ -156,14 +154,14 @@ def test_page_is_one_offline_file(tmp_path):
     (tmp_path / "analysis").mkdir()
     (tmp_path / "cut").mkdir()
     (tmp_path / "cut" / "mat 1.svg").write_text("<svg/>")
-    data = dict(order=["x"], designs=dict(x=dict(name="x", note="</script>", package={})), trades=None, built="")
+    data = dict(order=["x"], designs=dict(x=dict(name="x", note="</script>", package={})), built="")
     (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
     pytest.importorskip("plotly")
     html = make_package.write_page(tmp_path).read_text()
     assert "three.js r188, MIT License" in html and "window.FeatherViewer" in html
     assert not re.search(r"/\*(PLOTLY|THREE|VIEWER|DATA|APP|PACKAGE)\*/", html)
     assert not re.search(r"<(script|link|img)[^>]*(src|href)=[\"']?https?:", html)
-    assert html.count("<main>") == html.count("</main>") == 1 and "Feather design explorer</h1>" not in html
+    assert html.count("<main>") == html.count("</main>") == 1
     shown = json.loads(re.search(r"window\.FEATHER = (\{.*?\});</script>", html, re.S)[1])
     assert shown["designs"]["x"]["note"] == "</script>"
     assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]

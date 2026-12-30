@@ -20,7 +20,7 @@ replaced once the new one is complete):
                             tables as CSV, and avl/ (AVL and XFLR5 files)
 
 The CAD and drawings are `feather.cad.package`'s, the analyses `make_explorer.analyze_one`'s, and the page is
-explorer/package.html with the design explorer's script and explorer/package.js. `--page-only` writes index.html again
+explorer/package.html in explorer/page.html's frame, with the scripts explorer/app.js, viewer.js and package.js. `--page-only` writes index.html again
 from the analysis/page.json of a package already made, for work on the page itself.
 """
 
@@ -767,10 +767,9 @@ def write_page(out: Path) -> Path:
         d["package"]["slow_modes"] = slow_modes(d)
     d["package"]["folders"] = {k: v for k, v in FOLDERS.items() if (out / k).exists() or k == "index.html"}
     d["package"]["bytes"] = {k: sum(p.stat().st_size for p in (out / k).rglob("*") if p.is_file()) for k in files}
-    html = (explorer.SOURCE / "page.html").read_text()  # Its frame, styles and tabs, around the package's own body
-    head, rest = html.split("<main>")
-    html = head + (explorer.SOURCE / "package.html").read_text() + rest.split("</main>")[1]
+    html = (explorer.SOURCE / "page.html").read_text()
     for mark, text in {
+        "<!--BODY-->": (explorer.SOURCE / "package.html").read_text(),
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
         "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),
         "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),
@@ -807,11 +806,10 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     log(f"CAD and drawings: {time.time() - t0:.0f} s")
     shutil.copy(design, new / "analysis" / "design.json")
     shutil.copy(perf_path, new / "analysis" / "design.performance.json")
-    log(explorer.analyze_one(str(design), new / "analysis"))
+    log(explorer.analyze_one(design, new / "analysis"))
     page = new / "analysis" / f"{design.stem}.json"
     data = json.loads(page.read_text())
     min_sink = (data.get("polar") or {}).get("min_sink")
-    data.pop("drawing", None)  # The package has the sheets themselves
     about = cad.pop("about")
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
@@ -824,7 +822,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
         hours_left_out=hours_left_out(data["construction"], cad["bom"]) if data.get("construction") else [],
     ))
     page = new / "analysis" / "page.json"
-    page.write_text(json.dumps(dict(order=[data["name"]], designs={data["name"]: data}, trades=None, built=time.strftime("%Y-%m-%d %H:%M")),
+    page.write_text(json.dumps(dict(order=[data["name"]], designs={data["name"]: data}, built=time.strftime("%Y-%m-%d %H:%M")),
                                allow_nan=False, separators=(",", ":")))
     (new / "analysis" / f"{design.stem}.json").unlink()  # All of it is in page.json
     write_tables(data, new / "analysis")
