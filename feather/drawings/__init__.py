@@ -623,7 +623,7 @@ def sheet_plan(params, perf, ctx):
     eta = np.asarray(geo.wing_stations(params), float)
     xs = np.asarray(geo.spar_x(params, eta), float) * MM
     page.line(P(xs, eta * b2), color="k", lw=THIN, ls=(0, (8, 2, 1, 2)), zorder=4)
-    page.text(P(xs[0], 0) + [0.12, -0.12], "spar", va="center", size=FONT - 1)  # Behind its line, clear of the chord's dimension
+    page.text(P(xs[0], 0) + [0.12, -0.12], "spar", va="center", size=FONT - 1, zorder=6, bbox=dict(fc="w", ec="none", pad=0.5))  # Behind its line, clear of the chord's dimension
     # Ribs, labeled where there is room
     last = -1e9
     for r in ribs:

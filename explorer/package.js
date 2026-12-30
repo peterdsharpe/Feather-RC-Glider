@@ -154,11 +154,21 @@
     static_margin_dive: 'stability at the dive speed', boom_length: 'the boom’s length (the tube on hand)', vtail_taper: 'the V-tail no wider at its tips than at its root (the model does not see how the chord is spread along a panel, so it cannot price a wide tip)', design_confidence: `NeuralFoil’s confidence at least sink (at least ${L.design_confidence_min})`, confidence: `NeuralFoil’s confidence at the other speeds (at least ${L.confidence_min})`,
     turn_sideslip: `sideslip in the turn (at most ${f(L.turn_sideslip_max, 0)}°)`, turn_deflection: 'ruddervator throw in the turn', wing_divergence: 'the wing’s torsional divergence', boom_twist: `the boom’s twist under full rudder (at most ${f(L.boom_twist_max, 0)}°)`, LD: `glide ratio of at least ${f(L.LD_min, 0)}`,
     climb_rate: `climb of at least ${f(L.climb_rate_min, 1)} m/s`, total_ascent: `at least ${f(L.total_ascent_min, 0)} m per charge at full throttle`, trim_deflection: 'ruddervator throw to trim', trim_monotonic: 'more up-elevator the slower it flies', wing_rib_tail_depth: 'the thinnest rib tail that can be cut (an estimate)', wing_te_strip_buckling: 'the trailing-edge strip’s buckling',
+    wing_rib_cap_wrinkling: 'wrinkling of the rib caps under the film’s pull', airfoil_top_convex: 'an airfoil top without a hollow', wing_chords_fall: 'chords that never grow outward',
     airfoil_surfaces_apart: 'an airfoil whose surfaces do not cross', tail_reversal: 'reversal of the ruddervators', tail_divergence: 'divergence of the tail’s panels', tail_roll: 'the tail rolling the boom over', vtail_adapter_bearing: 'the tail adapter’s sockets', battery_current: 'the battery’s current', climb_current: 'the ESC’s current', pod_clearance: 'the pod ending ahead of the wing',
     wing_dbox_shear_buckling: 'shear buckling of the D-box', wing_caps_fit: 'room for the web between the spar caps', wing_cap_buckling_on_web: 'buckling of the spar caps', wing_cap_compressive_strength: 'strength of the spar caps', vtail_sheet_strength: 'strength of the tail’s panels', aft_flex_in_range: 'flex of the wing’s aft section', wing_chords: 'the chords’ bounds',
   };
-  // The requirements that hold the optimum back: a multiplier well above the solver's own floor (1e-6 and less)
-  const active = Object.entries(p).filter(([k]) => k.startsWith('multiplier_')).map(([k, v]) => [k.slice(11), maxOf([v].flat(2).map(x => (ok(x) ? Math.abs(x) : 0)))]).filter(([, v]) => v > 1e-4).sort((a, b) => b[1] - a[1]);
+  // The requirements that hold the optimum back, by what the optimizer's objective [m/s of sink] gains if each is eased by a tenth of itself: its
+  // multipliers, which are per unit of its own measure, times that tenth. Those with no size to take a tenth of (a sign, an order) have null.
+  const TENTH = {
+    LD: L.LD_min, roll_control: L.roll_control_min, turn_sideslip: L.turn_sideslip_max, static_margin: L.static_margin_min, boom_twist: L.boom_twist_max, boom_length: p.boom_length,
+    confidence: L.confidence_min, design_confidence: L.design_confidence_min, leading_edge_radius: L.leading_edge_radius_min, trim_deflection: L.trim_deflection_max, climb_rate: L.climb_rate_min,
+    stall_progression: L.stall_progression_min, short_period: L.short_period_damping_min, dutch_roll: L.dutch_roll_damping_min,
+  };
+  const active = Object.entries(p).filter(([k]) => k.startsWith('multiplier_')).map(([k, v]) => {
+    const name = k.slice(11), sum = [v].flat(2).reduce((a, x) => a + (ok(x) ? Math.abs(x) : 0), 0);
+    return [name, name.startsWith('wing_') && !name.startsWith('wing_chords') ? 0.1 * sum : ok(TENTH[name]) ? 0.1 * TENTH[name] * sum : null, sum]; // (The wing's members: shares of their strength)
+  }).filter(([, gain, sum]) => (gain === null ? sum > 1e-3 : gain > 1e-4)).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
   const whatIf = start => pk.what_if.filter(q => q[0].startsWith(start));
   const atRisk = () => {
     const j = pk.joint, step = whatIf('Drag of the open bottom'), heavy = whatIf('All-up mass +5')[0];
@@ -267,7 +277,8 @@
     block(el, `<h2>What to settle before you trust it</h2><ul class="plain">${atRisk().map(q => `<li>${q}</li>`).join('')}</ul><p>${tabLink('assumptions', 'All the assumptions that matter, and what was not checked')}</p>`);
     block(el, `<h2>Do next</h2><ol class="steps">${doNext().map(q => `<li>${q}</li>`).join('')}</ol>`);
     block(el, `<h2>Flying limits</h2><ul class="plain">${flyingLimits().map(q => `<li>${q}</li>`).join('')}</ul><p class="meta">All computed. Nothing on board measures airspeed, so keep well clear of these speeds.</p>`);
-    if (active.length) block(el, `<h2>What holds the sink rate up</h2><p>The limits that the optimizer pushed against, roughly the strongest first. The sink rate would be lower without them.</p><ol class="steps">${active.slice(0, 8).map(([k]) => `<li>${upper(LIMIT[k] || esc(partName(k).toLowerCase()))}</li>`).join('')}</ol>`);
+    const limit = k => LIMIT[k] || esc(partName(k).toLowerCase()), sized = active.filter(q => q[1] !== null), plain = active.filter(q => q[1] === null);
+    if (sized.length) block(el, `<h2>What holds the sink rate up</h2><p>The limits that the optimizer pushed against, and what easing each by a tenth of itself would gain, in the mean of the sink in still air and in the turn, all else re-optimized. By its own slopes at the optimum, so roughly.</p>${table(['Limit', num('Gain [mm/s]')], sized.slice(0, 8).map(([k, g]) => row([upper(limit(k)), f(1e3 * g, 1)])))}${plain.length ? `<p>It also pushed against ${list(plain.map(([k]) => limit(k)))}, which have no size to take a tenth of.</p>` : ''}`);
     if (otherWings()) block(el, otherWings());
     block(el, `<h2>What is in this folder</h2>${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([link(k + (pk.files[k] ? '/' : ''), k + (pk.files[k] ? '/' : '')), words(esc(v)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : '']))) }`);
   };
