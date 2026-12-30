@@ -264,7 +264,7 @@ def mass_check(params: dict, parts: list = None) -> list:
     shell_note = "with the lip between its halves, their tongues and pads, less the pushrods' holes" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
     rows = [
         ("motor, avionics and wing mounts, and the wing's block", total(mounts), model["pod"] - pod_wires_mass,
-         "model: hardware.pod_mass (the 2023 design's prints, 4.7 g, and its cell's slot) less its 0.85 g of wires; "
+         "model: hardware.pod_mass (the 2023 design's prints, 4.7 g, and its cell's slot) less its 0.85 g of wires, and mounts_growth_mass; "
          "it does not scale with the root chord or the boom (sleeves)"),
         ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
         ("wing's and shell's screws and inserts, bands, stop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,

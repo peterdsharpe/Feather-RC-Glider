@@ -1031,7 +1031,7 @@ def _gusset_detail(page, params, parts, y_top, y_bottom):
     fill_to = builtup.web_span(params)[2]
     if fill_to > ys[0] + 1:
         page.polygon(band(-half, half, np.array([ys[0], min(ys[1], fill_to)])), fill=COLORS["le_strip"], lw=THIN, zorder=3)
-    t = builtup.station(params, y).t_rib
+    t = builtup.station(params, y).t_rib * (2 if y > end - 1 else 1)  # The tip's is doubled
     y0 = y - (t if y > end - 1 else t / 2)
     x_tail = builtup.station(params, y).x_spar + w
     page.polygon(P([[x_tail, y0], [x1, y0], [x1, y0 + t], [x_tail, y0 + t]]), fill=COLORS["rib"], lw=THIN, zorder=4)
@@ -1043,8 +1043,11 @@ def _gusset_detail(page, params, parts, y_top, y_bottom):
     if fill_to > ys[1] - 3:
         page.leader(P([builtup.station(params, ys[1] - 3).x_spar, ys[1] - 3]), (x_note, P([x0, 0])[1] - 0.35), "wedge")
     page.text(P([x1 - 0.5, y0 + t]) + [0.08, 0], "rib's tail")
+    thick = {}  # The ribs of each thickness
+    for p in gussets:
+        thick.setdefault(f"{p.thickness:.2g}", []).append(p.name[7:9])
     page.text((EDGE, y_bottom), f"Flat, halfway up the tail, {builtup.TAIL_GUSSET:g} along it and along the caps: "
-              + ", ".join(f"{p.name} {p.thickness:.2g} thick" for p in gussets), size=FONT - 0.5)
+              + "; ".join(f"{k} thick at rib{'s' if len(set(v)) > 1 else ''} {', '.join(sorted(set(v)))}" for k, v in thick.items()), size=FONT - 0.5)
 
 
 def sheet_foam(params, perf, ctx):
@@ -1253,6 +1256,8 @@ def sheet_pod(params, perf, ctx):
         page.ax.patches[-1].set_linestyle((0, (3, 2)))
     shown = []
     for hull, label in solids:
+        if not hull[:, 0].min() < x_cut:  # Beyond where the view is broken
+            continue
         page.polygon(Q(hull), lw=THIN, fill="none", zorder=5)
         page.ax.patches[-1].set_linestyle((0, (4, 1)))
         page.ax.patches[-1].set_clip_path(window)
@@ -1278,7 +1283,7 @@ def sheet_pod(params, perf, ctx):
     for x_rel in (0.0, *(float(box[k]) * MM for k in ("x0", "x1", "x2", "x3"))):
         zq, half, high, e = (float(v) for v in pod.shell_curves(params, x_nose + x_rel))
         xs_.append((x_nose + x_rel, zq, 2 * half, 2 * high, e))
-    printed = [p for p in ctx["parts"] if p.name in ("pod_shell_bottom", "pod_shell_top")]
+    printed = [p for p in ctx["parts"] if p.name in ("pod_shell_bottom", "pod_shell_top", "pod_tail_cone")]
     x_shell = [min(p.shape.val().BoundingBox().xmin for p in printed), max(float(np.max([v.x for v in p.shape.val().tessellate(0.02)[0]])) for p in printed)] \
         if printed else [xs_[0][0], xs_[-1][0]]
     shell_long = x_shell[1] - xs_[0][0]

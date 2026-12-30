@@ -30,6 +30,7 @@ VIEWS = dict(
     pod=dict(view="pod", width=2000, height=1300),
     wing_root=dict(view="root", width=2000, height=1300),
     tail=dict(view="tail", width=2000, height=1300),
+    horns=dict(view="horns", width=2000, height=1300),
     exploded=dict(view="iso", width=2400, height=1500, explode=1),
 )
 LIGHT = "#ffffff"

@@ -198,20 +198,14 @@ TOUCHING = ("motor_bolts", "motor")
 
 def test_no_part_cuts_into_another(design):
     params, parts, shapes = design
-    boxes = {k: v.BoundingBox() for k, v in shapes.items()}
-
-    def overlap(a, b):
-        A, B = boxes[a], boxes[b]
-        return A.xmin < B.xmax and B.xmin < A.xmax and A.ymin < B.ymax and B.ymin < A.ymax and A.zmin < B.zmax and B.zmin < A.zmax
-
     names = sorted(shapes)
     clashes = []
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             if {a, b} <= {"vtail_mount", "vtail_strap_outer", "vtail_strap_inner"}:
                 continue  # Cloth laid on a faceted print: test_cad_tail_pod's test_the_straps_carry_the_tail
-            if overlap(a, b):
-                v = shapes[a].intersect(shapes[b]).Volume()
+            if _near(shapes[a], shapes[b]):
+                v = shared(shapes[a], shapes[b])
                 if v > 0.05:  # mm^3
                     clashes.append((a, b, round(v, 3)))
     assert clashes == [], clashes
@@ -436,6 +430,20 @@ def test_the_blades_are_twisted_to_their_pitch():
     assert blade.BoundingBox().ymax == pytest.approx(5.5 * 25.4 / 2, abs=0.8)
 
 
+def shared(a, b) -> float:
+    """The volume [mm^3] that two shapes share, solid by solid: a boolean of whole compounds whose pieces touch one another comes out null, or crashes OpenCASCADE.
+    Solids whose boxes are apart, then those that are themselves apart, are not intersected; an invalid one is mended first, or fails here by name."""
+    total = 0.0
+    for p in a.Solids():
+        for q in b.Solids():
+            if not _near(p, q) or p.distance(q) > 1e-4:
+                continue
+            p, q = (s if s.isValid() else s.fix() for s in (p, q))
+            assert p.isValid() and q.isValid(), "an invalid solid"
+            total += p.intersect(q).Volume()
+    return total
+
+
 def _untucked(params, part, shape, d_):
     """A half of the shell, or the hatch, `d_` [mm] on its way off: its free end swings out to 4 deg or so, then it is drawn out of its other end, then away."""
     up = {"pod_shell_top": 1, "pod_shell_bottom": -1, "pod_hatch": -1}[part]
@@ -465,12 +473,9 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
         tucked = part in ("pod_shell_bottom", "pod_shell_top", "pod_hatch")  # Turned about the end that is tucked in, then drawn out of it
         for d_ in far:
             moved = _untucked(params, part, shapes[part], d_) if tucked else shapes[part] if way is None else shapes[part].translate(cq.Vector(*(d_ * w for w in way)))
-            A = moved.BoundingBox()
             for other in there:
-                B = shapes[other].BoundingBox()
-                if A.xmax < B.xmin or B.xmax < A.xmin or A.ymax < B.ymin or B.ymax < A.ymin or A.zmax < B.zmin or B.zmax < A.zmin:
-                    continue
-                assert moved.intersect(shapes[other]).Volume() < 0.05, (part, d_, other)  # mm^3
+                if _near(moved, shapes[other]):
+                    assert shared(moved, shapes[other]) < 0.05, (part, d_, other)  # mm^3
         there.append(part)
     # The same order in words
     steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)

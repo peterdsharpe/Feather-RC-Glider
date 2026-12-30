@@ -69,6 +69,7 @@ rod_density, rod_modulus = 1600.0, 130e9  # [kg/m^3], [Pa] (standard-modulus car
 wire_diameter = 0.5  # Music wire, of each rod's two ends
 wire_density, wire_modulus = 7850.0, 200e9  # [kg/m^3], [Pa]
 horn_hole_diameter = wire_diameter  # Printed undersize, drilled to the wire
+rod_friction = 0.25  # Of a carbon rod on printed PLA (judged)
 hole_play = 0.02  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire (judged)
 rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judged: 1 MPa in the glue at 13 N)
 rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
@@ -486,14 +487,16 @@ def _rod_beam(params: dict, side: int = 1, deflection: float = 0.0):
 
 def _rod_bow(params: dict) -> dict:
     """The bend that the climb to the horn puts in a rod: `lengths` [mm] between its supports, and `bow` [mm], the most by which it
-    leaves the straight line between each two; `EI` [N mm^2]; `moment` [N mm], its greatest; `lean` [N], its push on the last guide."""
+    leaves the straight line between each two; `EI` [N mm^2]; `moment` [N mm], its greatest; `lean` [N], its push on the last guide, and `leans`, on all
+    that hold it."""
     x, beam = _rod_beam(params)
     EI = rod_modulus * 1e-6 * onp.pi * rod_diameter**4 / 64
     lengths = onp.hypot(onp.diff(x), onp.linalg.norm(onp.diff(beam(x), axis=0), axis=1))
     u = onp.linspace(0, 1, 21)[:, None]
     bow = [float(onp.max(onp.linalg.norm(beam(a + (b - a) * u[:, 0]) - (beam(a) + (beam(b) - beam(a)) * u), axis=1))) for a, b in zip(x, x[1:])]
     third = 6 * beam.c[0]  # Of each span: its shear over EI
-    return dict(lengths=lengths, bow=onp.array(bow), EI=EI, moment=EI * float(onp.max(onp.linalg.norm(beam(x, 2), axis=1))), lean=EI * float(onp.linalg.norm(third[-1] - third[-2])))
+    return dict(lengths=lengths, bow=onp.array(bow), EI=EI, moment=EI * float(onp.max(onp.linalg.norm(beam(x, 2), axis=1))), lean=EI * float(onp.linalg.norm(third[-1] - third[-2])),
+                leans=EI * float(onp.sum(onp.linalg.norm(onp.diff(onp.vstack([0 * third[:1], third, 0 * third[:1]]), axis=0), axis=1))))
 
 
 def pushrod_paths(params: dict, deflection: float = 0.0) -> dict:
@@ -519,7 +522,8 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
     full throw there. `buckling`: what buckles the longest length between guides, a pinned strut (Euler). `play` [deg], of the ruddervator:
     the wire in its two holes (in the guides there is none: the bent rod leans on them with `lean` [N], whichever way it is
     pushed). `give` [deg], what the rod yields at `dive`: its bowed spans, its length, the V and the boom's end apart. `step` [deg], a click
-    of the transmitter's trim; `range` [deg], what the V gives either way. `stroke` [mm], of the servo, from full throw to full throw.
+    of the transmitter's trim; `range` [deg], what the V gives either way. `friction` [N], of the bent rod on all that hold it (`rod_friction`), which the servo has to overcome besides the air.
+    `stroke` [mm], of the servo, from full throw to full throw.
     `trim`, `glide_speed`, `fast_speed`, `dive_speed`.
     """
     trims = onp.concatenate([onp.ravel(perf[k]) for k in ("elevator", "envelope_elevators", "polar_elevators", "robust_elevators") if k in perf])
@@ -546,7 +550,7 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
     deg = onp.degrees(1 / lever(trim))
     pull, push = rod_travel(params, trim)
     return out | dict(play=2 * hole_play * deg, give=float(grows + stretch + v) * deg, step=trim_step * deg, range=adjuster_range * deg,
-                      lean=float(bend["lean"]), stress=bend["moment"] / (onp.pi * rod_diameter**3 / 32) * 1e6,
+                      lean=float(bend["lean"]), friction=rod_friction * float(bend["leans"]), stress=bend["moment"] / (onp.pi * rod_diameter**3 / 32) * 1e6,
                       stroke=pull + push, trim=trim, most=most, glide_speed=slow, fast_speed=fast, dive_speed=dive)
 
 

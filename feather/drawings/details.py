@@ -337,7 +337,7 @@ def sheet_root_joint(params, perf, ctx):
     page.text([P(-reach, 0)[0], page.top - 0.85], "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
     page.line([P(0, root.x_spar - 8.5), P(0, root.x_spar + 11)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}", text_side=1)
-    page.text(P(b["arm"], x_b + t_b / 2) + [0.08, -0.78], f"the web starts here, y {y0:.1f} on the plan")
+    page.leader(P(y0 - y_s + 0.5, np.interp(y0 - y_s + 0.5, ys, xs)), P(b["arm"], root.x_spar - w / 2) + [0.35, 0.42], f"the web starts here, y {y0:.1f} on the plan")
     if params["wing_construction"] in dr.RIBBED or abs(b["slope"]) > 0.02:  # How the left half comes on: along its caps
         u = np.array([1.0, b["slope"]])
         tail_, tip = np.array([-reach, xs[-1] - 7.0]), np.array([-reach + 12.0, xs[-1] - 7.0 - 12.0 * b["slope"]])
@@ -763,7 +763,7 @@ def sheet_tail_linkage(params, perf, ctx):
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)
         notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "
-                  f"an upper bound). Between guides it buckles at {q['buckling']:.2f} N",
+                  f"an upper bound), and {q['friction']:.2f} of friction, bent as it is. Between guides it buckles at {q['buckling']:.2f} N",
                   f"- Free play {q['play']:.2f} deg of the ruddervator, if each hole is {tail.hole_play:g} mm wider than its wire (judged). At the dive speed the rod gives {q['give']:.1f} deg"]
     _note(page, (dr.EDGE, page.bottom + 0.3), notes, 118)
     return [page]

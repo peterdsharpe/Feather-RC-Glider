@@ -174,7 +174,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
     from feather.cad import assembly
     from feather.cad.parts import FlatPart, StockPart
 
-    if isinstance(part, FlatPart) and part.formed is not None and part.cut_by is None and part.group != "brace":  # (The brace: two filed faces, by its shape below)
+    if isinstance(part, FlatPart) and part.formed is not None and part.group != "brace":  # (The brace: two filed faces, by its shape below)
         rows = np.array(part.formed, dtype=float)
         solid = part.group != "film"  # As `builtup.formed_shape`: closed sections of a sheet, or a film's surface
         across = sorted({k for row in (rows[0], rows[len(rows) // 2], rows[-1]) for k in _kept(row, tolerance)})
@@ -182,7 +182,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
             across = across[:-1]
         along = sorted({k for j in across[:: max(1, len(across) // 8)] for k in _kept(rows[:, j], tolerance)})
         points, faces = _tube(rows[np.ix_(along, across)], closed=solid, caps=solid)
-    elif isinstance(part, StockPart) and part.cut_by is None:
+    elif isinstance(part, StockPart):
         points, faces = _swept(part)
     else:
         if isinstance(part, FlatPart) and part.formed is None:
@@ -303,6 +303,16 @@ def with_folded_blades(params: dict, parts: list) -> list:
     return out
 
 
+def _as_cut(part):
+    """A part that something is cut from in its place (`cut_by`), as the solid it is then; any other as it is."""
+    from feather.cad import assembly
+    from feather.cad.parts import SolidPart
+
+    if getattr(part, "cut_by", None) is None:
+        return part
+    return SolidPart(name=part.name, group=part.group, material=part.material, density=part.density, shape=assembly.part_shape(part), mirrored_twin=part.mirrored_twin, frame=part.frame)
+
+
 def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
     """The 3D view's data (`make_explorer.pack_mesh`) of the flown `parts`, each its own mesh with what the page says of it; `rows`:
     the bill of materials (`bom.bom_rows`), of which each part gets its row's number. `thin` is how thick a part inside the wing
@@ -311,7 +321,7 @@ def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
     from feather.cad import bom
 
     groups = {g: name for name, members in VIEW_GROUPS.items() for g in members}
-    meshes = [part_mesh(params, part) for part in parts]
+    meshes = [part_mesh(params, _as_cut(part)) for part in parts]
     places = _places(parts, [np.array([points.min(axis=0), points.max(axis=0)]) for points, _ in meshes])
     entries = []
     for k, (part, (points, faces), place, move) in enumerate(zip(parts, meshes, places, _exploded(parts, meshes, places))):

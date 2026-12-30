@@ -182,11 +182,14 @@ propeller_data = dict(
 
 linkages_mass = 1.0e-3  # As built in 2023: two lines, their guides and horns
 # On the designs of `feather.constructions`: two 0.7 mm carbon pushrods (0.9 g), their wire ends, guides and horns, as feather/cad/tail.py
-# has them, 1.45 g, and their glue
-pushrods_mass = 1.5e-3
+# has them, 1.7 g with 7 guides (1.45 until 2026-12-30), and their glue
+pushrods_mass = 1.75e-3
 # The motor's plate and mount (PETG), the avionics and wing mounts (LW-PLA): 4.68 g as solid prints of feather/cad for the 2023
 # design (4.15 g until 2026-12-30, with the motor glued in for good), plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.5e-3
+# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon with its grip (2.25 g) and the block in the wing (0.6) for the 2023
+# saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
+mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3

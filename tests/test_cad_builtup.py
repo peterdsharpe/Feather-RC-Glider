@@ -258,7 +258,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
         i, inner = int(name_[7:9]), name_.endswith("inner")
         ends = np.array([[(q.placement @ np.array([*uv, w, 1.0]))[:3] for uv in q.outline] for w in (0.0, q.thickness)])
         t = b.station(p, ys[i]).t_rib
-        face = ys[i] - (t if i == len(ys) - 1 else t / 2) if inner else ys[i] + t / 2
+        face = ys[i] - (2 * t if i == len(ys) - 1 else t / 2) if inner else ys[i] + t / 2
         near = (ends[..., 1].max() if inner else ends[..., 1].min())
         assert abs(near - face) < 0.15, name_
         for k in range(3):
@@ -656,3 +656,39 @@ def test_leading_edge_strip_says_where_to_crack_it():
     found = b.turns(strip.path)
     assert found and all(f"{u:.1f} ({abs(a):.1f} deg" in strip.label for _, u, a in found)
     assert np.allclose([strip.path[k, 1] for k, _, _ in found], [y for y in b.rib_stations(p) if np.any(np.isclose(strip.path[[k for k, _, _ in found], 1], y))])
+
+
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 5, 1.55), ("A1_h1_b5_thincaps", 5, 1.75)])
+def test_what_hands_and_grass_meet_is_closed(name, bays, span):
+    """The splices end within the trailing edge's own outline; a rod lies flush in the leading edge; the tip's rib is double, with a gusset in its rear corner; the
+    corner over the brace is closed, flush; the top sheet is open over the screws' heads."""
+    pytest.importorskip("cadquery")
+    from feather.cad import assembly, wing_mount
+
+    p = _varied(name, bays, span)
+    parts = {q.name: q for q in b.parts(p)}
+    new = ("le_rod", "root_fillet", "tip_corner_gusset", "dbox_top_0", f"rib_{bays:02d}_tail_double", *(f"te_splice_{k:02d}" for k in range(1, bays)))
+    shapes = {n: assembly.part_shape(parts[n]) for n in new}
+    assert all(s.isValid() and s.Volume() > 0 for s in shapes.values())
+    te = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
+    path = b._te_path(p)[0]
+    for k in range(1, bays):
+        for v in shapes[f"te_splice_{k:02d}"].tessellate(0.05)[0]:
+            q = np.array([v.x, v.y])
+            off = [abs(b._cross(a[:2] - c[:2], q - c[:2])) / np.linalg.norm(a[:2] - c[:2]) for c, a in ((path[k - 1], path[k]), (path[k], path[k + 1]))]
+            assert off[0 if v.y < path[k, 1] - 1 else 1] < te / 2 + 0.05 or abs(v.y - path[k, 1]) < 1
+    rod, r = parts["le_rod"], parts["le_rod"].section[0] / 2
+    for y in (0.3, 0.6, 1.0):
+        st = b.station(p, y * p["span"] / 2e-3)
+        middle = st.to_3d(st.le_rod()[0][None, :])[0]
+        assert abs(middle[0] - np.interp(middle[1], rod.path[:, 1], rod.path[:, 0])) < 0.3
+        assert -1e-6 < st.le_rod()[0][0] - r - st.contour[:, 0].min() < 0.1  # Flush in front, or as near as a sharp nose lets it
+    fillet = parts["root_fillet"]
+    for u, v in fillet.outline:
+        x, y, z = (fillet.placement @ [u, v, fillet.thickness, 1.0])[:3]
+        st = b.station(p, max(y, 0.0))
+        xc = b._unturn(np.array([[x, z]]), st.t, st.x_spar, st.xs)[0]
+        assert -0.25 < xc[1] - st.z_upper(0.0, xc[0]) < 0.02
+    heads = sum(np.pi * (s["head"][0] / 2) ** 2 for s in wing_mount.screws.values()) / 2 * parts["dbox_top_0"].thickness
+    whole = b.formed_shape(parts["dbox_top_0"]).Volume()
+    assert 0.8 * heads < whole - shapes["dbox_top_0"].Volume() < 1.8 * heads

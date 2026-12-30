@@ -185,12 +185,12 @@ def _wing_ribbed(params, sheets) -> list:
             "there, so that they lie in it with no force. Tape their front edge to the shelf; glue their joints",
             f"Before the bottom spar cap, the joint strips, one at each rib: rib cap carbon, cut to the table on {_sheet(sheets, 'Detail: rib joint')}. Each lies on the sheet along its rib's line, in line with the rails' pockets, its front end {builtup.JOINT_NOSE:.0f} mm behind the LE strip's place (the root's {builtup.ROOT_STRIP:.0f} mm ahead of the spar cap's) and its aft end "
             f"standing out behind the sheet; wet the spot where the spar cap will cross it, press it in there with a thumbnail, flush ({t_rc:.2f} mm), and fix it with CA once dry. Then glue the bottom spar cap on sheet and strips, flush with the sheet's aft edge, under a sandbag. " + _strips_text(params, sheets),
-            f"Rib tails down into the rails, their notch on the cap, their front end's lower edge on the joint strip, in CA{butts}; the root rib leans {cant:.2f} deg outboard, its face on the fence. "
+            f"Rib tails down into the rails, their notch on the cap, their front end's lower edge on the joint strip, in CA{butts}; the root rib leans {cant:.2f} deg outboard, its face on the fence; the tip's is two laminated, with a gusset flat in its corner with the TE strip. "
             "No light between any rib and its gauge; then glue them to the cap (the root rib, clear of it, waits for its gusset) and the TE strip",
             "Chamfer the LE strip's lower front corner to the bottom sheet's inside, about 1 mm back from its front face, before it goes in. On the sheet, glued: the LE strip, its front face "
             f"{con.settings_of(params).dbox_sheet * MM:.1f} mm behind the leading edge, the rib noses, each along its joint strip (the root has none: the block goes there), the bottom riblets. Crack the strip half through where it turns ({_sheet(sheets, 'Detail: edge strips')}), CA in the crack",
             fit,
-            f"Web pieces on the bottom cap against the web squares, from y {y0:.0f} (the brace's end){wedge}. " + slot + gusset,
+            f"Web pieces on the bottom cap against the web squares, from y {y0:.0f} (the brace's end){wedge}. " + slot + gusset + ". Root fillet (RF) flush with the top sheet's aft edge, once that is on: it lies on the root gusset and closes the corner over the brace, for the film to be glued to",
             "Top cap into the notches, on web and brace" + corner + ". Top riblets between LE strip and cap, flush with the ribs' edges. Top rib caps, each in one length "
             f"from the TE strip, over the spar cap, to {builtup.JOINT_NOSE:.0f} mm behind the LE strip (the root's only {builtup.ROOT_STRIP:.0f} mm past the spar cap, on the block): their aft ends sanded to a scarf and lapped on the TE strip, the rest down in the ribs' edges, which are cut lower for them from {builtup.JOINT_RAMP:.0f} mm behind the spar cap on; CA all along, on the spar cap too. "
             "They carry the tails' load past the spar: no gap under them",
@@ -200,7 +200,8 @@ def _wing_ribbed(params, sheets) -> list:
             "strip, ribs, riblets and cap (aliphatic: time to place them), the front edge taped to the shelf, sandbags end to end: they "
             "press the box down into the cradle, which holds the built-in twist until the glue has cured overnight",
             lift + ". The closed box holds the twist now",
-            "Sand the nose round, off the jig, the half in soft foam: trim the two sheets' front edges flush with each other, then 240 paper on a soft block, in strokes along the span, working from both surfaces to the front. "
+            f"Let the leading edge's rod in, off the jig, the half in soft foam: trim the two sheets' front edges flush with each other, file a groove {hw.cap_stocks[hw.leading_edge_rod]['width'] * MM:g} mm wide and deep along the seam with a folded strip of 240 paper, "
+            "wick the carbon rod in with thin CA, in lengths that butt where the edge turns. It takes the knocks of grass stems that the bare balsa would dent at. Then sand the nose round until the paper just touches the rod, never into it (carbon dust: a mask), 240 paper on a soft block, in strokes along the span, working from both surfaces to the front. "
             "At each rib the nose gauge with that rib's notches (one more than its number; turned over for the left half) goes on square to the chord, to its bottom, with no light round it. Radius, root to tip: "
             + ", ".join(f"{jig.nose_radius(params, y):.2f}" for y in builtup.rib_stations(params)) + f" mm. Sharper than {hw.leading_edge_radius_min * MM:.1f} mm it dents and stalls abruptly; blunter, it sinks faster. "
             f"First try the gauges themselves: a drill's shank of {jig.nose_drill(params):.1f} mm must reach the bottom of the slot, or clear it with a needle file",
@@ -237,7 +238,7 @@ def _wing_ribbed(params, sheets) -> list:
         "its rim on the block; thin CA round the edges",
         f"The twist, first check, the joint cured and the wing still on its stands: no gap over {jig.twist_light(params)[i][1]:.2f} mm under either tab of rib {i:02d}, on either side, with both root ribs down in the block. Up to twice that, note the side and the way: "
         "the film's last shrinking takes it out. More, and the joint is made again",
-        f"Lay the half in its cradle again, the front rail on the board in its place, for the gauges stand on it, the root fence and the TE rest off the board; prop the other half at its tip rib and at mid-span. Cut the tabs off at their marks. A splice under each joint of the TE strip, its middle on the joint, slow epoxy, both faces abraded, pegged over film; sand off what stands proud of the edge ("
+        f"Lay the half in its cradle again, the front rail on the board in its place, for the gauges stand on it, the root fence and the TE rest off the board; prop the other half at its tip rib and at mid-span. Cut the tabs off at their marks. A splice under each joint of the TE strip, its middle on the joint, slow epoxy, both faces abraded, pegged over film; sand its corners off to the strip's own outline, so that no film or finger catches there ("
         + builtup.splice_note(params) + "). Bottom rib caps on, their aft ends scarfed and against the splice (the root's and the tip's lapped under the TE strip)" + (", their front ends on the ends of the joint strips, both abraded, in slow epoxy, pegged: that lap carries the tail" if box else "") + ", each tail held to its incidence "
         "gauge while the glue sets, as the top cap alone springs it. The twist, second check, once both halves have their caps, each lying in its cradle by its own weight: "
         + _twist_text(params),
@@ -260,12 +261,12 @@ def _wing_ribbed(params, sheets) -> list:
             f"and the WHOLE length of every bottom rib cap: over the hollow the shrunk film pulls off each with about {builtup.film_pull(params):.1f} N per m of rib. Iron the "
             "film on the sheet's aft edge, press it into the hollow along each rib, middle first, then on the TE strip. Try it on a spare rib first",
             "Shrink it as it lies, the bottom up, where the iron reaches it, only until it is flat, keeping 5 mm off the ribs, so that their glue stays cold",
-            "Turn it back. Cover the top aft of the spar. " + cool + ". Shrink the top so; then finish top and bottom in turns, a little "
+            "Turn it back. Cover the top aft of the spar, both halves, before either is shrunk. " + cool + ". Shrink the top so; then finish top and bottom in turns, a little "
             "at a time. Sight both halves' ribs in line after each: a twist comes out with heat on the other side",
         ]
     else:
         steps.append(iron)
-        steps.append("Cover the top aft of the spar with Mylar; the bottom stays open. " + cool + f". Shrink it evenly, a little at a time. With one half in its cradle the other's tip stands {up:.0f} mm up: prop it at the tip rib and at mid-span")
+        steps.append("Cover the top aft of the spar with Mylar, both halves, before either is shrunk; the bottom stays open. " + cool + f". Shrink the two in turns, a third of the way each time: one drawn tight alone would pull the root joint, and the wing would come out with two different twists. With one half in its cradle the other's tip stands {up:.0f} mm up: prop it at the tip rib and at mid-span")
     steps.append(f"The twist, last check, the film cold: each half in its cradle by its own weight, sandbags, card and cloth off, the gauge at every rib, on the front rail and the board. {_twist_text(params)}. Over it, twist the half by hand past the "
                  "design's angle the other way, as much again as it was off, have it held or weighted so, and go over the film with the iron, off the jig, until it is tight; let it cool, and check again. What does not come out in three goes is in the D-box: note it, and trim the "
                  "airplane for it only if both halves are within the most" if box else
@@ -310,9 +311,9 @@ def _servos(params, perf) -> str:
     if not perf or "dive_speed" not in perf:
         return text + ". What the servos must push follows from the design's speeds (feather.cad.tail.pushrod_loads)"
     s, grams = tail.pushrod_loads(params, perf), 1e3 / hw.g
-    need = 1.5 * max(s["full"], s["dive"])
+    need = 1.5 * (max(s["full"], s["dive"]) + s["friction"])
     return (f"{text}. The air loads a servo with {s['glide'] * grams:.0f} g in the glide, {s['full'] * grams:.0f} g at full throw at {s['fast_speed']:.1f} m/s and {s['dive'] * grams:.0f} g at the dive speed, {s['dive_speed']:.1f} m/s, at "
-            f"the most trim. Hang {10 * np.ceil(need * grams / 10):.0f} g, 1.5 times the most of these, from each arm, and see it lifted through the whole stroke, three times. If it is not, the airplane flies, but its dive speed is lower, "
+            f"the most trim; the bent rod's friction in its guides adds {s['friction'] * grams:.0f} g (judged, {tail.rod_friction:g} times its push on them). Hang {10 * np.ceil(need * grams / 10):.0f} g, 1.5 times the most of these, from each arm, and see it lifted through the whole stroke, three times. If it is not, the airplane flies, but its dive speed is lower, "
             "as the square root of what they lift")
 
 

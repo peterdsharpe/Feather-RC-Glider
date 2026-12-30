@@ -144,6 +144,7 @@ GUSSET_LAP = 8.0  # Of the root rib's gusset on the web, outboard of the brace's
 TAIL_GUSSET = 8.0  # Of the gussets of a rib tail outboard of the web, along the rib and along the caps [mm] (judged: as GUSSET_LAP)
 GUSSET_RAISED = 1.0  # Its lower edge above the lower surface, behind the caps [mm] (judged: over the wing mount's lips, 0.8)
 SPLICE_ARM = 3.0  # Of a trailing-edge splice either side of its joint, in strip widths, at least (judged, as BRACE_ARM)
+SPLICE_FEATHER = 5.0  # Of each end of a splice, sanded to nothing [mm] (judged)
 SPLICE_ARM_MAX = 20.0  # [mm] (judged)
 FITTING_FACTOR = 1.15  # On a fitting's load, whose strength no test proves (CS 22.625)
 _CACHE, _BRACES = {}, {}
@@ -615,9 +616,12 @@ class Station:
 
     # The rod in the seam of the D-box's sheets, at the very front (A, A')
     def le_rod(self):
-        """(its middle, its radius) in the chord frame: flush with the leading edge."""
+        """(its middle, its radius) in the chord frame: flush with the leading edge, or, in a nose sharper than it is, as far back as it takes to fit."""
         r = hw.cap_stocks[hw.leading_edge_rod]["height"] * MM / 2
-        return self.inset(0.0)[0][0] + [r, 0.0], r
+        near = self.contour[self.contour[:, 0] < self.contour[:, 0].min() + 8 * r]
+        middles = self.inset(0.0)[0][0] + np.stack([np.linspace(r, 4 * r, 61), np.zeros(61)], axis=1)
+        fits = np.linalg.norm(middles[:, None] - near, axis=2).min(axis=1) > r - 0.005
+        return middles[np.argmax(fits)], r
 
     def dbox_section(self, upper):
         """(outer face, inner face, front edge) of a D-box sheet in the chord frame, the faces from the front to the caps' aft edge; the edge, two points from inside to outside,
@@ -975,13 +979,14 @@ def _te_parts(params) -> list:
             face /= np.linalg.norm(face)
             end = run[0] + sign * s["arm"] * along
             run.append(end - up * (np.dot(end - path[i], face) + te["height"] * MM) / np.dot(up, face))
-        out.append(StockPart(name=f"te_splice_{i:02d}", group="brace", path=np.array([run[1], run[0], run[2]]), up=np.array([up, up, up]), cut_by=_outside_strips(path[i - 1:i + 2], te["width"] * MM), **common,
-                             label=f"splice under the trailing-edge strip's joint at rib {i:02d}: a straight {2 * s['arm']:.0f} mm of the same strip, its corners sanded off to the strip's own outline"))
+        out.append(StockPart(name=f"te_splice_{i:02d}", group="brace", path=np.array([run[1], run[0], run[2]]), up=np.array([up, up, up]), cut_by=_outside_strips(path[i - 1:i + 2], te["width"] * MM, s["arm"], up, along, te["height"] * MM), **common,
+                             label=f"splice under the trailing-edge strip's joint at rib {i:02d}: a straight {2 * s['arm']:.0f} mm of the same strip, its corners sanded off to the strip's own outline, its ends to a feather"))
     return out
 
 
-def _outside_strips(p, width):
-    """All round the trailing-edge strip's two lengths through the points `p` (3, 3) [mm], in plan: what is sanded off the splice under their joint."""
+def _outside_strips(p, width, arm, up, along, height):
+    """All round the trailing-edge strip's two lengths through the points `p` (3, 3) [mm], in plan: what is sanded off the splice under their joint,
+    `arm` long either way `along` it, with a wedge under each of its ends (`up`: the way to the strip), which feathers it over `SPLICE_FEATHER`."""
     import cadquery as cq
 
     d = np.diff(p[:, :2], axis=0)
@@ -992,7 +997,13 @@ def _outside_strips(p, width):
     z, (x, y) = float(p[1, 2]) - 15, p[1, :2]
     reach = 0.9 * min(np.linalg.norm(p[1] - p[0]), np.linalg.norm(p[2] - p[1]))
     strips = cq.Workplane("XY", origin=(0, 0, z - 1)).polyline([tuple(map(float, q)) for q in side(1) + side(-1)[::-1]]).close().extrude(32)
-    return cq.Workplane("XY", origin=(float(x), float(y), z)).rect(2 * reach, 2 * reach).extrude(30).cut(strips).val()
+    out = cq.Workplane("XY", origin=(float(x), float(y), z)).rect(2 * reach, 2 * reach).extrude(30).cut(strips).val()
+    side = np.cross(up, along)
+    for sign in (1, -1):
+        q = [p[1] - up * (1.5 * height + 0.05) + along * sign * a + up * u for a, u in ((arm - SPLICE_FEATHER, 0.0), (arm + 1, height * (1 + 1 / SPLICE_FEATHER)), (arm + 1, -1.0), (arm - SPLICE_FEATHER, -1.0))]
+        face = cq.Face.makeFromWires(cq.Wire.makePolygon([cq.Vector(*map(float, v - side * width)) for v in q], close=True))
+        out = out.fuse(cq.Solid.extrudeLinear(face, cq.Vector(*map(float, 2 * width * side))))
+    return out
 
 
 def _root_gusset(params, brace):
