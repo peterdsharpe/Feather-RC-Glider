@@ -155,7 +155,7 @@ class Sheet:
         side = n * sign * text_side  # Where the text goes
         mid = (a2 + b2) / 2 + 0.035 * side
         self.text(mid, label, ha="center", va="bottom" if side @ up > 0 else "top", rotation=angle,
-                  rotation_mode="anchor", zorder=7, bbox=dict(fc="w", ec="none", pad=0.3))  # Lines that pass stop at it
+                  rotation_mode="anchor", zorder=9, bbox=dict(fc="w", ec="none", pad=0.3))  # Lines that pass stop at it
 
     def angle(self, center, radius, from_deg, to_deg, label):
         """An angular dimension: an arc of `radius` [in] about `center`, between two sheet directions."""
@@ -612,8 +612,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         )
     pod = [
         (c + [0, 0, 0.6 * r], prop_text),
+        ("brick", "brick: RX, ESC and\n2 linear servos"),  # Before the motor: their leaders would cross
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
-        ("brick", "brick: RX, ESC and\n2 linear servos"),
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
         ("pod", "printed LW-PLA pod\nand wing mount"),
     ]

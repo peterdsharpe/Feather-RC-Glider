@@ -626,7 +626,7 @@ def sheet_plan(params, perf, ctx):
         page.line(P(np.array([xr[0], xr[-1]]), np.array([r["y"], r["y"]])), color="0.25", lw=THIN, zorder=4)
         q = P(xr[0], r["y"])
         if q[0] - last > 0.16 or r is ribs[-1]:
-            page.text(q + [0, 0.05], f"{r['n']}", ha="center", va="bottom", size=FONT - 1.5)
+            page.text(q + [0, 0.05], f"{r['n']}", ha="center", va="bottom", size=FONT - 1.5, zorder=9, bbox=dict(fc="w", ec="none", pad=0.3))
             last = q[0]
     if ribs:
         page.text(P(x_lo, 0) + [-0.15, 0.05], "rib", ha="right", va="bottom", size=FONT - 1.5)
@@ -694,7 +694,7 @@ def sheet_plan(params, perf, ctx):
     if ribs:
         header = ["rib", "y", "chord", "twist", "x LE", "tab x", "tab h", "gauge", "tabs"]
         light, tol = _lane("jig").twist_light(params), _lane("jig").TWIST
-        rows = [[r["n"], f"{r['y']:.1f}", f"{r['chord']:.1f}", f"{r['twist']:+.2f}", f"{r['x_le']:.1f}",
+        rows = [[r["n"], f"{r['y']:.1f}", f"{r['chord']:.1f}", f"{r['twist']:+.2f}", f"{round(r['x_le'], 1) + 0.0:.1f}",
                  "/".join(f"{x - r['x_le']:.0f}" for x, _ in r["tabs"]), "/".join(f"{h:.1f}" for h in r["tab_heights"]),
                  *(f"{g:.2f}" for g in light[r["n"]])] for r in ribs]
         note = (f"Rib table [mm, deg]: y of the rib's plane; twist nose-up about the spar; tab x from the rib's LE; tab h "
@@ -857,10 +857,10 @@ def _layer_name(group, material) -> str:
 
 
 def _draw_layers(page, layers, Q, window=None):
-    for group, _, poly in layers:
+    for group, material, poly in layers:
         poly = np.asarray(poly, float)
         lw = THIN * (0.6 if group == "film" else 1)
-        patch = page.ax.add_patch(mpatches.Polygon(Q(poly), closed=True, fc=COLORS.get(group, "#cccccc"), ec="k", lw=lw,
+        patch = page.ax.add_patch(mpatches.Polygon(Q(poly), closed=True, fc=COLORS["spar_cap" if (group, material) == ("le_strip", "carbon") else group] if group in COLORS else "#cccccc", ec="k", lw=lw,
                                                    zorder=3 if group in ("core", "rib", "dbox") else 4))
         if window is not None:
             patch.set_clip_path(window)
@@ -1101,9 +1101,9 @@ def _gusset_detail(page, params, parts, y_top, y_bottom):
         q = np.array([(p.placement @ np.array([u, v, 0.0, 1.0]))[:2] for u, v in p.outline])
         page.polygon(P(q), fill="#d9a050", lw=OUTLINE, zorder=5)
     x_note = P([x0, ys[1]])[0] + 0.15
-    page.leader(P([sts[1].x_spar - 0.8 * w, ys[1] - 0.3]), (x_note, P([x0, 0])[1] - 0.05), "bottom cap")
+    page.leader(P([sts[1].x_spar - 0.8 * w, ys[1] - 0.3]), (x_note, P([x0, 0])[1] - 0.35), "bottom cap")
     if fill_to > ys[1] - 3:
-        page.leader(P([builtup.station(params, ys[1] - 3).x_spar, ys[1] - 3]), (x_note, P([x0, 0])[1] - 0.35), "wedge")
+        page.leader(P([builtup.station(params, ys[1] - 3).x_spar, ys[1] - 3]), (x_note, P([x0, 0])[1] - 0.05), "wedge")  # The wedge is the higher of the two: no crossing
     page.text(P([x1 - 0.5, y0 + t]) + [0.08, 0], "rib's tail")
     thick = {}  # The ribs of each thickness
     for p in gussets:
@@ -1282,7 +1282,7 @@ def sheet_pod(params, perf, ctx):
     page = Page("Pod, full size", TABLOID, "1:1")
     s = 1 / IN
     page.heading("Pod at 1:1, side view (airplane frame: x aft from the wing root LE, z up)",
-                 "Dashed: the battery's travel in its slot, and what it moves the CG. The wing's place on the boom sets the CG first (notes).")
+                 "Dashed: the battery's travel in its slot, and what it moves the CG. The wing's place on the boom sets the CG first (notes). Parts by their names in the bill and the files.")
     zs = outline[outline[:, 0] <= x_end][:, 2]
     m = dsn.mass_props_TOGW
     x_cg, z_cg = m.x_cg * MM, m.z_cg * MM
@@ -1316,14 +1316,17 @@ def sheet_pod(params, perf, ctx):
     for sh in (-slide, slide):
         page.polygon(Q([[a + sh, c], [b + sh, c], [b + sh, e], [a + sh, e]]), lw=THIN, fill="none", zorder=5)
         page.ax.patches[-1].set_linestyle((0, (3, 2)))
-    shown = []
+    shown, taken = [], []
     for hull, label in solids:
         if not hull[:, 0].min() < x_cut:  # Beyond where the view is broken
             continue
         page.polygon(Q(hull), lw=THIN, fill="none", zorder=5)
         page.ax.patches[-1].set_linestyle((0, (4, 1)))
         page.ax.patches[-1].set_clip_path(window)
-        x_in = np.clip((max(hull[:, 0].min(), x_lo) + min(hull[:, 0].max(), x_cut)) / 2, x_lo, x_cut)
+        ends = max(hull[:, 0].min(), x_lo), min(hull[:, 0].max(), x_cut)
+        at = [ends[0] + f * (ends[1] - ends[0]) for f in (0.5, 0.35, 0.65, 0.2, 0.8)]
+        x_in = next((x for x in at if all(abs(x - q) > 4 for q in taken)), at[0])  # In its middle, or off it where another's dot is
+        taken.append(x_in)
         shown.append((hull[:, 1].mean(), Q([x_in, _hull_top(hull, x_in)]), Q([x_in, -_hull_top(hull * [1, -1], x_in)]), label))
     # The shell: its cross-sections (geometry.pod_xsecs) where its curves begin and end, its length and its greatest height
     box = geo.pod_box(params)
@@ -1424,14 +1427,20 @@ def sheet_tooling(params, perf, ctx):
     y_top = P(te.max(), 0)[1] - 0.5
     first = max(1, int((y_top - page.bottom) / LINE) - 3)
     per = int((page.top - 0.6 - page.bottom) / LINE) - 3
-    chunks = [rows[:first]] + _paginate(rows[first:], per) if len(rows) > first else [rows]
+    wide = _table_width(header, rows) + 0.4
+    ncol = max(1, int((page.width + 0.4) / wide))
+    chunks = [rows[:first * ncol]] + _paginate(rows[first * ncol:], per * ncol) if len(rows) > first * ncol else [rows]
     for k, chunk in enumerate(chunks):
         if k:
             page = Page("Tooling: jig parts (continued)", LETTER, "none")
             page.heading("Jig parts (continued)")
             pages.append(page)
             y_top = page.top - 0.6
-        _table(page, (EDGE, y_top), header, chunk, title="Jig parts (STL files in jig/printed/; identical parts in one row)" if not k else None, words=(0, 1, 2))
+        if not k:
+            page.text((EDGE, y_top), "Jig parts (STL files in jig/printed/; identical parts in one row)", weight="bold")
+            y_top -= LINE
+        for c, part in enumerate(_paginate(chunk, -(-len(chunk) // ncol))):
+            _table(page, (EDGE + c * wide, y_top), header, part, words=(0, 1, 2))
     return pages + _sheet_joining(params, parts)
 
 
@@ -1589,11 +1598,18 @@ def sheet_bom(params, perf, ctx):
                       f"(not tooling): {flying:.2f} g", weight="bold")
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
-    page = Page("Bill of materials: stock to buy", LETTER, "none")
-    page.heading("Bill of materials: stock to buy", f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more of each for spoilage (judged). Sizes as sold [mm].")
-    pages.append(page)
-    last = page.top - 0.6
-    for name, count, size, need in [("stock", "buy", "of", "what the parts take"), *([r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"]))]:
+    stock = [("stock", "buy", "of", "what the parts take"), *([r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"]))]
+    note = f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more of each for spoilage (judged). Sizes as sold [mm]."
+    if last - page.bottom > LINE * (len(stock) + 6):  # Under the bill's end, where it fits
+        page.text((EDGE, last - 0.55), "Stock to buy", size=12, weight="bold")
+        page.text((EDGE, last - 0.77), note)
+        last -= 1.05
+    else:
+        page = Page("Bill of materials: stock to buy", LETTER, "none")
+        page.heading("Bill of materials: stock to buy", note)
+        pages.append(page)
+        last = page.top - 0.6
+    for name, count, size, need in stock:
         page.text((EDGE, last), f"{name:40s}{count:>7s}  {size:20s}{need}", weight="bold" if name == "stock" else "normal")
         last -= LINE
     if last - page.bottom < LINE * (len(used) + len(tools) + 8):
@@ -1603,12 +1619,12 @@ def sheet_bom(params, perf, ctx):
         last = page.top
     page.text((EDGE, last - 0.4), "Used up in building (what stays on the airplane is in the mass sheet's glue, but for the D-box's sealer)"
               if params["wing_construction"] in ("A", "A'") else "Used up in building (what stays on the airplane is in the mass sheet's glue)", weight="bold")
-    w0, w1 = (max(len(r[k]) for r in used + tools) + 3 for k in (0, 1))
+    widths = (44, max(len(r[1]) for r in used + tools), 100)
     y = last - 0.4 - LINE
     for name, amount, use in [("to buy", "how much", "for"), *used, ("", "", ""), ("tools", "how many", "for"), *tools]:
-        if name:
-            page.text((EDGE, y), f"{name:{w0}s}{amount:{w1}s}{use}", weight="bold" if name in ("to buy", "tools") else "normal")
-        y -= LINE
+        for ln in _columns([[name, amount, use]], widths)[0]:
+            page.text((EDGE, y), ln, weight="bold" if name in ("to buy", "tools") else "normal")
+            y -= LINE
     return pages
 
 
@@ -1753,7 +1769,9 @@ def sheet_mass(params, perf, ctx):
                  "Model: the design's own estimate of each item, from its size along the span.\nCAD: the drawn parts, both halves; the ribs less their jig tabs. Blank: not in that source.")
     cad_total = sum(float(r[1]) for r in rows if r[1])
     model = d.make_design(params).mass_props_TOGW
-    bottom = _table(page, (EDGE, page.top - 0.65), ["item", "CAD g", "model g", "CAD/model - 1"], [r[:4] for r in rows])
+    shown = [["\n".join(textwrap.wrap(PLAIN.get(r[0], r[0]), 44)), *r[1:4]] for r in rows]
+    shown = [[ln, *(q[1:] if k == 0 else [""] * 3)] for q in shown for k, ln in enumerate(q[0].split("\n"))]  # Long names on two lines
+    bottom = _table(page, (EDGE, page.top - 0.65), ["item", "CAD g", "model g", "CAD/model - 1"], shown, words=(0,))
     over = [r for r in rows if _over(r)]
     t = mass_totals(params, ctx["parts"])
     lines = [f"Totals: CAD parts {cad_total:.2f} g; with the model's glue {(_model_masses(params).get('glue', 0)) * 1e3:.2f} g and "
@@ -1763,26 +1781,31 @@ def sheet_mass(params, perf, ctx):
              f"static margin {perf['static_margin']:.1%} MAC",
              "at the design speed; the design page has the least of all speeds, which is lower."]
     notes = _lane_mass_notes(params)
+    x_why = EDGE + _table_width(["item", "CAD g", "model g", "CAD/model - 1"], shown) + 0.4  # The reasons go beside the table
+    room = int((page.size[0] - EDGE - x_why) / CHAR)
+    why = []
     if over:
-        lines.append("Differences over 2%, and why:")
+        why.append("Differences over 2%, and why:")
         below = [r[0] for r in over if notes and not r[4]]
-        for r in over:
-            if r[0] not in below:
-                lines += textwrap.wrap(f"- {r[0]}: {_why(r)}", 120, subsequent_indent="    ")
+        why += [f"- {PLAIN.get(r[0], r[0])}: {_why(r)}" for r in over if r[0] not in below]
         if below:
-            lines += textwrap.wrap(f"- {', '.join(below)}: under Wing structure and what follows it, below", 120, subsequent_indent="    ")
+            why.append(f"- {', '.join(PLAIN.get(k, k) for k in below)}: next")
     if ctx["standin"]:
-        lines.append("Stand-in parts (no CAD lane's module yet): simplified, and some groups (riblets, rib caps) missing.")
+        why.append("Stand-in parts (no CAD lane's module yet): simplified, and some groups (riblets, rib caps) missing.")
     for title, text in notes:
-        lines += ["", f"{title}:"] + [w for ln in text for w in (textwrap.wrap(ln, 120, subsequent_indent="    ") or [""])]
+        why += ["", f"{title}:", *(f"- {ln}" for ln in text)]
     pages, y = [page], bottom - 0.15
     for ln in lines:
-        if y < page.bottom + LINE:
+        page.text((EDGE, y), ln)
+        y -= LINE
+    x, y = x_why, page.top - 0.65
+    for ln in [w for ln in why for w in (textwrap.wrap(ln, room, subsequent_indent="  ") or [""])]:
+        if y < (bottom if len(pages) == 1 else page.bottom + LINE):  # Clear of the totals, which run under both
             page = Page("Mass and CG (continued)", LETTER, "none")
             page.heading("Mass and CG (continued)")
             pages.append(page)
-            y = page.top - 0.5
-        page.text((EDGE, y), ln)
+            x, y = EDGE, page.top - 0.5
+        page.text((x, y), ln)
         y -= LINE
     return pages
 
@@ -1820,7 +1843,7 @@ def sheet_notes(params, perf, ctx):
     page.heading("Notes: materials, adhesives, build sequence, numbers to check")
     mats = [f"Balsa {hw.balsa_density:.0f} kg/m^3 (ribs {sv.rib_sheet * MM:.3g} mm, web {sv.web_sheet * MM:.3g} mm"
             + (f", D-box {sv.dbox_sheet * MM:.3g} mm" if kind in ("A", "A'") else "") + ")",
-            f"Carbon caps {sv.cap_stock}; TE strip {sv.te_strip}" if kind in RIBBED else f"Carbon caps {sv.cap_stock}",
+            f"Spar caps: carbon {sv.cap_stock}; trailing edge: carbon {sv.te_strip}" if kind in RIBBED else f"Spar caps: carbon {sv.cap_stock}",
             ]
     core, skin = params.get("vtail_core") or "balsa", hw.vtail_skins.get(params.get("vtail_skin"))
     mats.append(f"V-tail {geo.vtail_sheet_text(params)}"
