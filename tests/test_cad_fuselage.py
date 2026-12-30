@@ -22,11 +22,11 @@ def load(name):
 
 
 DESIGN_2026 = load("design_2026")
-# Changed designs: a big cell on a thick boom, a small one on a thin boom, a swept wing with wide rib spacing
+# Changed designs: a big cell on a thick boom, a small one on a thin boom, wing A swept further
 CHANGED = {
     "big": {**DESIGN_2026, "battery_capacity": 1100e-3 * 3600, "boom_scale": 1.6},
     "small": {**DESIGN_2026, "battery_capacity": 100e-3 * 3600, "boom_scale": 0.7},
-    "swept": {**DESIGN_2026, "wing_sweep": 20.0, "rib_spacing": 0.12, "x_tail": 0.7},
+    "swept": {**load("A_current"), "wing_sweep": 20.0},
 }
 
 
