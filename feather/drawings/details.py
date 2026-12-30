@@ -541,9 +541,9 @@ def sheet_propeller(params, perf, ctx):
         f"- The hub stands on the shaft between the bell and the spinner; the shaft, {hw.motor_length * MM - pod.motor_can_length:.0f} long ahead of the bell (judged), ends inside the spinner",
         "- Two M2 screws through the spinner cut their thread in the hub. Choose their length on the bench: 2 to 2.5 in the hub, never as far as the bell",
         "- The screws' spacing is judged. If the spinner's differs, drill the hub through the spinner's own holes",
-        "- Blades: their curved faces forward, on 1.5 mm pins, free to fall back by themselves. In the glide the air folds them against the shell; under power they swing out",
+        "- Blades: their curved faces forward, on 1.5 mm pins, free to swing. In the glide they lie back against the shell; under power they swing out",
         f"- Drawn from HyperFlight's sizes and photographs, twisted to their pitch of {pod.folding_blade_pitch:.1f} mm: outlines and the spinner's depth are good to some 10 %",
-        "- An elastic thread round both roots, across the spinner, folds the blades: the motor has no brake, and the air of a glide does not lift a hanging blade",
+        "- One loop of elastic thread (red) round both roots, across the spinner, folds them: the motor has no brake, and the air of a glide does not lift a hanging blade",
         "- Balance it on the shaft before the first run, and stay out of its plane"], 88)
     return [page]
 
