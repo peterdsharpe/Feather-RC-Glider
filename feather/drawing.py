@@ -155,7 +155,7 @@ class Sheet:
         side = n * sign * text_side  # Where the text goes
         mid = (a2 + b2) / 2 + 0.035 * side
         self.text(mid, label, ha="center", va="bottom" if side @ up > 0 else "top", rotation=angle,
-                  rotation_mode="anchor")
+                  rotation_mode="anchor", zorder=7, bbox=dict(fc="w", ec="none", pad=0.3))  # Lines that pass stop at it
 
     def angle(self, center, radius, from_deg, to_deg, label):
         """An angular dimension: an arc of `radius` [in] about `center`, between two sheet directions."""

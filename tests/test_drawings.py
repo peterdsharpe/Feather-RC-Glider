@@ -109,6 +109,32 @@ def outside_border(fig):
     return out
 
 
+def struck_texts(fig):
+    """Texts with something other than one plain color behind or over them: a view's edge, a line, a filled patch. The sheet is drawn with its
+    letters invisible, and each text's place is then looked at. (Not the slanted texts, whose boxes take in what is beside them.)"""
+    shown = [t for t in fig.findobj(matplotlib.text.Text) if t.get_text().strip() and t.get_visible() and t.get_rotation() % 90 < 0.01]
+    alphas = [t.get_alpha() for t in shown]
+    fig.canvas.draw()
+    r = fig.canvas.get_renderer()
+    boxes = [matplotlib.text.Text.get_window_extent(t, r) for t in shown]  # Without leaders
+    for t in shown:
+        t.set_alpha(0)
+    fig.canvas.draw()
+    pixels = np.asarray(fig.canvas.buffer_rgba())[..., :3].astype(int)
+    for t, alpha in zip(shown, alphas):
+        t.set_alpha(alpha)
+    out = []
+    for t, b in zip(shown, boxes):
+        trim = [0.2 * min(b.width, b.height)] * 2  # The line's height has room above and below its letters
+        trim = [1.0, trim[0]] if t.get_rotation() % 180 < 0.01 else [trim[0], 1.0]
+        x0, x1 = (int(round(v)) for v in (b.x0 + trim[0], b.x1 - trim[0]))
+        y0, y1 = (int(round(pixels.shape[0] - v)) for v in (b.y1 - trim[1], b.y0 + trim[1]))
+        under = pixels[max(y0, 0):y1, max(x0, 0):x1].reshape(-1, 3)
+        if len(under) and (np.abs(under - np.median(under, axis=0)).max(axis=1) > 60).sum() > 3:
+            out.append(t.get_text())
+    return out
+
+
 def crossing_leaders(fig):
     """Pairs of leader lines (the callouts' arrows) on `fig` that cross."""
     segs = [(np.asarray(t.xy, float), np.asarray(t.get_position(), float)) for t in fig.axes[0].texts
@@ -149,6 +175,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
         assert text_overlaps(fig) == [], (i + 1, text_overlaps(fig)[:5])
         assert clipped(fig) == [], (i + 1, clipped(fig)[:5])
         assert outside_border(fig) == [], (i + 1, outside_border(fig)[:5])
+        assert struck_texts(fig) == [], (i + 1, struck_texts(fig)[:5])
         titles.append(t)
     flat = [" ".join(t) for t in titles]
     kind = params["wing_construction"]
@@ -335,10 +362,11 @@ def test_judged_constants():
     assert {"cad.hotwire.kerf", "cad.cores.cloth_trim", "cad.builtup.TAB_GAP"} <= h and "cad.jig.CRADLE_INFILL" not in h
     assert "cad.builtup.TAB_WIDTH" not in b and "constructions.Settings.rib_tab_height" not in b
     assert all("judged" in note.lower() for _, _, _, note in dr.judged_constants("A"))
+    assert len(dr.to_check_rows("A")) == len(dr.TO_CHECK)  # Each is still in the code, and still marked judged
 
 
 def test_riblets_and_notes(tmp_path, monkeypatch):
-    """The plan draws every riblet and tables them; the notes list the judged numbers and the model's glue; the
+    """The plan draws every riblet and tables them; the notes table the judged numbers to check, and the model's glue; the
     general arrangement's all-up mass is the mass sheet's model total; the pod sheet draws no tooling and its
     leaders do not cross."""
     params, perf, _ = load("A")
@@ -351,7 +379,9 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         for r in riblets:
             assert f"{r['y']:.1f}" in table and f"{r['x1'] - r['x0']:.1f}" in table
     notes = " ".join(s for s in flat if "Notes: " in s or "Notes (continued)" in s)
-    assert "cad.nesting.GAP = 1.5" in notes and "hotwire" not in notes
+    # The judged numbers to check, in words and with the source's values; no module's or variable's name
+    assert all(row[0] in notes and row[1] in notes for row in dr.to_check_rows("A")) and "0.25 deg; 0.5 at the most" in notes
+    assert not re.search(r"\b(cad|hw|hardware|constructions|feather)\.[a-z_]", notes), "a code name"
     # The steps name the sheets by their numbers
     for title in ("Detail: edge strips", "Detail: root joint", "V-tail panel, full size", "Ribs, full size"):
         number = next(k + 1 for k, f in enumerate(pages) if title in texts(f))

@@ -223,7 +223,7 @@ def sheet_wing_mount(params, perf, ctx):
 
     # The cut in the plane of symmetry
     s2 = 2 / dr.IN
-    o = np.array([dr.EDGE + 1.15, page.top - 2.75])
+    o = np.array([dr.EDGE + 1.15, page.top - 2.4])
     root = dr.wing.section(params, 0.0)
     keep = root[0] < m["x_tail"] + 4
     Q = lambda p: o + s2 * np.asarray(p, dtype=float)  # noqa: E731
@@ -231,7 +231,7 @@ def sheet_wing_mount(params, perf, ctx):
     _draw(page, [(cut(boom), FILL["boom"]), (cut(mount), FILL["printed"]), *[(cut(inner[k]), fills[k]) for k in fills]], "side", o, s2)
     page.text((dr.EDGE, Q([0, 17])[1]), "Cut in the plane of symmetry, 2:1, with the wing's root section and its block (blue), brace (dark) and inserts (brass)", weight="bold")
     x0, x1, z0 = m["grip"]
-    page.leader(Q([(x0 + x1) / 2 + 4, z0 + 5]), Q([2, z0 + 8]), "HOLD HERE: thumb and finger on the grip")
+    page.leader(Q([(x0 + x1) / 2 + 4, z0 + 5]), Q([m["x_front"] + 2, z0 + 8]), "HOLD HERE: thumb and finger on the grip")
     for k in ("front", "rear"):
         n = wing_mount.screws[k]
         page.leader(Q([m[f"x_{k}"], m["z_head"][k]]), Q([m[f"x_{k}"] - 8, 16]), f"M{n['d']:g} x {m['length'][k]:g} nylon, head flush")
@@ -248,14 +248,18 @@ def sheet_wing_mount(params, perf, ctx):
     P2 = _draw(page, [(inner["root_block"], fills["root_block"])], "top", o2 - [0, 0.9], s1)
     page.text(P([0, 11]), "The pylon from above, 1:1", weight="bold")
     page.text(P2([0, 11]), "The block from above, 1:1", weight="bold")
-    # Sections across, from ahead
-    y3 = page.bottom + 2.1
-    for k, (name, x) in enumerate((("Front screw", m["x_front"]), ("Between", (m["x_front"] + m["x_rear"]) / 2), ("Rear screw", m["x_rear"]), ("Grip", x1 - 8))):
-        o3 = np.array([dr.EDGE + 1.1 + 2.15 * k, y3])
+    # Sections across, from ahead: a row under the dimensions, its titles in one line above it, as large as fits
+    sections = []
+    for name, x in (("Front screw", m["x_front"]), ("Between, the block open", (m["x_front"] + m["x_rear"]) / 2), ("Rear screw", m["x_rear"]), ("Grip", x1 - 8)):
         slices = [(_slab(q, x, x + 1.0), c) for q, c in [(boom, FILL["boom"]), (mount, FILL["printed"]), *[(inner[n], fills[n]) for n in fills]]
                   if q.BoundingBox().xmin < x + 1 and q.BoundingBox().xmax > x]
-        S = _draw(page, slices, "front", o3, s2)
-        page.text(S([-11, -27]), f"{name}, x {x:.0f}, 2:1", weight="bold")
+        sections.append((name, x, slices))
+    boxes = [q.BoundingBox() for _, _, slices in sections for q, _ in slices if q.Solids()]
+    y3 = Q([0, zd])[1] - 0.12 - 0.22 * 3 - 0.4
+    n3, s3 = dr._enlarge((1, max(q.zmax for q in boxes) - min(q.zmin for q in boxes)), (9.0, min(y3 - 0.12 - dr.EDGE, 42 * s2)))
+    for k, (name, x, slices) in enumerate(sections):
+        _draw(page, slices, "front", np.array([dr.EDGE + 1.1 + 2.3 * k, y3 - 0.12 - s3 * max(q.zmax for q in boxes)]), s3)
+        page.text((dr.EDGE + 1.1 + 2.3 * k, y3), f"{name}, x {x:.0f}, {n3:g}:1", weight="bold", ha="center")
     # What it holds
     x_t, y_t = dr.EDGE + 9.75, page.top - 1.05
     page.text((x_t, y_t), "What it is sized for, and what each part holds (ultimate loads, times 1.15 for a fitting)", weight="bold")
@@ -334,7 +338,7 @@ def sheet_root_joint(params, perf, ctx):
     w_b, m = wing_mount.block_half, wing_mount.layout(params)
     x_solid = m["x_rear"] - wing_mount.block_ahead
     page.polygon([P(-w_b[1], max(x_solid, root.x_spar - 8.5)), P(w_b[1], max(x_solid, root.x_spar - 8.5)), P(w_b[1], x_b - t_b / 2), P(-w_b[1], x_b - t_b / 2)], lw=dr.OUTLINE, fill="#9db8d6", zorder=4)
-    page.text(P(0, root.x_spar - 7.2), "block", ha="center", zorder=9)
+    page.text(P(w_b[1] / 2, root.x_spar - 7.2), "block", ha="center", zorder=9)
     page.polygon([P(-b["arm"], x_b - t_b / 2), P(b["arm"], x_b - t_b / 2), P(b["arm"], x_b + t_b / 2), P(-b["arm"], x_b + t_b / 2)],
                  lw=dr.OUTLINE, fill="#444444", zorder=6)
     page.text([P(-reach, 0)[0], page.top - 0.85], "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
@@ -353,7 +357,7 @@ def sheet_root_joint(params, perf, ctx):
     page.dimension(P(-reach, x_b + t_b / 2), P(-reach, x_b - t_b / 2), 0.2, f"{t_b:g} thick")
     page.line([P(-reach, x_0), P(3, x_0)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     if abs(x_b - x_0) > 0.05:  # On a swept spar
-        page.dimension(P(-b["arm"] - 4, x_b), P(-b["arm"] - 4, x_0), 0.3, f"{x_b - x_0:.2f}")
+        page.dimension(P(-b["arm"] - 4, x_b), P(-b["arm"] - 4, x_0), 0.45, f"{x_b - x_0:.2f}")
     # Elevation: the brace in the airplane's frame, and the caps' inner faces
     z_top = uv[:, 1].max() + (reach - b["arm"]) * np.sin(g) + 1
     o2 = np.array([o[0], P(0, x_0 + behind)[1] - 0.75 - s * z_top])
@@ -497,6 +501,8 @@ def sheet_edge_strips(params, perf, ctx):
         page.line(P(le.path[:, 0], le.path[:, 1]), lw=1.8, color=dr.COLORS["le_strip"])
         for k, u, turn in builtup.turns(le.path):
             page.ax.plot(*P(*le.path[k, :2]), "v", ms=4, mfc="w", mec="k", zorder=6)
+    key = [*(["o  a joint of the trailing edge, spliced"] if splices else []), *(["v  a crack in the leading-edge strip"] if le is not None and builtup.turns(le.path) else [])]
+    page.text(P(hi, 0) + [0, -0.3], ";  ".join(key))
     y_top = float(P(hi, 0)[1]) - 0.75
     # The sharpest joint, from below and across
     if splices:
@@ -538,9 +544,9 @@ def sheet_edge_strips(params, perf, ctx):
         middle = splice.path[1][[0, 2]]
         e, u = st.normal_to_3d(e)[[0, 2]], st.normal_to_3d(u)[[0, 2]]
         h = splice.section[1]
-        page.polygon([S(middle + e * p * w / 2 + u * q * h / 2) for p, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))], fill="#b03030", lw=dr.THIN, zorder=6)
-        page.leader(S(middle - u * h / 2), S(middle - [6.0, 3.0]), "splice, epoxied under the strip")
-        page.leader(S(st.to_half(m)), S(middle + np.array([-1.0, 4.0])), "TE strip")
+        page.polygon([S(middle + e * p * w / 2 + u * q * h / 2) for p, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))], fill="#b03030", lw=dr.THIN, zorder=4)
+        page.leader(S(middle), S(middle - [6.0, 3.0]), "splice, epoxied under the strip")
+        page.leader(S(st.to_half(m)), S(middle + np.array([-1.0, 4.0])), "trailing-edge strip")
         y_top = o[1] - s5 * 9.0 - 0.3
     header = ["length", "from rib", "to", "middle", "front edge", "aft edge", "inner end", "outer end"]
     rows = []
@@ -680,7 +686,9 @@ def sheet_tail_linkage(params, perf, ctx):
         m = tail.strap_margins(params, perf["dive_speed"])
         names = dict(flight="flight, dive speed x 1.5", knock="knock that breaks the panel", tail_first="tail first at 2 m/s")
         rows = [[names[k], f"{c['tension']:.2f}", *(f"{c[p]:.1f}" for p in ("strap", "wrinkle", "lap", "boom", "peel"))] for k, c in m["cases"].items()]
-        dr._table(page, (ox - s * wide.ymax, y_table - dr.LINE * 10.2), ["strength / load", "N/mm", "pulled", "pressed", "lap", "at boom", "peel, no strap"], rows)
+        y_below = dr._table(page, (ox - s * wide.ymax, y_table - dr.LINE * 10.2), ["strength / load", "N/mm", "pulled", "pressed", "lap", "at boom", "peel, no strap"], rows)
+        peel = min(c["peel"] for c in m["cases"].values())
+        _note(page, (ox - s * wide.ymax, y_below - 0.05), ["Strength over load: below 1 fails." + (f" With no strap the panels peel out of the sockets ({peel:.1f}): this is why the straps are there." if peel < 1 else "")], 62)
     # Horn: a section across the hinge, 4:1, in the panel's frame (x aft of the hinge, z into the V)
     s4 = 4 / dr.IN
     t, h = tail.panel_thickness(params), float(tail.hinge_x(params))
@@ -759,9 +767,15 @@ def sheet_tail_linkage(params, perf, ctx):
     page.line([R(q) for q in line[:, [0, 2]]], color="#303030", lw=1.0, zorder=6)
     page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image", weight="bold")
     marks = [(line[0, 0], "servo", "left"), *[(x, f"wing mount, {k}", "center") for x, k in zip(tail.rod_passage(params)[0][::2], ("front", "rear"))], *[(x, f"guide {k + 1}", "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
-    for x, name, ha in marks:
-        page.line([R([x, zb - 4]), R([x, zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)
-        page.text(R([x, zb - 15]) + [0, -0.12], f"{name}\nx {x:.1f}", ha=ha, size=dr.FONT - 0.5)
+    ends = [-np.inf, -np.inf]  # Of each row of labels: a label that would touch its neighbour goes a row lower
+    for x, name, ha in sorted(marks):
+        wide_ = max(len(name), len(f"x {x:.1f}")) * dr.CHAR
+        left = R([x, 0])[0] - dict(left=0, center=0.5, right=1)[ha] * wide_
+        row = int(left < ends[0] + 0.1)
+        ends[row] = left + wide_
+        q = R([x, zb - 15]) - [0, 2.4 * dr.LINE * row]
+        page.line([R([x, zb - 4]), q + [0, sr]], color=dr.DIM, lw=dr.THIN, zorder=5)
+        page.text(q - [0, 0.12], f"{name}\nx {x:.1f}", ha=ha, size=dr.FONT - 0.5)
     notes = [f"- Throws: {sequence.throw_text(params, perf)}"]
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)
@@ -816,7 +830,7 @@ def sheet_jig_section(params, perf, ctx):
         spots.append((name, [float(rail.x_center(y)), zb + 1.5]))
     spots.append(("spar caps and web", [st.x_spar, float(st.to_half(np.array([st.xs, st.cap_frame(True)[0][1]]))[1])]))
     if rests and rests[0].y[-1] >= y:
-        spots.append(("TE strip on its rest", [float(rests[0].x_center(y)), zb + 6]))
+        spots.append(("trailing-edge strip on its rest", [float(rests[0].x_center(y)), zb + 6]))
     dr._balloons(page, [(Q(p), t) for t, p in spots], page.top - 0.75, dr.EDGE + 0.2, Q([0, zb - 4])[1] - 0.35)
     # The root, from behind: the fence, the leaning rib
     s2 = 2 / dr.IN
@@ -834,6 +848,6 @@ def sheet_jig_section(params, perf, ctx):
     page.line([R([y_f - jig.FENCE_DEPTH - 3, zb]), R([y_f + 20, zb])], lw=dr.OUTLINE)
     page.text(R([y_f - jig.FENCE_DEPTH, zb + h]) + [0, 0.12], f"At the root, from behind, 2:1: the root rib leans {params['wing_dihedral']:.2f} deg outboard", weight="bold")
     page.text(R([y_f - jig.FENCE_DEPTH + 2, zb + h / 2]), "root fence:\nremove first", size=dr.FONT - 0.5, zorder=9)
-    page.text(R([y_f + 18, zb + h * 0.7]), "root rib\n(its tail)", size=dr.FONT - 0.5)
+    page.leader(R([y_f + t / 2 + h * 0.7 * c, zb + h * 0.7]), R([y_f + 18, zb + h * 0.75]), "root rib (its tail)")
     page.text(R([y_f + 18, zb + rh / 2]), "rail: its root pocket is\nopen toward the fence", size=dr.FONT - 0.5)
     return [page]
