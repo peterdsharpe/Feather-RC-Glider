@@ -403,10 +403,11 @@ def build_twist(params: dict, min_sink: dict) -> dict:
 
     one_half, both, step = 0.5, 1.0, 2.0
     trim = pf.optimum(params, "min_sink", alpha_max=min_sink["alpha_max"], start=min_sink)["trim"]
-    aero = pf.analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
+    analysis = pf.analysis(params)
+    aero = analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
     airplane = trim.airplane.with_control_deflections(deflections_deg={**trim.deflections_deg, "Rudder": step})
     airplane.xyz_ref = trim.airplane.xyz_ref
-    turned = pf.analysis(airplane=airplane, op_point=trim.op_point).run()
+    turned = analysis(airplane=airplane, op_point=trim.op_point).run()
     # Per degree of sideslip and of rudder: no rolling moment but the twist's, no yawing moment
     moments = np.array([[float(aero[k]) * np.pi / 180, float(turned[c]) / step] for k, c in (("Clb", "Cl"), ("Cnb", "Cn"))])
     sideslip, rudder = np.linalg.solve(moments, [-float(aero["Clp"]) * np.radians(one_half / 2), 0.0])

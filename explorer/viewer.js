@@ -15,7 +15,7 @@ window.FeatherViewer = (function () {
     balsa: { color: '#ccb48c', rough: 0.82, grain: 0.34 },
     bamboo: { color: '#c79a55', rough: 0.55, grain: 0.3 },
     carbon: { color: '#25282c', rough: 0.36, clear: 0.35, grain: 0.35, edge: '#0c0d0f', edgeDark: '#8b95a1' },
-    film: { color: '#a9c8e8', rough: 0.12, alpha: 0.14, edge: '#5f7f9f', edgeDark: '#9fc0df' },
+    film: { color: '#a9c8e8', rough: 0.2, alpha: 0.14, edge: '#5f7f9f', edgeDark: '#9fc0df' },
     glass: { color: '#cdd1cb', rough: 0.34, clear: 0.4, edge: '#8d9189' },
     foam: { color: '#e4d8bf', rough: 0.95 },
     'foamed print': { color: '#d9703a', rough: 0.72 },
@@ -168,7 +168,7 @@ window.FeatherViewer = (function () {
       const along = new T.Vector3(...(part.grain || [0, 1, 0])), base = new T.Color(look.color);
       const material = new T.MeshPhysicalMaterial({
         color: base, roughness: look.rough, metalness: look.metal || 0, clearcoat: look.clear || 0, clearcoatRoughness: 0.25,
-        transparent: film, depthWrite: !film, side: film ? T.DoubleSide : T.FrontSide, polygonOffset: true, polygonOffsetFactor: 0.7, polygonOffsetUnits: 1,
+        transparent: film, depthWrite: !film, side: film ? T.DoubleSide : T.FrontSide, polygonOffset: true, polygonOffsetFactor: film ? -0.7 : 0.7, polygonOffsetUnits: film ? -4 : 1, // Behind their edges; a film before what it is stuck to
       });
       const uniforms = { uAlong: { value: along }, uGrain: { value: part.grain ? look.grain || 0 : 0 } };
       material.onBeforeCompile = shader => {
@@ -179,7 +179,7 @@ window.FeatherViewer = (function () {
           .replace('#include <opaque_fragment>', film
             // More of it seen at a glance along it, and where it shines
             ? `float edgeOn = pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
-               diffuseColor.a = clamp(mix(${look.alpha}, .62, edgeOn) + dot(totalSpecular, vec3(.4)), 0., .92);\n#include <opaque_fragment>`
+               diffuseColor.a = min(mix(${look.alpha}, .55, edgeOn) + dot(totalSpecular, vec3(.2)), .6);\n#include <opaque_fragment>`
             : '#include <opaque_fragment>');
       };
       material.customProgramCacheKey = () => (film ? 'film' : 'solid');
@@ -192,7 +192,7 @@ window.FeatherViewer = (function () {
       const tone = new T.Color(this.dark ? look.edgeDark || '#000' : look.edge || '#000');
       if (!(this.dark ? look.edgeDark : look.edge)) tone.copy(base).multiplyScalar(0.28);
       if (edges) {
-        lines = new T.LineSegments2(edges, new T.LineMaterial({ color: tone, linewidth: 1, transparent: true, opacity: 0.7, depthWrite: false }));
+        lines = new T.LineSegments2(edges, new T.LineMaterial({ color: tone, linewidth: 1, transparent: true, opacity: 0.7, depthWrite: false, side: T.DoubleSide })); // (Both sides: a mirrored part's lines are turned over)
         lines.renderOrder = film ? 3 : 1;
         group.add(lines);
       }
@@ -541,7 +541,9 @@ window.FeatherViewer = (function () {
           $('[data-section]').hidden = axis === '';
           if (axis === '') stage.setSection(null);
           else {
-            const a = +axis, lo = stage.box.min.getComponent(a), hi = stage.box.max.getComponent(a), at = lo + slider.value * (hi - lo);
+            const a = +axis, lo = stage.box.min.getComponent(a), hi = stage.box.max.getComponent(a);
+            let at = lo + slider.value * (hi - lo);
+            if (a === 1 && Math.abs(at) < 0.3) at = this.flip ? 0.3 : -0.3; // Not in the plane that the wing's halves meet in, but through the root ribs
             stage.setSection({ axis: a, at, flip: this.flip });
             $('output').textContent = `${AXES[a][0]} = ${at.toFixed(Math.abs(hi - lo) < 200 ? 1 : 0).replace('-', '−')} mm`;
           }

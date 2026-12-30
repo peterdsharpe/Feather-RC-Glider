@@ -112,7 +112,7 @@ figcaption { max-width: 80ch; margin-top: 8px; }
 .viewer .triad { position: absolute; left: 8px; bottom: 8px; width: 84px; height: 84px; pointer-events: none; } .viewer .triad text { font: 600 13px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .viewer .scale { position: absolute; right: 16px; bottom: 14px; height: 8px; border: 2px solid var(--ink2); border-top: 0; pointer-events: none; } .viewer .scale span { position: absolute; right: 0; bottom: 8px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
 @media screen and (prefers-color-scheme: dark) { .viewer .stage { background: radial-gradient(ellipse at 50% 38%, #3a4049 0%, #2a2e35 55%, #1c1f24 100%); } }
-@media (max-width: 600px) { .viewer .stage { height: 62vh; min-height: 380px; } .viewer .bar { gap: 8px 12px; font-size: 14px; } .viewer button { padding: 5px 9px; } }
+@media (max-width: 600px) { .viewer .stage { height: min(62vh, 96vw); min-height: 300px; } .viewer .bar { gap: 8px 12px; font-size: 14px; } .viewer button { padding: 5px 9px; } }
 
 /* The drawing sheet, enlarged */
 .lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); z-index: 10; overflow: auto; cursor: zoom-out; display: flex; align-items: flex-start; justify-content: center; }

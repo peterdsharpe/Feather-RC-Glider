@@ -1,5 +1,8 @@
 """The design package (make_package.py): the 3D view's meshes, the folder, and the analyses at a design's own speeds."""
 
+import base64
+import copy
+import dataclasses
 import json
 import re
 from pathlib import Path
@@ -30,6 +33,29 @@ def test_simplified_outline_keeps_its_shape():
     assert {tuple(q) for q in make_package._simplified(square, 0.05)} >= {(0, 0), (10, 0), (10, 10), (0, 10)}
 
 
+def _unpacked(mesh):
+    """[(points [mm], triangles)] of the page's `mesh` (`make_explorer.pack_mesh`)."""
+    raw, out = base64.b64decode(mesh["bytes"]), []
+    for q in mesh["parts"]:
+        points = np.frombuffer(raw, "<u2", 3 * q["n"][0], q["at"][0]).reshape(-1, 3)
+        faces = np.frombuffer(raw, "<u2" if q["n"][0] < 65536 else "<u4", q["n"][1], q["at"][1]).reshape(-1, 3).astype(int)
+        out.append((1e3 * (np.array(q["low"]) + q["step"] * points), faces))
+    return out
+
+
+def _open_edges(faces):
+    """How many of the triangles' edges do not run once each way: none, if they close a body."""
+    ways = {}
+    for a, b in np.vstack([faces[:, [0, 1]], faces[:, [1, 2]], faces[:, [2, 0]]]):
+        ways[a, b] = ways.get((a, b), 0) + 1
+    return sum(ways.get((b, a), 0) != n for (a, b), n in ways.items())
+
+
+def _volume(points, faces):
+    p, q, r = (points[faces[:, k]] for k in range(3))
+    return np.sum(np.cross(p, q) * r) / 6
+
+
 def test_part_mesh_sits_where_the_cad_puts_it():
     pytest.importorskip("cadquery")
     from feather.cad import assembly
@@ -38,25 +64,91 @@ def test_part_mesh_sits_where_the_cad_puts_it():
     params = dict(wing_dihedral=11.0)
     cap = StockPart(name="cap", group="spar_cap", material="carbon", stock="strip", section=(3.0, 0.3), density=1500.0,
                     path=np.array([(80.0, 0, 5), (78, 400, 5), (70, 800, 3)]))
-    rib = FlatPart(name="rib", group="rib", material="balsa", thickness=0.8, density=100.0,
-                   outline=np.array([(0, 0), (150, 0), (150, 6), (0, 8)], dtype=float),
-                   placement=np.array([(1, 0, 0, 0), (0, 0, 1, 200), (0, 1, 0, 0), (0, 0, 0, 1)], dtype=float))
+    place = np.array([(1, 0, 0, 0), (0, 0, 1, 200), (0, 1, 0, 0), (0, 0, 0, 1)], dtype=float)
+    rib = FlatPart(name="rib", group="rib", material="balsa", thickness=0.8, density=100.0, outline=np.array([(0, 0), (150, 0), (150, 6), (0, 8)], dtype=float), placement=place)
+    tabbed = dataclasses.replace(rib, outline=np.array([(0, 0), (40, 0), (40, -9), (44, -9), (44, 0), (150, 0), (150, 6), (0, 8)], dtype=float),
+                                 marks=[np.array([(40.0, 0), (44, 0)])])
     band = StockPart(name="band", group="fastening", material="rubber", stock="loop", section=(1.1, 0.8), density=1e3,
                      path=np.array([(0.0, 0, 0), (0, 0, 20), (30, 0, 20), (30, 0, 20)]), mirrored_twin=False, frame="airplane")
-    (points, _), = make_package.part_mesh(params, band)  # Up its own section's axis, and a point twice
+    line = dataclasses.replace(band, name="line", section=(0.4,))
+    strip = np.stack([[(0, y, 0), (30, y, 4), (60, y, 0), (60, y, -0.4), (30, y, 3.6), (0, y, -0.4)] for y in (0.0, 100, 300)])
+    sheet = FlatPart(name="sheet", group="dbox", material="balsa", thickness=0.4, density=100.0, outline=np.array([(0, 0), (300, 0), (300, 60), (0, 60)]), formed=strip)
+    points, _ = make_package.part_mesh(params, band)  # Up its own section's axis, and a point twice
     assert np.all(np.isfinite(points)) and np.ptp(points[:, 2]) == pytest.approx(20, abs=1.2)
     for part in (cap, rib):
-        meshes = make_package.part_mesh(params, part)
-        shapes = assembly.placed(params, part)
-        assert len(meshes) == len(shapes) == 2  # The right half's and its twin
-        for (points, faces), (_, shape) in zip(meshes, shapes):
-            box = shape.BoundingBox()
-            assert points.min(axis=0) == pytest.approx([box.xmin, box.ymin, box.zmin], abs=0.3)
-            assert points.max(axis=0) == pytest.approx([box.xmax, box.ymax, box.zmax], abs=0.3)
-            assert faces.max() < len(points)
-    view = make_package.cad_mesh(params, [cap, rib])
-    assert [g["name"] for g in view] == ["Ribs and riblets", "Spar, leading and trailing edge"]
-    assert all(max(g["i"]) < len(g["x"]) and max(np.abs(g["y"])) < 0.81 for g in view)  # In meters
+        points, faces = make_package.part_mesh(params, part)
+        box = assembly.placed(params, part)[0][1].BoundingBox()  # The right half's
+        assert points.min(axis=0) == pytest.approx([box.xmin, box.ymin, box.zmin], abs=0.3)
+        assert points.max(axis=0) == pytest.approx([box.xmax, box.ymax, box.zmax], abs=0.3)
+    assert np.ptp(make_package.part_mesh(params, tabbed)[0], axis=0) == pytest.approx(np.ptp(make_package.part_mesh(params, rib)[0], axis=0), abs=1e-6)  # As it flies
+
+    view = make_package.cad_mesh(params, [cap, rib, band, line, sheet])
+    json.dumps(view, allow_nan=False)
+    assert [(q["name"], q.get("mirror"), q["look"]) for q in view["parts"]] == [("cap", True, "carbon"), ("rib", True, "balsa"), ("band", False, "rubber"), ("line", False, "rubber"), ("sheet", True, "balsa")]
+    for part, (points, faces) in zip((cap, rib, band, line, sheet), _unpacked(view)):
+        assert points == pytest.approx(make_package.part_mesh(params, part)[0][_nearest(points, make_package.part_mesh(params, part)[0])], abs=0.02), part.name
+        assert _open_edges(faces) == 0 and _volume(points, faces) > 0, part.name  # Closed, its faces outward: a section shows what is cut
+    assert _volume(*_unpacked(view)[1]) == pytest.approx(150 * 7 * 0.8, rel=1e-3)
+
+
+def _nearest(points, among):
+    return np.argmin(np.linalg.norm(points[:, None] - among[None], axis=2), axis=1)
+
+
+def test_the_view_of_a_whole_design(gentle):
+    """Every part closed and with its row of the bill; the propeller's states move together; and nothing overlaps along x, the
+    exploded pod's axis, that did not before."""
+    pytest.importorskip("cadquery")
+    from feather import drawings
+    from feather.cad import bom, package
+
+    params, _ = gentle
+    parts, _ = drawings.package_parts(params)
+    flown = [p for p in parts if not package.is_tooling(p)]
+    if not any(getattr(p, "state", None) for p in flown):  # Until the propeller has both: a stand-in for the folded one
+        for p in [p for p in flown if "blade" in p.name]:
+            p.state = "open"
+            flown.append(copy.copy(p))
+            flown[-1].state = "folded"
+    rows = bom.bom_rows(parts)
+    view = make_package.cad_mesh(params, flown, rows)
+    assert len(view["parts"]) == len(flown) and len(view["bytes"]) < 2e6  # A part each, in under 2 MB
+    for q, (points, faces) in zip(view["parts"], _unpacked(view)):
+        if q["name"] not in ("film_top", "wing_band"):  # A surface, and a loop whose ends meet
+            assert _open_edges(faces) == 0 and _volume(points, faces) > 0, q["name"]
+        assert rows[int(q["row"]) - 1]["group"] == next(p.group for p in flown if p.name == q["name"]), q["name"]
+    blades = [q for q in view["parts"] if "blade" in q["name"]]
+    assert {q["state"] for q in blades} == {"open", "folded"} and len({tuple(q["explode"]) for q in blades}) == 1
+    assert {q["place"] for q in view["parts"]} == {"wing", "boom", "pod", "tail"}
+
+
+def test_the_viewer_uses_what_the_bundle_has():
+    """explorer/viewer.js takes from three.js just what vendor/three-entry.js exports, and knows each look that the parts have."""
+    viewer, entry = (make_explorer.SOURCE / "viewer.js").read_text(), (make_explorer.SOURCE / "vendor" / "three-entry.js").read_text()
+    exported = {n for names in re.findall(r"export \{(.*?)\}", entry, re.S) for n in re.findall(r"\w+", names)}
+    assert set(re.findall(r"\bT\.([A-Z]\w+)", viewer)) == exported
+    looks = set(re.findall(r"^    '?([\w ]+)'?: \{ color:", viewer, re.M))
+    assert set(make_package.LOOKS.values()) | {"plastic"} <= looks
+    used = re.findall(r'"([\w ]+)"\)\n', (ROOT / "make_explorer.py").read_text())
+    assert {"glass", "carbon", "board"} <= set(used) and set(used) & looks
+
+
+def test_a_picture_of_the_view(tmp_path):
+    """make_renders.py draws the parts where they are, and leaves the rest of the picture transparent."""
+    import make_renders
+
+    try:
+        make_renders.browser()
+    except SystemExit:
+        pytest.skip("No Chromium here")
+    image = pytest.importorskip("PIL.Image")
+    box = np.array([(x, y, z) for x in (0, 0.2) for y in (-0.3, 0.3) for z in (0, 0.01)])
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    mesh = make_explorer.pack_mesh([dict(name="slab", group="g", look="balsa", points=box, faces=faces, explode=(0, 0, 0))])
+    (tmp_path / "slab.png").write_bytes(make_renders.render(mesh, dict(slab=dict(view="top", width=300, height=150, ortho=True)))["slab"])
+    alpha = np.asarray(image.open(tmp_path / "slab.png"))[:, :, 3] > 250
+    rows, columns = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
+    assert np.ptp(columns) / np.ptp(rows) == pytest.approx(3, rel=0.03) and np.ptp(columns) == pytest.approx(300 / 1.1, abs=4)
 
 
 def test_page_is_one_offline_file(tmp_path):
@@ -67,6 +159,7 @@ def test_page_is_one_offline_file(tmp_path):
     (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
     pytest.importorskip("plotly")
     html = make_package.write_page(tmp_path).read_text()
+    assert "three.js r188, MIT License" in html and "window.FeatherViewer" in html
     assert not re.search(r"/\*(PLOTLY|THREE|VIEWER|DATA|APP|PACKAGE)\*/", html)
     assert not re.search(r"<(script|link|img)[^>]*(src|href)=[\"']?https?:", html)
     assert html.count("<main>") == html.count("</main>") == 1 and "Feather design explorer</h1>" not in html
