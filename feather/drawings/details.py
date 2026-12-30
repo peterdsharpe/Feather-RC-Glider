@@ -338,7 +338,7 @@ def sheet_rib_joint(params, perf, ctx):
     x_seat = st.le_square()[1]
     up, low = (lambda x: Q([x, st.z_upper(0.0, x)])), (lambda x: Q([x, st.z_lower(0.0, x)]))
     page.dimension(low(strip[0][0, 0]), low(st.x_cap_front), -0.4, f"in the nose's edges, top and bottom, {st.x_cap_front - strip[0][0, 0]:.1f}", text_side=1)
-    page.leader(Q([x_seat + builtup.JOINT_NOSE, st.z_upper(t_s, x_seat + builtup.JOINT_NOSE)]), Q([x_seat, st.z_upper(0.0, x_seat)]) + [0.0, 0.8], f"both strips start {builtup.JOINT_NOSE:g} behind the LE strip")
+    page.leader(Q([x_seat + builtup.JOINT_NOSE, st.z_upper(t_s, x_seat + builtup.JOINT_NOSE)]), Q([x_seat, st.z_upper(0.0, x_seat)]) + [0.0, 1.25], f"both strips start {builtup.JOINT_NOSE:g} behind the LE strip")
     Q, y_low = view("The same, at the spar", st.x_cap_front - builtup.JOINT_STEP - 3, st.x_cap_aft + behind, (page.width - 4.2, 2.6), dr.EDGE + 0.3, y_low - 0.75)
     x_f, x_a = st.x_cap_front, st.x_cap_aft
     page.dimension(up(x_f - builtup.JOINT_STEP), up(x_f), 0.3, f"rises {t_c:.2f} over {builtup.JOINT_STEP:g}", text_side=1)

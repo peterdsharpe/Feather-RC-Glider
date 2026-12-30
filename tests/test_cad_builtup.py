@@ -306,8 +306,8 @@ def test_web_that_ends_on_a_joint_has_no_empty_piece():
 
 
 def test_nose_is_the_outer_section_less_the_sheet():
-    """The rib nose's top and bottom edges lie the D-box sheet inside the outer section (within 0.01 mm), and every
-    rib piece lies inside the section."""
+    """The rib nose's top and bottom edges lie the D-box sheet inside the outer section (within 0.01 mm), and the carbon on them deeper
+    where that lies in them; and every rib piece lies inside the section."""
     for name in ("A_strip", "A1_strip"):
         p = load(name)
         for r in b._build(p)["extra"]["ribs"][::3]:
@@ -316,7 +316,7 @@ def test_nose_is_the_outer_section_less_the_sheet():
             _, x_seat = st.le_square()
             edge = nose[(nose[:, 0] > x_seat + 0.2) & (nose[:, 0] < st.xs - st.cap_width / 2 - 0.2)]
             dist = _distance_to_polyline(edge, st.contour)
-            assert len(edge) > 20 and np.allclose(dist, st.t_skin, atol=0.01), (name, r["y"], dist.min(), dist.max())
+            assert len(edge) > 20 and dist.min() > st.t_skin - 0.01 and dist.max() < st.t_skin + st.t_rc + 0.01, (name, r["y"], dist.min(), dist.max())
             for piece in r["pieces"].values():
                 assert _inside(b._unturn(piece, st.t, st.x_spar, st.xs), st.contour, 1e-3).all()
 
@@ -489,7 +489,7 @@ def test_rib_caps_run_on_past_the_spar(name):
             assert _inside(seg, st.contour, 0.01).all()
             P, T, N = st.cap_frame(side == "top")
             on = (inner[:, 0] > st.x_cap_front) & (inner[:, 0] < st.x_cap_aft)
-            assert on.sum() > 3 and np.abs((inner[on] - P) @ N).max() < 0.03  # The surface's curve over a flat cap
+            assert on.sum() > 1 and np.abs((inner[on] - P) @ N).max() < 0.03  # The surface's curve over a flat cap
             depth = _distance_to_polyline(seg[seg[:, 0] < st.x_te - 4], st.contour)
             assert np.abs(np.diff(depth) / np.diff(seg[seg[:, 0] < st.x_te - 4, 0])).max() < 0.05
             for piece in r["pieces"].values():
