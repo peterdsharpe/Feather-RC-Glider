@@ -1159,8 +1159,8 @@ def _problem(
             wing_chords=p["wing_chords"] >= 0,
             **({"wing_chords_fall": np.diff(p["wing_chords"]) <= 0} if settings.chords_fall and settings.free_planform else {}),
             boom_length=boom_length <= settings.boom_length_max,
-            # The pod, with the brick on top of the boom, ends ahead of the wing:
-            pod_clearance=p["x_nose"] + geo.pod_size(p)["length"] + geo.pod_clearance <= 0,
+            # The pod's shell ends on the boom ahead of the wing's mount; under the wing's leading edge it is down to the boom:
+            pod_clearance=p["x_nose"] + geo.pod_size(p)["end"] - geo.pod_end_limit * p["wing_chords"][0] <= 0,
             static_margin=static_margins >= settings.static_margin_min,  # At every glide
             static_margin_dive=static_margin_dive >= 0,
             spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,

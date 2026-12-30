@@ -87,21 +87,22 @@ def sheet_pod_sections(params, perf, ctx):
         return []
     page = dr.Page("Detail: pod across", dr.TABLOID, "2:1")
     page.heading("The pod across, 2:1, seen from ahead: what the shell holds, and how it opens",
-                 "The bottom half of the shell is glued on; the top half sits over its lip and is only taped, so that the brick, the leads and the lines stay within reach.\n"
-                 "The battery leaves through the hatch below. The foam pad in the hatch holds it up against its roof; tape right across the pod's belly holds the hatch.")
+                 "Both halves of the shell are only taped, the top one over the bottom one's lip, so that the brick, the leads and the lines stay within reach.\n"
+                 "The battery leaves through the hatch below. Two rubber bands hold it up, from hook to hook, and a balsa stop ahead of it; the hatch carries nothing.")
     fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_hatch="#f9cb9c",
-                 boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", battery_pad="#e0b0e0")
+                 boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", cell_band_front="#b03030", belly_glass="#40a070")
     shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pull_line")}
     fills.update({k: FILL["wire"] for k in shapes if k.startswith("pull_line")})
-    lay, pad = pod.avionics_layout(params), pod.battery_pad(params)
+    lay = pod.avionics_layout(params)
     x_brick = float(np.clip(lay["battery"][1] - 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
-    x_cell = lay["battery"][0] + 5
+    x_band = pod.cell_band_stations(params)[0] - pod.band_hook[0] / 2 - 0.6
+    x_tail = (pod.battery_slot(params)[1] + pod.shell_end(params)) / 2
     y_line, z_line = pod.linkage_hole, pod.pull_line_paths(params)[1][0][2]
-    xb, zb = pod.boom_radius(params, x_cell), geo.boom_z * MM
+    xb, zb = pod.boom_radius(params, x_band), geo.boom_z * MM
     s = 2 / dr.IN
     top = page.top - 1.0
     z_hi, z_lo = lay["brick"][3] + 4, lay["battery"][2] - 6
-    cuts = [("Through the cell's front", x_cell, 0.0), ("Through the brick", x_brick, 0.0), ("At the lines' notch", pod.shell_end(params) - 2.5, 0.0), ("Opened", x_brick, 1.0)]
+    cuts = [("Through a band of the cell", x_band, 0.0), ("Through the brick", x_brick, 0.0), ("Through the tail", x_tail, 0.0), ("Opened", x_brick, 1.0)]
     labels = {}
     for k, (title, x, apart) in enumerate(cuts):
         o = np.array([dr.EDGE + 1.75 + 3.95 * k, top - s * (z_hi + 14)])
@@ -110,7 +111,7 @@ def sheet_pod_sections(params, perf, ctx):
             piece = _slab(shape, x - 0.02, x + 0.02)
             if not piece.Solids():
                 continue
-            dz = apart * {"pod_shell_top": 13.0, "pod_hatch": -17.0, "battery_pad": -17.0, "battery": -9.0}.get(name, 0.0)
+            dz = apart * {"pod_shell_top": 13.0, "pod_hatch": -17.0, "belly_glass": -17.0, "cell_band_front": -9.0, "battery": -9.0}.get(name, 0.0)
             drawn.append((piece.translate(cq.Vector(0, 0, dz)), fills[name]))
             labels.setdefault(title, {})[name] = dz
         Q = _draw(page, drawn, "front", o, s)
@@ -118,7 +119,7 @@ def sheet_pod_sections(params, perf, ctx):
         if k == 1:
             half = pod.hw.brick_size[1] * MM / 2
             page.dimension(Q([-half, z_lo - 3]), Q([half, z_lo - 3]), -0.1, f"brick {2 * half:.1f}", text_side=1)
-            w = geo.pod_xsecs(params)[1].width * MM / 2
+            w = float(pod.shell_curves(params, x)[1])
             page.dimension(Q([-w, z_lo - 3]), Q([w, z_lo - 3]), -0.45, f"shell {2 * w:.1f}", text_side=1)
         if k == 0:
             y1 = pod.battery_slot(params)[2]
@@ -128,20 +129,20 @@ def sheet_pod_sections(params, perf, ctx):
     # What the colors are, by swatches
     y = page.bottom + 1.8
     page.text((dr.EDGE, y + 0.3), "Colors", weight="bold")
-    for name, text in (("pod_shell_top", "shell, top half: taped, comes straight up"), ("pod_shell_bottom", "shell, bottom half: glued from below, with the lip"), ("pod_hatch", "battery hatch: taped"),
-                       ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("battery_pad", "soft foam pad, glued in the hatch"),
+    for name, text in (("pod_shell_top", "shell, top half: taped, comes straight up"), ("pod_shell_bottom", "shell, bottom half: taped, from below, with the lip"), ("pod_hatch", "battery hatch: taped"),
+                       ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("cell_band_front", "rubber band round the cell"), ("belly_glass", "glass on the hatch, one ply"),
                        ("boom", "boom")):
         page.ax.add_patch(mpatches.Rectangle((dr.EDGE, y - 0.02), 0.22, 0.13, fc=fills[name], ec="k", lw=dr.THIN))
         page.text((dr.EDGE + 0.32, y), text)
         y -= 0.21
-    (x_a, _), (x_b, _) = pod.parting_line(params)[1:3]
+    x_a, x_b = pod.lip_range(params)
     _note(page, (dr.EDGE + 5.2, page.bottom + 2.1), [
-        f"- Parting: through the middle of each cross-section, where it is widest, so each half draws straight off. From x {x_a:.1f} to {x_b:.1f} it is level, at z {pod.parting_line(params)[1][1]:.1f}",
-        f"- Lip on the bottom half, x {x_a + 0.5:.1f} to {x_b - 0.5:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
+        f"- Parting: level, through the boom's axis, z {pod.parting_z(params):.1f}: the sides stand upright there, so each half draws straight off",
+        f"- Lip on the bottom half, x {x_a:.1f} to {x_b:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
         f"- The top half's notch, {2 * y_line + pod.linkage_hole:.1f} wide, from the boom up past the lines at z {z_line:.1f}: they stay tied while it comes off",
-        "- Order: boom in the motor mount; avionics mount and wing mount on from the tail; brick; bottom half; lines tied; top half; tape",
-        f"- Brick: {pod.brick_tape:g} of transfer tape under it, {geo.pod_brick_room * MM - pod.brick_tape:.1f} clear over it at the least, under the shell's top",
-        f"- Pad: {pod.pad_width:g} x {pad['x1'] - pad['x0']:.0f}, cut {pad['thickness']:.1f} thick for a gap of {pad['z1'] - pad['z0']:.1f} under the cell; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
+        "- Order: motor mount on the boom; avionics mount and wing mount on from the tail; motor on its plate; brick; bottom half; lines tied; top half; tape",
+        f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_brick_room * MM - pod.brick_tape:.1f} clear over it at the least, under the shell's top",
+        f"- Bands: contest rubber, a loop each, stretched {pod.cell_band['stretch']:g} times; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
     return [page]
 
 
@@ -497,31 +498,26 @@ def sheet_propeller(params, perf, ctx):
         return []
     page = dr.Page("Detail: propeller", dr.TABLOID, "1:1; hub 5:1")
     page.heading("The folding propeller: bought blades and spinner on a printed hub",
-                 "Buy HyperFlight's blades HF55X33 (5.5 x 3.3 in, a pair) and spinner SG-SPINNER (25.5 mm, for 1.5 mm pins and 4.1 mm roots). Print the hub (its STL):\n"
+                 "Buy HyperFlight's blades HF55X33 (5.5 x 3.3 in, a pair) and spinner SG-SPINNER (25.5 mm, for 1.5 mm pins and 4.1 mm roots), which encloses the motor. Print the hub (its STL):\n"
                  "the spinner is made to screw to a motor's face, which this motor, with its bare shaft, does not have.")
     shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"]}
     _, z_m, x_nose = pod.motor_axis(params)
     s = 1 / dr.IN
-    fills = dict(propeller_blade_1="#c8c8c8", propeller_blade_2="#c8c8c8", spinner_yoke="#e8c0a0", propeller_hub="#b03030", motor="#d0d0ff", pod_shell_top="#b6d7a8")
+    fills = dict(propeller_blade_1="#c8c8c8", propeller_blade_2="#c8c8c8", spinner_yoke="#e8c0a0", propeller_hub="#b03030", motor="#d0d0ff", pod_shell_top="#b6d7a8", blade_elastic_top="#b03030")
     o = np.array([dr.EDGE + 1.2 - s * (x_nose - 30), page.top - 4.2])
     Q = _draw(page, [(shapes[k], f) for k, f in fills.items()], "top", o, s)
     page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, 1:1: open under power; dashed: folded back in the glide", weight="bold")
     hub = shapes["propeller_hub"].BoundingBox()
-    x_pin = x_nose + geo.propeller_x * MM
-    # Folded: each blade turns back about its pin until it lies on the shell at its widest
-    widest = [(q.xyz_c[0] * MM, q.width * MM / 2) for q in geo.pod_xsecs(params)[:3]]
-    fold = max(0.0, max(np.arctan2(w - pod.blade_hinge + pod.blade_thickness, x - x_pin) for x, w in widest if x > x_pin + 5))
+    x_pin = pod.pin_x(params)
+    fold = pod.fold_angle(params)
+    for blade in pod.folded_blades(params).values():
+        page.ax.add_collection(LineCollection([Q(e) for e in visible_edges(blade, "top")], colors="k", linewidths=dr.THIN * 1.5, linestyles=[(0, (4, 2))], zorder=9))
     long = pod.folding_blade_diameter / 2 - pod.blade_hinge
-    for side in (1, -1):
-        tip = np.array([x_pin + long * np.cos(fold), side * (pod.blade_hinge + long * np.sin(fold))])
-        root = np.array([x_pin, side * pod.blade_hinge])
-        across = np.array([-np.sin(fold), side * np.cos(fold)]) * pod.blade_thickness / 2
-        page.ax.add_patch(mpatches.Polygon([Q(p) for p in (root - across, tip - across, tip + across, root + across)], closed=True, fc="none", ec="k", lw=dr.THIN * 1.5, ls=(0, (4, 2)), zorder=9))
-        page.ax.plot(*Q(root), "o", ms=3, color="k", zorder=9)
     r = pod.folding_blade_diameter / 2
-    page.dimension(Q([x_pin - 14, -r]), Q([x_pin - 14, r]), 0.15, f"{2 * r:.1f}")
-    page.dimension(Q([x_pin - 6.5, -pod.blade_hinge]), Q([x_pin - 6.5, pod.blade_hinge]), 0.1, f"pins {2 * pod.blade_hinge:.0f}")
-    page.text(Q([x_pin + long + 4, pod.blade_hinge + long * np.sin(fold) + 3]), f"folded, {np.degrees(fold):.1f} deg off the axis, on the shell", size=dr.FONT - 0.5)
+    page.dimension(Q([x_pin - 23, -r]), Q([x_pin - 23, r]), 0.15, f"{2 * r:.1f}")
+    page.dimension(Q([x_pin - 17.5, -pod.blade_hinge]), Q([x_pin - 17.5, pod.blade_hinge]), 0.1, f"pins {2 * pod.blade_hinge:.0f}")
+    tip = Q([x_pin + long * np.cos(np.radians(fold)) + 3, pod.blade_hinge + long * np.sin(np.radians(fold))])
+    page.text(tip, f"folded, {fold:.0f} deg off the axis: its trailing edge on the shell", size=dr.FONT - 0.5)
     # The hub, 5:1: from ahead and from the side
     s5, d = 5 / dr.IN, pod.prop_hub_diameter
     o1 = np.array([dr.EDGE + 9.6, page.top - 2.6])
@@ -546,7 +542,8 @@ def sheet_propeller(params, perf, ctx):
         "- Two M2 screws through the spinner cut their thread in the hub. Choose their length on the bench: 2 to 2.5 in the hub, never as far as the bell",
         "- The screws' spacing is judged. If the spinner's differs, drill the hub through the spinner's own holes",
         "- Blades: their curved faces forward, on 1.5 mm pins, free to fall back by themselves. In the glide the air folds them against the shell; under power they swing out",
-        "- The spinner and blades are drawn as plain shapes: HyperFlight gives sizes and masses, no drawing",
+        f"- Drawn from HyperFlight's sizes and photographs, twisted to their pitch of {pod.folding_blade_pitch:.1f} mm: outlines and the spinner's depth are good to some 10 %",
+        "- An elastic thread round both roots, across the spinner, folds the blades: the motor has no brake, and the air of a glide does not lift a hanging blade",
         "- Balance it on the shaft before the first run, and stay out of its plane"], 88)
     return [page]
 

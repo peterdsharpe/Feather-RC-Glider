@@ -326,7 +326,8 @@ def _propeller(params, sheets) -> list:
         return ["Propeller, once the motor's direction is checked: press it on the shaft"]
     return [f"Propeller, once the motor's direction is checked ({_sheet(sheets, 'Detail: propeller')}): drill the printed hub to slide on the 1.5 mm shaft; abrade the shaft, slow epoxy, hub against the bell, no "
             "glue on the bell or behind it, overnight. Hold the spinner on it: its two holes must meet the hub's, or drill the hub through them. Blades on their pins, curved face forward, free to fold back by "
-            "their own weight; spinner on with its two M2 screws, short of the bell. Balance it on the shaft; run it up at arm's length, out of its plane"]
+            "their own weight; spinner on with its two M2 screws, short of the bell. The motor has no brake, and at a glide's speed the air does not lift a hanging blade: one loop of thin elastic thread round both blades' "
+            "roots, just outside the pins, across the spinner, just tight enough to fold both blades from any angle; under power they must still swing out by themselves. Renew it when it slackens. Balance it on the shaft; run it up at arm's length, out of its plane"]
 
 
 def print_settings(params) -> list:
@@ -335,8 +336,9 @@ def print_settings(params) -> list:
     out = [f"LW-PLA (it foams in the nozzle), 0.4 mm nozzle and line, 0.2 mm layers, foamed to {hw.lw_pla_density / 1e3:.2f} g/cm^3, which every mass here assumes. {LW_PLA_START}",
            f"Check it first: an open box 20 x 20 x 20 mm, one 0.4 mm wall, no floor, must weigh {box:.2f} g; trim the flow, then the temperature. Solid "
            "PLA would make these parts three times as heavy",
-           f"Solid PLA (motor mount, horns, propeller hub: foamed, the hub could shed the propeller): {PLA_START}"]
-    how = dict(motor_mount="on its front face; solid", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
+           f"Solid PLA (horns, propeller hub: foamed, the hub could shed the propeller): {PLA_START}",
+           "Solid PETG (the motor's plate and mount: at full throttle motor, ESC and leads give some 7.6 W of heat, and PLA softens near 60 C, PETG near 80): 240 C, bed 80 C, little fan"]
+    how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
                wing_mount="on its lugs, as it stands; walls of two lines, solid; supports under the keel and collars",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
                pod_shell_top="as the bottom half", pod_hatch="on its front edge; one line; 5 mm brim",
@@ -362,16 +364,21 @@ def build_sequence(params, perf=None, sheets=None) -> list:
     out = [("Wing", [_servos(params, perf), _trial_joint(params, sheets, perf), *([_fit_coupon(), *_wing_ribbed(params, sheets)] if ribbed else _wing_molded(params))])]
     out.append(("Pod and boom", [
         f"Boom: {pod.boom_stock(params)}; cut to {boom:.1f} mm from its thick end; dust off, seal the ends with CA",
-        f"Bolt the motor to its mount from behind (countersunk heads flush), its three leads through the {pod.lead_hole:g} mm hole beside the socket; glue the "
-        "boom into the socket, against the plate",
-        "From the boom's tail end slide on the avionics mount, tray up, then the wing mount (still free). Glue the avionics mount, its slot "
-        "against the motor mount's socket. Brick on the tray with thin transfer tape, 0.1 mm (foam tape lifts it into the shell); join the motor's leads, check its direction with the propeller off",
-        "Shell, bottom half: up from below, over the slot and round the boom. Glue it at the motor plate's rim, at the slot's lower edges and on the boom",
-        "Shell, top half: down from above, over the lip, never glued: a turn of clear tape round the pod behind the motor, one round its middle and one "
-        "at its end hold it. Leave it off until the lines are tied; slit the tapes to reach the brick, the leads and the lines again",
-        f"Glue the soft foam pad, {pod.battery_pad(params)['thickness']:.0f} mm thick, along the inside of the hatch: closed, it presses the cell against its roof. Battery, whenever it needs charging or swapping: peel the "
-        "hatch's tapes; the cell drops out. Back in: plug, cell up against the roof at its mark, hatch, three strips of clear tape right across the pod's belly and "
-        "up its sides, at the hatch's front, middle and rear. Shake it: nothing may move",
+        f"Bolt the motor to its plate from behind, four M2 x {pod.motor_bolt_length:g} pan heads. NO LONGER ONES: the windings stand right behind the motor's threaded holes, {pod.motor_bolt_length - pod.motor_plate:.1f} mm "
+        "from the plate; first turn a bolt in by hand without the plate and count. The leads go back through a window of the plate",
+        "Motor mount on the boom, dry first: wrap sewing thread round the boom's end until it goes in snug, up to the four webs, then one drop of thin CA at the socket's rear. No epoxy: after a nose-in, "
+        "a twist, or a drop of debonder, takes it off again",
+        "From the boom's tail end slide on the avionics mount, tray up, then the wing mount (still free). Avionics mount up against the motor mount's socket, turned level, one drop of CA at its rear. "
+        f"Motor's plate on the mount, its two nylon M2 x {pod.plate_screw['length']:g} screws from ahead: they also let the motor off again, spinner off first",
+        f"Brick on the tray on {pod.brick_tape:g} mm foam tape, for the solder joints under it; join the motor's leads, check its direction with the propeller off",
+        f"Glue one ply of 25 g/m^2 glass on the hatch's outside with thin epoxy, over film, and let it cure: the airplane lands on it, with the cell {pod.avionics_layout(params)['battery'][2] - pod.shell_curves(params, pod.avionics_layout(params)['battery'][0])[0] + pod.shell_curves(params, pod.avionics_layout(params)['battery'][0])[2]:.1f} mm above",
+        f"Shell, bottom half: up from below, over the slot and round the boom. Its hole at the left edge is the antenna's: lead the bare last {pod.antenna['length']:g} mm out through it and leave it standing aft and out at 45 deg, "
+        "away from the carbon boom, which would shade it; never along the boom, never cut",
+        "Shell, top half: down from above, over the lip. Neither half is glued: a turn of clear tape round the pod behind the motor, one round its middle and one "
+        "at its end hold both. Leave the top off until the lines are tied; slit the tapes to reach the brick, the leads and the lines again",
+        "Battery, whenever it needs charging or swapping: peel the hatch's tapes, slip both rubber bands off their hooks, the cell drops out. Back in: plug it, lead and plug up beside the slot behind the brick; "
+        "cell against its balsa stop; both bands under it and over their hooks; hatch; three strips of clear tape across the belly. The bands and the stop hold the cell, the hatch only the air out: "
+        "shake the airplane, and tap it nose down on a cushion, with the hatch off: the cell may not move",
         *_propeller(params, sheets),
     ]))
     out.append(("Tail, hinges and horns", [
@@ -393,7 +400,8 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "CG = xa + (xb - xa) Wb / (Wa + Wb). Or on a ruler's edge under the boom",
         "Slide the mount, wing and all, until it is there and the wing is square to the tail; then glue its three collars to the boom: mark both on the boom, wing off, slide the "
         "mount 20 mm aft, slow epoxy round the boom where the collars go, slide it back to the marks. "
-        "Only if the slide runs out: nose ballast glued behind the motor's plate, beside the boom's socket",
+        "Then the cell's stop: a balsa block as long as the gap between the slot's front wall and the cell where it balances, a drop of glue on the wall. "
+        "Only if the slide runs out: nose ballast glued in the motor mount, between its webs",
     ]))
     out.append((f"Linkage: {linkage_text(params)}", [
         "Only now, as the slide changes their length, and with the shell's top off: a Spectra line from each servo, out over the boom, the wing mount's two passages (its front "

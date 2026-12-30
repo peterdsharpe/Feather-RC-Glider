@@ -83,11 +83,11 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         hw.folding_propeller_mass
         if params["folding_propeller"]
         else hw.propeller_mass + hw.propeller_band_mass,
-        x_nose + geo.propeller_x,
+        x_nose + (geo.folding_propeller_x if params["folding_propeller"] else geo.propeller_x),
         z=geo.motor_z,
     )
     mass_props["brick"] = point(
-        hw.brick_mass, x_nose + geo.brick_x, z=boom_top + 1e-3 + hw.brick_size[2] / 2
+        hw.brick_mass, x_nose + geo.brick_x, z=boom_top + geo.pod_tray + geo.pod_brick_tape + hw.brick_size[2] / 2
     )
     battery = hw.battery(params)
     mass_props["battery"] = point(
@@ -105,7 +105,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     )
     mass_props["pod_shell"] = point(
         hw.lw_pla_density * hw.pod_shell_thickness * geo.pod_wetted_area(params),
-        x_nose + pod["length"] / 2,
+        x_nose + 0.42 * pod["end"],  # Its skin's centroid, within 1 mm on the designs of 2026-12-30
         z=(pod["z_top"] + pod["z_bottom"]) / 2,
     )
 
