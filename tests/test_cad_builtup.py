@@ -241,6 +241,16 @@ def test_notches_are_the_models_stack():
             assert np.isclose(P[1], (sec["z_cap_top"] + sec["stack"] / 2) * 1e3, atol=0.01)
 
 
+def test_web_that_ends_on_a_joint_has_no_empty_piece():
+    """Within these spans the web stops at a joint of its pieces, at some of them a rounding error past it, which made a
+    last piece of no length: the drawing of its heights failed (the small wing A, 2026-12-30)."""
+    p0 = load("A_strip")
+    for shorter in (0.086, 0.088, 0.090):
+        p = dict(p0, span=p0["span"] * (1 - shorter))
+        lengths = [np.ptp(q.outline[:, 0]) for q in b.parts(p) if q.group == "web" and isinstance(q, FlatPart)]
+        assert min(lengths) >= b.WEB_PIECE_MIN - 1e-6, (shorter, lengths)
+
+
 def test_nose_is_the_outer_section_less_the_sheet():
     """The rib nose's top and bottom edges lie the D-box sheet inside the outer section (within 0.01 mm), and every
     rib piece lies inside the section."""

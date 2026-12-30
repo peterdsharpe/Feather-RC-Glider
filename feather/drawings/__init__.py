@@ -531,10 +531,10 @@ def sheet_general(params, perf, ctx):
     sheet, n = drawing.general_arrangement(params, perf, title=ctx["meta"]["name"], subtitle=ctx["meta"]["design"], mass_table=False)
     page = Page("General arrangement", PORTRAIT, f"1:{n:g}", sheet=sheet)
     page.block_left = True
-    rows = drawing.performance_rows(perf)  # Under their table, as `general_arrangement` places it
-    x = page.size[0] - EDGE - (max(len(k) for k, _ in rows) + 3 + max(len(v) for _, v in rows)) * CHAR
-    page.text((x, page.size[1] - EDGE - 0.1 - (len(rows) + 1.6) * LINE), "The optimizer's own trim, at its design speed. The\ndesign page (index.html) flies the finished airplane\n"
-              "again: at the speed that sinks it least, and with\nthe least static margin of all its speeds. So its\nfigures differ a little from these.", size=FONT - 1)
+    # Under the notes, right of the title block: under the table that it explains, it runs into a short wing's tail
+    page.text((3.35, EDGE + 3.6 * LINE), "The overall properties are the optimizer's own trim, at its design\nspeed. "
+              "The design page (index.html) flies the finished airplane\nagain: at the speed that sinks it least, and with the least static\n"
+              "margin of all its speeds. So its figures differ a little.", size=FONT - 1)
     return [page]
 
 

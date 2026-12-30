@@ -1424,7 +1424,8 @@ def _build(params):
         u, top, bot = u_all[k] - u0, tops[k], bots[k]
         ok = np.r_[False, (y_web[k] >= web_from) & (y_web[k] <= web_to) & (top - bot > DEPTH_MIN), False].astype(int)
         edges = np.flatnonzero(np.diff(ok))  # Runs of the piece where the web has depth
-        runs = [(a, b - 1) for a, b in zip(edges[::2], edges[1::2]) if b - 1 > a]
+        # A web that ends on a joint reaches the next piece by a rounding error: no piece
+        runs = [(a, b - 1) for a, b in zip(edges[::2], edges[1::2]) if u[b - 1] - u[a] > 1e-6]
         twist = np.radians(float(np.mean(np.asarray(geo.wing_twists(params, (u0 + u1) / 2 / along)))))
         v_hat = np.array([np.sin(twist), 0.0, np.cos(twist)])
         v_hat -= u_hat * np.dot(v_hat, u_hat)
