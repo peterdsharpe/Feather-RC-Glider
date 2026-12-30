@@ -15,7 +15,7 @@ window.FeatherViewer = (function () {
     balsa: { color: '#ccb48c', rough: 0.82, grain: 0.34 },
     bamboo: { color: '#c79a55', rough: 0.55, grain: 0.3 },
     carbon: { color: '#25282c', rough: 0.36, clear: 0.35, grain: 0.35, edge: '#0c0d0f', edgeDark: '#8b95a1' },
-    film: { color: '#a9c8e8', rough: 0.2, alpha: 0.14, edge: '#5f7f9f', edgeDark: '#9fc0df' },
+    film: { color: '#a9c8e8', rough: 0.3, alpha: 0.14, edge: '#5f7f9f', edgeDark: '#9fc0df' },
     glass: { color: '#cdd1cb', rough: 0.34, clear: 0.4, edge: '#8d9189' },
     foam: { color: '#e4d8bf', rough: 0.95 },
     'foamed print': { color: '#d9703a', rough: 0.72 },
@@ -179,7 +179,7 @@ window.FeatherViewer = (function () {
           .replace('#include <opaque_fragment>', film
             // More of it seen at a glance along it, and where it shines
             ? `float edgeOn = pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
-               diffuseColor.a = min(mix(${look.alpha}, .55, edgeOn) + dot(totalSpecular, vec3(.2)), .6);\n#include <opaque_fragment>`
+               diffuseColor.a = min(mix(${look.alpha}, .55, edgeOn) + dot(totalSpecular, vec3(.1)), .55);\n#include <opaque_fragment>`
             : '#include <opaque_fragment>');
       };
       material.customProgramCacheKey = () => (film ? 'film' : 'solid');
@@ -694,7 +694,7 @@ window.FeatherViewer = (function () {
       if (!item) return;
       const p = item.part, side = p.mirror ? (item.mirrored ? ', left' : ', right') : '';
       const grams = p.mass == null ? '' : p.mass < 0.1 ? `${(1e3 * p.mass).toFixed(0)} mg` : `${p.mass.toFixed(2)} g`;
-      const made = [p.stock, p.size && `${p.size}${/^L /.test(p.size) ? '' : ''} mm`].filter(Boolean).join('; ');
+      const made = [p.stock, p.size && `${p.size} mm`].filter(Boolean).join('; ').replace(/m\^2/g, 'm²').replace(/m\^3/g, 'm³');
       box.innerHTML = `<b>${esc(this.partName(p.name))}${side}</b>${p.material ? `<br>${esc([p.material.replace(/_/g, ' '), grams].filter(Boolean).join(', '))}` : ''}${made ? `<br><span>${esc(made)}</span>` : ''}${p.row ? `<br><span>Row ${p.row} of the bill of materials, ${p.count} in all</span>` : ''}`;
     }
 

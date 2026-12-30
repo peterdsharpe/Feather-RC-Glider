@@ -52,7 +52,7 @@ def render(mesh: dict, shots: dict, dark: bool = False) -> dict:
     data = json.dumps([mesh, shots, dark], separators=(",", ":")).replace("</", "<\\/")
     script = f"""const out = document.createElement('pre'); document.body.append(out);
       try {{ out.textContent = JSON.stringify(FeatherViewer.stills(...{data})); }} catch (e) {{ out.textContent = JSON.stringify({{ error: String(e) }}); }}"""
-    with tempfile.TemporaryDirectory(dir=Path.home() / ".cache" if (Path.home() / ".cache").is_dir() else None) as tmp:
+    with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "stills.html"
         page.write_text("<!DOCTYPE html><meta charset='utf-8'><body>" + "".join(
             f"<script>{text}</script>" for text in ((source / "vendor" / "three.min.js").read_text(), (source / "viewer.js").read_text(), script)))
