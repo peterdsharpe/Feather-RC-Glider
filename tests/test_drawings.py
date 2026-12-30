@@ -174,8 +174,8 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
 
 
 def test_pngs_and_pagination(tmp_path, monkeypatch):
-    """Ribs 15 mm apart: the rib table and the 1:1 ribs run on to more sheets; a PNG per sheet."""
-    params, perf, _ = load("A", rib_spacing=0.015)
+    """Ribs 12 mm apart: the rib table and the 1:1 ribs run on to more sheets; a PNG per sheet."""
+    params, perf, _ = load("A", rib_spacing=0.012)
     paths, pages, parts = render(params, perf, tmp_path / "dense", monkeypatch)
     assert len(paths) == 1 + len(pages)
     assert all(p.exists() and p.stat().st_size > 10_000 for p in paths)

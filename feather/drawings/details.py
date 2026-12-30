@@ -529,7 +529,7 @@ def sheet_edge_strips(params, perf, ctx):
         o2 = np.array([dr.EDGE + 14.2, y_up - 2.0]) - s10 * np.array([x_te, float(st.to_half(st.te_strip()[0])[1])])
         S = lambda q: o2 + s10 * np.asarray(q, dtype=float)  # noqa: E731
         page.text((dr.EDGE + 9.0, y_up), f"Section at rib {i}, 10:1: the last {12} mm of the chord", weight="bold")
-        window = mpatches.Rectangle(S([x_te - 12, -50]), s10 * 14, s10 * 100, transform=page.ax.transData)
+        window = mpatches.Rectangle((S([x_te - 12, 0])[0], y_up - 4.0), s10 * 14, 3.85, transform=page.ax.transData)  # Below its title
         for group, _, poly in dr.section_layers(params, ribs[i]):
             if group in ("rib", "rib_cap", "te_strip", "film"):
                 page.polygon(S(poly), fill=dr.COLORS[group], lw=dr.THIN, zorder=4 if group != "rib" else 3)
