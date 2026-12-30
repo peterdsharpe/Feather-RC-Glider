@@ -105,6 +105,37 @@ def test_rest_carries_the_trailing_edge_strip(a_strip):
         assert np.sort(rests["jig_rest_te"].sections[i + 1][:, 1])[2] == pytest.approx(z, abs=1e-9)
 
 
+def test_the_rest_holds_the_tails_while_the_splices_cure(a_strip):
+    """Under each rib the rest has a pocket: the splice, its film and its slip of foam fit in it, and on both sides of it the strip lies on the rest; at the root and the tip the bottom rib cap's lap does."""
+    from feather.cad import assembly, builtup
+
+    rails = jig._rails(a_strip)
+    (rest,) = jig._rests(a_strip, rails)
+    solid = rest.solid()
+    assert solid.isValid() and len(solid.Solids()) == 1 and len(rest.y) == len(jig.rib_stations(a_strip)) + 1  # As far as the tip
+    parts = {p.name: p for p in builtup.parts(a_strip)}
+    for s in builtup.te_splices(a_strip):
+        splice = assembly.part_shape(parts[f"te_splice_{s['rib']:02d}"])
+        assert splice.translate(cq.Vector(0, 0, -0.8 * jig.SPLICE_ROOM)).intersect(solid).Volume() < 1e-3
+        for y in (s["y"] - s["arm"] - jig.CLEAR - 1, s["y"] + s["arm"] + jig.CLEAR + 1):
+            top = float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections]))
+            assert _inside(solid, (float(rest.x_center(y)), y, top - 0.05)) and not _inside(solid, (float(rest.x_center(y)), y, top + 0.05))
+
+
+def test_the_cradle_shows_the_riblets_places(a_strip):
+    """A notch across the shelf, ahead of the sheet, at each riblet's y."""
+    from feather.cad import builtup
+
+    cradle = jig._cradle(a_strip, jig._rails(a_strip))
+    solid, ys = cradle.solid(), builtup.riblet_stations(a_strip)
+    drawn = sorted({round(float(p.placement[1, 3]) - p.thickness / 2, 3) for p in builtup.parts(a_strip) if p.group == "riblet"})
+    assert ys == pytest.approx(drawn, abs=2e-3)
+    for y in ys[[0, len(ys) // 2, -1]]:
+        x, z = (float(np.interp(y, cradle.y, [s[-1, k] for s in cradle.sections])) for k in (0, 1))
+        for ahead in (3.0, jig.CRADLE_MARGIN - 1.5):
+            assert not _inside(solid, (x + ahead, y, z - 0.3)) and _inside(solid, (x + ahead, y + 1.0, z - 0.3))
+
+
 def _packed(p):
     """The design built of stock, as `test_cad_builtup.stock`: 3 or so bays, its planform's breaks at the ribs."""
     from feather import geometry as geo

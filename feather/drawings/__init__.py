@@ -1784,7 +1784,7 @@ def sheet_notes(params, perf, ctx):
     pages = [page]
     y = page.top - 0.5
     for title, items in (("Materials", mats), ("Adhesives (judged: usual practice)", adhesives),
-                         ("Printing the parts that fly", sequence.print_settings(params)),
+                         ("Printing the parts that fly", sequence.print_settings(params, perf)),
                          *((f"Build sequence {n + 1}: {title}", [f"{n + 1}.{i + 1} {step}" for i, step in enumerate(steps)])
                            for n, (title, steps) in enumerate(sequence.build_sequence(params, perf, ctx.get("sheets")))),
                          ("Judged numbers", judged)):

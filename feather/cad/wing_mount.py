@@ -191,6 +191,7 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
         ("tip caught or pushed back", yaw, "block's glue on the sheets, front", 2 * (2 * block_half[0]) ** 2 * 1e-6 * hw.balsa_shear_strength),
         ("nose first", nose, "both screws, sheared", holds["front"]["shear"] + holds["rear"]["shear"]),
         ("nose first", nose, "block's glue on the sheets", glued * 1e-6 * hw.balsa_rolling_shear_strength),
+        ("proof load from the rear hole", f * builtup.proof_load(params)["mass"] * hw.g, "block's glue on the brace", tongue * 1e-6 * 0.5 * hw.lw_pla_strength),
         ("launch by the grip", f * grip_force, "grip's root", 2 * grip["length"] * pylon_wall * 1e-6 * 0.5 * hw.lw_pla_strength),
     ]
     out = [dict(case=c, load=float(l), part=p, strength=float(h), margin=float(h / l)) for c, l, p, h in rows]

@@ -169,7 +169,7 @@
     pk.joint ? `<b>A trial root joint,</b> loaded until it breaks. ${jointTest} has the weights.` : '',
     `<b>The wing.</b> Weigh the parts against ${link('bill-of-materials.csv', 'the bill of materials')}: the small ones (ribs, riblets, web pieces) all of a kind together, as one alone is under what a 0.01 g scale can tell. Time the first half. Proof-load the joint before you cover it.`,
     `<b>The pod, the boom, and the tail</b> (parts ${part(/^Pod/)} and ${part(/^Tail/)}).`,
-    `<b>Weigh and balance:</b> CG ${cg} behind the wing root’s leading edge, before the wing’s mount is glued (part ${part(/^Balance/)}). Then the linkage.`,
+    `<b>The linkage</b> (part ${part(/^Linkage/)}), then <b>weigh and balance:</b> CG ${cg} behind the wing root’s leading edge, before the wing’s mount is glued (part ${part(/^Balance/)}).`,
     `<b>A hand glide.</b> Time glides in calm air, early in the morning: ${f(sinkOf('polar'), 3)} m/s is the prediction in ordinary air${ok(sinkOf('polar_smooth')) ? `, ${f(sinkOf('polar_smooth'), 3)} m/s if that air is very smooth` : ''}.`,
     heat() ? `<b>The motor,</b> in short climbs at first: about 10 s (judged), then feel the motor and the ESC. At full throttle ${f(heat().heat, 1)} of the battery’s ${f(heat().all, 1)} W become heat in the motor, the ESC and the leads; how hot that makes them is not computed.` : '<b>The motor,</b> in short climbs at first.',
     `<b>First dives,</b> in small steps of speed and within the limits below.`,

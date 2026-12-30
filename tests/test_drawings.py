@@ -384,7 +384,8 @@ def test_build_sequence(name):
 
     params, perf, _ = load(name)
     stages = sequence.build_sequence(params, perf)
-    assert [w in t for w, (t, _) in zip(("Wing", "Pod", "Tail", "Balance", "Linkage"), stages)] == [True] * 5
+    assert [t.partition(":")[0] for t, _ in stages] == list(sequence.PARTS)
+    assert [w in t for w, (t, _) in zip(("Wing", "Pod", "Tail", "Linkage", "Balance", "First flight"), stages)] == [True] * 6
     text = [step for _, steps in stages for step in steps]
 
     def at(words):
@@ -394,7 +395,24 @@ def test_build_sequence(name):
     assert at("Bottom D-box sheets first") < at("Rib tails down") < at("Epoxy the brace") < at("Close the box on the jig") < at("Off the jig only")
     assert at("Off the jig only") < at("Join, standing on the tabs") < at("Cut the tabs off")
     assert f"leans {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")]
-    assert at("Measure it with two kitchen scales") < at("glue its sleeve to the boom") < at("Only now")
+    assert at("Measure it with two kitchen scales") < at("Slide the mount, wing and all") < at("Range check")
+    # All that weighs is on board, and in its place, before the airplane is balanced
+    assert at("Before the balance, for rods") < at("Glue the guides on the boom") < at("Servos centered") < at("Shell's top on") < at("Everything on board: the rods") < at("Measure it with two kitchen scales")
+    assert "its roll" in text[at("Slide the mount, wing and all")] and "alike to both tail panels" in text[at("Slide the mount, wing and all")]
+    assert all(f"{x:.0f}" in text[at("Glue the guides on the boom")] for x in tail.guide_distances(params)) and "clear of them all" in text[at("Glue the guides on the boom")]
+    # The caps are abraded while they can be reached; the brace gets epoxy on all its faces, the web alone CA; no rib is glued before it is checked
+    assert at("Abrade the inner face of all four spar caps") < at("Top cap into the notches: slow epoxy on the brace") and "no CA, on the brace's top and bottom edges" in text[at("Join, standing on the tabs")]
+    assert text[at("Rib tails down")].index("No light between") < text[at("Rib tails down")].index("Only then thin CA")
+    assert at("notch in the cradle's shelf") < at("straightedge laid across two ribs") and "the TE rest on the board" in text[at("Splices and bottom rib caps")]
+    # The first flight, by the design's own numbers, and the page's limits
+    last = stages[5][1]
+    t, lim = sequence.trim_clicks(params, perf), sequence.flight_limits(params, perf)
+    assert len(last) <= 8 and f"at {perf['speed']:.1f} m/s" in last[5] and f"most {perf['speed'] / 2:.1f} m/s" in last[4]
+    assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"{lim['checked']:.1f} m/s" in last[7] and f"{lim['dive']:.1f}, the dive speed" in last[7]
+    assert f"{t['down']} click" in last[6] and 1 <= t["down"] <= t["most"] and 0.1 < t["step"] < 0.5
+    # One load of the servos' test, friction in it
+    q = tail.pushrod_loads(params, perf)
+    assert f"Hang {tail.servo_test_load(params, perf):.0f} g" in text[0] and tail.servo_test_load(params, perf) >= 1.5 * (max(q["full"], q["dive"]) + q["friction"]) / 9.81e-3
     b = sequence.balance(params)
     assert b["x"] == pytest.approx(float(d.make_design(params).mass_props_TOGW.x_cg) * 1e3)
     assert 0.4 < b["per_slide"] < 0.9 and b["slide"] == wing_mount.slide_range(params)
@@ -426,9 +444,9 @@ def test_build_sequence(name):
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
 
     assert at("First the servos") == 0 < at("Before the wing, trials") == 1
-    assert at("Glue the panels' tabs") < at("Straps, which carry") < at("Proof-load it, the boom held") < at("Only now, as the slide changes") < at("Servos centered") < at("Throws: ") < at("The glide's trim, ")
+    assert at("Glue the panels' tabs") < at("Straps, which carry") < at("Proof-load it, the boom held") < at("Before the balance, for rods") < at("Servos centered") < at("Throws: ") < at("The glide's trim, ")
     assert "Read the brick's current idle" in text[0] and "Measure each servo's stroke" in text[0] and at("Sand the panels' front edges") < at("Glue the panels' tabs")
-    assert "as in step 4.1" in text[at("sight from behind")] and stages[3][1][0].startswith("Seat the wing")
+    assert "as in step 5.1" in text[at("With the wing screwed on")] and stages[4][1][0].startswith("Seat the wing")
     into, out = (float(v) for v in re.search(r"draws the rod ([\d.]+) mm .* pushes it ([\d.]+) mm", text[at("Throws: ")]).groups())
     assert (into, out) == pytest.approx(tail.rod_travel(params, 0.0), abs=0.051) and into + out <= tail.servo_stroke
     assert not any("spring" in step.lower() and "return" in step.lower() for step in text)

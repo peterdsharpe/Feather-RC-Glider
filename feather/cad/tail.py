@@ -560,10 +560,11 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
                       stroke=pull + push, trim=trim, most=most, glide_speed=slow, fast_speed=fast, dive_speed=dive)
 
 
-def servo_test_load(loads: dict) -> float:
-    """What each servo must push and pull in its test [N], from `pushrod_loads`: 1.5 times the most that the air asks of it within the flying limits and the
-    rod's friction. The one number for it: the build sequence, the page and its assumptions."""
-    return 1.5 * (max(loads["full"], loads["dive"]) + loads["friction"])
+def servo_test_load(params: dict, perf: dict) -> float:
+    """What each servo must lift in its test [g, up to the next 10]: 1.5 times the most that the air asks of it within the flying limits and the rod's
+    friction (`pushrod_loads`). The one number for it: the build sequence, the page and its assumptions."""
+    loads = pushrod_loads(params, perf)
+    return float(10 * onp.ceil(1.5 * (max(loads["full"], loads["dive"]) + loads["friction"]) / hw.g * 100))
 
 
 def guide_distances(params: dict) -> onp.ndarray:
