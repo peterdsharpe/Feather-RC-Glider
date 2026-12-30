@@ -408,7 +408,11 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
         far = (0.0,) if way is None else (0.0, 0.3, 1.0, 3.0, 8.0, 16.0, 30.0, 45.0) if way != tail_ else (0.0, 1.0, 20.0, 100.0, 0.5 * length, length)
         for d_ in far:
             moved = shapes[part] if way is None else shapes[part].translate(cq.Vector(*(d_ * w for w in way)))
+            A = moved.BoundingBox()
             for other in there:
+                B = shapes[other].BoundingBox()
+                if A.xmax < B.xmin or B.xmax < A.xmin or A.ymax < B.ymin or B.ymax < A.ymin or A.zmax < B.zmin or B.zmax < A.zmin:
+                    continue
                 assert moved.intersect(shapes[other]).Volume() < 0.05, (part, d_, other)  # mm^3
         there.append(part)
     # The same order in words
