@@ -458,6 +458,10 @@ balsa_transverse_ratio = 0.015  # E_T / E_L, as in structure.sheet_buckling_stre
 # Across the grain, in tension: JUDGED, 1 MPa at 160 kg/m^3 scaled the same way (no source found; pull a butt-glued coupon).
 # It is what an end-grain joint on the side of a vertical-grain web holds: a tenth or less of the strength along the grain
 balsa_cross_grain_strength = 1.0e6 * _balsa_scale  # 0.6 MPa
+# In rolling shear (across the grain, on the sheet's face: a chordwise pull on the spanwise-grained D-box): 18-28% of the shear
+# strength along it, and a modulus G_RT of 0.005 E_L for balsa ([WH], both from memory: check)
+balsa_rolling_shear_strength = 0.2 * balsa_shear_strength  # 0.25 MPa
+balsa_rolling_shear_modulus = 0.005 * balsa_youngs_modulus
 # Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
 balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 balsa_sheet_width = 4 * u.inch

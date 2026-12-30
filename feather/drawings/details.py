@@ -300,6 +300,73 @@ def sheet_root_joint(params, perf, ctx):
     return [page]
 
 
+def sheet_rib_joint(params, perf, ctx):
+    """How the rib caps carry the tails' moment past the spar (A, A'): a section at the first inner rib, and every rib's lengths."""
+    from feather import drawings as dr
+    from feather.analysis import structures
+
+    if params["wing_construction"] not in ("A", "A'"):
+        return []
+    ribs, sv = builtup._build(params)["extra"]["ribs"], builtup.C.settings_of(params)
+    lengths = {p.name: p.length() for p in ctx["parts"] if p.group == "rib_cap"}
+    r = ribs[1]
+    st, (top, strip) = r["station"], r["body"]["joint"]
+    t_c, t_s = st.t_rc, st.t_skin
+    x_lap = strip[0][-1, 0] - r["body"]["x_rib_caps"]
+    page = dr.Page("Detail: rib joint", dr.TABLOID, "")
+    page.heading("The rib caps past the spar: how a rib's tail is held", f"Carbon strip {hw.rib_cap_width * MM:g} x {t_c:.2f} mm on every rib, on edges cut lower for it. The top cap is one length; the bottom one goes on last, onto a joint strip that is under the spar cap from the start.")
+    layers = dr.section_layers(params, r["y"])
+    colors = {**dr.COLORS, "rib_cap": "#b03030", "spar_cap": "#666666"}
+
+    def view(title, x0, x1, room, at, y_title):
+        """The section from x' x0 to x1 [mm], within `room` [in], its left edge at `at`; returns the map to the sheet."""
+        q = st.to_half(np.array([[x, f(0.0, x)] for x in np.linspace(x0, x1, 40) for f in (st.z_upper, st.z_lower)]))
+        lo, hi = q.min(axis=0), q.max(axis=0)
+        n, s = dr._enlarge(hi - lo, room)
+        o = np.array([at, y_title - 0.75]) - s * np.array([lo[0], hi[1]])
+        Q = lambda p: o + s * st.to_half(np.asarray(p, float))  # noqa: E731
+        page.text((at, y_title), f"{title}, {dr._scale_text(n, True)}", weight="bold")
+        window = mpatches.Rectangle(o + s * (lo - [0, 5]), *(s * (hi - lo + [0, 10])), transform=page.ax.transData)
+        for group, _, poly in layers:
+            if group in colors:
+                page.polygon(o + s * np.asarray(poly), fill=colors[group], lw=dr.THIN * 0.7, zorder=dict(rib=3, film=6, rib_cap=5).get(group, 4))
+                page.ax.patches[-1].set_clip_path(window)
+        return Q, o[1] + s * lo[1]
+
+    behind = max(builtup.JOINT_RAMP, x_lap) + 5
+    Q, y_low = view(f"Rib {r['index']}, nose and spar", 0.0, st.x_cap_aft + behind, (page.width - 0.6, 2.6), dr.EDGE + 0.3, page.top - 0.65)
+    x_seat = st.le_square()[1]
+    up = lambda x: Q([x, st.z_upper(0.0, x)])  # noqa: E731
+    page.dimension(up(top[0][0, 0]), up(st.x_cap_front), 0.3, f"in the nose's edges {st.x_cap_front - top[0][0, 0]:.1f}", text_side=1)
+    page.leader(Q([x_seat + builtup.JOINT_NOSE, st.z_lower(t_s, x_seat + builtup.JOINT_NOSE)]), Q([x_seat, st.z_lower(0.0, x_seat)]) + [0.3, -0.45], f"both strips start {builtup.JOINT_NOSE:g} behind the LE strip")
+    Q, y_low = view(f"The same, at the spar", st.x_cap_front - builtup.JOINT_STEP - 3, st.x_cap_aft + behind, (page.width - 4.2, 2.6), dr.EDGE + 0.3, y_low - 0.75)
+    low = lambda x: Q([x, st.z_lower(0.0, x)])  # noqa: E731
+    x_f, x_a = st.x_cap_front, st.x_cap_aft
+    page.dimension(up(x_f - builtup.JOINT_STEP), up(x_f), 0.3, f"rises {t_c:.2f} over {builtup.JOINT_STEP:g}", text_side=1)
+    page.dimension(up(x_a), up(x_a + builtup.JOINT_RAMP), 0.3, f"rises {t_s - t_c:.2f} over {builtup.JOINT_RAMP:g}", text_side=1)
+    page.dimension(low(x_a), low(x_a + x_lap), -0.35, f"lap {x_lap:.1f}, slow epoxy", text_side=1)
+    page.leader(Q(strip[0][np.searchsorted(strip[0][:, 0], x_f - 5)]), low(x_f - 5) + [-0.3, -0.5], "joint strip")
+    page.leader(Q([(x_f + x_a) / 2, st.z_lower(t_s - t_c / 2, (x_f + x_a) / 2)]), low((x_f + x_a) / 2) + [-0.4, -0.85], f"pressed {t_c:.2f} into the sheet's inside, top and bottom")
+    page.leader(Q([x_a + builtup.JOINT_RAMP + 2.5, st.z_upper(t_c / 2, x_a + builtup.JOINT_RAMP + 2.5)]), up(x_a + builtup.JOINT_RAMP + 2.5) + [0.7, 0.25], "top rib cap")
+    page.leader(Q([x_a + x_lap + 3, st.z_lower(t_c / 2, x_a + x_lap + 3)]), low(x_a + x_lap + 3) + [0.7, -0.35], "bottom rib cap")
+    # Every rib's lengths, and what the joint bears
+    header = ["rib", "y", "top cap", "bottom cap", "joint strip", "aft of the sheet", "lap"]
+    rows = [[q["index"], f"{q['y']:.1f}", *(f"{lengths[name]:.1f}" for name in (f"rib_cap_{q['index']:02d}_top", f"rib_cap_{q['index']:02d}_bottom", f"rib_joint_{q['index']:02d}")),
+             f"{q['body']['joint'][1][0][-1, 0] - q['station'].x_cap_aft:.1f}", f"{q['body']['joint'][1][0][-1, 0] - q['body']['x_rib_caps']:.1f}"] for q in ribs]
+    y_t = y_low - 1.35
+    bottom = dr._table(page, (dr.EDGE, y_t), header, rows, title="Carbon on the ribs, lengths along the strip [mm]")
+    if perf and "aft_moment_ultimate" in perf:
+        moments = sequence.rib_moments(params, perf)
+        shares = structures.rib_joints(params, moments, 3 * moments / np.array([(q["station"].c - q["station"].xs) * 1e-3 for q in ribs]))
+        dr._table(page, (dr.EDGE + dr._table_width(header, rows) + 0.6, y_t), ["rib", "N mm", *shares], [[q["index"], f"{moments[k] * MM:.0f}", *(f"{v[k]:.2f}" for v in shares.values())] for k, q in enumerate(ribs)],
+                  title="Moment at the spar, ultimate, and the share of each strength")
+    _note(page, (dr.EDGE, bottom - 0.25), [
+        f"Lap: epoxy on carbon at {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa (judged). Kink: where a strip bends, off the balsa's edge at {hw.balsa_cross_grain_strength / 1e6:.1f} MPa across the grain (judged). Nose: the rib's balsa, {hw.balsa_shear_strength / 1e6:.2f} MPa in shear, {hw.balsa_bending_strength / 1e6:.0f} in bending (Wood Handbook, scaled by density). "
+        f"Sheet: the strips on the D-box's sheet, whose grain they cross, at {hw.balsa_rolling_shear_strength / 1e6:.2f} MPa (rolling shear, a fifth of that along the grain). Shear: the tail on the web and the spar caps' edges, or by its gussets.",
+        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut."], 150)
+    return [page]
+
+
 def _strip_edges(part) -> dict:
     """Of a mitred length of strip: its middle, front and aft edges' lengths [mm], and each end's angle off square [deg]."""
     d = part.path[1] - part.path[0]

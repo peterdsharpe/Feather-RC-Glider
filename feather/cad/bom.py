@@ -64,7 +64,7 @@ def consumables(params) -> list[dict]:
     built_up, ribbed = kind in ("A", "A'"), kind in ("A", "A'", "H")
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
     out = [("thin CA", "caps to web and ribs, rib caps, springs, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, trailing edge's splices, boom, collars, shell, hub", "2 x 15 g")]
+           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, trailing edge's splices, " + ("bottom rib caps' front ends, " if built_up else "") + "boom, collars, shell, hub", "2 x 15 g")]
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
                 ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",

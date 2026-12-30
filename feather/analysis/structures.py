@@ -281,6 +281,58 @@ def slack_film_stiffness(pressure, slack):
     return 3 * pressure / (64 * (3 * slack / 8) ** 1.5)
 
 
+def rib_joints(params, moments, shears) -> dict:
+    """
+    What the joint of each rib tail and the spar uses of its strength, on A and A' as the CAD has it (`cad.builtup`), under
+    `moments` [N m] and `shears` [N] at the spar, by rib. The top cap and the joint strip carry the moment over the spar, as a
+    couple; the nose rib between them hands it to the D-box's sheets, evenly round the nose (Bredt: M / 2A), so that what
+    is left of it at a place is the share of the nose's area ahead of there:
+    - 'lap': the bottom cap's epoxy on the joint strip (`builtup.BRACE_BOND_STRENGTH`, judged).
+    - 'kink': where a strip sinks under the sheet its force pulls off the balsa's edge, across the grain (judged strength);
+      spread along the strip as a beam on that edge (Hetenyi).
+    - 'nose': the balsa of the nose rib: its shear between the strips, and at their front ends its bending alone and its shear
+      as they hand their force to it, over a length of one depth (judged, Saint-Venant).
+    - 'sheet': the strips' glue on the D-box's sheets, in rolling shear, over the strips' width and without the glue's fillets.
+    - 'shear': the tail's own, by its butt on the web and on the edges of the caps' stacks, along the balsa's grain; outboard
+      of the web, on the edges and by the gussets, in rolling shear.
+    """
+    from feather import constructions as cs
+    from feather.cad import builtup
+
+    built = builtup._build(params)
+    t, w, E_c, E_b = cs.settings_of(params).rib_sheet, hw.rib_cap_width, hw.carbon_youngs_modulus, hw.balsa_youngs_modulus
+    out = {k: [] for k in ("lap", "kink", "nose", "sheet", "shear")}
+    for r, M, V in zip(built["extra"]["ribs"], onp.abs(moments), onp.abs(shears)):
+        st, ((top, _, _), (strip, _, _)) = r["station"], r["body"]["joint"]
+        t_c, sheet, stack = st.t_rc * 1e-3, st.t_skin * 1e-3, st.stack * 1e-3
+        z = lambda x: (onp.interp(x, top[:, 0], top[:, 1]) - onp.interp(x, strip[:, 0], strip[:, 1])) * 1e-3 - t_c  # noqa: E731
+        force = M / z(st.x_cap_aft)
+        lap = (strip[-1, 0] - r["body"]["x_rib_caps"]) * 1e-3
+        out["lap"].append(force / (builtup.BRACE_BOND_STRENGTH * w * lap))
+        slope = max((sheet - t_c) / builtup.JOINT_RAMP, (sheet - 2 * t_c) / lap / 1e3, t_c / builtup.JOINT_STEP) * 1e3
+        stiff = (cs._balsa_edge_stiffness() * t / (4 * E_c * w * t_c**3 / 12)) ** (1 / 3)  # 1 / m, of the bent strip
+        out["kink"].append(force * slope * stiff / 2 / (t * hw.balsa_cross_grain_strength))
+
+        x = onp.linspace(0, st.xs, 400)
+        height = onp.maximum(st.z_upper(st.t_skin / 2, x) - st.z_lower(st.t_skin / 2, x), 0) * 1e-3
+        area = onp.r_[0, onp.cumsum((height[1:] + height[:-1]) / 2)] * (x[1] - x[0]) * 1e-3  # Ahead of x
+        out["sheet"].append(M / (2 * area[-1] * w * hw.balsa_rolling_shear_strength))
+        x_n = onp.linspace(top[0, 0], st.x_cap_front, 60)
+        m, arm = M * onp.interp(x_n, x, area) / area[-1], z(x_n)
+        balsa = arm - t_c  # Its depth, between the strips
+        EI = E_c * w * t_c * arm**2 / 2 + E_b * t * balsa**3 / 12
+        cap = m * E_c * w * t_c * arm / 2 / EI
+        flow = onp.abs(onp.gradient(cap + m * E_b * t * balsa**2 / 8 / EI, x_n * 1e-3))
+        out["nose"].append(max(onp.max(flow) / t / hw.balsa_shear_strength, cap[0] / (t * balsa[0]) / hw.balsa_shear_strength,
+                               m[0] / (t * balsa[0] ** 2 / 6) / hw.balsa_bending_strength))
+        gussets = [p for p in built["parts"] if p.name.startswith(f"gusset_{r['index']:02d}_")]
+        holds = 2 * stack * t * hw.balsa_shear_strength + (
+            sum(p.thickness * builtup.TAIL_GUSSET for p in gussets) * 1e-6 * hw.balsa_rolling_shear_strength if gussets
+            else max(st.h_web, 0) * 1e-3 * t * hw.balsa_shear_strength if r["y"] <= built["extra"]["web_span"][1] else 0)
+        out["shear"].append(V / holds)
+    return {k: onp.array(v) for k, v in out.items()}
+
+
 def rib_beams(dsn: d.Design, perf: dict) -> dict:
     """
     The ribs of A, A' and H as beams, each from the root (0) to the tip: their tails, cantilevers from the spar under a
@@ -305,11 +357,11 @@ def rib_beams(dsn: d.Design, perf: dict) -> dict:
     Of a tail: 'bending' (the outer fibres' strain, as rib_tail_strength), 'shear' of the balsa and 'glue' of the caps on its edges
     (which fails in the balsa: the glue is stronger), 'cap_wrinkling', and 'sideways' (`sideways_folding_factor`, the
     top edge held by the film, in A' the bottom too; the tail's end by the trailing-edge strip). 'sideways_alone': the
-    same without the film, the end free to sway, as when all the ribs fold one way together under a slack film. 'joint': the tail's end as
-    the CAD has it, its rib caps ending at the spar caps' edge: balsa butt-glued to the web's side (cross-grain tension,
-    judged, the top edge bearing), the tongue between the spar caps, glued to them, and the butt on the caps' edges, added
-    up as if all reached their strengths together, which is the most it can hold; 'joint_lap' [m], how far the rib caps
-    would have to run on past the spar's front, on the nose's edges, to carry the case that asks most (the balsa's shear).
+    same without the film, the end free to sway, as when all the ribs fold one way together under a slack film. 'joint': the
+    most that the joint at the spar uses, of all that `rib_joints` looks at ('joints' has each, by case). On H, whose rib caps end
+    at the spar caps' edge: balsa butt-glued to the web's side (cross-grain tension, judged, the top edge bearing), the tongue
+    between the spar caps, glued to them, and the butt on the caps' edges, added up as if all reached their strengths
+    together, which is the most it can hold.
 
     Of a nose ('nose_share', at the stall's ultimate load): bending at the spar of the rib's balsa and of the D-box's
     sheets, across their grain, together; 'nose_rib_share', of the balsa alone.
@@ -393,24 +445,25 @@ def rib_beams(dsn: d.Design, perf: dict) -> dict:
                     glue=onp.max(onp.abs(glue), axis=0) / (hw.balsa_shear_strength * min(t, w_c)),
                     cap=onp.max(onp.abs(cap), axis=0) / wrinkling)
 
-    # The joint at the spar, as the CAD has it, at most: the butt on the web's side, about its top edge, the tongue between
+    # H's joint at the spar, at most: the butt on the web's side, about its top edge, the tongue between
     # the spar caps, and the bond on the edges of the caps' stacks, all at their strengths at once
-    h, arm = onp.maximum(sec["h_web"], 0), depth[0] - t_c
+    h = onp.maximum(sec["h_web"], 0)
     tongue = (hw.cap_stocks[sv.cap_stock]["width"] - sv.web_sheet) / 2 * t * hw.balsa_shear_strength
     joint = hw.balsa_cross_grain_strength * t * h**2 / 3 + tongue * h + BOND_STRENGTH * t * sec["stack"] * (h + sec["stack"])
 
-    shares = {}
+    shares, joints = {}, {}
     for name, M0 in cases.items():
         moment = onp.array([M0 * s * bays / 2 * cs._aft_moment_shape(k, sec["tip_share"]) for k in range(len(cs._XI))])
         up, film = name != "inverted", slack_held if name == "stall" else taut
         share = beam(moment)
         cap = share.pop("cap") + (pull / wrinkling if up or sv.bottom_covered else 0)
         pressure = onp.array([(1 - sec["tip_share"]) * 6 * M0 * s * bays / 2 / L**2 * (1 - xi) for xi in cs._XI])
+        joints[name] = {} if sv.construction == "H" else rib_joints(params, moment[0], moment[0] / L * (3 - 2 * sec["tip_share"]))
         shares[name] = dict(
             **share, cap_wrinkling=cap,
             sideways=onp.array([1 / folding(i, moment[:, i], film[i], ends[:, i], pressure[:, i]) for i in range(n)]),
             sideways_alone=onp.array([1 / folding(i, moment[:, i], 0.0, (0.0, ends[1, i]), pressure[:, i]) for i in range(n)]),
-            joint=onp.abs(moment[0]) / joint,
+            joint=onp.max(list(joints[name].values()), axis=0) if joints[name] else onp.abs(moment[0]) / joint,
         )
 
     def grams(up):  # The load at the tail's end that breaks it, and how
@@ -440,14 +493,13 @@ def rib_beams(dsn: d.Design, perf: dict) -> dict:
     spar = min(float(onp.min((1 + g) / (1 - g))) for g in (onp.asarray(margins["margins"][k], dtype=float) for k in (
         "cap_compressive_strength", "cap_buckling_on_web", "web_shear_strength", "web_shear_buckling")))
     tails = 1 / max(float(onp.max(v)) for k, v in shares["stall"].items() if k not in ("joint", "sideways_alone"))
-    joints = 1 / float(onp.max(shares["stall"]["joint"]))
+    joint = 1 / float(onp.max(shares["stall"]["joint"]))
     one_g = perf["speed"] * (perf["CL"] / perf["stall_CL"]) ** 0.5
     breaking = {k: dict(load_factor=structure.N_ULTIMATE * v, speed=float(one_g * (structure.N_ULTIMATE * v) ** 0.5))
-                for k, v in dict(spar=spar, rib_tail=tails, joint=joints).items()}
+                for k, v in dict(spar=spar, rib_tail=tails, joint=joint).items()}
     return dict(
-        eta=eta, y=eta * ws["half_span"], length=L, depth=depth, aft_moments=cases, shares=shares, nose_share=nose_share, nose_rib_share=nose_rib_share,
+        eta=eta, y=eta * ws["half_span"], length=L, depth=depth, aft_moments=cases, shares=shares, joints=joints, nose_share=nose_share, nose_rib_share=nose_rib_share,
         breaking=breaking, stall_speed=float(one_g), sideways_film=dict(taut=taut, slack=slack_held),
-        joint_lap=onp.max([onp.abs(M0) for M0 in cases.values()], axis=0) * s * bays / 2 / arm / (hw.balsa_shear_strength * t),
         grams=dict(edge_up=up, edge_down=down, edge_between=1e3 / hw.g * between, nose_rib=1e3 / hw.g * nose_rib,
                    nose_sheets=1e3 / hw.g * nose_sheets),
         broken_by=dict(edge_up=up_by, edge_down=down_by),
