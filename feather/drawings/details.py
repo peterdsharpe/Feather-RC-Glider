@@ -246,13 +246,14 @@ def sheet_root_joint(params, perf, ctx):
         off = gusset.placement[:2, 2] * gusset.thickness
         for side in (1, -1):
             page.polygon([P(side * (q[1] - y_s), q[0]) for q in (a, c, c + off, a + off)], lw=dr.THIN * 1.5, fill="#d9a050", zorder=5)
-        page.leader(P((a[1] + c[1]) / 2 - y_s, (a[0] + c[0]) / 2 + 0.6), P(3.0, b["x"] + b["thickness"] / 2) - [0, 1.2], f"root gusset: {gusset.thickness:.2g} balsa on edge, {np.ptp(ends[:, 0]):.0f} long")
+        page.leader(P((a[1] + c[1]) / 2 - y_s, (a[0] + c[0]) / 2 + 0.6), P(0.7 * b["arm"], b["x"] + b["thickness"] / 2) - [0, 1.2], f"root gusset: {gusset.thickness:.2g} balsa on edge, {np.ptp(ends[:, 0]):.0f} long")
     x_b, t_b = b["x"], b["thickness"]
     page.polygon([P(-b["arm"], x_b - t_b / 2), P(b["arm"], x_b - t_b / 2), P(b["arm"], x_b + t_b / 2), P(-b["arm"], x_b + t_b / 2)],
                  lw=dr.OUTLINE, fill="#444444", zorder=6)
     page.text([P(-reach, 0)[0], page.top - 0.85], "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
     page.line([P(0, root.x_spar - 8.5), P(0, root.x_spar + 11)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
-    page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}; the web starts here, y {y0:.1f} on the plan", text_side=1)
+    page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}", text_side=1)
+    page.text(P(b["arm"], x_b + t_b / 2) + [0.08, -0.78], f"the web starts here, y {y0:.1f} on the plan")
     if params["wing_construction"] in dr.RIBBED or abs(b["slope"]) > 0.02:  # How the left half comes on: along its caps
         u = np.array([1.0, b["slope"]])
         tail_, tip = np.array([-reach, xs[-1] - 7.0]), np.array([-reach + 12.0, xs[-1] - 7.0 - 12.0 * b["slope"]])
@@ -260,7 +261,9 @@ def sheet_root_joint(params, perf, ctx):
         page.line([P(*tail_), P(*tip)], color=dr.DIM, lw=dr.OUTLINE, zorder=9)
         page.text(P(-reach, tip[1]) + [0, 0.12], f"the left half slides on this way, along its caps ({np.degrees(np.arctan(u[1])):.1f} deg aft)", size=dr.FONT - 0.5)
     page.dimension(P(reach + 1, xs[-1] - w / 2), P(reach + 1, xs[-1] + w / 2), 0.15, f"cap {w:.1f}")
-    page.dimension(P(-b["arm"] - 1, x_b + t_b / 2), P(-b["arm"] - 1, x_b - t_b / 2), 0.3, f"{t_b:g}")
+    for x in (x_b - t_b / 2, x_b + t_b / 2):  # Its thickness, beyond the caps' ends
+        page.line([P(-b["arm"] - 0.5, x), P(-reach, x)], color=dr.DIM, lw=dr.THIN, zorder=8)
+    page.dimension(P(-reach, x_b + t_b / 2), P(-reach, x_b - t_b / 2), 0.2, f"{t_b:g} thick")
     page.line([P(-reach, x_0), P(3, x_0)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     if abs(x_b - x_0) > 0.05:  # On a swept spar
         page.dimension(P(-b["arm"] - 4, x_b), P(-b["arm"] - 4, x_0), 0.3, f"{x_b - x_0:.2f}")
@@ -510,13 +513,13 @@ def sheet_tail_linkage(params, perf, ctx):
     ox = dr.EDGE + 1.9 + s * (length + 12) + s * bb.ymax
     o = np.array([ox, page.top - 0.95 - s * bb.zmax])
     Q = _draw(page, [(mount, FILL["printed"])], "front", o, s)
-    page.text(Q([-bb.ymax, bb.zmax]) + [0, 0.23], f"From ahead, {n2:g}:1", weight="bold")
+    page.text(Q([-bb.ymax, bb.zmax]) + [0, 0.27], f"From ahead, {n2:g}:1", weight="bold")
     v = np.radians(params["vtail_dihedral"])
-    r = 1.05 * bb.ymax / np.cos(v)
+    r = min(1.05 * bb.ymax / np.cos(v), (bb.zmax + 0.15 / s - zb) / np.sin(v))  # Short of the title
     for side in (1, -1):
         page.line([Q([0, zb]), Q([side * r * np.cos(v), zb + r * np.sin(v)])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.line([Q([0, zb]), Q([bb.ymax * 1.1, zb])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
-    page.text(Q([bb.ymax * 0.55, zb]) + [0, 0.05], f"{params['vtail_dihedral']:.2f}° up", size=dr.FONT - 0.5, zorder=9)
+    page.text(Q([bb.ymax * 1.1, zb]) + [0.05, 0], f"{params['vtail_dihedral']:.2f}° up", va="center", size=dr.FONT - 0.5, zorder=9)
     rows = [["bore / outer diameter", f"{2 * a['bore_radius']:.2f} / {2 * a['outer_radius']:.2f}"], ["socket for the sheet", f"{tail.panel_thickness(params) + tail.slot_clearance:.2f}"],
             ["socket depth (the tab's)", f"{a['tab_tip'] - a['tab_root']:.1f}"], ["socket length", f"{a['tab_length'] + tail.gap:.1f}"],
             ["panel dihedral / incidence", f"{params['vtail_dihedral']:.2f} / {params['vtail_incidence']:+.2f} deg"],
@@ -583,7 +586,7 @@ def sheet_tail_linkage(params, perf, ctx):
             page.line([R([q[0], q[2]]), R([q[0], zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)
             page.text(R([q[0], zb - 15]) + [0, -0.12], f"{name}\nx {q[0]:.1f}", ha="right" if name in ("guide",) else "left" if name != "horn" else "left", size=dr.FONT - 0.5)
     trim = perf.get("elevator")
-    _note(page, (dr.EDGE, yr - 0.95 + 0.0), [f"Throws: {sequence._throw()}, from the fixed panel's plane."
+    _note(page, (dr.EDGE, yr - 0.95 + 0.0), [f"Throws: {sequence.throw_text(params, perf)}."
           + (f" The glide's trim: {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V." if trim is not None else "")], 120)
     return [page]
 

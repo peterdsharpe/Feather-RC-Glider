@@ -92,6 +92,7 @@ import numpy as np
 from feather import constructions as C
 from feather import geometry as geo
 from feather import hardware as hw
+from feather.cad.nesting import ROOM
 from feather.cad.parts import MM, FlatPart, StockPart, _polygon_area
 
 N_SURFACE = 241  # Points on each surface of a section (`wing.section` has 60; the offsets want more near the nose)
@@ -125,6 +126,7 @@ BRACE_BOND_MARGIN = 1.5  # (judged)
 BRACE_GLUE = 0.05  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
 BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
 GUSSET_LAP = 8.0  # Of the root rib's gusset on the web, outboard of the brace's end [mm] (judged: three web depths)
+TAIL_GUSSET = 8.0  # Of the gussets of a rib tail outboard of the web, along the rib and along the caps [mm] (judged: as GUSSET_LAP)
 GUSSET_RAISED = 1.0  # Its lower edge above the lower surface, behind the caps [mm] (judged: over the wing mount's lips, 0.8)
 SPLICE_ARM = 3.0  # Of a trailing-edge splice either side of its joint, in strip widths, at least (judged, as BRACE_ARM)
 SPLICE_ARM_MAX = 20.0  # [mm] (judged)
@@ -867,12 +869,13 @@ def te_splices(params) -> list:
 
 
 def splice_note(params) -> str:
-    """The weakest trailing-edge splice's loads and margins, for the drawings."""
-    s = min(te_splices(params), key=lambda s: min(s["margin"], s["bond_margin"] / BRACE_BOND_MARGIN))
-    note = (f"the film pulls the strip forward between ribs, {s['moment'] * MM:.0f} N mm at a rib (w s^2 / 12); x {hw.ultimate_factor:g} x {FITTING_FACTOR:g} it is "
-            f"{s['stress'] / 1e6:.0f} MPa in the splice, margin {s['margin']:.1f}, and {s['bond_stress'] / 1e6:.1f} MPa at the glue's worst corner "
-            f"against {BRACE_BOND_STRENGTH / 1e6:.0f} (judged), margin {s['bond_margin']:.2f} (at least {BRACE_BOND_MARGIN:g})")
-    return note + ("; TOO WEAK" if min(s["margin"], s["bond_margin"] / BRACE_BOND_MARGIN) < 1 else "")
+    """The trailing-edge splices' greatest loads and least margins, for the drawings."""
+    splices = te_splices(params)
+    s, bond = min(splices, key=lambda s: s["margin"]), min(splices, key=lambda s: s["bond_margin"])
+    note = (f"the film pulls the strip forward between ribs, {s['moment'] * MM:.0f} N mm at a rib at the most (w s^2 / 12); x {hw.ultimate_factor:g} x {FITTING_FACTOR:g} it is "
+            f"{s['stress'] / 1e6:.0f} MPa in the splice at rib {s['rib']}, margin {s['margin']:.1f}, and {bond['bond_stress'] / 1e6:.1f} MPa at the glue's worst corner at rib {bond['rib']} "
+            f"against {BRACE_BOND_STRENGTH / 1e6:.0f} (judged), margin {bond['bond_margin']:.2f} (at least {BRACE_BOND_MARGIN:g})")
+    return note + ("; TOO WEAK" if min(s["margin"], bond["bond_margin"] / BRACE_BOND_MARGIN) < 1 else "")
 
 
 def _te_path(params):
@@ -949,6 +952,52 @@ def _root_gusset(params, brace):
                     placement=_placement([x_in, y_face, 0.0], u_hat, [0.0, 0.0, 1.0]))
 
 
+def _tail_gussets(params, ribs) -> list:
+    """The gussets [FlatPart] of the rib tails that reach no web: outboard of it the wedge, or nothing, is between the caps, and
+    the tail only butts on their aft edges. A triangle lies flat in each corner of tail and caps, halfway up the tail, in glue
+    along both, its grain along its long side: of the thickest sheet of the ribs' and the D-box's that goes in between the caps
+    to the wedge, or, where neither does, against the caps' aft edges."""
+    sv = C.settings_of(params)
+    _, web_to, fill_to = web_span(params)
+    half_wedge = np.sqrt(sv.le_strip_area) * MM / 2
+    out = []
+    for r in ribs:
+        i, y, st = r["index"], r["y"], r["station"]
+        if y <= web_to or st.n_layers == 0:
+            continue
+        faces = {"inner": y - (st.t_rib if i == len(ribs) - 1 else st.t_rib / 2), "outer": y + st.t_rib / 2}
+        for side, y0 in faces.items():
+            y1 = y0 + TAIL_GUSSET * (1 if side == "outer" else -1)
+            if y1 > _half_span(params) or max(y0, y1) > cap_layer_ends(params)[0]:
+                continue
+            a, b = station(params, y0), station(params, y1)
+            room = min(a.h_web, b.h_web) if max(y0, y1) <= fill_to else 0.0
+            x2 = a.x_cap_aft + TAIL_GUSSET
+            sheets = [st.t_rib, sv.dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_rib]
+            sheets = [t for t in sheets if t <= a.z_upper(0.0, x2) - a.z_lower(0.0, x2)] or [min(sheets)]  # No thicker than the tail
+            fits = [t for t in sheets if t <= room]
+            t = max(fits or sheets)
+
+            def front(s):  # Its front edge, halfway between the caps' inner faces
+                x = s.xs + half_wedge if fits else s.x_cap_aft
+                return s.to_3d(np.array([[x, (s.stack_inner(True, x) + s.stack_inner(False, x)) / 2]]))[0]
+
+            p0, p1 = front(a), front(b)
+            p2 = a.to_3d(np.array([[x2, (a.z_upper(0.0, x2) + a.z_lower(0.0, x2)) / 2]]))[0]
+            u = (p2 - p0) / np.linalg.norm(p2 - p0)
+            w = np.cross(u, p1 - p0)
+            w /= np.linalg.norm(w)
+            v = np.cross(w, u)
+            outline = np.array([[0.0, 0.0], [np.dot(p2 - p0, u), 0.0], [np.dot(p1 - p0, u), np.dot(p1 - p0, v)]])
+            grain = outline[2] - outline[1]
+            out.append(FlatPart(
+                name=f"gusset_{i:02d}_{side}", group="brace", material="balsa", thickness=t, density=hw.balsa_density, outline=_ccw(outline),
+                grain=tuple(grain / np.linalg.norm(grain)), placement=_placement(p0 - w * t / 2, u, v),
+                label=f"gusset, flat in the corner of rib {i:02d}'s tail and the caps, on its {'outboard' if side == 'outer' else 'inboard'} side"
+                      + (", its front edge between the caps, against the wedge" if fits else ", its front edge on the caps' aft edges")))
+    return out
+
+
 def film_pull(params) -> float:
     """What the shrunk film pulls away from each bottom rib cap with [N per m of rib], where the lower surface is hollow
     (A'): its tension times the hollow's curvature (of the parabola nearest the surface aft of the spar) times the ribs' spacing."""
@@ -964,7 +1013,7 @@ def film_pull(params) -> float:
 
 def web_span(params) -> tuple:
     """(y0, y1, y2) [mm]: the web runs from y0, the brace's end, to y1, where the caps leave it `WEB_DEPTH_MIN` (or the
-    last joint of its pieces, a sheet's width long, within `WEB_PIECE_MIN` of there), and the sanded wedge from there to
+    last joint of its pieces, as long as the Cricut cuts across a sheet, within `WEB_PIECE_MIN` of there), and the sanded wedge from there to
     y2, the caps' end, or where they meet."""
     hs = _half_span(params)
     y0, y_end = _brace(params)["y1"], float(cap_layer_ends(params)[0])
@@ -981,7 +1030,7 @@ def web_span(params) -> tuple:
 
     y1 = until(WEB_DEPTH_MIN)
     along = np.hypot(station(params, hs).x_spar - station(params, 0.0).x_spar, hs)
-    width = hw.balsa_sheet_width * MM * hs / along
+    width = ROOM[1] * hs / along
     joint = width * np.floor(y1 / width)
     if y1 < y_end and y1 - max(joint, y0) < WEB_PIECE_MIN:
         y1 = max(joint, y0)
@@ -990,7 +1039,8 @@ def web_span(params) -> tuple:
 
 def _rib_body(st: Station, brace=None, wedge=False):
     """The rib at station st, in its chord frame: {'nose': outline or None, 'tail': outline}, apart by the web, or by the
-    brace's way in (`_brace_way`), or, where only the wedge fits between the caps, by the caps; and where its caps start and its balsa ends."""
+    brace's way in (`_brace_way`), or, where the caps leave too little room for a web (`WEB_DEPTH_MIN`; only the wedge is between them, or nothing: a rib cut to go
+    in there would end in a spur too thin to cut), by the caps; and where its caps start and its balsa ends."""
     kind = st.kind
     out = {}
     notches = [n for n in (st.cap_notch(True), st.cap_notch(False)) if n is not None]
@@ -1066,11 +1116,11 @@ def _with_tab(outline_half, x_center, z_board, width=TAB_WIDTH):
 def _ribs(params, brace):
     """Each rib: its station, its pieces' outlines in the half frame (x, z) before the tabs."""
     ribs = []
-    _, web_to, fill_to = web_span(params)
+    _, web_to, _ = web_span(params)
     for i, y in enumerate(rib_stations(params)):
         st = station(params, y)
         dist = y - (st.t_rib if i else 0.0)
-        body = _rib_body(st, brace if (brace is not None and dist < brace["y1"]) else None, web_to < y <= fill_to)
+        body = _rib_body(st, brace if (brace is not None and dist < brace["y1"]) else None, y > web_to and st.n_layers > 0)
         pieces = {k: st.to_half(v) for k, v in body.items() if k in ("nose", "tail") and v is not None}
         ribs.append(dict(index=i, y=y, station=st, pieces=pieces, body=body, spliced=0 < i < len(rib_stations(params)) - 1))
     return ribs
@@ -1399,12 +1449,12 @@ def _build(params):
                 density=cap_density, path=path, up=np.array(ups),
                 label=f"spar cap {side}, layer {k + 1}: {y_end:.1f} mm from the root"))
 
-    # Web: between the stacks' inner faces, in pieces a sheet's width along the spar line
+    # Web: between the stacks' inner faces, in pieces as long along the spar line as the Cricut cuts across a sheet
     root, tip = station(params, 0.0), station(params, hs)
     p0, p1 = np.array([root.x_spar, 0.0]), np.array([tip.x_spar, hs])
     along = np.linalg.norm(p1 - p0)
     u_hat = np.array([(p1 - p0)[0], (p1 - p0)[1], 0.0]) / along
-    width = hw.balsa_sheet_width * MM
+    width = ROOM[1]
     eps = 1e-3
     web_from, web_to, fill_to = web_span(params)
     y_web = np.unique(np.r_[np.linspace(0, hs, 97), np.asarray(geo.wing_stations(params)) * hs, ends - eps, ends + eps,
@@ -1486,10 +1536,10 @@ def _build(params):
     parts[-1].formed = [np.insert(both_halves(tops[:, k], bots[:, k]), 0, x_face + k * t_b, axis=1) for k in (0, 1)]  # As filed
     extra["brace"], extra["web_span"] = brace, (web_from, web_to, fill_to)
 
-    # D-box sheets (A, A'), leading edge round the nose to the caps' aft edge, pieces at most a mat's length
+    # D-box sheets (A, A'), leading edge round the nose to the caps' aft edge, pieces at most as long as the Cricut cuts
     if built_up:
         y_r = rib_stations(params)
-        mat = hw.cutting_mat[1] * MM
+        mat = ROOM[0]
         n_p = int(np.ceil(hs / mat))
         while True:
             cuts = [0.0] + [y_r[np.argmin(np.abs(y_r - hs * q / n_p))] for q in range(1, n_p)] + [hs]
@@ -1502,7 +1552,7 @@ def _build(params):
                 break
             n_p += 1
         for side, q, a, b, (outline, rows, bands) in pieces:
-            sheet = hw.balsa_sheet_width * MM
+            sheet = ROOM[1]
             n_band = int(np.ceil(np.ptp(outline[:, 1]) / sheet))
             v0 = outline[:, 1].min()
             for j in range(n_band):
@@ -1532,7 +1582,7 @@ def _build(params):
             label="leading-edge strip, front corners sanded to the D-box's inside; cracked where it turns, at " + (", ".join(
                 f"{u:.1f} ({abs(a):.1f} deg {'aft' if a > 0 else 'forward'})" for _, u, a in turns(_from_symmetry(params, path))) or "no point") + " from the root"))
     if ribbed:
-        parts += [_root_gusset(params, brace), *_te_parts(params)]
+        parts += [_root_gusset(params, brace), *_tail_gussets(params, extra["ribs"]), *_te_parts(params)]
 
         # Films: top aft of the caps (A, H), and the bottom too (A'); a pattern with its glue margin all round
         film_density = (hw.mylar_films[sv.mylar] + hw.mylar_adhesive_areal_density) / (sv.mylar * MM) * 1e3  # kg/m^3
@@ -1732,7 +1782,7 @@ def mass_reasons(params) -> dict:
                 "trailing-edge strip where the model's runs the whole aft length",
         film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",
         **{"film margin": f"the {FILM_GLUE_MARGIN:.0f} mm glue margin all round each pattern (judged), not in the model"},
-        brace="the brace, the root ribs' gussets and the trailing edge's splices, against the model's allowance for the whole joint, "
+        brace="the brace, the ribs' gussets and the trailing edge's splices, against the model's allowance for the whole joint, "
               "the tips and the doubled root ribs (hw.wing_joint_mass)",
     )
     return why

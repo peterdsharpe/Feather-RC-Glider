@@ -355,6 +355,15 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
             assert f"{r['y']:.1f}" in table and f"{r['x1'] - r['x0']:.1f}" in table
     notes = " ".join(s for s in flat if "Notes: " in s or "Notes (continued)" in s)
     assert "cad.nesting.GAP = 1.5" in notes and "hotwire" not in notes
+    # The steps name the sheets by their numbers
+    for title in ("Detail: edge strips", "Detail: root joint", "V-tail panel, full size", "Ribs, full size"):
+        number = next(k + 1 for k, f in enumerate(pages) if title in texts(f))
+        assert re.search(rf"sheet\s+{number}\b", notes), title
+    assert 'the sheet "' not in " ".join(notes.split())
+    # The static margin is said to be the design speed's, where it is given
+    assert all("design speed" in s for s in flat if "tatic margin" in s and "%" in s)
+    if any(p.name.startswith("gusset_") for p in parts):
+        assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
     glue = dr._model_masses(params)["glue"] * 1e3
     assert f"glue, the expected growth, {glue:.2f} g" in notes
     total = dr.model_total(params, parts) * 1e3
@@ -372,7 +381,7 @@ def test_build_sequence(name):
     """The build sequence covers the whole airplane, in an order that can be built: the D-box closed before it leaves the
     jig, the halves joined while their tabs are on, the balance before the wing's mount is glued and the lines tied; and it
     says the same numbers as the parts."""
-    from feather.cad import builtup, pod
+    from feather.cad import builtup, jig, pod, tail
     from feather.drawings import sequence
 
     params, perf, _ = load(name)
@@ -403,20 +412,39 @@ def test_build_sequence(name):
         proof = builtup.proof_load(params)
         assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(builtup._brace(params)["moment"])
     # A trial joint before anything of the wing, to break above the ultimate moment times the fitting factor
-    trial, brace = text[0], builtup._brace(params)
+    trial, brace = text[1], builtup._brace(params)
     kg = float(re.search(r"passes if it carries ([\d.]+) kg, the ultimate load", trial)[1])
     first = re.search(r"Expect the (plate|glue) first", trial)[1]
     promised = {part: float(re.search(rf"the {part} (?:first, )?at about ([\d.]+) kg", trial)[1]) for part in ("plate", "glue")}
     assert kg * 9.81 / 2 * sequence.TRIAL_ARM * 1e-3 == pytest.approx(builtup.FITTING_FACTOR * brace["moment"], rel=0.03)
-    assert promised["plate"] / kg == pytest.approx(brace["plate_margin"], rel=0.05) and promised["glue"] / kg == pytest.approx(brace["bond_margin"], rel=0.05)
-    assert first == ("plate" if brace["plate_margin"] <= brace["bond_margin"] else "glue") and "trial root joint" in trial
+    assert promised["plate"] / kg == pytest.approx(brace["plate_margin"], rel=0.05) 
+    root = builtup.station(params, 0.0)  # The glue's force is the moment over the caps' distance, which is less in the trial
+    glue = kg * brace["bond_margin"] * (builtup.brace_trial_depth(params) + 2 * builtup.BRACE_GLUE + root.stack) / (root.h_web + root.stack)
+    assert promised["glue"] == pytest.approx(glue, rel=0.05) and promised["glue"] < kg * brace["bond_margin"] + 0.05
+    assert first == ("plate" if promised["plate"] <= promised["glue"] else "glue") and "trial root joint" in trial
     assert f"filed to {builtup.brace_trial_depth(params):.2f} mm" in trial  # As weak as the real plate at its weakest
     if name == "A_strip":  # The nose: the strip chamfered before each sheet covers it, rounded off the jig, to the gauges
         assert at("lower front corner") < at("upper front corner") < at("Close the box on the jig") < at("Sand the nose round") < at("Join, standing on the tabs")
         assert "the top sheet's aft 5 mm" in text[at("The film's adhesive")]
     if name in ("A_strip", "H_strip"):
         assert float(re.search(r"at least ([\d.]+) m long", text[at("Join, standing on the tabs")])[1]) >= params["span"]
-    assert at("First the servos") < at("Springs of 12 thou") < at("What they hold")
+    # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
+    assert at("First the servos") == 0 < at("Before the wing, trials") == 1 and at("Springs of 12 thou") < at("What they hold")
+    assert "Read the brick's current idle" in text[0] and "much more, and the cell" in text[0]
+    assert "as in step 4.1" in text[at("sight from behind")] and stages[3][1][0].startswith("Seat the wing")
+    into, out = (float(v) for v in re.search(r"takes up ([\d.]+) mm .* pays out ([\d.]+) mm", text[at("Throws: ")]).groups())
+    trim = float(perf["elevator"])
+    assert into - out == pytest.approx(2 * tail.horn_hole_arm * np.sin(np.radians(trim)), abs=0.5) and (into > out) == (trim > 0)
+    if name in ("A_strip", "H_strip"):  # The twist has a number, and is checked joined, off its tabs, and covered, last of all
+        checks = [i for i, step in enumerate(text) if "The twist, " in step]
+        assert checks == sorted([at("first check"), at("second check"), at("last check")]) and checks[-1] == len(stages[0][1]) - 1
+        light = jig.twist_light(params)
+        assert ", ".join(f"{g:.2f}" for g, _ in light) in text[checks[-1]] and jig.TWIST == (0.25, 0.5)
+        hollow = float(re.search(r"no hollow over ([\d.]+) mm", text[at("Join, standing on the tabs")])[1])
+        assert hollow == pytest.approx(min(light[k][1] for k in (0, jig.joining_rib(params))), abs=0.006) and hollow < 0.5
+        assert at("print jig_fit_coupon") < at("the rails and the TE rest" if name == "H_strip" else "the two rails")
+        assert "softens near 60 C" in text[at("The film's adhesive")] and "never over the cradle" in text[at("Cover the top aft")]
+    assert not any("washout" in step or "{" in step for step in text)
 
 
 def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():

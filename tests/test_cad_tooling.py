@@ -199,6 +199,16 @@ def test_rail_pieces_rejoin_the_whole_rail(a_strip, a_parts):
             assert len(p.shape.Solids()) == 1
 
 
+@pytest.mark.parametrize("half", [650.0, 700.0, 780.0, 800.0, 810.0])
+def test_strips_are_cut_into_near_equal_pieces(half):
+    """However long the half, no strip ends in a sliver: a wing of 780 mm had a last cradle piece of 12 mm."""
+    ribs = np.linspace(0, half, 6)
+    strip = jig.Strip("s", np.r_[-10.0, ribs], [np.array([(0, 0), (30, 0), (30, 8), (0, 8)], dtype=float) + [0.2 * y, 0] for y in np.r_[-10.0, ribs]], [])
+    lengths = np.diff([-10.0, *jig._split_points(strip, ribs, 7.5), half]) * np.hypot(1, 0.2)
+    assert lengths.max() <= jig.BED[0] - 2 * jig.BED_MARGIN and len(lengths) == int(np.ceil(lengths.sum() / 198))
+    assert lengths.min() > 0.8 * lengths.max()
+
+
 def test_incidence_gauge_reads_a_quarter_degree(a_strip, a_parts):
     """Each gauge's top edge is its rib's lower edge, over most of the chord, so that 0.25 deg of error opens a gap
     of at least 0.1 mm at its end."""
@@ -383,8 +393,8 @@ def test_nesting_places_every_copy_once_with_its_grain_along_the_sheet(flat_part
         assert (np.linalg.det(pl.transform[:2, :2]) < 0) == pl.mirrored
         assert jig._signed_area(pl.outline) > 0
     for m in mats:
-        assert m.size == pytest.approx((hw.cutting_mat[1] * 1e3, hw.cutting_mat[0] * 1e3))
-        assert m.n_sheets == 3
+        assert m.size == pytest.approx((23.5 * 25.4, 11 * 25.4))
+        assert m.sheet_widths == pytest.approx((101.6, 101.6, 76.2))
         assert 0 < m.utilization() <= 1
 
 
@@ -402,7 +412,7 @@ def test_nesting_gaps_are_exact_on_a_crowded_sheet():
     first = [pl for pl in mats[0].placed if pl.sheet == 0]
     pitch = 20 + nesting.GAP + 2 * nesting.CELL  # The raster's worst case
     per_row = int((101.6 - 2 * nesting.EDGE + nesting.GAP) // pitch)
-    assert len(first) >= per_row * int((609.6 - 2 * nesting.EDGE + nesting.GAP) // pitch)
+    assert len(first) >= per_row * int((596.9 - 2 * nesting.EDGE + nesting.GAP) // pitch)
 
 
 def test_nesting_refuses_a_part_longer_than_a_sheet():
@@ -411,11 +421,29 @@ def test_nesting_refuses_a_part_longer_than_a_sheet():
         nesting.nest([FlatPart(name="long", group="test", material="balsa", thickness=1.0, density=100.0, outline=long)])
 
 
-def test_whole_sheet_parts_take_the_sheets_width(mats):
-    webs = [pl for m in mats for pl in m.placed if pl.part.group == "web" and np.ptp(pl.outline[:, 1]) > 100]
-    assert webs
-    for pl in webs:
-        assert np.ptp(pl.outline[:, 1]) == pytest.approx(hw.balsa_sheet_width * 1e3)
+def test_mats_fit_the_cricut(a_strip):
+    """Of the real wing's mats (the reviewed ones held 12 in of sheets, and web pieces cut to their edges): the wood at most
+    11 in wide, every cut inside the 10.5 x 23.5 in that the knife blade cuts and 1/4 in inside its own sheet; a web piece as
+    long as that leaves, 88 mm; and the sheets that are too thin for Cricut's list also full size, to cut by hand."""
+    from feather.cad import builtup
+
+    parts = builtup.parts(a_strip)
+    mats = nesting.nest(parts)
+    for m in mats:
+        assert m.size[1] <= 279.4 + 1e-6
+        cuts = np.vstack([pl.outline for pl in m.placed])
+        assert np.all(np.ptp(cuts, axis=0) <= np.array([23.5, 10.5]) * 25.4)
+        for pl in m.placed:
+            y0 = sum(m.sheet_widths[: pl.sheet])
+            assert pl.outline[:, 1].min() >= y0 + 6.35 - 1e-6 and pl.outline[:, 1].max() <= y0 + m.sheet_widths[pl.sheet] - 6.35 + 1e-6, pl.name
+            assert pl.outline[:, 0].min() >= 6.35 - 1e-6 and pl.outline[:, 0].max() <= m.size[0] - 6.35 + 1e-6, pl.name
+    webs = [np.ptp(p.outline[:, 0]) for p in parts if p.group == "web" and isinstance(p, FlatPart)]
+    assert max(webs) == pytest.approx(88.0) and nesting.ROOM[1] == 88.0
+    dbox = [p for p in parts if p.group == "dbox"]
+    assert dbox and not nesting.on_cricuts_list(dbox[0].thickness)
+    by_hand = {pl.part.name for m in nesting.pattern_sheets(parts) for pl in m.placed}
+    assert {p.name for p in dbox} <= by_hand and not any(p.name in by_hand for p in parts if p.group in ("rib", "riblet", "web"))
+    assert "not on Cricut's list" in nesting.legend(next(m for m in mats if m.placed[0].part.group == "dbox"))
 
 
 def test_cut_files(mats, tmp_path):
@@ -461,8 +489,8 @@ def test_every_part_has_a_legible_code(a_strip):
         codes = [pl.code for pl in m.placed]
         assert len(set(codes)) == len(codes)
         text = nesting.legend(m).splitlines()
-        assert len(text) == len(m.placed) + 3
-        for pl, row in zip(m.placed, text[3:]):
+        assert text[-len(m.placed) - 1].startswith("code  part")
+        for pl, row in zip(m.placed, text[-len(m.placed):]):
             lines, label_ok, arrow_ok = nesting.annotations(pl)
             assert label_ok, pl.name
             glyphs = np.vstack([ln for ln in lines if len(ln) > 3])  # Not the arrow's or the leader's lines
@@ -493,6 +521,5 @@ def test_pattern_sheets_of_hand_cut_parts():
 
 
 def test_summary_against_the_model(a_strip, mats):
-    assert len(nesting.legend(mats[0]).splitlines()) == len(mats[0].placed) + 3
     text = nesting.summary(mats, a_strip)
     assert "cricut_mats_packed" in text and f"nested here: {len(mats)} mats" in text and "hours model" in text
