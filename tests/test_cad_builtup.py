@@ -270,7 +270,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
             sheets = (st.sv.rib_sheet, st.sv.dbox_sheet) if st.kind in ("A", "A'") else (st.sv.rib_sheet,)
             thinnest = q.thickness <= min(sheets) * 1e3 + 1e-9  # There is nothing thinner to cut
             assert thinnest or low - 0.05 < lo and hi < top + 0.05, (name_, k, lo - low, top - hi)
-            if x < st.x_cap_aft - 0.05:  # Between the caps
+            if x < st.x_cap_aft - 0.1:  # Between the caps; at a tip whose caps are closer than the sheet, on their aft edges
                 assert q.thickness <= st.h_web + 0.02, name_
                 assert x == pytest.approx(st.xs + np.sqrt(st.sv.le_strip_area) * 1e3 / 2, abs=0.05)
 
@@ -435,7 +435,7 @@ def test_board_and_tabs():
         assert t["z_board"] == z and t["z_top"] - z >= C.settings_of(p).rib_tab_height * 1e3 - 1e-9
     assert all(t["rib"].endswith("_tail") for t in tabs)  # None under a nose: the D-box's bottom sheet, or foam, is there
     for q in ribs:  # Every rib's lowest edge is the board, flat
-        if q.name.endswith("_nose"):
+        if q.name.endswith(("_nose", "_double")):  # (The tip rib's second sheet lies on the first, which has the tabs)
             continue
         v = q.outline[:, 1]
         stretch = q.placement[2, 1]  # The root's v is z / cos(dihedral)
@@ -503,7 +503,7 @@ def test_rib_caps_run_on_past_the_spar(name):
         assert {f"rib_joint_{i:02d}", f"rib_cap_{i:02d}_top", f"rib_cap_{i:02d}_bottom"} <= set(parts)
 
 
-@pytest.mark.parametrize("name", ["A_strip", "A_rod", "H_strip", "B_xps", "stock", "changed"])
+@pytest.mark.parametrize("name", ["A_strip", "A_rod", "H_strip", "B_xps", "stock", "thin"])
 def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
     """The dihedral brace: at the root's ultimate moment its plate and its glue to each cap hold, by areas and moments
     counted here afresh; or, where no flat plate can, its label says so. Its outline lies on both caps."""

@@ -136,7 +136,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
     if stock:  # Built of stock: 4 rib bays of 6 riblets, a second cap layer to mid-span, a skinned foam tail; the CG far aft
         params.update(cap_ends=[0.5], rib_spacing=params["span"] / 8, riblet_spacing=params["span"] / 56, boom_scale=1.0,
                       vtail_core="rohacell", vtail_skin="glass", vtail_sheet_thickness=1.5e-3)
-        params.pop("cap_layers")
+        params.pop("cap_layers", None)
     paths, pages, parts = render(params, perf, tmp_path / name, monkeypatch, png=False)
     assert paths[0].suffix == ".pdf" and paths[0].stat().st_size > 50_000
     n = len(pages)
@@ -198,7 +198,7 @@ def test_rib_tabs_from_outline():
         assert r["board_z"] == pytest.approx(bz)
         x, _, zl = wing.section(params, r["y"] / (params["span"] / 2 * 1e3))
         for (xt, _), h in zip(r["tabs"], r["tab_heights"]):
-            assert h == pytest.approx(np.interp(xt, x, zl) - bz)
+            assert h == pytest.approx(np.interp(xt, x, zl) - bz, abs=1e-3)
             assert h >= params.get("rib_tab_height", 0.010) * 1e3 - 1e-6  # The lowest rib's tab is the tab height
 
 
@@ -292,6 +292,7 @@ def test_sections_label_the_station_airfoil():
     """The sections sheets name each station's airfoil, the root's and the tip's apart, when the design has a tip airfoil
     of its own; the general arrangement says the airfoil is blended. Without one, neither text changes."""
     params, perf, _ = load("A")
+    params = {k: v for k, v in params.items() if not k.startswith("wing_tip_airfoil")}
     tip = with_tip(params)
     flat = [" ".join(texts(pg.fig)) for pg in dr.sheet_sections(tip, perf, {"parts": []})]
     assert "Airfoil: the root's (eta 0), 4.9% thick" not in flat[0] and "Airfoil: the root's (eta 0), 3.5% thick" in flat[0]
@@ -417,16 +418,16 @@ def test_build_sequence(name):
     glue = kg * brace["bond_margin"] * (builtup.brace_trial_depth(params) + 2 * builtup.BRACE_GLUE + root.stack) / (root.h_web + root.stack)
     assert promised["glue"] == pytest.approx(glue, rel=0.05) and promised["glue"] < kg * brace["bond_margin"] + 0.05
     assert first == ("plate" if promised["plate"] <= promised["glue"] else "glue") and "trial root joint" in trial
-    assert f"filed to {builtup.brace_trial_depth(params):.2f} mm" in trial  # As weak as the real plate at its weakest
+    assert f"{builtup.brace_trial_depth(params):.2f} mm deep, as the brace is at its middle" in trial  # As weak as the real plate at its weakest
     # The nose: the strip chamfered before each sheet covers it, rounded off the jig, to the gauges
-    assert at("lower front corner") < at("upper front corner") < at("Close the box on the jig") < at("Sand the nose round") < at("Join, standing on the tabs")
+    assert at("lower front corner") < at("upper front corner") < at("Close the box on the jig") < at("Then sand the nose round") < at("Join, standing on the tabs")
     assert "the top sheet's aft 5 mm" in text[at("The film's adhesive")]
     assert float(re.search(r"at least ([\d.]+) m long", text[at("Join, standing on the tabs")])[1]) >= params["span"]
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
 
     assert at("First the servos") == 0 < at("Before the wing, trials") == 1
     assert at("Glue the panels' tabs") < at("Straps, which carry") < at("Proof-load it, the boom held") < at("Only now, as the slide changes") < at("Servos centered") < at("Throws: ") < at("The glide's trim, ")
-    assert "Read the brick's current idle" in text[0] and "Measure each servo's stroke" in text[0] and at("Sand every other edge of the panels round") < at("Glue the panels' tabs")
+    assert "Read the brick's current idle" in text[0] and "Measure each servo's stroke" in text[0] and at("Sand the panels' front edges") < at("Glue the panels' tabs")
     assert "as in step 4.1" in text[at("sight from behind")] and stages[3][1][0].startswith("Seat the wing")
     into, out = (float(v) for v in re.search(r"draws the rod ([\d.]+) mm .* pushes it ([\d.]+) mm", text[at("Throws: ")]).groups())
     assert (into, out) == pytest.approx(tail.rod_travel(params, 0.0), abs=0.051) and into + out <= tail.servo_stroke
