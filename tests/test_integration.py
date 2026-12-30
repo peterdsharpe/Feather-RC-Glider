@@ -15,15 +15,16 @@ from feather import constructions as cs
 from feather import design as d
 from feather import geometry as geo
 
+DATA = Path(__file__).parent / "data"
 DESIGNS = Path(__file__).parent.parent / "designs"
 
 
 def test_problem_builds_with_a_finite_jacobian():
-    params = {k: v for k, v in d.load_params(DESIGNS / "design_2026.json").items() if k != "wing_line_x_over_c"}
+    params = {k: v for k, v in d.load_params(DATA / "design_2026.json").items() if k != "wing_line_x_over_c"}
     params.update(wing_construction="A", construction_settings=dict(cap_stock="rod 0.5 mm"))
     params.update(cs.initial_variables(len(geo.wing_stations(params))))
-    guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
-    opti, design, outputs = d._problem(optimize.settings_for(optimize.SETTINGS, params), params, free=True, guess=guess)
+    guess = json.loads((DATA / "design_2026.performance.json").read_text())
+    opti, design, outputs = d._problem(optimize.SETTINGS, params, free=True, guess=guess)
     # AeroSandbox 5's unknowns are its own arrays: CasADi differentiates their translation (`opti.casadi`), and
     # `opti.array` brings the result back, to evaluate at the start
     jacobian = onp.asarray(opti.value(opti.array(cas.jacobian(opti.casadi(opti.g), opti.casadi(opti.x))), opti.initial()),
@@ -36,11 +37,11 @@ def test_cap_ends_are_unknowns():
     """A design that says where its cap layers end has those as unknowns in place of the layers at the stations, unless
     held by either name. A layer ended at the root still moves the constraints: no direction is left in which nothing
     changes (as a free ballast's position without ballast was)."""
-    params = {k: v for k, v in d.load_params(DESIGNS / "design_2026.json").items() if k != "wing_line_x_over_c"}
+    params = {k: v for k, v in d.load_params(DATA / "design_2026.json").items() if k != "wing_line_x_over_c"}
     params.update(wing_construction="A", construction_settings={})
     params.update(cs.initial_variables(len(geo.wing_stations(params))), cap_ends=[0.5, 0.0])
-    guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
-    settings = optimize.settings_for(optimize.SETTINGS, params)
+    guess = json.loads((DATA / "design_2026.performance.json").read_text())
+    settings = optimize.SETTINGS
     for name in ("cap_ends", "cap_layers"):
         opti, design, outputs = d._problem(dataclasses.replace(settings, held=(name,)), params, free=True, guess=guess)
         assert design.params["cap_ends"] == [0.5, 0.0] and "cap_ends_in_order" not in outputs["_requirements"]
@@ -63,7 +64,7 @@ def test_page_margins_are_the_optimizers(ends):
     the same loads: H's, with its foam nose, at the start of an analysis; also where each cap layer ends."""
     from feather.analysis import structures
 
-    params = {k: v for k, v in d.load_params(DESIGNS / "design_2026.json").items() if k != "wing_line_x_over_c"}
+    params = {k: v for k, v in d.load_params(DATA / "design_2026.json").items() if k != "wing_line_x_over_c"}
     params.update(wing_construction="H", construction_settings=dict(cap_stock="strip 0.3 x 3 mm"))
     params.update(cs.initial_variables(len(geo.wing_stations(params))), **ends)
     # As design.analyze sets them: the span and foam that an analysis holds
@@ -78,6 +79,23 @@ def test_page_margins_are_the_optimizers(ends):
     for name, margin in page.get("margins_at_cap_ends", {}).items():
         assert len(margin) == len(page["y_cap_ends"]) == 2
         assert onp.allclose(margin, value(outputs[f"wing_{name}_at_cap_ends"]), rtol=1e-6, atol=1e-9), name
+
+
+def test_wing_a_starts_from_the_saved_design():
+    """What optimize.py solves first, `WING_A` with riblets and tail core free, starts from the saved design as it was saved, its requirements
+    met; and the settings of its last stage are those the saved design was solved with."""
+    start = DESIGNS / "feather_A.json"
+    params, guess = d.load_params(start), json.loads(start.with_suffix(".performance.json").read_text())
+    stocked, settings = optimize.of_stock(params, optimize.WING_A)
+    assert stocked == params  # Already of whole riblets and a core that is sold
+    saved = json.loads(start.with_suffix(".settings.json").read_text())
+    assert d.Settings(**{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items()}) == settings
+    opti, design, outputs = d._problem(optimize.WING_A, params, free=True, guess=guess)
+    x0 = opti.initial()
+    g, low, high = (onp.ravel(onp.asarray(opti.value(e, x0), dtype=float)) for e in (opti.g, opti.lbg, opti.ubg))
+    assert onp.isfinite(g).all() and max((low - g).max(), (g - high).max()) < 0.01
+    for key in ("span", "sink_rate", "turn_sink_rate", "mass", "build_hours", "objective"):
+        assert float(opti.value(outputs[key], x0)) == pytest.approx(guess[key], rel=2e-3), key
 
 
 def test_the_span_is_a_preference_not_a_constraint():

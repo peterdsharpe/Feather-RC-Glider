@@ -1,179 +1,151 @@
 """
-Make the figures of the README from the designs in designs/.
+Make the figures of the README, from the final design, designs/feather_A.json.
 
-    uv run python make_figures.py
+    uv run python make_figures.py               # figures/glide.png, mass.png and span.png: about 10 minutes, nearly all for the glides
+    uv run python make_figures.py <package>     # And figures/feather.jpg, from the 3D view of its design package (make_package.py)
 
-Run optimize.py first (and `optimize.py --trades` for the trade figure). Writes figures/*.png and
-figures/drawing.pdf. Takes about 10 minutes.
+span.png draws figures/span_sweep.csv, which says where it comes from. All have a white ground, to be read in GitHub's dark mode too.
 """
 
-import copy
+import csv
 import json
-import runpy
 import sys
 from pathlib import Path
 
-import aerosandbox.numpy as np
-import aerosandbox.tools.pretty_plots as p
 import matplotlib.pyplot as plt
+import numpy as np
 
 from feather import design as d
-from feather import drawing
-from feather import geometry as geo
-from feather import transition
-from feather.analysis import mission, performance, validation
+from feather.analysis import performance
 
 ROOT = Path(__file__).parent
 FIGURES = ROOT / "figures"
 DESIGNS = ROOT / "designs"
+BLUE, ORANGE, GRAY, INK = "#0b66a8", "#b34700", "#8a929d", "#1b1e23"
+STYLE = {"font.size": 11, "font.family": "sans-serif", "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": GRAY, "axes.labelcolor": INK,
+         "xtick.color": INK, "ytick.color": INK, "text.color": INK, "axes.titlesize": 12.5, "axes.titleweight": "bold", "axes.titlelocation": "left",
+         "figure.facecolor": "white", "savefig.facecolor": "white", "savefig.dpi": 200, "figure.constrained_layout.use": True}
+DRAG_ERROR = 1.2  # Of NeuralFoil on the wing's sections (judged: at these Reynolds numbers its error is not known), as make_package.what_if
 
 
-def load_performance(name: str) -> dict:
-    return json.loads((DESIGNS / f"{name}.performance.json").read_text())
+def glides() -> dict:
+    """The trimmed glides over speed (`performance.speed_polar`): the final design in ordinary and very smooth air, and in ordinary air
+    with `DRAG_ERROR`; and the 2023 design's."""
+    feather, old = (d.load_params(DESIGNS / f"{name}.json") for name in ("feather_A", "design_2023"))
+    out = dict(ordinary=performance.speed_polar(feather), smooth=performance.speed_polar(feather, n_crit=11.0))
+    with performance.airfoil_error(feather, drag=DRAG_ERROR):
+        out["more_drag"] = performance.speed_polar(feather)
+    return dict(out, old=performance.speed_polar(old))
 
 
-def mass_budget(params: dict, path: Path) -> None:
-    design = d.make_design(params)
-    mass_props = copy.copy(design.mass_props)
-    if mass_props["ballast"].mass < 1e-6:
-        mass_props.pop("ballast")
-    names = {
-        "wing_core": "Wing core (foam)",
-        "wing_spar": "Wing spar",
-        "vtail": "V-tail",
-        "vtail_mount": "V-tail mount",
-        "brick": "Receiver, ESC, servos",
-        "pod": "Pod mounts, wires",
-        "glue": "Glue, joints and small parts",
+def plot_glides(polars: dict, path: Path) -> None:
+    """Sink rate over speed, with the band from ordinary air to `DRAG_ERROR` times the drag."""
+    fig, ax = plt.subplots(figsize=(8, 4.6))
+    at = {k: (np.asarray(q["speed"], dtype=float), np.asarray(q["sink_rate"], dtype=float)) for k, q in polars.items()}
+    at = {k: (v[ok := np.isfinite(s)], s[ok]) for k, (v, s) in at.items()}
+    v = np.linspace(max(at[k][0][0] for k in ("ordinary", "more_drag")), 4.75, 200)
+    ax.fill_between(v, *(np.interp(v, *at[k]) for k in ("ordinary", "more_drag")), color=BLUE, alpha=0.18, linewidth=0)
+    ax.plot(*at["old"], color=GRAY, linewidth=1.8)
+    ax.plot(*at["smooth"], "--", color=ORANGE, linewidth=1.8)
+    ax.plot(*at["ordinary"], color=BLUE, linewidth=2.4)
+    least = polars["ordinary"]["min_sink"]
+    ax.plot(least["speed"], least["sink_rate"], "o", color=BLUE)
+    ax.annotate(f"least sink {least['sink_rate']:.2f} m/s\nat {least['speed']:.1f} m/s", (least["speed"], least["sink_rate"]), (0, -12), textcoords="offset points", ha="center", va="top", color=BLUE)
+
+    def name(text, key, speed, offset, color, **kwargs):
+        ax.annotate(text, (speed, np.interp(speed, *at[key])), offset, textcoords="offset points", color=color, **kwargs)
+
+    name("Feather, ordinary air", "ordinary", 2.75, (0, -8), BLUE, va="top")
+    name(f"with {DRAG_ERROR - 1:.0%} more airfoil drag", "more_drag", 4.1, (-8, 4), BLUE, ha="right", alpha=0.75)
+    name("very smooth air", "smooth", 2.12, (-6, 22), ORANGE, ha="left")
+    name("2023 design (1 m span)", "old", 4.2, (0, -10), "#69717d", va="top")
+    ax.set(xlim=(1.9, 4.75), ylim=(0, 0.95), xlabel="Airspeed [m/s]", ylabel="Sink rate [m/s]", title="Straight glides, trimmed, motor off (computed)")
+    fig.savefig(path)
+    plt.close(fig)
+
+
+def mass_groups(design: d.Design) -> dict:
+    """{group: {part: mass [g]}} of every mass of the design."""
+    left = {k: 1e3 * float(v.mass) for k, v in design.mass_props.items() if float(v.mass) > 1e-5}
+    groups = {
+        "Wing": dict(wing_dbox="D-box", wing_spar_caps="spar caps", wing_covering="film", wing_trailing_edge="trailing edge", wing_leading_edge="leading edge",
+                     wing_riblets="riblets", wing_rib_caps="rib caps", wing_ribs="ribs", wing_web="web"),
+        "Motor and propeller": dict(motor="motor", propeller="folding propeller", motor_bolts="bolts"),
+        "V-tail": dict(vtail="panels", linkages="linkage", vtail_mount="mount"),
+        "Pod": dict(pod="mounts, wires", pod_shell="shell"),
+        "Battery": dict(battery="1S cell"),
+        "Boom": dict(boom="carbon tube"),
+        "Receiver, ESC, servos": dict(brick="one board"),
+        "Glue, joints, small parts": dict(glue="allowance"),
     }
-    fig, ax = plt.subplots(figsize=(12, 5), subplot_kw=dict(aspect="equal"), dpi=300)
-    p.pie(
-        values=[v.mass for v in mass_props.values()],
-        names=[names.get(k, k.replace("_", " ").capitalize()) for k in mass_props],
-        center_text=f"$\\bf{{Mass\\ budget}}$\nTotal: {design.mass_props_TOGW.mass * 1e3:.1f} g",
-        label_format=lambda name, value, percentage: f"{name}, {value * 1e3:.2f} g, {percentage:.1f}%",
-        startangle=110,
-        arm_length=30,
-        arm_radius=20,
-        y_max_labels=1.1,
-    )
-    p.show_plot(savefig=path, show=False)
+    out = {group: {label: left.pop(key) for key, label in parts.items()} for group, parts in groups.items()}
+    assert not left, f"masses in no group: {left}"
+    return dict(sorted(out.items(), key=lambda q: -sum(q[1].values())))
 
 
-def airfoils(designs: dict, performances: dict, path: Path) -> None:
-    """The wing airfoil of each design: its shape (the root's, and a tip airfoil of its own dashed), and the root's polar
-    at the design's own Reynolds number."""
-    colors = performance.design_colors(list(designs))
-    fig, (ax_shape, ax_polar) = plt.subplots(
-        2, 1, figsize=(7, 7), gridspec_kw=dict(height_ratios=[1, 2.6])
-    )
-    for label, params in designs.items():
-        airfoil = geo.make_wing_airfoil(params)
-        reynolds = performances[label]["reynolds"]
-        x, y = airfoil.coordinates.T
-        ax_shape.plot(x, y, color=colors[label], linewidth=2 if label != "2023" else 1.5)
-        name = f"{label}: {airfoil.max_thickness():.1%} thick, {airfoil.max_camber():.1%} camber"
-        if geo.has_tip_airfoil(params):  # A tip airfoil of its own (`geometry.wing_airfoil_at`), dashed
-            tip = geo.wing_airfoil_at(params, 1.0)
-            ax_shape.plot(*tip.coordinates.T, "--", color=colors[label], linewidth=1.5)
-            name = (f"{label}: root {airfoil.max_thickness():.1%} thick, {airfoil.max_camber():.1%} camber; "
-                    f"tip (dashed) {tip.max_thickness():.1%}, {tip.max_camber():.1%}")
-        ax_shape.annotate(
-            name,
-            (0.5, airfoil.local_camber(0.5) + airfoil.local_thickness(0.5) / 2),
-            xytext=(0, 6 if label == "2023" else 16),
-            textcoords="offset points",
-            color=colors[label],
-            ha="center",
-            fontsize=9,
-        )
-        result, = validation.compare_airfoil(airfoil, reynolds, re_factors=(1.0,), n_crits=(9.0,), xtr_lower=transition.lower_transition(params))
-        nf, xf = result["neuralfoil_medium"], result["xfoil"]
-        order = np.argsort(nf["alpha"])
-        nf = {k: v[order] for k, v in nf.items()}
-        ax_polar.plot(nf["CL"], nf["endurance"], "-", color=colors[label])
-        ax_polar.plot(xf["CL"], xf["endurance"], ".", color=colors[label], alpha=0.6)
-        i = np.nanargmax(nf["endurance"])
-        ax_polar.annotate(
-            f"{label} (Re {reynolds / 1e3:.0f}k)",
-            (nf["CL"][i], nf["endurance"][i]),
-            xytext=(0, 8),
-            textcoords="offset points",
-            color=colors[label],
-            ha="center",
-            fontsize=9,
-        )
-    ax_shape.set_aspect("equal")
-    ax_shape.axis("off")
-    ax_polar.set_ylim(bottom=0)
-    ax_polar.set_xlim(0, 1.3)
-    plt.sca(ax_polar)
-    p.show_plot(
-        "Wing airfoils: endurance figure of merit at each design's Reynolds number",
-        "Section lift coefficient $c_l$ [-]",
-        "$c_l^{1.5} / c_d$ [-]\n(line: NeuralFoil; dots: XFoil)",
-        savefig=path,
-        show=False,
-    )
+def plot_mass(design: d.Design, path: Path) -> None:
+    groups = mass_groups(design)
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    for y, (group, parts) in enumerate(groups.items()):
+        x = 0.0
+        for k, (part, mass) in enumerate(parts.items()):
+            ax.barh(y, mass, left=x, height=0.68, color=BLUE, alpha=0.62 if k % 2 else 0.9, linewidth=0)
+            if mass > 0.17 * len(part) + 0.2:  # Room for its name, in g of the axis
+                ax.text(x + mass / 2, y, part, ha="center", va="center", color="white", fontsize=9)
+            x += mass
+        ax.text(x + 0.2, y, f"{x:.1f} g", va="center")
+    ax.set_yticks(range(len(groups)), groups)
+    ax.invert_yaxis()
+    ax.tick_params(axis="y", length=0)
+    ax.set(xlabel="Mass [g]", title=f"Where the {1e3 * float(design.mass_props_TOGW.mass):.0f} g are")
+    fig.savefig(path)
+    plt.close(fig)
 
 
-def trades(path: Path) -> None:
-    """
-    What a longer wing would buy (each span re-optimized) and what lighter or heavier foam would do to
-    the 2026 design as it is, from designs/trades.json.
-    """
-    data = json.loads((DESIGNS / "trades.json").read_text())
-    design_point = {"span": 1.0, "foam_density": d.load_params(DESIGNS / "design_2026.json")["foam_density"]}
-    labels = {"span": "Span [m]", "foam_density": "Foam density [kg/m$^3$]"}
-    notes = {"span": "each span re-optimized", "foam_density": "the 2026 design as it is"}
-    color = performance.PALETTE[0]
-    fig, axes = plt.subplots(2, 2, figsize=(9, 6), sharey="row")
-    for column, trade in enumerate(["span", "foam_density"]):
-        x = np.array([float(k) for k in data[trade]])
-        order = np.argsort(x)
-        x = x[order]
-        sink = np.array([data[trade][k]["sink_rate"] for k in data[trade]])[order]
-        mass = np.array([data[trade][k]["mass"] for k in data[trade]])[order] * 1e3
-        for row, y in enumerate([sink, mass]):
-            ax = axes[row, column]
-            ax.plot(x, y, ".-", color=color)
-            i = np.argmin(np.abs(x - design_point[trade]))
-            ax.plot(x[i], y[i], "o", color=color, markersize=7)
-            if row == 0:
-                ax.annotate("2026 design", (x[i], y[i]), xytext=(6, 6), textcoords="offset points", color=color, fontsize=9)
-                ax.set_title(notes[trade], fontsize=10, color="0.3")
-        axes[1, column].set_xlabel(labels[trade])
-    axes[0, 0].set_ylabel("Minimum sink rate [m/s]")
-    axes[1, 0].set_ylabel("Mass [g]")
-    plt.sca(axes[1, 1])
-    p.show_plot(
-        "What a longer wing would buy, and what lighter or heavier foam would do",
-        savefig=path,
-        show=False,
-    )
+def plot_span(path: Path) -> None:
+    """The designs of figures/span_sweep.csv: what a longer span gains in a straight glide, it loses in the turn."""
+    with open(FIGURES / "span_sweep.csv") as f:
+        rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
+    span, straight, turn = (np.array([float(q[k]) for q in rows]) for k in ("span_m", "mean_straight_sink_m_s", "turn_sink_m_s"))
+    chosen = json.loads((DESIGNS / "feather_A.performance.json").read_text())["span"]
+    fig, ax = plt.subplots(figsize=(8, 4.2))
+    ax.axvline(chosen, color=GRAY, linewidth=1, linestyle=":")
+    ax.text(chosen, 0.279, f" final design: {chosen:.2f} m", color="#4a515c", va="top")
+    for y, color, text in ((turn, ORANGE, "in a 25° turn"), ((straight + turn) / 2, INK, "the two,\nhalf and half"), (straight, BLUE, "in straight glides\n(mean over speed)")):
+        ax.plot(span, y, "o-", color=color, linewidth=2)
+        ax.annotate(text, (span[-1], y[-1]), (9, 0), textcoords="offset points", color=color, va="center")
+    ax.set_xticks([1.35, 1.4, 1.45, 1.5, 1.55])
+    ax.set(xlim=(1.33, 1.65), ylim=(0.19, 0.28), xlabel="Span along the wing [m], each design optimized for it", ylabel="Sink rate [m/s]",
+           title="A longer span gains straight ahead what it loses in the turn")
+    fig.savefig(path)
+    plt.close(fig)
 
 
-def main():
+def plot_airplane(package: Path, path: Path) -> None:
+    """The airplane, from its package's 3D view (make_renders.py), cropped to it and the near part of its shadow."""
+    import io
+
+    from PIL import Image, ImageChops
+
+    import make_renders
+
+    page = json.loads((package / "analysis" / "page.json").read_text())
+    mesh = page["designs"][page["order"][0]]["mesh"]
+    picture = Image.open(io.BytesIO(make_renders.render(mesh, dict(hero=dict(make_renders.VIEWS["hero"], background=make_renders.LIGHT)))["hero"])).convert("RGB")
+    box = ImageChops.difference(picture, Image.new("RGB", picture.size, "white")).point(lambda v: 255 * (v > 50)).getbbox()
+    picture = picture.crop((max(box[0] - 30, 0), max(box[1] - 30, 0), min(box[2] + 30, picture.width), min(box[3] + 10, picture.height)))
+    picture.resize((1600, round(1600 * picture.height / picture.width)), Image.LANCZOS).save(path, quality=88)
+
+
+def main(package: Path | None = None) -> None:
     FIGURES.mkdir(exist_ok=True)
-    designs = {year: d.load_params(DESIGNS / f"design_{year}.json") for year in ("2023", "2026")}
-    performances = {year: load_performance(f"design_{year}") for year in ("2023", "2026")}
-
-    drawing.make_drawing(
-        designs["2026"],
-        FIGURES / "drawing.png",
-        title="Feather Motor-Glider",
-        perf=performances["2026"],
-    )
-    mass_budget(designs["2026"], FIGURES / "mass_budget.png")
-    performance.plot_speed_polar(designs, FIGURES / "speed_polar.png")
-    performance.plot_circling(designs, FIGURES / "circling.png")
-    airfoils(designs, performances, FIGURES / "airfoils.png")
-    mission.plot_mission(mission.analyze_mission(designs["2026"]), FIGURES / "mission.png")
-    if (DESIGNS / "trades.json").exists():
-        trades(FIGURES / "trades.png")
-    sys.argv = ["regression.py", str(DESIGNS / "design_2023.json"), str(DESIGNS / "design_2026.json")]
-    runpy.run_path(str(ROOT / "historical_weights" / "regression.py"), run_name="__main__")
+    with plt.rc_context(STYLE):
+        plot_mass(d.make_design(d.load_params(DESIGNS / "feather_A.json")), FIGURES / "mass.png")
+        plot_span(FIGURES / "span.png")
+        plot_glides(glides(), FIGURES / "glide.png")
+    if package:
+        plot_airplane(package, FIGURES / "feather.jpg")
 
 
 if __name__ == "__main__":
-    main()
+    main(*map(Path, sys.argv[1:2]))

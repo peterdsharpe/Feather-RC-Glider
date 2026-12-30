@@ -422,7 +422,7 @@ class Settings:
     span: float = 1.0
     span_bounds: tuple = (0.4, 4.0)
     # The V-tail's aspect ratio (`geometry.vtail_aspect_ratio`), over the 2023 tail's: a judgment, since the flutter
-    # of its panels on their tape hinges, which bounds it, is not modeled (optimize.py's trades show what it costs)
+    # of its panels on their tape hinges, which bounds it, is not modeled
     vtail_aspect_ratio_bounds: tuple = (0.5, 2.0)
     vtail_dihedral_bounds: tuple = (15.0, 60.0)  # [deg]
     foam_density: float = hw.foam_density
@@ -1583,19 +1583,20 @@ def analyze(
     settings: Settings = Settings(),
     verbose: bool = False,
     init_speeds: tuple = (2.5, 3.0, 3.5, 4.0),
+    guess: dict | None = None,
 ):
     """
     Returns the design and its performance, as `optimize` does, without changing the design.
 
     Solves from each of `init_speeds` [m/s] and keeps the lowest minimum sink rate, since the sink rate
-    can have more than one minimum over speed.
+    can have more than one minimum over speed. With a `guess` (`_problem`'s) that has a speed, all start there.
     """
     settings = copy.copy(settings)
     settings.span = params["span"]
     settings.foam_density = params["foam_density"]
     best = None
     for init_speed in init_speeds:
-        opti, design, outputs = _problem(settings, params, free=False, init_speed=init_speed)
+        opti, design, outputs = _problem(settings, params, free=False, init_speed=init_speed, guess=guess)
         try:
             result = _solve(opti, design, outputs, verbose, raise_on_failure=True)
         except RuntimeError:

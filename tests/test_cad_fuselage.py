@@ -12,7 +12,7 @@ from feather import geometry as geo
 from feather import hardware as hw
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = ("A_current", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one
+FINAL = ("feather_A", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one
 
 
 def load(name):
@@ -26,7 +26,7 @@ DESIGN_2026 = load("design_2026")
 CHANGED = {
     "big": {**DESIGN_2026, "battery_capacity": 1100e-3 * 3600, "boom_scale": 1.6},
     "small": {**DESIGN_2026, "battery_capacity": 100e-3 * 3600, "boom_scale": 0.7},
-    "swept": {**load("A_current"), "wing_sweep": 20.0},
+    "swept": {**load("feather_A"), "wing_sweep": 20.0},
 }
 
 
@@ -253,14 +253,14 @@ def test_the_mount_slides_with_the_linkage_in(name):
     params = load(name)
     shapes = {n: s for p in assembly.fuselage_parts(params) if p.name.startswith(("pushrod", "wing_mount", "pod_", "vtail_mount", "vtail_strap", "vtail_horn")) for n, s in assembly.placed(params, p)}
     mount, (fore, aft) = shapes.pop("wing_mount"), wing_mount.slide_range(params)
-    assert aft == wing_mount.pylon_slide and (name != "A_current" or fore == aft == 10.0)
+    assert aft == wing_mount.pylon_slide and (name != "feather_A" or fore == aft == 10.0)
     loose = [f"pushrod_guide_{k}" for k in tail.loose_guides(params, sequence.GLUE_ROOM)]
     for d_ in (-fore, -fore / 2, 0.0, aft / 2, aft, aft + sequence.GLUE_ROOM):
         moved = mount.translate(cq.Vector(d_, 0, 0))
         for n, s in shapes.items():
             if n not in loose and _near(moved, s):
                 assert shared(moved, s) < 0.01, (n, d_)  # mm^3
-    if name == "A_current":
+    if name == "feather_A":
         assert loose == []
     # A guide in the way would be named
     x0, _, x1 = tail.rod_passage(params)[0]

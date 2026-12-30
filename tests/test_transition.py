@@ -14,7 +14,7 @@ from feather import geometry as geo
 from feather import handling
 from feather import transition
 
-DESIGN = Path(__file__).parent.parent / "designs" / "design_2026.json"
+DESIGN = Path(__file__).parent / "data" / "design_2026.json"
 OP = asb.OperatingPoint(velocity=3.3, alpha_deg=4.0)
 
 

@@ -38,7 +38,7 @@ def close_figures():
 
 
 def load(name, **changes):
-    src = DATA / f"{'A_current' if name == 'A' else name}.json"  # Wing A as last solved (2026-12-30), or the one before
+    src = ROOT / "designs/feather_A.json" if name == "A" else DATA / f"{name}.json"
     params = d.load_params(src)
     params.update(changes)
     return params, json.loads(src.with_suffix(".performance.json").read_text()), src

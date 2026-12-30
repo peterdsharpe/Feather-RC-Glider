@@ -3,6 +3,7 @@
 import copy
 import csv
 import re
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -12,11 +13,11 @@ from feather import geometry as geo
 from feather.cad import cores, hotwire
 from feather.cad import wing as wing_cad
 
-STANDINS = "/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins/"
+STANDINS = Path(__file__).parent / "data/standins"
 
 
 def _load(name):
-    return d.load_params(f"{STANDINS}{name}_standin.json")
+    return d.load_params(STANDINS / f"{name}.json")
 
 
 def _changed():

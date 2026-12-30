@@ -2,144 +2,133 @@
 
 by Peter Sharpe
 
-Feather is a small electric motor-glider, designed for the lowest sink rate it can reach in still air. It
-climbs on a tiny motor, then glides with the motor off, to stay up long on calm mornings and to work weak,
-low thermals.
+Feather is a small electric RC glider, designed to sink as slowly as possible in still air. It climbs on a tiny
+motor, then glides with the propeller folded, on calm mornings and in weak thermals close to the ground.
 
-The 2023 design had a 1 m span and an estimated 60 g ([history](#history-the-2023-design)). In 2026 the
-design is redone from a clean sheet by numerical optimization, with everything free that can lower the sink
-rate: span, planform, airfoil, tail, structure, how the wing is built, and the propeller. Nothing of the
-2026 design is built yet.
+![Feather, drawn from its CAD: a V-tailed glider with a balsa and film wing](figures/feather.jpg)
 
-## Why a motor-glider this small
+**Nothing of this design has been built or flown yet.** Every number below is computed.
 
-Small RC gliders are usually thrown, javelin-style (hand-launch gliders), or spun by a wing tip
-(discus-launch gliders). A discus launch goes far higher, to about 70 m for the best pilots, but it loads
-the airframe to about 30 g, which makes the wing and boom heavier and rules out light tails such as a
-V-tail. Feather gets its height from a motor instead. Nothing has to survive a launch, so the airframe can
-be as light as gliding allows.
+| | |
+|---|---|
+| Span | 1.49 m along the wing, 1.46 m from tip to tip |
+| Wing | 0.245 m², aspect ratio 9.1, 195 mm of chord at the root and 93 mm at the tip, 3.8% to 2.7% thick |
+| All-up mass | 67 g |
+| Least sink, straight | about 0.18 m/s, at 2.3 m/s |
+| Least sink in a 25° turn | about 0.26 m/s, with a radius of 2.0 m |
+| Best glide | 14 : 1, at 2.8 m/s |
+| Climb | 1.7 m/s at full throttle; about 450 m in all from one charge at 60% throttle |
+| Power | EX1103 6000 kV motor, folding 5.5 × 3.3 in propeller, one 300 mAh LiPo cell |
+| Control | The motor, and two ruddervators on the V-tail; nothing moves on the wing |
+| Work | About 15 hands-on hours for the wing; the tail and the pod are not estimated |
 
-It is built around Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick)
-combo: one board with a receiver, a 5 A ESC and two linear servos, an EX1103 6000 kV motor, and a 1S
-150 mAh battery.
+The wing is built up: Cricut-cut balsa ribs and a closed nose of thin balsa sheet (the D-box) on a spar of
+carbon strips, with film on the top only. Behind the spar, the bottom is open. That saves a second film and the
+work of putting it on. The V-tail is a foam sandwich under glass, on a tapered carbon boom, and the pod is
+printed.
+
+![Mass by part: the wing 16.1 g, the V-tail 9.9 g, the motor and propeller 9.5 g, and so on](figures/mass.png)
+
+## Why a motor
+
+Small RC gliders are usually thrown, or spun by a wing tip and released. Such a discus launch goes high, but it
+loads the airframe to about 30 g, and that costs weight. With a motor, no part has to survive a launch. The
+motor comes with Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick): one board
+with a receiver, a speed controller, and two servos.
 
 ## What it is optimized for
 
-The objective is the minimum still-air sink rate, of an airplane that still flies well. The requirements
-(`Settings` in [feather/design.py](feather/design.py)) are:
+A numerical optimizer sizes the whole airplane at once: planform, airfoils, twist, tail, structure, and balance.
+It makes one number as small as it can. Apart from small terms that keep the wing's outline and twist smooth, that is
+the sum of:
 
-- **Glide:** L/D of at least 6 at 0.9, 1.4 and 2 times the minimum-sink speed and in a 25° thermalling turn.
-  The glide is trimmed by the ruddervators alone (Feather has no ailerons), within 10° of their throw
-  (15° in the turn), and the trim moves the same way as the speed.
-- **Stability:** static margin at least 8%, and at least 0 at the dive speed; spiral time to double at
-  least 20 s; Dutch-roll damping ratio at least 0.1; roll control (Vv·B) at least 0.15; sideslip in the
-  turn within 10°.
-- **Climb:** at least 1.5 m/s on the motor (as CS-22 asks of powered sailplanes), within the ESC's current;
-  and at least 200 m of climb per charge in still air.
-- **Structure:** strength at the load factor 5.3 with a factor of safety of 1.5 (CS-22, Utility); the
-  ruddervators free of control reversal, and the boom free of the tail rolling it over, up to 1.2 times the
-  dive speed. Wing flutter and divergence are checked afterwards.
-- **Buildable airfoils and confidence:** limits on thickness, trailing-edge thickness and leading-edge
-  radius; NeuralFoil's confidence at least 0.9 at the design point and 0.8 elsewhere.
+- half the sink rate in straight glides, averaged from 0.9 to 1.4 times the speed of least sink, in ordinary and
+  in very smooth air. An airfoil tuned to a single point would be good only there.
+- half the sink rate in a 25° turn, since thermals are circled in.
+- 1 mm/s for each hands-on hour that the wing takes to build.
+- 0.7 mm/s for each 10 cm of span, because a shorter wing is easier to carry and store.
 
-At a Reynolds number of about 30,000, an airfoil optimized at one point tends to a cusped polar, good at that
-point only (Drela, "Pros and Cons of Airfoil Optimization", 1998). So the objective can instead be the mean
-sink rate over a band of speeds around the design speed (`Settings.objective_speed_ratios`).
+The last two are preferences. They are weights and not limits, so each has a price, and the best design moves when
+the physics models improve. The figure shows why the span needs so little weight: a longer wing sinks slower
+straight ahead and faster in the turn, and the mean of the two hardly changes above 1.4 m. (Its designs are from the
+round before the last corrections of mass and drag.)
 
-## How the design is computed
+![Sink rate against span: falling in straight glides, rising in the turn, flat in the mean](figures/span.png)
 
-- **Aerodynamics:** AeroSandbox 4.5.0's AeroBuildup, with NeuralFoil ("medium") for the airfoils, on the
-  wing as it deforms in flight: bent by its load and twisted by its pitching moment, by strip theory, with
-  the twist an unknown of the optimization.
-- **Structure** ([feather/structure.py](feather/structure.py)): each member as big as its governing
-  requirement demands, and no smaller than the thinnest stock sold. A stepped carbon spar is sized by the
-  ultimate load, sharing it with the wing's own structure (foam, or a balsa D-tube). The boom is sized by
-  stiffness, and the V-tail's sheet by control reversal.
-- **Mass** ([feather/mass.py](feather/mass.py)): each part, from the measured masses of the parts on hand
-  and sourced material data ([feather/hardware.py](feather/hardware.py)), plus the growth to expect for
-  glue, joints and small parts.
-- **Propulsion** ([feather/propulsion.py](feather/propulsion.py)): the battery, ESC and motor, with
-  propeller data from the UIUC Propeller Data Site.
-- **Solver:** IPOPT through CasADi (AeroSandbox's `Opti`), first with a limited-memory Hessian, then
-  polished with the exact one. Optima differ by start by a percent or two, so each candidate is the best of
-  several starts.
+Limits are kept for what makes it fly, hold together, and be buildable (`Settings` in
+[feather/design.py](feather/design.py)):
 
-The ways to build the wing (`hardware.WING_CONSTRUCTIONS`):
+- **Glide:** a glide ratio of at least 6 from 0.9 to 2 times the speed of least sink, and in the turn.
+- **Stability and control:** a static margin of at least 8% at each speed checked, enough roll from the tail alone, and
+  a stall that starts inboard in straight flight.
+- **Climb:** at least 1.5 m/s, and 300 m from one charge at full throttle.
+- **Strength:** 5.3 g with a factor of safety of 1.5, and no divergence below 1.2 times the dive speed (10.2 m/s).
+- **Stock that is sold:** sheets, strips, the boom, and the cell come in the sizes that shops have.
 
-| Construction | What it is |
-|---|---|
-| `built_up` | Balsa ribs every 2 in on the carbon spar, a balsa D-tube nose, Polyspan covering |
-| `foam_core` | EPS foam (16 kg/m³) cut with a hot wire, under tissue in water-based polyurethane, with a balsa trailing edge |
-| `xps_core` | The same in Foamular 150 XPS (23 kg/m³), the foam a CNC hot-wire cutter is usually set up for |
-| `cast_foam` | Polyurethane pour foam (43 kg/m³), cast around the spar in 3D-printed molds (the 2023 plan) |
+## How it is computed
 
-Each is optimized with the rigid GWS 5×3 in propeller and with a folding one (HyperFlight's 5.5×3.3 in
-blades in a 25.5 mm spinner). The V-tail is flat sheet: balsa, or a sandwich of a balsa or Rohacell core
-under glass or carbon skins.
+- **Aerodynamics:** [AeroSandbox](https://github.com/peterdsharpe/AeroSandbox) 5.0 (not released yet), with NeuralFoil
+  for the airfoils, on the wing as it bends and twists in flight. The flow under the wing is taken as turbulent behind
+  the spar, where the bottom opens.
+- **Structure:** each spar cap, web, rib, and strip against its own ways to fail, along the span
+  ([feather/constructions.py](feather/constructions.py)).
+- **Mass:** weighed parts where they are on hand, else geometry times density, and an allowance of 3.4 g for glue, joints,
+  and small parts. Data and sources are in [feather/hardware.py](feather/hardware.py).
+- **Propulsion:** a motor and battery model, with UIUC's measurements of similar propellers, 9 in across.
 
-## Status
+## How sure it is
 
-The candidates are being re-optimized with corrected masses (December 2026): a folding propeller as it can
-be bought, measured coverings, and the expected growth for glue and joints. A folding propeller is chosen.
-The construction of the wing is still open between the built-up wing and a hot-wire foam core. The
-comparison will be here, and in the [design explorer](#the-design-explorer).
+![Sink rate against speed: the final design with its uncertainty, in ordinary and very smooth air, and the 2023 design](figures/glide.png)
+
+| What | Why it is uncertain | What to do first |
+|---|---|---|
+| Airfoil drag | The wing flies at a Reynolds number of about 27,000, where NeuralFoil's error is not known. With 20% more drag, the least sink is 0.20 m/s | Time glides in calm air |
+| Servos | Their force is not published. Each must push 60 g over 6.6 mm; that is 1.5 times the computed load | Hang the weight on them before building anything |
+| Root joint | The strengths of its carbon plate and glue are estimates | Load a trial joint until it breaks |
+| Wing twist in a dive | It diverges at 12.3 m/s, just above the 12.2 m/s asked. Balsa 25% softer lowers that to 10.4 m/s | Measure the finished D-box in twist |
+| Pitch stability | The static margin was held at the speeds checked. Near 2.6 m/s, between two of them, it falls to about 4%. At 2.8 to 2.9 m/s the nose can drift off its trim, by the model at most 0.5° | Correct early, with small inputs |
+| Weight | 5 g more costs 4 mm/s. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 11 mm/s | Weigh every part |
+| Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
+
+The open bottom's drag is an estimate too, but over its likely range the least sink changes by about 5 mm/s. The
+design package (below) has the full list, with the flying limits and the build in steps.
 
 ## Using the code
 
-The code is Python 3.13 with [uv](https://docs.astral.sh/uv/):
+The code is Python, run with [uv](https://docs.astral.sh/uv/):
 
 ```bash
-uv sync                                    # AeroSandbox and the rest
-uv sync --extra cad --extra explorer --group dev   # with CadQuery, plotly and pytest
+uv sync --extra cad --extra explorer --group dev   # CadQuery for the CAD, plotly for the page, pytest
 ```
 
 | Command | What it does |
 |---|---|
-| `uv run python optimize.py --workers 7` | Optimizes every construction with each propeller, from [designs/start.json](designs/start.json), and saves the best as [designs/design_2026.json](designs/design_2026.json). Add `--trades` for what the requirements cost. |
-| `uv run --extra explorer python make_explorer.py analyze` | Runs every analysis that the design explorer shows, for each design in [designs/](designs). |
-| `uv run --extra explorer python make_explorer.py build` | Writes the design explorer, `build/explorer/feather-explorer.html`. |
-| `uv run --extra cad python make_cad.py designs/design_2026.json` | Makes the CAD in `build/cad/`: the wing, molds or templates, printed parts, the tail's cutting template, and AVL and XFLR5 files. |
-| `uv run --extra cad --extra explorer python make_package.py designs/<name>.json <folder>` | Makes the whole design package of a wing of the December 2026 constructions: a page that explains the design (`index.html`), the drawings, the CAD, the cut and print files, the jig and the numbers. Takes about 15 minutes. |
-| `uv run python make_renders.py <package> <folder>` | Draws pictures of a package's 3D view, without a window: the whole airplane, top, front, side, pod, wing root, tail and exploded, on white and transparent. Needs a Chromium. |
-| `uv run python make_figures.py` | Makes the figures in [figures/](figures). |
-| `uv run python -m feather.analysis.structures designs/design_2026.json` | Prints the loads, stresses and aeroelastic margins of a design. |
-| `uv run pytest` | Runs the tests. |
-
-Each optimization holds about 8–12 GB and runs for minutes to an hour, so run `optimize.py` and
-`make_explorer.py analyze` on a machine with many cores, not on a shared one.
-
-### The design explorer
-
-One HTML page, opened offline, to view and compare the designs: the drawing sheet, the mass breakdown, the
-speed and circling polars, stability and control, the climb on the motor, the structure, a 3D view with an
-exploded view, and the trades.
+| `uv run python make_package.py designs/feather_A.json build/feather-A` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 40 minutes |
+| `uv run python optimize.py` | Optimizes the design again from the saved one, and prints how the two compare. About 35 minutes, on a machine with memory to spare |
+| `uv run python make_figures.py build/feather-A` | Makes this page's figures. The picture of the airplane needs a Chromium |
+| `uv run pytest tests/test_designs.py` | Runs one file of tests. All of them together take hours |
 
 ## Repository layout
 
 | Path | What it holds |
 |---|---|
-| [feather/](feather) | The design: geometry, hardware data with its sources, mass, structure, propulsion, and the optimization problem ([design.py](feather/design.py)) |
-| [feather/analysis/](feather/analysis) | Analyses of a design: performance, stability, the climb and mission, structures, and checks against XFoil and other methods |
-| [feather/cad/](feather/cad) | CadQuery models: the wing, its molds, the pod, the tail, the assembly |
-| [designs/](designs) | Each design's parameters, `<name>.json`, and what the model computes for it, `<name>.performance.json` |
-| [explorer/](explorer) | The design explorer's page and script, and the design package's (`package.html`, `package.js`), which builds on them; the 3D view of both (`viewer.js`), on three.js (`vendor/`, bundled: `three-entry.js` says how) |
-| [historical_weights/](historical_weights) | Wing mass against span of 28 RC gliders, and a power-law fit |
-| [docs/history/](docs/history) | The 2023 design |
-| [tests/](tests) | The tests |
+| [designs/](designs) | The final design, `feather_A.json`, with what the model computes for it (`.performance.json`) and the settings it was optimized with (`.settings.json`); and the 2023 design |
+| [feather/](feather) | The model: geometry, hardware, mass, structure, propulsion, and the optimization problem ([design.py](feather/design.py)) |
+| [feather/analysis/](feather/analysis) | Analyses of a finished design: glides, stability, climb, structure, and checks against other methods |
+| [feather/cad/](feather/cad), [feather/drawings/](feather/drawings) | The CAD, in CadQuery, and the drawings |
+| [make_explorer.py](make_explorer.py), [explorer/](explorer) | The package's page: the analyses behind it, and its HTML, charts, and 3D view |
+| [historical_weights/](historical_weights) | Wing mass against span of 28 RC gliders |
+| [tests/](tests) | The tests; `tests/data/` has older designs that they use |
 
-## History: the 2023 design
+The code can also model other ways to build the wing (covered on both sides, with a foam nose, or molded), which were
+compared before this one was chosen.
 
-The 2023 design had a 1 m span, a cast-foam wing and a printed V-tail, and was estimated at 60 g.
+## The 2023 design
+
+The first Feather had a span of 1 m, a wing of cast foam, and a printed V-tail. Two wings were cast in 3D-printed molds:
+one would not release cleanly, and the other got too much foam, which forced the mold open and made it heavy. By
+today's model, that design would weigh 73 g and sink at 0.34 m/s, more than the drawing's own estimates.
 
 ![The 2023 design](docs/history/feather-2023.png)
 
-([PDF](docs/history/feather-2023.pdf))
-
-Its wing was to be cast in polyurethane foam in 3D-printed PETG molds, sanded to 1000 grit and waxed. The
-first casting under-expanded: light and rigid, with a promising surface, but hard to release. The second
-used PVA release over the wax, which worked, but too much foam forced the mold halves apart against about
-40 lb of weights, so the shape was wrong and the wing heavy, about 35 g. A third casting was to split the
-difference in foam and clamp the mold shut. Re-analyzed in 2026 with the current model, the 2023 design
-sinks at about 0.34 m/s.
-
-![The first casting](docs/history/2023-expanding-foam-attempt.jpg)
+([One-page PDF](docs/history/feather-2023.pdf), and a [photo of the first casting](docs/history/2023-expanding-foam-attempt.jpg).)

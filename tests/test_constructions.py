@@ -18,8 +18,8 @@ from feather import structure as st
 from feather.analysis import structures
 
 ROOT = Path(__file__).parent.parent
-P = d.load_params(ROOT / "designs/design_2026.json")
-PERF = json.loads((ROOT / "designs/design_2026.performance.json").read_text())
+P = d.load_params(ROOT / "tests/data/design_2026.json")
+PERF = json.loads((ROOT / "tests/data/design_2026.performance.json").read_text())
 ETA = onp.asarray(geo.wing_stations(P), dtype=float)
 HALF = P["span"] / 2
 CHORD = onp.asarray(geo.wing_chords(P, ETA), dtype=float)

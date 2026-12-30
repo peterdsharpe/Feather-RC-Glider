@@ -1,4 +1,4 @@
-// The page of one design's package (make_package.py): its own tabs, on the design explorer's charts (explorer/app.js).
+// The page of one design's package (make_package.py): its tabs, on the charts and tabs of explorer/app.js.
 // Every number comes from the design's data; what is written here holds for any design of its construction.
 'use strict';
 (function () {
