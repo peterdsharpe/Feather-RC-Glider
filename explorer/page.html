@@ -96,6 +96,24 @@ figcaption { max-width: 80ch; margin-top: 8px; }
 .controls label { white-space: nowrap; }
 .controls input[type=checkbox] { accent-color: var(--a); }
 
+/* The 3D view (explorer/viewer.js) */
+.viewer .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 10px 0; font-size: 15px; }
+.viewer button, .viewer select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 11px; cursor: pointer; }
+.viewer button:hover { border-color: var(--context); }
+.viewer .seg { display: inline-flex; flex-wrap: wrap; } .viewer .seg button { border-radius: 0; margin-left: -1px; } .viewer .seg button:first-child { border-radius: 6px 0 0 6px; } .viewer .seg button:last-child { border-radius: 0 6px 6px 0; }
+.viewer button[aria-pressed=true] { background: color-mix(in srgb, var(--a) 16%, var(--panel)); font-weight: 600; }
+.viewer label { white-space: nowrap; } .viewer input { accent-color: var(--a); vertical-align: middle; } .viewer input[type=range] { width: 170px; } .viewer [data-section] input { width: 280px; max-width: 100%; }
+.viewer output { display: inline-block; min-width: 7.5em; font-variant-numeric: tabular-nums; }
+.viewer .stage { position: relative; height: min(74vh, 760px); min-height: 440px; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; background: radial-gradient(ellipse at 50% 38%, #fff 0%, #f3f5f7 55%, #dfe4e9 100%); }
+.viewer .stage:active { cursor: grabbing; }
+.viewer canvas { display: block; width: 100%; height: 100%; }
+.viewer .about { position: absolute; left: 12px; top: 12px; max-width: min(340px, calc(100% - 24px)); padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--rule); font-size: 14px; line-height: 1.45; pointer-events: none; }
+.viewer .about span { color: var(--ink2); }
+.viewer .triad { position: absolute; left: 8px; bottom: 8px; width: 84px; height: 84px; pointer-events: none; } .viewer .triad text { font: 600 13px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.viewer .scale { position: absolute; right: 16px; bottom: 14px; height: 8px; border: 2px solid var(--ink2); border-top: 0; pointer-events: none; } .viewer .scale span { position: absolute; right: 0; bottom: 8px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
+@media screen and (prefers-color-scheme: dark) { .viewer .stage { background: radial-gradient(ellipse at 50% 38%, #3a4049 0%, #2a2e35 55%, #1c1f24 100%); } }
+@media (max-width: 600px) { .viewer .stage { height: 62vh; min-height: 380px; } .viewer .bar { gap: 8px 12px; font-size: 14px; } .viewer button { padding: 5px 9px; } }
+
 /* The drawing sheet, enlarged */
 .lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); z-index: 10; overflow: auto; cursor: zoom-out; display: flex; align-items: flex-start; justify-content: center; }
 .lightbox img { width: auto; max-width: none; min-width: 100%; background: #fff; }
@@ -146,7 +164,9 @@ footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px;
 <footer>Made by <code>make_explorer.py</code>: <code>analyze</code> runs the analyses of <code>feather/analysis</code> on each <code>designs/*.json</code>, and <code>build</code> writes this page from their results. The 3D view, the three-view and the drawing sheet come from the same parameters as the optimizer's model.</footer>
 </main>
 <script>/*PLOTLY*/</script>
+<script>/*THREE*/</script>
 <script>/*DATA*/</script>
+<script>/*VIEWER*/</script>
 <script>/*APP*/</script>
 <script>/*PACKAGE*/</script>
 <script>

@@ -13,8 +13,9 @@ build/explorer/data/<name>.json. It takes a few minutes a design, one process ea
 box (`--workers` at a time), not on a shared workstation. A design in a directory named stand-ins is
 labeled a stand-in.
 
-`build` writes build/explorer/feather-explorer.html: explorer/page.html with explorer/app.js, the data of
-every design analyzed, and plotly.js (from the `plotly` package of the `explorer` extra) inlined.
+`build` writes build/explorer/feather-explorer.html: explorer/page.html with explorer/app.js, the 3D view
+(explorer/viewer.js, on three.js from explorer/vendor/), the data of every design analyzed, and plotly.js (from
+the `plotly` package of the `explorer` extra) inlined.
 """
 
 import argparse
@@ -175,23 +176,43 @@ def _cap_layers(params) -> dict:
     return out
 
 
-def _mesh(dsn, params) -> list:
-    """Triangle meshes of the parts, for the 3D view, each with the direction it moves in the exploded view."""
+def pack_mesh(parts: list) -> dict:
+    """
+    The 3D view's data (explorer/viewer.js): 'parts', and 'bytes', in base64. Each of `parts` is a dict of its `points` [m] and
+    `faces` (triangles), `name`, `group`, `look` (of viewer.js's LOOKS), `explode` [m], and what else the page says of it. Its points
+    are welded, and kept as 16-bit steps of `step` from `low` [m]; `at` and `n` say where its points and corners start in the bytes
+    and how many there are, the corners 16 or 32 bits each.
+    """
+    out, chunks, size = [], [], 0
+    for part in parts:
+        points, faces = onp.asarray(part["points"], dtype=float), onp.asarray(part["faces"], dtype=int)
+        low = points.min(axis=0)
+        step = max(float((points.max(axis=0) - low).max()) / 65535, 1e-9)
+        points, index = onp.unique(((points - low) / step).round().astype("<u2"), axis=0, return_inverse=True)
+        faces = index.reshape(-1)[faces]
+        faces = faces[(faces[:, 0] != faces[:, 1]) & (faces[:, 1] != faces[:, 2]) & (faces[:, 2] != faces[:, 0])]
+        at = []
+        for a in (points, faces.astype("<u2" if len(points) < 65536 else "<u4")):
+            at.append(size)
+            chunks.append(a.tobytes() + bytes(-a.nbytes % 4))
+            size += len(chunks[-1])
+        rest = {k: v for k, v in part.items() if k not in ("points", "faces") and v is not None}
+        out.append(jsonable(dict(rest, explode=onp.round(rest["explode"], 5), low=low.round(7), step=float(f"{step:.7g}"))) | dict(at=at, n=[len(points), faces.size]))
+    return dict(parts=out, bytes=base64.b64encode(b"".join(chunks)).decode())
+
+
+def _mesh(dsn, params) -> dict:
+    """The meshes of the parts, for the 3D view (`pack_mesh`), each with the direction it moves in the exploded view."""
     from feather import geometry as geo
     from feather import hardware as hw
 
     parts = []
 
-    def add(name, group, points, faces, explode, color):
-        points = onp.asarray(points, dtype=float).round(5)
+    def add(name, group, points, faces, explode, look):
         faces = onp.asarray(faces, dtype=int)
         if faces.shape[1] == 4:  # Quads to triangles
             faces = onp.concatenate([faces[:, [0, 1, 2]], faces[:, [0, 2, 3]]])
-        parts.append(dict(
-            name=name, group=group, color=color, explode=list(map(float, explode)),
-            x=points[:, 0].tolist(), y=points[:, 1].tolist(), z=points[:, 2].tolist(),
-            i=faces[:, 0].tolist(), j=faces[:, 1].tolist(), k=faces[:, 2].tolist(),
-        ))
+        parts.append(dict(name=name, group=group, look=look, points=points, faces=faces, explode=explode))
 
     def box(center, size):
         cx, cy, cz = center
@@ -214,34 +235,34 @@ def _mesh(dsn, params) -> list:
         faces = [[k, (k + 1) % n, n + (k + 1) % n, n + k] for k in range(n)]
         return points, faces
 
-    add("Wing", "wing", *dsn.wing.mesh_body(method="quad", chordwise_resolution=24), (0, 0, 0.12), "#cfd8e3")
-    add("V-tail", "tail", *dsn.vtail.mesh_body(method="quad", chordwise_resolution=8), (0.18, 0, 0.08), "#e3d3c3")
+    add("Wing", "wing", *dsn.wing.mesh_body(method="quad", chordwise_resolution=24), (0, 0, 0.12), "glass")
+    add("V-tail", "tail", *dsn.vtail.mesh_body(method="quad", chordwise_resolution=8), (0.18, 0, 0.08), "foam")
     for fuselage in dsn.airplane.fuselages:
-        add("Pod and boom", "fuselage", *fuselage.mesh_body(method="quad", tangential_resolution=16), (0, 0, -0.10), "#9aa3ad")
+        add("Pod and boom", "fuselage", *fuselage.mesh_body(method="quad", tangential_resolution=16), (0, 0, -0.10), "foamed print")
     x_nose = params["x_nose"]
     boom_top = geo.boom_z + geo.boom_diameters(params, 0.0)[0] / 2
     boom_bottom = geo.boom_z - geo.boom_diameters(params, 0.0)[0] / 2
     add("Brick (receiver, ESC, servos)", "avionics",
-        *box([x_nose + geo.brick_x, 0, boom_top + 1e-3 + hw.brick_size[2] / 2], hw.brick_size), (0, 0, 0.12), "#4c78a8")
+        *box([x_nose + geo.brick_x, 0, boom_top + 1e-3 + hw.brick_size[2] / 2], hw.brick_size), (0, 0, 0.12), "board")
     battery = hw.battery(params)  # Placed as feather.mass places it
     add("Battery", "avionics",
         *box([x_nose + geo.battery_x(params), 0, boom_bottom - geo.pod_tray - geo.pod_fit_clearance - battery["size"][2] / 2],
-             battery["size"]), (0, 0, -0.16), "#e45756")
+             battery["size"]), (0, 0, -0.16), "cell")
     x_motor = x_nose + geo.motor_x
     add("Motor", "propulsion",
         *cylinder([x_motor - hw.motor_length / 2, 0, geo.motor_z], [x_motor + hw.motor_length / 2, 0, geo.motor_z], hw.motor_diameter / 2),
-        (-0.10, 0, 0), "#54a24b")
+        (-0.10, 0, 0), "aluminium")
     from feather import propulsion
 
     r_prop = propulsion.propellers[bool(params["folding_propeller"])][0] / 2
     x_prop = x_motor - hw.motor_length / 2 - 3e-3
     add("Propeller (disk)", "propulsion",
-        *cylinder([x_prop - 0.5e-3, 0, geo.motor_z], [x_prop + 0.5e-3, 0, geo.motor_z], r_prop, n=32), (-0.18, 0, 0), "#b8c4a0")
+        *cylinder([x_prop - 0.5e-3, 0, geo.motor_z], [x_prop + 0.5e-3, 0, geo.motor_z], r_prop, n=32), (-0.18, 0, 0), "film")
     # The spar: a tube from each station to the next, of the inner station's diameter, on both halves, along
     # the spar's straight line (spar_x_over_c of every chord). The constructions of 2026-12-27 have caps and a web
     # inside the wing's skin instead, which the wing's mesh hides.
     if params["wing_construction"] in CONSTRUCTIONS_2026:
-        return parts
+        return pack_mesh(parts)
     stations = onp.asarray(geo.wing_stations(params), dtype=float)
     diameters = onp.asarray(params["spar_diameters"], dtype=float)
 
@@ -254,8 +275,8 @@ def _mesh(dsn, params) -> list:
                 p0, p1 = on_spar(stations[k]), on_spar(stations[k + 1])
                 p0[1], p1[1] = side * p0[1], side * p1[1]
                 add(f"Spar, {'right' if side > 0 else 'left'}, segment {k + 1}", "spar",
-                    *cylinder(p0, p1, diameters[k] / 2, n=10), (0, 0, 0.12), "#222222")
-    return parts
+                    *cylinder(p0, p1, diameters[k] / 2, n=10), (0, 0, 0.12), "carbon")
+    return pack_mesh(parts)
 
 
 def _mass(dsn) -> dict:
@@ -563,6 +584,8 @@ def build() -> Path:
     blob = json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/")
     html = (
         page.replace("/*PLOTLY*/", plotly_js)
+        .replace("/*THREE*/", (SOURCE / "vendor" / "three.min.js").read_text())
+        .replace("/*VIEWER*/", (SOURCE / "viewer.js").read_text())
         .replace("/*DATA*/", f"window.FEATHER = {blob};")
         .replace("/*APP*/", app)
         .replace("/*PACKAGE*/", "")  # Only a design's package has a script of its own (make_package.py)

@@ -242,7 +242,7 @@
   TABS.shape = el => {
     TABS.view3d(el, d);
     $('h2', el).textContent = 'The CAD’s parts, assembled';
-    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, thinned for this view. The exact shapes: ${link('cad/assembly.step')} and ${link('cad/parts/', 'cad/parts/')}. Untick the film and the D-box to see the frame. The small tabs under the ribs stand in the jig and are cut off later.</p>`);
+    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, as fine triangles. The exact shapes: ${link('cad/assembly.step')} and ${link('cad/parts/', 'cad/parts/')}. Untick the film and the D-box to see the frame, or cut the airplane open with a section. The ribs are shown as they fly, without the small tabs that stand in the jig: the CAD files still have those.</p>`);
     TABS.geometry(el, d);
     if (layers <= 1) el.lastElementChild.remove(); // The spar's layers, drawn along the span: nothing to see with one
   };

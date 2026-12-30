@@ -40,116 +40,274 @@ import make_explorer as explorer
 
 ROOT = Path(__file__).parent
 PRINTED = "print"
-# How the 3D view groups the CAD's parts (`feather.cad.parts` groups): its name on the page, color, opacity, and the way
-# it moves in the exploded view [m, x aft, y right, z up]
+# How the 3D view groups the CAD's parts (`feather.cad.parts` groups), by its names on the page
 VIEW_GROUPS = {
-    "Film": (("film",), "#9db8d6", 0.35, (0, 0, 0.18)),
-    "D-box sheets": (("dbox",), "#d9b98a", 1.0, (-0.13, 0, 0.07)),
-    "Foam and skins": (("core", "skin"), "#c9d6e6", 1.0, (0, 0, 0.11)),
-    "Ribs and riblets": (("rib", "riblet", "rib_cap"), "#c79a5b", 1.0, (0, 0, 0.07)),
-    "Spar, leading and trailing edge": (("spar_cap", "web", "brace", "le_strip", "te_strip"), "#3c424b", 1.0, (0, 0, 0.0)),
-    "V-tail": (("vtail_panel", "vtail_skin", "hinge"), "#7fae9a", 1.0, (0.09, 0, 0.05)),
-    "Boom": (("boom",), "#59616d", 1.0, (0, 0, -0.07)),
-    "Printed parts": (("printed",), "#d9763a", 1.0, (0, 0, -0.14)),
-    "Motor, battery and electronics": (("bought", "propeller", "wiring", "linkage", "fastening"), "#6f7f95", 1.0, (-0.06, 0, -0.21)),
+    "Film": ("film",),
+    "D-box sheets": ("dbox",),
+    "Foam and skins": ("core", "skin"),
+    "Ribs and riblets": ("rib", "riblet", "rib_cap"),
+    "Spar, leading and trailing edge": ("spar_cap", "web", "brace", "le_strip", "te_strip"),
+    "V-tail": ("vtail_panel", "vtail_skin", "hinge"),
+    "Boom and lines": ("boom", "linkage"),
+    "Printed parts": ("printed",),
+    "Motor, battery and electronics": ("bought", "propeller", "wiring", "fastening"),
+}
+WING_GROUPS = ("film", "dbox", "core", "skin", "rib", "riblet", "rib_cap", "spar_cap", "web", "brace", "le_strip", "te_strip")
+# What a part looks like in the 3D view (`LOOKS` of explorer/viewer.js), by its material; else a plain plastic
+LOOKS = {
+    "balsa": "balsa", "carbon": "carbon", "carbon_plate": "carbon", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
+    "LW-PLA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
+    "Spectra": "line", "bamboo": "bamboo", "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
 
 
 ##### The 3D view: the CAD's own parts, as light meshes
 
 
-def _simplified(points, tolerance: float):
-    """A closed polygon [mm] less the points within `tolerance` of the line through those kept (Douglas-Peucker)."""
+def _kept(points, tolerance: float) -> list:
+    """The indices of an open polyline's points less those within `tolerance` of the line through those kept (Douglas-Peucker)."""
     points = np.asarray(points, dtype=float)
-
-    def keep(a, b):  # Between a and b, exclusive
+    out, spans = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while spans:
+        a, b = spans.pop()
         if b - a < 2:
-            return []
-        chord = points[b] - points[a]
-        off = points[a + 1 : b] - points[a]
-        length = np.hypot(*chord)
-        distance = np.abs(chord[0] * off[:, 1] - chord[1] * off[:, 0]) / length if length > 1e-9 else np.hypot(*off.T)
+            continue
+        chord, off = points[b] - points[a], points[a + 1 : b] - points[a]
+        length = np.linalg.norm(chord)
+        if length > 1e-9:
+            off = off - np.outer(off @ chord, chord) / length**2
+        distance = np.linalg.norm(off, axis=1)
         i = int(np.argmax(distance))
-        if distance[i] <= tolerance:
-            return []
-        middle = a + 1 + i
-        return keep(a, middle) + [middle] + keep(middle, b)
-
-    far = int(np.argmax(np.hypot(*(points - points[0]).T)))
-    points = np.vstack([points, points[:1]])
-    index = [0, *keep(0, far), far, *keep(far, len(points) - 1)]
-    return points[index] if len(index) >= 3 else points[:-1]
+        if distance[i] > tolerance:
+            out.add(a + 1 + i)
+            spans += [(a, a + 1 + i), (a + 1 + i, b)]
+    return sorted(out)
 
 
-def _grid_faces(n: int, m: int, closed: bool = False):
-    """Triangles of an n x m grid of points in row order; `closed` joins each row's last point to its first."""
-    faces = []
-    for i in range(n - 1):
-        for j in range(m if closed else m - 1):
-            k = (j + 1) % m
-            a, b, c, e = i * m + j, i * m + k, (i + 1) * m + k, (i + 1) * m + j
-            faces += [(a, b, c), (a, c, e)]
-    return np.array(faces, dtype=int)
+def _simplified(points, tolerance: float):
+    """A closed polygon [mm] less the points within `tolerance` of the line through those kept."""
+    points = np.asarray(points, dtype=float)
+    far = int(np.argmax(np.linalg.norm(points - points[0], axis=1)))
+    index = _kept(points[: far + 1], tolerance)[:-1] + [far + k for k in _kept(np.vstack([points[far:], points[:1]]), tolerance)[:-1]]
+    return points[index] if len(index) >= 3 else points
 
 
-def part_mesh(params: dict, part) -> list:
-    """[(points [mm, airplane's frame], triangles)] of a part, with its mirrored twin: formed sheets from their sections and
-    stock from its path, thinned, and the rest tessellated from the CAD's shape."""
+def _tube(rings, closed: bool, caps: bool):
+    """(points, triangles) between the `rings` of points (n, m, 3), each ring `closed` or an open row; `caps` close the ends."""
+    n, m = rings.shape[:2]
+    i, j = (q.ravel() for q in np.meshgrid(np.arange(n - 1), np.arange(m if closed else m - 1), indexing="ij"))
+    k = (j + 1) % m
+    a, b, c, e = i * m + j, i * m + k, (i + 1) * m + k, (i + 1) * m + j
+    points, faces = [rings.reshape(-1, 3)], [np.stack([a, b, c], axis=1), np.stack([a, c, e], axis=1)]
+    along = rings[-1].mean(axis=0) - rings[0].mean(axis=0)
+    if closed and np.cross(rings[0], np.roll(rings[0], -1, axis=0)).sum(axis=0) @ along < 0:  # Its faces outward
+        faces = [q[:, ::-1] for q in faces]
+    if caps:
+        import cadquery as cq
+
+        start = n * m
+        for ring, outward in ((rings[0], -1), (rings[-1], 1)):
+            wire = cq.Wire.makePolygon([cq.Vector(*q) for q in ring[np.append(True, np.linalg.norm(np.diff(ring, axis=0), axis=1) > 1e-6)]], close=True)
+            vertices, cap = cq.Face.makeFromWires(wire).tessellate(1.0)
+            vertices, cap = np.array([v.toTuple() for v in vertices]), np.array(cap, dtype=int)
+            normal = np.cross(vertices[cap[:, 1]] - vertices[cap[:, 0]], vertices[cap[:, 2]] - vertices[cap[:, 0]]).sum(axis=0)
+            points.append(vertices)
+            faces.append((cap if outward * (normal @ along) > 0 else cap[:, ::-1]) + start)
+            start += len(vertices)
+    return np.vstack(points), np.vstack(faces)
+
+
+def _swept(part):
+    """(points, triangles) [mm] of a `StockPart`, in its frame: its section along its path, mitred where the path bends."""
+    path = np.asarray(part.path, dtype=float)
+    keep = np.append(True, np.linalg.norm(np.diff(path, axis=0), axis=1) > 1e-6)  # No point twice
+    keep[-1] = True
+    heights = np.full(len(path), part.section[-1]) if part.heights is None else np.asarray(part.heights, dtype=float)
+    ups = np.tile([0.0, 0.0, 1.0], (len(path), 1)) if part.up is None else np.asarray(part.up, dtype=float)
+    path, heights, ups = path[keep], heights[keep], ups[keep]
+    some = _kept(np.hstack([path, heights[:, None], 5 * ups]), 0.02)
+    path, heights, ups = path[some], heights[some], ups[some]
+    steps = np.diff(path, axis=0)
+    steps /= np.linalg.norm(steps, axis=1, keepdims=True)
+    before, after = np.vstack([steps[:1], steps]), np.vstack([steps, steps[-1:]])
+    cut = before + after  # The normals of the planes that the pieces meet in
+    turned_back = np.linalg.norm(cut, axis=1) < 0.2
+    cut[turned_back] = after[turned_back]
+    if part.ends is not None:
+        cut[[0, -1]] = part.ends
+    rings = []
+    for k, (p, up, h) in enumerate(zip(path, ups, heights)):
+        d = before[k]
+        if np.linalg.norm(np.cross(up, d)) < 1e-6:  # Any normal there, as `assembly.stock_shape`; the last one's, if it has one
+            up = rings_up if k else np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
+        up = up - (up @ d) * d
+        up /= np.linalg.norm(up)
+        side = np.cross(up, d)
+        if len(part.section) == 1:
+            angle = np.linspace(0, 2 * np.pi, 20, endpoint=False)
+            ring = part.section[0] / 2 * (np.cos(angle)[:, None] * side + np.sin(angle)[:, None] * up)
+        else:
+            ring = np.array([a * part.section[0] / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        ring = ring - np.outer(ring @ cut[k] / (d @ cut[k]), d) if abs(d @ cut[k]) > 0.2 else ring
+        rings.append(p + ring)
+        # The section's height direction carried round the bend, for a path that turns onto it
+        rings_up = up - (up @ after[k]) * after[k] if np.linalg.norm(np.cross(up, after[k])) > 1e-6 else -d
+    return _tube(np.array(rings), closed=True, caps=True)
+
+
+def _without_tabs(part):
+    """A rib without its jig tabs, as it flies: cut along its `marks`."""
+    outline = np.asarray(part.outline, dtype=float)
+    for mark in part.marks:
+        tab = (outline[:, 0] > mark[0, 0] - 1e-6) & (outline[:, 0] < mark[-1, 0] + 1e-6) & (outline[:, 1] < np.interp(outline[:, 0], *mark.T) - 1e-4)
+        if tab.any() and not tab.all():
+            start = int(np.argmax(tab & ~np.roll(tab, 1)))
+            outline, tab = np.roll(outline, -start, axis=0), np.roll(tab, -start)
+            outline = np.vstack([mark, outline[~tab]])  # The outline runs counterclockwise, so aft along the lower edge
+    return dataclasses.replace(part, outline=outline)
+
+
+def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
+    """(points [mm, airplane's frame], triangles) of a part, the right half's if it has a mirrored twin: formed sheets from their
+    sections and stock from its path, and the rest tessellated from the CAD's shape to `tolerance` [mm] and `angle` [rad]."""
     from feather.cad import assembly
     from feather.cad.parts import FlatPart, StockPart
 
     if isinstance(part, FlatPart) and part.formed is not None:
-        rows = [np.asarray(row, dtype=float)[np.unique(np.linspace(0, len(row) - 1, 25).round().astype(int))] for row in part.formed]
-        points, faces = np.vstack(rows), _grid_faces(len(rows), len(rows[0]))
-    elif isinstance(part, StockPart) and len(part.section) == 2:
-        path = np.asarray(part.path, dtype=float)
-        some = np.unique(np.linspace(0, len(path) - 1, 25).round().astype(int))
-        some = some[np.append(True, np.linalg.norm(np.diff(path[some], axis=0), axis=1) > 1e-6)]  # No point twice
-        path = path[some]
-        along = np.gradient(path, axis=0)
-        along /= np.linalg.norm(along, axis=1, keepdims=True)
-        up = np.tile([0.0, 0.0, 1.0], (len(path), 1)) if part.up is None else np.asarray(part.up, dtype=float)[some]
-        parallel = np.linalg.norm(np.cross(up, along), axis=1) < 1e-6  # Any normal there, as `assembly.stock_shape`
-        up[parallel] = np.where(np.abs(along[parallel, :1]) < 0.9, [[1.0, 0, 0]], [[0, 1.0, 0]])
-        up = up - np.sum(up * along, axis=1, keepdims=True) * along
-        up /= np.linalg.norm(up, axis=1, keepdims=True)
-        side = np.cross(up, along)
-        w, h = part.section[0] / 2, part.section[1] / 2
-        points = np.stack([path + a * w * side + b * h * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))], axis=1).reshape(-1, 3)
-        n = len(points)
-        faces = np.vstack([_grid_faces(len(path), 4, closed=True), [(0, 1, 2), (0, 2, 3), (n - 4, n - 3, n - 2), (n - 4, n - 2, n - 1)]])
+        rows = np.array(part.formed, dtype=float)
+        solid = part.group != "film"  # As `builtup.formed_shape`: closed sections of a sheet, or a film's surface
+        across = sorted({k for row in (rows[0], rows[len(rows) // 2], rows[-1]) for k in _kept(row, tolerance)})
+        if solid and np.allclose(rows[:, 0], rows[:, -1]):
+            across = across[:-1]
+        along = sorted({k for j in across[:: max(1, len(across) // 8)] for k in _kept(rows[:, j], tolerance)})
+        points, faces = _tube(rows[np.ix_(along, across)], closed=solid, caps=solid)
+    elif isinstance(part, StockPart):
+        points, faces = _swept(part)
     else:
         if isinstance(part, FlatPart):
-            part = dataclasses.replace(part, outline=_simplified(part.outline, 0.05), holes=[_simplified(q, 0.05) for q in part.holes])
-        out = []
-        for _, shape in assembly.placed(params, part):
-            vertices, faces = shape.tessellate(0.15, 0.5)
-            out.append((np.array([v.toTuple() for v in vertices]), np.array(faces, dtype=int)))
-        return out
+            part = _without_tabs(part) if part.group == "rib" else part
+            part = dataclasses.replace(part, outline=_simplified(part.outline, tolerance), holes=[_simplified(q, tolerance) for q in part.holes])
+        vertices, faces = assembly.part_shape(part).copy().tessellate(tolerance, angle)  # (A copy: without the finer mesh it may have)
+        points, faces = np.array([v.toTuple() for v in vertices]), np.array(faces, dtype=int)
     if part.frame == "wing_half":  # As `assembly.placed`: turned about the root's leading edge by the dihedral
-        c, s = np.cos(np.radians(params["wing_dihedral"])), np.sin(np.radians(params["wing_dihedral"]))
-        points = points @ np.array([[1, 0, 0], [0, c, s], [0, -s, c]])
-    return [(points, faces)] + ([(points * [1, -1, 1], faces)] if part.mirrored_twin else [])
+        points = points @ _dihedral(params)
+    return points, faces
 
 
-def cad_mesh(params: dict, parts: list) -> list:
-    """The 3D view's meshes, one per entry of `VIEW_GROUPS` [m], of the flown `parts`."""
-    groups = {g: name for name, (members, *_) in VIEW_GROUPS.items() for g in members}
-    found = {name: [] for name in VIEW_GROUPS}
-    for part in parts:
-        found[groups.get(part.group, "Motor, battery and electronics")] += part_mesh(params, part)
-    out = []
-    for name, meshes in found.items():
-        if not meshes:
+def _dihedral(params: dict):
+    c, s = np.cos(np.radians(params["wing_dihedral"])), np.sin(np.radians(params["wing_dihedral"]))
+    return np.array([[1, 0, 0], [0, c, s], [0, -s, c]])
+
+
+def _grain(params: dict, part) -> list | None:
+    """The direction of a wooden part's grain in the airplane's frame: a unit vector, or None."""
+    path = getattr(part, "path", None)
+    if path is not None:
+        grain = np.asarray(path[-1], dtype=float) - path[0]
+    elif getattr(part, "formed", None) is not None:
+        grain = np.asarray(part.formed[-1][0], dtype=float) - part.formed[0][0]
+    elif getattr(part, "grain", None) is not None and part.placement is not None:
+        grain = np.asarray(part.placement, dtype=float)[:3, :2] @ np.asarray(part.grain, dtype=float)
+    else:
+        return None
+    grain = grain @ _dihedral(params) if part.frame == "wing_half" else grain
+    return (grain / max(np.linalg.norm(grain), 1e-9)).round(4).tolist()
+
+
+def _places(parts: list, boxes) -> list:
+    """Which of the airplane's assemblies each part belongs to: "wing", "boom", "pod" or "tail" (what sits past the boom's middle)."""
+    boom = next((box for p, box in zip(parts, boxes) if p.group == "boom"), None)
+    aft = np.inf if boom is None else boom[:, 0].mean()
+    return ["wing" if p.group in WING_GROUPS else "boom" if p.group in ("boom", "linkage") else "tail" if box[:, 0].mean() > aft else "pod"
+            for p, box in zip(parts, boxes)]
+
+
+def _first(parts: list, k: int) -> int:
+    """The index of the first of the parts named as part `k`: the same part in its first state (`cad_mesh`)."""
+    return next(q for q, part in enumerate(parts) if part.name == parts[k].name)
+
+
+def _exploded(parts: list, meshes: list, places: list, gap: float = 14.0) -> list:
+    """How far each part moves in the exploded view [mm], in the airplane's frame: the pod's come apart along z, the outermost
+    farthest, and its motor and propeller forward; the wing's lift off in layers; the tail's part across their panels."""
+    boxes = [np.array([points.min(axis=0), points.max(axis=0)]) for points, _ in meshes]
+    move = np.zeros((len(parts), 3))
+    boom = next((k for k, p in enumerate(parts) if p.group == "boom"), None)
+    axis_z = 0.0 if boom is None else float(boxes[boom][:, 2].mean())
+    pod = [k for k, q in enumerate(places) if q == "pod"]
+    ahead = [k for k in pod if parts[k].group == "propeller" or parts[k].name.startswith("motor")]
+    front = min((boxes[k][0, 0] for k in pod if k not in ahead), default=0.0)
+    first = {}  # A part in several states moves as in its first
+    for k in sorted(ahead, key=lambda k: -boxes[k][:, 0].mean()):
+        if first.setdefault(parts[k].name, _first(parts, k)) == k:
+            move[k, 0] = min(front - gap - boxes[k][1, 0], 0.0)
+            if not any(parts[q].name != parts[k].name and np.allclose(boxes[q][:, 0], boxes[k][:, 0], atol=0.5) and not move[q, 0] for q in ahead):  # Of a pair, the second
+                front = boxes[k][0, 0] + move[k, 0]
+    for k in ahead:
+        move[k] = move[_first(parts, k)]
+    for up in (1, -1):
+        edge = 1 if up > 0 else 0
+        placed = [] if boom is None else [(boxes[boom], 0.0)]
+        for k in sorted((k for k in pod if k not in ahead and (boxes[k][:, 2].mean() >= axis_z) == (up > 0)), key=lambda k: up * boxes[k][edge, 2]):
+            box = boxes[k]
+            under = [up * (q[edge, 2] + dz) for q, dz in placed if q[0, 0] < box[1, 0] and q[1, 0] > box[0, 0]]
+            dz = up * max(max(under, default=-np.inf) + gap - up * box[1 - edge, 2], 0.0)
+            move[k, 2] = dz
+            placed.append((box, dz))
+        if up > 0:
+            top = max(q[1, 2] + dz for q, dz in placed) if placed else 0.0
+    layers = dict(film=(0, 95), dbox=(-45, 60), riblet=(-25, 30), rib_cap=(0, 16), skin=(0, 40))
+    for k, part in enumerate(parts):
+        if places[k] == "wing":
+            aft, off = layers.get(part.group, (0, 0))
+            aft = -25 if part.group == "le_strip" else 25 if part.group == "te_strip" or part.name.startswith("te_") else aft
+            below = "bottom" in part.name or "joint" in part.name
+            move[k] = (aft, 0, max(top, 0) + 55 + (-0.75 * off if below else off))
+    for side in (1, -1):
+        mine = [k for k, q in enumerate(places) if q == "tail" and side * boxes[k][:, 1].mean() > 2]
+        panels = [k for k in mine if parts[k].group == "vtail_panel"]
+        if not panels:
             continue
-        _, color, opacity, explode = VIEW_GROUPS[name]
-        start = np.cumsum([0] + [len(p) for p, _ in meshes[:-1]])
-        points = np.vstack([p for p, _ in meshes]) / 1e3
-        faces = np.vstack([f + k for (_, f), k in zip(meshes, start)])
-        out.append(dict(name=name, group=name, color=color, opacity=opacity, flat=True, explode=explode,
-                        **{k: points[:, i].round(5).tolist() for i, k in enumerate("xyz")},
-                        **{k: faces[:, i].tolist() for i, k in enumerate("ijk")}))
-    return out
+        points = np.vstack([meshes[k][0] for k in panels])
+        center = points.mean(axis=0)
+        normal = np.linalg.svd(points - center, full_matrices=False)[2][2]
+        for k in mine:
+            c = meshes[k][0].mean(axis=0)
+            far = 0 if k in panels else 28 if parts[k].group == "vtail_skin" else 48
+            move[k] = far * np.sign((c - center) @ normal) * normal
+            if "ruddervator" in parts[k].name or "horn" in parts[k].name:
+                move[k, 0] += 30
+            elif parts[k].group == "hinge":
+                move[k, 0] += 15
+    for k, q in enumerate(places):
+        if q == "tail" and not np.any(move[k]) and parts[k].group == "printed":
+            move[k] = (0, 0, -40)
+    return move
+
+
+def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
+    """The 3D view's data (`make_explorer.pack_mesh`) of the flown `parts`, each its own mesh with what the page says of it; `rows`:
+    the bill of materials (`bom.bom_rows`), of which each part gets its row's number. `thin` is how thick a part inside the wing
+    is [mm]: its edges show only from near enough. A part with a `state` (a propeller "open" or
+    "folded") shows in that state only."""
+    from feather.cad import bom
+
+    groups = {g: name for name, members in VIEW_GROUPS.items() for g in members}
+    meshes = [part_mesh(params, part) for part in parts]
+    places = _places(parts, [np.array([points.min(axis=0), points.max(axis=0)]) for points, _ in meshes])
+    entries = []
+    for k, (part, (points, faces), place, move) in enumerate(zip(parts, meshes, places, _exploded(parts, meshes, places))):
+        kind, stock, size = bom.describe(parts[_first(parts, k)])
+        row = next((k + 1 for k, r in enumerate(rows) if (r["group"], r["kind"], r["material"], r["stock"], r["size_mm"]) == (part.group, kind, part.material, stock, size)
+                    and abs(r["mass_each_g"] - 1e3 * part.mass()) < 0.011), None)
+        look = "film" if part.group == "film" else LOOKS.get(part.material.split(" ")[0] if part.material not in LOOKS else part.material, "plastic")
+        inside = place == "wing" and part.group not in ("film", "dbox", "skin", "core")
+        entries.append(dict(
+            name=part.name, group=groups.get(part.group, "Motor, battery and electronics"), place=place, look=look, points=points / 1e3, faces=faces, explode=move / 1e3,
+            mirror=part.mirrored_twin, material=part.material, mass=1e3 * float(part.mass()), stock=stock, size=size, row=row,
+            count=None if row is None else rows[row - 1]["quantity"], grain=_grain(params, part) if look in ("balsa", "bamboo", "carbon") else None,
+            state=getattr(part, "state", None), thin=getattr(part, "thickness", None) or min(part.section) if inside else None))
+    return explorer.pack_mesh(entries)
 
 
 ##### The CAD and the drawings
@@ -189,9 +347,10 @@ def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dic
         about = (raw / "README.txt").read_text().split("What is where:")[0].strip()
     parts, _ = drawings.package_parts(params)
     flown = [p for p in parts if not package.is_tooling(p)]
+    rows = bom.bom_rows(parts)
     return dict(
         sheets=[(f"drawings/sheet_{k + 1:02d}.png", title) for k, title in enumerate(titles)],
-        bom=bom.bom_rows(parts), stock=bom.stock_to_buy(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, flown), about=about,
+        bom=rows, stock=bom.stock_to_buy(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, flown, rows), about=about,
     )
 
 
@@ -492,6 +651,8 @@ def write_page(out: Path) -> Path:
     html = head + (explorer.SOURCE / "package.html").read_text() + rest.split("</main>")[1]
     for mark, text in {
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
+        "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),
+        "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),
         "/*DATA*/": "window.FEATHER = " + json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/") + ";",
         "/*APP*/": (explorer.SOURCE / "app.js").read_text(),
         "/*PACKAGE*/": (explorer.SOURCE / "package.js").read_text(),

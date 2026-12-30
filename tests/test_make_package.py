@@ -67,7 +67,7 @@ def test_page_is_one_offline_file(tmp_path):
     (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
     pytest.importorskip("plotly")
     html = make_package.write_page(tmp_path).read_text()
-    assert not re.search(r"/\*(PLOTLY|DATA|APP|PACKAGE)\*/", html)
+    assert not re.search(r"/\*(PLOTLY|THREE|VIEWER|DATA|APP|PACKAGE)\*/", html)
     assert not re.search(r"<(script|link|img)[^>]*(src|href)=[\"']?https?:", html)
     assert html.count("<main>") == html.count("</main>") == 1 and "Feather design explorer</h1>" not in html
     shown = json.loads(re.search(r"window\.FEATHER = (\{.*?\});</script>", html, re.S)[1])
