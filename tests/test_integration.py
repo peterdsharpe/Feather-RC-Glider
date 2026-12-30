@@ -78,3 +78,12 @@ def test_page_margins_are_the_optimizers(ends):
     for name, margin in page.get("margins_at_cap_ends", {}).items():
         assert len(margin) == len(page["y_cap_ends"]) == 2
         assert onp.allclose(margin, value(outputs[f"wing_{name}_at_cap_ends"]), rtol=1e-6, atol=1e-9), name
+
+
+def test_the_span_is_a_preference_not_a_constraint():
+    """Wing A's settings leave the span free (Peter, 2026-12-30): 1.50 m is where the objective's weights put it with today's models, and it moves
+    when they change. A span held for a sweep stays in that sweep's own settings."""
+    settings = optimize.WING_A
+    assert settings.free_span and "span" not in settings.held
+    low, high = settings.span_bounds
+    assert low < 0.5 * 1.5 and high > 2 * 1.5
