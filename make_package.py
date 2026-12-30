@@ -415,7 +415,7 @@ def what_if(params: dict, perf: dict, min_sink: dict) -> list:
     out = []
     design = d.make_design(params)
     for drag, max_lift, what, value in ((1.2, 1.0, "Drag of the wing’s airfoils, +20%", "1.2 times what NeuralFoil gives (judged: its error here is not known)"),
-                                        (1.0, 0.9, "Most lift of the wing’s airfoils, −10%", "0.9 times what NeuralFoil gives (judged, as above)")):
+                                        (1.0, 0.9, "Maximum lift of the wing’s airfoils, −10%", "0.9 times what NeuralFoil gives (judged, as above)")):
         with pf.airfoil_error(params, drag, max_lift):
             sink, stall = flown()
         turn = explorer._stall(design, perf, max_lift).get("turn_stall") if max_lift != 1 and "turn_twist" in perf else None
