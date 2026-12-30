@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from feather import geometry as geo
 from feather import hardware as hw
 from feather.cad.parts import FlatPart, SolidPart, StockPart
 
@@ -79,9 +80,9 @@ def consumables(params) -> list[dict]:
         out.append(("release wax", "the Mylar sheets of the layups", "a little"))
     if ribbed:
         out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace; no wax near the joint", "50 x 50 mm"))
-    out += [("double-sided transfer tape, 0.1 mm", "brick on its tray (foam tape would lift it into the shell)", "30 x 20 mm"),
+    out += [(f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it", "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
-            ("clear tape, 12 mm", "shell's top and battery hatch, renewed each time they are opened", "one roll"),
+            ("clear tape, 12 mm", "both halves of the shell and the battery hatch, renewed each time they are opened", "one roll"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
     return [dict(zip(COLUMNS, ("consumable", item, "used up", "bought", "", use, amount, "as needed", "", ""))) for item, use, amount in out]
 
@@ -194,7 +195,7 @@ def tools(params) -> list[dict]:
            ("flat needle files and a sanding block", "the brace's edges, the strips' mitres, scarfs, the nose", "a set"),
            ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),
            ("straightedge, square, calipers", "straightness, the web, stock as bought", "one each"),
-           ("M2 countersunk driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
+           ("M2 pan-head driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
            ("weights, 10 to 200 g", "the servos' pull (part 1, step 1), the springs", "a set"),
            ("multimeter, to 1 A", "the brick's current (part 1, step 1)", "one"),
            ("soldering iron, fine tip", "the motor's leads", "one")]

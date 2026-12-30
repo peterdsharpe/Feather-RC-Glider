@@ -1270,9 +1270,12 @@ def sheet_pod(params, perf, ctx):
     if cg_in_view:
         page.dimension(Q([0, z_low]), Q([x_cg, z_low]), -0.15, f"CG {x_cg:.1f}", text_side=1)
     page.dimension(Q([a - slide, z_low]), Q([b + slide, z_low]), -0.5, f"slot {b - a + 2 * slide:.1f} (cell {b - a:.1f} +/- {slide:.0f})", text_side=1)
-    # The shell: its cross-sections (geometry.pod_xsecs) at their stations, its length and its greatest height
-    xs_ = [(float(q.xyz_c[0]) * MM, float(q.xyz_c[2]) * MM, float(q.width) * MM, float(q.height) * MM, float(q.shape))
-           for q in geo.pod_xsecs(params)]
+    # The shell: its cross-sections (geometry.pod_xsecs) where its curves begin and end, its length and its greatest height
+    box = geo.pod_box(params)
+    xs_ = []
+    for x_rel in (0.0, *(float(box[k]) * MM for k in ("x0", "x1", "x2", "x3"))):
+        zq, half, high, e = (float(v) for v in pod.shell_curves(params, x_nose + x_rel))
+        xs_.append((x_nose + x_rel, zq, 2 * half, 2 * high, e))
     printed = [p for p in ctx["parts"] if p.name in ("pod_shell_bottom", "pod_shell_top")]
     x_shell = [min(p.shape.val().BoundingBox().xmin for p in printed), max(float(np.max([v.x for v in p.shape.val().tessellate(0.02)[0]])) for p in printed)] \
         if printed else [xs_[0][0], xs_[-1][0]]
@@ -1300,9 +1303,8 @@ def sheet_pod(params, perf, ctx):
              for k, (xq, zq, wq, hq, e) in enumerate(xs_)]
     _table(page, (EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * (len(srows) + 3.4)),
            ["section", "x", "from S1", "z center", "width", "height", "shape"], srows,
-           title="Shell's cross-sections [mm] (geometry.pod_xsecs; shape: superellipse exponent, 2 round); lofted between")
-    page.text((EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * 0.8), f"S{len(xs_)} is the boom's own surface, on which the printed shell feathers out."
-              f" Its halves part along the sections' middles (z center).", size=FONT - 0.5)
+           title="Shell's cross-sections [mm] (geometry.pod_xsecs; shape: superellipse exponent, 2 round); smooth curves between")
+    page.text((EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * 0.8), f"The shell ends on the boom at S{len(xs_)} with its whole wall. Its halves part level, through the boom's axis.", size=FONT - 0.5)
     return [page]
 
 

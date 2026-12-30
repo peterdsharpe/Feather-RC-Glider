@@ -72,13 +72,17 @@ propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
 # A folding propeller removes nearly all of that drag. None is sold to fit the EX1103's bare 1.5 mm shaft as
 # a tractor, so: HyperFlight's Sugar Glider assembly, 5.5 x 3.3 in blades in a printed 25.5 mm spinner,
 # 4.2 g [HF] (made to bolt to a motor's bell with two M2 screws), on a small hub that grips the shaft and
-# carries those threads: 0.5 g with its screws, an estimate. Folded back along the pod, the blades add 1.5%
-# of the drag of stopped ones [X-57].
+# carries those threads: 0.5 g with its screws, an estimate. Folded back, the blades lie some 13 to 17 deg off the axis
+# (feather/cad/pod.py, `fold_angle`: their wide roots' trailing edges touch the pod first), which is more than the 1.5% of the drag of stopped
+# ones that a full-scale propeller's add [X-57]: 0.6 cm^2, an estimate, of plates of 10 cm^2 and aspect ratio 0.2 at 14 deg (slender-wing lift and
+# its cross-flow, C_N = pi/2 AR a + 2 sin^2 a, 0.5 cm^2) and their friction.
 folding_propeller_mass = 4.2e-3 + 0.5e-3
-folding_propeller_drag_area = 0.015 * propeller_drag_area
-# The motor and the brick stand in the flow, which AeroBuildup's smooth pod leaves out: about 1.5 cm^2 at
-# a drag coefficient of about 0.8, an estimate (no data for such small parts).
-pod_excrescence_drag_area = 1.2e-4  # m^2
+folding_propeller_drag_area = 0.6e-4
+# Of the pod, what AeroBuildup's smooth body leaves out: the air drawn through it to cool the motor and the ESC, which enters at the
+# spinner's holes and leaves at the pull lines' notch (some 0.3 cm^2 of stream, stopped inside: up to twice that in drag, but at a
+# third of the airspeed, 0.2 cm^2), and the receiver's 30 mm of antenna, 0.5 mm thick, trailing at 45 deg (0.1 cm^2). An estimate. Until
+# 2026-12-30 1.2 cm^2, for a motor and a brick in the open: the one now runs inside the spinner, the other inside the shell.
+pod_excrescence_drag_area = 0.3e-4  # m^2
 # What else stands in the air on the designs of `feather.constructions`, and is in no aerodynamic model (Peter, 2026-12-30): drag
 # areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the printed mounts at 0.5 on
@@ -173,13 +177,13 @@ propeller_data = dict(
 ##### Small parts, estimated in 2023
 
 linkages_mass = 1.0e-3  # Spectra pull lines (each against a return spring), guides and horns
-# The printed motor, avionics and wing mounts: 4.15 g as solid prints of feather/cad (LW-PLA, and PLA for
-# the motor mount) for the 2023 design, plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
-pod_mass = 5.0e-3
+# The motor's plate and mount (PETG), the avionics and wing mounts (LW-PLA): 4.68 g as solid prints of feather/cad for the 2023
+# design (4.15 g until 2026-12-30, with the motor glued in for good), plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
+pod_mass = 5.5e-3
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3
-motor_plate_thickness = 1.2e-3  # Of the motor mount's plate, behind which the boom starts; 0.8 mm in 2023 (judged)
+motor_plate_thickness = 1.5e-3  # Of the motor's plate, in PETG (judged; 0.8 mm of PLA in 2023)
 # The pod's shell: a printed LW-PLA fairing over the brick, the boom and the cell, one extrusion line thick, the
 # thinnest wall a 0.4 mm nozzle lays; light printed airframes use walls of 0.4-0.6 mm in LW-PLA (Planeprint Dash,
 # .scratch/research-2026-12-27b/precedents.md). Its area is the pod's wetted area (geometry.pod_size).

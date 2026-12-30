@@ -243,7 +243,7 @@ def _mesh(dsn, params) -> dict:
     boom_top = geo.boom_z + geo.boom_diameters(params, 0.0)[0] / 2
     boom_bottom = geo.boom_z - geo.boom_diameters(params, 0.0)[0] / 2
     add("Brick (receiver, ESC, servos)", "avionics",
-        *box([x_nose + geo.brick_x, 0, boom_top + 1e-3 + hw.brick_size[2] / 2], hw.brick_size), (0, 0, 0.12), "board")
+        *box([x_nose + geo.brick_x, 0, boom_top + geo.pod_tray + geo.pod_brick_tape + hw.brick_size[2] / 2], hw.brick_size), (0, 0, 0.12), "board")
     battery = hw.battery(params)  # Placed as feather.mass places it
     add("Battery", "avionics",
         *box([x_nose + geo.battery_x(params), 0, boom_bottom - geo.pod_tray - geo.pod_fit_clearance - battery["size"][2] / 2],

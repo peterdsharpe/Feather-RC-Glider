@@ -69,7 +69,8 @@ def test_parts_clear_the_boom_and_what_they_hold(parts):
     panels = {k: v[0].val() for k, v in tail.vtail_panels(params).items()}
     held = dict(boom=assembly.boom(params), **assembly.bought_parts(params), **panels)
     pairs = [(part, "boom") for part in [*shapes, *panels]] + [
-        ("motor_mount", "motor"),
+        ("motor_plate", "motor"),
+        ("motor_mount", "motor_plate"),
         ("avionics_mount", "brick"),
         ("avionics_mount", "battery"),
         ("motor_mount", "avionics_mount"),
@@ -118,7 +119,7 @@ def geo_spar_x(params):
 
 def test_masses_match_the_model_on_the_2023_design():
     parts = assembly.printed_parts(DESIGN_2023)
-    mounts = sum(printed_mass(*parts[k]) for k in ("motor_mount", "avionics_mount", "wing_mount"))
+    mounts = sum(printed_mass(*parts[k]) for k in ("motor_plate", "motor_mount", "avionics_mount", "wing_mount"))
     assert 0.3 * hw.pod_mass < mounts < hw.pod_mass
 
 

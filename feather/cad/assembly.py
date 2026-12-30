@@ -247,7 +247,7 @@ def mass_check(params: dict, parts: list = None) -> list:
     area = geo.make_vtail(params).area()  # Both panels, to the boom's axis [m^2]
     fittings = hw.vtail_fittings_areal_density * area
     springs = named("vtail_spring")
-    mounts = ["motor_mount", "avionics_mount", "wing_mount"]
+    mounts = ["motor_plate", "motor_mount", "avionics_mount", "wing_mount"]
     propeller = [p.name for p in parts if p.group == "propeller"]
     a = tail.adapter(params)
     ### The sheet's area, the CAD's against the model's (both panels, mm^2), and where they differ: inside the sleeve's
@@ -259,24 +259,13 @@ def mass_check(params: dict, parts: list = None) -> list:
     sheet_note = (f"{sheet_area / 100:.1f} cm^2 of sheet against the model's {area * 1e4:.1f}: {inside / 100:.1f} inside "
                   f"the sleeve's radius ({a['tab_root']:.1f} mm), where the model's panels run to the boom's axis, "
                   f"{(missing - inside) / 100:.1f} aft of the hinge inboard of the ruddervators and in the hinge gap")
-    ### The shell: its full wall ahead of its taper, against the model's wall over the same sections
-    xsecs = geo.pod_xsecs(params)
-    shell = [p for p in parts if p.name in ("pod_shell_bottom", "pod_shell_top")]
-    shell_note = "no shell"
-    hatch = next((p.shape.val() for p in parts if p.name == "pod_hatch"), None)
-    if shell:
-        x_end = float(xsecs[-2].xyz_c[0]) * MM
-        front = cq.Solid.makeBox(1e3, 1e3, 1e3, cq.Vector(x_end - 1e3, -500, -500))
-        model_ahead = hw.lw_pla_density * hw.pod_shell_thickness * asb.Fuselage(xsecs=xsecs[:-1]).area_wetted()
-        ahead = sum(p.shape.val().intersect(front).Volume() for p in shell) + (0.0 if hatch is None else hatch.Volume())
-        shell_note = (f"ahead of its taper {ahead * 1e-9 * shell[0].density * 1e3:.3f} g (the lip between its halves too) against the "
-                      f"model's {model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' notch")
+    shell_note = "with the lip between its halves, less the pull lines' notch" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
     rows = [
         ("motor, avionics and wing mounts", total(mounts), model["pod"] - pod_wires_mass,
-         "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
+         "model: hardware.pod_mass (the 2023 design's prints, 4.7 g, and its cell's slot) less its 0.85 g of wires; "
          "it does not scale with the root chord (the saddle) or the boom (sleeves, collars)"),
         ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
-        ("pegs, wing band, battery pad", total([p.name for p in parts if p.group == "fastening"]), 0.0,
+        ("pegs, bands, stop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,
          "the model has them in its glue: hardware.airframe_extras_mass"),
         ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
