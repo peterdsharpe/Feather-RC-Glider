@@ -13,6 +13,7 @@ out_dir/parts/*.stl (each printed part, on the bed as printed) and out_dir/masse
 """
 
 import sys
+import dataclasses
 from pathlib import Path
 
 import aerosandbox as asb
@@ -145,7 +146,9 @@ def stock_shape(part: StockPart) -> cq.Shape:
 
 
 def part_shape(part) -> cq.Shape:
-    """A part's shape [mm] in its frame."""
+    """A part's shape [mm] in its frame, less what its `cut_by` takes."""
+    if getattr(part, "cut_by", None) is not None:
+        return part_shape(dataclasses.replace(part, cut_by=None)).cut(part.cut_by)
     if isinstance(part, FlatPart) and part.formed is not None:  # A sheet formed to the wing (`parts.FlatPart.formed`)
         from feather.cad import builtup
 
@@ -258,15 +261,15 @@ def mass_check(params: dict, parts: list = None) -> list:
     sheet_note = (f"{sheet_area / 100:.1f} cm^2 of sheet against the model's {area * 1e4:.1f}: {inside / 100:.1f} inside "
                   f"the sleeve's radius ({a['tab_root']:.1f} mm), where the model's panels run to the boom's axis, "
                   f"{(missing - inside) / 100:.1f} aft of the hinge inboard of the ruddervators and in the hinge gap")
-    shell_note = "with the lip between its halves, less the pushrods' notch" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
+    shell_note = "with the lip between its halves, their tongues and pads, less the pushrods' holes" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
     rows = [
         ("motor, avionics and wing mounts, and the wing's block", total(mounts), model["pod"] - pod_wires_mass,
          "model: hardware.pod_mass (the 2023 design's prints, 4.7 g, and its cell's slot) less its 0.85 g of wires; "
          "it does not scale with the root chord or the boom (sleeves)"),
         ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
-        ("wing's screws and inserts, bands, stop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,
+        ("wing's and shell's screws and inserts, bands, stop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,
          "the model has them in its glue: hardware.airframe_extras_mass"),
-        ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_hatch"]), model["pod_shell"], shell_note),
+        ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_tail_cone", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),

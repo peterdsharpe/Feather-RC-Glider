@@ -83,7 +83,6 @@ def consumables(params) -> list[dict]:
     out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's front end in its socket", "1 m"),
             (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it", "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
-            ("clear tape, 12 mm", "both halves of the shell and the battery hatch, renewed each time they are opened", "one roll"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
     return [dict(zip(COLUMNS, ("consumable", item, "used up", "bought", "", use, amount, "as needed", "", ""))) for item, use, amount in out]
 

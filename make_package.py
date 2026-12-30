@@ -174,7 +174,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
     from feather.cad import assembly
     from feather.cad.parts import FlatPart, StockPart
 
-    if isinstance(part, FlatPart) and part.formed is not None and part.group != "brace":  # (The brace: two filed faces, by its shape below)
+    if isinstance(part, FlatPart) and part.formed is not None and part.cut_by is None and part.group != "brace":  # (The brace: two filed faces, by its shape below)
         rows = np.array(part.formed, dtype=float)
         solid = part.group != "film"  # As `builtup.formed_shape`: closed sections of a sheet, or a film's surface
         across = sorted({k for row in (rows[0], rows[len(rows) // 2], rows[-1]) for k in _kept(row, tolerance)})
@@ -182,7 +182,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
             across = across[:-1]
         along = sorted({k for j in across[:: max(1, len(across) // 8)] for k in _kept(rows[:, j], tolerance)})
         points, faces = _tube(rows[np.ix_(along, across)], closed=solid, caps=solid)
-    elif isinstance(part, StockPart):
+    elif isinstance(part, StockPart) and part.cut_by is None:
         points, faces = _swept(part)
     else:
         if isinstance(part, FlatPart) and part.formed is None:
@@ -319,6 +319,8 @@ def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
         row = next((k + 1 for k, r in enumerate(rows) if (r["group"], r["kind"], r["material"], r["stock"], r["size_mm"]) == (part.group, kind, part.material, stock, size)
                     and abs(r["mass_each_g"] - 1e3 * part.mass()) < 0.011), None)
         look = "film" if part.group == "film" else LOOKS.get(part.material.split(" ")[0] if part.material not in LOOKS else part.material, "plastic")
+        if part.name == "belly_glass":  # One clear ply: what shows is the hatch under it
+            look = LOOKS["LW-PLA"]
         inside = place == "wing" and part.group not in ("film", "dbox", "skin", "core")
         entries.append(dict(
             name=part.name, group=groups.get(part.group, "Motor, battery and electronics"), place=place, look=look, points=points / 1e3, faces=faces, explode=move / 1e3,

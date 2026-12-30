@@ -131,22 +131,22 @@ def sheet_pod_sections(params, perf, ctx):
         return []
     page = dr.Page("Detail: pod across", dr.TABLOID, "2:1")
     page.heading("The pod across, 2:1, seen from ahead: what the shell holds, and how it opens",
-                 "Both halves of the shell are only taped, the top one over the bottom one's lip, so that the brick, the leads and the rods stay within reach.\n"
+                 "Both halves of the shell tuck into the tail cone behind and take one nylon screw in front, the top one over the bottom one's lip: the brick, the leads and the rods stay within reach.\n"
                  "The battery leaves through the hatch below. Two rubber bands hold it up, from hook to hook, and a balsa stop ahead of it; the hatch carries nothing.")
-    fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_hatch="#f9cb9c",
+    fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_tail_cone="#d9d2e9", pod_hatch="#f9cb9c",
                  boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", cell_band_front="#b03030", belly_glass="#40a070")
     shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pushrod_") and p.group == "linkage"}
     fills.update({k: FILL["wire"] for k in shapes if k.startswith("pushrod_")})
     lay = pod.avionics_layout(params)
     x_brick = float(np.clip(lay["battery"][1] - 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
     x_band = pod.cell_band_stations(params)[0] - pod.band_hook[0] / 2 - 0.6
-    x_tail = pod.shell_end(params) - 7.0  # In the rods' slots
+    x_tail = sum(pod.tail_cone_range(params)[2:]) / 2  # In the rods' holes
     y_line, z_line = tail.pushrod_paths(params)[1][0][1:]
     xb, zb = pod.boom_radius(params, x_band), geo.boom_z * MM
     s = 2 / dr.IN
     top = page.top - 1.0
     z_hi, z_lo = lay["brick"][3] + 4, lay["battery"][2] - 6
-    cuts = [("Through a band of the cell", x_band, 0.0), ("Through the brick", x_brick, 0.0), ("Through the rods' slots", x_tail, 0.0), ("Opened", x_brick, 1.0)]
+    cuts = [("Through a band of the cell", x_band, 0.0), ("Through the brick", x_brick, 0.0), ("Through the rods' holes", x_tail, 0.0), ("Opened", x_brick, 1.0)]
     labels = {}
     for k, (title, x, apart) in enumerate(cuts):
         o = np.array([dr.EDGE + 1.75 + 3.95 * k, top - s * (z_hi + 14)])
@@ -173,7 +173,7 @@ def sheet_pod_sections(params, perf, ctx):
     # What the colors are, by swatches
     y = page.bottom + 1.8
     page.text((dr.EDGE, y + 0.3), "Colors", weight="bold")
-    for name, text in (("pod_shell_top", "shell, top half: taped, comes straight up"), ("pod_shell_bottom", "shell, bottom half: taped, from below, with the lip"), ("pod_hatch", "battery hatch: taped"),
+    for name, text in (("pod_shell_top", "shell, top half: one screw, from above"), ("pod_shell_bottom", "shell, bottom half: one screw, from below; with the lip"), ("pod_tail_cone", "shell, tail cone: glued on the boom"), ("pod_hatch", "battery hatch: two hooks ahead, one screw behind"),
                        ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("cell_band_front", "rubber band round the cell"), ("belly_glass", "glass on the hatch, one ply"),
                        ("boom", "boom")):
         page.ax.add_patch(mpatches.Rectangle((dr.EDGE, y - 0.02), 0.22, 0.13, fc=fills[name], ec="k", lw=dr.THIN))
@@ -183,8 +183,9 @@ def sheet_pod_sections(params, perf, ctx):
     _note(page, (dr.EDGE + 5.2, page.bottom + 2.1), [
         f"- Parting: level, through the boom's axis, z {pod.parting_z(params):.1f}: the sides stand upright there, so each half draws straight off",
         f"- Lip on the bottom half, x {x_a:.1f} to {x_b:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
-        f"- The top half's two slots, each {pod.linkage_hole:g} wide, over the pushrods at z {z_line:.1f}: they stay in place while it comes off",
-        "- Order: motor mount on the boom; avionics mount and wing mount on from the tail; motor on its plate; brick; bottom half; pushrods; top half; tape",
+        f"- Tail cone from x {pod.tail_cone_range(params)[0]:.1f}: both halves reach {pod.tongue:g} into it, {pod.tongue_gap:g} of room; two holes {pod.exit_width:g} wide over the pushrods, z {z_line:.1f}",
+        f"- Screws: nylon M2 x {pod.shell_screw['length']:g}, countersunk: top and bottom at x {pod.shell_screw_place(params, 1)[0]:.1f}, hatch at x {pod.hatch_screw_place(params)[0]:.1f}",
+        "- Order: motor mount on the boom; avionics mount, tail cone and wing mount on from the tail; motor on its plate; brick; bottom half; pushrods; top half",
         f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_brick_room * MM - pod.brick_tape:.1f} clear over it at the least, under the shell's top",
         f"- Bands: contest rubber, a loop each, stretched {pod.cell_band['stretch']:g} times; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
     return [page]

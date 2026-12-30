@@ -66,7 +66,8 @@ passage_y = 3.0  # Of the pushrods' passages, either side of the plane of symmet
 pylon_slide = geo.wing_mount_slide * MM  # On the boom, either way, before it is glued, to set the CG (judged; `slide_range`)
 
 ### The grip [mm]
-grip = dict(length=36.0, depth=11.0, thickness=1.6)  # Under the sleeve, for thumb and finger (judged: a fingertip's width of flat)
+# Under the sleeve, for thumb and finger: hollow, its corners round, its front raked back so that grass slides off (judged: an auditor's 40 x 18 x 3)
+grip = dict(length=40.0, depth=18.0, thickness=3.0, rake=16.0, corner=4.0)
 grip_force = 5.0  # Of a launch by hand [N] (an audit, 2026-12-30: 3 to 5)
 
 ### What the mount is sized for, besides flight (judged)
@@ -187,7 +188,7 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
         ("tip caught or pushed back", yaw, "block's glue on the sheets, front", 2 * (2 * block_half[0]) ** 2 * 1e-6 * hw.balsa_shear_strength),
         ("nose first", nose, "both screws, sheared", holds["front"]["shear"] + holds["rear"]["shear"]),
         ("nose first", nose, "block's glue on the sheets", glued * 1e-6 * hw.balsa_rolling_shear_strength),
-        ("launch by the grip", f * grip_force, "grip's root", grip["length"] * grip["thickness"] * 1e-6 * 0.5 * hw.lw_pla_strength),
+        ("launch by the grip", f * grip_force, "grip's root", 2 * grip["length"] * pylon_wall * 1e-6 * 0.5 * hw.lw_pla_strength),
     ]
     out = [dict(case=c, load=float(l), part=p, strength=float(h), margin=float(h / l)) for c, l, p, h in rows]
     order = {c: min(r["margin"] for r in out if r["case"] == c) for c in {r["case"] for r in out}}
@@ -342,8 +343,16 @@ def pylon(params: dict) -> cq.Workplane:
     body = body.cut(room)
     body = body.union(sleeve)
     x0, x1, z0 = s["grip"]
-    d, t = grip["depth"], grip["thickness"]
-    fin = cq.Workplane("XZ", origin=(0, t / 2, 0)).polyline([(x0, z_boom), (x0, z_boom - s["r_out"] + 0.2), (x0 + d, z0), (x1 - 3, z0), (x1, z0 + 3), (x1, z_boom)]).close().extrude(t)
+    outline = lambda inset: [(x0 + 2 * inset, z_boom), (x0 + 1.4 * inset, z_boom - s["r_out"] + 0.2), (x0 + grip["rake"] + 0.7 * inset, z0 + inset),  # noqa: E731
+                             (x1 - 4 - inset, z0 + inset), (x1 - inset, z_boom)]
+
+    def slab(inset):
+        t = grip["thickness"] - 2 * inset
+        out = cq.Workplane("XZ", origin=(0, t / 2, 0)).polyline(outline(inset)).close().extrude(t)
+        return out.edges("|Y and <Z").fillet(grip["corner"] - inset)
+
+    fin = slab(0.0)
+    fin = fin.edges(cq.selectors.BoxSelector((x0 - 5, -5, z0 - 1), (x1 + 5, 5, z_boom - s["r_out"] - 0.5))).edges("not |Y").fillet(1.2).cut(slab(pylon_wall))
     body = body.union(fin)
     for k, screw in screws.items():
         r, n = screw["insert"][0] / 2, screw["insert"][1]

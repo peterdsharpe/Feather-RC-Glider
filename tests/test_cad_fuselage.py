@@ -327,7 +327,7 @@ def test_the_grip_is_under_the_wing_near_the_balance(name):
     params = load(name)
     x0, x1, z = wing_mount.layout(params)["grip"]
     cg = sequence.balance(params)["x"]
-    assert x1 - x0 >= 30 and x0 > pod.shell_end(params) + wing_mount.pylon_slide
+    assert x1 - x0 >= 40 and wing_mount.grip["depth"] >= 18 and x0 > pod.shell_end(params) + wing_mount.pylon_slide
     assert abs(cg - (x0 + x1) / 2) < 45
     assert "HOLD" in sequence.hold_text(params).upper() and "NOT by the pod" in sequence.hold_text(params)
 
@@ -436,6 +436,17 @@ def test_the_blades_are_twisted_to_their_pitch():
     assert blade.BoundingBox().ymax == pytest.approx(5.5 * 25.4 / 2, abs=0.8)
 
 
+def _untucked(params, part, shape, d_):
+    """A half of the shell, or the hatch, `d_` [mm] on its way off: its free end swings out to 4 deg or so, then it is drawn out of its other end, then away."""
+    up = {"pod_shell_top": 1, "pod_shell_bottom": -1, "pod_hatch": -1}[part]
+    box = shape.BoundingBox()
+    hatch = part == "pod_hatch"
+    pivot = cq.Vector(box.xmin if hatch else box.xmax, 0, 0.5 * (box.zmin + box.zmax))
+    angle = min(d_, 8.0) / 8.0 * (6.0 if hatch else 4.5)
+    out = shape.rotate(pivot, pivot + cq.Vector(0, 1, 0), angle * up * (-1 if hatch else 1))
+    return out.translate(cq.Vector((1 if hatch else -1) * min(max(d_ - 8.0, 0.0) / 2, 3.0), 0, up * max(d_ - 16.0, 0.0)))
+
+
 @pytest.mark.parametrize("name", FINAL)
 def test_the_pod_goes_together_in_the_sequences_order(name):
     """Each part of the pod moves into its place, in the build sequence's order and from the side it says, past everything
@@ -446,13 +457,14 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
     shapes = {n: s for p in assembly.fuselage_parts(params) for n, s in assembly.placed(params, p)}
     tail_, up, down, ahead = (1, 0, 0), (0, 0, 1), (0, 0, -1), (-1, 0, 0)
     length = params["x_tail"] * 1e3 - pod.boom_front(params)
-    order = [("avionics_mount", tail_), ("wing_mount", tail_), ("motor_plate", ahead), ("motor", ahead), ("motor_bolts", None), ("plate_screws", ahead), ("brick", up), ("pod_shell_bottom", down), ("battery", down), ("pod_hatch", down),
+    order = [("avionics_mount", tail_), ("pod_tail_cone", tail_), ("wing_mount", tail_), ("motor_plate", ahead), ("motor", ahead), ("motor_bolts", None), ("plate_screws", ahead), ("brick", up), ("pod_shell_bottom", down), ("battery", down), ("pod_hatch", down),
              ("pushrod_right", None), ("pushrod_left", None), ("pushrod_wire_front_right", None), ("pushrod_wire_front_left", None), ("pod_shell_top", up)]
     there = ["motor_mount", "boom"]
     for part, way in order:
         far = (0.0,) if way is None else (0.0, 0.3, 1.0, 3.0, 8.0, 16.0, 30.0, 45.0) if way != tail_ else (0.0, 1.0, 20.0, 100.0, 0.5 * length, length)
+        tucked = part in ("pod_shell_bottom", "pod_shell_top", "pod_hatch")  # Turned about the end that is tucked in, then drawn out of it
         for d_ in far:
-            moved = shapes[part] if way is None else shapes[part].translate(cq.Vector(*(d_ * w for w in way)))
+            moved = _untucked(params, part, shapes[part], d_) if tucked else shapes[part] if way is None else shapes[part].translate(cq.Vector(*(d_ * w for w in way)))
             A = moved.BoundingBox()
             for other in there:
                 B = shapes[other].BoundingBox()
@@ -462,13 +474,23 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
         there.append(part)
     # The same order in words
     steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)
-    words = ["Motor mount on the boom", "slide on the avionics mount", "then the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "the rods from behind through the wing mount's passages",
+    words = ["Motor mount on the boom", "slide on the avionics mount", "then the shell's tail cone", "and the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "the rods from behind through the wing mount's passages",
              "Shell's top on"]
     at = [steps.index(w) for w in words]
     assert at == sorted(at)
     # Both halves of the shell reach the boom behind, and close on each other
-    top, bottom, whole = shapes["pod_shell_top"], shapes["pod_shell_bottom"], pod.pod_shell(params).val()
-    assert whole.cut(top).cut(bottom).Volume() < 0.05
+    top, bottom, cone, whole = shapes["pod_shell_top"], shapes["pod_shell_bottom"], shapes["pod_tail_cone"], pod.pod_shell(params).val()
+    seam = 0.4 * 2 * onp.pi * 9 * pod.tongue_gap + 25.0  # Between the halves and the cone, and the two screws' heads [mm^3]
+    assert whole.cut(top).cut(bottom).cut(cone).Volume() < seam
+    # Neither half, nor the hatch, comes off without its screw: straight out it meets the cone or its opening's edge
+    assert top.translate(cq.Vector(0, 0, 1)).intersect(cone).Volume() > 0.5 and bottom.translate(cq.Vector(0, 0, -1)).intersect(cone).Volume() > 0.5
+    assert shapes["pod_hatch"].translate(cq.Vector(0, 0, -1)).intersect(bottom).Volume() > 0.1
+    # The cone ends as a plain ring, and its holes are closed all round
+    ring = cone.intersect(cq.Solid.makeBox(1.0, 50, 50, cq.Vector(pod.shell_end(params) - 1.0, -25, -35)))
+    r_in = pod.boom_radius(params, pod.shell_end(params))
+    assert ring.Volume() == pytest.approx(onp.pi * ((r_in + pod.shell_wall) ** 2 - r_in**2), rel=0.3)
+    x0, _, x1, x2 = pod.tail_cone_range(params)
+    assert cone.BoundingBox().xmin + 1 < x1 < x2 < cone.BoundingBox().xmax - 1
     end = cq.Solid.makeBox(0.3, 50, 50, cq.Vector(pod.shell_end(params) - 0.6, -25, -35))
     assert pod.boom(params).distance(whole.intersect(end)) < 2 * pod.clearance
 
@@ -480,7 +502,7 @@ def test_screws_and_wires_are_in_the_bill(design):
     if pod.has_spar_tube(params):
         pytest.skip("the wing of before 2026-12-27 is glued on its tube's sockets")
     bill = " ".join(r["parts"] + r["stock"] for r in bom.bom_rows(parts))
-    for word in ("wing_screw_front", "wing_insert_rear", "root_block", "M3 x", "cell_band", "battery_stop", "belly_glass", "blade_elastic", "wires and connectors", "contest rubber"):
+    for word in ("wing_screw_front", "wing_insert_rear", "root_block", "M3 x", "cell_band", "battery_stop", "belly_glass", "blade_elastic", "shell_screws", "antenna_sleeve", "wires and connectors", "contest rubber"):
         assert word in bill, word
     (boom,) = [r for r in bom.bom_rows(parts) if r["group"] == "boom"]
     assert boom["kind"] == "bought"

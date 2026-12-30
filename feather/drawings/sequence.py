@@ -290,11 +290,13 @@ def _tail_skins(params) -> list:
     name = params["vtail_skin"]
     dry = hw.skin_cloths[name][0]
     core = params["vtail_sheet_thickness"] * MM
-    return [f"Skin the panels before cutting them: for each a {core:.2g} mm {params.get('vtail_core') or 'balsa'} blank {tail.blank_margin:g} mm over the outline, and two plies of "
+    return [f"Before the skins, sand each core's rear edge from both faces, evenly over the last {tail.te_taper:g} mm to {tail.te_thickness:g} mm thick, a block on a strip of tape at the line (10 min for both): the plies then close over it to a trailing edge of "
+            f"{tail.te_thickness + 2 * skin['thickness'] * MM:.2f} mm. Left square, {tail.panel_thickness(params):.1f} mm thick, it would drag as much as the wing's mount and more",
+            f"Skin the panels before cutting them: for each a {core:.2g} mm {params.get('vtail_core') or 'balsa'} blank {tail.blank_margin:g} mm over the outline, and two plies of "
             f"{bom.cloth(name, full=True)}, cut on the bias (fibres at +-45 deg to the hinge), one for each face",
             f"Wet each ply on a waxed Mylar sheet with laminating epoxy, {(skin['areal_density'] - dry) * 1e3:.0f} g/m^2 of it: weigh the cloth and mix {(skin['areal_density'] - dry) / dry:.1f} times "
             f"that, blot the rest. Core between the two, both faces at once so that it stays flat; between two flat boards under {tail.LAYUP_PRESSURE / 1e3:g} kPa "
-            f"(50 g on each cm^2: {tail.LAYUP_PRESSURE * np.prod(tail.blank(params)) * 1e-6 / hw.g:.0f} kg on a panel), overnight. Peeled, it weighs {(hw.vtail_cores[params.get('vtail_core') or 'balsa']['density'] * params['vtail_sheet_thickness'] + 2 * skin['areal_density']) * 1e3:.0f} g/m^2, "
+            f"their edges at the taper's line and a strip of soft foam over and under the taper (50 g on each cm^2: {tail.LAYUP_PRESSURE * np.prod(tail.blank(params)) * 1e-6 / hw.g:.0f} kg on a panel), overnight. Peeled, it weighs {(hw.vtail_cores[params.get('vtail_core') or 'balsa']['density'] * params['vtail_sheet_thickness'] + 2 * skin['areal_density']) * 1e3:.0f} g/m^2, "
             "or it is too wet"]
 
 
@@ -370,7 +372,7 @@ def print_settings(params) -> list:
     how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
                wing_mount="standing on its nose; walls of two lines, the posts and the grip solid; 5 mm brim, no supports",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
-               pod_shell_top="as the bottom half", pod_hatch="on its front edge; one line; 5 mm brim",
+               pod_shell_top="as the bottom half", pod_tail_cone="on its wide end; one line; 5 mm brim", pod_hatch="on its front edge, its hooks on supports; one line; 5 mm brim",
                vtail_mount=f"standing on its closed rear end; walls of one line, no infill, its hollows left empty, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid",
                pushrod_guide="standing on their rear faces, in a row, front to rear; solid")
     if not pod.has_spar_tube(params):
@@ -394,16 +396,16 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "Motor mount on the boom, dry first: wrap sewing thread round the boom's end until it goes in snug, up to the four webs, then one drop of thin CA at the socket's rear. No epoxy: after a nose-in, "
         "a twist, or a drop of debonder, takes it off again",
         "Melt the two brass inserts into the wing mount's top with a soldering iron at about 200 C, flush, a drop of thin CA round each: M2 in front, M3 behind",
-        "From the boom's tail end slide on the avionics mount, tray up, then the wing mount, grip down and aft (still free). Avionics mount up against the motor mount's socket, turned level, one drop of CA at its rear. "
+        "From the boom's tail end slide on the avionics mount, tray up, then the shell's tail cone, its wide end ahead, and the wing mount, grip down and aft (both still free). Avionics mount up against the motor mount's socket, turned level, one drop of CA at its rear. "
         f"Motor's plate on the mount, its two nylon M2 x {pod.plate_screw['length']:g} screws from ahead: they also let the motor off again, spinner off first",
         f"Brick on the tray on {pod.brick_tape:g} mm foam tape, for the solder joints under it; join the motor's leads, check its direction with the propeller off",
-        f"Glue one ply of 25 g/m^2 glass on the hatch's outside with thin epoxy, over film, and let it cure: the airplane lands on it, with the cell {pod.avionics_layout(params)['battery'][2] - pod.shell_curves(params, pod.avionics_layout(params)['battery'][0])[0] + pod.shell_curves(params, pod.avionics_layout(params)['battery'][0])[2]:.1f} mm above",
-        f"Shell, bottom half: up from below, over the slot and round the boom. Its hole at the left edge is the antenna's: lead the bare last {pod.antenna['length']:g} mm out through it and leave it standing aft and out at 45 deg, "
-        "away from the carbon boom, which would shade it; never along the boom, never cut",
-        "Shell, top half: down from above, over the lip. Neither half is glued: a turn of clear tape round the pod behind the motor, one round its middle and one "
-        "just ahead of the pushrods' slots hold both. Leave the top off until the pushrods are in; slit the tapes to reach the brick, the leads and the rods again",
-        "Battery, whenever it needs charging or swapping: peel the hatch's tapes, slip both rubber bands off their hooks, the cell drops out. Back in: plug it, lead and plug up beside the slot behind the brick; "
-        "cell against its balsa stop; both bands under it and over their hooks; hatch; three strips of clear tape across the belly. The bands and the stop hold the cell, the hatch only the air out: "
+        f"Glue one ply of 25 g/m^2 glass on the hatch's outside with thin epoxy, over film, its screw's hole opened again when cured: the airplane lands on it, with the cell {pod.avionics_layout(params)['battery'][2] - pod.shell_curves(params, pod.avionics_layout(params)['battery'][0])[0] + pod.shell_curves(params, pod.avionics_layout(params)['battery'][0])[2]:.1f} mm above",
+        f"Shell, bottom half: its rear end into the tail cone, then its front up from below, over the slot and round the boom; one nylon M2 x {pod.shell_screw['length']:g} screw from below into the motor mount. Its hole at the left edge is the antenna's: lead the bare last {pod.antenna['length']:g} mm out through it and leave it standing aft and out at 45 deg, "
+        "away from the carbon boom, which would shade it; never along the boom, never cut. The PTFE sleeve goes round it in the hole, a drop of CA to the shell",
+        f"Shell, top half: its rear end into the cone, then its front down over the lip; one nylon M2 x {pod.shell_screw['length']:g} screw from above. With both halves on and level, tack the cone to the boom with a drop of thin CA at its "
+        "rear edge; take the top off, and run CA round inside. No half is ever glued: screw out, front up past the spinner's rim, and forward out of the cone. Leave the top off until the pushrods are in",
+        "Battery, whenever it needs charging or swapping: the hatch's one screw out, its rear end down, its two hooks out of the front edge; slip both rubber bands off their hooks, the cell drops out. Back in: plug it, lead and plug up beside the slot behind the brick; "
+        "cell against its balsa stop; both bands under it and over their hooks; hatch, hooks first, and its screw. The bands and the stop hold the cell, the hatch only the air out: "
         "shake the airplane, and tap it nose down on a cushion, with the hatch off: the cell may not move",
         *_propeller(params, sheets),
     ]))
@@ -413,7 +415,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"its OUTER face, {tail.bevel_width(params):.1f} mm at the inner one",
         f"Lay both pieces outer face up, {tail.hinge_gap:g} mm apart, and tape them there, on that face only: tape on both would have to stretch. "
         f"Swing it {tail.travel:g} deg either way: it must fall freely",
-        "Sand every other edge of the panels round, but not the tabs' (10 min): the front ones to a half circle, the tips and trailing edges just until they are no longer sharp",
+        "Sand the panels' front edges to a half circle, but not the tabs', and the tips just until they are no longer sharp (10 min); a wipe of thin epoxy on the bare foam. Leave the trailing edges, but for whiskers",
         f"Drill the horns' holes to {tail.horn_hole_diameter:g} mm: the wire must turn in them without shake, as {tail.hole_play:g} mm is {tail.hole_play * np.degrees(1 / tail.horn_hole_arm):.2f} deg of the tail. Glue them on the inner faces (inside the V), their "
         "foot just behind the bevel, the hole over the hinge",
         "Glue the panels' tabs into the adapter's sockets: the print sets both their angles. Slip the adapter on the boom, its end at the bore's bottom. With the wing screwed on as in step 4.1, sight from behind: "
@@ -433,7 +435,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
     out.append((f"Linkage: {linkage_text(params)}", [
         *_pushrods(params, perf, sheets),
         hold_text(params),
-        "Shell's top on, a rod in each slot of its tail; tape it. Move each ruddervator by hand, lightly, the servos on: it may give, and must not click. "
+        "Shell's top on, and its screw. Move each ruddervator by hand, lightly, the servos on: it may give, and must not click. "
         "Check the CG once more; test glide",
     ]))
     return out
