@@ -205,7 +205,7 @@ def what_if(params: dict, min_sink: dict) -> list:
     from feather import hardware as hw
     from feather.analysis import performance as pf
 
-    start = {k: min_sink[k] for k in ("speed", "alpha", "gamma")}
+    start = {k: min_sink[k] for k in ("speed", "alpha", "gamma", "elevator")}
 
     def sink(p=params, mass=None):
         design = d.make_design(p)
@@ -226,6 +226,138 @@ def what_if(params: dict, min_sink: dict) -> list:
         finally:
             hw.step_drag_coefficient = kept
     return out
+
+
+def build_twist(params: dict, min_sink: dict) -> dict:
+    """What the wing built with a twist it should not have costs at least sink (`min_sink`, of `performance.speed_polar`), the
+    twist growing in proportion to the distance from the root: 'one_half' [deg at the tip] on one half only is held by
+    'rudder' [deg] in a straight glide in 'sideslip' [deg], and 'both' [deg at the tip] on both sinks more by 'sink_more' [m/s],
+    nose down (washout), and by 'sink_more_up', nose up, trimmed again at the new speed of least sink.
+
+    One half's twist is half of it on both, and the other half against it from side to side: that is what a roll rate p does
+    to the angle of attack, p y / V, so its rolling moment is the damping in roll's at p b / 2V of that half angle. AeroBuildup
+    gives the derivatives, and the rudder's over +-2 deg. The bank that holds the sideslip, the wing's further twist in the
+    air, and the yawing moment of the unequal halves are left out."""
+    from feather import design as d
+    from feather import geometry as geo
+    from feather.analysis import performance as pf
+
+    one_half, both, step = 0.5, 1.0, 2.0
+    trim = pf.optimum(params, "min_sink", alpha_max=min_sink["alpha_max"], start=min_sink)["trim"]
+    aero = pf.analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
+    airplane = trim.airplane.with_control_deflections(deflections_deg={**trim.deflections_deg, "Rudder": step})
+    airplane.xyz_ref = trim.airplane.xyz_ref
+    turned = pf.analysis(airplane=airplane, op_point=trim.op_point).run()
+    # Per degree of sideslip and of rudder: no rolling moment but the twist's, no yawing moment
+    moments = np.array([[float(aero[k]) * np.pi / 180, float(turned[c]) / step] for k, c in (("Clb", "Cl"), ("Cnb", "Cn"))])
+    sideslip, rudder = np.linalg.solve(moments, [-float(aero["Clp"]) * np.radians(one_half / 2), 0.0])
+
+    def more(tip):
+        twisted = {**params, "wing_twists": (np.asarray(params["wing_twists"]) + tip * np.asarray(geo.wing_breaks(params))).tolist()}
+        return pf.optimum(d.make_design(twisted), "min_sink", alpha_max=min_sink["alpha_max"], start=min_sink)["sink_rate"] - min_sink["sink_rate"]
+
+    return dict(one_half=one_half, rudder=abs(rudder), sideslip=abs(sideslip), both=both, sink_more=more(-both), sink_more_up=more(both))
+
+
+def more_current(perf: dict, power: dict, extra: float = 0.05) -> dict:
+    """What `extra` [A] more from the battery all the time costs, as servos that hold a load draw it: 'minutes' of the time per
+    charge (`mission.mission`'s cheapest climbs in `power`, make_explorer's) and 'height' [m] of the climb per charge at full
+    throttle (as `feather.design`'s total_ascent)."""
+    from feather import hardware as hw
+    from feather.analysis import mission as m
+
+    climb = power["cheapest"]
+    kept, less = (m.mission(dict(climb, battery_current=climb["battery_current"] + more), perf["sink_rate"], capacity=perf["battery_capacity"],
+                            avionics_current=hw.avionics_current + more)["flight_time"][0] for more in (0.0, extra))
+
+    def ascent(more):
+        idle = hw.avionics_current + more
+        return perf["battery_capacity"] * hw.battery_usable_fraction / ((perf["climb_current"] + idle) / perf["climb_rate"] + idle / perf["sink_rate"])
+
+    return dict(idle=hw.avionics_current, extra=extra, minutes=(kept - less) / 60, height=ascent(0.0) - ascent(extra))
+
+
+# The tasks that the hours model (`feather.constructions.build`) leaves out of a built-up wing's hours, with the hands-on
+# minutes of each: all judged
+HOURS_LEFT_OUT = dict(
+    trial_joint=("Trial root joint: cut, glue and load it", 60),
+    braces=("The brace and its dummy: file and fit", 40),
+    te_splice=("A splice under a joint of the trailing-edge strip", 5),
+    proof_load=("Proof load of the root joint", 15),
+    dope=("Sand and dope the D-box", 25),
+    rib=("A rib: each half has its own at the root, the model one for both", None),  # Its own minutes in the model
+)
+
+
+def hours_left_out(construction: dict, bom: list) -> list:
+    """[(what, count, minutes each)] of what the hours of a built-up wing (`make_explorer._construction`) leave out."""
+    if construction["construction"] not in ("A", "A'"):
+        return []
+    hours = construction["hours"]
+    rib = sum(hours["minutes"][task][0] * n for task, n in (("rib", 1), ("tab_removal", 1), ("rib_cap", 2)))
+    ribs = sum(r["quantity"] for r in bom if r["group"] == "rib" and "_tail" in r["parts"]) - hours["counts"]["rib"]
+    counts = dict(te_splice=sum(r["quantity"] for r in bom if "te_splice" in r["parts"]), rib=max(round(ribs), 0))
+    rows = [(what, int(counts.get(k, 1)), rib if minutes is None else minutes) for k, (what, minutes) in HOURS_LEFT_OUT.items()]
+    return [row for row in rows if row[1]]
+
+
+def slow_modes(data: dict) -> dict:
+    """By air ('polar', 'polar_smooth'), what the slow motions do (`stability.over_speed`): 'grows', one entry of each that
+    grows at the speeds the airplane is designed for, and of each that does so at slower ones, and 'at_min_sink'.
+
+    A mode is 'neutral' if it takes more than `Settings.spiral_time_to_double_min` to double or halve. The slow pitching mode is
+    the phugoid, a swoop, unless it has no damping ratio: then one of its two roots is real and positive, a 'divergence' in pitch.
+    Its 'static_margin' is the least of those speeds', over +-1 deg of angle of attack: above zero, the divergence may be only
+    a jump of the derivatives, which are at a point, at a laminar bubble."""
+    from feather import design as d
+
+    perf, neutral = data["performance"], np.log(2) / d.Settings().spiral_time_to_double_min
+    slowest = 0.995 * min(perf["speed"], *perf["envelope_speeds"])
+    fastest = 1.08 * max(perf["envelope_speeds"])  # As the page's charts
+    out = {}
+    for air, q in (data.get("stability_over_speed") or {}).items():
+        def kinds(q, i):  # {mode: growth [1/s]} at a speed
+            spiral, slow, damping = (q[k][i] for k in ("spiral_eigenvalue", "phugoid_eigenvalue", "phugoid_damping"))
+            pitch = "divergence" if slow is not None and slow > 0 and damping is None else "phugoid"
+            return {k: v for k, v in (("spiral", spiral), (pitch, slow)) if v is not None}
+
+        at = [kinds(q, i) for i in range(len(q["speed"]))]
+        grows = []
+        for below in (False, True):
+            for mode in ("spiral", "phugoid", "divergence"):
+                found = [i for i, V in enumerate(q["speed"]) if at[i].get(mode, 0) > neutral and (V < slowest) == below and V <= fastest]
+                if found:
+                    worst = max(found, key=lambda i: at[i][mode])
+                    grows.append(dict(mode=mode, below=below, speeds=[q["speed"][i] for i in found], speed=q["speed"][worst], time_to_double=np.log(2) / at[worst][mode],
+                                      static_margin=min(q["static_margin"][i] for i in found)))
+        out[air] = dict(grows=grows)
+        least = (data.get("stability_at_min_sink") or {}).get(air)
+        if least:
+            out[air]["at_min_sink"] = dict(speed=least["speed"][0], modes={
+                mode: "neutral" if abs(v) <= neutral else "grows" if v > 0 else "dies out" for mode, v in kinds(least, 0).items()})
+    return dict(neutral_time=d.Settings().spiral_time_to_double_min, air=out)
+
+
+def sizes(paths: list, own: dict, log=print) -> list:
+    """The sizes on offer: the designs at `paths` (.json, each with its .performance.json beside it), smallest first, `own` (this
+    package's data) among them. The least sink of each is that of `performance.speed_polar`, so of its own page; the rest
+    are the optimizer's."""
+    from feather import design as d
+    from feather.analysis import performance as pf
+
+    rows = []
+    for path in map(Path, paths):
+        this = path.stem == own["name"]
+        perf = own["performance"] if this else json.loads(path.with_name(f"{path.stem}.performance.json").read_text())
+        if this:
+            sink = own["polar"]["min_sink"]["sink_rate"]
+        else:
+            log(f"{path.stem}: its least sink, for the table of sizes")
+            sink = pf.speed_polar(d.load_params(path))["min_sink"]["sink_rate"]
+        rows.append(dict(name=path.stem, own=this, sink_rate=sink, **{k: perf[k] for k in ("span", "turn_sink_rate", "mass", "total_ascent", "build_hours")}))
+    if not any(r["own"] for r in rows):
+        raise SystemExit(f"--sizes leaves out this package's own design, {own['name']}")
+    return sorted(rows, key=lambda r: r["span"])
 
 
 def limits(params: dict, settings: dict | None = None) -> dict:
@@ -306,6 +438,8 @@ def _csv(path: Path, columns: dict) -> None:
 
 def write_tables(d: dict, out: Path) -> None:
     """The page's main curves and tables as CSV, the units in the columns' names."""
+    from feather import hardware as hw
+
     for key, name in (("polar", "glide_ordinary_air"), ("polar_smooth", "glide_very_smooth_air")):
         q, st = d.get(key), (d.get("stability_over_speed") or {}).get(key)
         if q:
@@ -319,17 +453,24 @@ def write_tables(d: dict, out: Path) -> None:
         _csv(out / "full_elevator.csv", {"speed_m_s": e["speed"], "load_factor_g": e["load_factor"]})
     if d.get("circling"):
         c = d["circling"]["midday"]
+        thrown = [None if e is None else abs(e) + abs(r) for e, r in zip(c["elevator"], c["rudder"])]  # Of the ruddervator that has both
         _csv(out / "turn.csv", {"bank_deg": c["bank_angle"], "speed_m_s": c["speed"], "sink_rate_m_s": c["sink_rate"], "radius_m": c["radius"],
-                                "elevator_deg": c["elevator"], "rudder_deg": c["rudder"], "sideslip_deg": c["sideslip"]})
+                                "elevator_deg": c["elevator"], "rudder_deg": c["rudder"], "sideslip_deg": c["sideslip"], "ruddervator_deg": thrown,
+                                f"within_the_ruddervators_{hw.ruddervator_travel:g}_deg": [None if t is None else "yes" if t <= hw.ruddervator_travel else "NO" for t in thrown]})
     if d.get("mass"):
         m = d["mass"]["parts"]
         _csv(out / "mass.csv", {"part": [q["name"] for q in m], "mass_g": [1e3 * q["mass"] for q in m],
                                 **{f"{a}_mm": [1e3 * q[a] for q in m] for a in "xyz"}})
     if d.get("construction"):
         h, k = d["construction"]["hours"], d["construction"]["members"]
-        _csv(out / "hours.csv", {"task": list(h["breakdown"]), "hours": list(h["breakdown"].values()),
-                                 "count": [h["counts"][t] for t in h["breakdown"]], "minutes_each": [h["minutes"][t][0] for t in h["breakdown"]]})
-        _csv(out / "wing_margins.csv", {"y_m": k["y"], **{name: v if isinstance(v, list) else [v] * len(k["y"]) for name, v in k["margins"].items()}})
+        left = (d.get("package") or {}).get("hours_left_out") or []
+        _csv(out / "hours.csv", {"task": [*h["breakdown"], *(what for what, _, _ in left)],
+                                 "hours": [*h["breakdown"].values(), *(n * minutes / 60 for _, n, minutes in left)],
+                                 "count": [*(h["counts"][t] for t in h["breakdown"]), *(n for _, n, _ in left)],
+                                 "minutes_each": [*(h["minutes"][t][0] for t in h["breakdown"]), *(minutes for _, _, minutes in left)],
+                                 "in_the_design_s_hours": ["yes"] * len(h["breakdown"]) + ["no"] * len(left)})
+        # The optimizer's margins (`constructions._margin`), but caps_fit: the room for the web, of 5% of the chord
+        _csv(out / "wing_margins.csv", {"y_m": k["y"], **{name if name == "caps_fit" else f"{name}: (1-u)/(1+u), u the share of the limit used": v if isinstance(v, list) else [v] * len(k["y"]) for name, v in k["margins"].items()}})
 
 
 def write_page(out: Path) -> Path:
@@ -341,6 +482,8 @@ def write_page(out: Path) -> Path:
              for folder in FOLDERS if (out / folder).is_dir()}
     d = data["designs"][data["order"][0]]
     d["package"]["files"] = files
+    if d.get("stability_over_speed"):
+        d["package"]["slow_modes"] = slow_modes(d)
     d["package"]["folders"] = {k: v for k, v in FOLDERS.items() if (out / k).exists() or k == "index.html"}
     d["package"]["bytes"] = {k: sum(p.stat().st_size for p in (out / k).rglob("*") if p.is_file()) for k in files}
     html = (explorer.SOURCE / "page.html").read_text()  # Its frame, styles and tabs, around the package's own body
@@ -357,8 +500,8 @@ def write_page(out: Path) -> Path:
     return out / "index.html"
 
 
-def make(design: Path, out: Path, others: dict = None, log=functools.partial(print, flush=True)) -> Path:
-    """The whole package of the design at `design`, in `out`; `others`: `other_wings`."""
+def make(design: Path, out: Path, others: dict = None, size_paths: list = (), log=functools.partial(print, flush=True)) -> Path:
+    """The whole package of the design at `design`, in `out`; `others`: `other_wings`; `size_paths`: of `sizes`."""
     import plotly  # noqa: F401  (The page's charts, at the end: missing, it fails here, before the long part)
 
     from feather import design as d
@@ -391,7 +534,10 @@ def make(design: Path, out: Path, others: dict = None, log=functools.partial(pri
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf), limits=limits(params, settings), joint=joint(params), springs=springs(params, perf),
         what_if=what_if(params, min_sink) if min_sink else [], commit=package._git("rev-parse", "--short", "HEAD"),
-        built=time.strftime("%Y-%m-%d"), others=others,
+        built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
+        build_twist=build_twist(params, min_sink) if min_sink else None,
+        more_current=more_current(perf, data["power"]) if data.get("power") else None,
+        hours_left_out=hours_left_out(data["construction"], cad["bom"]) if data.get("construction") else [],
     ))
     page = new / "analysis" / "page.json"
     page.write_text(json.dumps(dict(order=[data["name"]], designs={data["name"]: data}, trades=None, built=time.strftime("%Y-%m-%d %H:%M")),
@@ -417,14 +563,20 @@ if __name__ == "__main__":
     parser.add_argument("--others", type=Path, nargs="+", default=[], metavar="DESIGN",
                         help="designs to set beside one another: one of this construction, then the other wings of its round")
     parser.add_argument("--others-note", default="", help="what the page says of them")
+    parser.add_argument("--sizes", type=Path, nargs="+", default=[], metavar="DESIGN",
+                        help="the sizes on offer, this design among them, for a table on Summary")
     args = parser.parse_args()
     others = other_wings(args.others, args.others_note) if args.others else None
     if args.page_only:
-        if others:
+        if others or args.sizes:
             page = args.out_dir / "analysis" / "page.json"
             data = json.loads(page.read_text())
-            data["designs"][data["order"][0]]["package"]["others"] = others
+            own = data["designs"][data["order"][0]]
+            if others:
+                own["package"]["others"] = others
+            if args.sizes:
+                own["package"]["sizes"] = explorer.jsonable(sizes(args.sizes, own))
             page.write_text(json.dumps(data, allow_nan=False, separators=(",", ":")))
         print(write_page(args.out_dir))
     else:
-        make(args.design, args.out_dir, others)
+        make(args.design, args.out_dir, others, args.sizes)

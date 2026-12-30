@@ -334,10 +334,13 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None, n_crit:
 
     `alpha_max` [deg] keeps the solution below stall (default: the stall angle from `stall`). `n_crit` is NeuralFoil's:
     9 for ordinary air, 11 for very smooth air and a clean wing.
-    `start` (a dict of speed [m/s], alpha and gamma [deg]) is where the solution starts: by default
-    the best glide of that kind in a `trimmed_sweep` below the stall. Where the laminar bubble makes
+    `start` (a dict of speed [m/s], alpha, gamma and, if known, elevator [deg]) is where the solution starts: by
+    default the best glide of that kind in a `trimmed_sweep` below the stall. Where the laminar bubble makes
     the trimmed lift jump, the polar can have a second, poorer minimum at higher speed, at which a
-    fixed start stopped (an EPS core: 0.249 m/s at 3.70 m/s against 0.183 at 2.96).
+    fixed start stopped (an EPS core: 0.249 m/s at 3.70 m/s against 0.183 at 2.96). The solver can still leave a
+    good start for such a dip, so its barrier starts low; and `speed_polar`, which has the glides to tell, starts
+    again from the best of them if one is better. (With IPOPT's own barrier, wing A in very smooth air went from a start
+    of 0.184 m/s at 2.17 m/s to 0.190 at 2.52, against the 0.185 at 2.21 that this finds.)
 
     Returns a dict: speed [m/s], sink_rate [m/s], LD, CL, alpha [deg], elevator [deg], gamma [deg],
     reynolds (of the wing's mean aerodynamic chord), and trim (the solved `asb.Trim`).
@@ -355,6 +358,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None, n_crit:
                 speed=float(sweep["speed"][i]),
                 alpha=float(sweep["alpha"][i]),
                 gamma=-float(np.degrees(np.arctan2(sweep["CD"][i], sweep["CL"][i]))),
+                elevator=float(sweep["elevator"][i]),
             )
     opti = asb.Opti()
     speed = opti.variable(init_guess=start["speed"], lower_bound=0.5, upper_bound=30)
@@ -363,6 +367,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None, n_crit:
         opti, design, speed, design.mass_props_TOGW, ["Elevator"], 0.0, gamma, init_alpha=start["alpha"], n_crit=n_crit
     )
     opti.set_initial(trim.op_point.alpha_deg, start["alpha"])
+    opti.set_initial(trim.deflections_deg["Elevator"], start.get("elevator", 0.0))
     drag_area = dsn_module.parasite_drag_area(design.params, speed)
     opti.subject_to(
         [
@@ -377,7 +382,7 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None, n_crit:
     else:
         raise ValueError(f"Unknown kind {kind!r}")
     correction = trim.induced_correction
-    sol = opti.solve(verbose=False, max_iter=500)
+    sol = opti.solve(verbose=False, max_iter=500, options={"ipopt.mu_strategy": "monotone", "ipopt.mu_init": 1e-4})
     correction = float(sol(correction))
     trim = sol(trim)
     drag_area = float(sol(drag_area)) if np.is_symbolic(drag_area) else drag_area
@@ -403,6 +408,8 @@ def speed_polar(params, speeds=None, n_crit: float = 9.0) -> dict:
     `speeds` [m/s] default to 30 speeds from 2% above stall to 3 times the minimum-sink speed. Each glide starts from the
     last that trimmed on its side of minimum sink, outward from there: started from the slowest, one trim beyond the
     stall (alpha 22 deg) was the next one's guess, and 13 of 30 glides of a design were lost. A trim beyond the stall is NaN.
+    Where a glide beats `optimum`'s min_sink or best_glide, which then stopped in a local dip, that is solved again from
+    the glide.
 
     Returns a dict of arrays over speed: speed [m/s], sink_rate [m/s], LD, CL, alpha [deg],
     elevator [deg] (positive trailing edge down), gamma [deg], confidence (NeuralFoil's, of the
@@ -431,6 +438,13 @@ def speed_polar(params, speeds=None, n_crit: float = 9.0) -> dict:
                 continue
             if result["alpha"] <= stall_point["alpha"] + 1.0:  # The stall is the undeformed wing's
                 found[i] = guess = {k: float(v) for k, v in result.items()}
+    for kind, merit in (("min_sink", lambda q: -q["sink_rate"]), ("best_glide", lambda q: q["LD"])):
+        best = max((q for q in found.values() if q["alpha"] <= stall_point["alpha"]), key=merit, default=None)
+        if best is not None and merit(best) > merit(points[kind]):
+            start = {**best, "elevator": best["Elevator"]}
+            again = optimum(design, kind, alpha_max=stall_point["alpha"], start=start, n_crit=n_crit)
+            again.pop("trim")
+            points[kind] = max(points[kind], again, key=merit)
     glides = {k: np.array([found[i][k] if i in found else np.nan for i in range(len(speeds))])
               for k in ("sink_rate", "LD", "CL", "alpha", "Elevator", "gamma", "confidence")}
     return dict(
