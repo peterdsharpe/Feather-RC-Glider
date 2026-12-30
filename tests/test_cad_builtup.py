@@ -430,7 +430,13 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
     depth = np.mean(root.stack_inner(True, xs) - root.stack_inner(False, xs)) - 2 * b.BRACE_GLUE
     assert depth == pytest.approx(brace["height"], abs=0.02)
     assert 6 * brace["moment"] / (brace["thickness"] * 1e-3 * (depth * 1e-3) ** 2) == pytest.approx(brace["stress"], rel=0.15)
-    if margin >= b.BRACE_BOND_MARGIN - 0.02 and brace["stress"] <= b.BRACE_STRENGTH:
+    assert brace["plate_margin"] == pytest.approx(b.BRACE_STRENGTH / (b.FITTING_FACTOR * brace["stress"]))  # The fitting's factor on the plate as on the glue
+    trial = b.brace_trial_depth(p) * 1e-3  # A trial joint's plate, square-edged, bends to the brace's stress
+    assert 6 * brace["moment"] / (brace["thickness"] * 1e-3 * trial**2) == pytest.approx(brace["stress"])
+    assert 0.9 * depth < trial * 1e3 < 1.01 * depth
+    lower, higher = sorted([brace["plate_margin"], brace["bond_margin"]])
+    assert part.label.index(f"margin {lower:.2f}") <= part.label.index(f"margin {higher:.2f}")
+    if margin >= b.BRACE_BOND_MARGIN - 0.02 and brace["plate_margin"] >= b.BRACE_MARGIN:
         assert "TOO WEAK" not in part.label
     else:
         assert "TOO WEAK" in part.label
@@ -441,7 +447,7 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
 
 
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", None, None), ("A1_h1_b5_thincaps", None, None), ("H_h1_b5_x", None, None),
-                                              ("A_h1_b4_x", 6, 1.4), ("A_h1_b4_x", 3, 1.7)])
+                                              ("A_h1_b4_x", 6, 1.35), ("A_h1_b4_x", 4, 1.75), ("H_h1_b5_x", 5, 1.75)])
 def test_each_half_slides_onto_the_brace(name, bays, span):
     """The filed brace enters each half along its spar caps, all the way home, past the caps, web, root rib, sheets and rib
     caps; square to the root, a swept wing's would jam. Its bond has its margin, and the joint's mass its allowance."""
@@ -454,7 +460,7 @@ def test_each_half_slides_onto_the_brace(name, bays, span):
         p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
     brace = b._brace(p)
     (part,) = [q for q in b.parts(p) if q.name == "dihedral_brace"]
-    assert brace["bond_margin"] >= 1.5 and brace["stress"] <= b.BRACE_STRENGTH and "TOO WEAK" not in part.label
+    assert brace["bond_margin"] >= 1.5 and brace["plate_margin"] >= 1.25 and "TOO WEAK" not in part.label
     assert part.mass() + 4 * brace["bond_area"] * 0.2 * 1.2e-9 < 0.7 * b.hw.wing_joint_mass[p["wing_construction"]]  # 0.2 mm of epoxy; the rest for the tips
     plate = assembly.part_shape(part)
     assert plate.isValid() and plate.Volume() < part.area() * part.thickness  # Filed from its blank

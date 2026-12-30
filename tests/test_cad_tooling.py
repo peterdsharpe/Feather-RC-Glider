@@ -162,7 +162,7 @@ def test_the_half_lifts_off_the_jig(a_strip):
 def test_every_printed_part_fits_the_bed(a_parts):
     printed = [p for p in a_parts if getattr(p, "printed", False)]
     assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_cradle", "jig_incidence_gauge", "jig_root_fence",
-                                          "jig_fit_coupon", "jig_web_square", "jig_joining"}
+                                          "jig_fit_coupon", "jig_web_square", "jig_joining", "jig_nose_gauge"}
     for p in printed:
         shape = p.shape
         assert shape.isValid(), p.name
@@ -248,6 +248,31 @@ def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
         root = jig.geo.make_wing_airfoil(p).lower_coordinates(u)[:, 1] * c
         assert i < len(ys) - 1 or np.abs(expected - root).max() > 0.05  # At the tip, not the root's airfoil
         _gauge_is_the_ribs_lower_edge(p, i, y, jig._incidence_gauge(p, i, rails))
+
+
+@pytest.mark.parametrize("bays, span", [(None, None), (4, 1.35), (6, 1.75)])
+def test_nose_gauges_are_each_rib_s_nose(bays, span):
+    """One a rib, with one notch more than its number: the outer section's nose slides home in its slot, and one 0.1 mm bigger
+    all round does not. The slot's bottom takes the design's own radius, no sharper than the build holds."""
+    from feather.cad import builtup
+
+    p = d.load_params(Path(__file__).resolve().parent / "data" / "A_h1_b4_x.json")
+    if bays:
+        p.update(span=span, rib_spacing=span / 2 / bays)
+        p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
+    ys = jig.rib_stations(p)
+    gauges = [jig._nose_gauge(p, i) for i in range(len(ys))]
+    for i, (y, g) in enumerate(zip(ys, gauges)):
+        assert g.isValid() and len(g.Solids()) == 1 and jig.nose_radius(p, y) > 0.9e3 * hw.leading_edge_radius_min  # (The design holds the root's and the tip's)
+        contour = builtup.station(p, y).contour
+        contour = contour[contour[:, 0] < jig.NOSE_REACH - 0.1]
+        nrm = np.gradient(contour, axis=0)
+        nrm = np.stack([nrm[:, 1], -nrm[:, 0]], axis=1) / np.linalg.norm(nrm, axis=1)[:, None]
+        for off, inside in ((-0.03, False), (0.1, True)):
+            q = builtup.station(p, y).to_half(contour + off * nrm)
+            assert all(_inside(g, (x, y + 1.0, z)) == inside for x, z in q[::9])
+        front = [f for f in g.Faces() if f.BoundingBox().xmax < builtup.station(p, y).to_half(np.array([[1.05 - jig.NOSE_WALL, 0.0]]))[0, 0] + 0.2]
+        assert len(front) == 3 * i + 4  # Two slants a notch and the edge's pieces between them
 
 
 def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):

@@ -590,9 +590,10 @@ def _nose_gauge(params, i) -> cq.Solid:
     top, bottom = (np.interp(x, *line.T) for line in (st.outer_upper, st.outer_lower))
     lo, hi = bottom.min() - NOSE_WALL, top.max() + NOSE_WALL
     edge = [(NOSE_REACH, hi), (-NOSE_WALL, hi)]
-    for k in range(i + 1):  # Its rib's number, and one, in notches 1 mm wide and deep down its front edge
-        z = hi - 1.5 - 1.8 * k
-        edge += [(-NOSE_WALL, z), (1 - NOSE_WALL, z - 0.5), (-NOSE_WALL, z - 1.0)]
+    pitch = min(1.8, (hi - lo - 2.0) / (i + 1))
+    for k in range(i + 1):  # Its rib's number, and one, in notches 1 mm deep down its front edge
+        z = hi - 1.5 - pitch * k
+        edge += [(-NOSE_WALL, z), (1 - NOSE_WALL, z - 0.3 * pitch), (-NOSE_WALL, z - 0.6 * pitch)]
     edge += [(-NOSE_WALL, lo), (NOSE_REACH, lo)]
     slot = [*zip(x[::-1], bottom[::-1]), *zip(x[1:], top[1:])]
     pts = st.to_half(np.array(edge + slot))
@@ -603,6 +604,11 @@ def nose_radius(params, y) -> float:
     """Of the outer section's leading edge [mm] at span y [mm]."""
     eta = float(np.clip(y / half_span(params), 0, 1))
     return float(geo.wing_airfoil_at(params, eta).LE_radius()) * float(np.ravel(geo.wing_chords(params, eta))[0]) * MM
+
+
+def nose_drill(params) -> float:
+    """The drill [mm, to 0.1 below] whose shank reaches the bottom of every nose gauge's slot, printed true."""
+    return float(np.floor(20 * min(nose_radius(params, y) for y in rib_stations(params)) + 0.05) / 10)
 
 
 def gauge_lay(params, i) -> np.ndarray:

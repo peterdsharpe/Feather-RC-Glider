@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from feather import hardware as hw
-from feather.cad.parts import FlatPart, StockPart
+from feather.cad.parts import FlatPart, SolidPart, StockPart
 
 BALSA_LENGTH = 914.0  # [mm] Of balsa sheet and strip as sold, 36 in
 CARBON_LENGTH = 1000.0  # [mm] Of carbon strip and rod as sold (judged: the usual length)
@@ -132,28 +132,31 @@ def stock_to_buy(params, parts) -> list[dict]:
     for (material, stock), pieces in strips.items():
         sold = BALSA_LENGTH if material == "balsa" else CARBON_LENGTH
         n = _lengths(pieces, sold)
-        out.append((stock, f"{sold:.0f} long", f"{len(pieces)} pieces, {sum(pieces) / 1e3:.2f} m in all, out of {n}" + (", the trial joint's caps among them" if any(p == trial for p in pieces) else ""), _with_spare(n)))
+        out.append((stock, f"{sold:.0f} long", f"{len(pieces)} pieces, {sum(pieces) / 1e3:.2f} m in all, out of {n}" + (", with the trial joint's caps" if any(p == trial for p in pieces) else ""), _with_spare(n)))
     plates = [p for p in flat if p.material == "carbon_plate"]
     if plates:
         w, h = np.max([_bbox(p.outline) for p in plates], axis=0)
         n = sum(copies(p) for p in plates) + 1  # And the trial joint's
-        out.append((f"carbon plate, {plates[0].thickness:g} mm, 0/90 weave or cross-ply", f"{np.ceil((w + 10) / 10) * 10:.0f} x {np.ceil(_with_spare(n) * (h + 3) / 10) * 10:.0f}, the fibres along its edges",
-                    f"brace, dummy and trial joint: {n} strips {w:.0f} x {h:.0f}, their length along a fibre", 1))
+        out.append((f"carbon plate, {plates[0].thickness:g} mm, 0/90 fibres", f"{np.ceil((w + 10) / 10) * 10:.0f} x {np.ceil(_with_spare(n) * (h + 3) / 10) * 10:.0f}",
+                    f"brace, dummy, trial joint: {n} strips {w:.0f} x {h:.0f}, long along a fibre", 1))
         root = builtup.station(params, 0.0)
-        out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(root.h_web):.0f} mm (spruce or beech)", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to its depth", 1))
+        out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(root.h_web):.0f} mm, spruce", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to its depth", 1))
     films = [p for p in flat if p.group == "film"]
     if films:
         w, h = np.max([_bbox(p.outline) for p in films], axis=0)
         n = sum(copies(p) for p in films)
-        out.append((f"Mylar film, {films[0].thickness * 1e3:.3g} um", f"{np.ceil((w + 40) / 10) * 10:.0f} x {np.ceil((h + 40) / 10) * 10:.0f} pieces", f"{n} pieces, with 20 all round to hold", _with_spare(n)))
-    for material in dict.fromkeys(p.material for p in flat if cloth(p.material)):
-        area = sum(p.area() * copies(p) for p in flat if p.material == material) * 1e-6
-        out.append((cloth(material), "square metres", f"{area:.2f} m^2 of parts, and as much again for the bias, the edges and spoilage", f"{np.ceil(20 * area) / 10:.1f}"))
+        out.append((f"Mylar film, {films[0].thickness * 1e3:.3g} um", f"{np.ceil((w + 40) / 10) * 10:.0f} x {np.ceil((h + 40) / 10) * 10:.0f}", f"{n} pieces, with 20 all round to hold", _with_spare(n)))
+    cured = dict(glass=hw.glass_ply, carbon_tissue=hw.carbon_tissue)  # The wing's skins, which are solids
+    skins = [(p.material, p.area() * 1e-6 if isinstance(p, FlatPart) else p.mass() / cured[p.material]["areal_density"], copies(p)) for p in parts
+             if isinstance(p, FlatPart) and cloth(p.material) or isinstance(p, SolidPart) and p.material in cured]
+    for material in dict.fromkeys(m for m, _, _ in skins):
+        area = sum(a * n for m, a, n in skins if m == material)
+        out.append((cloth(material), "m^2", f"{area:.2f} m^2 of parts; as much again for bias, edges, spoilage", f"{np.ceil(20 * area) / 10:.1f}"))
     core = [p for p in flat if p.group == "vtail_panel" and p.material != "balsa"]
     if core:
         area = sum(p.area() * copies(p) for p in core) * 1e-6
         side = np.max([_bbox(p.outline) for p in core], axis=0)
-        out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "square metres", f"the V-tail's core, {area:.3f} m^2, no piece longer than {side.max():.0f}, and half again", f"{np.ceil(150 * area) / 100:.2f}"))
+        out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "m^2", f"the V-tail's core: {area:.3f} m^2, pieces to {side.max():.0f} long; half again", f"{np.ceil(150 * area) / 100:.2f}"))
     for stock, size, extra, use in (("music wire", BALSA_LENGTH, 0.0, "the return springs"), ("Spectra", 1000.0, 400.0, "the pull lines, and 200 to tie each"),
                                     ("bamboo", 200.0, 0.0, "the wing's pegs"), ("rubber", 1000.0, 200.0, "the wing's band, and 200 to tie it")):
         found = [p for p in parts if isinstance(p, StockPart) and p.material == stock]
@@ -163,7 +166,7 @@ def stock_to_buy(params, parts) -> list[dict]:
     for material in ("LW-PLA", "PLA"):
         grams = sum(p.mass() * copies(p) for p in parts if getattr(p, "printed", False) and p.material == material) * 1e3
         if grams:
-            out.append((f"{material} filament", "grams", f"{grams:.0f} g of parts" + (", the jig's among them" if material == "LW-PLA" else ""), f"{np.ceil(grams * 1.5 / 10) * 10:.0f}"))
+            out.append((f"{material} filament", "g", f"{grams:.0f} g of parts" + (", the jig's among them" if material == "LW-PLA" else ""), f"{np.ceil(grams * 1.5 / 10) * 10:.0f}"))
     if params["wing_construction"] not in ("A", "A'"):
         out.append((f"foam board, {builtup.C.settings_of(params).foam}", "see hotwire/", "the cores' blocks", "as cut"))
     return [dict(zip(COLUMNS, ("stock to buy", item, "bought", "bought", "", need, size, buy, "", ""))) for item, size, need, buy in out]
@@ -176,7 +179,7 @@ def joining_length(params) -> float:
 
 def tools(params) -> list[dict]:
     """Rows of the BOM (`COLUMNS`, no masses) for the tools that the build sequence names and the package does not make."""
-    from feather.cad import builtup
+    from feather.cad import builtup, jig
 
     ribbed, built_up = params["wing_construction"] in ("A", "A'", "H"), params["wing_construction"] in ("A", "A'")
     half = params["span"] / 2 * 1e3
@@ -192,7 +195,7 @@ def tools(params) -> list[dict]:
            ("weights, 10 to 200 g", "the servos' pull (part 3), the springs", "a set")]
     if built_up:
         out[1:1] = [("Cricut Maker with its knife blade", "the balsa (cut/)", "mat 12 x 24 in"),
-                    ("1.0 mm drill", "its shank tries the nose gauges' slots", "one"),
+                    (f"{jig.nose_drill(params):.1f} mm drill", "its shank tries the nose gauges' slots", "one"),
                     ("sandbags, 0.5 kg, long and thin", "press the D-box into its cradle, end to end", f"{half / 100:.0f}")]
     if ribbed:
         out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),

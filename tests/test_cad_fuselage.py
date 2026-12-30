@@ -210,6 +210,19 @@ def test_pull_lines_reach_the_horns(design):
         horn = shapes[f"vtail_horn_{name}"]
         assert horn.distance(cq.Vertex.makeVertex(*end)) < 1.5  # In the hole's rim
         assert side * path[-1][1] > 0
+        if not pod.has_spar_tube(params):  # Through the mount's holes, and clear over its rear collar
+            line = cq.Wire.makePolygon([cq.Vector(*q) for q in path[:3]])
+            assert shapes["wing_mount"].distance(line) > 0.2
+
+
+@pytest.mark.parametrize("name", FINAL)
+def test_pull_lines_pass_the_saddle_in_its_holes(name):
+    """A saddle's holes are in its front frame and its spar bulkhead; behind them the lines clear the rear collar."""
+    params = load(name)
+    mount, s = pod.wing_mount(params).val(), pod.saddle_layout(params)
+    for path in pod.pull_line_paths(params).values():
+        assert path[1][0] < s["x_spar"] + 6  # The last passage is the bulkhead's
+        assert mount.distance(cq.Wire.makePolygon([cq.Vector(*q) for q in path[:3]])) > 0.2
 
 
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "B1_xps"])

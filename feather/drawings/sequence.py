@@ -128,7 +128,7 @@ def _wing_ribbed(params) -> list:
             "Sand the nose round, off the jig, the half in soft foam: trim the two sheets' front edges flush with each other, then 240 paper on a soft block, in strokes along the span, working from both surfaces to the front. "
             "At each rib the nose gauge with that rib's notches (one more than its number; turned over for the left half) goes on square to the chord, to its bottom, with no light round it. Radius, root to tip: "
             + ", ".join(f"{jig.nose_radius(params, y):.2f}" for y in builtup.rib_stations(params)) + f" mm. Sharper than {hw.leading_edge_radius_min * MM:.1f} mm it dents and stalls abruptly; blunter, it sinks faster. "
-            "First try the gauges themselves: a drill's shank of 1.0 mm must reach the bottom of the slot, or clear it with a needle file",
+            f"First try the gauges themselves: a drill's shank of {jig.nose_drill(params):.1f} mm must reach the bottom of the slot, or clear it with a needle file",
         ]
     else:
         ahead = jig.CLEAR + 4

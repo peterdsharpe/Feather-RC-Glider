@@ -167,3 +167,36 @@ def test_export(tmp_path):
     assert stls == set(assembly.printed_parts(DESIGN_2023))
     imported = cq.importers.importStep(str(tmp_path / "feather.step"))
     assert len(imported.solids().vals()) >= 10
+
+
+def test_hinge_moment_is_thin_airfoil_theory_s():
+    """Hinged at the leading edge, the flap is the whole plate: its lift 2 pi a at the quarter chord, so pi / 2 about the hinge."""
+    assert tail.hinge_moment_coefficient(1e-9) == pytest.approx(np.pi / 2, rel=1e-3)
+    # By the flap's Fourier series, integrated on its own points
+    hinge, n = 0.58, np.arange(1, 4001)
+    t_h = np.arccos(1 - 2 * hinge)
+    t = np.linspace(t_h, np.pi, 4001)[:-1]
+    load = 4 * ((1 - t_h / np.pi) / np.tan(t / 2) + (2 * np.sin(np.outer(t, n)) * np.sin(n * t_h) / (n * np.pi)) @ np.ones(len(n)))
+    x = (1 - np.cos(t)) / 2
+    assert tail.hinge_moment_coefficient(hinge) == pytest.approx(np.trapezoid(load * (x - hinge), x) / (1 - hinge) ** 2, rel=0.01)
+
+
+@pytest.mark.parametrize("name, dive", [("A_h1_b4_x", 10.0), ("A_h1_b4_x", 11.5), ("A1_h1_b5_thincaps", 10.0), ("H_h1_b5_x", 10.0)])
+def test_return_springs_hold_the_ruddervators_out(name, dive):
+    """The spring's moment is `spring_factor` times the air's, at the glide's trim at the dive speed and at full throw out at the
+    fastest trimmed speed; in still air it still pulls out at full throw, so the line never goes slack; the wire holds."""
+    params = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
+    perf = dict(elevator=4.7, envelope_elevators=[4.1, 6.8], envelope_speeds=[2.1, 4.7], dive_speed=dive)
+    s = tail.return_spring(params, perf)
+    assert s["trim"] == 6.8 and s["dive"] == dive and s["fast"] == 4.7
+    for deflection, speed in ((6.8, dive), (tail.travel, 4.7)):
+        assert s["moment"][deflection] >= tail.spring_factor * tail.air_moment(params, speed, deflection) > 0
+    assert min(s["margin_trim"], s["margin_full"]) < 1.05 * tail.spring_factor + 5 * s["rate"] / min(s["air_trim"], s["air_full"])  # No stronger than asked, to 5 deg
+    # A wire's torque by its twist, G J / L
+    twist = np.radians(s["free"] + tail.travel)
+    torque = tail.spring_shear_modulus * np.pi * (tail.spring_wire * 1e-3) ** 4 / 32 / (tail.spring_legs[1] * 1e-3) * twist
+    assert s["moment"][-tail.travel] == pytest.approx(torque * 1e3)
+    assert s["stress"] < tail.spring_strength
+    assert s["pull"] * tail.horn_hole_arm * np.cos(np.radians(tail.travel)) == pytest.approx(s["moment"][-tail.travel] + s["air_full"])
+    y = tail.spring_path(params)[:, 1]
+    assert np.ptp(y) == tail.spring_legs[1] and y.max() < params["vtail_panel_span"] * 1e3 - 5
