@@ -29,6 +29,7 @@ same. Run:
 
 import datetime
 import importlib
+import re
 import subprocess
 import sys
 import textwrap
@@ -80,13 +81,13 @@ POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spi
 
 # The modules whose judged numbers the notes list (`judged_constants`), and the constructions that use each (None:
 # every one). feather.cad.molds is not in the package.
-JUDGED_MODULES = dict(constructions=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom", "wing_mount",
+JUDGED_MODULES = dict(constructions=None, hardware=None, structure=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom", "wing_mount",
                                                                      "assembly", "pod", "tail", "package")},
                       **{"cad.cores": FOAM, "cad.hotwire": FOAM, "drawings": None, "drawings.sequence": None, "drawings.standin": None})
 JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
     ("constructions", "Settings.riblet_depth"): ("A", "A'"), ("constructions", "Settings.le_strip_area"): ("A", "A'"),
     ("constructions", "Settings.rib_tab_height"): RIBBED,
-    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
+    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("hardware", "carbon_tissue"): ("B'",), ("hardware", "foam_shear_to_compressive"): FOAM, ("hardware", "mylar_"): RIBBED, ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
     ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"), ("cad.jig", "WEB_SQUARE"): ("A", "A'"),
     ("cad.jig", "FENCE_"): RIBBED, ("cad.jig", "POCKET_"): RIBBED, ("cad.jig", "JOIN_"): RIBBED, ("cad.jig", "V_ARM"): ("B'", "B"),
@@ -96,10 +97,13 @@ JUDGED_USE = {  # (module, name or its prefix): the constructions that use a jud
 }
 
 
+JUDGED_WORDS = re.compile(r"judged|estimat|assumption|assumed|from memory", re.IGNORECASE)  # What marks a number that no source or test backs
+
+
 def _source_judged(path) -> list[tuple[str, str, str]]:
-    """(name, value, comment) of each assignment of a number in a module's source (one line, with a numeric literal)
-    whose own comment, the comment lines just above it, or the '###' heading of its block (with '(judged') says
-    "judged". Names in a class or function are dotted."""
+    """(name, value, comment) of each assignment of a number in a module's source (with a numeric literal) whose own
+    comments, the comment lines just above it, or the '###' heading of its block (with '(judged') have one of
+    `JUDGED_WORDS`. Names in a class or function are dotted."""
     import ast
     import io
     import tokenize
@@ -141,16 +145,16 @@ def _source_judged(path) -> list[tuple[str, str, str]]:
                     visit(child, prefix)
                 continue
             numeric = any(isinstance(c, ast.Constant) and type(c.value) in (int, float) for c in ast.walk(child.value))
-            if child.value.lineno != child.value.end_lineno or not numeric:
+            if not numeric:
                 continue
-            mine = comments.get(child.lineno, "")
+            mine = " ".join(comments[k] for k in range(child.lineno, child.value.end_lineno + 1) if k in comments)
             own, head = above(child.lineno)
             own = " ".join(own)
-            judged = "judged" in mine.lower() or "judged" in own.lower() or (head is not None and "(judged" in head.lower())
-            if judged:
-                note = mine if "judged" in mine.lower() else "; ".join(s for s in (mine, own if "judged" in own.lower()
-                                                                                    else head) if s)
-                out.append((prefix + target.id, ast.get_source_segment(src, child.value), note))
+            of_mine, of_own = JUDGED_WORDS.search(mine), JUDGED_WORDS.search(own)
+            if of_mine or of_own or (head is not None and "(judged" in head.lower()):
+                note = mine if of_mine else "; ".join(s for s in (mine, own if of_own else head) if s)
+                out.append((prefix + target.id, ast.unparse(child.value) if child.value.lineno != child.value.end_lineno
+                            else ast.get_source_segment(src, child.value), note))
 
     visit(ast.parse(src), "")
     return out

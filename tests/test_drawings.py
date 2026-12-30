@@ -325,16 +325,18 @@ def test_pod_sheet_draws_printed_parts(tmp_path, monkeypatch):
 
 
 def test_judged_constants():
-    """The notes' judged numbers: every one marked in the code that the construction uses, none that it does not."""
+    """The notes' judged numbers: every one marked so in the code (`JUDGED_WORDS`) that the construction uses, none that it does not."""
     names = lambda kind: {f"{m}.{n}" for m, n, _, _ in dr.judged_constants(kind)}  # noqa: E731
     a, h, b = names("A"), names("H"), names("B")
     for key in ("cad.nesting.GAP", "constructions.build.nesting", "cad.builtup.FILM_GLUE_MARGIN", "cad.wing_mount.pylon_wall",
-                "constructions.Settings.riblet_depth", "drawings.STATION_TOL"):
+                "constructions.Settings.riblet_depth", "drawings.STATION_TOL", "hardware.step_drag_coefficient", "hardware.mylar_shrink_stress",
+                "hardware.exposed_drag_areas", "hardware.wing_joint_mass", "hardware.avionics_current", "hardware.balsa_rolling_shear_modulus"):
         assert key in a, key
+    assert not {"hardware.mylar_films", "hardware.foam_shear_to_compressive", "hardware.carbon_tissue"} & a  # Published, or another wing's
     assert not any(k.startswith(("cad.cores", "cad.hotwire")) for k in a) and "drawings.FOAM_MARGIN" not in a
     assert {"cad.hotwire.kerf", "cad.cores.cloth_trim", "cad.builtup.TAB_GAP"} <= h and "cad.jig.CRADLE_INFILL" not in h
     assert "cad.builtup.TAB_WIDTH" not in b and "constructions.Settings.rib_tab_height" not in b
-    assert all("judged" in note.lower() for _, _, _, note in dr.judged_constants("A"))
+    assert all(dr.JUDGED_WORDS.search(note) for _, _, _, note in dr.judged_constants("A"))
 
 
 def test_riblets_and_notes(tmp_path, monkeypatch):
