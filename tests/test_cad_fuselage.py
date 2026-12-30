@@ -244,6 +244,29 @@ def test_pushrods_pass_the_pylon_in_its_holes(name):
     assert tail._rod_bow(params)["lengths"].max() <= tail.guide_spacing + 0.1
 
 
+@pytest.mark.parametrize("name", FINAL)
+def test_the_mount_slides_with_the_linkage_in(name):
+    """The rods, wires and guides are on before the airplane is balanced: the pylon slides its whole range, and `GLUE_ROOM` more for its glue, past all of them but the
+    guides that the sequence leaves loose, and past the pod."""
+    from feather.drawings import sequence
+
+    params = load(name)
+    shapes = {n: s for p in assembly.fuselage_parts(params) if p.name.startswith(("pushrod", "wing_mount", "pod_", "vtail_mount", "vtail_strap", "vtail_horn")) for n, s in assembly.placed(params, p)}
+    mount, (fore, aft) = shapes.pop("wing_mount"), wing_mount.slide_range(params)
+    assert aft == wing_mount.pylon_slide and (name != "A_current" or fore == aft == 10.0)
+    loose = [f"pushrod_guide_{k}" for k in tail.loose_guides(params, sequence.GLUE_ROOM)]
+    for d_ in (-fore, -fore / 2, 0.0, aft / 2, aft, aft + sequence.GLUE_ROOM):
+        moved = mount.translate(cq.Vector(d_, 0, 0))
+        for n, s in shapes.items():
+            if n not in loose and _near(moved, s):
+                assert shared(moved, s) < 0.01, (n, d_)  # mm^3
+    if name == "A_current":
+        assert loose == []
+    # A guide in the way would be named
+    x0, _, x1 = tail.rod_passage(params)[0]
+    assert [k + 1 for k, x in enumerate(tail.pushrod_guides(params)[:, 0]) if x0 - fore - 1.25 < x < x1 + aft + 1.25] == [] or tail.loose_guides(params)
+
+
 def _near(a, b):
     a, b = a.BoundingBox(), b.BoundingBox()
     return all(p <= q for p, q in ((a.xmin, b.xmax), (b.xmin, a.xmax), (a.ymin, b.ymax), (b.ymin, a.ymax), (a.zmin, b.zmax), (b.zmin, a.zmax)))
@@ -309,6 +332,9 @@ def test_wing_mount_holds_every_load(name):
     # A tip pushed fore or aft: a couple between the screws
     assert next(r["load"] for r in caught) * (m["x_rear"] - m["x_front"]) * 1e-3 == pytest.approx(1.15 * q["yaw"])
     assert q["yaw"] >= 0.5 * params["span"] * wing_mount.handling_force
+    # The joint's proof load hangs from the block's rear hole
+    (proof,) = [r for r in rows if r["case"].startswith("proof load")]
+    assert proof["margin"] > 10 and "block's glue" in proof["part"]
 
 
 @pytest.mark.parametrize("name", FINAL)
@@ -338,6 +364,10 @@ def test_the_battery_comes_out(design):
     assert way.intersect(shapes["pod_hatch"]).Volume() > 50.0
     assert shapes["pod_hatch"].intersect(shapes["pod_shell_bottom"]).Volume() < 1e-6
     hatch = shapes["pod_hatch"].BoundingBox()
+    insert = shapes["hatch_insert"].BoundingBox()  # The hatch's screw goes into brass, in the bottom half, all round it
+    x, face = pod.hatch_screw_place(params)
+    assert insert.zmin - face < pod.shell_screw["length"] - 3.0 and (insert.xmin + insert.xmax) / 2 == pytest.approx(x, abs=0.01)
+    assert shapes["hatch_insert"].distance(shapes["pod_shell_bottom"]) < 1e-3
     assert hatch.xmin < box.xmin - slide + 1 and box.xmax + slide - 1 < hatch.xmax
 
 
@@ -509,8 +539,8 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
         there.append(part)
     # The same order in words
     steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)
-    words = ["Motor mount on the boom", "slide on the avionics mount", "then the shell's tail cone", "and the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "the rods from behind through the wing mount's passages",
-             "Shell's top on"]
+    words = ["Motor mount on the boom", "slide on the avionics mount", "then the shell's tail cone", "and the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half",
+             "Lead the rods from behind through the wing mount's passages", "Shell's top on"]
     at = [steps.index(w) for w in words]
     assert at == sorted(at)
     # Both halves of the shell reach the boom behind, and close on each other
@@ -537,8 +567,12 @@ def test_screws_and_wires_are_in_the_bill(design):
     if pod.has_spar_tube(params):
         pytest.skip("the wing of before 2026-12-27 is glued on its tube's sockets")
     bill = " ".join(r["parts"] + r["stock"] for r in bom.bom_rows(parts))
-    for word in ("wing_screw_front", "wing_insert_rear", "root_block", "M3 x", "cell_band", "battery_stop", "belly_glass", "blade_elastic", "shell_screws", "antenna_sleeve", "wires and connectors", "contest rubber"):
+    for word in ("wing_screw_front", "wing_insert_rear", "root_block", "M3 x", "cell_band", "battery_stop", "belly_glass", "blade_elastic", "shell_screws", "antenna_sleeve", "wires and connectors", "contest rubber", "hatch_insert"):
         assert word in bill, word
+    assert [r["quantity"] for r in bom.bom_rows(parts) if "blade_elastic" in r["parts"]] == [1]  # One loop, drawn as two arcs
+    bought = " ".join(r["parts"] + r["size_mm"] for r in bom.tools(params))
+    for word in ("transmitter", "charger", "hobby knife", "2 of"):
+        assert word in bought, word
     (boom,) = [r for r in bom.bom_rows(parts) if r["group"] == "boom"]
     assert boom["kind"] == "bought"
 

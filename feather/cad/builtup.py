@@ -749,6 +749,12 @@ def riblets_per_bay(params) -> int:
     return max(0, int(round(np.diff(rib_stations(params))[0] / (float(params["riblet_spacing"]) * MM))) - 1)
 
 
+def riblet_stations(params) -> np.ndarray:
+    """y [mm] of the riblets (A, A'), root to tip, evenly spaced in each bay."""
+    n, ribs = riblets_per_bay(params), rib_stations(params)
+    return np.array([y0 + (y1 - y0) * j / (n + 1) for y0, y1 in zip(ribs[:-1], ribs[1:]) for j in range(1, n + 1)])
+
+
 def slide_direction(params) -> np.ndarray:
     """The unit vector [half's frame] along which a half slides onto the brace: along its spar caps, in plan along the swept
     spar line and in height midway between the caps. Across them (square to the root) a swept spar's would jam: the gap
@@ -825,8 +831,8 @@ def _brace(params):
         over = np.clip((w + t) / 2 - np.abs((slope + forward) * (arm / 2 - y)), 0, min(t, w))  # The cap's width on its edge
         area = float(np.trapezoid(over, y))
         x, y1 = root.x_spar + slope * (y_sym + arm / 2) + forward * (y_sym + arm / 2), y_sym + float(arm)
-        _, top, bottom = _brace_edges(params, x, t, y1, n=2)
-        d = max(float(top[0, 0] - bottom[0, 0]) / np.hypot(1.0, lean), DEPTH_MIN)  # Square to its edges, at the middle
+        ys, top, bottom = _brace_edges(params, x, t, y1, n=2)
+        d = max(float(np.interp(y_sym, ys, (top - bottom).mean(axis=1))) / np.hypot(1.0, lean), DEPTH_MIN)  # Square to its edges, in the plane of symmetry: the filed outline's
         stress = moment / (t * d**2 / 6) * 1e9
         return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y1, moment=moment, height=d, x=x, slope=slope, lean=lean, forward=forward,
                     stress=stress, plate_margin=BRACE_STRENGTH / (FITTING_FACTOR * stress), force=force, bond_area=area,
@@ -1100,11 +1106,14 @@ def _corner_gusset(params):
     w = np.cross(u, p[2] - p[0])
     w /= np.linalg.norm(w)
     v = np.cross(w, u)
-    t = min(st.t_rib, max(st.te_h, float(st0.z_upper(st.t_rc, st0.x_te) - st0.z_lower(st.t_rc, st0.x_te))))
+    room = max(st.te_h, float(st0.z_upper(st.t_rc, st0.x_te) - st0.z_lower(st.t_rc, st0.x_te)))
+    sheets = [st.t_rib, C.settings_of(params).dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_rib]  # Those in use: none is bought for it
+    fits = [t for t in sheets if t <= room]
+    t = max(fits) if fits else room
     outline = np.stack([(p - p[0]) @ u, (p - p[0]) @ v], axis=1)
     grain = outline[2] - outline[1]
     return FlatPart(name="tip_corner_gusset", group="brace", material="balsa", thickness=t, density=hw.balsa_density, outline=_ccw(outline), grain=tuple(grain / np.linalg.norm(grain)),
-                    label=f"gusset in the tip's rear corner, between rib and trailing-edge strip, sanded to {t:.1f} mm", placement=_placement(p[0] - w * t / 2, u, v))
+                    label=f"gusset in the tip's rear corner, between rib and trailing-edge strip" + ("" if fits else f", sanded to {t:.1f} mm"), placement=_placement(p[0] - w * t / 2, u, v))
 
 
 def _tail_gussets(params, ribs) -> list:
@@ -1578,31 +1587,25 @@ def _build(params):
 
     # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps
     if built_up:
-        y_r = rib_stations(params)
-        per_bay = riblets_per_bay(params)
         depth = sv.riblet_depth * MM
-        k = 0
-        for y0, y1 in zip(y_r[:-1], y_r[1:]):
-            for j in range(1, per_bay + 1):
-                y = y0 + (y1 - y0) * j / (per_bay + 1)
-                st = station(params, y)
-                _, x_seat = st.le_square()
-                for i, side in enumerate(("top", "bottom")):
-                    seat = _between(st.inset(st.t_skin)[i], x_seat, st.x_cap_front)  # Its edge against the sheet
-                    x = seat[:, 0]
-                    mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))  # Which neither side's crosses
-                    # Its free edge `depth` deeper, from this surface alone (the section's inset ends where the two cross)
-                    whole = _offset(st.contour, st.t_skin + depth)
-                    deep = whole[N_SURFACE - 1 :: -1] if side == "top" else whole[N_SURFACE - 1 :]
-                    deep = deep[np.r_[True, deep[1:, 0] > np.maximum.accumulate(deep[:, 0])[:-1]]]  # Not the nose's loop
-                    limit = np.maximum if side == "top" else np.minimum
-                    free = np.stack([x, limit(np.interp(x, deep[:, 0], deep[:, 1]), mid)], axis=1)
-                    outline = st.to_half(_ccw(np.vstack([free, seat[::-1]])))
-                    parts.append(FlatPart(
-                        name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
-                        outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d} {side}, y = {y:.1f} mm",
-                        placement=_placement([0.0, y + st.t_rib / 2, 0.0], [1, 0, 0], [0, 0, 1])))
-                k += 1
+        for k, y in enumerate(riblet_stations(params)):
+            st = station(params, y)
+            _, x_seat = st.le_square()
+            for i, side in enumerate(("top", "bottom")):
+                seat = _between(st.inset(st.t_skin)[i], x_seat, st.x_cap_front)  # Its edge against the sheet
+                x = seat[:, 0]
+                mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))  # Which neither side's crosses
+                # Its free edge `depth` deeper, from this surface alone (the section's inset ends where the two cross)
+                whole = _offset(st.contour, st.t_skin + depth)
+                deep = whole[N_SURFACE - 1 :: -1] if side == "top" else whole[N_SURFACE - 1 :]
+                deep = deep[np.r_[True, deep[1:, 0] > np.maximum.accumulate(deep[:, 0])[:-1]]]  # Not the nose's loop
+                limit = np.maximum if side == "top" else np.minimum
+                free = np.stack([x, limit(np.interp(x, deep[:, 0], deep[:, 1]), mid)], axis=1)
+                outline = st.to_half(_ccw(np.vstack([free, seat[::-1]])))
+                parts.append(FlatPart(
+                    name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
+                    outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d} {side}, y = {y:.1f} mm",
+                    placement=_placement([0.0, y + st.t_rib / 2, 0.0], [1, 0, 0], [0, 0, 1])))
 
     # Spar caps: each layer from the plane of symmetry to its end, top and bottom
     ends = cap_layer_ends(params)

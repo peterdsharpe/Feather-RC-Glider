@@ -52,7 +52,7 @@ Until lane cad-builtup's `feather.cad.builtup` lands, ribs are synthesized from 
 rules its brief documents (`rib_stations`, `board_z`), with tabs by `_TAB_AT` (`rib_tabs`).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import cadquery as cq
 import numpy as np
@@ -80,6 +80,8 @@ RAIL_WALL = 3.0  # [mm] Round a tab's pocket (judged)
 RAIL_HEIGHT_MAX = 6.0  # [mm] Of a rail; less where a rib's lower edge comes closer to the board (judged)
 REST_WIDTH = 8.0  # [mm] Of a rest, chordwise (judged)
 LIP = 1.0  # [mm] Height of a rest's lips at most (judged)
+SPLICE_ROOM = 1.0  # [mm] Under a splice of the trailing-edge strip in its pocket in the rest: a slip of foam tape and film (`hardware`'s 1 mm tape; judged)
+TICK = (0.6, 0.5)  # [mm] Wide and deep: the notches in the cradle's shelf at the riblets (judged: a pencil's point drops in)
 GAUGE_THICKNESS = 2.0  # [mm] Of an incidence gauge's plate (judged)
 GAUGE_FOOT = 8.0  # [mm] Of an incidence gauge's feet on the board, ahead of and behind the rails (judged)
 NOSE_REACH = 8.0  # [mm] Of a nose gauge's slot behind the leading edge (judged: past the round, onto both surfaces)
@@ -531,15 +533,28 @@ def _rests(params, rails) -> list:
         zc = float(np.interp(xc, x, (zu + zl) / 2))
         secs.append(_lipped(xc, zb, zc - th / 2, REST_WIDTH / 2, None, tw / 2 + 0.1, min(LIP, th + 0.5)))
     rest = _rest(params, "jig_rest_te", ys, secs, rails)
-    return [] if rest is None else [rest]
+    if rest is None:
+        return []
+    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: a pocket for each splice, and at the root and the tip for the cap's lap
+    arms = {s["rib"]: s["arm"] for s in _builtup().te_splices(params)}
+    for i in range(len(rest.y) - 1):
+        half, top = arms.get(i, hw.rib_cap_width * MM / 2) + CLEAR, zb + 1000
+        lo, hi = float(rest.x_extent()[:, 0].min()) - 1, float(rest.x_extent()[:, 1].max()) + 1
+        floor = [(y, float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections])) - th - SPLICE_ROOM) for y in (ys[i] - half, ys[i], ys[i] + half)]
+        rest.slots.append(_prism([(lo, y, z) for y, z in floor] + [(lo, floor[-1][0], top), (lo, floor[0][0], top)], (hi - lo, 0, 0)))
+    return [rest]
 
 
 def _cradle(params, rails) -> Strip:
     """The D-box's cradle (A, A'): `_cradle_sections`' at the root, the ribs and the planform's breaks, cut at the root by
-    the plane of symmetry."""
+    the plane of symmetry; across its shelf, which the sheets leave open, a notch at each riblet (`TICK`)."""
     ys = np.union1d(rib_stations(params), geo.wing_breaks(params) * half_span(params))
     sections = [_cradle_section(params, y, rails) for y in ys]
-    return Strip("jig_cradle", np.r_[-10.0, ys], [sections[0]] + sections, [_root_cutter(params)])
+    strip = Strip("jig_cradle", np.r_[-10.0, ys], [sections[0]] + sections, [_root_cutter(params)])
+    for y in _builtup().riblet_stations(params):
+        x, z = (float(np.interp(y, strip.y, [s[-1, k] for s in strip.sections])) for k in (0, 1))  # The shelf's front edge
+        strip.slots.append(cq.Solid.makeBox(CRADLE_MARGIN + 0.5, TICK[0], 20.0, cq.Vector(x - 1, y - TICK[0] / 2, z - TICK[1])))
+    return strip
 
 
 def _gauge_range(params, i, rails) -> tuple:
@@ -914,6 +929,11 @@ def parts(params) -> list:
         out.append(FlatPart(name="jig_dummy_brace", group="jig_dummy_brace", material=brace.material, thickness=brace.thickness, density=brace.density,
                             outline=brace.outline, grain=brace.grain, mirrored_twin=False, frame="own",
                             label="dummy of the dihedral brace, on a second root block, both sanded by their wrap of release film: it keeps the left half's slot"))
+        from feather.cad import pod, wing_mount  # Here, as they import the wing's modules
+
+        if not pod.has_spar_tube(params):
+            block = next(p for p in wing_mount.parts(params) if p.name == "root_block")
+            out.append(replace(block, name="jig_dummy_block", group="jig_dummy_brace", frame="own", shape=block.shape.val(), print_placement=_translate([BED[0] / 2, BED[1] / 2, 0]) @ block.print_placement, label="the dummy brace's block: the root block again"))
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
                 label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm: print and try it before the rails")
         if params["wing_construction"] != "H":

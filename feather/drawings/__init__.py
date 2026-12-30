@@ -29,6 +29,7 @@ same. Run:
 
 import datetime
 import importlib
+import re
 import subprocess
 import sys
 import textwrap
@@ -79,13 +80,13 @@ POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spi
 
 # The modules whose judged numbers `judged_constants` lists (the notes: those of `TO_CHECK`), and the constructions that use each (None:
 # every one). feather.cad.molds is not in the package.
-JUDGED_MODULES = dict(constructions=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom", "wing_mount",
+JUDGED_MODULES = dict(constructions=None, hardware=None, structure=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom", "wing_mount",
                                                                      "assembly", "pod", "tail", "package")},
                       **{"cad.cores": FOAM, "cad.hotwire": FOAM, "drawings": None, "drawings.sequence": None, "drawings.standin": None})
 JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
     ("constructions", "Settings.riblet_depth"): ("A", "A'"), ("constructions", "Settings.le_strip_area"): ("A", "A'"),
     ("constructions", "Settings.rib_tab_height"): RIBBED,
-    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
+    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("hardware", "carbon_tissue"): ("B'",), ("hardware", "foam_shear_to_compressive"): FOAM, ("hardware", "mylar_"): RIBBED, ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
     ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"), ("cad.jig", "WEB_SQUARE"): ("A", "A'"),
     ("cad.jig", "FENCE_"): RIBBED, ("cad.jig", "POCKET_"): RIBBED, ("cad.jig", "JOIN_"): RIBBED, ("cad.jig", "V_ARM"): ("B'", "B"),
@@ -95,10 +96,13 @@ JUDGED_USE = {  # (module, name or its prefix): the constructions that use a jud
 }
 
 
+JUDGED_WORDS = re.compile(r"judged|estimat|assumption|assumed|from memory", re.IGNORECASE)  # What marks a number that no source or test backs
+
+
 def _source_judged(path) -> list[tuple[str, str, str]]:
-    """(name, value, comment) of each assignment of a number in a module's source (one line, with a numeric literal)
-    whose own comment, the comment lines just above it, or the '###' heading of its block (with '(judged') says
-    "judged". Names in a class or function are dotted."""
+    """(name, value, comment) of each assignment of a number in a module's source (with a numeric literal) whose own
+    comments, the comment lines just above it, or the '###' heading of its block (with '(judged') have one of
+    `JUDGED_WORDS`. Names in a class or function are dotted."""
     import ast
     import io
     import tokenize
@@ -140,16 +144,16 @@ def _source_judged(path) -> list[tuple[str, str, str]]:
                     visit(child, prefix)
                 continue
             numeric = any(isinstance(c, ast.Constant) and type(c.value) in (int, float) for c in ast.walk(child.value))
-            if child.value.lineno != child.value.end_lineno or not numeric:
+            if not numeric:
                 continue
-            mine = comments.get(child.lineno, "")
+            mine = " ".join(comments[k] for k in range(child.lineno, child.value.end_lineno + 1) if k in comments)
             own, head = above(child.lineno)
             own = " ".join(own)
-            judged = "judged" in mine.lower() or "judged" in own.lower() or (head is not None and "(judged" in head.lower())
-            if judged:
-                note = mine if "judged" in mine.lower() else "; ".join(s for s in (mine, own if "judged" in own.lower()
-                                                                                    else head) if s)
-                out.append((prefix + target.id, ast.get_source_segment(src, child.value), note))
+            of_mine, of_own = JUDGED_WORDS.search(mine), JUDGED_WORDS.search(own)
+            if of_mine or of_own or (head is not None and "(judged" in head.lower()):
+                note = mine if of_mine else "; ".join(s for s in (mine, own if of_own else head) if s)
+                out.append((prefix + target.id, ast.unparse(child.value) if child.value.lineno != child.value.end_lineno
+                            else ast.get_source_segment(src, child.value), note))
 
     visit(ast.parse(src), "")
     return out
@@ -1202,7 +1206,7 @@ def sheet_vtail(params, perf, ctx):
         poly = np.asarray(poly, float)
         page.polygon(P(poly[:, 0], poly[:, 1]), fill=COLORS["rib"] if name == "fixed" else "#f4e4c0", lw=THIN * 1.5)
         c = poly.mean(0)
-        page.text(P(c[0], c[1]), name, ha="center", va="center", size=FONT - 0.5, zorder=6)
+        page.text(P(c[0] - (0.0 if name == "fixed" else 9.0), c[1] - 15), name, ha="center", va="center", size=FONT - 0.5, zorder=6)
     ys, x_le, chord = (np.asarray(a, float) for a in tail.planform(params))
     h = float(tail.hinge_x(params))
     page.line([P(h, 0), P(h, ys[-1] + 3)], lw=THIN, ls=(0, (8, 2, 1, 2)), zorder=5)
@@ -1218,7 +1222,14 @@ def sheet_vtail(params, perf, ctx):
     y_strap = y_fixed + tail.strap_lap
     page.line(P(np.array([x_strap[0], x_strap[0], x_strap[1], x_strap[1]]), np.array([y_fixed, y_strap, y_strap, y_fixed])), color="#2080a0", lw=1.0, ls=(0, (4, 2)), zorder=6)
     page.leader(P(x_strap[0] + 6, y_strap), P(x_strap[0] + 4, y_strap + 14), f"glass straps, both faces:\nto Y {y_strap:.1f}")
-    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand all free edges round; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
+    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand the front edges and tips round; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
+    skinned = hw.vtail_skins.get(params.get("vtail_skin")) is not None
+    if skinned:  # The core's taper, before the skins: from the hinge, as the blank's other edges are cut off later
+        a, b = tail.taper_line(params)
+        page.line(P([h + a, h + b], [y_moving, ys[-1]]), color="#b03030", lw=THIN * 1.5, ls=(0, (6, 2)), zorder=6)
+        y_t = 0.62 * ys[-1]
+        page.dimension(P(h, y_t), P(h + float(np.interp(y_t, [y_moving, ys[-1]], [a, b])), y_t), 0.0, f"{a:.1f}" if abs(a - b) < 0.05 else f"{a:.1f} to {b:.1f}")
+        page.text(P(h + a + 0.45 * tail.te_taper, 0.42 * ys[-1]), f"core sanded from {t - 2 * hw.vtail_skins[params['vtail_skin']]['thickness'] * MM:.1f} here to {tail.te_thickness:g} at the edge, before the skins", ha="center", va="center", size=FONT - 1, zorder=6)
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -1.25, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
@@ -1238,6 +1249,7 @@ def sheet_vtail(params, perf, ctx):
     rows = [["tab root / fixed root / ruddervator root, Y", f"{y_tab:.2f} / {y_fixed:.2f} / {y_moving:.2f}"],
             ["hinge gap", f"{tail.hinge_gap:g}"], ["bevel, back from the outer face", f"{tail.bevel:g} deg, {tail.bevel_width(params):.2f} at the inner"],
             ["travel", f"+/- {tail.travel:g} deg"],
+            *([["blank over the outline: front, root, tip / trailing edge", f"{tail.blank_margin:g} / 0"]] if skinned else []),
             ["adapter bore radius / wall / outer radius", f"{a['bore_radius']:.2f} / {a['wall']:.2f} / {a['outer_radius']:.2f}"],
             ["adapter socket across cheeks", f"{a['socket_thickness']:.2f}"],
             ["adapter x front / back (airplane)", f"{a['x_front']:.1f} / {a['x_back']:.1f}"],
@@ -1598,33 +1610,36 @@ def sheet_bom(params, perf, ctx):
                       f"(not tooling): {flying:.2f} g", weight="bold")
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
-    stock = [("stock", "buy", "of", "what the parts take"), *([r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"]))]
-    note = f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more of each for spoilage (judged). Sizes as sold [mm]."
-    if last - page.bottom > LINE * (len(stock) + 6):  # Under the bill's end, where it fits
-        page.text((EDGE, last - 0.55), "Stock to buy", size=12, weight="bold")
-        page.text((EDGE, last - 0.77), note)
-        last -= 1.05
+    note = f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more for spoilage (judged), but for what is bought whole. Sizes [mm]."
+    if last - page.bottom > LINE * 16:  # Under the bill's end, where some of it fits
+        page.text((EDGE, last - 0.55), note)
+        y = last - 0.55 - 2 * LINE
     else:
         page = Page("Bill of materials: stock to buy", LETTER, "none")
         page.heading("Bill of materials: stock to buy", note)
         pages.append(page)
-        last = page.top - 0.6
-    for name, count, size, need in stock:
-        page.text((EDGE, last), f"{name:40s}{count:>7s}  {size:20s}{need}", weight="bold" if name == "stock" else "normal")
-        last -= LINE
-    if last - page.bottom < LINE * (len(used) + len(tools) + 8):
-        page = Page("Bill of materials (continued)", LETTER, "none")
-        page.heading("Bill of materials: what is used up, and the tools")
-        pages.append(page)
-        last = page.top
-    page.text((EDGE, last - 0.4), "Used up in building (what stays on the airplane is in the mass sheet's glue, but for the D-box's sealer)"
-              if params["wing_construction"] in ("A", "A'") else "Used up in building (what stays on the airplane is in the mass sheet's glue)", weight="bold")
-    widths = (44, max(len(r[1]) for r in used + tools), 100)
-    y = last - 0.4 - LINE
-    for name, amount, use in [("to buy", "how much", "for"), *used, ("", "", ""), ("tools", "how many", "for"), *tools]:
-        for ln in _columns([[name, amount, use]], widths)[0]:
-            page.text((EDGE, y), ln, weight="bold" if name in ("to buy", "tools") else "normal")
-            y -= LINE
+        y = page.top - 0.6
+    lists = [("Stock to buy", ("what", "how many", "of", "what the parts take"), [[r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"])]),
+             ("Used up in building (what stays on the airplane is in the model's glue" + (", but for the D-box's sealer)" if params["wing_construction"] in ("A", "A'") else ")"), ("to buy", "how much", "", "for"), [[a, b, "", c] for a, b, c in used]),
+             ("Tools", ("tools", "how many", "", "for"), [[a, b, "", c] for a, b, c in tools])]
+    for title, head, rows in lists:  # Each column as wide as its longest entry, up to 46 characters; the last takes the rest
+        wide = [min(46, max(len(r[k]) for r in [head, *rows])) for k in range(3)]
+        at = np.cumsum([0, *(w + 3 if w else 0 for w in wide)])
+        room = [*wide, int(page.width / CHAR) - at[3] - 6]
+        for k, row in enumerate([(title, "", "", ""), head, *rows]):
+            cells = [[title]] + [[""]] * 3 if not k else [textwrap.wrap(c, max(w, 1)) or [""] for c, w in zip(row, room)]
+            n = max(map(len, cells))
+            if y - LINE * (n + (2 if k < 2 else 0)) < page.bottom:
+                page = Page("Bill of materials: to buy (continued)", LETTER, "none")
+                page.heading("Bill of materials: what is used up, and the tools" if title != lists[0][0] else "Bill of materials: stock to buy (continued)")
+                pages.append(page)
+                y = page.top - 0.5
+            for j in range(n):
+                for x, c in zip(at, cells):
+                    if j < len(c) and c[j]:
+                        page.text((EDGE + x * CHAR + (0.1 if j and x == 0 else 0), y), c[j], weight="bold" if k < 2 else "normal")
+                y -= LINE
+        y -= LINE
     return pages
 
 
@@ -1872,7 +1887,7 @@ def sheet_notes(params, perf, ctx):
     pages = [page]
     y = page.top - 0.5
     for title, items in (("Materials", mats), ("Adhesives (judged: usual practice)", adhesives),
-                         ("Printing the parts that fly", sequence.print_settings(params)),
+                         ("Printing the parts that fly", sequence.print_settings(params, perf)),
                          *((f"Build sequence {n + 1}: {title}", [f"{n + 1}.{i + 1} {step}" for i, step in enumerate(steps)])
                            for n, (title, steps) in enumerate(sequence.build_sequence(params, perf, ctx.get("sheets")))),
                          ("Judged, not measured: what to check yourself", judged)):

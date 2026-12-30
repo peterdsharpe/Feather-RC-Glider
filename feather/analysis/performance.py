@@ -14,6 +14,7 @@ Run as `python -m feather.analysis.performance [design.json ...]` to write the f
 under build/performance/, for the 2023 design and the designs given.
 """
 
+import contextlib
 import functools
 import json
 import sys
@@ -23,6 +24,7 @@ import aerosandbox as asb
 import aerosandbox.numpy as np
 
 from feather import design as dsn_module
+from feather import handling
 from feather import hardware as hw
 from feather import transition
 
@@ -31,6 +33,58 @@ DESIGN_2023 = ROOT / "designs" / "design_2023.json"
 BUILD = ROOT / "build" / "performance"
 
 analysis = functools.partial(transition.wing_analysis, model_size="medium")  # Of a design's params
+
+
+class _ErringStack(transition._TransitionStack):
+    """`stack`, the airfoils of an airplane's strips, with the errors of `airfoil_error` at those that have a `cl_max` (NaN: none)."""
+
+    def __init__(self, stack, cl_max, drag, max_lift):
+        self.__dict__.update(stack.__dict__)
+        self._cl_max, self._drag, self._max_lift = cl_max, drag, max_lift
+
+    def _get_lift_with_derivatives(self, *args, **kwargs):
+        return None  # AeroSandbox's shortcut round the method below, which it then calls
+
+    def get_aero_from_neuralfoil(self, **kwargs):
+        aero = dict(super().get_aero_from_neuralfoil(**kwargs))
+        cl_max = self._cl_max[self._indices]
+        errs = ~np.isnan(cl_max)
+        near_stall = 1 / (1 + np.exp(-(aero["CL"] / np.where(errs, cl_max, 1.0) - 0.85) / 0.04))
+        aero["CD"] = aero["CD"] * (1 + errs * (self._drag - 1))
+        aero["CL"] = aero["CL"] * (1 + errs * (self._max_lift - 1) * near_stall)
+        return aero
+
+
+@contextlib.contextmanager
+def airfoil_error(params, drag: float = 1.0, max_lift: float = 1.0):
+    """
+    While it is open, this module's glides of the design `params` have wing sections with `drag` times the drag that NeuralFoil
+    gives, and `max_lift` times its maximum lift: what an error of NeuralFoil's would do. The lift is left as it is far below
+    the stall, and falls short by half of the error at 85% of each section's maximum. The V-tail's sections, and the moments
+    that twist the wing, stay as they are.
+    """
+    global analysis
+    sections = _design(params).wing.xsecs
+    chords = np.array([float(section.chord) for section in sections])
+    reynolds = asb.OperatingPoint(velocity=stall(params)["speed"]).reynolds(1.0) * chords
+    cl_max = np.array([float(np.ravel(handling.section_cl_max(dsn_module._with_transition(params, section.airfoil), np.array([Re]))["cl_max"])[0])
+                       for section, Re in zip(sections, reynolds)])
+    order = np.argsort(chords)
+
+    class ErringBuildup(transition.OpenBottomBuildup):
+        def _get_wing_strips(self, wings):
+            strips = super()._get_wing_strips(wings)
+            wing = np.arange(strips.n_strips) < strips.slices[0].stop  # The first of the airplane's
+            strips.airfoils = _ErringStack(strips.airfoils, np.where(wing, np.interp(strips.chord, chords[order], cl_max[order]), np.nan), drag, max_lift)
+            return strips
+
+    kept = analysis
+    analysis = functools.partial(transition.wing_analysis, method=ErringBuildup, model_size="medium")
+    try:
+        yield
+    finally:
+        analysis = kept
+
 
 ### Two thermals of Allen's model, 30 m above ground. Allen fit it to soundings at Desert Rock, Nevada, where
 # the convective velocity scale w* is zero at sunrise and largest near noon:

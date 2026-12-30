@@ -101,16 +101,22 @@ hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (poly
 te_taper, te_thickness = 10.0, 0.5  # A skinned core's rear is sanded from both faces, over so far, to so thin, before the skins go on (judged)
 
 
-blank_margin = 5.0  # Of a skinned panel's blank over its outline [mm] (judged)
+blank_margin = 5.0  # Of a skinned panel's blank over its outline, but at the trailing edge, where the taper ends on the outline [mm] (judged)
 LAYUP_PRESSURE = 5e3  # On the panels' skins while they cure [Pa] (judged: 50 g on each cm^2)
 
 
 def blank(params: dict):
-    """(length, width) [mm] of the blank that a skinned panel is cut from, `blank_margin` over its outline all round; None without skins."""
+    """(length, width) [mm] of the blank that a skinned panel is cut from, `blank_margin` over its outline, but at the trailing edge; None without skins."""
     if hw.vtail_skins.get(params.get("vtail_skin")) is None:
         return None
     points = onp.vstack([onp.asarray(v, dtype=float) for v in outlines(params).values()])
-    return tuple(float(v) for v in onp.sort(onp.ptp(points, axis=0) + 2 * blank_margin)[::-1])
+    return tuple(float(v) for v in onp.sort(onp.ptp(points, axis=0) + [blank_margin, 2 * blank_margin])[::-1])
+
+
+def taper_line(params: dict) -> tuple:
+    """How far behind the hinge line [mm] the core's taper starts, at the ruddervator's root and at the tip: `te_taper` ahead of the trailing edge."""
+    ys, x_le, chord = planform(params)
+    return tuple(float(onp.interp(y, ys, x_le + chord)) - float(hinge_x(params)) - te_taper for y in (root_stations(params)[2], ys[-1]))
 
 
 def printed_mass(part: cq.Workplane, density: float) -> float:
@@ -552,6 +558,28 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
     return out | dict(play=2 * hole_play * deg, give=float(grows + stretch + v) * deg, step=trim_step * deg, range=adjuster_range * deg,
                       lean=float(bend["lean"]), friction=rod_friction * float(bend["leans"]), stress=bend["moment"] / (onp.pi * rod_diameter**3 / 32) * 1e6,
                       stroke=pull + push, trim=trim, most=most, glide_speed=slow, fast_speed=fast, dive_speed=dive)
+
+
+def servo_test_load(params: dict, perf: dict) -> float:
+    """What each servo must lift in its test [g, up to the next 10]: 1.5 times the most that the air asks of it within the flying limits and the rod's
+    friction (`pushrod_loads`). The one number for it: the build sequence, the page and its assumptions."""
+    loads = pushrod_loads(params, perf)
+    return float(10 * onp.ceil(1.5 * (max(loads["full"], loads["dive"]) + loads["friction"]) / hw.g * 100))
+
+
+def guide_distances(params: dict) -> onp.ndarray:
+    """How far ahead of the tail adapter's front edge each guide's middle is [mm], front to rear: the adapter is glued before them, the wing's mount after."""
+    return adapter(params)["x_front"] - pushrod_guides(params)[:, 0]
+
+
+def loose_guides(params: dict, slid: float = 0.0) -> list:
+    """The numbers of the guides (from 1) that the wing's mount would touch on its way along the boom before it is glued (`wing_mount.slide_range`), or, `slid` [mm] farther aft, for its glue:
+    they are glued after it."""
+    from feather.cad import wing_mount
+
+    (x0, _, x1), (fore, aft) = rod_passage(params)[0], wing_mount.slide_range(params)
+    x0, x1 = x0 - fore - guide_length / 2 - 0.5, x1 + aft + slid + guide_length / 2 + 0.5
+    return [k + 1 for k, x in enumerate(pushrod_guides(params)[:, 0]) if x0 < x < x1]
 
 
 def pushrod_guide(params: dict, x: float, y: float, z: float) -> cq.Workplane:
