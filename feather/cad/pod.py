@@ -753,15 +753,16 @@ def hub_note(params: dict) -> str:
 def pull_line_paths(params: dict) -> dict:
     """
     The two pull lines' paths [mm] in geometry axes, {side: (N, 3) array}: from the brick's rear face, aft over the
-    boom through the passages in the wing mount, through the tail adapter's guide, to the hole in the
+    boom through the passages in the wing mount (a saddle's are in its front frame and its spar bulkhead; from there the lines
+    run in the open over its rear collar), through the tail adapter's guide, to the hole in the
     ruddervator's horn (the right line to the right horn). Where they leave the brick is judged: at the passages'
     height, 1.5 mm either side of the plane of symmetry.
     """
     c = params["wing_chords"][0] * MM
-    x0, x1 = saddle_x[0] * c, saddle_x[1] * c
+    x0, x1 = saddle_x[0] * c, saddle_x[1] * c + collar_length
     if not has_spar_tube(params):
         s = saddle_layout(params)
-        x0, x1 = s["x_front"], s["x_rear"]
+        x0, x1 = s["x_front"], s["x_spar"] + s["cap"] / 2 + 1.5  # The bulkhead's rear face, with its stop
     z_line = geo.boom_z * MM + boom_radius(params, x0) + clearance + wall + linkage_hole / 2 + 0.1
     bx1 = avionics_layout(params)["brick"][1]
     a = tail.adapter(params)
@@ -774,7 +775,7 @@ def pull_line_paths(params: dict) -> dict:
         hole = tail.panel_matrix(params, side) @ onp.array([x_h + 1.5, y_h, tail.horn_hole_z(params), 1.0])
         out[side] = onp.array([
             (bx1, side * linkage_hole, z_line),
-            (x1 + collar_length, side * linkage_hole, z_line),
+            (x1, side * linkage_hole, z_line),
             (x_guide - 1.0, side * y_guide, z_guide),
             (x_guide + tail.guide_length, side * y_guide, z_guide),
             tuple(hole[:3]),
@@ -858,7 +859,7 @@ def parts(params: dict) -> list:
     ]
     blade = "HyperFlight HF55X33, 5.5 x 3.3 in, of a pair"
     labels = dict(propeller="GWS EP-5030", spinner_yoke="HyperFlight SG-SPINNER, 25.5 mm, folding", propeller_blade_1=blade, propeller_blade_2=blade,
-                  propeller_hub="PLA, with the spinner's two M2 screws")
+                  propeller_hub="solid PLA, with the spinner's two M2 screws")
     for k, (shape, mass) in propeller(params).items():
         printed_ = k == "propeller_hub"
         out.append(SolidPart(name=k, group="propeller", material="PLA" if printed_ else "bought", density=pla_density if printed_ else 0, shape=shape,

@@ -114,7 +114,7 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     log(f"  {name}: drawings, {len(written['drawings']) - 1} sheets ({time.time() - t0:.0f} s)")
     rows = bom.bom_rows(parts)
     totals = drawings.mass_totals(params, parts)
-    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals, bom.consumables(params) + bom.tools(params))]
+    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals, bom.stock_to_buy(params, parts) + bom.consumables(params) + bom.tools(params))]
     (out / "masses.txt").write_text(drawings.mass_report(params, parts) + "\n")
     written["masses"] = [out / "masses.txt"]
     written["avl"] = _aero_exports(params, out / "avl")
