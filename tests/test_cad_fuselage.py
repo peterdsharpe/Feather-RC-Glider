@@ -480,7 +480,7 @@ def _untucked(params, part, shape, d_):
     pivot = cq.Vector(box.xmin if hatch else box.xmax, 0, 0.5 * (box.zmin + box.zmax))
     angle = min(d_, 8.0) / 8.0 * {"pod_shell_top": 4.5, "pod_shell_bottom": 3.0, "pod_hatch": 6.0}[part]
     out = shape.rotate(pivot, pivot + cq.Vector(0, 1, 0), angle * up * (-1 if hatch else 1))
-    return out.translate(cq.Vector((1 if hatch else -1) * min(max(d_ - 8.0, 0.0) / 2, 3.0), 0, up * max(d_ - 16.0, 0.0)))
+    return out.translate(cq.Vector((1 if hatch else -1) * min(max(d_ - 8.0, 0.0) / 2, pod.hatch_hook + 0.2 if hatch else 3.0), 0, up * max(d_ - 16.0, 0.0)))
 
 
 @pytest.mark.parametrize("name", FINAL)
