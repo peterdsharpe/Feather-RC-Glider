@@ -686,7 +686,7 @@ def plot_wing_bending(cases: dict, path: Path, title: str, show: bool = False):
     plt.close(fig)
 
 
-def main(path: str = "designs/design_2026.json"):
+def main(path: str = "designs/design_2023.json"):  # A wing on a tube spar: its text names no other
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     params = d.load_params(path)
     dsn, perf, conditions = val.flight_conditions(params)

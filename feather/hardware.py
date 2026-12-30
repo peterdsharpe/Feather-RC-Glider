@@ -333,7 +333,6 @@ spar_foam_cover = 0.5e-3  # Foam between the spar and the surface, on each side,
 ### Tail boom: the Skyshark Zero Air tapered carbon tube on hand, 826 mm long, 7.0 g [2023] (sold by Buzzard as
 # "p000" in 2023, now by kite shops; Skyshark lists 7.5 g, kite shops 6.8-7 g).
 boom_length_max = 826e-3
-boom_mass_per_length = 7.0e-3 / boom_length_max  # [2023]
 boom_outer_diameter_front = 6.7e-3  # [Buzzard]; [Skyshark] gives 6.86 mm
 boom_inner_diameter_front = 6.2e-3  # [Buzzard, Skyshark]
 boom_outer_diameter_rear = 5.2e-3  # [Buzzard]. [Skyshark]'s 4.95 mm "ID small end" does not fit 7 g: measure it.
@@ -401,7 +400,6 @@ vtail_planform = dict(
     y_le=np.array([0, 2, 4, 5, 5.58, 6]) * u.inch,
     chord=np.array([2.75, 2.50, 2.06, 1.72, 1.36, 0.75]) * u.inch,
 )
-vtail_hinge_x_over_c = 0.6  # Estimated from the 2023 drawing
 ### The tail adapter (geometry.vtail_adapter, feather/cad/tail.py): a printed LW-PLA sleeve over the boom's end, with
 # a socket for each panel's root tab. Its wall and the tab's depth are design parameters (params["vtail_adapter_wall"]
 # and params["vtail_tab_depth"]), sized by `structure.vtail_adapter_margins` for the ultimate tail load:
@@ -436,7 +434,6 @@ ruddervator_gap = 1e-3  # Clearance around moving parts, total
 ### Pultruded carbon [CPZ]: the compressive strength is 64% of the tensile; nobody gives it for rods under
 # 1 mm (materials.md), so the bulk value stands for all stock here.
 carbon_youngs_modulus = 140e9
-carbon_tensile_strength = 2.5e9
 carbon_compressive_strength = 1.6e9
 carbon_density = 1550.0
 # Spar-cap stock: area [m^2], height normal to the wing [m], width [m] and mass per length [kg/m] [DPP, HYF].
@@ -487,7 +484,6 @@ dbox_sealer_areal_density = 4e-3
 ### Balsa (6 lb/ft^3, as `balsa_density`): strengths from [WH], scaled by density from 0.16 to 0.096
 _balsa_scale = balsa_density / 160
 balsa_bending_strength = 21.6e6 * _balsa_scale  # Modulus of rupture, along the grain: 13 MPa
-balsa_compressive_strength = 15.5e6 * _balsa_scale  # Along the grain: 9.3 MPa, 4% over [WH]'s 14.9 scaled
 balsa_shear_strength = 2.1e6 * _balsa_scale  # Along the grain (as a vertical-grain web carries it): 1.3 MPa
 balsa_transverse_ratio = 0.015  # E_T / E_L, as in structure.sheet_buckling_stress
 # Across the grain, in tension: JUDGED, 1 MPa at 160 kg/m^3 scaled the same way (no source found; pull a butt-glued coupon).
@@ -502,7 +498,6 @@ balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 # The V-tail cores' thicknesses, as they are sold [m]: Rohacell 31's judged to be as IG 51's
 vtail_core_stocks = dict(rohacell=(1.0e-3, 1.5e-3, 2.0e-3, 3.0e-3), balsa=balsa_sheet_stocks[1:])
 balsa_sheet_width = 4 * u.inch
-balsa_sheet_length = 36 * u.inch
 cutting_mat = (12 * u.inch, 24 * u.inch)  # Cricut's long mat: three 4 in sheets side by side, cut to 24 in
 # What its knife blade cuts of that mat (feather/cad/nesting.py; the hours model, `constructions.build`, counts the whole mat):
 # 10.5 x 23.5 in, at least 1/4 in from the wood's edges, or the blade breaks; wood at most 11 in wide, or it passes under

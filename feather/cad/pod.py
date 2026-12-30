@@ -920,14 +920,6 @@ def _across(path, along) -> onp.ndarray:
     return onp.where(n > 1e-9, up / onp.maximum(n, 1e-9), [0.0, 0.0, 1.0])
 
 
-def _turned_to_fit(shape) -> onp.ndarray:
-    """`_bed` of an upright part, turned about z until it fits the printer's bed: a long one lies across its diagonal."""
-    from feather.cad import jig
-
-    m = jig.bed_placement(shape.val() if hasattr(shape, "val") else shape)
-    return _bed(shape, m[:3, :3])
-
-
 X_UP = onp.array([[0.0, 0, -1], [0, 1, 0], [1, 0, 0]])  # Turns x into z: a part printed standing on its front face
 
 

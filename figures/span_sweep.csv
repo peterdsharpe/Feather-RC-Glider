@@ -1,0 +1,8 @@
+# Wing A, optimized with the span held, or free (A_free), on 2026-12-30 (build/final26), with whole riblets and sheets that are sold; one
+# starting design each. That was before the last corrections of masses and drag, so the final design, at 1.49 m, sinks a little faster
+# than these. mean_straight_sink: over 0.9 to 1.4 times the speed of least sink, in ordinary and very smooth air, as in the objective.
+design,span_m,least_sink_m_s,mean_straight_sink_m_s,turn_sink_m_s,mass_g,wing_hours,requirements_missed
+A_s135,1.35,0.1882,0.2145,0.2583,62.8,10.7,
+A_s143_b,1.43,0.1805,0.2085,0.2604,63.7,10.8,
+A_free,1.519,0.1767,0.2049,0.2643,66.8,11.5,
+A_s157,1.57,0.1757,0.2038,0.2661,67.8,11.6,wing_rib_tail_depth
