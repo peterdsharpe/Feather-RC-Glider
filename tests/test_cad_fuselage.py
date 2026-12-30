@@ -428,17 +428,47 @@ def test_the_blades_are_twisted_to_their_pitch():
     assert blade.BoundingBox().ymax == pytest.approx(5.5 * 25.4 / 2, abs=0.8)
 
 
+def _facets(solid, longest=3.0):
+    """The boxes [mm] (N, 2, 3) of the facets of a solid's surface, each split until no edge is over `longest`, 0.05 wider all round than they are: the surface is in them."""
+    points, faces = solid.tessellate(0.03, 0.3)
+    todo, done = onp.array([v.toTuple() for v in points])[onp.array(faces)], []
+    while len(todo):
+        edges = onp.linalg.norm(todo - onp.roll(todo, -1, axis=1), axis=2)
+        long = edges.max(axis=1) > longest
+        done.append(todo[~long])
+        todo, k = todo[long], edges[long].argmax(axis=1)
+        i = onp.arange(len(todo))
+        p, q, r = todo[i, k], todo[i, (k + 1) % 3], todo[i, (k + 2) % 3]
+        todo = onp.vstack([onp.stack([p, (p + q) / 2, r], axis=1), onp.stack([(p + q) / 2, q, r], axis=1)])
+    t = onp.vstack(done)
+    return onp.stack([t.min(axis=1) - 0.05, t.max(axis=1) + 0.05], axis=1)
+
+
+def _apart(p, q) -> bool:
+    """Whether two solids are surely apart: no facet's box of one meets one of the other's, and neither is inside the other. (The CAD's own distance between two lofts takes 10 s.)"""
+    from scipy.spatial import cKDTree
+
+    A, B = p.BoundingBox(), q.BoundingBox()
+    for a, b in ((A, B), (B, A)):
+        if a.xmin >= b.xmin and a.xmax <= b.xmax and a.ymin >= b.ymin and a.ymax <= b.ymax and a.zmin >= b.zmin and a.zmax <= b.zmax:
+            return False
+    a, b = _facets(p), _facets(q)
+    reach = sum(onp.linalg.norm(onp.ptp(c, axis=1), axis=1).max() / 2 for c in (a, b))
+    near = cKDTree(a.mean(axis=1)).sparse_distance_matrix(cKDTree(b.mean(axis=1)), reach, output_type="ndarray")
+    a, b = a[near["i"]], b[near["j"]]
+    return not onp.any(onp.all((a[:, 0] <= b[:, 1]) & (b[:, 0] <= a[:, 1]), axis=1))
+
+
 def shared(a, b) -> float:
     """The volume [mm^3] that two shapes share, solid by solid: a boolean of whole compounds whose pieces touch one another comes out null, or crashes OpenCASCADE.
-    Solids whose boxes are apart, then those that are themselves apart, are not intersected; an invalid one is mended first, or fails here by name."""
+    Solids whose boxes are apart, then those that are themselves apart, are not intersected; an invalid one is mended first, or fails here."""
     total = 0.0
     for p in a.Solids():
         for q in b.Solids():
-            if not _near(p, q) or p.distance(q) > 1e-4:
-                continue
-            p, q = (s if s.isValid() else s.fix() for s in (p, q))
-            assert p.isValid() and q.isValid(), "an invalid solid"
-            total += p.intersect(q).Volume()
+            if _near(p, q) and not _apart(p, q):
+                p_, q_ = (s if s.isValid() else s.fix() for s in (p, q))
+                assert p_.isValid() and q_.isValid(), "an invalid solid"
+                total += p_.intersect(q_).Volume()
     return total
 
 
