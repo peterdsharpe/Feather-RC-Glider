@@ -78,6 +78,18 @@ spring_factor = 1.5  # Of its moment on the air's, which would let the ruddervat
 spring_density = 7850.0  # Steel [kg/m^3]
 
 
+blank_margin = 5.0  # Of a skinned panel's blank over its outline [mm] (judged)
+LAYUP_PRESSURE = 5e3  # On the panels' skins while they cure [Pa] (judged: 50 g on each cm^2)
+
+
+def blank(params: dict):
+    """(length, width) [mm] of the blank that a skinned panel is cut from, `blank_margin` over its outline all round; None without skins."""
+    if hw.vtail_skins.get(params.get("vtail_skin")) is None:
+        return None
+    points = onp.vstack([onp.asarray(v, dtype=float) for v in outlines(params).values()])
+    return tuple(float(v) for v in onp.sort(onp.ptp(points, axis=0) + 2 * blank_margin)[::-1])
+
+
 def printed_mass(part: cq.Workplane, density: float) -> float:
     """The mass [kg] of a part [mm] at a solid density [kg/m^3]: for a print, at 100 % infill."""
     return part.val().Volume() * 1e-9 * density
@@ -346,6 +358,17 @@ def hinge_moment_coefficient(hinge: float) -> float:
     load = 4 * ((1 - t_h / onp.pi) / onp.tan(t / 2) + onp.log(onp.sin((t + t_h) / 2) / onp.sin((t - t_h) / 2)) / onp.pi)
     arm = (1 - onp.cos(t)) / 2 - hinge
     return float(onp.sum(load * arm * onp.sin(t) / 2) * (onp.pi - t_h) / n / (1 - hinge) ** 2)
+
+
+def line_travel(params: dict, tied: float) -> tuple:
+    """(in, out): how much line a servo takes up to full throw into the V, and pays out to full throw out [mm], from where it
+    is tied, `tied` [deg] out of the V: the way along the chord of the horn's hole, which stands above the hinge and behind it."""
+    behind = horn_station(params)[0] + 1.5 - float(hinge_x(params))
+
+    def x(deg):  # Of the hole, `deg` out of the V
+        return behind * onp.cos(onp.radians(deg)) + horn_hole_arm * onp.sin(onp.radians(deg))
+
+    return float(x(tied) - x(-travel)), float(x(travel) - x(tied))
 
 
 def return_spring(params: dict, perf: dict) -> dict:

@@ -89,7 +89,8 @@ pad_width = 12.0  # (judged: inside the hatch's edges)
 hatch_gap = 0.2  # Round the hatch in its opening (judged)
 shell_lip = 1.5  # Of the bottom half's lip above the parting, inside the top half, and of its foot below (judged)
 shell_lip_gap = 0.1  # Between the lip and the top half (judged)
-lead_hole = 2.0  # In the motor's plate, for its three leads (judged)
+lead_diameter = 1.2  # Of each of the motor's three leads, 28 AWG in silicone (judged: Happymodel gives no wire size; measure them)
+lead_hole = round(lead_diameter * (1 + 2 / 3**0.5) + 0.4, 1)  # In the motor's plate, for the three in a bundle, and 0.4 to spare (judged)
 
 ### Bought parts [mm]: sizes from `feather.hardware` where it has them; the rest judged, to draw them
 motor_can_length = 11.0  # Of the EX1103's can; the shaft makes up the rest of `hardware.motor_length` (judged)

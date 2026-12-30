@@ -76,9 +76,11 @@ def consumables(params) -> list[dict]:
     if skin is not None or not built_up:
         out.append(("laminating epoxy, thin, slow", "the skins' layups: no more than 0.8 g to each g of cloth", "30 g mixed"))
         out.append(("Mylar release sheet, 0.1-0.2 mm", "under and over the layups; wiped with release wax", "0.5 m^2"))
+        out.append(("release wax", "the Mylar sheets of the layups", "a little"))
+    if ribbed:
+        out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace; no wax near the joint", "50 x 50 mm"))
     out += [("double-sided transfer tape, 0.1 mm", "brick on its tray (foam tape would lift it into the shell)", "30 x 20 mm"),
-            ("thin release film, 0.01 mm", "one wrap round the dummy brace; no wax near the joint", "50 x 50 mm") if ribbed else
-            ("release wax", "the mold sheets", "a little"),
+            ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
             ("clear tape, 12 mm", "shell's top and battery hatch, renewed each time they are opened", "one roll"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
     return [dict(zip(COLUMNS, ("consumable", item, "used up", "bought", "", use, amount, "as needed", "", ""))) for item, use, amount in out]
@@ -110,11 +112,12 @@ def stock_to_buy(params, parts) -> list[dict]:
 
     flat = [p for p in parts if isinstance(p, FlatPart)]
     out = []
-    sheets = {}
+    sheets, narrow = {}, {}
     for mat in nesting.nest(flat):
+        narrow[mat.material, mat.thickness] = narrow.get((mat.material, mat.thickness), 0) + sum(any(p.sheet == k for p in mat.placed) for k, w in enumerate(nesting.SHEETS) if w < max(nesting.SHEETS))
         sheets[mat.material, mat.thickness] = sheets.get((mat.material, mat.thickness), 0) + mat.sheets_used()
     for (material, t), n in sheets.items():
-        out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", f"the mats take {n} sheets, cut to {hw.cutting_mat[1] * 1e3:.0f}", _with_spare(n)))
+        out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", f"the mats take {n} sheets, cut to {hw.cricut_wood[1] * 1e3:.0f}" + (f", {narrow[material, t]} of them also to {min(nesting.SHEETS) * 1e3:.0f} wide" if narrow[material, t] else ""), _with_spare(n)))
     strips = {}
     for p in parts:
         if isinstance(p, StockPart) and p.group in ("spar_cap", "te_strip", "brace", "rib_cap", "le_strip", "web"):
@@ -179,7 +182,7 @@ def joining_length(params) -> float:
 
 def tools(params) -> list[dict]:
     """Rows of the BOM (`COLUMNS`, no masses) for the tools that the build sequence names and the package does not make."""
-    from feather.cad import builtup, jig
+    from feather.cad import builtup, jig, tail
 
     ribbed, built_up = params["wing_construction"] in ("A", "A'", "H"), params["wing_construction"] in ("A", "A'")
     half = params["span"] / 2 * 1e3
@@ -192,13 +195,21 @@ def tools(params) -> list[dict]:
            ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),
            ("straightedge, square, calipers", "straightness, the web, stock as bought", "one each"),
            ("M2 countersunk driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
-           ("weights, 10 to 200 g", "the servos' pull (part 3), the springs", "a set")]
+           ("weights, 10 to 200 g", "the servos' pull (part 1, step 1), the springs", "a set"),
+           ("multimeter, to 1 A", "the brick's current (part 1, step 1)", "one"),
+           ("soldering iron, fine tip", "the motor's leads", "one")]
+    blank = tail.blank(params)
+    if blank is not None:  # The V-tail's skins
+        kg = tail.LAYUP_PRESSURE * blank[0] * blank[1] * 1e-6 / hw.g
+        out += [("flat boards for the tail's layup", "a panel between them, its Mylar sheets on it", f"2 of {blank[0] + 40:.0f} x {blank[1] + 40:.0f} mm"),
+                ("weights for it (books, water)", f"{tail.LAYUP_PRESSURE / 1e3:g} kPa on one panel; twice that for two side by side", f"{np.ceil(kg):.0f} kg")]
     if built_up:
         out[1:1] = [("Cricut Maker with its knife blade", "the balsa (cut/)", "mat 12 x 24 in"),
                     (f"{jig.nose_drill(params):.1f} mm drill", "its shank tries the nose gauges' slots", "one"),
                     ("sandbags, 0.5 kg, long and thin", "press the D-box into its cradle, end to end", f"{half / 100:.0f}")]
     if ribbed:
         out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),
+                ("towels, a sheet of card", "under the wing and over the jig, which softens near 60 C, while the film is ironed", "2, 1"),
                 ("foam blocks, clothes-pegs, a 20 mm strap", "the joined wing's rests; the root ribs; the proof load", "4, 4, 1")]
     return [dict(zip(COLUMNS, ("tool", item, "kept", "bought", "", use, amount, "", "", ""))) for item, use, amount in out]
 
