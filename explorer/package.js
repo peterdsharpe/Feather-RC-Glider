@@ -74,11 +74,10 @@
     return { all: P_('battery_power'), heat: P_('motor_voltage') * P_('motor_current') - P_('shaft_power') };
   };
   // The balsa pieces for the Cricut: how many, how many narrower than Cricut's own least piece, and the thinnest sheet
-  const CRICUT_LEAST = 19.05; // [mm] 0.75 in, Cricut's own least size for its knife blade
   const cricut = () => {
     const q = pk.bom.filter(r => r.kind === 'cut' && r.use === 'flown' && r.material === 'balsa' && ['rib', 'riblet', 'web', 'brace'].includes(r.group));
     const n = rows => rows.reduce((s, r) => s + r.quantity, 0);
-    return { all: n(q), small: n(q.filter(r => minOf(r.size_mm.split(' x ').map(parseFloat)) < CRICUT_LEAST)), thin: pk.bom.some(r => r.kind === 'cut' && r.material === 'balsa' && parseFloat(r.stock) < 0.45) };
+    return { all: n(q), small: n(q.filter(r => minOf(r.size_mm.split(' x ').map(parseFloat)) < 1e3 * L.cricut_piece_min)), thin: pk.bom.some(r => r.kind === 'cut' && r.material === 'balsa' && parseFloat(r.stock) < 0.45) };
   };
   // A block drawn when it is opened: charts need the width of the page
   function more(el, title, draw) {

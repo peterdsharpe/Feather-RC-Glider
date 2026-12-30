@@ -376,7 +376,7 @@ def limits(params: dict, settings: dict | None = None) -> dict:
         dutch_roll_damping_min=s.dutch_roll_damping_min, roll_control_min=s.roll_control_min, confidence_min=s.confidence_min,
         design_confidence_min=s.design_confidence_min, ruddervator_travel=hw.ruddervator_travel, n_ultimate=structure.N_ULTIMATE,
         n_limit=structure.N_LIMIT, cg_tolerance=sequence.CG_TOLERANCE, aeroelastic_margin=structure.AEROELASTIC_MARGIN, divergence_speed_ratio=structure.DIVERGENCE_SPEED_RATIO, step_drag_coefficient=hw.step_drag_coefficient,
-        lw_pla_density=hw.lw_pla_density, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
+        lw_pla_density=hw.lw_pla_density, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, cricut_piece_min=hw.cricut_piece_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
     )
 
 
@@ -532,7 +532,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     about = cad.pop("about")
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
-        cad, sequence=sequence.build_sequence(params, perf), limits=limits(params, settings), joint=joint(params), springs=springs(params, perf),
+        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), springs=springs(params, perf),
         what_if=what_if(params, min_sink) if min_sink else [], commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
         build_twist=build_twist(params, min_sink) if min_sink else None,
