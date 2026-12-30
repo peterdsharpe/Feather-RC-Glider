@@ -539,8 +539,8 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
         there.append(part)
     # The same order in words
     steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)
-    words = ["Motor mount on the boom", "slide on the avionics mount", "then the shell's tail cone", "and the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "the rods from behind through the wing mount's passages",
-             "Shell's top on"]
+    words = ["Motor mount on the boom", "slide on the avionics mount", "then the shell's tail cone", "and the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half",
+             "Lead the rods from behind through the wing mount's passages", "Shell's top on"]
     at = [steps.index(w) for w in words]
     assert at == sorted(at)
     # Both halves of the shell reach the boom behind, and close on each other

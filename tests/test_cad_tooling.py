@@ -106,7 +106,7 @@ def test_rest_carries_the_trailing_edge_strip(a_strip):
 
 
 def test_the_rest_holds_the_tails_while_the_splices_cure(a_strip):
-    """Under each rib the rest has a pocket: the splice, its film and its slip of foam fit in it, and on both sides of it the strip lies on the rest; at the root and the tip the bottom rib cap's lap does."""
+    """Under each rib the rest has a pocket: the splice fits in it over its slip of foam, pressed to half, and on both sides of it the strip lies on the rest; at the root and the tip the bottom rib cap's lap does."""
     from feather.cad import assembly, builtup
 
     rails = jig._rails(a_strip)
@@ -116,7 +116,7 @@ def test_the_rest_holds_the_tails_while_the_splices_cure(a_strip):
     parts = {p.name: p for p in builtup.parts(a_strip)}
     for s in builtup.te_splices(a_strip):
         splice = assembly.part_shape(parts[f"te_splice_{s['rib']:02d}"])
-        assert splice.translate(cq.Vector(0, 0, -0.8 * jig.SPLICE_ROOM)).intersect(solid).Volume() < 1e-3
+        assert splice.translate(cq.Vector(0, 0, -0.5 * jig.SPLICE_ROOM)).intersect(solid).Volume() < 1e-3
         for y in (s["y"] - s["arm"] - jig.CLEAR - 1, s["y"] + s["arm"] + jig.CLEAR + 1):
             top = float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections]))
             assert _inside(solid, (float(rest.x_center(y)), y, top - 0.05)) and not _inside(solid, (float(rest.x_center(y)), y, top + 0.05))
@@ -166,8 +166,8 @@ def test_the_d_box_closes_in_its_cradle(a_strip, make):
             x = lower[0, 0] + f * (aft - lower[0, 0])
             z = float(np.interp(x, lower[:, 0], lower[:, 1]))
             assert _inside(solid, (x, y, z - 0.06)) and not _inside(solid, (x, y, z + 0.06)), (y, f)  # 0.06 mm: 0.05 deg
-        front = lower[0, 0] - 5.0  # The shelf, at the leading edge's height
-        assert _inside(solid, (front, y, lower[0, 1] - 0.05)) and not _inside(solid, (front, y, lower[0, 1] + 0.05))
+        front = lower[0, 0] - 5.0  # The shelf, at the leading edge's height, but for the riblets' notches
+        assert np.min(np.abs(builtup.riblet_stations(p) - y)) < jig.TICK[0] / 2 or _inside(solid, (front, y, lower[0, 1] - 0.05)) and not _inside(solid, (front, y, lower[0, 1] + 0.05))
         # The cradle ends short of the front rail
         rail = float(np.interp(y, rails[0].y, rails[0].x_extent()[:, 0]))
         assert aft - 2.0 <= float(np.interp(y, cradle.y, cradle.x_extent()[:, 1])) <= rail - jig.CLEAR + 1e-6

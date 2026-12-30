@@ -371,7 +371,7 @@ def sheet_root_joint(params, perf, ctx):
     lo, hi = uv.min(axis=0), uv.max(axis=0)
     page.dimension(E([lo[0], lo[1]]), E([hi[0], lo[1]]), -0.45, f"{hi[0] - lo[0]:.1f}", text_side=1)
     mid = uv[np.abs(uv[:, 0]) < 0.05][:, 1]
-    page.text(E([0.0, mid.max() + root.stack]) + [0, 0.2], f"{b['height']:.2f} deep at the middle, square to its edges", ha="center", size=dr.FONT - 1, zorder=9)
+    page.text(E([0.0, mid.max() + root.stack]) + [0, 0.55], f"{b['height']:.2f} deep at the middle, square to its edges", ha="center", size=dr.FONT - 1, zorder=9)
     out = uv @ [np.cos(g), np.sin(g)]  # Along the right half
     end = uv[out > out.max() - 0.01]
     page.dimension(E(end[np.argmin(end[:, 1])]), E(end[np.argmax(end[:, 1])]), -0.35, f"{np.linalg.norm(end[np.argmax(end[:, 1])] - end[np.argmin(end[:, 1])]):.2f}")
@@ -381,7 +381,7 @@ def sheet_root_joint(params, perf, ctx):
         f"{builtup.BRACE_GLUE + b['thickness'] * wedge:.2f} at the other; a bevel would gain 0.2 mm of depth, and take filing two slopes on each of two plates.",
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
         f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps. It goes into the right half on the "
-        "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes)."], 120)
+        "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 120)
     return [page]
 
 
@@ -447,7 +447,7 @@ def sheet_rib_joint(params, perf, ctx):
     _note(page, (dr.EDGE, bottom - 0.25), [
         f"Lap: epoxy on carbon at {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa (judged). Kink: where a strip bends, off the balsa's edge at {hw.balsa_cross_grain_strength / 1e6:.1f} MPa across the grain (judged). Nose: the rib's balsa, {hw.balsa_shear_strength / 1e6:.2f} MPa in shear, {hw.balsa_bending_strength / 1e6:.0f} in bending (Wood Handbook, scaled by density). "
         f"Sheet: the strips on the D-box's sheet, whose grain they cross, at {hw.balsa_rolling_shear_strength / 1e6:.2f} MPa (rolling shear, a fifth of that along the grain). Shear: the tail on the web and the spar caps' edges, or by its gussets.",
-        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap."], 165)
+        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap.", *([sequence.trial_rib_note(params, perf)] if perf and "aft_moment_ultimate" in perf else [])], 165)
     return [page]
 
 
@@ -760,14 +760,17 @@ def sheet_tail_linkage(params, perf, ctx):
     page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image. Measure the guides' places ahead of the tail adapter's front edge", weight="bold")
     marks = [(line[0, 0], "servo", "left"), *[(x, f"wing mount, {k}", "center") for x, k in zip(tail.rod_passage(params)[0][::2], ("front", "rear"))], *[(x, f"guide {k + 1}", "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
     ahead = {f"guide {k + 1}": v for k, v in enumerate(tail.guide_distances(params))}
-    for x, name, ha in marks:
-        page.line([R([x, zb - 4]), R([x, zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)
-        page.text(R([x, zb - 15]) + [0, -0.12], f"{name}\nx {x:.1f}" + (f"\n{ahead[name]:.1f} ahead" if name in ahead else ""), ha=ha, size=dr.FONT - 0.5)
+    last = -np.inf
+    for x, name, ha in sorted(marks):
+        low = 0.55 if R([x, zb])[0] - last < 1.1 else 0.0  # Under its neighbor's, where that is close
+        last = R([x, zb])[0] if not low else -np.inf
+        page.line([R([x, zb - 4]), R([x, zb - 14]) - [0, low]], color=dr.DIM, lw=dr.THIN, zorder=5)
+        page.text(R([x, zb - 15]) + [0, -0.12 - low], f"{name}\nx {x:.1f}" + (f"\n{ahead[name]:.1f} ahead" if name in ahead else ""), ha=ha, size=dr.FONT - 0.5)
     notes = [f"- Throws: {sequence.throw_text(params, perf)}"]
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)
         notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "
-                  f"an upper bound), and {q['friction']:.2f} of friction, bent as it is. Between guides it buckles at {q['buckling']:.2f} N",
+                  f"an upper bound), and {q['friction']:.2f} of friction, bent as it is: 1.5 times the most is the servos' test, {tail.servo_test_load(params, perf):.0f} g. Between guides it buckles at {q['buckling']:.2f} N",
                   f"- Free play {q['play']:.2f} deg of the ruddervator, if each hole is {tail.hole_play:g} mm wider than its wire (judged). At the dive speed the rod gives {q['give']:.1f} deg"]
     _note(page, (dr.EDGE, page.bottom + 0.3), notes, 118)
     return [page]

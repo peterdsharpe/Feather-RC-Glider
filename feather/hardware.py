@@ -216,14 +216,14 @@ wing_glue_fraction = dict(
 )
 # - The wing's center joint and tips: a dihedral brace of thin plywood and doubled root ribs, and balsa tip
 #   blocks (Bubble Dancer: 1 g of tip on its 27 g panel [BD]); or a foam core's spar joiner and glass tape
-#   over its joint (some 0.5 g of tape and as much resin), the tips sanded from the core:
+#   over its joint (some 0.5 g of tape and as much resin), the tips sanded from the core. Estimates:
 wing_joint_mass = dict(
     built_up=1.0e-3, foam_core=1.0e-3, xps_core=1.0e-3, cast_foam=1.0e-3, **{k: 1.0e-3 for k in ("A", "A'", "H", "B'", "B")}
 )
 # - The small parts of the pod and tail not in their masses above: the battery's pad, a hatch, the
 #   antenna's routing, the linkages' exits, and the glue of the boom into the pod and of the tail into its
 #   mount:
-airframe_extras_mass = 1.1e-3
+airframe_extras_mass = 1.1e-3  # An estimate
 
 ##### Materials
 
@@ -496,7 +496,7 @@ balsa_cross_grain_strength = 1.0e6 * _balsa_scale  # 0.6 MPa
 # In rolling shear (across the grain, on the sheet's face: a chordwise pull on the spanwise-grained D-box): 18-28% of the shear
 # strength along it, and a modulus G_RT of 0.005 E_L for balsa ([WH], both from memory: check)
 balsa_rolling_shear_strength = 0.2 * balsa_shear_strength  # 0.25 MPa
-balsa_rolling_shear_modulus = 0.005 * balsa_youngs_modulus
+balsa_rolling_shear_modulus = 0.005 * balsa_youngs_modulus  # As the strength, from memory: check
 # Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
 balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 balsa_sheet_width = 4 * u.inch
@@ -523,13 +523,13 @@ skin_cloths = dict(glass=(25e-3, "E-glass, style 106", "plain weave, 0.75 oz/yd^
 carbon_tissue = dict(areal_density=34e-3, thickness=0.03e-3, youngs_modulus=2e9, shear_modulus=0.75e9)
 
 ### Heat-shrunk Mylar (polyester film): areal density by thickness [MAcov], modulus about 4 GPa (DuPont gives
-# 3.5-4.5 GPa for Mylar A). The tension shrinking leaves in it is an ASSUMPTION, 3 MPa, to measure on a frame;
-# it sets how far the wing may bend before the film on top goes slack. The adhesive (3M 77 spray or a
-# heat-activated one, on the frame's edges only): about 2 g/m^2 of covered area, an estimate.
+# 3.5-4.5 GPa for Mylar A).
 mylar_films = {5e-6: 6.8e-3, 7.5e-6: 10.2e-3, 10e-6: 13.6e-3, 12.5e-6: 20.4e-3}  # thickness: kg/m^2
 mylar_youngs_modulus = 4e9
+# The tension shrinking leaves in it is an ASSUMPTION, 3 MPa, to measure on a frame: it sets how far the wing may bend before the
+# film on top goes slack, and it presses on the rib caps and the trailing-edge strip.
 mylar_shrink_stress = 3e6
-mylar_adhesive_areal_density = 2e-3
+mylar_adhesive_areal_density = 2e-3  # Of covered area; 3M 77 spray or a heat-activated one, on the frame's edges only: an estimate
 
 ### Foam cores, hot-wired. Shear strength: EPS data sheets (EN 13163 classes) give about 0.75 of the
 # compressive strength at 10% strain (from memory, not checked), and the same ratio is taken for XPS, whose

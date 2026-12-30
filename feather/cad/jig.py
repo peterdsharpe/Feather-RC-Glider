@@ -933,7 +933,7 @@ def parts(params) -> list:
 
         if not pod.has_spar_tube(params):
             block = next(p for p in wing_mount.parts(params) if p.name == "root_block")
-            out.append(replace(block, name="jig_dummy_block", group="jig_dummy_brace", frame="own", label="the dummy brace's block: the root block again"))
+            out.append(replace(block, name="jig_dummy_block", group="jig_dummy_brace", frame="own", shape=block.shape.val(), print_placement=_translate([BED[0] / 2, BED[1] / 2, 0]) @ block.print_placement, label="the dummy brace's block: the root block again"))
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
                 label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm: print and try it before the rails")
         if params["wing_construction"] != "H":

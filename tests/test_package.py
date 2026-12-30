@@ -94,6 +94,18 @@ def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
     assert sum(r["group"] == "stock to buy" for r in out) == len(rows)
 
 
+def test_every_flown_part_has_a_line_to_buy(wing_a):
+    """The stock list is built from the flown parts: each printed plastic, tape, rubber and wire has its line, and a part of a stuff that has none stops the package."""
+    p, parts = wing_a
+    rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
+    for word in ("PETG filament", "LW-PLA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
+        assert any(k.startswith(word) or word in k for k in rows), word
+    assert rows["M2 x 3 heat-set insert, 3.2 across"]["stock"].endswith(": 2") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    odd = FlatPart(name="odd_plate", group="brace", material="unobtainium", thickness=1.0, density=1e3, outline=np.array([[0.0, 0], [1, 0], [0, 1]]), grain=None)
+    with pytest.raises(ValueError, match="odd_plate"):
+        bom.stock_to_buy(p, [*parts, odd])
+
+
 def test_lengths_are_cut_from_what_is_sold():
     assert bom._lengths([600, 600, 390, 390], 1000) == 2
     assert bom._lengths([600, 600, 399, 399], 1000) == 3  # No room for the cut between them

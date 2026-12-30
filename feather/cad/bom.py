@@ -9,6 +9,7 @@ Identical parts merge into one row: same kind, group, material, stock or thickne
 """
 
 import csv
+import re
 from pathlib import Path
 
 import numpy as np
@@ -106,27 +107,58 @@ def _with_spare(n) -> int:
     return n + max(1, int(np.ceil(SPOILAGE * n - 1e-9)))
 
 
+def _shop(part) -> tuple[str, int]:
+    """(what to ask for, how many) of a part that is bought whole, from its label: "4 x M2 x 4 pan head, no longer: ..." is 4 of "M2 x 4 pan head"."""
+    label = re.split(r", cut to |, in the |, no longer|, of a pair|: (?!\d)|; ", part.label or part.name.replace("_", " "))[0]
+    several = re.match(r"(\d+) x (M\d.*)", label)
+    return (several[2], int(several[1])) if several else (label, 1)
+
+
 def stock_to_buy(params, parts) -> list[dict]:
     """
-    Rows of the BOM (`COLUMNS`, no masses) of the stock that the flown parts, the trial root joint and the jig are cut and printed
-    from, as it is sold: `quantity` with `SPOILAGE` in it, `size_mm` what one is, and `stock` what the parts take. The balsa
-    sheets are the mats' (`nesting.nest`), one of 36 in for each of 24 in on them.
+    Rows of the BOM (`COLUMNS`, no masses) of all there is to buy for the flown parts, the trial root joint and the jig, as it is sold: `quantity` with `SPOILAGE` in it (but for
+    what is bought whole), `size_mm` what one is, and `stock` what the parts take. The balsa sheets are the mats' (`nesting.nest`), one of 36 in for each of 24 in on them.
+    ValueError if a flown part has no line here.
     """
     from feather.cad import builtup, nesting
+    from feather.cad.package import is_tooling
 
+    flown = [p for p in parts if not is_tooling(p)]
     flat = [p for p in parts if isinstance(p, FlatPart)]
-    out = []
+    out, bought = [], {"antenna"}  # The names of the parts that a line covers; the antenna is the brick's own
+
+    def covers(some):
+        bought.update(p.name for p in some)
+        return some
+
+    ### Bought whole
+    whole = {}
+    for p in covers([p for p in flown if isinstance(p, SolidPart) and not p.printed and p.material not in ("glass", "carbon_tissue", "plastic") and p.group not in ("core", "nose_core")]):
+        what, n = _shop(p)
+        whole.setdefault(what, [0, p.group, []])
+        whole[what][0] += n * copies(p)
+        whole[what][2].append(p.name)
+    for what, (n, group, names) in whole.items():
+        if "propeller_blade_1" in names:
+            what, n = what + ", a pair", 1
+        small = bool(re.match(r"M\d", what))
+        need = ", ".join(dict.fromkeys(re.sub(r"_\d+$|_(front|rear)$", "", k).replace("_", " ") for k in names))
+        if "motor_bolts" in names and any(p.name == "propeller_hub" for p in flown):
+            n, need = n + 2, need + ", and two for the spinner's hub"
+        out.append((what, "", f"{need}: {n}", _with_spare(n) if small else n))
+    ### Sheets
     sheets, narrow = {}, {}
     for mat in nesting.nest(flat):
         narrow[mat.material, mat.thickness] = narrow.get((mat.material, mat.thickness), 0) + sum(any(p.sheet == k for p in mat.placed) for k, w in enumerate(nesting.SHEETS) if w < max(nesting.SHEETS))
         sheets[mat.material, mat.thickness] = sheets.get((mat.material, mat.thickness), 0) + mat.sheets_used()
     for (material, t), n in sheets.items():
+        covers([p for p in flown if isinstance(p, FlatPart) and p.material == material and abs(p.thickness - t) < 0.01])
         out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", f"the mats take {n} sheets, cut to {hw.cricut_wood[1] * 1e3:.0f}" + (f", {narrow[material, t]} of them also to {min(nesting.SHEETS) * 1e3:.0f} wide" if narrow[material, t] else ""), _with_spare(n)))
+    ### Strips and rods
     strips = {}
-    for p in parts:
-        if isinstance(p, StockPart) and p.group in ("spar_cap", "te_strip", "brace", "rib_cap", "le_strip", "web") or isinstance(p, StockPart) and p.group == "linkage" and p.material == "carbon":
-            stock = p.stock.partition(" (")[0]
-            strips.setdefault((p.material, stock if p.material in stock else f"{p.material} {stock}"), []).extend([p.length()] * copies(p))
+    for p in covers([p for p in flown if isinstance(p, StockPart) and p.material in ("balsa", "carbon") and p.group != "fastening" and p.stock]):
+        stock = p.stock.partition(" (")[0]
+        strips.setdefault((p.material, stock if p.material in stock else f"{p.material} {stock}"), []).extend([p.length()] * copies(p))
     trial = 0.0
     if params["wing_construction"] in ("A", "A'", "H", "B'", "B"):
         from feather.drawings import sequence
@@ -140,7 +172,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         sold = BALSA_LENGTH if material == "balsa" else CARBON_LENGTH
         n = _lengths(pieces, sold)
         out.append((stock, f"{sold:.0f} long", f"{len(pieces)} pieces, {sum(pieces) / 1e3:.2f} m in all, out of {n}" + (", with the trial joint's caps" if any(p == trial for p in pieces) else ""), _with_spare(n)))
-    plates = [p for p in flat if p.material == "carbon_plate"]
+    plates = covers([p for p in flat if p.material == "carbon_plate"])
     if plates:
         w, h = np.max([_bbox(p.outline) for p in plates], axis=0)
         n = sum(copies(p) for p in plates) + 1  # And the trial joint's
@@ -148,35 +180,50 @@ def stock_to_buy(params, parts) -> list[dict]:
                     f"brace, dummy, trial joint: {n} strips {w:.0f} x {h:.0f}, long along a fibre", 1))
         root = builtup.station(params, 0.0)
         out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(root.h_web):.0f} mm, spruce", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to its depth", 1))
-    films = [p for p in flat if p.group == "film"]
+    films = covers([p for p in flat if p.group == "film"])
     if films:
         w, h = np.max([_bbox(p.outline) for p in films], axis=0)
         n = sum(copies(p) for p in films)
         out.append((f"Mylar film, {films[0].thickness * 1e3:.3g} um", f"{np.ceil((w + 40) / 10) * 10:.0f} x {np.ceil((h + 40) / 10) * 10:.0f}", f"{n} pieces, with 20 all round to hold", _with_spare(n)))
     cured = dict(glass=hw.glass_ply, carbon_tissue=hw.carbon_tissue)  # The wing's skins, which are solids
-    skins = [(p.material, p.area() * 1e-6 if isinstance(p, FlatPart) else p.mass() / cured[p.material]["areal_density"], copies(p)) for p in parts
-             if isinstance(p, FlatPart) and cloth(p.material) or isinstance(p, SolidPart) and p.material in cured]
+    skins = [(p.material, p.area() * 1e-6 if isinstance(p, FlatPart) else p.mass() / cured[p.material]["areal_density"], copies(p)) for p in covers([p for p in flown
+             if isinstance(p, FlatPart) and cloth(p.material) or isinstance(p, SolidPart) and p.material in cured])]
     for material in dict.fromkeys(m for m, _, _ in skins):
         area = sum(a * n for m, a, n in skins if m == material)
         out.append((cloth(material), "m^2", f"{area:.2f} m^2 of parts; as much again for bias, edges, spoilage", f"{np.ceil(20 * area) / 10:.1f}"))
-    core = [p for p in flat if p.group == "vtail_panel" and p.material != "balsa"]
+    core = covers([p for p in flat if p.group == "vtail_panel" and p.material != "balsa"])
     if core:
         area = sum(p.area() * copies(p) for p in core) * 1e-6
         side = np.max([_bbox(p.outline) for p in core], axis=0)
         out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "m^2", f"the V-tail's core: {area:.3f} m^2, pieces to {side.max():.0f} long; half again", f"{np.ceil(150 * area) / 100:.2f}"))
-    for stock, size, extra, use in (("music wire", BALSA_LENGTH, 200.0, "the pushrods' ends, and 50 to hold each by while it is bent"),):
-        found = [p for p in parts if isinstance(p, StockPart) and p.material == stock]
+    tapes = covers([p for p in flat if p.material == "tape"])
+    if tapes:
+        w, h = np.sort(np.max([_bbox(p.outline) for p in tapes], axis=0))
+        out.append((f"clear polypropylene tape, {tapes[0].thickness:g} mm", "a roll", f"the ruddervators' hinges: {sum(copies(p) for p in tapes)} of {h:.0f} x {w:.0f}, cut from wider", 1))
+    ### Wire, rubber and thread
+    for stock, extra, use in (("music wire", 200.0, "the pushrods' ends, and 50 to hold each by while it is bent"), ("rubber", 200.0, "the cell's two bands, with the ends to tie; spares"), ("elastic", 200.0, "folds the blades; renew it when it slackens")):
+        found = covers([p for p in flown if isinstance(p, StockPart) and p.material == stock and p.stock])
         if found:
+            size = BALSA_LENGTH if stock == "music wire" else 1000.0
             total = sum(p.length() * copies(p) for p in found) + extra
-            out.append((found[0].stock.partition(",")[0], f"{size:.0f} long", f"{use}: {total:.0f} in all", _with_spare(int(np.ceil(total / size)))))
-    for material in ("LW-PLA", "PLA"):
-        grams = sum(p.mass() * copies(p) for p in parts if getattr(p, "printed", False) and p.material == material) * 1e3
-        if grams:
-            out.append((f"{material} filament", "g", f"{grams:.0f} g of parts" + (", the jig's among them" if material == "LW-PLA" else ""), f"{np.ceil(grams * 1.5 / 10) * 10:.0f}"))
-    if any(p.name == "antenna_sleeve" for p in parts):
-        out.append(("hook-up wire, PVC, 1.2 mm across (26 AWG)", "100 long", "its insulation is the antenna's sleeve; for a lead to mend too", 1))
+            n = int(np.ceil(total / size))
+            out.append((found[0].stock.partition(",")[0], f"{size:.0f} long", f"{use}: {total:.0f} in all", _with_spare(n) if stock == "music wire" else n))
+    for p in covers([p for p in flown if p.name == "battery_stop"]):
+        out.append((p.stock.partition(",")[0], "50 long", "the cell's stop, cut to length at the balance; or glued up of sheet", 1))
+    if covers([p for p in flown if p.name in ("wires", "antenna_sleeve")]):
+        out.append(("hook-up wire, PVC, 1.2 mm across (26 AWG)", "300 long", "the leads, if the brick's or the motor's are short; its insulation is the antenna's sleeve", 1))
+        out.append(("plug and lead to fit the cell (UMX, Molex 1.25)", "", "the brick's, if it comes with another", 1))
+    ### What is printed, the jig too
+    for material in dict.fromkeys(p.material for p in parts if getattr(p, "printed", False)):
+        mine = covers([p for p in parts if getattr(p, "printed", False) and p.material == material])
+        grams = sum(p.mass() * copies(p) for p in mine) * 1e3
+        out.append((f"{material} filament", "g", f"{grams:.0f} g of parts" + (", the jig's among them" if any(map(is_tooling, mine)) else ""), f"{np.ceil(grams * 1.5 / 10) * 10:.0f}"))
     if params["wing_construction"] not in ("A", "A'"):
+        covers([p for p in flown if isinstance(p, SolidPart) and p.group in ("core", "nose_core")])
         out.append((f"foam board, {builtup.C.settings_of(params).foam}", "see hotwire/", "the cores' blocks", "as cut"))
+    missing = sorted({p.name for p in flown} - bought)
+    if missing:
+        raise ValueError(f"The bill has no line to buy these parts from: {', '.join(missing)}")
     return [dict(zip(COLUMNS, ("stock to buy", item, "bought", "bought", "", need, size, buy, "", ""))) for item, size, need, buy in out]
 
 

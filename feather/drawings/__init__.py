@@ -29,6 +29,7 @@ same. Run:
 
 import datetime
 import importlib
+import re
 import subprocess
 import sys
 import textwrap
@@ -80,13 +81,13 @@ POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spi
 
 # The modules whose judged numbers the notes list (`judged_constants`), and the constructions that use each (None:
 # every one). feather.cad.molds is not in the package.
-JUDGED_MODULES = dict(constructions=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom", "wing_mount",
+JUDGED_MODULES = dict(constructions=None, hardware=None, structure=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom", "wing_mount",
                                                                      "assembly", "pod", "tail", "package")},
                       **{"cad.cores": FOAM, "cad.hotwire": FOAM, "drawings": None, "drawings.sequence": None, "drawings.standin": None})
 JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
     ("constructions", "Settings.riblet_depth"): ("A", "A'"), ("constructions", "Settings.le_strip_area"): ("A", "A'"),
     ("constructions", "Settings.rib_tab_height"): RIBBED,
-    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
+    ("hardware", "dbox_sealer_areal_density"): ("A", "A'"), ("hardware", "carbon_tissue"): ("B'",), ("hardware", "foam_shear_to_compressive"): FOAM, ("hardware", "mylar_"): RIBBED, ("cad.builtup", "TAB_"): RIBBED, ("cad.builtup", "RIB_CAP_SCARF"): RIBBED,
     ("cad.builtup", "FILM_GLUE_MARGIN"): RIBBED, ("cad.builtup", "DEPTH_MIN"): RIBBED,
     ("cad.jig", "CRADLE_FLOOR"): ("B'", "B"), ("cad.jig", "CRADLE_INFILL"): ("A", "A'"), ("cad.jig", "WEB_SQUARE"): ("A", "A'"),
     ("cad.jig", "FENCE_"): RIBBED, ("cad.jig", "POCKET_"): RIBBED, ("cad.jig", "JOIN_"): RIBBED, ("cad.jig", "V_ARM"): ("B'", "B"),
@@ -96,10 +97,13 @@ JUDGED_USE = {  # (module, name or its prefix): the constructions that use a jud
 }
 
 
+JUDGED_WORDS = re.compile(r"judged|estimat|assumption|assumed|from memory", re.IGNORECASE)  # What marks a number that no source or test backs
+
+
 def _source_judged(path) -> list[tuple[str, str, str]]:
-    """(name, value, comment) of each assignment of a number in a module's source (one line, with a numeric literal)
-    whose own comment, the comment lines just above it, or the '###' heading of its block (with '(judged') says
-    "judged". Names in a class or function are dotted."""
+    """(name, value, comment) of each assignment of a number in a module's source (with a numeric literal) whose own
+    comments, the comment lines just above it, or the '###' heading of its block (with '(judged') have one of
+    `JUDGED_WORDS`. Names in a class or function are dotted."""
     import ast
     import io
     import tokenize
@@ -141,16 +145,16 @@ def _source_judged(path) -> list[tuple[str, str, str]]:
                     visit(child, prefix)
                 continue
             numeric = any(isinstance(c, ast.Constant) and type(c.value) in (int, float) for c in ast.walk(child.value))
-            if child.value.lineno != child.value.end_lineno or not numeric:
+            if not numeric:
                 continue
-            mine = comments.get(child.lineno, "")
+            mine = " ".join(comments[k] for k in range(child.lineno, child.value.end_lineno + 1) if k in comments)
             own, head = above(child.lineno)
             own = " ".join(own)
-            judged = "judged" in mine.lower() or "judged" in own.lower() or (head is not None and "(judged" in head.lower())
-            if judged:
-                note = mine if "judged" in mine.lower() else "; ".join(s for s in (mine, own if "judged" in own.lower()
-                                                                                    else head) if s)
-                out.append((prefix + target.id, ast.get_source_segment(src, child.value), note))
+            of_mine, of_own = JUDGED_WORDS.search(mine), JUDGED_WORDS.search(own)
+            if of_mine or of_own or (head is not None and "(judged" in head.lower()):
+                note = mine if of_mine else "; ".join(s for s in (mine, own if of_own else head) if s)
+                out.append((prefix + target.id, ast.unparse(child.value) if child.value.lineno != child.value.end_lineno
+                            else ast.get_source_segment(src, child.value), note))
 
     visit(ast.parse(src), "")
     return out
@@ -1140,7 +1144,7 @@ def sheet_vtail(params, perf, ctx):
         poly = np.asarray(poly, float)
         page.polygon(P(poly[:, 0], poly[:, 1]), fill=COLORS["rib"] if name == "fixed" else "#f4e4c0", lw=THIN * 1.5)
         c = poly.mean(0)
-        page.text(P(c[0], c[1]), name, ha="center", va="center", size=FONT - 0.5, zorder=6)
+        page.text(P(c[0] - (0.0 if name == "fixed" else 9.0), c[1] - 15), name, ha="center", va="center", size=FONT - 0.5, zorder=6)
     ys, x_le, chord = (np.asarray(a, float) for a in tail.planform(params))
     h = float(tail.hinge_x(params))
     page.line([P(h, 0), P(h, ys[-1] + 3)], lw=THIN, ls=(0, (8, 2, 1, 2)), zorder=5)
@@ -1516,23 +1520,29 @@ def sheet_bom(params, perf, ctx):
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
     page = Page("Bill of materials: stock to buy", LETTER, "none")
-    page.heading("Bill of materials: stock to buy", f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more of each for spoilage (judged). Sizes as sold [mm].")
+    page.heading("Bill of materials: stock to buy", f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more of each for spoilage (judged), but for what is bought whole. Sizes as sold [mm].")
     pages.append(page)
-    last = page.top - 0.6
-    for name, count, size, need in [("stock", "buy", "of", "what the parts take"), *([r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"]))]:
-        page.text((EDGE, last), f"{name:40s}{count:>7s}  {size:20s}{need}", weight="bold" if name == "stock" else "normal")
-        last -= LINE
-    if last - page.bottom < LINE * (len(used) + len(tools) + 8):
-        page = Page("Bill of materials (continued)", LETTER, "none")
-        page.heading("Bill of materials: what is used up, and the tools")
-        pages.append(page)
-        last = page.top - 0.3
-    page.text((EDGE, last - 0.4), "Used up in building (what stays on the airplane is in the model's glue, but for the D-box's sealer)"
-              if params["wing_construction"] in ("A", "A'") else "Used up in building (what stays on the airplane is in the model's glue)", weight="bold")
-    y = last - 0.4 - LINE
-    for name, amount, use in [("to buy", "how much", "for"), *used, ("", "", ""), ("tools", "how many", "for"), *tools]:
-        if name:
-            page.text((EDGE, y), f"{name:46s}{amount:20s}{use}", weight="bold" if name in ("to buy", "tools") else "normal")
+    y = page.top - 0.6
+    lists = [("Stock to buy", ("what", "how many", "of", "what the parts take"), [[r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"])]),
+             ("Used up in building (what stays on the airplane is in the model's glue" + (", but for the D-box's sealer)" if params["wing_construction"] in ("A", "A'") else ")"), ("to buy", "how much", "", "for"), [[a, b, "", c] for a, b, c in used]),
+             ("Tools", ("tools", "how many", "", "for"), [[a, b, "", c] for a, b, c in tools])]
+    for title, head, rows in lists:  # Each column as wide as its longest entry, up to 46 characters; the last takes the rest
+        wide = [min(46, max(len(r[k]) for r in [head, *rows])) for k in range(3)]
+        at = np.cumsum([0, *(w + 2 if w else 0 for w in wide)])
+        room = [*wide, int(page.width / CHAR) - at[3]]
+        for k, row in enumerate([(title, "", "", ""), head, *rows]):
+            cells = [[title]] + [[""]] * 3 if not k else [textwrap.wrap(c, max(w, 1)) or [""] for c, w in zip(row, room)]
+            n = max(map(len, cells))
+            if y - LINE * (n + (2 if k < 2 else 0)) < page.bottom:
+                page = Page("Bill of materials: to buy (continued)", LETTER, "none")
+                page.heading("Bill of materials: what is used up, and the tools" if title != lists[0][0] else "Bill of materials: stock to buy (continued)")
+                pages.append(page)
+                y = page.top - 0.5
+            for j in range(n):
+                for x, c in zip(at, cells):
+                    if j < len(c) and c[j]:
+                        page.text((EDGE + x * CHAR + (0.1 if j and x == 0 else 0), y), c[j], weight="bold" if k < 2 else "normal")
+                y -= LINE
         y -= LINE
     return pages
 
