@@ -128,7 +128,7 @@ def _wing_ribbed(params) -> list:
         "caps and on the root ribs; slide the left half on, in the hands, then set both down. Both root ribs' tabs in the block's pockets, and no gap under any tab on the stands: a gap is twist. "
         "Clothes-pegs on the root ribs; overnight",
         "Cut the tabs off at their marks. A splice under each joint of the TE strip, its middle on the joint, slow epoxy, both faces abraded, pegged over film; sand off what stands proud of the edge ("
-        + builtup.splice_note(params) + "). Then the bottom rib caps, their aft ends scarfed and against the splice (the root's and the tip's lapped under the TE strip), each tail held to its incidence "
+        + builtup.splice_note(params) + "). Bottom rib caps on, their aft ends scarfed and against the splice (the root's and the tip's lapped under the TE strip), each tail held to its incidence "
         "gauge while the glue sets, as the top cap alone springs it",
         f"Proof-load the joint before covering: the wing right way up on two foam blocks under the spar at rib {hand['i']:02d} each side, y {hand['y']:.0f} mm; hang {hand['mass']:.0f} g "
         f"from a strap 20 mm wide round the root at the spar, for a minute. That is the limit load's {hand['moment']:.2f} N m. A creak, or a tip that does "

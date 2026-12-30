@@ -351,7 +351,9 @@ def sheet_edge_strips(params, perf, ctx):
         i, splice = worst["rib"], parts[f"te_splice_{worst['rib']:02d}"]
         s5, w, at = 5 / dr.IN, strips[0].section[0], te[i]
         o = np.array([dr.EDGE + 3.9, y_top - 1.15])
-        J = lambda x, y: o + s5 * np.array([y - at[1], x - at[0]])  # noqa: E731  # From below: outboard to the right, aft up
+        a, b = splice.path[[0, -1], :2]
+        along = (b - a) / np.linalg.norm(b - a)
+        J = lambda x, y: o + s5 * np.array([np.dot([x - at[0], y - at[1]], along), np.dot([x - at[0], y - at[1]], [along[1], -along[0]])])  # noqa: E731  # From below: along the splice, aft up
         page.text((dr.EDGE + 0.3, y_top), f"Joint at rib {i}, turn {abs(worst['turn']):.1f} deg, from below, 5:1 (aft up)", weight="bold")
         for part, far in ((strips[i - 1], 0), (strips[i], 1)):
             shape = assembly.part_shape(part)
@@ -363,8 +365,6 @@ def sheet_edge_strips(params, perf, ctx):
             page.polygon([J(*corners[0]), J(*corners[1]), J(*(corners[1] + 17 * d)), J(*(corners[0] + 17 * d))], fill="#a8a8a8", lw=dr.THIN * 1.5, zorder=3)
         t_rib, x_end = jig.rib_sheet(params), builtup.station(params, ribs[i]).to_half(np.array([builtup.station(params, ribs[i]).x_te, 0.0]))[0]
         page.polygon([J(x_end - 6, ribs[i] - t_rib / 2), J(x_end - 6, ribs[i] + t_rib / 2), J(x_end, ribs[i] + t_rib / 2), J(x_end, ribs[i] - t_rib / 2)], fill=FILL["balsa"], lw=dr.THIN, zorder=2)
-        a, b = splice.path[[0, -1], :2]
-        along = (b - a) / np.linalg.norm(b - a)
         across = np.array([along[1], -along[0]]) * w / 2
         page.polygon([J(*(a - across)), J(*(b - across)), J(*(b + across)), J(*(a + across))], fill="#555555", lw=dr.OUTLINE, zorder=5)
         page.dimension(J(*(a + across)), J(*(b + across)), 0.35, f"splice {2 * worst['arm']:.0f}, its middle on the joint", text_side=1)
@@ -388,7 +388,7 @@ def sheet_edge_strips(params, perf, ctx):
         page.polygon([S(middle + e * p * w / 2 + u * q * h / 2) for p, q in ((-1, -1), (1, -1), (1, 1), (-1, 1))], fill="#b03030", lw=dr.THIN, zorder=6)
         page.leader(S(middle - u * h / 2), S(middle - [6.0, 3.0]), "splice, epoxied under the strip")
         page.leader(S(st.to_half(m)), S(middle + np.array([-1.0, 4.0])), "TE strip")
-        y_top = float(J(at[0] - 7, at[1])[1]) - 0.45
+        y_top = o[1] - s5 * 9.0 - 0.3
     header = ["length", "from rib", "to", "middle", "front edge", "aft edge", "inner end", "outer end"]
     rows = []
     for k, p in enumerate(strips):
