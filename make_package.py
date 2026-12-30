@@ -396,34 +396,96 @@ def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dic
 ##### What the page says beyond the analyses
 
 
-def what_if(params: dict, min_sink: dict) -> list:
-    """What the least sink becomes [m/s] if a judged number is wrong: the finished airplane glides at its new speed of least
-    sink. [(what, value, sink_rate)], the first the design as modeled."""
+def what_if(params: dict, perf: dict, min_sink: dict) -> list:
+    """What the least sink becomes [m/s] if a number that the design rests on is wrong: the finished airplane glides at its new
+    speed of least sink. [(what, value, sink_rate, stall speed [m/s], stall speed in the design turn [m/s] or None)]."""
     from feather import design as d
     from feather import hardware as hw
     from feather.analysis import performance as pf
 
     start = {k: min_sink[k] for k in ("speed", "alpha", "gamma", "elevator")}
 
-    def sink(p=params, mass=None):
-        design = d.make_design(p)
+    def flown(mass=None):
+        design = d.make_design(params)
         if mass is not None:  # Spread as the airplane's own, the CG kept
             design = dataclasses.replace(design, mass_props_TOGW=design.mass_props_TOGW * (mass / design.mass_props_TOGW.mass))
-        return pf.optimum(design, "min_sink", alpha_max=min_sink["alpha_max"], start=start)["sink_rate"]
+        stall = pf.stall(design)
+        return pf.optimum(design, "min_sink", alpha_max=stall["alpha"], start=start)["sink_rate"], stall["speed"]
 
     out = []
-    mass = float(d.make_design(params).mass_props_TOGW.mass)
+    design = d.make_design(params)
+    for drag, max_lift, what, value in ((1.2, 1.0, "Drag of the wing’s airfoils, +20%", "1.2 times what NeuralFoil gives (judged: its error here is not known)"),
+                                        (1.0, 0.9, "Most lift of the wing’s airfoils, −10%", "0.9 times what NeuralFoil gives (judged, as above)")):
+        with pf.airfoil_error(params, drag, max_lift):
+            sink, stall = flown()
+        turn = explorer._stall(design, perf, max_lift).get("turn_stall") if max_lift != 1 and "turn_twist" in perf else None
+        out.append((what, value, sink, stall, turn and turn["speed"]))
+    mass = float(design.mass_props_TOGW.mass)
     for extra in (-3e-3, 5e-3, 10e-3):
-        out.append((f"All-up mass {1e3 * extra:+.0f} g", f"{1e3 * (mass + extra):.0f} g", sink(mass=mass + extra)))
-    if params["wing_construction"] in ("A", "H"):
+        out.append((f"All-up mass {1e3 * extra:+.0f} g", f"{1e3 * (mass + extra):.0f} g", *flown(mass=mass + extra), None))
+    kind = params["wing_construction"]
+    if kind in ("A", "A'"):
+        # As the weighed wing that `feather.hardware` tells of, over the glue and the joint that this design's mass has already
+        parts = sum(float(m.mass) for name, m in design.mass_props.items() if name.startswith("wing_"))
+        heavy = mass + (1 - hw.wing_glue_fraction[kind]) * parts - hw.wing_joint_mass[kind]
+        out.append(("A wing twice as heavy as the sum of its parts", f"{1e3 * heavy:.0f} g all-up. One weighed E-36 free-flight wing of this size came out so (Model Aviation, “Covering Materials for FF”), though it is built for a powered vertical climb",
+                    *flown(mass=heavy), None))
+    if kind in ("A", "H"):
         kept = hw.step_drag_coefficient
         try:
             for value, what in ((0.014, "low end of its range"), (0.15, "high end of its range")):
                 hw.step_drag_coefficient = value
-                out.append((f"Drag of the open bottom's step, {what}", f"{value:g} times the step's depth, instead of {kept:g}", sink()))
+                out.append((f"Drag of the open bottom's step, {what}", f"{value:g} times the step's depth, instead of {kept:g}", *flown(), None))
         finally:
             hw.step_drag_coefficient = kept
     return out
+
+
+def soft_balsa(params: dict, min_sink: dict, share: float = 0.75) -> dict:
+    """The wing's divergence speed [m/s], as `structures.wing_aeroelasticity` has it for the page, with balsa of `share` of the
+    shear modulus that the model takes."""
+    from feather import design as d
+    from feather import hardware as hw
+    from feather.analysis import structures
+
+    kept = hw.balsa_shear_modulus
+    try:
+        hw.balsa_shear_modulus = share * kept
+        found = structures.wing_aeroelasticity(d.make_design(params), dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"]))
+    finally:
+        hw.balsa_shear_modulus = kept
+    return dict(share=share, modulus=kept, divergence_speed=found["divergence_speed"])
+
+
+def film_limits(params: dict, perf: dict) -> dict | None:
+    """The tension that shrinking leaves in the film [Pa]: 'assumed', and in 'limits' where each of the wing's limits that rest
+    on it is reached, [(member, tension)], those under the assumed one as well as those over it (None: at none up to ten times
+    that). And 'film' [m], its thickness."""
+    from scipy.optimize import brentq
+
+    from feather import constructions
+    from feather import design as d
+    from feather import hardware as hw
+    from feather.analysis import structures
+
+    if params["wing_construction"] not in ("A", "A'", "H"):
+        return None
+    assumed, design = hw.mylar_shrink_stress, d.make_design(params)
+
+    def margin(member, stress):
+        hw.mylar_shrink_stress = stress
+        return float(np.min(structures.construction_margins(design, perf)["margins"][member]))
+
+    limits = []
+    try:
+        for member in ("rib_cap_wrinkling", "te_strip_buckling", "te_strip_strength", "covering_taut_1g"):
+            steps = assumed * np.geomspace(0.01, 10, 61)
+            signs = [margin(member, x) > 0 for x in steps]
+            change = next((i for i in range(60) if signs[i] != signs[i + 1]), None)
+            limits.append((member, None if change is None else brentq(lambda x: margin(member, x), steps[change], steps[change + 1], xtol=1e3)))
+    finally:
+        hw.mylar_shrink_stress = assumed
+    return dict(assumed=assumed, film=constructions.settings_of(params).mylar, limits=limits)
 
 
 def build_twist(params: dict, min_sink: dict) -> dict:
@@ -735,7 +797,8 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf),
-        what_if=what_if(params, min_sink) if min_sink else [], commit=package._git("rev-parse", "--short", "HEAD"),
+        what_if=what_if(params, perf, min_sink) if min_sink else [], film_limits=film_limits(params, perf),
+        soft_balsa=soft_balsa(params, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
         build_twist=build_twist(params, min_sink) if min_sink else None,
         more_current=more_current(perf, data["power"]) if data.get("power") else None,

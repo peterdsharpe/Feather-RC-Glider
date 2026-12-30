@@ -200,6 +200,7 @@ def _wing_ribbed(params, sheets) -> list:
             "strip, ribs, riblets and cap (aliphatic: time to place them), the front edge taped to the shelf, sandbags end to end: they "
             "press the box down into the cradle, which holds the built-in twist until the glue has cured overnight",
             lift + ". The closed box holds the twist now",
+            _box_twist_text(params),
             f"Let the leading edge's rod in, off the jig, the half in soft foam: trim the two sheets' front edges flush with each other, file a groove {hw.cap_stocks[hw.leading_edge_rod]['width'] * MM:g} mm wide and deep along the seam with a folded strip of 240 paper, "
             "wick the carbon rod in with thin CA, in lengths that butt where the edge turns. It takes the knocks of grass stems that the bare balsa would dent at. Then sand the nose round until the paper just touches the rod, never into it (carbon dust: a mask), 240 paper on a soft block, in strokes along the span, working from both surfaces to the front. "
             "At each rib the nose gauge with that rib's notches (one more than its number; turned over for the left half) goes on square to the chord, to its bottom, with no light round it. Radius, root to tip: "
@@ -281,6 +282,28 @@ def _wing_molded(params) -> list:
             "Bag the skins on the Mylar mold sheets, the cores in their cradles on a flat board, which hold the twist; cure",
             "Demold, trim the TE and flash. Epoxy the brace into one half, slide the other onto it along its caps, and join them in their cradles on the V-blocks and "
             "the tip stands; overnight"]
+
+
+def box_twist(params) -> dict:
+    """The twist of a half's closed D-box between two ribs under a known torque, by the stiffness that the wing's divergence
+    speed rests on (`structure.wing`'s GJ): `inner` and `outer`, the ribs' numbers, `weight` [g], moved by `arm` [mm] along a
+    stick across the outer one, the `stick`'s length [mm], and the `twist` [deg] that this makes. The weight's own place on the
+    wing stays, so its bending drops out."""
+    ws, y = d.wing_structure_of(params), builtup.rib_stations(params)
+    inner, outer, stick, arm, weight = 1, len(y) - 1, 300.0, 200.0, 5.0
+    span = np.linspace(y[inner], y[outer], 201)
+    compliance = np.trapezoid(1 / np.interp(span, np.asarray(ws["eta"], float) * y[-1], np.asarray(ws["GJ"], float)), span) / MM  # [rad/(N m)]
+    return dict(inner=inner, outer=outer, stick=stick, arm=arm, weight=weight, twist=float(np.degrees(weight / 1e3 * hw.g * arm / MM * compliance)))
+
+
+def _box_twist_text(params) -> str:
+    """How to measure the D-box's stiffness in twist, on which the speed never to exceed rests."""
+    t = box_twist(params)
+    rise = t["stick"] * np.radians(t["twist"])
+    return (f"Measure how stiff the closed D-box is in twist, each half once it is off the jig: the wing's divergence speed in a dive rests on it, and balsa sheet varies. Lay the root end on the table's edge, the nose up to rib {t['inner']:02d} between two soft foam blocks with sandbags on top, the rest standing out free. "
+            f"Tape a light stick {t['stick']:.0f} mm long along the chord on rib {t['outer']:02d}, its middle over the spar, marked {t['arm'] / 2:.0f} mm ahead of the spar and as far behind it. Hang {t['weight']:.0f} g from the front mark, and measure the height of the stick's two ends over the floor; move the weight to the rear mark, and measure again. "
+            f"The front end's height less the rear end's changes by {rise:.0f} mm ({t['twist']:.1f} deg of twist) if the box is as stiff as the model takes it. More means a softer box: 10% more takes 5% off the speed never to exceed, and 44% more takes 17% off (it goes as the root of the stiffness). Write the lower speed on the wing. "
+            "Over 44%, look for an open seam first, and do not dive that wing")
 
 
 def _tail_skins(params) -> list:
