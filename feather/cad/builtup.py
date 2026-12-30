@@ -92,6 +92,7 @@ Run `python -m feather.cad.builtup design.json [out_dir]` to write the half's st
 
 import json
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -122,6 +123,8 @@ JOINT_LAP = 4.0  # Of a bottom rib cap on its joint strip, or as much as the fro
 JOINT_STEP = 8.0  # Ahead of the spar caps, over which cap and joint strip sink into the edges of the nose [mm] (judged, as JOINT_RAMP)
 JOINT_NOSE = 2.0  # From the leading-edge strip to their front ends [mm] (judged: clear of its glue and its sanding)
 ROOT_STRIP = 1.0  # How far the root ribs' run on ahead of the spar caps, on the block there [mm] (judged: clear of the wing's rear screw)
+LE_ROD_GLUE = 0.01  # Between the leading edge's rod and its groove [mm] (judged: thin CA)
+CORNER = 8.0  # Legs of the gusset in the tip's rear corner [mm] (judged, as TAIL_GUSSET)
 SLIVER = 0.05  # Pieces of a boolean smaller than this [mm^2] are dropped
 BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Carbon plate as sold [mm] (judged: common stock)
 BRACE_STRENGTH = 500e6  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
@@ -610,6 +613,27 @@ class Station:
         zc = 0.5 * (self.z_upper(self.t_skin, x_f + a / 2) + self.z_lower(self.t_skin, x_f + a / 2))
         return _box(x_f, x_f + a, zc - a / 2, zc + a / 2), x_f + a
 
+    # The rod in the seam of the D-box's sheets, at the very front (A, A')
+    def le_rod(self):
+        """(its middle, its radius) in the chord frame: flush with the leading edge."""
+        r = hw.cap_stocks[hw.leading_edge_rod]["height"] * MM / 2
+        return self.inset(0.0)[0][0] + [r, 0.0], r
+
+    def dbox_section(self, upper):
+        """(outer face, inner face, front edge) of a D-box sheet in the chord frame, the faces from the front to the caps' aft edge; the edge, two points from inside to outside,
+        goes round the groove for the rod, which a sheet thinner than the rod is filed right through for, and the strip behind it a little."""
+        (x, z), r = self.le_rod()
+        o, i_, sign, room = self.inset(0.0)[0 if upper else 1], self.inset(self.t_skin)[0 if upper else 1], 1 if upper else -1, r + LE_ROD_GLUE
+
+        def off_seam(b):  # Where a face is clear of the rod's side
+            return min(float(np.interp(room, np.maximum.accumulate(sign * (b[:, 1] - z)), b[:, 0])), x + 3 * r)  # (Or behind it: a hollow lower side may never be)
+
+        outer = _between(o, off_seam(o), self.x_cap_aft)
+        if x + room < i_[0, 0] - 0.05:
+            return outer, np.vstack([i_[0:1], _between(i_, i_[0, 0], self.x_cap_aft)[1:]]), np.array([[x + room, z], [x + room, z + sign * room]])
+        inner = _between(i_, off_seam(i_), self.x_cap_aft)
+        return outer, inner, inner[0] + (outer[0] - inner[0]) * np.array([[1 / 3], [2 / 3]])
+
     def le_strip_polygon(self):
         """The square with its corners sanded to the sheet's inside. (By numpy: OpenCASCADE's intersection of the two,
         which touch at the inset's leading edge, came out empty at the root of a 3% thick airfoil.)"""
@@ -951,9 +975,24 @@ def _te_parts(params) -> list:
             face /= np.linalg.norm(face)
             end = run[0] + sign * s["arm"] * along
             run.append(end - up * (np.dot(end - path[i], face) + te["height"] * MM) / np.dot(up, face))
-        out.append(StockPart(name=f"te_splice_{i:02d}", group="brace", path=np.array([run[1], run[0], run[2]]), up=np.array([up, up, up]), **common,
-                             label=f"splice under the trailing-edge strip's joint at rib {i:02d}: a straight {2 * s['arm']:.0f} mm of the same strip"))
+        out.append(StockPart(name=f"te_splice_{i:02d}", group="brace", path=np.array([run[1], run[0], run[2]]), up=np.array([up, up, up]), cut_by=_outside_strips(path[i - 1:i + 2], te["width"] * MM), **common,
+                             label=f"splice under the trailing-edge strip's joint at rib {i:02d}: a straight {2 * s['arm']:.0f} mm of the same strip, its corners sanded off to the strip's own outline"))
     return out
+
+
+def _outside_strips(p, width):
+    """All round the trailing-edge strip's two lengths through the points `p` (3, 3) [mm], in plan: what is sanded off the splice under their joint."""
+    import cadquery as cq
+
+    d = np.diff(p[:, :2], axis=0)
+    d /= np.linalg.norm(d, axis=1)[:, None]
+    n = np.stack([d[:, 1], -d[:, 0]], axis=1)
+    mitre = (n[0] + n[1]) / (1 + n[0] @ n[1])
+    side = lambda s: [p[0, :2] + s * width / 2 * n[0], p[1, :2] + s * width / 2 * mitre, p[2, :2] + s * width / 2 * n[1]]  # noqa: E731
+    z, (x, y) = float(p[1, 2]) - 15, p[1, :2]
+    reach = 0.9 * min(np.linalg.norm(p[1] - p[0]), np.linalg.norm(p[2] - p[1]))
+    strips = cq.Workplane("XY", origin=(0, 0, z - 1)).polyline([tuple(map(float, q)) for q in side(1) + side(-1)[::-1]]).close().extrude(32)
+    return cq.Workplane("XY", origin=(float(x), float(y), z)).rect(2 * reach, 2 * reach).extrude(30).cut(strips).val()
 
 
 def _root_gusset(params, brace):
@@ -991,6 +1030,72 @@ def _root_gusset(params, brace):
                     placement=_placement([x_in, y_face, 0.0], u_hat, [0.0, 0.0, 1.0]))
 
 
+def _screw_heads(params):
+    """The room for the heads of the wing's two screws (`wing_mount.screws`) in the top sheet [mm, the half's frame], drilled and countersunk once the halves are joined."""
+    import cadquery as cq
+
+    from feather.cad import wing_mount
+
+    s, out = wing_mount.layout(params), None
+    for k, screw in wing_mount.screws.items():
+        r = screw["head"][0] / 2 + 0.1
+        hole = cq.Solid.makeCylinder(r, 8.0, cq.Vector(s[f"x_{k}"], 0, s["z_head"][k] - 3.0))
+        out = hole if out is None else out.fuse(hole)
+    return out.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), -params["wing_dihedral"])
+
+
+def _root_fillet(params, brace):
+    """The fillet [FlatPart] that closes the top behind the D-box at the root, over the brace and between the root gusset, the root rib and the sheet's aft edge: a triangle of the
+    D-box's sheet, flush with it, its grain along the span. The film is glued to it: over a hole there it would sag, and it reads as a gap."""
+    gusset, root, g = _root_gusset(params, brace), station(params, 0.0), _dihedral(params)
+    a, b = (gusset.placement @ [u, 0.0, 0.0, 1.0] for u in (gusset.outline[:, 0].min(), gusset.outline[:, 0].max()))
+    y0 = root.t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g) + 0.1
+    y0 = max(y0, hw.rib_cap_width * MM + 0.1)  # Clear of the root rib's cap
+    slope = (b[0] - a[0]) / (b[1] - a[1])
+    t = C.settings_of(params).dbox_sheet * MM if root.kind != "H" else root.t_rib
+
+    def on(x, y):  # Of the surface over the half's (x, y)
+        st = station(params, y)
+        xc = st.xs + x - st.x_spar
+        return np.array([x, y, float(st.to_half(np.array([[xc, st.z_upper(0.0, xc)]]))[0, 1])])
+
+    front = lambda y: float(station(params, y).to_half(np.array([[station(params, y).x_cap_aft, 0.0]]))[0, 0]) + 0.1  # noqa: E731
+    y1 = b[1]
+    while front(y1) > b[0] + root.t_rib + slope * (y1 - b[1]) - 0.5 and y1 > y0 + 2:  # Where the gusset's aft face passes under the sheet's edge
+        y1 -= 0.25
+    aft = lambda y: a[0] + slope * (y - a[1]) + root.t_rib  # noqa: E731
+    p = np.array([on(front(y0), y0), on(aft(y0), y0), on(aft(y1), y1), on(front(y1), y1)])
+    u = (p[3] - p[0]) / np.linalg.norm(p[3] - p[0])
+    w = np.cross(p[1] - p[0], u)
+    w /= np.linalg.norm(w)
+    w = w if w[2] > 0 else -w
+    v = np.cross(w, u)
+    flat = np.stack([(p - p[0]) @ u, (p - p[0]) @ v], axis=1)
+    return FlatPart(name="root_fillet", group="brace", material="balsa", thickness=t, density=hw.balsa_density, outline=_ccw(flat), grain=(1.0, 0.0),
+                    label="root fillet: closes the top behind the D-box over the brace, flush, on the root gusset's edge; the film is glued to it", placement=_placement(p[0] - w * (t + ((p - p[0]) @ w).max(initial=0.0)), u, v))
+
+
+def _corner_gusset(params):
+    """The gusset [FlatPart] in the rear corner of the tip, between its rib and the trailing-edge strip, flat and halfway up: what a hand or a branch pulls at first."""
+    hs, st = _half_span(params), station(params, _half_span(params))
+    y0 = hs - 2 * st.t_rib
+    st0, st1 = station(params, y0), station(params, y0 - CORNER)
+
+    def at(s, x):
+        return s.to_3d(np.array([[x, (s.z_upper(0.0, x) + s.z_lower(0.0, x)) / 2]]))[0]
+
+    p = np.array([at(st0, st0.x_te), at(st0, st0.x_te - CORNER), at(st1, st1.x_te)])
+    u = (p[1] - p[0]) / np.linalg.norm(p[1] - p[0])
+    w = np.cross(u, p[2] - p[0])
+    w /= np.linalg.norm(w)
+    v = np.cross(w, u)
+    t = min(st.t_rib, max(st.te_h, float(st0.z_upper(st.t_rc, st0.x_te) - st0.z_lower(st.t_rc, st0.x_te))))
+    outline = np.stack([(p - p[0]) @ u, (p - p[0]) @ v], axis=1)
+    grain = outline[2] - outline[1]
+    return FlatPart(name="tip_corner_gusset", group="brace", material="balsa", thickness=t, density=hw.balsa_density, outline=_ccw(outline), grain=tuple(grain / np.linalg.norm(grain)),
+                    label=f"gusset in the tip's rear corner, between rib and trailing-edge strip, sanded to {t:.1f} mm", placement=_placement(p[0] - w * t / 2, u, v))
+
+
 def _tail_gussets(params, ribs) -> list:
     """The gussets [FlatPart] of the rib tails that reach no web: outboard of it the wedge, or nothing, is between the caps, and
     the tail only butts on their aft edges. A triangle lies flat in each corner of tail and caps, halfway up the tail, in glue
@@ -1004,7 +1109,7 @@ def _tail_gussets(params, ribs) -> list:
         i, y, st = r["index"], r["y"], r["station"]
         if y <= web_to or st.n_layers == 0:
             continue
-        faces = {"inner": y - (st.t_rib if i == len(ribs) - 1 else st.t_rib / 2), "outer": y + st.t_rib / 2}
+        faces = {"inner": y - (2 * st.t_rib if i == len(ribs) - 1 else st.t_rib / 2), "outer": y + st.t_rib / 2}
         for side, y0 in faces.items():
             y1 = y0 + TAIL_GUSSET * (1 if side == "outer" else -1)
             if y1 > _half_span(params) or max(y0, y1) > cap_layer_ends(params)[0]:
@@ -1308,17 +1413,13 @@ def _sheet_rows(params, ys, side, kind):
         pts = np.stack([np.interp(s * L[-1], L, seg[:, 0]), np.interp(s * L[-1], L, seg[:, 1])], axis=1)
         rows.append(st.to_3d(pts, canted=(y <= 0)))
         if kind == "dbox":
-            ou, ol = st.inset(0.0)
-            iu, il = st.inset(st.t_skin)
-            o, i_ = (ou, iu) if side == "upper" else (ol, il)
-            op = np.vstack([o[0:1], _between(o, o[0, 0], x1)[1:]])
-            ip = np.vstack([i_[0:1], _between(i_, i_[0, 0], x1)[1:]])
+            op, ip, groove = st.dbox_section(side == "upper")
             Lo = np.r_[0, np.cumsum(np.linalg.norm(np.diff(op, axis=0), axis=1))]
             Li = np.r_[0, np.cumsum(np.linalg.norm(np.diff(ip, axis=0), axis=1))]
             q = np.linspace(0, 1, N_ARC)
             po = np.stack([np.interp(q * Lo[-1], Lo, op[:, 0]), np.interp(q * Lo[-1], Lo, op[:, 1])], axis=1)
             pi = np.stack([np.interp(q * Li[-1], Li, ip[:, 0]), np.interp(q * Li[-1], Li, ip[:, 1])], axis=1)
-            bands.append(st.to_3d(np.vstack([po, pi[::-1]]), canted=(y <= 0)))
+            bands.append(st.to_3d(np.vstack([po, pi[::-1], groove]), canted=(y <= 0)))
     return rows, bands
 
 
@@ -1425,6 +1526,11 @@ def _build(params):
                 if i == 0 and piece == "nose":  # The block across the root is in its place (`wing_mount.root_block`)
                     continue
                 extra["rib_area"] += abs(_area(outline)) * stretch
+                if i == n - 1:  # The tip's, doubled: a second one on its inboard face
+                    grain = (np.cos(st.t), -np.sin(st.t))
+                    parts.append(FlatPart(name=f"rib_{i:02d}_{piece}_double", group="rib", material="balsa", thickness=st.t_rib, density=balsa, outline=outline, grain=grain,
+                                          label=f"rib {i:02d} {piece}, its double, on the inboard face", placement=_placement([0.0, y - st.t_rib, 0.0], [1, 0, 0], [0, 0, 1])))
+                    extra["rib_area"] += abs(_area(outline))
                 marks = []
                 for xc, w in _tab_places(st, outline) if piece == "tail" else ():
                     outline, mark = _with_tab(outline, xc, z_board, w)
@@ -1628,6 +1734,8 @@ def _build(params):
                                             "grain spanwise; u along the leading edge",
                     placement=None)
                 part.formed = bands  # 3-D sections of the formed sheet (`formed_shape` lofts them)
+                if a == 0.0 and side == "upper":
+                    part.cut_by = _screw_heads(params)
                 parts.append(part)
 
     # Leading-edge strip (A, A') and trailing-edge strip (A, A', H): along the wing's stations
@@ -1645,8 +1753,15 @@ def _build(params):
             section=(a_le, a_le), density=balsa, path=_from_symmetry(params, path), up=np.array(ups),
             label="leading-edge strip, front corners sanded to the D-box's inside; cracked where it turns, at " + (", ".join(
                 f"{u:.1f} ({abs(a):.1f} deg {'aft' if a > 0 else 'forward'})" for _, u, a in turns(_from_symmetry(params, path))) or "no point") + " from the root"))
+        rod = hw.cap_stocks[hw.leading_edge_rod]
+        path = _from_symmetry(params, [st.to_3d(st.le_rod()[0][None, :])[0] for st in (station(params, y) for y in y_le)])
+        parts.append(StockPart(
+            name="le_rod", group="le_strip", material="carbon", stock=hw.leading_edge_rod, section=(rod["width"] * MM,), density=rod["mass_per_length"] / rod["area"], path=path, up=np.tile([0.0, 0.0, 1.0], (len(path), 1)),
+            label="leading edge's rod, flush in a groove filed along the seam of the D-box's sheets; in lengths that butt where it turns"))
+        if sv.dbox_sheet * MM < rod["width"] * MM:  # It reaches into the strip
+            parts[-2].cut_by = solid_of(replace(parts[-1], section=(rod["width"] * MM + 2 * LE_ROD_GLUE,)))
     if ribbed:
-        parts += [_root_gusset(params, brace), *_tail_gussets(params, extra["ribs"]), *_te_parts(params)]
+        parts += [_root_gusset(params, brace), _root_fillet(params, brace), _corner_gusset(params), *_tail_gussets(params, extra["ribs"]), *_te_parts(params)]
 
         # Films: top aft of the caps (A, H), and the bottom too (A'); a pattern with its glue margin all round
         film_density = (hw.mylar_films[sv.mylar] + hw.mylar_adhesive_areal_density) / (sv.mylar * MM) * 1e3  # kg/m^3
@@ -1683,7 +1798,7 @@ def formed_shape(part):
     sections = part.formed[:: max(1, len(part.formed) // 24)] + ([part.formed[-1]] if (len(part.formed) - 1) % max(1, len(part.formed) // 24) else [])
     step = max(1, len(sections[0]) // 64)
     sections = [np.vstack([s[::step], s[-1:]]) if (len(s) - 1) % step else s[::step] for s in sections]
-    if part.group == "dbox":
+    if part.group != "film":
         return _loft(sections)
     return _ruled_shell(sections)
 
@@ -1711,18 +1826,19 @@ def section_layers(params, y) -> list:
 
     near = [r for r in b["extra"].get("ribs", ()) if abs(r["y"] - y) <= r["station"].t_rib]
     if kind in ("A", "A'"):
-        ou, ol = st.inset(0.0)
-        iu, il = st.inset(st.t_skin)
-        for k, (o, i_) in enumerate(((ou, iu), (ol, il))):
-            op = np.vstack([o[0:1], _between(o, o[0, 0], st.x_cap_aft)[1:]])
-            ip = np.vstack([i_[0:1], _between(i_, i_[0, 0], st.x_cap_aft)[1:]])
+        for k in (0, 1):
+            op, ip, groove = st.dbox_section(k == 0)
             if near:  # Pressed in where a rib's strip crosses the spar cap
                 seg = near[0]["body"]["joint"][k][0]
                 x = np.union1d(ip[:, 0], seg[(seg[:, 0] > ip[0, 0]) & (seg[:, 0] < st.x_cap_aft), 0])
                 z, over = np.interp(x, ip[:, 0], ip[:, 1]), (x >= seg[0, 0]) & (x >= st.x_cap_front - JOINT_STEP)
                 ip = np.stack([x, np.where(over, (np.minimum if k else np.maximum)(z, np.interp(x, seg[:, 0], seg[:, 1])), z)], axis=1)
-            out.append(("dbox", "balsa", to(_ccw(np.vstack([op, ip[::-1]])))))
-        out.append(("le_strip", "balsa", to(st.le_strip_polygon())))
+            out.append(("dbox", "balsa", to(_ccw(np.vstack([op, ip[::-1], groove])))))
+        middle, r = st.le_rod()
+        turn = np.linspace(0, 2 * np.pi, 17)[:-1]
+        out.append(("le_strip", "carbon", to(middle + r * np.stack([np.cos(turn), np.sin(turn)], axis=1))))
+        strip = _bool("cut", _face(st.le_strip_polygon()), _face(middle + (r + LE_ROD_GLUE) * np.stack([np.cos(turn), np.sin(turn)], axis=1)))
+        out.append(("le_strip", "balsa", to(_outlines(strip)[0])))
     for upper in (True, False):
         for poly in st.cap_layer_polygons(upper):
             out.append(("spar_cap", "carbon", to(poly)))
@@ -1883,6 +1999,8 @@ def solid_of(part):
     """A CadQuery shape of a part of this module, in its frame [mm]."""
     import cadquery as cq
 
+    if getattr(part, "cut_by", None) is not None:
+        return solid_of(replace(part, cut_by=None)).cut(part.cut_by)
     if isinstance(part, FlatPart):
         if part.formed is not None:
             return formed_shape(part)
