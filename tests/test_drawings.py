@@ -410,7 +410,7 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert re.search(rf"sheet\s+{number}\b", notes), title
     assert 'the sheet "' not in " ".join(notes.split())
     # The static margin is said to be the design speed's, where it is given
-    given = [s for s in flat if f"{perf['static_margin']:.1%} MAC" in s]
+    given = [s for s in flat if re.search(rf"{100 * perf['static_margin']:.1f}%\s+(MAC|of the mean chord)", s)]
     assert len(given) == 3 and all("design speed" in s for s in given)
     if any(p.name.startswith("gusset_") for p in parts):
         assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
@@ -528,7 +528,7 @@ def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
 
 def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     """The sheets agree: root chord, boom as cut, V-tail's dihedral, the linkage, the web's height."""
-    from feather.cad import builtup
+    from feather.cad import builtup, pod
 
     params, perf, _ = load("A")
     _, pages, parts = render(params, perf, tmp_path / "A", monkeypatch, png=False)
@@ -550,7 +550,8 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     assert f"the web starts here, y {y0:.1f}" in joint and f"the web starts at y {y0:.1f}" in " ".join(spar.split())
     pod_sheet, shell = next(s for s in flat if "Pod at 1:1" in s), [p.shape.val().BoundingBox() for p in parts if p.name.startswith(("pod_shell", "pod_tail_cone"))]
     shell = max(q.xmax for q in shell) - min(q.xmin for q in shell)
-    assert float(re.search(r"shell ([\d.]+)", pod_sheet)[1]) == pytest.approx(shell, abs=0.2)  # (A meshed shape's box is looser)
+    printed = float(re.search(r"shell ([\d.]+)", pod_sheet)[1])
+    assert printed == pytest.approx(pod.shell_end(params) - params["x_nose"] * 1e3, abs=0.15) and printed < shell + 0.1  # (A meshed shape's box is looser)
     assert all("Feather A: built-up wing, open bottom" in s for s in flat)  # Its plain name, in every title block
     for word in ("Detail: wing mount", "Detail: root joint", "Detail: pod across", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
         assert any(word in s for s in flat), word
