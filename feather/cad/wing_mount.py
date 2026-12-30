@@ -217,7 +217,8 @@ def root_block(params: dict) -> cq.Workplane:
 
     s, brace, root = layout(params), builtup._brace(params), builtup.station(params, 0.0)
     built_up = root.kind in ("A", "A'")
-    x_seat = root.le_square()[1] + 0.5 if built_up else s["x_front"] - block_half[0]
+    ends = [builtup.station(params, y) for y in (0.0, block_half[0])]  # Behind the leading-edge strip at both ends of its sweep, from the spar
+    x_seat = s["x_spar"] + max(float(st.le_square()[1] - st.xs) for st in ends) + 0.5 if built_up else s["x_front"] - block_half[0]
     at = lambda x: x - s["x_spar"]  # From the spar caps' middle, which the block follows  # noqa: E731
 
     def profile(x0, x1, inset=0.0):

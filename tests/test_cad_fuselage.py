@@ -143,6 +143,8 @@ from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
 @pytest.fixture(scope="module", params=["A_strip", "swept"])
 def design(request):
     params = CHANGED.get(request.param) or load(request.param)
+    if not pod.has_spar_tube(params):
+        params = {**params, "x_nose": -0.15}  # Long enough for the pod to end ahead of the mount (`design`'s requirement pod_clearance)
     parts = assembly.fuselage_parts(params)
     shapes = {}
     for part in parts:
@@ -281,7 +283,9 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
         assert m[f"x_{k}"] + screw["head"][0] / 2 < film
         assert m["z_head"][k] - m["length"][k] > geo.boom_z * 1e3 + m["r_out"] - 0.4  # Short of the sleeve
         assert m["z_seat"][k] - (m["z_head"][k] - m["length"][k]) >= wing_mount.screw_engagement - 0.06
-    assert mine["root_block"].distance(wing["dihedral_brace"]) < 0.15 and mine["root_block"].distance(wing["spar_cap_bottom_1"]) < 0.2
+    brace = builtup._brace(params)  # The block ends on its front face, which a thick one has ahead of the caps
+    ahead = m["x_spar"] - m["cap"] / 2 - (brace["x"] - brace["forward"] * brace["y0"] - brace["thickness"] / 2)
+    assert mine["root_block"].distance(wing["dihedral_brace"]) < 0.15 and mine["root_block"].distance(wing["spar_cap_bottom_1"]) < 0.2 + max(ahead, 0.0)
     # Under each half's bottom cap the pylon's top is the wing's outer lower surface, 0.1 deg over the seat's length being 0.1 mm
     assert m["x_aft"] - m["x_nose"] > 50
     g = onp.radians(params["wing_dihedral"])

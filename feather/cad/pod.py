@@ -451,6 +451,9 @@ def avionics_mount(params: dict) -> cq.Workplane:
             _box(bx0, bx1 + 2 * wall, -W / 2, W / 2, bz0 - 1, bz0 + lip + 1)
         )
     )
+    _, y_rod, height = tail.rod_passage(params)  # In the tray's rear edge, room for the pushrods' ends as the servos move them
+    for y in (y_rod, -y_rod):
+        brick_tray = brick_tray.cut(_box(bx1 - tail.servo_stroke / 2 - 0.5, bx1 + 2 * wall, y - linkage_hole / 2, y + linkage_hole / 2, z_boom + height - linkage_hole / 2, bz0 + 0.1))
     slot = _box(px0 - wall, px1, -yi - wall, yi + wall, zi0 - wall, zi1 + tray + 0.5)
     slot = slot.cut(_box(px0, px1 + 1, -yi, yi, zi0, zi1))
     if has_spar_tube(params):
@@ -462,7 +465,7 @@ def avionics_mount(params: dict) -> cq.Workplane:
             hooks = _box(x - along / 2, x + along / 2, -yi - wall - out, yi + wall + out, zi1 - 1.0, zi1 + tray + 0.5)
             slot = slot.union(hooks.cut(_box(x - along, x + along, -yi, yi, zi1 - 5, zi1)))
             slot = slot.cut(_box(x - along / 2 - 1.5, x + along / 2 + 1.5, -yi - wall - 1, yi + wall + 1, zi0 - wall - 1, zi0 + 2 * clearance + 0.6))
-        slot = slot.intersect(cq.Workplane().add(shell_inside(params)))
+    slot = slot.intersect(cq.Workplane().add(shell_inside(params)))
     return sleeve.union(brick_tray).union(slot).cut(_boom_bore(params, x0, x1))
 
 
