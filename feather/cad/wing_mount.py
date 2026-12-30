@@ -50,7 +50,7 @@ insert_grip = 0.5 * hw.lw_pla_strength  # An insert's hold on the foamed plastic
 ### The wing's block [mm]
 block_glue = 0.05  # Between it and the sheets, the brace and the leading-edge strip, all round (judged, as the brace's)
 block_half = (4.6, 8.0)  # Its half widths, round the front screw and at the spar (judged: a wall round the front head; the roll's arm)
-block_behind = 4.5  # From the rear screw's axis to the spar caps' front edge (judged: its head, and 1.75)
+block_behind = 5.0  # From the rear screw's axis to the spar caps' front edge (judged: its head clear of the film's glued edge)
 block_ahead = 5.5  # Of the rear screw's axis, solid (judged)
 block_flange = 1.0  # Of the flanges between its two solid ends, on the top and the bottom sheet (judged)
 carbon_room = (1.6, 0.2)  # At its rear edge, long and deep, for the root ribs' carbon strips over the spar caps (judged)
@@ -307,6 +307,7 @@ def pylon(params: dict) -> cq.Workplane:
     X, top, low = _plan(params)
     wing = [_wing_lower_cutter(params, side) for side in (1, -1)]
     high = z_boom + 40.0
+    g = onp.radians(params["wing_dihedral"])
     z_seat = max(s["z_seat"].values()) + 2.0  # Where the plan's widths are
 
     def strut(inset, x0, x1, dz):
@@ -319,8 +320,9 @@ def pylon(params: dict) -> cq.Workplane:
             w = onp.maximum(w, 0.05)
             wires.append(cq.Wire.makePolygon([cq.Vector(a, b, z) for a, b in [*zip(x, w), *zip(x[::-1], -w[::-1])]], close=True))
         out = cq.Workplane().add(cq.Solid.makeLoft(wires, True))
-        for cutter in wing:
-            out = out.cut(cutter.translate((0, 0, -dz)))
+        for side, cutter in zip((1, -1), wing):  # Each once more, moved in along its half: it starts square to that, short of the plane of symmetry
+            for u in (0.0, 0.4):
+                out = out.cut(cutter.translate((0, -side * u * onp.cos(g), -u * onp.sin(g) - dz)))
         slope = [(s["x_aft"], s["z_aft"] - dz), (s["x_tail"], z_boom + s["r_out"] - dz)]  # From under the spar down to the boom, straight, in profile
         return out.cut(cq.Workplane("XZ", origin=(0, 50, 0)).polyline([slope[0], (s["x_aft"], 60), (s["x_tail"] + 5, 60), (s["x_tail"] + 5, slope[1][1]), slope[1]]).close().extrude(100))
 
