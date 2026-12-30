@@ -78,7 +78,7 @@ nose_strike = dict(speed=5.0, stop=0.01)  # A nose-first arrival, stopped by the
 def layout(params: dict) -> dict:
     """Where the mount's parts are [mm]: x_front and x_rear of the screws, x_spar (the spar caps' middle in the plane of symmetry), cap
     (their width), x_nose, x_aft (where the wing's seat ends) and x_tail of the pylon, r_out of its sleeve, z_line of the passages'
-    axes, grip (x0, x1, z_bottom), z_aft of the seat's end, and of each screw its head's top and its length: z_head, length."""
+    axes, grip (x0, x1, z_bottom), z_aft of the seat's end, and of each screw its head's top, its length and the length as sold: z_head, length, sold."""
     from feather.cad import builtup
 
     root, brace = builtup.station(params, 0.0), builtup._brace(params)
@@ -90,14 +90,20 @@ def layout(params: dict) -> dict:
     x_tail = x_spar + pylon_tail
     out = dict(x_front=x["front"], x_rear=x["rear"], x_spar=x_spar, cap=root.cap_width, x_nose=x_nose, x_aft=x_spar + root.cap_width / 2 + 0.5,
                x_tail=x_tail, r_out=r_out, z_line=z_boom + float(onp.sqrt((r_out + linkage_hole / 2 + 0.1) ** 2 - passage_y**2)),
-               grip=(x_tail - grip["length"], x_tail, z_boom - r_out - grip["depth"]), z_head={}, z_seat={}, length={})
+               grip=(x_tail - grip["length"], x_tail, z_boom - r_out - grip["depth"]), z_head={}, z_seat={}, sold={}, length={})
     for k, s in screws.items():
         top, low = (float(root.to_half(onp.array([[x[k] - root.x_spar + root.xs, f(0.0, x[k] - root.x_spar + root.xs)]]))[0, 1])
                     for f in (root.z_upper, root.z_lower))
         out["z_head"][k], out["z_seat"][k] = top, low
-        out["length"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement - 0.05), screw_lengths[-1])
+        out["sold"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement - 0.05), screw_lengths[-1])
+        out["length"][k] = min(out["sold"][k], float(onp.floor(2 * (top - z_boom - r_out))) / 2)  # Cut short of the sleeve, where the next length sold would reach the boom
     out["z_aft"] = float(root.to_half(onp.array([[0.0, root.z_lower(0.0, out["x_aft"] - root.x_spar + root.xs)]]))[0, 1])  # The seat's end
     return out
+
+
+def cut_text(m: dict, which: str) -> str:
+    """What to cut a screw to, if it is not used as sold (`layout`'s `m`)."""
+    return f", cut to {m['length'][which]:g}" if m["length"][which] < m["sold"][which] else ""
 
 
 def slide_range(params: dict) -> tuple:
@@ -385,7 +391,7 @@ def parts(params: dict) -> list:
         shape = screw_shape(params, k)
         n = f"M{screw['d']:g}"
         out.append(SolidPart(name=f"wing_screw_{k}", group="fastening", material="nylon", density=nylon_density, shape=shape, mirrored_twin=False,
-                             frame="airplane", label=f"{n} x {s['length'][k]:g} nylon, slotted, countersunk (DIN 963)"))
+                             frame="airplane", label=f"{n} x {s['sold'][k]:g} nylon, slotted, countersunk (DIN 963)" + cut_text(s, k)))
         out.append(SolidPart(name=f"wing_insert_{k}", group="fastening", material="brass", density=0, shape=insert_shape(params, k), mirrored_twin=False,
                              frame="airplane", mass_override=screw["insert_mass"], label=f"{n} x {screw['insert'][1]:g} heat-set insert, {screw['insert'][0]:g} across"))
     return out

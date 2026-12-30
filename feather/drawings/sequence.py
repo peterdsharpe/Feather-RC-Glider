@@ -45,7 +45,7 @@ def balance_text(params) -> str:
 def screws_text(params) -> str:
     """The wing's two screws, in words."""
     m = wing_mount.layout(params)
-    return " and ".join(f"M{wing_mount.screws[k]['d']:g} x {m['length'][k]:g} {where}" for k, where in (("rear", "ahead of the spar"), ("front", "behind the leading edge"))) + ", nylon, from above, with a flat screwdriver"
+    return " and ".join(f"M{wing_mount.screws[k]['d']:g} x {m['sold'][k]:g}{wing_mount.cut_text(m, k)} {where}" for k, where in (("rear", "ahead of the spar"), ("front", "behind the leading edge"))) + ", nylon, from above, with a flat screwdriver"
 
 
 def hold_text(params) -> str:
