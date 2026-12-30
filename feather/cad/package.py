@@ -53,7 +53,7 @@ def is_tooling(part) -> bool:
 
 def _export(shape, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    cq.exporters.export(cq.Workplane().add(shape), str(path))
+    cq.exporters.export(cq.Workplane().add(shape), str(path), opt=dict(write_pcurves=False) if path.suffix == ".step" else None)
     return path
 
 

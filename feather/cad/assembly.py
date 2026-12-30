@@ -202,7 +202,7 @@ def write_step(assembly: cq.Assembly, path: Path) -> Path:
     """Writes the assembly as STEP [mm]: each part a named, colored solid."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    assembly.save(str(path), exportType="STEP")
+    assembly.export(str(path), exportType="STEP", write_pcurves=False)  # Curves on surfaces that every reader works out itself: half the file
     return path
 
 
