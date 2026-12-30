@@ -485,7 +485,8 @@ def test_rib_caps_run_on_past_the_spar(name):
         assert np.isclose(strips["top"][0][-1, 0], st.rib_cap(True, r["body"]["x_rib_caps"], r["body"]["x_tail_end"])[0][-1, 0])
         for side, (seg, t, n) in strips.items():
             inner = seg - n * t[:, None]
-            assert seg[0, 0] < st.le_square()[1] + 4 and np.all(np.diff(seg[:, 0]) > 0) and np.diff(seg[:, 0]).max() < 6
+            ahead = st.le_square()[1] + 4 if i else st.x_cap_front - b.ROOT_STRIP + 0.1  # The root's end on the wing mount's block
+            assert seg[0, 0] < ahead and np.all(np.diff(seg[:, 0]) > 0) and np.diff(seg[:, 0]).max() < 6
             assert _inside(seg, st.contour, 0.01).all()
             P, T, N = st.cap_frame(side == "top")
             on = (inner[:, 0] > st.x_cap_front) & (inner[:, 0] < st.x_cap_aft)
