@@ -220,7 +220,7 @@ def what_if(params: dict, min_sink: dict) -> list:
     if params["wing_construction"] in ("A", "H"):
         kept = hw.step_drag_coefficient
         try:
-            for value, what in ((0.03, "low end of its range"), (0.18, "high end of its range")):
+            for value, what in ((0.014, "low end of its range"), (0.15, "high end of its range")):
                 hw.step_drag_coefficient = value
                 out.append((f"Drag of the open bottom's step, {what}", f"{value:g} times the step's depth, instead of {kept:g}", sink()))
         finally:

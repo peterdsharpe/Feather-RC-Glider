@@ -406,6 +406,9 @@ class Settings:
     variant: str = "new_wing"  # "new_wing": keep the start's V-tail panels; "clean_sheet": shape and size them too
     free_airfoil: bool = True
     round_nose: bool = True  # The first Kulfan weights of a free airfoil's two sides opposite: a round leading edge
+    # No chord longer than the one inboard of it (Peter, 2026-12-30). Left free, the chord dipped by 3 to 6 mm at the first rib, to
+    # score on the tip-stall rule; without the dip, the objective is 0.1% worse
+    chords_fall: bool = True
     convex_top: bool = True  # No hollow in the upper side, which the film spans (`geometry.upper_curvature`)
     free_planform: bool = True
     # The span: free between these bounds, or fixed at `span`
@@ -1148,6 +1151,7 @@ def _problem(
         by_speed = [trim.deflections_deg["Elevator"] for trim in glides]
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
+            **({"wing_chords_fall": np.diff(p["wing_chords"]) <= 0} if settings.chords_fall and settings.free_planform else {}),
             boom_length=boom_length <= settings.boom_length_max,
             # The pod, with the brick on top of the boom, ends ahead of the wing:
             pod_clearance=p["x_nose"] + geo.pod_size(p)["length"] + geo.pod_clearance <= 0,

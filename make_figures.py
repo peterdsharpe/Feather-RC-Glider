@@ -20,6 +20,7 @@ import matplotlib.pyplot as plt
 from feather import design as d
 from feather import drawing
 from feather import geometry as geo
+from feather import transition
 from feather.analysis import mission, performance, validation
 
 ROOT = Path(__file__).parent
@@ -86,7 +87,7 @@ def airfoils(designs: dict, performances: dict, path: Path) -> None:
             ha="center",
             fontsize=9,
         )
-        result, = validation.compare_airfoil(airfoil, reynolds, re_factors=(1.0,), n_crits=(9.0,))
+        result, = validation.compare_airfoil(airfoil, reynolds, re_factors=(1.0,), n_crits=(9.0,), xtr_lower=transition.lower_transition(params))
         nf, xf = result["neuralfoil_medium"], result["xfoil"]
         order = np.argsort(nf["alpha"])
         nf = {k: v[order] for k, v in nf.items()}

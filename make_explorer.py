@@ -277,12 +277,14 @@ def _airfoil(dsn, perf) -> dict:
     (9 is what AeroBuildup assumes), and of the tail's at its own. The wing's: the airfoil at the planform's centroid
     of area (`geometry.wing_centroid_eta`), the mean chord's; the root's throughout without a tip airfoil."""
     from feather import geometry as geo
+    from feather import transition
 
     alphas = onp.linspace(-4, 10, 57)
     out = dict(alpha=alphas.tolist(), Re=float(perf["reynolds"]), wing={}, vtail={})
     af = geo.wing_airfoil_at(dsn.params, geo.wing_centroid_eta(dsn.params))
     for n_crit in (5, 7, 9):
-        r = af.get_aero_from_neuralfoil(alpha_deg=alphas, Re=perf["reynolds"], n_crit=n_crit, model_size="medium")
+        r = af.get_aero_from_neuralfoil(alpha_deg=alphas, Re=perf["reynolds"], n_crit=n_crit, model_size="medium",
+                                        xtr_lower=transition.lower_transition(dsn.params))
         out["wing"][str(n_crit)] = {k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")}
     tail_Re = perf["reynolds"] * dsn.vtail.mean_aerodynamic_chord() / dsn.wing.mean_aerodynamic_chord()
     r = geo.vtail_airfoil.get_aero_from_neuralfoil(alpha_deg=alphas, Re=tail_Re, model_size="medium")
