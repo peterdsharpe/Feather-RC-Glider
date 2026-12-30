@@ -157,10 +157,13 @@ def settings_for(settings: d.Settings, params: dict) -> d.Settings:
 SETTINGS = d.Settings(variant="clean_sheet")  # The requirements: a balsa V-tail, sized and stretched
 # Wing A as Peter wants it now (2026-12-30: built up, the bottom open, about 1.50 m). What he prefers is in the objective, never a
 # constraint: the span is free, and lands where sink, turn and hours put it with today's models; when those change, so does it. The
-# weights: ordinary and very smooth air alike, slow glides most, and his hours at 1 mm/s of sink each. The tube, the cell and the rib
-# caps are held as they are sold; `rib_bays` is a count.
+# weights: ordinary and very smooth air alike, slow glides most, and his hours at 1 mm/s of sink each. Without `span_weight` the span
+# lands at 1.53 m, on a curve so flat (0.22 m/s per m^2) that 0.7 mm/s for each 10 cm takes it to about 1.50 m, which he likes and which
+# goes through doors more easily: calibrate it again if he wants another span, not if the models move it. The twist's smoothing is ten
+# times the default: at that, the first rib stood 0.7 to 2.2 deg above its neighbours, for less gain than one start differs from the next.
+# The tube, the cell and the rib caps are held as they are sold; `rib_bays` is a count.
 WING_A = dataclasses.replace(
-    SETTINGS, hours_weight=1e-3, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.7, 2.0),
+    SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.7, 2.0),
     extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=5, held=("boom_scale", "battery_capacity", "rib_cap_thickness"))
 WORKERS = 2  # Processes at a time: two on a shared workstation; on a remote box, one per job (--workers)
 
