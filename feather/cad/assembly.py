@@ -247,7 +247,7 @@ def mass_check(params: dict, parts: list = None) -> list:
     area = geo.make_vtail(params).area()  # Both panels, to the boom's axis [m^2]
     fittings = hw.vtail_fittings_areal_density * area
     springs = named("vtail_spring")
-    mounts = ["motor_mount", "avionics_mount", "wing_mount"]
+    mounts = ["motor_mount", "avionics_mount", "wing_mount", "root_block"]
     propeller = [p.name for p in parts if p.group == "propeller"]
     a = tail.adapter(params)
     ### The sheet's area, the CAD's against the model's (both panels, mm^2), and where they differ: inside the sleeve's
@@ -272,11 +272,11 @@ def mass_check(params: dict, parts: list = None) -> list:
         shell_note = (f"ahead of its taper {ahead * 1e-9 * shell[0].density * 1e3:.3f} g (the lip between its halves too) against the "
                       f"model's {model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' notch")
     rows = [
-        ("motor, avionics and wing mounts", total(mounts), model["pod"] - pod_wires_mass,
+        ("motor, avionics and wing mounts, and the wing's block", total(mounts), model["pod"] - pod_wires_mass,
          "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
-         "it does not scale with the root chord (the saddle) or the boom (sleeves, collars)"),
+         "it does not scale with the root chord or the boom (sleeves)"),
         ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
-        ("pegs, wing band, battery pad", total([p.name for p in parts if p.group == "fastening"]), 0.0,
+        ("wing's screws and inserts, battery pad", total([p.name for p in parts if p.group == "fastening"]), 0.0,
          "the model has them in its glue: hardware.airframe_extras_mass"),
         ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),

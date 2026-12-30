@@ -9,7 +9,7 @@ from feather import constructions as con
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
-from feather.cad import bom, builtup, jig, nesting, pod, tail
+from feather.cad import bom, builtup, jig, nesting, pod, tail, wing_mount
 
 MM = 1e3
 CG_TOLERANCE = 1.0  # [mm] (judged: about 0.5% of the mean chord of static margin)
@@ -29,7 +29,7 @@ def balance(params) -> dict:
     total = sum(masses.values())
     kind = params["wing_construction"]
     wing = sum(m for k, m in masses.items() if k.startswith("wing_")) * (1 + hw.wing_glue_fraction[kind]) + hw.wing_joint_mass[kind]
-    return dict(x=float(dsn.mass_props_TOGW.x_cg) * MM, slide=pod.slide_range(params), per_slide=1 - wing / total,
+    return dict(x=float(dsn.mass_props_TOGW.x_cg) * MM, slide=wing_mount.slide_range(params), per_slide=1 - wing / total,
                 battery=masses["battery"] / total * geo.battery_slide * MM)
 
 
@@ -40,6 +40,19 @@ def balance_text(params) -> str:
             f"{fore:.0f} mm forward to {aft:.0f} mm aft of its drawn place: each mm aft brings the CG {b['per_slide']:.2f} mm forward on "
             f"the wing, so {-aft * b['per_slide']:+.1f} to {fore * b['per_slide']:+.1f} mm; the battery's travel then gives "
             f"+/-{b['battery']:.1f} mm")
+
+
+def screws_text(params) -> str:
+    """The wing's two screws, in words."""
+    m = wing_mount.layout(params)
+    return " and ".join(f"M{wing_mount.screws[k]['d']:g} x {m['length'][k]:g} {where}" for k, where in (("rear", "ahead of the spar"), ("front", "behind the leading edge"))) + ", nylon, from above, with a flat screwdriver"
+
+
+def hold_text(params) -> str:
+    """Where to hold the airplane, and where not (an audit's figures, 2026-12-30)."""
+    x0, x1, _ = wing_mount.layout(params)["grip"]
+    return (f"Hold it, and launch it, by the grip under the wing, x {x0:.0f} to {x1:.0f}, between thumb and finger. NOT by the pod (its shell cracks at about 120 g of pinch), the nose between riblets (150 g of a fingertip), "
+            "the trailing edge, the ribs' tails or the film. To carry it, the other hand under the spar")
 
 
 def linkage_text(params=None) -> str:
@@ -114,7 +127,7 @@ def _trial_joint(params, sheets, perf=None) -> str:
                      (brace["bond_margin"] * apart, "the glue", f"{builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa")])
     expected = " and ".join(f"{part} {'at' if k else 'first, at'} about {needed * margin:.1f} kg (at {strength}, judged)" for k, (margin, part, strength) in enumerate(breaks))
     return (f"Before the wing, trials in spare stock. {knife}{('; '.join(pieces) if knife else '; '.join(pieces).capitalize()) + '. ' if pieces else ''}Then a trial root joint, straight, its plate as weak as the real one's: a piece of the "
-            f"brace's {brace['thickness']:g} mm plate {2 * into + 1:.0f} mm long, its edges square and filed to {deep:.2f} mm deep, which is as strong as the brace's filed section at its middle, its weakest. Two stubs of spar, each "
+            f"brace's {brace['thickness']:g} mm plate {2 * into + 1:.0f} mm long, its edges square, {deep:.2f} mm deep, as the brace is at its middle, its weakest. Two stubs of spar, each "
             f"{TRIAL_ARM + 20:.0f} mm of cap over and under a hardwood strip {root.cap_width:.0f} mm wide and {deep + 2 * builtup.BRACE_GLUE:.2f} mm deep, their ends 1 mm apart, the strip short of them by {into:.1f} mm, "
             f"where the plate is glued between the caps as in the wing (the real joint's {brace['bond_area']:.0f} mm^2 on each cap). Cured, lay it on supports "
             f"{TRIAL_ARM:.0f} mm either side of the gap and hang weight from its middle until it breaks. It passes if it carries {needed:.1f} kg, the ultimate load ({brace['moment']:.2f} N m, times "
@@ -148,11 +161,12 @@ def _wing_ribbed(params, sheets) -> list:
     y_stand = jig.to_airplane(params, float(builtup.rib_stations(params)[i]), jig.datum_z(params))[0]
     cant = params["wing_dihedral"]
     wedge = f", then the sanded wedge from y {y1:.0f} to {y2:.0f}" if y2 > y1 + 1 else ""
-    fit = (f"Cut two braces alike and file their edges to the depths on {_sheet(sheets, 'Detail: root joint')}. Check each with the top cap dry in its notches: it slides in from the root, "
-           "along the caps, and stops with its middle at the root's face. The better one is the brace; file the other to go in with one wrap of thin release film, taped to it: it is the dummy. "
+    fit = (f"Cut two braces alike to the outline on {_sheet(sheets, 'Detail: root joint')} (templates/), their edges square: the brace leans as the caps do, so no edge needs a bevel. Glue each to the back of a printed root block, slow epoxy, both abraded, their middles in line: "
+           "the block's back holds it at its lean. Check each with the top cap dry in its notches: it slides in from the root, "
+           "along the caps, and stops with its middle at the root's face; sand the block where it binds. The better one is the wing's; the other, sanded to go in with one wrap of thin release film, taped to it, is the dummy. "
            "No wax: the caps' faces there carry the wing")
-    slot = (f"Epoxy the brace between the caps of the RIGHT half, half its {2 * brace['arm']:.0f} mm standing out through the fence's notch; in the "
-            "left half the dummy in its film keeps its place")
+    slot = (f"Epoxy the brace between the caps of the RIGHT half and its block on the bottom sheet and against the LE strip, half of their {2 * brace['arm']:.0f} mm standing out through the fence's notch; in the "
+            "left half the dummy in its film keeps their place")
     bare = sorted({p.name[7:9] for p in builtup.parts(params) if p.name.startswith("gusset_")})  # The ribs outboard of the web
     bare = f"rib{'s' if len(bare) > 1 else ''} {' and '.join(bare)}" if bare else ""
     corner = (f". Gussets (G) of {bare}, once the top cap is on: from behind, flat in the corners of tail and caps, halfway up, their front edge in between the caps to the wedge as far as they leave room; CA along tail and caps"
@@ -172,7 +186,7 @@ def _wing_ribbed(params, sheets) -> list:
             f"Rib tails down into the rails, their notch on the cap, their front end's lower edge on the joint strip, in CA{butts}; the root rib leans {cant:.2f} deg outboard, its face on the fence. "
             "No light between any rib and its gauge; then glue them to the cap (the root rib, clear of it, waits for its gusset) and the TE strip",
             "Chamfer the LE strip's lower front corner to the bottom sheet's inside, about 1 mm back from its front face, before it goes in. On the sheet, glued: the LE strip, its front face "
-            f"{con.settings_of(params).dbox_sheet * MM:.1f} mm behind the leading edge, the rib noses, each along its joint strip, the bottom riblets. Crack the strip half through where it turns ({_sheet(sheets, 'Detail: edge strips')}), CA in the crack",
+            f"{con.settings_of(params).dbox_sheet * MM:.1f} mm behind the leading edge, the rib noses, each along its joint strip (the root has none: the block goes there), the bottom riblets. Crack the strip half through where it turns ({_sheet(sheets, 'Detail: edge strips')}), CA in the crack",
             fit,
             f"Web pieces on the bottom cap against the web squares, from y {y0:.0f} (the brace's end){wedge}. " + slot + gusset,
             "Top cap into the notches, on web and brace" + corner + ". Top riblets between LE strip and cap, flush with the ribs' edges. Top rib caps, each in one length "
@@ -213,11 +227,12 @@ def _wing_ribbed(params, sheets) -> list:
     steps += [
         "The other half the same way, on the plan's left pages and the parts named _L",
         f"Dry-fit the halves. The left one slides onto the brace ALONG ITS SPAR CAPS, at the dihedral, not square to the root: start it {hand['way'][0]:.0f} mm "
-        f"out and {hand['way'][1]:.1f} mm {'aft' if hand['way'][1] >= 0 else 'forward'} of home. File the brace where it binds, until the root ribs meet",
+        f"out and {hand['way'][1]:.1f} mm {'aft' if hand['way'][1] >= 0 else 'forward'} of home. Sand the block or file the brace where it binds, until the root ribs meet",
         f"Join, standing on the tabs, on a flat surface at least {bom.joining_length(params) / MM:.2f} m long (a table; a straightedge laid along it, and across it at each stand, finds no hollow over {stand:.2f} mm, or shim the stands with paper: that much between tabs {min(tabs):.0f} mm apart, the narrowest stand's, is {jig.TWIST[0]:g} deg): the root block at its middle, a tip stand each side under rib {i:02d}, its middle "
         f"{y_stand:.1f} mm from the plane of symmetry. Abrade the caps' inner faces and the brace; slow epoxy on the brace's edges, inside the left "
-        "caps and on the root ribs; slide the left half on, in the hands, then set both down. Both root ribs' tabs in the block's pockets, and no gap under any tab on the stands: a gap is twist. "
-        "Clothes-pegs on the root ribs; overnight",
+        "caps, round the block, on the left sheets' inside there and on the root ribs; slide the left half on, in the hands, then set both down. Both root ribs' tabs in the block's pockets, and no gap under any tab on the stands: a gap is twist. "
+        "Clothes-pegs on the root ribs; overnight. Then the wing's two screw holes: drill 2.2 mm in front and 3.2 mm behind up through the block's own holes, square to the bottom sheet's crease, through both sheets; countersink from above by hand until each head lies flush, "
+        "its rim on the block; thin CA round the edges",
         f"The twist, first check, the joint cured and the wing still on its stands: no gap over {jig.twist_light(params)[i][1]:.2f} mm under either tab of rib {i:02d}, on either side, with both root ribs down in the block. Up to twice that, note the side and the way: "
         "the film's last shrinking takes it out. More, and the joint is made again",
         f"Lay the half in its cradle again, the front rail on the board in its place, for the gauges stand on it, the root fence and the TE rest off the board; prop the other half at its tip rib and at mid-span. Cut the tabs off at their marks. A splice under each joint of the TE strip, its middle on the joint, slow epoxy, both faces abraded, pegged over film; sand off what stands proud of the edge ("
@@ -337,13 +352,12 @@ def print_settings(params) -> list:
            "PLA would make these parts three times as heavy",
            f"Solid PLA (motor mount, horns, propeller hub: foamed, the hub could shed the propeller): {PLA_START}"]
     how = dict(motor_mount="on its front face; solid", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
-               wing_mount="on its lugs, as it stands; walls of two lines, solid; supports under the keel and collars",
+               wing_mount="standing on its nose; walls of two lines, the posts and the grip solid; 5 mm brim, no supports",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
                pod_shell_top="as the bottom half", pod_hatch="on its front edge; one line; 5 mm brim",
                vtail_mount=f"standing on its closed rear end; solid, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid")
-    long = np.ptp([v.X for v in pod.wing_mount(params).val().Vertices()])
-    if long > jig.BED[0] - 2 * jig.BED_MARGIN:
-        how["wing_mount"] += f"; {long:.0f} mm long, it fits a {jig.BED[0]:.0f} mm bed only across its diagonal, as its STL lies"
+    if not pod.has_spar_tube(params):
+        how["root_block"] = "on its right end; solid; print two, one is the left half's dummy"
     if params["folding_propeller"]:
         how["propeller_hub"] = "on its flat face; solid"
     return out + ["; ".join(f"{k}: {v}".replace("; ", ", ") for k, v in how.items())]
@@ -357,14 +371,13 @@ def build_sequence(params, perf=None, sheets=None) -> list:
     boom = params["x_tail"] * MM - pod.boom_front(params)
     a = tail.adapter(params)
     trim = float((perf or {}).get("elevator", np.nan))
-    band = pod.rubber_paths(params)["wing_band"]
-    around = np.sum(np.linalg.norm(np.diff(band, axis=0), axis=1)) / pod.rubber["stretch"]
     out = [("Wing", [_servos(params, perf), _trial_joint(params, sheets, perf), *([_fit_coupon(), *_wing_ribbed(params, sheets)] if ribbed else _wing_molded(params))])]
     out.append(("Pod and boom", [
         f"Boom: {pod.boom_stock(params)}; cut to {boom:.1f} mm from its thick end; dust off, seal the ends with CA",
         f"Bolt the motor to its mount from behind (countersunk heads flush), its three leads through the {pod.lead_hole:g} mm hole beside the socket; glue the "
         "boom into the socket, against the plate",
-        "From the boom's tail end slide on the avionics mount, tray up, then the wing mount (still free). Glue the avionics mount, its slot "
+        f"Melt the two brass inserts into the wing mount's top with a soldering iron at about 200 C, flush, a drop of thin CA round each: M2 in front, M3 behind",
+        "From the boom's tail end slide on the avionics mount, tray up, then the wing mount, grip down and aft (still free). Glue the avionics mount, its slot "
         "against the motor mount's socket. Brick on the tray with thin transfer tape, 0.1 mm (foam tape lifts it into the shell); join the motor's leads, check its direction with the propeller off",
         "Shell, bottom half: up from below, over the slot and round the boom. Glue it at the motor plate's rim, at the slot's lower edges and on the boom",
         "Shell, top half: down from above, over the lip, never glued: a turn of clear tape round the pod behind the motor, one round its middle and one "
@@ -383,25 +396,25 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "Glue the horns on the inner faces (inside the V), their foot just behind the bevel",
         *_springs(params, perf, sheets),
         f"Glue the panels' tabs into the adapter's sockets. Slip the adapter on the boom, its end at the bore's bottom ({a['wall']:.1f} mm of "
-        "wall behind it). With the wing strapped on, loosely, as in step 4.1, sight from behind: turn the adapter until both panels stand alike to the wing; glue",
+        "wall behind it). With the wing screwed on as in step 4.1, sight from behind: turn the adapter until both panels stand alike to the wing; glue",
     ]))
     out.append(("Balance, then glue the wing's mount", [
-        f"Seat the wing: root ribs in the keel's seat, spar on the bulkhead. Rubber band ({around:.0f} mm round) from one end of the front peg "
-        "over the wing to the far end of the rear peg, under, and back crosswise",
+        f"Seat the wing on the pylon: its top is the wing's own lower surface, so it lies there one way only. {screws_text(params)}. Snug, and no more: nylon. Off again the same way",
         "Everything on board, the shell's top and the hatch on. " + balance_text(params),
         "Measure it with two kitchen scales (0.01 g) under the boom, level, supports at xa and xb from the root's leading edge: "
         "CG = xa + (xb - xa) Wb / (Wa + Wb). Or on a ruler's edge under the boom",
-        "Slide the mount, wing and all, until it is there and the wing is square to the tail; then glue its three collars to the boom: mark both on the boom, wing off, slide the "
-        "mount 20 mm aft, slow epoxy round the boom where the collars go, slide it back to the marks. "
+        "Slide the mount, wing and all, until it is there and the wing is square to the tail; then glue its sleeve to the boom: mark both ends on the boom, wing off, slide the "
+        "mount 20 mm aft, slow epoxy round the boom where the sleeve goes, slide it back to the marks. "
         "Only if the slide runs out: nose ballast glued behind the motor's plate, beside the boom's socket",
     ]))
     out.append((f"Linkage: {linkage_text(params)}", [
-        "Only now, as the slide changes their length, and with the shell's top off: a Spectra line from each servo, out over the boom, the wing mount's two passages (its front "
-        "frame and its spar bulkhead) and over its rear collar, the adapter's guide, to the horn's hole on its own side. The line pulls the ruddervator into the V; "
+        "Only now, as the slide changes their length, and with the shell's top off: a Spectra line from each servo, out over the boom, the wing mount's two holes, "
+        "the adapter's guide, to the horn's hole on its own side. The line pulls the ruddervator into the V; "
         "the spring pulls it back out",
         "Servos centered, V-tail mix on" + (f"; tie the lines with the ruddervators {abs(trim):.1f} deg trailing edge "
                                            f"{'down (out of the V)' if trim >= 0 else 'up (into the V)'}, the glide's trim" if np.isfinite(trim) else ""),
         f"Throws: {throw_text(params, perf)}. The two differ: set each way's travel on the transmitter by itself. Up elevator: both into the V. Right rudder: the right one down, the left one up",
+        hold_text(params),
         "Shell's top on, the lines in the notch at its end; tape it. "
         "Pull each ruddervator into the V by hand and let go: it must come back at once. Check the CG once more; test glide",
     ]))

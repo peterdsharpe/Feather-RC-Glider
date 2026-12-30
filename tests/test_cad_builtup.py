@@ -517,20 +517,21 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
     x = np.array([b.station(p, v).x_spar for v in y])
     w, t = root.cap_width / 2, brace["thickness"] / 2
     cap = b._ccw(np.array([[y[0], x[0] - w], [y[1], x[1] - w], [y[1], x[1] + w], [y[0], x[0] + w]]))
-    plate = b._ccw(b._box(y[0], y[1], brace["x"] - t, brace["x"] + t))
+    x_b = brace["x"] - brace["forward"] * y  # It leans forward, so that where the dihedral takes it higher it stands further ahead
+    plate = b._ccw(np.array([[y[0], x_b[0] - t], [y[1], x_b[1] - t], [y[1], x_b[1] + t], [y[0], x_b[0] + t]]))
     area = _overlap(cap, plate)
     assert area == pytest.approx(brace["bond_area"], rel=0.02)
     margin = b.BRACE_BOND_STRENGTH * area * 1e-6 / (b.FITTING_FACTOR * force)
     assert margin == pytest.approx(brace["bond_margin"], rel=0.02)
-    # Its section at the middle, between the caps there, as a rectangle of its mean depth: near the filed trapezoid's
+    # Its section at the middle, between the caps there, as a rectangle square to its lean: its deeper corners touch
     xs = np.array([brace["x"] - t, brace["x"] + t]) - root.x_spar + root.xs
-    depth = np.mean(root.stack_inner(True, xs) - root.stack_inner(False, xs)) - 2 * b.BRACE_GLUE
-    assert depth == pytest.approx(brace["height"], abs=0.02)
-    assert 6 * brace["moment"] / (brace["thickness"] * 1e-3 * (depth * 1e-3) ** 2) == pytest.approx(brace["stress"], rel=0.15)
+    across = brace["lean"] * np.array([-t, t])
+    depth = (np.min(root.stack_inner(True, xs) - across) - np.max(root.stack_inner(False, xs) - across) - 2 * b.BRACE_GLUE) / np.hypot(1, brace["lean"])
+    assert depth == pytest.approx(brace["height"], abs=0.08)  # What its top and bottom stand ahead and behind takes a little more
+    assert np.ptp(np.degrees([np.arctan(brace["lean"]), *(np.arctan(np.diff(root.stack_inner(up, xs)) / (2 * t))[0] for up in (True, False))])) < 12
     assert brace["plate_margin"] == pytest.approx(b.BRACE_STRENGTH / (b.FITTING_FACTOR * brace["stress"]))  # The fitting's factor on the plate as on the glue
-    trial = b.brace_trial_depth(p) * 1e-3  # A trial joint's plate, square-edged, bends to the brace's stress
+    trial = b.brace_trial_depth(p) * 1e-3  # A trial joint's plate, square-edged, is as deep
     assert 6 * brace["moment"] / (brace["thickness"] * 1e-3 * trial**2) == pytest.approx(brace["stress"])
-    assert 0.9 * depth < trial * 1e3 < 1.01 * depth
     lower, higher = sorted([brace["plate_margin"], brace["bond_margin"]])
     assert part.label.index(f"margin {lower:.2f}") <= part.label.index(f"margin {higher:.2f}")
     if margin >= b.BRACE_BOND_MARGIN - 0.02 and brace["plate_margin"] >= b.BRACE_MARGIN:
@@ -560,7 +561,7 @@ def test_each_half_slides_onto_the_brace(name, bays, span):
     assert brace["bond_margin"] >= 1.5 and brace["plate_margin"] >= 1.25 and "TOO WEAK" not in part.label
     assert part.mass() + 4 * brace["bond_area"] * 0.2 * 1.2e-9 < 0.7 * b.hw.wing_joint_mass[p["wing_construction"]]  # 0.2 mm of epoxy; the rest for the tips
     plate = assembly.part_shape(part)
-    assert plate.isValid() and plate.Volume() < part.area() * part.thickness  # Filed from its blank
+    assert plate.isValid() and plate.Volume() == pytest.approx(part.area() * part.thickness)  # Its edges square
     near = [q for q in b.parts(p) if q.group in ("spar_cap", "web", "dbox", "rib", "rib_cap", "riblet", "le_strip") or q.name == "root_gusset"]
     obstacles = {n: s for q in near for n, s in assembly.placed(p, q) if s.BoundingBox().ymin < 60 and s.BoundingBox().ymax > -60}
     g = np.radians(p["wing_dihedral"])

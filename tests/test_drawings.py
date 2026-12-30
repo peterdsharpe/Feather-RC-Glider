@@ -331,7 +331,7 @@ def test_judged_constants():
     """The notes' judged numbers: every one marked in the code that the construction uses, none that it does not."""
     names = lambda kind: {f"{m}.{n}" for m, n, _, _ in dr.judged_constants(kind)}  # noqa: E731
     a, h, b = names("A"), names("H"), names("B")
-    for key in ("cad.nesting.GAP", "constructions.build.nesting", "cad.builtup.FILM_GLUE_MARGIN", "cad.pod.frame_thickness",
+    for key in ("cad.nesting.GAP", "constructions.build.nesting", "cad.builtup.FILM_GLUE_MARGIN", "cad.wing_mount.pylon_wall",
                 "constructions.Settings.riblet_depth", "drawings.STATION_TOL"):
         assert key in a, key
     assert not any(k.startswith(("cad.cores", "cad.hotwire")) for k in a) and "drawings.FOAM_MARGIN" not in a
@@ -382,7 +382,7 @@ def test_build_sequence(name):
     """The build sequence covers the whole airplane, in an order that can be built: the D-box closed before it leaves the
     jig, the halves joined while their tabs are on, the balance before the wing's mount is glued and the lines tied; and it
     says the same numbers as the parts."""
-    from feather.cad import builtup, jig, pod, tail
+    from feather.cad import builtup, jig, pod, tail, wing_mount
     from feather.drawings import sequence
 
     params, perf, _ = load(name)
@@ -399,10 +399,10 @@ def test_build_sequence(name):
     if name in ("A_strip", "H_strip"):
         assert at("Off the jig only") < at("Join, standing on the tabs") < at("Cut the tabs off")
         assert f"leans {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")]
-    assert at("Measure it with two kitchen scales") < at("glue its three collars") < at("Only now")
+    assert at("Measure it with two kitchen scales") < at("glue its sleeve to the boom") < at("Only now")
     b = sequence.balance(params)
     assert b["x"] == pytest.approx(float(d.make_design(params).mass_props_TOGW.x_cg) * 1e3)
-    assert 0.4 < b["per_slide"] < 0.9 and b["slide"] == pod.slide_range(params)
+    assert 0.4 < b["per_slide"] < 0.9 and b["slide"] == wing_mount.slide_range(params)
     # The wing moved aft by the slide, all else in place: the CG relative to the wing, by the model's own masses
     masses = d.make_design(params).mass_props
     wing = sum(float(m.mass) for k, m in masses.items() if k.startswith("wing_"))

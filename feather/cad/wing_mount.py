@@ -78,7 +78,7 @@ nose_strike = dict(speed=5.0, stop=0.01)  # A nose-first arrival, stopped by the
 def layout(params: dict) -> dict:
     """Where the mount's parts are [mm]: x_front and x_rear of the screws, x_spar (the spar caps' middle in the plane of symmetry), cap
     (their width), x_nose, x_aft (where the wing's seat ends) and x_tail of the pylon, r_out of its sleeve, z_line of the passages'
-    axes, grip (x0, x1, z_bottom), and of each screw its head's top and its length: z_head, length."""
+    axes, grip (x0, x1, z_bottom), z_aft of the seat's end, and of each screw its head's top and its length: z_head, length."""
     from feather.cad import builtup
 
     root, brace = builtup.station(params, 0.0), builtup._brace(params)
@@ -96,6 +96,7 @@ def layout(params: dict) -> dict:
                     for f in (root.z_upper, root.z_lower))
         out["z_head"][k], out["z_seat"][k] = top, low
         out["length"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement - 0.05), screw_lengths[-1])
+    out["z_aft"] = float(root.to_half(onp.array([[0.0, root.z_lower(0.0, out["x_aft"] - root.x_spar + root.xs)]]))[0, 1])  # The seat's end
     return out
 
 
@@ -320,7 +321,7 @@ def pylon(params: dict) -> cq.Workplane:
         out = cq.Workplane().add(cq.Solid.makeLoft(wires, True))
         for cutter in wing:
             out = out.cut(cutter.translate((0, 0, -dz)))
-        slope = [(s["x_aft"], s["z_seat"]["rear"] - dz), (s["x_tail"], z_boom + s["r_out"] - dz)]  # From under the spar down to the boom, straight, in profile
+        slope = [(s["x_aft"], s["z_aft"] - dz), (s["x_tail"], z_boom + s["r_out"] - dz)]  # From under the spar down to the boom, straight, in profile
         return out.cut(cq.Workplane("XZ", origin=(0, 50, 0)).polyline([slope[0], (s["x_aft"], 60), (s["x_tail"] + 5, 60), (s["x_tail"] + 5, slope[1][1]), slope[1]]).close().extrude(100))
 
     sleeve = _rod(s["x_nose"], s["x_tail"], 0, z_boom, s["r_out"])

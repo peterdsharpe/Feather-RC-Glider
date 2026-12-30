@@ -8,16 +8,16 @@ from feather import design as d, hardware as hw
 
 DATA = Path(__file__).parent / "data"
 # The flown parts outside the wing, the tail's panels, the pod's shell and the boom, by the item that has their drag
-PARTS = dict(wing_band="wing_band", wing_peg_front="wing_pegs", wing_peg_rear="wing_pegs", wing_mount="wing_mount", vtail_mount="tail_mount",
+PARTS = dict(wing_mount="wing_mount", vtail_mount="tail_mount",
              vtail_horn_right="horns", vtail_horn_left="horns", vtail_spring_right="return_springs", vtail_spring_left="return_springs",
              pull_line_right="pull_lines", pull_line_left="pull_lines")
-INSIDE = ("motor_mount", "avionics_mount", "pod_", "motor", "brick", "battery", "wires", "vtail_hinge_tape")  # In or on what has its drag
+INSIDE = ("motor_mount", "avionics_mount", "pod_", "motor", "brick", "battery", "wires", "vtail_hinge_tape", "root_block", "wing_screw", "wing_insert")  # In or on what has its drag
 
 
 def test_exposed_parts_are_in_the_drag():
     params = d.load_params(DATA / "A_h1_b4_x.json")
     extra = sum(hw.exposed_drag_areas.values())
-    assert d.exposed_drag_area(params) == pytest.approx(extra) and extra > 4e-4
+    assert d.exposed_drag_area(params) == pytest.approx(extra) and extra > 2e-4
     assert d.parasite_drag_area(params) == pytest.approx(hw.folding_propeller_drag_area + hw.pod_excrescence_drag_area + extra)
 
 

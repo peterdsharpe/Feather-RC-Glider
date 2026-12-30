@@ -80,7 +80,7 @@ POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spi
 
 # The modules whose judged numbers the notes list (`judged_constants`), and the constructions that use each (None:
 # every one). feather.cad.molds is not in the package.
-JUDGED_MODULES = dict(constructions=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom",
+JUDGED_MODULES = dict(constructions=None, **{f"cad.{m}": None for m in ("parts", "wing", "builtup", "jig", "nesting", "bom", "wing_mount",
                                                                      "assembly", "pod", "tail", "package")},
                       **{"cad.cores": FOAM, "cad.hotwire": FOAM, "drawings": None, "drawings.sequence": None, "drawings.standin": None})
 JUDGED_USE = {  # (module, name or its prefix): the constructions that use a judged number of a module every one uses
@@ -1601,7 +1601,7 @@ def mass_totals(params: dict, parts: list) -> dict:
     tooling and patterns left out); model_g, the mass model's all-up mass (`feather.mass`, glue and ballast
     included); and, to explain them, cad_as_cut_g, the flown parts as cut (`package.is_tooling` False; the BOM's
     rows, the ribs with their tabs), and model_rows_g, the sum of `mass_check_rows`' model column; and cad_all_up_g,
-    the CAD's all-up mass: its flown parts, and the model's glue and ballast less the brace, pegs and bands, which the CAD
+    the CAD's all-up mass: its flown parts, and the model's glue and ballast less the brace and the wing's screws, which the CAD
     draws and the model counts in its glue; and sealer_g, the dope on a bare D-box, in cad_flown_g but in no part.
     """
     from feather.cad import builtup, package
@@ -1630,8 +1630,8 @@ def mass_report(params: dict, parts: list) -> str:
     lines.append(f"CAD total: the flown parts as built. As cut (the BOM's rows, the ribs with their jig tabs) they weigh "
                  f"{t['cad_as_cut_g']:.3f} g: {t['cad_as_cut_g'] - (t['cad_flown_g'] - t['sealer_g']):.3f} g of tabs and of whatever "
                  f"the rows leave out; the D-box's sealer, {t['sealer_g']:.3f} g, is in the total and in no part.")
-    lines.append(f"CAD all up: {t['cad_all_up_g']:.3f} g, the flown parts with the model's glue and ballast, less the brace, pegs "
-                 f"and bands, which the model counts in its glue: {t['cad_all_up_g'] - t['model_g']:+.3f} g on the model's.")
+    lines.append(f"CAD all up: {t['cad_all_up_g']:.3f} g, the flown parts with the model's glue and ballast, less the brace and the wing's "
+                 f"screws, which the model counts in its glue: {t['cad_all_up_g'] - t['model_g']:+.3f} g on the model's.")
     model = _model_masses(params)
     extra = f"model total: feather.mass's all-up mass (its items sum to {sum(model.values()) * 1e3:.3f} g)."
     diff = t["model_rows_g"] - t["model_g"]
@@ -1666,7 +1666,7 @@ def sheet_mass(params, perf, ctx):
     over = [r for r in rows if _over(r)]
     t = mass_totals(params, ctx["parts"])
     lines = [f"Totals: CAD parts {cad_total:.2f} g; with the model's glue {(_model_masses(params).get('glue', 0)) * 1e3:.2f} g and "
-             "ballast, less the brace, pegs and bands,",
+             "ballast, less the brace and the wing's screws,",
              f"which it holds, the CAD's all-up {t['cad_all_up_g']:.2f} g; model all-up {t['model_g']:.2f} g, the airplane's mass on the other sheets (the bill adds up its own rows, without the glue).",
              f"CG (model): x {model.x_cg * MM:.1f}, z {model.z_cg * MM:.1f} mm; neutral point x {perf['x_np'] * MM:.1f} mm; "
              f"static margin {perf['static_margin']:.1%} MAC",
