@@ -498,8 +498,9 @@ def vtail_adapter(params: dict) -> dict:
     and nothing cuts into the carbon.
 
     The wall (params["vtail_adapter_wall"]) and the tab's depth (params["vtail_tab_depth"]) are sized by
-    `structure.vtail_adapter_margins`. Returns lengths [m] (s along the panel's span from the boom axis, x along
-    the boom) and the mass [kg] of the solid print:
+    `structure.vtail_adapter_margins`: the print holds the tail alone at the ultimate load, and two straps of glass over it,
+    from panel to panel, keep it on the boom (feather/cad/tail.py: `strap_margins`). Returns lengths [m] (s along the panel's span from the boom axis, x along
+    the boom) and the mass [kg] of the print and the straps:
         bore_radius, outer_radius, wall, socket_thickness (across the cheeks), tab_root (s where the tab starts,
         at the sleeve's surface), tab_tip (s where the fixed part's free root edge is), tab_length (chordwise, the
         fixed part's root: from its leading edge to the hinge), x_front, x_back (the sleeve's ends), mass.
@@ -519,6 +520,10 @@ def vtail_adapter(params: dict) -> dict:
     # the tab's tip, less the bore inside it and the slot
     sleeve = np.pi * (outer**2 - bore**2) * length + np.pi * bore**2 * wall
     sockets = 2 * (socket * length * (tab_tip - bore) - (thickness + hw.vtail_socket_clearance) * tab_length * (tab_tip - tab_root))
+    ### Two skins that round it off, below and between the panels, each about as wide as both sockets; and the straps, a ply below and
+    # one between, from `hw.vtail_strap_lap` out on one panel to as far on the other, short of the panel's edge and the hinge's tape
+    skins = 2 * 2 * tab_tip * wall * length
+    straps = 2 * 2 * (tab_tip + hw.vtail_strap_lap) * (tab_length - 4.5e-3)
     return dict(
         bore_radius=bore,
         outer_radius=outer,
@@ -529,7 +534,7 @@ def vtail_adapter(params: dict) -> dict:
         tab_length=tab_length,
         x_front=x_back - length,
         x_back=x_back,
-        mass=hw.lw_pla_density * (sleeve + sockets),
+        mass=hw.lw_pla_density * (sleeve + sockets + skins) + hw.glass_ply["areal_density"] * straps,
     )
 
 

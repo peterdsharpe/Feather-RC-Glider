@@ -201,28 +201,15 @@ def test_pod_holds_its_parts_inside_its_shell(design):
         assert shapes[name].cut(inside).Volume() < 0.1, name  # mm^3
 
 
-def test_pull_lines_reach_the_horns(design):
-    """Each line ends in its horn's hole, inside the V, and runs through the tail adapter's guide."""
+def test_pushrods_pass_the_mount_and_reach_the_horns(design):
+    """Each rod runs level through the wing mount's holes and its guides, and ends in its horn's hole, inside the V, of its own side."""
     params, _, shapes = design
-    for side, path in pod.pull_line_paths(params).items():
-        name = "right" if side > 0 else "left"
-        end = cq.Vector(*path[-1])
-        horn = shapes[f"vtail_horn_{name}"]
-        assert horn.distance(cq.Vertex.makeVertex(*end)) < 1.5  # In the hole's rim
+    for side, path in tail.pushrod_paths(params).items():
+        horn = shapes[f"vtail_horn_{'right' if side > 0 else 'left'}"]
+        assert horn.distance(cq.Vertex.makeVertex(*path[-1])) <= tail.horn_hole_diameter / 2 + 1e-3
         assert side * path[-1][1] > 0
-        if not pod.has_spar_tube(params):  # Through the mount's holes, and clear over its rear collar
-            line = cq.Wire.makePolygon([cq.Vector(*q) for q in path[:3]])
-            assert shapes["wing_mount"].distance(line) > 0.2
-
-
-@pytest.mark.parametrize("name", FINAL)
-def test_pull_lines_pass_the_saddle_in_its_holes(name):
-    """A saddle's holes are in its front frame and its spar bulkhead; behind them the lines clear the rear collar."""
-    params = load(name)
-    mount, s = pod.wing_mount(params).val(), pod.saddle_layout(params)
-    for path in pod.pull_line_paths(params).values():
-        assert path[1][0] < s["x_spar"] + 6  # The last passage is the bulkhead's
-        assert mount.distance(cq.Wire.makePolygon([cq.Vector(*q) for q in path[:3]])) > 0.2
+        rod = cq.Wire.makePolygon([cq.Vector(*q) for q in path if q[0] < tail.passage_end(params) + 1])
+        assert shapes["wing_mount"].distance(rod) > 0.02 + tail.rod_diameter / 2 * (not pod.has_spar_tube(params)) - 0.02
 
 
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "B1_xps"])
@@ -318,7 +305,7 @@ def test_the_propeller_folds_and_its_hub_prints(design):
 @pytest.mark.parametrize("name", FINAL)
 def test_the_pod_goes_together_in_the_sequences_order(name):
     """Each part of the pod moves into its place, in the build sequence's order and from the side it says, past everything
-    already there; with the shell's top off, the brick lifts out and nothing lies over the lines, which are tied by then."""
+    already there; with the shell's top off, the brick lifts out and nothing lies over the pushrods, which are in by then."""
     from feather.drawings import sequence
 
     params = load(name)
@@ -326,7 +313,7 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
     tail_, up, down = (1, 0, 0), (0, 0, 1), (0, 0, -1)
     length = params["x_tail"] * 1e3 - pod.boom_front(params)
     order = [("avionics_mount", tail_), ("wing_mount", tail_), ("brick", up), ("pod_shell_bottom", down), ("battery", down), ("pod_hatch", down),
-             ("pull_line_right", None), ("pull_line_left", None), ("pod_shell_top", up)]
+             ("pushrod_right", None), ("pushrod_left", None), ("pushrod_wire_front_right", None), ("pushrod_wire_front_left", None), ("pod_shell_top", up)]
     there = ["motor_mount", "motor", "motor_bolts", "boom"]
     for part, way in order:
         far = (0.0,) if way is None else (0.0, 0.3, 1.0, 3.0, 8.0, 16.0, 30.0, 45.0) if way != tail_ else (0.0, 1.0, 20.0, 100.0, 0.5 * length, length)
@@ -337,7 +324,7 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
         there.append(part)
     # The same order in words
     steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)
-    words = ["glue the boom into the socket", "slide on the avionics mount", "then the wing mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "a Spectra line from each servo",
+    words = ["glue the boom into the socket", "slide on the avionics mount", "then the wing mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "the rods from behind through the wing mount's passages",
              "Shell's top on"]
     at = [steps.index(w) for w in words]
     assert at == sorted(at)

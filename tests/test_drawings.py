@@ -430,12 +430,15 @@ def test_build_sequence(name):
     if name in ("A_strip", "H_strip"):
         assert float(re.search(r"at least ([\d.]+) m long", text[at("Join, standing on the tabs")])[1]) >= params["span"]
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
-    assert at("First the servos") == 0 < at("Before the wing, trials") == 1 and at("Springs of 12 thou") < at("What they hold")
-    assert "Read the brick's current idle" in text[0] and "much more, and the cell" in text[0]
+    from feather.cad import tail
+
+    assert at("First the servos") == 0 < at("Before the wing, trials") == 1
+    assert at("Glue the panels' tabs") < at("Straps, which carry") < at("Proof-load it, the boom held") < at("Only now, as the slide changes") < at("Servos centered") < at("Throws: ") < at("The glide's trim, ")
+    assert "Read the brick's current idle" in text[0] and "Measure each servo's stroke" in text[0] and at("Sand every other edge of the panels round") < at("Glue the panels' tabs")
     assert "as in step 4.1" in text[at("sight from behind")] and stages[3][1][0].startswith("Seat the wing")
-    into, out = (float(v) for v in re.search(r"takes up ([\d.]+) mm .* pays out ([\d.]+) mm", text[at("Throws: ")]).groups())
-    trim = float(perf["elevator"])
-    assert into - out == pytest.approx(2 * tail.horn_hole_arm * np.sin(np.radians(trim)), abs=0.5) and (into > out) == (trim > 0)
+    into, out = (float(v) for v in re.search(r"draws the rod ([\d.]+) mm .* pushes it ([\d.]+) mm", text[at("Throws: ")]).groups())
+    assert (into, out) == pytest.approx(tail.rod_travel(params, 0.0), abs=0.051) and into + out <= tail.servo_stroke
+    assert not any("spring" in step.lower() and "return" in step.lower() for step in text)
     if name in ("A_strip", "H_strip"):  # The twist has a number, and is checked joined, off its tabs, and covered, last of all
         checks = [i for i, step in enumerate(text) if "The twist, " in step]
         assert checks == sorted([at("first check"), at("second check"), at("last check")]) and checks[-1] == len(stages[0][1]) - 1

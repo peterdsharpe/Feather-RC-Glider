@@ -133,15 +133,15 @@ def test_dive_twist_is_each_dive_s_own():
         assert twist[name][0] == 0 and twist[name][-1] < -5 * abs(glide[-1])
 
 
-def test_the_page_s_joint_and_springs():
-    """The root joint's two margins, both with the fitting factor, and the return springs', as the page quotes them."""
+def test_the_page_s_joint_and_linkage():
+    """The root joint's two margins, both with the fitting factor, and the pushrods' loads, as the page quotes them."""
     pytest.importorskip("cadquery")
     params = d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json")
     j = make_package.joint(params)
     assert j["plate_margin"] == pytest.approx(j["plate_strength"] / (j["fitting_factor"] * j["stress"])) and j["plate_margin"] >= 1.25
     assert j["bond_margin"] >= 1.5
-    s = make_package.springs(params, dict(elevator=5.0, envelope_speeds=[2.0, 4.5], dive_speed=10.0))
-    assert s["spring_trim"] == pytest.approx(s["margin_trim"] * s["air_trim"]) and s["spring_full"] == pytest.approx(s["margin_full"] * s["air_full"])
+    s = make_package.linkage(params, dict(elevator=5.0, envelope_speeds=[2.0, 4.5], dive_speed=10.0))
+    assert 0 < s["glide"] < s["full"] < s["buckling"] and s["strap_margin"] >= 1.5 and s["needed_stroke"] == pytest.approx(s["stroke"]) and s["play"] < 0.5
     json.dumps(s)
 
 

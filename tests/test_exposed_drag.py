@@ -9,9 +9,9 @@ from feather import design as d, hardware as hw
 DATA = Path(__file__).parent / "data"
 # The flown parts outside the wing, the tail's panels, the pod's shell and the boom, by the item that has their drag
 PARTS = dict(wing_band="wing_band", wing_peg_front="wing_pegs", wing_peg_rear="wing_pegs", wing_mount="wing_mount", vtail_mount="tail_mount",
-             vtail_horn_right="horns", vtail_horn_left="horns", vtail_spring_right="return_springs", vtail_spring_left="return_springs",
-             pull_line_right="pull_lines", pull_line_left="pull_lines")
-INSIDE = ("motor_mount", "avionics_mount", "pod_", "motor", "brick", "battery", "wires", "vtail_hinge_tape")  # In or on what has its drag
+             vtail_horn_right="horns", vtail_horn_left="horns", pushrod_right="pushrods", pushrod_left="pushrods",
+             pushrod_wire_rear_right="pushrods", pushrod_wire_rear_left="pushrods", **{f"pushrod_guide_{k}": "pushrod_guides" for k in range(1, 10)})
+INSIDE = ("motor_mount", "avionics_mount", "pod_", "motor", "brick", "battery", "wires", "vtail_hinge_tape", "pushrod_wire_front")  # In or on what has its drag
 
 
 def test_exposed_parts_are_in_the_drag():

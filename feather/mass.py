@@ -19,6 +19,7 @@ Extra parameters (keys of `params`, besides those of `feather.geometry`):
 import aerosandbox as asb
 import aerosandbox.numpy as np
 
+from feather import constructions
 from feather import geometry as geo
 from feather import hardware as hw
 from feather import structure
@@ -74,7 +75,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     mass_props["vtail"] = vtail.mass_properties(areal_density=params["vtail_areal_density"] / 2)
     adapter = geo.vtail_adapter(params)
     mass_props["vtail_mount"] = point(adapter["mass"], (adapter["x_front"] + adapter["x_back"]) / 2)
-    mass_props["linkages"] = point(hw.linkages_mass, (x_nose + x_tail) / 2)
+    linkages = hw.pushrods_mass if params["wing_construction"] in constructions.CONSTRUCTIONS else hw.linkages_mass
+    mass_props["linkages"] = point(linkages, (x_nose + x_tail) / 2)
 
     ### Pod: motor, propeller, brick (receiver, ESC and servos), battery and the printed mounts
     mass_props["motor"] = point(hw.motor_mass, x_nose + geo.motor_x, z=geo.motor_z)

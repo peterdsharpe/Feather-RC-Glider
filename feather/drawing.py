@@ -639,9 +639,9 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
                "Tail-only: the ruddervators\n"
                "move together as elevators\n"
                "and apart as rudders.\n"
-               "Each has a Spectra pull\n"
-               "line to its servo in the\n"
-               "brick and a return spring.")
+               "Each has a carbon pushrod\n"
+               "from its servo in the\n"
+               "brick.")
     sheet.text((notes_x, y_tables - 8 * LINE), "Analysis", weight="bold")
     sheet.text((notes_x, y_tables - 9 * LINE),
                "AeroSandbox AeroBuildup with\n"

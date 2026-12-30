@@ -83,15 +83,16 @@ pod_excrescence_drag_area = 1.2e-4  # m^2
 # areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the printed mounts at 0.5 on
 # their area outside the boom (0.3 to 0.9), the wing's in the pod's wake; the lines' friction along their length as on a
-# thin cylinder. Their sum is likely 6.3 cm^2, between 4.1 and 8.9
+# thin cylinder. Their sum is likely 5.5 cm^2, between 3.6 and 7.8
 exposed_drag_areas = dict(
     wing_band=2.1e-4,  # 1 mm of rubber, 206 mm of it across the flow
     wing_pegs=0.7e-4,  # The ends of two 3 mm pegs
     wing_mount=1.4e-4,
-    tail_mount=0.9e-4,
-    horns=0.35e-4,
-    return_springs=0.3e-4,  # 0.3 mm wire
-    pull_lines=0.6e-4,  # 0.2 mm, 0.75 m of each along the boom
+    # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9; 2.15 with the pull lines and springs before), on the CAD's frontal areas:
+    tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
+    horns=0.3e-4,  # 0.33 cm^2, two fins edge-on
+    pushrods=0.3e-4,  # Two of 0.7 mm: friction, half in the boom's boundary layer; the climb to the horns and the wire ends across the flow
+    pushrod_guides=0.2e-4,  # 5 of 0.12 to 0.21 cm^2 in the boom's boundary layer, 7 to 10 mm thick, at a fifth to a third of the dynamic pressure
 )
 propeller_diameter = 5 * u.inch
 propeller_pitch = 3 * u.inch
@@ -172,7 +173,10 @@ propeller_data = dict(
 
 ##### Small parts, estimated in 2023
 
-linkages_mass = 1.0e-3  # Spectra pull lines (each against a return spring), guides and horns
+linkages_mass = 1.0e-3  # In 2023: Spectra pull lines (each against a return spring), guides and horns
+# On the designs of `feather.constructions`: two 0.7 mm carbon pushrods (0.9 g), their wire ends, guides and horns, as feather/cad/tail.py
+# has them, 1.45 g, and their glue
+pushrods_mass = 1.5e-3
 # The printed motor, avionics and wing mounts: 4.15 g as solid prints of feather/cad (LW-PLA, and PLA for
 # the motor mount) for the 2023 design, plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.0e-3
@@ -346,7 +350,7 @@ vtail_sheet_thickness_min = 1 / 32 * u.inch
 vtail_sheet_thickness = 1.0e-3  # Of the 2023 design's panels, for the mass of its balsa version
 vtail_sheet_density = 80.0  # kg/m^3: 5 lb/ft^3, the middle of contest grade [MA]
 # Mass per unit of panel area of the tape hinges and glue (about 0.2 g per dm^2, an estimate; the horns,
-# 0.09 g each in feather/cad, are in linkages_mass):
+# 0.11 g each in feather/cad, are in pushrods_mass):
 vtail_fittings_areal_density = 0.02  # kg/m^2
 vtail_areal_density = vtail_sheet_density * vtail_sheet_thickness + vtail_fittings_areal_density
 # Or a sandwich: a light core under two thin skins, the same on both faces and mirrored at +-45 deg so that
@@ -392,6 +396,7 @@ vtail_hinge_x_over_c = 0.6  # Estimated from the 2023 drawing
 # a socket for each panel's root tab. Its wall and the tab's depth are design parameters (params["vtail_adapter_wall"]
 # and params["vtail_tab_depth"]), sized by `structure.vtail_adapter_margins` for the ultimate tail load:
 vtail_mount_bore_clearance = 0.1e-3  # Radial, on the boom's outer diameter: a slip fit for a glued joint
+vtail_strap_lap = 12e-3  # Of the two glass straps over the adapter, on each panel past its socket (feather/cad/tail.py) (judged)
 vtail_socket_clearance = 0.2e-3  # Of each socket on the sheet's thickness, total: a snug fit for a glued tab
 # LW-PLA's tensile strength as foamed (250 deg C, 45% flow), 10.8 MPa (ColorFabb TDS); its density as printed is
 # `lw_pla_density`

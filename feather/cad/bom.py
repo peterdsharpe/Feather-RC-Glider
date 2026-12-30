@@ -63,8 +63,8 @@ def consumables(params) -> list[dict]:
     kind = params["wing_construction"]
     built_up, ribbed = kind in ("A", "A'"), kind in ("A", "A'", "H")
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
-    out = [("thin CA", "caps to web and ribs, rib caps, springs, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, trailing edge's splices, " + ("bottom rib caps' front ends, " if built_up else "") + "boom, collars, shell, hub", "2 x 15 g")]
+    out = [("thin CA", "caps to web and ribs, rib caps, the pushrods' ends over their thread, the boom's ends", "one 10 g bottle"),
+           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, trailing edge's splices, " + ("bottom rib caps' front ends, " if built_up else "") + "boom, collars, shell, hub, the tail's adapter, the pushrods' guides", "2 x 15 g")]
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
                 ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",
@@ -74,12 +74,13 @@ def consumables(params) -> list[dict]:
         out += [("heat-activated film adhesive (brush-on)", "the film's frame" + (" and every bottom rib cap" if kind == "A'" else ""), "30 ml"),
                 ("low-tack tape, 12 mm", "holds sheets, plan and jig", "one roll")]
     if skin is not None or not built_up:
-        out.append(("laminating epoxy, thin, slow", "the skins' layups: no more than 0.8 g to each g of cloth", "30 g mixed"))
+        out.append(("laminating epoxy, thin, slow", "the skins' layups, the tail's straps: no more than 0.8 g to each g of cloth", "30 g mixed"))
         out.append(("Mylar release sheet, 0.1-0.2 mm", "under and over the layups; wiped with release wax", "0.5 m^2"))
         out.append(("release wax", "the Mylar sheets of the layups", "a little"))
     if ribbed:
         out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace; no wax near the joint", "50 x 50 mm"))
-    out += [("double-sided transfer tape, 0.1 mm", "brick on its tray (foam tape would lift it into the shell)", "30 x 20 mm"),
+    out += [("sewing thread, polyester", "binds the wires on the pushrods' ends", "1 m"),
+            ("double-sided transfer tape, 0.1 mm", "brick on its tray (foam tape would lift it into the shell)", "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
             ("clear tape, 12 mm", "shell's top and battery hatch, renewed each time they are opened", "one roll"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
@@ -120,7 +121,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         out.append((f"{material} sheet, {t:.2f} mm (1/{round(25.4 / t)} in)", f"{hw.balsa_sheet_width * 1e3:.0f} x {BALSA_LENGTH:.0f}", f"the mats take {n} sheets, cut to {hw.cricut_wood[1] * 1e3:.0f}" + (f", {narrow[material, t]} of them also to {min(nesting.SHEETS) * 1e3:.0f} wide" if narrow[material, t] else ""), _with_spare(n)))
     strips = {}
     for p in parts:
-        if isinstance(p, StockPart) and p.group in ("spar_cap", "te_strip", "brace", "rib_cap", "le_strip", "web"):
+        if isinstance(p, StockPart) and p.group in ("spar_cap", "te_strip", "brace", "rib_cap", "le_strip", "web") or isinstance(p, StockPart) and p.group == "linkage" and p.material == "carbon":
             stock = p.stock.partition(" (")[0]
             strips.setdefault((p.material, stock if p.material in stock else f"{p.material} {stock}"), []).extend([p.length()] * copies(p))
     trial = 0.0
@@ -160,7 +161,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         area = sum(p.area() * copies(p) for p in core) * 1e-6
         side = np.max([_bbox(p.outline) for p in core], axis=0)
         out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "m^2", f"the V-tail's core: {area:.3f} m^2, pieces to {side.max():.0f} long; half again", f"{np.ceil(150 * area) / 100:.2f}"))
-    for stock, size, extra, use in (("music wire", BALSA_LENGTH, 0.0, "the return springs"), ("Spectra", 1000.0, 400.0, "the pull lines, and 200 to tie each"),
+    for stock, size, extra, use in (("music wire", BALSA_LENGTH, 200.0, "the pushrods' ends, and 50 to hold each by while it is bent"),
                                     ("bamboo", 200.0, 0.0, "the wing's pegs"), ("rubber", 1000.0, 200.0, "the wing's band, and 200 to tie it")):
         found = [p for p in parts if isinstance(p, StockPart) and p.material == stock]
         if found:
@@ -195,7 +196,8 @@ def tools(params) -> list[dict]:
            ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),
            ("straightedge, square, calipers", "straightness, the web, stock as bought", "one each"),
            ("M2 countersunk driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
-           ("weights, 10 to 200 g", "the servos' pull (part 1, step 1), the springs", "a set"),
+           ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
+           ("weights, 10 to 200 g", "the servos' push (part 1, step 1), the tail's trial", "a set"),
            ("multimeter, to 1 A", "the brick's current (part 1, step 1)", "one"),
            ("soldering iron, fine tip", "the motor's leads", "one")]
     blank = tail.blank(params)

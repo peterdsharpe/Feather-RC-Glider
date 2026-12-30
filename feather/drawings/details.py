@@ -10,6 +10,7 @@ import cadquery as cq
 import matplotlib.patches as mpatches
 import numpy as np
 from matplotlib.collections import LineCollection, PolyCollection
+from matplotlib.colors import to_rgb
 
 from feather import geometry as geo
 from feather import hardware as hw
@@ -68,6 +69,49 @@ def _draw(page, shapes, view, origin, s, zorder=3):
     return Q
 
 
+def _draw_faceted(page, shapes, view, origin, s, zorder=3):
+    """As `_draw`, for shapes of many small faces: the triangles that face the viewer, shaded and drawn from the farthest to the nearest, with lines
+    only along outlines and creases of over 25 deg."""
+    origin, to_viewer = np.asarray(origin, dtype=float), np.array(VIEWS[view][0], dtype=float)
+    Q = lambda p: origin + s * np.asarray(p, dtype=float)  # noqa: E731
+    items = []  # (depth, points, face color, edge color, line width)
+    for lift, (shape, fill) in enumerate(shapes):  # What lies on another shape comes after it
+        verts, tris = shape.tessellate(0.05, 0.3)
+        rounded, same = np.unique(np.round([v.toTuple() for v in verts], 3), axis=0, return_inverse=True)
+        tris = same.ravel()[np.array(tris)]
+        tris = tris[(tris[:, 0] != tris[:, 1]) & (tris[:, 1] != tris[:, 2]) & (tris[:, 2] != tris[:, 0])]
+        corners = rounded[tris]
+        normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+        keep = np.linalg.norm(normal, axis=1) > 1e-9
+        tris, corners, normal = tris[keep], corners[keep], normal[keep] / np.linalg.norm(normal[keep], axis=1)[:, None]
+        facing = normal @ to_viewer
+        edges = {}
+        for k, tri in enumerate(tris):
+            for a, b in ((0, 1), (1, 2), (2, 0)):
+                edges.setdefault((min(tri[a], tri[b]), max(tri[a], tri[b])), []).append(k)
+        color = np.array(to_rgb(fill))
+        pieces = [(c, f) for c, f in zip(corners, facing) if f > 1e-6]
+        while pieces:  # Halved until short, so that their middles tell which is nearer
+            c, f = pieces.pop()
+            sides = np.linalg.norm(c - np.roll(c, -1, axis=0), axis=1)
+            k = int(np.argmax(sides))
+            if sides[k] > 3.0:
+                middle = (c[k] + c[(k + 1) % 3]) / 2
+                pieces += [(np.array([c[k], middle, c[(k + 2) % 3]]), f), (np.array([middle, c[(k + 1) % 3], c[(k + 2) % 3]]), f)]
+            else:
+                shade = tuple(color * (0.72 + 0.28 * f))
+                items.append((float(c.mean(0) @ to_viewer) + 0.6 * lift, Q(_project(c, view)), shade, shade, 0.2))
+        for (a, b), ks in edges.items():
+            f = facing[ks]
+            if f.max() > 1e-6 and (len(ks) < 2 or f.min() <= 1e-6 or normal[ks[0]] @ normal[ks[1]] < np.cos(np.radians(25))):
+                ends = np.linspace(rounded[a], rounded[b], 1 + int(np.ceil(np.linalg.norm(rounded[a] - rounded[b]) / 1.5)))
+                items += [(float((p + q) @ to_viewer / 2) + 0.6 * lift + 0.35, Q(_project([p, q], view)), "none", "k", 0.5) for p, q in zip(ends, ends[1:])]
+    items.sort(key=lambda item: item[0])
+    _, points, faces, lines, widths = zip(*items)
+    page.ax.add_collection(PolyCollection(points, facecolors=faces, edgecolors=lines, linewidths=widths, capstyle="round", zorder=zorder))
+    return Q
+
+
 def _slab(shape, x0, x1):
     """What of a shape lies between x0 and x1 [mm]."""
     return shape.intersect(cq.Solid.makeBox(x1 - x0, 400, 400, cq.Vector(x0, -200, -200)))
@@ -79,7 +123,7 @@ def _note(page, xy, text, width):
 
 
 def sheet_pod_sections(params, perf, ctx):
-    """The pod across: the shell's halves, the tray, the battery's slot and hatch with its pad, and the lines' notch; and how the
+    """The pod across: the shell's halves, the tray, the battery's slot and hatch with its pad, and the rods' notch; and how the
     shell goes on."""
     from feather import drawings as dr
 
@@ -87,21 +131,21 @@ def sheet_pod_sections(params, perf, ctx):
         return []
     page = dr.Page("Detail: pod across", dr.TABLOID, "2:1")
     page.heading("The pod across, 2:1, seen from ahead: what the shell holds, and how it opens",
-                 "The bottom half of the shell is glued on; the top half sits over its lip and is only taped, so that the brick, the leads and the lines stay within reach.\n"
+                 "The bottom half of the shell is glued on; the top half sits over its lip and is only taped, so that the brick, the leads and the rods stay within reach.\n"
                  "The battery leaves through the hatch below. The foam pad in the hatch holds it up against its roof; tape right across the pod's belly holds the hatch.")
     fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_hatch="#f9cb9c",
                  boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", battery_pad="#e0b0e0")
-    shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pull_line")}
-    fills.update({k: FILL["wire"] for k in shapes if k.startswith("pull_line")})
+    shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pushrod_") and p.group == "linkage"}
+    fills.update({k: FILL["wire"] for k in shapes if k.startswith("pushrod_")})
     lay, pad = pod.avionics_layout(params), pod.battery_pad(params)
     x_brick = float(np.clip(lay["battery"][1] - 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
     x_cell = lay["battery"][0] + 5
-    y_line, z_line = pod.linkage_hole, pod.pull_line_paths(params)[1][0][2]
+    y_line, z_line = tail.pushrod_paths(params)[1][0][1:]
     xb, zb = pod.boom_radius(params, x_cell), geo.boom_z * MM
     s = 2 / dr.IN
     top = page.top - 1.0
     z_hi, z_lo = lay["brick"][3] + 4, lay["battery"][2] - 6
-    cuts = [("Through the cell's front", x_cell, 0.0), ("Through the brick", x_brick, 0.0), ("At the lines' notch", pod.shell_end(params) - 2.5, 0.0), ("Opened", x_brick, 1.0)]
+    cuts = [("Through the cell's front", x_cell, 0.0), ("Through the brick", x_brick, 0.0), ("At the rods' notch", pod.shell_end(params) - 2.5, 0.0), ("Opened", x_brick, 1.0)]
     labels = {}
     for k, (title, x, apart) in enumerate(cuts):
         o = np.array([dr.EDGE + 1.75 + 3.95 * k, top - s * (z_hi + 14)])
@@ -124,7 +168,7 @@ def sheet_pod_sections(params, perf, ctx):
             y1 = pod.battery_slot(params)[2]
             page.dimension(Q([-y1, z_lo - 3]), Q([y1, z_lo - 3]), -0.1, f"slot {2 * y1:.1f}", text_side=1)
         if k == 2:
-            page.dimension(Q([-y_line, z_lo + 8]), Q([y_line, z_lo + 8]), -0.1, f"lines {2 * y_line:.1f} apart", text_side=1)
+            page.dimension(Q([-y_line, z_lo + 8]), Q([y_line, z_lo + 8]), -0.1, f"rods {2 * y_line:.1f} apart", text_side=1)
     # What the colors are, by swatches
     y = page.bottom + 1.8
     page.text((dr.EDGE, y + 0.3), "Colors", weight="bold")
@@ -138,8 +182,8 @@ def sheet_pod_sections(params, perf, ctx):
     _note(page, (dr.EDGE + 5.2, page.bottom + 2.1), [
         f"- Parting: through the middle of each cross-section, where it is widest, so each half draws straight off. From x {x_a:.1f} to {x_b:.1f} it is level, at z {pod.parting_line(params)[1][1]:.1f}",
         f"- Lip on the bottom half, x {x_a + 0.5:.1f} to {x_b - 0.5:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
-        f"- The top half's notch, {2 * y_line + pod.linkage_hole:.1f} wide, from the boom up past the lines at z {z_line:.1f}: they stay tied while it comes off",
-        "- Order: boom in the motor mount; avionics mount and wing mount on from the tail; brick; bottom half; lines tied; top half; tape",
+        f"- The top half's notch, {2 * y_line + pod.linkage_hole:.1f} wide, from the boom up past the pushrods at z {z_line:.1f}: they stay in place while it comes off",
+        "- Order: boom in the motor mount; avionics mount and wing mount on from the tail; brick; bottom half; pushrods; top half; tape",
         f"- Brick: {pod.brick_tape:g} of transfer tape under it, {geo.pod_brick_room * MM - pod.brick_tape:.1f} clear over it at the least, under the shell's top",
         f"- Pad: {pod.pad_width:g} x {pad['x1'] - pad['x0']:.0f}, cut {pad['thickness']:.1f} thick for a gap of {pad['z1'] - pad['z0']:.1f} under the cell; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
     return [page]
@@ -554,60 +598,65 @@ def sheet_propeller(params, perf, ctx):
 def sheet_tail_linkage(params, perf, ctx):
     from feather import drawings as dr
 
-    a = tail.adapter(params)
+    a, zb = tail.adapter(params), geo.boom_z * MM
     mount = tail.vtail_mount(params).val()
+    laid = {k: v[0] for k, v in tail.straps(params).items()}
     bb = mount.BoundingBox()
-    n2 = next((k for k in (2, 1.5) if (bb.xlen + 12 + bb.ylen) * k / dr.IN < 6.7 and (bb.ylen + bb.zlen) * k / dr.IN < 5.0), 1)
-    page = dr.Page("Detail: tail adapter and linkage", dr.TABLOID, f"{n2:g}:1; linkage 4:1")
-    page.heading("Tail adapter and linkage: " + sequence.linkage_text(params),
-                 "Each line runs from its servo over the boom to its horn, and pulls the ruddervator into the V; the spring pulls it back out.")
-    x0, x1 = a["x_front"] - tail.gap / 2, a["x_back"]
-    zb = geo.boom_z * MM
+    wide = laid["inner"].BoundingBox()
+    n2 = next((k for k in (2, 1.5) if (bb.xlen + 12 + wide.ylen) * k / dr.IN < 6.9 and (wide.ylen + wide.zlen) * k / dr.IN < 5.6), 1)
+    page = dr.Page("Detail: tail adapter and linkage", dr.TABLOID, f"{n2:g}:1; horn 4:1")
+    page.heading("Tail adapter, straps and linkage: " + sequence.linkage_text(params),
+                 "The print sets the panels' angles; the glass straps carry their load round the boom. Each rod pushes and pulls its ruddervator: there are no springs.")
+    glass = "#7fc4dc"
+    x0, x1 = bb.xmin, bb.xmax
     s = n2 / dr.IN
-    length = x1 - x0
-    shapes = [(_slab(pod.boom(params), x0 - 12, x1), FILL["boom"]), (mount, FILL["printed"])]
-    o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), page.top - 0.95 - s * bb.zmax])
-    Q = _draw(page, shapes, "side", o, s)
-    page.text((dr.EDGE + 0.5, page.top - 0.72), f"Adapter, side view, {n2:g}:1", weight="bold")
-    page.dimension(Q([x0, bb.zmin]), Q([x1, bb.zmin]), -0.2, f"{length:.1f}", text_side=1)
-    page.dimension(Q([params["x_tail"] * MM, bb.zmin]), Q([x1, bb.zmin]), -0.55, f"{x1 - params['x_tail'] * MM:.1f} wall behind the boom", text_side=1)
-    o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), Q([0, bb.zmin])[1] - 1.25 - s * bb.ymax])
-    Q = _draw(page, shapes, "top", o, s)
-    page.text(Q([x0 - 12, bb.ymax]) + [-0.4, 0.12], f"Top view, {n2:g}:1", weight="bold")
-    page.dimension(Q([x0 - 12.5, -a["outer_radius"]]), Q([x0 - 12.5, a["outer_radius"]]), 0.12, f"{2 * a['outer_radius']:.1f}")
-    # From ahead, with the panels' roots
-    ox = dr.EDGE + 1.9 + s * (length + 12) + s * bb.ymax
-    o = np.array([ox, page.top - 0.95 - s * bb.zmax])
-    Q = _draw(page, [(mount, FILL["printed"])], "front", o, s)
-    page.text(Q([-bb.ymax, bb.zmax]) + [0, 0.27], f"From ahead, {n2:g}:1", weight="bold")
+    shapes = [(_slab(pod.boom(params), x0 - 12, x1), FILL["boom"]), (mount, FILL["printed"]), *((v, glass) for v in laid.values())]
+    top = max(bb.zmax, wide.zmax)
+    o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), page.top - 1.0 - s * top])
+    Q = _draw_faceted(page, shapes, "side", o, s)
+    page.text((dr.EDGE + 0.5, page.top - 0.72), f"Side view, {n2:g}:1", weight="bold")
+    page.dimension(Q([x0, bb.zmin]), Q([x1, bb.zmin]), -0.2, f"{x1 - x0:.1f}", text_side=1)
+    xs = tail.strap_stations(params)
+    page.dimension(Q([xs[0], bb.zmin]), Q([xs[1], bb.zmin]), -0.5, f"straps {xs[1] - xs[0]:.1f}", text_side=1)
+    o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), Q([0, bb.zmin])[1] - 1.05 - s * wide.ymax])
+    Q = _draw_faceted(page, shapes, "top", o, s)
+    page.text(Q([x0 - 12, wide.ymax]) + [-0.4, 0.12], f"Top view, {n2:g}:1", weight="bold")
+    # From ahead, with the straps' ends
+    ox = dr.EDGE + 1.7 + s * (bb.xlen + 12) + s * wide.ymax
+    o = np.array([ox, page.top - 1.0 - s * top])
+    Q = _draw_faceted(page, [(mount, FILL["printed"]), *((v, glass) for v in laid.values())], "front", o, s)
+    page.text(Q([-wide.ymax, top]) + [0, 0.2], f"From ahead, {n2:g}:1", weight="bold")
     v = np.radians(params["vtail_dihedral"])
-    r = min(1.05 * bb.ymax / np.cos(v), (bb.zmax + 0.15 / s - zb) / np.sin(v))  # Short of the title
+    r = min(wide.ymax * 1.05 / np.cos(v), (top - zb) / np.sin(v))  # Short of the title
     for side in (1, -1):
         page.line([Q([0, zb]), Q([side * r * np.cos(v), zb + r * np.sin(v)])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
-    page.line([Q([0, zb]), Q([bb.ymax * 1.1, zb])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
-    page.text(Q([bb.ymax * 1.1, zb]) + [0.05, 0], f"{params['vtail_dihedral']:.2f}° up", va="center", size=dr.FONT - 0.5, zorder=9)
-    rows = [["bore / outer diameter", f"{2 * a['bore_radius']:.2f} / {2 * a['outer_radius']:.2f}"], ["socket for the sheet", f"{tail.panel_thickness(params) + tail.slot_clearance:.2f}"],
+    page.line([Q([0, zb]), Q([wide.ymax * 1.05, zb])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
+    page.text(Q([wide.ymax * 1.05, zb]) + [0.05, 0], f"{params['vtail_dihedral']:.2f}° up", va="center", size=dr.FONT - 0.5, zorder=9)
+    size = tail.strap_sizes(params)
+    rows = [["bore / sleeve / wall", f"{2 * a['bore_radius']:.2f} / {2 * a['outer_radius']:.2f} / {a['wall']:.2f}"], ["socket for the sheet", f"{tail.panel_thickness(params) + tail.slot_clearance:.2f}"],
             ["socket depth (the tab's)", f"{a['tab_tip'] - a['tab_root']:.1f}"], ["socket length", f"{a['tab_length'] + tail.gap:.1f}"],
-            ["panel dihedral / incidence", f"{params['vtail_dihedral']:.2f} / {params['vtail_incidence']:+.2f} deg"],
-            ["guide: two holes", f"{tail.guide_hole_diameter:g} dia, {tail.guide_length:g} long"]]
-    dr._table(page, (ox - s * bb.ymax, Q([0, bb.zmin])[1] - 0.45), ["adapter", "mm"], rows)
-    # Linkage: a section across the hinge at the horn, 4:1, in the panel's frame (x aft of the hinge, z into the V)
+            ["dihedral / incidence", f"{params['vtail_dihedral']:.2f} / {params['vtail_incidence']:+.2f} deg"],
+            *[[f"{k} strap, one ply 25 g/m^2", f"{np.ceil(w):.0f} x {b:.0f}"] for k, (w, b) in size.items()], ["straps' lap on each panel", f"{tail.strap_lap:g}"]]
+    y_table = Q([0, bb.zmin])[1] - 0.35
+    dr._table(page, (ox - s * wide.ymax, y_table), ["adapter and straps", "mm"], rows)
+    if "dive_speed" in perf:
+        m = tail.strap_margins(params, perf["dive_speed"])
+        names = dict(flight="flight, dive speed x 1.5", knock="knock that breaks the panel", tail_first="tail first at 2 m/s")
+        rows = [[names[k], f"{c['tension']:.2f}", *(f"{c[p]:.1f}" for p in ("strap", "wrinkle", "lap", "boom", "peel"))] for k, c in m["cases"].items()]
+        dr._table(page, (ox - s * wide.ymax, y_table - dr.LINE * 10.2), ["strength / load", "N/mm", "pulled", "pressed", "lap", "at boom", "peel, no strap"], rows)
+    # Horn: a section across the hinge, 4:1, in the panel's frame (x aft of the hinge, z into the V)
     s4 = 4 / dr.IN
     t, h = tail.panel_thickness(params), float(tail.hinge_x(params))
-    x_h = tail.horn_station(params)[0] - h
-    ox4 = max(ox + s * bb.ymax + 1.0 + s4 * 14, page.size[0] - dr.EDGE - s4 * 25 - 0.2)
-    o4 = np.array([ox4, page.top - 2.3])
+    o4 = np.array([page.size[0] - dr.EDGE - s4 * 25 - 0.2, page.top - 2.7])
     L = lambda p: o4 + s4 * np.asarray(p, dtype=float)  # noqa: E731
-    bevel, z_h = tail.bevel_width(params), tail.hinge_z(params)
-    g = tail.hinge_gap / 2
+    bevel, z_h, g = tail.bevel_width(params), tail.hinge_z(params), tail.hinge_gap / 2
     fixed = np.array([[-13, -t / 2], [-g, -t / 2], [-g, t / 2], [-13, t / 2]])
     moving = np.array([[g, -t / 2], [22, -t / 2], [22, t / 2], [g + bevel, t / 2]])
     t_tape = max(tail.hinge_tape["thickness"], 0.15)  # Drawn thick enough to see
-    tape = np.array([[-tail.hinge_tape["width"] / 2, z_h - t_tape], [tail.hinge_tape["width"] / 2, z_h - t_tape], [tail.hinge_tape["width"] / 2, z_h], [-tail.hinge_tape["width"] / 2, z_h]])
-    fl, _, ft = tail.horn_foot
-    horn = np.array([[x_h, t / 2], [x_h + fl, t / 2], [x_h + fl, t / 2 + ft], [x_h + 3, t / 2 + tail.horn_height], [x_h, t / 2 + tail.horn_height]])
-    z_hole = tail.horn_hole_z(params)
-    hole = np.array([x_h + 1.5, z_hole])
+    w2 = tail.hinge_tape["width"] / 2
+    tape = np.array([[-w2, z_h - t_tape], [w2, z_h - t_tape], [w2, z_h], [-w2, z_h]])
+    horn, z_hole = tail.horn_outline(params), tail.horn_hole_z(params)
+    hole = np.array([0.0, z_hole])
 
     def turned(p, deg):
         c_, s_ = np.cos(np.radians(deg)), np.sin(np.radians(deg))
@@ -619,41 +668,69 @@ def sheet_tail_linkage(params, perf, ctx):
     page.polygon(L(fixed), lw=dr.THIN * 1.5, fill=FILL["balsa"], zorder=3)
     page.polygon(L(moving), lw=dr.THIN * 1.5, fill="#f4e4c0", zorder=3)
     page.polygon(L(horn), lw=dr.THIN * 1.5, fill=FILL["printed"], zorder=3)
-    page.ax.add_patch(mpatches.Circle(L(hole), s4 * tail.horn_hole_diameter / 2, fc="w", ec="k", lw=dr.THIN, zorder=5))
-    page.line([L(hole), L([-13, z_hole - 1.2])], color="#b03030", lw=1.0, zorder=6)
-    page.arrowhead(L([-9, z_hole - 0.93]), L([-13, z_hole - 1.2]))
+    to_panel = np.linalg.inv(tail.panel_matrix(params))
+    rod = {p.name: (to_panel @ np.c_[p.path, np.ones(len(p.path))].T).T[:, [0, 2]] - [h, 0] for p in tail.pushrod_parts(params) if p.name in ("pushrod_right", "pushrod_wire_rear_right")}
+    for name, lw in (("pushrod_right", s4 * tail.rod_diameter * 72), ("pushrod_wire_rear_right", s4 * tail.wire_diameter * 72)):
+        q = rod[name]
+        x_cut = -16.0
+        if q[:, 0].min() < x_cut:
+            k = int(np.argmax(q[:, 0] > x_cut))
+            q = np.vstack([[x_cut, np.interp(x_cut, q[k - 1:k + 1, 0], q[k - 1:k + 1, 1])], q[k:]])
+        page.line([L(p) for p in q], color="#303030" if name == "pushrod_right" else "#b03030", lw=lw, zorder=6)
     page.polygon(L(tape), lw=dr.THIN, fill="#4a90d9", zorder=6)
     page.leader(L([-2.4, z_h - t_tape / 2]), L([-13, z_h - 2.6]), "hinge tape: this face only")
-    z_s = -t / 2 - tail.hinge_tape["thickness"] - tail.spring_wire / 2 - 0.4  # Drawn clear of the tape
-    page.line([L([-tail.spring_legs[0], z_s]), L([tail.spring_legs[0], z_s])], color="#3050a0", lw=1.4, zorder=6)
-    page.text(L([-13, tail.horn_height + t / 2 + 6]), "Hinge and horn, section, 4:1 (inside of the V up)", weight="bold")
-    page.text(L([-13, z_hole + 0.6]), "pull line, to the servo", size=dr.FONT - 0.5)
-    y_spring = tail.spring_path(params)[:, 1]
-    page.text(L([-13, z_s - 4.2]), f"return spring: {tail.spring_thou} thou music wire, legs {tail.spring_legs[0]:g},\n{tail.spring_legs[1]:g} along the hinge, on the outer face,\n"
-              + (f"bent to {tail.return_spring(params, perf)['free']:.0f} deg out of the V when free,\n" if "dive_speed" in perf else "") + f"Y {y_spring.min():.1f} to {y_spring.max():.1f} from the boom's axis", size=dr.FONT - 0.5)
-    page.dimension(L([16, z_h]), L([16, z_hole]), -0.25, f"{tail.horn_hole_arm:g} arm")
-    page.angle(L([0, z_h]), s4 * 23.5, 0, tail.travel, f"{tail.travel:g}°")
-    page.angle(L([0, z_h]), s4 * 23.5, 0, -tail.travel, f"{tail.travel:g}°")
-    # The lines' run, side view of the airplane, to scale
-    lines = pod.pull_line_paths(params)[1]
-    span = lines[-1][0] - lines[0][0]
-    n, sr = dr._choose((span + 40, 60), (page.width - 1.0, 1.5))
-    yr = page.bottom + 1.05
-    o5 = np.array([dr.EDGE + 0.4 - sr * (lines[0][0] - 20), yr])
-    R = lambda p: o5 + sr * np.asarray(p, dtype=float)  # noqa: E731
-    x_b = np.array([lines[0][0] - 20, params["x_tail"] * MM])
+    page.text(L([-16, z_hole + 8]), "Hinge and horn, section, 4:1 (inside of the V up)", weight="bold")
+    page.leader(L(rod["pushrod_right"][-1] - [1, 0]), L([-14, z_hole + 4.4]), f"{tail.rod_diameter:g} carbon rod")
+    page.leader(L([-1.0, z_hole + 0.1]), L([3, z_hole + 4.0]), f"{tail.wire_diameter:g} music wire, a Z through the horn's hole")
+    page.dimension(L([15, z_h]), L([15, z_hole]), -0.25, f"{tail.horn_hole_arm:g} arm")
+    for sign in (1, -1):
+        page.angle(L([0, z_h]), s4 * 23.5, 0, sign * tail.travel, f"{tail.travel:g}°")
+    # A guide, from ahead and from the side, 4:1; the front wire from above, 4:1
+    guides, y_g = tail.pushrod_guides(params), L([0, z_h])[1] - 2.35
+    guide = tail.pushrod_guide(params, *guides[0]).val()
+    gb = guide.BoundingBox()
+    x_g = page.size[0] - dr.EDGE - 6.6
+    G = _draw(page, [(guide, FILL["printed"])], "front", np.array([x_g + s4 * 4, y_g - s4 * gb.zmax]), s4)
+    page.text((x_g, y_g + 0.12), "Guide, from ahead, 4:1", weight="bold")
+    page.dimension(G([-tail.rod_y, gb.zmin]), G([tail.rod_y, gb.zmin]), -0.12, f"{2 * tail.rod_y:g}", text_side=1)
+    page.leader(G([tail.rod_y, guides[0][1]]), G([tail.rod_y + 3.5, guides[0][1] + 0.5]), f"{tail.guide_bore:g} dia, {tail.guide_length:g} long")
+    page.text(G([-4, gb.zmin]) + [0, -0.55], f"{tail.rod_height(params):.1f} above the boom's axis;\nthe last one {tail.last_guide_lift:g} more", size=dr.FONT - 0.5)
+    wire = next(p for p in tail.pushrod_parts(params) if p.name == "pushrod_wire_front_right").path
+    x_w = x_g + 2.5
+    W = lambda p: np.array([x_w, y_g - 0.65]) + s4 * (np.asarray(p)[..., :2] - [wire[0, 0], wire[0, 1]])  # noqa: E731
+    page.text((x_w - 0.1, y_g + 0.12), "Front wire, from above, 4:1", weight="bold")
+    page.line([W(p) for p in wire], color="#b03030", lw=s4 * tail.wire_diameter * 72, zorder=5)
+    q0, q1 = wire[-2] + [0, tail.rod_y - wire[-1, 1], 0], wire[-1] + [3, tail.rod_y - wire[-1, 1], 0]
+    page.line([W(q0), W(q1)], color="#303030", lw=s4 * tail.rod_diameter * 72, zorder=5)
+    x_v = wire[2, 0]
+    page.dimension(W([x_v + 3, tail.rod_y]), W([x_v + 3, tail.rod_y + tail.adjuster[2]]), -0.15, f"{tail.adjuster[2]:g}")
+    page.dimension(W([wire[4, 0], wire[4, 1]]), W([wire[5, 0], wire[4, 1]]), -0.2, f"bound, {tail.rod_lap:g}", text_side=1)
+    page.text((x_w - 0.1, y_g - 1.4), "Its hook at the servo is bent on the bench: the arm's\nplace is not published. The V sets the rod's length", size=dr.FONT - 0.5)
+    # The rods' run, side view of the airplane, to scale
+    line = tail.pushrod_paths(params)[1]
+    n, sr = dr._choose((np.ptp(line[:, 0]) + 40, 60), (page.width - 1.0, 1.5))
+    yr = page.bottom + 1.75
+    o5 = np.array([dr.EDGE + 0.4 - sr * (line[0][0] - 20), yr])
+    R = lambda p: o5 + sr * (np.asarray(p, dtype=float) - [0, zb])  # noqa: E731
+    x_b = np.array([line[0][0] - 20, params["x_tail"] * MM])
     rad = np.array([pod.boom_radius(params, x) for x in x_b])
     page.polygon([R([x_b[0], zb - rad[0]]), R([x_b[1], zb - rad[1]]), R([x_b[1], zb + rad[1]]), R([x_b[0], zb + rad[0]])], lw=dr.THIN, fill=FILL["boom"])
-    page.line([R(q) for q in lines[:, [0, 2]]], color="#b03030", lw=0.8, zorder=6)
-    page.text((dr.EDGE + 0.4, yr + 0.95), f"The right line's run, side view, 1:{n:g}; the left's is its mirror image", weight="bold")
-    names = ["servo, at the brick", "spar bulkhead, the wing mount's last passage", "guide", None, "horn"]
-    for q, name in zip(lines, names):
-        if name:
-            page.line([R([q[0], q[2]]), R([q[0], zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)
-            page.text(R([q[0], zb - 15]) + [0, -0.12], f"{name}\nx {q[0]:.1f}", ha="right" if name in ("guide",) else "left" if name != "horn" else "left", size=dr.FONT - 0.5)
-    trim = perf.get("elevator")
-    _note(page, (dr.EDGE, yr - 0.95 + 0.0), [f"Throws: {sequence.throw_text(params, perf)}."
-          + (f" The glide's trim: {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V." if trim is not None else "")], 120)
+    for x, z in guides:
+        w = tail.guide_length / 2
+        page.polygon([R([x - w, zb + 2]), R([x + w, zb + 2]), R([x + w, z + 1.1]), R([x - w, z + 1.1])], lw=dr.THIN, fill=FILL["printed"], zorder=5)
+    page.line([R(q) for q in line[:, [0, 2]]], color="#303030", lw=1.0, zorder=6)
+    page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image", weight="bold")
+    marks = [(line[0, 0], "servo", "left"), (tail.passage_end(params), "wing mount's end", "center"), *[(x, f"guide {k + 1}", "center") for k, (x, _) in enumerate(guides)], (line[-1, 0], "horn", "right")]
+    for x, name, ha in marks:
+        page.line([R([x, zb - 4]), R([x, zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)
+        page.text(R([x, zb - 15]) + [0, -0.12], f"{name}\nx {x:.1f}", ha=ha, size=dr.FONT - 0.5)
+    notes = [f"- Throws: {sequence.throw_text(params, perf)}"]
+    if "dive_speed" in perf:
+        q = tail.pushrod_loads(params, perf)
+        notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "
+                  f"an upper bound). Between guides it buckles at {q['buckling']:.2f} N",
+                  f"- Free play {q['play']:.2f} deg of the ruddervator, if each hole is {tail.hole_play:g} mm wider than its wire (judged). At the dive speed the rod gives {q['give']:.1f} deg"]
+    _note(page, (dr.EDGE, page.bottom + 0.75), notes, 118)
     return [page]
 
 

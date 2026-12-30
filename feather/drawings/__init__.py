@@ -1147,11 +1147,13 @@ def sheet_vtail(params, perf, ctx):
     fx, fy, _ = tail.horn_foot
     page.polygon(P(np.array([hx, hx + fx, hx + fx, hx]),  # hx is where the foot starts, aft of the hinge
                    np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
-    page.leader(P(hx + fx / 2, hy), P(h + 15, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
-                f"{tail.horn_hole_arm:g} above the hinge (the taped outer face), {tail.horn_height:g} high")
-    spring = tail.spring_path(params)
-    page.line(P(spring[:, 0], spring[:, 1]), color="#3050a0", lw=1.2, zorder=6)
-    page.leader(P(h, spring[1:3, 1].mean()), P(h - 14, spring[2, 1] + 8), f"return spring, on the outer face:\nY {spring[1, 1]:.1f} to {spring[2, 1]:.1f}")
+    page.leader(P(hx + fx / 2, hy), P(h + 15, hy + 10), f"horn foot {fx:g} x {fy:g}; its hole, {tail.horn_hole_diameter:g} dia,\n"
+                f"is over the hinge, {tail.horn_hole_arm:g} from the taped outer face")
+    x_strap = [v - params["x_tail"] * MM + h for v in tail.strap_stations(params)]
+    y_strap = y_fixed + tail.strap_lap
+    page.line(P(np.array([x_strap[0], x_strap[0], x_strap[1], x_strap[1]]), np.array([y_fixed, y_strap, y_strap, y_fixed])), color="#2080a0", lw=1.0, ls=(0, (4, 2)), zorder=6)
+    page.leader(P(x_strap[0] + 6, y_strap), P(x_strap[0] + 4, y_strap + 14), f"glass straps, both faces:\nto Y {y_strap:.1f}")
+    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand all free edges round; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -0.35, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
