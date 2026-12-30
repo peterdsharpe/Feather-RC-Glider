@@ -114,7 +114,7 @@ def test_the_view_of_a_whole_design(gentle):
     view = make_package.cad_mesh(params, flown, rows)
     assert len(view["parts"]) == len(flown) and len(view["bytes"]) < 2e6  # A part each, in under 2 MB
     for q, (points, faces) in zip(view["parts"], _unpacked(view)):
-        if q["name"] not in ("film_top", "wing_band"):  # A surface, and a loop whose ends meet
+        if q["name"] != "film_top":  # A surface
             assert _open_edges(faces) == 0 and _volume(points, faces) > 0, q["name"]
         assert rows[int(q["row"]) - 1]["group"] == next(p.group for p in flown if p.name == q["name"]), q["name"]
     blades = [q for q in view["parts"] if "blade" in q["name"]]
@@ -226,15 +226,15 @@ def test_dive_twist_is_each_dive_s_own():
         assert twist[name][0] == 0 and twist[name][-1] < -5 * abs(glide[-1])
 
 
-def test_the_page_s_joint_and_springs():
-    """The root joint's two margins, both with the fitting factor, and the return springs', as the page quotes them."""
+def test_the_page_s_joint_and_linkage():
+    """The root joint's two margins, both with the fitting factor, and the pushrods' loads, as the page quotes them."""
     pytest.importorskip("cadquery")
     params = d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json")
     j = make_package.joint(params)
     assert j["plate_margin"] == pytest.approx(j["plate_strength"] / (j["fitting_factor"] * j["stress"])) and j["plate_margin"] >= 1.25
     assert j["bond_margin"] >= 1.5
-    s = make_package.springs(params, dict(elevator=5.0, envelope_speeds=[2.0, 4.5], dive_speed=10.0))
-    assert s["spring_trim"] == pytest.approx(s["margin_trim"] * s["air_trim"]) and s["spring_full"] == pytest.approx(s["margin_full"] * s["air_full"])
+    s = make_package.linkage(params, dict(elevator=5.0, envelope_speeds=[2.0, 4.5], dive_speed=10.0))
+    assert 0 < s["glide"] < s["full"] < s["buckling"] and s["strap_margin"] >= 1.5 and s["needed_stroke"] == pytest.approx(s["stroke"]) and s["play"] < 0.5
     json.dumps(s)
 
 

@@ -387,7 +387,7 @@ def parasite_drag_area(params: dict, speed=None):
 
 
 def exposed_drag_area(params: dict) -> float:
-    """The drag area [m^2] of the mounts, the horns, springs and lines (`hardware.exposed_drag_areas`),
+    """The drag area [m^2] of the mounts, the horns, the pushrods and their guides (`hardware.exposed_drag_areas`),
     on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
     return sum(hw.exposed_drag_areas.values()) if is_2026_construction(params) else 0.0
 

@@ -1,6 +1,6 @@
 """
-CAD of Feather's V-tail: the two balsa panels, their printed horns, and the printed mount that holds them
-on the boom.
+CAD of Feather's V-tail: the two panels, their printed horns, the printed mount and glass straps that hold them
+on the boom, and the pushrods that move them.
 
 Units: CadQuery works in millimeters, so every shape here is in mm, in geometry axes (see
 `feather.geometry`: x aft, y right, z up, origin at the wing root leading edge) unless a function says
@@ -13,18 +13,22 @@ the sheet's mid-plane turned about the hinge line, which crosses the boom's axis
 and then by `vtail_dihedral`. The panel is cut in two along the hinge line, into the fixed part, with a root tab
 that is glued into the tail adapter, and the ruddervator, hinged by tape over the 0.2 mm gap between them on the outer
 face alone (tape on both faces would have to stretch: the surface turns about one of them), its leading edge beveled
-back from that face so that it swings +/- 25 deg about it. A horn printed in PLA, glued on the
-ruddervator inside the V, takes the Spectra pull line; a torsion spring of music wire, Z-bent and CA-glued across the
-hinge, pulls the surface back, as in 2023 (docs/history/feather-2023.png), against the air too (`return_spring`).
+back from that face so that it swings +/- 25 deg about it. A horn printed in PLA, glued on the ruddervator inside the V, its
+hole over the hinge, is pushed and pulled by a carbon rod from its servo in the brick (`pushrod_paths`): both ways, so there is
+no return spring, and the servo carries only the air's moment (`pushrod_loads`). Each rod is one straight length outside the
+boom, level over it through the wing mount's passages (`rod_passage`) and printed guides (`pushrod_guides`), and bends of itself over the last guide up to its horn, which holds it
+against one side of the guides, without play. Its ends are of music wire, bent through the horn's and the servo's holes; a V in
+the front one, squeezed or opened with pliers, sets the length.
 
 The mount is the tail adapter of `geometry.vtail_adapter`: a printed LW-PLA sleeve over the rear end of the boom,
 which stops at the hinge line, with a socket for each panel's root tab, as deep as the tab and as long as the fixed
-part's root chord, and a guide for the two pull lines at its front. It does the job of the 2023 "VTail Mount" (its
-STL is in the git history, CAD/STLs, before 2026-12-27).
+part's root chord. The print is only the jig that sets the panels' angles, faired round below and ramped in front so that
+nothing catches grass. The load goes past it in two plies of glass (`strap_paths`): one from each panel's outer face under the
+boom to the other's, one from inner face to inner face over it (`strap_margins`).
 
 `parts(params)` returns every part of the tail as `feather.cad.parts` types, in the airplane's frame: the panels' core
 and skins as FlatParts placed on both sides (the left one's outline turned over, so that no placement reflects), the
-hinge tapes, the torsion springs, the horns and the adapter.
+hinge tapes, the horns, the adapter, its straps, and the pushrods with their guides and wire ends.
 
 `templates` writes a 1:1 cutting template of the right panel (DXF and SVG); the left panel is its mirror
 image, so cut it from the same template turned over.
@@ -55,27 +59,41 @@ bevel = 30.0  # Of the ruddervator's leading edge, from the sheet's normal, back
 travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
 gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
 horn_thickness = 1.2  # Spanwise
-horn_height = 7.0  # Above the panel's inner face
-horn_hole_diameter = 1.0  # For the Spectra line
-horn_hole_arm = 5.5  # Of the line, from the hinge axis, normal to the panel
-horn_foot = (9.0, 5.0, 0.6)  # Chordwise, spanwise and thick: the face glued to the balsa
+horn_hole_arm = 8.0  # Of the pushrod, from the hinge axis, normal to the panel: `travel` either way takes 6.8 mm of a servo's stroke
+horn_top = 3.2  # Width of the fin round the hole
+horn_foot = (10.0, 5.0, 0.6)  # Chordwise, spanwise and thick: the face glued to the balsa
+
+### Pushrods, in mm
+rod_diameter = 0.7  # Pultruded carbon
+rod_density, rod_modulus = 1600.0, 130e9  # [kg/m^3], [Pa] (standard-modulus carbon, as the wing's caps)
+wire_diameter = 0.5  # Music wire, of each rod's two ends
+wire_density, wire_modulus = 7850.0, 200e9  # [kg/m^3], [Pa]
+horn_hole_diameter = wire_diameter  # Printed undersize, drilled to the wire
+hole_play = 0.02  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire (judged)
+rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judged: 1 MPa in the glue at 13 N)
+rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
+guide_spacing = 95.0  # The most between guides: what keeps a rod from buckling (`pushrod_loads`)
+guide_bore = 1.0  # Slides on the rod, which leans on one side of it
+last_guide_shift = (1.0, 3.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
+guide_wall, guide_length = 0.6, 2.5  # Round the bores, and along the boom (judged)
+guide_foot = 1.5  # Half width of a guide's web at the boom's axis, short of the boom's sides (judged)
+servo_stroke = 7.0  # The least of the brick's linear servos, end to end (judged from Spektrum's like ones, 7 to 9 mm: MEASURE it, Buzzard publishes none)
+adjuster = (4.0, 8.0, 3.0)  # The V in the front wire: where it starts and ends behind the brick, and how far it stands out
+adjuster_range = 1.0  # What squeezing or opening the V gives, either way (judged)
+trim_step = 0.035  # Of the rod, a click of the transmitter's trim: 0.5% of the stroke (judged)
 
 ### Mount, in mm (its wall, bore and sockets from `geometry.vtail_adapter`)
 slot_clearance = hw.vtail_socket_clearance * MM  # Of each socket on the sheet's thickness, total
-guide_hole_diameter = 1.0
-guide_length = 4.0
+adapter_ramp = 8.0  # Of the fairing ahead of the sockets, down to the boom (judged)
 
-### Hinge and spring, in mm (judged: the 2023 drawing names them, gives no sizes)
+### Straps, in mm: one ply each of the wing's glass cloth, its threads along and across the strap (`hardware.glass_ply`)
+strap_lap = hw.vtail_strap_lap * MM  # On each panel past its socket
+strap_edge = 1.0  # Short of the panel's leading edge
+strap_strength = 0.67 * 440e6  # In tension, threads along it: woven glass at 50% fibre by volume [PC, from memory: check], at 2/3 for a hand layup's 35%, as `hardware.vtail_skins`
+bond_strength = 3e6  # Of epoxy on sanded carbon or glass, pulled or sheared [Pa] (judged, low)
+
+### Hinge, in mm (judged: the 2023 drawing names it, gives no sizes)
 hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (polypropylene film and its adhesive)
-# Music wire, Z-bent, CA-glued across the hinge on the outer face, as in 2023, but 12 thou where that had 9: the thinnest
-# that `return_spring` finds strong enough for a run this short (9 thou, 15 mm long, let the surface float up in a dive)
-spring_thou = 12
-spring_wire = spring_thou * 0.0254
-spring_legs = (10.0, 28.0)  # Each leg's length, chordwise into either part; the torsion length along the hinge (judged)
-spring_shear_modulus = 82.7e9  # Of music wire under 0.8 mm [Pa] (Shigley, Table 10-5, from memory: check)
-spring_strength = 0.45 * 2211e6 / spring_wire**0.145  # Its yield in torsion [Pa] (Shigley, Tables 10-4 and 10-6, from memory: check)
-spring_factor = 1.5  # Of its moment on the air's, which would let the ruddervator float into the V (`hw.ultimate_factor`'s)
-spring_density = 7850.0  # Steel [kg/m^3]
 
 
 blank_margin = 5.0  # Of a skinned panel's blank over its outline [mm] (judged)
@@ -160,7 +178,7 @@ def bevel_width(params: dict) -> float:
 
 
 def horn_hole_z(params: dict) -> float:
-    """Z of the hole for the pull line [mm] in the panel's flat frame: `horn_hole_arm` from the hinge axis."""
+    """Z of the hole for the pushrod [mm] in the panel's flat frame: `horn_hole_arm` from the hinge axis."""
     return hinge_z(params) + horn_hole_arm
 
 
@@ -170,6 +188,15 @@ def horn_station(params: dict) -> tuple:
     _, _, y_moving = root_stations(params)
     y = y_moving + gap + horn_foot[1] / 2
     return float(hinge_x(params, y)) + max(gap, hinge_gap / 2 + bevel_width(params) + 0.1), y
+
+
+def horn_outline(params: dict) -> onp.ndarray:
+    """The horn's fin, from the side [mm]: (x aft of the hinge, z in the panel's flat frame). It leans forward, so that its
+    hole is over the hinge and moves alike either way."""
+    x0, t = horn_station(params)[0] - float(hinge_x(params)), panel_thickness(params)
+    top = horn_hole_z(params) + 1.6
+    return onp.array([(x0, t / 2), (x0 + horn_foot[0], t / 2), (x0 + horn_foot[0], t / 2 + horn_foot[2]),
+                      (horn_top / 2, top), (-horn_top / 2, top), (-horn_top / 2, top - horn_top), (x0, t / 2 + 2 * horn_foot[2])])
 
 
 def outlines(params: dict) -> dict:
@@ -230,29 +257,18 @@ def vtail_panel_flat(params: dict, deflection: float = 0.0) -> cq.Workplane:
 def vtail_horn_flat(params: dict, deflection: float = 0.0) -> cq.Workplane:
     """
     The horn of the right ruddervator, in the panel's flat frame [mm]: a foot glued on the +Z face and a fin
-    with the hole for the pull line, `horn_hole_arm` from the hinge axis. Deflected with the ruddervator; at
+    with the hole for the pushrod, `horn_hole_arm` from the hinge axis and over it. Deflected with the ruddervator; at
     zero deflection it stands on its foot, as printed. The left horn is its mirror image.
     """
     t = panel_thickness(params)
     x0, y = horn_station(params)
     length, width, thickness = horn_foot
     foot = cq.Workplane("XY").box(length, width, thickness, centered=(False, True, False)).translate((x0, y, t / 2))
-    fin = (
-        cq.Workplane("XZ", origin=(0, y + horn_thickness / 2, 0))
-        .polyline(
-            [
-                (x0, t / 2 + thickness / 2),
-                (x0 + length, t / 2 + thickness / 2),
-                (x0 + 3.0, t / 2 + horn_height),
-                (x0, t / 2 + horn_height),
-            ]
-        )
-        .close()
-        .extrude(horn_thickness)
-    )
+    h = float(hinge_x(params))
+    fin = cq.Workplane("XZ", origin=(h, y + horn_thickness / 2, 0)).polyline(horn_outline(params).tolist()).close().extrude(horn_thickness)
     hole = (
-        cq.Workplane("XZ", origin=(0, y + horn_thickness / 2 + 1, 0))
-        .center(x0 + 1.5, horn_hole_z(params))
+        cq.Workplane("XZ", origin=(h, y + horn_thickness / 2 + 1, 0))
+        .center(0, horn_hole_z(params))
         .circle(horn_hole_diameter / 2)
         .extrude(horn_thickness + 2)
     )
@@ -326,16 +342,6 @@ def bevel_marks(params: dict) -> list:
     return [onp.array([(x, y_moving), (x, ys[-1])]) for x in (x_le, x_le + bevel_width(params))]
 
 
-def spring_path(params: dict) -> onp.ndarray:
-    """The torsion spring's Z [mm, flat frame, on the outer face]: forward into the fixed part, along the hinge,
-    aft into the ruddervator, outboard of the horn."""
-    _, y_horn = horn_station(params)
-    h, (leg, run) = float(hinge_x(params)), spring_legs
-    y0 = y_horn + horn_foot[1] / 2 + 3.0
-    z = -panel_thickness(params) / 2 - hinge_tape["thickness"] - spring_wire / 2  # Over the outer face's tape
-    return onp.array([(h - leg, y0, z), (h, y0, z), (h, y0 + run, z), (h + leg, y0 + run, z)])
-
-
 def air_moment(params: dict, speed, deflection):
     """
     The air's moment about the hinge [N mm] on a ruddervator deflected `deflection` [deg] out of the V, at `speed` [m/s],
@@ -360,43 +366,199 @@ def hinge_moment_coefficient(hinge: float) -> float:
     return float(onp.sum(load * arm * onp.sin(t) / 2) * (onp.pi - t_h) / n / (1 - hinge) ** 2)
 
 
-def line_travel(params: dict, tied: float) -> tuple:
-    """(in, out): how much line a servo takes up to full throw into the V, and pays out to full throw out [mm], from where it
-    is tied, `tied` [deg] out of the V: the way along the chord of the horn's hole, which stands above the hinge and behind it."""
-    behind = horn_station(params)[0] + 1.5 - float(hinge_x(params))
+def rod_passage(params: dict) -> tuple:
+    """The wing mount's passages for the rods [mm]: the x where they hold a rod, from the front end to the rear one, y to either side of the
+    boom's axis, and their height over it: each rod's line from the servo to the last guide."""
+    from feather.cad import pod, wing_mount  # Here, as they import this module
 
-    def x(deg):  # Of the hole, `deg` out of the V
-        return behind * onp.cos(onp.radians(deg)) + horn_hole_arm * onp.sin(onp.radians(deg))
+    if pod.has_spar_tube(params):  # The saddle's three ribs
+        c = params["wing_chords"][0] * MM
+        x0, x1 = wing_mount.saddle_x[0] * c, wing_mount.saddle_x[1] * c + wing_mount.collar_length
+        height = pod.boom_radius(params, x0) + pod.clearance + pod.wall + pod.linkage_hole / 2 + 0.1
+        return (x0, float(geo.spar_ends(params)[0][0]) * MM, x1), pod.linkage_hole, height
+    m = wing_mount.layout(params)  # Through the pylon's solid nose, the post of its rear screw and its solid tail
+    return (float(m["x_nose"]), float(m["x_rear"]), float(m["x_tail"])), wing_mount.passage_y, float(m["z_line"]) - geo.boom_z * MM
 
-    return float(x(tied) - x(-travel)), float(x(travel) - x(tied))
+
+def passage_end(params: dict) -> float:
+    """x [mm] where the wing mount last guides the pushrods: the rear end of its passages."""
+    return rod_passage(params)[0][-1]
 
 
-def return_spring(params: dict, perf: dict) -> dict:
+def servo_x(params: dict) -> float:
+    """x [mm] where the servos take the rods: the brick's rear face (judged: MEASURE them)."""
+    from feather.cad import pod
+
+    return float(pod.avionics_layout(params)["brick"][1])
+
+
+def horn_hole(params: dict, side: int = 1, deflection: float = 0.0) -> onp.ndarray:
+    """The middle of a horn's hole [mm] in geometry axes, its ruddervator deflected `deflection` [deg] into the V."""
+    d = onp.radians(deflection)
+    x, z = -horn_hole_arm * onp.sin(d), hinge_z(params) + horn_hole_arm * onp.cos(d)  # It is over the hinge at 0
+    return (panel_matrix(params, side) @ onp.array([float(hinge_x(params)) + x, horn_station(params)[1], z, 1.0]))[:3]
+
+
+def pushrod_guides(params: dict) -> onp.ndarray:
+    """(x, y, z) [mm] of the right bore of each printed guide on the boom, front to rear: one midway between the pod's end and the wing
+    mount, or as far as a rod may reach, if the servo is over `guide_spacing` ahead of the mount; the rest evenly spaced between the mount and the horn, so that no
+    length of rod, the last one up to the horn neither, is over that; all in line but the last (`last_guide_shift`)."""
+    from feather.cad import pod
+
+    held, y, height = rod_passage(params)
+    x0, z, hole = held[-1], geo.boom_z * MM + height, horn_hole(params)
+    ahead = [(min((pod.shell_end(params) + held[0]) / 2, servo_x(params) + guide_spacing), y, z)] if held[0] - servo_x(params) > guide_spacing else []
+    out, up = last_guide_shift
+    rise = onp.hypot(hole[1] - y - out, hole[2] - z - up)
+    n = int(onp.ceil((hole[0] - x0) / (guide_spacing**2 - rise**2) ** 0.5))
+    return onp.array(ahead + [(x0 + (hole[0] - x0) * k / n, y + out * (k == n - 1), z + up * (k == n - 1)) for k in range(1, n)])
+
+
+def rod_slide(params: dict, deflection: float) -> float:
+    """How far aft a rod has slid [mm] with its ruddervator `deflection` [deg] into the V, from where it is at 0: what keeps the
+    length from the last guide to the horn's hole."""
+    g = pushrod_guides(params)[-1]
+    return float(onp.linalg.norm(horn_hole(params, 1, deflection) - g) - onp.linalg.norm(horn_hole(params) - g))
+
+
+def rod_travel(params: dict, trim: float) -> tuple:
+    """(pull, push): how far a servo draws its rod forward to full throw into the V, and pushes it aft to full throw out [mm], from
+    where the ruddervator stands `trim` [deg] out of the V."""
+    return rod_slide(params, -trim) - rod_slide(params, travel), rod_slide(params, -travel) - rod_slide(params, -trim)
+
+
+def _rod_beam(params: dict, side: int = 1, deflection: float = 0.0):
+    """A rod as a beam over its supports [mm]: their x, from the servo to the horn, and the natural cubic spline of its (y, z)
+    over x through them, which is how an elastic beam lies."""
+    from scipy.interpolate import CubicSpline
+
+    held, y, height = rod_passage(params)
+    line = [(x, y, geo.boom_z * MM + height) for x in (servo_x(params), *held)]
+    at = onp.array(sorted([*line, *map(tuple, pushrod_guides(params))]))
+    at = onp.vstack([at * [1, side, 1], horn_hole(params, side, deflection)])
+    return at[:, 0], CubicSpline(at[:, 0], at[:, 1:], bc_type="natural")
+
+
+def _rod_bow(params: dict) -> dict:
+    """The bend that the climb to the horn puts in a rod: `lengths` [mm] between its supports, and `bow` [mm], the most by which it
+    leaves the straight line between each two; `EI` [N mm^2]; `moment` [N mm], its greatest; `lean` [N], its push on the last guide."""
+    x, beam = _rod_beam(params)
+    EI = rod_modulus * 1e-6 * onp.pi * rod_diameter**4 / 64
+    lengths = onp.hypot(onp.diff(x), onp.linalg.norm(onp.diff(beam(x), axis=0), axis=1))
+    u = onp.linspace(0, 1, 21)[:, None]
+    bow = [float(onp.max(onp.linalg.norm(beam(a + (b - a) * u[:, 0]) - (beam(a) + (beam(b) - beam(a)) * u), axis=1))) for a, b in zip(x, x[1:])]
+    third = 6 * beam.c[0]  # Of each span: its shear over EI
+    return dict(lengths=lengths, bow=onp.array(bow), EI=EI, moment=EI * float(onp.max(onp.linalg.norm(beam(x, 2), axis=1))), lean=EI * float(onp.linalg.norm(third[-1] - third[-2])))
+
+
+def pushrod_paths(params: dict, deflection: float = 0.0) -> dict:
     """
-    The return springs' setting and what it holds, from the design's `perf` (its speeds and elevator deflections).
+    Each rod's axis [mm] in geometry axes, {side: (N, 3)}: from the brick's rear face, level over the boom through the wing mount's
+    passages and the guides, then up to the hole in its horn, as an elastic rod lies on them (`_rod_beam`). The first
+    point is at the brick, where the servo stands with the ruddervator at 0, moved by `rod_slide` at another `deflection` [deg
+    into the V].     """
+    start, (_, y, height) = servo_x(params) + rod_slide(params, deflection), rod_passage(params)
+    out = {}
+    for side in (1, -1):
+        x, beam = _rod_beam(params, side, deflection)
+        along = onp.unique(onp.concatenate([onp.linspace(a, b, 7) for a, b in zip(x[1:], x[2:])]))
+        out[side] = onp.vstack([[(start, side * y, geo.boom_z * MM + height)], onp.c_[along, beam(along)]])
+    return out
 
-    The line only pulls, into the V: the spring alone holds the ruddervator out against the air. It must do so with
-    `spring_factor` at the glide's trim (the most elevator of any of its trimmed glides) up to the dive speed, and at full
-    throw out of the V up to the fastest speed the design is trimmed for. The spring is a torsion bar as long as its run:
-    its moment falls evenly to none at the angle to which it is bent, `free` [deg] out of the V, the least that does it, to
-    5 deg. Returns also `rate` [N mm/deg], `moment` {deflection out of the V [deg]: [N mm]} at full throw in, neutral, trim and
-    full throw out; `trim` [deg]; `dive` and `fast`, those speeds [m/s]; `air_trim` and `air_full`, the air's moments there
-    [N mm]; `margin_trim` and `margin_full` (the spring's over the air's); `held_full` [m/s], the speed up to which it holds full throw with its factor;
-    `stress` [Pa], its most, at full throw in; `pull_neutral` and `pull` [N], the line's at the horn in still air at neutral,
-    and at full throw into the V at `fast`, where the servo works against spring and air both.
+
+def pushrod_loads(params: dict, perf: dict) -> dict:
     """
-    rate = spring_shear_modulus * onp.pi * (spring_wire * 1e-3) ** 4 / 32 / (spring_legs[1] * 1e-3) * 1e3 * onp.pi / 180
+    What the servos and rods carry [N], from the design's `perf` (its speeds and elevator deflections), the air by thin-airfoil
+    theory (`air_moment`, an upper bound), by the rod's way per degree: `glide`, at the glide's trim; `full`, full throw at
+    the fastest speed the design is trimmed for; `dive`, the most elevator of any of its trimmed glides at the dive speed; `dive_full`,
+    full throw there. `buckling`: what buckles the longest length between guides, a pinned strut (Euler). `play` [deg], of the ruddervator:
+    the wire in its two holes (in the guides there is none: the bent rod leans on them with `lean` [N], whichever way it is
+    pushed). `give` [deg], what the rod yields at `dive`: its bowed spans, its length, the V and the boom's end apart. `step` [deg], a click
+    of the transmitter's trim; `range` [deg], what the V gives either way. `stroke` [mm], of the servo, from full throw to full throw.
+    `trim`, `glide_speed`, `fast_speed`, `dive_speed`.
+    """
     trims = onp.concatenate([onp.ravel(perf[k]) for k in ("elevator", "envelope_elevators", "polar_elevators", "robust_elevators") if k in perf])
-    trim, dive, fast = max(float(onp.max(trims)), 0.0), float(perf["dive_speed"]), float(onp.max(perf["envelope_speeds"]))
-    air_trim, air_full = float(air_moment(params, dive, trim)), float(air_moment(params, fast, travel))
-    free = 5 * onp.ceil(max(trim + spring_factor * air_trim / rate, travel + spring_factor * air_full / rate) / 5)
-    moment = {v: rate * (free - v) for v in (-travel, 0.0, trim, travel)}
-    lever = horn_hole_arm * onp.cos(onp.radians(travel))
-    return dict(rate=rate, free=float(free), moment=moment, trim=trim, dive=dive, fast=fast, air_trim=air_trim, air_full=air_full,
-                margin_trim=moment[trim] / air_trim if air_trim else onp.inf, margin_full=moment[travel] / air_full,
-                held_full=fast * onp.sqrt(moment[travel] / (spring_factor * air_full)),
-                stress=16 * moment[-travel] * 1e-3 / (onp.pi * (spring_wire * 1e-3) ** 3),
-                pull_neutral=moment[0.0] / horn_hole_arm, pull=(moment[-travel] + air_full) / lever)
+    trim, most = float(perf["elevator"]), float(onp.max(onp.abs(trims)))
+    slow, fast, dive = float(perf.get("speed", onp.min(perf["envelope_speeds"]))), float(onp.max(perf["envelope_speeds"])), float(perf["dive_speed"])
+
+    def lever(deg):  # Of the rod about the hinge [mm]
+        return (rod_slide(params, -deg - 0.5) - rod_slide(params, -deg + 0.5)) / onp.radians(1.0)
+
+    def force(speed, deg):
+        return abs(float(air_moment(params, speed, deg))) / min(lever(deg), lever(-deg))
+
+    bend = _rod_bow(params)
+    buckling = onp.pi**2 * bend["EI"] / onp.max(bend["lengths"]) ** 2
+    out = dict(glide=force(slow, trim), full=force(fast, travel), dive=force(dive, most), dive_full=force(dive, travel), buckling=float(buckling))
+    # A strut bowed by b shortens by pi^2 b^2 / 4 L, and its bow grows as 1 / (1 - P / Pe)
+    P, L = out["dive"], bend["lengths"]
+    grows = onp.sum(onp.pi**2 * bend["bow"] ** 2 / (4 * L) * ((1 - P / (onp.pi**2 * bend["EI"] / L**2)) ** -2 - 1))
+    x = pushrod_paths(params)[1]
+    stretch = P * float(x[-1, 0] - x[0, 0]) / (rod_modulus * 1e-6 * onp.pi * rod_diameter**2 / 4)
+    out_, wide = adjuster[2], adjuster[1] - adjuster[0]
+    leg = onp.hypot(out_, wide / 2)
+    v = P * 2 * out_**2 * leg / 3 / (wire_modulus * 1e-6 * onp.pi * wire_diameter**4 / 64)  # Its two legs bend
+    deg = onp.degrees(1 / lever(trim))
+    pull, push = rod_travel(params, trim)
+    return out | dict(play=2 * hole_play * deg, give=float(grows + stretch + v) * deg, step=trim_step * deg, range=adjuster_range * deg,
+                      lean=float(bend["lean"]), stress=bend["moment"] / (onp.pi * rod_diameter**3 / 32) * 1e6,
+                      stroke=pull + push, trim=trim, most=most, glide_speed=slow, fast_speed=fast, dive_speed=dive)
+
+
+def pushrod_guide(params: dict, x: float, y: float, z: float) -> cq.Workplane:
+    """One guide for both rods [mm], glued on the boom at `x`, its bores at +-`y` and `z`: two bores on a web, its foot round the boom, its front edges rounded."""
+    from feather.cad import pod
+
+    zb, r, high = geo.boom_z * MM, guide_bore / 2 + guide_wall, z - geo.boom_z * MM
+    x0 = x - guide_length / 2
+    plane = cq.Workplane("YZ", origin=(x0, 0, zb))
+    body = plane.pushPoints([(y, high), (-y, high)]).circle(r).extrude(guide_length)
+    body = body.union(plane.center(0, high).rect(2 * y, 2 * r).extrude(guide_length))
+    body = body.union(plane.polyline([(-y, high), (y, high), (guide_foot, 0), (-guide_foot, 0)]).close().extrude(guide_length))
+    body = body.faces("<X").edges().fillet(0.4)
+    body = body.cut(pod._boom_bore(params, x0, x0 + guide_length))
+    body = body.intersect(cq.Workplane("XY").box(20, 20, 20, centered=(True, True, False)).translate((x, 0, zb + 0.8)))
+    return body.cut(plane.pushPoints([(y, high), (-y, high)]).circle(guide_bore / 2).extrude(guide_length))
+
+
+def pushrod_parts(params: dict) -> list:
+    """The two rods, their wire ends and the guides, as `feather.cad.parts` types: the rods with the ruddervators at 0."""
+    out = []
+    for side, path in pushrod_paths(params).items():
+        name = "right" if side > 0 else "left"
+        s = onp.r_[0, onp.cumsum(onp.linalg.norm(onp.diff(path, axis=0), axis=1))]
+
+        def at(d):  # Of the rod's axis, `d` along it
+            return onp.array([onp.interp(d, s, q) for q in path.T])
+
+        def along(a, b):
+            return onp.vstack([at(a), path[(s > a + 0.2) & (s < b - 0.2)], at(b)])
+
+        a, b = adjuster[1] + 2.0, s[-1] - rod_overhang
+        out.append(StockPart(name=f"pushrod_{name}", group="linkage", material="carbon", stock=f"pultruded carbon rod {rod_diameter:g} mm", section=(rod_diameter,),
+                             density=rod_density, path=along(a, b), mirrored_twin=False, frame="airplane", label=f"from the brick to the {name} ruddervator's horn"))
+        beside = onp.array([0, -side * ((rod_diameter + wire_diameter) / 2 + 0.02), 0])  # Inside: clear of the shell
+        x0, x1, reach = adjuster
+        front = [at(0), at(x0), at((x0 + x1) / 2) + [0, side * reach, 0], at(x1), at(a) + beside, at(a + rod_lap) + beside]
+        m = panel_matrix(params, side)[:3, :3]
+        across, aft = m @ [0, 1.0, 0] * (horn_thickness / 2 + 0.4), m @ [1.0, 0, 0]
+        above = onp.cross(at(s[-1]) - at(b), across)
+        above = above / onp.linalg.norm(above) * abs(beside[1])
+        above = above if above[2] < 0 else -above  # Under the rod, on the side away from the V's mouth
+        hole = path[-1]
+        rear = [at(b - rod_lap) + above, at(b) + above, hole - across, hole + across, hole + across + 3 * aft]
+        for end, pts in (("front", front), ("rear", rear)):
+            out.append(StockPart(name=f"pushrod_wire_{end}_{name}", group="linkage", material="music wire", stock=f"music wire {wire_diameter:g} mm", section=(wire_diameter,),
+                                 density=wire_density, path=onp.array(pts), mirrored_twin=False, frame="airplane",
+                                 label="bent through the servo's hole, with the V that sets the length" if end == "front" else "Z-bent through the horn's hole"))
+    for k, (x, y, z) in enumerate(pushrod_guides(params)):
+        shape = pushrod_guide(params, x, y, z)
+        bed = onp.eye(4)
+        bed[:3, :3] = [[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]]  # Standing on its rear face: x -> -z
+        bed[:3, 3] = [-z, 0, x + guide_length / 2]
+        out.append(SolidPart(name=f"pushrod_guide_{k + 1}", group="printed", material="PLA", density=_pla_density(), shape=shape, mirrored_twin=False,
+                             frame="airplane", printed=True, print_placement=bed, label=f"Pushrod guide {k + 1} from the front, x {x:.0f}"))
+    return out
 
 
 def parts(params: dict) -> list:
@@ -404,7 +566,8 @@ def parts(params: dict) -> list:
     Every part of the tail, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types, both sides:
     the panels' core (balsa or Rohacell, params["vtail_core"]) as FlatParts, the fixed part and the ruddervator
     apart, and the skins on both faces (params["vtail_skin"], if any); the hinge tape on the outer face; the printed
-    horns (on their feet, as printed) and the tail adapter; the torsion springs. The ruddervators' bevels are
+    horns (on their feet, as printed), the tail adapter and its glass straps; the pushrods, their wire ends and their
+    guides. The ruddervators' bevels are
     marks on their cores (sanded after cutting); the solids of `vtail_panel` have them cut.
     """
     t = panel_thickness(params)
@@ -450,13 +613,6 @@ def parts(params: dict) -> list:
             frame="airplane", placement=placement, label="Hinge tape, on the outer face only (judged: clear tape)",
         ))
         m = panel_matrix(params, side)
-        path = (m @ onp.c_[spring_path(params), onp.ones(4)].T).T[:, :3]
-        normal = m[:3, :3] @ [0, 0, 1.0]
-        out.append(StockPart(
-            name=f"vtail_spring_{name}", group="hinge", material="music wire", stock=f"music wire {spring_thou} thou ({spring_wire:.2f} mm)",
-            section=(spring_wire,), density=spring_density, path=path, up=onp.tile(normal, (4, 1)),
-            mirrored_twin=False, frame="airplane", label="Torsion spring, Z-bent, CA-glued across the hinge",
-        ))
         horn = vtail_horn(params, side)
         bed = onp.eye(4)
         bed[2, 3] = -t / 2  # The horn's foot on the panel's face, z = t/2 in the flat frame
@@ -477,7 +633,11 @@ def parts(params: dict) -> list:
         name="vtail_mount", group="printed", material="LW-PLA", density=hw.lw_pla_density, shape=mount,
         mirrored_twin=False, frame="airplane", printed=True, print_placement=bed, label="Tail adapter",
     ))
-    return out
+    for name, (shape, area) in straps(params).items():
+        out.append(SolidPart(name=f"vtail_strap_{name}", group="vtail_strap", material="glass", density=hw.glass_ply["areal_density"] / hw.glass_ply["thickness"],
+                             shape=shape, mirrored_twin=False, frame="airplane", mass_override=area * 1e-6 * hw.glass_ply["areal_density"],
+                             label="one ply, drawn thicker than it is"))
+    return out + pushrod_parts(params)
 
 
 def _pla_density():
@@ -496,52 +656,228 @@ def vtail_horn(params: dict, side: int = 1, deflection: float = 0.0) -> cq.Workp
     return panel_to_geometry(vtail_horn_flat(params, deflection), params, side)
 
 
+def _across(params: dict, x: float, s, face: float) -> onp.ndarray:
+    """(y, z) [mm] from the boom's axis, in the plane across the boom at `x`, of the right panel's points `s` along its span and `face`
+    off its mid-plane: there the panel is a line at its dihedral, moved off the axis by its incidence."""
+    i, d = onp.radians(params["vtail_incidence"]), onp.radians(params["vtail_dihedral"])
+    n = face / onp.cos(i) - (x - params["x_tail"] * MM) * onp.tan(i)
+    s = onp.atleast_1d(onp.asarray(s, dtype=float))
+    return onp.stack([s * onp.cos(d) - n * onp.sin(d), s * onp.sin(d) + n * onp.cos(d)], axis=1)
+
+
+def _adapter_layout(params: dict) -> dict:
+    """The adapter's stations and faces [mm]: x_front and x_back of its sockets, the half thickness of a slot and of a socket, and the
+    socket's tip along the panel."""
+    a, x_tail = adapter(params), params["x_tail"] * MM
+    half = (panel_thickness(params) + slot_clearance) / 2
+    return dict(a, x_front=a["x_front"] - gap / 2, x_back=x_tail + gap / 2 + a["wall"], slot=half, socket=half + a["wall"], tip=a["tab_tip"], root=a["tab_root"] - a["wall"])
+
+
+def _upper_arc(params: dict, x: float, n: int = 25) -> onp.ndarray:
+    """(y, z) [mm] from the boom's axis of the fairing between the two panels' inner faces, across the boom at `x`: an arc from tip to tip of the
+    sockets, tangent to both panels there, or flatter where that would cut into the sleeve."""
+    q = _adapter_layout(params)
+    y, z = _across(params, x, q["tip"], q["socket"])[0]
+    low = max(z - y * onp.tan(onp.radians(params["vtail_dihedral"]) / 2), q["outer_radius"] + 0.05)
+    drop = z - low
+    if drop < 0.1:
+        return onp.stack([onp.linspace(y, -y, n), onp.full(n, z)], axis=1)
+    r = (y**2 + drop**2) / (2 * drop)
+    t = onp.linspace(1, -1, n) * onp.arcsin(min(y / r, 1.0))
+    return onp.stack([r * onp.sin(t), low + r * (1 - onp.cos(t))], axis=1)
+
+
+def _hull(sections: list) -> onp.ndarray:
+    """The points of the hull [mm] of plane sections across the boom: [(x, [(y, z), ...])]."""
+    return onp.vstack([onp.c_[onp.full(len(p), x), p] for x, p in sections])
+
+
+def _hull_solid(points: onp.ndarray) -> cq.Solid:
+    """The convex solid through `points` [mm]."""
+    from scipy.spatial import ConvexHull
+
+    hull = ConvexHull(points, qhull_options="Qt")
+    middle, faces = points.mean(0), []
+    for tri in hull.simplices:
+        p = points[tri]
+        if onp.dot(onp.cross(p[1] - p[0], p[2] - p[0]), p[0] - middle) < 0:
+            p = p[::-1]
+        faces.append(cq.Face.makeFromWires(cq.Wire.makePolygon([cq.Vector(*v) for v in p], close=True)))
+    return cq.Solid.makeSolid(cq.Shell.makeShell(faces))
+
+
+def _lofted(params, x0, section0, x1, section1) -> cq.Solid:
+    """A ruled solid [mm] between two like polygons across the boom, (y, z) from its axis."""
+    zb = geo.boom_z * MM
+    wires = [cq.Wire.makePolygon([cq.Vector(x, y, zb + z) for y, z in p], close=True) for x, p in ((x0, section0), (x1, section1))]
+    return cq.Solid.makeLoft(wires, ruled=True)
+
+
+def _fairing_sections(params: dict, inside: bool = False) -> list:
+    """The sections [(x, points)] whose hull is the adapter's underside: the sleeve round the boom and the sockets' outer faces, and in
+    front the boom's surface alone; or that of its inside, a wall smaller."""
+    q = _adapter_layout(params)
+    w = q["wall"] if inside else 0.0
+    t = onp.linspace(0, 2 * onp.pi, 37)[:-1]
+    ring = onp.stack([onp.cos(t), onp.sin(t)], axis=1)
+    out = []
+    for x in (q["x_front"], q["x_back"]):
+        right = onp.vstack([_across(params, x, [q["root"], q["tip"]], -q["socket"] + w), _across(params, x, q["tip"], q["socket"])])
+        out.append((x, onp.vstack([ring * (q["outer_radius"] - w), right, right * [-1, 1]])))
+    return [(q["x_front"] - adapter_ramp + 2 * w, ring * (q["bore_radius"] + 0.02 + (0 if inside else 0.05)))] + out
+
+
 def vtail_mount(params: dict) -> cq.Workplane:
     """
     The tail adapter in geometry axes [mm] (`geometry.vtail_adapter`): a sleeve over the rear end of the boom, its
     bore stopping at the boom's end, x_tail, and closed behind it, with a socket for each panel's root tab (at the
-    panel's dihedral and incidence) and a guide with one hole per pull line on top of its front end.
+    panel's dihedral and incidence). A skin as thick as its walls rounds it off below, from socket to socket under the boom, and
+    in front, down to the boom; another fills the V between the sockets with an arc, so that the straps lie without a sharp corner.
     """
-    a = adapter(params)
-    t = panel_thickness(params)
-    r_bore, r_out, w = a["bore_radius"], a["outer_radius"], a["wall"]
-    y_tab, y_fixed, _ = root_stations(params)
+    q = _adapter_layout(params)
+    x_front, x_back, w, tip = q["x_front"], q["x_back"], q["wall"], q["tip"]
+    x_tail, zb = params["x_tail"] * MM, geo.boom_z * MM
     x_tab = tab_x(params)
-    x_tail = params["x_tail"] * MM
-    z_boom = geo.boom_z * MM
+    up = onp.array([0, 0, zb])
 
-    ### Sockets, in the panel's flat frame, then placed like the panels: from inside the sleeve out to the tab's tip
-    slot_thickness = t + slot_clearance
-    x0, x1 = x_tab[0] - gap / 2, x_tab[1] + gap / 2  # The slot, with room for the tab
-    socket = (
-        cq.Workplane("XY")
-        .box(x1 - x0 + 2 * w, y_fixed + 2, slot_thickness + 2 * w, centered=(False, False, True))
-        .translate((x0 - w, -2, 0))
-    )
-    slot = cq.Workplane("XY").box(x1 - x0, y_fixed - y_tab + 1, slot_thickness, centered=(False, False, True)).translate(
-        (x0, y_tab, 0)
-    )
+    def slab(s0, s1, n0, n1, a=x_front, b=x_back):
+        """Between two stations along the right panel's span and two faces off its mid-plane, from x = a to b."""
+        ends = [onp.vstack([_across(params, x, [s0, s1], n0), _across(params, x, [s1, s0], n1)]) for x in (a, b)]
+        return cq.Workplane().add(_lofted(params, a, ends[0], b, ends[1]))
 
-    x_front, x_back = a["x_front"] - gap / 2, a["x_back"]
-    sleeve = cq.Workplane("YZ", origin=(x_front, 0, z_boom)).circle(r_out).extrude(x_back - x_front)
-    guide = (
-        cq.Workplane("YZ", origin=(x_front, 0, z_boom + r_out + 0.3))
-        .rect(2 * (guide_hole_diameter + w) + 1.0, 2 * (guide_hole_diameter / 2 + w))
-        .extrude(guide_length)
-    )
-    mount = sleeve.union(guide)
-    for side in (1, -1):
-        mount = mount.union(panel_to_geometry(socket, params, side))
+    def both(shape):
+        return shape.union(shape.mirror("XZ"))
+
+    outside = cq.Workplane().add(_hull_solid(_hull(_fairing_sections(params)) + up))
+    skin = outside.cut(cq.Workplane().add(_hull_solid(_hull(_fairing_sections(params, inside=True)) + up)))
+    for side in (1, -1):  # Only what lies outside both panels
+        above = slab(0, 40, -q["slot"], 60, x_front - adapter_ramp - 1, x_back + 1)
+        skin = skin.cut(above if side > 0 else above.mirror("XZ"))
+    ### The sockets: their cheeks run on in to the sleeve
+    sockets = slab(-3, tip, -q["socket"], q["socket"]).cut(slab(-4, q["root"], -q["slot"], q["slot"], x_front - 1, x_back - w))
+    sockets = both(sockets).intersect(outside)
+    ### The arc between the panels, closed behind, and ramped down to the boom in front
+    def valley(x, drop):
+        low = _across(params, x, 0.0, q["socket"])[0]  # On the cheeks' inner planes, which meet in the plane of symmetry
+        z = max(low[1] - low[0] * onp.tan(onp.radians(params["vtail_dihedral"])), -q["bore_radius"])
+        return onp.vstack([_upper_arc(params, x), [(0.0, z)]]) - [0, drop]
+
+    def nose(r):  # On the boom, ahead of it
+        t = onp.radians(onp.linspace(70, -70, 25))
+        return onp.vstack([onp.stack([r * onp.sin(t), r * onp.cos(t)], axis=1), [(0.0, 0.0)]])
+
+    top = cq.Workplane().add(_lofted(params, x_front, valley(x_front, 0), x_back, valley(x_back, 0)))
+    top = top.union(cq.Workplane().add(_lofted(params, x_front - adapter_ramp, nose(q["bore_radius"] + 0.07), x_front, valley(x_front, 0))))
+    top = top.cut(cq.Workplane().add(_lofted(params, x_front, valley(x_front, w), x_back - w, valley(x_back - w, w))))
+    top = top.cut(cq.Workplane().add(_lofted(params, x_front - adapter_ramp, nose(q["bore_radius"] - w), x_front, valley(x_front, w))))
+    sleeve = cq.Workplane("YZ", origin=(x_front, 0, zb)).circle(q["outer_radius"]).extrude(x_back - x_front)
+    mount = sleeve.union(skin).union(sockets).union(top)
+    ### The slots, in the panel's flat frame, and the boom's bore
+    slot = cq.Workplane("XY").box(x_tab[1] - x_tab[0] + gap, 40, 2 * q["slot"], centered=(False, False, True)).translate((x_tab[0] - gap / 2, q["tab_root"], 0))
     for side in (1, -1):
         mount = mount.cut(panel_to_geometry(slot, params, side))
-    bore = cq.Workplane("YZ", origin=(x_front - 5, 0, z_boom)).circle(r_bore).extrude(x_tail - x_front + 5)
-    guide_holes = (
-        cq.Workplane("YZ", origin=(x_front - 1, 0, z_boom + r_out + 0.3))
-        .pushPoints([(s * (guide_hole_diameter / 2 + 0.5), 0) for s in (1, -1)])
-        .circle(guide_hole_diameter / 2)
-        .extrude(guide_length + 2)
-    )
-    return mount.cut(bore).cut(guide_holes)
+    return mount.cut(cq.Workplane("YZ", origin=(x_front - 20, 0, zb)).circle(q["bore_radius"]).extrude(x_tail - x_front + 20))
+
+
+def strap_stations(params: dict) -> tuple:
+    """x [mm] of the straps' front and rear edges: behind the panels' leading edge, and ahead of the hinge's tape."""
+    return _adapter_layout(params)["x_front"] + gap / 2 + adapter(params)["wall"] + strap_edge, params["x_tail"] * MM - hinge_tape["width"] / 2 - 0.5
+
+
+def strap_paths(params: dict, x: float) -> dict:
+    """
+    The straps' runs across the boom at `x`, {"outer", "inner"}: (N, 2) of (y, z) [mm] from the boom's axis, from the right panel to the
+    left: over `strap_lap` of its face, the socket's cheek, then round under the sleeve, or along the arc between the panels.
+    """
+    from scipy.spatial import ConvexHull
+
+    q, t = _adapter_layout(params), panel_thickness(params) / 2
+    lap = [q["tip"] + strap_lap, q["tip"] + 0.8]
+    ### The underside's section at x: the hull of every line between its sections (`_fairing_sections`)
+    points = []
+    sections = _fairing_sections(params)
+    for (xa, a), (xb, b) in ((sections[0], sections[2]), (sections[1], sections[2])):
+        f = (x - xa) / (xb - xa)
+        points.append(((1 - f) * a[:, None] + f * b[None]).reshape(-1, 2))
+    points = onp.vstack(points)
+    hull = points[ConvexHull(points).vertices]  # Counterclockwise
+    tip = _across(params, x, q["tip"], -q["socket"])[0]
+    k, end = (int(onp.argmin(onp.linalg.norm(hull - p, axis=1))) for p in (tip * [-1, 1], tip))
+    under = hull[onp.arange(k, k + (end - k) % len(hull) + 1) % len(hull)][::-1]  # From the right socket's tip down and round to the left's
+    f = (x - q["x_front"]) / (q["x_back"] - q["x_front"])
+    arc = (1 - f) * _upper_arc(params, q["x_front"]) + f * _upper_arc(params, q["x_back"])
+    out = {}
+    for name, face, middle in (("outer", -t, under), ("inner", t, arc)):
+        ends = _across(params, x, lap, face)
+        out[name] = onp.vstack([ends, middle, ends[::-1] * [-1, 1]])
+    return out
+
+
+def straps(params: dict) -> dict:
+    """The two straps {name: (shape, area)} [mm, mm^2], each drawn 0.1 mm thick on what it lies on."""
+    thick, x = 0.1, onp.linspace(*strap_stations(params), 7)
+    u, out = onp.linspace(0, 1, 41), {}
+    for name in ("outer", "inner"):
+        rings, lengths = [], []
+        for v in x:
+            p = strap_paths(params, v)[name]
+            a = onp.r_[0, onp.cumsum(onp.linalg.norm(onp.diff(p, axis=0), axis=1))]
+            p = onp.stack([onp.interp(u * a[-1], a, c) for c in p.T], axis=1)
+            along = onp.gradient(p, axis=0)
+            away = onp.stack([along[:, 1], -along[:, 0]], axis=1) / onp.linalg.norm(along, axis=1)[:, None] * (-1 if name == "outer" else 1)
+            rings.append([cq.Vector(v, y, geo.boom_z * MM + z) for y, z in onp.vstack([p + 0.03 * away, (p + (thick + 0.03) * away)[::-1]])])
+            lengths.append(a[-1])
+        out[name] = (cq.Solid.makeLoft([cq.Wire.makePolygon(r, close=True) for r in rings], ruled=True), float(onp.trapezoid(lengths, x)))
+    return out
+
+
+def strap_sizes(params: dict) -> dict:
+    """{name: (length, width)} [mm] to cut each strap to: its longest run, and the length along the boom."""
+    x = strap_stations(params)
+    return {name: (max(float(onp.sum(onp.linalg.norm(onp.diff(strap_paths(params, v)[name], axis=0), axis=1))) for v in x), x[1] - x[0]) for name in ("outer", "inner")}
+
+
+def strap_margins(params: dict, dive_speed: float) -> dict:
+    """
+    The tail's root by its load cases, each part's strength over its load. The panel's bending moment at the mouth of its socket is a couple in the two
+    straps, the sheet's thickness apart: one pulls with `tension` [N/mm of its width] and the other pushes. Cases, {name: moment [N m]}:
+    `flight`, a panel at its stall at the dive speed, times 1.5 (`structure.vtail_adapter_margins`); `knock`, the push on a panel's tip that breaks
+    the panel itself, at its skins outside the straps (`knock_force` [N]); `tail_first`, the panel's own inertia when the tail meets the ground
+    first at 2 m/s (judged: a hard arrival) and the boom gives. The straps' parts, for each case: `strap`, the ply in tension; `wrinkle`, the pressed
+    one on the panel's foam, sharing with the panel's own skin; `lap`, the ply's glue on the panel over `strap_lap`, as shear in its core; `boom`, what
+    the bend round the sleeve pulls off or presses on the boom. `peel`: what the bare cheek would have, without straps, at 1.5 N/mm (judged). `sleeve`:
+    the glue round the boom, both panels turning the same way at the `flight` load, as the rudder does.
+    """
+    q, x = _adapter_layout(params), strap_stations(params)
+    width, t = x[1] - x[0], panel_thickness(params)
+    cloth, core = hw.glass_ply, hw.vtail_cores[params.get("vtail_core") or "balsa"]
+    pressure = 0.5 * structure.RHO * dive_speed**2
+    area, center = float(geo.vtail_panel_area(params)), float(structure.vtail_area_centroid(params))
+    lift = hw.ultimate_factor * pressure * hw.vtail_lift_coefficient_max * area
+    mouth, tip = q["tip"] / MM, params["vtail_panel_span"]
+    flight = lift * (center - mouth)
+    used = max(float(onp.max(v)) for v in structure.vtail_sheet_loads(params, pressure).values())
+    knock_force = flight / used / (tip - mouth - strap_lap / MM)  # Of the panel's strength, just outside the strap
+    ### Tail first: the boom, a cantilever from the wing mount, stops the tail's share of the airplane's inertia
+    outer, inner = (float(v) for v in geo.boom_diameters(params, 0.6))
+    L = params["x_tail"] - params["wing_chords"][0]
+    stiffness = 3 * hw.boom_youngs_modulus * onp.pi / 64 * (outer**4 - inner**4) / L**3
+    mass = 6e-3  # [kg] of the airplane that the tail feels: 65 g over 1 + (0.65 m / 0.2 m)^2, about (judged)
+    force = 2.0 * (stiffness * mass) ** 0.5
+    tail_first = params["vtail_areal_density"] * area * force / mass * (center - mouth)
+    skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(youngs_modulus=0.0, thickness=0.0)
+    share = cloth["youngs_modulus"] * cloth["thickness"]
+    share = share / (share + skin["youngs_modulus"] * skin["thickness"])
+    wrinkling = 0.5 * (cloth["youngs_modulus"] * core["youngs_modulus_across"] * core["shear_modulus"]) ** (1 / 3)
+    out = dict(knock_force=knock_force, tail_force=force, width=width, moments=dict(flight=flight, knock=knock_force * (tip - mouth), tail_first=tail_first), cases={})
+    for name, moment in out["moments"].items():
+        pull = moment / (width / MM) / (t / MM)  # [N/m]
+        out["cases"][name] = dict(tension=pull / MM, strap=strap_strength * cloth["thickness"] / pull, wrinkle=wrinkling * cloth["thickness"] / (share * pull),
+                                  lap=core["compressive_strength"] * (strap_lap / MM) / pull, boom=bond_strength * q["outer_radius"] / MM / pull,
+                                  peel=1.5e3 / (moment / ((q["tab_length"]) / MM) / ((t + q["wall"]) / MM)))
+    torque = 2 * lift * center
+    out["sleeve"] = bond_strength * 2 * onp.pi * (q["bore_radius"] / MM) ** 2 * (q["tab_length"] / MM) / torque
+    return out
 
 
 def vtail_parts(params: dict) -> dict:
@@ -552,6 +888,7 @@ def vtail_parts(params: dict) -> dict:
         "vtail_mount": (vtail_mount(params), hw.lw_pla_density),
         "vtail_horn_right": (vtail_horn(params, 1), pla_density),
         "vtail_horn_left": (vtail_horn(params, -1), pla_density),
+        **{f"pushrod_guide_{k + 1}": (pushrod_guide(params, *at), pla_density) for k, at in enumerate(pushrod_guides(params))},
     }
 
 

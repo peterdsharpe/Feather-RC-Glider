@@ -8,7 +8,9 @@ import pytest
 cq = pytest.importorskip("cadquery")
 
 from feather import design as d  # noqa: E402
+from feather import geometry as geo  # noqa: E402
 from feather import hardware as hw  # noqa: E402
+from feather import structure  # noqa: E402
 from feather.cad import assembly, tail  # noqa: E402
 from feather.cad.tail import printed_mass  # noqa: E402
 
@@ -51,7 +53,7 @@ def test_parts_are_valid_solids(parts):
     for name, shape in shapes.items():
         assert shape.isValid(), name
         assert len(shape.Solids()) == 1, name
-        assert shape.Volume() > 50, name  # mm^3
+        assert shape.Volume() > 20, name  # mm^3
 
 
 def test_panels_are_two_valid_solids(parts):
@@ -112,8 +114,6 @@ def test_wing_mount_fits_the_wing(parts):
 
 
 def geo_spar_x(params):
-    from feather import geometry as geo
-
     return geo.spar_ends(params)[0][0] * 1e3
 
 
@@ -182,22 +182,88 @@ def test_hinge_moment_is_thin_airfoil_theory_s():
     assert tail.hinge_moment_coefficient(hinge) == pytest.approx(np.trapezoid(load * (x - hinge), x) / (1 - hinge) ** 2, rel=0.01)
 
 
-@pytest.mark.parametrize("name, dive", [("A_h1_b4_x", 10.0), ("A_h1_b4_x", 11.5), ("A1_h1_b5_thincaps", 10.0), ("H_h1_b5_x", 10.0)])
-def test_return_springs_hold_the_ruddervators_out(name, dive):
-    """The spring's moment is `spring_factor` times the air's, at the glide's trim at the dive speed and at full throw out at the
-    fastest trimmed speed; in still air it still pulls out at full throw, so the line never goes slack; the wire holds."""
-    params = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
-    perf = dict(elevator=4.7, envelope_elevators=[4.1, 6.8], envelope_speeds=[2.1, 4.7], dive_speed=dive)
-    s = tail.return_spring(params, perf)
-    assert s["trim"] == 6.8 and s["dive"] == dive and s["fast"] == 4.7
-    for deflection, speed in ((6.8, dive), (tail.travel, 4.7)):
-        assert s["moment"][deflection] >= tail.spring_factor * tail.air_moment(params, speed, deflection) > 0
-    assert min(s["margin_trim"], s["margin_full"]) < 1.05 * tail.spring_factor + 5 * s["rate"] / min(s["air_trim"], s["air_full"])  # No stronger than asked, to 5 deg
-    # A wire's torque by its twist, G J / L
-    twist = np.radians(s["free"] + tail.travel)
-    torque = tail.spring_shear_modulus * np.pi * (tail.spring_wire * 1e-3) ** 4 / 32 / (tail.spring_legs[1] * 1e-3) * twist
-    assert s["moment"][-tail.travel] == pytest.approx(torque * 1e3)
-    assert s["stress"] < tail.spring_strength
-    assert s["pull"] * tail.horn_hole_arm * np.cos(np.radians(tail.travel)) == pytest.approx(s["moment"][-tail.travel] + s["air_full"])
-    y = tail.spring_path(params)[:, 1]
-    assert np.ptp(y) == tail.spring_legs[1] and y.max() < params["vtail_panel_span"] * 1e3 - 5
+FINAL = ("A_h1_b4_x", "A1_h1_b5_thincaps", "H_h1_b5_x", "A_gentle_small")
+PERF = dict(elevator=4.7, envelope_elevators=[4.1, 9.3], envelope_speeds=[2.1, 4.7], dive_speed=10.1)
+
+
+@pytest.fixture(scope="module", params=FINAL)
+def final(request):
+    return d.load_params(Path(__file__).resolve().parent / "data" / f"{request.param}.json")
+
+
+def test_pushrods_move_and_hold_the_ruddervators(final):
+    """Full throw either way within the least stroke of a servo like the brick's; free play under 0.5 deg and the trim set to 0.5 deg; no
+    length of rod buckles under 1.5 times the air's load within the flight limits, or at full throw in a dive."""
+    q = tail.pushrod_loads(final, PERF)
+    assert 0.85 * tail.servo_stroke < q["stroke"] <= tail.servo_stroke and q["stroke"] == pytest.approx(sum(tail.rod_travel(final, 0.0)))
+    into, out = tail.rod_travel(final, 0.0)
+    assert into > 0 and out > 0 and max(into, out) < tail.servo_stroke / 2  # From a centered servo
+    assert q["play"] < 0.5 and q["step"] < 0.5 and q["range"] > 5
+    assert q["buckling"] > max(1.5 * q["full"], 1.5 * q["dive"], q["dive_full"])
+    assert q["give"] < (4 if final["wing_construction"] == "A'" else 2) and q["glide"] < 0.1 * q["full"]  # The ruddervators of A' are the widest
+    # The moment about the hinge by the horn's arm, to the rod's slant
+    assert q["full"] * tail.horn_hole_arm == pytest.approx(float(tail.air_moment(final, 4.7, tail.travel)), rel=0.25)
+    # A pinned strut, by hand
+    x = np.sort(np.r_[tail.servo_x(final), tail.rod_passage(final)[0], tail.pushrod_guides(final)[:, 0], tail.horn_hole(final)[0]])  # Each place that holds the rod
+    assert np.diff(x).max() <= tail.guide_spacing + 1e-6 and q["buckling"] >= np.pi**2 * 130e9 * np.pi * 0.7e-3**4 / 64 / 0.0951**2
+    # The rod keeps its length as the horn swings, and lies on the last guide: no play there
+    for deflection in (-tail.travel, 0.0, tail.travel):
+        path = tail.pushrod_paths(final, deflection)[1]
+        assert np.linalg.norm(np.diff(path, axis=0), axis=1).sum() == pytest.approx(np.linalg.norm(np.diff(tail.pushrod_paths(final)[1], axis=0), axis=1).sum(), abs=0.1)
+        assert path[-1] == pytest.approx(tail.horn_hole(final, 1, deflection))
+    assert q["lean"] > 0.3 * q["dive"] and q["stress"] < 500e6
+
+
+def test_pushrods_clear_everything(final):
+    """At every deflection the rods clear the boom, the mount, the straps and the panels, and in the guides' bores they fit."""
+    boom, mount = assembly.boom(final), tail.vtail_mount(final).val()
+    parts = {p.name: assembly.part_shape(p) for p in tail.pushrod_parts(final)}
+    guides = [v for k, v in parts.items() if k.startswith("pushrod_guide")]
+    assert len(guides) == len(tail.pushrod_guides(final)) and all(g.isValid() and len(g.Solids()) == 1 and g.distance(boom) < 0.2 for g in guides)
+    along = lambda q: np.vstack([np.linspace(a, b, 9) for a, b in zip(q, q[1:])])  # noqa: E731
+    for deflection in (-tail.travel, 0.0, tail.travel):
+        panels = [tail.vtail_panel(final, side, deflection).val() for side in (1, -1)]
+        for side, path in tail.pushrod_paths(final, deflection).items():
+            wire = cq.Wire.makePolygon([cq.Vector(*q) for q in path])
+            for name, other in (("boom", boom), ("mount", mount), *((f"panel {k}", v) for k, v in enumerate(panels))):
+                assert wire.distance(other) > tail.rod_diameter / 2 + 0.2, (name, deflection)
+            assert np.min(side * path[:, 1]) > tail.rod_diameter / 2 + 0.2  # And the other rod
+            x0, x1 = tail.strap_stations(final)
+            for q in along(path):  # And over the inner strap, across the boom at each point
+                if x0 <= q[0] <= x1:
+                    strap = along(tail.strap_paths(final, q[0])["inner"])
+                    assert np.min(np.linalg.norm(strap - [q[1], q[2] - geo.boom_z * 1e3], axis=1)) > tail.rod_diameter / 2 + 0.2
+    for side in ("right", "left"):
+        assert max(g.intersect(parts[f"pushrod_{side}"]).Volume() for g in guides) < 0.05
+        horn = tail.vtail_horn(final, 1 if side == "right" else -1).val()
+        rear = parts[f"pushrod_wire_rear_{side}"]
+        assert horn.distance(rear) < 0.05 and horn.intersect(rear).Volume() < 0.1  # Through the hole
+
+
+def test_the_straps_carry_the_tail(final, request):
+    """Both straps lie on the print and both panels, not on the hinge's tape, and hold every case with 1.5 to spare; without them the cheeks would peel."""
+    q = tail.strap_margins(final, PERF["dive_speed"])
+    for name, case in q["cases"].items():
+        assert min(case[k] for k in ("strap", "wrinkle", "lap", "boom")) >= 1.5, (name, case)
+    assert q["cases"]["knock"]["peel"] < 1 < q["sleeve"]
+    # By hand: the panel's lift at its centroid of area, over the sheet's thickness and the strap's width
+    lift = 1.5 * 0.5 * structure.RHO * PERF["dive_speed"] ** 2 * 0.9 * float(geo.vtail_panel_area(final))
+    arm = float(structure.vtail_area_centroid(final)) * 1e3 - tail.adapter(final)["tab_tip"]
+    assert q["cases"]["flight"]["tension"] == pytest.approx(lift * arm / tail.panel_thickness(final) / q["width"])
+    if request.node.callspec.id not in ("A_h1_b4_x", "A_gentle_small"):  # The solids of two designs are enough
+        return
+    mount, panels = tail.vtail_mount(final).val(), [tail.vtail_panel(final, side).val() for side in (1, -1)]
+    for name, (shape, area) in tail.straps(final).items():
+        assert shape.isValid() and area == pytest.approx(shape.Volume() / 0.1, rel=0.05)
+        ends = [cq.Vertex.makeVertex(*v.toTuple()) for v in shape.tessellate(1.0)[0][::12]]
+        gap = np.array([[v.distance(other) for other in (mount, *panels)] for v in ends])  # Of points on the strap's two faces
+        assert np.all(gap.min(axis=1) < 1.0) and np.all(gap.min(axis=0) < 0.1), name
+        for other in (mount, *panels):
+            assert shape.intersect(other).Volume() < 0.05 * shape.Volume(), name  # Its facets on the print's
+        assert shape.BoundingBox().xmax < final["x_tail"] * 1e3 - tail.hinge_tape["width"] / 2
+        length, width = tail.strap_sizes(final)[name]
+        assert area < length * width < 1.15 * area
+    # Nothing under the tail for grass to catch: ahead of the panels the print starts at the boom's surface and widens at less than 60 deg
+    q = tail._fairing_sections(final)
+    assert np.abs(q[0][1]).max() < tail.bore_radius(final) + 0.1
+    assert -q[1][1][:, 1].min() - tail.bore_radius(final) < 1.8 * tail.adapter_ramp

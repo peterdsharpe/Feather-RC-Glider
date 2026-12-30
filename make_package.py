@@ -58,7 +58,7 @@ WING_GROUPS = ("film", "dbox", "core", "skin", "rib", "riblet", "rib_cap", "spar
 LOOKS = {
     "balsa": "balsa", "carbon": "carbon", "carbon_plate": "carbon", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
     "LW-PLA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
-    "Spectra": "line", "bamboo": "bamboo", "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
+    "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
 
 
@@ -569,14 +569,14 @@ def joint(params: dict) -> dict | None:
     return dict(b, plate_strength=builtup.BRACE_STRENGTH, bond_strength=builtup.BRACE_BOND_STRENGTH, fitting_factor=builtup.FITTING_FACTOR)
 
 
-def springs(params: dict, perf: dict) -> dict:
-    """The ruddervators' return springs (`feather.cad.tail.return_spring`), and the moments at trim and at full throw out."""
+def linkage(params: dict, perf: dict) -> dict:
+    """What the pushrods and their servos carry (`feather.cad.tail.pushrod_loads`), and the least margin of the straps that hold the tail (`strap_margins`)."""
     from feather.cad import tail
 
-    s = tail.return_spring(params, perf)
-    moment = s.pop("moment")
-    return {k: float(v) for k, v in s.items()} | dict(thou=tail.spring_thou, spring_trim=moment[s["trim"]], spring_full=moment[tail.travel],
-                                                      hold=moment[s["trim"]] / tail.horn_hole_arm)
+    straps = tail.strap_margins(params, perf["dive_speed"])
+    return {k: float(v) for k, v in tail.pushrod_loads(params, perf).items()} | dict(
+        needed_stroke=float(sum(tail.rod_travel(params, 0.0))), strap_margin=min(float(v) for c in straps["cases"].values() for k, v in c.items() if k not in ("tension", "peel")),
+        knock_force=float(straps["knock_force"]))
 
 
 def other_wings(paths: list, note: str = "") -> dict:
@@ -713,7 +713,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     about = cad.pop("about")
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
-        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), springs=springs(params, perf),
+        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf),
         what_if=what_if(params, min_sink) if min_sink else [], commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
         build_twist=build_twist(params, min_sink) if min_sink else None,

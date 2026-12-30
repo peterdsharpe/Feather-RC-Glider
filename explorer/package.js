@@ -148,9 +148,9 @@
   const whatIf = start => pk.what_if.filter(q => q[0].startsWith(start));
   const atRisk = () => {
     const j = pk.joint, step = whatIf('Drag of the open bottom'), heavy = whatIf('All-up mass +5')[0];
-    const div = ok(ae.divergence_speed) ? ae.divergence_speed : null, s = pk.springs, cut = cricut();
+    const div = ok(ae.divergence_speed) ? ae.divergence_speed : null, s = pk.linkage, cut = cricut();
     return [
-      s ? `<b>The servos’ pull.</b> Each ruddervator’s servo pulls its line against a spring: ${f(1e3 * s.hold / 9.81, 0)} g steadily, all through a glide, and ${f(1e3 * s.pull / 9.81, 0)} g at full throw at ${f(s.fast, 1)} m/s. Nobody states what the brick’s servos can pull. Test that before you build the wing (${servoTest}).` : '',
+      s ? `<b>The servos’ push and stroke.</b> Each ruddervator’s servo moves it by a pushrod, with ${f(1e3 * s.glide / 9.81, 0)} g in the glide and at most ${f(1e3 * Math.max(s.full, s.dive) / 9.81, 0)} g within the flight limits, over ${f(s.needed_stroke, 1)} mm. Nobody publishes what the brick’s servos give. Test that before you build the wing (${servoTest}).` : '',
       j ? `<b>The wing’s root joint.</b> The two halves meet on a ${f(j.thickness, 1)} mm carbon plate glued between the spar caps. At the ultimate load times ${f(j.fitting_factor, 2)}, the factor for a fitting, ${[['the plate', j.plate_margin, j.plate_strength], ['the glue', j.bond_margin, j.bond_strength]].sort((a, b) => a[1] - b[1]).map(([what, margin, strength]) => `${what} has ${margin >= 1 ? `${f(100 * (margin - 1), 0)}% to spare` : `<span class="bad">${f(100 * (1 - margin), 0)}% too little</span>`} if it holds ${f(strength / 1e6, 0)} MPa`).join(', and ')}: estimates with no test behind them. Load a trial joint until it breaks first (${jointTest}).` : '',
       cut.small ? `<b>Cutting the ribs.</b> ${f(cut.small, 0)} of the ${f(cut.all, 0)} pieces on the ribs’ mat are narrower than 0.75 in, the least that Cricut advises for its knife blade${cut.thin ? '; nor does it list the 1/64 in balsa of the D-box' : ''}. So a trial cut comes first (${trialCut}).` : '',
       `<b>Flutter of the V-tail</b> on its tape hinges is not computed. Fly the first dives in small steps of speed.`,
@@ -163,7 +163,7 @@
   };
   // From here to the first dives, in the build sequence's order
   const doNext = () => [
-    pk.springs ? `<b>The servos’ pull,</b> before anything is built: hang the weight on each servo’s arm (${servoTest}).` : '',
+    pk.linkage ? `<b>The servos’ push and stroke,</b> before anything is built: hang the weight on each servo’s arm (${servoTest}).` : '',
     cricut().small ? `<b>A trial cut</b> of the smallest pieces on the Cricut (${trialCut}).` : '',
     `<b>Trial pieces,</b> in spare stock: a leading edge sanded to ${f(1e3 * L.leading_edge_radius_min, 1)} mm radius, a rib tail cut to ${f(1e3 * L.rib_tail_depth_min, 1)} mm, and the printed box that shows the LW-PLA’s density (${tabLink('drawings', 'the drawings’ notes')}).`,
     pk.joint ? `<b>A trial root joint,</b> loaded until it breaks. ${jointTest} has the weights.` : '',
@@ -226,7 +226,7 @@
     </div>`);
     if (sizes()) block(el, sizes());
     block(el, `<div class="two"><div class="top">${topView()}</div><div class="text"><p>${constructionText(d)}</p>
-      <p><b>Tail and control:</b> a V-tail whose two ruddervators do all the steering; the wing has no control surfaces. Each has a pull line and a return spring.</p>
+      <p><b>Tail and control:</b> a V-tail whose two ruddervators do all the steering; the wing has no control surfaces. Each has a carbon pushrod to its servo.</p>
       <p><b>Power:</b> a ${f(p.battery_capacity / 3.6, 0)} mAh single cell and an EX1103 motor${P.folding_propeller ? ' with a folding propeller, which lies along the pod in the glide' : ''}.</p>
       <p>${tabLink('shape', 'See it in 3D')} · ${tabLink('build', 'how to build it')} · ${tabLink('drawings', `all ${pk.sheets.length} drawings`)}</p></div></div>`);
     block(el, `<h2>What to settle before you trust it</h2><ul class="plain">${atRisk().map(q => `<li>${q}</li>`).join('')}</ul><p>${tabLink('assumptions', 'All the assumptions that matter, and what was not checked')}</p>`);
@@ -492,7 +492,7 @@
       if (r.material === 'bought') return what.toLowerCase() === r.parts.replace(/_/g, ' ').toLowerCase() ? '' : what;
       return what.toLowerCase().includes(of.toLowerCase()) ? what : [of, what].filter(Boolean).join(', ');
     };
-    // "wing_peg_front .. wing_peg_rear (2)" as "wing pegs (2)": the words both names share, a fixed panel by its name
+    // "wing_screw_front .. wing_screw_rear (2)" as "wing screws (2)": the words both names share, a fixed panel by its name
     const together = name => {
       const m = name.match(/^(\S+) \.\. (\S+) \((\d+)\)$/);
       if (!m) return name;
@@ -521,16 +521,16 @@
   ///// Assumptions
 
   TABS.assumptions = el => {
-    const j = pk.joint, s = pk.springs, base_ = sinkOf('polar');
+    const j = pk.joint, s = pk.linkage, base_ = sinkOf('polar');
     const conf = [p.confidence, ...(p.envelope_confidence || [])];
     const sm = sinkOf('polar_smooth');
     const leastSure = air.map(([k, n]) => [n, ...d[k].speed.map((V, i) => [d[k].confidence[i], V]).filter(([x, V]) => ok(x) && V >= 0.995 * slowest && V <= fastest).reduce((a, q) => (q[0] < a[0] ? q : a))]).filter(q => q[1] < L.confidence_min);
     const doubt = leastSure.length ? `, and between or just past them falls to ${leastSure.map(([n, x, V]) => `${f(x, 2)} in ${n} at ${f(V, 1)} m/s`).join(' and ')}` : '';
     block(el, `<p>“Judged” marks an estimate that no source or test backs.</p><h2>What was not checked</h2><ul class="plain">
-      <li><b>Flutter of the V-tail,</b> its panels and ruddervators on tape hinges with springs. The wing’s flutter was computed; the tail’s divergence and control reversal too.</li>
+      <li><b>Flutter of the V-tail,</b> its panels and ruddervators on tape hinges. The wing’s flutter was computed; the tail’s divergence and control reversal too.</li>
       <li><b>Landing and handling loads,</b> on the wing, pod, boom, and tail.</li>
       ${j ? '<li><b>The strength of the glued root joint.</b> The numbers used for its plate and its glue are judged; no test or data for this joint was found.</li>' : ''}
-      ${s ? `<li><b>The return springs and the servos’ pull.</b> The springs are sized, by thin-airfoil theory, to hold the ruddervators against the air: ${f(s.margin_trim, 1)} times its moment at the glide’s trim at the dive speed, ${f(s.dive, 1)} m/s, and ${f(s.margin_full, 1)} times at full throw out of the V at ${f(s.fast, 1)} m/s. Above ${f(s.held_full * Math.sqrt(1.5), 1)} m/s the air pushes a surface at full throw out part of the way back. They cost the servos a steady ${f(1e3 * s.hold / 9.81, 0)} g of pull in the glide, and ${f(1e3 * s.pull / 9.81, 0)} g at full throw into the V at ${f(s.fast, 1)} m/s. Nobody states what the brick’s servos pull: hang that weight on them first (${servoTest}).</li>` : ''}
+      ${s ? `<li><b>The servos.</b> Nobody publishes the stroke or the force of the brick’s linear servos. The tail needs ${f(s.needed_stroke, 1)} mm for ±25°, and ${f(1.5e3 * Math.max(s.full, s.dive) / 9.81, 0)} g with a factor of 1.5: measure both first (${servoTest}). The air’s share is by thin-airfoil theory, an upper bound. The free play of the pushrods, ${f(s.play, 1)}° of the ruddervator, rests on holes drilled to their wire (judged).</li>` : ''}
       ${openBottom ? '<li><b>The drag of the open bottom.</b> The air separates behind the spar, under the wing. Its drag is an estimate, and so is the shape the air sees there.</li>' : ''}
       <li><b>Gusts</b> in pitch and roll, and how it feels to steer with the rudders alone.</li>
       <li><b>Damp and heat:</b> warping of thin balsa, slack film.</li>
@@ -545,7 +545,7 @@
         ['Strength of the carbon plate in the root joint', `${f(j.plate_strength / 1e6, 0)} MPa in bending (judged)`, `At ${f(j.plate_strength / 1e6 / j.plate_margin, 0)} MPa it fails at that load`, 'The same trial joint']] : []),
       ...(T_ ? [['The wing’s twist as built', 'Exactly as drawn', `${T_.one_half}° at the tip of one half only asks for about ${f(T_.rudder, 1)}° of rudder, and ${f(T_.sideslip, 1)}° of sideslip, to fly straight at least sink. ${f(T_.both, 0)}° more washout at both tips ${mms(T_.sink_more)}; ${f(T_.both, 0)}° less ${mms(T_.sink_more_up)}, and brings the tips nearer to their stall`, 'The incidence gauges on the jig; then the rudder trim of the first hand glides']] : []),
       ...(w ? [['The propeller’s data and the motor', P.folding_propeller ? 'No data were found for the 5.5 × 3.3 in folding blades. Theirs are those that UIUC measured of two 9 in carbon folding propellers, brought to this pitch and size. The motor, with its ESC and leads, is a resistance fitted to one published static test, with another propeller' : 'UIUC’s data of this propeller; the motor, with its ESC and leads, is a resistance fitted to one published static test', `10% less thrust costs about ${f(0.1 * w.fastest.thrust * w.fastest.airspeed / (d.mass.total * 9.81), 2)} of the ${f(w.fastest.climb_rate, 2)} m/s of climb, and the height per charge nearly in proportion`, 'Pull and current at full throttle, held against a kitchen scale']] : []),
-      ...(I ? [['The current that the servos draw to hold the springs', `None: the ${f(1e3 * I.idle, 0)} mA assumed is for the receiver and idle servos (judged)`, `Each ${f(1e3 * I.extra, 0)} mA more costs ${f(I.minutes, 1)} min of the time per charge and ${f(I.height, 0)} m of the height`, 'Measure the battery’s current with the ruddervators at the glide’s trim']] : []),
+      ...(I ? [['The current that the servos draw in the glide', `None: the ${f(1e3 * I.idle, 0)} mA assumed is for the receiver and idle servos (judged)`, `Each ${f(1e3 * I.extra, 0)} mA more costs ${f(I.minutes, 1)} min of the time per charge and ${f(I.height, 0)} m of the height`, 'Measure the battery’s current with the ruddervators at the glide’s trim']] : []),
       ['The sharpest leading edge that can be built', `${f(1e3 * L.leading_edge_radius_min, 1)} mm radius (judged)`, active.some(q => q[0] === 'leading_edge_radius') ? 'The airfoil is at this limit: a blunter nose costs sink' : 'The airfoil’s nose is blunter than this', 'Sand a trial piece, and measure it'],
       ['The thinnest rib tail that can be cut', `${f(1e3 * L.rib_tail_depth_min, 1)} mm of balsa (judged)`, dc('rib_tail_depth') > 0.95 ? 'The ribs are at this limit: thicker tails cost sink' : 'The ribs are thicker than this', 'Cut a tapered trial strip'],
       ['Hours', `${f(p.build_hours, 1)} h for the wing, from judged minutes per task`, 'The choice of rib and riblet spacing rests on them', 'Time the first half'],

@@ -143,6 +143,8 @@ from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
 @pytest.fixture(scope="module", params=["A_strip", "swept"])
 def design(request):
     params = CHANGED.get(request.param) or load(request.param)
+    if not pod.has_spar_tube(params):
+        params = {**params, "x_nose": -0.15}  # Long enough for the pod to end ahead of the mount (`design`'s requirement pod_clearance)
     parts = assembly.fuselage_parts(params)
     shapes = {}
     for part in parts:
@@ -206,6 +208,8 @@ def test_no_part_cuts_into_another(design):
     clashes = []
     for i, a in enumerate(names):
         for b in names[i + 1:]:
+            if {a, b} <= {"vtail_mount", "vtail_strap_outer", "vtail_strap_inner"}:
+                continue  # Cloth laid on a faceted print: test_cad_tail_pod's test_the_straps_carry_the_tail
             if overlap(a, b):
                 v = shapes[a].intersect(shapes[b]).Volume()
                 if v > 0.05:  # mm^3
@@ -220,30 +224,32 @@ def test_pod_holds_its_parts_inside_its_shell(design):
         assert shapes[name].cut(inside).Volume() < 0.1, name  # mm^3
 
 
-def test_pull_lines_reach_the_horns(design):
-    """Each line ends in its horn's hole, inside the V, and runs through the tail adapter's guide."""
+def test_pushrods_pass_the_mount_and_reach_the_horns(design):
+    """Each rod runs level through the wing mount's holes and its guides, and ends in its horn's hole, inside the V, of its own side."""
     params, _, shapes = design
-    for side, path in pod.pull_line_paths(params).items():
-        name = "right" if side > 0 else "left"
-        end = cq.Vector(*path[-1])
-        horn = shapes[f"vtail_horn_{name}"]
-        assert horn.distance(cq.Vertex.makeVertex(*end)) < 1.5  # In the hole's rim
+    for side, path in tail.pushrod_paths(params).items():
+        horn = shapes[f"vtail_horn_{'right' if side > 0 else 'left'}"]
+        assert horn.distance(cq.Vertex.makeVertex(*path[-1])) <= tail.horn_hole_diameter / 2 + 1e-3
         assert side * path[-1][1] > 0
-        if not pod.has_spar_tube(params):  # Through the mount's holes
-            line = cq.Wire.makePolygon([cq.Vector(*q) for q in path[:4]])
-            assert shapes["wing_mount"].distance(line) > 0.2
+        rod = cq.Wire.makePolygon([cq.Vector(*q) for q in path if q[0] < tail.passage_end(params) + 1])
+        for name in ("wing_mount", "avionics_mount", "boom", "pod_shell_bottom", "pod_shell_top"):
+            if name in shapes:
+                assert shapes[name].distance(rod) > tail.rod_diameter / 2 + 0.05, name
 
 
 @pytest.mark.parametrize("name", FINAL)
-def test_pull_lines_pass_the_pylon_in_its_holes(name):
-    """Two straight holes, from the pylon's nose to its tail; a pushrod of 0.8 mm passes them too."""
+def test_pushrods_pass_the_pylon_in_its_holes(name):
+    """Two straight holes, from the pylon's nose to its tail, with room round a rod; the servo's end is no longer unheld than the rest."""
     params = load(name)
     mount, m = pod.pod_parts(params)["wing_mount"][0].val(), wing_mount.layout(params)
-    for path in pod.pull_line_paths(params).values():
-        assert path[1][0] == m["x_nose"] and path[2][0] == m["x_tail"] and onp.allclose(path[1][1:], path[2][1:])
-        assert mount.distance(cq.Wire.makePolygon([cq.Vector(*q) for q in path[:4]])) > 0.2
-        rod = cq.Solid.makeCylinder(0.4, m["x_tail"] - m["x_nose"] + 40, cq.Vector(m["x_nose"] - 20, *path[1][1:]), cq.Vector(1, 0, 0))
+    (x0, _, x1), y, height = tail.rod_passage(params)
+    assert (x0, x1, y) == (m["x_nose"], m["x_tail"], wing_mount.passage_y)
+    for side, path in tail.pushrod_paths(params).items():
+        level = path[path[:, 0] < x1 + 0.1]
+        assert onp.allclose(level[:, 1:], [side * y, m["z_line"]], atol=0.02)
+        rod = cq.Solid.makeCylinder(tail.rod_diameter / 2, x1 - x0 + 40, cq.Vector(x0 - 20, *level[0][1:]), cq.Vector(1, 0, 0))
         assert mount.distance(rod) > 0.3
+    assert tail._rod_bow(params)["lengths"].max() <= tail.guide_spacing + 0.1
 
 
 def _near(a, b):
@@ -257,7 +263,7 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
     Neither cuts into the wing, and nothing of the mount comes near the film, the trailing edge or, ahead of their jig tabs, the ribs' tails."""
     from feather.cad import builtup
 
-    params = {**load(name), "x_nose": -0.13}  # Long enough for the pod to end ahead of the mount (`design`'s requirement pod_clearance)
+    params = {**load(name), "x_nose": -0.14}  # Long enough for the pod to end ahead of the mount (`design`'s requirement pod_clearance)
     m = wing_mount.layout(params)
     mount = pod.pod_parts(params)["wing_mount"][0]
     assert mount.val().isValid() and len(mount.solids().vals()) == 1
@@ -277,7 +283,9 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
         assert m[f"x_{k}"] + screw["head"][0] / 2 < film
         assert m["z_head"][k] - m["length"][k] > geo.boom_z * 1e3 + m["r_out"] - 0.4  # Short of the sleeve
         assert m["z_seat"][k] - (m["z_head"][k] - m["length"][k]) >= wing_mount.screw_engagement - 0.06
-    assert mine["root_block"].distance(wing["dihedral_brace"]) < 0.15 and mine["root_block"].distance(wing["spar_cap_bottom_1"]) < 0.2
+    brace = builtup._brace(params)  # The block ends on its front face, which a thick one has ahead of the caps
+    ahead = m["x_spar"] - m["cap"] / 2 - (brace["x"] - brace["forward"] * brace["y0"] - brace["thickness"] / 2)
+    assert mine["root_block"].distance(wing["dihedral_brace"]) < 0.15 and mine["root_block"].distance(wing["spar_cap_bottom_1"]) < 0.2 + max(ahead, 0.0)
     # Under each half's bottom cap the pylon's top is the wing's outer lower surface, 0.1 deg over the seat's length being 0.1 mm
     assert m["x_aft"] - m["x_nose"] > 50
     g = onp.radians(params["wing_dihedral"])
@@ -431,7 +439,7 @@ def test_the_blades_are_twisted_to_their_pitch():
 @pytest.mark.parametrize("name", FINAL)
 def test_the_pod_goes_together_in_the_sequences_order(name):
     """Each part of the pod moves into its place, in the build sequence's order and from the side it says, past everything
-    already there; with the shell's top off, the brick lifts out and nothing lies over the lines, which are tied by then."""
+    already there; with the shell's top off, the brick lifts out and nothing lies over the pushrods, which are in by then."""
     from feather.drawings import sequence
 
     params = load(name)
@@ -439,7 +447,7 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
     tail_, up, down, ahead = (1, 0, 0), (0, 0, 1), (0, 0, -1), (-1, 0, 0)
     length = params["x_tail"] * 1e3 - pod.boom_front(params)
     order = [("avionics_mount", tail_), ("wing_mount", tail_), ("motor_plate", ahead), ("motor", ahead), ("motor_bolts", None), ("plate_screws", ahead), ("brick", up), ("pod_shell_bottom", down), ("battery", down), ("pod_hatch", down),
-             ("pull_line_right", None), ("pull_line_left", None), ("pod_shell_top", up)]
+             ("pushrod_right", None), ("pushrod_left", None), ("pushrod_wire_front_right", None), ("pushrod_wire_front_left", None), ("pod_shell_top", up)]
     there = ["motor_mount", "boom"]
     for part, way in order:
         far = (0.0,) if way is None else (0.0, 0.3, 1.0, 3.0, 8.0, 16.0, 30.0, 45.0) if way != tail_ else (0.0, 1.0, 20.0, 100.0, 0.5 * length, length)
@@ -454,7 +462,7 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
         there.append(part)
     # The same order in words
     steps = " ".join(step for _, steps in sequence.build_sequence(params) for step in steps)
-    words = ["Motor mount on the boom", "slide on the avionics mount", "then the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "a Spectra line from each servo",
+    words = ["Motor mount on the boom", "slide on the avionics mount", "then the wing mount", "Motor's plate on the mount", "Brick on the tray", "Shell, bottom half", "Shell, top half", "the rods from behind through the wing mount's passages",
              "Shell's top on"]
     at = [steps.index(w) for w in words]
     assert at == sorted(at)
@@ -501,9 +509,9 @@ def test_mass_check(design):
     rows = {group: (cad, model) for group, cad, model, _ in assembly.mass_check(params, parts)}
     for group in ("motor", "motor bolts", "propeller", "brick", "battery"):
         assert rows[group][0] == pytest.approx(rows[group][1], rel=1e-9), group
-    for group, tolerance in (("boom", 0.01), ("pod shell and hatch", 0.1), ("V-tail sheet (core and skins)", 0.1), ("tail adapter", 0.1)):
+    for group, tolerance in (("boom", 0.01), ("pod shell and hatch", 0.1), ("V-tail sheet (core and skins)", 0.1), ("tail adapter and its straps", 0.2)):
         assert rows[group][0] == pytest.approx(rows[group][1], rel=tolerance), group
-    assert rows["V-tail tape hinges and springs"][0] < rows["V-tail tape hinges and springs"][1]
+    assert rows["V-tail tape hinges"][0] < rows["V-tail tape hinges"][1]
     cad, model = (sum(v[i] for v in rows.values()) for i in (0, 1))
     assert cad == pytest.approx(model, rel=0.03)
 

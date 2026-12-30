@@ -8,7 +8,7 @@ what the airplane does to its wing goes into spar and D-box there, and nothing t
 tail. The heads are sunk in the block, flush with the top sheet; brass inserts in the pylon take the threads. The pylon's top is the
 wing's own lower surface at its dihedral, wide under the spar, where it carries the wing's roll, and narrow ahead: a strut
 rounded in front and tapering behind the spar. Its sleeve slides on the boom until the airplane balances (`slide_range`), then is
-glued. Two straight holes pass the pull lines, or pushrods. Below, the sleeve carries a fin: the grip (`grip`).
+glued. Two straight holes pass the tail's pushrods. Below, the sleeve carries a fin: the grip (`grip`).
 
 What it holds, by which part, and what breaks first: `loads`, `margins`. The 2023 wing on its spar tube keeps its saddle (`tube_saddle`).
 
@@ -62,7 +62,7 @@ pylon_tail = 36.0  # Behind the spar (judged: sides closing at 10 to 15 deg)
 pylon_wall = 0.8  # Two extrusion lines (judged)
 seat = 1.0  # Of its top, under the wing (judged)
 insert_wall = 1.8  # Of the post round each insert, from the seat down to the sleeve (judged)
-passage_y = 3.0  # Of the pull lines' or pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
+passage_y = 3.0  # Of the pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
 pylon_slide = geo.wing_mount_slide * MM  # On the boom, either way, before it is glued, to set the CG (judged; `slide_range`)
 
 ### The grip [mm]
@@ -78,7 +78,7 @@ nose_strike = dict(speed=5.0, stop=0.01)  # A nose-first arrival, stopped by the
 def layout(params: dict) -> dict:
     """Where the mount's parts are [mm]: x_front and x_rear of the screws, x_spar (the spar caps' middle in the plane of symmetry), cap
     (their width), x_nose, x_aft (where the wing's seat ends) and x_tail of the pylon, r_out of its sleeve, z_line of the passages'
-    axes, grip (x0, x1, z_bottom), z_aft of the seat's end, and of each screw its head's top and its length: z_head, length."""
+    axes, grip (x0, x1, z_bottom), z_aft of the seat's end, and of each screw its head's top, its length and the length as sold: z_head, length, sold."""
     from feather.cad import builtup
 
     root, brace = builtup.station(params, 0.0), builtup._brace(params)
@@ -90,14 +90,20 @@ def layout(params: dict) -> dict:
     x_tail = x_spar + pylon_tail
     out = dict(x_front=x["front"], x_rear=x["rear"], x_spar=x_spar, cap=root.cap_width, x_nose=x_nose, x_aft=x_spar + root.cap_width / 2 + 0.5,
                x_tail=x_tail, r_out=r_out, z_line=z_boom + float(onp.sqrt((r_out + linkage_hole / 2 + 0.1) ** 2 - passage_y**2)),
-               grip=(x_tail - grip["length"], x_tail, z_boom - r_out - grip["depth"]), z_head={}, z_seat={}, length={})
+               grip=(x_tail - grip["length"], x_tail, z_boom - r_out - grip["depth"]), z_head={}, z_seat={}, sold={}, length={})
     for k, s in screws.items():
         top, low = (float(root.to_half(onp.array([[x[k] - root.x_spar + root.xs, f(0.0, x[k] - root.x_spar + root.xs)]]))[0, 1])
                     for f in (root.z_upper, root.z_lower))
         out["z_head"][k], out["z_seat"][k] = top, low
-        out["length"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement - 0.05), screw_lengths[-1])
+        out["sold"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement - 0.05), screw_lengths[-1])
+        out["length"][k] = min(out["sold"][k], float(onp.floor(2 * (top - z_boom - r_out))) / 2)  # Cut short of the sleeve, where the next length sold would reach the boom
     out["z_aft"] = float(root.to_half(onp.array([[0.0, root.z_lower(0.0, out["x_aft"] - root.x_spar + root.xs)]]))[0, 1])  # The seat's end
     return out
+
+
+def cut_text(m: dict, which: str) -> str:
+    """What to cut a screw to, if it is not used as sold (`layout`'s `m`)."""
+    return f", cut to {m['length'][which]:g}" if m["length"][which] < m["sold"][which] else ""
 
 
 def slide_range(params: dict) -> tuple:
@@ -217,7 +223,8 @@ def root_block(params: dict) -> cq.Workplane:
 
     s, brace, root = layout(params), builtup._brace(params), builtup.station(params, 0.0)
     built_up = root.kind in ("A", "A'")
-    x_seat = root.le_square()[1] + 0.5 if built_up else s["x_front"] - block_half[0]
+    ends = [builtup.station(params, y) for y in (0.0, block_half[0])]  # Behind the leading-edge strip at both ends of its sweep, from the spar
+    x_seat = s["x_spar"] + max(float(st.le_square()[1] - st.xs) for st in ends) + 0.5 if built_up else s["x_front"] - block_half[0]
     at = lambda x: x - s["x_spar"]  # From the spar caps' middle, which the block follows  # noqa: E731
 
     def profile(x0, x1, inset=0.0):
@@ -384,7 +391,7 @@ def parts(params: dict) -> list:
         shape = screw_shape(params, k)
         n = f"M{screw['d']:g}"
         out.append(SolidPart(name=f"wing_screw_{k}", group="fastening", material="nylon", density=nylon_density, shape=shape, mirrored_twin=False,
-                             frame="airplane", label=f"{n} x {s['length'][k]:g} nylon, slotted, countersunk (DIN 963)"))
+                             frame="airplane", label=f"{n} x {s['sold'][k]:g} nylon, slotted, countersunk (DIN 963)" + cut_text(s, k)))
         out.append(SolidPart(name=f"wing_insert_{k}", group="fastening", material="brass", density=0, shape=insert_shape(params, k), mirrored_twin=False,
                              frame="airplane", mass_override=screw["insert_mass"], label=f"{n} x {screw['insert'][1]:g} heat-set insert, {screw['insert'][0]:g} across"))
     return out
@@ -399,7 +406,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
     halves at their dihedral, made of two side walls and three ribs (front, at the spar, rear), each rib
     with a collar on the boom; sockets for the root ends of both tubes (`geometry.spar_ends`), whose foam must be
     relieved around them, as they stand above the wing's lower surface; a rubber-band peg at the front and rear, through the ribs below the boom, to hold the wing
-    down; and passages over the boom for the two pull lines.
+    down; and passages over the boom for the two pushrods.
     """
     c = params["wing_chords"][0] * MM
     x0, x1 = saddle_x[0] * c, saddle_x[1] * c
@@ -446,7 +453,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
 
 
 def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
-    """The saddle with its pegs, the passages for the pull lines, the boom's bore and the spar's (`bores`, or None)."""
+    """The saddle with its pegs, the passages for the pushrods, the boom's bore and the spar's (`bores`, or None)."""
     z_boom = geo.boom_z * MM
     s, t = saddle_width / 2, saddle_wall
     pegs = None
@@ -459,7 +466,7 @@ def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
         )
         pegs = peg if pegs is None else pegs.union(peg)
     saddle = saddle.union(pegs)
-    ### Passages for the two pull lines, over the boom, from the servos to the V-tail
+    ### Passages for the two pushrods, over the boom, from the servos to the V-tail
     z_line = z_boom + r_out + linkage_hole / 2 + 0.1
     lines = _rod(x0 - collar_length, x1 + collar_length, linkage_hole, z_line, linkage_hole / 2)
     lines = lines.union(_rod(x0 - collar_length, x1 + collar_length, -linkage_hole, z_line, linkage_hole / 2))
