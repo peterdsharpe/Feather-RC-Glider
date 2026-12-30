@@ -415,10 +415,11 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
     if any(p.name.startswith("gusset_") for p in parts):
         assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
     glue = dr._model_masses(params)["glue"] * 1e3
-    assert f"glue, the expected growth, {glue:.2f} g" in notes
+    mass = " ".join(next(s for s in flat if "Mass and CG" in s).split())
+    assert f"glue, the expected growth, {glue:.2f} g" in mass
     total = dr.model_total(params, parts) * 1e3
     assert any(f"{total:.1f} g" in s for s in flat[:1]), "the general arrangement's all-up mass"
-    assert any(f"model all-up {total:.2f} g" in s for s in flat)
+    assert f"The model's is {total:.2f} g" in mass
     (pod,) = [f for f in pages if any("Pod at 1:1" in t for t in texts(f))]
     assert not any("jig_" in t for t in texts(pod))
     assert crossing_leaders(pod) == []
