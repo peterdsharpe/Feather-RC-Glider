@@ -24,6 +24,7 @@ explorer/package.html with the design explorer's script and explorer/package.js.
 from the analysis/page.json of a package already made, for work on the page itself.
 """
 
+import copy
 import argparse
 import csv
 import dataclasses
@@ -285,6 +286,23 @@ def _exploded(parts: list, meshes: list, places: list, gap: float = 14.0) -> lis
     return move
 
 
+def with_folded_blades(params: dict, parts: list) -> list:
+    """`parts`, for the 3-D view alone, with a folding propeller's blades in both states: "open" as they are, and "folded" back along
+    the pod (`feather.cad.pod.folded_blades`). Not for the bill or the masses: the airplane has them once."""
+    from feather.cad import pod
+
+    folded = pod.folded_blades(params) if params["folding_propeller"] else {}
+    out = []
+    for part in parts:
+        if part.name in folded:
+            part, back = copy.copy(part), copy.copy(part)
+            part.state, back.state, back.shape = "open", "folded", folded[part.name]
+            out += [part, back]
+        else:
+            out.append(part)
+    return out
+
+
 def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
     """The 3D view's data (`make_explorer.pack_mesh`) of the flown `parts`, each its own mesh with what the page says of it; `rows`:
     the bill of materials (`bom.bom_rows`), of which each part gets its row's number. `thin` is how thick a part inside the wing
@@ -350,7 +368,7 @@ def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dic
     rows = bom.bom_rows(parts)
     return dict(
         sheets=[(f"drawings/sheet_{k + 1:02d}.png", title) for k, title in enumerate(titles)],
-        bom=rows, stock=bom.stock_to_buy(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, flown, rows), about=about,
+        bom=rows, stock=bom.stock_to_buy(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, with_folded_blades(params, flown), rows), about=about,
     )
 
 
