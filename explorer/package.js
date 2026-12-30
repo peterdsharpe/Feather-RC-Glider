@@ -134,7 +134,7 @@
   const doNext = () => [
     `<b>Trial pieces,</b> in spare stock: a leading edge sanded to ${f(1e3 * L.leading_edge_radius_min, 1)} mm radius, a rib tail cut to ${f(1e3 * L.rib_tail_depth_min, 1)} mm, and the printed box that shows the LW-PLA’s density (${tabLink('drawings', 'the drawings’ notes')}).`,
     pk.joint ? `<b>A trial root joint,</b> loaded until it breaks. ${buildPart(/^Wing/)}, step 1 has the weights.` : '',
-    `<b>The wing.</b> Weigh each part against ${link('cad/masses.txt', 'its CAD mass')}, and time the first half. Proof-load the joint before you cover it.`,
+    `<b>The wing.</b> Weigh each part against its mass in ${link('bill-of-materials.csv', 'the bill of materials')}, and time the first half. Proof-load the joint before you cover it.`,
     `<b>The pod, the boom, and the tail</b> (parts ${part(/^Pod/)} and ${part(/^Tail/)}).`,
     `<b>Weigh and balance:</b> CG ${cg} behind the wing root’s leading edge, before the wing’s mount is glued (part ${part(/^Balance/)}). Then the linkage.`,
     `<b>A hand glide,</b> then the motor. Time glides in calm air, early in the morning: ${f(sinkOf('polar'), 3)} m/s is the prediction in ordinary air${ok(sinkOf('polar_smooth')) ? `, ${f(sinkOf('polar_smooth'), 3)} m/s if that air is very smooth` : ''}.`,
