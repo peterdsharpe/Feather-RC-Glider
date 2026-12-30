@@ -94,26 +94,27 @@ def _simplified(points, tolerance: float):
 
 
 def _tube(rings, closed: bool, caps: bool):
-    """(points, triangles) between the `rings` of points (n, m, 3), each ring `closed` or an open row; `caps` close the ends."""
+    """(points, triangles) between the `rings` of points (n, m, 3), each ring `closed` or an open row; `caps` close the ends, but
+    for a loop, whose last ring is its first."""
     n, m = rings.shape[:2]
     i, j = (q.ravel() for q in np.meshgrid(np.arange(n - 1), np.arange(m if closed else m - 1), indexing="ij"))
     k = (j + 1) % m
     a, b, c, e = i * m + j, i * m + k, (i + 1) * m + k, (i + 1) * m + j
     points, faces = [rings.reshape(-1, 3)], [np.stack([a, b, c], axis=1), np.stack([a, c, e], axis=1)]
-    along = rings[-1].mean(axis=0) - rings[0].mean(axis=0)
-    if closed and np.cross(rings[0], np.roll(rings[0], -1, axis=0)).sum(axis=0) @ along < 0:  # Its faces outward
+    first, last = rings[1].mean(axis=0) - rings[0].mean(axis=0), rings[-1].mean(axis=0) - rings[-2].mean(axis=0)
+    if closed and np.cross(rings[0], np.roll(rings[0], -1, axis=0)).sum(axis=0) @ first < 0:  # Its faces outward
         faces = [q[:, ::-1] for q in faces]
     if caps:
         import cadquery as cq
 
         start = n * m
-        for ring, outward in ((rings[0], -1), (rings[-1], 1)):
+        for ring, outward in ((rings[0], -first), (rings[-1], last)):
             wire = cq.Wire.makePolygon([cq.Vector(*q) for q in ring[np.append(True, np.linalg.norm(np.diff(ring, axis=0), axis=1) > 1e-6)]], close=True)
             vertices, cap = cq.Face.makeFromWires(wire).tessellate(1.0)
             vertices, cap = np.array([v.toTuple() for v in vertices]), np.array(cap, dtype=int)
             normal = np.cross(vertices[cap[:, 1]] - vertices[cap[:, 0]], vertices[cap[:, 2]] - vertices[cap[:, 0]]).sum(axis=0)
             points.append(vertices)
-            faces.append((cap if outward * (normal @ along) > 0 else cap[:, ::-1]) + start)
+            faces.append((cap if normal @ outward > 0 else cap[:, ::-1]) + start)
             start += len(vertices)
     return np.vstack(points), np.vstack(faces)
 
@@ -130,19 +131,21 @@ def _swept(part):
     path, heights, ups = path[some], heights[some], ups[some]
     steps = np.diff(path, axis=0)
     steps /= np.linalg.norm(steps, axis=1, keepdims=True)
-    before, after = np.vstack([steps[:1], steps]), np.vstack([steps, steps[-1:]])
+    loop = np.linalg.norm(path[-1] - path[0]) < 1e-6  # As a rubber band: its last piece meets its first
+    before, after = np.vstack([steps[-1:] if loop else steps[:1], steps]), np.vstack([steps, steps[:1] if loop else steps[-1:]])
     cut = before + after  # The normals of the planes that the pieces meet in
     turned_back = np.linalg.norm(cut, axis=1) < 0.2
     cut[turned_back] = after[turned_back]
     if part.ends is not None:
         cut[[0, -1]] = part.ends
-    rings = []
+    rings, rings_up = [], np.zeros(3)
     for k, (p, up, h) in enumerate(zip(path, ups, heights)):
         d = before[k]
         if np.linalg.norm(np.cross(up, d)) < 1e-6:  # Any normal there, as `assembly.stock_shape`; the last one's, if it has one
             up = rings_up if k else np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
         up = up - (up @ d) * d
         up /= np.linalg.norm(up)
+        up = -up if k and up @ rings_up < 0 else up  # Half a turn leaves the section as it is, and the piece untwisted
         side = np.cross(up, d)
         if len(part.section) == 1:
             angle = np.linspace(0, 2 * np.pi, 20, endpoint=False)
@@ -153,7 +156,9 @@ def _swept(part):
         rings.append(p + ring)
         # The section's height direction carried round the bend, for a path that turns onto it
         rings_up = up - (up @ after[k]) * after[k] if np.linalg.norm(np.cross(up, after[k])) > 1e-6 else -d
-    return _tube(np.array(rings), closed=True, caps=True)
+    if loop:
+        rings[-1] = min((np.roll(rings[0], k, axis=0) for k in (0, len(rings[0]) // 2)), key=lambda ring: np.linalg.norm(ring - rings[-1]))
+    return _tube(np.array(rings), closed=True, caps=not loop)
 
 
 def _without_tabs(part):
