@@ -72,9 +72,9 @@ horn_hole_diameter = wire_diameter  # Printed undersize, drilled to the wire
 hole_play = 0.02  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire (judged)
 rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judged: 1 MPa in the glue at 13 N)
 rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
-guide_spacing = 100.0  # The most between guides: what keeps a rod from buckling (`pushrod_loads`)
+guide_spacing = 95.0  # The most between guides: what keeps a rod from buckling (`pushrod_loads`)
 guide_bore = 1.0  # Slides on the rod, which leans on one side of it
-last_guide_lift = 3.0  # Of the last guide's bores over the others', so that the rod's bend goes over two guides and stays off the boom (judged)
+last_guide_shift = (1.0, 3.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
 guide_wall, guide_length = 0.6, 2.5  # Round the bores, and along the boom (judged)
 rod_y = 1.5  # Of each rod, to either side of the boom's axis, as the wing mount's passages (`rod_height`)
 servo_stroke = 7.0  # The least of the brick's linear servos, end to end (judged from Spektrum's like ones, 7 to 9 mm: MEASURE it, Buzzard publishes none)
@@ -391,19 +391,19 @@ def horn_hole(params: dict, side: int = 1, deflection: float = 0.0) -> onp.ndarr
 
 
 def pushrod_guides(params: dict) -> onp.ndarray:
-    """(x, z) [mm] of the bores of each printed guide on the boom, evenly spaced between the wing mount and the horn, so that no
-    length of rod, the last one up to the horn neither, is over `guide_spacing`; all level but the last (`last_guide_lift`)."""
+    """(x, y, z) [mm] of the right bore of each printed guide on the boom, evenly spaced between the wing mount and the horn, so that no
+    length of rod, the last one up to the horn neither, is over `guide_spacing`; all in line but the last (`last_guide_shift`)."""
     x0, z, hole = passage_end(params), geo.boom_z * MM + rod_height(params), horn_hole(params)
-    rise = onp.hypot(hole[1] - rod_y, hole[2] - z - last_guide_lift)
+    out, up = last_guide_shift
+    rise = onp.hypot(hole[1] - rod_y - out, hole[2] - z - up)
     n = int(onp.ceil((hole[0] - x0) / (guide_spacing**2 - rise**2) ** 0.5))
-    return onp.array([(x0 + (hole[0] - x0) * k / n, z + (last_guide_lift if k == n - 1 else 0.0)) for k in range(1, n)])
+    return onp.array([(x0 + (hole[0] - x0) * k / n, rod_y + out * (k == n - 1), z + up * (k == n - 1)) for k in range(1, n)])
 
 
 def rod_slide(params: dict, deflection: float) -> float:
     """How far aft a rod has slid [mm] with its ruddervator `deflection` [deg] into the V, from where it is at 0: what keeps the
     length from the last guide to the horn's hole."""
-    x, z = pushrod_guides(params)[-1]
-    g = onp.array([x, rod_y, z])
+    g = pushrod_guides(params)[-1]
     return float(onp.linalg.norm(horn_hole(params, 1, deflection) - g) - onp.linalg.norm(horn_hole(params) - g))
 
 
@@ -421,7 +421,7 @@ def _rod_beam(params: dict, side: int = 1, deflection: float = 0.0):
     x0, z, hole = passage_end(params), geo.boom_z * MM + rod_height(params), horn_hole(params, side, deflection)
     guides = pushrod_guides(params)
     x = onp.r_[x0 - guide_spacing, x0, guides[:, 0], hole[0]]
-    yz = onp.vstack([[(side * rod_y, z)] * 2, onp.c_[onp.full(len(guides), side * rod_y), guides[:, 1]], hole[1:]])
+    yz = onp.vstack([[(side * rod_y, z)] * 2, guides[:, 1:] * [side, 1], hole[1:]])
     return x, CubicSpline(x, yz, bc_type="natural")
 
 
@@ -494,20 +494,20 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
                       stroke=pull + push, trim=trim, most=most, glide_speed=slow, fast_speed=fast, dive_speed=dive)
 
 
-def pushrod_guide(params: dict, x: float, z: float) -> cq.Workplane:
-    """One guide for both rods [mm], glued on the boom at `x`, its bores at `z`: two bores on a web, its foot round the boom, its front edges rounded."""
+def pushrod_guide(params: dict, x: float, y: float, z: float) -> cq.Workplane:
+    """One guide for both rods [mm], glued on the boom at `x`, its bores at +-`y` and `z`: two bores on a web, its foot round the boom, its front edges rounded."""
     from feather.cad import pod
 
     zb, r, high = geo.boom_z * MM, guide_bore / 2 + guide_wall, z - geo.boom_z * MM
     x0 = x - guide_length / 2
     plane = cq.Workplane("YZ", origin=(x0, 0, zb))
-    body = plane.pushPoints([(rod_y, high), (-rod_y, high)]).circle(r).extrude(guide_length)
-    body = body.union(plane.center(0, high).rect(2 * rod_y, 2 * r).extrude(guide_length))
-    body = body.union(plane.polyline([(-rod_y, high), (rod_y, high), (rod_y, 0), (-rod_y, 0)]).close().extrude(guide_length))
+    body = plane.pushPoints([(y, high), (-y, high)]).circle(r).extrude(guide_length)
+    body = body.union(plane.center(0, high).rect(2 * y, 2 * r).extrude(guide_length))
+    body = body.union(plane.polyline([(-y, high), (y, high), (rod_y, 0), (-rod_y, 0)]).close().extrude(guide_length))
     body = body.faces("<X").edges().fillet(0.4)
     body = body.cut(pod._boom_bore(params, x0, x0 + guide_length))
     body = body.intersect(cq.Workplane("XY").box(20, 20, 20, centered=(True, True, False)).translate((x, 0, zb + 0.8)))
-    return body.cut(plane.pushPoints([(rod_y, high), (-rod_y, high)]).circle(guide_bore / 2).extrude(guide_length))
+    return body.cut(plane.pushPoints([(y, high), (-y, high)]).circle(guide_bore / 2).extrude(guide_length))
 
 
 def pushrod_parts(params: dict) -> list:
@@ -540,8 +540,8 @@ def pushrod_parts(params: dict) -> list:
             out.append(StockPart(name=f"pushrod_wire_{end}_{name}", group="linkage", material="music wire", stock=f"music wire {wire_diameter:g} mm", section=(wire_diameter,),
                                  density=wire_density, path=onp.array(pts), mirrored_twin=False, frame="airplane",
                                  label="bent through the servo's hole, with the V that sets the length" if end == "front" else "Z-bent through the horn's hole"))
-    for k, (x, z) in enumerate(pushrod_guides(params)):
-        shape = pushrod_guide(params, x, z)
+    for k, (x, y, z) in enumerate(pushrod_guides(params)):
+        shape = pushrod_guide(params, x, y, z)
         bed = onp.eye(4)
         bed[:3, :3] = [[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]]  # Standing on its rear face: x -> -z
         bed[:3, 3] = [-z, 0, x + guide_length / 2]
@@ -804,8 +804,8 @@ def strap_paths(params: dict, x: float) -> dict:
 
 def straps(params: dict) -> dict:
     """The two straps {name: (shape, area)} [mm, mm^2], each drawn 0.1 mm thick on what it lies on."""
-    thick, x = 0.1, onp.linspace(*strap_stations(params), 15)
-    u, out = onp.linspace(0, 1, 91), {}
+    thick, x = 0.1, onp.linspace(*strap_stations(params), 7)
+    u, out = onp.linspace(0, 1, 41), {}
     for name in ("outer", "inner"):
         rings, lengths = [], []
         for v in x:
@@ -877,6 +877,7 @@ def vtail_parts(params: dict) -> dict:
         "vtail_mount": (vtail_mount(params), hw.lw_pla_density),
         "vtail_horn_right": (vtail_horn(params, 1), pla_density),
         "vtail_horn_left": (vtail_horn(params, -1), pla_density),
+        **{f"pushrod_guide_{k + 1}": (pushrod_guide(params, *at), pla_density) for k, at in enumerate(pushrod_guides(params))},
     }
 
 

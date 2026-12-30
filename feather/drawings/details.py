@@ -694,7 +694,7 @@ def sheet_tail_linkage(params, perf, ctx):
     page.text((x_g, y_g + 0.12), "Guide, from ahead, 4:1", weight="bold")
     page.dimension(G([-tail.rod_y, gb.zmin]), G([tail.rod_y, gb.zmin]), -0.12, f"{2 * tail.rod_y:g}", text_side=1)
     page.leader(G([tail.rod_y, guides[0][1]]), G([tail.rod_y + 3.5, guides[0][1] + 0.5]), f"{tail.guide_bore:g} dia, {tail.guide_length:g} long")
-    page.text(G([-4, gb.zmin]) + [0, -0.55], f"{tail.rod_height(params):.1f} above the boom's axis;\nthe last one {tail.last_guide_lift:g} more", size=dr.FONT - 0.5)
+    page.text(G([-4, gb.zmin]) + [0, -0.55], f"{tail.rod_height(params):.1f} above the boom's axis;\nthe last one {tail.last_guide_shift[1]:g} more, its bores {2 * (tail.rod_y + tail.last_guide_shift[0]):g} apart", size=dr.FONT - 0.5)
     wire = next(p for p in tail.pushrod_parts(params) if p.name == "pushrod_wire_front_right").path
     x_w = x_g + 2.5
     W = lambda p: np.array([x_w, y_g - 0.65]) + s4 * (np.asarray(p)[..., :2] - [wire[0, 0], wire[0, 1]])  # noqa: E731
@@ -709,18 +709,18 @@ def sheet_tail_linkage(params, perf, ctx):
     # The rods' run, side view of the airplane, to scale
     line = tail.pushrod_paths(params)[1]
     n, sr = dr._choose((np.ptp(line[:, 0]) + 40, 60), (page.width - 1.0, 1.5))
-    yr = page.bottom + 1.75
+    yr = page.bottom + 1.3
     o5 = np.array([dr.EDGE + 0.4 - sr * (line[0][0] - 20), yr])
     R = lambda p: o5 + sr * (np.asarray(p, dtype=float) - [0, zb])  # noqa: E731
     x_b = np.array([line[0][0] - 20, params["x_tail"] * MM])
     rad = np.array([pod.boom_radius(params, x) for x in x_b])
     page.polygon([R([x_b[0], zb - rad[0]]), R([x_b[1], zb - rad[1]]), R([x_b[1], zb + rad[1]]), R([x_b[0], zb + rad[0]])], lw=dr.THIN, fill=FILL["boom"])
-    for x, z in guides:
+    for x, _, z in guides:
         w = tail.guide_length / 2
         page.polygon([R([x - w, zb + 2]), R([x + w, zb + 2]), R([x + w, z + 1.1]), R([x - w, z + 1.1])], lw=dr.THIN, fill=FILL["printed"], zorder=5)
     page.line([R(q) for q in line[:, [0, 2]]], color="#303030", lw=1.0, zorder=6)
     page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image", weight="bold")
-    marks = [(line[0, 0], "servo", "left"), (tail.passage_end(params), "wing mount's end", "center"), *[(x, f"guide {k + 1}", "center") for k, (x, _) in enumerate(guides)], (line[-1, 0], "horn", "right")]
+    marks = [(line[0, 0], "servo", "left"), (tail.passage_end(params), "wing mount's end", "center"), *[(x, f"guide {k + 1}", "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
     for x, name, ha in marks:
         page.line([R([x, zb - 4]), R([x, zb - 14])], color=dr.DIM, lw=dr.THIN, zorder=5)
         page.text(R([x, zb - 15]) + [0, -0.12], f"{name}\nx {x:.1f}", ha=ha, size=dr.FONT - 0.5)
@@ -730,7 +730,7 @@ def sheet_tail_linkage(params, perf, ctx):
         notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "
                   f"an upper bound). Between guides it buckles at {q['buckling']:.2f} N",
                   f"- Free play {q['play']:.2f} deg of the ruddervator, if each hole is {tail.hole_play:g} mm wider than its wire (judged). At the dive speed the rod gives {q['give']:.1f} deg"]
-    _note(page, (dr.EDGE, page.bottom + 0.75), notes, 118)
+    _note(page, (dr.EDGE, page.bottom + 0.3), notes, 118)
     return [page]
 
 

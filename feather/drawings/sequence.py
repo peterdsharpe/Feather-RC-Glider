@@ -325,7 +325,7 @@ def _pushrods(params, perf, sheets) -> list:
         "them into the horns' holes, from the V's middle outward",
         f"Slide the {len(guides)} guides on both rods, in their order on the print's bed, the tall one last; the rods from behind through the wing mount's passages. Lay each rod's end beside its horn's wire, {tail.rod_lap:.0f} mm "
         f"of it, bind them with thread, wet it with thin CA. Glue the guides on the boom at x "
-        + ", ".join(f"{x:.0f}" for x, _ in guides) + ", with slow epoxy, all in one line as seen from above. The rods bend up to the horns by themselves, and lean on the last guide: no play there. They must slide by the weight of a few grams",
+        + ", ".join(f"{x:.0f}" for x in guides[:, 0]) + ", with slow epoxy, all in one line as seen from above. The rods bend up to the horns by themselves, and lean on the last guide: no play there. They must slide by the weight of a few grams",
         f"Servos centered, trims at zero, V-tail mix on. Bend the front wires: a hook through the servo's hole, then a V {tail.adjuster[2]:g} mm high, lying flat. Tape both ruddervators in the plane of their fixed panels, hook in the front wires, bind and CA them to "
         "the rods as they lie. Peel the tape: neither may move",
         f"Throws: {throw_text(params, perf)}. Set them on the transmitter. Up elevator: both into the V. Right rudder: the right one down, the left one up",
