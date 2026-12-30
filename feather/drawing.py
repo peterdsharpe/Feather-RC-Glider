@@ -557,7 +557,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     z_cg = dsn.mass_props_TOGW.z_cg
     sheet.cg_symbol(side([x_cg, 0, z_cg]))
     sheet.np_symbol(side([x_np, 0, 0]))
-    sheet.text(side([x_cg, 0, z_cg]) + [-0.07, 0.06], "CG", ha="right", size=FONT_SIZE - 1)
+    sheet.text(side([x_cg, 0, z_cg]) + [-0.07, 0.06], "CG", ha="right", size=FONT_SIZE - 1, bbox=dict(fc="w", ec="none", pad=0.5))
     sheet.text(side([x_np, 0, 0]) + [0.06, -0.07], "NP", ha="left", va="top", size=FONT_SIZE - 1)
 
     ### Heights

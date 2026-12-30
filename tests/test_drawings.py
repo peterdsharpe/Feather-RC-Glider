@@ -18,6 +18,7 @@ import pytest  # noqa: E402
 
 from feather import design as d  # noqa: E402
 from feather import drawing  # noqa: E402
+from feather import geometry as geo  # noqa: E402
 from feather import drawings as dr  # noqa: E402
 from feather.cad import bom  # noqa: E402
 from feather.cad import wing  # noqa: E402
@@ -338,12 +339,13 @@ def test_sections_label_the_station_airfoil():
     params, perf, _ = load("A")
     params = {k: v for k, v in params.items() if not k.startswith("wing_tip_airfoil")}
     tip = with_tip(params)
+    root, middle, end = (f"{100 * geo.wing_airfoil_at(tip, e).max_thickness():.1f}% thick" for e in (0.0, 0.5, 1.0))
     flat = [" ".join(texts(pg.fig)) for pg in dr.sheet_sections(tip, perf, {"parts": []})]
-    assert "Airfoil: the root's (eta 0), 4.9% thick" not in flat[0] and "Airfoil: the root's (eta 0), 3.5% thick" in flat[0]
-    assert "Airfoil: at eta 0.500, blended linearly from the root's (eta 0, 3.5% thick" in flat[1]
-    assert "to the tip's (eta 1, 4.9% thick" in flat[2] and "Airfoil: at eta 0.950" in flat[2]
+    assert f"Airfoil: the root's (eta 0), {end}" not in flat[0] and f"Airfoil: the root's (eta 0), {root}" in flat[0]
+    assert f"Airfoil: at eta 0.500, blended linearly from the root's (eta 0, {root}" in flat[1]
+    assert f"to the tip's (eta 1, {end}" in flat[2] and "Airfoil: at eta 0.950" in flat[2]
     assert not any("Airfoil:" in s for s in (" ".join(texts(pg.fig)) for pg in dr.sheet_sections(params, perf, {"parts": []})))
-    for p, words, absent in ((tip, ("Blended linearly", "to the tip's airfoil, 4.9% thick,"), "The same airfoil"),
+    for p, words, absent in ((tip, ("Blended linearly", f"to the tip's airfoil, {end},"), "The same airfoil"),
                              (params, ("The same airfoil",), "Blended")):
         sheet, _ = drawing.general_arrangement(p, perf, mass_table=False)
         t = texts(sheet.fig)
@@ -402,7 +404,8 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
     assert all(row[0] in notes and row[1] in notes for row in dr.to_check_rows("A")) and "0.25 deg; 0.5 at the most" in notes
     assert not re.search(r"\b(cad|hw|hardware|constructions|feather)\.[a-z_]", notes), "a code name"
     # The steps name the sheets by their numbers
-    for title in ("Detail: edge strips", "Detail: root joint", "V-tail panel, full size", "Ribs, full size"):
+    assert "'Ribs, full size'" in notes and sum("Ribs, full size" in texts(f) for f in pages) > 1  # (Several sheets: by their title)
+    for title in ("Detail: edge strips", "Detail: root joint", "V-tail panel, full size"):
         number = next(k + 1 for k, f in enumerate(pages) if title in texts(f))
         assert re.search(rf"sheet\s+{number}\b", notes), title
     assert 'the sheet "' not in " ".join(notes.split())
@@ -547,7 +550,7 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     assert f"the web starts here, y {y0:.1f}" in joint and f"the web starts at y {y0:.1f}" in " ".join(spar.split())
     pod_sheet, shell = next(s for s in flat if "Pod at 1:1" in s), [p.shape.val().BoundingBox() for p in parts if p.name.startswith(("pod_shell", "pod_tail_cone"))]
     shell = max(q.xmax for q in shell) - min(q.xmin for q in shell)
-    assert any(f"shell {shell + d_:.1f}" in pod_sheet for d_ in (-0.05, 0.0, 0.05))
+    assert float(re.search(r"shell ([\d.]+)", pod_sheet)[1]) == pytest.approx(shell, abs=0.2)  # (A meshed shape's box is looser)
     assert all("Feather A: built-up wing, open bottom" in s for s in flat)  # Its plain name, in every title block
     for word in ("Detail: wing mount", "Detail: root joint", "Detail: pod across", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
         assert any(word in s for s in flat), word
