@@ -1087,6 +1087,9 @@ def sheet_vtail(params, perf, ctx):
                    np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
     page.leader(P(hx + fx / 2, hy), P(h + 7, hy + 10), f"horn foot {fx:g} x {fy:g}; hole {tail.horn_hole_diameter:g} at\n"
                 f"{tail.horn_hole_arm:g} above the hinge (the taped outer face), {tail.horn_height:g} high")
+    spring = tail.spring_path(params)
+    page.line(P(spring[:, 0], spring[:, 1]), color="#3050a0", lw=1.2, zorder=6)
+    page.leader(P(h, spring[1:3, 1].mean()), P(h - 14, spring[2, 1] + 8), f"return spring, on the outer face:\nY {spring[1, 1]:.1f} to {spring[2, 1]:.1f}")
     xmax = pts[:, 0].max()
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -0.35, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
@@ -1432,17 +1435,18 @@ def sheet_bom(params, perf, ctx):
             page.text((EDGE, bottom - 0.1), f"Total of the parts listed: {bom.total_mass(rows):.2f} g; of those that fly "
                       f"(not tooling): {flying:.2f} g", weight="bold")
         pages.append(page)
-    used = [[r["parts"], r["size_mm"], r["stock"]] for r in bom.consumables(params)]
-    if last - page.bottom < LINE * (len(used) + 5):
+    used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
+    if last - page.bottom < LINE * (len(used) + len(tools) + 8):
         page = Page("Bill of materials (continued)", LETTER, "none")
-        page.heading("Bill of materials: what is used up")
+        page.heading("Bill of materials: what is used up, and the tools")
         pages.append(page)
         last = page.top - 0.3
     page.text((EDGE, last - 0.4), "Used up in building (what stays on the airplane is in the model's glue, but for the D-box's sealer)"
               if params["wing_construction"] in ("A", "A'") else "Used up in building (what stays on the airplane is in the model's glue)", weight="bold")
     y = last - 0.4 - LINE
-    for name, amount, use in [("to buy", "how much", "for"), *used]:
-        page.text((EDGE, y), f"{name:44s}{amount:18s}{use}", weight="bold" if name == "to buy" else "normal")
+    for name, amount, use in [("to buy", "how much", "for"), *used, ("", "", ""), ("tools", "how many", "for"), *tools]:
+        if name:
+            page.text((EDGE, y), f"{name:46s}{amount:20s}{use}", weight="bold" if name in ("to buy", "tools") else "normal")
         y -= LINE
     return pages
 
@@ -1714,7 +1718,7 @@ def sheet_details(params, perf, ctx):
         return []
     from feather.drawings import details  # (Here: it draws with this module's pages)
 
-    return [page for f in (details.sheet_pod_sections, details.sheet_wing_mount, details.sheet_root_joint, details.sheet_tail_linkage, details.sheet_jig_section)
+    return [page for f in (details.sheet_pod_sections, details.sheet_propeller, details.sheet_wing_mount, details.sheet_root_joint, details.sheet_edge_strips, details.sheet_tail_linkage, details.sheet_jig_section)
             for page in f(params, perf, ctx)]
 
 

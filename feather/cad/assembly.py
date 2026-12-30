@@ -110,6 +110,16 @@ def stock_shape(part: StockPart) -> cq.Shape:
     """A StockPart [mm]: its section along each segment of its path (a round, or a rectangle whose height is along
     `up`), as a compound of straight pieces."""
     path = onp.asarray(part.path, dtype=float)
+    if part.ends is not None:  # Mitred: its edges run on to the planes that cut it
+        d = (path[1] - path[0]) / onp.linalg.norm(path[1] - path[0])
+        wires = []
+        for p, up, n in zip(path, part.up, part.ends):
+            up = up - onp.dot(up, d) * d
+            up = up / onp.linalg.norm(up)
+            side, (w, h) = onp.cross(up, d), part.section
+            corners = [p + a * w / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            wires.append(cq.Wire.makePolygon([cq.Vector(*(q + d * onp.dot(p - q, n) / onp.dot(d, n))) for q in corners], close=True))
+        return cq.Solid.makeLoft(wires, True)
     pieces = []
     for k in range(len(path) - 1):
         a, b = path[k], path[k + 1]
@@ -266,7 +276,7 @@ def mass_check(params: dict, parts: list = None) -> list:
          "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
          "it does not scale with the root chord (the saddle) or the boom (sleeves, collars)"),
         ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
-        ("pegs, wing band, battery straps", total([p.name for p in parts if p.group == "fastening"]), 0.0,
+        ("pegs, wing band, battery pad", total([p.name for p in parts if p.group == "fastening"]), 0.0,
          "the model has them in its glue: hardware.airframe_extras_mass"),
         ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),

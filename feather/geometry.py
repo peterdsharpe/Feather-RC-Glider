@@ -67,6 +67,7 @@ pod_fit_clearance = 0.1e-3  # Of the battery in its slot, on each side (as of bo
 battery_slot_front = 11.2e-3  # The slot starts behind the motor mount: its 1.2 mm plate and 10 mm boom socket
 battery_slide = 10e-3  # Of the battery in its slot, either way, to set the CG
 pod_clearance = 5e-3  # Between the end of the pod and the wing's leading edge, which the brick would hit
+pod_brick_room = 0.5e-3  # Between the brick and the shell over it, the tape under the brick included (judged; none until 2026-12-30)
 pod_lip = 1.5e-3  # Of the rims on the brick's tray that locate it, a printed wall outside it (feather/cad/pod.py)
 
 
@@ -89,7 +90,7 @@ def pod_size(params: dict) -> dict:
     cell_height = H + 3 * pod_fit_clearance  # Below the roof, and twice that above the floor (feather/cad/pod.py)
     cell_width = W + 4 * pod_fit_clearance
     end = np.softmax(brick_x + hw.brick_size[0] / 2, battery_slot_front + slot_length, softness=1e-3)
-    z_top = boom_z + boom / 2 + pod_tray + hw.brick_size[2] + shell
+    z_top = boom_z + boom / 2 + pod_tray + hw.brick_size[2] + pod_brick_room + shell
     z_bottom = boom_z - boom / 2 - pod_tray - cell_height - hw.pod_slot_wall - shell
     return dict(
         length=end + shell,

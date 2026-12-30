@@ -379,19 +379,21 @@ def test_board_and_tabs():
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
 def test_rib_caps_reach_the_trailing_edge_strip(name):
     """Each rib's caps run on to the trailing-edge strip and lap it where the section has room over it (else they butt
-    on its edge), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
+    on its edge, as an inner rib's bottom one does, ahead of the splice there), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
     p = DESIGNS[name]()
     te_w = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
     for r in b._build(p)["extra"]["ribs"]:
         st, body = r["station"], r["body"]
         strip = st.te_strip_polygon()
         for upper in (True, False):
-            seg, t, n = st.rib_cap(upper, body["x_rib_caps"], body["x_tail_end"])
+            laps = upper or not r["spliced"]
+            assert r["spliced"] == (0 < r["y"] < p["span"] / 2e-3 - 1)
+            seg, t, n = st.rib_cap(upper, body["x_rib_caps"], body["x_tail_end"], laps)
             inner = seg - n * t[:, None]
             x = st.x_te + 0.2 * te_w
             (m, e, _), z = st.te_strip(), (st.z_upper if upper else st.z_lower)(0.0, x)
             over = abs(z - (m[1] + (x - m[0]) * e[1] / e[0])) * e[0] - st.te_h / 2  # The section's room over the strip there
-            assert seg[-1, 0] >= (x - 0.01 if over > 0.03 else st.x_te - 1e-6), (r["y"], upper, over)  # Lapped on it, or to it
+            assert seg[-1, 0] >= (x - 0.01 if over > 0.03 and laps else st.x_te - 1e-6), (r["y"], upper, over)  # Lapped on it, or to it
             assert np.isclose(t[seg[:, 0] <= body["x_rib_caps"] + 1.0].max(), st.t_rc)
             lap = seg[:, 0] >= st.x_te + 0.2  # Past the strip's front corners, which its slope moves
             over = inner[lap]
@@ -456,7 +458,7 @@ def test_each_half_slides_onto_the_brace(name, bays, span):
     assert part.mass() + 4 * brace["bond_area"] * 0.2 * 1.2e-9 < 0.7 * b.hw.wing_joint_mass[p["wing_construction"]]  # 0.2 mm of epoxy; the rest for the tips
     plate = assembly.part_shape(part)
     assert plate.isValid() and plate.Volume() < part.area() * part.thickness  # Filed from its blank
-    near = [q for q in b.parts(p) if q.group in ("spar_cap", "web", "dbox", "rib", "rib_cap", "riblet", "le_strip")]
+    near = [q for q in b.parts(p) if q.group in ("spar_cap", "web", "dbox", "rib", "rib_cap", "riblet", "le_strip") or q.name == "root_gusset"]
     obstacles = {n: s for q in near for n, s in assembly.placed(p, q) if s.BoundingBox().ymin < 60 and s.BoundingBox().ymax > -60}
     g = np.radians(p["wing_dihedral"])
 
@@ -470,3 +472,82 @@ def test_each_half_slides_onto_the_brace(name, bays, span):
         assert worst(b.slide_direction(p), side) < 0.05  # mm^3
     if name == "A1_h1_b5_thincaps" and bays is None:
         assert worst((0.0, 1.0, 0.0), -1) > 0.5  # As it was drawn before
+
+
+def _varied(name, bays, span):
+    p = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
+    p.update(span=span, rib_spacing=span / 2 / bays)
+    return dict(p, riblet_spacing=p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04)))
+
+
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 4, 1.75), ("A_h1_b4_x", 5, 1.55), ("A_h1_b4_x", 6, 1.35), ("A1_h1_b5_thincaps", 5, 1.75), ("H_h1_b5_x", 5, 1.55)])
+def test_trailing_edge_strip_is_straight_lengths_spliced_at_the_ribs(name, bays, span):
+    """One straight length a bay, no bend in any, meeting its neighbours on the ribs along one mitre, with no gap and no overlap;
+    a splice lies under each such joint, against both, and holds the moment there with its margins, counted here afresh."""
+    pytest.importorskip("cadquery")
+    from feather.cad import assembly
+
+    p = _varied(name, bays, span)
+    parts = {q.name: q for q in b.parts(p)}
+    strips = [parts[f"te_strip_{k + 1}"] for k in range(bays)]
+    assert sum(q.group == "te_strip" for q in parts.values()) == bays and all(len(q.path) == 2 for q in strips)
+    assert np.allclose([q.path[1, 1] for q in strips], b.rib_stations(p)[1:])
+    shapes = {q.name: assembly.part_shape(q) for q in parts.values() if q.name.startswith("te_")}
+    for a, c in zip(strips[:-1], strips[1:]):
+        assert np.allclose(a.path[1], c.path[0]) and np.allclose(a.ends[1], c.ends[0])
+        assert shapes[a.name].isValid() and shapes[a.name].intersect(shapes[c.name]).Volume() < 1e-3
+        ends = [np.array([v.toTuple() for v in shapes[q.name].Vertices()]) for q in (a, c)]
+        near = [e[np.argsort(np.linalg.norm(e - a.path[1], axis=1))[:4]] for e in ends]
+        assert max(np.min(np.linalg.norm(near[1] - v, axis=1)) for v in near[0]) < 0.03  # The same cut, corner on corner
+    te, section = b.hw.cap_stocks[C.settings_of(p).te_strip], C.wing_structure(p)["section"]
+    modulus = te["height"] * te["width"] ** 2 / 6
+    moment = section["films"] * section["film_tension"] * p["rib_spacing"] ** 2 / 12  # The model's pull, on a bay
+    splices = b.te_splices(p)
+    assert [q["rib"] for q in splices] == list(range(1, bays))
+    for q in splices:
+        lengths = [np.linalg.norm(np.diff(strips[k].path, axis=0)) / 1e3 for k in (q["rib"] - 1, q["rib"])]
+        assert q["moment"] == pytest.approx(moment * (max(lengths) / p["rib_spacing"]) ** 2)
+        load = q["moment"] * 1.5 * b.FITTING_FACTOR
+        assert q["stress"] == pytest.approx(load / modulus) and q["margin"] > 2.0
+        # The glue on one side: where the splice's half lies on the strip, a couple of shear about its middle
+        w, half, arm = te["width"] * 1e3, np.radians(abs(q["turn"])) / 2, q["arm"]
+        side = np.array([[0, -w / 2], [arm, -w / 2], [arm, w / 2], [0, w / 2]])
+        turn = np.array([[np.cos(half), np.sin(half)], [-np.sin(half), np.cos(half)]])
+        lap = _overlap(side, np.array([[-w, -w / 2], [2 * arm, -w / 2], [2 * arm, w / 2], [-w, w / 2]]) @ turn)
+        assert lap > 0.6 * w * arm and q["bond_margin"] >= b.BRACE_BOND_MARGIN
+        rough = load * 1e3 * np.hypot(arm, lap / arm) / 2 / (lap * (arm**2 + (lap / arm) ** 2) / 12)  # [MPa], of a rectangle as long and as large
+        assert q["bond_stress"] / 1e6 == pytest.approx(rough, rel=0.25)
+        splice = shapes[f"te_splice_{q['rib']:02d}"]
+        for k in (q["rib"], q["rib"] + 1):  # Against both
+            assert splice.distance(shapes[f"te_strip_{k}"]) < 0.02 and splice.intersect(shapes[f"te_strip_{k}"]).Volume() < 0.3
+    assert "TOO WEAK" not in b.splice_note(p)
+
+
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 4, 1.75), ("A_h1_b4_x", 6, 1.35), ("H_h1_b5_x", 5, 1.55)])
+def test_root_ribs_tail_is_joined_to_the_spar(name, bays, span):
+    """The root rib's tail reaches no cap, for the brace's way in; its gusset reaches the rib, the web and both caps (a glue line, 0.1 mm), keeps clear
+    of the brace, and stays inside the wing's section."""
+    pytest.importorskip("cadquery")
+    from feather.cad import assembly
+
+    p = _varied(name, bays, span)
+    shapes = {n: s for q in b.parts(p) if q.name in ("root_gusset", "rib_00_tail", "web_00", "spar_cap_top_1", "spar_cap_bottom_1", "dihedral_brace")
+              for n, s in assembly.placed(p, q)}
+    gusset = shapes["root_gusset"]
+    assert gusset.isValid()
+    for other in ("rib_00_tail", "web_00", "spar_cap_top_1", "spar_cap_bottom_1"):
+        assert gusset.distance(shapes[other]) < 0.1 and gusset.intersect(shapes[other]).Volume() < 0.1, other
+    assert gusset.distance(shapes["dihedral_brace"]) > 0.03
+    (part,) = [q for q in b.parts(p) if q.name == "root_gusset"]
+    for u, v in part.outline:
+        x, y, z = (part.placement @ [u, v, part.thickness / 2, 1.0])[:3]
+        st = b.station(p, max(y, 0.0))
+        assert _inside(b._unturn(np.array([[x, z]]), st.t, st.x_spar, st.xs), st.contour, 0.05).all()
+
+
+def test_leading_edge_strip_says_where_to_crack_it():
+    p = _varied("A_h1_b4_x", 4, 1.55)
+    (strip,) = [q for q in b.parts(p) if q.name == "le_strip"]
+    found = b.turns(strip.path)
+    assert found and all(f"{u:.1f} ({abs(a):.1f} deg" in strip.label for _, u, a in found)
+    assert np.allclose([strip.path[k, 1] for k, _, _ in found], [y for y in b.rib_stations(p) if np.any(np.isclose(strip.path[[k for k, _, _ in found], 1], y))])

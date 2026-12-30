@@ -60,7 +60,7 @@ def consumables(params) -> list[dict]:
     built_up, ribbed = kind in ("A", "A'"), kind in ("A", "A'", "H")
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
     out = [("thin CA", "caps to web and ribs, rib caps, springs, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, boom, collars, shell", "2 x 15 g")]
+           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, trailing edge's splices, boom, collars, shell, hub", "2 x 15 g")]
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
                 ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",
@@ -72,10 +72,32 @@ def consumables(params) -> list[dict]:
     if skin is not None or not built_up:
         out.append(("laminating epoxy, thin, slow", "the skins' layups: no more than 0.8 g to each g of cloth", "30 g mixed"))
         out.append(("Mylar release sheet, 0.1-0.2 mm", "under and over the layups; wiped with release wax", "0.5 m^2"))
-    out += [("double-sided foam tape, 1 mm", "brick on its tray", "30 x 20 mm"),
+    out += [("double-sided transfer tape, 0.1 mm", "brick on its tray (foam tape would lift it into the shell)", "30 x 20 mm"),
+            ("thin release film, 0.01 mm", "one wrap round the dummy brace; no wax near the joint", "50 x 50 mm") if ribbed else
+            ("release wax", "the mold sheets", "a little"),
             ("clear tape, 12 mm", "shell's top and battery hatch, renewed each time they are opened", "one roll"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
     return [dict(zip(COLUMNS, ("consumable", item, "used up", "bought", "", use, amount, "as needed", "", ""))) for item, use, amount in out]
+
+
+def tools(params) -> list[dict]:
+    """Rows of the BOM (`COLUMNS`, no masses) for the tools that the build sequence names and the package does not make."""
+    ribbed, built_up = params["wing_construction"] in ("A", "A'", "H"), params["wing_construction"] in ("A", "A'")
+    half = params["span"] / 2 * 1e3
+    out = [("flat board, 0.2 mm true", "the wing half's jig stands on it; another for the joining", f"{half + 100:.0f} x 350 mm"),
+           ("printer, 0.4 mm nozzle", "the jig, the pod, the mounts, the horns", "bed 220 x 220 mm"),
+           ("carbon cutting: razor saw or diamond disk", "strips, rib caps, 3 mm plate, the boom (wear a mask; wet it)", "one"),
+           ("flat needle files and a sanding block", "the brace's edges, the strips' mitres, scarfs", "a set"),
+           ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),
+           ("straightedge, square, calipers", "straightness, the web, stock as bought", "one each"),
+           ("M2 countersunk driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each")]
+    if built_up:
+        out[1:1] = [("Cricut Maker with its knife blade", "the balsa (cut/)", "mat 12 x 24 in"),
+                    ("sandbags, 0.5 kg, long and thin", "press the D-box into its cradle, end to end", f"{half / 100:.0f}")]
+    if ribbed:
+        out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),
+                ("foam blocks, clothes-pegs, a 20 mm strap", "the joined wing's rests; the root ribs; the proof load", "4, 4, 1")]
+    return [dict(zip(COLUMNS, ("tool", item, "kept", "bought", "", use, amount, "", "", ""))) for item, use, amount in out]
 
 
 def describe(part) -> tuple[str, str, str]:
@@ -96,6 +118,8 @@ def describe(part) -> tuple[str, str, str]:
     shape = None if part.shape is None else part.shape.val() if hasattr(part.shape, "val") else part.shape
     size = "" if shape is None else " x ".join(f"{v:.1f}" for v in extent(shape))
     stock = part.label if bought else cloth(part.material) or ""
+    if part.printed and part.group == "propeller":
+        stock = part.label
     if part.group == "printed":
         stock = f"{part.material} {'foamed ' if part.material == 'LW-PLA' else ''}at {part.density / 1e3:.2f} g/cm^3 (settings: notes)"
     return kind, stock, size
