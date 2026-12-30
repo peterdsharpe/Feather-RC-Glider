@@ -79,6 +79,20 @@ folding_propeller_drag_area = 0.015 * propeller_drag_area
 # The motor and the brick stand in the flow, which AeroBuildup's smooth pod leaves out: about 1.5 cm^2 at
 # a drag coefficient of about 0.8, an estimate (no data for such small parts).
 pod_excrescence_drag_area = 1.2e-4  # m^2
+# What else stands in the air on the designs of `feather.constructions`, and is in no aerodynamic model (Peter, 2026-12-30): drag
+# areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
+# Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the printed mounts at 0.5 on
+# their area outside the boom (0.3 to 0.9), the wing's in the pod's wake; the lines' friction along their length as on a
+# thin cylinder. Their sum is likely 6.3 cm^2, between 4.1 and 8.9
+exposed_drag_areas = dict(
+    wing_band=2.1e-4,  # 1 mm of rubber, 206 mm of it across the flow
+    wing_pegs=0.7e-4,  # The ends of two 3 mm pegs
+    wing_mount=1.4e-4,
+    tail_mount=0.9e-4,
+    horns=0.35e-4,
+    return_springs=0.3e-4,  # 0.3 mm wire
+    pull_lines=0.6e-4,  # 0.2 mm, 0.75 m of each along the boom
+)
 propeller_diameter = 5 * u.inch
 propeller_pitch = 3 * u.inch
 propeller_static_thrust_test = dict(  # GWS EP-5030 on the EX1103 6000 kV, 1S [Buzzard]
@@ -440,10 +454,13 @@ rib_tail_depth_min = 1.0e-3
 leading_edge_radius_min = 0.5e-3
 
 # The drag of the step under an open-bottomed wing (A, H), on the step's depth: an ESTIMATE from a shear balance along
-# the separated bubble (0.11 of the step's depth, at a lower-surface pressure coefficient of 0.28 ahead of it), between
-# 0.03 (laminar to reattachment) and 0.18 (turbulent joints, Hoerner). No measurement at this step Reynolds number, about
-# 1000, was found: .scratch/round14-2026-12-29/step-drag.md. A glide test, open against faired, would settle it.
-step_drag_coefficient = 0.08
+# the separated bubble, K_e (1 - Cp_s): K_e 0.07 (0.02 to 0.21), Cp_s the lower side's pressure coefficient ahead of the
+# step, 0.28; so 0.014 to 0.15. The shear along the bubble less the friction of the fairing that stands for it
+# (`constructions.air_section`), which is turbulent (`feather.transition`): K_e was 0.11 until 2026-12-30, when the fairing's
+# friction was laminar, and part of that is now counted there. No measurement at this step (Reynolds number about 1000 on
+# its depth) was found, and the shear layer is only probably transitional before it reattaches (judged, 75%):
+# .scratch/round14-2026-12-29/step-drag.md. A glide test, open against faired, would settle it.
+step_drag_coefficient = 0.05
 
 # The clear nitrate dope that keeps damp out of the bare D-box (A, A'), on its outside, dry [kg/m^2]: one thin coat,
 # thinned 1:1 (judged). A water-based sealer would warp sheet this thin.
@@ -455,6 +472,9 @@ balsa_bending_strength = 21.6e6 * _balsa_scale  # Modulus of rupture, along the 
 balsa_compressive_strength = 15.5e6 * _balsa_scale  # Along the grain: 9.3 MPa, 4% over [WH]'s 14.9 scaled
 balsa_shear_strength = 2.1e6 * _balsa_scale  # Along the grain (as a vertical-grain web carries it): 1.3 MPa
 balsa_transverse_ratio = 0.015  # E_T / E_L, as in structure.sheet_buckling_stress
+# Across the grain, in tension: JUDGED, 1 MPa at 160 kg/m^3 scaled the same way (no source found; pull a butt-glued coupon).
+# It is what an end-grain joint on the side of a vertical-grain web holds: a tenth or less of the strength along the grain
+balsa_cross_grain_strength = 1.0e6 * _balsa_scale  # 0.6 MPa
 # Sheet stock [m]: 1/64, 1/32, 3/64, 1/16, 3/32 in; sold 3 or 4 in wide, 36 in long, cut to the cutting mat.
 balsa_sheet_stocks = tuple(k / 64 * u.inch for k in (1, 2, 3, 4, 6))
 balsa_sheet_width = 4 * u.inch

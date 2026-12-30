@@ -22,6 +22,7 @@ import aerosandbox.tools.pretty_plots as p
 
 from feather import design as d
 from feather import geometry as geo
+from feather import transition
 
 XFOIL_COMMAND = str(Path("~/.local/bin/xfoil").expanduser())
 XFOIL_N_POINTS = 180  # Panels XFoil repanels the airfoil to
@@ -84,6 +85,7 @@ def compare_airfoil(
     n_crits=(9.0, 5.0),
     alphas=np.arange(-4, 12.01, 0.5),
     xfoil_command: str = XFOIL_COMMAND,
+    xtr_lower: float = 1.0,
 ) -> list:
     """
     Polars of `airfoil` from XFoil and from NeuralFoil ("medium" and "large"), at the Reynolds
@@ -91,7 +93,7 @@ def compare_airfoil(
 
     XFoil repanels to `XFOIL_N_POINTS` points, runs up to 150 iterations, and sweeps up from 0 deg and
     down from 0 deg, so that each point starts from a converged neighbour. Its unconverged points are
-    dropped, and NeuralFoil runs at the converged angles.
+    dropped, and NeuralFoil runs at the converged angles. Both with the lower side turbulent from `xtr_lower` (x/c) on.
 
     Returns a list of dicts, one per (Re, Ncrit), each with 'Re', 'n_crit', and 'xfoil',
     'neuralfoil_medium', 'neuralfoil_large', each a dict of arrays 'alpha' [deg], 'CL', 'CD', 'CM'
@@ -108,6 +110,7 @@ def compare_airfoil(
                 airfoil=airfoil.to_airfoil() if hasattr(airfoil, "to_airfoil") else airfoil,
                 Re=Re,
                 n_crit=n_crit,
+                xtr_lower=xtr_lower,
                 max_iter=150,
                 xfoil_command=xfoil_command,
                 xfoil_repanel_n_points=XFOIL_N_POINTS,
@@ -124,7 +127,7 @@ def compare_airfoil(
             result = dict(Re=Re, n_crit=n_crit, xfoil=xfoil)
             for size in ("medium", "large"):
                 nf = airfoil.get_aero_from_neuralfoil(
-                    alpha_deg=xfoil["alpha"], Re=Re, n_crit=n_crit, model_size=size
+                    alpha_deg=xfoil["alpha"], Re=Re, n_crit=n_crit, xtr_lower=xtr_lower, model_size=size
                 )
                 nf = dict(
                     alpha=xfoil["alpha"],
@@ -238,11 +241,9 @@ def compare_3d(dsn: d.Design, condition: dict) -> dict:
     """
     airplane, op_point = trimmed(dsn, condition)
     analyses = dict(
-        AeroBuildup=asb.AeroBuildup(airplane, op_point, model_size="medium"),
-        LiftingLine=asb.LiftingLine(airplane, op_point, model_size="medium"),
-        VortexLatticeMethod=asb.VortexLatticeMethod(
-            airplane, op_point, include_profile_drag=True
-        ),
+        AeroBuildup=transition.wing_analysis(dsn.params, model_size="medium")(airplane, op_point),
+        LiftingLine=transition.wing_analysis(dsn.params, asb.LiftingLine, model_size="medium")(airplane, op_point),
+        VortexLatticeMethod=transition.wing_analysis(dsn.params, asb.VortexLatticeMethod, include_profile_drag=True)(airplane, op_point),
     )
     q_S = op_point.dynamic_pressure() * airplane.s_ref
     out = {}
@@ -271,7 +272,7 @@ def spanwise_loads(dsn: d.Design, condition: dict) -> dict:
     `LiftingLine.get_spanwise_loads`. The reference axis is the spar, at params["spar_x_over_c"].
     """
     airplane, op_point = trimmed(dsn, condition)
-    ll = asb.LiftingLine(airplane, op_point, model_size="medium", spanwise_resolution=8)
+    ll = transition.wing_analysis(dsn.params, asb.LiftingLine, model_size="medium", spanwise_resolution=8)(airplane, op_point)
     ll.run()
     loads = ll.get_spanwise_loads(
         wing=0, axis_x_over_c=dsn.params["spar_x_over_c"], include_stall_margin=True
@@ -342,7 +343,7 @@ def main(path: str = "designs/design_2023.json"):
     dsn, perf, conditions = flight_conditions(params)
     report = [f"Design {path}: {1e3 * perf['mass']:.1f} g, min sink {perf['sink_rate']:.3f} m/s at {perf['speed']:.2f} m/s, Re {perf['reynolds']:.0f}"]
 
-    results = compare_airfoil(geo.wing_airfoil_at(params, geo.wing_centroid_eta(params)), perf["reynolds"])  # The mean chord's
+    results = compare_airfoil(geo.wing_airfoil_at(params, geo.wing_centroid_eta(params)), perf["reynolds"], xtr_lower=transition.lower_transition(params))  # The mean chord's
     plot_airfoil_validation(results, OUTPUT_DIR / "airfoil_validation.png")
     report += ["", "Airfoil, NeuralFoil versus XFoil:"] + summarize_airfoil(results)
 

@@ -24,12 +24,13 @@ import aerosandbox.numpy as np
 
 from feather import design as dsn_module
 from feather import hardware as hw
+from feather import transition
 
 ROOT = Path(__file__).resolve().parents[2]
 DESIGN_2023 = ROOT / "designs" / "design_2023.json"
 BUILD = ROOT / "build" / "performance"
 
-analysis = functools.partial(asb.AeroBuildup, model_size="medium")
+analysis = functools.partial(transition.wing_analysis, model_size="medium")  # Of a design's params
 
 ### Two thermals of Allen's model, 30 m above ground. Allen fit it to soundings at Desert Rock, Nevada, where
 # the convective velocity scale w* is zero at sunrise and largest near noon:
@@ -61,7 +62,7 @@ def _flexible_trim(opti, design, speed, mass_props, controls, bank_angle, gamma,
         controls=list(controls),
         bank_angle_deg=bank_angle,
         flight_path_angle_deg=gamma,
-        analysis=functools.partial(analysis, n_crit=n_crit),
+        analysis=analysis(design.params, n_crit=n_crit),
         opti=opti,
     )
     opti.subject_to(trim.op_point.alpha_deg == alpha)
@@ -134,7 +135,7 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
             controls=list(controls),
             bank_angle_deg=bank_angle,
             flight_path_angle_deg=gamma,
-            analysis=analysis,
+            analysis=analysis(design.params),
         )
         drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area
         new_gamma = -np.degrees(np.arcsin(drag / weight))
@@ -174,7 +175,7 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
             controls=list(controls),
             bank_angle_deg=bank_angle,
             flight_path_angle_deg=gamma,
-            analysis=analysis,
+            analysis=analysis(design.params),
         )
         correction = dsn_module.induced_drag_correction(design, trim, twist, camber)[0]  # As in the optimization
         drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area + correction
@@ -275,8 +276,8 @@ def trimmed_sweep(params, alphas=np.arange(-2.0, 20.01, 0.25), n_crit: float = 9
     def moment_and_aero(deflections):
         trimmed = airplane.with_control_deflections(deflections_deg={"Elevator": deflections})
         trimmed.xyz_ref = list(mass_props.xyz_cg)
-        aero = analysis(
-            airplane=trimmed, op_point=asb.OperatingPoint(velocity=speeds, alpha_deg=alphas), n_crit=n_crit
+        aero = analysis(design.params, n_crit=n_crit)(
+            airplane=trimmed, op_point=asb.OperatingPoint(velocity=speeds, alpha_deg=alphas)
         ).run()
         return aero["Cm"], aero
 

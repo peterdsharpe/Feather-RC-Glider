@@ -45,6 +45,7 @@ from feather import hardware as hw
 from feather import mass as mass_model
 from feather import propulsion
 from feather import structure
+from feather import transition
 
 
 def kulfan_parameters(airfoil_name: str) -> dict:
@@ -162,7 +163,8 @@ def mean_chord_airfoils(params: dict, mac):
         return airfoils
     sv, cv = constructions.settings_of(params), constructions.variables_of(params)
     built = {}
-    return [built.setdefault(id(a), constructions.air_section(a, mac, sv, cv, params["spar_x_over_c"])) for a in airfoils]
+    return [built.setdefault(id(a), _with_transition(params, constructions.air_section(a, mac, sv, cv, params["spar_x_over_c"])))
+            for a in airfoils]
 
 
 def mean_chord_airfoil(params: dict, mac):
@@ -173,7 +175,12 @@ def mean_chord_airfoil(params: dict, mac):
     """
     if not is_2026_construction(params):
         return geo.wing_airfoil_at(params, geo.wing_centroid_eta(params))
-    return air_sections(params, [mac])[0]
+    return _with_transition(params, air_sections(params, [mac])[0])
+
+
+def _with_transition(params: dict, section):
+    """`section`, to be analyzed alone, with the flow under it turbulent behind an open bottom's step (`feather.transition`)."""
+    return transition.OpenBottomAirfoil(section, transition.lower_transition(params)) if transition.has_open_bottom(params) else section
 
 
 def make_design(params: dict, wing_structure: dict = None) -> Design:
@@ -372,11 +379,17 @@ def save_params(params: dict, path: Path) -> None:
 def parasite_drag_area(params: dict, speed=None):
     """
     The drag area [m^2] that AeroBuildup leaves out: the propeller, stopped or folded, and the motor and
-    brick standing in the flow (see `feather.hardware`); and at `speed` [m/s], the faces of a built-up wing's
+    brick standing in the flow (see `feather.hardware`); what holds and moves the wing and the tail (`exposed_drag_area`); and at `speed` [m/s], the faces of a built-up wing's
     rib tails under an open bottom (`constructions.rib_drag_area`), in laminar skin friction.
     """
     propeller = hw.folding_propeller_drag_area if params["folding_propeller"] else hw.propeller_drag_area
-    return propeller + hw.pod_excrescence_drag_area + rib_drag_area(params, speed)
+    return propeller + hw.pod_excrescence_drag_area + exposed_drag_area(params) + rib_drag_area(params, speed)
+
+
+def exposed_drag_area(params: dict) -> float:
+    """The drag area [m^2] of the mounts, the wing's band and pegs, the horns, springs and lines (`hardware.exposed_drag_areas`),
+    on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
+    return sum(hw.exposed_drag_areas.values()) if is_2026_construction(params) else 0.0
 
 
 def rib_drag_area(params: dict, speed=None):
@@ -399,6 +412,9 @@ class Settings:
     variant: str = "new_wing"  # "new_wing": keep the start's V-tail panels; "clean_sheet": shape and size them too
     free_airfoil: bool = True
     round_nose: bool = True  # The first Kulfan weights of a free airfoil's two sides opposite: a round leading edge
+    # No chord longer than the one inboard of it (Peter, 2026-12-30). Left free, the chord dipped by 3 to 6 mm at the first rib, to
+    # score on the tip-stall rule; without the dip, the objective is 0.1% worse
+    chords_fall: bool = True
     convex_top: bool = True  # No hollow in the upper side, which the film spans (`geometry.upper_curvature`)
     free_planform: bool = True
     # The span: free between these bounds, or fixed at `span`
@@ -676,7 +692,7 @@ def _problem(
     wing_structure = wing_structure_of(p)
     design = make_design(p, wing_structure)
     mass_props = design.mass_props_TOGW
-    analysis = functools.partial(asb.AeroBuildup, model_size=settings.model_size)
+    analysis = transition.wing_analysis(p, model_size=settings.model_size)
     airfoil = geo.make_wing_airfoil(p)  # The root's
     # The airfoils on which the requirements on its shape hold: the root's and the tip's, between which every station's
     # is blended linearly (`geometry.wing_airfoil_at`), so that a requirement linear in the surfaces holds at every
@@ -884,7 +900,7 @@ def _problem(
     climb_camber = cambers[-1]
     climb, climb_rate, power = propulsion.climb(
         opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed,
-        extra_drag_area=rib_drag_area(p, climb_speed),
+        extra_drag_area=rib_drag_area(p, climb_speed) + exposed_drag_area(p),
         extra_drag=lambda trim: induced_drag_correction(
             design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag,
             settings.lifting_line_strips
@@ -1141,6 +1157,7 @@ def _problem(
         by_speed = [trim.deflections_deg["Elevator"] for trim in glides]
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
+            **({"wing_chords_fall": np.diff(p["wing_chords"]) <= 0} if settings.chords_fall and settings.free_planform else {}),
             boom_length=boom_length <= settings.boom_length_max,
             # The pod, with the brick on top of the boom, ends ahead of the wing:
             pod_clearance=p["x_nose"] + geo.pod_size(p)["length"] + geo.pod_clearance <= 0,

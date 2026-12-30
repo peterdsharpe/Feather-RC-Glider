@@ -22,14 +22,15 @@ import aerosandbox.numpy as np
 
 from feather import design as dsn_module
 from feather import hardware as hw
+from feather import transition
 from feather.analysis import performance as pf
 
 BUILD = pf.ROOT / "build" / "stability"
 
-METHODS = {
-    "AeroBuildup": functools.partial(asb.AeroBuildup, model_size="medium"),
-    "LiftingLine": functools.partial(asb.LiftingLine, model_size="medium"),
-    "VortexLatticeMethod": asb.VortexLatticeMethod,
+METHODS = {  # Each a function of a design's params (`design.wing_analysis`)
+    "AeroBuildup": pf.analysis,
+    "LiftingLine": functools.partial(pf.analysis, method=asb.LiftingLine),
+    "VortexLatticeMethod": functools.partial(transition.wing_analysis, method=asb.VortexLatticeMethod),
 }
 
 MODE_LABELS = {
@@ -73,7 +74,7 @@ def modes(params, min_sink: dict = None) -> list:
     design = pf._design(params)
     min_sink = pf.optimum(design, "min_sink") if min_sink is None else min_sink
     trim = min_sink["trim"]
-    aero = pf.analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
+    aero = pf.analysis(design.params)(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
     result = asb.get_modes(trim.airplane, trim.op_point, design.mass_props_TOGW, aero, g=hw.g)
     table = []
     for name, mode in result.items():
@@ -105,7 +106,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
     mass_props = design.mass_props_TOGW
     wing_structure = dsn_module.wing_structure_of(design.params)
     deflection = dsn_module.bend(wing_structure, mass_props.mass * hw.g)
-    method = functools.partial(pf.analysis, n_crit=n_crit)
+    method = pf.analysis(design.params, n_crit=n_crit)
     names = ("static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
              "phugoid_eigenvalue")
     out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
@@ -179,7 +180,8 @@ def neutral_point_by_method(params, min_sink: dict = None) -> dict:
         tail=part([vtail], []),
     )
     result = dict(x_cg=x_cg, mac=mac)
-    for name, method in METHODS.items():
+    for name, analysis in METHODS.items():
+        method = analysis(design.params)
         aero = _alpha_derivatives(method, airplane, op_point)
         entry = dict(
             x_np=float(aero["x_np"]),
@@ -225,7 +227,7 @@ def cg_range(params, x_cgs=None, min_sink: dict = None) -> dict:
     airplane = design.airplane.with_control_deflections(deflections_deg={"Elevator": glides["Elevator"]})
     airplane.xyz_ref = [x_cgs, mass_props.y_cg, mass_props.z_cg]
     aero = _alpha_derivatives(
-        METHODS["AeroBuildup"], airplane, asb.OperatingPoint(velocity=speed, alpha_deg=glides["alpha"])
+        pf.analysis(design.params), airplane, asb.OperatingPoint(velocity=speed, alpha_deg=glides["alpha"])
     )
     return dict(
         x_cg=x_cgs,

@@ -29,7 +29,6 @@ Run as `python -m feather.analysis.mission [design.json ...]`: it writes its fig
 to build/mission/, for the 2023 design and for each design given.
 """
 
-import functools
 import sys
 import warnings
 from dataclasses import dataclass
@@ -42,6 +41,7 @@ import numpy as onp
 from feather import design as d
 from feather import hardware as hw
 from feather import propulsion
+from feather import transition
 
 rho = 1.225  # Sea-level standard air [kg/m^3]
 propeller_data_rpm = propulsion.propellers[False][2]  # Of the UIUC data of the GWS EP-5030 [UIUC]
@@ -238,11 +238,12 @@ def climb(
     throttle = onp.atleast_1d(onp.asarray(throttle, dtype=float))
     airspeed = onp.atleast_1d(onp.asarray(airspeed, dtype=float))
     T, V = onp.meshgrid(throttle, airspeed, indexing="ij")
-    pod_drag = 0.5 * rho * V.ravel() ** 2 * (hw.pod_excrescence_drag_area + d.rib_drag_area(dsn.params, V.ravel()))
+    pod_drag = 0.5 * rho * V.ravel() ** 2 * (
+        hw.pod_excrescence_drag_area + d.exposed_drag_area(dsn.params) + d.rib_drag_area(dsn.params, V.ravel()))
     power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"],
                        folding=dsn.params["folding_propeller"])
     mass_props = dsn.mass_props_TOGW
-    analysis = functools.partial(asb.AeroBuildup, model_size=model_size)
+    analysis = transition.wing_analysis(dsn.params, model_size=model_size)
 
     try:
         trim = asb.Trim(
