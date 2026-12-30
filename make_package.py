@@ -193,8 +193,12 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
         if isinstance(part, FlatPart) and part.formed is None:
             part = _without_tabs(part) if part.group == "rib" else part
             part = dataclasses.replace(part, outline=_simplified(part.outline, tolerance), holes=[_simplified(q, tolerance) for q in part.holes])
-        vertices, faces = assembly.part_shape(part).copy().tessellate(tolerance, angle)  # (A copy: without the finer mesh it may have)
-        points, faces = np.array([v.toTuple() for v in vertices]), np.array(faces, dtype=int)
+        shape, points, faces = assembly.part_shape(part).copy(), [], []  # (A copy: without the finer mesh it may have)
+        for solid in shape.Solids() or [shape]:  # One by one: a face that two of them share is in the shape once, and each needs its own to close
+            vertices, triangles = solid.tessellate(tolerance, angle)
+            faces.append(np.array(triangles, dtype=int) + sum(len(q) for q in points))
+            points.append(np.array([v.toTuple() for v in vertices]))
+        points, faces = np.vstack(points), np.vstack(faces)
     if part.frame == "wing_half":  # As `assembly.placed`: turned about the root's leading edge by the dihedral
         points = points @ _dihedral(params)
     return points, faces
@@ -241,7 +245,7 @@ def _exploded(parts: list, meshes: list, places: list, gap: float = 14.0) -> lis
     boom = next((k for k, p in enumerate(parts) if p.group == "boom"), None)
     axis_z = 0.0 if boom is None else float(boxes[boom][:, 2].mean())
     pod = [k for k, q in enumerate(places) if q == "pod"]
-    ahead = [k for k in pod if parts[k].group == "propeller" or parts[k].name.startswith("motor")]
+    ahead = [k for k in pod if parts[k].group == "propeller" or parts[k].name.startswith(("motor", "blade_elastic"))]
     front = min((boxes[k][0, 0] for k in pod if k not in ahead), default=0.0)
     first = {}  # A part in several states moves as in its first
     for k in sorted(ahead, key=lambda k: -boxes[k][:, 0].mean()):

@@ -117,7 +117,8 @@ def test_the_view_of_a_whole_design(gentle):
         if q["name"] != "film_top":  # A surface
             assert _open_edges(faces) == 0 and _volume(points, faces) > 0, q["name"]
         assert rows[int(q["row"]) - 1]["group"] == next(p.group for p in flown if p.name == q["name"]), q["name"]
-    blades = [q for q in view["parts"] if "blade" in q["name"]]
+    blades = [q for q in view["parts"] if q["name"].startswith("propeller_blade")]
+    assert all(q["explode"][2] == 0 for q in view["parts"] if q["name"].startswith("blade_elastic"))  # It goes with them, ahead
     assert {q["state"] for q in blades} == {"open", "folded"} and len({tuple(q["explode"]) for q in blades}) == 1
     assert {q["place"] for q in view["parts"]} == {"wing", "boom", "pod", "tail"}
 
