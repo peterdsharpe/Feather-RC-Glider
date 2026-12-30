@@ -91,7 +91,7 @@ def _lengths(pieces, sold) -> int:
         k = next((k for k, room in enumerate(left) if room >= piece), None)
         if k is None:
             k = len(left)
-            left.append(sold + KERF)
+            left.append(sold)
         left[k] -= piece + KERF
     return len(left)
 
