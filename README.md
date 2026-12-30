@@ -50,7 +50,8 @@ the sum of:
 
 The last two are preferences. They are weights and not limits, so each has a price, and the best design moves when
 the physics models improve. The figure shows why the span needs so little weight: a longer wing sinks slower
-straight ahead and faster in the turn, and the mean of the two hardly changes above 1.4 m.
+straight ahead and faster in the turn, and the mean of the two hardly changes above 1.4 m. (Its designs are from the
+round before the last corrections of mass and drag.)
 
 ![Sink rate against span: falling in straight glides, rising in the turn, flat in the mean](figures/span.png)
 

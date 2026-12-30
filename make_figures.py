@@ -55,11 +55,11 @@ def plot_glides(polars: dict, path: Path) -> None:
     def name(text, key, speed, offset, color, **kwargs):
         ax.annotate(text, (speed, np.interp(speed, *at[key])), offset, textcoords="offset points", color=color, **kwargs)
 
-    name("Feather, ordinary air", "ordinary", 4.4, (8, -10), BLUE, va="top")
+    name("Feather, ordinary air", "ordinary", 2.75, (0, -8), BLUE, va="top")
     name(f"with {DRAG_ERROR - 1:.0%} more airfoil drag", "more_drag", 4.1, (-8, 4), BLUE, ha="right", alpha=0.75)
     name("very smooth air", "smooth", 2.12, (-6, 22), ORANGE, ha="left")
-    name("2023 design (1 m span)", "old", 3.45, (0, 12), "#69717d", ha="center")
-    ax.set(xlim=(1.9, 5.3), ylim=(0, 0.95), xlabel="Airspeed [m/s]", ylabel="Sink rate [m/s]", title="Straight glides, trimmed, motor off (computed)")
+    name("2023 design (1 m span)", "old", 4.2, (0, -10), "#69717d", va="top")
+    ax.set(xlim=(1.9, 4.75), ylim=(0, 0.95), xlabel="Airspeed [m/s]", ylabel="Sink rate [m/s]", title="Straight glides, trimmed, motor off (computed)")
     fig.savefig(path)
     plt.close(fig)
 
