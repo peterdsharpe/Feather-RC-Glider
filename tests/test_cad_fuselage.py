@@ -297,7 +297,9 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
     for k, screw in wing_mount.screws.items():
         assert m[f"x_{k}"] + screw["head"][0] / 2 < film
         assert m["z_head"][k] - m["length"][k] > geo.boom_z * 1e3 + m["r_out"] - 0.4  # Short of the sleeve
-        assert m["z_seat"][k] - (m["z_head"][k] - m["length"][k]) >= wing_mount.screw_engagement - 0.06
+        engaged = min(m["z_seat"][k] - (m["z_head"][k] - m["length"][k]), m["insert"][k])  # One cut short of the boom has less than `screw_engagement`
+        strips = onp.pi * 0.8 * screw["d"] * 0.5 * engaged * wing_mount.nylon_shear_strength  # Half of the cylinder at the thread's root
+        assert strips > 1.5 * screw["area"] * wing_mount.nylon_strength, (k, engaged)  # The screw breaks before its thread strips
     brace = builtup._brace(params)  # The block ends on its front face, which a thick one has ahead of the caps
     ahead = m["x_spar"] - m["cap"] / 2 - (brace["x"] - brace["forward"] * brace["y0"] - brace["thickness"] / 2)
     assert mine["root_block"].distance(wing["dihedral_brace"]) < 0.15 and mine["root_block"].distance(wing["spar_cap_bottom_1"]) < 0.2 + max(ahead, 0.0)
