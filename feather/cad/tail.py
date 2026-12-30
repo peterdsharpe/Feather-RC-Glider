@@ -400,14 +400,14 @@ def horn_hole(params: dict, side: int = 1, deflection: float = 0.0) -> onp.ndarr
 
 
 def pushrod_guides(params: dict) -> onp.ndarray:
-    """(x, y, z) [mm] of the right bore of each printed guide on the boom, front to rear: one in the middle between the pod's end and the wing
-    mount, if the servo is over `guide_spacing` ahead of the mount; the rest evenly spaced between the mount and the horn, so that no
+    """(x, y, z) [mm] of the right bore of each printed guide on the boom, front to rear: one midway between the pod's end and the wing
+    mount, or as far as a rod may reach, if the servo is over `guide_spacing` ahead of the mount; the rest evenly spaced between the mount and the horn, so that no
     length of rod, the last one up to the horn neither, is over that; all in line but the last (`last_guide_shift`)."""
     from feather.cad import pod
 
     held, y, height = rod_passage(params)
     x0, z, hole = held[-1], geo.boom_z * MM + height, horn_hole(params)
-    ahead = [((pod.shell_end(params) + held[0]) / 2, y, z)] if held[0] - servo_x(params) > guide_spacing else []
+    ahead = [(min((pod.shell_end(params) + held[0]) / 2, servo_x(params) + guide_spacing), y, z)] if held[0] - servo_x(params) > guide_spacing else []
     out, up = last_guide_shift
     rise = onp.hypot(hole[1] - y - out, hole[2] - z - up)
     n = int(onp.ceil((hole[0] - x0) / (guide_spacing**2 - rise**2) ** 0.5))
