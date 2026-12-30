@@ -295,6 +295,52 @@ def _rib_tail_EI(settings, variables, prof, c):
     return out
 
 
+def _rib_tail_beam(settings, variables, prof, c, EI, moments):
+    """
+    A rib tail as a beam under the bending moments `moments` [N m] at the first of `_XI` (as many as are given), with
+    `EI` its stiffness there (`_rib_tail_EI`): the force [N] in each of its carbon caps, one in tension and the other in
+    compression, and the shear flow [N/m] in the balsa halfway between those places. The shear flow at the middle of the
+    depth is the slope along the rib of all the force F = M Q / EI above it (Q: E times the first moment of the cap and of
+    the balsa's upper half), which is V Q / EI in a beam of one depth (Jourawski), and in one that tapers counts the part of
+    the shear that its sloping caps carry. The glue line under a cap carries less, the slope of the cap's own force.
+    """
+    t_rc = variables["rib_cap_thickness"]
+    L = prof["aft_length"] * c
+    cap, half = [], []
+    for i in range(len(moments)):
+        d = prof["thickness_aft"][i] * c
+        Q_cap = hw.carbon_youngs_modulus * hw.rib_cap_width * t_rc * (d - t_rc) / 2
+        Q_balsa = hw.balsa_youngs_modulus * settings.rib_sheet * _softplus(d - 2 * t_rc, 1e-5) ** 2 / 8
+        cap.append(moments[i] * Q_cap / EI[i])
+        half.append(moments[i] * (Q_cap + Q_balsa) / EI[i])
+    flow = [(half[i] - half[i + 1]) / ((_XI[i + 1] - _XI[i]) * L) for i in range(len(moments) - 1)]
+    return cap, flow
+
+
+def _balsa_edge_stiffness():
+    """
+    The stiffness of the edge of a balsa sheet, its grain along the edge, against a ripple w sin(m x) across it: the
+    pressure is this [Pa] times m w (the half-plane in plane stress; Lekhnitskii, "Theory of Elasticity of an Anisotropic
+    Body"): 1 / (a11 b1 b2 (b1 + b2)), with b1, b2 the roots of a11 b^4 - (2 a12 + a66) b^2 + a22 = 0, the rates at which the
+    ripple dies out with depth over m. E / 2 of an isotropic sheet; 41 MPa of this balsa.
+    """
+    a11 = 1 / hw.balsa_youngs_modulus
+    a22, a66 = a11 / hw.balsa_transverse_ratio, 1 / hw.balsa_shear_modulus
+    product, squares = (a22 / a11) ** 0.5, (a66 - 2 * 0.3 * a11) / a11  # Poisson's ratio 0.3, whose part is 2%
+    return 1 / (a11 * product * (squares + 2 * product) ** 0.5)
+
+
+def _cap_wrinkling_load(EI, sheet):
+    """
+    The compression [N] at which a thin cap of stiffness `EI` [N m^2] ripples off, or into, the edge of the balsa `sheet` [m]
+    thick that it is glued to: EI m^2 + K sheet / m at its least over the ripples m, K the edge's stiffness
+    (`_balsa_edge_stiffness`), that is (3 / 2^(2/3)) (K sheet)^(2/3) EI^(1/3), times 0.5 / 0.91, the allowance for faces that
+    are not quite flat in Hoff and Mautner's practical coefficient over their theory's (as `face_wrinkling`). For
+    0.13 mm of carbon on 1/32 in balsa, half-waves of 3.7 mm that die out within about 0.7 mm of the edge.
+    """
+    return 0.5 / 0.91 * 3 / 2 ** (2 / 3) * (_balsa_edge_stiffness() * sheet) ** (2 / 3) * EI ** (1 / 3)
+
+
 def _rib_tail_gate(L_aft, width):
     """At each of `_XI`, 1 on the rib tail and 0 on the trailing-edge strip, which covers the last `width` [m] of the
     aft length `L_aft` [m] (smoothly, over 1% of it): the rib ends at the strip, and over the strip's width the strip
@@ -608,6 +654,24 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
             for i in range(len(_XI) - 3)  # To 90% of the aft section, where the load still is
         ]
         out["rib_tail_strength"] = _smooth_min(margins)
+        # The same beam's balsa in shear, to the same place (`_rib_tail_beam`)
+        cap_force, flow = _rib_tail_beam(sv, variables, prof, c, sec["EI_rib_tail"],
+                                         [aft_moment_ultimate * s * _aft_moment_shape(i, sec["tip_share"]) for i in range(len(margins))])
+        out["rib_tail_shear"] = _smooth_min([_margin(hw.balsa_shear_strength * sv.rib_sheet, q, 1.0) for q in flow])
+        # The cap in compression, by the bending and by the film's pull, which its rib alone holds off the trailing-edge
+        # strip: all of the top film's on the top cap where the bottom is open, half of both films' where it is not. It
+        # must not ripple on the balsa's edge (`_cap_wrinkling_load`)
+        I_cap = hw.rib_cap_width * variables["rib_cap_thickness"] ** 3 / 12
+        largest = _smooth_max([(f**2 + 1e-3**2) ** 0.5 for f in cap_force]) + sec["film_tension"] * s
+        out["rib_cap_wrinkling"] = _margin(_cap_wrinkling_load(E_c * I_cap, sv.rib_sheet), largest, 1e-3)
+        # Nor may it fold sideways with the tail: a strip on an elastic foundation, P = 2 sqrt(k E I) (Hetenyi), of its
+        # width alone (the balsa, and the other cap in tension, only help), k the taut film's on both sides, 2 E t / s.
+        # The top one, as the aft load bends the tail up: the only one that an open bottom's film holds. The film is
+        # taut where the aft load is largest, in the dive, whose lift is about 1 g (`covering_taut_1g`); at the stall's
+        # ultimate lift it is slack inboard, but the aft load is a third (`analysis.structures.rib_beams` has both)
+        k_film = 2 * hw.mylar_youngs_modulus * sv.mylar / s
+        EI_sideways = E_c * variables["rib_cap_thickness"] * hw.rib_cap_width**3 / 12
+        out["rib_tail_sideways"] = _margin(2 * (k_film * EI_sideways) ** 0.5, largest, 1e-3)
         # The rib tails are cut from the rib sheet all the way to the trailing-edge strip, so nowhere shallower than a
         # cut tail survives (`hw.rib_tail_depth_min`): on the rib tail (`rib_tail_gate`), not under the strip. The
         # in-plane loads alone (the strength above; the films' pull, `section`) let the optimizer thin the aft

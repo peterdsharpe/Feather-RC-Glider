@@ -15,6 +15,7 @@ from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
 from feather import structure as st
+from feather.analysis import structures
 
 ROOT = Path(__file__).parent.parent
 P = d.load_params(ROOT / "designs/design_2026.json")
@@ -188,6 +189,124 @@ def test_aft_compliance_uniform_is_napkins():
     assert cs._aft_load_integral([D] * len(cs._XI), 0.167, tip_share=1.0) == pytest.approx(0.167 / (3 * D), rel=3e-3)
 
 
+##### The ribs as beams (`constructions.constraints`, `analysis.structures.rib_beams`)
+
+
+def test_rib_tail_beam():
+    """Of one depth, the cap's force is M y A E / EI and the balsa's shear flow Jourawski's V Q / EI, worked out here; of a
+    wedge under a linear load, whose sloping caps carry a third of the shear at the spar, the flow is 2 M0 / (L d)."""
+    sv, t_c, L, d = cs.Settings("A"), 0.13e-3, 0.14, 4e-3
+    M0, xi = 0.05, cs._XI[:22]
+    of = lambda depths: cs._rib_tail_beam(sv, {"rib_cap_thickness": t_c}, dict(aft_length=0.7, thickness_aft=depths), 0.2, cs._rib_tail_EI(  # noqa: E731
+        sv, {"rib_cap_thickness": t_c}, dict(thickness_aft=depths), 0.2), [M0 * float(cs._aft_moment_shape(i, 1.0 if of_end else 0.0)) for i in range(22)])
+    of_end = True  # A load at the end: the shear is M0 / L all along
+    cap, flow = of([d / 0.2] * 25)
+    E_c, E_b, b = 140e9, hw.balsa_youngs_modulus, d - 2 * t_c
+    EI = 2 * E_c * 1e-3 * t_c * ((d - t_c) ** 2 / 4 + t_c**2 / 12) + E_b * sv.rib_sheet * b**3 / 12
+    assert cap[0] == pytest.approx(M0 * E_c * 1e-3 * t_c * (d - t_c) / 2 / EI, rel=1e-6)
+    assert cap[0] == pytest.approx(M0 / (d - t_c), rel=0.06)  # The balsa carries the rest
+    Q = E_c * 1e-3 * t_c * (d - t_c) / 2 + E_b * sv.rib_sheet * b**2 / 8
+    assert onp.allclose(flow, M0 / L * Q / EI, rtol=1e-6)
+    of_end = False
+    flow = of([d * (1 - x) / 0.2 for x in cs._XI])[1]
+    assert flow[0] == pytest.approx(2 * M0 / (L * d), rel=0.05)
+
+
+def edge_stiffness_by_elements(m, depth, n=200):
+    """K / m of a balsa layer `depth` deep, free below, whose top edge ripples as w sin(m x) without shear there (linear elements
+    in depth of u(y) cos(m x), v(y) sin(m x), plane stress)."""
+    E_L, E_T, G, nu = hw.balsa_youngs_modulus, hw.balsa_transverse_ratio * hw.balsa_youngs_modulus, hw.balsa_shear_modulus, 0.3
+    D = onp.array([[E_L, nu * E_T, 0], [nu * E_T, E_T, 0], [0, 0, 0]]) / (1 - nu**2 * E_T / E_L) + onp.diag([0, 0, G])
+    y = depth * onp.linspace(0, 1, n + 1) ** 1.5
+    K = onp.zeros((2 * n + 2, 2 * n + 2))
+    for e in range(n):
+        h = y[e + 1] - y[e]
+        for r in (0.5 - 3**-0.5 / 2, 0.5 + 3**-0.5 / 2):
+            N, dN = [1 - r, r], [-1 / h, 1 / h]  # Strains over sin, sin and cos: u,x; v,y; u,y + v,x
+            B = onp.array([[-m * N[0], 0, -m * N[1], 0], [0, dN[0], 0, dN[1]], [dN[0], m * N[0], dN[1], m * N[1]]])
+            K[2 * e:2 * e + 4, 2 * e:2 * e + 4] += h / 2 * B.T @ D @ B
+    return 1 / onp.linalg.inv(K)[1, 1] / m
+
+
+def test_rib_cap_wrinkling(monkeypatch):
+    """The edge's stiffness against elements in depth, on deep and on shallow balsa; the closed form is the least over the
+    ripples, less the allowance; and of an isotropic sheet the stiffness is E / 2."""
+    EI, t = 140e9 * 1e-3 * 0.13e-3**3 / 12, hw.balsa_sheet_stocks[1]
+    m = onp.linspace(100, 3000, 5000)
+    energy = EI * m**2 + cs._balsa_edge_stiffness() * t / m
+    m_least = m[onp.argmin(energy)]
+    assert cs._cap_wrinkling_load(EI, t) == pytest.approx(0.5 / 0.91 * energy.min(), rel=1e-5)
+    assert onp.pi / m_least == pytest.approx(3.7e-3, rel=0.02)
+    assert edge_stiffness_by_elements(m_least, 10e-3) == pytest.approx(cs._balsa_edge_stiffness(), rel=0.01)
+    assert edge_stiffness_by_elements(m_least, 1.7e-3) == pytest.approx(cs._balsa_edge_stiffness(), rel=0.1)
+    monkeypatch.setattr(hw, "balsa_transverse_ratio", 1.0)
+    monkeypatch.setattr(hw, "balsa_shear_modulus", hw.balsa_youngs_modulus / 2.6)
+    assert cs._balsa_edge_stiffness() == pytest.approx(hw.balsa_youngs_modulus / 2, rel=1e-9)
+
+
+def test_rib_requirements_by_hand():
+    """At design_2026's root under ten times its aft load (its ribs stand close: far from their limits, the smooth minimum
+    along the tail shows), the three requirements' demand over capacity from the peak cap force and shear flow."""
+    var = variables()
+    sec = cs.section(AIRFOIL, CHORD, cs.Settings("A"), var)
+    load = loads(sec)
+    load["aft_moment_ultimate"] = 10 * load["aft_moment_ultimate"]
+    ratio = {k: (1 - g[0]) / (1 + g[0]) for k, g in cs.constraints(sec, var, **load).items() if k.startswith("rib_")}
+    moments = [load["aft_moment_ultimate"] * 0.05 * cs._aft_moment_shape(i, sec["tip_share"]) for i in range(22)]
+    cap, flow = cs._rib_tail_beam(sec["settings"], var, sec["profile"], CHORD, sec["EI_rib_tail"], moments)
+    force = onp.max(onp.abs(cap), axis=0)[0] + 22.5 * 0.05  # 7.5 um of film at 3 MPa, over a bay
+    assert ratio["rib_tail_shear"] == pytest.approx(onp.max(onp.abs(flow), axis=0)[0] / (1.26e6 * sec["settings"].rib_sheet), rel=0.05)
+    assert ratio["rib_tail_sideways"] == pytest.approx(force / (2 * (2 * 4e9 * 7.5e-6 / 0.05 * 140e9 * 0.1e-3 * 1e-9 / 12) ** 0.5), rel=0.05)
+    assert ratio["rib_cap_wrinkling"] == pytest.approx(force / cs._cap_wrinkling_load(140e9 * 1e-3 * 0.1e-3**3 / 12, sec["settings"].rib_sheet), rel=0.05)
+
+
+def test_sideways_folding():
+    """Timoshenko and Gere's cantilevers, 4.013 and 12.85 sqrt(EI GJ) / L^2 under a load at the end and spread along it; one
+    whose top edge is held folds under a moment that compresses the bottom at (GJ + (pi / 2 L)^2 EI d^2 / 2) / d (of two
+    flanges d apart, turning about the top one), and under the opposite one never."""
+    x, EI, GJ = onp.linspace(0, 2, 41), 2.0, 3.0
+    assert structures.sideways_folding_factor(x, EI, GJ, 2 - x) == pytest.approx(4.013 * 6**0.5 / 4, rel=0.01)
+    assert structures.sideways_folding_factor(x, EI, GJ, (2 - x) ** 2 / 2) * 2 == pytest.approx(12.85 * 6**0.5 / 4, rel=0.015)
+    d_ = 0.3
+    held = dict(EI_warping=EI * d_**2 / 4, supports=[(d_ / 2, 1e9)])
+    by_hand = (GJ + (onp.pi / 4) ** 2 * EI * d_**2 / 2) / d_
+    assert structures.sideways_folding_factor(x, EI, GJ, -1 + 0 * x, **held) == pytest.approx(by_hand, rel=1e-3)
+    assert structures.sideways_folding_factor(x, EI, GJ, 1 + 0 * x, **held) > 1e3 * by_hand
+    # A load that pulls up on the top edge steadies it
+    assert structures.sideways_folding_factor(x, EI, GJ, (2 - x) ** 2 / 2, lift=1.0, lift_height=0.1) > structures.sideways_folding_factor(x, EI, GJ, (2 - x) ** 2 / 2)
+
+
+def test_slack_film_stiffness():
+    """Against the two bays' pulls p s / (8 r), r from each one's slack, as the rib between them moves."""
+    p_, slack, s, u = 50.0, 3e-3, 0.14, 1e-7
+    pull = lambda strain: p_ * s / (8 * (3 * strain / 8) ** 0.5)  # noqa: E731
+    assert structures.slack_film_stiffness(p_, slack) == pytest.approx((pull(slack - u / s) - pull(slack + u / s)) / u, rel=1e-4)
+
+
+@pytest.mark.parametrize("kind", ["A", "A'"])
+def test_rib_beams(kind):
+    """On design_2026: at the ribs, the shares of the ultimate aft load are the optimizer's margins' (half at the root's, which
+    carries half a bay); a push down on an open-bottomed tail, whose compressed edge nothing holds, folds it sooner than one held at both edges breaks."""
+    params = {**P, "wing_construction": kind, "construction_settings": {}, **cs.initial_variables(len(ETA)), "rib_spacing": HALF / 8}
+    perf = {**PERF, "stall_alpha": 9.0, "stall_CL": 1.0, "aft_moment_ultimate": 10 * 1.5 * 0.0525 * Q2 * CHORD**2}  # Ten times, as above
+    dsn = d.make_design(params)
+    ribs, margins = structures.rib_beams(dsn, perf), structures.construction_margins(dsn, perf)["margins"]
+    share = ribs["shares"]["dive"]
+    for ours, theirs in (("bending", "rib_tail_strength"), ("shear", "rib_tail_shear"), ("cap_wrinkling", "rib_cap_wrinkling")):
+        g = onp.asarray(margins[theirs], dtype=float)
+        expected = onp.interp(ribs["eta"], ETA, (1 - g) / (1 + g))
+        assert onp.allclose(share[ours][1:-1], expected[1:-1], rtol=0.05, atol=0.02), ours
+        assert share[ours][0] == pytest.approx(expected[0] / 2, rel=0.1, abs=0.02), ours
+    assert onp.all(share["glue"] <= 1.05 * share["shear"])
+    assert onp.all(share["sideways"][1:-1] < onp.interp(ribs["eta"], ETA, (1 - margins["rib_tail_sideways"]) / (1 + margins["rib_tail_sideways"]))[1:-1])
+    assert onp.all(ribs["grams"]["edge_down"] > 0) and onp.all(ribs["shares"]["stall"]["sideways"] <= ribs["shares"]["stall"]["sideways_alone"])
+    n = ribs["breaking"]["spar"]
+    assert n["speed"] == pytest.approx(PERF["speed"] * (n["load_factor"] * PERF["CL"] / 1.0) ** 0.5, rel=1e-9)
+    if kind == "A":
+        other = structures.rib_beams(d.make_design({**params, "wing_construction": "A'"}), perf)["grams"]["edge_down"]
+        assert ribs["broken_by"]["edge_down"][1] == "sideways" and ribs["grams"]["edge_down"][1] < other[1]
+
+
 @pytest.mark.parametrize("kind", cs.CONSTRUCTIONS)
 def test_sections_are_sane(kind):
     """Masses in grams and their order, stiffnesses positive, centroids on the chord, constraints finite."""
@@ -337,7 +456,7 @@ def test_margins_give_demand_over_capacity(kind):
             assert onp.all((g > -1) & (g <= 1)), (name, scale, g)
             ratio = (1 - g) / (1 + g)
             assert onp.all(ratio >= 0), (name, scale)
-            if scale == 0.0 and name != "te_strip_buckling":  # (Its load is the films' pull, whatever the flight's)
+            if scale == 0.0 and name not in ("te_strip_buckling", "rib_cap_wrinkling", "rib_tail_sideways"):  # (The films' pull stays)
                 assert onp.all(ratio < 0.05), name  # Give or take the floors and the smooth minima
 
 
@@ -407,7 +526,7 @@ def test_cap_ends_requirements_hold_between_the_stations():
         truth = cs.constraints(sec, whole, M_fine, N_ULT * M_fine, N_ULT * V_fine, 0 * M_fine)
         stations = cs.constraints(ws["section"], var, M, N_ULT * M, N_ULT * V, 0 * M)
         ends = cs.cap_end_constraints(params, ws, M, V, N_ULT)
-        assert set(ends) == {f"{k}_at_cap_ends" for k in truth if k not in ("rib_tail_strength", "rib_tail_depth", "te_strip_strength", "te_strip_buckling")}
+        assert set(ends) == {f"{k}_at_cap_ends" for k in truth if not k.startswith(("rib_", "te_strip"))}
         for name, g in ends.items():
             name = name.removesuffix("_at_cap_ends")
             room = 0.05 if name in cs._HURT_BY_LAYERS and end < ETA[1] else 2e-3
