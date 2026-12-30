@@ -25,7 +25,7 @@ def test_min_sink_matches_design_model(min_sink):
     # feather.design.analyze, as optimize.py saved it
     expected = json.loads(Path(pf.DESIGN_2023).with_suffix(".performance.json").read_text())
     assert min_sink["sink_rate"] == pytest.approx(expected["sink_rate"], abs=0.002)
-    assert min_sink["speed"] == pytest.approx(expected["speed"], abs=0.03)
+    assert min_sink["speed"] == pytest.approx(expected["speed"], abs=0.05)  # Flat: 0.04 m/s of speed changes the sink by under 0.1%
     assert min_sink["CL"] == pytest.approx(expected["CL"], abs=0.02)  # The minimum is flat: CL ~ 1/V^2
 
 

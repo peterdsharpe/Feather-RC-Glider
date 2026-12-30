@@ -445,7 +445,9 @@ def analyze_one(name_or_path: str, data_dir: Path = DATA) -> str:
         min_sink = None
 
     def circling():
-        circle = pf.circling_polar(dsn, min_sink=min_sink)
+        turn = dict(bank_angle=d.Settings().turn_bank_angle, speed=perf["turn_speed"], gamma=perf["turn_gamma"], alpha=perf["turn_alpha"],
+                    sideslip=perf["turn_sideslip"], Elevator=perf["turn_elevator"], Rudder=perf["turn_rudder"]) if "turn_speed" in perf else None
+        circle = pf.circling_polar(dsn, min_sink=min_sink, turn=turn)
         early = pf.in_thermal(circle, pf.allen_thermal(**pf.EARLY_MORNING))
         return dict(midday=circle, early_morning=early)
 

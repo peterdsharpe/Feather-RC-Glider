@@ -502,11 +502,14 @@ def allen_updraft(r, thermal: dict = None):
     return thermal["w_peak"] * np.maximum(shape, 0)
 
 
-def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dict = None) -> dict:
+def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dict = None, turn: dict = None) -> dict:
     """
     Steady banked glides, trimmed by elevator and rudder (the V-tail's ruddervators; Feather has no
     ailerons), at the bank angles `bank_angles` [deg] (default 5 to 50 deg), each at its own speed of
-    least sink, below the stall angle of `min_sink` (from `optimum`), bank by bank from the one before.
+    least sink, below the stall angle of `min_sink` (from `optimum`), bank by bank from the one before: up from
+    `min_sink`; and, given `turn`, a trimmed turn (bank_angle, and `_solve_glides`' keys: the optimizer's own), outward
+    from that too, keeping the lesser sink at each bank. (Marched up only, wing A's turns stuck at 15 and 20 deg on a
+    trim that sank 0.273 m/s at 20 deg, more than at 25.)
     (At the minimum-sink lift coefficient throughout, the 2026 design's turns trimmed to 15 deg of bank,
     and 10% faster to 27.5: the steeper the bank, the faster the turn must fly to stay trimmed.)
 
@@ -526,17 +529,28 @@ def circling_polar(params, bank_angles=None, thermal: dict = None, min_sink: dic
     if min_sink is None:
         min_sink = optimum(design, "min_sink")
     alpha_max = min_sink["alpha_max"] if "alpha_max" in min_sink else stall(design)["alpha"]
-    guess = dict(speed=min_sink["speed"], gamma=min_sink["gamma"], alpha=min_sink["alpha"], Elevator=min_sink["elevator"])
-    results = []
-    for bank in bank_angles:
-        try:
-            result = _solve_glides(
-                design, guess["speed"], ("Elevator", "Rudder"), bank, design.mass_props_TOGW, guess, alpha_max=alpha_max
-            )
-        except RuntimeError:
-            result = None
-        results.append(result)
-        guess = {k: float(v) for k, v in result.items()} if result else guess
+    results = [None] * len(bank_angles)
+
+    def march(order, guess):
+        for i in order:
+            try:
+                result = _solve_glides(
+                    design, guess["speed"], ("Elevator", "Rudder"), bank_angles[i], design.mass_props_TOGW, guess, alpha_max=alpha_max
+                )
+            except RuntimeError:
+                continue
+            if float(result["sink_rate"]) < min_sink["sink_rate"]:  # No turn sinks less than the best straight glide: no solution
+                continue
+            guess = {k: float(v) for k, v in result.items()}
+            if results[i] is None or guess["sink_rate"] < float(results[i]["sink_rate"]):
+                results[i] = result
+
+    march(range(len(bank_angles)),
+          dict(speed=min_sink["speed"], gamma=min_sink["gamma"], alpha=min_sink["alpha"], Elevator=min_sink["elevator"]))
+    if turn is not None:
+        order = np.argsort(bank_angles)
+        march([i for i in order if bank_angles[i] >= turn["bank_angle"]], turn)
+        march([i for i in order[::-1] if bank_angles[i] <= turn["bank_angle"]], turn)
     found = [r for r in results if r is not None]
     if not found:
         raise RuntimeError("Found no trimmed turn at any of the given bank angles")
