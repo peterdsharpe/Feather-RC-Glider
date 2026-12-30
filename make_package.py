@@ -443,10 +443,9 @@ def what_if(params: dict, perf: dict, min_sink: dict) -> list:
 
 def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) -> dict:
     """The wing's 'divergence_speed' [m/s], as `structures.wing_aeroelasticity` has it for the page, with balsa of `share` of the
-    shear modulus that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself (None: with
-    none from a quarter up to all of it)."""
-    from scipy.optimize import brentq
-
+    shear modulus that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself. The wing diverges
+    where the twist that its lift makes, over GJ, less the spar's bend in sweep, over EI, grows by itself: so 1 / V^2 is linear in
+    1 / share, through this speed and the one as modeled."""
     from feather import design as d
     from feather import hardware as hw
     from feather.analysis import structures
@@ -460,9 +459,9 @@ def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) ->
         finally:
             hw.balsa_shear_modulus = kept
 
-    past = lambda x: speed(x) - perf["dive_speed"]  # noqa: E731
-    return dict(share=share, modulus=kept, divergence_speed=speed(share),
-                at_dive_speed=brentq(past, 0.25, 1.0, xtol=0.005) if past(0.25) < 0 < past(1.0) else None)
+    softer, as_modeled = speed(share), 1 / speed(1.0) ** 2
+    slope = (1 / softer**2 - as_modeled) / (1 / share - 1)
+    return dict(share=share, modulus=kept, divergence_speed=softer, at_dive_speed=1 / (1 + (1 / perf["dive_speed"] ** 2 - as_modeled) / slope))
 
 
 def film_limits(params: dict, perf: dict) -> dict | None:

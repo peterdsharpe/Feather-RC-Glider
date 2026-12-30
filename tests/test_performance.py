@@ -112,3 +112,21 @@ def test_least_sink_is_the_polar_s_least():
     assert polar["min_sink"]["sink_rate"] <= np.nanmin(polar["sink_rate"]) + 1e-6
     assert polar["min_sink"]["speed"] == pytest.approx(2.21, abs=0.03)
     assert polar["best_glide"]["LD"] >= np.nanmax(polar["LD"]) - 1e-3
+
+
+def test_airfoil_error_is_the_wing_s_own():
+    """More drag of the wing's sections costs that share of theirs; less maximum lift is that much less trimmed lift at the
+    stall, and hardly any at low lift; and afterwards the glides are NeuralFoil's again."""
+    design = d.make_design(d.load_params(pf.ROOT / "tests" / "data" / "A_gentle_small.json"))
+    alphas = np.arange(0.0, 12.01, 0.5)
+    asis = pf.trimmed_sweep(design, alphas)
+    with pf.airfoil_error(design.params, drag=1.2):
+        draggy = pf.trimmed_sweep(design, alphas)
+    with pf.airfoil_error(design.params, max_lift=0.9):
+        weak = pf.trimmed_sweep(design, alphas)
+    ratio = draggy["CD"] / asis["CD"]
+    assert np.all((1.05 < ratio) & (ratio < 1.2))  # The induced drag and the tail's stay
+    assert draggy["CL"] == pytest.approx(asis["CL"], rel=0.01)
+    assert pf._stall_of(weak)["CL"] == pytest.approx(0.9 * pf._stall_of(asis)["CL"], rel=0.02)
+    assert weak["CL"][:4] == pytest.approx(asis["CL"][:4], rel=0.01)
+    assert pf.trimmed_sweep(design, alphas)["CL"] == pytest.approx(asis["CL"])
