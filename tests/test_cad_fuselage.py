@@ -12,16 +12,13 @@ from feather import geometry as geo
 from feather import hardware as hw
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = ("A_h1_b4_x", "A1_h1_b5_thincaps", "H_h1_b5_x")  # The designs of 2026-12-29 whose packages were reviewed
-STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+FINAL = ("A_current", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one
 
 
 def load(name):
     if (ROOT / "designs" / f"{name}.json").exists():
         return d.load_params(ROOT / "designs" / f"{name}.json")
-    if name in FINAL:
-        return d.load_params(ROOT / "tests" / "data" / f"{name}.json")
-    return d.load_params(STANDINS / f"{name}_standin.json")
+    return d.load_params(ROOT / "tests" / "data" / f"{name}.json")
 
 
 DESIGN_2026 = load("design_2026")
@@ -140,11 +137,9 @@ from feather.cad import assembly, pod, tail, wing_mount  # noqa: E402
 from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
 
 
-@pytest.fixture(scope="module", params=["A_strip", "swept"])
+@pytest.fixture(scope="module", params=[*FINAL, "swept"])
 def design(request):
     params = CHANGED.get(request.param) or load(request.param)
-    if not pod.has_spar_tube(params):
-        params = {**params, "x_nose": -0.15}  # Long enough for the pod to end ahead of the mount (`design`'s requirement pod_clearance)
     parts = assembly.fuselage_parts(params)
     shapes = {}
     for part in parts:
@@ -184,7 +179,10 @@ def test_parts_are_valid(design):
             assert part.thickness > 0 and part.area() > 0, part.name
             assert _simple(part.outline), part.name
             assert onp.linalg.det(part.placement[:3, :3]) == pytest.approx(1.0), part.name  # No reflection
-            assert shape.Volume() == pytest.approx(part.area() * part.thickness, rel=1e-6), part.name
+            if part.formed is None:
+                assert shape.Volume() == pytest.approx(part.area() * part.thickness, rel=1e-6), part.name
+            else:  # A panel's, its edges sanded
+                assert 0.8 < shape.Volume() / (part.area() * part.thickness) <= 1.0 + 1e-6, part.name
         elif isinstance(part, StockPart):
             assert min(part.section) > 0 and part.length() > 0, part.name
         else:
@@ -257,7 +255,7 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
     Neither cuts into the wing, and nothing of the mount comes near the film, the trailing edge or, ahead of their jig tabs, the ribs' tails."""
     from feather.cad import builtup
 
-    params = {**load(name), "x_nose": -0.14}  # Long enough for the pod to end ahead of the mount (`design`'s requirement pod_clearance)
+    params = load(name)
     m = wing_mount.layout(params)
     mount = pod.pod_parts(params)["wing_mount"][0]
     assert mount.val().isValid() and len(mount.solids().vals()) == 1
@@ -430,17 +428,47 @@ def test_the_blades_are_twisted_to_their_pitch():
     assert blade.BoundingBox().ymax == pytest.approx(5.5 * 25.4 / 2, abs=0.8)
 
 
+def _facets(solid, longest=3.0):
+    """The boxes [mm] (N, 2, 3) of the facets of a solid's surface, each split until no edge is over `longest`, 0.05 wider all round than they are: the surface is in them."""
+    points, faces = solid.tessellate(0.03, 0.3)
+    todo, done = onp.array([v.toTuple() for v in points])[onp.array(faces)], []
+    while len(todo):
+        edges = onp.linalg.norm(todo - onp.roll(todo, -1, axis=1), axis=2)
+        long = edges.max(axis=1) > longest
+        done.append(todo[~long])
+        todo, k = todo[long], edges[long].argmax(axis=1)
+        i = onp.arange(len(todo))
+        p, q, r = todo[i, k], todo[i, (k + 1) % 3], todo[i, (k + 2) % 3]
+        todo = onp.vstack([onp.stack([p, (p + q) / 2, r], axis=1), onp.stack([(p + q) / 2, q, r], axis=1)])
+    t = onp.vstack(done)
+    return onp.stack([t.min(axis=1) - 0.05, t.max(axis=1) + 0.05], axis=1)
+
+
+def _apart(p, q) -> bool:
+    """Whether two solids are surely apart: no facet's box of one meets one of the other's, and neither is inside the other. (The CAD's own distance between two lofts takes 10 s.)"""
+    from scipy.spatial import cKDTree
+
+    A, B = p.BoundingBox(), q.BoundingBox()
+    for a, b in ((A, B), (B, A)):
+        if a.xmin >= b.xmin and a.xmax <= b.xmax and a.ymin >= b.ymin and a.ymax <= b.ymax and a.zmin >= b.zmin and a.zmax <= b.zmax:
+            return False
+    a, b = _facets(p), _facets(q)
+    reach = sum(onp.linalg.norm(onp.ptp(c, axis=1), axis=1).max() / 2 for c in (a, b))
+    near = cKDTree(a.mean(axis=1)).sparse_distance_matrix(cKDTree(b.mean(axis=1)), reach, output_type="ndarray")
+    a, b = a[near["i"]], b[near["j"]]
+    return not onp.any(onp.all((a[:, 0] <= b[:, 1]) & (b[:, 0] <= a[:, 1]), axis=1))
+
+
 def shared(a, b) -> float:
     """The volume [mm^3] that two shapes share, solid by solid: a boolean of whole compounds whose pieces touch one another comes out null, or crashes OpenCASCADE.
-    Solids whose boxes are apart, then those that are themselves apart, are not intersected; an invalid one is mended first, or fails here by name."""
+    Solids whose boxes are apart, then those that are themselves apart, are not intersected; an invalid one is mended first, or fails here."""
     total = 0.0
     for p in a.Solids():
         for q in b.Solids():
-            if not _near(p, q) or p.distance(q) > 1e-4:
-                continue
-            p, q = (s if s.isValid() else s.fix() for s in (p, q))
-            assert p.isValid() and q.isValid(), "an invalid solid"
-            total += p.intersect(q).Volume()
+            if _near(p, q) and not _apart(p, q):
+                p_, q_ = (s if s.isValid() else s.fix() for s in (p, q))
+                assert p_.isValid() and q_.isValid(), "an invalid solid"
+                total += p_.intersect(q_).Volume()
     return total
 
 
