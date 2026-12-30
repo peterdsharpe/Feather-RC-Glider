@@ -39,8 +39,10 @@ Parameters (keys of `params`):
 import aerosandbox as asb
 import aerosandbox.numpy as np
 import numpy as onp
+from scipy.special import comb
 
 from feather import hardware as hw
+from feather.transition import FreeTransitionAirfoil, has_open_bottom
 
 wing_n_stations = 11  # Of the analysis grid, by default: closer together toward the tip
 boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
@@ -49,6 +51,7 @@ vtail_n_stations = 6  # Of each V-tail panel, root to tip
 # sections all have nearly the lift slope of a flat plate, and NeuralFoil agrees with XFoil on NACA 0003 (with
 # NACA 0002, trims at large deflections fall onto a stalled branch).
 vtail_airfoil = asb.Airfoil("naca0003")
+_vtail_airfoil_free = FreeTransitionAirfoil(vtail_airfoil)  # Beside an open-bottomed wing, whose own transition is forced
 # Of the 2023 V-tail, both panels together, along the panels (about 5.5)
 vtail_aspect_ratio_2023 = float(
     (2 * hw.vtail_planform["y_le"][-1]) ** 2
@@ -56,18 +59,34 @@ vtail_aspect_ratio_2023 = float(
 )
 
 
-### The pod, relative to x_nose: the motor sits in front of the mount, the brick on top of the boom and
-# the battery below it, as in the 2023 design (sizes in `pod_size`, built in feather/cad/pod.py).
+### The pod, relative to x_nose: the propeller and the motor in its spinner ahead, the motor's axis on the boom's, the brick on
+# top of the boom behind the motor and the battery below it (sizes in `pod_box`, built in feather/cad/pod.py).
 motor_x = -0.3 * 25.4e-3  # Center of the motor
-motor_z = boom_z + 8.95e-3  # Axis of the motor, above the boom so that its bolts clear it (2023 mount)
-propeller_x = -0.7 * 25.4e-3
-brick_x = 2.65 * 25.4e-3  # Center of the brick
+motor_z = boom_z  # Axis of the motor: the boom's, so that brick, boom and cell stand behind the spinner; 8.95 mm above it until 2026-12-30
+propeller_x = -0.7 * 25.4e-3  # Of the rigid propeller of before 2026-12-27
+spinner_diameter = 25.5e-3  # HyperFlight's SG-SPINNER, a hollow cone that encloses the motor [HF]
+spinner_length = 18e-3  # Of its cone (judged from HyperFlight's photographs: some 0.7 of its diameter)
+spinner_gap = 0.8e-3  # Between its rim, which turns, and the pod's front (judged)
+pod_front_radius = spinner_diameter / 2 - 1.55e-3  # The pod stands this far inside the spinner's rim: just behind it the folded blades' trailing
+# edges reach in to 11 mm from the axis, and on a pod as wide as the spinner they would stand off at 31 deg, not 17 (feather/cad/pod.py, `fold_angle`)
+folding_propeller_x = -0.5e-3  # Center of mass, blades folded: 2.4 g of spinner at -9 mm, 1.8 g of blades at +13, 0.5 g of hub at -12
+battery_slot_front = 17.0e-3  # The slot starts behind the motor mount: its 1.5 mm plate, 2 mm for the bolts' heads, a 12.7 mm boom socket and the slot's own end wall
+brick_x = battery_slot_front + 10.2e-3 + hw.brick_size[0] / 2  # Center of the brick: far enough aft for the motor's leads ahead of it, and for the shell
+# to swell slowly, out of the way of the folded blades (judged)
 pod_tray = 1e-3  # Printed floor under the brick, and roof over the battery, on the boom
 pod_fit_clearance = 0.1e-3  # Of the battery in its slot, on each side (as of bores on the boom)
-battery_slot_front = 11.2e-3  # The slot starts behind the motor mount: its 1.2 mm plate and 10 mm boom socket
 battery_slide = 10e-3  # Of the battery in its slot, either way, to set the CG
-pod_clearance = 5e-3  # Between the end of the pod and the wing's leading edge, which the brick would hit
-pod_lip = 1.5e-3  # Of the rims on the brick's tray that locate it, a printed wall outside it (feather/cad/pod.py)
+wing_mount_front = 0.025  # Where the wing's mount starts, over the root's chord, behind its leading edge (feather/cad/wing_mount.py)
+wing_mount_slide = 0.01  # How far it slides on the boom, either way, to set the CG before it is glued: the shell ends that far ahead of it
+pod_brick_tape = 1.0e-3  # Foam tape under the brick, whose lower side has solder joints
+pod_brick_room = pod_brick_tape + 0.4e-3  # Between the tray and the shell, beside the brick's own height (judged)
+pod_lip = 2.5e-3  # Of the rims on the brick's tray that locate it, a printed wall outside it (feather/cad/pod.py)
+pod_shape = 4.0  # The shell's superellipse exponent round the brick and the cell: 2 is round (judged: at 4 the box is smallest, `pod_box`)
+pod_corner = 0.55  # Where the brick's corners stand on it: (y / half width)^shape there (judged: near the least perimeter)
+# The mean slope of the boat-tail's lower side, behind the cell; its steepest is 1.5 times it. The flow is laminar (Re 16,000 to
+# 25,000 on the pod's length) and leaves any useful boat-tail before its end (Thwaites's method, .scratch/prop/boat_tail.py): a longer
+# one only makes the wake smaller. 12 deg: steeper than some 15 to 18 deg nothing follows, longer ones cost as much friction (judged)
+pod_boat_tail_deg = 12.0
 
 
 def battery_x(params: dict):
@@ -75,29 +94,70 @@ def battery_x(params: dict):
     return battery_slot_front + battery_slide + hw.battery(params)["size"][0] / 2
 
 
+def pod_box(params: dict) -> dict:
+    """
+    The shell round the brick and the cell, and how far it runs. Inside its wall it is a superellipse of exponent `pod_shape`, on
+    which the brick's upper corners and the lower corners of the cell's slot stand. Relative to x_nose and to the boom's axis [m]:
+    x0 and x1 (where it is full: the brick on its tray), x2 (the slot's end), x3 (the shell's end, on the boom); half_width, top
+    and bottom (of the shell, both positive); at x2, half_width_2 and bottom_2; end_radius, at x3; and slot_width, slot_bottom (half, the cell's slot
+    with its walls and floor).
+    """
+    n, shell, wall = pod_shape, hw.pod_shell_thickness, hw.pod_slot_wall
+    L, W, H = hw.battery(params)["size"]
+    boom = boom_diameters(params, 0.0)[0] / 2
+    x0, x1 = brick_x - hw.brick_size[0] / 2 - wall, brick_x + hw.brick_size[0] / 2 + wall
+    # The shell is full where the brick begins, or, for a cell as wide as the brick, whose corners stand on it too, where the slot begins
+    wide = ((W / 2 + 2 * pod_fit_clearance + wall) / (hw.brick_size[1] / 2)) ** 8
+    x0 = x0 - (x0 - battery_slot_front) * wide / (1 + wide)
+    x2 = np.softmax(x1, battery_slot_front + L + 2 * battery_slide, softness=1e-3)
+    slot_width = W / 2 + 2 * pod_fit_clearance + wall
+    slot_bottom = boom + pod_tray + H + 3 * pod_fit_clearance + wall
+    brick_width, brick_top = hw.brick_size[1] / 2 + 2 * pod_fit_clearance, boom + pod_tray + hw.brick_size[2] + pod_brick_room
+
+    def reach(y, a):  # Of the superellipse over its half height, at y
+        return (1 - (y / a) ** n) ** (1 / n)
+
+    a = np.softmax(brick_width, slot_width, softness=0.5e-3) / pod_corner ** (1 / n)
+    b = (brick_top + slot_bottom) / (reach(brick_width, a) + reach(slot_width, a))
+    center = brick_top - b * reach(brick_width, a)
+    top, bottom = center + b, b - center
+    # Where it ends, its bore on the boom and its wall, printed whole: a turn of tape covers the edge
+    r_end = boom_diameters(params, x2 / (params["x_tail"] - params["x_nose"]))[0] / 2 + pod_fit_clearance + shell
+    # At the slot's end the top and the sides have begun to close towards the boom, and the slot's corners still stand on the shell
+    x3 = x2 + (bottom + shell - r_end) / np.tand(pod_boat_tail_deg)
+    closed = _ease((x2 - x1) / (x3 - x1))
+    a2 = np.softmax(slot_width / 0.3 ** (1 / n), a + (r_end - a) * closed, softness=0.5e-3)
+    a2 = np.softmin(a, a2, softness=0.5e-3)
+    top_2 = (top + shell) + (r_end - top - shell) * closed - shell
+    b2 = (top_2 + slot_bottom) / (1 + reach(slot_width, a2))
+    bottom_2 = np.softmax(bottom, 2 * b2 - top_2, softness=0.1e-3)
+    return dict(x0=x0, x1=x1, x2=x2, x3=x3, half_width=a + shell, top=top + shell, bottom=bottom + shell, half_width_2=a2 + shell,
+                bottom_2=bottom_2 + shell, slot_width=slot_width, slot_bottom=slot_bottom, end_radius=r_end)
+
+
+def _ease(f):
+    """From 0 to 1 as f goes from 0 to 1, level at both ends."""
+    return f**2 * (3 - 2 * f)
+
+
 def pod_size(params: dict) -> dict:
     """
-    The pod: a rounded box around the brick on top of the boom and the cell in its slot below it, in its printed
-    shell (`hardware.pod_shell_thickness`). Returns [m]: length (from x_nose to the pod's end), width, height, z_top
-    and z_bottom (of the shell), and slot_area: of the battery slot's two sides and floor, along the cell and its
-    travel, for its mass.
+    The pod's box round the brick on top of the boom and the cell in its slot below it, in its printed shell (`pod_box`). Returns
+    [m]: length (from x_nose to the end of the cell's travel), end (of the shell, on the boom), width, height, z_top and z_bottom
+    (of the shell), and slot_area: of the battery slot's two sides and floor, along the cell and its travel, for its mass.
     """
     L, W, H = hw.battery(params)["size"]
-    shell = hw.pod_shell_thickness
-    boom = boom_diameters(params, 0.0)[0]
-    slot_length = L + 2 * battery_slide
+    box = pod_box(params)
     cell_height = H + 3 * pod_fit_clearance  # Below the roof, and twice that above the floor (feather/cad/pod.py)
     cell_width = W + 4 * pod_fit_clearance
-    end = np.softmax(brick_x + hw.brick_size[0] / 2, battery_slot_front + slot_length, softness=1e-3)
-    z_top = boom_z + boom / 2 + pod_tray + hw.brick_size[2] + shell
-    z_bottom = boom_z - boom / 2 - pod_tray - cell_height - hw.pod_slot_wall - shell
     return dict(
-        length=end + shell,
-        width=np.softmax(hw.brick_size[1], cell_width + 2 * hw.pod_slot_wall, softness=1e-3) + 2 * shell,
-        height=z_top - z_bottom,
-        z_top=z_top,
-        z_bottom=z_bottom,
-        slot_area=(2 * cell_height + cell_width) * slot_length,
+        length=box["x2"] + hw.pod_shell_thickness,
+        end=box["x3"],
+        width=2 * box["half_width"],
+        height=box["top"] + box["bottom"],
+        z_top=boom_z + box["top"],
+        z_bottom=boom_z - box["bottom"],
+        slot_area=(2 * cell_height + cell_width) * (L + 2 * battery_slide),
     )
 
 
@@ -109,6 +169,22 @@ def make_wing_airfoil(params: dict) -> asb.KulfanAirfoil:
         leading_edge_weight=params["wing_airfoil_leading_edge_weight"],
         TE_thickness=params["wing_airfoil_TE_thickness"],
     )
+
+
+def upper_curvature(airfoil: asb.KulfanAirfoil, x_over_c):
+    """
+    The second derivative d2y/dx2 [1/chord] of the airfoil's upper side at `x_over_c` (numbers inside 0 to 1): negative where
+    the side bulges outward, positive where it is hollow. Exact, and linear in the airfoil's weights: each term of a Kulfan
+    surface is a constant times x^a (1 - x)^b. (AeroSandbox has it as `KulfanAirfoil.curvature` from its commit 134ba065 on.)
+    """
+    x = onp.asarray(x_over_c, dtype=float)[:, None]
+    n = np.length(airfoil.upper_weights) - 1
+    k = onp.arange(n + 1)
+    a = onp.append(k + airfoil.N1, 1.0)  # The last term is Kulfan's leading-edge modification
+    b = onp.append(n - k + airfoil.N2, n + 1.5)
+    terms = onp.append(comb(n, k), 1.0) * x**a * (1 - x) ** b
+    terms = terms * (a * (a - 1) / x**2 - 2 * a * b / (x * (1 - x)) + b * (b - 1) / (1 - x) ** 2)
+    return np.dot(terms, np.concatenate([airfoil.upper_weights, np.reshape(np.array(airfoil.leading_edge_weight), (1,))]))
 
 
 TIP_AIRFOIL_KEYS = tuple(f"wing_tip_airfoil_{k}" for k in ("upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness"))
@@ -128,19 +204,19 @@ def wing_airfoil_at(params: dict, eta):
     its parameters. A design without a tip airfoil has the root's airfoil, this very object, at every station.
     """
     root = make_wing_airfoil(params)
-    scalar = np.is_casadi_type(eta) or onp.ndim(eta) == 0  # A number or an expression (`wing_centroid_eta`)
+    scalar = np.is_symbolic(eta) or onp.ndim(eta) == 0  # A number or an expression (`wing_centroid_eta`)
     etas = [eta] if scalar else list(onp.ravel(onp.asarray(eta, dtype=float)))
     if not has_tip_airfoil(params):
         airfoils = [root] * len(etas)
     else:
         def blend(key, e):
-            r, t = (v if np.is_casadi_type(v) else onp.asarray(v, dtype=float)
+            r, t = (v if np.is_symbolic(v) else onp.asarray(v, dtype=float)
                     for v in (params[f"wing_airfoil_{key}"], params[f"wing_tip_airfoil_{key}"]))
             return (1 - e) * r + e * t
 
         airfoils = [
             asb.KulfanAirfoil(
-                name="Feather wing" if np.is_casadi_type(e) else f"Feather wing at eta {float(e):.3f}",
+                name="Feather wing" if np.is_symbolic(e) else f"Feather wing at eta {float(e):.3f}",
                 **{key: blend(key, e) for key in ("upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness")},
             )
             for e in etas
@@ -177,8 +253,8 @@ def per_station(function, airfoils):
             return {k: stack([item[k] for item in items]) for k in first}
         if isinstance(first, (list, tuple)):
             return type(first)(stack([item[i] for item in items]) for i in range(len(first)))
-        if any(np.is_casadi_type(item) for item in items):
-            return np.concatenate([np.reshape(item, (1,)) if np.is_casadi_type(item) else onp.reshape(onp.asarray(item, dtype=float), (1,))
+        if any(np.is_symbolic(item) for item in items):
+            return np.concatenate([np.reshape(item, (1,)) if np.is_symbolic(item) else onp.reshape(onp.asarray(item, dtype=float), (1,))
                                    for item in items])
         if isinstance(first, (int, float, onp.ndarray, onp.generic)):
             return onp.array([float(item) for item in items])
@@ -212,7 +288,7 @@ def _between_breaks(params: dict, values, eta=None):
     breaks = wing_breaks(params)
     eta = wing_stations(params) if eta is None else onp.atleast_1d(onp.asarray(eta, dtype=float))
     weights = onp.stack([onp.interp(eta, breaks, row) for row in onp.eye(len(breaks))], axis=1)
-    if not np.is_casadi_type(values):
+    if not np.is_symbolic(values):
         values = np.array(values, dtype=float)
     return np.dot(weights, values)
 
@@ -268,7 +344,7 @@ def wing_roughness(params: dict):
     smoothing term for the optimization's objective.
     """
     def second_differences(v):
-        v = v if np.is_casadi_type(v) else np.array(v, dtype=float)
+        v = v if np.is_symbolic(v) else np.array(v, dtype=float)
         return v[2:] - 2 * v[1:-1] + v[:-2]
 
     chords = params["wing_chords"]
@@ -344,7 +420,7 @@ def wing_point(params: dict, eta, x):
     ]
 
 
-def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=None) -> asb.Wing:
+def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=None, air_chords=None) -> asb.Wing:
     """
     The wing: two flat halves, each station's airfoil (`wing_airfoil_at`; or `airfoils`, one at each station: the
     section the air sees, `feather.constructions.air_section`), scaled to the chords at the wing's stations (`wing_stations`),
@@ -358,7 +434,8 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
     `deflection` [m, up, normal to the wing] at each station, from `feather.structure`, add to its shape then;
     it twists about the spar too. The aft section flexes under its load: `camber` [deg, trailing edge down] at
     each station turns it about the spar, as a flap (AeroBuildup bends the camber line) on each strip between
-    stations, by the mean of its two stations'.
+    stations, by the mean of its two stations'. `air_chords`, if given, the chord the air sees at each station, its
+    trailing edge short of the planform's (`feather.constructions.air_chords`).
     """
     airfoils = wing_airfoil_at(params, wing_stations(params)) if airfoils is None else airfoils
     f = params["spar_x_over_c"]
@@ -379,14 +456,14 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
         xsecs.append(
             asb.WingXSec(
                 xyz_le=[xyz_le[j] + lift * normal[j] for j in range(3)],
-                chord=chords[i],
-                twist=total_twist,
+                chord=chords[i] if air_chords is None else air_chords[i],
+                twist_deg=total_twist,
                 airfoil=airfoils[i],
                 # Each strip, from this section to the next, flexes by the mean of its two stations'
                 control_surfaces=[]
                 if camber is None or i == len(stations) - 1
                 else [asb.ControlSurface(name=f"Aft flex {i}", symmetric=True, hinge_point=f,
-                                         deflection=(camber[i] + camber[i + 1]) / 2)],
+                                         deflection_deg=(camber[i] + camber[i + 1]) / 2)],
             )
         )
     return asb.Wing(name="Wing", symmetric=True, xsecs=xsecs)
@@ -446,7 +523,7 @@ def vtail_point(params: dict, s, x, z=0.0):
 def vtail_chords(params: dict):
     """The panel's chords at `vtail_stations` [m], as an array (or the optimizer's variables)."""
     c = params["vtail_chords"]
-    return c if np.is_casadi_type(c) else onp.asarray(c, dtype=float)
+    return c if np.is_symbolic(c) else onp.asarray(c, dtype=float)
 
 
 def vtail_root_chord(params: dict, s):
@@ -477,8 +554,9 @@ def vtail_adapter(params: dict) -> dict:
     and nothing cuts into the carbon.
 
     The wall (params["vtail_adapter_wall"]) and the tab's depth (params["vtail_tab_depth"]) are sized by
-    `structure.vtail_adapter_margins`. Returns lengths [m] (s along the panel's span from the boom axis, x along
-    the boom) and the mass [kg] of the solid print:
+    `structure.vtail_adapter_margins`: the print holds the tail alone at the ultimate load, and two straps of glass over it,
+    from panel to panel, keep it on the boom (feather/cad/tail.py: `strap_margins`). Returns lengths [m] (s along the panel's span from the boom axis, x along
+    the boom) and the mass [kg] of the print and the straps:
         bore_radius, outer_radius, wall, socket_thickness (across the cheeks), tab_root (s where the tab starts,
         at the sleeve's surface), tab_tip (s where the fixed part's free root edge is), tab_length (chordwise, the
         fixed part's root: from its leading edge to the hinge), x_front, x_back (the sleeve's ends), mass.
@@ -498,6 +576,10 @@ def vtail_adapter(params: dict) -> dict:
     # the tab's tip, less the bore inside it and the slot
     sleeve = np.pi * (outer**2 - bore**2) * length + np.pi * bore**2 * wall
     sockets = 2 * (socket * length * (tab_tip - bore) - (thickness + hw.vtail_socket_clearance) * tab_length * (tab_tip - tab_root))
+    ### Two skins that round it off, below and between the panels, each about as wide as both sockets; and the straps, a ply below and
+    # one between, from `hw.vtail_strap_lap` out on one panel to as far on the other, short of the panel's edge and the hinge's tape
+    skins = 2 * 2 * tab_tip * wall * length
+    straps = 2 * 2 * (tab_tip + hw.vtail_strap_lap) * (tab_length - 4.5e-3)
     return dict(
         bore_radius=bore,
         outer_radius=outer,
@@ -508,7 +590,7 @@ def vtail_adapter(params: dict) -> dict:
         tab_length=tab_length,
         x_front=x_back - length,
         x_back=x_back,
-        mass=hw.lw_pla_density * (sleeve + sockets),
+        mass=hw.lw_pla_density * (sleeve + sockets + skins) + hw.glass_ply["areal_density"] * straps,
     )
 
 
@@ -518,21 +600,48 @@ def vtail_sheet_thickness(params: dict):
     return params["vtail_sheet_thickness"] + 2 * skin["thickness"]
 
 
-def vtail_moving_root(params: dict):
+def vtail_sheet_text(params: dict) -> str:
+    """What the panels' sheet is, for the drawings and the cutting template."""
+    core, t = params.get("vtail_core") or "balsa", params["vtail_sheet_thickness"] * 1e3
+    if params.get("vtail_skin"):
+        return f"{t:.3g} mm {core} core, {params['vtail_skin']} skins at +-45 deg"
+    return f"{t:.3g} mm {'contest balsa' if core == 'balsa' else core}, {hw.vtail_cores[core]['density']:.0f} kg/m^3"
+
+
+def vtail_ruddervator_clearance(params: dict):
     """
-    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the tail adapter's socket
-    (`vtail_adapter`), and far enough out that, deflected `hw.ruddervator_travel` into the V, its root trailing
-    edge clears the plane of symmetry, and so the other ruddervator, by `hw.ruddervator_gap` (as
-    feather/cad/tail.py builds it).
+    At each of `vtail_stations`, how far [m] the ruddervator's trailing edge there, deflected `hw.ruddervator_travel`
+    into the V, clears the plane of symmetry, and so the other ruddervator, by more than `hw.ruddervator_gap` (as
+    feather/cad/tail.py builds it). Linear between the stations, as the chords are.
     """
-    y_fixed = vtail_adapter(params)["tab_tip"]
-    aft = (1 - params["vtail_hinge_fraction"]) * vtail_chords(params)[0]
+    aft = (1 - params["vtail_hinge_fraction"]) * vtail_chords(params)
     t, travel = vtail_sheet_thickness(params), hw.ruddervator_travel
     incidence, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
     x = aft * np.cosd(travel) - t / 2 * np.sind(travel)  # From the hinge
     z = aft * np.sind(travel) + t / 2 * np.cosd(travel)
     z = z * np.cosd(incidence) - x * np.sind(incidence)  # Negative incidence lifts the trailing edge into the V
-    return np.softmax(y_fixed, (z * np.sind(dihedral) + hw.ruddervator_gap) / np.cosd(dihedral), softness=1e-4)
+    return vtail_stations(params) * params["vtail_panel_span"] * np.cosd(dihedral) - z * np.sind(dihedral) - hw.ruddervator_gap
+
+
+def vtail_moving_root(params: dict):
+    """
+    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the tail adapter's socket
+    (`vtail_adapter`), and where its trailing edge, deflected into the V, clears the other ruddervator
+    (`vtail_ruddervator_clearance`): with the chord it has there, between the root's and the next station's. Where
+    the chord grows too fast to clear by the next station, at that station (smoothly), past `vtail_moving_root_limit`;
+    `design` requires that it clears at every station outboard too.
+    """
+    at_axis, at_next = [vtail_ruddervator_clearance(params)[k] for k in (0, 1)]  # Below zero (the axis), and above
+    clears = -at_axis / (np.softmax(0.0, at_next, softness=1e-4) - at_axis)  # Of the way to the next station
+    return np.softmax(vtail_adapter(params)["tab_tip"], clears * vtail_stations(params)[1] * params["vtail_panel_span"],
+                      softness=1e-4)
+
+
+def vtail_moving_root_limit(params: dict):
+    """The farthest out a ruddervator may start [m]: `hw.ruddervator_gap` short of the panel's next station, up to
+    which the root's chord is straight (`vtail_root_chord`). `design` requires it, and with it that the adapter's tab,
+    which ends inboard of the ruddervator, lies in the panel."""
+    return vtail_stations(params)[1] * params["vtail_panel_span"] - hw.ruddervator_gap
 
 
 def make_vtail(params: dict) -> asb.Wing:
@@ -548,11 +657,13 @@ def make_vtail(params: dict) -> asb.Wing:
     span = params["vtail_panel_span"]
     stations = vtail_stations(params)
     chords = vtail_chords(params)
-    # A section where the ruddervator starts, between the root and the next station
-    s_moving = vtail_moving_root(params)
+    # A section where the ruddervator starts, between the root and the next station: an iterate that asks for more gets
+    # the limit (smoothly), as sections that cross make an area and a mass without meaning
+    s_moving = np.softmin(vtail_moving_root(params), vtail_moving_root_limit(params), softness=1e-4)
     s = [0.0, s_moving, *[eta * span for eta in stations[1:]]]
     c = [chords[0], vtail_root_chord(params, s_moving), *[chords[k] for k in range(1, len(stations))]]
     n = len(s)
+    airfoil = _vtail_airfoil_free if has_open_bottom(params) else vtail_airfoil
     xsecs = []
     for k in range(n):
         xsecs.append(
@@ -561,8 +672,8 @@ def make_vtail(params: dict) -> asb.Wing:
                 # flat sheet
                 xyz_le=vtail_point(params, s[k], -h * c[k]),
                 chord=c[k],
-                twist=params["vtail_incidence"],
-                airfoil=vtail_airfoil,
+                twist_deg=params["vtail_incidence"],
+                airfoil=airfoil,
                 control_surfaces=[
                     asb.ControlSurface(name="Elevator", symmetric=True, hinge_point=h),
                     asb.ControlSurface(name="Rudder", symmetric=False, hinge_point=h),
@@ -576,92 +687,85 @@ def make_vtail(params: dict) -> asb.Wing:
 
 def pod_xsecs(params: dict) -> list:
     """
-    The cross-sections of the pod's shell (`pod_size`), outer surface, from the motor mount's face at x_nose to
-    where it closes onto the boom: the nose, the box around the brick and the cell, and a taper to the boom.
-
-    The nose is a rounded box around the motor mount's plate (feather/cad/pod.py), which carries the motor and,
-    `motor_z - boom_z` below it, the socket on the boom's front end (the boom, its fit clearance and a printed
-    wall, `hardware.pod_slot_wall`): as tall as the two together and as wide as the wider, grown as the box is (below)
-    until both lie inside it, with the shell's wall outside. (Until 2026-12-28 it was the motor's round face alone, which left the
-    boom's socket, the plate's lower lobe and its gusset outside the shell for the first ~11 mm.)
+    The cross-sections of the pod's shell (`pod_box`), outer surface, from the motor's plate at x_nose, where it is round and just
+    inside the spinner's rim ahead of it, to where it ends on the boom. Its top, its bottom, its half width and its exponent are each a curve
+    along x whose slope is continuous, level at the front, round the box and on the boom: it swells from the spinner's circle to the
+    box round the brick, narrows behind the brick on its top and sides over the cell's length, and closes with a boat-tail behind the
+    cell. Close enough together that straight lines between them stay within 0.1 mm of the curves.
     """
-    x_nose = params["x_nose"]
-    pod = pod_size(params)
-    z_box = (pod["z_top"] + pod["z_bottom"]) / 2
-    x_end = x_nose + pod["length"]
-    shell = hw.pod_shell_thickness
-    socket = boom_diameters(params, 0.0)[0] / 2 + pod_fit_clearance + hw.pod_slot_wall  # Its outer radius
-    r_motor = hw.motor_diameter / 2
-    nose_top, nose_bottom = motor_z + r_motor, boom_z - socket  # Inside the shell
-    nose_z = (nose_top + nose_bottom) / 2
-    a, b = np.softmax(r_motor, socket, softness=1e-4), (nose_top - nose_bottom) / 2
-    angles = onp.linspace(0, 2 * onp.pi, 180, endpoint=False)
-    reach = [  # Of points round the motor's face and the socket, as of the box's corners below
-        (((r * onp.cos(t)) ** 2) ** 0.5 / a) ** 3 + (((z + r * onp.sin(t) - nose_z) ** 2) ** 0.5 / b) ** 3
-        for z, r in ((motor_z, r_motor), (boom_z, socket)) for t in angles
-    ]
-    grow = np.softmax(*reach, softness=1e-3) ** (1 / 3)
-    nose_width, nose_height = 2 * (grow * a + shell), 2 * (grow * b + shell)
+    x_nose, box = params["x_nose"], pod_box(params)
+    r_front, r_end = pod_front_radius, box["end_radius"]
+    x0, x1, x2, x3 = (box[k] for k in ("x0", "x1", "x2", "x3"))
 
-    ### The box, a rounded one (a superellipse of exponent 3) that holds the corners of what it carries: the brick's
-    # top, the rims of its tray beside it and the battery slot's floor. `pod_size` gives their bounding rectangle;
-    # its rounded box, of the same width and height, would cut the corners off. Grown alike both ways about its
-    # center, until the corner that sticks out most is on it.
-    a, b = pod["width"] / 2 - shell, pod["height"] / 2 - shell  # Inside the shell
-    boom_top = boom_z + boom_diameters(params, 0.0)[0] / 2
-    corners = [  # (half width, height above or below the center) inside the shell
-        (hw.brick_size[1] / 2, pod["z_top"] - shell - z_box),
-        (hw.brick_size[1] / 2 + hw.pod_slot_wall, boom_top + pod_tray + pod_lip - z_box),
-        (hw.battery(params)["size"][1] / 2 + 2 * pod_fit_clearance + hw.pod_slot_wall, z_box - pod["z_bottom"] - shell),
-    ]
-    reach = [(y / a) ** 3 + ((z**2) ** 0.5 / b) ** 3 for y, z in corners]  # 1 on the superellipse
-    grow = np.softmax(*reach, softness=1e-3) ** (1 / 3)
+    def cubic(f, y0, y1, slope1):
+        """From y0, level, to y1 with `slope1` (per f)."""
+        return y0 + (y1 - y0) * _ease(f) + slope1 * (f**3 - f**2)
 
-    def box(x):
-        return asb.FuselageXSec(xyz_c=[x, 0, z_box], width=2 * (grow * a + shell), height=2 * (grow * b + shell), shape=3)
+    fall = (r_end - box["half_width"]) / (x3 - x1)  # The sides' mean slope behind the brick
+    sections = []  # x, top, bottom, half width, exponent
+    for f in onp.linspace(0, 1, 9):  # From the spinner to the box
+        e = _ease(f)
+        sections.append((f * x0, *(r_front + e * (box[k] - r_front) for k in ("top", "bottom", "half_width")), 2 + e * (pod_shape - 2)))
+    for f in (0.25, 0.5, 0.75):
+        sections.append((x0 + f * (x1 - x0), box["top"], box["bottom"], box["half_width"], pod_shape))
 
-    x_taper = x_end + 20e-3
-    boom = boom_diameters(params, (x_taper - x_nose) / (params["x_tail"] - x_nose))[0]
+    def top(x):
+        return box["top"] + (r_end - box["top"]) * _ease((x - x1) / (x3 - x1))
+
+    for f in onp.linspace(0, 1, 6)[:-1]:  # Behind the brick, along the cell
+        x = x1 + f * (x2 - x1)
+        sections.append((x, top(x), box["bottom"] + (box["bottom_2"] - box["bottom"]) * _ease(f),
+                         cubic(f, box["half_width"], box["half_width_2"], fall * (x2 - x1)), pod_shape))
+    for f in onp.linspace(0, 1, 9):  # The boat-tail
+        x = x2 + f * (x3 - x2)
+        # The same cubic from its other end: level on the boom
+        half_width = r_end + (box["half_width_2"] - r_end) * _ease(1 - f) + fall * (x3 - x2) * f * (1 - f) ** 2
+        sections.append((x, top(x), box["bottom_2"] + (r_end - box["bottom_2"]) * _ease(f), half_width, pod_shape + (2 - pod_shape) * _ease(f)))
     return [
-        asb.FuselageXSec(xyz_c=[x_nose, 0, nose_z], width=nose_width, height=nose_height, shape=3),
-        box(x_nose + battery_slot_front),  # Where the battery's slot starts
-        box(x_end),
-        asb.FuselageXSec(xyz_c=[x_taper, 0, boom_z], radius=boom / 2),
+        asb.FuselageXSec(xyz_c=[x_nose + x, 0, boom_z + (up - down) / 2], width=2 * half, height=up + down, shape=shape)
+        for x, up, down, half, shape in sections
     ]
 
 
 def pod_wetted_area(params: dict):
-    """Of the pod's shell [m^2], from the motor mount's face to the boom: the area of its print."""
+    """Of the pod's shell [m^2], from the spinner to the boom: the area of its print."""
     return asb.Fuselage(xsecs=pod_xsecs(params)).area_wetted()
 
 
 def make_fuselage(params: dict) -> asb.Fuselage:
     """
-    The pod and the tail boom, as one body: the motor, the pod's shell around the brick and the battery
+    The pod and the tail boom, as one body: the spinner with the motor in it, the pod's shell around the brick and the battery
     (`pod_xsecs`), and the tapered boom behind it. AeroBuildup takes the pod's drag from its wetted area and
     fineness.
     """
     x_nose = params["x_nose"]
-    r_motor = hw.motor_diameter / 2
 
     def circle(x, r, z=boom_z):
         return asb.FuselageXSec(xyz_c=[x, 0, z], radius=r)
 
-    x_motor_front = x_nose + motor_x - hw.motor_length / 2
+    x_end = pod_box(params)["x3"]
     return asb.Fuselage(
         name="Pod and boom",
         xsecs=[
-            circle(x_motor_front, 0.6 * r_motor, motor_z),
-            circle(x_motor_front + 3e-3, r_motor, motor_z),
+            *[circle(x_nose - spinner_gap - spinner_length * (1 - f), spinner_diameter / 2 * spinner_profile(f), motor_z)
+              for f in (0.0, 0.05, 0.2, 0.45, 0.7)],
             *pod_xsecs(params),
+            circle(x_nose + x_end + 1e-3, boom_diameters(params, x_end / (params["x_tail"] - x_nose))[0] / 2),
             circle(params["x_tail"], boom_diameters(params, 1.0)[0] / 2),
         ],
     )
 
 
-def make_airplane(params: dict, wing_airfoils=None) -> asb.Airplane:
-    """The airplane; `wing_airfoils`, if given, the airfoil the air sees at each of the wing's stations."""
-    wing = make_wing(params, airfoils=wing_airfoils)
+def spinner_profile(f):
+    """The spinner's radius over that of its rim, at the fraction `f` of its length from its tip (0) to its rim (1): an ellipse,
+    blunted at the tip to a third of it (judged from HyperFlight's photographs)."""
+    return (1 - (1 - f) ** 2 * (1 - 0.33**2)) ** 0.5
+
+
+def make_airplane(params: dict, wing_airfoils=None, wing_air_chords=None) -> asb.Airplane:
+    """The airplane; `wing_airfoils` and `wing_air_chords`, if given, the airfoil and the chord the air sees at each of the
+    wing's stations."""
+    wing = make_wing(params, airfoils=wing_airfoils, air_chords=wing_air_chords)
     return asb.Airplane(
         name="Feather",
         wings=[wing, make_vtail(params)],

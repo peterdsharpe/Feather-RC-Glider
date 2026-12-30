@@ -13,14 +13,11 @@ from feather import drawings  # noqa: E402
 from feather.cad import bom, package  # noqa: E402
 from feather.cad.parts import FlatPart  # noqa: E402
 
-STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
 
 
-def load(name):
-    path = STANDINS / f"{name}_standin.json"
-    if not path.exists():
-        pytest.skip(f"no stand-in {path}")
-    return d.load_params(path)
+def load():
+    """Wing A as solved on 2026-12-30."""
+    return d.load_params(Path(__file__).resolve().parents[1] / "designs/feather_A.json")
 
 
 def _square(name, group, size=10.0):
@@ -41,29 +38,79 @@ def test_bom_marks_tooling_and_totals_the_flown_parts(tmp_path):
 
 
 @pytest.fixture(scope="module")
-def a_strip():
-    p = load("A_strip")
+def wing_a():
+    p = load()
     parts, standin = drawings.package_parts(p)
     assert not standin
     return p, parts
 
 
-def test_one_set_of_mass_totals(a_strip):
+def test_one_set_of_mass_totals(wing_a):
     """masses.txt's totals are mass_totals': the CAD's flown parts as built and the model's all-up mass; the BOM's
     flown rows are the flown parts as cut; the differences are explained (in the reviewed package masses.txt said
     71.185 and 75.920 g, the README 71.49 and 75.33, the BOM 71.48 with the tooling's)."""
-    p, parts = a_strip
+    p, parts = wing_a
     t = drawings.mass_totals(p, parts)
     assert t["model_g"] == pytest.approx(d.make_design(p).mass_props_TOGW.mass * 1e3)
     flown = [q for q in parts if not package.is_tooling(q)]
     assert bom.total_mass(bom.bom_rows(parts), "flown") == pytest.approx(sum(q.mass() * bom.copies(q) for q in flown) * 1e3)
     assert t["cad_as_cut_g"] == pytest.approx(bom.total_mass(bom.bom_rows(parts), "flown"))
-    assert 0 <= t["cad_as_cut_g"] - t["cad_flown_g"] < 0.02 * t["cad_flown_g"]  # The ribs' jig tabs
+    assert 0 <= t["cad_as_cut_g"] - (t["cad_flown_g"] - t["sealer_g"]) < 0.02 * t["cad_flown_g"]  # The ribs' jig tabs
     text = drawings.mass_report(p, parts)
     total = next(ln for ln in text.splitlines() if ln.startswith("total "))
     assert total.split()[1:] == [f"{t['cad_flown_g']:.3f}", f"{t['model_g']:.3f}"]
     assert "not explained" not in text and "lane" not in text
     assert "otherwise" not in text  # The model column's sum is explained in full
+
+
+@pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 4, 1.35), ("A_h1_b4_x", 6, 1.75), ("H_h1_b5_x", 5, 1.6)])
+def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
+    """The lengths, sheets, film and cloth to buy hold all that the parts take and a spare; and the halves' joining has a surface
+    as long as the span."""
+    from feather.cad import nesting
+    from feather.cad.parts import StockPart
+
+    p = d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
+    p.update(span=span, rib_spacing=span / 2 / bays)
+    p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
+    parts, _ = drawings.package_parts(p)
+    rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
+    mats = nesting.nest([q for q in parts if isinstance(q, FlatPart)])
+    sheets = [r for k, r in rows.items() if k.startswith("balsa sheet")]
+    assert sum(r["quantity"] for r in sheets) >= sum(m.sheets_used() for m in mats) + len(sheets)
+    caps = [q.length() for q in parts if isinstance(q, StockPart) and q.group == "spar_cap" for _ in range(bom.copies(q))]
+    cap = next(r for k, r in rows.items() if "carbon strip 0.3 x 3 mm" in k)
+    assert 1e3 * cap["quantity"] > sum(caps) + 4 * 80 + 1000  # The trial joint's, and a spare
+    assert "trial joint" in cap["stock"] and max(caps) < bom.CARBON_LENGTH
+    films = sum(bom.copies(q) for q in parts if q.group == "film")
+    assert next(r for k, r in rows.items() if k.startswith("Mylar"))["quantity"] > films
+    assert any(k.startswith("hardwood strip") for k in rows) and any(k.startswith("carbon plate") for k in rows)
+    if p.get("vtail_skin") == "glass":
+        wing = 2 * 0.06 * span if name.startswith("H") else 0.0  # Its nose's, both surfaces of some 60 mm at the least
+        assert float(next(r for k, r in rows.items() if "E-glass" in k)["quantity"]) > wing + sum(q.area() * bom.copies(q) for q in parts if q.group == "vtail_skin") * 1e-6
+    table = next(r for r in bom.tools(p) if "joining" in r["parts"])
+    assert float(table["size_mm"].split(" x ")[0]) >= p["span"] * 1e3
+    out = list(csv.DictReader(open(bom.write_csv(bom.bom_rows(parts), tmp_path / "bom.csv", None, bom.stock_to_buy(p, parts)))))
+    assert sum(r["group"] == "stock to buy" for r in out) == len(rows)
+
+
+def test_every_flown_part_has_a_line_to_buy(wing_a):
+    """The stock list is built from the flown parts: each printed plastic, tape, rubber and wire has its line, and a part of a stuff that has none stops the package."""
+    p, parts = wing_a
+    rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
+    for word in ("PETG filament", "LW-PLA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
+        assert any(k.startswith(word) or word in k for k in rows), word
+    assert rows["M2 x 3 heat-set insert, 3.2 across"]["stock"].endswith(": 2") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    odd = FlatPart(name="odd_plate", group="brace", material="unobtainium", thickness=1.0, density=1e3, outline=np.array([[0.0, 0], [1, 0], [0, 1]]), grain=None)
+    with pytest.raises(ValueError, match="odd_plate"):
+        bom.stock_to_buy(p, [*parts, odd])
+
+
+def test_lengths_are_cut_from_what_is_sold():
+    assert bom._lengths([600, 600, 390, 390], 1000) == 2
+    assert bom._lengths([600, 600, 399, 399], 1000) == 3  # No room for the cut between them
+    assert bom._lengths([500, 500], 1000) == 2 and bom._lengths([1000], 1000) == 1
+    assert [bom._with_spare(n) for n in (1, 4, 5, 8)] == [2, 5, 7, 10]
 
 
 def test_readme_counts_each_folder_on_disk(tmp_path):
@@ -72,7 +119,7 @@ def test_readme_counts_each_folder_on_disk(tmp_path):
         (tmp_path / "avl" / f"f{k}").write_text("")
     (tmp_path / "bom.csv").write_text("")
     written = dict(avl=[tmp_path / "avl" / "f0"], bom=[tmp_path / "bom.csv"], printed=[])
-    p = load("A_strip")
+    p = load()
     package._readme(tmp_path, "x", "x.json", p, dict(cad_flown_g=1.0, model_g=2.0), [], [], [], [], written)
     text = (tmp_path / "README.txt").read_text()
     assert "   5 files in avl/" in text and "   1 files in bom.csv" in text and "printed" not in text

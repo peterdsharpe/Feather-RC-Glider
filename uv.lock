@@ -15,8 +15,8 @@ resolution-markers = [
 
 [[package]]
 name = "aerosandbox"
-version = "4.5.0"
-source = { registry = "https://pypi.org/simple" }
+version = "5.0.0.dev0"
+source = { git = "https://github.com/peterdsharpe/AeroSandbox?rev=6378e966#6378e9666107fe67c0e82aa6723943594cfeedd4" }
 dependencies = [
     { name = "casadi" },
     { name = "dill" },
@@ -28,12 +28,7 @@ dependencies = [
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "seaborn" },
-    { name = "sortedcontainers" },
     { name = "tqdm" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/2e/7e/710c3bbd71c0bced0301c07ebe79b9053ebfd31a847a483eaf630e4171bb/aerosandbox-4.5.0.tar.gz", hash = "sha256:a98ee97ed246689336471507b217ae05460ce94bb3cffe360c62f12d958f98a1", size = 4077214, upload-time = "2026-12-26T12:37:34.753Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/2a/a1/66239cbb87cc672ccc6945c4598f3d61e8a19a2d6f918726804d2979e2bb/aerosandbox-4.5.0-py3-none-any.whl", hash = "sha256:74d350038ae76c6e94314bca4d11a27c7fb511abac0642cca0e122daaef1ca93", size = 4965223, upload-time = "2026-12-26T12:37:32.496Z" },
 ]
 
 [[package]]
@@ -602,7 +597,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aerosandbox", specifier = "==4.5.0" },
+    { name = "aerosandbox", git = "https://github.com/peterdsharpe/AeroSandbox?rev=6378e966" },
     { name = "cadquery", marker = "extra == 'cad'", specifier = ">=2.6" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "plotly", marker = "extra == 'explorer'", specifier = ">=7.3.0" },
@@ -1324,16 +1319,16 @@ wheels = [
 
 [[package]]
 name = "neuralfoil"
-version = "0.4.3"
+version = "0.4.9"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aerosandbox" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b8/cc/d11a801d2d35495bb8d34f4705fad2a935d58c15a5b16fe9b1e44d283573/neuralfoil-0.4.3.tar.gz", hash = "sha256:2143f982cc0da247d914dcecd9e76f97862dc8af1c0914cd7a880181266140a7", size = 6763123, upload-time = "2026-12-25T18:37:03.477Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/40/87/73dd67a43e2e72ce8d9d3cc32744ba47b374a222a1947252587373ff879e/neuralfoil-0.4.9.tar.gz", hash = "sha256:b34d56b5dc571176194d105ad8aecbac0378090e17a6a0a61448b3cb75f83c72", size = 6778284, upload-time = "2026-12-28T08:39:41.766Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d6/e4/5219bd38ffe606d6e7927467a7f16fc60403acf31c8b2d0d2fe0a8f6cd87/neuralfoil-0.4.3-py3-none-any.whl", hash = "sha256:6fff16fe190294ffca019120dfa249db322709405b9c9ee0720c0e5b810cfc19", size = 6751676, upload-time = "2026-12-25T18:37:01.004Z" },
+    { url = "https://files.pythonhosted.org/packages/88/a1/2f5666bbfb9e3f4d057ee8db793d1ce413b4bc0619b2065c6ccbdb9fc66f/neuralfoil-0.4.9-py3-none-any.whl", hash = "sha256:503a47f5b9d858a48737b348ae00a02efbb22f20878f6d66ca2a45441392bcbe", size = 6768409, upload-time = "2026-12-28T08:39:40.046Z" },
 ]
 
 [[package]]
@@ -2196,15 +2191,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/86/59/a451d7420a77ab0b98f7affa3a1d78a313d2f7281a57afb1a34bae8ab412/seaborn-0.13.2.tar.gz", hash = "sha256:93e60a40988f4d65e9f4885df477e2fdaff6b73a9ded434c1ab356dd57eefff7", size = 1457696, upload-time = "2024-01-25T13:21:52.551Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/83/11/00d3c3dfc25ad54e731d91449895a79e4bf2384dc3ac01809010ba88f6d5/seaborn-0.13.2-py3-none-any.whl", hash = "sha256:636f8336facf092165e27924f223d3c62ca560b1f2bb5dff7ab7fad265361987", size = 294914, upload-time = "2024-01-25T13:21:49.598Z" },
-]
-
-[[package]]
-name = "sortedcontainers"
-version = "2.4.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/e8/c4/ba2f8066cceb6f23394729afe52f3bf7adec04bf9ed2c820b39e19299111/sortedcontainers-2.4.0.tar.gz", hash = "sha256:25caa5a06cc30b6b83d11423433f65d1f9d76c4c6a0c90e3379eaa43b9bfdb88", size = 30594, upload-time = "2021-05-16T22:03:42.897Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/32/46/9cb0e58b2deb7f82b84065f37f3bffeb12413f947f9388e4cac22c4621ce/sortedcontainers-2.4.0-py2.py3-none-any.whl", hash = "sha256:a163dcaede0f1c021485e957a39245190e74249897e2ae4b2aa38595db237ee0", size = 29575, upload-time = "2021-05-16T22:03:41.177Z" },
 ]
 
 [[package]]

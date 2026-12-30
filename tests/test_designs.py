@@ -13,11 +13,9 @@ from feather import design as d
 from feather import geometry as geo
 from feather import structure
 
-DESIGNS = sorted(
-    path
-    for path in (Path(__file__).parent.parent / "designs").glob("*.json")
-    if not path.name.endswith(".performance.json") and path.stem not in ("trades", "compare")
-)
+ROOT = Path(__file__).parent.parent
+DESIGNS = [*sorted(p for p in (ROOT / "designs").glob("*.json") if "." not in p.stem),  # Not <name>.performance.json or .settings.json
+           *(ROOT / "tests" / "data" / f"{name}.json" for name in ("design_2026", "option_cast_foam_ascent_300", "option_foam_core_ascent_300"))]
 
 
 @pytest.fixture(scope="module", params=DESIGNS, ids=[path.stem for path in DESIGNS])
@@ -26,9 +24,10 @@ def params(request):
 
 
 def test_airfoil_surfaces_do_not_cross(params):
-    """At every station: a design may have a tip airfoil of its own (`geometry.wing_airfoil_at`)."""
-    for xsec in d.make_design(params).wing.xsecs:
-        thickness = np.array(xsec.airfoil.local_thickness(x_over_c=np.linspace(0.01, 0.99, 99)), dtype=float)
+    """At every station, as cut: a design may have a tip airfoil of its own (`geometry.wing_airfoil_at`), and the section that the air sees
+    under an open bottom (`constructions.air_section`) is the film alone aft of the spar."""
+    for airfoil in geo.wing_airfoil_at(params, geo.wing_stations(params)):
+        thickness = np.array(airfoil.local_thickness(x_over_c=np.linspace(0.01, 0.99, 99)), dtype=float)
         assert thickness.min() > 0, f"the surfaces cross: thickness {thickness.min():+.4f} of the chord"
 
 
@@ -45,11 +44,11 @@ def _with_tip(params, thickness_ratio):
 
 def test_tip_airfoil(params):
     """
-    A saved design has one airfoil, the very same object at every station, so that its model is as it was (its wing's
-    numbers below are bitwise those of before the tip airfoil, .scratch/tip-airfoil-2026-12-28); a tip airfoil equal
+    A design without a tip airfoil has one airfoil, the very same object at every station; a tip airfoil equal
     to the root's builds the same wing; a thicker one leaves the root's station as it was, and each other station's
-    airfoil is the blend of the two by its eta.
+    airfoil is the blend of the two by its eta. A design with a tip airfoil of its own is taken without it.
     """
+    params = {k: v for k, v in params.items() if not k.startswith("wing_tip_airfoil_")}
     eta = geo.wing_stations(params)
     airfoils = geo.wing_airfoil_at(params, eta)
     assert all(a is airfoils[0] for a in airfoils) and airfoils[0].name == geo.make_wing_airfoil(params).name
@@ -76,11 +75,14 @@ def test_tip_airfoil(params):
 
 def test_spar_fits(params):
     """Where the spar really runs (`geometry.spar_x`: on a new design one straight line), at whatever fraction of
-    each section's chord that falls in the wing as built (`geometry.make_wing`)."""
+    each section's chord that falls in the wing as built (`geometry.make_wing`). A spar of caps on a web fits if the web has room between them."""
+    if d.is_2026_construction(params):
+        assert np.all(np.asarray(d.wing_structure_of(params)["section"]["h_web"], dtype=float) > 0)
+        return
     wing = geo.make_wing(params)
     x_spar = np.asarray(geo.spar_x(params, geo.wing_stations(params)), dtype=float)
     x_over_c = np.array(
-        [(xs - float(x.xyz_le[0])) / (float(x.chord) * np.cos(np.radians(float(x.twist)))) for xs, x in zip(x_spar, wing.xsecs)]
+        [(xs - float(x.xyz_le[0])) / (float(x.chord) * np.cos(np.radians(float(x.twist_deg)))) for xs, x in zip(x_spar, wing.xsecs)]
     )
     chord = np.array([float(x.chord) for x in wing.xsecs])
     depth = np.array([float(x.airfoil.local_thickness(f)) for x, f in zip(wing.xsecs, x_over_c)]) * chord

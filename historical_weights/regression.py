@@ -2,8 +2,8 @@
 Wing mass versus span of 28 RC gliders, and a power-law fit to it.
 
 Run from anywhere: `uv run python historical_weights/regression.py [design.json ...]`. Prints the fit
-and saves figures/historical_wing_weights.png, with the wing of each given Feather design (default:
-the 2023 design) marked.
+and saves build/historical_wing_weights.png, with the wing of each given Feather design (default:
+the final one) marked.
 """
 
 import sys
@@ -50,7 +50,7 @@ if __name__ == "__main__":
         f"  (at 1 m: {fit(1.0) * 1e3:.1f} g)"
     )
 
-    designs = sys.argv[1:] or [str(ROOT / "designs" / "design_2023.json")]
+    designs = sys.argv[1:] or [str(ROOT / "designs" / "feather_A.json")]
 
     fig, ax = plt.subplots(figsize=(6, 4.5))
     plt.loglog(span, mass_wing * 1e3, ".", color="gray", alpha=0.6, markersize=8)
@@ -95,4 +95,5 @@ if __name__ == "__main__":
     plt.xlabel("Span [m]")
     plt.ylabel("Wing mass [g]")
     plt.tight_layout()
-    plt.savefig(ROOT / "figures" / "historical_wing_weights.png", dpi=200)
+    (ROOT / "build").mkdir(exist_ok=True)
+    plt.savefig(ROOT / "build" / "historical_wing_weights.png", dpi=200)

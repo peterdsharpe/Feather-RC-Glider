@@ -29,6 +29,7 @@ import numpy as np
 import aerosandbox.tools.pretty_plots as p  # noqa: F401 (sets the repository's plot style)
 import aerosandbox.tools.units as u
 
+from feather import constructions
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
@@ -48,6 +49,14 @@ SCALES = [2, 2.5, 3, 4, 5, 6, 8, 10, 12, 15, 20]  # Drafting scales 1:n to choos
 # The wing constructions of 2026-12-27 (feather.constructions), whose caps and web run to the tip
 WING_2026 = {"A": "built up, bottom open", "A'": "built up, bottom covered", "H": "foam nose, built-up aft",
              "B'": "molded, carbon tissue", "B": "molded, glass"}
+WING_NAMES = {"A": "built-up wing, open bottom", "A'": "built-up wing, covered bottom", "H": "foam-nosed wing, open bottom",
+              "B'": "molded wing, carbon tissue", "B": "molded wing, glass"}
+
+
+def plain_name(params: dict) -> str:
+    """What to call a design on its drawings, e.g. "Feather A: built-up wing, open bottom"."""
+    kind = params["wing_construction"]
+    return f"Feather {kind}: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
 
 
 def _monospace_font() -> str:
@@ -146,7 +155,7 @@ class Sheet:
         side = n * sign * text_side  # Where the text goes
         mid = (a2 + b2) / 2 + 0.035 * side
         self.text(mid, label, ha="center", va="bottom" if side @ up > 0 else "top", rotation=angle,
-                  rotation_mode="anchor")
+                  rotation_mode="anchor", zorder=9, bbox=dict(fc="w", ec="none", pad=0.3))  # Lines that pass stop at it
 
     def angle(self, center, radius, from_deg, to_deg, label):
         """An angular dimension: an arc of `radius` [in] about `center`, between two sheet directions."""
@@ -192,8 +201,8 @@ def _mirror(pts):
 def _wing_planform(wing):
     """Leading- and trailing-edge points of the right half of a wing, root to tip, each (n, 3)."""
     n = len(wing.xsecs)
-    le = np.array([wing._compute_xyz_le_of_WingXSec(i) for i in range(n)], dtype=float)
-    te = np.array([wing._compute_xyz_te_of_WingXSec(i) for i in range(n)], dtype=float)
+    le = np.array([wing._compute_xyz_of_WingXSec(i, 0, 0) for i in range(n)], dtype=float)
+    te = np.array([wing._compute_xyz_of_WingXSec(i, 1, 0) for i in range(n)], dtype=float)
     return le, te
 
 
@@ -202,7 +211,7 @@ def _wing_sections(wing):
     sections = []
     for i, xsec in enumerate(wing.xsecs):
         xg, _, zg = wing._compute_frame_of_WingXSec(i)
-        le = np.asarray(wing._compute_xyz_le_of_WingXSec(i), dtype=float)
+        le = np.asarray(wing._compute_xyz_of_WingXSec(i, 0, 0), dtype=float)
         c = xsec.airfoil.coordinates * float(xsec.chord)
         sections.append(le + np.outer(c[:, 0], xg) + np.outer(c[:, 1], zg))
     return sections
@@ -345,7 +354,7 @@ def performance_rows(perf: dict, settings: d.Settings = d.Settings()) -> list:
         ("Cnb", f"{perf['Cnb']:.4f} /rad"),
         ("Clb", f"{perf['Clb']:.4f} /rad"),
         (f"{settings.turn_bank_angle:.0f} deg turn: sink", f"{perf['turn_sink_rate']:.3f} m/s, "
-                                                       f"radius {perf['turn_radius']:.2f} m"),
+                                                       f"radius {perf['turn_radius']:.1f} m"),
         ("Phugoid damping", f"{perf['phugoid_damping']:.2f}"),
         ("Dutch roll freq.", f"{perf['dutch_roll_frequency']:.2f} Hz"),
         ("damping", f"{perf['dutch_roll_damping']:.2f}"),
@@ -415,12 +424,12 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
 
     ##### Header
     y = PAGE[1] - MARGIN - 0.2
-    sheet.text((MARGIN, y), title, size=18, weight="bold")
+    sheet.text((MARGIN, y), title, size=min(18, 4.6 * 72 / (0.6 * len(title))), weight="bold")  # Clear of the performance table
     sheet.text((MARGIN, y - 0.28), "Peter Sharpe" + (f"  |  {subtitle}" if subtitle else ""), size=9)
     sheet.text((MARGIN, y - 0.5), f"Dimensions in mm; x from the wing\nroot leading edge. Scale 1:{n_scale:g}, letter.")
 
     ##### Top view
-    le, te = _wing_planform(wing)
+    le, te = _wing_planform(geo.make_wing(params))  # The parts' chords (the model's air may see a shorter one)
     for m in [lambda q: q, _mirror]:
         sheet.polygon(top(np.concatenate([m(le), m(te)[::-1]])), zorder=3)
         root, end = (np.array(q, dtype=float) for q in geo.spar_ends(_spar_params(params)))
@@ -442,7 +451,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
 
     ### Dimensions of the top view
     tip_y = le[-1, 1]
-    sheet.dimension(top([le[0, 0], tip_y, 0]), top([te[0, 0], tip_y, 0]), 0.22, _fmt(te[0, 0] - le[0, 0]))
+    sheet.dimension(top([le[0, 0], tip_y, 0]), top([te[0, 0], tip_y, 0]), 0.22, _fmt(te[0, 0] - le[0, 0], 1))
     for q in [le[0], te[0]]:  # Extension lines from the root chord up to the dimension
         sheet.line(top(np.array([q + [0, 0.004, 0], [q[0], tip_y, 0]])), color=DIM, lw=THIN, zorder=1)
     v_tip = max(vle[-1, 1], vte[-1, 1])
@@ -465,16 +474,11 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         i = np.searchsorted(le[:, 1], eta * tip_y)  # The first section outboard of eta
         return _mirror(le[i] + x_over_c * (te[i] - le[i]))
 
-    if params.get("vtail_skin"):
-        tail_sheet = (
-            f"{params['vtail_sheet_thickness'] * 1e3:.2g} mm {params.get('vtail_core') or 'balsa'} core, "
-            f"{params['vtail_skin']} skins at +-45 deg"
-        )
-    else:
-        tail_sheet = f"{params['vtail_sheet_thickness'] * 1e3:.2g} mm contest balsa, {hw.vtail_sheet_density:.0f} kg/m^3"
+    layers_at_root = (len(constructions.cap_ends_built(params)) if "cap_ends" in params else
+                      float(np.ravel(params.get("cap_layers", 0))[0]))
     callouts = [
         (top(_mirror(vle[1] + 0.3 * (vte[1] - vle[1]))),
-         f"V-tail: {tail_sheet};\n"
+         f"V-tail: {geo.vtail_sheet_text(params)};\n"
          "tape hinge (dashed), straight"),
         ((te_x + 0.15, Y0 - 0.01),
          f"Boom: tapered carbon tube, {geo.boom_diameters(params, 0.0)[0] * 1e3:.1f} to "
@@ -493,9 +497,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
              **{k: f"{k}: {v}" for k, v in WING_2026.items()},
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
-         f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps, "
-         f"{float(np.ravel(params['cap_layers'])[0]):.0f} layers at the root,\n"
-         f"on a balsa web to the tip, at {params['spar_x_over_c']:.0%} chord"
+         f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps,\n"
+         f"{layers_at_root:.0f} layer{'' if round(layers_at_root) == 1 else 's'} at the root, on a balsa web, at {params['spar_x_over_c']:.0%} chord"
          if params["wing_construction"] in WING_2026 else
          f"Spar (dashed): {params['spar_diameters'][0] * 1e3:.1f} mm OD carbon tube at the root,\n"
          f"to {geo.spar_end(params):.0%} of the half-span, at {params['spar_x_over_c']:.0%} chord"),
@@ -527,7 +530,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     root_f = front(le[0])
     radius = 0.8 * s * tip[1]
     sheet.line([root_f, root_f - [0, radius + 0.05]], color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)))
-    sheet.angle(root_f, radius, -90, -90 + gamma, f"{gamma:.1f}°")
+    sheet.angle(root_f, radius, -90, -90 + gamma, f"{params['wing_dihedral']:.2f}°")
     v_root = vle[0]
     v_tip_pt = vle[-1]
     v_len = np.sum(np.linalg.norm(np.diff(vle[:, 1:], axis=0), axis=1))
@@ -536,7 +539,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     vr_f = front(v_root)
     vradius = 0.75 * s * v_len
     sheet.line([vr_f, vr_f - [0, vradius + 0.05]], color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)))
-    sheet.angle(vr_f, vradius, -90, -90 + vgamma, f"{vgamma:.1f}°")
+    sheet.angle(vr_f, vradius, -90, -90 + vgamma, f"{params['vtail_dihedral']:.2f}°")
     sheet.text(front([0, -tip[1], 0.5 * (lo[2] + hi[2])]) - [0, 0.22], "Front view", weight="bold", ha="center")
 
     ##### Side view
@@ -554,7 +557,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     z_cg = dsn.mass_props_TOGW.z_cg
     sheet.cg_symbol(side([x_cg, 0, z_cg]))
     sheet.np_symbol(side([x_np, 0, 0]))
-    sheet.text(side([x_cg, 0, z_cg]) + [-0.07, 0.06], "CG", ha="right", size=FONT_SIZE - 1)
+    sheet.text(side([x_cg, 0, z_cg]) + [-0.07, 0.06], "CG", ha="right", size=FONT_SIZE - 1, bbox=dict(fc="w", ec="none", pad=0.5))
     sheet.text(side([x_np, 0, 0]) + [0.06, -0.07], "NP", ha="left", va="top", size=FONT_SIZE - 1)
 
     ### Heights
@@ -574,8 +577,11 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     ### Boom length, below the side view
     x_nose, x_tail = params["x_nose"], params["x_tail"]
     z_boom = geo.boom_z
-    below = side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05
-    sheet.dimension(side([x_nose, 0, z_boom]), side([x_tail, 0, z_boom]), -below, f"boom {_fmt(x_tail - x_nose)}",
+    below = max(side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05, 0.33)  # Its text clear of the neutral point's
+    from feather.cad import pod as cad_pod  # The drawn boom's own front end
+
+    x_cut = cad_pod.boom_front(params) / 1e3
+    sheet.dimension(side([x_cut, 0, z_boom]), side([x_tail, 0, z_boom]), -below, f"boom, as cut, {_fmt(x_tail - x_cut, 1)}",
                     text_side=-1)
 
     ### Positions along x: ordinate dimensions below the side view
@@ -607,11 +613,18 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         )
     pod = [
         (c + [0, 0, 0.6 * r], prop_text),
+        ("brick", "brick: RX, ESC and\n2 linear servos"),  # Before the motor: their leaders would cross
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
-        ("brick", "brick: RX, ESC and\n2 linear servos"),
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
         ("pod", "printed LW-PLA pod\nand wing mount"),
     ]
+    if params["wing_construction"] in WING_2026:  # The grip under the wing's pylon
+        from feather.cad import wing_mount
+
+        x0, x1, z0 = (v / 1e3 for v in wing_mount.layout(params)["grip"])
+        depth = wing_mount.grip["depth"] / 1e3
+        sheet.polygon(side(np.array([[x0, 0, z0 + depth], [x0 + depth, 0, z0], [x1, 0, z0], [x1, 0, z0 + depth]])), lw=THIN * 1.5, zorder=4)
+        pod.append(([(x0 + x1 + depth) / 2, 0, z0 + 0.3 * depth], "HOLD HERE, by the grip;\nnot by pod, nose sheet,\ntrailing edge or film"))
     for point, label in pod:
         if isinstance(point, str):
             m = dsn.mass_props[point]
@@ -634,15 +647,15 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
                "Tail-only: the ruddervators\n"
                "move together as elevators\n"
                "and apart as rudders.\n"
-               "Spectra-line pull-pull\n"
-               "linkages run from the\n"
-               "horns to the brick's servos.")
+               "Each has a carbon pushrod\n"
+               "from its servo in the\n"
+               "brick.")
     sheet.text((notes_x, y_tables - 8 * LINE), "Analysis", weight="bold")
     sheet.text((notes_x, y_tables - 9 * LINE),
                "AeroSandbox AeroBuildup with\n"
                f"NeuralFoil '{d.Settings().model_size}': trimmed\n"
-               "glide at min sink, prop\n"
-               "stopped.")
+               "glide at min sink, the\n"
+               "propeller " + ("folded." if params["folding_propeller"] else "stopped."))
     return sheet, n_scale
 
 
@@ -654,7 +667,7 @@ def _airfoil_detail(sheet, perf, wing, xy, width, params):
     """
     xsec = wing.xsecs[0]
     chord = float(xsec.chord)
-    airfoil = xsec.airfoil
+    airfoil = geo.wing_airfoil_at(params, 0.0)  # As built (the wing's sections are as the air sees them, their film sagged)
     for n in [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8]:
         s = 1 / (n * u.inch)
         if chord * s <= width - 0.1:
@@ -673,7 +686,7 @@ def _airfoil_detail(sheet, perf, wing, xy, width, params):
     sheet.arrow(a, b)
     sheet.text(b + [0.04, 0.06], _fmt(t * chord, 1), va="bottom")
     bottom = origin[1] + s * coords[:, 1].min() - 0.15 - LINE
-    twist = float(wing.xsecs[-1].twist) - float(xsec.twist)  # Built in, about the spar
+    twist = float(wing.xsecs[-1].twist_deg) - float(xsec.twist_deg)  # Built in, about the spar
     if geo.has_tip_airfoil(params):  # The root's own figures, and the tip's
         root, tip = geo.make_wing_airfoil(params), geo.wing_airfoil_at(params, 1.0)
         sheet.text((xy[0], bottom),

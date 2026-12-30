@@ -72,7 +72,7 @@ def test_best_climb_matches_mission(design_2023):
     trim, climb_rate, power = pr.climb(opti, design_2023, analysis)
     opti.maximize(climb_rate)
     sol = opti.solve(verbose=False)
-    assert opti.stats()["success"]
+    assert sol.stats()["success"]
     assert sol(climb_rate) == pytest.approx(expected, rel=0.03)
     assert sol(trim.op_point.velocity) == pytest.approx(best["airspeed"], abs=0.5)
     assert sol(power["battery_current"]) < hw.esc_current_max

@@ -53,8 +53,10 @@ class FlatPart:
     placement: np.ndarray | None = None  # 4 x 4 [mm]: (u, v, 0) to `frame`; the sheet's back face at w = 0
     frame: str = "wing_half"
     # A sheet formed to a curved surface in the wing (a D-box sheet, a film): its 3-D sections in `frame` [mm], a list
-    # of (M, 3) rows across it, with `placement` None; `feather.cad.builtup.formed_shape` makes its shape
+    # of (M, 3) rows across it, with `placement` None, or, of a sheet that is cut flat and
+    # sanded to a shape (a V-tail panel), the flat sheet's; `feather.cad.builtup.formed_shape` makes its shape
     formed: list | None = None
+    cut_by: object = None  # A CadQuery Shape in `frame` that takes a bite out of it once it is in place (a screw's head, an outline to trim to)
 
     def area(self) -> float:
         """[mm^2], the outline less its holes."""
@@ -77,6 +79,9 @@ class StockPart:
     density: float  # [kg/m^3]
     path: np.ndarray  # (N, 3) polyline in `frame` [mm]: where the section's center runs
     up: np.ndarray | None = None  # (N, 3) unit vectors of the section's height direction along the path
+    heights: np.ndarray | None = None  # (N,) the section's height along the path, of a strip sanded to a taper [mm]
+    ends: np.ndarray | None = None  # (2, 3) of a straight strip: the normals of the planes its ends are cut to (None: square)
+    cut_by: object = None  # As `FlatPart`'s
     quantity: int = 1
     mirrored_twin: bool = True
     frame: str = "wing_half"
@@ -91,8 +96,12 @@ class StockPart:
         return float(np.pi * self.section[0] ** 2 / 4) if len(self.section) == 1 else float(self.section[0] * self.section[1])
 
     def mass(self) -> float:
-        """[kg] of one copy."""
-        return self.length() * self.section_area() * 1e-9 * self.density
+        """[kg] of one copy, as sanded."""
+        volume = self.length() * self.section_area()
+        if self.heights is not None:
+            steps = np.linalg.norm(np.diff(np.asarray(self.path, dtype=float), axis=0), axis=1)
+            volume = self.section[0] * float(np.sum(steps * (self.heights[:-1] + self.heights[1:]) / 2))
+        return volume * 1e-9 * self.density
 
 
 @dataclass

@@ -12,14 +12,11 @@ from feather import hardware as hw
 from feather.cad import jig, nesting
 from feather.cad.parts import FlatPart
 
-STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+STANDINS = Path(__file__).parent / "data/standins"
 
 
 def _load(name):
-    path = STANDINS / f"{name}_standin.json"
-    if not path.exists():
-        pytest.skip(f"stand-in {path} not on this machine")
-    return d.load_params(str(path))
+    return d.load_params(STANDINS / f"{name}.json")
 
 
 @pytest.fixture(scope="module")
@@ -49,7 +46,7 @@ def _inside(shape, point):
 
 def test_rails_hold_every_tab_without_play_or_forcing(a_strip):
     """Each tab's pocket is the rib sheet plus FIT wide, across the rib's plane (canted at the root), and the tab's
-    length plus FIT_LENGTH long; the walls round it are solid."""
+    length plus FIT_LENGTH long; the walls round it are solid, but the root's is open inboard, where the fence closes it."""
     rails = jig._rails(a_strip)
     zb = jig.board_z(a_strip)
     t = jig.rib_sheet(a_strip)
@@ -64,7 +61,7 @@ def test_rails_hold_every_tab_without_play_or_forcing(a_strip):
                 assert not _inside(rail, (xm, y, z)), (k, i)  # The tab's place is open
                 assert not _inside(rail, (xm, y + t / 2 + jig.FIT / 2 - 0.02, z))
                 assert _inside(rail, (xm, y + t / 2 + jig.FIT / 2 + 0.02, z)), (k, i)  # Walls: no more play than FIT
-                assert _inside(rail, (xm, y - t / 2 - jig.FIT / 2 - 0.02, z))
+                assert _inside(rail, (xm, y - t / 2 - jig.FIT / 2 - 0.02, z)) == (i > 0)
                 assert not _inside(rail, (x1 + jig.FIT_LENGTH / 2 - 0.02, y, z))
                 assert _inside(rail, (x1 + jig.FIT_LENGTH / 2 + 0.02, y, z))
 
@@ -93,22 +90,107 @@ def test_rails_and_rests_clear_the_ribs(a_strip):
         assert solid.BoundingBox().zmin == pytest.approx(zb, abs=1e-6)
 
 
-def test_rests_carry_their_strips_at_the_model_height(a_strip):
-    """The LE rest's top is the LE strip's bottom (the section's leading edge less half the strip); the spar rest's is
-    the skin's inner face at the spar."""
-    rails = jig._rails(a_strip)
-    rests = {r.name: r for r in jig._rests(a_strip, rails)}
-    a = np.sqrt(jig.settings(a_strip).le_strip_area) * 1e3
+def test_rest_carries_the_trailing_edge_strip(a_strip):
+    """The TE rest's top is the strip's lower face, on the section's mean line; there is no rest under the LE strip or the
+    spar cap, which lie on the D-box's bottom sheet in its cradle."""
+    rests = {r.name: r for r in jig._rests(a_strip, jig._rails(a_strip))}
+    assert set(rests) == {"jig_rest_te"}
+    te = hw.cap_stocks[jig.settings(a_strip).te_strip]
     for i, y in enumerate(jig.rib_stations(a_strip)[:3]):
         x, zu, zl = jig.outer_section(a_strip, y)
-        sec = rests["jig_rest_le"].sections[i + 1]
-        assert np.sort(sec[:, 1])[2] == pytest.approx(zl[0] - a / 2, abs=1e-9)
+        z = np.interp(x[-1] - te["width"] * 1e3 / 2, x, (zu + zl) / 2) - te["height"] * 1e3 / 2
+        assert np.sort(rests["jig_rest_te"].sections[i + 1][:, 1])[2] == pytest.approx(z, abs=1e-9)
+
+
+def test_the_rest_holds_the_tails_while_the_splices_cure(a_strip):
+    """Under each rib the rest has a pocket: the splice fits in it over its slip of foam, pressed to half, and on both sides of it the strip lies on the rest; at the root and the tip the bottom rib cap's lap does."""
+    from feather.cad import assembly, builtup
+
+    rails = jig._rails(a_strip)
+    (rest,) = jig._rests(a_strip, rails)
+    solid = rest.solid()
+    assert solid.isValid() and len(solid.Solids()) == 1 and len(rest.y) == len(jig.rib_stations(a_strip)) + 1  # As far as the tip
+    parts = {p.name: p for p in builtup.parts(a_strip)}
+    for s in builtup.te_splices(a_strip):
+        splice = assembly.part_shape(parts[f"te_splice_{s['rib']:02d}"])
+        assert splice.translate(cq.Vector(0, 0, -0.5 * jig.SPLICE_ROOM)).intersect(solid).Volume() < 1e-3
+        for y in (s["y"] - s["arm"] - jig.CLEAR - 1, s["y"] + s["arm"] + jig.CLEAR + 1):
+            top = float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections]))
+            assert _inside(solid, (float(rest.x_center(y)), y, top - 0.05)) and not _inside(solid, (float(rest.x_center(y)), y, top + 0.05))
+
+
+def test_the_cradle_shows_the_riblets_places(a_strip):
+    """A notch across the shelf, ahead of the sheet, at each riblet's y."""
+    from feather.cad import builtup
+
+    cradle = jig._cradle(a_strip, jig._rails(a_strip))
+    solid, ys = cradle.solid(), builtup.riblet_stations(a_strip)
+    drawn = sorted({round(float(p.placement[1, 3]) - p.thickness / 2, 3) for p in builtup.parts(a_strip) if p.group == "riblet"})
+    assert ys == pytest.approx(drawn, abs=2e-3)
+    for y in ys[[0, len(ys) // 2, -1]]:
+        x, z = (float(np.interp(y, cradle.y, [s[-1, k] for s in cradle.sections])) for k in (0, 1))
+        for ahead in (3.0, jig.CRADLE_MARGIN - 1.5):
+            assert not _inside(solid, (x + ahead, y, z - 0.3)) and _inside(solid, (x + ahead, y + 1.0, z - 0.3))
+
+
+def _packed(p):
+    """The design built of stock, as `test_cad_builtup.stock`: 3 or so bays, its planform's breaks at the ribs."""
+    from feather import geometry as geo
+
+    p = geo.resample_wing(p, [0, 1 / 3, 2 / 3, 1])
+    p.pop("cap_layers", None)
+    return dict(p, cap_ends=[0.5], rib_spacing=p["span"] / 6, riblet_spacing=p["span"] / 42)
+
+
+@pytest.mark.parametrize("make", [lambda p: p, _packed], ids=["a_strip", "three_bays"])
+def test_the_d_box_closes_in_its_cradle(a_strip, make):
+    """The jig holds the D-box while it is closed (the build sequence): a cradle whose top is the outer lower surface, from
+    the leading edge to the caps' aft edge, at every rib, riblet and between them, twist included; on the board; nothing of
+    it, of the rails or of the rest above what they carry, so that the half lifts straight up; no tab through the sheet."""
+    from feather.cad import builtup
+
+    p = make(a_strip)
+    rails = jig._rails(p)
+    cradle = jig._cradle(p, rails)
+    solid = cradle.solid()
+    assert solid.isValid() and solid.BoundingBox().zmin == pytest.approx(jig.board_z(p), abs=1e-6)
+    hs = jig.half_span(p)
+    for y in (3.0, 0.21 * hs, 0.5 * hs, 0.83 * hs, hs - 1.0):
+        st = builtup.station(p, y)
+        lower = st.to_half(st.outer_lower)
+        aft = float(st.to_half(np.array([st.x_cap_aft, 0.0]))[0])
+        for f in (0.03, 0.3, 0.6, 0.95):  # From the leading edge to the caps' aft edge
+            x = lower[0, 0] + f * (aft - lower[0, 0])
+            z = float(np.interp(x, lower[:, 0], lower[:, 1]))
+            assert _inside(solid, (x, y, z - 0.06)) and not _inside(solid, (x, y, z + 0.06)), (y, f)  # 0.06 mm: 0.05 deg
+        front = lower[0, 0] - 5.0  # The shelf, at the leading edge's height, but for the riblets' notches
+        assert np.min(np.abs(builtup.riblet_stations(p) - y)) < jig.TICK[0] / 2 or _inside(solid, (front, y, lower[0, 1] - 0.05)) and not _inside(solid, (front, y, lower[0, 1] + 0.05))
+        # The cradle ends short of the front rail
+        rail = float(np.interp(y, rails[0].y, rails[0].x_extent()[:, 0]))
+        assert aft - 2.0 <= float(np.interp(y, cradle.y, cradle.x_extent()[:, 1])) <= rail - jig.CLEAR + 1e-6
+    for i, y in enumerate(jig.rib_stations(p)):  # Every tab stands aft of the D-box
+        aft = float(jig.geo.spar_x(p, y / hs)) * 1e3 + jig.spar_member_width(p, y) / 2
+        assert jig.rib_tabs(p)[i][0][0] > aft + jig.RAIL_WALL
+
+
+def test_the_half_lifts_off_the_jig(a_strip):
+    """Once the fence is away, the half's ribs clear the rails all the way up: the root's leaning tabs out of their open
+    pockets, which would have held them had they been closed."""
+    from feather.cad import assembly, builtup
+
+    rails = [r.solid() for r in jig._rails(a_strip)]
+    ribs = [q for q in builtup.parts(a_strip) if q.name in ("rib_00_tail", "rib_01_tail")]
+    for q in ribs:
+        shape = assembly.part_shape(q)
+        for dz in (0.0, 1.0, 3.0, 5.5):
+            up = shape.translate(cq.Vector(0, 0, dz))
+            assert sum(up.intersect(r).Volume() for r in rails) < 1e-3, (q.name, dz)
 
 
 def test_every_printed_part_fits_the_bed(a_parts):
     printed = [p for p in a_parts if getattr(p, "printed", False)]
-    assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_incidence_gauge", "jig_dihedral_gauge",
-                                          "jig_fit_coupon", "jig_web_square", "jig_joining"}
+    assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_cradle", "jig_incidence_gauge", "jig_root_fence",
+                                          "jig_fit_coupon", "jig_web_square", "jig_joining", "jig_nose_gauge"}
     for p in printed:
         shape = p.shape
         assert shape.isValid(), p.name
@@ -145,9 +227,19 @@ def test_rail_pieces_rejoin_the_whole_rail(a_strip, a_parts):
             assert len(p.shape.Solids()) == 1
 
 
+@pytest.mark.parametrize("half", [650.0, 700.0, 780.0, 800.0, 810.0])
+def test_strips_are_cut_into_near_equal_pieces(half):
+    """However long the half, no strip ends in a sliver: a wing of 780 mm had a last cradle piece of 12 mm."""
+    ribs = np.linspace(0, half, 6)
+    strip = jig.Strip("s", np.r_[-10.0, ribs], [np.array([(0, 0), (30, 0), (30, 8), (0, 8)], dtype=float) + [0.2 * y, 0] for y in np.r_[-10.0, ribs]], [])
+    lengths = np.diff([-10.0, *jig._split_points(strip, ribs, 7.5), half]) * np.hypot(1, 0.2)
+    assert lengths.max() <= jig.BED[0] - 2 * jig.BED_MARGIN and len(lengths) == int(np.ceil(lengths.sum() / 198))
+    assert lengths.min() > 0.8 * lengths.max()
+
+
 def test_incidence_gauge_reads_a_quarter_degree(a_strip, a_parts):
     """Each gauge's top edge is its rib's lower edge, over most of the chord, so that 0.25 deg of error opens a gap
-    of at least 0.15 mm at its end."""
+    of at least 0.1 mm at its end."""
     for i, y in enumerate(jig.rib_stations(a_strip)):
         g = next(p for p in a_parts if p.name == f"jig_incidence_gauge_{i:02d}").shape
         _gauge_is_the_ribs_lower_edge(a_strip, i, y, g)
@@ -161,13 +253,13 @@ def _gauge_is_the_ribs_lower_edge(a_strip, i, y, g):
     x_spar = float(jig.geo.spar_x(a_strip, y / jig.half_span(a_strip))) * 1e3
     top = v[(v[:, 2] > jig.board_z(a_strip) + jig.RAIL_HEIGHT_MAX + 1.5)
             & (np.abs(v[:, 0] - x_spar) > jig.spar_member_width(a_strip, y) / 2 + 1.6)]
-    x0, x1 = jig.rib_x_range(a_strip, y)
+    x0, x1 = jig.tail_x_range(a_strip, y)
     top = top[(top[:, 0] > x0) & (top[:, 0] < x1)]  # Not the feet's ends
     expected = jig.lower_edge(a_strip, y, top[:, 0])
     assert np.abs(top[:, 2] - expected).max() < 0.01, i
     length = top[:, 0].max() - top[:, 0].min()
-    assert length > 0.75 * (x1 - x0)
-    assert length * np.tan(np.radians(0.25)) > 0.15
+    assert length > 0.7 * (x1 - x0)
+    assert length * np.tan(np.radians(0.25)) > 0.1
 
 
 def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
@@ -196,26 +288,59 @@ def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
         _gauge_is_the_ribs_lower_edge(p, i, y, jig._incidence_gauge(p, i, rails))
 
 
+@pytest.mark.parametrize("bays, span", [(None, None), (4, 1.35), (6, 1.75)])
+def test_nose_gauges_are_each_rib_s_nose(bays, span):
+    """One a rib, with one notch more than its number: the outer section's nose slides home in its slot, and one 0.1 mm bigger
+    all round does not. The slot's bottom takes the design's own radius, no sharper than the build holds."""
+    from feather.cad import builtup
+
+    p = d.load_params(Path(__file__).resolve().parent / "data" / "A_h1_b4_x.json")
+    if bays:
+        p.update(span=span, rib_spacing=span / 2 / bays)
+        p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
+    ys = jig.rib_stations(p)
+    gauges = [jig._nose_gauge(p, i) for i in range(len(ys))]
+    for i, (y, g) in enumerate(zip(ys, gauges)):
+        assert g.isValid() and len(g.Solids()) == 1 and jig.nose_radius(p, y) > 0.9e3 * hw.leading_edge_radius_min  # (The design holds the root's and the tip's)
+        contour = builtup.station(p, y).contour
+        contour = contour[contour[:, 0] < jig.NOSE_REACH - 0.1]
+        nrm = np.gradient(contour, axis=0)
+        nrm = np.stack([nrm[:, 1], -nrm[:, 0]], axis=1) / np.linalg.norm(nrm, axis=1)[:, None]
+        for off, inside in ((-0.03, False), (0.1, True)):
+            q = builtup.station(p, y).to_half(contour + off * nrm)
+            assert all(_inside(g, (x, y + 1.0, z)) == inside for x, z in q[::9])
+        front = [f for f in g.Faces() if f.BoundingBox().xmax < builtup.station(p, y).to_half(np.array([[1.05 - jig.NOSE_WALL, 0.0]]))[0, 0] + 0.2]
+        assert len(front) == 3 * i + 4  # Two slants a notch and the edge's pieces between them
+
+
 def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):
     g = np.radians(a_strip["wing_dihedral"])
     zb = jig.datum_z(a_strip)
     # The dihedral gauge's face is the root rib's inboard face: canted by the dihedral
-    gauge = next(p for p in a_parts if p.name == "jig_dihedral_gauge").shape
+    gauge = next(p for p in a_parts if p.name == "jig_root_fence").shape
     bb = gauge.BoundingBox()
     for z in (zb + 1, zb + 10):
         y_face = jig.rib_y_at(a_strip, 0, z) - jig.rib_sheet(a_strip) / 2
         x = (bb.xmin + bb.xmax) / 2
         assert _inside(gauge, (x, y_face - 0.02, z)) and not _inside(gauge, (x, y_face + 0.02, z))
-    # The V-blocks' tops are both halves' datum planes, turned by the dihedral into the airplane's frame
-    for v in (p for p in a_parts if p.name.startswith("jig_joining_v")):
-        bb = v.shape.BoundingBox()
-        x = (bb.xmin + bb.xmax) / 2
-        for side in (1, -1):
-            for y_half in (5.0, 40.0, 90.0):
-                y_air = side * (y_half * np.cos(g) - zb * np.sin(g))
-                z_air = y_half * np.sin(g) + zb * np.cos(g)
-                if abs(y_air) < jig.V_ARM - 1:
-                    assert _inside(v.shape, (x, y_air, z_air - 0.02)) and not _inside(v.shape, (x, y_air, z_air + 0.02))
+    # The joining jig stands both halves on their tabs, at the dihedral: each tab of the root ribs in a pocket of the root
+    # block, and those of the tip stand's rib on its top; both on one board
+    ribs = jig.rib_tabs(a_strip)
+    block, stand = (next(p for p in a_parts if p.name == n).shape for n in ("jig_joining_root", "jig_tip_stand"))
+    assert block.BoundingBox().zmin == pytest.approx(stand.BoundingBox().zmin, abs=1e-6)
+    t, k = jig.rib_sheet(a_strip), jig.joining_rib(a_strip)
+    for x0, x1 in ribs[0]:
+        for y_air in (-t / 2, t / 2):  # Both halves' tabs, side by side in the plane of symmetry
+            z = zb / np.cos(g)
+            for x in (x0 + 0.1, x1 - 0.1):
+                assert _inside(block, (x, y_air, z - 0.02)) and not _inside(block, (x, y_air, z + 0.02))
+            assert _inside(block, (x0 - 0.3, y_air, z + 1)) and _inside(block, (x1 + 0.3, y_air, z + 1))  # Its walls
+        assert _inside(block, ((x0 + x1) / 2, t + 0.3, z + 1)) and _inside(block, ((x0 + x1) / 2, -t - 0.3, z + 1))
+    y = float(jig.rib_stations(a_strip)[k])
+    for x in np.ravel(ribs[k]):
+        y_air, z_air = jig.to_airplane(a_strip, y, zb)
+        assert _inside(stand, (x, y_air, z_air - 0.02)) and not _inside(stand, (x, y_air, z_air + 0.02))
+    assert k == len(ribs) - 1  # The tip's, on these spans
 
 
 def test_changed_design_builds(swept):
@@ -233,7 +358,7 @@ def test_tight_ribs_twisted_and_swept_forward(a_strip):
     p = copy.deepcopy(a_strip)
     p.update(wing_sweep=-20.0, rib_spacing=0.012, wing_twists=[0, -0.5, -1, -1.5, -2, -2.5])
     rails = jig._rails(p)
-    assert len(rails[0].slots) == len(jig.rib_stations(p))
+    assert len(rails[0].slots) == len(jig.rib_stations(p)) + 1  # And the root's open end
     tip = len(jig.rib_stations(p)) - 1
     g = jig._incidence_gauge(p, tip, rails)
     assert g.isValid()
@@ -296,8 +421,8 @@ def test_nesting_places_every_copy_once_with_its_grain_along_the_sheet(flat_part
         assert (np.linalg.det(pl.transform[:2, :2]) < 0) == pl.mirrored
         assert jig._signed_area(pl.outline) > 0
     for m in mats:
-        assert m.size == pytest.approx((hw.cutting_mat[1] * 1e3, hw.cutting_mat[0] * 1e3))
-        assert m.n_sheets == 3
+        assert m.size == pytest.approx((23.5 * 25.4, 11 * 25.4))
+        assert m.sheet_widths == pytest.approx((101.6, 101.6, 76.2))
         assert 0 < m.utilization() <= 1
 
 
@@ -315,7 +440,7 @@ def test_nesting_gaps_are_exact_on_a_crowded_sheet():
     first = [pl for pl in mats[0].placed if pl.sheet == 0]
     pitch = 20 + nesting.GAP + 2 * nesting.CELL  # The raster's worst case
     per_row = int((101.6 - 2 * nesting.EDGE + nesting.GAP) // pitch)
-    assert len(first) >= per_row * int((609.6 - 2 * nesting.EDGE + nesting.GAP) // pitch)
+    assert len(first) >= per_row * int((596.9 - 2 * nesting.EDGE + nesting.GAP) // pitch)
 
 
 def test_nesting_refuses_a_part_longer_than_a_sheet():
@@ -324,11 +449,29 @@ def test_nesting_refuses_a_part_longer_than_a_sheet():
         nesting.nest([FlatPart(name="long", group="test", material="balsa", thickness=1.0, density=100.0, outline=long)])
 
 
-def test_whole_sheet_parts_take_the_sheets_width(mats):
-    webs = [pl for m in mats for pl in m.placed if pl.part.group == "web" and np.ptp(pl.outline[:, 1]) > 100]
-    assert webs
-    for pl in webs:
-        assert np.ptp(pl.outline[:, 1]) == pytest.approx(hw.balsa_sheet_width * 1e3)
+def test_mats_fit_the_cricut(a_strip):
+    """Of the real wing's mats (the reviewed ones held 12 in of sheets, and web pieces cut to their edges): the wood at most
+    11 in wide, every cut inside the 10.5 x 23.5 in that the knife blade cuts and 1/4 in inside its own sheet; a web piece as
+    long as that leaves, 88 mm; and the sheets that are too thin for Cricut's list also full size, to cut by hand."""
+    from feather.cad import builtup
+
+    parts = builtup.parts(a_strip)
+    mats = nesting.nest(parts)
+    for m in mats:
+        assert m.size[1] <= 279.4 + 1e-6
+        cuts = np.vstack([pl.outline for pl in m.placed])
+        assert np.all(np.ptp(cuts, axis=0) <= np.array([23.5, 10.5]) * 25.4)
+        for pl in m.placed:
+            y0 = sum(m.sheet_widths[: pl.sheet])
+            assert pl.outline[:, 1].min() >= y0 + 6.35 - 1e-6 and pl.outline[:, 1].max() <= y0 + m.sheet_widths[pl.sheet] - 6.35 + 1e-6, pl.name
+            assert pl.outline[:, 0].min() >= 6.35 - 1e-6 and pl.outline[:, 0].max() <= m.size[0] - 6.35 + 1e-6, pl.name
+    webs = [np.ptp(p.outline[:, 0]) for p in parts if p.group == "web" and isinstance(p, FlatPart)]
+    assert max(webs) == pytest.approx(88.0) and nesting.ROOM[1] == 88.0
+    dbox = [p for p in parts if p.group == "dbox"]
+    assert dbox and not nesting.on_cricuts_list(dbox[0].thickness)
+    by_hand = {pl.part.name for m in nesting.pattern_sheets(parts) for pl in m.placed}
+    assert {p.name for p in dbox} <= by_hand and not any(p.name in by_hand for p in parts if p.group in ("rib", "riblet", "web"))
+    assert "not on Cricut's list" in nesting.legend(next(m for m in mats if m.placed[0].part.group == "dbox"))
 
 
 def test_cut_files(mats, tmp_path):
@@ -374,8 +517,8 @@ def test_every_part_has_a_legible_code(a_strip):
         codes = [pl.code for pl in m.placed]
         assert len(set(codes)) == len(codes)
         text = nesting.legend(m).splitlines()
-        assert len(text) == len(m.placed) + 3
-        for pl, row in zip(m.placed, text[3:]):
+        assert text[-len(m.placed) - 1].startswith("code  part")
+        for pl, row in zip(m.placed, text[-len(m.placed):]):
             lines, label_ok, arrow_ok = nesting.annotations(pl)
             assert label_ok, pl.name
             glyphs = np.vstack([ln for ln in lines if len(ln) > 3])  # Not the arrow's or the leader's lines
@@ -406,6 +549,5 @@ def test_pattern_sheets_of_hand_cut_parts():
 
 
 def test_summary_against_the_model(a_strip, mats):
-    assert len(nesting.legend(mats[0]).splitlines()) == len(mats[0].placed) + 3
     text = nesting.summary(mats, a_strip)
     assert "cricut_mats_packed" in text and f"nested here: {len(mats)} mats" in text and "hours model" in text

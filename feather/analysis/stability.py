@@ -22,14 +22,15 @@ import aerosandbox.numpy as np
 
 from feather import design as dsn_module
 from feather import hardware as hw
+from feather import transition
 from feather.analysis import performance as pf
 
 BUILD = pf.ROOT / "build" / "stability"
 
-METHODS = {
-    "AeroBuildup": functools.partial(asb.AeroBuildup, model_size="medium"),
-    "LiftingLine": functools.partial(asb.LiftingLine, model_size="medium"),
-    "VortexLatticeMethod": asb.VortexLatticeMethod,
+METHODS = {  # Each a function of a design's params (`design.wing_analysis`)
+    "AeroBuildup": pf.analysis,
+    "LiftingLine": functools.partial(pf.analysis, method=asb.LiftingLine),
+    "VortexLatticeMethod": functools.partial(transition.wing_analysis, method=asb.VortexLatticeMethod),
 }
 
 MODE_LABELS = {
@@ -53,12 +54,33 @@ def _alpha_derivatives(method, airplane, op_point, step=ALPHA_STEP) -> dict:
     runs = []
     for sign in (-1, 1):
         shifted = copy.copy(op_point)
-        shifted.alpha = op_point.alpha + sign * step
+        shifted.alpha_deg = op_point.alpha_deg + sign * step
         runs.append(method(airplane=airplane, op_point=shifted).run())
     d_alpha = np.radians(2 * step)
     CLa = (runs[1]["CL"] - runs[0]["CL"]) / d_alpha
     Cma = (runs[1]["Cm"] - runs[0]["Cm"]) / d_alpha
     return dict(CLa=CLa, Cma=Cma, x_np=airplane.xyz_ref[0] - Cma / CLa * airplane.c_ref)
+
+
+def pitch_wander(method, airplane, op_point, reach=2.0, step=0.1) -> float:
+    """
+    How far [deg] the nose can leave an unstable trim, controls and wing shape held, until the pitching moment about the CG holds it
+    again: the farther of the nearest stable balances either side, or infinity if there is none within `reach` on one.
+    """
+    offsets = np.linspace(-reach, reach, 2 * round(reach / step) + 1)
+    Cm = []
+    for offset in offsets:
+        shifted = copy.copy(op_point)
+        shifted.alpha_deg = op_point.alpha_deg + offset
+        Cm.append(float(np.ravel(method(airplane=airplane, op_point=shifted).run()["Cm"])[0]))
+    Cm, middle = np.array(Cm), len(offsets) // 2
+    Cm = Cm - Cm[middle]
+    ends = []
+    for side in (-1, 1):  # Outward from the trim: the moment pushes away, until it turns back
+        out = side * Cm[middle::side]
+        back = next((i for i in range(2, len(out)) if out[i - 1] > 0 >= out[i]), None)
+        ends.append(np.inf if back is None and np.any(out > 0) else 0.0 if back is None else step * (back - 1 + out[back - 1] / (out[back - 1] - out[back])))
+    return float(max(ends))
 
 
 def modes(params, min_sink: dict = None) -> list:
@@ -73,7 +95,7 @@ def modes(params, min_sink: dict = None) -> list:
     design = pf._design(params)
     min_sink = pf.optimum(design, "min_sink") if min_sink is None else min_sink
     trim = min_sink["trim"]
-    aero = pf.analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
+    aero = pf.analysis(design.params)(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
     result = asb.get_modes(trim.airplane, trim.op_point, design.mass_props_TOGW, aero, g=hw.g)
     table = []
     for name, mode in result.items():
@@ -89,6 +111,47 @@ def modes(params, min_sink: dict = None) -> list:
             )
         )
     return table
+
+
+def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
+    """
+    The stability at every glide of a speed polar (`performance.speed_polar`): a design held to a static margin at a few
+    speeds was unstable between two of them. Each in the wing's shape there, at the polar's angle of attack and elevator,
+    about the CG (AeroBuildup).
+
+    Returns a dict of arrays over polar["speed"], NaN where the polar is: speed [m/s], static_margin (secants over
+    +-`ALPHA_STEP`), short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
+    roll_eigenvalue, spiral_eigenvalue and phugoid_eigenvalue (its real part) [1/s]: above zero the mode grows; and, where the slow
+    pitching mode is no oscillation but leaves the trim, pitch_wander [deg] (`pitch_wander`), else NaN.
+    """
+    design = pf._design(params)
+    mass_props = design.mass_props_TOGW
+    wing_structure = dsn_module.wing_structure_of(design.params)
+    deflection = dsn_module.bend(wing_structure, mass_props.mass * hw.g)
+    method = pf.analysis(design.params, n_crit=n_crit)
+    names = ("static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
+             "phugoid_eigenvalue", "pitch_wander")
+    out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
+    for i, (speed, alpha, elevator) in enumerate(zip(polar["speed"], polar["alpha"], polar["elevator"])):
+        if not np.isfinite(alpha):
+            continue
+        twist, camber = dsn_module.flight_shape(design, wing_structure, speed, alpha, 1.0)
+        airplane = dsn_module.deformed_airplane(design, twist, deflection, camber)
+        airplane = airplane.with_control_deflections(deflections_deg={"Elevator": elevator})
+        airplane.xyz_ref = list(mass_props.xyz_cg)
+        op_point = asb.OperatingPoint(velocity=speed, alpha_deg=alpha)
+        secant = _alpha_derivatives(method, airplane, op_point)
+        aero = method(airplane=airplane, op_point=op_point).run_with_stability_derivatives()
+        mode = asb.get_modes(airplane, op_point, mass_props, aero, g=hw.g)
+        out["static_margin"][i] = float(-secant["Cma"] / secant["CLa"])
+        for name in ("short_period", "dutch_roll", "phugoid"):
+            out[f"{name}_damping"][i] = float(mode[name]["damping_ratio"])
+        out["roll_eigenvalue"][i] = float(mode["roll_subsidence"]["eigenvalue_real"])
+        out["spiral_eigenvalue"][i] = float(mode["spiral"]["eigenvalue_real"])
+        out["phugoid_eigenvalue"][i] = float(mode["phugoid"]["eigenvalue_real"])
+        if out["phugoid_eigenvalue"][i] > 0 and np.isnan(out["phugoid_damping"][i]):
+            out["pitch_wander"][i] = pitch_wander(method, airplane, op_point)
+    return dict(speed=np.array(polar["speed"], dtype=float), **out)
 
 
 def format_modes(table: list) -> str:
@@ -141,7 +204,8 @@ def neutral_point_by_method(params, min_sink: dict = None) -> dict:
         tail=part([vtail], []),
     )
     result = dict(x_cg=x_cg, mac=mac)
-    for name, method in METHODS.items():
+    for name, analysis in METHODS.items():
+        method = analysis(design.params)
         aero = _alpha_derivatives(method, airplane, op_point)
         entry = dict(
             x_np=float(aero["x_np"]),
@@ -184,10 +248,10 @@ def cg_range(params, x_cgs=None, min_sink: dict = None) -> dict:
     )
     speed = min_sink["speed"]
     glides = pf.glide(design, speed, mass_props=shifted)
-    airplane = design.airplane.with_control_deflections({"Elevator": glides["Elevator"]})
+    airplane = design.airplane.with_control_deflections(deflections_deg={"Elevator": glides["Elevator"]})
     airplane.xyz_ref = [x_cgs, mass_props.y_cg, mass_props.z_cg]
     aero = _alpha_derivatives(
-        METHODS["AeroBuildup"], airplane, asb.OperatingPoint(velocity=speed, alpha=glides["alpha"])
+        pf.analysis(design.params), airplane, asb.OperatingPoint(velocity=speed, alpha_deg=glides["alpha"])
     )
     return dict(
         x_cg=x_cgs,

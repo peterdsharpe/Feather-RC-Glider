@@ -157,7 +157,7 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
         op_point=asb.OperatingPoint(velocity=speed),
         mass_props=design.mass_props_TOGW,
         controls=["Elevator"],
-        flight_path_angle=gamma,
+        flight_path_angle_deg=gamma,
         analysis=analysis,
         opti=opti,
     )

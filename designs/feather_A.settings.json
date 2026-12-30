@@ -1,0 +1,39 @@
+{
+ "variant": "clean_sheet",
+ "objective_speed_ratios": [
+  0.9,
+  1.0,
+  1.1,
+  1.25,
+  1.4
+ ],
+ "objective_weights": [
+  1,
+  1,
+  1,
+  1,
+  0.5
+ ],
+ "speed_ratios": [
+  0.9,
+  1.4,
+  1.7,
+  2.0
+ ],
+ "extra_n_crits": [
+  11.0
+ ],
+ "total_ascent_min": 300.0,
+ "boom_length_max": 0.826,
+ "hours_weight": 0.001,
+ "span_weight": 0.007,
+ "held": [
+  "boom_scale",
+  "battery_capacity",
+  "rib_cap_thickness",
+  "vtail_sheet_thickness"
+ ],
+ "rib_bays": 5,
+ "riblets_per_bay": 4,
+ "twist_roughness_weight": 0.0001
+}

@@ -53,7 +53,7 @@ def is_tooling(part) -> bool:
 
 def _export(shape, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
-    cq.exporters.export(cq.Workplane().add(shape), str(path))
+    cq.exporters.export(cq.Workplane().add(shape), str(path), opt=dict(write_pcurves=False) if path.suffix == ".step" else None)
     return path
 
 
@@ -114,7 +114,7 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     log(f"  {name}: drawings, {len(written['drawings']) - 1} sheets ({time.time() - t0:.0f} s)")
     rows = bom.bom_rows(parts)
     totals = drawings.mass_totals(params, parts)
-    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals)]
+    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals, bom.stock_to_buy(params, parts) + bom.consumables(params) + bom.tools(params))]
     (out / "masses.txt").write_text(drawings.mass_report(params, parts) + "\n")
     written["masses"] = [out / "masses.txt"]
     written["avl"] = _aero_exports(params, out / "avl")
@@ -142,7 +142,8 @@ def _git(*args) -> str:
 def _readme(out, name, source, params, totals, flown, tools, mats, problems, written) -> None:
     dirty = "-dirty" if _git("status", "--porcelain", "--untracked-files=no") else ""
     lines = [
-        f"Feather, {name}: CAD package",
+        f"{drawings.drawing.plain_name(params)}",
+        f"CAD package {name}",
         f"Construction {params['wing_construction']} ({drawings.CONSTRUCTION.get(params['wing_construction'], '')}); "
         f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {source} at git {_git('rev-parse', '--short', 'HEAD')}{dirty}.",
         "Units: mm. Frames: the airplane's (x aft, y right, z up, origin at the wing root's leading edge); a wing half's",
@@ -150,7 +151,8 @@ def _readme(out, name, source, params, totals, flown, tools, mats, problems, wri
         "",
         f"Parts: {len(flown)} flown ({sum(bom.copies(p) for p in flown)} pieces with the left half's), "
         f"{len(tools)} tooling and patterns. CAD mass of the flown parts as built {totals['cad_flown_g']:.2f} g; the mass "
-        f"model's all-up mass {totals['model_g']:.2f} g (it adds glue and margins that have no part: see masses.txt).",
+        f"model's all-up mass {totals['model_g']:.2f} g (it adds glue that has no part: see masses.txt; with it the CAD's all-up "
+        f"mass is {totals.get('cad_all_up_g', float('nan')):.2f} g).",
         f"Cricut mats: {len(mats)}" + (f"; nesting PROBLEMS: {len(problems)} (cut/summary.txt)" if problems else "; nesting checked, no overlaps"),
         "",
         "What is where:",

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Feather design explorer</title>
+<title>Feather</title>
 <style>
 /* One file, nothing loaded from elsewhere: it opens offline and on Linkify. Light and dark follow the system. */
 :root {
   --bg: #fff; --panel: #f6f7f9; --ink: #1b1e23; --ink2: #4a515c; --ink3: #69717d; --rule: #d9dde3; --rule2: #eceef2;
   /* One color per thing compared, the same in text, tables and figures. Gray is context. */
   --a: #0b66a8; --b: #b34700; --context: #8a929d;
-  /* One color per wing construction of 2026-12-27 (A, A', H, B', B), on the Constructions tab */
+  /* One color per wing construction of 2026-12-27 (A, A', H, B', B) */
   --c-A: #0b66a8; --c-A1: #6a4fb0; --c-H: #1b7f4c; --c-B1: #b34700; --c-B: #a8326e;
 }
 @media screen and (prefers-color-scheme: dark) {
@@ -32,12 +32,6 @@ a { color: var(--a); }
 .lead { font-size: 18px; max-width: 72ch; margin: 0 0 10px; }
 .meta, figcaption, footer { color: var(--ink2); font-size: 14px; }
 .a { color: var(--a); } .b { color: var(--b); }
-
-/* The header: the design selector, which holds across the tabs */
-.picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0 0; }
-.picker label { font-weight: 600; }
-.picker select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 6px 10px; max-width: 100%; }
-.picker .meta { margin: 0; }
 
 [role=tablist] { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--rule); margin: 18px 0 0; position: sticky; top: 0; background: var(--bg); z-index: 2; }
 [role=tab] { font: inherit; color: var(--ink2); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 10px; cursor: pointer; white-space: nowrap; }
@@ -62,25 +56,14 @@ thead th { color: var(--ink2); font-weight: 600; border-bottom-color: var(--rule
 tbody th { font-weight: 500; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 td.unit, th.unit { color: var(--ink3); white-space: nowrap; }
-.focus { color: var(--a); font-weight: 650; }
-td.focus, th.focus { background: color-mix(in srgb, var(--a) 9%, transparent); }
-thead th.pick { cursor: pointer; }
-thead th.pick:hover, tbody th.pick:hover { text-decoration: underline; }
-tbody th.pick { cursor: pointer; font-weight: 600; }
 .good { color: var(--ink); } .bad { color: var(--b); font-weight: 600; }
-table.wide { font-size: 14px; }
-table.wide tbody th { min-width: 15em; }
-/* The quantity column stays in view while the designs scroll past it */
-table.wide tr:not(.group) > th:first-child, table.modes tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: inset -1px 0 0 var(--rule); }
-@media (max-width: 600px) { table.wide tbody th { min-width: 9em; } }
-table.wide thead th { white-space: normal; }
+table.modes tr > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); box-shadow: inset -1px 0 0 var(--rule); }
 table.modes { min-width: 0; } table.modes thead th { white-space: normal; } table.modes tbody th { white-space: nowrap; }
 tr.group th { padding-top: 14px; color: var(--ink2); font-weight: 650; border-bottom-color: var(--rule); }
 
 figure { margin: 18px 0; }
 figure svg, figure img { display: block; width: 100%; max-width: 860px; height: auto; }
 figure img { background: #fff; border-radius: 6px; } /* a plot drawn for a white page */
-figure img.sheet { max-width: 100%; cursor: zoom-in; border: 1px solid var(--rule); }
 figcaption { max-width: 80ch; margin-top: 8px; }
 .plot { width: 100%; }
 .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 8px 28px; align-items: start; }
@@ -90,16 +73,24 @@ figcaption { max-width: 80ch; margin-top: 8px; }
 .na details { margin-top: 6px; }
 .na pre { white-space: pre-wrap; font-size: 12px; max-height: 300px; overflow: auto; color: var(--ink3); }
 .text p { margin: 6px 0; }
-.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 10px 0; font-size: 15px; }
-.controls input[type=range] { width: 200px; accent-color: var(--a); }
-.controls button { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
-.controls label { white-space: nowrap; }
-.controls input[type=checkbox] { accent-color: var(--a); }
 
-/* The drawing sheet, enlarged */
-.lightbox { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.85); z-index: 10; overflow: auto; cursor: zoom-out; display: flex; align-items: flex-start; justify-content: center; }
-.lightbox img { width: auto; max-width: none; min-width: 100%; background: #fff; }
-@media (min-width: 1800px) { .lightbox img { min-width: 0; width: 1800px; } }
+/* The 3D view (explorer/viewer.js) */
+.viewer .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 10px 0; font-size: 15px; }
+.viewer button, .viewer select { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--rule); border-radius: 6px; padding: 4px 11px; cursor: pointer; }
+.viewer button:hover { border-color: var(--context); }
+.viewer .seg { display: inline-flex; flex-wrap: wrap; } .viewer .seg button { border-radius: 0; margin-left: -1px; } .viewer .seg button:first-child { border-radius: 6px 0 0 6px; } .viewer .seg button:last-child { border-radius: 0 6px 6px 0; }
+.viewer button[aria-pressed=true] { background: color-mix(in srgb, var(--a) 16%, var(--panel)); font-weight: 600; }
+.viewer label { white-space: nowrap; } .viewer input { accent-color: var(--a); vertical-align: middle; } .viewer input[type=range] { width: 170px; } .viewer [data-section] input { width: 280px; max-width: 100%; }
+.viewer output { display: inline-block; min-width: 7.5em; font-variant-numeric: tabular-nums; }
+.viewer .stage { position: relative; height: min(74vh, 760px); min-height: 440px; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; background: radial-gradient(ellipse at 50% 38%, #fff 0%, #f3f5f7 55%, #dfe4e9 100%); }
+.viewer .stage:active { cursor: grabbing; }
+.viewer canvas { display: block; width: 100%; height: 100%; }
+.viewer .about { position: absolute; left: 12px; top: 12px; max-width: min(340px, calc(100% - 24px)); padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--rule); font-size: 14px; line-height: 1.45; pointer-events: none; }
+.viewer .about span { color: var(--ink2); }
+.viewer .triad { position: absolute; left: 8px; bottom: 8px; width: 84px; height: 84px; pointer-events: none; } .viewer .triad text { font: 600 13px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.viewer .scale { position: absolute; right: 16px; bottom: 14px; height: 8px; border: 2px solid var(--ink2); border-top: 0; pointer-events: none; } .viewer .scale span { position: absolute; right: 0; bottom: 8px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
+@media screen and (prefers-color-scheme: dark) { .viewer .stage { background: radial-gradient(ellipse at 50% 38%, #3a4049 0%, #2a2e35 55%, #1c1f24 100%); } }
+@media (max-width: 600px) { .viewer .stage { height: min(62vh, 96vw); min-height: 300px; } .viewer .bar { gap: 8px 12px; font-size: 14px; } .viewer button { padding: 5px 9px; } }
 
 footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px; }
 
@@ -108,49 +99,15 @@ footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px;
 </style>
 </head>
 <body>
-<main>
-<h1>Feather design explorer</h1>
-<p class="lead">Feather is a <span id="size">small</span> RC motor-glider designed for the lowest still-air sink rate: tail-only control on a V-tail, a carbon boom, a motor that climbs and then stops. This page shows each design the optimizer made and the analyses run on it, and compares them.</p>
-<div class="picker">
-  <label for="design">Design</label>
-  <select id="design"></select>
-  <p class="meta" id="built"></p>
-</div>
-
-<div role="tablist" aria-label="Sections">
-  <button role="tab" aria-controls="overview">Overview</button>
-  <button role="tab" aria-controls="compare">Compare</button>
-  <button role="tab" aria-controls="constructions">Constructions</button>
-  <button role="tab" aria-controls="geometry">Geometry</button>
-  <button role="tab" aria-controls="view3d">3D</button>
-  <button role="tab" aria-controls="mass">Mass</button>
-  <button role="tab" aria-controls="aero">Aerodynamics</button>
-  <button role="tab" aria-controls="stability">Stability and control</button>
-  <button role="tab" aria-controls="power">Power and climb</button>
-  <button role="tab" aria-controls="structure">Structure</button>
-  <button role="tab" aria-controls="trades">Trades</button>
-</div>
-
-<section role="tabpanel" id="overview"></section>
-<section role="tabpanel" id="compare"></section>
-<section role="tabpanel" id="constructions"></section>
-<section role="tabpanel" id="geometry"></section>
-<section role="tabpanel" id="view3d"></section>
-<section role="tabpanel" id="mass"></section>
-<section role="tabpanel" id="aero"></section>
-<section role="tabpanel" id="stability"></section>
-<section role="tabpanel" id="power"></section>
-<section role="tabpanel" id="structure"></section>
-<section role="tabpanel" id="trades"></section>
-
-<footer>Made by <code>make_explorer.py</code>: <code>analyze</code> runs the analyses of <code>feather/analysis</code> on each <code>designs/*.json</code>, and <code>build</code> writes this page from their results. The 3D view, the three-view and the drawing sheet come from the same parameters as the optimizer's model.</footer>
-</main>
+<!--BODY-->
 <script>/*PLOTLY*/</script>
+<script>/*THREE*/</script>
 <script>/*DATA*/</script>
+<script>/*VIEWER*/</script>
 <script>/*APP*/</script>
+<script>/*PACKAGE*/</script>
 <script>
-// Tabs: a click, the arrow keys, or a link to #tab=id opens one. The hash also holds the design:
-// #tab=aero&design=design_2026. Without scripts every section shows.
+// Tabs: a click, the arrow keys, or a link to #tab=id opens one. Without scripts every section shows.
 const tabs = [...document.querySelectorAll('[role=tab]')];
 const panel = tab => document.getElementById(tab.getAttribute('aria-controls'));
 function show(tab) {
@@ -169,7 +126,6 @@ function writeHash(changes) {
 }
 const fromHash = () => {
   const p = hashParams();
-  if (window.Explorer && p.get('design')) Explorer.select(p.get('design'), false);
   const tab = tabs.find(t => panel(t).id === p.get('tab')) || tabs.find(t => t.getAttribute('aria-selected') === 'true') || tabs[0];
   show(tab);
 };

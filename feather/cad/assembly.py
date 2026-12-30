@@ -4,7 +4,7 @@ the airplane's frame (geometry axes, see `feather.geometry`) in millimeters, nam
 mass check of the fuselage and tail against the mass model (`feather.mass`).
 
 `fuselage_parts(params)` is every part outside the wing: `pod.parts` (the pod, boom, motor, propeller, brick,
-battery, pull lines) and `tail.parts` (the V-tail's panels, skins, hinges, springs, horns and adapter).
+battery) and `tail.parts` (the V-tail's panels, skins, hinges, horns, adapter and its straps, the pushrods and their guides).
 
     python -m feather.cad.assembly [path/to/design.json] [out_dir]
 
@@ -13,6 +13,7 @@ out_dir/parts/*.stl (each printed part, on the bed as printed) and out_dir/masse
 """
 
 import sys
+import dataclasses
 from pathlib import Path
 
 import aerosandbox as asb
@@ -34,6 +35,8 @@ COLORS = {
     "propeller": (0.15, 0.15, 0.15),
     "boom": (0.2, 0.2, 0.2),
     "linkage": (0.9, 0.9, 0.2),
+    "fastening": (0.75, 0.55, 0.3),
+    "wiring": (0.8, 0.1, 0.1),
     "hinge": (0.6, 0.8, 0.9),
     "vtail_panel": (0.95, 0.85, 0.6),
     "vtail_skin": (0.8, 0.9, 0.8),
@@ -44,9 +47,7 @@ COLORS = {
     "film": (0.8, 0.85, 1.0),
     "core": (0.6, 0.75, 0.95),
 }
-# The model's wires and connectors, inside `hardware.pod_mass` with the mounts (its comment: 5.0 g less the 2023
-# design's 4.15 g of prints); not drawn
-pod_wires_mass = 0.85e-3
+pod_wires_mass = pod.pod_wires_mass
 
 
 def color(group: str) -> cq.Color:
@@ -110,6 +111,16 @@ def stock_shape(part: StockPart) -> cq.Shape:
     """A StockPart [mm]: its section along each segment of its path (a round, or a rectangle whose height is along
     `up`), as a compound of straight pieces."""
     path = onp.asarray(part.path, dtype=float)
+    if part.ends is not None:  # Mitred: its edges run on to the planes that cut it
+        d = (path[1] - path[0]) / onp.linalg.norm(path[1] - path[0])
+        wires = []
+        for p, up, n in zip(path, part.up, part.ends):
+            up = up - onp.dot(up, d) * d
+            up = up / onp.linalg.norm(up)
+            side, (w, h) = onp.cross(up, d), part.section
+            corners = [p + a * w / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+            wires.append(cq.Wire.makePolygon([cq.Vector(*(q + d * onp.dot(p - q, n) / onp.dot(d, n))) for q in corners], close=True))
+        return cq.Solid.makeLoft(wires, True)
     pieces = []
     for k in range(len(path) - 1):
         a, b = path[k], path[k + 1]
@@ -128,13 +139,16 @@ def stock_shape(part: StockPart) -> cq.Shape:
         up = up / onp.linalg.norm(up)
         side = onp.cross(up, d)
         width, height = part.section
+        height = height if part.heights is None else float(part.heights[k] + part.heights[k + 1]) / 2
         plane = cq.Plane(origin=tuple(a), xDir=tuple(side), normal=tuple(d))
         pieces.append(cq.Workplane(plane).rect(width, height).extrude(length).val())
     return pieces[0] if len(pieces) == 1 else cq.Compound.makeCompound(pieces)
 
 
 def part_shape(part) -> cq.Shape:
-    """A part's shape [mm] in its frame."""
+    """A part's shape [mm] in its frame, less what its `cut_by` takes."""
+    if getattr(part, "cut_by", None) is not None:
+        return part_shape(dataclasses.replace(part, cut_by=None)).cut(part.cut_by)
     if isinstance(part, FlatPart) and part.formed is not None:  # A sheet formed to the wing (`parts.FlatPart.formed`)
         from feather.cad import builtup
 
@@ -188,7 +202,7 @@ def write_step(assembly: cq.Assembly, path: Path) -> Path:
     """Writes the assembly as STEP [mm]: each part a named, colored solid."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    assembly.save(str(path), exportType="STEP")
+    assembly.export(str(path), exportType="STEP", write_pcurves=False)  # Curves on surfaces that every reader works out itself: half the file
     return path
 
 
@@ -219,7 +233,7 @@ def mass_check(params: dict, parts: list = None) -> list:
     The fuselage's and tail's CAD masses against the model's, group by group: [(group, CAD [kg], model [kg], note)].
     The model's V-tail (params["vtail_areal_density"] over both panels to the boom's axis) splits into its sheet
     (the core and skins, `hardware.vtail_cores` and `vtail_skins`) and the fittings (`vtail_fittings_areal_density`:
-    the tape hinges and glue); its horns are in `hardware.linkages_mass`, with the pull lines and guides.
+    the tape hinges and glue); its horns are in `hardware.pushrods_mass`, with the pushrods and guides.
     """
     parts = fuselage_parts(params) if parts is None else parts
     cad = {}
@@ -235,8 +249,7 @@ def mass_check(params: dict, parts: list = None) -> list:
 
     area = geo.make_vtail(params).area()  # Both panels, to the boom's axis [m^2]
     fittings = hw.vtail_fittings_areal_density * area
-    springs = named("vtail_spring")
-    mounts = ["motor_mount", "avionics_mount", "wing_mount"]
+    mounts = ["motor_plate", "motor_mount", "avionics_mount", "wing_mount", "root_block"]
     propeller = [p.name for p in parts if p.group == "propeller"]
     a = tail.adapter(params)
     ### The sheet's area, the CAD's against the model's (both panels, mm^2), and where they differ: inside the sleeve's
@@ -248,21 +261,15 @@ def mass_check(params: dict, parts: list = None) -> list:
     sheet_note = (f"{sheet_area / 100:.1f} cm^2 of sheet against the model's {area * 1e4:.1f}: {inside / 100:.1f} inside "
                   f"the sleeve's radius ({a['tab_root']:.1f} mm), where the model's panels run to the boom's axis, "
                   f"{(missing - inside) / 100:.1f} aft of the hinge inboard of the ruddervators and in the hinge gap")
-    ### The shell: its full wall ahead of its taper, against the model's wall over the same sections
-    xsecs = geo.pod_xsecs(params)
-    shell = next((p for p in parts if p.name == "pod_shell"), None)
-    shell_note = "no shell"
-    if shell is not None:
-        x_end = float(xsecs[-2].xyz_c[0]) * MM
-        ahead = shell.shape.val().intersect(cq.Solid.makeBox(1e3, 1e3, 1e3, cq.Vector(x_end - 1e3, -500, -500)))
-        model_ahead = hw.lw_pla_density * hw.pod_shell_thickness * asb.Fuselage(xsecs=xsecs[:-1]).area_wetted()
-        shell_note = (f"ahead of its taper {ahead.Volume() * 1e-9 * shell.density * 1e3:.3f} g against the model's "
-                      f"{model_ahead * 1e3:.3f} g; its taper feathers out onto the boom, and the pull lines' holes")
+    shell_note = "with the lip between its halves, their tongues and pads, less the pushrods' holes" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
     rows = [
-        ("motor, avionics and wing mounts", total(mounts), model["pod"] - pod_wires_mass,
-         "model: hardware.pod_mass (the 2023 design's prints, 4.15 g, and its cell's slot) less its 0.85 g of wires; "
-         "it does not scale with the root chord (the saddle) or the boom (sleeves, collars)"),
-        ("pod shell", total(["pod_shell"]), model["pod_shell"], shell_note),
+        ("motor, avionics and wing mounts, and the wing's block", total(mounts), model["pod"] - pod_wires_mass,
+         "the model takes the 2023 design's prints, 4.7 g, less 0.85 g of wires, and 1.1 g for the pylon and the wing's block; "
+         "it does not scale with the root chord or the boom"),
+        ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "the model's allowance"),
+        ("wing's and shell's screws and inserts, bands, stop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,
+         "the model has them in its glue"),
+        ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_tail_cone", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),
@@ -271,14 +278,12 @@ def mass_check(params: dict, parts: list = None) -> list:
         ("battery", total(["battery"]), model["battery"], "bought"),
         ("V-tail sheet (core and skins)", total([p.name for p in parts if p.group in ("vtail_panel", "vtail_skin")]),
          model["vtail"] - fittings, sheet_note),
-        ("V-tail tape hinges and springs", total(named("vtail_hinge_tape")) + total(springs), fittings,
-         "model: vtail_fittings_areal_density, which also holds the glue (not drawn)"),
-        ("tail adapter", total(["vtail_mount"]), model["vtail_mount"],
-         "geometry.vtail_adapter's mass leaves out the pull lines' guide and the tab's chordwise fit (tail.gap) at the "
-         "sockets' ends and the sleeve's front"),
-        ("linkages: horns and pull lines", total(named("vtail_horn")) + total(named("pull_line")), model["linkages"],
-         "model: hardware.linkages_mass, a 2023 estimate of lines, guides and horns; the guides are printed in the "
-         "wing mount and the tail adapter, and so counted there"),
+        ("V-tail tape hinges", total(named("vtail_hinge_tape")), fittings,
+         "the model's allowance also holds the glue, which is not drawn"),
+        ("tail adapter and its straps", total(["vtail_mount"]) + total(named("vtail_strap")), model["vtail_mount"],
+         "geometry.vtail_adapter's mass takes the two fairing skins and the straps by their widths, and leaves out the ramp in front"),
+        ("pushrods, their guides and horns", total(named("vtail_horn")) + total(named("pushrod")), model["linkages"],
+         "model: hardware.pushrods_mass, with their glue; on the designs before 2026-12-27, hardware.linkages_mass, a 2023 estimate"),
     ]
     return rows
 

@@ -19,8 +19,10 @@ Every function takes the wing's stations as arrays (`chord` [m], root to tip), t
 continuous design variables (a dict, `initial_variables`):
 
     rib_spacing        [m]  between ribs (A, A', H)
-    riblet_spacing     [m]  between the riblets under the D-box (A, A'); the ribs count as riblets
-    cap_layers         [-]  layers of cap stock in each spar cap, at each station (a relaxed integer)
+    riblet_spacing     [m]  between the riblets under the D-box's top and bottom sheets (A, A'); the ribs count as riblets
+    cap_layers         [-]  layers of cap stock in each spar cap, at each station (a relaxed integer); or, where a
+                            design has them, params["cap_ends"] [-]: where each layer above the first ends, as a
+                            fraction of the half-span (`cap_layers_of_ends` gives the layers at the stations)
     rib_cap_thickness  [m]  of the carbon caps on the rib tails (A, A', H)
 
 Everything evaluates with floats and inside an `asb.Opti` problem: aerosandbox.numpy throughout, no branch
@@ -221,6 +223,63 @@ def _sheet(E, t, arcs, c):
             E * t * c**3 * sum(a["S2"] for a in arcs))
 
 
+def _shear_buckling_flow(D_width, D_length, width):
+    """The shear flow [N/m] at which a long strip `width` wide, its edges simply supported, buckles, specially
+    orthotropic (Seydel; Lekhnitskii): 4 (D_w^3 D_l)^(1/4) (8.125 + 5.045 / theta) / width^2, theta = sqrt(D_w D_l) / D_3
+    >= 1, of balsa's plate stiffnesses across it and along it [N m], D_3 = 2 G t^3 / 12, whose ratio to them is balsa's."""
+    theta = (hw.balsa_transverse_ratio**0.5) * hw.balsa_youngs_modulus / (2 * hw.balsa_shear_modulus)
+    return 4 * (D_width**3 * D_length) ** 0.25 * (8.125 + 5.045 / theta) / width**2
+
+
+def _dbox_shear_buckling_flow(t, width, riblet_spacing):
+    """
+    The shear flow [N/m] at which a flat panel of the D-box's sheet buckles, `riblet_spacing` long (its grain, spanwise)
+    and `width` wide, simply supported: the long strip's (`_shear_buckling_flow`) for the spacing alone and for the width
+    alone, joined as (N_a^1.3 + N_b^1.3)^(1/1.3). Within -8% and +4% of a double sine series over spacings of 10-500 mm
+    and widths of 20-100 mm, at any thickness (tests/test_constructions.py). The curvature, left out, adds: on the top
+    sheet (radius about half the chord) about 2% with riblets a third of the width apart, up to 4 times the flow without riblets.
+    """
+    D_L = hw.balsa_youngs_modulus * t**3 / 12
+    D_T = hw.balsa_transverse_ratio * D_L
+    by_spacing = _shear_buckling_flow(D_L, D_T, riblet_spacing)
+    by_width = _shear_buckling_flow(D_T, D_L, width)
+    return (by_spacing**1.3 + by_width**1.3) ** (1 / 1.3)
+
+
+def _te_scallop(settings, variables):
+    """The trailing-edge strip, laid flat, bows forward between ribs under the films' pull, as a continuous beam on
+    supports s apart (each bay clamped by its neighbours): w s^4 / (384 EI) at mid-bay [m], w = films T."""
+    te = hw.cap_stocks[settings.te_strip]
+    films = 2 if settings.bottom_covered else 1
+    T = hw.mylar_shrink_stress * settings.mylar
+    return films * T * variables["rib_spacing"] ** 4 / (384 * hw.carbon_youngs_modulus * te["height"] * te["width"] ** 3 / 12)
+
+
+def air_chords(chord, settings: Settings, variables: dict):
+    """
+    The chords that the air sees: less the trailing edge's scallop between ribs (`_te_scallop`; A, A', H), 8/15 of its
+    mid-bay depth on average over a bay (the clamped beam's 16 xi^2 (1 - xi)^2). As c / (1 + scallop / c), which is
+    c - scallop to second order and stays positive however far apart an iterate puts its ribs.
+    """
+    if settings.construction not in _RIBBED:
+        return chord
+    return chord / (1 + 8 / 15 * _te_scallop(settings, variables) / chord)
+
+
+def _te_strip_buckling_load(EI, rib_spacing, film_tension, L_aft):
+    """
+    The compression [N] at which the trailing-edge strip buckles out of its plane between ribs, held by the films:
+    EI k^2 + T coth(k L) / k, at its least over half-waves pi / k no longer than the bay. The first term is the strip's own
+    (Euler). The second is the films' (`film_tension` T [N/m], of all of them): a membrane L deep, fixed at the spar and
+    the ribs, whose edge the strip lifts by sin(k y), holds it by T k coth(k L) per unit length (Laplace's equation: the
+    chordwise tension's T / L, and the spanwise tension's part, which is most of it for short waves). In a bay longer than
+    a half-wave (2 EI k^3 = T, where the two balance), k is that, as if a whole number of them fitted: at most a little low.
+    """
+    k_bay, k_free = np.pi / rib_spacing, (film_tension / (2 * EI)) ** (1 / 3)
+    k = k_free + _softplus(k_bay - k_free, 0.05 * k_free)
+    return EI * k**2 + film_tension / (k * np.tanh(k * L_aft))
+
+
 def _rib_tail_EI(settings, variables, prof, c):
     """The bending stiffness [N m^2] of a rib tail at each of `_XI`: its two carbon caps on its top and bottom edges,
     inside the section's depth d, and the balsa between them (grain along the chord), d - 2 t_c deep. Each cap adds
@@ -234,6 +293,52 @@ def _rib_tail_EI(settings, variables, prof, c):
         out.append(hw.balsa_youngs_modulus * settings.rib_sheet * balsa**3 / 12
                    + 2 * hw.carbon_youngs_modulus * hw.rib_cap_width * t_rc * (((d - t_rc) / 2) ** 2 + t_rc**2 / 12))
     return out
+
+
+def _rib_tail_beam(settings, variables, prof, c, EI, moments):
+    """
+    A rib tail as a beam under the bending moments `moments` [N m] at the first of `_XI` (as many as are given), with
+    `EI` its stiffness there (`_rib_tail_EI`): the force [N] in each of its carbon caps, one in tension and the other in
+    compression, and the shear flow [N/m] in the balsa halfway between those places. The shear flow at the middle of the
+    depth is the slope along the rib of all the force F = M Q / EI above it (Q: E times the first moment of the cap and of
+    the balsa's upper half), which is V Q / EI in a beam of one depth (Jourawski), and in one that tapers counts the part of
+    the shear that its sloping caps carry. The glue line under a cap carries less, the slope of the cap's own force.
+    """
+    t_rc = variables["rib_cap_thickness"]
+    L = prof["aft_length"] * c
+    cap, half = [], []
+    for i in range(len(moments)):
+        d = prof["thickness_aft"][i] * c
+        Q_cap = hw.carbon_youngs_modulus * hw.rib_cap_width * t_rc * (d - t_rc) / 2
+        Q_balsa = hw.balsa_youngs_modulus * settings.rib_sheet * _softplus(d - 2 * t_rc, 1e-5) ** 2 / 8
+        cap.append(moments[i] * Q_cap / EI[i])
+        half.append(moments[i] * (Q_cap + Q_balsa) / EI[i])
+    flow = [(half[i] - half[i + 1]) / ((_XI[i + 1] - _XI[i]) * L) for i in range(len(moments) - 1)]
+    return cap, flow
+
+
+def _balsa_edge_stiffness():
+    """
+    The stiffness of the edge of a balsa sheet, its grain along the edge, against a ripple w sin(m x) across it: the
+    pressure is this [Pa] times m w (the half-plane in plane stress; Lekhnitskii, "Theory of Elasticity of an Anisotropic
+    Body"): 1 / (a11 b1 b2 (b1 + b2)), with b1, b2 the roots of a11 b^4 - (2 a12 + a66) b^2 + a22 = 0, the rates at which the
+    ripple dies out with depth over m. E / 2 of an isotropic sheet; 41 MPa of this balsa.
+    """
+    a11 = 1 / hw.balsa_youngs_modulus
+    a22, a66 = a11 / hw.balsa_transverse_ratio, 1 / hw.balsa_shear_modulus
+    product, squares = (a22 / a11) ** 0.5, (a66 - 2 * 0.3 * a11) / a11  # Poisson's ratio 0.3, whose part is 2%
+    return 1 / (a11 * product * (squares + 2 * product) ** 0.5)
+
+
+def _cap_wrinkling_load(EI, sheet):
+    """
+    The compression [N] at which a thin cap of stiffness `EI` [N m^2] ripples off, or into, the edge of the balsa `sheet` [m]
+    thick that it is glued to: EI m^2 + K sheet / m at its least over the ripples m, K the edge's stiffness
+    (`_balsa_edge_stiffness`), that is (3 / 2^(2/3)) (K sheet)^(2/3) EI^(1/3), times 0.5 / 0.91, the allowance for faces that
+    are not quite flat in Hoff and Mautner's practical coefficient over their theory's (as `face_wrinkling`). For
+    0.13 mm of carbon on 1/32 in balsa, half-waves of 3.7 mm that die out within about 0.7 mm of the edge.
+    """
+    return 0.5 / 0.91 * 3 / 2 ** (2 / 3) * (_balsa_edge_stiffness() * sheet) ** (2 / 3) * EI ** (1 / 3)
 
 
 def _rib_tail_gate(L_aft, width):
@@ -263,12 +368,14 @@ def _aft_load_integral(D_list, L, gate=None, tip_share=0.0):
     return L * sum((integrand[i] + integrand[i + 1]) / 2 * (_XI[i + 1] - _XI[i]) for i in range(len(_XI) - 1))
 
 
-def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, length_factors=None) -> dict:
+def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, length_factors=None,
+            trailing_edge_x=0.0) -> dict:
     """
     The wing's section at each station, built as `settings.construction` says, of `airfoil` (one for all stations,
     or a list, one at each: `geometry.wing_airfoil_at`). `length_factors` ("spar", "leading_edge", "trailing_edge";
     1 if not given): each spanwise member's length per unit span at the stations, along its own line, as
-    `wing_structure` finds them on a swept planform. Returns a dict of arrays at the stations:
+    `wing_structure` finds them on a swept planform; `trailing_edge_x` [m], the trailing edge's place at the stations
+    (straight and unswept if not given), sets the films' pull along it. Returns a dict of arrays at the stations:
 
     - 'EI' [N m^2]: in bending at 1 g, of all that carries it there; 'EI_ultimate' and 'z_na_ultimate' [m], of
       what is left at the ultimate load (A, A': the caps alone, the D-box having buckled); 'z_na' [m], the
@@ -339,17 +446,19 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         riblets_per_bay = _softplus(s / a - 1, 0.05)
         rib_area = (prof["nose"]["A"] + prof["aft"]["A"]) * c**2
         parts.update(
-            dbox=(hw.balsa_density * t * nose_arc,
+            dbox=((hw.balsa_density * t + hw.dbox_sealer_areal_density) * nose_arc,  # Its sheet and the dope that seals it
                   (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
-            leading_edge=(hw.balsa_density * sv.le_strip_area * f_le, 0.005 * ones),
+            leading_edge=((hw.balsa_density * sv.le_strip_area + hw.cap_stocks[hw.leading_edge_rod]["mass_per_length"]) * f_le, 0.005 * ones),
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,
                   (prof["nose"]["Ax"] + prof["aft"]["Ax"]) / (prof["nose"]["A"] + prof["aft"]["A"]) * ones),
-            riblets=(hw.balsa_density * sv.rib_sheet * sv.riblet_depth * prof["nose_upper"]["S0"] * c * riblets_per_bay / s,
-                     prof["nose_upper"]["Sx"] / prof["nose_upper"]["S0"] * ones),
+            # Under both sheets: the same shear flow runs in each (`constraints`' dbox_shear_buckling)
+            riblets=(hw.balsa_density * sv.rib_sheet * sv.riblet_depth * nose_arc * riblets_per_bay / s,
+                     (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
         )
         # The sheet's panels end at riblets or ribs, whichever are closer together
         panel = _smooth_min([a + 0 * c, s + 0 * c], 0.02)
-        out.update(riblets_per_bay=riblets_per_bay,
+        out.update(riblets_per_bay=riblets_per_bay, cell_area=cell_area,
+                   dbox_shear_buckling_flow=_dbox_shear_buckling_flow(t, x_spar * c, panel),
                    dbox_buckling_stress=_dbox_buckling_stress(t, x_spar * c, _nose_radius(airfoil, x_spar) * c, panel))
     elif kind == "H":
         foam = hw.foam_cores[sv.foam]
@@ -419,11 +528,14 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         # The chord line's turn, the trailing edge's deflection over L (as `_aft_load_integral`): L int kappa (1 - xi)
         covering_te_rotation = L_aft * sum((curvature[i] * (1 - _XI[i]) + curvature[i + 1] * (1 - _XI[i + 1])) / 2
                                            * (_XI[i + 1] - _XI[i]) for i in range(len(_XI) - 1))
-        # The trailing-edge strip, laid flat, bows forward between ribs under the films' pull, as a continuous beam on
-        # supports s apart (each bay clamped by its neighbours): w s^4 / (384 EI) at mid-bay, w = films T
-        te_scallop = films * T * s**4 / (384 * E_c * te["height"] * te["width"] ** 3 / 12)
-        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=te_scallop, te_strip=te, rib_tail_gate=gate,
-                   tip_share=chordwise)
+        # The films' spanwise pull closes on the spar and the trailing-edge strip, in compression: at the tip each takes
+        # half of films T L_aft (the end rib spreads it); inboard, the films' pull on the slanted edge adds to the strip's or
+        # takes from it, by films T per unit of x that the edge moves (a sheared-back tip puts its inboard part in tension)
+        x_te = trailing_edge_x + 0 * c
+        te_compression = films * T * (L_aft[-1] / 2 - (x_te[-1] - x_te))
+        out.update(EI_rib_tail=EI_tail, film_tension=T, films=films, te_scallop=_te_scallop(sv, variables), te_strip=te,
+                   rib_tail_gate=gate, tip_share=chordwise, te_compression=te_compression,
+                   te_buckling_load=_te_strip_buckling_load(EI_te, s, films * T, L_aft))
     else:
         E_s, t_s = skin["youngs_modulus"], skin["thickness"]
         # The skins about the core, the core, and where the core runs out the skins bonded as a laminate (2 t_s thick)
@@ -446,7 +558,7 @@ def _nose_radius(airfoil, x_spar):
     list of airfoils, at each station."""
     if isinstance(airfoil, (list, tuple)):
         return geo.per_station(lambda a: dict(r=_nose_radius(a, x_spar)), airfoil)["r"]
-    xs = onp.array([0.0, x_spar / 2, x_spar])
+    xs = np.array([0.0, x_spar / 2, x_spar])
     zu = airfoil.upper_coordinates(xs)[:, 1]
     sag = zu[1] - (zu[0] + zu[2]) / 2
     return x_spar**2 / (8 * _softplus(sag, 1e-4) + 1e-6)
@@ -475,14 +587,16 @@ def _dbox_buckling_stress(t, width, radius, riblet_spacing):
 ##### Constraints
 
 
-def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ultimate, aft_moment_ultimate) -> dict:
+def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ultimate, aft_moment_ultimate,
+                torque_dive=None) -> dict:
     """
     The constraints on the section `sec` (`section`), each named after the effect it guards, as arrays at the
     stations that must be >= 0: each member's margin (`_margin`), so that its demand over its capacity is
     (1 - g) / (1 + g); and caps_fit, the room left for the web over 5% of the chord. Loads at the stations: the
     bending moments [N m] at 1 g and at the ultimate load (positive: the top in compression), the shear [N] at
     the ultimate load, and the aft section's moment about the spar per unit span at the ultimate load [N m/m]
-    (positive: trailing edge up, as the aft load of a cambered section).
+    (positive: trailing edge up, as the aft load of a cambered section); and the torque about the spar at the dive
+    speed [N m] (`structure.torque`), without which A's and A''s dbox_shear_buckling is left out.
     """
     kind = sec["construction"]
     sv = sec["settings"]
@@ -512,21 +626,22 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     # whole-layer design's solve stopped at its first iterate on a NaN)
     out["cap_buckling_on_web"] = _margin(2 * (k * EI_stack + 1e-12) ** 0.5, P_cap, 1e-3)
 
-    # Web: shear strength along the grain, and the shear buckling of a long, specially orthotropic strip
-    # (Seydel; Lekhnitskii): N_cr = 4 (D_v^3 D_s)^(1/4) (8.125 + 5.045 / theta) / h^2, theta = sqrt(D_v D_s) / D_3
-    # >= 1, D_v = E_L t^3 / 12 across the strip (the grain), D_s = E_T t^3 / 12 along it, D_3 = 2 G t^3 / 12.
+    # Web: shear strength along the grain, and the shear buckling of a long strip with its grain across it
     t_w, h_w = sv.web_sheet, h_web
     tau = shear_ultimate / (t_w * h_w)
     out["web_shear_strength"] = _margin(hw.balsa_shear_strength * t_w * np.fmax(sec["h_web"], 0), shear_ultimate, 1e-3)
-    E_T = hw.balsa_transverse_ratio * E_b
-    theta = (E_b * E_T) ** 0.5 / (2 * hw.balsa_shear_modulus)
-    N_cr = 4 * (E_b**3 * E_T) ** 0.25 * t_w**3 / 12 * (8.125 + 5.045 / theta) / h_w**2
+    N_cr = _shear_buckling_flow(E_b * t_w**3 / 12, hw.balsa_transverse_ratio * E_b * t_w**3 / 12, h_w)
     out["web_shear_buckling"] = _margin(N_cr, tau * t_w, 1e-3)
 
     if kind in _BUILT_UP:
         # The D-box's top sheet at 1 g, where its stiffness is counted, at the highest point of the nose
         sigma = moment_1g * E_b * (prof["z_nose_top"] * c - sec["z_na"]) / sec["EI"]
         out["dbox_buckling_1g"] = _margin(sec["dbox_buckling_stress"], sigma, 1.0)
+        # Its top and bottom sheets in shear at the dive speed, up to which GJ is counted: the closed cell's flow
+        # T / (2 A) (Bredt and Batho, as GJ) in both, over panels between riblets or ribs, as if both were flat: the bottom
+        # nearly is, so it buckles first
+        if torque_dive is not None:
+            out["dbox_shear_buckling"] = _margin(sec["dbox_shear_buckling_flow"], torque_dive / (2 * sec["cell_area"]), 0.1)
     if kind in _RIBBED:
         # Rib tails at the ultimate aft moment: the outer fibres' strain, against the first to fail of balsa in
         # bending (its modulus of rupture over E_L, 0.6%) and carbon in compression (1.1%). M(xi) as in
@@ -539,13 +654,32 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
             for i in range(len(_XI) - 3)  # To 90% of the aft section, where the load still is
         ]
         out["rib_tail_strength"] = _smooth_min(margins)
+        # The same beam's balsa in shear, to the same place (`_rib_tail_beam`)
+        cap_force, flow = _rib_tail_beam(sv, variables, prof, c, sec["EI_rib_tail"],
+                                         [aft_moment_ultimate * s * _aft_moment_shape(i, sec["tip_share"]) for i in range(len(margins))])
+        out["rib_tail_shear"] = _smooth_min([_margin(hw.balsa_shear_strength * sv.rib_sheet, q, 1.0) for q in flow])
+        # The cap in compression, by the bending and by the film's pull, which its rib alone holds off the trailing-edge
+        # strip: all of the top film's on the top cap where the bottom is open, half of both films' where it is not. It
+        # must not ripple on the balsa's edge (`_cap_wrinkling_load`)
+        I_cap = hw.rib_cap_width * variables["rib_cap_thickness"] ** 3 / 12
+        largest = _smooth_max([(f**2 + 1e-3**2) ** 0.5 for f in cap_force]) + sec["film_tension"] * s
+        out["rib_cap_wrinkling"] = _margin(_cap_wrinkling_load(E_c * I_cap, sv.rib_sheet), largest, 1e-3)
+        # Nor may it fold sideways with the tail: a strip on an elastic foundation, P = 2 sqrt(k E I) (Hetenyi), of its
+        # width alone (the balsa, and the other cap in tension, only help), k the taut film's on both sides, 2 E t / s.
+        # The top one, as the aft load bends the tail up: the only one that an open bottom's film holds. The film is
+        # taut where the aft load is largest, in the dive, whose lift is about 1 g (`covering_taut_1g`); at the stall's
+        # ultimate lift it is slack inboard, but the aft load is a third (`analysis.structures.rib_beams` has both)
+        k_film = 2 * hw.mylar_youngs_modulus * sv.mylar / s
+        EI_sideways = E_c * variables["rib_cap_thickness"] * hw.rib_cap_width**3 / 12
+        out["rib_tail_sideways"] = _margin(2 * (k_film * EI_sideways) ** 0.5, largest, 1e-3)
         # The rib tails are cut from the rib sheet all the way to the trailing-edge strip, so nowhere shallower than a
         # cut tail survives (`hw.rib_tail_depth_min`): on the rib tail (`rib_tail_gate`), not under the strip. The
         # in-plane loads alone (the strength above; the films' pull, `section`) let the optimizer thin the aft
         # section to the two caps bonded (round 12: 0.19% of the chord at 80%, 0.05 mm deep at a 24.5 mm tip), which
         # no knife cuts from balsa.
         # Geometric, as caps_fit: as a margin (depth - h_min) / (depth + h_min), h_min / depth its "demand over capacity"
-        gate, h_min = sec["rib_tail_gate"], hw.rib_tail_depth_min
+        # The balsa alone, between the grooves of its two caps, which lie inside the section (feather/cad/builtup.py)
+        gate, h_min = sec["rib_tail_gate"], hw.rib_tail_depth_min + 2 * variables["rib_cap_thickness"]
         out["rib_tail_depth"] = _smooth_min([gate[i] * _margin(prof["thickness_aft"][i] * c, h_min, 1e-5) + (1 - gate[i])
                                              for i in range(len(_XI))])
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
@@ -556,6 +690,9 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         te = sec["te_strip"]
         sigma_te = sec["films"] * sec["film_tension"] * s**2 / 12 / (te["height"] * te["width"] ** 2 / 6)
         out["te_strip_strength"] = _margin(hw.carbon_compressive_strength, sigma_te, 1.0) * (1 + 0 * c)  # At every station
+        # And the films' spanwise pull along it, which buckles it out of its plane (where it is in compression: the
+        # load's positive part), as if a bay carried its largest compression throughout
+        out["te_strip_buckling"] = _margin(sec["te_buckling_load"], _softplus(sec["te_compression"], 0.05), 0.01)
     if kind == "H" or kind in _MOLDED:
         # Face wrinkling of the skin on the foam at the ultimate load (Hoff and Mautner; Allen, "Analysis and
         # Design of Structural Sandwich Panels", 1969): sigma_wr = 0.5 (E_f E_c G_c)^(1/3)
@@ -657,16 +794,16 @@ def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SP
     zl = airfoil.lower_coordinates(x)[:, 1]
     f = membrane_kept_fraction(variables["rib_spacing"], chord, x_spar)
     aft = (x > x_spar) * 1.0
-    zs = airfoil.upper_coordinates(onp.array([x_spar, 1.0]))[:, 1]
+    zs = airfoil.upper_coordinates(np.array([x_spar, 1.0]))[:, 1]
     line_u = zs[0] + (zs[1] - zs[0]) * (x - x_spar) / (1 - x_spar)
     zu_air = zu + aft * (1 - f) * (line_u - zu)
     if settings.bottom_covered:
-        zls = airfoil.lower_coordinates(onp.array([x_spar, 1.0]))[:, 1]
+        zls = airfoil.lower_coordinates(np.array([x_spar, 1.0]))[:, 1]
         line_l = zls[0] + (zls[1] - zls[0]) * (x - x_spar) / (1 - x_spar)
         zl_air = zl + aft * (1 - f) * (line_l - zl)
     else:
         film = zu_air - settings.mylar / chord
-        step = zs[0] - airfoil.lower_coordinates(onp.array([x_spar]))[0, 1]
+        step = zs[0] - airfoil.lower_coordinates(np.array([x_spar]))[0, 1]
         reattach = 7 * step
         blend = _sigmoid(8 * ((x - x_spar) / reattach - 0.5))
         zl_air = zl + blend * (film - zl)
@@ -675,17 +812,21 @@ def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SP
 
 def rib_drag_coefficient(airfoil, chord, speed, settings: Settings, variables: dict, x_spar=X_SPAR):
     """
-    The drag of the rib tails' exposed faces under an open bottom (A, H), as a section drag coefficient on the
-    chord: both faces of each rib below the film, in laminar skin friction (Blasius, mean C_f = 1.328 /
-    sqrt(Re_L) over the aft length L, at `speed`), 2 C_f (aft area) / (s c). Zero where the bottom is covered
-    or molded (A', B', B), where only the films' sag (`air_section`) shows the ribs.
+    The drag that an open bottom (A, H) adds to the section the air sees (`air_section`), as a section drag
+    coefficient on the chord. Zero where the bottom is covered or molded (A', B', B), where only the films' sag shows
+    the ribs.
+
+    - The rib tails' exposed faces: both faces of each rib below the film, in laminar skin friction (Blasius, mean
+      C_f = 1.328 / sqrt(Re_L) over the aft length L, at `speed`), 2 C_f (aft area) / (s c).
+    - The step behind the spar, h deep: the shear along the separated bubble, which `air_section`'s fairing leaves
+      out, `hardware.step_drag_coefficient` h / c.
     """
     if settings.construction not in ("A", "H"):
         return 0 * chord
     prof = profile(airfoil, x_spar)
     L = (1 - x_spar) * chord
     cf = 1.328 / (speed * L / NU_AIR) ** 0.5
-    return 2 * cf * prof["aft"]["A"] * chord / variables["rib_spacing"]
+    return 2 * cf * prof["aft"]["A"] * chord / variables["rib_spacing"] + hw.step_drag_coefficient * prof["depth"]
 
 
 ##### Peter's hands-on hours
@@ -700,7 +841,7 @@ TASK_MINUTES = dict(
     cricut_mat=(10, "per mat: tape sheets on, load, unload, weed, sort the parts (judged)"),
     rib=(4, "per rib: free it, sand its edges, seat its tabs in the jig, glue to web, D-box and TE (judged)"),
     rib_cap=(2, "per cap: cut a carbon strip to length, sand, glue on the rib's edge (judged; Joyner's practice)"),
-    riblet=(1.5, "per riblet: seat and glue under the D-box (judged)"),
+    riblet=(1.5, "per riblet: seat and glue under a sheet of the D-box (judged)"),
     tab_removal=(1, "per rib: cut the jig tabs off and sand flush (judged)"),
     cap_layer=(8, "per layer of spar cap: cut, sand 220 grit [R&G], glue on with its end staggered (judged)"),
     web_piece=(3, "per web piece (one sheet's width of span): glue to the caps and its neighbour (judged)"),
@@ -777,8 +918,8 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
                      films=2 * (2 if sv.bottom_covered else 1))
     if kind in _BUILT_UP:
         a = variables["riblet_spacing"]
-        n_riblets = span / s * _softplus(s / a - 1, 0.05)
-        cut_area = cut_area + n_riblets * _trap(chord, eta) / len(eta) * x_spar * 1.2 * (sv.riblet_depth + 2e-3)
+        n_riblets = 2 * span / s * _softplus(s / a - 1, 0.05)  # Under the top and the bottom sheet
+        cut_area = cut_area + n_riblets * _trap(chord, eta) * x_spar * 1.2 * (sv.riblet_depth + 2e-3)
         task("riblet", n_riblets)
         task("dbox_m", span)
         task("le_m", span)
@@ -845,16 +986,16 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
     parts = {}  # thickness: list of (length along the grain, height across it)
     if kind in _RIBBED:
         s = float(variables["rib_spacing"])
-        y = onp.linspace(0, half_span, int(onp.floor(half_span / s)) + 1)
+        y = onp.linspace(0, half_span, max(2, int(round(half_span / s)) + 1))  # As the CAD's ribs and riblets
         for yi, c in zip(y, onp.interp(y / half_span, eta, chord)):
             length = (1 - x_spar if kind == "H" else 1) * c
             height = at(prof["z_range_aft"] if kind == "H" else prof["z_range"], yi) * c + settings.rib_tab_height
             parts.setdefault(settings.rib_sheet, []).extend([(length, height)] * 2)  # Both halves
         if kind in _BUILT_UP:
-            per_bay = max(int(onp.ceil(s / float(variables["riblet_spacing"]))) - 1, 0)
+            per_bay = max(int(round(float(y[1]) / float(variables["riblet_spacing"]))) - 1, 0)
             for yi, c in zip(y[:-1], onp.interp(y[:-1] / half_span, eta, chord)):
                 rise = at(prof["z_nose_top"], yi) * c + settings.riblet_depth
-                parts[settings.rib_sheet].extend([(1.1 * x_spar * c, rise)] * 2 * per_bay)
+                parts[settings.rib_sheet].extend([(1.1 * x_spar * c, rise)] * 2 * 2 * per_bay)  # Top and bottom, both halves
             n_dbox = 2 * 2 * int(onp.ceil(half_span / hw.cutting_mat[1]))
             parts.setdefault(settings.dbox_sheet, []).extend([(hw.cutting_mat[1] - gap, hw.balsa_sheet_width - gap)] * n_dbox)
     # Web pieces: a sheet's width of span each, their grain up the depth
@@ -886,6 +1027,84 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
     return out
 
 
+##### Where each layer of a spar cap ends
+
+
+def _covered(end, eta):
+    """
+    What a strip from the root to the fraction `end` of the half-span covers of the stations `eta`: the integral from 0
+    to `end` of each station's hat function (1 there, falling linearly to 0 at its neighbours), and each hat's value at
+    `end`, the weights that interpolate linearly there. Both from u, the fraction of each panel that the strip covers.
+    The integrals' first derivatives (the hats) are continuous, so no smoothing is needed; they sum to `end`, also
+    past the root and the tip, where an iterate may be (u is not clipped there), so that their slope never vanishes.
+    """
+    h = onp.diff(eta)
+    inner = onp.arange(len(h))
+    u = np.clip((end - eta[:-1]) / h, onp.where(inner > 0, 0.0, -onp.inf), onp.where(inner < len(h) - 1, 1.0, onp.inf))
+    zero, one = onp.zeros(1), onp.ones(1)
+    integrals = np.concatenate([h * (u - u**2 / 2), zero]) + np.concatenate([zero, h * u**2 / 2])
+    return integrals, np.concatenate([one, u]) - np.concatenate([u, zero])
+
+
+def cap_layers_of_ends(ends, eta):
+    """
+    The layers in each spar cap at the stations `eta`, for stiffness, mass and hours: the first, which runs to the tip,
+    and of each other the share of the station's hat function that lies inboard of its end (`_covered`). So the
+    trapezoidal rule gives each strip's mass exactly, wherever it ends in its panel; a layer whose end goes to the root
+    fades from the first station, its mass falling in proportion to its length to the last.
+    """
+    eta = onp.asarray(eta, dtype=float)
+    whole = _covered(1.0, eta)[0]
+    return onp.ones(len(eta)) + sum(_covered(ends[i], eta)[0] / whole for i in range(np.length(ends)))
+
+
+def cap_ends_built(params: dict):
+    """Where each layer that is built ends, as fractions of the half-span, the first (1, the tip) first: of
+    params["cap_ends"], those that leave a strip longer than it is wide (numbers only, for the CAD and the drawings)."""
+    ends = onp.sort(onp.asarray(params["cap_ends"], dtype=float))[::-1]  # (In order but for a solver's tolerance)
+    width = hw.cap_stocks[settings_of(params).cap_stock]["width"]
+    return onp.concatenate([[1.0], ends[ends * params["span"] / 2 > width]])
+
+
+# The requirements at a layer's end (`cap_end_constraints`): those that the layer helps, just outboard of it, and those
+# that it hurts (it takes its thickness from the web's depth), just inboard
+_HELPED_BY_LAYERS = ("cap_compressive_strength", "cap_buckling_on_web", "web_shear_buckling", "dbox_buckling_1g",
+                     "covering_taut_1g", "nose_skin_wrinkling", "face_wrinkling")
+_HURT_BY_LAYERS = ("caps_fit", "web_shear_strength")
+
+
+def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate) -> dict:
+    """
+    The constraints (`constraints`, >= 0) at the end of each cap layer above the first (params["cap_ends"]), named
+    "..._at_cap_ends": every one that the caps' layers enter, on the side of the end where it is the harder to meet.
+    The stations count a layer that ends near them in part (`cap_layers_of_ends`), and the drop itself lies between
+    them. Of the wing `ws` (`wing_structure`), under its bending moment [N m] and shear [N] at 1 g at the stations, times
+    `n_ultimate` at the ultimate load. The section at an end is the wing's own there (its chord, and its airfoil's
+    blend); the shear is linear between the stations, and the moment its integral, as `structure.bending_moment` has it.
+    """
+    ends = params["cap_ends"]
+    n = np.length(ends)
+    if n == 0:
+        return {}
+    eta, chords, variables = onp.asarray(ws["eta"], dtype=float), ws["chord"], variables_of(params)
+    integrals, hats = zip(*(_covered(ends[i], eta) for i in range(n)))
+    airfoils = [geo.wing_airfoil_at(params, ends[i]) for i in range(n)]
+    chord = np.array([np.sum(hat * chords) for hat in hats])
+    shear = np.array([np.sum(hat * shear_1g) for hat in hats])
+    moment = moment_1g[0] - ws["spar_length_factor"] * ws["half_span"] * np.array([np.sum(i * shear_1g) for i in integrals])
+
+    def at(layers):
+        sec = section(airfoils, chord, ws["settings"], {**variables, "cap_layers": layers}, params["spar_x_over_c"])
+        return constraints(sec, variables, moment, n_ultimate * moment, n_ultimate * shear, 0 * chord)
+
+    outboard, inboard = at(onp.arange(n) + 1.0), at(onp.arange(n) + 2.0)
+    # A layer that has gone (its end at the root) asks for no room: what it hurts counts by its share of the root's
+    # station, which fades there, and holds (a margin of 1) without it (not 0, which would repeat the bound on its end)
+    present = np.array([i[0] for i in integrals]) / _covered(1.0, eta)[0][0]
+    return {**{f"{k}_at_cap_ends": outboard[k] for k in _HELPED_BY_LAYERS if k in outboard},
+            **{f"{k}_at_cap_ends": 1 - present * (1 - inboard[k]) for k in _HURT_BY_LAYERS}}
+
+
 ##### The wing, for feather.design and feather.mass
 
 
@@ -898,7 +1117,10 @@ def settings_of(params: dict) -> Settings:
 
 
 def variables_of(params: dict) -> dict:
-    """The construction's continuous design variables, from params (a list, as a saved design's, as an array)."""
+    """The construction's continuous design variables, from params (a list, as a saved design's, as an array); the caps'
+    layers at the stations from where they end, if the design says so (params["cap_ends"], `cap_layers_of_ends`)."""
+    if "cap_ends" in params:
+        params = {**params, "cap_layers": cap_layers_of_ends(params["cap_ends"], geo.wing_stations(params))}
     return {k: onp.asarray(params[k], dtype=float) if isinstance(params[k], (list, tuple)) else params[k] for k in VARIABLES}
 
 
@@ -927,12 +1149,15 @@ def wing_structure(params: dict) -> dict:
         leading_edge=(1 + (tan_sweep - f_line * taper) ** 2) ** 0.5,
         trailing_edge=(1 + (tan_sweep + (1 - f_line) * taper) ** 2) ** 0.5,
     )
-    sec = section(geo.wing_airfoil_at(params, eta), chord, sv, variables_of(params), params["spar_x_over_c"], factors)
+    sec = section(geo.wing_airfoil_at(params, eta), chord, sv, variables_of(params), params["spar_x_over_c"], factors,
+                  trailing_edge_x=geo.wing_leading_edge_x(params, chord, eta) + chord)
     return dict(
         eta=eta,
         y=eta * half_span,
         half_span=half_span,
         chord=chord,
+        twists=geo.wing_twists(params),
+        wing_sweep=params.get("wing_sweep", 0.0),
         EI=sec["EI"],
         GJ=sec["GJ"],
         parts={f"wing_{name}": part for name, part in sec["parts"].items()},

@@ -1,7 +1,7 @@
 """
 CAD of the two-part molds in which a half of Feather's wing is cast in expanding foam around its spar.
 
-What the 2023 casts taught (README, "Build Progress"), and how these molds answer it:
+What the 2023 casts taught, and how these molds answer it:
 - The foam pushed the halves apart against ~40 lb of weights: the halves bolt together through flanges
   along both long edges, with a bolt (or a C-clamp) every `bolt_pitch`, close to the cavity.
 - Release was hard: the parting surface follows the wing's lower surface where it rises above the chord

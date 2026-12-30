@@ -1,24 +1,24 @@
 """
-Cricut cut files of Feather's flat parts: the balsa parts nested on 12 x 24 in mats, three 4 in sheets side by side
-on each, the grain along the sheets' 24 in (`hw.cutting_mat`, `hw.balsa_sheet_width`); and full-size pattern sheets
-of the flat parts cut by hand (Mylar, glass, carbon tissue, templates).
+Cricut cut files of Feather's flat parts: the balsa parts nested on the wood that Cricut's knife blade takes, 11 x 23.5 in
+(`hw.cricut_wood`) on a 12 x 24 in mat: two 4 in sheets and one cut to 3 in side by side (`SHEETS`), the grain along them;
+and full-size pattern sheets of the flat parts cut by hand (Mylar, glass, carbon tissue, templates), and of the balsa that
+is too thin for Cricut's list (the D-box's), to cut by hand if the blade tears it.
 
 - `nest(parts)` groups the FlatParts that the Cricut cuts by (material, thickness), expands their quantities, turns
   each so that its grain runs along its sheet (0 or 180 deg), and places them by bottom-left fill on a raster
   (`CELL`): each part as far toward the sheet's start as it goes, then as far toward its side, with `GAP` between
-  parts and `EDGE` to the sheet's edges (exact: the raster is conservative, see `_mask`). A part wider than a
-  sheet less its edges is a whole-sheet part (D-box sheets, web pieces a sheet's width long): its sheet's two long
-  edges are its own, and it shares the sheet only with whole-sheet parts.
+  parts and `EDGE` to all four of the sheet's edges (exact: the raster is conservative, see `_mask`). `ROOM` is the largest
+  part that fits: what is longer comes in pieces (`builtup`'s web and D-box).
 - Mirror twins: a part with `mirrored_twin` has a twin in the left half, its mirror image. Balsa has no hand, so the
   twin is the same outline turned over; it is cut as the mirror image all the same, named "<name>_L", so that its
   marks and label come out on its top face, as they do on the right half's ("<name>").
-- `write_svg(mat, path)`, `write_dxf(mat, path)`: millimeters, the mat's corner at the origin, the sheets along its
+- `write_svg(mat, path)`, `write_dxf(mat, path)`: millimeters, the wood's corner at the origin, the sheets along its
   long side. Cut lines, score lines and drawn text (labels and grain arrows, as outlines, which Cricut Design Space
   imports as shapes: set them to "draw" or "pen") in separate colors (SVG: red cut, blue score, black text) or
   layers (DXF: CUT, SCORE, TEXT).
 - `pattern_sheets(parts)`: the hand-cut flat parts, one full-size sheet per material and thickness, written with
   the same writers.
-- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007: riblet 7; W03L: web piece 3 of the left
+- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007T: riblet 7 on the top sheet; W03L: web piece 3 of the left
   half), `TEXT_HEIGHTS` high, on the part; a part too small for it is nested with a box beside it, `LABEL_GAP` off,
   where the label goes with a leader to the part. The grain arrow goes on the part where it fits.
 - `legend(mat)`: the codes' key, and every copy on a mat: its code, name, place, and where its label and arrow are.
@@ -39,14 +39,23 @@ from feather.cad.parts import FlatPart
 
 MM = 1e3
 GAP = 1.5  # [mm] Between parts (judged)
-EDGE = 3.0  # [mm] From a part to its sheet's edge (judged)
+EDGE = hw.cricut_edge * MM  # From a part to its sheet's edge
 CELL = 0.5  # [mm] Of the placing raster
+SHEETS = (hw.balsa_sheet_width, hw.balsa_sheet_width, hw.cricut_wood[0] - 2 * hw.balsa_sheet_width)  # [m] Wide, across a mat: 4, 4 and 3 in
+
+
+def _room(size):
+    """The longest part [mm] that the raster takes on wood `size` [mm] long."""
+    return CELL * (np.floor(size / CELL + 1e-9) - 2 * np.ceil(EDGE / CELL) - 1)
+
+
+ROOM = (float(_room(hw.cricut_wood[1] * MM)), float(_room(max(SHEETS) * MM)))  # [mm] The largest part, along the grain and across
 CRICUT_MATERIALS = ("balsa",)  # Cut on the Cricut; every other flat part is a hand-cut pattern
 TEXT_HEIGHTS = (3.0, 2.5)  # [mm] Of a label, the largest that fits inside its part (judged: 2.5 mm reads at arm's length)
 LABEL_GAP = 1.0  # [mm] From a part to its label beside it, where the label does not fit on it (judged)
 # A part's short code (`code`): its name's words abbreviated, its numbers kept; L the left half's mirror twin
 WORDS = dict(rib="R", riblet="RL", web="W", nose="N", tail="T", dbox="D", top="T", bottom="B", film="F", brace="BR",
-             tab="TB", left="L")
+             tab="TB", left="L", gusset="G")
 ARROW = (20.0, 3.0)  # [mm] Longest and shortest grain arrow (judged; the shortest fits on a 4 mm jig tab)
 ARROW_WIDTH = 1.0  # [mm] Across its head (judged: a Cricut pen's line is about 0.4 mm)
 PATTERN_GAP = 10.0  # [mm] Between parts on a pattern sheet (judged)
@@ -76,10 +85,17 @@ class Mat:
     material: str
     thickness: float
     index: int
-    size: tuple  # (along the grain, across) [mm]
-    sheet_width: float  # [mm]; the sheets run along the mat's length, side by side across it
-    n_sheets: int
+    size: tuple  # Of its wood, (along the grain, across) [mm]
+    sheet_widths: tuple  # [mm]; the sheets run along the mat's length, side by side across it
     placed: list = field(default_factory=list)
+
+    @property
+    def n_sheets(self) -> int:
+        return len(self.sheet_widths)
+
+    def side(self, sheet) -> float:
+        """Across the mat [mm], where this sheet starts."""
+        return sum(self.sheet_widths[:sheet])
 
     @property
     def name(self) -> str:
@@ -93,7 +109,7 @@ class Mat:
 
     def utilization(self) -> float:
         """Of the sheets used, the share the parts cover."""
-        return self.part_area() / (max(self.sheets_used(), 1) * self.sheet_width * self.size[0])
+        return self.part_area() / (sum(self.sheet_widths[s] for s in {p.sheet for p in self.placed}) * self.size[0])
 
 
 ##### Geometry
@@ -286,26 +302,22 @@ def _oriented(part, t):
     return [_rot(a) @ t, _rot(a + np.pi) @ t]
 
 
-def nest(parts, mat=hw.cutting_mat, sheet_width=hw.balsa_sheet_width, materials=CRICUT_MATERIALS) -> list:
+def nest(parts, materials=CRICUT_MATERIALS) -> list:
     """
-    The FlatParts of `materials` nested on mats (`mat` [m], (across, along), as `hw.cutting_mat`) of sheets
-    `sheet_width` [m] wide: a list of `Mat`, by material and thickness, each holding its placed copies.
-    Raises ValueError for a part that fits no sheet.
+    The FlatParts of `materials` nested on mats of `SHEETS`: a list of `Mat`, by material and thickness, each holding its
+    placed copies. Raises ValueError for a part that fits no sheet (`ROOM`).
     """
-    length, across = mat[1] * MM, mat[0] * MM
-    width = sheet_width * MM
-    n_sheets = int(np.floor(across / width + 1e-9))
     groups = {}
     for p in parts:
         if isinstance(p, FlatPart) and p.material in materials:
             groups.setdefault((p.material, round(p.thickness, 4)), []).append(p)
     mats = []
     for (material, thickness), group in sorted(groups.items()):
-        mats += _nest_group(material, thickness, group, length, width, n_sheets)
+        mats += _nest_group(material, thickness, group, hw.cricut_wood[1] * MM, [w * MM for w in SHEETS])
     return mats
 
 
-def _nest_group(material, thickness, parts, length, width, n_sheets):
+def _nest_group(material, thickness, parts, length, widths):
     items = []
     copies = _copies(parts)
     codes = [code(name) for name, *_ in copies]
@@ -318,39 +330,34 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
             lo, hi = ring.min(axis=0), ring.max(axis=0)
             grain = None if part.grain is None else tuple(o[:2, :2] @ np.asarray(part.grain, dtype=float))
             notes = _layout(_Draft(name, c, ring, [_apply(o, h) for h in part.holes], [_apply(o, mk) for mk in part.marks],
-                                   grain, width - 2 * EDGE))
+                                   grain, ROOM[1]))
             if notes["box"] is not None:  # The label's box beside the part is nested with it
                 bx, by, bw, bh = notes["box"]
                 lo, hi = np.minimum(lo, [bx, by]), np.maximum(hi, [bx + bw, by + bh])
             options.append((o, lo, hi, notes))
         size = options[0][2] - options[0][1]
-        if size[0] > length - 2 * EDGE + 1e-6:
-            raise ValueError(f"{name} is {size[0]:.1f} mm along its grain: longer than a {length:.0f} mm sheet")
-        if size[1] > width + 1e-6:
-            raise ValueError(f"{name} is {size[1]:.1f} mm across its grain: wider than a {width:.1f} mm sheet")
-        items.append(dict(name=name, code=c, part=part, mirrored=mirrored, options=options, size=size,
-                          whole=size[1] > width - 2 * EDGE + 1e-6))
-    items.sort(key=lambda it: (not it["whole"], -it["size"][1], -it["size"][0]))
-    ny, nx = int(np.floor(width / CELL)), int(np.floor(length / CELL))
+        if size[0] > ROOM[0] + 1e-6:
+            raise ValueError(f"{name} is {size[0]:.1f} mm along its grain: longer than the {ROOM[0]:.0f} mm that the Cricut cuts")
+        if size[1] > ROOM[1] + 1e-6:
+            raise ValueError(f"{name} is {size[1]:.1f} mm across its grain: wider than the {ROOM[1]:.0f} mm that the Cricut cuts of a sheet")
+        items.append(dict(name=name, code=c, part=part, mirrored=mirrored, options=options, size=size))
+    items.sort(key=lambda it: (-it["size"][1], -it["size"][0]))
+    nx = int(np.floor(length / CELL + 1e-9))
     pad = int(np.ceil(GAP / CELL) + 1)  # Raster cells of clearance: exact gaps of at least GAP (see `_mask`)
     disk = _disk(pad)
     e = int(np.ceil(EDGE / CELL))  # Cells whose center is within EDGE + CELL / 2 of an edge are out of bounds
-    sheets = []  # Each: dict(blocked: cells a new part may not touch, whole, placed)
+    sheets = []  # Each: dict(blocked: cells a new part may not touch, placed)
 
-    def new_sheet(whole):
-        blocked = np.zeros((ny, nx), dtype=bool)
-        blocked[:, :e] = blocked[:, -e:] = True
-        if not whole:  # A whole-sheet part's long edges are the sheet's
-            blocked[:e, :] = blocked[-e:, :] = True
-        sheets.append(dict(blocked=blocked, whole=whole, placed=[]))
+    def new_sheet():  # The next across the mat
+        blocked = np.ones((int(np.floor(widths[len(sheets) % len(widths)] / CELL + 1e-9)), nx), dtype=bool)
+        blocked[e:-e, e:-e] = False
+        sheets.append(dict(blocked=blocked, placed=[]))
 
     def position(sheet, it, o, lo, hi, notes):
         """The bottom-left free cell (i across, j along) for the part turned by `o` (with its label's box beside it,
         if any), and its mask; None if none."""
         h_c, w_c = int(np.ceil((hi[1] - lo[1]) / CELL)) + 1, int(np.ceil((hi[0] - lo[0]) / CELL)) + 1
-        if it["whole"]:
-            h_c = min(h_c, ny)
-        if h_c > ny or w_c > nx:
+        if h_c > len(sheet["blocked"]) or w_c > nx:
             return None
         m = _mask(_apply(o, it["part"].outline), [_apply(o, h) for h in it["part"].holes], lo, (h_c, w_c))
         if notes["box"] is not None:
@@ -358,37 +365,27 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
             m |= _mask(np.array([(bx, by), (bx + bw, by), (bx + bw, by + bh), (bx, by + bh)]), [], lo, (h_c, w_c))
         hits = fftconvolve(sheet["blocked"].astype(float), m[::-1, ::-1].astype(float), mode="valid")
         free = np.argwhere(hits < 0.5)
-        if it["whole"]:  # Centered across the sheet
-            free = free[free[:, 0] == min(max(int(round((width - (hi[1] - lo[1])) / 2 / CELL)), 0), ny - h_c)]
         if not len(free):
             return None
         k = np.lexsort((free[:, 0], free[:, 1]))[0]
         return int(free[k][0]), int(free[k][1]), m
 
     for it in items:
-        best = None
-        for s_index, sheet in enumerate(sheets):
-            if sheet["whole"] != it["whole"]:
-                continue
+        best, s_index = None, -1
+        while best is None:  # The first sheet with room for it, new ones (one too narrow for it stays for what comes after)
+            s_index += 1
+            if s_index == len(sheets):
+                new_sheet()
             for o, lo, hi, notes in it["options"]:
-                found = position(sheet, it, o, lo, hi, notes)
+                found = position(sheets[s_index], it, o, lo, hi, notes)
                 if found is not None and (best is None or (found[1], found[0]) < (best[5][1], best[5][0])):
                     best = (s_index, o, lo, hi, notes, found)
-            if best is not None:
-                break
-        if best is None:
-            new_sheet(it["whole"])
-            o, lo, hi, notes = it["options"][0]
-            found = position(sheets[-1], it, o, lo, hi, notes)
-            if found is None:
-                raise ValueError(f"{it['name']} does not fit an empty sheet")
-            best = (len(sheets) - 1, o, lo, hi, notes, found)
         s_index, o, lo, hi, notes, (i, j, m) = best
         sheet = sheets[s_index]
         grown = ndimage.binary_dilation(np.pad(m, pad), structure=disk)
         r0, c0 = i - pad, j - pad
         rr0, cc0 = max(r0, 0), max(c0, 0)
-        rr1, cc1 = min(r0 + grown.shape[0], ny), min(c0 + grown.shape[1], nx)
+        rr1, cc1 = min(r0 + grown.shape[0], len(sheet["blocked"])), min(c0 + grown.shape[1], nx)
         sheet["blocked"][rr0:rr1, cc0:cc1] |= grown[rr0 - r0:rr1 - r0, cc0 - c0:cc1 - c0]
         t = np.eye(3)
         t[:2, 2] = [j * CELL - lo[0], i * CELL - lo[1]]
@@ -396,12 +393,12 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
 
     mats = []
     for k, sheet in enumerate(sheets):
-        mi, si = divmod(k, n_sheets)
+        mi, si = divmod(k, len(widths))
         if si == 0:
-            mats.append(Mat(material, thickness, mi, (length, n_sheets * width), width, n_sheets))
+            mats.append(Mat(material, thickness, mi, (length, sum(widths)), tuple(widths)))
         for it, t, shift, notes in sheet["placed"]:
             tt = np.eye(3)
-            tt[1, 2] = si * width
+            tt[1, 2] = mats[-1].side(si)
             notes = _move(notes, tt @ shift)
             tt = tt @ t
             part = it["part"]
@@ -418,12 +415,17 @@ def _nest_group(material, thickness, parts, length, width, n_sheets):
 ##### Patterns of the hand-cut parts
 
 
-def pattern_sheets(parts, materials_excluded=CRICUT_MATERIALS) -> list:
-    """The flat parts not cut on the Cricut, full size: one sheet (a `Mat`) per material and thickness, the parts
+def on_cricuts_list(thickness) -> bool:
+    """Whether balsa this thick [mm] is on Cricut's list for its knife blade."""
+    return any(abs(thickness - t * MM) < 0.05 for t in hw.cricut_balsa)
+
+
+def pattern_sheets(parts) -> list:
+    """The flat parts not cut on the Cricut, or of balsa not on its list, full size: one sheet (a `Mat`) per material and thickness, the parts
     stacked across it `PATTERN_GAP` apart, each turned so its grain or fibres run along the sheet."""
     groups = {}
     for p in parts:
-        if isinstance(p, FlatPart) and p.material not in materials_excluded:
+        if isinstance(p, FlatPart) and not (p.material in CRICUT_MATERIALS and on_cricuts_list(p.thickness)):
             groups.setdefault((p.material, round(p.thickness, 4)), []).append(p)
     out = []
     for (material, thickness), group in sorted(groups.items()):
@@ -438,7 +440,7 @@ def pattern_sheets(parts, materials_excluded=CRICUT_MATERIALS) -> list:
             placed.append((name, part, mirrored, tt))
             v += hi[1] - lo[1] + PATTERN_GAP
         length = max(_apply(tt, part.outline)[:, 0].max() for _, part, _, tt in placed) + PATTERN_GAP
-        mat = Mat(material, thickness, 0, (length, v), v, 1)
+        mat = Mat(material, thickness, 0, (length, v), (v,))
         for name, part, mirrored, tt in placed:
             ring = _apply(tt, part.outline)
             holes = [_apply(tt, h) for h in part.holes]
@@ -535,6 +537,19 @@ def key(mats) -> list:
     return ["codes: " + ", ".join(f"{c} {w}" for c, w in rows) + "; numbers as in the part's name (R03N: rib_03_nose)"]
 
 
+def advice(mat: Mat) -> list:
+    """Lines on how to load a mat and where it leaves Cricut's own limits (`hw.cricut_wood` and what follows it)."""
+    lines = [f"wood {mat.size[0]:.0f} x {mat.size[1]:.0f} mm on the mat, sheets " + ", ".join(f"{w:.0f}" for w in mat.sheet_widths)
+             + f" mm wide from y = 0, all four sides taped (at most 6 mm of tape on the wood); every cut {EDGE:.2f} mm inside its sheet"]
+    if not on_cricuts_list(mat.thickness):
+        lines.append(f"{mat.thickness:.2f} mm balsa is not on Cricut's list for the knife blade: try one part first, or cut them all by "
+                     f"hand from templates/{mat.material}_{mat.thickness:.2f}_1.svg, printed at full size")
+    small = sum(np.ptp(p.outline, axis=0).min() < hw.cricut_piece_min * MM for p in mat.placed)
+    if small:
+        lines.append(f"{small} of its {len(mat.placed)} parts are narrower than the {hw.cricut_piece_min * MM:.0f} mm that Cricut advises: only after the trial cut")
+    return lines
+
+
 ##### Writers
 
 
@@ -599,10 +614,10 @@ def render_png(mat: Mat, path, dpi=150) -> Path:
     import matplotlib.pyplot as plt
 
     L, W = mat.size
-    rows = key(mat) + ["parts: see " + f"{mat.name}.txt (code, name, sheet, place)"]
+    rows = advice(mat) + key(mat) + ["parts: see " + f"{mat.name}.txt (code, name, sheet, place)"]
     fig, ax = plt.subplots(figsize=(L / 25.4 * 0.6, W / 25.4 * 0.6 + 0.25 * len(rows)))
     for s in range(mat.n_sheets):
-        ax.add_patch(plt.Rectangle((0, s * mat.sheet_width), L, mat.sheet_width, fc="#f3e3c3" if s < mat.sheets_used() else "w",
+        ax.add_patch(plt.Rectangle((0, mat.side(s)), L, mat.sheet_widths[s], fc="#f3e3c3" if any(p.sheet == s for p in mat.placed) else "w",
                                    ec="0.5", lw=0.5))
     for pl in mat.placed:
         ring = np.vstack([pl.outline, pl.outline[:1]])
@@ -628,9 +643,8 @@ def render_png(mat: Mat, path, dpi=150) -> Path:
 def legend(mat: Mat) -> str:
     """The codes' key, then every copy on the mat: its code, name, sheet, its place [mm] and where its label and grain
     arrow are (on the part, beside it with a leader; an arrow left off a part too small for it)."""
-    lines = [f"{mat.name}: {mat.material} {mat.thickness:.3f} mm, mat {mat.size[0]:.1f} x {mat.size[1]:.1f} mm, sheets "
-             f"{mat.sheet_width:.1f} mm wide from y = 0; grain along x on every part (arrow 'no': too small to carry one)",
-             *key(mat),
+    lines = [f"{mat.name}: {mat.material} {mat.thickness:.3f} mm; grain along x on every part (arrow 'no': too small to carry one)",
+             *advice(mat), *key(mat),
              "code  part  sheet  x_min  y_min  x_max  y_max [mm]  label  arrow"]
     for pl in mat.placed:
         lo, hi = pl.outline.min(axis=0), pl.outline.max(axis=0)
@@ -659,7 +673,7 @@ def summary(mats, params=None) -> str:
         parts = sum(len(m.placed) for m in ms)
         sheets = sum(m.sheets_used() for m in ms)
         area = sum(m.part_area() for m in ms)
-        util = area / (sheets * ms[0].sheet_width * ms[0].size[0])
+        util = area / sum(m.part_area() / m.utilization() for m in ms)
         lines.append(f"{material:8s}  {t:14.3f}  {len(ms):4d}  {sheets:6d}  {parts:5d}  {util:.0%}")
     lines.append(f"nested here: {len(mats)} mats")
     for (material, t), ms in sorted(groups.items()):
@@ -683,30 +697,26 @@ def summary(mats, params=None) -> str:
         lines += [f"  {k * MM:.3f} mm: {v[0]} pieces, {v[1]} sheets, {v[2]} mats" for k, v in packed.items() if k != "total"]
         lines += ["  Its pieces differ from the CAD's: it packs each part's bounding box in shelves (the CAD nests the",
                   "  outlines), counts a rib as one piece (the CAD cuts A and A' ribs into a nose and a tail at the web),",
-                  "  floor(half span / spacing) + 1 ribs a half (the CAD: rib_stations, the tip a rib), ceil(s / a) - 1",
-                  "  riblets a bay (the CAD: round(s / a) - 1), and one web piece per sheet width of span (the CAD: one",
-                  "  per sheet width along the spar line)."]
+                  f"  and one web piece per sheet width of span (the CAD: one per {ROOM[1]:.0f} mm along the spar line); and it counts three",
+                  "  4 in sheets a mat, cut to their edges, where Cricut's knife blade takes 11 in of wood and stays 1/4 in inside each."]
     return "\n".join(lines)
 
 
 def check(mats) -> list:
     """Problems with the nesting (empty if none): parts that overlap, come within `GAP` of each other, a label beside
     its part that lies on another, or parts that come within
-    `EDGE` of their sheet's edges (a whole-sheet part's long edges excepted) or leave it."""
+    `EDGE` of their sheet's edges."""
     problems = []
     for m in mats:
         for s in range(m.n_sheets):
             on = [p for p in m.placed if p.sheet == s]
-            y0 = s * m.sheet_width
+            y0, y1 = m.side(s), m.side(s + 1)
             for p in on:
                 lo, hi = p.outline.min(axis=0), p.outline.max(axis=0)
-                whole = hi[1] - lo[1] > m.sheet_width - 2 * EDGE + 1e-6
                 if lo[0] < EDGE - 1e-6 or hi[0] > m.size[0] - EDGE + 1e-6:
                     problems.append(f"{m.name} {p.name}: within {EDGE} mm of the sheet's end")
-                if not whole and (lo[1] < y0 + EDGE - 1e-6 or hi[1] > y0 + m.sheet_width - EDGE + 1e-6):
+                if lo[1] < y0 + EDGE - 1e-6 or hi[1] > y1 - EDGE + 1e-6:
                     problems.append(f"{m.name} {p.name}: within {EDGE} mm of the sheet's side")
-                if whole and (lo[1] < y0 - 1e-6 or hi[1] > y0 + m.sheet_width + 1e-6):
-                    problems.append(f"{m.name} {p.name}: off its sheet")
             for p in on:  # A label beside its part lies clear of every other part
                 box = None if p.notes is None else p.notes["box"]
                 if box is None:

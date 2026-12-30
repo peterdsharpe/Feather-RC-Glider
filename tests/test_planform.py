@@ -16,8 +16,9 @@ from feather import design as d
 from feather import geometry as geo
 from feather import structure
 
+DATA = Path(__file__).parent / "data"
 DESIGNS = Path(__file__).parent.parent / "designs"
-SAVED_2026 = d.load_params(DESIGNS / "design_2026.json")
+SAVED_2026 = d.load_params(DATA / "design_2026.json")
 # The 2026 design's chords about a straight spar at 30% of every chord, as a new design has them (the saved design
 # keeps its straight trailing edge, `wing_line_x_over_c` 1.0, as it was optimized before 2026-12-27)
 DESIGN_2026 = {k: v for k, v in SAVED_2026.items() if k != "wing_line_x_over_c"}
@@ -118,7 +119,7 @@ def test_swept_spar_is_straight():
 
 @pytest.mark.parametrize(
     "path",
-    [p for p in sorted(DESIGNS.glob("*.json")) if not p.name.endswith(".performance.json") and p.stem != "trades"],
+    [*sorted(p for folder, names in ((DESIGNS, "*"), (DATA, "design_2026"), (DATA, "option_*")) for p in folder.glob(f"{names}.json") if "." not in p.stem)],
     ids=lambda p: p.stem,
 )
 def test_saved_designs_are_migrated(path):
@@ -130,24 +131,19 @@ def test_saved_designs_are_migrated(path):
     assert params["wing_station_eta"][0] == 0 and params["wing_station_eta"][-1] == 1
 
 
-def test_trades_are_migrated():
-    for name, entry in json.loads((DESIGNS / "trades.json").read_text()).items():
-        assert "wing_chords" in entry["params"] and "wing_root_chord" not in entry["params"], name
-
-
 def test_washout_through_make_wing():
     params = dict(DESIGN_2026)
     n = len(params["wing_station_eta"])
     params["wing_twists"] = list(onp.linspace(0, -3, n))
     elastic = onp.linspace(0, 0.5, n)
     wing = geo.make_wing(params, twist=elastic)
-    assert onp.allclose([float(x.twist) for x in wing.xsecs], onp.linspace(0, -3, n) + elastic)
+    assert onp.allclose([float(x.twist_deg) for x in wing.xsecs], onp.linspace(0, -3, n) + elastic)
     # Washed out, the tip's trailing edge stands up, by (1 - f) c sin(3 deg) above the spar
     f, c_tip = params["spar_x_over_c"], params["wing_chords"][-1]
     rise = section_points(geo.make_wing(params), 1.0)[-1] - section_points(geo.make_wing(params), f)[-1]
     assert rise[2] == pytest.approx((1 - f) * c_tip * np.sind(3) * np.cosd(params["wing_dihedral"]), rel=1e-3)
     # It unloads the tips: less lift at the same angle of attack, and the airplane flies
-    op_point = asb.OperatingPoint(velocity=3.0, alpha=4.0)
+    op_point = asb.OperatingPoint(velocity=3.0, alpha_deg=4.0)
     lift = [
         float(asb.AeroBuildup(asb.Airplane(wings=[geo.make_wing(p)]), op_point, model_size="small").run()["CL"])
         for p in (DESIGN_2026, params)
@@ -195,10 +191,10 @@ def test_casadi_and_floats_agree():
         lambda p: geo.make_wing(p).aerodynamic_center()[0],
         lambda p: structure.wing(p)["depth"],
         lambda p: structure.wing(p)["EI"],
-        lambda p: structure.twist(structure.wing(p), 10.0, -0.1, 0.8, 1.0),
+        lambda p: structure.twist(structure.wing(p), 10.0, -0.1, 0.8, 1.0, 5.0),
     ):
         expression = function(symbolic)
-        assert np.is_casadi_type(expression)
+        assert np.is_symbolic(expression)
         assert onp.allclose(onp.ravel(opti.value(expression, opti.initial())), onp.ravel(onp.asarray(function(params), dtype=float)))
 
 
@@ -206,17 +202,17 @@ def test_optimization_builds_and_iterates():
     """design._problem builds with the planform free, and IPOPT takes an iteration (about 3 min)."""
     import optimize
 
-    guess = json.loads((DESIGNS / "design_2026.performance.json").read_text())
-    settings = optimize.settings_for(optimize.SETTINGS, SAVED_2026)
+    guess = json.loads((DATA / "design_2026.performance.json").read_text())
+    settings = optimize.SETTINGS
     opti, design, outputs = d._problem(settings, SAVED_2026, free=True, guess=guess)
-    assert np.is_casadi_type(design.params["wing_chords"]) and np.is_casadi_type(design.params["spar_x_over_c"])
+    assert np.is_symbolic(design.params["wing_chords"]) and np.is_symbolic(design.params["spar_x_over_c"])
     sol = opti.solve(
         max_iter=1,
         behavior_on_failure="return_last",
         verbose=False,
         options={"ipopt.hessian_approximation": "limited-memory"},
     )
-    stats = opti.stats()
+    stats = sol.stats()
     assert stats["iter_count"] == 1 and stats["return_status"] == "Maximum_Iterations_Exceeded"
     chords = onp.asarray(sol(design.params["wing_chords"]), dtype=float)
     assert onp.all(onp.isfinite(chords)) and onp.all(chords > 0)
