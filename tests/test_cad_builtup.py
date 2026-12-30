@@ -17,15 +17,12 @@ from feather.cad import builtup as b  # noqa: E402
 from feather.cad import wing  # noqa: E402
 from feather.cad.parts import FlatPart, StockPart  # noqa: E402
 
-STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+STANDINS = Path(__file__).parent / "data/standins"  # Each construction at napkin sizes, before any was optimized
 NAMES = ["A_strip", "A1_strip", "A_rod", "H_strip", "B1_xps", "B_xps"]
 
 
 def load(name):
-    path = STANDINS / f"{name}_standin.json"
-    if not path.exists():
-        pytest.skip(f"no stand-in {path}")
-    return d.load_params(path)
+    return d.load_params(STANDINS / f"{name}.json")
 
 
 def changed():

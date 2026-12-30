@@ -12,14 +12,11 @@ from feather import hardware as hw
 from feather.cad import jig, nesting
 from feather.cad.parts import FlatPart
 
-STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+STANDINS = Path(__file__).parent / "data/standins"
 
 
 def _load(name):
-    path = STANDINS / f"{name}_standin.json"
-    if not path.exists():
-        pytest.skip(f"stand-in {path} not on this machine")
-    return d.load_params(str(path))
+    return d.load_params(STANDINS / f"{name}.json")
 
 
 @pytest.fixture(scope="module")
