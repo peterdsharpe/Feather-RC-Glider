@@ -4,7 +4,7 @@ the airplane's frame (geometry axes, see `feather.geometry`) in millimeters, nam
 mass check of the fuselage and tail against the mass model (`feather.mass`).
 
 `fuselage_parts(params)` is every part outside the wing: `pod.parts` (the pod, boom, motor, propeller, brick,
-battery, pull lines) and `tail.parts` (the V-tail's panels, skins, hinges, springs, horns and adapter).
+battery) and `tail.parts` (the V-tail's panels, skins, hinges, horns, adapter and its straps, the pushrods and their guides).
 
     python -m feather.cad.assembly [path/to/design.json] [out_dir]
 
@@ -230,7 +230,7 @@ def mass_check(params: dict, parts: list = None) -> list:
     The fuselage's and tail's CAD masses against the model's, group by group: [(group, CAD [kg], model [kg], note)].
     The model's V-tail (params["vtail_areal_density"] over both panels to the boom's axis) splits into its sheet
     (the core and skins, `hardware.vtail_cores` and `vtail_skins`) and the fittings (`vtail_fittings_areal_density`:
-    the tape hinges and glue); its horns are in `hardware.linkages_mass`, with the pull lines and guides.
+    the tape hinges and glue); its horns are in `hardware.pushrods_mass`, with the pushrods and guides.
     """
     parts = fuselage_parts(params) if parts is None else parts
     cad = {}
@@ -246,7 +246,6 @@ def mass_check(params: dict, parts: list = None) -> list:
 
     area = geo.make_vtail(params).area()  # Both panels, to the boom's axis [m^2]
     fittings = hw.vtail_fittings_areal_density * area
-    springs = named("vtail_spring")
     mounts = ["motor_plate", "motor_mount", "avionics_mount", "wing_mount", "root_block"]
     propeller = [p.name for p in parts if p.group == "propeller"]
     a = tail.adapter(params)
@@ -259,7 +258,7 @@ def mass_check(params: dict, parts: list = None) -> list:
     sheet_note = (f"{sheet_area / 100:.1f} cm^2 of sheet against the model's {area * 1e4:.1f}: {inside / 100:.1f} inside "
                   f"the sleeve's radius ({a['tab_root']:.1f} mm), where the model's panels run to the boom's axis, "
                   f"{(missing - inside) / 100:.1f} aft of the hinge inboard of the ruddervators and in the hinge gap")
-    shell_note = "with the lip between its halves, less the pull lines' notch" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
+    shell_note = "with the lip between its halves, less the pushrods' notch" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
     rows = [
         ("motor, avionics and wing mounts, and the wing's block", total(mounts), model["pod"] - pod_wires_mass,
          "model: hardware.pod_mass (the 2023 design's prints, 4.7 g, and its cell's slot) less its 0.85 g of wires; "
@@ -276,14 +275,12 @@ def mass_check(params: dict, parts: list = None) -> list:
         ("battery", total(["battery"]), model["battery"], "bought"),
         ("V-tail sheet (core and skins)", total([p.name for p in parts if p.group in ("vtail_panel", "vtail_skin")]),
          model["vtail"] - fittings, sheet_note),
-        ("V-tail tape hinges and springs", total(named("vtail_hinge_tape")) + total(springs), fittings,
+        ("V-tail tape hinges", total(named("vtail_hinge_tape")), fittings,
          "model: vtail_fittings_areal_density, which also holds the glue (not drawn)"),
-        ("tail adapter", total(["vtail_mount"]), model["vtail_mount"],
-         "geometry.vtail_adapter's mass leaves out the pull lines' guide and the tab's chordwise fit (tail.gap) at the "
-         "sockets' ends and the sleeve's front"),
-        ("linkages: horns and pull lines", total(named("vtail_horn")) + total(named("pull_line")), model["linkages"],
-         "model: hardware.linkages_mass, a 2023 estimate of lines, guides and horns; the guides are printed in the "
-         "wing mount and the tail adapter, and so counted there"),
+        ("tail adapter and its straps", total(["vtail_mount"]) + total(named("vtail_strap")), model["vtail_mount"],
+         "geometry.vtail_adapter's mass takes the two fairing skins and the straps by their widths, and leaves out the ramp in front"),
+        ("pushrods, their guides and horns", total(named("vtail_horn")) + total(named("pushrod")), model["linkages"],
+         "model: hardware.pushrods_mass, with their glue; on the designs before 2026-12-27, hardware.linkages_mass, a 2023 estimate"),
     ]
     return rows
 

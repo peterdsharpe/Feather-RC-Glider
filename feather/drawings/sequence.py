@@ -57,15 +57,17 @@ def hold_text(params) -> str:
 
 def linkage_text(params=None) -> str:
     """What the linkage is, in one line, on every sheet."""
-    return "a pull line and a return spring a side"
+    return "a carbon pushrod a side"
 
 
 def throw_text(params, perf=None) -> str:
-    """The ruddervators' throws and the line each takes, from the glide's trim, where the lines are tied (`tail.line_travel`)."""
-    trim = float((perf or {}).get("elevator", 0.0))
-    into, out = tail.line_travel(params, trim)
-    return (f"+/-{tail.travel:g} deg from the fixed panel's plane; from where the lines are tied, the glide's trim, the servo takes up {into:.1f} mm of line "
-            f"to full throw into the V and pays out {out:.1f} mm to full throw out")
+    """The ruddervators' throws and how far the servo moves each pushrod for them, from its center, where the ruddervator is in the plane of its
+    fixed panel (`tail.rod_travel`)."""
+    into, out = tail.rod_travel(params, 0.0)
+    trim = float((perf or {}).get("elevator", np.nan))
+    way = f"; the glide's trim, {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V, is {abs(tail.rod_slide(params, -trim)):.2f} mm {'aft' if trim >= 0 else 'forward'}" if np.isfinite(trim) else ""
+    return (f"+/-{tail.travel:g} deg from the fixed panel's plane, where the servo is centered: it draws the rod {into:.1f} mm forward to full throw into the V, and pushes it "
+            f"{out:.1f} mm aft to full throw out{way}")
 
 
 def _sheet(sheets, title) -> str:
@@ -296,43 +298,55 @@ def _tail_skins(params) -> list:
             "or it is too wet"]
 
 
-def _spring_at(params, sheets) -> str:
-    y = tail.spring_path(params)[:, 1]
-    return f"Y {y.min():.0f} to {y.max():.0f} from the boom's axis ({_sheet(sheets, 'V-tail panel, full size')})"
-
-
 def _servos(params, perf) -> str:
-    """The servos' test, before anything is built: whether they pull what the springs need, and what the brick draws."""
-    power = ("First the servos, before anything is built: this needs the brick, bound to its transmitter, a charged cell with a multimeter in one lead, and weights. Read the brick's current idle, without the motor: the design counts on "
-             f"{hw.avionics_current * MM:.0f} mA in the glide")
+    """The servos' test, before anything is built: whether they move the rods far and hard enough, and what the brick draws."""
+    into, out = tail.rod_travel(params, 0.0)
+    text = ("First the servos, before anything is built: this needs the brick, bound to its transmitter, a charged cell with a multimeter in one lead, calipers and weights. Read the brick's current idle, without the motor: the design counts on "
+            f"{hw.avionics_current * MM:.0f} mA in the glide, and much more would mean less climb. Measure each servo's stroke, end to end at full travel: Buzzard publishes none; the tail needs {into + out:.1f} mm, and the horns are made for "
+            f"{tail.servo_stroke:g}, the least of servos like it. With less, the throws shrink in proportion. Measure too the hole in its arm (the rods' wire is {tail.wire_diameter:g} mm: bush a wider one with a drop of CA round a "
+            f"waxed wire) and where the arm stands, which the drawings put {tail.rod_passage(params)[1]:g} mm either side of the middle, {tail.rod_passage(params)[2]:.1f} above the boom's axis")
     if not perf or "dive_speed" not in perf:
-        return power + ". The pull that the springs need follows from the design's speeds (feather.cad.tail.return_spring)"
-    s = tail.return_spring(params, perf)
-    grams = 1e3 / hw.g
-    glide = s["moment"][s["trim"]] / tail.horn_hole_arm * grams
-    return (f"{power}. Hang {glide:.0f} g from one servo's arm, then from the other's, which is what each holds all through a glide, and read it again: much more, and the cell gives less climb than the page says. "
-            f"Then the most: the springs need lines that pull {s['pull'] * grams:.0f} g ({s['pull']:.1f} N) at full throw into the V at {s['fast']:.1f} m/s, and "
-            f"nobody states what the brick's servos pull. Hang {10 * np.ceil(s['pull'] * grams / 10):.0f} g from each arm, and see it lifted through the whole stroke, three times. If it is not, stop: "
-            "softer springs mean a lower dive speed, as the square root of their moment")
+        return text + ". What the servos must push follows from the design's speeds (feather.cad.tail.pushrod_loads)"
+    s, grams = tail.pushrod_loads(params, perf), 1e3 / hw.g
+    need = 1.5 * max(s["full"], s["dive"])
+    return (f"{text}. The air loads a servo with {s['glide'] * grams:.0f} g in the glide, {s['full'] * grams:.0f} g at full throw at {s['fast_speed']:.1f} m/s and {s['dive'] * grams:.0f} g at the dive speed, {s['dive_speed']:.1f} m/s, at "
+            f"the most trim. Hang {10 * np.ceil(need * grams / 10):.0f} g, 1.5 times the most of these, from each arm, and see it lifted through the whole stroke, three times. If it is not, the airplane flies, but its dive speed is lower, "
+            "as the square root of what they lift")
 
 
-def _springs(params, perf, sheets) -> list:
-    """The steps for the ruddervators' return springs, with what they hold (`tail.return_spring`)."""
-    leg, run = tail.spring_legs
-    what = (f"of {tail.spring_thou} thou ({tail.spring_wire:.2f} mm) music wire, Z-bent, legs {leg:g} mm and {run:g} mm along the hinge, on the outer faces, {_spring_at(params, sheets)}")
-    fix = "Each leg in CA under a 12 x 12 mm scrap of 25 g/m^2 glass; the length along the hinge stays free to twist"
-    if not perf or "dive_speed" not in perf:
-        return [f"Springs {what}. {fix}. The angle they are bent to follows from the design's speeds (feather.cad.tail.return_spring)"]
-    s = tail.return_spring(params, perf)
-    grams = 1e3 / hw.g
-    out = tail.travel
+def _straps(params, perf) -> list:
+    """The steps for the glass straps that hold the tail on the boom, and their proof load."""
+    size = tail.strap_sizes(params)
+    x = tail.strap_stations(params)
+    cut = " and ".join(f"{np.ceil(a):.0f} x {b:.0f} mm ({name})" for name, (a, b) in size.items())
+    out = [f"Straps, which carry the tail's load past the print (20 min): two pieces of {bom.cloth('glass')}, {cut}, threads along and across. Sand the panels' faces and the print dull, {tail.strap_lap:.0f} mm past the sockets. Fill the step at each "
+           f"socket's mouth with a thin fillet of epoxy. The outer one runs from one panel's outer face under the boom to the other's; the inner one from inner face to inner face across the V. Both x {x[0]:.0f} to {x[1]:.0f}, clear of the "
+           "hinge's tape. Laminating epoxy, blotted until the weave shows, no air under it anywhere; overnight, the tail hanging free so that nothing turns it. The print softens near 60 C, in a parked car: the glass still holds the tail on, but its angles can creep"]
+    if perf and "dive_speed" in perf:
+        s = tail.strap_margins(params, perf["dive_speed"])
+        limit = s["moments"]["flight"] / 1.5 / (params["vtail_panel_span"] - tail.adapter(params)["tab_tip"] / MM) / hw.g * 1e3
+        out.append(f"Proof-load it, the boom held just ahead of the adapter: {limit:.0f} g on each panel's tip in turn, from inside the V and from outside, is the most that the air can do at {perf['dive_speed']:.1f} m/s. Nothing may crack or turn. Some "
+                   f"{s['knock_force'] / hw.g * 1e3:.0f} g breaks the panel, outside the straps")
+    return out
+
+
+def _pushrods(params, perf, sheets) -> list:
+    """The steps for the pushrods, once the wing's mount is glued."""
+    guides, trim = tail.pushrod_guides(params), float((perf or {}).get("elevator", np.nan))
+    rod = next(p for p in tail.pushrod_parts(params) if p.name == "pushrod_right").length()
+    deg = np.degrees(1 / tail.horn_hole_arm)
+    first = ", and there the first guide, which stands between it and the pod" if guides[0, 0] < tail.passage_end(params) else ""
     return [
-        f"Springs {what}: bent so that, free, each would hold its ruddervator {s['free']:.0f} deg out of the V. {fix}. Check it with a scale: the line must pull {s['pull_neutral'] * grams:.0f} g at the horn's hole, "
-        "within 10%, to hold the ruddervator in the fixed panel's plane, or bend a leg",
-        f"What they hold: the line only pulls in, so the spring alone keeps the air from floating a ruddervator up into the V. At the glide's most trim, {s['trim']:.1f} deg out, it gives {s['moment'][s['trim']]:.1f} N mm against the "
-        f"air's {s['air_trim']:.1f} at the dive speed, {s['dive']:.1f} m/s: {s['margin_trim']:.2f} times. At full throw out, {s['moment'][out]:.1f} N mm against {s['air_full']:.1f} at {s['fast']:.1f} m/s: {s['margin_full']:.2f} times "
-        f"(at least {tail.spring_factor:g} wanted of both; the air by thin-airfoil theory, an upper bound). Above {s['held_full']:.1f} m/s full throw out has less than that, and above {s['held_full'] * tail.spring_factor**0.5:.1f} m/s the air takes part of it back"
-        + (f". OVERSTRESSED: {s['stress'] / 1e6:.0f} MPa in the wire, over its {tail.spring_strength / 1e6:.0f}: this tail needs thicker wire" if s["stress"] > tail.spring_strength else ""),
+        f"Only now, as the slide changes their length, and with the shell's top off (the rods take about 45 min). Two {tail.rod_diameter:g} mm carbon rods, {rod:.0f} mm long. Bend the rear wires ({_sheet(sheets, 'Detail: tail adapter and linkage')}), a Z each, and turn "
+        "them into the horns' holes, from the V's middle outward",
+        f"Slide the {len(guides)} guides on both rods, in their order on the print's bed, the tall one last; the rods from behind through the wing mount's passages{first}. Lay each rod's end beside its horn's wire, {tail.rod_lap:.0f} mm "
+        f"of it, bind them with thread, wet it with thin CA. Glue the guides on the boom at x "
+        + ", ".join(f"{x:.0f}" for x in guides[:, 0]) + ", with slow epoxy, all in one line as seen from above. The rods bend up to the horns by themselves, and lean on the last guide: no play there. They must slide by the weight of a few grams",
+        f"Servos centered, trims at zero, V-tail mix on. Bend the front wires: a hook through the servo's hole, then a V {tail.adjuster[2]:g} mm high, lying flat. Tape both ruddervators in the plane of their fixed panels, hook in the front wires, bind and CA them to "
+        "the rods as they lie. Peel the tape: neither may move",
+        f"Throws: {throw_text(params, perf)}. Set them on the transmitter. Up elevator: both into the V. Right rudder: the right one down, the left one up",
+        (f"The glide's trim, {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V, with the transmitter's sub-trim, by a card cut to that angle on the hinge. " if np.isfinite(trim) else "")
+        + f"At the field a click of trim is about {tail.trim_step * deg:.2f} deg. For more, squeeze or open the V in the front wire with flat pliers: 0.1 mm of rod is {0.1 * deg:.1f} deg, and it has {tail.adjuster_range:g} mm either way",
     ]
 
 
@@ -351,13 +365,14 @@ def print_settings(params) -> list:
     out = [f"LW-PLA (it foams in the nozzle), 0.4 mm nozzle and line, 0.2 mm layers, foamed to {hw.lw_pla_density / 1e3:.2f} g/cm^3, which every mass here assumes. {LW_PLA_START}",
            f"Check it first: an open box 20 x 20 x 20 mm, one 0.4 mm wall, no floor, must weigh {box:.2f} g; trim the flow, then the temperature. Solid "
            "PLA would make these parts three times as heavy",
-           f"Solid PLA (horns, propeller hub: foamed, the hub could shed the propeller): {PLA_START}",
+           f"Solid PLA (horns, pushrods' guides, propeller hub: foamed, the hub could shed the propeller): {PLA_START}",
            "Solid PETG (the motor's plate and mount: at full throttle motor, ESC and leads give some 7.6 W of heat, and PLA softens near 60 C, PETG near 80): 240 C, bed 80 C, little fan"]
     how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
                wing_mount="standing on its nose; walls of two lines, the posts and the grip solid; 5 mm brim, no supports",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
                pod_shell_top="as the bottom half", pod_hatch="on its front edge; one line; 5 mm brim",
-               vtail_mount=f"standing on its closed rear end; solid, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid")
+               vtail_mount=f"standing on its closed rear end; walls of one line, no infill, its hollows left empty, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid",
+               pushrod_guide="standing on their rear faces, in a row, front to rear; solid")
     if not pod.has_spar_tube(params):
         how["root_block"] = "on its right end; solid; print two, one is the left half's dummy"
     if params["folding_propeller"]:
@@ -371,8 +386,6 @@ def build_sequence(params, perf=None, sheets=None) -> list:
     sheets = sheets or {}
     ribbed = params["wing_construction"] in ("A", "A'", "H")
     boom = params["x_tail"] * MM - pod.boom_front(params)
-    a = tail.adapter(params)
-    trim = float((perf or {}).get("elevator", np.nan))
     out = [("Wing", [_servos(params, perf), _trial_joint(params, sheets, perf), *([_fit_coupon(), *_wing_ribbed(params, sheets)] if ribbed else _wing_molded(params))])]
     out.append(("Pod and boom", [
         f"Boom: {pod.boom_stock(params)}; cut to {boom:.1f} mm from its thick end; dust off, seal the ends with CA",
@@ -388,7 +401,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"Shell, bottom half: up from below, over the slot and round the boom. Its hole at the left edge is the antenna's: lead the bare last {pod.antenna['length']:g} mm out through it and leave it standing aft and out at 45 deg, "
         "away from the carbon boom, which would shade it; never along the boom, never cut",
         "Shell, top half: down from above, over the lip. Neither half is glued: a turn of clear tape round the pod behind the motor, one round its middle and one "
-        "at its end hold both. Leave the top off until the lines are tied; slit the tapes to reach the brick, the leads and the lines again",
+        "just ahead of the pushrods' slots hold both. Leave the top off until the pushrods are in; slit the tapes to reach the brick, the leads and the rods again",
         "Battery, whenever it needs charging or swapping: peel the hatch's tapes, slip both rubber bands off their hooks, the cell drops out. Back in: plug it, lead and plug up beside the slot behind the brick; "
         "cell against its balsa stop; both bands under it and over their hooks; hatch; three strips of clear tape across the belly. The bands and the stop hold the cell, the hatch only the air out: "
         "shake the airplane, and tap it nose down on a cushion, with the hatch off: the cell may not move",
@@ -400,10 +413,12 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"its OUTER face, {tail.bevel_width(params):.1f} mm at the inner one",
         f"Lay both pieces outer face up, {tail.hinge_gap:g} mm apart, and tape them there, on that face only: tape on both would have to stretch. "
         f"Swing it {tail.travel:g} deg either way: it must fall freely",
-        "Glue the horns on the inner faces (inside the V), their foot just behind the bevel",
-        *_springs(params, perf, sheets),
-        f"Glue the panels' tabs into the adapter's sockets. Slip the adapter on the boom, its end at the bore's bottom ({a['wall']:.1f} mm of "
-        "wall behind it). With the wing screwed on as in step 4.1, sight from behind: turn the adapter until both panels stand alike to the wing; glue",
+        "Sand every other edge of the panels round, but not the tabs' (10 min): the front ones to a half circle, the tips and trailing edges just until they are no longer sharp",
+        f"Drill the horns' holes to {tail.horn_hole_diameter:g} mm: the wire must turn in them without shake, as {tail.hole_play:g} mm is {tail.hole_play * np.degrees(1 / tail.horn_hole_arm):.2f} deg of the tail. Glue them on the inner faces (inside the V), their "
+        "foot just behind the bevel, the hole over the hinge",
+        "Glue the panels' tabs into the adapter's sockets: the print sets both their angles. Slip the adapter on the boom, its end at the bore's bottom. With the wing screwed on as in step 4.1, sight from behind: "
+        "turn the adapter until both panels stand alike to the wing; glue, slow epoxy all round the boom",
+        *_straps(params, perf),
     ]))
     out.append(("Balance, then glue the wing's mount", [
         f"Seat the wing on the pylon: its top is the wing's own lower surface, so it lies there one way only. {screws_text(params)}. Snug, and no more: nylon. Off again the same way",
@@ -416,14 +431,9 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "Only if the slide runs out: nose ballast glued in the motor mount, between its webs",
     ]))
     out.append((f"Linkage: {linkage_text(params)}", [
-        "Only now, as the slide changes their length, and with the shell's top off: a Spectra line from each servo, out over the boom, the wing mount's two holes, "
-        "the adapter's guide, to the horn's hole on its own side. The line pulls the ruddervator into the V; "
-        "the spring pulls it back out",
-        "Servos centered, V-tail mix on" + (f"; tie the lines with the ruddervators {abs(trim):.1f} deg trailing edge "
-                                           f"{'down (out of the V)' if trim >= 0 else 'up (into the V)'}, the glide's trim" if np.isfinite(trim) else ""),
-        f"Throws: {throw_text(params, perf)}. The two differ: set each way's travel on the transmitter by itself. Up elevator: both into the V. Right rudder: the right one down, the left one up",
+        *_pushrods(params, perf, sheets),
         hold_text(params),
-        "Shell's top on, the lines in the notch at its end; tape it. "
-        "Pull each ruddervator into the V by hand and let go: it must come back at once. Check the CG once more; test glide",
+        "Shell's top on, a rod in each slot of its tail; tape it. Move each ruddervator by hand, lightly, the servos on: it may give, and must not click. "
+        "Check the CG once more; test glide",
     ]))
     return out

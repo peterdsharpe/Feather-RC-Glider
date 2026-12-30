@@ -1,7 +1,7 @@
 """
 CAD of Feather's pod and boom: the motor's plate, the printed motor mount, avionics mount, wing mount and shell on the front of the
-boom (the wing's is `feather.cad.wing_mount`'s); the boom; the bought motor, its bolts, the propeller, the brick and the battery; and the pull lines to the
-ruddervators. `parts(params)` returns them all as `feather.cad.parts` types, in the airplane's frame;
+boom (the wing's is `feather.cad.wing_mount`'s); the boom; the bought motor, its bolts, the propeller, the brick and the battery. The pushrods to the
+ruddervators are `feather.cad.tail`'s. `parts(params)` returns them all as `feather.cad.parts` types, in the airplane's frame;
 `folded_blades(params)` the propeller's blades as they lie in the glide.
 
 The shell is the model's (`geometry.pod_xsecs`, whose sections hold what the pod carries), `hardware.pod_shell_thickness`
@@ -69,12 +69,12 @@ sleeve_collar = 7.0  # Length of its four collars on the boom, at the ends of th
 battery_window = 3.0  # Lips left either side of the window in the bottom of the battery slot
 band_hook = (4.0, 1.6)  # Of the hooks on the slot's walls for the cell's bands: along x, and out from the wall (judged)
 
-linkage_hole = 1.5  # Diameter of the pull lines' passages [mm] (`feather.cad.wing_mount`; the shell's notch)
+linkage_hole = 1.5  # Diameter of the pushrods' passages [mm] (`feather.cad.wing_mount`; the shell's notch)
 
 ### The battery bay [mm]
 brick_tape = geo.pod_brick_tape * MM
 # The cell hangs in two loops of contest rubber, each from a hook on one of the slot's walls, under the cell, to the other's
-cell_band = dict(width=1.6, thickness=1.1, density=930.0, stretch=1.6)  # As the wing's (judged stretch: some 1 N in each strand)
+cell_band = dict(width=1.6, thickness=1.1, density=930.0, stretch=1.6)  # 1/16 in contest rubber (judged stretch: some 1 N in each strand)
 hatch_reach = 3.0  # Of the hatch beyond the slot's walls, for a finger at the bands' hooks (judged)
 hatch_gap = 0.2  # Round the hatch in its opening (judged)
 belly_ply = dict(glass=0.025, resin=0.025)  # On the hatch, which lands: one ply of 25 g/m^2 glass and as much epoxy [kg/m^2] (judged)
@@ -116,10 +116,6 @@ blade_sections = np.array([
 blade_camber = 0.05  # Of its chord, hollow aft (judged)
 blade_fold_clearance = 0.3  # Of the folded blades from the shell, at the least, where they are drawn (judged: in flight they touch it)
 blade_elastic = dict(diameter=0.6, density=1100.0)  # Of the thread that pulls the blades back (`blade_elastic_paths`)
-# The pull lines: Spectra braid, one per ruddervator, pulled by the brick's linear servos against the torsion spring
-# (docs/history/feather-2023.png). The brick carries its servos: no separate servo parts.
-pull_line_diameter = 0.2  # 20 lb Spectra braid (judged)
-pull_line_density = 970.0  # UHMWPE [kg/m^3]
 # The model's wires and connectors, inside `hardware.pod_mass` with the mounts
 pod_wires_mass = 0.85e-3
 
@@ -200,8 +196,8 @@ def pod_shell(params: dict) -> cq.Workplane:
     """
     The pod's shell [mm], in LW-PLA, `hardware.pod_shell_thickness` thick: the model's outer surface (`geometry.pod_xsecs`) less the
     same, one wall inside it. Open in front, where the motor's plate and the mount's ring fill it, `geometry.spinner_gap` behind the
-    spinner's rim and just inside it; behind, it ends on the boom with its whole wall. The pull lines leave it, and the cooling air,
-    through a notch along the top of its tail (`exit_notch`); the antenna through a hole at the parting. It prints in two halves
+    spinner's rim and just inside it; behind, it ends on the boom with its whole wall. The pushrods leave it, and the cooling air,
+    through two slots along the top of its tail (`exit_notch`); the antenna through a hole at the parting. It prints in two halves
     (`shell_halves`).
     """
     shell = shell_wall_between(params, 0.0, shell_wall)
@@ -209,14 +205,21 @@ def pod_shell(params: dict) -> cq.Workplane:
 
 
 def exit_notch(params: dict) -> cq.Workplane:
-    """The notch [mm] in the top of the shell's tail: from where the lines come through it to its end, and down to the parting, so that
-    the top half lifts off with the lines tied."""
-    _, y, z = pull_line_paths(params)[1][0]
-    y, z = y + linkage_hole / 2, z + linkage_hole / 2
+    """The two slots [mm] in the top of the shell's tail, one over each pushrod, from where the rods come through it to its end, and down to
+    the parting, so that the top half lifts off with the rods in place; what is left of it outside them at the very end is cut away too."""
+    _, y, height = tail.rod_passage(params)
+    y0, y1, z = y - linkage_hole / 2, y + linkage_hole / 2, geo.boom_z * MM + height + linkage_hole / 2
     xs = onp.linspace(params["x_nose"] * MM, shell_end(params), 400)
-    zc, _, b, _ = shell_curves(params, xs)
-    x0 = float(xs[onp.nonzero(zc + b - shell_wall > z)[0][-1]])
-    return _box(x0, shell_end(params) + 1, -y, y, geo.boom_z * MM, z + 1)
+    points = onp.array([[(v.x, v.y, v.z) for v in shell_section(params, x, shell_wall)] for x in xs])
+    over = onp.array([onp.max(onp.abs(q[:, 1])[q[:, 2] > z], initial=0.0) for q in points])  # Half the inside's width at the slots' top
+    x0, x1 = float(xs[onp.nonzero(over > y1)[0][-1]]), shell_end(params) + 1
+    x_side = float(xs[onp.nonzero(shell_curves(params, xs)[1] > y1 + 2 * shell_wall)[0][-1]])
+    out = None
+    for side in (1, -1):
+        for a, b in ((x0, y1), (x_side, y1 + 3)):
+            slot = _box(a, x1, *sorted((side * y0, side * b)), parting_z(params), z + 20)
+            out = slot if out is None else out.union(slot)
+    return out
 
 
 def parting_z(params: dict) -> float:
@@ -243,7 +246,7 @@ def shell_halves(params: dict) -> dict:
     """
     The shell's two halves as printed [mm], {"pod_shell_bottom", "pod_shell_top"}, parted along `parting_z`. The bottom
     one goes on from below, with the battery's hatch in it. The top one comes off, for the brick, the motor's leads
-    and the lines at the servos: it sits over a lip that stands `shell_lip` above the parting inside it, along the box
+    and the rods at the servos: it sits over a lip that stands `shell_lip` above the parting inside it, along the box
     (`lip_range`; `shell_lip_gap` of room). Tape round the pod holds both: neither is glued.
     """
     whole, below = pod_shell(params), _below_parting(params)
@@ -716,41 +719,6 @@ def hub_note(params: dict) -> str:
             "the shaft, against some 5 (judged, a glue line in printed PLA)")
 
 
-def pull_line_paths(params: dict) -> dict:
-    """
-    The two pull lines' paths [mm] in geometry axes, {side: (N, 3) array}: from the brick's rear face, aft over the
-    boom through the passages in the wing mount (a pylon's are two straight holes), through the tail adapter's guide, to the hole in the
-    ruddervator's horn (the right line to the right horn). Where they leave the brick is judged: at the passages'
-    height, 1.5 mm either side of the plane of symmetry.
-    """
-    from feather.cad import wing_mount
-
-    c = params["wing_chords"][0] * MM
-    x0, x1 = wing_mount.saddle_x[0] * c, wing_mount.saddle_x[1] * c + wing_mount.collar_length
-    through = None
-    if not has_spar_tube(params):
-        s = wing_mount.layout(params)
-        x0, x1, through = s["x_nose"], s["x_tail"], s["z_line"]
-    z_line = geo.boom_z * MM + boom_radius(params, x0) + clearance + wall + linkage_hole / 2 + 0.1
-    bx1 = avionics_layout(params)["brick"][1]
-    a = tail.adapter(params)
-    x_guide = a["x_front"] - tail.gap / 2
-    z_guide = geo.boom_z * MM + a["outer_radius"] + 0.3
-    y_guide = tail.guide_hole_diameter / 2 + 0.5
-    out = {}
-    for side in (1, -1):
-        x_h, y_h = tail.horn_station(params)
-        hole = tail.panel_matrix(params, side) @ onp.array([x_h + 1.5, y_h, tail.horn_hole_z(params), 1.0])
-        out[side] = onp.array([
-            (bx1, side * linkage_hole, z_line),
-            *([(x1, side * linkage_hole, z_line)] if through is None else [(x, side * wing_mount.passage_y, through) for x in (x0, x1)]),
-            (x_guide - 1.0, side * y_guide, z_guide),
-            (x_guide + tail.guide_length, side * y_guide, z_guide),
-            tuple(hole[:3]),
-        ])
-    return out
-
-
 def _bed(shape, rotation=onp.eye(3)) -> onp.ndarray:
     """A 4 x 4 [mm] that turns `shape` by `rotation` and sets it on the bed: its lowest point on z = 0, centered."""
     m = onp.eye(4)
@@ -800,8 +768,8 @@ def parts(params: dict) -> list:
     Every part of the pod and boom, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types:
     the printed motor's plate and mount, avionics mount, wing mount and shell (each with its pose on the printer's bed), the
     boom, the motor and its bolts, the propeller, the brick (with its receiver, ESC and two linear servos), the
-    battery with its bands and its stop, the wing's screws and block, the wires (one length for all of them, with the
-    mass `hardware.pod_mass` allows them), and the two pull lines.
+    battery with its bands and its stop, the wing's screws and block, and the wires (one length for all of them, with the
+    mass `hardware.pod_mass` allows them). The pushrods are the tail's (`tail.pushrod_parts`).
     """
     from feather.cad import wing_mount
 
@@ -844,13 +812,6 @@ def parts(params: dict) -> list:
         out.append(SolidPart(name=k, group="propeller", material="PLA" if printed_ else "bought", density=pla_density if printed_ else 0, shape=shape,
                              mirrored_twin=False, frame="airplane", mass_override=mass, printed=printed_,
                              print_placement=_bed(shape, X_UP) if printed_ else None, label=labels[k]))
-    out += [
-        StockPart(name=f"pull_line_{'right' if side > 0 else 'left'}", group="linkage", material="Spectra",
-                  stock=f"Spectra braid {pull_line_diameter:g} mm", section=(pull_line_diameter,),
-                  density=pull_line_density, path=path, mirrored_twin=False, frame="airplane",
-                  label="to the " + ("right" if side > 0 else "left") + " ruddervator's horn")
-        for side, path in pull_line_paths(params).items()
-    ]
     if has_spar_tube(params):
         return out
     out += wing_mount.parts(params)

@@ -8,7 +8,7 @@ what the airplane does to its wing goes into spar and D-box there, and nothing t
 tail. The heads are sunk in the block, flush with the top sheet; brass inserts in the pylon take the threads. The pylon's top is the
 wing's own lower surface at its dihedral, wide under the spar, where it carries the wing's roll, and narrow ahead: a strut
 rounded in front and tapering behind the spar. Its sleeve slides on the boom until the airplane balances (`slide_range`), then is
-glued. Two straight holes pass the pull lines, or pushrods. Below, the sleeve carries a fin: the grip (`grip`).
+glued. Two straight holes pass the tail's pushrods. Below, the sleeve carries a fin: the grip (`grip`).
 
 What it holds, by which part, and what breaks first: `loads`, `margins`. The 2023 wing on its spar tube keeps its saddle (`tube_saddle`).
 
@@ -62,7 +62,7 @@ pylon_tail = 36.0  # Behind the spar (judged: sides closing at 10 to 15 deg)
 pylon_wall = 0.8  # Two extrusion lines (judged)
 seat = 1.0  # Of its top, under the wing (judged)
 insert_wall = 1.8  # Of the post round each insert, from the seat down to the sleeve (judged)
-passage_y = 3.0  # Of the pull lines' or pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
+passage_y = 3.0  # Of the pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
 pylon_slide = geo.wing_mount_slide * MM  # On the boom, either way, before it is glued, to set the CG (judged; `slide_range`)
 
 ### The grip [mm]
@@ -399,7 +399,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
     halves at their dihedral, made of two side walls and three ribs (front, at the spar, rear), each rib
     with a collar on the boom; sockets for the root ends of both tubes (`geometry.spar_ends`), whose foam must be
     relieved around them, as they stand above the wing's lower surface; a rubber-band peg at the front and rear, through the ribs below the boom, to hold the wing
-    down; and passages over the boom for the two pull lines.
+    down; and passages over the boom for the two pushrods.
     """
     c = params["wing_chords"][0] * MM
     x0, x1 = saddle_x[0] * c, saddle_x[1] * c
@@ -446,7 +446,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
 
 
 def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
-    """The saddle with its pegs, the passages for the pull lines, the boom's bore and the spar's (`bores`, or None)."""
+    """The saddle with its pegs, the passages for the pushrods, the boom's bore and the spar's (`bores`, or None)."""
     z_boom = geo.boom_z * MM
     s, t = saddle_width / 2, saddle_wall
     pegs = None
@@ -459,7 +459,7 @@ def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
         )
         pegs = peg if pegs is None else pegs.union(peg)
     saddle = saddle.union(pegs)
-    ### Passages for the two pull lines, over the boom, from the servos to the V-tail
+    ### Passages for the two pushrods, over the boom, from the servos to the V-tail
     z_line = z_boom + r_out + linkage_hole / 2 + 0.1
     lines = _rod(x0 - collar_length, x1 + collar_length, linkage_hole, z_line, linkage_hole / 2)
     lines = lines.union(_rod(x0 - collar_length, x1 + collar_length, -linkage_hole, z_line, linkage_hole / 2))
