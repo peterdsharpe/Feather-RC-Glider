@@ -85,13 +85,13 @@ folding_propeller_drag_area = 0.6e-4
 pod_excrescence_drag_area = 0.3e-4  # m^2
 # What else stands in the air on the designs of `feather.constructions`, and is in no aerodynamic model (Peter, 2026-12-30): drag
 # areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
-# Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the printed mounts at 0.5 on
-# their area outside the boom (0.3 to 0.9), the wing's in the pod's wake; the lines' friction along their length as on a
-# thin cylinder. Their sum is likely 6.3 cm^2, between 4.1 and 8.9
+# Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the tail's printed mount at 0.5 on
+# its area outside the boom (0.3 to 0.9); the lines' friction along their length as on a
+# thin cylinder. Their sum is likely 2.9 cm^2, between 1.9 and 4.1
 exposed_drag_areas = dict(
-    wing_band=2.1e-4,  # 1 mm of rubber, 206 mm of it across the flow
-    wing_pegs=0.7e-4,  # The ends of two 3 mm pegs
-    wing_mount=1.4e-4,
+    # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
+    # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate's friction on both faces: 0.5 and 0.2
+    wing_mount=0.7e-4,
     tail_mount=0.9e-4,
     horns=0.35e-4,
     return_springs=0.3e-4,  # 0.3 mm wire

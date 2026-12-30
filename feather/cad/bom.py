@@ -65,7 +65,7 @@ def consumables(params) -> list[dict]:
     built_up, ribbed = kind in ("A", "A'"), kind in ("A", "A'", "H")
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
     out = [("thin CA", "caps to web and ribs, rib caps, springs, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, trailing edge's splices, " + ("bottom rib caps' front ends, " if built_up else "") + "boom, collars, shell, hub", "2 x 15 g")]
+           ("slow epoxy, 30 min or more", "dihedral brace and root ribs, trailing edge's splices, " + ("bottom rib caps' front ends, " if built_up else "") + "boom, the wing's pylon and block, shell, hub", "2 x 15 g")]
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
                 ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",
@@ -161,8 +161,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         area = sum(p.area() * copies(p) for p in core) * 1e-6
         side = np.max([_bbox(p.outline) for p in core], axis=0)
         out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "m^2", f"the V-tail's core: {area:.3f} m^2, pieces to {side.max():.0f} long; half again", f"{np.ceil(150 * area) / 100:.2f}"))
-    for stock, size, extra, use in (("music wire", BALSA_LENGTH, 0.0, "the return springs"), ("Spectra", 1000.0, 400.0, "the pull lines, and 200 to tie each"),
-                                    ("bamboo", 200.0, 0.0, "the wing's pegs"), ("rubber", 1000.0, 200.0, "the wing's band, and 200 to tie it")):
+    for stock, size, extra, use in (("music wire", BALSA_LENGTH, 0.0, "the return springs"), ("Spectra", 1000.0, 400.0, "the pull lines, and 200 to tie each")):
         found = [p for p in parts if isinstance(p, StockPart) and p.material == stock]
         if found:
             total = sum(p.length() * copies(p) for p in found) + extra
@@ -192,10 +191,11 @@ def tools(params) -> list[dict]:
            ("flat surface for the joining (a table)", "both halves stand on it, tip to tip; shims under the stands", f"{joining_length(params):.0f} x 300 mm"),
            ("printer, 0.4 mm nozzle", "the jig, the pod, the mounts, the horns", "bed 220 x 220 mm"),
            ("carbon cutting: razor saw or diamond disk", f"strips, rib caps{plate}, the boom (wear a mask; wet it)", "one"),
-           ("flat needle files and a sanding block", "the brace's edges, the strips' mitres, scarfs, the nose", "a set"),
+           ("flat needle files and a sanding block", "the brace's outline, the strips' mitres, scarfs, the nose", "a set"),
            ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),
            ("straightedge, square, calipers", "straightness, the web, stock as bought", "one each"),
            ("M2 pan-head driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
+           ("flat screwdriver, 3 mm; 2.2, 3.2 mm drills, a countersink", "the wing's two nylon screws", "one each"),
            ("weights, 10 to 200 g", "the servos' pull (part 1, step 1), the springs", "a set"),
            ("multimeter, to 1 A", "the brick's current (part 1, step 1)", "one"),
            ("soldering iron, fine tip", "the motor's leads", "one")]
@@ -228,7 +228,7 @@ def describe(part) -> tuple[str, str, str]:
     if isinstance(part, StockPart):
         section = " x ".join(f"{s:.3g}" for s in part.section) if len(part.section) == 2 else f"dia {part.section[0]:.3g}"
         return "stock", f"{part.stock} ({section} mm)", f"L {part.length():.1f}"
-    bought = part.material == "bought" or part.group in ("bought", "boom")
+    bought = part.material == "bought" or part.group in ("bought", "boom", "fastening")
     kind = "printed" if part.printed else "bought" if bought else "made"
     shape = None if part.shape is None else part.shape.val() if hasattr(part.shape, "val") else part.shape
     size = "" if shape is None else " x ".join(f"{v:.1f}" for v in extent(shape))

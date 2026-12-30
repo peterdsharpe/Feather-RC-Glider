@@ -174,7 +174,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
     from feather.cad import assembly
     from feather.cad.parts import FlatPart, StockPart
 
-    if isinstance(part, FlatPart) and part.formed is not None:
+    if isinstance(part, FlatPart) and part.formed is not None and part.group != "brace":  # (The brace: two filed faces, by its shape below)
         rows = np.array(part.formed, dtype=float)
         solid = part.group != "film"  # As `builtup.formed_shape`: closed sections of a sheet, or a film's surface
         across = sorted({k for row in (rows[0], rows[len(rows) // 2], rows[-1]) for k in _kept(row, tolerance)})
@@ -185,7 +185,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
     elif isinstance(part, StockPart):
         points, faces = _swept(part)
     else:
-        if isinstance(part, FlatPart):
+        if isinstance(part, FlatPart) and part.formed is None:
             part = _without_tabs(part) if part.group == "rib" else part
             part = dataclasses.replace(part, outline=_simplified(part.outline, tolerance), holes=[_simplified(q, tolerance) for q in part.holes])
         vertices, faces = assembly.part_shape(part).copy().tessellate(tolerance, angle)  # (A copy: without the finer mesh it may have)

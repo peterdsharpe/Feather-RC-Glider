@@ -387,7 +387,7 @@ def parasite_drag_area(params: dict, speed=None):
 
 
 def exposed_drag_area(params: dict) -> float:
-    """The drag area [m^2] of the mounts, the wing's band and pegs, the horns, springs and lines (`hardware.exposed_drag_areas`),
+    """The drag area [m^2] of the mounts, the horns, springs and lines (`hardware.exposed_drag_areas`),
     on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
     return sum(hw.exposed_drag_areas.values()) if is_2026_construction(params) else 0.0
 
@@ -1160,7 +1160,7 @@ def _problem(
             **({"wing_chords_fall": np.diff(p["wing_chords"]) <= 0} if settings.chords_fall and settings.free_planform else {}),
             boom_length=boom_length <= settings.boom_length_max,
             # The pod's shell ends on the boom ahead of the wing's mount; under the wing's leading edge it is down to the boom:
-            pod_clearance=p["x_nose"] + geo.pod_size(p)["end"] - geo.pod_end_limit * p["wing_chords"][0] <= 0,
+            pod_clearance=p["x_nose"] + geo.pod_size(p)["end"] + 1e-3 + geo.wing_mount_slide - geo.wing_mount_front * p["wing_chords"][0] <= 0,
             static_margin=static_margins >= settings.static_margin_min,  # At every glide
             static_margin_dive=static_margin_dive >= 0,
             spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,

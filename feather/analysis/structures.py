@@ -291,14 +291,15 @@ def rib_joints(params, moments, shears) -> dict:
     - 'lap': the bottom cap's epoxy on the joint strip (`builtup.BRACE_BOND_STRENGTH`, judged).
     - 'kink': where a strip sinks under the sheet its force pulls off the balsa's edge, across the grain (judged strength);
       spread along the strip as a beam on that edge (Hetenyi).
-    - 'nose': the balsa of the nose rib: its shear between the strips, and at their front ends its bending alone and its shear
+    - 'nose': the balsa of the nose rib (at the root, the wing mount's printed block in its place, in bending): its shear between the strips, and at their front ends its bending alone and its shear
       as they hand their force to it, over a length of one depth (judged, Saint-Venant).
-    - 'sheet': the strips' glue on the D-box's sheets, in rolling shear, over the strips' width and without the glue's fillets.
+    - 'sheet': the strips' glue on the D-box's sheets, in rolling shear, over the strips' width and without the glue's fillets
+      (at the root, in epoxy on the spar caps and the block).
     - 'shear': the tail's own, by its butt on the web and on the edges of the caps' stacks, along the balsa's grain; outboard
       of the web, on the edges and by the gussets, in rolling shear.
     """
     from feather import constructions as cs
-    from feather.cad import builtup
+    from feather.cad import builtup, wing_mount
 
     built = builtup._build(params)
     t, w, E_c, E_b = cs.settings_of(params).rib_sheet, hw.rib_cap_width, hw.carbon_youngs_modulus, hw.balsa_youngs_modulus
@@ -321,11 +322,15 @@ def rib_joints(params, moments, shears) -> dict:
         x_n = onp.linspace(top[0, 0], st.x_cap_front, 60)
         m, arm = M * onp.interp(x_n, x, area) / area[-1], z(x_n)
         balsa = arm - t_c  # Its depth, between the strips
+        if r["y"] == 0:  # Not balsa there but the wing mount's block, as wide as a rib of balsa many times as strong: its half, bent alone
+            out["sheet"][-1] = force / (builtup.BRACE_BOND_STRENGTH * w * (st.cap_width + builtup.ROOT_STRIP) * 1e-3)  # Their glue on spar cap and block
+            out["nose"].append(M / (wing_mount.block_half[1] * 1e-3 * balsa[-1] ** 2 / 6) / hw.lw_pla_strength)
         EI = E_c * w * t_c * arm**2 / 2 + E_b * t * balsa**3 / 12
         cap = m * E_c * w * t_c * arm / 2 / EI
         flow = onp.abs(onp.gradient(cap + m * E_b * t * balsa**2 / 8 / EI, x_n * 1e-3))
-        out["nose"].append(max(onp.max(flow) / t / hw.balsa_shear_strength, cap[0] / (t * balsa[0]) / hw.balsa_shear_strength,
-                               m[0] / (t * balsa[0] ** 2 / 6) / hw.balsa_bending_strength))
+        if r["y"] > 0:
+            out["nose"].append(max(onp.max(flow) / t / hw.balsa_shear_strength, cap[0] / (t * balsa[0]) / hw.balsa_shear_strength,
+                                   m[0] / (t * balsa[0] ** 2 / 6) / hw.balsa_bending_strength))
         gussets = [p for p in built["parts"] if p.name.startswith(f"gusset_{r['index']:02d}_")]
         holds = 2 * stack * t * hw.balsa_shear_strength + (
             sum(p.thickness * builtup.TAIL_GUSSET for p in gussets) * 1e-6 * hw.balsa_rolling_shear_strength if gussets

@@ -638,7 +638,7 @@ def _strips(params) -> list:
 def _root_fence(params) -> cq.Solid:
     """The root fence: a wedge on the board whose outboard face is the root rib's inboard face, the plane of symmetry,
     canted by the dihedral, from the rear tab forward to the leading edge (or as far as the bed allows); with a notch, open
-    at the top and inboard, through which the dihedral brace (or its dummy) stands out of the half."""
+    at the top and inboard, through which the dihedral brace and the block on it (or their dummy) stand out of the half."""
     zb = board_z(params)
     tan = np.tan(np.radians(dihedral(params)))
     y0 = rib_y_at(params, 0, zb) - rib_sheet(params) / 2 / np.cos(np.radians(dihedral(params)))  # That face at the board
@@ -651,7 +651,10 @@ def _root_fence(params) -> cq.Solid:
     b = _builtup()
     brace = b._brace(params)
     _, _, bottom = b._brace_edges(params, brace["x"], brace["thickness"], brace["y1"])
-    w, z = brace["thickness"] / 2 + CLEAR, float(bottom[0].min()) - CLEAR
+    w, z = brace["thickness"] / 2 + 0.5 + CLEAR, float(bottom[0].min()) - CLEAR
+    # And ahead of the brace for the wing mount's block, which stands out as far, down to the bottom sheet
+    low = float(outer_section(params, 0.0)[2][x < brace["x"]].min()) - CLEAR
+    fence = fence.cut(cq.Solid.makeBox(brace["x"] - x0 + 5, FENCE_DEPTH + 50, h + 10, cq.Vector(x0 - 5, y0 - FENCE_DEPTH - 10, low)))
     return fence.cut(cq.Solid.makeBox(2 * w, FENCE_DEPTH + 50, h + 10, cq.Vector(brace["x"] - w, y0 - FENCE_DEPTH - 10, z)))
 
 
@@ -910,7 +913,7 @@ def parts(params) -> list:
         brace = next(p for p in _builtup().parts(params) if p.name == "dihedral_brace")
         out.append(FlatPart(name="jig_dummy_brace", group="jig_dummy_brace", material=brace.material, thickness=brace.thickness, density=brace.density,
                             outline=brace.outline, grain=brace.grain, mirrored_twin=False, frame="own",
-                            label="dummy of the dihedral brace, its edges filed by its wrap of release film: it keeps the left half's slot"))
+                            label="dummy of the dihedral brace, on a second root block, both sanded by their wrap of release film: it keeps the left half's slot"))
         printed("jig_fit_coupon", "jig_fit_coupon", _fit_coupon(params), twin=False, frame="own",
                 label=f"Pockets {rib_sheet(params):.2f} mm + 0 ... 0.2 mm: print and try it before the rails")
         if params["wing_construction"] != "H":

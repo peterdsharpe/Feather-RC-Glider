@@ -617,6 +617,13 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
         ("pod", "printed LW-PLA pod\nand wing mount"),
     ]
+    if params["wing_construction"] in WING_2026:  # The grip under the wing's pylon
+        from feather.cad import wing_mount
+
+        x0, x1, z0 = (v / 1e3 for v in wing_mount.layout(params)["grip"])
+        depth = wing_mount.grip["depth"] / 1e3
+        sheet.polygon(side(np.array([[x0, 0, z0 + depth], [x0 + depth, 0, z0], [x1, 0, z0], [x1, 0, z0 + depth]])), lw=THIN * 1.5, zorder=4)
+        pod.append(([(x0 + x1 + depth) / 2, 0, z0 + 0.3 * depth], "HOLD HERE, by the grip;\nnot by pod, nose sheet,\ntrailing edge or film"))
     for point, label in pod:
         if isinstance(point, str):
             m = dsn.mass_props[point]
