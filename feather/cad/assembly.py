@@ -264,11 +264,11 @@ def mass_check(params: dict, parts: list = None) -> list:
     shell_note = "with the lip between its halves, their tongues and pads, less the pushrods' holes" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
     rows = [
         ("motor, avionics and wing mounts, and the wing's block", total(mounts), model["pod"] - pod_wires_mass,
-         "model: hardware.pod_mass (the 2023 design's prints, 4.7 g, and its cell's slot) less its 0.85 g of wires, and mounts_growth_mass; "
-         "it does not scale with the root chord or the boom (sleeves)"),
-        ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "model: hardware.pod_mass's allowance"),
+         "the model takes the 2023 design's prints, 4.7 g, less 0.85 g of wires, and 1.1 g for the pylon and the wing's block; "
+         "it does not scale with the root chord or the boom"),
+        ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "the model's allowance"),
         ("wing's and shell's screws and inserts, bands, stop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,
-         "the model has them in its glue: hardware.airframe_extras_mass"),
+         "the model has them in its glue"),
         ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_tail_cone", "pod_hatch"]), model["pod_shell"], shell_note),
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
@@ -279,7 +279,7 @@ def mass_check(params: dict, parts: list = None) -> list:
         ("V-tail sheet (core and skins)", total([p.name for p in parts if p.group in ("vtail_panel", "vtail_skin")]),
          model["vtail"] - fittings, sheet_note),
         ("V-tail tape hinges", total(named("vtail_hinge_tape")), fittings,
-         "model: vtail_fittings_areal_density, which also holds the glue (not drawn)"),
+         "the model's allowance also holds the glue, which is not drawn"),
         ("tail adapter and its straps", total(["vtail_mount"]) + total(named("vtail_strap")), model["vtail_mount"],
          "geometry.vtail_adapter's mass takes the two fairing skins and the straps by their widths, and leaves out the ramp in front"),
         ("pushrods, their guides and horns", total(named("vtail_horn")) + total(named("pushrod")), model["linkages"],

@@ -363,4 +363,4 @@ def test_box_twist_is_the_model_s(gentle):
     assert 0.04 < t["slower"][0.1] < 0.08 and t["slower"][0.4] > 1 - 1.4**-0.5
     steps = sequence.build_sequence(params, perf)[0][1]
     k = next(i for i, s in enumerate(steps) if s.startswith("Measure how stiff the closed D-box"))
-    assert steps[k - 1].startswith("Off the jig") and f"differ by {300 * np.radians(t['twist']):.0f} mm" in steps[k + 3]
+    assert steps[k - 1].startswith("Off the jig") and f"changes by {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]

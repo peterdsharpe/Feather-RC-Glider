@@ -228,8 +228,8 @@ def stock_to_buy(params, parts) -> list[dict]:
 
 
 def joining_length(params) -> float:
-    """The least length [mm] of the flat surface that the joined halves stand on: the span, up to the next 50."""
-    return float(np.ceil(params["span"] * 1e3 / 50 - 1e-6) * 50)
+    """The least length [mm] of the flat surface that the joined halves stand on: the span and the stands' feet beyond it, up to the next 50."""
+    return float(np.ceil((params["span"] * 1e3 + 40) / 50 - 1e-6) * 50)
 
 
 def tools(params) -> list[dict]:
@@ -267,7 +267,7 @@ def tools(params) -> list[dict]:
     if ribbed:
         out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),
                 ("towels, a sheet of card", "under the wing and over the jig, which softens near 60 C, while the film is ironed", "2, 1"),
-                ("foam blocks; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
+                ("soft foam blocks, 60 mm and offcuts to press the rib caps; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
     return [dict(zip(COLUMNS, ("tool", item, "kept", "bought", "", use, amount, "", "", ""))) for item, use, amount in out]
 
 

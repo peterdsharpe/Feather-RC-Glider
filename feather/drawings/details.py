@@ -777,13 +777,14 @@ def sheet_tail_linkage(params, perf, ctx):
         q = R([x, zb - 15]) - [0, 3.4 * dr.LINE * row]
         page.line([R([x, zb - 4]), q + [0, sr]], color=dr.DIM, lw=dr.THIN, zorder=5)
         page.text(q - [0, 0.12], f"{name}\nx {x:.1f}{ahead.get(name, '')}", ha=ha, size=dr.FONT - 0.5)
+    low = R([x_b[0], zb - 15])[1] - 0.12 - 3.4 * dr.LINE * (1 + np.isfinite(ends[1]))  # Of the lowest row of labels
     notes = [f"- Throws: {sequence.throw_text(params, perf)}"]
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)
         notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "
                   f"an upper bound), and {q['friction']:.2f} of friction, bent as it is: 1.5 times the most is the servos' test, {tail.servo_test_load(params, perf):.0f} g. Between guides it buckles at {q['buckling']:.2f} N",
                   f"- Free play {q['play']:.2f} deg of the ruddervator, if each hole is {tail.hole_play:g} mm wider than its wire (judged). At the dive speed the rod gives {q['give']:.1f} deg"]
-    _note(page, (dr.EDGE, page.bottom + 0.3), notes, 118)
+    _note(page, (dr.EDGE, min(page.bottom + 0.3, low)), notes, 118)
     return [page]
 
 

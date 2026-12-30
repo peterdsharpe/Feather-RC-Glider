@@ -1113,7 +1113,7 @@ def _corner_gusset(params):
     outline = np.stack([(p - p[0]) @ u, (p - p[0]) @ v], axis=1)
     grain = outline[2] - outline[1]
     return FlatPart(name="tip_corner_gusset", group="brace", material="balsa", thickness=t, density=hw.balsa_density, outline=_ccw(outline), grain=tuple(grain / np.linalg.norm(grain)),
-                    label=f"gusset in the tip's rear corner, between rib and trailing-edge strip" + ("" if fits else f", sanded to {t:.1f} mm"), placement=_placement(p[0] - w * t / 2, u, v))
+                    label="gusset in the tip's rear corner, between rib and trailing-edge strip" + ("" if fits else f", sanded to {t:.1f} mm"), placement=_placement(p[0] - w * t / 2, u, v))
 
 
 def _tail_gussets(params, ribs) -> list:
@@ -1961,10 +1961,10 @@ def mass_reasons(params) -> dict:
     b = _build(params)
     why = dict(
         spar_cap="the caps end in the canted plane of symmetry; and a layer above the "
-                 f"first ends sooner where it would leave the web less than {DEPTH_MIN} mm (`cap_layer_ends`)",
+                 f"first ends sooner where it would leave the web less than {DEPTH_MIN} mm",
         web="the brace stands in its place at the root" + (
             f", and outboard of where it is {WEB_DEPTH_MIN:g} mm deep a wedge of 1/16 in square balsa twice as wide" if np.ptp(web_span(params)[1:]) > 1 else ""),
-        dbox="the model's sheet ends at the spar line, the CAD's at the caps' aft edge (the brief's rule), and is "
+        dbox="the model's sheet ends at the spar line, the CAD's at the caps' aft edge, and is "
              "developed on the mid-surface of the swept, tapered nose",
         le_strip="as bought (its sanded corners not taken off)",
         rib=f"{n_ribs} ribs a half (the root and the tip included) against the model's half-span / spacing = "
@@ -1972,7 +1972,7 @@ def mass_reasons(params) -> dict:
             + ("the leading-edge strip's seat, " if sv.construction in ("A", "A'") else "")
             + "the web and brace, the caps' notches, the sheet and rib caps over its edges and the trailing-edge "
               "strip's zone, which the model's solid section counts",
-        riblet=f"round(s / a) - 1 = {riblets_per_bay(params)} stations a bay against the model's smooth count, one "
+        riblet=f"{riblets_per_bay(params)} stations a bay against the model's smooth count, one "
                "under each sheet, each from the leading-edge strip to the caps' front edge where the model's run the "
                "whole nose arc, top and bottom",
         rib_cap=f"{n_ribs} ribs a half against {hs / s_model:.1f} (as the ribs), each onto the trailing-edge strip where the model's runs the whole aft length"
@@ -1980,7 +1980,7 @@ def mass_reasons(params) -> dict:
         film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",
         **{"film margin": f"the {FILM_GLUE_MARGIN:.0f} mm glue margin all round each pattern (judged), not in the model"},
         brace="the brace, the ribs' gussets and the trailing edge's splices, against the model's allowance for the whole joint, "
-              "the tips and the doubled root ribs (hw.wing_joint_mass)",
+              "the tips and the doubled root ribs",
     )
     return why
 

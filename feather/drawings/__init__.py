@@ -1616,11 +1616,10 @@ def sheet_bom(params, perf, ctx):
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
     note = f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more for spoilage (judged), but for what is bought whole. Sizes [mm]."
     if last - page.bottom > LINE * 16:  # Under the bill's end, where some of it fits
-        page.text((EDGE, last - 0.55), note)
-        y = last - 0.55 - 2 * LINE
+        y = last - 0.55
     else:
         page = Page("Bill of materials: stock to buy", LETTER, "none")
-        page.heading("Bill of materials: stock to buy", note)
+        page.heading("Bill of materials: stock to buy")
         pages.append(page)
         y = page.top - 0.6
     lists = [("Stock to buy", ("what", "how many", "of", "what the parts take"), [[r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"])]),
@@ -1643,6 +1642,9 @@ def sheet_bom(params, perf, ctx):
                     if j < len(c) and c[j]:
                         page.text((EDGE + x * CHAR + (0.1 if j and x == 0 else 0), y), c[j], weight="bold" if k < 2 else "normal")
                 y -= LINE
+            if not k and title == lists[0][0]:
+                page.text((EDGE, y), note)
+                y -= 1.5 * LINE
         y -= LINE
     return pages
 
@@ -1793,15 +1795,14 @@ def sheet_mass(params, perf, ctx):
     bottom = _table(page, (EDGE, page.top - 0.65), ["item", "CAD g", "model g", "CAD/model - 1"], shown, words=(0,))
     over = [r for r in rows if _over(r)]
     t = mass_totals(params, ctx["parts"])
-    lines = [f"Totals: CAD parts {cad_total:.2f} g; with the model's glue {(_model_masses(params).get('glue', 0)) * 1e3:.2f} g and "
-             "ballast, less the brace and the wing's screws,",
-             f"which it holds, the CAD's all-up {t['cad_all_up_g']:.2f} g; model all-up {t['model_g']:.2f} g, the airplane's mass on the other sheets (the bill adds up its own rows, without the glue).",
-             f"CG (model): x {model.x_cg * MM:.1f}, z {model.z_cg * MM:.1f} mm; neutral point x {perf['x_np'] * MM:.1f} mm; "
-             f"static margin {perf['static_margin']:.1%} MAC",
-             "at the design speed; the design page has the least of all speeds, which is lower."]
+    lines = [f"Totals: the CAD's parts {cad_total:.2f} g. With the model's glue, {(_model_masses(params).get('glue', 0)) * 1e3:.2f} g, and ballast, less the brace and the wing's screws, which that glue holds, "
+             f"the CAD's all-up mass is {t['cad_all_up_g']:.2f} g. The model's is {t['model_g']:.2f} g: the airplane's mass on the other sheets. (The bill adds up its own rows, without the glue.)",
+             f"CG (model): x {model.x_cg * MM:.1f}, z {model.z_cg * MM:.1f} mm; neutral point x {perf['x_np'] * MM:.1f} mm; static margin {perf['static_margin']:.1%} of the mean chord "
+             "at the design speed. The design page has the least of all speeds, which is lower.",
+             *_allowances(params)]
     notes = _lane_mass_notes(params)
     x_why = EDGE + _table_width(["item", "CAD g", "model g", "CAD/model - 1"], shown) + 0.4  # The reasons go beside the table
-    room = int((page.size[0] - EDGE - x_why) / CHAR)
+    room = int((page.size[0] - EDGE - x_why) / CHAR) - 6
     why = []
     if over:
         why.append("Differences over 2%, and why:")
@@ -1814,12 +1815,12 @@ def sheet_mass(params, perf, ctx):
     for title, text in notes:
         why += ["", f"{title}:", *(f"- {ln}" for ln in text)]
     pages, y = [page], bottom - 0.15
-    for ln in lines:
+    for ln in [w for ln in lines for w in textwrap.wrap(ln, int((x_why - 0.3 - EDGE) / CHAR), subsequent_indent="  ")]:  # Under the table, the reasons beside both
         page.text((EDGE, y), ln)
         y -= LINE
     x, y = x_why, page.top - 0.65
-    for ln in [w for ln in why for w in (textwrap.wrap(ln, room, subsequent_indent="  ") or [""])]:
-        if y < (bottom if len(pages) == 1 else page.bottom + LINE):  # Clear of the totals, which run under both
+    for ln in [w for ln in why if ln for w in (textwrap.wrap(ln, room, subsequent_indent="  ") or [""])]:
+        if y < page.bottom + LINE:
             page = Page("Mass and CG (continued)", LETTER, "none")
             page.heading("Mass and CG (continued)")
             pages.append(page)
@@ -1883,7 +1884,6 @@ def sheet_notes(params, perf, ctx):
                          f"{_lane('builtup').sealer_mass(params) * 1e3:.2f} g, in the D-box's mass")
     check, widths = to_check_rows(kind, ctx["standin"]), (44, 28, 46, 40)
     judged = [head := _columns([["what", "value", "why", "what to do"]], widths)[0], *_columns(check, widths)]
-    judged += _allowances(params)
     if ctx["standin"]:
         judged.append(f"Stand-in parts (feather.drawings.standin; the CAD lanes' modules absent): tabs {standin.TAB_WIDTH:g} mm "
                       f"wide at {standin.TAB_X[0]:.0%} and {standin.TAB_X[1]:.0%} chord (H: 15% and 85% of the tail); no "

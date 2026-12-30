@@ -468,14 +468,14 @@ def film_limits(params: dict, perf: dict) -> dict | None:
     """The tension that shrinking leaves in the film [Pa]: 'assumed', and in 'limits' where each of the wing's limits that rest
     on it is reached, [(member, tension)], those under the assumed one as well as those over it (None: at none up to ten times
     that); 'rib_cap_wrinkling_limit' is that of the limit load, with no factor of safety. 'film' [m]: its thickness. And 'frame', to
-    measure it on: film between a stiff bar and a free length of the trailing-edge strip, 'span' [m] long and 'depth' [m] apart, bows
-    the strip's middle in by 'bow' [m] at the assumed tension, and in proportion: a beam held at its ends, 5 T s^4 / (384 EI)."""
+    measure it on (`feather.drawings.sequence.film_frame`)."""
     from scipy.optimize import brentq
 
     from feather import constructions
     from feather import design as d
     from feather import hardware as hw
     from feather.analysis import structures
+    from feather.drawings import sequence
 
     if params["wing_construction"] not in ("A", "A'", "H"):
         return None
@@ -497,10 +497,7 @@ def film_limits(params: dict, perf: dict) -> dict | None:
             limits.append((member, None if change is None else brentq(lambda x: margin(member, x), steps[change], steps[change + 1], xtol=1e3)))
     finally:
         hw.mylar_shrink_stress = assumed
-    settings, span = constructions.settings_of(params), 0.15
-    strip = hw.cap_stocks[settings.te_strip]
-    bow = 5 * assumed * settings.mylar * span**4 / (384 * hw.carbon_youngs_modulus * strip["height"] * strip["width"] ** 3 / 12)
-    return dict(assumed=assumed, film=settings.mylar, limits=limits, frame=dict(strip=settings.te_strip, span=span, depth=0.15, bow=bow))
+    return dict(assumed=assumed, film=constructions.settings_of(params).mylar, limits=limits, frame=sequence.film_frame(params))
 
 
 def build_twist(params: dict, min_sink: dict) -> dict:
