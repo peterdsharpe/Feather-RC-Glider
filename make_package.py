@@ -467,7 +467,9 @@ def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) ->
 def film_limits(params: dict, perf: dict) -> dict | None:
     """The tension that shrinking leaves in the film [Pa]: 'assumed', and in 'limits' where each of the wing's limits that rest
     on it is reached, [(member, tension)], those under the assumed one as well as those over it (None: at none up to ten times
-    that). And 'film' [m], its thickness."""
+    that); 'rib_cap_wrinkling_limit' is that of the limit load, with no factor of safety. 'film' [m]: its thickness. And 'frame', to
+    measure it on: film between a stiff bar and a free length of the trailing-edge strip, 'span' [m] long and 'depth' [m] apart, bows
+    the strip's middle in by 'bow' [m] at the assumed tension, and in proportion: a beam held at its ends, 5 T s^4 / (384 EI)."""
     from scipy.optimize import brentq
 
     from feather import constructions
@@ -479,20 +481,26 @@ def film_limits(params: dict, perf: dict) -> dict | None:
         return None
     assumed, design = hw.mylar_shrink_stress, d.make_design(params)
 
+    at_limit = {**perf, "aft_moment_ultimate": np.array(perf["aft_moment_ultimate"], dtype=float) / hw.ultimate_factor}
+
     def margin(member, stress):
         hw.mylar_shrink_stress = stress
-        return float(np.min(structures.construction_margins(design, perf)["margins"][member]))
+        name = member.removesuffix("_limit")
+        return float(np.min(structures.construction_margins(design, perf if name == member else at_limit)["margins"][name]))
 
     limits = []
     try:
-        for member in ("rib_cap_wrinkling", "te_strip_buckling", "te_strip_strength", "covering_taut_1g"):
+        for member in ("rib_cap_wrinkling", "rib_cap_wrinkling_limit", "te_strip_buckling", "te_strip_strength", "covering_taut_1g"):
             steps = assumed * np.geomspace(0.01, 10, 61)
             signs = [margin(member, x) > 0 for x in steps]
             change = next((i for i in range(60) if signs[i] != signs[i + 1]), None)
             limits.append((member, None if change is None else brentq(lambda x: margin(member, x), steps[change], steps[change + 1], xtol=1e3)))
     finally:
         hw.mylar_shrink_stress = assumed
-    return dict(assumed=assumed, film=constructions.settings_of(params).mylar, limits=limits)
+    settings, span = constructions.settings_of(params), 0.15
+    strip = hw.cap_stocks[settings.te_strip]
+    bow = 5 * assumed * settings.mylar * span**4 / (384 * hw.carbon_youngs_modulus * strip["height"] * strip["width"] ** 3 / 12)
+    return dict(assumed=assumed, film=settings.mylar, limits=limits, frame=dict(strip=settings.te_strip, span=span, depth=0.15, bow=bow))
 
 
 def build_twist(params: dict, min_sink: dict) -> dict:
@@ -624,7 +632,8 @@ def sizes(paths: list, own: dict, log=print) -> list:
         else:
             log(f"{path.stem}: its least sink, for the table of sizes")
             sink = pf.speed_polar(d.load_params(path))["min_sink"]["sink_rate"]
-        rows.append(dict(name=path.stem, own=this, sink_rate=sink, **{k: perf[k] for k in ("span", "turn_sink_rate", "mass", "total_ascent", "build_hours")}))
+        dihedral = json.loads(path.read_text()).get("wing_dihedral", 0.0)
+        rows.append(dict(name=path.stem, own=this, sink_rate=sink, tip_to_tip=perf["span"] * float(np.cos(np.radians(dihedral))), **{k: perf[k] for k in ("span", "turn_sink_rate", "mass", "total_ascent", "build_hours")}))
     if not any(r["own"] for r in rows):
         raise SystemExit(f"--sizes leaves out this package's own design, {own['name']}")
     return sorted(rows, key=lambda r: r["span"])
@@ -660,6 +669,25 @@ def joint(params: dict) -> dict | None:
     return dict(b, plate_strength=builtup.BRACE_STRENGTH, bond_strength=builtup.BRACE_BOND_STRENGTH, fitting_factor=builtup.FITTING_FACTOR)
 
 
+def servo_test_load(params: dict, perf: dict) -> float:
+    """What each servo must lift in its test [g]: 1.5 times the most that the air and the rod's friction ask of it. A stand-in for
+    `feather.cad.tail.servo_test_load`, until it is there."""
+    from feather.cad import tail
+
+    loads = tail.pushrod_loads(params, perf)
+    return 1.5 * (max(float(loads["full"]), float(loads["dive"])) + float(loads["friction"])) / 9.81 * 1e3
+
+
+def full_throttle_heat(params: dict, perf: dict) -> float:
+    """What becomes heat in the motor, the ESC and the leads in the climb at full throttle [W]. A stand-in for
+    `feather.drawings.sequence.full_throttle_heat`, until it is there."""
+    from feather import hardware as hw
+    from feather.analysis import mission
+
+    q = mission.powertrain(1.0, perf["climb_speed"], battery_resistance=hw.battery(params)["resistance"], folding=params["folding_propeller"])
+    return float(q["motor_voltage"] * q["motor_current"] - q["shaft_power"])
+
+
 def linkage(params: dict, perf: dict) -> dict:
     """What the pushrods and their servos carry (`feather.cad.tail.pushrod_loads`), and the least margin of the straps that hold the tail (`strap_margins`)."""
     from feather.cad import tail
@@ -667,7 +695,7 @@ def linkage(params: dict, perf: dict) -> dict:
     straps = tail.strap_margins(params, perf["dive_speed"])
     loads = {k: float(v) for k, v in tail.pushrod_loads(params, perf).items()}
     return loads | dict(
-        test=1.5 * (max(loads["full"], loads["dive"]) + loads["friction"]),  # [N] As the build sequence's test of the servos
+        test=servo_test_load(params, perf),
         needed_stroke=float(sum(tail.rod_travel(params, 0.0))), strap_margin=min(float(v) for c in straps["cases"].values() for k, v in c.items() if k not in ("tension", "peel")),
         knock_force=float(straps["knock_force"]))
 
@@ -806,7 +834,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     about = cad.pop("about")
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
-        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf),
+        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf), full_throttle_heat=full_throttle_heat(params, perf),
         what_if=what_if(params, perf, min_sink) if min_sink else [], film_limits=film_limits(params, perf),
         soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],

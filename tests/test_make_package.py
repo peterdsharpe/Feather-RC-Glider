@@ -340,7 +340,7 @@ def test_film_limits_are_where_the_margins_end(gentle, monkeypatch):
     film = make_package.film_limits(params, perf)
     assert film["assumed"] == hw.mylar_shrink_stress and film["film"] in hw.mylar_films
     limits = dict(film["limits"])
-    assert limits["covering_taut_1g"] < film["assumed"] < limits["rib_cap_wrinkling"]  # The design flies between the two
+    assert limits["covering_taut_1g"] < film["assumed"] < limits["rib_cap_wrinkling"] < limits["rib_cap_wrinkling_limit"]  # The design flies between
     for member, sign in (("covering_taut_1g", 1), ("rib_cap_wrinkling", -1)):
         for step in (-1, 1):  # Just under it and just over it
             monkeypatch.setattr(hw, "mylar_shrink_stress", limits[member] * (1 + 0.01 * step))

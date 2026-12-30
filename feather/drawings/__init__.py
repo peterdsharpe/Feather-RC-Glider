@@ -145,7 +145,7 @@ def _source_judged(path) -> list[tuple[str, str, str]]:
                     visit(child, prefix)
                 continue
             numeric = any(isinstance(c, ast.Constant) and type(c.value) in (int, float) for c in ast.walk(child.value))
-            if not numeric:
+            if not numeric or (prefix and child.value.lineno != child.value.end_lineno):  # A long value in a function is no number
                 continue
             mine = " ".join(comments[k] for k in range(child.lineno, child.value.end_lineno + 1) if k in comments)
             own, head = above(child.lineno)
@@ -1509,6 +1509,9 @@ def sheet_bom(params, perf, ctx):
             flying = bom.total_mass(rows, use="flown")
             page.text((EDGE, bottom - 0.1), f"Total of the parts listed: {bom.total_mass(rows):.2f} g; of those that fly "
                       f"(not tooling): {flying:.2f} g", weight="bold")
+            t = mass_totals(params, ctx["parts"])
+            page.text((EDGE, bottom - 0.1 - LINE), f"The {flying:.2f} g are as cut. As built they are the mass check's {t['cad_flown_g']:.2f} g: the ribs' jig tabs come off"
+                      + (f", and {t['sealer_g']:.2f} g of dope goes on the D-box" if t["sealer_g"] else ""))
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
     page = Page("Bill of materials: stock to buy", LETTER, "none")
