@@ -26,10 +26,11 @@ Physics and sources:
 - The optimizer's criterion (`criterion_damping`) is that margin as the roll disturbance it stands for: a
   roll rate changes each section's angle of attack in proportion to its distance from the center, by 0.1 of
   c_l per 0.7 b/2 here. The sections whose margin is short of that stall; the lift they fail to add, times
-  its arm, is the damping in roll the stall costs, once a fixed share of the wing's lift slope is gone. It may cost no more than on a wing like TN 713's, which
-  stalled at the center (made to by sharp leading edges there) with 0.1 at 0.7 b/2, "when stalling started
-  at the center" being the case its damping was calculated for [TN713, p. 4]: a margin growing from the
-  center as eta squared (c_l is flat at the plane of symmetry) to 0.1 at 0.7 b/2.
+  its arm, is the damping in roll the stall costs, taken once a fixed share of the wing's lift slope is gone.
+  It may cost no more than on a wing like TN 713's, which stalled at the center (made to by sharp leading
+  edges there) with 0.1 at 0.7 b/2, "when stalling started at the center" being the case its damping was
+  calculated for [TN713, p. 4]: a margin growing from the center as eta squared (c_l is flat at the plane of
+  symmetry) to 0.1 at 0.7 b/2.
 
 NeuralFoil is optimistic about the maximum lift below Re 100k (E387 at Re 60k: 0.92 against 0.66
 measured; its docs: "Below 100,000, rely on neither NeuralFoil nor XFoil without a measurement"
@@ -72,8 +73,9 @@ ITERATIONS = 8  # Passes of the lifting line that bring each section's lift law 
 RELAXATION = 0.3  # Of each pass's new angles of attack: with more, sections at the laminar bubble's jump in c_l flip
 SIDES = ("right", "left")
 # `criterion_damping` judges every wing once this share of its lift slope is gone. Judged: enough that no narrow strip's
-# stall brings the state on by itself (a pinched chord did, round 14), and still short of the wing's maximum lift; from
-# 0.1 to 0.3, sixteen wings rank alike, and as the nonlinear lifting line ranks them (Spearman 0.93).
+# stall brings the state on by itself (a pinched chord did, round 14), and still short of the wing's maximum lift. Thirty
+# wings, fourteen of them with one chord pinched, rank as the nonlinear lifting line ranks the damping they keep over the last tenth of
+# their lift (Spearman 0.87, against 0.43 at the stall onset), and about as well with any share from 0.1 to 0.3.
 STALLED_SHARE = 0.2
 STALL_WIDTH = 0.25  # [deg] Of the sigmoid by which a strip's lift slope goes: a section's peak rounds off over about 1 deg
 SOFTNESS_ALPHA = 0.1  # Of the smooth minimum over the span of the angle-of-attack margin to stall [deg]
@@ -656,8 +658,8 @@ def stall_margins(
     letter of TN 713 at 0.7 b/2, about 3.5).
 
     In a turn the slow inner half stalls first on every planform: no reference that stalls at the center on both
-    halves at once can be met there (a rectangle needed 6-8 deg of washout, a taper of 0.7 more than 10), and the
-    old criterion was met by the pinch alone. But the outer half goes on damping: in a 25 deg turn the nonlinear
+    halves at once can be met there within reason (a rectangle needs 6-8 deg of washout, a taper of 0.7 more than 10),
+    and at the stall onset only pinched wings met it. But the outer half goes on damping: in a 25 deg turn the nonlinear
     lifting line keeps 55-80% of the whole wing's damping at 0.90-0.97 of C_L,max, on tapers of 0.35 to 1, washed out
     or not. So the turn may cost what it costs a gentle wing: the marginal wing flies the same turn, each of its strips'
     stall angles shifted as the turn shifts this wing's.
