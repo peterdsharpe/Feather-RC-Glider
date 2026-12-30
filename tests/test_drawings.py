@@ -410,15 +410,16 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert re.search(rf"sheet\s+{number}\b", notes), title
     assert 'the sheet "' not in " ".join(notes.split())
     # The static margin is said to be the design speed's, where it is given
-    given = [s for s in flat if f"{perf['static_margin']:.1%} MAC" in s]
+    given = [s for s in flat if re.search(rf"{100 * perf['static_margin']:.1f}%\s+(MAC|of the mean chord)", s)]
     assert len(given) == 3 and all("design speed" in s for s in given)
     if any(p.name.startswith("gusset_") for p in parts):
         assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
     glue = dr._model_masses(params)["glue"] * 1e3
-    assert f"glue, the expected growth, {glue:.2f} g" in notes
+    mass = " ".join(next(s for s in flat if "Mass and CG" in s).split())
+    assert f"glue, the expected growth, {glue:.2f} g" in mass
     total = dr.model_total(params, parts) * 1e3
     assert any(f"{total:.1f} g" in s for s in flat[:1]), "the general arrangement's all-up mass"
-    assert any(f"model all-up {total:.2f} g" in s for s in flat)
+    assert f"The model's is {total:.2f} g" in mass
     (pod,) = [f for f in pages if any("Pod at 1:1" in t for t in texts(f))]
     assert not any("jig_" in t for t in texts(pod))
     assert crossing_leaders(pod) == []
@@ -528,7 +529,7 @@ def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
 
 def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     """The sheets agree: root chord, boom as cut, V-tail's dihedral, the linkage, the web's height."""
-    from feather.cad import builtup
+    from feather.cad import builtup, pod
 
     params, perf, _ = load("A")
     _, pages, parts = render(params, perf, tmp_path / "A", monkeypatch, png=False)
@@ -550,7 +551,8 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     assert f"the web starts here, y {y0:.1f}" in joint and f"the web starts at y {y0:.1f}" in " ".join(spar.split())
     pod_sheet, shell = next(s for s in flat if "Pod at 1:1" in s), [p.shape.val().BoundingBox() for p in parts if p.name.startswith(("pod_shell", "pod_tail_cone"))]
     shell = max(q.xmax for q in shell) - min(q.xmin for q in shell)
-    assert float(re.search(r"shell ([\d.]+)", pod_sheet)[1]) == pytest.approx(shell, abs=0.2)  # (A meshed shape's box is looser)
+    printed = float(re.search(r"shell ([\d.]+)", pod_sheet)[1])
+    assert printed == pytest.approx(pod.shell_end(params) - params["x_nose"] * 1e3, abs=0.15) and printed < shell + 0.1  # (A meshed shape's box is looser)
     assert all("Feather A: built-up wing, open bottom" in s for s in flat)  # Its plain name, in every title block
     for word in ("Detail: wing mount", "Detail: root joint", "Detail: pod across", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
         assert any(word in s for s in flat), word
