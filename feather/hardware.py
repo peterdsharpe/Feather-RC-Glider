@@ -86,13 +86,17 @@ pod_excrescence_drag_area = 0.3e-4  # m^2
 # What else stands in the air on the designs of `feather.constructions`, and is in no aerodynamic model (Peter, 2026-12-30): drag
 # areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the tail's in `tail_mount`; the rods' friction
-# along their length as on a thin cylinder. Their sum is likely 2.0 cm^2, between 1.3 and 3.0
+# along their length as on a thin cylinder. Their sum is likely 2.4 cm^2, between 1.6 and 3.5
 exposed_drag_areas = dict(
     # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
-    # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate's friction on both faces: 0.5 and 0.2
-    wing_mount=0.7e-4,
+    # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate of 40 x 18 mm: friction on both faces, 0.2 more for its
+    # thickness: 0.5 and 0.3 (0.2 for that of 36 x 11 until 2026-12-30)
+    wing_mount=0.8e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
+    # The V-tail's trailing edges, 0.55 mm thick where the model's NACA 0003 has 0.06: Hoerner's base drag, 0.135 Cf^(-1/3) (h / c)^(4/3) with both faces'
+    # laminar friction Cf 0.022, 0.0005 on 500 cm^2 (0.15 to 0.5). Square, as thick as the panel, they had 0.0029, 1.4 cm^2 (until 2026-12-30, in no model)
+    tail_edges=0.3e-4,
     horns=0.3e-4,  # 0.33 cm^2, two fins edge-on
     pushrods=0.3e-4,  # Two of 0.7 mm: friction, half in the boom's boundary layer; the climb to the horns and the wire ends across the flow
     pushrod_guides=0.2e-4,  # 6 or 7 of some 0.2 cm^2 in the boom's boundary layer, 7 to 10 mm thick, at a fifth to a third of the dynamic pressure, at 0.5
@@ -442,6 +446,9 @@ cap_stocks = {
     "strip 0.3 x 3 mm": dict(area=0.9e-6, height=0.3e-3, width=3e-3, mass_per_length=1.2e-3),
     "strip 0.5 x 3 mm": dict(area=1.5e-6, height=0.5e-3, width=3e-3, mass_per_length=2.3e-3),
 }
+# Let in flush at the wing's very front, in the seam of the D-box's sheets (A, A'): bare 6 lb/ft^3 balsa, sanded to a radius of some 0.5 mm, takes a dent
+# from the first grass stem; the rod spreads the knock. Its own radius is half that, so the nose sanded to its gauge just touches it (Peter's builder's audit, 2026-12-30)
+leading_edge_rod = "rod 0.5 mm"
 # The rib caps: strips of unidirectional carbon (spread tow or thin sheet) on the top and bottom edges of each
 # rib tail, overlapping the spar and the trailing edge [GRG, JOY]. Their thickness is a design variable; their
 # width covers the rib's edge, with room for the glue (an estimate):

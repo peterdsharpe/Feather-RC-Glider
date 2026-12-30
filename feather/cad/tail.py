@@ -96,6 +96,10 @@ bond_strength = 3e6  # Of epoxy on sanded carbon or glass, pulled or sheared [Pa
 hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (polypropylene film and its adhesive)
 
 
+### The panels' edges, in mm
+te_taper, te_thickness = 10.0, 0.5  # A skinned core's rear is sanded from both faces, over so far, to so thin, before the skins go on (judged)
+
+
 blank_margin = 5.0  # Of a skinned panel's blank over its outline [mm] (judged)
 LAYUP_PRESSURE = 5e3  # On the panels' skins while they cure [Pa] (judged: 50 g on each cm^2)
 
@@ -204,9 +208,8 @@ def outlines(params: dict) -> dict:
     The cut outlines of the right panel in its flat frame [mm], as closed polygons {name: [(x, y), ...]}:
     the fixed part with its root tab, and the ruddervator. Each runs along the hinge, half the gap from it.
 
-    Between the socket's mouth (y_fixed) and the ruddervator's root (y_moving), the fixed part runs to the trailing
-    edge too, `hinge_gap` short of the ruddervator's root edge, which swings in its own plane: the model's panel
-    (`geometry.make_vtail`) is fixed and whole there.
+    Between the socket's mouth (y_fixed) and the ruddervator's root (y_moving) there is nothing behind the hinge, where the adapter ends too:
+    a corner there would hang loose behind it (until 2026-12-30 it did: 2 to 3% of the panel, which the model's `geometry.make_vtail` still has).
     """
     ys, x_le, chord = planform(params)
     y_tab, y_fixed, y_moving = root_stations(params)
@@ -216,13 +219,55 @@ def outlines(params: dict) -> dict:
     x_te = x_le + chord
     # The root tab is the fixed part's root, carried in to the sleeve's surface
     fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab)]
-    y_aft = y_moving - hinge_gap  # Outboard edge of the fixed part aft of the hinge
-    if y_aft - y_fixed > 0.5:
-        root = [(float(np.interp(y_fixed, ys, x_te)), y_fixed)] + [(x, y) for x, y in zip(x_te, ys) if y_fixed < y < y_aft]
-        fixed += [(h - hinge_gap / 2, y_fixed)] + root + [(float(np.interp(y_aft, ys, x_te)), y_aft), (h - hinge_gap / 2, y_aft)]
     fixed += [(h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
     ruddervator = [(h + hinge_gap / 2, y_moving), (h + hinge_gap / 2, ys[-1])] + out(y_moving, x_te)[::-1]
     return {"fixed": fixed, "ruddervator": ruddervator}
+
+
+def formed_sections(params: dict, piece: str, layer: str) -> list:
+    """
+    The closed sections [mm, the right panel's flat frame], (N, 3) each, root to tip, of a panel's `piece` ("fixed", "ruddervator") as it flies, of its `layer`: "core",
+    "outer" or "inner" (the skins, on -Z and +Z; without skins the core is the whole panel). The front edge is a half circle, but the tab's, which stays square in its socket; the
+    ruddervator's front is beveled (`bevel`); its rear is sanded off evenly from both faces over the last `te_taper` to `te_thickness`, and the skins close over that.
+    """
+    ys, x_le, chord = planform(params)
+    y_tab, y_fixed, y_moving = root_stations(params)
+    half = panel_thickness(params) / 2
+    skin = hw.vtail_skins.get(params.get("vtail_skin"))
+    t_skin = skin["thickness"] * MM if skin else 0.0
+    h, out = float(hinge_x(params)), []
+    a = onp.radians(onp.linspace(-90, 90, 19))
+    square = onp.stack([1 - onp.cos(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a))), onp.sin(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a)))], 1)
+    round_ = onp.stack([1 - onp.cos(a), onp.sin(a)], 1)
+    r = half - t_skin  # Of the core
+    if piece == "fixed":
+        stations = [(y_tab, square), (y_fixed, square), (y_fixed + 1.0, round_)] + [(y, round_) for y in ys[ys > y_fixed + 1.5]]
+    else:
+        stations = [(y, None) for y in onp.r_[y_moving, ys[ys > y_moving]]]
+    for y, nose in stations:
+        if piece == "fixed":
+            x0, x1 = float(onp.interp(max(y, y_fixed), ys, x_le)), h - hinge_gap / 2
+            if layer == "core":
+                p = onp.vstack([[x0, 0] + nose * [half, half], [[x1, half], [x1, -half]]])
+                p[:, 1] = onp.clip(p[:, 1], -r, r)
+            else:
+                x0 += 0.8 * half if nose is round_ else 0.0  # Sanded away ahead of there
+                p = onp.array([[x0, r], [x0, half], [x1, half], [x1, r]])
+        else:
+            x0, x1 = h + hinge_gap / 2, float(onp.interp(y, ys, x_le + chord))
+            x2, slope = x1 - te_taper, onp.tan(onp.radians(bevel))
+            z_te = te_thickness / 2 if skin else r  # A bare sheet's edge is only rounded off by hand
+            back = lambda z: x0 + (z + half) * slope  # The bevel  # noqa: E731
+            if layer == "core":
+                p = onp.array([[back(-r), -r], [x2, -r], [x1, -z_te], [x1, z_te], [x2, r], [back(r), r]])
+            else:
+                p = onp.array([[back(r), r], [x2, r], [x1, z_te], [x1, z_te + t_skin], [x2, half], [back(half), half]])
+                if layer == "outer":
+                    p = onp.array([[back(-r), r], [x2, r], [x1, z_te], [x1, z_te + t_skin], [x2, half], [x0, half]])
+        if layer == "outer":
+            p = p * [1.0, -1.0]
+        out.append(onp.c_[p[:, 0], onp.full(len(p), y), p[:, 1]])
+    return out
 
 
 def _deflect(part: cq.Workplane, params: dict, deflection: float) -> cq.Workplane:
@@ -568,7 +613,7 @@ def parts(params: dict) -> list:
     apart, and the skins on both faces (params["vtail_skin"], if any); the hinge tape on the outer face; the printed
     horns (on their feet, as printed), the tail adapter and its glass straps; the pushrods, their wire ends and their
     guides. The ruddervators' bevels are
-    marks on their cores (sanded after cutting); the solids of `vtail_panel` have them cut.
+    marks on their cores (sanded after cutting); as they fly, their edges sanded, their `formed` sections have them (`formed_sections`); the solids of `vtail_panel`, for the clearances, have the bevel and square edges.
     """
     t = panel_thickness(params)
     core_name = params.get("vtail_core") or "balsa"
@@ -605,6 +650,8 @@ def parts(params: dict) -> list:
                     marks=[m * [1.0, mirror] for m in marks],
                     label=f"V-tail {piece}, {name}" + (f", {suffix[1:].replace('_', ' ')}" if suffix else "")
                     + (f"; bevel its leading edge {bevel:g} deg, back from the outer face" if marks else ""),
+                    formed=[p @ panel_matrix(params, side)[:3, :3].T + panel_matrix(params, side)[:3, 3]
+                            for p in formed_sections(params, piece, suffix[1:].split("_")[0] or "core")],
                 ))
         mirror, placement = _flat_placement(params, side, -t / 2 - tape["thickness"])
         out.append(FlatPart(

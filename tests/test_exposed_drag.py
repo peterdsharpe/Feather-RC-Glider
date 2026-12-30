@@ -11,7 +11,7 @@ DATA = Path(__file__).parent / "data"
 PARTS = dict(wing_mount="wing_mount", vtail_mount="tail_mount",
              vtail_horn_right="horns", vtail_horn_left="horns", pushrod_right="pushrods", pushrod_left="pushrods",
              pushrod_wire_rear_right="pushrods", pushrod_wire_rear_left="pushrods", **{f"pushrod_guide_{k}": "pushrod_guides" for k in range(1, 10)})
-INSIDE = ("motor_mount", "avionics_mount", "pod_", "motor", "brick", "battery", "wires", "vtail_hinge_tape", "cell_band", "belly_glass", "plate_screws", "antenna", "blade_elastic", "root_block", "wing_screw", "wing_insert",
+INSIDE = ("motor_mount", "avionics_mount", "pod_", "motor", "brick", "battery", "wires", "vtail_hinge_tape", "cell_band", "belly_glass", "plate_screws", "antenna", "blade_elastic", "shell_screws", "root_block", "wing_screw", "wing_insert",
           "pushrod_wire_front")  # In or on what has its drag
 
 
@@ -31,4 +31,4 @@ def test_every_exposed_part_of_the_cad_has_an_item():
              if not package.is_tooling(p) and p.group in ("printed", "bought", "linkage", "fastening", "wiring", "hinge")]
     unknown = [p.name for p in parts if p.name not in PARTS and not p.name.startswith(INSIDE)]
     assert not unknown, unknown
-    assert {PARTS[p.name] for p in parts if p.name in PARTS} == set(hw.exposed_drag_areas)
+    assert {PARTS[p.name] for p in parts if p.name in PARTS} == set(hw.exposed_drag_areas) - {"tail_edges"}  # (Those of the panels, whose faces the model has)

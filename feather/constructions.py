@@ -448,7 +448,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         parts.update(
             dbox=((hw.balsa_density * t + hw.dbox_sealer_areal_density) * nose_arc,  # Its sheet and the dope that seals it
                   (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
-            leading_edge=(hw.balsa_density * sv.le_strip_area * f_le, 0.005 * ones),
+            leading_edge=((hw.balsa_density * sv.le_strip_area + hw.cap_stocks[hw.leading_edge_rod]["mass_per_length"]) * f_le, 0.005 * ones),
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,
                   (prof["nose"]["Ax"] + prof["aft"]["Ax"]) / (prof["nose"]["A"] + prof["aft"]["A"]) * ones),
             # Under both sheets: the same shear flow runs in each (`constraints`' dbox_shear_buckling)
