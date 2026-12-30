@@ -148,14 +148,15 @@ def bom_rows(parts) -> list[dict]:
             row = rows[key]
             row["names"].append(part.name)
             row["quantity"] += copies(part)
+            row["mass_total_g"] += m * copies(part)  # (Parts of one row weigh the same to 0.01 g)
         else:
             rows[key] = dict(group=part.group, names=[part.name], use=use, kind=kind, material=part.material, stock=stock,
-                             size_mm=size, quantity=copies(part), mass_each_g=m)
+                             size_mm=size, quantity=copies(part), mass_each_g=m, mass_total_g=m * copies(part))
     out = []
     for row in rows.values():
         names = row.pop("names")
         row["parts"] = names[0] if len(names) == 1 else f"{names[0]} .. {names[-1]} ({len(names)})"
-        row["mass_total_g"] = row["mass_each_g"] * row["quantity"]
+        row["mass_each_g"] = row["mass_total_g"] / row["quantity"]
         out.append({k: row[k] for k in COLUMNS})
     return out
 

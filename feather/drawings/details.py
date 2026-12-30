@@ -96,7 +96,6 @@ def sheet_pod_sections(params, perf, ctx):
     lay, pad = pod.avionics_layout(params), pod.battery_pad(params)
     x_brick = float(np.clip(lay["battery"][1] - 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
     x_cell = lay["battery"][0] + 5
-    x_taper = pod.parting_line(params)[2][0]
     y_line, z_line = pod.linkage_hole, pod.pull_line_paths(params)[1][0][2]
     xb, zb = pod.boom_radius(params, x_cell), geo.boom_z * MM
     s = 2 / dr.IN
@@ -140,7 +139,7 @@ def sheet_pod_sections(params, perf, ctx):
         f"- Parting: through the middle of each cross-section, where it is widest, so each half draws straight off. From x {x_a:.1f} to {x_b:.1f} it is level, at z {pod.parting_line(params)[1][1]:.1f}",
         f"- Lip on the bottom half, x {x_a + 0.5:.1f} to {x_b - 0.5:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
         f"- The top half's notch, {2 * y_line + pod.linkage_hole:.1f} wide, from the boom up past the lines at z {z_line:.1f}: they stay tied while it comes off",
-        f"- Order: boom in the motor mount; avionics mount and wing mount on from the tail; brick; bottom half; lines tied; top half; tape",
+        "- Order: boom in the motor mount; avionics mount and wing mount on from the tail; brick; bottom half; lines tied; top half; tape",
         f"- Brick: {pod.brick_tape:g} of transfer tape under it, {geo.pod_brick_room * MM - pod.brick_tape:.1f} clear over it at the least, under the shell's top",
         f"- Pad: {pod.pad_width:g} x {pad['x1'] - pad['x0']:.0f}, cut {pad['thickness']:.1f} thick for a gap of {pad['z1'] - pad['z0']:.1f} under the cell; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
     return [page]
@@ -442,7 +441,6 @@ def sheet_propeller(params, perf, ctx):
     x_pin = x_nose + geo.propeller_x * MM
     # Folded: each blade turns back about its pin until it lies on the shell at its widest
     widest = [(q.xyz_c[0] * MM, q.width * MM / 2) for q in geo.pod_xsecs(params)[:3]]
-    half = pod.blade_chords[1] / 2
     fold = max(0.0, max(np.arctan2(w - pod.blade_hinge + pod.blade_thickness, x - x_pin) for x, w in widest if x > x_pin + 5))
     long = pod.folding_blade_diameter / 2 - pod.blade_hinge
     for side in (1, -1):
