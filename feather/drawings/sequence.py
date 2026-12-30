@@ -181,7 +181,7 @@ def _wing_ribbed(params, sheets) -> list:
             "cradle (packing tape on its top: glue lets go), the TE rest, and last the root fence, its face on the plane of symmetry",
             "Bottom D-box sheets first: wet them, lay them in the cradle, front edge against the shelf, sandbags on, and let them dry "
             "there, so that they lie in it with no force. Tape their front edge to the shelf; glue their joints",
-            f"Before the bottom spar cap, the joint strips, one at each rib: rib cap carbon, cut to the table on {_sheet(sheets, 'Detail: rib joint')}. Each lies on the sheet along its rib's line, in line with the rails' pockets, its front end {builtup.JOINT_NOSE:.0f} mm behind the LE strip's place and its aft end "
+            f"Before the bottom spar cap, the joint strips, one at each rib: rib cap carbon, cut to the table on {_sheet(sheets, 'Detail: rib joint')}. Each lies on the sheet along its rib's line, in line with the rails' pockets, its front end {builtup.JOINT_NOSE:.0f} mm behind the LE strip's place (the root's {builtup.ROOT_STRIP:.0f} mm ahead of the spar cap's) and its aft end "
             f"standing out behind the sheet; wet the spot where the spar cap will cross it, press it in there with a thumbnail, flush ({t_rc:.2f} mm), and fix it with CA once dry. Then glue the bottom spar cap on sheet and strips, flush with the sheet's aft edge, under a sandbag. " + _strips_text(params, sheets),
             f"Rib tails down into the rails, their notch on the cap, their front end's lower edge on the joint strip, in CA{butts}; the root rib leans {cant:.2f} deg outboard, its face on the fence. "
             "No light between any rib and its gauge; then glue them to the cap (the root rib, clear of it, waits for its gusset) and the TE strip",
@@ -190,7 +190,7 @@ def _wing_ribbed(params, sheets) -> list:
             fit,
             f"Web pieces on the bottom cap against the web squares, from y {y0:.0f} (the brace's end){wedge}. " + slot + gusset,
             "Top cap into the notches, on web and brace" + corner + ". Top riblets between LE strip and cap, flush with the ribs' edges. Top rib caps, each in one length "
-            f"from the TE strip, over the spar cap, to {builtup.JOINT_NOSE:.0f} mm behind the LE strip: their aft ends sanded to a scarf and lapped on the TE strip, the rest down in the ribs' edges, which are cut lower for them from {builtup.JOINT_RAMP:.0f} mm behind the spar cap on; CA all along, on the spar cap too. "
+            f"from the TE strip, over the spar cap, to {builtup.JOINT_NOSE:.0f} mm behind the LE strip (the root's only {builtup.ROOT_STRIP:.0f} mm past the spar cap, on the block): their aft ends sanded to a scarf and lapped on the TE strip, the rest down in the ribs' edges, which are cut lower for them from {builtup.JOINT_RAMP:.0f} mm behind the spar cap on; CA all along, on the spar cap too. "
             "They carry the tails' load past the spar: no gap under them",
             "Before the box is closed, chamfer the LE strip's upper front corner to the top sheet's inside: a sanding block along the span, lying on the rib noses' and riblets' top edges, "
             "until the strip carries on their curve, about 1 mm back from its front face. Take nothing off the ribs, nor off the bottom sheet's front edge. The top sheet then lies on the strip without a step",

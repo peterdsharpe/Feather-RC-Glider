@@ -195,9 +195,9 @@ def sheet_wing_mount(params, perf, ctx):
     page.dimension(Q([x0 - 3, z0]), Q([x0 - 3, zb - m["r_out"]]), 0.1, f"{wing_mount.grip['depth']:g}")
     # Plan
     s1 = 1 / dr.IN
-    o2 = np.array([dr.EDGE + 10.2, page.bottom + 3.3])
+    o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.95])
     P = _draw(page, [(boom, FILL["boom"]), (mount, FILL["printed"])], "top", o2, s1)
-    P2 = _draw(page, [(inner["root_block"], fills["root_block"])], "top", o2 - [0, 1.0], s1)
+    P2 = _draw(page, [(inner["root_block"], fills["root_block"])], "top", o2 - [0, 0.9], s1)
     page.text(P([0, 11]), "The pylon from above, 1:1", weight="bold")
     page.text(P2([0, 11]), "The block from above, 1:1", weight="bold")
     # Sections across, from ahead
