@@ -111,7 +111,7 @@ def pod_box(params: dict) -> dict:
     x2 = np.softmax(x1, battery_slot_front + L + 2 * battery_slide, softness=1e-3)
     slot_width = W / 2 + 2 * pod_fit_clearance + wall
     slot_bottom = boom + pod_tray + H + 3 * pod_fit_clearance + wall
-    brick_width, brick_top = hw.brick_size[1] / 2, boom + pod_tray + hw.brick_size[2] + pod_brick_room
+    brick_width, brick_top = hw.brick_size[1] / 2 + 2 * pod_fit_clearance, boom + pod_tray + hw.brick_size[2] + pod_brick_room
 
     def reach(y, a):  # Of the superellipse over its half height, at y
         return (1 - (y / a) ** n) ** (1 / n)

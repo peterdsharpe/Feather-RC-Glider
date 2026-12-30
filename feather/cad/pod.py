@@ -409,7 +409,7 @@ def cell_band_paths(params: dict) -> dict:
     y, z, z_hook = yi + wall + half + 0.05, z_cell - half - 0.02, zi1 + tray + 0.5 + half + 0.05
     for name, x in zip(("front", "rear"), cell_band_stations(params)):
         dx = band_hook[0] / 2 + cell_band["width"] * thin / 2 + 0.05  # Its two strands, either side of the hooks
-        side = [(-y, z_hook), (-y, z), (y, z), (y, z_hook)]
+        side = [(-y, z_hook), (-y, z + 0.9), (0.9 - y, z), (y - 0.9, z), (y, z + 0.9), (y, z_hook)]  # Round the walls' lower edges
         out[f"cell_band_{name}"] = onp.array([(x - dx, *q) for q in side] + [(x + dx, *q) for q in side[::-1]] + [(x - dx, *side[0])])
     return out
 
@@ -476,7 +476,7 @@ def avionics_mount(params: dict) -> cq.Workplane:
         for x in cell_band_stations(params):
             hooks = _box(x - along / 2, x + along / 2, -yi - wall - out, yi + wall + out, zi1 - 1.0, zi1 + tray + 0.5)
             slot = slot.union(hooks.cut(_box(x - along, x + along, -yi, yi, zi1 - 5, zi1)))
-            slot = slot.cut(_box(x - along / 2 - 1.5, x + along / 2 + 1.5, -yi - wall - 1, yi + wall + 1, zi0 - wall - 1, zi0 + 2 * clearance))
+            slot = slot.cut(_box(x - along / 2 - 1.5, x + along / 2 + 1.5, -yi - wall - 1, yi + wall + 1, zi0 - wall - 1, zi0 + 2 * clearance + 0.6))
         slot = slot.intersect(cq.Workplane().add(shell_inside(params)))
     return sleeve.union(brick_tray).union(slot).cut(_boom_bore(params, x0, x1))
 
