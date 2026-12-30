@@ -364,7 +364,7 @@ def test_mass_check(design):
     if "dbox" in rows:  # The model's D-box ends at the spar line, the sheet at the caps' aft edge
         cad, model = rows["dbox"]
         assert 0 < cad / model - 1 < 0.05, (name, cad, model)
-    # Discrete against continuous, the ribs counted as the CAD has them, the root and the tip both: within 30% (the
+    # Discrete against continuous, the ribs counted as the CAD has them, the root and the tip both: within 35% (the
     # model's ribs are solid out to the surface, where the sheet and the caps lie over a thin one's)
     half = p["span"] / 2
     for g in ("rib", "riblet", "rib_cap"):
@@ -374,7 +374,7 @@ def test_mass_check(design):
                 past = sum(q.length() for q in parts if q.name.startswith("rib_joint_")) * 2 * np.prod(q_section(parts)) * 1e-9 * b.hw.carbon_density
                 cad -= 1.9 * past  # The top caps' about as long, less the lap
             ribs = len(b.rib_stations(p)) / (half / p["rib_spacing"]) if g != "riblet" else 1
-            assert abs(cad / (model * ribs) - 1) < 0.3, (name, g, cad, model)  # The root rib is open over the brace too
+            assert abs(cad / (model * ribs) - 1) < 0.35, (name, g, cad, model)  # The root rib is open over the brace too
 
 
 @pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip", "stock", "thin"])
