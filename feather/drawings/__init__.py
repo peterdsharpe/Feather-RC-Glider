@@ -532,9 +532,9 @@ def sheet_general(params, perf, ctx):
     page = Page("General arrangement", PORTRAIT, f"1:{n:g}", sheet=sheet)
     page.block_left = True
     # Under the notes, right of the title block: under the table that it explains, it runs into a short wing's tail
-    page.text((3.35, EDGE + 3.6 * LINE), "The overall properties are the optimizer's own trim, at its design\nspeed. "
-              "The design page (index.html) flies the finished airplane\nagain: at the speed that sinks it least, and with the least static\n"
-              "margin of all its speeds. So its figures differ a little.", size=FONT - 1)
+    page.text((3.35, EDGE + 3.6 * LINE), "The overall properties are the optimizer's own trim,\nat its design speed. The design page (index.html)\n"
+              "flies the finished airplane again: at the speed that\nsinks it least, and with the least static margin of\n"
+              "all its speeds. So its figures differ a little.", size=FONT - 1)
     return [page]
 
 
