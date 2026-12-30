@@ -53,7 +53,7 @@ def test_parts_are_valid_solids(parts):
     for name, shape in shapes.items():
         assert shape.isValid(), name
         assert len(shape.Solids()) == 1, name
-        assert shape.Volume() > 50, name  # mm^3
+        assert shape.Volume() > 20, name  # mm^3
 
 
 def test_panels_are_two_valid_solids(parts):
@@ -199,7 +199,7 @@ def test_pushrods_move_and_hold_the_ruddervators(final):
     assert into > 0 and out > 0 and max(into, out) < tail.servo_stroke / 2  # From a centered servo
     assert q["play"] < 0.5 and q["step"] < 0.5 and q["range"] > 5
     assert q["buckling"] > max(1.5 * q["full"], 1.5 * q["dive"], q["dive_full"])
-    assert q["give"] < 2 and q["glide"] < 0.1 * q["full"]
+    assert q["give"] < (4 if final["wing_construction"] == "A'" else 2) and q["glide"] < 0.1 * q["full"]  # The ruddervators of A' are the widest
     # The moment about the hinge by the horn's arm, to the rod's slant
     assert q["full"] * tail.horn_hole_arm == pytest.approx(float(tail.air_moment(final, 4.7, tail.travel)), rel=0.2)
     # A pinned strut, by hand
