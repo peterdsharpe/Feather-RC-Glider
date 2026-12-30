@@ -405,7 +405,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "away from the carbon boom, which would shade it; never along the boom, never cut. The PTFE sleeve goes round it in the hole, a drop of CA to the shell",
         f"Shell, top half: its rear end into the cone, then its front down over the lip; one nylon M2 x {pod.shell_screw['length']:g} screw from above. With both halves on and level, tack the cone to the boom with a drop of thin CA at its "
         "rear edge; take the top off, and run CA round inside. No half is ever glued: screw out, front up past the spinner's rim, and forward out of the cone. Leave the top off until the pushrods are in",
-        "Battery, whenever it needs charging or swapping: the hatch's one screw out, its rear end down, its two hooks out of the front edge; slip both rubber bands off their hooks, the cell drops out. Back in: plug it, lead and plug up beside the slot behind the brick; "
+        "Battery, whenever it needs charging or swapping: the hatch's one screw out, its rear end down, then 2 mm aft, its two hooks out of the front edge, and down; slip both rubber bands off their hooks, the cell drops out. Back in: plug it, lead and plug up beside the slot behind the brick; "
         "cell against its balsa stop; both bands under it and over their hooks; hatch, hooks first, and its screw. The bands and the stop hold the cell, the hatch only the air out: "
         "shake the airplane, and tap it nose down on a cushion, with the hatch off: the cell may not move",
         *_propeller(params, sheets),
