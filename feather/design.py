@@ -1237,7 +1237,8 @@ def _problem(
         requirements["tail_roll"] = tail_roll <= 1
         # The wing's torsional divergence, up to 1.2 V_D (CS 22.629; feather.structure)
         if settings.divergence_requirement:
-            requirements["wing_divergence"] = structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q) >= 0
+            requirements["wing_divergence"] = structure.divergence_margin(
+                wing_structure, wing_lift_slope, structure.DIVERGENCE_SPEED_RATIO**2 * aeroelastic_q) >= 0
         requirements["boom_twist"] = boom_twist <= settings.boom_twist_max
         if foam_wing:
             # Of the root's airfoil and the tip's: between them, the bulge and the thickness, linear in the surfaces, hold

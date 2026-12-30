@@ -34,6 +34,9 @@ N_LIMIT = 5.3
 FACTOR_OF_SAFETY = 1.5
 N_ULTIMATE = FACTOR_OF_SAFETY * N_LIMIT
 AEROELASTIC_MARGIN = 1.2  # On V_D [CS 22.629]
+# The wing's divergence speed by `divergence_margin` over the vortex lattice's (`analysis.structures.wing_aeroelasticity`, the same to
+# 0.3% with twice the panels along the chord), at the most: 1.004, 1.022, 1.026 and 1.029 on four of round 17's wings
+DIVERGENCE_SPEED_RATIO = 1.03
 RHO = 1.225  # Sea-level air [kg/m^3]
 # The spar of an optimized wing runs from the root to this fraction of the half-span, where the wing is
 # still deep enough for the thinnest tube; beyond, the wing's own structure carries the little moment left.
