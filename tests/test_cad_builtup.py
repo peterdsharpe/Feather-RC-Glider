@@ -49,8 +49,8 @@ def tip(name="A_strip"):
 
 
 def thin():
-    """Attempt 12's A1_strip_h2, 190 mm of chord 3.5% thick at mid-span, with 4 rib bays of 6 riblets."""
-    return stock("A1_strip_h2")
+    """Wing A as last solved (2026-12-30): 196 mm of chord, 3.5% thick at its root."""
+    return d.load_params(Path(__file__).parent / "data/A_current.json")
 
 
 def stock(name="A_strip_h5_b"):
@@ -546,7 +546,7 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
 
 
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", None, None), ("A1_h1_b5_thincaps", None, None), ("H_h1_b5_x", None, None),
-                                              ("A_h1_b4_x", 6, 1.35), ("A_h1_b4_x", 4, 1.75), ("H_h1_b5_x", 5, 1.75)])
+                                              ("A_h1_b4_x", 6, 1.35), ("A_current", None, None), ("A_gentle_small", None, None), ("H_h1_b5_x", 5, 1.55)])
 def test_each_half_slides_onto_the_brace(name, bays, span):
     """The filed brace enters each half along its spar caps, all the way home, past the caps, web, root rib, sheets and rib
     caps; square to the root, a swept wing's would jam. Its bond has its margin, and the joint's mass its allowance."""

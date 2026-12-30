@@ -25,9 +25,8 @@ from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
 from feather.drawings import standin  # noqa: E402
 from test_drawing import text_overlaps  # noqa: E402
 
-STANDINS = Path("/home/psharpe/gh/Feather-RC-Glider/.scratch/cad-2026-12-28/standins")
+DATA = Path(__file__).resolve().parent / "data"
 ROOT = Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.skipif(not STANDINS.exists(), reason="the stand-in designs are not on this machine")
 
 
 @pytest.fixture(autouse=True)
@@ -38,7 +37,7 @@ def close_figures():
 
 
 def load(name, **changes):
-    src = STANDINS / f"{name}_standin.json"
+    src = DATA / f"{'A_current' if name == 'A' else name}.json"  # Wing A as last solved (2026-12-30), or the one before
     params = d.load_params(src)
     params.update(changes)
     return params, json.loads(src.with_suffix(".performance.json").read_text()), src
@@ -123,13 +122,10 @@ def crossing_leaders(fig):
 
 
 @pytest.mark.parametrize("name, changes", [
-    ("A_strip", {}),
-    ("H_strip", {}),
-    ("B1_xps", {}),
-    ("A_strip", dict(wing_sweep=20.0, rib_spacing=0.12)),  # A changed design: swept, ribs far apart
-    ("H_strip", dict(wing_sweep=-20.0, rib_spacing=0.3)),
-    ("B1_xps", dict(tip=True)),  # A tip airfoil of its own
-    ("A_strip", dict(stock=True)),
+    ("A", {}),
+    ("A", dict(wing_sweep=20.0, rib_spacing=0.12)),  # A changed design: swept, ribs far apart
+    ("A", dict(tip=True)),  # A tip airfoil of its own
+    ("A", dict(stock=True)),
 ])
 def test_package_legible(name, changes, tmp_path, monkeypatch):
     changes = dict(changes)
@@ -179,7 +175,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
 
 def test_pngs_and_pagination(tmp_path, monkeypatch):
     """Ribs 15 mm apart: the rib table and the 1:1 ribs run on to more sheets; a PNG per sheet."""
-    params, perf, _ = load("A_strip", rib_spacing=0.015)
+    params, perf, _ = load("A", rib_spacing=0.015)
     paths, pages, parts = render(params, perf, tmp_path / "dense", monkeypatch)
     assert len(paths) == 1 + len(pages)
     assert all(p.exists() and p.stat().st_size > 10_000 for p in paths)
@@ -193,7 +189,7 @@ def test_pngs_and_pagination(tmp_path, monkeypatch):
 
 def test_rib_tabs_from_outline():
     """The rib table's tab heights: from the rib's lower edge, at the tab, down to the board."""
-    params, _, _ = load("A_strip")
+    params, _, _ = load("A")
     parts = [p for p in standin.parts(params) if p.group == "rib"]
     rows = dr.rib_rows(params, parts)
     bz = standin.board_z(params)
@@ -220,7 +216,7 @@ def _simple(poly):
     return not any(cross(*edges[i], *edges[j]) for i in range(n) for j in range(i + 2, n) if not (i == 0 and j == n - 1))
 
 
-@pytest.mark.parametrize("name", ["A_strip", "H_strip"])
+@pytest.mark.parametrize("name", ["A", "A_gentle_small"])
 def test_standin_ribs_valid(name):
     """The stand-in ribs: simple counterclockwise outlines, inside the section above the board."""
     params, _, _ = load(name)
@@ -263,7 +259,7 @@ def test_bom_rows(tmp_path):
 
 def test_mass_check_rows():
     """The mass sheet's rows: every mass model item, the CAD groups mapped to them; the stand-ins' web and film agree."""
-    params, _, _ = load("A_strip")
+    params, _, _ = load("A")
     parts, _ = dr.package_parts(params)
     rows = dr.mass_check_rows(params, parts)
     by = {r[0]: r for r in rows}
@@ -284,7 +280,7 @@ def test_mass_check_rows():
 
 def test_general_arrangement_in_mm():
     """The general arrangement, alone and as the package's first sheet, is dimensioned in mm."""
-    params, perf, _ = load("A_strip")
+    params, perf, _ = load("A")
     sheet, n = drawing.general_arrangement(params, perf, mass_table=False)
     t = texts(sheet.fig)
     assert f"{params['span'] * 1e3 * np.cos(np.radians(params['wing_dihedral'])):.0f}" in t
@@ -295,14 +291,14 @@ def test_general_arrangement_in_mm():
 def test_sections_label_the_station_airfoil():
     """The sections sheets name each station's airfoil, the root's and the tip's apart, when the design has a tip airfoil
     of its own; the general arrangement says the airfoil is blended. Without one, neither text changes."""
-    params, perf, _ = load("A_strip")
+    params, perf, _ = load("A")
     tip = with_tip(params)
     flat = [" ".join(texts(pg.fig)) for pg in dr.sheet_sections(tip, perf, {"parts": []})]
-    assert "Airfoil: the root's (eta 0), 6.0% thick" not in flat[0] and "Airfoil: the root's (eta 0), 4.1% thick" in flat[0]
-    assert "Airfoil: at eta 0.500, blended linearly from the root's (eta 0, 4.1% thick" in flat[1]
-    assert "to the tip's (eta 1, 6.0% thick" in flat[2] and "Airfoil: at eta 0.950" in flat[2]
+    assert "Airfoil: the root's (eta 0), 4.9% thick" not in flat[0] and "Airfoil: the root's (eta 0), 3.5% thick" in flat[0]
+    assert "Airfoil: at eta 0.500, blended linearly from the root's (eta 0, 3.5% thick" in flat[1]
+    assert "to the tip's (eta 1, 4.9% thick" in flat[2] and "Airfoil: at eta 0.950" in flat[2]
     assert not any("Airfoil:" in s for s in (" ".join(texts(pg.fig)) for pg in dr.sheet_sections(params, perf, {"parts": []})))
-    for p, words, absent in ((tip, ("Blended linearly", "to the tip's airfoil, 6.0% thick,"), "The same airfoil"),
+    for p, words, absent in ((tip, ("Blended linearly", "to the tip's airfoil, 4.9% thick,"), "The same airfoil"),
                              (params, ("The same airfoil",), "Blended")):
         sheet, _ = drawing.general_arrangement(p, perf, mass_table=False)
         t = texts(sheet.fig)
@@ -314,7 +310,7 @@ def test_pod_sheet_draws_printed_parts(tmp_path, monkeypatch):
     """The pod sheet draws the fuselage lane's printed parts (here feather.cad.pod's mounts) with callouts."""
     from feather.cad import pod
 
-    params, perf, _ = load("A_strip")
+    params, perf, _ = load("A")
     parts, stand = dr.package_parts(params)
     parts += [SolidPart(name=k, group="printed", material="LW-PLA", density=rho, shape=shape, printed=True,
                         mirrored_twin=False, frame="airplane") for k, (shape, rho) in pod.pod_parts(params).items()]
@@ -344,7 +340,7 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
     """The plan draws every riblet and tables them; the notes list the judged numbers and the model's glue; the
     general arrangement's all-up mass is the mass sheet's model total; the pod sheet draws no tooling and its
     leaders do not cross."""
-    params, perf, _ = load("A_strip")
+    params, perf, _ = load("A")
     paths, pages, parts = render(params, perf, tmp_path / "A", monkeypatch, png=False)
     flat = [" ".join(texts(f)) for f in pages]
     riblets = dr.riblet_rows(parts)
@@ -377,12 +373,12 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert any("joining the halves" in s and "jig_joining_root" in s and "jig_tip_stand (the left half's)" in s for s in flat)
 
 
-@pytest.mark.parametrize("name", ["A_strip", "H_strip", "B1_xps"])
+@pytest.mark.parametrize("name", ["A", "A_gentle_small"])
 def test_build_sequence(name):
     """The build sequence covers the whole airplane, in an order that can be built: the D-box closed before it leaves the
     jig, the halves joined while their tabs are on, the balance before the wing's mount is glued and the lines tied; and it
     says the same numbers as the parts."""
-    from feather.cad import builtup, jig, pod, tail, wing_mount
+    from feather.cad import builtup, jig, tail, wing_mount
     from feather.drawings import sequence
 
     params, perf, _ = load(name)
@@ -394,11 +390,9 @@ def test_build_sequence(name):
         (k,) = [i for i, step in enumerate(text) if words in step]
         return k
 
-    if name == "A_strip":
-        assert at("Bottom D-box sheets first") < at("Rib tails down") < at("Epoxy the brace") < at("Close the box on the jig") < at("Off the jig only")
-    if name in ("A_strip", "H_strip"):
-        assert at("Off the jig only") < at("Join, standing on the tabs") < at("Cut the tabs off")
-        assert f"leans {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")]
+    assert at("Bottom D-box sheets first") < at("Rib tails down") < at("Epoxy the brace") < at("Close the box on the jig") < at("Off the jig only")
+    assert at("Off the jig only") < at("Join, standing on the tabs") < at("Cut the tabs off")
+    assert f"leans {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")]
     assert at("Measure it with two kitchen scales") < at("glue its sleeve to the boom") < at("Only now")
     b = sequence.balance(params)
     assert b["x"] == pytest.approx(float(d.make_design(params).mass_props_TOGW.x_cg) * 1e3)
@@ -408,10 +402,10 @@ def test_build_sequence(name):
     wing = sum(float(m.mass) for k, m in masses.items() if k.startswith("wing_"))
     assert 1 - b["per_slide"] == pytest.approx(wing / sum(float(m.mass) for m in masses.values()), abs=0.06)  # Its glue too
     assert f"margin {builtup._brace(params)['bond_margin']:.2f}" in builtup.brace_note(params)
-    if name in ("A_strip", "H_strip"):  # The joint is proved before it is covered, at the limit load's moment
-        assert at("Dry-fit the halves") < at("Join, standing on the tabs") < at("Proof-load the joint") < at("Cover the top aft")
-        proof = builtup.proof_load(params)
-        assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(builtup._brace(params)["moment"])
+    # The joint is proved before it is covered, at the limit load's moment
+    assert at("Dry-fit the halves") < at("Join, standing on the tabs") < at("Proof-load the joint") < at("Cover the top aft")
+    proof = builtup.proof_load(params)
+    assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(builtup._brace(params)["moment"])
     # A trial joint before anything of the wing, to break above the ultimate moment times the fitting factor
     trial, brace = text[1], builtup._brace(params)
     kg = float(re.search(r"passes if it carries ([\d.]+) kg, the ultimate load", trial)[1])
@@ -424,13 +418,11 @@ def test_build_sequence(name):
     assert promised["glue"] == pytest.approx(glue, rel=0.05) and promised["glue"] < kg * brace["bond_margin"] + 0.05
     assert first == ("plate" if promised["plate"] <= promised["glue"] else "glue") and "trial root joint" in trial
     assert f"filed to {builtup.brace_trial_depth(params):.2f} mm" in trial  # As weak as the real plate at its weakest
-    if name == "A_strip":  # The nose: the strip chamfered before each sheet covers it, rounded off the jig, to the gauges
-        assert at("lower front corner") < at("upper front corner") < at("Close the box on the jig") < at("Sand the nose round") < at("Join, standing on the tabs")
-        assert "the top sheet's aft 5 mm" in text[at("The film's adhesive")]
-    if name in ("A_strip", "H_strip"):
-        assert float(re.search(r"at least ([\d.]+) m long", text[at("Join, standing on the tabs")])[1]) >= params["span"]
+    # The nose: the strip chamfered before each sheet covers it, rounded off the jig, to the gauges
+    assert at("lower front corner") < at("upper front corner") < at("Close the box on the jig") < at("Sand the nose round") < at("Join, standing on the tabs")
+    assert "the top sheet's aft 5 mm" in text[at("The film's adhesive")]
+    assert float(re.search(r"at least ([\d.]+) m long", text[at("Join, standing on the tabs")])[1]) >= params["span"]
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
-    from feather.cad import tail
 
     assert at("First the servos") == 0 < at("Before the wing, trials") == 1
     assert at("Glue the panels' tabs") < at("Straps, which carry") < at("Proof-load it, the boom held") < at("Only now, as the slide changes") < at("Servos centered") < at("Throws: ") < at("The glide's trim, ")
@@ -439,15 +431,15 @@ def test_build_sequence(name):
     into, out = (float(v) for v in re.search(r"draws the rod ([\d.]+) mm .* pushes it ([\d.]+) mm", text[at("Throws: ")]).groups())
     assert (into, out) == pytest.approx(tail.rod_travel(params, 0.0), abs=0.051) and into + out <= tail.servo_stroke
     assert not any("spring" in step.lower() and "return" in step.lower() for step in text)
-    if name in ("A_strip", "H_strip"):  # The twist has a number, and is checked joined, off its tabs, and covered, last of all
-        checks = [i for i, step in enumerate(text) if "The twist, " in step]
-        assert checks == sorted([at("first check"), at("second check"), at("last check")]) and checks[-1] == len(stages[0][1]) - 1
-        light = jig.twist_light(params)
-        assert ", ".join(f"{g:.2f}" for g, _ in light) in text[checks[-1]] and jig.TWIST == (0.25, 0.5)
-        hollow = float(re.search(r"no hollow over ([\d.]+) mm", text[at("Join, standing on the tabs")])[1])
-        assert hollow == pytest.approx(min(light[k][1] for k in (0, jig.joining_rib(params))), abs=0.006) and hollow < 0.5
-        assert at("print jig_fit_coupon") < at("the rails and the TE rest" if name == "H_strip" else "the two rails")
-        assert "softens near 60 C" in text[at("The film's adhesive")] and "never over the cradle" in text[at("Cover the top aft")]
+    # The twist has a number, and is checked joined, off its tabs, and covered, last of all
+    checks = [i for i, step in enumerate(text) if "The twist, " in step]
+    assert checks == sorted([at("first check"), at("second check"), at("last check")]) and checks[-1] == len(stages[0][1]) - 1
+    light = jig.twist_light(params)
+    assert ", ".join(f"{g:.2f}" for g, _ in light) in text[checks[-1]] and jig.TWIST == (0.25, 0.5)
+    hollow = float(re.search(r"no hollow over ([\d.]+) mm", text[at("Join, standing on the tabs")])[1])
+    assert hollow == pytest.approx(min(light[k][1] for k in (0, jig.joining_rib(params))), abs=0.006) and hollow < 0.5
+    assert at("print jig_fit_coupon") < at("the two rails")
+    assert "softens near 60 C" in text[at("The film's adhesive")] and "never over the cradle" in text[at("Cover the top aft")]
     assert not any("washout" in step or "{" in step for step in text)
 
 
@@ -469,7 +461,7 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     """The sheets agree: root chord, boom as cut, V-tail's dihedral, the linkage, the web's height."""
     from feather.cad import builtup
 
-    params, perf, _ = load("A_strip")
+    params, perf, _ = load("A")
     _, pages, parts = render(params, perf, tmp_path / "A", monkeypatch, png=False)
     flat = [" ".join(texts(f)) for f in pages]
     chord = f"{params['wing_chords'][0] * 1e3:.1f}"
