@@ -23,18 +23,18 @@ motor, then glides with the propeller folded, on calm mornings and in weak therm
 | Work | About 15 hands-on hours for the wing; the tail and the pod are not estimated |
 
 The wing is built up: Cricut-cut balsa ribs and a closed nose of thin balsa sheet (the D-box) on a spar of
-carbon strips, with film on the top only. Behind the spar, the bottom is open. That saves the weight of a second film and the work of
-putting it on. The V-tail is a foam sandwich under glass, on a tapered carbon boom, and the pod is printed.
+carbon strips, with film on the top only. Behind the spar, the bottom is open. That saves a second film and the
+work of putting it on. The V-tail is a foam sandwich under glass, on a tapered carbon boom, and the pod is
+printed.
 
 ![Mass by part: the wing 16.1 g, the V-tail 9.9 g, the motor and propeller 9.5 g, and so on](figures/mass.png)
 
 ## Why a motor
 
-Small RC gliders are usually thrown, or spun by a wing tip and released (discus launch). A discus launch goes
-high, but it loads the airframe to about 30 g, and that costs weight. Feather gets its height from a motor
-instead, so no part has to survive a launch, and the airframe can be as light as gliding allows. The motor
-comes with Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick): one board with
-a receiver, a speed controller, and two servos.
+Small RC gliders are usually thrown, or spun by a wing tip and released. Such a discus launch goes high, but it
+loads the airframe to about 30 g, and that costs weight. With a motor, no part has to survive a launch. The
+motor comes with Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick): one board
+with a receiver, a speed controller, and two servos.
 
 ## What it is optimized for
 
@@ -75,7 +75,6 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 - **Mass:** weighed parts where they are on hand, else geometry times density, and an allowance of 3.4 g for glue, joints,
   and small parts. Data and sources are in [feather/hardware.py](feather/hardware.py).
 - **Propulsion:** a motor and battery model, with UIUC's measurements of similar propellers, 9 in across.
-- **Solver:** IPOPT, through CasADi.
 
 ## How sure it is
 
@@ -88,11 +87,11 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 | Root joint | The strengths of its carbon plate and glue are estimates | Load a trial joint until it breaks |
 | Wing twist in a dive | It diverges at 12.3 m/s, just above the 12.2 m/s asked. Balsa 25% softer lowers that to 10.4 m/s | Measure the finished D-box in twist |
 | Pitch stability | The static margin was held at the speeds checked. Near 2.6 m/s, between two of them, it falls to about 4%, and the nose may drift off its trim | Correct early, with small inputs |
-| Weight | 5 g more costs 4 mm/s. One weighed wing of this size came out at twice the sum of its parts, which would cost 11 mm/s | Weigh every part |
-| Open bottom | No measurement of its drag was found. Over its likely range, the least sink changes by about 5 mm/s | Nothing: the effect is small |
+| Weight | 5 g more costs 4 mm/s. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 11 mm/s | Weigh every part |
 | Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
 
-The design package (below) has the full list, with the flying limits and the build in steps.
+The open bottom's drag is an estimate too, but over its likely range the least sink changes by about 5 mm/s. The
+design package (below) has the full list, with the flying limits and the build in steps.
 
 ## Using the code
 
@@ -106,8 +105,7 @@ uv sync --extra cad --extra explorer --group dev   # CadQuery for the CAD, plotl
 |---|---|
 | `uv run python make_package.py designs/feather_A.json build/feather-A` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 15 minutes |
 | `uv run python optimize.py` | Optimizes the design again from the saved one, and prints how the two compare. About 35 minutes, on a machine with memory to spare |
-| `uv run python make_renders.py build/feather-A <folder>` | Draws pictures of the airplane from its package. Needs a Chromium |
-| `uv run python make_figures.py build/feather-A` | Makes this page's figures |
+| `uv run python make_figures.py build/feather-A` | Makes this page's figures. The picture of the airplane needs a Chromium |
 | `uv run pytest tests/test_designs.py` | Runs one file of tests. All of them together take hours |
 
 ## Repository layout
