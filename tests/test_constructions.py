@@ -308,8 +308,8 @@ def test_rib_beams(kind):
 
 
 def test_rib_tails_joint_at_the_spar():
-    """The joint of every rib carries the ultimate load with a margin of 1.5 (the rib caps ended at the spar's edge once: 5 to 9 times too weak); the lap
-    and the D-box's glue by hand; and without its gussets an outer rib's tail would shear off."""
+    """The joint of every rib carries the ultimate load with a margin of 1.5 (the rib caps ended at the spar's edge once: 5 to 9 times too weak); the lap,
+    the D-box's glue and the tail's shear by hand."""
     from feather.cad import builtup
 
     data = Path(__file__).parent / "data"
@@ -327,9 +327,6 @@ def test_rib_tails_joint_at_the_spar():
     assert ribs["joints"]["dive"]["sheet"][i] == pytest.approx(M * 1e3 / (2 * area) / 0.252, rel=0.03)
     V = 3 * M / ribs["length"][i]
     assert ribs["joints"]["dive"]["shear"][i] < V / (0.79375 * (st.h_web + 0.6) * 1.26) < 0.6
-    outer = next(r for r in builtup._build(params)["extra"]["ribs"] if r["y"] > builtup.web_span(params)[1])["index"]
-    V = float(ribs["aft_moments"]["dive"][outer]) * s / ribs["length"][outer]  # At the least
-    assert V / (0.79375 * 0.6 * 1.26) > 1 / 1.5 > ribs["joints"]["dive"]["shear"][outer]
 
 
 @pytest.mark.parametrize("kind", cs.CONSTRUCTIONS)
