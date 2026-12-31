@@ -853,7 +853,7 @@ def write_page(out: Path) -> Path:
         "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),
         "/*DATA*/": "window.FEATHER = " + json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/") + ";",
         "/*APP*/": (explorer.SOURCE / "app.js").read_text(),
-        "/*PACKAGE*/": (explorer.SOURCE / "package.js").read_text() + (SIMULATOR / "page" / "fly.js").read_text(),
+        "/*PACKAGE*/": (explorer.SOURCE / "package.js").read_text() + "</script>\n<script>" + (SIMULATOR / "page" / "fly.js").read_text(),
         "/*FLY*/": (SIMULATOR / "page" / "page.css").read_text(),
     }.items():
         html = html.replace(mark, text)

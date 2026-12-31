@@ -1,7 +1,7 @@
 """Pictures of the tab Fly as a visitor has it, on this machine's GPU (dev/chrome.py): the page of a design package with the simulator in it
 (make_package.py, --page-only for a change of sim/page or of the module).
 
-    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/tab.py build/feather-A [--size 1920x1080] [--dark] [--full] 'JS' out.png ['JS' out.png ...]
+    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/tab.py build/feather-A [--size 1280x720] [--dark] [--full] 'JS' out.jpg ['JS' out.jpg ...]
 
 starts the simulator, then runs each script (`flight` is the page's; it may await) and takes a picture after half a second."""
 import argparse, sys
@@ -16,7 +16,7 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("package", type=Path)
     a.add_argument("shots", nargs="+", metavar="JS PNG")
-    a.add_argument("--size", default="1920x1080")
+    a.add_argument("--size", default="1280x720")
     a.add_argument("--dark", action="store_true")
     a.add_argument("--full", action="store_true")
     a = a.parse_args()
@@ -36,7 +36,7 @@ def main():
             for script, out in zip(a.shots[::2], a.shots[1::2]):
                 got = page.evaluate(f"(async () => {{ const wait = s => new Promise(r => setTimeout(r, 1000 * s)); {script} }})()")
                 page.wait_for_timeout(500)
-                page.screenshot(path=out)
+                page.screenshot(path=out, **(dict(quality=80) if out.endswith(".jpg") else {}))
                 print(out, got if got is not None else "")
         finally:
             print("\n".join(dict.fromkeys(said)) or "nothing on the console")
