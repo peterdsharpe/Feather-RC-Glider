@@ -1,5 +1,5 @@
 // A tree from afar: a card toward the eye (or the sun, for its shadow) that shows the picture taken from nearest there.
-struct Far { rel: vec3f, q: vec3f, at: vec2f, lod: f32, above: f32 }; // above: how much it is seen from there
+struct Far { rel: vec3f, q: vec3f, at: vec2f, lod: f32, above: f32, deep: f32 }; // above: how much it is seen from there; deep: half its depth [m]
 fn far_card(t: Tree, corner: vec2f, toward: vec3f, pixels: f32) -> Far {
   // `toward` and the card in the tree's own axes, as it was grown
   let d = normalize(max(turned(toward, -t.turn) / t.scale.xxy, vec3f(-1e9, -1e9, 0.0)) + vec3f(0.0, 0.0, 1e-4));
@@ -7,7 +7,7 @@ fn far_card(t: Tree, corner: vec2f, toward: vec3f, pixels: f32) -> Far {
   let q = (w.right * corner.x * w.half.x + w.up * corner.y * w.half.y) * 1.03;
   let rel = t.rel + turned((middle_of(t.shape) + q) * t.scale.xxy, t.turn);
   let height = f32(textureDimensions(far_color).y / FRAMES);
-  return Far(rel, q, frame_place(d), log2(max(height / max(pixels, 0.5), 1.0)), d.z);
+  return Far(rel, q, frame_place(d), log2(max(height / max(pixels, 0.5), 1.0)), d.z, w.half.z * t.scale.x);
 }
 struct Seen { color: vec4f, normal: vec4f };
 fn far_look(shape: u32, q: vec3f, at: vec2f, lod: f32, dice: vec2f) -> Seen {
