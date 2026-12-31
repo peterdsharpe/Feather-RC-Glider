@@ -42,9 +42,10 @@ insert_lengths = (4.0, 3.0, 2.0)  # As sold
 screws = dict(front=dict(d=2.0, area=2.07, head=(3.8, 1.2), insert=(3.2, 3.0), insert_mass=0.10e-3),
               rear=dict(d=3.0, area=5.03, head=(5.5, 1.65), insert=(4.2, 4.0), insert_mass=0.22e-3))
 screw_lengths = (8.0, 10.0, 12.0, 16.0, 20.0, 25.0)  # As sold
-screw_engagement = 3.0  # In the insert, at least (judged)
 nylon_strength = 50e6  # In tension, moist [Pa] (judged: data sheets give 80 dry, 50-60 at 50% humidity)
 nylon_shear_strength = 0.6 * nylon_strength  # (judged)
+# In the insert, at least: 3 mm (judged), and so much that the screw breaks before its thread strips, 1.5 times over (judged), half of the cylinder at the thread's root holding
+screw_engagement = {k: max(3.0, 1.5 * s["area"] * nylon_strength / (onp.pi * 0.8 * s["d"] * 0.5 * nylon_shear_strength)) for k, s in screws.items()}
 nylon_density = 1140.0  # [kg/m^3]
 insert_grip = 0.5 * hw.lw_asa_strength  # An insert's hold on the foamed plastic round it, in shear [Pa] (judged: half its tension)
 
@@ -98,7 +99,7 @@ def layout(params: dict) -> dict:
         top, low = (float(root.to_half(onp.array([[x[k] - root.x_spar + root.xs, f(0.0, x[k] - root.x_spar + root.xs)]]))[0, 1])
                     for f in (root.z_upper, root.z_lower))
         out["z_head"][k], out["z_seat"][k] = top, low
-        out["sold"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement - 0.05), screw_lengths[-1])
+        out["sold"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement[k]), screw_lengths[-1])
         out["length"][k] = min(out["sold"][k], float(onp.floor(2 * (top - z_boom - r_out))) / 2)  # Cut short of the sleeve, where the next length sold would reach the boom
         room = low - z_boom - boom_radius(params, x[k]) - clearance
         out["insert"][k] = next((n for n in insert_lengths if n <= min(s["insert"][1], room)), insert_lengths[-1])

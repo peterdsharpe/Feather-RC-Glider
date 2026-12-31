@@ -249,7 +249,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
     i, cant = jig.joining_rib(params), params["wing_dihedral"]
     y_stand = jig.to_airplane(params, float(builtup.rib_stations(params)[i]), jig.datum_z(params))[0]
     bare = sorted({p.name[7:9] for p in builtup.parts(params) if p.name.startswith("gusset_")})  # The ribs outboard of the web
-    bare = f"rib{'s' if len(bare) > 1 else ''} {' and '.join(bare)}" if bare else ""
+    bare = ribs_named(bare) if bare else ""
     root_joint, strips = _sheet(sheets, "Detail: root joint"), _sheet(sheets, "Detail: edge strips")
     abrade = f"Abrade the inner face of {'all four' if box else 'both'} spar caps over their last {np.ceil(brace['arm']) + 3:.0f} mm at the root with 240 paper, and wipe them with alcohol. Tape over the last {np.floor(brace['arm'] - 1):.0f} mm, the tape's end hanging out at the root to pull it by: the brace is glued there."
     fit = [f"File two braces alike to the outline on {root_joint} (templates/), their edges square to their faces. Pass: {brace['height']:.2f} mm deep at the middle, square to the edges.",
@@ -264,10 +264,10 @@ def _wing_ribbed(params, perf, sheets) -> list:
     corner = [f"Glue the gussets (G) of {bare} from behind, flat in the corners of tail and caps, halfway up, their front edge between the caps. CA along tail and caps."] if bare else []
     runs = builtup.te_runs(params)
     spliced = [run["last"] for run in runs[:-1]]
-    through = [f"T{k + 1} runs on uncut through {ribs_named(range(run['first'] + 1, run['last']))}" for k, run in enumerate(runs) if run["last"] > run["first"] + 1]
+    through = ", ".join(f"T{k + 1} through {ribs_named(range(run['first'] + 1, run['last']))}" for k, run in enumerate(runs) if run["last"] > run["first"] + 1).replace(" through", " runs on uncut through", 1)
     if spliced:
         te = [f"Cut the TE strip to the table on {strips}: {len(runs)} lengths, mitred to meet at {ribs_named(spliced)}. Lay them on the rest, a touch of CA at each mitre."
-              + (f" {', and '.join(through)}." if through else "")]
+              + (f" {through}." if through else "")]
     else:
         te = [f"Lay the TE strip on its rest in one length, root to tip, its ends cut to the table on {strips}. No cut at any rib."]
     check = "Try every rib against its incidence gauge. Pass: no light between them. If there is, find what lifts the rib."

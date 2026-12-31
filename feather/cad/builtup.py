@@ -1285,10 +1285,16 @@ def film_line_mass(params) -> float:
 
 
 def web_span(params) -> tuple:
-    """(y0, y1, y2) [mm]: the web runs from y0, the brace's end, to y1, where the caps leave it `WEB_DEPTH_MIN`, and the sanded wedge from there to
+    """(y0, y1, y2) [mm]: the web runs from y0, just clear of the brace's end, to y1, where the caps leave it `WEB_DEPTH_MIN`, and the sanded wedge from there to
     y2, the caps' end, or where they leave it `WEDGE_MIN`."""
-    y0, (y1, y2, _) = _brace(params)["y1"], _gap_ends(params)
+    y0, (y1, y2, _) = _web_start(params), _gap_ends(params)
     return y0, y1, y2
+
+
+def _web_start(params) -> float:
+    """Where the web starts along the half [mm]: its end, cut square to a swept spar, clears the brace's."""
+    brace = _brace(params)
+    return brace["y1"] + station(params, 0.0).t_web / 2 * abs(np.sin(np.arctan(brace["slope"])))
 
 
 def web_filler(params) -> tuple:
@@ -1311,7 +1317,7 @@ def web_note(params) -> str:
 
 def _gap_ends(params) -> tuple:
     """Where along the half [mm] the gap between the caps first is under `WEB_DEPTH_MIN`, `WEDGE_MIN` and `DEPTH_MIN`, or the caps' end."""
-    y0, y_end = _brace(params)["y1"], float(cap_layer_ends(params)[0])
+    y0, y_end = _web_start(params), float(cap_layer_ends(params)[0])
     y = np.unique(np.r_[np.linspace(y0, y_end, 400), cap_layer_ends(params)[1:] + 1e-3])
     y = y[(y >= y0) & (y <= y_end)]
     h = np.array([Station(params, q).h_web for q in y])
