@@ -292,6 +292,7 @@ impl Renderer {
         breathe().await;
         let materials = Materials::new(&gpu, quality.level, assets);
         layers.push(Box::new(Props::new(&gpu, &layouts, &materials, assets)));
+        layers.push(Box::new(crate::stones::Stones::new(&gpu, &layouts, &materials, assets)));
         breathe().await;
         layers.push(Box::new(Airplane::new(&gpu, &layouts, assets)));
         breathe().await;
