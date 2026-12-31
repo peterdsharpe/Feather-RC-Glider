@@ -4,7 +4,7 @@ use std::{
     collections::VecDeque,
     rc::Rc,
     sync::{
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
         Arc,
     },
 };
@@ -28,6 +28,8 @@ const KEPT: f64 = 10.0;
 const REWIND: f64 = 60.0;
 /// Share of the start after which all is made, and only waits to be drawn once.
 const MADE: f64 = 0.7;
+/// How old a picture may be that the graphics card has not finished, for another to be drawn [ms]. (Firefox tells only ten times a second that one is.)
+const BEHIND: f64 = 180.0;
 /// The help looks at the flight once in so many steps.
 const HELPED: usize = 8;
 
@@ -38,6 +40,9 @@ pub struct Simulator {
     renderer: Renderer,
     /// Which picture is drawn, by what the graphics card can do; none if it was said once and for all.
     pace: Option<Pace>,
+    /// When each picture was drawn that the graphics card has not finished [ms], and how many it has since they were looked through.
+    drawn: VecDeque<f64>,
+    done: Arc<AtomicUsize>,
     /// The graphics card, or its driver, gave up.
     lost: Arc<AtomicBool>,
     /// What the graphics card took for the trial before the start [ms].
@@ -62,6 +67,13 @@ pub struct Simulator {
     last: Option<f64>,
     stand: Option<[f64; 6]>,
     stood: bool,
+}
+
+/// A moment of the start, for the browser's own tools and dev/pace.py.
+fn mark(what: &str) {
+    if let Some(p) = web_sys::window().and_then(|w| w.performance()) {
+        let _ = p.mark(&format!("feather {what}"));
+    }
 }
 
 /// The time now [ms].
@@ -93,6 +105,7 @@ impl Simulator {
                 Err(bytes) => files.put(&name, js_sys::Uint8Array::new(&bytes).to_vec()),
             }
         });
+        mark("files taken");
         let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.bin.gz"))?;
         flight::airplane::load(&tables).map_err(error)?;
         let size = (canvas.width().max(8), canvas.height().max(8));
@@ -122,13 +135,16 @@ impl Simulator {
         let gpu = Gpu { device, queue, screen: config.format };
         files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
         let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
+        mark("ground read");
         let own = own.filter(|own| !own.is_empty()).map(|own| Level::named(&own));
         let (level, trial) = match own {
             Some(level) => (level, 0.0),
             None if small => (Level::Low, 0.0),
             None => probe::level(&gpu, &now).await,
         };
+        mark("trial");
         let renderer = Renderer::new(gpu, size, Quality { scale: most, level }, &mut files, &|share| tell(share * MADE)).await;
+        mark("renderer");
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
@@ -136,8 +152,9 @@ impl Simulator {
         let telemetry = airplane.telemetry(&air, ground.as_ref());
         let pace = Some(Pace::new(own, level, most as f64, renderer.tells()));
         let mut made = Simulator {
-            surface, config, renderer, pace, lost, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
+            surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         };
+        mark("air");
         made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
         Ok(made)
     }
@@ -160,6 +177,7 @@ impl Simulator {
                 self.renderer.gpu.breathe().await;
             }
         }
+        mark("frames");
         // As the flight begins: what such a picture takes, and so the best that comes in time. Twice more, as the first guess is from another level or size
         for _ in 0..3 {
             let begun = now();
@@ -171,8 +189,12 @@ impl Simulator {
                     self.draw(1.0 / 60.0);
                 }
                 self.renderer.gpu.breathe().await;
-                let took = self.renderer.took();
-                cost = if took.is_empty() { (now() - start) / TRIED as f64 } else { took.iter().sum::<f64>() / took.len() as f64 };
+                let took: Vec<_> = self.renderer.took().into_iter().filter(|&ms| ms > 0.0).collect();
+                // By the clock, or by the card's own account if that is less: of pictures one upon another its times overlap, and a browser may tell
+                // late that all is done
+                cost = took.iter().sum::<f64>() / took.len().max(1) as f64;
+                let whole = (now() - start) / TRIED as f64;
+                cost = if took.is_empty() { whole } else { cost.min(whole) };
                 if now() - begun > AWAKE {
                     break;
                 }
@@ -282,6 +304,11 @@ impl Simulator {
         let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
+        self.drawn.push_back(now());
+        let done = self.done.clone();
+        self.renderer.gpu.queue.on_submitted_work_done(move || {
+            done.fetch_add(1, Relaxed);
+        });
     }
 
     /// The picture as it is said here, whatever it takes: "low", "medium", "high" or "ultra", and its side as rendered over the canvas's.
@@ -298,7 +325,10 @@ impl Simulator {
     }
     /// At each refresh of the display, with its time [ms]: whether a picture is due.
     pub fn due(&mut self, now: f64) -> bool {
-        self.pace.as_mut().is_none_or(|pace| pace.due(now))
+        let waiting = self.drawn.len() - self.drawn.len().min(self.done.swap(0, Relaxed));
+        self.drawn.drain(..self.drawn.len() - waiting);
+        // A browser may let the graphics card fall ever further behind (Firefox)
+        self.drawn.front().is_none_or(|&then| now - then < BEHIND) && self.pace.as_mut().is_none_or(|pace| pace.due(now))
     }
     /// How long the processor was at a picture, the page's part included [ms]. Follows what the graphics card said of the last ones.
     pub fn worked(&mut self, ms: f64) {

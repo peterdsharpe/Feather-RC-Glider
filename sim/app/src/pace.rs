@@ -22,14 +22,19 @@ const COST: [f64; 4] = [1.0, 2.2, 2.4, 4.0];
 const FIXED: f64 = 0.2;
 /// Of the time between two pictures, how much the graphics card may take: the browser needs it too, and pictures differ.
 const ROOM: f64 = 0.8;
-/// How long there must be room before it goes up [ms], at first and at most.
-const PATIENCE: (f64, f64) = (2000.0, 120000.0);
-/// Where there seems to be none, after how many times that it tries all the same, and by how much larger a picture.
-const TRY: (f64, f64) = (3.0, 1.15);
-/// How long pictures must have come late [ms] before it goes down; and just after it went up.
-const LATE: (f64, f64) = (600.0, 300.0);
-/// Share of late ones that counts.
-const OFTEN: f64 = 0.12;
+/// How long after a change it may go up [ms], at first and at most: a visitor sees each change.
+const PATIENCE: (f64, f64) = (10000.0, 300000.0);
+/// For so long after the start it looks for its place, and is less patient [ms].
+const START: f64 = 2500.0;
+const EAGER: f64 = 800.0;
+/// The most that it goes up by at once, on a rung.
+const STEP: f64 = 1.25;
+/// Where there seems to be no room, after how many times the patience it tries all the same, and by how much larger a picture.
+const TRY: (f64, f64) = (1.5, 1.15);
+/// Share of late pictures at which it goes down at once: over so many of the last, but at least so many ms of them.
+const AT_ONCE: (f64, usize, f64) = (0.3, 60, 600.0);
+/// And the one that it bears for no longer than so many pictures. Another program may have the card for half a second: that is neither.
+const BORNE: (f64, usize) = (0.12, 180);
 
 #[derive(Clone, Copy)]
 struct Rung {
@@ -53,12 +58,15 @@ pub struct Pace {
     work: f64,
     busy: bool,
     now: f64,
+    first: Option<f64>,
     last: Option<f64>,
     changed: f64,
     /// When it went up last, and from where.
     raised: f64,
     before: (usize, f64),
-    patience: f64,
+    /// Where there is room, and for a try where there seems to be none; and which of them the last was.
+    patience: [f64; 2],
+    tried: usize,
     pub changes: u32,
 }
 
@@ -70,7 +78,7 @@ impl Pace {
             None => LADDER.to_vec(),
         };
         let at = ladder.iter().rposition(|r| r.level <= first).unwrap_or(ladder.len() - 1);
-        Self { ladder, at, scale: most, most, told, times: vec![], gaps: vec![], work: 0.0, busy: false, now: 0.0, last: None, changed: 0.0, raised: f64::NEG_INFINITY, before: (0, 0.0), patience: PATIENCE.0, changes: 0 }
+        Self { ladder, at, scale: most, most, told, times: vec![], gaps: vec![], work: 0.0, busy: false, now: 0.0, first: None, last: None, changed: 0.0, raised: f64::NEG_INFINITY, before: (0, 0.0), patience: [PATIENCE.0, TRY.0 * PATIENCE.0], tried: 0, changes: 0 }
     }
 
     pub fn level(&self) -> Level {
@@ -101,8 +109,9 @@ impl Pace {
         self.last = Some(now);
         true
     }
-    /// The graphics card took so long for a picture as it is drawn now [ms].
+    /// The graphics card took so long for a picture as it is drawn now [ms]. Firefox at times says 0, and so nothing.
     pub fn took(&mut self, ms: f64) {
+        self.told = ms > 0.0;
         self.times.push(ms);
     }
     /// The processor took so long for one [ms].
@@ -120,23 +129,23 @@ impl Pace {
         self.changed = self.now;
     }
 
-    /// Share of the last pictures that came late.
-    fn late(&self) -> f64 {
-        let last = &self.gaps[self.gaps.len().saturating_sub(30)..];
+    /// Share of the last `n` pictures that came late.
+    fn late(&self, n: usize) -> f64 {
+        let last = &self.gaps[self.gaps.len().saturating_sub(n)..];
         last.iter().filter(|&&g| g > 1.4 * self.wait(self.at)).count() as f64 / last.len().max(1) as f64
     }
-    /// The graphics card's time for a picture [ms], once there are enough of them to say: the mean of the last twelve but for the longest
-    /// quarter, in which another program had the card in the middle of a pass. Where it does not tell, the pace has to do: late, it is what passes between two pictures; in time, there may be some room.
-    fn cost(&self) -> Option<f64> {
+    /// The graphics card's time for a picture [ms], once there are enough of them to say: the middle one of the last `n`, as
+    /// another program may have had the card in the middle of a pass. Where it does not tell, the pace has to do: late, it is what passes between two
+    /// pictures; in time, there may be some room.
+    fn cost(&self, n: usize) -> Option<f64> {
         if self.told {
-            let mut last = self.times.get(2..)?.iter().rev().take(12).copied().collect::<Vec<_>>(); // The first two pay for the change
+            let mut last = self.times.get(2..)?.iter().rev().take(n).copied().collect::<Vec<_>>(); // The first two pay for the change
             last.sort_by(f64::total_cmp);
-            last.truncate((3 * last.len()).div_ceil(4));
-            return (last.len() >= 3).then(|| last.iter().sum::<f64>() / last.len() as f64);
+            return (last.len() >= 4).then(|| last[last.len() / 2]);
         }
         let wait = self.wait(self.at);
         let mean = self.gaps.iter().rev().take(12).sum::<f64>() / self.gaps.len().clamp(1, 12) as f64;
-        Some(if self.late() > OFTEN { mean.min(1.6 * wait) } else { ROOM * wait })
+        Some(if self.late(12) > BORNE.0 { mean.min(1.6 * wait) } else { ROOM * wait })
     }
 
     /// The size at which a picture that costs `cost` now would take `share` of the time that another rung has. May be over the most, or 0.
@@ -157,54 +166,67 @@ impl Pace {
     }
     /// The highest rung from `lowest` on that is worth its cost, and the size there.
     fn best(&self, cost: f64, lowest: usize) -> (usize, f64) {
-        let share = 0.88 * ROOM;
+        let share = 0.8 * ROOM;
         (lowest..self.ladder.len()).rev().map(|at| (at, self.fits(cost, at, share))).find(|&(at, scale)| at == lowest || scale >= self.ladder[at].enter * self.most).unwrap_or((lowest, self.scale))
     }
 
     /// Before the first picture is shown: the best for what a picture costs [ms]. Whether that is another than now.
     pub fn choose(&mut self, cost: f64) -> bool {
-        let (at, scale) = self.best(cost, 0);
+        let (at, scale) = self.best(cost, 1); // Not thirty a second before sixty have been seen to fail
         self.go(at, scale)
     }
 
     /// Once a picture: whether the level or the size are others from here on.
     pub fn keep(&mut self) -> bool {
-        let Some(cost) = self.cost() else { return false };
-        let (now, late, wait) = (self.now, self.late(), self.wait(self.at));
+        let Some(cost) = self.cost(12) else { return false };
+        let (now, wait) = (self.now, self.wait(self.at));
+        let (since, long) = (now - self.changed, self.gaps.iter().sum::<f64>());
+        let start = now - *self.first.get_or_insert(now) < START;
         let risen = now - self.raised < 5000.0;
-        if late > OFTEN {
-            let enough = self.gaps.len() >= 6 && self.gaps.iter().sum::<f64>() > if risen { LATE.1 } else { LATE.0 };
-            if !enough || cost < 0.5 * wait || self.work > 0.7 * wait.max(cost) {
-                return false; // Not yet, or not the picture's fault: the processor's, or another program's
+        let late = self.gaps.len() >= 6
+            && (long > AT_ONCE.2 && self.late(AT_ONCE.1) > AT_ONCE.0
+                || self.gaps.len() >= BORNE.1 * 2 / 3 && self.late(BORNE.1) > BORNE.0
+                || self.told && self.gaps.len() >= 2 * AT_ONCE.1 && self.late(AT_ONCE.1) > 0.05 && self.cost(45) > Some(wait));
+        if late {
+            let cost = self.cost(6).unwrap_or(cost); // As it is now
+            if cost < 0.5 * wait || self.work > 0.7 * wait.max(cost) {
+                return false; // Not the picture's fault: the processor's, or another program's
             }
             if risen {
-                self.patience = (2.0 * self.patience).min(PATIENCE.1);
+                self.patience[self.tried] = (3.0 * self.patience[self.tried]).min(PATIENCE.1);
                 self.raised = f64::NEG_INFINITY;
                 return self.go(self.before.0, self.before.1);
             }
             let fits = |at: usize| self.fits(cost, at, ROOM.min(0.85 * cost / wait));
-            let at = (0..=self.at).rev().find(|&at| fits(at) >= self.ladder[at].least * self.most).unwrap_or(0);
+            // To thirty a second only from the bottom of sixty: another program's work may look like a card far too slow
+            let bottom = self.at == 0 || self.at == 1 && self.scale <= 1.05 * self.ladder[1].least * self.most;
+            let lowest = !bottom as usize;
+            let at = (lowest..=self.at).rev().find(|&at| fits(at) >= self.ladder[at].least * self.most).unwrap_or(lowest);
             return self.go(at, fits(at));
         }
-        let steady = now - self.changed;
-        if steady < self.patience || late > 0.0 {
+        let patience = if start { [EAGER; 2] } else { self.patience };
+        if since < patience[0].min(patience[1]) || self.late(AT_ONCE.1) > 0.02 {
             return false;
         }
         let worth = |(at, scale): (usize, f64)| at > self.at || scale.min(self.most) > 1.1 * self.scale || scale >= self.most && self.scale < 0.97 * self.most;
         let sure = self.best(cost, self.at);
-        let better = if worth(sure) {
-            sure
-        } else if steady < TRY.0 * self.patience {
+        let kind = !worth(sure) as usize;
+        if since < patience[kind] || kind == 1 && start && self.told {
             return false;
-        } else if self.scale < 0.97 * self.most {
+        }
+        let better = if kind == 0 {
+            sure
+        } else if self.scale < 0.97 * self.most && !self.ladder[self.at].thirty {
             (self.at, TRY.1 * self.scale)
         } else {
             let next = self.at + 1;
             let Some(rung) = self.ladder.get(next) else { return false };
             (next, rung.least * self.most)
         };
+        let (at, scale) = better;
+        self.tried = kind;
         (self.raised, self.before) = (now, (self.at, self.scale));
-        self.go(better.0, better.1)
+        self.go(at, if at == self.at { scale.min(STEP * self.scale) } else { scale })
     }
 
     /// Pictures a second, of the last second or so.
@@ -284,6 +306,12 @@ mod tests {
         flown
     }
 
+    /// After the first two seconds no change within ten of another, but back from a try that failed.
+    fn calm(flown: &Flown) -> bool {
+        let at: Vec<f64> = flown.shown.windows(2).filter(|w| w[1].0 > 2500.0 && (w[0].1, w[0].2) != (w[1].1, w[1].2) && w[1].2 > w[0].2).map(|w| w[1].0).collect();
+        at.windows(2).all(|w| w[1] - w[0] > 9500.0)
+    }
+
     fn of(card: f64) -> Computer {
         Computer { card, processor: 3.0, display: SIXTY, tells: true, lazy: 0.0 }
     }
@@ -311,11 +339,11 @@ mod tests {
     fn a_card_held_back_for_a_while() {
         let mut pace = Pace::new(None, Level::High, 1.0, true);
         let flown = fly(&mut pace, 60.0, |t| of(if (15.0..35.0).contains(&t) { 26.0 } else { 6.0 }));
-        assert!(pace.level() == Level::High && pace.scale > 0.75, "{}", pace.scale);
-        let held: Vec<_> = flown.shown.iter().filter(|s| (16000.0..35000.0).contains(&s.0)).collect();
-        assert!(held.iter().all(|s| s.1 == Level::Low), "down within a second");
+        assert!(pace.level() == Level::High && pace.scale > 0.75, "{:?}", flown.shown.windows(2).filter(|w| (w[0].1, w[0].2) != (w[1].1, w[1].2)).map(|w| (w[1].0, w[1].1, w[1].2)).collect::<Vec<_>>());
+        let held: Vec<_> = flown.shown.iter().filter(|s| (16500.0..35000.0).contains(&s.0)).collect();
+        assert!(held.iter().all(|s| s.1 == Level::Low), "down in little more than a second");
         assert!(held.iter().filter(|s| s.3 > 1.4 * SIXTY).count() < held.len() / 20 || held.iter().all(|s| s.3 < 51.0));
-        assert!(flown.shown.iter().filter(|s| s.0 > 42000.0).all(|s| s.1 == Level::High), "and back within some seconds");
+        assert!(flown.shown.iter().filter(|s| s.0 > 55000.0).all(|s| s.1 == Level::High), "and back in a while");
         assert!(flown.changes < 14, "{}", flown.changes);
     }
 
@@ -337,8 +365,21 @@ mod tests {
         let flown = fly(&mut pace, 60.0, |_| Computer { lazy: 14.0, ..of(4.0) });
         assert!(pace.level() == Level::High && pace.scale > 0.95 && flown.changes == 0, "{} {}", pace.scale, flown.changes);
         let mut pace = Pace::new(None, Level::Low, 0.8, true);
-        fly(&mut pace, 60.0, |_| Computer { lazy: 14.0, ..of(4.0) });
+        fly(&mut pace, 180.0, |_| Computer { lazy: 14.0, ..of(4.0) });
         assert!(pace.level() == Level::High, "{:?} {}", pace.level(), pace.scale);
+    }
+
+    /// As the Intel UHD was seen to be: it holds 0.7 of the size, or a little more; its clock goes down with less to do; another program takes it
+    /// for 0.4 s now and then; and before the start it seemed twice as slow.
+    #[test]
+    fn graphics_in_a_processor_do_not_swing() {
+        for tells in [true, false] {
+            let mut pace = Pace::new(None, Level::Low, 1.0, tells);
+            pace.choose(50.0);
+            let flown = fly(&mut pace, 120.0, |t| Computer { tells, lazy: if t % 11.0 < 0.4 { 30.0 } else { 13.6 }, ..of(22.0) });
+            assert!(calm(&flown) && flown.changes < 12, "{tells}: {} {:?}", flown.changes, flown.shown.windows(2).filter(|w| w[0].2 != w[1].2).map(|w| (w[1].0, w[1].2)).collect::<Vec<_>>());
+            assert!(flown.after(20.0).0 > 57.0, "{tells}: {:?} {}", flown.after(20.0), pace.scale);
+        }
     }
 
     #[test]

@@ -530,6 +530,7 @@ window.FeatherSimulator = (function () {
     const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('prefs', {}).picture || '', small, tell);
     Flight.names = module.Simulator.telemetry_names().split(' ');
     const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(await cardOf()), table);
+    performance.mark('feather flies');
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;
     return viewer;
