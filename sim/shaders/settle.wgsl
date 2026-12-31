@@ -28,7 +28,7 @@ struct Around { @location(0) light: vec4f, @location(1) open: vec4f };
     weight += w;
   }
   sum /= weight;
-  let full = min(pixel * 2 + (pixel.yx & vec2i(1)), vec2i(globals.size.xy) - 1);
+  let full = min(pixel * i32(globals.focus.w) + (pixel.yx & vec2i(1)), vec2i(globals.size.xy) - 1);
   let was = v.uv - textureLoad(motion, full, 0).xy;
   if (any(was < vec2f(0.0)) || any(was > vec2f(1.0)) || globals.clock.y < 1.0) { return Around(sum, vec4f(oct_encode(normalize(bent)), z, 1.0)); }
   // Of the four around it in the last frame, those at the same distance
