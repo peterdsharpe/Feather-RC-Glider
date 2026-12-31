@@ -17,7 +17,8 @@ try {
   const files = new Map(await Promise.all(list.map(async name => [name.replace(/\.gz$/, ''), await load(name)])));
   await wasm_bindgen({ module_or_path: '/dist/app_bg.wasm' });
   const { Simulator } = wasm_bindgen;
-  window.sim = await Simulator.create(canvas, files, 1, query.get('level') ?? undefined);
+  window.told = [];
+  window.sim = await Simulator.create(canvas, files, 1, query.get('level') ?? undefined, share => told.push([Math.round(performance.now()), share]));
   window.names = Simulator.telemetry_names().split(' ');
   window.read = () => Object.fromEntries([...sim.telemetry()].map((v, i) => [names[i], v]));
   if (!query.has('still')) { const go = t => { sim.frame(t); requestAnimationFrame(go); }; requestAnimationFrame(go); }
