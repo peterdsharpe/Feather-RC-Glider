@@ -173,7 +173,7 @@ def _trials(params, sheets, perf=None) -> list:
     built_up, thick, t = kind in ("A", "A'"), builtup._brace(params)["thickness"], _trial_joint(params)
     out = []
     if built_up:
-        out += [f"Make a trial cut before any mat: with the knife blade, in a spare 1/{round(0.0254 / sv.rib_sheet)} in sheet, cut rib 1 with a second tail (R01N, R01T, SR01T), the rest of its mat hidden in Design Space; in a spare 1/{round(0.0254 / sv.riblet_sheet)} in sheet, four riblets. Pass: no piece is crushed or torn.",
+        out += [f"Make a trial cut before any mat, the rest hidden in Design Space: rib 1 with a second tail (R01N, R01T, SR01T) in spare 1/{round(0.0254 / sv.rib_sheet)} in sheet, four riblets in 1/{round(0.0254 / sv.riblet_sheet)} in. Pass: no piece is crushed or torn.",
                 "If they fail, fit a new blade, tape the sheet's whole back, and use more passes. If they fail again, cut by hand: the ribs from the sheets 'Ribs, full size', the rest from the mats' drawings (cut/, SVG), printed at full size."]
         if not nesting.on_cricuts_list(sv.dbox_sheet * MM):
             out.append(f"Cut one gusset or strip of the D-box's {sv.dbox_sheet * MM:.1f} mm balsa too: it is not on Cricut's list. Pass: a clean edge. If not, cut its long sheets by hand from templates/.")
@@ -202,8 +202,8 @@ def _trial_fold(params, perf) -> list:
     down, up = float(loads["edge_down"][1]), float(loads["edge_up"][1])
     return [f"Trial rib tail: glue SR01T, its rib caps on, by its front end and both caps to a block's edge, and a stick of its length to the same edge {s:.0f} mm either side of it.",
             "Glue a piece of the TE strip across the three rear ends, and film over the three top edges, shrunk just taut. So the strip keeps the rib's end upright and the film its top edge, as on the wing.",
-            f"Stand the block on a scale, weighted so that it cannot tip, and zero it. Push the rib's rear end down slowly with a stick until the rib folds or its cap lifts. Pass: {np.floor(down):.0f} g, what the code gives rib 1.",
-            f"Write the load down: the loads of ribs in the table of repairs go with it (up, the code gives {np.floor(up):.0f} g). Under half of it, use thicker rib sheet."]
+            f"Stand the block on a scale, weighted so that it cannot tip, and zero it. Push the rib's rear end down with a stick until the rib folds or its cap lifts. Pass: {np.floor(down):.0f} g, as computed.",
+            f"Write the load down: the ribs' loads in the table of repairs go with it (up, {np.floor(up):.0f} g is computed). Under half of it, use thicker rib sheet."]
 
 
 def _fit_coupon() -> list:
@@ -243,7 +243,8 @@ def _wing_ribbed(params, sheets) -> list:
     lift = "Off the jig, once all of it has cured: slide the root fence away, peel the tapes, and lift the half straight up by the spar at both ends. Draw the left half's dummy out along the caps."
     if box:
         steps = [
-            f"Glue up the mats' wood, {hw.cricut_wood[1] * MM:.0f} long: two sheets of {hw.balsa_sheet_width * MM:.0f} mm, and where a mat's drawing (cut/) shows a third, one cut to {min(nesting.SHEETS) * MM:.0f}. No wider: it passes under the star wheels. Cut the parts (cut/). Those whose code begins with S are a spare set of ribs.",
+            f"Glue up the mats' wood, {hw.cricut_wood[1] * MM:.0f} long: two sheets of {hw.balsa_sheet_width * MM:.0f} mm, and where a mat's drawing (cut/) shows a third, one cut to {min(nesting.SHEETS) * MM:.0f}. No wider: it passes under the star wheels.",
+            "Cut the parts (cut/). Those whose code begins with S are a spare set of ribs: put them by.",
             abrade,
             "Tape the plan (templates/board_plan.pdf) to a board. Pass: the board is flat to 0.2 mm.",
             "Fix the jig on the plan: the two rails, the D-box's cradle with packing tape on its top, the TE rest, and last the root fence, its face on the plane of symmetry.",
@@ -440,7 +441,7 @@ def _tail_skins(params, sheets) -> list:
     a, b = tail.taper_line(params)
     back = f"{a:.1f} mm" if abs(a - b) < 0.05 else f"{a:.1f} (root) to {b:.1f} mm (tip)"
     epoxy = (skin["areal_density"] - dry) / dry
-    return [f"Cut a {thick:.2g} mm {core} blank for each panel, and two more for a spare pair, its rear edge ON the outline's trailing edge, {tail.blank_margin:g} mm over the outline at the front, the root and the tip. Draw the hinge line on it.",
+    return [f"Cut a {thick:.2g} mm {core} blank for each panel, its rear edge ON the outline's trailing edge, {tail.blank_margin:g} mm over the outline at the front, the root and the tip. Draw the hinge line on it. Two more, for spares.",
             f"Sand the core's rear from both faces, evenly, from a line {back} behind the hinge line to the edge ({_sheet(sheets, 'V-tail panel, full size')}), the block on a strip of tape at the line. Pass: {tail.te_thickness:g} mm thick at the edge.",
             f"Cut two plies of {bom.cloth(name)} for each blank, on the bias (threads at +-45 deg to the hinge), {tail.blank_margin:g} mm over its rear edge.",
             f"Wet each ply on a waxed Mylar sheet with laminating epoxy: weigh the cloth, mix {epoxy:.1f} times that, and blot the rest.",
@@ -608,7 +609,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "Glue the horns on the inner faces (inside the V), their foot just behind the bevel, the hole over the hinge.",
         "Glue the panels' tabs into the adapter's sockets: the print sets their angles.",
         f"Screw the wing on as in step {seat}.1. Slip the adapter on the boom, its end at the bore's bottom. Hold the wing level with the brick's tray, and turn the adapter. Pass: seen from behind, both panels stand alike to the wing.",
-        f"Mark its front edge there on the boom, and a line along both. Take it off. Wind sewing thread on the boom, dry, in open turns from {ring[0] - 3:.0f} mm ahead of its end to the end. Pass: the adapter goes on snug, and does not rock.",
+        f"Mark its place on the boom, and take it off. Wind dry sewing thread on the boom's last {ring[0] - 3:.0f} mm, in open turns. Pass: the adapter goes on snug, and does not rock.",
         f"Brush slow epoxy round the boom from {ring[0]:.0f} to {ring[1]:.0f} mm ahead of its end, and on nothing else, so that the adapter can come off again. Push it on, turning, to its marks.",
         *_straps(params, perf),
     ]))
@@ -625,12 +626,12 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"Slide the mount, wing and all, up to {fore:.0f} mm forward or {aft:.0f} aft: each mm aft brings the CG {b['per_slide']:.2f} mm forward on the wing. Pass: {b['x']:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g}, the wing square to the tail.",
         "Only if the slide runs out: nose ballast glued in the motor mount, between its webs.",
         "Mark the mount's place and its roll: both its ends on the boom, and one straight line along the boom's side and over the sleeve. Take the wing off.",
-        f"Slide the mount {GLUE_ROOM:g} mm aft, spread slow epoxy round the boom in a band {wing_mount.glue_ring:g} mm wide, just behind the front mark, none near the rods, and slide it back. Pass: ends at their marks, the line in one, the rods still slide.",
+        f"Slide the mount {GLUE_ROOM:g} mm aft, spread slow epoxy round the boom, {wing_mount.glue_ring:g} mm wide, just behind the front mark, off the rods, and slide it back. Pass: ends at their marks, the line in one, the rods still slide.",
         "At once screw the wing on again, sight it from behind, and turn the mount. Pass: the wing stands alike to both tail panels.",
-        f"Warm a drop of slow epoxy, and brush it round the sleeve's rear edge, so that it draws about {wing_mount.glue_ring:g} mm in. No glue between the two ends: the mount must come off again. Leave the wing on until both have set.",
+        f"Warm a drop of slow epoxy, and brush it round the sleeve's rear edge: it draws about {wing_mount.glue_ring:g} mm in. None between the ends, so that the mount can come off again. Leave the wing on until both have set.",
         *([f"Glue guide{'s' if len(loose) > 1 else ''} {' and '.join(map(str, loose))} now, in line with the others."] if loose else []),
         "Glue the cell's stop to the slot's front wall: a balsa block as long as the gap between that wall and the cell where it balances.",
-        *([f"Make its box, inside {' x '.join(f'{q:.0f}' for q in jig.box_size(params))} mm, with a saddle of soft foam (templates/, box saddle) under each half's nose at mid-span. Pass: the wing rests on them from the leading edge to the spar, and nothing else touches it."] if params["wing_construction"] in ("A", "A'") else []),
+        *([f"Make its box, inside {' x '.join(f'{q:.0f}' for q in jig.box_size(params))} mm, with a saddle of soft foam (templates/) under each half at mid-span. Pass: the wing rests on both from leading edge to spar, and nothing else touches it."] if params["wing_construction"] in ("A", "A'") else []),
         "Shake the airplane, the hatch off, and tap it nose down on a cushion. Pass: the cell does not move.",
     ]))
     out.append(("First flight", _first_flight(params, perf)))
