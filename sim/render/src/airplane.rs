@@ -12,14 +12,13 @@ use crate::{
     Assets,
 };
 
-pub const SHADERS: &[Source] = &[OPAQUE, SHADOW, FILM, BLUR, FAR, OVER, DRIFT];
+pub const SHADERS: &[Source] = &[OPAQUE, SHADOW, FILM, BLUR, FAR, OVER];
 const OPAQUE: Source = wgsl!("common.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_opaque.wgsl");
 const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "airplane.wgsl", "airplane_shadow.wgsl");
 const FILM: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_film.wgsl");
 const BLUR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_blur.wgsl");
 const FAR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_far.wgsl");
 const OVER: Source = wgsl!("common.wgsl", "airplane_far_window.wgsl", "airplane_over.wgsl");
-const DRIFT: Source = wgsl!("common.wgsl", "airplane_far_window.wgsl", "airplane_drift.wgsl");
 
 /// Where the onboard camera sits, body axes from the center of gravity [m]: on the fin's mount, over the boom, the whole wing and its flex ahead.
 pub const ONBOARD: DVec3 = DVec3::new(-0.42, 0.0, -0.11);
@@ -77,7 +76,6 @@ pub struct Airplane {
     shadow: wgpu::RenderPipeline,
     film_shadow: wgpu::RenderPipeline,
     over: wgpu::RenderPipeline,
-    drift: wgpu::RenderPipeline,
     /// Of the far picture (`Window` in shaders/airplane_far_window.wgsl).
     window: wgpu::Buffer,
     over_group: wgpu::BindGroup,
@@ -207,8 +205,7 @@ impl Airplane {
             &over_layout,
             &[window.as_entire_binding(), wgpu::BindingResource::TextureView(&picture[1]), wgpu::BindingResource::TextureView(&picture[2])],
         );
-        let over = gpu.draw(Draw { label: "airplane from afar", source: OVER, layouts: &[&layouts.world, &over_layout], into: Into::Glass, ..Default::default() });
-        let drift = gpu.draw(Draw { label: "airplane's motion from afar", source: DRIFT, layouts: &[&layouts.world, &over_layout], into: Into::Motion, ..Default::default() });
+        let over = gpu.draw(Draw { label: "airplane from afar", source: OVER, layouts: &[&layouts.world, &over_layout], into: Into::MovingGlass, ..Default::default() });
         Some(Self {
             head: mesh.head,
             vertices: gpu.buffer("airplane's vertices", mesh.vertices, wgpu::BufferUsages::VERTEX),
@@ -219,7 +216,6 @@ impl Airplane {
             shadow: shadow("airplane's shadow", None),
             film_shadow: shadow("film's shadow", Some("fs")),
             over,
-            drift,
             window,
             over_group,
             picture,
@@ -366,10 +362,6 @@ impl Layer for Airplane {
             self.bind(pass, 1);
             pass.set_pipeline(&self.solid.near);
             self.solids(pass, false);
-        } else if !self.show.none {
-            pass.set_pipeline(&self.drift);
-            pass.set_bind_group(1, &self.over_group, &[]);
-            pass.draw(0..6, 0..1);
         }
     }
 

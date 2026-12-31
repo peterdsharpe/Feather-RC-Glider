@@ -1130,6 +1130,8 @@
   function shown(id) {
     shownTab = id;
     if (document.querySelector('.viewer.full')) return; // Drawn anew, it would close: a phone turned on its side. It asks again as it closes
+    const own = document.querySelector(`#${id} .viewer`);
+    if (own && own.viewer && own.viewer.stays) return; // A flight under way (sim/page)
     if (rendered[id] !== state()) render(id);
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => shownTab && shown(shownTab));
