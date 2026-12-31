@@ -1,5 +1,10 @@
 //! The device, and short ways to make what every pass needs.
 
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    task::{Poll, Waker},
+};
+
 use wgpu::util::DeviceExt;
 
 pub const HDR: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -74,6 +79,25 @@ impl Default for Draw<'_> {
 }
 
 impl Gpu {
+    /// Waits until all that was asked of the GPU is done, pipelines compiled too. Between the steps of a long start: the browser draws its page meanwhile.
+    pub async fn breathe(&self) {
+        let state = Arc::new(Mutex::new((false, None::<Waker>)));
+        let done = state.clone();
+        self.queue.on_submitted_work_done(move || {
+            let mut state = done.lock().unwrap_or_else(PoisonError::into_inner);
+            state.0 = true;
+            if let Some(waker) = state.1.take() {
+                waker.wake();
+            }
+        });
+        std::future::poll_fn(|context| {
+            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.1 = Some(context.waker().clone());
+            if state.0 { Poll::Ready(()) } else { Poll::Pending }
+        })
+        .await
+    }
+
     pub fn shader(&self, source: Source) -> wgpu::ShaderModule {
         let (label, text) = join(source);
         self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(&label), source: wgpu::ShaderSource::Wgsl(text.into()) })

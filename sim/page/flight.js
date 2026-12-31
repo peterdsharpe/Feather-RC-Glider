@@ -505,8 +505,8 @@ window.FeatherSimulator = (function () {
     return /apple|amd/i.test(vendor) || /xe-2|gen-12hp/i.test(architecture) ? 'medium' : 'low';
   }
 
-  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures
-  async function start(box, { files, design, kit, ended }) {
+  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
+  async function start(box, { files, design, kit, ended, tell }) {
     const module = window.featherModule();
     await module({ module_or_path: files.get('app.wasm') });
     files.delete('app.wasm');
@@ -516,7 +516,7 @@ window.FeatherSimulator = (function () {
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
     const guess = likely(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })), asked = read('prefs', {}).picture;
-    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))), asked || guess);
+    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))), asked || guess, tell);
     Flight.names = module.Simulator.telemetry_names().split(' ');
     const viewer = new Flight(box, { design, kit, ended }, sim, canvas, guess, table);
     viewer.stays = true; // Not drawn anew while it flies
