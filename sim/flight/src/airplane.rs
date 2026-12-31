@@ -72,6 +72,8 @@ pub struct Pose {
     pub twist: [f32; WING_STATIONS],
     /// Where the left and the right half of the wing have broken [0 at the root to 1 at the tip]; 1: whole.
     pub broken: [f64; 2],
+    /// Whether the tail's left panel, its right one and the boom are broken.
+    pub broken_tail: [bool; 3],
 }
 
 pub const WING_STATIONS: usize = 33;
@@ -81,7 +83,7 @@ impl Pose {
     pub fn still(position: DVec3, attitude: DQuat) -> Self {
         Self {
             position, attitude, cg: DVec3::ZERO, ruddervators: [0.0; 2], propeller_angle: 0.0, propeller_speed: 0.0, blade_fold: 1.0,
-            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], broken: [1.0; 2],
+            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], broken: [1.0; 2], broken_tail: [false; 3],
         }
     }
 }
@@ -731,6 +733,7 @@ impl Airplane {
             bend: std::array::from_fn(|k| at(k).0 as f32),
             twist: std::array::from_fn(|k| at(k).1 as f32),
             broken: ["left wing", "right wing"].map(|part| self.damage.iter().find(|d| d.part == part).map_or(1.0, |d| d.place)),
+            broken_tail: ["left tail panel", "right tail panel", "tail boom"].map(|part| self.damage.iter().any(|d| d.part == part)),
         }
     }
 }

@@ -2,7 +2,7 @@
 
 const STATIONS = 33u;
 const RINGS = 24u;
-struct Shape { bones: array<mat4x4f, 11>, flex: array<vec4f, STATIONS> }; // From geometry axes to rel; bend [m], twist [rad], slope, shift [m]
+struct Shape { bones: array<mat4x4f, 14>, flex: array<vec4f, STATIONS> }; // From geometry axes to rel; bend [m], twist [rad], slope, shift [m]
 struct Moving {
   shapes: array<Shape, 2>,  // Now; and in the last frame, from this frame's eye
   spar: array<vec4f, 2>,    // The right wing's, at the root (w: the half span) and at the tip
@@ -56,7 +56,7 @@ fn placed(shape: u32, v: In, along: vec3f) -> Placed {
     n = normalize(n + cross(turn, n));
     g += cross(turn, g);
   }
-  let base = select(0u, bone + 5u, bone == 4u || bone == 5u);
+  let base = array(0u, 0u, 11u, 12u, 9u, 10u)[min(bone, 5u)]; // What the part's other end hangs on
   let m = moving.shapes[shape].bones[select(bone, 0u, bone == 1u)] * weight + moving.shapes[shape].bones[base] * (1.0 - weight);
   return Placed((m * vec4f(p, 1.0)).xyz, normalize((m * vec4f(n, 0.0)).xyz), (m * vec4f(g, 0.0)).xyz);
 }
