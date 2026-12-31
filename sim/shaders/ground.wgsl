@@ -189,7 +189,12 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   let meadow = max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && ground_cover_at(world.xy) <= COVER_LONG;
   if (meadow) {
-    if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
+    if (distance < 400.0) {
+      let clump = clump_at(world.xy);
+      let far = smoothstep(150.0, 400.0, distance);
+      color *= mix(meadow_tint(world.xy, clump), vec3f(1.0), far);
+      normal = meadow_normal(normal, clump, 1.0 - far);
+    }
     normal = no_mirror(normal, normalize(-rel));
   }
   var s = surface(color, normal, roughness);

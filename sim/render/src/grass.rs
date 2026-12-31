@@ -166,7 +166,7 @@ impl Layer for Grass {
             airplane: to_world(pose).inverse().as_mat4(),
             feet: Vec4::new(-0.4, -0.3, 0.32, 1.0),
             reach: Vec4::new(0.023, blades, 0.16, 5.0 * blades.max(1.3)),
-            far: Vec4::new(end, g.size.y / (2.0 * g.lens.x), 0.35 * end, thinner),
+            far: Vec4::new(end, g.size.y / (2.0 * g.lens.x), 45.0, thinner),
         };
         let queue = &frame.gpu.queue;
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));

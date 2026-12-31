@@ -15,7 +15,7 @@ struct Blade {
   color: u32,    // unorm8 x 4: albedo as its square root, dryness
   side: u32,     // half x 2: the direction across it
   moved: u32,    // half x 2: of the tip since the last frame [m]
-  more: u32,     // unorm8 x 4: kind / 8, rows / 16, how far, canopy height / 0.8 m
+  more: u32,     // unorm8 x 4: kind + 8 x how steep its clump's side is, rows / 16 or which way that leans, how far, canopy height / 0.8 m
 };
 struct Head {
   at: vec4f,     // rel; size
@@ -124,7 +124,7 @@ fn pressed(world: vec3f) -> vec3f {
 }
 
 // One leaf or culm at a place: its lattice's dice, its tuft's, what grows there, how much of it is left by its rank, and how wide it stands for others
-struct Spot { world: vec2f, a: vec4f, b: vec4f, tuft: vec2f, kin: vec4f, left: f32, whole: f32 };
+struct Spot { world: vec2f, a: vec4f, b: vec4f, tuft: vec2f, kin: vec4f, left: f32, whole: f32, clump: Clump };
 fn grow_blade(o: Spot, g: Grows) {
   let world = o.world; let a = o.a; let b = o.b; let kin = o.kin; let left = o.left;
   let ground = ground_at(world);
@@ -151,7 +151,7 @@ fn grow_blade(o: Spot, g: Grows) {
   if (kind == 1u) { color *= vec3f(0.86, 0.96, 1.1); }
   if (kind == 3u) { color = mix(vec3f(0.68, 0.90, 0.80), vec3f(1.05, 1.14, 1.05), kin.z); }
   if (kind == 2u) { color = mix(vec3f(0.85, 0.90, 1.0), vec3f(1.35, 1.08, 1.5), kin.y * kin.y); }
-  color *= leaf_albedo(world) * meadow_tint(world) * GAIN;
+  color *= leaf_albedo(world) * meadow_tint(world, o.clump) * GAIN;
   let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
   color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
 
@@ -172,9 +172,12 @@ fn grow_blade(o: Spot, g: Grows) {
   let clear = smoothstep(0.12, 0.35, distance);
   let pixel = length_ * params.far.y / distance;
   let bin = select(select(2u, 1u, pixel > 90.0), 0u, pixel > 380.0);
-  let rows = array(6u, 3u, 1u)[bin];
+  // Of the near ones how many rows of corners; of the far ones, all of one row, which way their clump's side leans, and how much
+  let slope = length(o.clump.slope);
+  let lying = select(0.0, min(slope / 1.5, 1.0), bin == 2u);
+  let more = select(f32(array(6u, 3u, 1u)[bin]) / 16.0, atan2(o.clump.slope.y, o.clump.slope.x) / 6.2832 + 0.5, bin == 2u);
   let blade = Blade(vec4f(rel, length_), vec4f(tip, half * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
-    pack4x8unorm(vec4f(f32(kind) / 8.0, f32(rows) / 16.0, far, g.height / 0.8)));
+    pack4x8unorm(vec4f((f32(kind) + 8.0 * floor(31.0 * lying)) / 255.0, more, far, g.height / 0.8)));
   emit_blade(bin, blade);
   if (distance < SHADOWED && a.w < 0.45) { emit_blade(3u, blade); }
 }
@@ -192,7 +195,10 @@ fn grow_blade(o: Spot, g: Grows) {
   let rel = vec3f(world, ground) - globals.eye.xyz;
   let distance = length(rel);
   // By rank: where this one ends
-  let end = whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z);
+  // In a clump they stand thicker, and last farther: from the air it is the clumps that one sees
+  let clump = clump_at(world);
+  let rank = select(mix(0.75 * a.z, 1.0 - 0.45 * (1.0 - a.z), smoothstep(0.05, 0.5, clump.high)), a.z, tile.flowers == 1u);
+  let end = whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * rank);
   let last = select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w);
   let left = saturate(min(1.0 - select(thinned(distance), distance, tile.flowers == 1u) / end, 1.0 - distance / last) / 0.18);
   if (left <= 0.0) { return; }
@@ -209,19 +215,20 @@ fn grow_blade(o: Spot, g: Grows) {
     if (d < nearest) { nearest = d; tuft = m; tuft_cell = c; }
   }
   let kin = dice(tuft_cell, 10u);
-  let g = grows(world, b.wz);
+  var g = grows(world, b.wz);
+  g.height *= 0.85 + 0.65 * clump.high;
   if (b.x > g.cover) { return; }
   let wide = max(distance / whole(0u, tile.flowers), 1.0);
   let far = saturate(log2(wide) / 5.0);
   let out = normalize(world - tuft + (b.xy - 0.5) * 0.12);
 
   if (tile.flowers == 0u) {
-    let spot = Spot(world, a, b, tuft, kin, left, whole(0u, 0u));
+    let spot = Spot(world, a, b, tuft, kin, left, whole(0u, 0u), clump);
     grow_blade(spot, g);
     // Short grass has more shoots: a second one, elsewhere in its tuft
     if (g.height < 0.13 * (0.8 + 0.4 * kin.y)) {
       let c = dice(cell, salt + 200u);
-      grow_blade(Spot(world + (c.xy - 0.5) * 1.7 * step, vec4f(a.xyz, c.z), vec4f(c.wz, b.yx), tuft, kin.wzyx, left, spot.whole), g);
+      grow_blade(Spot(world + (c.xy - 0.5) * 1.7 * step, vec4f(a.xyz, c.z), vec4f(c.wz, b.yx), tuft, kin.wzyx, left, spot.whole, clump), g);
     }
     return;
   }
@@ -235,10 +242,10 @@ fn grow_blade(o: Spot, g: Grows) {
     kind = select(select(7u, 6u, kin.x < 0.35), 9u, kin.x > 0.85);
   } else {
     if (b.z > g.flowers * 1.3) { return; }
-    let r = fract(drift.x + 0.5 * (b.w - 0.5) + 1.0);
+    let r = fract(drift.x + 0.3 * (b.w - 0.5) + 1.0);
     if (g.height < 0.15) {
       // Grazed: those that keep low
-      kind = select(select(select(select(5u, 8u, r < 0.975), 0u, r < 0.82), 2u, r < 0.60), 1u, r < 0.34);
+      kind = select(select(select(select(5u, 8u, r < 0.985), 0u, r < 0.82), 2u, r < 0.60), 1u, r < 0.34);
     } else {
       kind = select(select(select(select(select(8u, 5u, r > 0.96), 4u, r > 0.80), 3u, r > 0.66), 2u, r > 0.52), 1u, r > 0.36);
       if (r < 0.14) { kind = 0u; }
@@ -256,7 +263,7 @@ fn grow_blade(o: Spot, g: Grows) {
   // Its size on the screen [px], and how much larger it is drawn so as not to be lost between pixels
   let pixel = 0.03 * params.far.y / distance;
   let near = pixel > 22.0;
-  let swell = clamp(2.5 / pixel, 1.0, 2.5);
+  let swell = clamp(2.0 / pixel, 1.0, 2.0);
   let stem = leaf_albedo(world) * GAIN * select(vec3f(1.05, 1.05, 1.0), vec3f(1.4, 1.1, 1.5), seeds);
   // Clover is red here and white there
   var tint = vec3f(0.8 + 0.2 * b.z);
@@ -266,7 +273,7 @@ fn grow_blade(o: Spot, g: Grows) {
     let side = normalize(vec2f(-rel.y, rel.x));
     let bin = select(2u, 1u, near);
     emit_blade(bin, Blade(vec4f(rel, length_), vec4f(tip, half), pack4x8unorm(vec4f(sqrt(stem), 0.3)), pack2x16float(side), pack2x16float(moved),
-      pack4x8unorm(vec4f(2.0 / 8.0, select(1.0, 3.0, near) / 16.0, far, g.height / 0.8))));
+      pack4x8unorm(vec4f(2.0 / 255.0, select(1.0, 3.0, near) / 16.0, far, g.height / 0.8))));
   }
   // As grass.wgsl's curve ends
   let axis = normalize(tip - vec3f(tip.xy * 0.2, 0.5 * tip.z + 0.25 * length_));

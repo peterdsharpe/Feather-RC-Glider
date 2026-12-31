@@ -47,7 +47,12 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     let at = world.xy + 0.9 * (noise.zw - 0.5) * near; // The map's cells melt into one another
     let cover = ground_cover_at(at);
     if (cover <= COVER_LONG) {
-      if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
+      if (distance < 400.0) {
+        let clump = clump_at(world.xy);
+        let far = smoothstep(150.0, 400.0, distance);
+        color *= mix(meadow_tint(world.xy, clump), vec3f(1.0), far);
+        normal = meadow_normal(normal, clump, 1.0 - far);
+      }
       normal = no_mirror(normal, normalize(-rel));
     }
     if (near > 0.0) {
