@@ -157,7 +157,37 @@ The tail's plates meet the flow at -3 to -5° in the glide, with both ruddervato
 airplane banks; it slows, stalls and drops the nose by some 15°. Each other cause alone (the boom, the wing in the slip, its wake at the tail, the body, the tail's drag, the turning masses, the servos) switched off by itself changes that first second by less than half a degree.
 
 The lift curve is NeuralFoil's at a Reynolds number of 12,000, where nobody has measured this plate. Its other sizes, n_crit from 6 to 12, or a tripped flow give 1.8 to 4.2° at 2.4 m/s and 3.3 to 8.5° at 3.0; straight lift with a flap that fades past 8° (judged) gives 2.8 and 5.3°. With -2° of
-incidence all of them leave between 0 and 0.4° at these speeds. Not looked at: the climb.
+incidence all of them leave between 0 and 0.4° at these speeds.
+
+### The climb does not stay
+
+At full power at 4.05 m/s, trimmed, with the sticks held (`sim/tables/hands_off.py`): a speed that is off by 2 cm/s is off by twice as much each 0.9 s, and within ten seconds the airplane has dived past the vertical, or, pushed the other way, zoomed. It then lies on its back, but it goes over
+**by its nose, not by a wing**: a bank of 1° is 1.10° after two seconds, near enough neither growing nor closing. (A fit of the sideways motion gives any growth there, as the nose has left the trim before there is enough of it.) The elevator's trim says the same: 10.8° down at 3.7 m/s, 10.1° at 4.05,
+9.3° at 4.6; faster, it wants less down, where a stable airplane wants more.
+
+It is the airplane, and three things add up. Each switched off by itself or together, trimmed anew at the same speed, the ruddervators held; the rates are the fastest in pitch [1/s], positive where it grows, and the bank is what 1° has become:
+
+| At 4.05 m/s, full power | Rate in pitch: wing free | wing's and boom's shape held | Elevator [deg] | Bank after 2 s |
+|---|---|---|---|---|
+| as it is | **+0.75** | +0.57 | 10.1 | 1.10° |
+| the thrust through the center of gravity, not 29 mm under it | +0.50 | +0.34 | 8.6 | 1.10° |
+| without the propeller's stream | +0.57 | +0.31 | 8.0 | 1.51° |
+| without both | +0.14 | **-0.55** | 6.1 | 1.54° |
+| no thrust: the glide at this speed | +0.13 | **-0.41** | 5.9 | 0.12° |
+| the thrust 29 mm over the center of gravity | **-0.14** | -0.13 | 7.1 | 1.10° |
+| the thrust 58 mm over it | **-0.46** | | 5.9 | 1.12° |
+
+- **The shaft is 29 mm under the center of gravity.** Its push lifts the nose by the same moment at every speed, and the elevator that makes up for it grows with the speed's square: slower, the nose rises; faster, it falls.
+- **The stream does the same,** on the wing's root, and by its swirl on the tail (without the swirl +0.61; without the stream on the tail +0.52 to 0.62; without that on the root +0.52; on the pod it does nothing).
+- **The wing's flex has taken the margin** that would have borne some of it (the section above): of itself, the glide at 4 m/s only just does not hold its speed. The twist alone is worth 0.11, the aft section 0.04.
+- Nothing else counts, in pitch: the propeller's torque +0.73, the turning masses +0.75, the ruddervators' lift curve made straight +0.68, a tail at -2° of incidence +0.71.
+- **Sideways** a glide closes a bank of 1° to 0.12° in two seconds and the climb keeps it. By elimination that is the thrust and the steep path with little lift: it is not the torque (0.89° without), the swirl (1.35°), nor the turning masses (1.09°).
+
+A slower climb is worse, less power hardly better: at full power +0.89 at 3.4 m/s and +1.12 at 2.6; at 60% +0.71 at 4.05, +0.89 at 3.4, +1.00 at 3.0. At 60% and 2.6 m/s the nose stays (-0.3), so near the stall; at 30%, just level flight, it stays up to 3.0 m/s and not at 3.4 (+0.47).
+
+With the stick of the best glide, full power is another matter: it takes 6.5° less down than the climb needs, so the nose goes to 60 to 80°, the airplane stands on its tail within three seconds and falls off it.
+
+The sum of moments is sure: a thrust of 0.36 N on 29 mm, and the design's own statement of where the center of gravity is. The stream's size is momentum theory's, its widening judged; without any of it the growth is still +0.57. The design's own margins leave the propeller out.
 
 ## Against closed forms
 

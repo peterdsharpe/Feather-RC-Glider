@@ -87,27 +87,27 @@ def tables(designs, feather):
     return made
 
 
-def slow(runs, columns, order, step):
+def slow(runs, columns, order, step, least=4):
     """The motion that dies out the slowest, or grows the fastest: the time in which it halves (or, negative, doubles) and its period [s]; None for want of flight."""
     end = len(runs[0]) / 240
-    if end < 2:
+    if end < least:
         return None
     z = max(poles(runs, columns, order, 0.5 if end < 4 else 1.0, end, step), key=lambda z: z.real)
     return dict(halves=-math.log(2) / z.real, period=2 * math.pi / abs(z.imag) if abs(z.imag) > 0.02 else None)
 
 
 def modes(runs, turning):
-    """In a turn all goes together; with the wings level, or nearly, pitch and what goes sideways are apart, as the disturbances were (two in speed, two in bank)."""
+    """In a turn all goes together; with the wings level, or nearly, pitch and what goes sideways are apart, as the disturbances were (two in speed, two in bank). Where the flight leaves its trim within 4 s, what goes sideways cannot be told."""
     if turning:
-        return dict(all=slow(runs, [0, 3, 4, 6, 7], 6, 12))
-    return dict(pitch=slow(runs[:2], [0, 3], 2, 12), sideways=slow(runs[2:], [4, 6, 7], 3, 6))
+        return dict(all=slow(runs, [0, 3, 4, 6, 7], 5, 12))
+    return dict(pitch=slow(runs[:2], [0, 3], 2, 12, least=2), sideways=slow(runs[2:], [4, 6, 7], 3, 6))
 
 
 def leaves(flight, trim):
     """Why a flight is not one that stays, in a word; or None."""
     stalls = flight["stalls"]
     if flight["most_bank"] > MOST_BANK:
-        return "rolls over" if flight["most_bank"] > 120 else "banks past 60 deg"
+        return "goes over by its nose" if flight["most_pitch"] > MOST_BANK else "banks past 60 deg"
     if flight["down"]:
         return "comes down within the minute"
     if stalls and max(stalls) > LONGEST_STALL:
