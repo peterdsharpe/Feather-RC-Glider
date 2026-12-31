@@ -370,6 +370,13 @@ impl Renderer {
             self.gpu.write(&self.shared.wind, 0, 0, bytemuck::cast_slice(&halves));
         }
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        // Each pass that draws as many as the GPU has counted (the grass, the trees) is handed over by itself. With several in one piece Intel's
+        // graphics (UHD, driver 32.0.101.7084) hung in the first seconds of one flight in ten or so. The browser rewrites the numbers of such draws
+        // before each pass, all in one buffer, which may be what the driver trips over: found by trial
+        let hand_over = |encoder: &mut wgpu::CommandEncoder| {
+            let next = self.gpu.device.create_command_encoder(&Default::default());
+            self.gpu.queue.submit([std::mem::replace(encoder, next).finish()]);
+        };
         self.times.mark(&mut encoder, "start");
         for layer in &mut self.layers {
             layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, land: &self.land, quality: self.quality, encoder: &mut encoder, times: self.detail.then_some(&mut self.times) });
@@ -377,6 +384,7 @@ impl Renderer {
                 self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
             }
         }
+        hand_over(&mut encoder);
         for (i, depth) in self.cascade_views.iter().enumerate().filter(|&(i, _)| self.due[i]) {
             let mut pass = begin(&mut encoder, "shadow", &[], Some((depth, Depth::Clear(1.0))));
             pass.set_bind_group(0, &self.plain, &[]);
@@ -384,6 +392,8 @@ impl Renderer {
             for layer in &self.layers {
                 layer.shadow(&mut pass, i);
             }
+            drop(pass);
+            hand_over(&mut encoder);
         }
         self.times.mark(&mut encoder, "shadows");
         let t = &self.targets;
@@ -399,6 +409,7 @@ impl Renderer {
                 }
             }
             self.times.mark(&mut encoder, if self.detail { some[0].name() } else { "opaque" });
+            hand_over(&mut encoder);
         }
         let k = (self.frame % 2) as usize;
         self.picture.light(&mut encoder, &mut self.times, &self.world, t, k);
