@@ -11,6 +11,10 @@ EXE = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 LOCKS = {9377: "/tmp/feather-sim-gpu.lock", 9378: "/tmp/feather-sim-gpu-2.lock"}  # By port
 INTEL = {9379: "/tmp/feather-sim-intel.lock"}  # A queue of its own, one at a time
 
+# Whether a canvas has something on it: its brightest and darkest greens, at a moment when a picture has just been drawn
+LOOK = """(() => { const f = document.querySelector('.fly').viewer, c = document.createElement('canvas'), g = c.getContext('2d'); [c.width, c.height] = [64, 36]; f.sim.draw(0); g.drawImage(f.canvas, 0, 0, 64, 36);
+  const p = g.getImageData(0, 0, 64, 36).data.filter((_, i) => i % 4 === 1); return [Math.min(...p), Math.max(...p)]; })()"""
+
 
 def _powershell(command: str) -> str:
     return subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], capture_output=True, text=True).stdout.strip()

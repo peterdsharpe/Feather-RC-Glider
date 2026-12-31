@@ -5,6 +5,7 @@
 .fly .begin { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); min-width: min(340px, 90%); padding: 18px 22px; border-radius: 12px; text-align: center; background: color-mix(in srgb, var(--bg) 88%, transparent); font-size: 15px; }
 .fly .begin button { font-size: 18px; font-weight: 600; padding: 9px 26px; color: #fff; background: var(--a); border-color: transparent; }
 @media (prefers-color-scheme: dark) { .fly .begin button { color: #10151a; } }
+.fly .begin [data-copy] { font-size: 14px; font-weight: 400; padding: 5px 12px; margin-top: 10px; color: var(--ink); background: var(--panel); border-color: var(--rule); }
 .fly .begin p { margin: 10px auto 0; } .fly .begin progress { width: 100%; margin-top: 10px; accent-color: var(--a); }
 .fly .stage > canvas { position: absolute; inset: 0; touch-action: none; outline: none; }
 .fly.flying { scroll-margin-top: 56px; }
