@@ -16,7 +16,13 @@ fn land(p: vec2f, width: f32) -> f32 {
   return textureSampleLevel(coarse, samp, p / (2.0 * HALF[k]) + 0.5, k, max(log2(width / texel), 0.0)).x;
 }
 
-@compute @workgroup_size(8, 8) fn sun(@builtin(global_invocation_id) id: vec3u) {
+@compute @workgroup_size(8, 8) fn sun(@builtin(global_invocation_id) id: vec3u) { shadow_at(id); }
+// One slice of SLICES, by the frame's number
+@compute @workgroup_size(8, 8) fn some(@builtin(global_invocation_id) id: vec3u) {
+  let rows = (textureDimensions(shade).y / 8u + 15u) / 16u * 8u;
+  shadow_at(id + vec3u(0u, (u32(globals.clock.y) % 16u) * rows, 0u));
+}
+fn shadow_at(id: vec3u) {
   let side = textureDimensions(shade).x;
   if (id.x >= side || id.y >= side) { return; }
   let half = select(HALF.x, HALF.z, id.z == 1u);
