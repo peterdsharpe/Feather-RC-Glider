@@ -203,7 +203,7 @@ TO_CHECK = (
     ("cad.wing_mount", "nylon_strength", "the wing's nylon screws, in tension", lambda v: f"{v / 1e6:g} MPa", "data sheets give 80 dry, 50 to 60 in moist air", "snug, no more; change a screw that has stretched"),
     ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
     ("cad.wing_mount", "nose_strike", "a landing on the nose", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "after a harder one look at the mount and its glue"),
-    ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY, held by the grip", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
+    ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
     ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
     ("cad.pod", "cell_band", "the battery's rubber bands, stretched", lambda v: f"{v['stretch']:g} times", "about 1 N in each strand", "shake it: the battery may not move"),
