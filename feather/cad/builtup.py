@@ -13,7 +13,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
 
 - the outer surface is the station's airfoil (`geometry.wing_airfoil_at`) at its chord, sampled as
   `wing.section` samples it but more densely (`N_SURFACE`), with no trailing-edge thickening (a carbon strip
-  makes the trailing edge here, not foam);
+  makes the trailing edge here, not foam). Behind the spar caps of an open bottom (A, H) its lower
+  side is the ribs' own lower edge (`constructions.rib_edge`): their depth falls evenly to the trailing-edge strip;
 - skins lie inside it: an inset of the outer contour normal to the surface, by the D-box sheet (A, A') or the skin
   (H's ply, B' and B's molded skin, `Settings.skin`) over the nose and the spar caps, and by the rib caps'
   thickness on the rib tails;
@@ -57,7 +58,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   spar caps' aft edge (or the brace's aft face) onto the trailing-edge strip. Their aft ends are sanded to a scarf on
   the inside (`Station.rib_cap_thickness_at`): from full thickness where the balsa ends (too thin to cut, `DEPTH_MIN`,
   or `RIB_CAP_SCARF` ahead of the strip) to what the section leaves above and below the strip at its front edge, and
-  then to nothing, lapped on the strip and glued to it (under a joint of the strip they end at its front edge, on the splice);
+  then to nothing, lapped on the strip and glued to it (under a joint of the strip they end at its front edge, on the splice; under an
+  open bottom all the bottom ones do, as the rib's end is deeper than the strip, which lies close under the top cap);
 - the films (Mylar, `Settings.mylar`) cover the top aft of the spar caps (A, H) and the bottom too (A'), cut with a
   `FILM_GLUE_MARGIN` all round (judged).
 
@@ -120,7 +122,7 @@ WEB_DEPTH_MIN = hw.rib_tail_depth_min * MM
 WEB_PIECE_MIN = 10.0  # A last web piece shorter than this [mm] is not cut: the wedge starts at the last joint (judged)
 RIB_CAP_SCARF = 3.0  # Of the rib caps' aft ends ahead of the trailing-edge strip, at least [mm] (judged: 10:1 or so)
 JOINT_RAMP = 8.0  # Behind the spar caps, over which a top rib cap sinks under the D-box's sheet [mm] (judged: a slope of 1:30)
-JOINT_LAP = 4.0  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves [mm] (`structures.rib_beams` checks it)
+JOINT_LAP = hw.rib_joint_lap * MM
 JOINT_STEP = 8.0  # Ahead of the spar caps, over which cap and joint strip sink into the edges of the nose [mm] (judged, as JOINT_RAMP)
 JOINT_NOSE = 2.0  # From the leading-edge strip to their front ends [mm] (judged: clear of its glue and its sanding)
 ROOT_STRIP = 1.0  # How far the root ribs' run on ahead of the spar caps, on the block there [mm] (judged: clear of the wing's rear screw)
@@ -138,7 +140,7 @@ BRACE_ARM_MAX = 40.0  # [mm] (judged: ahead of the first riblets and ribs)
 # hand-abraded, uneven glue line and the shear's peaks at the overlap's ends. CA is brittle and takes no gap: not here.
 BRACE_BOND_STRENGTH = 10e6
 # The least margin of that bond: its strength is judged, one half's is made blind, and nothing else holds the wing together.
-BRACE_BOND_MARGIN = 1.5  # (judged)
+BRACE_BOND_MARGIN = hw.joint_margin
 BRACE_GLUE = 0.05  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
 BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
 GUSSET_LAP = 8.0  # Of the root rib's gusset on the web, outboard of the brace's end [mm] (judged: three web depths)
@@ -458,10 +460,17 @@ class Station:
         self.x_spar = float(geo.spar_x(params, eta)) * MM
         self.xs = params["spar_x_over_c"] * self.c
         airfoil = geo.wing_airfoil_at(params, eta)  # The station's own
+        self.cap = hw.cap_stocks[self.sv.cap_stock]
+        self.bundled = bool(self.cap.get("bundled", False))
+        w_full = self.cap["width"] * MM * (max(1, len(cap_layer_ends(params))) if self.bundled else 1)
+        self.x_cap_front = self.xs - w_full / 2  # Of the widest stack (at the root), so that the D-box ends one way
+        self.x_cap_aft = self.xs + w_full / 2
         u = (1 - np.cos(np.linspace(0, np.pi, N_SURFACE))) / 2
+        for corner in C.wing_lower_side(params, eta, u, self.x_cap_aft / self.c)[1]:  # A point where the ribs' lower edge changes
+            u[np.argmin(np.abs(u - corner))] = corner
         self.x_over_c = u
         up = np.stack([u * self.c, airfoil.upper_coordinates(u)[:, 1] * self.c], axis=1)
-        lo = np.stack([u * self.c, airfoil.lower_coordinates(u)[:, 1] * self.c], axis=1)
+        lo = np.stack([u * self.c, C.wing_lower_side(params, eta, u, self.x_cap_aft / self.c)[0] * self.c], axis=1)
         self.outer_upper, self.outer_lower = up, lo
         self.contour = np.vstack([up[::-1], lo[1:]])  # Counterclockwise, open at the trailing edge
         self._insets = {}
@@ -469,7 +478,6 @@ class Station:
         self.n_layers = layers_at(params, y) if n_layers is None else n_layers
         variables = dict(C.variables_of(params), cap_layers=float(self.n_layers))
         self.model = C.section(airfoil, np.array([self.c / MM]), self.sv, variables, params["spar_x_over_c"])  # Of one station
-        self.cap = hw.cap_stocks[self.sv.cap_stock]
         self.t_skin = float(self.model["t_skin"]) * MM
         self.t_web = self.sv.web_sheet * MM
         self.t_rib, self.t_riblet = self.sv.rib_sheet * MM, self.sv.riblet_sheet * MM
@@ -477,7 +485,6 @@ class Station:
         te = hw.cap_stocks[self.sv.te_strip]
         self.te_w, self.te_h = te["width"] * MM, te["height"] * MM
         self.x_te = self.c - self.te_w  # The rib tail's end: the trailing-edge strip's front edge
-        self.bundled = bool(self.cap.get("bundled", False))
         # Strips stack n high, one wide; rods bundle n wide, one high (the model's rule; its smooth rods_high is
         # 1 at whole n >= 2, and 0.97 at n = 1, where a rod is one rod high)
         if self.bundled:
@@ -486,9 +493,6 @@ class Station:
         else:
             self.stack = self.cap["height"] * MM * self.n_layers
             self.cap_width = self.cap["width"] * MM if self.n_layers else 0.0
-        w_full = self.cap["width"] * MM * (max(1, len(cap_layer_ends(params))) if self.bundled else 1)
-        self.x_cap_front = self.xs - w_full / 2  # Of the widest stack (at the root), so that the D-box ends one way
-        self.x_cap_aft = self.xs + w_full / 2
 
     # Insets of the outer contour
     def inset(self, d):
@@ -657,8 +661,11 @@ class Station:
 
     def te_strip(self):
         """(center, along, normal) of the trailing-edge strip in the chord frame: laid flat on the mean line of the
-        last of the chord, from its point at the strip's front edge to the trailing edge's."""
+        last of the chord, from its point at the strip's front edge to the trailing edge's; or, where the rib's end is deeper than
+        the strip because it has a depth of its own (an open bottom), from close under the top rib cap, which laps it."""
         a = np.array([self.x_te, 0.5 * (self.z_upper(0, self.x_te) + self.z_lower(0, self.x_te))])
+        if not self.sv.bottom_covered:
+            a[1] = self.z_upper(0, self.x_te) - self.t_rc - self.te_h / 2
         b = np.array([self.c, 0.5 * (self.z_upper(0, self.c) + self.z_lower(0, self.c))])
         e = (b - a) / np.linalg.norm(b - a)
         return a + e * self.te_w / 2, e, np.array([-e[1], e[0]])
@@ -676,7 +683,9 @@ class Station:
         """A rib cap: (points on the outer surface it follows from x' `x_start` aft, its thickness there [mm], the outward
         normals). Full thickness to the scarf; from there evenly to what the surface leaves over the trailing-edge strip at
         its front edge; and over the strip, what it leaves, to where that is nothing. Never past the section's middle. Without
-        `lap` it ends at the strip's front edge: under a joint of the strip, on the splice there (`te_splices`)."""
+        `lap` it ends at the strip's front edge: under a joint of the strip, on the splice there (`te_splices`). So does every bottom
+        one of an open bottom, whose ribs end deeper than the strip."""
+        lap = lap and (upper or self.sv.bottom_covered)
         m, e, _ = self.te_strip()
         sign = 1 if upper else -1
         z = self.z_upper if upper else self.z_lower
@@ -689,6 +698,7 @@ class Station:
 
         x_s = self.rib_cap_scarf(x_tail_end)
         over = np.linspace(self.x_te, self.c - 1e-6, 40)
+        over = over[(over == self.x_te) | (over > self.x_te + self.t_rc / 2)]  # The section turns there, and a thick cap's inside would fold
         room = np.flatnonzero(over_strip(over) >= 0.02)  # Beyond the last, feathered out: thinner than a glue line [mm]
         over = over[: room[-1] + 1] if len(room) and lap else over[:1]
         b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_s)[:, 0]
@@ -711,6 +721,7 @@ class Station:
         x_start = self.le_square()[1] + JOINT_NOSE if x_start is None else x_start
         b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_end)
         x = np.union1d(b[:, 0], knots[knots > x_start])
+        x = x[np.r_[True, np.diff(x) > 1e-6]]  # (The section has a point at the spar cap's aft edge too)
         z = (self.z_upper if upper else self.z_lower)(0.0, x)
         nrm = np.stack([-np.gradient(z, x), np.ones(len(x))], axis=1) * (1 if upper else -1)
         nrm /= np.linalg.norm(nrm, axis=1)[:, None]
@@ -1179,12 +1190,16 @@ def _corner_gusset(params):
     def at(s, x):
         return s.to_3d(np.array([[x, (s.z_upper(0.0, x) + s.z_lower(0.0, x)) / 2]]))[0]
 
-    p = np.array([at(st0, st0.x_te), at(st0, st0.x_te - CORNER), at(st1, st1.x_te)])
+    def on_strip(s):  # The middle of the strip's front edge
+        m, e, _ = s.te_strip()
+        return m - e * s.te_w / 2
+
+    p = np.array([st0.to_3d(on_strip(st0)[None])[0], at(st0, st0.x_te - CORNER), st1.to_3d(on_strip(st1)[None])[0]])
     u = (p[1] - p[0]) / np.linalg.norm(p[1] - p[0])
     w = np.cross(u, p[2] - p[0])
     w /= np.linalg.norm(w)
     v = np.cross(w, u)
-    room = max(st.te_h, float(st0.z_upper(st.t_rc, st0.x_te) - st0.z_lower(st.t_rc, st0.x_te)))
+    room = max(st.te_h, 2 * float(min(st0.z_upper(0.0, st0.x_te) - on_strip(st0)[1], on_strip(st0)[1] - st0.z_lower(0.0, st0.x_te))))
     sheets = [st.t_riblet, C.settings_of(params).dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_riblet]  # Those in use: none is bought for it
     fits = [t for t in sheets if t <= room]
     t = max(fits) if fits else room
@@ -1654,9 +1669,9 @@ def _build(params):
                     up=st.normal_to_3d(nrm), heights=t_cap,
                     label=f"rib {i:02d} joint strip, {length:.0f} mm: under the bottom spar cap, along the nose's lower edge, and {seg[-1, 0] - r['body']['x_rib_caps']:.1f} mm of the tail's, under its bottom cap"
                     if stem == "rib_joint" else f"rib {i:02d} {side} cap" + (", on over the spar cap and along the nose" if side == "top" and "joint" in r["body"] else "")
-                          + f", its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
+                          + (", its aft end flush with the rib's" if side == "bottom" and not sv.bottom_covered else f", its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
                           f"sanded to a scarf on the inside: {t_cap[seg[:, 0] <= st.x_te + 1e-9][-1]:.2f} mm at the TE strip's front, "
-                          + ("lapped on it" if side == "top" or not r["spliced"] else "where it ends on the splice")))
+                          + ("lapped on it" if side == "top" or not r["spliced"] else "where it ends on the splice"))))
         extra["ribs"] = ribs
 
     # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps

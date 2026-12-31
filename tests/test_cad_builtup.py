@@ -123,6 +123,28 @@ def test_section_matches_the_loft():
         assert np.allclose(np.interp(x[k], lo[:, 0], lo[:, 1]), zl[k], atol=0.01)
 
 
+@pytest.mark.parametrize("name", ["A_strip", "H_strip", "gentle"])
+def test_open_ribs_are_cut_to_the_models_depth(name):
+    """Behind the spar of an open bottom each rib's tail is as deep as the model has it (`constructions.rib_edge`), less its two caps'
+    thickness, falling all the way to the trailing-edge strip, where the balsa is as deep as a cut tail needs at least."""
+    p = d.load_params(Path(__file__).parent / "data/A_gentle_small.json") if name == "gentle" else DESIGNS[name]()
+    sv, var = C.settings_of(p), C.variables_of(p)
+    for r in b._build(p)["extra"]["ribs"]:
+        st, tail = r["station"], r["body"]["tail"]
+        x = np.linspace(r["body"]["x_rib_caps"] + b.JOINT_RAMP + 1, r["body"]["x_tail_end"] - 0.05, 60)
+        q = np.vstack([tail, tail[:1]])
+        cut = []
+        for x_ in x:
+            k = np.flatnonzero((q[:-1, 0] - x_) * (q[1:, 0] - x_) <= 0)
+            z = [np.interp(x_, *q[j : j + 2][np.argsort(q[j : j + 2, 0])].T) for j in k]
+            cut.append(max(z) - min(z))
+        airfoil = geo.wing_airfoil_at(p, st.eta)
+        model = (airfoil.upper_coordinates(x / st.c)[:, 1] - C.rib_edge(airfoil, x / st.c, st.c / 1e3, sv, var, p["spar_x_over_c"])) * st.c
+        assert np.allclose(cut, model - 2 * st.t_rc, atol=0.03), (r["y"], np.abs(cut - model + 2 * st.t_rc).max())
+        assert np.all(np.diff(cut) < 0.005) and cut[-1] > b.hw.rib_tail_depth_min * 1e3 - 0.02
+        assert r["body"]["x_tail_end"] == pytest.approx(st.x_te)
+
+
 def test_insets_of_a_cornered_nose():
     """The insets of a nose with a corner at its leading edge (`stock`'s, at the root) by the D-box's sheet, by half of it
     and by the rib caps lie that far inside the surface, each branch running aft from one leading edge."""
@@ -147,7 +169,7 @@ def test_each_station_its_own_airfoil():
             st = r["station"]
             af = geo.wing_airfoil_at(p, st.eta)
             assert np.allclose(st.outer_upper[:, 1], af.upper_coordinates(st.x_over_c)[:, 1] * st.c, atol=1e-9)
-            assert np.allclose(st.outer_lower[:, 1], af.lower_coordinates(st.x_over_c)[:, 1] * st.c, atol=1e-9)
+            assert np.allclose(st.outer_lower[:, 1], C.wing_lower_side(p, st.eta, st.x_over_c)[0] * st.c, atol=1e-9)
             for piece in r["pieces"].values():  # Every rib piece inside its own station's section
                 assert _inside(b._unturn(piece, st.t, st.x_spar, st.xs), st.contour, 1e-3).all(), r["y"]
         # The tip's section is the tip airfoil's, thicker than the root airfoil would make it there
@@ -443,14 +465,14 @@ def test_board_and_tabs():
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
 def test_rib_caps_reach_the_trailing_edge_strip(name):
     """Each rib's caps run on to the trailing-edge strip and lap it where the section has room over it (else they butt
-    on its edge, as the bottom one does ahead of a splice), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
+    on its edge, as the bottom one does ahead of a splice, and every bottom one of an open bottom, whose rib ends deeper than the strip), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
     p = DESIGNS[name]()
     te_w = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
     for r in b._build(p)["extra"]["ribs"]:
         st, body = r["station"], r["body"]
         strip = st.te_strip_polygon()
         for upper in (True, False):
-            laps = upper or not r["spliced"]
+            laps = upper or st.sv.bottom_covered and not r["spliced"]
             assert r["spliced"] == (r["index"] in [q["rib"] for q in b.te_splices(p)])
             seg, t, n = st.rib_cap(upper, body["x_rib_caps"], body["x_tail_end"], laps)
             inner = seg - n * t[:, None]
@@ -630,7 +652,7 @@ def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
 
 @pytest.mark.parametrize("shape", ["saved", "straight"])
 def test_a_length_through_ribs_is_one_solid(shape):
-    """A length that runs on through a rib is one piece with no gap in it; the bottom cap is lapped on it there, as at the root, and touches it without cutting into it."""
+    """A length that runs on through a rib is one piece with no gap in it; the bottom cap ends with the rib there, under the length's front edge, clear of it."""
     pytest.importorskip("cadquery")
     from feather.cad import assembly
 
@@ -645,8 +667,10 @@ def test_a_length_through_ribs_is_one_solid(shape):
         for i in range(run["first"] + 1, run["last"]):
             assert solid.isInside(tuple(part.path[i - run["first"]]), 1e-4)
             cap = parts[f"rib_cap_{i:02d}_bottom"]
-            assert cap.path[-1, 0] > part.path[i - run["first"], 0] - te["width"] * 5e2 and f"te_splice_{i:02d}" not in parts
-            assert solid.distance(assembly.part_shape(cap)) < 0.05 and solid.intersect(assembly.part_shape(cap)).Volume() < 0.05
+            assert cap.path[-1, 0] == pytest.approx(part.path[i - run["first"], 0] - te["width"] * 5e2, abs=0.15) and f"te_splice_{i:02d}" not in parts
+            assert solid.distance(assembly.part_shape(cap)) < 1.0 and solid.intersect(assembly.part_shape(cap)).Volume() < 1e-6
+            top = assembly.part_shape(parts[f"rib_cap_{i:02d}_top"])
+            assert solid.distance(top) < 0.05 and solid.intersect(top).Volume() < 0.05  # Which the top one laps
     assert sum(q.group == "te_strip" for q in parts.values()) == len(b.te_runs(p))
 
 

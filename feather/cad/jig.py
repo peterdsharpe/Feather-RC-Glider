@@ -530,20 +530,22 @@ def _rests(params, rails) -> list:
     te = hw.cap_stocks[settings(params).te_strip]
     tw, th = te["width"] * MM, te["height"] * MM
     secs = []
-    for y in ys:  # Laid flat, its aft edge at the trailing edge, on the section's mean line
-        x, zu, zl = outer_section(params, y)
-        xc = x[-1] - tw / 2
-        zc = float(np.interp(xc, x, (zu + zl) / 2))
+    for y in ys:  # Laid flat, its aft edge at the trailing edge
+        st = _builtup().station(params, float(y))
+        xc, zc = (float(q) for q in st.to_half(st.te_strip()[0][None])[0])
         secs.append(_lipped(xc, zb, zc - th / 2, REST_WIDTH / 2, None, tw / 2 + 0.1, min(LIP, th + 0.5)))
     rest = _rest(params, "jig_rest_te", ys, secs, rails)
     if rest is None:
         return []
-    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: under each rib a pocket for the splice there or for the cap's lap
+    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: under each rib a pocket for the splice there and for the rib's end, as deep as that is
     arms = {s["rib"]: s["arm"] for s in _builtup().te_splices(params)}
     for i in range(len(rest.y) - 1):
-        half, top = arms.get(i, hw.rib_cap_width * MM / 2) + CLEAR, zb + 1000
+        half, top = arms.get(i, rib_sheet(params)) + CLEAR, zb + 1000
         lo, hi = float(rest.x_extent()[:, 0].min()) - 1, float(rest.x_extent()[:, 1].max()) + 1
-        floor = [(y, float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections])) - th - SPLICE_ROOM) for y in (ys[i] - half, ys[i], ys[i] + half)]
+        st = _builtup().station(params, float(ys[i]))
+        x = np.linspace(float(np.interp(ys[i], rest.y, rest.x_extent()[:, 0])), float(st.to_half(np.array([[st.x_te, 0.0]]))[0, 0]), 9)
+        under = float(lower_edge(params, ys[i], x).min()) - CLEAR  # The rib's end ahead of the strip, which an open bottom's ribs have deeper
+        floor = [(y, min(under, float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections])) - th - SPLICE_ROOM)) for y in (ys[i] - half, ys[i], ys[i] + half)]
         rest.slots.append(_prism([(lo, y, z) for y, z in floor] + [(lo, floor[-1][0], top), (lo, floor[0][0], top)], (hi - lo, 0, 0)))
     return [rest]
 
