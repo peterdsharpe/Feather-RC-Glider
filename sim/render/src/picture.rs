@@ -90,9 +90,11 @@ pub struct Targets {
     lighting_groups: [wgpu::BindGroup; 2],
     temporal_groups: [wgpu::BindGroup; 2],
     lens_groups: [wgpu::BindGroup; 2],
+    /// By where the picture then is: in one of the two histories, or past the lens.
+    glare_first: [wgpu::BindGroup; 3],
     glare_groups: Vec<wgpu::BindGroup>,
     up_groups: Vec<wgpu::BindGroup>,
-    post_group: wgpu::BindGroup,
+    post_groups: [wgpu::BindGroup; 3],
     meter_group: wgpu::BindGroup,
 }
 
@@ -112,7 +114,7 @@ impl Picture {
             glare_first: step("glare", GLARE, "first", &[TEXTURE], &[HDR]),
             glare_down: step("glare", GLARE, "down", &[TEXTURE], &[HDR]),
             glare_up: step("glare", GLARE, "up", &[TEXTURE, TEXTURE], &[HDR]),
-            post: step("post", POST, "fs", &[TEXTURE, TEXTURE], match gpu.screen {
+            post: step("post", POST, "fs", &[TEXTURE; 3], match gpu.screen {
                 wgpu::TextureFormat::Rgba8Unorm => &[wgpu::TextureFormat::Rgba8Unorm],
                 wgpu::TextureFormat::Rgba16Float => &[wgpu::TextureFormat::Rgba16Float],
                 _ => &[wgpu::TextureFormat::Bgra8Unorm],
@@ -150,7 +152,8 @@ impl Picture {
         let all_depths = view(&depths_texture);
         let mut depths_groups = vec![self.depths_first.group(gpu, &[T(&depth)])];
         depths_groups.extend(depths[..depths.len() - 1].iter().map(|finer| self.depths_next.group(gpu, &[T(&depth), T(finer)])));
-        let glare_groups = (0..GLARE_SIZES).map(|i| if i == 0 { self.glare_first.group(gpu, &[T(&seen)]) } else { self.glare_down.group(gpu, &[T(&down[i - 1])]) }).collect();
+        let glare_groups = (1..GLARE_SIZES).map(|i| self.glare_down.group(gpu, &[T(&down[i - 1])])).collect();
+        let pictures = [&history[0], &history[1], &seen];
         let up_groups = (0..GLARE_SIZES - 1).map(|i| self.glare_up.group(gpu, &[T(&down[i]), T(up.get(i + 1).unwrap_or(&down[GLARE_SIZES - 1]))])).collect();
         Targets {
             occlusion_group: self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&down[1])]),
@@ -158,7 +161,8 @@ impl Picture {
             lighting_groups: [0, 1].map(|k: usize| self.lighting.group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&around[k][0]), T(&around[k][1]), T(&history[1 - k])])),
             temporal_groups: [1, 0].map(|last: usize| self.temporal.group(gpu, &[T(&lit), T(&history[last]), T(&g[3]), T(&depth)])),
             lens_groups: [0, 1].map(|k: usize| self.lens.group(gpu, &[T(&history[k]), T(&g[3]), T(&depth)])),
-            post_group: self.post.group(gpu, &[T(&seen), T(&up[0])]),
+            glare_first: pictures.map(|p| self.glare_first.group(gpu, &[T(p)])),
+            post_groups: pictures.map(|p| self.post.group(gpu, &[T(p), T(&up[0]), T(&g[3])])),
             meter_group: gpu.group("meter", &self.meter_layout, &[eye.meter.as_entire_binding(), T(&down[METERED])]),
             metered: sizes[METERED],
             size, out, gbuffer, depth, lit, depths, raw, around, history, seen, down, up, depths_groups, glare_groups, up_groups,
@@ -177,14 +181,19 @@ impl Picture {
         times.mark(encoder, "lighting");
     }
 
-    /// From the lit picture to the screen.
-    pub fn finish(&self, encoder: &mut wgpu::CommandEncoder, times: &mut Times, world: &wgpu::BindGroup, t: &Targets, k: usize, eye: &mut Eye, screen: &wgpu::TextureView) {
+    /// From the lit picture to the screen. `lens`: something is out of focus, or moves enough for the shutter to show.
+    #[allow(clippy::too_many_arguments)]
+    pub fn finish(&self, encoder: &mut wgpu::CommandEncoder, times: &mut Times, world: &wgpu::BindGroup, t: &Targets, k: usize, lens: bool, eye: &mut Eye, screen: &wgpu::TextureView) {
         self.temporal.run(encoder, world, &t.temporal_groups[k], &[&t.history[k]]);
         times.mark(encoder, "temporal");
-        self.lens.run(encoder, world, &t.lens_groups[k], &[&t.seen]);
-        times.mark(encoder, "lens");
-        for (i, (group, target)) in t.glare_groups.iter().zip(&t.down).enumerate() {
-            if i == 0 { &self.glare_first } else { &self.glare_down }.run(encoder, world, group, &[target]);
+        let picture = if lens { 2 } else { k };
+        if lens {
+            self.lens.run(encoder, world, &t.lens_groups[k], &[&t.seen]);
+            times.mark(encoder, "lens");
+        }
+        self.glare_first.run(encoder, world, &t.glare_first[picture], &[&t.down[0]]);
+        for (group, target) in t.glare_groups.iter().zip(&t.down[1..]) {
+            self.glare_down.run(encoder, world, group, &[target]);
         }
         for (group, target) in t.up_groups.iter().zip(&t.up).rev() {
             self.glare_up.run(encoder, world, group, &[target]);
@@ -199,7 +208,7 @@ impl Picture {
             pass.dispatch_workgroups(t.metered.0.div_ceil(8), t.metered.1.div_ceil(8), 1);
         }
         eye.copy(encoder);
-        self.post.run(encoder, world, &t.post_group, &[screen]);
+        self.post.run(encoder, world, &t.post_groups[picture], &[screen]);
         times.mark(encoder, "post");
     }
 }

@@ -9,13 +9,13 @@ const BINS: usize = 64;
 const SIZE: u64 = (BINS as u64 + 4) * 4;
 /// What the picture's own brightness moves, of what would bring it to a middle grey: the rest is held by the incident light, so that a sky
 /// stays bright, a forest dark, and a white glider before a cloud no whiter than it is. Judged.
-const BY_PICTURE: f64 = 0.35;
+const BY_PICTURE: f64 = 0.55;
 /// What it would bring the picture's mean to: middle grey is 0.18, a sunny landscape is shown brighter.
-const GREY: f64 = 0.25;
+const GREY: f64 = 0.22;
 /// The most it moves it [stops].
 const REACH: f64 = 1.5;
 /// What the brightest 3 % of the picture may come to, where white is at 6 (shaders/post.wgsl).
-const BRIGHT: f64 = 2.8;
+const BRIGHT: f64 = 4.0;
 const BRIGHT_SHARE: f64 = 0.03;
 /// Time to get used to more light, and to less [s]. An eye's first quick part; its slow one takes minutes.
 const BRIGHTER: f64 = 0.35;
@@ -29,8 +29,8 @@ pub struct Eye {
     wanted: f64,
     light: f64,
     sun: DVec3,
-    /// Frames in which it follows at once, after a cut.
-    fresh: u32,
+    /// Counts that it follows at once, after a cut.
+    pub fresh: u32,
 }
 
 impl Eye {
@@ -48,10 +48,10 @@ impl Eye {
             self.fresh = 90; // The hour was moved: until the sky's light, which is summed over many frames, has followed
         }
         self.sun = sun;
-        self.fresh = self.fresh.saturating_sub(1);
         while let Some((_, bytes)) = self.back.take() {
             let words: Vec<u32> = bytes.as_chunks().0.iter().map(|&b| u32::from_le_bytes(b)).collect();
-            self.light = (f32::from_bits(words[BINS]) as f64).max(1e-6);
+            self.light = (f32::from_bits(words[BINS]) as f64).max(1e-7);
+            self.fresh = self.fresh.saturating_sub(1);
             self.wanted = wanted(&words[..BINS], self.light);
         }
         let pace = if self.wanted < self.exposure { BRIGHTER } else { DARKER };
@@ -72,7 +72,7 @@ impl Eye {
 /// log2 of the factor from luminance to the picture that suits what is seen under so much light [klx].
 fn wanted(bins: &[u32], light: f64) -> f64 {
     // A white wall under that light comes out at 2.6 by day, where the film's curve still tells it from a cloud; at night all is left darker
-    let dim = 0.4 * (1.0 - light.log10()).max(0.0);
+    let dim = (0.4 * (1.0 - light.log10())).clamp(0.0, 3.6);
     let incident = (2.6 * std::f64::consts::PI / light).log2() - dim;
     // The mean of the logarithms, without the darkest third and the brightest twentieth
     let all: f64 = bins.iter().map(|&n| n as f64).sum();
