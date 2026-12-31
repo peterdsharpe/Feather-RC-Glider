@@ -2,6 +2,7 @@
 
 @group(1) @binding(0) var hdr: texture_2d<f32>;
 @group(1) @binding(1) var glare: texture_2d<f32>;
+@group(1) @binding(2) var motion: texture_2d<f32>;
 
 const GLARE = 0.0035; // Share of the light that each doubling of the angle takes; an eye's is 0.013, a clean lens's a few thousandths
 const GLARE_SIZES = 7.0;
@@ -26,8 +27,8 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 @fragment fn fs(v: Full) -> @location(0) vec4f {
   // Sharpened as far as no neighbour is overshot (after AMD's RCAS), more where motion has softened it
   let t = globals.out_size.zw;
-  let middle = textureSampleLevel(hdr, samp_point, v.uv, 0.0);
-  let m = squash(middle.rgb);
+  let moved = saturate(length(textureSampleLevel(motion, samp_point, v.uv, 0.0).xy * globals.out_size.xy));
+  let m = squash(textureSampleLevel(hdr, samp_point, v.uv, 0.0).rgb);
   let a = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(t.x, 0.0), 0.0).rgb);
   let b = squash(textureSampleLevel(hdr, samp_point, v.uv - vec2f(t.x, 0.0), 0.0).rgb);
   let c = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(0.0, t.y), 0.0).rgb);
@@ -35,7 +36,7 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   let low = min(min(a, b), min(c, d));
   let high = max(max(a, b), max(c, d));
   let room = max(-min(low / max(4.0 * high, vec3f(1e-4)), (1.0 - high) / max(4.0 - 4.0 * low, vec3f(1e-4))), vec3f(-0.1875));
-  let k = max(room.r, max(room.g, room.b)) * select(mix(0.45, 0.8, middle.a), 0.45, globals.picture.y > 0.5);
+  let k = max(room.r, max(room.g, room.b)) * select(mix(0.45, 0.8, moved), 0.45, globals.picture.y > 0.5);
   let s = max((m + k * (a + b + c + d)) / (1.0 + 4.0 * k), vec3f(0.0));
   var color = s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-4);
 

@@ -152,6 +152,19 @@ struct Last {
     eye: DVec3,
     jitter: [f32; 2],
     exposure: f64,
+    turn: DQuat,
+    airplane: DVec3,
+}
+
+impl Last {
+    /// Whether anything can have moved by some 4 pixels since: the view's turn, the ground 2 m off, or the airplane.
+    fn moves_on(&self, scene: &Scene, height: f64) -> bool {
+        let c = &scene.camera;
+        let moved = c.position - self.eye;
+        let past = (scene.airplane.position - self.airplane - moved).length() / (scene.airplane.position - c.position).length().max(0.3);
+        let angle = c.turn.angle_between(self.turn) + (moved.length() / 2.0).max(past);
+        angle > 4.0 * 2.0 * (c.fov / 2.0).tan() / height
+    }
 }
 
 pub struct Renderer {
@@ -299,7 +312,9 @@ impl Renderer {
 
     pub fn render(&mut self, scene: &Scene, screen: &wgpu::TextureView) {
         self.keep_to_budget();
+        let last = self.last;
         let globals = self.globals_of(scene);
+        let lens = scene.camera.aperture > 0.0 || last.is_some_and(|l| l.moves_on(scene, self.targets.out.1 as f64));
         self.gpu.queue.write_buffer(&self.fixed.globals, 0, bytemuck::bytes_of(&globals));
         for (i, m) in globals.cascades.iter().enumerate() {
             let mut bytes = [0u8; 80];
@@ -352,7 +367,7 @@ impl Renderer {
             }
         }
         self.times.mark(&mut encoder, "glass");
-        self.picture.finish(&mut encoder, &mut self.times, &self.world, t, k, &mut self.eye, screen);
+        self.picture.finish(&mut encoder, &mut self.times, &self.world, t, k, lens, &mut self.eye, screen);
         self.times.end(&mut encoder);
         self.gpu.queue.submit([encoder.finish()]);
         self.times.submitted();
@@ -379,7 +394,7 @@ impl Renderer {
         let sun = sun_direction(scene.weather.hour, scene.weather.day);
         let (light, power) = main_light(scene.weather.hour, scene.weather.day);
         let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
-        let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure };
+        let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure, turn: c.turn, airplane: scene.airplane.position };
         let before = self.last.replace(now).unwrap_or(now);
         let mut cascades = [Mat4::IDENTITY; 4];
         let mut texels = [0.0f32; 4];

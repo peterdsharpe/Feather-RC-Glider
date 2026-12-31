@@ -67,26 +67,20 @@ fn mirror_ray(rel: vec3f, ray: vec3f, noise: f32) -> vec4f {
   return vec4f(0.0);
 }
 
-// The four half-size neighbours, those on the same surface
+// Of the half-size neighbours: the mean where all four lie on one surface, or else the one whose distance is nearest to this place's
 fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
-  let size = vec2i(textureDimensions(around_light));
-  let at = uv * vec2f(size) - 0.5;
-  let f = fract(at);
-  var light = vec4f(0.0);
-  var open = vec3f(0.0);
-  var weight = 0.0;
-  for (var k = 0; k < 4; k++) {
-    let o = vec2i(k & 1, k >> 1);
-    let q = clamp(vec2i(floor(at)) + o, vec2i(0), size - 1);
-    let b = textureLoad(around_open, q, 0);
-    let bent = oct_decode(b.xy);
-    let w = (mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y)) + 0.01) * (exp(-abs(b.z - z) / z * 80.0) + 1e-4) * (saturate(dot(bent, normal)) + 0.02);
-    light += textureLoad(around_light, q, 0) * w;
-    open += bent * w;
-    weight += w;
+  let far = textureGather(2, around_open, samp, uv);
+  let off = abs(far - z);
+  let least = min(min(off.x, off.y), min(off.z, off.w));
+  var at = uv;
+  if (max(max(off.x, off.y), max(off.z, off.w)) > least + 0.03 * z) {
+    let size = vec2f(textureDimensions(around_light));
+    let side = select(select(select(vec2f(0.5, -0.5), vec2f(-0.5), off.w == least), vec2f(0.5), off.y == least), vec2f(-0.5, 0.5), off.x == least);
+    at = (floor(uv * size + 0.5) + side) / size;
   }
-  light /= weight;
-  return Around(light.a, normalize(open + normal * weight * 0.5), light.rgb / globals.lens.w, vec4f(0.0));
+  let light = textureSampleLevel(around_light, samp, at, 0.0);
+  let open = oct_decode(textureSampleLevel(around_open, samp, at, 0.0).xy);
+  return Around(light.a, normalize(open + normal * 0.5), light.rgb / globals.lens.w, vec4f(0.0));
 }
 
 @fragment fn fs(v: Full) -> @location(0) vec4f {
