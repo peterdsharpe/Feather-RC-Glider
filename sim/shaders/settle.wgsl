@@ -43,7 +43,7 @@ struct Around { @location(0) light: vec4f, @location(1) open: vec4f };
     let q = clamp(vec2i(floor(at)) + o, vec2i(0), size - 1);
     let b = textureLoad(open_before, q, 0);
     let w = mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y)) * select(0.0, 1.0, abs(b.z - z) < z * 0.06 + 0.02);
-    old += textureLoad(light_before, q, 0) * w;
+    old += textureLoad(light_before, q, 0) * vec4f(vec3f(globals.focus.y), 1.0) * w;
     old_bent += oct_decode(b.xy) * w;
     frames += b.w * w;
     share += w;

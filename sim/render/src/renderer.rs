@@ -146,10 +146,12 @@ fn world_group(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> 
     gpu.group("world", &layouts.world, &world_resources(fixed, shared, &world_views(shared)))
 }
 
+#[derive(Clone, Copy)]
 struct Last {
     view_proj: DMat4,
     eye: DVec3,
     jitter: [f32; 2],
+    exposure: f64,
 }
 
 pub struct Renderer {
@@ -375,11 +377,11 @@ impl Renderer {
         let jitter = DVec4::new((halton(i, 2) - 0.5) * 2.0 / w, (halton(i, 3) - 0.5) * 2.0 / h, 0.0, 0.0);
         let plain = proj * view;
         let jittered = DMat4::from_translation(jitter.xyz()) * plain;
-        let last = self.last.replace(Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32] });
-        let (before, eye_before, jitter_before) = last.map_or((plain, c.position, [0.0; 2]), |l| (l.view_proj, l.eye, l.jitter));
         let sun = sun_direction(scene.weather.hour, scene.weather.day);
         let (light, power) = main_light(scene.weather.hour, scene.weather.day);
         let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
+        let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure };
+        let before = self.last.replace(now).unwrap_or(now);
         let mut cascades = [Mat4::IDENTITY; 4];
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];
@@ -395,15 +397,15 @@ impl Renderer {
             view_proj: jittered.as_mat4(),
             inv_view_proj: jittered.inverse().as_mat4(),
             view_proj_plain: plain.as_mat4(),
-            prev_view_proj: before.as_mat4(),
+            prev_view_proj: before.view_proj.as_mat4(),
             view: view.as_mat4(),
             eye: four(c.position, c.position.z + 1350.0),
-            eye_moved: four(c.position - eye_before, scene.dt),
+            eye_moved: four(c.position - before.eye, scene.dt),
             sun: four(sun, scene::SUN),
             moon: four(moon_direction(scene.weather.hour, scene.weather.day), moon_light(scene.weather.hour, scene.weather.day)),
             size: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32),
             out_size: Vec4::new(self.targets.out.0 as f32, self.targets.out.1 as f32, 1.0 / self.targets.out.0 as f32, 1.0 / self.targets.out.1 as f32),
-            jitter: Vec4::new(jitter.x as f32, jitter.y as f32, jitter_before[0], jitter_before[1]),
+            jitter: Vec4::new(jitter.x as f32, jitter.y as f32, before.jitter[0], before.jitter[1]),
             lens: Vec4::new((c.fov / 2.0).tan() as f32, aspect as f32, c.near as f32, exposure as f32),
             clock: Vec4::new((scene.time % 4096.0) as f32, (self.frame % 65536) as f32, scene.weather.hour as f32, scene.weather.day as f32),
             wind: Vec4::new(scene.wind.x as f32, scene.wind.y as f32, scene.gust as f32, WIND_SIDE as f32),
@@ -415,7 +417,7 @@ impl Renderer {
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power),
             picture: Vec4::new(self.quality.level as u8 as f32, self.still as u8 as f32, night as f32, c.aperture as f32),
-            focus: Vec4::new(c.focus as f32, 0.0, 0.0, 0.0),
+            focus: Vec4::new(c.focus as f32, (exposure / before.exposure) as f32, 0.0, 0.0),
         }
     }
 }
