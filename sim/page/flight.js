@@ -182,14 +182,15 @@ window.FeatherSimulator = (function () {
       for (let k = 0; k < names.length; k++) t[names[k]] = v[k];
       const ease = (key, value, slow) => (s[key] = s[key] == null || !dt ? value : s[key] + (value - s[key]) * (1 - Math.exp(-dt / slow)));
       ease('bank', t.bank, 0.6); ease('wx', t.wind_x, 3); ease('wy', t.wind_y, 3);
-      t.energy = t.energy_height;
-      t.vario = ease('vario', t.energy_rate, 0.7);
-      t.drain = ease('drain', Math.abs(t.drag_loss_rate), 0.5); t.push = ease('push', t.thrust_gain_rate, 0.5); t.netto = ease('netto', t.energy_rate + Math.abs(t.drag_loss_rate) - t.thrust_gain_rate, 0.7);
+      // Energy by the speed through the air, as a total-energy variometer has it: by the speed over the ground it would swing in every circle in a wind
+      t.energy = t.above_launch + t.airspeed ** 2 / 19.6133;
+      t.drain = ease('drain', -t.drag_loss_rate, 0.5); t.push = ease('push', t.thrust_gain_rate, 0.5); t.netto = ease('netto', t.air_climb, 0.6);
+      t.vario = t.push + t.netto - t.drain;
       t.own_sink = t.drain;
       t.turning = 1 / Math.max(0.2, Math.cos(Math.min(75, Math.abs(s.bank)) * DEG));
       t.wind = Math.hypot(t.wind_x, t.wind_y);
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
-      if (this.sim.span) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
+      if (this.drawn % 6 === 0 && this.prefs.panes.span) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
       this.learn(t);
       t.known = this.known;
     }

@@ -522,6 +522,36 @@ impl Airplane {
         self.inverse = self.shape.inverse(self.density, &self.stiffness);
     }
 
+    /// Along the wing from the left tip (-1) to the right one (1): the place, the section's angle of attack, and the one at which its lift falls off [rad].
+    pub fn along_span(&self) -> Vec<[f64; 3]> {
+        let mut out: Vec<[f64; 3]> = (0..WING)
+            .map(|i| {
+                let (s, side) = (&self.shape.strips[i], if i < HALF { -1.0 } else { 1.0 });
+                let speed = (2.0 * self.loads.pressure[i] / self.density).sqrt();
+                let reynolds = self.density * speed * s.chord / self.viscosity;
+                let lift = |alpha: f64| self.shape.sections[s.section][0].at(self.motion.lags[forces::AFT][i], alpha, reynolds)[0];
+                // The first angle after which a twentieth of the lift is lost: the small steps before it are the laminar bubble's
+                let (mut stall, mut best) = (0.0, 0.0);
+                for k in 8..90 {
+                    let alpha = (k as f64 * 0.25).to_radians();
+                    match lift(alpha) {
+                        l if l > best => (stall, best) = (alpha, l),
+                        l if l < 0.95 * best => break,
+                        _ => {}
+                    }
+                }
+                [side * s.eta, self.loads.alpha[i], stall]
+            })
+            .collect();
+        out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        out
+    }
+
+    /// The elevator stick that holds the ruddervators at an elevator angle [rad, trailing edge down].
+    pub fn stick_for(elevator: f64) -> f64 {
+        (NEUTRAL.get().copied().unwrap_or(0.0) - elevator) / ELEVATOR_THROW
+    }
+
     /// What has broken, in order.
     pub fn damage(&self) -> &[Damage] {
         &self.damage

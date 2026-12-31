@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use flight::{air, Air, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
+use flight::{air, airplane, Air, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
 use render::{gpu::Gpu, scene, Assets, Level, Quality, Renderer, Scene};
 use wasm_bindgen::prelude::*;
@@ -125,7 +125,8 @@ impl Simulator {
                     self.past.pop_front();
                 }
                 if self.telemetry.phase > 0.0 {
-                    self.shown.remember(self.airplane.pose().position, self.telemetry.energy_rate);
+                    let t = &self.telemetry; // As a variometer says it: of the speed through the air, so that the wind does not count
+                    self.shown.remember(self.airplane.pose().position, t.drag_loss_rate + t.thrust_gain_rate + t.air_climb);
                 }
             }
         }
@@ -215,7 +216,9 @@ impl Simulator {
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
         self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians() };
-        self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), self.air.as_ref(), self.time);
+        // From a hand as it is thrown; high up, in the glide of that speed
+        let gliding = if height > 3.0 { airplane::trimmed_at(self.launch, 0.0, self.ground.as_ref(), self.air.as_ref(), self.time) } else { None };
+        self.airplane = gliding.unwrap_or_else(|| Airplane::launched(self.launch, self.ground.as_ref(), self.air.as_ref(), self.time));
         self.assist = Assist::new(self.assist.help, self.assist.speed);
         self.shown.forget(usize::MAX);
         self.past.clear();
@@ -244,6 +247,16 @@ impl Simulator {
     }
     pub fn set_auto_zoom(&mut self, on: bool) {
         self.cameras.auto_zoom = on;
+    }
+
+    /// Steady flight at a bank [deg] in the air's density of now, by the flight model: speed, sink, lift and drag coefficients and elevator stick, of
+    /// one speed after another.
+    pub fn polar(&self, bank: f64) -> Vec<f32> {
+        airplane::trimmed(self.telemetry.density as f64, bank.to_radians()).iter().flat_map(|s| [s.speed, s.sink, s.cl, s.cd, Airplane::stick_for(s.elevator)].map(|v| v as f32)).collect()
+    }
+    /// Along the wing from the left tip (-1) to the right (1): the place, the angle of attack, and the one that stalls it [deg].
+    pub fn span(&self) -> Vec<f32> {
+        self.airplane.along_span().iter().flat_map(|s| [s[0], s[1].to_degrees(), s[2].to_degrees()].map(|v| v as f32)).collect()
     }
 
     /// Where the picture is seen and the sound heard from: place, velocity, and which way is right, world axes [m, m/s].
