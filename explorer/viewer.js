@@ -8,6 +8,7 @@ window.FeatherViewer = (function () {
   const FOV = 26, TAN = Math.tan((FOV / 2) * Math.PI / 180), DEG = Math.PI / 180;
   const CREASE = Math.cos(32 * DEG); // Faces that meet at more than this have an edge between them
   const SHARP = 2; // Pixels drawn to each of the page's, at rest; fewer while it moves, where the machine is slow
+  const MOST = 16e6; // Pixels in all, unless the screen itself has more: on a big screen, twice each way is a gigabyte with its smoothing (judged)
   const NEAREST = 3; // [mm] from the camera to what it turns about, at the least
 
   // color, roughness, metalness, clearcoat, grain (its contrast), edge (its color; else the part's own, darker)
@@ -438,18 +439,19 @@ window.FeatherViewer = (function () {
       const views = Object.entries(VIEWS).filter(([, v]) => !v.still && (!v.place || places.has(v.place)));
       el.classList.add('viewer');
       el.innerHTML = `
-        <div class="bar"><span class="seg" role="group" aria-label="Views">${views.map(([k, v], n) => `<button type="button" data-view="${k}" title="Key ${n + 1}">${v.name}</button>`).join('')}</span>
+        <div class="bar top"><span class="seg" role="group" aria-label="Views">${views.map(([k, v], n) => `<button type="button" data-view="${k}" title="Key ${n + 1}">${v.name}</button>`).join('')}</span>
           <span class="seg" role="group" aria-label="Projection"><button type="button" data-ortho="0" aria-pressed="true" title="Key O">Perspective</button><button type="button" data-ortho="1" aria-pressed="false" title="Key O">Orthographic</button></span>
-          <button type="button" data-do="reset" title="Key R">Reset</button><button type="button" data-do="png">Save PNG</button></div>
+          <button type="button" data-do="reset" title="Key R">Reset</button><button type="button" data-do="png">Save PNG</button>
+          <span class="keep"><button type="button" data-do="fold" aria-expanded="true">Hide controls</button><button type="button" data-do="full" title="Key M">Full screen</button></span></div>
         <div class="stage" tabindex="0" role="application" aria-label="3D model of the airplane"><canvas></canvas>
           <div class="about" hidden></div>
           <svg class="triad" viewBox="-44 -44 88 88" aria-hidden="true"></svg><div class="scale" aria-hidden="true"><span></span></div></div>
-        <div class="bar"><label>Explode <input type="range" min="0" max="1" step="0.01" value="0" data-do="explode"></label>
+        <div class="panel"><div class="bar"><label>Explode <input type="range" min="0" max="1" step="0.01" value="0" data-do="explode"></label>
           <label>Section <select data-do="axis"><option value="">none</option>${AXES.map(([a, what], k) => `<option value="${k}">${a}, ${what}</option>`).join('')}</select></label>
           <span data-section hidden><input type="range" min="0" max="1" step="0.0005" value="0.5" data-do="at" aria-label="Where the section is"> <output></output> <button type="button" data-do="flip">Other side</button></span>
           ${states.length > 1 ? `<span>Propeller <span class="seg">${states.map((s, k) => `<button type="button" data-state="${esc(s)}" aria-pressed="${!k}">${esc(s)}</button>`).join('')}</span></span>` : ''}</div>
         <div class="bar groups">${groups.map(g => `<label><input type="checkbox" data-group="${esc(g)}" checked> ${esc(groupNames[g] || g)}</label>`).join('')}<button type="button" data-do="show" hidden>Show the hidden part</button></div>
-        <p class="meta">Drag to turn, right-drag or Shift-drag to move, scroll to zoom toward the pointer; on a phone, one finger turns, two move and zoom. Click a part for its material, mass and place in the bill of materials; double-click to go to it. Keys: 1–${views.length} views, O projection, E explode, F go to the selected part, H hide it, + and − zoom, arrows turn, R reset, Esc clear.</p>`;
+        <p class="meta">Drag to turn, right-drag or Shift-drag to move, scroll to zoom toward the pointer; on a phone, one finger turns, two move and zoom. Click a part for its material, mass and place in the bill of materials; double-click to go to it. Keys: 1–${views.length} views, O projection, E explode, F go to the selected part, H hide it, + and − zoom, arrows turn, R reset, M full screen, Esc clear or leave the full screen.</p></div>`;
       const $ = q => el.querySelector(q);
       this.stageEl = $('.stage'); this.canvas = $('canvas'); this.about = $('.about'); this.triad = $('.triad'); this.scale = $('.scale');
       this.stage = new Stage(mesh, { dark, canvas: this.canvas });
@@ -464,10 +466,36 @@ window.FeatherViewer = (function () {
     resized() {
       const w = this.stageEl.clientWidth, h = this.stageEl.clientHeight;
       if (!w || !h || (this.stage.size[0] === w && this.stage.size[1] === h)) return;
-      this.stage.resize(w, h, SHARP);
-      this.ratio = SHARP;
+      this.ratio = this.sharp = Math.min(SHARP, Math.max(devicePixelRatio, Math.sqrt(MOST / (w * h))));
+      this.stage.resize(w, h, this.ratio);
       if (this.fitted) this.go(this.stage.view(this.fitted), true);
       this.change();
+    }
+
+    // Over the whole page with all its controls, and over the whole screen where the browser can (an iPhone's cannot); or back, to the
+    // camera and the page's place from before
+    full(on) {
+      const { el, before } = this, button = el.querySelector('[data-do=full]');
+      if (on === !!before) return;
+      if (!on && document.fullscreenElement === el) { document.exitFullscreen(); return; } // And then here again, by its event
+      if (on) this.before = { goal: { ...this.goal, at: this.goal.at.clone() }, fitted: this.fitted, x: scrollX, y: scrollY };
+      else this.before = null;
+      el.classList.toggle('full', on);
+      button.textContent = on ? 'Close' : 'Full screen';
+      button.title = on ? 'Key M or Esc' : 'Key M';
+      const [w, h] = this.stage.size;
+      this.resized();
+      if (on) {
+        const [W, H] = this.stage.size;
+        if (!this.fitted) this.go({ ...this.goal, distance: this.goal.distance * Math.max(1, (w / h) / (W / H)) }, true); // As much of the span as before
+        this.stageEl.focus({ preventScroll: true });
+        if (el.requestFullscreen) el.requestFullscreen().then(() => this.before || document.exitFullscreen(), () => { /* Not allowed here: over the page, then */ });
+        return;
+      }
+      this.fitted = before.fitted;
+      this.go(before.fitted ? this.stage.view(before.fitted) : before.goal, true);
+      scrollTo(before.x, before.y);
+      dispatchEvent(new Event('resize')); // For what the page put off meanwhile (explorer/app.js)
     }
 
     // To a place of the camera, smoothly or at once
@@ -504,9 +532,9 @@ window.FeatherViewer = (function () {
       } else Object.assign(here, { ...goal, at: goal.at.clone() });
       const still = !moving && this.exploding == null;
       if (!still && this.last && t - this.last > 1) this.slow = 0.7 * (this.slow || 16) + 0.3 * (t - this.last); // [ms] a frame
-      if (still ? this.ratio !== SHARP : this.slow > 42 && !stage.quick) {
+      if (still ? this.ratio !== this.sharp : this.slow > 42 && !stage.quick) {
         stage.quick = !still && this.ratio === 1; // Then without the edges
-        this.ratio = still ? SHARP : Math.max(1, this.ratio / 1.5);
+        this.ratio = still ? this.sharp : Math.max(1, this.ratio / 1.5);
         this.slow = 16;
         stage.resize(...stage.size, this.ratio);
       }
@@ -555,6 +583,8 @@ window.FeatherViewer = (function () {
         focus: item => { if (!item) return; const { az, el: e } = this.goal; this.fitted = null; const v = stage.fit([item.now], az, e, 1.5); v.distance = Math.max(v.distance, 25); this.go(v); },
         reset: () => { this.select(null); say.show(); stage.hidden.clear(); el.querySelectorAll('[data-group]').forEach(b => (b.checked = true)); $('[data-do=axis]').value = ''; say.section(); say.explode(0); if (stage.states.length) say.state(stage.states[0]); stage.settle(); say.view('iso'); },
         png: () => this.save(),
+        full: () => this.full(!this.before),
+        fold: () => { const folded = el.classList.toggle('folded'), b = $('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
         flip: () => { this.flip = !this.flip; say.section(); },
       };
       on(el, 'click', e => {
@@ -629,10 +659,14 @@ window.FeatherViewer = (function () {
         else if (k === 'f') say.focus(this.selected);
         else if (k === 'h') say.hide();
         else if (k === 'r') say.reset();
+        else if (k === 'm') say.full();
         else if (k === 'escape') this.select(null);
         else return;
         e.preventDefault();
       });
+      const { signal } = this.ended = new AbortController();
+      on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) this.full(false); }, { signal });
+      on(document, 'keydown', e => { if (e.key === 'Escape' && this.before) { e.preventDefault(); e.stopPropagation(); this.full(false); } }, { signal, capture: true }); // From any control
     }
 
     turn(az, el) {
@@ -699,8 +733,8 @@ window.FeatherViewer = (function () {
       box.innerHTML = `<b>${esc(this.partName(p.name))}${side}</b>${p.material ? `<br>${esc([p.material.replace(/_/g, ' '), grams].filter(Boolean).join(', '))}` : ''}${made ? `<br><span>${esc(made)}</span>` : ''}${p.row ? `<br><span>Row ${p.row} of the bill of materials, ${p.count} in all</span>` : ''}`;
     }
 
-    // The view as it is, on the page's background, at twice its size on the screen
-    picture(scale = 2) {
+    // The view as it is, on the page's background, as sharp as at rest
+    picture(scale = this.sharp) {
       const { stage } = this, [w, h] = stage.size, ratio = this.ratio, out = document.createElement('canvas');
       stage.resize(w, h, scale);
       stage.draw(this.here);
@@ -726,6 +760,7 @@ window.FeatherViewer = (function () {
 
     dispose() {
       this.gone = true;
+      this.ended.abort();
       this.watch.disconnect();
       cancelAnimationFrame(this.frame);
       this.stage.dispose();

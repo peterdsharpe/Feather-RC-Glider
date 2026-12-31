@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>Feather</title>
 <style>
@@ -22,7 +22,7 @@
   }
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+body { margin: 0; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
 main { max-width: 1280px; margin: 0 auto; padding: 28px 32px 64px; }
 h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; font-weight: 650; }
 h2 { font-size: 21px; margin: 36px 0 8px; font-weight: 650; }
@@ -91,6 +91,21 @@ figcaption { max-width: 80ch; margin-top: 8px; }
 .viewer .scale { position: absolute; right: 16px; bottom: 14px; height: 8px; border: 2px solid var(--ink2); border-top: 0; pointer-events: none; } .viewer .scale span { position: absolute; right: 0; bottom: 8px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
 @media screen and (prefers-color-scheme: dark) { .viewer .stage { background: radial-gradient(ellipse at 50% 38%, #3a4049 0%, #2a2e35 55%, #1c1f24 100%); } }
 @media (max-width: 600px) { .viewer .stage { height: min(62vh, 96vw); min-height: 300px; } .viewer .bar { gap: 8px 12px; font-size: 14px; } .viewer button { padding: 5px 9px; } }
+/* Full screen: the view, with its controls above and below it, or beside it where the screen is low */
+.viewer .keep { display: inline-flex; gap: 8px; margin-left: auto; }
+.viewer:not(.full) [data-do=fold] { display: none; }
+html:has(.viewer.full) { overflow: hidden; }
+.viewer.full { position: fixed; inset: 0; z-index: 10; display: grid; grid-template: "top" auto "stage" minmax(0, 1fr) "panel" auto / minmax(0, 1fr); gap: 8px; background: var(--bg);
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
+.viewer.full .top { grid-area: top; margin: 0; } .viewer.full .stage { grid-area: stage; height: auto; min-height: 0; }
+.viewer.full .panel { grid-area: panel; max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; } .viewer.full .panel > * { margin: 0 0 8px; max-width: none; }
+@media (max-width: 600px) { .viewer.full .keep { display: contents; } .viewer.full .top > :not(.seg) { order: -1; } .viewer.full [data-do=fold] { order: -2; } .viewer.full [data-do=full] { order: -1; margin-left: auto; } .viewer.full.folded .about { top: 56px; } }
+@media (max-height: 500px) and (orientation: landscape) {
+  .viewer.full { grid-template: "stage top" auto "stage panel" minmax(0, 1fr) / minmax(0, 1fr) 270px; }
+  .viewer.full .bar { gap: 6px 10px; font-size: 14px; } .viewer.full button { padding: 3px 8px; } .viewer.full .keep { order: -1; width: 100%; justify-content: space-between; } .viewer.full .panel { max-height: none; } .viewer.full [data-section] input { width: 240px; }
+}
+.viewer.full.folded { grid-template: "stage" minmax(0, 1fr) / minmax(0, 1fr); } .viewer.full.folded .panel, .viewer.full.folded .top > :not(.keep) { display: none; }
+.viewer.full.folded .top { grid-area: stage; place-self: start end; z-index: 1; margin: 10px; }
 
 footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px; }
 
