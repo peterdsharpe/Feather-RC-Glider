@@ -49,8 +49,17 @@ def main():
         if a.level:
             page.evaluate(f"flight.prefs.picture = '{a.level}'; flight.sim.hold_pace('{a.level}', 1)")
         page.evaluate("flight.throwIt()")
+        devtools = page.context.new_cdp_session(page)
+        devtools.send("Performance.enable")
+
+        def spent():  # By Chrome's own account [s]
+            return {m["name"]: m["value"] for m in devtools.send("Performance.getMetrics")["metrics"] if m["name"] in ("Timestamp", "ScriptDuration", "LayoutDuration", "RecalcStyleDuration", "TaskDuration")}
+
+        before = spent()
         for _ in range(a.seconds // 5):
             print(page.evaluate(COUNT))
+        now = spent()
+        print("of each second the page's thread was at [ms]: " + ", ".join(f"{k[:-8].lower()} {1000 * (v - before[k]) / (now['Timestamp'] - before['Timestamp']):.0f}" for k, v in now.items() if k != "Timestamp"))
         page.evaluate("flight.sim.times()")  # From now on by pass, which costs a little
         page.wait_for_timeout(1500)
         print(page.evaluate("flight.sim.times()"))

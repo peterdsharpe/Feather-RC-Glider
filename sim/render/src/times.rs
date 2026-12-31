@@ -64,6 +64,7 @@ const MARKS: u32 = 48;
 
 /// GPU time by pass, where the device can tell it. A mark is an empty compute pass that notes the time at which all before it has ended.
 pub struct Times {
+    #[allow(clippy::type_complexity)]
     marks: Option<(wgpu::QuerySet, wgpu::Buffer, Readback<(u32, Vec<String>)>)>,
     labels: Vec<String>,
     /// Each pass's time, smoothed over some frames [ms].

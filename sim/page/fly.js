@@ -34,9 +34,21 @@
     window.FEATHER_SIM = { put: (name, part, text) => waiting.set(`${name}/${part}`, text) };
     const parts = have.parts.filter(p => p[0] !== 'page' || !window.FeatherSimulator).flatMap(([name, bytes, scripts]) => Array.from({ length: scripts }, (_, k) => ({ name, k, scripts, bytes: bytes / scripts })));
     let got = 0;
+    const unpack = async (name, scripts) => {
+      if (name === 'page') return; // Code: it has run
+      const pieces = [];
+      for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
+      const blob = new Blob(pieces);
+      if (/\.(jpg|png|webp|avif)$/.test(name)) return files.set(name, await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+      const body = name.endsWith('.gz') ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
+      files.set(name.replace(/\.gz$/, ''), new Uint8Array(await new Response(body).arrayBuffer()));
+    };
+    const missing = new Map(have.parts.map(([name, , scripts]) => [name, scripts])), unpacked = []; // Each file as soon as all of it is here
     const next = async () => {
       for (let p; !ended() && (p = parts.shift());) {
         await script(p.scripts > 1 ? `${p.name}.${p.k}.js` : `${p.name}.js`);
+        missing.set(p.name, missing.get(p.name) - 1);
+        if (!missing.get(p.name)) { unpacked.push(unpack(p.name, p.scripts)); unpacked[unpacked.length - 1].catch(() => {}); } // Heard below
         got += p.bytes;
         tell(Math.min(1, got / have.bytes), `${f(got / 1e6, 0)} of ${f(have.bytes / 1e6, 0)} MB`);
       }
@@ -45,15 +57,7 @@
     if (ended()) return null;
     tell(1, 'Unpacking');
     performance.mark('feather loaded');
-    await Promise.all(have.parts.map(async ([name, , scripts]) => {
-      if (name === 'page') return; // Code: it has run
-      const pieces = [];
-      for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
-      const blob = new Blob(pieces);
-      if (/\.(jpg|png|webp|avif)$/.test(name)) return files.set(name, await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-      const body = name.endsWith('.gz') ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
-      files.set(name.replace(/\.gz$/, ''), new Uint8Array(await new Response(body).arrayBuffer()));
-    }));
+    await Promise.all(unpacked);
     delete window.FEATHER_SIM;
     performance.mark('feather unpacked');
     return files;
