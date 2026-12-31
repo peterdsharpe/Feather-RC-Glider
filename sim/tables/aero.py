@@ -284,9 +284,10 @@ def contacts(params):
     return [dict(name=n, at=at, kind=kind) for n, at, kind in points]
 
 
-def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz"):
-    params = dsn.load_params(DESIGN)
-    performance = json.loads(DESIGN.with_suffix(".performance.json").read_text())
+def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz", saved=DESIGN):
+    """`saved`: the design's file, with its `.performance.json` beside it."""
+    params = dsn.load_params(saved)
+    performance = json.loads(saved.with_suffix(".performance.json").read_text())
     design = dsn.make_design(params)
     ws, ts = wing_sections(params), tail_sections(params)
     tables, blob = [], b""
@@ -300,7 +301,7 @@ def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz"):
         tables.append(dict(name=name, shape=list(data.shape), scale=1 / scale))
         blob += whole.astype("<i2").tobytes()
     header = dict(
-        design=DESIGN.stem,
+        design=saved.stem,
         axes=dict(alpha=np.radians(ALPHA), wing_reynolds=WING_RE, wing_eta=WING_ETA, flex=np.radians(FLEX), n_crit=N_CRIT, tail_reynolds=TAIL_RE,
                   deflection=np.radians(DEFLECTION)),
         reference=dict(area=design.wing.area(), chord=design.wing.mean_aerodynamic_chord(), span=params["span"]),

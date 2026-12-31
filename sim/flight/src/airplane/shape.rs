@@ -19,7 +19,7 @@ pub const STRIPS: usize = WING + 2 * PANEL;
 /// Ways to flex, and to move in all: the center of gravity's velocity, the rates, and those.
 pub const FLEX: usize = 11;
 pub const WAYS: usize = 6 + FLEX;
-const BOOM: usize = 8; // The first of the boom's three
+pub const BOOM: usize = 8; // The first of the boom's three
 
 /// The seconds of a step.
 pub const STEP: f64 = 1.0 / 960.0;

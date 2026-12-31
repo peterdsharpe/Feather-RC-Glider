@@ -2,7 +2,7 @@
 
 const STATIONS = 33u;
 const RINGS = 24u;
-struct Shape { bones: array<mat4x4f, 14>, flex: array<vec4f, STATIONS> }; // From geometry axes to rel; bend [m], twist [rad], slope, shift [m]
+struct Shape { bones: array<mat4x4f, 14>, flex: array<vec4f, STATIONS>, boom: vec4f }; // From geometry axes to rel; bend [m], twist [rad], slope, shift [m]; the boom as in airplane.rs
 struct Moving {
   shapes: array<Shape, 2>,  // Now; and in the last frame, from this frame's eye
   spar: array<vec4f, 2>,    // The right wing's, at the root (w: the half span) and at the tip
@@ -55,6 +55,11 @@ fn placed(shape: u32, v: In, along: vec3f) -> Placed {
     p += vec3f(0.0, q.w, q.x) + cross(turn, vec3f(p.x - axis.x, 0.0, p.z - axis.z));
     n = normalize(n + cross(turn, n));
     g += cross(turn, g);
+  }
+  if (bone == 13u || bone == 4u || bone == 5u) { // The boom, and the rods along it: a rod held in front and loaded at its end, straight beyond it
+    let boom = moving.shapes[shape].boom;
+    let s = max((p.x - boom.z) / boom.w, 0.0);
+    p += vec3f(0.0, boom.yx) * select(1.5 * s - 0.5, s * s * (1.5 - 0.5 * s), s < 1.0);
   }
   let base = array(0u, 0u, 11u, 12u, 9u, 10u)[min(bone, 5u)]; // What the part's other end hangs on
   let m = moving.shapes[shape].bones[select(bone, 0u, bone == 1u)] * weight + moving.shapes[shape].bones[base] * (1.0 - weight);

@@ -20,7 +20,7 @@ from feather.analysis import mission
 from feather.analysis import performance as pf
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEEDS = [2.15, 2.25, 2.371, 2.6, 2.9, 3.3, 3.7, 4.2, 4.742]
+SPEEDS = [2.15, 2.25, 2.371, 2.6, 2.8, 2.9, 3.3, 3.5, 3.7, 4.2, 4.742]
 
 
 def number(x):

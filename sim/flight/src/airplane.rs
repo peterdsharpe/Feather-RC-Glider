@@ -70,6 +70,8 @@ pub struct Pose {
     /// The wing's bend [m, up] and twist [rad, nose up] at `WING_STATIONS` even steps from the left tip to the right, over its shape at rest.
     pub bend: [f32; WING_STATIONS],
     pub twist: [f32; WING_STATIONS],
+    /// The boom's bend at the tail, up and to the right [m], and its twist there [rad, the right side down].
+    pub boom: [f64; 3],
     /// Where the left and the right half of the wing have broken [0 at the root to 1 at the tip]; 1: whole.
     pub broken: [f64; 2],
     /// Whether the tail's left panel, its right one and the boom are broken.
@@ -83,7 +85,7 @@ impl Pose {
     pub fn still(position: DVec3, attitude: DQuat) -> Self {
         Self {
             position, attitude, cg: DVec3::ZERO, ruddervators: [0.0; 2], propeller_angle: 0.0, propeller_speed: 0.0, blade_fold: 1.0,
-            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], broken: [1.0; 2], broken_tail: [false; 3],
+            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], boom: [0.0; 3], broken: [1.0; 2], broken_tail: [false; 3],
         }
     }
 }
@@ -231,9 +233,12 @@ impl Airplane {
             };
             air + mix(self.wash[0][i], self.wash[1][i], g)
         });
-        // Between the design's two airs, by the gusts' rms: 0.1 m/s is ordinary air, none very smooth (judged)
-        let smooth = (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0);
-        Around { density: self.density, viscosity: self.viscosity, wind, gusts, smooth }
+        Around { density: self.density, viscosity: self.viscosity, wind, gusts, smooth: self.smooth() }
+    }
+
+    /// Where the air is between the design's two, by the gusts' rms: 0 at 0.1 m/s, ordinary air; 1 at none, very smooth (judged).
+    fn smooth(&self) -> f64 {
+        (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0)
     }
 
     fn setting(&self) -> Setting {
@@ -385,8 +390,16 @@ impl Airplane {
             let far = if i % 4 < 2 { 0.3 } else { 0.5 }; // [m], [rad]
             f[6 + i] -= s.stiffness[i] * m.flex[i] * (m.flex[i] / far).powi(2);
         }
+        // What flexes is thrown outward by the turning, and as it moves in the turning airplane it is swung aside, which the whole airplane must take
         for lump in &s.lumps {
-            let out = m.rates.cross(m.rates.cross(lump.piece.at)) * lump.mass;
+            let flexing: DVec3 = lump.piece.modes.iter().map(|mode| mode.shift * m.flexing[mode.way]).sum();
+            let swung = m.rates.cross(flexing) * (2.0 * lump.mass);
+            let taken = lump.piece.at.cross(swung);
+            for k in 0..3 {
+                f[k] -= swung[k];
+                f[3 + k] -= taken[k];
+            }
+            let out = m.rates.cross(m.rates.cross(lump.piece.at)) * lump.mass + swung;
             for mode in &lump.piece.modes {
                 f[6 + mode.way] -= mode.shift.dot(out);
             }
@@ -477,6 +490,7 @@ impl Airplane {
         let mut f = {
             self.motion.attitude = halfway.attitude;
             self.motion.rates = halfway.rates;
+            self.motion.flexing = halfway.flexing;
             self.free(&out)
         };
         for i in 0..FLEX {
@@ -752,6 +766,7 @@ impl Airplane {
             wind_z: wind.z as f32,
             density: self.density as f32,
             gust_rms: self.roughness.sqrt() as f32,
+            smooth: self.smooth() as f32,
             phase: if !self.damage.is_empty() { 3.0 } else if self.touches.resting(m) { 2.0 } else { 1.0 },
             distance: m.position.distance(DVec3::Z * (ground.height(0.0, 0.0) + 1.7)) as f32, // From the pilot's eyes
         }
@@ -777,6 +792,7 @@ impl Airplane {
             blade_fold: self.motor.fold,
             bend: std::array::from_fn(|k| at(k).0 as f32),
             twist: std::array::from_fn(|k| at(k).1 as f32),
+            boom: std::array::from_fn(|k| self.motion.flex[shape::BOOM + k]),
             broken: ["left wing", "right wing"].map(|part| self.damage.iter().find(|d| d.part == part).map_or(1.0, |d| d.place)),
             broken_tail: ["left tail panel", "right tail panel", "tail boom"].map(|part| self.damage.iter().any(|d| d.part == part)),
         }

@@ -78,6 +78,7 @@ impl Air for Even {
     }
 }
 
+/// What the airplane has of energy [J], bent as it is, and of turning [N m s].
 fn energy(a: &Airplane) -> (f64, DVec3) {
     let (m, s) = (&a.motion, &a.shape);
     let v = m.attitude.inverse() * m.velocity;
@@ -85,7 +86,14 @@ fn energy(a: &Airplane) -> (f64, DVec3) {
     let p = times(&s.masses, &u);
     let moving = u.iter().zip(&p).map(|(a, b)| a * b).sum::<f64>() / 2.0;
     let sprung: f64 = m.flex.iter().zip(&a.stiffness).map(|(x, k)| k * x * x / 2.0).sum();
-    (moving + sprung + s.mass * G * m.position.z, m.attitude * DVec3::new(p[3], p[4], p[5]))
+    // The springs that stiffen (`Airplane::free`), and that what is bent outward turns on a longer arm
+    let taut: f64 = (0..8).map(|i| s.stiffness[i] * m.flex[i].powi(4) / 4.0 / if i % 4 < 2 { 0.3f64 } else { 0.5 }.powi(2)).sum();
+    let longer: f64 = s.lumps.iter().map(|lump| {
+        let of = |ways: &[f64; FLEX]| lump.piece.modes.iter().map(|mode| mode.shift * ways[mode.way]).sum::<DVec3>();
+        let straight = v + m.rates.cross(lump.piece.at) + of(&m.flexing);
+        lump.mass / 2.0 * ((straight + m.rates.cross(of(&m.flex))).length_squared() - straight.length_squared())
+    }).sum();
+    (moving + longer + sprung + taut + s.mass * G * m.position.z, m.attitude * DVec3::new(p[3], p[4], p[5]))
 }
 
 /// Thrown and turning where there is no air: what it has of energy and of turning stays, but for what its frame's damping takes.
@@ -326,8 +334,64 @@ fn derivatives(speed: f64) -> [f64; 10] {
     [alpha[0], alpha[3], pitch[3], beta[1], beta[2], beta[4], p[2], p[4], r[2], r[4]]
 }
 
-/// Writes flights for `sim/tables/check.py` to `FLIGHTS`: polars, turns, climbs, a step gust, and how small disturbances die out, with and without what the
-/// design's model leaves out (the air's mass, its memory).
+/// The airplane of a glide with parts of it held as they are in that glide: all that bends and twists, only the wing's twist, or its aft section.
+#[derive(Clone, Copy)]
+struct Held {
+    bends: bool,
+    twist: bool,
+    aft: bool,
+}
+
+const FREE: Held = Held { bends: false, twist: false, aft: false };
+const FROZEN: Held = Held { bends: true, twist: true, aft: true };
+
+fn held(glide: &Airplane, what: Held) -> Airplane {
+    let mut a = glide.clone();
+    let mut shape = Shape::new(tables::Tables::read(&unzipped()).expect("tables"));
+    let stiff = |way: usize| if way < 8 && way % 4 >= 2 { what.twist } else { what.bends };
+    // Its shape at rest becomes that of the glide, about which it hardly gives
+    let flex = a.motion.flex;
+    let turned = |piece: &mut shape::Piece| {
+        let turn: DVec3 = piece.modes.iter().filter(|m| stiff(m.way)).map(|m| m.turn * flex[m.way]).sum();
+        piece.at += piece.modes.iter().filter(|m| stiff(m.way)).map(|m| m.shift * flex[m.way]).sum::<DVec3>();
+        DQuat::from_scaled_axis(turn)
+    };
+    for (i, s) in shape.strips.iter_mut().enumerate() {
+        let turn = turned(&mut s.piece);
+        (s.forward, s.up) = (turn * s.forward, turn * s.up);
+        if what.aft && i < WING {
+            let lag = a.motion.lags[forces::AFT][i];
+            (s.aft_turn, s.aft_compliance) = (-lag / (1.0 - (lag / forces::AFT_MOST).powi(4)).powf(0.25), 0.0);
+        }
+    }
+    for way in (0..FLEX).filter(|w| stiff(*w)) {
+        a.motion.flex[way] = 0.0;
+        shape.stiffness[way] *= 1e4;
+        shape.damping[way] *= 1e2;
+    }
+    a.stiffness = shape.stiffness;
+    a.inverse = shape.inverse(a.density, &a.stiffness);
+    a.shape = Arc::new(shape);
+    a
+}
+
+/// The steady turns at a speed and a bank that are found from guesses with less and more sideslip, the least sink first: the rudder can hold a turn, or the
+/// dihedral can, in a sideslip that the rudder keeps up from the other side.
+fn turns(speed: f64, bank: f64) -> Vec<Steady> {
+    let mut found: Vec<Steady> = vec![];
+    for (beta, rudder) in [(3.0, 4.0), (6.0, 7.0), (9.0, 9.0), (8.0, 14.0), (15.0, 5.0), (20.0, 0.0), (24.0, -7.0), (28.0, -13.0)] {
+        let elevator = 5.0f64.to_radians() - 0.4 * bank;
+        let guess = Steady { speed, bank, alpha: 0.09, beta: f64::to_radians(beta), rudder: f64::to_radians(rudder), elevator, ..Default::default() };
+        if let Some((s, _)) = trim::from(1.225, &guess) && found.iter().all(|f| (f.beta - s.beta).abs() > 0.02) {
+            found.push(s);
+        }
+    }
+    found.sort_by(|a, b| a.sink.total_cmp(&b.sink));
+    found
+}
+
+/// Writes flights for `sim/tables/check.py` to `FLIGHTS`: polars, turns, climbs, how small disturbances die out, with and without what the design's model leaves
+/// out (the air's mass, its memory, the wing's giving way), and what becomes of a glide whose stick is let go.
 #[test]
 #[ignore = "writes a file for sim/tables/check.py"]
 fn flights() {
@@ -335,21 +399,34 @@ fn flights() {
     ready();
     let row = |s: &Steady| json!({"speed": s.speed, "sink": s.sink, "CL": s.cl, "CD": s.cd, "alpha": s.alpha.to_degrees(), "elevator": s.elevator.to_degrees(),
         "rudder": s.rudder.to_degrees(), "beta": s.beta.to_degrees()});
-    let polar = |bank: f64| trimmed(1.225, bank.to_radians()).iter().map(row).collect::<Vec<Value>>();
-    let turns: Vec<Value> = [5.0, 10.0, 15.0, 20.0, 25.0, 30.0, 35.0].iter().map(|&b| json!({"bank": b, "polar": polar(b)})).collect();
+    let polar = |bank: f64, very_smooth: bool| trimmed(1.225, bank.to_radians(), very_smooth).iter().map(row).collect::<Vec<Value>>();
+    // At the design's own speeds (its analysis's turn.csv), and at others of the steep ones
+    let turns: Vec<Value> = [(5.0, 2.4511), (10.0, 2.5634), (15.0, 2.6329), (20.0, 2.8455), (25.0, 2.9946), (30.0, 3.1646), (35.0, 3.3669), (40.0, 3.6829)].iter()
+        .map(|&(bank, speed)| {
+            let at = |speed: f64| turns(speed, f64::to_radians(bank)).iter().map(row).collect::<Vec<_>>();
+            let near = if bank > 27.0 { (-8..=8).map(|k| at(speed + 0.05 * k as f64)).collect() } else { vec![] };
+            json!({"bank": bank, "at": at(speed), "near": near, "polar": polar(bank, false)})
+        }).collect();
     let glides: Vec<Value> = [2.15, 2.25, 2.371, 2.6, 2.9, 3.3, 3.7, 4.2, 4.742].iter().filter_map(|&v| trim::at(1.225, v, 0.0)).map(|(s, a)| {
         let q = 0.5 * 1.225 * s.speed * s.speed * a.shape.area;
         let way = a.motion.attitude.inverse() * a.motion.velocity / s.speed;
         let up = DVec3::Y.cross(way);
         let of = |f: DVec3| json!([f.dot(up) / q, -f.dot(way) / q]);
+        // Where the wing's lift is along the span and along the airplane [mm]: outward, and behind the root's leading edge
+        let right = || (HALF..WING).map(|i| (&a.shape.strips[i], a.loads.normal[i]));
+        let lift: f64 = right().map(|(_, f)| f).sum();
+        let out = right().map(|(s, f)| f * s.eta).sum::<f64>() / lift * a.shape.tables.header.wing.half_span * 1e3;
+        let behind = right().map(|(s, f)| f * (a.shape.cg.x - s.piece.at.x - s.forward.x * s.quarter)).sum::<f64>() / lift * 1e3;
         json!({"trim": row(&s), "wing": of(a.loads.wing), "tail": of(a.loads.tail), "body": of(a.loads.body), "wing_profile": a.loads.profile / q,
-            "twist_tip": a.bend_at(1.0).1.to_degrees(), "tip": a.bend_at(1.0).0})
+            "twist_tip": a.bend_at(1.0).1.to_degrees(), "tip": a.bend_at(1.0).0, "aft_root": a.motion.lags[forces::AFT][HALF].to_degrees(), "lift_out": out, "lift_behind": behind})
     }).collect();
+    let glide = |speed: f64| {
+        let (_, mut a) = trim::at(1.225, speed, 0.0).expect("a trim");
+        a.motion.position.z = 1000.0;
+        a
+    };
     // Disturbed: each of six small ones, over the same flight without any
-    let die_out = |speed: f64, change: &dyn Fn(&mut Airplane)| {
-        let (_, mut start) = trim::at(1.225, speed, 0.0).expect("a trim");
-        start.motion.position.z = 1000.0;
-        change(&mut start);
+    let die_out = |start: Airplane| {
         let run = |push: &dyn Fn(&mut Airplane)| {
             let mut a = start.clone();
             push(&mut a);
@@ -365,28 +442,65 @@ fn flights() {
         };
         let still = run(&|_| {});
         let pushes: [&dyn Fn(&mut Airplane); 6] = [
-            &|a| a.motion.velocity += a.motion.attitude * DVec3::X * 0.01, &|a| a.motion.velocity += a.motion.attitude * DVec3::Z * 0.005, &|a| a.motion.rates.y += 0.02,
-            &|a| a.motion.velocity += a.motion.attitude * DVec3::Y * 0.01, &|a| a.motion.rates.x += 0.05, &|a| a.motion.rates.z += 0.02,
+            &|a| a.motion.velocity += a.motion.attitude * DVec3::X * 0.004, &|a| a.motion.velocity += a.motion.attitude * DVec3::Z * 0.004, &|a| a.motion.rates.y += 0.01,
+            &|a| a.motion.velocity += a.motion.attitude * DVec3::Y * 0.01, &|a| a.motion.rates.x += 0.02, &|a| a.motion.rates.z += 0.01,
         ];
         json!(pushes.map(|p| run(p).iter().zip(&still).map(|(a, b)| std::array::from_fn::<f64, 8, _>(|k| a[k] - b[k]).to_vec()).collect::<Vec<_>>()))
     };
-    let without_air = |a: &mut Airplane| {
+    let without_air = |mut a: Airplane| {
         let mut shape = Shape::new(tables::Tables::read(&unzipped()).expect("tables"));
         shape.air = [[0.0; WAYS]; WAYS];
         shape.strips.iter_mut().for_each(|s| (s.air, s.air_inertia) = (0.0, 0.0));
         a.inverse = shape.inverse(a.density, &a.stiffness);
         a.shape = Arc::new(shape);
+        a
     };
-    let modes = json!({
-        "whole": die_out(2.371, &|_| {}), "at 3.3": die_out(3.3, &|_| {}), "without the air's mass": die_out(2.371, &without_air),
-    });
+    let mut modes = vec![];
+    for speed in [2.371, 2.8, 3.5] {
+        modes.push(json!({"speed": speed, "what": "", "runs": die_out(glide(speed))}));
+        modes.push(json!({"speed": speed, "what": "the wing's shape held", "runs": die_out(held(&glide(speed), FROZEN))}));
+    }
+    modes.push(json!({"speed": 2.371, "what": "without the air's mass", "runs": die_out(without_air(glide(2.371)))}));
     forces::HURRY.with(|h| h.set(300.0));
-    let quick = json!({"without memory": die_out(2.371, &|_| {}), "without either": die_out(2.371, &without_air)});
+    modes.push(json!({"speed": 2.371, "what": "without memory", "runs": die_out(glide(2.371))}));
+    modes.push(json!({"speed": 2.371, "what": "without either", "runs": die_out(without_air(glide(2.371)))}));
     forces::HURRY.with(|h| h.set(1.0));
-    let climbs: Vec<Value> = [(4.05, 1.0), (4.6, 1.0), (3.5, 0.6), (4.05, 0.6)].iter().map(|&(v, throttle)| json!({"throttle": throttle, "of": climb(v, throttle)})).collect();
+    // The elevator that each speed takes, and where a glide trimmed at 4.5 m/s goes in 60 s with the stick left there (the servos go to their nearest step, and
+    // give), with parts of the wing held as at 3.3 m/s
+    let stability: Vec<Value> = [("as it is", FREE), ("twist held", Held { twist: true, ..FREE }), ("aft section held", Held { aft: true, ..FREE }), ("both held", Held { twist: true, aft: true, ..FREE })].map(|(what, parts)| {
+        let start = held(&glide(3.3), parts);
+        let trims: Vec<Value> = [2.4, 2.8, 3.3, 3.5, 3.7, 4.0, 4.5, 5.0, 5.5].iter().filter_map(|&v| trim::of(start.clone(), v, 0.0)).map(|(s, a)| {
+            // With what the ruddervators do to the moment about the center of gravity [1/rad], the trims' elevator says the margin from one to the next
+            let moment = |more: f64| {
+                let mut b = a.clone();
+                b.ruddervators = b.ruddervators.map(|r| r + more);
+                b.settle(DVec3::ZERO);
+                b.loads.ways[4] / (0.5 * 1.225 * s.speed.powi(2) * b.shape.area * b.shape.chord)
+            };
+            let mut out = row(&s);
+            out["Cm_elevator"] = json!((moment(0.01) - moment(-0.01)) / 0.02);
+            out
+        }).collect();
+        let let_go = trim::of(start, 4.5, 0.0).map(|(_, mut a)| {
+            a.motion.position.z = 1000.0;
+            let controls = Controls { elevator: Airplane::stick_for(a.ruddervators[0]), ..Default::default() };
+            (0..=60).map(|_| {
+                let speed = a.motion.velocity.length();
+                for _ in 0..960 {
+                    a.roughness = 0.01;
+                    a.tick(&controls, &HIGH, &FlatGround);
+                }
+                speed
+            }).collect::<Vec<_>>()
+        });
+        json!({"what": what, "trims": trims, "let_go": let_go})
+    }).into();
+    let climbs: Vec<Value> = [(4.05, 1.0), (4.6, 1.0), (3.47, 0.6), (4.07, 0.6)].iter()
+        .map(|&(v, throttle)| json!({"throttle": throttle, "of": climb(v, throttle, true), "without_stream": climb(v, throttle, false)})).collect();
     let shape = SHAPE.get().unwrap().clone();
     let slopes: Vec<Value> = [2.6, 3.3, 4.2].iter().map(|&v| json!({"speed": v, "of": derivatives(v)})).collect();
-    let out = json!({"derivatives": slopes, "climbs": climbs, "most_lift": trim::most_lift(&shape, 24e3), "polar": polar(0.0), "turns": turns, "glides": glides, "modes": modes, "quick": quick});
+    let out = json!({"derivatives": slopes, "climbs": climbs, "most_lift": trim::most_lift(&shape, 24e3), "polar": polar(0.0, false), "smooth": polar(0.0, true), "turns": turns,
+        "glides": glides, "modes": modes, "stability": stability});
     std::fs::write(std::env::var("FLIGHTS").expect("FLIGHTS: where to write"), out.to_string()).expect("written");
 }
 
@@ -398,7 +512,7 @@ fn takes_so_long() {
     fly(&mut a, Controls { throttle: 0.5, ..Default::default() }, 10.0);
     println!("{:.3} ms a frame of 1/60 s", clock.elapsed().as_secs_f64() * 1000.0 / 600.0);
     let clock = std::time::Instant::now();
-    let n = trimmed(1.07, 0.0).len();
+    let n = trimmed(1.07, 0.0, false).len();
     println!("{:.0} ms for a polar of {n}", clock.elapsed().as_secs_f64() * 1000.0);
     let clock = std::time::Instant::now();
     let mut sum = 0.0;
@@ -424,33 +538,80 @@ fn takes_so_long() {
     println!("{:.2} ms for the most lift ({:.3})", clock.elapsed().as_secs_f64() * 1000.0, sum / 100.0);
 }
 
-/// A climb at full power or less, the speed held by the elevator, the cell at the design's mean voltage: speed, climb rate, elevator, shaft speed, thrust.
-fn climb(speed: f64, throttle: f64) -> [f64; 6] {
+/// A climb at full power or less, the cell at the design's mean voltage, by a pilot who holds the nose where it gives the speed, once it has settled (two
+/// minutes; without a hold on the nose it swings for longer): the mean of speed, climb rate, elevator, shaft speed and thrust over 20 s, and by how much the
+/// climb rate still changes. `streams`: whether the propeller's stream blows over the airplane, which the design's model leaves out.
+fn climb(speed: f64, throttle: f64, streams: bool) -> [f64; 6] {
     let mut a = gliding(speed);
-    let power = a.shape.clone();
-    let power = &power.tables.header.power;
+    let air = Even { density: 1.225, wind: DVec3::ZERO, gust: DVec3::ZERO, from: 0.0 }; // However high it climbs
+    let power = &a.shape.clone().tables.header.power;
     let used = power.capacity * (1.0 - power::charge_at(power.voltage));
-    let (mut held, mut sum) = (0.0f64, [0.0; 6]);
-    for k in 0..1800 {
-        let t = a.telemetry(&HIGH, &FlatGround);
+    let (mut nose, mut held) = (20.0 * throttle, 0.0f64);
+    let mut rows = vec![];
+    for k in 0..8400 {
+        let t = a.telemetry(&air, &FlatGround);
         let off = t.airspeed as f64 - speed;
-        held = (held + 0.004 * off).clamp(-1.0, 1.0);
+        nose += 0.02 * off;
+        let low = nose + 6.0 * off - t.pitch as f64;
+        held = (held + 0.0005 * low).clamp(-1.0, 1.0);
+        let controls = Controls { elevator: held + 0.03 * low - 0.01 * t.pitch_rate as f64, rudder: -0.04 * t.bank as f64 - 0.01 * t.yaw_rate as f64, throttle };
         a.motor.used = used;
         a.roughness = 0.01;
-        a.step(1.0 / 60.0, &Controls { elevator: held + 0.5 * off - 0.01 * t.pitch_rate as f64, rudder: -0.04 * t.bank as f64 - 0.01 * t.yaw_rate as f64, throttle }, &HIGH, &FlatGround);
-        if k >= 1200 {
-            let now = [t.airspeed as f64, t.climb_rate as f64, (t.ruddervator_left as f64 + t.ruddervator_right as f64) / 2.0, t.rpm as f64, t.thrust as f64, t.bank as f64];
-            sum.iter_mut().zip(now).for_each(|(s, v)| *s += v / 600.0);
+        for _ in 0..16 {
+            if !streams {
+                (a.motor.stream, a.motor.stream_at_tail, a.motor.spin) = (0.0, 0.0, 0.0);
+            }
+            a.tick(&controls, &air, &FlatGround);
+        }
+        if k >= 7200 {
+            rows.push([t.airspeed as f64, t.climb_rate as f64, (t.ruddervator_left as f64 + t.ruddervator_right as f64) / 2.0, t.rpm as f64, t.thrust as f64]);
         }
     }
-    sum
+    let mean: [f64; 5] = std::array::from_fn(|k| rows.iter().map(|r| r[k]).sum::<f64>() / rows.len() as f64);
+    let spread = (rows.iter().map(|r| (r[1] - mean[1]).powi(2)).sum::<f64>() / rows.len() as f64).sqrt();
+    [mean[0], mean[1], mean[2], mean[3], mean[4], spread]
 }
 
+/// The design's climbs (`feather.analysis.mission.climb`, by `sim/tables/reference.py`), which leave the stream out.
 #[test]
 fn climbs_as_the_design_does() {
-    for (speed, throttle) in [(3.5, 1.0), (4.05, 1.0), (4.6, 1.0), (3.5, 0.6), (4.05, 0.6)] {
-        println!("{speed} {throttle}: {:.3?}", climb(speed, throttle));
+    let design = 1.716;
+    let [bare, blown] = [false, true].map(|streams| climb(4.05, 1.0, streams));
+    println!("4.05 m/s, full throttle: design {design}, without the stream {bare:.3?}, with it {blown:.3?}");
+    assert!(bare[5] < 0.005 && blown[5] < 0.005, "not settled");
+    assert!((bare[1] / design - 1.0).abs() < 0.03 && blown[1] < bare[1] && blown[1] > 0.9 * design);
+}
+
+/// A motor that is cut in flight comes to rest, its blades fold, and nothing of it is left but their drag, whatever the last bit of its speed.
+#[test]
+fn glides_on_when_the_motor_is_cut() {
+    for speed in [2.4, 2.6, 3.0] {
+        let mut a = gliding(speed);
+        fly(&mut a, Controls { throttle: 1.0, ..Default::default() }, 3.0);
+        fly(&mut a, Controls::default(), 15.0);
+        // Rounding may leave it turning backwards by the last bit
+        a.motor.speed = -1e-17;
+        fly(&mut a, Controls::default(), 0.1);
+        assert!(a.motor.speed.abs() < 1e-9 && a.motor.fold > 0.99 && a.motion.velocity.is_finite(), "{:?}, {}", a.motor, a.motion.velocity);
     }
+}
+
+/// Once the motor turns evenly, it turns the airplane as hard as the air holds its propeller; and a motor cut comes to rest and then does nothing.
+#[test]
+fn the_motor_turns_the_airplane_as_the_air_turns_the_propeller() {
+    let mut a = gliding(3.0);
+    let pull = |a: &Airplane, throttle: f64| a.motor.pull(&a.shape.tables.header.power, 0.0, a.density, throttle).0;
+    let mut motor = |throttle: f64, seconds: f64| {
+        for _ in 0..(seconds / STEP) as usize {
+            let now = pull(&a, throttle);
+            a.motor.advance(&a.shape.tables.header.power, &now, 0.0, [0.0, a.density, throttle]);
+        }
+        (pull(&a, throttle), a.motor.speed)
+    };
+    let (on, speed) = motor(0.6, 5.0);
+    assert!(speed > 100.0 && (on.torque / on.drag - 1.0).abs() < 1e-3, "{on:?} at {speed} rad/s");
+    let (off, speed) = motor(0.0, 20.0);
+    assert!(speed.abs() < 1e-9 && off.torque.abs() < 1e-9, "{off:?} at {speed} rad/s");
 }
 
 /// Near the ground, the image of the wake takes a part of the induced drag away: Wieselsberger's (NACA TM 77, 1922), for a wing of elliptic load.
@@ -507,7 +668,7 @@ fn comes_to_rest_wherever_it_falls() {
             }
             let t = a.telemetry(&HIGH, &field);
             println!("{surface:?} {bank}: at {:.2} above the ground, {:.3} m/s, {:?}", t.height, a.motion.velocity.length(), a.damage.iter().map(|d| (d.part, (d.load / d.limit * 100.0).round())).collect::<Vec<_>>());
-            assert!(most < first + 0.02, "energy rose from {first} to {most} J on {surface:?}, banked {bank}");
+            assert!(most < first + 0.005, "energy rose from {first} to {most} J on {surface:?}, banked {bank}");
             assert!(a.motion.velocity.length() < 0.3, "still moves at {} m/s on {surface:?}, banked {bank}", a.motion.velocity.length());
         }
     }
@@ -535,15 +696,34 @@ fn in_the_days_air() {
     }
 }
 
+/// Where forty flights of 5 s are at their ends, twenty of them in gusts, with the sticks elsewhere in each second: written to `ENDS`, or if that is there already,
+/// how far they are from it. Run with STEP at 1/3840 s, then as it is.
 #[test]
 #[ignore = "run at several STEPs, for VALIDATION.md"]
 fn ends_up_here() {
     ready();
-    let mut a = Airplane::launched(Launch { height: 500.0, speed: 2.6, ..Default::default() }, &FlatGround, &HIGH, 0.0);
-    for (rudder, elevator, throttle, seconds) in [(0.4, 0.0, 0.0, 1.5), (-0.5, 0.2, 1.0, 1.5), (0.0, -0.5, 0.0, 1.0)] {
-        fly(&mut a, Controls { rudder, elevator, throttle }, seconds);
-        let m = &a.motion;
-        println!("{:.4} {:.4} {:.4}  {:.4} {:.3?}", m.position.x, m.position.y, m.position.z, m.velocity.length(), m.rates.to_array());
+    let path = std::env::var("ENDS").expect("ENDS: where to write");
+    let mut seed = 1u64;
+    let mut stick = move || {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (seed >> 33) as f64 / (1u64 << 30) as f64 - 1.0
+    };
+    let gusty = Gusty { wind: DVec3::ZERO, mirror: 1.0 };
+    let ends: Vec<[f64; 3]> = (0..40).map(|n| {
+        let air: &dyn Air = if n < 20 { &HIGH } else { &gusty };
+        let mut a = Airplane::launched(Launch { height: 500.0, speed: 2.8 + 0.6 * stick(), bank: 0.3 * stick(), ..Default::default() }, &FlatGround, air, 0.0);
+        for _ in 0..5 {
+            let controls = Controls { elevator: 0.6 * stick(), rudder: 0.6 * stick(), throttle: stick().max(0.0) };
+            (0..60).for_each(|_| a.step(1.0 / 60.0, &controls, air, &FlatGround));
+        }
+        a.motion.position.to_array()
+    }).collect();
+    let Ok(before) = std::fs::read(&path) else { return std::fs::write(path, serde_json::json!(ends).to_string()).expect("written") };
+    let before: Vec<[f64; 3]> = serde_json::from_slice(&before).expect("ends");
+    for (name, r) in [("still air", 0..20), ("gusts", 20..40)] {
+        let mut apart: Vec<f64> = r.map(|k| DVec3::from(ends[k]).distance(DVec3::from(before[k])) * 1e3).collect();
+        apart.sort_by(f64::total_cmp);
+        println!("steps of 1/{:.0} s, {name}: apart by {:.1} mm in the middle flight, {:.1} in the worst of twenty", 1.0 / STEP, apart[10], apart[19]);
     }
 }
 
