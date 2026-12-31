@@ -45,7 +45,22 @@ fn shadow_at(id: vec3u) {
   textureStore(shade, id.xy, id.z, vec4f(top, 0.0, 0.0));
 }
 
-// Over flat ground a horizon at h all around leaves cos(h)^2 of the sky's light
+// How far the land about a place stands over it, over a ring's radius: 0.5 on a plane, more in a gully or a hollow, less on a crest
+fn hollow(p: vec2f, z: f32, r: f32) -> f32 {
+  var sum = 0.0;
+  var rise = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let a = (f32(k) + 0.25) * PI / 4.0;
+    let d = r * vec2f(cos(a), sin(a));
+    let up = land(p + d, r * 0.4);
+    let down = land(p - d, r * 0.4);
+    sum += up + down;
+    rise = max(rise, abs(up - down) / (2.0 * r));
+  }
+  return saturate(0.5 + (sum / 8.0 - z) / (r * sqrt(1.0 + rise * rise)));
+}
+
+// Over flat ground a horizon at h all around leaves cos(h)^2 of the sky's light. And the hollows of some 7 m and of some 25 m
 @compute @workgroup_size(8, 8) fn open(@builtin(global_invocation_id) id: vec3u) {
   let side = textureDimensions(sky).x;
   if (id.x >= side || id.y >= side) { return; }
@@ -59,5 +74,5 @@ fn shadow_at(id: vec3u) {
     for (var t = 8.0; t < 9000.0; t *= 1.25) { steepest = max(steepest, (land(p + d * t, t * 0.2) - z) / t); }
     sum += 1.0 / (1.0 + steepest * steepest);
   }
-  textureStore(sky, id.xy, vec4f(sum / 12.0));
+  textureStore(sky, id.xy, vec4f(sum / 12.0, hollow(p, z, 7.0), hollow(p, land(p, 8.0), 25.0), 1.0));
 }

@@ -113,8 +113,49 @@ fn bed(z: f32, pixel: f32) -> vec2f {
   return vec2f(mix(a, b, step_) * 2.0 - 1.0, ledge) * (1.0 - smoothstep(0.2, 0.7, pixel));
 }
 
+// Clefts that split a wall from top to bottom, `size` metres apart and five times as long: how deep in one a place is, 0 to 1, and how its sides push the
+// normal; nothing of what is finer than a pixel
+fn cleft(world: vec3f, size: f32, pixel: f32) -> vec4f {
+  let p = vec3f(world.xy, world.z * 0.2) / size + 0.35 * smooth_noise(world.xz / size * 0.7);
+  let i = floor(p.z);
+  let f = p.z - i;
+  let s = f * f * (3.0 - 2.0 * f);
+  let n = mix(swell(p.xy + 17.3 * i, 3u), swell(p.xy + 17.3 * (i + 1.0), 3u), s);
+  let shown = 1.0 - smoothstep(0.12, 0.5, pixel / size);
+  let in_ = (1.0 - smoothstep(0.0, 0.22, abs(n.x))) * shown;
+  // Between two clefts stands a rib, round from side to side
+  return vec4f(in_, sign(n.x) * n.yz * -0.35 * shown * (1.0 + in_), 0.0);
+}
+
 fn material_of(cover: u32) -> i32 {
   return array(MAT_GRASS, MAT_GRASS, MAT_SOIL, MAT_GRAVEL, MAT_ROCK, MAT_SCREE, MAT_ASPHALT, MAT_FOREST, MAT_SNOW, MAT_GRAVEL, MAT_GRAVEL)[min(cover, 10u)];
+}
+
+// What a meadow shows from 5 to 900 m: clumps with a lit side and a dark one, mown lines, damp hollows, and on slopes the steps that cattle tread along them
+// The map's cells are a metre wide: what lies there frays over their edges, tuft by tuft [m]
+fn frays(clumps: Material) -> vec2f { return clamp(1.6 * clumps.slope, vec2f(-0.8), vec2f(0.8)); }
+struct Meadow { tint: vec3f, push: vec2f, open_: f32 };
+fn meadow_look(world: vec3f, normal: vec3f, hollow: f32, pixel: f32, distance: f32, clumps: Material) -> Meadow {
+  var m = Meadow(vec3f(1.0), vec2f(0.0), 1.0);
+  if (distance < 400.0) { m.tint = mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
+  // Near by the blades are drawn, each for itself
+  let shown = smoothstep(4.0, 25.0, distance);
+  m.tint *= mix(vec3f(1.0), clumps.color, 0.65 * shown);
+  m.push = 0.8 * clumps.slope * shown;
+  // Damp ground is dark and lush
+  m.tint *= mix(vec3f(1.0), vec3f(0.68, 0.82, 0.68), saturate(9.0 * hollow - 0.15));
+  if (normal.z > 0.985 && pixel < 1.8) { // Each swath of the mower lies the other way
+    let field = smoothstep(0.45, 0.62, smooth_noise(world.xy / 83.0 + 5.0)) * smoothstep(0.985, 0.995, normal.z) * (1.0 - smoothstep(0.6, 1.8, pixel));
+    let across = (0.906 * world.y - 0.423 * world.x + 0.4 * clumps.height) / 2.6;
+    m.tint *= 1.0 + 0.085 * field * (smoothstep(-0.25, 0.25, sin(PI * across)) * 2.0 - 1.0);
+  } else if (normal.z < 0.93 && pixel < 0.8) {
+    let trodden = smoothstep(0.93, 0.88, normal.z) * (1.0 - smoothstep(0.25, 0.8, pixel));
+    let step_ = fract(world.z / 0.62 + 1.6 * smooth_noise(world.xy / 5.0) + 0.6 * clumps.height);
+    let edge = smoothstep(0.62, 0.8, step_) * smoothstep(1.0, 0.9, step_) * trodden;
+    m.tint = mix(m.tint, m.tint * vec3f(1.25, 0.88, 0.8), 0.7 * edge);
+    m.open_ *= 1.0 - 0.3 * edge;
+  }
+  return m;
 }
 
 fn ground_surface(rel: vec3f) -> Surface {
@@ -132,7 +173,12 @@ fn ground_surface(rel: vec3f) -> Surface {
   var normal = normalize(vec3f(-slope, 1.0));
   var roughness = 0.95;
   var occlusion = 1.0;
-  if (w.k <= 1) { occlusion = textureSampleLevel(ground_open, samp, world.xy / (2.0 * SHADE_HALF.x) + 0.5, 0.0).x; }
+  var hollow = vec2f(0.0); // Over 7 m and over 25 m: over 0 in gullies, under it on crests
+  if (w.k <= 1) {
+    let open_ = textureSampleLevel(ground_open, samp, world.xy / (2.0 * SHADE_HALF.x) + 0.5, 0.0).xyz;
+    occlusion = open_.x;
+    hollow = 2.0 * open_.yz - 1.0;
+  }
 
   // Bare rock where it is too steep for soil
   var steep = 0.0;
@@ -149,35 +195,53 @@ fn ground_surface(rel: vec3f) -> Surface {
       push += 0.8 * near * fine.push;
     }
     let away = 1.0 - smoothstep(4000.0, 9000.0, distance);
-    // A picture and heights from above smear a wall downward: it takes its color from the mean of some 12 m, and its lines from the limestone's
-    // beds, which lie nearly flat, a few metres thick, the hard ones pale and standing out
+    // A picture and heights from above smear a wall downward: it takes its color from the mean of some 12 m, and its lines from the clefts that split
+    // it from top to bottom, and more faintly from the limestone's beds, which lie nearly flat, a few metres thick, the hard ones pale and standing out
     if (w.k <= 1) {
       let calm = textureSampleLevel(ground_color_wide, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.6).rgb;
       color = mix(color, calm, 0.75 * steep);
-      color = mix(color, luminance(color) * vec3f(1.05, 1.0, 0.86), 0.55 * steep); // Moss and grass hang on its ledges only
+      color = mix(color, luminance(color) * vec3f(1.02, 1.0, 0.92), 0.7 * steep); // Moss and grass hang on its ledges only
+      color *= 1.0 - 0.3 * steep;
     }
     let tilt = world.z + 0.05 * world.x + 0.03 * world.y + 7.0 * smooth_noise(world.xy / 70.0) + 1.5 * smooth_noise(world.xy / 9.0);
     let pixel = max(length(dx), length(dy));
     let beds = bed(tilt / 11.0, pixel / 11.0) * 0.55 + bed(tilt / 3.7 + 40.0, pixel / 3.7) * 0.45;
-    tint *= 1.0 + 0.36 * beds.x;
-    push.z += 0.4 * beds.y;
-    color *= mix(vec3f(1.0), clamp(tint, vec3f(0.35), vec3f(2.2)), steep * away);
+    tint *= 1.0 + 0.16 * beds.x;
+    push.z += 0.3 * beds.y;
+    var wide_cleft = vec4f(0.0);
+    var fine_cleft = vec4f(0.0);
+    if (pixel < 8.5) { wide_cleft = cleft(world, 17.0, pixel); }
+    if (pixel < 2.6) { fine_cleft = cleft(world + 300.0, 5.3, pixel); }
+    push += 0.9 * wide_cleft.yzw + 0.6 * fine_cleft.yzw;
+    let deep = 1.0 - (1.0 - 0.62 * wide_cleft.x) * (1.0 - 0.45 * fine_cleft.x);
+    let gully = saturate(2.2 * hollow.x + 1.2 * hollow.y);
+    tint *= (1.0 - 0.75 * deep) * (1.0 - 0.7 * gully) * (1.0 + 0.5 * saturate(-2.0 * hollow.x)); // Wet, mossy and never lit within; crests weather pale
+    occlusion *= mix(1.0, (1.0 - 0.6 * deep) * (1.0 - 0.7 * gully), steep * away);
+    color *= mix(vec3f(1.0), clamp(tint, vec3f(0.12), vec3f(2.2)), steep * away);
     normal = normalize(normal - push * steep * away);
     roughness = mix(roughness, 0.85, steep);
   }
-  // The picture's pixel is a quarter of a metre at best, and mostly one: tufts, molehills and cattle's paths finer than that, from the grass close by
-  // seen at some times its size, twice, so that neither shows its square
-  if (distance < 900.0 && steep < 1.0) {
-    let wide = vec2f(world.x * 0.927 + world.y * 0.375, world.y * 0.927 - world.x * 0.375);
-    let wx = vec2f(dx.x * 0.927 + dx.y * 0.375, dx.y * 0.927 - dx.x * 0.375);
-    let wy = vec2f(dy.x * 0.927 + dy.y * 0.375, dy.y * 0.927 - dy.x * 0.375);
-    let a = textureSampleGrad(colors, samp_repeat, world.xy / 6.3, MAT_GRASS, dx.xy / 6.3, dy.xy / 6.3).g;
-    let b = textureSampleGrad(colors, samp_repeat, wide / 19.0, MAT_GRASS, wx / 19.0, wy / 19.0).g;
-    color *= mix(1.0, clamp(0.35 + 0.65 * 25.0 * a * b, 0.5, 1.6), (1.0 - steep) * (1.0 - smoothstep(600.0, 900.0, distance)));
+  var meadow = false;
+  var clumps = Material(vec3f(1.0), 0.5, vec2f(0.0), 0.95);
+  if (max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && steep < 1.0) {
+    if (distance < 900.0) { clumps = stuff(MAT_CLUMPS, world.xy, dx.xy, dy.xy); }
+    meadow = ground_cover_at(world.xy + frays(clumps)) <= COVER_LONG;
   }
-  if (near > 0.0 && steep < 1.0) {
-    let m = layers_at(world.xy, dx.xy, dy.xy);
-    let t = near * (1.0 - steep);
+  let far = 1.0 - smoothstep(600.0, 900.0, distance);
+  if (meadow && distance < 900.0) {
+    let m = meadow_look(world, normal, hollow.y, max(length(dx.xy), length(dy.xy)), distance, clumps);
+    color *= mix(vec3f(1.0), m.tint, far);
+    normal = normalize(normal - vec3f(m.push * far, 0.0));
+    occlusion *= mix(1.0, m.open_, far);
+  } else if (distance < 900.0 && steep < 1.0) {
+    // The picture's pixel is a quarter of a metre at best, and mostly one: molehills and cattle's paths finer than that, from the grass close by seen at some times its size
+    let a = textureSampleGrad(colors, samp_repeat, world.xy / 6.3, MAT_GRASS, dx.xy / 6.3, dy.xy / 6.3).g;
+    color *= mix(1.0, clamp(0.35 + 0.65 * 5.0 * a, 0.5, 1.6), (1.0 - steep) * far);
+  }
+  let close = select(near, 1.0 - smoothstep(15.0, 45.0, distance), meadow); // The clumps are a meadow's from there on
+  if (close > 0.0 && steep < 1.0) {
+    let m = layers_at(world.xy + frays(clumps), world.xy, dx.xy, dy.xy);
+    let t = close * (1.0 - steep);
     // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
     let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
     let under = leaf * (1.0 - smoothstep(12.0, 70.0, distance)) * (1.0 - steep);
@@ -187,11 +251,7 @@ fn ground_surface(rel: vec3f) -> Surface {
     roughness = mix(roughness, m.roughness, t);
     occlusion *= mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.5, m.height), t);
   }
-  let meadow = max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && ground_cover_at(world.xy) <= COVER_LONG;
-  if (meadow) {
-    if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
-    normal = no_mirror(normal, normalize(-rel));
-  }
+  if (meadow) { normal = no_mirror(normal, normalize(-rel)); }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
   if (meadow) { s.kind = KIND_LEAF; s.roughness = 0.95; }
@@ -247,7 +307,7 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
   let push = vec2f(hx - h, hy - h) / e * (0.10 + 0.8 * min(steep, 0.3)) * calm;
   // Froth in threads, where ripples stand high and the bed falls
   let thread = mix(smooth_noise(a * vec2f(9.0, 9.0) + h * 4.0), smooth_noise(b * vec2f(9.0, 9.0) + h * 4.0), share);
-  let foam = smoothstep(0.62, 0.95, h + 1.5 * min(steep, 0.3) - 0.12 + 0.35 * (thread - 0.5)) * 0.75;
+  let foam = smoothstep(0.62, 0.95, h + 1.5 * min(steep, 0.3) - 0.12 + 0.35 * (thread - 0.5)) * mix(0.25, 0.75, mix(smooth_noise(a * 31.0), smooth_noise(b * 31.0), share));
   let deep = smoothstep(0.0, 1.5, -edge);
   let bed = mix(vec3f(0.10, 0.10, 0.08), vec3f(0.035, 0.055, 0.05), deep);
   (*s).albedo = mix((*s).albedo, mix(bed, vec3f(0.75), foam), on);
@@ -257,9 +317,8 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
 }
 
 // The one or two materials that lie at a place, by the map of what covers it, each where it stands higher
-fn layers_at(world: vec2f, dx: vec2f, dy: vec2f) -> Material {
+fn layers_at(frayed: vec2f, world: vec2f, dx: vec2f, dy: vec2f) -> Material {
   let n = vec2f(textureDimensions(ground_cover));
-  let frayed = world + 0.8 * (vec2f(smooth_noise(world * 1.7), smooth_noise(world * 1.7 + 40.0)) - 0.5);
   let p = (frayed / (2.0 * COVER_HALF) + 0.5) * n - 0.5;
   let i = vec2i(floor(p));
   let f = p - floor(p);
