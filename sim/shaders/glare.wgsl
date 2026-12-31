@@ -1,6 +1,5 @@
 // Light scattered in the lens and the eye. It falls off as 1 / angle^2 (Vos and van den Berg, CIE 135/1, 1999), so that every doubling of the
 // angle holds the same share of it: the picture at half the size, a quarter and so on, blurred alike and summed with equal weights.
-// Times the exposure: white is 1.
 
 @group(1) @binding(0) var finer: texture_2d<f32>;
 @group(1) @binding(1) var wider: texture_2d<f32>;
@@ -17,11 +16,11 @@ fn halved(uv: vec2f) -> vec3f {
   return c;
 }
 @fragment fn first(v: Full) -> @location(0) vec4f {
-  // A half float ends at 65 kcd/m^2 x 1000, the sun's disc is some 1,500,000: what is as bright as can be is taken to be the sun
+  // The sky draws the sun's disc at 60,000 kcd/m^2 at the most (atmosphere.wgsl), a high sun's is some 1,500,000
   let c = halved(v.uv);
   let sun = globals.sun.w * 0.8 / (PI * 0.00465 * 0.00465);
-  let clipped = smoothstep(15000.0, 60000.0, luminance(c));
-  return vec4f(min(c * mix(1.0, sun / 60000.0, clipped) * globals.lens.w, vec3f(60000.0)), 1.0);
+  let clipped = smoothstep(15000.0, 60000.0, luminance(c) / globals.lens.w);
+  return vec4f(min(c * mix(1.0, sun / 60000.0, clipped), vec3f(60000.0)), 1.0);
 }
 @fragment fn down(v: Full) -> @location(0) vec4f { return vec4f(halved(v.uv), 1.0); }
 @fragment fn up(v: Full) -> @location(0) vec4f {

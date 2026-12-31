@@ -125,7 +125,8 @@ impl Cameras {
                 let from = around(self.anchor.at, 2.7 / self.zoom, back.x.atan2(back.y), 0.2);
                 Camera::looking(from, self.anchor.at + (back * 0.3 + DVec3::Z * 0.1) * self.zoom.min(1.0), 0.8)
             }
-            View::Orbit => Camera::looking(around(pose.position, 1.9 / self.zoom, 2.2, 0.25), pose.position, 0.7),
+            // As by a 28 mm lens at f/4 on 24 x 36 mm
+            View::Orbit => Camera { aperture: 0.007, ..Camera::looking(around(pose.position, 1.9 / self.zoom, 2.2, 0.25), pose.position, 0.7) },
             View::Onboard => {
                 let eye = pose.position + pose.attitude * render::airplane::ONBOARD;
                 let body = DQuat::from_mat3(&DMat3::from_cols(DVec3::Y, -DVec3::Z, -DVec3::X)); // Camera axes in the body's: right, up, back

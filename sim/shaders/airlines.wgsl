@@ -31,5 +31,5 @@ struct V {
 
 @fragment fn fs(v: V) -> @location(0) vec4f {
   let cover = clamp(v.across.y + 0.5 - abs(v.across.x), 0.0, 1.0) * v.color.a;
-  return vec4f(v.color.rgb * 0.8 / globals.lens.w * cover, cover);
+  return vec4f(v.color.rgb * 0.8 * cover, cover);
 }
