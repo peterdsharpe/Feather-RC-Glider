@@ -42,6 +42,11 @@ fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
   let size = vec2f(s.w * t.scale.x, s.z * t.scale.y); // Radius and height
   let middle = t.rel + vec3f(0.0, 0.0, size.y * 0.5);
   let radius = length(vec2f(size.x, size.y * 0.5));
+  for_eye(i, t, size, middle, radius);
+  for_shadows(i, t, middle, radius);
+}
+
+fn for_eye(i: u32, t: Tree, size: vec2f, middle: vec3f, radius: f32) {
   let distance = max(length(middle), 0.1);
   let v = (globals.view * vec4f(middle, 1.0)).xyz;
   let k = vec2f(globals.lens.x * globals.lens.y, globals.lens.x);
@@ -65,15 +70,8 @@ fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
   }
 }
 
-// The same for the shadows' cascades, whose light sees trees that the eye does not
-@compute @workgroup_size(64) fn shadows(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x + id.y * 4096u;
-  if (i >= u32(forest.place.w)) { return; }
-  let t = tree_of(i, trees[i]);
-  let s = forest.shapes[t.shape];
-  let size = vec2f(s.w * t.scale.x, s.z * t.scale.y);
-  let middle = t.rel + vec3f(0.0, 0.0, size.y * 0.5);
-  let radius = length(vec2f(size.x, size.y * 0.5));
+// The shadows' cascades: their light sees trees that the eye does not
+fn for_shadows(i: u32, t: Tree, middle: vec3f, radius: f32) {
   for (var c = 0u; c < 4u; c++) {
     let m = globals.cascades[c];
     let p = (m * vec4f(middle, 1.0)).xyz;
