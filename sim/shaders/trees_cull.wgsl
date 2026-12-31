@@ -6,13 +6,33 @@
 @group(1) @binding(3) var<storage, read_write> instances: array<Instance>;
 
 fn emit(bin: u32, i: Instance) {
-  let k = atomicAdd(&counts[bin * 5u + 1u], 1u);
-  if (k >= forest.bins[bin].y) { atomicSub(&counts[bin * 5u + 1u], 1u); return; }
+  // Of the small ones six corners each, of the others an instance
+  let small = bin >= FAR + 2u && bin < NEAR_SHADOW;
+  let count = bin * 5u + select(1u, 0u, small);
+  let step = select(1u, 6u, small);
+  let k = atomicAdd(&counts[count], step) / step;
+  if (k >= forest.bins[bin].y) { atomicSub(&counts[count], step); return; }
   instances[forest.bins[bin].x + k] = i;
 }
 
-const NEAR_SHADOW = KINDS * LEVELS + 2u; // After the pictures from afar: those with their depth, and the small ones without
+// The pictures from afar, those with their crown's depth and the small ones without, in rings of distance so that the near ones are drawn first and hide
+// the rest
+const FAR = KINDS * LEVELS;
+const RINGS = 5u;
+fn far_bin(pixels: f32, distance: f32) -> u32 {
+  if (pixels > SMALL) { return FAR + select(0u, 1u, distance > 250.0); }
+  return FAR + 2u + u32(clamp(log2(distance / 200.0), 0.0, f32(RINGS) - 1.0));
+}
+const NEAR_SHADOW = FAR + 2u + RINGS;
 const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
+
+// A forest from afar is many trees deep: the smaller they are on the screen, the fewer stand for all, the low ones gone first, and each somewhat wider.
+// How much so; 0: not this one
+fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
+  let share = clamp(pixels / forest.view.w, 0.25, 1.0);
+  let rank = mix(fract(t.seed.x * 61.7), 1.0 - saturate(height / 32.0), 0.4);
+  return saturate((share * 1.15 - rank) / 0.15) / sqrt(share);
+}
 
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x + id.y * 4096u;
@@ -36,12 +56,13 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
     var above = 1.0;
     for (var level = 0u; level < LEVELS; level++) {
       let have = smoothstep(steps[level] * 0.85, steps[level], pixels) * step(distance, ends[level]);
-      if (have > 0.0 && above > 0.0) { emit(t.shape * LEVELS + level, Instance(i, select(have, -1.0 + above, above < 1.0), wind)); }
+      if (have > 0.0 && above > 0.0) { emit(level * KINDS + t.shape, Instance(i, select(have, -1.0 + above, above < 1.0), wind)); }
       if (above < 1.0) { return; }
       above = 1.0 - have;
       if (above == 0.0) { return; }
     }
-    emit(KINDS * LEVELS + select(0u, 1u, pixels < SMALL), Instance(i, -1.0 + above, wind));
+    let wide = stands_for(t, size.y, pixels);
+    if (wide > 0.0) { emit(far_bin(pixels, distance), Instance(i, select(-1.0 + above, wide, pixels <= SMALL), wind)); }
   }
 }
 

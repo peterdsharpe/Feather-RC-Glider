@@ -26,7 +26,8 @@ struct Out {
 }
 struct Two { @location(0) albedo: vec4f, @location(1) normal: vec4f };
 @fragment fn fs(v: Out) -> Two {
-  let m = matter(vec3f(0.0), v.n, v.along, v.puff, v.uv, v.layer, v.toward, 0.4);
-  if (m.alpha == 0.0) { discard; }
+  let cover = spray_cover(v.uv, v.layer);
+  let m = matter(vec3f(0.0), v.n, v.along, v.puff, v.uv, v.layer, v.toward);
+  if (cover < 0.4) { discard; }
   return Two(vec4f(m.albedo, 1.0), vec4f(oct_encode(m.normal), 0.5 + 0.5 * v.deep, m.open));
 }

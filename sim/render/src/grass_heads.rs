@@ -1,4 +1,4 @@
-//! The meadow's flowers and seed heads as small meshes, each close by and from afar, by their real measures.
+//! The meadow's flowers and seed heads as small meshes, each close by, from some metres and from afar, by their real measures.
 
 use std::f32::consts::{PI, TAU};
 
@@ -249,12 +249,37 @@ fn head(kind: usize, near: bool) -> Mesh {
     m
 }
 
-/// All meshes in one list, and for each kind, near and far, its first vertex and how many.
+/// What stands for a head that is a few pixels large: two cards, one across its axis and one along it, each as large as the head looks from there, in its mean color.
+fn speck(m: &Mesh) -> Mesh {
+    let (mut all, mut middle, mut color, mut over, mut beside) = (0.0, Vec3::ZERO, [0.0; 4], 0.0, 0.0);
+    for t in m.0.as_chunks::<3>().0 {
+        let p = t.map(|v| Vec3::from(v.p));
+        let area = (p[1] - p[0]).cross(p[2] - p[0]) / 2.0;
+        let a = area.length();
+        all += a;
+        middle += a * (p[0] + p[1] + p[2]) / 3.0;
+        color = std::array::from_fn(|k| color[k] + a * t[1].color[k] as f32 / 255.0);
+        // Petals show from both sides; and those round an axis turn, in the mean over all sides, 2 / pi of their area to one that looks
+        over += area.z.abs();
+        beside += area.x.hypot(area.y) * 2.0 / PI;
+    }
+    let (middle, [r, g, b, through]) = (middle / all, color.map(|c| c / all));
+    let c = (r * r, g * g, b * b, through);
+    let mut out = Mesh::default();
+    for (size, up) in [(over, Vec3::Y), (beside, Vec3::Z)] {
+        let (x, y) = (Vec3::X * size.sqrt() / 2.0, up * size.sqrt() / 2.0);
+        out.quad([middle - x - y, middle + x - y, middle + x + y, middle - x + y], [Vec3::Z; 4], [c; 4]);
+    }
+    out
+}
+
+/// All meshes in one list, and for each kind, from near to far, its first vertex and how many.
 pub fn meshes() -> (Vec<Vertex>, Vec<[u32; 2]>) {
     let (mut all, mut parts) = (vec![], vec![]);
     for kind in 0..KINDS {
-        for near in [true, false] {
-            let mesh = head(kind, near).0;
+        let (near, far) = (head(kind, true), head(kind, false));
+        let speck = speck(&far);
+        for Mesh(mesh) in [near, far, speck] {
             parts.push([all.len() as u32, mesh.len() as u32]);
             all.extend(mesh);
         }
@@ -270,8 +295,8 @@ mod tests {
         for (i, [first, count]) in parts.iter().enumerate() {
             let mesh = &all[*first as usize..(first + count) as usize];
             let reach = mesh.iter().map(|v| v.p.iter().map(|x| x * x).sum::<f32>().sqrt()).fold(0.0, f32::max);
-            assert!((0.008..0.17).contains(&reach) && *count > 0 && count % 3 == 0, "{i}: {reach} m, {count}");
-            assert!(*count < if i % 2 == 0 { 2300 } else { 130 }, "{i}: {count} vertices");
+            assert!((0.004..0.17).contains(&reach) && *count > 0 && count % 3 == 0, "{i}: {reach} m, {count}");
+            assert!(*count < [2300, 130, 13][i % 3], "{i}: {count} vertices");
         }
     }
 }

@@ -37,6 +37,9 @@ pub struct Gpu {
 pub enum Into {
     /// The G-buffer, with depth.
     Opaque,
+    /// The G-buffer's depth alone, and then what of the same shapes has that depth: where many lie over one another, each pixel is written once.
+    Depth,
+    Seen,
     /// The shadow map: depth only, unless `fs` (for cut-out leaves).
     Shadow,
     /// Over the lit picture, tested against its depth, premultiplied.
@@ -108,7 +111,8 @@ impl Gpu {
         let layout = self.pipeline_layout(d.label, d.layouts);
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         let targets: Vec<_> = match d.into {
-            Into::Opaque => GBUFFER.iter().map(|&f| plain(f)).collect(),
+            Into::Opaque | Into::Seen => GBUFFER.iter().map(|&f| plain(f)).collect(),
+            Into::Depth => GBUFFER.iter().map(|&format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::empty() })).collect(),
             Into::Shadow => vec![],
             Into::Glass | Into::MovingGlass => vec![
                 Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL }),
@@ -120,7 +124,8 @@ impl Gpu {
         };
         let depth = |write, compare, bias| wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: Default::default(), bias };
         let depth_stencil = match d.into {
-            Into::Opaque | Into::Own { glass: false } => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
+            Into::Seen => Some(depth(false, wgpu::CompareFunction::Equal, Default::default())),
+            Into::Opaque | Into::Depth | Into::Own { glass: false } => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
             Into::Glass | Into::MovingGlass | Into::Own { glass: true } => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
             Into::Shadow => Some(depth(true, wgpu::CompareFunction::LessEqual, wgpu::DepthBiasState { constant: 1, slope_scale: 1.5, clamp: 0.0 })),
             Into::Target(_) | Into::Targets(_) => None,

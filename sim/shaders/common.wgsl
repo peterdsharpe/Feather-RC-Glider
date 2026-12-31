@@ -119,8 +119,11 @@ struct GBuffer {
   @location(3) motion: vec2f,   // rg16float: uv now less uv in the last frame, without jitter
 };
 // `rel` and `moved` as in uv_before
-fn gbuffer(s: Surface, rel: vec3f, moved: vec3f) -> GBuffer {
+fn motion_of(rel: vec3f, moved: vec3f) -> vec2f {
   let p = globals.view_proj_plain * vec4f(rel, 1.0);
-  let now = vec2f(0.5 + 0.5 * p.x / p.w, 0.5 - 0.5 * p.y / p.w);
-  return GBuffer(vec4f(s.albedo, s.occlusion), vec4f(oct_encode(s.normal), s.roughness, f32(s.kind) / 3.0), vec4f(s.metal, s.through, s.coat, 0.0), now - uv_before(rel, moved));
+  return vec2f(0.5 + 0.5 * p.x / p.w, 0.5 - 0.5 * p.y / p.w) - uv_before(rel, moved);
 }
+fn gbuffer_moving(s: Surface, motion: vec2f) -> GBuffer {
+  return GBuffer(vec4f(s.albedo, s.occlusion), vec4f(oct_encode(s.normal), s.roughness, f32(s.kind) / 3.0), vec4f(s.metal, s.through, s.coat, 0.0), motion);
+}
+fn gbuffer(s: Surface, rel: vec3f, moved: vec3f) -> GBuffer { return gbuffer_moving(s, motion_of(rel, moved)); }

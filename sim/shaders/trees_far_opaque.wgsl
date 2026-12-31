@@ -2,6 +2,7 @@
 @group(1) @binding(1) var<storage, read> trees: array<vec2u>;
 @group(1) @binding(2) var far_color: texture_2d_array<f32>;
 @group(1) @binding(3) var far_normal: texture_2d_array<f32>;
+@group(1) @binding(4) var<storage, read> instances: array<Instance>;
 
 // How far the crown's skin stands before the card, by its place on it from -1 to 1 [m]
 fn crown_before(shape: u32, scale: f32, at: vec2f, above: f32) -> f32 {
@@ -13,50 +14,86 @@ fn crown_before(shape: u32, scale: f32, at: vec2f, above: f32) -> f32 {
 
 struct Out {
   @builtin(position) position: vec4f,
-  @location(0) q: vec3f,
-  @location(1) @interpolate(flat) at: vec3f, // Place among the frames, level
-  @location(2) @interpolate(flat) what: vec3f, // Shape, turn, light through it
-  @location(3) @interpolate(flat) fade: f32,
-  @location(4) @interpolate(flat) moved: vec2f,
-  @location(5) rel: vec3f,
-  @location(6) @interpolate(flat) green: vec3f,
+  @location(0) @interpolate(linear) a: vec4f, // Place in the pictures of the three frames nearest round the direction
+  @location(1) @interpolate(linear) b: vec4f, // The third; motion on the screen
+  @location(2) @interpolate(flat) frames: vec4u, // Those frames, as x + 16 y; shape
+  @location(3) @interpolate(flat) share: vec4f, // How near the first is, and the first or second; level; fade
+  @location(4) rel: vec3f,
+  @location(5) @interpolate(flat) look: vec4f, // Its own green; light through it
+  @location(6) @interpolate(flat) turn: vec2f, // Cosine and sine
   @location(7) corner: vec2f,
   @location(8) @interpolate(flat) deep: vec3f, // Half the crown's depth [m], how much it is seen from above, its scale
 };
-@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
-  let t = tree_of(tree, trees[tree]);
+fn far_out(t: Tree, corner: vec2f, fade: f32, wind: vec2f, pixels: f32) -> Out {
   let middle = t.rel + vec3f(0.0, 0.0, forest.shapes[t.shape].z * 0.5 * t.scale.y);
-  let pixels = forest.shapes[t.shape].z * t.scale.y * forest.view.x / length(middle);
-  let corner = corner_of(i);
-  var f = far_card(t, corner, normalize(-middle), pixels);
-  if (pixels < SMALL) { f.rel *= 1.0 - 0.5 * forest.shapes[t.shape].w * t.scale.x / length(f.rel); } // At the crown's near side, which has the light
+  let f = far_card(t, corner, normalize(-middle), pixels);
   let top = vec3f(0.0, 0.0, max(corner.y, 0.0) * forest.shapes[t.shape].x);
   let now = sway(t, wind, top, 0.0, 0.0, globals.clock.x).xy;
   let was = sway(t, wind, top, 0.0, 0.0, globals.clock.x - globals.eye_moved.w).xy;
+  let rel = f.rel + vec3f(now, 0.0);
+  // The triangle of frames that the direction lies in, and how near it is to each
+  let base = min(floor(f.at), vec2f(f32(FRAMES - 2u)));
+  let part = f.at - base;
+  let upper = part.x + part.y > 1.0;
+  let first = base + select(vec2f(0.0), vec2f(1.0), upper);
+  let second = base + vec2f(1.0, 0.0);
+  let third = base + vec2f(0.0, 1.0);
+  let near = select(vec2f(1.0 - part.x - part.y, part.x), vec2f(part.x + part.y - 1.0, 1.0 - part.y), upper);
+  let frames = vec3u(vec3f(first.x, second.x, third.x) + 16.0 * vec3f(first.y, second.y, third.y));
   let through = select(select(0.7, 0.45, t.kind == 2u), 0.33, t.kind == 0u);
-  return Out(globals.view_proj * vec4f(f.rel + vec3f(now, 0.0), 1.0), f.q, vec3f(f.at, f.lod), vec3f(f32(t.shape), t.turn, through), fade, now - was, f.rel + vec3f(now, 0.0), own_green(t), corner, vec3f(f.deep, f.above, t.scale.x));
+  return Out(globals.view_proj * vec4f(rel, 1.0), vec4f(in_frame(t.shape, f.q, first), in_frame(t.shape, f.q, second)), vec4f(in_frame(t.shape, f.q, third), motion_of(rel, vec3f(now - was, 0.0))),
+    vec4u(frames, t.shape), vec4f(near.x, near.x + near.y, min(f.lod, 4.5), fade), rel, vec4f(own_green(t), through), vec2f(cos(t.turn), sin(t.turn)), corner, vec3f(f.deep, f.above, t.scale.x));
 }
-// What lies behind the crown's skin has its shade, sun or not
-fn shade_behind(v: Out, s: Seen) -> f32 {
-  let behind = crown_before(u32(v.what.x), v.deep.z, v.corner, v.deep.y) - (s.normal.z * 2.0 - 1.0) * v.deep.x;
-  return mix(0.42, 0.88, exp(-max(behind, 0.0) / 0.6));
+fn pixels_of(t: Tree) -> f32 {
+  let height = forest.shapes[t.shape].z * t.scale.y;
+  return height * forest.view.x / length(t.rel + vec3f(0.0, 0.0, height * 0.5));
 }
-struct Deep { @builtin(frag_depth) depth: f32, @location(0) albedo: vec4f, @location(1) normal: vec4f, @location(2) matter: vec4f, @location(3) motion: vec2f };
-// Too small on the screen for its depth to show: the card alone, which the depth test can then reject before it is drawn
-@fragment fn fs_small(v: Out) -> GBuffer {
+@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
+  let t = tree_of(tree, trees[tree]);
+  return far_out(t, corner_of(i), fade, wind, pixels_of(t));
+}
+// Drawn at the crown's near side, which has the light: at every pixel where it was, but nearer. All in one draw without instances, of which each costs as
+// much as many vertices
+@vertex fn vs_small(@builtin(vertex_index) i: u32) -> Out {
+  let placed = instances[i / 6u];
+  var t = tree_of(placed.tree, trees[placed.tree]);
+  t.scale.x *= placed.fade;
+  let o = far_out(t, corner_of(array(0u, 1u, 2u, 2u, 1u, 3u)[i % 6u]), 0.0, placed.wind, pixels_of(t));
+  return nearer(o, 1.0 - 0.5 * forest.shapes[t.shape].w * t.scale.x / length(o.rel));
+}
+fn nearer(o: Out, by: f32) -> Out {
+  var out = o;
+  out.rel = o.rel * by;
+  out.position = globals.view_proj * vec4f(out.rel, 1.0);
+  return out;
+}
+// A net of 4 by 5 cells over the crown's shape: the depth test can reject it before it is drawn, which a depth of each pixel's own forbids
+@vertex fn vs_round(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
+  let t = tree_of(tree, trees[tree]);
+  let cell = vec2u((i / 6u) % 4u, i / 24u);
+  let at = cell + array(vec2u(0u, 0u), vec2u(1u, 0u), vec2u(0u, 1u), vec2u(0u, 1u), vec2u(1u, 0u), vec2u(1u, 1u))[i % 6u];
+  let corner = vec2f(at) / vec2f(4.0, 5.0) * 2.0 - 1.0;
+  let o = far_out(t, corner, fade, wind, pixels_of(t));
+  return nearer(o, 1.0 - (crown_before(t.shape, t.scale.x, corner, o.deep.y) - 0.5) / length(o.rel));
+}
+
+// Where in the pictures: of the three frames one by chance, by how near each is, which the temporal pass makes one; z under 0: outside of it
+fn far_place(v: Out, dice: f32) -> vec3f {
+  var p = v.b.xy; var frame = v.frames.z;
+  if (dice < v.share.x) { p = v.a.xy; frame = v.frames.x; } else if (dice < v.share.y) { p = v.a.zw; frame = v.frames.y; }
+  return vec3f((vec2f(vec2u(frame % 16u, frame / 16u)) + p) / f32(FRAMES), 0.5 - max(abs(p.x - 0.5), abs(p.y - 0.5)));
+}
+@fragment fn fs(v: Out) -> GBuffer {
   let noise = noise_at(vec2u(v.position.xy));
-  let s = far_look(u32(v.what.x), v.q, v.at.xy, v.at.z, noise.zw);
-  if (s.color.a < 0.2 + 0.5 * noise.x) { discard; }
-  return gbuffer(tree_surface(s.color.rgb * shade_behind(v, s), turned(oct_decode(s.normal.xy), v.what.y), s.normal.w, v.what.z, normalize(-v.rel), v.green), v.rel, vec3f(v.moved, 0.0));
-}
-@fragment fn fs(v: Out) -> Deep {
-  let noise = noise_at(vec2u(v.position.xy));
-  if (noise.y < -v.fade) { discard; }
-  let s = far_look(u32(v.what.x), v.q, v.at.xy, v.at.z, noise.zw);
-  if (s.color.a < 0.2 + 0.5 * noise.x) { discard; }
-  // Where the picture's depth has it: so its boughs have the sun or the shadow of their own place
-  let before = (s.normal.z * 2.0 - 1.0) * v.deep.x;
-  let nearer = clamp(1.0 - before / length(v.rel), 0.1, 2.0);
-  let g = gbuffer(tree_surface(s.color.rgb * shade_behind(v, s), turned(oct_decode(s.normal.xy), v.what.y), s.normal.w, v.what.z, normalize(-v.rel), v.green), v.rel * nearer, vec3f(v.moved, 0.0));
-  return Deep(v.position.z / nearer, g.albedo, g.normal, g.matter, g.motion);
+  let at = far_place(v, noise.z);
+  if (at.z < 0.0) { discard; }
+  let color = textureSampleLevel(far_color, samp, at.xy, v.frames.w, v.share.z);
+  if (color.a < 0.2 + 0.5 * noise.x || noise.y < -v.share.w) { discard; }
+  let normal = textureSampleLevel(far_normal, samp, at.xy, v.frames.w, max(v.share.z - 1.0, 0.0)); // Half as fine
+  // What lies behind the crown's skin has its shade, sun or not
+  let behind = crown_before(v.frames.w, v.deep.z, v.corner, v.deep.y) - (normal.z * 2.0 - 1.0) * v.deep.x;
+  let shade = mix(0.42, 0.88, exp(-max(behind, 0.0) / 0.6));
+  let n = oct_decode(normal.xy);
+  let turned = vec3f(n.x * v.turn.x - n.y * v.turn.y, n.x * v.turn.y + n.y * v.turn.x, n.z);
+  return gbuffer_moving(tree_surface(color.rgb * shade, turned, normal.w, v.look.w, normalize(-v.rel), v.look.rgb), v.b.zw);
 }
