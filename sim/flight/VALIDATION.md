@@ -161,7 +161,7 @@ incidence all of them leave between 0 and 0.4° at these speeds.
 
 ### A propeller at an angle to the air
 
-It turns clockwise as seen from behind, in the CAD (`feather/cad/pod.py`) and here; so its torque rolls the airplane left, and with the nose up its right side pulls more: the nose goes left (the P-factor), nose right in a slip from the left. By blade elements the mean moment over a turn is w/2 times
+It turns clockwise as seen from behind, in the CAD (`feather/cad/pod.py`) and here; so its torque rolls the airplane left, and with the nose up its right side pulls more and the nose goes left (the P-factor); slipping to the right its upper side does, and the nose goes down. By blade elements the mean moment over a turn is w/2 times
 what the thrust gains by turning faster, w being the flow across the axis, whatever the blades are; so it is taken from the propeller's own data, and so is the force across the axis, a fin's, from its torque. The other effects of the angle (thrust and torque themselves) are of its square.
 
 | At full power, for each radian between axis and flow | 2.4 m/s | 3.0 | 4.05 |
