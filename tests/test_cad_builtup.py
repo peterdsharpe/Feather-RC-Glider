@@ -227,7 +227,8 @@ def test_web_covers_the_caps_whole_span(name):
     pieces = [q for q in web if isinstance(q, FlatPart)]
     spans = sorted((int(q.name.split("_")[1]) * width + q.outline[:, 0].min(), int(q.name.split("_")[1]) * width + q.outline[:, 0].max())
                    for q in pieces)
-    assert np.isclose(spans[0][0], b._brace(p)["y1"] * along / hs, atol=1e-6)
+    clear = root.t_web / 2 * abs(tip.x_spar - root.x_spar) / along  # Its square end's inner corner stands so far in of its middle, on a swept spar
+    assert np.isclose(spans[0][0], (b._brace(p)["y1"] + clear) * along / hs, atol=1e-6)
     for (_, end), (start, _) in zip(spans[:-1], spans[1:]):
         assert start <= end + 1e-6, (end, start)
     for q in pieces:
@@ -238,7 +239,7 @@ def test_web_covers_the_caps_whole_span(name):
     # No higher than its stock, though the gap widens by a layer's two strips where one ends; the web may stop at its last joint
     joint = np.isclose((wedge.path[0, 1] * along / hs + 0.01) % width, 0.0, atol=0.02)
     assert (joint or wedge.heights[0] <= b.WEB_DEPTH_MIN + 1e-3) and wedge.heights.max() <= wedge.section[1]
-    for y in np.linspace(b._brace(p)["y1"], wedge.path[0, 1] - 1e-3, 30):
+    for y in np.linspace(b._brace(p)["y1"] + clear, wedge.path[0, 1] - 1e-3, 30):
         assert b.Station(p, y).h_web >= b.WEB_DEPTH_MIN - 0.01, y
     assert wedge.path[-1, 1] >= ends.max() - 1e-6 or b.station(p, wedge.path[-1, 1] + 0.5).h_web <= b.DEPTH_MIN + 0.02
     for k, y_end in enumerate(ends):
@@ -283,7 +284,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
         for k in range(3):
             y = float(np.clip(ends[:, k, 1].mean(), 0, ys[-1]))
             st = b.station(p, y)
-            x = float(ends[:, k, 0].mean()) - st.x_spar + st.xs
+            x = float(b._unturn(ends[:, k][:, [0, 2]].mean(axis=0), st.t, st.x_spar, st.xs)[0])  # In the chord's frame, which a rib's twist turns
             lo, hi = sorted(ends[:, k, 2])
             top, low = (float(st.to_half(np.array([[x, f(0.0, x)]]))[0, 1]) for f in (st.z_upper, st.z_lower))
             sheets = (st.sv.riblet_sheet, st.sv.dbox_sheet) if st.kind in ("A", "A'") else (st.sv.riblet_sheet,)
@@ -291,9 +292,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
             assert thinnest or low - 0.05 < lo and hi < top + 0.05, (name_, k, lo - low, top - hi)
             if x < st.x_cap_aft - 0.1:  # Between the caps; at a tip whose caps are closer than the sheet, on their aft edges
                 assert q.thickness <= st.h_web + 0.02, name_
-                x_wedge = st.xs + np.sqrt(st.sv.le_strip_area) * 1e3 / 2  # Its aft face, in the chord's frame: a rib's twist moves it in the half's
-                z = (st.stack_inner(True, x_wedge) + st.stack_inner(False, x_wedge)) / 2
-                assert ends[:, k, 0].mean() == pytest.approx(st.to_half(np.array([[x_wedge, z]]))[0, 0], abs=0.05)
+                assert x == pytest.approx(st.xs + np.sqrt(st.sv.le_strip_area) * 1e3 / 2, abs=0.05)
 
 
 def test_notches_are_the_models_stack():
