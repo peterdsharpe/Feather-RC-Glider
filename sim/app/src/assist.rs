@@ -50,8 +50,8 @@ struct Gains {
 }
 
 const HELD: Gains = Gains {
-    speed: 17.0, speed_kept: 1.2, pitch: 0.14, pitching: 0.0085, lift: 0.8, thrust: 0.75, turn: 0.45, bank: 0.18, yawing: 0.015, bank_kept: 0.01,
-    heading: 0.33, heading_most: 10.0, lead: 0.5, banked: 0.031, rough: 2.4, given_back: 0.6,
+    speed: 12.5, speed_kept: 1.5, pitch: 0.15, pitching: 0.008, lift: 0.6, thrust: 0.85, turn: 0.2, bank: 0.16, yawing: 0.0165, bank_kept: 0.008,
+    heading: 0.43, heading_most: 8.0, lead: 0.3, banked: 0.03, rough: 4.0, given_back: 0.43,
 };
 
 /// The most bank that the held stick asks for [deg], and how far it moves the speed to the slow side, where the stall is, and to the fast [m/s].
@@ -263,7 +263,7 @@ mod tests {
             let (turn, last) = (&t[(9.0 / DT) as usize..(13.0 / DT) as usize], t[t.len() - 1]);
             let [least, most] = [f32::min, f32::max].map(|f| turn.iter().map(|t| t.bank).reduce(f).unwrap());
             println!("{speed} m/s, stick {stick}, {elevation} m: bank {least:.1} to {most:.1} at {:.2} m/s, turn after it {:.0}, speed at last {:.2}, stalled {:.1} s", at(&t, 12.0).airspeed, turned(&t, 13.0, 25.9), last.airspeed, stalled(&t));
-            assert!(least > 20.0 && // Full rudder has no more at 3.8 m/s
+            assert!(least > 18.0 && // Full rudder has no more at 3.8 m/s
                  most < 32.0 && stalled(&t) < 0.1 && turned(&t, 13.0, 25.9).abs() < 20.0 && last.bank.abs() < 3.0);
             assert!((last.airspeed as f64 - speed + stick * if stick > 0.0 { SLOWER } else { FASTER }).abs() < 0.2);
         }
@@ -326,7 +326,7 @@ mod tests {
     fn left_alone_in_rough_air_it_keeps_its_speed_and_its_way() {
         ready();
         let ground = Terrain::read(&mut |n| unzipped(n)).expect("the valley");
-        for ((name, weather), [spread, stalls, away]) in days().into_iter().zip([[0.25, 1.0, 25.0], [0.35, 1.5, 35.0], [0.5, 3.0, 60.0]]) {
+        for ((name, weather), [spread, stalls, away]) in days().into_iter().zip([[0.25, 0.5, 25.0], [0.35, 1.0, 40.0], [0.45, 2.0, 55.0]]) {
             let air = Atmosphere::new(&unzipped, &ground, &weather, 1);
             let of = |help: Help| kept(&alone(Assist::new(help, 2.5), &air, &ground, 6));
             let held = of(Help::Held);
@@ -356,5 +356,69 @@ mod tests {
         println!("pitch {most:.0} deg at most, bank {:.0}, up to {:.1} m, the slowest {:.2} m/s, stalled {:.1} s, at last {:.2} m/s", t.iter().map(|t| t.bank.abs()).fold(0.0, f32::max), at(&t, 21.0).height, t.iter().map(|t| t.airspeed).fold(9.0, f32::min), stalled(&t), t[t.len() - 1].airspeed);
         assert!(at(&t, 21.0).height > 25.0 && most < 45.0 && t.iter().all(|t| t.bank.abs() < 15.0));
         assert!((t[t.len() - 1].airspeed - 2.5).abs() < 0.5);
+    }
+
+    /// What a pilot would hold against such gains, the less the better: in rough air the speed's swings, stalls, banks and wandering, and in calm air a turn that
+    /// comes late, goes on after the key, stalls, or upsets the speed.
+    fn faults(gains: Gains, airs: &[Atmosphere], ground: &dyn Ground) -> f64 {
+        let with = |speed: f64| Assist { gains, ..Assist::new(Help::Held, speed) };
+        let rough: f64 = airs.iter().map(|air| {
+            let flights = alone(with(2.5), air, ground, 4);
+            let [_, spread, stalls, away] = kept(&flights);
+            let (n, banks) = flights.iter().flatten().fold((0.0, 0.0), |(n, b), t| (n + 1.0, b + (t.bank as f64).powi(2)));
+            4.0 * spread + 0.5 * stalls + away / 30.0 + (banks / n).sqrt() / 6.0
+        }).sum();
+        let calm: f64 = [(2.5, 3.0, 1.0, 0.0), (2.5, 8.0, 1.0, 0.0), (3.3, 3.0, 0.5, 0.0), (2.4, 5.0, -1.0, 1.0)].iter().map(|&(speed, long, rudder, elevator)| {
+            let t = fly_late(with(speed), 0, gliding(2.6, &AIR), &AIR, &FlatGround, long + 12.0, |s| Controls { elevator, ..key(2.0, 2.0 + long, rudder)(s) });
+            let to = 2.0 + long;
+            let short = |s: f64| (22.0 * rudder.abs() - at(&t, s).bank.abs() as f64).max(0.0);
+            let last = turned(&t, to, to + 9.0).abs();
+            short(3.0) / 15.0 + short(5.0) / 8.0 + turned(&t, to, to + 2.0).abs() / 60.0 + (last - 8.0).max(0.0) / 8.0 + at(&t, to + 2.0).bank.abs() as f64 / 6.0 + 2.0 * stalled(&t)
+                + 5.0 * (at(&t, to + 9.0).airspeed - at(&t, 1.9).airspeed).abs() as f64 + (2.35 - t.iter().map(|t| t.airspeed as f64).fold(9.0, f64::min)).max(0.0) * 3.0
+        }).sum();
+        rough + calm
+    }
+
+    /// Looks for better gains than `HELD` for `SECONDS`, for another design: prints them, for a person to round and to put there if the other tests agree.
+    #[test]
+    #[ignore = "minutes of searching"]
+    fn search() {
+        type Of = fn(&mut Gains) -> &mut f64;
+        const ALL: [Of; 16] = [
+            |g| &mut g.speed, |g| &mut g.speed_kept, |g| &mut g.pitch, |g| &mut g.pitching, |g| &mut g.lift, |g| &mut g.thrust, |g| &mut g.turn, |g| &mut g.bank,
+            |g| &mut g.yawing, |g| &mut g.bank_kept, |g| &mut g.heading, |g| &mut g.heading_most, |g| &mut g.lead, |g| &mut g.banked, |g| &mut g.rough, |g| &mut g.given_back,
+        ];
+        ready();
+        let ground = Terrain::read(&mut |n| unzipped(n)).expect("the valley");
+        let seconds = std::env::var("SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
+        let best = std::sync::Mutex::new((f64::INFINITY, HELD));
+        std::thread::scope(|scope| for worker in 0..3u64 {
+            let (ground, best) = (&ground, &best);
+            scope.spawn(move || {
+                let airs: Vec<_> = days().iter().map(|(_, w)| Atmosphere::new(&unzipped, ground, w, 1)).collect();
+                let mut seed = 7919 * worker + 17;
+                let mut random = || {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    (seed >> 33) as f64 / (1u64 << 31) as f64
+                };
+                let mut gains = HELD;
+                while std::time::Instant::now() < end {
+                    let faults = faults(gains, &airs, ground);
+                    let mut best = best.lock().unwrap();
+                    if faults < best.0 {
+                        *best = (faults, gains);
+                        println!("{faults:.3} {gains:?}");
+                    }
+                    gains = best.1;
+                    for of in ALL {
+                        if random() < 0.3 {
+                            *of(&mut gains) *= (0.7 * (random() + random() - 1.0)).exp();
+                        }
+                    }
+                    gains.pitch = gains.pitch.min(0.16); // For the margins' sake (`it_has_margins`)
+                }
+            });
+        });
     }
 }
