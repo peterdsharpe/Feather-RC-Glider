@@ -22,13 +22,14 @@ E, N = 2712030, 1194420
 HALF = 6000  # [m]
 ALL = 3000  # Within this, the small ones too [m]
 STEP = 0.5
+ROUGH = 0.25  # The least bend of a crown's surface between neighbors [m]: roofs have a tenth of it
 STAC = "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo."
 
 
 def newest(collection, ending, tiles):
     """The address of each tile's latest file."""
     found = {}
-    url = STAC + f"{collection}/items?bbox=8.77,46.82,8.98,46.97&limit=100"
+    url = STAC + f"{collection}/items?bbox=8.77,46.82,9.01,46.97&limit=100"
     while url:
         page = json.load(urllib.request.urlopen(url))
         for item in page["features"]:
@@ -83,47 +84,49 @@ def trees_of(block):
     part = np.s_[r0 : row + size + pad, c0 : col + size + pad]
     ground = DATA[1][part]
     over = np.nan_to_num(np.clip(DATA[0][part] - ground, 0, 50))
-    # A roof or a rock is smooth where a crown is rough: the residue from a plane, by local moments
-    rough = np.sqrt(ndimage.uniform_filter((over - ndimage.gaussian_filter(over, 2)) ** 2, 7))
+    # A roof or a rock is plane where a crown is rough: how it bends, by the median, that a ridge or an eave does not move
+    rough = ndimage.median_filter(np.abs(ndimage.laplace(over)), 7)
     slope = np.hypot(*np.gradient(np.nan_to_num(ndimage.gaussian_filter(ground, 2)), STEP))
     picture = DATA[2][:, r0 // 4 : r0 // 4 + over.shape[0] // 4 + 1, c0 // 4 : c0 // 4 + over.shape[1] // 4 + 1].astype(np.float32)
-    picture = np.stack([ndimage.uniform_filter(c, 3) for c in picture])
     soft = ndimage.gaussian_filter(over, 1.0)
     peak = (soft == ndimage.maximum_filter(soft, 3)) & (soft > 0.9)
     y, x = np.nonzero(peak)
     h = over[np.clip(y[:, None] + [-1, 0, 1, 0, 0], 0, over.shape[0] - 1), np.clip(x[:, None] + [0, 0, 0, -1, 1], 0, over.shape[1] - 1)].max(1)
     red, green, blue = picture[:, np.minimum(y // 4, picture.shape[1] - 1), np.minimum(x // 4, picture.shape[2] - 1)]
-    leafy = (green > blue * 1.02) & (green > red * 0.96)
-    keep = leafy & (rough[y, x] > np.clip(0.035 * h, 0.12, 0.5)) & (slope[y, x] < 1.9)
+    # Leaves are green, or in the shade, which the picture shows dark and blue; roofs and rocks are neither
+    light = (red + green + blue) / 3
+    leafy = (green > np.maximum(blue * 1.02, red * 0.96)) | ((light < 62) & (h > 4))
+    keep = leafy & (rough[y, x] > ROUGH) & (slope[y, x] < 1.9)
     x, y, h, red, green, blue = (v[keep] for v in (x, y, h, red, green, blue))
+    rough = rough[y, x]
     if not len(x):
-        return np.zeros((0, 8))
+        return np.zeros((0, 9))
     # The highest first; within its crown no other
     order = np.argsort(-h)
-    x, y, h, red, green, blue = (v[order] for v in (x, y, h, red, green, blue))
+    x, y, h, red, green, blue, rough = (v[order] for v in (x, y, h, red, green, blue, rough))
     near = spatial.cKDTree(np.column_stack([x, y]) * STEP)
     alive = np.ones(len(x), bool)
     for i in range(len(x)):
         if alive[i]:
             others = near.query_ball_point(near.data[i], 0.9 + 0.055 * h[i])
             alive[[j for j in others if j > i]] = False
-    x, y, h, red, green, blue = (v[alive] for v in (x, y, h, red, green, blue))
+    x, y, h, red, green, blue, rough = (v[alive] for v in (x, y, h, red, green, blue, rough))
     # The crown: out along twelve rays to where it is down to half its height, or rises again to a neighbor
     turn = np.arange(12) * np.pi / 6
     reach = np.arange(1, 17)
     rays = ndimage.map_coordinates(soft, [(y[:, None, None] + np.sin(turn)[:, None] * reach).ravel(), (x[:, None, None] + np.cos(turn)[:, None] * reach).ravel()], order=1).reshape(len(x), 12, 16)
-    ends = (rays < 0.5 * h[:, None, None]) | (np.diff(rays, axis=2, prepend=soft[y, x][:, None, None]) > 0.15)
+    ends = (rays < 0.5 * h[:, None, None]) | (np.diff(rays, axis=2, prepend=np.repeat(soft[y, x][:, None, None], 12, axis=1)) > 0.15)
     radius = np.where(ends.any(2), ends.argmax(2) + 0.5, 16).mean(1) * STEP
     steep = (h - rays[:, :, 2].mean(1)) / 1.5 / np.maximum(h, 5) ** 0.5  # How it falls away from its top in 1.5 m
     light = (red + green + blue) / 3
     kind = np.zeros(len(x))
-    broad = ((steep < 0.42) & (green > 62)) | ((light > 92) & (steep < 0.6))
+    broad = ((steep < 0.42) & (green > 62) & (light > 45)) | ((light > 92) & (steep < 0.6))
     kind[broad] = 1
     kind[~broad & (light > 88) & (h > 6)] = 2
     kind[h < 3.0] = 3
     inside = (y + r0 >= row) & (y + r0 < row + size) & (x + c0 >= col) & (x + c0 < col + size)
     foot = np.nan_to_num(ground)[y, x]
-    return np.column_stack([(x + c0 + 0.5) * STEP, (y + r0 + 0.5) * STEP, foot, h, radius, kind, steep, light])[inside]
+    return np.column_stack([(x + c0 + 0.5) * STEP, (y + r0 + 0.5) * STEP, foot, h, radius, kind, steep, light, rough])[inside]
 
 
 def main(out, cache):
@@ -140,7 +143,7 @@ def main(out, cache):
     keep &= ~shrub | (np.random.default_rng(1).random(len(t)) < np.clip(1.4 - away / 2000, 0.25, 1.0))
     t = t[keep][np.argsort(away[keep], kind="stable")]
     print(len(t), "trees; of each kind", np.bincount(t[:, 5].astype(int)), "within 3 km", (np.hypot(t[:, 0] - HALF, t[:, 1] - HALF) < 3000).sum())
-    for name, i in (("height", 3), ("radius", 4), ("steep", 6), ("light", 7)):
+    for name, i in (("height", 3), ("radius", 4), ("steep", 6), ("light", 7), ("rough", 8)):
         print(name, [np.percentile(t[t[:, 5] == k, i], [5, 25, 50, 75, 95]).round(2).tolist() for k in range(4) if (t[:, 5] == k).any()])
     low, step = 500.0, 0.05
     record = np.zeros(len(t), [("x", "<u2"), ("y", "<u2"), ("z", "<u2"), ("height", "u1"), ("crown", "u1")])

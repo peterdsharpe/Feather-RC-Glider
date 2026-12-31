@@ -6,7 +6,7 @@ struct Params {
   airplane: mat4x4f,   // World to the airplane's geometry axes
   feet: vec4f,         // Whose feet part the grass: world x, y; radius; whether the airplane is down in it
   reach: vec4f,        // Blades: spacing of the finest lattice, and to what distance it is whole [m]; flowers: the same
-  far: vec4f,          // Where the last plants end [m]; pixels per radian; spare
+  far: vec4f,          // Where the last grass ends [m]; pixels per radian; where the last flowers end; spare
 };
 struct Tile { cell: vec2i, level: u32, flowers: u32 };
 struct Blade {
@@ -37,8 +37,10 @@ const LEVELS = 8u;
 const TILES = 48u;     // Along a level's side
 const BLADES = 16;     // Along a tile's side
 const LEAN_SIDE = 128.0;
-const BLADE_BINS = 3u;
-const BLADE_ROOM = array(60000u, 160000u, 400000u);
+const SHADOWED = 7.5; // As far as the first cascade goes [m]
+const BLADE_BINS = 4u; // Near to far, and those near enough to throw shadows
+const BLADE_FIRST = array(0u, 50000u, 200000u, 500000u);
+const BLADE_ROOM = array(50000u, 150000u, 300000u, 60000u);
 const HEAD_KINDS = 10u;
 const HEAD_ROOM = 12000u;
 
@@ -64,7 +66,7 @@ fn in_view(rel: vec3f, radius: f32) -> bool {
   let rel = vec3f(world, ground_at(world)) - globals.eye.xyz;
   let end = 2.0 * whole(level, flowers);
   let radius = side * 0.75 + 0.5;
-  if (length(rel) - radius > end || length(rel) - radius > params.far.x || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
+  if (length(rel) - radius > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
   let i = atomicAdd(&tile_count[0], 1u);
   if (i < arrayLength(&tiles)) { tiles[i] = Tile(cell, level, flowers); } else { atomicSub(&tile_count[0], 1u); }
 }
@@ -91,7 +93,7 @@ fn tip_of(natural: vec2f, lean: vec2f, length_: f32) -> vec3f {
 fn emit_blade(bin: u32, b: Blade) {
   let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
   if (i >= BLADE_ROOM[bin]) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
-  blades[i + select(0u, select(BLADE_ROOM[0], BLADE_ROOM[0] + BLADE_ROOM[1], bin == 2u), bin > 0u)] = b;
+  blades[BLADE_FIRST[bin] + i] = b;
 }
 
 // What lies or stands on the grass: how high it leaves it there [m over the ground], and which way it pushes it
@@ -139,7 +141,7 @@ fn pressed(world: vec3f) -> vec3f {
   let distance = length(rel);
 
   // By rank: where this one ends
-  let end = min(whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z), params.far.x * (0.45 + 0.55 * a.w));
+  let end = min(whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z), select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w));
   let left = saturate((end - distance) / (0.18 * end));
   if (left <= 0.0) { return; }
   let wide = max(distance / whole(0u, tile.flowers), 1.0);
@@ -164,7 +166,7 @@ fn pressed(world: vec3f) -> vec3f {
     if (kind == 1u) { color *= vec3f(0.82, 0.95, 1.1); }
     if (kind == 3u) { color = mix(vec3f(0.045, 0.095, 0.022), vec3f(0.075, 0.125, 0.03), kin.z); }
     if (kind == 2u) { color = mix(vec3f(0.13, 0.135, 0.05), vec3f(0.25, 0.19, 0.10), kin.y); }
-    let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.6) * select(1.0, 0.2, kind == 3u);
+    let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
     color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
 
     let natural = out * tilt;
@@ -179,12 +181,14 @@ fn pressed(world: vec3f) -> vec3f {
     let square = normalize(vec2f(-rel.y, rel.x)) * select(-1.0, 1.0, dot(across, vec2f(-rel.y, rel.x)) > 0.0);
     let side = normalize(mix(across, square, 0.35 + 0.65 * smoothstep(0.0, 0.3, far)));
     // Not in the lens
-    let clear = smoothstep(0.12, 0.35, distance - 0.0);
+    let clear = smoothstep(0.12, 0.35, distance);
     let pixel = length_ * params.far.y / distance;
-    let bin = select(select(2u, 1u, pixel > 45.0), 0u, pixel > 190.0);
-    let rows = array(8u, 4u, 2u)[bin];
-    emit_blade(bin, Blade(vec4f(rel, length_), vec4f(tip, half * wide * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
-      pack4x8unorm(vec4f(f32(kind) / 8.0, f32(rows) / 16.0, far, g.height / 0.8))));
+    let bin = select(select(2u, 1u, pixel > 60.0), 0u, pixel > 260.0);
+    let rows = array(6u, 3u, 1u)[bin];
+    let blade = Blade(vec4f(rel, length_), vec4f(tip, half * wide * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
+      pack4x8unorm(vec4f(f32(kind) / 8.0, f32(rows) / 16.0, far, g.height / 0.8)));
+    emit_blade(bin, blade);
+    if (distance < SHADOWED) { emit_blade(3u, blade); }
     return;
   }
 
@@ -216,8 +220,9 @@ fn pressed(world: vec3f) -> vec3f {
   let half = select(0.0009, 0.0016, kind == 4u) * left * max(distance * 1.1 / params.far.y / 0.0018, 1.0);
   if (distance < 60.0) {
     let side = normalize(vec2f(-rel.y, rel.x));
-    emit_blade(select(2u, 1u, near), Blade(vec4f(rel, length_), vec4f(tip, half), pack4x8unorm(vec4f(sqrt(stem), 0.3)), pack2x16float(side), pack2x16float(moved),
-      pack4x8unorm(vec4f(2.0 / 8.0, select(2.0, 4.0, near) / 16.0, far, g.height / 0.8))));
+    let bin = select(2u, 1u, near);
+    emit_blade(bin, Blade(vec4f(rel, length_), vec4f(tip, half), pack4x8unorm(vec4f(sqrt(stem), 0.3)), pack2x16float(side), pack2x16float(moved),
+      pack4x8unorm(vec4f(2.0 / 8.0, select(1.0, 3.0, near) / 16.0, far, g.height / 0.8))));
   }
   // As grass.wgsl's curve ends
   let axis = normalize(tip - vec3f(tip.xy * 0.2, 0.5 * tip.z + 0.25 * length_));

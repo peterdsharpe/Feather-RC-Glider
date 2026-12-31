@@ -189,7 +189,7 @@ impl Renderer {
         let layouts = Layouts {
             plain: gpu.layout("plain", all, &common),
             world: gpu.layout("world", all, &types),
-            cascade: gpu.layout("cascade", wgpu::ShaderStages::VERTEX, &[bind::UNIFORM_AT]),
+            cascade: gpu.layout("cascade", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::UNIFORM_AT]),
         };
         let globals = gpu.empty_buffer("globals", size_of::<Globals>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let sampler = |label, filter: bool, address, compare, anisotropy| {
@@ -231,13 +231,16 @@ impl Renderer {
         let eye = Eye::new(&gpu);
         let picture = Picture::new(&gpu, &layouts);
         let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
-        let layers: Vec<Box<dyn Layer>> = vec![
+        let mut layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
             Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, assets)),
             Box::new(Airplane::new(&gpu, &layouts, assets)),
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
             Box::new(AirLines::new(&gpu, &layouts)),
         ];
+        if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, assets) {
+            layers.push(Box::new(trees));
+        }
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
         Self {
