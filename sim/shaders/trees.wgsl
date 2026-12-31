@@ -1,0 +1,72 @@
+// Trees: where each stands, which of the grown ones stands for it, how it moves, and the frames of the pictures that stand for it from afar.
+
+const KINDS = 12u; // As trees_grow.rs has them
+const LEVELS = 3u;
+struct Forest {
+  place: vec4f,                // Side of the square [m], its lowest height over the world's zero, step of height [m]; how many trees
+  view: vec4f,                 // Pixels per radian; spare
+  shapes: array<vec4f, KINDS>, // Height and radius as grown; and what they reach
+  bins: array<vec4u, 80>,      // First instance, room
+};
+struct Tree { rel: vec3f, turn: f32, scale: vec2f, kind: u32, shape: u32, seed: vec2f }; // scale: across and up; seed: two random numbers
+struct Instance { tree: u32, fade: f32, wind: vec2f };
+
+fn tree_dice(i: u32) -> vec4f {
+  var v = vec2u(i * 1664525u + 1013904223u, i * 22695477u + 1u);
+  v = v ^ (v >> vec2u(16u)); v *= 73244475u; v = v ^ (v >> vec2u(16u)); v *= 73244475u; v = v ^ (v >> vec2u(16u));
+  return vec4f(vec4u(v & vec2u(0xffffu), v >> vec2u(16u))) / 65536.0;
+}
+fn tree_of(i: u32, bits: vec2u) -> Tree {
+  let r = tree_dice(i);
+  let at = vec2f(vec2u(bits.x & 0xffffu, bits.x >> 16u)) * (forest.place.x / 65536.0) - forest.place.x / 2.0 + (r.xy - 0.5) * 0.18;
+  let z = f32(bits.y & 0xffffu) * forest.place.z + forest.place.y;
+  let height = f32((bits.y >> 16u) & 0xffu) * 0.2;
+  let radius = f32((bits.y >> 24u) & 31u) * 0.25;
+  let kind = bits.y >> 29u;
+  let b = select(0u, 1u, r.z > 0.5);
+  var shape = 0u;
+  if (kind == 0u) { shape = select(select(select(5u, 4u, height > 6.0), 2u + b, height > 12.0), b, height > 21.0); }
+  else if (kind == 1u) { shape = select(select(8u, 7u, height > 10.0), 6u, height > 15.0); }
+  else if (kind == 2u) { shape = 9u; }
+  else { shape = 10u + b; }
+  let s = forest.shapes[shape];
+  let up = height / s.x;
+  // The crowns as measured, within what a tree of its kind can have
+  let across = clamp(radius * 1.15 / s.y, 0.75 * up, 1.45 * up);
+  return Tree(vec3f(at, z - 0.15) - globals.eye.xyz, r.w * 2.0 * PI, vec2f(across, up), kind, shape, r.xz);
+}
+fn turned(v: vec3f, turn: f32) -> vec3f { let c = cos(turn); let s = sin(turn); return vec3f(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
+
+// How far a part has gone with the wind [m]: a trunk of 28 m sways at a quarter of a hertz and gives 0.4 m at its top in 8 m/s, a branch shivers
+fn sway(t: Tree, wind: vec2f, local: vec3f, swing: f32, phase: f32, time: f32) -> vec3f {
+  let speed = length(wind);
+  let height = t.scale.y * forest.shapes[t.shape].x;
+  let up = saturate(local.z / forest.shapes[t.shape].x);
+  let w = 1.6 * pow(28.0 / max(height, 1.5), 0.7);
+  let a = t.seed.x * 6.28 + w * time;
+  let give = 0.0065 * speed * (height / 28.0) * up * up;
+  let trunk = give * (wind * (1.0 + 0.6 * sin(a)) + 0.35 * vec2f(-wind.y, wind.x) * sin(1.13 * a + 2.0));
+  let b = 6.28 * (phase + t.seed.y) + (7.0 + 5.0 * phase) * time;
+  let k = 0.010 * speed * swing * (1.0 + 0.5 * sin(0.7 * time + 9.0 * t.seed.x));
+  return vec3f(trunk + k * vec2f(sin(b), cos(1.3 * b)), k * 1.2 * sin(1.1 * b + 1.0));
+}
+
+// ---- The pictures from afar: from FRAMES x FRAMES directions over the upper half of the sphere, by the hemi-octahedral map
+const FRAMES = 10u;
+fn direction_of(frame: vec2u) -> vec3f {
+  let e = vec2f(frame) / f32(FRAMES - 1u) * 2.0 - 1.0;
+  let p = vec2f(e.x + e.y, e.x - e.y) * 0.5;
+  return normalize(vec3f(p, 1.0 - abs(p.x) - abs(p.y)));
+}
+fn frame_place(d: vec3f) -> vec2f {
+  let p = d.xy / (abs(d.x) + abs(d.y) + max(d.z, 0.0));
+  return (vec2f(p.x + p.y, p.x - p.y) * 0.5 + 0.5) * f32(FRAMES - 1u);
+}
+struct View { right: vec3f, up: vec3f, half: vec3f }; // half: what the frame shows to each side, and in depth [m]
+fn view_from(d: vec3f, shape: u32) -> View {
+  let s = forest.shapes[shape];
+  let right = normalize(select(vec3f(-d.y, d.x, 0.0), vec3f(0.0, 1.0, 0.0), d.z > 0.999));
+  let c = length(d.xy);
+  return View(right, cross(d, right), vec3f(s.w, s.z * 0.5 * c + s.w * d.z, s.z * 0.5 * d.z + s.w * c) * 1.04);
+}
+fn middle_of(shape: u32) -> vec3f { return vec3f(0.0, 0.0, forest.shapes[shape].z * 0.5); }
