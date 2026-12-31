@@ -264,7 +264,7 @@ def _gauge_is_the_ribs_lower_edge(a_strip, i, y, g):
 
 def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
     """With a tip airfoil of its own (`geometry.wing_airfoil_at`), each rib's lower edge, and so its gauge and the
-    rails under it, is its station's airfoil's lower surface."""
+    rails under it, is its station's airfoil's lower surface to the spar, and its rib's own lower edge behind it."""
     p = copy.deepcopy(a_strip)
     p["wing_tip_airfoil_upper_weights"] = (1.3 * np.asarray(p["wing_airfoil_upper_weights"], dtype=float)).tolist()
     p["wing_tip_airfoil_lower_weights"] = (0.7 * np.asarray(p["wing_airfoil_lower_weights"], dtype=float)).tolist()
@@ -281,7 +281,9 @@ def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
         x_le = float(jig.geo.wing_leading_edge_x(p, c / 1e3, y / hs)) * 1e3
         u = (1 - np.cos(np.linspace(0, np.pi, jig.wing.n_points))) / 2  # `wing.section`'s points
         u = u[u < 0.5]  # Ahead of its trailing-edge thickening
-        expected = af.lower_coordinates(u)[:, 1] * c
+        expected = jig.con.wing_lower_side(p, y / hs, u)[0] * c
+        nose = u < p["spar_x_over_c"]
+        assert np.allclose(expected[nose], af.lower_coordinates(u[nose])[:, 1] * c)
         assert np.allclose(jig.lower_edge(p, y, x_le + u * c), expected, atol=1e-6), i
         root = jig.geo.make_wing_airfoil(p).lower_coordinates(u)[:, 1] * c
         assert i < len(ys) - 1 or np.abs(expected - root).max() > 0.05  # At the tip, not the root's airfoil

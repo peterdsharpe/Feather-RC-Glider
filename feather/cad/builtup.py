@@ -690,6 +690,7 @@ class Station:
 
         x_s = self.rib_cap_scarf(x_tail_end)
         over = np.linspace(self.x_te, self.c - 1e-6, 40)
+        over = over[(over == self.x_te) | (over > self.x_te + self.t_rc / 2)]  # The section turns there, and a thick cap's inside would fold
         room = np.flatnonzero(over_strip(over) >= 0.02)  # Beyond the last, feathered out: thinner than a glue line [mm]
         over = over[: room[-1] + 1] if len(room) and lap else over[:1]
         b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_s)[:, 0]

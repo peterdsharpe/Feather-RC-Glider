@@ -169,7 +169,7 @@ def test_each_station_its_own_airfoil():
             st = r["station"]
             af = geo.wing_airfoil_at(p, st.eta)
             assert np.allclose(st.outer_upper[:, 1], af.upper_coordinates(st.x_over_c)[:, 1] * st.c, atol=1e-9)
-            assert np.allclose(st.outer_lower[:, 1], af.lower_coordinates(st.x_over_c)[:, 1] * st.c, atol=1e-9)
+            assert np.allclose(st.outer_lower[:, 1], C.wing_lower_side(p, st.eta, st.x_over_c)[0] * st.c, atol=1e-9)
             for piece in r["pieces"].values():  # Every rib piece inside its own station's section
                 assert _inside(b._unturn(piece, st.t, st.x_spar, st.xs), st.contour, 1e-3).all(), r["y"]
         # The tip's section is the tip airfoil's, thicker than the root airfoil would make it there
