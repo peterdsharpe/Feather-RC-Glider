@@ -218,3 +218,12 @@ def test_optimization_builds_and_iterates():
     assert onp.all(onp.isfinite(chords)) and onp.all(chords > 0)
     assert sol(design.params["wing_twists"])[0] == 0  # The root's twist is the datum
     assert onp.isfinite(sol(outputs["sink_rate"]))
+
+
+def test_chord_bends_are_zero_or_less_for_a_concave_chord():
+    """The slopes over eta, uneven stations and all: straight is zero, a tip longer than its bay leads to is above it."""
+    bends = lambda chords, eta: geo.chord_bends(dict(wing_chords=chords, wing_station_eta=eta))  # noqa: E731
+    assert bends([0.2, 0.18, 0.12], [0, 0.25, 1.0]) == pytest.approx([-0.4, 0.0])
+    assert np.all(bends([0.2, 0.2, 0.18, 0.1], [0, 0.3, 0.6, 1.0]) <= 1e-12)
+    assert bends([0.2, 0.19, 0.17, 0.16], [0, 1 / 3, 2 / 3, 1.0])[-1] > 0
+    assert bends([0.2, 0.21, 0.17], [0, 0.5, 1.0])[0] > 0  # It grows outward

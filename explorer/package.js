@@ -154,7 +154,7 @@
     static_margin_dive: 'stability at the dive speed', boom_length: 'the boom’s length (the tube on hand)', vtail_taper: 'the V-tail no wider at its tips than at its root (the model does not see how the chord is spread along a panel, so it cannot price a wide tip)', design_confidence: `NeuralFoil’s confidence at least sink (at least ${L.design_confidence_min})`, confidence: `NeuralFoil’s confidence at the other speeds (at least ${L.confidence_min})`,
     turn_sideslip: `sideslip in the turn (at most ${f(L.turn_sideslip_max, 0)}°)`, turn_deflection: 'ruddervator throw in the turn', wing_divergence: 'the wing’s torsional divergence', boom_twist: `the boom’s twist under full rudder (at most ${f(L.boom_twist_max, 0)}°)`, LD: `glide ratio of at least ${f(L.LD_min, 0)}`,
     climb_rate: `climb of at least ${f(L.climb_rate_min, 1)} m/s`, total_ascent: `at least ${f(L.total_ascent_min, 0)} m per charge at full throttle`, trim_deflection: 'ruddervator throw to trim', trim_monotonic: 'more up-elevator the slower it flies', wing_rib_tail_depth: 'the thinnest rib tail that can be cut (an estimate)', wing_te_strip_buckling: 'the trailing-edge strip’s buckling',
-    wing_rib_cap_wrinkling: 'wrinkling of the rib caps under the film’s pull', airfoil_top_convex: 'an airfoil top without a hollow', wing_chords_fall: 'chords that never grow outward',
+    wing_rib_cap_wrinkling: 'wrinkling of the rib caps under the film’s pull', airfoil_top_convex: 'an airfoil top without a hollow', wing_chords_concave: 'a chord that never grows outward and is concave along the span',
     airfoil_surfaces_apart: 'an airfoil whose surfaces do not cross', tail_reversal: 'reversal of the ruddervators', tail_divergence: 'divergence of the tail’s panels', tail_roll: 'the tail rolling the boom over', vtail_adapter_bearing: 'the tail adapter’s sockets', battery_current: 'the battery’s current', climb_current: 'the ESC’s current', pod_clearance: 'the pod ending ahead of the wing',
     wing_dbox_shear_buckling: 'shear buckling of the D-box', wing_caps_fit: 'room for the web between the spar caps', wing_cap_buckling_on_web: 'buckling of the spar caps', wing_cap_compressive_strength: 'strength of the spar caps', vtail_sheet_strength: 'strength of the tail’s panels', aft_flex_in_range: 'flex of the wing’s aft section', wing_chords: 'the chords’ bounds',
   };
@@ -162,7 +162,7 @@
   // multipliers, which are per unit of its own measure, times that tenth. Those with no size to take a tenth of (a sign, an order) have null.
   const TENTH = {
     LD: L.LD_min, roll_control: L.roll_control_min, turn_sideslip: L.turn_sideslip_max, static_margin: L.static_margin_min, boom_twist: L.boom_twist_max, boom_length: p.boom_length,
-    confidence: L.confidence_min, design_confidence: L.design_confidence_min, leading_edge_radius: L.leading_edge_radius_min, trim_deflection: L.trim_deflection_max, climb_rate: L.climb_rate_min,
+    confidence: L.confidence_min, design_confidence: L.design_confidence_min, leading_edge_radius: 1, trim_deflection: L.trim_deflection_max, climb_rate: L.climb_rate_min,
     stall_progression: L.stall_progression_min, short_period: L.short_period_damping_min, dutch_roll: L.dutch_roll_damping_min,
   };
   const active = Object.entries(p).filter(([k]) => k.startsWith('multiplier_')).map(([k, v]) => {
