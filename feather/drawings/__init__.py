@@ -30,6 +30,7 @@ same. Run:
 
 import datetime
 import importlib
+import os
 import re
 import subprocess
 import sys
@@ -327,7 +328,10 @@ def _fit(s, n):
     return s if len(s) <= n else "..." + s[-(n - 3):]
 
 
-def _git_commit(repo: Path) -> str:
+def git_commit(repo: Path = Path(__file__).resolve().parents[2]) -> str:
+    """The commit that the code is at, "-dirty" if changed since. A copy without .git (on a cluster) has it from FEATHER_GIT."""
+    if "FEATHER_GIT" in os.environ:
+        return os.environ["FEATHER_GIT"]
     try:
         sha = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo, capture_output=True, text=True,
                              check=True).stdout.strip()
@@ -1974,7 +1978,7 @@ def make_package(params: dict, perf: dict, parts: list, path, source: str = "<pa
     path.parent.mkdir(parents=True, exist_ok=True)
     meta = dict(design=Path(source).stem if source != "<params>" else "design", name=drawing.plain_name(params),
                 date=datetime.date.today().isoformat(),
-                commit=_git_commit(Path(__file__).resolve().parents[2]), standin=standin_parts)
+                commit=git_commit(), standin=standin_parts)
     ctx = dict(parts=parts, meta=meta, standin=standin_parts)
     pages = []
     for f in SHEETS:

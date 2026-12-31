@@ -28,7 +28,6 @@ from the functions that size it in the model.
 """
 
 import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -131,21 +130,12 @@ def _aero_exports(params: dict, out_dir: Path) -> list:
     return make_cad.exports(params, out_dir)
 
 
-def _git(*args) -> str:
-    try:
-        return subprocess.run(["git", *args], capture_output=True, text=True, cwd=Path(__file__).resolve().parent,
-                              timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
-
-
 def _readme(out, name, source, params, totals, flown, tools, mats, problems, written) -> None:
-    dirty = "-dirty" if _git("status", "--porcelain", "--untracked-files=no") else ""
     lines = [
         f"{drawings.drawing.plain_name(params)}",
         f"CAD package {name}",
         f"Construction {params['wing_construction']} ({drawings.CONSTRUCTION.get(params['wing_construction'], '')}); "
-        f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {Path(source).name} at git {_git('rev-parse', '--short', 'HEAD')}{dirty}.",
+        f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {Path(source).name} at git {drawings.git_commit()}.",
         "Units: mm. Frames: the airplane's (x aft, y right, z up, origin at the wing root's leading edge); a wing half's",
         "parts in parts/ sit on the right half, with the dihedral; the left half is their mirror image.",
         "",
