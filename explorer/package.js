@@ -107,7 +107,7 @@
   }
   // Horizontal bars: [{name, value, text, color, hover}]
   function bars(div, items, title, t, o = {}) {
-    const n = narrow(), left = Math.min(n ? 150 : 270, 12 + (n ? 6.2 : 7.4) * Math.max(...items.map(q => q.name.length)));
+    const n = narrow(), left = Math.min(n ? 150 : 330, 12 + (n ? 6.2 : 7.4) * Math.max(...items.map(q => q.name.length)));
     const wrapped = items.map(q => ({ ...q, name: q.name.replace(/(\d) g$/, '$1\u00a0g') })).map(q => (n && q.name.length > 23 ? q.name.replace(/^(.{8,23}) /, '$1<br>') : q.name));
     const bar = { type: 'bar', orientation: 'h', x: items.map(q => q.value), y: items.map((_, k) => k), marker: { color: items.map(q => q.color) }, text: o.clear ? undefined : items.map(q => q.text), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink }, customdata: items.map(q => q.hover || q.name), hovertemplate: '%{customdata}<extra></extra>' };
     // `o.clear`: a line at that value, which the bars' texts keep to one side of
@@ -195,9 +195,9 @@
   const jointNeeds = j => [['the plate', j.plate_strength, j.plate_margin, j.plate_asked, 0], ['the glue', j.bond_strength, j.bond_margin, j.bond_asked, 1]].sort((a, b) => a[2] / a[3] - b[2] / b[3])
     .map(([what, holds, margin, asked, n]) => `${what} needs ${f(holds / margin / 1e6, n)} MPa, and ${f(holds / 1e6, 0)} is assumed${margin < 1 ? ' <span class="bad">(too weak)</span>' : margin < 0.995 * asked ? ` <span class="bad">(less than the ${f(asked, 2)} times asked)</span>` : ''}`).join('; ');
   // The wing's twisting off [m/s] if a number under it is wrong, against the speed required
-  const falls = V => `${f(V, 1)} m/s${V < required ? `, short of the ${f(required, 1)} required` : ''}`;
+  const falls = V => `${f(V, 1)} m/s${V < p.dive_speed ? `, <span class="bad">under the dive speed itself</span>` : V < required ? `, short of the ${f(required, 1)} required` : ''}`;
   const dboxShare = dc('dbox_shear_buckling'), dboxBends = dc('dbox_buckling_1g'), softShare = get(pk, 'soft_balsa', 'share') || 0.75;
-  const DBOX = ok(dboxShare) ? `At ${f(p.dive_speed, 1)} m/s its balsa sheet carries ${f(100 * dboxShare, 0)}% of the twisting load at which it buckles. That is with no factor of safety and with balsa’s nominal stiffness: sheet ${f(100 * (1 - softShare), 0)}% softer would make it about ${f(100 * dboxShare / softShare, 0)}%.${ok(dboxBends) ? ` In a pull-up the sheet on top buckles at about ${f(1 / dboxBends, 1)} g. The spar’s caps still carry the bending then, but the sheet no longer gives the wing all of its stiffness in twist: whether the wing would twist off in a fast pull-up is not known.` : ''}` : '';
+  const DBOX = ok(dboxShare) ? `At ${f(p.dive_speed, 1)} m/s its balsa sheet carries ${f(100 * dboxShare, 0)}% of the twisting load at which it buckles. No factor of safety is in that, and it takes balsa’s nominal stiffness: sheet ${f(100 * (1 - softShare), 0)}% softer would make it about ${f(100 * dboxShare / softShare, 0)}%.${ok(dboxBends) ? ` In a pull-up the sheet on top buckles at about ${f(1 / dboxBends, 1)} g. The spar’s caps still carry the bending then, but the sheet no longer gives the wing all of its stiffness in twist: whether the wing would twist off in a fast pull-up is not known.` : ''}` : '';
   const atRisk = () => {
     const j = pk.joint, step = whatIf('Drag of the open bottom'), heavy = whatIf('All-up mass +5')[0];
     const div = ok(ae.divergence_speed) ? ae.divergence_speed : null, s = pk.linkage, soft = pk.soft_balsa, twice = whatIf('A wing twice')[0], cut = cricut();
@@ -376,7 +376,7 @@
         return out.map(([a, b]) => ({ type: 'rect', x0: edge(V.indexOf(a), V.indexOf(a) - 1), x1: edge(V.indexOf(b), V.indexOf(b) + 1), y0: 0, y1: 1, yref: 'domain', fillcolor: rgba(color(c), 0.13), line: { width: 0 }, layer: 'below' }));
       });
       const shaded = q => ({ ...q, shapes: [...doubtful, ...(q.shapes || [])] });
-      chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panelPx: narrow() ? 190 : 230, x: { range: [0.96 * minOf(air.map(([k]) => d[k].speed)), vmax] }, mr: narrow() ? 20 : 120, panels: [
+      chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panelPx: narrow() ? 190 : 230, x: { range: [0.96 * minOf(air.map(([k]) => d[k].speed)), vmax] }, mr: narrow() ? 20 : 135, panels: [
         mk(`Sink rate [m/s]${doubtful.length ? '; shaded: the airfoil model is unsure' : ''}`, 'sink_rate', { traces: [...pts, ...mins], y: { range: inside('sink_rate') }, h: 1.3 }),
         mk(`Glide ratio L/D [–]; dotted: at least ${f(L.LD_min, 0)}`, 'LD', { y: { range: inside('LD') }, shapes: [hline(L.LD_min, t.ctx)], }),
         mk(`Elevator to trim, trailing edge down [deg]${maxOf(inside('elevator')) >= T ? `; dotted: at most ${f(T, 0)}` : ''}`, 'elevator', { y: { range: inside('elevator') }, ...(maxOf(inside('elevator')) >= T ? { shapes: [hline(T, t.ctx)] } : {}) }),
@@ -424,9 +424,9 @@
     const rows = q.speed.map((V, i) => row([`${f(V, 2)} m/s${Math.abs(V / p.speed - 1) < 1e-6 ? ' (least sink)' : ''}`, t2(q.dutch_roll_eigenvalue[i]), f(q.dutch_roll_damping[i], 2), t2(q.spiral_eigenvalue[i]), t2(q.phugoid_eigenvalue[i]), minus(100 * q.speed_margin[i], 1)]));
     const worstOf = (key, sign = 1) => q[key].reduce((a, v, i) => (ok(v) && (a < 0 || sign * v > sign * q[key][a]) ? i : a), -1);
     const wag = q.dutch_roll_damping[worstOf('dutch_roll_damping', -1)], left = wag >= 1 ? 0 : Math.exp(-2 * Math.PI * wag / Math.sqrt(1 - wag * wag)); // Of a swing, one swing later
-    const slowest_ = (key, what) => { const i = worstOf(key), s = q[key][i], x = Math.LN2 / Math.abs(s); return x > L.spiral_time_to_double_min ? `${what} stays about as it is` : s > 0 ? `${what} grows, doubling in ${f(x, 1)} s at ${f(q.speed[i], 1)} m/s: catch it` : `${what} fades by itself, by half in ${f(x, 1)} s at the slowest (${f(q.speed[i], 1)} m/s)`; };
+    const slowly = (key, what, grows = 'grows') => { const i = worstOf(key), s = q[key][i], x = Math.LN2 / Math.abs(s); return x > L.spiral_time_to_double_min ? `${what} stays about as it is` : s > 0 ? `${what} ${grows}, doubling in ${f(x, 1)} s at ${f(q.speed[i], 1)} m/s, and has to be stopped` : `${what} fades by itself, by half in ${f(x, 1)} s at the slowest (${f(q.speed[i], 1)} m/s)`; };
     const loose = worstOf('speed_margin', -1);
-    return `<h2>How it would handle</h2><p>To the pilot: a wag of the tail ${wag <= 0 ? 'grows' : left < 0.1 ? 'is gone within one swing' : `is down to ${f(100 * left, 0)}% after one swing`}; ${slowest_('spiral_eigenvalue', 'a bank left alone')}; ${slowest_('phugoid_eigenvalue', 'a slow swoop')}; and it holds its speed most loosely near ${f(q.speed[loose], 1)} m/s.</p>` +
+    return `<h2>How it would handle</h2><p>To the pilot: a wag of the tail ${wag <= 0 ? 'grows' : left < 0.1 ? 'is gone within one swing' : `is down to ${f(100 * left, 0)}% after one swing`}; ${slowly('spiral_eigenvalue', 'a bank left alone', 'steepens')}; ${slowly('phugoid_eigenvalue', 'a slow swoop')}; and it holds its speed most loosely near ${f(q.speed[loose], 1)} m/s.</p>` +
       table(['Glide', num('Dutch roll'), num('Its damping ratio [–]'), num('Spiral'), num('Slow pitch motion'), num('Speed stability [%]')], rows) +
       `<p class="meta">In ordinary air, controls held, at the glides at which the optimizer held its limits. Times are for a disturbance to halve or double. The Dutch roll is a wagging in yaw and roll, the spiral a bank that rights itself or steepens, and the slow pitch motion a swoop that trades height for speed. Gusts, and how fast the pilot and the servos react, are not in it.</p>`;
   };
@@ -479,12 +479,12 @@
         });
         return out;
       });
-      const stretches = q => list(q.map(([n, a, b]) => `${a === b ? `at ${f(a, 1)}` : `from ${f(a, 1)} to ${f(b, 1)}`} m/s in ${n}`));
-      const under = (key, held) => { const q = dips(key, held); return q.length ? ` It is under the ${pct(held, 0)}% that the optimizer held ${key === 'speed_margin' ? 'from each of its speeds to the next' : 'at each of its speeds in ordinary air'} ${stretches(q)}.` : ` The optimizer held ${pct(held, 0)}% at its own speeds, and no speed between them is under it.`; };
-      const weakest = `<p>${leastMargins.length ? `${named('The least static margin', leastMargins)}.${under('static_margin', L.static_margin_min)}` : ''}</p><p>${speedy.length ? `${named('The least speed stability', speedy)}.${under('speed_margin', L.speed_margin_min)} There the airplane is slow to come back to its trimmed speed, and a little elevator changes the speed a lot.` : ''}</p>`;
+      const stretches = q => air.map(([, n]) => [n, q.filter(x => x[0] === n)]).filter(x => x[1].length).map(([n, x]) => `${list(x.map(([, a, b]) => (f(a, 1) === f(b, 1) ? `at ${f(a, 1)}` : `from ${f(a, 1)} to ${f(b, 1)}`)))} m/s in ${n}`).join(', and ');
+      const under = (key, held) => { const q = dips(key, held); return ` The optimizer held ${pct(held, 0)}% ${key === 'speed_margin' ? 'on the whole from each of its speeds to the next' : 'at each of its speeds'}, in ordinary air. ${q.length ? `It is less than that ${stretches(q)}.` : 'It is nowhere less between them, nor in very smooth air.'}`; };
+      const weakest = `<p>${leastMargins.length ? `${named('The least static margin', leastMargins)}.${under('static_margin', L.static_margin_min)}` : ''}</p><p>${speedy.length ? `${named('The least speed stability', speedy)}.${under('speed_margin', L.speed_margin_min)} Where it is low, the airplane is slow to come back to its trimmed speed, and a little elevator changes the speed a lot.` : ''}</p>`;
       // What is good, only as far as it is
       const good = [
-        leastMargins.every(q => q[1] > 0) && speedy.every(q => q[1] > 0) ? 'at every speed it was designed for, it comes back to its trim in pitch by itself' : '',
+        leastMargins.every(q => q[1] > 0) && speedy.every(q => q[1] > 0) ? 'the static margin and the speed stability are above zero at every speed it was designed for' : '',
         ...[['dutch_roll_damping', 'the Dutch roll, a wagging in yaw and roll,', L.dutch_roll_damping_min], ['short_period_damping', 'the fast motion in pitch', L.short_period_damping_min]].map(([key, what, floor]) => { const q = leastOf(key); return q.length && q[0][1] > floor ? `${what} has a damping ratio of at least ${f(q[0][1], 2)}, where ${floor} was asked` : ''; }),
       ].filter(Boolean);
       // Past the fastest glide at which the optimizer held anything, up to the fastest computed
@@ -502,7 +502,7 @@
         q.traces.push(...off.map(([V, v, c]) => ({ type: 'scatter', mode: 'markers', x: [V], y: [v < 0 ? r[0] : r[1]], cliponaxis: false, marker: { symbol: v < 0 ? 'triangle-down' : 'triangle-up', size: 10, color: c }, hovertemplate: `${f(v, 1)} at %{x:.2f} m/s<extra></extra>` })));
         return q;
       };
-      chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panelPx: narrow() ? 150 : 165, x: { range: [0.96 * minOf(have.map(([k]) => S[k].speed)), vmax] }, mr: narrow() ? 20 : 120, panels: [
+      chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panelPx: narrow() ? 150 : 165, x: { range: [0.96 * minOf(have.map(([k]) => S[k].speed)), vmax] }, mr: narrow() ? 20 : 135, panels: [
         mk(narrow() ? 'Static margin [% of the mean chord]' : `Static margin [% of the mean chord]; dotted: the ${pct(L.static_margin_min, 0)}% held, and the slowest speed designed for`, 'static_margin', 100, { h: 1.5, y: { range: inside('static_margin', 100, [0]) }, shapes: [hline(100 * L.static_margin_min, t.ctx), hline(0, t.ctx, 'solid'), vline(slowest, t.ctx)] }),
         mk(narrow() ? 'Speed stability, the wing free to twist [%]' : `Speed stability: the same, the wing free to twist [%]; dotted: the ${pct(L.speed_margin_min, 0)}% held from one of the optimizer’s speeds to the next`, 'speed_margin', 100, { y: { range: inside('speed_margin', 100, [0]) }, shapes: [hline(100 * L.speed_margin_min, t.ctx), hline(0, t.ctx, 'solid')] }),
         damped('Damping ratio of the short period, the fast motion in pitch [–]', 'short_period_damping', L.short_period_damping_min),
@@ -530,8 +530,8 @@
     const members = Object.keys(get(c, 'members', 'margins') || {}).filter(k => k !== GEOMETRIC);
     const used = [
       ...members.map(k => [`Wing: ${member(k)}${NO_FACTOR.includes(k) ? ' (no factor)' : ''}`, dc(k), `${memberText(k)}${NO_FACTOR.includes(k) ? '. No factor of safety: at 100% it gives way' : ''}`]),
-      ...(j ? [['the glue', 'bond'], ['the plate', 'plate']].map(([what, k]) => [`Root joint: ${what.slice(4)}`, j[`${k}_asked`] / j[`${k}_margin`], `${upper(what)} at the ultimate load times ${f(j.fitting_factor, 2)}, with ${f(j[`${k}_asked`], 2)} times that asked of a judged ${f(j[`${k}_strength`] / 1e6, 0)} MPa`]) : []),
-      ...(mount ? [[`Wing’s mount: ${mount.part.replace(/ \[.*\]/, '')}`, 1 / mount.margin, `${upper(mount.case)}: the part of the mount nearest its strength, at the ultimate load times 1.15`]] : []),
+      ...(j ? [['the glue', 'bond'], ['the plate', 'plate']].map(([what, k]) => [`Root joint: ${what.slice(4)}`, j[`${k}_asked`] / j[`${k}_margin`], `${upper(what)} at the ultimate load times ${f(j.fitting_factor, 2)}, with ${f(j[`${k}_asked`], 2)} times that asked of a judged ${f(j[`${k}_strength`] / 1e6, 0)} MPa`, j[`${k}_margin`] < 1]) : []),
+      ...(mount ? [[`Wing’s mount: ${mount.part.replace(/ \[.*\]/, '')}`, 1 / mount.margin, `${upper(mount.case)}: the part of the mount nearest its strength, at the ultimate load times 1.15`, mount.margin < 1]] : []),
       ['Wing: divergence speed', ok(ae.divergence_speed) ? required / ae.divergence_speed : null, 'The speed required over the vortex lattice’s divergence speed'],
       ['Wing: flutter speed', ok(ae.flutter_speed) ? required / ae.flutter_speed : null, 'The speed required over the flutter speed'],
       ['Boom: twist, full rudder', p.boom_twist / L.boom_twist_max, `The optimizer’s twist over the ${f(L.boom_twist_max, 0)}° allowed`],
@@ -541,8 +541,9 @@
       ['V-tail: sockets', p.vtail_adapter_bearing, 'Bearing in the printed adapter at the ultimate tail load'],
     ].filter(q => ok(q[1])).sort((a, q) => q[1] - a[1]);
     block(el, '<h2>How much of each limit is used</h2>', div => {
-      const over = used.filter(q => q[1] > 1.005), at = used.filter(q => q[1] > 1 && q[1] <= 1.005 && f(100 * q[1], 1) !== '100.0'), soft = pk.soft_balsa, diverging = used.find(q => q[0] === 'Wing: divergence speed');
-      div.insertAdjacentHTML('beforeend', `<p>${over.length ? `<span class="bad">Over its limit: ${over.map(q => `${esc(q[0].toLowerCase())} (${pct(q[1])}%)`).join(', ')}.</span> ` : at.length ? `Nothing is over its limit by more than the optimizer’s tolerance of 0.5%: ${list(at.map(q => `${esc(q[0].replace(/^[^:]*: /, m => (m === 'Wing: ' ? 'the wing’s ' : `the ${m[0] === 'V' ? m.slice(0, -2) : m.slice(0, -2).toLowerCase()}’s `)))} (${pct(q[1])}%)`))}. ` : 'Nothing is over its limit. '}${soft && diverging ? `The wing’s divergence is at ${pct(diverging[1])}% with balsa’s nominal stiffness: sheet ${f(100 * (1 - soft.share), 0)}% softer brings it from ${f(ae.divergence_speed, 1)} down to ${falls(soft.divergence_speed)} (${boxTest} measures it). ` : ''}${dc('rib_cap_wrinkling') > 0.95 ? `The rib caps’ wrinkling rests on the film’s tension, which is assumed: measure it on a frame before you cover the wing (${tabLink('assumptions', 'Assumptions')}). ` : ''}What stands near 100% sizes the airplane. The gray parts are as strong as they are because of the stock sold, or for stiffness.</p>${DBOX ? `<p><b>The D-box has no factor of safety.</b> ${DBOX} The other bars marked “no factor” also reach 100% at the load where the part itself gives way.</p>` : ''}`);
+      const named = q => `${q[0].includes('mount') ? 'the ' : ''}${esc(q[0].replace(/ \(no factor\)$/, '').replace(/^Wing: /, 'the wing’s ').replace(/^(Root joint|Boom): /, m => `the ${m.slice(0, -2).toLowerCase()}’s `).replace(/^V-tail: /, 'the V-tail’s ').replace(/^Wing’s mount: (.*)/, 'wing’s mount ($1)'))}`;
+      const over = used.filter(q => q[1] > 1.005).map(q => `${named(q)} ${q[3] === false ? 'has less margin than was asked' : q[3] ? 'is over its strength' : 'is over its limit'} (${pct(q[1])}%)`), at = used.filter(q => q[1] > 1 && q[1] <= 1.005 && f(100 * q[1], 1) !== '100.0'), soft = pk.soft_balsa, diverging = used.find(q => q[0] === 'Wing: divergence speed');
+      div.insertAdjacentHTML('beforeend', `<p>${over.length ? `<span class="bad">${upper(over.join('; '))}.</span> ` : at.length ? `Nothing is over its limit by more than the optimizer’s tolerance of 0.5%: ${list(at.map(q => `${named(q)} (${pct(q[1])}%)`))}. ` : 'Nothing is over its limit. '}${soft && diverging ? `The wing’s divergence is at ${pct(diverging[1])}% with balsa’s nominal stiffness: sheet ${f(100 * (1 - soft.share), 0)}% softer brings it from ${f(ae.divergence_speed, 1)} down to ${falls(soft.divergence_speed)} (${boxTest} measures it). ` : ''}${dc('rib_cap_wrinkling') > 0.95 ? `The rib caps’ wrinkling rests on the film’s tension, which is assumed: measure it on a frame before you cover the wing (${tabLink('assumptions', 'Assumptions')}). ` : ''}What stands near 100% sizes the airplane. The gray parts are as strong as they are because of the stock sold, or for stiffness.</p>${DBOX ? `<p><b>The D-box,</b> the closed nose of the wing. ${DBOX} The other bars marked “no factor” also reach 100% at the load where the part itself gives way.</p>` : ''}`);
       bars(div, used.map(q => ({ name: q[0], value: 100 * q[1], text: `${f(100 * q[1], q[1] > 0.9 ? 1 : 0)}%`, color: q[1] > 1.005 ? t.b : q[1] > 0.95 ? t.a : rgba(t.ctx, 0.75), hover: esc(q[2]) })), 'Share of the limit used [%]', t, { clear: 100, shapes: [{ type: 'line', x0: 100, x1: 100, y0: 0, y1: 1, yref: 'paper', line: { color: t.b, width: 1.2 } }] });
       div.insertAdjacentHTML('beforeend', `<p class="meta">Each bar is a load over the strength that meets it, a speed that must be reached over the speed computed, or a stiffness or cutting limit over what the design has. The ultimate load is ${f(L.n_ultimate, 2)} g: a limit of ${f(L.n_limit, 1)} g times 1.5 (CS-22).${j ? ` The root joint’s bars take ${f(j.fitting_factor, 2)} times that, as a fitting, and the margins asked over its judged strengths: ${f(j.plate_asked, 2)} for the plate, ${f(j.bond_asked, 1)} for the glue. Sheet ${sheet(/root joint|brace/i)} has the margins themselves.` : ''}${ok(dc('rib_joint_bend')) ? ` The rib joint’s bar has a factor of 1.5 in it as well, for a judged strength: the drawings’ table of the rib joint gives the share of the strength itself, as “kink”.` : ''} Aeroelastic speeds must reach ${f(L.aeroelastic_margin, 1)} times the dive speed of ${f(p.dive_speed, 1)} m/s: ${f(required, 1)} m/s.</p>`);
     });
@@ -559,8 +560,8 @@
       ].map(([name, what, checks, otherwise]) => {
         const has = checks.filter(k => get(c, 'members', 'margins', k) != null && k !== GEOMETRIC);
         if (!has.length) return '';
-        const top = has.reduce((a, k) => (dc(k) > dc(a) ? k : a));
-        return row([name, words(what), words(dc(top) > 0.95 ? `<b>${esc(member(top))}</b>` : esc(otherwise)), `${f(100 * dc(top), 0)}% (${esc(member(top))})`]);
+        const sizing = has.filter(k => dc(k) > 0.95).sort((a, b) => dc(b) - dc(a)), top = has.reduce((a, k) => (dc(k) > dc(a) ? k : a));
+        return row([name, words(what), words(sizing.length ? `<b>${esc(sizing.map(member).join('; '))}</b>` : esc(otherwise)), `${f(100 * dc(top), 0)}% (${esc(member(top))})`]);
       });
       div.insertAdjacentHTML('beforeend', table(['Part', 'As built', 'What sizes it', num('Its most used limit')], parts));
     });
