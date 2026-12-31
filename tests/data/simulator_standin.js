@@ -6,7 +6,7 @@ let wasm_bindgen = (function () {
     static telemetry_names() { return NAMES.join(' '); }
     launch(height, speed) { Object.assign(this, { s: { time: 0, y: 0, z: height }, speed, low: false }); }
     controls(...sticks) { this.sticks = sticks; }
-    advance(dt) { const s = this.s; s.time += dt; if (s.z > 0.05) { s.y += this.speed * dt; s.z = Math.max(0.05, s.z - 0.2 * dt * (this.low ? 9 : 1)); } }
+    advance(dt) { const s = this.s; s.time += dt; if (s.z > 0.05) { s.y += this.speed * dt; s.z = Math.max(0.05, s.z - 0.2 * dt * (this.low ? 3 : 1)); } }
     rewind(dt) { this.s.time = Math.max(0, this.s.time - dt); return 0; }
     draw() { this.drawn++; }
     telemetry() {

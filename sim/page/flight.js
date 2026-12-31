@@ -54,7 +54,7 @@ window.FeatherSimulator = (function () {
       this.view(this.prefs.view);
       this.prepare();
       this.resized();
-      box.scrollIntoView({ block: 'nearest' });
+      box.scrollIntoView({ block: 'start' });
       this.frame = requestAnimationFrame(t => this.tick(t));
     }
     save() { keep('prefs', this.prefs); }
@@ -414,7 +414,7 @@ window.FeatherSimulator = (function () {
         try { this.canvas.setPointerCapture(e.pointerId); } catch { /* Gone already */ }
         down.set(e.pointerId, [e.clientX, e.clientY]);
         if (e.button === 2) controls.mouse.held = true;
-        if (e.pointerType === 'touch' && !this.thumbs) { this.thumbs = controls.thumbs(this.over); box.classList.add('thumbs'); }
+        if (e.pointerType === 'touch') this.touched();
       });
       on(document, 'pointermove', e => {
         if (controls.mouse.on) return controls.moveMouse(e.movementX, e.movementY);
@@ -438,9 +438,12 @@ window.FeatherSimulator = (function () {
         const step = clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), -240, 240);
         if (controls.mouse.on || controls.mouse.held) controls.throttle = clamp(controls.throttle - step / 1200, 0, 1); else this.sim.look(0, 0, Math.exp(-0.0012 * step));
       }, { passive: false });
-      if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) { this.thumbs = controls.thumbs(this.over); box.classList.add('thumbs'); }
+      if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) this.touched();
       this.help(this.prefs.help);
     }
+
+    // A finger: two sticks to hold
+    touched() { if (!this.thumbs) { this.thumbs = this.controls.thumbs(this.over); this.box.classList.add('thumbs'); } }
 
     // As the 3D view's (explorer/viewer.js): over the page, and over the whole screen where the browser can
     full(on) {
@@ -452,6 +455,7 @@ window.FeatherSimulator = (function () {
       button.textContent = on ? 'Close' : 'Full screen';
       button.title = on ? 'Key M or Esc' : 'Key M';
       this.stage.focus({ preventScroll: true });
+      if (on && this.thumbs && !box.classList.contains('folded')) this.act('fold'); // A phone's screen is small enough
       if (on) {
         if (box.requestFullscreen) box.requestFullscreen().then(() => this.before || document.exitFullscreen(), () => { /* Not allowed here: over the page, then */ });
         return;

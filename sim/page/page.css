@@ -1,5 +1,5 @@
 /* The tab "Fly" (sim/page): the frame, bars and full screen are the 3D view's (explorer/page.html) */
-.fly .stage { height: min(80vh, 900px); cursor: default; background: #10151a; font-size: 13px; line-height: 1.35; }
+.fly .stage { height: min(100vh - 124px, 960px); cursor: default; background: #10151a; font-size: 13px; line-height: 1.35; }
 .fly .stage:active { cursor: default; }
 .fly .start img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .fly .begin { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); min-width: min(340px, 90%); padding: 18px 22px; border-radius: 12px; text-align: center; background: color-mix(in srgb, var(--bg) 88%, transparent); font-size: 15px; }
@@ -60,8 +60,16 @@
 @media (max-width: 900px), (max-height: 560px) {
   .fly .rail { width: 220px; } .fly .tell { width: min(280px, calc(100% - 20px)); } .fly .tell > * { font-size: 13px; }
 }
+@media (max-height: 820px) { .fly:not(.full) .pfd { zoom: 0.86; } }
 @media (max-width: 640px) {
   .fly .stage { height: min(78vh, 150vw); } .fly .rail { width: 172px; } .fly .sheet { inset: 6px; width: auto; } .fly .sheet .row { grid-template-columns: 8em minmax(0, 1fr) 5em; } .fly .tell { width: calc(100% - 196px); }
 }
-.fly.thumbs .sticks { display: none; } .fly.thumbs .pfd { bottom: auto; top: 8px; } .fly.thumbs .rail, .fly.thumbs .tell { top: 128px; }
+.fly.full > .panel, .fly.thumbs > .panel { display: none !important; } /* The keys: also under Controls */
+.fly.full { grid-template-rows: auto minmax(0, 1fr); }
+/* Under the thumbs: the row of instruments small and at the top, what is asked under it, and the rest left to the debrief */
+.fly.thumbs .sticks { display: none; } .fly.thumbs .pfd { bottom: auto; top: 6px; zoom: 0.72; }
+.fly.thumbs .tell { top: 160px; }
+@media (max-width: 950px) { .fly.thumbs .rail { display: none; } }
+@media (max-width: 500px) { .fly.thumbs .pfd { zoom: 0.68; } .fly.thumbs .tell { width: calc(100% - 20px); } }
+@media (max-height: 500px) { .fly.thumbs .pfd { zoom: 0.62; } .fly.thumbs .tell { top: 8px; width: 210px; } .fly.thumbs .pfd { left: auto; right: 8px; transform: none; } }
 @media print { .fly { display: none; } }
