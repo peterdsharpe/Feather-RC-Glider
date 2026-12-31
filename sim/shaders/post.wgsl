@@ -2,9 +2,11 @@
 
 @group(1) @binding(0) var hdr: texture_2d<f32>;
 @group(1) @binding(1) var glare: texture_2d<f32>;
+@group(1) @binding(2) var motion: texture_2d<f32>;
 
 const GLARE = 0.0035; // Share of the light that each doubling of the angle takes; an eye's is 0.013, a clean lens's a few thousandths
 const GLARE_SIZES = 7.0;
+const LOCAL = 0.2; // Of the stops by which a part differs from the middle, how many are taken back (judged)
 const COLOR = 1.33;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
@@ -26,8 +28,8 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 @fragment fn fs(v: Full) -> @location(0) vec4f {
   // Sharpened as far as no neighbour is overshot (after AMD's RCAS), more where motion has softened it
   let t = globals.out_size.zw;
-  let middle = textureSampleLevel(hdr, samp_point, v.uv, 0.0);
-  let m = squash(middle.rgb);
+  let moved = saturate(length(textureSampleLevel(motion, samp_point, v.uv, 0.0).xy * globals.out_size.xy));
+  let m = squash(textureSampleLevel(hdr, samp_point, v.uv, 0.0).rgb);
   let a = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(t.x, 0.0), 0.0).rgb);
   let b = squash(textureSampleLevel(hdr, samp_point, v.uv - vec2f(t.x, 0.0), 0.0).rgb);
   let c = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(0.0, t.y), 0.0).rgb);
@@ -35,17 +37,20 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   let low = min(min(a, b), min(c, d));
   let high = max(max(a, b), max(c, d));
   let room = max(-min(low / max(4.0 * high, vec3f(1e-4)), (1.0 - high) / max(4.0 - 4.0 * low, vec3f(1e-4))), vec3f(-0.1875));
-  let k = max(room.r, max(room.g, room.b)) * select(mix(0.45, 0.8, middle.a), 0.45, globals.picture.y > 0.5);
+  let k = max(room.r, max(room.g, room.b)) * select(mix(0.45, 0.6, moved), 0.45, globals.picture.y > 0.5);
   let s = max((m + k * (a + b + c + d)) / (1.0 + 4.0 * k), vec3f(0.0));
   var color = s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-4);
 
-  color = color * (1.0 - GLARE * GLARE_SIZES) + textureSampleLevel(glare, samp, v.uv, 0.0).rgb * GLARE;
+  let night = globals.picture.z;
+  let near_by = textureSampleLevel(glare, samp, v.uv, 0.0).rgb;
+  color = color * (1.0 - GLARE * GLARE_SIZES) + near_by * GLARE;
+  // An eye gets used to each part of what it sees a little by itself: a meadow in a cloud's shadow and the cloud both keep their relief
+  color *= clamp(pow(max(luminance(near_by) / GLARE_SIZES, 1e-3) / 0.3, -LOCAL * (1.0 - night)), 0.6, 1.7);
   // Toward the corners less light comes through a lens: by the cosine's fourth power, here half of that, as a lens is made
   let q = (v.uv * 2.0 - 1.0) * vec2f(globals.lens.y, 1.0) * min(globals.lens.x, 0.45);
   color *= 1.0 / (1.0 + dot(q, q));
   // By moonlight an eye sees no colors, and blue brighter than red (Purkinje)
-  let night = globals.picture.z;
-  color = mix(color, dot(color, vec3f(0.05, 0.45, 0.5)) * vec3f(0.62, 0.9, 1.6), night * 0.8);
+  color = mix(color, dot(color, vec3f(0.05, 0.45, 0.5)) * vec3f(0.65, 0.92, 1.45), night * 0.8);
 
   let noise = noise_at(vec2u(v.position.xy)).rgb - 0.5;
   let shown = film(color);

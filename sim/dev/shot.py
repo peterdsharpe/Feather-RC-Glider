@@ -44,7 +44,7 @@ def serve(folder=SIM):
     return server.server_address[1]
 
 
-DRAW = """async n => { let t = performance.now(), waits = []; for (let i = 0; i < n; i++) { await new Promise(requestAnimationFrame); if (!window.still) sim.advance(1 / 60); sim.draw(1 / 60); const now = performance.now(); waits.push(now - t); t = now; }
+DRAW = """async n => { let t = performance.now(), waits = []; for (let i = 0; i < n; i++) { await new Promise(requestAnimationFrame); if (!window.still) sim.advance(1 / 60); sim.draw(window.still ? 0 : 1 / 60); const now = performance.now(); waits.push(now - t); t = now; }
   waits.sort((a, b) => a - b); return waits[Math.floor(waits.length / 2)]; }"""
 
 

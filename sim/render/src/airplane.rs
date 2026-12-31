@@ -225,7 +225,7 @@ impl Airplane {
             vertices: gpu.buffer("airplane's vertices", mesh.vertices, wgpu::BufferUsages::VERTEX),
             corners: gpu.buffer("airplane's triangles", mesh.corners, wgpu::BufferUsages::INDEX),
             solid: two("airplane", (OPAQUE, Into::Opaque), (FAR, Into::Own { glass: false }), &vertex),
-            film: two("airplane's film", (FILM, Into::Glass), (FILM, Into::Own { glass: true }), &vertex),
+            film: two("airplane's film", (FILM, Into::MovingGlass), (FILM, Into::Own { glass: true }), &vertex),
             blur: two("propeller's blur", (BLUR, Into::Glass), (BLUR, Into::Own { glass: true }), &[]),
             shadow: shadow("airplane's shadow", None),
             film_shadow: shadow("film's shadow", Some("fs")),

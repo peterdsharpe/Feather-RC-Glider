@@ -19,14 +19,14 @@ struct Around { @location(0) light: vec4f, @location(1) open: vec4f };
   var sum = vec4f(0.0);
   var bent = vec3f(0.0);
   var weight = 0.0;
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    let q = clamp(pixel + vec2i(x, y), vec2i(0), size - 1);
+  for (var k = 0; k < 5; k++) {
+    let q = clamp(pixel + array(vec2i(0, 0), vec2i(1, 0), vec2i(-1, 0), vec2i(0, 1), vec2i(0, -1))[k], vec2i(0), size - 1);
     let o = textureLoad(open, q, 0);
-    let w = exp(-f32(x * x + y * y) * 0.35 - abs(o.z - z) / z * 60.0);
+    let w = exp(-abs(o.z - z) / z * 60.0);
     sum += textureLoad(light, q, 0) * w;
     bent += oct_decode(o.xy) * w;
     weight += w;
-  } }
+  }
   sum /= weight;
   let full = min(pixel * 2 + (pixel.yx & vec2i(1)), vec2i(globals.size.xy) - 1);
   let was = v.uv - textureLoad(motion, full, 0).xy;
