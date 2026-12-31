@@ -13,7 +13,7 @@ const HAZE = 0.01;  // What it scatters, as clear polyester film's data sheets h
   // Shadows on it are too faint to see: it has the sun as a point over the airplane has it
   let over = moving.shapes[0].bones[0][3].xyz + globals.light.xyz * 1.5;
   let sun = sun_light(over) * cloud_light(over) * sun_visibility(over, globals.light.xyz, vec2u(0u));
-  return Out(vec4f(p.xy, p.z * (1.0 + 0.0005 / max(p.w, 0.02)), p.w), now.rel, sun, now.normal, now.along, v.place, v.uv, 0u);
+  return Out(vec4f(p.xy, p.z * (1.0 + 0.0005 / max(p.w, 0.02)), p.w), now.rel, sun, now.normal, now.rel - placed(1u, v, vec3f(0, 1, 0)).rel, v.place, v.uv, 0u);
 }
 
 fn bumps(p: vec2f) -> f32 {
@@ -35,7 +35,9 @@ fn height(place: vec3f, uv: vec2f) -> f32 {
   return folds * r * exp(-r / 0.022) * smoothstep(0.0, 0.004, r) * 0.0045 * strength + bumps(place.xy / vec2f(0.022, 0.035)) * 3.5e-5;
 }
 
-@fragment fn fs(v: Out) -> @location(0) vec4f {
+// Its motion too: before the sky or the ground the film is at once glass and what moves
+struct Film { @location(0) color: vec4f, @location(1) motion: vec2f };
+@fragment fn fs(v: Out) -> Film {
   let view = normalize(-v.rel);
   var n = normalize(v.normal);
   // Its slope from its height at the pixel's neighbours, on the surface
@@ -63,5 +65,7 @@ fn height(place: vec3f, uv: vec2f) -> f32 {
   let onward = select(0.3, 0.7 + 8.0 * pow(saturate(dot(-l, view)), 12.0), dot(n, l) < 0.0); // (The shares judged)
   color += HAZE * (0.3 * sky_irradiance(n) + 0.7 * sky_irradiance(-n) + onward * abs(dot(n, l)) * sun) / PI;
   let clip = globals.view_proj * vec4f(v.rel, 1.0);
-  return vec4f(exposed(through_air(color / (back + HAZE), v.rel, vec2f(0.5, -0.5) * clip.xy / clip.w + 0.5) * (back + HAZE)), back + HAZE);
+  let plain = globals.view_proj_plain * vec4f(v.rel, 1.0);
+  let motion = vec2f(0.5, -0.5) * plain.xy / plain.w + 0.5 - uv_before(v.rel, v.along);
+  return Film(vec4f(exposed(through_air(color / (back + HAZE), v.rel, vec2f(0.5, -0.5) * clip.xy / clip.w + 0.5) * (back + HAZE)), back + HAZE), motion);
 }

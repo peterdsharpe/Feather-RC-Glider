@@ -92,7 +92,7 @@ fn tilted(n: vec3f, dx: vec3f, dy: vec3f, ux: vec2f, uy: vec2f, slope: vec2f) ->
   } else if (v.skin == SKIN_HIDE) {
     // Short hair, brushed downward, that catches the light in patches where the muscles turn it
     let hair = smooth_noise(v.uv * vec2f(190.0, 45.0)) * 0.6 + smooth_noise(v.uv * vec2f(17.0, 9.0)) * 0.4;
-    s.albedo = tint * (0.65 + 0.7 * hair);
+    s.albedo = tint * (0.82 + 0.36 * hair);
     s.normal = normalize(n + 0.35 * (hair - 0.5) * vec3f(0.3, 0.3, 1.0));
     s.roughness = 0.78;
   } else if (v.skin == SKIN_RIBBON) {

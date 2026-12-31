@@ -42,16 +42,16 @@ fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
     if (z < p.z + dot(slope, o)) { found += 1.0; blocker += z; }
   }
   if (found == 0.0) { return 1.0; }
-  if (found == f32(looks)) { return 0.0; }
+  let end = smoothstep(0.9, 1.0, distance / globals.cascade_far[3]); // Beyond, terrain_shadow has the mountains'
+  if (found == f32(looks)) { return end; }
   let away = max(p.z - blocker / found, 0.0) * depth;
   let soft = clamp(away * LIGHT_SPREAD, 0.9 * texel, 24.0 * texel) / radius;
-  let taps = 4 + 2 * level;
+  let taps = select(4 + level, 12, level == 3);
   var lit = 0.0;
   for (var k = 0; k < taps; k++) {
     let o = vogel(k, taps, turn + 1.7) * soft;
     let q = p.xy + o;
     lit += textureSampleCompareLevel(shadow_map, samp_shadow, vec2f(0.5 + 0.5 * q.x, 0.5 - 0.5 * q.y), i, p.z + dot(slope, o));
   }
-  let end = smoothstep(0.9, 1.0, distance / globals.cascade_far[3]); // Beyond, terrain_shadow has the mountains'
   return mix(lit / f32(taps), 1.0, end);
 }

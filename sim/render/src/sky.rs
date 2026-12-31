@@ -84,6 +84,7 @@ struct Cloudy {
     drift: Vec4,
     rows: Vec4,
     slab: Vec4,
+    made: Vec4,
 }
 
 /// As `Night` in shaders/sky_night.wgsl.
@@ -163,7 +164,7 @@ impl Sky {
             PICTURE,
             "resolve",
             &[14, 15],
-            &[(3, OUT, t(&next_views[0])), (4, OUT, t(&next_views[1])), (5, bind::TEXTURE, t(&traced[0])), (6, bind::TEXTURE, t(&traced[1]))],
+            &[(0, bind::UNIFORM, cloudy.as_entire_binding()), (3, OUT, t(&next_views[0])), (4, OUT, t(&next_views[1])), (5, bind::TEXTURE, t(&traced[0])), (6, bind::TEXTURE, t(&traced[1]))],
         );
 
         let level = |i| shared.sky_dome.create_view(&wgpu::TextureViewDescriptor { base_mip_level: i, mip_level_count: Some(1), ..Default::default() });
@@ -171,7 +172,7 @@ impl Sky {
         let open = view(&gpu.target("sky without mountains", (DOME_SIDE / 8, DOME_SIDE / 8), HDR, U::STORAGE_BINDING));
         let dome = make.pass(DOME, "dome", &[6, 7, 8, 11, 13, 17, 18, 19, 21], &[&seen[..], &depth[..], &[(3, OUT, t(&levels[0])), (6, OUT, t(&open))]].concat());
         let blur = levels.windows(2).map(|l| make.pass(DOME, "blur", &[], &[(3, OUT, t(&l[1])), (4, bind::TEXTURE, t(&l[0]))])).collect();
-        let light = make.pass(DOME, "light", &[6, 7], &[(4, bind::TEXTURE, t(&open)), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
+        let light = make.pass(DOME, "light", &[6, 7], &[(0, bind::UNIFORM, cloudy.as_entire_binding()), (4, bind::TEXTURE, t(&open)), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
         let night = Night::new(gpu, layouts, assets);
         Self {
             cloudy, named, drift: DVec2::ZERO, map, clear, sky_view, aerial, shadow, depths, skyline, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
@@ -190,7 +191,9 @@ impl Layer for Sky {
         let (scene, gpu) = (frame.scene, frame.gpu);
         let w = &scene.weather;
         let weather = [w.visibility, w.cloud_cover, w.cloud_base, w.hour, w.day];
-        let whole = scene.camera.cut || self.made_for != Some(weather);
+        // A clock that runs moves the light slowly enough for the parts to follow in their turns
+        let same = |m: [f64; 5]| (m[3] - w.hour).abs() < 0.05 && [0, 1, 2, 4].iter().all(|&i| m[i] == weather[i]);
+        let whole = scene.camera.cut || !self.made_for.is_some_and(same);
         self.drift += scene.wind.truncate() * 2.0 * scene.dt; // Twice the wind at 10 m, up there
         let (low, high) = clouds::slab(scene);
         // At the low setting what changes slowly is seen to in turns, a fourth of it a frame
@@ -204,6 +207,7 @@ impl Layer for Sky {
             drift: Vec4::new(self.drift.x as f32, self.drift.y as f32, (scene.time * 0.7) as f32, row(MAP_SIDE)),
             rows: Vec4::new(row(DOME_SIDE), row(DEPTHS.1), row(SHADOW_SIDE), if low_setting { 40.0 } else { 60.0 }),
             slab: Vec4::new(low as f32, high as f32, sheet as f32, (0.2 + 1.2 * w.cloud_cover).min(0.9) as f32),
+            made: Vec4::new(if whole { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
         gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &scene.thermals, scene.wind.truncate(), scene.time)));
@@ -243,7 +247,9 @@ impl Layer for Sky {
         for (from, to) in self.next.iter().zip(&self.clouds) {
             frame.encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), from.size());
         }
-        self.made_for = Some(weather);
+        if whole {
+            self.made_for = Some(weather);
+        }
         self.frame += 1;
     }
 

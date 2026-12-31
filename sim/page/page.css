@@ -59,6 +59,7 @@
 @media (max-width: 900px), (max-height: 560px) {
   .fly .rail { width: 220px; } .fly .tell { width: min(280px, calc(100% - 20px)); } .fly .tell > * { font-size: 13px; }
 }
+@media (min-height: 1200px) { .fly:not(.thumbs) .pfd, .fly:not(.thumbs) .rail, .fly:not(.thumbs) .sticks, .fly:not(.thumbs) .tell { zoom: 1.25; } }
 @media (max-height: 820px) { .fly:not(.full) .pfd { zoom: 0.86; } }
 @media (max-width: 640px) {
   .fly .stage { height: min(78vh, 150vw); } .fly .rail { width: 172px; } .fly .sheet { inset: 6px; width: auto; } .fly .sheet .row { grid-template-columns: 8em minmax(0, 1fr) 5em; } .fly .tell { width: calc(100% - 196px); }
@@ -69,7 +70,9 @@
 .fly.thumbs .sticks { display: none; } .fly.thumbs .pfd { bottom: auto; top: 6px; zoom: 0.72; }
 .fly.thumbs .tell { top: 160px; }
 .fly.thumbs.folded .pfd { top: 70px; } .fly.thumbs.folded .tell { top: 208px; } .fly.folded:has(.sheet) .top { display: none; }
+/* Before the throw the sticks are not needed, and the card is */
+.fly.thumbs .stage:has([data-do=throw]) .touch { display: none; } .fly.thumbs .tell:has([data-do=throw]) { z-index: 1; max-height: calc(100% - 16px); overflow-y: auto; }
 @media (max-width: 950px) { .fly.thumbs .rail { display: none; } }
 @media (max-width: 500px) { .fly.thumbs .pfd { zoom: 0.68; } .fly.thumbs .tell { width: calc(100% - 20px); } }
-@media (max-height: 500px) { .fly.thumbs .pfd { zoom: 0.62; } .fly.thumbs .tell { top: 8px; width: 210px; } .fly.thumbs .pfd { left: auto; right: 8px; transform: none; } .fly.thumbs.folded .pfd { top: 78px; } .fly.thumbs.folded .tell { top: 8px; } }
+@media (max-height: 500px) { .fly.thumbs .pfd { zoom: 0.62; } .fly.thumbs .tell { top: 8px; width: 210px; } .fly.thumbs .pfd { left: auto; right: 8px; transform: none; } .fly.thumbs.folded .pfd { top: 78px; } .fly.thumbs.folded .tell { top: 8px; } .fly.thumbs .tell:has([data-do=throw]) { width: 48%; } .fly.thumbs .tell small { display: none; } }
 @media print { .fly { display: none; } }

@@ -50,14 +50,12 @@ def turned(angle):
     return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
 
 
-def fence(mesh, line, dice, keep):
-    """Posts of split larch every 3.5 m."""
-    for p, d in along(line, 3.5, dice.uniform(0, 3)):
-        if keep(p):
-            z, r, lean = ground(p), dice.uniform(0.035, 0.055), dice.normal(0, 0.035, 2)
-            h = dice.uniform(0.95, 1.15)
-            grey = dice.uniform(0.16, 0.30)
-            mesh.tube([(*p, z - 0.2), (*(p + lean), z + h)], [r, r * 0.92], "planks", 6, tint=(grey, grey * 0.92, grey * 0.82))
+def fence_post(mesh, p, dice):
+    """Of split larch, grey with age."""
+    z, r, lean = ground(p), dice.uniform(0.035, 0.055), dice.normal(0, 0.035, 2)
+    h = dice.uniform(0.95, 1.15)
+    grey = dice.uniform(0.16, 0.30)
+    mesh.tube([(*p, z - 0.2), (*(p + lean), z + h)], [r, r * 0.92], "planks", 6, tint=(grey, grey * 0.92, grey * 0.82))
 
 
 def wall(mesh, line, dice):
@@ -176,8 +174,7 @@ if __name__ == "__main__":
             if not free(q):
                 last = None
                 continue
-            line = shapely.LineString([q, q + d * 0.1])
-            fence(square(q), line, dice, lambda x: True)
+            fence_post(square(q), q, dice)
             if last is not None and np.hypot(*(q - last)) < 5:
                 for up in (0.5, 0.9):
                     square(q).wire((*last, ground(last) + up), (*q, ground(q) + up), 0.002, (0.55, 0.55, 0.52), 0.02, 2)

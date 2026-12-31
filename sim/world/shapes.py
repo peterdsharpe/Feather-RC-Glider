@@ -70,7 +70,8 @@ class Mesh:
             rings.append(p[i] + r[i] * out), normals.append(out), uv.append(np.c_[a * r[i], np.full(sides + 1, run)])
         m = sides + 1
         tri = [t for i in range(len(p) - 1) for j in range(sides) for t in ((i * m + j, i * m + j + 1, i * m + m + j + 1), (i * m + j, i * m + m + j + 1, i * m + m + j))]
-        self.add(np.vstack(rings), np.vstack(normals), np.vstack(uv), tri, skin, **k)
+        uv = np.vstack(uv)
+        self.add(np.vstack(rings), np.vstack(normals), uv[:, ::-1] if skin == "planks" else uv, tri, skin, **k)  # The grain runs along u
         if caps:
             self.polygon(rings[-1][:-1], skin, **k), self.polygon(rings[0][:-1][::-1], skin, **k)
 

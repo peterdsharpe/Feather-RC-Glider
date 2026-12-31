@@ -28,7 +28,7 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
   let v = (globals.view * vec4f(middle, 1.0)).xyz;
   let k = vec2f(globals.lens.x * globals.lens.y, globals.lens.x);
   let out = (abs(v.xy) + v.z * k) / sqrt(1.0 + k * k);
-  let pixels = size.y * forest.view.x / distance;
+  let pixels = max(size.y, 4.0 * size.x) * forest.view.x / distance; // Its height, or as much more as a wide crown gets of its picture's width
   if (v.z < radius && all(out < vec2f(radius)) && pixels > 1.2) {
     // Whole down to so many pixels of height, gone at 0.85 of it
     let steps = array(forest.view.y, forest.view.z);

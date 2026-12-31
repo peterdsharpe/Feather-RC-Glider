@@ -6,13 +6,11 @@
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
-// Jimenez's 13 looks, "Next Generation Post Processing in Call of Duty" (2014)
+// Five looks, each the mean of four texels (Bjorge, "Bandwidth-Efficient Rendering", 2015)
 fn halved(uv: vec2f) -> vec3f {
   let t = 1.0 / vec2f(textureDimensions(finer));
-  let look = array(vec3f(0, 0, 0.125), vec3f(-1, -1, 0.125), vec3f(1, -1, 0.125), vec3f(-1, 1, 0.125), vec3f(1, 1, 0.125), vec3f(-2, 0, 0.0625), vec3f(2, 0, 0.0625),
-    vec3f(0, -2, 0.0625), vec3f(0, 2, 0.0625), vec3f(-2, -2, 0.03125), vec3f(2, -2, 0.03125), vec3f(-2, 2, 0.03125), vec3f(2, 2, 0.03125));
-  var c = vec3f(0.0);
-  for (var k = 0; k < 13; k++) { c += textureSampleLevel(finer, samp, uv + look[k].xy * t, 0.0).rgb * look[k].z; }
+  var c = textureSampleLevel(finer, samp, uv, 0.0).rgb * 0.5;
+  for (var k = 0; k < 4; k++) { c += textureSampleLevel(finer, samp, uv + (vec2f(vec2i(k & 1, k >> 1)) * 2.0 - 1.0) * t, 0.0).rgb * 0.125; }
   return c;
 }
 @fragment fn first(v: Full) -> @location(0) vec4f {
@@ -26,8 +24,6 @@ fn halved(uv: vec2f) -> vec3f {
 @fragment fn up(v: Full) -> @location(0) vec4f {
   let t = 1.0 / vec2f(textureDimensions(wider));
   var c = vec3f(0.0);
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    c += textureSampleLevel(wider, samp, v.uv + vec2f(vec2i(x, y)) * t, 0.0).rgb * f32((2 - abs(x)) * (2 - abs(y))) / 16.0;
-  } }
+  for (var k = 0; k < 4; k++) { c += textureSampleLevel(wider, samp, v.uv + (vec2f(vec2i(k & 1, k >> 1)) - 0.5) * t, 0.0).rgb * 0.25; }
   return vec4f(textureSampleLevel(finer, samp, v.uv, 0.0).rgb + c, 1.0);
 }

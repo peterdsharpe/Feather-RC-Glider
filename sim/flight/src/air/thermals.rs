@@ -9,7 +9,7 @@ use std::f64::consts::TAU;
 
 use glam::{DVec2, DVec3, dvec2};
 
-use super::day::Day;
+use super::day::{Day, cube_root};
 use super::terrain::Terrain;
 use super::turbulence::{chance, hash};
 
@@ -70,6 +70,10 @@ pub struct Thermals {
     luck: f64,
     drift: DVec2,
     lean: DVec2,
+    /// Radius of each thermal's own ground, and how far from its middle a root can stand and still reach [m]; and to which height it leans [m].
+    cell: f64,
+    reach: f64,
+    lean_top: f64,
     /// The rising air's profile over the radius.
     profile: Profile,
     list: RefCell<List>,
@@ -140,9 +144,14 @@ impl Thermals {
             luck: 1.0,
             drift: 0.6 * wind,
             lean: (0.4 * wind / w_star.max(0.1)).clamp_length_max(1.0),
+            cell: 0.62 * spacing / DUTY.sqrt(),
+            reach: 0.0,
+            lean_top: 0.5 * depth,
             profile: Profile::new(depth),
             list: RefCell::new(List { step: i64::MIN, plumes: vec![], starts: vec![0; 2], members: vec![] }),
         };
+        thermals.cell = thermals.cell.max(2.4 * thermals.radius(0.5 * depth));
+        thermals.reach = thermals.cell + 1.4 * thermals.radius(ROOT_TOP * depth);
         if thermals.blow() {
             let n = (thermals.half / spacing) as i64;
             let sum: f64 = (0..400).map(|k| thermals.plume((k % 20 - 10) * n / 10, (k / 20 - 10) * n / 10, k, terrain).strength).sum();
@@ -183,12 +192,12 @@ impl Thermals {
     #[inline]
     fn radius(&self, h: f64) -> f64 {
         let x = (h / self.depth).clamp(1e-6, 1.0);
-        0.102 * x.cbrt() * (1.0 - 0.25 * x) * self.depth
+        0.102 * cube_root(x) * (1.0 - 0.25 * x) * self.depth
     }
     #[inline]
     fn mean_updraft(&self, h: f64) -> f64 {
-        let x = (h / self.depth).max(0.0);
-        self.w_star * x.cbrt() * (1.0 - 1.1 * x).max(0.0)
+        let x = (h / self.depth).max(1e-9);
+        self.w_star * cube_root(x) * (1.0 - 1.1 * x).max(0.0)
     }
 
     /// How high air has come some time after it left the ground [m]: it rises faster the higher it is, as the updraft does.
@@ -240,8 +249,8 @@ impl Thermals {
         let mut pairs: Vec<(u32, u32)> = vec![];
         for (k, plume) in list.plumes.iter().enumerate() {
             let near = self.center(plume, 0.0, t);
-            let far = near + self.lean * self.lean_top();
-            let reach = self.reach() + self.drift.length() * LISTED;
+            let far = near + self.lean * self.lean_top;
+            let reach = self.reach + self.drift.length() * LISTED;
             let square = |v: f64| (((v + REGION) / BIN).floor().max(0.0) as usize).min(bins - 1);
             for y in square(near.y.min(far.y) - reach)..=square(near.y.max(far.y) + reach) {
                 for x in square(near.x.min(far.x) - reach)..=square(near.x.max(far.x) + reach) {
@@ -261,20 +270,9 @@ impl Thermals {
         (list.starts, list.members) = (starts, members);
     }
 
-    /// The ground of its own reaches so far from a root [m], and the lean ends at so high.
-    fn reach(&self) -> f64 {
-        self.cell() + 1.4 * self.radius(ROOT_TOP * self.depth)
-    }
-    fn cell(&self) -> f64 {
-        (0.62 * self.spacing / DUTY.sqrt()).max(2.4 * self.radius(0.5 * self.depth))
-    }
-    fn lean_top(&self) -> f64 {
-        0.5 * self.depth
-    }
-
     #[inline]
     fn center(&self, plume: &Plume, h: f64, t: f64) -> DVec2 {
-        plume.source + self.drift * (t - plume.born).max(0.0) + self.lean * h.min(self.lean_top())
+        plume.source + self.drift * (t - plume.born).max(0.0) + self.lean * h.min(self.lean_top)
     }
 
     /// The velocity that all thermals give the air at a place, `h` over the ground [m/s]. `list` was called for the time.
@@ -292,17 +290,18 @@ impl Thermals {
         }
         let h = h.max(0.02);
         let above = h * 1.001 + 0.001;
-        let cell = self.cell();
+        let cell = self.cell;
         // What rises through a height [m^3/s over pi], here and a little above: the grass holds back the air that streams in below 10 m, `still`
         let (radius, radius_above) = (self.radius(h), self.radius(above));
-        let flow = [h, above].map(|h| self.radius(h).powi(2) * self.mean_updraft(h) * still(h));
+        let flow = [(h, radius), (above, radius_above)].map(|(h, radius)| radius * radius * self.mean_updraft(h) * still(h));
         let merged = [h, above].map(|h| smooth(h / (ROOT_TOP * self.depth)));
+        let low = (-h / (0.05 * self.depth)).exp();
         let mut sum = DVec3::ZERO;
         for k in members {
             let plume = &list.plumes[*k as usize];
             let middle = self.center(plume, h, t);
             let away = dvec2(x, y) - middle;
-            if away.length_squared() > (self.reach()).powi(2) {
+            if away.length_squared() > self.reach.powi(2) {
                 continue;
             }
             let strength = plume.strength / plume.roots as f64;
@@ -334,8 +333,9 @@ impl Thermals {
                 let growth = (flow[1] - flow[0]) / (above - h);
                 let widening = (size_above - size) / (size * (above - h));
                 let out = -0.5 / r * (growth * left - flow[0] * widening * eta * slope);
-                let around = plume.swirl * 0.5 * self.w_star * eta * (0.5 - 0.5 * eta * eta).exp() * (-h / (0.05 * self.depth)).exp() * (flow[0] / (size * size * self.w_star)).min(1.0);
-                let axis = self.lean * (h < self.lean_top()) as u8 as f64 - *offset * ((merged[1] - merged[0]) / (above - h));
+                // A swirl round the core, near the ground
+                let around = if low < 0.01 || eta > 4.0 { 0.0 } else { plume.swirl * 0.5 * self.w_star * eta * (0.5 - 0.5 * eta * eta).exp() * low * (flow[0] / (size * size * self.w_star)).min(1.0) };
+                let axis = self.lean * (h < self.lean_top) as u8 as f64 - *offset * ((merged[1] - merged[0]) / (above - h));
                 let flat = from / r * out + from.perp() / r * around + axis * up;
                 sum += DVec3::new(flat.x, flat.y, up);
             }

@@ -27,6 +27,7 @@ struct Out {
   let sunny = select(-1.0, 1.0, dot(n, globals.light.xyz) > 0.0);
   let whole = fract(v.side.x * 917.3) < 0.9 * smoothstep(0.0, 0.6, far);
   n = normalize(mix(n, vec3f(0.0, 0.0, select(sunny, 1.0, whole)), select(0.32, 0.8, whole)));
+  n = no_mirror(n, view);
   let t = v.at.x;
   var color = v.color.rgb;
   // Paler and yellower at the sheath, dry at the very tip
@@ -39,7 +40,7 @@ struct Out {
   let sky = 0.62 * exp(-0.6 * deep);
   let sun = exp(-0.9 * deep / clamp(globals.light.z + 0.5, 0.6, 1.0));
   color *= mix(1.0, sun, smoothstep(2.5, 5.5, length(v.rel)));
-  var s = surface(color, n, mix(0.52, 0.95, saturate(far * 3.0)));
+  var s = surface(color, n, mix(0.55, 0.95, saturate(far * 6.0)));
   s.kind = KIND_LEAF;
   s.through = select(0.6, 0.25, v.kind == 2u);
   s.occlusion = sky;

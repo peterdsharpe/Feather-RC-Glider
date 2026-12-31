@@ -23,7 +23,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       this.sharpen();
     }
     sharpen() {
-      const r = Math.max(1, devicePixelRatio);
+      const r = Math.max(1, devicePixelRatio) * (innerHeight > 1200 ? 1.25 : 1); // As page.css enlarges them
       if (this.ratio === r) return;
       this.ratio = r;
       [this.el.width, this.el.height] = [Math.round(this.w * r), Math.round(this.h * r)];
@@ -134,6 +134,10 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         }
       });
       g.beginPath(); g.moveTo(cx, 18); g.lineTo(cx - 4, 24); g.lineTo(cx + 4, 24); g.fillStyle = c.b; g.fill();
+      if (t.toward != null) { // The way to the ring; at the edge, if it is farther round
+        const off = ((t.toward - t.heading + 540) % 360) - 180, at = cx + clamp(off, -58, 58) * px;
+        g.beginPath(); g.moveTo(at, 21); g.lineTo(at - 5, 14); g.lineTo(at + 5, 14); g.fillStyle = c.good; g.fill();
+      }
       const speed = Math.hypot(t.wind_x, t.wind_y);
       if (speed > 0.05) { // To where it blows, the nose up
         const a = Math.atan2(t.wind_x, t.wind_y) - t.heading * DEG, ax = x + 17, ay = 40;
@@ -226,8 +230,8 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           trail(g, c, S.recent(12), p => [X(p.airspeed), Y(-p.own_sink)]);
         });
         dot(g, clamp(X(t.airspeed), box.x, box.x + box.w), clamp(Y(-t.own_sink), box.y - 4, box.y + box.h), 5, c.b, c.bg);
-        text(g, `Least ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)}`, box.x + 4, box.y + box.h - 18, c.good, { size: 10.5 });
-        if (k.go) text(g, `Farthest at ${fix(k.go.V, 1)}${Math.abs(k.go.wind) > 0.2 ? ` with ${fix(Math.abs(k.go.wind), 1)} ${k.go.wind > 0 ? 'headwind' : 'tailwind'}` : ''}`, box.x + 4, box.y + box.h - 6, c.ink2, { size: 10.5 });
+        text(g, `Least ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)} m/s`, box.x + 4, box.y + box.h - 18, c.good, { size: 10.5 });
+        if (k.go) text(g, `Farthest at ${fix(k.go.V, 1)} m/s${Math.abs(k.go.wind) > 0.2 ? `, with ${fix(Math.abs(k.go.wind), 1)} m/s ${k.go.wind > 0 ? 'against' : 'behind'} it` : ''}`, box.x + 4, box.y + box.h - 6, c.ink2, { size: 10.5 });
       },
     },
     {
@@ -310,7 +314,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       teaches: 'The flight from above, north up: orange where the airplane gained energy, blue where it lost. The cross is the launch point.',
       now: t => `${fix(t.distance, 0)} m away`,
       draw(g, c, w, h, t, S) {
-        const past = S.recent(180), all = [{ x: 0, y: 0 }, ...past, t], size = S.scale('map', 1.2 * Math.max(15, ...all.map(p => Math.max(Math.abs(p.x), Math.abs(p.y) * w / h))), [20, 40, 80, 160, 320, 640, 1280]), px = w / 2 / size, X = x => w / 2 + x * px, Y = y => h / 2 - y * px;
+        const past = S.recent(180), all = [{ x: 0, y: 0 }, ...past, t, ...(S.target ? [S.target] : [])], size = S.scale('map', 1.2 * Math.max(15, ...all.map(p => Math.max(Math.abs(p.x), Math.abs(p.y) * w / h))), [20, 40, 80, 160, 320, 640, 1280]), px = w / 2 / size, X = x => w / 2 + x * px, Y = y => h / 2 - y * px;
         for (const r of steps(-size, size, size / 2)) { stroke(g, [[X(r), 0], [X(r), h]], c.rule, 0.6); stroke(g, [[0, Y(r)], [w, Y(r)]], c.rule, 0.6); }
         stroke(g, [[X(0) - 6, Y(0)], [X(0) + 6, Y(0)]], c.ink, 1.5); stroke(g, [[X(0), Y(0) - 6], [X(0), Y(0) + 6]], c.ink, 1.5);
         if (S.target) { g.beginPath(); g.arc(X(S.target.x), Y(S.target.y), Math.max(3, S.target.r * px), 0, 7); g.strokeStyle = c.good; g.lineWidth = 1.6; g.stroke(); }

@@ -117,7 +117,7 @@ var<workgroup> wholes: array<f32, HANDS>;
     for (var i = 0; i < 9; i++) { c[i] += sums[k][i]; }
   }
   let k = array(0.25, 0.5, 0.5, 0.5, 0.9375, 0.9375, 0.078125, 0.9375, 0.234375);
-  let old = select(0.9, 0.0, globals.clock.y < 4.0);
+  let old = select(0.9, 0.0, globals.clock.y < 4.0 || cloudy.made.x == 1.0); // Noon's light must not linger once the hour has jumped
   let a = work_out_around();
   let also = array(a.sky.r, a.sky.g, a.sky.b, a.land.r, a.land.g, a.land.b, a.sun.r, a.sun.g, a.sun.b);
   for (var i = 0; i < 9; i++) { light_out[i] = vec4f(mix(c[i] * k[i] * 4.0 * PI / whole, light_out[i].rgb, old), also[i]); }

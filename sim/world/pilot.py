@@ -65,7 +65,7 @@ def trousers(p):
 
 
 def jacket(p):
-    d = melt(egg(p, (0, 0.0, 1.30), (0.192, 0.128, 0.24)), egg(p, (0, 0.004, 1.04), (0.182, 0.132, 0.24)), 0.08)
+    d = melt(egg(p, (0, 0.0, 1.30), (0.192, 0.128, 0.24)), egg(p, (0, 0.0, 0.99), (0.196, 0.152, 0.36)), 0.08)  # It hangs over the trousers
     d = melt(d, limb(p, (-0.165, -0.012, 1.425), (0.165, -0.012, 1.425), 0.066, 0.066), 0.06)
     for s in (-1, 1):
         arm = melt(limb(p, (s * 0.198, -0.012, 1.41), (s * 0.262, -0.075, 1.15), 0.066, 0.055), limb(p, (s * 0.262, -0.075, 1.15), (s * 0.125, 0.20, 1.075), 0.055, 0.043), 0.03)
@@ -113,10 +113,9 @@ def hair(p):
 
 
 def hat(p):
-    r = np.hypot(p[..., 0], (p[..., 1] - 0.0) * 0.92)
-    z = p[..., 2] - 0.05 * np.maximum(r - 0.09, 0) * np.cos(2 * np.arctan2(p[..., 1], p[..., 0])) * -4 * 0.5
+    r = np.hypot(p[..., 0], p[..., 1] * 0.92)
+    z = p[..., 2] + 0.1 * np.maximum(r - 0.09, 0) * np.cos(2 * np.arctan2(p[..., 1], p[..., 0]))  # Its brim bent down before and behind
     crown = np.maximum(np.maximum(r - (0.094 - 0.12 * np.maximum(z - 1.74, 0)), np.abs(z - 1.755) - 0.055), -(z - 1.715))
-    crown = np.maximum(crown, melt(crown, -egg(p, (0, 0.0, 1.83), (0.02, 0.09, 0.03)), 0.01) * 0 + crown)
     brim = np.maximum(np.abs(z - 1.718 + 0.10 * np.maximum(r - 0.095, 0)) - 0.0035, r - 0.158)
     return melt(crown - 0.006, brim, 0.012)
 

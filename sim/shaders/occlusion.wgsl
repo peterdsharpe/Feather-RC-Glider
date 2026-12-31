@@ -44,7 +44,7 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
   let across = min(reach / z / (2.0 * globals.lens.x), 0.35);      // The same as a share of the picture's height
   let level = i32(globals.picture.x);
   let slices = select(1, 2, level == 3);
-  let steps = 4 + level;
+  let steps = 4 + level / 2 + level / 3 * 2;
   let half_height = globals.size.y * 0.5;
   var open = 0.0;
   var hidden = vec3f(0.0);

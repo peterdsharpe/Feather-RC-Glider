@@ -65,8 +65,9 @@ def resized(a, n):
 
 
 def filled(a, good, levels=9):
-    """`a` where it is good, and elsewhere what is good around, the nearest first (push and pull)."""
-    stack = [(a * good[..., None], good.astype(np.float32))]
+    """`a` where it is good (0 to 1: how much it counts), and elsewhere what is good around, the nearest first (push and pull)."""
+    good = good.astype(np.float32)
+    stack = [(a * good[..., None], good)]
     for _ in range(levels):
         s, w = stack[-1]
         size = (max(s.shape[1] // 2, 1), max(s.shape[0] // 2, 1))
@@ -279,7 +280,10 @@ if __name__ == "__main__":
             forest = cv2.GaussianBlur(tall.astype(np.float32), (0, 0), across / 2) > 0.45
             grow = np.ones((int(2.5 / (2 * half / n)) * 2 + 1,) * 2)
             hole = (cv2.dilate(tall.astype(np.uint8), grow) > 0) & ~forest | ~sure & ~forest
-            albedo = filled(albedo, ~hole)
+            # A house stands among gravel, but what is under a tree or behind a house is meadow more often than not: green counts eightfold
+            r, g, b = np.moveaxis(albedo, -1, 0)
+            green = (r < 0.92 * g) & (b < 0.7 * g)
+            albedo = np.where(hole[..., None], filled(albedo, np.where(green, 1.0, 0.12) * ~hole), albedo)
         else:
             albedo = np.where(sure[..., None], albedo, filled(albedo, sure))
         albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n, k >= 2), 0.01, 0.8)

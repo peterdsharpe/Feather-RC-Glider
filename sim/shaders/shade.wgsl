@@ -59,13 +59,15 @@ fn shade_in(s: Surface, view: vec3f, sun: vec3f, around: Around) -> vec3f {
   let all = saturate(share.x + share.y);
   let mean = f0 + (1.0 - f0) / 21.0;
   let more = once * mean / (1.0 - mean * (1.0 - all)) * (1.0 - all);
-  let gain = 1.0 + more / max(once, vec3f(1e-4));
+  // A plant's rough surface is a crowd of leaves, that hide one another's glints
+  let shown = 1.0 - select(0.0, 0.96 * smoothstep(0.5, 0.9, s.roughness) * (1.0 - s.coat), s.kind == KIND_LEAF);
+  let gain = (1.0 + more / max(once, vec3f(1e-4))) * shown;
   let body = s.albedo * (1.0 - s.metal) * (1.0 - once - more);
 
   var c = ggx(nh, a) * smith(nl, nv, a) * schlick(f0, vh) * gain * nl * sun;
   c += body / PI * nl * sun;
   c += body / PI * (sky_irradiance(around.open) * to_and_fro(around.sky, body) + around.light);
-  c += (once + more) * mirrored(s, around, view, s.roughness);
+  c += (once + more) * mirrored(s, around, view, s.roughness) * shown;
   if (s.kind == KIND_LEAF) {
     // Light that has gone through a leaf is greener and yellower than what is thrown back, and goes on in its direction a little more than elsewhere
     let tint = s.albedo * mix(vec3f(1.05, 1.15, 0.6), vec3f(1.0), s.coat) * s.through;
