@@ -230,7 +230,7 @@
   const flyingLimits = () => [
     ['First flights', `at most ${f(checked, 1)} m/s, the fastest glide that was optimized`],
     ['Never faster than', `${f(get(pk, 'never', 'speed') ?? p.dive_speed, 1)} m/s${get(pk, 'never', 'speed') < p.dive_speed ? `, until the D-box has shown its stiffness (${boxTest}). Nothing on board measures speed: no dives` : ''}`],
-    ok(maneuvering) ? ['Full up elevator', `only below ${f(maneuvering, 1)} m/s: faster, it can overload the wing (${tabLink('strength', 'Structure')})`] : null,
+    ok(maneuvering) ? ['Full up elevator', `${ok(get(pk, 'never', 'gentle')) ? `only below ${f(pk.never.gentle, 1)} m/s, where the nose’s sheet starts to buckle; never above ${f(maneuvering, 1)}, where it can break the wing` : `only below ${f(maneuvering, 1)} m/s: faster, it can overload the wing`} (${tabLink('strength', 'Structure')})`] : null,
     ok(K.stall) ? ['Stall', `at ${f(K.stall, 1)} m/s${turnStall ? `, and at ${f(turnStall.speed, 1)} in a ${f(L.turn_bank_angle, 0)}° turn, the ${turnStall.half} wing first` : ''}. The real one may come at a little more speed`] : null,
     ['Balance', `${cg} behind the wing root’s leading edge`],
     pk.hands_off ? ['Climb', `at 60% throttle: at full power it goes over unless you fly it${pk.hands_off.climb60.wind_4[0] < pk.hands_off.climb60.wind_4[1] / 2 ? ', and in a wind of 4 m/s at 60% too' : ''}`] : null,
@@ -392,7 +392,7 @@
     block(el, '<h2>Climb on the motor</h2>', div => {
       if (!w) { div.insertAdjacentHTML('beforeend', na(d, 'power', 'The climb')); return; }
       div.insertAdjacentHTML('beforeend', `<div class="cards">
-        ${card('Fastest climb', f(p.climb_rate, 2), 'm/s', `full throttle at ${f(p.climb_speed, 1)} m/s, ${f(p.climb_current, 1)} A; the charts below, by a simpler model, give ${f(w.fastest.climb_rate, 2)}`)}
+        ${card('Fastest climb', f(p.climb_rate, 2), 'm/s', `full throttle at ${f(p.climb_speed, 1)} m/s, ${f(p.climb_current, 1)} A`)}
         ${card('Height per charge', f(gentle.height, 0), 'm', `at ${f(gentle.throttle, 0)}% throttle, each climb with its glide down`)}
         ${card('The same, full throttle', f(p.total_ascent, 0), 'm', `if the motor stands ${f(10 * Math.round(motorRun / 10), 0)} s of it in all: its heat is not computed`)}
         ${card('Time per charge', f(w.mission_cheapest.flight_time[1] / 60, 0), 'min', `in still air, climbing to ${f(w.mission_cheapest.heights[1], 0)} m at ${f(100 * w.cheapest.throttle, 0)}% throttle and gliding down`)}
