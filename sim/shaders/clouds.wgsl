@@ -4,8 +4,8 @@
 // would have others. Here noise makes puffs of the domes, and light goes through them. From a cover of half the sky on, a sheet grows between them.
 
 struct Clouds {
-  drift: vec4f,  // How far the wind has carried them [m]; w: the map's rows are written from here on in this frame
-  rows: vec4f,   // From which rows on the dome and the depths are written in this frame
+  drift: vec4f,  // How far the wind has carried them [m]
+  rows: vec4f,   // From which rows on the dome, the depths and the shadows are written in this frame; steps along a ray
   slab: vec4f,   // Between what heights they are [m, world z]; how far the sheet has closed [0 to 1]; how much cirrus there is
 };
 @group(1) @binding(0) var<uniform> cloudy: Clouds;
@@ -36,17 +36,17 @@ fn cloud_shape(p: vec3f) -> vec4f {
   return shape;
 }
 // How far the noise moves a cloud's edge at a height over its base [m]: hardly at the flat base, much on the sprouting top
-fn cloud_reach(shape: vec4f) -> f32 { return mix(20.0, 125.0, saturate(shape.y / 200.0)) * (1.0 + 0.8 * shape.z); }
+fn cloud_reach(shape: vec4f) -> f32 { return mix(24.0, 170.0, smoothstep(0.0, 260.0, shape.y)) * (1.0 + 0.8 * shape.z); }
 fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
   let reach = cloud_reach(shape);
   if (shape.x < -reach * 0.6) { return 0.0; }
   let q = p - cloudy.drift.xyz;
   let n = textureSampleLevel(cloud_noise, samp_repeat, q / 1900.0, 0.0);
-  var d = shape.x + reach * (1.5 * (n.r - 0.62) + 0.5 * (n.g - 0.5));
-  if (d < -0.35 * reach) { return 0.0; }
+  var d = shape.x + reach * (1.3 * (n.r - 0.56) + 0.8 * (n.g - 0.5));
+  if (d < -0.37 * reach) { return 0.0; }
   if (fine) {
     let m = textureSampleLevel(cloud_noise, samp_repeat, q.yzx / 620.0, 0.0);
-    d += reach * (0.45 * (m.g - 0.5) + 0.35 * (m.b - 0.5));
+    d += reach * (0.42 * (m.g - 0.5) + 0.32 * (m.b - 0.5));
   }
   return CLOUD_DENSITY * smoothstep(0.0, 1.0, d / mix(16.0, 60.0, shape.z)) * mix(0.55, 1.0, saturate(shape.y / 300.0)) * (1.0 - 0.6 * shape.z);
 }

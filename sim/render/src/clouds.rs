@@ -13,7 +13,7 @@ const SIDE: f64 = 32768.0;
 /// The map is drawn in this many frames, and takes as many to be sent.
 const STEPS: usize = 8;
 /// From one place of a cloud to the next [m].
-const APART: f64 = 1900.0;
+const APART: f64 = 1500.0;
 /// How far the air's thermals reach from the origin [m]: farther out the clouds make up their own.
 const VALLEY: f64 = 2500.0;
 const HIGHEST: f64 = 1500.0;
