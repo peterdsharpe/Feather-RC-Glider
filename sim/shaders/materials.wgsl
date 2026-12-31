@@ -27,9 +27,8 @@ fn material_once(colors: texture_2d_array<f32>, shapes: texture_2d_array<f32>, k
   let c = textureSampleGrad(colors, samp_repeat, uv, k, dx, dy);
   let s = textureSampleGrad(shapes, samp_repeat, uv, k, dx, dy);
   let n = s.xy * 2.0 - 1.0;
-  let mean = textureSampleLevel(colors, samp_repeat, uv, k, 12.0).rgb;
   // The picture's v runs down, its green up
-  return Material(c.rgb / max(mean, vec3f(0.01)), c.a, vec2f(-n.x, n.y) / max(sqrt(saturate(1.0 - dot(n, n))), 0.25), s.z);
+  return Material(c.rgb * 5.0, c.a, vec2f(-n.x, n.y) / max(sqrt(saturate(1.0 - dot(n, n))), 0.25), s.z);
 }
 fn material_mix(a: Material, b: Material, t: f32) -> Material {
   return Material(mix(a.color, b.color, t), mix(a.height, b.height, t), mix(a.slope, b.slope, t), mix(a.roughness, b.roughness, t));

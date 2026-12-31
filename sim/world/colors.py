@@ -13,7 +13,7 @@ from layers import CELLS, HALF, ORIGIN, OUT, RAW, mosaic
 # Side of a pixel [m], by layer
 PIXELS = (4096, 6144, 4096, 2048)
 # Albedo of the darkest and the brightest anchor and of the meadow (linear sRGB): spruce canopy, limestone scree, July meadow (after the ECOSTRESS library)
-KNOWN = {"meadow": (0.066, 0.100, 0.031), "rock": (0.36, 0.345, 0.315), "spruce": (0.022, 0.034, 0.015)}
+KNOWN = {"meadow": (0.054, 0.084, 0.028), "rock": (0.36, 0.345, 0.315), "spruce": (0.022, 0.034, 0.015)}
 
 
 @numba.njit(parallel=True, fastmath=True)

@@ -1,10 +1,11 @@
-"""The materials near by, from Poly Haven (CC0): out/world-<name>-color.avif, albedo with its height as alpha, and -shape.avif, the normal's x and y
+"""The materials near by, from Poly Haven (CC0): out/world-<name>-color.avif, its color over its own mean, MEAN standing for 1, with its height as alpha, and -shape.avif, the normal's x and y
 (OpenGL's sense) and the roughness. The names' order is the layers' in shaders/materials.wgsl."""
 import io, json, sys
 
 import numpy as np
 from PIL import Image
 
+from colors import linear, srgb
 from fetch import RAW, get
 from layers import OUT
 
@@ -12,6 +13,7 @@ MATERIALS = dict(grass="leafy_grass", soil="grass_path_2", gravel="ganges_river_
                  forest="forest_ground_04", snow="snow_02", cliff="marble_cliff_05", planks="weathered_brown_planks", grey="wood_planks_grey", slate="roof_slates_03",
                  shingle="roof_slates_02", plaster="white_stucco_02")
 SIDE = 1024
+MEAN = 0.2  # Linear: the brightest five times the mean
 
 
 def picture(slug: str, kind: str) -> Image.Image:
@@ -27,6 +29,8 @@ if __name__ == "__main__":
     for name, slug in MATERIALS.items():
         small = lambda kind, mode: np.asarray(picture(slug, kind).convert(mode).resize((SIDE, SIDE), Image.LANCZOS))
         color, normal, height, rough = small("Diffuse", "RGB"), small("nor_gl", "RGB"), small("Displacement", "L").astype(float), small("Rough", "L")
+        light = linear(color)
+        color = (srgb(light / light.mean((0, 1)) * MEAN) * 255 + 0.5).astype(np.uint8)
         low, high = np.percentile(height, [0.5, 99.5])
         height = np.clip((height - low) / max(high - low, 1) * 255, 0, 255).astype(np.uint8)
         for kind, a, quality in [("color", np.dstack([color, height]), 62), ("shape", np.dstack([normal[..., :2], rough]), 66)]:

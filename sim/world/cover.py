@@ -82,7 +82,7 @@ if __name__ == "__main__":
     lines = waters[waters.objektart == "Fliessgewaesser"]
     if "verlauf" in lines:
         lines = lines[~lines.verlauf.astype(str).str.contains("nterirdisch")]
-    stream = signed(beds + [s.buffer(0.3) for s in lines.geometry]  # The brooks are ditches that one steps over)
+    stream = signed(beds + [s.buffer(0.3) for s in lines.geometry])  # The brooks are ditches that one steps over
     cover[(stream < 1.6) & (bare > 0.3)] = GRAVEL
     cover[stream < 0] = WATER
     cover[paved < 0] = ASPHALT

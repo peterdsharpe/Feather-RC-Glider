@@ -157,6 +157,23 @@ def house(mesh, triangles, ground, base, color, holy, salt):
             if over := lower != "rock" and plinth > 0.45:
                 mesh.box(np.append(p + way * length / 2, level + plinth) + out * 0.03, (length / 2 + 0.05, 0.04, 0.04), "planks", np.c_[np.append(way, 0), [0, 0, 1], out], 0, tint=timber * 0.8)
             longest.append((length, p, way, out, level, float(np.interp(length / 2, s, tops)), float(tops.min())))
+    # Where a roof ends over another one, as a tower's over the nave, a wall goes down from it to that
+    inside = outline.buffer(-0.4)
+    for a in t:
+        for i in range(3):
+            p, q = a[i], a[(i + 1) % 3]
+            key = tuple(sorted([tuple(np.round(p, 1)), tuple(np.round(q, 1))]))
+            length = np.linalg.norm((q - p)[:2])
+            if edges[key] is None or length < 0.3 or not inside.contains(shapely.geometry.Point((p + q)[:2] / 2)):
+                continue
+            way = (q - p) / length
+            out = np.array([way[1], -way[0], 0.0])
+            below = [roof.at((p + (q - p) * f + out * 0.12)[:2]) for f in (0.02, 0.5, 0.98)]
+            below = [ground(p[:2]) if z is None else z for z in below]
+            if min(p[2] - below[0], (p + q)[2] / 2 - below[1], q[2] - below[2]) < 0.3:
+                continue
+            back = -out * 0.3 - (0, 0, 0.1)
+            mesh.polygon([np.append(p[:2], below[0] - 0.4) - out * 0.3, np.append(q[:2], below[2] - 0.4) - out * 0.3, q + back, p + back], "plaster" if kind == "church" else "planks", along=(0, 0, 1) if kind != "church" else None, tint=white if kind == "church" else timber)
     longest.sort(key=lambda w: -w[0])
     if kind == "church":
         for length, p, way, out, level, top, low in longest:
