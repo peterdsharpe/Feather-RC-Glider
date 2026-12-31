@@ -14,7 +14,7 @@ override SIMPLE: bool = false; // At the low level: no mirrored things, no conta
 fn depth_at(uv: vec2f) -> f32 { return textureLoad(g_depth, clamp(vec2i(uv * globals.size.xy), vec2i(0), vec2i(globals.size.xy) - 1), 0); }
 
 // What is too small for the shadow map: a short way toward the light through the picture's depth
-const CONTACTS = 5;
+const CONTACTS = 4;
 fn contact(rel: vec3f, normal: vec3f, noise: f32) -> f32 {
   let z = along_view(rel);
   let long = clamp(z * 0.045, 0.02, 3.0);

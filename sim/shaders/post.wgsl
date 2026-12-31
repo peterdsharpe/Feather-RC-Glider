@@ -5,7 +5,7 @@
 @group(1) @binding(2) var motion: texture_2d<f32>;
 
 const GLARE = 0.0035; // Share of the light that each doubling of the angle takes; an eye's is 0.013, a clean lens's a few thousandths
-const GLARE_SIZES = 7.0;
+const GLARE_SIZES = 6.0;
 const LOCAL = 0.2; // Of the stops by which a part differs from the middle, how many are taken back (judged)
 const COLOR = 1.33;
 
@@ -18,9 +18,10 @@ override SIMPLE: bool = false; // At the low level: the picture is smaller than 
 // Sobotka's, Benjamin Wrensch's numbers) of letting strong light lose its color. Judged against photographs of Urnerboden by day.
 fn film(color: vec3f) -> vec3f {
   let mixed = mat3x3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104) * color;
-  let x = 1.7 * max(mixed, vec3f(0.0));
-  let e = x * pow(x / (x + 0.25), vec3f(0.8));
-  let y = pow(saturate3(e * (1.0 + e / 81.0) / (1.0 + e)), vec3f(1.0 / 2.2));
+  // With x 1.7 times that and e = x (x / (x + 0.25))^0.8, the curve is (e (1 + e / 81) / (1 + e))^(1 / 2.2). As a fraction in the root of x it is
+  // right to 1.1 of 255 and takes no powers, which were a third of this pass on Intel's graphics
+  let r = sqrt(1.7 * max(mixed, vec3f(0.0)));
+  let y = saturate3(r * (0.09364 + 3.00159 * r) / (1.0 + r * (0.72006 + 2.6992 * r)));
   let back = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
   let s = back * y;
   return saturate3(mix(vec3f(luminance(s)), s, COLOR));
