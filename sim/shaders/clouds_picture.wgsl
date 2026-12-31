@@ -57,7 +57,9 @@ fn hidden(dir: vec3f) -> bool {
     let slack = 0.1 * (most - least);
     c = clamp(textureSampleLevel(clouds, samp, was, 0.0), least - slack, most + slack);
     let old = textureSampleLevel(cloud_span, samp, was, 0.0);
-    if (all(pixel - cell * 2 == traced_corner())) { c = mix(c, own, 0.3); } else { c = mix(c, fresh, 0.03); }
+    // While the view turns, neighbours traced in different frames would stand out as dots along an edge
+    let moves = saturate(length((was - uv - globals.jitter.zw * vec2f(0.5, -0.5)) * vec2f(size)) * 0.5);
+    if (all(pixel - cell * 2 == traced_corner())) { c = mix(c, own, mix(0.3, 0.2, moves)); } else { c = mix(c, fresh, mix(0.03, 0.2, moves)); }
     span = mix(old, span, 0.15);
   }
   textureStore(now_out, id.xy, max(c, vec4f(0.0)));
