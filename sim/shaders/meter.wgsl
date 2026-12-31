@@ -7,7 +7,7 @@ struct Meter { bins: array<atomic<u32>, 64>, light: array<u32, 4> }; // Bins: ha
 @compute @workgroup_size(8, 8) fn count(@builtin(global_invocation_id) id: vec3u) {
   let size = textureDimensions(small);
   if (any(id.xy >= size)) { return; }
-  let c = luminance(textureLoad(small, id.xy, 0).rgb) / globals.lens.w;
+  let c = luminance(textureLoad(small, id.xy, 0).rgb) / globals.lens.w / night_gain();
   // The middle counts for more
   let q = (vec2f(id.xy) + 0.5) / vec2f(size) * 2.0 - 1.0;
   let weight = u32(16.0 * exp(-1.5 * dot(q, q)) + 1.0);
@@ -17,6 +17,6 @@ struct Meter { bins: array<atomic<u32>, 64>, light: array<u32, 4> }; // Bins: ha
     let here = vec3f(0.0);
     var open = 0.0;
     for (var k = 0; k < 32; k++) { open += cloud_light(3000.0 * sqrt((f32(k) + 0.5) / 32.0) * vec3f(cos(f32(k) * 2.39996), sin(f32(k) * 2.39996), 0.0)) / 32.0; }
-    meter.light[0] = bitcast<u32>(luminance(sun_light(here)) * open * max(globals.light.z, 0.4) + luminance(sky_irradiance(vec3f(0.0, 0.0, 1.0))));
+    meter.light[0] = bitcast<u32>((luminance(sun_light(here)) * open * max(globals.light.z, 0.4) + luminance(sky_irradiance(vec3f(0.0, 0.0, 1.0)))) / night_gain());
   }
 }

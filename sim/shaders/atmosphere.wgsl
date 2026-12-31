@@ -15,9 +15,6 @@ const SUN_COLOR = vec3f(1.092, 0.977, 0.958);            // Above the air, lumin
 const SUN_RADIUS = 0.00465;                              // [rad]
 const EARTH_ALBEDO = vec3f(0.075, 0.11, 0.055);          // Meadows, woods and rock from above (judged)
 
-// At night the tables would fall under what half floats hold: they are kept times this
-fn night_gain() -> f32 { return exp2(14.0 * smoothstep(0.05, 0.28, -globals.sun.z)); }
-
 struct Air { rayleigh: vec3f, aerosol: vec3f, ozone: vec3f }; // Extinction [1/m]
 fn aerosol_at_ground() -> f32 { return max(3.912 / globals.weather.z - 1.0e-5, 1.0e-6); } // Koschmieder's visibility, less the molecules' part
 fn air_at(h: f32) -> Air {
@@ -104,7 +101,7 @@ fn sun_light(rel: vec3f) -> vec3f {
 }
 // The clear sky's luminance in a direction [kcd/m^2]; with the sun's disc or without
 fn sky_luminance(dir: vec3f, with_sun: bool) -> vec3f {
-  var c = textureSampleLevel(sky_view_lut, samp, sky_view_uv(dir), 0.0).rgb / night_gain();
+  var c = textureSampleLevel(sky_view_lut, samp, sky_view_uv(dir), 0.0).rgb;
   if (with_sun) { c += sun_disc(dir); }
   return c;
 }
@@ -119,18 +116,18 @@ fn sun_disc(dir: vec3f) -> vec3f {
 // The whole sky behind the picture at a pixel, in the direction it looks: with the sun and the clouds
 fn sky_behind(dir: vec3f, uv: vec2f) -> vec3f {
   let c = textureSampleLevel(clouds, samp, uv, 0.0);
-  return c.rgb / night_gain() + c.a * sky_luminance(dir, true);
+  return c.rgb + c.a * sky_luminance(dir, true);
 }
 // The sky's and the lit land's luminance in a direction, clouds and all, blurred as a surface of that roughness mirrors it [kcd/m^2]
 fn sky_reflection(dir: vec3f, roughness: f32) -> vec3f {
-  return textureSampleLevel(sky_dome, samp, oct_encode(dir), dome_level(roughness)).rgb / night_gain();
+  return textureSampleLevel(sky_dome, samp, oct_encode(dir), dome_level(roughness)).rgb;
 }
 fn dome_level(roughness: f32) -> f32 { return 5.0 * sqrt(saturate(roughness)); }
 // The irradiance of the sky, its clouds and the lit land on a surface [klx]
 fn sky_irradiance(n: vec3f) -> vec3f {
   let c = sky_light[0].rgb + sky_light[1].rgb * n.x + sky_light[2].rgb * n.y + sky_light[3].rgb * n.z + sky_light[4].rgb * n.x * n.y + sky_light[5].rgb * n.y * n.z
     + sky_light[6].rgb * (3.0 * n.z * n.z - 1.0) + sky_light[7].rgb * n.x * n.z + sky_light[8].rgb * (n.x * n.x - n.y * n.y);
-  return max(c, vec3f(0.0)) / night_gain();
+  return max(c, vec3f(0.0));
 }
 // What clear air lets through between the camera and a rel position
 fn clear_between(rel: vec3f) -> vec3f {
@@ -145,9 +142,9 @@ fn through_air(color: vec3f, rel: vec3f, uv: vec2f) -> vec3f {
   let c = textureSampleLevel(clouds, samp, uv, 0.0);
   let span = textureSampleLevel(cloud_span, samp, uv, 0.0).xy * 1000.0; // Where the cloud on this ray begins and ends [m]
   let in_front = saturate((d - span.x) / max(span.y - span.x, 1.0));
-  return (color * clear_between(rel) * air.a + air.rgb / night_gain()) * mix(1.0, c.a, in_front) + c.rgb / night_gain() * in_front;
+  return (color * clear_between(rel) * air.a + air.rgb) * mix(1.0, c.a, in_front) + c.rgb * in_front;
 }
-// The light that the air itself sends from up to a distance (times night_gain), and what its mist lets through
+// The light that the air itself sends from up to a distance, and what its mist lets through
 fn air_between(d: f32, uv: vec2f) -> vec4f {
   let first = aerial_distance(0.5 / 64.0);
   let air = textureSampleLevel(aerial_lut, samp, vec3f(uv, aerial_w(max(d, first))), 0.0);
