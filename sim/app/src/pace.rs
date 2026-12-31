@@ -31,7 +31,7 @@ const EAGER: f64 = 800.0;
 const STEP: f64 = 1.25;
 /// Where there seems to be no room, after how many times the patience it tries all the same, and by how much larger a picture.
 const TRY: (f64, f64) = (1.5, 1.15);
-/// Share of late pictures at which it goes down at once: over so many of the last, but at least so many ms of them.
+/// Share of the time lost to late pictures at which it goes down at once: over so many of the last, but at least so many ms of them.
 const AT_ONCE: (f64, usize, f64) = (0.3, 60, 600.0);
 /// And the one that it bears for no longer than so many pictures. Another program may have the card for half a second: that is neither.
 const BORNE: (f64, usize) = (0.12, 180);
@@ -106,7 +106,7 @@ impl Pace {
         if self.last.is_some() && gap < 0.63 * self.wait(self.at) {
             return false;
         }
-        if gap > 300.0 {
+        if gap > 1500.0 {
             self.begin_anew(); // It was away
         } else if gap > 0.0 {
             self.gaps.push(gap);
@@ -134,10 +134,11 @@ impl Pace {
         self.changed = self.now;
     }
 
-    /// Share of the last `n` pictures that came late.
+    /// Share of the time of the last `n` pictures that was lost by those that came late. (Of the time, not of their number: Firefox says so seldom
+    /// that pictures are done that a slow card's come in bursts with long gaps.)
     fn late(&self, n: usize) -> f64 {
-        let last = &self.gaps[self.gaps.len().saturating_sub(n)..];
-        last.iter().filter(|&&g| g > 1.4 * self.wait(self.at)).count() as f64 / last.len().max(1) as f64
+        let (last, wait) = (&self.gaps[self.gaps.len().saturating_sub(n)..], self.wait(self.at));
+        last.iter().filter(|&&g| g > 1.4 * wait).map(|g| g - wait).sum::<f64>() / last.iter().sum::<f64>().max(1.0)
     }
     /// The graphics card's time for a picture [ms], once there are enough of them to say: the middle one of the last `n`, as
     /// another program may have had the card in the middle of a pass. Where it does not tell, the pace has to do: late, it is what passes between two
@@ -149,8 +150,8 @@ impl Pace {
             return (last.len() >= 4).then(|| last[last.len() / 2]);
         }
         let wait = self.wait(self.at);
-        let mean = self.gaps.iter().rev().take(12).sum::<f64>() / self.gaps.len().clamp(1, 12) as f64;
-        Some(if self.late(12) > BORNE.0 { mean.min(1.6 * wait) } else { ROOM * wait })
+        let mean = self.gaps.iter().rev().take(60).sum::<f64>() / self.gaps.len().clamp(1, 60) as f64;
+        Some(if self.late(60) > BORNE.0 { mean.min(1.6 * wait) } else { ROOM * wait })
     }
 
     /// The size at which a picture that costs `cost` now would take `share` of the time that another rung has. May be over the most, or 0.
@@ -260,6 +261,8 @@ mod tests {
         tells: bool,
         /// With little to do, the card's clock goes down until a picture takes so long.
         lazy: f64,
+        /// The browser says ten times a second what is done, and only holds back once a picture is older than 180 ms.
+        coarse: bool,
     }
 
     struct Flown {
@@ -282,12 +285,15 @@ mod tests {
         let mut flown = Flown { shown: vec![], changes: 0, slow: false };
         let start = pace.now + 1.0;
         let (mut free, mut last, mut told, mut drawn) = (0.0f64, pace.now, vec![], 0);
+        let mut waiting = vec![];
         let display = at(0.0).display;
         for refresh in 0..(1000.0 * seconds / display) as u32 {
             let since = refresh as f64 * display;
             let (now, c) = (start + since, at(since / 1000.0));
             // The browser asks for no picture while the processor is at the last one, or more than one waits for the card
-            if now < last + c.processor || free > now + 1.5 * display || !pace.due(now) {
+            waiting.retain(|&(_, done): &(f64, f64)| done > (now / 100.0).floor() * 100.0);
+            let full = if c.coarse { waiting.first().is_some_and(|w| now - w.0 > 180.0) } else { free > now + 1.5 * display };
+            if now < last + c.processor || full || !pace.due(now) {
                 continue;
             }
             flown.shown.push((since, pace.level(), pace.scale, now - last));
@@ -297,6 +303,7 @@ mod tests {
             let cost = c.card * wobble * COST[pace.level() as usize] * (0.35 + 0.65 * pace.scale * pace.scale);
             let cost = cost.max(c.lazy * wobble);
             free = free.max(now) + cost;
+            waiting.push((now, free));
             pace.worked(c.processor);
             told.push((free, cost, flown.changes));
             told.retain(|&(done, cost, then)| {
@@ -318,7 +325,7 @@ mod tests {
     }
 
     fn of(card: f64) -> Computer {
-        Computer { card, processor: 3.0, display: SIXTY, tells: true, lazy: 0.0 }
+        Computer { card, processor: 3.0, display: SIXTY, tells: true, lazy: 0.0, coarse: false }
     }
 
     #[test]
@@ -384,6 +391,16 @@ mod tests {
             let flown = fly(&mut pace, 120.0, |t| Computer { tells, lazy: if t % 11.0 < 0.4 { 30.0 } else { 13.6 }, ..of(22.0) });
             assert!(calm(&flown) && flown.changes < 12, "{tells}: {} {:?}", flown.changes, flown.shown.windows(2).filter(|w| w[0].2 != w[1].2).map(|w| (w[1].0, w[1].2)).collect::<Vec<_>>());
             assert!(flown.after(20.0).0 > 57.0, "{tells}: {:?} {}", flown.after(20.0), pace.scale);
+        }
+    }
+
+    #[test]
+    fn firefox_with_a_slow_card() {
+        for card in [16.0, 50.0] {
+            let mut pace = Pace::new(None, Level::High, 1.0, false);
+            let flown = fly(&mut pace, 60.0, |_| Computer { tells: false, coarse: true, ..of(card) });
+            let ((rate, _), wanted) = (flown.after(4.0), if card < 20.0 { 57.0 } else { 27.0 });
+            assert!(rate > wanted && pace.level() < Level::High && flown.changes < 14, "{card}: {rate} {:?} {} {}", pace.level(), pace.scale, flown.changes);
         }
     }
 
