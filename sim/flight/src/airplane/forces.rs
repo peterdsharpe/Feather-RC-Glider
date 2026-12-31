@@ -247,8 +247,10 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         out.targets[AFT][i] = yielded / (1.0 + (yielded / AFT_MOST).powi(4)).sqrt().sqrt();
         out.speeds[AFT][i] = 1.0 / AFT_TIME;
 
-        // The flow's direction at the quarter chord, with what the wakes turn it by
-        let through = lifted + turn[i] + late + arrived;
+        // The lift is normal to the flow at the middle of the chord, with what the wakes turn it by: there the circulation and the air that goes along
+        // share the force of a turning plate, and a plate that circles steadily takes no power (Milne-Thomson, Theoretical Hydrodynamics, sec. 9.53)
+        let middle = base + rates.cross(forward * s.middle);
+        let through = turn[i] + late + arrived - middle.dot(up);
         let length = (ahead * ahead + through * through).sqrt().max(1e-6);
         let along = (forward * ahead - up * through) / length;
         let across = (up * ahead + forward * through) / length;
@@ -259,14 +261,15 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         let mut about = q * s.chord * s.chord * s.width * moment - rho * PI / 16.0 * speed * s.chord.powi(3) * pitching * s.width;
         about += force.dot(up) * s.quarter;
         // The momentum of the air that it takes along, as the strip turns under it
-        let middle = base + rates.cross(forward * s.middle);
         let swing = rates.cross(up);
         let place = at + forward * s.middle;
         let turning = m.rates.cross(m.rates.cross(place)).dot(up) + middle.dot(swing);
         let taken = (up * turning + swing * middle.dot(up)) * (-rho * s.air);
         about += taken.dot(up) * s.middle;
         force += taken;
-        out.push(&s.piece, at, DVec3::ZERO, force, s.axis * about);
+        // Munk's moment, but for its part about the strip's axis, which is in the section's own
+        let across_it = forward * (rho * s.air * middle.dot(up) * middle.dot(s.axis));
+        out.push(&s.piece, at, DVec3::ZERO, force, s.axis * about + across_it);
         if is_wing {
             out.wing += force;
             out.profile += sheet;

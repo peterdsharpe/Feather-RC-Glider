@@ -69,15 +69,25 @@ fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns) -> Un
 /// Newton's method from `x`, with the slopes by small steps, those of the flight before it as long as they serve; None where it does not come to rest within
 /// the ruddervators' travel.
 fn solve(airplane: &mut Airplane, speed: f64, bank: f64, mut x: Unknowns, slopes: &mut Option<Matrix<6>>) -> Option<Unknowns> {
-    let mut before = f64::INFINITY;
-    for _ in 0..25 {
+    let (mut before, mut last) = (f64::INFINITY, x);
+    let mut fresh = false; // Whether the slopes are those of here
+    for _ in 0..40 {
         let r = left_over(airplane, speed, bank, &x);
         let size = r.iter().map(|r| r * r).sum::<f64>().sqrt();
-        if size < 5e-5 {
+        if size < 2e-4 {
             let travel = airplane.shape.tables.header.servo.travel;
             return (x[3].abs() + x[4].abs() < travel * 1.2 && x[0].abs() < 0.5).then_some(x);
         }
-        if slopes.is_none() || size > 0.4 * before {
+        if size > before && fresh {
+            // Over a jump of the lift: half the way
+            x = std::array::from_fn(|k| (x[k] + last[k]) / 2.0);
+            if (0..6).all(|k| (x[k] - last[k]).abs() < 1e-5) {
+                return None;
+            }
+            continue;
+        }
+        fresh = slopes.is_none() || size > 0.4 * before;
+        if fresh {
             let mut a = [[0.0; 6]; 6];
             for k in 0..6 {
                 let h = [2e-3, 2e-3, 2e-3, 4e-3, 4e-3, 2e-2][k];
@@ -90,7 +100,7 @@ fn solve(airplane: &mut Airplane, speed: f64, bank: f64, mut x: Unknowns, slopes
             }
             *slopes = Some(inverse(&a));
         }
-        before = size;
+        (before, last) = (size, x);
         let step = times(slopes.as_ref()?, &r);
         let most = [0.05, 0.05, 0.1, 0.1, 0.1, 0.5];
         let short = step.iter().zip(most).map(|(s, m)| m / s.abs().max(m)).fold(1.0, f64::min);
@@ -128,9 +138,8 @@ pub fn trimmed(density: f64, bank: f64) -> Vec<Steady> {
     let lift = (density * 0.5 * reference().area).recip() * reference().mass * G / bank.cos();
     let (slow, fast) = ((lift / 1.05).sqrt(), 3.0 * (lift / 1.05).sqrt());
     let speeds: Vec<f64> = (0..60).map(|k| slow * (fast / slow).powf(k as f64 / 59.0)).collect();
-    let start = 24;
-    let mut airplane = at_rest(density, speeds[start]);
-    let first = guess(&airplane, speeds[start], bank);
+    let mut airplane = at_rest(density, speeds[0]);
+    let Some((start, first)) = [18, 24, 12, 30, 6].into_iter().find_map(|k| Some((k, led_to(&mut airplane, speeds[k], bank)?))) else { return vec![] };
     let mut found = vec![];
     for order in [(start..60).collect::<Vec<_>>(), (0..start).rev().collect()] {
         let (mut x, mut slopes) = (first, None);
@@ -153,16 +162,24 @@ pub fn trimmed(density: f64, bank: f64) -> Vec<Steady> {
     found
 }
 
-fn guess(airplane: &Airplane, speed: f64, bank: f64) -> Unknowns {
-    let lift = airplane.shape.mass * G / bank.cos() / (0.5 * airplane.density * speed * speed * airplane.shape.area);
-    [0.02 + 0.12 * lift, 0.0, 0.09, 0.09, 0.0, G * bank.tan() / speed]
+/// What a flight at a speed and a bank needs, by way of lesser banks: the steep ones are not found from afar.
+fn led_to(airplane: &mut Airplane, speed: f64, bank: f64) -> Option<Unknowns> {
+    let lift = airplane.shape.mass * G / (0.5 * airplane.density * speed * speed * airplane.shape.area);
+    let mut x = [0.02 + 0.12 * lift, 0.0, 0.09, 0.09, 0.0, 0.0];
+    let steps = 1 + (bank.abs() / 0.09).ceil() as usize;
+    let mut slopes = None;
+    for k in 0..steps {
+        let bank = if steps == 1 { bank } else { bank * k as f64 / (steps - 1) as f64 };
+        x[5] = G * bank.tan() / speed;
+        x = solve(airplane, speed, bank, x, &mut slopes)?;
+    }
+    Some(x)
 }
 
 /// The steady flight at a speed and a bank.
 pub fn at(density: f64, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
     let mut airplane = at_rest(density, speed);
-    let x = guess(&airplane, speed, bank);
-    let x = solve(&mut airplane, speed, bank, x, &mut None)?;
+    let x = led_to(&mut airplane, speed, bank)?;
     Some((steady(&airplane, speed, bank, &x), airplane))
 }
 
