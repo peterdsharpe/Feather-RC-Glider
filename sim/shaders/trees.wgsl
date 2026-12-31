@@ -2,6 +2,7 @@
 
 const KINDS = 12u; // As trees_grow.rs has them
 const LEVELS = 2u;
+const SMALL = 80.0; // Below this height on the screen a picture from afar goes without its depth [px]
 struct Forest {
   place: vec4f,                // Side of the square [m], its lowest height over the world's zero, step of height [m]; how many trees
   view: vec4f,                 // Pixels per radian; down to what height on the screen each level goes [px]; spare

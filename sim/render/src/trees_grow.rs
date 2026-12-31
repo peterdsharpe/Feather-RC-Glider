@@ -204,7 +204,7 @@ fn conifer(c: &Conifer) -> Tree {
             let shade = d.between(-0.5, 0.5);
             let phase = d.roll();
             // Inside the crown it is dark, and under its skirts darker
-            let open = |t: f32| (0.34 + 0.66 * (t * reach / reach.max(0.4)).powf(1.2)) * (1.0 - 0.2 * x);
+            let open = |t: f32| (0.5 + 0.5 * (t * reach / reach.max(0.4)).powf(1.2)) * (1.0 - 0.2 * x);
             let twig: Vec<_> = (0..6).step_by(1).map(|k| (line[k].0, 0.0035 + 0.0085 * long * (1.0 - k as f32 / 5.0))).collect();
             levels[0].tube(&twig, 3, BARK, 0.3, (0.0, 0.7));
             let pairs = ((long - 0.1) / 0.17).ceil().max(1.0) as usize;
@@ -218,9 +218,16 @@ fn conifer(c: &Conifer) -> Tree {
                     let end = (dir * (1.0 - 0.8 * hang).max(0.1) - Vec3::Z * hang * 1.5).normalize();
                     let p = at(t);
                     let line = [p, p + (dir + end).normalize() * l * 0.5, p + (dir + end).normalize() * l * 0.5 + (end - Vec3::Z * 0.2 * hang).normalize() * l * 0.5];
-                    let across = dir.cross(Vec3::Z).normalize_or(side).lerp(dir.cross(side * s).normalize_or(Vec3::X), 0.5 * hang * d.roll()).normalize();
+                    // Rolled about its own line, so that a branch is a thick brush from the side too
+                    let flat = dir.cross(Vec3::Z).normalize_or(side);
+                    let roll = (0.35 + 0.75 * d.roll()) * if d.roll() < 0.5 { -1.0 } else { 1.0 };
+                    let across = (flat * roll.cos() + dir.cross(flat) * roll.sin()).normalize();
                     let look = Look { layer: c.layer, open: open(t), swing: 0.25 + 0.75 * t, puff: out(p + end * l), shade: shade * 0.6 + d.between(-0.4, 0.4), phase };
                     let half = across * l * SPRAY_WIDE[c.layer as usize] * 0.5;
+                    // From afar one of three, larger
+                    if (2 * k + usize::from(s > 0.0) + i) % 3 == 0 {
+                        levels[1].card(&[line[0], line[2] + (line[2] - line[0]) * 0.4], half * 1.6, Vec3::ZERO, &look, 0.75);
+                    }
                     if l > 0.4 { levels[0].card(&line, half, Vec3::ZERO, &look, 0.75) } else { levels[0].card(&[line[0], line[2]], half, Vec3::ZERO, &look, 0.75) }
                 }
             }
@@ -228,14 +235,8 @@ fn conifer(c: &Conifer) -> Tree {
             let tip = (at(1.0) - at(0.8)).normalize_or(round(a, 0.3));
             let look = Look { layer: c.layer, open: open(1.0), swing: 1.0, puff: out(p), shade: shade + 0.3, phase };
             let l = (0.25 * long).clamp(0.18, 0.5);
-            levels[0].card(&[p, p + tip * l], side * l * 0.31, Vec3::ZERO, &look, 0.9);
-            // From afar one folded card a branch, a little wider for what it stands for
-            {
-                let half = (0.5 * SPRAY_WIDE[1] * long).max(0.12);
-                let look = Look { layer: c.layer + 1, open: open(1.0), swing: 0.8, puff: out(at(0.8)), shade, phase };
-                let line: Vec<_> = [0.0f32, 0.5, 1.0].iter().map(|&t| at(0.03 + 0.97 * t) + if t == 1.0 { tip * 0.12 * long } else { Vec3::ZERO }).collect();
-                let fold = -Vec3::Z * half * (0.4 + 1.6 * c.hang * x.sqrt());
-                levels[1].card(&line, side * half, fold, &look, 0.3);
+            for m in &mut levels {
+                m.card(&[p, p + tip * l], side * l * 0.31, Vec3::ZERO, &look, 0.9);
             }
         }
         turn += 2.1;
@@ -338,7 +339,7 @@ fn broadleaf(b: &Broadleaf) -> Tree {
 
 /// The trees that stand for all, as shaders/trees.wgsl chooses among them by kind and height.
 pub fn trees() -> Vec<Tree> {
-    let spruce = |height, radius, seed, hang, base| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.6 } else { 2.2 }, hang, rise: -0.22, base });
+    let spruce = |height, radius, seed, hang, base| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.7 } else { 2.9 }, hang, rise: -0.22, base });
     vec![
         spruce(29.0, 3.1, 1, 0.95, 0.05),
         spruce(26.0, 2.7, 2, 0.75, 0.10),

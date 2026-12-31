@@ -234,7 +234,7 @@ impl Renderer {
         let eye = Eye::new(&gpu);
         let picture = Picture::new(&gpu, &layouts);
         let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
-        let materials = Materials::new(&gpu, assets);
+        let materials = Materials::new(&gpu, quality.level, assets);
         let mut layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
             Box::new(Props::new(&gpu, &layouts, &materials, assets)),
@@ -380,9 +380,9 @@ impl Renderer {
         let sun = sun_direction(scene.weather.hour, scene.weather.day);
         let (light, power) = main_light(scene.weather.hour, scene.weather.day);
         let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
+        let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)
         let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure };
         let before = self.last.replace(now).unwrap_or(now);
-        let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)
         let mut cascades = [Mat4::IDENTITY; 4];
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];
