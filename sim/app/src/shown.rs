@@ -5,8 +5,8 @@ use glam::DVec3;
 use render::scene::Line;
 
 /// Linear colors: rising or gaining, sinking or losing, wind, lift, weight, drag, thrust.
-const RISE: [f32; 3] = [1.0, 0.42, 0.06];
-const SINK: [f32; 3] = [0.08, 0.42, 1.0];
+const RISE: [f32; 3] = [1.0, 0.36, 0.02];
+const SINK: [f32; 3] = [0.05, 0.5, 1.0];
 const WIND: [f32; 3] = [0.75, 0.85, 0.95];
 const LIFT: [f32; 3] = [0.25, 0.85, 0.35];
 const WEIGHT: [f32; 3] = [0.9, 0.9, 0.9];
@@ -15,10 +15,10 @@ const THRUST: [f32; 3] = [1.0, 0.72, 0.1];
 
 /// How far from the airplane the air is shown [m]: sideways, up and down.
 const REACH: [f64; 2] = [34.0, 16.0];
-const BITS: usize = 1100;
+const BITS: usize = 1500;
 /// How long a bit of air is followed [s], and how much of its way its streak shows [s].
 const LIFE: f64 = 5.0;
-const STREAK: f64 = 1.1;
+const STREAK: f64 = 1.5;
 
 #[derive(Clone, Copy)]
 struct Bit {
@@ -93,7 +93,7 @@ impl Shown {
                     let p = DVec3::new(middle.x + i as f64 * step, middle.y + j as f64 * step, here.z);
                     if p.z > ground.height(p.x, p.y) + 0.2 {
                         let fade = 1.0 - ((p - here).length() / (4.6 * step)) as f32;
-                        arrow(&mut lines, p, air.drift(p, time), WIND, 1.8, 0.7 * fade.max(0.0), DVec3::ZERO);
+                        arrow(&mut lines, p, air.drift(p, time), WIND, 3.0, fade.max(0.0).sqrt(), DVec3::ZERO);
                     }
                 }
             }
@@ -114,7 +114,7 @@ impl Shown {
         lines
     }
 
-    /// Bits of air that drift with it, each with the way of its last second behind it: orange where it rises, blue where it sinks.
+    /// Bits of air that drift with it, each with the way of its last second and a half behind it: orange where it rises, blue where it sinks.
     fn streaks(&mut self, lines: &mut Vec<Line>, here: DVec3, air: &dyn Air, ground: &dyn Ground, time: f64, dt: f64) {
         while self.bits.len() < BITS {
             let age = self.random() * LIFE;
@@ -139,9 +139,9 @@ impl Shown {
             self.bits[i] = b;
             let near = 1.0 - ((b.at - here).with_z(0.0).length() / REACH[0]).min(1.0);
             let shown = (std::f64::consts::PI * (b.age / LIFE).min(1.0)).sin() * near.powf(0.5).min(1.0);
-            let strong = (0.10 + 1.1 * v.z.abs()).min(0.85);
-            let color = gain(v.z as f32, 0.35);
-            lines.push(Line { from: b.at - v * STREAK, to: b.at, color, width: [0.6, 2.4], opacity: [0.0, (shown * strong) as f32], moved: v * dt });
+            let strong = (0.25 + 1.6 * v.z.abs()).min(1.0);
+            let color = gain(v.z as f32, 0.3);
+            lines.push(Line { from: b.at - v * STREAK, to: b.at, color, width: [1.0, 3.6], opacity: [0.0, (shown * strong) as f32], moved: v * dt });
         }
     }
 }

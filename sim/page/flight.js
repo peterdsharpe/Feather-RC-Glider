@@ -134,7 +134,7 @@ window.FeatherSimulator = (function () {
       this.sense(0);
       const L = this.lesson;
       const help = `<span class="seg">${HELP.map(([n, what], k) => `<button type="button" data-help="${k}" aria-pressed="${this.prefs.help === k}" title="${what}">${n}</button>`).join('')}</span><br><small>${HELP[this.prefs.help][1]}</small>`;
-      this.asked = `${L ? `<h3>${L.name}</h3><p>${L.aim}</p><p class="aim"><b>Watch:</b> ${L.watch}</p>` : '<h3>Ready to launch</h3>'}<p>Help with the sticks: ${help}</p><div class="bar"><button type="button" data-do="throw"><b>${high ? 'Fly' : 'Throw'}</b> (Enter)</button>${L ? '<button type="button" data-do="leave">Leave the lesson</button>' : '<button type="button" data-sheet="lessons">Lessons</button><button type="button" data-sheet="launch">How to throw</button>'}</div>`;
+      this.asked = `${L ? `<h3>${L.name}</h3><p>${L.aim}</p><p class="aim"><b>Watch:</b> ${L.watch}</p>` : '<h3>Ready to launch</h3>'}<p>${Math.hypot(east, north) > 0.05 ? `Wind ${fix(Math.hypot(east, north), 1)} m/s, from ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(this.heading / 45) % 8]}: straight at you <b title="Toward you">↓</b>` : 'No wind.'}</p><p>Help with the sticks: ${help}</p><div class="bar"><button type="button" data-do="throw"><b>${high ? 'Fly' : 'Throw'}</b> (Enter)</button>${L ? '<button type="button" data-do="leave">Leave the lesson</button>' : '<button type="button" data-sheet="lessons">Lessons</button><button type="button" data-sheet="launch">How to throw</button>'}</div>`;
       this.tell(this.asked);
       this.thrown = { speed, wind: Math.hypot(east, north), gusts };
     }
@@ -179,6 +179,7 @@ window.FeatherSimulator = (function () {
       t.energy = t.above_launch + t.airspeed ** 2 / 19.6133;
       t.drain = ease('drain', -t.drag_loss_rate, 0.5); t.push = ease('push', t.thrust_gain_rate, 0.5); t.netto = ease('netto', t.air_climb, 0.6);
       t.vario = t.push + t.netto - t.drain;
+      for (const k of ['cd_wing_profile', 'cd_induced', 'cd_tail', 'cd_body']) t[k] = ease(k, t[k], 1.5); // Gusts make them jump
       t.own_sink = t.drain;
       t.turning = 1 / Math.max(0.2, Math.cos(Math.min(75, Math.abs(s.bank)) * DEG));
       t.wind = Math.hypot(t.wind_x, t.wind_y);
@@ -233,7 +234,7 @@ window.FeatherSimulator = (function () {
     adapt(wait) {
       if (wait > 200 || this.prefs.picture) return;
       this.slow = 0.97 * (this.slow || 16) + 0.03 * wait;
-      if (this.slow > 30 && this.level !== 'low' && this.drawn - this.changed > 150) this.quality(this.level === 'high' ? 'medium' : 'low', table);
+      if (this.slow > 30 && this.level !== 'low' && this.drawn - this.changed > 150) this.quality(this.level === 'high' ? 'medium' : 'low');
     }
     // `level` of the picture: low, medium, high or ultra; the least of both sizes in what it is drawn at
     quality(level) {
