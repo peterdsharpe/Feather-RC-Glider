@@ -5,8 +5,8 @@
 
 const GLARE = 0.0035; // Share of the light that each doubling of the angle takes; an eye's is 0.013, a clean lens's a few thousandths
 const GLARE_SIZES = 7.0;
-const CONTRAST = 1.18;
-const COLOR = 1.08;
+const CONTRAST = 1.3;
+const COLOR = 1.25;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
@@ -16,7 +16,7 @@ const COLOR = 1.08;
 fn film(color: vec3f) -> vec3f {
   let mixed = mat3x3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104) * color;
   let e = 0.18 * pow(max(mixed, vec3f(0.0)) / 0.18, vec3f(CONTRAST));
-  let y = pow(1.0 - exp(-1.1 * e), vec3f(1.0 / 2.2));
+  let y = pow(1.0 - pow(1.0 + 0.4 * 1.15 * e, vec3f(-2.5)), vec3f(1.0 / 2.2));
   let back = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
   let s = back * y;
   return saturate3(mix(vec3f(luminance(s)), s, COLOR));
@@ -45,7 +45,7 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   color *= 1.0 / (1.0 + dot(q, q));
   // By moonlight an eye sees no colors, and blue brighter than red (Purkinje)
   let night = globals.picture.z;
-  color = mix(color, dot(color, vec3f(0.05, 0.45, 0.5)) * vec3f(0.8, 0.95, 1.25), night * 0.7);
+  color = mix(color, dot(color, vec3f(0.05, 0.45, 0.5)) * vec3f(0.62, 0.9, 1.6), night * 0.8);
 
   let noise = noise_at(vec2u(v.position.xy)).rgb - 0.5;
   let shown = film(color);
