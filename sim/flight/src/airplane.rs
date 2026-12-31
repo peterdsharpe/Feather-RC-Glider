@@ -82,11 +82,16 @@ const ELEVATOR_THROW: f64 = 0.35;
 const RUDDER_THROW: f64 = 0.35;
 
 static SHAPE: OnceLock<Arc<Shape>> = OnceLock::new();
+/// The ruddervators' trim at the design's speed of least sink, by this model [rad]: where the sticks' middles are set.
+static NEUTRAL: OnceLock<f64> = OnceLock::new();
 
 /// Reads the airplane's tables (`flight-tables.bin`), once, before the first `launched`.
 pub fn load(tables: &[u8]) -> Result<(), String> {
     let shape = Shape::new(tables::Tables::read(tables)?);
+    let speed = shape.tables.header.performance.speed;
     let _ = SHAPE.set(Arc::new(shape)); // A second load of the same file changes nothing
+    let (glide, _) = trim::at(1.225, speed, 0.0).ok_or("the airplane of the tables finds no trim at its speed of least sink")?;
+    let _ = NEUTRAL.set(glide.elevator);
     Ok(())
 }
 
@@ -152,7 +157,7 @@ impl Airplane {
         let shape = SHAPE.get().expect("the airplane's tables come first: flight::airplane::load").clone();
         let motion = Motion { position, velocity, attitude, rates, flex: [0.0; FLEX], flexing: [0.0; FLEX], lags: [[0.0; STRIPS]; forces::LAGS] };
         let sample = air.at(position, time);
-        let trim = shape.tables.header.performance.elevator.to_radians();
+        let trim = NEUTRAL.get().copied().unwrap_or(0.0);
         let stiffness = shape.stiffness;
         let mut out = Self {
             inverse: shape.inverse(sample.density, &stiffness), inverse_density: sample.density, stiffness,
@@ -440,7 +445,7 @@ impl Airplane {
     /// The servos go to where the sticks and the mix of the V-tail send them, as fast as they can against the air on the ruddervators.
     fn steer(&mut self, controls: &Controls) {
         let h = &self.shape.tables.header;
-        let (servo, trim) = (&h.servo, h.performance.elevator.to_radians());
+        let (servo, trim) = (&h.servo, NEUTRAL.get().copied().unwrap_or(0.0));
         let elevator = trim - controls.elevator * ELEVATOR_THROW;
         let rudder = controls.rudder * RUDDER_THROW;
         self.throttle = controls.throttle;

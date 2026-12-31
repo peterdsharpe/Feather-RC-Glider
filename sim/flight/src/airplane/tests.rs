@@ -53,3 +53,46 @@ fn hands_off() {
         fly(&mut a, Controls::default(), 0.25);
     }
 }
+
+fn show(a: &Airplane, ground: &dyn Ground) {
+    let t = a.telemetry(&HIGH, ground);
+    println!("{:.2} x {:.2} y {:.2} z {:.3} V {:.2} al {:.1} be {:.1} th {:.1} bank {:.1} hd {:.0} p {:.0} q {:.0} r {:.0} n {:.2} bend {:.2} tip {:.3} {:.3} rpm {:.0} T {:.3} fold {:.2} ph {} {:?}", t.time, t.x, t.y, t.z, t.airspeed, t.alpha, t.beta, t.pitch, t.bank, t.heading, t.roll_rate, t.pitch_rate, t.yaw_rate, t.load_factor, t.bending_share, t.tip_left, t.tip_right, t.rpm, t.thrust, a.motor.fold, t.phase, a.damage.first());
+}
+
+fn scenario(name: &str, mut a: Airplane, ground: &dyn Ground, seconds: f64, every: usize, controls: impl Fn(f64) -> Controls) {
+    println!("--- {name}");
+    for k in 0..(seconds * 60.0) as usize {
+        if k % every == 0 {
+            show(&a, ground);
+        }
+        a.step(1.0 / 60.0, &controls(k as f64 / 60.0), &HIGH, ground);
+    }
+    show(&a, ground);
+}
+
+#[test]
+fn scenarios() {
+    ready();
+    let low = |speed: f64, pitch: f64, height: f64| Airplane::launched(Launch { height, speed, pitch, heading: 0.0 }, &FlatGround, &HIGH, 0.0);
+    scenario("launch to landing", low(2.6, 0.0, 1.8), &FlatGround, 12.0, 20, |_| Controls::default());
+    scenario("dive into the ground", low(5.0, -1.0, 4.0), &FlatGround, 3.0, 6, |_| Controls::default());
+    scenario("full throttle", gliding(2.4), &FlatGround, 10.0, 20, |_| Controls { throttle: 1.0, ..Default::default() });
+    scenario("rudder", gliding(2.6), &FlatGround, 8.0, 20, |_| Controls { rudder: 0.4, ..Default::default() });
+    scenario("stall and spin", gliding(2.4), &FlatGround, 10.0, 20, |t| Controls { elevator: 1.0, rudder: if t > 1.0 { 1.0 } else { 0.0 }, ..Default::default() });
+    scenario("inverted", {
+        let mut a = gliding(3.0);
+        a.motion.attitude *= DQuat::from_rotation_x(3.1);
+        a
+    }, &FlatGround, 5.0, 20, |_| Controls::default());
+    scenario("tail slide", {
+        let mut a = gliding(3.0);
+        a.motion.attitude = attitude(0.0, 1.5, 0.0);
+        a.motion.velocity = DVec3::Z * 1.0;
+        a
+    }, &FlatGround, 5.0, 12, |_| Controls::default());
+    scenario("dive", {
+        let mut a = gliding(3.0);
+        a.motion.attitude = attitude(0.0, -1.5, 0.0);
+        a
+    }, &FlatGround, 5.0, 12, |_| Controls { elevator: -1.0, ..Default::default() });
+}

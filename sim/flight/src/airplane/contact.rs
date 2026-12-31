@@ -42,7 +42,7 @@ struct Bed {
 /// Judged: turf gives under a thumb by some millimetres at 5 N; a mown meadow drags on a wing tip with some tenths of a newton, tall grass stops it.
 fn bed(surface: Surface) -> Bed {
     match surface {
-        Surface::Grass => Bed { spring: 900.0, damping: 0.6, grip: 0.5, grass: 0.06, stems: 5.0 },
+        Surface::Grass => Bed { spring: 900.0, damping: 0.6, grip: 0.5, grass: 0.06, stems: 3.0 },
         Surface::LongGrass => Bed { spring: 900.0, damping: 0.6, grip: 0.5, grass: 0.4, stems: 6.0 },
         Surface::Forest => Bed { spring: 700.0, damping: 0.8, grip: 0.6, grass: 0.15, stems: 5.0 },
         Surface::Gravel => Bed { spring: 4000.0, damping: 0.3, grip: 0.5, grass: 0.0, stems: 0.0 },

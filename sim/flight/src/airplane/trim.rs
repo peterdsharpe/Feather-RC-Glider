@@ -47,7 +47,7 @@ type Unknowns = [f64; 6];
 fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns, extra: f64) -> Unknowns {
     let [alpha, beta, path, elevator, rudder, turn] = *x;
     // The attitude: the flow's direction in the body, at this bank about it, on this path
-    let flow = DQuat::from_rotation_y(alpha) * DQuat::from_rotation_z(-beta); // From wind axes to body axes
+    let flow = DQuat::from_rotation_y(-alpha) * DQuat::from_rotation_z(beta); // From wind axes to body axes
     let wind = attitude(0.0, -path, bank);
     let m = &mut airplane.motion;
     m.attitude = (wind * flow.inverse()).normalize();
@@ -112,7 +112,7 @@ fn steady(airplane: &Airplane, speed: f64, bank: f64, x: &Unknowns) -> Steady {
     let way = (airplane.motion.attitude.inverse() * airplane.motion.velocity) / speed;
     let drag = -of_air.dot(way);
     Steady {
-        speed, bank, sink: speed * x[2].sin(), cl: (of_air + way * drag).length() / q, cd: drag / q, alpha: x[0], beta: x[1], elevator: x[3], rudder: x[4],
+        speed, bank, sink: speed * x[2].sin(), cl: (of_air + way * drag).length() / q, cd: drag / q, alpha: way.z.atan2(way.x), beta: way.y.asin(), elevator: x[3], rudder: x[4],
         radius: if x[5].abs() < 1e-6 { f64::INFINITY } else { speed * x[2].cos() / x[5].abs() },
     }
 }
