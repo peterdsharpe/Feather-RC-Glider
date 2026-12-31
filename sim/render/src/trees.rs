@@ -31,7 +31,7 @@ const INSTANCE: u64 = 16;
 const NEAR_ROOM: [u32; LEVELS] = [300, 2500];
 const FAR_ROOM: [u32; 7] = [15_000, 20_000, 10_000, 40_000, 100_000, 200_000, 200_000];
 const NEAR_SHADOW_ROOM: [u32; 2] = [100, 700];
-const FAR_SHADOW_ROOM: [u32; 2] = [30_000, 300_000];
+const FAR_SHADOW_ROOM: [u32; 4] = [100, 2_000, 30_000, 300_000];
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -184,7 +184,7 @@ impl Trees {
         for _ in 0..NEAR_SHADOW_ROOM.len() {
             zero.extend_from_slice(&meshes[KINDS..]);
         }
-        zero.extend([card; 2]);
+        zero.extend([card; FAR_SHADOW_ROOM.len()]);
         let mut rooms: Vec<u32> = NEAR_ROOM.iter().flat_map(|&r| [r; KINDS]).collect();
         rooms.extend(FAR_ROOM);
         rooms.extend(NEAR_SHADOW_ROOM.iter().flat_map(|&r| [r; KINDS]));
@@ -328,7 +328,7 @@ impl Layer for Trees {
             Level::High => 1.3,
             Level::Ultra => 0.6,
         };
-        self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near, 460.0 * near, 30.0);
+        self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near, 460.0 * near, if frame.quality.level == Level::Low { 0.0 } else { 2.0 });
         frame.gpu.queue.write_buffer(&self.uniform, 0, &bytemuck::bytes_of(&self.forest)[..32]);
         frame.gpu.queue.write_buffer(&self.counts, 0, bytemuck::cast_slice(&self.zero));
         let mut pass = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("trees"), timestamp_writes: None });
@@ -341,11 +341,11 @@ impl Layer for Trees {
     }
 
     fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
-        if cascade < 2 {
+        if cascade < self.forest.view.w as usize {
             let near = SHADOW_BIN + cascade * KINDS;
             self.draw(pass, 2, &self.near_shadow, true, near..near + KINDS);
         } else {
-            let far = SHADOW_BIN + 2 * KINDS + cascade - 2;
+            let far = SHADOW_BIN + 2 * KINDS + cascade;
             self.draw(pass, 2, &self.far_shadow, false, far..far + 1);
         }
     }
