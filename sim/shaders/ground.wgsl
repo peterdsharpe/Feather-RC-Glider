@@ -133,7 +133,8 @@ fn ground_surface(rel: vec3f) -> Surface {
   if (w.k <= 1) { occlusion = textureSampleLevel(ground_open, samp, world.xy / (2.0 * SHADE_HALF.x) + 0.5, 0.0).x; }
 
   // Bare rock where it is too steep for soil
-  let steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5));
+  var steep = 0.0;
+  if (normal.z < 0.72) { steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5)); }
   let near = 1.0 - smoothstep(60.0, 220.0, distance);
   if (steep > 0.0 && distance < 9000.0) {
     let big = rock_at(MAT_CLIFF, 0.2, world, normal, dx, dy);      // 100 m a tile: walls and ledges
@@ -167,7 +168,7 @@ fn ground_surface(rel: vec3f) -> Surface {
     // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
     let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
     let under = leaf * (1.0 - smoothstep(12.0, 70.0, distance)) * (1.0 - steep);
-    color = mix(color, luminance(color) * vec3f(0.72, 0.60, 0.36), under);
+    color = mix(color, luminance(color) * vec3f(0.62, 0.66, 0.29), 0.8 * under);
     color *= mix(vec3f(1.0), m.color, t);
     normal = normalize(vec3f(normal.xy - m.slope * t * normal.z, normal.z));
     roughness = mix(roughness, m.roughness, t);
@@ -256,7 +257,7 @@ fn layers_at(world: vec2f, dx: vec2f, dy: vec2f) -> Material {
     if (kinds[k] == kinds[a]) { share += shares[k]; } else if (other < 0 || shares[k] > shares[other]) { other = k; }
   }
   let first = stuff(kinds[a], world, dx, dy);
-  if (other < 0) { return first; }
+  if (other < 0 || share > 0.8) { return first; }
   let second = stuff(kinds[other], world, dx, dy);
-  return material_mix(second, first, smoothstep(-0.2, 0.2, (first.height - second.height) * 0.6 + share * 2.0 - 1.0));
+  return material_mix(second, first, smoothstep(-0.2, 0.2, (first.height - second.height) * 0.4 + share * 2.0 - 1.0));
 }

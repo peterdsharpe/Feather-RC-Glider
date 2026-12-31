@@ -13,7 +13,7 @@ from layers import CELLS, HALF, ORIGIN, OUT, RAW, mosaic
 # Side of a pixel [m], by layer
 PIXELS = (4096, 6144, 4096, 2048)
 # Albedo of the darkest and the brightest anchor and of the meadow (linear sRGB): spruce canopy, limestone scree, July meadow (after the ECOSTRESS library)
-KNOWN = {"meadow": (0.054, 0.084, 0.028), "rock": (0.36, 0.345, 0.315), "spruce": (0.022, 0.034, 0.015)}
+KNOWN = {"meadow": (0.054, 0.084, 0.028), "rock": (0.34, 0.335, 0.318), "spruce": (0.022, 0.034, 0.015)}
 
 
 @numba.njit(parallel=True, fastmath=True)
@@ -154,11 +154,13 @@ def tamed(albedo, slope, meters, high=False):
     """Keeps to what ground can be: colors of stone and plants, plants no brighter than hay, no spots much brighter than what is around; and walls,
     which a picture from above hardly shows and whose light the heights do not tell, of weathered limestone with a little of the picture's light and dark."""
     r, g, b = np.moveaxis(albedo, -1, 0)
-    r = np.clip(r, 0.45 * g, 1.35 * g)
-    b = np.clip(b, 0.2 * g, 0.93 * np.maximum(g, r))
+    r = np.clip(r, 0.52 * g, 1.35 * g)
+    b = np.clip(b, 0.28 * g, 0.96 * np.maximum(g, r))
     leaf = np.clip((0.95 - r / g) / 0.1, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1)
     most = 0.34 * (1 - leaf) + 0.105 * leaf
     albedo = np.dstack([r, g, b])
+    stone = (np.clip(1.25 - np.abs(r / g - 1.03) / 0.2, 0, 1) * (1 - leaf) * 0.5)[..., None]  # Limestone is greyer than haze and grass light make it
+    albedo = albedo * (1 - stone) + albedo.mean(-1, keepdims=True) * np.array([1.02, 1.0, 0.95], np.float32) * stone
     if high:  # Stone and snow are grey: here the colors were matched by their spread alone, which tints what is bright
         grey = (np.clip((albedo.mean(-1) - 0.10) / 0.15, 0, 1) * (1 - leaf))[..., None]
         albedo = albedo * (1 - grey) + albedo.mean(-1, keepdims=True) * np.array([1.02, 1.0, 0.97], np.float32) * grey

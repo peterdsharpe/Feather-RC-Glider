@@ -44,8 +44,11 @@ fn material(colors: texture_2d_array<f32>, shapes: texture_2d_array<f32>, k: i32
   let side = MAT_SIDE[k];
   let patch_ = smooth_noise(p / side * 0.37 + 17.0) * 8.0;
   let i = floor(patch_);
-  let a = material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * i), dx / side, dy / side);
+  let t = patch_ - i;
+  // Mostly one copy alone, for speed
+  if (t < 0.32) { return material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * i), dx / side, dy / side); }
   let b = material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * (i + 1.0)), dx / side, dy / side);
-  let d = dot(a.color - b.color, vec3f(0.33));
-  return material_mix(a, b, smoothstep(0.2, 0.8, patch_ - i - 0.2 * d));
+  if (t > 0.68) { return b; }
+  let a = material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * i), dx / side, dy / side);
+  return material_mix(a, b, smoothstep(0.32, 0.68, t - 0.2 * (a.height - b.height) * (0.68 - t) * (t - 0.32) * 30.0));
 }
