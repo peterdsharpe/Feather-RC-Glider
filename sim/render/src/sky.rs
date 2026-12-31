@@ -26,8 +26,8 @@ pub const SHADOW_SIDE: u32 = 1024;
 const MAP_SIDE: u32 = 512;
 /// Voxels of the clouds' optical depth toward the light, over the map and the slab.
 const DEPTHS: (u32, u32, u32) = (256, 256, 24);
-/// The clouds' map, the dome, the depths and the clouds' shadows are redrawn in this many frames.
-const STEPS: u32 = 16;
+/// The clouds' map, the dome, the depths and the clouds' shadows are redrawn in this many frames: in half a second a cloud goes a few metres.
+const STEPS: u32 = 32;
 const NOISE_SIDE: u32 = 128;
 pub const AERIAL: (u32, u32, u32) = (128, 72, 64);
 /// The picture's clouds, whatever its own size.
@@ -200,7 +200,7 @@ impl Layer for Sky {
         let low_setting = frame.quality.level == Level::Low;
         let pause = if low_setting && !whole { 4 } else { 1 };
         let turn = |k: u32| self.frame % pause == k % pause;
-        let part = if whole { 1 } else { STEPS };
+        let part = if whole { 1 } else if low_setting { STEPS / 2 } else { STEPS };
         let row = |side: u32| (self.frame / pause % part * side / part) as f32;
         let sheet = ((w.cloud_cover - 0.5) / 0.5).clamp(0.0, 1.0);
         let cloudy = Cloudy {
@@ -242,7 +242,7 @@ impl Layer for Sky {
         self.aerial.run(pass, AERIAL.0 / 8, AERIAL.1 / 8, 1);
         self.skyline.run(pass, 512 / 64, 1, 1);
         self.trace.run(pass, CLOUDS.0 / 16, CLOUDS.1.div_ceil(16), 1);
-        self.resolve.run(pass, CLOUDS.0 / 8, CLOUDS.1 / 8, 1);
+        self.resolve.run(pass, CLOUDS.0 / 16, CLOUDS.1.div_ceil(16), 1);
         drop(compute);
         for (from, to) in self.next.iter().zip(&self.clouds) {
             frame.encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), from.size());
