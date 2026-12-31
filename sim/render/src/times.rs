@@ -64,13 +64,15 @@ const MARKS: u32 = 48;
 
 /// GPU time by pass, where the device can tell it. A mark is an empty compute pass that notes the time at which all before it has ended.
 pub struct Times {
-    marks: Option<(wgpu::QuerySet, wgpu::Buffer, Readback<Vec<String>>)>,
+    marks: Option<(wgpu::QuerySet, wgpu::Buffer, Readback<(u32, Vec<String>)>)>,
     labels: Vec<String>,
     /// Each pass's time, smoothed over some frames [ms].
     pub passes: Vec<(String, f64)>,
-    /// The whole frame's, smoothed [ms], and how many frames were read.
+    /// The whole frame's, smoothed [ms].
     pub frame: f64,
-    pub read: u32,
+    /// The whole of each frame that has arrived since someone took them, of those drawn as frames are now.
+    pub fresh: Vec<f64>,
+    way: u32,
 }
 
 impl Times {
@@ -83,7 +85,17 @@ impl Times {
                 Readback::new(gpu, "times read", size),
             )
         });
-        Self { marks, labels: vec![], passes: vec![], frame: 0.0, read: 0 }
+        Self { marks, labels: vec![], passes: vec![], frame: 0.0, fresh: vec![], way: 0 }
+    }
+
+    /// Whether the device tells.
+    pub fn told(&self) -> bool {
+        self.marks.is_some()
+    }
+    /// Frames are drawn in another way from here on: what still comes of those before does not count.
+    pub fn begin_anew(&mut self) {
+        self.way += 1;
+        self.fresh.clear();
     }
 
     /// All since the last mark was `label`. The frame's first mark only starts the clock.
@@ -102,14 +114,19 @@ impl Times {
         let labels = std::mem::take(&mut self.labels);
         if let Some((set, buffer, back)) = &mut self.marks {
             encoder.resolve_query_set(set, 0..labels.len() as u32, buffer, 0);
-            back.copy(encoder, buffer, labels);
+            back.copy(encoder, buffer, (self.way, labels));
         }
     }
     /// After the submission: sends for this frame's times and takes in what has arrived of earlier ones.
     pub fn submitted(&mut self) {
+        if let Some((.., back)) = &mut self.marks {
+            back.send();
+        }
+        self.arrived();
+    }
+    pub fn arrived(&mut self) {
         let Some((.., back)) = &mut self.marks else { return };
-        back.send();
-        while let Some((labels, bytes)) = back.take() {
+        while let Some(((way, labels), bytes)) = back.take() {
             let at: Vec<u64> = bytes.as_chunks().0.iter().map(|&b| u64::from_le_bytes(b)).collect();
             let since = |a: u64, b: u64| b.saturating_sub(a) as f64 / 1e6;
             let mut passes: Vec<(String, f64)> = vec![];
@@ -128,7 +145,9 @@ impl Times {
             }
             self.frame = frame + keep * (self.frame - frame);
             self.passes = passes;
-            self.read += 1;
+            if way == self.way {
+                self.fresh.push(frame);
+            }
         }
     }
     pub fn text(&self) -> String {

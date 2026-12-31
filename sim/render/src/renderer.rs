@@ -48,13 +48,11 @@ pub struct Quality {
     pub level: Level,
     /// Side of the picture as rendered over the canvas's.
     pub scale: f32,
-    /// If over 0, the GPU time that a frame may take [ms]: `scale` is then the most, and goes down to keep to it.
-    pub budget: f32,
 }
 
 impl Default for Quality {
     fn default() -> Self {
-        Self { level: Level::High, scale: 1.0, budget: 0.0 }
+        Self { level: Level::High, scale: 1.0 }
     }
 }
 
@@ -203,8 +201,6 @@ pub struct Renderer {
     pub layouts: Layouts,
     pub layers: Vec<Box<dyn Layer>>,
     quality: Quality,
-    /// Of the picture as rendered over the canvas's: `quality.scale`, or less to keep to the budget.
-    scale: f32,
     fixed: Fixed,
     times: Times,
     detail: bool,
@@ -313,14 +309,14 @@ impl Renderer {
         let times = Times::new(&gpu);
         breathe().await;
         Self {
-            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, land, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
+            gpu, shared, layouts, layers, quality, fixed, times, detail: false, plain, world, land, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
         }
     }
 
     pub fn resize(&mut self, out: (u32, u32), scale: f32) {
         self.quality.scale = scale;
-        self.scale = scale;
         self.targets = self.picture.targets(&self.gpu, &self.eye, out, scale, Some(&self.targets));
+        self.times.begin_anew();
     }
 
     pub fn set_quality(&mut self, quality: Quality) {
@@ -332,30 +328,24 @@ impl Renderer {
             self.picture.low = quality.level == Level::Low;
             [self.world, self.land] = world_groups(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
-        if quality.level != before.level || quality.scale != before.scale || quality.budget != before.budget {
+        if quality.level != before.level || quality.scale != before.scale {
             self.resize(self.targets.out, quality.scale);
         }
     }
 
-    /// Follows the budget: by steps of an eighth of the pixels, once the times of the last size are out of the mean.
-    fn keep_to_budget(&mut self) {
-        let budget = self.quality.budget as f64;
-        if budget <= 0.0 || self.times.read < 30 {
-            return;
-        }
-        let step = 0.875f32.sqrt();
-        let scale = if self.times.frame > budget {
-            (self.scale * step).max(0.5)
-        } else if self.times.frame < budget * 0.75 {
-            (self.scale / step).min(self.quality.scale)
-        } else {
-            self.scale
-        };
-        self.times.read = 0;
-        if scale != self.scale {
-            self.scale = scale;
-            self.targets = self.picture.targets(&self.gpu, &self.eye, self.targets.out, scale, Some(&self.targets));
-        }
+    /// What each frame took on the GPU [ms], of those that have arrived since the last call, all drawn at this quality. Empty where it does not tell.
+    pub fn took(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.times.fresh)
+    }
+    pub fn tells(&self) -> bool {
+        self.times.told()
+    }
+    pub fn quality(&self) -> Quality {
+        self.quality
+    }
+    /// The picture as rendered [px].
+    pub fn size(&self) -> (u32, u32) {
+        self.targets.size
     }
 
     pub fn times(&mut self) -> String {
@@ -364,7 +354,6 @@ impl Renderer {
     }
 
     pub fn render(&mut self, scene: &Scene, screen: &wgpu::TextureView) {
-        self.keep_to_budget();
         let last = self.last;
         let globals = self.globals_of(scene);
         let lens = self.quality.level > Level::Low && (scene.camera.aperture > 0.0 || last.is_some_and(|l| l.moves_on(scene, self.targets.out.1 as f64)));

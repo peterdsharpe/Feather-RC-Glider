@@ -22,7 +22,8 @@ try {
   await wasm_bindgen({ module_or_path: '/dist/app_bg.wasm' });
   const { Simulator } = wasm_bindgen;
   window.told = [];
-  window.sim = await Simulator.create(canvas, files, 1, query.get('level') ?? undefined, share => told.push([Math.round(performance.now()), share]));
+  window.sim = await Simulator.create(canvas, files, 1, query.get('level') ?? 'high', false, share => told.push([Math.round(performance.now()), share]));
+  sim.set_quality(query.get('level') ?? 'high', 1); // This, whatever it takes
   window.names = Simulator.telemetry_names().split(' ');
   window.read = () => Object.fromEntries([...sim.telemetry()].map((v, i) => [names[i], v]));
   if (!query.has('still')) { const go = t => { sim.frame(t); requestAnimationFrame(go); }; requestAnimationFrame(go); }

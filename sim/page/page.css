@@ -35,6 +35,8 @@
 .fly .middle button { margin: 6px 3px 0; }
 .fly .tip { position: absolute; z-index: 5; max-width: 270px; padding: 7px 11px; font-size: 13px; pointer-events: none; background: var(--bg); }
 
+.fly .slow { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; width: min(470px, calc(100% - 20px)); padding: 9px 13px; background: var(--bg); } .fly .slow p { margin: 0; } .fly .slow .close { float: right; margin: 0 0 4px 10px; }
+
 .fly .stage:has(.sheet) .rail { visibility: hidden; }
 
 /* Weather, controls, lessons, the debrief: a sheet over the world */
