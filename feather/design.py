@@ -470,7 +470,8 @@ class Settings:
     # The short period's damping: MIL-F-8785C, Level 1, category B (cruise and gentle manoeuvres), 0.3 to 2;
     # an overdamped short period (two real roots, damping 1 in asb.get_modes) meets it
     short_period_damping_min: float = 0.3
-    roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective
+    roll_control_min: float = 0.15  # Drela's Vv * B for rudder-only roll control: 0.1 marginal, 0.2 very effective, the fin
+    # counted by its side force (`structure.fin_effectiveness`)
     # At the slowest speed of the envelope, whose lift coefficient is the highest, so B the smallest: at the design
     # point it let the optimizer fly the design point fast and the airplane slower than it held (0.126 at its
     # true minimum sink, against 0.15).
@@ -991,7 +992,7 @@ def _problem(
     slowest = envelope[int(np.argmin(np.array(settings.speed_ratios)))]  # The highest lift coefficient flown
     roll_control_CL = np.fmax(design_point.aero["CL"], slowest.aero["CL"])
     spiral_parameter = tail_arm * p["wing_dihedral"] / (p["span"] * roll_control_CL)
-    roll_control = vertical_tail_volume * spiral_parameter
+    roll_control = vertical_tail_volume * structure.fin_effectiveness(p) * spiral_parameter
 
     ### Manufacturing
     root_chord = p["wing_chords"][0]  # The root's trailing edge is at x = root_chord: its leading edge is the origin
