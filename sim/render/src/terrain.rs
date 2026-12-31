@@ -388,6 +388,10 @@ impl Shade {
             self.left = SLICES;
             self.light = Some(light);
         }
+        // The slice goes by the frame's number, which begins anew where the view jumps
+        if self.left > 0 && frame.scene.camera.cut {
+            self.left = SLICES;
+        }
         if self.left == 0 {
             return;
         }

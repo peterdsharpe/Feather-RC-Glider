@@ -51,7 +51,12 @@ pub struct Day {
     pub inverse_obukhov: f64,
     /// Temperature [K], pressure [Pa], density and viscosity at every `TABLE_STEP` from `TABLE_BASE` over the meadow.
     table: Vec<[f64; 4]>,
+    /// What stability takes from the logarithm of the wind's profile, at every `PSI_STEP` of the height's logarithm from `PSI_FROM`.
+    psi: Vec<f64>,
 }
+
+const PSI_STEP: f64 = 0.1;
+const PSI_FROM: f64 = -8.0;
 
 const TABLE_STEP: f64 = 20.0;
 const TABLE_BASE: f64 = -600.0;
@@ -126,7 +131,7 @@ impl Day {
                 [t, pressures[i], pressures[i] / (287.05 * t), 1.458e-6 * t.powf(1.5) / (t + 110.4)] // Sutherland
             })
             .collect();
-        Self { sun: sun_direction(weather.hour, weather.day), heat_flux, mixed_depth, w_star, u_star, inverse_obukhov, table }
+        Self { sun: sun_direction(weather.hour, weather.day), heat_flux, mixed_depth, w_star, u_star, inverse_obukhov, table, psi: (0..170).map(|i| psi((PSI_FROM + i as f64 * PSI_STEP).exp() * inverse_obukhov)).collect() }
     }
 
     /// Temperature [K], pressure [Pa], density [kg/m^3] and viscosity [Pa s] at a height over the meadow: between points 20 m apart (error below 1e-5).
@@ -140,22 +145,36 @@ impl Day {
 
     /// The mean wind's shape over the height above ground of a roughness, times friction velocity over von Karman's constant.
     pub fn profile(&self, height: f64, roughness: f64) -> f64 {
-        profile(height, roughness, self.inverse_obukhov)
+        let (top, bottom) = ((height.max(0.0) + roughness).ln(), roughness.ln());
+        let psi = |log: f64| {
+            let u = ((log - PSI_FROM) / PSI_STEP).clamp(0.0, 168.0);
+            let (i, f) = (u as usize, u.fract());
+            self.psi[i] + f * (self.psi[i + 1] - self.psi[i])
+        };
+        top - bottom - psi(top) + psi(bottom)
     }
 }
 
-/// The logarithm with Monin and Obukhov's correction: Businger and Dyer in unstable air, Holtslag and De Bruin (1988) in stable. 0 at the ground.
+/// Monin and Obukhov's correction: Businger and Dyer in unstable air, Holtslag and De Bruin (1988) in stable; of the height over Obukhov's length.
+fn psi(zeta: f64) -> f64 {
+    if zeta < 0.0 {
+        let x = (1.0 - 16.0 * zeta).sqrt().sqrt();
+        2.0 * ((1.0 + x) / 2.0).ln() + ((1.0 + x * x) / 2.0).ln() - 2.0 * x.atan() + std::f64::consts::FRAC_PI_2
+    } else {
+        -(0.7 * zeta + 0.75 * (zeta - 14.3) * (-0.35 * zeta).exp() + 10.72)
+    }
+}
+
+/// `Day::profile`, before there is a day.
 fn profile(height: f64, roughness: f64, inverse_obukhov: f64) -> f64 {
-    let psi = |zeta: f64| {
-        if zeta < 0.0 {
-            let x = (1.0 - 16.0 * zeta).sqrt().sqrt();
-            2.0 * ((1.0 + x) / 2.0).ln() + ((1.0 + x * x) / 2.0).ln() - 2.0 * x.atan() + std::f64::consts::FRAC_PI_2
-        } else {
-            -(0.7 * zeta + 0.75 * (zeta - 14.3) * (-0.35 * zeta).exp() + 10.72)
-        }
-    };
     let height = height.max(0.0);
     ((height + roughness) / roughness).ln() - psi((height + roughness) * inverse_obukhov) + psi(roughness * inverse_obukhov)
+}
+
+/// The cube root of a positive number: in WebAssembly twice as quick as the library's.
+#[inline]
+pub fn cube_root(x: f64) -> f64 {
+    (x.ln() / 3.0).exp()
 }
 
 #[cfg(test)]
@@ -194,6 +213,10 @@ mod tests {
         let neutral = profile(10.0, 0.03, 0.0) / profile(1.0, 0.03, 0.0);
         assert!((neutral - (10.03f64 / 0.03).ln() / (1.03f64 / 0.03).ln()).abs() < 1e-9);
         let (sunny, night) = (profile(10.0, 0.03, -0.05) / profile(1.0, 0.03, -0.05), profile(10.0, 0.03, 0.05) / profile(1.0, 0.03, 0.05));
+        for (h, rough) in [(0.0, 0.03), (0.2, 0.1), (3.0, 0.03), (15.0, 1.0)] {
+            let day = at(12.0);
+            assert!((day.profile(h, rough) - profile(h, rough, day.inverse_obukhov)).abs() < 0.002);
+        }
         assert!(sunny < neutral && neutral < night && profile(0.0, 0.03, 0.05).abs() < 1e-12);
     }
 }
