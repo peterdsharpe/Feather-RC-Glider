@@ -430,14 +430,14 @@ impl Simulator {
         let z = self.ground.height(0.0, 0.0) + height;
         let places: Vec<(f64, f64, DVec3)> = (0..32)
             .map(|k| {
-                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 35.0 + 20.0 * (k / 16) as f64);
+                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 20.0 + 15.0 * (k / 16) as f64);
                 (heading, far, DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0))
             })
             .collect();
         for wait in 0..180 {
             let time = self.time + wait as f64 * 10.0;
             // As it is reached, and still later: a moment for all places, since the air lists its thermals for each moment anew
-            let [first, later] = [20.0, 60.0].map(|ahead| places.iter().map(|p| self.air.updraft_at(p.2, time + ahead)).collect::<Vec<f64>>());
+            let [first, later] = [10.0, 60.0].map(|ahead| places.iter().map(|p| self.air.updraft_at(p.2, time + ahead)).collect::<Vec<f64>>());
             let climb = |k: usize| first[k].min(later[k]);
             let best = (0..places.len()).max_by(|&a, &b| climb(a).total_cmp(&climb(b))).unwrap_or(0);
             if climb(best) > 0.6 {
@@ -446,6 +446,19 @@ impl Simulator {
             }
         }
         vec![]
+    }
+
+    /// Where the air rises best within reach of the airplane now: x, y [m] and the climb [m/s], a far one counting less. Nothing if none does.
+    pub fn lift_near(&self) -> Vec<f32> {
+        let here = self.airplane.pose().position;
+        let worth = |k: usize| {
+            let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, [12.0, 28.0, 48.0, 72.0, 100.0][k / 16]);
+            let p = here + DVec3::new(far * heading.sin(), far * heading.cos(), -far / 10.0);
+            let climb = if p.z > self.ground.height(p.x, p.y) + 5.0 { self.air.updraft_at(p, self.time) } else { 0.0 };
+            (p, climb, climb - 0.004 * far)
+        };
+        let best = (0..80).map(worth).max_by(|a, b| a.2.total_cmp(&b.2)).filter(|b| b.2 > 0.35);
+        best.map_or(vec![], |(p, climb, _)| [p.x, p.y, climb].map(|v| v as f32).to_vec())
     }
 
     /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].
