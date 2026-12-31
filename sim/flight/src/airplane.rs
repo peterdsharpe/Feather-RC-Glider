@@ -753,7 +753,7 @@ impl Airplane {
             density: self.density as f32,
             gust_rms: self.roughness.sqrt() as f32,
             phase: if !self.damage.is_empty() { 3.0 } else if self.touches.resting(m) { 2.0 } else { 1.0 },
-            distance: m.position.distance(self.launched_from) as f32,
+            distance: m.position.distance(DVec3::Z * (ground.height(0.0, 0.0) + 1.7)) as f32, // From the pilot's eyes
         }
     }
 
