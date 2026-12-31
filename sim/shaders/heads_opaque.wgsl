@@ -15,7 +15,7 @@ struct Out {
   var n = normalize(v.normal);
   n = select(-n, n, dot(n, v.rel) < 0.0);
   n = normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.15 + 0.7 * v.far));
-  var s = surface(v.color.rgb, n, 0.6);
+  var s = surface(v.color.rgb, n, mix(0.65, 0.95, v.far));
   s.kind = KIND_LEAF;
   s.through = v.color.a;
   return gbuffer(s, v.rel, vec3f(v.moved, 0.0));

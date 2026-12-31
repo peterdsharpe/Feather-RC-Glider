@@ -195,7 +195,7 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
-  if (meadow) { s.kind = KIND_LEAF; }
+  if (meadow) { s.kind = KIND_LEAF; s.roughness = 0.95; }
   if (distance < 1500.0 && max(abs(world.x), abs(world.y)) < COVER_HALF - 2.0) {
     let edges = (textureSampleLevel(ground_cover, samp, world.xy / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
     let pixel = max(length(dx.xy), length(dy.xy));
