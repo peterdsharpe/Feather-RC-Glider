@@ -18,6 +18,8 @@ const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "props.wgsl", "p
 /// Where the pilot stands and his head turns, and the tip of the ribbon's rod (sim/world/pilot.py and `camp` in props.py) [m].
 const PILOT: DVec3 = DVec3::new(-0.4, -0.3, 0.0);
 const NECK: f64 = 1.559;
+/// How near his head must be for its finer mesh [m]: at 12 the coarser one's edges are 2 pixels long.
+const FINE: f32 = 12.0;
 const ROD: DVec3 = DVec3::new(3.0, 5.0, 1.88);
 /// Bytes of a vertex and of an instance's place: `Place` in shaders/props.wgsl, at the uniform's own steps.
 const VERTEX: usize = 28;
@@ -53,6 +55,8 @@ struct Group {
     seen: bool,
     /// Distance to the camera [m].
     far: f32,
+    /// Whether it is the finer one of two.
+    fine: bool,
     /// In which shadow cascades some of it falls.
     shades: [bool; 4],
 }
@@ -79,6 +83,8 @@ pub struct Props {
     group: wgpu::BindGroup,
     materials: wgpu::BindGroup,
     groups: Vec<Group>,
+    /// The groups by their distance.
+    order: Vec<usize>,
     cows: Vec<Cow>,
     heading: f64,
     gaze: f64,
@@ -105,13 +111,14 @@ fn read(file: &[u8]) -> Option<Parts<'_>> {
             let float = |k: usize| number(row + 24 + 4 * k).map(f32::from_bits);
             let name = std::str::from_utf8(file.get(row..row + 16)?).ok()?.trim_end_matches('\0');
             Some(Group {
-                place: if name.starts_with("cow") { None } else { Some(["", "pilot", "head", "ribbon"].iter().position(|n| *n == name).unwrap_or(0) as u32) },
+                place: if name.starts_with("cow") { None } else { Some(["", "pilot", "head", "ribbon"].iter().position(|n| *n == name.trim_end_matches(" far")).unwrap_or(0) as u32) },
                 first: number(row + 16)?,
                 counts: [number(row + 20)?; 9],
                 low: Vec3::new(float(0)?, float(1)?, float(2)?),
                 high: Vec3::new(float(3)?, float(4)?, float(5)?),
                 seen: false,
                 far: 0.0,
+                fine: !name.ends_with(" far"),
                 shades: [false; 4],
             })
         })
@@ -155,6 +162,7 @@ impl Props {
             places,
             group,
             materials: materials.group.clone(),
+            order: (0..groups.len()).collect(),
             groups,
             cows,
             heading: 1.0,
@@ -242,10 +250,11 @@ impl Layer for Props {
         // In the picture, and how far
         let look = |low: Vec3, high: Vec3| (within(&sides, eye, low, high), (low - eye).max(eye - high).max(Vec3::ZERO).length());
         let cascades = frame.globals.cascades.map(|m| sides_of(&m));
-        // What is thinner than about a pixel of the picture is left out, or than a texel of the shadow map; at the higher levels, half a one
-        let part = if frame.quality.level == Level::Low { 1.0 } else { 0.5 };
+        // What is thinner than about a pixel of the picture is left out, or than a texel of the shadow map; at the highest level, half a one
+        let part = if frame.quality.level == Level::Ultra { 0.5 } else { 1.0 };
         self.pixel = part * 2.0 * frame.globals.lens.x / frame.globals.size.y;
         self.texels = (frame.globals.cascade_texel * part).to_array();
+        let two = self.groups.iter().any(|g| !g.fine);
         for g in &mut self.groups {
             let own = g.place.unwrap_or(0) as usize;
             if own > 0 {
@@ -255,8 +264,14 @@ impl Layer for Props {
             (g.seen, g.far) = look(g.low, g.high);
             g.shades = cascades.map(|c| within(&c, eye, g.low, g.high));
             // From inside his head he is not to be seen
+            if own == 2 {
+                let fine = g.far < FINE || !two;
+                (g.seen, g.shades) = if fine == g.fine { (g.seen, g.shades) } else { (false, [false; 4]) };
+            }
             g.seen &= own != 1 && own != 2 || (eye - (feet + DVec3::Z * 1.7).as_vec3()).length() > 0.45;
         }
+        // The near ones first, as they hide the others
+        self.order.sort_by(|a, b| self.groups[*a].far.total_cmp(&self.groups[*b].far));
         for c in &mut self.cows {
             let middle = c.place.w_axis.truncate().as_vec3();
             (c.seen, c.far) = look(middle - Vec3::splat(1.8), middle + Vec3::splat(1.8));
@@ -283,7 +298,7 @@ impl Layer for Props {
         pass.set_bind_group(2, &self.materials, &[]);
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-        for g in self.groups.iter().filter(|g| g.seen) {
+        for g in self.order.iter().map(|i| &self.groups[*i]).filter(|g| g.seen) {
             let Some(place) = g.place else { continue };
             pass.set_bind_group(1, &self.group, &[place * PLACE as u32]);
             g.draw(pass, self.pixel * g.far);
