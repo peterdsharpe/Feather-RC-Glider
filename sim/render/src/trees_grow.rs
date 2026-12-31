@@ -305,9 +305,9 @@ fn broadleaf(b: &Broadleaf) -> Tree {
         }
         let shade = d.between(-0.5, 0.5);
         // Leaves lie over a lump like tiles, facing the light; how many: by the area they must hide
-        for (level, spray, layer) in [(0, b.spray, b.layer), (1, b.spray * 1.9, b.layer + 1), (2, b.spray * 3.0, b.layer + 1)] {
+        for (level, spray, layer) in [(0, b.spray, b.layer), (1, b.spray * 1.45, b.layer + 1), (2, b.spray * 2.3, b.layer + 1)] {
             let spray = spray.min(size * 1.1);
-            let count = (5.2 * 4.0 * PI * size * size / (spray * spray)).clamp(10.0, 420.0) as usize;
+            let count = ([5.6, 4.6, 4.2][level] * 4.0 * PI * size * size / (spray * spray)).clamp(10.0, 420.0) as usize;
             for k in 0..count {
                 let u = round(k as f32 * 2.39996, (1.0 - 1.85 * (k as f32 + 0.5) / count as f32).asin());
                 let deep = d.between(0.55, 1.22) * (1.0 + 0.16 * (3.0 * u.x + 7.0 * u.y + i as f32).sin() * (5.0 * u.z).cos());
@@ -455,18 +455,27 @@ impl Drawing {
 
     /// Leaves on twigs all over a round spray.
     fn leaves(&mut self, count: usize, size: f32, outline: &[[f32; 2]], colors: (Vec3, Vec3)) {
-        for i in 0..5 {
-            let a = PI * (0.5 + 0.22 * (i as f32 - 2.0));
-            self.stroke(vec3(0.0, -1.0, -0.5), vec3(a.cos() * 0.75, a.sin() * 0.85 - 0.1, -0.35), (0.018, 0.006), vec3(0.12, 0.09, 0.06));
+        // Along seven twigs that fan out, so that the outline is ragged
+        let twig = |k: usize| {
+            let a = PI * (0.5 + 0.17 * (k as f32 - 3.0));
+            let long = [1.35, 1.6, 1.45, 1.85, 1.5, 1.7, 1.3][k];
+            vec3(0.0, -0.95, 0.0) + vec3(a.cos() * 0.62 * long, a.sin() * long, 0.0)
+        };
+        let foot = vec3(0.0, -1.0, -0.4);
+        for k in 0..7 {
+            self.stroke(foot, twig(k) * 0.95 - Vec3::Z * 0.3, (0.016, 0.005), vec3(0.12, 0.09, 0.06));
         }
         for i in 0..count {
             // From behind to the front
             let t = (i as f32 + 0.5) / count as f32;
-            let r = (0.97 - size * 0.75) * self.roll().sqrt();
-            let a = i as f32 * 2.39996;
-            let at = vec3(a.cos() * r, a.sin() * r, -0.45 + 0.9 * t);
-            let b = a + 1.4 * (self.roll() - 0.5);
-            let dir = vec3(b.cos(), b.sin() - 0.35, -0.35 * self.roll()).normalize();
+            let end = twig(i % 7);
+            let along = 0.22 + 0.72 * self.roll();
+            let off = size * 0.55 * if self.roll() < 0.5 { -1.0 } else { 1.0 };
+            let way = (end - foot.with_z(0.0)).normalize();
+            let at = foot.with_z(0.0).lerp(end, along) + vec3(-way.y, way.x, 0.0) * off + Vec3::Z * (-0.45 + 0.9 * t);
+            let at = at.clamp(Vec3::splat(-0.98 + size * 0.5), Vec3::splat(0.98 - size * 0.5));
+            let b = way.y.atan2(way.x) + off.signum() * (0.5 + 0.7 * self.roll());
+            let dir = vec3(b.cos(), b.sin(), -0.5 * self.roll()).normalize();
             let face = vec3(self.roll() - 0.5, self.roll() - 0.3, 1.1);
             let c = colors.0.lerp(colors.1, self.roll()) * (0.55 + 0.45 * t);
             let s = size * (0.65 + 0.5 * self.roll());
@@ -544,7 +553,7 @@ mod tests {
             let counts = t.levels.each_ref().map(|m| m.indices.len() / 3);
             println!("{i}: {top:.1} of {} m, {wide:.1} of {} m, triangles {counts:?}", t.height, t.radius);
             assert!((top / t.height - 1.0).abs() < 0.2 && (0.8..1.6).contains(&(wide / t.radius)));
-            assert!(counts[0] < 70_000 && counts[1] < 9000 && counts[2] < 3600);
+            assert!(counts[0] < 70_000 && counts[1] < 13_000 && counts[2] < 5000);
         }
     }
 
@@ -553,7 +562,7 @@ mod tests {
         for (i, (dabs, _)) in sprays().iter().enumerate() {
             let out = dabs.iter().filter(|d| d.p[0].abs() > 1.0 || d.p[1].abs() > 1.0).count();
             println!("{i}: {} triangles, {out} corners out", dabs.len() / 3);
-            assert!(dabs.len() / 3 < 150_000 && out * 50 < dabs.len());
+            assert!(dabs.len() / 3 < 150_000 && out * 40 < dabs.len());
         }
     }
 }

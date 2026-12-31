@@ -12,7 +12,7 @@ fn traced_corner() -> vec2i { return array(vec2i(0, 0), vec2i(1, 1), vec2i(1, 0)
   let size = vec2f(textureDimensions(clouds));
   let uv = (vec2f(vec2i(id.xy) * 2 + traced_corner()) + 0.5) / size;
   let dir = ray_of(uv);
-  let seen = see_clouds(dir, 72, noise_at(id.xy).x);
+  let seen = see_clouds(dir, i32(cloudy.rows.w), noise_at(id.xy).x);
   let rel = dir * seen.mean;
   let air = air_between(seen.mean, uv);
   let light = seen.light * clear_between(rel) * air.a * night_gain() + air.rgb * (1.0 - seen.through);

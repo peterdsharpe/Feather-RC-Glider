@@ -11,7 +11,8 @@ use crate::{
     picture::{Picture, Targets},
     scene::{self, main_light, moon_direction, moon_light, sun_direction, WIND_MAP, WIND_SIDE},
     sky::{self, Sky},
-    terrain::{self, Terrain},
+    props::Props,
+    terrain::{self, Materials, Terrain},
     times::Times,
     Assets, Scene,
 };
@@ -231,9 +232,11 @@ impl Renderer {
         let eye = Eye::new(&gpu);
         let picture = Picture::new(&gpu, &layouts);
         let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
+        let materials = Materials::new(&gpu, assets);
         let mut layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
-            Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, assets)),
+            Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, &materials, assets)),
+            Box::new(Props::new(&gpu, &layouts, &materials, assets)),
             Box::new(Airplane::new(&gpu, &layouts, assets)),
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
             Box::new(AirLines::new(&gpu, &layouts)),

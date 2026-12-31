@@ -93,7 +93,7 @@ impl Shown {
                     let p = DVec3::new(middle.x + i as f64 * step, middle.y + j as f64 * step, here.z);
                     if p.z > ground.height(p.x, p.y) + 0.2 {
                         let fade = 1.0 - ((p - here).length() / (4.6 * step)) as f32;
-                        arrow(&mut lines, p, air.at(p, time).velocity, WIND, 1.8, 0.7 * fade.max(0.0));
+                        arrow(&mut lines, p, air.drift(p, time), WIND, 1.8, 0.7 * fade.max(0.0));
                     }
                 }
             }
@@ -132,7 +132,7 @@ impl Shown {
                     b.at.z = floor + 0.2 + self.random() * REACH[1];
                 }
             }
-            let v = air.at(b.at, time).velocity;
+            let v = air.drift(b.at, time);
             b.at += v * dt;
             b.age += dt;
             self.bits[i] = b;

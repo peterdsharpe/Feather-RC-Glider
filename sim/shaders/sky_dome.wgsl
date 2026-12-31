@@ -40,11 +40,14 @@
 }
 
 // Irradiance as spherical harmonics to the second order (Ramamoorthi and Hanrahan 2001), the constants folded in; slowly, as clouds are redrawn in steps
-@compute @workgroup_size(1) fn light() {
+const HANDS = 64u; // Each sums a share of the texels
+var<workgroup> sums: array<array<vec3f, 9>, HANDS>;
+var<workgroup> wholes: array<f32, HANDS>;
+@compute @workgroup_size(HANDS) fn light(@builtin(local_invocation_index) hand: u32) {
   var c = array<vec3f, 9>();
   let n = textureDimensions(finer).x;
   var whole = 0.0;
-  for (var i = 0u; i < n * n; i++) {
+  for (var i = hand; i < n * n; i += HANDS) {
     let e = vec2f(f32(i % n), f32(i / n)) + 0.5;
     let d = oct_decode(e / f32(n));
     let p = abs(d.x) + abs(d.y) + abs(d.z);
@@ -53,6 +56,14 @@
     whole += w;
     c[0] += l; c[1] += l * d.x; c[2] += l * d.y; c[3] += l * d.z; c[4] += l * d.x * d.y; c[5] += l * d.y * d.z;
     c[6] += l * (3.0 * d.z * d.z - 1.0); c[7] += l * d.x * d.z; c[8] += l * (d.x * d.x - d.y * d.y);
+  }
+  sums[hand] = c;
+  wholes[hand] = whole;
+  workgroupBarrier();
+  if (hand > 0u) { return; }
+  for (var k = 1u; k < HANDS; k++) {
+    whole += wholes[k];
+    for (var i = 0; i < 9; i++) { c[i] += sums[k][i]; }
   }
   let k = array(0.25, 0.5, 0.5, 0.5, 0.9375, 0.9375, 0.078125, 0.9375, 0.234375);
   let old = select(0.9, 0.0, globals.clock.y < 4.0);
