@@ -416,7 +416,7 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
     from feather import repairs
     sheet = " ".join(next(s for s in flat if "Repairs: what breaks" in s).split())
-    assert all(r["part"].split(",")[0] in sheet for r in repairs.table(params, perf)) and "Before each flight" in " ".join(s for s in flat if "Repairs" in s)
+    assert all(r["part"].replace(",", "").split()[0] in sheet for r in repairs.table(params, perf)) and "Before each flight" in " ".join(s for s in flat if "Repairs" in s)
     glue = dr._model_masses(params)["glue"] * 1e3
     mass = " ".join(next(s for s in flat if "Mass and CG" in s).split())
     assert f"glue, the expected growth, {glue:.2f} g" in mass
