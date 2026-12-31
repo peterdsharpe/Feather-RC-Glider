@@ -20,7 +20,7 @@ motor, then glides with the propeller folded, on calm mornings and in weak therm
 | Control | The motor, and two ruddervators on the V-tail; nothing moves on the wing |
 | Work | About 15 hands-on hours for the wing; the tail and the pod are not estimated |
 
-The wing is built up: Cricut-cut balsa ribs and a closed nose of thin balsa sheet (the D-box) on a spar of
+The wing is built up: Vinyl-cutter-cut balsa ribs and a closed nose of thin balsa sheet (the D-box) on a spar of
 carbon strips, with film on the top only. Behind the spar, the bottom is open. That saves a second film and the
 work of putting it on. The V-tail is a foam sandwich under glass, on a tapered carbon boom, and the pod is
 printed.
@@ -46,14 +46,14 @@ the sum of:
 - 1 mm/s for each hands-on hour that the wing takes to build.
 - 0.7 mm/s for each 10 cm of span, because a shorter wing is easier to carry and store.
 
-The last two are preferences. They are weights and not limits, so each has a price, and the best design moves when
+The last two are preferences. They are tilts rather than hard constraints, and the best design moves when
 the physics models improve. The figure shows why the span needs so little weight: a longer wing sinks slower
 straight ahead and faster in the turn, and the mean of the two hardly changes above 1.4 m. (Its designs are from the
 round before the last corrections of mass and drag.)
 
 ![Sink rate against span: falling in straight glides, rising in the turn, flat in the mean](figures/span.png)
 
-Limits are kept for what makes it fly, hold together, and be buildable (`Settings` in
+Key design constraints (`Settings` in
 [feather/design.py](feather/design.py)):
 
 - **Glide:** a glide ratio of at least 6 from 0.9 to 2 times the speed of least sink, and in the turn.
