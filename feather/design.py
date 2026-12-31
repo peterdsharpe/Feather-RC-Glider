@@ -1266,8 +1266,11 @@ def _problem(
             # The ruddervator starts, and the adapter's tab ends, short of the panel's next station
             requirements["vtail_root"] = (geo.vtail_moving_root_limit(p) - geo.vtail_moving_root(p)) / p["vtail_panel_span"] >= 0
             # From there out, the ruddervators clear each other at full throw (at the next station by `vtail_root`)
-            # No wider at the tip than at the root: AeroBuildup does not see how the chord is spread along the panel, and the
-            # lighter adapter of a narrow root (round 14: 76 mm at the root, 170 at the tip) is no reason to trust it there
+            # No wider at the tip than at the root: AeroBuildup does not resolve how the chord is spread along the panel, and the
+            # lighter adapter of a narrow root (round 14: 76 mm at the root, 170 at the tip) is no reason to trust it there. The
+            # rectangle that rides this bound is no artefact of it: by a vortex lattice with NeuralFoil's sections, the trims and the
+            # tail's size solved again on feather_A, a straight taper is worth 0 to 0.2 mm/s of 236. It adds 4% to the panels' lift
+            # slope in pitch (AeroBuildup: -1%), but takes 1 to 3% off that in yaw, which sizes the tail (`roll_control`)
             requirements["vtail_taper"] = p["vtail_chords"][-1] <= p["vtail_chords"][0]
             requirements["vtail_ruddervators_clear"] = geo.vtail_ruddervator_clearance(p)[2:] / p["vtail_panel_span"] >= 0
         requirements["tail_roll"] = tail_roll <= 1
