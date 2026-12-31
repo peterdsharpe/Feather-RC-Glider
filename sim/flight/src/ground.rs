@@ -113,10 +113,13 @@ struct Trees {
     first: Vec<u32>,
     /// East and north [m], height and crown radius [m].
     all: Vec<[f32; 4]>,
+    /// A bit for each square metre, row by row: whether any crown is over it. Most places have none, and are answered by this alone.
+    taken: Vec<u64>,
 }
 
 const TREE_CELL: f64 = 16.0;
 const TREE_CELLS: usize = 256; // Along a side of the square about the origin: 2 km each way
+const TREE_SIDE: usize = TREE_CELLS * TREE_CELL as usize; // [m]
 const WIDEST_CROWN: f64 = 7.75;
 
 impl Trees {
@@ -133,7 +136,17 @@ impl Trees {
             .collect();
         found.sort_by_key(|t| t.0);
         let first = (0..=TREE_CELLS * TREE_CELLS).map(|c| found.partition_point(|t| t.0 < c) as u32).collect();
-        Some(Self { first, all: found.into_iter().map(|t| t.1).collect() })
+        let mut trees = Self { first, all: found.into_iter().map(|t| t.1).collect(), taken: vec![0; TREE_SIDE * TREE_SIDE / 64] };
+        for t in &trees.all {
+            let place = |v: f32| (v + TREE_SIDE as f32 / 2.0).clamp(0.0, TREE_SIDE as f32 - 1.0) as usize;
+            for y in place(t[1] - t[3] - 1.0)..=place(t[1] + t[3]) {
+                for x in place(t[0] - t[3] - 1.0)..=place(t[0] + t[3]) {
+                    let bit = y * TREE_SIDE + x;
+                    trees.taken[bit / 64] |= 1 << (bit % 64);
+                }
+            }
+        }
+        Some(trees)
     }
     fn cell(x: f64, y: f64) -> Option<usize> {
         let half = TREE_CELLS as f64 / 2.0;
@@ -143,7 +156,13 @@ impl Trees {
     }
     /// Height of the crowns over a place [m]: a cone, blunt at its rim.
     fn at(&self, x: f64, y: f64) -> f64 {
-        if self.all.is_empty() {
+        let side = TREE_SIDE as f64;
+        let (i, j) = (x + side / 2.0, y + side / 2.0);
+        if self.taken.is_empty() || !(0.0..side).contains(&i) || !(0.0..side).contains(&j) {
+            return 0.0;
+        }
+        let bit = j as usize * TREE_SIDE + i as usize;
+        if self.taken[bit / 64] >> (bit % 64) & 1 == 0 {
             return 0.0;
         }
         let mut top = 0.0f64;
@@ -249,6 +268,33 @@ mod tests {
         file.extend(z.iter().map(|z| *z as u8));
         file.extend(z.iter().map(|z| (*z >> 8) as u8));
         file
+    }
+
+    /// Against the survey's own heights: `check.txt` has lines of x, y and height, read from swissALTI3D's files apart from sim/world/heights.py.
+    #[test]
+    #[ignore = "needs the valley's files and check.txt; and a stopwatch"]
+    fn the_valley_is_as_surveyed_and_quick() {
+        let assets = format!("{}/../assets", env!("CARGO_MANIFEST_DIR"));
+        let unzipped = |name: &str| std::process::Command::new("gunzip").args(["-c", &format!("{assets}/{name}.gz")]).output().ok().filter(|o| o.status.success()).map(|o| o.stdout);
+        let ground = Terrain::read(&mut |name| unzipped(name)).expect("the valley's files");
+        let check = std::fs::read_to_string(std::env::var("CHECK").expect("CHECK: the path of check.txt")).expect("check.txt");
+        let points: Vec<Vec<f64>> = check.lines().map(|l| l.split(' ').filter_map(|v| v.parse().ok()).collect()).collect();
+        let worst = points.iter().map(|p| (ground.height(p[0], p[1]) - p[2]).abs()).fold(0.0, f64::max);
+        println!("{} places, at most {worst:.4} m off; {} trees within 2 km", points.len(), ground.trees.all.len());
+        assert!(worst < 0.0051 + 0.005); // A step of a centimetre, and the origin's height to a centimetre
+        let start = std::time::Instant::now();
+        let (n, mut sum) = (2_000_000, 0.0);
+        for i in 0..n {
+            let a = i as f64 * 0.61803;
+            sum += ground.height(300.0 * a.sin(), 300.0 * (a * 1.3).cos());
+        }
+        let height = start.elapsed().as_nanos() as f64 / n as f64;
+        let start = std::time::Instant::now();
+        for i in 0..n {
+            let a = i as f64 * 0.61803;
+            sum += ground.obstacle(300.0 * a.sin(), 300.0 * (a * 1.3).cos());
+        }
+        println!("height {height:.0} ns, obstacle {:.0} ns a call at scattered places ({sum:.0})", start.elapsed().as_nanos() as f64 / n as f64);
     }
 
     #[test]
