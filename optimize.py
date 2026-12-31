@@ -36,7 +36,7 @@ SETTINGS = d.Settings(variant="clean_sheet")  # The requirements, with the V-tai
 # 61 g at a tail's tip breaks it, not 92. `rib_bays` is a count: with
 # fewer than 7 the film's pull tips the trailing-edge strip over between ribs (`structures.te_strip_tipping_factor`: 0.65 of it at 5, 1.9 at 7).
 WING_A = dataclasses.replace(
-    SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.7, 2.0),
+    SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.55, 1.7, 2.0),
     extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
 
 

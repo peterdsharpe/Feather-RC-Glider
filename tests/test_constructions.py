@@ -746,3 +746,23 @@ def test_te_strip_tipping():
     # Pi / s sqrt(EI GJ) of a uniform moment, against the most of the strip's, T s^2 / 12, whose sign changes along the bay: the strip holds a few times more
     EI, GJ = (hw.carbon_youngs_modulus * 3e-3 * 0.3e-3**3 / 12, hw.spar_shear_modulus * 3e-3 * 0.3e-3**3 / 3)
     assert factor() * pull * 0.149**2 / 12 > np.pi / 0.149 * (EI * GJ) ** 0.5
+
+
+@pytest.mark.parametrize("name", ["A_h1_b4_x", "A_gentle_small"])
+def test_root_joint_depth(name):
+    """The optimizer's plate between the wing's halves is the CAD's: with the depth it finds spare, the CAD's has it too, within a tenth of a millimetre."""
+    pytest.importorskip("cadquery")
+    from feather.cad import builtup
+
+    p = d.load_params(Path(__file__).parent / "data" / f"{name}.json")
+    ws, brace = cs.wing_structure(p), builtup._brace(p)
+    eta = onp.asarray(ws["eta"], dtype=float)
+    chords = geo.wing_chords(p, eta)
+    line = geo.wing_leading_edge_x(p, chords, eta) + p["spar_x_over_c"] * chords
+    spare = float(cs.root_joint_depth(geo.wing_airfoil_at(p, 0.0), ws["section"], brace["moment"], (line[-1] - line[0]) / (p["span"] / 2), p["wing_dihedral"], p["spar_x_over_c"]))
+    root = builtup.station(p, 0.0)
+    # The same plate in the CAD: 5 mm thick, its arms as long as the glue asks
+    needed = (6 * hw.brace_margin * hw.fitting_factor * brace["moment"] / (hw.brace_strength * hw.brace_plate_max)) ** 0.5
+    if brace["thickness"] <= hw.brace_plate_max * 1e3 and brace["plate_margin"] >= hw.brace_margin and brace["bond_margin"] >= hw.joint_margin:
+        assert spare > -1e-4
+    assert spare + needed == pytest.approx(brace["height"] * 1e-3, abs=2e-4) and spare + needed < root.h_web * 1e-3

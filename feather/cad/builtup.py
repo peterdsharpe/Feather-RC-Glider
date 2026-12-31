@@ -130,18 +130,18 @@ LE_ROD_GLUE = 0.01  # Between the leading edge's rod and its groove [mm] (judged
 CORNER = 8.0  # Legs of the gusset in the tip's rear corner [mm] (judged, as TAIL_GUSSET)
 SLIVER = 0.05  # Pieces of a boolean smaller than this [mm^2] are dropped
 BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Carbon plate as sold [mm] (judged: common stock)
-BRACE_STRENGTH = 500e6  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
-BRACE_MARGIN = 1.25  # The least margin of its bending on that strength, `FITTING_FACTOR` in it (judged: for the plate's scatter and its filing)
+BRACE_STRENGTH = hw.brace_strength  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
+BRACE_MARGIN = hw.brace_margin  # The least margin of its bending on that strength, `FITTING_FACTOR` in it (judged: for the plate's scatter and its filing)
 BRACE_DENSITY = hw.carbon_density  # [kg/m^3]
 BRACE_ARM = 3.0  # Of the brace along each half, in web depths, at least (judged: Saint-Venant, the load spreads)
 BRACE_ARM_MAX = 40.0  # [mm] (judged: ahead of the first riblets and ribs)
 # Of slow-setting epoxy on abraded carbon, the mean over the overlap at the ultimate load [Pa]. Judged: a third of the
 # 31 MPa lap shear of a toughened epoxy (3M DP420) on etched aluminium (its data sheet, from memory: check), for a
 # hand-abraded, uneven glue line and the shear's peaks at the overlap's ends. CA is brittle and takes no gap: not here.
-BRACE_BOND_STRENGTH = 10e6
+BRACE_BOND_STRENGTH = hw.brace_bond_strength
 # The least margin of that bond: its strength is judged, one half's is made blind, and nothing else holds the wing together.
 BRACE_BOND_MARGIN = hw.joint_margin
-BRACE_GLUE = 0.05  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
+BRACE_GLUE = hw.brace_glue * 1e3  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
 BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
 GUSSET_LAP = 8.0  # Of the root rib's gusset on the web, outboard of the brace's end [mm] (judged: three web depths)
 TAIL_GUSSET = 8.0  # Of the gussets of a rib tail outboard of the web, along the rib and along the caps [mm] (judged: as GUSSET_LAP)
@@ -150,7 +150,7 @@ SPLICE_ARM = 3.0  # Of a trailing-edge splice either side of its joint, in strip
 SPLICE_FEATHER = 5.0  # Of each end of a splice, sanded to nothing [mm] (judged)
 SPLICE_ARM_MAX = 20.0  # [mm] (judged)
 LE_GLUE = 0.1  # The most that the glue fills between the leading edge's strip or rod and its seat [mm] (judged)
-FITTING_FACTOR = 1.15  # On a fitting's load, whose strength no test proves (CS 22.625)
+FITTING_FACTOR = hw.fitting_factor  # On a fitting's load, whose strength no test proves (CS 22.625)
 _CACHE, _BRACES = {}, {}
 
 

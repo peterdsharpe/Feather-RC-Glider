@@ -1157,6 +1157,30 @@ _HELPED_BY_LAYERS = ("cap_compressive_strength", "cap_buckling_on_web", "web_she
 _HURT_BY_LAYERS = ("caps_fit", "web_shear_strength")
 
 
+def root_joint_depth(airfoil, sec: dict, moment_ultimate, spar_slope, dihedral, x_spar=X_SPAR):
+    """
+    How much deeper [m] than it must be the plate is that joins the halves at the root (`cad.builtup._brace`), which stands on edge between the spar
+    caps: at least 0 holds. `sec` is the section with the root first, `airfoil` the root's, `moment_ultimate` [N m] the root's, `spar_slope` the spar line's
+    dx/dy in plan and `dihedral` in degrees. Its glue on the caps sets how long its arms are. Over them the caps close in on it, by the angle between the
+    wing's two sides at the spar: once across its thickness, and once as the swept spar crosses it. Held by nothing until 2026-12-31, when the lower
+    side, free of the ribs, steepened from 0.13 to 0.22 and left 1.1 mm of 1.8, two thirds of the strength asked.
+    """
+    def root(value):
+        return value[0] if np.length(value) > 1 else value
+
+    c, h, stack = root(sec["chord"]), root(sec["h_web"]), root(sec["stack"])
+    w, t = hw.cap_stocks[sec["settings"].cap_stock]["width"], hw.brace_plate_max
+    x = np.array([x_spar - w / 2 / c, x_spar + w / 2 / c])
+    top, bottom = ((z[1] - z[0]) * c / w for z in (airfoil.upper_coordinates(x)[:, 1], airfoil.lower_coordinates(x)[:, 1]))
+    wedge = ((bottom - top) ** 2 + 1e-6) ** 0.5
+    across = ((spar_slope + np.sind(dihedral) * (top + bottom) / 2) ** 2 + 1e-6) ** 0.5  # Of the spar line over the plate, which leans with the caps
+    arm = hw.joint_margin * hw.fitting_factor * moment_ultimate / np.fmax(h + stack, 1e-4) / hw.brace_bond_strength / w
+    off = np.softmax(across * arm / 2 - (t - w) / 2, 0.0, softness=5e-5)  # Where its ends leave the caps
+    arm = arm + off**2 / (across * w)
+    depth = h - 2 * hw.brace_glue - wedge * (across * arm / 2 + t / 2) - 0.05e-3  # (The last: what sliding in along the caps costs the CAD's, 0.02 to 0.06 mm)
+    return depth - (6 * hw.brace_margin * hw.fitting_factor * moment_ultimate / (hw.brace_strength * t)) ** 0.5
+
+
 def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate) -> dict:
     """
     The constraints (`constraints`, >= 0) at the end of each cap layer above the first (params["cap_ends"]), named

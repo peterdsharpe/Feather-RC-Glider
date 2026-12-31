@@ -477,6 +477,7 @@ class Settings:
     # short period's damping, 1.05 or more at every speed, is held at the design point (it has no value, NaN, where a start is unstable)
     mode_speed_ratios: tuple = (0.9, 2.0)
     dutch_roll_damping_min: float = 0.1
+    dutch_roll_decay_min: float = 0.0  # [1/s]: its damping ratio times its natural frequency, at the same speeds; it halves in ln 2 over this
     # The short period's damping: MIL-F-8785C, Level 1, category B (cruise and gentle manoeuvres), 0.3 to 2;
     # an overdamped short period (two real roots, damping 1 in asb.get_modes) meets it
     short_period_damping_min: float = 0.3
@@ -1152,6 +1153,10 @@ def _problem(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
             structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive,
         )
+        x_spar_line = geo.wing_leading_edge_x(p, chords, eta) + x_spar * chords
+        root_joint = constructions.root_joint_depth(
+            geo.wing_airfoil_at(p, 0.0), wing_structure["section"], structure.N_ULTIMATE * moment_1g[0],
+            (x_spar_line[-1] - x_spar_line[0]) / (p["span"] / 2), p["wing_dihedral"], x_spar)
         if "cap_ends" in p:
             construction_constraints.update(
                 constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE)
@@ -1208,6 +1213,7 @@ def _problem(
             static_margin_dive=static_margin_dive >= 0,
             spiral=np.array([m["spiral"]["eigenvalue_real"] for m in all_modes]) <= np.log(2) / settings.spiral_time_to_double_min,
             dutch_roll=np.array([m["dutch_roll"]["damping_ratio"] for m in all_modes]) >= settings.dutch_roll_damping_min,
+            dutch_roll_decay=np.array([m["dutch_roll"]["damping_ratio"] * m["dutch_roll"]["natural_frequency"] for m in all_modes]) >= settings.dutch_roll_decay_min,
             short_period=modes["short_period"]["damping_ratio"] >= settings.short_period_damping_min,
             roll_control=roll_control >= settings.roll_control_min,
             horizontal_tail_volume=horizontal_tail_volume >= settings.horizontal_tail_volume_min,
@@ -1241,6 +1247,8 @@ def _problem(
             # outboard, so the relaxed layers do, and the rounding after the solve steps them (round12.py); the
             # constraint duplicated the bounds where the outer stations' layers reached zero.
             requirements.update({f"wing_{name}": value >= 0 for name, value in construction_constraints.items()})
+            if p["wing_construction"] in ("A", "A'"):
+                requirements.update(root_joint=root_joint * 1e3 >= 0)  # [mm]
             if np.is_symbolic(p.get("cap_ends")):  # 1 >= the second layer's end >= the third's ... >= 0
                 requirements["cap_ends_in_order"] = -np.diff(np.concatenate([np.ones(1), p["cap_ends"], np.zeros(1)])) >= 0
             if raw_cambers:  # The flex within the flap model's range in every trim, as a bounded margin
@@ -1419,7 +1427,7 @@ def _problem(
         boom_twist=boom_twist,
         tail_roll_divergence_speed=structure.AEROELASTIC_MARGIN * dive_speed / np.fmax(tail_roll, 1e-6) ** 0.5,
         **(
-            dict(**{f"wing_{k}": v for k, v in construction_constraints.items()}, aft_moment_ultimate=aft_ultimate, torque_dive=torque_dive,
+            dict(root_joint_spare_depth=root_joint, **{f"wing_{k}": v for k, v in construction_constraints.items()}, aft_moment_ultimate=aft_ultimate, torque_dive=torque_dive,
                  dive_alphas=np.array(dive_alphas))
             if is_2026_construction(p)
             else dict(spar_stresses=stresses["spar"], wing_stresses=stresses["shared"],
