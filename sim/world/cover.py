@@ -58,7 +58,10 @@ if __name__ == "__main__":
 
     soils, roads, waters, houses = layer("tlm_bb_bodenbedeckung"), layer("tlm_strassen_strasse"), layer("tlm_gewaesser_fliessgewaesser"), layer("tlm_bauten_gebaeude_footprint")
     soil = lambda *kinds: drawn(soils[soils.objektart.isin(kinds)].geometry, 1.0)
-    cover = np.where((slope > 0.22) | (np.hypot(*np.meshgrid(np.arange(n) - HALF, np.arange(n) - HALF)) < 45), SHORT, LONG).astype(np.uint8)
+    # The field that the pilot stands in is mown: a farmer's strip along the valley, 150 m by 64 m
+    x, y = np.meshgrid(np.arange(n) + 0.5 - HALF, np.arange(n) + 0.5 - HALF)
+    mown = (np.abs(0.906 * x + 0.423 * y - 12) < 75) & (np.abs(0.906 * y - 0.423 * x - 4) < 32)
+    cover = np.where((slope > 0.22) | mown, SHORT, LONG).astype(np.uint8)
     cover[brown & (slope > 0.1)] = SOIL
     cover[bare > 0.6] = SCREE
     cover[(bare > 0.6) & (slope < 0.12)] = GRAVEL
@@ -79,7 +82,7 @@ if __name__ == "__main__":
     lines = waters[waters.objektart == "Fliessgewaesser"]
     if "verlauf" in lines:
         lines = lines[~lines.verlauf.astype(str).str.contains("nterirdisch")]
-    stream = signed(beds + [s.buffer(0.7) for s in lines.geometry])
+    stream = signed(beds + [s.buffer(0.3) for s in lines.geometry]  # The brooks are ditches that one steps over)
     cover[(stream < 1.6) & (bare > 0.3)] = GRAVEL
     cover[stream < 0] = WATER
     cover[paved < 0] = ASPHALT

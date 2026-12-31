@@ -98,6 +98,8 @@ def house(mesh, triangles, ground, base, color, holy, salt):
     middle = t.mean((0, 1))
     tint = np.clip(color(middle[:2], outline), 0.03, 0.5)
     red = tint[0] > 1.35 * tint[1]
+    if not red:  # Slate, fibre cement and tin: grey, a little brown with age; the picture's green is the meadow's light
+        tint = tint.mean() * np.array([1.06, 1.0, 0.93])
     kind = "church" if holy else "house" if area > 75 and dice.random() < 0.62 else "barn"
     skin = "slate" if red or kind != "barn" or dice.random() < 0.3 else "tin" if dice.random() < 0.75 else "shingle"
 

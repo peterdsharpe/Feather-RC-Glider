@@ -67,7 +67,7 @@ def wall(mesh, line, dice):
         for course in range(3):
             q = p + d * dice.uniform(-0.1, 0.1) + np.array([-d[1], d[0]]) * dice.normal(0, 0.05)
             size = np.array([dice.uniform(0.24, 0.36), dice.uniform(0.2, 0.3) - 0.04 * course, 0.13])
-            grey = dice.uniform(0.22, 0.38)
+            grey = dice.uniform(0.12, 0.24)  # Lichen has darkened them
             mesh.box((*q, ground(p) + 0.08 + course * 0.23), size, "rock", turned(angle + dice.normal(0, 0.12)), tint=(grey, grey * 0.98, grey * 0.92))
 
 

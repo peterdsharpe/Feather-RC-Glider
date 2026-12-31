@@ -150,7 +150,7 @@ def to_known(albedo, masks):
     return np.maximum(np.maximum(albedo, 1e-4) ** power @ mix.astype(np.float32), 1e-3)
 
 
-def tamed(albedo, slope, meters):
+def tamed(albedo, slope, meters, high=False):
     """Keeps to what ground can be: colors of stone and plants, plants no brighter than hay, no spots much brighter than what is around; and walls,
     which a picture from above hardly shows and whose light the heights do not tell, of weathered limestone with a little of the picture's light and dark."""
     r, g, b = np.moveaxis(albedo, -1, 0)
@@ -159,6 +159,10 @@ def tamed(albedo, slope, meters):
     leaf = np.clip((0.95 - r / g) / 0.1, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1)
     most = 0.34 * (1 - leaf) + 0.105 * leaf
     albedo = np.dstack([r, g, b])
+    if high:  # Stone and snow are grey: here the colors were matched by their spread alone, which tints what is bright
+        grey = (np.clip((albedo.mean(-1) - 0.10) / 0.15, 0, 1) * (1 - leaf))[..., None]
+        albedo = albedo * (1 - grey) + albedo.mean(-1, keepdims=True) * np.array([1.02, 1.0, 0.97], np.float32) * grey
+        most = np.where(albedo.mean(-1) > 0.5, 0.75, most)
     bright = albedo.mean(-1)
     around = cv2.GaussianBlur(np.log(bright + 1e-3), (0, 0), 12 / meters)
     over = np.log(bright + 1e-3) - around
@@ -271,7 +275,7 @@ if __name__ == "__main__":
             hole = (cv2.dilate(tall.astype(np.uint8), grow) > 0) & ~forest | ~sure & ~forest
             albedo = filled(albedo, ~hole)
         else:
-            albedo = np.where(sure[..., None], albedo, cv2.GaussianBlur(filled(albedo, sure), (0, 0), 1))
-        albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n), 0.01, 0.8)
+            albedo = np.where(sure[..., None], albedo, filled(albedo, sure))
+        albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n, k >= 2), 0.01, 0.8)
         save(k, albedo, (58, 50, 50, 55)[k])
         cv2.imwrite(str(OUT / f"look-{k}.jpg"), cv2.resize((srgb(albedo) * 255).astype(np.uint8), (900, 900), interpolation=cv2.INTER_AREA)[::-1, :, ::-1], [1, 75])

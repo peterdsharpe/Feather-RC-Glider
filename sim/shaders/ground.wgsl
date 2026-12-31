@@ -99,6 +99,17 @@ fn rock_at(k: i32, scale: f32, p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> Rock
   return r;
 }
 
+// Of the beds of a wall: how pale at a height (in beds), -1 to 1, and how its face leans; nothing of what is finer than a pixel
+fn bed(z: f32, pixel: f32) -> vec2f {
+  let i = floor(z);
+  let f = z - i;
+  let a = hash2(vec2f(i, 3.7));
+  let b = hash2(vec2f(i + 1.0, 3.7));
+  let step_ = smoothstep(0.72, 0.95, f);
+  let ledge = (step_ * (1.0 - step_)) * 4.0 * (b - a); // Where one gives way to the next
+  return vec2f(mix(a, b, step_) * 2.0 - 1.0, ledge) * (1.0 - smoothstep(0.2, 0.7, pixel));
+}
+
 fn material_of(cover: u32) -> i32 {
   return array(MAT_GRASS, MAT_GRASS, MAT_SOIL, MAT_GRAVEL, MAT_ROCK, MAT_SCREE, MAT_ASPHALT, MAT_FOREST, MAT_SNOW, MAT_GRAVEL, MAT_GRAVEL)[min(cover, 10u)];
 }
@@ -134,6 +145,17 @@ fn ground_surface(rel: vec3f) -> Surface {
       push += 0.8 * near * fine.push;
     }
     let away = 1.0 - smoothstep(4000.0, 9000.0, distance);
+    // A picture and heights from above smear a wall downward: it takes its color from the mean of some 12 m, and its lines from the limestone's
+    // beds, which lie nearly flat, a few metres thick, the hard ones pale and standing out
+    if (w.k <= 1) {
+      let calm = textureSampleLevel(ground_color_wide, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.6).rgb;
+      color = mix(color, calm, 0.75 * steep);
+    }
+    let tilt = world.z + 0.05 * world.x + 0.03 * world.y + 7.0 * smooth_noise(world.xy / 70.0) + 1.5 * smooth_noise(world.xy / 9.0);
+    let pixel = max(length(dx), length(dy));
+    let beds = bed(tilt / 11.0, pixel / 11.0) * 0.55 + bed(tilt / 3.7 + 40.0, pixel / 3.7) * 0.45;
+    tint *= 1.0 + 0.55 * beds.x;
+    push.z += 0.5 * beds.y;
     color *= mix(vec3f(1.0), clamp(tint, vec3f(0.35), vec3f(2.2)), steep * away);
     normal = normalize(normal - push * steep * away);
     roughness = mix(roughness, 0.85, steep);
@@ -198,7 +220,7 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
   let hy = mix(ripples(a + vec2f(0.0, e)), ripples(b + vec2f(0.0, e)), share);
   let calm = 1.0 / (1.0 + pixel * 2.0);
   let push = vec2f(hx - h, hy - h) / e * (0.10 + 0.8 * min(steep, 0.3)) * calm;
-  let foam = smoothstep(0.62, 0.8, h + 1.6 * min(steep, 0.35) - 0.08) * 0.85;
+  let foam = smoothstep(0.70, 0.88, h + 1.3 * min(steep, 0.3) - 0.03) * 0.8;
   let deep = smoothstep(0.0, 1.5, -edge);
   let bed = mix(vec3f(0.10, 0.10, 0.08), vec3f(0.035, 0.055, 0.05), deep);
   (*s).albedo = mix((*s).albedo, mix(bed, vec3f(0.75), foam), on);
