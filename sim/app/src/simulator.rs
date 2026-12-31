@@ -89,7 +89,7 @@ impl Simulator {
         let gpu = Gpu { device, queue, screen: config.format };
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
         let (air, ground) = (Box::new(air::StillAir { elevation: 1350.0 }), Box::new(FlatGround));
-        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
+        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), air.as_ref(), 0.0);
         let telemetry = airplane.telemetry(air.as_ref(), ground.as_ref());
         Ok(Simulator {
@@ -214,7 +214,7 @@ impl Simulator {
 
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
-        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians() };
+        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians(), ..Default::default() };
         self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), self.air.as_ref(), self.time);
         self.assist = Assist::new(self.assist.help, self.assist.speed);
         self.shown.forget(usize::MAX);

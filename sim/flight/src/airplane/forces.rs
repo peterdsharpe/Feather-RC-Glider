@@ -63,12 +63,12 @@ pub struct Around {
     pub smooth: f64,
 }
 
-/// The controls at the surfaces [rad, trailing edge down], left and right; the propeller; and which halves of the wing are whole.
+/// The controls at the surfaces [rad, trailing edge down], left and right; the propeller; and which are whole of the wing's halves and the tail's panels.
 #[derive(Clone, Copy, Debug)]
 pub struct Setting {
     pub ruddervators: [f64; 2],
     pub motor: Motor,
-    pub whole: [bool; 2],
+    pub whole: [bool; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -233,9 +233,10 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         let moment = static_moment + lift * 0.135 * (f - on); // The center of pressure moves back with the separation (Leishman and Beddoes, K1)
         if is_wing {
             drag += s.rib_drag / speed.max(0.3).sqrt();
-            if !setting.whole[(i >= WING / 2) as usize] {
-                (lift, drag) = (0.0, 0.3); // A broken panel trails and flutters
-            }
+        }
+        let part = if is_wing { (i >= WING / 2) as usize } else { 2 + (i >= WING + PANEL) as usize };
+        if !setting.whole[part] {
+            (lift, drag) = (0.0, 0.3); // A broken panel trails and flutters
         }
         let q = 0.5 * rho * speed * speed;
         for k in 0..MEMORIES {

@@ -53,7 +53,6 @@ pub const LENGTHS: [f64; 3] = [0.04, 0.17, 0.7];
 
 /// What the strips of one chain induce on each other, by the circulations as they were (`LENGTHS`).
 pub struct Line {
-    pub n: usize,
     /// The flow along each strip's normal per circulation of each, in the lifting line: what turns its lift. By length; the strips that feel it side by side.
     pub turn: [Vec<f64>; LENGTHS.len()],
     /// What more each strip's camber line sees, three quarters down its chord, where the flow must follow it: the bound vortices' and the legs' over the
@@ -113,7 +112,7 @@ impl Line {
                 chordwise[j * n + i] = horseshoe.dot(at.normal) + own - whole;
             }
         }
-        Self { n, turn, chordwise }
+        Self { turn, chordwise }
     }
 
     /// The flow along the normals: (what turns the lift, what the angle of attack sees), from the circulations as they were, by length.

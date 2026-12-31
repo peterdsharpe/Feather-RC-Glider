@@ -21,7 +21,7 @@ fn ready() {
 
 fn gliding(speed: f64) -> Airplane {
     ready();
-    trimmed_at(Launch { height: 1000.0, speed, pitch: 0.0, heading: 0.0 }, 0.0, &FlatGround, &HIGH, 0.0).expect("a trimmed glide")
+    trimmed_at(Launch { height: 1000.0, speed, pitch: 0.0, heading: 0.0, ..Default::default() }, 0.0, &FlatGround, &HIGH, 0.0).expect("a trimmed glide")
 }
 
 fn fly(airplane: &mut Airplane, controls: Controls, seconds: f64) {
@@ -114,7 +114,7 @@ fn keeps_its_energy_and_its_turning_without_air() {
 fn accounts_for_its_energy() {
     ready();
     let air = Even { density: 1.1, wind: DVec3::new(2.0, 1.0, 0.0), gust: DVec3::new(0.3, -0.4, 0.6), from: 3.0 };
-    let mut a = Airplane::launched(Launch { height: 50.0, speed: 3.0, pitch: 0.1, heading: 0.0 }, &FlatGround, &air, 0.0);
+    let mut a = Airplane::launched(Launch { height: 50.0, speed: 3.0, pitch: 0.1, heading: 0.0, ..Default::default() }, &FlatGround, &air, 0.0);
     let height = |a: &Airplane| a.motion.position.z + a.motion.velocity.length_squared() / (2.0 * G);
     let (mut gained, from) = (0.0, height(&a));
     for k in 0..1920 {
@@ -135,7 +135,7 @@ fn does_not_feel_a_steady_wind() {
     let wind = DVec3::new(4.0, -3.0, 0.5);
     let [still, windy] = [DVec3::ZERO, wind].map(|wind| {
         let air = Even { density: 1.1, wind, gust: DVec3::ZERO, from: 0.0 };
-        let mut a = Airplane::launched(Launch { height: 500.0, speed: 2.6, pitch: 0.0, heading: 0.5 }, &FlatGround, &air, 0.0);
+        let mut a = Airplane::launched(Launch { height: 500.0, speed: 2.6, pitch: 0.0, heading: 0.5, ..Default::default() }, &FlatGround, &air, 0.0);
         for _ in 0..240 {
             a.step(1.0 / 60.0, &Controls { rudder: 0.5, elevator: 0.2, throttle: 0.0 }, &air, &FlatGround);
         }
@@ -149,7 +149,7 @@ fn does_not_feel_a_steady_wind() {
 #[test]
 fn has_two_equal_sides() {
     ready();
-    let [mut right, mut left] = [(); 2].map(|_| Airplane::launched(Launch { height: 500.0, speed: 2.5, pitch: 0.0, heading: 0.0 }, &FlatGround, &HIGH, 0.0));
+    let [mut right, mut left] = [(); 2].map(|_| Airplane::launched(Launch { height: 500.0, speed: 2.5, pitch: 0.0, heading: 0.0, ..Default::default() }, &FlatGround, &HIGH, 0.0));
     for k in 0..300 {
         for (a, side) in [(&mut right, 1.0), (&mut left, -1.0)] {
             a.step(1.0 / 60.0, &Controls { rudder: side * if k < 150 { 0.8 } else { 0.0 }, elevator: 0.3, throttle: 0.0 }, &HIGH, &FlatGround);
@@ -247,7 +247,7 @@ fn scenario(name: &str, mut a: Airplane, ground: &dyn Ground, seconds: f64, ever
 #[ignore = "for looking at"]
 fn scenarios() {
     ready();
-    let low = |speed: f64, pitch: f64, height: f64| Airplane::launched(Launch { height, speed, pitch, heading: 0.0 }, &FlatGround, &HIGH, 0.0);
+    let low = |speed: f64, pitch: f64, height: f64| Airplane::launched(Launch { height, speed, pitch, heading: 0.0, ..Default::default() }, &FlatGround, &HIGH, 0.0);
     scenario("launch to landing", low(2.6, 0.0, 1.8), &FlatGround, 12.0, 20, |_| Controls::default());
     scenario("dive into the ground", low(5.0, -1.0, 4.0), &FlatGround, 3.0, 6, |_| Controls::default());
     scenario("full throttle", gliding(2.4), &FlatGround, 10.0, 20, |_| Controls { throttle: 1.0, ..Default::default() });

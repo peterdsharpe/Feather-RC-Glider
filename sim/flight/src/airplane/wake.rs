@@ -76,7 +76,7 @@ impl Wake {
     }
 
     fn thin(&mut self) {
-        if self.rows.len() > FINE && self.rows[FINE].id as usize % COARSE != 0 {
+        if self.rows.len() > FINE && !(self.rows[FINE].id as usize).is_multiple_of(COARSE) {
             self.rows.remove(FINE);
         }
         while self.rows.back().is_some_and(|r| r.age > REACH) {
@@ -103,8 +103,10 @@ impl Wake {
                 }
                 nodes = next;
                 (before, circulation) = (circulation, row.circulation);
-            } else if let [.., from, last] = [self.rows.iter().rev().nth(1).map_or(&front.nodes, |r| &r.nodes), self.rows.back().map_or(&front.nodes, |r| &r.nodes)] {
+            } else {
                 // On, the way that the last two rows lie
+                let of = |back: usize| self.rows.iter().rev().nth(back).map_or(&front.nodes, |r| &r.nodes);
+                let (last, from) = (of(0), of(1));
                 for i in 0..NODES {
                     v += ray(p, last[i], (last[i] - from[i]).try_normalize().unwrap_or(-DVec3::X), core2) * leg(i);
                 }

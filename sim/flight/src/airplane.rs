@@ -39,13 +39,18 @@ pub struct Controls {
     pub throttle: f64,
 }
 
-#[derive(Clone, Copy, Debug)]
+/// A throw from a runner's hand.
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Launch {
-    /// Hand height over the ground [m], airspeed along the nose [m/s], pitch and heading [rad].
+    /// Hand height over the ground [m], airspeed (the run's and the arm's together) [m/s], pitch and heading [rad].
     pub height: f64,
     pub speed: f64,
     pub pitch: f64,
     pub heading: f64,
+    /// What the hand gets wrong [rad]: a wing low (right positive), and the nose turned from the way it is thrown, right and up.
+    pub bank: f64,
+    pub turned: f64,
+    pub raised: f64,
 }
 
 /// Where the airplane's parts are, for the renderer.
@@ -126,7 +131,7 @@ pub struct Airplane {
     throttle: f64,
     touches: Touches,
     damage: Vec<Damage>,
-    whole: [bool; 2],
+    whole: [bool; 4],
     stiffness: [f64; FLEX],
     inverse: Matrix<WAYS>,
     inverse_density: f64,
@@ -151,8 +156,8 @@ impl Airplane {
     /// As it leaves the pilot's hand: the air already flows about it as it does at that speed. Needs `load` first.
     pub fn launched(launch: Launch, ground: &dyn Ground, air: &dyn Air, time: f64) -> Self {
         let position = DVec3::new(0.0, 0.0, ground.height(0.0, 0.0) + launch.height);
-        let attitude = attitude(launch.heading, launch.pitch, 0.0);
-        let velocity = attitude * DVec3::X * launch.speed + air.at(position, time).velocity;
+        let velocity = attitude(launch.heading, launch.pitch, 0.0) * DVec3::X * launch.speed + air.at(position, time).velocity;
+        let attitude = attitude(launch.heading + launch.turned, launch.pitch + launch.raised, launch.bank);
         Self::flying(position, velocity, attitude, DVec3::ZERO, air, time)
     }
 
@@ -167,7 +172,7 @@ impl Airplane {
             inverse: shape.inverse(sample.density, &stiffness), inverse_density: sample.density, stiffness,
             position, velocity, attitude, time, motion, looks: [[DVec3::ZERO; LOOKS]; 2], wind: [sample.velocity; 2], wash: [[DVec3::ZERO; STRIPS]; 2], floor: None,
             density: sample.density, viscosity: sample.viscosity, roughness: 0.0, wake: Wake::default(), motor: Motor { fold: 1.0, ..Default::default() },
-            servos: [trim; 2], ruddervators: [trim; 2], throttle: 0.0, touches: Touches::new(&shape), damage: vec![], whole: [true; 2], loads: Loads::default(),
+            servos: [trim; 2], ruddervators: [trim; 2], throttle: 0.0, touches: Touches::new(&shape), damage: vec![], whole: [true; 4], loads: Loads::default(),
             acceleration: DVec3::ZERO, taken: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
         };
         let looks = out.look(air, 0.0);
@@ -467,7 +472,7 @@ impl Airplane {
         self.motion = Self::moved_on(&start, &a, &out, middle, 1.0);
         self.touches.settle(&self.motion);
 
-        self.motor.advance(power, &pull, battery, along, self.density, self.throttle, STEP);
+        self.motor.advance(power, &pull, battery, [along, self.density, self.throttle]);
         self.acceleration = DVec3::new(a[0], a[1], a[2]);
         self.taken = DVec3::from_array(std::array::from_fn(|k| -self.density * self.shape.air[k].iter().zip(&a).map(|(m, a)| m * a).sum::<f64>()));
         self.loads = out;
@@ -515,7 +520,7 @@ impl Airplane {
             let force = moment / servo.lever;
             let way = asked - self.servos[side];
             // A linear servo slows evenly with its load, and stalls at its force
-            let speed = servo.speed / servo.lever * (1.0 + force * way.signum() / servo.force).clamp(0.0, 1.5);
+            let speed = servo.speed / servo.lever * (1.0 + (force * way.signum() - servo.friction) / servo.force).clamp(0.0, 1.5);
             self.servos[side] += way.clamp(-speed * STEP, speed * STEP);
             // The free play is taken up on the side that the air pushes to, and the rod gives
             let free = servo.play / 2.0 * (force / 0.01).clamp(-1.0, 1.0);
@@ -554,6 +559,16 @@ impl Airplane {
             worst = if moment.abs() > worst.abs() { moment } else { worst };
         }
         self.bending = worst / w.moment_limit[0];
+        // Each panel of the tail, held by its root
+        let limit = shape.tables.header.tail.root_moment_capacity;
+        for panel in 0..2 {
+            let first = WING + panel * PANEL;
+            let moment: f64 = (first..first + PANEL).map(|i| self.loads.normal[i] * shape.strips[i].eta).sum::<f64>().abs() * shape.tables.header.tail.span;
+            if self.whole[2 + panel] && moment > limit {
+                self.whole[2 + panel] = false;
+                self.damage.push(Damage { part: ["left tail panel", "right tail panel"][panel], place: 0.0, load: moment, limit, time: self.time });
+            }
+        }
         // The boom, clamped behind the wing, under what its flexing says
         let t = &shape.tables.header.tail;
         let arm = t.x_hinge - t.x_clamp;

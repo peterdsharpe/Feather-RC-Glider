@@ -351,9 +351,9 @@ impl Shape {
         // As a rigid body, the whole airplane, exactly
         let g = &h.mass.inertia;
         let tensor = |i: usize, j: usize| g[i][j] * if (i == 1) != (j == 1) { -1.0 } else { 1.0 }; // Half a turn about y
-        for i in 0..6 {
-            for j in 0..6 {
-                masses[i][j] = match (i, j) {
+        for (i, row) in masses.iter_mut().enumerate().take(6) {
+            for (j, m) in row.iter_mut().enumerate().take(6) {
+                *m = match (i, j) {
                     (0..3, 0..3) => h.mass.mass * (i == j) as u8 as f64,
                     (3.., 3..) => tensor(i - 3, j - 3),
                     _ => 0.0,
