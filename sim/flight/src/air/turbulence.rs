@@ -44,7 +44,7 @@ impl Turbulence {
     pub fn new(seed: u64) -> Self {
         // Waves with Kolmogorov's spectrum inside a window that falls to 0 at a quarter and four times the middle wavelength, so that the copies'
         // windows add up to 1. Each is across its own direction: no divergence. The real and the imaginary part are two boxes
-        let mut waves = vec![[[0f32; 2]; N * N * N]; 3];
+        let mut waves = vec![vec![[0f32; 2]; N * N * N]; 3];
         let mut energy = 0.0;
         let signed = |i: usize| if i < N / 2 { i as f64 } else { i as f64 - N as f64 };
         let mut draws = 0;
@@ -85,8 +85,12 @@ impl Turbulence {
                 boxes[1][index][c] = value[1] * scale as f32;
             }
         }
-        let offsets = std::array::from_fn(|b| dvec3(chance(seed, 1 << 40 | b as u64), chance(seed, 2 << 40 | b as u64), chance(seed, 3 << 40 | b as u64)) * 1e4);
-        Self { boxes, carried: [DVec3::ZERO; BANDS], offsets, churn: [0.0; BANDS] }
+        Self { boxes, carried: [DVec3::ZERO; BANDS], offsets: [DVec3::ZERO; BANDS], churn: [0.0; BANDS] }
+    }
+
+    /// Other places in the same box: another day's gusts.
+    pub fn begin(&mut self, seed: u64) {
+        self.offsets = std::array::from_fn(|b| dvec3(chance(seed, 3 * b as u64), chance(seed, 3 * b as u64 + 1), chance(seed, 3 * b as u64 + 2)) * 1e4);
     }
 
     /// The eddies of one copy: each component of rms 1.
@@ -176,7 +180,6 @@ pub fn strengths(height: f64, friction: f64, wake: (f64, f64), w_star: f64, risi
     let sun = w_star * (0.55 + 0.45 * rising) * (1.2 - h / day.mixed_depth.max(1.0)).clamp(0.0, 1.0);
     let dissipation = 0.4 * sun.powi(3) / day.mixed_depth;
     let two_thirds = dissipation.powf(2.0 / 3.0);
-    let log = |x: f64| x.ln();
     std::array::from_fn(|band| {
         let length = wavelength(band);
         let largest = band == BANDS - 1;
@@ -188,7 +191,7 @@ pub fn strengths(height: f64, friction: f64, wake: (f64, f64), w_star: f64, risi
         let k = std::f64::consts::PI / length;
         let near = (2.0 * h / length).min(1.0);
         let heat = 0.905 * two_thirds * k.powf(-2.0 / 3.0) * [1.0, 1.0, 1.0, 0.7, 0.3][band];
-        let behind = wake.0.powi(2) * 0.5 * (-0.5 * (log(length / wake.1) / 1.0).powi(2)).exp();
+        let behind = wake.0.powi(2) * 0.5 * (-0.5 * (length / wake.1).ln().powi(2)).exp();
         [own * own * along + heat + behind, own * own * across + heat + behind, own * own * up + heat * near * near + behind].map(f64::sqrt)
     })
 }

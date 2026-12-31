@@ -261,7 +261,7 @@ impl Thermals {
     }
 
     /// The velocity that all thermals give the air at a place, `h` over the ground [m/s]. `list` was called for the time.
-    pub fn velocity(&self, x: f64, y: f64, h: f64, t: f64, still: impl Fn(f64) -> f64) -> DVec3 {
+    pub fn velocity(&self, x: f64, y: f64, h: f64, t: f64, still: fn(f64) -> f64) -> DVec3 {
         let list = self.list.borrow();
         let bins = (2.0 * REGION / BIN) as usize;
         let (i, j) = ((x + REGION) / BIN, (y + REGION) / BIN);
@@ -274,7 +274,7 @@ impl Thermals {
             return DVec3::ZERO;
         }
         let h = h.max(0.02);
-        let above = h * 1.02 + 0.02;
+        let above = h * 1.001 + 0.001;
         let cell = self.cell();
         // What rises through a height [m^3/s over pi], here and a little above: the grass holds back the air that streams in below 10 m, `still`
         let (radius, radius_above) = (self.radius(h), self.radius(above));
@@ -308,11 +308,12 @@ impl Thermals {
                 // The ring: from 1 to 2.2 radii
                 let s = ((eta - 1.0) / 1.2).clamp(0.0, 1.0);
                 let (back, back_slope) = (s * s * (3.0 - 2.0 * s), 6.0 * s * (1.0 - s) / 1.2);
-                let far = r2 / (cell * cell);
+                // Over its own ground: twice the mean sink at the core, none at the edge
+                let rest = 1.0 - r2 / (cell * cell);
                 // Of the rising air, how much is left within r; and that per radius
-                let left = inside - RING * back - (1.0 - RING) * far;
+                let left = inside - RING * back - (1.0 - RING) * (1.0 - rest * rest);
                 let slope = 2.0 * updraft * eta - RING * back_slope;
-                let up = flow[0] * (updraft / (size * size) - 0.5 * RING * back_slope / (eta * size * size) - (1.0 - RING) / (cell * cell));
+                let up = flow[0] * (updraft / (size * size) - 0.5 * RING * back_slope / (eta * size * size) - 2.0 * (1.0 - RING) * rest / (cell * cell));
                 let growth = (flow[1] - flow[0]) / (above - h);
                 let widening = (size_above - size) / (size * (above - h));
                 let out = -0.5 / r * (growth * left - flow[0] * widening * eta * slope);
@@ -399,14 +400,16 @@ mod tests {
         let (t, e) = (4000.0, 0.05);
         thermals.list(t, &terrain);
         let v = |x: f64, y: f64, z: f64| thermals.velocity(x, y, z, t, |_| 1.0);
-        let (mut worst, mut fastest) = (0.0f64, 0.0f64);
+        let (mut worst, mut fastest, mut at) = (0.0f64, 0.0f64, [0.0; 3]);
         for i in 0..4000 {
             let (x, y, z) = (chance(i, 1) * 1200.0 - 600.0, chance(i, 2) * 1200.0 - 600.0, 5.0 + 200.0 * chance(i, 3));
             let d = [(v(x + e, y, z) - v(x - e, y, z)).x, (v(x, y + e, z) - v(x, y - e, z)).y, (v(x, y, z + e) - v(x, y, z - e)).z].map(|d| d / (2.0 * e));
-            worst = worst.max((d[0] + d[1] + d[2]).abs());
+            if (d[0] + d[1] + d[2]).abs() > worst {
+                (worst, at) = ((d[0] + d[1] + d[2]).abs(), [x, y, z]);
+            }
             fastest = fastest.max(d[2].abs());
         }
-        println!("divergence at most {worst:.4} 1/s where w changes by {fastest:.4} 1/s");
+        println!("at {at:?}: divergence at most {worst:.4} 1/s where w changes by {fastest:.4} 1/s");
         assert!(worst < 0.06 * fastest, "{worst} {fastest}");
     }
 }

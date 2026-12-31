@@ -213,8 +213,8 @@ impl Terrain {
             let meadow = |case: usize| {
                 let (values, unit) = flows.case(case);
                 let mean = |c: usize| {
-                    let middle = n / 2 - 2..n / 2 + 2;
-                    let sum: f64 = middle.clone().flat_map(|j| middle.clone().map(move |i| values[(c * self.levels.len() * n + j) * n + i] as f64)).sum();
+                    let row = |j: usize| (c * flows.levels.len() * n + j) * n + n / 2 - 2;
+                    let sum: f64 = (n / 2 - 2..n / 2 + 2).flat_map(|j| &values[row(j)..row(j) + 4]).map(|v| *v as f64).sum();
                     sum / 16.0 * unit as f64 * down
                 };
                 dvec2(mean(0), mean(1))
