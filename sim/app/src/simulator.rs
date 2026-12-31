@@ -63,6 +63,8 @@ impl Simulator {
                 Err(bytes) => files.put(&name, js_sys::Uint8Array::new(&bytes).to_vec()),
             }
         });
+        let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.bin.gz"))?;
+        flight::airplane::load(&tables).map_err(error)?;
         let size = (canvas.width().max(8), canvas.height().max(8));
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::BROWSER_WEBGPU, ..wgpu::InstanceDescriptor::new_without_display_handle() });
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(error)?;
@@ -167,7 +169,7 @@ impl Simulator {
             let ahead = DVec3::new(heading.sin() * pitch.cos(), heading.cos() * pitch.cos(), pitch.sin());
             camera = render::Camera { cut: std::mem::take(&mut self.stood), ..render::Camera::looking(eye, eye + ahead * 10.0, fov) };
         }
-        let lines = self.shown.lines(&pose, &self.telemetry, self.air.as_ref(), self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
+        let lines = self.shown.lines(&pose, &self.telemetry, camera.position, self.air.as_ref(), self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
         let half = scene::WIND_SIDE / 2.0;
         let step = scene::WIND_SIDE / scene::WIND_MAP as f64;
         let corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
@@ -189,6 +191,10 @@ impl Simulator {
     /// frame], that side is only the most, and follows the time that the frames take.
     pub fn set_quality(&mut self, level: &str, scale: f32, budget: f32) {
         self.renderer.set_quality(Quality { level: Level::named(level), scale, budget });
+    }
+    /// For a scene that stands still (`advance` not called): the frames are averaged, and after a second or so are as sharp and smooth as can be.
+    pub fn set_still(&mut self, still: bool) {
+        self.renderer.still = still;
     }
     /// What each pass of a frame takes on the GPU, as text. From the first call on, the layers' share is told apart.
     pub fn times(&mut self) -> String {
@@ -213,7 +219,7 @@ impl Simulator {
         self.assist = Assist::new(self.assist.help, self.assist.speed);
         self.shown.forget(usize::MAX);
         self.past.clear();
-        self.cameras.cut();
+        self.cameras.launched(heading.to_radians());
         self.sense();
     }
 
@@ -240,10 +246,21 @@ impl Simulator {
         self.cameras.auto_zoom = on;
     }
 
-    /// Where the picture is seen and the sound heard from: place and velocity, world axes [m, m/s].
+    /// Where the picture is seen and the sound heard from: place, velocity, and which way is right, world axes [m, m/s].
     pub fn listener(&self) -> Vec<f32> {
         let (p, v) = (self.cameras.position, self.cameras.velocity);
-        [p.x, p.y, p.z, v.x, v.y, v.z].map(|q| q as f32).to_vec()
+        let r = self.cameras.right;
+        [p.x, p.y, p.z, v.x, v.y, v.z, r.x, r.y, r.z].map(|q| q as f32).to_vec()
+    }
+
+    /// A ring on the ground to land in, of a radius [m]; none with 0.
+    pub fn mark(&mut self, x: f64, y: f64, radius: f64) {
+        self.shown.ring = [x, y, radius];
+    }
+
+    /// Frees the graphics card at once, ahead of `free`.
+    pub fn close(&self) {
+        self.renderer.gpu.device.destroy();
     }
 
     /// The airplane's sticks as the help sets them: elevator, rudder, throttle.
