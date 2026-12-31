@@ -61,6 +61,8 @@ fn feel(surface: Surface) -> (f64, f64) {
     }
 }
 
+/// The share of the wind that a tree or a house takes from its lee at first.
+const STOPPED: f64 = 0.75;
 /// Heights of the flow's levels over the ground without the file [m]; the file has its own.
 const LEVELS: [f64; 8] = [15.0, 35.0, 70.0, 130.0, 230.0, 400.0, 700.0, 1200.0];
 /// Side of the wide maps [m], half; and of the one round the launch, whose steps are the ones of `atmosphere`'s cells.
@@ -358,17 +360,22 @@ impl Terrain {
             for p in 1..n {
                 let (i, j) = (order(dx >= 0.0, p), order(dy >= 0.0, q));
                 let (before_i, before_j) = (order(dx >= 0.0, p - 1), order(dy >= 0.0, q - 1));
-                let mix = |m: &Map| a * m.values[j * n + before_i] as f64 + b * m.values[before_j * n + i] as f64;
-                let (mut lost, mut top) = (mix(&self.shelter), mix(&self.shelter_height));
-                lost *= (-length / (9.0 * top.max(0.5))).exp();
-                top += 0.03 * length * (lost > 0.02) as u8 as f64;
+                let (left, below) = (j * n + before_i, before_j * n + i);
+                let part = |k: usize, share: f64| share * self.shelter.values[k] as f64;
+                let (from_left, from_below) = (part(left, a), part(below, b));
+                let mut lost = from_left + from_below;
+                let mut top = 0.0;
+                if lost > 0.01 {
+                    top = (from_left * self.shelter_height.values[left] as f64 + from_below * self.shelter_height.values[below] as f64) / lost;
+                    lost *= (-length / (9.0 * top)).exp();
+                } else {
+                    lost = 0.0;
+                }
                 let here = self.obstacle.values[j * n + i] as f64;
                 if here > 0.5 {
-                    lost = lost.max(0.75);
-                    top = top.max(here);
-                }
-                if lost < 0.01 {
-                    (lost, top) = (0.0, 0.0);
+                    // What stands in a lee is itself in the lower wind of the taller thing before it
+                    top = here.max(top * lost / STOPPED);
+                    lost = STOPPED;
                 }
                 self.shelter.values[j * n + i] = lost as f32;
                 self.shelter_height.values[j * n + i] = top as f32;
