@@ -32,6 +32,12 @@ pub struct Gpu {
     pub screen: wgpu::TextureFormat,
 }
 
+/// The vertex's number, as `@location(15)`: for what is drawn by `draw_indirect`, in place of `@builtin(vertex_index)`. With that one, Chrome has the
+/// numbers of each such draw copied over by a compute pass and hands them to the shader as root constants of an ExecuteIndirect. Intel's driver
+/// hung on it (UHD Graphics, 2026-12-31), without it never (.scratch/NOTES.md of lane/sim-sky has the counts).
+pub const NUMBERED: Option<wgpu::VertexBufferLayout> =
+    Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Vertex, attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 0, shader_location: 15 }] });
+
 /// What a pipeline draws into.
 #[derive(Clone, Copy)]
 pub enum Into {
@@ -180,6 +186,11 @@ impl Gpu {
 
     pub fn buffer(&self, label: &str, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
         self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytes, usage })
+    }
+
+    /// The numbers from 0 to `n`, for `NUMBERED`.
+    pub fn numbers(&self, n: u32) -> wgpu::Buffer {
+        self.buffer("numbers", bytemuck::cast_slice(&(0..n).collect::<Vec<_>>()), wgpu::BufferUsages::VERTEX)
     }
 
     pub fn empty_buffer(&self, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {

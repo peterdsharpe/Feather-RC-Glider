@@ -48,13 +48,13 @@ fn pixels_of(t: Tree) -> f32 {
   let height = forest.shapes[t.shape].z * t.scale.y;
   return height * forest.view.x / length(t.rel + vec3f(0.0, 0.0, height * 0.5));
 }
-@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
+@vertex fn vs(@location(15) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
   let t = tree_of(tree, trees[tree]);
   return far_out(t, corner_of(i), fade, wind, pixels_of(t));
 }
 // Drawn at the crown's near side, which has the light: at every pixel where it was, but nearer. All in one draw without instances, of which each costs as
 // much as many vertices
-@vertex fn vs_small(@builtin(vertex_index) i: u32) -> Out {
+@vertex fn vs_small(@location(15) i: u32) -> Out {
   let placed = instances[i / 6u];
   var t = tree_of(placed.tree, trees[placed.tree]);
   t.scale.x *= placed.fade;
@@ -68,7 +68,7 @@ fn nearer(o: Out, by: f32) -> Out {
   return out;
 }
 // A net of 4 by 5 cells over the crown's shape: the depth test can reject it before it is drawn, which a depth of each pixel's own forbids
-@vertex fn vs_round(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
+@vertex fn vs_round(@location(15) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
   let t = tree_of(tree, trees[tree]);
   let cell = vec2u((i / 6u) % 4u, i / 24u);
   let at = cell + array(vec2u(0u, 0u), vec2u(1u, 0u), vec2u(0u, 1u), vec2u(0u, 1u), vec2u(1u, 0u), vec2u(1u, 1u))[i % 6u];

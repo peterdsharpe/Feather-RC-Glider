@@ -4,7 +4,7 @@
 @group(2) @binding(3) var far_normal: texture_2d_array<f32>;
 
 struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) @interpolate(flat) frame: vec3f, @location(2) @interpolate(flat) shape: u32 };
-@vertex fn vs(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
+@vertex fn vs(@location(15) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
   let t = tree_of(tree, trees[tree]);
   // The cascade's own light: its depth's gradient, turned about
   let light = -normalize(vec3f(cascade.matrix[0].z, cascade.matrix[1].z, cascade.matrix[2].z));
