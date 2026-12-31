@@ -55,7 +55,6 @@ pub fn open_voltage(left: f64) -> f64 {
     interpolate(&CHARGE, &VOLTAGE, left)
 }
 
-#[cfg(test)]
 /// The charge left at which the open voltage is `volts`.
 pub fn charge_at(volts: f64) -> f64 {
     interpolate(&VOLTAGE, &CHARGE, volts)

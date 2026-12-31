@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use super::forces::{Loads, loads};
 use super::matrix::{Matrix, inverse, times};
 use super::shape::Shape;
-use super::{Airplane, Launch, attitude};
+use super::{Airplane, Controls, Launch, attitude, power};
 use crate::{Air, AirSample, G};
 
 /// One steady flight. Angles [rad], elevator and rudder of the ruddervators [trailing edge down; right ones over left ones].
@@ -57,7 +57,13 @@ fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns) -> Un
     let body = m.attitude.inverse() * m.velocity;
     let acceleration = m.rates.cross(body);
     airplane.settle(acceleration);
-    let f = airplane.free(&airplane.loads);
+    let mut out = std::mem::take(&mut airplane.loads);
+    if airplane.throttle > 0.0 {
+        let (pull, _) = airplane.motor.pull(&airplane.shape.tables.header.power, body.x, airplane.density, airplane.throttle);
+        airplane.propel(&pull, &mut out);
+    }
+    let f = airplane.free(&out);
+    airplane.loads = out;
     let s = &airplane.shape;
     let weight = s.mass * G;
     std::array::from_fn(|i| {
@@ -203,17 +209,60 @@ pub fn from(density: f64, guess: &Steady) -> Option<(Steady, Airplane)> {
     Some((steady(&airplane, speed, bank, &x), airplane))
 }
 
+/// The steady flight at a speed, a bank and a throttle, in ordinary air, the cell at its mean voltage; and the sticks that hold it, their servos' and rods'
+/// give taken in. Under power the wings are not quite level in straight flight: `bank` 0 stands for the bank that does not turn.
+pub fn held(density: f64, speed: f64, bank: f64, throttle: f64) -> Option<(Steady, Controls, Airplane)> {
+    let mut a = at_rest(density, speed, ORDINARY);
+    a.throttle = throttle;
+    if throttle > 0.0 {
+        let power = &a.shape.clone().tables.header.power;
+        let used = power.capacity * (1.0 - power::charge_at(power.voltage));
+        for _ in 0..3000 {
+            // Three seconds: it turns evenly, and its stream is there
+            a.motor.used = used;
+            let (pull, battery) = a.motor.pull(power, speed, density, throttle);
+            a.motor.advance(power, &pull, battery, [speed, density, throttle]);
+        }
+        a.motor.used = used;
+    }
+    let mut lean = bank;
+    let mut x = led_to(&mut a, speed, lean)?;
+    for _ in 0..8 {
+        if bank != 0.0 || x[5].abs() < 1e-4 {
+            break;
+        }
+        lean -= x[5] * speed * x[2].cos() / G;
+        x = solve(&mut a, speed, lean, x, &mut None)?;
+    }
+    let servos = [0, 1].map(|side| a.ruddervators[side] - a.given_way(a.hinge_force(side)));
+    a.servos = servos;
+    let controls = Controls { elevator: Airplane::stick_for((servos[0] + servos[1]) / 2.0), rudder: (servos[1] - servos[0]) / 2.0 / super::RUDDER_THROW, throttle };
+    Some((steady(&a, speed, lean, &x), controls, a))
+}
+
+impl Airplane {
+    /// This airplane, as it flies now in still air, in another air and place: its nose turned by `turned`, `faster` by so much [m/s], and rolled about its
+    /// way by `rolled` [rad, right wing down]; the flow has had the time to follow.
+    pub fn taken_to(&self, position: DVec3, [turned, faster, rolled]: [f64; 3], air: &dyn Air, time: f64) -> Airplane {
+        let m = &self.motion;
+        let turn = DQuat::from_rotation_z(-turned) * DQuat::from_axis_angle(m.velocity.normalize_or_zero(), rolled);
+        let velocity = turn * m.velocity * (1.0 + faster / m.velocity.length().max(1e-6));
+        let mut out = Airplane::flying(position, velocity + air.at(position, time).velocity, turn * m.attitude, m.rates, air, time);
+        (out.ruddervators, out.servos, out.motor, out.throttle) = (self.ruddervators, self.servos, self.motor, self.throttle);
+        (out.roughness, out.ordinary) = (self.roughness, self.ordinary);
+        out.settle(m.rates.cross(m.attitude.inverse() * m.velocity));
+        out
+    }
+}
+
 /// In flight at `launch`'s height, speed and heading, trimmed at that `bank` [rad]; None where that cannot be flown.
 pub fn trimmed_at(launch: Launch, bank: f64, ground: &dyn crate::Ground, air: &dyn Air, time: f64) -> Option<Airplane> {
     let position = DVec3::new(0.0, 0.0, ground.height(0.0, 0.0) + launch.height);
     let sample = air.at(position, time);
-    let (_, still) = at(sample.density, launch.speed, bank)?;
-    let turn = DQuat::from_rotation_z(-launch.heading);
-    let m = &still.motion;
-    let mut out = Airplane::flying(position, turn * m.velocity + sample.velocity, turn * m.attitude, m.rates, air, time);
-    out.ruddervators = still.ruddervators;
+    let (_, mut still) = at(sample.density, launch.speed, bank)?;
+    still.roughness = 0.0;
+    let mut out = still.taken_to(position, [launch.heading, 0.0, 0.0], air, time);
     out.servos = still.ruddervators;
-    out.settle(m.rates.cross(m.attitude.inverse() * m.velocity));
     Some(out)
 }
 

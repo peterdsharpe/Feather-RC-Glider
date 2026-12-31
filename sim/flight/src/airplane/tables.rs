@@ -169,7 +169,6 @@ pub struct Power {
     /// [C], [ohm], and the cell's mean voltage over a discharge.
     pub capacity: f64,
     pub battery_resistance: f64,
-    #[cfg(test)]
     pub voltage: f64,
     pub diameter: f64,
     #[serde(rename = "J")]
