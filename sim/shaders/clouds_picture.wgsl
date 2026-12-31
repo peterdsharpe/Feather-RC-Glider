@@ -1,0 +1,77 @@
+// The clouds over the picture, at half its size: each frame one pixel in four is traced, the rest comes from the last frames, moved as the clouds
+// themselves did. No surface has a part in it, so that nothing smears where one passes before them (through_air does the sorting).
+
+@group(1) @binding(3) var now_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(4) var span_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(5) var now: texture_2d<f32>;
+@group(1) @binding(6) var now_span: texture_2d<f32>;
+
+fn traced_corner() -> vec2i { return array(vec2i(0, 0), vec2i(1, 1), vec2i(1, 0), vec2i(0, 1))[u32(globals.clock.y) % 4u]; }
+
+@compute @workgroup_size(8, 8) fn trace(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec2f(textureDimensions(clouds));
+  let uv = (vec2f(vec2i(id.xy) * 2 + traced_corner()) + 0.5) / size;
+  let dir = ray_of(uv);
+  let seen = see_clouds(dir, 72, noise_at(id.xy).x);
+  let rel = dir * seen.mean;
+  let air = air_between(seen.mean, uv);
+  let light = seen.light * clear_between(rel) * air.a * night_gain() + air.rgb * (1.0 - seen.through);
+  textureStore(now_out, id.xy, vec4f(min(light, vec3f(60000.0)), seen.through));
+  textureStore(span_out, id.xy, vec4f(seen.near, seen.far, seen.mean, 0.0) / 1000.0);
+}
+
+@compute @workgroup_size(8, 8) fn resolve(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec2i(textureDimensions(clouds));
+  let few = vec2i(textureDimensions(now));
+  let pixel = vec2i(id.xy);
+  let cell = min(pixel / 2, few - 1);
+  let uv = (vec2f(pixel) + 0.5) / vec2f(size);
+  // Where the traced pixels stand, a quarter of a cell off the middle of theirs
+  let near = uv - (vec2f(traced_corner()) - 0.5) / vec2f(size);
+  let fresh = textureSampleLevel(now, samp, near, 0.0);
+  let fresh_span = textureSampleLevel(now_span, samp, near, 0.0);
+  let own = textureLoad(now, cell, 0);
+  var span = textureLoad(now_span, cell, 0);
+  var least = own;
+  var most = own;
+  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    let c = textureLoad(now, clamp(cell + vec2i(x, y), vec2i(0), few - 1), 0);
+    least = min(least, c);
+    most = max(most, c);
+  } }
+  let was = uv_before(ray_of(uv) * span.z * 1000.0, vec3f(0.0)) + globals.jitter.zw * vec2f(0.5, -0.5);
+  var c = fresh;
+  if (globals.clock.y > 0.0 && all(was > vec2f(0.0)) && all(was < vec2f(1.0))) {
+    let slack = 0.1 * (most - least);
+    c = clamp(textureSampleLevel(clouds, samp, was, 0.0), least - slack, most + slack);
+    let old = textureSampleLevel(cloud_span, samp, was, 0.0);
+    if (all(pixel - cell * 2 == traced_corner())) { c = mix(c, own, 0.3); } else { c = mix(c, fresh, 0.03); }
+    span = mix(old, span, 0.15);
+  }
+  textureStore(now_out, id.xy, max(c, vec4f(0.0)));
+  textureStore(span_out, id.xy, span);
+}
+
+// What they let through of the light, as cloud_light reads it, some rows a frame
+@compute @workgroup_size(8, 8) fn shadow(@builtin(global_invocation_id) id: vec3u) {
+  let pixel = id.xy + vec2u(0u, u32(cloudy.drift.w));
+  let at = ((vec2f(pixel) + 0.5) / vec2f(textureDimensions(now_out)) - 0.5) * CLOUD_SIDE;
+  let l = globals.light.xyz;
+  let up = max(l.z, 0.03);
+  let low = (cloudy.slab.x - globals.weather.y) / up;
+  let high = (cloudy.slab.y - globals.weather.y) / up;
+  let step = (high - low) / 28.0;
+  var depth = 0.0;
+  var least = 1e5;
+  var most = -1e5;
+  for (var i = 0; i < 28; i++) {
+    let p = vec3f(at, globals.weather.y) + vec3f(l.xy, up) * (low + (f32(i) + 0.5) * step);
+    let d = cloud_density(p, cloud_shape(p), false);
+    if (d > 0.0) { least = min(least, p.z); most = max(most, p.z); }
+    depth += d * step;
+  }
+  // Droplets send most light nearly straight on: what is not turned aside still reaches the ground as from the sun
+  let high_ice = select(0.0, cirrus(at + l.xy / up * (CIRRUS_HEIGHT - globals.weather.y)) * 0.5 / max(l.z, 0.2), cloudy.slab.w > 0.0);
+  if (depth == 0.0) { least = CIRRUS_HEIGHT - 100.0; most = CIRRUS_HEIGHT; }
+  textureStore(now_out, pixel, vec4f(depth + high_ice, least, most, 1.0));
+}
