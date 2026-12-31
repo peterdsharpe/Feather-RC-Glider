@@ -13,7 +13,7 @@ const AEROSOL_ALBEDO = 0.93;                             // Continental backgrou
 const AEROSOL_HEIGHT = 1400.0;                           // The boundary layer, as a factor of e
 const SUN_COLOR = vec3f(1.092, 0.977, 0.958);            // Above the air, luminance 1
 const SUN_RADIUS = 0.00465;                              // [rad]
-const EARTH_ALBEDO = vec3f(0.075, 0.11, 0.055);          // Meadows, woods and rock from above (judged)
+const EARTH_ALBEDO = vec3f(0.100, 0.103, 0.088);         // Meadows, woods, rock, roads and roofs together: white walls over it are neutral to bluish in the shade (judged by photographs)
 
 struct Air { rayleigh: vec3f, aerosol: vec3f, ozone: vec3f }; // Extinction [1/m]
 fn aerosol_at_ground() -> f32 { return max(3.912 / globals.weather.z - 1.0e-5, 1.0e-6); } // Koschmieder's visibility, less the molecules' part
