@@ -459,8 +459,9 @@ impl Renderer {
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];
         for k in 0..4 {
-            // The far two by turns: what moves out there moves by less than their texels in a few frames. At the low level all four, one to a frame
-            let turns = if self.quality.level == Level::Low { [(2, 0), (4, 1), (8, 3), (8, 7)] } else { [(1, 0), (1, 0), (2, 0), (4, 1)] };
+            // The far two by turns: what moves out there moves by less than their texels in a few frames. At the low level the three far ones, one
+            // to a frame; the nearest is always drawn, as the airplane would else stand in its own last shadow
+            let turns = if self.quality.level == Level::Low { [(1, 0), (3, 0), (6, 1), (6, 4)] } else { [(1, 0), (1, 0), (2, 0), (4, 1)] };
             let due = self.frame % turns[k].0 == turns[k].1;
             let stands = self.drawn[k].filter(|d| !due && !c.cut && d.light.dot(light) > 0.999999);
             let drawn = stands.unwrap_or_else(|| {
