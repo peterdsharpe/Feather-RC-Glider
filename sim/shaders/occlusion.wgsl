@@ -44,8 +44,10 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
   let across = min(reach / z / (2.0 * globals.lens.x), 0.35);      // The same as a share of the picture's height
   let level = i32(globals.picture.x);
   let slices = select(1, 2, level == 3);
-  let steps = 4 + level / 2 + level / 3 * 2;
+  let steps = select(4, 7, level == 3);
   let half_height = globals.size.y / globals.focus.w; // Of this
+  // What is near moves over the screen as this place does
+  let shift = uv - uv_before((vec4f(place(uv, z), 0.0) * globals.view).xyz, vec3f(0.0));
   var open = 0.0;
   var hidden = vec3f(0.0);
   var light = vec3f(0.0);
@@ -89,8 +91,7 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
         let part = f32(countOneBits(new_ones)) / 32.0 * long;
         let world = (vec4f(front, 0.0) * globals.view).xyz;
         hidden += world * part;
-        let rel = (vec4f(place(at, zs), 0.0) * globals.view).xyz;
-        let was = uv_before(rel, vec3f(0.0));
+        let was = at - shift;
         if (globals.clock.y > 0.0 && all(was > vec2f(0.0)) && all(was < vec2f(1.0))) {
           light += min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(1.5)) * part;
         }

@@ -20,11 +20,11 @@ const GLARE: Source = wgsl!("common.wgsl", "glare.wgsl");
 const METER: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "meter.wgsl");
 const POST: Source = wgsl!("common.wgsl", "post.wgsl");
 
-/// Sizes of the half-size depth, and of the glare: from half the canvas down to 1/128.
+/// Sizes of the half-size depth, and of the glare: from a quarter of the canvas down to 1/128.
 const DEPTH_MIPS: u32 = 5;
-const GLARE_SIZES: usize = 7;
+const GLARE_SIZES: usize = 6;
 /// Which size of the glare is counted for the exposure.
-const METERED: usize = 3;
+const METERED: usize = 2;
 
 /// A pass over the whole of its targets.
 struct Step {
@@ -68,6 +68,7 @@ pub struct Picture {
     glare_down: Step,
     glare_up: Step,
     post: [Step; 2],
+    stretch: Step,
     meter_layout: wgpu::BindGroupLayout,
     meter: wgpu::ComputePipeline,
 }
@@ -101,6 +102,9 @@ pub struct Targets {
     glare_groups: Vec<wgpu::BindGroup>,
     up_groups: Vec<wgpu::BindGroup>,
     post_groups: [wgpu::BindGroup; 3],
+    /// At the low level: what the screen shows, at the size as rendered; there it is drawn out over the canvas.
+    shown: wgpu::TextureView,
+    stretch_group: wgpu::BindGroup,
     meter_group: wgpu::BindGroup,
 }
 
@@ -110,6 +114,11 @@ impl Picture {
         let step = |label, source, fs: &str, bindings: &[wgpu::BindingType], targets| Step::new(gpu, layouts, label, source, fs, &[], bindings, targets);
         let both = |label, source, bindings: &[wgpu::BindingType], targets| [&[][..], &[("SIMPLE", 1.0)]].map(|set| Step::new(gpu, layouts, label, source, "fs", set, bindings, targets));
         let meter_layout = gpu.layout("meter", wgpu::ShaderStages::COMPUTE, &[bind::WRITE, TEXTURE]);
+        let screen: &[_] = match gpu.screen {
+            wgpu::TextureFormat::Rgba8Unorm => &[wgpu::TextureFormat::Rgba8Unorm],
+            wgpu::TextureFormat::Rgba16Float => &[wgpu::TextureFormat::Rgba16Float],
+            _ => &[wgpu::TextureFormat::Bgra8Unorm],
+        };
         Self {
             low: false,
             depths_first: step("depths", DEPTHS, "first", &[DEPTH], &[R32Float]),
@@ -122,11 +131,8 @@ impl Picture {
             glare_first: step("glare", GLARE, "first", &[TEXTURE], &[HDR]),
             glare_down: step("glare", GLARE, "down", &[TEXTURE], &[HDR]),
             glare_up: step("glare", GLARE, "up", &[TEXTURE, TEXTURE], &[HDR]),
-            post: both("post", POST, &[TEXTURE; 3], match gpu.screen {
-                wgpu::TextureFormat::Rgba8Unorm => &[wgpu::TextureFormat::Rgba8Unorm],
-                wgpu::TextureFormat::Rgba16Float => &[wgpu::TextureFormat::Rgba16Float],
-                _ => &[wgpu::TextureFormat::Bgra8Unorm],
-            }),
+            post: both("post", POST, &[TEXTURE; 3], screen),
+            stretch: step("stretch", POST, "stretch", &[TEXTURE], screen),
             meter: gpu.compute("meter", METER, &[&layouts.world, &meter_layout], "count"),
             meter_layout,
         }
@@ -156,10 +162,11 @@ impl Picture {
             Some(k) if k.averaged == averaged => (k.history.clone(), k.seen.clone()),
             _ => ([target("history", averaged, HDR), target("history", averaged, HDR)], target("seen", averaged, HDR)),
         };
-        let sizes: Vec<_> = (1..=GLARE_SIZES as u32).map(|n| halved(averaged, n)).collect();
+        let sizes: Vec<_> = (2..GLARE_SIZES as u32 + 2).map(|n| halved(averaged, n)).collect();
         let down: Vec<_> = sizes.iter().map(|&s| target("glare", s, HDR)).collect();
         let up: Vec<_> = sizes[..GLARE_SIZES - 1].iter().map(|&s| target("glare, summed", s, HDR)).collect();
 
+        let shown = target("shown", if self.low { size } else { (1, 1) }, gpu.screen);
         let g = &gbuffer;
         let all_depths = view(&depths_texture);
         let mut depths_groups = vec![self.depths_first.group(gpu, &[T(&depth)])];
@@ -168,16 +175,17 @@ impl Picture {
         let pictures = [&history[0], &history[1], &seen];
         let up_groups = (0..GLARE_SIZES - 1).map(|i| self.glare_up.group(gpu, &[T(&down[i]), T(up.get(i + 1).unwrap_or(&down[GLARE_SIZES - 1]))])).collect();
         Targets {
-            occlusion_group: self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&down[1])]),
+            occlusion_group: self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&down[0])]),
             settle_groups: [1, 0].map(|last: usize| self.settle.group(gpu, &[T(&raw[0]), T(&raw[1]), T(&around[last][0]), T(&around[last][1]), T(&g[3])])),
             lighting_groups: [0, 1].map(|k: usize| self.lighting[0].group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&view(&both_around[k])), T(&history[1 - k])])),
             temporal_groups: [1, 0].map(|last: usize| self.temporal[0].group(gpu, &[T(&lit), T(&history[last]), T(&g[3]), T(&depth)])),
             lens_groups: [0, 1].map(|k: usize| self.lens.group(gpu, &[T(&history[k]), T(&g[3]), T(&depth)])),
             glare_first: pictures.map(|p| self.glare_first.group(gpu, &[T(p)])),
             post_groups: pictures.map(|p| self.post[0].group(gpu, &[T(p), T(&up[0]), T(&g[3])])),
+            stretch_group: self.stretch.group(gpu, &[T(&shown)]),
             meter_group: gpu.group("meter", &self.meter_layout, &[eye.meter.as_entire_binding(), T(&down[METERED])]),
             metered: sizes[METERED],
-            size, out, averaged, gbuffer, depth, lit, depths, raw, around, history, seen, down, up, depths_groups, glare_groups, up_groups,
+            size, out, averaged, gbuffer, depth, lit, depths, raw, around, history, seen, shown, down, up, depths_groups, glare_groups, up_groups,
         }
     }
 
@@ -220,7 +228,10 @@ impl Picture {
             pass.dispatch_workgroups(t.metered.0.div_ceil(8), t.metered.1.div_ceil(8), 1);
         }
         eye.copy(encoder);
-        self.post[self.low as usize].run(encoder, world, &t.post_groups[picture], &[screen]);
+        self.post[self.low as usize].run(encoder, world, &t.post_groups[picture], &[if self.low { &t.shown } else { screen }]);
+        if self.low {
+            self.stretch.run(encoder, world, &t.stretch_group, &[screen]);
+        }
         times.mark(encoder, "post");
     }
 }
