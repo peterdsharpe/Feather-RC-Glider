@@ -227,7 +227,8 @@ def test_web_covers_the_caps_whole_span(name):
     pieces = [q for q in web if isinstance(q, FlatPart)]
     spans = sorted((int(q.name.split("_")[1]) * width + q.outline[:, 0].min(), int(q.name.split("_")[1]) * width + q.outline[:, 0].max())
                    for q in pieces)
-    assert np.isclose(spans[0][0], b._brace(p)["y1"] * along / hs, atol=1e-6)
+    clear = root.t_web / 2 * abs(tip.x_spar - root.x_spar) / along  # Its square end's inner corner stands so far in of its middle, on a swept spar
+    assert np.isclose(spans[0][0], (b._brace(p)["y1"] + clear) * along / hs, atol=1e-6)
     for (_, end), (start, _) in zip(spans[:-1], spans[1:]):
         assert start <= end + 1e-6, (end, start)
     for q in pieces:
@@ -238,7 +239,7 @@ def test_web_covers_the_caps_whole_span(name):
     # No higher than its stock, though the gap widens by a layer's two strips where one ends; the web may stop at its last joint
     joint = np.isclose((wedge.path[0, 1] * along / hs + 0.01) % width, 0.0, atol=0.02)
     assert (joint or wedge.heights[0] <= b.WEB_DEPTH_MIN + 1e-3) and wedge.heights.max() <= wedge.section[1]
-    for y in np.linspace(b._brace(p)["y1"], wedge.path[0, 1] - 1e-3, 30):
+    for y in np.linspace(b._brace(p)["y1"] + clear, wedge.path[0, 1] - 1e-3, 30):
         assert b.Station(p, y).h_web >= b.WEB_DEPTH_MIN - 0.01, y
     assert wedge.path[-1, 1] >= ends.max() - 1e-6 or b.station(p, wedge.path[-1, 1] + 0.5).h_web <= b.DEPTH_MIN + 0.02
     for k, y_end in enumerate(ends):
@@ -283,7 +284,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
         for k in range(3):
             y = float(np.clip(ends[:, k, 1].mean(), 0, ys[-1]))
             st = b.station(p, y)
-            x = float(ends[:, k, 0].mean()) - st.x_spar + st.xs
+            x = float(b._unturn(ends[:, k][:, [0, 2]].mean(axis=0), st.t, st.x_spar, st.xs)[0])  # In the chord's frame, which a rib's twist turns
             lo, hi = sorted(ends[:, k, 2])
             top, low = (float(st.to_half(np.array([[x, f(0.0, x)]]))[0, 1]) for f in (st.z_upper, st.z_lower))
             sheets = (st.sv.riblet_sheet, st.sv.dbox_sheet) if st.kind in ("A", "A'") else (st.sv.riblet_sheet,)
@@ -605,7 +606,7 @@ def _varied(name, bays, span):
 
 
 def _feather_A(shape):
-    """The final design (its trailing edge turns at ribs 2 to 4, not at rib 1), or that with a planform straight from root to tip, or one that turns at every rib."""
+    """The final design, or that with a planform straight from root to tip, or one that turns at every rib."""
     p = d.load_params(Path(__file__).resolve().parents[1] / "designs" / "feather_A.json")
     eta, chords = np.asarray(p["wing_station_eta"]), np.asarray(p["wing_chords"])
     if shape == "straight":
@@ -615,9 +616,9 @@ def _feather_A(shape):
     return p
 
 
-@pytest.mark.parametrize("shape, lasts", [("saved", None), ("straight", [5]), ("round", [1, 2, 3, 4, 5])])
+@pytest.mark.parametrize("shape, lasts", [("saved", None), ("straight", "tip"), ("round", "every")])
 def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
-    """No joint where the edge runs straight on (rib 1 of the final design), one where it turns; what springing a strip through one rib asks of it, by the beam of two spans; no length
+    """No joint where the edge runs straight on, one where it turns; what springing a strip through one rib asks of it, by the beam of two spans; no length
     longer than it is sold, and no more of them than that takes."""
     from feather.cad import bom, jig
 
@@ -630,7 +631,7 @@ def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
     if lasts is None:  # (The saved design's shape moves with each solve)
         assert all(i in joints for i in range(1, len(path) - 1) if turn(i) > 1.5) and not any(i in joints for i in range(1, len(path) - 1) if turn(i) < 0.1)
     else:
-        assert [q["last"] for q in runs] == lasts
+        assert [q["last"] for q in runs] == list(range(1, len(path)) if lasts == "every" else [len(path) - 1])
     assert [q["rib"] for q in b.te_splices(p)] == joints
     spring, te = b._te_spring(p), b.hw.cap_stocks[C.settings_of(p).te_strip]
     w, h, E = te["width"] * 1e3, te["height"] * 1e3, b.hw.carbon_youngs_modulus / 1e6

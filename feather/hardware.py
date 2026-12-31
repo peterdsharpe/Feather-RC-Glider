@@ -484,8 +484,10 @@ rib_tail_depth_min = 1.0e-3
 rib_edge_bend = 6e-3
 rib_joint_lap = 4e-3  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves (feather/cad/builtup.py; `structures.rib_beams` checks it)
 # The plate that joins the wing's halves, on edge between the spar caps (feather/cad/builtup.py, where each is explained; all judged)
-brace_strength, brace_margin = 500e6, 1.25  # Of carbon plate in bending [Pa], and the least margin on it
-brace_bond_strength, brace_glue = 10e6, 0.05e-3  # Of epoxy on abraded carbon [Pa]; its thickness at each edge [m]
+brace_strength = 500e6  # Of carbon plate in bending [Pa] (judged)
+brace_margin = 1.25  # The least on it (judged)
+brace_bond_strength = 10e6  # Of epoxy on abraded carbon [Pa] (judged)
+brace_glue = 0.05e-3  # Its thickness at each edge [m] (judged)
 fitting_factor = 1.15  # On a fitting's load (CS 22.625)
 brace_plate_max = 5e-3  # The thickest plate that the optimizer counts on [m]
 joint_margin = 1.5  # On a glued joint's judged strength at the ultimate load, as on the brace's bond (judged)

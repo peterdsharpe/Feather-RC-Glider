@@ -350,7 +350,7 @@ def sheet_root_joint(params, perf, ctx):
         tail_, tip = np.array([-reach, xs[-1] - 7.0]), np.array([-reach + 12.0, xs[-1] - 7.0 - 12.0 * b["slope"]])
         page.arrowhead(P(*tail_), P(*tip))
         page.line([P(*tail_), P(*tip)], color=dr.DIM, lw=dr.OUTLINE, zorder=9)
-        page.text(P(-reach, tip[1]) + [0, 0.12], f"the left half slides on so ({np.degrees(np.arctan(u[1])):.1f} deg aft)", size=dr.FONT - 0.5)
+        page.text(P(-reach, tip[1]) + [0, 0.12 + dr.LINE], f"the left half slides on so\n({np.degrees(np.arctan(u[1])):.1f} deg aft)", size=dr.FONT - 0.5)  # Short of the block, beside a short brace too
     page.dimension(P(reach + 1, xs[-1] - w / 2), P(reach + 1, xs[-1] + w / 2), 0.15, f"cap {w:.1f}")
     for x in (x_b - t_b / 2, x_b + t_b / 2):  # Its thickness, beyond the caps' ends
         page.line([P(-b["arm"] - 0.5, x), P(-reach, x)], color=dr.DIM, lw=dr.THIN, zorder=8)

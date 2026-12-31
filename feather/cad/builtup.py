@@ -1269,11 +1269,12 @@ def film_pull(params) -> float:
 
 
 def web_span(params) -> tuple:
-    """(y0, y1, y2) [mm]: the web runs from y0, the brace's end, to y1, where the caps leave it `WEB_DEPTH_MIN` (or the
+    """(y0, y1, y2) [mm]: the web runs from y0, where its end, cut square to a swept spar, clears the brace's, to y1, where the caps leave it `WEB_DEPTH_MIN` (or the
     last joint of its pieces, as long as the Cricut cuts across a sheet, within `WEB_PIECE_MIN` of there), and the sanded wedge from there to
     y2, the caps' end, or where they meet."""
     hs = _half_span(params)
-    y0, y_end = _brace(params)["y1"], float(cap_layer_ends(params)[0])
+    brace, y_end = _brace(params), float(cap_layer_ends(params)[0])
+    y0 = brace["y1"] + station(params, 0.0).t_web / 2 * abs(np.sin(np.arctan(brace["slope"])))
     y = np.unique(np.r_[np.linspace(y0, y_end, 400), cap_layer_ends(params)[1:] + 1e-3])
     y = y[(y >= y0) & (y <= y_end)]
     h = np.array([Station(params, q).h_web for q in y])

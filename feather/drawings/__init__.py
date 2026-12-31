@@ -196,8 +196,8 @@ TO_CHECK = (
     ("cad.jig", "FIT", "a jig pocket wider than the rib's sheet", lambda v: f"{v:g} mm", "foamed plastic comes out differently on each printer", "print the fit coupon first"),
     ("cad.bom", "CARBON_LENGTH", "carbon strip and rod, as sold", lambda v: f"{v:g} mm", "the usual length", "if yours is shorter, count the pieces again"),
     ("cad.bom", "SPOILAGE", "stock bought beyond what the parts take", lambda v: f"{v:.0%}", "room for spoiled pieces", "buy more if it is your first balsa wing"),
-    ("cad.builtup", "BRACE_STRENGTH", "the brace's carbon plate, in bending", lambda v: f"{v / 1e6:g} MPa", "data sheets give 500 to 600", "load the trial root joint before you build the wing"),
-    ("cad.builtup", "BRACE_BOND_STRENGTH", "slow epoxy on abraded carbon, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "the same trial; abrade, and no CA there"),
+    ("hardware", "brace_strength", "the brace's carbon plate, in bending", lambda v: f"{v / 1e6:g} MPa", "data sheets give 500 to 600", "load the trial root joint before you build the wing"),
+    ("hardware", "brace_bond_strength", "slow epoxy on abraded carbon, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "the same trial; abrade, and no CA there"),
     ("cad.tail", "bond_strength", "epoxy on sanded carbon or glass, at the tail", lambda v: f"{v / 1e6:g} MPa", "set low", "proof-load the tail"),
     ("cad.wing_mount", "nylon_strength", "the wing's nylon screws, in tension", lambda v: f"{v / 1e6:g} MPa", "data sheets give 80 dry, 50 to 60 in moist air", "snug, no more; change a screw that has stretched"),
     ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
@@ -1028,7 +1028,7 @@ def sheet_spar(params, perf, ctx):
                    -0.15, f"{b2:.1f} half-span", text_side=-1)
     # Web pieces as boxes along the span
     yw = yc - 0.75 - 0.14 * len(caps) / 2
-    hscale = 0.02  # [in/mm] of the web's height in the strip (exaggerated, labeled)
+    below = 0  # Labels that stand under their boxes
     for k, p in enumerate(webs):
         y0, y1 = _flat_span(p)
         page.ax.add_patch(mpatches.Rectangle((x_root + s * y0, yw), s * (y1 - y0), 0.25, fc=COLORS["web"], ec="k", lw=THIN))
@@ -1036,17 +1036,17 @@ def sheet_spar(params, perf, ctx):
         if s * (y1 - y0) > (len(label) + 1) * CHAR * (FONT - 1.5) / FONT:  # Inside its box, if it fits
             page.text((x_root + s * (y0 + y1) / 2, yw + 0.125), label, ha="center", va="center", size=FONT - 1.5)
         else:  # Below a narrow box, staggered so that neighbours do not collide
-            page.text((x_root + s * (y0 + y1) / 2, yw - 0.07 - 0.11 * (k % 2)), label, ha="center", va="top", size=FONT - 1.5)
+            page.text((x_root + s * (y0 + y1) / 2, yw - 0.07 - 0.11 * (below % 2)), label, ha="center", va="top", size=FONT - 1.5)
+            below += 1
     if webs:
         page.text((x_root - 0.05, yw + 0.125), "web", ha="right", va="center", size=FONT - 1)
-    del hscale
     for p in _of(parts, "web", kind=StockPart):
         y0, y1 = _stock_ends(p)
         page.polygon([[x_root + s * y0, yw], [x_root + s * y1, yw + 0.09], [x_root + s * y1, yw + 0.16], [x_root + s * y0, yw + 0.25]],
                      fill=COLORS["le_strip"], lw=THIN)
         page.text((x_root + s * (y0 + y1) / 2, yw + 0.125), "wedge", ha="center", va="center", size=FONT - 1.5)
     header = ["face", "layer", "stock", "from y", "to y", "length", "stagger", "mass g", "part"]
-    y_t = yw - 0.3
+    y_t = yw - 0.3 - 0.11 * (below > 1)
     bottom = _table(page, (EDGE, y_t), header, rows, title="Cap layers [mm] (stagger: to the next layer's end)")
     wrows = []
     for k, p in enumerate(webs):
@@ -1214,10 +1214,10 @@ def sheet_vtail(params, perf, ctx):
     for name, poly in out.items():
         poly = np.asarray(poly, float)
         page.polygon(P(poly[:, 0], poly[:, 1]), fill=COLORS["rib"] if name == "fixed" else "#f4e4c0", lw=THIN * 1.5)
-        c = poly.mean(0)
-        page.text(P(c[0] - (0.0 if name == "fixed" else 9.0), c[1] - 15), name, ha="center", va="center", size=FONT - 0.5, zorder=6)
     ys, x_le, chord = (np.asarray(a, float) for a in tail.planform(params))
-    h = float(tail.hinge_x(params))
+    h, xmax = float(tail.hinge_x(params)), pts[:, 0].max()
+    for name, x in (("fixed", 0.65 * h), ("ruddervator", h + 0.22 * (xmax - h))):  # Either side of the hinge
+        page.text(P(x, 0.62 * ys[-1]), name, ha="center", va="center", size=FONT - 0.5, zorder=6)
     page.line([P(h, 0), P(h, ys[-1] + 3)], lw=THIN, ls=(0, (8, 2, 1, 2)), zorder=5)
     page.text(P(h, ys[-1] + 4), "hinge", va="center", size=FONT - 1)
     y_tab, y_fixed, y_moving = tail.root_stations(params)
@@ -1225,8 +1225,9 @@ def sheet_vtail(params, perf, ctx):
     fx, fy, _ = tail.horn_foot
     page.polygon(P(np.array([hx, hx + fx, hx + fx, hx]),  # hx is where the foot starts, aft of the hinge
                    np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
-    page.leader(P(hx + fx / 2, hy), P(h + 15, hy + 10), f"horn foot {fx:g} x {fy:g}; its hole, {tail.horn_hole_diameter:g} dia,\n"
-                f"is over the hinge, {tail.horn_hole_arm:g} from the taped outer face")
+    horn = f"horn foot {fx:g} x {fy:g}; its hole, {tail.horn_hole_diameter:g} dia,\nis over the hinge, {tail.horn_hole_arm:g} from the taped outer face"
+    at = P(xmax + 5, hy + 10)  # Under the panel, however slim that is; the taper's beside it
+    page.leader(P(hx + fx / 2, hy), at, horn)
     x_strap = [v - params["x_tail"] * MM + h for v in tail.strap_stations(params)]
     y_strap = y_fixed + tail.strap_lap
     page.line(P(np.array([x_strap[0], x_strap[0], x_strap[1], x_strap[1]]), np.array([y_fixed, y_strap, y_strap, y_fixed])), color="#2080a0", lw=1.0, ls=(0, (4, 2)), zorder=6)
@@ -1236,10 +1237,11 @@ def sheet_vtail(params, perf, ctx):
     if skinned:  # The core's taper, before the skins: from the hinge, as the blank's other edges are cut off later
         a, b = tail.taper_line(params)
         page.line(P([h + a, h + b], [y_moving, ys[-1]]), color="#b03030", lw=THIN * 1.5, ls=(0, (6, 2)), zorder=6)
-        y_t = 0.62 * ys[-1]
-        page.dimension(P(h, y_t), P(h + float(np.interp(y_t, [y_moving, ys[-1]], [a, b])), y_t), 0.0, f"{a:.1f}" if abs(a - b) < 0.05 else f"{a:.1f} to {b:.1f}")
-        page.text(P(h + a + 0.45 * tail.te_taper, 0.42 * ys[-1]), f"core sanded from {t - 2 * hw.vtail_skins[params['vtail_skin']]['thickness'] * MM:.1f} here to {tail.te_thickness:g} at the edge, before the skins", ha="center", va="center", size=FONT - 1, zorder=6)
-    xmax = pts[:, 0].max()
+        at = at + [CHAR * max(map(len, horn.split("\n"))) + 0.4, 0]
+        y_t = (at[0] - 0.15 - o[0]) / s
+        page.leader(P(h + float(np.interp(y_t, [y_moving, ys[-1]], [a, b])), y_t), at,
+                    f"core sanded, before the skins, from {t - 2 * hw.vtail_skins[params['vtail_skin']]['thickness'] * MM:.1f} thick at this line\nto {tail.te_thickness:g} at the edge; the line is behind the hinge by {a:.1f}"
+                    + ("" if abs(a - b) < 0.05 else f"\nat the ruddervator's root, {b:.1f} at the tip"))
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -1.25, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
                    -(s * (y_moving - y_tab) + 0.42), f"{np.interp(y_moving, ys, chord):.1f} at Y {y_moving:.1f}")
@@ -1251,9 +1253,11 @@ def sheet_vtail(params, perf, ctx):
         page.text(a + [0, 0.23], f"{yy:.1f}", rotation=90, ha="center", va="bottom", size=FONT - 1.5)
     page.text(P(x_le[0], ys[1]) + [-0.12, 0.23], "breakpoints, Y:", ha="right", va="bottom", size=FONT - 1.5)
     page.dimension(P(np.interp(y_tab, ys, x_le), y_tab), P(h, y_tab), -0.15, f"{h - np.interp(y_tab, ys, x_le):.1f}")
-    for k, (yy, name) in enumerate(((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root"))):
+    x_name = -np.inf
+    for yy, name in ((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root")):
         page.line([P(pts[:, 0].min() - 4, yy), P(xmax + 4, yy)], color=DIM, lw=THIN, ls=(0, (2, 2)))
-        page.text(P(xmax + 5, yy), name, rotation=90, ha="center", va="top", size=FONT - 1.5, zorder=6, bbox=dict(fc="w", ec="none", pad=0.3))  # Under the panel, at its line's foot
+        x_name = max(P(0, yy)[0], x_name + 0.12)  # Beside its neighbour, where their lines are closer than their letters are high
+        page.text((x_name, P(xmax + 5, yy)[1]), name, rotation=90, ha="center", va="top", size=FONT - 1.5, zorder=6, bbox=dict(fc="w", ec="none", pad=0.3))  # Under the panel, at its line's foot
     a = tail.adapter(params)
     rows = [["tab root / fixed root / ruddervator root, Y", f"{y_tab:.2f} / {y_fixed:.2f} / {y_moving:.2f}"],
             ["hinge gap", f"{tail.hinge_gap:g}"], ["bevel, back from the outer face", f"{tail.bevel:g} deg, {tail.bevel_width(params):.2f} at the inner"],
