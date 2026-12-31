@@ -1,0 +1,268 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["numpy"]
+# ///
+"""
+Does a design fly hands off? The simulator's airplane made of it flies glides, a climb and a turn with the sticks held where they are trimmed, a minute each, in calm
+air and in the gusts of 2 and 4 m/s of wind; and this judges the flights by a pilot's bounds, below.
+
+    sim/tables/hands_off.py design.json [more.json ...] [--feather CHECKOUT] [--out result.json]
+
+Each design needs its `.performance.json` beside it. Its tables are made on the cluster (three minutes for any number of designs, by one job; kept, so that they are
+made once) with the `feather/` of the checkout that the design's file lies in, or of `--feather`. The flights are flown here (15 s a design on 24 cores), by
+`sim/flight/examples/hands_off.rs`. It works from any folder; what it makes on the way is in `.scratch/hands-off/` of the checkout that this file is in.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).parent))
+from check import poles  # noqa: E402
+
+### What a pilot asks of an airplane that he does not hold. The bounds are judged by the reasons beside them, not fitted to any design.
+LONGEST_STALL = 1.0  # [s] A gust's stall is over sooner; after that the nose has fallen and the height is lost
+STALLS = 1  # In a minute: one may be a gust's; a second is the first one's, as it stalls, dives, zooms and stalls again
+MOST_BANK = 60.0  # [deg] Twice the weight on the wing: steeper than anyone flies it, and the start of a spiral dive
+MOST_SINK = 1.5  # Times that of the trimmed flight, over the minute: a third of the time in the air is lost
+SLOWEST_CLIMB = 0.5  # Of the trimmed climb, likewise
+BACK = dict(speed=0.15, bank=3.0, pitch=2.0)  # [m/s, deg] From where it flies undisturbed, a minute after a small push: what the eye sees no difference in, 40 m off
+MOTOR_PITCH = 45.0  # [deg] As the motor goes on or off: he would take the stick
+TRIM_CHANGE = 5.0  # [deg] Of the elevator between two of the flights: a quarter of the stick's 20, what a transmitter's trim has, so that no stick need be held
+DOUBLES = 20.0  # [s] No slow motion grows faster: what MIL-F-8785C allows a spiral at its best level
+
+SVG = Path("/home/psharpe/gh/Feather-RC-Glider-simulator/.scratch/svg.sh")
+CARGO = Path("/home/psharpe/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin")
+ROOT = Path(__file__).resolve().parents[2]
+WORK = ROOT / ".scratch" / "hands-off"
+STATES = dict(glide="glide, least sink", fast="glide, 3.0 m/s", climb="climb, full power", turn="turn, 25 deg")
+WINDS = ("2", "4")
+
+
+def performance_of(design):
+    return design.with_suffix(".performance.json")
+
+
+def tables(designs, feather):
+    """The unzipped tables of each design; those that are not there yet by one job on the cluster."""
+    made, missing = [], {}
+    aero = Path(__file__).with_name("aero.py")
+    for design in designs:
+        source = Path(feather or subprocess.run(["git", "-C", design.parent, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()) / "feather"
+        code = sorted(p for p in source.rglob("*") if p.is_file() and "__pycache__" not in p.parts)
+        key = hashlib.sha256(b"".join(p.read_bytes() for p in [aero, design, performance_of(design), *code])).hexdigest()[:16]
+        made.append(WORK / "tables" / f"{key}.bin")
+        if not made[-1].exists():
+            missing[key] = (design, source)
+    if missing:
+        folder = WORK / f"job-{os.getpid()}"
+        inside = folder.relative_to(ROOT)
+        lines = []
+        for key, (design, source) in missing.items():
+            shutil.copytree(source, folder / key / "feather", ignore=shutil.ignore_patterns("__pycache__"))
+            shutil.copy(design, folder / key / design.name)
+            shutil.copy(performance_of(design), folder / key / performance_of(design).name)
+            lines.append(f"PYTHONPATH={inside}/{key} python -W ignore sim/tables/aero.py {inside}/{key}.bin.gz {inside}/{key}/{design.name} > {inside}/{key}.log 2>&1")
+        (folder / "jobs").write_text("\n".join(lines) + "\n")
+        print(f"The tables of {len(missing)} on the cluster, some three minutes", file=sys.stderr)
+        done = subprocess.run([SVG, "-c", "8", "-m", "32G", "-t", "1:00:00", f"xargs -P 8 -d '\\n' -n 1 bash -c < {inside}/jobs"], cwd=ROOT)
+        (WORK / "tables").mkdir(exist_ok=True)
+        for key, (design, _) in missing.items():
+            packed, log = folder / f"{key}.bin.gz", folder / f"{key}.log"
+            if not packed.exists():
+                sys.exit(f"No tables for {design} (the job ended with {done.returncode}):\n{log.read_text()[-3000:] if log.exists() else 'no log'}")
+            whole = WORK / "tables" / f"{key}.bin"
+            part = whole.with_suffix(f".{os.getpid()}")
+            part.write_bytes(subprocess.run(["gunzip", "-c", packed], capture_output=True, check=True).stdout)
+            part.replace(whole)
+        shutil.rmtree(folder)
+    return made
+
+
+def slow(runs, columns, order, step):
+    """The motion that dies out the slowest, or grows the fastest: the time in which it halves (or, negative, doubles) and its period [s]; None for want of flight."""
+    end = len(runs[0]) / 240
+    if end < 2:
+        return None
+    z = max(poles(runs, columns, order, 0.5 if end < 4 else 1.0, end, step), key=lambda z: z.real)
+    return dict(halves=-math.log(2) / z.real, period=2 * math.pi / abs(z.imag) if abs(z.imag) > 0.02 else None)
+
+
+def modes(runs, turning):
+    """In a turn all goes together; with the wings level, or nearly, pitch and what goes sideways are apart, as the disturbances were (two in speed, two in bank)."""
+    if turning:
+        return dict(all=slow(runs, [0, 3, 4, 6, 7], 6, 12))
+    return dict(pitch=slow(runs[:2], [0, 3], 2, 12), sideways=slow(runs[2:], [4, 6, 7], 3, 6))
+
+
+def leaves(flight, trim):
+    """Why a flight is not one that stays, in a word; or None."""
+    stalls = flight["stalls"]
+    if flight["most_bank"] > MOST_BANK:
+        return "rolls over" if flight["most_bank"] > 120 else "banks past 60 deg"
+    if flight["down"]:
+        return "comes down within the minute"
+    if stalls and max(stalls) > LONGEST_STALL:
+        return "stays stalled"
+    if len(stalls) > STALLS:
+        return "stalls again and again"
+    if flight["sink"] > (MOST_SINK if trim["sink"] > 0 else SLOWEST_CLIMB) * trim["sink"]:
+        return "loses its height"
+    return None
+
+
+def judged(raw):
+    """All about one design: `fails` in a pilot's words, the numbers for the table, and what they are from."""
+    trims, flights, fails, out = raw["trims"], raw["flights"], [], {}
+    level = trims["glide"]
+    for state, name in STATES.items():
+        trim = trims[state]
+        if trim is None:
+            fails.append(f"{name}: no trim")
+            continue
+        got = out[state] = dict(trim=trim, modes=modes(flights[f"{state}/modes"], state == "turn"))
+        calm = {k.split("/")[2]: v for k, v in flights.items() if k.startswith(f"{state}/calm/")}
+        usual = calm["undisturbed"]["end"]
+        for what, f in calm.items():
+            why = leaves(f, trim)
+            off = [abs(a - b) + s for a, b, s in zip(f["end"], usual, f["swing"])]
+            if not why and what != "very smooth" and any(o > b for o, b in zip(off, BACK.values())):
+                why = "does not come back"
+            f["fails"] = why
+        got["calm"] = calm
+        bad = {w: f["fails"] for w, f in calm.items() if f["fails"]}
+        if bad:
+            fails.append(f"{name}, calm: {' and '.join(sorted(set(bad.values())))} ({', '.join(bad)})" if len(bad) < len(calm) else f"{name}, calm: {' and '.join(sorted(set(bad.values())))}")
+        for motion in got["modes"].values():
+            if motion and -DOUBLES < motion["halves"] < 0:
+                fails.append(f"{name}: a motion doubles in {-motion['halves']:.1f} s")
+        for wind in WINDS:
+            rows = [flights[f"{state}/wind {wind}/{k}"] for k in range(8)]
+            for f in rows:
+                f["fails"] = leaves(f, trim)
+            bad = [f["fails"] for f in rows if f["fails"]]
+            rms = np.sqrt(np.mean([np.square(f["rms"]) for f in rows], 0))
+            worst = np.max(np.abs([f["worst"] for f in rows]), 0)
+            got[f"wind {wind}"] = dict(stay=8 - len(bad), rms=list(rms), worst=list(worst), sink=float(np.mean([f["sink"] for f in rows])), flights=rows,
+                                       stalls=float(np.mean([len(f["stalls"]) for f in rows])), stalled=max([0.0, *(s for f in rows for s in f["stalls"])]))
+            if bad:
+                fails.append(f"{name}, {wind} m/s: {len(bad)} of 8: {max(set(bad), key=bad.count)}")
+        change = trim["elevator"] - level["elevator"] if level else 0
+        if abs(change) > TRIM_CHANGE:
+            fails.append(f"{name}: elevator {change:+.1f} deg from the glide")
+    for state, what in (("glide", "motor on"), ("climb", "motor off")):
+        f = flights.get(f"{state}/motor")
+        if f:
+            f["fails"] = "banks past 60 deg" if f["most_bank"] > MOST_BANK and f["most_pitch"] < MOTOR_PITCH else f"pitches to {f['most_pitch']:.0f} deg" if f["most_pitch"] > MOTOR_PITCH else \
+                "stays stalled" if f["stalls"] and max(f["stalls"]) > LONGEST_STALL else None
+            out[what] = f
+            if f["fails"]:
+                fails.append(f"{what}: {f['fails']}")
+    for state, speed in (("slow", "2.4"), ("fast", "3.0")):
+        rows = flights.get(f"{state}/rudder")
+        if rows:
+            out[f"rudder at {speed}"] = dict(pitch=[r[3] - rows[0][3] for r in rows[1:4]], bank=[r[7] for r in rows[1:4]])
+    return dict(passes=not fails, fails=fails, **out)
+
+
+def rows(r):
+    """The table's lines of one design: (what, text)."""
+    def time(m):
+        if m is None:
+            return "gone too soon"
+        swing = f", swings in {m['period']:.1f}" if m["period"] else ""
+        return f"{'halves' if m['halves'] > 0 else 'DOUBLES'} in {abs(m['halves']):.1f} s{swing}"
+
+    for state, name in STATES.items():
+        if state not in r:
+            yield name.upper(), "no trim"
+            continue
+        s, t = r[state], r[state]["trim"]
+        yield name.upper(), f"{t['speed']:.2f} m/s, sinks {1000 * t['sink']:.0f} mm/s"
+        yield "  elevator, rudder [deg]", f"{t['elevator']:+.1f}, {t['rudder']:+.1f}"
+        for k, m in s["modes"].items():
+            yield {"pitch": "  slowest in pitch", "sideways": "  slowest sideways", "all": "  slowest"}[k], time(m)
+        bad = {k: f["fails"] for k, f in s["calm"].items() if f["fails"]}
+        yield "  calm, and from small pushes", "stays" if not bad else f"{len(bad)} of {len(s['calm'])}: {next(iter(bad.values()))}"
+        yield "  calm, very smooth: speed, sink", f"{t['speed'] + s['calm']['very smooth']['end'][0]:.2f} m/s, {1000 * s['calm']['very smooth']['sink']:.0f} mm/s"
+        for wind in WINDS:
+            w = s[f"wind {wind}"]
+            yield f"  wind {wind} m/s: stay", f"{w['stay']} of 8"
+            yield "    sink, stalls a minute", f"{1000 * w['sink']:.0f} mm/s, {w['stalls']:.1f} (to {w['stalled']:.1f} s)"
+            yield "    speed rms, worst [m/s]", f"{w['rms'][0]:.2f}, {w['worst'][0]:.1f}"
+            yield "    bank; pitch [deg]", f"{w['rms'][1]:.0f}, {w['worst'][1]:.0f}; {w['rms'][2]:.0f}, {w['worst'][2]:.0f}"
+            if state != "turn":  # A turn's heading goes round
+                yield "    heading [deg]", f"{w['rms'][3]:.0f}, {w['worst'][3]:.0f}"
+    for what in ("motor on", "motor off"):
+        if what in r:
+            f = r[what]
+            yield f"{what.upper()}, 10 s: pitch, bank to", f"{f['most_pitch']:.0f}, {f['most_bank']:.0f} deg"
+            yield "  speeds", f"{f['speeds'][0]:.1f} to {f['speeds'][1]:.1f} m/s"
+    for speed in ("2.4", "3.0"):
+        if f"rudder at {speed}" in r:
+            yield f"RUDDER +10 deg at {speed}: pitch", ", ".join(f"{p:+.1f}" for p in r[f"rudder at {speed}"]["pitch"]) + " deg"
+            yield "  bank (after 1, 2, 3 s)", ", ".join(f"{p:+.0f}" for p in r[f"rudder at {speed}"]["bank"]) + " deg"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("designs", nargs="+", type=lambda p: Path(p).resolve(), metavar="design.json")
+    parser.add_argument("--feather", type=lambda p: Path(p).resolve(), help="the checkout whose feather/ made the designs; else each the one that it lies in")
+    parser.add_argument("--out", type=Path, help="where all of it goes as JSON")
+    args = parser.parse_args()
+    for design in args.designs:
+        if not performance_of(design).exists():
+            sys.exit(f"{performance_of(design)} is not there: the speeds and the loads are from it")
+    # The files' names, and before them the first folder that tells those of one name apart
+    names = [d.stem for d in args.designs]
+    if len(set(names)) < len(names):
+        names = [next((f"{part}/{d.stem}" for k, part in enumerate(d.parts) if any(e.stem == d.stem and e.parts[k:k + 1] != (part,) for e in args.designs)), d.stem) for d in args.designs]
+    if len(set(names)) < len(names):
+        sys.exit("The designs cannot be told apart by their files' names and folders")
+    made = tables(args.designs, args.feather)
+    env = os.environ | {"PATH": f"{CARGO}:{os.environ['PATH']}"}
+    subprocess.run(["nice", "-n", "19", "cargo", "build", "--quiet", "--release", "-j", "4", "-p", "flight", "--example", "hands_off"], cwd=ROOT / "sim", env=env, check=True)
+    results = {}
+    for name, design, path in zip(names, args.designs, made):
+        performance = json.loads(performance_of(design).read_text())
+        speeds = [str(performance[k]) for k in ("speed", "turn_speed", "climb_speed")]
+        flown = subprocess.run(["nice", "-n", "19", ROOT / "sim/target/release/examples/hands_off", path, *speeds], capture_output=True, text=True)
+        if flown.returncode:
+            results[name] = dict(passes=False, fails=["cannot be flown: " + flown.stderr.strip().splitlines()[-1][:200]])
+        else:
+            results[name] = judged(json.loads(flown.stdout))
+        r = results[name]
+        print(f"{name}: {'PASS' if r['passes'] else 'FAILS ' + '; '.join(r['fails'])}")
+        costs = [f"{key} {' and '.join(format(r[key][f'wind {w}']['sink'] / r[key]['trim']['sink'], '.2f') for w in WINDS)}" for key in STATES if key in r]
+        if costs:
+            print(f"  sink over the trimmed one's in {' and '.join(WINDS)} m/s of wind: {', '.join(costs)}", flush=True)
+    if args.out:
+        args.out.write_text(json.dumps(results, indent=1))
+    # Side by side; a name that comes more than once belongs to the state and the wind above it
+    columns, order = [], {}
+    for r in results.values():
+        column, state, wind = {}, "", ""
+        for what, text in rows(r):
+            state, wind = (what, "") if what[0] != " " else (state, what if "wind" in what else wind)
+            column[state, wind, what] = text
+        columns.append(column)
+        order |= dict.fromkeys(column)
+    if len(columns) > 1 and any(len(c) < len(order) for c in columns):
+        order = sorted(order, key=lambda k: max((list(c).index(k) for c in columns if k in c)))
+    wide = [max(map(len, [name, *column.values()])) for name, column in zip(results, columns)]
+    first = max((len(what) for *_, what in order), default=0)
+    print("\n" + " " * first + "".join("  " + name.rjust(w) for name, w in zip(results, wide)))
+    for key in order:
+        print(key[2].ljust(first) + "".join("  " + column.get(key, "-").rjust(w) for column, w in zip(columns, wide)))
+
+
+if __name__ == "__main__":
+    main()
