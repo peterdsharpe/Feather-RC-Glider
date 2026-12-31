@@ -538,7 +538,7 @@ def _rests(params, rails) -> list:
     rest = _rest(params, "jig_rest_te", ys, secs, rails)
     if rest is None:
         return []
-    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: a pocket for each splice, and at the root and the tip for the cap's lap
+    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: under each rib a pocket for the splice there or for the cap's lap
     arms = {s["rib"]: s["arm"] for s in _builtup().te_splices(params)}
     for i in range(len(rest.y) - 1):
         half, top = arms.get(i, hw.rib_cap_width * MM / 2) + CLEAR, zb + 1000
