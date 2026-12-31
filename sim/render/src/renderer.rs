@@ -233,14 +233,15 @@ impl Renderer {
         let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
         let mut layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
-            Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, assets)),
             Box::new(Airplane::new(&gpu, &layouts, assets)),
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
             Box::new(AirLines::new(&gpu, &layouts)),
         ];
-        if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, assets) {
+        if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, quality.level, assets) {
             layers.push(Box::new(trees));
         }
+        // Last: much of it is behind the rest, and its materials cost more than their leaves
+        layers.push(Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, assets)));
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
         Self {

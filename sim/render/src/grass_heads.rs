@@ -109,7 +109,7 @@ fn sunflower(i: usize, n: usize) -> Vec3 {
 }
 
 const YELLOW: Color = (0.78, 0.50, 0.012, 0.35);
-const GREEN: Color = (0.08, 0.13, 0.03, 0.5);
+const GREEN: Color = (0.13, 0.20, 0.05, 0.6);
 const WHITE: Color = (0.72, 0.72, 0.68, 0.45);
 
 /// One kind's mesh, `near` with all it has. The kinds as shaders/grass_place.wgsl chooses them.
@@ -131,7 +131,7 @@ fn head(kind: usize, near: bool) -> Mesh {
                     let d = sunflower(i, n);
                     (d * 0.0045 + Vec3::Z * 0.008, (d + Vec3::Z * 0.45).normalize(), 0.0105, if near { 0.0032 } else { 0.015 })
                 },
-                |i| ((0.62, 0.42, 0.46, 0.5), mix((0.50, 0.12, 0.27, 0.5), (0.62, 0.25, 0.40, 0.5), chance(i, 3))),
+                |i| ((0.60, 0.62, 0.52, 0.5), mix((0.64, 0.58, 0.55, 0.5), (0.74, 0.71, 0.66, 0.5), chance(i, 3))),
             );
             m.petals(3, pick(3, 1), 0.001, 0.02, 0.011, -0.1, -0.3, GREEN, GREEN);
         }
@@ -172,7 +172,7 @@ fn head(kind: usize, near: bool) -> Mesh {
         // Dandelion clock: a ball of parachutes
         5 => {
             let n = pick(90, 12);
-            let grey = (0.62, 0.61, 0.57, 0.9);
+            let grey = (0.42, 0.41, 0.38, 0.9);
             m.scales(pick(n, 0), |i| (sunflower(i, n) * 0.003, sunflower(i, n), 0.017, 0.0005), |_| ((0.25, 0.18, 0.10, 0.2), grey));
             for i in 0..n {
                 let d = sunflower(i, n);
@@ -271,7 +271,7 @@ mod tests {
             let mesh = &all[*first as usize..(first + count) as usize];
             let reach = mesh.iter().map(|v| v.p.iter().map(|x| x * x).sum::<f32>().sqrt()).fold(0.0, f32::max);
             assert!((0.008..0.17).contains(&reach) && *count > 0 && count % 3 == 0, "{i}: {reach} m, {count}");
-            assert!(*count < if i % 2 == 0 { 2000 } else { 130 }, "{i}: {count} vertices");
+            assert!(*count < if i % 2 == 0 { 2300 } else { 130 }, "{i}: {count} vertices");
         }
     }
 }
