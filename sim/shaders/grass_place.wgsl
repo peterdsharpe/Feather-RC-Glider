@@ -27,7 +27,7 @@ struct Head {
 
 @group(1) @binding(0) var<uniform> params: Params;
 @group(1) @binding(1) var<storage, read_write> tiles: array<Tile>;
-@group(1) @binding(2) var<storage, read_write> tile_count: array<atomic<u32>, 4>;
+@group(2) @binding(0) var<storage, read_write> tile_count: array<atomic<u32>, 4>;
 @group(2) @binding(0) var<storage, read_write> counts: array<atomic<u32>>; // For each bin: vertices, how many, 0, 0
 @group(2) @binding(1) var<storage, read_write> blades: array<Blade>;
 @group(2) @binding(2) var<storage, read_write> heads: array<Head>;
@@ -98,9 +98,9 @@ fn emit_blade(bin: u32, b: Blade) {
 fn pressed(world: vec3f) -> vec3f {
   var push = vec2f(0.0);
   var room = 10.0;
-  let from = world.xy - params.feet.xy;
-  let d = length(from);
-  if (d < params.feet.z) { let k = 1.0 - smoothstep(params.feet.z * 0.55, params.feet.z, d); push += from / max(d, 0.01) * k * 1.6; }
+  let away = world.xy - params.feet.xy;
+  let d = length(away);
+  if (d < params.feet.z) { let k = 1.0 - smoothstep(params.feet.z * 0.55, params.feet.z, d); push += away / max(d, 0.01) * k * 1.6; }
   if (params.feet.w > 0.0) {
     let g = (params.airplane * vec4f(world, 1.0)).xyz; // Below the airplane's own plane, about
     let wing = max(abs(g.x - 0.08) - 0.10, abs(g.y) - 0.76);

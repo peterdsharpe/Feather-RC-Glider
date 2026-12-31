@@ -194,7 +194,7 @@ impl Renderer {
         let occlusion = pass("occlusion", OCCLUSION, &picture_layouts[1], wgpu::TextureFormat::R8Unorm);
         let temporal = pass("temporal", TEMPORAL, &picture_layouts[2], HDR);
         let post = pass("post", POST, &picture_layouts[3], screen);
-        let layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts))];
+        let layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts)), Box::new(crate::grass::Grass::new(&gpu, &layouts))];
         let targets = Targets::new(&gpu, &picture_layouts, out, quality.scale);
         Self {
             gpu, shared, layouts, layers, quality, globals, plain, world, cascade_buffer, cascade_group, cascade_views, picture_layouts, lighting, occlusion, temporal, post,
