@@ -1,9 +1,8 @@
-"""Brown Swiss cows, for which Urnerboden is known: one grazing, one looking up, one lying. Each faces north from the origin of its own axes, made as
-the pilot is (pilot.py), and where the herds stand."""
+"""Brown Swiss cows, for which Urnerboden is known: one grazing, one looking up, one lying. Each faces north from the origin of its own axes, made of rounded
+solids, and where the herds stand."""
 import numpy as np
 
-from pilot import egg, limb, melt, solid
-from shapes import Mesh
+from shapes import Mesh, egg, limb, melt, solid
 
 HIDE, DARK, PALE, HORN = np.array((0.105, 0.080, 0.058)), np.array((0.026, 0.020, 0.016)), np.array((0.36, 0.30, 0.23)), (0.42, 0.37, 0.27)
 
