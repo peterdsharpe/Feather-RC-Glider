@@ -85,7 +85,6 @@ pub struct Airplane {
 }
 
 /// What this frame shows.
-#[derive(Default)]
 struct Show {
     /// By the far picture, not by the near parts; or not at all, being outside the view.
     far: bool,
@@ -223,7 +222,7 @@ impl Airplane {
             moving,
             group,
             before: None,
-            show: Show::default(),
+            show: Show { far: false, none: false, blurred: false, order: [0, 1, 2] },
         })
     }
 

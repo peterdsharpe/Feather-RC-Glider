@@ -112,14 +112,19 @@ def film(part, ribs, rows=FILM):
     height = LinearNDInterpolator(p[:, :2], p[:, 2])
     slope = p[np.argmax(p[:, 1]), 2] / p[:, 1].max()
     stations = np.concatenate([np.linspace(a, b, rows[1], endpoint=False) for a, b in zip(ribs[:-1], ribs[1:])] + [ribs[-1:]])
-    # Of the outline at each station, its front and its back: the CAD's own edge points, straight between them
-    front, back = [], []
-    for k, y in enumerate(np.unique(p[:, 1].round(4))):
-        row = p[np.abs(p[:, 1] - y) < 6e-5]
-        front.append((y, row[:, 0].min()))
-        back.append((y, row[:, 0].max()))
-    front, back = np.array(front), np.array(back)
-    front, back = front[hull(front, -1)], back[hull(back, 1)]
+    # Its front and back edge: the points of the triangles' sides that no other shares, but for those of its ends
+    edges, times = np.unique(np.sort(part["faces"][:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0, return_counts=True)
+    rim = p[np.unique(edges[times == 1])]
+    ends = [rim[rim[:, 1] < rim[:, 1].min() + 1e-4], rim[rim[:, 1] > rim[:, 1].max() - 5e-3]]
+    middle = np.interp(rim[:, 1], [q[:, 1].mean() for q in ends], [(q[:, 0].min() + q[:, 0].max()) / 2 for q in ends])
+    sides = []
+    for mine, outer in ((rim[:, 0] < middle, np.argmin), (rim[:, 0] >= middle, np.argmax)):
+        between = (rim[:, 1] > ends[0][0, 1] + 1e-4) & (rim[:, 1] < ends[1][:, 1].min() - 2e-3)
+        side_of = rim[mine & between]
+        side_of = np.vstack([ends[0][[outer(ends[0][:, 0])]], side_of[np.argsort(side_of[:, 1])]])[:, [1, 0]]
+        end = side_of[-1] + (side_of[-1] - side_of[-2]) / (side_of[-1, 0] - side_of[-2, 0]) * (stations[-1] - side_of[-1, 0])  # Straight on to the tip
+        sides.append(np.vstack([side_of, end]))
+    front, back = sides
     s = np.linspace(0, 1, rows[0] + 1)
     x0, x1 = np.interp(stations, *front.T), np.interp(stations, *back.T)
     x = x0[:, None] + s * (x1 - x0)[:, None]
@@ -144,21 +149,6 @@ def film(part, ribs, rows=FILM):
     a = i * n + j
     uv = np.stack([np.broadcast_to(s, x.shape), np.broadcast_to((np.arange(len(stations)) / rows[1])[:, None], x.shape)], axis=2)
     return points.reshape(-1, 3), normal.reshape(-1, 3), np.vstack([np.stack([a, a + 1, a + n + 1], axis=1), np.stack([a, a + n + 1, a + n], axis=1)]), uv.reshape(-1, 2)
-
-
-def hull(edge, side):
-    """The points of an edge x(y) that no straight line between others passes on its outer side, judged over each 3: the CAD's edge without the
-    inner points of rows that end short of it."""
-    keep = np.ones(len(edge), bool)
-    for _ in range(40):
-        at = np.flatnonzero(keep)
-        y, x = edge[at].T
-        off = (x[1:-1] - (x[:-2] + (x[2:] - x[:-2]) * (y[1:-1] - y[:-2]) / (y[2:] - y[:-2]))) * side
-        bad = np.flatnonzero(off < -2e-4)
-        if not len(bad):
-            break
-        keep[at[1 + bad[np.argmin(off[bad])]]] = False
-    return keep
 
 
 def coordinates(part, points, material, leading_edge):

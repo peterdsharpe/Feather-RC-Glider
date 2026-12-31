@@ -26,7 +26,7 @@ fn material(v: Out, front: bool) -> Surface {
   let print = length(fwidth(v.place)) * 1000.0; // [mm] to a pixel
   switch u32(part.material) {
     case 0u: { // Balsa: pale, silky, no two sheets alike
-      let tone = (grain.r - 0.5) * 1.5 + (part.chance - 0.5) * 0.26;
+      let tone = (grain.r - 0.5) * 1.0 + (part.chance - 0.5) * 0.26;
       s.albedo = vec3f(0.68, 0.505, 0.325) * exp(tone * vec3f(0.55, 0.85, 1.2));
       s.albedo *= mix(vec3f(1.0), vec3f(0.50, 0.40, 0.31), grain.g * 0.75) * mix(vec3f(1.0), vec3f(0.72, 0.60, 0.48), grain.b * 0.55);
       s.roughness = 0.68;
