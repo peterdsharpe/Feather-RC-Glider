@@ -20,7 +20,7 @@ def chrome(port: int = 9377, width: int = 1920, height: int = 1080, flags: tuple
 
     with open(LOCK, "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        arguments = ",".join(f"'{a}'" for a in ("--headless=new", f"--remote-debugging-port={port}", "--no-first-run", "--force_high_performance_gpu", "--mute-audio",
+        arguments = ",".join(f"'{a}'" for a in ("--headless=new", f"--remote-debugging-port={port}", "--no-first-run", "--force_high_performance_gpu", "--mute-audio", "--enable-webgpu-developer-features",
                                                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding", f"--window-size={width},{height}", *flags, "about:blank"))
         pid = _powershell(f"$p = Start-Process -PassThru -WindowStyle Hidden '{EXE}' -ArgumentList \"--user-data-dir=$env:TEMP\\feather-sim-rig-{port}\",{arguments}; $p.Id")
         try:

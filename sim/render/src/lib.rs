@@ -6,15 +6,26 @@ pub mod airplane;
 pub mod assets;
 pub mod frame;
 pub mod gpu;
+pub mod grass;
+mod grass_heads;
 pub mod renderer;
 pub mod scene;
 pub mod terrain;
+pub mod times;
 
 pub use assets::Assets;
-pub use renderer::Renderer;
+pub use renderer::{Level, Quality, Renderer};
 pub use scene::{Camera, Scene, Thermal};
 
 /// Every shader of the crate, for the test that parses them without a browser.
 pub fn shaders() -> Vec<gpu::Source> {
-    [renderer::SHADERS, assets::MIPS, terrain::SHADERS, airplane::SHADERS, airlines::SHADERS].concat()
+    [
+        renderer::SHADERS,
+        assets::MIPS,
+        terrain::SHADERS,
+        airplane::SHADERS,
+        grass::SHADERS,
+        airlines::SHADERS,
+    ]
+    .concat()
 }
