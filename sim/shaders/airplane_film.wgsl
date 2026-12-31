@@ -10,7 +10,10 @@ const HAZE = 0.01;  // What it scatters, as clear polyester film's data sheets h
   let now = placed(0u, v, vec3f(0, 1, 0));
   // Half a millimetre nearer than it is, so that no rib's cap comes through what is glued to it
   let p = moving.clip * vec4f(now.rel, 1.0);
-  return Out(vec4f(p.xy, p.z * (1.0 + 0.0005 / max(p.w, 0.02)), p.w), now.rel, vec3f(0.0), now.normal, now.along, v.place, v.uv, 0u);
+  // Shadows on it are too faint to see: it has the sun as a point over the airplane has it
+  let over = moving.shapes[0].bones[0][3].xyz + globals.light.xyz * 1.5;
+  let sun = sun_light(over) * cloud_light(over) * sun_visibility(over, globals.light.xyz, vec2u(0u));
+  return Out(vec4f(p.xy, p.z * (1.0 + 0.0005 / max(p.w, 0.02)), p.w), now.rel, sun, now.normal, now.along, v.place, v.uv, 0u);
 }
 
 fn bumps(p: vec2f) -> f32 {
@@ -51,7 +54,7 @@ fn height(place: vec3f, uv: vec2f) -> f32 {
   let one = vec2f((c - INDEX * t) / (c + INDEX * t), (INDEX * c - t) / (INDEX * c + t));
   let r = 2.0 * one * one / (1.0 + one * one);
   let back = 0.5 * (r.x + r.y);
-  let sun = sun_light(v.rel) * cloud_light(v.rel) * sun_visibility(v.rel, n, vec2u(v.position.xy));
+  let sun = v.moved; // Its vertices bring it there
   let l = globals.light.xyz;
   let half = normalize(l + view);
   let a = 0.012; // About the sun's own half width: what the film spreads is less
