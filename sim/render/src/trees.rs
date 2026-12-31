@@ -52,7 +52,7 @@ pub struct Trees {
     instances: wgpu::Buffer,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
-    cull: [wgpu::ComputePipeline; 2],
+    cull: wgpu::ComputePipeline,
     cull_group: wgpu::BindGroup,
     /// `Into::Depth`, and `Into::Seen`.
     near: [wgpu::RenderPipeline; 2],
@@ -271,7 +271,7 @@ impl Trees {
         Some(Self {
             forest,
             count,
-            cull: ["main", "shadows"].map(|entry| gpu.compute("trees' choice", CULL, &[&layouts.land, &cull_layout], entry)),
+            cull: gpu.compute("trees' choice", CULL, &[&layouts.land, &cull_layout], "main"),
             cull_group: gpu.group("trees' choice", &cull_layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), counts.as_entire_binding(), instances.as_entire_binding()]),
             near: [("fs_depth", Into::Depth), ("fs", Into::Seen)].map(|(fs, into)| gpu.draw(Draw { label: "trees", source: MESH, layouts: &opaque, buffers: &near_buffers, fs: Some(fs), into, ..Default::default() })),
             near_shadow: gpu.draw(Draw { label: "trees' shadows", source: MESH_SHADOW, layouts: &shadow, buffers: &near_buffers, into, ..Default::default() }),
@@ -334,10 +334,8 @@ impl Layer for Trees {
         let mut pass = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("trees"), timestamp_writes: None });
         pass.set_bind_group(0, frame.land, &[]);
         pass.set_bind_group(1, &self.cull_group, &[]);
-        for pipeline in &self.cull {
-            pass.set_pipeline(pipeline);
-            pass.dispatch_workgroups(64, self.count.div_ceil(4096), 1);
-        }
+        pass.set_pipeline(&self.cull);
+        pass.dispatch_workgroups(64, self.count.div_ceil(4096), 1);
     }
 
     fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
