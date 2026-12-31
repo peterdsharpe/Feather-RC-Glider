@@ -5,7 +5,7 @@ window.FeatherSimulator = (function () {
   const { Controls, Pfd, PANES, PANE_WIDTH, Canvas, colors, fix, signed, clamp, Sound, LESSONS } = window.FeatherParts;
   const { read, keep } = Controls, DEG = Math.PI / 180;
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
-  const HELP = [['On your own', 'The sticks move the ruddervators, and nothing else does.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls are damped, and the wings come back level.'], ['Held', 'The sticks ask for a bank and a speed, and both are held. Let go, and it flies straight at the trim speed. The motor fades out over a few seconds, while the nose comes down.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators directly.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls die out by themselves, the wings come back level, and the motor does not pull the nose up.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go, and the wings come level, and the airplane settles on its heading at the trim speed.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
@@ -127,7 +127,7 @@ window.FeatherSimulator = (function () {
       if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
       this.thermal = lift.length ? { x: lift[1] * Math.sin(lift[0] * DEG), y: lift[1] * Math.cos(lift[0] * DEG) } : null;
       this.pause(false);
-      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
+      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, guided: 0, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
       if (this.lesson && this.lesson.target) {
         const h = this.heading * DEG, far = s.downwind || 60;
@@ -155,7 +155,7 @@ window.FeatherSimulator = (function () {
       this.prefs.throws = (this.prefs.throws || 0) + 1;
       this.save();
       this.short = !this.lesson && this.prefs.throws <= 4 ? 12 : 0; // [s] For how long a newcomer sees what the keys do
-      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also gives full motor.</p>' : `<p>Hold <b>Space</b> for the motor${this.helped === 2 ? '' : ', with <b>↑</b> to keep the nose down'}. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
+      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also gives full motor.</p>' : `<p>Hold <b>Space</b> for the motor${this.helped ? '' : ', with <b>↑</b> to keep the nose down'}. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
       if (this.lesson && this.lesson.open) for (const p of this.panes) p.show(this.lesson.open.includes(p.id)); // Those that it is about; the pilot's own come back after it
     }
 
@@ -199,7 +199,12 @@ window.FeatherSimulator = (function () {
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
       if (this.spanPane.el.classList.contains('open') && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
       const mark = this.target || this.thermal;
-      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 12) this.thermal = null; // Found: from here on the variometer leads
+      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 6) this.thermal = null; // Found: from here on the energy rate leads
+      if (this.lesson && this.lesson.guide && !this.ready && t.time > (this.guided || 0) + 3) { // Out of the lift, the mark goes to the best that is within reach
+        this.guided = t.time;
+        const q = this.recent(5), lifts = q.length > 20 && q.reduce((s, p) => s + p.netto, 0) / q.length > 0.12, at = lifts ? [] : this.sim.lift_near();
+        if (at.length || lifts) this.thermal = at.length ? { x: at[0], y: at[1] } : null;
+      }
       t.toward = mark ? Math.atan2(mark.x - t.x, mark.y - t.y) / DEG : null;
       this.learn(t);
       t.known = this.known;
