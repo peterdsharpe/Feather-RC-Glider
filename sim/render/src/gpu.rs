@@ -37,6 +37,9 @@ pub struct Gpu {
 pub enum Into {
     /// The G-buffer, with depth.
     Opaque,
+    /// The G-buffer's depth alone, and then what of the same shapes has that depth: where many lie over one another, each pixel is written once.
+    Depth,
+    Seen,
     /// The shadow map: depth only, unless `fs` (for cut-out leaves).
     Shadow,
     /// Over the lit picture, tested against its depth, premultiplied.
@@ -60,6 +63,8 @@ pub struct Draw<'a> {
     pub topology: wgpu::PrimitiveTopology,
     pub cull: Option<wgpu::Face>,
     pub into: Into,
+    /// The shader's `override`s that are not as it has them.
+    pub set: &'a [(&'a str, f64)],
 }
 
 impl Default for Draw<'_> {
@@ -74,6 +79,7 @@ impl Default for Draw<'_> {
             topology: wgpu::PrimitiveTopology::TriangleList,
             cull: None,
             into: Into::Opaque,
+            set: &[],
         }
     }
 }
@@ -106,9 +112,11 @@ impl Gpu {
     pub fn draw(&self, d: Draw) -> wgpu::RenderPipeline {
         let module = self.shader(d.source);
         let layout = self.pipeline_layout(d.label, d.layouts);
+        let compiled = wgpu::PipelineCompilationOptions { constants: d.set, ..Default::default() };
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         let targets: Vec<_> = match d.into {
-            Into::Opaque => GBUFFER.iter().map(|&f| plain(f)).collect(),
+            Into::Opaque | Into::Seen => GBUFFER.iter().map(|&f| plain(f)).collect(),
+            Into::Depth => GBUFFER.iter().map(|&format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::empty() })).collect(),
             Into::Shadow => vec![],
             Into::Glass | Into::MovingGlass => vec![
                 Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL }),
@@ -120,7 +128,8 @@ impl Gpu {
         };
         let depth = |write, compare, bias| wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: Default::default(), bias };
         let depth_stencil = match d.into {
-            Into::Opaque | Into::Own { glass: false } => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
+            Into::Seen => Some(depth(false, wgpu::CompareFunction::Equal, Default::default())),
+            Into::Opaque | Into::Depth | Into::Own { glass: false } => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
             Into::Glass | Into::MovingGlass | Into::Own { glass: true } => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
             Into::Shadow => Some(depth(true, wgpu::CompareFunction::LessEqual, wgpu::DepthBiasState { constant: 1, slope_scale: 1.5, clamp: 0.0 })),
             Into::Target(_) | Into::Targets(_) => None,
@@ -132,7 +141,7 @@ impl Gpu {
             primitive: wgpu::PrimitiveState { topology: d.topology, cull_mode: d.cull, ..Default::default() },
             depth_stencil,
             multisample: wgpu::MultisampleState { count: if matches!(d.into, Into::Own { .. }) { 4 } else { 1 }, ..Default::default() },
-            fragment: d.fs.map(|fs| wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &targets }),
+            fragment: d.fs.map(|fs| wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: compiled.clone(), targets: &targets }),
             multiview_mask: None,
             cache: None,
         })
@@ -156,8 +165,11 @@ impl Gpu {
 
     /// A bind group layout, its bindings numbered in order.
     pub fn layout(&self, label: &str, stages: wgpu::ShaderStages, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
-        let entries: Vec<_> =
-            types.iter().enumerate().map(|(i, &ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: stages, ty, count: None }).collect();
+        self.layout_of(label, &types.iter().enumerate().map(|(i, &ty)| (i as u32, stages, ty)).collect::<Vec<_>>())
+    }
+    /// The same of single bindings: number, stages that see it, type.
+    pub fn layout_of(&self, label: &str, bindings: &[(u32, wgpu::ShaderStages, wgpu::BindingType)]) -> wgpu::BindGroupLayout {
+        let entries: Vec<_> = bindings.iter().map(|&(binding, visibility, ty)| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None }).collect();
         self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries })
     }
 
@@ -230,6 +242,8 @@ pub mod bind {
     pub const EXACT: BindingType = BindingType::Texture { sample_type: TextureSampleType::Float { filterable: false }, view_dimension: TextureViewDimension::D2, multisampled: false };
     pub const INTEGERS: BindingType = BindingType::Texture { sample_type: TextureSampleType::Uint, view_dimension: TextureViewDimension::D2, multisampled: false };
     pub const SAMPLER: BindingType = BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+    /// For what is not filtered: depth too.
+    pub const NEAREST: BindingType = BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering);
     pub const COMPARISON: BindingType = BindingType::Sampler(wgpu::SamplerBindingType::Comparison);
 
     pub const fn texture(view_dimension: TextureViewDimension) -> BindingType {

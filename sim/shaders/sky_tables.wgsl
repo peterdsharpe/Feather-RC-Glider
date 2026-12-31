@@ -3,6 +3,7 @@
 
 @group(1) @binding(0) var multiple_lut: texture_2d<f32>; // Light scattered twice and more, over height and the light's zenith angle, of 1 klx
 @group(1) @binding(1) var flat_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(4) var<uniform> turns: array<vec4f, 4>; // As Clouds in clouds.wgsl
 @group(1) @binding(2) var deep_out: texture_storage_3d<rgba16float, write>;
 
 // Along a straight ray from height h0 with a rise of `up` a metre: the height at t, the planet's curve in it
@@ -90,9 +91,8 @@ fn source(air: Air, mist: f32, hs: f32, c: f32, mu: f32, power: f32, lit: f32, a
 fn through_mist(z: f32, mu: f32) -> f32 { return exp(-mist_strength() * mist_above(z) * 0.5 / max(mu, 0.05)); } // Half: what is scattered forward goes on
 fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals.weather.x * smoothstep(200.0, -200.0, z - globals.weather.y); }
 
-@compute @workgroup_size(8, 8) fn sky_view(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
-  // A quarter of the rows a frame, unless all are asked for
-  let pixel = id.xy + vec2u(0u, select(0u, u32(globals.clock.y) / select(1u, 4u, globals.picture.x == 0.0) % 4u * 48u, groups.y < 24u));
+@compute @workgroup_size(8, 8) fn sky_view(@builtin(global_invocation_id) id: vec3u) { // Some rows a frame
+  let pixel = id.xy + vec2u(0u, u32(turns[3].y));
   let dir = sky_view_dir((vec2f(pixel) + 0.5) / vec2f(textureDimensions(flat_out)));
   let h = max(globals.eye.w, GROUND + 2.0);
   let end = ray_end(h, dir.z);

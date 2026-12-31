@@ -9,6 +9,8 @@ const GLARE_SIZES = 7.0;
 const LOCAL = 0.2; // Of the stops by which a part differs from the middle, how many are taken back (judged)
 const COLOR = 1.33;
 
+override SIMPLE: bool = false; // At the low level: the picture is smaller than the canvas, and is drawn out over it here
+
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
 // The film. A toe that gives the mid tones a camera's contrast, and a long shoulder (Reinhard's, white at 9) in which a cloud's sunlit side of 40
@@ -28,12 +30,13 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 @fragment fn fs(v: Full) -> @location(0) vec4f {
   // Sharpened as far as no neighbour is overshot (after AMD's RCAS), more where motion has softened it
   let t = globals.out_size.zw;
-  let moved = saturate(length(textureSampleLevel(motion, samp_point, v.uv, 0.0).xy * globals.out_size.xy));
-  let m = squash(textureSampleLevel(hdr, samp_point, v.uv, 0.0).rgb);
-  let a = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(t.x, 0.0), 0.0).rgb);
-  let b = squash(textureSampleLevel(hdr, samp_point, v.uv - vec2f(t.x, 0.0), 0.0).rgb);
-  let c = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(0.0, t.y), 0.0).rgb);
-  let d = squash(textureSampleLevel(hdr, samp_point, v.uv - vec2f(0.0, t.y), 0.0).rgb);
+  var moved = 1.0;
+  if (!SIMPLE) { moved = saturate(length(textureSampleLevel(motion, samp_point, v.uv, 0.0).xy * globals.out_size.xy)); }
+  let m = squash(textureSampleLevel(hdr, samp, v.uv, 0.0).rgb);
+  let a = squash(textureSampleLevel(hdr, samp, v.uv + vec2f(t.x, 0.0), 0.0).rgb);
+  let b = squash(textureSampleLevel(hdr, samp, v.uv - vec2f(t.x, 0.0), 0.0).rgb);
+  let c = squash(textureSampleLevel(hdr, samp, v.uv + vec2f(0.0, t.y), 0.0).rgb);
+  let d = squash(textureSampleLevel(hdr, samp, v.uv - vec2f(0.0, t.y), 0.0).rgb);
   let low = min(min(a, b), min(c, d));
   let high = max(max(a, b), max(c, d));
   let room = max(-min(low / max(4.0 * high, vec3f(1e-4)), (1.0 - high) / max(4.0 - 4.0 * low, vec3f(1e-4))), vec3f(-0.1875));

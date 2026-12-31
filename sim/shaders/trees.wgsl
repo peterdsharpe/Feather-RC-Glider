@@ -2,15 +2,15 @@
 
 const KINDS = 12u; // As trees_grow.rs has them
 const LEVELS = 2u;
-const SMALL = 80.0; // Below this height on the screen a picture from afar goes without its depth [px]
+const SMALL = 80.0; // Below this height on the screen a picture from afar goes without its crown's depth [px]
 struct Forest {
   place: vec4f,                // Side of the square [m], its lowest height over the world's zero, step of height [m]; how many trees
-  view: vec4f,                 // Pixels per radian; down to what height on the screen each level goes [px]; spare
+  view: vec4f,                 // Pixels per radian; down to what height on the screen each level goes, and all trees are drawn [px]
   shapes: array<vec4f, KINDS>, // Height and radius as grown; and what they reach
   bins: array<vec4u, 80>,      // First instance, room
 };
 struct Tree { rel: vec3f, turn: f32, scale: vec2f, kind: u32, shape: u32, seed: vec2f }; // scale: across and up; seed: two random numbers
-struct Instance { tree: u32, fade: f32, wind: vec2f };
+struct Instance { tree: u32, fade: f32, wind: vec2f }; // fade: of the small ones, how wide it is drawn
 // A tree's matter goes to the G-buffer in its own shade of green
 fn own_green(t: Tree) -> vec3f { return mix(vec3f(0.80, 0.84, 0.95), vec3f(1.28, 1.14, 0.95), t.seed.y) * (0.82 + 0.36 * t.seed.x); }
 
@@ -55,7 +55,7 @@ fn sway(t: Tree, wind: vec2f, local: vec3f, swing: f32, phase: f32, time: f32) -
 }
 
 // ---- The pictures from afar: from FRAMES x FRAMES directions over the upper half of the sphere, by the hemi-octahedral map
-const FRAMES = 9u;
+const FRAMES = 8u;
 fn direction_of(frame: vec2u) -> vec3f {
   let e = vec2f(frame) / f32(FRAMES - 1u) * 2.0 - 1.0;
   let p = vec2f(e.x + e.y, e.x - e.y) * 0.5;

@@ -1,9 +1,10 @@
-// The light and the air around every surface, for passes that draw with the whole frame bound (Frame::world). What fills these
+// The light and the air around every surface (bound in Frame::world), the terrain and the wind (in Frame::land: a shader can have the ones or the
+// others, as WebGPU promises only 16 textures to a stage; which is which: WORLD and LAND in renderer.rs). What fills these
 // textures: shaders/sky*.wgsl, clouds*.wgsl, the shadow pass, terrain.rs, and the app (the wind map).
 
 @group(0) @binding(6) var transmittance_lut: texture_2d<f32>;   // Of the air toward the top, by height and zenith angle
 @group(0) @binding(7) var sky_view_lut: texture_2d<f32>;        // The sky's luminance round the camera, without the sun's disc
-@group(0) @binding(8) var<storage, read> sky_light: array<vec4f, 9>; // The sky's (and the ground's) irradiance as spherical harmonics
+@group(0) @binding(8) var<uniform> sky_light: array<vec4f, 9>; // The sky's (and the ground's) irradiance as spherical harmonics
 @group(0) @binding(9) var aerial_lut: texture_3d<f32>;          // The air's own light and what its mist lets through, over the picture and the distance
 @group(0) @binding(10) var shadow_map: texture_depth_2d_array;
 @group(0) @binding(11) var cloud_shadow: texture_2d<f32>;       // Optical depth of the clouds along the sun's light, and between what heights [m]
