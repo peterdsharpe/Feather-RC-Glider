@@ -273,7 +273,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     data["designs"]["x"]["polar"] = dict(speed=V, sink_rate=[0.23, 0.18, 0.2, 0.31, 0.6], LD=[9, 13, 14, 11, 7.5], CL=[0.98, 0.76, 0.55, 0.35, 0.21], elevator=[4, 5, 6, 6, 7])
     (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
     page = make_package.write_page(tmp_path)
-    card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 } }) } });" \
+    card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 }, __proto__: GPUAdapter.prototype }) } });" \
+           "window.GPUAdapter = class { async requestDevice() { let lose; return { lost: new Promise(done => { lose = done; }), lose }; } };" \
            "window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout;</script>"  # (The browser draws nothing in virtual time)
     page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{FLY}</script></body>"))
     run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", page.as_uri()],

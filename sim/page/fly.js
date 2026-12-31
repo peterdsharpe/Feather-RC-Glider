@@ -114,6 +114,7 @@
       copy.onclick = () => navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; }, () => { says.textContent = copy.dataset.copy; });
       says.after(copy);
     };
+    const { start, ...rest } = once(); // `start`: by itself, after the driver stopped
     button.onclick = async () => {
       button.hidden = true; bar.hidden = false;
       viewer.stays = true; // Not drawn anew by a change of the window's size, while it loads
@@ -127,10 +128,11 @@
       } catch (e) {
         console.error(e);
         if (gone) return;
-        if (/^(lost|picture): /.test(String(e))) back(null, null, String(e)); else back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
+        if (/^(lost|picture): /.test(String(e))) back(null, null, String(e));
+        else if (start && /adapter/i.test(String(e))) back('The graphics driver stopped, and the browser now offers no graphics card. Close all of its windows, open it again, and start once more.');
+        else back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
       }
     };
-    const { start, ...rest } = once();
     if (start) { once(rest); button.click(); }
   };
 })();
