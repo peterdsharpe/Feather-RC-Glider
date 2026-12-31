@@ -5,7 +5,7 @@
 @group(1) @binding(2) var motion: texture_2d<f32>;
 
 const GLARE = 0.0035; // Share of the light that each doubling of the angle takes; an eye's is 0.013, a clean lens's a few thousandths
-const GLARE_SIZES = 7.0;
+const GLARE_SIZES = 6.0;
 const LOCAL = 0.2; // Of the stops by which a part differs from the middle, how many are taken back (judged)
 const COLOR = 1.33;
 

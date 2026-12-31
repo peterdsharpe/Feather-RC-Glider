@@ -1,12 +1,12 @@
 // Light scattered in the lens and the eye. It falls off as 1 / angle^2 (Vos and van den Berg, CIE 135/1, 1999), so that every doubling of the
-// angle holds the same share of it: the picture at half the size, a quarter and so on, blurred alike and summed with equal weights.
+// angle holds the same share of it: the picture at a quarter of the size, an eighth and so on, blurred alike and summed with equal weights.
 
 @group(1) @binding(0) var finer: texture_2d<f32>;
 @group(1) @binding(1) var wider: texture_2d<f32>;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
-// Five looks, each the mean of four texels (Bjorge, "Bandwidth-Efficient Rendering", 2015)
+// Five looks, each the mean of four texels: all sixteen under a texel of a quarter of the size (Bjorge, "Bandwidth-Efficient Rendering", 2015)
 fn halved(uv: vec2f) -> vec3f {
   let t = 1.0 / vec2f(textureDimensions(finer));
   var c = textureSampleLevel(finer, samp, uv, 0.0).rgb * 0.5;
