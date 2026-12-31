@@ -613,7 +613,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
             f"{T['thrust'] / hw.g * 1e3:.0f} gf static thrust"
         )
     pod = [
-        (c + [0, 0, 0.6 * r], prop_text),
+        (c + 0.6 * across, prop_text),
         ("brick", "brick: RX, ESC and\n2 linear servos"),  # Before the motor: their leaders would cross
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),

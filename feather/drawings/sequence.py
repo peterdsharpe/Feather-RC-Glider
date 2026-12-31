@@ -536,8 +536,8 @@ def _pushrods(params, perf, sheets) -> list:
         f"Bend the front wires: a hook through the servo's hole, then a V {tail.adjuster[2]:g} mm high, lying flat. Hook them in, and bind and CA them to the rods as they lie. Peel the tape. Pass: neither ruddervator moves.",
         f"Throws: set {tail.travel:g} deg either way on the transmitter. Pass: the servo draws the rod {into:.1f} mm forward to full throw into the V, and pushes it {out:.1f} mm aft to full throw out.",
         "Move the sticks. Pass: up elevator, both into the V; right rudder, the right one down and the left one up.",
-        *_mix(params, perf),
         (f"Set the glide's trim with the transmitter's sub-trim, by a card cut to its angle on the hinge. Pass: {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V." if np.isfinite(trim) else "Set the glide's trim with the transmitter's sub-trim, by a card on the hinge."),
+        *_mix(params, perf),
         f"For more trim than the transmitter's (a click is about {step:.2f} deg), squeeze or open the V in the front wire with flat pliers: 0.1 mm is {0.1 * deg:.1f} deg, and it has {tail.adjuster_range:g} mm either way.",
     ]
 
@@ -547,7 +547,7 @@ def _mix(params, perf) -> list:
     if params.get("motor_down") is None or not perf or "climb_elevator" not in perf:
         return []
     (_, part), (_, full) = throttle_mix(params, perf)
-    return [f"Mix the throttle to the elevator, trailing edges down (out of the V): {part:.1f} deg at 60%, {full:.1f} at full, for the nose goes up when the motor comes on. The spinner off, open the throttle. Pass: both go down by that, by the card, and back when it closes."]
+    return [f"Mix the throttle to the elevator, trailing edges down (out of the V): {part:.1f} deg at 60%, {full:.1f} at full: the motor lifts the nose. The spinner off, open the throttle. Pass: both go down by that, by the card, and come back."]
 
 
 def _propeller(params, sheets) -> list:
@@ -635,8 +635,8 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"Boom: {pod.boom_stock(params)}. Cut it from its thick end, dust it off, and seal its ends with CA. Pass: {boom:.1f} mm long.",
         f"Turn one M2 x {pod.motor_bolt_length:g} bolt into the motor by hand, without the plate, and stop at the first touch: the windings stand right behind the holes. Pass: over {(pod.motor_bolt_length - pod.motor_plate) / 0.4 + 0.5:.1f} turns, half a turn more than it will need. If not, file the bolts shorter.",
         f"Bolt the motor to its plate from behind, four M2 x {pod.motor_bolt_length:g} pan heads, NO LONGER ONES. Lead its wires back through a window of the plate.",
-        "Motor mount on the boom, dry: wrap sewing thread round the boom's end until it goes in snug, up to the four webs. Then one drop of thin CA at the socket's rear, no epoxy: it must come off again."
-        + (f" Its ring leans the motor {pod.motor_lean(params):g} deg, down in front: the edge that stands farthest ahead is the top." if pod.motor_lean(params) else ""),
+        "Motor mount on the boom, dry: wrap sewing thread round the boom's end until it goes in snug, up to the four webs. Then one drop of thin CA at the socket's rear, no epoxy: it must come off again.",
+        *([f"Mark the top of the motor mount: where its ring stands farthest ahead. It leans the motor {pod.motor_lean(params):g} deg, down in front."] if pod.motor_lean(params) else []),
         "Melt the brass inserts into the wing mount's top with a soldering iron at about 200 C, M2 in front, M3 behind, a drop of thin CA round each. Pass: flush.",
         "Melt an M2 insert, from below, into the boss of the shell's bottom half, for the hatch's screw. A drop of thin CA round it. Pass: flush.",
         "From the boom's tail end slide on the avionics mount, tray up, then the shell's tail cone, its wide end ahead, and the wing mount, its narrow nose ahead. Leave cone and wing mount free.",

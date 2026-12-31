@@ -194,10 +194,10 @@ def sheet_pod_sections(params, perf, ctx):
     return [page]
 
 
-MOUNTS = (  # The wing mounts that were weighed (2026-12-30, on the 1.43 m wing A): what, grams, drag area [cm^2], seconds to take the wing off, what a crash breaks first
-    ("two nylon screws through a block at the spar (this one)", "2.6 g", "0.5", "20", "a tip caught: the M2 screw"),
-    ("one M3 screw, a 2 mm pin in front", "2.8 g with it", "0.7", "15", "as above, the pin; but nose-up loads 4 times the pull on the one screw"),
-    ("band, from hooks at the spar", "2.5 g", "1.6", "10", "nothing: it gives; but the wing shifts on its seat, and no fixed incidence"),
+MOUNTS = (  # The wing mounts that were weighed (2026-12-30, on the 1.43 m wing A; less the fin that each had for a grip): what, grams, drag area [cm^2], seconds to take the wing off, what a crash breaks first
+    ("two nylon screws through a block at the spar (this one)", "2.7 g", "0.5", "20", "a tip caught: the M2 screw"),
+    ("one M3 screw, a 2 mm pin in front", "2.6 g", "0.5", "15", "as above, the pin; but nose-up loads 4 times the pull on the one screw"),
+    ("band, from hooks at the spar", "2.3 g", "1.4", "10", "nothing: it gives; but the wing shifts on its seat, and no fixed incidence"),
 )
 
 
@@ -243,10 +243,9 @@ def sheet_wing_mount(params, perf, ctx):
         page.dimension(Q([0, zd]), Q([x, zd]), -0.12 - 0.22 * k, f"{text} {x:.1f}", text_side=1)
         page.line([Q([x, m["z_seat"]["rear"]]), Q([x, zd - 2])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(Q([-3, zb]), Q([-3, 0]), 0.2, f"boom axis {-zb:.1f}")
-    page.dimension(Q([m["x_tail"] + 2, z0]), Q([m["x_tail"] + 2, z1]), -0.1, f"flat {z1 - z0:.1f}", text_side=1)
     # Plan
     s1 = 1 / dr.IN
-    o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.95])
+    o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.6])
     P = _draw(page, [(boom, FILL["boom"]), (mount, FILL["printed"])], "top", o2, s1)
     P2 = _draw(page, [(inner["root_block"], fills["root_block"])], "top", o2 - [0, 0.9], s1)
     page.text(P([0, 11]), "The pylon from above, 1:1", weight="bold")
@@ -281,7 +280,7 @@ def sheet_wing_mount(params, perf, ctx):
         f"- Loads: a tip pushed up or down with all that the spar holds, {q['roll']:.2f} N m; a tip pushed fore or aft with {wing_mount.handling_force:g} N, or caught at {wing_mount.tip_strike['speed']:g} m/s and stopped in "
         f"{wing_mount.tip_strike['stop'] * MM:.0f} mm, {q['yaw']:.2f} N m; the tail at its stall at the dive speed, {q['pitch']:.2f} N m; the nose stopped from {wing_mount.nose_strike['speed']:g} m/s in {wing_mount.nose_strike['stop'] * MM:.0f} mm, {q['nose']:.0f} N (judged)",
         "- " + sequence.hold_text(params),
-        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high, x {x0:.0f} to {x1:.0f}; a web between them at z {m['z_web']:.1f} takes a pinch of {wing_mount.pinch_force:g} N. A longer push on a tip than {wing_mount.pinch_force * wing_mount.hold['half'] * 1e-3 / (params['span'] / 2) / hw.g * 1e3:.0f} g turns the airplane between the fingers before the mount feels it",
+        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high; a web between them at z {m['z_web']:.1f} takes a pinch of {wing_mount.pinch_force:g} N. A push of over {wing_mount.pinch_force * wing_mount.hold['half'] * 1e-3 / (params['span'] / 2) / hw.g * 1e3:.0f} g on a wing's tip turns the airplane in the fingers",
         f"- The seat is {2 * wing_mount.block_half[1]:.0f} wide under the spar, where the wing's roll presses on it", "- Nothing of the mount touches film, trailing edge or a rib's tail",
         f"- Two straight holes, {pod.linkage_hole:g} dia, {2 * wing_mount.passage_y:g} apart at z {m['z_line']:.1f}, pass the tail's pushrods",
         f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last, in a ring {wing_mount.glue_ring:g} long at each end and nowhere between: it can come off again",
