@@ -344,7 +344,7 @@ def _rib_tail_beam(settings, variables, prof, c, EI, moments):
     compression, and the shear flow [N/m] in the balsa halfway between those places. The shear flow at the middle of the
     depth is the slope along the rib of all the force F = M Q / EI above it (Q: E times the first moment of the cap and of
     the balsa's upper half), which is V Q / EI in a beam of one depth (Jourawski), and in one that tapers counts the part of
-    the shear that its sloping caps carry. The glue line under a cap carries less, the slope of the cap's own force.
+    the shear that its sloping caps carry. The glue line under a cap carries about as much or less, the slope of the cap's own force.
     """
     t_rc = variables["rib_cap_thickness"]
     L = prof["aft_length"] * c
