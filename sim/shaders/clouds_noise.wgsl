@@ -40,6 +40,6 @@ fn waves(x: vec3f, n: i32) -> f32 {
 @compute @workgroup_size(4, 4, 4) fn make(@builtin(global_invocation_id) id: vec3u) {
   let x = (vec3f(id) + 0.5) / vec3f(textureDimensions(cube));
   let w = 0.5 + 0.9 * (waves(x, 4) + 0.5 * waves(x, 8) + 0.25 * waves(x, 16) + 0.12 * waves(x, 32));
-  let r = 0.65 * puffs(x, 5) + 0.25 * puffs(x, 10) + 0.1 * puffs(x, 20);
+  let r = 0.52 * puffs(x, 5) + 0.3 * puffs(x, 10) + 0.18 * puffs(x, 20);
   textureStore(cube, id, vec4f(saturate(mix(r, w, 0.3)), 0.7 * puffs(x, 10) + 0.3 * puffs(x, 20), 0.65 * puffs(x, 22) + 0.35 * puffs(x, 40), saturate(w)));
 }
