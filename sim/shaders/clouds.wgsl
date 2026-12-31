@@ -77,10 +77,12 @@ fn around_clouds() -> Around {
 }
 
 // Luminance per metre of cloud and per its extinction. Of the sun's light, what is scattered once goes as droplets send it, and what is
-// scattered a few times is spread wider; the rest wanders about, and dies away with depth as two streams do: 1 / (1 + 0.75 (1 - g) depth), g 0.86
+// scattered a few times is spread wider; the rest wanders about, and dies away with depth about as two streams do, 1 / (1 + 0.75 (1 - g) depth), a
+// little faster for what leaves by the sides. Its share is such that a thick cloud sends back 0.75 to 0.8 of the light that falls square on it:
+// some 25 kcd/m^2 at noon
 fn cloud_source(depth: f32, c: f32, shape: vec4f, density: f32, a: Around) -> vec3f {
   let deep = mix(0.7, 1.0, saturate(density / CLOUD_DENSITY)); // Near its edge a cloud has not yet scattered much
-  let sun = droplet_phase(c, 0.0) * exp(-depth) + deep * (0.5 * droplet_phase(c, 0.55) * exp(-0.35 * depth) + 0.15 / (1.0 + 0.105 * depth));
+  let sun = droplet_phase(c, 0.0) * exp(-depth) + deep * (0.5 * droplet_phase(c, 0.55) * exp(-0.35 * depth) + 0.26 / (1.0 + 0.15 * depth));
   let over = max(shape.w - shape.y, 0.0);
   return a.sun * sun + 0.55 * a.sky * exp(-0.0025 * over) + 0.5 * a.land * exp(-0.004 * max(shape.y, 0.0));
 }
@@ -108,7 +110,7 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
   var mean = 0.0;
   var inside = false;
   for (var i = 0; i < steps && t < end; i++) {
-    let step = max(22.0, t * 0.008) * 72.0 / f32(steps + 8);
+    let step = max(22.0, t * 0.008) * 68.0 / f32(steps + 8);
     if (i == 0) { t += step * turn; }
     let p = eye + dir * t;
     let shape = cloud_shape(p);

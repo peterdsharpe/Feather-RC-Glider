@@ -193,12 +193,16 @@ impl Layer for Sky {
         let whole = scene.camera.cut || self.made_for != Some(weather);
         self.drift += scene.wind.truncate() * 2.0 * scene.dt; // Twice the wind at 10 m, up there
         let (low, high) = clouds::slab(scene);
+        // At the low setting what changes slowly is seen to in turns, a fourth of it a frame
+        let low_setting = frame.quality.level == Level::Low;
+        let pause = if low_setting && !whole { 4 } else { 1 };
+        let turn = |k: u32| self.frame % pause == k % pause;
         let part = if whole { 1 } else { STEPS };
-        let row = |side: u32| (self.frame % part * side / part) as f32;
+        let row = |side: u32| (self.frame / pause % part * side / part) as f32;
         let sheet = ((w.cloud_cover - 0.5) / 0.5).clamp(0.0, 1.0);
         let cloudy = Cloudy {
             drift: Vec4::new(self.drift.x as f32, self.drift.y as f32, (scene.time * 0.7) as f32, row(MAP_SIDE)),
-            rows: Vec4::new(row(DOME_SIDE), row(DEPTHS.1), row(SHADOW_SIDE), if frame.quality.level == Level::Low { 40.0 } else { 72.0 }),
+            rows: Vec4::new(row(DOME_SIDE), row(DEPTHS.1), row(SHADOW_SIDE), if low_setting { 40.0 } else { 60.0 }),
             slab: Vec4::new(low as f32, high as f32, sheet as f32, (0.2 + 1.2 * w.cloud_cover).min(0.9) as f32),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
@@ -211,17 +215,25 @@ impl Layer for Sky {
             self.clear[0].run(pass, 256 / 8, 64 / 8, 1);
             self.clear[1].run(pass, 32 / 8, 32 / 8, 1);
         }
-        self.map.run(pass, MAP_SIDE / 8, MAP_SIDE / 8 / part, 1);
-        self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / part, 1);
-        self.depths.run(pass, DEPTHS.0 / 8, DEPTHS.1 / 8 / part, DEPTHS.2);
-        self.sky_view.run(pass, 256 / 8, 192 / 8 / if whole { 1 } else { 4 }, 1);
-        for _ in 0..if whole { 3 } else { 1 } { // The land's light and the sky's feed one another
-            self.dome.run(pass, DOME_SIDE / 8, DOME_SIDE / 8 / part, 1);
-            for (i, blur) in self.blur.iter().enumerate() {
-                let n = (DOME_SIDE >> (i + 1)) / 8;
-                blur.run(pass, n, n, 1);
+        if turn(0) {
+            self.map.run(pass, MAP_SIDE / 8, MAP_SIDE / 8 / part, 1);
+            self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / part, 1);
+        }
+        if turn(1) {
+            self.depths.run(pass, DEPTHS.0 / 8, DEPTHS.1 / 8 / part, DEPTHS.2);
+        }
+        if turn(2) {
+            self.sky_view.run(pass, 256 / 8, 192 / 8 / if whole { 1 } else { 4 }, 1);
+        }
+        if turn(3) {
+            for _ in 0..if whole { 3 } else { 1 } { // The land's light and the sky's feed one another
+                self.dome.run(pass, DOME_SIDE / 8, DOME_SIDE / 8 / part, 1);
+                for (i, blur) in self.blur.iter().enumerate() {
+                    let n = (DOME_SIDE >> (i + 1)) / 8;
+                    blur.run(pass, n, n, 1);
+                }
+                self.light.run(pass, 1, 1, 1);
             }
-            self.light.run(pass, 1, 1, 1);
         }
         self.aerial.run(pass, AERIAL.0 / 8, AERIAL.1 / 8, 1);
         self.skyline.run(pass, 512 / 64, 1, 1);
