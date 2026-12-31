@@ -195,7 +195,7 @@ def sheet_pod_sections(params, perf, ctx):
 
 
 MOUNTS = (  # The wing mounts that were weighed (2026-12-30, on the 1.43 m wing A): what, grams, drag area [cm^2], seconds to take the wing off, what a crash breaks first
-    ("two nylon screws through a block at the spar (this one)", "2.9 g with its grip (0.3 g)", "0.7", "20", "a tip caught: the M2 screw"),
+    ("two nylon screws through a block at the spar (this one)", "2.6 g", "0.5", "20", "a tip caught: the M2 screw"),
     ("one M3 screw, a 2 mm pin in front", "2.8 g with it", "0.7", "15", "as above, the pin; but nose-up loads 4 times the pull on the one screw"),
     ("band, from hooks at the spar", "2.5 g", "1.6", "10", "nothing: it gives; but the wing shifts on its seat, and no fixed incidence"),
 )
@@ -207,7 +207,7 @@ def sheet_wing_mount(params, perf, ctx):
     if pod.has_spar_tube(params):
         return []
     page = dr.Page("Detail: wing mount", dr.TABLOID, "2:1; plan 1:1")
-    page.heading("Wing mount: a pylon that takes the wing at its spar by two nylon screws, slides on the boom until it is glued, and is the grip",
+    page.heading("Wing mount: a pylon that takes the wing at its spar by two nylon screws, slides on the boom until it is glued, and is where a hand holds it",
                  "Printed, LW-ASA. x aft from the root's leading edge, z up.\n"
                  + "\n".join(textwrap.wrap(sequence.balance_text(params) + ".", 200)))
     by = {p.name: p for p in ctx["parts"]}
@@ -230,17 +230,20 @@ def sheet_wing_mount(params, perf, ctx):
     page.polygon(Q(np.concatenate([np.stack([root[0], root[2]], 1)[keep], np.stack([root[0], root[1]], 1)[keep][::-1]])), lw=dr.THIN * 1.5, fill="#f4e8cc", zorder=2)
     _draw(page, [(cut(boom), FILL["boom"]), (cut(mount), FILL["printed"]), *[(cut(inner[k]), fills[k]) for k in fills]], "side", o, s2)
     page.text((dr.EDGE, Q([0, 17])[1]), "Cut in the plane of symmetry, 2:1, with the wing's root section and its block (blue), brace (dark) and inserts (brass)", weight="bold")
-    x0, x1, z0 = m["grip"]
-    page.leader(Q([(x0 + x1) / 2 + 4, z0 + 5]), Q([m["x_front"] + 2, z0 + 8]), "HOLD HERE: thumb and finger on the grip")
+    x0, x1, z0, z1 = m["hold"]
+    z_low = zb - m["r_out"]
+    page.polygon(Q([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]), lw=dr.THIN * 2, fill="none", zorder=8)
+    page.ax.patches[-1].set_linestyle((0, (4, 2)))
+    page.leader(Q([x0 + 5, z0 + 2]), Q([m["x_front"] + 2, z_low - 5]), "HOLD HERE: thumb and finger on its flat sides (dashed), between the ridges")
     for k in ("front", "rear"):
         n = wing_mount.screws[k]
         page.leader(Q([m[f"x_{k}"], m["z_head"][k]]), Q([m[f"x_{k}"] - 8, 16]), f"M{n['d']:g} x {m['length'][k]:g} nylon, head flush")
-    zd = z0 - 3
+    zd = z_low - 9
     for k, (x, text) in enumerate(((m["x_front"], "front screw"), (m["x_rear"], "rear screw"), (m["x_spar"], "spar"), (m["x_tail"], "pylon's tail"))):
         page.dimension(Q([0, zd]), Q([x, zd]), -0.12 - 0.22 * k, f"{text} {x:.1f}", text_side=1)
         page.line([Q([x, m["z_seat"]["rear"]]), Q([x, zd - 2])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(Q([-3, zb]), Q([-3, 0]), 0.2, f"boom axis {-zb:.1f}")
-    page.dimension(Q([x0 - 3, z0]), Q([x0 - 3, zb - m["r_out"]]), 0.1, f"{wing_mount.grip['depth']:g}")
+    page.dimension(Q([m["x_tail"] + 2, z0]), Q([m["x_tail"] + 2, z1]), -0.1, f"flat {z1 - z0:.1f}", text_side=1)
     # Plan
     s1 = 1 / dr.IN
     o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.95])
@@ -250,7 +253,7 @@ def sheet_wing_mount(params, perf, ctx):
     page.text(P2([0, 11]), "The block from above, 1:1", weight="bold")
     # Sections across, from ahead: a row under the dimensions, its titles in one line above it, as large as fits
     sections = []
-    for name, x in (("Front screw", m["x_front"]), ("Between, the block open", (m["x_front"] + m["x_rear"]) / 2), ("Rear screw", m["x_rear"]), ("Grip", x1 - 8)):
+    for name, x in (("Front screw", m["x_front"]), ("Between, the block open", (m["x_front"] + m["x_rear"]) / 2), ("Rear screw", m["x_rear"]), ("Where it is held", x1 - 8)):
         slices = [(_slab(q, x, x + 1.0), c) for q, c in [(boom, FILL["boom"]), (mount, FILL["printed"]), *[(inner[n], fills[n]) for n in fills]]
                   if q.BoundingBox().xmin < x + 1 and q.BoundingBox().xmax > x]
         sections.append((name, x, slices))
@@ -278,6 +281,7 @@ def sheet_wing_mount(params, perf, ctx):
         f"- Loads: a tip pushed up or down with all that the spar holds, {q['roll']:.2f} N m; a tip pushed fore or aft with {wing_mount.handling_force:g} N, or caught at {wing_mount.tip_strike['speed']:g} m/s and stopped in "
         f"{wing_mount.tip_strike['stop'] * MM:.0f} mm, {q['yaw']:.2f} N m; the tail at its stall at the dive speed, {q['pitch']:.2f} N m; the nose stopped from {wing_mount.nose_strike['speed']:g} m/s in {wing_mount.nose_strike['stop'] * MM:.0f} mm, {q['nose']:.0f} N (judged)",
         "- " + sequence.hold_text(params),
+        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high, x {x0:.0f} to {x1:.0f}; a web between them at z {m['z_web']:.1f} takes a pinch of {wing_mount.pinch_force:g} N. A longer push on a tip than {wing_mount.pinch_force * wing_mount.hold['half'] * 1e-3 / (params['span'] / 2) / hw.g * 1e3:.0f} g turns the airplane between the fingers before the mount feels it",
         f"- The seat is {2 * wing_mount.block_half[1]:.0f} wide under the spar, where the wing's roll presses on it", "- Nothing of the mount touches film, trailing edge or a rib's tail",
         f"- Two straight holes, {pod.linkage_hole:g} dia, {2 * wing_mount.passage_y:g} apart at z {m['z_line']:.1f}, pass the tail's pushrods",
         f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last, in a ring {wing_mount.glue_ring:g} long at each end and nowhere between: it can come off again",
@@ -595,17 +599,17 @@ def sheet_propeller(params, perf, ctx):
     page.heading("The folding propeller: bought blades and spinner on a printed hub",
                  "Buy HyperFlight's blades HF55X33 (5.5 x 3.3 in, a pair) and spinner SG-SPINNER (25.5 mm, for 1.5 mm pins and 4.1 mm roots), which encloses the motor. Print the hub (its STL):\n"
                  "the spinner is made to screw to a motor's face, which this motor, with its bare shaft, does not have.")
-    shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"]}
+    shapes = {p.name: pod.along_shaft(params, assembly.part_shape(p)) for p in ctx["parts"] if p.group in ("propeller", "bought", "printed", "fastening") and p.frame == "airplane"}
     _, z_m, x_nose = pod.motor_axis(params)
     s = 1 / dr.IN
     fills = dict(propeller_blade_1="#c8c8c8", propeller_blade_2="#c8c8c8", spinner_yoke="#e8c0a0", propeller_hub="#b03030", motor="#d0d0ff", pod_shell_top="#b6d7a8", blade_elastic_top="#b03030")
     o = np.array([dr.EDGE + 1.2 - s * (x_nose - 30), page.top - 4.2])
     Q = _draw(page, [(shapes[k], f) for k, f in fills.items()], "top", o, s)
-    page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, 1:1: open under power; dashed: folded back in the glide", weight="bold")
+    page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, square to the shaft, 1:1: open under power; dashed: folded back in the glide", weight="bold")
     hub = shapes["propeller_hub"].BoundingBox()
     x_pin = pod.pin_x(params)
     fold = pod.fold_angle(params)
-    for blade in pod.folded_blades(params).values():
+    for blade in (pod.along_shaft(params, q) for q in pod.folded_blades(params).values()):
         page.ax.add_collection(LineCollection([Q(e) for e in visible_edges(blade, "top")], colors="k", linewidths=dr.THIN * 1.5, linestyles=[(0, (4, 2))], zorder=9))
     long = pod.folding_blade_diameter / 2 - pod.blade_hinge
     r = pod.folding_blade_diameter / 2
@@ -639,6 +643,8 @@ def sheet_propeller(params, perf, ctx):
         "- Blades: their curved faces forward, on 1.5 mm pins, free to swing. In the glide they lie back against the shell; under power they swing out",
         f"- Drawn from HyperFlight's sizes and photographs, twisted to their pitch of {pod.folding_blade_pitch:.1f} mm: outlines and the spinner's depth are good to some 10 %",
         "- One loop of elastic thread (red) round both roots, across the spinner, folds them: the motor has no brake, and the air of a glide does not lift a hanging blade",
+        *([f"- The shaft leans {pod.motor_lean(params):g} deg from the boom, down in front: stopped upright, the blade on top lies {pod.fold_angle(params, 90.0):.0f} deg off it, the one under the belly {pod.fold_angle(params, -90.0):.0f}, both on the shell. "
+           + f"The spinner's rim turns {geo.spinner_gap * MM:g} ahead of the shell's front all round"] if pod.motor_lean(params) else []),
         "- Balance it on the shaft before the first run, and stay out of its plane"], 88)
     return [page]
 

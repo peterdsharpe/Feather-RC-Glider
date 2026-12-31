@@ -553,7 +553,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         wle, wte = _wing_planform(w)
         sheet.line(side(wle), lw=OUTLINE)
         sheet.line(side(wte), lw=OUTLINE)
-    sheet.line(side(np.array([c + [0, 0, -r], c + [0, 0, r]])), lw=OUTLINE * 1.5)
+    across = r * np.asarray(geo.motor_turn(params), dtype=float)[:, 2]  # The disk leans with the motor
+    sheet.line(side(np.array([c - across, c + across])), lw=OUTLINE * 1.5)
     z_cg = dsn.mass_props_TOGW.z_cg
     sheet.cg_symbol(side([x_cg, 0, z_cg]))
     sheet.np_symbol(side([x_np, 0, 0]))
@@ -618,13 +619,15 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
         ("pod", "printed LW-PLA pod\nand wing mount"),
     ]
-    if params["wing_construction"] in WING_2026:  # The grip under the wing's pylon
+    if params["wing_construction"] in WING_2026:  # The wing's mount, whose flat sides are where to hold it
         from feather.cad import wing_mount
 
-        x0, x1, z0 = (v / 1e3 for v in wing_mount.layout(params)["grip"])
-        depth = wing_mount.grip["depth"] / 1e3
-        sheet.polygon(side(np.array([[x0, 0, z0 + depth], [x0 + depth, 0, z0], [x1, 0, z0], [x1, 0, z0 + depth]])), lw=THIN * 1.5, zorder=4)
-        pod.append(([(x0 + x1 + depth) / 2, 0, z0 + 0.3 * depth], "HOLD HERE, by the grip;\nnot by pod, nose sheet,\ntrailing edge or film"))
+        m = {k: np.asarray(v) / 1e3 for k, v in wing_mount.layout(params).items() if not isinstance(v, dict)}
+        z0 = geo.boom_z - m["r_out"]
+        sheet.polygon(side(np.array([[x, 0, z] for x, z in ((m["x_nose"], z0), (m["x_tail"], z0), (m["x_tail"], geo.boom_z + m["r_out"]), (m["x_aft"], m["z_aft"]), (m["x_nose"], geo.boom_z + m["r_out"]))])), lw=THIN * 1.5, zorder=4)
+        x0, x1, z0, z1 = m["hold"]
+        sheet.polygon(side(np.array([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]])), lw=THIN, fill="none", zorder=5)
+        pod.append(([(x0 + x1) / 2, 0, (z0 + z1) / 2], "HOLD HERE, by the mount;\nnot by pod, nose sheet,\ntrailing edge or film"))
     for point, label in pod:
         if isinstance(point, str):
             m = dsn.mass_props[point]

@@ -230,8 +230,8 @@ wing_joint_mass = dict(
 #   mount:
 airframe_extras_mass = 1.1e-3  # An estimate
 # - Clear tape where the airplane touches the ground (0.05 mm of polypropylene with its adhesive, as the hinges'), on what a
-#   landing wears: [mm] under the tail adapter, round the grip's lower edge, and at the tips' rear corners, both together
-wear_tape = dict(tail=(20.0, 45.0), grip=(8.0, 40.0), tips=(60.0, 15.0))  # (judged)
+#   landing wears: [mm] under the tail adapter, and at the tips' rear corners, both together. The pod's belly has its glass (feather/cad/pod.py)
+wear_tape = dict(tail=(20.0, 45.0), tips=(60.0, 15.0))  # (judged)
 wear_tape_masses = {k: a * b * 1e-6 * 0.05e-3 * 1200.0 for k, (a, b) in wear_tape.items()}  # [kg]
 wear_tape_mass = sum(wear_tape_masses.values())
 

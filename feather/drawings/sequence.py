@@ -58,8 +58,8 @@ def screws_text(params) -> str:
 
 def hold_text(params) -> str:
     """Where to hold the airplane, and where not (an audit's figures, 2026-12-30)."""
-    x0, x1, _ = wing_mount.layout(params)["grip"]
-    return (f"Hold it, and launch it, by the grip under the wing, x {x0:.0f} to {x1:.0f}, between thumb and finger. NOT by the pod (its shell cracks at about {repairs.SHELL_PINCH:.0f} g of pinch), the nose between riblets ({repairs.NOSE_PRESS:.0f} g of a fingertip), "
+    x0, x1, *_ = wing_mount.layout(params)["hold"]
+    return (f"Hold it, and launch it, by the wing's mount: thumb and finger on its flat sides, under the spar, x {x0:.0f} to {x1:.0f}, between the ridges. NOT by the pod (its shell cracks at about {repairs.SHELL_PINCH:.0f} g of pinch), the nose between riblets ({repairs.NOSE_PRESS:.0f} g of a fingertip), "
             "the trailing edge, the ribs' tails or the film. To carry it, the other hand under the spar")
 
 
@@ -85,6 +85,17 @@ def trim_clicks(params, perf) -> dict:
     speeds, trims = np.array(glides).T
     step, at = float(tail.pushrod_loads(params, perf)["step"]), lambda ratio: float(np.interp(ratio * perf["speed"], speeds, trims))
     return dict(step=step, down=max(1, round((at(1.1) - at(1.0)) / step)), up=max(1, round((at(1.0) - at(0.9)) / step)), most=int((trims.max() - at(1.0)) / step))
+
+
+def throttle_mix(params, perf) -> list:
+    """What to mix from the throttle to the elevator: [(throttle, deg of the ruddervators out of the V, beyond the glide's trim)], at 60% and at full throttle, each at the speed at which
+    it climbs best: from the design's own climb and glide trims, and between its two throttles from `mission.climb`. It does not have what the propeller's stream does to the tail."""
+    from feather.analysis import mission
+
+    c = mission.climb(d.make_design(params), perf["climb_speed"] * np.array([0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05]), [0.6, 1.0])
+    part, full = (float(c.elevator[i, int(np.nanargmax(c.climb_rate[i]))]) for i in (0, 1))
+    most = float(perf["climb_elevator"]) - float(perf["elevator"])
+    return [(0.6, most + part - full), (1.0, most)]
 
 
 def full_throttle_heat(params, perf) -> float:
@@ -525,9 +536,18 @@ def _pushrods(params, perf, sheets) -> list:
         f"Bend the front wires: a hook through the servo's hole, then a V {tail.adjuster[2]:g} mm high, lying flat. Hook them in, and bind and CA them to the rods as they lie. Peel the tape. Pass: neither ruddervator moves.",
         f"Throws: set {tail.travel:g} deg either way on the transmitter. Pass: the servo draws the rod {into:.1f} mm forward to full throw into the V, and pushes it {out:.1f} mm aft to full throw out.",
         "Move the sticks. Pass: up elevator, both into the V; right rudder, the right one down and the left one up.",
+        *_mix(params, perf),
         (f"Set the glide's trim with the transmitter's sub-trim, by a card cut to its angle on the hinge. Pass: {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V." if np.isfinite(trim) else "Set the glide's trim with the transmitter's sub-trim, by a card on the hinge."),
         f"For more trim than the transmitter's (a click is about {step:.2f} deg), squeeze or open the V in the front wire with flat pliers: 0.1 mm is {0.1 * deg:.1f} deg, and it has {tail.adjuster_range:g} mm either way.",
     ]
+
+
+def _mix(params, perf) -> list:
+    """The step for the throttle's mix to the elevator: the motor switched on with the stick held pitches the airplane up."""
+    if params.get("motor_down") is None or not perf or "climb_elevator" not in perf:
+        return []
+    (_, part), (_, full) = throttle_mix(params, perf)
+    return [f"Mix the throttle to the elevator, trailing edges down (out of the V): {part:.1f} deg at 60%, {full:.1f} at full, for the nose goes up when the motor comes on. The spinner off, open the throttle. Pass: both go down by that, by the card, and back when it closes."]
 
 
 def _propeller(params, sheets) -> list:
@@ -543,31 +563,35 @@ def _propeller(params, sheets) -> list:
 
 def _first_flight(params, perf) -> list:
     """The last checks, the launch, what the first glides ask of the trim, and the limits."""
-    x = balance(params)["x"]
+    x, near = balance(params)["x"], pod.shims[0]
     out = [
         "Range check, outdoors, the antenna standing as installed, the transmitter in its range-check mode at its manual's distance. Turn the airplane every way, then again with the motor running. Pass: no servo stutters.",
-        "Failsafe: hold it by the grip, the motor running slowly, and switch the transmitter off. Pass: the motor stops, and stays off. If not, bind again with the throttle closed.",
+        "Failsafe: hold it by its mount, the motor running slowly, and switch the transmitter off. Pass: the motor stops, and stays off. If not, bind again with the throttle closed.",
         "Controls, seen from behind, moved at the transmitter. Pass: stick back, both trailing edges up; stick right, the right one down, the left one up; at rest, both at the glide's trim.",
         f"CG once more, with the cell that flies. Pass: {x:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g}.",
     ]
     if not perf or "envelope_speeds" not in perf:
-        return out + ["Wait for calm air. Launch over long grass by the grip, wings level, a little downward, at the glide's speed."]
+        return out + ["Wait for calm air. Launch over long grass by the mount, wings level, a little downward, at the glide's speed."]
     speed, reach = float(perf["speed"]), HAND * float(perf["LD"])
     t, lim = trim_clicks(params, perf), flight_limits(params, perf)
     pull = f"; above {lim['maneuvering']:.1f}, no full up elevator" if np.isfinite(lim["maneuvering"]) else ""
     return out + [
         f"Wait for calm air, over long grass: smoke drifts, leaves hang still. Pass: wind at most {WIND * speed:.1f} m/s, half the glide's speed (judged).",
-        f"Launch into the wind by the grip, motor off, wings level, nose slightly down: push, no throw, at {speed:.1f} m/s, a slow jog. Aim at the ground {reach:.0f} m ahead. Pass: it lands near there.",
+        f"Launch into the wind by the mount, motor off, wings level, nose slightly down: push, no throw, at {speed:.1f} m/s, a slow jog. Aim at the ground {reach:.0f} m ahead. Pass: it lands near there.",
         f"Trim, one change a launch. It stalls: {t['down']} click{'s' if t['down'] > 1 else ''} down, 10% faster. It dives: {t['up']} up, 10% slower. Pass: within {t['most']} clicks of the glide's trim. Past that, look for a wrong CG or a twist.",
         f"Use power only once the glide is trimmed: half throttle, short, from the same launch. The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['dive']:.1f}{pull}. Nothing on board measures speed: stay well under.",
+        *([] if params.get("motor_down") is None else [
+            "The mix, high up, wings level, the stick let go: open the throttle to 60%, then to full. The nose keeps rising: 1 deg more of it. It drops: 1 deg less. Pass: a steady climb for 3 s.",
+            f"The motor's side, at full throttle, the stick centered: which way does it turn within 5 s? Only if it glides straight, land and put the {near:g} deg shim between the motor's plate and its mount, its thick side (the notch) on the side it turned to. "
+            f"The spinner comes off for it, then the plate's two screws, the same that go back. Still the same way: the {pod.shims[-1]:g} deg one. Pass: it climbs straight for 5 s."]),
     ]
 
 
 def _marks(params) -> list:
     """The marks and the tape, on before the airplane is balanced, for they weigh."""
     a, tape = hw.wear_tape, tail.hinge_tape
-    return ["Marks, with a fine felt pen: HOLD on both sides of the grip; NO HAND on the pod, at both wings' trailing edges, and on the tail; the CG on the wing's root.",
-            f"Clear tape, {tape['thickness']:g} mm, where it touches the ground: {a['tail'][0]:g} x {a['tail'][1]:g} mm under the tail adapter, {a['grip'][0]:g} x {a['grip'][1]:g} along the grip's lower edge, {a['tips'][0] / 2:g} x {a['tips'][1]:g} over each tip's rear corner. "
+    return ["Marks, with a fine felt pen: HOLD on both sides of the wing's mount, between its ridges; NO HAND on the pod, at both wings' trailing edges, and on the tail; the CG on the wing's root.",
+            f"Clear tape, {tape['thickness']:g} mm, where it touches the ground: {a['tail'][0]:g} x {a['tail'][1]:g} mm under the tail adapter, {a['tips'][0] / 2:g} x {a['tips'][1]:g} over each tip's rear corner. "
             f"Pass: {hw.wear_tape_mass * 1e3:.2f} g in all."]
 
 
@@ -582,13 +606,15 @@ def print_settings(params, perf=None) -> list:
            f"Solid PLA (horns, pushrods' guides, propeller hub: foamed, the hub could shed the propeller): {PLA_START}",
            f"Solid PETG (the motor's plate and mount: at full throttle motor, ESC and leads give {heat} of heat, and PLA softens near 60 C, PETG near 80): 240 C, bed 80 C, little fan"]
     how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
-               wing_mount="standing on its nose; walls of two lines, the posts and the grip solid; 5 mm brim, no supports",
+               wing_mount="standing on its nose; walls of two lines, the posts and the web between them solid; 5 mm brim, no supports",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
                pod_shell_top="as the bottom half", pod_tail_cone="on its wide end; one line; 5 mm brim", pod_hatch="on its front edge, its hooks on supports; one line; 5 mm brim",
                vtail_mount=f"standing on its closed rear end; walls of one line, no infill, its hollows left empty, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid",
                pushrod_guide="standing on their rear faces, in a row, front to rear; solid")
     if not pod.has_spar_tube(params):
         how["root_block"] = "on its right end; solid, as its dummy (jig/)"
+    if params.get("motor_down") is not None:
+        how["motor_shim"] = "flat face down, 0.1 mm layers; solid"
     if params["folding_propeller"]:
         how["propeller_hub"] = "on its flat face; solid"
     return out + ["; ".join(f"{k}: {v}".replace("; ", ", ") for k, v in how.items())]
@@ -609,11 +635,12 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"Boom: {pod.boom_stock(params)}. Cut it from its thick end, dust it off, and seal its ends with CA. Pass: {boom:.1f} mm long.",
         f"Turn one M2 x {pod.motor_bolt_length:g} bolt into the motor by hand, without the plate, and stop at the first touch: the windings stand right behind the holes. Pass: over {(pod.motor_bolt_length - pod.motor_plate) / 0.4 + 0.5:.1f} turns, half a turn more than it will need. If not, file the bolts shorter.",
         f"Bolt the motor to its plate from behind, four M2 x {pod.motor_bolt_length:g} pan heads, NO LONGER ONES. Lead its wires back through a window of the plate.",
-        "Motor mount on the boom, dry: wrap sewing thread round the boom's end until it goes in snug, up to the four webs. Then one drop of thin CA at the socket's rear, no epoxy: it must come off again.",
+        "Motor mount on the boom, dry: wrap sewing thread round the boom's end until it goes in snug, up to the four webs. Then one drop of thin CA at the socket's rear, no epoxy: it must come off again."
+        + (f" Its ring leans the motor {pod.motor_lean(params):g} deg, down in front: the edge that stands farthest ahead is the top." if pod.motor_lean(params) else ""),
         "Melt the brass inserts into the wing mount's top with a soldering iron at about 200 C, M2 in front, M3 behind, a drop of thin CA round each. Pass: flush.",
         "Melt an M2 insert, from below, into the boss of the shell's bottom half, for the hatch's screw. A drop of thin CA round it. Pass: flush.",
-        "From the boom's tail end slide on the avionics mount, tray up, then the shell's tail cone, its wide end ahead, and the wing mount, grip down and aft. Leave cone and wing mount free.",
-        "Push the avionics mount against the motor mount's socket, turn it level, and fix it with one drop of CA at its rear.",
+        "From the boom's tail end slide on the avionics mount, tray up, then the shell's tail cone, its wide end ahead, and the wing mount, its narrow nose ahead. Leave cone and wing mount free.",
+        "Push the avionics mount against the motor mount's socket, turn its tray level with the two bosses beside the motor, and fix it with one drop of CA at its rear.",
         f"Motor's plate on the mount: its two nylon M2 x {pod.plate_screw['length']:g} screws from ahead.",
         f"Brick on the tray on {pod.brick_tape:g} mm foam tape. Join the motor's leads. Pass: it turns the right way, the propeller off. If not, swap two leads.",
         "Glue one ply of 25 g/m^2 glass on the hatch's outside with thin epoxy, over film. Cured, open its screw's hole again.",
@@ -646,7 +673,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
     ]))
     out.append(("Balance, then glue the wing's mount", [
         "Seat the wing on the pylon, where it lies one way only. " + screws_text(params) + ". Snug, and no more: nylon.",
-        f"Hold it and launch it by the grip under the wing, x {m['grip'][0]:.0f} to {m['grip'][1]:.0f}, between thumb and finger. Not by the pod, the nose, the trailing edge, the ribs' tails or the film ({_sheet(sheets, 'Detail: wing mount')}).",
+        f"Hold it and launch it by the wing's mount, thumb and finger on its flat sides under the spar, x {m['hold'][0]:.0f} to {m['hold'][1]:.0f}, between the ridges. Not by the pod, the nose, the trailing edge, the ribs' tails or the film ({_sheet(sheets, 'Detail: wing mount')}).",
         *_marks(params),
         "Put everything on board: rods and guides, the servos centered, the propeller folded, the shell's top and the hatch on, the cell at mid-travel.",
         "Measure the CG with two kitchen scales (0.01 g) under the boom, level, supports at xa and xb from the root's leading edge: CG = xa + (xb - xa) Wb / (Wa + Wb). Or on a ruler's edge.",
