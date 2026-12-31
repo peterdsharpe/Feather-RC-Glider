@@ -61,7 +61,7 @@ fn stays_in_the_glide_that_it_is_trimmed_for() {
     }
     let t = a.telemetry(&HIGH, &FlatGround);
     let sink = (from - a.motion.position.z) / 40.0;
-    assert!((sink / 0.181 - 1.0).abs() < 0.05 && t.bank.abs() < 0.1 && t.beta.abs() < 0.1, "sinks {sink} m/s, bank {}", t.bank);
+    assert!((sink / a.shape.tables.header.performance.sink_rate - 1.0).abs() < 0.05 && t.bank.abs() < 0.1 && t.beta.abs() < 0.1, "sinks {sink} m/s, bank {}", t.bank);
 }
 
 /// Air of one density and velocity everywhere, but for a gust that begins at a place along y.
@@ -250,6 +250,40 @@ fn far_from_a_glide() {
     show("a tip in tall grass", at(attitude(0.0, -0.05, 0.5), DVec3::new(0.0, 3.5, -0.2), DVec3::ZERO, 0.75), &Field(crate::Surface::LongGrass), 2.0, &|_| Controls::default());
 }
 
+/// The stability derivatives about the center of gravity in the trimmed glide at a speed, per radian and per usual reduced rate, from flows at rest a little to
+/// either side: CLa, Cma, Cmq, CYb, Clb, Cnb, Clp, Cnp, Clr, Cnr.
+fn derivatives(speed: f64) -> [f64; 10] {
+    let (_, trimmed) = trim::at(1.225, speed, 0.0).expect("a trim");
+    let s = &trimmed.shape;
+    let q = 0.5 * 1.225 * speed * speed * s.area;
+    let through = trimmed.motion.attitude.inverse() * trimmed.motion.velocity;
+    // Lift, side force, and the three moments over q S and their arms, in stability axes
+    let of = |turn: DQuat, rates: DVec3| {
+        let mut a = trimmed.clone();
+        let flow = turn * through;
+        a.motion.velocity = a.motion.attitude * flow;
+        let x = through.normalize();
+        let axes = [x, DVec3::Y, x.cross(DVec3::Y)];
+        a.motion.rates = (0..3).map(|k| axes[k] * rates[k]).sum();
+        let speeding = a.motion.rates.cross(flow);
+        a.settle(speeding);
+        let f: [f64; 6] = std::array::from_fn(|i| a.loads.ways[i] - 1.225 * (0..3).map(|k| s.air[i][k] * speeding[k]).sum::<f64>());
+        let (force, moment) = (DVec3::new(f[0], f[1], f[2]), DVec3::new(f[3], f[4], f[5]));
+        let way = flow.normalize();
+        [force.dot(-way.cross(DVec3::Y)) / q, force.y / q, moment.dot(axes[0]) / q / s.span, moment.y / q / s.chord, moment.dot(axes[2]) / q / s.span]
+    };
+    let slope = |h: f64, at: &dyn Fn(f64) -> [f64; 5]| -> [f64; 5] {
+        let (more, less) = (at(h), at(-h));
+        std::array::from_fn(|k| (more[k] - less[k]) / (2.0 * h))
+    };
+    let degree = 1f64.to_radians();
+    let alpha = slope(degree, &|v| of(DQuat::from_rotation_y(-v), DVec3::ZERO));
+    let beta = slope(degree, &|v| of(DQuat::from_rotation_z(v), DVec3::ZERO));
+    let rate = |axis: DVec3, length: f64| slope(0.02, &|v| of(DQuat::IDENTITY, axis * v * 2.0 * speed / length));
+    let (p, pitch, r) = (rate(DVec3::X, s.span), rate(DVec3::Y, s.chord), rate(DVec3::Z, s.span));
+    [alpha[0], alpha[3], pitch[3], beta[1], beta[2], beta[4], p[2], p[4], r[2], r[4]]
+}
+
 /// Writes flights for `sim/tables/check.py` to `FLIGHTS`: polars, turns, climbs, a step gust, and how small disturbances die out, with and without what the
 /// design's model leaves out (the air's mass, its memory).
 #[test]
@@ -309,7 +343,8 @@ fn flights() {
     forces::HURRY.with(|h| h.set(1.0));
     let climbs: Vec<Value> = [(4.05, 1.0), (4.6, 1.0), (3.5, 0.6), (4.05, 0.6)].iter().map(|&(v, throttle)| json!({"throttle": throttle, "of": climb(v, throttle)})).collect();
     let shape = SHAPE.get().unwrap().clone();
-    let out = json!({"climbs": climbs, "most_lift": trim::most_lift(&shape, 24e3), "polar": polar(0.0), "turns": turns, "glides": glides, "modes": modes, "quick": quick});
+    let slopes: Vec<Value> = [2.6, 3.3, 4.2].iter().map(|&v| json!({"speed": v, "of": derivatives(v)})).collect();
+    let out = json!({"derivatives": slopes, "climbs": climbs, "most_lift": trim::most_lift(&shape, 24e3), "polar": polar(0.0), "turns": turns, "glides": glides, "modes": modes, "quick": quick});
     std::fs::write(std::env::var("FLIGHTS").expect("FLIGHTS: where to write"), out.to_string()).expect("written");
 }
 
@@ -519,4 +554,49 @@ fn a_gust_comes_upon_the_wing_and_then_the_tail() {
     let at = |t: f64| washes[((t / (8.0 * STEP)) as usize).min(washes.len() - 1)] / last;
     println!("the wash at the tail, over its last ({last:.4} m/s): {:?}", [0.05, 0.1, 0.15, 0.2, 0.3, 0.5].map(|t| (at(t) * 100.0).round() / 100.0));
     assert!(at(0.05) < 0.4 && at(0.3) > 0.7);
+}
+
+/// As fast as it can fall, with power; and thrown about by gusts far stronger than any it would be flown in: every number stays one that can be.
+#[test]
+fn holds_together_as_numbers() {
+    ready();
+    struct Storm;
+    impl Air for Storm {
+        fn at(&self, p: DVec3, t: f64) -> AirSample {
+            let turn = (p * 1.7 + DVec3::new(9.0, 7.0, 5.0) * t).to_array();
+            AirSample { velocity: DVec3::from_array(turn.map(|v| 6.0 * v.sin())), ..standard(1300.0) }
+        }
+    }
+    let down = attitude(0.0, -1.57, 0.0);
+    let mut a = Airplane::flying(DVec3::Z * 900.0, down * DVec3::X * 8.0, down, DVec3::ZERO, &HIGH, 0.0);
+    let mut b = Airplane::launched(Launch { height: 300.0, speed: 3.0, ..Default::default() }, &FlatGround, &Storm, 0.0);
+    let (mut fast, mut shaken) = (0.0f64, 0.0f64);
+    for k in 0..600 {
+        // The nose held down
+        let t = a.telemetry(&HIGH, &FlatGround);
+        a.step(1.0 / 60.0, &Controls { elevator: (-0.05 * (t.pitch as f64 + 88.0) - 0.02 * t.pitch_rate as f64).clamp(-1.0, 1.0), throttle: 1.0, rudder: 0.0 }, &HIGH, &FlatGround);
+        b.step(1.0 / 60.0, &Controls { elevator: (k as f64 * 0.1).sin(), rudder: (k as f64 * 0.07).cos(), throttle: 1.0 }, &Storm, &FlatGround);
+        fast = fast.max(t.airspeed as f64);
+        shaken = shaken.max(b.motion.rates.length());
+        assert!(a.motion.velocity.length() < 30.0 && b.motion.velocity.length() < 30.0 && b.motion.rates.length() < 60.0, "{:?} {:?}", a.motion.velocity, b.motion);
+    }
+    println!("fell at {fast:.1} m/s, {:?}; shaken at {shaken:.1} rad/s, {:?}", a.damage.first(), b.damage.first());
+}
+
+/// In a steady glide what the telemetry says follows from each other and from the trim.
+#[test]
+fn tells_what_it_does() {
+    let mut a = gliding(2.6);
+    let (glide, _) = trim::at(1.225, 2.6, 0.0).expect("a trim");
+    a.step(STEP, &Controls::default(), &HIGH, &FlatGround);
+    let t = a.telemetry(&HIGH, &FlatGround);
+    let weight = a.shape.mass * G;
+    for (name, told, known, within) in [
+        ("airspeed", t.airspeed as f64, 2.6, 0.01), ("climb", t.climb_rate as f64, -glide.sink, 0.005), ("drag's loss", t.drag_loss_rate as f64, -glide.sink, 0.01),
+        ("alpha", t.alpha as f64, glide.alpha.to_degrees(), 0.05), ("lift", t.lift as f64, weight * (glide.sink / 2.6f64).asin().cos(), 0.02 * weight), ("load factor", t.load_factor as f64, 1.0, 0.03),
+        ("drag's parts", (t.cd_wing_profile + t.cd_induced + t.cd_tail + t.cd_body) as f64, t.cd as f64, 0.002), ("lift over drag", t.lift_to_drag as f64, (t.cl / t.cd) as f64, 1e-3),
+        ("height", t.height as f64, 1000.0, 0.01), ("altitude", t.altitude as f64, 0.0, 1.0), ("ruddervator", t.ruddervator_left as f64, glide.elevator.to_degrees(), 1.0),
+    ] {
+        assert!((told - known).abs() < within, "{name}: {told}, not {known}");
+    }
 }
