@@ -13,6 +13,7 @@ struct Clouds {
 @group(1) @binding(2) var cloud_noise: texture_3d<f32>;
 @group(1) @binding(7) var cloud_depth: texture_3d<f32>; // Optical depth from places in the slab toward the light, over all the map
 
+const SKYLINE = 512u;
 const CLOUD_DENSITY = 0.1;   // Extinction in their middle [1/m]: 0.4 g/m^3 of water in droplets of 12 micrometres
 const CIRRUS_HEIGHT = 7600.0; // [m, world z]: 9 km above the sea
 
@@ -56,11 +57,11 @@ fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
 }
 
 // Optical depth toward the light: close by from the clouds themselves, farther from what clouds_picture.wgsl has laid down of it
-fn cloud_toward_light(p: vec3f, turn: f32) -> f32 {
+fn cloud_toward_light(p: vec3f, turn: f32, fine: bool) -> f32 {
   let l = globals.light.xyz;
   let a = p + l * 22.0 * turn;
   let b = p + l * (22.0 + 60.0 * turn);
-  let near = cloud_density(a, cloud_shape(a), true) * 22.0 + cloud_density(b, cloud_shape(b), true) * 60.0;
+  let near = cloud_density(a, cloud_shape(a), fine) * 22.0 + cloud_density(b, cloud_shape(b), fine) * 60.0;
   return near + cloud_depth_at(p + l * 82.0);
 }
 fn cloud_depth_at(p: vec3f) -> f32 {
@@ -68,22 +69,11 @@ fn cloud_depth_at(p: vec3f) -> f32 {
   return textureSampleLevel(cloud_depth, samp, vec3f(p.xy / CLOUD_SIDE + 0.5, h), 0.0).r * step(h, 1.0);
 }
 
-// The light round about a cloud, mean luminance over the upper and the lower half [kcd/m^2]
+// The light round about the clouds: the mean luminance of the sky over them and of the land under them [kcd/m^2], and the sun's light up there [klx].
+// One for all of them: sky_dome.wgsl works it out, and keeps it where sky_light has room
 struct Around { sky: vec3f, land: vec3f, sun: vec3f };
 fn around_clouds() -> Around {
-  let l = globals.light.xyz;
-  let side = normalize(vec3f(l.xy + vec2f(1e-4, 0.0), 0.0));
-  let cross_ = vec3f(-side.y, side.x, 0.0);
-  var sky = sky_luminance(vec3f(0.0, 0.0, 1.0), false);
-  for (var i = 0; i < 4; i++) {
-    let a = f32(i) * 1.5708 + 0.7854;
-    sky += sky_luminance(normalize(side * cos(a) + cross_ * sin(a) + vec3f(0.0, 0.0, 0.7)), false);
-  }
-  sky /= 5.0;
-  let h = globals.eye.w - globals.eye.z + globals.weather.y + 300.0;
-  let sun = globals.light.w * SUN_COLOR * to_top(h, l.z) * over_edge(h, l.z);
-  let open = 1.0 - 0.8 * globals.weather.x;
-  return Around(sky, EARTH_ALBEDO * (sun * max(l.z, 0.0) * open / PI + sky), sun);
+  return Around(vec3f(sky_light[0].w, sky_light[1].w, sky_light[2].w), vec3f(sky_light[3].w, sky_light[4].w, sky_light[5].w), vec3f(sky_light[6].w, sky_light[7].w, sky_light[8].w));
 }
 
 // Luminance per metre of cloud and per its extinction. Of the sun's light, what is scattered once goes as droplets send it, and what is
@@ -112,17 +102,17 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
   var mean = 0.0;
   var inside = false;
   for (var i = 0; i < steps && t < end; i++) {
-    let step = max(18.0, t * 0.006) * 72.0 / f32(steps + 8);
+    let step = max(22.0, t * 0.008) * 72.0 / f32(steps + 8);
     if (i == 0) { t += step * turn; }
     let p = eye + dir * t;
     let shape = cloud_shape(p);
     let clear = -shape.x - 0.5 * cloud_reach(shape);
     if (clear > step) { t += step * floor(clear / step); continue; } // By whole steps, or all rays would enter the cloud alike and show it in layers
-    let d = cloud_density(p, shape, true);
+    let d = cloud_density(p, shape, t < 7000.0); // Farther off a pixel is wider than the fine puffs
     if (d > 1e-5) {
       if (weight == 0.0) { seen.near = t; }
       seen.far = t + step;
-      let s = cloud_source(cloud_toward_light(p, turn), c, shape, d, about);
+      let s = cloud_source(cloud_toward_light(p, turn, t < 3500.0), c, shape, d, about);
       let pass_ = exp(-d * step);
       let part = seen.through * (1.0 - pass_);
       seen.light += s * part;
