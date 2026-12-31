@@ -141,8 +141,14 @@ fn read(assets: &mut Assets) -> Option<(u32, [f32; 3], Vec<u8>)> {
     let word = |i: usize| bytes.get(4 * i..4 * i + 4).and_then(|b| b.try_into().ok());
     let count = u32::from_le_bytes(word(0)?);
     let numbers = [f32::from_le_bytes(word(1)?), f32::from_le_bytes(word(2)?), f32::from_le_bytes(word(3)?)];
-    let records = bytes.get(16..16 + count as usize * 8)?.to_vec();
-    Some((count, numbers, records))
+    let mut records = bytes.get(16..16 + count as usize * 8)?.to_vec();
+    // The survey takes a steeple for a spruce: none stand on a roof, on the road or in the stream
+    if let Some(ground) = assets.ground.as_deref() {
+        let place = |r: &[u8], i: usize| (u16::from_le_bytes([r[i], r[i + 1]]) as f64 / 65536.0 - 0.5) * numbers[0] as f64;
+        let free = |r: &[u8]| !matches!(flight::Ground::surface(ground, place(r, 0), place(r, 2)), flight::Surface::Roof | flight::Surface::Asphalt | flight::Surface::Water);
+        records = records.chunks_exact(8).filter(|r| free(r)).flatten().copied().collect();
+    }
+    Some((records.len() as u32 / 8, numbers, records))
 }
 
 /// Height above the sea of the world's origin [m].
