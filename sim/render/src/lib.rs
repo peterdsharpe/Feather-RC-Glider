@@ -3,6 +3,7 @@
 
 pub mod airlines;
 pub mod airplane;
+mod airplane_mesh;
 pub mod assets;
 pub mod clouds;
 pub mod eye;

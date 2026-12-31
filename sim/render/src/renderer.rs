@@ -226,7 +226,7 @@ impl Renderer {
         let layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
             Box::new(Terrain::new(&gpu, &layouts)),
-            Box::new(Airplane::new(&gpu, &layouts)),
+            Box::new(Airplane::new(&gpu, &layouts, assets)),
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
             Box::new(AirLines::new(&gpu, &layouts)),
         ];
