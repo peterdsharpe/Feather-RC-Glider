@@ -8,7 +8,7 @@ out from the weather that the pilot chose, plus density, temperature, pressure a
 | Heat, stability, mixed layer | The sun on a level meadow through the clouds; a quarter of it warms the air. That heat mixes a layer whose depth follows from the night's stratification, and gives w\* (Deardorff 1970) and the Obukhov length | `day.rs` |
 | Mean wind | Reynolds-averaged flow over the real valley, solved offline (`world/wind.py`): 60 m, mixing length, wall drag by meadow, forest and rock, separation behind the cliffs. Eight winds and four circulations that the sun on the slopes drives; the weather's wind is a sum of them. Below 15 m the law of the wall with Monin and Obukhov's stability, down into the grass | `terrain.rs` |
 | Lees | From each tree and roof of the ground's `obstacle`, carried downwind: three quarters of the wind lost, back within about ten heights, with the gusts of its shear layer | `terrain.rs` |
-| Gusts | Five copies of one box of random eddies without divergence, each four times as large as the last, from 0.4 m to 1.6 km. Their strengths by height, direction and stability make up the spectra of Kaimal et al. (1972), plus the inertial range under the thermals by 0.4 w\*³/zi. They go with the wind, and change as they go | `turbulence.rs` |
+| Gusts | Five copies of one box of random eddies without divergence, each four times as large as the last, from 0.4 m to 1.6 km. Their strengths by height, direction and stability make up the spectra of Kaimal et al. (1972) for the wind's part, and what Lenschow et al. (1980) and Kaimal et al. (1976) measured in mixed layers for the sun's. They go with the wind, and change as they go | `turbulence.rs` |
 | Thermals | Allen's (2006) size, strength and number, from Lenschow and Stephens (1980). Up to three plumes at the ground merge to one. They start on the hottest of six spots tried on each thermal's own ground (slope to the sun, mountains' shadows, road, roofs, rock), rise as their updraft carries them, are fed for half to 1.3 turnovers of the layer (some 5 to 15 minutes), and leave from the ground up. They drift at 0.6 of the wind and lean. Each is a stream function: inflow along the ground, a ring of sink, slow sink over the rest of its ground; mass is conserved exactly | `thermals.rs` |
 
 `atmosphere.rs` puts them together. What is slow is worked out at the corners of cells of 2 m and 0.1 s and read between them; only eddies under 6 m
@@ -22,6 +22,9 @@ are sampled at every call.
 
 Over a flat meadow, a wind of 4 m/s under clouds. The spectra follow Kaimal's to wavelengths of about 1 m; below that they fall off, so that 5 m up in a
 steady wind a fifth of the gusts' energy is missing (at 20 m a tenth). The teeth are the box's few waves of each size.
+
+On a sunny day without wind the air at 5, 20, 80 and 200 m rises and sinks with an rms of 0.18, 0.28, 0.43 and 0.55 w\*, where Lenschow et al. (1980) have 0.21,
+0.33, 0.50 and 0.63, and moves sideways with 0.58 w\* (0.6): at noon that is 1 m/s, much for a glider that flies 2.4.
 
 ![The day](air-day.svg)
 

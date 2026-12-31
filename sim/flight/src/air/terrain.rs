@@ -89,7 +89,7 @@ impl Flows {
         let (level_count, cases) = (float(4)? as usize, float(5)? as usize);
         let levels = (0..level_count).map(|i| float(8 + i).map(f64::from)).collect::<Option<Vec<_>>>()?;
         let values: Vec<i16> = bytes.get(4 * (8 + level_count)..)?.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
-        (n > 1 && level_count > 1 && cases == WINDS + 4 && values.len() == cases * 3 * level_count * n * n).then_some(Self { n, corner, step, levels, cases, units: [float(6)?, float(7)?], values })
+        (n > 1 && level_count > 3 && cases == WINDS + 4 && values.len() == cases * 3 * level_count * n * n).then_some(Self { n, corner, step, levels, cases, units: [float(6)?, float(7)?], values })
     }
 
     fn case(&self, case: usize) -> (&[i16], f32) {
@@ -404,5 +404,28 @@ mod tests {
         let lee = |y: f64| terrain.mean_wind(0.0, y, 4.0, &day).y / terrain.mean_wind(0.0, -300.0, 4.0, &day).y;
         assert!(lee(30.0) < 0.5 && lee(30.0) < lee(100.0) && lee(300.0) > 0.85, "{} {} {}", lee(30.0), lee(100.0), lee(300.0));
         assert!(terrain.wake(0.0, 30.0, 10.0, &day).0 > 0.2 && terrain.wake(0.0, -30.0, 10.0, &day).0 == 0.0);
+    }
+    /// A file as `wind.py` packs it: over the meadow each wind comes down at 0.4 of its speed and turned by 30 degrees, and noon blows 1.5 m/s to the west.
+    #[test]
+    fn the_solved_winds_add_up_to_the_asked_one() {
+        let (n, levels, units) = (20usize, [15f32, 35.0, 70.0, 130.0], [0.004f32, 0.02]);
+        let mut file: Vec<u8> = [n as f32, -2850.0, -2850.0, 300.0, levels.len() as f32, 12.0, units[0], units[1]].iter().chain(&levels).flat_map(|v| v.to_le_bytes()).collect();
+        for case in 0..12 {
+            let toward = -DVec2::from_angle((60.0 - 45.0 * case as f64).to_radians());
+            let v = if case < WINDS { toward * 0.4 / units[0] as f64 } else if case == WINDS + 1 { dvec2(-1.5, 0.0) / units[1] as f64 } else { DVec2::ZERO };
+            for component in [v.x, v.y, 0.0] {
+                (0..levels.len() * n * n).for_each(|_| file.extend((component as i16).to_le_bytes()));
+            }
+        }
+        let mut terrain = Terrain::new(&crate::FlatGround, Some(file));
+        assert!(terrain.flows.is_some());
+        for (hour, speed, from) in [(12.5, 0.0, 0.0), (12.5, 2.0, 100.0), (23.0, 3.0, 310.0), (9.0, 1.0, 245.0)] {
+            let weather = Weather { hour, wind_speed: speed, wind_from: from, cloud_cover: 0.0, ..Weather::default() };
+            let day = Day::new(&weather, 1349.0);
+            terrain.change(&weather, &day);
+            let v = terrain.mean_wind(0.0, 0.0, 10.0, &day);
+            let asked = -DVec2::from_angle((90.0 - from).to_radians()) * speed;
+            assert!((v.truncate() - asked).length() < 0.02, "{v} is not {asked}");
+        }
     }
 }
