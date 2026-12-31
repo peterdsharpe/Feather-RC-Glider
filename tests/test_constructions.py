@@ -318,6 +318,12 @@ def test_rib_tails_joint_at_the_spar():
     ribs = structures.rib_beams(d.make_design(params), perf)
     for case, share in ribs["shares"].items():
         assert onp.all(share["joint"] <= 1 / 1.5), case
+    # The optimizer's requirement on the joint strip's pull at the ribs' bend is nearly that of the strip as it is drawn, a little low
+    dsn = d.make_design(params)
+    bend = (1 - structures.construction_margins(dsn, perf)["margins"]["rib_joint_bend"])
+    bend = bend / (2 - bend) / hw.joint_margin
+    of = onp.interp(ribs["eta"], onp.asarray(geo.wing_stations(params), dtype=float), bend)
+    assert ribs["joints"]["dive"]["kink"][1:-1] == pytest.approx(of[1:-1], rel=0.15)
     i, s = 2, params["span"] / 2 / (len(ribs["eta"]) - 1)
     r = builtup._build(params)["extra"]["ribs"][i]
     M, st = ribs["aft_moments"]["dive"][i] * s, r["station"]
