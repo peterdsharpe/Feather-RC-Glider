@@ -257,7 +257,7 @@ def power(params):
         avionics_current=hw.avionics_current, capacity=battery["capacity"], battery_resistance=battery["resistance"], voltage=hw.battery_voltage_nominal,
         diameter=diameter, J=data["J"], CT=data["CT"], CP=data["CP"], data_rpm=data_rpm, reynolds_exponent=propulsion.propeller_reynolds_exponent,
         folding=bool(params["folding_propeller"]), blades_mass=1.8e-3, hub_mass=(hw.folding_propeller_mass - 1.8e-3), motor_mass=hw.motor_mass,
-        spinner_radius=geo.spinner_diameter / 2,
+        spinner_radius=geo.spinner_diameter / 2, down=np.radians(params.get("motor_down", 0.0)), right=np.radians(params.get("motor_right", 0.0)),
     )
 
 

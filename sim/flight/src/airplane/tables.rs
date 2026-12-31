@@ -161,6 +161,11 @@ pub struct Item {
 pub struct Power {
     pub axis_z: f64,
     pub x: f64,
+    /// The shaft's tilt about the propeller's place, nose down and nose right [rad].
+    #[serde(default)]
+    pub down: f64,
+    #[serde(default)]
+    pub right: f64,
     /// [rad/s/V], [ohm], [A]
     pub kv: f64,
     pub resistance: f64,

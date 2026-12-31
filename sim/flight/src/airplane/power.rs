@@ -3,7 +3,7 @@
 //! The same first-order motor and propeller data as the design's (`feather.analysis.mission.powertrain`), with what that leaves out because it is steady:
 //! the rotor's inertia, the cell's discharge, the blades' folding.
 
-use glam::DVec3;
+use glam::{DQuat, DVec3};
 use std::f64::consts::PI;
 
 use super::shape::STEP;
@@ -20,6 +20,8 @@ const FOLDS: f64 = 26.0;
 const FOLD_TIME: f64 = 0.06;
 /// Of both blades [m^2] (`feather.hardware`, at its folding propeller).
 const BLADES: f64 = 10e-4;
+/// Where the torque's change by a cross flow sits, over the diameter: by the elements of the blades in the CAD (`sim/tables/propeller.py`).
+const SIDE_RADIUS: f64 = 0.29;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Motor {
@@ -66,10 +68,17 @@ pub fn inertia(p: &Power, fold: f64) -> f64 {
     blades + p.hub_mass * 0.5 * p.spinner_radius.powi(2) + 0.55 * p.motor_mass * 0.006f64.powi(2)
 }
 
+impl Power {
+    /// The way that the propeller pulls, body axes.
+    pub fn shaft(&self) -> DVec3 {
+        DQuat::from_rotation_z(self.right) * DQuat::from_rotation_y(-self.down) * DVec3::X
+    }
+}
+
 impl Motor {
-    /// The thrust and the torques at an airspeed along the shaft.
-    pub fn pull(&self, p: &Power, along: f64, density: f64, throttle: f64) -> (Pull, f64) {
-        let n = self.speed / (2.0 * PI);
+    /// The thrust and the air's torque against the turning at an airspeed along the shaft, if it turned at `speed` [rad/s].
+    fn blades(&self, p: &Power, along: f64, density: f64, speed: f64) -> (f64, f64) {
+        let n = speed / (2.0 * PI);
         let d = p.diameter;
         let open = 1.0 - self.fold;
         // By the advance ratio; past the data in straight lines, written so that a stopped propeller has none
@@ -88,6 +97,26 @@ impl Motor {
         let stands = (1.0 - n * d * PI / along.abs().max(0.1)).clamp(0.0, 1.0);
         let thrust = open * (density * d.powi(4) * of(&p.ct) * thinner - stands * 0.55 * density * along * along.abs() * BLADES);
         let drag = open * density * d.powi(5) / (2.0 * PI) * of(&p.cp);
+        (thrust, drag)
+    }
+
+    /// What the disc makes of air that crosses it, of each m/s of it: a force the way it blows [N s/m], as on a fin, and a moment about the axis along it [N s],
+    /// for the blade that goes against it pulls more than the one that goes with it (the P-factor).
+    ///
+    /// By blade elements: a cross flow w adds w sin(psi) to a blade's own way through the air, a faster turning adds r. So the mean over a turn of the push's
+    /// moment is w/2 times what the thrust gains with the turning, whatever the blades are, and that is in the propeller's data; likewise the force, by the torque.
+    pub fn across(&self, p: &Power, along: f64, density: f64) -> (f64, f64) {
+        if self.speed * p.diameter / 2.0 < along.abs().max(1.0) {
+            return (0.0, 0.0); // It stops or stands
+        }
+        let h = 0.01 * self.speed;
+        let ((more, drag_more), (less, drag_less)) = (self.blades(p, along, density, self.speed + h), self.blades(p, along, density, self.speed - h));
+        ((drag_more - drag_less) / (4.0 * h) / (SIDE_RADIUS * p.diameter).powi(2), (more - less) / (4.0 * h))
+    }
+
+    /// The thrust and the torques at an airspeed along the shaft.
+    pub fn pull(&self, p: &Power, along: f64, density: f64, throttle: f64) -> (Pull, f64) {
+        let (thrust, drag) = self.blades(p, along, density, self.speed);
         let volts = open_voltage(1.0 - self.used / p.capacity);
         let duty = if self.cut { 0.0 } else { throttle };
         // The ESC has no brake: it never draws current back
@@ -118,8 +147,10 @@ impl Motor {
         self.spin = if self.stream > 0.05 { 2.0 * pull.drag / (density * (along + at_disc).max(0.5) * PI * r.powi(4)) } else { 0.0 };
     }
 
-    /// The stream's flow at a point `behind` the disc and `off` its axis (body axes, across it): along the airplane, aft positive as a negative x.
-    pub fn stream_at(&self, p: &Power, along: f64, behind: f64, off: DVec3) -> DVec3 {
+    /// The stream's flow at a point `from` the disc's middle, body axes, blown back along the `shaft`.
+    pub fn stream_at(&self, p: &Power, shaft: DVec3, along: f64, from: DVec3) -> DVec3 {
+        let behind = -from.dot(shaft);
+        let off = from + shaft * behind;
         let far = if behind > 0.4 { self.stream_at_tail } else { self.stream };
         if far < 0.01 || behind < 0.0 {
             return DVec3::ZERO;
@@ -134,6 +165,6 @@ impl Motor {
         let wide = narrow + 0.1 * behind * excess / (excess + 2.0 * v).max(0.1);
         let inside = 1.0 / (1.0 + (off.length() / wide).powi(6));
         let thinned = (narrow / wide).powi(2) * inside;
-        -DVec3::X * excess * thinned + DVec3::X.cross(off) * self.spin * thinned
+        -shaft * excess * thinned + shaft.cross(off) * self.spin * thinned
     }
 }

@@ -596,6 +596,32 @@ fn glides_on_when_the_motor_is_cut() {
     }
 }
 
+/// The nose up, the blade that goes down on the right meets the air faster: it pulls more, and the nose goes left; slipping to the right, the upper one does, and
+/// the nose goes down. The disc is pushed as a fin is. As much as the thrust gains by turning faster, by the propeller's data; and nothing of it with the blades folded.
+#[test]
+fn a_propeller_at_an_angle_pulls_to_one_side() {
+    ready();
+    let (_, _, mut a) = trim::held(1.225, 2.6, 0.0, 0.3).expect("level flight under power");
+    let speed = 2.6;
+    let at = |a: &mut Airplane, alpha: f64, beta: f64| {
+        a.motion.rates = DVec3::ZERO;
+        a.motion.attitude = DQuat::IDENTITY;
+        a.motion.velocity = DQuat::from_rotation_y(-alpha) * DQuat::from_rotation_z(beta) * DVec3::X * speed;
+        a.looks = [[DVec3::ZERO; LOOKS]; 2];
+        a.pulled(&power::Pull::default())
+    };
+    let ((up, left), (side, down)) = (at(&mut a, 0.1, 0.0), at(&mut a, 0.0, 0.1));
+    assert!(left.z < 0.0 && up.z < 0.0 && left.y.abs() < 1e-12 && down.y < 0.0 && side.y < 0.0 && down.z.abs() < 1e-12, "{up} {left} {side} {down}");
+    let p = &a.shape.clone().tables.header.power;
+    let (n, d) = (a.motor.speed / std::f64::consts::TAU, p.diameter);
+    let thrust = |n: f64| 1.225 * n * n * d.powi(4) * tables::interpolate(&p.j, &p.ct, speed * 0.1f64.cos() / (n * d)) * (60.0 * n / p.data_rpm).powf(p.reynolds_exponent);
+    let known = (thrust(1.01 * n) - thrust(0.99 * n)) / (0.02 * a.motor.speed) / 2.0 * speed * 0.1f64.sin();
+    println!("{:.2} N mm to the left at 0.1 rad, {:.0} rev/min; by the data {:.2}", -left.z * 1e3, 60.0 * n, known * 1e3);
+    assert!((-left.z / known - 1.0).abs() < 0.03);
+    (a.motor.speed, a.motor.fold) = (0.0, 1.0);
+    assert!(at(&mut a, 0.1, 0.1).0.length() < 1e-9);
+}
+
 /// Once the motor turns evenly, it turns the airplane as hard as the air holds its propeller; and a motor cut comes to rest and then does nothing.
 #[test]
 fn the_motor_turns_the_airplane_as_the_air_turns_the_propeller() {
