@@ -98,7 +98,8 @@ fn error(e: impl std::fmt::Display) -> JsValue {
 impl Simulator {
     /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps; `most` and `own`: as for `hold_pace`, which goes on from the start;
     /// `small`: little memory for textures, as in a phone. The land's pictures stay as fine as the first level has them: that is found by a quick
-    /// trial of the graphics card. `tell` is called with how much of the start is done, 0 to 1. Rejects where the browser has no WebGPU.
+    /// trial of the graphics card. `tell` is called with how much of the start is done, 0 to 1. Rejects where the browser has no WebGPU, with
+    /// `lost: ` and the level where the graphics driver stopped meanwhile, and with `picture: ` and why where WebGPU refused something.
     pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, most: f32, own: Option<String>, small: bool, tell: Option<js_sys::Function>) -> Result<Simulator, JsValue> {
         console_error_panic_hook::set_once();
         let tell = |share: f64| {
@@ -178,6 +179,9 @@ impl Simulator {
         pipelines().await;
         mark("pipelines");
         made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
+        if made.lost.load(Relaxed) {
+            return Err(error(format!("lost: {:?}", made.renderer.quality().level).to_lowercase()));
+        }
         if let Some(text) = made.wrong() {
             return Err(error(format!("picture: {text}")));
         }

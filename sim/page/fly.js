@@ -21,6 +21,14 @@
     document.head.append(s);
   });
 
+  // What holds for the next start only, as sim/page/controls.js keeps it: `picture`, its level; `start`: at once
+  function once(what) {
+    try {
+      if (what) localStorage.setItem('feather-sim.once', JSON.stringify(what)); else return JSON.parse(localStorage.getItem('feather-sim.once')) || {};
+    } catch { /* Not allowed here */ }
+    return {};
+  }
+
   function browser() {
     const all = navigator.userAgent, of = [['Edge', /Edg\w*\/(\d+)/], ['Opera', /OPR\/(\d+)/], ['Firefox', /Firefox\/(\d+)/], ['Chrome', /Chrome\/(\d+)/], ['Safari', /Version\/(\d+).*Safari/]].find(b => b[1].test(all));
     return of ? [of[0], of[1].exec(all)[1]] : ['this browser', ''];
@@ -80,11 +88,22 @@
     if (!navigator.gpu) { button.hidden = true; say.textContent = NEEDS; return; }
     let gone = false;
     const viewer = box.viewer = { dispose: () => { gone = true; } }; // As the 3D view, for the page to dispose of
-    const back = (text, start, wrong) => {
+    const back = (text, start, failed) => {
       TABS.fly(el);
-      const says = el.querySelector('[data-say]'), again = el.querySelector('[data-start]');
+      const says = el.querySelector('[data-say]'), again = el.querySelector('[data-start]'), [, lost, wrong] = /^(?:lost: (\w*)|picture: ([^]*))/.exec(failed || '') || [];
       if (text) says.textContent = text;
       if (start) again.textContent = start;
+      if (lost != null) {
+        // The graphics driver stopped. A page that this happened to may get no graphics card for a while, and does once it is loaded again
+        says.textContent = 'The graphics driver stopped, and the simulator with it. Your settings are kept. Once the page is loaded again, the simulator starts by itself, with a simpler picture.';
+        again.textContent = 'Reload the page';
+        again.onclick = () => {
+          once({ picture: { ultra: 'high', high: 'medium' }[lost] || 'low', start: true });
+          location.hash = 'tab=fly';
+          location.reload();
+        };
+        return;
+      }
       if (!wrong) return;
       // Something of the picture could not be made: the way out, and the error for whoever wants to report it
       const [name, version] = browser(), others = ['Chrome', 'Edge'].filter(b => b !== name);
@@ -108,9 +127,10 @@
       } catch (e) {
         console.error(e);
         if (gone) return;
-        const wrong = /^picture: ([^]*)/.exec(String(e));
-        if (wrong) back(null, null, wrong[1]); else back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
+        if (/^(lost|picture): /.test(String(e))) back(null, null, String(e)); else back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
       }
     };
+    const { start, ...rest } = once();
+    if (start) { once(rest); button.click(); }
   };
 })();
