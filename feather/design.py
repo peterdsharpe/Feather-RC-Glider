@@ -480,8 +480,9 @@ class Settings:
     # In the climb at full power, whose steep path turns yaw into bank: no quicker than this [s] (None: not held; Peter, 2026-12-31: it should fly with a
     # fixed stick, power on too). The motor's axis is taken through the CG (`motor_down`), as the climb's trim takes it
     climb_spiral_time_to_double_min: float = None
-    # What 10 deg of rudder does to the pitch in the glide, as degrees of elevator, either way (None: not held). The nose rose with every rudder input where both
-    # ruddervators stood 5 deg down in trim, on the bend of their lift curve (Peter in the simulator, 2026-12-31): the tail's incidence cures it
+    # What 10 deg of rudder does to the pitch in the glides up to 1.4 times the least-sink speed, as degrees of elevator, either way (None: not held). The nose rose with every rudder input where both
+    # ruddervators stood 5 deg down in trim, on the bend of their lift curve (Peter in the simulator, 2026-12-31): the tail's incidence cures it. Against it stands `turn_deflection_max`: in a turn the tail meets the air some 7 deg from
+    # below (its arm times the pitch rate over the speed), and wants 8 deg of up-elevator on top of the glide's trim, whatever the design
     rudder_pitch_max: float = None
     dutch_roll_decay_min: float = 0.0  # [1/s]: its damping ratio times its natural frequency, at the same speeds; it halves in ln 2 over this
     # The short period's damping: MIL-F-8785C, Level 1, category B (cruise and gentle manoeuvres), 0.3 to 2;
@@ -1010,7 +1011,9 @@ def _problem(
     # curve: attempt 12's designs had +0.08 there and -0.14 to 0 at 0.9 and 1.1-1.4 times its speed
     if free:
         glides = [(1.0, design_point), *zip(settings.speed_ratios, envelope), *zip(extra_ratios, polar)]
-        glides = [trim for _, trim in sorted(glides, key=lambda pair: pair[0])]  # Slowest first
+        glides = sorted(glides, key=lambda pair: pair[0])  # Slowest first
+        slow_glides = [trim for ratio, trim in glides if ratio <= 1.4]  # As one circles and searches
+        glides = [trim for _, trim in glides]
         static_margins = np.array(  # And in the climb, faster than most of them (the propeller's own effects left out)
             [static_margin if trim is design_point else static_margin_at(trim) for trim in glides] + [static_margin_at(climb)]
         )
@@ -1230,7 +1233,7 @@ def _problem(
             for slower, faster in zip(glides[:-1], glides[1:])])
         if settings.rudder_pitch_max is not None:
             pitches = []
-            for trim in glides:
+            for trim in slow_glides:
                 turned = trim.airplane.with_control_deflections(deflections_deg={"Elevator": trim.deflections_deg["Elevator"], "Rudder": 10.0})
                 turned.xyz_ref = trim.airplane.xyz_ref
                 pitches.append((analysis(airplane=turned, op_point=trim.op_point).run()["Cm"] - trim.aero["Cm"]) / elevator_power)
