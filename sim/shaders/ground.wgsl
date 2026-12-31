@@ -182,7 +182,7 @@ fn ground_surface(rel: vec3f) -> Surface {
 
   // Bare rock where it is too steep for soil
   var steep = 0.0;
-  if (normal.z < 0.72) { steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5)); }
+  if (normal.z < 0.76) { steep = smoothstep(0.70, 0.54, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5)); }
   let near = 1.0 - smoothstep(40.0, 150.0, distance);
   if (steep > 0.0 && distance < 9000.0) {
     let big = rock_at(MAT_CLIFF, 0.2, world, normal, dx, dy, true);      // 100 m a tile: walls and ledges
@@ -215,8 +215,8 @@ fn ground_surface(rel: vec3f) -> Surface {
     push += 0.9 * wide_cleft.yzw + 0.6 * fine_cleft.yzw;
     let deep = 1.0 - (1.0 - 0.62 * wide_cleft.x) * (1.0 - 0.45 * fine_cleft.x);
     let gully = saturate(2.2 * hollow.x + 1.2 * hollow.y);
-    tint *= (1.0 - 0.75 * deep) * (1.0 - 0.7 * gully) * (1.0 + 0.5 * saturate(-2.0 * hollow.x)); // Wet, mossy and never lit within; crests weather pale
-    occlusion *= mix(1.0, (1.0 - 0.6 * deep) * (1.0 - 0.7 * gully), steep * away);
+    tint *= (1.0 - 0.75 * deep) * (1.0 - 0.55 * gully) * (1.0 + 0.5 * saturate(-2.0 * hollow.x)); // Wet, mossy and never lit within; crests weather pale
+    occlusion *= mix(1.0, (1.0 - 0.6 * deep) * (1.0 - 0.45 * gully), steep * away);
     color *= mix(vec3f(1.0), clamp(tint, vec3f(0.12), vec3f(2.2)), steep * away);
     normal = normalize(normal - push * steep * away);
     roughness = mix(roughness, 0.85, steep);
@@ -291,7 +291,8 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
   if (on <= 0.0) { return; }
   let uv = world / (2.0 * LAYER_HALF[1]) + 0.5;
   let fall = textureSampleLevel(slope_1, samp, uv, 3.0).xy;
-  let steep = length(fall);
+  let own = (*s).normal.xy / max((*s).normal.z, 0.05);
+  let steep = min(length(fall), length(own)); // The mean over some metres has the bank in it, or a wall that the brook runs along
   let way = -fall / max(steep, 1e-3);
   let speed = 0.8 + 6.0 * min(steep, 0.4);
   // Two trains of ripples carried downstream, each fading in as the other starts anew
@@ -311,7 +312,7 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
   let deep = smoothstep(0.0, 1.5, -edge);
   let bed = mix(vec3f(0.10, 0.10, 0.08), vec3f(0.035, 0.055, 0.05), deep);
   (*s).albedo = mix((*s).albedo, mix(bed, vec3f(0.75), foam), on);
-  (*s).normal = normalize(mix((*s).normal, normalize(vec3f(-push - fall, 1.0)), on));
+  (*s).normal = normalize(mix((*s).normal, normalize(vec3f(-push - fall * steep / max(length(fall), 1e-3), 1.0)), on));
   (*s).roughness = mix((*s).roughness, mix(0.06, 0.7, foam) + 0.1 * min(pixel, 2.0), on);
   (*s).occlusion = mix((*s).occlusion, 1.0, 0.5 * on);
 }

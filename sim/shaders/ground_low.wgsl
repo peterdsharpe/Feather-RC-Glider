@@ -28,7 +28,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     hollow = 2.0 * open_.yz - 1.0;
   }
 
-  let steep = smoothstep(0.66, 0.55, normal.z + 0.06 * (noise.y - 0.5));
+  let steep = smoothstep(0.70, 0.54, normal.z + 0.06 * (noise.y - 0.5));
   if (steep > 0.0 && distance < 9000.0) { // Bare rock, seen from the side it faces most
     let away = steep * (1.0 - smoothstep(4000.0, 9000.0, distance));
     let west = abs(normal.x) > abs(normal.y);
@@ -47,7 +47,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     // Clefts from top to bottom, and gullies
     let split = smooth_noise(vec2f(p.x, 0.2 * p.y) / 13.0) - 0.5;
     let deep = (1.0 - smoothstep(0.0, 0.12, abs(split))) * (1.0 - smoothstep(2.0, 7.0, size));
-    tint *= (1.0 - 0.45 * deep) * (1.0 - 0.7 * saturate(2.2 * hollow.x + 1.2 * hollow.y)) * (1.0 + 0.5 * saturate(-2.0 * hollow.x));
+    tint *= (1.0 - 0.45 * deep) * (1.0 - 0.55 * saturate(2.2 * hollow.x + 1.2 * hollow.y)) * (1.0 + 0.5 * saturate(-2.0 * hollow.x));
     color *= mix(vec3f(1.0), clamp(tint, vec3f(0.12), vec3f(2.2)), away);
     normal = normalize(normal - away * vec3f(select(vec2f(slope.x, 0.0), vec2f(0.0, slope.x), west), slope.y + 0.3 * beds.y));
     roughness = 0.85;
@@ -56,7 +56,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     let cover = ground_cover_at(world.xy + 1.1 * (noise.zw - 0.5) * (1.0 - smoothstep(40.0, 150.0, distance)));
     let meadow = cover <= COVER_LONG;
     // On a meadow blades near by, and from some way off the clumps as one looks down on them; elsewhere what lies there
-    let leaves = 1.0 - smoothstep(8.0, 25.0, distance);
+    let leaves = 1.0 - smoothstep(3.0, 9.0, distance);
     let near = select(1.0 - smoothstep(40.0, 150.0, distance), 1.0, meadow) * (1.0 - smoothstep(600.0, 900.0, distance));
     if (near > 0.0) {
       let m = select(material_of(cover), MAT_CLUMPS, meadow && noise.w > leaves);
@@ -80,10 +80,11 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
       let wet = 1.0 - smoothstep(0.0, 1.0, edges.y);
       let on = 1.0 - smoothstep(-0.1 - 0.5 * size, 0.1 + 0.5 * size, edges.y);
       let fall = textureSampleLevel(slope_1, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.0).xy;
+      let steep_ = min(length(fall), length(normal.xy) / max(normal.z, 0.05)); // Not that of a bank or a wall beside it
       let run = world.xy + fract(globals.clock.x * 0.1) * 16.0 * fall / max(length(fall), 0.05); // By whole squares of the picture, more or less
       let ripples = plain_slope(MAT_SNOW, run, dx.xy, dy.xy, 1.6);
-      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, length(fall) + 0.6 * abs(ripples.x))), on);
-      normal = normalize(mix(normal, normalize(vec3f(-fall - 0.25 * ripples, 1.0)), on));
+      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, steep_ + 0.6 * abs(ripples.x))), on);
+      normal = normalize(mix(normal, normalize(vec3f(-fall * steep_ / max(length(fall), 1e-3) - 0.25 * ripples, 1.0)), on));
       roughness = mix(mix(roughness, 0.45, wet), 0.1, on);
     }
     if (meadow && edges.x > 0.0 && edges.y > 0.0) {
