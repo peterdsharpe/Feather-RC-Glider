@@ -119,7 +119,7 @@ impl Atmosphere {
     }
 
     fn strengths(&self, x: f64, y: f64, height: f64, rising: f64) -> [[f64; 3]; BANDS] {
-        self.turbulence.strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.day.w_star, rising, &self.day)
+        self.turbulence.strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.thermals.w_star, rising, &self.day)
     }
 
     /// The mean wind and what the thermals add, `h` over the ground.
@@ -320,6 +320,25 @@ mod tests {
                     assert!((0.5..1.6).contains(&(sum / n / asked)));
                 }
             }
+        }
+    }
+
+    /// On a sunny day without wind the air rises and sinks as much as measured: Lenschow et al. (1980), var w = 1.8 (z/zi)^(2/3) (1 - 0.8 z/zi)^2 w*^2; and
+    /// moves sideways with 0.6 w* or less (Kaimal et al. 1976).
+    #[test]
+    fn a_sunny_day_is_as_rough_as_measured() {
+        let air = over_flat(Weather { hour: 12.5, wind_speed: 0.0, cloud_cover: 0.1, cloud_base: 2500.0, ..Weather::default() });
+        let (w_star, depth) = (air.day.w_star, air.day.mixed_depth);
+        for z in [5.0, 20.0, 80.0, 200.0] {
+            let (mut up, mut flat, n) = (0.0, 0.0, 6000);
+            for i in 0..n {
+                let v = air.at(dvec3((i % 97) as f64 * 27.0 - 1300.0, (i / 97 % 53) as f64 * 49.0 - 1290.0, z), 700.0 + 400.0 * (i % 7) as f64).velocity;
+                (up, flat) = (up + v.z * v.z, flat + 0.5 * (v.x * v.x + v.y * v.y));
+            }
+            let (up, flat) = ((up / n as f64).sqrt() / w_star, (flat / n as f64).sqrt() / w_star);
+            let asked = 1.8f64.sqrt() * (z / depth).cbrt() * (1.0 - 0.8 * z / depth);
+            println!("{z:4} m: rms up {up:.2} w* of {asked:.2}, sideways {flat:.2} w*");
+            assert!((0.6..1.4).contains(&(up / asked)) && (0.2..0.75).contains(&flat));
         }
     }
 
