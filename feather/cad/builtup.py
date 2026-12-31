@@ -143,7 +143,7 @@ BRACE_ARM_MAX = 40.0  # [mm] (judged: ahead of the first riblets and ribs)
 BRACE_BOND_STRENGTH = hw.brace_bond_strength
 # The least margin of that bond: its strength is judged, one half's is made blind, and nothing else holds the wing together.
 BRACE_BOND_MARGIN = hw.joint_margin
-BRACE_GLUE = hw.brace_glue * 1e3  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
+BRACE_GLUE = hw.brace_glue * 1e3  # Of epoxy at the corner of each of its edges that comes nearest the cap, once home [mm] (judged: it slides in without wiping it off); `brace_gap` has the mean
 BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
 GUSSET_LAP = 8.0  # Of the root rib's gusset on the web, outboard of the brace's end [mm] (judged: three web depths)
 TAIL_GUSSET = 8.0  # Of the gussets of a rib tail outboard of the web, along the rib and along the caps [mm] (judged: as GUSSET_LAP)
@@ -864,6 +864,14 @@ def _brace(params):
         _BRACES.clear()
     _BRACES[key] = out
     return out
+
+
+def brace_gap(params) -> float:
+    """The mean thickness [mm] of the glue between each edge of the brace and its cap: the caps close in on one another across it, and the corner that comes nearest one has `BRACE_GLUE`."""
+    brace, root = _brace(params), station(params, 0.0)
+    _, top, bottom = _brace_edges(params, brace["x"], brace["thickness"], brace["y1"], n=2)
+    x = root.xs + brace["x"] - root.x_spar + np.array([-0.5, 0.5]) * brace["thickness"]
+    return float(np.mean([root.stack_inner(True, x) - top[0], bottom[0] - root.stack_inner(False, x)]))
 
 
 def _brace_way(params, brace, y) -> np.ndarray:
@@ -1840,7 +1848,7 @@ def _build(params):
     parts.append(FlatPart(
         name="dihedral_brace", group="brace", material="7075-T6 aluminium", thickness=t_b, density=BRACE_DENSITY,
         outline=outline, grain=None, mirrored_twin=False, frame="airplane",
-        label=(f"dihedral brace, {t_b:g} mm 7075-T6 aluminium plate, {2 * arm:.0f} mm long, on edge between the caps, {BRACE_GLUE:g} mm of glue at each; its edges "
+        label=(f"dihedral brace, {t_b:g} mm 7075-T6 aluminium plate, {2 * arm:.0f} mm long, on edge between the caps, {brace_gap(params):.1f} mm of glue at each; its edges "
                f"square, it leans {abs(np.degrees(a_b)):.1f} deg {'forward' if a_b > 0 else 'aft'}, as the caps do; " + brace_note(params)),
         placement=_placement(np.array([brace["x"] - brace["forward"] * brace["y0"], 0.0, z_mid]) - aft * t_b / 2, [0, 1, 0], up)))
     extra["brace"], extra["web_span"] = brace, (web_from, web_to, fill_to)

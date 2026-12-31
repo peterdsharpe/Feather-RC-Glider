@@ -1043,8 +1043,12 @@ def sheet_spar(params, perf, ctx):
                      fill=COLORS["le_strip"], lw=THIN)
         page.text((x_root + s * (y0 + y1) / 2, yw + 0.125), "wedge", ha="center", va="center", size=FONT - 1.5)
     header = ["face", "layer", "stock", "from y", "to y", "length", "stagger", "mass g", "part"]
+    if any(r[6] for r in rows):  # More than one layer a cap
+        title = "Cap layers [mm] (stagger: to the next layer's end)"
+    else:
+        header, rows, title = [h for h in header if h != "stagger"], [r[:6] + r[7:] for r in rows], "Caps [mm]"
     y_t = yw - 0.3 - 0.11 * (below > 1)
-    bottom = _table(page, (EDGE, y_t), header, rows, title="Cap layers [mm] (stagger: to the next layer's end)")
+    bottom = _table(page, (EDGE, y_t), header, rows, title=title)
     wrows = []
     for k, p in enumerate(webs):
         y0, y1 = _flat_span(p)
@@ -1407,8 +1411,7 @@ def sheet_pod(params, perf, ctx):
             *([["motor's shaft: down in front / to the right; shims, either way", f"{params['motor_down']:g} / {params.get('motor_right') or 0:g} deg; " + " and ".join(f"{v:g}" for v in pod.shims) + " deg"]]
               if params.get("motor_down") is not None else []),
             ["CG range by the battery's travel", f"{x_cg - dx:.1f} .. {x_cg + dx:.1f}"],
-            ["neutral point x; static margin, at the design speed", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"],
-            ["the least static margin of all speeds", "lower: on the design page"]]
+            ["neutral point x; static margin, at the design speed", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"]]
     _table(page, (EDGE, page.bottom + LINE * (len(rows) + 1)), ["pod", "mm"], rows)
     srows = [[f"S{k + 1}", f"{xq:.1f}", f"{xq - xs_[0][0]:.1f}", f"{zq:.1f}", f"{wq:.1f}", f"{hq:.1f}", f"{e:g}"]
              for k, (xq, zq, wq, hq, e) in enumerate(xs_)]

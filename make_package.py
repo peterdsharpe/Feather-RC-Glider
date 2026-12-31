@@ -638,7 +638,7 @@ def more_current(perf: dict, power: dict, extra: float = 0.05) -> dict:
 HOURS_LEFT_OUT = dict(
     servo_test=("Servos: measure stroke, idle current, and what they lift", 45),
     trial_cut=("Trial cut of the smallest pieces, a leading edge, and a rib’s tail", 45),
-    trial_joint=("Trial root joint: cut, glue and load it", 60),
+    trial_joint=("Trial root joint: cut, glue in two goes, and load it", 75),
     trial_rib_joint=("Trial rib joint: glue it, clamp it to a board, and load it", 45),
     trial_tail=("Trial rib tail: glue it, film it, and load it", 45),
     trial_film=("Trial frame of film: shrink it, and measure the strip’s bow", 20),
@@ -943,7 +943,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}, hands_off), limits=limits(params, settings), joint=joint(params), mount=mount(params, perf), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf), repairs=repairs.page(params, perf),
-        hands_off=hands_off, mix=sequence.power_mix(params, perf, hands_off) if hands_off and params.get("motor_down") is not None else None, never={k: never[k] for k in ("divergence", "measured")} | dict(speed=never["never"]),
+        rib_joint=sequence.rib_joint(params, perf) if params["wing_construction"] in ("A", "A'") else None, hands_off=hands_off, mix=sequence.power_mix(params, perf, hands_off) if hands_off and params.get("motor_down") is not None else None, never={k: never[k] for k in ("divergence", "gentle", "measured")} | dict(speed=never["never"]),
         gust=dict(speed=load["gust_velocity"], load_factor=load["n_gust"], airspeed=load["speed"]) if (load := (data.get("structure") or {}).get("load_factor")) else None,
         handling=repairs.loads(params, perf) if params["wing_construction"] in ("A", "A'") else None,
         what_if=errors, low_lift=low_lift(errors, perf, min_sink), film_limits=film_limits(params, perf),

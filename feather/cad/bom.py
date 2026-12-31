@@ -232,12 +232,12 @@ def stock_to_buy(params, parts) -> list[dict]:
     plates = covers([p for p in flat if p.name in ("dihedral_brace", "jig_dummy_brace")])
     if plates:
         w, h = np.max([_bbox(p.outline) for p in plates], axis=0)
-        n, long = sum(copies(p) for p in plates) + 1, sequence.trial_joint(params)["long"]  # And the trial joint's
+        (long, apart), n = (sequence.trial_joint(params)[k] for k in ("long", "apart")), sum(copies(p) for p in plates) + 1  # And the trial joint's
         w_all = max(w, long)
         out.append((f"{plates[0].material} plate, {plates[0].thickness:g} mm" + (" or 3/16 in" if plates[0].thickness == 5 else "") + ", T651 as good, no other alloy", f"{np.ceil((w_all + 10) / 10) * 10:.0f} x {np.ceil(_with_spare(n) * (h + 3) / 10) * 10:.0f}",
                     f"brace and dummy: {n - 1} strips {w:.0f} x {h:.0f}; trial joint: one {long:.0f} x {h:.0f}", 1))
         root = builtup.station(params, 0.0)
-        out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(root.h_web):.0f} mm, spruce", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to {root.h_web:.2f} high", 1))
+        out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(apart):.0f} mm, spruce", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to {apart:.2f} high", 1))
     films = covers([p for p in flat if p.group == "film"])
     if films:
         w, h = np.max([_bbox(p.outline) for p in films], axis=0)

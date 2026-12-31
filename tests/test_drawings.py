@@ -493,7 +493,11 @@ def test_build_sequence(name):
     assert kg * 9.81 / 2 * sequence.TRIAL_ARM * 1e-3 == pytest.approx(builtup.FITTING_FACTOR * brace["moment"], rel=0.03)
     assert promised["plate"] / kg == pytest.approx(brace["yield_margin"], rel=0.05) and "stays bent" in note  # Aluminium: it bends for good before it breaks
     # The glue's force is the moment over the caps' distance, which is the wing's: so what goes first is the same
-    assert f"{builtup.station(params, 0.0).h_web:.2f} deep, as far apart as the wing's" in text[at("Make its two stubs of spar")]
+    t, root = sequence.trial_joint(params), builtup.station(params, 0.0)
+    assert f"{t['apart']:.2f} deep, which leaves the wing's gap for the glue" in text[at("Make its two stubs of spar")] and t["apart"] - t["deep"] == pytest.approx(2 * builtup.brace_gap(params))
+    glue = kg * 9.81 / 2 * sequence.TRIAL_ARM / (t["apart"] + root.stack) / (t["into"] * min(brace["thickness"], root.cap_width))  # [MPa]
+    assert glue == pytest.approx(builtup.FITTING_FACTOR * brace["force"] / brace["bond_area"], rel=0.03)
+    assert all(f"{t['gap']:.1f} mm of" in s for s in (text[at("Glue it first as the wing's right half")], text[at("At once set it in slow epoxy")], note))
     assert promised["glue"] / kg == pytest.approx(brace["bond_margin"], rel=0.05) and f"the {first} should go first, as in the wing" in text[at("Note what gave")]
     assert first == ("plate" if brace["yield_margin"] <= brace["bond_margin"] else "glue")
     assert f"{builtup.brace_trial_depth(params):.2f} mm deep, as the brace is at its middle" in text[at("Make a trial root joint")]  # As weak as the real plate at its weakest
@@ -569,6 +573,10 @@ def test_the_first_flights_take_the_simulator_s_trims():
     assert lim["checked"] <= lim["never"] <= lim["divergence"] / structure.AEROELASTIC_MARGIN and lim["never"] < lim["dive"]
     shares, speeds = zip(*lim["measured"])
     assert shares[0] == structures.BAD_CASE["balsa"] and speeds[0] == lim["never"] and list(speeds) == sorted(speeds) and speeds[-1] <= lim["dive"]
+    full = structures.full_elevator(d.make_design(params))
+    sheet = np.asarray(structures.construction_margins(d.make_design(params), perf)["margins"]["dbox_buckling_1g"])
+    assert np.interp(lim["gentle"], full["speed"], full["load_factor"]) == pytest.approx(1 / np.max((1 - sheet) / (1 + sheet)), rel=0.05) and lim["gentle"] < lim["maneuvering"]
+    assert any(f"only under {lim['gentle']:.1f}" in s and f"over {lim['maneuvering']:.1f}, never" in s for s in text)
     mark = next(s for s in text if s.startswith("Write on the wing how fast"))
     rise = 300 * np.radians(sequence.box_twist(params)["twist"])
     assert f"{speeds[0]:.1f} m/s up to {rise / shares[0]:.0f} mm" in mark and all(f"{v:.1f} at {rise / share:.0f}" in mark for share, v in lim["measured"][1:])
