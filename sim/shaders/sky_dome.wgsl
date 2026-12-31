@@ -126,7 +126,8 @@ var<workgroup> wholes: array<f32, HANDS>;
 // How high the land stands in each direction, as the rise of a ray that just clears it before it is up among the clouds: under it none can be seen
 @group(1) @binding(7) var<storage, read_write> skyline_out: array<f32, SKYLINE>;
 @compute @workgroup_size(64) fn skyline(@builtin(global_invocation_id) id: vec3u) {
-  let a = (f32(id.x) / f32(SKYLINE) * 2.0 - 1.0) * PI;
+  let i = id.x + u32(cloudy.made.z);
+  let a = (f32(i) / f32(SKYLINE) * 2.0 - 1.0) * PI;
   let eye = globals.eye.xyz;
   var most = -1.0;
   for (var i = 0; i < 64; i++) {
@@ -135,5 +136,5 @@ var<workgroup> wholes: array<f32, HANDS>;
     if (max(abs(p.x), abs(p.y)) > LAYER_HALF[1] - 10.0) { break; }
     most = max(most, (min(ground_at(p), cloudy.slab.x) - eye.z) / t);
   }
-  skyline_out[id.x] = most;
+  skyline_out[i] = most;
 }
