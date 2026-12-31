@@ -16,9 +16,10 @@ const TIMES: usize = 4;
 /// At least so many rounds, and for so long [ms]: a card at rest takes a while to come to its full clock.
 const ROUNDS: usize = 4;
 const LONG: f64 = 250.0;
-/// A round's time [ms] up to which the high level, and the medium one, are likely to come sixty times a second.
-const HIGH: f64 = 3.0;
-const MEDIUM: f64 = 7.0;
+/// A round's time [ms] up to which things are made for the high level, and for the medium one. An RTX 4090 took 14 from rest, an Intel UHD 57: this
+/// tells kinds of cards apart, and how large their memory is likely to be. What comes in time is found with the pictures themselves.
+const HIGH: f64 = 20.0;
+const MEDIUM: f64 = 35.0;
 
 /// The level to make things for, and the time that says so [ms]. `clock`: the time now [ms].
 pub async fn level(gpu: &Gpu, clock: &dyn Fn() -> f64) -> (Level, f64) {

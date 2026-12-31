@@ -249,6 +249,7 @@ window.FeatherSimulator = (function () {
     watch() {
       const p = this.picture = JSON.parse(this.sim.pace()), said = this.$('[data-now]');
       if (said) said.textContent = this.pictured();
+      if (p.lost) return this.end('The graphics card’s driver stopped the picture. Start again.');
       if (!p.slow || this.ready || this.prefs.told_slow) return;
       this.prefs.told_slow = true;
       this.save();

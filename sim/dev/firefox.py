@@ -1,4 +1,5 @@
-"""The tab Fly of a package in a Firefox of its own on Windows (a new profile, without a window), on either graphics card: what pace it holds.
+"""The tab Fly of a package in a Firefox of its own on Windows (a new profile, minimized), on either graphics card: what pace it holds. Without a
+window Firefox has no canvas for WebGPU, and a minimized one gets no animation frames: they are made up here, sixty a second.
 
     /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/firefox.py build/feather-A-fly [--intel] [--seconds 25]"""
 import argparse, functools, http.server, json, queue, sys, threading
@@ -13,8 +14,12 @@ SCRIPT = """<script>
 const say = o => fetch('/said', { method: 'POST', body: JSON.stringify(o) }), POWER = '%s';
 addEventListener('error', e => say({ error: e.message })); addEventListener('unhandledrejection', e => say({ error: String(e.reason && e.reason.stack || e.reason) }));
 addEventListener('load', async () => {
+  say({ page: 'loaded', WebGPU: !!navigator.gpu });
   Object.defineProperty(document, 'hidden', { get: () => false }); Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
   const ask = GPU.prototype.requestAdapter; GPU.prototype.requestAdapter = function (o) { return ask.call(this, { ...o, powerPreference: POWER }); };
+  const asked = [], bell = new MessageChannel(), first = performance.now(); let k = 0;
+  bell.port1.onmessage = () => { const now = performance.now(), at = Math.floor((now - first) * 0.06); if (at > k) { k = at; for (const f of asked.splice(0)) f(first + k / 0.06); } bell.port2.postMessage(0); };
+  window.requestAnimationFrame = f => asked.push(f); bell.port2.postMessage(0);
   document.querySelector('[data-start]').click();
   const start = performance.now();
   while (!document.querySelector('.fly.flying')) { if (performance.now() - start > 110000) return say({ error: document.querySelector('#fly').textContent }); await new Promise(r => setTimeout(r, 50)); }
@@ -62,11 +67,11 @@ def main():
     server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), functools.partial(Page, directory=str(a.package.resolve())))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     folder = "$env:TEMP\\feather-firefox-rig"
-    with turn(alone=True):
+    with turn(True, a.intel):
         try:
-            prefs = "; ".join(f"user_pref(\\\"{k}\\\", {json.dumps(v)})" for k, v in PREFS.items()) + ";"
+            prefs = "; ".join(f'user_pref("{k}", {json.dumps(v)})' for k, v in PREFS.items()) + ";"
             _powershell(f"New-Item -ItemType Directory -Force {folder} | Out-Null; Set-Content {folder}\\user.js '{prefs}'")
-            _powershell(f"Start-Process '{EXE}' -ArgumentList \"--headless --no-remote --width 1920 --height 1080 --profile {folder} http://localhost:{server.server_address[1]}/index.html#tab=fly\"")
+            _powershell(f"Start-Process -WindowStyle Minimized '{EXE}' -ArgumentList \"-no-remote -width 1920 -height 1080 -profile {folder} http://localhost:{server.server_address[1]}/index.html#tab=fly\"")
             while True:
                 o = said.get(timeout=150)
                 print({k: round(v, 1) if isinstance(v, float) else v for k, v in o.items()}, flush=True)
