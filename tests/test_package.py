@@ -84,12 +84,14 @@ def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
     assert "trial joint" in cap["stock"] and max(caps) < bom.CARBON_LENGTH
     films = sum(bom.copies(q) for q in parts if q.group == "film")
     assert next(r for k, r in rows.items() if k.startswith("Mylar"))["quantity"] > films
-    assert any(k.startswith("hardwood strip") for k in rows) and any(k.startswith("carbon plate") for k in rows)
+    assert any(k.startswith("hardwood strip") for k in rows) and any(k.startswith("7075-T6 aluminium plate") for k in rows)
     if p.get("vtail_skin") == "glass":
         wing = 2 * 0.06 * span if name.startswith("H") else 0.0  # Its nose's, both surfaces of some 60 mm at the least
         assert float(next(r for k, r in rows.items() if "E-glass" in k)["quantity"]) > wing + sum(q.area() * bom.copies(q) for q in parts if q.group == "vtail_skin") * 1e-6
     table = next(r for r in bom.tools(p) if "joining" in r["parts"])
     assert float(table["size_mm"].split(" x ")[0]) >= p["span"] * 1e3
+    straight = next(r for r in bom.tools(p) if r["parts"].startswith("straightedge"))
+    assert f"{bom.joining_length(p):.0f} mm" in straight["size_mm"] and any("alcohol" in r["parts"] for r in bom.consumables(p))
     out = list(csv.DictReader(open(bom.write_csv(bom.bom_rows(parts), tmp_path / "bom.csv", None, bom.stock_to_buy(p, parts)))))
     assert sum(r["group"] == "stock to buy" for r in out) == len(rows)
 

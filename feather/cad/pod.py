@@ -66,6 +66,7 @@ mount_web = 0.8  # Thickness of its four webs
 ### The motor's shims: wedges between its plate and the mount, to lean the shaft a little more, whichever way each is turned
 shims = (1.0, 2.0)  # [deg]
 shim_least = 0.6  # Where it is thinnest [mm] (judged: three layers)
+shim_gap = 3.0  # In its ring, for the motor's leads, 1.2 across, one after another [mm] (judged): they are soldered to the brick by then
 
 ### Avionics mount [mm]
 tray = geo.pod_tray * MM  # Floor under the brick, and roof over the battery
@@ -510,7 +511,7 @@ def motor_plate_part(params: dict) -> cq.Workplane:
 def motor_shim(params: dict, lean: float) -> cq.Workplane:
     """
     A wedge [mm], in PETG, between the motor's plate and the ring of its mount, that leans the shaft's front by `lean` [deg] away from its thick side: a ring like the mount's, with an
-    ear for a screw at every quarter turn, so that it goes in four ways round, and a notch for each degree in its rim, on the thick side. Drawn along the boom's axis, its flat
+    ear for a screw at every quarter turn, so that it goes in four ways round, a gap between two of them on the thin side, by which it slips over the motor's leads, and a notch for each degree in its rim, on the thick side. Drawn along the boom's axis, its flat
     face at x_nose, thick on the right.
     """
     _, z, x = motor_axis(params)
@@ -524,6 +525,7 @@ def motor_shim(params: dict, lean: float) -> cq.Workplane:
     for k in range(round(lean)):
         t = onp.radians(14 + 7 * k)
         ring = ring.cut(_rod(x - 10, x + 1, r * onp.cos(t), z + r * onp.sin(t), 0.5))
+    ring = ring.cut(_box(x - 10, x + 1, 0, r + 1, -shim_gap / 2, shim_gap / 2).rotate((0, 0, 0), (1, 0, 0), 225).translate((0, 0, z)))
     front = [(x - shim_least - (y + r) * onp.tan(onp.radians(lean)), y) for y in (-r - 5, r + 5)]
     return ring.cut(cq.Workplane("XY", origin=(0, 0, z - 30)).polyline([*front, (x - 20, r + 5), (x - 20, -r - 5)]).close().extrude(60))
 
@@ -1132,7 +1134,7 @@ def shim_parts(params: dict) -> list:
     lay = onp.array([[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]])  # Its flat face down
     return [SolidPart(name=f"motor_shim_{lean:g}deg", group="jig_motor_shim", material="PETG", density=petg_density, shape=(shape := motor_shim(params, lean)).val(), mirrored_twin=False,
                       frame="own", printed=True, print_placement=_bed(shape, lay),
-                      label=f"wedge of {lean:g} deg between the motor's plate and mount, {shim_least:g} to {shim_thickness(params, lean)[1]:.1f} mm thick, flat face down, 0.1 mm layers: for the first flights, only if she turns under power")
+                      label=f"wedge of {lean:g} deg between the motor's plate and mount, {shim_least:g} to {shim_thickness(params, lean)[1]:.1f} mm thick, open for the leads, flat face down, 0.1 mm layers: for the first flights, only if she turns under power")
             for lean in shims]
 
 

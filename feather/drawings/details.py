@@ -214,7 +214,7 @@ def sheet_wing_mount(params, perf, ctx):
     mount = by["wing_mount"].shape.val()
     m = wing_mount.layout(params)
     zb = geo.boom_z * MM
-    fills = dict(root_block="#9db8d6", dihedral_brace="#707070", wing_screw_front="#f4f4f4", wing_screw_rear="#f4f4f4", wing_insert_front="#d8b13a", wing_insert_rear="#d8b13a")
+    fills = dict(root_block="#9db8d6", dihedral_brace="#e2e6ea", wing_screw_front="#f4f4f4", wing_screw_rear="#f4f4f4", wing_insert_front="#d8b13a", wing_insert_rear="#d8b13a")
     inner = {k: assembly.part_shape(by[k]) for k in fills}
     boom = _slab(pod.boom(params), 0.0, m["x_tail"] + 4)
 
@@ -229,7 +229,7 @@ def sheet_wing_mount(params, perf, ctx):
     Q = lambda p: o + s2 * np.asarray(p, dtype=float)  # noqa: E731
     page.polygon(Q(np.concatenate([np.stack([root[0], root[2]], 1)[keep], np.stack([root[0], root[1]], 1)[keep][::-1]])), lw=dr.THIN * 1.5, fill="#f4e8cc", zorder=2)
     _draw(page, [(cut(boom), FILL["boom"]), (cut(mount), FILL["printed"]), *[(cut(inner[k]), fills[k]) for k in fills]], "side", o, s2)
-    page.text((dr.EDGE, Q([0, 17])[1]), "Cut in the plane of symmetry, 2:1, with the wing's root section and its block (blue), brace (dark) and inserts (brass)", weight="bold")
+    page.text((dr.EDGE, Q([0, 17])[1]), "Cut in the plane of symmetry, 2:1, with the wing's root section and its block (blue), brace (light grey) and inserts (brass)", weight="bold")
     x0, x1, z0, z1 = m["hold"]
     z_low = zb - m["r_out"]
     page.polygon(Q([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]), lw=dr.THIN * 2, fill="none", zorder=8)
@@ -306,7 +306,7 @@ def sheet_root_joint(params, perf, ctx):
     s = n / dr.IN
     page = dr.Page("Detail: root joint", dr.TABLOID, f"{n}:1")
     page.heading(f"Root joint at {n}:1: the dihedral brace, on edge between the spar caps, in the web's place, leaning as they do",
-                 f"{b['thickness']:g} mm carbon plate, {2 * b['arm']:.1f} long. Its edges, square, are glued to the caps' inner faces with slow epoxy, its front face to the wing mount's block.")
+                 f"{b['thickness']:g} mm {part.material} plate, {2 * b['arm']:.1f} long. Its edges, square, are glued to the caps' inner faces with slow epoxy, its front face to the wing mount's block.")
     # Plan: y to the right, x aft down the sheet, unfolded along each half
     o = np.array([page.size[0] / 2, page.top - 1.05 - s * ahead])
     x_0 = root.x_spar + b["slope"] * y_s
@@ -343,7 +343,7 @@ def sheet_root_joint(params, perf, ctx):
     page.polygon([P(-w_b[1], max(x_solid, root.x_spar - 8.5)), P(w_b[1], max(x_solid, root.x_spar - 8.5)), P(w_b[1], x_b - t_b / 2), P(-w_b[1], x_b - t_b / 2)], lw=dr.OUTLINE, fill="#9db8d6", zorder=4)
     page.text(P(w_b[1] / 2, root.x_spar - 7.2), "block", ha="center", zorder=9)
     page.polygon([P(-b["arm"], x_b - t_b / 2), P(b["arm"], x_b - t_b / 2), P(b["arm"], x_b + t_b / 2), P(-b["arm"], x_b + t_b / 2)],
-                 lw=dr.OUTLINE, fill="#444444", zorder=6)
+                 lw=dr.OUTLINE, fill="#e2e6ea", zorder=6)
     page.text([P(-reach, 0)[0], page.top - 0.85], "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
     page.line([P(0, root.x_spar - 8.5), P(0, root.x_spar + 11)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}", text_side=1)
@@ -373,7 +373,7 @@ def sheet_root_joint(params, perf, ctx):
             quad = [[side * (y * np.cos(g) - z * np.sin(g)), y * np.sin(g) + z * np.cos(g)] for y, z in
                     [*zip(y_s + ys, z_in), *zip(y_s + ys[::-1], z_out[::-1])]]
             page.polygon([E(q) for q in quad], lw=dr.THIN, fill="#9a9a9a", zorder=3)
-    page.polygon(E(uv), lw=dr.OUTLINE, fill="#666666", zorder=4)
+    page.polygon(E(uv), lw=dr.OUTLINE, fill="#e2e6ea", zorder=4)
     page.text(E([-reach, z_top]) + [0, 0.15], "Brace from behind, as it stands in the airplane, between the caps (its outline is square to its own plane)", weight="bold")
     lo, hi = uv.min(axis=0), uv.max(axis=0)
     page.dimension(E([lo[0], lo[1]]), E([hi[0], lo[1]]), -0.45, f"{hi[0] - lo[0]:.1f}", text_side=1)
@@ -387,7 +387,7 @@ def sheet_root_joint(params, perf, ctx):
         f"It is {b['height']:.2f} deep at the middle, square to its edges (straight up it measures more, as the arms rise), its edges square to its faces: as deep as passes between the caps all the way in. Leaning {abs(np.degrees(np.arctan(b['lean']))):.1f} deg it leaves {builtup.BRACE_GLUE:g} mm of glue at one corner of each edge and "
         f"{builtup.BRACE_GLUE + b['thickness'] * wedge:.2f} at the other; a bevel would gain 0.2 mm of depth, and take filing two slopes on each of two plates.",
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
-        f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps. It goes into the right half on the "
+        f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps just before they are glued, wipe them, and work the epoxy in at once: aluminium skins over within minutes, and bare on carbon, damp, it corrodes, so a film of epoxy goes between them everywhere. It goes into the right half on the "
         "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 120)
     return [page]
 

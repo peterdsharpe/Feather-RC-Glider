@@ -525,11 +525,16 @@ def test_the_shims_lean_the_shaft_any_way():
                 screw = cq.Solid.makeCylinder(1.0, 30, cq.Vector(x - 20, side * pod.plate_screw_y, geo.boom_z * 1e3), cq.Vector(1, 0, 0))
                 assert t.intersect(screw).Volume() < 1e-6
         assert part.frame == "own" and part.printed and part.mass() < 0.15e-3
+        # A C: a lead in its middle leaves it through the gap, on the thin side; whole all round but there, and by the ears of both screws
+        z, a = geo.boom_z * 1e3, onp.radians(225)
+        path = lambda d_, angle: cq.Solid.makeBox(20, r + 5, d_, cq.Vector(x - 15, 0, z - d_ / 2)).rotate(cq.Vector(0, 0, z), cq.Vector(1, 0, z), angle)  # noqa: E731
+        assert s.intersect(path(2.5, onp.degrees(a))).Volume() < 1e-6 and 2.5 > 2 * 1.2
+        assert all(s.intersect(path(0.5, angle)).Volume() > 0.05 for angle in range(0, 360, 15) if abs(angle - 225) > 14 and angle % 90)
     names = {p.name for p in jig.parts(params)}
     assert {"motor_shim_1deg", "motor_shim_2deg"} <= names and "motor_shim" in " ".join(r["parts"] for r in bom.bom_rows(jig.parts(params)))
     assert not any(p.name.startswith("motor_shim") for p in pod.parts(params)) and pod.shim_parts(load("A_gentle_small")) == []
     last = " ".join(sequence.build_sequence(params, json.loads((ROOT / "designs" / "feather.performance.json").read_text()))[-1][1])
-    assert "full throttle, high up, the stick centered. Which way does it turn?" in last and "thick side (notched) on the side it turned to" in last
+    assert "60% throttle, high up, the stick centered. Which way does it turn?" in last and "leads through its gap" in last and "thick side (notched) on the side it turned to" in last
 
 
 def test_the_blades_are_twisted_to_their_pitch():

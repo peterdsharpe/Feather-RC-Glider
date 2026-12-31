@@ -64,11 +64,11 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
       distribution linearly (LiftingLine; `loads` at min sink).
     - Gust: a sharp-edged vertical gust of `gust_velocity` [m/s] (a strong thermal edge or a gusty
       day near the ground), without alleviation: n = 1 + rho U V a / (2 W/S), with a from Helmbold's
-      equation. This is conservative: so light an airplane rises with a gust.
+      equation; and no more than the stall's, for past it the wing makes no more lift.
     - The motor climb (thrust 0.59 N, below the weight) and the hand launch (about 5 m/s) load the
       wing less than either.
 
-    The limit is the smaller of the two, but at least `N_LIMIT_MIN`, as full-size sailplanes. Returns a
+    The limit is the gust's, but at least `N_LIMIT_MIN`, as full-size sailplanes. Returns a
     dict with all of these.
     """
     CL = perf["CL"]
@@ -79,13 +79,14 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
     lift_slope = 2 * np.pi * AR / (2 + (AR**2 + 4) ** 0.5)  # Helmbold, per radian
     wing_loading = perf["mass"] * hw.g / perf["wing_area"]
     n_stall = CL_max / CL * speed_ratio**2
-    n_gust = 1 + 1.225 * gust_velocity * V * lift_slope / (2 * wing_loading)
+    n_gust = min(n_stall, 1 + 1.225 * gust_velocity * V * lift_slope / (2 * wing_loading))
     return dict(
         speed=V,
         CL_max=CL_max,
         n_stall=n_stall,
         n_gust=n_gust,
-        n_limit=max(min(n_stall, n_gust), N_LIMIT_MIN),
+        gust_velocity=gust_velocity,
+        n_limit=max(n_gust, N_LIMIT_MIN),
         lift_slope=lift_slope,
         wing_loading=wing_loading,
     )
@@ -686,6 +687,19 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict, lift_ahead: float = 0.0)
         tip_twist_inviscid=float(np.asarray(aero["twist_deg"])[-1]),
         GJ_root=float(ws["GJ"][0]),
     )
+
+
+BAD_CASE = dict(balsa=0.75, lift_ahead=0.03)  # A quarter softer balsa, and the lift 3% of the chord farther ahead, as far as the page's own static margin moves from speed to speed (judged)
+
+
+def divergence_speed(dsn: d.Design, condition: dict, balsa: float = 1.0, lift_ahead: float = 0.0) -> float:
+    """The wing's divergence speed [m/s] (`wing_aeroelasticity`) with `balsa` times the shear modulus that the model takes, and its lift `lift_ahead` [chords] farther ahead."""
+    kept = hw.balsa_shear_modulus
+    hw.balsa_shear_modulus = balsa * kept
+    try:
+        return wing_aeroelasticity(dsn, condition, lift_ahead=lift_ahead)["divergence_speed"]
+    finally:
+        hw.balsa_shear_modulus = kept
 
 
 def dive_twist(dsn: d.Design, perf: dict) -> dict:

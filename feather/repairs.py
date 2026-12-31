@@ -120,8 +120,8 @@ def table(params, perf) -> list:
     """The breaks, the likeliest first within a part: [dict(part, cause, often, then, field, home, time, grams, ballast)]; `grams` that the
     repair adds and the nose `ballast` that asks for, both None where it adds nothing; `field` and `home`, what to do there ("" if nothing; with no `field`, do not fly it before the repair)."""
     q, g = loads(params, perf), _grams(params)
-    span = lambda v: f"{_round(v[0])} to {_round(v[1])} g" if _round(v[0]) != _round(v[1]) else f"{_round(v[0])} g"  # noqa: E731
-    one = lambda v: f"{v / 1e3:.1f} kg" if v >= 950 else f"{_round(v)} g"  # noqa: E731
+    span = lambda v: f"{rounded(v[0])} to {rounded(v[1])} g" if rounded(v[0]) != rounded(v[1]) else f"{rounded(v[0])} g"  # noqa: E731
+    one = lambda v: f"{v / 1e3:.1f} kg" if v >= 950 else f"{rounded(v)} g"  # noqa: E731
     s, soft = SPLINT, f"{hw.lw_asa_softens:.0f} C"
     rows = [
         ("Rib's tail", f"A thumb, stiff grass, a sleeve on the trailing edge: at a rib {span(q['rib_down'])} down, {span(q['rib_up'])} up", "a few a season",
@@ -158,7 +158,7 @@ def table(params, perf) -> list:
     return [dict(zip(keys, r[:7]), grams=None if r[7] is None else float(g[r[7]][0]), ballast=None if r[7] is None else float(g[r[7]][0] * ballast(params, g[r[7]][1]))) for r in rows]
 
 
-def _round(v) -> int:
+def rounded(v) -> int:
     """A load as it is said: to 1 g under 100, to 10 above."""
     return int(round(v)) if v < 100 else int(round(v / 10) * 10)
 

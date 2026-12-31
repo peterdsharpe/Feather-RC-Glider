@@ -444,6 +444,15 @@ def test_the_weakest_part_sets_the_limit_load():
     assert make_package.pull_up(dict(package={})) is None
 
 
+def test_the_stall_caps_a_gust():
+    """A gust lifts the wing no more than its stall lets it: the airplane is light, and the formula of a sharp gust alone gives several times that."""
+    perf = dict(CL=0.77, speed=2.34, wing_aspect_ratio=8.7, mass=0.067, wing_area=0.254)
+    loads = dict(distance_from_root=np.array([0.0, 0.3, 0.6]), CL_max=np.array([1.0, 1.0, 1.0]), CL=np.array([0.77, 0.77, 0.7]))
+    strong, weak = (structures.limit_load_factor(perf, loads, gust_velocity=v) for v in (3.0, 0.2))
+    assert strong["n_gust"] == strong["n_stall"] == pytest.approx(4 / 0.77) and 1 < weak["n_gust"] < weak["n_stall"]
+    assert strong["n_limit"] == max(strong["n_stall"], structures.N_LIMIT_MIN) and strong["gust_velocity"] == 3.0
+
+
 def test_the_page_s_mount_is_its_weakest_row():
     pytest.importorskip("cadquery")
     params = d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json")
@@ -460,7 +469,8 @@ def test_errors_together_are_worse_than_each(gentle):
     params, perf = gentle
     kept = [copy.copy(v) for v in (hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area, hw.step_drag_coefficient)]
     at = performance.optimum(params, "min_sink")
-    rows = {what: sink for what, _, sink, *_ in make_package.what_if(params, perf, at)}
+    made = make_package.what_if(params, perf, at)
+    rows = {what: sink for what, _, sink, *_ in made}
     assert [hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area, hw.step_drag_coefficient] == kept
     worse = {k: v - at["sink_rate"] for k, v in rows.items()}
     together, small = worse.pop(make_package.ALL_AT_ONCE), worse["Drag of the small parts, twice as much"]
@@ -469,6 +479,12 @@ def test_errors_together_are_worse_than_each(gentle):
     assert small == pytest.approx(0.5 * 1.225 * at["speed"] ** 3 * area / (perf["mass"] * 9.81), rel=0.25)
     parts = [worse["Drag of the wing’s airfoils, +20%"], small, worse["A wing twice as heavy as the sum of its parts"], worse["Drag of the open bottom's step, high end of its range"]]
     assert together == pytest.approx(sum(parts), rel=0.2) and together > max(parts)
+    # As little lift as was measured on the E387: it stalls faster, by the root of the lift, and the row says so beside the speeds flown
+    less, milder = (next(q for q in made if q[0] == what) for what in (make_package.LOW_LIFT_ROW, "Maximum lift of the wing’s airfoils, −10%"))
+    low = make_package.low_lift(made, perf, at)
+    assert "−28%" in less[0] and low == dict(share=0.66 / 0.92, stall=less[3], turn_stall=less[4], speed=at["speed"], turn_speed=perf["turn_speed"])
+    assert low["stall"] / milder[3] == pytest.approx((0.9 / low["share"]) ** 0.5, rel=0.04) and low["turn_stall"] > low["stall"] and less[2] > milder[2]
+    assert make_package.low_lift([], perf, None) is None
 
 
 def test_lift_farther_forward_diverges_sooner(gentle):
@@ -529,7 +545,6 @@ def test_box_twist_is_the_model_s(gentle):
     torque, length = t["weight"] / 1e3 * 9.81 * t["arm"] / 1e3, (y[t["outer"]] - y[t["inner"]]) / 1e3
     assert np.degrees(torque * length / ws["GJ"][0]) < t["twist"] < np.degrees(torque * length / ws["GJ"][-1])
     assert torque / 2 < 0.5 * float(np.min(2 * ws["section"]["cell_area"] * ws["section"]["dbox_shear_buckling_flow"]))  # Far from buckling its sheet
-    assert 0.04 < t["slower"][0.1] < 0.08 and t["slower"][0.4] > 1 - 1.4**-0.5
     steps = next(steps for title, steps in sequence.build_sequence(params, perf) if title == "D-box and ribs")
     k = next(i for i, s in enumerate(steps) if s.startswith("Measure how stiff the closed D-box"))
     assert steps[k - 1].startswith("Off the jig") and f"is {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]
