@@ -2,10 +2,12 @@
   Its head: how many vertices, indices and groups (u32). A vertex (28 bytes): place, world axes [m] (3 f32), normal (3 i8) and one of SKINS (u8), u and v
   along the surface [m] (2 f32), tint, linear, over 1 (3 u8), and one number of the skin's own (u8). Then the indices (u32), and the groups: name (16
   bytes), first index and count (u32), least and most of its place (6 f32). Last the cows: how many (u32), and of each its pose, place, heading [rad from
-  north] and tilt [rad] (6 f32)."""
+  north] and tilt [rad] (6 f32); and for each group how many of its triangles belong to things as large as each of SIZES (8 u32): they come first."""
 import struct
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 
 # As in shaders/props.wgsl. The first ones are the materials' layers that wear them
 SKINS = dict(rock=3, scree=4, planks=9, grey=10, slate=11, shingle=12, plaster=13, plain=32, tin=33, glass=34, cloth=35, ribbon=36, hide=37, wire=38)
@@ -96,15 +98,35 @@ class Mesh:
         self.add(place, normal, uv, tri, skin, **k)
 
 
+SIZES = 0.05 * 2.0 ** np.arange(8)  # [m]
+
+
+def by_size(places: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, list[int]]:
+    """A group's triangles, the largest things first, and how many of them belong to things of each of SIZES and more. A thing is what hangs
+    together; its size is the second of its three, as a post is not to be seen once it is thinner than a pixel, however tall."""
+    same = np.unique(np.round(places * 500).astype(np.int64), axis=0, return_inverse=True)[1].ravel()[triangles]
+    n = same.max() + 1
+    part = connected_components(coo_matrix((np.ones(2 * len(same)), (np.r_[same[:, 0], same[:, 1]], np.r_[same[:, 1], same[:, 2]])), (n, n)), directed=False)[1][same[:, 0]]
+    low, high = np.full((n, 3), np.inf), np.full((n, 3), -np.inf)
+    for k in range(3):
+        np.minimum.at(low, part, places[triangles[:, k]])
+        np.maximum.at(high, part, places[triangles[:, k]])
+    size = np.sort(high[part] - low[part], axis=1)[:, 1]
+    return triangles[np.argsort(-size, kind="stable")], [int((size >= s).sum()) for s in SIZES]
+
+
 def packed(groups: dict[str, Mesh], cows: np.ndarray) -> bytes:
-    vertices, indices, table, base, first = [], [], [], 0, 0
+    vertices, indices, table, sizes, base, first = [], [], [], [], 0, 0
     for name, m in groups.items():
         if not m.count:
             continue
-        v, i = np.concatenate(m.vertices), np.concatenate(m.indices) + base
+        v, i = np.concatenate(m.vertices), np.concatenate(m.indices)
+        i, counts = by_size(v["p"], i.reshape(-1, 3))
+        i = i.ravel() + base
+        sizes += counts
         table.append(name.encode()[:16].ljust(16, b"\0") + struct.pack("<II6f", first, len(i), *v["p"].min(0), *v["p"].max(0)))
         vertices.append(v.tobytes()), indices.append(i.astype("<u4").tobytes())
         base += len(v)
         first += len(i)
     print(base, "vertices,", first // 3, "triangles,", len(table), "groups")
-    return struct.pack("<III", base, first, len(table)) + b"".join(vertices) + b"".join(indices) + b"".join(table) + struct.pack("<I", len(cows)) + cows.astype("<f4").tobytes()
+    return struct.pack("<III", base, first, len(table)) + b"".join(vertices) + b"".join(indices) + b"".join(table) + struct.pack("<I", len(cows)) + cows.astype("<f4").tobytes() + struct.pack(f"<{len(sizes)}I", *sizes)

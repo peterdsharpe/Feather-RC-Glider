@@ -299,7 +299,7 @@ impl Renderer {
         breathe().await;
         layers.push(Box::new(Airplane::new(&gpu, &layouts, assets)));
         breathe().await;
-        layers.push(Box::new(crate::grass::Grass::new(&gpu, &layouts)));
+        layers.push(Box::new(crate::grass::Grass::new(&gpu, &layouts, quality.level)));
         layers.push(Box::new(AirLines::new(&gpu, &layouts)));
         breathe().await;
         if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, quality.level, assets) {
