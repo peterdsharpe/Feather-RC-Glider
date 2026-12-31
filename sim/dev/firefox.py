@@ -13,7 +13,7 @@ EXE = r"C:\Program Files\Mozilla Firefox\firefox.exe"
 PREFS = {"browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False, "app.update.enabled": False, "browser.aboutwelcome.enabled": False}
 SCRIPT = """<script>
 const say = o => fetch('/said', { method: 'POST', body: JSON.stringify(o) }), BURDEN = %d; let device;
-addEventListener('error', e => say({ error: e.message })); addEventListener('unhandledrejection', e => say({ error: String(e.reason && e.reason.stack || e.reason) }));
+addEventListener('error', e => say({ error: e.message })); addEventListener('unhandledrejection', e => say({ error: String(e.reason) + (e.reason && e.reason.stack || '') }));
 addEventListener('load', async () => {
   say({ page: 'loaded', WebGPU: !!navigator.gpu });
   Object.defineProperty(document, 'hidden', { get: () => false }); Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
@@ -24,11 +24,11 @@ addEventListener('load', async () => {
   document.querySelector('[data-start]').click();
   const start = performance.now();
   while (!document.querySelector('.fly.flying')) { if (performance.now() - start > 110000) return say({ error: document.querySelector('#fly').textContent }); await new Promise(r => setTimeout(r, 50)); }
-  const flight = document.querySelector('.fly').viewer; say({ seconds: (performance.now() - start) / 1000, first: flight.sim.pace(), card: flight.card });
+  const flight = document.querySelector('.fly').viewer; say({ seconds: (performance.now() - start) / 1000, first: flight.sim.pace(), card: flight.card, start: performance.getEntriesByType('mark').map(m => `${m.name.slice(8)} ${Math.round(m.startTime)}`).join(', ') });
   if (BURDEN) {  // Work of its own ahead of each picture, for the graphics card alone
     const module = device.createShaderModule({ code: `@group(0) @binding(0) var<storage, read_write> out: array<f32>;
       @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { var x = f32(id.x) * 0.001; for (var i = 0; i < ${BURDEN}; i++) { x = fract(sin(x) * 43.7 + 0.1); } out[id.x] = x; }` });
-    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } }), buffer = device.createBuffer({ size: 4 * 64 * 16384, usage: GPUBufferUsage.STORAGE });
+    const pipeline = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'main' } }), buffer = device.createBuffer({ size: 4 * 64 * 16384, usage: GPUBufferUsage.STORAGE });
     const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }] }), draw = flight.sim.draw;
     const work = () => { const e = device.createCommandEncoder(), p = e.beginComputePass(); p.setPipeline(pipeline); p.setBindGroup(0, group); p.dispatchWorkgroups(16384); p.end(); device.queue.submit([e.finish()]); };
     const t = performance.now(); for (let i = 0; i < 100; i++) work(); await device.queue.onSubmittedWorkDone(); say({ burden: (performance.now() - t) / 100 });

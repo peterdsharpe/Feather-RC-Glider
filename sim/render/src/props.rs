@@ -17,7 +17,7 @@ const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "props.wgsl", "p
 
 /// Where the pilot stands and his head turns, and the tip of the ribbon's rod (sim/world/pilot.py and `camp` in props.py) [m].
 const PILOT: DVec3 = DVec3::new(-0.4, -0.3, 0.0);
-const NECK: f64 = 1.53;
+const NECK: f64 = 1.559;
 const ROD: DVec3 = DVec3::new(3.0, 5.0, 1.88);
 /// Bytes of a vertex and of an instance's place: `Place` in shaders/props.wgsl, at the uniform's own steps.
 const VERTEX: usize = 28;

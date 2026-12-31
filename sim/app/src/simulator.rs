@@ -177,7 +177,8 @@ impl Simulator {
     /// graphics card, when something is first drawn with it. The last ones are as the flight begins, so that light and exposure have settled.
     async fn warm_up(&mut self, tell: &dyn Fn(f64)) {
         const FRAMES: usize = 4; // The far shadows' turns come round in as many
-        const TRIED: usize = 8;
+        const TRIED: [usize; 2] = [8, 24]; // More where only the clock tells, and that to 100 ms
+        let mut told = true;
         const AWAKE: f64 = 400.0; // [ms] A graphics card at rest takes a while to come to its full clock
         let hour = self.weather.hour;
         let kinds = [("onboard", 23.0), ("orbit", 12.0), ("pilot", hour)];
@@ -185,11 +186,11 @@ impl Simulator {
         for (i, (view, hour)) in kinds.into_iter().enumerate() {
             self.weather.hour = hour;
             self.set_view(view);
-            for k in 0..FRAMES {
+            for _ in 0..FRAMES {
                 self.draw(1.0 / 60.0);
-                tell((i * FRAMES + k + 1) as f64 / (kinds.len() * FRAMES) as f64);
-                self.renderer.gpu.breathe().await;
             }
+            tell((i + 1) as f64 / kinds.len() as f64);
+            self.renderer.gpu.breathe().await; // (Once a kind: Firefox says that all is done only ten times a second)
         }
         mark("frames");
         self.set_view("chase");
@@ -200,7 +201,8 @@ impl Simulator {
             loop {
                 self.renderer.took();
                 let start = now();
-                for _ in 0..TRIED {
+                let n = TRIED[!told as usize];
+                for _ in 0..n {
                     self.draw(1.0 / 60.0);
                 }
                 self.renderer.gpu.breathe().await;
@@ -208,11 +210,12 @@ impl Simulator {
                 // By the clock, or by the card's own account if that is less: of pictures one upon another its times overlap, and a browser may tell
                 // late that all is done
                 cost = took.iter().sum::<f64>() / took.len().max(1) as f64;
-                let whole = (now() - start) / TRIED as f64;
-                cost = if took.is_empty() { whole } else { cost.min(whole) };
-                if now() - begun > AWAKE {
+                let whole = now() - start;
+                cost = if took.is_empty() { (whole - 50.0).max(0.5 * whole) / n as f64 } else { cost.min(whole / n as f64) };
+                if now() - begun > AWAKE && (told != took.is_empty() || now() - begun > 5.0 * AWAKE) {
                     break;
                 }
+                told = !took.is_empty();
             }
             if !self.pace.as_mut().is_some_and(|pace| pace.choose(cost)) {
                 break;

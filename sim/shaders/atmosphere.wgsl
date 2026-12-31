@@ -13,7 +13,7 @@ const AEROSOL_ALBEDO = 0.93;                             // Continental backgrou
 const AEROSOL_HEIGHT = 1400.0;                           // The boundary layer, as a factor of e
 const SUN_COLOR = vec3f(1.092, 0.977, 0.958);            // Above the air, luminance 1
 const SUN_RADIUS = 0.00465;                              // [rad]
-const EARTH_ALBEDO = vec3f(0.075, 0.11, 0.055);          // Meadows, woods and rock from above (judged)
+const EARTH_ALBEDO = vec3f(0.100, 0.103, 0.088);         // Meadows, woods, rock, roads and roofs together: white walls over it are neutral to bluish in the shade (judged by photographs)
 
 struct Air { rayleigh: vec3f, aerosol: vec3f, ozone: vec3f }; // Extinction [1/m]
 fn aerosol_at_ground() -> f32 { return max(3.912 / globals.weather.z - 1.0e-5, 1.0e-6); } // Koschmieder's visibility, less the molecules' part
@@ -141,7 +141,9 @@ fn through_air(color: vec3f, rel: vec3f, uv: vec2f) -> vec3f {
   let d = length(rel);
   let air = air_between(d, uv);
   if (d < 150.0) { return color * clear_between(rel) * air.a + air.rgb; } // No cloud comes so near
-  let clear = color * clear_between(rel) * air.a + air.rgb;
+  var clear = color * clear_between(rel) * air.a + air.rgb;
+  // The land's map ends some 49 km off, while there is land and haze for 150 km: toward its end it goes over into the sky behind, or a line would show there
+  if (d > 22000.0) { clear = mix(clear, sky_luminance(rel / d, false), smoothstep(22000.0, 46000.0, d)); }
   if (max(globals.eye.z, globals.eye.z + rel.z) < min(globals.weather.y, LOWEST_CLOUD) - 80.0) { return clear; } // Under all clouds
   let c = textureSampleLevel(clouds, samp, uv, 0.0);
   let span = textureSampleLevel(cloud_span, samp, uv, 0.0).xy * 1000.0; // Where the cloud on this ray begins and ends [m]

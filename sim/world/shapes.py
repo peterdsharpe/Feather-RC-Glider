@@ -5,12 +5,14 @@
   north] and tilt [rad] (6 f32); and for each group how many of its triangles belong to things as large as each of SIZES (8 u32): they come first."""
 import struct
 
+import fast_simplification
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+from skimage.measure import marching_cubes
 
 # As in shaders/props.wgsl. The first ones are the materials' layers that wear them
-SKINS = dict(rock=3, scree=4, planks=9, grey=10, slate=11, shingle=12, plaster=13, plain=32, tin=33, glass=34, cloth=35, ribbon=36, hide=37, wire=38)
+SKINS = dict(rock=3, scree=4, planks=9, grey=10, plaster=13, plain=32, tin=33, glass=34, cloth=35, ribbon=36, hide=37, wire=38, tiles=39, slates=40, shingles=41, seam=42, skin=43, rubble=44)
 
 
 class Mesh:
@@ -96,6 +98,44 @@ class Mesh:
         m = sides + 1
         tri = [t for i in range(len(q) - 1) for j in range(sides) for t in ((i * m + j, i * m + j + 1, i * m + m + j + 1), (i * m + j, i * m + m + j + 1, i * m + m + j))]
         self.add(place, normal, uv, tri, skin, **k)
+
+
+# Rounded solids that melt into one another, by the distance to them [m]
+def melt(a, b, k):
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b * (1 - h) + a * h - k * h * (1 - h)
+
+
+def limb(p, a, b, ra, rb):
+    a, b = np.array(a, float), np.array(b, float)
+    d = b - a
+    t = np.clip((p - a) @ d / (d @ d), 0, 1)
+    return np.linalg.norm(p - a - t[..., None] * d, axis=-1) - (ra + (rb - ra) * t)
+
+
+def egg(p, c, r):
+    r = np.array(r)
+    q = (p - np.array(c)) / r
+    k = np.linalg.norm(q, axis=-1)
+    return k * (k - 1) / np.maximum(np.linalg.norm(q / r, axis=-1), 1e-6)
+
+
+def solid(mesh, distance, low, high, skin, tint, number, cell=0.007, faces=3000):
+    axes = [np.arange(a, b + cell, cell) for a, b in zip(low, high)]
+    p = np.stack(np.meshgrid(*axes, indexing="ij"), -1)
+    d = distance(p)
+    v, f, *_ = marching_cubes(d.astype(np.float32), 0.0, spacing=(cell,) * 3)
+    v += np.array(low)
+    if len(f) > faces:
+        v, f = fast_simplification.simplify(v.astype(np.float32), f.astype(np.int32), 1 - faces / len(f))
+    e = 0.004
+    n = np.stack([distance(v + e * np.eye(3)[i]) - distance(v - e * np.eye(3)[i]) for i in range(3)], -1)
+    # Marching cubes may wind either way: outward is where the distance grows
+    a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
+    if (np.cross(b - a, c - a) * n[f[:, 0]]).sum() < 0:
+        f = f[:, ::-1]
+    uv = np.c_[np.arctan2(v[:, 1] - 0.02, v[:, 0]) * 0.15, v[:, 2]]
+    mesh.add(v, n, uv, f, skin, tint=tint(v) if callable(tint) else tint, number=number)
 
 
 SIZES = 0.05 * 2.0 ** np.arange(8)  # [m]
