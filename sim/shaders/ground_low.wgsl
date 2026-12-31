@@ -79,16 +79,18 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
       normal = normalize(mix(normal, vec3f(0.0, 0.0, 1.0), 0.5 * on));
       roughness = mix(roughness, 0.75, on);
     }
-    if (edges.y < 1.0 + 0.5 * size && distance < 1500.0 && steep < 0.5) { // Not up a wall that it runs along
-      let wet = 1.0 - smoothstep(0.0, 1.0, edges.y);
-      let on = 1.0 - smoothstep(-0.1 - 0.5 * size, 0.1 + 0.5 * size, edges.y);
+    if (edges.y < 1.0 + 0.5 * size && distance < 1500.0) {
       let fall = textureSampleLevel(slope_1, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.0).xy;
-      let steep_ = min(length(fall), length(normal.xy) / max(normal.z, 0.05)); // Not that of a bank or a wall beside it
+      let bed = in_bed(normal);
+      let wet = bed * (1.0 - smoothstep(0.0, 1.0, edges.y));
+      let on = bed * (1.0 - smoothstep(-0.1 - 0.5 * size, 0.1 + 0.5 * size, edges.y));
+      // Not that of a bank, nor by a wall, where the mean over some metres has the wall in it
+      let steep_ = min(length(fall), length(normal.xy) / max(normal.z, 0.05)) * smoothstep(0.7, 0.35, length(fall));
       let run = world.xy + fract(globals.clock.x * 0.1) * 16.0 * fall / max(length(fall), 0.05); // By whole squares of the picture, more or less
       let ripples = plain_slope(MAT_SNOW, run, dx.xy, dy.xy, 1.6);
-      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, steep_ * smoothstep(0.9, 0.5, length(fall)) + 0.6 * abs(ripples.x))), on);
+      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, steep_ + 0.6 * abs(ripples.x))), on);
       normal = normalize(mix(normal, normalize(vec3f(-fall * steep_ / max(length(fall), 1e-3) - 0.25 * ripples, 1.0)), on));
-      roughness = mix(mix(roughness, 0.45, wet), 0.1, on);
+      roughness = mix(mix(roughness, 0.6, wet), 0.1, on);
     }
   }
   var s = surface(color, normal, roughness);

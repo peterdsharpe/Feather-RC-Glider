@@ -294,7 +294,7 @@ fn ground_surface(rel: vec3f) -> Surface {
     road(&s, world.xy, way.edge, pixel_, near, dx.xy, dy.xy);
     if (way.own > 0.0) { wear(&s, world.xy, way, dx.xy, dy.xy); }
   }
-  if (edges.y < 2.0 + pixel_ && steep < 0.5) { stream(&s, world.xy, edges.y, pixel_, near); }
+  if (edges.y < 2.0 + pixel_) { stream(&s, world.xy, edges.y, pixel_, near); }
   return s;
 }
 
@@ -377,12 +377,16 @@ fn wear(s: ptr<function, Surface>, world: vec2f, r: Road, dx: vec2f, dy: vec2f) 
 // Height of the water's ripples as they pass a place
 fn ripples(p: vec2f) -> f32 { return 0.6 * smooth_noise(p * 1.3) + 0.3 * smooth_noise(p * 3.1 + 7.0) + 0.14 * smooth_noise(p * 7.7 + 3.0); }
 
+// How surely water can lie on a surface: not up a wall that the brook runs along, which would shine white against the sun
+fn in_bed(normal: vec3f) -> f32 { return 1.0 - smoothstep(0.6, 0.9, length(normal.xy) / max(normal.z, 0.05)); }
+
 // The Fatschbach and its brooks: clear, quick, knee-deep water over limestone, white where it falls; wet stones beside it
 fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: f32) {
-  let wet = 1.0 - smoothstep(0.0, 1.4, edge + 0.6 * (smooth_noise(world * 2.0) - 0.5));
+  let bed_ = in_bed((*s).normal);
+  let wet = bed_ * (1.0 - smoothstep(0.0, 1.4, edge + 0.6 * (smooth_noise(world * 2.0) - 0.5)));
   (*s).albedo *= 1.0 - 0.45 * wet;
   (*s).roughness = mix((*s).roughness, 0.45, wet);
-  let on = 1.0 - smoothstep(-0.1 - 0.5 * pixel, 0.1 + 0.5 * pixel, edge + 0.5 * (smooth_noise(world * 1.1) - 0.5));
+  let on = bed_ * (1.0 - smoothstep(-0.1 - 0.5 * pixel, 0.1 + 0.5 * pixel, edge + 0.5 * (smooth_noise(world * 1.1) - 0.5)));
   if (on <= 0.0) { return; }
   let uv = world / (2.0 * LAYER_HALF[1]) + 0.5;
   let fall = textureSampleLevel(slope_1, samp, uv, 3.0).xy;
