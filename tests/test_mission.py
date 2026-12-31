@@ -73,8 +73,8 @@ def test_climb_keeps_the_points_that_trim(result):
 def test_the_climb_is_on_the_design_s_own_propeller():
     """The folding propeller's data and diameter for a design that has it: at full throttle at the optimizer's climb speed, its
     current, shaft speed and (within the wing's twist) climb rate."""
-    data = ROOT / "tests" / "data"
-    params, perf = d.load_params(data / "A_gentle_small.json"), json.loads((data / "A_gentle_small.performance.json").read_text())
+    designs = ROOT / "designs"
+    params, perf = d.load_params(designs / "feather_A.json"), json.loads((designs / "feather_A.performance.json").read_text())
     c = m.climb(d.make_design(params), [0.97 * perf["climb_speed"]], [1.0])
     assert c.power["battery_current"][0, 0] == pytest.approx(perf["climb_current"], rel=0.01)
     assert c.power["rpm"][0, 0] == pytest.approx(perf["climb_rpm"], rel=0.01)
