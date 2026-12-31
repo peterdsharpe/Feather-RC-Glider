@@ -100,6 +100,6 @@
     "vtail_sheet_thickness": 0.001,
     "boom_scale": 1.0,
     "vtail_adapter_wall": 0.0004,
-    "vtail_tab_depth": 0.0051,
+    "vtail_tab_depth": 0.0052,
     "wing_line_x_over_c": 1.0
 }

@@ -83,6 +83,10 @@ folding_propeller_drag_area = 0.6e-4
 # third of the airspeed, 0.2 cm^2), and the receiver's 30 mm of antenna, 0.5 mm thick, trailing at 45 deg (0.1 cm^2). An estimate. Until
 # 2026-12-30 1.2 cm^2, for a motor and a brick in the open: the one now runs inside the spinner, the other inside the shell.
 pod_excrescence_drag_area = 0.3e-4  # m^2
+# For the propeller's stream (`propulsion.stream_drag`): the smooth pod's and boom's friction, as AeroBuildup has it on wing A in the climb, and its root
+# section's profile drag there by NeuralFoil (cl 0.9)
+pod_friction_drag_area = 1.7e-4  # m^2
+wing_drag_coefficient_in_climb = 0.02
 # What else stands in the air on the designs of `feather.constructions`, and is in no aerodynamic model (Peter, 2026-12-30): drag
 # areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the tail's in `tail_mount`; the rods' friction

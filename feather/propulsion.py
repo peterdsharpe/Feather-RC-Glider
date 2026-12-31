@@ -132,6 +132,20 @@ def powertrain(
     )
 
 
+def stream_drag(params: dict, thrust):
+    """
+    The drag [N] that the propeller's stream adds in the climb to what stands in it, which the analyses put in the free stream: its dynamic
+    pressure is greater by the thrust over the disc's area (Froude), on the pod, the mounts and the tail's fittings, whose drag areas are
+    `hw.exposed_drag_areas` and the pod's friction, and on a strip of the wing's root as wide as the disc. An estimate: the stream narrows by a tenth on its way,
+    its mixing and swirl are left out, and so is the lift that it adds to the wing's root (2026-12-31).
+    """
+    from feather.design import exposed_drag_area  # (It imports this module)
+
+    D, _, _ = propellers[params["folding_propeller"]]
+    in_stream = hw.pod_friction_drag_area + exposed_drag_area(params) + hw.pod_excrescence_drag_area + hw.wing_drag_coefficient_in_climb * D * params["wing_chords"][0]
+    return thrust / (np.pi * D**2 / 4) * in_stream
+
+
 def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airplane=None, speed=None, extra_drag_area=0.0,
           extra_drag=None, init_gamma=15.0, init_rpm=None):
     """
@@ -169,5 +183,6 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
         trim.thrust
         == power["thrust"] - trim.op_point.dynamic_pressure() * (hw.pod_excrescence_drag_area + extra_drag_area)
         - (0.0 if extra_drag is None else extra_drag(trim))  # A drag [N] that depends on the trim
+        - stream_drag(design.params, power["thrust"])
     )
     return trim, speed * np.sind(gamma), power

@@ -652,7 +652,7 @@ def limits(params: dict, settings: dict | None = None) -> dict:
 
     s = d.Settings(**(settings or {}))
     return dict(
-        LD_min=s.LD_min, static_margin_min=s.static_margin_min, climb_rate_min=s.climb_rate_min, total_ascent_min=s.total_ascent_min,
+        LD_min=s.LD_min, static_margin_min=s.static_margin_min, speed_margin_min=s.speed_margin_min, climb_rate_min=s.climb_rate_min, total_ascent_min=s.total_ascent_min,
         turn_bank_angle=s.turn_bank_angle, stall_progression_min=s.stall_progression_min, turn_sideslip_max=s.turn_sideslip_max, boom_twist_max=s.boom_twist_max,
         trim_deflection_max=s.trim_deflection_max, short_period_damping_min=s.short_period_damping_min,
         dutch_roll_damping_min=s.dutch_roll_damping_min, roll_control_min=s.roll_control_min, confidence_min=s.confidence_min,

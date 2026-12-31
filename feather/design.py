@@ -465,6 +465,12 @@ class Settings:
     # had a local margin of +8% where that over +-1 deg was 0), so it is taken over +-stability_alpha_step.
     static_margin_min: float = 0.08
     stability_alpha_step: float = 1.0  # [deg]
+    # The same margin along the trim curve, the wing twisting as it does at each speed: how much more down-elevator each glide needs than
+    # the next slower one, times what the elevator does, over the lift coefficients' difference. It is what brings the airplane back to its trimmed speed, and
+    # `static_margin_min`, at one shape, does not hold it: at 0 (until 2026-12-31) the wing's nose-down twist took it to -1% between two glides at
+    # 3.6 m/s, where the airplane let go drifts to another speed. 3%: what the methods differ by in the neutral point (3 mm, 1.7%), the CG's tolerance
+    # (0.5%), and the dips between the glides (0.8%)
+    speed_margin_min: float = 0.03
     spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable (MIL-F-8785C, Level 1, category B)
     # The spiral and the Dutch roll hold their limits at the design point and at these of `speed_ratios`: held at the design point only
     # (until 2026-12-31), a bank left alone doubled in 0.9 s at 0.9 times its speed. In pitch, every glide holds the static margin; the
@@ -1185,7 +1191,13 @@ def _problem(
         design_confidence=design_point.aero["wing_aero_components"][0].analysis_confidence >= settings.design_confidence_min
     )
     if free:
-        by_speed = [trim.deflections_deg["Elevator"] for trim in glides]
+        # The elevator's moment by thin-airfoil theory (`structure.tail_panel_reversal_dynamic_pressure`'s): within 7% of AeroBuildup's at 1 and
+        # 1.4 V0; half as much again at 2 V0, near the 10 deg limit, where the margin is far from its least
+        theta = np.arccos(2 * p["vtail_hinge_fraction"] - 1)
+        elevator_power = horizontal_tail_volume * tail_lift_slope * (np.pi - theta + np.sin(theta)) / np.pi * np.pi / 180  # [1/deg]
+        speed_margins = np.array([
+            elevator_power * (faster.deflections_deg["Elevator"] - slower.deflections_deg["Elevator"]) / (slower.aero["CL"] - faster.aero["CL"])
+            for slower, faster in zip(glides[:-1], glides[1:])])
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
             **({"wing_chords_concave": geo.chord_bends(p) <= 0} if settings.chords_concave and settings.free_planform else {}),
@@ -1210,8 +1222,7 @@ def _problem(
             # The glides, and the climb on the motor (the thrust line's moment and the slipstream trim it too)
             trim_deflection=np.abs(np.array([t.deflections_deg["Elevator"] for t in [design_point, *envelope, climb]]))
             <= settings.trim_deflection_max,
-            # More up-elevator (negative) the slower it flies: stable, with the stick fixed, between the speeds
-            trim_monotonic=np.array([faster - slower for slower, faster in zip(by_speed[:-1], by_speed[1:])]) >= 0,
+            speed_margin=speed_margins >= settings.speed_margin_min,
             turn_deflection=np.array(
                 [
                     np.abs(turn.deflections_deg["Elevator"] + sign * turn.deflections_deg["Rudder"])
@@ -1376,7 +1387,7 @@ def _problem(
         total_ascent=usable_charge / (climb_drain / climb_rate + hw.avionics_current / sink_rate),
         climb_rpm=power["rpm"],
         static_margin=static_margin,
-        **(dict(glide_static_margins=static_margins) if free else {}),
+        **(dict(glide_static_margins=static_margins, speed_margins=speed_margins) if free else {}),
         static_margin_local=static_margin_local,
         static_margin_dive=static_margin_dive,
         boom_flex_at_dive=boom_flex,

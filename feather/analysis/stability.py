@@ -62,6 +62,21 @@ def _alpha_derivatives(method, airplane, op_point, step=ALPHA_STEP) -> dict:
     return dict(CLa=CLa, Cma=Cma, x_np=airplane.xyz_ref[0] - Cma / CLa * airplane.c_ref)
 
 
+def _speed_margin(design, wing_structure, deflection, method, speed, alpha, elevator, speed_step=0.04) -> float:
+    """-dCm/dCL along lift = weight at this elevator, by secants over +-`speed_step` of the speed and +-`ALPHA_STEP`, in the shape that the wing takes at each."""
+    def load(V, a):  # Lift and moment about the CG, over the dynamic pressure at the trim
+        twist, camber = dsn_module.flight_shape(design, wing_structure, V, a, 1.0)
+        airplane = dsn_module.deformed_airplane(design, twist, deflection, camber).with_control_deflections(deflections_deg={"Elevator": elevator})
+        airplane.xyz_ref = list(design.mass_props_TOGW.xyz_cg)
+        aero = method(airplane=airplane, op_point=asb.OperatingPoint(velocity=V, alpha_deg=a)).run()
+        return np.array([float(np.ravel(aero[k])[0]) for k in ("CL", "Cm")]) * (V / speed) ** 2
+
+    by_speed = (load(speed * (1 + speed_step), alpha) - load(speed * (1 - speed_step), alpha)) / (2 * speed_step)  # Per change of ln V
+    by_alpha = (load(speed, alpha + ALPHA_STEP) - load(speed, alpha - ALPHA_STEP)) / (2 * ALPHA_STEP)
+    CL = load(speed, alpha)[0]
+    return float((by_speed[1] - by_alpha[1] * by_speed[0] / by_alpha[0]) / (2 * CL))  # CL falls by 2 CL per ln V
+
+
 def pitch_wander(method, airplane, op_point, reach=2.0, step=0.1) -> float:
     """
     How far [deg] the nose can leave an unstable trim, controls and wing shape held, until the pitching moment about the CG holds it
@@ -118,6 +133,8 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
     The stability at every glide of a speed polar (`performance.speed_polar`): a design held to a static margin at a few
     speeds was unstable between two of them. Each in the wing's shape there, at the polar's angle of attack and elevator,
     about the CG (AeroBuildup).
+    speed_margin is the static margin along the trim curve, elevator held, lift equal to weight, the wing free to take its shape at each speed:
+    what `Settings.speed_margin_min` holds between the glides. The others hold the shape.
 
     Returns a dict of arrays over polar["speed"], NaN where the polar is: speed [m/s], static_margin (secants over
     +-`ALPHA_STEP`), short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
@@ -129,7 +146,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
     wing_structure = dsn_module.wing_structure_of(design.params)
     deflection = dsn_module.bend(wing_structure, mass_props.mass * hw.g)
     method = pf.analysis(design.params, n_crit=n_crit)
-    names = ("static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
+    names = ("speed_margin", "static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
              "phugoid_eigenvalue", "pitch_wander")
     out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
     for i, (speed, alpha, elevator) in enumerate(zip(polar["speed"], polar["alpha"], polar["elevator"])):
@@ -141,6 +158,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
         airplane.xyz_ref = list(mass_props.xyz_cg)
         op_point = asb.OperatingPoint(velocity=speed, alpha_deg=alpha)
         secant = _alpha_derivatives(method, airplane, op_point)
+        out["speed_margin"][i] = _speed_margin(design, wing_structure, deflection, method, speed, alpha, elevator)
         aero = method(airplane=airplane, op_point=op_point).run_with_stability_derivatives()
         mode = asb.get_modes(airplane, op_point, mass_props, aero, g=hw.g)
         out["static_margin"][i] = float(-secant["Cma"] / secant["CLa"])
