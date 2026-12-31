@@ -59,7 +59,7 @@ fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns) -> Un
     airplane.settle(acceleration);
     let mut out = std::mem::take(&mut airplane.loads);
     if airplane.throttle > 0.0 {
-        let (pull, _) = airplane.motor.pull(&airplane.shape.tables.header.power, body.x, airplane.density, airplane.throttle);
+        let (pull, _) = airplane.motor.pull(&airplane.shape.tables.header.power, body.dot(airplane.shape.tables.header.power.shaft()), airplane.density, airplane.throttle);
         airplane.propel(&pull, &mut out);
     }
     let f = airplane.free(&out);

@@ -382,7 +382,8 @@ impl Airplane {
         for (i, f) in f.iter_mut().enumerate() {
             *f += (0..3).map(|k| s.masses[i][k] * weight[k]).sum::<f64>();
         }
-        let rotor = DVec3::X * power::inertia(&s.tables.header.power, self.motor.fold) * self.motor.speed;
+        let power = &s.tables.header.power;
+        let rotor = power.shaft() * power::inertia(power, self.motor.fold) * self.motor.speed;
         let turning = m.rates.cross(s.inertia * m.rates + rotor);
         for k in 0..3 {
             f[3 + k] -= turning[k];
@@ -469,7 +470,7 @@ impl Airplane {
         }
 
         let power = &self.shape.clone().tables.header.power;
-        let along = (self.motion.attitude.inverse() * (self.motion.velocity - self.wind[1])).x;
+        let along = (self.motion.attitude.inverse() * (self.motion.velocity - self.wind[1])).dot(power.shaft());
         let (pull, battery) = self.motor.pull(power, along, self.density, self.throttle);
 
         // The midpoint rule: a first look at the whole step gives its middle, and what pushes there makes the step
@@ -509,11 +510,24 @@ impl Airplane {
         self.ticks = self.ticks.wrapping_add(1);
     }
 
-    /// The propeller's push and turn at its shaft.
+    /// The propeller's force and moment on the airplane, body axes, at its disc: along its shaft, and what comes of the air that crosses it.
+    fn pulled(&self, pull: &Pull) -> (DVec3, DVec3) {
+        let m = &self.motion;
+        let power = &self.shape.tables.header.power;
+        let shaft = power.shaft();
+        let disc = self.shape.body(DVec3::new(power.x, 0.0, power.axis_z));
+        let through = m.attitude.inverse() * (m.velocity - self.looks[1][LOOKS - 1]) + m.rates.cross(disc);
+        let across = through - shaft * through.dot(shaft);
+        let (force, moment) = self.motor.across(power, through.dot(shaft), self.density);
+        (shaft * pull.thrust - across * force, -shaft * pull.torque - across * moment)
+    }
+
+    /// The propeller's push and turn at its disc.
     fn propel(&self, pull: &Pull, out: &mut Loads) {
         let power = &self.shape.tables.header.power;
-        let shaft = self.shape.body(DVec3::new(power.x, 0.0, power.axis_z));
-        out.push(&shape::Piece::default(), shaft, DVec3::ZERO, DVec3::X * pull.thrust, -DVec3::X * pull.torque);
+        let disc = self.shape.body(DVec3::new(power.x, 0.0, power.axis_z));
+        let (force, moment) = self.pulled(pull);
+        out.push(&shape::Piece::default(), disc, DVec3::ZERO, force, moment);
     }
 
     /// Looks at the air a little ahead: at the next look the wing will be there.
@@ -694,7 +708,9 @@ impl Airplane {
         let up = m.attitude * -DVec3::Z;
         let q = 0.5 * self.density * speed * speed;
         let of_air = self.loads.wing + self.loads.tail + self.loads.body + self.taken;
-        let (pull, _) = self.motor.pull(&h.power, body.x, self.density, self.throttle);
+        let shaft = h.power.shaft();
+        let (pull, _) = self.motor.pull(&h.power, body.dot(shaft), self.density, self.throttle);
+        let (pulled, _) = self.pulled(&pull);
         let way = body / speed;
         let drag = -of_air.dot(way);
         let part = |force: DVec3| -force.dot(way);
@@ -743,10 +759,10 @@ impl Airplane {
             air_climb: wind.z as f32,
             air_relative_climb: through.z as f32,
             energy_height: (m.position.z - self.launched_from.z + m.velocity.length_squared() / (2.0 * G)) as f32,
-            energy_rate: ((of_air + DVec3::X * pull.thrust).dot(m.attitude.inverse() * m.velocity) / weight) as f32,
+            energy_rate: ((of_air + pulled).dot(m.attitude.inverse() * m.velocity) / weight) as f32,
             drag_loss_rate: (-drag * speed / weight) as f32,
-            thrust_gain_rate: (pull.thrust * body.x / weight) as f32,
-            air_gain_rate: ((of_air + DVec3::X * pull.thrust).dot(m.attitude.inverse() * wind) / weight) as f32,
+            thrust_gain_rate: (pulled.dot(body) / weight) as f32,
+            air_gain_rate: ((of_air + pulled).dot(m.attitude.inverse() * wind) / weight) as f32,
             cl: (of_air.dot(lift_way) * coefficient) as f32,
             cd: (drag * coefficient) as f32,
             cy: (of_air.dot(side_way) * coefficient) as f32,

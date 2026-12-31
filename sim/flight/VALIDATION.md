@@ -159,6 +159,21 @@ airplane banks; it slows, stalls and drops the nose by some 15°. Each other cau
 The lift curve is NeuralFoil's at a Reynolds number of 12,000, where nobody has measured this plate. Its other sizes, n_crit from 6 to 12, or a tripped flow give 1.8 to 4.2° at 2.4 m/s and 3.3 to 8.5° at 3.0; straight lift with a flap that fades past 8° (judged) gives 2.8 and 5.3°. With -2° of
 incidence all of them leave between 0 and 0.4° at these speeds.
 
+### A propeller at an angle to the air
+
+It turns clockwise as seen from behind, in the CAD (`feather/cad/pod.py`) and here; so its torque rolls the airplane left, and with the nose up its right side pulls more: the nose goes left (the P-factor), nose right in a slip from the left. By blade elements the mean moment over a turn is w/2 times
+what the thrust gains by turning faster, w being the flow across the axis, whatever the blades are; so it is taken from the propeller's own data, and so is the force across the axis, a fin's, from its torque. The other effects of the angle (thrust and torque themselves) are of its square.
+
+| At full power, for each radian between axis and flow | 2.4 m/s | 3.0 | 4.05 |
+|---|---|---|---|
+| Moment to the side [N mm] | 1.8 | 2.3 | 3.0 |
+| Force across the axis, 0.26 m ahead of the center of gravity [mN] | 10.6 | 13.3 | 18.6 |
+| The same by elements of the CAD's blades, with the momentum of each ring (`sim/tables/propeller.py`) | 1.0, 8.8 | 1.3, 10.8 | 1.7, 14.4 |
+| Ribner's fin, of these blades' side (NACA Rep. 819), in the flow at the disc | 6.7 | 9.2 | 14.3 |
+
+The blades of the CAD give only 0.55 of the thrust that the data have (those are of blades of another make, relatively wider), and so less of this too; the moment is within 5% of w/2 dT/dΩ for them as well. It is small: at the climb's 1.6° of angle of attack the P-factor is 0.08 N mm, where the
+torque is 4.3 about the roll axis.
+
 ### The climb does not stay
 
 At full power at 4.05 m/s, trimmed, with the sticks held (`sim/tables/hands_off.py`): a speed that is off by 2 cm/s is off by twice as much each 0.9 s, and within ten seconds the airplane has dived past the vertical, or, pushed the other way, zoomed. It then lies on its back, but it goes over
