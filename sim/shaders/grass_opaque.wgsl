@@ -41,7 +41,8 @@ fn blade_out(b: Blade, i: u32) -> Out {
   let sky = 0.62 * exp(-0.6 * deep);
   let sun = exp(-0.9 * deep / clamp(globals.light.z + 0.5, 0.6, 1.0));
   color *= mix(1.0, sun, smoothstep(2.5, 5.5, length(v.rel)));
-  var s = surface(color, n, mix(0.55, 0.95, saturate(far * 6.0)));
+  // Waxy, but ribbed and bent, and the broad ones veined and hairy: their glints go wide
+  var s = surface(color, n, mix(select(0.66, 0.76, v.kind == 3u), 0.95, saturate(far * 6.0)));
   s.kind = KIND_LEAF;
   s.through = select(0.6, 0.25, v.kind == 2u);
   s.occlusion = sky;

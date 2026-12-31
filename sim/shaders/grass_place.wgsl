@@ -73,7 +73,7 @@ fn in_view(rel: vec3f, radius: f32) -> bool {
   let rise = vec2f(ground_at(world + vec2f(1.0, 0.0)), ground_at(world + vec2f(0.0, 1.0))) - rel.z - globals.eye.z;
   if (dot(rise, rise) > 1.4) { return; }
   let radius = side * 0.75 + 0.5;
-  if (thinned(max(length(rel) - radius, 0.0)) > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
+  if (select(thinned(max(length(rel) - radius, 0.0)), length(rel) - radius, flowers == 1u) > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
   let i = atomicAdd(&tile_count[0], 1u);
   if (i < arrayLength(&tiles)) { tiles[i] = Tile(cell, level, flowers); } else { atomicSub(&tile_count[0], 1u); }
 }
@@ -192,7 +192,7 @@ fn grow_blade(o: Spot, g: Grows) {
   // By rank: where this one ends
   let end = whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z);
   let last = select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w);
-  let left = saturate(min(1.0 - thinned(distance) / end, 1.0 - distance / last) / 0.18);
+  let left = saturate(min(1.0 - select(thinned(distance), distance, tile.flowers == 1u) / end, 1.0 - distance / last) / 0.18);
   if (left <= 0.0) { return; }
 
   // Tufts: each blade belongs to the nearest one's middle, and leans out from it
@@ -268,7 +268,7 @@ fn grow_blade(o: Spot, g: Grows) {
   }
   // As grass.wgsl's curve ends
   let axis = normalize(tip - vec3f(tip.xy * 0.2, 0.5 * tip.z + 0.25 * length_));
-  let bin = BLADE_BINS + kind * 2u + select(1u, 0u, near);
+  let bin = BLADE_BINS + kind * 3u + select(select(1u, 2u, pixel < 9.0), 0u, near);
   let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
   if (i >= HEAD_ROOM) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
   heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(tint, 1.0)), select(1.0, far, near));

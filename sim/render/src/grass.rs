@@ -86,7 +86,7 @@ impl Grass {
         let tile_count = gpu.empty_buffer("grass tiles' count", 16, U::STORAGE | U::INDIRECT | U::COPY_DST);
         let counts = gpu.empty_buffer("grass counts", zero.len() as u64 * 16, U::STORAGE | U::INDIRECT | U::COPY_DST);
         let blades = gpu.empty_buffer("blades", BLADE_ROOM.iter().sum::<u64>() * BLADE_BYTES, made);
-        let heads = gpu.empty_buffer("flowers", 2 * KINDS as u64 * HEAD_ROOM * HEAD_BYTES, made);
+        let heads = gpu.empty_buffer("flowers", 3 * KINDS as u64 * HEAD_ROOM * HEAD_BYTES, made);
 
         let blade = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Float16x2, 4 => Float16x2, 5 => Unorm8x4];
         let blade = [Some(wgpu::VertexBufferLayout { array_stride: BLADE_BYTES, step_mode: VertexStepMode::Instance, attributes: &blade })];
@@ -137,7 +137,7 @@ impl Grass {
         }
         pass.set_pipeline(&pipelines[1]);
         pass.set_vertex_buffer(1, self.meshes.slice(..));
-        for i in (0..2 * KINDS).step_by(if far_heads { 1 } else { 2 }) {
+        for i in (0..3 * KINDS).step_by(if far_heads { 1 } else { 3 }) {
             let from = i as u64 * HEAD_ROOM * HEAD_BYTES;
             pass.set_vertex_buffer(0, self.heads.slice(from..from + HEAD_ROOM * HEAD_BYTES));
             pass.draw_indirect(&self.counts, (BLADE_ROOM.len() + i) as u64 * 16);

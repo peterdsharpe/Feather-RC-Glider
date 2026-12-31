@@ -23,6 +23,8 @@ pub mod terrain;
 pub mod times;
 
 pub static KNOBS: [std::sync::atomic::AtomicU32; 16] = [const { std::sync::atomic::AtomicU32::new(0) }; 16]; // KNOB
+pub fn grow() -> usize { trees_grow::trees().len() } // KNOB
+pub fn draw_sprays() -> usize { trees_grow::sprays().len() } // KNOB
 pub fn knob(i: usize) -> f32 { f32::from_bits(KNOBS[i].load(std::sync::atomic::Ordering::Relaxed)) } // KNOB
 
 pub use assets::Assets;
