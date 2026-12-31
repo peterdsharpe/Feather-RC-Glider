@@ -6,7 +6,7 @@
 
 // How far the crown's skin stands before the card, by its place on it from -1 to 1 [m]
 fn crown_before(shape: u32, scale: f32, at: vec2f, above: f32) -> f32 {
-  let round = shape >= 6u && shape != 9u;
+  let round = shape >= 6u && shape != 9u && shape < 12u;
   let wide = select(0.5 - 0.5 * at.y, sqrt(max(1.0 - at.y * at.y, 0.0)), round); // A cone's half width, or a ball's
   let side = sqrt(max(wide * wide - at.x * at.x, 0.0));
   return 0.8 * scale * forest.shapes[shape].w * mix(side, 1.0 - length(at), above);
@@ -27,7 +27,7 @@ struct Out {
 fn far_out(t: Tree, corner: vec2f, fade: f32, wind: vec2f, pixels: f32) -> Out {
   let middle = t.rel + vec3f(0.0, 0.0, forest.shapes[t.shape].z * 0.5 * t.scale.y);
   let f = far_card(t, corner, normalize(-middle), pixels);
-  let top = vec3f(0.0, 0.0, max(corner.y, 0.0) * forest.shapes[t.shape].x);
+  let top = vec3f(0.0, 0.0, (0.5 + 0.5 * corner.y) * forest.shapes[t.shape].x);
   let now = sway(t, wind, top, 0.0, 0.0, globals.clock.x).xy;
   let was = sway(t, wind, top, 0.0, 0.0, globals.clock.x - globals.eye_moved.w).xy;
   let rel = f.rel + vec3f(now, 0.0);
@@ -40,7 +40,7 @@ fn far_out(t: Tree, corner: vec2f, fade: f32, wind: vec2f, pixels: f32) -> Out {
   let third = base + vec2f(0.0, 1.0);
   let near = select(vec2f(1.0 - part.x - part.y, part.x), vec2f(part.x + part.y - 1.0, 1.0 - part.y), upper);
   let frames = vec3u(vec3f(first.x, second.x, third.x) + 16.0 * vec3f(first.y, second.y, third.y));
-  let through = select(select(0.7, 0.45, t.kind == 2u), 0.33, t.kind == 0u);
+  let through = select(select(select(0.5, 0.45, t.kind == 2u), 0.33, t.kind == 0u), 0.03, dead(t));
   return Out(globals.view_proj * vec4f(rel, 1.0), vec4f(in_frame(t.shape, f.q, first), in_frame(t.shape, f.q, second)), vec4f(in_frame(t.shape, f.q, third), motion_of(rel, vec3f(now - was, 0.0))),
     vec4u(frames, t.shape), vec4f(near.x, near.x + near.y, min(f.lod, 4.5), fade), rel, vec4f(own_green(t), through), vec2f(cos(t.turn), sin(t.turn)), corner, vec3f(f.deep, f.above, t.scale.x));
 }

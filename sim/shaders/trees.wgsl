@@ -1,6 +1,6 @@
 // Trees: where each stands, which of the grown ones stands for it, how it moves, and the frames of the pictures that stand for it from afar.
 
-const KINDS = 12u; // As trees_grow.rs has them
+const KINDS = 14u; // As trees_grow.rs has them
 const LEVELS = 2u;
 const SMALL = 80.0; // Below this height on the screen a picture from afar goes without its crown's depth [px]
 struct Forest {
@@ -9,10 +9,23 @@ struct Forest {
   shapes: array<vec4f, KINDS>, // Height and radius as grown; and what they reach
   bins: array<vec4u, 80>,      // First instance, room
 };
-struct Tree { rel: vec3f, turn: f32, scale: vec2f, kind: u32, shape: u32, seed: vec2f }; // scale: across and up; seed: two random numbers
+struct Tree { rel: vec3f, turn: f32, scale: vec2f, kind: u32, shape: u32, seed: vec2f, group: f32 }; // scale: across and up; seed: two random numbers; group: -1 to 1, like its neighbors
 struct Instance { tree: u32, fade: f32, wind: vec2f }; // fade: of the small ones, how wide it is drawn
 // A tree's matter goes to the G-buffer in its own shade of green
-fn own_green(t: Tree) -> vec3f { return mix(vec3f(0.80, 0.84, 0.95), vec3f(1.28, 1.14, 0.95), t.seed.y) * (0.82 + 0.36 * t.seed.x); }
+// (needles from above are nearly black, those of the young ones greener); one conifer in seventy is dead, and grey
+fn own_green(t: Tree) -> vec3f {
+  let old = saturate(t.scale.y * forest.shapes[t.shape].x / 30.0);
+  let shade = mix(vec3f(0.66, 0.74, 0.90), vec3f(1.12, 1.03, 0.90), fract(t.seed.y + 0.35 * t.group)) * (0.78 + 0.36 * t.seed.x) * mix(1.12, 0.86, old);
+  if (dead(t)) { return vec3f(1.9, 1.2, 2.2) * (0.8 + 0.5 * t.seed.y); }
+  return shade;
+}
+fn dead(t: Tree) -> bool { return (t.kind == 0u || t.kind == 2u) && fract(t.seed.x * 173.0) < 0.014; }
+// How far out of the vertical its top is for each metre of height: most by a degree or so, a few by up to seven
+fn lean_of(t: Tree) -> vec2f {
+  let a = t.seed.y * 40.0;
+  let far = fract(t.seed.x * 31.0);
+  return vec2f(cos(a), sin(a)) * (0.018 * fract(t.seed.y * 7.0) + 0.11 * pow(far, 14.0));
+}
 
 fn tree_dice(i: u32) -> vec4f {
   var v = vec2u(i * 1664525u + 1013904223u, i * 22695477u + 1u);
@@ -28,7 +41,7 @@ fn tree_of(i: u32, bits: vec2u) -> Tree {
   let kind = bits.y >> 29u;
   let b = select(0u, 1u, r.z > 0.5);
   var shape = 0u;
-  if (kind == 0u) { shape = select(select(select(5u, 4u, height > 6.0), 2u + b, height > 12.0), b, height > 21.0); }
+  if (kind == 0u) { shape = select(select(select(5u, 4u, height > 6.0), select(2u + b, 13u, r.x > 0.72), height > 12.0), select(b, 12u, r.x > 0.76), height > 21.0); }
   else if (kind == 1u) { shape = select(select(8u, 7u, height > 10.0), 6u, height > 15.0); }
   else if (kind == 2u) { shape = 9u; }
   else { shape = 10u + b; }
@@ -36,7 +49,7 @@ fn tree_of(i: u32, bits: vec2u) -> Tree {
   let up = height / s.x;
   // The crowns as measured, within what a tree of its kind can have
   let across = clamp(radius * 1.15 / s.y, 0.75 * up, 1.45 * up);
-  return Tree(vec3f(at, z - 0.15) - globals.eye.xyz, r.w * 2.0 * PI, vec2f(across, up), kind, shape, r.xz);
+  return Tree(vec3f(at, z - 0.15) - globals.eye.xyz, r.w * 2.0 * PI, vec2f(across, up), kind, shape, r.xz, sin(at.x / 23.0 + 2.0 * sin(at.y / 31.0)) * sin(at.y / 19.0));
 }
 fn turned(v: vec3f, turn: f32) -> vec3f { let c = cos(turn); let s = sin(turn); return vec3f(v.x * c - v.y * s, v.x * s + v.y * c, v.z); }
 
@@ -51,7 +64,7 @@ fn sway(t: Tree, wind: vec2f, local: vec3f, swing: f32, phase: f32, time: f32) -
   let trunk = give * (wind * (1.0 + 0.6 * sin(a)) + 0.35 * vec2f(-wind.y, wind.x) * sin(1.13 * a + 2.0));
   let b = 6.28 * (phase + t.seed.y) + (7.0 + 5.0 * phase) * time;
   let k = 0.010 * speed * swing * (1.0 + 0.5 * sin(0.7 * time + 9.0 * t.seed.x));
-  return vec3f(trunk + k * vec2f(sin(b), cos(1.3 * b)), k * 1.2 * sin(1.1 * b + 1.0));
+  return vec3f(trunk + lean_of(t) * max(local.z, 0.0) * t.scale.y + k * vec2f(sin(b), cos(1.3 * b)), k * 1.2 * sin(1.1 * b + 1.0));
 }
 
 // ---- The pictures from afar: from FRAMES x FRAMES directions over the upper half of the sphere, by the hemi-octahedral map

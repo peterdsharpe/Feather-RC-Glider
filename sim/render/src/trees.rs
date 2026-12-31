@@ -21,7 +21,7 @@ const FAR: Source = wgsl!("common.wgsl", "world.wgsl", "trees.wgsl", "trees_look
 const FAR_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "trees.wgsl", "trees_far.wgsl", "trees_far_shadow.wgsl");
 
 // As in shaders/trees.wgsl
-const KINDS: usize = 12;
+const KINDS: usize = 14;
 const FRAMES: u32 = 8;
 const LEVELS: usize = 2;
 const BINS: usize = 80;
