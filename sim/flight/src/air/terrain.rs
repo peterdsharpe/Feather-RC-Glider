@@ -220,13 +220,13 @@ impl Terrain {
         let (n, cells) = (self.n, self.n * self.n);
         let mut wind = vec![[0f32; 3]; cells * self.levels.len()];
         if let Some(flows) = &self.flows {
-            // Over the meadow, by level
+            // Over the launch, by level: the origin lies in the middle of the four middle points
             let meadow = |case: usize, level: usize| {
                 let (values, unit) = flows.case(case);
                 let mean = |c: usize| {
-                    let row = |j: usize| ((c * flows.levels.len() + level) * n + j) * n + n / 2 - 2;
-                    let sum: f64 = (n / 2 - 2..n / 2 + 2).flat_map(|j| &values[row(j)..row(j) + 4]).map(|v| *v as f64).sum();
-                    sum / 16.0 * unit as f64
+                    let row = |j: usize| ((c * flows.levels.len() + level) * n + j) * n + n / 2 - 1;
+                    let sum: f64 = (n / 2 - 1..n / 2 + 1).flat_map(|j| &values[row(j)..row(j) + 2]).map(|v| *v as f64).sum();
+                    sum / 4.0 * unit as f64
                 };
                 dvec2(mean(0), mean(1))
             };
