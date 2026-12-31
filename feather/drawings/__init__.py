@@ -662,7 +662,7 @@ def sheet_plan(params, perf, ctx):
         page.text((a[0], y_dim), f"{yb:.0f}", rotation=90, ha="center", va="top", size=FONT - 0.5)
     page.text((EDGE, y_dim), "panel breaks, y:", va="top", size=FONT - 0.5)
     legend = []
-    # Spar cap layer ends and web / D-box joints
+    # Spar cap layer ends and the D-box's joints (the web's, many, are on the spar schedule)
     marks = []
     for p in _of(parts, "spar_cap", kind=StockPart):
         _, y1 = _stock_ends(p)
@@ -675,15 +675,11 @@ def sheet_plan(params, perf, ctx):
         q = P(float(geo.spar_x(params, y1 / b2)) * MM, y1)
         page.ax.plot(*q, marker="|", ms=9, color="k", zorder=6)
         legend.append(f"| cap layers end at y {y1:.1f}: " + ", ".join(sorted(set(labels))))
-    for group, xf, name in (("web", None, "web joint"), ("dbox", "le", "D-box joint")):
-        spans = sorted(_flat_span(p) for p in _of(parts, group, kind=FlatPart))
-        joints = sorted({round(a, 1) for a, _ in spans if a > b2 / 100})  # The first pieces start at the root, canted
-        for j in joints:
-            xj = float(geo.spar_x(params, j / b2)) * MM if xf is None else wing.section(params, j / b2)[0][0]
-            q = P(xj, j)
-            page.ax.plot(*q, marker="x" if group == "web" else "+", ms=4, color="k", mew=THIN * 1.5, zorder=6)
-        if joints:
-            legend.append(f"{'x' if group == 'web' else '+'} {name}s at y " + ", ".join(f"{j:.1f}" for j in joints))
+    joints = sorted({round(a, 1) for a, _ in map(_flat_span, _of(parts, "dbox", kind=FlatPart)) if a > b2 / 100})  # The first pieces start at the root, canted
+    for j in joints:
+        page.ax.plot(*P(wing.section(params, j / b2)[0][0], j), marker="+", ms=4, color="k", mew=THIN * 1.5, zorder=6)
+    if joints:
+        legend.append("+ D-box joints at y " + ", ".join(f"{j:.1f}" for j in joints))
     gussets = [p for p in _of(parts, "brace", kind=FlatPart) if p.name.startswith("gusset_")]
     if gussets:
         for p in gussets:
