@@ -1,7 +1,7 @@
 <!-- The body of a design package's page: make_package.py puts it into page.html's frame. -->
 <main>
-<h1 id="title">Feather</h1>
-<p class="lead" id="lead"></p>
+<h1><!--TITLE--></h1>
+<!--LEAD-->
 <p class="meta" id="built"></p>
 
 <div role="tablist" aria-label="Sections">
@@ -16,7 +16,7 @@
   <button role="tab" aria-controls="assumptions">Assumptions</button>
 </div>
 
-<section role="tabpanel" id="summary"></section>
+<section role="tabpanel" id="summary"><p class="meta">The rest of the page is loading (about 3 MB). It needs JavaScript.</p></section>
 <section role="tabpanel" id="shape"></section>
 <section role="tabpanel" id="performance"></section>
 <section role="tabpanel" id="steady"></section>
@@ -29,6 +29,7 @@
 <footer id="foot"></footer>
 </main>
 <style>
+.hero { display: block; width: 100%; max-width: 900px; height: auto; background: #fff; border-radius: 8px; margin: 16px 0; }
 details.more { border-top: 1px solid var(--rule); margin-top: 28px; padding-top: 10px; }
 details.more > summary { cursor: pointer; font-weight: 600; font-size: 17px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 36px; align-items: start; }

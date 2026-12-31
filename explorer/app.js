@@ -407,7 +407,7 @@
   }
 
   // 2b. Constructions: the wings of 2026-12-27 (feather.constructions), each optimized with its own structure, mass,
-  // section aerodynamics, aft flex and Peter's hands-on hours; and for the selected one, what sizes it
+  // section aerodynamics, aft flex and hands-on hours; and for the selected one, what sizes it
   const MEMBERS = {
     cap_compressive_strength: ['cap compression', 'Spar caps: compressive strength of the top stack’s outer fibre, at the ultimate load'],
     caps_fit: ['room for the web', 'The web’s depth between the caps’ stacks, over 5% of the chord: the stacks and skins must leave room for it'],

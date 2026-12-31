@@ -62,6 +62,7 @@ PAGE_NAMES = {LETTER: "letter landscape", PORTRAIT: "letter portrait", TABLOID: 
 BORDER = 0.3  # [in]
 EDGE = 0.5  # Content's margin [in]
 BLOCK = (3.7, 1.15)  # Title block [in]
+REPOSITORY = "github.com/peterdsharpe/Feather-RC-Glider"  # On each sheet: where its design and code are
 LINE, CHAR, FONT = drawing.LINE, drawing.CHAR, drawing.FONT_SIZE
 DIM, THIN, OUTLINE = drawing.DIM, drawing.THIN, drawing.OUTLINE
 REDUCE = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 20]  # Drafting scales 1:n
@@ -310,7 +311,7 @@ class Page(drawing.Sheet):
             _fit(f"Design file {meta['design']}", int((w - 0.12) / CHAR)),
             f"Scale {self.scale}; {PAGE_NAMES[tuple(self.size)]}",
             f"Units mm.  {meta['date']}",
-            _fit(f"Generated from {meta['source']}", int((w - 0.12) / CHAR)),
+            REPOSITORY,
             f"at git {meta['commit']}",
         ]
         for i, r in enumerate(rows):
@@ -1934,7 +1935,7 @@ def make_package(params: dict, perf: dict, parts: list, path, source: str = "<pa
     path = Path(path).with_suffix(".pdf")
     path.parent.mkdir(parents=True, exist_ok=True)
     meta = dict(design=Path(source).stem if source != "<params>" else "design", name=drawing.plain_name(params),
-                date=datetime.date.today().isoformat(), source=source,
+                date=datetime.date.today().isoformat(),
                 commit=_git_commit(Path(__file__).resolve().parents[2]), standin=standin_parts)
     ctx = dict(parts=parts, meta=meta, standin=standin_parts)
     pages = []

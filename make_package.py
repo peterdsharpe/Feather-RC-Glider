@@ -34,6 +34,7 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import quote
 
 import numpy as np
 
@@ -41,6 +42,8 @@ import make_explorer as explorer
 
 ROOT = Path(__file__).parent
 PRINTED = "print"
+PICTURE = "feather.jpg"  # The airplane's, at the top of the page and on links to it, if the folder has it (make_site.py)
+SITE = "https://peterdsharpe.github.io/Feather-RC-Glider/"  # Where make_site.py's copy of a package is published
 # How the 3D view groups the CAD's parts (`feather.cad.parts` groups), by its names on the page
 VIEW_GROUPS = {
     "Film": ("film",),
@@ -704,8 +707,8 @@ FOLDERS = {
     "templates": "hand-cut parts full size (SVG, DXF); board_plan.pdf is the building board's plan",
     "jig": "the building jig's parts (printed/: STL)",
     "hotwire": "the foam cores' cuts (CSV)",
-    "cad": "assembly.step, parts/ (STEP, each flown part), and masses.txt (the CAD's masses against the model's)",
-    "analysis": "the numbers behind the page (JSON, CSV), the design's own two files, and avl/ (AVL and XFLR5)",
+    "cad": "the airplane (assembly) and each flown part (parts), as STEP, and masses.txt (the CAD's masses against the model's)",
+    "analysis": "the numbers behind the page (JSON, CSV), the design's own two files, and avl (AVL and XFLR5)",
 }
 
 
@@ -754,9 +757,35 @@ def write_tables(d: dict, out: Path) -> None:
         _csv(out / "wing_margins.csv", {"y_m": k["y"], **{name if name == "caps_fit" else f"{name}: (1-u)/(1+u), u the share of the limit used": v if isinstance(v, list) else [v] * len(k["y"]) for name, v in k["margins"].items()}})
 
 
+UNBUILT = "It has not been built or flown yet"
+
+
+def introduction(d: dict) -> tuple:
+    """The page's title and what stands under it, two paragraphs of plain text: also what a search or a shared link shows."""
+    perf, sink = d["performance"], ((d.get("polar") or {}).get("min_sink") or d["performance"])["sink_rate"]
+    title = f"Feather: a {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g RC motor-glider"
+    drag = next((q[2] for q in d["package"].get("what_if", []) if q[0].startswith("Drag of the wing")), None)
+    return title, (
+        f"Feather is a design for a small electric RC glider that sinks as slowly as possible in still air: about {sink:.2f} m/s. It climbs on its motor at "
+        f"{perf['climb_rate']:.1f} m/s, then glides{' with the propeller folded' if d['params'].get('folding_propeller') else ''}. {UNBUILT}: every number here is computed.",
+        "Here are its drawings, CAD, files to cut and print, and build sequence, and the analysis behind them. The largest doubt about its sink rate is the drag of the wing’s airfoils: at Reynolds numbers this low, "
+        "the error of the model used (NeuralFoil) is not known." + (f" With 20% more drag, the least sink would be about {drag:.2f} m/s." if drag else ""))
+
+
+def _head(title: str, about: str) -> str:
+    """The page's title, its icon, and what a shared link shows (addresses in full, as those readers want them)."""
+    from html import escape
+
+    icon = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M1 13l15-5 15 5v4l-15-2-15 2zM15 4h2v22h-2zM10 25h12v3H10z' fill='#0b66a8'/></svg>"
+    tags = {"og:type": "website", "og:url": SITE, "og:title": title, "og:description": about, "og:image": SITE + PICTURE, "og:image:alt": "The airplane, drawn from its CAD", "twitter:card": "summary_large_image"}
+    return "\n".join([f"<title>{escape(title)}</title>", f'<meta name="description" content="{escape(about)}">', '<meta name="author" content="Peter Sharpe">',
+                      *(f'<meta property="{k}" content="{escape(v)}">' for k, v in tags.items()), f'<link rel="icon" href="data:image/svg+xml,{quote(icon)}">'])
+
+
 def write_page(out: Path) -> Path:
     """index.html, from analysis/page.json and the files of the package."""
     import plotly
+    from PIL import Image
 
     data = json.loads((out / "analysis" / "page.json").read_text())
     files = {folder: sorted(str(p.relative_to(out)) for p in (out / folder).rglob("*") if p.is_file())
@@ -766,10 +795,19 @@ def write_page(out: Path) -> Path:
     if d.get("stability_over_speed"):
         d["package"]["slow_modes"] = slow_modes(d)
     d["package"]["folders"] = {k: v for k, v in FOLDERS.items() if (out / k).exists() or k == "index.html"}
-    d["package"]["bytes"] = {k: sum(p.stat().st_size for p in (out / k).rglob("*") if p.is_file()) for k in files}
+    d["package"]["bytes"] = {k: sum((out / f).stat().st_size for f in names) for k, names in files.items()}
+    d["package"]["large"] = {f: n for names in files.values() for f in names if (n := (out / f).stat().st_size) > 1e6}
+    title, lead = introduction(d)
+    picture = ""
+    if (out / PICTURE).exists():
+        width, height = Image.open(out / PICTURE).size
+        picture = f'<img class="hero" src="{PICTURE}" width="{width}" height="{height}" alt="The airplane, drawn from its CAD">\n'
     html = (explorer.SOURCE / "page.html").read_text()
     for mark, text in {
         "<!--BODY-->": (explorer.SOURCE / "package.html").read_text(),
+        "<!--HEAD-->": _head(title, lead[0]),
+        "<!--TITLE-->": title,
+        "<!--LEAD-->": f'<p class="lead">{lead[0].replace(UNBUILT, f"<b>{UNBUILT}</b>")}</p>\n{picture}<p>{lead[1]}</p>',
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
         "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),
         "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),

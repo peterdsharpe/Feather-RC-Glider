@@ -120,7 +120,8 @@ def test_readme_counts_each_folder_on_disk(tmp_path):
     (tmp_path / "bom.csv").write_text("")
     written = dict(avl=[tmp_path / "avl" / "f0"], bom=[tmp_path / "bom.csv"], printed=[])
     p = load()
-    package._readme(tmp_path, "x", "x.json", p, dict(cad_flown_g=1.0, model_g=2.0), [], [], [], [], written)
+    package._readme(tmp_path, "x", "/home/me/build/x.json", p, dict(cad_flown_g=1.0, model_g=2.0), [], [], [], [], written)
     text = (tmp_path / "README.txt").read_text()
     assert "   5 files in avl/" in text and "   1 files in bom.csv" in text and "printed" not in text
     assert "1.00 g" in text and "2.00 g" in text
+    assert "from x.json at git" in text and "/home/me" not in text  # The package is published

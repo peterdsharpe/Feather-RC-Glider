@@ -1,0 +1,36 @@
+# Puts the design package's page on https://peterdsharpe.github.io/Feather-RC-Glider/, from feather.zip of a GitHub release
+# (make_site.py), so that no built file is in Git: that of the release just published, or by hand of the latest one.
+name: Pages
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: pages
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Take the site from the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release download ${TAG:+"$TAG"} --repo "$GITHUB_REPOSITORY" --pattern feather.zip
+          unzip -q feather.zip
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: feather
+      - id: deployment
+        uses: actions/deploy-pages@v5
