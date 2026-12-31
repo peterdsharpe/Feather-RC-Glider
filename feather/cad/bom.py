@@ -10,6 +10,7 @@ Identical parts merge into one row: same kind, group, material, stock or thickne
 
 import csv
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -122,6 +123,11 @@ def spare_parts(parts) -> list:
     return [p for p in parts if p.group in ("rib", "vtail_panel", "vtail_skin") or p.name.startswith(SPARE_PRINTS)]
 
 
+def with_spare_ribs(parts) -> list:
+    """The flat parts to nest on the mats: all of `parts`, and the spare set of ribs beside the first (spare_rib_03_nose: SR03N)."""
+    return [p for p in parts if isinstance(p, FlatPart)] + [replace(p, name=f"spare_{p.name}", group="spare rib") for p in parts if p.group == "rib"]
+
+
 def _spare_strips(params, parts) -> dict:
     """{(material, stock): lengths [mm]} of strip to keep: trailing edge and rib cap (`feather.repairs`), if the wing has them."""
     from feather import repairs
@@ -146,7 +152,7 @@ def spares(params, parts) -> list[dict]:
     grams = lambda some: f"{sum(p.mass() * copies(p) for p in some) * 1e3:.2f}"  # noqa: E731
     out = []
     if ribs:
-        out.append(("ribs, one whole set", "balsa", f"{ribs[0].thickness:.2f} mm sheet", "their mats (cut/) cut twice", sum(copies(p) for p in ribs), grams(ribs)))
+        out.append(("ribs, one whole set", "balsa", f"{ribs[0].thickness:.2f} mm sheet", "on the same mats (cut/), their codes with an S before", sum(copies(p) for p in ribs), grams(ribs)))
     panels = [p for p in mine if p.group in ("vtail_panel", "vtail_skin")]
     out.append(("tail panels, one pair", panels[0].material, "the same core and layup, made with the first pair", "as the V-tail's drawing", 2, grams(panels)))
     for (material, stock), lengths in _spare_strips(params, parts).items():
@@ -194,7 +200,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         out.append((what, "", f"{need}: {n}", _with_spare(n) if small else n))
     ### Sheets
     sheets, narrow = {}, {}
-    for mat in [*nesting.nest(flat), *nesting.nest([p for p in flat if p.group == "rib"])]:  # The ribs' mats twice, for the spare set
+    for mat in nesting.nest(with_spare_ribs(parts)):
         narrow[mat.material, mat.thickness] = narrow.get((mat.material, mat.thickness), 0) + sum(any(p.sheet == k for p in mat.placed) for k, w in enumerate(nesting.SHEETS) if w < max(nesting.SHEETS))
         sheets[mat.material, mat.thickness] = sheets.get((mat.material, mat.thickness), 0) + mat.sheets_used()
     for (material, t), n in sheets.items():
@@ -288,7 +294,7 @@ def tools(params) -> list[dict]:
     plate = f", {builtup._brace(params)['thickness']:g} mm plate" if params["wing_construction"] in ("A", "A'", "H", "B'", "B") else ""
     out = [("flat boards, 0.2 mm true", "one for each half's jig: both stand while the film is shrunk in turns", f"2 of {half + 100:.0f} x 350 mm"),
            ("flat surface for the joining (a table)", "both halves stand on it, tip to tip; shims under the stands", f"{joining_length(params):.0f} x 300 mm"),
-           ("printer, 0.4 mm nozzle", "the jig, the pod, the mounts, the horns", "bed 220 x 220 mm"),
+           ("printer, 0.4 mm nozzle, its bed to 100 C, closed", "the jig, the pod, the mounts, the horns; LW-ASA warps in a draft, and smells: air the room", "bed 220 x 220 mm"),
            ("carbon cutting: razor saw or diamond disk", f"strips, rib caps{plate}, the boom (wear a mask; wet it)", "one"),
            ("flat needle files and a sanding block", "the brace's outline, the strips' mitres, scarfs, the nose", "a set"),
            ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),

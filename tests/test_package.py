@@ -75,7 +75,7 @@ def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
     p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
     parts, _ = drawings.package_parts(p)
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
-    mats = nesting.nest([q for q in parts if isinstance(q, FlatPart)])
+    mats = nesting.nest(bom.with_spare_ribs(parts))
     sheets = [r for k, r in rows.items() if k.startswith("balsa sheet")]
     assert sum(r["quantity"] for r in sheets) >= sum(m.sheets_used() for m in mats) + len(sheets)
     caps = [q.length() for q in parts if isinstance(q, StockPart) and q.group == "spar_cap" for _ in range(bom.copies(q))]
@@ -107,10 +107,11 @@ def test_every_flown_part_has_a_line_to_buy(wing_a):
     assert spares["ribs, one whole set"]["quantity"] == sum(bom.copies(q) for q in ribs) and spares["tail panels, one pair"]["quantity"] == 2
     assert {r["use"] for r in spares.values()} == {"spare"} and "wing_mount" in spares and not any(r["use"] == "spare" for r in bom.bom_rows(parts))
     from feather.cad import nesting
-    mats = [m for m in nesting.nest([q for q in parts if isinstance(q, FlatPart)]) if any(k.part.group == "rib" for k in m.placed)]
-    assert all(k.part.group == "rib" for m in mats for k in m.placed)  # So their mats, cut again, are the spare set
+    mats = [m for m in nesting.nest(bom.with_spare_ribs(parts)) if any(k.part.group == "rib" for k in m.placed)]
+    codes = [k.code for m in mats for k in m.placed]
+    assert len(set(codes)) == len(codes) == 2 * spares["ribs, one whole set"]["quantity"] and {"S" + c for c in codes if c[0] == "R"} == {c for c in codes if c[0] == "S"}
     thick = next(r for k, r in rows.items() if k.startswith(f"balsa sheet, {ribs[0].thickness:.2f} mm"))
-    assert thick["quantity"] > 2 * sum(m.sheets_used() for m in mats)
+    assert thick["quantity"] > sum(m.sheets_used() for m in mats)
     odd = FlatPart(name="odd_plate", group="brace", material="unobtainium", thickness=1.0, density=1e3, outline=np.array([[0.0, 0], [1, 0], [0, 1]]), grain=None)
     with pytest.raises(ValueError, match="odd_plate"):
         bom.stock_to_buy(p, [*parts, odd])

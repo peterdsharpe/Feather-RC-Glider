@@ -173,7 +173,7 @@ def _trials(params, sheets, perf=None) -> list:
     built_up, thick, t = kind in ("A", "A'"), builtup._brace(params)["thickness"], _trial_joint(params)
     out = []
     if built_up:
-        out += [f"Make a trial cut before any mat: with the knife blade, in a spare 1/{round(0.0254 / sv.rib_sheet)} in sheet, cut rib 1 (R01N once, R01T twice), the rest of its mat hidden in Design Space; in a spare 1/{round(0.0254 / sv.riblet_sheet)} in sheet, four riblets. Pass: no piece is crushed or torn.",
+        out += [f"Make a trial cut before any mat: with the knife blade, in a spare 1/{round(0.0254 / sv.rib_sheet)} in sheet, cut rib 1 with a second tail (R01N, R01T, SR01T), the rest of its mat hidden in Design Space; in a spare 1/{round(0.0254 / sv.riblet_sheet)} in sheet, four riblets. Pass: no piece is crushed or torn.",
                 "If they fail, fit a new blade, tape the sheet's whole back, and use more passes. If they fail again, cut by hand: the ribs from the sheets 'Ribs, full size', the rest from the mats' drawings (cut/, SVG), printed at full size."]
         if not nesting.on_cricuts_list(sv.dbox_sheet * MM):
             out.append(f"Cut one gusset or strip of the D-box's {sv.dbox_sheet * MM:.1f} mm balsa too: it is not on Cricut's list. Pass: a clean edge. If not, cut its long sheets by hand from templates/.")
@@ -200,7 +200,7 @@ def _trial_fold(params, perf) -> list:
     """How to load the second trial rib tail at its rear end until it breaks, held as on the wing: the least known of what a hand or the grass does to the wing."""
     loads, s = repairs.rib_loads(params, perf), float(builtup.rib_stations(params)[1])
     down, up = float(loads["edge_down"][1]), float(loads["edge_up"][1])
-    return [f"Trial rib tail: glue the second R01T, its rib caps on, by its front end and both caps to a block's edge, and a stick of its length to the same edge {s:.0f} mm either side of it.",
+    return [f"Trial rib tail: glue SR01T, its rib caps on, by its front end and both caps to a block's edge, and a stick of its length to the same edge {s:.0f} mm either side of it.",
             "Glue a piece of the TE strip across the three rear ends, and film over the three top edges, shrunk just taut. So the strip keeps the rib's end upright and the film its top edge, as on the wing.",
             f"Stand the block on a scale, weighted so that it cannot tip, and zero it. Push the rib's rear end down slowly with a stick until the rib folds or its cap lifts. Pass: {np.floor(down):.0f} g, what the code gives rib 1.",
             f"Write the load down: the loads of ribs in the table of repairs go with it (up, the code gives {np.floor(up):.0f} g). Under half of it, use thicker rib sheet."]
@@ -243,8 +243,7 @@ def _wing_ribbed(params, sheets) -> list:
     lift = "Off the jig, once all of it has cured: slide the root fence away, peel the tapes, and lift the half straight up by the spar at both ends. Draw the left half's dummy out along the caps."
     if box:
         steps = [
-            f"Glue up the mats' wood, {hw.cricut_wood[1] * MM:.0f} long: two sheets of {hw.balsa_sheet_width * MM:.0f} mm, and where a mat's drawing (cut/) shows a third, one cut to {min(nesting.SHEETS) * MM:.0f}. No wider: it passes under the star wheels. Cut the parts (cut/).",
-            f"Cut the ribs' mats, of {jig.rib_sheet(params):.1f} mm, once more: the second set is the spare.",
+            f"Glue up the mats' wood, {hw.cricut_wood[1] * MM:.0f} long: two sheets of {hw.balsa_sheet_width * MM:.0f} mm, and where a mat's drawing (cut/) shows a third, one cut to {min(nesting.SHEETS) * MM:.0f}. No wider: it passes under the star wheels. Cut the parts (cut/). Those whose code begins with S are a spare set of ribs.",
             abrade,
             "Tape the plan (templates/board_plan.pdf) to a board. Pass: the board is flat to 0.2 mm.",
             "Fix the jig on the plan: the two rails, the D-box's cradle with packing tape on its top, the TE rest, and last the root fence, its face on the plane of symmetry.",

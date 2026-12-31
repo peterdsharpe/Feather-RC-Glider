@@ -88,7 +88,7 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     log(f"  {name}: parts, printed and jig files ({time.time() - t0:.0f} s)")
 
     flat = [p for p in parts if isinstance(p, FlatPart)]
-    mats = nesting.nest(flat)
+    mats = nesting.nest(bom.with_spare_ribs(flat))
     written["cut"] = []
     (out / "cut").mkdir(parents=True, exist_ok=True)
     (out / "templates").mkdir(parents=True, exist_ok=True)
