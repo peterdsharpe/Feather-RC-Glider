@@ -90,8 +90,10 @@ fn source(air: Air, mist: f32, hs: f32, c: f32, mu: f32, power: f32, lit: f32, a
 fn through_mist(z: f32, mu: f32) -> f32 { return exp(-mist_strength() * mist_above(z) * 0.5 / max(mu, 0.05)); } // Half: what is scattered forward goes on
 fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals.weather.x * smoothstep(200.0, -200.0, z - globals.weather.y); }
 
-@compute @workgroup_size(8, 8) fn sky_view(@builtin(global_invocation_id) id: vec3u) {
-  let dir = sky_view_dir((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(flat_out)));
+@compute @workgroup_size(8, 8) fn sky_view(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
+  // A quarter of the rows a frame, unless all are asked for
+  let pixel = id.xy + vec2u(0u, select(0u, u32(globals.clock.y) % 4u * 48u, groups.y < 24u));
+  let dir = sky_view_dir((vec2f(pixel) + 0.5) / vec2f(textureDimensions(flat_out)));
   let h = max(globals.eye.w, GROUND + 2.0);
   let end = ray_end(h, dir.z);
   let light = globals.light.xyz;
@@ -128,7 +130,7 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
   } else { // The air's own glow and the light of stars too faint to see: 22 magnitudes a square second of arc, more toward the horizon
     c += through * vec3f(1.5e-7, 1.7e-7, 1.6e-7) * (1.0 + 1.5 * pow(1.0 - saturate(dir.z), 4.0));
   }
-  textureStore(flat_out, id.xy, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
+  textureStore(flat_out, pixel, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
 }
 
 // Under the picture's own rays, slice by slice
@@ -168,6 +170,6 @@ fn mist_patches(p: vec3f) -> f32 {
   let drift = vec3f(globals.wind.xy * 0.4, 0.15) * globals.clock.x;
   let a = textureSampleLevel(noise, samp_repeat, (p - drift) / vec3f(900.0, 900.0, 300.0), 0.0);
   let b = textureSampleLevel(noise, samp_repeat, (p - drift * 1.5) / vec3f(170.0, 170.0, 70.0), 0.0);
-  return smoothstep(0.15, 0.85, a.a * 0.7 + b.a * 0.3) * 1.6;
+  return 0.3 + 1.4 * smoothstep(0.25, 0.75, a.a * 0.7 + b.a * 0.3);
 }
 @group(1) @binding(3) var noise: texture_3d<f32>;
