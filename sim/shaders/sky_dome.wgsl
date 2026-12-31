@@ -50,8 +50,8 @@ fn land(dir: vec3f) -> vec4f {
     let light = sun_light(vec3f(0.0)) * cloud_light(dir * 20.0) * terrain_shadow(vec3f(0.0)) * max(globals.light.z, 0.0) + sky_irradiance(vec3f(0.0, 0.0, 1.0));
     c = mix(c, EARTH_ALBEDO / PI * light, saturate(-dir.z * 12.0));
   }
-  if (open) { textureStore(open_out, pixel / 8u, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0)); }
-  textureStore(dome_out, pixel, vec4f(min(mix(c, ahead.rgb, ahead.w) * night_gain(), vec3f(60000.0)), 1.0));
+  if (open) { textureStore(open_out, pixel / 8u, vec4f(min(c, vec3f(60000.0)), 1.0)); }
+  textureStore(dome_out, pixel, vec4f(min(mix(c, ahead.rgb, ahead.w), vec3f(60000.0)), 1.0));
 }
 
 // Each mip from the one before, blurred on until it is what a surface mirrors whose roughness is the square of a fifth of the mip's number

@@ -4,7 +4,7 @@
 
 @group(1) @binding(0) var depths: texture_2d<f32>;       // Along the view [m], half the picture's size, with mips
 @group(1) @binding(1) var g_normal: texture_2d<f32>;
-@group(1) @binding(2) var picture_before: texture_2d<f32>; // A quarter of the canvas's size, times the exposure (shaders/glare.wgsl)
+@group(1) @binding(2) var picture_before: texture_2d<f32>; // A quarter of the canvas's size, (shaders/glare.wgsl)
 
 struct Around {
   @location(0) light: vec4f, // Irradiance from what is near [klx]; the share of the sky that is open
@@ -101,5 +101,5 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
   }
   weight = max(weight, 1e-3);
   let bent = normalize(normal * 0.667 - hidden / weight + normal * 1e-3);
-  return Around(vec4f(light / weight * PI / globals.lens.w, open / weight), vec4f(oct_encode(bent), z, 1.0));
+  return Around(vec4f(light / weight * PI * globals.focus.y, open / weight), vec4f(oct_encode(bent), z, 1.0));
 }

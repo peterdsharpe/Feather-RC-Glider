@@ -1,5 +1,5 @@
 // Temporal antialiasing: this frame, jittered by less than a pixel, on what the last ones made, at the canvas's size.
-// Colors are averaged squashed by the exposure (a bright pixel would else outvote its neighbours) and compared in luma and chroma.
+// Colors are averaged squashed (a bright pixel would else outvote its neighbours) and compared in luma and chroma.
 
 @group(1) @binding(0) var now: texture_2d<f32>;
 @group(1) @binding(1) var before: texture_2d<f32>;
@@ -10,14 +10,13 @@
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
 fn squash(c: vec3f) -> vec3f {
-  let e = c * globals.lens.w;
-  let s = e / (1.0 + max(e.r, max(e.g, e.b)));
+  let s = c / (1.0 + max(c.r, max(c.g, c.b)));
   return vec3f(dot(s, vec3f(0.25, 0.5, 0.25)), 0.5 * (s.r - s.b), dot(s, vec3f(-0.25, 0.5, -0.25)));
 }
 fn unsquash(c: vec3f) -> vec3f {
   let t = c.x - c.z;
   let s = max(vec3f(t + c.y, c.x + c.z, t - c.y), vec3f(0.0));
-  return s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-4) / globals.lens.w;
+  return s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-4);
 }
 // Catmull-Rom's 16 texels by five filtered looks (Jimenez, "Filmic SMAA", 2016)
 fn history(uv: vec2f) -> vec3f {
@@ -38,7 +37,7 @@ fn history(uv: vec2f) -> vec3f {
   var weight = 0.0;
   for (var k = 0; k < 5; k++) {
     let t = textureSampleLevel(before, samp, look[k].xy, 0.0);
-    sum += squash(t.rgb) * look[k].z;
+    sum += squash(t.rgb * globals.focus.y) * look[k].z;
     weight += look[k].z;
   }
   return sum / weight;
@@ -100,12 +99,11 @@ fn thin(mid: f32, cross_: vec4f, corners: vec4f) -> bool { // Left, up, right, d
   if (globals.picture.y > 0.5) { // All stands still: the plain mean
     let t = textureLoad(before, vec2i(v.position.xy), 0);
     let n = t.a + fresh;
-    return vec4f(unsquash(mix(squash(t.rgb), c, fresh / n)), n);
+    return vec4f(unsquash(mix(squash(t.rgb * globals.focus.y), c, fresh / n)), n);
   }
   var old = history(uv);
   let kept = textureLoad(before, vec2i(uv * globals.out_size.xy), 0).a;
-  // In the world, or on the screen, as an airplane is that the camera follows
-  let still = length(shift - (v.uv - uv_before(rel_of(v.uv, max(nearest, 1e-7)), vec3f(0.0)))) * globals.out_size.y < 0.1 || length(shift * globals.out_size.xy) < 0.3;
+  let still = length(shift - (v.uv - uv_before(rel_of(v.uv, max(nearest, 1e-7)), vec3f(0.0)))) * globals.out_size.y < 0.1;
   var hold = max(floor(kept / 32.0) - 1.0, 0.0);
   if (still && thin(m.x, vec4f(l.x, u.x, r.x, d.x), vec4f(lu.x, ru.x, rd.x, ld.x))) { hold = 7.0; }
   if (!still) { hold = 0.0; }
@@ -114,7 +112,7 @@ fn thin(mid: f32, cross_: vec4f, corners: vec4f) -> bool { // Left, up, right, d
     var least = vec3f(1e9);
     var most = vec3f(-1e9);
     for (var k = 0; k < 4; k++) {
-      let s = squash(textureLoad(before, clamp(a + vec2i(k & 1, k >> 1), vec2i(0), vec2i(globals.out_size.xy) - 1), 0).rgb);
+      let s = squash(textureLoad(before, clamp(a + vec2i(k & 1, k >> 1), vec2i(0), vec2i(globals.out_size.xy) - 1), 0).rgb * globals.focus.y);
       least = min(least, s);
       most = max(most, s);
     }
