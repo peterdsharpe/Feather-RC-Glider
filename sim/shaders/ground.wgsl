@@ -117,9 +117,7 @@ fn material_of(cover: u32) -> i32 {
   return array(MAT_GRASS, MAT_GRASS, MAT_SOIL, MAT_GRAVEL, MAT_ROCK, MAT_SCREE, MAT_ASPHALT, MAT_FOREST, MAT_SNOW, MAT_GRAVEL, MAT_GRAVEL)[min(cover, 10u)];
 }
 
-// `far`: over FAR from the eye, where all that is told only near by falls away, known beforehand
-const FAR = 1500.0; // [m], as in terrain.rs
-fn ground_surface(rel: vec3f, far: bool) -> Surface {
+fn ground_surface(rel: vec3f) -> Surface {
   let world = rel + globals.eye.xyz;
   let dx = dpdx(rel);
   let dy = dpdy(rel);
@@ -139,13 +137,13 @@ fn ground_surface(rel: vec3f, far: bool) -> Surface {
   // Bare rock where it is too steep for soil
   var steep = 0.0;
   if (normal.z < 0.72) { steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5)); }
-  let near = select(1.0 - smoothstep(40.0, 150.0, distance), 0.0, far);
+  let near = 1.0 - smoothstep(40.0, 150.0, distance);
   if (steep > 0.0 && distance < 9000.0) {
     let big = rock_at(MAT_CLIFF, 0.2, world, normal, dx, dy, true);      // 100 m a tile: walls and ledges
-    var some = rock_at(MAT_CLIFF, 1.0, world + 31.0, normal, dx, dy, far || distance > 400.0); // 20 m
+    var some = rock_at(MAT_CLIFF, 1.0, world + 31.0, normal, dx, dy, distance > 400.0); // 20 m
     var tint = big.color * some.color;
     var push = 1.1 * big.push + 0.8 * some.push;
-    if (!far && near > 0.0) {
+    if (near > 0.0) {
       let fine = rock_at(MAT_ROCK, 0.7, world, normal, dx, dy, false);
       tint *= mix(vec3f(1.0), fine.color, near);
       push += 0.8 * near * fine.push;
@@ -169,7 +167,7 @@ fn ground_surface(rel: vec3f, far: bool) -> Surface {
   }
   // The picture's pixel is a quarter of a metre at best, and mostly one: tufts, molehills and cattle's paths finer than that, from the grass close by
   // seen at some times its size, twice, so that neither shows its square
-  if (!far && distance < 900.0 && steep < 1.0) {
+  if (distance < 900.0 && steep < 1.0) {
     let wide = vec2f(world.x * 0.927 + world.y * 0.375, world.y * 0.927 - world.x * 0.375);
     let wx = vec2f(dx.x * 0.927 + dx.y * 0.375, dx.y * 0.927 - dx.x * 0.375);
     let wy = vec2f(dy.x * 0.927 + dy.y * 0.375, dy.y * 0.927 - dy.x * 0.375);
@@ -177,7 +175,7 @@ fn ground_surface(rel: vec3f, far: bool) -> Surface {
     let b = textureSampleGrad(colors, samp_repeat, wide / 19.0, MAT_GRASS, wx / 19.0, wy / 19.0).g;
     color *= mix(1.0, clamp(0.35 + 0.65 * 25.0 * a * b, 0.5, 1.6), (1.0 - steep) * (1.0 - smoothstep(600.0, 900.0, distance)));
   }
-  if (!far && near > 0.0 && steep < 1.0) {
+  if (near > 0.0 && steep < 1.0) {
     let m = layers_at(world.xy, dx.xy, dy.xy);
     let t = near * (1.0 - steep);
     // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
@@ -191,13 +189,13 @@ fn ground_surface(rel: vec3f, far: bool) -> Surface {
   }
   let meadow = max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && ground_cover_at(world.xy) <= COVER_LONG;
   if (meadow) {
-    if (!far && distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
+    if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
     normal = no_mirror(normal, normalize(-rel));
   }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
   if (meadow) { s.kind = KIND_LEAF; s.roughness = 0.95; }
-  if (!far && distance < FAR && max(abs(world.x), abs(world.y)) < COVER_HALF - 2.0) {
+  if (distance < 1500.0 && max(abs(world.x), abs(world.y)) < COVER_HALF - 2.0) {
     let edges = (textureSampleLevel(ground_cover, samp, world.xy / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
     let pixel = max(length(dx.xy), length(dy.xy));
     if (edges.x < 1.0 + pixel) { road(&s, world.xy, edges.x, pixel, near, dx.xy, dy.xy); }
