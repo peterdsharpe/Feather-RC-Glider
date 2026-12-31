@@ -192,9 +192,9 @@ pushrods_mass = 1.75e-3
 # The motor's plate and mount (PETG), the avionics and wing mounts (LW-PLA): 4.68 g as solid prints of feather/cad for the 2023
 # design (4.15 g until 2026-12-30, with the motor glued in for good), plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.5e-3
-# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon with its grip (2.25 g) and the block in the wing (0.6) for the 2023
+# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (1.9 g) and the block in the wing (0.9) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
-mounts_growth_mass, pod_shell_fittings_mass = 0.85e-3, 0.2e-3  # Less the grip's 0.35 g, plus 0.1 for stiffer sides (judged)
+mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3  # As before the grip went, 0.35 g: the CAD weighed 0.2 more, and the sides that a hand holds took the rest
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3

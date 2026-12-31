@@ -339,10 +339,8 @@ def pylon(params: dict) -> cq.Workplane:
         keep = (X > x0) & (X < x1)
         x = onp.r_[x0, X[keep], x1]
         wires = []
-        under, flat, flare = z_boom - s["r_out"] + 0.3, *s["hold"][2:]
-        # From under the boom out to its flat sides, up, and out to the seat
-        for z, f, less in ((under, 0, flat - under), (flat, 0, 0), (flare, 0, 0), (z_seat, 1, 0), (high, 1, 0)) if inset == 0 else ((z_boom, 0, 0), (flare, 0, 0), (z_seat, 1, 0), (high, 1, 0)):
-            w = onp.interp(x, X, low + (top - low) * f) - inset - less
+        for z, f in ((z_boom, 0), (s["hold"][3], 0), (z_seat, 1), (high, 1)):  # Its sides are upright from the boom's axis to the flare, and past the seat
+            w = onp.interp(x, X, low + (top - low) * f) - inset
             w = onp.maximum(w, 0.05)
             wires.append(cq.Wire.makePolygon([cq.Vector(a, b, z) for a, b in [*zip(x, w), *zip(x[::-1], -w[::-1])]], close=True))
         out = cq.Workplane().add(cq.Solid.makeLoft(wires, True))
@@ -364,6 +362,10 @@ def pylon(params: dict) -> cq.Workplane:
     room = room.cut(_box(x0, x1, -20, 20, s["z_web"] - pylon_wall / 2, s["z_web"] + pylon_wall / 2))
     body = body.cut(room)
     body = body.union(sleeve)
+    z2 = z_boom - s["r_out"] + 0.3  # Between the fingers the flat goes on round the sleeve
+    corner = [(z_boom, hold["half"]), (z0, hold["half"]), (z2, hold["half"] - z0 + z2)]
+    around = cq.Workplane("YZ", origin=(x0, 0, 0)).polyline([(y, z) for z, y in corner] + [(-y, z) for z, y in corner[::-1]]).close().extrude(x1 - x0)
+    body = body.union(around)
     for x in (x0, x1):
         w = float(onp.interp(x, X, low)) + hold["ridge"]
         body = body.union(_box(x - pylon_wall / 2, x + pylon_wall / 2, -w, w, z0, z1).cut(_box(x - 1, x + 1, 1 - w, w - 1, z0 - 1, z1 + 1)))
