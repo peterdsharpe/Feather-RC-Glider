@@ -73,6 +73,8 @@ def test_page_margins_are_the_optimizers(ends):
     value = lambda e: onp.asarray(opti.value(e, opti.initial()), dtype=float)  # noqa: E731
     page = structures.construction_margins(d.make_design(params), {"aft_moment_ultimate": value(outputs["aft_moment_ultimate"])})
     assert "nose_skin_wrinkling" in page["margins"]
+    tipping = page["margins"].pop("te_strip_tipping", None)  # Not the optimizer's: the count of ribs decides it (`Settings.rib_bays`)
+    assert tipping is None or len(tipping) == len(page["eta"])
     for name, margin in page["margins"].items():
         assert onp.allclose(onp.asarray(margin, dtype=float) * onp.ones(len(page["eta"])), value(outputs[f"wing_{name}"]), rtol=1e-6, atol=1e-9), name
     assert ("margins_at_cap_ends" in page) == bool(ends)
@@ -82,7 +84,7 @@ def test_page_margins_are_the_optimizers(ends):
 
 
 def test_wing_a_starts_from_the_saved_design():
-    """What optimize.py solves first, `WING_A` with riblets and tail core free, starts from the saved design as it was saved, its requirements
+    """What optimize.py solves first, `WING_A` with the riblets' spacing free, starts from the saved design as it was saved, its requirements
     met; and the settings of its last stage are those the saved design was solved with."""
     start = DESIGNS / "feather_A.json"
     params, guess = d.load_params(start), json.loads(start.with_suffix(".performance.json").read_text())

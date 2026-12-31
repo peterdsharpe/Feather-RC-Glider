@@ -466,8 +466,9 @@ class Settings:
     static_margin_min: float = 0.08
     stability_alpha_step: float = 1.0  # [deg]
     spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable (MIL-F-8785C, Level 1, category B)
-    # The spiral, the Dutch roll and the short period hold their limits at the design point and at these of `speed_ratios`: held at the
-    # design point only (until 2026-12-31), a bank left alone doubled in 0.9 s at 0.9 times its speed
+    # The spiral and the Dutch roll hold their limits at the design point and at these of `speed_ratios`: held at the design point only
+    # (until 2026-12-31), a bank left alone doubled in 0.9 s at 0.9 times its speed. In pitch, every glide holds the static margin; the
+    # short period's damping, 1.05 or more at every speed, is held at the design point (it has no value, NaN, where a start is unstable)
     mode_speed_ratios: tuple = (0.9, 2.0)
     dutch_roll_damping_min: float = 0.1
     # The short period's damping: MIL-F-8785C, Level 1, category B (cruise and gentle manoeuvres), 0.3 to 2;
@@ -1195,7 +1196,7 @@ def _problem(
             static_margin_dive=static_margin_dive >= 0,
             spiral=np.array([m["spiral"]["eigenvalue_real"] for m in all_modes]) <= np.log(2) / settings.spiral_time_to_double_min,
             dutch_roll=np.array([m["dutch_roll"]["damping_ratio"] for m in all_modes]) >= settings.dutch_roll_damping_min,
-            short_period=np.array([m["short_period"]["damping_ratio"] for m in all_modes]) >= settings.short_period_damping_min,
+            short_period=modes["short_period"]["damping_ratio"] >= settings.short_period_damping_min,
             roll_control=roll_control >= settings.roll_control_min,
             horizontal_tail_volume=horizontal_tail_volume >= settings.horizontal_tail_volume_min,
             turn_sideslip=np.abs(turn.op_point.beta_deg) <= settings.turn_sideslip_max,

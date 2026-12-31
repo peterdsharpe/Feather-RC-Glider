@@ -5,7 +5,7 @@ of `WING_A`, and compare the result with it.
     uv run python optimize.py             # About 35 minutes: on a machine with memory to spare, not a shared one
     uv run python optimize.py --polish    # Then again with the exact Hessian, which can find a little less sink
 
-First with the riblets' spacing and the tail's core free, then again with a whole number of riblets and a core thickness that is sold.
+First with the riblets' spacing free, then again with a whole number of riblets.
 Keeps both results in build/runs/ (feather_A_free, feather_A) and prints how the second compares with the saved design. To adopt it,
 copy build/runs/feather_A.* to designs/ and make its package again (make_package.py). Another start can end a percent or so apart: before
 you trust a small difference, start from another design too (--start).
@@ -32,11 +32,12 @@ SETTINGS = d.Settings(variant="clean_sheet")  # The requirements, with the V-tai
 # lands at 1.53 m, on a curve so flat (0.22 m/s per m^2) that 0.7 mm/s for each 10 cm takes it to about 1.50 m, which he likes and which
 # goes through doors more easily: calibrate it again if he wants another span, not if the models move it. The twist's smoothing is ten
 # times the default: at that, the first rib stood 0.7 to 2.2 deg above its neighbours, for less gain than one start differs from the next.
-# The tube, the cell and the rib caps are held as they are sold. `rib_bays` is a count: with
+# The tube, the cell, the rib caps and the tail's 3 mm core are held as they are sold; 2 mm would sink 0.4 mm/s less, but a push of
+# 61 g at a tail's tip breaks it, not 92. `rib_bays` is a count: with
 # fewer than 7 the film's pull tips the trailing-edge strip over between ribs (`structures.te_strip_tipping_factor`: 0.65 of it at 5, 1.9 at 7).
 WING_A = dataclasses.replace(
     SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.7, 2.0),
-    extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, held=("boom_scale", "battery_capacity", "rib_cap_thickness"))
+    extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
 
 
 def optimize(settings: d.Settings, start: dict, guess: dict, name: str, polish: bool = False):
@@ -74,7 +75,7 @@ def of_stock(params: dict, settings: d.Settings) -> tuple:
     sold = hw.vtail_core_stocks[params["vtail_core"]]
     thickness = next((t for t in sold if t >= params["vtail_sheet_thickness"] - 0.1e-3), sold[-1])
     return (dict(params, riblet_spacing=params["rib_spacing"] / (riblets + 1), vtail_sheet_thickness=thickness),
-            dataclasses.replace(settings, riblets_per_bay=riblets, held=(*settings.held, "vtail_sheet_thickness")))
+            dataclasses.replace(settings, riblets_per_bay=riblets, held=tuple(dict.fromkeys((*settings.held, "vtail_sheet_thickness")))))
 
 
 def save(name: str, design: d.Design, performance: dict, directory: Path) -> None:
