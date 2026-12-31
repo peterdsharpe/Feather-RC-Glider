@@ -31,8 +31,8 @@ window.FeatherSimulator = (function () {
   const clock = h => `${Math.floor(h)}:${String(Math.floor(60 * (h % 1) + 1e-6)).padStart(2, '0')}`;
 
   class Flight {
-    constructor(box, { design, kit, ended }, sim, canvas, guess) {
-      Object.assign(this, { box, design, kit, ended, sim, canvas, guess });
+    constructor(box, { design, kit, ended }, sim, canvas, guess, table) {
+      Object.assign(this, { box, design, kit, ended, sim, canvas, guess, table });
       this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
       this.level = this.prefs.picture || guess;
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', {}) };
@@ -157,23 +157,20 @@ window.FeatherSimulator = (function () {
 
     ///// Numbers
 
-    // The airplane's own curve at this air's density and a bank: from the flight model, or else the design's analysis brought to the density
+    // The airplane's own curve at this air's density and a bank, by the flight model (sim/flight/examples/polars.rs), or else by the design's
+    // analysis: that of the nearest density, with its speeds brought to this one. At a bank that it cannot hold: null
     polar(bank, density) {
       const key = `${bank}|${density.toFixed(2)}`;
       if (!this.polars.has(key)) {
-        let rows = [];
-        if (this.sim.polar) { const q = this.sim.polar(bank); for (let k = 0; k + 4 < q.length; k += 5) rows.push({ V: q[k], sink: q[k + 1], CL: q[k + 2], CD: q[k + 3], elevator: q[k + 4] }); }
-        if (rows.length < 5) {
-          const p = this.design.polar, s = Math.sqrt(1.225 / density), n = 1 / Math.cos(bank * DEG);
-          rows = p.speed.map((V, k) => ({ V: V * s * Math.sqrt(n), sink: p.sink_rate[k] * s * n ** 1.5, CL: p.CL[k], CD: p.CL[k] / p.LD[k], elevator: p.elevator[k] })).filter(q => Number.isFinite(q.sink));
-        }
-        this.polars.set(key, rows);
+        const P = this.table, i = P.densities.reduce((a, d, k) => (Math.abs(d - density) < Math.abs(P.densities[a] - density) ? k : a), 0), s = Math.sqrt(P.densities[i] / density);
+        const rows = (P.polars[i][P.banks.indexOf(bank)] || []).map(([V, sink, CL, CD, elevator]) => ({ V: V * s, sink: sink * s, CL, CD, elevator }));
+        this.polars.set(key, rows.length > 3 ? rows : null);
       }
       return this.polars.get(key);
     }
     learn(t) {
       const curve = this.polar(0, t.density), least = curve.reduce((a, q) => (q.sink < a.sink ? q : a)), glide = curve.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a));
-      const bank = 5 * Math.round(Math.min(60, Math.abs(this.smooth.bank || 0)) / 5), speed = Math.max(0.3, Math.hypot(t.vx, t.vy)), headwind = -((this.smooth.wx || 0) * t.vx + (this.smooth.wy || 0) * t.vy) / speed;
+      const bank = 5 * Math.round(Math.abs(this.smooth.bank || 0) / 5), speed = Math.max(0.3, Math.hypot(t.vx, t.vy)), headwind = -((this.smooth.wx || 0) * t.vx + (this.smooth.wy || 0) * t.vy) / speed;
       const go = curve.filter(q => q.V > headwind + 0.15).reduce((a, q) => (!a || (q.V - headwind) / q.sink > (a.V - headwind) / a.sink ? q : a), null);
       this.known = { curve, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral };
     }
@@ -233,7 +230,7 @@ window.FeatherSimulator = (function () {
     adapt(wait) {
       if (wait > 200 || this.prefs.picture) return;
       this.slow = 0.97 * (this.slow || 16) + 0.03 * wait;
-      if (this.slow > 30 && this.level !== 'low' && this.drawn - this.changed > 150) this.quality(this.level === 'high' ? 'medium' : 'low');
+      if (this.slow > 30 && this.level !== 'low' && this.drawn - this.changed > 150) this.quality(this.level === 'high' ? 'medium' : 'low', table);
     }
     // `level` of the picture: low, medium, high or ultra; the least of both sizes in what it is drawn at
     quality(level) {
@@ -349,7 +346,7 @@ window.FeatherSimulator = (function () {
     // The elevator trim that flies at `speed` with the stick let go
     trimTo(speed = this.trimSpeed || this.known.least.V) {
       const q = this.known.curve, k = q.findIndex(p => p.V >= speed), a = q[Math.max(0, k - 1)], b = q[Math.max(0, k)], s = b.V > a.V ? (speed - a.V) / (b.V - a.V) : 0;
-      if (this.sim.polar && Number.isFinite(b.elevator)) this.controls.trim.elevator = clamp(a.elevator + (b.elevator - a.elevator) * s, -0.8, 0.8);
+      this.controls.trim.elevator = clamp(a.elevator + (b.elevator - a.elevator) * s, -0.8, 0.8);
       this.sim.set_help(this.prefs.help, speed);
     }
     setWeather(some) {
@@ -483,13 +480,16 @@ window.FeatherSimulator = (function () {
     const module = window.featherModule();
     await module({ module_or_path: files.get('app.wasm') });
     files.delete('app.wasm');
+    const steady = files.get('page-polars.json'), p = design.polar;
+    const table = steady ? JSON.parse(new TextDecoder().decode(steady)) : { densities: [1.225], banks: [0], polars: [[p.speed.map((V, k) => [V, p.sink_rate[k], p.CL[k], p.CL[k] / p.LD[k], 0]).filter(q => Number.isFinite(q[1]))]] };
+    files.delete('page-polars.json');
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
     const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))));
     Flight.names = module.Simulator.telemetry_names().split(' ');
     // What the graphics card is likely to carry
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), vendor = ((adapter && adapter.info) || {}).vendor || '';
-    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, /nvidia|amd/i.test(vendor) ? 'high' : /apple/i.test(vendor) ? 'medium' : 'low');
+    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, /nvidia|amd/i.test(vendor) ? 'high' : /apple/i.test(vendor) ? 'medium' : 'low', table);
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;
     return viewer;

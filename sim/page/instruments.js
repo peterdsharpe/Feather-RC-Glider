@@ -214,7 +214,8 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         const { X, Y } = axes(g, c, box, xr, [-deep, 0], steps(...xr, 1), steps(-deep, 0, deep / 3), 'Airspeed [m/s]', 'Sink through the air [m/s]', { yd: 1 });
         inside(g, box.x, box.y - 6, box.w + 6, box.h + 6, () => {
           stroke(g, k.curve.map(p => [X(p.V), Y(-p.sink)]), c.a, 2);
-          if (Math.abs(t.bank) > 8 && k.banked) { stroke(g, k.banked.curve.map(p => [X(p.V), Y(-p.sink)]), c.plum, 1.6, [4, 3]); const e = k.banked.curve[Math.floor(0.72 * k.banked.curve.length)]; if (e) text(g, `${k.banked.bank}° bank`, X(e.V), Y(-e.sink) + 12, c.plum, { size: 10.5, align: 'right' }); }
+          if (k.banked && !k.banked.curve) text(g, `${k.banked.bank}° of bank: more than it can hold`, box.x + 4, box.y + box.h - 30, c.bad, { size: 10.5 });
+          if (k.banked && k.banked.curve) { stroke(g, k.banked.curve.map(p => [X(p.V), Y(-p.sink)]), c.plum, 1.6, [4, 3]); const e = k.banked.curve[Math.floor(0.72 * k.banked.curve.length)]; if (e) text(g, `${k.banked.bank}° bank`, X(e.V), Y(-e.sink) + 12, c.plum, { size: 10.5, align: 'right' }); }
           const best = k.go; // With the wind along the path and the air's own rise
           if (best && best.V < xr[1]) {
             stroke(g, [[X(best.wind), Y(0)], [X(best.V), Y(-best.sink)], [X(2 * best.V - best.wind), Y(-2 * best.sink)]], c.ink2, 1, [5, 4]);

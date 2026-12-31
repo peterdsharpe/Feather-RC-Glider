@@ -156,11 +156,7 @@ mod tests {
     use flight::{airplane::attitude, FlatGround};
 
     fn pose(position: DVec3, heading: f64) -> Pose {
-        let air = flight::air::StillAir { elevation: 1350.0 };
-        let launch = flight::Launch { height: 1.8, speed: 2.4, pitch: 0.0, heading };
-        let mut p = flight::Airplane::launched(launch, &FlatGround, &air, 0.0).pose();
-        (p.position, p.attitude) = (position, attitude(heading, 0.0, 0.0));
-        p
+        Pose::still(position, attitude(heading, 0.0, 0.0))
     }
 
     #[test]
