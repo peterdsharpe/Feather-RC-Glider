@@ -328,7 +328,8 @@ def test_general_arrangement_in_mm():
     params, perf, _ = load("A")
     sheet, n = drawing.general_arrangement(params, perf, mass_table=False)
     t = texts(sheet.fig)
-    assert f"{params['span'] * 1e3 * np.cos(np.radians(params['wing_dihedral'])):.0f}" in t
+    span = params["span"] * 1e3 * np.cos(np.radians(params["wing_dihedral"]))  # Drawn between the leading edge's tips, which the twist moves by tenths
+    assert any(q.isdigit() and abs(int(q) - span) < 1 for q in t)
     assert not any("Mass breakdown" in s for s in t)
     plt.close(sheet.fig)
 
@@ -398,7 +399,8 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert len(riblets) == sum(p.group == "riblet" for p in parts) > 0
         table = " ".join(s for s in flat if "Riblet table" in s)
         for r in riblets:
-            assert f"{r['y']:.1f}" in table and f"{r['x1'] - r['x0']:.1f}" in table
+            first = next(q for q in riblets if q["y"] == r["y"])  # The row of a station has its first riblet's; the other is as long, but for hundredths
+            assert f"{r['y']:.1f}" in table and f"{first['x1'] - first['x0']:.1f}" in table and r["x1"] - r["x0"] == pytest.approx(first["x1"] - first["x0"], abs=0.05)
     notes = " ".join(s for s in flat if "Notes: " in s or "Notes (continued)" in s)
     # The judged numbers to check, in words and with the source's values; no module's or variable's name
     assert all(row[0] in notes and row[1] in notes for row in dr.to_check_rows("A")) and "0.25 deg; 0.5 at the most" in notes
