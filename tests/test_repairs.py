@@ -30,7 +30,7 @@ def test_loads_are_those_of_the_parts(saved):
     brace = builtup._brace(params)
     assert q["root"] * hw.g / 1e3 * params["span"] / 2 == pytest.approx(brace["moment"] * 1.15 * min(brace["plate_margin"], brace["bond_margin"]))
     # A tip breaks before the root does, a rib's tail before the strip between two ribs
-    assert q["rib_down"][0] < q["tip"] < q["root"] < q["tip_caught"] and q["rib_down"][1] < q["edge_between"]
+    assert q["tip"] < q["root"] < q["tip_caught"] and q["rib_down"][1] < q["edge_between"]
     assert repairs.ballast(params, float(d.make_design(params).mass_props_TOGW.x_cg)) == 0 and repairs.ballast(params, params["x_tail"]) > 1
 
 

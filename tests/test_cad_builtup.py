@@ -465,14 +465,14 @@ def test_board_and_tabs():
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
 def test_rib_caps_reach_the_trailing_edge_strip(name):
     """Each rib's caps run on to the trailing-edge strip and lap it where the section has room over it (else they butt
-    on its edge, as an inner rib's bottom one does, ahead of the splice there), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
+    on its edge, as an inner rib's bottom one does, ahead of the splice there, and every bottom one of an open bottom, whose rib ends deeper than the strip), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
     p = DESIGNS[name]()
     te_w = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
     for r in b._build(p)["extra"]["ribs"]:
         st, body = r["station"], r["body"]
         strip = st.te_strip_polygon()
         for upper in (True, False):
-            laps = upper or not r["spliced"]
+            laps = upper or st.sv.bottom_covered and not r["spliced"]
             assert r["spliced"] == (0 < r["y"] < p["span"] / 2e-3 - 1)
             seg, t, n = st.rib_cap(upper, body["x_rib_caps"], body["x_tail_end"], laps)
             inner = seg - n * t[:, None]

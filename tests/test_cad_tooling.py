@@ -91,15 +91,16 @@ def test_rails_and_rests_clear_the_ribs(a_strip):
 
 
 def test_rest_carries_the_trailing_edge_strip(a_strip):
-    """The TE rest's top is the strip's lower face, on the section's mean line; there is no rest under the LE strip or the
+    """The TE rest's top is the strip's lower face, which lies close under the top rib cap; there is no rest under the LE strip or the
     spar cap, which lie on the D-box's bottom sheet in its cradle."""
     rests = {r.name: r for r in jig._rests(a_strip, jig._rails(a_strip))}
     assert set(rests) == {"jig_rest_te"}
     te = hw.cap_stocks[jig.settings(a_strip).te_strip]
     for i, y in enumerate(jig.rib_stations(a_strip)[:3]):
         x, zu, zl = jig.outer_section(a_strip, y)
-        z = np.interp(x[-1] - te["width"] * 1e3 / 2, x, (zu + zl) / 2) - te["height"] * 1e3 / 2
-        assert np.sort(rests["jig_rest_te"].sections[i + 1][:, 1])[2] == pytest.approx(z, abs=1e-9)
+        front = np.interp(x[-1] - te["width"] * 1e3, x, zu) - (a_strip["rib_cap_thickness"] + te["height"] / 2) * 1e3
+        z = (front + (zu[-1] + zl[-1]) / 2) / 2 - te["height"] * 1e3 / 2
+        assert np.sort(rests["jig_rest_te"].sections[i + 1][:, 1])[2] == pytest.approx(z, abs=0.05)  # (Its middle a little further up its slope)
 
 
 def test_the_rest_holds_the_tails_while_the_splices_cure(a_strip):

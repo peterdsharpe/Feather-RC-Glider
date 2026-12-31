@@ -57,7 +57,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   spar caps' aft edge (or the brace's aft face) onto the trailing-edge strip. Their aft ends are sanded to a scarf on
   the inside (`Station.rib_cap_thickness_at`): from full thickness where the balsa ends (too thin to cut, `DEPTH_MIN`,
   or `RIB_CAP_SCARF` ahead of the strip) to what the section leaves above and below the strip at its front edge, and
-  then to nothing, lapped on the strip and glued to it (under an inner rib they end at its front edge, on the splice);
+  then to nothing, lapped on the strip and glued to it (under an inner rib they end at its front edge, on the splice; under an
+  open bottom all the bottom ones do, as the rib's end is deeper than the strip, which lies close under the top cap);
 - the films (Mylar, `Settings.mylar`) cover the top aft of the spar caps (A, H) and the bottom too (A'), cut with a
   `FILM_GLUE_MARGIN` all round (judged).
 
@@ -658,8 +659,11 @@ class Station:
 
     def te_strip(self):
         """(center, along, normal) of the trailing-edge strip in the chord frame: laid flat on the mean line of the
-        last of the chord, from its point at the strip's front edge to the trailing edge's."""
+        last of the chord, from its point at the strip's front edge to the trailing edge's; or, where the rib's end is deeper than
+        the strip because it has a depth of its own (an open bottom), from close under the top rib cap, which laps it."""
         a = np.array([self.x_te, 0.5 * (self.z_upper(0, self.x_te) + self.z_lower(0, self.x_te))])
+        if not self.sv.bottom_covered:
+            a[1] = self.z_upper(0, self.x_te) - self.t_rc - self.te_h / 2
         b = np.array([self.c, 0.5 * (self.z_upper(0, self.c) + self.z_lower(0, self.c))])
         e = (b - a) / np.linalg.norm(b - a)
         return a + e * self.te_w / 2, e, np.array([-e[1], e[0]])
@@ -677,7 +681,9 @@ class Station:
         """A rib cap: (points on the outer surface it follows from x' `x_start` aft, its thickness there [mm], the outward
         normals). Full thickness to the scarf; from there evenly to what the surface leaves over the trailing-edge strip at
         its front edge; and over the strip, what it leaves, to where that is nothing. Never past the section's middle. Without
-        `lap` it ends at the strip's front edge: under an inner rib, on the splice there (`te_splices`)."""
+        `lap` it ends at the strip's front edge: under an inner rib, on the splice there (`te_splices`). So does every bottom one of
+        an open bottom, whose ribs end deeper than the strip."""
+        lap = lap and (upper or self.sv.bottom_covered)
         m, e, _ = self.te_strip()
         sign = 1 if upper else -1
         z = self.z_upper if upper else self.z_lower
@@ -1105,12 +1111,16 @@ def _corner_gusset(params):
     def at(s, x):
         return s.to_3d(np.array([[x, (s.z_upper(0.0, x) + s.z_lower(0.0, x)) / 2]]))[0]
 
-    p = np.array([at(st0, st0.x_te), at(st0, st0.x_te - CORNER), at(st1, st1.x_te)])
+    def on_strip(s):  # The middle of the strip's front edge
+        m, e, _ = s.te_strip()
+        return m - e * s.te_w / 2
+
+    p = np.array([st0.to_3d(on_strip(st0)[None])[0], at(st0, st0.x_te - CORNER), st1.to_3d(on_strip(st1)[None])[0]])
     u = (p[1] - p[0]) / np.linalg.norm(p[1] - p[0])
     w = np.cross(u, p[2] - p[0])
     w /= np.linalg.norm(w)
     v = np.cross(w, u)
-    room = max(st.te_h, float(st0.z_upper(st.t_rc, st0.x_te) - st0.z_lower(st.t_rc, st0.x_te)))
+    room = max(st.te_h, 2 * float(min(st0.z_upper(0.0, st0.x_te) - on_strip(st0)[1], on_strip(st0)[1] - st0.z_lower(0.0, st0.x_te))))
     sheets = [st.t_riblet, C.settings_of(params).dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_riblet]  # Those in use: none is bought for it
     fits = [t for t in sheets if t <= room]
     t = max(fits) if fits else room
@@ -1581,7 +1591,7 @@ def _build(params):
                     if stem == "rib_joint" else f"rib {i:02d} {side} cap" + (", on over the spar cap and along the nose" if side == "top" and "joint" in r["body"] else "")
                           + f", its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
                           f"sanded to a scarf on the inside: {t_cap[seg[:, 0] <= st.x_te + 1e-9][-1]:.2f} mm at the TE strip's front, "
-                          + ("lapped on it" if side == "top" or not r["spliced"] else "where it ends on the splice")))
+                          + ("lapped on it" if side == "top" or sv.bottom_covered and not r["spliced"] else "where it ends on the splice" if r["spliced"] else "where it ends with the rib")))
         extra["ribs"] = ribs
 
     # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps
