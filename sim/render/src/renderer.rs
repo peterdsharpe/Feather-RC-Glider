@@ -3,6 +3,7 @@
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4, Mat4, Vec4, Vec4Swizzles};
 
 use crate::{
+    airlines::AirLines,
     airplane::Airplane,
     eye::Eye,
     frame::{Frame, Globals, Layer, Layouts},
@@ -212,7 +213,12 @@ impl Renderer {
 
         let eye = Eye::new(&gpu);
         let picture = Picture::new(&gpu, &layouts);
-        let layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts))];
+        let layers: Vec<Box<dyn Layer>> = vec![
+            Box::new(Terrain::new(&gpu, &layouts)),
+            Box::new(Airplane::new(&gpu, &layouts)),
+            Box::new(crate::grass::Grass::new(&gpu, &layouts)),
+            Box::new(AirLines::new(&gpu, &layouts)),
+        ];
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
         Self {
