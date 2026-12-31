@@ -90,7 +90,7 @@ fn oct_decode(e: vec2f) -> vec3f {
 // ---- The G-buffer: what an opaque surface says of itself, for shaders/lighting.wgsl to light
 
 const KIND_PLAIN = 0u;
-const KIND_LEAF = 1u;   // Thin: light comes through it from behind, `through` of what falls on it, in the albedo's color
+const KIND_LEAF = 1u;   // Thin: light comes through it from behind, `through` of what falls on it, in the albedo's color; `coat` 1: it is no plant's
 const KIND_COATED = 2u; // A clear, smooth coat over it: `coat`
 const KIND_GLOW = 3u;   // Its albedo times `coat` * 64 is its luminance [kcd/m^2]
 

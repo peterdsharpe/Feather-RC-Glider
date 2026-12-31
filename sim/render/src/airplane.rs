@@ -3,7 +3,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use flight::{airplane::WING_STATIONS, Pose};
-use glam::{DMat4, DQuat, DVec3, Mat4, Vec3, Vec4};
+use glam::{DMat4, DQuat, DVec3, Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
 
 use crate::{
     airplane_mesh::{Head, Mesh, RINGS, VERTEX},
@@ -199,7 +199,7 @@ impl Airplane {
         };
         let picture = [picture("airplane from afar, sampled", HDR, 4), picture("airplane from afar", HDR, 1), picture("airplane from afar, depth", DEPTH, 4)];
         let over_layout = gpu.layout("airplane from afar", both, &[bind::UNIFORM, bind::TEXTURE, bind::DEPTH_SAMPLES]);
-        let window = gpu.empty_buffer("airplane from afar", 48, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let window = gpu.empty_buffer("airplane from afar", 64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let over_group = gpu.group(
             "airplane from afar",
             &over_layout,
@@ -242,6 +242,29 @@ impl Airplane {
         let texels = (FAR_SIDE as f32 / side).floor().min(8.0);
         let corner = |ndc: f32, size: f32| ((0.5 + 0.5 * ndc) * size - side / 2.0).round();
         Some([corner(p.x / p.w, globals.size.x), corner(-p.y / p.w, globals.size.y), side, texels])
+    }
+
+    /// The corners of what the airplane can cover on the screen [px]: a box round spheres at its ends, two pixels wider.
+    fn covered(&self, globals: &Globals, now: &Shape, pose: &Pose) -> Vec4 {
+        let ([_, span, high, _], [tail, wide, up, _]) = (self.head.spar[1], self.head.hinge[1]);
+        let mut all = Vec4::new(f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        let ends = [
+            (Vec3::new(0.13, -span, high + pose.bend[0]), 0.12),
+            (Vec3::new(0.13, span, high + pose.bend[WING_STATIONS - 1]), 0.12),
+            (Vec3::new(0.13, 0.0, 0.0), 0.12),
+            (place(self.head.axis).as_vec3(), 0.09),
+            (Vec3::new(tail, -wide, up), 0.07),
+            (Vec3::new(tail, wide, up), 0.07),
+            (Vec3::new(tail, 0.0, 0.0), 0.07),
+        ];
+        for (end, radius) in ends {
+            let p = globals.view_proj_plain * now.bones[0] * end.extend(1.0);
+            let at = (p.xy() / p.w * Vec2::new(0.5, -0.5) + 0.5) * globals.size.xy();
+            let reach = radius * globals.size.y / 2.0 / globals.lens.x / p.w * 1.2 + 2.0;
+            let (low, high) = ((at - reach).floor().min(all.xy()), (at + reach).ceil().max(all.zw()));
+            all = Vec4::new(low.x, low.y, high.x, high.y);
+        }
+        all
     }
 
     /// The film's halves and the propeller's blur, from the farthest.
@@ -334,7 +357,9 @@ impl Layer for Airplane {
             self.show.none = x > w || y > h || x + side < 0.0 || y + side < 0.0;
             let crop = Mat4::from_translation(Vec3::new((w - 2.0 * x) / side - 1.0, 1.0 - (h - 2.0 * y) / side, 0.0)) * Mat4::from_scale(Vec3::new(w / side, h / side, 1.0));
             clip = crop * clip;
-            frame.gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&[Vec4::new(x, y, side, texels), now.bones[0] * middle, before.bones[0] * middle]));
+            let covered = self.covered(frame.globals, &now, pose);
+            let covered = Vec4::new(covered.x.max(x), covered.y.max(y), covered.z.min(x + side), covered.w.min(y + side));
+            frame.gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&[Vec4::new(x, y, side, texels), covered, now.bones[0] * middle, before.bones[0] * middle]));
         }
         let spar = self.head.spar.map(Vec4::from_array);
         let spin = Vec4::new(pose.propeller_angle as f32, turned as f32, 0.0, 0.0);
