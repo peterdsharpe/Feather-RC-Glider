@@ -70,6 +70,8 @@ pub struct Pose {
     /// The wing's bend [m, up] and twist [rad, nose up] at `WING_STATIONS` even steps from the left tip to the right, over its shape at rest.
     pub bend: [f32; WING_STATIONS],
     pub twist: [f32; WING_STATIONS],
+    /// The boom's bend at the tail, up and to the right [m], and its twist there [rad, the right side down].
+    pub boom: [f64; 3],
     /// Where the left and the right half of the wing have broken [0 at the root to 1 at the tip]; 1: whole.
     pub broken: [f64; 2],
     /// Whether the tail's left panel, its right one and the boom are broken.
@@ -83,7 +85,7 @@ impl Pose {
     pub fn still(position: DVec3, attitude: DQuat) -> Self {
         Self {
             position, attitude, cg: DVec3::ZERO, ruddervators: [0.0; 2], propeller_angle: 0.0, propeller_speed: 0.0, blade_fold: 1.0,
-            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], broken: [1.0; 2], broken_tail: [false; 3],
+            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], boom: [0.0; 3], broken: [1.0; 2], broken_tail: [false; 3],
         }
     }
 }
@@ -790,6 +792,7 @@ impl Airplane {
             blade_fold: self.motor.fold,
             bend: std::array::from_fn(|k| at(k).0 as f32),
             twist: std::array::from_fn(|k| at(k).1 as f32),
+            boom: std::array::from_fn(|k| self.motion.flex[shape::BOOM + k]),
             broken: ["left wing", "right wing"].map(|part| self.damage.iter().find(|d| d.part == part).map_or(1.0, |d| d.place)),
             broken_tail: ["left tail panel", "right tail panel", "tail boom"].map(|part| self.damage.iter().any(|d| d.part == part)),
         }
