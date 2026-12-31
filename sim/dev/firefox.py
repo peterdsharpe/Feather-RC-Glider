@@ -24,7 +24,7 @@ addEventListener('load', async () => {
   document.querySelector('[data-start]').click();
   const start = performance.now();
   while (!document.querySelector('.fly.flying')) { if (performance.now() - start > 110000) return say({ error: document.querySelector('#fly').textContent }); await new Promise(r => setTimeout(r, 50)); }
-  const flight = document.querySelector('.fly').viewer; say({ seconds: (performance.now() - start) / 1000, first: flight.sim.pace(), card: flight.card });
+  const flight = document.querySelector('.fly').viewer; say({ seconds: (performance.now() - start) / 1000, first: flight.sim.pace(), card: flight.card, start: performance.getEntriesByType('mark').map(m => `${m.name.slice(8)} ${Math.round(m.startTime)}`).join(', ') });
   if (BURDEN) {  // Work of its own ahead of each picture, for the graphics card alone
     const module = device.createShaderModule({ code: `@group(0) @binding(0) var<storage, read_write> out: array<f32>;
       @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { var x = f32(id.x) * 0.001; for (var i = 0; i < ${BURDEN}; i++) { x = fract(sin(x) * 43.7 + 0.1); } out[id.x] = x; }` });
