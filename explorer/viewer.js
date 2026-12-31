@@ -473,13 +473,12 @@ window.FeatherViewer = (function () {
     }
 
     // Over the whole page with all its controls, and over the whole screen where the browser can (an iPhone's cannot); or back, to the
-    // camera and the page's place from before
+    // page's place from before, seen as it was left
     full(on) {
       const { el, before } = this, button = el.querySelector('[data-do=full]');
       if (on === !!before) return;
       if (!on && document.fullscreenElement === el) { document.exitFullscreen(); return; } // And then here again, by its event
-      if (on) this.before = { goal: { ...this.goal, at: this.goal.at.clone() }, fitted: this.fitted, x: scrollX, y: scrollY };
-      else this.before = null;
+      this.before = on ? { farther: 1, x: scrollX, y: scrollY } : null;
       el.classList.toggle('full', on);
       button.textContent = on ? 'Close' : 'Full screen';
       button.title = on ? 'Key M or Esc' : 'Key M';
@@ -487,13 +486,13 @@ window.FeatherViewer = (function () {
       this.resized();
       if (on) {
         const [W, H] = this.stage.size;
-        if (!this.fitted) this.go({ ...this.goal, distance: this.goal.distance * Math.max(1, (w / h) / (W / H)) }, true); // As much of the span as before
+        this.before.farther = Math.max(1, (w / h) / (W / H)); // As much of the span as before
+        if (!this.fitted) this.go({ ...this.goal, distance: this.goal.distance * this.before.farther }, true);
         this.stageEl.focus({ preventScroll: true });
         if (el.requestFullscreen) el.requestFullscreen().then(() => this.before || document.exitFullscreen(), () => { /* Not allowed here: over the page, then */ });
         return;
       }
-      this.fitted = before.fitted;
-      this.go(before.fitted ? this.stage.view(before.fitted) : before.goal, true);
+      if (!this.fitted) this.go({ ...this.goal, distance: this.goal.distance / before.farther }, true);
       scrollTo(before.x, before.y);
       dispatchEvent(new Event('resize')); // For what the page put off meanwhile (explorer/app.js)
     }

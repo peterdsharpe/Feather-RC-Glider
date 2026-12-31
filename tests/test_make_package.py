@@ -157,7 +157,7 @@ def test_a_picture_of_the_view(tmp_path):
 @pytest.mark.parametrize("window", [(1700, 1000), (390, 844), (844, 390)])
 def test_the_view_full_screen(window):
     """Over the whole page (no click by a person here, so the browser keeps its own full screen back, as an iPhone does): the airplane
-    beside its controls, all in the window; folded, the airplane has it all; and Escape gives back the size, the camera, and the page's place."""
+    beside its controls, all in the window; folded, the airplane has it all; and Escape gives back the size and the page's place, the view as it was turned."""
     import make_renders
 
     try:
@@ -176,13 +176,14 @@ def test_the_view_full_screen(window):
         camera: [v.goal.az, v.goal.el, v.goal.distance, ...v.goal.at.toArray()], scroll: scrollY, on: document.elementFromPoint(innerWidth / 2, 2).closest('.viewer') === el });
       scrollTo(0, 400); v.turn(40, 10); v.select(v.stage.items[0]);
       look('page');
+      $('[data-do=full]').click(); $('[data-do=full]').click(); look('untouched');
       $('[data-do=full]').click(); look('full');
       v.turn(-70, 5); $('[data-view=top]').click(); $('[data-do=fold]').click(); look('folded');
       $('[data-do=fold]').click(); $('[data-do=explode]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); look('left');
       out.window = [innerWidth, innerHeight];
       return out;
     })()""" % json.dumps([_slab(), style]).replace("</", "<\\/"), f"--window-size={window[0]},{window[1]}")
-    page, full, folded, left, size = (seen[k] for k in ("page", "full", "folded", "left", "window"))
+    page, untouched, full, folded, left, size = (seen[k] for k in ("page", "untouched", "full", "folded", "left", "window"))
     assert size == list(window)
 
     def inside(box, of):
@@ -201,7 +202,8 @@ def test_the_view_full_screen(window):
     assert apart(full["stage"], full["top"]) and apart(full["stage"], full["panel"]) and apart(full["top"], full["panel"])
     assert area(full["stage"]) > 0.45 * size[0] * size[1] and area(folded["stage"]) > 0.9 * size[0] * size[1]
     assert {k: left[k] for k in ("stage", "canvas", "scroll", "on")} == {k: page[k] for k in ("stage", "canvas", "scroll", "on")} and not left["on"]
-    assert left["camera"] == pytest.approx(page["camera"]) and page["scroll"] == 400
+    assert untouched["camera"] == pytest.approx(page["camera"]) and page["scroll"] == 400
+    assert left["camera"][:2] == pytest.approx(folded["camera"][:2]) and left["camera"][:2] != pytest.approx(page["camera"][:2])  # Seen from where it was turned to
 
 
 def test_page_is_one_offline_file(tmp_path):
