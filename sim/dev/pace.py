@@ -19,7 +19,7 @@ COUNT = """async () => {
   while (performance.now() < end) { const now = await new Promise(requestAnimationFrame); gaps.push(now - last); last = now; busy.push(cpu); cpu = 0; }
   for (const f in own) delete flight.sim[f];
   const at = (x, q) => x.sort((a, b) => a - b)[Math.floor(q * (x.length - 1))].toFixed(1);
-  return [`${(gaps.length / 5).toFixed(0)} a second; between two: ${at(gaps, 0.5)} ms, 1 in 20 over ${at(gaps, 0.95)}, longest ${at(gaps, 1)}; processor ${at(busy, 0.5)} ms; ${flight.level}, canvas ${flight.canvas.width} x ${flight.canvas.height}`, flight.sim.times()];
+  return [`${(gaps.length / 5).toFixed(0)} a second; between two: ${at(gaps, 0.5)} ms, 1 in 20 over ${at(gaps, 0.95)}, longest ${at(gaps, 1)}; processor ${at(busy, 0.5)} ms; ${(p => `${p.level}, ${p.width} x ${p.height}`)(JSON.parse(flight.sim.pace()))}, canvas ${flight.canvas.width} x ${flight.canvas.height}`, flight.sim.times()];
 }"""
 
 
@@ -44,7 +44,7 @@ def main():
         print(f"{(page.evaluate('performance.now()') - start) / 1000:.1f} s from the button to the flight")
         page.evaluate("window.flight = document.querySelector('.fly').viewer; flight.act('full')")
         if a.level:
-            page.evaluate(f"flight.prefs.picture = '{a.level}'; flight.quality('{a.level}')")
+            page.evaluate(f"flight.prefs.picture = '{a.level}'; flight.sim.hold_pace('{a.level}', 1)")
         page.evaluate("flight.throwIt()")
         for _ in range(a.seconds // 5):
             pace, times = page.evaluate(COUNT)

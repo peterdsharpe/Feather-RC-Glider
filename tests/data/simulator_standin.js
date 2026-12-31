@@ -2,7 +2,7 @@
 let wasm_bindgen = (function () {
   const NAMES = 'time hour x y z height above_launch altitude vx vy vz airspeed ground_speed alpha beta bank pitch heading load_factor energy_height energy_rate drag_loss_rate thrust_gain_rate cl cd cd_wing_profile cd_induced cd_tail cd_body lift_to_drag thrust stalled_left stalled_right throttle rpm voltage current power charge_used charge_left bending_share tip_left tip_right wind_x wind_y wind_z density phase distance'.split(' ');
   class Simulator {
-    static async create(canvas, files, scale, level) { window.standIn = Object.assign(new Simulator(), { files, level, sticks: [0, 0, 0], drawn: 0, past: [] }); window.standIn.launch(1.8, 2.4, 0, 0); return window.standIn; }
+    static async create(canvas, files, most, level) { window.standIn = Object.assign(new Simulator(), { files, level, sticks: [0, 0, 0], drawn: 0, past: [] }); window.standIn.launch(1.8, 2.4, 0, 0); return window.standIn; }
     static telemetry_names() { return NAMES.join(' '); }
     launch(height, speed) { Object.assign(this, { s: { time: 0, y: 0, z: height }, speed, low: false }); }
     controls(...sticks) { this.sticks = sticks; }
@@ -18,12 +18,15 @@ let wasm_bindgen = (function () {
     weather_fields() { return JSON.stringify([{ name: 'hour', label: 'Time of day', unit: 'h', min: 4, max: 21, step: 0.25, help: '' }, { name: 'wind_speed', label: 'Wind', unit: 'm/s', min: 0, max: 8, step: 0.1, help: 'The mean wind.' }]); }
     weather_presets() { return JSON.stringify([['Dawn calm', { hour: 5.5, wind_speed: 0.2 }, 'The air stands.']]); }
     listener() { return new Float32Array(9); }
+    hold_pace(own) { this.own = own; }
+    due() { return true; }
+    pace() { return JSON.stringify({ level: 'high', width: 1200, height: 700, rate: 60, slow: !!this.slow }); }
     air_at_hand() { return new Float32Array([0, -0.5, 0.1]); }
     flown() { return Float32Array.from(this.sticks); }
     damage() { return ''; }
     close() { this.closed = true; }
     free() { this.freed = this.closed; }
   }
-  for (const k of ['set_weather', 'set_view', 'set_auto_zoom', 'set_help', 'set_speed', 'set_quality', 'show', 'mark', 'resize', 'look']) Simulator.prototype[k] = () => {};
+  for (const k of ['set_weather', 'set_view', 'set_auto_zoom', 'set_help', 'set_speed', 'worked', 'show', 'mark', 'resize', 'look']) Simulator.prototype[k] = () => {};
   return Object.assign(async () => {}, { Simulator });
 })();

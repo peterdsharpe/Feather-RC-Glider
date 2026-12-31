@@ -21,16 +21,15 @@ window.FeatherSimulator = (function () {
   const clock = h => `${Math.floor(h)}:${String(Math.floor(60 * (h % 1) + 1e-6)).padStart(2, '0')}`;
 
   class Flight {
-    constructor(box, { design, kit, ended }, sim, canvas, guess, table) {
-      Object.assign(this, { box, design, kit, ended, sim, canvas, guess, table });
+    constructor(box, { design, kit, ended }, sim, canvas, card, table) {
+      Object.assign(this, { box, design, kit, ended, sim, canvas, card, table });
       this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
-      this.level = this.prefs.picture || guess;
       this.dihedral = (design.params || {}).wing_dihedral;
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
       this.passed = read('lessons', {});
       this.start = { speed: null, pitch: -3, height: 1.8 }; // No speed: as the wind asks
       this.pace = 1; this.paused = false; this.ready = true; // Ready: in the pilot's hand
-      this.scales = {}; this.log = []; this.m = {}; this.t = {}; this.smooth = {};
+      this.scales = {}; this.times = {}; this.log = []; this.m = {}; this.t = {}; this.smooth = {};
       this.names = this.constructor.names;
       this.c = colors(box);
       this.sound = new Sound();
@@ -194,7 +193,7 @@ window.FeatherSimulator = (function () {
       t.turning = 1 / Math.max(0.2, Math.cos(Math.min(75, Math.abs(s.bank)) * DEG));
       t.wind = Math.hypot(t.wind_x, t.wind_y);
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
-      if (this.drawn % 6 === 0 && this.prefs.panes.span) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
+      if (this.prefs.panes.span && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
       const mark = this.target || this.thermal;
       if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 12) this.thermal = null; // Found: from here on the variometer leads
       t.toward = mark ? Math.atan2(mark.x - t.x, mark.y - t.y) / DEG : null;
@@ -211,12 +210,15 @@ window.FeatherSimulator = (function () {
 
     ///// The loop
 
+    // Whether `ms` have gone by since the last time that this said yes for `what`
+    every(what, ms) { const now = this.last; if (now - (this.times[what] ?? -1e9) < ms - 4) return false; this.times[what] = now; return true; } // (4: what a refresh may come early)
     tick(now) {
       if (this.gone) return;
       this.frame = requestAnimationFrame(t => this.tick(t));
-      const wait = now - (this.last || now), dt = Math.min(wait / 1000, 0.1);
-      this.last = now;
       if (!this.stage.clientWidth || this.stage.offsetParent === null) return this.away(now);
+      if (!this.sim.due(now)) return;
+      const began = performance.now(), dt = Math.min((now - (this.last || now)) / 1000, 0.1);
+      this.last = now;
       this.left = 0;
       this.resized();
       const u = this.controls.update(dt, what => this.act(what)), running = !this.ready && !this.paused;
@@ -229,9 +231,9 @@ window.FeatherSimulator = (function () {
       if (!running) this.sense(0);
       const t = this.t;
       if (this.sound.on) { const e = this.sim.listener(); this.sound.update(t, { x: e[0], y: e[1], z: e[2], vx: e[3], vy: e[4], vz: e[5], right: [e[6], e[7], e[8]] }, this.prefs.view, running && this.pace <= 1.01); }
-      this.drawn = (this.drawn || 0) + 1;
       if (!this.over.hidden) this.instruments(t);
-      this.adapt(wait);
+      if (this.every('picture', 500)) this.watch();
+      this.sim.worked(performance.now() - began); // It keeps the picture to what the computer can draw in time (sim/app/src/pace.rs)
     }
 
     // Time passes: the flight goes on, is written down, and followed
@@ -243,25 +245,26 @@ window.FeatherSimulator = (function () {
       this.follow(t, dt);
     }
 
-    // The module keeps the pixels to what the graphics card can draw in time (its budget). Still under 33 pictures a second: a plainer picture
-    adapt(wait) {
-      if (wait > 1000 || this.prefs.picture) return;
-      this.slow += (wait - this.slow) * Math.min(1, wait / 700); // Over the last second or so
-      if (this.slow > 30 && this.level !== 'low' && performance.now() - this.changed > 4000) this.quality(this.level === 'high' ? 'medium' : 'low');
+    // How the picture goes; and once, if the graphics card is too slow even for the plainest: what a visitor may do about it
+    watch() {
+      const p = this.picture = JSON.parse(this.sim.pace()), said = this.$('[data-now]');
+      if (said) said.textContent = this.pictured();
+      if (!p.slow || this.ready || this.prefs.told_slow) return;
+      this.prefs.told_slow = true;
+      this.save();
+      const el = document.createElement('div');
+      el.className = 'glass slow';
+      el.innerHTML = `<button type="button" class="close" title="Close">Close</button><p><b>The picture comes slowly here.</b> This browser may be drawing on the slower of two graphics cards, or the laptop runs on its battery. Plug it in${/Windows/.test(navigator.userAgent) ? ', and choose the card: in Windows 11 open Settings, System, Display, Graphics, pick this browser (or “Add desktop app”), and set “GPU preference” to “High performance” (older versions: Options, High performance). Then close the browser fully and start it again' : ''}.</p>`;
+      el.querySelector('button').onclick = () => { el.remove(); this.stage.focus({ preventScroll: true }); };
+      this.stage.append(el);
     }
-    // `level` of the picture: low, medium, high or ultra; the least of both sizes in what it is drawn at
-    quality(level) {
-      Object.assign(this, { level, changed: performance.now(), slow: 16 });
-      const share = Math.min(1, Math.sqrt(2560 * 1440 / (this.canvas.width * this.canvas.height)));
-      this.sim.set_quality(level, share, { low: 26, medium: 13, high: 11, ultra: 0 }[level]);
-    }
+    pictured() { const p = this.picture; return `Now ${p.level}, ${p.width} × ${p.height} of ${this.canvas.width} × ${this.canvas.height} pixels, ${fix(p.rate, 0)} a second${this.card ? `. Graphics card, by the browser’s word: ${this.card}` : ''}.`; }
     resized() {
       const r = Math.max(1, devicePixelRatio), w = Math.round(this.stage.clientWidth * r), h = Math.round(this.stage.clientHeight * r), size = `${w}x${h}`;
       if (this.size === size) return;
       this.size = size;
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
-      this.sim.resize(w, h, Math.min(1, Math.sqrt(2560 * 1440 / (w * h))));
-      this.quality(this.level);
+      this.sim.resize(w, h, most(w, h));
     }
     // The tab was left: it stands still, and after a minute it frees the graphics card
     away(now) {
@@ -296,15 +299,16 @@ window.FeatherSimulator = (function () {
         <button type="button" data-do="again">${good ? 'Again' : '<b>Try again</b> (Enter)'}</button>${good && next ? `<button type="button" data-lesson="${next.id}"><b>Next: ${next.name}</b></button>` : ''}<button type="button" data-sheet="debrief">Debrief</button><button type="button" data-do="leave">Fly freely</button>`);
     }
     instruments(t) {
-      const c = this.c;
-      this.pfd.draw(t, c);
-      if (this.drawn % 3 === 0) for (const p of this.panes) {
-        if (!p.el.classList.contains('open')) { if (this.drawn % 12 === 0) p.value.textContent = p.now(t); continue; }
+      const c = this.c, plain = this.picture && this.picture.level === 'low' ? 50 : 0, texts = this.every('texts', 200);
+      if (this.every('pfd', plain)) this.pfd.draw(t, c);
+      if (this.every('panes', 50 + plain)) for (const p of this.panes) {
+        if (!p.el.classList.contains('open')) { if (texts) p.value.textContent = p.now(t); continue; }
         p.value.textContent = '';
         p.draw(p.canvas.begin(), c, PANE_WIDTH, p.h, t, this);
       }
-      if (this.drawn % 2 === 0) this.drawSticks();
-      if (this.drawn % 12 === 0) {
+      if (this.every('sticks', plain || 33)) this.drawSticks();
+      if (texts) {
+        this.tellTrim();
         const line = [`<span title="Of the flight">${Math.floor(t.time / 60)}:${String(Math.floor(t.time % 60)).padStart(2, '0')}</span>`, `<span title="Above the launch point">launch <b>${signed(t.above_launch, 1)} m</b></span>`, `<span title="Above the sea">sea <b>${fix(t.altitude, 0)} m</b></span>`, `<span title="Angle of attack">α <b>${fix(t.alpha, 1)}°</b></span>`, `<span title="Charge left in the battery">battery <b>${fix(100 * t.charge_left, 0)}%</b></span>`, this.pace !== 1 ? `<span><b>${this.pace}×</b> time</span>` : ''].join('');
         if (line !== this.lined) this.$('.pfd .line').innerHTML = this.lined = line;
       }
@@ -323,7 +327,9 @@ window.FeatherSimulator = (function () {
         dot(g, ...place(C.now), 4, c.b);
         text(g, [v, h].filter(Boolean).map(q => q[0].toUpperCase() + q.slice(1)).join(', '), x, 65, c.ink2, { size: 9, align: 'center' });
       });
-      if (this.drawn % 12) return;
+    }
+    tellTrim() {
+      const C = this.controls;
       const trim = `Trim ${signed(100 * C.trim.elevator, 0)}%${C.pad ? `<br>${C.pad.known ? '' : '<button type="button" data-sheet="controls">Set up '}${this.kit.esc(C.pad.name.slice(0, 24))}${C.pad.known ? '' : '</button>'}` : ''}`;
       if (trim !== this.trimTold) this.$('.trimmed').innerHTML = this.trimTold = trim;
     }
@@ -498,14 +504,15 @@ window.FeatherSimulator = (function () {
     }
   }
 
-  // The picture that the graphics card is likely to carry. Browsers name its maker and family, and not its strength: AMD's may be a part of the
-  // processor, so it starts in the middle, and `adapt` goes down from there. Phones and tablets have little memory for the land's pictures
-  function likely(adapter) {
-    const { vendor = '', architecture = '', isFallbackAdapter } = (adapter && adapter.info) || {};
-    const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
-    if (touch || !adapter || isFallbackAdapter || adapter.isFallbackAdapter || adapter.limits.maxTextureDimension2D < 16384) return 'low';
-    if (/nvidia/i.test(vendor)) return /kepler|maxwell/i.test(architecture) ? 'medium' : 'high';
-    return /apple|amd/i.test(vendor) || /xe-2|gen-12hp/i.test(architecture) ? 'medium' : 'low';
+  // The most of the picture's side as rendered over the canvas's: more pixels than 2560 x 1440 are not worth their time
+  const most = (w, h) => Math.min(1, Math.sqrt(2560 * 1440 / (w * h)));
+  // The graphics card as the browser names it, if it does. WebGPU's word may be blank (Firefox), and WebGL's tells no more than the family
+  async function cardOf() {
+    const { description, vendor = '', architecture = '' } = ((await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) || {}).info || {};
+    const gl = description || vendor ? null : document.createElement('canvas').getContext('webgl'), told = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    const name = description || `${vendor} ${architecture}`.trim() || (gl ? String(gl.getParameter(told ? told.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).replace(/^ANGLE \([^,]*, ?|(\(0x[0-9A-F]+\) ?)?Direct3D.*$/gi, '').trim() : '');
+    if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
   }
 
   // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
@@ -518,13 +525,13 @@ window.FeatherSimulator = (function () {
     files.delete('page-polars.json');
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
-    const guess = likely(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })), asked = read('prefs', {}).picture;
-    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))), asked || guess, tell);
+    const small = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; // A phone or tablet
+    const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('prefs', {}).picture || '', small, tell);
     Flight.names = module.Simulator.telemetry_names().split(' ');
-    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, guess, table);
+    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(await cardOf()), table);
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;
     return viewer;
   }
-  return { start, Flight, SPEEDS, HELP, UNITS, KEEP, sun, clock };
+  return { start, Flight, SPEEDS, HELP, UNITS, KEEP, sun, clock, most };
 })();

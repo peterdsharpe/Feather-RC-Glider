@@ -2,7 +2,7 @@
 // of flight.js.
 'use strict';
 (function () {
-  const { Flight, SPEEDS, HELP, UNITS, KEEP, sun, clock } = window.FeatherSimulator, { Controls, LESSONS, fix, signed, clamp } = window.FeatherParts, { keep } = Controls;
+  const { Flight, SPEEDS, HELP, UNITS, KEEP, sun, clock, most } = window.FeatherSimulator, { Controls, LESSONS, fix, signed, clamp } = window.FeatherParts, { keep } = Controls;
   const DEG = Math.PI / 180;
   // A slider with its name, value and what it does. `show`: the value as text
   const slider = (id, label, value, min, max, step, show, help) => `<label class="row"><span>${label}</span><input type="range" data-set="${id}" min="${min}" max="${max}" step="${step}" value="${value}"><output>${show(value)}</output>${help ? `<small>${help}</small>` : ''}</label>`;
@@ -139,7 +139,7 @@
         <h3>Shown in the world</h3>${tick('air', 'The air (X)', p.air, 'Bits of air with the way they went in the last second and a half: orange where the air rises, blue where it sinks.')}${tick('wind', 'The wind', p.wind, 'Arrows at the airplane’s height: a meter for each m/s.')}${tick('forces', 'The forces', p.forces, 'Lift green, weight white: a meter for each newton. Drag red and thrust yellow, ten times as long.')}${tick('trail', 'The trail', p.trail, 'The last two minutes: orange where the airplane gained energy, blue where it lost.')}
         <h3>Time</h3>${choices('pace', SPEEDS.map(v => [v, `${v}×`]), this.pace)}
         <h3>View</h3>${tick('zoom', 'From the ground, zoom in on the airplane by itself', p.zoom)}
-        <h3>Picture</h3>${choices('picture', [['', 'By itself'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], p.picture)}<p><small>${p.picture ? '' : `Now ${this.level}: it goes down when the pictures come too slowly. `}Where the graphics card is short of time, fewer pixels are drawn, and sharpened. The land’s own pictures keep the fineness that they were loaded with: end the simulator and start again to change it.</small></p>
+        <h3>Picture</h3>${choices('picture', [['', 'By itself'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], p.picture)}<p><small><span data-now>${this.pictured()}</span><br>${p.picture ? 'Its size follows' : 'Level and size follow'} what your graphics card can draw in time. The land’s own pictures keep the fineness that they were loaded with: end the simulator and start again to change it.</small></p>
         <h3>Sound</h3>${slider('volume', 'Volume', p.volume, 0, 1, 0.05, v => `${fix(100 * v, 0)}%`)}${tick('vario', 'The variometer’s tone', p.vario, 'Beeps while the airplane gains energy, quicker and higher the more; a low tone in strong sink.')}
         <h3>Instruments</h3>${this.panes.map(q => tick(`pane-${q.id}`, q.name, p.panes[q.id], q.teaches)).join('')}
         <p><button type="button" data-do="end">End the simulator</button></p>`);
@@ -152,7 +152,7 @@
         this.save();
       });
       el.querySelectorAll('[data-pace]').forEach(b => { b.onclick = () => { this.pace = +b.dataset.pace; draw(); }; });
-      el.querySelectorAll('[data-picture]').forEach(b => { b.onclick = () => { p.picture = b.dataset.picture; this.quality(p.picture || this.guess); this.save(); draw(); }; });
+      el.querySelectorAll('[data-picture]').forEach(b => { b.onclick = () => { p.picture = b.dataset.picture; this.sim.hold_pace(p.picture, most(this.canvas.width, this.canvas.height)); this.watch(); this.save(); draw(); }; });
     },
 
     ///// Lessons
