@@ -59,7 +59,7 @@ fn mirror_ray(rel: vec3f, ray: vec3f, noise: f32) -> vec4f {
         let was = uv_before(rel_of(q.xy, q.z), vec3f(0.0));
         let edge = min(was, 1.0 - was);
         let sure = smoothstep(0.0, 0.08, min(edge.x, edge.y));
-        return vec4f(min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(200.0)), sure);
+        return vec4f(min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(20.0)) * globals.focus.y / globals.lens.w, sure);
       }
     }
     last = t;
@@ -86,13 +86,13 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
     weight += w;
   }
   light /= weight;
-  return Around(light.a, normalize(open + normal * weight * 0.5), light.rgb, vec4f(0.0));
+  return Around(light.a, normalize(open + normal * weight * 0.5), light.rgb / globals.lens.w, vec4f(0.0));
 }
 
 @fragment fn fs(v: Full) -> @location(0) vec4f {
   let pixel = vec2u(v.position.xy);
   let depth = textureLoad(g_depth, pixel, 0);
-  if (depth == 0.0) { return vec4f(sky_behind(ray_of(v.uv), v.uv), 0.0); }
+  if (depth == 0.0) { return vec4f(exposed(sky_behind(ray_of(v.uv), v.uv)), 0.0); }
   let rel = rel_of(v.uv, depth);
   let a = textureLoad(g_albedo, pixel, 0);
   let n = textureLoad(g_normal, pixel, 0);
@@ -115,5 +115,5 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
     sun *= seen;
     if (seen > 0.0 && !behind) { sun *= contact(rel, s.normal, noise.w); }
   }
-  return vec4f(through_air(shade_in(s, view, sun, around), rel, v.uv), 1.0);
+  return vec4f(exposed(through_air(shade_in(s, view, sun, around), rel, v.uv)), 1.0);
 }

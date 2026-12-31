@@ -36,5 +36,5 @@ struct Blur { @builtin(position) position: vec4f, @location(0) rel: vec3f, @loca
   let view = normalize(-v.rel);
   if (dot(n, view) < 0.0) { n = -n; }
   let sun = sun_light(v.rel) * cloud_light(v.rel) * sun_visibility(v.rel, n, vec2u(v.position.xy));
-  return vec4f(shade(surface(vec3f(0.022, 0.022, 0.024), n, 0.38), view, sun, 1.0), 1.0) * share;
+  return vec4f(exposed(shade(surface(vec3f(0.022, 0.022, 0.024), n, 0.38), view, sun, 1.0)), 1.0) * share;
 }

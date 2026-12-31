@@ -142,8 +142,8 @@ impl Sky {
             make.pass(TABLES, "transmittance", &[], &[(1, OUT, t(&transmittance))]),
             make.pass(TABLES, "scatter_again", &[6], &[(1, OUT, t(&multiple))]),
         ];
-        let sky_view = make.pass(TABLES, "sky_view", &[6, 11], &[table.clone(), (1, OUT, t(&sky_view))]);
-        let aerial = make.pass(TABLES, "aerial", &[6, 8, 11], &[table, (2, OUT_DEEP, t(&aerial)), (3, bind::VOLUME, t(&noise))]);
+        let sky_view = make.pass(TABLES, "sky_view", &[6, 11, 21], &[table.clone(), (1, OUT, t(&sky_view))]);
+        let aerial = make.pass(TABLES, "aerial", &[6, 8, 11, 21], &[table, (2, OUT_DEEP, t(&aerial)), (3, bind::VOLUME, t(&noise))]);
 
         // What every pass that sees clouds binds, and then what it makes
         let seen: [Own; 3] = [(0, bind::UNIFORM, cloudy.as_entire_binding()), (1, bind::TEXTURE, t(&map_view)), (2, bind::VOLUME, t(&noise))];
@@ -165,9 +165,10 @@ impl Sky {
 
         let level = |i| shared.sky_dome.create_view(&wgpu::TextureViewDescriptor { base_mip_level: i, mip_level_count: Some(1), ..Default::default() });
         let levels: Vec<_> = (0..DOME_MIPS).map(level).collect();
-        let dome = make.pass(DOME, "dome", &[6, 7, 8, 11], &[&seen[..], &depth[..], &[(3, OUT, t(&levels[0]))]].concat());
+        let open = view(&gpu.target("sky without mountains", (DOME_SIDE / 8, DOME_SIDE / 8), HDR, U::STORAGE_BINDING));
+        let dome = make.pass(DOME, "dome", &[6, 7, 8, 11, 13, 17, 18, 19, 21], &[&seen[..], &depth[..], &[(3, OUT, t(&levels[0])), (6, OUT, t(&open))]].concat());
         let blur = levels.windows(2).map(|l| make.pass(DOME, "blur", &[], &[(3, OUT, t(&l[1])), (4, bind::TEXTURE, t(&l[0]))])).collect();
-        let light = make.pass(DOME, "light", &[], &[(4, bind::TEXTURE, t(&levels[3])), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
+        let light = make.pass(DOME, "light", &[], &[(4, bind::TEXTURE, t(&open)), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
         let night = Night::new(gpu, layouts, assets);
         Self {
             cloudy, named, drift: DVec2::ZERO, map, clear, sky_view, aerial, shadow, depths, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,

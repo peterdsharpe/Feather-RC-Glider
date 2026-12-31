@@ -18,7 +18,7 @@ are sampled at every call.
 
 `cargo test -p flight air -- --nocapture` prints them; `python sim/world/wind_check.py` draws them.
 
-![Spectra of gusts](air-gusts.svg)
+![Spectra of gusts](air-gusts.webp)
 
 Over a flat meadow, a wind of 4 m/s under clouds. The spectra follow Kaimal's to wavelengths of about 1 m; below that they fall off, so that 5 m up in a
 steady wind a fifth of the gusts' energy is missing (at 20 m a tenth). The teeth are the box's few waves of each size.
@@ -26,18 +26,18 @@ steady wind a fifth of the gusts' energy is missing (at 20 m a tenth). The teeth
 On a sunny day without wind the air at 5, 20, 80 and 200 m rises and sinks with an rms of 0.18, 0.28, 0.43 and 0.55 w\*, where Lenschow et al. (1980) have 0.21,
 0.33, 0.50 and 0.63, and moves sideways with 0.58 w\* (0.6): at noon that is 1 m/s, much for a glider that flies 2.4.
 
-![The day](air-day.svg)
+![The day](air-day.webp)
 
 A clear 15 July. The gray fields are the ranges we take for alpine valley floors at midday (Riviera valley, MAP 1999: Rotach et al. 2004, Weigel and Rotach
 2004), quoted from memory. The wind is 2 m/s at 10 m in all three.
 
-![Thermals](air-thermals.svg)
+![Thermals](air-thermals.webp)
 
 The mean of the thermals that reach 400 m, over the distance from their cores, against the model of the design's own analysis
 (`feather/analysis/performance.py`). The number of plumes and their area are Allen's too: of whole fields at many times, 1.4, 4.7 and 7.0% of the area rises at
 10, 50 and 150 m (Allen: 1.4, 4.0, 7.9%), and the mean over the field is 0.
 
-![Soaring](air-soaring.svg)
+![Soaring](air-soaring.webp)
 
 SOARING
 

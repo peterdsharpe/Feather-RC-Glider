@@ -25,7 +25,8 @@ fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   let up = vec3f(m[0].y, m[1].y, m[2].y) * radius;
   let square = max(dot(normal, toward), 0.25);
   let slope = vec2f(dot(normal, right), dot(normal, up)) / square * radius / depth;
-  let p = (m * vec4f(rel + normal * texel * 1.2, 1.0)).xyz;
+  let grazing = sqrt(max(1.0 - pow(dot(normal, toward), 2.0), 0.0));
+  let p = (m * vec4f(rel + normal * texel * (0.8 + 1.8 * grazing), 1.0)).xyz;
   let level = i32(globals.picture.x);
   let turn = noise.x * 2.0 * PI;
 

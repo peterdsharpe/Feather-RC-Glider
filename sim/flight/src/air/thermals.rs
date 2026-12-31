@@ -124,7 +124,7 @@ impl Thermals {
         // Lenschow and Stephens count 1.2 thermals along a way of one depth; so one has depth x radius / 0.6 of ground (Allen's equation 16), the radius
         // taken at three tenths of the depth; and each place rests for some of the time
         let radius = 0.102 * 0.3f64.cbrt() * (1.0 - 0.25 * 0.3) * depth;
-        let spacing = (depth * radius / 0.6 * DUTY).sqrt().max(40.0);
+        let spacing = (depth * radius / 0.6 * DUTY).sqrt().max(60.0);
         // They move with the air of the lower mixed layer, but the source holds them back; and what rises slowly at the ground lags behind
         let wind = terrain.mean_wind(0.0, 0.0, (0.1 * depth).clamp(10.0, 130.0), day);
         let wind = dvec2(wind.x, wind.y);
@@ -134,7 +134,7 @@ impl Thermals {
             depth,
             turnover: depth / w_star.max(0.02),
             spacing,
-            half: (30.0 * spacing).min(3000.0),
+            half: (20.0 * spacing).min(3000.0),
             luck: 1.0,
             drift: 0.6 * wind,
             lean: (0.4 * wind / w_star.max(0.1)).clamp_length_max(1.0),
@@ -153,6 +153,11 @@ impl Thermals {
         self.w_star > 0.05
     }
 
+    /// About when the `life`th thermal of a place's own ground begins: they follow one another every PERIOD turnovers.
+    fn due(&self, i: i64, j: i64, life: i64) -> f64 {
+        self.turnover * PERIOD * (life as f64 + chance(self.seed, hash((i * 7919 + j) as u64)))
+    }
+
     /// The `life`th thermal of a place's own ground: where it is hottest of six spots tried, and the stronger the hotter.
     fn plume(&self, i: i64, j: i64, life: i64, terrain: &Terrain) -> Plume {
         let seed = self.seed ^ hash((i as u64) << 40 ^ (j as u64 & 0xfffff) << 20 ^ (life as u64 & 0xfffff));
@@ -163,7 +168,7 @@ impl Thermals {
         let turn = chance(seed, 21) * TAU;
         Plume {
             source,
-            born: self.turnover * (PERIOD * (life as f64 + chance(self.seed, hash((i * 7919 + j) as u64))) + 0.4 * (chance(seed, 22) - 0.5)),
+            born: self.due(i, j, life) + self.turnover * 0.4 * (chance(seed, 22) - 0.5),
             fed: self.turnover * (0.5 + 0.8 * chance(seed, 23)),
             strength: (0.6 + 0.8 * chance(seed, 24)) * (heat / 150.0).max(0.0).sqrt() / self.luck,
             roots,
@@ -214,9 +219,13 @@ impl Thermals {
             let n = (self.half / self.spacing) as i64;
             for j in -n..n {
                 for i in -n..n {
-                    // A place's lives follow one another every PERIOD turnovers, and may overlap a little
-                    let life = (t / (PERIOD * self.turnover) - chance(self.seed, hash((i * 7919 + j) as u64))).floor() as i64;
+                    let life = ((t - self.due(i, j, 0)) / (PERIOD * self.turnover)).floor() as i64;
                     for life in life - 1..=life + 1 {
+                        // They begin up to 0.2 turnovers off that, and are gone 2.3 later at the most
+                        let since = (t - self.due(i, j, life)) / self.turnover;
+                        if !(-0.2 - LISTED / self.turnover..2.5).contains(&since) {
+                            continue;
+                        }
                         let plume = self.plume(i, j, life, terrain);
                         let age = t - plume.born;
                         if age > -LISTED && age < plume.fed + self.turnover && plume.strength > 0.03 {
@@ -345,10 +354,6 @@ impl Thermals {
                 Thermal { x: at.x, y: at.y, radius: self.radius(0.5 * self.depth), strength: p.strength * life, lean: self.lean.to_array(), top: self.reached(age).min(self.depth) }
             })
             .collect()
-    }
-
-    pub fn depth(&self) -> f64 {
-        self.depth
     }
 }
 

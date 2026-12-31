@@ -72,6 +72,8 @@ pub struct Pose {
     pub twist: [f32; WING_STATIONS],
     /// Where the left and the right half of the wing have broken [0 at the root to 1 at the tip]; 1: whole.
     pub broken: [f64; 2],
+    /// Whether the tail's left panel, its right one and the boom are broken.
+    pub broken_tail: [bool; 3],
 }
 
 pub const WING_STATIONS: usize = 33;
@@ -81,7 +83,7 @@ impl Pose {
     pub fn still(position: DVec3, attitude: DQuat) -> Self {
         Self {
             position, attitude, cg: DVec3::ZERO, ruddervators: [0.0; 2], propeller_angle: 0.0, propeller_speed: 0.0, blade_fold: 1.0,
-            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], broken: [1.0; 2],
+            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], broken: [1.0; 2], broken_tail: [false; 3],
         }
     }
 }
@@ -581,12 +583,27 @@ impl Airplane {
                 self.damage.push(Damage { part: ["left tail panel", "right tail panel"][panel], place: 0.0, load: moment, limit, time: self.time });
             }
         }
+        // The wing's mount, by what the wing's masses and the ground at its tips pull at it, against what the air holds
+        let mut pull = DVec3::ZERO;
+        let mut turn = 0.0;
+        for (i, s) in shape.strips[..WING].iter().enumerate() {
+            let taken = (weight - center - spin.cross(s.piece.at)) * s.mass + s.up * self.loads.normal[i] + self.touches.on_strip(i, s.up);
+            pull += taken;
+            turn += s.piece.at.cross(taken).z;
+        }
+        let mount = &shape.tables.header.mount;
+        for (load, limit) in [(pull.x.abs(), mount.forward), (turn.abs(), mount.yaw)] {
+            if load > limit && (self.whole[0] || self.whole[1]) && self.damage.iter().all(|d| d.part != "wing mount") {
+                self.damage.push(Damage { part: "wing mount", place: 0.0, load, limit, time: self.time });
+                (self.whole[0], self.whole[1]) = (false, false);
+            }
+        }
         // The boom, clamped behind the wing, under what its flexing says
         let t = &shape.tables.header.tail;
-        let arm = t.x_hinge - t.x_clamp;
-        let bent = (self.motion.flex[8].hypot(self.motion.flex[9])) * t.boom_stiffness * arm;
+        let bent = (self.motion.flex[8].hypot(self.motion.flex[9])) * t.boom_stiffness * (t.x_hinge - t.x_clamp);
         if bent > t.boom_moment_capacity && self.damage.iter().all(|d| d.part != "tail boom") {
             self.damage.push(Damage { part: "tail boom", place: 0.0, load: bent, limit: t.boom_moment_capacity, time: self.time });
+            (self.whole[2], self.whole[3]) = (false, false);
         }
     }
 
@@ -736,7 +753,7 @@ impl Airplane {
             density: self.density as f32,
             gust_rms: self.roughness.sqrt() as f32,
             phase: if !self.damage.is_empty() { 3.0 } else if self.touches.resting(m) { 2.0 } else { 1.0 },
-            distance: m.position.distance(self.launched_from) as f32,
+            distance: m.position.distance(DVec3::Z * (ground.height(0.0, 0.0) + 1.7)) as f32, // From the pilot's eyes
         }
     }
 
@@ -761,6 +778,7 @@ impl Airplane {
             bend: std::array::from_fn(|k| at(k).0 as f32),
             twist: std::array::from_fn(|k| at(k).1 as f32),
             broken: ["left wing", "right wing"].map(|part| self.damage.iter().find(|d| d.part == part).map_or(1.0, |d| d.place)),
+            broken_tail: ["left tail panel", "right tail panel", "tail boom"].map(|part| self.damage.iter().any(|d| d.part == part)),
         }
     }
 }

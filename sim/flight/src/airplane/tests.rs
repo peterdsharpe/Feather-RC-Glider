@@ -61,7 +61,7 @@ fn stays_in_the_glide_that_it_is_trimmed_for() {
     }
     let t = a.telemetry(&HIGH, &FlatGround);
     let sink = (from - a.motion.position.z) / 40.0;
-    assert!((sink / 0.181 - 1.0).abs() < 0.05 && t.bank.abs() < 0.1 && t.beta.abs() < 0.1, "sinks {sink} m/s, bank {}", t.bank);
+    assert!((sink / a.shape.tables.header.performance.sink_rate - 1.0).abs() < 0.05 && t.bank.abs() < 0.1 && t.beta.abs() < 0.1, "sinks {sink} m/s, bank {}", t.bank);
 }
 
 /// Air of one density and velocity everywhere, but for a gust that begins at a place along y.
@@ -125,7 +125,7 @@ fn accounts_for_its_energy() {
     }
     let rose = height(&a) - from;
     println!("gained {gained:.4} m, rose {rose:.4} m");
-    assert!((gained - rose).abs() < 0.03, "gained {gained} m by the account, {rose} m by its place and speed");
+    assert!((gained - rose).abs() < 0.01, "gained {gained} m by the account, {rose} m by its place and speed");
 }
 
 /// Flight in a steady wind is flight in still air, carried along.
@@ -227,48 +227,61 @@ fn a_finite_wings_lift_grows_as_jones_has_it() {
     }
 }
 
-fn show(a: &Airplane, ground: &dyn Ground) {
-    let t = a.telemetry(&HIGH, ground);
-    println!("{:.2} x {:.2} y {:.2} z {:.3} V {:.2} al {:.1} be {:.1} th {:.1} bank {:.1} hd {:.0} p {:.0} q {:.0} r {:.0} n {:.2} bend {:.2} tip {:.3} {:.3} rpm {:.0} T {:.3} fold {:.2} ph {} {:?}", t.time, t.x, t.y, t.z, t.airspeed, t.alpha, t.beta, t.pitch, t.bank, t.heading, t.roll_rate, t.pitch_rate, t.yaw_rate, t.load_factor, t.bending_share, t.tip_left, t.tip_right, t.rpm, t.thrust, a.motor.fold, t.phase, a.damage.first());
-}
-
-fn scenario(name: &str, mut a: Airplane, ground: &dyn Ground, seconds: f64, every: usize, controls: impl Fn(f64) -> Controls) {
-    println!("--- {name}");
-    for k in 0..(seconds * 60.0) as usize {
-        if k % every == 0 {
-            show(&a, ground);
-        }
-        a.step(1.0 / 60.0, &controls(k as f64 / 60.0), &HIGH, ground);
-    }
-    show(&a, ground);
-}
-
+/// What it does where no trim is: the most and the least of some seconds, for a pilot to judge.
 #[test]
 #[ignore = "for looking at"]
-fn scenarios() {
+fn far_from_a_glide() {
     ready();
-    let low = |speed: f64, pitch: f64, height: f64| Airplane::launched(Launch { height, speed, pitch, heading: 0.0, ..Default::default() }, &FlatGround, &HIGH, 0.0);
-    scenario("launch to landing", low(2.6, 0.0, 1.8), &FlatGround, 12.0, 20, |_| Controls::default());
-    scenario("dive into the ground", low(5.0, -1.0, 4.0), &FlatGround, 3.0, 6, |_| Controls::default());
-    scenario("full throttle", gliding(2.4), &FlatGround, 10.0, 20, |_| Controls { throttle: 1.0, ..Default::default() });
-    scenario("rudder", gliding(2.6), &FlatGround, 8.0, 20, |_| Controls { rudder: 0.4, ..Default::default() });
-    scenario("stall and spin", gliding(2.4), &FlatGround, 10.0, 20, |t| Controls { elevator: 1.0, rudder: if t > 1.0 { 1.0 } else { 0.0 }, ..Default::default() });
-    scenario("inverted", {
-        let mut a = gliding(3.0);
-        a.motion.attitude *= DQuat::from_rotation_x(3.1);
-        a
-    }, &FlatGround, 5.0, 20, |_| Controls::default());
-    scenario("tail slide", {
-        let mut a = gliding(3.0);
-        a.motion.attitude = attitude(0.0, 1.5, 0.0);
-        a.motion.velocity = DVec3::Z * 1.0;
-        a
-    }, &FlatGround, 5.0, 12, |_| Controls::default());
-    scenario("dive", {
-        let mut a = gliding(3.0);
-        a.motion.attitude = attitude(0.0, -1.5, 0.0);
-        a
-    }, &FlatGround, 5.0, 12, |_| Controls { elevator: -1.0, ..Default::default() });
+    let show = |name: &str, mut a: Airplane, ground: &dyn Ground, seconds: f64, controls: &dyn Fn(f64) -> Controls| {
+        println!("--- {name}: s, height, airspeed, alpha, beta, pitch, bank, roll and yaw rates, load factor");
+        for k in 0..=(seconds * 60.0) as usize {
+            if k % (seconds * 60.0 / 16.0) as usize == 0 {
+                let t = a.telemetry(&HIGH, ground);
+                println!("{:5.1} {:6.2} {:5.2} {:6.1} {:6.1} {:6.1} {:6.1} {:5.0} {:5.0} {:5.2} {:?}", t.time, t.z, t.airspeed, t.alpha, t.beta, t.pitch, t.bank, t.roll_rate, t.yaw_rate, t.load_factor, a.damage.iter().map(|d| d.part).collect::<Vec<_>>());
+            }
+            a.step(1.0 / 60.0, &controls(k as f64 / 60.0), &HIGH, ground);
+        }
+    };
+    let at = |attitude: DQuat, velocity: DVec3, rates: DVec3, height: f64| Airplane::flying(DVec3::Z * height, velocity, attitude, rates, &HIGH, 0.0);
+    show("stick slowly back", gliding(2.6), &FlatGround, 8.0, &|t| Controls { elevator: (t / 4.0).min(1.0), ..Default::default() });
+    show("full rudder at the stall, held", gliding(2.3), &FlatGround, 8.0, &|t| Controls { elevator: 1.0, rudder: if t > 0.3 { 1.0 } else { 0.0 }, ..Default::default() });
+    show("on its back, stick forward", at(attitude(0.0, 0.05, 3.1), DVec3::Y * 3.0, DVec3::ZERO, 50.0), &FlatGround, 8.0, &|_| Controls { elevator: -0.6, ..Default::default() });
+    show("tail first", at(attitude(0.0, 1.5, 0.0), DVec3::Z * 1.0, DVec3::ZERO, 50.0), &FlatGround, 3.0, &|_| Controls::default());
+    show("a tip in tall grass", at(attitude(0.0, -0.05, 0.5), DVec3::new(0.0, 3.5, -0.2), DVec3::ZERO, 0.75), &Field(crate::Surface::LongGrass), 2.0, &|_| Controls::default());
+}
+
+/// The stability derivatives about the center of gravity in the trimmed glide at a speed, per radian and per usual reduced rate, from flows at rest a little to
+/// either side: CLa, Cma, Cmq, CYb, Clb, Cnb, Clp, Cnp, Clr, Cnr.
+fn derivatives(speed: f64) -> [f64; 10] {
+    let (_, trimmed) = trim::at(1.225, speed, 0.0).expect("a trim");
+    let s = &trimmed.shape;
+    let q = 0.5 * 1.225 * speed * speed * s.area;
+    let through = trimmed.motion.attitude.inverse() * trimmed.motion.velocity;
+    // Lift, side force, and the three moments over q S and their arms, in stability axes
+    let of = |turn: DQuat, rates: DVec3| {
+        let mut a = trimmed.clone();
+        let flow = turn * through;
+        a.motion.velocity = a.motion.attitude * flow;
+        let x = through.normalize();
+        let axes = [x, DVec3::Y, x.cross(DVec3::Y)];
+        a.motion.rates = (0..3).map(|k| axes[k] * rates[k]).sum();
+        let speeding = a.motion.rates.cross(flow);
+        a.settle(speeding);
+        let f: [f64; 6] = std::array::from_fn(|i| a.loads.ways[i] - 1.225 * (0..3).map(|k| s.air[i][k] * speeding[k]).sum::<f64>());
+        let (force, moment) = (DVec3::new(f[0], f[1], f[2]), DVec3::new(f[3], f[4], f[5]));
+        let way = flow.normalize();
+        [force.dot(-way.cross(DVec3::Y)) / q, force.y / q, moment.dot(axes[0]) / q / s.span, moment.y / q / s.chord, moment.dot(axes[2]) / q / s.span]
+    };
+    let slope = |h: f64, at: &dyn Fn(f64) -> [f64; 5]| -> [f64; 5] {
+        let (more, less) = (at(h), at(-h));
+        std::array::from_fn(|k| (more[k] - less[k]) / (2.0 * h))
+    };
+    let degree = 1f64.to_radians();
+    let alpha = slope(degree, &|v| of(DQuat::from_rotation_y(-v), DVec3::ZERO));
+    let beta = slope(degree, &|v| of(DQuat::from_rotation_z(v), DVec3::ZERO));
+    let rate = |axis: DVec3, length: f64| slope(0.02, &|v| of(DQuat::IDENTITY, axis * v * 2.0 * speed / length));
+    let (p, pitch, r) = (rate(DVec3::X, s.span), rate(DVec3::Y, s.chord), rate(DVec3::Z, s.span));
+    [alpha[0], alpha[3], pitch[3], beta[1], beta[2], beta[4], p[2], p[4], r[2], r[4]]
 }
 
 /// Writes flights for `sim/tables/check.py` to `FLIGHTS`: polars, turns, climbs, a step gust, and how small disturbances die out, with and without what the
@@ -328,7 +341,10 @@ fn flights() {
     forces::HURRY.with(|h| h.set(300.0));
     let quick = json!({"without memory": die_out(2.371, &|_| {}), "without either": die_out(2.371, &without_air)});
     forces::HURRY.with(|h| h.set(1.0));
-    let out = json!({"polar": polar(0.0), "turns": turns, "glides": glides, "modes": modes, "quick": quick});
+    let climbs: Vec<Value> = [(4.05, 1.0), (4.6, 1.0), (3.5, 0.6), (4.05, 0.6)].iter().map(|&(v, throttle)| json!({"throttle": throttle, "of": climb(v, throttle)})).collect();
+    let shape = SHAPE.get().unwrap().clone();
+    let slopes: Vec<Value> = [2.6, 3.3, 4.2].iter().map(|&v| json!({"speed": v, "of": derivatives(v)})).collect();
+    let out = json!({"derivatives": slopes, "climbs": climbs, "most_lift": trim::most_lift(&shape, 24e3), "polar": polar(0.0), "turns": turns, "glides": glides, "modes": modes, "quick": quick});
     std::fs::write(std::env::var("FLIGHTS").expect("FLIGHTS: where to write"), out.to_string()).expect("written");
 }
 
@@ -366,21 +382,6 @@ fn takes_so_long() {
     println!("{:.2} ms for the most lift ({:.3})", clock.elapsed().as_secs_f64() * 1000.0, sum / 100.0);
 }
 
-#[test]
-#[ignore = "for looking at"]
-fn turning() {
-    ready();
-    for (speed, bank) in [(2.85, 0.0f64), (2.99, 25.0)] {
-        let Some((s, a)) = trim::at(1.225, speed, bank.to_radians()) else { println!("none"); continue };
-        let q = 0.5 * 1.225 * speed * speed * a.shape.area;
-        let way = a.motion.attitude.inverse() * a.motion.velocity / speed;
-        println!("bank {bank} sink {:.4} CL {:.3} CD {:.4}: wing {:.4} of it profile {:.4}, tail {:.4}, body {:.4}; e {:.2} r {:.2} b {:.2} rates {:.2}", s.sink, s.cl, s.cd, -a.loads.wing.dot(way) / q, a.loads.profile / q, -a.loads.tail.dot(way) / q, -a.loads.body.dot(way) / q, s.elevator.to_degrees(), s.rudder.to_degrees(), s.beta.to_degrees(), a.motion.rates);
-        for (name, v) in [("cl", &a.loads.lift), ("alpha", &a.loads.alpha.map(f64::to_degrees)), ("q", &a.loads.pressure), ("sep", &a.loads.separated), ("dw", &a.loads.downwash)] {
-            println!("  {name} {}", v.iter().map(|v| format!("{v:.2}")).collect::<Vec<_>>().join(" "));
-        }
-    }
-}
-
 /// A climb at full power or less, the speed held by the elevator, the cell at the design's mean voltage: speed, climb rate, elevator, shaft speed, thrust.
 fn climb(speed: f64, throttle: f64) -> [f64; 6] {
     let mut a = gliding(speed);
@@ -394,7 +395,7 @@ fn climb(speed: f64, throttle: f64) -> [f64; 6] {
         held = (held + 0.004 * off).clamp(-1.0, 1.0);
         a.motor.used = used;
         a.roughness = 0.01;
-        a.step(1.0 / 60.0, &Controls { elevator: held + 0.5 * off - 0.01 * t.pitch_rate as f64, rudder: -0.02 * t.bank as f64 - 0.01 * t.roll_rate as f64, throttle }, &HIGH, &FlatGround);
+        a.step(1.0 / 60.0, &Controls { elevator: held + 0.5 * off - 0.01 * t.pitch_rate as f64, rudder: -0.04 * t.bank as f64 - 0.01 * t.yaw_rate as f64, throttle }, &HIGH, &FlatGround);
         if k >= 1200 {
             let now = [t.airspeed as f64, t.climb_rate as f64, (t.ruddervator_left as f64 + t.ruddervator_right as f64) / 2.0, t.rpm as f64, t.thrust as f64, t.bank as f64];
             sum.iter_mut().zip(now).for_each(|(s, v)| *s += v / 600.0);
@@ -472,17 +473,130 @@ fn comes_to_rest_wherever_it_falls() {
 
 #[test]
 #[ignore = "for looking at"]
-fn falls_on_the_hut() {
+fn in_the_days_air() {
     ready();
-    let field = Field(crate::Surface::Forest);
-    let way = attitude(3.0, -0.6, 3.1);
-    let mut a = Airplane::flying(DVec3::new(6.0, 0.0, 2.5), way * DVec3::X * 5.0, way, DVec3::new(1.0, 0.0, 2.0), &HIGH, 0.0);
-    for k in 0..9600 {
-        a.step(STEP, &Controls::default(), &HIGH, &field);
-        let m = &a.motion;
-        if m.velocity.length() > 7.0 || m.rates.length() > 60.0 || k % 960 == 0 {
-            println!("{k} p {:.2} v {:.2} w {:.1} flex {:.2?} flexing {:.1?} ways {:.1?}", m.position, m.velocity, m.rates, m.flex, m.flexing, a.loads.ways);
+    let files = |name: &str| std::process::Command::new("gunzip").args(["-c", &format!("{}/../assets/{name}.gz", env!("CARGO_MANIFEST_DIR"))]).output().ok().filter(|o| o.status.success()).map(|o| o.stdout);
+    let ground = crate::ground::Terrain::read(&mut |n| files(n)).expect("the valley");
+    for (wind, sun) in [(0.0, 0.0), (1.0, 1.0), (3.0, 1.0)] {
+        let weather = crate::Weather { wind_speed: wind, thermals: sun, turbulence: sun, ..Default::default() };
+        let air = crate::air::Atmosphere::new(&files, &ground, &weather, 1);
+        let mut a = Airplane::launched(Launch { height: 60.0, speed: 2.4, pitch: 0.0, heading: 0.0, ..Default::default() }, &ground, &air, 0.0);
+        let clock = std::time::Instant::now();
+        for k in 0..3600 {
+            if k % 300 == 0 {
+                let t = a.telemetry(&air, &ground);
+                println!("{:.0} s: {:.1} up, V {:.2} alpha {:.1} beta {:.1} bank {:.1} climb {:.2} air {:.2} n {:.2} gusts {:.2} wind {:.1} {:.1}", t.time, t.height, t.airspeed, t.alpha, t.beta, t.bank, t.climb_rate, t.air_climb, t.load_factor, t.gust_rms, t.wind_x, t.wind_y);
+            }
+            a.step(1.0 / 60.0, &Controls::default(), &air, &ground);
         }
-        if m.velocity.length() > 50.0 || !m.velocity.is_finite() { break }
+        println!("{:.3} ms a frame", clock.elapsed().as_secs_f64() / 3.6);
+    }
+}
+
+#[test]
+#[ignore = "run at several STEPs, for VALIDATION.md"]
+fn ends_up_here() {
+    ready();
+    let mut a = Airplane::launched(Launch { height: 500.0, speed: 2.6, ..Default::default() }, &FlatGround, &HIGH, 0.0);
+    for (rudder, elevator, throttle, seconds) in [(0.4, 0.0, 0.0, 1.5), (-0.5, 0.2, 1.0, 1.5), (0.0, -0.5, 0.0, 1.0)] {
+        fly(&mut a, Controls { rudder, elevator, throttle }, seconds);
+        let m = &a.motion;
+        println!("{:.4} {:.4} {:.4}  {:.4} {:.3?}", m.position.x, m.position.y, m.position.z, m.velocity.length(), m.rates.to_array());
+    }
+}
+
+/// A step gust on a wing that is held: the lift comes as Kuessner has it, and the tail feels the wing's change only once the air has come there from it.
+#[test]
+fn a_gust_comes_upon_the_wing_and_then_the_tail() {
+    let mut a = gliding(3.3);
+    a.roughness = 0.01;
+    let speed = a.motion.velocity.length();
+    let still = a.around(1.0, 1.0);
+    let setting = a.setting();
+    let (mut first, mut out) = (Loads::default(), Loads::default());
+    loads(&a.shape, &a.motion, &still, &setting, &mut first);
+    let up = a.motion.attitude * -DVec3::Z;
+    let mut gusty = still.clone();
+    gusty.gusts[..WING].iter_mut().for_each(|g| *g += up * 0.03);
+    let middle = HALF;
+    let (mut lifts, mut washes) = (vec![], vec![]);
+    let start = a.motion.lags;
+    let tail = |a: &Airplane| (a.washed(&a.front())[WING + 3]).dot(up);
+    let before = tail(&a);
+    for k in 0..1900 {
+        loads(&a.shape, &a.motion, &gusty, &setting, &mut out);
+        lifts.push(out.lift[middle] - first.lift[middle]);
+        a.motion.lags = remember(&a.motion.lags, &out, 1.0);
+        if k < 400 {
+            // The downwash along the span held as it was, for the section's own answer
+            a.motion.lags[forces::CIRCULATION..].copy_from_slice(&start[forces::CIRCULATION..]);
+        }
+        a.motion.position += a.motion.velocity * STEP;
+        if k == 400 {
+            washes.push(tail(&a) - before);
+        }
+        if k >= 400 && k % 8 == 0 {
+            let front = a.front();
+            a.wake.advance(&front, DVec3::ZERO, speed * 8.0 * STEP, 8.0 * STEP, None);
+            washes.push(tail(&a) - before);
+        }
+    }
+    let chord = a.shape.strips[middle].chord;
+    let whole = lifts[399] / (1.0 - 0.5 * (-0.13 * 399.0 * STEP * 2.0 * speed / chord).exp());
+    for k in [10, 30, 60, 120, 240] {
+        let s = k as f64 * STEP * 2.0 * speed / chord;
+        let known = 1.0 - 0.5 * (-0.13 * s).exp() - 0.5 * (-s).exp();
+        println!("{s:.2} half chords: {:.3}, Kuessner {known:.3}", lifts[k] / whole);
+        assert!((lifts[k] / whole - known).abs() < 0.08); // A little ahead: the gust's own separation comes later than its lift
+    }
+    // The tail stands half a meter behind the wing's trailing vortices
+    let last = washes[washes.len() - 1];
+    let at = |t: f64| washes[((t / (8.0 * STEP)) as usize).min(washes.len() - 1)] / last;
+    println!("the wash at the tail, over its last ({last:.4} m/s): {:?}", [0.05, 0.1, 0.15, 0.2, 0.3, 0.5].map(|t| (at(t) * 100.0).round() / 100.0));
+    assert!(at(0.05) < 0.4 && at(0.3) > 0.7);
+}
+
+/// As fast as it can fall, with power; and thrown about by gusts far stronger than any it would be flown in: every number stays one that can be.
+#[test]
+fn holds_together_as_numbers() {
+    ready();
+    struct Storm;
+    impl Air for Storm {
+        fn at(&self, p: DVec3, t: f64) -> AirSample {
+            let turn = (p * 1.7 + DVec3::new(9.0, 7.0, 5.0) * t).to_array();
+            AirSample { velocity: DVec3::from_array(turn.map(|v| 6.0 * v.sin())), ..standard(1300.0) }
+        }
+    }
+    let down = attitude(0.0, -1.57, 0.0);
+    let mut a = Airplane::flying(DVec3::Z * 900.0, down * DVec3::X * 8.0, down, DVec3::ZERO, &HIGH, 0.0);
+    let mut b = Airplane::launched(Launch { height: 300.0, speed: 3.0, ..Default::default() }, &FlatGround, &Storm, 0.0);
+    let (mut fast, mut shaken) = (0.0f64, 0.0f64);
+    for k in 0..600 {
+        // The nose held down
+        let t = a.telemetry(&HIGH, &FlatGround);
+        a.step(1.0 / 60.0, &Controls { elevator: (-0.05 * (t.pitch as f64 + 88.0) - 0.02 * t.pitch_rate as f64).clamp(-1.0, 1.0), throttle: 1.0, rudder: 0.0 }, &HIGH, &FlatGround);
+        b.step(1.0 / 60.0, &Controls { elevator: (k as f64 * 0.1).sin(), rudder: (k as f64 * 0.07).cos(), throttle: 1.0 }, &Storm, &FlatGround);
+        fast = fast.max(t.airspeed as f64);
+        shaken = shaken.max(b.motion.rates.length());
+        assert!(a.motion.velocity.length() < 30.0 && b.motion.velocity.length() < 30.0 && b.motion.rates.length() < 60.0, "{:?} {:?}", a.motion.velocity, b.motion);
+    }
+    println!("fell at {fast:.1} m/s, {:?}; shaken at {shaken:.1} rad/s, {:?}", a.damage.first(), b.damage.first());
+}
+
+/// In a steady glide what the telemetry says follows from each other and from the trim.
+#[test]
+fn tells_what_it_does() {
+    let mut a = gliding(2.6);
+    let (glide, _) = trim::at(1.225, 2.6, 0.0).expect("a trim");
+    a.step(STEP, &Controls::default(), &HIGH, &FlatGround);
+    let t = a.telemetry(&HIGH, &FlatGround);
+    let weight = a.shape.mass * G;
+    for (name, told, known, within) in [
+        ("airspeed", t.airspeed as f64, 2.6, 0.01), ("climb", t.climb_rate as f64, -glide.sink, 0.005), ("drag's loss", t.drag_loss_rate as f64, -glide.sink, 0.01),
+        ("alpha", t.alpha as f64, glide.alpha.to_degrees(), 0.05), ("lift", t.lift as f64, weight * (glide.sink / 2.6f64).asin().cos(), 0.02 * weight), ("load factor", t.load_factor as f64, 1.0, 0.03),
+        ("drag's parts", (t.cd_wing_profile + t.cd_induced + t.cd_tail + t.cd_body) as f64, t.cd as f64, 0.002), ("lift over drag", t.lift_to_drag as f64, (t.cl / t.cd) as f64, 1e-3),
+        ("height", t.height as f64, 1000.0, 0.01), ("altitude", t.altitude as f64, 0.0, 1.0), ("ruddervator", t.ruddervator_left as f64, glide.elevator.to_degrees(), 1.0),
+    ] {
+        assert!((told - known).abs() < within, "{name}: {told}, not {known}");
     }
 }

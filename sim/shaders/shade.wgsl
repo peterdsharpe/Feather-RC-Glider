@@ -43,7 +43,7 @@ fn mirrored(s: Surface, around: Around, view: vec3f, roughness: f32) -> vec3f {
 
 // Luminance toward `view` [kcd/m^2]. `sun`: illuminance square to its light, shadows in it [klx]
 fn shade_in(s: Surface, view: vec3f, sun: vec3f, around: Around) -> vec3f {
-  if (s.kind == KIND_GLOW) { return s.albedo * s.coat * 64.0; }
+  if (s.kind == KIND_GLOW) { return min(s.albedo * s.coat * 64.0 * night_gain(), vec3f(60000.0)); }
   let l = globals.light.xyz;
   let h = normalize(l + view);
   let nv = max(abs(dot(s.normal, view)), 1e-3);
