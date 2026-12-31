@@ -29,7 +29,7 @@ const SPRAY_SIDE: u32 = 1024;
 const INSTANCE: u64 = 16;
 /// Room for instances: a level's of each kind, all pictures from afar, and those of the cascades.
 const NEAR_ROOM: [u32; LEVELS] = [300, 2500];
-const FAR_ROOM: u32 = 400_000;
+const FAR_ROOM: [u32; 2] = [20_000, 400_000];
 const NEAR_SHADOW_ROOM: [u32; 2] = [100, 700];
 const FAR_SHADOW_ROOM: [u32; 2] = [30_000, 300_000];
 
@@ -57,6 +57,7 @@ pub struct Trees {
     near: wgpu::RenderPipeline,
     near_shadow: wgpu::RenderPipeline,
     far: wgpu::RenderPipeline,
+    small: wgpu::RenderPipeline,
     far_shadow: wgpu::RenderPipeline,
     near_group: wgpu::BindGroup,
     far_group: wgpu::BindGroup,
@@ -176,13 +177,13 @@ impl Trees {
         }
         let card = [4, 0, 0, 0, 0];
         let mut zero = meshes.clone();
-        zero.push(card);
+        zero.extend([card; 2]);
         for _ in NEAR_SHADOW_ROOM {
             zero.extend((0..KINDS).map(|k| meshes[LEVELS * k + 1]));
         }
         zero.extend([card; 2]);
         let mut rooms: Vec<u32> = (0..KINDS).flat_map(|_| NEAR_ROOM).collect();
-        rooms.push(FAR_ROOM);
+        rooms.extend(FAR_ROOM);
         rooms.extend(NEAR_SHADOW_ROOM.iter().flat_map(|&r| [r; KINDS]));
         rooms.extend(FAR_SHADOW_ROOM);
         let mut bins = [UVec4::ZERO; BINS];
@@ -268,6 +269,7 @@ impl Trees {
             cull_group: gpu.group("trees' choice", &cull_layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), counts.as_entire_binding(), instances.as_entire_binding()]),
             near: gpu.draw(Draw { label: "trees", source: MESH, layouts: &opaque, buffers: &near_buffers, ..Default::default() }),
             near_shadow: gpu.draw(Draw { label: "trees' shadows", source: MESH_SHADOW, layouts: &shadow, buffers: &near_buffers, into, ..Default::default() }),
+            small: gpu.draw(Draw { label: "small trees", source: FAR, layouts: &opaque, buffers: &far_buffers, topology: strip, fs: Some("fs_small"), ..Default::default() }),
             far: gpu.draw(Draw { label: "trees afar", source: FAR, layouts: &opaque, buffers: &far_buffers, topology: strip, ..Default::default() }),
             far_shadow: gpu.draw(Draw { label: "trees' shadows afar", source: FAR_SHADOW, layouts: &shadow, buffers: &far_buffers, topology: strip, into, ..Default::default() }),
             near_group: group(&spray_views),
@@ -305,7 +307,7 @@ impl Trees {
 }
 
 const FAR_BIN: usize = LEVELS * KINDS;
-const SHADOW_BIN: usize = FAR_BIN + 1;
+const SHADOW_BIN: usize = FAR_BIN + 2;
 
 impl Layer for Trees {
     fn name(&self) -> &'static str {
@@ -317,9 +319,10 @@ impl Layer for Trees {
         let near = match frame.quality.level {
             Level::Low => 1.6,
             Level::Medium => 1.2,
-            Level::High => 1.0,
+            Level::High => 1.1,
             Level::Ultra => 0.6,
         };
+        let near = if frame.scene.camera.fov == 0.301 { 1e6 } else if frame.scene.camera.fov == 0.302 { 0.3 } else { near }; // TEMP
         self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near, 330.0 * near, 0.0);
         frame.gpu.queue.write_buffer(&self.uniform, 0, &bytemuck::bytes_of(&self.forest)[..32]);
         frame.gpu.queue.write_buffer(&self.counts, 0, bytemuck::cast_slice(&self.zero));
@@ -340,6 +343,7 @@ impl Layer for Trees {
     }
 
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
-        self.draw(pass, 1, (&self.near, &self.far), 0..FAR_BIN, FAR_BIN..SHADOW_BIN);
+        self.draw(pass, 1, (&self.near, &self.far), 0..FAR_BIN, FAR_BIN..FAR_BIN + 1);
+        self.draw(pass, 1, (&self.near, &self.small), 0..0, FAR_BIN + 1..SHADOW_BIN);
     }
 }

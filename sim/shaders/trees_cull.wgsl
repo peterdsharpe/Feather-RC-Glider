@@ -11,7 +11,7 @@ fn emit(bin: u32, i: Instance) {
   instances[forest.bins[bin].x + k] = i;
 }
 
-const NEAR_SHADOW = KINDS * LEVELS + 1u;
+const NEAR_SHADOW = KINDS * LEVELS + 2u; // After the pictures from afar: those with their depth, and the small ones without
 const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
 
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -32,15 +32,16 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
   if (v.z < radius && all(out < vec2f(radius)) && pixels > 1.2) {
     // Whole down to so many pixels of height, gone at 0.85 of it
     let steps = array(forest.view.y, forest.view.z);
+    let ends = array(130.0, 450.0); // However near a zoomed view brings them [m]
     var above = 1.0;
     for (var level = 0u; level < LEVELS; level++) {
-      let have = smoothstep(steps[level] * 0.85, steps[level], pixels);
+      let have = smoothstep(steps[level] * 0.85, steps[level], pixels) * step(distance, ends[level]);
       if (have > 0.0 && above > 0.0) { emit(t.shape * LEVELS + level, Instance(i, select(have, -1.0 + above, above < 1.0), wind)); }
       if (above < 1.0) { return; }
       above = 1.0 - have;
       if (above == 0.0) { return; }
     }
-    emit(KINDS * LEVELS, Instance(i, -1.0 + above, wind));
+    emit(KINDS * LEVELS + select(0u, 1u, pixels < SMALL), Instance(i, -1.0 + above, wind));
   }
 }
 

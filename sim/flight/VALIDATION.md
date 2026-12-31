@@ -31,8 +31,9 @@ Over the speeds that the airplane is flown at, 2.2 to 4.6 m/s, the sink agrees t
 - **Faster than 4.7 m/s, 6 to 9% less sink.** The wing twists nose-down with speed, by 4.2° at the tip at 4.7 m/s against the design's 5.3°. The design takes the
   twisting moment of the section as built; here the aft section yields first (it bends up by 1.1° at the root, 0.4° at the tip), which relieves it. NeuralFoil's own confidence is under 0.75 there.
 - **The elevator is 0.4 to 1.6° less down.** At 2.37 m/s the design's AeroBuildup gives the wing a moment coefficient of -0.021 about the center of
-  gravity. AeroSandbox's own `LiftingLine` gives the same wing -0.042, and the strips here -0.040: the swept wing's lift sits further out and so further aft than AeroBuildup has it. The tail carries
-  the difference. The built airplane will probably need less down-trim than the design says.
+  gravity. AeroSandbox's own `LiftingLine` gives the same wing -0.042, and the strips here -0.040 (by what the tail balances). Three quarters of it is where the lift is: by the lifting line its middle is 26 mm further out than
+  by AeroBuildup, which on this swept wing is 3.7 mm further aft; the rest is the sections' own moments at their own angles of attack. The tail carries the difference. The built airplane will
+  probably need less down-trim than the design says.
 
 ### Turns, by elevator and rudder
 
@@ -74,6 +75,18 @@ root of the wing, the pod and the tail, at nearly twice the airspeed. Without it
 - **A roll dies out in 38 ms, not 9.** The air that goes along with the wing has 1.6 times the whole airplane's own moment of inertia in roll (17 to 38 ms), and its new lift comes over some chords of flight. The design's 9 ms
   also rests on a lift slope at a kink; an ordinary one gives the 17 ms that the simulator has without the air's mass.
 - **A plunge dies out in 58 ms, not 29,** for the same two reasons: 39 g of air go with the 67 g of airplane when it moves up or down (rho pi c²/4 a metre of a wing with chords of 0.19 to 0.09 m, 4% less for its ends).
+
+The derivatives about the center of gravity, away from the kink, are the design's to about a sixth, each from flows a degree to either side of the trim (the design's are local slopes, which wander more with
+speed). The static margin -Cma/CLa is 9% of the chord at 2.6 m/s in both.
+
+| | CLa | Cma | Cmq | CYb | Clb | Cnb | Clp | Cnp | Clr | Cnr |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2.6 m/s, design | 4.69 | -0.42 | -7.16 | -0.39 | -0.18 | 0.08 | -0.43 | -0.05 | 0.11 | -0.09 |
+| simulator | 5.54 | -0.50 | -6.42 | -0.41 | -0.21 | 0.08 | -0.50 | -0.04 | 0.16 | -0.09 |
+| 3.3 m/s, design | 5.18 | -0.47 | -6.76 | -0.42 | -0.20 | 0.08 | -0.56 | -0.04 | 0.07 | -0.08 |
+| simulator | 5.34 | -0.55 | -5.87 | -0.38 | -0.20 | 0.07 | -0.54 | -0.04 | 0.09 | -0.09 |
+| 4.2 m/s, design | 6.16 | -0.68 | -6.52 | -0.43 | -0.23 | 0.07 | -0.76 | -0.06 | 0.01 | -0.08 |
+| simulator | 5.50 | -0.59 | -5.99 | -0.36 | -0.20 | 0.06 | -0.57 | -0.05 | 0.03 | -0.09 |
 
 ## Against closed forms
 
