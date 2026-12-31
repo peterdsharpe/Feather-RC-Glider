@@ -74,6 +74,16 @@ pub struct Pose {
 
 pub const WING_STATIONS: usize = 33;
 
+impl Pose {
+    /// At rest somewhere: nothing bent, nothing turned, the blades folded.
+    pub fn still(position: DVec3, attitude: DQuat) -> Self {
+        Self {
+            position, attitude, cg: DVec3::ZERO, ruddervators: [0.0; 2], propeller_angle: 0.0, propeller_speed: 0.0, blade_fold: 1.0,
+            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS],
+        }
+    }
+}
+
 /// Steps between two looks at the air, and between two at the wing's wake.
 const LOOK: u32 = 4;
 const TRAIL: u32 = 8;

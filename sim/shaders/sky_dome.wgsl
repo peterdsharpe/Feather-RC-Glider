@@ -4,8 +4,9 @@
 @group(1) @binding(4) var finer: texture_2d<f32>;
 @group(1) @binding(5) var<storage, read_write> light_out: array<vec4f, 9>;
 
-@compute @workgroup_size(8, 8) fn dome(@builtin(global_invocation_id) id: vec3u) {
-  let dir = oct_decode((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(dome_out)));
+@compute @workgroup_size(8, 8) fn dome(@builtin(global_invocation_id) id: vec3u) { // Some rows a frame
+  let pixel = id.xy + vec2u(0u, u32(cloudy.rows.x));
+  let dir = oct_decode((vec2f(pixel) + 0.5) / vec2f(textureDimensions(dome_out)));
   var c = sky_luminance(dir, false);
   if (dir.z > 0.0) {
     let seen = see_clouds(dir, 28, 0.5);
@@ -15,7 +16,7 @@
     let light = sun_light(vec3f(0.0)) * cloud_light(dir * 20.0) * max(globals.light.z, 0.0) + sky_irradiance(vec3f(0.0, 0.0, 1.0));
     c = mix(c, EARTH_ALBEDO / PI * light, saturate(-dir.z * 12.0));
   }
-  textureStore(dome_out, id.xy, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
+  textureStore(dome_out, pixel, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
 }
 
 // Each mip from the one before, blurred on until it is what a surface mirrors whose roughness is the square of a fifth of the mip's number
@@ -39,11 +40,14 @@
 }
 
 // Irradiance as spherical harmonics to the second order (Ramamoorthi and Hanrahan 2001), the constants folded in; slowly, as clouds are redrawn in steps
-@compute @workgroup_size(1) fn light() {
+const HANDS = 64u; // Each sums a share of the texels
+var<workgroup> sums: array<array<vec3f, 9>, HANDS>;
+var<workgroup> wholes: array<f32, HANDS>;
+@compute @workgroup_size(HANDS) fn light(@builtin(local_invocation_index) hand: u32) {
   var c = array<vec3f, 9>();
   let n = textureDimensions(finer).x;
   var whole = 0.0;
-  for (var i = 0u; i < n * n; i++) {
+  for (var i = hand; i < n * n; i += HANDS) {
     let e = vec2f(f32(i % n), f32(i / n)) + 0.5;
     let d = oct_decode(e / f32(n));
     let p = abs(d.x) + abs(d.y) + abs(d.z);
@@ -52,6 +56,14 @@
     whole += w;
     c[0] += l; c[1] += l * d.x; c[2] += l * d.y; c[3] += l * d.z; c[4] += l * d.x * d.y; c[5] += l * d.y * d.z;
     c[6] += l * (3.0 * d.z * d.z - 1.0); c[7] += l * d.x * d.z; c[8] += l * (d.x * d.x - d.y * d.y);
+  }
+  sums[hand] = c;
+  wholes[hand] = whole;
+  workgroupBarrier();
+  if (hand > 0u) { return; }
+  for (var k = 1u; k < HANDS; k++) {
+    whole += wholes[k];
+    for (var i = 0; i < 9; i++) { c[i] += sums[k][i]; }
   }
   let k = array(0.25, 0.5, 0.5, 0.5, 0.9375, 0.9375, 0.078125, 0.9375, 0.234375);
   let old = select(0.9, 0.0, globals.clock.y < 4.0);

@@ -1,8 +1,8 @@
 //! The simulator as the page has it: a canvas, the files, the sticks and the settings in; pictures and telemetry out.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, rc::Rc};
 
-use flight::{air, Air, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
+use flight::{air::Atmosphere, ground, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
 use render::{gpu::Gpu, scene, Assets, Level, Quality, Renderer, Scene};
 use wasm_bindgen::prelude::*;
@@ -27,7 +27,7 @@ pub struct Simulator {
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
     airplane: Airplane,
-    air: Box<dyn Air>,
+    air: Atmosphere,
     ground: Box<dyn Ground>,
     controls: Controls,
     /// Those that the airplane gets, helped.
@@ -39,6 +39,8 @@ pub struct Simulator {
     shown: Shown,
     past: VecDeque<(f64, Airplane, Assist)>,
     telemetry: Telemetry,
+    /// The south-west corner of the grass's last map of the wind, and whether the next picture gets a new one.
+    mapped: ([f64; 2], bool),
     time: f64,
     speed: f64,
     last: Option<f64>,
@@ -87,13 +89,16 @@ impl Simulator {
         config.format = config.format.remove_srgb_suffix();
         surface.configure(&device, &config);
         let gpu = Gpu { device, queue, screen: config.format };
+        files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
+        let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
-        let (air, ground) = (Box::new(air::StillAir { elevation: 1350.0 }), Box::new(FlatGround));
+        let weather = Weather::default();
+        let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
-        let airplane = Airplane::launched(launch, ground.as_ref(), air.as_ref(), 0.0);
-        let telemetry = airplane.telemetry(air.as_ref(), ground.as_ref());
+        let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
+        let telemetry = airplane.telemetry(&air, ground.as_ref());
         Ok(Simulator {
-            surface, config, renderer, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather: Weather::default(), cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
+            surface, config, renderer, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         })
     }
 
@@ -116,7 +121,7 @@ impl Simulator {
             if i % HELPED == 0 {
                 self.flown = self.assist.fly(&self.controls, &self.telemetry, dt * HELPED.min(n - i) as f64);
             }
-            self.airplane.step(dt, &self.flown, self.air.as_ref(), self.ground.as_ref());
+            self.airplane.step(dt, &self.flown, &self.air, self.ground.as_ref());
             self.time += dt;
             if self.past.back().is_none_or(|p| self.time - p.0 >= 1.0 / KEPT) {
                 self.sense();
@@ -133,8 +138,9 @@ impl Simulator {
     }
 
     fn sense(&mut self) {
-        self.telemetry = self.airplane.telemetry(self.air.as_ref(), self.ground.as_ref());
+        self.telemetry = self.airplane.telemetry(&self.air, self.ground.as_ref());
         self.telemetry.hour = self.weather.hour as f32;
+        self.telemetry.gust_rms = self.air.gust_rms(self.airplane.pose().position) as f32;
     }
 
     /// Back in time by `seconds`, at most a minute; what is left to go back [s].
@@ -169,20 +175,21 @@ impl Simulator {
             let ahead = DVec3::new(heading.sin() * pitch.cos(), heading.cos() * pitch.cos(), pitch.sin());
             camera = render::Camera { cut: std::mem::take(&mut self.stood), ..render::Camera::looking(eye, eye + ahead * 10.0, fov) };
         }
-        let lines = self.shown.lines(&pose, &self.telemetry, camera.position, self.air.as_ref(), self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
+        let lines = self.shown.lines(&pose, &self.telemetry, camera.position, &self.air, self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
         let half = scene::WIND_SIDE / 2.0;
         let step = scene::WIND_SIDE / scene::WIND_MAP as f64;
-        let corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
-        let n = scene::WIND_MAP as usize;
-        let wind_map = (0..n * n)
-            .map(|i| {
-                let (x, y) = (corner[0] + (i % n) as f64 * step, corner[1] + (i / n) as f64 * step);
-                let v = self.air.at(DVec3::new(x, y, self.ground.height(x, y) + 1.0), self.time).velocity;
-                [v.x as f32, v.y as f32]
-            })
-            .collect();
-        let wind = self.air.at(DVec3::new(0.0, 0.0, 10.0), self.time).velocity;
-        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: 0.0, wind, wind_map, wind_corner: corner, thermals: vec![], lines };
+        // The grass gets its wind anew in every second picture, and stays where that was
+        let (mut corner, due) = self.mapped;
+        self.mapped.1 = !due;
+        let mut wind_map = vec![];
+        if due {
+            corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
+            wind_map = self.air.wind_map(corner, step, scene::WIND_MAP as usize, self.time);
+            self.mapped.0 = corner;
+        }
+        let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
+        let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, radius: t.radius, strength: t.strength, lean: t.lean }).collect();
+        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
     }
@@ -215,7 +222,7 @@ impl Simulator {
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
         self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians(), ..Default::default() };
-        self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), self.air.as_ref(), self.time);
+        self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time);
         self.assist = Assist::new(self.assist.help, self.assist.speed);
         self.shown.forget(usize::MAX);
         self.past.clear();
@@ -276,7 +283,15 @@ impl Simulator {
     /// The weather as JSON, by the names of `flight::Weather`; those left out go to their defaults.
     pub fn set_weather(&mut self, json: &str) -> Result<(), JsValue> {
         self.weather = serde_json::from_str(json).map_err(error)?;
+        self.air.set_weather(&self.weather);
         Ok(())
+    }
+    /// The rows of a panel of the weather: name, label, unit, min, max, step, help. And days to choose from: name, weather, what it teaches.
+    pub fn weather_fields(&self) -> String {
+        serde_json::to_string(Weather::FIELDS).unwrap_or_default()
+    }
+    pub fn weather_presets(&self) -> String {
+        serde_json::to_string(&Weather::presets()).unwrap_or_default()
     }
     pub fn weather(&self) -> String {
         serde_json::to_string(&self.weather).unwrap_or_default()

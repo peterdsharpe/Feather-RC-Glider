@@ -127,7 +127,7 @@ impl Cameras {
             }
             View::Orbit => Camera::looking(around(pose.position, 1.9 / self.zoom, 2.2, 0.25), pose.position, 0.7),
             View::Onboard => {
-                let eye = pose.position + pose.attitude * DVec3::new(-0.02, 0.0, -0.09);
+                let eye = pose.position + pose.attitude * render::airplane::ONBOARD;
                 let body = DQuat::from_mat3(&DMat3::from_cols(DVec3::Y, -DVec3::Z, -DVec3::X)); // Camera axes in the body's: right, up, back
                 let mut c = Camera::looking(DVec3::X, DVec3::ZERO, (1.2 / self.zoom).clamp(0.1, 1.9));
                 c.position = eye;
@@ -156,11 +156,7 @@ mod tests {
     use flight::{airplane::attitude, FlatGround};
 
     fn pose(position: DVec3, heading: f64) -> Pose {
-        let air = flight::air::StillAir { elevation: 1350.0 };
-        let launch = flight::Launch { height: 1.8, speed: 2.4, pitch: 0.0, heading, ..Default::default() };
-        let mut p = flight::Airplane::launched(launch, &FlatGround, &air, 0.0).pose();
-        (p.position, p.attitude) = (position, attitude(heading, 0.0, 0.0));
-        p
+        Pose::still(position, attitude(heading, 0.0, 0.0))
     }
 
     #[test]
