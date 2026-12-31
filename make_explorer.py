@@ -374,7 +374,7 @@ def analyze_one(path: Path, data_dir: Path) -> str:
         speeds = perf["speed"] * onp.linspace(0.95, 2.6, 16)
         throttles = onp.round(onp.arange(1.0, 0.39, -0.1), 2)
         c = m.climb(dsn, speeds, throttles)
-        fastest, cheapest = m.best_climb_rate(c), m.least_energy_climb(c)
+        fastest, cheapest = m.best_climb_rate(c), m.least_energy_climb(c, m.HANDS_OFF_THROTTLE if params.get("motor_down") else 1.0)
         return dict(
             climb=c,
             fastest=fastest,

@@ -645,8 +645,9 @@ def _first_flight(params, perf) -> list:
         f"Trim, one change a launch. It stalls: {t['down']} click{'s' if t['down'] > 1 else ''} down, 10% faster. It dives: {t['up']} up, 10% slower. Pass: within {t['most']} clicks of the glide's trim. Past that, look for a wrong CG or a twist.",
         f"Use power only once the glide is trimmed: half throttle, a few seconds, from the same launch; longer once the motor stays cool. The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['dive']:.1f}{pull}. Nothing on board measures speed: stay well under.",
         *([] if params.get("motor_down") is None else [
-            "The mix, high up, wings level, the stick let go: 60% throttle, then full. The nose keeps rising: 1 deg more of it. It drops: 1 deg less. Pass: a steady climb for 3 s.",
-            "The motor's side: full throttle, high up, the stick centered. Which way does it turn? Pass: straight for 5 s. If not, and only if it glides straight, land and shim the motor.",
+            "The mix, high up, wings level, the stick let go: open the throttle slowly to 60%. The nose keeps rising: 1 deg more of it. It drops: 1 deg less. Pass: a steady climb for 5 s.",
+            "The motor's side: 60% throttle, high up, the stick centered. Which way does it turn? Pass: straight for 5 s. If not, and only if it glides straight, land and shim the motor.",
+            "Climb at 60% throttle. At full power it does not hold itself: it goes over unless you fly it. In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it.",
             f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, its thick side (notched) on the side it turned to, and the same screws back. Fly it again. Still that way: the {pod.shims[-1]:g} deg one."]),
     ]
 

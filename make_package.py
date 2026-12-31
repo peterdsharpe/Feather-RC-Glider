@@ -923,6 +923,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     perf = json.loads(perf_path.read_text())
     settings_path = design.with_name(f"{design.stem}.settings.json")
     settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    hands_off_path = design.with_name(f"{design.stem}.hands_off.json")  # The simulator's (hands_off_summary.py)
     new = out.with_name(out.name + ".partial")
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
@@ -939,6 +940,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), mount=mount(params, perf), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf), repairs=repairs.page(params, perf),
+        hands_off=json.loads(hands_off_path.read_text()) if hands_off_path.exists() else None,
         handling=repairs.loads(params, perf) if params["wing_construction"] in ("A", "A'") else None,
         what_if=what_if(params, perf, min_sink) if min_sink else [], film_limits=film_limits(params, perf),
         soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None,

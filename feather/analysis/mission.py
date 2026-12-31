@@ -288,9 +288,13 @@ def best_climb_rate(c: Climb, row: int = 0) -> dict:
     return _condition(c, row, j)
 
 
-def least_energy_climb(c: Climb) -> dict:
-    """The throttle and airspeed of the grid that gain height for the least battery energy."""
-    i, j = onp.unravel_index(onp.nanargmin(c.energy_per_height), c.energy_per_height.shape)
+HANDS_OFF_THROTTLE = 0.6  # The most at which the airplane climbs by itself, its sticks held (the simulator's flights, 2026-12-31): at full throttle it goes over
+
+
+def least_energy_climb(c: Climb, most: float = 1.0) -> dict:
+    """The throttle, at `most` that much, and airspeed of the grid that gain height for the least battery energy."""
+    energy = onp.where(c.throttle[:, None] <= most + 1e-9, c.energy_per_height, onp.nan)
+    i, j = onp.unravel_index(onp.nanargmin(energy), energy.shape)
     return _condition(c, int(i), int(j))
 
 

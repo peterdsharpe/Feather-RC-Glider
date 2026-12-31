@@ -233,7 +233,8 @@
     ok(maneuvering) ? ['Full up elevator', `only below ${f(maneuvering, 1)} m/s: faster, it can overload the wing (${tabLink('strength', 'Structure')})`] : null,
     ok(K.stall) ? ['Stall', `at ${f(K.stall, 1)} m/s${turnStall ? `, and at ${f(turnStall.speed, 1)} in a ${f(L.turn_bank_angle, 0)}° turn, the ${turnStall.half} wing first` : ''}. The real one may come at a little more speed`] : null,
     ['Balance', `${cg} behind the wing root’s leading edge`],
-    slowMotions() ? ['Hands on the sticks', slowMotions()] : null,
+    pk.hands_off ? ['Climb', 'at 60% throttle: at full power it goes over unless you fly it'] : null,
+    pk.hands_off ? ['In wind', `trim for ${f(pk.hands_off.fast.speed, 0)} m/s: at least sink, gusts stall it (${tabLink('steady', 'Stability')})`] : slowMotions() ? ['Hands on the sticks', slowMotions()] : null,
     pk.handling && pk.handling.tip <= 1e3 * K.mass ? ['On the ground', `never rest it on a wing tip: its own weight there breaks the outer spar (${tabLink('repairs', 'Repairs')})`] : null,
   ].filter(Boolean);
   // The slow motions that grow by themselves at the speeds it was designed for (make_package.slow_modes), in one line for the pilot
@@ -419,8 +420,19 @@
       table(['Glide', num('Dutch roll'), num('Its damping ratio [–]'), num('Spiral'), num('Slow pitch motion'), num('Speed stability [%]')], rows) +
       `<p class="meta">In ordinary air, controls held, at the glides at which the optimizer held its limits. Times are for a disturbance to halve or double. The Dutch roll is a wagging in yaw and roll, the spiral a bank that rights itself or steepens, and the slow pitch motion a swoop that trades height for speed. Gusts, and how fast the pilot and the servos react, are not in it.</p>`;
   };
+  // What the project's flight simulator found with the sticks held (hands_off_summary.py)
+  const handsOff = () => {
+    const h = pk.hands_off;
+    if (!h) return '';
+    const NAME = { glide: 'Glide, least sink', fast: 'Glide, faster', turn: 'Turn, 25° of bank', climb60: 'Climb, 60% throttle', climb: 'Climb, full throttle' };
+    const of = q => `${q[0] < q[1] / 2 ? `<span class="bad">${q[0]}</span>` : q[0]} of ${q[1]}`, signed = x => minus(Math.abs(x) < 0.05 ? 0 : x, 1);
+    return '<h2>Hands off</h2><p>Flights of one minute in the project’s simulator, the sticks held where they trim it. How many it flew by itself, without stalling again and again, rolling over, or coming down:</p>' +
+      table(['', num('Speed [m/s]'), num('Elevator, down [deg]'), num('Rudder [deg]'), num('Calm, after a small push'), num('Wind of 2 m/s'), num('Wind of 4 m/s')],
+        Object.keys(NAME).map(k => row([NAME[k], f(h[k].speed, 1), signed(h[k].elevator), signed(h[k].rudder), of(h[k].calm), of(h[k].wind_2), of(h[k].wind_4)])));
+  };
   TABS.steady = el => {
     const t = theme();
+    if (pk.hands_off) block(el, handsOff());
     block(el, '<h2>Stability at every speed</h2>', div => {
       if (!d.stability_over_speed) { div.insertAdjacentHTML('beforeend', na(d, 'stability_over_speed', 'The stability over speed')); return; }
       const color = c => (c === 'a' ? t.a : t.b);

@@ -533,3 +533,17 @@ def test_box_twist_is_the_model_s(gentle):
     steps = next(steps for title, steps in sequence.build_sequence(params, perf) if title == "D-box and ribs")
     k = next(i for i, s in enumerate(steps) if s.startswith("Measure how stiff the closed D-box"))
     assert steps[k - 1].startswith("Off the jig") and f"is {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]
+
+
+def test_hands_off_summary_counts_the_flights_that_stayed():
+    """Of the small pushes in calm air (the very smooth air is another air) and of the gusts' runs, how many flew on by themselves; and the saved design has its own."""
+    import hands_off_summary as h
+
+    trim = dict(speed=3.0, sink=0.22, elevator=4.61, rudder=0.0)
+    calm = {"bank +5": dict(fails=None), "speed -0.3": dict(fails="does not come back"), "very smooth": dict(fails=None)}
+    state = {"trim": trim, "calm": calm, "wind 2": dict(stay=3, sink=0.25, flights=[0] * 8), "wind 4": dict(stay=0, sink=0.5, flights=[0] * 8)}
+    out = h.summary({k: state for k in h.STATES})
+    assert out["fast"] == dict(trim, calm=[1, 2], wind_2=[3, 8], wind_4=[0, 8], sink_2=0.25, sink_4=0.5)
+    saved = json.loads((ROOT / "designs" / "feather.hands_off.json").read_text())
+    perf = json.loads((ROOT / "designs" / "feather.performance.json").read_text())
+    assert set(saved) == set(h.STATES) and saved["glide"]["speed"] == pytest.approx(perf["speed"], rel=0.02)  # Of this design, not of another
