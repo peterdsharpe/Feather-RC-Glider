@@ -1,5 +1,6 @@
 // Houses, posts, walls, the pilot and his things (sim/world/shapes.py has their form).
 
+// A cow's `air` has the turn of its moves as x
 struct Place { now: mat4x4f, before: mat4x4f, air: vec4f, air_before: vec4f }; // To rel, now and in the last frame; the wind's x and y at the ribbon, how far it has run, time
 struct Vertex {
   @location(0) place: vec3f,
@@ -13,6 +14,8 @@ const SKIN_TIN = 33u;
 const SKIN_GLASS = 34u;
 const SKIN_CLOTH = 35u;
 const SKIN_RIBBON = 36u;
+const SKIN_HIDE = 37u;
+const SKIN_WIRE = 38u;
 
 const RIBBON = vec2f(0.75, 0.018); // Its length and width [m]
 const FALL_SPEED = 1.7; // Wind that lifts silk ribbon to 45 degrees [m/s], judged: 40 g/m2 of cloth at a drag coefficient of about 0.25
@@ -35,5 +38,12 @@ fn ribbon_at(s: f32, v: f32, air: vec4f) -> vec3f {
 }
 fn local(v: Vertex, air: vec4f) -> vec3f {
   if (v.skin.w == SKIN_RIBBON) { return ribbon_at(v.uv.x, v.uv.y, air); }
+  if (v.skin.w == SKIN_HIDE) { // The head goes about the grass, the tail against flies
+    let head = smoothstep(0.55, 1.1, v.place.y);
+    let tail = smoothstep(-0.9, -1.0, v.place.y) * smoothstep(1.2, 0.5, v.place.z);
+    let t = air.w;
+    let swish = sin(2.3 * t + air.x) * max(sin(0.31 * t + 2.0 * air.x), 0.0);
+    return v.place + vec3f(head * 0.10 * sin(0.45 * t + air.x) + tail * 0.22 * swish, 0.0, head * 0.02 * sin(1.7 * t + 3.0 * air.x));
+  }
   return v.place;
 }

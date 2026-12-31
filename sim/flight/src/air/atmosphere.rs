@@ -119,7 +119,7 @@ impl Atmosphere {
     }
 
     fn strengths(&self, x: f64, y: f64, height: f64, rising: f64) -> [[f64; 3]; BANDS] {
-        self.turbulence.strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.thermals.w_star, rising, &self.day)
+        self.turbulence.strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.thermals.w_star * self.terrain.stirred.at(x, y), rising, &self.day)
     }
 
     /// The mean wind and what the thermals add, `h` over the ground.
@@ -354,6 +354,25 @@ mod tests {
         }
         println!("rms error {:.1}% of what is not mean wind", 100.0 * (wrong / whole).sqrt());
         assert!((wrong / whole).sqrt() < 0.06);
+    }
+
+    /// No step anywhere: not from cell to cell, nor when thermals are born, listed anew, or die.
+    #[test]
+    fn nothing_jumps() {
+        for (hour, height) in [(8.0, 3.0), (12.5, 40.0), (12.5, 200.0)] {
+            let air = over_flat(Weather { hour, wind_speed: 2.0, ..Weather::default() });
+            let place = |t: f64| dvec3(2.5 * t - 200.0, 60.0 * (0.05 * t).sin(), height);
+            let mut last = air.at(place(0.0), 500.0).velocity;
+            let mut most = 0.0f64;
+            for i in 1..160_000 {
+                let t = i as f64 / 960.0;
+                let v = air.at(place(t), 500.0 + t).velocity;
+                most = most.max((v - last).length());
+                last = v;
+            }
+            println!("{hour} h, {height} m: at most {:.0} m/s2 between two steps", most * 960.0);
+            assert!(most < 0.025, "{most}");
+        }
     }
 
     #[test]
