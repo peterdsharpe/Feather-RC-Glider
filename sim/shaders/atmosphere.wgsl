@@ -76,11 +76,11 @@ fn sky_view_uv(dir: vec3f) -> vec2f {
   let a = atan2(l.x * dir.y - l.y * dir.x, l.x * dir.x + l.y * dir.y) / PI;
   let e = asin(clamp(dir.z, -1.0, 1.0)) / (0.5 * PI);
   let v = select(BELOW - BELOW * sqrt(max(-e, 0.0)), BELOW + (1.0 - BELOW) * sqrt(max(e, 0.0)), e >= 0.0);
-  return vec2f(0.5 + 0.5 * sign(a) * sqrt(abs(a)), v);
+  return vec2f((0.5 + 0.5 * sign(a) * sqrt(abs(a))) * 255.0 / 256.0 + 0.5 / 256.0, v); // Both outermost columns look straight away from the light
 }
 fn sky_view_dir(uv: vec2f) -> vec3f {
   let l = globals.light.xyz;
-  let u = uv.x * 2.0 - 1.0;
+  let u = (uv.x * 256.0 - 0.5) / 255.0 * 2.0 - 1.0;
   let a = PI * u * abs(u) + atan2(l.y, l.x);
   let k = select((uv.y - BELOW) / (1.0 - BELOW), (BELOW - uv.y) / BELOW, uv.y < BELOW);
   let e = 0.5 * PI * k * k * select(1.0, -1.0, uv.y < BELOW);

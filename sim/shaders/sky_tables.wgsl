@@ -170,6 +170,6 @@ fn mist_patches(p: vec3f) -> f32 {
   let drift = vec3f(globals.wind.xy * 0.4, 0.15) * globals.clock.x;
   let a = textureSampleLevel(noise, samp_repeat, (p - drift) / vec3f(900.0, 900.0, 300.0), 0.0);
   let b = textureSampleLevel(noise, samp_repeat, (p - drift * 1.5) / vec3f(170.0, 170.0, 70.0), 0.0);
-  return smoothstep(0.15, 0.85, a.a * 0.7 + b.a * 0.3) * 1.6;
+  return 0.3 + 1.4 * smoothstep(0.25, 0.75, a.a * 0.7 + b.a * 0.3);
 }
 @group(1) @binding(3) var noise: texture_3d<f32>;
