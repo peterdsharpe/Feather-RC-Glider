@@ -114,9 +114,51 @@ def _shop(part) -> tuple[str, int]:
     return (several[2], int(several[1])) if several else (label, 1)
 
 
+SPARE_PRINTS = ("pod_shell_", "pod_hatch", "wing_mount", "vtail_mount", "vtail_horn_", "pushrod_guide_", "propeller_hub")  # Made twice (judged: what breaks, wears, or is cut off in a repair)
+
+
+def spare_parts(parts) -> list:
+    """The parts that are made once more while the tools for them are out: a set of ribs, the tail panels in the same layup, and `SPARE_PRINTS`."""
+    return [p for p in parts if p.group in ("rib", "vtail_panel", "vtail_skin") or p.name.startswith(SPARE_PRINTS)]
+
+
+def _spare_strips(params, parts) -> dict:
+    """{(material, stock): lengths [mm]} of strip to keep: trailing edge and rib cap (`feather.repairs`), if the wing has them."""
+    from feather import repairs
+
+    out = {}
+    for group, lengths in (("te_strip", [repairs.SPARE_EDGE] * repairs.SPARE_EDGES), ("rib_cap", [repairs.SPARE_CAP])):
+        p = next((p for p in parts if p.group == group and isinstance(p, StockPart)), None)
+        if p is not None:
+            out[_strip(p)] = lengths
+    return out
+
+
+def _strip(p) -> tuple:
+    """(material, what to ask for) of a strip or rod."""
+    stock = p.stock.partition(" (")[0]
+    return p.material, stock if p.material in stock else f"{p.material} {stock}"
+
+
+def spares(params, parts) -> list[dict]:
+    """Rows of the BOM (`COLUMNS`) of the spares, `use` "spare": none is in the airplane's mass or in its rows."""
+    mine, ribs = spare_parts(parts), [p for p in parts if p.group == "rib"]
+    grams = lambda some: f"{sum(p.mass() * copies(p) for p in some) * 1e3:.2f}"  # noqa: E731
+    out = []
+    if ribs:
+        out.append(("ribs, one whole set", "balsa", f"{ribs[0].thickness:.2f} mm sheet", "their mats (cut/) cut twice", sum(copies(p) for p in ribs), grams(ribs)))
+    panels = [p for p in mine if p.group in ("vtail_panel", "vtail_skin")]
+    out.append(("tail panels, one pair", panels[0].material, "the same core and layup, made with the first pair", "as the V-tail's drawing", 2, grams(panels)))
+    for (material, stock), lengths in _spare_strips(params, parts).items():
+        out.append((stock, material, "for splints and patches", f"L {lengths[0]:.0f}", len(lengths), ""))
+    for p in [p for p in mine if p.group == "printed" or p.group == "propeller"]:
+        out.append((p.name, p.material, "printed twice", "", copies(p), grams([p])))
+    return [dict(zip(COLUMNS, ("spare", what, "spare", "made", material, stock, size, n, "", g))) for what, material, stock, size, n, g in out]
+
+
 def stock_to_buy(params, parts) -> list[dict]:
     """
-    Rows of the BOM (`COLUMNS`, no masses) of all there is to buy for the flown parts, the trial root joint and the jig, as it is sold: `quantity` with `SPOILAGE` in it (but for
+    Rows of the BOM (`COLUMNS`, no masses) of all there is to buy for the flown parts, the trial root joint the spares (`spares`) and the jig, as it is sold: `quantity` with `SPOILAGE` in it (but for
     what is bought whole), `size_mm` what one is, and `stock` what the parts take. The balsa sheets are the mats' (`nesting.nest`), one of 36 in for each of 24 in on them.
     ValueError if a flown part has no line here.
     """
@@ -124,7 +166,7 @@ def stock_to_buy(params, parts) -> list[dict]:
     from feather.cad.package import is_tooling
 
     flown = [p for p in parts if not is_tooling(p)]
-    flat = [p for p in parts if isinstance(p, FlatPart)]
+    flat, spare = [p for p in parts if isinstance(p, FlatPart)], {p.name for p in spare_parts(parts)}
     out, bought = [], {"antenna"}  # The names of the parts that a line covers; the antenna is the brick's own
 
     def covers(some):
@@ -148,7 +190,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         out.append((what, "", f"{need}: {n}", _with_spare(n) if small else n))
     ### Sheets
     sheets, narrow = {}, {}
-    for mat in nesting.nest(flat):
+    for mat in [*nesting.nest(flat), *nesting.nest([p for p in flat if p.group == "rib"])]:  # The ribs' mats twice, for the spare set
         narrow[mat.material, mat.thickness] = narrow.get((mat.material, mat.thickness), 0) + sum(any(p.sheet == k for p in mat.placed) for k, w in enumerate(nesting.SHEETS) if w < max(nesting.SHEETS))
         sheets[mat.material, mat.thickness] = sheets.get((mat.material, mat.thickness), 0) + mat.sheets_used()
     for (material, t), n in sheets.items():
@@ -157,8 +199,9 @@ def stock_to_buy(params, parts) -> list[dict]:
     ### Strips and rods
     strips = {}
     for p in covers([p for p in flown if isinstance(p, StockPart) and p.material in ("balsa", "carbon") and p.group != "fastening" and p.stock]):
-        stock = p.stock.partition(" (")[0]
-        strips.setdefault((p.material, stock if p.material in stock else f"{p.material} {stock}"), []).extend([p.length()] * copies(p))
+        strips.setdefault(_strip(p), []).extend([p.length()] * copies(p))
+    for key, lengths in _spare_strips(params, parts).items():
+        strips[key] += lengths
     trial = 0.0
     if params["wing_construction"] in ("A", "A'", "H", "B'", "B"):
         from feather.drawings import sequence
@@ -166,8 +209,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         trial = sequence.TRIAL_ARM + 20
         layers = max(builtup.layers_at(params, 0.0), 1) * (max(1, round(builtup.station(params, 0.0).cap_width / (hw.cap_stocks[builtup.C.settings_of(params).cap_stock]["width"] * 1e3))))
         cap = next(p for p in parts if p.group == "spar_cap")
-        stock = cap.stock.partition(" (")[0]
-        strips[cap.material, stock if cap.material in stock else f"{cap.material} {stock}"] += [trial] * 4 * layers
+        strips[_strip(cap)] += [trial] * 4 * layers
     for (material, stock), pieces in strips.items():
         sold = BALSA_LENGTH if material == "balsa" else CARBON_LENGTH
         n = _lengths(pieces, sold)
@@ -186,20 +228,20 @@ def stock_to_buy(params, parts) -> list[dict]:
         n = sum(copies(p) for p in films)
         out.append((f"Mylar film, {films[0].thickness * 1e3:.3g} um", f"{np.ceil((w + 40) / 10) * 10:.0f} x {np.ceil((h + 40) / 10) * 10:.0f}", f"{n} pieces, with 20 all round to hold", _with_spare(n)))
     cured = dict(glass=hw.glass_ply, carbon_tissue=hw.carbon_tissue)  # The wing's skins, which are solids
-    skins = [(p.material, p.area() * 1e-6 if isinstance(p, FlatPart) else p.mass() / cured[p.material]["areal_density"], copies(p)) for p in covers([p for p in flown
+    skins = [(p.material, p.area() * 1e-6 if isinstance(p, FlatPart) else p.mass() / cured[p.material]["areal_density"], copies(p) * (1 + (p.name in spare))) for p in covers([p for p in flown
              if isinstance(p, FlatPart) and cloth(p.material) or isinstance(p, SolidPart) and p.material in cured])]
     for material in dict.fromkeys(m for m, _, _ in skins):
         area = sum(a * n for m, a, n in skins if m == material)
-        out.append((cloth(material), "m^2", f"{area:.2f} m^2 of parts; as much again for bias, edges, spoilage", f"{np.ceil(20 * area) / 10:.1f}"))
+        out.append((cloth(material), "m^2", f"{area:.2f} m^2 of parts and spares; as much again for bias, edges, spoilage", f"{np.ceil(20 * area) / 10:.1f}"))
     core = covers([p for p in flat if p.group == "vtail_panel" and p.material != "balsa"])
     if core:
-        area = sum(p.area() * copies(p) for p in core) * 1e-6
+        area = 2 * sum(p.area() * copies(p) for p in core) * 1e-6  # With the spare pair's
         side = np.max([_bbox(p.outline) for p in core], axis=0)
-        out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "m^2", f"the V-tail's core: {area:.3f} m^2, pieces to {side.max():.0f} long; half again", f"{np.ceil(150 * area) / 100:.2f}"))
+        out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "m^2", f"the V-tail's core and a spare pair's: {area:.3f} m^2, pieces to {side.max():.0f} long; half again", f"{np.ceil(150 * area) / 100:.2f}"))
     tapes = covers([p for p in flat if p.material == "tape"])
     if tapes:
         w, h = np.sort(np.max([_bbox(p.outline) for p in tapes], axis=0))
-        out.append((f"clear polypropylene tape, {tapes[0].thickness:g} mm", "a roll", f"the ruddervators' hinges: {sum(copies(p) for p in tapes)} of {h:.0f} x {w:.0f}, cut from wider", 1))
+        out.append((f"clear polypropylene tape, {tapes[0].thickness:g} mm", "a roll", f"the ruddervators' hinges: {sum(copies(p) for p in tapes)} of {h:.0f} x {w:.0f}, cut from wider; what touches the ground; repairs", 1))
     ### Wire, rubber and thread
     for stock, extra, use in (("music wire", 200.0, "the pushrods' ends, and 50 to hold each by while it is bent"), ("rubber", 200.0, "the cell's two bands, with the ends to tie; spares"), ("elastic", 200.0, "folds the blades; renew it when it slackens")):
         found = covers([p for p in flown if isinstance(p, StockPart) and p.material == stock and p.stock])
@@ -216,8 +258,8 @@ def stock_to_buy(params, parts) -> list[dict]:
     ### What is printed, the jig too
     for material in dict.fromkeys(p.material for p in parts if getattr(p, "printed", False)):
         mine = covers([p for p in parts if getattr(p, "printed", False) and p.material == material])
-        grams = sum(p.mass() * copies(p) for p in mine) * 1e3
-        out.append((f"{material} filament", "g", f"{grams:.0f} g of parts" + (", the jig's among them" if any(map(is_tooling, mine)) else ""), f"{np.ceil(grams * 1.5 / 10) * 10:.0f}"))
+        grams = sum(p.mass() * copies(p) for p in [*mine, *(p for p in mine if p.name in spare)]) * 1e3
+        out.append((f"{material} filament", "g", f"{grams:.0f} g of parts and spares" + (", the jig's among them" if any(map(is_tooling, mine)) else ""), f"{np.ceil(grams * 1.5 / 10) * 10:.0f}"))
     if params["wing_construction"] not in ("A", "A'"):
         covers([p for p in flown if isinstance(p, SolidPart) and p.group in ("core", "nose_core")])
         out.append((f"foam board, {builtup.C.settings_of(params).foam}", "see hotwire/", "the cores' blocks", "as cut"))
@@ -234,6 +276,7 @@ def joining_length(params) -> float:
 
 def tools(params) -> list[dict]:
     """Rows of the BOM (`COLUMNS`, no masses) for the tools that the build sequence names and the package does not make."""
+    from feather import repairs
     from feather.cad import builtup, jig, tail
 
     ribbed, built_up = params["wing_construction"] in ("A", "A'", "H"), params["wing_construction"] in ("A", "A'")
@@ -268,6 +311,8 @@ def tools(params) -> list[dict]:
         out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),
                 ("towels, a sheet of card", "under the wing and over the jig, which softens near 60 C, while the film is ironed", "2, 1"),
                 ("soft foam blocks, 60 mm and offcuts to press the rib caps; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
+    if built_up:
+        out += [(what, "the repair kit, in the airplane's box", amount) for what, amount in repairs.kit(params)]
     return [dict(zip(COLUMNS, ("tool", item, "kept", "bought", "", use, amount, "", "", ""))) for item, use, amount in out]
 
 

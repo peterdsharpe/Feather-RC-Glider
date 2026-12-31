@@ -16,6 +16,7 @@ Sheets, in order (a construction without a part skips its sheet; long lists run 
     11  Bill of materials (`feather.cad.bom`)
     12  Mass and CG: CAD against the mass model, group by group
     13  Notes: materials, adhesives, build sequence (`feather.drawings.sequence`), the judged numbers to check
+    14  Repairs: what breaks, at what load, and what to do (`feather.repairs`; A, A')
 
 Every sheet has a title block (design, construction, sheet n of N, scale, units mm, date, the params file and
 the git commit). Sizes: letter landscape, letter portrait (the general arrangement) or tabloid landscape (11 x 17
@@ -48,6 +49,7 @@ from feather import design as d  # noqa: E402
 from feather import drawing  # noqa: E402
 from feather import geometry as geo  # noqa: E402
 from feather import hardware as hw  # noqa: E402
+from feather import repairs  # noqa: E402
 from feather.cad import bom  # noqa: E402
 from feather.cad import wing  # noqa: E402
 from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
@@ -1615,7 +1617,7 @@ def sheet_bom(params, perf, ctx):
                       + (f", and {t['sealer_g']:.2f} g of dope goes on the D-box" if t["sealer_g"] else ""))
         pages.append(page)
     used, tools = ([[r["parts"], r["size_mm"], r["stock"]] for r in rows_] for rows_ in (bom.consumables(params), bom.tools(params)))
-    note = f"For the flown parts, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more for spoilage (judged), but for what is bought whole. Sizes [mm]."
+    note = f"For the flown parts, the spares, the trial root joint and the jig, with {bom.SPOILAGE:.0%} and at least one more for spoilage (judged), but for what is bought whole. Sizes [mm]."
     if last - page.bottom > LINE * 16:  # Under the bill's end, where some of it fits
         y = last - 0.55
     else:
@@ -1624,6 +1626,7 @@ def sheet_bom(params, perf, ctx):
         pages.append(page)
         y = page.top - 0.6
     lists = [("Stock to buy", ("what", "how many", "of", "what the parts take"), [[r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.stock_to_buy(params, ctx["parts"])]),
+             ("Spares, made while the tools are out: in no mass of the airplane", ("what", "how many", "size", "from"), [[r["parts"], str(r["quantity"]), r["size_mm"], r["stock"]] for r in bom.spares(params, ctx["parts"])]),
              ("Used up in building (what stays on the airplane is in the model's glue" + (", but for the D-box's sealer)" if params["wing_construction"] in ("A", "A'") else ")"), ("to buy", "how much", "", "for"), [[a, b, "", c] for a, b, c in used]),
              ("Tools", ("tools", "how many", "", "for"), [[a, b, "", c] for a, b, c in tools])]
     for title, head, rows in lists:  # Each column as wide as its longest entry, up to 46 characters; the last takes the rest
@@ -1851,7 +1854,7 @@ def _allowances(params) -> list:
     model = _model_masses(params)
     wing_g = sum(v for k, v in model.items() if k.startswith("wing_")) * 1e3
     out = [f"In the airplane's mass and in no drawn part: glue, the expected growth, {model['glue'] * 1e3:.2f} g = {hw.wing_glue_fraction[kind]:.0%} of the wing's "
-           f"{wing_g:.2f} g + {hw.wing_joint_mass[kind] * 1e3:.2f} g at the wing's joint + {hw.airframe_extras_mass * 1e3:.2f} g of small parts in the pod and the tail. "
+           f"{wing_g:.2f} g + {hw.wing_joint_mass[kind] * 1e3:.2f} g at the wing's joint + {hw.airframe_extras_mass * 1e3:.2f} g of small parts in the pod and the tail + {hw.wear_tape_mass * 1e3:.2f} g of clear tape where it touches the ground. "
            "Weigh each part as you go"]
     out.append(f"Ballast {model.get('ballast', 0.0) * 1e3:.2f} g. The mass has no margin beyond the glue")
     return out
@@ -1910,6 +1913,39 @@ def sheet_notes(params, perf, ctx):
     return pages
 
 
+def sheet_repairs(params, perf, ctx):
+    """What breaks, at what load, what then, and how to repair it (`feather.repairs`)."""
+    if params["wing_construction"] not in ("A", "A'") or "aft_moment_ultimate" not in perf or "stall_alpha" not in perf:
+        return []
+    title = "Repairs: what breaks, at what load, and what to do"
+    page = Page("Repairs", TABLOID, "none")
+    page.heading(title, "Loads in grams on a kitchen scale, computed; how often (in a season of about 40 outings), times and what a break does in flight are judged. Nothing has been built yet.")
+    pages, y, chars = [page], page.top - 0.6, int(page.width / CHAR)
+    widths = [15, 0, 11, 32, 56, 56, 14, 11]
+    widths[1] = chars - sum(widths) - 2 * (len(widths) - 1)
+    added = lambda r: "0" if r["grams"] is None else f"{r['grams']:.2f}" + (f" + {r['ballast']:.2f}" if r["ballast"] > 0.05 else "")  # noqa: E731
+    rows = [["what", "what breaks it", "a season", "what then", "at the field", "at home", "time", "adds [g]"],
+            *([r["part"], r["cause"], r["often"], r["then"], r["field"] or "Do not fly", r["home"], r["time"], added(r)] for r in repairs.table(params, perf))]
+    listed = [("Before each flight", repairs.checks(params)), ("What is glued to the boom, and how it comes off", repairs.taking_apart(params)), ("Any repair", repairs.notes(params)),
+              ("In the airplane's box", ["; ".join(f"{what} ({n})" for what, n in repairs.kit(params)), repairs.keep(params)])]
+    blocks = [(k == 0, c) for k, c in enumerate(_columns(rows, widths))]
+    blocks.append((False, ["Adds: what the repair weighs, and after a + the nose ballast it asks for."]))
+    for head, items in listed:
+        blocks.append((True, ["", head]))
+        blocks += [(False, textwrap.wrap("- " + it, chars - 4, subsequent_indent="  ")) for it in items]
+    for bold, lines in blocks:
+        if y - LINE * len(lines) < page.bottom:
+            page = Page("Repairs (continued)", TABLOID, "none")
+            page.heading("Repairs (continued)")
+            pages.append(page)
+            y = page.top - 0.5
+        for ln in lines:
+            page.text((EDGE, y), ln, weight="bold" if bold else "normal")
+            y -= LINE
+        y -= 0.35 * LINE
+    return pages
+
+
 def sheet_details(params, perf, ctx):
     """The detail sheets (`feather.drawings.details`), of the CAD lanes' parts."""
     if ctx["standin"]:
@@ -1921,7 +1957,7 @@ def sheet_details(params, perf, ctx):
 
 
 SHEETS = [sheet_general, sheet_plan, sheet_ribs, sheet_sections, sheet_spar, sheet_foam, sheet_vtail, sheet_pod,
-          sheet_details, sheet_tooling, sheet_bom, sheet_mass, sheet_notes]
+          sheet_details, sheet_tooling, sheet_bom, sheet_mass, sheet_notes, sheet_repairs]
 
 
 def make_package(params: dict, perf: dict, parts: list, path, source: str = "<params>", standin_parts: bool = False,

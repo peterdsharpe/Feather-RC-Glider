@@ -392,7 +392,7 @@ def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dic
     rows = bom.bom_rows(parts)
     return dict(
         sheets=[(f"drawings/sheet_{k + 1:02d}.png", title) for k, title in enumerate(titles)],
-        bom=rows, stock=bom.stock_to_buy(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, with_folded_blades(params, flown), rows), about=about,
+        bom=rows, stock=bom.stock_to_buy(params, parts), spares=bom.spares(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, with_folded_blades(params, flown), rows), about=about,
     )
 
 
@@ -658,7 +658,7 @@ def limits(params: dict, settings: dict | None = None) -> dict:
         dutch_roll_damping_min=s.dutch_roll_damping_min, roll_control_min=s.roll_control_min, confidence_min=s.confidence_min,
         design_confidence_min=s.design_confidence_min, ruddervator_travel=hw.ruddervator_travel, n_ultimate=structure.N_ULTIMATE,
         n_limit=structure.N_LIMIT, cg_tolerance=sequence.CG_TOLERANCE, aeroelastic_margin=structure.AEROELASTIC_MARGIN, divergence_speed_ratio=structure.DIVERGENCE_SPEED_RATIO, step_drag_coefficient=hw.step_drag_coefficient,
-        lw_pla_density=hw.lw_pla_density, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, cricut_piece_min=hw.cricut_piece_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
+        lw_pla_density=hw.lw_pla_density, lw_asa_softens=hw.lw_asa_softens, lw_pla_softens=hw.lw_pla_softens, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, cricut_piece_min=hw.cricut_piece_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
     )
 
 
@@ -825,6 +825,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     import plotly  # noqa: F401  (The page's charts, at the end: missing, it fails here, before the long part)
 
     from feather import design as d
+    from feather import repairs
     from feather.cad import package
     from feather.drawings import sequence
 
@@ -851,7 +852,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     about = cad.pop("about")
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
-        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf),
+        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf), repairs=repairs.page(params, perf),
         what_if=what_if(params, perf, min_sink) if min_sink else [], film_limits=film_limits(params, perf),
         soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=package._git("rev-parse", "--short", "HEAD"),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
