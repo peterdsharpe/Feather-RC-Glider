@@ -50,12 +50,12 @@ over flat ground it is down after 5.0 minutes. By the hour:
 
 | Hour | Half are down after | Longer than 10 min | Higher than 100 m | The highest |
 |---|---|---|---|---|
-| 6 | 4.4 min | 10% | 0% | 60 m |
-| 8 | 5.5 min | 38% | 28% | 398 m |
-| 10 | 5.1 min | 25% | 30% | 701 m |
-| 13 | 4.6 min | 32% | 32% | 945 m |
-| 16 | 6.3 min | 22% | 22% | 441 m |
-| 18 | 4.6 min | 0% | 0% | 60 m |
+| 6 | 4.9 min | 8% | 0% | 60 m |
+| 8 | 4.6 min | 32% | 25% | 439 m |
+| 10 | 3.5 min | 30% | 28% | 650 m |
+| 13 | 4.1 min | 35% | 35% | 1124 m |
+| 16 | 4.0 min | 22% | 22% | 500 m |
+| 18 | 4.5 min | 0% | 0% | 60 m |
 
 Forty flights each: a share of 30% is good to 7 points.
 
