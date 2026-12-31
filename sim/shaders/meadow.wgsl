@@ -1,4 +1,4 @@
-// What grows where on the meadow: for the grass, and for whatever ground wants to look like it from afar.
+// What grows where on the meadow: for the grass, and for the ground that is to look like it from afar.
 
 struct Grows {
   height: f32,  // Of the leaves' canopy [m]; the culms stand over it

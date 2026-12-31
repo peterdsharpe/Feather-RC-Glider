@@ -70,6 +70,7 @@ struct Look {
 }
 
 impl Mesh {
+    #[allow(clippy::too_many_arguments)]
     fn push(&mut self, p: Vec3, n: Vec3, along: Vec3, uv: [f32; 2], open: f32, swing: f32, l: &Look) {
         self.vertices.push(Vertex {
             p: p.to_array(),

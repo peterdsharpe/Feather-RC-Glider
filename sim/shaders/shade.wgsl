@@ -60,7 +60,7 @@ fn shade_in(s: Surface, view: vec3f, sun: vec3f, around: Around) -> vec3f {
   let mean = f0 + (1.0 - f0) / 21.0;
   let more = once * mean / (1.0 - mean * (1.0 - all)) * (1.0 - all);
   // A plant's rough surface is a crowd of leaves, that hide one another's glints
-  let shown = 1.0 - select(0.0, 0.8 * smoothstep(0.5, 0.9, s.roughness) * (1.0 - s.coat), s.kind == KIND_LEAF);
+  let shown = 1.0 - select(0.0, 0.96 * smoothstep(0.5, 0.9, s.roughness) * (1.0 - s.coat), s.kind == KIND_LEAF);
   let gain = (1.0 + more / max(once, vec3f(1e-4))) * shown;
   let body = s.albedo * (1.0 - s.metal) * (1.0 - once - more);
 
