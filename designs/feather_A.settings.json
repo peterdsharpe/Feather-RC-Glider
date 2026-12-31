@@ -33,7 +33,7 @@
   "rib_cap_thickness",
   "vtail_sheet_thickness"
  ],
- "rib_bays": 5,
- "riblets_per_bay": 4,
+ "rib_bays": 7,
+ "riblets_per_bay": 2,
  "twist_roughness_weight": 0.0001
 }
