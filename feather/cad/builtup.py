@@ -13,7 +13,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
 
 - the outer surface is the station's airfoil (`geometry.wing_airfoil_at`) at its chord, sampled as
   `wing.section` samples it but more densely (`N_SURFACE`), with no trailing-edge thickening (a carbon strip
-  makes the trailing edge here, not foam);
+  makes the trailing edge here, not foam). Behind the spar caps of an open bottom (A, H) its lower
+  side is the ribs' own lower edge (`constructions.rib_edge`): their depth falls evenly to the trailing-edge strip;
 - skins lie inside it: an inset of the outer contour normal to the surface, by the D-box sheet (A, A') or the skin
   (H's ply, B' and B's molded skin, `Settings.skin`) over the nose and the spar caps, and by the rib caps'
   thickness on the rib tails;
@@ -456,10 +457,17 @@ class Station:
         self.x_spar = float(geo.spar_x(params, eta)) * MM
         self.xs = params["spar_x_over_c"] * self.c
         airfoil = geo.wing_airfoil_at(params, eta)  # The station's own
+        self.cap = hw.cap_stocks[self.sv.cap_stock]
+        self.bundled = bool(self.cap.get("bundled", False))
+        w_full = self.cap["width"] * MM * (max(1, len(cap_layer_ends(params))) if self.bundled else 1)
+        self.x_cap_front = self.xs - w_full / 2  # Of the widest stack (at the root), so that the D-box ends one way
+        self.x_cap_aft = self.xs + w_full / 2
         u = (1 - np.cos(np.linspace(0, np.pi, N_SURFACE))) / 2
+        for corner in C.wing_lower_side(params, eta, u, self.x_cap_aft / self.c)[1]:  # A point where the ribs' lower edge changes
+            u[np.argmin(np.abs(u - corner))] = corner
         self.x_over_c = u
         up = np.stack([u * self.c, airfoil.upper_coordinates(u)[:, 1] * self.c], axis=1)
-        lo = np.stack([u * self.c, airfoil.lower_coordinates(u)[:, 1] * self.c], axis=1)
+        lo = np.stack([u * self.c, C.wing_lower_side(params, eta, u, self.x_cap_aft / self.c)[0] * self.c], axis=1)
         self.outer_upper, self.outer_lower = up, lo
         self.contour = np.vstack([up[::-1], lo[1:]])  # Counterclockwise, open at the trailing edge
         self._insets = {}
@@ -467,7 +475,6 @@ class Station:
         self.n_layers = layers_at(params, y) if n_layers is None else n_layers
         variables = dict(C.variables_of(params), cap_layers=float(self.n_layers))
         self.model = C.section(airfoil, np.array([self.c / MM]), self.sv, variables, params["spar_x_over_c"])  # Of one station
-        self.cap = hw.cap_stocks[self.sv.cap_stock]
         self.t_skin = float(self.model["t_skin"]) * MM
         self.t_web = self.sv.web_sheet * MM
         self.t_rib, self.t_riblet = self.sv.rib_sheet * MM, self.sv.riblet_sheet * MM
@@ -475,7 +482,6 @@ class Station:
         te = hw.cap_stocks[self.sv.te_strip]
         self.te_w, self.te_h = te["width"] * MM, te["height"] * MM
         self.x_te = self.c - self.te_w  # The rib tail's end: the trailing-edge strip's front edge
-        self.bundled = bool(self.cap.get("bundled", False))
         # Strips stack n high, one wide; rods bundle n wide, one high (the model's rule; its smooth rods_high is
         # 1 at whole n >= 2, and 0.97 at n = 1, where a rod is one rod high)
         if self.bundled:
@@ -484,9 +490,6 @@ class Station:
         else:
             self.stack = self.cap["height"] * MM * self.n_layers
             self.cap_width = self.cap["width"] * MM if self.n_layers else 0.0
-        w_full = self.cap["width"] * MM * (max(1, len(cap_layer_ends(params))) if self.bundled else 1)
-        self.x_cap_front = self.xs - w_full / 2  # Of the widest stack (at the root), so that the D-box ends one way
-        self.x_cap_aft = self.xs + w_full / 2
 
     # Insets of the outer contour
     def inset(self, d):

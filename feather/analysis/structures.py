@@ -289,8 +289,9 @@ def rib_joints(params, moments, shears) -> dict:
     couple; the nose rib between them hands it to the D-box's sheets, evenly round the nose (Bredt: M / 2A), so that what
     is left of it at a place is the share of the nose's area ahead of there:
     - 'lap': the bottom cap's epoxy on the joint strip (`builtup.BRACE_BOND_STRENGTH`, judged).
-    - 'kink': where a strip sinks under the sheet its force pulls off the balsa's edge, across the grain (judged strength);
-      spread along the strip as a beam on that edge (Hetenyi).
+    - 'kink': where a strip turns, as it sinks under the sheet and where the rib's lower edge leaves the airfoil's lower side
+      (`constructions.rib_edge`), its force pulls off the balsa's edge, across the grain (judged strength); spread along the
+      strip as a beam on that edge (Hetenyi).
     - 'nose': the balsa of the nose rib (at the root, the wing mount's printed block in its place, in bending): its shear between the strips, and at their front ends its bending alone and its shear
       as they hand their force to it, over a length of one depth (judged, Saint-Venant).
     - 'sheet': the strips' glue on the D-box's sheets, in rolling shear, over the strips' width and without the glue's fillets
@@ -311,9 +312,15 @@ def rib_joints(params, moments, shears) -> dict:
         force = M / z(st.x_cap_aft)
         lap = (strip[-1, 0] - r["body"]["x_rib_caps"]) * 1e-3
         out["lap"].append(force / (builtup.BRACE_BOND_STRENGTH * w * lap))
-        slope = max((sheet - t_c) / builtup.JOINT_RAMP, (sheet - 2 * t_c) / lap / 1e3, t_c / builtup.JOINT_STEP) * 1e3
         stiff = (cs._balsa_edge_stiffness() * t / (4 * E_c * w * t_c**3 / 12)) ** (1 / 3)  # 1 / m, of the bent strip
-        out["kink"].append(force * slope * stiff / 2 / (t * hw.balsa_cross_grain_strength))
+        pull = 0
+        for path in (top, strip):  # Each corner's pull, spread; those of a bend add up
+            path = path[(path[:, 0] > st.x_cap_front - builtup.JOINT_STEP - 2) & (path[:, 0] < st.x_cap_aft + 2 * builtup.JOINT_RAMP)]
+            path = path[onp.r_[True, onp.diff(path[:, 0]) > 1e-3]]
+            turn = onp.diff(onp.arctan2(*onp.diff(path, axis=0).T[::-1]))
+            u = stiff * 1e-3 * onp.abs(path[:, 0][:, None] - path[1:-1, 0])
+            pull = max(pull, onp.max(onp.abs(onp.exp(-u) * (onp.cos(u) + onp.sin(u)) @ turn)))
+        out["kink"].append(force * pull * stiff / 2 / (t * hw.balsa_cross_grain_strength))
 
         x = onp.linspace(0, st.xs, 400)
         height = onp.maximum(st.z_upper(st.t_skin / 2, x) - st.z_lower(st.t_skin / 2, x), 0) * 1e-3

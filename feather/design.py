@@ -533,6 +533,10 @@ class Settings:
     # chords' roughness (squared second differences over the root chord) and per deg^2 of the twists'
     chord_roughness_weight: float = 1e-2
     twist_roughness_weight: float = 1e-5
+    # Behind the spar of an open bottom the airfoil's lower side is neither in the air nor in the ribs (`constructions.rib_edge`), so the
+    # weights that shape it are nearly free. They follow the ribs' edge, so that the airfoil that is saved and drawn is the one built:
+    # sink rate [m/s] per mean square, over the chord, of the distance between the two [chords]. 0.5% of the chord costs 0.025 mm/s
+    rib_edge_weight: float = 1.0
     wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
     free_sweep: bool = True  # The sweep free between those bounds, or held at the start's
     divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D
@@ -1145,6 +1149,14 @@ def _problem(
         ) ** 2
     chord_roughness, twist_roughness = geo.wing_roughness(p)
     smoothing = settings.chord_roughness_weight * chord_roughness + settings.twist_roughness_weight * twist_roughness
+    rib_edge_misfit = 0.0  # Root mean square over the chord, the root's airfoil and the tip's [chords]
+    if is_2026_construction(p) and not constructions.settings_of(p).bottom_covered:
+        x, ends = onp.linspace(0.01, 0.99, 99), [geo.wing_chords(p, eta_)[0] for eta_ in ([0.0, 1.0] if len(shape_airfoils) == 2 else [0.0])]
+        apart = [a.lower_coordinates(x)[:, 1] - constructions.rib_edge(a, x, c, construction_settings, construction_variables, x_spar)
+                 for a, c in zip(shape_airfoils, ends)]
+        misfit = sum(np.sum(z**2) for z in apart) / sum(len(x) for _ in apart)
+        smoothing = smoothing + settings.rib_edge_weight * misfit
+        rib_edge_misfit = (misfit + 1e-12) ** 0.5
     if free:
         opti.minimize(objective * (1 + build_penalty) + settings.hours_weight * build_hours + settings.span_weight * p["span"] + smoothing)
     else:  # Analysis: the glides, the turn at its own best speed and the best climb, which share no unknowns
@@ -1409,6 +1421,7 @@ def _problem(
         camber_fastest=cambers[len(ratios)] if cambers[0] is not None else np.zeros(n_stations),
         chord_roughness=chord_roughness,
         twist_roughness=twist_roughness,
+        rib_edge_misfit=rib_edge_misfit,
         deflection=deflection,
         twist=design_twist,
         envelope_twists=np.concatenate([np.reshape(twist, (-1, 1)) for twist in envelope_twists]),

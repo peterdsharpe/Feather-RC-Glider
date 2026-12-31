@@ -59,7 +59,8 @@ def x_trailing_edge(params: dict, eta) -> np.ndarray:
 def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min_default):
     """
     The airfoil at fraction `eta` of the half-span (the station's own, `geometry.wing_airfoil_at`), scaled and placed: returns (x, z_upper, z_lower) [mm],
-    with x from the leading edge to the trailing edge (cosine-spaced) and both surfaces at the same x.
+    with x from the leading edge to the trailing edge (cosine-spaced) and both surfaces at the same x. Behind the spar of a wing with
+    an open bottom the lower one is the ribs' lower edge (`constructions.wing_lower_side`).
 
     Where the airfoil is thinner than `te_thickness_min` [mm] (near the trailing edge, and most near the
     tip), both surfaces move apart about the camber line to make it that thick, so that the foam fills
@@ -69,9 +70,10 @@ def section(params: dict, eta: float, te_thickness_min: float = te_thickness_min
     """
     airfoil = geo.wing_airfoil_at(params, float(eta))
     x_over_c = (1 - np.cos(np.linspace(0, np.pi, n_points))) / 2
+    x_over_c = np.union1d(x_over_c, wing_lower_side(params, eta, x_over_c)[1])
     c = float(chord(params, eta))
     z_upper = airfoil.upper_coordinates(x_over_c)[:, 1] * c
-    z_lower = airfoil.lower_coordinates(x_over_c)[:, 1] * c
+    z_lower = wing_lower_side(params, eta, x_over_c)[0] * c
     thicken = np.maximum(0, te_thickness_min - (z_upper - z_lower)) / 2
     thicken[0] = 0  # The leading edge stays a point
     thicken[x_over_c < 0.5] = 0  # Only the trailing edge is thin
