@@ -151,7 +151,7 @@ impl Terrain {
             shelter_height: nothing,
             friction: Map::new(WIDE, 60.0, |_, _| 0.0),
             heat: Map::new(WIDE, 60.0, |_, _| 0.0),
-            stirred: Map::new(WIDE, 60.0, |_, _| 1.0),
+            stirred: Map::new(WIDE, 300.0, |_, _| 1.0),
             log_levels: levels.iter().map(|z| z.ln()).collect(),
             wide,
             coarse,
@@ -192,19 +192,21 @@ impl Terrain {
         let (direct, diffuse) = light(day.sun, weather.cloud_cover);
         let flat = dvec2(day.sun.x, day.sun.y);
         let (toward, rise) = (flat.normalize_or_zero(), day.sun.z / flat.length().max(1e-6));
+        let highest = self.wide.values.iter().fold(f32::MIN, |a, b| a.max(*b)) as f64;
         self.heat = Map::new(WIDE, 60.0, |x, y| {
             let here = self.wide.at(x, y);
-            let lit = direct > 0.0 && (1..45).all(|i| {
-                let d = 25.0 * i as f64 * (1.0 + i as f64 / 22.0); // To 3.3 km, closer steps near by
-                let p = dvec2(x, y) + toward * d;
-                p.x.abs().max(p.y.abs()) > WIDE || self.wide.at(p.x, p.y) < here + d * rise + 4.0
-            });
+            let lit = direct > 0.0
+                && (1..45)
+                    .map(|i| 25.0 * i as f64 * (1.0 + i as f64 / 22.0)) // To 3.3 km, closer steps near by
+                    .map(|d| (dvec2(x, y) + toward * d, here + d * rise))
+                    .take_while(|(p, ray)| *ray < highest && p.x.abs().max(p.y.abs()) < WIDE)
+                    .all(|(p, ray)| self.wide.at(p.x, p.y) < ray + 4.0);
             let slope = self.wide.slope(x, y, self.wide.step);
             let incidence = (day.sun.z - slope.dot(flat)).max(0.0) / (1.0 + slope.length_squared()).sqrt();
             heat_flux(if lit { direct * incidence } else { 0.0 } + diffuse, weather.cloud_cover)
         });
         let level = day.heat_flux.max(1.0);
-        self.stirred = Map::new(WIDE, 60.0, |x, y| {
+        self.stirred = Map::new(WIDE, 300.0, |x, y| {
             let around = (-3..=3).flat_map(|j| (-3..=3).map(move |i| (i as f64 * 100.0, j as f64 * 100.0)));
             (around.map(|(dx, dy)| self.heat.at(x + dx, y + dy)).sum::<f64>() / 49.0 / level).clamp(0.0, 2.0).cbrt()
         });
