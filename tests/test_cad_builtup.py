@@ -291,7 +291,9 @@ def test_rib_tails_without_a_web_have_gussets(name):
             assert thinnest or low - 0.05 < lo and hi < top + 0.05, (name_, k, lo - low, top - hi)
             if x < st.x_cap_aft - 0.1:  # Between the caps; at a tip whose caps are closer than the sheet, on their aft edges
                 assert q.thickness <= st.h_web + 0.02, name_
-                assert x == pytest.approx(st.xs + np.sqrt(st.sv.le_strip_area) * 1e3 / 2, abs=0.05)
+                x_wedge = st.xs + np.sqrt(st.sv.le_strip_area) * 1e3 / 2  # Its aft face, in the chord's frame: a rib's twist moves it in the half's
+                z = (st.stack_inner(True, x_wedge) + st.stack_inner(False, x_wedge)) / 2
+                assert ends[:, k, 0].mean() == pytest.approx(st.to_half(np.array([[x_wedge, z]]))[0, 0], abs=0.05)
 
 
 def test_notches_are_the_models_stack():
@@ -605,7 +607,7 @@ def _varied(name, bays, span):
 
 
 def _feather_A(shape):
-    """The final design (its trailing edge turns at ribs 2 to 4, not at rib 1), or that with a planform straight from root to tip, or one that turns at every rib."""
+    """The final design, or that with a planform straight from root to tip, or one that turns at every rib."""
     p = d.load_params(Path(__file__).resolve().parents[1] / "designs" / "feather_A.json")
     eta, chords = np.asarray(p["wing_station_eta"]), np.asarray(p["wing_chords"])
     if shape == "straight":
@@ -615,9 +617,9 @@ def _feather_A(shape):
     return p
 
 
-@pytest.mark.parametrize("shape, lasts", [("saved", None), ("straight", [5]), ("round", [1, 2, 3, 4, 5])])
+@pytest.mark.parametrize("shape, lasts", [("saved", None), ("straight", "tip"), ("round", "every")])
 def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
-    """No joint where the edge runs straight on (rib 1 of the final design), one where it turns; what springing a strip through one rib asks of it, by the beam of two spans; no length
+    """No joint where the edge runs straight on, one where it turns; what springing a strip through one rib asks of it, by the beam of two spans; no length
     longer than it is sold, and no more of them than that takes."""
     from feather.cad import bom, jig
 
@@ -630,7 +632,7 @@ def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
     if lasts is None:  # (The saved design's shape moves with each solve)
         assert all(i in joints for i in range(1, len(path) - 1) if turn(i) > 1.5) and not any(i in joints for i in range(1, len(path) - 1) if turn(i) < 0.1)
     else:
-        assert [q["last"] for q in runs] == lasts
+        assert [q["last"] for q in runs] == list(range(1, len(path)) if lasts == "every" else [len(path) - 1])
     assert [q["rib"] for q in b.te_splices(p)] == joints
     spring, te = b._te_spring(p), b.hw.cap_stocks[C.settings_of(p).te_strip]
     w, h, E = te["width"] * 1e3, te["height"] * 1e3, b.hw.carbon_youngs_modulus / 1e6

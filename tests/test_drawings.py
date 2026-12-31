@@ -530,7 +530,7 @@ def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
     order("H_h1_b5_x", "Glue the web upright", "Slow epoxy on the bottom cap", "Wrap the cloth round the leading edge", "Rib tails down", "Top rib caps")
 
 
-@pytest.mark.parametrize("chords, joints", [("saved", None), ("straight", []), ("round", [1, 2, 3, 4])])
+@pytest.mark.parametrize("chords, joints", [("saved", None), ("straight", []), ("round", "every")])
 def test_build_sequence_of_one_some_or_no_splices(chords, joints):
     """The steps name the trailing edge's joints, where a length runs on uncut, and no splice where there is none; the leading edge's strip is cracked only where it must be."""
     from feather.cad import builtup
@@ -542,7 +542,10 @@ def test_build_sequence_of_one_some_or_no_splices(chords, joints):
         p.update(wing_chords=np.interp(eta, [0, 1], c[[0, -1]]), wing_twists=0 * eta)
     elif chords == "round":
         p.update(wing_chords=c[0] * np.sqrt(1 - 0.75 * eta**2))
-    joints = [q["rib"] for q in builtup.te_splices(p)] if joints is None else joints
+    if joints is None:
+        joints = [q["rib"] for q in builtup.te_splices(p)]
+    elif joints == "every":
+        joints = list(range(1, len(builtup.rib_stations(p)) - 1))
     text = " ".join(sequence.build_sequence(p)[0][1])
     assert ("splice" in text) == bool(joints) and ("in one length, root to tip" in text) == (not joints) and "Crack the LE strip" not in text
     if joints:

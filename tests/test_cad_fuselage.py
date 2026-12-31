@@ -167,6 +167,23 @@ def _simple(outline) -> bool:
     return True
 
 
+def _sanded(params, part):
+    """What sanding takes off a tail panel's sheet [mm^3], counted afresh, as areas of its section times its span: the round front edge of the fixed part, the bevel at the hinge
+    and, of a skinned core, the taper to the trailing edge, 10 mm long whatever the chord: a quarter of a narrow, thick ruddervator."""
+    t, skin = tail.panel_thickness(params), hw.vtail_skins.get(params.get("vtail_skin"))
+    t_skin = skin["thickness"] * 1e3 if skin else 0.0
+    core, slope = t - 2 * t_skin, onp.tan(onp.radians(tail.bevel))
+    _, y_fixed, y_moving = tail.root_stations(params)
+    fixed = "_fixed_" in part.name
+    if part.group == "vtail_skin":
+        section = part.thickness * (0.4 * t if fixed else slope * t_skin if "_outer" in part.name else slope * core)
+    elif fixed:
+        section = (2 - onp.pi / 2) * (t / 2) ** 2
+    else:
+        section = slope * core * (core / 2 + t_skin) + (tail.te_taper * (core - tail.te_thickness) / 2 if skin else 0.0)
+    return section * (params["vtail_panel_span"] * 1e3 - (y_fixed if fixed else y_moving))
+
+
 def test_parts_are_valid(design):
     params, parts, _ = design
     names = [p.name for p in parts]
@@ -182,7 +199,7 @@ def test_parts_are_valid(design):
             if part.formed is None:
                 assert shape.Volume() == pytest.approx(part.area() * part.thickness, rel=1e-6), part.name
             else:  # A panel's, its edges sanded
-                assert 0.8 < shape.Volume() / (part.area() * part.thickness) <= 1.0 + 1e-6, part.name
+                assert shape.Volume() == pytest.approx(part.area() * part.thickness - _sanded(params, part), rel=0.01), part.name
         elif isinstance(part, StockPart):
             assert min(part.section) > 0 and part.length() > 0, part.name
         else:
