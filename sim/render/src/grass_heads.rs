@@ -202,7 +202,7 @@ fn head(kind: usize, near: bool) -> Mesh {
         }
         // Panicles of meadow grass, bent and quaking grass: a loose, reddish cloud of spikelets
         7 => {
-            let n = pick(70, 12);
+            let n = pick(150, 14);
             m.turned(3, &[(-0.01, 0.0006), (0.12, 0.0002)], (0.25, 0.19, 0.10, 0.2));
             for i in 0..n {
                 let z = 0.11 * (i as f32 + 0.5) / n as f32;
@@ -214,8 +214,8 @@ fn head(kind: usize, near: bool) -> Mesh {
                     m.triangle([Vec3::Z * z - side, Vec3::Z * z + side, tip], [Vec3::Z; 3], [(0.25, 0.19, 0.10, 0.3); 3]);
                 }
                 let c = mix((0.27, 0.21, 0.115, 0.6), (0.21, 0.115, 0.10, 0.6), chance(i, 8));
-                let s = if near { 1.0 } else { 2.3 };
-                m.scales(1, |_| (tip, (along + vec3(0.0, 0.0, -0.3 + chance(i, 9))).normalize(), 0.0062 * s, 0.0022 * s), |_| (c, c));
+                let s = if near { 1.0 } else { 3.0 };
+                m.scales(1, |_| (tip, (along + vec3(0.0, 0.0, -0.3 + chance(i, 9))).normalize(), 0.0042 * s, 0.0015 * s), |_| (c, c));
             }
         }
         // Rough hawkbit and its like
@@ -226,18 +226,19 @@ fn head(kind: usize, near: bool) -> Mesh {
         }
         // Sorrel: a rusty spike of small discs
         _ => {
-            let n = pick(80, 16);
+            let n = pick(210, 16);
             m.turned(3, &[(-0.02, 0.0009), (0.15, 0.0003)], (0.22, 0.09, 0.05, 0.2));
             m.scales(
                 n,
                 |i| {
-                    let z = 0.15 * (i as f32 + 0.5) / n as f32;
+                    // In whorls on the stalk
+                    let z = 0.15 * ((i as f32 + 0.5) / n as f32 * 13.0 + 0.6 * chance(i, 4)).floor() / 13.0 + 0.006 * chance(i, 5);
                     let d = out(i as f32 * 2.39996, 0.3);
-                    let s = if near { 1.0 } else { 2.2 };
-                    (Vec3::Z * z + d * (0.002 + 0.010 * (1.0 - z / 0.16) * chance(i, 1)), (d + Vec3::Z * (chance(i, 2) - 0.6)).normalize(), 0.0045 * s, 0.004 * s)
+                    let s = if near { 1.0 } else { 3.2 };
+                    (Vec3::Z * z + d * (0.001 + 0.006 * (1.0 - z / 0.16) * chance(i, 1)), (d + Vec3::Z * (chance(i, 2) - 0.6)).normalize(), 0.0028 * s, 0.0026 * s)
                 },
                 |i| {
-                    let c = mix((0.30, 0.085, 0.045, 0.6), (0.24, 0.16, 0.06, 0.6), chance(i, 3));
+                    let c = mix((0.22, 0.075, 0.045, 0.6), (0.19, 0.13, 0.06, 0.6), chance(i, 3));
                     (c, c)
                 },
             );
@@ -268,7 +269,7 @@ mod tests {
             let mesh = &all[*first as usize..(first + count) as usize];
             let reach = mesh.iter().map(|v| v.p.iter().map(|x| x * x).sum::<f32>().sqrt()).fold(0.0, f32::max);
             assert!((0.008..0.17).contains(&reach) && *count > 0 && count % 3 == 0, "{i}: {reach} m, {count}");
-            assert!(*count < if i % 2 == 0 { 2700 } else { 240 }, "{i}: {count} vertices");
+            assert!(*count < if i % 2 == 0 { 2700 } else { 260 }, "{i}: {count} vertices");
         }
     }
 }
