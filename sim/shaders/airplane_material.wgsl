@@ -32,7 +32,9 @@ fn material(v: Out, front: bool) -> Surface {
       s.roughness = 0.68;
       if (part.thick < 1.0) { // A sheet of 0.4 mm lets a fifth of the light through, one of 0.8 mm a tenth (judged: a lamp behind the sheet)
         s.kind = KIND_LEAF;
-        s.through = 0.08 / part.thick;
+        s.coat = 1.0;
+        // The thinnest is the D-box's, whose other side has taken as much of the light before
+        s.through = select(0.08, 0.016, part.thick < 0.5) / part.thick;
       }
     }
     case 1u: { // Pultruded carbon: straight fibers in dull epoxy, which gleam in a line across them
@@ -57,12 +59,14 @@ fn material(v: Out, front: bool) -> Surface {
       s.normal = normalize(n + 0.04 * cloth);
       s.roughness = 0.34;
       s.kind = KIND_LEAF;
+      s.coat = 1.0;
       s.through = 0.28; // 2 mm of white foam (judged)
     }
     case 5u: { // The foam's bare edges
       s.albedo = vec3f(0.80, 0.755, 0.64);
       s.roughness = 0.95;
       s.kind = KIND_LEAF;
+      s.coat = 1.0;
       s.through = 0.28;
     }
     case 6u, 7u: { // Printed: orange PLA, foamed and matt or solid and shiny, in layers of 0.2 mm, the pod's printed standing on its nose
