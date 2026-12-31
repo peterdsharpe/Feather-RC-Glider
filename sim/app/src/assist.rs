@@ -22,8 +22,11 @@ pub struct Assist {
     learned: [f64; 3],
     /// The pitch of the last seconds [deg]: what a swoop is one from.
     level: Option<f64>,
+    pub gains: Gains,
     /// The bank that is asked for now [deg].
     bank: f64,
+    /// The throttle, which closes slowly: the nose has to come down with it.
+    throttle: f64,
 }
 
 /// The most bank that the held stick asks for [deg], and how far it moves the speed to the slow side, where the stall is, and to the fast [m/s].
@@ -34,6 +37,16 @@ const ROLL: f64 = 9.0;
 const ALPHA: f64 = 8.0;
 const SLOWER: f64 = 0.15;
 const FASTER: f64 = 1.3;
+
+/// How strongly the holding acts. Found by a search over flights of the model: from a throw, after the motor, into turns and out of them.
+#[derive(Clone, Copy, Debug)]
+pub struct Gains(pub [f64; 11]);
+
+impl Default for Gains {
+    fn default() -> Self {
+        Self([7.0, 1.5, 0.02, 0.15, 0.007, 0.012, 0.04, 8.0, 0.5, 9.0, 0.15])
+    }
+}
 
 impl Assist {
     pub fn new(help: Help, speed: f64) -> Self {
@@ -56,25 +69,27 @@ impl Assist {
                 }
             }
             Help::Held => {
+                let g = self.gains.0;
+                self.throttle += (pilot.throttle - self.throttle).clamp(-g[8] * dt, 1.5 * dt);
                 let asked = self.speed - pilot.elevator * if pilot.elevator > 0.0 { SLOWER } else { FASTER };
-                let speed = (asked + 0.8 * pilot.throttle + 0.3 * (bank.abs() / 10.0).min(1.0)) / bank.to_radians().cos().max(0.5).sqrt(); // A turn's lift takes more speed
+                let speed = (asked + 0.8 * self.throttle + 0.3 * (bank.abs() / 10.0).min(1.0)) / bank.to_radians().cos().max(0.5).sqrt(); // A turn's lift takes more speed
                 let off = (t.airspeed as f64 - speed).clamp(-0.8, 0.8);
                 // Too fast: the nose comes up. By the pitch, and not by the elevator at once, since the airplane would swoop
-                let nose = (1.6 - 5.0 * (speed - 2.5)).clamp(-9.0, 4.0) + 20.0 * pilot.throttle + 7.0 * off + self.learned[0];
-                self.bank += (pilot.rudder * BANK - self.bank).clamp(-ROLL * dt, ROLL * dt);
+                let nose = (1.6 - 5.0 * (speed - 2.5)).clamp(-9.0, 4.0) + 20.0 * self.throttle + g[0] * off + self.learned[0];
+                self.bank += (pilot.rudder * BANK - self.bank).clamp(-g[9] * dt, g[9] * dt);
                 let want = self.bank;
                 let (nose, lean) = (nose - pitch, want - bank);
                 if t.phase == 1.0 {
                     let grow = |v: &mut f64, rate: f64, most: f64| *v = (*v + rate * dt).clamp(-most, most);
-                    grow(&mut self.learned[0], 1.5 * off, 8.0);
-                    grow(&mut self.learned[1], 0.012 * nose.clamp(-10.0, 10.0), 0.15);
+                    grow(&mut self.learned[0], g[1] * off, 8.0);
+                    grow(&mut self.learned[1], g[5] * nose.clamp(-10.0, 10.0), g[10]);
                     self.learned[2] -= self.learned[2] * dt / 3.0; // A turn that is over leaves nothing
                     grow(&mut self.learned[2], 0.01 * lean.clamp(-10.0, 10.0), 0.3);
                 }
                 Controls {
-                    elevator: (self.learned[1] - 0.35 * pilot.throttle + 0.02 * nose - 0.004 * pitching - 0.04 * (t.alpha as f64 - ALPHA).clamp(0.0, 10.0)).clamp(-1.0, 1.0),
+                    elevator: (self.learned[1] - 0.35 * self.throttle + (g[2] * nose).clamp(-g[3], g[3]) - g[4] * pitching - g[6] * (t.alpha as f64 - g[7]).clamp(0.0, 10.0)).clamp(-1.0, 1.0),
                     rudder: (self.learned[2] + 0.018 * want + 0.012 * lean - 0.004 * rolling).clamp(-1.0, 1.0),
-                    throttle: pilot.throttle,
+                    throttle: self.throttle,
                 }
             }
         }
@@ -114,6 +129,68 @@ mod tests {
         out
     }
 
+    fn cost(g: [f64; 11]) -> [f64; 5] {
+        let stick = |elevator, rudder, throttle| Controls { elevator, rudder, throttle };
+        type Pilot = Box<dyn Fn(f64) -> Controls>;
+        let all: [(f64, f64, f64, Pilot); 5] = [
+            (60.0, 3.4, 20.0, Box::new(move |_| stick(0.0, 0.0, 0.0))),
+            (60.0, 2.6, 28.0, Box::new(move |s| stick(0.0, if (5.0..15.0).contains(&s) { 0.6 } else if (15.0..20.0).contains(&s) { -0.8 } else { 0.0 }, 0.0))),
+            (60.0, 2.6, 22.0, Box::new(move |s| stick(1.0, if s > 8.0 { 1.0 } else { 0.0 }, 0.0))),
+            (1.8, 2.6, 28.0, Box::new(move |s| stick(0.0, 0.0, if s > 0.5 && s < 13.0 { 1.0 } else { 0.0 }))),
+            (60.0, 2.6, 24.0, Box::new(move |s| stick(if s < 6.0 { -1.0 } else if s < 14.0 { 0.0 } else { 0.7 }, 0.0, if s < 14.0 { 0.0 } else { 0.4 }))),
+        ];
+        std::array::from_fn(|i| {
+            let (height, speed, seconds, pilot) = &all[i];
+            let (dt, mut assist, mut a, mut sum) = (1.0 / 60.0, Assist::new(Help::Held, 2.5), start(*height, *speed), 0.0);
+            assist.gains = Gains(g);
+            for k in 0..(seconds * 60.0) as usize {
+                let t = a.telemetry(&AIR, &FlatGround);
+                let c = assist.fly(&pilot(k as f64 * dt), &t, dt);
+                a.step(dt, &c, &AIR, &FlatGround);
+                let calm = (t.pitch_rate as f64 / 20.0).powi(2) + (t.stalled_left as f64 + t.stalled_right as f64 - 0.6).max(0.0).powi(2);
+                let low = if t.phase != 1.0 { 20.0 } else { 0.0 };
+                sum += (calm + low + ((t.airspeed as f64 - 3.0).abs() - 1.5).max(0.0).powi(2)) * dt;
+            }
+            sum
+        })
+    }
+
+    #[test]
+    #[ignore]
+    fn search() {
+        let low: [f64; 11] = [1.0, 0.1, 0.004, 0.05, 0.001, 0.0, 0.0, 6.5, 0.12, 5.0, 0.05];
+        let high: [f64; 11] = [12.0, 3.0, 0.06, 0.5, 0.02, 0.03, 0.1, 10.0, 0.7, 14.0, 0.4];
+        let start_ = Gains::default().0;
+        let best = std::sync::Mutex::new((cost(start_), start_));
+        println!("start {:?}", best.lock().unwrap());
+        let limit = std::time::Instant::now();
+        std::thread::scope(|scope| {
+            for thread in 0..3u64 {
+                let best = &best;
+                scope.spawn(move || {
+                    let mut seed = 77 + thread * 1000;
+                    let mut random = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (seed >> 33) as f64 / (1u64 << 31) as f64 };
+                    let mut n = 0;
+                    while limit.elapsed().as_secs() < 420 {
+                        n += 1;
+                        let from = best.lock().unwrap().1;
+                        let wide = if n < 14 { 1.0 } else { 0.25 };
+                        let g: [f64; 11] = std::array::from_fn(|i| {
+                            if n < 14 || random() < 0.45 { let base = if n < 14 { (low[i] * high[i].max(1e-3)).max(1e-6).sqrt() } else { from[i] }; (base + wide * (random() - 0.5) * (high[i] - low[i])).clamp(low[i], high[i]) } else { from[i] }
+                        });
+                        let c = cost(g);
+                        let total = |c: &[f64; 5]| c.iter().sum::<f64>();
+                        let mut b = best.lock().unwrap();
+                        if total(&c) < total(&b.0) {
+                            println!("{:.0} s: {:.3} {:.2?} {:.4?}", limit.elapsed().as_secs_f64(), total(&c), c, g);
+                            *b = (c, g);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
     #[test]
     fn it_settles_at_the_speed_asked_for() {
         let t = fly(Help::Held, start(60.0, 3.2), 25.0, |_| Controls::default());
@@ -141,6 +218,14 @@ mod tests {
     fn it_climbs_on_the_motor() {
         let t = fly(Help::Held, start(1.8, 2.6), 25.0, |s| Controls { throttle: if s > 0.5 { 1.0 } else { 0.0 }, ..Default::default() });
         assert!(t[24 * 30].height > 20.0 && t.iter().all(|t| t.pitch < 50.0 && t.bank.abs() < 20.0), "{} m", t[24 * 30].height);
+    }
+
+    #[test]
+    fn it_glides_again_after_the_motor() {
+        let t = fly(Help::Held, start(1.8, 2.6), 35.0, |s| Controls { throttle: if s < 15.0 { 1.0 } else { 0.0 }, ..Default::default() });
+        for t in &t[25 * 30..] {
+            assert!((t.airspeed - 2.5).abs() < 0.2, "{} m/s after {} s", t.airspeed, t.time);
+        }
     }
 
     #[test]

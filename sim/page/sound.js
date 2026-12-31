@@ -109,7 +109,7 @@
       to(this.delay.delayTime, clamp(far / C, 0, 3.9), 0.08);
       to(this.pan.pan, far > 0.3 ? clamp((d[0] * ear.right[0] + d[1] * ear.right[1] + d[2] * ear.right[2]) / far, -1, 1) * 0.85 : 0);
       to(this.far.frequency, clamp(16000 / (1 + far / 60), 1500, 16000));
-      const V = t.phase === 1 ? t.airspeed : 0, stalled = clamp(t.stalled_left + t.stalled_right, 0, 1), over = clamp(t.alpha / 9, 0, 2);
+      const V = t.phase === 1 ? t.airspeed : 0, stalled = clamp(t.stalled_left + t.stalled_right - 0.7, 0, 1), over = clamp(t.alpha / 9, 0, 2);
       to(this.hiss.gain, live * near * 0.03 * V ** 2.2 * (1 + 0.4 * over)); to(this.hissAt.frequency, 320 + 330 * V);
       to(this.rumble.gain, live * near * (0.02 + 0.5 * stalled) * V * 0.35); to(this.rumbleAt.frequency, 70 + 38 * V);
       to(this.film.gain, live * near * clamp(0.0016 * V ** 2.4 * (0.25 + stalled + clamp(V - 3.6, 0, 3)), 0, 0.6)); to(this.flap.frequency, 24 + 5 * V);

@@ -75,6 +75,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       });
       g.fillStyle = c.bg; g.strokeStyle = c.ink2; g.lineWidth = 1;
       g.beginPath(); g.roundRect(x + 0.5, mid - 14, w - 1, 28, 5); g.fill(); g.stroke();
+      for (const [v, , color] of marks) if (Math.abs(Y(v) - mid) < h / 2) { g.beginPath(); g.moveTo(x + w + 1, Y(v)); g.lineTo(x + w + 7, Y(v) - 4); g.lineTo(x + w + 7, Y(v) + 4); g.fillStyle = color; g.fill(); } // Not hidden by the box
       const s = fix(value, value >= 100 ? 0 : value >= 10 && right ? 1 : 2);
       text(g, s, x + w - 24, mid + 0.5, c.ink, { size: 17, weight: 650, align: 'right' });
       text(g, unit, x + w - 5, mid + 3, c.ink2, { size: 10.5, align: 'right' });
@@ -246,7 +247,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           trail(g, c, S.recent(12), q => [X(q.cd), Y(q.cl)]);
         });
         dot(g, clamp(X(t.cd), box.x, box.x + box.w), clamp(Y(t.cl), box.y, box.y + box.h), 5, c.b, c.bg);
-        if (k.best) text(g, `best ${fix(k.best, 1)}`, box.x + box.w - 4, box.y + 12, c.ink2, { size: 10.5, align: 'right' });
+        if (k.best) text(g, `best ${fix(k.best, 1)}`, box.x + box.w - 4, box.y + box.h - 8, c.ink2, { size: 10.5, align: 'right' });
         // What the drag is made of
         const parts = [['Profile', t.cd_wing_profile, c.a], ['Induced', t.cd_induced, c.plum], ['Tail', t.cd_tail, c.good], ['Body', t.cd_body, c.context]], sum = parts.reduce((s, q) => s + Math.max(0, q[1]), 0);
         let x = 10;
@@ -273,7 +274,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           for (const q of s) if (q.alpha > q.stall) dot(g, X(q.y), Y(clamp(q.alpha, -4, 16)), 2.6, c.bad);
         });
         const near = s.reduce((a, q) => (q.stall - q.alpha < a.stall - a.alpha ? q : a));
-        text(g, `${fix(near.stall - near.alpha, 1)}° left before the stall, ${Math.abs(near.y) < 0.15 ? 'at the middle' : `${near.y < 0 ? 'left' : 'right'}, ${fix(100 * Math.abs(near.y), 0)}% out`}`, box.x + 3, box.y + box.h - 6, near.alpha > near.stall ? c.bad : c.ink, { size: 10.5 });
+        text(g, `${fix(near.stall - near.alpha, 1)}° to spare ${Math.abs(near.y) < 0.15 ? 'at the middle' : `on the ${near.y < 0 ? 'left' : 'right'}, ${fix(100 * Math.abs(near.y), 0)}% out`}`, box.x + 3, box.y + box.h - 6, near.alpha > near.stall ? c.bad : c.ink, { size: 10.5 });
       },
     },
     {

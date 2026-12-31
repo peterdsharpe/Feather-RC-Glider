@@ -7,18 +7,6 @@ window.FeatherSimulator = (function () {
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Round the airplane, as you turn it']];
   const HELP = [['On your own', 'The sticks move the ruddervators, and nothing else does.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls are damped, and the wings come back level.'], ['Held', 'The sticks ask for a bank and a speed, and both are held. Let go, and it flies straight at the trim speed.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
-  // Until the air has its own list (Weather::FIELDS)
-  const FIELDS = [
-    ['wind_speed', 'Wind', 'm/s', 0, 6, 0.1, 'At 10 m over the meadow. Feather glides at 2.4 m/s: in more wind than that it cannot come back.'],
-    ['wind_from', 'Wind from', '°', 0, 355, 5, 'From where it blows: 0 is north, 90 east. The valley runs from 240 to 60.'],
-    ['turbulence', 'Turbulence', '', 0, 2, 0.1, '0: smooth air. 1: what this wind and sun would stir up.'],
-    ['thermals', 'Thermals', '', 0, 2, 0.1, '0: none. 1: what the sun would make of this day.'],
-    ['cloud_cover', 'Clouds', '', 0, 1, 0.05, 'How much of the sky they cover.'], ['visibility', 'Visibility', 'km', 3, 100, 1, 'How far you see.'], ['day', 'Day of the year', '', 1, 365, 1, '172 is midsummer, 355 midwinter.'],
-  ].map(([name, label, unit, min, max, step, help]) => ({ name, label, unit, min, max, step, help }));
-  const PRESETS = [
-    ['Dawn calm', { hour: 6.3, wind_speed: 0.2, turbulence: 0.3, thermals: 0 }], ['First thermals', { hour: 9.3, wind_speed: 0.6, turbulence: 0.7, thermals: 0.8 }], ['Midday', { hour: 13, wind_speed: 1.6, turbulence: 1, thermals: 1.2, cloud_cover: 0.4 }],
-    ['Breezy', { hour: 11, wind_speed: 3, turbulence: 1, thermals: 0.6 }], ['Evening glide', { hour: 18.8, wind_speed: 0.4, turbulence: 0.4, thermals: 0.1 }],
-  ];
   const KEEP = ['time', 'x', 'y', 'z', 'height', 'above_launch', 'airspeed', 'ground_speed', 'vx', 'vy', 'vz', 'bank', 'pitch', 'heading', 'alpha', 'beta', 'load_factor', 'cl', 'cd', 'lift_to_drag', 'energy', 'vario', 'netto', 'drain', 'push', 'own_sink', 'elevator', 'rudder', 'throttle', 'rpm', 'charge_used', 'wind_x', 'wind_y', 'wind', 'bending_share', 'stalled_left', 'stalled_right', 'phase'];
   const UNITS = { time: 's', x: 'm east', y: 'm north', z: 'm', height: 'm', above_launch: 'm', airspeed: 'm/s', ground_speed: 'm/s', vx: 'm/s', vy: 'm/s', vz: 'm/s', bank: 'deg', pitch: 'deg', heading: 'deg', alpha: 'deg', beta: 'deg', load_factor: 'g', energy: 'm', vario: 'm/s', netto: 'm/s', drain: 'm/s', push: 'm/s', own_sink: 'm/s', rpm: 'rev/min', charge_used: 'mAh', wind_x: 'm/s', wind_y: 'm/s', wind: 'm/s' };
 
@@ -35,6 +23,7 @@ window.FeatherSimulator = (function () {
       Object.assign(this, { box, design, kit, ended, sim, canvas, guess, table });
       this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
       this.level = this.prefs.picture || guess;
+      this.dihedral = (design.params || {}).wing_dihedral;
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', {}) };
       this.passed = read('lessons', {});
       this.start = { speed: 2.4, pitch: -3, height: 1.8 };
@@ -128,7 +117,8 @@ window.FeatherSimulator = (function () {
       const s = this.lesson ? { speed: null, pitch: -3, ...this.lesson.start } : this.start, high = s.height > 3, w = this.wind(), known = this.known;
       const speed = s.speed || (known ? known.least.V : 2.4);
       this.heading = Math.hypot(w[0], w[1]) > 0.15 ? (Math.atan2(-w[0], -w[1]) / DEG + 360) % 360 : 60; // Into the wind, else along the valley
-      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, target: null, best: null });
+      this.pause(false);
+      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
       if (this.lesson && this.lesson.target) {
         const h = this.heading * DEG, far = s.downwind || 60;
@@ -146,7 +136,8 @@ window.FeatherSimulator = (function () {
     }
     throwIt() {
       if (!this.ready) return;
-      this.ready = this.paused = false;
+      this.ready = false;
+      this.pause(false);
       this.shut();
       this.tell('');
       this.stage.focus({ preventScroll: true });
@@ -177,6 +168,8 @@ window.FeatherSimulator = (function () {
     sense(dt) {
       const v = this.sim.telemetry(), t = this.t, names = this.names, s = this.smooth;
       for (let k = 0; k < names.length; k++) t[names[k]] = v[k];
+      if (this.began == null) this.began = t.time;
+      t.time -= this.began; // Of this flight, and not of the day
       const ease = (key, value, slow) => (s[key] = s[key] == null || !dt ? value : s[key] + (value - s[key]) * (1 - Math.exp(-dt / slow)));
       ease('bank', t.bank, 0.6); ease('wx', t.wind_x, 3); ease('wy', t.wind_y, 3);
       // Energy by the speed through the air, as a total-energy variometer has it: by the speed over the ground it would swing in every circle in a wind
@@ -213,17 +206,24 @@ window.FeatherSimulator = (function () {
       if (this.setup) this.stepSetup();
       this.sim.controls(u.elevator, u.rudder, u.throttle);
       if (this.rewinding && !this.ready) this.goBack(dt * 2.5);
-      else if (running) this.sim.advance(dt * this.pace);
+      else if (running) this.on(dt * this.pace);
       this.sim.set_speed(running ? this.pace : 0);
       this.sim.draw(dt);
-      this.sense(running ? dt * this.pace : 0);
+      if (!running) this.sense(0);
       const t = this.t;
-      if (running && (!this.log.length || t.time - this.log[this.log.length - 1].time >= 0.0999)) this.log.push(Object.fromEntries(KEEP.map(k => [k, t[k]])));
-      if (running) this.follow(t, dt);
       if (this.sound.on) { const e = this.sim.listener(); this.sound.update(t, { x: e[0], y: e[1], z: e[2], vx: e[3], vy: e[4], vz: e[5], right: [e[6], e[7], e[8]] }, this.prefs.view, running && this.pace <= 1.01); }
       this.drawn = (this.drawn || 0) + 1;
       if (!this.over.hidden) this.instruments(t);
       this.adapt(wait);
+    }
+
+    // Time passes: the flight goes on, is written down, and followed
+    on(dt) {
+      this.sim.advance(dt);
+      this.sense(dt);
+      const t = this.t;
+      if (!this.log.length || t.time - this.log[this.log.length - 1].time >= 0.0999) this.log.push(Object.fromEntries(KEEP.map(k => [k, t[k]])));
+      this.follow(t, dt);
     }
 
     // The module keeps the pixels to what the graphics card can draw in time (its budget). Still under 33 pictures a second: a plainer picture
@@ -326,7 +326,7 @@ window.FeatherSimulator = (function () {
       if (say[what]) say[what]();
     }
     pause(on) {
-      if (this.ready) return;
+      if (this.ready && on) return;
       this.paused = on;
       this.$('[data-do=pause]').textContent = on ? 'Go on' : 'Pause';
       this.big(on ? 'Paused<br><button type="button" data-do="pause"><b>Go on</b> (P)</button>' : '');
@@ -334,7 +334,7 @@ window.FeatherSimulator = (function () {
     goBack(seconds) {
       if (this.ready || !this.sim.rewind) return;
       this.sim.rewind(seconds);
-      const v = this.sim.telemetry(), time = v[this.names.indexOf('time')];
+      const v = this.sim.telemetry(), time = v[this.names.indexOf('time')] - this.began;
       while (this.log.length && this.log[this.log.length - 1].time > time) this.log.pop();
       this.landed = 0;
       this.big('');
@@ -494,5 +494,5 @@ window.FeatherSimulator = (function () {
     box.viewer = viewer;
     return viewer;
   }
-  return { start, Flight, FIELDS, PRESETS, SPEEDS, HELP, UNITS, KEEP, sun, clock };
+  return { start, Flight, SPEEDS, HELP, UNITS, KEEP, sun, clock };
 })();

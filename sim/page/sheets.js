@@ -2,7 +2,7 @@
 // of flight.js.
 'use strict';
 (function () {
-  const { Flight, FIELDS, PRESETS, SPEEDS, HELP, UNITS, KEEP, sun, clock } = window.FeatherSimulator, { Controls, LESSONS, fix, signed, clamp } = window.FeatherParts, { keep } = Controls;
+  const { Flight, SPEEDS, HELP, UNITS, KEEP, sun, clock } = window.FeatherSimulator, { Controls, LESSONS, fix, signed, clamp } = window.FeatherParts, { keep } = Controls;
   const DEG = Math.PI / 180;
   // A slider with its name, value and what it does. `show`: the value as text
   const slider = (id, label, value, min, max, step, show, help) => `<label class="row"><span>${label}</span><input type="range" data-set="${id}" min="${min}" max="${max}" step="${step}" value="${value}"><output>${show(value)}</output>${help ? `<small>${help}</small>` : ''}</label>`;
@@ -65,17 +65,19 @@
     ///// The weather
 
     weatherSheet(el, draw) {
-      const w = this.weather, fields = this.sim.weather_fields ? JSON.parse(this.sim.weather_fields()) : FIELDS, presets = this.sim.weather_presets ? JSON.parse(this.sim.weather_presets()) : PRESETS;
+      const w = this.weather, fields = JSON.parse(this.sim.weather_fields()), presets = JSON.parse(this.sim.weather_presets()), of = JSON.stringify;
+      const said = presets.find(p => Object.entries(p[1]).every(([k, v]) => of(w[k]) === of(v)));
+      const unit = f => ({ deg: '°', 'deg C': ' °C', '': '' })[f.unit] ?? ` ${f.unit}`, show = f => v => `${fix(v, f.step >= 1 ? 0 : f.step < 0.1 ? 2 : 1)}${unit(f)}`;
       const wide = 480, X = h => 14 + h / 24 * (wide - 28), Y = up => 96 - up * 1.2, points = Array.from({ length: 97 }, (_, k) => k / 4).map(h => [X(h), Y(sun(h, w.day).up)]);
       const now = () => { const s = sun(w.hour, w.day); return `<circle cx="${X(w.hour)}" cy="${Y(s.up)}" r="8" fill="${s.up > 0 ? '#f0a020' : 'var(--context)'}" stroke="var(--bg)" stroke-width="2"/><text x="${clamp(X(w.hour), 60, wide - 60)}" y="${s.up > 45 ? Y(s.up) + 24 : Y(s.up) - 13}" text-anchor="middle">${clock(w.hour)}, ${s.up > 0 ? `${fix(s.up, 0)}° high in the ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(s.from / 45) % 8]}` : 'below the horizon'}</text>`; };
-      el.insertAdjacentHTML('beforeend', `<h2>Weather and time of day</h2><div class="choices">${presets.map(([n], k) => `<button type="button" data-preset="${k}">${n}</button>`).join('')}</div>
+      el.insertAdjacentHTML('beforeend', `<h2>Weather and time of day</h2><div class="choices">${presets.map(([n, , what], k) => `<button type="button" data-preset="${k}" title="${what}" aria-pressed="${said === presets[k]}">${n}</button>`).join('')}</div><p><small>${said ? said[2] : 'Your own weather.'}</small></p>
         <h3>The sun</h3><svg class="throw" viewBox="0 0 ${wide} 128"><path d="M0 96H${wide}" stroke="var(--rule)" stroke-width="1.5"/><path d="M${points.map(p => p.map(v => v.toFixed(1)).join(' ')).join('L')}" fill="none" stroke="var(--ink3)" stroke-width="1.5" stroke-dasharray="4 4"/>${[0, 6, 12, 18, 24].map(h => `<text x="${X(h)}" y="122" text-anchor="middle">${h} h</text>`).join('')}<g data-sun>${now()}</g></svg>
-        <p><small>Local solar time: the sun is highest at 12. Drag it.</small></p>
-        ${fields.filter(f => f.name !== 'hour').map(f => slider(f.name, f.label, w[f.name] ?? 0, f.min, f.max, f.step, v => `${fix(v, f.step >= 1 ? 0 : f.step < 0.1 ? 2 : 1)} ${f.unit}`, f.help)).join('')}`);
+        <p><small>Drag the sun. ${(fields.find(f => f.name === 'hour') || {}).help || ''}</small></p>
+        ${fields.filter(f => f.name !== 'hour').map(f => slider(f.name, f.label, w[f.name] ?? 0, f.min, f.max, f.step, show(f), f.help)).join('')}`);
       const put = some => { this.setWeather(some); keep('weather', this.weather); };
       let due;
       const soon = some => { Object.assign(this.weather, some); clearTimeout(due); due = setTimeout(() => put({}), 60); }; // The air takes a moment to make: not for every step of a slider
-      this.listen(el, (k, v) => { soon({ [k]: v }); const f = fields.find(q => q.name === k); if (k === 'day') setTimeout(draw, 80); return `${fix(v, f.step >= 1 ? 0 : f.step < 0.1 ? 2 : 1)} ${f.unit}`; });
+      this.listen(el, (k, v) => { soon({ [k]: v }); const f = fields.find(q => q.name === k); if (k === 'day') setTimeout(draw, 80); return show(f)(v); });
       el.querySelectorAll('[data-preset]').forEach(b => { b.onclick = () => { put(presets[+b.dataset.preset][1]); if (this.ready) this.prepare(); draw(); }; });
       const svg = el.querySelector('svg');
       let held = false;
