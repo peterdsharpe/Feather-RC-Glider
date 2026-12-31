@@ -4,8 +4,9 @@
 @group(1) @binding(4) var finer: texture_2d<f32>;
 @group(1) @binding(5) var<storage, read_write> light_out: array<vec4f, 9>;
 
-@compute @workgroup_size(8, 8) fn dome(@builtin(global_invocation_id) id: vec3u) {
-  let dir = oct_decode((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(dome_out)));
+@compute @workgroup_size(8, 8) fn dome(@builtin(global_invocation_id) id: vec3u) { // Some rows a frame
+  let pixel = id.xy + vec2u(0u, u32(cloudy.rows.x));
+  let dir = oct_decode((vec2f(pixel) + 0.5) / vec2f(textureDimensions(dome_out)));
   var c = sky_luminance(dir, false);
   if (dir.z > 0.0) {
     let seen = see_clouds(dir, 28, 0.5);
@@ -15,7 +16,7 @@
     let light = sun_light(vec3f(0.0)) * cloud_light(dir * 20.0) * max(globals.light.z, 0.0) + sky_irradiance(vec3f(0.0, 0.0, 1.0));
     c = mix(c, EARTH_ALBEDO / PI * light, saturate(-dir.z * 12.0));
   }
-  textureStore(dome_out, id.xy, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
+  textureStore(dome_out, pixel, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
 }
 
 // Each mip from the one before, blurred on until it is what a surface mirrors whose roughness is the square of a fifth of the mip's number
