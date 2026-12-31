@@ -21,7 +21,7 @@ print, the build in steps, and the analysis.
 | Least sink in a 25° turn | about 0.26 m/s, with a radius of 2.0 m |
 | Best glide | 14 : 1, at 2.8 m/s |
 | Climb | 1.7 m/s at full throttle; about 450 m in all from one charge at 60% throttle |
-| Power | EX1103 6000 kV motor, folding 5.5 × 3.3 in propeller, one 300 mAh LiPo cell |
+| Power | EX1103 6000 kV motor, its shaft 9° down in front, folding 5.5 × 3.3 in propeller, one 300 mAh LiPo cell |
 | Control | The motor, and two ruddervators on the V-tail; nothing moves on the wing |
 | Work | About 15 hands-on hours for the wing; the tail and the pod are not estimated |
 
