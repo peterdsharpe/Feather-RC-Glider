@@ -88,7 +88,7 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     log(f"  {name}: parts, printed and jig files ({time.time() - t0:.0f} s)")
 
     flat = [p for p in parts if isinstance(p, FlatPart)]
-    mats = nesting.nest(flat)
+    mats = nesting.nest(bom.with_spare_ribs(flat))
     written["cut"] = []
     (out / "cut").mkdir(parents=True, exist_ok=True)
     (out / "templates").mkdir(parents=True, exist_ok=True)
@@ -114,7 +114,7 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     log(f"  {name}: drawings, {len(written['drawings']) - 1} sheets ({time.time() - t0:.0f} s)")
     rows = bom.bom_rows(parts)
     totals = drawings.mass_totals(params, parts)
-    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals, bom.stock_to_buy(params, parts) + bom.consumables(params) + bom.tools(params))]
+    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals, bom.spares(params, parts) + bom.stock_to_buy(params, parts) + bom.consumables(params) + bom.tools(params))]
     (out / "masses.txt").write_text(drawings.mass_report(params, parts) + "\n")
     written["masses"] = [out / "masses.txt"]
     written["avl"] = _aero_exports(params, out / "avl")
@@ -145,7 +145,7 @@ def _readme(out, name, source, params, totals, flown, tools, mats, problems, wri
         f"{drawings.drawing.plain_name(params)}",
         f"CAD package {name}",
         f"Construction {params['wing_construction']} ({drawings.CONSTRUCTION.get(params['wing_construction'], '')}); "
-        f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {source} at git {_git('rev-parse', '--short', 'HEAD')}{dirty}.",
+        f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {Path(source).name} at git {_git('rev-parse', '--short', 'HEAD')}{dirty}.",
         "Units: mm. Frames: the airplane's (x aft, y right, z up, origin at the wing root's leading edge); a wing half's",
         "parts in parts/ sit on the right half, with the dihedral; the left half is their mirror image.",
         "",

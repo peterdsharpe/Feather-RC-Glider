@@ -119,13 +119,18 @@
   // What the wing's hours leave out: [what, count, minutes each]
   const leftOut = pk.hours_left_out || [], leftOutHours = leftOut.reduce((s, q) => s + q[1] * q[2], 0) / 60;
 
-  document.title = `Feather: the design package of ${d.name}`;
-  $('#title').textContent = `Feather: a ${f(tipToTip, 2)} m, ${f(1e3 * K.mass, 0)} g electric motor-glider`;
-  const worseDrag = pk.what_if.find(q => q[0].startsWith('Drag of the wing'));
   const allHours = p.build_hours + leftOutHours;
-  $('#lead').innerHTML = `Span ${f(tipToTip, 2)} m from tip to tip, ${f(p.span, 2)} m along the wing. Least sink <b>about ${f(sinkOf('polar') ?? p.sink_rate, 2)} m/s</b> in still air, and about ${f(p.turn_sink_rate, 2)} m/s in a ${f(L.turn_bank_angle, 0)}° thermalling turn. ${gentle ? `The motor climbs it about ${f(10 * Math.round(gentle.height / 10), 0)} m per charge at ${f(gentle.throttle, 0)}% throttle, and at ${f(p.climb_rate, 1)} m/s at full throttle` : `The motor climbs it at ${f(p.climb_rate, 1)} m/s`}. The wing takes about ${f(allHours, 0)} hours of hands-on work, its joints and the trial root joint included; the tail, the pod, and the prints are not estimated, and no prices were collected. All of this is computed: nothing of this design has been built or flown yet. The error of the airfoil model (NeuralFoil) is not known at Reynolds numbers so low: ${REYNOLDS}.${worseDrag ? ` If the wing’s airfoils have 20% more drag than it says, the least sink would be about ${f(worseDrag[2], 2)} m/s.` : ''}`;
-  $('#built').innerHTML = `Design ${esc(d.name)} · ${esc(pk.built)} · code at git ${esc(pk.commit)} · ${link('drawings/drawings.pdf', 'drawings (PDF)')} · ${link('cad/assembly.step', 'CAD assembly (STEP)')} · ${link('bill-of-materials.csv', 'bill of materials (CSV)')}`;
-  $('#foot').innerHTML = `Made by <code>make_package.py</code> from ${link('analysis/design.json')}. The numbers are in ${link('analysis/page.json')} and the tables beside it. The page needs no network; its links open the files of this folder, so keep them together.`;
+  const REPOSITORY = 'https://github.com/peterdsharpe/Feather-RC-Glider';
+  // A folder's files as the package has them, or zipped as on the web (make_site.py)
+  const cad = { assembly: 'cad/assembly.step', parts: 'cad/parts/' };
+  for (const k in cad) if (files('cad').includes(`cad/${k}.zip`)) cad[k] = `cad/${k}.zip`;
+  const kind = (path, what) => [what, path.endsWith('.zip') ? 'zipped' : '', pk.large[path] ? size(pk.large[path]) : ''].filter(Boolean).join(', ');
+  $('#built').innerHTML = [
+    `By <a href="https://peterdsharpe.github.io">Peter Sharpe</a>`, new Date(`${pk.built}T12:00`).toLocaleDateString('en-US', { dateStyle: 'long' }),
+    link('drawings/drawings.pdf', `Drawings (${kind('drawings/drawings.pdf', 'PDF')})`), link(cad.assembly, `CAD (${kind(cad.assembly, 'STEP')})`), link('bill-of-materials.csv', 'Bill of materials (CSV)'),
+    `<a href="${REPOSITORY}">Code and README on GitHub</a>`,
+  ].map(q => `<span>${q}</span>`).join(' · ');
+  $('#foot').innerHTML = `Design ${esc(d.name)}, made by <code>make_package.py</code> of <a href="${REPOSITORY}">the repository</a> at commit ${esc(pk.commit)}. The numbers are in ${link('analysis/design.json')}, ${link('analysis/page.json')}, and the tables beside them. The page works offline; its links open the files that come with it.`;
 
   ///// Summary
 
@@ -151,7 +156,7 @@
   const LIMIT = {
     leading_edge_radius: `the sharpest nose that can be built (${f(1e3 * L.leading_edge_radius_min, 1)} mm radius, an estimate)`, roll_control: 'enough roll from the rudders alone', stall_progression: 'a stall that does not begin at the tips, straight ahead',
     stall_progression_turn: 'a stall that does not begin at the tips, in the turn', stall_margin: 'distance to the stall at the slowest speed', stall_margin_turn: 'distance to the stall in the turn', static_margin: `static margin at the speeds the optimizer checked (at least ${pct(L.static_margin_min, 0)}%${ok(leastMargin) && leastMargin < L.static_margin_min - 5e-4 ? `; ${pct(leastMargin)}% between them` : ''})`,
-    static_margin_dive: 'stability at the dive speed', boom_length: 'the boom’s length (the tube on hand)', vtail_taper: 'the V-tail no wider at its tips than at its root (the model does not see how the chord is spread along a panel, so it cannot price a wide tip)', design_confidence: `NeuralFoil’s confidence at least sink (at least ${L.design_confidence_min})`, confidence: `NeuralFoil’s confidence at the other speeds (at least ${L.confidence_min})`,
+    static_margin_dive: 'stability at the dive speed', boom_length: 'the boom’s length (that of the tube chosen)', vtail_taper: 'the V-tail no wider at its tips than at its root (the model does not see how the chord is spread along a panel, so it cannot price a wide tip)', design_confidence: `NeuralFoil’s confidence at least sink (at least ${L.design_confidence_min})`, confidence: `NeuralFoil’s confidence at the other speeds (at least ${L.confidence_min})`,
     turn_sideslip: `sideslip in the turn (at most ${f(L.turn_sideslip_max, 0)}°)`, turn_deflection: 'ruddervator throw in the turn', wing_divergence: 'the wing’s torsional divergence', boom_twist: `the boom’s twist under full rudder (at most ${f(L.boom_twist_max, 0)}°)`, LD: `glide ratio of at least ${f(L.LD_min, 0)}`,
     climb_rate: `climb of at least ${f(L.climb_rate_min, 1)} m/s`, total_ascent: `at least ${f(L.total_ascent_min, 0)} m per charge at full throttle`, trim_deflection: 'ruddervator throw to trim', trim_monotonic: 'more up-elevator the slower it flies', wing_rib_tail_depth: 'the thinnest rib tail that can be cut (an estimate)', wing_te_strip_buckling: 'the trailing-edge strip’s buckling',
     wing_rib_cap_wrinkling: 'wrinkling of the rib caps under the film’s pull', airfoil_top_convex: 'an airfoil top without a hollow', wing_chords_concave: 'a chord that never grows outward and is concave along the span',
@@ -174,11 +179,11 @@
     const j = pk.joint, step = whatIf('Drag of the open bottom'), heavy = whatIf('All-up mass +5')[0];
     const div = ok(ae.divergence_speed) ? ae.divergence_speed : null, s = pk.linkage, soft = pk.soft_balsa, twice = whatIf('A wing twice')[0], cut = cricut();
     return [
-      s ? `<b>The servos’ push and stroke.</b> Each ruddervator’s servo moves it by a pushrod, over ${f(s.needed_stroke, 1)} mm, and must lift ${f(10 * Math.ceil(s.test / 10), 0)} g: 1.5 times the most that the air and the rod’s friction ask within the flight limits. Nobody publishes what the brick’s servos give. Test that before you build the wing (${servoTest}).` : '',
+      s ? `<b>The servos’ push and stroke.</b> Receiver, speed controller, and servos are one unit, the “brick”. Each ruddervator’s servo moves it by a pushrod, over ${f(s.needed_stroke, 1)} mm, and must lift ${f(10 * Math.ceil(s.test / 10), 0)} g: 1.5 times the most that the air and the rod’s friction ask within the flight limits. What the brick’s servos give is not published. Test it before you build the wing (${servoTest}).` : '',
       j ? `<b>The wing’s root joint.</b> The two halves meet on a ${f(j.thickness, 1)} mm carbon plate glued between the spar caps. At the ultimate load times ${f(j.fitting_factor, 2)}, the factor for a fitting, ${[['the plate', j.plate_margin, j.plate_strength], ['the glue', j.bond_margin, j.bond_strength]].sort((a, b) => a[1] - b[1]).map(([what, margin, strength]) => `${what} has ${margin >= 1 ? `${f(100 * (margin - 1), 0)}% to spare` : `<span class="bad">${f(100 * (1 - margin), 0)}% too little</span>`} if it holds ${f(strength / 1e6, 0)} MPa`).join(', and ')}: estimates with no test behind them. Load a trial joint until it breaks first (${jointTest}).` : '',
       cut.small ? `<b>Cutting the ribs.</b> ${f(cut.small, 0)} of the ${f(cut.all, 0)} pieces on the ribs’ mat are narrower than 0.75 in, the least that Cricut advises for its knife blade${cut.thin ? '; nor does it list the 1/64 in balsa of the D-box' : ''}. So a trial cut comes first (${trialCut}).` : '',
       `<b>Flutter of the V-tail</b> on its tape hinges is not computed. Fly the first dives in small steps of speed.`,
-      `<b>Landing loads</b> are mostly not computed: the wing is sized for flight at ${f(L.n_ultimate / 1.5, 1)} g with a factor of 1.5, and only the wing’s mount is sized for a landing, on judged loads.`,
+      `<b>Landing loads</b> are mostly not computed: the wing is sized for flight at ${f(L.n_ultimate / 1.5, 1)} g with a factor of 1.5, and only the wing’s mount is sized for a landing, on loads set by judgment.`,
       heat() ? `<b>The motor’s heat</b> is not computed. The ${f(p.total_ascent, 0)} m per charge at full throttle would run it for ${f(10 * Math.round(motorRun / 10), 0)} s in all, at ${f(p.climb_current, 1)} A, with ${f(heat().heat, 1)} W of heat in the motor, the ESC, and the leads. The one published test of this motor ran at 2.8 A, and does not say for how long.` : '',
       dc('dbox_shear_buckling') > 0.95 ? `<b>The D-box in a dive.</b> At ${f(p.dive_speed, 1)} m/s its balsa sheet carries ${f(100 * dc('dbox_shear_buckling'), 0)}% of the load at which it buckles, by balsa’s nominal stiffness and with no factor of safety.` : '',
       div != null ? `<b>Twisting off in a dive.</b> The wing should hold to ${f(required, 1)} m/s (${f(L.aeroelastic_margin, 1)} times the dive speed). The vortex-lattice check puts its divergence at ${div < required ? `<span class="bad">${f(div, 1)} m/s, ${f(100 * (1 - div / required), 1)}% short</span>` : `${f(div, 1)} m/s`}${soft && required / div > 0.95 ? `, by balsa’s nominal stiffness: with sheet ${f(100 * (1 - soft.share), 0)}% softer it is ${f(soft.divergence_speed, 1)} m/s. So measure the closed D-box in twist (${boxTest}), and lower the speed never to exceed if it is soft` : ''}.` : '',
@@ -193,11 +198,11 @@
     cricut().small ? `<b>A trial cut</b> of the smallest pieces on the Cricut (${trialCut}).` : '',
     `<b>Trial pieces,</b> in spare stock: a leading edge sanded to ${f(1e3 * L.leading_edge_radius_min, 1)} mm radius, a rib tail cut to ${f(1e3 * L.rib_tail_depth_min, 1)} mm, ${pk.film_limits ? `film shrunk on a small frame (${tabLink('assumptions', 'Assumptions')}), ` : ''}and the printed box that shows the LW-PLA’s density (${tabLink('drawings', 'the drawings’ notes')}).`,
     pk.joint ? `<b>A trial root joint,</b> loaded until it breaks. ${jointTest} has the weights.` : '',
-    `<b>The wing.</b> Weigh the parts against ${link('bill-of-materials.csv', 'the bill of materials')}: the small ones (ribs, riblets, web pieces) all of a kind together, as one alone is under what a 0.01 g scale can tell. Time the first half. Proof-load the joint before you cover it.`,
+    `<b>The wing.</b> Weigh the parts against ${link('bill-of-materials.csv', 'the bill of materials')}: the small ones (ribs, riblets, web pieces) all of a kind together, as one alone is under what a 0.01 g scale can tell. Proof-load the joint before you cover it.`,
     part(/^Linkage/) < part(/^Balance/) ? `<b>The pod, the boom, the tail, and the linkage</b> (parts ${part(/^Pod/)}, ${part(/^Tail/)}, and ${part(/^Linkage/)}).` : `<b>The pod, the boom, and the tail</b> (parts ${part(/^Pod/)} and ${part(/^Tail/)}).`,
     `<b>Weigh and balance:</b> CG ${cg} behind the wing root’s leading edge, before the wing’s mount is glued (part ${part(/^Balance/)}).${part(/^Linkage/) > part(/^Balance/) ? ' Then the linkage.' : ''}`,
     `<b>A hand glide</b>${part(/first flight/i) ? ` (${buildPart(/first flight/i)})` : ''}. Time glides in calm air, early in the morning: about ${f(sinkOf('polar'), 2)} m/s is the prediction in ordinary air${ok(sinkOf('polar_smooth')) ? `, ${f(sinkOf('polar_smooth'), 2)} m/s if that air is very smooth` : ''}.`,
-    heat() ? `<b>The motor,</b> in climbs of about 10 s at first (judged), at ${f(gentle.throttle, 0)}% throttle: then feel the motor and the ESC. That makes ${f(heat('cheapest').heat, 1)} W of heat in the motor, the ESC, and the leads; full throttle makes ${f(heat().heat, 1)} W. How hot either makes them is not computed, so make the climbs longer, and the throttle higher, only as long as they stay cool enough to hold.` : '<b>The motor,</b> in short climbs at first.',
+    heat() ? `<b>The motor,</b> in climbs of about 10 s at first (a guess), at ${f(gentle.throttle, 0)}% throttle: then feel the motor and the ESC. That makes ${f(heat('cheapest').heat, 1)} W of heat in the motor, the ESC, and the leads; full throttle makes ${f(heat().heat, 1)} W. How hot either makes them is not computed, so make the climbs longer, and the throttle higher, only as long as they stay cool enough to hold.` : '<b>The motor,</b> in short climbs at first.',
     `<b>First dives,</b> in small steps of speed and within the limits below.`,
   ].filter(Boolean);
   // What a hard pull loads most: the two of the spar's members and the root joint's that use the most of their strength
@@ -218,7 +223,7 @@
   // The slow motions that grow by themselves at the speeds it was designed for (make_package.slow_modes), in one line for the pilot
   const slowMotions = () => {
     const SEE = { spiral: 'a bank left alone steepens', phugoid: 'a slow swoop, up and down, builds up', divergence: 'the nose leaves its trim, up or down' };
-    const by = {}; // Of both airs together, as he cannot tell which he flies in
+    const by = {}; // Of both airs together, as the pilot cannot tell which it is
     air.forEach(([k]) => (get(pk, 'slow_modes', 'air', k, 'grows') || []).filter(q => !q.below).forEach(q => { (by[q.mode] = by[q.mode] || []).push(q); }));
     const said = Object.entries(by).map(([mode, q]) => {
       const V = [...new Set(q.flatMap(x => x.speeds).sort((a, b) => a - b).map(v => f(v, 1)))], fast = Math.min(...q.map(x => x.time_to_double));
@@ -269,18 +274,23 @@
       ${card('Hands-on hours', f(allHours, 0), 'h', 'for the wing, both halves; the tail, pod, and prints are not estimated')}
     </div>`);
     if (sizes()) block(el, sizes());
-    block(el, `<div class="two"><div class="top">${topView()}</div><div class="text"><p>${constructionText(d)}</p>
+    block(el, `<div class="two"><div class="top">${topView()}</div><div class="text"><p>${constructionText(d).replace(/^<b>.*?<\/b>/, `<b>Wing, ${KIND_TEXT[P.wing_construction]}:</b>`)}</p>
       <p><b>Tail and control:</b> a V-tail whose two ruddervators do all the steering; the wing has no control surfaces. Each has a carbon pushrod to its servo.</p>
       <p><b>Power:</b> a ${f(p.battery_capacity / 3.6, 0)} mAh single cell and an EX1103 motor${P.folding_propeller ? ' with a folding propeller, which lies along the pod in the glide' : ''}.</p>
+      <p><b>Electronics:</b> ${esc((pk.bom.find(r => r.parts === 'brick') || {}).stock || 'a receiver, a speed controller, and two servos')}.</p>
       <p><b>Cost:</b> not known. No prices were collected; ${tabLink('build', 'Build')} lists the stock to buy.</p>
       <p>${tabLink('shape', 'See it in 3D')} · ${tabLink('build', 'how to build it')} · ${tabLink('drawings', `all ${pk.sheets.length} drawings`)}</p></div></div>`);
-    block(el, `<h2>What to settle before you trust it</h2><ul class="plain">${atRisk().map(q => `<li>${q}</li>`).join('')}</ul><p>${tabLink('assumptions', 'All the assumptions that matter, and what was not checked')}</p>`);
-    block(el, `<h2>Do next</h2><ol class="steps">${doNext().map(q => `<li>${q}</li>`).join('')}</ol>`);
+    block(el, `<h2>What is not proven yet</h2><ul class="plain">${atRisk().map(q => `<li>${q}</li>`).join('')}</ul><p>${tabLink('assumptions', 'All the assumptions that matter, and what was not checked')}</p>`);
+    block(el, `<h2>If you build it, in this order</h2><ol class="steps">${doNext().map(q => `<li>${q}</li>`).join('')}</ol>`);
     block(el, `<h2>Flying limits</h2><ul class="plain">${flyingLimits().map(q => `<li>${q}</li>`).join('')}</ul><p class="meta">All computed. Nothing on board measures airspeed, so keep well clear of these speeds.</p>`);
     const limit = k => LIMIT[k] || esc(partName(k).toLowerCase()), sized = active.filter(q => q[1] !== null), plain = active.filter(q => q[1] === null);
     if (sized.length) block(el, `<h2>What holds the sink rate up</h2><p>The limits that the optimizer pushed against, and what easing each by a tenth of itself would gain, in the mean of the sink in still air and in the turn, all else re-optimized. By its own slopes at the optimum, so roughly.</p>${table(['Limit', num('Gain [mm/s]')], sized.slice(0, 8).map(([k, g]) => row([upper(limit(k)), f(1e3 * g, 1)])))}${plain.length ? `<p>It also pushed against ${list(plain.map(([k]) => limit(k)))}, which have no size to take a tenth of.</p>` : ''}`);
     if (otherWings()) block(el, otherWings());
-    block(el, `<h2>What is in this folder</h2>${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([link(k + (pk.files[k] ? '/' : ''), k + (pk.files[k] ? '/' : '')), words(esc(v)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : '']))) }`);
+    // A folder opens as a list only from a disk; on the web its files are in the tab that is about them, or here
+    const local = location.protocol === 'file:', about = { drawings: 'drawings', cut: 'build', print: 'build', templates: 'build', jig: 'build', hotwire: 'build' };
+    const where = k => (!pk.files[k] || local ? link(k + (pk.files[k] ? '/' : ''), k) : about[k] ? tabLink(about[k], k) : k);
+    const listed = k => (local || !pk.files[k] || about[k] ? '' : `<br>${files(k).map(q => link(q, `${q.slice(k.length + 1)}${pk.large[q] ? ` (${size(pk.large[q])})` : ''}`)).join(' · ')}`);
+    block(el, `<h2>The files</h2>${pk.zip ? `<p><a href="${REPOSITORY}/releases/latest/download/${pk.zip}">All of it as one zip</a> (about ${size(Object.values(pk.bytes).reduce((a, n) => a + n, 0))} once unzipped): this page, which then works offline, and every file below.</p>` : ''}${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([where(k), words(esc(v) + listed(k)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : '']))) }`);
   };
 
   ///// 3D and three-view
@@ -288,7 +298,7 @@
   TABS.shape = el => {
     TABS.view3d(el, d);
     $('h2', el).textContent = 'The CAD’s parts, assembled';
-    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, as fine triangles. The exact shapes: ${link('cad/assembly.step')} and ${link('cad/parts/', 'cad/parts/')}. Untick the film and the D-box to see the frame, or cut the airplane open with a section. The ribs are shown as they fly, without the small tabs that stand in the jig: the CAD files still have those.</p>`);
+    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, as fine triangles. The exact shapes: ${link(cad.assembly, `the airplane (${kind(cad.assembly, 'STEP')})`)} and ${link(cad.parts, `each part (${kind(cad.parts, 'STEP')})`)}. Untick the film and the D-box to see the frame, or cut the airplane open with a section. The ribs are shown as they fly, without the small tabs that stand in the jig: the CAD files still have those.</p>`);
     TABS.geometry(el, d);
     if (layers <= 1) el.lastElementChild.remove(); // The spar's layers, drawn along the span: nothing to see with one
   };
@@ -530,7 +540,7 @@
     const mats = files('cut').filter(q => q.endsWith('.png'));
     block(el, `<h2>Cut on the Cricut: ${mats.length} mats</h2><div class="sheets mats">${mats.map(q => `<div><a href="${href(q)}"><img loading="lazy" alt="Mat ${esc(stem(q))}" src="${href(q)}"></a>${esc(stem(q).replace(/^balsa_([\d.]+)_(\d+)$/, 'Balsa $1 mm, mat $2'))}: ${['svg', 'dxf', 'txt'].filter(x => pk.files.cut.includes(`cut/${stem(q)}.${x}`)).map(x => link(`cut/${stem(q)}.${x}`, x === 'txt' ? 'legend' : x.toUpperCase())).join(' · ')}</div>`).join('')}</div><p class="meta">${link('cut/summary.txt', 'The mats and what is on them')}. Cricut Design Space takes the SVG; check its size after import.</p>`);
     const list = (folder, title, note) => (files(folder).length ? `<h3>${title}</h3><p class="meta">${note}</p><ul class="files">${files(folder).map(q => `<li>${link(q, q.slice(folder.length + 1))}</li>`).join('')}</ul>` : '');
-    block(el, `<h2>Print, cut by hand, and the jig</h2><div class="two"><div>${list('print', 'Printed parts of the airplane', `STL, on the bed as printed. The masses assume LW-PLA foamed to a density of ${f(L.lw_pla_density / 1e3, 2)} g/cm³, except the motor mount, the horns, and the propeller’s hub, in solid PLA.`)}${list('templates', 'Templates, full size', 'Print at 100% and check a length. The building board’s plan is tiled on letter paper.')}${list('hotwire', 'Hot-wire cuts', 'Root and tip coordinates, cut together.')}</div><div><details><summary><h3 style="display:inline">The jig’s ${files('jig').length} parts</h3></summary>${list('jig', '', 'Names ending in _L are the left half’s.')}</details></div></div>`);
+    block(el, `<h2>Print, cut by hand, and the jig</h2><div class="two"><div>${list('print', 'Printed parts of the airplane', `STL, on the bed as printed. The masses assume LW-PLA foamed to a density of ${f(L.lw_pla_density / 1e3, 2)} g/cm³, except the motor’s plate and mount, in solid PETG, and the horns, the pushrods’ guides, and the propeller’s hub, in solid PLA. The wing’s mount and the tail adapter are of the same maker’s LW-ASA, as light: it stands ${f(L.lw_asa_softens, 0)} °C, where LW-PLA softens from ${f(L.lw_pla_softens, 0)}. Print those in white.`)}${list('templates', 'Templates, full size', 'Print at 100% and check a length. The building board’s plan is tiled on letter paper.')}${list('hotwire', 'Hot-wire cuts', 'Root and tip coordinates, cut together.')}</div><div><details><summary><h3 style="display:inline">The jig’s ${files('jig').length} parts</h3></summary>${list('jig', '', 'Names ending in _L are the left half’s.')}</details></div></div>`);
     const buy = r => r.stock || r.material;
     const ALIKE = ['rib', 'riblet', 'rib_cap', 'web', 'dbox']; // Many sizes of one thing: a row each in the CSV
     // What a row is made of: its material and stock, without saying a word twice
@@ -554,8 +564,26 @@
       return Object.values(by).map(q => (q.length < 3 || !ALIKE.includes(q[0].group) ? q : [{ ...q[0], parts: `${q[0].group} (${q.length} sizes)`, size_mm: 'see CSV', quantity: q.reduce((s, r) => s + r.quantity, 0), mass_total_g: q.reduce((s, r) => s + r.mass_total_g, 0) }])).flat();
     };
     const flown = kind => merge(pk.bom.filter(r => r.use === 'flown' && r.kind === kind));
-    if (pk.stock) block(el, `<h2>Stock to buy</h2><p>For the flown parts, the trial root joint, and the jig, with a margin for spoilage.</p>${table(['Stock', num('Buy'), 'Of [mm, unless it says]', 'What the parts take'], pk.stock.map(r => row([esc(r.parts), String(r.quantity), esc(r.size_mm), words(esc(r.stock))])))}`);
+    if (pk.stock) block(el, `<h2>Stock to buy</h2><p>For the flown parts, the spares, the trial root joint, and the jig, with a margin for spoilage.</p>${table(['Stock', num('Buy'), 'Of [mm, unless it says]', 'What the parts take'], pk.stock.map(r => row([esc(r.parts), String(r.quantity), esc(r.size_mm), words(esc(r.stock))])))}`);
+    if (pk.spares) block(el, `<h2>Spares to make with the rest</h2><p>While the mats, the layup, and the printer are set up. They are in the stock to buy, and in no mass of the airplane.</p>${table(['Spare', 'Of', num('Size [mm]'), num('Number'), num('Mass, all [g]')], pk.spares.map(r => row([esc(partName(r.parts)), words(esc(`${r.material}: ${r.stock}`)), esc(r.size_mm), String(r.quantity), esc(r.mass_total_g)])))}`);
     block(el, `<h2>Bill of materials</h2><p>${link('bill-of-materials.csv', 'Every row as CSV')}. Glues, solvents, and tapes other than the hinges’ are only in the CSV. A maker’s name means that part was chosen; no prices were collected, and there is no list of shops.${pk.totals.cad_as_cut_g ? ` The flown rows weigh ${f(pk.totals.cad_as_cut_g, 1)} g, as cut. As built the same parts weigh ${f(pk.totals.cad_flown_g, 1)} g (Mass and hours): ${f(pk.totals.sealer_g, 1)} g of dope on the D-box comes on, and the ribs’ jig tabs come off.` : ''}${P.folding_propeller ? ' The propeller is HyperFlight’s 5.5 × 3.3 in folding blades in a 25.5 mm spinner, on a hub on the motor’s shaft.' : ''}${P.vtail_skin ? ` The tail’s ${esc(P.vtail_skin)} skins are one layer of ${{ glass: '25 g/m² cloth', carbon: '20 g/m² spread tow' }[P.vtail_skin] || 'cloth'} a side, laid at ±45°.` : ''}</p>${group('Buy', flown('bought'))}${group('Cut to length', flown('stock'))}${group('Cut from sheet', flown('cut'))}${group('Print', flown('printed'))}${group('Make', flown('made'))}`);
+  };
+
+  ///// Repairs (feather/repairs.py)
+
+  const R = pk.repairs;
+  if (!R) document.querySelectorAll('[aria-controls=repairs], #repairs').forEach(q => q.remove());
+  else TABS.repairs = el => {
+    const heavy = whatIf('All-up mass +5')[0], perGram = heavy ? 1e3 * (heavy[2] - sinkOf('polar')) / 5 : null;
+    const adds = q => (ok(q.grams) ? `${f(q.grams, 2)} g more${q.ballast > 0.05 ? `, and ${f(q.ballast, 2)} in the nose` : ''}` : 'no weight');
+    const plain = q => `<ul class="plain">${q.map(x => `<li>${esc(x).replace('Pass: ', '<b>Pass:</b> ')}</li>`).join('')}</ul>`;
+    block(el, `<h2>What breaks, and how to repair it</h2><p>The airplane weighs ${f(1e3 * K.mass, 0)} g, and a thumb in the wrong place can break it. The parts most often broken, the rear ends of the wing’s ribs, take ten minutes at the field, because the wing is open below. The breaks that can lose the airplane are in the tail, the boom, the wing’s mount, and the spar: look for those before each flight.</p>
+      <p>The loads are computed, in grams as a kitchen scale shows them. How often each happens (in a season of about 40 outings), the times, and what a break does in flight are judged. Nothing has been built yet, so none of it has been tried.</p>`);
+    block(el, `<h2>Before each flight</h2>${plain(R.checks)}`);
+    block(el, `<h2>Break by break</h2>${table(['What, and how often', 'What breaks it', 'What then', 'At the field', 'At home', 'Hands-on time, and what it adds'], R.table.map(q => row([`<b>${esc(q.part)}</b><br><span class="meta">${esc(q.often)}</span>`, words(esc(q.cause)), words(esc(q.then)), words(q.field ? esc(q.field) : '<b>Do not fly it.</b>'), words(esc(q.home)), { text: `${esc(q.time)}<br>${adds(q)}`, cls: 'left' }])))}
+      ${ok(perGram) ? `<p class="meta">A gram more costs about ${f(perGram, 1)} mm/s of sink.</p>` : ''}`);
+    block(el, `<h2>Any repair</h2>${plain(R.notes)}`);
+    block(el, `<div class="two"><div><h2>In the airplane’s box</h2><ul class="plain">${R.kit.map(([what, n]) => `<li>${upper(esc(what))}: ${esc(n)}</li>`).join('')}</ul><p>${esc(R.keep)}.</p></div><div><h2>What is glued to the boom, and how it comes off</h2>${plain(R.apart)}</div></div>`);
   };
 
   ///// Drawings
@@ -613,5 +641,7 @@
     ];
     block(el, `<h2>The assumptions that matter</h2>${table(['Assumption', 'Value', 'If it is wrong', 'How to find out'], what.map(q => row([q[0], ...q.slice(1).map(x => words(x))])))}<p class="meta">Each “if” flies the finished design as it is, trimmed again at its new speed of least sink. The design rests on many more judged numbers, mostly small sizes and clearances. These are the ones found to matter most.</p>`);
     block(el, `<h2>How the numbers were made</h2><p>The airplane was optimized as a whole for least sink, half in a straight glide and half in the turn, with the wing’s shape, structure, mass, and hours in one model. The aerodynamics are AeroSandbox’s AeroBuildup with NeuralFoil, and a lifting line for the wing’s induced drag, on the wing as it bends and twists in flight. The glides, turns, climbs, and structure on this page were computed again from the finished design, by the same models (the charts of the climb by a simpler one). That checks the optimizer’s arithmetic. It does not test the models against a real airplane.</p>`);
+    const site = (url, text) => `<a href="${url}">${text}</a>`;
+    block(el, `<h2>Tools, data, and names</h2><p>The model is built on ${site('https://github.com/peterdsharpe/AeroSandbox', 'AeroSandbox')} and ${site('https://github.com/peterdsharpe/NeuralFoil', 'NeuralFoil')}, which was fitted to Mark Drela’s ${site('https://web.mit.edu/drela/Public/web/xfoil/', 'XFoil')}. The propeller’s data come from the ${site('https://m-selig.ae.illinois.edu/props/propDB.html', 'UIUC Propeller Data Site')}, and the thermals from Michael Allen’s updraft model (NASA, 2006). The CAD is made with ${site('https://github.com/CadQuery/cadquery', 'CadQuery')}, the charts with ${site('https://plotly.com/javascript/', 'Plotly.js')}, and the 3D view with ${site('https://threejs.org', 'three.js')}. ${site(`${REPOSITORY}/blob/master/feather/hardware.py`, 'The code')} cites the source of each part’s mass and size. Makers and products are named only to say which part was used.</p>`);
   };
 })();

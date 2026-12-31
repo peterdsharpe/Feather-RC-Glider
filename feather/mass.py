@@ -133,6 +133,11 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         + point(hw.wing_joint_mass[construction], params["wing_chords"][0] / 2, z=geo.boom_z + boom_front)
         + point(hw.airframe_extras_mass, (x_nose + params["wing_chords"][0]) / 2)
     )
+    if ours:  # And the tape on what a landing wears
+        tape = hw.wear_tape_masses
+        tip = geo.wing_point(params, 1.0, geo.wing_leading_edge_x(params, params["wing_chords"][-1], 1.0) + params["wing_chords"][-1])
+        mass_props["glue"] = mass_props["glue"] + point(tape["tail"], x_tail) + point(tape["grip"], params["wing_chords"][0] / 2) + sum(
+            (asb.MassProperties(mass=tape["tips"] / 2, x_cg=tip[0], y_cg=side * tip[1], z_cg=tip[2]) for side in (1, -1)), asb.MassProperties(mass=0))
     return mass_props
 
 

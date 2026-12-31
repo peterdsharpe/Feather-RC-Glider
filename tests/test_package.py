@@ -75,7 +75,7 @@ def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
     p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
     parts, _ = drawings.package_parts(p)
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
-    mats = nesting.nest([q for q in parts if isinstance(q, FlatPart)])
+    mats = nesting.nest(bom.with_spare_ribs(parts))
     sheets = [r for k, r in rows.items() if k.startswith("balsa sheet")]
     assert sum(r["quantity"] for r in sheets) >= sum(m.sheets_used() for m in mats) + len(sheets)
     caps = [q.length() for q in parts if isinstance(q, StockPart) and q.group == "spar_cap" for _ in range(bom.copies(q))]
@@ -98,9 +98,20 @@ def test_every_flown_part_has_a_line_to_buy(wing_a):
     """The stock list is built from the flown parts: each printed plastic, tape, rubber and wire has its line, and a part of a stuff that has none stops the package."""
     p, parts = wing_a
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
-    for word in ("PETG filament", "LW-PLA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
+    for word in ("PETG filament", "LW-PLA filament", "LW-ASA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
         assert any(k.startswith(word) or word in k for k in rows), word
     assert rows["M2 x 3 heat-set insert, 3.2 across"]["stock"].endswith(": 2") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    # The spares are in what to buy, and in no row or mass of the airplane
+    spares = {r["parts"]: r for r in bom.spares(p, parts)}
+    ribs = [q for q in parts if q.group == "rib"]
+    assert spares["ribs, one whole set"]["quantity"] == sum(bom.copies(q) for q in ribs) and spares["tail panels, one pair"]["quantity"] == 2
+    assert {r["use"] for r in spares.values()} == {"spare"} and "wing_mount" in spares and not any(r["use"] == "spare" for r in bom.bom_rows(parts))
+    from feather.cad import nesting
+    mats = [m for m in nesting.nest(bom.with_spare_ribs(parts)) if any(k.part.group == "rib" for k in m.placed)]
+    codes = [k.code for m in mats for k in m.placed]
+    assert len(set(codes)) == len(codes) == 2 * spares["ribs, one whole set"]["quantity"] and {"S" + c for c in codes if c[0] == "R"} == {c for c in codes if c[0] == "S"}
+    thick = next(r for k, r in rows.items() if k.startswith(f"balsa sheet, {ribs[0].thickness:.2f} mm"))
+    assert thick["quantity"] > sum(m.sheets_used() for m in mats)
     odd = FlatPart(name="odd_plate", group="brace", material="unobtainium", thickness=1.0, density=1e3, outline=np.array([[0.0, 0], [1, 0], [0, 1]]), grain=None)
     with pytest.raises(ValueError, match="odd_plate"):
         bom.stock_to_buy(p, [*parts, odd])
@@ -120,7 +131,8 @@ def test_readme_counts_each_folder_on_disk(tmp_path):
     (tmp_path / "bom.csv").write_text("")
     written = dict(avl=[tmp_path / "avl" / "f0"], bom=[tmp_path / "bom.csv"], printed=[])
     p = load()
-    package._readme(tmp_path, "x", "x.json", p, dict(cad_flown_g=1.0, model_g=2.0), [], [], [], [], written)
+    package._readme(tmp_path, "x", "/home/me/build/x.json", p, dict(cad_flown_g=1.0, model_g=2.0), [], [], [], [], written)
     text = (tmp_path / "README.txt").read_text()
     assert "   5 files in avl/" in text and "   1 files in bom.csv" in text and "printed" not in text
     assert "1.00 g" in text and "2.00 g" in text
+    assert "from x.json at git" in text and "/home/me" not in text  # The package is published

@@ -9,6 +9,9 @@ motor, then glides with the propeller folded, on calm mornings and in weak therm
 
 **Nothing of this design has been built or flown yet.** Every number below is computed.
 
+**[The design's page](https://peterdsharpe.github.io/Feather-RC-Glider/)** has the airplane in 3D, the drawings, the CAD, the files to cut and
+print, the build in steps, and the analysis.
+
 | | |
 |---|---|
 | Span | 1.49 m along the wing, 1.46 m from tip to tip |
@@ -91,7 +94,7 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 | Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
 
 The open bottom's drag is an estimate too, but over its likely range the least sink changes by about 5 mm/s. The
-design package (below) has the full list, with the flying limits and the build in steps.
+[design's page](https://peterdsharpe.github.io/Feather-RC-Glider/#tab=assumptions) has the full list, with the flying limits and the build in steps.
 
 ## Using the code
 
@@ -105,8 +108,22 @@ uv sync --extra cad --extra explorer --group dev   # CadQuery for the CAD, plotl
 |---|---|
 | `uv run python make_package.py designs/feather_A.json build/feather-A` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 40 minutes |
 | `uv run python optimize.py` | Optimizes the design again from the saved one, and prints how the two compare. About 35 minutes, on a machine with memory to spare |
+| `uv run python make_site.py build/feather-A build/feather.zip` | Makes the public copy of that package, one zip of about 75 MB. It needs a Chromium |
 | `uv run python make_figures.py build/feather-A` | Makes this page's figures. The picture of the airplane needs a Chromium |
 | `uv run pytest tests/test_designs.py` | Runs one file of tests. All of them together take hours |
+
+### Publishing the page
+
+The page and its files are too large for Git, so they go to a GitHub release, and
+[a workflow](.github/workflows/pages.yml) puts them on the web from there. For a new design, commit and push it, make its
+package and its zip as above, and publish a release with that zip:
+
+```bash
+gh release create v2.0 build/feather.zip --title "Feather A" --notes "The design package: unzip it, and open index.html."
+```
+
+To go back to an older one, mark its release as the latest (`gh release edit <tag> --latest`) and run the workflow by hand
+(`gh workflow run pages.yml`).
 
 ## Repository layout
 

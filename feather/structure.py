@@ -616,7 +616,7 @@ def vtail_adapter_margins(params: dict, dynamic_pressure) -> dict:
       core, crushed across its thickness (`hardware.vtail_cores`), carries it;
     - cheeks: the socket's two cheeks, glued to the tab, carry m in bending, as plates of the wall's thickness t_w
       either side of the sheet t: the stress m (t/2 + t_w) / I, I = 2 (t_w^3 / 12 + t_w ((t + t_w) / 2)^2), within
-      LW-PLA's strength (`hardware.lw_pla_strength`).
+      LW-ASA's strength (`hardware.lw_asa_strength`).
     """
     adapter = geo.vtail_adapter(params)
     lift = hw.ultimate_factor * dynamic_pressure * hw.vtail_lift_coefficient_max * geo.vtail_panel_area(params)
@@ -626,7 +626,7 @@ def vtail_adapter_margins(params: dict, dynamic_pressure) -> dict:
     I = 2 * (t_w**3 / 12 + t_w * ((t + t_w) / 2) ** 2)
     return dict(
         bearing=6 * moment / (core["compressive_strength"] * d**2),
-        cheeks=moment * (t / 2 + t_w) / (I * hw.lw_pla_strength),
+        cheeks=moment * (t / 2 + t_w) / (I * hw.lw_asa_strength),
     )
 
 

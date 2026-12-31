@@ -150,12 +150,18 @@ def test_a_picture_of_the_view(tmp_path):
     assert np.ptp(columns) / np.ptp(rows) == pytest.approx(3, rel=0.03) and np.ptp(columns) == pytest.approx(300 / 1.1, abs=4)
 
 
+def _page_data():
+    """The least that a page.json has."""
+    x = dict(name="x", note="</script>", package=dict(what_if=[["Drag of the wing’s airfoils, +20%", "", 0.25, 2.0, None]]), params=dict(folding_propeller=True), geometry=dict(wing=[dict(le=[0, 0.75, 0])]),
+             mass=dict(total=0.0704), performance=dict(sink_rate=0.2, climb_rate=1.66))
+    return dict(order=["x"], designs=dict(x=x), built="")
+
+
 def test_page_is_one_offline_file(tmp_path):
     (tmp_path / "analysis").mkdir()
     (tmp_path / "cut").mkdir()
     (tmp_path / "cut" / "mat 1.svg").write_text("<svg/>")
-    data = dict(order=["x"], designs=dict(x=dict(name="x", note="</script>", package={})), built="")
-    (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
+    (tmp_path / "analysis" / "page.json").write_text(json.dumps(_page_data()))
     pytest.importorskip("plotly")
     html = make_package.write_page(tmp_path).read_text()
     assert "three.js r188, MIT License" in html and "window.FeatherViewer" in html
@@ -165,6 +171,37 @@ def test_page_is_one_offline_file(tmp_path):
     shown = json.loads(re.search(r"window\.FEATHER = (\{.*?\});</script>", html, re.S)[1])
     assert shown["designs"]["x"]["note"] == "</script>"
     assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]
+    before_scripts = html[: html.index("<script>")]  # What a slow line and a shared link show first
+    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather: a 1.50 m, 70 g RC motor-glider</title>" in html
+    assert all(q in before_scripts for q in ("about 0.20 m/s", "It has not been built or flown yet", "about 0.25 m/s", 'property="og:image" content="https://'))
+    assert '<img class="hero"' not in html  # No picture in the folder
+
+
+def test_the_site_of_a_package(tmp_path, monkeypatch):
+    """make_site.py: one zip with the large files zipped, whose page knows them; and none of a package that names this computer."""
+    import zipfile
+
+    import make_site
+
+    image = pytest.importorskip("PIL.Image")
+    pytest.importorskip("plotly")
+    package = tmp_path / "x"
+    for path, text in {"cad/assembly.step": "ISO", "cad/parts/rib/rib_00.step": "ISO", "cad/masses.txt": "", "analysis/avl/x.avl": "", "analysis/page.json": json.dumps(_page_data()),
+                       "README.txt": f"from {Path.home()}/x.json"}.items():
+        (package / path).parent.mkdir(parents=True, exist_ok=True)
+        (package / path).write_text(text)
+    (package / "drawings").mkdir()
+    image.new("RGBA", (40, 30), "red").save(package / "drawings" / "sheet_01.png")
+    monkeypatch.setattr(make_site.make_figures, "plot_airplane", lambda package, path: image.new("RGB", (160, 70)).save(path))
+    with pytest.raises(SystemExit, match="names a folder of this computer"):
+        make_site.make(package, tmp_path / "feather.zip")
+    (package / "README.txt").write_text("from x.json")
+    with zipfile.ZipFile(make_site.make(package, tmp_path / "feather.zip")) as z:
+        names = {q for q in z.namelist() if not q.endswith("/")}
+        html = z.read("feather/index.html").decode()
+    assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
+    assert '<img class="hero" src="feather.jpg" width="160" height="70"' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
+    assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "x"]
 
 
 def test_other_wings_come_from_their_files(tmp_path):

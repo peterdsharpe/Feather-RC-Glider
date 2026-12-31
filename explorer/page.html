@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Feather</title>
+<!--HEAD-->
 <style>
-/* One file, nothing loaded from elsewhere: it opens offline and on Linkify. Light and dark follow the system. */
+/* One file, nothing loaded from elsewhere: it opens offline. Light and dark follow the system. */
 :root {
   --bg: #fff; --panel: #f6f7f9; --ink: #1b1e23; --ink2: #4a515c; --ink3: #69717d; --rule: #d9dde3; --rule2: #eceef2;
   /* One color per thing compared, the same in text, tables and figures. Gray is context. */
@@ -124,13 +124,16 @@ function writeHash(changes) {
   for (const [k, v] of Object.entries(changes)) p.set(k, v);
   history.replaceState(null, '', '#' + p.toString());
 }
+// From far down one tab, a link or a click goes to the top of the other
+const toTop = tab => { if (panel(tab).getBoundingClientRect().top < 0) panel(tab).scrollIntoView(); };
 const fromHash = () => {
   const p = hashParams();
   const tab = tabs.find(t => panel(t).id === p.get('tab')) || tabs.find(t => t.getAttribute('aria-selected') === 'true') || tabs[0];
   show(tab);
+  return tab;
 };
 tabs.forEach((tab, i) => {
-  tab.onclick = () => { show(tab); writeHash({ tab: panel(tab).id }); };
+  tab.onclick = () => { show(tab); toTop(tab); writeHash({ tab: panel(tab).id }); };
   tab.onkeydown = e => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step) return;
@@ -139,7 +142,7 @@ tabs.forEach((tab, i) => {
   };
 });
 fromHash();
-addEventListener('hashchange', fromHash);
+addEventListener('hashchange', () => toTop(fromHash()));
 </script>
 </body>
 </html>

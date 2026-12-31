@@ -255,7 +255,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
         i, inner = int(name_[7:9]), name_.endswith("inner")
         ends = np.array([[(q.placement @ np.array([*uv, w, 1.0]))[:3] for uv in q.outline] for w in (0.0, q.thickness)])
         t = b.station(p, ys[i]).t_rib
-        face = ys[i] - (2 * t if i == len(ys) - 1 else t / 2) if inner else ys[i] + t / 2
+        face = ys[i] - (t if i == len(ys) - 1 else t / 2) if inner else ys[i] + t / 2
         near = (ends[..., 1].max() if inner else ends[..., 1].min())
         assert abs(near - face) < 0.15, name_
         for k in range(3):
@@ -264,7 +264,7 @@ def test_rib_tails_without_a_web_have_gussets(name):
             x = float(ends[:, k, 0].mean()) - st.x_spar + st.xs
             lo, hi = sorted(ends[:, k, 2])
             top, low = (float(st.to_half(np.array([[x, f(0.0, x)]]))[0, 1]) for f in (st.z_upper, st.z_lower))
-            sheets = (st.sv.rib_sheet, st.sv.dbox_sheet) if st.kind in ("A", "A'") else (st.sv.rib_sheet,)
+            sheets = (st.sv.riblet_sheet, st.sv.dbox_sheet) if st.kind in ("A", "A'") else (st.sv.riblet_sheet,)
             thinnest = q.thickness <= min(sheets) * 1e3 + 1e-9  # There is nothing thinner to cut
             assert thinnest or low - 0.05 < lo and hi < top + 0.05, (name_, k, lo - low, top - hi)
             if x < st.x_cap_aft - 0.1:  # Between the caps; at a tip whose caps are closer than the sheet, on their aft edges
@@ -411,11 +411,11 @@ def test_whole_riblets_and_bays():
             q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
             assert (len(b.rib_stations(q)) - 1, b.riblets_per_bay(q)) == (bays, n)
 
-    def pieces(bays, n):  # Of the ribs' sheet, the web's too
+    def pieces(bays, n):  # Of the ribs' sheet, and of the riblets', the web's too
         q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
         eta = geo.wing_stations(q)
         packed = C.cricut_mats_packed(eta, geo.wing_chords(q), half, geo.wing_airfoil_at(q, eta), C.settings_of(q), C.variables_of(q))
-        return packed[C.settings_of(q).rib_sheet][0]
+        return packed[C.settings_of(q).rib_sheet][0] + packed[C.settings_of(q).riblet_sheet][0]
 
     for bays, n in ((3, 6), (4, 6), (7, 4)):  # Both halves, and under both sheets
         assert pieces(bays, n) - pieces(1, 0) == 2 * (bays - 1) + 2 * 2 * n * bays
@@ -432,7 +432,7 @@ def test_board_and_tabs():
         assert t["z_board"] == z and t["z_top"] - z >= C.settings_of(p).rib_tab_height * 1e3 - 1e-9
     assert all(t["rib"].endswith("_tail") for t in tabs)  # None under a nose: the D-box's bottom sheet, or foam, is there
     for q in ribs:  # Every rib's lowest edge is the board, flat
-        if q.name.endswith(("_nose", "_double")):  # (The tip rib's second sheet lies on the first, which has the tabs)
+        if q.name.endswith("_nose"):
             continue
         v = q.outline[:, 1]
         stretch = q.placement[2, 1]  # The root's v is z / cos(dihedral)
@@ -657,14 +657,14 @@ def test_leading_edge_strip_says_where_to_crack_it():
 
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 5, 1.55), ("A1_h1_b5_thincaps", 5, 1.75)])
 def test_what_hands_and_grass_meet_is_closed(name, bays, span):
-    """The splices end within the trailing edge's own outline; a rod lies flush in the leading edge; the tip's rib is double, with a gusset in its rear corner; the
+    """The splices end within the trailing edge's own outline; a rod lies flush in the leading edge; the tip has a gusset in its rear corner; the
     corner over the brace is closed, flush; the top sheet is open over the screws' heads."""
     pytest.importorskip("cadquery")
     from feather.cad import assembly, wing_mount
 
     p = _varied(name, bays, span)
     parts = {q.name: q for q in b.parts(p)}
-    new = ("le_rod", "root_fillet", "tip_corner_gusset", "dbox_top_0", f"rib_{bays:02d}_tail_double", *(f"te_splice_{k:02d}" for k in range(1, bays)))
+    new = ("le_rod", "root_fillet", "tip_corner_gusset", "dbox_top_0", *(f"te_splice_{k:02d}" for k in range(1, bays)))
     shapes = {n: assembly.part_shape(parts[n]) for n in new}
     assert all(s.isValid() and s.Volume() > 0 for s in shapes.values())
     te = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3

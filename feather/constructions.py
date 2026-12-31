@@ -61,9 +61,10 @@ class Settings:
     construction: str = "A"
     cap_stock: str = "strip 0.3 x 3 mm"  # `hw.cap_stocks`
     dbox_sheet: float = hw.balsa_sheet_stocks[0]  # 1/64 in
-    rib_sheet: float = hw.balsa_sheet_stocks[1]  # 1/32 in
+    rib_sheet: float = hw.balsa_sheet_stocks[3]  # 1/16 in: of 1/32 in, a rib folds sideways under 22 to 58 g at the trailing edge (`structures.rib_beams`)
+    riblet_sheet: float = hw.balsa_sheet_stocks[1]  # 1/32 in: the riblets', and the gussets'
     web_sheet: float = hw.balsa_sheet_stocks[1]  # 1/32 in, vertical grain
-    riblet_depth: float = 1.5e-3  # Of a riblet strip, cut from the rib sheet (judged)
+    riblet_depth: float = 1.5e-3  # Of a riblet strip, cut from its sheet (judged)
     mylar: float = 7.5e-6  # Film thickness, `hw.mylar_films`
     te_strip: str = "strip 0.3 x 3 mm"  # Carbon trailing edge (A, A', H), laid flat: stiff in the chord's plane
     le_strip_area: float = (1 / 16 * 0.0254) ** 2  # A hard balsa strip the D-box wraps, sanded round (judged)
@@ -336,9 +337,10 @@ def _cap_wrinkling_load(EI, sheet):
     thick that it is glued to: EI m^2 + K sheet / m at its least over the ripples m, K the edge's stiffness
     (`_balsa_edge_stiffness`), that is (3 / 2^(2/3)) (K sheet)^(2/3) EI^(1/3), times 0.5 / 0.91, the allowance for faces that
     are not quite flat in Hoff and Mautner's practical coefficient over their theory's (as `face_wrinkling`). For
-    0.13 mm of carbon on 1/32 in balsa, half-waves of 3.7 mm that die out within about 0.7 mm of the edge.
+    0.13 mm of carbon on 1/32 in balsa, half-waves of 3.7 mm that die out within about 0.7 mm of the edge. Of a sheet thicker
+    than the cap is wide, only the balsa under the cap counts: a little low, as what is beside it helps.
     """
-    return 0.5 / 0.91 * 3 / 2 ** (2 / 3) * (_balsa_edge_stiffness() * sheet) ** (2 / 3) * EI ** (1 / 3)
+    return 0.5 / 0.91 * 3 / 2 ** (2 / 3) * (_balsa_edge_stiffness() * min(sheet, hw.rib_cap_width)) ** (2 / 3) * EI ** (1 / 3)
 
 
 def _rib_tail_gate(L_aft, width):
@@ -452,7 +454,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,
                   (prof["nose"]["Ax"] + prof["aft"]["Ax"]) / (prof["nose"]["A"] + prof["aft"]["A"]) * ones),
             # Under both sheets: the same shear flow runs in each (`constraints`' dbox_shear_buckling)
-            riblets=(hw.balsa_density * sv.rib_sheet * sv.riblet_depth * nose_arc * riblets_per_bay / s,
+            riblets=(hw.balsa_density * sv.riblet_sheet * sv.riblet_depth * nose_arc * riblets_per_bay / s,
                      (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
         )
         # The sheet's panels end at riblets or ribs, whichever are closer together
@@ -995,7 +997,7 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
             per_bay = max(int(round(float(y[1]) / float(variables["riblet_spacing"]))) - 1, 0)
             for yi, c in zip(y[:-1], onp.interp(y[:-1] / half_span, eta, chord)):
                 rise = at(prof["z_nose_top"], yi) * c + settings.riblet_depth
-                parts[settings.rib_sheet].extend([(1.1 * x_spar * c, rise)] * 2 * 2 * per_bay)  # Top and bottom, both halves
+                parts.setdefault(settings.riblet_sheet, []).extend([(1.1 * x_spar * c, rise)] * 2 * 2 * per_bay)  # Top and bottom, both halves
             n_dbox = 2 * 2 * int(onp.ceil(half_span / hw.cutting_mat[1]))
             parts.setdefault(settings.dbox_sheet, []).extend([(hw.cutting_mat[1] - gap, hw.balsa_sheet_width - gap)] * n_dbox)
     # Web pieces: a sheet's width of span each, their grain up the depth

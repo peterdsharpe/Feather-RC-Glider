@@ -208,7 +208,7 @@ def sheet_wing_mount(params, perf, ctx):
         return []
     page = dr.Page("Detail: wing mount", dr.TABLOID, "2:1; plan 1:1")
     page.heading("Wing mount: a pylon that takes the wing at its spar by two nylon screws, slides on the boom until it is glued, and is the grip",
-                 "Printed, LW-PLA. x aft from the root's leading edge, z up.\n"
+                 "Printed, LW-ASA. x aft from the root's leading edge, z up.\n"
                  + "\n".join(textwrap.wrap(sequence.balance_text(params) + ".", 200)))
     by = {p.name: p for p in ctx["parts"]}
     mount = by["wing_mount"].shape.val()
@@ -280,7 +280,7 @@ def sheet_wing_mount(params, perf, ctx):
         "- " + sequence.hold_text(params),
         f"- The seat is {2 * wing_mount.block_half[1]:.0f} wide under the spar, where the wing's roll presses on it", "- Nothing of the mount touches film, trailing edge or a rib's tail",
         f"- Two straight holes, {pod.linkage_hole:g} dia, {2 * wing_mount.passage_y:g} apart at z {m['z_line']:.1f}, pass the tail's pushrods",
-        f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last",
+        f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last, in a ring {wing_mount.glue_ring:g} long at each end and nowhere between: it can come off again",
         "- The block: glued to the brace first, then into the right half; the holes through the sheets are drilled from its own, the halves joined"], 84)
     return [page]
 
@@ -527,7 +527,7 @@ def sheet_edge_strips(params, perf, ctx):
         across = np.array([along[1], -along[0]]) * w / 2
         page.polygon([J(*(a - across)), J(*(b - across)), J(*(b + across)), J(*(a + across))], fill="#555555", lw=dr.OUTLINE, zorder=5)
         page.dimension(J(*(a + across)), J(*(b + across)), 0.35, f"splice {2 * worst['arm']:.0f}, its middle on the joint", text_side=1)
-        page.text(J(x_end - 6, ribs[i] + 0.8), "rib's tail", size=dr.FONT - 0.5)
+        page.text(J(x_end - 6, ribs[i] + t_rib / 2 + 0.4), "rib's tail", size=dr.FONT - 0.5)
         # Across, 10:1
         s10, st = 10 / dr.IN, builtup.station(params, ribs[i])
         x_te = float(st.to_half(np.array([st.c, 0.0]))[0])
@@ -649,7 +649,7 @@ def sheet_tail_linkage(params, perf, ctx):
     n2 = next((k for k in (2, 1.5) if (bb.xlen + 12 + wide.ylen) * k / dr.IN < 6.9 and (wide.ylen + wide.zlen) * k / dr.IN < 5.6), 1)
     page = dr.Page("Detail: tail adapter and linkage", dr.TABLOID, f"{n2:g}:1; horn 4:1")
     page.heading("Tail adapter, straps and linkage: " + sequence.linkage_text(params),
-                 "The print sets the panels' angles; the glass straps carry their load round the boom. Each rod pushes and pulls its ruddervator: there are no springs.")
+                 "The print sets the panels' angles; the glass straps carry their load round the boom.\nEach rod pushes and pulls its ruddervator: there are no springs.")
     glass = "#7fc4dc"
     x0, x1 = bb.xmin, bb.xmax
     s = n2 / dr.IN
@@ -688,7 +688,8 @@ def sheet_tail_linkage(params, perf, ctx):
         rows = [[names[k], f"{c['tension']:.2f}", *(f"{c[p]:.1f}" for p in ("strap", "wrinkle", "lap", "boom", "peel"))] for k, c in m["cases"].items()]
         y_below = dr._table(page, (ox - s * wide.ymax, y_table - dr.LINE * 10.2), ["strength / load", "N/mm", "pulled", "pressed", "lap", "at boom", "peel, no strap"], rows)
         peel = min(c["peel"] for c in m["cases"].values())
-        _note(page, (ox - s * wide.ymax, y_below - 0.05), ["Strength over load: below 1 fails." + (f" With no strap the panels peel out of the sockets ({peel:.1f}): this is why the straps are there." if peel < 1 else "")], 62)
+        _note(page, (ox - s * wide.ymax, y_below - 0.05), ["Strength over load: below 1 fails." + (f" With no strap the panels peel out of the sockets ({peel:.1f}): this is why the straps are there." if peel < 1 else ""),
+                                                                      f"On the boom, one ring of glue, {tail.glue_ring:g} long, at the adapter's front, dry thread behind it: it holds {m['sleeve']:.1f} times the most that both panels twist it by, and lets go when warmed."], 62)
     # Horn: a section across the hinge, 4:1, in the panel's frame (x aft of the hinge, z into the V)
     s4 = 4 / dr.IN
     t, h = tail.panel_thickness(params), float(tail.hinge_x(params))

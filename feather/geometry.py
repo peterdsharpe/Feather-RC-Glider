@@ -556,7 +556,7 @@ def vtail_aspect_ratio(params: dict):
 
 def vtail_adapter(params: dict) -> dict:
     """
-    The tail adapter: a printed LW-PLA sleeve over the boom's end that holds both panels at their dihedral and
+    The tail adapter: a printed LW-ASA sleeve over the boom's end that holds both panels at their dihedral and
     incidence. Its bore takes the boom's end, which stops at the hinge line, so that the sleeve holds the whole root
     of each panel's fixed part and the ruddervators swing behind it. A socket for each panel's root tab stands out
     of the sleeve along the panel's span; its two cheeks clamp the tab, glued, from the sleeve to the tab's depth.
@@ -601,7 +601,7 @@ def vtail_adapter(params: dict) -> dict:
         tab_length=tab_length,
         x_front=x_back - length,
         x_back=x_back,
-        mass=hw.lw_pla_density * (sleeve + sockets + skins) + hw.glass_ply["areal_density"] * straps,
+        mass=hw.lw_asa_density * (sleeve + sockets + skins) + hw.glass_ply["areal_density"] * straps,
     )
 
 

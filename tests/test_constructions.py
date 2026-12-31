@@ -195,7 +195,7 @@ def test_aft_compliance_uniform_is_napkins():
 def test_rib_tail_beam():
     """Of one depth, the cap's force is M y A E / EI and the balsa's shear flow Jourawski's V Q / EI, worked out here; of a
     wedge under a linear load, whose sloping caps carry a third of the shear at the spar, the flow is 2 M0 / (L d)."""
-    sv, t_c, L, d = cs.Settings("A"), 0.13e-3, 0.14, 4e-3
+    sv, t_c, L, d = cs.Settings("A", rib_sheet=hw.balsa_sheet_stocks[1]), 0.13e-3, 0.14, 4e-3
     M0, xi = 0.05, cs._XI[:22]
     of = lambda depths: cs._rib_tail_beam(sv, {"rib_cap_thickness": t_c}, dict(aft_length=0.7, thickness_aft=depths), 0.2, cs._rib_tail_EI(  # noqa: E731
         sv, {"rib_cap_thickness": t_c}, dict(thickness_aft=depths), 0.2), [M0 * float(cs._aft_moment_shape(i, 1.0 if of_end else 0.0)) for i in range(22)])
@@ -237,6 +237,7 @@ def test_rib_cap_wrinkling(monkeypatch):
     m_least = m[onp.argmin(energy)]
     assert cs._cap_wrinkling_load(EI, t) == pytest.approx(0.5 / 0.91 * energy.min(), rel=1e-5)
     assert onp.pi / m_least == pytest.approx(3.7e-3, rel=0.02)
+    assert cs._cap_wrinkling_load(EI, 2e-3) == cs._cap_wrinkling_load(EI, hw.rib_cap_width)  # Balsa beside the cap does not count
     assert edge_stiffness_by_elements(m_least, 10e-3) == pytest.approx(cs._balsa_edge_stiffness(), rel=0.01)
     assert edge_stiffness_by_elements(m_least, 1.7e-3) == pytest.approx(cs._balsa_edge_stiffness(), rel=0.1)
     monkeypatch.setattr(hw, "balsa_transverse_ratio", 1.0)
@@ -287,7 +288,7 @@ def test_slack_film_stiffness():
 def test_rib_beams(kind):
     """On design_2026: at the ribs, the shares of the ultimate aft load are the optimizer's margins' (half at the root's, which
     carries half a bay); a push down on an open-bottomed tail, whose compressed edge nothing holds, folds it sooner than one held at both edges breaks."""
-    params = {**P, "wing_construction": kind, "construction_settings": {}, **cs.initial_variables(len(ETA)), "rib_spacing": HALF / 8}
+    params = {**P, "wing_construction": kind, "construction_settings": dict(rib_sheet=hw.balsa_sheet_stocks[1]), **cs.initial_variables(len(ETA)), "rib_spacing": HALF / 8}
     perf = {**PERF, "stall_alpha": 9.0, "stall_CL": 1.0, "aft_moment_ultimate": 10 * 1.5 * 0.0525 * Q2 * CHORD**2}  # Ten times, as above
     dsn = d.make_design(params)
     ribs, margins = structures.rib_beams(dsn, perf), structures.construction_margins(dsn, perf)["margins"]
@@ -326,7 +327,9 @@ def test_rib_tails_joint_at_the_spar():
     area = onp.trapezoid(st.z_upper(0.2, x := onp.linspace(0.2, st.xs, 300)) - st.z_lower(0.2, x), x)  # Ahead of the spar [mm^2]
     assert ribs["joints"]["dive"]["sheet"][i] == pytest.approx(M * 1e3 / (2 * area) / 0.252, rel=0.03)
     V = 3 * M / ribs["length"][i]
-    assert ribs["joints"]["dive"]["shear"][i] < V / (0.79375 * (st.h_web + 0.6) * 1.26) < 0.6
+    assert ribs["joints"]["dive"]["shear"][i] < V / (st.t_rib * (st.h_web + 0.6) * 1.26) < 0.6
+    thin = structures.rib_beams(d.make_design({**params, "construction_settings": {**params["construction_settings"], "rib_sheet": hw.balsa_sheet_stocks[1]}}), perf)["grams"]
+    assert onp.all(ribs["grams"]["edge_down"] > 1.15 * thin["edge_down"]) and ribs["grams"]["edge_down"].min() > 1.7 * thin["edge_down"].min()  # What the sheet of 1/16 in is for
 
 
 @pytest.mark.parametrize("kind", cs.CONSTRUCTIONS)
