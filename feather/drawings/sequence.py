@@ -563,7 +563,7 @@ def _propeller(params, sheets) -> list:
 
 def _first_flight(params, perf) -> list:
     """The last checks, the launch, what the first glides ask of the trim, and the limits."""
-    x, near = balance(params)["x"], pod.shims[0]
+    x = balance(params)["x"]
     out = [
         "Range check, outdoors, the antenna standing as installed, the transmitter in its range-check mode at its manual's distance. Turn the airplane every way, then again with the motor running. Pass: no servo stutters.",
         "Failsafe: hold it by its mount, the motor running slowly, and switch the transmitter off. Pass: the motor stops, and stays off. If not, bind again with the throttle closed.",
@@ -581,9 +581,9 @@ def _first_flight(params, perf) -> list:
         f"Trim, one change a launch. It stalls: {t['down']} click{'s' if t['down'] > 1 else ''} down, 10% faster. It dives: {t['up']} up, 10% slower. Pass: within {t['most']} clicks of the glide's trim. Past that, look for a wrong CG or a twist.",
         f"Use power only once the glide is trimmed: half throttle, short, from the same launch. The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['dive']:.1f}{pull}. Nothing on board measures speed: stay well under.",
         *([] if params.get("motor_down") is None else [
-            "The mix, high up, wings level, the stick let go: open the throttle to 60%, then to full. The nose keeps rising: 1 deg more of it. It drops: 1 deg less. Pass: a steady climb for 3 s.",
-            f"The motor's side, at full throttle, the stick centered: which way does it turn within 5 s? Only if it glides straight, land and put the {near:g} deg shim between the motor's plate and its mount, its thick side (the notch) on the side it turned to. "
-            f"The spinner comes off for it, then the plate's two screws, the same that go back. Still the same way: the {pod.shims[-1]:g} deg one. Pass: it climbs straight for 5 s."]),
+            "The mix, high up, wings level, the stick let go: 60% throttle, then full. The nose keeps rising: 1 deg more of it. It drops: 1 deg less. Pass: a steady climb for 3 s.",
+            "The motor's side: full throttle, high up, the stick centered. Which way does it turn? Pass: straight for 5 s. If not, and only if it glides straight, land and shim the motor.",
+            f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, its thick side (notched) on the side it turned to, and the same screws back. Fly it again. Still that way: the {pod.shims[-1]:g} deg one."]),
     ]
 
 

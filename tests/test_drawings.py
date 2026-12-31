@@ -507,7 +507,8 @@ def test_build_sequence(name):
     assert f"Hang {tail.servo_test_load(params, perf):.0f} g" in text[at("from each arm")] and tail.servo_test_load(params, perf) >= 1.5 * (max(q["full"], q["dive"]) + q["friction"]) / 9.81e-3
     # The throttle's mix, from the design's climb and glide
     (_, part), (_, full) = sequence.throttle_mix(params, perf)
-    assert full == pytest.approx(perf["climb_elevator"] - perf["elevator"]) and 0 < part and f"{part:.1f} deg at 60%, {full:.1f} at full" in text[at("Mix the throttle")]
+    assert leans or not any("Mix the throttle" in s or "shim" in s for s in text)
+    assert not leans or full == pytest.approx(perf["climb_elevator"] - perf["elevator"]) and 0 < part and f"{part:.1f} deg at 60%, {full:.1f} at full" in text[at("Mix the throttle")]
     # The twist has a number, and is checked joined, off its tabs, and covered
     light = jig.twist_light(params)
     assert all(", ".join(f"{g:.2f}" for g, _ in light) in text[at(w)] for w in ("second check", "last check")) and jig.TWIST == (0.25, 0.5)
@@ -516,7 +517,8 @@ def test_build_sequence(name):
     assert "softens near 60 C" in text[at("Set the iron")] and "never over the cradle" in text[at("Shrink the two halves")]
     # The first flight, by the design's own numbers, and the page's limits
     last, t, lim = stages[5][1], sequence.trim_clicks(params, perf), sequence.flight_limits(params, perf)
-    assert len(last) == 10 and f"at {perf['speed']:.1f} m/s" in last[5] and f"most {perf['speed'] / 2:.1f} m/s" in last[4]
+    leans = "motor_down" in params
+    assert len(last) == (11 if leans else 8) and f"at {perf['speed']:.1f} m/s" in last[5] and f"most {perf['speed'] / 2:.1f} m/s" in last[4]
     assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[7] and f"never over {lim['dive']:.1f}" in last[7]
     assert f"{t['down']} click" in last[6] and 1 <= t["down"] <= t["most"] and 0.1 < t["step"] < 0.5
 

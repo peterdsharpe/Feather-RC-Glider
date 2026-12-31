@@ -527,7 +527,7 @@ def test_the_shims_lean_the_shaft_any_way():
     assert {"motor_shim_1deg", "motor_shim_2deg"} <= names and "motor_shim" in " ".join(r["parts"] for r in bom.bom_rows(jig.parts(params)))
     assert not any(p.name.startswith("motor_shim") for p in pod.parts(params)) and pod.shim_parts(load("A_gentle_small")) == []
     last = " ".join(sequence.build_sequence(params, json.loads((ROOT / "designs" / "feather_A.performance.json").read_text()))[-1][1])
-    assert "at full throttle, the stick centered: which way does it turn" in last and "thick side (the notch) on the side it turned to" in last
+    assert "full throttle, high up, the stick centered. Which way does it turn?" in last and "thick side (notched) on the side it turned to" in last
 
 
 def test_the_blades_are_twisted_to_their_pitch():
