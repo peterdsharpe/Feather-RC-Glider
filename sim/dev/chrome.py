@@ -9,6 +9,7 @@ import contextlib, fcntl, subprocess, time, urllib.request
 
 EXE = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
 LOCKS = {9377: "/tmp/feather-sim-gpu.lock", 9378: "/tmp/feather-sim-gpu-2.lock"}  # By port
+INTEL = {9379: "/tmp/feather-sim-intel.lock"}  # A queue of its own, one at a time
 
 
 def _powershell(command: str) -> str:
@@ -16,9 +17,9 @@ def _powershell(command: str) -> str:
 
 
 @contextlib.contextmanager
-def turn(alone: bool):
+def turn(alone: bool, intel: bool = False):
     """Waits for a free place and gives its port."""
-    files = {port: open(path, "w") for port, path in LOCKS.items()}
+    files = {port: open(path, "w") for port, path in (INTEL if intel else LOCKS).items()}
     try:
         port = None
         for f in files.values() if alone else ():  # Always in the same order, so that two of them cannot wait for one another
@@ -42,7 +43,7 @@ def turn(alone: bool):
 def chrome(width: int = 1920, height: int = 1080, flags: tuple = (), alone: bool = False, intel: bool = False):
     from playwright.sync_api import sync_playwright
 
-    with turn(alone) as port:
+    with turn(alone, intel) as port:
         arguments = ",".join(f"'{a}'" for a in ("--headless=new", f"--remote-debugging-port={port}", "--no-first-run", "--force_low_power_gpu" if intel else "--force_high_performance_gpu", "--mute-audio", "--enable-webgpu-developer-features",
                                                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding", f"--window-size={width},{height}", *flags, "about:blank"))
         pid = _powershell(f"$p = Start-Process -PassThru -WindowStyle Hidden '{EXE}' -ArgumentList \"--user-data-dir=$env:TEMP\\feather-sim-rig-{port}\",{arguments}; $p.Id")
