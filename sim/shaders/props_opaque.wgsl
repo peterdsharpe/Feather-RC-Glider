@@ -12,11 +12,12 @@ struct Out {
   @location(5) @interpolate(flat) skin: u32,
 };
 @vertex fn vs(v: Vertex) -> Out {
-  let rel = (place.now * vec4f(local(v, place.air, 0.0), 1.0)).xyz;
-  let was = (place.before * vec4f(local(v, place.air, globals.eye_moved.w), 1.0)).xyz;
+  let rel = (place.now * vec4f(local(v, place.air), 1.0)).xyz;
+  let was = (place.before * vec4f(local(v, place.air_before), 1.0)).xyz;
   return Out(globals.view_proj * vec4f(rel, 1.0), rel, rel - was, (place.now * vec4f(v.normal.xyz, 0.0)).xyz, v.uv, v.tint, v.skin.w);
 }
 
+fn place_of(rel: vec3f) -> vec3f { return rel + globals.eye.xyz; }
 // A normal tilted by the slopes of a height along u and v, by how those run over the picture (Mikkelsen 2010)
 fn tilted(n: vec3f, dx: vec3f, dy: vec3f, ux: vec2f, uy: vec2f, slope: vec2f) -> vec3f {
   let r1 = cross(dy, n);
@@ -64,6 +65,13 @@ fn tilted(n: vec3f, dx: vec3f, dy: vec3f, ux: vec2f, uy: vec2f, slope: vec2f) ->
     s = surface(mix(vec3f(0.012), vec3f(0.16, 0.15, 0.13), smoothstep(0.55, 0.6, room)), tilted(n, dx, dy, ux, uy, bent * 0.03), 0.05);
     s.kind = KIND_COATED;
     s.coat = 1.0;
+    // After sunset there is a lamp on behind some
+    let hour = hash2(floor(place_of(v.rel).xy * 0.31) + 3.0);
+    if (globals.sun.z < -0.02 - 0.12 * hour && hour < 0.45) {
+      s.kind = KIND_GLOW;
+      s.albedo = vec3f(0.62, 0.36, 0.13) * (0.5 + 0.5 * smooth_noise(v.uv * 3.0));
+      s.coat = 1.0 / 255.0; // Some 0.1 kcd/m^2
+    }
   } else if (v.skin == SKIN_CLOTH) {
     // Woven: a grain that shows close by
     let near = 1.0 - smoothstep(0.0004, 0.002, pixel);
