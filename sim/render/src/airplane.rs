@@ -3,7 +3,7 @@
 
 use bytemuck::{Pod, Zeroable};
 use flight::{airplane::WING_STATIONS, Pose};
-use glam::{DMat4, DQuat, DVec3, Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
+use glam::{DMat3, DMat4, DQuat, DVec3, Mat4, Vec2, Vec3, Vec4, Vec4Swizzles};
 
 use crate::{
     airplane_mesh::{Head, Mesh, RINGS, VERTEX},
@@ -38,7 +38,7 @@ const BLURRED: f64 = 0.15;
 const EDGE: f64 = 0.003;
 const RIBBON_UNDER: f64 = 2.5;
 
-const BONES: usize = 14;
+const BONES: usize = 15;
 
 /// As `Shape` in shaders/airplane.wgsl: where everything is, from geometry axes to rel.
 #[repr(C)]
@@ -151,9 +151,15 @@ fn bones(head: &Head, pose: &Pose) -> [DMat4; BONES] {
     let spin = about(axis, DVec3::NEG_X, pose.propeller_angle);
     let fold = about(place(head.pin), DVec3::Z, head.pin[3] as f64 * pose.blade_fold);
     let half = about(axis, DVec3::X, std::f64::consts::PI);
-    all[6] = spin;
-    all[7] = spin * fold;
-    all[8] = spin * half * fold * half;
+    // The motor's lean, as feather.geometry.motor_turn has it: down first, then right
+    let ((sd, cd), (sr, cr)) = ((head.axis[3] as f64).sin_cos(), (head.horn[3] as f64).sin_cos());
+    let stands = DVec3::new(head.hinge[1][3] as f64, 0.0, axis.z);
+    let turn = DMat3::from_cols(DVec3::new(cr * cd, -sr * cd, sd), DVec3::new(sr, cr, 0.0), DVec3::new(-cr * sd, sr * sd, cd));
+    let lean = DMat4::from_translation(stands) * DMat4::from_mat3(turn) * DMat4::from_translation(-stands);
+    all[6] = lean * spin;
+    all[7] = lean * spin * fold;
+    all[8] = lean * spin * half * fold * half;
+    all[14] = lean; // For the blur
     all
 }
 

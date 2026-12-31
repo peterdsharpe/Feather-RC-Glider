@@ -28,6 +28,7 @@ BY_LOOK = {"carbon": "rod", "foamed print": "foamed", "plastic": "black", "soft 
 BONES = [("ruddervator_left|horn_left", 2), ("ruddervator_right|horn_right", 3), ("pushrod_(wire_\\w+_)?left", 4), ("pushrod_(wire_\\w+_)?right", 5),
          ("spinner_yoke|propeller_hub|blade_elastic", 6), ("propeller_blade_1", 7), ("propeller_blade_2", 8), ("hinge_tape_left", 2), ("hinge_tape_right", 3),
          ("fixed_left", 11), ("fixed_right", 12), ("vtail_(mount|strap)|pushrod_guide_[2-9]", 13)]
+TURNS = "|".join(pattern for pattern, bone in BONES if bone in (6, 7, 8))  # With the propeller
 BREAK = 0.10  # Where the boom breaks, if it does: right behind what holds it to the wing [m]
 # Not to be seen from afar: what the pod or the D-box hides, or what is under 3 mm
 HIDDEN = re.compile("motor_plate|motor_mount|avionics_mount|motor_bolts|brick|battery|insert|screw|elastic|root_block|root_fillet|gusset|web|dihedral_brace|riblet|splice|joint|cell_band|belly_glass|ruddervator_\\w+_skin|fixed_\\w+_skin|guide")
@@ -52,7 +53,23 @@ def unpack(mesh):
 
 def read(data, p):
     points = np.frombuffer(data, "<u2", 3 * p["n"][0], p["at"][0]).reshape(-1, 3) * p["step"] + p["low"]
+    if "lean" in p:
+        turn, at = p["lean"]
+        points = (points - at) @ turn + at
     return points, np.frombuffer(data, "<u2" if p["n"][0] < 65536 else "<u4", p["n"][1], p["at"][1]).reshape(-1, 3).astype(int)
+
+
+def lean(design, mesh, boom):
+    """How the motor's shaft stands: (down [rad], right [rad], the point of the boom's axis about which it is turned), as `feather.geometry.motor_turn` has
+    it. The parts that turn with the propeller are read as if it stood along the boom (`read`); the renderer leans them after they have turned."""
+    down, right = (np.radians(float(design["params"].get(k) or 0.0)) for k in ("motor_down", "motor_right"))
+    front = boom[boom[:, 0] < boom[:, 0].min() + 1e-3]
+    at = np.array([design["params"]["x_nose"], 0.0, (front[:, 2].min() + front[:, 2].max()) / 2])
+    (cd, sd), (cr, sr) = ((np.cos(a), np.sin(a)) for a in (down, right))
+    for p in mesh["parts"]:
+        if re.search(TURNS, p["name"]):
+            p["lean"] = np.array([[cr * cd, sr, -cr * sd], [-sr * cd, cr, sr * sd], [sd, 0.0, cd]]), at
+    return down, right, at
 
 
 def subdivided(points, faces, step):
@@ -312,8 +329,11 @@ def save(name, write):
 def main():
     source = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "feather-A" / "analysis" / "page.json"
     page = json.loads(source.read_text())
-    mesh = page["designs"][page["order"][0]]["mesh"]
-    parts, data = unpack(mesh), base64.b64decode(mesh["bytes"])
+    design = page["designs"][page["order"][0]]
+    mesh = design["mesh"]
+    data = base64.b64decode(mesh["bytes"])
+    down, right, stands = lean(design, mesh, read(data, next(p for p in mesh["parts"] if p["name"] == "boom"))[0])
+    parts = unpack(mesh)
     named = {p["name"]: p for p in parts}
     spar, rod = named["spar_cap_top_1"]["points"], named["le_rod"]["points"]
     ribs = np.array(sorted({round(float(np.median(p["points"][:, 1])), 5) for p in parts if re.fullmatch(r"rib_cap_\d\d_top", p["name"])}))
@@ -399,7 +419,7 @@ def main():
     order = np.argsort(spar[:, 1])
     s0, s1 = spar[order[:4]].mean(axis=0), spar[order[-4:]].mean(axis=0)
     four = lambda v, w=0.0: [*v, w]
-    head = np.array([*four(s0, ends.max()), *four(s1), *four(a, BREAK), *four(b), *four(horn), *four(axis), *four(place, turn)], "<f4").tobytes()
+    head = np.array([*four(s0, ends.max()), *four(s1), *four(a, BREAK), *four(b, stands[0]), *four(horn, right), *four(axis, down), *four(place, turn)], "<f4").tobytes()
     blades = sweep(named["propeller_blade_1"], axis).tobytes()
     v = np.concatenate(vertices)
     counts = np.array([len(table), len(v), start, faces.size, *ranges], "<u4").tobytes()

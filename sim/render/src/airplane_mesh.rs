@@ -17,10 +17,11 @@ pub struct Head {
     pub ranges: [[[u32; 2]; 3]; 2],
     /// The right wing's spar at the root (its fourth: the half span) and at the tip: what the wing twists about.
     pub spar: [[f32; 4]; 2],
-    /// The right ruddervator's hinge line, inner end (its fourth: the x at which the boom breaks, if it does) and outer end; the pin in its horn.
+    /// The right ruddervator's hinge line, inner end (its fourth: the x at which the boom breaks, if it does) and outer end (the x of the
+    /// point on the boom's axis about which the motor leans); the pin in its horn (how far the motor leans to the right [rad]).
     pub hinge: [[f32; 4]; 2],
     pub horn: [f32; 4],
-    /// A point of the propeller's axis, which is along x; the pin of blade 1, which is along z, and the turn [rad] that folds the blade.
+    /// A point of the propeller's axis, which is along x before the motor's lean (its fourth: that lean down [rad]); the pin of blade 1, which is along z, and the turn [rad] that folds the blade.
     pub axis: [f32; 4],
     pub pin: [f32; 4],
     /// Of blade 1, by radius: the radius, the angles of its edges [rad], and x at each; the axis's y and z are the last two.

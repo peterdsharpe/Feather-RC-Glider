@@ -12,9 +12,9 @@ struct Blur { @builtin(position) position: vec4f, @location(0) rel: vec3f, @loca
   let angle = f32(i / 6u % PIECES + corner.y) / f32(PIECES) * 2.0 * PI;
   let b = moving.blade[ring];
   let radius = b[0].x;
-  // About the axis: the bone of the still airplane, and the place of the blade's middle
+  // About the axis: the bone of the motor's lean, and the place of the blade's middle
   let place = vec3f(0.5 * (b[0].w + b[1].x), radius * cos(angle), radius * sin(angle)) + vec3f(0.0, moving.blade[0][1].z, moving.blade[0][1].w);
-  let rel = (moving.shapes[0].bones[0] * vec4f(place, 1.0)).xyz;
+  let rel = (moving.shapes[0].bones[14] * vec4f(place, 1.0)).xyz;
   return Blur(moving.clip * vec4f(rel, 1.0), rel, angle, b[0].yz, (b[1].x - b[0].w) / max((b[0].z - b[0].y) * radius, 1e-5));
 }
 
@@ -30,8 +30,8 @@ struct Blur { @builtin(position) position: vec4f, @location(0) rel: vec3f, @loca
   }
   share = min(share / arc, 1.0);
   if (share < 0.002) { discard; }
-  let axis = normalize((moving.shapes[0].bones[0] * vec4f(1, 0, 0, 0)).xyz);
-  let round = (moving.shapes[0].bones[0] * vec4f(0.0, -sin(v.angle), cos(v.angle), 0.0)).xyz;
+  let axis = normalize((moving.shapes[0].bones[14] * vec4f(1, 0, 0, 0)).xyz);
+  let round = (moving.shapes[0].bones[14] * vec4f(0.0, -sin(v.angle), cos(v.angle), 0.0)).xyz;
   var n = normalize(axis - v.pitch * round);
   let view = normalize(-v.rel);
   if (dot(n, view) < 0.0) { n = -n; }

@@ -2,7 +2,7 @@
 
 const STATIONS = 33u;
 const RINGS = 24u;
-struct Shape { bones: array<mat4x4f, 14>, flex: array<vec4f, STATIONS>, boom: vec4f }; // From geometry axes to rel; bend [m], twist [rad], slope, shift [m]; the boom as in airplane.rs
+struct Shape { bones: array<mat4x4f, 15>, flex: array<vec4f, STATIONS>, boom: vec4f }; // From geometry axes to rel; bend [m], twist [rad], slope, shift [m]; the boom as in airplane.rs
 struct Moving {
   shapes: array<Shape, 2>,  // Now; and in the last frame, from this frame's eye
   spar: array<vec4f, 2>,    // The right wing's, at the root (w: the half span) and at the tip (w: 1 if ribbons are drawn for what is thin)

@@ -22,7 +22,6 @@ from feather import constructions
 from feather import design as dsn
 from feather import geometry as geo
 from feather import hardware as hw
-from feather import mass as mass_model
 from feather import propulsion
 from feather import structure
 from feather.analysis import structures
@@ -278,8 +277,12 @@ def contacts(params):
     points += [("pod", [x_nose + pod[k], 0, geo.boom_z - pod["bottom"]], "belly") for k in ("x0", "x2")]
     from feather.cad import wing_mount
 
-    x0, x1, z0 = (float(v) * 1e-3 for v in wing_mount.layout(params)["grip"])
-    points += [("grip", [x, 0, z0], "belly") for x in (x0 + wing_mount.grip["rake"] * 1e-3, x1)]
+    mount = wing_mount.layout(params)
+    if "grip" in mount:  # Designs until 2026-12-31; since then the mount itself is held, and its sleeve on the boom is its lowest part
+        x0, x1, z0 = (float(v) * 1e-3 for v in mount["grip"])
+        points += [("grip", [x, 0, z0], "belly") for x in (x0 + wing_mount.grip["rake"] * 1e-3, x1)]
+    else:
+        points += [("sleeve", [float(mount[k]) * 1e-3, 0, geo.boom_z - float(mount["r_out"]) * 1e-3], "belly") for k in ("x_nose", "x_tail")]
     points += [("tail", [params["x_tail"], 0, geo.boom_z - float(geo.vtail_adapter(params)["outer_radius"])], "tail")]
     return [dict(name=n, at=at, kind=kind) for n, at, kind in points]
 
