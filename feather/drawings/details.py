@@ -828,7 +828,10 @@ def sheet_jig_section(params, perf, ctx):
     rests = jig._rests(params, rails)
     for rest in rests:
         k = int(np.argmin(np.abs(rest.y - y)))
-        page.polygon(Q(rest.sections[k]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
+        page.polygon(Q(rest.sections[k]), fill="#f3dfd0", lw=dr.THIN, zorder=1)  # Beside the rib's pocket, whose floor is cut
+        floor = rest.slots[1 - len(rest.y) + 1].BoundingBox().zmin  # The pockets are its last cuts, one a rib from the root
+        a, b_ = rest.sections[k][:, 0].min(), rest.sections[k][:, 0].max()
+        page.polygon(Q([[a, zb], [b_, zb], [b_, floor], [a, floor]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
     for _, pts in pieces:
         page.polygon(Q(pts), fill=FILL["balsa"], lw=dr.THIN, zorder=3)
     dr._draw_layers(page, layers, Q)
