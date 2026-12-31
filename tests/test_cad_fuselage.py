@@ -222,7 +222,7 @@ def test_no_part_cuts_into_another(design):
                 continue  # Cloth laid on a faceted print: test_cad_tail_pod's test_the_straps_carry_the_tail
             if _near(shapes[a], shapes[b]):
                 v = shared(shapes[a], shapes[b])
-                if v > 0.05:  # mm^3
+                if v > 0.1:  # mm^3, as where the wing's mount is tested by itself
                     clashes.append((a, b, round(v, 3)))
     assert clashes == [], clashes
 

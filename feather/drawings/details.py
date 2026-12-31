@@ -245,7 +245,7 @@ def sheet_wing_mount(params, perf, ctx):
     page.dimension(Q([-3, zb]), Q([-3, 0]), 0.2, f"boom axis {-zb:.1f}")
     # Plan
     s1 = 1 / dr.IN
-    o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.6])
+    o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.42])
     P = _draw(page, [(boom, FILL["boom"]), (mount, FILL["printed"])], "top", o2, s1)
     P2 = _draw(page, [(inner["root_block"], fills["root_block"])], "top", o2 - [0, 0.9], s1)
     page.text(P([0, 11]), "The pylon from above, 1:1", weight="bold")

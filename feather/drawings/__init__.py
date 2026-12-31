@@ -1543,7 +1543,7 @@ def _sheet_joining(params, parts) -> list:
         for side in (1, -1):
             for x in (le, te):
                 page.line(T(np.stack([x, side * y_ * np.cos(g), 0 * x], axis=1)), color=DIM, lw=THIN, zorder=2)
-    page.text((EDGE, F(np.array([0, 0, hi[2]]))[1] + 0.12), f"From behind, 1:{n:g}", weight="bold")
+    page.text((EDGE + 1.8, F(np.array([0, 0, hi[2]]))[1] + 0.12), f"From behind, 1:{n:g}", weight="bold")  # Clear of the first stand's balloon
     page.text((EDGE, T(np.array([lo[0], 0, 0]))[1] + 0.12), f"From above, 1:{n:g}", weight="bold")
     page.dimension(F(np.array([0, lo[1], lo[2]])), F(np.array([0, hi[1], lo[2]])), -0.2, f"{hi[1] - lo[1]:.1f}", text_side=1)
     page.dimension(F(np.array([0, hi[1], lo[2]])), F(np.array([0, hi[1], hi[2]])), -0.2, f"{hi[2] - lo[2]:.1f}", text_side=1)
