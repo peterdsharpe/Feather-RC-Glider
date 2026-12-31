@@ -194,7 +194,14 @@ async function fly() {
   const out = {};
   document.querySelector('[role=tab][aria-controls=fly]').click();
   out.before = { loaded: !!window.FeatherSimulator, says: $('#fly [data-say]').textContent };
-  $('#fly [data-start]').click();
+  // A browser that refuses a shader, and one that shows nothing: no dead scene, but a way out
+  out.fails = [];
+  for (const how of ['refused', 'blank']) {
+    window.standInFails = how; $('#fly [data-start]').click();
+    for (let k = 0; k < 200 && !$('[data-copy]'); k++) await wait(0.05);
+    out.fails.push([$('#fly [data-say]').textContent, $('[data-copy]').dataset.copy, !!$('.fly.flying')]); $('[data-copy]').remove();
+  }
+  window.standInFails = null; $('#fly [data-start]').click();
   for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
   if (!$('.fly.flying')) throw new Error($('#fly').textContent);
   const flight = $('.fly').viewer, sim = window.standIn;
@@ -261,6 +268,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert "error" not in seen, seen["error"]
     assert not seen["before"]["loaded"] and "MB" in seen["before"]["says"]
     assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
+    for (says, error, flying), what in zip(seen["fails"], ("Validation Error", "one color")):
+        assert "Edge may work" in says and "Chrome " in says and what in error and "Mozilla" in error and not flying
     assert seen["level"] == ""  # No level of the visitor's own: the module finds one
     assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
     assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]
