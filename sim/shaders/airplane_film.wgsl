@@ -12,7 +12,7 @@ const HAZE = 0.01;  // What it scatters, as clear polyester film's data sheets h
   let p = moving.clip * vec4f(now.rel, 1.0);
   // Shadows on it are too faint to see: it has the sun as a point over the airplane has it
   let over = moving.shapes[0].bones[0][3].xyz + globals.light.xyz * 1.5;
-  let sun = sun_light(over) * cloud_light(over) * sun_visibility(over, globals.light.xyz, vec2u(0u));
+  let sun = sun_light(over) * cloud_light(over) * sun_visibility_simple(over, globals.light.xyz, vec2u(0u));
   return Out(vec4f(p.xy, p.z * (1.0 + 0.0005 / max(p.w, 0.02)), p.w), now.rel, sun, now.normal, now.rel - placed(1u, v, vec3f(0, 1, 0)).rel, v.place, v.uv, 0u);
 }
 

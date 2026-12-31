@@ -58,3 +58,17 @@ fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   }
   return mix(lit / f32(TAPS), 1.0, end);
 }
+
+// The same by two looks, with an edge of a texel or two whatever throws it
+fn sun_visibility_simple(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
+  let noise = noise_at(pixel);
+  let distance = length(rel) * (1.0 + 0.12 * noise.z);
+  let i = i32(dot(select(vec4f(0.0), vec4f(1.0), vec4f(distance) > globals.cascade_far), vec4f(1.0)));
+  if (i == 4) { return 1.0; }
+  let texel = globals.cascade_texel[i];
+  let p = (globals.cascades[i] * vec4f(rel + normal * texel * 2.4 + globals.light.xyz * texel, 1.0)).xyz;
+  let o = vogel(0, 1, noise.x * 2.0 * PI) * 1.5 / f32(textureDimensions(shadow_map).x);
+  let uv = vec2f(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y);
+  let lit = 0.5 * (textureSampleCompareLevel(shadow_map, samp_shadow, uv + o, i, p.z) + textureSampleCompareLevel(shadow_map, samp_shadow, uv - o, i, p.z));
+  return mix(lit, 1.0, smoothstep(0.9, 1.0, distance / globals.cascade_far[3]));
+}

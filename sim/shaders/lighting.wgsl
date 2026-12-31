@@ -7,6 +7,8 @@
 @group(1) @binding(4) var around_both: texture_2d_array<f32>; // Light and opening (shaders/occlusion.wgsl), settled, at half the size
 @group(1) @binding(5) var picture_before: texture_2d<f32>;
 
+override SIMPLE: bool = false; // At the low level: no mirrored things, no contact shadows, and the others with an even soft edge
+
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
 fn depth_at(uv: vec2f) -> f32 { return textureLoad(g_depth, clamp(vec2i(uv * globals.size.xy), vec2i(0), vec2i(globals.size.xy) - 1), 0); }
@@ -95,7 +97,7 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
   var around = around_at(v.uv, globals.lens.z / depth, s.normal);
   around.sky = min(around.sky, s.occlusion);
   let coat = select(0.0, s.coat, s.kind == KIND_COATED);
-  if (s.roughness < 0.3 || coat > 0.0) {
+  if (!SIMPLE && (s.roughness < 0.3 || coat > 0.0)) {
     around.mirror = mirror_ray(rel + s.normal * length(rel) * 0.001, reflect(-view, s.normal), noise.y);
     around.mirror.a *= max(smoothstep(0.3, 0.15, s.roughness), coat);
   }
@@ -103,9 +105,14 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
   if (sun.g > 0.0 && (dot(s.normal, globals.light.xyz) > 0.0 || s.kind == KIND_LEAF)) {
     // Sheets and panels lit from behind are looked at from their lit side, or they would be in their own shadow
     let behind = s.kind == KIND_LEAF && s.coat > 0.0 && dot(s.normal, globals.light.xyz) < 0.0;
-    let seen = sun_visibility(rel, select(s.normal, -s.normal, behind), pixel);
+    let facing = select(s.normal, -s.normal, behind);
+    if (SIMPLE) {
+      sun *= sun_visibility_simple(rel, facing, pixel);
+    } else {
+    let seen = sun_visibility(rel, facing, pixel);
     sun *= seen;
     if (seen > 0.0 && !behind && depth > globals.lens.z / 80.0) { sun *= contact(rel, s.normal, noise.w); }
+    }
   }
   return vec4f(exposed(through_air(shade_in(s, view, sun, around), rel, v.uv)), 1.0);
 }

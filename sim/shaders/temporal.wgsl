@@ -7,6 +7,8 @@
 @group(1) @binding(2) var motion: texture_2d<f32>;
 @group(1) @binding(3) var depth: texture_depth_2d;
 
+override SIMPLE: bool = false; // At the low level: neighbours by a cross of five, nothing held
+
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
 fn squash(c: vec3f) -> vec3f {
@@ -71,15 +73,22 @@ fn thin(mid: f32, cross_: vec4f, corners: vec4f) -> bool { // Left, up, right, d
   }
   let a = max(pixel - 1, vec2i(0));
   let b = min(pixel + 1, size - 1);
-  let lu = seen(a);
   let u = seen(vec2i(pixel.x, a.y));
-  let ru = seen(vec2i(b.x, a.y));
   let l = seen(vec2i(a.x, pixel.y));
   let m = seen(pixel);
   let r = seen(vec2i(b.x, pixel.y));
-  let ld = seen(vec2i(a.x, b.y));
   let d = seen(vec2i(pixel.x, b.y));
-  let rd = seen(b);
+  // The corners, or what the cross says of them
+  var lu = 0.5 * (l + u);
+  var ru = 0.5 * (r + u);
+  var ld = 0.5 * (l + d);
+  var rd = 0.5 * (r + d);
+  if (!SIMPLE) {
+    lu = seen(a);
+    ru = seen(vec2i(b.x, a.y));
+    ld = seen(vec2i(a.x, b.y));
+    rd = seen(b);
+  }
   let mean = (lu + u + ru + l + m + r + ld + d + rd) / 9.0;
   let square = (lu * lu + u * u + ru * ru + l * l + m * m + r * r + ld * ld + d * d + rd * rd) / 9.0;
   let low = min(min(min(lu, u), min(ru, l)), min(min(min(m, r), min(ld, d)), rd));
@@ -106,9 +115,9 @@ fn thin(mid: f32, cross_: vec4f, corners: vec4f) -> bool { // Left, up, right, d
   let still = length(shift - (v.uv - uv_before(rel_of(v.uv, max(nearest, 1e-7)), vec3f(0.0)))) * globals.out_size.y < 0.1;
   var hold = max(floor(kept / 32.0) - 1.0, 0.0);
   let was_held = still && hold > 0.0; // What is held from now on may still have the color of something that has passed: once it is as all else
-  if (still && thin(m.x, vec4f(l.x, u.x, r.x, d.x), vec4f(lu.x, ru.x, rd.x, ld.x))) { hold = 7.0; }
+  if (!SIMPLE && still && thin(m.x, vec4f(l.x, u.x, r.x, d.x), vec4f(lu.x, ru.x, rd.x, ld.x))) { hold = 7.0; }
   if (!still) { hold = 0.0; }
-  if (hold > 0.0) { // What nothing else holds must not grow by the sharp filter's overshoot, frame by frame
+  if (!SIMPLE && hold > 0.0) { // What nothing else holds must not grow by the sharp filter's overshoot, frame by frame
     let a = vec2i(floor(uv * globals.out_size.xy - 0.5));
     var least = vec3f(1e9);
     var most = vec3f(-1e9);

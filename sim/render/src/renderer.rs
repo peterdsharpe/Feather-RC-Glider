@@ -288,7 +288,8 @@ impl Renderer {
 
         breathe().await;
         let eye = Eye::new(&gpu);
-        let picture = Picture::new(&gpu, &layouts);
+        let mut picture = Picture::new(&gpu, &layouts);
+        picture.low = quality.level == Level::Low;
         breathe().await;
         let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets))];
         breathe().await;
@@ -327,9 +328,10 @@ impl Renderer {
             self.shared.shadow = shadow_map(&self.gpu, quality.level);
             self.cascade_views = cascade_views(&self.shared.shadow);
             self.drawn = [None; 4];
+            self.picture.low = quality.level == Level::Low;
             [self.world, self.land] = world_groups(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
-        if quality.scale != before.scale || quality.budget != before.budget {
+        if quality.level != before.level || quality.scale != before.scale || quality.budget != before.budget {
             self.resize(self.targets.out, quality.scale);
         }
     }
@@ -364,7 +366,7 @@ impl Renderer {
         self.keep_to_budget();
         let last = self.last;
         let globals = self.globals_of(scene);
-        let lens = scene.camera.aperture > 0.0 || last.is_some_and(|l| l.moves_on(scene, self.targets.out.1 as f64));
+        let lens = self.quality.level > Level::Low && (scene.camera.aperture > 0.0 || last.is_some_and(|l| l.moves_on(scene, self.targets.out.1 as f64)));
         self.gpu.queue.write_buffer(&self.fixed.globals, 0, bytemuck::bytes_of(&globals));
         for (i, m) in globals.cascades.iter().enumerate() {
             let mut bytes = [0u8; 80];
@@ -437,8 +439,9 @@ impl Renderer {
             self.last = None;
             self.frame = 0;
         }
-        // As many places as it takes for each canvas pixel to be met by eight; of a still picture, a new one each time
-        let samples = if self.still { 1024 } else { (8.0 / (self.scale * self.scale).min(1.0)).ceil() as u64 };
+        let averaged = (self.targets.averaged.0 as f64, self.targets.averaged.1 as f64);
+        // As many places as it takes for each pixel of what is averaged to be met by eight; of a still picture, a new one each time
+        let samples = if self.still { 1024 } else { (8.0 / (w * h / (averaged.0 * averaged.1)).min(1.0)).ceil() as u64 };
         let i = self.frame % samples + 1;
         let jitter = DVec4::new((halton(i, 2) - 0.5) * 2.0 / w, (halton(i, 3) - 0.5) * 2.0 / h, 0.0, 0.0);
         let plain = proj * view;
@@ -455,8 +458,9 @@ impl Renderer {
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];
         for k in 0..4 {
-            // The far two by turns: what moves out there moves by less than their texels in a few frames
-            let due = [true, true, self.frame % 2 == 0, self.frame % 4 == 1][k];
+            // The far two by turns: what moves out there moves by less than their texels in a few frames. At the low level all four, one to a frame
+            let turns = if self.quality.level == Level::Low { [(2, 0), (4, 1), (8, 3), (8, 7)] } else { [(1, 0), (1, 0), (2, 0), (4, 1)] };
+            let due = self.frame % turns[k].0 == turns[k].1;
             let stands = self.drawn[k].filter(|d| !due && !c.cut && d.light.dot(light) > 0.999999);
             let drawn = stands.unwrap_or_else(|| {
                 let near = if k == 0 { c.near } else { CASCADES[k - 1] * 0.9 };
@@ -481,7 +485,7 @@ impl Renderer {
             sun: four(sun, scene::SUN * gain),
             moon: four(moon_direction(scene.weather.hour, scene.weather.day), moon_light(scene.weather.hour, scene.weather.day) * gain),
             size: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32),
-            out_size: Vec4::new(self.targets.out.0 as f32, self.targets.out.1 as f32, 1.0 / self.targets.out.0 as f32, 1.0 / self.targets.out.1 as f32),
+            out_size: Vec4::new(averaged.0 as f32, averaged.1 as f32, 1.0 / averaged.0 as f32, 1.0 / averaged.1 as f32),
             jitter: Vec4::new(jitter.x as f32, jitter.y as f32, before.jitter[0], before.jitter[1]),
             lens: Vec4::new((c.fov / 2.0).tan() as f32, aspect as f32, c.near as f32, (exposure / gain) as f32),
             clock: Vec4::new((scene.time % 4096.0) as f32, (self.frame % 65536) as f32, scene.weather.hour as f32, scene.weather.day as f32),
@@ -494,7 +498,7 @@ impl Renderer {
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power * gain),
             picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
-            focus: Vec4::new(c.focus as f32, brighter as f32, 0.0, 0.0),
+            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.picture.low { 4.0 } else { 2.0 }),
         }
     }
 }

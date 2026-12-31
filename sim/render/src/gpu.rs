@@ -60,6 +60,8 @@ pub struct Draw<'a> {
     pub topology: wgpu::PrimitiveTopology,
     pub cull: Option<wgpu::Face>,
     pub into: Into,
+    /// The shader's `override`s that are not as it has them.
+    pub set: &'a [(&'a str, f64)],
 }
 
 impl Default for Draw<'_> {
@@ -74,6 +76,7 @@ impl Default for Draw<'_> {
             topology: wgpu::PrimitiveTopology::TriangleList,
             cull: None,
             into: Into::Opaque,
+            set: &[],
         }
     }
 }
@@ -106,6 +109,7 @@ impl Gpu {
     pub fn draw(&self, d: Draw) -> wgpu::RenderPipeline {
         let module = self.shader(d.source);
         let layout = self.pipeline_layout(d.label, d.layouts);
+        let compiled = wgpu::PipelineCompilationOptions { constants: d.set, ..Default::default() };
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         let targets: Vec<_> = match d.into {
             Into::Opaque => GBUFFER.iter().map(|&f| plain(f)).collect(),
@@ -132,7 +136,7 @@ impl Gpu {
             primitive: wgpu::PrimitiveState { topology: d.topology, cull_mode: d.cull, ..Default::default() },
             depth_stencil,
             multisample: wgpu::MultisampleState { count: if matches!(d.into, Into::Own { .. }) { 4 } else { 1 }, ..Default::default() },
-            fragment: d.fs.map(|fs| wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &targets }),
+            fragment: d.fs.map(|fs| wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: compiled.clone(), targets: &targets }),
             multiview_mask: None,
             cache: None,
         })

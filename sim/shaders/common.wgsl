@@ -15,7 +15,7 @@ struct Globals {
   sun: vec4f,               // Toward the sun; w: illuminance above the atmosphere [klx]
   moon: vec4f,              // Toward the moon; w: the same
   size: vec4f,              // Of the picture as rendered [px], and 1 / size
-  out_size: vec4f,          // Of the canvas
+  out_size: vec4f,          // Of what is averaged over time: the canvas's, at the low level the same as `size`
   jitter: vec4f,            // Of this frame and of the last [clip units]
   lens: vec4f,              // tan(half the vertical field of view), aspect, near plane [m], exposure (luminance times this is 1 at white)
   clock: vec4f,             // Time [s, wraps at 4096], frame number (wraps at 65536), hour, day of the year
@@ -28,7 +28,7 @@ struct Globals {
   cascade_depth: vec4f,     // From each one's near plane to its far one, along the light [m]
   light: vec4f,             // Toward what lights the world and throws the shadows, the sun or, once that is well down, the moon; w: its illuminance above the atmosphere [klx]
   picture: vec4f,           // Level of quality (0 to 3); 1 if all stands still and frames are averaged; night to the eye (0 to 1); aperture [m]
-  focus: vec4f,             // Distance in focus [m]; the exposure over the last frame's; spare
+  focus: vec4f,             // Distance in focus [m]; the exposure over the last frame's; pixels of the picture as rendered to one of the canvas; and to one of the light from around
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
