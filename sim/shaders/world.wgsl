@@ -29,6 +29,8 @@ fn wind_at(world: vec2f) -> vec2f {
 @group(0) @binding(22) var ground_open: texture_2d<f32>;        // Share of the sky that the ground sees over the mountains, SHADE_HALF.x about
 
 const LAYER_HALF = array(512.0, 3072.0, 12288.0, 49152.0); // Half of each square's side [m]
+// The same for one that is not known beforehand: an array's place in it is slow to look up on an Intel
+fn layer_half(k: i32) -> f32 { return select(768.0 * f32(1u << (2u * u32(k))), 512.0, k == 0); }
 const SEAM = 0.1; // Over this last share of its half side a square goes over into the next
 const COVER_HALF = 1024.0;
 const SHADE_HALF = vec2f(3072.0, 49152.0);

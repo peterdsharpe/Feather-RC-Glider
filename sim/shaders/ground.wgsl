@@ -1,6 +1,6 @@
 // The valley's surface: its height at any detail, and what it is made of.
 
-struct Tile { corner: vec2f, step: f32, reach: f32 }; // South-west corner, world axes; its grid's step and to what distance its level goes [m]
+struct Tile { corner: vec2f, step: f32, reach: f32, over: f32 }; // South-west corner, world axes; its grid's step and to what distance its level goes; the eye's height over the ground [m]
 struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
 
 @group(1) @binding(0) var<storage, read> tiles: array<Tile>;
@@ -15,8 +15,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
 @group(2) @binding(0) var colors: texture_2d_array<f32>;
 @group(2) @binding(1) var shapes: texture_2d_array<f32>;
 
-fn ground_under_eye() -> f32 { return height_of(globals.eye.xy, 2.0); }
-
 fn height_mip(t: texture_2d<f32>, world: vec2f, half: f32, mip: i32) -> f32 {
   let n = vec2i(textureDimensions(t, mip));
   let p = (world + half) / (2.0 * half) * vec2f(n) - 0.5;
@@ -27,12 +25,12 @@ fn height_mip(t: texture_2d<f32>, world: vec2f, half: f32, mip: i32) -> f32 {
 }
 // Of one square, `detail` being how often the finest step of half a metre is doubled
 fn height_in(k: i32, world: vec2f, detail: f32) -> f32 {
-  let own = array(0.0, 2.0, 4.585, 6.585)[k]; // Of its own cells
+  let own = select(log2(layer_half(k) / LAYER_HALF[0]), 2.0, k == 1); // Of its own cells
   var most = 6;
   let mip = clamp(detail - own, 0.0, f32(most));
   let a = i32(mip);
   let b = min(a + 1, most);
-  let half = LAYER_HALF[k];
+  let half = layer_half(k);
   switch k {
     case 0: { return mix(height_mip(ground_height, world, half, a), height_mip(ground_height, world, half, b), mip - f32(a)); }
     case 1: { return mix(height_mip(ground_height_wide, world, half, a), height_mip(ground_height_wide, world, half, b), mip - f32(a)); }
@@ -45,8 +43,8 @@ struct Within { k: i32, over: f32 };
 fn within(world: vec2f) -> Within {
   let far = max(abs(world.x), abs(world.y));
   var k = 0;
-  while (k < 3 && far >= LAYER_HALF[k]) { k++; }
-  return Within(k, select(saturate((far / LAYER_HALF[k] - 1.0 + SEAM) / SEAM), 0.0, k == 3));
+  while (k < 3 && far >= layer_half(k)) { k++; }
+  return Within(k, select(saturate((far / layer_half(k) - 1.0 + SEAM) / SEAM), 0.0, k == 3));
 }
 fn height_of(world: vec2f, detail: f32) -> f32 {
   let w = within(world);
@@ -56,7 +54,7 @@ fn height_of(world: vec2f, detail: f32) -> f32 {
 }
 
 fn slope_in(k: i32, world: vec2f, dx: vec2f, dy: vec2f) -> vec2f {
-  let side = 2.0 * LAYER_HALF[k];
+  let side = 2.0 * layer_half(k);
   let uv = world / side + 0.5;
   switch k {
     case 0: { return textureSampleGrad(slope_0, samp_repeat, uv, dx / side, dy / side).xy; }
@@ -66,7 +64,7 @@ fn slope_in(k: i32, world: vec2f, dx: vec2f, dy: vec2f) -> vec2f {
   }
 }
 fn color_in(k: i32, world: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
-  let side = 2.0 * LAYER_HALF[k];
+  let side = 2.0 * layer_half(k);
   let uv = world / side + 0.5;
   switch k {
     case 0: { return textureSampleGrad(ground_color, samp_repeat, uv, dx / side, dy / side).rgb; }
@@ -191,7 +189,7 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   let meadow = max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && ground_cover_at(world.xy) <= COVER_LONG;
   if (meadow) {
-    color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance));
+    if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
     normal = no_mirror(normal, normalize(-rel));
   }
   var s = surface(color, normal, roughness);
