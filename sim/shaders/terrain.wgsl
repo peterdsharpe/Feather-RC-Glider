@@ -1,11 +1,11 @@
 // The ground's tiles: a grid that goes over into the next coarser one toward the edge of its reach.
 
-@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
-  let t = tiles[i];
-  var grid = vec2f(f32(v % 33u), f32(v / 33u));
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out { return point(tiles[i], vec2u(v % 33u, v / 33u)); }
+@vertex fn vs_low(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out { return point(tiles[i], vec2u(v % 17u, v / 17u)); }
+fn point(t: Tile, corner: vec2u) -> Out {
+  var grid = vec2f(corner);
   let flat_ = t.corner + grid * t.step - globals.eye.xy;
-  let over = globals.eye.z - ground_under_eye();
-  let far = sqrt(dot(flat_, flat_) + over * over);
+  let far = sqrt(dot(flat_, flat_) + t.over * t.over);
   let morph = saturate((far / t.reach - 0.8) / 0.18);
   grid -= fract(grid * 0.5) * 2.0 * morph;
   let world = t.corner + grid * t.step;

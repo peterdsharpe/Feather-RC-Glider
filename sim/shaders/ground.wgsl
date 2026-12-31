@@ -1,6 +1,6 @@
 // The valley's surface: its height at any detail, and what it is made of.
 
-struct Tile { corner: vec2f, step: f32, reach: f32 }; // South-west corner, world axes; its grid's step and to what distance its level goes [m]
+struct Tile { corner: vec2f, step: f32, reach: f32, over: f32 }; // South-west corner, world axes; its grid's step and to what distance its level goes; the eye's height over the ground [m]
 struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
 
 @group(1) @binding(0) var<storage, read> tiles: array<Tile>;
@@ -14,8 +14,6 @@ struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
 @group(1) @binding(8) var color_3: texture_2d<f32>;
 @group(2) @binding(0) var colors: texture_2d_array<f32>;
 @group(2) @binding(1) var shapes: texture_2d_array<f32>;
-
-fn ground_under_eye() -> f32 { return height_of(globals.eye.xy, 2.0); }
 
 fn height_mip(t: texture_2d<f32>, world: vec2f, half: f32, mip: i32) -> f32 {
   let n = vec2i(textureDimensions(t, mip));
@@ -191,7 +189,7 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   let meadow = max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && ground_cover_at(world.xy) <= COVER_LONG;
   if (meadow) {
-    color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance));
+    if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
     normal = no_mirror(normal, normalize(-rel));
   }
   var s = surface(color, normal, roughness);
