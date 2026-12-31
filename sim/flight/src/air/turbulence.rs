@@ -1,0 +1,223 @@
+//! Gusts: a box of random eddies, free of divergence, of one range of sizes; the air is the sum of five copies of it, each four times as large as the
+//! last, as strong at each height as the measured spectra of the surface layer ask, carried along by the wind and slowly changing.
+
+use glam::{DVec3, dvec3};
+
+use super::day::Day;
+
+/// Points along a side of the box, and how many of them the middle wavelength of its eddies takes.
+const N: usize = 64;
+const WAVE: f64 = 10.0;
+/// Copies of the box, and the middle wavelength of the smallest [m]. A copy holds wavelengths of a quarter to four times its own.
+pub const BANDS: usize = 5;
+pub const SMALLEST: f64 = 1.6;
+/// Those that are sampled at every call; the larger ones are smooth enough for `atmosphere`'s cells.
+pub const FINE: usize = 2;
+
+pub fn wavelength(band: usize) -> f64 {
+    SMALLEST * 4f64.powi(band as i32)
+}
+
+pub struct Turbulence {
+    /// Two boxes of three components of rms 1, padded to four.
+    boxes: [Vec<[f32; 4]>; 2],
+    /// How fast the wind carries each copy [m/s], where it began [m], and how fast its two halves pass one another, which changes them [m/s].
+    pub carried: [DVec3; BANDS],
+    offsets: [DVec3; BANDS],
+    pub churn: [f64; BANDS],
+}
+
+/// A good and quick mixing of bits (splitmix64).
+pub fn hash(mut z: u64) -> u64 {
+    z = z.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
+/// The `k`th of a seed's numbers, 0 to 1.
+pub fn chance(seed: u64, k: u64) -> f64 {
+    (hash(seed ^ hash(k)) >> 11) as f64 / (1u64 << 53) as f64
+}
+
+impl Turbulence {
+    pub fn new(seed: u64) -> Self {
+        // Waves with Kolmogorov's spectrum inside a window that falls to 0 at a quarter and four times the middle wavelength, so that the copies'
+        // windows add up to 1. Each is across its own direction: no divergence. The real and the imaginary part are two boxes
+        let mut waves = vec![[[0f32; 2]; N * N * N]; 3];
+        let mut energy = 0.0;
+        let signed = |i: usize| if i < N / 2 { i as f64 } else { i as f64 - N as f64 };
+        let mut draws = 0;
+        let mut gauss = || {
+            draws += 1;
+            let (a, b) = (chance(seed, 2 * draws), chance(seed, 2 * draws + 1));
+            let (r, phi) = ((-2.0 * (1.0 - a).ln()).sqrt(), std::f64::consts::TAU * b);
+            [r * phi.cos(), r * phi.sin()]
+        };
+        for index in 0..N * N * N {
+            let k = dvec3(signed(index % N), signed(index / N % N), signed(index / (N * N)));
+            let m = k.length();
+            let x = (m * WAVE / N as f64).max(1e-9).log(4.0);
+            if x.abs() >= 1.0 {
+                continue;
+            }
+            let window = (std::f64::consts::FRAC_PI_2 * x).cos().powi(2);
+            // What reading between the points will take from the wave is given to it beforehand
+            let sinc = |v: f64| if v == 0.0 { 1.0 } else { (std::f64::consts::PI * v / N as f64).sin() / (std::f64::consts::PI * v / N as f64) };
+            let kept = (sinc(k.x) * sinc(k.y) * sinc(k.z)).powi(2);
+            let size = (m.powf(-5.0 / 3.0 - 2.0) * window).sqrt();
+            let [a, b, c] = [gauss(), gauss(), gauss()];
+            for part in 0..2 {
+                let v = dvec3(a[part], b[part], c[part]);
+                let across = (v - k * (v.dot(k) / (m * m))) * size;
+                energy += across.length_squared();
+                for (wave, value) in waves.iter_mut().zip(across.to_array()) {
+                    wave[index][part] = (value / kept) as f32;
+                }
+            }
+        }
+        let scale = (3.0 / energy).sqrt() * std::f64::consts::SQRT_2; // Each of the two parts holds half of the energy
+        let mut boxes = [vec![[0f32; 4]; N * N * N], vec![[0f32; 4]; N * N * N]];
+        for (c, wave) in waves.iter_mut().enumerate() {
+            transform(wave);
+            for (index, value) in wave.iter().enumerate() {
+                boxes[0][index][c] = value[0] * scale as f32;
+                boxes[1][index][c] = value[1] * scale as f32;
+            }
+        }
+        let offsets = std::array::from_fn(|b| dvec3(chance(seed, 1 << 40 | b as u64), chance(seed, 2 << 40 | b as u64), chance(seed, 3 << 40 | b as u64)) * 1e4);
+        Self { boxes, carried: [DVec3::ZERO; BANDS], offsets, churn: [0.0; BANDS] }
+    }
+
+    /// The eddies of one copy: each component of rms 1.
+    #[inline]
+    pub fn band(&self, band: usize, p: DVec3, t: f64) -> DVec3 {
+        let per_metre = WAVE / wavelength(band);
+        let q = (p - self.carried[band] * t) * per_metre + self.offsets[band];
+        let apart = dvec3(0.36, 0.48, 0.8) * (0.5 * self.churn[band] * t * per_metre);
+        let (a, b) = (self.sample(0, q + apart), self.sample(1, q - apart));
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        dvec3(((a[0] + b[0]) * s) as f64, ((a[1] + b[1]) * s) as f64, ((a[2] + b[2]) * s) as f64)
+    }
+
+    #[inline]
+    fn sample(&self, which: usize, q: DVec3) -> [f32; 4] {
+        let low = q.floor();
+        let f = (q - low).as_vec3();
+        let (x, y, z) = (low.x as i64 as usize & (N - 1), low.y as i64 as usize & (N - 1), low.z as i64 as usize & (N - 1));
+        let (x1, y1, z1) = ((x + 1) & (N - 1), (y + 1) & (N - 1), (z + 1) & (N - 1));
+        let values: &[[f32; 4]; N * N * N] = self.boxes[which].as_slice().try_into().unwrap_or_else(|_| unreachable!());
+        let row = |y: usize, z: usize| {
+            let at = (z * N + y) * N;
+            let (a, b) = (&values[at + x], &values[at + x1]);
+            std::array::from_fn::<f32, 4, _>(|c| a[c] + f.x * (b[c] - a[c]))
+        };
+        let mix = |a: [f32; 4], b: [f32; 4], s: f32| std::array::from_fn::<f32, 4, _>(|c| a[c] + s * (b[c] - a[c]));
+        mix(mix(row(y, z), row(y1, z), f.y), mix(row(y, z1), row(y1, z1), f.y), f.z)
+    }
+}
+
+/// The Fourier transform of a box along all three axes, in place.
+fn transform(values: &mut [[f32; 2]]) {
+    let turns: Vec<[f32; 2]> = (0..N / 2).map(|i| (std::f64::consts::TAU * i as f64 / N as f64).sin_cos()).map(|(s, c)| [c as f32, s as f32]).collect();
+    let bits = N.trailing_zeros();
+    // Lines of eight side by side, for the cache's sake and the vector unit's
+    const SIDE: usize = 8;
+    let mut line = [[[0f32; SIDE]; 2]; N];
+    for stride in [1, N, N * N] {
+        let starts: Vec<usize> = (0..N * N * N).filter(|i| i / stride % N == 0).collect();
+        for group in starts.chunks_exact(SIDE) {
+            for i in 0..N {
+                let to = &mut line[(i as u32).reverse_bits() as usize >> (32 - bits)];
+                for (s, start) in group.iter().enumerate() {
+                    [to[0][s], to[1][s]] = values[start + i * stride];
+                }
+            }
+            let mut half = 1;
+            while half < N {
+                for block in (0..N).step_by(2 * half) {
+                    for i in 0..half {
+                        let [c, s] = turns[i * (N / 2 / half)];
+                        let (low, high) = line.split_at_mut(block + i + half);
+                        let (a, b) = (&mut low[block + i], &mut high[0]);
+                        for l in 0..SIDE {
+                            let (re, im) = (b[0][l] * c - b[1][l] * s, b[0][l] * s + b[1][l] * c);
+                            (b[0][l], b[1][l]) = (a[0][l] - re, a[1][l] - im);
+                            a[0][l] += re;
+                            a[1][l] += im;
+                        }
+                    }
+                }
+                half *= 2;
+            }
+            for (i, from) in line.iter().enumerate() {
+                for (s, start) in group.iter().enumerate() {
+                    values[start + i * stride] = [from[0][s], from[1][s]];
+                }
+            }
+        }
+    }
+}
+
+/// How strong each copy is at a place: the rms along the wind, across it and up [m/s].
+///
+/// The wind's part: the spectra of Kaimal et al. (1972) over flat Kansas, which go by height over wavelength. The rms of a copy whose eddies have the
+/// wavelength L is sqrt(a x / (1 + b x)^(5/3)) u*, x = height / L (upward: b x^(5/3)); a and b are the least squares fit of the sum of the
+/// copies' one-dimensional spectra to Kaimal's (`wind_check.py` shows it). What is larger than the largest copy is in that one.
+///
+/// The sun's part: the inertial range below the thermals, by the dissipation in a mixed layer, 0.4 w*^3 / zi (Kaimal et al. 1976), up and down less
+/// where the ground is nearer than the eddy is wide. The largest copies have less of it, as the thermals themselves are there.
+pub fn strengths(height: f64, friction: f64, wake: (f64, f64), w_star: f64, rising: f64, day: &Day) -> [[f64; 3]; BANDS] {
+    // Stable air holds the eddies small; above the surface layer they grow no more, and fade toward the top of what the wind stirs
+    let stirred = (0.25 * friction / 1.06e-4).clamp(40.0, 1200.0); // Coriolis' parameter at 47 N
+    let h = height.max(0.05);
+    let size = h / (1.0 + 4.0 * h * day.inverse_obukhov.max(0.0)) / (1.0 + h / 150.0);
+    let own = friction * (1.0 - h / stirred).max(0.0);
+    let sun = w_star * (0.55 + 0.45 * rising) * (1.2 - h / day.mixed_depth.max(1.0)).clamp(0.0, 1.0);
+    let dissipation = 0.4 * sun.powi(3) / day.mixed_depth;
+    let two_thirds = dissipation.powf(2.0 / 3.0);
+    let log = |x: f64| x.ln();
+    std::array::from_fn(|band| {
+        let length = wavelength(band);
+        let largest = band == BANDS - 1;
+        let sum = |term: &dyn Fn(f64) -> f64| term(size / length) + if largest { (1..4).map(|k| term(size / (length * 4f64.powi(k)))).sum() } else { 0.0 };
+        let along = sum(&|x| 40.4 * x / (1.0 + 9.42 * x).powf(5.0 / 3.0));
+        let across = sum(&|x| 8.31 * x / (1.0 + 3.56 * x).powf(5.0 / 3.0));
+        let up = sum(&|x| 0.782 * x / (1.0 + 0.746 * x.powf(5.0 / 3.0)));
+        // Energy between a half and twice the middle wave number: 2.25 e^(2/3) k^(-2/3) (1 - 4^(-2/3)), a third to each direction and rms^2 = 2/3
+        let k = std::f64::consts::PI / length;
+        let near = (2.0 * h / length).min(1.0);
+        let heat = 0.905 * two_thirds * k.powf(-2.0 / 3.0) * [1.0, 1.0, 1.0, 0.7, 0.3][band];
+        let behind = wake.0.powi(2) * 0.5 * (-0.5 * (log(length / wake.1) / 1.0).powi(2)).exp();
+        [own * own * along + heat + behind, own * own * across + heat + behind, own * own * up + heat * near * near + behind].map(f64::sqrt)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_box_is_random_even_and_free_of_divergence() {
+        let begin = std::time::Instant::now();
+        let turbulence = Turbulence::new(7);
+        println!("made in {:.0} ms", begin.elapsed().as_secs_f64() * 1e3);
+        let n = (N * N * N) as f32;
+        for values in &turbulence.boxes {
+            for c in 0..3 {
+                let (mean, square) = values.iter().fold((0.0, 0.0), |(m, s), v| (m + v[c] / n, s + v[c] * v[c] / n));
+                assert!(mean.abs() < 0.01 && (0.9..1.3).contains(&square), "{mean} {square}"); // Over 1: what reading between the points takes
+            }
+            // Central differences of the divergence against those of one gradient, at the points
+            let at = |x: usize, y: usize, z: usize| values[((z % N) * N + y % N) * N + x % N];
+            let (mut divergence, mut gradient) = (0.0, 0.0);
+            for i in 0..N * N * N {
+                let (x, y, z) = (i % N + N, i / N % N + N, i / (N * N) + N);
+                let d = [at(x + 1, y, z)[0] - at(x - 1, y, z)[0], at(x, y + 1, z)[1] - at(x, y - 1, z)[1], at(x, y, z + 1)[2] - at(x, y, z - 1)[2]];
+                divergence += (d[0] + d[1] + d[2]).powi(2);
+                gradient += d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            }
+            assert!(divergence / gradient < 0.06, "{}", divergence / gradient);
+        }
+    }
+}
