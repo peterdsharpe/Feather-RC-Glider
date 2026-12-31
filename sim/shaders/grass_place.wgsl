@@ -22,7 +22,7 @@ struct Head {
   axis: vec4f,   // Unit; turn about it [rad]
   moved: vec2f,
   tint: u32,
-  far: f32,
+  far: f32,    // 1: a few strokes that stand for a flower
 };
 
 @group(1) @binding(0) var<uniform> params: Params;
@@ -37,8 +37,8 @@ const LEVELS = 8u;
 const TILES = 48u;     // Along a level's side
 const BLADES = 16;     // Along a tile's side
 const LEAN_SIDE = 128.0;
-const GAIN = 1.0; // So that a meadow is as light as the ground's picture of it (measured)
-const SHADOWED = 7.5; // As far as the first cascade goes [m]
+const GAIN = vec3f(3.1, 2.7, 3.4); // So that a meadow has the light and the color of the ground's picture of it (measured)
+const SHADOWED = 7.5; // As far as the first cascade goes [m]; and about every second blade only, for the light that goes through them
 const BLADE_BINS = 4u; // Near to far, and those near enough to throw shadows
 const BLADE_FIRST = array(0u, 50000u, 200000u, 500000u);
 const BLADE_ROOM = array(50000u, 150000u, 300000u, 60000u);
@@ -117,6 +117,60 @@ fn pressed(world: vec3f) -> vec3f {
   return vec3f(push, room);
 }
 
+// One leaf or culm at a place: its lattice's dice, its tuft's, what grows there, how much of it is left by its rank, and how wide it stands for others
+struct Spot { world: vec2f, a: vec4f, b: vec4f, tuft: vec2f, kin: vec4f, left: f32, whole: f32 };
+fn grow_blade(o: Spot, g: Grows) {
+  let world = o.world; let a = o.a; let b = o.b; let kin = o.kin; let left = o.left;
+  let ground = ground_at(world);
+  let rel = vec3f(world, ground) - globals.eye.xyz;
+  let distance = length(rel);
+  let wide = max(distance / o.whole, 1.0);
+  let far = saturate(log2(wide) / 5.0);
+  let out = normalize(world - o.tuft + (b.xy - 0.5) * 0.12);
+  // Kinds: 0 fine grass, 1 broad grass, 2 a culm, 3 a herb's leaf
+  var kind = select(0u, 1u, kin.x > 0.6);
+  let short = smoothstep(0.16, 0.08, g.height);
+  var length_ = g.height * (0.65 + 0.6 * b.z) * (0.75 + 0.5 * kin.y) * 1.25;
+  var half = select(0.0014, 0.0030, kind == 1u) * (0.7 + 0.6 * b.w) * (1.0 + 0.5 * short);
+  var tilt = 0.15 + 0.85 * b.w * b.w + select(0.0, 0.35, kind == 1u) * b.z + 0.7 * short * b.z;
+  var stiff = clamp(length_ / 0.35, 0.15, 1.3);
+  if (b.y < g.herbs * 0.5 && kin.z < 0.8) {
+    kind = 3u; length_ = min(length_ * 0.55, 0.05 + 0.13 * b.z) + 0.012; half = length_ * (0.12 + 0.20 * kin.w + 0.12 * short); tilt = 0.6 + 1.1 * b.w; stiff *= 0.35;
+  } else if (b.y > 0.955 && g.height > 0.09) {
+    kind = 2u; length_ = g.height * (1.35 + 0.6 * b.z); half = 0.0008; tilt = 0.04 + 0.22 * b.w; stiff = 1.1;
+  }
+  // The ground's own color from the air is that of all its leaves together, half of them in the others' shade; each about that, by its kind, its
+  // tuft and its age. Straw reflects 30, 24 and 13 %
+  var color = mix(vec3f(0.80, 0.92, 0.82), vec3f(1.24, 1.09, 1.05), saturate(kin.w + 0.5 * (b.z - 0.5)));
+  if (kind == 1u) { color *= vec3f(0.86, 0.96, 1.1); }
+  if (kind == 3u) { color = mix(vec3f(0.68, 0.90, 0.80), vec3f(1.05, 1.14, 1.05), kin.z); }
+  if (kind == 2u) { color = mix(vec3f(1.1, 1.05, 1.2), vec3f(1.8, 1.25, 1.9), kin.y * kin.y); }
+  color *= ground_albedo(world) * meadow_tint(world) * GAIN;
+  let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
+  color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
+
+  let natural = out * tilt;
+  let p = pressed(vec3f(world, ground));
+  let lean = lean_at(world, stiff, a.w);
+  var tip = tip_of(natural + p.xy, lean.now, length_);
+  let was = tip_of(natural + p.xy, lean.before, length_);
+  if (tip.z > p.z) { let flat = normalize(tip.xy + 1e-4) * sqrt(max(length_ * length_ - p.z * p.z, 0.0)); tip = vec3f(flat, p.z); }
+  // Across: turned a little by chance; far off toward the eye, as a stroke that stands for many
+  let turn = (b.x - 0.5) * 2.5;
+  let across = vec2f(-out.y * cos(turn) - out.x * sin(turn), out.x * cos(turn) - out.y * sin(turn));
+  let square = normalize(vec2f(-rel.y, rel.x)) * select(-1.0, 1.0, dot(across, vec2f(-rel.y, rel.x)) > 0.0);
+  let side = normalize(mix(across, square, 0.35 + 0.65 * smoothstep(0.0, 0.3, far)));
+  // Not in the lens
+  let clear = smoothstep(0.12, 0.35, distance);
+  let pixel = length_ * params.far.y / distance;
+  let bin = select(select(2u, 1u, pixel > 90.0), 0u, pixel > 380.0);
+  let rows = array(6u, 3u, 1u)[bin];
+  let blade = Blade(vec4f(rel, length_), vec4f(tip, half * wide * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
+    pack4x8unorm(vec4f(f32(kind) / 8.0, f32(rows) / 16.0, far, g.height / 0.8)));
+  emit_blade(bin, blade);
+  if (distance < SHADOWED && a.w < 0.45) { emit_blade(3u, blade); }
+}
+
 @compute @workgroup_size(16, 16, 1) fn place(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_id) id: vec3u) {
   let tile = tiles[group.x];
   let cell = tile.cell * BLADES + vec2i(id.xy);
@@ -146,74 +200,43 @@ fn pressed(world: vec3f) -> vec3f {
     if (d < nearest) { nearest = d; tuft = m; tuft_cell = c; }
   }
   let kin = dice(tuft_cell, 10u);
-  let g = grows(world);
+  let g = grows(world, b.wz);
   if (b.x > g.cover) { return; }
   let wide = max(distance / whole(0u, tile.flowers), 1.0);
   let far = saturate(log2(wide) / 5.0);
   let out = normalize(world - tuft + (b.xy - 0.5) * 0.12);
 
   if (tile.flowers == 0u) {
-    // Kinds: 0 fine grass, 1 broad grass, 2 a culm, 3 a herb's leaf
-    var kind = select(0u, 1u, kin.x > 0.6);
-    var length_ = g.height * (0.65 + 0.6 * b.z) * (0.75 + 0.5 * kin.y) * 1.25;
-    var half = select(0.0014, 0.0030, kind == 1u) * (0.7 + 0.6 * b.w);
-    var tilt = 0.15 + 0.85 * b.w * b.w + select(0.0, 0.35, kind == 1u) * b.z;
-    var stiff = clamp(length_ / 0.35, 0.15, 1.3);
-    if (b.y < g.herbs * 0.35 && kin.z < 0.75) {
-      kind = 3u; length_ = min(length_ * 0.55, 0.05 + 0.13 * b.z); half = length_ * (0.10 + 0.12 * kin.w); tilt = 0.5 + 0.8 * b.w; stiff *= 0.35;
-    } else if (b.y > 0.93 && g.height > 0.09) {
-      kind = 2u; length_ = g.height * (1.35 + 0.6 * b.z); half = 0.0008; tilt = 0.04 + 0.22 * b.w; stiff = 1.1;
+    let spot = Spot(world, a, b, tuft, kin, left, whole(0u, 0u));
+    grow_blade(spot, g);
+    // Short grass has more shoots: a second one, elsewhere in its tuft
+    if (g.height < 0.13 * (0.8 + 0.4 * kin.y)) {
+      let c = dice(cell, salt + 200u);
+      grow_blade(Spot(world + (c.xy - 0.5) * 1.7 * step, vec4f(a.xyz, c.z), vec4f(c.wz, b.yx), tuft, kin.wzyx, left, spot.whole), g);
     }
-    // Greens in July: leaves reflect some 5 to 7 % of red, 9 to 14 % of green, 3 % of blue; straw 30, 24, 13 %
-    let lush = waves(world / 1.7, 11u) * 0.5 + kin.w - 0.5;
-    var color = mix(vec3f(0.052, 0.098, 0.022), vec3f(0.085, 0.118, 0.030), saturate(0.5 + 0.8 * lush + 0.5 * (b.z - 0.5)));
-    if (kind == 1u) { color *= vec3f(0.82, 0.95, 1.1); }
-    if (kind == 3u) { color = mix(vec3f(0.045, 0.095, 0.022), vec3f(0.075, 0.125, 0.03), kin.z); }
-    if (kind == 2u) { color = mix(vec3f(0.095, 0.125, 0.04), vec3f(0.19, 0.165, 0.075), kin.y * kin.y); }
-    let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
-    color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
-
-    // The ground's own color from the air is that of all its leaves together, half of them in the others' shade
-    color *= mix(vec3f(1.0), ground_albedo(world) / vec3f(0.068, 0.108, 0.026), 0.8) * GAIN;
-
-    let natural = out * tilt;
-    let p = pressed(vec3f(world, ground));
-    let lean = lean_at(world, stiff, a.w);
-    var tip = tip_of(natural + p.xy, lean.now, length_);
-    let was = tip_of(natural + p.xy, lean.before, length_);
-    if (tip.z > p.z) { let flat = normalize(tip.xy + 1e-4) * sqrt(max(length_ * length_ - p.z * p.z, 0.0)); tip = vec3f(flat, p.z); }
-    // Across: turned a little by chance; far off toward the eye, as a stroke that stands for many
-    let turn = (b.x - 0.5) * 2.5;
-    let across = vec2f(-out.y * cos(turn) - out.x * sin(turn), out.x * cos(turn) - out.y * sin(turn));
-    let square = normalize(vec2f(-rel.y, rel.x)) * select(-1.0, 1.0, dot(across, vec2f(-rel.y, rel.x)) > 0.0);
-    let side = normalize(mix(across, square, 0.35 + 0.65 * smoothstep(0.0, 0.3, far)));
-    // Not in the lens
-    let clear = smoothstep(0.12, 0.35, distance);
-    let pixel = length_ * params.far.y / distance;
-    let bin = select(select(2u, 1u, pixel > 60.0), 0u, pixel > 260.0);
-    let rows = array(6u, 3u, 1u)[bin];
-    let blade = Blade(vec4f(rel, length_), vec4f(tip, half * wide * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
-      pack4x8unorm(vec4f(f32(kind) / 8.0, f32(rows) / 16.0, far, g.height / 0.8)));
-    emit_blade(bin, blade);
-    if (distance < SHADOWED) { emit_blade(3u, blade); }
     return;
   }
 
   // Flowers and the grasses' own heads, in drifts by kind
   let drift = dice(vec2i(floor(world / 2.7 + vec2f(waves(world / 1.9, 12u), waves(world / 1.7, 13u)))), 14u);
   var kind = 0u;
-  let seeds = b.y < 0.45 || g.flowers < 0.05; // Timothy, panicles, sorrel
+  let seeds = b.y < 0.30 || g.flowers < 0.05; // Timothy, panicles, sorrel
   if (seeds) {
-    if (g.height < 0.1) { return; }
+    if (g.height < 0.15) { return; }
     kind = select(select(7u, 6u, kin.x < 0.35), 9u, kin.x > 0.85);
   } else {
     if (b.z > g.flowers * 1.3) { return; }
-    let r = fract(drift.x + 0.35 * (b.w - 0.5) + 1.0);
-    kind = select(select(select(select(select(8u, 5u, r > 0.90), 4u, r > 0.80), 3u, r > 0.66), 2u, r > 0.52), 1u, r > 0.36);
-    if (r < 0.14) { kind = 0u; }
+    let r = fract(drift.x + 0.5 * (b.w - 0.5) + 1.0);
+    if (g.height < 0.15) {
+      // Grazed: those that keep low
+      kind = select(select(select(select(5u, 8u, r < 0.975), 0u, r < 0.82), 2u, r < 0.60), 1u, r < 0.34);
+    } else {
+      kind = select(select(select(select(select(8u, 5u, r > 0.96), 4u, r > 0.80), 3u, r > 0.66), 2u, r > 0.52), 1u, r > 0.36);
+      if (r < 0.14) { kind = 0u; }
+    }
   }
   let tall = array(1.35, 0.95, 1.35, 1.25, 1.75, 0.9, 1.65, 1.75, 1.15, 1.7)[kind] * (0.8 + 0.4 * b.w);
-  let length_ = max(g.height * tall, 0.05);
+  let length_ = max(g.height * tall, 0.05) + select(0.0, 0.05 * b.w * b.w, kind == 0u || kind == 8u);
   let p = pressed(vec3f(world, ground));
   let lean = lean_at(world, 1.1, a.w);
   let natural = out * (0.05 + 0.25 * b.w) + p.xy;
@@ -221,11 +244,16 @@ fn pressed(world: vec3f) -> vec3f {
   if (tip.z > p.z) { return; }
   let was = tip_of(natural, lean.before, length_);
   let moved = (tip - was).xy;
-  let pixel = 0.03 * wide * params.far.y / distance;
-  let near = pixel > 14.0;
-  let stem = select(vec3f(0.075, 0.115, 0.03), vec3f(0.17, 0.15, 0.065), seeds);
+  // Its size on the screen [px], and how much larger it is drawn so as not to be lost between pixels
+  let pixel = 0.03 * params.far.y / distance;
+  let near = pixel > 22.0;
+  let swell = clamp(2.5 / pixel, 1.0, 2.5);
+  let stem = ground_albedo(world) * GAIN * select(vec3f(1.05, 1.05, 1.0), vec3f(1.9, 1.35, 1.9), seeds);
+  // Clover is red here and white there
+  var tint = vec3f(0.8 + 0.2 * b.z);
+  if (kind == 1u && fract(drift.y * 7.0 + 0.3 * kin.x) < 0.6) { tint *= vec3f(0.80, 0.34, 0.55); }
   let half = select(0.0009, 0.0016, kind == 4u) * left * max(distance * 1.1 / params.far.y / 0.0018, 1.0);
-  if (distance < 60.0) {
+  if (distance < 14.0) {
     let side = normalize(vec2f(-rel.y, rel.x));
     let bin = select(2u, 1u, near);
     emit_blade(bin, Blade(vec4f(rel, length_), vec4f(tip, half), pack4x8unorm(vec4f(sqrt(stem), 0.3)), pack2x16float(side), pack2x16float(moved),
@@ -236,5 +264,5 @@ fn pressed(world: vec3f) -> vec3f {
   let bin = BLADE_BINS + kind * 2u + select(1u, 0u, near);
   let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
   if (i >= HEAD_ROOM) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
-  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, wide * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(vec3f(0.8 + 0.2 * b.z), 1.0)), far);
+  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(tint, 1.0)), select(1.0, far, near));
 }

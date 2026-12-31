@@ -66,13 +66,13 @@
       hint: (t, s) => (s.m.in ? 'Stalled: ease the stick forward, wings level by rudder, and let it gather speed.' : t.airspeed > 1.25 * s.known.stall ? `Pull back slowly, and keep pulling. ${s.m.falls ? `${s.m.falls.length} of 3 done.` : ''}` : 'Nearly there: feel it go soft. Keep pulling.'),
       step: (t, s) => {
         const m = s.m; m.falls = m.falls || [];
-        const gone = t.stalled_left + t.stalled_right > 0.3 || t.airspeed < 0.97 * s.known.stall;
+        const gone = t.stalled_left + t.stalled_right > 1.1; // Of 2: a part of the flow is always off at so small a size
         if (!m.in && gone) m.in = { from: t.energy, time: t.time };
-        else if (m.in && !gone && t.airspeed > 1.08 * s.known.stall && t.time - m.in.time > 0.5) { m.falls.push(m.in.from - t.energy); m.in = null; }
+        else if (m.in && !gone && t.airspeed > 1.05 * s.known.stall && t.time - m.in.time > 0.5) { m.falls.push(m.in.from - t.energy); m.in = null; }
         return m.falls.length / 3;
       },
       over: (t, s) => (s.m.falls || []).length >= 3 || down(t),
-      judge: s => { const q = s.m.falls || [], worst = Math.max(...q, 0); return [['Stalls recovered', String(q.length), '3', q.length >= 3], ['Most energy height lost in one', m1(worst), 'under 3 m', q.length > 0 && worst < 3]]; },
+      judge: s => { const q = s.m.falls || [], worst = Math.max(...q, 0); return [['Stalls recovered', String(q.length), '3', q.length >= 3], ['Most energy height lost in one', m1(worst), 'under 1.5 m', q.length > 0 && worst < 1.5]]; },
     },
     {
       id: 'climb', name: 'Climb and glide', aim: 'Climb to 50 m on the motor, close the throttle, and settle into a glide.',

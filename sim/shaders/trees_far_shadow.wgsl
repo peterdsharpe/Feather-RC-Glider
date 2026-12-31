@@ -3,16 +3,16 @@
 @group(2) @binding(2) var far_color: texture_2d_array<f32>;
 @group(2) @binding(3) var far_normal: texture_2d_array<f32>;
 
-struct Out { @builtin(position) position: vec4f, @location(0) q: vec3f, @location(1) @interpolate(flat) at: vec3f, @location(2) @interpolate(flat) tree: u32 };
+struct Out { @builtin(position) position: vec4f, @location(0) q: vec3f, @location(1) @interpolate(flat) at: vec3f, @location(2) @interpolate(flat) shape: u32 };
 @vertex fn vs(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
   let t = tree_of(tree, trees[tree]);
   // The cascade's own light: its depth's gradient, turned about
   let light = -normalize(vec3f(cascade.matrix[0].z, cascade.matrix[1].z, cascade.matrix[2].z));
   let pixels = forest.shapes[t.shape].z * t.scale.y / globals.cascade_texel[u32(cascade.index.x)];
   let f = far_card(t, corner_of(i), light, pixels, 0.0);
-  return Out(to_cascade(f.rel), f.q, vec3f(f.at, f.lod), tree);
+  return Out(to_cascade(f.rel), f.q, vec3f(f.at, f.lod), t.shape);
 }
 @fragment fn fs(v: Out) {
-  let s = far_look(tree_of(v.tree, trees[v.tree]).shape, v.q, v.at.xy, v.at.z, vec2f(0.5));
+  let s = far_look(v.shape, v.q, v.at.xy, v.at.z, vec2f(0.5));
   if (s.color.a < 0.42) { discard; }
 }

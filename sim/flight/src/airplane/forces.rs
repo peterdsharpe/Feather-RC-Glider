@@ -25,7 +25,7 @@ const SHED: usize = 0; // Wagner's two, of its own normal flow [m/s]
 const GUST: usize = 2; // Kuessner's two
 const PRESSURE: usize = 4; // Of the separation's place: the pressure's lag, then the boundary layer's
 const SEPARATION: usize = 5;
-const AFT: usize = 6; // The aft section's turn [rad, trailing edge down], in 5 ms
+pub const AFT: usize = 6; // The aft section's turn [rad, trailing edge down], in 5 ms
 pub const CIRCULATION: usize = 7; // Over each of `LENGTHS`
 pub type Lags = [[f64; STRIPS]; LAGS];
 

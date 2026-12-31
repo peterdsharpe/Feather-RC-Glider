@@ -4,19 +4,54 @@
 @group(1) @binding(4) var finer: texture_2d<f32>;
 @group(1) @binding(5) var<storage, read_write> light_out: array<vec4f, 9>;
 
+@group(1) @binding(6) var open_out: texture_storage_2d<rgba16float, write>; // An eighth of the side: without the mountains, as shading counts for itself how much sky they hide
+
+// What stands on the ground in a direction, as far as 3 km: its luminance; w: 1 if anything does
+fn land(dir: vec3f) -> vec4f {
+  let eye = globals.eye.xyz;
+  var before = 0.0;
+  for (var i = 1; i <= 26; i++) {
+    let t = 8.0 * (exp(0.232 * f32(i)) - 1.0);
+    let p = eye + dir * t;
+    if (max(abs(p.x), abs(p.y)) > LAYER_HALF[1] - 50.0) { break; }
+    if (ground_at(p.xy) > p.z) {
+      var a = before;
+      var b = t;
+      for (var k = 0; k < 5; k++) {
+        let m = 0.5 * (a + b);
+        let q = eye + dir * m;
+        if (ground_at(q.xy) > q.z) { b = m; } else { a = m; }
+      }
+      let rel = dir * a;
+      let at = eye.xy + rel.xy;
+      let e = max(4.0, a * 0.02);
+      let h = ground_at(at);
+      let n = normalize(vec3f(h - ground_at(at + vec2f(e, 0.0)), h - ground_at(at + vec2f(0.0, e)), e));
+      let light = sun_light(rel) * cloud_light(rel) * terrain_shadow(rel) * saturate(dot(n, globals.light.xyz)) + sky_irradiance(n);
+      let air = clear_between(rel);
+      return vec4f(ground_albedo(at) / PI * light * air + (1.0 - air) * sky_luminance(normalize(vec3f(dir.xy, abs(dir.z) + 0.1)), false), 1.0);
+    }
+    before = t;
+  }
+  return vec4f(0.0);
+}
+
 @compute @workgroup_size(8, 8) fn dome(@builtin(global_invocation_id) id: vec3u) { // Some rows a frame
   let pixel = id.xy + vec2u(0u, u32(cloudy.rows.x));
   let dir = oct_decode((vec2f(pixel) + 0.5) / vec2f(textureDimensions(dome_out)));
+  let ahead = land(dir);
+  let open = all(pixel % 8u == vec2u(4u));
   var c = sky_luminance(dir, false);
-  if (dir.z > 0.0) {
+  if (dir.z > 0.0 && (open || ahead.w == 0.0)) {
     let seen = see_clouds(dir, 28, 0.5);
     let air = clear_between(dir * seen.mean);
     c = c * (seen.through + (1.0 - seen.through) * (1.0 - air)) + seen.light * air;
-  } else { // The land: as bright as the sun, in the clouds' shade, and the sky make it
-    let light = sun_light(vec3f(0.0)) * cloud_light(dir * 20.0) * max(globals.light.z, 0.0) + sky_irradiance(vec3f(0.0, 0.0, 1.0));
+  } else if (dir.z <= 0.0) { // The land beyond: as bright as the sun, in the clouds' shade, and the sky make it
+    let light = sun_light(vec3f(0.0)) * cloud_light(dir * 20.0) * terrain_shadow(vec3f(0.0)) * max(globals.light.z, 0.0) + sky_irradiance(vec3f(0.0, 0.0, 1.0));
     c = mix(c, EARTH_ALBEDO / PI * light, saturate(-dir.z * 12.0));
   }
-  textureStore(dome_out, pixel, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
+  if (open) { textureStore(open_out, pixel / 8u, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0)); }
+  textureStore(dome_out, pixel, vec4f(min(mix(c, ahead.rgb, ahead.w) * night_gain(), vec3f(60000.0)), 1.0));
 }
 
 // Each mip from the one before, blurred on until it is what a surface mirrors whose roughness is the square of a fifth of the mip's number

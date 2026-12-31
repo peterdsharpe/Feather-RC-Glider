@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub const SHADERS: &[Source] = &[GROUND, NORMALS, COARSE, SHADE];
-const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "ground.wgsl", "terrain.wgsl");
+const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "meadow.wgsl", "ground.wgsl", "terrain.wgsl");
 const NORMALS: Source = wgsl!("terrain_normals.wgsl");
 const COARSE: Source = wgsl!("terrain_coarse.wgsl");
 const SHADE: Source = wgsl!("common.wgsl", "terrain_shade.wgsl");
@@ -195,7 +195,7 @@ impl Terrain {
             count: 0,
             spans: HashMap::new(),
             heights: ground,
-            detail: if level == Level::Low { 5.0 } else { 8.0 },
+            detail: if level == Level::Low { 5.0 } else { 6.5 },
             shade,
         }
     }
@@ -216,7 +216,7 @@ impl Terrain {
 
     /// The tiles to draw: a tile is split in four where any of it is nearer than the reach of the next finer level.
     fn choose(&mut self, eye: DVec3, over: f64, detail: f64, sides: &[Vec4; 4]) -> Vec<Tile> {
-        let mut found = vec![];
+        let mut found: Vec<(f64, Tile)> = vec![];
         let mut open: Vec<(u32, i32, i32)> = (0..9).map(|i| (LEVELS, i % 3 - 1, i / 3 - 1)).collect();
         while let Some((level, x, y)) = open.pop() {
             let s = side(level);
@@ -233,10 +233,12 @@ impl Terrain {
             if level > 0 && near < reach(level - 1, detail) {
                 open.extend((0..4).map(|i| (level - 1, 2 * x + (i & 1), 2 * y + (i >> 1))));
             } else if found.len() < MOST_TILES {
-                found.push(Tile { corner: [west as f32, south as f32], step: (s / TILE as f64) as f32, reach: reach(level, detail) as f32 });
+                found.push((near, Tile { corner: [west as f32, south as f32], step: (s / TILE as f64) as f32, reach: reach(level, detail) as f32 }));
             }
         }
-        found
+        // The nearest first: what they hide is then not painted
+        found.sort_by(|a, b| a.0.total_cmp(&b.0));
+        found.into_iter().map(|t| t.1).collect()
     }
 }
 

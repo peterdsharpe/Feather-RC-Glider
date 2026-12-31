@@ -14,7 +14,7 @@ struct Out {
 @fragment fn fs(v: Out) -> GBuffer {
   var n = normalize(v.normal);
   n = select(-n, n, dot(n, v.rel) < 0.0);
-  n = normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.15 + 0.5 * v.far));
+  n = normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.15 + 0.7 * v.far));
   var s = surface(v.color.rgb, n, 0.6);
   s.kind = KIND_LEAF;
   s.through = v.color.a;

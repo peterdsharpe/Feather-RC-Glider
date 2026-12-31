@@ -70,6 +70,10 @@ pub struct Pose {
     /// The wing's bend [m, up] and twist [rad, nose up] at `WING_STATIONS` even steps from the left tip to the right, over its shape at rest.
     pub bend: [f32; WING_STATIONS],
     pub twist: [f32; WING_STATIONS],
+    /// Where the left and the right half of the wing have broken [0 at the root to 1 at the tip]; 1: whole.
+    pub broken: [f64; 2],
+    /// Whether the tail's left panel, its right one and the boom are broken.
+    pub broken_tail: [bool; 3],
 }
 
 pub const WING_STATIONS: usize = 33;
@@ -79,7 +83,7 @@ impl Pose {
     pub fn still(position: DVec3, attitude: DQuat) -> Self {
         Self {
             position, attitude, cg: DVec3::ZERO, ruddervators: [0.0; 2], propeller_angle: 0.0, propeller_speed: 0.0, blade_fold: 1.0,
-            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS],
+            bend: [0.0; WING_STATIONS], twist: [0.0; WING_STATIONS], broken: [1.0; 2], broken_tail: [false; 3],
         }
     }
 }
@@ -612,6 +616,36 @@ impl Airplane {
         self.inverse = self.shape.inverse(self.density, &self.stiffness);
     }
 
+    /// Along the wing from the left tip (-1) to the right one (1): the place, the section's angle of attack, and the one at which its lift falls off [rad].
+    pub fn along_span(&self) -> Vec<[f64; 3]> {
+        let mut out: Vec<[f64; 3]> = (0..WING)
+            .map(|i| {
+                let (s, side) = (&self.shape.strips[i], if i < HALF { -1.0 } else { 1.0 });
+                let speed = (2.0 * self.loads.pressure[i] / self.density).sqrt();
+                let reynolds = self.density * speed * s.chord / self.viscosity;
+                let lift = |alpha: f64| self.shape.sections[s.section][0].at(self.motion.lags[forces::AFT][i], alpha, reynolds)[0];
+                // The first angle after which a twentieth of the lift is lost: the small steps before it are the laminar bubble's
+                let (mut stall, mut best) = (0.0, 0.0);
+                for k in 8..90 {
+                    let alpha = (k as f64 * 0.25).to_radians();
+                    match lift(alpha) {
+                        l if l > best => (stall, best) = (alpha, l),
+                        l if l < 0.95 * best => break,
+                        _ => {}
+                    }
+                }
+                [side * s.eta, self.loads.alpha[i], stall]
+            })
+            .collect();
+        out.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        out
+    }
+
+    /// The elevator stick that holds the ruddervators at an elevator angle [rad, trailing edge down].
+    pub fn stick_for(elevator: f64) -> f64 {
+        (NEUTRAL.get().copied().unwrap_or(0.0) - elevator) / ELEVATOR_THROW
+    }
+
     /// What has broken, in order.
     pub fn damage(&self) -> &[Damage] {
         &self.damage
@@ -743,6 +777,8 @@ impl Airplane {
             blade_fold: self.motor.fold,
             bend: std::array::from_fn(|k| at(k).0 as f32),
             twist: std::array::from_fn(|k| at(k).1 as f32),
+            broken: ["left wing", "right wing"].map(|part| self.damage.iter().find(|d| d.part == part).map_or(1.0, |d| d.place)),
+            broken_tail: ["left tail panel", "right tail panel", "tail boom"].map(|part| self.damage.iter().any(|d| d.part == part)),
         }
     }
 }
