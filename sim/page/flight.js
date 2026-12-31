@@ -83,7 +83,7 @@ window.FeatherSimulator = (function () {
         el.append(canvas.el);
         el.insertAdjacentHTML('beforeend', `<p>${p.teaches}</p>`);
         this.rail.append(el);
-        const pane = { ...p, el, canvas, value: el.querySelector('span'), open: on => { el.classList.toggle('open', on); el.firstElementChild.setAttribute('aria-expanded', on); this.prefs.panes[p.id] = on; this.save(); } };
+        const pane = { ...p, el, canvas, value: el.querySelector('span'), show: on => { el.classList.toggle('open', on); el.firstElementChild.setAttribute('aria-expanded', on); }, open: on => { pane.show(on); this.prefs.panes[p.id] = on; this.save(); } };
         el.firstElementChild.onclick = () => pane.open(!el.classList.contains('open'));
         const text = el.querySelector('p'); // The sentence shows with a click on the drawing, and stays away otherwise
         text.hidden = true;
@@ -152,7 +152,7 @@ window.FeatherSimulator = (function () {
       this.save();
       this.short = !this.lesson && this.prefs.throws <= 4 ? 12 : 0; // [s] For how long a newcomer sees what the keys do
       if (this.short) this.tell(this.thumbs ? '<p>Left thumb: the motor, up. Right thumb: sideways turns, up is faster and down slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>The sticks are yours. Hold <b>Space</b> for full motor.</p>' : '<p>Hold <b>Space</b>: the motor climbs. <b>← →</b> turn. <b>↑</b> faster, <b>↓</b> slower.</p>');
-      if (this.lesson) for (const p of this.panes) if ((this.lesson.open || []).includes(p.id)) p.open(true);
+      if (this.lesson && this.lesson.open) for (const p of this.panes) p.show(this.lesson.open.includes(p.id)); // Those that it is about; the pilot's own come back after it
     }
 
     ///// Numbers
@@ -191,6 +191,7 @@ window.FeatherSimulator = (function () {
       t.wind = Math.hypot(t.wind_x, t.wind_y);
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
       if (this.drawn % 6 === 0 && this.prefs.panes.span) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
+      t.toward = this.target ? Math.atan2(this.target.x - t.x, this.target.y - t.y) / DEG : null;
       this.learn(t);
       t.known = this.known;
     }
@@ -238,13 +239,13 @@ window.FeatherSimulator = (function () {
 
     // The module keeps the pixels to what the graphics card can draw in time (its budget). Still under 33 pictures a second: a plainer picture
     adapt(wait) {
-      if (wait > 200 || this.prefs.picture) return;
-      this.slow = 0.97 * (this.slow || 16) + 0.03 * wait;
-      if (this.slow > 30 && this.level !== 'low' && this.drawn - this.changed > 150) this.quality(this.level === 'high' ? 'medium' : 'low');
+      if (wait > 1000 || this.prefs.picture) return;
+      this.slow += (wait - this.slow) * Math.min(1, wait / 700); // Over the last second or so
+      if (this.slow > 30 && this.level !== 'low' && performance.now() - this.changed > 4000) this.quality(this.level === 'high' ? 'medium' : 'low');
     }
     // `level` of the picture: low, medium, high or ultra; the least of both sizes in what it is drawn at
     quality(level) {
-      Object.assign(this, { level, changed: this.drawn || 0, slow: 16 });
+      Object.assign(this, { level, changed: performance.now(), slow: 16 });
       const share = Math.min(1, Math.sqrt(2560 * 1440 / (this.canvas.width * this.canvas.height)));
       this.sim.set_quality(level, share, { low: 26, medium: 13, high: 11, ultra: 0 }[level]);
     }
@@ -330,7 +331,7 @@ window.FeatherSimulator = (function () {
         pause: () => this.pause(!this.paused), back: () => { this.goBack(5); if (!this.ready) this.pause(false); },
         sound: () => this.noise(!this.sound.on), full: () => this.full(!this.before), view: () => this.view(VIEWS[(VIEWS.findIndex(v => v[0] === this.prefs.view) + 1) % 4][0]),
         fold: () => { const folded = this.box.classList.toggle('folded'), b = this.$('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
-        leave: () => { this.lesson = null; this.shut(); this.setWeather(read('weather', FIRST)); this.prepare(); },
+        leave: () => { this.lesson = null; this.shut(); for (const p of this.panes) p.show(!!this.prefs.panes[p.id]); this.setWeather(read('weather', FIRST)); this.prepare(); },
         trim: () => this.trimTo(), close: () => this.shut(), mouse: () => this.flyByMouse(!this.controls.mouse.on),
         csv: () => this.csv(), end: () => this.end(),
       };
