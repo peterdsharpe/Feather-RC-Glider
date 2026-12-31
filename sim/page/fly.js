@@ -44,6 +44,7 @@
     await Promise.all(Array.from({ length: AT_ONCE }, next));
     if (ended()) return null;
     tell(1, 'Unpacking');
+    performance.mark('feather loaded');
     await Promise.all(have.parts.map(async ([name, , scripts]) => {
       if (name === 'page') return; // Code: it has run
       const pieces = [];
@@ -54,6 +55,7 @@
       files.set(name.replace(/\.gz$/, ''), new Uint8Array(await new Response(body).arrayBuffer()));
     }));
     delete window.FEATHER_SIM;
+    performance.mark('feather unpacked');
     return files;
   }
 
@@ -74,6 +76,7 @@
       button.hidden = true; bar.hidden = false;
       viewer.stays = true; // Not drawn anew by a change of the window's size, while it loads
       try {
+        performance.mark('feather start');
         const files = await load((share, what) => { bar.value = share; say.textContent = what; }, () => gone);
         if (!files || gone) return;
         say.textContent = 'Preparing the world';

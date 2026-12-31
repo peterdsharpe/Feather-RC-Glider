@@ -42,6 +42,7 @@ def main():
         page.click("[data-start]", timeout=20000)
         start = page.evaluate("performance.now()")
         page.wait_for_function("document.querySelector('.fly.flying')", timeout=170000)
+        print("the start [ms]: " + page.evaluate("performance.getEntriesByType('mark').filter(m => m.name.startsWith('feather')).map(m => `${m.name.slice(8)} ${Math.round(m.startTime)}`).join(', ')"))
         print(f"{(page.evaluate('performance.now()') - start) / 1000:.1f} s from the button to the flight")
         page.evaluate("window.flight = document.querySelector('.fly').viewer; flight.act('full')")
         print(page.evaluate("flight.sim.pace()"))

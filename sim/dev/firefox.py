@@ -2,7 +2,7 @@
 card that Windows gives Firefox, whatever is asked for. Without a
 window Firefox has no canvas for WebGPU, and a minimized one gets no animation frames: they are made up here, sixty a second.
 
-    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/firefox.py build/feather-A-fly [--slower 5] [--seconds 25]"""
+    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/firefox.py build/feather-A-fly [--burden 4000] [--seconds 25]"""
 import argparse, functools, http.server, json, queue, sys, threading
 from pathlib import Path
 
@@ -12,11 +12,12 @@ from chrome import _powershell, turn  # noqa: E402
 EXE = r"C:\Program Files\Mozilla Firefox\firefox.exe"
 PREFS = {"browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False, "app.update.enabled": False, "browser.aboutwelcome.enabled": False}
 SCRIPT = """<script>
-const say = o => fetch('/said', { method: 'POST', body: JSON.stringify(o) });
+const say = o => fetch('/said', { method: 'POST', body: JSON.stringify(o) }), BURDEN = %d; let device;
 addEventListener('error', e => say({ error: e.message })); addEventListener('unhandledrejection', e => say({ error: String(e.reason && e.reason.stack || e.reason) }));
 addEventListener('load', async () => {
   say({ page: 'loaded', WebGPU: !!navigator.gpu });
   Object.defineProperty(document, 'hidden', { get: () => false }); Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
+  const ask = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function (...a) { return (device = await ask.apply(this, a)); };
   const asked = [], bell = new MessageChannel(), first = performance.now(); let k = 0;
   bell.port1.onmessage = () => { const now = performance.now(), at = Math.floor((now - first) * 0.06); if (at > k) { k = at; for (const f of asked.splice(0)) f(first + k / 0.06); } bell.port2.postMessage(0); };
   window.requestAnimationFrame = f => asked.push(f); bell.port2.postMessage(0);
@@ -24,7 +25,15 @@ addEventListener('load', async () => {
   const start = performance.now();
   while (!document.querySelector('.fly.flying')) { if (performance.now() - start > 110000) return say({ error: document.querySelector('#fly').textContent }); await new Promise(r => setTimeout(r, 50)); }
   const flight = document.querySelector('.fly').viewer; say({ seconds: (performance.now() - start) / 1000, first: flight.sim.pace(), card: flight.card });
-  const draw = flight.sim.draw; flight.sim.draw = function (dt) { for (let i = 0; i < %d; i++) draw.call(this, i ? 0 : dt); };
+  if (BURDEN) {  // Work of its own ahead of each picture, for the graphics card alone
+    const module = device.createShaderModule({ code: `@group(0) @binding(0) var<storage, read_write> out: array<f32>;
+      @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { var x = f32(id.x) * 0.001; for (var i = 0; i < ${BURDEN}; i++) { x = fract(sin(x) * 43.7 + 0.1); } out[id.x] = x; }` });
+    const pipeline = device.createComputePipeline({ layout: 'auto', compute: { module, entryPoint: 'main' } }), buffer = device.createBuffer({ size: 4 * 64 * 16384, usage: GPUBufferUsage.STORAGE });
+    const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }] }), draw = flight.sim.draw;
+    const work = () => { const e = device.createCommandEncoder(), p = e.beginComputePass(); p.setPipeline(pipeline); p.setBindGroup(0, group); p.dispatchWorkgroups(16384); p.end(); device.queue.submit([e.finish()]); };
+    const t = performance.now(); for (let i = 0; i < 100; i++) work(); await device.queue.onSubmittedWorkDone(); say({ burden: (performance.now() - t) / 100 });
+    flight.sim.draw = function (dt) { work(); draw.call(this, dt); };
+  }
   flight.throwIt();
   for (let k = 0; k < %d; k++) {
     const gaps = [], end = performance.now() + 5000; let last = performance.now(), n = 0;
@@ -41,9 +50,9 @@ def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("package", type=Path)
     a.add_argument("--seconds", type=int, default=25)
-    a.add_argument("--slower", type=int, default=1, help="each picture is drawn so many times: a graphics card so much slower")
+    a.add_argument("--burden", type=int, default=0, help="steps of a computation that the graphics card does besides: a slower one")
     a = a.parse_args()
-    said, script = queue.Queue(), SCRIPT % (a.slower, a.seconds // 5)
+    said, script = queue.Queue(), SCRIPT % (a.burden, a.seconds // 5)
 
     class Page(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):

@@ -69,6 +69,13 @@ pub struct Simulator {
     stood: bool,
 }
 
+/// A moment of the start, for the browser's own tools and dev/pace.py.
+fn mark(what: &str) {
+    if let Some(p) = web_sys::window().and_then(|w| w.performance()) {
+        let _ = p.mark(&format!("feather {what}"));
+    }
+}
+
 /// The time now [ms].
 fn now() -> f64 {
     web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now())
@@ -98,6 +105,7 @@ impl Simulator {
                 Err(bytes) => files.put(&name, js_sys::Uint8Array::new(&bytes).to_vec()),
             }
         });
+        mark("files taken");
         let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.bin.gz"))?;
         flight::airplane::load(&tables).map_err(error)?;
         let size = (canvas.width().max(8), canvas.height().max(8));
@@ -127,13 +135,16 @@ impl Simulator {
         let gpu = Gpu { device, queue, screen: config.format };
         files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
         let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
+        mark("ground read");
         let own = own.filter(|own| !own.is_empty()).map(|own| Level::named(&own));
         let (level, trial) = match own {
             Some(level) => (level, 0.0),
             None if small => (Level::Low, 0.0),
             None => probe::level(&gpu, &now).await,
         };
+        mark("trial");
         let renderer = Renderer::new(gpu, size, Quality { scale: most, level }, &mut files, &|share| tell(share * MADE)).await;
+        mark("renderer");
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
@@ -143,6 +154,7 @@ impl Simulator {
         let mut made = Simulator {
             surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         };
+        mark("air");
         made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
         Ok(made)
     }
@@ -165,6 +177,7 @@ impl Simulator {
                 self.renderer.gpu.breathe().await;
             }
         }
+        mark("frames");
         // As the flight begins: what such a picture takes, and so the best that comes in time. Twice more, as the first guess is from another level or size
         for _ in 0..3 {
             let begun = now();
@@ -177,7 +190,11 @@ impl Simulator {
                 }
                 self.renderer.gpu.breathe().await;
                 let took: Vec<_> = self.renderer.took().into_iter().filter(|&ms| ms > 0.0).collect();
-                cost = if took.is_empty() { (now() - start) / TRIED as f64 } else { took.iter().sum::<f64>() / took.len() as f64 };
+                // By the clock, or by the card's own account if that is less: of pictures one upon another its times overlap, and a browser may tell
+                // late that all is done
+                cost = took.iter().sum::<f64>() / took.len().max(1) as f64;
+                let whole = (now() - start) / TRIED as f64;
+                cost = if took.is_empty() { whole } else { cost.min(whole) };
                 if now() - begun > AWAKE {
                     break;
                 }
