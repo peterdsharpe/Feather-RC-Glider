@@ -7,6 +7,7 @@ struct Clouds {
   drift: vec4f,  // How far the wind has carried them [m]; w: from which row on the map is written in this frame
   rows: vec4f,   // From which rows on the dome, the depths and the shadows are written in this frame; steps along a ray
   slab: vec4f,   // Between what heights they are [m, world z]; how far the sheet has closed [0 to 1]; how much cirrus there is
+  made: vec4f,   // x: 1 if all was made anew for another weather or view, so that the last frame's clouds are of no use
 };
 @group(1) @binding(0) var<uniform> cloudy: Clouds;
 @group(1) @binding(1) var cloud_map: texture_2d<f32>; // How high they reach over their base, squared [km^2]; how fast that falls outward [km]; the base [m, world z]; how torn they are

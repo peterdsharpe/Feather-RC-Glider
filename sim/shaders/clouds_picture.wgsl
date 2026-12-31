@@ -53,7 +53,7 @@ fn hidden(dir: vec3f) -> bool {
   } }
   let was = uv_before(ray_of(uv) * span.z * 1000.0, vec3f(0.0)) + globals.jitter.zw * vec2f(0.5, -0.5);
   var c = fresh;
-  if (globals.clock.y > 0.0 && all(was > vec2f(0.0)) && all(was < vec2f(1.0))) {
+  if (cloudy.made.x == 0.0 && globals.clock.y > 0.0 && all(was > vec2f(0.0)) && all(was < vec2f(1.0))) {
     let slack = 0.1 * (most - least);
     c = clamp(textureSampleLevel(clouds, samp, was, 0.0), least - slack, most + slack);
     let old = textureSampleLevel(cloud_span, samp, was, 0.0);
