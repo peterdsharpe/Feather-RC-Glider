@@ -169,9 +169,14 @@ impl Props {
 }
 
 /// The planes to the left, right, bottom and top of what a matrix shows.
-fn sides_of(m: &Mat4) -> [Vec4; 4] {
+pub(crate) fn sides_of(m: &Mat4) -> [Vec4; 4] {
     let rows = m.transpose();
     [rows.w_axis + rows.x_axis, rows.w_axis - rows.x_axis, rows.w_axis + rows.y_axis, rows.w_axis - rows.y_axis]
+}
+
+/// Whether some of a box may be between such planes.
+pub(crate) fn within(sides: &[Vec4; 4], eye: Vec3, low: Vec3, high: Vec3) -> bool {
+    !sides.iter().any(|p| p.dot((Vec3::select(p.xyz().cmpgt(Vec3::ZERO), high, low) - eye).extend(1.0)) < 0.0)
 }
 
 /// Goes toward an angle by at most a step [rad], the short way.
@@ -235,8 +240,7 @@ impl Layer for Props {
         let sides = sides_of(&frame.globals.view_proj_plain);
         let eye = eye.as_vec3();
         // In the picture, and how far
-        let within = |sides: &[Vec4; 4], low: Vec3, high: Vec3| !sides.iter().any(|p| p.dot((Vec3::select(p.xyz().cmpgt(Vec3::ZERO), high, low) - eye).extend(1.0)) < 0.0);
-        let look = |low: Vec3, high: Vec3| (within(&sides, low, high), (low - eye).max(eye - high).max(Vec3::ZERO).length());
+        let look = |low: Vec3, high: Vec3| (within(&sides, eye, low, high), (low - eye).max(eye - high).max(Vec3::ZERO).length());
         let cascades = frame.globals.cascades.map(|m| sides_of(&m));
         // What is thinner than about a pixel of the picture is left out, or than a texel of the shadow map; at the higher levels, half a one
         let part = if frame.quality.level == Level::Low { 1.0 } else { 0.5 };
@@ -249,7 +253,7 @@ impl Layer for Props {
                 (g.low, g.high) = (middle - Vec3::splat(2.5), middle + Vec3::splat(2.5));
             }
             (g.seen, g.far) = look(g.low, g.high);
-            g.shades = cascades.map(|c| within(&c, g.low, g.high));
+            g.shades = cascades.map(|c| within(&c, eye, g.low, g.high));
             // From inside his head he is not to be seen
             g.seen &= own != 1 && own != 2 || (eye - (feet + DVec3::Z * 1.7).as_vec3()).length() > 0.45;
         }

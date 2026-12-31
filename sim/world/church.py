@@ -189,10 +189,10 @@ def make(mesh, buildings, base, ground, dice):
     for x in (505, 612):
         window(mesh, at(e0, w0 - (x - 480) / 16 + (0.3 if x < 600 else 0), level + 9.0 if x > 600 else level + 7.3), west, 0.5, 0.5, None)
     paint = lambda x, z, points, tint: mesh.polygon([at(e0 - 0.012, w0 - (x - 480) / 16 - p, level + 2.0 + z + q) for p, q in points], "plain", tint=tint, number=0.8)
-    fresco = [(0.42, 0.36, 0.31), (0.36, 0.28, 0.23), (0.50, 0.47, 0.43), (0.38, 0.35, 0.33)]
+    fresco = [(0.55, 0.52, 0.49), (0.52, 0.47, 0.43), (0.60, 0.59, 0.57), (0.53, 0.51, 0.50)]
     for x, tall, tint in ((624, 1.5, 0), (633, 1.75, 1), (642, 1.6, 3)):  # Three figures, an ox, and the ground that they stand on
         paint(x, 0.15, ((-0.30, 0), (0.30, 0), (0.17, tall * 0.8), (-0.17, tall * 0.8)), fresco[tint])
-        disc(at(e0, w0 - (x - 480) / 16, level + 2.15 + tall * 0.9), west, 0.14, 0.0, sides=12, off=0.014, tint=(0.36, 0.22, 0.15), number=0.8)
+        disc(at(e0, w0 - (x - 480) / 16, level + 2.15 + tall * 0.9), west, 0.14, 0.0, sides=12, off=0.014, tint=(0.52, 0.45, 0.40), number=0.8)
     paint(656, 0.55, ((-0.55, 0.05), (0.55, 0), (0.62, 0.55), (0.35, 0.7), (-0.6, 0.62)), fresco[1])
     paint(649, 0.62, ((-0.32, 0.45), (0.05, 0.42), (0.02, 0.85), (-0.22, 0.9)), fresco[1])
     for d in (-0.45, -0.3, 0.3, 0.45):
