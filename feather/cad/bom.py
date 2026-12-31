@@ -95,7 +95,7 @@ def consumables(params) -> list[dict]:
 def _lengths(pieces, sold) -> int:
     """How many lengths `sold` long the `pieces` take, the longest first, each in the first length with room for it [mm]."""
     left = []
-    pieces = [q for piece in pieces for q in [sold] * int(piece // sold) + [piece % sold]]  # (One that is longer, butted)
+    pieces = [q for piece in pieces for q in [sold] * int(piece // sold) + [piece % sold] if q > 0]  # (One that is longer, butted)
     for piece in sorted(pieces, reverse=True):
         k = next((k for k, room in enumerate(left) if room >= piece), None)
         if k is None:
