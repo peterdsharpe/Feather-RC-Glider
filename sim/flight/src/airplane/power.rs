@@ -84,7 +84,7 @@ impl Motor {
                 (values[last] - slope * p.j[last]) * n * n + slope * along * n / d
             }
         };
-        let thinner = (60.0 * n / p.data_rpm).min(1.0).powf(p.reynolds_exponent);
+        let thinner = (60.0 * n / p.data_rpm).clamp(0.0, 1.0).powf(p.reynolds_exponent);
         // Blades that stand, or nearly, are plates across the air: Hoerner's 1.1
         let stands = (1.0 - n * d * PI / along.abs().max(0.1)).clamp(0.0, 1.0);
         let thrust = open * (density * d.powi(4) * of(&p.ct) * thinner - stands * 0.55 * density * along * along.abs() * BLADES);

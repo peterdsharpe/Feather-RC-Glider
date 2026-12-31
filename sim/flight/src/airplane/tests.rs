@@ -582,6 +582,20 @@ fn climbs_as_the_design_does() {
     assert!((bare[1] / design - 1.0).abs() < 0.03 && blown[1] < bare[1] && blown[1] > 0.9 * design);
 }
 
+/// A motor that is cut in flight comes to rest, its blades fold, and nothing of it is left but their drag, whatever the last bit of its speed.
+#[test]
+fn glides_on_when_the_motor_is_cut() {
+    for speed in [2.4, 2.6, 3.0] {
+        let mut a = gliding(speed);
+        fly(&mut a, Controls { throttle: 1.0, ..Default::default() }, 3.0);
+        fly(&mut a, Controls::default(), 15.0);
+        // Rounding may leave it turning backwards by the last bit
+        a.motor.speed = -1e-17;
+        fly(&mut a, Controls::default(), 0.1);
+        assert!(a.motor.speed.abs() < 1e-9 && a.motor.fold > 0.99 && a.motion.velocity.is_finite(), "{:?}, {}", a.motor, a.motion.velocity);
+    }
+}
+
 /// Once the motor turns evenly, it turns the airplane as hard as the air holds its propeller; and a motor cut comes to rest and then does nothing.
 #[test]
 fn the_motor_turns_the_airplane_as_the_air_turns_the_propeller() {
