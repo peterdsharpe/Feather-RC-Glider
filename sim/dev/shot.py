@@ -4,7 +4,9 @@
     $PY sim/dev/shot.py out.png [--view chase] [--weather '{"hour": 18}'] [--fly 5] [--do 'sim.look(1, 0, 1)'] [--size 1920x1080] [--frames 24]
 
 draws `--frames` frames (so that what builds up over time has done so) after flying on for `--fly` seconds, saves the picture, and prints the
-telemetry that is not zero, the console's messages, the milliseconds a frame takes, and the GPU's by pass. Several pictures of one run: repeat `--then 'JS' next.png`."""
+telemetry that is not zero, the console's messages, the milliseconds a frame takes, and the GPU's by pass. Several pictures of one run: repeat `--then 'JS' next.png`.
+`window.still = true` in the JS holds the moment (with `sim.set_still(true)` the frames are averaged: a reference for the picture in motion).
+A GPU with little to do runs slowly: for its real times, `--busy 4` draws each frame so many times over."""
 import argparse, functools, http.server, json, sys, threading
 from pathlib import Path
 
@@ -42,7 +44,7 @@ def serve(folder=SIM):
     return server.server_address[1]
 
 
-DRAW = """async n => { let t = performance.now(), waits = []; for (let i = 0; i < n; i++) { await new Promise(requestAnimationFrame); sim.advance(1 / 60); sim.draw(1 / 60); const now = performance.now(); waits.push(now - t); t = now; }
+DRAW = """async n => { let t = performance.now(), waits = []; for (let i = 0; i < n; i++) { await new Promise(requestAnimationFrame); if (!window.still) sim.advance(1 / 60); sim.draw(1 / 60); const now = performance.now(); waits.push(now - t); t = now; }
   waits.sort((a, b) => a - b); return waits[Math.floor(waits.length / 2)]; }"""
 
 
@@ -55,6 +57,7 @@ def main():
     a.add_argument("--do", default="")
     a.add_argument("--size", default="1920x1080")
     a.add_argument("--frames", type=int, default=24)
+    a.add_argument("--busy", type=int, default=0)
     a.add_argument("--then", nargs=2, action="append", default=[], metavar=("JS", "PNG"))
     a = a.parse_args()
     width, height = map(int, a.size.split("x"))
@@ -73,6 +76,8 @@ def main():
                 page.evaluate(script)
             wait = page.evaluate(DRAW, a.frames)
             page.screenshot(path=out)
+            if a.busy:
+                page.evaluate("async n => { for (let i = 0; i < 60; i++) { await new Promise(requestAnimationFrame); for (let k = 0; k < n; k++) sim.draw(1 / 60); } }", a.busy)
             print(f"{out}: {wait:.1f} ms a frame. {page.evaluate('sim.times()')}")
         print({k: round(v, 3) for k, v in page.evaluate("read()").items() if v})
     print("\n".join(dict.fromkeys(said)) or "nothing on the console")
