@@ -75,14 +75,17 @@ impl CloudMap {
     }
 }
 
-/// Far from any cloud: 600 m under its base.
+/// Far from any cloud.
 fn empty(base: f64) -> Vec<[f32; 4]> {
-    vec![[-600.0, 1.0, base as f32, 0.0]; MAP * MAP]
+    vec![[-0.5, 1.0, base as f32, 0.0]; MAP * MAP]
 }
 
+/// A dome is half an ellipsoid. What is drawn is the square of its height, and how steeply that falls outward [km^2 and km]: both are smooth right
+/// through its rim, so that the map's texels do not show in the clouds.
 fn draw(map: &mut [[f32; 4]], d: &Dome) {
     let texel = SIDE / MAP as f64;
-    let reach = d.radius * (1.0 + 600.0 / d.height).sqrt(); // To where it is 600 m under its base
+    let (radius, height) = (d.radius / 1000.0, d.height / 1000.0);
+    let reach = d.radius * (1.0 + 0.5 / (height * height)).sqrt().min(3.5); // To where it is as low as `empty`, or far enough
     let span = |v: f64| {
         let place = |v: f64| ((v / SIDE + 0.5) * MAP as f64 - 0.5).clamp(0.0, MAP as f64);
         place(v - reach).ceil() as usize..place(v + reach).ceil() as usize
@@ -91,12 +94,10 @@ fn draw(map: &mut [[f32; 4]], d: &Dome) {
         for i in span(d.at.x) {
             let p = dvec2(i as f64 + 0.5, j as f64 + 0.5) * texel - SIDE / 2.0;
             let q = p.distance_squared(d.at) / (d.radius * d.radius);
-            let top = if q < 1.0 { d.height * (1.0 - q).sqrt() } else { d.height * (1.0 - q) };
+            let square = (height * height * (1.0 - q)) as f32;
             let m = &mut map[j * MAP + i];
-            if top as f32 > m[0] {
-                // How steep the dome is here: what is a metre up to its top may be much less sideways
-                let steep = d.height / d.radius * q.sqrt() / (1.0 - q).abs().max(0.12).sqrt();
-                *m = [top as f32, (1.0 / (1.0 + steep * steep).sqrt()) as f32, d.base as f32, d.torn as f32];
+            if square > m[0] {
+                *m = [square, (2.0 * height * height * q.sqrt() / radius) as f32, d.base as f32, d.torn as f32];
             }
         }
     }
@@ -198,7 +199,7 @@ mod tests {
                 let s = scene(13.0, cover, 700.0 * k as f64);
                 let mut map = empty(1500.0);
                 domes(&s, DVec2::ZERO).iter().for_each(|d| draw(&mut map, d));
-                mean += map.iter().filter(|m| m[0] > 30.0).count() as f64 / map.len() as f64 / 6.0;
+                mean += map.iter().filter(|m| m[0] > 0.001).count() as f64 / map.len() as f64 / 6.0;
             }
             assert!((mean - cover).abs() < 0.25 * cover, "{mean} for {cover}");
         }

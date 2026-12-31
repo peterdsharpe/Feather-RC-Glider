@@ -181,7 +181,7 @@ impl Layer for Sky {
         let sheet = ((w.cloud_cover - 0.5) / 0.5).clamp(0.0, 1.0);
         let cloudy = Cloudy {
             drift: Vec4::new(self.map.drift.x as f32, self.map.drift.y as f32, (scene.time * 0.7) as f32, row as f32),
-            slab: Vec4::new(low as f32, high as f32, sheet as f32, 0.8),
+            slab: Vec4::new(low as f32, high as f32, sheet as f32, (w.cloud_cover * 2.5).min(0.8) as f32),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
         self.night.prepare(gpu, scene);
