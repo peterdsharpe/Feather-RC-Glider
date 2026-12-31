@@ -125,7 +125,8 @@ fn thin(mid: f32, cross_: vec4f, corners: vec4f) -> bool { // Left, up, right, d
   let spread = mix(2.2, 1.0, saturate(speed * 2.0)) * sqrt(max(square - mean * mean, vec3f(0.0))) + 1e-4;
   let off = abs(old - mean) / spread;
   let much = max(off.x, max(off.y, off.z));
-  let held = mix(mean + (old - mean) / max(much, 1.0), old, f32(hold > 0.0));
+  // No brighter than all that is or was here: where white meets black the spread reaches past 1, and a star or a bright rim would flare up
+  let held = clamp(mix(mean + (old - mean) / max(much, 1.0), old, f32(hold > 0.0)), min(low, old), max(high, old));
   let frames = (kept % 32.0) / select(max(much, 1.0), 1.0, hold > 0.0);
   let n = min(frames + fresh, mix(20.0, 9.0, saturate(speed * 0.2)));
   return vec4f(unsquash(mix(held, c, fresh / n)), n + hold * 32.0);
