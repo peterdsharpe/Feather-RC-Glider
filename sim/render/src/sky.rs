@@ -213,37 +213,44 @@ impl Layer for Sky {
         gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &scene.thermals, scene.wind.truncate(), scene.time)));
         self.night.prepare(gpu, scene);
 
-        let mut compute = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("sky"), timestamp_writes: None });
-        let pass = &mut compute;
+        let mut step = |label: &str, work: &dyn Fn(&mut wgpu::ComputePass)| {
+            work(&mut frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some(label), timestamp_writes: None }));
+            if let Some(times) = &mut frame.times {
+                times.mark(frame.encoder, label);
+            }
+        };
         if self.made_for.is_none_or(|m| m[0] != w.visibility) {
-            self.clear[0].run(pass, 256 / 8, 64 / 8, 1);
-            self.clear[1].run(pass, 32 / 8, 32 / 8, 1);
+            step("clear air", &|pass| {
+                self.clear[0].run(pass, 256 / 8, 64 / 8, 1);
+                self.clear[1].run(pass, 32 / 8, 32 / 8, 1);
+            });
         }
         if turn(0) {
-            self.map.run(pass, MAP_SIDE / 8, MAP_SIDE / 8 / part, 1);
-            self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / part, 1);
+            step("map", &|pass| self.map.run(pass, MAP_SIDE / 8, MAP_SIDE / 8 / part, 1));
+            step("shadow", &|pass| self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / part, 1));
         }
         if turn(1) {
-            self.depths.run(pass, DEPTHS.0 / 8, DEPTHS.1 / 8 / part, DEPTHS.2);
+            step("depths", &|pass| self.depths.run(pass, DEPTHS.0 / 8, DEPTHS.1 / 8 / part, DEPTHS.2));
         }
         if turn(2) {
-            self.sky_view.run(pass, 256 / 8, 192 / 8 / if whole { 1 } else { 4 }, 1);
+            step("sky view", &|pass| self.sky_view.run(pass, 256 / 8, 192 / 8 / if whole { 1 } else { 4 }, 1));
         }
         if turn(3) {
             for _ in 0..if whole { 3 } else { 1 } { // The land's light and the sky's feed one another
-                self.dome.run(pass, DOME_SIDE / 8, DOME_SIDE / 8 / part, 1);
-                for (i, blur) in self.blur.iter().enumerate() {
-                    let n = (DOME_SIDE >> (i + 1)) / 8;
-                    blur.run(pass, n, n, 1);
-                }
-                self.light.run(pass, 1, 1, 1);
+                step("dome", &|pass| self.dome.run(pass, DOME_SIDE / 8, DOME_SIDE / 8 / part, 1));
+                step("blur", &|pass| {
+                    for (i, blur) in self.blur.iter().enumerate() {
+                        let n = (DOME_SIDE >> (i + 1)) / 8;
+                        blur.run(pass, n, n, 1);
+                    }
+                });
+                step("light", &|pass| self.light.run(pass, 1, 1, 1));
             }
         }
-        self.aerial.run(pass, AERIAL.0 / 8, AERIAL.1 / 8, 1);
-        self.skyline.run(pass, 512 / 64, 1, 1);
-        self.trace.run(pass, CLOUDS.0 / 16, CLOUDS.1.div_ceil(16), 1);
-        self.resolve.run(pass, CLOUDS.0 / 16, CLOUDS.1.div_ceil(16), 1);
-        drop(compute);
+        step("aerial", &|pass| self.aerial.run(pass, AERIAL.0 / 8, AERIAL.1 / 8, 1));
+        step("skyline", &|pass| self.skyline.run(pass, 512 / 64, 1, 1));
+        step("trace", &|pass| self.trace.run(pass, CLOUDS.0 / 16, CLOUDS.1.div_ceil(16), 1));
+        step("resolve", &|pass| self.resolve.run(pass, CLOUDS.0 / 16, CLOUDS.1.div_ceil(16), 1));
         for (from, to) in self.next.iter().zip(&self.clouds) {
             frame.encoder.copy_texture_to_texture(from.as_image_copy(), to.as_image_copy(), from.size());
         }

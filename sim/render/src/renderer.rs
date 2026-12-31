@@ -362,7 +362,7 @@ impl Renderer {
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.times.mark(&mut encoder, "start");
         for layer in &mut self.layers {
-            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, quality: self.quality, encoder: &mut encoder });
+            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, quality: self.quality, encoder: &mut encoder, times: self.detail.then_some(&mut self.times) });
             if self.detail {
                 self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
             }

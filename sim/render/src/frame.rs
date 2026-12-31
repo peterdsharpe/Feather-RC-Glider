@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec4};
 
-use crate::{gpu::Gpu, Quality, Scene};
+use crate::{gpu::Gpu, times::Times, Quality, Scene};
 
 /// As `Globals` in shaders/common.wgsl.
 #[repr(C)]
@@ -54,6 +54,8 @@ pub struct Frame<'a> {
     pub plain: &'a wgpu::BindGroup,
     pub world: &'a wgpu::BindGroup,
     pub encoder: &'a mut wgpu::CommandEncoder,
+    /// For a layer that tells the times of its own passes apart, while anyone asks for them.
+    pub times: Option<&'a mut Times>,
 }
 
 /// Something that stands in the world. In every pass that it is given, group 0 is set (`Layouts::world`; in shadow passes `plain`, and group
