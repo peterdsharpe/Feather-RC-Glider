@@ -63,7 +63,15 @@ pub struct Touches {
     held: Vec<Option<DVec3>>,
     slack: Vec<f64>,
     touching: Vec<bool>,
+    /// What pushes on the wing's points now [N], body axes, and the strips that they are on.
+    on_wing: [(usize, DVec3); 12],
     near: bool,
+}
+
+/// Which strip the wing's `i`th point is on: the tips' edges, then those further in (`Touches::new`).
+fn strip_of(i: usize) -> usize {
+    let n = [HALF / 3, 2 * HALF / 3][i.saturating_sub(4) / 4 % 2];
+    if i < 4 { [0, WING - 1][i / 2] } else { [HALF - 1 - n, HALF + n][i / 2 % 2] }
 }
 
 impl Touches {
@@ -93,7 +101,7 @@ impl Touches {
             points.push(Point { arm: at - piece.at, piece, stiffness: if c.kind == "nose" { 4000.0 } else { 2500.0 } });
         }
         let n = points.len();
-        Self { points: Arc::new(points), held: vec![None; n], slack: vec![0.0; n], touching: vec![false; n], near: true }
+        Self { points: Arc::new(points), held: vec![None; n], slack: vec![0.0; n], touching: vec![false; n], on_wing: std::array::from_fn(|i| (strip_of(i), DVec3::ZERO)), near: true }
     }
 
     /// Whether anything to touch is near: looked at now and then, as a height costs time.
@@ -105,6 +113,7 @@ impl Touches {
 
     pub fn push(&mut self, shape: &Shape, m: &Motion, ground: &dyn Ground, inverse: &Matrix<WAYS>, out: &mut Loads) {
         self.touching.fill(false);
+        self.on_wing.iter_mut().for_each(|w| w.1 = DVec3::ZERO);
         if !self.near {
             return;
         }
@@ -169,11 +178,16 @@ impl Touches {
                 }
             }
             out.push(&point.piece, at, arm, to_body * force, DVec3::ZERO);
-            if i < 12 {
-                let strip = if i < 4 { [0, 0, WING - 1, WING - 1][i] } else { let n = [HALF / 3, 2 * HALF / 3][(i - 4) / 4]; [HALF - 1 - n, HALF + n][(i - 4) / 2 % 2] };
-                out.normal[strip] += (to_body * force).dot(shape.strips[strip].up);
+            if let Some((strip, push)) = self.on_wing.get_mut(i) {
+                *push = to_body * force;
+                out.normal[*strip] += push.dot(shape.strips[*strip].up);
             }
         }
+    }
+
+    /// What the ground does to a strip of the wing along its chord and span [N], body axes: what is normal to it is in the strip's own load.
+    pub fn on_strip(&self, strip: usize, up: DVec3) -> DVec3 {
+        self.on_wing.iter().filter(|w| w.0 == strip).map(|w| w.1 - up * w.1.dot(up)).sum()
     }
 
     /// A surface's push, `into` it along its normal, and its hold along it.

@@ -17,7 +17,7 @@ fn halved(uv: vec2f) -> vec3f {
   // The sky draws the sun's disc at 60,000 kcd/m^2 at the most (atmosphere.wgsl), a high sun's is some 1,500,000
   let c = halved(v.uv);
   let sun = globals.sun.w * 0.8 / (PI * 0.00465 * 0.00465);
-  let clipped = smoothstep(15000.0, 60000.0, luminance(c) / globals.lens.w);
+  let clipped = smoothstep(15000.0, 60000.0, luminance(c) / globals.lens.w) * step(-0.01, globals.sun.z); // By night the moon is, and is no more than that
   return vec4f(min(c * mix(1.0, sun / 60000.0, clipped), vec3f(60000.0)), 1.0);
 }
 @fragment fn down(v: Full) -> @location(0) vec4f { return vec4f(halved(v.uv), 1.0); }

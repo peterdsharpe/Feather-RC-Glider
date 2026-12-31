@@ -123,7 +123,7 @@ impl Cameras {
             View::Chase => {
                 let back = self.behind.at.normalize_or(course);
                 let from = around(self.anchor.at, 2.7 / self.zoom, back.x.atan2(back.y), 0.2);
-                Camera::looking(from, self.anchor.at + (back * 0.3 + DVec3::Z * 0.1) * self.zoom.min(1.0), 0.8)
+                Camera::looking(from, self.anchor.at + back * 0.3 - DVec3::Z * (0.22 / self.zoom), 0.8) // Aimed low: the instruments are at the bottom
             }
             // As by a 28 mm lens at f/4 on 24 x 36 mm
             View::Orbit => Camera { aperture: 0.007, ..Camera::looking(around(pose.position, 1.9 / self.zoom, 2.2, 0.25), pose.position, 0.7) },
@@ -171,7 +171,7 @@ mod tests {
                 let c = cameras.at(&pose(p, PI / 2.0), v, &FlatGround, 1.0 / 60.0);
                 assert!(c.position.z > 0.29, "{view}: {}", c.position.z);
                 let off = c.forward().angle_between(p - c.position);
-                assert!(off < 0.12, "{view} looks {off} rad past it at {i}");
+                assert!(off < 0.16, "{view} looks {off} rad past it at {i}");
             }
         }
     }
