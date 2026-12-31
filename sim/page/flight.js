@@ -492,8 +492,8 @@ window.FeatherSimulator = (function () {
     }
   }
 
-  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures
-  async function start(box, { files, design, kit, ended }) {
+  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
+  async function start(box, { files, design, kit, ended, tell }) {
     const module = window.featherModule();
     await module({ module_or_path: files.get('app.wasm') });
     files.delete('app.wasm');
@@ -502,11 +502,12 @@ window.FeatherSimulator = (function () {
     files.delete('page-polars.json');
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
-    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))));
-    Flight.names = module.Simulator.telemetry_names().split(' ');
     // What the graphics card is likely to carry
     const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), vendor = ((adapter && adapter.info) || {}).vendor || '';
-    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, /nvidia|amd/i.test(vendor) ? 'high' : /apple/i.test(vendor) ? 'medium' : 'low', table);
+    const level = /nvidia|amd/i.test(vendor) ? 'high' : /apple/i.test(vendor) ? 'medium' : 'low';
+    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))), level, tell);
+    Flight.names = module.Simulator.telemetry_names().split(' ');
+    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, level, table);
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;
     return viewer;

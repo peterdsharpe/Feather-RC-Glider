@@ -206,7 +206,15 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets) -> Self {
+    /// `tell`: how much of it is done, 0 to 1, each time that the browser may go on meanwhile.
+    pub async fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets, tell: &dyn Fn(f64)) -> Self {
+        const STEPS: f64 = 9.0;
+        let step = std::cell::Cell::new(0.0);
+        let breathe = async || {
+            step.set(step.get() + 1.0);
+            tell(step.get() / STEPS);
+            gpu.breathe().await;
+        };
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let shared = Shared::new(&gpu, quality, assets);
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
@@ -257,24 +265,30 @@ impl Renderer {
         );
         let cascade_views = cascade_views(&shared.shadow);
 
+        breathe().await;
         let eye = Eye::new(&gpu);
         let picture = Picture::new(&gpu, &layouts);
-        let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
+        breathe().await;
+        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets))];
+        breathe().await;
         let materials = Materials::new(&gpu, quality.level, assets);
-        let mut layers: Vec<Box<dyn Layer>> = vec![
-            Box::new(sky),
-            Box::new(Props::new(&gpu, &layouts, &materials, assets)),
-            Box::new(Airplane::new(&gpu, &layouts, assets)),
-            Box::new(crate::grass::Grass::new(&gpu, &layouts)),
-            Box::new(AirLines::new(&gpu, &layouts)),
-        ];
+        layers.push(Box::new(Props::new(&gpu, &layouts, &materials, assets)));
+        breathe().await;
+        layers.push(Box::new(Airplane::new(&gpu, &layouts, assets)));
+        breathe().await;
+        layers.push(Box::new(crate::grass::Grass::new(&gpu, &layouts)));
+        layers.push(Box::new(AirLines::new(&gpu, &layouts)));
+        breathe().await;
         if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, quality.level, assets) {
             layers.push(Box::new(trees));
         }
+        breathe().await;
         // Last, as most of it is hidden by what stands on it
         layers.push(Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, &materials, assets)));
+        breathe().await;
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
+        breathe().await;
         Self {
             gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
         }

@@ -78,7 +78,7 @@
         if (!files || gone) return;
         say.textContent = 'Preparing the world';
         await new Promise(requestAnimationFrame);
-        await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back });
+        await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back, tell: share => { bar.value = share; } });
       } catch (e) {
         console.error(e);
         if (!gone) back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
