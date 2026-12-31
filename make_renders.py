@@ -49,23 +49,28 @@ def browser() -> str:
 
 def render(mesh: dict, shots: dict, dark: bool = False) -> dict:
     """{name: PNG bytes} of `shots` (as `VIEWS`, and `background`, a color; without one it is transparent) of a page's `mesh`."""
-    source = explorer.SOURCE
     data = json.dumps([mesh, shots, dark], separators=(",", ":")).replace("</", "<\\/")
+    return {name: base64.b64decode(url.split(",")[1]) for name, url in evaluate(f"FeatherViewer.stills(...{data})").items()}
+
+
+def evaluate(expression: str, *flags) -> dict:
+    """The object that a JavaScript `expression` gives on a page with the viewer, in a browser with `flags`."""
+    source = explorer.SOURCE
     script = f"""const out = document.createElement('pre'); document.body.append(out);
-      try {{ out.textContent = JSON.stringify(FeatherViewer.stills(...{data})); }} catch (e) {{ out.textContent = JSON.stringify({{ error: String(e) }}); }}"""
+      try {{ out.textContent = JSON.stringify({expression}); }} catch (e) {{ out.textContent = JSON.stringify({{ error: String(e) }}); }}"""
     with tempfile.TemporaryDirectory() as tmp:
         page = Path(tmp) / "stills.html"
         page.write_text("<!DOCTYPE html><meta charset='utf-8'><body>" + "".join(
             f"<script>{text}</script>" for text in ((source / "vendor" / "three.min.js").read_text(), (source / "viewer.js").read_text(), script)))
-        run = subprocess.run([browser(), "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp}/profile", "--dump-dom", page.as_uri()],
+        run = subprocess.run([browser(), "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp}/profile", *flags, "--dump-dom", page.as_uri()],
                              capture_output=True, text=True, timeout=1200)
     found = re.search(r"<pre>(\{.*?\})</pre>", run.stdout, re.S)
     if found is None:
         raise RuntimeError(f"The browser drew nothing: {run.stderr[-2000:]}")
-    pictures = json.loads(found[1])
-    if "error" in pictures:
-        raise RuntimeError(pictures["error"])
-    return {name: base64.b64decode(url.split(",")[1]) for name, url in pictures.items()}
+    result = json.loads(found[1])
+    if "error" in result:
+        raise RuntimeError(result["error"])
+    return result
 
 
 def write(source: Path, out: Path, names=(), log=functools.partial(print, flush=True)) -> list:

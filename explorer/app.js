@@ -1130,6 +1130,7 @@
   }
   function shown(id) {
     shownTab = id;
+    if (document.querySelector('.viewer.full')) return; // Drawn anew, it would close: a phone turned on its side. It asks again as it closes
     if (rendered[id] !== state()) render(id);
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => shownTab && shown(shownTab));

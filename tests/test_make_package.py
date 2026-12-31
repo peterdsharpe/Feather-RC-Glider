@@ -132,6 +132,13 @@ def test_the_viewer_uses_what_the_bundle_has():
     assert set(make_package.LOOKS.values()) | {"plastic"} <= looks
 
 
+def _slab():
+    """The 3D view's data of one slab, 200 x 600 x 10 mm."""
+    box = np.array([(x, y, z) for x in (0, 0.2) for y in (-0.3, 0.3) for z in (0, 0.01)])
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    return make_explorer.pack_mesh([dict(name="slab", group="g", look="balsa", points=box, faces=faces, explode=(0, 0, 0))])
+
+
 def test_a_picture_of_the_view(tmp_path):
     """make_renders.py draws the parts where they are, and leaves the rest of the picture transparent."""
     import make_renders
@@ -141,10 +148,7 @@ def test_a_picture_of_the_view(tmp_path):
     except SystemExit:
         pytest.skip("No Chromium here")
     image = pytest.importorskip("PIL.Image")
-    box = np.array([(x, y, z) for x in (0, 0.2) for y in (-0.3, 0.3) for z in (0, 0.01)])
-    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
-    mesh = make_explorer.pack_mesh([dict(name="slab", group="g", look="balsa", points=box, faces=faces, explode=(0, 0, 0))])
-    (tmp_path / "slab.png").write_bytes(make_renders.render(mesh, dict(slab=dict(view="top", width=300, height=150, ortho=True)))["slab"])
+    (tmp_path / "slab.png").write_bytes(make_renders.render(_slab(), dict(slab=dict(view="top", width=300, height=150, ortho=True)))["slab"])
     alpha = np.asarray(image.open(tmp_path / "slab.png"))[:, :, 3] > 250
     rows, columns = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
     assert np.ptp(columns) / np.ptp(rows) == pytest.approx(3, rel=0.03) and np.ptp(columns) == pytest.approx(300 / 1.1, abs=4)
@@ -155,6 +159,58 @@ def _page_data():
     x = dict(name="x", note="</script>", package=dict(what_if=[["Drag of the wing’s airfoils, +20%", "", 0.25, 2.0, None]]), params=dict(folding_propeller=True), geometry=dict(wing=[dict(le=[0, 0.75, 0])]),
              mass=dict(total=0.0704), performance=dict(sink_rate=0.2, climb_rate=1.66))
     return dict(order=["x"], designs=dict(x=x), built="")
+
+
+@pytest.mark.parametrize("window", [(1700, 1000), (390, 844), (844, 390)])
+def test_the_view_full_screen(window):
+    """Over the whole page (no click by a person here, so the browser keeps its own full screen back, as an iPhone does): the airplane
+    beside its controls, all in the window; folded, the airplane has it all; and Escape gives back the size and the page's place, the view as it was turned."""
+    import make_renders
+
+    try:
+        make_renders.browser()
+    except SystemExit:
+        pytest.skip("No Chromium here")
+    style = re.search(r"<style>(.*?)</style>", (make_explorer.SOURCE / "page.html").read_text(), re.S)[1]
+    seen = make_renders.evaluate("""(() => {
+      const [mesh, css] = %s, make = (tag, o) => { const e = Object.assign(document.createElement(tag), o); document.body.append(e); return e; };
+      make('style', { textContent: css });
+      make('div').style.height = '500px';
+      const el = make('div'), v = new FeatherViewer(el, mesh), $ = q => el.querySelector(q), out = {};
+      make('div').style.height = '3000px';
+      const box = q => { const r = $(q).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+      const look = name => (out[name] = { stage: box('.stage'), top: box('.top'), panel: box('.panel'), close: box('[data-do=full]'), about: box('.about'), canvas: [v.canvas.width / v.ratio, v.canvas.height / v.ratio],
+        camera: [v.goal.az, v.goal.el, v.goal.distance, ...v.goal.at.toArray()], scroll: scrollY, on: document.elementFromPoint(innerWidth / 2, 2).closest('.viewer') === el });
+      scrollTo(0, 400); v.turn(40, 10); v.select(v.stage.items[0]);
+      look('page');
+      $('[data-do=full]').click(); $('[data-do=full]').click(); look('untouched');
+      $('[data-do=full]').click(); look('full');
+      v.turn(-70, 5); $('[data-view=top]').click(); $('[data-do=fold]').click(); look('folded');
+      $('[data-do=fold]').click(); $('[data-do=explode]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); look('left');
+      out.window = [innerWidth, innerHeight];
+      return out;
+    })()""" % json.dumps([_slab(), style]).replace("</", "<\\/"), f"--window-size={window[0]},{window[1]}")
+    page, untouched, full, folded, left, size = (seen[k] for k in ("page", "untouched", "full", "folded", "left", "window"))
+    assert size == list(window)
+
+    def inside(box, of):
+        return box[0] >= of[0] and box[1] >= of[1] and box[2] <= of[2] and box[3] <= of[3] and box[2] > box[0] and box[3] > box[1]
+
+    def apart(a, b):
+        return a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]
+
+    def area(box):
+        return (box[2] - box[0]) * (box[3] - box[1])
+
+    for state in (full, folded):
+        assert state["on"] and inside(state["close"], [0, 0, *size]) and inside(state["about"], state["stage"]) and apart(state["about"], state["close"])
+    assert full["canvas"] == pytest.approx([full["stage"][2] - full["stage"][0], full["stage"][3] - full["stage"][1]], abs=3)
+    assert all(inside(full[k], [0, 0, *size]) for k in ("stage", "top", "panel"))
+    assert apart(full["stage"], full["top"]) and apart(full["stage"], full["panel"]) and apart(full["top"], full["panel"])
+    assert area(full["stage"]) > 0.45 * size[0] * size[1] and area(folded["stage"]) > 0.9 * size[0] * size[1]
+    assert {k: left[k] for k in ("stage", "canvas", "scroll", "on")} == {k: page[k] for k in ("stage", "canvas", "scroll", "on")} and not left["on"]
+    assert untouched["camera"] == pytest.approx(page["camera"]) and page["scroll"] == 400
+    assert left["camera"][:2] == pytest.approx(folded["camera"][:2]) and left["camera"][:2] != pytest.approx(page["camera"][:2])  # Seen from where it was turned to
 
 
 def test_page_is_one_offline_file(tmp_path):
