@@ -355,10 +355,6 @@ impl Thermals {
             })
             .collect()
     }
-
-    pub fn depth(&self) -> f64 {
-        self.depth
-    }
 }
 
 /// A place's thermals follow one another every so many turnovers; the share of that in which there is one (at a height that it passes in full: it is fed

@@ -218,11 +218,6 @@ impl Atmosphere {
         self.thermals.now(t)
     }
 
-    /// Where the thermals end [m over the meadow], and whether they reach the clouds there.
-    pub fn thermal_top(&self) -> f64 {
-        self.thermals.depth()
-    }
-
     /// The wind 1 m over the ground at `n` x `n` points `step` apart, row by row from the south-west `corner` [m/s, x and y]: gusts of 6 m and more. The
     /// mean wind and the largest eddies are worked out at every fourth point.
     pub fn wind_map(&self, corner: [f64; 2], step: f64, n: usize, t: f64) -> Vec<[f32; 2]> {

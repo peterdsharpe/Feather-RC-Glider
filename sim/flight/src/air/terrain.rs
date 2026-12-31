@@ -200,49 +200,65 @@ impl Terrain {
         });
     }
 
-    /// Puts the mean wind together: the wind above the ridges that gives the asked one over the meadow, and the slopes' own circulation.
+    /// Puts the mean wind together: the solved winds that give the asked one over the meadow, and the slopes' own circulation.
     fn blow(&mut self, weather: &Weather, day: &Day) {
         let from = weather.wind_from.to_radians();
         let wanted = -dvec2(from.sin(), from.cos()) * weather.wind_speed;
         self.toward = wanted.normalize_or(DVec2::Y);
         let (n, cells) = (self.n, self.n * self.n);
         let mut wind = vec![[0f32; 3]; cells * self.levels.len()];
-        // At 10 m over the meadow, from the lowest level
-        let down = day.profile(10.0, MEADOW) / day.profile(self.levels[0], MEADOW);
         if let Some(flows) = &self.flows {
-            let meadow = |case: usize| {
+            // Over the meadow, by level
+            let meadow = |case: usize, level: usize| {
                 let (values, unit) = flows.case(case);
                 let mean = |c: usize| {
-                    let row = |j: usize| (c * flows.levels.len() * n + j) * n + n / 2 - 2;
+                    let row = |j: usize| ((c * flows.levels.len() + level) * n + j) * n + n / 2 - 2;
                     let sum: f64 = (n / 2 - 2..n / 2 + 2).flat_map(|j| &values[row(j)..row(j) + 4]).map(|v| *v as f64).sum();
-                    sum / 16.0 * unit as f64 * down
+                    sum / 16.0 * unit as f64
                 };
                 dvec2(mean(0), mean(1))
             };
+            // The two neighbouring winds whose sum over the meadow is this one, the least above the ridges. (A wind across the valley turns there, so that
+            // they are not the ones one would think)
+            let split = |v: DVec2, level: usize| {
+                let winds: [DVec2; WINDS] = std::array::from_fn(|case| meadow(case, level));
+                let best = (0..WINDS)
+                    .filter_map(|a| {
+                        let b = (a + 1) % WINDS;
+                        let det = winds[a].perp_dot(winds[b]);
+                        let (p, q) = (v.perp_dot(winds[b]) / det, winds[a].perp_dot(v) / det);
+                        (det.abs() > 1e-6 && p >= 0.0 && q >= 0.0).then_some((a, b, p, q))
+                    })
+                    .min_by(|a, b| (a.2 + a.3).total_cmp(&(b.2 + b.3)));
+                let mut parts = [0.0; WINDS];
+                if let Some((a, b, p, q)) = best {
+                    (parts[a], parts[b]) = (p, q);
+                }
+                parts
+            };
+            let lowest = self.levels[0];
+            let parts = split(wanted * (day.profile(lowest, MEADOW) / day.profile(10.0, MEADOW)), 0);
+            let solved = |level: usize| (0..WINDS).map(|case| meadow(case, level) * parts[case]).sum::<DVec2>().length();
             let slopes = circulation(weather, day);
-            // What the slopes' own circulation blows over the meadow is part of the asked wind; the rest comes from above the ridges: from the two
-            // neighbouring winds whose sum over the meadow it is. (A wind across the valley turns there, so that they are not the ones one would
-            // think; the wind above is two to three times the one below)
-            let rest = wanted - (0..slopes.len()).map(|i| meadow(WINDS + i) * slopes[i] as f64).sum::<DVec2>();
-            let winds: Vec<DVec2> = (0..WINDS).map(meadow).collect();
-            let mut parts = [0f32; WINDS];
-            let best = (0..WINDS)
-                .filter_map(|a| {
-                    let b = (a + 1) % WINDS;
-                    let det = winds[a].perp_dot(winds[b]);
-                    let (p, q) = (rest.perp_dot(winds[b]) / det, winds[a].perp_dot(rest) / det);
-                    (det.abs() > 1e-6 && p >= 0.0 && q >= 0.0).then_some((a, b, p, q))
-                })
-                .min_by(|a, b| (a.2 + a.3).total_cmp(&(b.2 + b.3)));
-            if let Some((a, b, p, q)) = best {
-                (parts[a], parts[b]) = (p as f32, q as f32);
-            }
-            for (case, share) in parts.iter().chain(&slopes).enumerate().filter(|(_, s)| **s != 0.0) {
-                let (values, unit) = flows.case(case);
-                let size = wind.len();
-                for (i, w) in wind.iter_mut().enumerate() {
-                    for (c, v) in w.iter_mut().enumerate() {
-                        *v += values[c * size + i] as f32 * unit * share;
+            // The solved winds are neutral. Under the sun, thermals mix the air so well that the wind hardly grows above a tenth of their layer
+            let mixed = day.w_star / (day.w_star + 2.0 * day.u_star);
+            for (k, level) in self.levels.iter().enumerate() {
+                let mut shares = parts;
+                if solved(k) > 1e-6 {
+                    let even = day.profile(level.min(0.1 * day.mixed_depth).max(lowest), MEADOW) / day.profile(lowest, MEADOW) * solved(0) / solved(k);
+                    shares = shares.map(|s| s * (1.0 + mixed * (even - 1.0)));
+                }
+                // The asked wind is the whole one over the meadow. Of the slopes' circulation there is what it differs by from its own wind there, in the
+                // valley; higher up it stays as it is. (Shares that change with height leave a divergence of the rising wind over some 100 m: 0.002 1/s)
+                let own: DVec2 = slopes.iter().enumerate().map(|(i, s)| meadow(WINDS + i, k) * *s).sum();
+                let valley = ((900.0 - level) / 500.0).clamp(0.0, 1.0);
+                split(-own * valley, k).iter().zip(&mut shares).for_each(|(more, share)| *share += more);
+                for (case, share) in shares.iter().chain(&slopes).enumerate().filter(|(_, s)| **s != 0.0) {
+                    let (values, unit) = flows.case(case);
+                    let scale = unit * *share as f32;
+                    for c in 0..3 {
+                        let from = &values[(c * flows.levels.len() + k) * cells..][..cells];
+                        wind[k * cells..][..cells].iter_mut().zip(from).for_each(|(w, v)| w[c] += *v as f32 * scale);
                     }
                 }
             }
@@ -354,7 +370,7 @@ impl Terrain {
 }
 
 /// How much of each of the four circulations there is: by the hour between them, and by the sun's strength over that of a clear July day.
-fn circulation(weather: &Weather, day: &Day) -> [f32; 4] {
+fn circulation(weather: &Weather, day: &Day) -> [f64; 4] {
     let hour = weather.hour;
     let mut shares = [0.0; 4];
     let strength = weather.thermals;
@@ -371,7 +387,7 @@ fn circulation(weather: &Weather, day: &Day) -> [f32; 4] {
         shares[0] = root * if hour < 12.5 { (1.0 - noon) * (1.0 - morning) } else { 0.0 };
         shares[2] = root * if hour >= 12.5 { (1.0 - noon) * (1.0 - evening) } else { 0.0 };
     }
-    shares.map(|s| s as f32)
+    shares
 }
 
 #[cfg(test)]
