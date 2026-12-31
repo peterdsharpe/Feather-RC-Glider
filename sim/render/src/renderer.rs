@@ -413,6 +413,8 @@ impl Renderer {
         let before = self.last.replace(now).unwrap_or(now);
         let still = self.still && plain == before.view_proj && c.position == before.eye;
         let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)
+        // What the last frame saw is as bright in this one's exposure as that has changed; if the hour was moved, light and exposure went together
+        let brighter = if self.eye.fresh > 0 { 1.0 } else { exposure / before.exposure };
         let mut cascades = [Mat4::IDENTITY; 4];
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];
@@ -456,7 +458,7 @@ impl Renderer {
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power * gain),
             picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
-            focus: Vec4::new(c.focus as f32, (exposure / before.exposure) as f32, 0.0, 0.0),
+            focus: Vec4::new(c.focus as f32, brighter as f32, 0.0, 0.0),
         }
     }
 }

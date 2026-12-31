@@ -30,7 +30,7 @@ pub struct Eye {
     light: f64,
     sun: DVec3,
     /// Counts that it follows at once, after a cut.
-    fresh: u32,
+    pub fresh: u32,
 }
 
 impl Eye {
