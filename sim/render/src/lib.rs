@@ -22,7 +22,6 @@ pub mod squeeze;
 pub mod terrain;
 pub mod times;
 
-
 pub use assets::Assets;
 pub use renderer::{Level, Quality, Renderer};
 pub use scene::{Camera, Scene, Thermal};
