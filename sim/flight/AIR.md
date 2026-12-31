@@ -46,7 +46,7 @@ both sides, and sinks over the middle: 40 m over the slope 800 m north of the la
 ![Soaring](air-soaring.webp)
 
 A point with Feather's sink, sent off along the valley 60 m up, and flown by a simple rule (straight on through sink, a circle where it rises). In still air
-it is down after 4.6 minutes. By the hour:
+over flat ground it is down after 5.0 minutes. By the hour:
 
 | Hour | Half are down after | Longer than 10 min | Higher than 100 m | The highest |
 |---|---|---|---|---|
