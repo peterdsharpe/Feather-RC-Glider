@@ -4,7 +4,7 @@
 
 @group(1) @binding(0) var depths: texture_2d<f32>;       // Along the view [m], half the picture's size, with mips
 @group(1) @binding(1) var g_normal: texture_2d<f32>;
-@group(1) @binding(2) var picture_before: texture_2d<f32>; // [kcd/m^2]
+@group(1) @binding(2) var picture_before: texture_2d<f32>; // A quarter of the canvas's size, times the exposure (shaders/glare.wgsl)
 
 struct Around {
   @location(0) light: vec4f, // Irradiance from what is near [klx]; the share of the sky that is open
@@ -43,8 +43,8 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
   let thick = reach * 0.12;
   let across = min(reach / z / (2.0 * globals.lens.x), 0.35);      // The same as a share of the picture's height
   let level = i32(globals.picture.x);
-  let slices = select(1, 2, level >= 2);
-  let steps = 4 + 2 * level;
+  let slices = select(1, 2, level == 3);
+  let steps = 4 + level;
   let half_height = globals.size.y * 0.5;
   var open = 0.0;
   var hidden = vec3f(0.0);
@@ -92,7 +92,7 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
         let rel = (vec4f(place(at, zs), 0.0) * globals.view).xyz;
         let was = uv_before(rel, vec3f(0.0));
         if (globals.clock.y > 0.0 && all(was > vec2f(0.0)) && all(was < vec2f(1.0))) {
-          light += min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(40.0)) * part;
+          light += min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(1.5)) * part;
         }
       }
     }
@@ -101,5 +101,5 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
   }
   weight = max(weight, 1e-3);
   let bent = normalize(normal * 0.667 - hidden / weight + normal * 1e-3);
-  return Around(vec4f(light / weight * PI, open / weight), vec4f(oct_encode(bent), z, 1.0));
+  return Around(vec4f(light / weight * PI / globals.lens.w, open / weight), vec4f(oct_encode(bent), z, 1.0));
 }

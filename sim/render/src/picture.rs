@@ -85,7 +85,7 @@ pub struct Targets {
     up: Vec<wgpu::TextureView>,
     metered: (u32, u32),
     depths_groups: Vec<wgpu::BindGroup>,
-    occlusion_groups: [wgpu::BindGroup; 2],
+    occlusion_group: wgpu::BindGroup,
     settle_groups: [wgpu::BindGroup; 2],
     lighting_groups: [wgpu::BindGroup; 2],
     temporal_groups: [wgpu::BindGroup; 2],
@@ -153,7 +153,7 @@ impl Picture {
         let glare_groups = (0..GLARE_SIZES).map(|i| if i == 0 { self.glare_first.group(gpu, &[T(&seen)]) } else { self.glare_down.group(gpu, &[T(&down[i - 1])]) }).collect();
         let up_groups = (0..GLARE_SIZES - 1).map(|i| self.glare_up.group(gpu, &[T(&down[i]), T(up.get(i + 1).unwrap_or(&down[GLARE_SIZES - 1]))])).collect();
         Targets {
-            occlusion_groups: [1, 0].map(|last: usize| self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&history[last])])),
+            occlusion_group: self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&down[1])]),
             settle_groups: [1, 0].map(|last: usize| self.settle.group(gpu, &[T(&raw[0]), T(&raw[1]), T(&around[last][0]), T(&around[last][1]), T(&g[3])])),
             lighting_groups: [0, 1].map(|k: usize| self.lighting.group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&around[k][0]), T(&around[k][1]), T(&history[1 - k])])),
             temporal_groups: [1, 0].map(|last: usize| self.temporal.group(gpu, &[T(&lit), T(&history[last]), T(&g[3]), T(&depth)])),
@@ -170,7 +170,7 @@ impl Picture {
         for (i, (group, target)) in t.depths_groups.iter().zip(&t.depths).enumerate() {
             if i == 0 { &self.depths_first } else { &self.depths_next }.run(encoder, world, group, &[target]);
         }
-        self.occlusion.run(encoder, world, &t.occlusion_groups[k], &t.raw.each_ref());
+        self.occlusion.run(encoder, world, &t.occlusion_group, &t.raw.each_ref());
         self.settle.run(encoder, world, &t.settle_groups[k], &t.around[k].each_ref());
         times.mark(encoder, "around");
         self.lighting.run(encoder, world, &t.lighting_groups[k], &[&t.lit]);
