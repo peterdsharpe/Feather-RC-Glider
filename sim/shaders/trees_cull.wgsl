@@ -26,6 +26,14 @@ fn far_bin(pixels: f32, distance: f32) -> u32 {
 const NEAR_SHADOW = FAR + 2u + RINGS;
 const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
 
+// A forest from afar is many trees deep: the smaller they are on the screen, the fewer stand for all, the low ones gone first, and each somewhat wider.
+// How much so; 0: not this one
+fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
+  let share = clamp(pixels / forest.view.w, 0.25, 1.0);
+  let rank = mix(fract(t.seed.x * 61.7), 1.0 - saturate(height / 32.0), 0.4);
+  return saturate((share * 1.15 - rank) / 0.15) / sqrt(share);
+}
+
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   let i = id.x + id.y * 4096u;
   if (i >= u32(forest.place.w)) { return; }
@@ -41,7 +49,7 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
   let k = vec2f(globals.lens.x * globals.lens.y, globals.lens.x);
   let out = (abs(v.xy) + v.z * k) / sqrt(1.0 + k * k);
   let pixels = max(size.y, 4.0 * size.x) * forest.view.x / distance; // Its height, or as much more as a wide crown gets of its picture's width
-  if (v.z < radius && all(out < vec2f(radius)) && pixels > forest.view.w) {
+  if (v.z < radius && all(out < vec2f(radius)) && pixels > 1.2) {
     // Whole down to so many pixels of height, gone at 0.85 of it
     let steps = array(forest.view.y, forest.view.z);
     let ends = array(130.0, 450.0); // However near a zoomed view brings them [m]
@@ -53,7 +61,8 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
       above = 1.0 - have;
       if (above == 0.0) { return; }
     }
-    emit(far_bin(pixels, distance), Instance(i, -1.0 + above, wind));
+    let wide = stands_for(t, size.y, pixels);
+    if (wide > 0.0) { emit(far_bin(pixels, distance), Instance(i, select(-1.0 + above, wide, pixels <= SMALL), wind)); }
   }
 }
 

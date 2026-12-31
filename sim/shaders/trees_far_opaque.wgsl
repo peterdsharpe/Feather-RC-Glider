@@ -56,8 +56,9 @@ fn pixels_of(t: Tree) -> f32 {
 // much as many vertices
 @vertex fn vs_small(@builtin(vertex_index) i: u32) -> Out {
   let placed = instances[i / 6u];
-  let t = tree_of(placed.tree, trees[placed.tree]);
-  let o = far_out(t, corner_of(array(0u, 1u, 2u, 2u, 1u, 3u)[i % 6u]), placed.fade, placed.wind, pixels_of(t));
+  var t = tree_of(placed.tree, trees[placed.tree]);
+  t.scale.x *= placed.fade;
+  let o = far_out(t, corner_of(array(0u, 1u, 2u, 2u, 1u, 3u)[i % 6u]), 0.0, placed.wind, pixels_of(t));
   return nearer(o, 1.0 - 0.5 * forest.shapes[t.shape].w * t.scale.x / length(o.rel));
 }
 fn nearer(o: Out, by: f32) -> Out {

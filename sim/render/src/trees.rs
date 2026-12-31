@@ -22,7 +22,7 @@ const FAR_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "trees.wgsl"
 
 // As in shaders/trees.wgsl
 const KINDS: usize = 12;
-const FRAMES: u32 = 9;
+const FRAMES: u32 = 8;
 const LEVELS: usize = 2;
 const BINS: usize = 80;
 const SPRAY_SIDE: u32 = 1024;
@@ -234,7 +234,7 @@ impl Trees {
         let pipeline = picture_pipeline(gpu, "trees from afar", BAKE, &[&bake_layout], vertex.clone());
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default() });
         // A frame's width, half its height [px]
-        let frame = if level == Level::Low { 64 } else { 128 };
+        let frame = if level == Level::Low { 64 } else { 160 };
         let far = Pictures::new(gpu, "trees from afar", (frame * FRAMES, 2 * frame * FRAMES), KINDS as u32, 1, 1, 6);
         for (i, mesh) in meshes[..KINDS].iter().enumerate() {
             let shape = gpu.buffer("shape", bytemuck::cast_slice(&[i as u32, 0, 0, 0]), U::UNIFORM);
@@ -328,8 +328,7 @@ impl Layer for Trees {
             Level::High => 1.3,
             Level::Ultra => 0.6,
         };
-        let k = |i: usize| if crate::knob(i) == 0.0 { 1.0 } else { crate::knob(i) }; // KNOB
-        self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near * k(1), 330.0 * near * k(2), 1.2 * k(3));
+        self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near, 460.0 * near, 30.0);
         frame.gpu.queue.write_buffer(&self.uniform, 0, &bytemuck::bytes_of(&self.forest)[..32]);
         frame.gpu.queue.write_buffer(&self.counts, 0, bytemuck::cast_slice(&self.zero));
         let mut pass = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("trees"), timestamp_writes: None });
