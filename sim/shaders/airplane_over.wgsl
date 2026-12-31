@@ -22,5 +22,6 @@ struct Over { @location(0) color: vec4f, @location(1) motion: vec2f, @builtin(fr
   let p = globals.view_proj_plain * window.middle;
   let now = vec2f(0.5 + 0.5 * p.x / p.w, 0.5 - 0.5 * p.y / p.w);
   depth = select(depth, at.z, depth == 0.0); // Film alone: it has none there; that of the airplane's middle
-  return Over(sum / f32(n * n), now - uv_before(window.middle.xyz, window.middle.xyz - window.before.xyz), depth);
+  // Never quite nothing, which would say: the sky's
+  return Over(sum / f32(n * n), now - uv_before(window.middle.xyz, window.middle.xyz - window.before.xyz) + 1e-6, depth);
 }

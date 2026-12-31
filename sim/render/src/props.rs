@@ -1,4 +1,4 @@
-//! What stands on the ground but plants: houses, posts, walls, fences, and the pilot with his things (sim/world/props.py), a group for each
+//! What stands on the ground but plants: houses, posts, walls, fences, cows, and the pilot with his things (sim/world/props.py), a group for each
 //! square of the land. The pilot turns after the airplane, and the ribbon on its rod flies in the wind that blows there.
 
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec3Swizzles, Vec4, Vec4Swizzles};
@@ -27,12 +27,23 @@ const PLACE: u64 = 256;
 struct Place {
     now: Mat4,
     before: Mat4,
-    /// Of the ribbon: the wind, and how far its waves have run.
+    /// Of the ribbon, now and in the last frame: the wind, how far its waves have run, and the time.
     air: Vec4,
+    air_before: Vec4,
+}
+
+/// A cow: which of the groups it is, where it stands, and the turn of its slow moves.
+struct Cow {
+    group: usize,
+    place: DMat4,
+    turn: f32,
+    far: f32,
+    seen: bool,
 }
 
 struct Group {
-    place: u32,
+    /// 0: where it was made; 1 to 3: the pilot, his head, the ribbon; none: a cow, drawn once for each.
+    place: Option<u32>,
     first: u32,
     count: u32,
     low: Vec3,
@@ -51,14 +62,15 @@ pub struct Props {
     group: wgpu::BindGroup,
     materials: wgpu::BindGroup,
     groups: Vec<Group>,
+    cows: Vec<Cow>,
     heading: f64,
     gaze: f64,
-    run: f64,
+    air: Vec4,
     before: Option<[DMat4; 3]>,
     feet: [f64; 2],
 }
 
-fn read(file: &[u8]) -> Option<(&[u8], &[u8], Vec<Group>)> {
+fn read(file: &[u8]) -> Option<(&[u8], &[u8], Vec<Group>, Vec<Cow>)> {
     let number = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
     let (vertices, indices, count) = (number(0)? as usize * VERTEX, number(4)? as usize * 4, number(8)?);
     let table = 12 + vertices + indices;
@@ -68,7 +80,7 @@ fn read(file: &[u8]) -> Option<(&[u8], &[u8], Vec<Group>)> {
             let float = |k: usize| number(row + 24 + 4 * k).map(f32::from_bits);
             let name = std::str::from_utf8(file.get(row..row + 16)?).ok()?.trim_end_matches('\0');
             Some(Group {
-                place: ["", "pilot", "head", "ribbon"].iter().position(|n| *n == name).unwrap_or(0) as u32,
+                place: if name.starts_with("cow") { None } else { Some(["", "pilot", "head", "ribbon"].iter().position(|n| *n == name).unwrap_or(0) as u32) },
                 first: number(row + 16)?,
                 count: number(row + 20)?,
                 low: Vec3::new(float(0)?, float(1)?, float(2)?),
@@ -78,15 +90,24 @@ fn read(file: &[u8]) -> Option<(&[u8], &[u8], Vec<Group>)> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some((file.get(12..12 + vertices)?, file.get(12 + vertices..table)?, groups))
+    let first = groups.iter().position(|g| g.place.is_none());
+    let herd = table + 48 * count as usize;
+    let cows = (0..number(herd)? as usize)
+        .map(|i| {
+            let [pose, x, y, z, heading, tilt] = [0, 1, 2, 3, 4, 5].map(|k| number(herd + 4 + 24 * i + 4 * k).map(|v| f32::from_bits(v) as f64));
+            let place = DMat4::from_translation(DVec3::new(x?, y?, z?)) * DMat4::from_rotation_z(-heading?) * DMat4::from_rotation_x(tilt?);
+            Some(Cow { group: first? + pose? as usize, place, turn: i as f32 * 1.7, far: 0.0, seen: false })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((file.get(12..12 + vertices)?, file.get(12 + vertices..table)?, groups, cows))
 }
 
 impl Props {
     pub fn new(gpu: &Gpu, layouts: &Layouts, materials: &Materials, assets: &mut Assets) -> Self {
         let file = assets.take("world-props.bin").unwrap_or_default();
-        let (vertices, indices, groups) = read(&file).unwrap_or((&[0; VERTEX], &[0; 4], vec![]));
+        let (vertices, indices, groups, cows) = read(&file).unwrap_or((&[0; VERTEX], &[0; 4], vec![], vec![]));
         let place = gpu.layout("place", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::UNIFORM_AT]);
-        let places = gpu.empty_buffer("places", 4 * PLACE, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let places = gpu.empty_buffer("places", (4 + cows.len() as u64) * PLACE, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let size = std::num::NonZeroU64::new(size_of::<Place>() as u64);
         let group = gpu.group("place", &place, &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &places, offset: 0, size })]);
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint8x4];
@@ -105,9 +126,10 @@ impl Props {
             group,
             materials: materials.group.clone(),
             groups,
+            cows,
             heading: 1.0,
             gaze: 0.0,
-            run: 0.0,
+            air: Vec4::ZERO,
             before: None,
             feet: [PILOT, ROD].map(|p| assets.ground.as_deref().map_or(0.0, |g| flight::Ground::height(g, p.x, p.y))),
         }
@@ -150,33 +172,49 @@ impl Layer for Props {
         } else {
             scene.wind.xy() * 0.7
         };
-        self.run = (self.run + wind.length() * scene.dt).rem_euclid(1000.0);
-        let air = Vec4::new(wind.x as f32, wind.y as f32, self.run as f32, scene.time.rem_euclid(1000.0) as f32);
+        // The ribbon follows the wind with the slowness of the air that it carries along: some 0.2 s, judged
+        let slow = if scene.camera.cut { 1.0 } else { 1.0 - (-scene.dt / 0.2).exp() } as f32;
+        let felt = self.air.xy().lerp(wind.as_vec2(), slow);
+        let air_before = self.air;
+        self.air = felt.extend(self.air.z + felt.length() * scene.dt as f32).extend(self.air.w + scene.dt as f32);
+        if self.air.w > 1000.0 {
+            (self.air.z, self.air.w) = (0.0, 0.0);
+        }
         let rel = |m: DMat4| (DMat4::from_translation(-eye) * m).as_mat4();
         let still = rel(DMat4::IDENTITY);
-        let mut bytes = vec![0u8; 4 * PLACE as usize];
-        let all = [(still, still), (rel(now[0]), rel(before[0])), (rel(now[1]), rel(before[1])), (rel(now[2]), rel(before[2]))];
-        for (slot, (now, before)) in bytes.chunks_exact_mut(PLACE as usize).zip(all) {
-            slot[..size_of::<Place>()].copy_from_slice(bytemuck::bytes_of(&Place { now, before, air }));
+        let mut all = vec![Place { now: still, before: still, air: self.air, air_before }];
+        all.extend((0..3).map(|i| Place { now: rel(now[i]), before: rel(before[i]), air: self.air, air_before }));
+        all.extend(self.cows.iter().map(|c| {
+            let [air, air_before] = [self.air, air_before].map(|a| Vec4::new(c.turn, 0.0, 0.0, a.w));
+            Place { now: rel(c.place), before: rel(c.place), air, air_before }
+        }));
+        let mut bytes = vec![0u8; all.len() * PLACE as usize];
+        for (slot, place) in bytes.chunks_exact_mut(PLACE as usize).zip(&all) {
+            slot[..size_of::<Place>()].copy_from_slice(bytemuck::bytes_of(place));
         }
         frame.gpu.queue.write_buffer(&self.places, 0, &bytes);
 
         let rows = frame.globals.view_proj_plain.transpose();
         let sides = [rows.w_axis + rows.x_axis, rows.w_axis - rows.x_axis, rows.w_axis + rows.y_axis, rows.w_axis - rows.y_axis];
         let eye = eye.as_vec3();
+        // In the picture, and how far
+        let look = |low: Vec3, high: Vec3| {
+            let hidden = sides.iter().any(|p| p.dot((Vec3::select(p.xyz().cmpgt(Vec3::ZERO), high, low) - eye).extend(1.0)) < 0.0);
+            (!hidden, (low - eye).max(eye - high).max(Vec3::ZERO).length())
+        };
         for g in &mut self.groups {
-            if g.place > 0 {
-                let middle = [feet, feet, ROD][g.place as usize - 1].as_vec3();
+            let own = g.place.unwrap_or(0) as usize;
+            if own > 0 {
+                let middle = [feet, feet, ROD][own - 1].as_vec3();
                 (g.low, g.high) = (middle - Vec3::splat(2.5), middle + Vec3::splat(2.5));
-                // From inside his head he is not to be seen
-                g.seen = g.place == 3 || (eye - (feet + DVec3::Z * 1.7).as_vec3()).length() > 0.45;
             }
-            g.far = (g.low - eye).max(eye - g.high).max(Vec3::ZERO).length();
-            let hidden = sides.iter().any(|p| {
-                let corner = Vec3::select(p.xyz().cmpgt(Vec3::ZERO), g.high, g.low) - eye;
-                p.dot(corner.extend(1.0)) < 0.0
-            });
-            g.seen = !hidden && (g.place == 0 || g.seen);
+            (g.seen, g.far) = look(g.low, g.high);
+            // From inside his head he is not to be seen
+            g.seen &= own != 1 && own != 2 || (eye - (feet + DVec3::Z * 1.7).as_vec3()).length() > 0.45;
+        }
+        for c in &mut self.cows {
+            let middle = c.place.w_axis.truncate().as_vec3();
+            (c.seen, c.far) = look(middle - Vec3::splat(1.8), middle + Vec3::splat(1.8));
         }
     }
     fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
@@ -184,8 +222,14 @@ impl Layer for Props {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         let reach = crate::renderer::CASCADES[cascade] as f32 * 1.3 + 40.0;
-        for g in self.groups.iter().filter(|g| g.far < reach && !(cascade == 3 && g.far < 100.0 && g.place > 0)) {
-            pass.set_bind_group(2, &self.group, &[g.place * PLACE as u32]);
+        for g in self.groups.iter().filter(|g| g.far < reach && !(cascade == 3 && g.place.is_none_or(|p| p > 0))) {
+            let Some(place) = g.place else { continue };
+            pass.set_bind_group(2, &self.group, &[place * PLACE as u32]);
+            pass.draw_indexed(g.first..g.first + g.count, 0, 0..1);
+        }
+        for (i, c) in self.cows.iter().enumerate().filter(|(_, c)| c.far < reach.min(600.0)) {
+            let g = &self.groups[c.group.min(self.groups.len() - 1)];
+            pass.set_bind_group(2, &self.group, &[(4 + i as u32) * PLACE as u32]);
             pass.draw_indexed(g.first..g.first + g.count, 0, 0..1);
         }
     }
@@ -195,7 +239,13 @@ impl Layer for Props {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
         for g in self.groups.iter().filter(|g| g.seen) {
-            pass.set_bind_group(1, &self.group, &[g.place * PLACE as u32]);
+            let Some(place) = g.place else { continue };
+            pass.set_bind_group(1, &self.group, &[place * PLACE as u32]);
+            pass.draw_indexed(g.first..g.first + g.count, 0, 0..1);
+        }
+        for (i, c) in self.cows.iter().enumerate().filter(|(_, c)| c.seen) {
+            let g = &self.groups[c.group.min(self.groups.len() - 1)];
+            pass.set_bind_group(1, &self.group, &[(4 + i as u32) * PLACE as u32]);
             pass.draw_indexed(g.first..g.first + g.count, 0, 0..1);
         }
     }

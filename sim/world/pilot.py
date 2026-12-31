@@ -52,7 +52,7 @@ def solid(mesh, distance, low, high, skin, tint, number, cell=0.007, faces=3000)
     if (np.cross(b - a, c - a) * n[f[:, 0]]).sum() < 0:
         f = f[:, ::-1]
     uv = np.c_[np.arctan2(v[:, 1] - 0.02, v[:, 0]) * 0.15, v[:, 2]]
-    mesh.add(v, n, uv, f, skin, tint=tint, number=number)
+    mesh.add(v, n, uv, f, skin, tint=tint(v) if callable(tint) else tint, number=number)
 
 
 def trousers(p):

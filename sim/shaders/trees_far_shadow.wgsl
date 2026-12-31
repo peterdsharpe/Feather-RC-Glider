@@ -9,7 +9,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) q: vec3f, @locatio
   // The cascade's own light: its depth's gradient, turned about
   let light = -normalize(vec3f(cascade.matrix[0].z, cascade.matrix[1].z, cascade.matrix[2].z));
   let pixels = forest.shapes[t.shape].z * t.scale.y / globals.cascade_texel[u32(cascade.index.x)];
-  let f = far_card(t, corner_of(i), light, pixels, 0.0);
+  let f = far_card(t, corner_of(i), light, pixels);
   return Out(to_cascade(f.rel), f.q, vec3f(f.at, f.lod), t.shape);
 }
 @fragment fn fs(v: Out) {

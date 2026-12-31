@@ -11,7 +11,7 @@ import cv2, numba, numpy as np
 from layers import CELLS, HALF, ORIGIN, OUT, RAW, mosaic
 
 # Side of a pixel [m], by layer
-PIXELS = (4096, 6144, 4096, 2048)
+PIXELS = (4096, 6144, 3072, 2048)
 # Albedo of the darkest and the brightest anchor and of the meadow (linear sRGB): spruce canopy, limestone scree, July meadow (after the ECOSTRESS library)
 KNOWN = {"meadow": (0.054, 0.084, 0.028), "rock": (0.34, 0.335, 0.318), "spruce": (0.022, 0.034, 0.015)}
 
@@ -157,11 +157,14 @@ def tamed(albedo, slope, meters, high=False):
     r = np.clip(r, 0.52 * g, 1.35 * g)
     b = np.clip(b, 0.28 * g, 0.95 * g)
     r = np.minimum(r, 1.35 * g - 0.27 * b)  # Not pink: what is as blue as green is no redder
+    r = np.where(b > 0.72 * g, np.maximum(r, 0.98 * g), r)  # nor green
     leaf = np.clip((0.95 - r / g) / 0.1, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1)
     most = 0.34 * (1 - leaf) + 0.105 * leaf
     albedo = np.dstack([r, g, b])
     stone = (np.clip(1.25 - np.abs(r / g - 1.03) / 0.2, 0, 1) * (1 - leaf) * 0.5)[..., None]  # Limestone is greyer than haze and grass light make it
     albedo = albedo * (1 - stone) + albedo.mean(-1, keepdims=True) * np.array([1.02, 1.0, 0.95], np.float32) * stone
+    earth = (np.clip((0.24 - albedo.mean(-1)) / 0.1, 0, 1) * (1 - leaf) * 0.65)[..., None]  # and what is darker is soil and withered grass
+    albedo = albedo * (1 - earth) + albedo.mean(-1, keepdims=True) * np.array([1.14, 1.04, 0.70], np.float32) * earth
     if high:  # Stone and snow are grey: here the colors were matched by their spread alone, which tints what is bright
         grey = (np.clip((albedo.mean(-1) - 0.10) / 0.15, 0, 1) * (1 - leaf))[..., None]
         albedo = albedo * (1 - grey) + albedo.mean(-1, keepdims=True) * np.array([1.02, 1.0, 0.97], np.float32) * grey
@@ -280,5 +283,5 @@ if __name__ == "__main__":
         else:
             albedo = np.where(sure[..., None], albedo, filled(albedo, sure))
         albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n, k >= 2), 0.01, 0.8)
-        save(k, albedo, (58, 50, 50, 55)[k])
+        save(k, albedo, (66, 60, 54, 56)[k])
         cv2.imwrite(str(OUT / f"look-{k}.jpg"), cv2.resize((srgb(albedo) * 255).astype(np.uint8), (900, 900), interpolation=cv2.INTER_AREA)[::-1, :, ::-1], [1, 75])

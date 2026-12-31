@@ -1,13 +1,14 @@
 """Simple solids as triangles, and the file that sim/render/src/props.rs reads: out/world-props.bin.gz.
   Its head: how many vertices, indices and groups (u32). A vertex (28 bytes): place, world axes [m] (3 f32), normal (3 i8) and one of SKINS (u8), u and v
   along the surface [m] (2 f32), tint, linear, over 1 (3 u8), and one number of the skin's own (u8). Then the indices (u32), and the groups: name (16
-  bytes), first index and count (u32), least and most of its place (6 f32)."""
+  bytes), first index and count (u32), least and most of its place (6 f32). Last the cows: how many (u32), and of each its pose, place, heading [rad from
+  north] and tilt [rad] (6 f32)."""
 import struct
 
 import numpy as np
 
 # As in shaders/props.wgsl. The first ones are the materials' layers that wear them
-SKINS = dict(rock=3, scree=4, planks=9, grey=10, slate=11, shingle=12, plaster=13, plain=32, tin=33, glass=34, cloth=35, ribbon=36, concrete=37)
+SKINS = dict(rock=3, scree=4, planks=9, grey=10, slate=11, shingle=12, plaster=13, plain=32, tin=33, glass=34, cloth=35, ribbon=36, hide=37, wire=38)
 
 
 class Mesh:
@@ -73,6 +74,12 @@ class Mesh:
         if caps:
             self.polygon(rings[-1][:-1], skin, **k), self.polygon(rings[0][:-1][::-1], skin, **k)
 
+    def wire(self, p, q, radius, tint, sag=0.0, parts=1):
+        """A wire from one place to another; the shader keeps it as wide as a pixel, and as faint as it then should be."""
+        s = np.linspace(0, 1, parts + 1)[:, None]
+        points = np.asarray(p, float) * (1 - s) + np.asarray(q, float) * s - np.array([0, 0, 1.0]) * 4 * sag * s * (1 - s)
+        self.tube(points, radius, "wire", 4, caps=False, tint=tint, number=radius / 0.05)
+
     def lathe(self, center, profile, skin, sides=24, **k):
         """Turned about the vertical: `profile` of radius and height from the bottom up, outside to the right."""
         q = np.asarray(profile, float)
@@ -88,7 +95,7 @@ class Mesh:
         self.add(place, normal, uv, tri, skin, **k)
 
 
-def packed(groups: dict[str, Mesh]) -> bytes:
+def packed(groups: dict[str, Mesh], cows: np.ndarray) -> bytes:
     vertices, indices, table, base, first = [], [], [], 0, 0
     for name, m in groups.items():
         if not m.count:
@@ -99,4 +106,4 @@ def packed(groups: dict[str, Mesh]) -> bytes:
         base += len(v)
         first += len(i)
     print(base, "vertices,", first // 3, "triangles,", len(table), "groups")
-    return struct.pack("<III", base, first, len(table)) + b"".join(vertices) + b"".join(indices) + b"".join(table)
+    return struct.pack("<III", base, first, len(table)) + b"".join(vertices) + b"".join(indices) + b"".join(table) + struct.pack("<I", len(cows)) + cows.astype("<f4").tobytes()

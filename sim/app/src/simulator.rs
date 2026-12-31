@@ -54,8 +54,9 @@ fn error(e: impl std::fmt::Display) -> JsValue {
 
 #[wasm_bindgen]
 impl Simulator {
-    /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps. Rejects where the browser has no WebGPU.
-    pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, scale: f32) -> Result<Simulator, JsValue> {
+    /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps; `level`: as for `set_quality`; the land's pictures stay as fine as it
+    /// says here. Rejects where the browser has no WebGPU.
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, scale: f32, level: Option<String>) -> Result<Simulator, JsValue> {
         console_error_panic_hook::set_once();
         let mut files = Assets::default();
         assets.for_each(&mut |value, key| {
@@ -91,7 +92,7 @@ impl Simulator {
         let gpu = Gpu { device, queue, screen: config.format };
         files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
         let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
-        let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
+        let renderer = Renderer::new(gpu, size, Quality { scale, level: Level::named(level.as_deref().unwrap_or("high")), ..Default::default() }, &mut files);
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
@@ -189,9 +190,7 @@ impl Simulator {
             self.mapped.0 = corner;
         }
         let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
-        // Those that come near the clouds' base carry them; in the morning none does, and the picture has clouds of its own
-        let near = 0.7 * self.weather.cloud_base;
-        let thermals = self.air.thermals(self.time).iter().filter(|t| t.top > near).map(|t| render::Thermal { x: t.x, y: t.y, radius: t.radius, strength: t.strength, lean: t.lean }).collect();
+        let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
         let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
@@ -240,6 +239,29 @@ impl Simulator {
         let hand = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 1.8);
         let wind = self.air.mean_wind(hand);
         [wind.x, wind.y, self.air.gust_rms(hand)].map(|v| v as f32).to_vec()
+    }
+
+    /// Waits, at most half an hour, for a thermal within reach of a glide from `height` over the ground [m]: gives where it is (heading [deg], distance
+    /// [m]) and its climb [m/s], and lets the day go on to that time. Nothing, and no time gone, if none comes.
+    pub fn wait_for_lift(&mut self, height: f64) -> Vec<f32> {
+        let z = self.ground.height(0.0, 0.0) + height;
+        for wait in 0..180 {
+            let time = self.time + wait as f64 * 10.0;
+            let mut best = [0.0; 3];
+            for k in 0..48 {
+                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 30.0 + 15.0 * (k / 16) as f64);
+                let place = DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0);
+                let climb = self.air.updraft_at(place, time + 20.0).min(self.air.updraft_at(place, time + 60.0)); // As it is reached, and still later
+                if climb > best[2] {
+                    best = [heading.to_degrees(), far, climb];
+                }
+            }
+            if best[2] > 0.6 {
+                self.time = time;
+                return best.map(|v| v as f32).to_vec();
+            }
+        }
+        vec![]
     }
 
     /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].

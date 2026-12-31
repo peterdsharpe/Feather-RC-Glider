@@ -165,7 +165,8 @@ def house(mesh, triangles, ground, base, color, holy, towers, salt):
             p, q = a[i], a[(i + 1) % 3]
             key = tuple(sorted([tuple(np.round(p, 1)), tuple(np.round(q, 1))]))
             length = np.linalg.norm((q - p)[:2])
-            if edges[key] is None or length < 0.3 or not inside.contains(shapely.geometry.Point((p + q)[:2] / 2)):
+            of_tower = kind == "church" and any(tower.buffer(1.5).contains(shapely.geometry.Point((p + q)[:2] / 2)) for tower in towers)
+            if of_tower or edges[key] is None or length < 0.3 or not inside.contains(shapely.geometry.Point((p + q)[:2] / 2)):
                 continue
             way = (q - p) / length
             out = np.array([way[1], -way[0], 0.0])

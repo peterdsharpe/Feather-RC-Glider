@@ -22,7 +22,7 @@ BLUE, ORANGE, GREEN, GRAY = "#1f6fb2", "#d9660f", "#2f8f4e", "0.6"
 
 def sampled():
     WORK.mkdir(parents=True, exist_ok=True)
-    for packed in [*(SIM / "assets").glob("air-*.bin.gz"), *(SIM / "assets").glob("world-heights-*.bin.gz")]:
+    for packed in [p for name in ("air-*", "world-*", "plants-trees") for p in (SIM / "assets").glob(f"{name}.bin.gz")]:
         (WORK / packed.stem).write_bytes(gzip.decompress(packed.read_bytes()))
     (WORK / "world.json").write_bytes((SIM / "assets" / "world.json").read_bytes())
     subprocess.run(["nice", "-n", "19", "cargo", "run", "-q", "--release", "-j", "2", "-p", "flight", "--example", "air", "--", str(WORK / "air.json"), str(WORK)], cwd=SIM, check=True)
@@ -37,7 +37,7 @@ def plain(ax, title, x, y):
 
 
 def save(fig, name):
-    fig.savefig(SIM / "flight" / f"{name}.webp", dpi=110, pil_kwargs=dict(quality=82))
+    fig.savefig(SIM / "flight" / f"{name}.webp", dpi=90, pil_kwargs=dict(quality=70))
 
 
 def gusts(a):
@@ -130,7 +130,7 @@ def valley(a):
 
 def soaring(a):
     fig, ax = plt.subplots(figsize=(7, 3.6), layout="constrained")
-    for i, hour in enumerate(h for h in a if h.startswith("soar")):
+    for i, hour in enumerate(sorted((h for h in a if h.startswith("soar")), key=lambda h: float(h[5:]))):
         time, best = np.array(a[hour]).T
         ax.plot(np.sort(time) / 60, np.linspace(0, 1, len(time)), color=plt.cm.viridis(i / 6), label=f"{hour[5:]} h, {np.mean(best > 100):.0%} above 100 m")
         print(hour, f"median {np.median(time) / 60:.1f} min, over 10 min {np.mean(time > 600):.0%}, above 100 m {np.mean(best > 100):.0%}, highest {best.max():.0f} m")

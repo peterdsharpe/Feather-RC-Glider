@@ -12,11 +12,20 @@ struct Out {
   @location(5) @interpolate(flat) skin: u32,
 };
 @vertex fn vs(v: Vertex) -> Out {
-  let rel = (place.now * vec4f(local(v, place.air, 0.0), 1.0)).xyz;
-  let was = (place.before * vec4f(local(v, place.air, globals.eye_moved.w), 1.0)).xyz;
-  return Out(globals.view_proj * vec4f(rel, 1.0), rel, rel - was, (place.now * vec4f(v.normal.xyz, 0.0)).xyz, v.uv, v.tint, v.skin.w);
+  var rel = (place.now * vec4f(local(v, place.air), 1.0)).xyz;
+  var was = (place.before * vec4f(local(v, place.air_before), 1.0)).xyz;
+  var tint = v.tint;
+  if (v.skin.w == SKIN_WIRE) { // At least a pixel wide, then as faint as it is too wide
+    let radius = v.tint.a * 0.05;
+    let wide = max(radius, 0.55 * length(rel) * 2.0 * globals.lens.x * globals.size.w);
+    rel += v.normal.xyz * (wide - radius);
+    was += v.normal.xyz * (wide - radius);
+    tint.a = radius / wide;
+  }
+  return Out(globals.view_proj * vec4f(rel, 1.0), rel, rel - was, (place.now * vec4f(v.normal.xyz, 0.0)).xyz, v.uv, tint, v.skin.w);
 }
 
+fn place_of(rel: vec3f) -> vec3f { return rel + globals.eye.xyz; }
 // A normal tilted by the slopes of a height along u and v, by how those run over the picture (Mikkelsen 2010)
 fn tilted(n: vec3f, dx: vec3f, dy: vec3f, ux: vec2f, uy: vec2f, slope: vec2f) -> vec3f {
   let r1 = cross(dy, n);
@@ -64,12 +73,28 @@ fn tilted(n: vec3f, dx: vec3f, dy: vec3f, ux: vec2f, uy: vec2f, slope: vec2f) ->
     s = surface(mix(vec3f(0.012), vec3f(0.16, 0.15, 0.13), smoothstep(0.55, 0.6, room)), tilted(n, dx, dy, ux, uy, bent * 0.03), 0.05);
     s.kind = KIND_COATED;
     s.coat = 1.0;
+    // After sunset there is a lamp on behind some
+    let hour = hash2(floor(place_of(v.rel).xy * 0.31) + 3.0);
+    if (globals.sun.z < -0.02 - 0.12 * hour && hour < 0.45) {
+      s.kind = KIND_GLOW;
+      s.albedo = vec3f(0.62, 0.36, 0.13) * (0.5 + 0.5 * smooth_noise(v.uv * 3.0));
+      s.coat = 1.0 / 255.0; // Some 0.1 kcd/m^2
+    }
   } else if (v.skin == SKIN_CLOTH) {
     // Woven: a grain that shows close by
     let near = 1.0 - smoothstep(0.0004, 0.002, pixel);
     let weave = sin(v.uv.x * 5200.0) * sin(v.uv.y * 5200.0) * near;
     s.albedo = tint * (1.0 + 0.25 * weave) * (0.9 + 0.2 * smooth_noise(v.uv * 23.0));
     s.roughness = 0.88;
+  } else if (v.skin == SKIN_WIRE) {
+    if (noise_at(vec2u(v.position.xy)).x > number) { discard; }
+    s.roughness = 0.45;
+  } else if (v.skin == SKIN_HIDE) {
+    // Short hair, brushed downward, that catches the light in patches where the muscles turn it
+    let hair = smooth_noise(v.uv * vec2f(190.0, 45.0)) * 0.6 + smooth_noise(v.uv * vec2f(17.0, 9.0)) * 0.4;
+    s.albedo = tint * (0.65 + 0.7 * hair);
+    s.normal = normalize(n + 0.35 * (hair - 0.5) * vec3f(0.3, 0.3, 1.0));
+    s.roughness = 0.78;
   } else if (v.skin == SKIN_RIBBON) {
     s.normal = face;
     s.through = 0.5;

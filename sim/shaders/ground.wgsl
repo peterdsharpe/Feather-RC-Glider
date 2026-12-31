@@ -79,22 +79,26 @@ fn color_in(k: i32, world: vec2f, dx: vec2f, dy: vec2f) -> vec3f {
 fn stuff(k: i32, p: vec2f, dx: vec2f, dy: vec2f) -> Material { return material(colors, shapes, k, p, dx, dy); }
 
 // Rock from three sides, its height and roughness, and its slope as a push to the normal
+fn rock_side(k: i32, p: vec2f, dx: vec2f, dy: vec2f, once: bool) -> Material {
+  if (once) { return material_once(colors, shapes, k, p / MAT_SIDE[k], dx / MAT_SIDE[k], dy / MAT_SIDE[k]); }
+  return stuff(k, p, dx, dy);
+}
 struct Rock { color: vec3f, height: f32, push: vec3f, roughness: f32 };
-fn rock_at(k: i32, scale: f32, p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> Rock {
+fn rock_at(k: i32, scale: f32, p: vec3f, n: vec3f, dx: vec3f, dy: vec3f, once: bool) -> Rock {
   var w3 = pow(abs(n), vec3f(6.0));
-  w3 = max(w3 - 0.12 * max(w3.x, max(w3.y, w3.z)), vec3f(0.0)); // Mostly one side alone, for speed
+  w3 = max(w3 - 0.3 * max(w3.x, max(w3.y, w3.z)), vec3f(0.0)); // Mostly one side alone, for speed
   let w = w3 / (w3.x + w3.y + w3.z);
   var r = Rock(vec3f(0.0), 0.0, vec3f(0.0), 0.0);
   if (w.x > 0.0) {
-    let m = stuff(k, p.yz * scale, dx.yz * scale, dy.yz * scale);
+    let m = rock_side(k, p.yz * scale, dx.yz * scale, dy.yz * scale, once);
     r = Rock(r.color + w.x * m.color, r.height + w.x * m.height, r.push + w.x * vec3f(0.0, m.slope), r.roughness + w.x * m.roughness);
   }
   if (w.y > 0.0) {
-    let m = stuff(k, p.xz * scale, dx.xz * scale, dy.xz * scale);
+    let m = rock_side(k, p.xz * scale, dx.xz * scale, dy.xz * scale, once);
     r = Rock(r.color + w.y * m.color, r.height + w.y * m.height, r.push + w.y * vec3f(m.slope.x, 0.0, m.slope.y), r.roughness + w.y * m.roughness);
   }
   if (w.z > 0.0) {
-    let m = stuff(k, p.xy * scale, dx.xy * scale, dy.xy * scale);
+    let m = rock_side(k, p.xy * scale, dx.xy * scale, dy.xy * scale, once);
     r = Rock(r.color + w.z * m.color, r.height + w.z * m.height, r.push + w.z * vec3f(m.slope, 0.0), r.roughness + w.z * m.roughness);
   }
   return r;
@@ -137,12 +141,12 @@ fn ground_surface(rel: vec3f) -> Surface {
   if (normal.z < 0.72) { steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5)); }
   let near = 1.0 - smoothstep(40.0, 150.0, distance);
   if (steep > 0.0 && distance < 9000.0) {
-    let big = rock_at(MAT_CLIFF, 0.2, world, normal, dx, dy);      // 100 m a tile: walls and ledges
-    var some = rock_at(MAT_CLIFF, 1.0, world + 31.0, normal, dx, dy); // 20 m
+    let big = rock_at(MAT_CLIFF, 0.2, world, normal, dx, dy, true);      // 100 m a tile: walls and ledges
+    var some = rock_at(MAT_CLIFF, 1.0, world + 31.0, normal, dx, dy, distance > 400.0); // 20 m
     var tint = big.color * some.color;
     var push = 1.1 * big.push + 0.8 * some.push;
     if (near > 0.0) {
-      let fine = rock_at(MAT_ROCK, 0.7, world, normal, dx, dy);
+      let fine = rock_at(MAT_ROCK, 0.7, world, normal, dx, dy, false);
       tint *= mix(vec3f(1.0), fine.color, near);
       push += 0.8 * near * fine.push;
     }
@@ -162,13 +166,23 @@ fn ground_surface(rel: vec3f) -> Surface {
     normal = normalize(normal - push * steep * away);
     roughness = mix(roughness, 0.85, steep);
   }
+  // The picture's pixel is a quarter of a metre at best, and mostly one: tufts, molehills and cattle's paths finer than that, from the grass close by
+  // seen at some times its size, twice, so that neither shows its square
+  if (distance < 900.0 && steep < 1.0) {
+    let wide = vec2f(world.x * 0.927 + world.y * 0.375, world.y * 0.927 - world.x * 0.375);
+    let wx = vec2f(dx.x * 0.927 + dx.y * 0.375, dx.y * 0.927 - dx.x * 0.375);
+    let wy = vec2f(dy.x * 0.927 + dy.y * 0.375, dy.y * 0.927 - dy.x * 0.375);
+    let a = textureSampleGrad(colors, samp_repeat, world.xy / 6.3, MAT_GRASS, dx.xy / 6.3, dy.xy / 6.3).g;
+    let b = textureSampleGrad(colors, samp_repeat, wide / 19.0, MAT_GRASS, wx / 19.0, wy / 19.0).g;
+    color *= mix(1.0, clamp(0.35 + 0.65 * 25.0 * a * b, 0.5, 1.6), (1.0 - steep) * (1.0 - smoothstep(600.0, 900.0, distance)));
+  }
   if (near > 0.0 && steep < 1.0) {
     let m = layers_at(world.xy, dx.xy, dy.xy);
     let t = near * (1.0 - steep);
     // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
     let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
     let under = leaf * (1.0 - smoothstep(12.0, 70.0, distance)) * (1.0 - steep);
-    color = mix(color, luminance(color) * vec3f(0.62, 0.66, 0.29), 0.8 * under);
+    color = mix(color, luminance(color) * vec3f(0.58, 0.68, 0.28), 0.65 * under);
     color *= mix(vec3f(1.0), m.color, t);
     normal = normalize(vec3f(normal.xy - m.slope * t * normal.z, normal.z));
     roughness = mix(roughness, m.roughness, t);

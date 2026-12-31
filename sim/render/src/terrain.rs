@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use flight::Ground as _;
-use glam::{DVec3, Vec2, Vec4, Vec4Swizzles};
+use glam::{DVec3, Vec2, Vec3, Vec4, Vec4Swizzles};
 
 use crate::{
     assets::Picture,
@@ -45,7 +45,7 @@ impl Textures {
     /// The maps from the files, plain ones for those that are not there.
     pub fn new(gpu: &Gpu, level: Level, assets: &mut Assets) -> Self {
         let height = [0, 1].map(|k| heights(gpu, assets.ground.as_deref().and_then(|g| g.layers().get(k))));
-        let color = [0, 1].map(|k| picture_or(gpu, assets.take_picture(&format!("world-color-{k}.avif")), true, [62, 84, 38, 255]));
+        let color = [0, 1].map(|k| picture_or(gpu, level, assets.take_picture(&format!("world-color-{k}.avif"))));
         let cover = match assets.ground.as_deref().map(|g| g.cover()).filter(|c| !c.is_empty()) {
             Some(bytes) => {
                 let side = (bytes.len() / 4).isqrt() as u32;
@@ -74,11 +74,11 @@ pub struct Materials {
 }
 
 impl Materials {
-    pub fn new(gpu: &Gpu, assets: &mut Assets) -> Self {
+    pub fn new(gpu: &Gpu, level: Level, assets: &mut Assets) -> Self {
         let mut array = |kind: &str, srgb| {
             let pictures: Vec<_> = MATERIALS.iter().filter_map(|name| assets.take_picture(&format!("world-{name}-{kind}.avif"))).collect();
             if pictures.len() == MATERIALS.len() {
-                gpu.pictures("materials", &pictures.iter().collect::<Vec<_>>(), srgb)
+                gpu.squeezed(lighter(gpu, level, gpu.pictures("materials", &pictures.iter().collect::<Vec<_>>(), srgb)))
             } else {
                 let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
                 plain(gpu, "materials", format, &[128, 128, 128, 128])
@@ -99,9 +99,27 @@ fn plain(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, texel: &[u8]) -> w
     t
 }
 
-fn picture_or(gpu: &Gpu, picture: Option<Picture>, srgb: bool, otherwise: [u8; 4]) -> wgpu::Texture {
-    let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
-    picture.map_or_else(|| plain(gpu, "ground", format, &otherwise), |p| gpu.picture("ground", &p, srgb))
+fn picture_or(gpu: &Gpu, level: Level, picture: Option<Picture>) -> wgpu::Texture {
+    picture.map_or_else(|| plain(gpu, "ground", wgpu::TextureFormat::Rgba8UnormSrgb, &[62, 84, 38, 255]), |p| gpu.squeezed(lighter(gpu, level, gpu.picture("ground", &p, true))))
+}
+
+/// At the low level a texture without its largest mip, a quarter of the memory.
+fn lighter(gpu: &Gpu, level: Level, picture: wgpu::Texture) -> wgpu::Texture {
+    if level > Level::Low || picture.mip_level_count() < 3 {
+        return picture;
+    }
+    let (w, h, layers) = (picture.width() / 2, picture.height() / 2, picture.depth_or_array_layers());
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    let small = gpu.texture("half", (w, h, layers), wgpu::TextureDimension::D2, picture.mip_level_count() - 1, picture.format(), usage);
+    let mut encoder = gpu.device.create_command_encoder(&Default::default());
+    for mip in 0..small.mip_level_count() {
+        let size = wgpu::Extent3d { width: (w >> mip).max(1), height: (h >> mip).max(1), depth_or_array_layers: layers };
+        let at = |texture, mip_level| wgpu::TexelCopyTextureInfo { texture, mip_level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
+        encoder.copy_texture_to_texture(at(&picture, mip + 1), at(&small, mip), size);
+    }
+    gpu.queue.submit([encoder.finish()]);
+    picture.destroy();
+    small
 }
 
 /// Heights with their mips, each the mean of four; one flat texel if there are none.
@@ -153,7 +171,6 @@ pub struct Terrain {
     /// Lowest and highest of the ground on a tile, by level and place: found once.
     spans: HashMap<(u32, i32, i32), (f32, f32)>,
     heights: Option<std::rc::Rc<flight::ground::Terrain>>,
-    detail: f64,
     shade: Shade,
 }
 
@@ -162,9 +179,9 @@ impl Terrain {
         let ground = assets.ground.clone();
         let layer = |k: usize| ground.as_deref().and_then(|g| g.layers().get(k));
         let far = [2, 3].map(|k| heights(gpu, layer(k)));
-        let color = [2, 3].map(|k| picture_or(gpu, assets.take_picture(&format!("world-color-{k}.avif")), true, [62, 84, 38, 255]));
+        let color = [2, 3].map(|k| picture_or(gpu, level, assets.take_picture(&format!("world-color-{k}.avif"))));
         let all = [&shared.height[0], &shared.height[1], &far[0], &far[1]];
-        let normals: Vec<_> = all.iter().enumerate().map(|(k, t)| normals(gpu, t, layer(k).map_or(1.0, |l| l.half as f32))).collect();
+        let normals: Vec<_> = all.iter().enumerate().map(|(k, t)| lighter(gpu, level, normals(gpu, t, layer(k).map_or(1.0, |l| l.half as f32)))).collect();
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let mut types = vec![bind::READ, bind::EXACT, bind::EXACT];
         types.extend([bind::TEXTURE; 6]);
@@ -195,51 +212,48 @@ impl Terrain {
             count: 0,
             spans: HashMap::new(),
             heights: ground,
-            detail: if level == Level::Low { 5.0 } else { 6.5 },
             shade,
         }
     }
+}
 
-    fn span(&mut self, level: u32, x: i32, y: i32) -> (f32, f32) {
-        let Some(ground) = &self.heights else { return (0.0, 0.0) };
-        *self.spans.entry((level, x, y)).or_insert_with(|| {
-            let side = side(level);
-            let (mut low, mut high) = (f64::MAX, f64::MIN);
-            for i in 0..81 {
-                let h = ground.height((x as f64 + (i % 9) as f64 / 8.0) * side + CORNER, (y as f64 + (i / 9) as f64 / 8.0) * side + CORNER);
-                (low, high) = (low.min(h), high.max(h));
-            }
-            let slack = 0.25 * (high - low) + 1.0; // What stands between the places looked at
-            ((low - slack) as f32, (high + slack) as f32)
-        })
+/// The lowest and highest of the ground on a tile.
+fn span(ground: &flight::ground::Terrain, level: u32, x: i32, y: i32) -> (f32, f32) {
+    let side = side(level);
+    let (mut low, mut high) = (f64::MAX, f64::MIN);
+    for i in 0..81 {
+        let h = ground.height((x as f64 + (i % 9) as f64 / 8.0) * side + CORNER, (y as f64 + (i / 9) as f64 / 8.0) * side + CORNER);
+        (low, high) = (low.min(h), high.max(h));
     }
+    let slack = 0.25 * (high - low) + 1.0; // What stands between the places looked at
+    ((low - slack) as f32, (high + slack) as f32)
+}
 
-    /// The tiles to draw: a tile is split in four where any of it is nearer than the reach of the next finer level.
-    fn choose(&mut self, eye: DVec3, over: f64, detail: f64, sides: &[Vec4; 4]) -> Vec<Tile> {
-        let mut found: Vec<(f64, Tile)> = vec![];
-        let mut open: Vec<(u32, i32, i32)> = (0..9).map(|i| (LEVELS, i % 3 - 1, i / 3 - 1)).collect();
-        while let Some((level, x, y)) = open.pop() {
-            let s = side(level);
-            let (west, south) = (x as f64 * s + CORNER, y as f64 * s + CORNER);
-            let (low, high) = self.span(level, x, y);
-            let (a, b) = ((west - eye.x) as f32, (south - eye.y) as f32);
-            let box_ = [Vec4::new(a, b, low - eye.z as f32, 1.0), Vec4::new(a + s as f32, b + s as f32, high - eye.z as f32, 1.0)];
-            let hidden = sides.iter().any(|p| p.dot(Vec4::new(box_[(p.x > 0.0) as usize].x, box_[(p.y > 0.0) as usize].y, box_[(p.z > 0.0) as usize].z, 1.0)) < 0.0);
-            if hidden {
-                continue;
-            }
-            let out = |v: f64, from: f64| (from - v).max(v - from - s).max(0.0);
-            let near = DVec3::new(out(eye.x, west), out(eye.y, south), over).length();
-            if level > 0 && near < reach(level - 1, detail) {
-                open.extend((0..4).map(|i| (level - 1, 2 * x + (i & 1), 2 * y + (i >> 1))));
-            } else if found.len() < MOST_TILES {
-                found.push((near, Tile { corner: [west as f32, south as f32], step: (s / TILE as f64) as f32, reach: reach(level, detail) as f32 }));
-            }
+/// The tiles to draw: a tile is split in four where any of it is nearer than the reach of the next finer level. `over`: height of the eye over the
+/// ground; `sides`: planes that what is seen lies within; `span`: lowest and highest of a tile.
+fn choose(eye: DVec3, over: f64, detail: f64, sides: &[Vec4], mut span: impl FnMut(u32, i32, i32) -> (f32, f32)) -> Vec<Tile> {
+    let mut found: Vec<(f64, Tile)> = vec![];
+    let mut open: Vec<(u32, i32, i32)> = (0..9).map(|i| (LEVELS, i % 3 - 1, i / 3 - 1)).collect();
+    while let Some((level, x, y)) = open.pop() {
+        let s = side(level);
+        let (west, south) = (x as f64 * s + CORNER, y as f64 * s + CORNER);
+        let (low, high) = span(level, x, y);
+        let least = Vec3::new((west - eye.x) as f32, (south - eye.y) as f32, low - eye.z as f32);
+        let most = Vec3::new(least.x + s as f32, least.y + s as f32, high - eye.z as f32);
+        if sides.iter().any(|p| p.dot(Vec3::select(p.xyz().cmpgt(Vec3::ZERO), most, least).extend(1.0)) < 0.0) {
+            continue;
         }
-        // The nearest first: what they hide is then not painted
-        found.sort_by(|a, b| a.0.total_cmp(&b.0));
-        found.into_iter().map(|t| t.1).collect()
+        let out = |v: f64, from: f64| (from - v).max(v - from - s).max(0.0);
+        let near = DVec3::new(out(eye.x, west), out(eye.y, south), over).length();
+        if level > 0 && near < reach(level - 1, detail) {
+            open.extend((0..4).map(|i| (level - 1, 2 * x + (i & 1), 2 * y + (i >> 1))));
+        } else if found.len() < MOST_TILES {
+            found.push((near, Tile { corner: [west as f32, south as f32], step: (s / TILE as f64) as f32, reach: reach(level, detail) as f32 }));
+        }
     }
+    // The nearest first: what they hide is then not painted
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|t| t.1).collect()
 }
 
 /// Side of a tile of a level [m].
@@ -259,10 +273,14 @@ impl Layer for Terrain {
         let eye = frame.scene.camera.position;
         let under = self.heights.as_deref().map_or(0.0, |g| g.height(eye.x, eye.y));
         // A long lens sees farther tiles larger
-        let detail = self.detail * (0.45 / (frame.scene.camera.fov / 2.0).tan()).clamp(1.0, 3.0);
+        let fine = if frame.quality.level == Level::Low { 5.0 } else { 6.5 };
+        let detail = fine * (0.45 / (frame.scene.camera.fov / 2.0).tan()).clamp(1.0, 3.0);
         let rows = frame.globals.view_proj_plain.transpose();
         let sides = [rows.w_axis + rows.x_axis, rows.w_axis - rows.x_axis, rows.w_axis + rows.y_axis, rows.w_axis - rows.y_axis];
-        let tiles = self.choose(eye, eye.z - under, detail, &sides);
+        let (heights, spans) = (&self.heights, &mut self.spans);
+        let tiles = choose(eye, eye.z - under, detail, &sides, |level, x, y| {
+            heights.as_deref().map_or((0.0, 0.0), |g| *spans.entry((level, x, y)).or_insert_with(|| span(g, level, x, y)))
+        });
         self.count = tiles.len() as u32;
         frame.gpu.queue.write_buffer(&self.tiles, 0, bytemuck::cast_slice(&tiles));
         self.shade.prepare(frame);
@@ -285,7 +303,7 @@ fn normals(gpu: &Gpu, heights: &wgpu::Texture, half: f32) -> wgpu::Texture {
         wgpu::TextureDimension::D2,
         n.ilog2() + 1,
         wgpu::TextureFormat::Rg16Float,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
     );
     let cell = Vec2::splat(2.0 * half / n as f32);
     fill(gpu, NORMALS, &[&view(heights)], &slopes, bytemuck::bytes_of(&[cell, cell]));
@@ -389,6 +407,31 @@ impl Shade {
             pass.set_pipeline(&self.some);
             pass.dispatch_workgroups(groups, groups.div_ceil(SLICES), 2);
             self.left -= 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiles_cover_the_land_once_and_go_over_into_one_another() {
+        for (eye, over) in [(DVec3::new(3.0, -8.0, 1.7), 1.7), (DVec3::new(-740.0, 1210.0, 900.0), 420.0)] {
+            let tiles = choose(eye, over, 5.0, &[], |_, _, _| (0.0, 100.0));
+            let area: f64 = tiles.iter().map(|t| (t.step as f64 * TILE as f64).powi(2)).sum();
+            assert!((area / (3.0 * side(LEVELS)).powi(2) - 1.0).abs() < 1e-9 && tiles.len() < 1500, "{}", tiles.len());
+            let at = |x: f32, y: f32| tiles.iter().find(|t| (0.0..t.step * 32.0).contains(&(x - t.corner[0])) && (0.0..t.step * 32.0).contains(&(y - t.corner[1])));
+            for t in &tiles {
+                let s = t.step * 32.0;
+                for (x, y) in [(-0.1, 0.3 * s), (s + 0.1, 0.7 * s), (0.4 * s, -0.1), (0.6 * s, s + 0.1)] {
+                    let (x, y) = (t.corner[0] + x, t.corner[1] + y);
+                    let Some(beside) = at(x, y).filter(|b| b.step > t.step) else { continue };
+                    // Where a coarser one begins, this one has its form
+                    let far = ((x as f64 - eye.x).powi(2) + (y as f64 - eye.y).powi(2) + over * over).sqrt() as f32;
+                    assert!(beside.step == 2.0 * t.step && far > 0.98 * t.reach && far < 0.8 * beside.reach, "{far} of {}", t.reach);
+                }
+            }
         }
     }
 }
