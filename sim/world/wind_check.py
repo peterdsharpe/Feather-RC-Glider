@@ -22,7 +22,7 @@ BLUE, ORANGE, GREEN, GRAY = "#1f6fb2", "#d9660f", "#2f8f4e", "0.6"
 
 def sampled():
     WORK.mkdir(parents=True, exist_ok=True)
-    for packed in [*(SIM / "assets").glob("air-*.bin.gz"), *(SIM / "assets").glob("world-heights-*.bin.gz")]:
+    for packed in [p for name in ("air-*", "world-*", "plants-trees") for p in (SIM / "assets").glob(f"{name}.bin.gz")]:
         (WORK / packed.stem).write_bytes(gzip.decompress(packed.read_bytes()))
     (WORK / "world.json").write_bytes((SIM / "assets" / "world.json").read_bytes())
     subprocess.run(["nice", "-n", "19", "cargo", "run", "-q", "--release", "-j", "2", "-p", "flight", "--example", "air", "--", str(WORK / "air.json"), str(WORK)], cwd=SIM, check=True)
