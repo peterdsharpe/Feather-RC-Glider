@@ -67,8 +67,8 @@ fn shade_in(s: Surface, view: vec3f, sun: vec3f, around: Around) -> vec3f {
   c += body / PI * (sky_irradiance(around.open) * to_and_fro(around.sky, body) + around.light);
   c += (once + more) * mirrored(s, around, view, s.roughness);
   if (s.kind == KIND_LEAF) {
-    // Light that has gone through is greener and yellower than what is thrown back, and goes on in its direction a little more than elsewhere
-    let tint = s.albedo * vec3f(1.05, 1.15, 0.6) * s.through;
+    // Light that has gone through a leaf is greener and yellower than what is thrown back, and goes on in its direction a little more than elsewhere
+    let tint = s.albedo * mix(vec3f(1.05, 1.15, 0.6), vec3f(1.0), s.coat) * s.through;
     let onward = 0.7 + 0.9 * pow(saturate(dot(-l, view)), 4.0);
     c += tint / PI * (saturate(-side) * onward * sun + sky_irradiance(-around.open) * around.sky);
   }
