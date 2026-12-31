@@ -308,7 +308,7 @@ def tools(params) -> list[dict]:
            ("M2 tap and its holder", "the motor mount's four holes, for nylon screws", "one"),
            ("flat screwdriver, 3 mm; 2.2, 3.2 mm drills, a countersink", "the wing's two nylon screws", "one each"),
            ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
-           ("weights, 10 to 200 g", "the servos' push, the tail's and the trials' loads", "a set"),
+           ("weights, 10 to 200 g", "the servos' push, the tail's and the trials' loads; for the root joint's, water in a bag", "a set"),
            ("multimeter, to 1 A", "the brick's current", "one"),
            ("transmitter that binds to the brick (its listing has the protocol)", "V-tail mix, sub-trim, failsafe; the range check", "one"),
            ("charger for one LiPo cell, with its plug", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),

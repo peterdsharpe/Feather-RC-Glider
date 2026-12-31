@@ -452,6 +452,6 @@ def test_box_twist_is_the_model_s(gentle):
     assert np.degrees(torque * length / ws["GJ"][0]) < t["twist"] < np.degrees(torque * length / ws["GJ"][-1])
     assert torque / 2 < 0.5 * float(np.min(2 * ws["section"]["cell_area"] * ws["section"]["dbox_shear_buckling_flow"]))  # Far from buckling its sheet
     assert 0.04 < t["slower"][0.1] < 0.08 and t["slower"][0.4] > 1 - 1.4**-0.5
-    steps = sequence.build_sequence(params, perf)[0][1]
+    steps = next(steps for title, steps in sequence.build_sequence(params, perf) if title == "D-box and ribs")
     k = next(i for i, s in enumerate(steps) if s.startswith("Measure how stiff the closed D-box"))
-    assert steps[k - 1].startswith("Off the jig") and f"changes by {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]
+    assert steps[k - 1].startswith("Off the jig") and f"is {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]

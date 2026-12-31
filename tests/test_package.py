@@ -117,6 +117,24 @@ def test_every_flown_part_has_a_line_to_buy(wing_a):
         bom.stock_to_buy(p, [*parts, odd])
 
 
+def test_a_weak_joint_or_mount_stops_the_package(tmp_path, monkeypatch):
+    """No package of a design whose root joint or wing mount is under the margin asked: it names the part and writes nothing, but for a study that says so."""
+    from feather.cad import builtup, wing_mount
+
+    p = d.load_params(Path(__file__).resolve().parent / "data" / "A_gentle_small.json")
+    assert package.weak_parts(p, {}) == [] and "TOO WEAK" not in builtup.brace_note(p)
+    brace, rows = builtup._brace(p), wing_mount.margins(p)
+    monkeypatch.setattr(builtup, "_brace", lambda params: {**brace, "plate_margin": 1.24})
+    monkeypatch.setattr(wing_mount, "margins", lambda *_: [{**rows[0], "margin": 0.97}, *rows[1:]])
+    assert "TOO WEAK" in builtup.brace_note(p)
+    with pytest.raises(ValueError, match="the brace's plate, margin 1.24, at least 1.25.*" + rows[0]["part"] + ".*0.97"):
+        package.build(p, {}, tmp_path / "x")
+    assert not (tmp_path / "x").exists()
+    monkeypatch.setattr(drawings, "package_parts", lambda params: ([], True))  # Past the check, a study goes on
+    with pytest.raises(RuntimeError, match="stand-ins"):
+        package.build(p, {}, tmp_path / "x", weak=True)
+
+
 def test_lengths_are_cut_from_what_is_sold():
     assert bom._lengths([600, 600, 390, 390], 1000) == 2
     assert bom._lengths([600, 600, 399, 399], 1000) == 3  # No room for the cut between them
