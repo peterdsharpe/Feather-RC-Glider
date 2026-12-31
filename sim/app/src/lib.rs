@@ -29,6 +29,8 @@ pub struct Simulator {
     time: f64,
     speed: f64,
     last: Option<f64>,
+    stand: Option<[f64; 6]>,
+    stood: bool,
 }
 
 fn error(e: impl std::fmt::Display) -> JsValue {
@@ -76,7 +78,7 @@ impl Simulator {
         let airplane = Airplane::launched(launch, ground.as_ref(), air.as_ref(), 0.0);
         let telemetry = airplane.telemetry(air.as_ref(), ground.as_ref());
         Ok(Simulator {
-            surface, config, renderer, airplane, air, ground, controls: Controls::default(), launch, weather: Weather::default(), cameras: Cameras::default(), telemetry, time: 0.0, speed: 1.0, last: None,
+            surface, config, renderer, airplane, air, ground, controls: Controls::default(), launch, weather: Weather::default(), cameras: Cameras::default(), telemetry, time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         })
     }
 
@@ -108,7 +110,12 @@ impl Simulator {
             _ => return,
         };
         let pose = self.airplane.pose();
-        let camera = self.cameras.at(&pose, self.ground.as_ref(), dt);
+        let mut camera = self.cameras.at(&pose, self.ground.as_ref(), dt);
+        if let Some([x, y, up, heading, pitch, fov]) = self.stand {
+            let eye = DVec3::new(x, y, self.ground.height(x, y) + up);
+            let ahead = DVec3::new(heading.sin() * pitch.cos(), heading.cos() * pitch.cos(), pitch.sin());
+            camera = render::Camera { cut: std::mem::take(&mut self.stood), ..render::Camera::looking(eye, eye + ahead * 10.0, fov) };
+        }
         let half = scene::WIND_SIDE / 2.0;
         let step = scene::WIND_SIDE / scene::WIND_MAP as f64;
         let corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
@@ -170,10 +177,17 @@ impl Simulator {
     /// "pilot" (on the ground, eyes on the airplane), "chase", "onboard", or "orbit".
     pub fn set_view(&mut self, name: &str) {
         self.cameras.choose(name);
+        self.stand = None;
     }
     /// Turns the view [rad], and zooms it (more than 1: closer).
     pub fn look(&mut self, right: f64, up: f64, zoom: f64) {
         self.cameras.look(right, up, zoom);
+    }
+
+    /// Looks from a place `up` over the ground [m], toward a heading and a pitch, with a vertical field of view [rad]: for pictures of the world.
+    pub fn stand(&mut self, x: f64, y: f64, up: f64, heading: f64, pitch: f64, fov: f64) {
+        self.stood = self.stand.is_none_or(|s| s != [x, y, up, heading, pitch, fov]);
+        self.stand = Some([x, y, up, heading, pitch, fov]);
     }
 
     /// The telemetry's floats, by `telemetry_names`: a view of the module's memory, to be read at once.
