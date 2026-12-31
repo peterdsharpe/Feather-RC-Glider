@@ -149,7 +149,7 @@ def _readme(out, name, source, params, totals, flown, tools, mats, problems, wri
     lines = [
         f"{drawings.drawing.plain_name(params)}",
         f"CAD package {name}",
-        f"Construction {params['wing_construction']} ({drawings.CONSTRUCTION.get(params['wing_construction'], '')}); "
+        f"Wing: {drawings.CONSTRUCTION.get(params['wing_construction'], params['wing_construction'])}; "
         f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {Path(source).name} at git {drawings.git_commit()}.",
         "Units: mm. Frames: the airplane's (x aft, y right, z up, origin at the wing root's leading edge); a wing half's",
         "parts in parts/ sit on the right half, with the dihedral; the left half is their mirror image.",

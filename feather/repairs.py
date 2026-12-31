@@ -2,7 +2,7 @@
 What breaks on Feather, at what load, what then, and how it is repaired: for the drawings' sheet and the page of the package.
 
 `loads` has what each part bears of a hand, a landing or a door frame, from the functions that size it, and by hand formulas
-where none does (each marked). Nothing has been built, so none is a measurement. `table` has the breaks with their repairs; its
+where none does (each marked). None is a measurement. `table` has the breaks with their repairs; its
 "how often" (of a season of some 40 outings and 200 landings), its times and what a break does in flight are judged. The
 order of the repairs is that of RC and free-flight builders (the sources: Gregorie's and Joyner's notes on carbon and Mylar wings;
 two threads on creased Rohacell tails, both mended with thin CA alone).

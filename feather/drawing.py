@@ -54,9 +54,9 @@ WING_NAMES = {"A": "built-up wing, open bottom", "A'": "built-up wing, covered b
 
 
 def plain_name(params: dict) -> str:
-    """What to call a design on its drawings, e.g. "Feather A: built-up wing, open bottom"."""
+    """What to call a design on its drawings, e.g. "Feather: built-up wing, open bottom"."""
     kind = params["wing_construction"]
-    return f"Feather {kind}: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
+    return f"Feather: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
 
 
 def _monospace_font() -> str:
@@ -495,7 +495,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
              "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "xps_core": f"hot-wire-cut XPS (Foamular 150), {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, Polyspan-covered",
-             **{k: f"{k}: {v}" for k, v in WING_2026.items()},
+             **WING_2026,
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps,\n"

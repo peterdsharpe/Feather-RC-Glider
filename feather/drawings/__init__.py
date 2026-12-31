@@ -203,15 +203,15 @@ TO_CHECK = (
     ("cad.wing_mount", "nylon_strength", "the wing's nylon screws, in tension", lambda v: f"{v / 1e6:g} MPa", "data sheets give 80 dry, 50 to 60 in moist air", "snug, no more; change a screw that has stretched"),
     ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
     ("cad.wing_mount", "nose_strike", "a landing on the nose", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "after a harder one look at the mount and its glue"),
-    ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY, held by the grip", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down far less breaks it: next row"),
+    ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY, held by the grip", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
     ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
     ("cad.pod", "cell_band", "the battery's rubber bands, stretched", lambda v: f"{v['stretch']:g} times", "about 1 N in each strand", "shake it: the battery may not move"),
-    ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess, not tried", "weigh the books; try it on an offcut"),
+    ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess", "weigh the books; try it on an offcut"),
     ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "the ruddervator must fall freely"),
     ("cad.tail", "hole_play", "a hole wider than the wire in it", lambda v: f"{v:g} mm", "the tail's free play comes from it", "drill to the wire; no shake"),
     ("cad.tail", "trim_step", "a click of trim moves the rod", lambda v: f"{v:g} mm", "0.5% of the servos' stroke", "watch a ruddervator over 10 clicks"),
-    ("cad.tail", "adjuster_range", "what the front wire's V gives", lambda v: f"{v:g} mm either way", "a guess, not tried", "try it on a spare wire first"),
+    ("cad.tail", "adjuster_range", "what the front wire's V gives", lambda v: f"{v:g} mm either way", "a guess", "try it on a spare wire first"),
 )
 
 
@@ -1072,10 +1072,11 @@ def sheet_spar(params, perf, ctx):
                 f"the web starts at y {y0:.1f}, where the dihedral brace's arm of {b['arm']:.1f} ends, and stops at y {y1:.1f}, "
                 + (f"where it would be under {builtup.WEB_DEPTH_MIN:g} mm deep, too shallow to cut and handle with its grain "
                    f"upright (judged). From there to y {y2:.1f} a strip of 1/16 in square balsa, grain along the span, sanded "
-                   "to a wedge, fills the gap between the caps. " if y2 > y1 + 1 else "the caps' end. ")
+                   "to a wedge, fills the gap between the caps" + (f"; beyond it, to y {builtup.web_filler(params)[1]:.1f}, thickened epoxy. " if builtup.web_filler(params)[2] else ". ") if y2 > y1 + 1 else "the caps' end. ")
                 + f"{builtup.web_note(params)}. Brace: {builtup.brace_note(params)}.")
-        page.text((EDGE, page.bottom + 5.2 * LINE), "\n".join(textwrap.wrap(text, int(page.width / CHAR) - 6)))
-        _gusset_detail(page, params, parts, y_t - LINE * (len(wrows) + 2) if wx == EDGE else bottom, page.bottom + 6.2 * LINE)
+        text = textwrap.wrap(text, int(page.width / CHAR) - 6)
+        page.text((EDGE, page.bottom + (len(text) - 0.8) * LINE), "\n".join(text))
+        _gusset_detail(page, params, parts, y_t - LINE * (len(wrows) + 2) if wx == EDGE else bottom, page.bottom + (len(text) + 0.2) * LINE)
     return [page]
 
 
@@ -1252,7 +1253,8 @@ def sheet_vtail(params, perf, ctx):
         page.line([a + [0, 0.03], a + [0, 0.2]], color=DIM, lw=THIN)
         page.text(a + [0, 0.23], f"{yy:.1f}", rotation=90, ha="center", va="bottom", size=FONT - 1.5)
     page.text(P(x_le[0], ys[1]) + [-0.12, 0.23], "breakpoints, Y:", ha="right", va="bottom", size=FONT - 1.5)
-    page.dimension(P(np.interp(y_tab, ys, x_le), y_tab), P(h, y_tab), -0.15, f"{h - np.interp(y_tab, ys, x_le):.1f}")
+    tab = np.asarray(out["fixed"], float)[:, 0]  # The piece as cut, as the bill has it: from its front, short of the hinge's gap
+    page.dimension(P(tab.min(), y_tab), P(tab.max(), y_tab), -0.15, f"{np.ptp(tab):.1f}")
     for k, (yy, name) in enumerate(((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root"))):
         page.line([P(pts[:, 0].min() - 4, yy), P(xmax + 4, yy)], color=DIM, lw=THIN, ls=(0, (2, 2)))
         page.text(P(xmax + 5, yy), name, rotation=90, ha="center", va="top", size=FONT - 1.5, zorder=6, bbox=dict(fc="w", ec="none", pad=0.3))  # Under the panel, at its line's foot
@@ -1930,7 +1932,7 @@ def sheet_repairs(params, perf, ctx):
         return []
     title = "Repairs: what breaks, at what load, and what to do"
     page = Page("Repairs", TABLOID, "none")
-    page.heading(title, "Loads in grams on a kitchen scale, computed; how often (in a season of about 40 outings), times and what a break does in flight are judged. Nothing has been built yet.")
+    page.heading(title, "Loads in grams on a kitchen scale, computed; how often (in a season of about 40 outings), times and what a break does in flight are judged.")
     pages, y, chars = [page], page.top - 0.6, int(page.width / CHAR)
     widths = [15, 0, 13, 32, 54, 54, 14, 11]
     widths[1] = chars - sum(widths) - 2 * (len(widths) - 1)
