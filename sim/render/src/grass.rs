@@ -65,6 +65,68 @@ pub struct Grass {
     frame: usize,
 }
 
+/// The clumps that stand out of a meadow's turf, as shaders/meadow.wgsl reads them: a square of 51.2 m that repeats.
+pub fn clumps(gpu: &Gpu) -> wgpu::Texture {
+    use std::f32::consts::TAU;
+    const SIDE: usize = 1024;
+    const CELLS: usize = 64; // Of 0.8 m, one clump each, or none
+    let chance = |i: usize, salt: usize| {
+        let v = (i as u32 ^ (salt as u32) << 20).wrapping_mul(747796405).wrapping_add(2891336453);
+        let v = ((v >> ((v >> 28) + 4)) ^ v).wrapping_mul(277803737);
+        ((v >> 22) ^ v) as f32 / u32::MAX as f32
+    };
+    // Noise of three sizes about 0.5: 12.8, 3.2 and 0.8 m
+    let mut texels = vec![[0.0f32, 0.0, 0.0, 0.5]; SIDE * SIDE];
+    for (salt, (cells, share)) in [(4, 0.40), (16, 0.35), (64, 0.25)].into_iter().enumerate() {
+        let corner = |x: usize, y: usize| chance(y % cells * cells + x % cells, salt) - 0.5;
+        let ease = |k: usize| {
+            let t = k as f32 * cells as f32 / SIDE as f32;
+            let f = t.fract();
+            (t as usize, f * f * (3.0 - 2.0 * f))
+        };
+        let across: Vec<_> = (0..SIDE).map(ease).collect();
+        for (y, row) in texels.chunks_exact_mut(SIDE).enumerate() {
+            let (j, v) = ease(y);
+            for (texel, &(i, u)) in row.iter_mut().zip(&across) {
+                let low = corner(i, j) + (corner(i + 1, j) - corner(i, j)) * u;
+                let high = corner(i, j + 1) + (corner(i + 1, j + 1) - corner(i, j + 1)) * u;
+                texel[3] += 1.6 * share * (low + (high - low) * v);
+            }
+        }
+    }
+    let cell = (SIDE / CELLS) as f32;
+    for i in 0..CELLS * CELLS {
+        let (x, y) = ((i % CELLS) as f32, (i / CELLS) as f32);
+        let r = [4, 5, 6, 7].map(|salt| chance(i, salt));
+        // They keep company
+        let rich = 0.8 + 0.4 * (TAU * (x * 5.0 / 64.0 + (TAU * y * 3.0 / 64.0).sin() * 0.3)).sin() * (TAU * y * 7.0 / 64.0).sin();
+        let size = (r[2] * r[2] * 0.85 - 0.12).max(0.0) * rich * (0.7 + 0.6 * r[3]) * cell; // [texels]
+        if size < 1.0 {
+            continue;
+        }
+        let middle = [x + 0.5 + 0.6 * (r[0] - 0.5), y + 0.5 + 0.6 * (r[1] - 0.5)].map(|v| v * cell);
+        let reach = (1.3 * size).ceil() as i32;
+        for dy in -reach..=reach {
+            for dx in -reach..=reach {
+                let place = [middle[0].floor() as i32 + dx, middle[1].floor() as i32 + dy];
+                let away = [place[0] as f32 + 0.5 - middle[0], place[1] as f32 + 0.5 - middle[1]];
+                let frayed = 1.0 + 0.35 * (3.0 * away[1].atan2(away[0]) + 40.0 * r[3]).sin();
+                let high = 1.0 - (away[0] * away[0] + away[1] * away[1]) * frayed / (size * size);
+                let texel = &mut texels[place[1].rem_euclid(SIDE as i32) as usize * SIDE + place[0].rem_euclid(SIDE as i32) as usize];
+                if high > texel[0] {
+                    [texel[0], texel[1], texel[2]] = [high, away[0] / size * 0.9, away[1] / size * 0.9];
+                }
+            }
+        }
+    }
+    let bytes: Vec<u8> = texels.iter().flat_map(|t| [t[0], 0.5 + 0.5 * t[1], 0.5 + 0.5 * t[2], t[3]]).map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8).collect();
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT;
+    let texture = gpu.texture("meadow", (SIDE as u32, SIDE as u32, 1), wgpu::TextureDimension::D2, SIDE.ilog2() + 1, wgpu::TextureFormat::Rgba8Unorm, usage);
+    gpu.write(&texture, 0, 0, &bytes);
+    gpu.mips(&texture);
+    texture
+}
+
 impl Grass {
     pub fn new(gpu: &Gpu, layouts: &Layouts, level: Level) -> Self {
         use wgpu::{BufferUsages as U, ShaderStages, VertexStepMode};
@@ -166,7 +228,7 @@ impl Layer for Grass {
             airplane: to_world(pose).inverse().as_mat4(),
             feet: Vec4::new(-0.4, -0.3, 0.32, 1.0),
             reach: Vec4::new(0.023, blades, 0.16, 5.0 * blades.max(1.3)),
-            far: Vec4::new(end, g.size.y / (2.0 * g.lens.x), 0.35 * end, thinner),
+            far: Vec4::new(end, g.size.y / (2.0 * g.lens.x), 45.0, thinner),
         };
         let queue = &frame.gpu.queue;
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));

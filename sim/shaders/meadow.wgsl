@@ -59,6 +59,29 @@ fn meadow_tint(world: vec2f) -> vec3f {
   let t = 0.5 + 0.40 * waves(world / 7.1, 31u) + 0.36 * waves(world / 1.9, 32u);
   return mix(vec3f(0.74, 0.86, 0.80), vec3f(1.42, 1.16, 1.18), saturate(t));
 }
+// Out of the even turf stand clumps of some decimetres, each of one sort of grass or herb that cows leave or that grows faster, lit on one side
+struct Clump {
+  high: f32,    // How far up its mound a place is, 0 to 1
+  slope: vec2f, // Of the canopy there
+  shade: f32,   // How deep the place lies in the shadow of one
+  sort: f32,    // 0 to 1: dark herbs, sedge, grass, straw
+};
+const CLUMPS_SIDE = 51.2; // As grass.rs has it [m]
+fn clump_at(world: vec2f) -> Clump {
+  let p = world / CLUMPS_SIDE;
+  let c = textureSampleLevel(meadow_clumps, samp_repeat, p, 0.0);
+  let light = globals.light.xyz;
+  let toward = light.xy / max(light.z, 0.25) * 0.13 / CLUMPS_SIDE; // From as far off the top of one some 13 cm high throws its shadow here
+  let shade = textureSampleLevel(meadow_clumps, samp_repeat, p + toward, 0.0).x;
+  let sort = textureSampleLevel(meadow_clumps, samp_repeat, p + 0.37, 4.0).w;
+  return Clump(c.x, (c.yz - 0.5) * 2.0, saturate(2.5 * shade) * (1.0 - c.x), saturate(2.0 * sort - 0.5));
+}
+// What a clump makes of the color of the turf about it
+fn clump_tint(clump: Clump) -> vec3f {
+  let own = mix(mix(vec3f(0.62, 0.74, 0.60), vec3f(0.84, 0.96, 0.84), saturate(clump.sort * 1.6)), vec3f(1.45, 1.26, 1.15), saturate(clump.sort * 5.0 - 3.6));
+  let direct = 1.0 - 0.8 * globals.weather.x; // Under clouds nothing throws a shadow
+  return mix(vec3f(1.0), own, 0.9 * smoothstep(0.0, 0.7, clump.high)) * (1.0 - 0.45 * direct * clump.shade);
+}
 // The tufts that cows leave round their dung: how much of one is at a place
 fn left_tuft(world: vec2f) -> f32 {
   let p = world / 2.6;
@@ -85,7 +108,7 @@ fn grows(world: vec2f, chance: vec2f) -> Grows {
   switch cover {
     case COVER_SHORT: {
       let tuft = left_tuft(world);
-      g = Grows(mix(0.075 + 0.025 * waves(world / 0.9, 3u), 0.19, tuft), 1.0, 0.30, 0.55, 0.55 * (1.0 - tuft));
+      g = Grows(mix(0.070 + 0.025 * waves(world / 0.9, 3u), 0.19, tuft), 1.0, 0.30, 0.55, 0.55 * (1.0 - tuft));
     }
     case COVER_LONG: { g = Grows(0.26 + 0.07 * waves(world / 31.0, 3u), 1.0, 0.18, 0.25, 0.7); }
     case COVER_FOREST: { g = Grows(0.14, 0.18, 0.15, 0.5, 0.05); }
@@ -97,6 +120,7 @@ fn grows(world: vec2f, chance: vec2f) -> Grows {
   g.height *= 1.0 + 0.26 * rich;
   g.dry = saturate(g.dry - 0.15 * rich + 0.15 * waves(world / 13.0, 6u));
   g.herbs = saturate(g.herbs + 0.25 * waves(world / 3.7, 7u));
-  g.flowers *= saturate(0.65 + 0.9 * waves(world / 9.1, 8u));
+  // In drifts, and hardly any between
+  g.flowers *= 1.7 * smoothstep(-0.05, 0.7, waves(world / 11.0, 8u) + 0.5 * waves(world / 3.3, 9u));
   return g;
 }
