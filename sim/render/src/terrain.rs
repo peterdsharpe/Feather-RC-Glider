@@ -46,13 +46,14 @@ impl Textures {
     pub fn new(gpu: &Gpu, level: Level, assets: &mut Assets) -> Self {
         let height = [0, 1].map(|k| heights(gpu, assets.ground.as_deref().and_then(|g| g.layers().get(k))));
         let color = [0, 1].map(|k| picture_or(gpu, assets.take_picture(&format!("world-color-{k}.avif")), true, [62, 84, 38, 255]));
-        let cover = match assets.take("world-cover.bin") {
-            Some(bytes) if bytes.len() == 2048 * 2048 * 4 => {
-                let t = gpu.target("ground cover", (2048, 2048), wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_DST);
-                gpu.write(&t, 0, 0, &bytes);
+        let cover = match assets.ground.as_deref().map(|g| g.cover()).filter(|c| !c.is_empty()) {
+            Some(bytes) => {
+                let side = (bytes.len() / 4).isqrt() as u32;
+                let t = gpu.target("ground cover", (side, side), wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_DST);
+                gpu.write(&t, 0, 0, bytes);
                 t
             }
-            _ => plain(gpu, "ground cover", wgpu::TextureFormat::Rgba8Unorm, &[1, 255, 255, 0]),
+            None => plain(gpu, "ground cover", wgpu::TextureFormat::Rgba8Unorm, &[1, 255, 255, 0]),
         };
         let side = if level == Level::Low { 768 } else { 1536 };
         let made = wgpu::TextureUsages::STORAGE_BINDING;
@@ -307,14 +308,19 @@ fn fill(gpu: &Gpu, source: Source, from: &[&wgpu::TextureView], to: &wgpu::Textu
 /// The mountains' shadow over the valley, made anew as the sun moves on, and the sky's share that they leave.
 struct Shade {
     sun: wgpu::ComputePipeline,
+    some: wgpu::ComputePipeline,
     open: wgpu::ComputePipeline,
     group: wgpu::BindGroup,
     side: u32,
     light: Option<DVec3>,
+    /// Slices of it that still have the light of before.
+    left: u32,
 }
 
 /// How far the sun goes before its shadows are made anew [rad]: a tenth of its disc.
 const SUN_MOVES: f64 = 0.0009;
+/// Slices that it is made in, one a frame, as long as the sun only creeps; as in shaders/terrain_shade.wgsl.
+const SLICES: u32 = 16;
 
 impl Shade {
     fn new(gpu: &Gpu, layouts: &Layouts, shared: &Textures, heights: &[&wgpu::Texture; 4]) -> Self {
@@ -337,24 +343,35 @@ impl Shade {
         let (from, to, open) = (array(&coarse), array(&shared.shade), view(&shared.open));
         let group = gpu.group("shade", &layout, &[&from, &to, &open].map(wgpu::BindingResource::TextureView));
         let pipeline = |entry| gpu.compute("shade", SHADE, &[&layouts.plain, &layout], entry);
-        Self { sun: pipeline("sun"), open: pipeline("open"), group, side: shared.open.width(), light: None }
+        Self { sun: pipeline("sun"), some: pipeline("some"), open: pipeline("open"), group, side: shared.open.width(), light: None, left: 0 }
     }
 
     fn prepare(&mut self, frame: &mut Frame) {
         let light = frame.globals.light.xyz().as_dvec3();
-        if self.light.is_some_and(|l| l.distance(light) < SUN_MOVES) {
+        let moved = self.light.map_or(f64::MAX, |l| l.distance(light));
+        if moved > SUN_MOVES {
+            self.left = SLICES;
+            self.light = Some(light);
+        }
+        if self.left == 0 {
             return;
         }
-        let first = self.light.replace(light).is_none();
         let mut pass = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("mountains' shadow"), timestamp_writes: None });
         pass.set_bind_group(0, frame.plain, &[]);
         pass.set_bind_group(1, &self.group, &[]);
         let groups = self.side.div_ceil(8);
-        pass.set_pipeline(&self.sun);
-        pass.dispatch_workgroups(groups, groups, 2);
-        if first {
+        if moved == f64::MAX {
             pass.set_pipeline(&self.open);
             pass.dispatch_workgroups(groups, groups, 1);
+        }
+        if moved > 20.0 * SUN_MOVES {
+            pass.set_pipeline(&self.sun);
+            pass.dispatch_workgroups(groups, groups, 2);
+            self.left = 0;
+        } else {
+            pass.set_pipeline(&self.some);
+            pass.dispatch_workgroups(groups, groups.div_ceil(SLICES), 2);
+            self.left -= 1;
         }
     }
 }

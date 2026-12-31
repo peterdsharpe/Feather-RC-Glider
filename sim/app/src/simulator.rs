@@ -89,7 +89,7 @@ impl Simulator {
         config.format = config.format.remove_srgb_suffix();
         surface.configure(&device, &config);
         let gpu = Gpu { device, queue, screen: config.format };
-        files.ground = ground::Terrain::read(&mut |name| files.take(name)).map(Rc::new);
+        files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
         let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
         let weather = Weather::default();
