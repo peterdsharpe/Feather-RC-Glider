@@ -6,7 +6,7 @@ let wasm_bindgen = (function () {
     static telemetry_names() { return NAMES.join(' '); }
     launch(height, speed) { Object.assign(this, { s: { time: 0, y: 0, z: height }, speed, low: false }); }
     controls(...sticks) { this.sticks = sticks; }
-    advance(dt) { const s = this.s; s.time += dt; if (s.z > 0.05) { s.y += this.speed * dt; s.z = Math.max(0.05, s.z - 0.2 * dt * (this.low ? 9 : 1)); } }
+    advance(dt) { const s = this.s; s.time += dt; if (s.z > 0.05) { s.y += this.speed * dt; s.z = Math.max(0.05, s.z - 0.2 * dt * (this.low ? 3 : 1)); } }
     rewind(dt) { this.s.time = Math.max(0, this.s.time - dt); return 0; }
     draw() { this.drawn++; }
     telemetry() {
@@ -15,7 +15,10 @@ let wasm_bindgen = (function () {
       return Float32Array.from(NAMES, k => t[k] || 0);
     }
     weather() { return '{"hour": 10, "day": 196, "wind_speed": 0, "wind_from": 240}'; }
+    weather_fields() { return JSON.stringify([{ name: 'hour', label: 'Time of day', unit: 'h', min: 4, max: 21, step: 0.25, help: '' }, { name: 'wind_speed', label: 'Wind', unit: 'm/s', min: 0, max: 8, step: 0.1, help: 'The mean wind.' }]); }
+    weather_presets() { return JSON.stringify([['Dawn calm', { hour: 5.5, wind_speed: 0.2 }, 'The air stands.']]); }
     listener() { return new Float32Array(9); }
+    air_at_hand() { return new Float32Array([0, -0.5, 0.1]); }
     flown() { return Float32Array.from(this.sticks); }
     close() { this.closed = true; }
     free() { this.freed = this.closed; }

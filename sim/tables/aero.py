@@ -166,8 +166,6 @@ def wing(params, design, performance):
         bend=pick(bends), bend_slope=pick(slopes), bend_stiffness=k_bend, torsion=pick(twists), torsion_stiffness=k_twist,
         aft_turn=np.asarray(sec["covering_te_rotation"], dtype=float) * np.ones(len(eta)), aft_compliance=np.asarray(sec["aft_compliance"], dtype=float),
         rib_drag=np.asarray(ribs, dtype=float), moment_capacity=capacity, moment_limit=moment / structure.FACTOR_OF_SAFETY,
-        # For the checks: in the design's glide of least sink
-        deflection_1g=np.asarray(performance["deflection"]), twist_glide=np.radians(np.asarray(performance["twist"])),
     )
 
 
@@ -190,8 +188,7 @@ def tail(params, performance):
     return dict(
         x_hinge=params["x_tail"], z_hinge=geo.boom_z, span=span, dihedral=np.radians(params["vtail_dihedral"]), incidence=np.radians(params["vtail_incidence"]),
         hinge_fraction=params["vtail_hinge_fraction"], moving_root=geo.vtail_moving_root(params), s=np.asarray(geo.vtail_stations(params)) * span,
-        chord=np.asarray(geo.vtail_chords(params), dtype=float), areal_density=params["vtail_areal_density"], mount_mass=tab["mass"], mount_front=tab["x_front"],
-        mount_radius=tab["outer_radius"],
+        chord=np.asarray(geo.vtail_chords(params), dtype=float), areal_density=params["vtail_areal_density"], mount_mass=tab["mass"],
         root_moment_capacity=root_moment / max(float(adapter["bearing"]), float(adapter["cheeks"])),
         x_clamp=x_wing, boom_stiffness=1 / down[-1], boom_x=np.linspace(0, 1, 9), boom_bend=np.interp(np.linspace(0, 1, 9), x / x[-1], down / down[-1]),
         boom_slope=slope[-1] / down[-1], boom_torsion_stiffness=1 / float(structure.boom_torsional_compliance(params)),
@@ -205,9 +202,9 @@ def servos(params, performance):
 
     loads = cad.pushrod_loads(params, performance)
     return dict(
-        travel=np.radians(hw.ruddervator_travel), lever=cad.horn_hole_arm * 1e-3, stroke=loads["stroke"] * 1e-3, play=np.radians(loads["play"]),
+        travel=np.radians(hw.ruddervator_travel), lever=cad.horn_hole_arm * 1e-3, play=np.radians(loads["play"]),
         compliance=np.radians(loads["give"]) / max(loads["dive"], 1e-9) if loads["dive"] else 0.0,  # [rad per N in the rod]
-        friction=loads["friction"], buckling=loads["buckling"], hinge_moment=cad.hinge_moment_coefficient(params["vtail_hinge_fraction"]),
+        friction=loads["friction"], hinge_moment=cad.hinge_moment_coefficient(params["vtail_hinge_fraction"]),
         steps=1024.0,  # Of the receiver's 10-bit word over the stroke (judged)
         speed=60e-3,  # Of the servo [m/s]: 7 mm in 0.12 s, as Spektrum's linear servos in such bricks (judged; Buzzard publishes none)
         force=0.8,  # At stall [N], with 80 g of the same (judged): what the air may ask of it
@@ -237,7 +234,7 @@ def body(params, design):
     return dict(
         friction_reynolds=asb.OperatingPoint(velocity=speeds).reynolds(1.0), friction_area=friction,
         x=[float(s.xyz_c[0]) for s in fuselage.xsecs], z=z, width=[float(s.width) for s in fuselage.xsecs], height=[float(s.height) for s in fuselage.xsecs],
-        area=[float(s.xsec_area()) for s in fuselage.xsecs], wetted=float(fuselage.area_wetted()), volume=float(fuselage.volume()), length=float(fuselage.length()),
+        area=[float(s.xsec_area()) for s in fuselage.xsecs], volume=float(fuselage.volume()), length=float(fuselage.length()),
         crossflow=float(jorgensen_eta(fuselage.fineness_ratio())), items=items,
     )
 
@@ -257,11 +254,21 @@ def power(params):
     diameter, data, data_rpm = propulsion.propellers[bool(params["folding_propeller"])]
     return dict(
         axis_z=geo.motor_z, x=params["x_nose"] - geo.spinner_gap, kv=hw.motor_kv * np.pi / 30, resistance=hw.motor_resistance, no_load_current=hw.motor_no_load_current,
-        current_max=hw.esc_current_max, avionics_current=hw.avionics_current, capacity=battery["capacity"], battery_resistance=battery["resistance"], voltage=hw.battery_voltage_nominal,
+        avionics_current=hw.avionics_current, capacity=battery["capacity"], battery_resistance=battery["resistance"], voltage=hw.battery_voltage_nominal,
         diameter=diameter, J=data["J"], CT=data["CT"], CP=data["CP"], data_rpm=data_rpm, reynolds_exponent=propulsion.propeller_reynolds_exponent,
         folding=bool(params["folding_propeller"]), blades_mass=1.8e-3, hub_mass=(hw.folding_propeller_mass - 1.8e-3), motor_mass=hw.motor_mass,
         spinner_radius=geo.spinner_diameter / 2,
     )
+
+
+def mount(params, performance):
+    """What tears the wing off its pylon (`feather.cad.wing_mount`): its own push forward as the nose stops [N], and a turn about the vertical, as when a tip is caught [N m]."""
+    from feather.cad import builtup, wing_mount
+
+    loads = wing_mount.loads(params, performance["dive_speed"])
+    margins = wing_mount.margins(params, performance["dive_speed"])
+    least = lambda case: builtup.FITTING_FACTOR * min(m["margin"] for m in margins if m["case"] == case)  # noqa: E731
+    return dict(forward=loads["nose"] * least("nose first"), yaw=loads["yaw"] * least("tip caught or pushed back"))
 
 
 def contacts(params):
@@ -298,13 +305,9 @@ def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz"):
                   deflection=np.radians(DEFLECTION)),
         reference=dict(area=design.wing.area(), chord=design.wing.mean_aerodynamic_chord(), span=params["span"]),
         mass=masses(params, design), wing=wing(params, design, performance), tail=tail(params, performance), servo=servos(params, performance),
-        body=body(params, design), power=power(params), contacts=contacts(params),
-        limits=dict(load_factor=structure.N_LIMIT, dive_speed=performance["dive_speed"]),
-        performance={k: performance[k] for k in ("speed", "sink_rate", "elevator", "alpha", "CL", "climb_rate", "climb_speed", "climb_elevator", "turn_speed", "turn_sink_rate",
-                                                 "turn_elevator", "turn_rudder", "turn_sideslip")},
+        body=body(params, design), power=power(params), contacts=contacts(params), mount=mount(params, performance),
+        performance={k: performance[k] for k in ("speed", "sink_rate", "elevator", "alpha")},
     )
-    for name, (mass_k, k) in dict(bend=("mass", "bend"), torsion=("inertia", "torsion")).items():
-        print(name, "stiffness", header["wing"][f"{name}_stiffness"])
     head = json.dumps({**numbers(header), "tables": tables}, separators=(",", ":")).encode()
     head += b" " * (-(len(head) + 4) % 4)
     data = struct.pack("<I", len(head)) + head + blob

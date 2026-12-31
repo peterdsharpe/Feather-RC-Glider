@@ -1,4 +1,4 @@
-"""Pictures of the air against what is measured: `flight/air-*.svg`, for `flight/AIR.md`.
+"""Pictures of the air against what is measured: `flight/air-*.webp`, for `flight/AIR.md`.
 
     python sim/world/wind_check.py      # From the project's folder; needs Rust, NumPy, SciPy, Matplotlib. Two minutes
 
@@ -36,6 +36,10 @@ def plain(ax, title, x, y):
     ax.spines[["top", "right"]].set_visible(False)
 
 
+def save(fig, name):
+    fig.savefig(SIM / "flight" / f"{name}.webp", dpi=110, pil_kwargs=dict(quality=82))
+
+
 def gusts(a):
     """Spectra along the wind against Kaimal's, and the profiles."""
     from scipy.signal import welch
@@ -57,7 +61,7 @@ def gusts(a):
         ax.set_ylim(1e-3, 3)
     axes[0].text(0.05, 0.05, "black: Kaimal et al. 1972", transform=axes[0].transAxes, fontsize=9)
     axes[0].legend(frameon=False, fontsize=9)
-    fig.savefig(SIM / "flight" / "air-gusts.svg")
+    save(fig, "air-gusts")
 
 
 def day(a):
@@ -77,7 +81,7 @@ def day(a):
         axes[3].semilogy(rms, h, color=color, ls="--")
     plain(axes[3], "Wind, and rms of gusts (dashed)", "m/s", "m over the meadow")
     axes[3].legend(frameon=False, fontsize=9)
-    fig.savefig(SIM / "flight" / "air-day.svg")
+    save(fig, "air-day")
 
 
 def thermals(a):
@@ -98,7 +102,30 @@ def thermals(a):
     axes[2].axhline(0, color="0.8", lw=0.8, zorder=0)
     plain(axes[2], "Over the distance from the core, 40 m up", "m", "m/s")
     axes[2].legend(frameon=False)
-    fig.savefig(SIM / "flight" / "air-thermals.svg")
+    save(fig, "air-thermals")
+
+
+def valley(a):
+    """What wind.py solved: a wind along the valley, one over the southern ridges, and the circulation of noon."""
+    if not (WORK / "air-wind.bin").exists():
+        return
+    file = (WORK / "air-wind.bin").read_bytes()
+    n, corner, _, step, levels, cases, *units = np.frombuffer(file, "<f4", 8)
+    n, levels, cases = int(n), int(levels), int(cases)
+    heights = np.frombuffer(file, "<f4", levels, 32)
+    flow = np.frombuffer(file, "<i2", offset=32 + 4 * levels).reshape(cases, 3, levels, n, n)
+    x = corner + step * np.arange(n)
+    fig, axes = plt.subplots(1, 3, figsize=(13, 4.4), layout="constrained", sharey=True)
+    for ax, (case, name, scale) in zip(axes, [(5, "3 m/s above the ridges from the southwest", 3 * units[0]), (4, "The same from the south", 3 * units[0]), (9, "No wind above; the sun of half past twelve", units[1])]):
+        u, v, _ = flow[case, :, 1] * scale
+        w = flow[case, 2, 3] * scale
+        picture = ax.pcolormesh(x, x, w, cmap="RdBu_r", vmin=-1, vmax=1, rasterized=True)
+        ax.streamplot(x, x, u, v, color="k", linewidth=0.3 + 0.5 * np.hypot(u, v).clip(0, 4), density=1.6, arrowsize=0.7)
+        ax.plot(0, 0, "o", color=ORANGE)
+        ax.set_aspect("equal")
+        plain(ax, name, "m east", "m north" if case == 5 else "")
+    fig.colorbar(picture, ax=axes, label=f"rising {heights[3]:.0f} m up, m/s", shrink=0.8)
+    save(fig, "air-valley")
 
 
 def soaring(a):
@@ -109,10 +136,10 @@ def soaring(a):
         print(hour, f"median {np.median(time) / 60:.1f} min, over 10 min {np.mean(time > 600):.0%}, above 100 m {np.mean(best > 100):.0%}, highest {best.max():.0f} m")
     plain(ax, "How long from 60 m, without motor (30 min at most)", "minutes", "share of 40 flights that are down")
     ax.legend(frameon=False, fontsize=8)
-    fig.savefig(SIM / "flight" / "air-soaring.svg")
+    save(fig, "air-soaring")
 
 
 if __name__ == "__main__":
     a = sampled()
-    for picture in (gusts, day, thermals, soaring):
+    for picture in (gusts, day, thermals, valley, soaring):
         picture(a)

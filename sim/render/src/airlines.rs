@@ -18,6 +18,7 @@ const MOST: usize = 8192;
 struct Drawn {
     ends: [[f32; 4]; 2],
     colors: [[f32; 4]; 2],
+    moved: [f32; 4],
 }
 
 pub struct AirLines {
@@ -32,7 +33,7 @@ impl AirLines {
         let layout = gpu.layout("air lines", wgpu::ShaderStages::VERTEX, &[bind::READ]);
         let buffer = gpu.empty_buffer("air lines", (MOST * size_of::<Drawn>()) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let group = gpu.group("air lines", &layout, &[buffer.as_entire_binding()]);
-        let pipeline = gpu.draw(Draw { label: "air lines", source: LINES, layouts: &[&layouts.world, &layout], into: Into::Glass, ..Default::default() });
+        let pipeline = gpu.draw(Draw { label: "air lines", source: LINES, layouts: &[&layouts.world, &layout], into: Into::MovingGlass, ..Default::default() });
         Self { pipeline, buffer, group, count: 0 }
     }
 }
@@ -50,7 +51,7 @@ impl Layer for AirLines {
             .lines
             .iter()
             .take(MOST)
-            .map(|l: &Line| Drawn { ends: [end(l.from, l.width[0]), end(l.to, l.width[1])], colors: [color(l.color, l.opacity[0]), color(l.color, l.opacity[1])] })
+            .map(|l: &Line| Drawn { ends: [end(l.from, l.width[0]), end(l.to, l.width[1])], colors: [color(l.color, l.opacity[0]), color(l.color, l.opacity[1])], moved: l.moved.as_vec3().extend(0.0).to_array() })
             .collect();
         self.count = drawn.len() as u32;
         if self.count > 0 {

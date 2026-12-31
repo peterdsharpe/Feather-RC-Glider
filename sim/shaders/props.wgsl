@@ -30,7 +30,7 @@ fn ribbon_at(s: f32, v: f32, air: vec4f) -> vec3f {
   let down = x * cos(lift);
   let twist = 1.4 * s * sin(2.1 * air.w + 5.0 * s) * flutter + 0.6 * s;
   let edge = (v - 0.5) * RIBBON.y;
-  let p = way * out + across * (wave * 0.09 * s * flutter + 0.02 * s * sinair.w);
+  let p = way * out + across * (wave * 0.09 * s * flutter + 0.02 * s * sin(air.w));
   return vec3f(p + across * edge * sin(twist), -down + wave * 0.03 * s * flutter + edge * cos(twist));
 }
 fn local(v: Vertex, air: vec4f) -> vec3f {

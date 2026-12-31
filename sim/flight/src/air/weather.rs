@@ -85,9 +85,9 @@ impl Weather {
             ("Strong midday", of(12.5, 1.0, 65.0, 0.35, 1700.0, 21.0), "Wide lift to the clouds, and sink between that a light glider must run from."),
             ("Evening glide", of(17.75, 0.4, 65.0, 0.15, 2000.0, 19.0), "The sun leaves the valley: the last lift is weak, wide and smooth."),
             ("Breezy", of(10.0, 3.0, 245.0, 0.5, 1500.0, 14.0), "As much wind as Feather can fly against: launch into it, and never let it get behind you."),
-            ("Slope wind", of(15.5, 1.5, 150.0, 0.2, 1900.0, 21.0), "The sunny slope draws the air up along itself: fly along it, not into it."),
+            ("Slope wind", of(13.5, 0.8, 65.0, 0.15, 1900.0, 21.0), "The sun draws the air up the slope north of the meadow: fly along the slope, not into it."),
             ("Overcast", of(11.0, 1.5, 245.0, 1.0, 900.0, 11.0), "No sun, no thermals: only the wind's own gusts."),
-            ("Foehn", of(14.0, 4.5, 170.0, 0.4, 2500.0, 24.0), "Wind over the ridges to the south: rotors and gusts in the lee. Not a day for 67 grams."),
+            ("Foehn", of(14.0, 3.5, 285.0, 0.4, 2500.0, 24.0), "A wind from the south falls over the ridges and turns along the valley: sink, rotors and gusts. Not a day for 67 grams."),
         ]
     }
 }

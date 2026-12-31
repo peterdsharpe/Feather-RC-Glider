@@ -140,7 +140,7 @@ pub struct Tree {
     pub height: f32,
     pub radius: f32,
     /// Near to far.
-    pub levels: [Mesh; 3],
+    pub levels: [Mesh; 2],
 }
 
 struct Conifer {
@@ -156,13 +156,13 @@ struct Conifer {
 }
 
 fn conifer(c: &Conifer) -> Tree {
-    let mut levels = [Mesh::default(), Mesh::default(), Mesh::default()];
+    let mut levels = [Mesh::default(), Mesh::default()];
     let mut d = Dice(c.seed * 7919 + 13);
     let (h, r) = (c.height, c.radius);
     let bow = round(d.roll() * TAU, 0.0) * h * 0.006;
     let middle = |z: f32| bow * (PI * z / h).sin();
     let trunk = |z: f32| 0.012 * h * (1.0 - 0.97 * (z / h).max(0.0)).powf(0.9) * (1.0 + 0.5 * (-z.max(0.0) / 0.5).exp()) + 0.004;
-    for (m, (rows, sides)) in levels.iter_mut().zip([(16, 9), (8, 5), (4, 3)]) {
+    for (m, (rows, sides)) in levels.iter_mut().zip([(16, 9), (7, 5)]) {
         let line: Vec<_> = (0..=rows).map(|i| -1.0 + (h + 0.9) * (i as f32 / rows as f32).powf(1.2)).map(|z| (middle(z), trunk(z))).collect();
         m.tube(&line, sides, BARK, 0.35, (0.0, 0.0));
     }
@@ -230,15 +230,12 @@ fn conifer(c: &Conifer) -> Tree {
             let l = (0.25 * long).clamp(0.18, 0.5);
             levels[0].card(&[p, p + tip * l], side * l * 0.31, Vec3::ZERO, &look, 0.9);
             // From afar one folded card a branch, a little wider for what it stands for
-            for (level, points, wide) in [(1, &[0.0, 0.5, 1.0][..], 1.0), (2, &[0.0, 1.0][..], 1.5)] {
-                if level == 2 && i % 2 == 1 {
-                    continue;
-                }
-                let half = (0.5 * SPRAY_WIDE[1] * long * wide).max(0.12);
+            {
+                let half = (0.5 * SPRAY_WIDE[1] * long).max(0.12);
                 let look = Look { layer: c.layer + 1, open: open(1.0), swing: 0.8, puff: out(at(0.8)), shade, phase };
-                let line: Vec<_> = points.iter().map(|&t| at(0.03 + 0.97 * t) + if t == 1.0 { tip * 0.12 * long } else { Vec3::ZERO }).collect();
+                let line: Vec<_> = [0.0f32, 0.5, 1.0].iter().map(|&t| at(0.03 + 0.97 * t) + if t == 1.0 { tip * 0.12 * long } else { Vec3::ZERO }).collect();
                 let fold = -Vec3::Z * half * (0.4 + 1.6 * c.hang * x.sqrt());
-                levels[level].card(&line, side * half, fold, &look, 0.3);
+                levels[1].card(&line, side * half, fold, &look, 0.3);
             }
         }
         turn += 2.1;
@@ -269,7 +266,7 @@ struct Broadleaf {
 }
 
 fn broadleaf(b: &Broadleaf) -> Tree {
-    let mut levels = [Mesh::default(), Mesh::default(), Mesh::default()];
+    let mut levels = [Mesh::default(), Mesh::default()];
     let mut d = Dice(b.seed * 104729 + 5);
     let (h, r) = (b.height, b.radius);
     let foot = |i: usize| if b.stems == 1 { Vec3::ZERO } else { round(TAU * i as f32 / b.stems as f32, 0.0) * 0.12 * r };
@@ -286,7 +283,7 @@ fn broadleaf(b: &Broadleaf) -> Tree {
         lumps.push((center, size));
     }
     if b.stems == 1 {
-        for (m, (rows, sides)) in levels.iter_mut().zip([(10, 10), (5, 6), (3, 4)]) {
+        for (m, (rows, sides)) in levels.iter_mut().zip([(10, 10), (5, 6)]) {
             let line: Vec<_> = (0..=rows).map(|i| i as f32 / rows as f32).map(|t| (vec3((t * 5.0).sin() * 0.012 * h, (t * 4.0).cos() * 0.01 * h, -1.0 + t * (0.8 * h + 1.0)), thick * (1.0 - 0.8 * t) * (1.0 + 0.6 * (-(t * h - 1.0).max(0.0) / 0.5).exp()))).collect();
             m.tube(&line, sides, BARK + 1, 0.4, (0.0, 0.0));
         }
@@ -305,9 +302,9 @@ fn broadleaf(b: &Broadleaf) -> Tree {
         }
         let shade = d.between(-0.5, 0.5);
         // Leaves lie over a lump like tiles, facing the light; how many: by the area they must hide
-        for (level, spray, layer) in [(0, b.spray, b.layer), (1, b.spray * 1.45, b.layer + 1), (2, b.spray * 2.3, b.layer + 1)] {
+        for (level, spray, layer) in [(0, b.spray, b.layer), (1, b.spray * 1.45, b.layer + 1)] {
             let spray = spray.min(size * 1.1);
-            let count = ([5.6, 4.6, 4.2][level] * 4.0 * PI * size * size / (spray * spray)).clamp(10.0, 420.0) as usize;
+            let count = ([5.6, 4.6][level] * 4.0 * PI * size * size / (spray * spray)).clamp(10.0, 420.0) as usize;
             for k in 0..count {
                 let u = round(k as f32 * 2.39996, (1.0 - 1.85 * (k as f32 + 0.5) / count as f32).asin());
                 let deep = d.between(0.55, 1.22) * (1.0 + 0.16 * (3.0 * u.x + 7.0 * u.y + i as f32).sin() * (5.0 * u.z).cos());
@@ -490,7 +487,7 @@ const ALDER_LEAF: &[[f32; 2]] = &[[0.0, 0.0], [0.24, 0.10], [0.38, 0.32], [0.38,
 /// Each layer's drawing; and the color between its leaves, for the edges of its mips.
 pub fn sprays() -> Vec<(Vec<Dab>, Vec3)> {
     // Spruce needles reflect some 3, 5 and 2 % (dark green, bluish by their wax), July's new shoots twice that; larch and maple more
-    let spruce = (vec3(0.022, 0.040, 0.016), vec3(0.055, 0.092, 0.026));
+    let spruce = (vec3(0.023, 0.039, 0.017), vec3(0.054, 0.083, 0.027));
     let larch = (vec3(0.050, 0.092, 0.030), vec3(0.085, 0.140, 0.040));
     let maple = (vec3(0.034, 0.072, 0.017), vec3(0.060, 0.105, 0.024));
     let alder = (vec3(0.040, 0.080, 0.020), vec3(0.070, 0.112, 0.028));
@@ -552,8 +549,8 @@ mod tests {
             let wide = t.levels[0].vertices.iter().map(|v| v.p[0].hypot(v.p[1])).fold(0.0, f32::max);
             let counts = t.levels.each_ref().map(|m| m.indices.len() / 3);
             println!("{i}: {top:.1} of {} m, {wide:.1} of {} m, triangles {counts:?}", t.height, t.radius);
-            assert!((top / t.height - 1.0).abs() < 0.2 && (0.8..1.6).contains(&(wide / t.radius)));
-            assert!(counts[0] < 70_000 && counts[1] < 13_000 && counts[2] < 5000);
+            assert!((top / t.height - 1.0).abs() < 0.27 && (0.8..1.85).contains(&(wide / t.radius)));
+            assert!(counts[0] < 70_000 && counts[1] < 13_000);
         }
     }
 

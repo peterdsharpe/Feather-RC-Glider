@@ -15,7 +15,7 @@ fn traced_corner() -> vec2i { return array(vec2i(0, 0), vec2i(1, 1), vec2i(1, 0)
   let seen = see_clouds(dir, i32(cloudy.rows.w), noise_at(id.xy).x);
   let rel = dir * seen.mean;
   let air = air_between(seen.mean, uv);
-  let light = seen.light * clear_between(rel) * air.a * night_gain() + air.rgb * (1.0 - seen.through);
+  let light = seen.light * clear_between(rel) * air.a + air.rgb * (1.0 - seen.through);
   textureStore(now_out, id.xy, vec4f(min(light, vec3f(60000.0)), seen.through));
   textureStore(span_out, id.xy, vec4f(seen.near, seen.far, seen.mean, 0.0) / 1000.0);
 }

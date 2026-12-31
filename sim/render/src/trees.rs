@@ -7,6 +7,7 @@ use crate::{
     frame::{Frame, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Source, DEPTH},
     trees_grow::{self, Dab, Vertex, SPRAYS},
+    renderer::Level,
     Assets,
 };
 
@@ -21,14 +22,13 @@ const FAR_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "trees.wgsl"
 
 // As in shaders/trees.wgsl
 const KINDS: usize = 12;
-const FRAMES: u32 = 10;
+const FRAMES: u32 = 9;
+const LEVELS: usize = 2;
 const BINS: usize = 80;
-/// A frame of the pictures from afar [px].
-const FRAME: (u32, u32) = (96, 192);
 const SPRAY_SIDE: u32 = 1024;
 const INSTANCE: u64 = 16;
 /// Room for instances: a level's of each kind, all pictures from afar, and those of the cascades.
-const NEAR_ROOM: [u32; 3] = [300, 1500, 6000];
+const NEAR_ROOM: [u32; LEVELS] = [300, 2500];
 const FAR_ROOM: u32 = 400_000;
 const NEAR_SHADOW_ROOM: [u32; 2] = [100, 700];
 const FAR_SHADOW_ROOM: [u32; 2] = [30_000, 300_000];
@@ -64,6 +64,8 @@ pub struct Trees {
 
 /// Two pictures drawn at once, albedo and normal, with their mips; `drawn` twice as wide and high as they are kept.
 struct Pictures {
+    /// The normals are kept half as fine when there are many pictures.
+    coarser: u32,
     color: wgpu::Texture,
     normal: wgpu::Texture,
     drawn: [wgpu::Texture; 2],
@@ -73,13 +75,13 @@ struct Pictures {
 }
 
 impl Pictures {
-    fn new(gpu: &Gpu, label: &str, (w, h): (u32, u32), layers: u32, finer: u32, mips: u32) -> Self {
+    fn new(gpu: &Gpu, label: &str, (w, h): (u32, u32), layers: u32, finer: u32, coarser: u32, mips: u32) -> Self {
         use wgpu::{TextureDimension::D2, TextureFormat::*, TextureUsages as U};
-        let kept = |format| gpu.texture(label, (w, h, layers), D2, mips, format, U::TEXTURE_BINDING | U::COPY_DST);
+        let kept = |format, by: u32| gpu.texture(label, (w >> by, h >> by, layers), D2, mips - by, format, U::TEXTURE_BINDING | U::COPY_DST);
         let (big_w, big_h) = (w << finer, h << finer);
         let drawn = |format| gpu.texture(label, (big_w, big_h, 1), D2, mips + finer, format, U::TEXTURE_BINDING | U::COPY_SRC | U::RENDER_ATTACHMENT);
         let depth = view(&gpu.texture(label, (big_w, big_h, 1), D2, 1, DEPTH, U::RENDER_ATTACHMENT));
-        Self { color: kept(Rgba8UnormSrgb), normal: kept(Rgba8Unorm), drawn: [drawn(Rgba8UnormSrgb), drawn(Rgba8Unorm)], depth, finer }
+        Self { coarser, color: kept(Rgba8UnormSrgb, 0), normal: kept(Rgba8Unorm, coarser), drawn: [drawn(Rgba8UnormSrgb), drawn(Rgba8Unorm)], depth, finer }
     }
 
     /// Draws one layer on a ground of `clear` (without cover), makes its mips, keeps them.
@@ -103,13 +105,13 @@ impl Pictures {
             draw(&mut pass);
         }
         gpu.queue.submit([encoder.finish()]);
-        for (big, kept) in self.drawn.iter().zip([&self.color, &self.normal]) {
+        for (big, kept, by) in [(&self.drawn[0], &self.color, 0), (&self.drawn[1], &self.normal, self.coarser)] {
             gpu.mips(big);
             let mut encoder = gpu.device.create_command_encoder(&Default::default());
             for mip in 0..kept.mip_level_count() {
                 let at = |texture, mip_level, z| wgpu::TexelCopyTextureInfo { texture, mip_level, origin: wgpu::Origin3d { x: 0, y: 0, z }, aspect: wgpu::TextureAspect::All };
                 let size = kept.size().mip_level_size(mip, wgpu::TextureDimension::D2);
-                encoder.copy_texture_to_texture(at(big, mip + self.finer, 0), at(kept, mip, layer), wgpu::Extent3d { depth_or_array_layers: 1, ..size });
+                encoder.copy_texture_to_texture(at(big, mip + self.finer + by, 0), at(kept, mip, layer), wgpu::Extent3d { depth_or_array_layers: 1, ..size });
             }
             gpu.queue.submit([encoder.finish()]);
         }
@@ -159,7 +161,7 @@ fn origin_height(assets: &Assets) -> Option<f32> {
 
 impl Trees {
     /// None until the survey is there.
-    pub fn new(gpu: &Gpu, layouts: &Layouts, assets: &mut Assets) -> Option<Self> {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, level: Level, assets: &mut Assets) -> Option<Self> {
         use wgpu::{BufferUsages as U, ShaderStages as S, VertexStepMode};
         let height = origin_height(assets).unwrap_or(1349.0);
         let (count, [side, low, step], records) = read(assets)?;
@@ -176,7 +178,7 @@ impl Trees {
         let mut zero = meshes.clone();
         zero.push(card);
         for _ in NEAR_SHADOW_ROOM {
-            zero.extend((0..KINDS).map(|k| meshes[3 * k + 1]));
+            zero.extend((0..KINDS).map(|k| meshes[LEVELS * k + 1]));
         }
         zero.extend([card; 2]);
         let mut rooms: Vec<u32> = (0..KINDS).flat_map(|_| NEAR_ROOM).collect();
@@ -205,7 +207,7 @@ impl Trees {
         // The sprays' pictures
         let texture = wgpu::BindingResource::TextureView;
         let whole = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        let sprays = Pictures::new(gpu, "sprays", (SPRAY_SIDE, SPRAY_SIDE), SPRAYS as u32, 1, SPRAY_SIDE.ilog2() + 1);
+        let sprays = Pictures::new(gpu, "sprays", (SPRAY_SIDE, SPRAY_SIDE), SPRAYS as u32, 1, 0, SPRAY_SIDE.ilog2() + 1);
         let dab = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
         let pipeline = picture_pipeline(gpu, "sprays", SPRAY, &[], wgpu::VertexBufferLayout { array_stride: size_of::<Dab>() as u64, step_mode: VertexStepMode::Vertex, attributes: &dab });
         for (i, (dabs, mean)) in trees_grow::sprays().iter().enumerate() {
@@ -224,8 +226,10 @@ impl Trees {
         let bake_layout = gpu.layout("trees from afar", S::VERTEX_FRAGMENT, &[bind::SAMPLER, bind::UNIFORM, bind::ARRAY, bind::ARRAY, bind::UNIFORM]);
         let pipeline = picture_pipeline(gpu, "trees from afar", BAKE, &[&bake_layout], vertex.clone());
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default() });
-        let far = Pictures::new(gpu, "trees from afar", (FRAME.0 * FRAMES, FRAME.1 * FRAMES), KINDS as u32, 1, 6);
-        for (i, mesh) in meshes.iter().step_by(3).enumerate() {
+        // A frame's width, half its height [px]
+        let frame = if level == Level::Low { 64 } else { 128 };
+        let far = Pictures::new(gpu, "trees from afar", (frame * FRAMES, 2 * frame * FRAMES), KINDS as u32, 1, 1, 6);
+        for (i, mesh) in meshes.iter().step_by(LEVELS).enumerate() {
             let shape = gpu.buffer("shape", bytemuck::cast_slice(&[i as u32, 0, 0, 0]), U::UNIFORM);
             let group = gpu.group(
                 "trees from afar",
@@ -300,7 +304,7 @@ impl Trees {
     }
 }
 
-const FAR_BIN: usize = 3 * KINDS;
+const FAR_BIN: usize = LEVELS * KINDS;
 const SHADOW_BIN: usize = FAR_BIN + 1;
 
 impl Layer for Trees {
@@ -310,7 +314,13 @@ impl Layer for Trees {
 
     fn prepare(&mut self, frame: &mut Frame) {
         let g = frame.globals;
-        self.forest.view.x = g.size.y / (2.0 * g.lens.x);
+        let near = match frame.quality.level {
+            Level::Low => 1.6,
+            Level::Medium => 1.2,
+            Level::High => 1.0,
+            Level::Ultra => 0.6,
+        };
+        self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near, 330.0 * near, 0.0);
         frame.gpu.queue.write_buffer(&self.uniform, 0, &bytemuck::bytes_of(&self.forest)[..32]);
         frame.gpu.queue.write_buffer(&self.counts, 0, bytemuck::cast_slice(&self.zero));
         let mut pass = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("trees"), timestamp_writes: None });
