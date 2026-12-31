@@ -9,7 +9,7 @@ use std::f64::consts::TAU;
 
 use glam::{DVec2, DVec3, dvec2};
 
-use super::day::Day;
+use super::day::{Day, cube_root};
 use super::terrain::Terrain;
 use super::turbulence::{chance, hash};
 
@@ -192,12 +192,12 @@ impl Thermals {
     #[inline]
     fn radius(&self, h: f64) -> f64 {
         let x = (h / self.depth).clamp(1e-6, 1.0);
-        0.102 * x.cbrt() * (1.0 - 0.25 * x) * self.depth
+        0.102 * cube_root(x) * (1.0 - 0.25 * x) * self.depth
     }
     #[inline]
     fn mean_updraft(&self, h: f64) -> f64 {
-        let x = (h / self.depth).max(0.0);
-        self.w_star * x.cbrt() * (1.0 - 1.1 * x).max(0.0)
+        let x = (h / self.depth).max(1e-9);
+        self.w_star * cube_root(x) * (1.0 - 1.1 * x).max(0.0)
     }
 
     /// How high air has come some time after it left the ground [m]: it rises faster the higher it is, as the updraft does.
