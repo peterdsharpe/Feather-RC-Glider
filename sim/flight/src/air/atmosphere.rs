@@ -119,7 +119,7 @@ impl Atmosphere {
     }
 
     fn strengths(&self, x: f64, y: f64, height: f64, rising: f64) -> [[f64; 3]; BANDS] {
-        self.turbulence.strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.thermals.w_star, rising, &self.day)
+        self.turbulence.strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.thermals.w_star * self.terrain.stirred.at(x, y), rising, &self.day)
     }
 
     /// The mean wind and what the thermals add, `h` over the ground.
