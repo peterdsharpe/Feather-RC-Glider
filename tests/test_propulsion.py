@@ -10,8 +10,10 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 from feather import design as d
+from feather import geometry as geo
 from feather import hardware as hw
 from feather import propulsion as pr
+from feather import transition
 from feather.analysis import mission as m
 
 analysis = functools.partial(asb.AeroBuildup, model_size="medium")
@@ -66,7 +68,7 @@ def test_climb_matches_mission(design_2023):
 
 def test_the_thrust_line_in_the_climb():
     """A design that says how its motor stands is trimmed under the pull along its shaft, and the optimizer's climb agrees with the mission's; one that does not is trimmed as before, through the CG.
-    By hand: the elevator takes the thrust's moment about the CG."""
+    The elevator takes the thrust's moment about the CG."""
     plain = {k: v for k, v in d.load_params(ROOT / "designs" / "feather_A.json").items() if k not in ("motor_down", "motor_right")}
     speed, found = 4.0, {}
     for down in (None, 0.0, 9.0):
@@ -75,27 +77,22 @@ def test_the_thrust_line_in_the_climb():
         found[down] = c = m.climb(dsn, [speed], [1.0])
         if down is not None:
             opti = asb.Opti()
-            from feather import transition
             trim, rate, _ = pr.climb(opti, dsn, transition.wing_analysis(params, model_size="medium"), init_speed=speed, folding=True, extra_drag_area=d.exposed_drag_area(params) + d.rib_drag_area(params, speed))
             opti.subject_to(trim.op_point.velocity == speed)
             sol = opti.solve(verbose=False)
             assert sol(rate) == pytest.approx(c.climb_rate[0, 0], abs=0.01) and sol(trim.deflections_deg["Elevator"]) == pytest.approx(c.elevator[0, 0], abs=0.05)
-    cg, thrust = dsn.mass_props_TOGW, float(found[9.0].power["thrust"][0, 0])
-    arm = lambda down: (cg.z_cg - -8e-3) * np.cos(np.radians(down)) - (cg.x_cg - params["x_nose"]) * np.sin(np.radians(down))  # Of the CG above the thrust line [m]  # noqa: E731
-    op = asb.OperatingPoint(velocity=speed, alpha=float(found[9.0].alpha[0, 0]))
-    air = lambda e: transition.wing_analysis(params, model_size="medium")(airplane=_at(dsn, e), op_point=op).run()["m_b"]  # noqa: E731
-    e = float(found[9.0].elevator[0, 0])
-    per_deg = (air(e + 0.5) - air(e - 0.5))
-    expected = -thrust * (arm(0.0) - arm(9.0)) / per_deg
-    assert arm(0.0) > 0.02 and abs(arm(9.0)) < 0.015
-    assert float(found[0.0].elevator[0, 0]) - e == pytest.approx(expected, rel=0.35) and expected > 2  # (Its own angle of attack differs a little)
+    # By hand, at those trims: what the air does about the CG, against the thrust times the CG's height above its line
+    for down in (0.0, 9.0):
+        dsn = d.make_design({**plain, "motor_down": down, "motor_right": 0.0})
+        cg, c, turn = dsn.mass_props_TOGW, found[down], np.radians(down)
+        arm = (cg.z_cg - geo.boom_z) * np.cos(turn) - (cg.x_cg - plain["x_nose"]) * np.sin(turn)  # [m]
+        assert arm > 0.02 if down == 0 else abs(arm) < 0.015
+        airplane = dsn.airplane.with_control_deflections(deflections_deg={"Elevator": float(c.elevator[0, 0])})
+        airplane.xyz_ref = list(cg.xyz_cg)
+        air = transition.wing_analysis(plain, model_size="medium")(airplane=airplane, op_point=asb.OperatingPoint(velocity=speed, alpha_deg=float(c.alpha[0, 0]))).run()
+        assert air["m_b"] == pytest.approx(-c.power["thrust"][0, 0] * arm, abs=2e-5)  # [N m]
+    assert found[0.0].elevator[0, 0] - found[9.0].elevator[0, 0] > 2
     assert found[0.0].elevator[0, 0] > found[None].elevator[0, 0] + 1
-
-
-def _at(dsn, elevator):
-    out = dsn.airplane.with_control_deflections({"Elevator": elevator})
-    out.xyz_ref = list(dsn.mass_props_TOGW.xyz_cg)
-    return out
 
 
 def test_best_climb_matches_mission(design_2023):
