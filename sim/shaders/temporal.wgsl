@@ -99,7 +99,8 @@ fn thin(l: array<f32, 9>) -> bool {
   }
   let old = history(uv);
   let kept = textureLoad(before, vec2i(uv * globals.out_size.xy), 0).a;
-  let still = length(shift - (v.uv - uv_before(rel_of(v.uv, max(nearest, 1e-7)), vec3f(0.0)))) * globals.out_size.y < 0.1;
+  // In the world, or on the screen, as an airplane is that the camera follows
+  let still = length(shift - (v.uv - uv_before(rel_of(v.uv, max(nearest, 1e-7)), vec3f(0.0)))) * globals.out_size.y < 0.1 || length(shift * globals.out_size.xy) < 0.3;
   var hold = max(floor(kept / 32.0) - 1.0, 0.0);
   if (still && thin(lumas)) { hold = 7.0; }
   if (!still) { hold = 0.0; }
