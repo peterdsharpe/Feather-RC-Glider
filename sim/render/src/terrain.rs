@@ -78,7 +78,7 @@ impl Materials {
         let mut array = |kind: &str, srgb| {
             let pictures: Vec<_> = MATERIALS.iter().filter_map(|name| assets.take_picture(&format!("world-{name}-{kind}.avif"))).collect();
             if pictures.len() == MATERIALS.len() {
-                lighter(gpu, level, gpu.pictures("materials", &pictures.iter().collect::<Vec<_>>(), srgb))
+                gpu.squeezed(lighter(gpu, level, gpu.pictures("materials", &pictures.iter().collect::<Vec<_>>(), srgb)))
             } else {
                 let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
                 plain(gpu, "materials", format, &[128, 128, 128, 128])
@@ -100,7 +100,7 @@ fn plain(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, texel: &[u8]) -> w
 }
 
 fn picture_or(gpu: &Gpu, level: Level, picture: Option<Picture>) -> wgpu::Texture {
-    picture.map_or_else(|| plain(gpu, "ground", wgpu::TextureFormat::Rgba8UnormSrgb, &[62, 84, 38, 255]), |p| lighter(gpu, level, gpu.picture("ground", &p, true)))
+    picture.map_or_else(|| plain(gpu, "ground", wgpu::TextureFormat::Rgba8UnormSrgb, &[62, 84, 38, 255]), |p| gpu.squeezed(lighter(gpu, level, gpu.picture("ground", &p, true))))
 }
 
 /// At the low level a texture without its largest mip, a quarter of the memory.

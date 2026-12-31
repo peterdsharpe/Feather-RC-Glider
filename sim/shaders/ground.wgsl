@@ -166,11 +166,15 @@ fn ground_surface(rel: vec3f) -> Surface {
     normal = normalize(normal - push * steep * away);
     roughness = mix(roughness, 0.85, steep);
   }
-  // The picture's pixel is a metre: tufts, molehills and cattle's paths finer than that, where one can see them
-  let pixel_ = max(length(dx.xy), length(dy.xy));
-  if (pixel_ < 0.6 && steep < 1.0) {
-    let tufts = (smooth_noise(world.xy * 1.9) - 0.5) * (1.0 - smoothstep(0.12, 0.5, pixel_)) + (smooth_noise(world.xy * 0.63 + 50.0) - 0.5) * (1.0 - smoothstep(0.35, 0.6, pixel_));
-    color *= 1.0 + 0.32 * tufts * (1.0 - steep);
+  // The picture's pixel is a quarter of a metre at best, and mostly one: tufts, molehills and cattle's paths finer than that, from the grass close by
+  // seen at some times its size, twice, so that neither shows its square
+  if (distance < 900.0 && steep < 1.0) {
+    let wide = vec2f(world.x * 0.927 + world.y * 0.375, world.y * 0.927 - world.x * 0.375);
+    let wx = vec2f(dx.x * 0.927 + dx.y * 0.375, dx.y * 0.927 - dx.x * 0.375);
+    let wy = vec2f(dy.x * 0.927 + dy.y * 0.375, dy.y * 0.927 - dy.x * 0.375);
+    let a = textureSampleGrad(colors, samp_repeat, world.xy / 6.3, MAT_GRASS, dx.xy / 6.3, dy.xy / 6.3).g;
+    let b = textureSampleGrad(colors, samp_repeat, wide / 19.0, MAT_GRASS, wx / 19.0, wy / 19.0).g;
+    color *= mix(1.0, clamp(0.35 + 0.65 * 25.0 * a * b, 0.5, 1.6), (1.0 - steep) * (1.0 - smoothstep(600.0, 900.0, distance)));
   }
   if (near > 0.0 && steep < 1.0) {
     let m = layers_at(world.xy, dx.xy, dy.xy);
@@ -178,7 +182,7 @@ fn ground_surface(rel: vec3f) -> Surface {
     // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
     let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
     let under = leaf * (1.0 - smoothstep(12.0, 70.0, distance)) * (1.0 - steep);
-    color = mix(color, luminance(color) * vec3f(0.62, 0.66, 0.29), 0.8 * under);
+    color = mix(color, luminance(color) * vec3f(0.58, 0.68, 0.28), 0.65 * under);
     color *= mix(vec3f(1.0), m.color, t);
     normal = normalize(vec3f(normal.xy - m.slope * t * normal.z, normal.z));
     roughness = mix(roughness, m.roughness, t);
