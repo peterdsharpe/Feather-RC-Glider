@@ -69,13 +69,14 @@ fn material(v: Out, front: bool) -> Surface {
       let foamed = u32(part.material) == 6u;
       let layer = select(v.place.z, v.place.x, foamed) / 0.0002;
       let up = select(vec3f(0, 0, 1), vec3f(1, 0, 0), foamed);
-      let seen = shows(print, 0.2);
-      let wave = sin(layer * 2.0 * PI) * seen;
+      let wave = sin(layer * 2.0 * PI) * shows(print, 0.2);
       let axis = (moving.shapes[0].bones[0] * vec4f(up, 0.0)).xyz;
-      let bands = random(floor(layer / 3.0)) - 0.5;
-      let bubbles = (random(floor(v.place.x / 0.00025) + 57.0 * floor(v.place.y / 0.00025) + 113.0 * floor(v.place.z / 0.00025)) - 0.5) * shows(print, 0.25);
-      s.albedo = select(vec3f(0.48, 0.066, 0.012), vec3f(0.70, 0.155, 0.032), foamed) * (1.0 + 0.10 * bands * shows(print, 0.6) - 0.10 * abs(wave) + select(0.0, 0.16, foamed) * bubbles);
-      s.normal = normalize(n + axis * wave * select(0.22, 0.40, foamed));
+      // No two layers are quite as wide: what is left of them from farther away, in groups of 2, 5 and 14
+      let bands = (random(floor(layer / 2.0)) - 0.5) * shows(print, 0.4) + (random(floor(layer / 5.0)) - 0.5) * shows(print, 1.0) + 0.7 * (random(floor(layer / 14.0)) - 0.5) * shows(print, 2.8);
+      let q = v.place / 0.0003;
+      let bubbles = (hash2(floor(q.xy) + 17.0 * floor(q.z)) - 0.5) * shows(print, 0.3) * select(0.0, 1.0, foamed);
+      s.albedo = select(vec3f(0.48, 0.066, 0.012), vec3f(0.66, 0.15, 0.034), foamed) * (1.0 + 0.09 * bands - 0.12 * abs(wave) + 0.22 * bubbles);
+      s.normal = normalize(n + axis * (wave * select(0.22, 0.40, foamed) + 0.10 * bands) + 0.10 * bubbles);
       s.roughness = select(0.42, 0.80, foamed);
     }
     case 9u: { s.albedo = vec3f(0.58, 0.57, 0.55); s.metal = 1.0; s.roughness = 0.24; }  // Steel wire and bolts

@@ -161,7 +161,7 @@ fn flex(head: &Head, pose: &Pose) -> [Vec4; WING_STATIONS] {
 }
 
 impl Airplane {
-    /// `None` without its file: there is then no airplane to see.
+    /// `None` without its file.
     pub fn new(gpu: &Gpu, layouts: &Layouts, assets: &mut Assets) -> Option<Self> {
         let bytes = assets.take("model-feather.bin")?;
         let mesh = Mesh::read(&bytes)?;
@@ -243,7 +243,7 @@ impl Airplane {
             return None;
         }
         let side = (side / 2.0).ceil() as f32 * 2.0;
-        let texels = (FAR_SIDE as f32 / side).floor().min(16.0);
+        let texels = (FAR_SIDE as f32 / side).floor().min(8.0);
         let corner = |ndc: f32, size: f32| ((0.5 + 0.5 * ndc) * size - side / 2.0).round();
         Some([corner(p.x / p.w, globals.size.x), corner(-p.y / p.w, globals.size.y), side, texels])
     }
@@ -381,6 +381,33 @@ impl Layer for Airplane {
             pass.set_pipeline(&self.over);
             pass.set_bind_group(1, &self.over_group, &[]);
             pass.draw(0..6, 0..1);
+        }
+    }
+}
+
+/// Without its file there is no airplane to see, and all else goes on.
+impl Layer for Option<Airplane> {
+    fn name(&self) -> &'static str {
+        "airplane"
+    }
+    fn prepare(&mut self, frame: &mut Frame) {
+        if let Some(airplane) = self {
+            airplane.prepare(frame);
+        }
+    }
+    fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
+        if let Some(airplane) = self {
+            airplane.shadow(pass, cascade);
+        }
+    }
+    fn opaque(&self, pass: &mut wgpu::RenderPass) {
+        if let Some(airplane) = self {
+            airplane.opaque(pass);
+        }
+    }
+    fn glass(&self, pass: &mut wgpu::RenderPass) {
+        if let Some(airplane) = self {
+            airplane.glass(pass);
         }
     }
 }

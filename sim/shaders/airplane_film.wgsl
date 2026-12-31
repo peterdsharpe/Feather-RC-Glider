@@ -8,7 +8,9 @@ const HAZE = 0.02;  // What it scatters: dust, fingerprints, the shrunk film's o
 
 @vertex fn vs(v: In) -> Out {
   let now = placed(0u, v, vec3f(0, 1, 0));
-  return Out(moving.clip * vec4f(now.rel, 1.0), now.rel, vec3f(0.0), now.normal, now.along, v.place, v.uv, 0u);
+  // Half a millimetre nearer than it is, so that no rib's cap comes through what is glued to it
+  let p = moving.clip * vec4f(now.rel, 1.0);
+  return Out(vec4f(p.xy, p.z * (1.0 + 0.0005 / max(p.w, 0.02)), p.w), now.rel, vec3f(0.0), now.normal, now.along, v.place, v.uv, 0u);
 }
 
 fn bumps(p: vec2f) -> f32 {
@@ -50,10 +52,10 @@ fn height(place: vec3f, uv: vec2f) -> f32 {
   let r = 2.0 * one * one / (1.0 + one * one);
   let back = 0.5 * (r.x + r.y);
   let sun = sun_light(v.rel) * cloud_light(v.rel) * sun_visibility(v.rel, n, vec2u(v.position.xy));
-  let l = globals.sun.xyz;
+  let l = globals.light.xyz;
   let half = normalize(l + view);
   let a = 0.012; // About the sun's own half width: what the film spreads is less
-  var color = back * sky_luminance(reflect(-view, n), false);
+  var color = back * sky_reflection(reflect(-view, n), 0.02);
   color += back * ggx(saturate(dot(n, half)), a) * smith(saturate(dot(n, l)), c, a) * saturate(dot(n, l)) * sun;
   color += HAZE * (sky_irradiance(n) + abs(dot(n, l)) * sun) / PI;
   let clip = globals.view_proj * vec4f(v.rel, 1.0);

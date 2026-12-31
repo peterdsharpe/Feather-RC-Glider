@@ -29,6 +29,7 @@ pub struct Globals {
     pub cascades: [Mat4; 4],
     pub cascade_far: Vec4,
     pub cascade_texel: Vec4,
+    pub light: Vec4,
 }
 
 pub struct Layouts {
