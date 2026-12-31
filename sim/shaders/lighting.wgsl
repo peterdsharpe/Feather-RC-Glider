@@ -92,7 +92,7 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
 @fragment fn fs(v: Full) -> @location(0) vec4f {
   let pixel = vec2u(v.position.xy);
   let depth = textureLoad(g_depth, pixel, 0);
-  if (depth == 0.0) { return vec4f(min(sky_luminance(ray_of(v.uv), true), vec3f(65000.0)), 0.0); }
+  if (depth == 0.0) { return vec4f(sky_behind(ray_of(v.uv), v.uv), 0.0); }
   let rel = rel_of(v.uv, depth);
   let a = textureLoad(g_albedo, pixel, 0);
   let n = textureLoad(g_normal, pixel, 0);

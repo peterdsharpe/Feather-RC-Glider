@@ -37,7 +37,7 @@ fn mirrored(s: Surface, around: Around, view: vec3f, roughness: f32) -> vec3f {
   let a = roughness * roughness;
   let nv = max(dot(s.normal, view), 1e-3);
   let open = saturate(pow(nv + around.sky, exp2(-16.0 * a - 1.0)) - 1.0 + around.sky); // Lagarde and de Rousiers (2014)
-  let sky = sky_luminance(normalize(mix(ray, around.open, a)), false) * open + around.light / PI * (1.0 - open);
+  let sky = sky_reflection(normalize(mix(ray, around.open, a)), roughness) * open + around.light / PI * (1.0 - open);
   return mix(sky, around.mirror.rgb, around.mirror.a * open);
 }
 

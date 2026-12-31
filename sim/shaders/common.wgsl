@@ -26,7 +26,7 @@ struct Globals {
   cascade_far: vec4f,       // To what distance each goes [m]
   cascade_texel: vec4f,     // Size of each one's texel on the ground [m]
   cascade_depth: vec4f,     // From each one's near plane to its far one, along the light [m]
-  light: vec4f,             // Toward what lights the world and throws the shadows, the sun or else the moon; spare
+  light: vec4f,             // Toward what lights the world and throws the shadows, the sun or, once that is well down, the moon; w: its illuminance above the atmosphere [klx]
   picture: vec4f,           // Level of quality (0 to 3); 1 if all stands still and frames are averaged; night to the eye (0 to 1); aperture [m]
   focus: vec4f,             // Distance in focus [m]; spare
 };

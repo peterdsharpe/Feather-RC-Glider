@@ -4,6 +4,7 @@
 pub mod airlines;
 pub mod airplane;
 pub mod assets;
+pub mod clouds;
 pub mod eye;
 pub mod frame;
 pub mod gpu;
@@ -12,6 +13,7 @@ mod grass_heads;
 pub mod picture;
 pub mod renderer;
 pub mod scene;
+pub mod sky;
 pub mod terrain;
 pub mod times;
 
@@ -24,6 +26,7 @@ pub fn shaders() -> Vec<gpu::Source> {
     [
         picture::SHADERS,
         assets::MIPS,
+        sky::SHADERS,
         terrain::SHADERS,
         airplane::SHADERS,
         grass::SHADERS,

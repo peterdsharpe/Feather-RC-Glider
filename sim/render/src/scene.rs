@@ -77,13 +77,56 @@ impl Camera {
     }
 }
 
+const TILT: f64 = 0.40909; // Of the equator to the ecliptic [rad]
+
+/// The sun's longitude along the ecliptic [rad]: a circle, so at most 2 degrees off.
+fn sun_longitude(day: f64) -> f64 {
+    (0.98563 * (day - 173.0) + 90.0).to_radians()
+}
+
+/// From ecliptic longitude and latitude to the equator's axes: x to the vernal point, z to the pole.
+fn from_ecliptic(longitude: f64, latitude: f64) -> DVec3 {
+    let (l, b) = (longitude.sin_cos(), latitude.sin_cos());
+    DVec3::new(b.1 * l.1, b.1 * l.0 * TILT.cos() - b.0 * TILT.sin(), b.1 * l.0 * TILT.sin() + b.0 * TILT.cos())
+}
+
+/// From the equator's axes to the world's at a local solar hour of a day of the year.
+pub fn sky_turn(hour: f64, day: f64) -> DMat3 {
+    let sun = from_ecliptic(sun_longitude(day), 0.0);
+    let south = sun.y.atan2(sun.x) + (15.0 * (hour - 12.0)).to_radians(); // Right ascension of what stands in the south
+    let (sl, cl) = LATITUDE.sin_cos();
+    let row = |east: f64, toward: f64, pole: f64| DVec3::new(-east * south.sin() + toward * south.cos(), east * south.cos() + toward * south.sin(), pole);
+    DMat3::from_cols(row(1.0, 0.0, 0.0), row(0.0, -sl, cl), row(0.0, cl, sl)).transpose()
+}
+
 /// Toward the sun, world axes, at a local solar hour of a day of the year.
 pub fn sun_direction(hour: f64, day: f64) -> DVec3 {
-    let declination = (0.39795 * (0.98563 * (day - 173.0)).to_radians().cos()).asin();
-    let angle = (15.0 * (hour - 12.0)).to_radians(); // West of south
-    let (sd, cd, sl, cl) = (declination.sin(), declination.cos(), LATITUDE.sin(), LATITUDE.cos());
-    DVec3::new(-cd * angle.sin(), sd * cl - cd * sl * angle.cos(), sd * sl + cd * cl * angle.cos()).normalize()
+    sky_turn(hour, day) * from_ecliptic(sun_longitude(day), 0.0)
 }
+
+/// Toward the moon, as it goes in 2027 (Meeus's largest terms: within 1.5 degrees).
+pub fn moon_direction(hour: f64, day: f64) -> DVec3 {
+    let d = 9860.5 + day + (hour - 0.6) / 24.0; // Since noon UT of 2000-01-01, the sun being 0.6 h ahead of UT here
+    let turn = |start: f64, rate: f64| (start + rate * d).to_radians();
+    let longitude = turn(218.316, 13.176396) + (6.289 * turn(134.963, 13.064993).sin()).to_radians();
+    let latitude = (5.128 * turn(93.272, 13.229350).sin()).to_radians();
+    let far = sky_turn(hour, day) * from_ecliptic(longitude, latitude);
+    (far - DVec3::Z * 0.0166).normalize() // Seen from the ground, not from the Earth's middle
+}
+
+/// The moon's illuminance above the atmosphere [klx], by its phase (Allen 1976).
+pub fn moon_light(hour: f64, day: f64) -> f64 {
+    let from_full = (-sun_direction(hour, day).dot(moon_direction(hour, day))).clamp(-1.0, 1.0).acos().to_degrees();
+    0.00032 * 10f64.powf(-0.4 * (0.026 * from_full + 4e-9 * from_full.powi(4)))
+}
+
+/// Toward what lights the land and casts its shadows, and its illuminance above the atmosphere [klx]: the sun, until even high clouds have lost it.
+pub fn main_light(hour: f64, day: f64) -> (DVec3, f64) {
+    let (sun, moon) = (sun_direction(hour, day), moon_direction(hour, day));
+    if sun.z > -0.06 || moon.z < 0.0 { (sun, SUN) } else { (moon, moon_light(hour, day)) }
+}
+/// Illuminance of the sun above the atmosphere [klx].
+pub const SUN: f64 = 128.0;
 
 #[cfg(test)]
 mod tests {
@@ -95,6 +138,16 @@ mod tests {
         assert!((noon.z.asin().to_degrees() - (90.0 - 46.89 + 23.44)).abs() < 0.3 && noon.y < 0.0);
         assert!(sun_direction(8.0, 172.0).x > 0.0 && sun_direction(17.0, 172.0).x < 0.0); // East in the morning
         assert!(sun_direction(0.0, 172.0).z < 0.0);
+        let pole = sky_turn(3.0, 40.0) * DVec3::Z;
+        assert!((pole - DVec3::new(0.0, LATITUDE.cos(), LATITUDE.sin())).length() < 1e-9);
+    }
+
+    #[test]
+    fn the_moon_is_new_and_full_when_it_was() {
+        // 2027: new on July 4 at 3:02 UT, full on July 18 at 15:45 UT
+        let apart = |day: f64, hour: f64| sun_direction(hour, day).dot(moon_direction(hour, day)).acos().to_degrees();
+        assert!(apart(185.0, 3.6) < 8.0 && apart(199.0, 16.3) > 172.0, "{} {}", apart(185.0, 3.6), apart(199.0, 16.3));
+        assert!(moon_light(16.3, 199.0) > 0.0002 && moon_light(3.6, 185.0) < 1e-6);
     }
 
     #[test]
