@@ -7,8 +7,6 @@ motor, then glides with the propeller folded, on calm mornings and in weak therm
 
 ![Feather, drawn from its CAD: a V-tailed glider with a balsa and film wing](figures/feather.jpg)
 
-**Nothing of this design has been built or flown yet.** Every number below is computed.
-
 | | |
 |---|---|
 | Span | 1.49 m along the wing, 1.46 m from tip to tip |
