@@ -7,7 +7,7 @@ struct Clouds {
   drift: vec4f,  // How far the wind has carried them [m]; w: from which row on the map is written in this frame
   rows: vec4f,   // From which rows on the dome, the depths and the shadows are written in this frame; steps along a ray
   slab: vec4f,   // Between what heights they are [m, world z]; how far the sheet has closed [0 to 1]; how much cirrus there is
-  made: vec4f,   // x: 1 if all was made anew for another weather or view, so that the last frame's clouds are of no use; from which row on the sky's table, from which direction on the skyline is written; w: 1 at the low setting
+  made: vec4f,   // x: 1 if all was made anew for another weather or view, so that the last frame's clouds are of no use; from which row on the sky's table is written; z: 1 at the low setting
 };
 @group(1) @binding(0) var<uniform> cloudy: Clouds;
 @group(1) @binding(1) var cloud_map: texture_2d<f32>; // How high they reach over their base, squared [km^2]; how fast that falls outward [km]; the base [m, world z]; how torn they are
@@ -65,7 +65,7 @@ fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
 // Optical depth toward the light: close by from the clouds themselves, farther from what clouds_picture.wgsl has laid down of it
 fn cloud_toward_light(p: vec3f, sheet: f32, turn: f32, fine: bool) -> f32 {
   let l = globals.light.xyz;
-  if (!fine || cloudy.made.w > 0.0) { // Far off one look tells enough
+  if (!fine || cloudy.made.z > 0.0) { // Far off one look tells enough
     let a = p + l * 60.0 * turn;
     return cloud_density(a, cloud_shape_under(a, sheet), false) * 82.0 + cloud_depth_at(p + l * 82.0);
   }
