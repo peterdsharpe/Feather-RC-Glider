@@ -16,6 +16,12 @@ const SKIN_CLOTH = 35u;
 const SKIN_RIBBON = 36u;
 const SKIN_HIDE = 37u;
 const SKIN_WIRE = 38u;
+const SKIN_TILES = 39u;
+const SKIN_SLATES = 40u;
+const SKIN_SHINGLES = 41u;
+const SKIN_SEAM = 42u;
+const SKIN_SKIN = 43u;
+const SKIN_RUBBLE = 44u;
 
 const RIBBON = vec2f(0.75, 0.018); // Its length and width [m]
 const FALL_SPEED = 1.7; // Wind that lifts silk ribbon to 45 degrees [m/s], judged: 40 g/m2 of cloth at a drag coefficient of about 0.25

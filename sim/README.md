@@ -11,7 +11,7 @@ WebGPU. Rust, compiled to WebAssembly.
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
 | `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather_A.json`; the valley from swisstopo's open data |
 | `page/` | The tab: controls, instruments, settings, sound, lessons |
-| `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone. `tab.py`: pictures of the page's tab. `pace.py`: how many frames a second a visitor gets, and what each pass costs |
+| `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone. `tab.py`: pictures of the page's tab. `pace.py`: how many frames a second a visitor gets, what each pass costs, and what the start is spent on; `firefox.py`: the same pace in Firefox, also with a card made slower |
 | `assets/` | What the Python writes and the module loads. Not in git: built, or taken from the last release |
 
 ```bash

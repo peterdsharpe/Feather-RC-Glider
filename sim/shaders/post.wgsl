@@ -6,7 +6,7 @@
 
 const GLARE = 0.0035; // Share of the light that each doubling of the angle takes; an eye's is 0.013, a clean lens's a few thousandths
 const GLARE_SIZES = 6.0;
-const LOCAL = 0.2; // Of the stops by which a part differs from the middle, how many are taken back (judged)
+const LOCAL = 0.1; // Of the stops by which a part differs from the middle, how many are taken back (judged)
 const COLOR = 1.33;
 
 override SIMPLE: bool = false; // At the low level: `stretch` follows
@@ -53,6 +53,7 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   // Toward the corners less light comes through a lens: by the cosine's fourth power, here half of that, as a lens is made
   let q = (v.uv * 2.0 - 1.0) * vec2f(globals.lens.y, 1.0) * min(globals.lens.x, 0.45);
   color *= 1.0 / (1.0 + dot(q, q));
+  color *= globals.white.rgb;
   // By moonlight an eye sees no colors, and blue brighter than red (Purkinje)
   color = mix(color, dot(color, vec3f(0.05, 0.45, 0.5)) * vec3f(0.65, 0.92, 1.45), night * 0.8);
 

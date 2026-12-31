@@ -41,17 +41,17 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
   const dot = (g, x, y, r, color, ring) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = color; g.fill(); if (ring) { g.strokeStyle = ring; g.lineWidth = 1.5; g.stroke(); } };
   const inside = (g, x, y, w, h, f) => { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); f(); g.restore(); };
 
-  ///// The row at the bottom: airspeed, attitude and heading, height, climb
+  ///// The row at the bottom: airspeed, attitude and heading, height, energy rate
 
   const PFD = { w: 446, h: 172 };
   // What each part of it is, for the pointer: [x, y, w, h, name, sentence]
   const ZONES = [
-    [0, 0, 74, 172, 'Airspeed', 'How fast the air passes the airplane, in m/s. Red: stalled at this load. S marks the speed of least sink, G that of the best glide.'],
-    [82, 0, 204, 22, 'Heading and wind', 'Where the nose points. The arrow shows where the wind blows to, as seen from the airplane.'],
-    [82, 22, 204, 118, 'Attitude', 'Bank and pitch of the airplane over the horizon. The scale above is the bank, every 15°.'],
-    [82, 140, 204, 32, 'Sideslip', 'How far the nose points away from the oncoming air. Zero is a clean turn. Right after a rudder input it swings out: that slip rolls a wing with dihedral.'],
-    [294, 0, 74, 172, 'Height over the ground', 'In meters over what is under the airplane now.'],
-    [376, 0, 70, 172, 'Variometer', 'How fast the airplane gains energy, as a climb in m/s: a pull on the stick does not fool it. The hollow mark is the climb of the air alone (netto).'],
+    [0, 0, 74, 172, 'Airspeed', 'Speed through the air, in m/s. In the red the wing is stalled. S marks the speed of least sink, G that of the best glide.'],
+    [82, 0, 204, 22, 'Heading and wind', 'Where the nose points. The small arrow shows where the wind blows to, seen from the airplane: down is a headwind.'],
+    [82, 22, 204, 118, 'Attitude', 'The airplane’s pitch and bank against the horizon. The scale above shows the bank in steps of 15°.'],
+    [82, 140, 204, 32, 'Sideslip', 'The angle between the nose and the oncoming air. After a rudder input the nose swings out, and that slip banks the airplane, because its wing has dihedral.'],
+    [294, 0, 74, 172, 'Height over the ground', 'In meters, above the ground under the airplane.'],
+    [376, 0, 70, 172, 'Energy rate', 'How fast height and speed together grow, as a climb in m/s. This is what a variometer in a glider shows: trading speed for height does not move it. The hollow mark shows how fast the air itself rises.'],
   ];
 
   class Pfd {
@@ -83,7 +83,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
 
     draw(t, c) {
       const g = this.canvas.begin(), k = t.known;
-      text(g, 'Airspeed', 0, 5, c.ink2, { size: 10.5 }); text(g, 'Height', 294, 5, c.ink2, { size: 10.5 }); text(g, 'Climb', 376, 5, c.ink2, { size: 10.5 });
+      text(g, 'Airspeed', 0, 5, c.ink2, { size: 10.5 }); text(g, 'Height', 294, 5, c.ink2, { size: 10.5 }); text(g, 'Energy rate', 376, 5, c.ink2, { size: 10.5 });
       const stall = k.stall * Math.sqrt(Math.max(0.05, t.load_factor || 1));
       this.tape(g, c, 0, t.airspeed, 'm/s', { scale: 46, step: 0.2, labels: 1, digits: 0, bands: [[-1, stall, c.bad]], marks: [[k.least.V * Math.sqrt(t.turning), 'S', c.good], [k.glide.V * Math.sqrt(t.turning), 'G', c.a]] });
       this.tape(g, c, 294, t.height, 'm', { right: true, scale: t.height > 60 ? 1.6 : 6, step: t.height > 60 ? 10 : 1, labels: t.height > 60 ? 20 : 5, digits: 0, bands: [[-9, 0, c.b]] });
@@ -187,10 +187,10 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
   const PANES = [
     {
       id: 'energy', name: 'Energy', h: 132,
-      teaches: 'Height and speed are one store: the energy height is the height the airplane would reach by trading all its speed for climb. Drag drains it all the time; only the motor and rising air fill it.',
+      teaches: 'Energy height is the height that the airplane would reach if it traded all its speed for height. Drag takes from it all the time. Only the motor and rising air add to it.',
       now: t => `${signed(t.vario, 2)} m/s`,
       draw(g, c, w, h, t, S) {
-        text(g, 'Energy height over the launch', 10, 10, c.ink2, { size: 11 });
+        text(g, 'Energy height above the launch', 10, 10, c.ink2, { size: 11 });
         text(g, `${fix(t.energy, 1)} m`, w - 10, 10, c.ink, { size: 13, weight: 650, align: 'right' });
         // The last minute
         const past = S.recent(60), e = past.map(p => p.energy), lo = Math.min(...e, t.energy), hi = Math.max(...e, t.energy), pad = Math.max(0.4, 0.1 * (hi - lo));
@@ -206,12 +206,12 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           text(g, `${signed(v, 2)} m/s`, w - 10, y, c.ink, { align: 'right' });
         });
         stroke(g, [[zero, 73], [zero, 118]], c.ink2, 1);
-        text(g, 'Together', 10, 125, c.ink2); text(g, `${signed(t.vario, 2)} m/s`, w - 10, 125, c.ink, { align: 'right', weight: 650 });
+        text(g, 'Energy rate', 10, 125, c.ink2); text(g, `${signed(t.vario, 2)} m/s`, w - 10, 125, c.ink, { align: 'right', weight: 650 });
       },
     },
     {
       id: 'sink', name: 'Sink over airspeed', h: 178,
-      teaches: 'The curve is what the airplane can do in still air at this density: the higher, the slower it sinks. The dashed line from the wind’s speed touches it at the speed that glides farthest over the ground.',
+      teaches: 'The curve shows how fast the airplane sinks at each speed, in still air. The dashed line starts at the wind’s speed and touches the curve at the best glide over the ground. The least sink here is about 0.21 m/s. At sea level it is 0.18: up here the thinner air adds 8%, and in a calm morning the very smooth air adds 6%, as the flow over the wing stays laminar for longer and then separates.',
       now: t => `${fix(t.own_sink, 2)} m/s`,
       draw(g, c, w, h, t, S) {
         const k = t.known, box = { x: 34, y: 20, w: w - 44, h: h - 52 }, xr = [Math.min(0.85 * k.stall, 1.9), Math.max(4.6, 1.95 * k.stall)];
@@ -219,7 +219,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         const { X, Y } = axes(g, c, box, xr, [-deep, 0], steps(...xr, 1), steps(-deep, 0, deep / 3), 'Airspeed [m/s]', 'Sink through the air [m/s]', { yd: 1 });
         inside(g, box.x, box.y - 6, box.w + 6, box.h + 6, () => {
           stroke(g, k.curve.map(p => [X(p.V), Y(-p.sink)]), c.a, 2);
-          if (k.banked && !k.banked.curve) text(g, `${k.banked.bank}° of bank: more than it can hold`, box.x + 4, box.y + box.h - 30, c.bad, { size: 10.5 });
+          if (k.banked && !k.banked.curve) text(g, `${k.banked.bank}° of bank: too steep to hold`, box.x + 4, box.y + box.h - 30, c.bad, { size: 10.5 });
           if (k.banked && k.banked.curve) { stroke(g, k.banked.curve.map(p => [X(p.V), Y(-p.sink)]), c.plum, 1.6, [4, 3]); const e = k.banked.curve[Math.floor(0.72 * k.banked.curve.length)]; if (e) text(g, `${k.banked.bank}° bank`, X(e.V), Y(-e.sink) + 12, c.plum, { size: 10.5, align: 'right' }); }
           const best = k.go; // With the wind along the path and the air's own rise
           if (best && best.V < xr[1]) {
@@ -230,13 +230,13 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           trail(g, c, S.recent(12), p => [X(p.airspeed), Y(-p.own_sink)]);
         });
         dot(g, clamp(X(t.airspeed), box.x, box.x + box.w), clamp(Y(-t.own_sink), box.y - 4, box.y + box.h), 5, c.b, c.bg);
-        text(g, `Least ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)} m/s`, box.x + 4, box.y + box.h - 18, c.good, { size: 10.5 });
-        if (k.go) text(g, `Farthest at ${fix(k.go.V, 1)} m/s${Math.abs(k.go.wind) > 0.2 ? `, with ${fix(Math.abs(k.go.wind), 1)} m/s ${k.go.wind > 0 ? 'against' : 'behind'} it` : ''}`, box.x + 4, box.y + box.h - 6, c.ink2, { size: 10.5 });
+        text(g, `Least sink ${fix(k.least.sink, 2)} m/s, at ${fix(k.least.V, 1)} m/s`, box.x + 4, box.y + box.h - 18, c.good, { size: 10.5 });
+        if (k.go) text(g, `Best glide ${fix(k.go.V, 1)} m/s${Math.abs(k.go.wind) > 0.2 ? `, in a ${fix(Math.abs(k.go.wind), 1)} m/s ${k.go.wind > 0 ? 'headwind' : 'tailwind'}` : ''}`, box.x + 4, box.y + box.h - 6, c.ink2, { size: 10.5 });
       },
     },
     {
       id: 'lift', name: 'Lift over drag', h: 206,
-      teaches: 'The glide ratio is the slope of a line from the corner to the point: the steepest line the curve allows is the best glide. Slow flight pays mostly for its lift (induced), fast flight for its skin (profile).',
+      teaches: 'Lift divided by drag is the glide ratio: the dashed line marks the best one. In slow flight most of the drag comes from making lift (induced), in fast flight from the wing’s section (profile).',
       now: t => `L/D ${fix(clamp(t.lift_to_drag, -99, 99), 1)}`,
       draw(g, c, w, h, t, S) {
         const k = t.known, box = { x: 34, y: 20, w: w - 44, h: 112 }, wide = S.scale('lift', clamp(1.2 * t.cd, 0.12, 0.48), [0.12, 0.24, 0.48]);
@@ -265,7 +265,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     },
     {
       id: 'span', name: 'Along the span', h: 118,
-      teaches: 'The angle of attack of each part of the wing, and the angle at which that part stalls. In a turn the inner wing flies slower: watch which end nears the line first, for that wing drops.',
+      teaches: 'Blue: the angle of attack along the wing. Red: the angle at which each part stalls. In a turn the inner wing flies slower. The side that reaches the red line first will drop.',
       now: t => `${fix(t.alpha, 1)}°`,
       draw(g, c, w, h, t) {
         const box = { x: 30, y: 20, w: w - 40, h: h - 40 }, s = t.span;
@@ -278,12 +278,12 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           for (const q of s) if (q.alpha > q.stall) dot(g, X(q.y), Y(clamp(q.alpha, -4, 16)), 2.6, c.bad);
         });
         const near = s.reduce((a, q) => (q.stall - q.alpha < a.stall - a.alpha ? q : a));
-        text(g, `${fix(near.stall - near.alpha, 1)}° to spare ${Math.abs(near.y) < 0.15 ? 'at the middle' : `on the ${near.y < 0 ? 'left' : 'right'}, ${fix(100 * Math.abs(near.y), 0)}% out`}`, box.x + 3, box.y + box.h - 6, near.alpha > near.stall ? c.bad : c.ink, { size: 10.5 });
+        text(g, `${near.alpha > near.stall ? `Stalled by ${fix(near.alpha - near.stall, 0)}°` : `${fix(near.stall - near.alpha, 1)}° below the stall`} ${Math.abs(near.y) < 0.15 ? 'at the middle' : `on the ${near.y < 0 ? 'left' : 'right'}, ${fix(100 * Math.abs(near.y), 0)}% out`}`, box.x + 3, box.y + box.h - 6, near.alpha > near.stall ? c.bad : c.ink, { size: 10.5 });
       },
     },
     {
       id: 'wing', name: 'Load on the wing', h: 98,
-      teaches: 'How far the wing bends now, drawn to scale from ahead, and how much of the spar’s strength that takes. The load grows with the square of the speed: pull gently when fast.',
+      teaches: 'The wing’s bend, to scale, seen from the front, and how much of the spar’s strength it uses. The possible load grows with the square of the speed: pull gently when you are fast.',
       now: t => `${fix(100 * t.bending_share, 0)}%`,
       draw(g, c, w, h, t) {
         const mid = w / 2, y = 52, half = mid - 16, px = half / 0.745, rise = Math.tan((t.known.dihedral || 0) * DEG);
@@ -299,7 +299,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     },
     {
       id: 'motor', name: 'Motor and battery', h: 78,
-      teaches: 'What the motor takes from the battery and how much is left. Under load the voltage sags; the last tenth is best kept for landing.',
+      teaches: 'What the motor draws from the battery, and how much is left. The voltage sags under load. Keep the last tenth for the landing.',
       now: t => `${fix(100 * t.charge_left, 0)}%`,
       draw(g, c, w, h, t) {
         g.fillStyle = c.rule; g.fillRect(10, 6, w - 20, 8); g.fillStyle = t.charge_left < 0.15 ? c.bad : c.good; g.fillRect(10, 6, (w - 20) * clamp(t.charge_left, 0, 1), 8);
@@ -311,7 +311,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     },
     {
       id: 'map', name: 'Map', h: 190,
-      teaches: 'The flight from above, north up: orange where the airplane gained energy, blue where it lost. The cross is the launch point.',
+      teaches: 'The flight seen from above, north up: orange where the airplane gained energy, blue where it lost energy. The cross marks the launch point.',
       now: t => `${fix(t.distance, 0)} m away`,
       draw(g, c, w, h, t, S) {
         const past = S.recent(180), all = [{ x: 0, y: 0 }, ...past, t, ...(S.target ? [S.target] : [])], size = S.scale('map', 1.2 * Math.max(15, ...all.map(p => Math.max(Math.abs(p.x), Math.abs(p.y) * w / h))), [20, 40, 80, 160, 320, 640, 1280]), px = w / 2 / size, X = x => w / 2 + x * px, Y = y => h / 2 - y * px;

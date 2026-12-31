@@ -7,7 +7,7 @@ import pyogrio
 import shapely
 from shapely.geometry import Point
 
-import cows, houses, pilot
+import church, cows, houses, pilot
 from colors import linear
 from layers import ORIGIN, OUT, RAW, write
 from shapes import Mesh, packed
@@ -144,12 +144,16 @@ if __name__ == "__main__":
     prints = lines("tlm_bauten_gebaeude_footprint")
     holy = shapely.union_all(prints[prints.objektart.str.contains("Sakral")].geometry.tolist())
     towers = prints[prints.objektart == "Sakraler Turm"].geometry.tolist()
-    count = 0
+    count, ours = 0, []
     for i, roof in enumerate(houses.buildings(REACH)):
         middle = roof.mean((0, 1))
+        if min(np.hypot(*(middle[:2] - m)) for m in church.MADE) < 2:
+            ours.append(roof)
+            continue
         houses.house(square(middle), roof, ground, BASE, roof_color, holy.buffer(1).contains(Point(middle[:2])), towers, i)
         count += 1
     print(count, "buildings")
+    church.make(square(church.MADE[0]), ours, BASE, ground, dice)
 
     roads = lines("tlm_strassen_strasse")
     klausen = shapely.line_merge(shapely.union_all(roads[roads.objektart == "4m Strasse"].geometry.tolist()))
