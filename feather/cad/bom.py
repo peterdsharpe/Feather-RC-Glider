@@ -84,7 +84,7 @@ def consumables(params) -> list[dict]:
         w, h = 2 * brace["arm"] + 10, 2 * (brace["thickness"] + brace["height"]) + 10
         a, b = 2 * wing_mount.block_half[1] + 10, 2 * (block["x_spar"] - block["x_front"] + 20) + 10
         out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace, one round its block; no wax near the joint", f"{np.ceil(max(w, a) / 10) * 10:.0f} x {np.ceil((h + b) / 10) * 10:.0f} mm"))
-    out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's front end in its socket", "1 m"),
+    out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's two ends, in the motor mount and the tail adapter", "2 m"),
             (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it" + ("; slips under the TE splices while they cure" if ribbed else ""), "300 x 20 mm" if ribbed else "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
@@ -292,7 +292,7 @@ def describe(part) -> tuple[str, str, str]:
     if part.printed and part.group == "propeller":
         stock = part.label
     if part.group == "printed":
-        stock = f"{part.material} {'foamed ' if part.material == 'LW-PLA' else ''}at {part.density / 1e3:.2f} g/cm^3 (settings: notes)"
+        stock = f"{part.material} {'foamed ' if part.material.startswith('LW-') else ''}at {part.density / 1e3:.2f} g/cm^3 (settings: notes)"
     return kind, stock, size
 
 

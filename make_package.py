@@ -60,7 +60,7 @@ WING_GROUPS = ("film", "dbox", "core", "skin", "rib", "riblet", "rib_cap", "spar
 # What a part looks like in the 3D view (`LOOKS` of explorer/viewer.js), by its material; else a plain plastic
 LOOKS = {
     "balsa": "balsa", "carbon": "carbon", "carbon_plate": "carbon", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
-    "LW-PLA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
+    "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
     "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
 

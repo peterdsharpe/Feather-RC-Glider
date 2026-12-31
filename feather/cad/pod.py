@@ -646,7 +646,7 @@ def pod_parts(params: dict) -> dict:
         "motor_plate": (motor_plate_part(params), petg_density),
         "motor_mount": (motor_mount(params), petg_density),
         "avionics_mount": (avionics_mount(params), hw.lw_pla_density),
-        "wing_mount": (wing_mount.mount(params), hw.lw_pla_density),
+        "wing_mount": (wing_mount.mount(params), hw.lw_asa_density),
         **{k: (v, hw.lw_pla_density) for k, v in shell_halves(params).items()},
         "pod_tail_cone": (tail_cone(params), hw.lw_pla_density),
         "pod_hatch": (pod_hatch(params), hw.lw_pla_density),
@@ -939,7 +939,7 @@ def parts(params: dict) -> list:
         "motor_plate": X_UP, "motor_mount": X_UP, "pod_shell_bottom": X_UP, "pod_shell_top": X_UP, "pod_tail_cone": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3) if has_spar_tube(params) else X_UP, "pod_hatch": X_UP,
     }
     out = [
-        SolidPart(name=k, group="printed", material="PETG" if density == petg_density else "LW-PLA", density=density,
+        SolidPart(name=k, group="printed", material="PETG" if density == petg_density else "LW-ASA" if k == "wing_mount" else "LW-PLA", density=density,
                   shape=shape, mirrored_twin=False, frame="airplane", printed=True,
                   print_placement=_bed(shape, poses[k]), label=k.replace("_", " "))
         for k, (shape, density) in printed.items()

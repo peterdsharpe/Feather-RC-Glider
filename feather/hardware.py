@@ -239,6 +239,11 @@ foam_shear_strength = 0.22e6 * _foam_scaling  # [NIST]; 0.207 MPa at 32 kg/m^3 [
 foam_shear_modulus = 2.5e6 * _foam_scaling
 
 lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor's lowest, 0.40-1.24 g/cm^3
+# The same maker's foaming ASA, for the wing's pylon and the tail adapter, each of which loses the airplane if it creeps in a hot
+# car: as light at its lowest (0.40-1.07 g/cm^3), but it bears heat to 96 deg C where LW-PLA's glass transition is at 55-60 (both by
+# ColorFabb's data sheets, colorfabb.com/media/datasheets/tds/colorfabb/TDS_E_ColorFabb_LW-ASA.pdf and ..._LW-PLA.pdf):
+lw_asa_density = 0.40e3
+lw_pla_softens, lw_asa_softens = 55.0, 96.0  # [deg C]
 
 ##### How the wing is built: each design names one of these in params["wing_construction"] (masses in
 # feather.mass, airfoil rules in feather.design):
@@ -400,7 +405,7 @@ vtail_planform = dict(
     y_le=np.array([0, 2, 4, 5, 5.58, 6]) * u.inch,
     chord=np.array([2.75, 2.50, 2.06, 1.72, 1.36, 0.75]) * u.inch,
 )
-### The tail adapter (geometry.vtail_adapter, feather/cad/tail.py): a printed LW-PLA sleeve over the boom's end, with
+### The tail adapter (geometry.vtail_adapter, feather/cad/tail.py): a printed LW-ASA sleeve over the boom's end, with
 # a socket for each panel's root tab. Its wall and the tab's depth are design parameters (params["vtail_adapter_wall"]
 # and params["vtail_tab_depth"]), sized by `structure.vtail_adapter_margins` for the ultimate tail load:
 vtail_mount_bore_clearance = 0.1e-3  # Radial, on the boom's outer diameter: a slip fit for a glued joint
@@ -409,6 +414,7 @@ vtail_socket_clearance = 0.2e-3  # Of each socket on the sheet's thickness, tota
 # LW-PLA's tensile strength as foamed (250 deg C, 45% flow), 10.8 MPa (ColorFabb TDS); its density as printed is
 # `lw_pla_density`
 lw_pla_strength = 10.8e6
+lw_asa_strength = 8.9e6  # LW-ASA's, as foamed (260 deg C, 45% flow), 8.91 MPa (ColorFabb TDS)
 # The panel's lift coefficient at the ultimate tail load: it cannot lift more than at its stall. Thin flat plates at
 # Re 20-60k stall at CL 0.8-0.9 (Laitone 1997; Pelletier and Mueller 2000); NeuralFoil gives NACA 0003 0.93 at 25
 # deg, at low confidence. One-third of the ruddervator's throw at V_D (CS 22.423) adds less than stall does.

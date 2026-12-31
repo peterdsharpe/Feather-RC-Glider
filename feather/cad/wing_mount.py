@@ -8,7 +8,7 @@ what the airplane does to its wing goes into spar and D-box there, and nothing t
 tail. The heads are sunk in the block, flush with the top sheet; brass inserts in the pylon take the threads. The pylon's top is the
 wing's own lower surface at its dihedral, wide under the spar, where it carries the wing's roll, and narrow ahead: a strut
 rounded in front and tapering behind the spar. Its sleeve slides on the boom until the airplane balances (`slide_range`), then is
-glued. Two straight holes pass the tail's pushrods. Below, the sleeve carries a fin: the grip (`grip`).
+glued, in a ring at each end only, so that it can come off again (`glue_ring`). Two straight holes pass the tail's pushrods. Below, the sleeve carries a fin: the grip (`grip`).
 
 What it holds, by which part, and what breaks first: `loads`, `margins`. The 2023 wing on its spar tube keeps its saddle (`tube_saddle`).
 
@@ -46,7 +46,7 @@ screw_engagement = 3.0  # In the insert, at least (judged)
 nylon_strength = 50e6  # In tension, moist [Pa] (judged: data sheets give 80 dry, 50-60 at 50% humidity)
 nylon_shear_strength = 0.6 * nylon_strength  # (judged)
 nylon_density = 1140.0  # [kg/m^3]
-insert_grip = 0.5 * hw.lw_pla_strength  # An insert's hold on the foamed plastic round it, in shear [Pa] (judged: half its tension)
+insert_grip = 0.5 * hw.lw_asa_strength  # An insert's hold on the foamed plastic round it, in shear [Pa] (judged: half its tension)
 
 ### The wing's block [mm]
 block_glue = 0.05  # Between it and the sheets, the brace and the leading-edge strip, all round (judged, as the brace's)
@@ -64,6 +64,7 @@ pylon_wall = 0.8  # Two extrusion lines (judged)
 seat = 1.0  # Of its top, under the wing (judged)
 insert_wall = 1.8  # Of the post round each insert, from the seat down to the sleeve (judged)
 passage_y = 3.0  # Of the pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
+glue_ring = 5.0  # Of the epoxy round the boom, along it, at each end of the sleeve, and none between: warmed, or cut round, it lets go (judged; `margins`)
 pylon_slide = geo.wing_mount_slide * MM  # On the boom, either way, before it is glued, to set the CG (judged; `slide_range`)
 
 ### The grip [mm]
@@ -164,7 +165,7 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
                      insert=onp.pi * v["insert"][0] * s["insert"][k] * 1e-6 * insert_grip) for k, v in screws.items()}
     base = s["x_rear"] - s["x_front"]
     under = s["x_aft"] - (s["x_rear"] - block_ahead)  # Of the seat, that the block and the spar press on
-    crush = hw.lw_pla_strength
+    crush = hw.lw_asa_strength  # The pylon's; the block's LW-PLA holds more
     # Roll: the rear screw's pull R and the strip w wide on the edge, R = crush w under, M = R (half - w / 2)
     a, m = crush * under * 1e-6, f * q["roll"] * 1e3
     w = block_half[1] - float(onp.sqrt(max(block_half[1] ** 2 - 2 * m / a, 0.0)))
@@ -176,7 +177,8 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
     brace = builtup._brace(params)
     tongue = 2 * block_half[1] * brace["height"]  # Of the block's glue on the brace [mm^2]
     glued = 2 * (2 * block_half[1] * block_ahead + block_half[0] * 2 * (s["x_rear"] - block_ahead - s["x_front"] + block_half[0]))  # On both sheets [mm^2]
-    sleeve = 2 * onp.pi * (s["r_out"] - wall) ** 2 * (s["x_tail"] - s["x_nose"])  # Its glue on the boom, as a torque's modulus [mm^3]
+    r = s["r_out"] - wall
+    rings = 2 * onp.pi * r * 2 * glue_ring  # Of its glue on the boom [mm^2]
     rows = [
         ("lift", lean, "rear screw, pulled", holds["rear"]["tension"]),
         ("tail's load, nose up", pitch["front"], "front screw, pulled", holds["front"]["tension"]),
@@ -185,14 +187,15 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
         ("tip pushed up or down", roll, "rear screw, pulled", holds["rear"]["tension"]),
         ("tip pushed up or down", roll, "rear insert", holds["rear"]["insert"]),
         ("tip pushed up or down", roll, "block's glue on the brace", tongue * 1e-6 * 0.5 * hw.lw_pla_strength),
-        ("tip pushed up or down", f * q["roll"] / (2 * (s["r_out"] - 0.5 * wall) * 1e-3), "pylon's side walls", neck / 2 * 1e-6 * hw.lw_pla_strength),
-        ("tip pushed up or down", f * q["roll"] * 1e3, "sleeve's glue on the boom [N mm]", sleeve * 1e-6 * 0.5 * hw.lw_pla_strength),
+        ("tip pushed up or down", f * q["roll"] / (2 * (s["r_out"] - 0.5 * wall) * 1e-3), "pylon's side walls", neck / 2 * 1e-6 * hw.lw_asa_strength),
+        ("tip pushed up or down", f * q["roll"] * 1e3, "sleeve's two glue rings [N mm]", rings * r * 1e-6 * 0.5 * hw.lw_asa_strength),
         ("tip caught or pushed back", yaw, "front screw, sheared", holds["front"]["shear"]),
         ("tip caught or pushed back", yaw, "block's glue on the sheets, front", 2 * (2 * block_half[0]) ** 2 * 1e-6 * hw.balsa_shear_strength),
         ("nose first", nose, "both screws, sheared", holds["front"]["shear"] + holds["rear"]["shear"]),
+        ("nose first", nose, "sleeve's two glue rings", rings * 1e-6 * 0.5 * hw.lw_asa_strength),
         ("nose first", nose, "block's glue on the sheets", glued * 1e-6 * hw.balsa_rolling_shear_strength),
         ("proof load from the rear hole", f * builtup.proof_load(params)["mass"] * hw.g, "block's glue on the brace", tongue * 1e-6 * 0.5 * hw.lw_pla_strength),
-        ("launch by the grip", f * grip_force, "grip's root", 2 * grip["length"] * pylon_wall * 1e-6 * 0.5 * hw.lw_pla_strength),
+        ("launch by the grip", f * grip_force, "grip's root", 2 * grip["length"] * pylon_wall * 1e-6 * 0.5 * hw.lw_asa_strength),
     ]
     out = [dict(case=c, load=float(l), part=p, strength=float(h), margin=float(h / l)) for c, l, p, h in rows]
     order = {c: min(r["margin"] for r in out if r["case"] == c) for c in {r["case"] for r in out}}
@@ -311,7 +314,7 @@ def _plan(params) -> tuple:
 
 def pylon(params: dict) -> cq.Workplane:
     """
-    The pylon [mm], in LW-PLA: a hollow strut with walls of `pylon_wall`, a post round each insert, its top (`seat` thick) the wing's lower
+    The pylon [mm], in LW-ASA: a hollow strut with walls of `pylon_wall`, a post round each insert, its top (`seat` thick) the wing's lower
     surface from its nose to just behind the spar, from where it slopes down to the boom; the sleeve on the boom; the passages; the grip.
     It prints standing on its nose, without supports.
     """
@@ -415,7 +418,7 @@ def parts(params: dict) -> list:
 
 def tube_saddle(params: dict) -> cq.Workplane:
     """
-    The mount of a wing with a spar tube [mm], in LW-PLA: a saddle on the boom whose top takes the lower surface of both wing
+    The mount of a wing with a spar tube [mm], in LW-ASA: a saddle on the boom whose top takes the lower surface of both wing
     halves at their dihedral, made of two side walls and three ribs (front, at the spar, rear), each rib
     with a collar on the boom; sockets for the root ends of both tubes (`geometry.spar_ends`), whose foam must be
     relieved around them, as they stand above the wing's lower surface; a rubber-band peg at the front and rear, through the ribs below the boom, to hold the wing

@@ -723,7 +723,7 @@ def _riblet_table(params, parts, pages, page, y_top):
     rows = [["".join(c for c in q[0]["name"] if c.isdigit()), f"{y:.1f}", f"{q[0]['x0']:.1f}", f"{q[0]['x1']:.1f}", f"{q[0]['x1'] - q[0]['x0']:.1f}",
              "/".join(f"{r['height']:.2f}" for r in sorted(q, key=lambda r: "top" not in r["name"]))] for y, q in stations.items()]
     note = (f"Riblet table [mm]: at each y one on the D-box's top sheet and one on its bottom sheet, x{bom.copies(riblets[0]['part'])} each (L and R). x from the root's leading edge: they run from the "
-            f"leading-edge strip to the spar caps. {sv.rib_sheet * MM:.3g} balsa, grain along x, {sv.riblet_depth * MM:.3g} deep under the sheet, or to mid-depth where the nose is too shallow for two. Height: of the piece as cut, its curve included.")
+            f"leading-edge strip to the spar caps. {sv.riblet_sheet * MM:.3g} balsa, grain along x, {sv.riblet_depth * MM:.3g} deep under the sheet, or to mid-depth where the nose is too shallow for two. Height: of the piece as cut, its curve included.")
     ncol = max(1, int(page.width // (_table_width(header, rows) + 0.3)))
     if y_top - page.bottom < (-(-len(rows) // ncol) + 6) * LINE:
         page = Page("Ribs: riblet table", LETTER, "none")
@@ -846,7 +846,7 @@ def _layer_thickness(params, group, y, parts=(), material=None):
     if group == "rib":
         return f"{sv.rib_sheet * MM:.3g} balsa"
     if group == "riblet":
-        return f"{sv.rib_sheet * MM:.3g} balsa (rib sheet), {sv.riblet_depth * MM:.3g} deep below the D-box's sheet, or to mid-depth"
+        return f"{sv.riblet_sheet * MM:.3g} balsa, {sv.riblet_depth * MM:.3g} deep below the D-box's sheet, or to mid-depth"
     if group == "rib_cap":
         return f"carbon {hw.rib_cap_width * MM:.2g} x {params['rib_cap_thickness'] * MM:.2g}"
     if group == "core":
@@ -1099,7 +1099,7 @@ def _gusset_detail(page, params, parts, y_top, y_bottom):
     fill_to = builtup.web_span(params)[2]
     if fill_to > ys[0] + 1:
         page.polygon(band(-half, half, np.array([ys[0], min(ys[1], fill_to)])), fill=COLORS["le_strip"], lw=THIN, zorder=3)
-    t = builtup.station(params, y).t_rib * (2 if y > end - 1 else 1)  # The tip's is doubled
+    t = builtup.station(params, y).t_rib
     y0 = y - (t if y > end - 1 else t / 2)
     x_tail = builtup.station(params, y).x_spar + w
     page.polygon(P([[x_tail, y0], [x1, y0], [x1, y0 + t], [x_tail, y0 + t]]), fill=COLORS["rib"], lw=THIN, zorder=4)
@@ -1863,7 +1863,7 @@ def sheet_notes(params, perf, ctx):
     page = Page("Notes", LETTER, "none")
     page.heading("Notes: materials, adhesives, build sequence, numbers to check")
     mats = [f"Balsa {hw.balsa_density:.0f} kg/m^3 (ribs {sv.rib_sheet * MM:.3g} mm, web {sv.web_sheet * MM:.3g} mm"
-            + (f", D-box {sv.dbox_sheet * MM:.3g} mm" if kind in ("A", "A'") else "") + ")",
+            + (f", riblets and gussets {sv.riblet_sheet * MM:.3g} mm, D-box {sv.dbox_sheet * MM:.3g} mm" if kind in ("A", "A'") else "") + ")",
             f"Spar caps: carbon {sv.cap_stock}; trailing edge: carbon {sv.te_strip}" if kind in RIBBED else f"Spar caps: carbon {sv.cap_stock}",
             ]
     core, skin = params.get("vtail_core") or "balsa", hw.vtail_skins.get(params.get("vtail_skin"))

@@ -1087,7 +1087,7 @@ def synthesized_flat_parts(params) -> list:
     sv = settings(params)
     kind = params["wing_construction"]
     zb = board_z(params) if ribbed(params) else 0.0
-    rib_t, web_t = sv.rib_sheet * MM, sv.web_sheet * MM
+    rib_t, riblet_t, web_t = sv.rib_sheet * MM, sv.riblet_sheet * MM, sv.web_sheet * MM
     out = []
     hs = half_span(params)
 
@@ -1116,7 +1116,7 @@ def synthesized_flat_parts(params) -> list:
                 keep = x <= xs
                 for side, z in (("top", zu), ("bottom", zl)):  # One under each sheet
                     arc = float(np.sum(np.hypot(np.diff(x[keep]), np.diff(z[keep]))))
-                    flat(f"riblet_{i:02d}_{k + 1}_{side}", "riblet", rib_t,
+                    flat(f"riblet_{i:02d}_{k + 1}_{side}", "riblet", riblet_t,
                          [(0, 0), (arc, 0), (arc, sv.riblet_depth * MM), (0, sv.riblet_depth * MM)], (1.0, 0.0))
         piece = ROOM[0]
         y0 = 0.0
