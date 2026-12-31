@@ -240,7 +240,7 @@ impl Renderer {
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
             Box::new(AirLines::new(&gpu, &layouts)),
         ];
-        if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, assets) {
+        if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, quality.level, assets) {
             layers.push(Box::new(trees));
         }
         // Last, as most of it is hidden by what stands on it

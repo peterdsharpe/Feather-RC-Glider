@@ -20,6 +20,7 @@ fn far_look(shape: u32, q: vec3f, at: vec2f, lod: f32, dice: vec2f) -> Seen {
   if (any(abs(p) > vec2f(1.0))) { return Seen(vec4f(0.0), vec4f(0.0)); }
   let uv = (vec2f(frame) + vec2f(0.5 + 0.5 * p.x, 0.5 - 0.5 * p.y)) / f32(FRAMES);
   let level = min(lod, 4.5);
-  return Seen(textureSampleLevel(far_color, samp, uv, shape, level), textureSampleLevel(far_normal, samp, uv, shape, level));
+  let normal_level = max(level - 1.0, 0.0); // Half as fine
+  return Seen(textureSampleLevel(far_color, samp, uv, shape, level), textureSampleLevel(far_normal, samp, uv, shape, normal_level));
 }
 fn corner_of(i: u32) -> vec2f { return vec2f(f32(i & 1u), f32(i >> 1u)) * 2.0 - 1.0; }

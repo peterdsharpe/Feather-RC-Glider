@@ -120,12 +120,14 @@ def trees_of(block):
     steep = (h - rays[:, :, 2].mean(1)) / 1.5 / np.maximum(h, 5) ** 0.5  # How it falls away from its top in 1.5 m
     light = (red + green + blue) / 3
     kind = np.zeros(len(x))
-    broad = ((steep < 0.42) & (green > 62) & (light > 45)) | ((light > 92) & (steep < 0.6))
+    # Beeches and maples rule below 1200 m; up at the meadow they stand singly among spruces, whose tops the survey rounds off too
+    foot = np.nan_to_num(ground)[y, x]
+    blunt = np.interp(foot, [1150, 1400], [0.42, 0.24])
+    broad = ((steep < blunt) & (green > 62) & (light > 45)) | ((light > 92) & (steep < blunt + 0.15))
     kind[broad] = 1
     kind[~broad & (light > 88) & (h > 6)] = 2
     kind[h < 3.0] = 3
     inside = (y + r0 >= row) & (y + r0 < row + size) & (x + c0 >= col) & (x + c0 < col + size)
-    foot = np.nan_to_num(ground)[y, x]
     return np.column_stack([(x + c0 + 0.5) * STEP, (y + r0 + 0.5) * STEP, foot, h, radius, kind, steep, light, rough])[inside]
 
 

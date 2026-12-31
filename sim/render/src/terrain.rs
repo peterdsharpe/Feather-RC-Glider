@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub const SHADERS: &[Source] = &[GROUND, NORMALS, COARSE, SHADE];
-const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "ground.wgsl", "terrain.wgsl");
+const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "meadow.wgsl", "ground.wgsl", "terrain.wgsl");
 const NORMALS: Source = wgsl!("terrain_normals.wgsl");
 const COARSE: Source = wgsl!("terrain_coarse.wgsl");
 const SHADE: Source = wgsl!("common.wgsl", "terrain_shade.wgsl");

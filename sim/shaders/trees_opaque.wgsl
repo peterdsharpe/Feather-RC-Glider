@@ -11,9 +11,11 @@ struct Out {
   @location(3) along: vec3f,
   @location(4) puff: vec4f,
   @location(5) uv: vec2f,
-  @location(6) @interpolate(flat) what: vec3u, // Layer, tree
+  @location(6) @interpolate(flat) what: u32, // Layer
   @location(7) moved: vec3f,
   @location(8) @interpolate(flat) fade: f32,
+  @location(9) @interpolate(flat) green: vec3f,
+  @location(10) @interpolate(flat) turn: f32,
 };
 @vertex fn vs(v: Vertex, i: Placed) -> Out {
   let t = tree_of(i.tree, trees[i.tree]);
@@ -21,13 +23,13 @@ struct Out {
   let now = sway(t, i.wind, v.p, v.along.w, phase, globals.clock.x);
   let was = sway(t, i.wind, v.p, v.along.w, phase, globals.clock.x - globals.eye_moved.w);
   let rel = t.rel + turned(v.p * t.scale.xxy, t.turn) + now;
-  return Out(globals.view_proj * vec4f(rel, 1.0), rel, v.p, v.n, v.along.xyz, v.puff, v.uv, vec3u(v.what.x, i.tree, 0u), now - was, i.fade);
+  return Out(globals.view_proj * vec4f(rel, 1.0), rel, v.p, v.n, v.along.xyz, v.puff, v.uv, v.what.x, now - was, i.fade, own_green(t), t.turn);
 }
 @fragment fn fs(v: Out) -> GBuffer {
-  let t = tree_of(v.what.y, trees[v.what.y]);
   let noise = noise_at(vec2u(v.position.xy));
-  let m = matter(v.local, v.n, v.along, v.puff, v.uv, v.what.x, turned(-v.rel, -t.turn), 0.25 + 0.4 * noise.x);
   let fades = select(noise.y >= -v.fade, v.fade > noise.y, v.fade > 0.0);
-  if (m.alpha == 0.0 || !fades) { discard; }
-  return gbuffer(tree_surface(m.albedo, turned(m.normal, t.turn), m.open, m.through, normalize(-v.rel), t), v.rel, v.moved);
+  if (!fades) { discard; }
+  let m = matter(v.local, v.n, v.along, v.puff, v.uv, v.what, turned(-v.rel, -v.turn), 0.25 + 0.4 * noise.x);
+  if (m.alpha == 0.0) { discard; }
+  return gbuffer(tree_surface(m.albedo, turned(m.normal, v.turn), m.open, m.through, normalize(-v.rel), v.green), v.rel, v.moved);
 }
