@@ -202,7 +202,7 @@ impl Layer for Sky {
             slab: Vec4::new(low as f32, high as f32, sheet as f32, (0.2 + 1.2 * w.cloud_cover).min(0.9) as f32),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
-        gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(scene)));
+        gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &scene.thermals, scene.wind.truncate(), scene.time)));
         self.night.prepare(gpu, scene);
 
         let mut compute = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("sky"), timestamp_writes: None });
