@@ -113,10 +113,9 @@ def hair(p):
 
 
 def hat(p):
-    r = np.hypot(p[..., 0], (p[..., 1] - 0.0) * 0.92)
-    z = p[..., 2] - 0.05 * np.maximum(r - 0.09, 0) * np.cos(2 * np.arctan2(p[..., 1], p[..., 0])) * -4 * 0.5
+    r = np.hypot(p[..., 0], p[..., 1] * 0.92)
+    z = p[..., 2] + 0.1 * np.maximum(r - 0.09, 0) * np.cos(2 * np.arctan2(p[..., 1], p[..., 0]))  # Its brim bent down before and behind
     crown = np.maximum(np.maximum(r - (0.094 - 0.12 * np.maximum(z - 1.74, 0)), np.abs(z - 1.755) - 0.055), -(z - 1.715))
-    crown = np.maximum(crown, melt(crown, -egg(p, (0, 0.0, 1.83), (0.02, 0.09, 0.03)), 0.01) * 0 + crown)
     brim = np.maximum(np.abs(z - 1.718 + 0.10 * np.maximum(r - 0.095, 0)) - 0.0035, r - 0.158)
     return melt(crown - 0.006, brim, 0.012)
 

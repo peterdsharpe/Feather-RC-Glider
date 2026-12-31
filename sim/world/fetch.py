@@ -1,7 +1,7 @@
 """swisstopo's open data for the valley, into raw/ (run on the cluster: `python fetch.py`). What it needs, by layer of the terrain:
 heights at 0.5 m and 2 m (swissALTI3D), at 10 m to the horizon (swissALTIRegio), the surface with trees and roofs (swissSURFACE3D), pictures of
 three years at 10 cm round the origin and swisstopo's mosaic further out (SWISSIMAGE), buildings, roads, streams and land cover."""
-import concurrent.futures, json, sys, urllib.request
+import concurrent.futures, json, sys, urllib.request, zipfile
 from pathlib import Path
 
 ORIGIN = (2712030, 1194420)
@@ -87,7 +87,7 @@ if __name__ == "__main__":
     if "surface" in what:
         wanted += tiles("ch.swisstopo.swisssurface3d-raster", 3600, "_0.5_2056_5728.tif")
     if "things" in what:
-        wanted += [u for u in tiles("ch.swisstopo.swissbuildings3d_3_0", 1500, ".gdb.zip") if "2025_1" in u]
+        wanted += tiles("ch.swisstopo.swissbuildings3d_3_0", 1500, ".citygml.zip")
     print(len(wanted), "files", flush=True)
     with concurrent.futures.ThreadPoolExecutor(12) as pool:
         list(pool.map(save, wanted))
@@ -96,5 +96,9 @@ if __name__ == "__main__":
         mosaic(5, 13000, "mosaic-5.npz")
         mosaic(20, 50000, "mosaic-20.npz")
     if "country" in what:
-        save("https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.gpkg.zip")
+        if not list(RAW.glob("SWISSTLM3D*.gpkg")):
+            save("https://data.geo.admin.ch/ch.swisstopo.swisstlm3d/swisstlm3d_2026-02/swisstlm3d_2026-02_2056_5728.gpkg.zip")
+            zipped = RAW / "swisstlm3d_2026-02_2056_5728.gpkg.zip"
+            zipfile.ZipFile(zipped).extractall(RAW)
+            zipped.unlink()
     print("done")
