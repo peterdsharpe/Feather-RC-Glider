@@ -33,9 +33,11 @@ import dataclasses
 import functools
 import hashlib
 import json
+import re
 import shutil
 import tempfile
 import time
+from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
@@ -781,8 +783,6 @@ def introduction(d: dict) -> tuple:
 
 def _head(title: str, about: str) -> str:
     """The page's title, its icon, and what a shared link shows (addresses in full, as those readers want them)."""
-    from html import escape
-
     icon = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M1 13l15-5 15 5v4l-15-2-15 2zM15 4h2v22h-2zM10 25h12v3H10z' fill='#0b66a8'/></svg>"
     tags = {"og:type": "website", "og:url": SITE, "og:title": title, "og:description": about, "og:image": SITE + PICTURE, "og:image:alt": "The airplane, drawn from its CAD", "twitter:card": "summary_large_image"}
     return "\n".join([f"<title>{escape(title)}</title>", f'<meta name="description" content="{escape(about)}">', '<meta name="author" content="Peter Sharpe">',
@@ -814,10 +814,12 @@ def simulator(out: Path) -> dict | None:
             script.write_text(f"FEATHER_SIM.put({json.dumps(name)},{k},\"{base64.b64encode(piece).decode()}\")")
         parts.append([name, len(data), len(pieces)])
     about = dict(parts=parts, bytes=sum(p[1] for p in parts), version=whole.hexdigest()[:12])
-    for key, path in (("still", SIMULATOR / "page" / "still.jpg"), ("credits", SIMULATOR / "CREDITS.md")):
-        if path.exists():
-            shutil.copy(path, folder / path.name)
-            about[key] = path.name
+    still, credits = SIMULATOR / "page" / "still.jpg", SIMULATOR / "CREDITS.md"
+    if still.exists():
+        shutil.copy(still, folder / still.name)
+        about["still"] = still.name
+    if credits.exists():  # Its paragraphs, whose first words are bold
+        about["credits"] = [re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escape(line)) for line in credits.read_text().splitlines() if line and not line.startswith("#")]
     return about
 
 

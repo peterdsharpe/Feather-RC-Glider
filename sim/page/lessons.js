@@ -95,7 +95,7 @@
       watch: 'Your height against the distance left. Feather glides far: come in low, S-turn if you are high, and level off at knee height.', weather: { hour: 9, wind_speed: 1, turbulence: 0.4, thermals: 0 }, start: { height: 12, downwind: 70 }, view: 'chase', last: 150, target: 5, open: ['map'],
       hint: (t, s) => { const far = Math.hypot(t.x - s.target.x, t.y - s.target.y), can = Math.max(1, t.height - 0.5) * s.known.best * 0.75; return t.height < 1.2 ? 'Level off, wings level, and let it settle.' : can > 1.5 * far + 8 ? 'High: turn away for a moment, or make an S.' : can < 0.8 * far ? 'Low: straight for the ring, at the speed of the best glide.' : 'On the way. Keep the ring where it is in your view.'; },
       over: t => down(t) && t.ground_speed < 0.15,
-      judge: (s, t) => { const off = Math.hypot(t.x - s.target.x, t.y - s.target.y), hit = s.log.find(p => p.phase === 2), v = hit ? Math.hypot(hit.vx, hit.vy) : NaN; return [['From the middle', m1(off), 'under 5 m', off <= 5], ['Speed at touchdown', ms(v), 'under 3 m/s', v < 3], ['Airplane', t.phase === 3 ? 'broken' : 'whole', 'whole', t.phase !== 3]]; },
+      judge: (s, t) => { const off = Math.hypot(t.x - s.target.x, t.y - s.target.y), hit = s.log.find(p => p.phase === 2), v = hit ? Math.hypot(hit.vx, hit.vy) : NaN; return [['From the middle', m1(off), 'under 5 m', off <= 5], ['Speed at touchdown', ms(v), 'under 3 m/s', v < 3], ['Airplane', t.phase === 3 ? `broken: ${s.sim.damage().replace(/ [\d.]+(, .*)?$/, '')}` : 'whole', 'whole', t.phase !== 3]]; },
     },
     {
       id: 'soar', name: 'Ten minutes in the morning', aim: 'Stay up for ten minutes from 80 m, without the motor.',
