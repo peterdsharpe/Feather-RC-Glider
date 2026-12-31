@@ -26,7 +26,7 @@ struct V {
   let b = clip[1].xy / clip[1].w * globals.size.xy;
   let along = b - a;
   let across = select(vec2f(0.0, 1.0), normalize(vec2f(-along.y, along.x)), dot(along, along) > 1e-6);
-  let drawn = l.ends[end].w * globals.size.y / globals.out_size.y; // Its width is of the canvas's pixels
+  let drawn = l.ends[end].w * globals.focus.z; // Its width is of the canvas's pixels
   let half = 0.5 * drawn + 1.0; // And a pixel for the soft edge
   let p = clip[end];
   return V(vec4f(p.xy + across * side * half * 2.0 * globals.size.zw * p.w, p.zw), l.colors[end], vec2f(side * half, 0.5 * drawn), rel[end].xyz, l.moved.xyz);

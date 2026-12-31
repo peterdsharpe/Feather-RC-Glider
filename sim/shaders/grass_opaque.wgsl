@@ -5,14 +5,15 @@ struct Out {
   @location(2) @interpolate(flat) side: vec2f,
   @location(3) color: vec4f,
   @location(4) at: vec4f,    // t, across, how far, height over the canopy's
-  @location(5) @interpolate(flat) moved: vec2f,
+  @location(5) motion: vec2f,
   @location(6) @interpolate(flat) kind: u32,
 };
-@vertex fn vs(b: Blade, @builtin(vertex_index) i: u32) -> Out {
+fn blade_out(b: Blade, i: u32) -> Out {
   let p = blade_point(b, i, u32(b.more.y * 16.0 + 0.5) , 1.0);
   let height = (p.at.z - b.root.z) / max(b.more.w * 0.8, 0.03);
-  return Out(globals.view_proj * vec4f(p.at, 1.0), p.at, p.along, b.side, vec4f(b.color.rgb * b.color.rgb, b.color.a), vec4f(p.t, p.across, b.more.z, height), b.moved, u32(b.more.x * 8.0 + 0.5));
+  return Out(globals.view_proj * vec4f(p.at, 1.0), p.at, p.along, b.side, vec4f(b.color.rgb * b.color.rgb, b.color.a), vec4f(p.t, p.across, b.more.z, height), motion_of(p.at, vec3f(b.moved, 0.0) * p.t * p.t), u32(b.more.x * 8.0 + 0.5));
 }
+@vertex fn vs(b: Blade, @builtin(vertex_index) i: u32) -> Out { return blade_out(b, i); }
 @fragment fn fs(v: Out) -> GBuffer {
   let side = vec3f(v.side, 0.0);
   let along = normalize(v.along);
@@ -40,9 +41,10 @@ struct Out {
   let sky = 0.62 * exp(-0.6 * deep);
   let sun = exp(-0.9 * deep / clamp(globals.light.z + 0.5, 0.6, 1.0));
   color *= mix(1.0, sun, smoothstep(2.5, 5.5, length(v.rel)));
-  var s = surface(color, n, mix(0.55, 0.95, saturate(far * 6.0)));
+  // Waxy, but ribbed and bent, and the broad ones veined and hairy: their glints go wide
+  var s = surface(color, n, mix(select(0.66, 0.76, v.kind == 3u), 0.95, saturate(far * 6.0)));
   s.kind = KIND_LEAF;
   s.through = select(0.6, 0.25, v.kind == 2u);
   s.occlusion = sky;
-  return gbuffer(s, v.rel, vec3f(v.moved, 0.0) * t * t);
+  return gbuffer_moving(s, v.motion);
 }

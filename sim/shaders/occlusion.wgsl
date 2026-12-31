@@ -2,7 +2,7 @@
 // frame's picture). Along a few lines over the screen, 32 equal shares of the half circle above the surface are ticked off as things fill them:
 // Therrien, Levesque and Gilet, "Screen Space Indirect Lighting with Visibility Bitmask" (2023), here with shares that weigh by the cosine.
 
-@group(1) @binding(0) var depths: texture_2d<f32>;       // Along the view [m], half the picture's size, with mips
+@group(1) @binding(0) var depths: texture_2d<f32>;       // Along the view [m], half the picture's size or a quarter, with mips
 @group(1) @binding(1) var g_normal: texture_2d<f32>;
 @group(1) @binding(2) var picture_before: texture_2d<f32>; // A quarter of the canvas's size, (shaders/glare.wgsl)
 
@@ -30,7 +30,7 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
   let pixel = vec2i(v.position.xy);
   let z = textureLoad(depths, pixel, 0).x;
   if (z > 9e5) { return Around(vec4f(0.0, 0.0, 0.0, 1.0), vec4f(0.5, 1.0, 1e6, 1.0)); }
-  let full = min(pixel * 2 + (pixel.yx & vec2i(1)), vec2i(globals.size.xy) - 1); // As shaders/depths.wgsl
+  let full = min(pixel * i32(globals.focus.w) + (pixel.yx & vec2i(1)), vec2i(globals.size.xy) - 1); // As shaders/depths.wgsl
   let uv = (vec2f(full) + 0.5) * globals.size.zw;
   let normal = oct_decode(textureLoad(g_normal, full, 0).xy);
   let n = (globals.view * vec4f(normal, 0.0)).xyz;
@@ -45,7 +45,7 @@ fn shares(a: f32, b: f32, dither: f32) -> u32 {
   let level = i32(globals.picture.x);
   let slices = select(1, 2, level == 3);
   let steps = 4 + level / 2 + level / 3 * 2;
-  let half_height = globals.size.y * 0.5;
+  let half_height = globals.size.y / globals.focus.w; // Of this
   var open = 0.0;
   var hidden = vec3f(0.0);
   var light = vec3f(0.0);

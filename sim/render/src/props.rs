@@ -121,7 +121,7 @@ impl Props {
             gpu.draw(Draw { label, source, layouts, fs, buffers: std::slice::from_ref(&buffer), into, ..Default::default() })
         };
         Self {
-            opaque: draw("props", OPAQUE, &[&layouts.world, &place, &materials.layout], Some("fs"), Into::Opaque),
+            opaque: draw("props", OPAQUE, &[&layouts.land, &place, &materials.layout], Some("fs"), Into::Opaque),
             shadow: draw("props' shadow", SHADOW, &[&layouts.plain, &layouts.cascade, &place], None, Into::Shadow),
             vertices: gpu.buffer("props", vertices, wgpu::BufferUsages::VERTEX),
             indices: gpu.buffer("props' indices", indices, wgpu::BufferUsages::INDEX),

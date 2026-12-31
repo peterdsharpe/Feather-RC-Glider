@@ -200,7 +200,10 @@ impl Airplane {
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Uint32];
         let vertex = [Some(wgpu::VertexBufferLayout { array_stride: VERTEX as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes })];
         let two = |label, near: (Source, Into), far: (Source, Into), buffers: &[Option<wgpu::VertexBufferLayout>]| {
-            let make = |(source, into)| gpu.draw(Draw { label, source, layouts: &[&layouts.world, &layout], buffers, into, ..Default::default() });
+            let make = |(source, into)| {
+                let shared = if matches!(into, Into::Opaque) { &layouts.land } else { &layouts.world };
+                gpu.draw(Draw { label, source, layouts: &[shared, &layout], buffers, into, ..Default::default() })
+            };
             Two { near: make(near), far: make(far) }
         };
         let shadow = |label, fs| gpu.draw(Draw { label, source: SHADOW, layouts: &[&layouts.plain, &layouts.cascade, &layout], buffers: &vertex, fs, into: Into::Shadow, ..Default::default() });

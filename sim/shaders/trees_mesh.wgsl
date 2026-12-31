@@ -9,11 +9,18 @@ struct Vertex {
 };
 struct Placed { @location(6) tree: u32, @location(7) fade: f32, @location(8) wind: vec2f };
 
-struct Matter { albedo: vec3f, normal: vec3f, open: f32, through: f32, alpha: f32 };
+struct Matter { albedo: vec3f, normal: vec3f, open: f32, through: f32 };
 
 const BARK = 8u;
-// What the mesh is made of at a point, in the tree's own axes; `toward`: to the eye; `cut`: under how much cover there is nothing
-fn matter(p: vec3f, n: vec4f, along: vec3f, puff: vec4f, uv: vec2f, layer: u32, toward: vec3f, cut: f32) -> Matter {
+// How much a spray covers there; bark all. Mips thin out what is thinner than their texels: some of its cover back
+fn spray_cover(uv: vec2f, layer: u32) -> f32 {
+  let gx = dpdx(uv); let gy = dpdy(uv);
+  if (layer >= BARK) { return 1.0; }
+  let side = f32(textureDimensions(spray_color).x);
+  return textureSampleGrad(spray_color, samp, uv, layer, gx, gy).a * (1.0 + 0.16 * max(log2(side * max(length(gx), length(gy))), 0.0));
+}
+// What the mesh is made of at a point, in the tree's own axes; `toward`: to the eye
+fn matter(p: vec3f, n: vec4f, along: vec3f, puff: vec4f, uv: vec2f, layer: u32, toward: vec3f) -> Matter {
   let gx = dpdx(uv); let gy = dpdy(uv);
   if (layer >= BARK) {
     // Scales and cracks along the trunk: the ground colors from photographs, grey-brown with a touch of red; maples greyer
@@ -22,13 +29,9 @@ fn matter(p: vec3f, n: vec4f, along: vec3f, puff: vec4f, uv: vec2f, layer: u32, 
     let base = select(vec3f(0.115, 0.082, 0.062), vec3f(0.135, 0.120, 0.098), layer > BARK);
     let c = base * (0.55 + 0.9 * saturate(crack * 1.4));
     let side = normalize(cross(n.xyz, along));
-    return Matter(c, normalize(n.xyz + side * (bark_noise(q + 7.0) * 0.45) + along * bark_noise(q * 1.7 + 3.0) * 0.25), n.w, 0.0, 1.0);
+    return Matter(c, normalize(n.xyz + side * (bark_noise(q + 7.0) * 0.45) + along * bark_noise(q * 1.7 + 3.0) * 0.25), n.w, 0.0);
   }
   let color = textureSampleGrad(spray_color, samp, uv, layer, gx, gy);
-  // Mips thin out what is thinner than their texels: some of its cover back
-  let side = f32(textureDimensions(spray_color).x);
-  let alpha = color.a * (1.0 + 0.16 * max(log2(side * max(length(gx), length(gy))), 0.0));
-  if (alpha < cut) { return Matter(vec3f(0.0), vec3f(0.0, 0.0, 1.0), 0.0, 0.0, 0.0); }
   let m = textureSampleGrad(spray_normal, samp, uv, layer, gx, gy);
   let b = m.xyz * 2.0 - 1.0;
   let a = normalize(along);
@@ -36,10 +39,10 @@ fn matter(p: vec3f, n: vec4f, along: vec3f, puff: vec4f, uv: vec2f, layer: u32, 
   let across = normalize(cross(a, face));
   var s = across * b.x + a * b.y + face * b.z;
   s = select(s - 2.0 * dot(s, face) * face, s, dot(face, toward) > 0.0);
-  // A needle's normal says little of how a bough takes the light: most of it comes from the crown's shape
-  let soft = normalize(s + puff.xyz * 1.1);
+  // A needle's normal says little of how a bough takes the light: most of it comes from the crown's shape; a broad leaf's says more
+  let soft = normalize(s + puff.xyz * select(1.1, 0.55, (layer & 2u) == 2u));
   let albedo = color.rgb * exp2(puff.w * 0.55);
-  return Matter(albedo, soft, n.w, m.a, alpha);
+  return Matter(albedo, soft, n.w, m.a);
 }
 fn bark_noise(p: vec2f) -> f32 {
   let i = floor(p); let f = p - i; let u = f * f * (3.0 - 2.0 * f);

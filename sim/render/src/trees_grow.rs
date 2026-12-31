@@ -82,6 +82,13 @@ impl Mesh {
         });
     }
 
+    /// Puts what is outermost, as its openness tells, first: from every side it is drawn before most of what it hides.
+    fn outside_in(&mut self) {
+        let mut quads: Vec<[u32; 6]> = self.indices.as_chunks().0.to_vec();
+        quads.sort_by_key(|q| std::cmp::Reverse(self.vertices[q[5] as usize].n[3]));
+        self.indices = quads.concat();
+    }
+
     /// A spray's card along a line of points, `half` as wide to each side at its middle; `fold`: how far the edges hang below the middle [m].
     fn card(&mut self, line: &[Vec3], side: Vec3, fold: Vec3, l: &Look, inner: f32) {
         let columns: &[f32] = if fold == Vec3::ZERO { &[-1.0, 1.0] } else { &[-1.0, 0.0, 1.0] };
@@ -157,7 +164,7 @@ struct Conifer {
 }
 
 fn conifer(c: &Conifer) -> Tree {
-    let mut levels = [Mesh::default(), Mesh::default()];
+    let mut levels = <[Mesh; 2]>::default();
     let mut d = Dice(c.seed * 7919 + 13);
     let (h, r) = (c.height, c.radius);
     let bow = round(d.roll() * TAU, 0.0) * h * 0.006;
@@ -253,6 +260,7 @@ fn conifer(c: &Conifer) -> Tree {
             m.card(&[p, p + Vec3::Z * 0.5], side, Vec3::ZERO, &Look { layer: c.layer, open: 1.0, swing: 0.5, puff: Vec3::Z, shade: 0.3, phase: 0.0 }, 1.0);
         }
     }
+    levels.iter_mut().for_each(Mesh::outside_in);
     Tree { height: h, radius: r, levels }
 }
 
@@ -269,7 +277,7 @@ struct Broadleaf {
 }
 
 fn broadleaf(b: &Broadleaf) -> Tree {
-    let mut levels = [Mesh::default(), Mesh::default()];
+    let mut levels = <[Mesh; 2]>::default();
     let mut d = Dice(b.seed * 104729 + 5);
     let (h, r) = (b.height, b.radius);
     let foot = |i: usize| if b.stems == 1 { Vec3::ZERO } else { round(TAU * i as f32 / b.stems as f32, 0.0) * 0.12 * r };
@@ -281,7 +289,7 @@ fn broadleaf(b: &Broadleaf) -> Tree {
         let a = i as f32 * 2.39996 + d.between(-0.3, 0.3);
         let lift = 1.0 - 1.25 * t; // From the top down
         let across = (1.0 - (lift * 0.92).powi(2)).max(0.0).sqrt();
-        let size = r * d.between(0.26, 0.50) * if i == 0 { 1.1 } else { 1.0 };
+        let size = r * d.between(0.20, 0.46) * if i == 0 { 1.1 } else { 1.0 };
         let center = vec3(0.0, 0.0, h * (b.base + 1.0) / 2.0) + vec3(a.cos() * across * (r - size * 0.75), a.sin() * across * (r - size * 0.75), lift * (h * (1.0 - b.base) / 2.0 - size * 0.6));
         lumps.push((center, size));
     }
@@ -305,16 +313,16 @@ fn broadleaf(b: &Broadleaf) -> Tree {
         }
         let shade = d.between(-0.5, 0.5);
         // Leaves lie over a lump like tiles, facing the light; how many: by the area they must hide
-        for (level, spray, layer) in [(0, b.spray, b.layer), (1, b.spray * 1.45, b.layer + 1)] {
+        for (level, spray, layer) in [(0, b.spray, b.layer), (1, b.spray * 1.9, b.layer + 1)] {
             let spray = spray.min(size * 1.1);
-            let count = ([5.6, 4.6][level] * 4.0 * PI * size * size / (spray * spray)).clamp(10.0, 420.0) as usize;
+            let count = ([4.4, 4.6][level] * 4.0 * PI * size * size / (spray * spray)).clamp(10.0, 700.0) as usize;
             for k in 0..count {
                 let u = round(k as f32 * 2.39996, (1.0 - 1.85 * (k as f32 + 0.5) / count as f32).asin());
                 let deep = d.between(0.55, 1.22) * (1.0 + 0.16 * (3.0 * u.x + 7.0 * u.y + i as f32).sin() * (5.0 * u.z).cos());
                 let p = center + u * size * deep;
                 let whole = ((p - vec3(0.0, 0.0, h * (b.base + 1.0) / 2.0)) * vec3(1.0 / r, 1.0 / r, 2.0 / (h * (1.0 - b.base)))).length();
                 let swirl = vec3(d.between(-1.0, 1.0), d.between(-1.0, 1.0), d.between(-1.0, 0.3));
-                let n = (u + swirl * 0.55 + Vec3::Z * 0.55).normalize();
+                let n = (u + swirl * [0.85, 0.55][level] + Vec3::Z * 0.55).normalize();
                 let along = (n.cross(swirl.cross(n)) + (Vec3::Z * -0.5 + u) * 0.6).normalize();
                 let along = (along - n * along.dot(n)).normalize();
                 let side = along.cross(n) * spray * 0.5;
@@ -329,13 +337,14 @@ fn broadleaf(b: &Broadleaf) -> Tree {
                 let q = p - along * spray * 0.5;
                 if level == 0 {
                     let droop = -Vec3::Z * 0.10 * spray;
-                    levels[level].card(&[q, p + along * 0.05 * spray, p + along * spray * 0.5 + droop], side, Vec3::ZERO, &look, 0.9);
+                    levels[level].card(&[q, p + along * 0.05 * spray, p + along * spray * 0.5 + droop], side, if b.stems == 1 { Vec3::ZERO } else { n * -0.16 * spray }, &look, 0.9);
                 } else {
                     levels[level].card(&[q, p + along * spray * 0.5], side, Vec3::ZERO, &look, 0.9);
                 }
             }
         }
     }
+    levels.iter_mut().for_each(Mesh::outside_in);
     Tree { height: h, radius: r, levels }
 }
 
@@ -349,12 +358,12 @@ pub fn trees() -> Vec<Tree> {
         spruce(16.0, 2.0, 4, 0.45, 0.05),
         spruce(9.0, 1.7, 5, 0.35, 0.02),
         spruce(4.0, 1.0, 6, 0.15, 0.015),
-        broadleaf(&Broadleaf { height: 17.0, radius: 5.6, seed: 7, layer: MAPLE, stems: 1, boughs: 26, base: 0.14, spray: 0.75 }),
-        broadleaf(&Broadleaf { height: 13.0, radius: 4.0, seed: 8, layer: MAPLE, stems: 1, boughs: 20, base: 0.16, spray: 0.7 }),
-        broadleaf(&Broadleaf { height: 7.5, radius: 2.3, seed: 9, layer: MAPLE, stems: 1, boughs: 14, base: 0.14, spray: 0.6 }),
+        broadleaf(&Broadleaf { height: 17.0, radius: 5.6, seed: 7, layer: MAPLE, stems: 1, boughs: 34, base: 0.14, spray: 0.62 }),
+        broadleaf(&Broadleaf { height: 13.0, radius: 4.0, seed: 8, layer: MAPLE, stems: 1, boughs: 27, base: 0.16, spray: 0.55 }),
+        broadleaf(&Broadleaf { height: 7.5, radius: 2.3, seed: 9, layer: MAPLE, stems: 1, boughs: 19, base: 0.14, spray: 0.45 }),
         conifer(&Conifer { height: 23.0, radius: 3.0, seed: 10, layer: LARCH, whorls: 1.1, hang: 0.45, rise: 0.05, base: 0.16 }),
-        broadleaf(&Broadleaf { height: 2.6, radius: 1.7, seed: 11, layer: ALDER, stems: 6, boughs: 9, base: 0.12, spray: 0.5 }),
-        broadleaf(&Broadleaf { height: 1.7, radius: 1.3, seed: 12, layer: ALDER, stems: 5, boughs: 7, base: 0.10, spray: 0.45 }),
+        broadleaf(&Broadleaf { height: 2.6, radius: 1.7, seed: 11, layer: ALDER, stems: 6, boughs: 9, base: 0.12, spray: 0.34 }),
+        broadleaf(&Broadleaf { height: 1.7, radius: 1.3, seed: 12, layer: ALDER, stems: 5, boughs: 7, base: 0.10, spray: 0.30 }),
     ]
 }
 
@@ -463,7 +472,7 @@ impl Drawing {
         };
         let foot = vec3(0.0, -1.0, -0.4);
         for k in 0..7 {
-            self.stroke(foot, twig(k) * 0.95 - Vec3::Z * 0.3, (0.016, 0.005), vec3(0.12, 0.09, 0.06));
+            self.stroke(foot, twig(k) * 0.95 - Vec3::Z * 0.3, (0.009, 0.004), vec3(0.09, 0.085, 0.045));
         }
         for i in 0..count {
             // From behind to the front
@@ -524,7 +533,7 @@ pub fn sprays() -> Vec<(Vec<Dab>, Vec3)> {
                     maple
                 }
                 6 => {
-                    d.leaves(75, 0.22, ALDER_LEAF, alder);
+                    d.leaves(56, 0.29, ALDER_LEAF, alder);
                     alder
                 }
                 _ => {

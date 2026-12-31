@@ -38,8 +38,11 @@ pub struct Globals {
 pub struct Layouts {
     /// Group 0 of passes that make the light's textures: the globals, samplers and noise (shaders/common.wgsl).
     pub plain: wgpu::BindGroupLayout,
-    /// Group 0 of every other pass: those, and the light and air (shaders/world.wgsl).
+    /// Group 0 of passes with lit colors: those, and the light and air (shaders/world.wgsl).
     pub world: wgpu::BindGroupLayout,
+    /// Group 0 of the opaque pass and of what decides where things stand: those, and the terrain and the wind (shaders/world.wgsl). Not one with
+    /// `world`, as WebGPU promises only 16 textures to a stage.
+    pub land: wgpu::BindGroupLayout,
     /// Group 1 of shadow passes: the cascade's matrix (shaders/shadow_view.wgsl), at a dynamic offset.
     pub cascade: wgpu::BindGroupLayout,
 }
@@ -53,13 +56,14 @@ pub struct Frame<'a> {
     pub quality: Quality,
     pub plain: &'a wgpu::BindGroup,
     pub world: &'a wgpu::BindGroup,
+    pub land: &'a wgpu::BindGroup,
     pub encoder: &'a mut wgpu::CommandEncoder,
     /// For a layer that tells the times of its own passes apart, while anyone asks for them.
     pub times: Option<&'a mut Times>,
 }
 
-/// Something that stands in the world. In every pass that it is given, group 0 is set (`Layouts::world`; in shadow passes `plain`, and group
-/// 1 the cascade); a layer's own groups start at 1, in shadow passes at 2.
+/// Something that stands in the world. In every pass that it is given, group 0 is set (`Layouts::land` in the opaque one, `world` in that of the glass; in shadow
+/// passes `plain`, and group 1 the cascade); a layer's own groups start at 1, in shadow passes at 2.
 pub trait Layer {
     fn name(&self) -> &'static str;
     /// Uploads, culling, compute.

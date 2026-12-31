@@ -15,7 +15,7 @@ struct Globals {
   sun: vec4f,               // Toward the sun; w: illuminance above the atmosphere [klx]
   moon: vec4f,              // Toward the moon; w: the same
   size: vec4f,              // Of the picture as rendered [px], and 1 / size
-  out_size: vec4f,          // Of the canvas
+  out_size: vec4f,          // Of what is averaged over time: the canvas's, at the low level the same as `size`
   jitter: vec4f,            // Of this frame and of the last [clip units]
   lens: vec4f,              // tan(half the vertical field of view), aspect, near plane [m], exposure (luminance times this is 1 at white)
   clock: vec4f,             // Time [s, wraps at 4096], frame number (wraps at 65536), hour, day of the year
@@ -28,7 +28,7 @@ struct Globals {
   cascade_depth: vec4f,     // From each one's near plane to its far one, along the light [m]
   light: vec4f,             // Toward what lights the world and throws the shadows, the sun or, once that is well down, the moon; w: its illuminance above the atmosphere [klx]
   picture: vec4f,           // Level of quality (0 to 3); 1 if all stands still and frames are averaged; night to the eye (0 to 1); aperture [m]
-  focus: vec4f,             // Distance in focus [m]; the exposure over the last frame's; spare
+  focus: vec4f,             // Distance in focus [m]; the exposure over the last frame's; pixels of the picture as rendered to one of the canvas; and to one of the light from around
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -119,8 +119,11 @@ struct GBuffer {
   @location(3) motion: vec2f,   // rg16float: uv now less uv in the last frame, without jitter
 };
 // `rel` and `moved` as in uv_before
-fn gbuffer(s: Surface, rel: vec3f, moved: vec3f) -> GBuffer {
+fn motion_of(rel: vec3f, moved: vec3f) -> vec2f {
   let p = globals.view_proj_plain * vec4f(rel, 1.0);
-  let now = vec2f(0.5 + 0.5 * p.x / p.w, 0.5 - 0.5 * p.y / p.w);
-  return GBuffer(vec4f(s.albedo, s.occlusion), vec4f(oct_encode(s.normal), s.roughness, f32(s.kind) / 3.0), vec4f(s.metal, s.through, s.coat, 0.0), now - uv_before(rel, moved));
+  return vec2f(0.5 + 0.5 * p.x / p.w, 0.5 - 0.5 * p.y / p.w) - uv_before(rel, moved);
 }
+fn gbuffer_moving(s: Surface, motion: vec2f) -> GBuffer {
+  return GBuffer(vec4f(s.albedo, s.occlusion), vec4f(oct_encode(s.normal), s.roughness, f32(s.kind) / 3.0), vec4f(s.metal, s.through, s.coat, 0.0), motion);
+}
+fn gbuffer(s: Surface, rel: vec3f, moved: vec3f) -> GBuffer { return gbuffer_moving(s, motion_of(rel, moved)); }
