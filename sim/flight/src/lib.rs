@@ -10,7 +10,7 @@ pub mod ground;
 pub mod telemetry;
 
 pub use air::{Air, AirSample, Weather};
-pub use airplane::{Airplane, Controls, Launch, Pose};
+pub use airplane::{Airplane, Controls, Damage, Launch, Pose, Steady};
 pub use ground::{FlatGround, Ground, Surface};
 pub use telemetry::Telemetry;
 

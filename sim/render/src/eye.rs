@@ -65,9 +65,9 @@ impl Eye {
 
 /// log2 of the factor from luminance to the picture that suits what is seen under so much light [klx].
 fn wanted(bins: &[u32], light: f64) -> f64 {
-    // A white wall under that light comes out at 2.5 by day, where the film's curve still tells it from a cloud; at night all is left darker
+    // A white wall under that light comes out at 3 by day, where the film's curve still tells it from a cloud; at night all is left darker
     let dim = 0.55 * (1.0 - light.log10()).max(0.0);
-    let incident = (2.5 * std::f64::consts::PI / light).log2() - dim;
+    let incident = (3.0 * std::f64::consts::PI / light).log2() - dim;
     // The mean of the logarithms, without the darkest third and the brightest twentieth
     let all: f64 = bins.iter().map(|&n| n as f64).sum();
     let (low, high) = (all * 0.33, all * 0.95);
@@ -101,8 +101,8 @@ mod tests {
         let card = 0.18 * light / std::f64::consts::PI;
         assert!((wanted(&seen(card), light).exp2() * card / GREY - 1.0).abs() < 0.8);
         // A blue sky of 5 kcd/m² comes out brighter than grey under dusk's light, and a cloud of 20 no whiter than white by day
-        assert!(wanted(&seen(20.0), light).exp2() * 20.0 < 1.5);
+        assert!(wanted(&seen(20.0), light).exp2() * 20.0 < 1.8);
         // By moonlight (0.3 lx) all is darker than by day
-        assert!(wanted(&seen(1.8e-5), 3e-4).exp2() * 1.8e-5 < 0.12);
+        assert!(wanted(&seen(1.8e-5), 3e-4).exp2() * 1.8e-5 < 0.15);
     }
 }

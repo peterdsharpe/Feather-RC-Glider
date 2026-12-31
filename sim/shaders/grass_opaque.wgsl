@@ -34,7 +34,7 @@ struct Out {
   // Down in the canopy little light comes: of the sky always; of the sun, where the shadow map has no blades, here
   let deep = max(1.0 - v.at.w, 0.0);
   let sky = exp(-1.9 * deep);
-  let sun = exp(-0.9 * deep / clamp(globals.sun.z + 0.25, 0.3, 1.0));
+  let sun = exp(-0.9 * deep / clamp(globals.light.z + 0.25, 0.3, 1.0));
   color *= mix(1.0, sun, smoothstep(2.5, 5.5, length(v.rel)));
   var s = surface(color, n, mix(0.42, 0.75, saturate(far * 2.0)));
   s.kind = KIND_LEAF;

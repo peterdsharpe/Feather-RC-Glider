@@ -75,14 +75,17 @@ impl CloudMap {
     }
 }
 
-/// Far from any cloud: 600 m under its base.
+/// Far from any cloud.
 fn empty(base: f64) -> Vec<[f32; 4]> {
-    vec![[-600.0, 1.0, base as f32, 0.0]; MAP * MAP]
+    vec![[-0.5, 1.0, base as f32, 0.0]; MAP * MAP]
 }
 
+/// A dome is half an ellipsoid. What is drawn is the square of its height, and how steeply that falls outward [km^2 and km]: both are smooth right
+/// through its rim, so that the map's texels do not show in the clouds.
 fn draw(map: &mut [[f32; 4]], d: &Dome) {
     let texel = SIDE / MAP as f64;
-    let reach = d.radius * (1.0 + 600.0 / d.height).sqrt(); // To where it is 600 m under its base
+    let (radius, height) = (d.radius / 1000.0, d.height / 1000.0);
+    let reach = d.radius * (1.0 + 0.5 / (height * height)).sqrt().min(3.5); // To where it is as low as `empty`, or far enough
     let span = |v: f64| {
         let place = |v: f64| ((v / SIDE + 0.5) * MAP as f64 - 0.5).clamp(0.0, MAP as f64);
         place(v - reach).ceil() as usize..place(v + reach).ceil() as usize
@@ -91,12 +94,10 @@ fn draw(map: &mut [[f32; 4]], d: &Dome) {
         for i in span(d.at.x) {
             let p = dvec2(i as f64 + 0.5, j as f64 + 0.5) * texel - SIDE / 2.0;
             let q = p.distance_squared(d.at) / (d.radius * d.radius);
-            let top = if q < 1.0 { d.height * (1.0 - q).sqrt() } else { d.height * (1.0 - q) };
+            let square = (height * height * (1.0 - q)) as f32;
             let m = &mut map[j * MAP + i];
-            if top as f32 > m[0] {
-                // How steep the dome is here: what is a metre up to its top may be much less sideways
-                let steep = d.height / d.radius * q.sqrt() / (1.0 - q).abs().max(0.12).sqrt();
-                *m = [top as f32, (1.0 / (1.0 + steep * steep).sqrt()) as f32, d.base as f32, d.torn as f32];
+            if square > m[0] {
+                *m = [square, (2.0 * height * height * q.sqrt() / radius) as f32, d.base as f32, d.torn as f32];
             }
         }
     }
@@ -122,8 +123,8 @@ fn domes(scene: &Scene, drift: DVec2) -> Vec<Dome> {
     let n = (SIDE / 2.0 / APART).ceil() as i64;
     let first = (-drift / APART).floor();
     let seed = w.day as i64 * 977;
-    // Clouds of random places cover 1 - exp(-their area) of the sky; 0.62 is the mean of what `cumulus` makes of a radius squared, over a life
-    let size = APART * (-(1.0 - cover).ln() / (std::f64::consts::PI * 0.62)).sqrt();
+    // Clouds of random places cover 1 - exp(-their area) of the sky; 0.48 is the mean of what `cumulus` makes of a radius squared, over a life
+    let size = APART * (-(1.0 - cover).ln() / (std::f64::consts::PI * 0.48)).sqrt();
     for j in -n..=n {
         for i in -n..=n {
             let cell = first + dvec2(i as f64, j as f64);
@@ -134,7 +135,7 @@ fn domes(scene: &Scene, drift: DVec2) -> Vec<Dome> {
             if !scene.thermals.is_empty() && at.length() < VALLEY {
                 continue;
             }
-            cumulus(&mut all, at, size * (0.35 + 1.1 * key(life + 4).powi(2)), turn.fract(), growth, w.cloud_base + 50.0 * (key(life + 5) - 0.5), |k| key(life + 6 + k));
+            cumulus(&mut all, at, size * (0.22 + 1.5 * key(life + 4).powi(3)), turn.fract(), growth, w.cloud_base + 50.0 * (key(life + 5) - 0.5), |k| key(life + 6 + k));
         }
     }
     for t in &scene.thermals {
@@ -148,14 +149,14 @@ fn cumulus(all: &mut Vec<Dome>, at: DVec2, radius: f64, life: f64, growth: f64, 
     let grown = (life / 0.3).min(1.0) * (1.0 - ((life - 0.75) / 0.25).max(0.0)).sqrt();
     let torn = ((life - 0.6) / 0.4).max(0.0);
     let r = radius * grown.sqrt();
-    if r < 60.0 {
+    if r < 70.0 {
         return;
     }
     let crowd = 4 + (r / 90.0).min(9.0) as i64;
     for k in 0..crowd {
         let (a, out) = (std::f64::consts::TAU * chance(3 * k), 0.75 * (k as f64 / crowd as f64).sqrt());
         let own = r * (0.62 - 0.3 * out + 0.18 * chance(3 * k + 1));
-        let high = own * (0.7 + 1.0 * chance(3 * k + 2)) * (0.45 + 1.25 * growth) * (1.0 - 0.45 * torn);
+        let high = own * (0.7 + 0.6 * chance(3 * k + 2)) * (0.4 + 0.9 * growth) * (1.0 - 0.45 * torn);
         all.push(Dome { at: at + dvec2(a.cos(), a.sin() * 0.8) * r * out, radius: own, height: high.clamp(50.0, HIGHEST * growth.max(0.45) * 0.9), base, torn });
     }
 }
@@ -165,7 +166,7 @@ fn over_thermal(all: &mut Vec<Dome>, t: &Thermal, size: f64, growth: f64, base: 
     let at = dvec2(t.x + t.lean[0] * base, t.y + t.lean[1] * base);
     let strength = t.strength.clamp(0.0, 1.0);
     let key = |k: i64| hash((t.radius * 1000.0) as i64, 7, k);
-    let radius = (size * (0.35 + 1.1 * key(1).powi(2))).min(t.radius * 9.0);
+    let radius = (size * (0.22 + 1.5 * key(1).powi(3))).min(t.radius * 9.0);
     cumulus(all, at, radius * strength.sqrt(), 0.4, growth, base + 50.0 * (key(2) - 0.5), |k| key(6 + k));
 }
 
@@ -186,7 +187,7 @@ mod tests {
     fn scene(hour: f64, cover: f64, time: f64) -> Scene {
         let weather = flight::Weather { hour, cloud_cover: cover, ..Default::default() };
         let camera = Camera::looking(DVec3::ZERO, DVec3::Y, 1.0);
-        let airplane = flight::Airplane::launched(flight::Launch { height: 1.8, speed: 2.4, pitch: 0.0, heading: 0.0 }, &flight::FlatGround, &flight::air::StillAir { elevation: 0.0 }, 0.0).pose();
+        let airplane = flight::Pose::still(DVec3::ZERO, glam::DQuat::IDENTITY);
         Scene { time, dt: 0.02, camera, weather, airplane, gust: 0.0, wind: DVec3::X, wind_map: vec![], wind_corner: [0.0; 2], thermals: vec![], lines: vec![] }
     }
 
@@ -198,7 +199,7 @@ mod tests {
                 let s = scene(13.0, cover, 700.0 * k as f64);
                 let mut map = empty(1500.0);
                 domes(&s, DVec2::ZERO).iter().for_each(|d| draw(&mut map, d));
-                mean += map.iter().filter(|m| m[0] > 30.0).count() as f64 / map.len() as f64 / 6.0;
+                mean += map.iter().filter(|m| m[0] > 0.001).count() as f64 / map.len() as f64 / 6.0;
             }
             assert!((mean - cover).abs() < 0.25 * cover, "{mean} for {cover}");
         }
