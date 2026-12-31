@@ -3,7 +3,7 @@
 <canvas id="view"></canvas>
 <script src="/dist/app.js"></script>
 <script type="module">
-// The module alone, without the page's instruments: for looking at the world. ?assets=name,name loads assets/<name> each.
+// The module alone, without the page's instruments: for looking at the world. ?level=low: made for a small GPU.
 const canvas = document.getElementById('view'), query = new URLSearchParams(location.search);
 canvas.width = innerWidth; canvas.height = innerHeight;
 try {
@@ -17,7 +17,7 @@ try {
   const files = new Map(await Promise.all(list.map(async name => [name.replace(/\.gz$/, ''), await load(name)])));
   await wasm_bindgen({ module_or_path: '/dist/app_bg.wasm' });
   const { Simulator } = wasm_bindgen;
-  window.sim = await Simulator.create(canvas, files, 1);
+  window.sim = await Simulator.create(canvas, files, 1, query.get('level') ?? undefined);
   window.names = Simulator.telemetry_names().split(' ');
   window.read = () => Object.fromEntries([...sim.telemetry()].map((v, i) => [names[i], v]));
   if (!query.has('still')) { const go = t => { sim.frame(t); requestAnimationFrame(go); }; requestAnimationFrame(go); }
