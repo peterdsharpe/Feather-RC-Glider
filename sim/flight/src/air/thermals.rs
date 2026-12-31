@@ -184,12 +184,17 @@ impl Thermals {
         self.w_star * x.cbrt() * (1.0 - 1.1 * x).max(0.0)
     }
 
+    /// How high air has come some time after it left the ground [m]: it rises faster the higher it is, as the updraft does.
+    #[inline]
+    fn reached(&self, age: f64) -> f64 {
+        let x = 1.2 * age.max(0.0) / self.turnover;
+        self.depth * x * x.sqrt()
+    }
+
     /// How much of a plume there is at a height: the first air rises through it, and when the source is spent the last air follows.
     #[inline]
     fn there(&self, plume: &Plume, h: f64, t: f64) -> f64 {
-        // Air that rises as the updraft at each height does is at depth x (1.2 age / turnover)^(3/2)
-        let reached = |age: f64| if age > 0.0 { self.depth * (1.2 * age / self.turnover).powf(1.5) } else { 0.0 };
-        let (front, end) = (reached(t - plume.born), reached(t - plume.born - plume.fed));
+        let (front, end) = (self.reached(t - plume.born), self.reached(t - plume.born - plume.fed));
         let before = if front > 0.0 { 1.0 - smooth((h / front - 0.6) / 0.6) } else { 0.0 };
         let after = if end > 0.0 { smooth((h / end - 0.6) / 0.6) } else { 1.0 };
         before * after
@@ -329,7 +334,6 @@ impl Thermals {
 
     /// Those that are there now.
     pub fn now(&self, t: f64) -> Vec<Thermal> {
-        let reached = |age: f64| self.depth * (1.2 * age.max(0.0) / self.turnover).powf(1.5);
         let list = self.list.borrow();
         list.plumes
             .iter()
@@ -338,7 +342,7 @@ impl Thermals {
                 let at = self.center(p, 0.0, t);
                 let age = t - p.born;
                 let life = smooth(4.0 * age / self.turnover) * (1.0 - smooth((age - p.fed) / self.turnover));
-                Thermal { x: at.x, y: at.y, radius: self.radius(0.5 * self.depth), strength: p.strength * life, lean: self.lean.to_array(), top: reached(age).min(self.depth) }
+                Thermal { x: at.x, y: at.y, radius: self.radius(0.5 * self.depth), strength: p.strength * life, lean: self.lean.to_array(), top: self.reached(age).min(self.depth) }
             })
             .collect()
     }
