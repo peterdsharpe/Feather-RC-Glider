@@ -32,38 +32,50 @@ fn hidden(dir: vec3f) -> bool {
   textureStore(span_out, id.xy, vec4f(seen.near, seen.far, seen.mean, 0.0) / 1000.0);
 }
 
+// Cell by cell, one traced pixel and the three beside it, as they share their neighbours
 @compute @workgroup_size(8, 8) fn resolve(@builtin(global_invocation_id) id: vec3u) {
-  let size = vec2i(textureDimensions(clouds));
+  let size = vec2f(textureDimensions(clouds));
   let few = vec2i(textureDimensions(now));
-  let pixel = vec2i(id.xy);
-  let cell = min(pixel / 2, few - 1);
-  let uv = (vec2f(pixel) + 0.5) / vec2f(size);
-  // Where the traced pixels stand, a quarter of a cell off the middle of theirs
-  let near = uv - (vec2f(traced_corner()) - 0.5) / vec2f(size);
-  let fresh = textureSampleLevel(now, samp, near, 0.0);
-  let fresh_span = textureSampleLevel(now_span, samp, near, 0.0);
+  let cell = vec2i(id.xy);
   let own = textureLoad(now, cell, 0);
-  var span = textureLoad(now_span, cell, 0);
+  let own_span = textureLoad(now_span, cell, 0);
   var least = own;
   var most = own;
-  for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
-    let c = textureLoad(now, clamp(cell + vec2i(x, y), vec2i(0), few - 1), 0);
+  for (var k = 0; k < 9; k++) {
+    if (k == 4) { continue; }
+    let c = textureLoad(now, clamp(cell + vec2i(k % 3, k / 3) - 1, vec2i(0), few - 1), 0);
     least = min(least, c);
     most = max(most, c);
-  } }
-  let was = uv_before(ray_of(uv) * span.z * 1000.0, vec3f(0.0)) + globals.jitter.zw * vec2f(0.5, -0.5);
-  var c = fresh;
-  if (cloudy.made.x == 0.0 && globals.clock.y > 0.0 && all(was > vec2f(0.0)) && all(was < vec2f(1.0))) {
-    let slack = 0.1 * (most - least);
-    c = clamp(textureSampleLevel(clouds, samp, was, 0.0), least - slack, most + slack);
-    let old = textureSampleLevel(cloud_span, samp, was, 0.0);
-    // While the view turns, neighbours traced in different frames would stand out as dots along an edge
-    let moves = saturate(length((was - uv - globals.jitter.zw * vec2f(0.5, -0.5)) * vec2f(size)) * 0.5);
-    if (all(pixel - cell * 2 == traced_corner())) { c = mix(c, own, mix(0.3, 0.2, moves)); } else { c = mix(c, fresh, mix(0.03, 0.2, moves)); }
-    span = mix(old, span, 0.15);
   }
-  textureStore(now_out, id.xy, max(c, vec4f(0.0)));
-  textureStore(span_out, id.xy, span);
+  let corner = traced_corner();
+  if (least.a == 1.0) { // No cloud near, nor any light of one
+    for (var k = 0; k < 4; k++) {
+      textureStore(now_out, cell * 2 + vec2i(k & 1, k >> 1), own);
+      textureStore(span_out, cell * 2 + vec2i(k & 1, k >> 1), own_span);
+    }
+    return;
+  }
+  let slack = 0.1 * (most - least);
+  for (var k = 0; k < 4; k++) {
+    let at = vec2i(k & 1, k >> 1);
+    let uv = (vec2f(cell * 2 + at) + 0.5) / size;
+    // Where the traced pixels stand, a quarter of a cell off the middle of theirs
+    let near = uv - (vec2f(corner) - 0.5) / size;
+    let fresh = textureSampleLevel(now, samp, near, 0.0);
+    var span = own_span;
+    let was = uv_before(ray_of(uv) * span.z * 1000.0, vec3f(0.0)) + globals.jitter.zw * vec2f(0.5, -0.5);
+    var c = fresh;
+    if (cloudy.made.x == 0.0 && globals.clock.y > 0.0 && all(was > vec2f(0.0)) && all(was < vec2f(1.0))) {
+      c = clamp(textureSampleLevel(clouds, samp, was, 0.0), least - slack, most + slack);
+      let old = textureSampleLevel(cloud_span, samp, was, 0.0);
+      // While the view turns, neighbours traced in different frames would stand out as dots along an edge
+      let moves = saturate(length((was - uv - globals.jitter.zw * vec2f(0.5, -0.5)) * size) * 0.5);
+      if (all(at == corner)) { c = mix(c, own, mix(0.3, 0.2, moves)); } else { c = mix(c, fresh, mix(0.03, 0.2, moves)); }
+      span = mix(old, span, 0.15);
+    }
+    textureStore(now_out, cell * 2 + at, max(c, vec4f(0.0)));
+    textureStore(span_out, cell * 2 + at, span);
+  }
 }
 
 // What they let through of the light, as cloud_light reads it, some rows a frame

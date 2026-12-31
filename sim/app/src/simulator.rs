@@ -18,6 +18,8 @@ const RATE: f64 = 480.0;
 /// How often the flight is remembered, to go back to [Hz], and for how long [s].
 const KEPT: f64 = 10.0;
 const REWIND: f64 = 60.0;
+/// Share of the start after which all is made, and only waits to be drawn once.
+const MADE: f64 = 0.7;
 /// The help looks at the flight once in so many steps.
 const HELPED: usize = 8;
 
@@ -55,9 +57,14 @@ fn error(e: impl std::fmt::Display) -> JsValue {
 #[wasm_bindgen]
 impl Simulator {
     /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps; `level`: as for `set_quality`; the land's pictures stay as fine as it
-    /// says here. Rejects where the browser has no WebGPU.
-    pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, scale: f32, level: Option<String>) -> Result<Simulator, JsValue> {
+    /// says here. `tell` is called with how much of the start is done, 0 to 1. Rejects where the browser has no WebGPU.
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, scale: f32, level: Option<String>, tell: Option<js_sys::Function>) -> Result<Simulator, JsValue> {
         console_error_panic_hook::set_once();
+        let tell = |share: f64| {
+            if let Some(tell) = &tell {
+                let _ = tell.call1(&JsValue::NULL, &share.into());
+            }
+        };
         let mut files = Assets::default();
         assets.for_each(&mut |value, key| {
             let name = key.as_string().unwrap_or_default();
@@ -92,15 +99,36 @@ impl Simulator {
         let gpu = Gpu { device, queue, screen: config.format };
         files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
         let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
-        let renderer = Renderer::new(gpu, size, Quality { scale, level: Level::named(level.as_deref().unwrap_or("high")), ..Default::default() }, &mut files);
+        let renderer = Renderer::new(gpu, size, Quality { scale, level: Level::named(level.as_deref().unwrap_or("high")), ..Default::default() }, &mut files, &|share| tell(share * MADE)).await;
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
-        Ok(Simulator {
+        let mut made = Simulator {
             surface, config, renderer, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
-        })
+        };
+        made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
+        Ok(made)
+    }
+
+    /// Draws some frames of every kind before anyone sees them: a pipeline is only then compiled to its end, and a texture only then brought to the
+    /// graphics card, when something is first drawn with it. The last ones are as the flight begins, so that light and exposure have settled.
+    async fn warm_up(&mut self, tell: &dyn Fn(f64)) {
+        const FRAMES: usize = 6; // The far shadows' turns come round in four
+        let hour = self.weather.hour;
+        let kinds = [("onboard", 23.0), ("orbit", 12.0), ("pilot", hour), ("chase", hour)];
+        self.shown.air = true;
+        for (i, (view, hour)) in kinds.into_iter().enumerate() {
+            self.weather.hour = hour;
+            self.set_view(view);
+            for k in 0..FRAMES {
+                self.draw(1.0 / 60.0);
+                tell((i * FRAMES + k + 1) as f64 / (kinds.len() * FRAMES) as f64);
+                self.renderer.gpu.breathe().await;
+            }
+        }
+        (self.shown, self.cameras) = (Shown::default(), Cameras::default());
     }
 
     /// Flies on to `now` [ms, as requestAnimationFrame gives it] and draws.
@@ -245,20 +273,21 @@ impl Simulator {
     /// [m]) and its climb [m/s], and lets the day go on to that time. Nothing, and no time gone, if none comes.
     pub fn wait_for_lift(&mut self, height: f64) -> Vec<f32> {
         let z = self.ground.height(0.0, 0.0) + height;
+        let places: Vec<(f64, f64, DVec3)> = (0..32)
+            .map(|k| {
+                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 35.0 + 20.0 * (k / 16) as f64);
+                (heading, far, DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0))
+            })
+            .collect();
         for wait in 0..180 {
             let time = self.time + wait as f64 * 10.0;
-            let mut best = [0.0; 3];
-            for k in 0..48 {
-                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 30.0 + 15.0 * (k / 16) as f64);
-                let place = DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0);
-                let climb = self.air.updraft_at(place, time + 20.0).min(self.air.updraft_at(place, time + 60.0)); // As it is reached, and still later
-                if climb > best[2] {
-                    best = [heading.to_degrees(), far, climb];
-                }
-            }
-            if best[2] > 0.6 {
+            // As it is reached, and still later: a moment for all places, since the air lists its thermals for each moment anew
+            let [first, later] = [20.0, 60.0].map(|ahead| places.iter().map(|p| self.air.updraft_at(p.2, time + ahead)).collect::<Vec<f64>>());
+            let climb = |k: usize| first[k].min(later[k]);
+            let best = (0..places.len()).max_by(|&a, &b| climb(a).total_cmp(&climb(b))).unwrap_or(0);
+            if climb(best) > 0.6 {
                 self.time = time;
-                return best.map(|v| v as f32).to_vec();
+                return [places[best].0.to_degrees(), places[best].1, climb(best)].map(|v| v as f32).to_vec();
             }
         }
         vec![]

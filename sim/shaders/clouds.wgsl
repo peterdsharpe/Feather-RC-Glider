@@ -19,7 +19,15 @@ const CLOUD_DENSITY = 0.1;   // Extinction in their middle [1/m]: 0.4 g/m^3 of w
 const CIRRUS_HEIGHT = 7600.0; // [m, world z]: 9 km above the sea
 
 // How deep in a cloud a place is, before the noise [m; outside: less than 0], how high over its base, how torn it is, and how high the cloud is
-fn cloud_shape(p: vec3f) -> vec4f {
+fn cloud_shape(p: vec3f) -> vec4f { return cloud_shape_under(p, sheet_at(p.xy)); }
+// How high the sheet between the cumulus reaches over the base [m]
+fn sheet_at(at: vec2f) -> f32 {
+  if (cloudy.slab.z == 0.0) { return 0.0; }
+  let q = (at - cloudy.drift.xy) / 11000.0;
+  let a = textureSampleLevel(cloud_noise, samp_repeat, vec3f(q, 0.37), 0.0).a * 0.7 + textureSampleLevel(cloud_noise, samp_repeat, vec3f(q * 3.1, 0.71), 0.0).r * 0.3;
+  return min(900.0 * (a - mix(0.95, 0.12, sqrt(cloudy.slab.z))), 200.0 + 250.0 * cloudy.slab.z);
+}
+fn cloud_shape_under(p: vec3f, sheet: f32) -> vec4f {
   let m = textureSampleLevel(cloud_map, samp, p.xy / CLOUD_SIDE + 0.5, 0.0);
   var h = p.z - m.z;
   let k = max(h, 0.0) / 1000.0;
@@ -28,9 +36,6 @@ fn cloud_shape(p: vec3f) -> vec4f {
   var shape = vec4f(1000.0 * (m.x - k * k) / sqrt(m.y * m.y + 4.0 * k * k + 1e-4), h, m.w, top);
   if (h > 0.0 && shape.x > 0.0) { shape.x = min(shape.x, top - h); }
   if (cloudy.slab.z > 0.0) {
-    let q = (p.xy - cloudy.drift.xy) / 11000.0;
-    let a = textureSampleLevel(cloud_noise, samp_repeat, vec3f(q, 0.37), 0.0).a * 0.7 + textureSampleLevel(cloud_noise, samp_repeat, vec3f(q * 3.1, 0.71), 0.0).r * 0.3;
-    let sheet = min(900.0 * (a - mix(0.95, 0.12, sqrt(cloudy.slab.z))), 200.0 + 250.0 * cloudy.slab.z);
     let over = p.z - globals.weather.y;
     // One grows into the other over some 100 m
     let d = (sheet - over) * 0.8;
@@ -58,11 +63,11 @@ fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
 }
 
 // Optical depth toward the light: close by from the clouds themselves, farther from what clouds_picture.wgsl has laid down of it
-fn cloud_toward_light(p: vec3f, turn: f32, fine: bool) -> f32 {
+fn cloud_toward_light(p: vec3f, sheet: f32, turn: f32, fine: bool) -> f32 {
   let l = globals.light.xyz;
   let a = p + l * 22.0 * turn;
   let b = p + l * (22.0 + 60.0 * turn);
-  let near = cloud_density(a, cloud_shape(a), fine) * 22.0 + cloud_density(b, cloud_shape(b), fine) * 60.0;
+  let near = cloud_density(a, cloud_shape_under(a, sheet), fine) * 22.0 + cloud_density(b, cloud_shape_under(b, sheet), fine) * 60.0;
   return near + cloud_depth_at(p + l * 82.0);
 }
 fn cloud_depth_at(p: vec3f) -> f32 {
@@ -114,21 +119,22 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
     let step = max(22.0, t * 0.008) * 68.0 / f32(steps + 8);
     if (i == 0) { t += step * turn; }
     let p = eye + dir * t;
-    let shape = cloud_shape(p);
+    let sheet = sheet_at(p.xy); // The same for the few metres toward the light
+    let shape = cloud_shape_under(p, sheet);
     let clear = -shape.x - 0.5 * cloud_reach(shape);
     if (clear > step) { t += step * floor(clear / step); continue; } // By whole steps, or all rays would enter the cloud alike and show it in layers
     let d = cloud_density(p, shape, t < 7000.0); // Farther off a pixel is wider than the fine puffs
     if (d > 1e-5) {
       if (weight == 0.0) { seen.near = t; }
       seen.far = t + step;
-      let s = cloud_source(cloud_toward_light(p, turn, t < 3500.0) * lumps(p), c, shape, d, about);
+      let s = cloud_source(cloud_toward_light(p, sheet, turn, t < 3500.0) * lumps(p), c, shape, d, about);
       let pass_ = exp(-d * step);
       let part = seen.through * (1.0 - pass_);
       seen.light += s * part;
       mean += t * part;
       weight += part;
       seen.through *= pass_;
-      if (seen.through < 0.01) { seen.through = 0.0; break; }
+      if (seen.through < 0.03) { seen.light /= 1.0 - seen.through; seen.through = 0.0; break; } // What is behind looks like what was seen
     }
     t += step;
   }
@@ -151,6 +157,7 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
 fn cirrus(p: vec2f) -> f32 {
   let q = p - cloudy.drift.xy * 2.5;
   let patch_ = textureSampleLevel(cloud_noise, samp_repeat, vec3f(q / 90000.0, 0.61), 0.0).a;
+  if (patch_ <= 0.52) { return 0.0; }
   let bend = 2600.0 * (textureSampleLevel(cloud_noise, samp_repeat, vec3f(q / 70000.0, 0.13), 0.0).a - 0.5);
   let w = vec2f(dot(q, vec2f(0.87, 0.5)), dot(q, vec2f(-0.5, 0.87)) + bend);
   let a = textureSampleLevel(cloud_noise, samp_repeat, vec3f(w / vec2f(70000.0, 9000.0), 0.29), 0.0).a;

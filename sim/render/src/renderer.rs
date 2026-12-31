@@ -164,6 +164,7 @@ struct Last {
     exposure: f64,
     turn: DQuat,
     airplane: DVec3,
+    sun: DVec3,
 }
 
 impl Last {
@@ -176,6 +177,9 @@ impl Last {
         angle > 4.0 * 2.0 * (c.fov / 2.0).tan() / height
     }
 }
+
+/// Cosine of how far the sun moves between two frames only when the hour is set anew: 3 degrees, or 12 minutes.
+const ANOTHER_HOUR: f64 = 0.9986;
 
 pub struct Renderer {
     pub gpu: Gpu,
@@ -206,7 +210,15 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets) -> Self {
+    /// `tell`: how much of it is done, 0 to 1, each time that the browser may go on meanwhile.
+    pub async fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets, tell: &dyn Fn(f64)) -> Self {
+        const STEPS: f64 = 9.0;
+        let step = std::cell::Cell::new(0.0);
+        let breathe = async || {
+            step.set(step.get() + 1.0);
+            tell(step.get() / STEPS);
+            gpu.breathe().await;
+        };
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let shared = Shared::new(&gpu, quality, assets);
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
@@ -257,24 +269,30 @@ impl Renderer {
         );
         let cascade_views = cascade_views(&shared.shadow);
 
+        breathe().await;
         let eye = Eye::new(&gpu);
         let picture = Picture::new(&gpu, &layouts);
-        let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
+        breathe().await;
+        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets))];
+        breathe().await;
         let materials = Materials::new(&gpu, quality.level, assets);
-        let mut layers: Vec<Box<dyn Layer>> = vec![
-            Box::new(sky),
-            Box::new(Props::new(&gpu, &layouts, &materials, assets)),
-            Box::new(Airplane::new(&gpu, &layouts, assets)),
-            Box::new(crate::grass::Grass::new(&gpu, &layouts)),
-            Box::new(AirLines::new(&gpu, &layouts)),
-        ];
+        layers.push(Box::new(Props::new(&gpu, &layouts, &materials, assets)));
+        breathe().await;
+        layers.push(Box::new(Airplane::new(&gpu, &layouts, assets)));
+        breathe().await;
+        layers.push(Box::new(crate::grass::Grass::new(&gpu, &layouts)));
+        layers.push(Box::new(AirLines::new(&gpu, &layouts)));
+        breathe().await;
         if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, quality.level, assets) {
             layers.push(Box::new(trees));
         }
+        breathe().await;
         // Last, as most of it is hidden by what stands on it
         layers.push(Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, &materials, assets)));
+        breathe().await;
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
+        breathe().await;
         Self {
             gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
         }
@@ -396,7 +414,9 @@ impl Renderer {
         let aspect = self.targets.out.0 as f64 / self.targets.out.1 as f64;
         let view = DMat4::from_quat(c.turn.inverse());
         let proj = projection(c.fov, aspect, c.near);
-        if c.cut {
+        let sun = sun_direction(scene.weather.hour, scene.weather.day);
+        // Pictures under another light are of no use either: brought to dusk's exposure, noon would shine through it for a second
+        if c.cut || self.last.is_some_and(|l| l.sun.dot(sun) < ANOTHER_HOUR) {
             self.last = None;
             self.frame = 0;
         }
@@ -406,10 +426,9 @@ impl Renderer {
         let jitter = DVec4::new((halton(i, 2) - 0.5) * 2.0 / w, (halton(i, 3) - 0.5) * 2.0 / h, 0.0, 0.0);
         let plain = proj * view;
         let jittered = DMat4::from_translation(jitter.xyz()) * plain;
-        let sun = sun_direction(scene.weather.hour, scene.weather.day);
         let (light, power) = main_light(scene.weather.hour, scene.weather.day);
         let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
-        let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure, turn: c.turn, airplane: scene.airplane.position };
+        let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure, turn: c.turn, airplane: scene.airplane.position, sun };
         let before = self.last.replace(now).unwrap_or(now);
         let still = self.still && plain == before.view_proj && c.position == before.eye;
         let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)

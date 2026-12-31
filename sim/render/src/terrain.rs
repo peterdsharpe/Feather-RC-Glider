@@ -142,7 +142,7 @@ fn heights(gpu: &Gpu, layer: Option<&flight::ground::Heights>) -> wgpu::Texture 
         let mut next = Vec::with_capacity(half * half);
         for y in 0..half {
             let (a, b) = (&values[2 * y * n..][..2 * half], &values[(2 * y + 1) * n..][..2 * half]);
-            next.extend(a.chunks_exact(2).zip(b.chunks_exact(2)).map(|(a, b)| (a[0] + a[1] + b[0] + b[1]) / 4.0));
+            next.extend(a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0).map(|(a, b)| (a[0] + a[1] + b[0] + b[1]) / 4.0));
         }
         gpu.write(&t, mip, 0, bytemuck::cast_slice(&next));
         (values, n) = (std::borrow::Cow::Owned(next), half);

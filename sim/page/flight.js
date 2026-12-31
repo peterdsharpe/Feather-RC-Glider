@@ -122,6 +122,7 @@ window.FeatherSimulator = (function () {
       this.heading = Math.hypot(east, north) > 0.05 ? (Math.atan2(-east, -north) / DEG + 360) % 360 : 60; // (No wind: along the valley)
       const lift = this.lesson && this.lesson.lift ? this.sim.wait_for_lift(s.height) : [];
       if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
+      this.thermal = lift.length ? { x: lift[1] * Math.sin(lift[0] * DEG), y: lift[1] * Math.cos(lift[0] * DEG) } : null;
       this.pause(false);
       Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
@@ -158,12 +159,15 @@ window.FeatherSimulator = (function () {
     ///// Numbers
 
     // The airplane's own curve at this air's density and a bank, by the flight model (sim/flight/examples/polars.rs), or else by the design's
-    // analysis: that of the nearest density, with its speeds brought to this one. At a bank that it cannot hold: null
-    polar(bank, density) {
-      const key = `${bank}|${density.toFixed(2)}`;
+    // analysis: that of the nearest density, with its speeds brought to this one, and between ordinary and very smooth air as the wing meets it
+    // (`smooth`, 0 to 1). At a bank that it cannot hold: null
+    polar(bank, density, smooth = Math.round(10 * (this.smooth.smooth || 0)) / 10) {
+      const key = `${bank}|${density.toFixed(2)}|${smooth}`;
       if (!this.polars.has(key)) {
         const P = this.table, i = P.densities.reduce((a, d, k) => (Math.abs(d - density) < Math.abs(P.densities[a] - density) ? k : a), 0), s = Math.sqrt(P.densities[i] / density);
-        const rows = (P.polars[i][P.banks.indexOf(bank)] || []).map(([V, sink, CL, CD, elevator]) => ({ V: V * s, sink: sink * s, CL, CD, elevator }));
+        const b = P.banks.indexOf(bank), other = new Map(smooth && P.smooth ? (P.smooth[i][b] || []).map(q => [q[0], q]) : []); // Both at the same speeds
+        const mixed = (P.polars[i][b] || []).filter(q => !other.size || other.has(q[0])).map(q => (other.size ? q.map((v, k) => v + smooth * (other.get(q[0])[k] - v)) : q));
+        const rows = mixed.map(([V, sink, CL, CD, elevator]) => ({ V: V * s, sink: sink * s, CL, CD, elevator }));
         this.polars.set(key, rows.length > 3 ? rows : null);
       }
       return this.polars.get(key);
@@ -180,7 +184,7 @@ window.FeatherSimulator = (function () {
       if (this.began == null) this.began = t.time;
       t.time -= this.began; // Of this flight, and not of the day
       const ease = (key, value, slow) => (s[key] = s[key] == null || !dt ? value : s[key] + (value - s[key]) * (1 - Math.exp(-dt / slow)));
-      ease('bank', t.bank, 0.6); ease('wx', t.wind_x, 3); ease('wy', t.wind_y, 3);
+      ease('bank', t.bank, 0.6); ease('smooth', t.smooth, 3); ease('wx', t.wind_x, 3); ease('wy', t.wind_y, 3);
       // Energy by the speed through the air, as a total-energy variometer has it: by the speed over the ground it would swing in every circle in a wind
       t.energy = t.above_launch + t.airspeed ** 2 / 19.6133;
       t.drain = ease('drain', -t.drag_loss_rate, 0.5); t.push = ease('push', t.thrust_gain_rate, 0.5); t.netto = ease('netto', t.air_climb, 0.6);
@@ -191,7 +195,9 @@ window.FeatherSimulator = (function () {
       t.wind = Math.hypot(t.wind_x, t.wind_y);
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
       if (this.drawn % 6 === 0 && this.prefs.panes.span) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
-      t.toward = this.target ? Math.atan2(this.target.x - t.x, this.target.y - t.y) / DEG : null;
+      const mark = this.target || this.thermal;
+      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 12) this.thermal = null; // Found: from here on the variometer leads
+      t.toward = mark ? Math.atan2(mark.x - t.x, mark.y - t.y) / DEG : null;
       this.learn(t);
       t.known = this.known;
     }
@@ -492,8 +498,18 @@ window.FeatherSimulator = (function () {
     }
   }
 
-  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures
-  async function start(box, { files, design, kit, ended }) {
+  // The picture that the graphics card is likely to carry. Browsers name its maker and family, and not its strength: AMD's may be a part of the
+  // processor, so it starts in the middle, and `adapt` goes down from there. Phones and tablets have little memory for the land's pictures
+  function likely(adapter) {
+    const { vendor = '', architecture = '', isFallbackAdapter } = (adapter && adapter.info) || {};
+    const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    if (touch || !adapter || isFallbackAdapter || adapter.isFallbackAdapter || adapter.limits.maxTextureDimension2D < 16384) return 'low';
+    if (/nvidia/i.test(vendor)) return /kepler|maxwell/i.test(architecture) ? 'medium' : 'high';
+    return /apple|amd/i.test(vendor) || /xe-2|gen-12hp/i.test(architecture) ? 'medium' : 'low';
+  }
+
+  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
+  async function start(box, { files, design, kit, ended, tell }) {
     const module = window.featherModule();
     await module({ module_or_path: files.get('app.wasm') });
     files.delete('app.wasm');
@@ -502,11 +518,10 @@ window.FeatherSimulator = (function () {
     files.delete('page-polars.json');
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
-    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))));
+    const guess = likely(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })), asked = read('prefs', {}).picture;
+    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))), asked || guess, tell);
     Flight.names = module.Simulator.telemetry_names().split(' ');
-    // What the graphics card is likely to carry
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), vendor = ((adapter && adapter.info) || {}).vendor || '';
-    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, /nvidia|amd/i.test(vendor) ? 'high' : /apple/i.test(vendor) ? 'medium' : 'low', table);
+    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, guess, table);
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;
     return viewer;

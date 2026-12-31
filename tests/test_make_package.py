@@ -198,6 +198,7 @@ async function fly() {
   for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
   if (!$('.fly.flying')) throw new Error($('#fly').textContent);
   const flight = $('.fly').viewer, sim = window.standIn;
+  out.level = sim.level;
   out.files = Object.fromEntries([...sim.files].map(([k, v]) => [k, v.length]));
   key('Enter'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
   out.instruments = $('.pfd .line').textContent;
@@ -247,7 +248,7 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     data["designs"]["x"]["polar"] = dict(speed=V, sink_rate=[0.23, 0.18, 0.2, 0.31, 0.6], LD=[9, 13, 14, 11, 7.5], CL=[0.98, 0.76, 0.55, 0.35, 0.21], elevator=[4, 5, 6, 6, 7])
     (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
     page = make_package.write_page(tmp_path)
-    card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' } }) } });" \
+    card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 } }) } });" \
            "window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout;</script>"  # (The browser draws nothing in virtual time)
     page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{FLY}</script></body>"))
     run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", page.as_uri()],
@@ -258,6 +259,7 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert "error" not in seen, seen["error"]
     assert not seen["before"]["loaded"] and "MB" in seen["before"]["says"]
     assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
+    assert seen["level"] == "high"  # The first loading fits the graphics card
     assert seen["keys"][:2] == [1, 1] and seen["let_go"][:2] == [0, 0]
     assert "launch" in seen["instruments"] and "battery" in seen["instruments"]
     assert seen["unknown"][:2] == [0, 0] and "Move every stick" in seen["asked"]

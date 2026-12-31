@@ -28,53 +28,106 @@ Over the speeds that the airplane is flown at, 2.2 to 4.6 m/s, the sink agrees t
 
 - **Slower than 2.2 m/s, up to 6% less sink.** The lift falls off there over a few tenths of a degree; the lifting line spreads the first separation along the span,
   where AeroBuildup has all sections at one angle of attack. The stall itself agrees: a lift coefficient of 1.04 at most against 1.03, at 2.05 and 2.06 m/s.
-- **Faster than 4.7 m/s, 6 to 9% less sink.** The wing twists nose-down with speed, by 4.2° at the tip at 4.7 m/s against the design's 5.3°. The design takes the
+- **Faster than 4.7 m/s, 6 to 9% less sink.** The wing twists nose-down with speed, by 4.0° at the tip at 4.7 m/s against the design's 5.3°. The design takes the
   twisting moment of the section as built; here the aft section yields first (it bends up by 1.1° at the root, 0.4° at the tip), which relieves it. NeuralFoil's own confidence is under 0.75 there.
-- **The elevator is 0.4 to 1.6° less down.** At 2.37 m/s the design's AeroBuildup gives the wing a moment coefficient of -0.021 about the center of
-  gravity. AeroSandbox's own `LiftingLine` gives the same wing -0.042, and the strips here -0.040 (by what the tail balances). Three quarters of it is where the lift is: by the lifting line its middle is 26 mm further out than
-  by AeroBuildup, which on this swept wing is 3.7 mm further aft; the rest is the sections' own moments at their own angles of attack. The tail carries the difference. The built airplane will
-  probably need less down-trim than the design says.
+- **The elevator is 0.4 to 1.6° less down,** because AeroBuildup has the wing's lift further ahead. At 2.37 m/s it gives the wing a moment coefficient of -0.021 about the center of gravity;
+  AeroSandbox's own `LiftingLine` gives -0.042, and the strips here -0.040 (by what the tail balances). The lift's middle is 87.8 mm behind the root's leading edge by AeroBuildup, 91.5 by `LiftingLine` and 91.1 here. Of that,
+  3.1 mm (1.8% of the mean chord, 0.014 of moment: three quarters of the difference) is one fit in AeroBuildup, `neutral_point_deviation_due_to_unsweep`, which moves the lift of every strip ahead of its quarter chord. AeroSandbox's
+  vortex lattice has it 0.6 mm ahead on this planform, flat and thin: so the fit is some 2.5 mm too much for this wing, and the simulator, which has the lift on the quarter chords, 0.6 mm too little. The rest is the sections' own moments at
+  their own angles of attack. The tail carries the difference: by two methods against one, the built airplane will probably need less down-trim than the design says.
+
+In very smooth air (n_crit 11), which the wing meets where the gusts' rms is near none, the sink agrees with the design's own smooth polar to 2%, from 2.2 to 4.5 m/s. Both sink more there than in ordinary air below 3 m/s: the laminar bubble lasts longer.
+Between the two airs the model goes evenly, up to gusts of 0.1 m/s rms; the telemetry says where it is (`smooth`), and the page's polar goes with it.
+
+| Very smooth air, speed [m/s] | Sink: design | simulator | | More than in ordinary air: design | simulator |
+|---|---|---|---|---|---|
+| 2.23 | 0.195 | 0.195 | -0.1% | +4.2% | +7.4% |
+| 2.52 | 0.194 | 0.192 | -0.6% | +4.3% | +4.4% |
+| 2.85 | 0.209 | 0.208 | -0.5% | +2.6% | +1.6% |
+| 3.22 | 0.246 | 0.250 | +1.6% | -0.4% | +0.1% |
+| 3.64 | 0.329 | 0.333 | +1.1% | -0.4% | +0.1% |
+| 4.11 | 0.483 | 0.481 | -0.3% | +0.2% | +0.5% |
 
 ### Turns, by elevator and rudder
 
-| Bank [deg] | Speed [m/s] | Sink: design | simulator | | Elevator, rudder, sideslip [deg]: design | simulator |
-|---|---|---|---|---|---|---|
-| 5 | 2.45 | 0.186 | 0.183 | -1.5% | 5.5, 5.2, 2.3 | 3.9, 3.6, 3.3 |
-| 10 | 2.56 | 0.201 | 0.194 | -3.9% | 6.3, 11.1, 4.5 | 3.9, 6.5, 6.1 |
-| 15 | 2.63 | 0.218 | 0.206 | -5.2% | 3.0, 9.7, 8.5 | 2.3, 8.4, 9.0 |
-| 20 | 2.85 | 0.233 | 0.229 | -1.8% | 0.1, 9.2, 8.7 | 0.3, 10.1, 9.7 |
-| 25 | 2.99 | 0.262 | 0.257 | -1.7% | -3.6, 10.6, 10.7 | -2.7, 11.7, 10.2 |
-| 30 | 3.16 | 0.296 | 0.316 | +7.0% | -6.8, 9.8, 12.5 | -6.6, 17.7, 7.3 |
+| Bank [deg] | Speed [m/s]: design | simulator | Sink: design | simulator | | Elevator, rudder, sideslip [deg]: design | simulator |
+|---|---|---|---|---|---|---|---|
+| 5 | 2.45 | 2.45 | 0.186 | 0.183 | -1.7% | 5.5, 5.2, 2.3 | 3.8, 3.6, 3.3 |
+| 10 | 2.56 | 2.56 | 0.201 | 0.193 | -4.0% | 6.3, 11.1, 4.5 | 3.9, 6.6, 6.1 |
+| 15 | 2.63 | 2.63 | 0.218 | 0.206 | -5.4% | 3.0, 9.7, 8.5 | 2.1, 8.3, 9.3 |
+| 20 | 2.85 | 2.85 | 0.233 | 0.230 | -1.4% | 0.1, 9.2, 8.7 | 0.4, 10.1, 9.6 |
+| 25 | 2.99 | 2.99 | 0.262 | 0.257 | -1.8% | -3.6, 10.6, 10.7 | -2.7, 11.7, 10.2 |
+| 30 | 3.16 | 3.16 | 0.296 | 0.307 | +3.9% | -6.8, 9.8, 12.5 | -6.8, 16.3, 8.3 |
+| 35 | 3.37 | 3.32 | 0.342 | 0.353 | +3.3% | -9.3, 5.2, 16.2 | -11.8, -12.6, 26.6 |
+| 40 | 3.68 | 3.48 | 0.409 | 0.350 | -14.4% | -11.0, 6.3, 14.2 | -13.0, -0.2, 20.1 |
 
-Shallow turns find a cheaper trim, with less of both controls, because of that same difference in the wing's moment; so 4 to 5% less sink at 10 and 15°. Here 30° is close to the steepest bank that
-the V-tail can hold: only near 3.2 m/s, against ruddervators at 24°. The design's trims go on to 40°.
+At the design's own speeds, or where none is found there (35° and 40°) at the nearest in steps of 0.05 m/s; all within the ruddervators' stops of 25°. Up to 25° the turns sink 1 to 5% less, with less of both controls in the shallow ones; at 30° 4% more.
+A steep turn can be held in more than one way: by the rudder, or in a sideslip of 20° and more that rolls the airplane into its dihedral, and which of them exists changes over a few hundredths of a metre a second. At 35° there is
+one with 19° of sideslip, 0.308 m/s of sink and hardly any rudder at 3.27 m/s, and at 40° one with 15° and 0.354 m/s at 3.43 m/s, close to the controls that the design has there but slower. So the V-tail holds
+40° of bank, as the design says, though at 35 and 40° only at some speeds; steeper ones were not tried.
 
 ### Climbs, the cell at 3.7 V
 
-| Throttle | Speed [m/s] | Climb [m/s]: design | simulator | Shaft [rev/min] | | Thrust [N] | |
-|---|---|---|---|---|---|---|---|
-| 100% | 4.06 | 1.72 | 1.60 | 5961 | 5970 | 0.357 | 0.357 |
-| 100% | 4.60 | 1.64 | 1.49 | 6000 | 6013 | 0.340 | 0.340 |
-| 60% | 3.47 | 0.67 | 0.54 | 4486 | 4498 | 0.184 | 0.184 |
-| 60% | 4.07 | 0.57 | 0.49 | 4547 | 4554 | 0.171 | 0.171 |
+| Throttle | Speed [m/s] | Climb [m/s]: design | simulator | without the stream | Shaft [rev/min] | | Thrust [N] | |
+|---|---|---|---|---|---|---|---|---|
+| 100% | 4.05 | 1.72 | 1.60 (-7%) | 1.74 (+1%) | 5961 | 5960 | 0.357 | 0.357 |
+| 100% | 4.60 | 1.64 | 1.53 (-7%) | 1.69 (+3%) | 6000 | 6000 | 0.340 | 0.340 |
+| 60% | 3.47 | 0.67 | 0.62 (-8%) | 0.68 (+2%) | 4486 | 4486 | 0.184 | 0.184 |
+| 60% | 4.07 | 0.58 | 0.52 (-10%) | 0.60 (+4%) | 4546 | 4545 | 0.171 | 0.171 |
 
-The motor and the propeller agree to 0.3%. The climb is 7 to 19% slower (0.08 to 0.15 m/s), and for one reason: the stream of the propeller, which the design leaves out, here blows over the
-root of the wing, the pod and the tail, at nearly twice the airspeed. Without it the same flights climb at 1.75 m/s (full throttle, 4.05 m/s) and 0.60 (60%), 2 and 4% more than the design's, whose climb is on the wing as built, not twisted by the air.
+Settled: the climb is the mean of 20 s after two minutes of a pilot who holds the nose (after half a minute it still swung by half a metre a second at 60%, which an earlier version of this table had averaged). The motor and the propeller agree to 0.1%. The
+climb is 7 to 10% slower than the design's (0.05 to 0.12 m/s), and for one reason: the stream of the propeller, which the design leaves out, blows here over the root of the wing, the pod and the tail. Without it the same
+flights climb 1 to 4% faster than the design's, whose climb is on the wing as built, not twisted by the air.
 
 ### Small disturbances
 
-| At 2.37 m/s | Phugoid [1/s] | Dutch roll [1/s] | Spiral [1/s] | A plunge falls to 1/e in | A roll in |
-|---|---|---|---|---|---|
-| design (`asb.get_modes`) | -0.25 ± 1.32i | -2.98 ± 3.35i | -0.53 | 29 ms | 9 ms |
-| simulator | -0.34 ± 1.42i | -3.39 ± 2.88i | -0.60 | 58 ms | 38 ms |
-| simulator, without the air's mass | -0.18 ± 1.27i | -3.44 ± 2.81i | -0.49 | 42 ms | 17 ms |
-| simulator, without either | -0.23 ± 1.20i | -3.58 ± 2.95i | -0.48 | 29 ms | 17 ms |
-| simulator, without memory | -0.38 ± 1.26i | -3.35 ± 2.92i | -0.59 | 38 ms | 12 ms |
+| Speed [m/s] | | Phugoid [1/s] | Dutch roll [1/s] | Spiral [1/s] | A plunge falls to 1/e in | A roll in |
+|---|---|---|---|---|---|---|
+| 2.37 | design (`asb.get_modes`) | -0.25 ± 1.32i | -2.98 ± 3.35i | -0.53 | 29 ms | 9 ms |
+| | simulator | -0.22 ± 1.36i | -3.34 ± 2.93i | -0.59 | 58 ms | 42 ms |
+| | simulator, the wing's shape held | -0.27 ± 1.49i | -3.51 ± 2.77i | -0.46 | 67 ms | 42 ms |
+| | simulator, without the air's mass | -0.17 ± 1.15i | -3.43 ± 2.95i | -0.49 | 42 ms | 17 ms |
+| | simulator, without memory | -0.28 ± 1.28i | -3.39 ± 2.97i | -0.58 | 38 ms | 12 ms |
+| | simulator, without either | -0.25 ± 1.16i | -3.58 ± 3.05i | -0.47 | 29 ms | 17 ms |
+| 2.80 | design (`asb.get_modes`) | -0.35 ± 0.65i | -4.16 ± 4.21i | -0.22 | 28 ms | 13 ms |
+| | simulator | -0.31 ± 1.11i | -4.82 ± 2.62i | -0.80 | 46 ms | 33 ms |
+| | simulator, the wing's shape held | -0.37 ± 1.27i | -5.11 ± 2.40i | -0.57 | 58 ms | 33 ms |
+| 3.50 | design (`asb.get_modes`) | -0.30 ± 0.94i | -4.19 ± 4.71i | -0.40 | 23 ms | 8 ms |
+| | simulator | -0.16 ± 0.24i | -4.62 ± 2.74i | -1.17 | 38 ms | 12 ms |
+| | simulator, the wing's shape held | -0.38 ± 0.77i | -4.98 ± 2.71i | -0.83 | 46 ms | 29 ms |
 
-- The slow motions are the design's: phugoid, Dutch roll and spiral within a sixth. (The lift curve kinks near this glide, so the design's own derivatives change by a third between 2.25 and 2.6 m/s.)
-- **A roll dies out in 38 ms, not 9.** The air that goes along with the wing has 1.6 times the whole airplane's own moment of inertia in roll (17 to 38 ms), and its new lift comes over some chords of flight. The design's 9 ms
-  also rests on a lift slope at a kink; an ordinary one gives the 17 ms that the simulator has without the air's mass.
+- **At 2.4 m/s the slow motions are the design's:** phugoid, Dutch roll and spiral within an eighth. Faster, the Dutch roll swings 40% slower than the design's and the spiral closes three times as fast; the design's own numbers wander with the kinks in its
+  lift curve (its phugoid at 2.8 m/s, or a divergence at 2.9), but that is not shown to be all of it.
+- **At 3.5 m/s the phugoid is nearly gone,** -0.2 ± 0.2i (its fit moves by 0.1 with the window) against the design's -0.30 ± 0.94i, which `asb.get_modes` has for a wing that keeps its shape. With the shape held it is -0.38 ± 0.77i here too. The next section says why.
+- **A roll dies out in some 40 ms, not 9.** The air that goes along with the wing has 1.6 times the whole airplane's own moment of inertia in roll, and its new lift comes over some chords of flight. The design's 9 ms
+  also rests on a lift slope at a kink; an ordinary one gives the 17 ms that the simulator has without the air's mass. (At 3.5 m/s a third is left after 12 ms, because the wing twists with the roll, but a sixth only after 50.)
 - **A plunge dies out in 58 ms, not 29,** for the same two reasons: 39 g of air go with the 67 g of airplane when it moves up or down (rho pi c²/4 a metre of a wing with chords of 0.19 to 0.09 m, 4% less for its ends).
+
+### Faster than 3.3 m/s it hardly holds its speed
+
+| Elevator [deg] at [m/s] | 2.4 | 2.8 | 3.3 | 3.5 | 3.7 | 4.0 | 4.5 | 5.0 | 5.5 | Let go at 4.5, after a minute at |
+|---|---|---|---|---|---|---|---|---|---|---|
+| design | 5.01 | 5.88 | 6.25 | 6.28 | 6.28 | 6.27 | 6.38 | 6.41 | 6.70 | |
+| simulator, as it is | 3.66 | 4.81 | 5.70 | 5.82 | 5.88 | 5.89 | 5.91 | 5.92 | 5.92 | 3.36 m/s |
+| simulator, twist held | 3.30 | 4.62 | 5.70 | 5.94 | 6.10 | 6.25 | 6.49 | 6.69 | 6.83 | 4.15 m/s |
+| simulator, aft section held | 3.58 | 4.79 | 5.70 | 5.84 | 5.92 | 5.98 | 6.07 | 6.19 | 6.31 | 3.60 m/s |
+| simulator, both held | 3.22 | 4.60 | 5.70 | 5.96 | 6.14 | 6.33 | 6.64 | 6.92 | 7.14 | 4.22 m/s |
+
+| Margin along the trims [% of the mean chord] from | 2.4 to 2.8 | 2.8 to 3.3 | 3.3 to 3.5 | 3.5 to 3.7 | 3.7 to 4.0 | 4.0 to 4.5 | 4.5 to 5.0 | 5.0 to 5.5 |
+|---|---|---|---|---|---|---|---|---|
+| simulator, as it is | 8.5 | 8.5 | 3.8 | 2.1 | 0.4 | 0.4 | 0.4 | -0.1 |
+| simulator, twist held | 9.9 | 10.4 | 7.4 | 6.0 | 4.7 | 6.0 | 6.8 | 6.4 |
+| simulator, aft section held | 8.9 | 8.8 | 4.4 | 3.0 | 1.6 | 2.4 | 3.9 | 5.3 |
+| simulator, both held | 10.3 | 10.7 | 8.1 | 6.8 | 5.8 | 7.8 | 9.8 | 10.1 |
+
+From 3.5 to 5.5 m/s one and the same elevator, to 0.1°, trims the airplane at every speed. The design's own polar says the same: 6.26° at 3.31 m/s and 6.35° at 4.42. So the stick let go at 4.5 m/s does not keep that speed: within ten seconds the airplane is
+at 3.3 to 3.4 m/s and stays there, for a servo's step or its play (up to 0.3°) is worth more than a metre a second. It does not dive either: the margin is about none, not negative.
+
+The cause is that the wing gives way to the air. With speed its tips twist down (1.7° at 3.3 m/s, 4.0° at 4.7), which takes lift from the swept wing's rear and pushes the nose up, where a stable airplane needs it pushed down; the aft section's bending up does the same, less. Held one at a time in
+the shape of 3.3 m/s, the twist is worth 4 to 7 points of margin and the aft section 1 to 5; with both held the airplane is as stable at 5 m/s as at 2.5. `asb.get_modes`, and any static margin of a wing of one shape, leaves this out.
+
+The design's authors have since found the same with AeroBuildup and the wing free to twist, by secants along the trims: 0.7 to 0.9% of margin from 3.3 to 3.7 m/s, and 3.7 to 4.9% with the shape held. Here it is 3.8 and 2.1% in the two halves of that range
+and 0.4% above it, and 8.1 and 6.8% with the shape held: the same loss, from a start some 3 points higher.
 
 The derivatives about the center of gravity, away from the kink, are the design's to about a sixth, each from flows a degree to either side of the trim (the design's are local slopes, which wander more with
 speed). The static margin -Cma/CLa is 9% of the chord at 2.6 m/s in both.
@@ -101,13 +154,16 @@ speed). The static margin -Cma/CLa is 9% of the chord at 2.6 m/s in both.
 
 ## What cannot be otherwise
 
-- (t) Tumbling for 4 s without air, the airplane keeps its energy to 0.02% of what moves and its turning to 0.2% (its frame's damping takes some of the first; its flexing, which the inertia leaves
-  out, moves the second to and fro).
-- (t) Left is right in the mirror, to 1e-9, through 5 s of rudder and stall. (t) A steady wind changes nothing but the place, to 1e-6 m. (t) A copy flies on as the original.
+- (t) Tumbling for 4 s without air, the airplane keeps its energy to 0.02% of what moves and its turning to 0.06% (its frame's damping takes some; its inertia is that of the wing at rest, but for what the bending swings aside).
+- (t) Left is right in the mirror, to 1e-9, through 5 s of rudder and stall, and through 8 s of gusts. (t) A steady wind changes nothing but the place, to 1e-6 m in still air and 1e-8 m in gusts that it carries along. (t) A copy flies on as the original.
+- (t) The motor, turning evenly, turns the airplane as hard as the air holds its propeller, to 0.1%.
 - (t) The energy's account, drag, thrust and what the air gives, adds up at every step, and over 2 s through a gust's edge with power on to the height and speed that it had, to 1 cm of 85.
 - (t) Thrown down in four attitudes on each of seven grounds, on a slope, against a hut, it comes to rest and never has more energy than it brought. It breaks a wing where the design's own margins say that the spar fails (0.69 N m at the root), or tears
   the wing off its pylon at a turn of 2.4 N m, as `feather/cad/wing_mount.py` has it.
-- Steps of 1/960 s, by the midpoint rule: after 4 s of rudder, power and dive its place is within 2 mm of that with steps of 1/3840 s; with 1/480 s, within 6 mm.
+- The ground's contact gives no energy: of 210 throws at up to 8 m/s on all grounds, no touch left the airplane with 0.2 mJ more than it had. In the flight after a touch the energy rises by up to 5 mJ (of some 1500), nearly always with a broken half that flails:
+  the wing's bending is taken as small, and it is not then.
+- Steps of 1/960 s against 1/3840 s, over forty flights of 5 s (15 to 40 m long) with the sticks thrown elsewhere in each second: the places at the end are 2 cm apart in the middle flight and 10 to 20 cm in the worst of twenty in still air, 7 cm and 20 to 40 cm in gusts of 0.5 m/s. With 1/480 s
+  the wing's strips and their wakes upset each other from 5 m/s on, and the flights end metres apart; with 1/960 s this was looked for up to 9 m/s and not found (at 10 m/s the wing breaks).
 
 ## Far from a glide
 

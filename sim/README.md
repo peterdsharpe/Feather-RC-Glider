@@ -11,7 +11,7 @@ WebGPU. Rust, compiled to WebAssembly.
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
 | `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather_A.json`; the valley from swisstopo's open data |
 | `page/` | The tab: controls, instruments, settings, sound, lessons |
-| `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone |
+| `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone. `tab.py`: pictures of the page's tab. `pace.py`: how many frames a second a visitor gets, and what each pass costs |
 | `assets/` | What the Python writes and the module loads. Not in git: built, or taken from the last release |
 
 ```bash
@@ -26,8 +26,10 @@ $PY sim/dev/tab.py build/feather-A 'flight.throwIt(); await wait(3)' out.jpg
 gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
 ```
 
-The valley's files (`assets/world-*`) come from `world/`, on a machine with 64 GB of memory: `python fetch.py` (36 GB from swisstopo, into `raw/`), then
-`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`. The trees (`assets/plants-trees.bin.gz`): `trees.py`, ten minutes and 6 GB from swisstopo, format at its head; what they and the
+The valley's files (`assets/world-*`) come from `world/`, on a machine with 32 GB of memory and 30 GB of disk: `python fetch.py` (17 GB from swisstopo, into `raw/`), then
+`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`. Python needs geopandas, pyogrio,
+rasterio, scipy, scikit-image, numba, pillow (12 or later, for AVIF), opencv-python-headless and fast-simplification.
+The trees (`assets/plants-trees.bin.gz`): `trees.py`, ten minutes and 6 GB from swisstopo, format at its head; what they and the
 meadow look like has no files, it is grown when the simulator starts.
 
 ### The page's part

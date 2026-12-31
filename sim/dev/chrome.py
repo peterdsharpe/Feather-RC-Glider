@@ -2,7 +2,8 @@
 
     with chrome() as browser: page = browser.new_page() ...
 
-Two at a time over all agents (locks), as the GPU also draws Peter's desktop; `alone` for times that another one would falsify. Run with a Python that has playwright:
+Two at a time over all agents (locks), as the GPU also draws Peter's desktop; `alone` for times that another one would falsify;
+`intel` for the graphics in the laptop's processor, which is what a browser takes there unless it is told otherwise. Run with a Python that has playwright:
 /home/psharpe/gh/aerozoo-talk/.venv/bin/python"""
 import contextlib, fcntl, subprocess, time, urllib.request
 
@@ -38,11 +39,11 @@ def turn(alone: bool):
 
 
 @contextlib.contextmanager
-def chrome(width: int = 1920, height: int = 1080, flags: tuple = (), alone: bool = False):
+def chrome(width: int = 1920, height: int = 1080, flags: tuple = (), alone: bool = False, intel: bool = False):
     from playwright.sync_api import sync_playwright
 
     with turn(alone) as port:
-        arguments = ",".join(f"'{a}'" for a in ("--headless=new", f"--remote-debugging-port={port}", "--no-first-run", "--force_high_performance_gpu", "--mute-audio", "--enable-webgpu-developer-features",
+        arguments = ",".join(f"'{a}'" for a in ("--headless=new", f"--remote-debugging-port={port}", "--no-first-run", "--force_low_power_gpu" if intel else "--force_high_performance_gpu", "--mute-audio", "--enable-webgpu-developer-features",
                                                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding", f"--window-size={width},{height}", *flags, "about:blank"))
         pid = _powershell(f"$p = Start-Process -PassThru -WindowStyle Hidden '{EXE}' -ArgumentList \"--user-data-dir=$env:TEMP\\feather-sim-rig-{port}\",{arguments}; $p.Id")
         try:

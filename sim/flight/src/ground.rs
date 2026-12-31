@@ -127,7 +127,9 @@ impl Trees {
         let side = f32::from_le_bytes(file.get(4..8)?.try_into().ok()?);
         let mut found: Vec<(usize, [f32; 4])> = file
             .get(16..)?
-            .chunks_exact(8)
+            .as_chunks::<8>()
+            .0
+            .iter()
             .filter_map(|r| {
                 let place = |i: usize| u16::from_le_bytes([r[i], r[i + 1]]) as f32 / 65536.0 * side - side / 2.0;
                 let (x, y) = (place(0), place(2));

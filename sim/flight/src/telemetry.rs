@@ -47,6 +47,8 @@ telemetry! {
     bending_share, tip_left, tip_right, twist_left, twist_right,
     /// Wind at the airplane, world axes [m/s]; density [kg/m^3]; turbulence, as the rms of the gusts [m/s].
     wind_x, wind_y, wind_z, density, gust_rms,
+    /// Which of its two airs the wing meets: 0 ordinary, 1 very smooth, where the flow stays laminar for longer.
+    smooth,
     /// 0 in the pilot's hand, 1 flying, 2 on the ground, 3 broken.
     phase,
     /// Distance from the pilot [m].
