@@ -1,0 +1,64 @@
+/* The tab "Fly" (sim/page): the frame, bars and full screen are the 3D view's (explorer/page.html) */
+.fly .stage { height: min(80vh, 900px); cursor: default; background: #10151a; font-size: 13px; line-height: 1.35; }
+.fly .stage:active { cursor: default; }
+.fly .start img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.fly .begin { position: absolute; left: 50%; bottom: 9%; transform: translateX(-50%); min-width: min(340px, 90%); padding: 18px 22px; border-radius: 12px; text-align: center; background: color-mix(in srgb, var(--bg) 88%, transparent); font-size: 15px; }
+.fly .begin button { font-size: 18px; font-weight: 600; padding: 9px 26px; color: #fff; background: var(--a); border-color: transparent; }
+@media (prefers-color-scheme: dark) { .fly .begin button { color: #10151a; } }
+.fly .begin p { margin: 10px auto 0; } .fly .begin progress { width: 100%; margin-top: 10px; accent-color: var(--a); }
+.fly .stage > canvas { position: absolute; inset: 0; touch-action: none; outline: none; }
+.fly.flying .stage { isolation: isolate; }
+.fly .bar .on { background: color-mix(in srgb, var(--a) 16%, var(--panel)); font-weight: 600; }
+
+/* Glass over the world: legible on sky and on grass */
+.fly .glass { background: color-mix(in srgb, var(--bg) 80%, transparent); border: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); border-radius: 9px; color: var(--ink); }
+.fly .glass canvas { display: block; }
+.fly .pfd { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); padding: 6px 8px 5px; }
+.fly .pfd .zones i { position: absolute; }
+.fly .pfd .line { display: flex; gap: 14px; justify-content: center; margin-top: 3px; color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.fly .pfd .line b { color: var(--ink); font-weight: 600; }
+.fly .rail { position: absolute; right: 10px; top: 10px; width: 276px; max-height: calc(100% - 20px); overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; }
+.fly .pane > button { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; padding: 5px 10px; font-size: 13px; font-weight: 600; text-align: left; }
+.fly .pane > button span { font-weight: 500; font-variant-numeric: tabular-nums; }
+.fly .pane > button::after { content: "+"; color: var(--ink3); font-weight: 400; } .fly .pane.open > button::after { content: "−"; }
+.fly .pane > button span { margin-left: auto; }
+.fly .pane:not(.open) > :not(button) { display: none; }
+.fly .pane p { margin: 0; padding: 2px 10px 8px; color: var(--ink2); font-size: 12px; line-height: 1.4; }
+.fly .sticks { position: absolute; left: 10px; bottom: 10px; padding: 7px 9px 5px; color: var(--ink2); font-size: 11.5px; text-align: center; }
+.fly .sticks button { font-size: 12px; padding: 1px 7px; margin-top: 3px; }
+.fly .tell { position: absolute; left: 10px; top: 10px; width: min(330px, calc(100% - 300px)); display: grid; gap: 6px; justify-items: start; }
+.fly .tell > * { padding: 9px 13px; font-size: 14px; } .fly .tell h3 { font-size: 15px; } .fly .tell p { margin: 3px 0; } .fly .tell .hint { font-weight: 600; } .fly .tell .bar { margin: 6px 0 0; font-size: 13px; }
+.fly .tell .aim { color: var(--ink2); }
+.fly .tell meter { width: 100%; height: 8px; }
+.fly .big { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 16px; text-align: center; max-width: 80%; }
+.fly .big button { margin: 6px 3px 0; }
+.fly .tip { position: absolute; z-index: 5; max-width: 270px; padding: 7px 11px; font-size: 13px; pointer-events: none; background: var(--bg); }
+.fly .bare > :not(canvas):not(.big):not(.sheet) { display: none !important; }
+
+/* Weather, controls, lessons, the debrief: a sheet over the world */
+.fly .sheet { position: absolute; inset: 10px 10px 10px auto; width: min(560px, calc(100% - 20px)); overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px 18px; background: color-mix(in srgb, var(--bg) 95%, transparent); font-size: 14px; z-index: 4; touch-action: auto; user-select: text; -webkit-user-select: text; }
+.fly .sheet.wide { width: min(980px, calc(100% - 20px)); }
+.fly .sheet h2 { margin: 0 0 6px; font-size: 19px; } .fly .sheet h3 { margin: 16px 0 4px; font-size: 15px; } .fly .sheet > .close { position: sticky; float: right; top: 0; z-index: 1; }
+.fly .sheet p { margin: 4px 0 8px; } .fly .sheet .row { display: grid; grid-template-columns: 11.5em minmax(0, 1fr) 6.5em; gap: 2px 12px; align-items: center; margin: 7px 0; } .fly .sheet .row small { grid-column: 1 / -1; color: var(--ink2); font-size: 12.5px; }
+.fly .sheet .row input[type=range] { width: 100%; } .fly .sheet .row output { min-width: 0; text-align: right; }
+.fly .sheet .choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.fly .sheet label { white-space: normal; }
+.fly .sheet table { min-width: 0; font-size: 13.5px; }
+.fly .sheet kbd { font: inherit; font-size: 12.5px; padding: 1px 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); white-space: nowrap; }
+.fly .sheet .lesson { display: grid; grid-template-columns: 1.6em 1fr auto; gap: 0 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--rule2); } .fly .sheet .lesson small { grid-column: 2; color: var(--ink2); font-size: 13px; }
+.fly .sheet svg { display: block; width: 100%; height: auto; } .fly .sheet svg text { font: 12px system-ui, sans-serif; fill: var(--ink2); }
+.fly .throw { touch-action: none; cursor: grab; background: var(--panel); border-radius: 8px; }
+.fly .passed { color: #1b7f4c; } @media (prefers-color-scheme: dark) { .fly .passed { color: #52c48a; } }
+
+.fly .touch { position: absolute; bottom: 14px; width: 138px; height: 138px; border-radius: 16px; touch-action: none; background: color-mix(in srgb, var(--bg) 34%, transparent); border: 1.5px solid color-mix(in srgb, var(--ink) 40%, transparent); }
+.fly .touch::before, .fly .touch::after { content: ""; position: absolute; background: color-mix(in srgb, var(--ink) 26%, transparent); } .fly .touch::before { left: 50%; top: 12%; bottom: 12%; width: 1px; } .fly .touch::after { top: 50%; left: 12%; right: 12%; height: 1px; }
+.fly .touch i { position: absolute; z-index: 1; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: color-mix(in srgb, var(--bg) 86%, transparent); border: 2px solid var(--a); }
+.fly .touch.left { left: 14px; } .fly .touch.right { right: 14px; }
+@media (max-width: 900px), (max-height: 560px) {
+  .fly .rail { width: 220px; } .fly .tell { width: min(280px, calc(100% - 20px)); } .fly .tell > * { font-size: 13px; }
+}
+@media (max-width: 640px) {
+  .fly .stage { height: min(78vh, 150vw); } .fly .rail { width: 172px; } .fly .sheet { inset: 6px; width: auto; } .fly .sheet .row { grid-template-columns: 8em minmax(0, 1fr) 5em; } .fly .tell { width: calc(100% - 196px); }
+}
+.fly.thumbs .sticks { display: none; } .fly.thumbs .pfd { bottom: auto; top: 8px; } .fly.thumbs .rail, .fly.thumbs .tell { top: 128px; }
+@media print { .fly { display: none; } }

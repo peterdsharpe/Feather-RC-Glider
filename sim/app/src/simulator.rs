@@ -230,10 +230,21 @@ impl Simulator {
         self.cameras.auto_zoom = on;
     }
 
-    /// Where the picture is seen and the sound heard from: place and velocity, world axes [m, m/s].
+    /// Where the picture is seen and the sound heard from: place, velocity, and which way is right, world axes [m, m/s].
     pub fn listener(&self) -> Vec<f32> {
         let (p, v) = (self.cameras.position, self.cameras.velocity);
-        [p.x, p.y, p.z, v.x, v.y, v.z].map(|q| q as f32).to_vec()
+        let r = self.cameras.right;
+        [p.x, p.y, p.z, v.x, v.y, v.z, r.x, r.y, r.z].map(|q| q as f32).to_vec()
+    }
+
+    /// A ring on the ground to land in, of a radius [m]; none with 0.
+    pub fn mark(&mut self, x: f64, y: f64, radius: f64) {
+        self.shown.ring = [x, y, radius];
+    }
+
+    /// Frees the graphics card at once, ahead of `free`.
+    pub fn close(&self) {
+        self.renderer.gpu.device.destroy();
     }
 
     /// The airplane's sticks as the help sets them: elevator, rudder, throttle.

@@ -32,6 +32,8 @@ pub struct Shown {
     pub wind: bool,
     pub forces: bool,
     pub trail: bool,
+    /// A ring to land in: x, y, radius [m].
+    pub ring: [f64; 3],
     bits: Vec<Bit>,
     /// Where the airplane was [m], and the rate of its energy there [m/s], ten times a second.
     path: Vec<(DVec3, f32)>,
@@ -62,6 +64,17 @@ impl Shown {
             for (i, w) in self.path.windows(2).enumerate() {
                 let new = (i as f32 / n as f32).powf(0.7);
                 lines.push(Line { from: w[0].0, to: w[1].0, color: gain(w[1].1, 0.5), width: [2.2; 2], opacity: [0.75 * new; 2] });
+            }
+        }
+        let [x, y, radius] = self.ring;
+        if radius > 0.0 {
+            let at = |k: usize, r: f64| {
+                let (s, c) = (k as f64 / 48.0 * std::f64::consts::TAU).sin_cos();
+                let (x, y) = (x + r * c, y + r * s);
+                DVec3::new(x, y, ground.height(x, y) + 0.35) // Over the grass
+            };
+            for r in [radius, radius * 0.2] {
+                lines.extend((0..48).map(|k| Line { from: at(k, r), to: at(k + 1, r), color: RISE, width: [3.5; 2], opacity: [0.9; 2] }));
             }
         }
         if self.air {

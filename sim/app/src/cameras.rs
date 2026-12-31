@@ -49,12 +49,13 @@ pub struct Cameras {
     /// Of the camera, world axes [m, m/s]: where the sound is heard.
     pub position: DVec3,
     pub velocity: DVec3,
+    pub right: DVec3,
 }
 
 impl Default for Cameras {
     fn default() -> Self {
         let none = Follower { at: DVec3::ZERO, rate: DVec3::ZERO };
-        Self { view: View::Chase, turn: [0.0; 2], zoom: 1.0, auto_zoom: true, gaze: none, anchor: none, behind: none, size: 1.0, cut: true, position: DVec3::ZERO, velocity: DVec3::ZERO }
+        Self { view: View::Chase, turn: [0.0; 2], zoom: 1.0, auto_zoom: true, gaze: none, anchor: none, behind: none, size: 1.0, cut: true, position: DVec3::ZERO, velocity: DVec3::ZERO, right: DVec3::X }
     }
 }
 
@@ -133,6 +134,7 @@ impl Cameras {
         let moved = camera.position - self.position;
         self.velocity = if cut || dt <= 0.0 { DVec3::ZERO } else { self.velocity.lerp(moved / dt, 0.3) };
         self.position = camera.position;
+        self.right = camera.turn * DVec3::X;
         camera
     }
 }
