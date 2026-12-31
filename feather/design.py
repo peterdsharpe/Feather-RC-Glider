@@ -465,7 +465,10 @@ class Settings:
     # had a local margin of +8% where that over +-1 deg was 0), so it is taken over +-stability_alpha_step.
     static_margin_min: float = 0.08
     stability_alpha_step: float = 1.0  # [deg]
-    spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable
+    spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable (MIL-F-8785C, Level 1, category B)
+    # The spiral, the Dutch roll and the short period hold their limits at the design point and at these of `speed_ratios`: held at the
+    # design point only (until 2026-12-31), a bank left alone doubled in 0.9 s at 0.9 times its speed
+    mode_speed_ratios: tuple = (0.9, 2.0)
     dutch_roll_damping_min: float = 0.1
     # The short period's damping: MIL-F-8785C, Level 1, category B (cruise and gentle manoeuvres), 0.3 to 2;
     # an overdamped short period (two real roots, damping 1 in asb.get_modes) meets it
@@ -979,6 +982,12 @@ def _problem(
     modes = asb.get_modes(
         design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
     )
+    all_modes = [modes]
+    if free:
+        for ratio, trim in zip(settings.speed_ratios, envelope):
+            if ratio in settings.mode_speed_ratios:
+                derivatives = analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
+                all_modes.append(asb.get_modes(trim.airplane, trim.op_point, mass_props, derivatives, g=hw.g))
 
     ### Tail volumes and Drela's spiral parameter B, for rudder-only roll control
     vtail_area = design.vtail.area()
@@ -1168,9 +1177,9 @@ def _problem(
             pod_clearance=p["x_nose"] + geo.pod_size(p)["end"] + 1e-3 + geo.wing_mount_slide - geo.wing_mount_front * p["wing_chords"][0] <= 0,
             static_margin=static_margins >= settings.static_margin_min,  # At every glide
             static_margin_dive=static_margin_dive >= 0,
-            spiral=modes["spiral"]["eigenvalue_real"] <= np.log(2) / settings.spiral_time_to_double_min,
-            dutch_roll=modes["dutch_roll"]["damping_ratio"] >= settings.dutch_roll_damping_min,
-            short_period=modes["short_period"]["damping_ratio"] >= settings.short_period_damping_min,
+            spiral=np.array([m["spiral"]["eigenvalue_real"] for m in all_modes]) <= np.log(2) / settings.spiral_time_to_double_min,
+            dutch_roll=np.array([m["dutch_roll"]["damping_ratio"] for m in all_modes]) >= settings.dutch_roll_damping_min,
+            short_period=np.array([m["short_period"]["damping_ratio"] for m in all_modes]) >= settings.short_period_damping_min,
             roll_control=roll_control >= settings.roll_control_min,
             horizontal_tail_volume=horizontal_tail_volume >= settings.horizontal_tail_volume_min,
             turn_sideslip=np.abs(turn.op_point.beta_deg) <= settings.turn_sideslip_max,
