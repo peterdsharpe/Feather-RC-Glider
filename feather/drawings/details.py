@@ -527,7 +527,7 @@ def sheet_edge_strips(params, perf, ctx):
         across = np.array([along[1], -along[0]]) * w / 2
         page.polygon([J(*(a - across)), J(*(b - across)), J(*(b + across)), J(*(a + across))], fill="#555555", lw=dr.OUTLINE, zorder=5)
         page.dimension(J(*(a + across)), J(*(b + across)), 0.35, f"splice {2 * worst['arm']:.0f}, its middle on the joint", text_side=1)
-        page.text(J(x_end - 6, ribs[i] + 0.8), "rib's tail", size=dr.FONT - 0.5)
+        page.text(J(x_end - 6, ribs[i] + t_rib / 2 + 0.4), "rib's tail", size=dr.FONT - 0.5)
         # Across, 10:1
         s10, st = 10 / dr.IN, builtup.station(params, ribs[i])
         x_te = float(st.to_half(np.array([st.c, 0.0]))[0])
