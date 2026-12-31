@@ -6,7 +6,7 @@ struct Params {
   airplane: mat4x4f,   // World to the airplane's geometry axes
   feet: vec4f,         // Whose feet part the grass: world x, y; radius; whether the airplane is down in it
   reach: vec4f,        // Blades: spacing of the finest lattice, and to what distance it is whole [m]; flowers: the same
-  far: vec4f,          // Where the last grass ends [m]; pixels per radian; where the last flowers end; spare
+  far: vec4f,          // Where the last grass ends [m]; pixels per radian; where the last flowers end; from where on the meadow thins out faster
 };
 struct Tile { cell: vec2i, level: u32, flowers: u32 };
 struct Blade {
@@ -48,6 +48,9 @@ const HEAD_ROOM = 12000u;
 fn spacing(level: u32, flowers: u32) -> f32 { return select(params.reach.x, params.reach.z, flowers == 1u) * f32(1u << level); }
 fn whole(level: u32, flowers: u32) -> f32 { return select(params.reach.y, params.reach.w, flowers == 1u) * f32(1u << level); }
 
+// Beyond some metres the ground looks as its grass does, and fewer blades will do: as many as would stand at a greater distance
+fn thinned(distance: f32) -> f32 { return distance * pow(max(distance / params.far.w, 1.0), 0.3); }
+
 // Whether a ball shows [m]
 fn in_view(rel: vec3f, radius: f32) -> bool {
   let v = (globals.view * vec4f(rel, 1.0)).xyz;
@@ -70,7 +73,7 @@ fn in_view(rel: vec3f, radius: f32) -> bool {
   let rise = vec2f(ground_at(world + vec2f(1.0, 0.0)), ground_at(world + vec2f(0.0, 1.0))) - rel.z - globals.eye.z;
   if (dot(rise, rise) > 1.4) { return; }
   let radius = side * 0.75 + 0.5;
-  if (length(rel) - radius > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
+  if (thinned(max(length(rel) - radius, 0.0)) > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
   let i = atomicAdd(&tile_count[0], 1u);
   if (i < arrayLength(&tiles)) { tiles[i] = Tile(cell, level, flowers); } else { atomicSub(&tile_count[0], 1u); }
 }
@@ -127,7 +130,7 @@ fn grow_blade(o: Spot, g: Grows) {
   let ground = ground_at(world);
   let rel = vec3f(world, ground) - globals.eye.xyz;
   let distance = length(rel);
-  let wide = max(distance / o.whole, 1.0);
+  let wide = max(thinned(distance) / o.whole, 1.0);
   let far = saturate(log2(wide) / 5.0);
   let out = normalize(world - o.tuft + (b.xy - 0.5) * 0.12);
   // Kinds: 0 fine grass, 1 broad grass, 2 a culm, 3 a herb's leaf
@@ -187,8 +190,9 @@ fn grow_blade(o: Spot, g: Grows) {
   let rel = vec3f(world, ground) - globals.eye.xyz;
   let distance = length(rel);
   // By rank: where this one ends
-  let end = min(whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z), select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w));
-  let left = saturate((end - distance) / (0.18 * end));
+  let end = whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z);
+  let last = select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w);
+  let left = saturate(min(1.0 - thinned(distance) / end, 1.0 - distance / last) / 0.18);
   if (left <= 0.0) { return; }
 
   // Tufts: each blade belongs to the nearest one's middle, and leans out from it

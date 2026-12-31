@@ -130,16 +130,13 @@ impl Grass {
     /// Draws some bins of the blades, and the flowers near by or all.
     fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &[wgpu::RenderPipeline; 2], bins: std::ops::Range<usize>, far_heads: bool) {
         pass.set_pipeline(&pipelines[0]);
-        let skip = crate::knob(4) as u32; // KNOB
         for i in bins {
-            if skip >> i & 1 == 1 { continue; } // KNOB
             let at = BLADE_ROOM[..i].iter().sum::<u64>();
             pass.set_vertex_buffer(0, self.blades.slice(at * BLADE_BYTES..(at + BLADE_ROOM[i]) * BLADE_BYTES));
             pass.draw_indirect(&self.counts, i as u64 * 16);
         }
         pass.set_pipeline(&pipelines[1]);
         pass.set_vertex_buffer(1, self.meshes.slice(..));
-        if skip >> 4 & 1 == 1 { return; } // KNOB
         for i in (0..2 * KINDS).step_by(if far_heads { 1 } else { 2 }) {
             let from = i as u64 * HEAD_ROOM * HEAD_BYTES;
             pass.set_vertex_buffer(0, self.heads.slice(from..from + HEAD_ROOM * HEAD_BYTES));
@@ -167,7 +164,7 @@ impl Layer for Grass {
             airplane: to_world(pose).inverse().as_mat4(),
             feet: Vec4::new(-0.4, -0.3, 0.32, 1.0),
             reach: Vec4::new(0.023, blades, 0.16, 5.0 * blades),
-            far: Vec4::new(end, g.size.y / (2.0 * g.lens.x), 0.35 * end, 0.0),
+            far: Vec4::new(end, g.size.y / (2.0 * g.lens.x), 0.35 * end, 8.0),
         };
         let queue = &frame.gpu.queue;
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -197,10 +194,8 @@ impl Layer for Grass {
 
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
         self.draw(pass, &self.opaque, 0..FAR, true);
-        if crate::knob(4) as u32 >> 2 & 1 == 0 { // KNOB
         pass.set_pipeline(&self.far);
         pass.set_bind_group(1, &self.far_group, &[]);
         pass.draw_indirect(&self.counts, FAR as u64 * 16);
-        } // KNOB
     }
 }
