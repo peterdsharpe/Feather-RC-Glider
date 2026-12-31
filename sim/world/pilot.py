@@ -6,7 +6,7 @@ from skimage.measure import marching_cubes
 
 from shapes import Mesh
 
-JACKET, TROUSERS, BOOTS = (0.035, 0.075, 0.115), (0.10, 0.085, 0.062), (0.055, 0.035, 0.022)
+JACKET, TROUSERS, BOOTS = (0.030, 0.042, 0.055), (0.085, 0.074, 0.056), (0.055, 0.035, 0.022)
 SKIN, HAIR, FELT = (0.36, 0.20, 0.135), (0.045, 0.028, 0.018), (0.20, 0.165, 0.11)
 SKULL = np.array([0.0, 0.0, 1.53])  # Where the head turns
 

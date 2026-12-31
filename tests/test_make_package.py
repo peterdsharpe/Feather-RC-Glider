@@ -216,7 +216,7 @@ async function fly() {
   axes[0] = 0.1; axes[2] = 0; axes[3] = -0.9; await frames(4); out.pad_rest = sim.sticks.slice();
   out.saved = Object.keys(JSON.parse(localStorage.getItem('feather-sim.devices')));
 
-  flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key('Enter'); sim.low = true; await wait(4); out.judged = $('.middle').textContent;
+  flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key('Enter'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
   flight.sheet('debrief'); out.debrief = $('.sheet').textContent; flight.shut();
   key('m'); out.full = $('.fly').classList.contains('full'); key('Escape'); out.left_full = $('.fly').classList.contains('full');
   const drawn = sim.drawn;

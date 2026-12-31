@@ -109,7 +109,7 @@ fn sunflower(i: usize, n: usize) -> Vec3 {
 }
 
 const YELLOW: Color = (0.78, 0.50, 0.012, 0.35);
-const GREEN: Color = (0.08, 0.13, 0.03, 0.5);
+const GREEN: Color = (0.13, 0.20, 0.05, 0.6);
 const WHITE: Color = (0.72, 0.72, 0.68, 0.45);
 
 /// One kind's mesh, `near` with all it has. The kinds as shaders/grass_place.wgsl chooses them.
@@ -119,48 +119,50 @@ fn head(kind: usize, near: bool) -> Mesh {
     match kind {
         // Meadow buttercup
         0 => {
-            m.petals(5, pick(4, 2), 0.001, 0.0125, 0.012, 0.35, 1.0, (0.62, 0.42, 0.01, 0.3), YELLOW);
+            m.petals(5, pick(3, 1), 0.001, 0.0125, 0.012, 0.35, 1.0, (0.62, 0.42, 0.01, 0.3), YELLOW);
             m.turned(pick(7, 3), &[(0.0, 0.003), (0.003, 0.0032), (0.0045, 0.001)], (0.55, 0.45, 0.03, 0.2));
         }
         // Red clover
         1 => {
-            let n = pick(90, 14);
+            let n = pick(70, 7);
             m.scales(
                 n,
                 |i| {
                     let d = sunflower(i, n);
-                    (d * 0.0045 + Vec3::Z * 0.008, (d + Vec3::Z * 0.45).normalize(), 0.0105, if near { 0.0032 } else { 0.011 })
+                    (d * 0.0045 + Vec3::Z * 0.008, (d + Vec3::Z * 0.45).normalize(), 0.0105, if near { 0.0032 } else { 0.015 })
                 },
-                |i| ((0.62, 0.42, 0.46, 0.5), mix((0.50, 0.12, 0.27, 0.5), (0.62, 0.25, 0.40, 0.5), chance(i, 3))),
+                |i| ((0.60, 0.62, 0.52, 0.5), mix((0.64, 0.58, 0.55, 0.5), (0.74, 0.71, 0.66, 0.5), chance(i, 3))),
             );
             m.petals(3, pick(3, 1), 0.001, 0.02, 0.011, -0.1, -0.3, GREEN, GREEN);
         }
         // Oxeye daisy
         2 => {
-            m.petals(pick(21, 7), pick(3, 1), 0.006, 0.0145, if near { 0.0052 } else { 0.012 }, 0.1, -0.12, WHITE, (0.78, 0.78, 0.76, 0.45));
+            m.petals(pick(21, 6), pick(3, 1), 0.006, 0.0145, if near { 0.0052 } else { 0.012 }, 0.1, -0.12, WHITE, (0.78, 0.78, 0.76, 0.45));
             m.turned(pick(10, 5), &[(0.0, 0.0075), (0.002, 0.0072), (0.0038, 0.004), (0.0042, 0.0)], (0.70, 0.42, 0.02, 0.1));
         }
         // Wood cranesbill
         3 => {
-            m.petals(5, pick(4, 2), 0.001, 0.0145, 0.0125, 0.45, 0.15, (0.62, 0.55, 0.68, 0.5), (0.31, 0.14, 0.50, 0.5));
+            m.petals(5, pick(3, 1), 0.001, 0.0145, 0.0125, 0.45, 0.15, (0.62, 0.55, 0.68, 0.5), (0.31, 0.14, 0.50, 0.5));
             m.scales(pick(10, 2), |i| (Vec3::ZERO, out(i as f32 * TAU / 10.0, 1.1), 0.007, 0.0012), |_| ((0.4, 0.25, 0.5, 0.3), (0.2, 0.1, 0.35, 0.3)));
         }
         // Cow parsley and hogweed: umbels of umbels
         4 => {
-            let rays = pick(15, 7);
+            let rays = pick(13, 5);
             for i in 0..rays {
                 let r = 0.043 * ((i as f32 + 0.4) / rays as f32).sqrt();
                 let turn = i as f32 * 2.39996;
                 let top = vec3(turn.cos() * r, turn.sin() * r, 0.034 - 7.0 * r * r);
                 let bottom = Vec3::Z * -0.012;
                 let side = vec3(-turn.sin(), turn.cos(), 0.0) * 0.0006;
-                m.quad([bottom - side, bottom + side, top + side, top - side], [out(turn, 0.0); 4], [GREEN; 4]);
-                let n = pick(9, 2);
+                if near {
+                    m.quad([bottom - side, bottom + side, top + side, top - side], [out(turn, 0.0); 4], [GREEN; 4]);
+                }
+                let n = pick(8, 1);
                 for k in 0..n {
                     let s = 0.0085 * ((k as f32 + 0.3) / n as f32).sqrt() * if near { 1.0 } else { 0.4 };
                     let a = k as f32 * 2.39996 + turn;
                     let c = top + vec3(a.cos() * s, a.sin() * s, 0.003 * chance(i * 9 + k, 4));
-                    let h = if near { 0.0027 } else { 0.0095 };
+                    let h = if near { 0.0027 } else { 0.017 };
                     let (x, y) = (vec3((a * 2.0).cos(), (a * 2.0).sin(), 0.15) * h, vec3(-(a * 2.0).sin(), (a * 2.0).cos(), -0.1) * h);
                     let n = Vec3::Z + out(a, 0.0) * 0.35;
                     m.quad([c - x, c - y, c + x, c + y], [n; 4], [WHITE; 4]);
@@ -169,14 +171,14 @@ fn head(kind: usize, near: bool) -> Mesh {
         }
         // Dandelion clock: a ball of parachutes
         5 => {
-            let n = pick(110, 18);
-            let grey = (0.62, 0.61, 0.57, 0.9);
-            m.scales(n, |i| (sunflower(i, n) * 0.003, sunflower(i, n), 0.017, 0.0005), |_| ((0.25, 0.18, 0.10, 0.2), grey));
+            let n = pick(90, 12);
+            let grey = (0.42, 0.41, 0.38, 0.9);
+            m.scales(pick(n, 0), |i| (sunflower(i, n) * 0.003, sunflower(i, n), 0.017, 0.0005), |_| ((0.25, 0.18, 0.10, 0.2), grey));
             for i in 0..n {
                 let d = sunflower(i, n);
                 let x = d.cross(vec3(0.3, 0.2, 0.9)).normalize();
                 let y = d.cross(x);
-                let h = if near { 0.0042 } else { 0.0105 };
+                let h = if near { 0.0042 } else { 0.0135 };
                 for k in 0..pick(3, 1) {
                     let a = k as f32 * PI / 3.0 + i as f32;
                     let s = (x * a.cos() + y * a.sin()) * h;
@@ -188,7 +190,7 @@ fn head(kind: usize, near: bool) -> Mesh {
         }
         // Timothy and meadow foxtail: a dense, soft cylinder
         6 => {
-            let body = (0.17, 0.165, 0.095, 0.3);
+            let body = (0.17, 0.19, 0.095, 0.3);
             m.turned(pick(7, 3), &[(-0.004, 0.001), (0.002, 0.003), (0.05, 0.0031), (0.058, 0.001)], body);
             m.scales(
                 pick(120, 0),
@@ -202,7 +204,7 @@ fn head(kind: usize, near: bool) -> Mesh {
         }
         // Panicles of meadow grass, bent and quaking grass: a loose, reddish cloud of spikelets
         7 => {
-            let n = pick(150, 14);
+            let n = pick(110, 8);
             m.turned(3, &[(-0.01, 0.0006), (0.12, 0.0002)], (0.25, 0.19, 0.10, 0.2));
             for i in 0..n {
                 let z = 0.11 * (i as f32 + 0.5) / n as f32;
@@ -213,8 +215,8 @@ fn head(kind: usize, near: bool) -> Mesh {
                     let side = along.cross(Vec3::Z).normalize() * 0.00016;
                     m.triangle([Vec3::Z * z - side, Vec3::Z * z + side, tip], [Vec3::Z; 3], [(0.25, 0.19, 0.10, 0.3); 3]);
                 }
-                let c = mix((0.27, 0.21, 0.115, 0.6), (0.21, 0.115, 0.10, 0.6), chance(i, 8));
-                let s = if near { 1.0 } else { 3.0 };
+                let c = mix((0.26, 0.24, 0.12, 0.7), (0.22, 0.15, 0.11, 0.7), chance(i, 8));
+                let s = if near { 1.15 } else { 4.0 };
                 m.scales(1, |_| (tip, (along + vec3(0.0, 0.0, -0.3 + chance(i, 9))).normalize(), 0.0042 * s, 0.0015 * s), |_| (c, c));
             }
         }
@@ -226,7 +228,7 @@ fn head(kind: usize, near: bool) -> Mesh {
         }
         // Sorrel: a rusty spike of small discs
         _ => {
-            let n = pick(210, 16);
+            let n = pick(150, 8);
             m.turned(3, &[(-0.02, 0.0009), (0.15, 0.0003)], (0.22, 0.09, 0.05, 0.2));
             m.scales(
                 n,
@@ -234,7 +236,7 @@ fn head(kind: usize, near: bool) -> Mesh {
                     // In whorls on the stalk
                     let z = 0.15 * ((i as f32 + 0.5) / n as f32 * 13.0 + 0.6 * chance(i, 4)).floor() / 13.0 + 0.006 * chance(i, 5);
                     let d = out(i as f32 * 2.39996, 0.3);
-                    let s = if near { 1.0 } else { 3.2 };
+                    let s = if near { 1.15 } else { 4.4 };
                     (Vec3::Z * z + d * (0.001 + 0.006 * (1.0 - z / 0.16) * chance(i, 1)), (d + Vec3::Z * (chance(i, 2) - 0.6)).normalize(), 0.0028 * s, 0.0026 * s)
                 },
                 |i| {
@@ -269,7 +271,7 @@ mod tests {
             let mesh = &all[*first as usize..(first + count) as usize];
             let reach = mesh.iter().map(|v| v.p.iter().map(|x| x * x).sum::<f32>().sqrt()).fold(0.0, f32::max);
             assert!((0.008..0.17).contains(&reach) && *count > 0 && count % 3 == 0, "{i}: {reach} m, {count}");
-            assert!(*count < if i % 2 == 0 { 2700 } else { 260 }, "{i}: {count} vertices");
+            assert!(*count < if i % 2 == 0 { 2300 } else { 130 }, "{i}: {count} vertices");
         }
     }
 }

@@ -112,7 +112,8 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
     let e = extinction(air) + mist;
     let near = at < 40000.0 && z < 6000.0;
     var lit = through_mist(z, light.z);
-    if (near) { lit *= cloud_light(dir * at) * terrain_shadow(dir * at); }
+    if (near) { // The clouds by half: this table is too coarse for their shafts, which would show as smudges
+      lit *= mix(1.0, cloud_light(dir * at), 0.5) * terrain_shadow(dir * at); }
     let mu = (dot(dir, light) * at + (PLANET + h) * light.z) / (PLANET + hs);
     var s_ = source(air, mist, hs, dot(dir, light), mu, globals.light.w, lit, globals.light.w * SUN_COLOR * multiple(hs, mu) * under_clouds(z));
     if (night && globals.light.w != globals.sun.w) { // The sun's last light, on top of the moon's

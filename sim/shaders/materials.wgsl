@@ -27,9 +27,8 @@ fn material_once(colors: texture_2d_array<f32>, shapes: texture_2d_array<f32>, k
   let c = textureSampleGrad(colors, samp_repeat, uv, k, dx, dy);
   let s = textureSampleGrad(shapes, samp_repeat, uv, k, dx, dy);
   let n = s.xy * 2.0 - 1.0;
-  let mean = textureSampleLevel(colors, samp_repeat, uv, k, 12.0).rgb;
   // The picture's v runs down, its green up
-  return Material(c.rgb / max(mean, vec3f(0.01)), c.a, vec2f(-n.x, n.y) / max(sqrt(saturate(1.0 - dot(n, n))), 0.25), s.z);
+  return Material(c.rgb * 5.0, c.a, vec2f(-n.x, n.y) / max(sqrt(saturate(1.0 - dot(n, n))), 0.25), s.z);
 }
 fn material_mix(a: Material, b: Material, t: f32) -> Material {
   return Material(mix(a.color, b.color, t), mix(a.height, b.height, t), mix(a.slope, b.slope, t), mix(a.roughness, b.roughness, t));
@@ -45,8 +44,11 @@ fn material(colors: texture_2d_array<f32>, shapes: texture_2d_array<f32>, k: i32
   let side = MAT_SIDE[k];
   let patch_ = smooth_noise(p / side * 0.37 + 17.0) * 8.0;
   let i = floor(patch_);
-  let a = material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * i), dx / side, dy / side);
+  let t = patch_ - i;
+  // Mostly one copy alone, for speed
+  if (t < 0.32) { return material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * i), dx / side, dy / side); }
   let b = material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * (i + 1.0)), dx / side, dy / side);
-  let d = dot(a.color - b.color, vec3f(0.33));
-  return material_mix(a, b, smoothstep(0.2, 0.8, patch_ - i - 0.2 * d));
+  if (t > 0.68) { return b; }
+  let a = material_once(colors, shapes, k, p / side + sin(vec2f(3.0, 7.0) * i), dx / side, dy / side);
+  return material_mix(a, b, smoothstep(0.32, 0.68, t - 0.2 * (a.height - b.height) * (0.68 - t) * (t - 0.32) * 30.0));
 }

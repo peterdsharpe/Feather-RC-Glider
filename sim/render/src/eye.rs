@@ -41,8 +41,11 @@ impl Eye {
 
     /// For a frame [s] after the last: the factor on luminance, and how far the eye is in its night sight, without colors [0 to 1].
     pub fn adapt(&mut self, dt: f64, cut: bool, sun: DVec3, stops: f64) -> (f64, f64) {
-        if cut || sun.dot(self.sun) < 0.9998 {
-            self.fresh = 12; // Until the first counts of the new view are here
+        if cut {
+            self.fresh = self.fresh.max(12); // Until the first counts of the new view are here
+        }
+        if sun.dot(self.sun) < 0.9998 {
+            self.fresh = 90; // The hour was moved: until the sky's light, which is summed over many frames, has followed
         }
         self.sun = sun;
         self.fresh = self.fresh.saturating_sub(1);
@@ -69,7 +72,7 @@ impl Eye {
 /// log2 of the factor from luminance to the picture that suits what is seen under so much light [klx].
 fn wanted(bins: &[u32], light: f64) -> f64 {
     // A white wall under that light comes out at 2.6 by day, where the film's curve still tells it from a cloud; at night all is left darker
-    let dim = 0.55 * (1.0 - light.log10()).max(0.0);
+    let dim = 0.4 * (1.0 - light.log10()).max(0.0);
     let incident = (2.6 * std::f64::consts::PI / light).log2() - dim;
     // The mean of the logarithms, without the darkest third and the brightest twentieth
     let all: f64 = bins.iter().map(|&n| n as f64).sum();
@@ -114,6 +117,6 @@ mod tests {
         // A blue sky of 5 kcd/m² comes out brighter than grey under dusk's light, and a cloud of 20 no whiter than white by day
         assert!(wanted(&seen(20.0), light).exp2() * 20.0 < 1.8);
         // By moonlight (0.3 lx) all is darker than by day
-        assert!(wanted(&seen(1.8e-5), 3e-4).exp2() * 1.8e-5 < 0.15);
+        assert!(wanted(&seen(1.8e-5), 3e-4).exp2() * 1.8e-5 < 0.25);
     }
 }

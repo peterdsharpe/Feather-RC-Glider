@@ -31,7 +31,7 @@ const STAR_SIZE = 0.75; // [px], a Gaussian's
   return Out(vec4f(p.xy / p.w + at * STAR_SIZE * 2.0 * globals.size.zw, 0.0, 1.0), at, light);
 }
 @fragment fn star_light(v: Out) -> @location(0) vec4f {
-  return vec4f(v.light * exp(-0.5 * dot(v.at, v.at)) * textureSampleLevel(clouds, samp, v.position.xy * globals.size.zw, 0.0).a, 0.0);
+  return vec4f(exposed(v.light * exp(-0.5 * dot(v.at, v.at)) * textureSampleLevel(clouds, samp, v.position.xy * globals.size.zw, 0.0).a), 0.0);
 }
 
 const MOON_RADIUS = 0.00452; // [rad]
@@ -51,7 +51,7 @@ const MOON_RADIUS = 0.00452; // [rad]
   let dust = select(0.0, 2.0 * sun / (sun + depth + 1e-3), sun > 0.0); // Lommel and Seeliger: as bright at the full moon's limb as in its middle
   let tone = mix(1.0, textureSampleLevel(moon_picture, samp, vec2f(0.5 + 0.5 * v.at.x, 0.5 - 0.5 * v.at.y), 0.0).r * 1.7, night.moon_right.w);
   let earthshine = 4e-7;
-  return vec4f(min(night_gain() * (5.0 * dust + earthshine) * vec3f(1.05, 1.0, 0.88) * tone * edge * before_it(v.position, globals.moon.xyz), vec3f(60000.0)), 0.0);
+  return vec4f(exposed(night_gain() * (5.0 * dust + earthshine) * vec3f(1.05, 1.0, 0.88) * tone * edge * before_it(v.position, globals.moon.xyz)), 0.0);
 }
 
 struct Whole { @builtin(position) position: vec4f, @location(0) uv: vec2f };
@@ -61,5 +61,5 @@ struct Whole { @builtin(position) position: vec4f, @location(0) uv: vec2f };
   let e = transpose(night.turn) * vec4f(dir, 0.0);
   let uv = vec2f(fract(0.5 - atan2(e.y, e.x) / (2.0 * PI)), 0.5 - asin(clamp(e.z, -1.0, 1.0)) / PI);
   let c = textureSampleLevel(milky_way, samp, uv, 0.0).rgb;
-  return vec4f(night_gain() * c * 1.3e-6 * before_it(v.position, dir), 0.0); // Its brightest clouds: 20 magnitudes a square second of arc
+  return vec4f(exposed(night_gain() * c * 1.3e-6 * before_it(v.position, dir)), 0.0); // Its brightest clouds: 20 magnitudes a square second of arc
 }
