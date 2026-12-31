@@ -29,6 +29,7 @@ window.FeatherSimulator = (function () {
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
       this.passed = read('lessons', {});
       this.start = { speed: null, pitch: -3, height: 1.8 }; // No speed: as the wind asks
+      this.born = performance.now();
       this.pace = 1; this.paused = false; this.ready = true; // Ready: in the pilot's hand
       this.scales = {}; this.times = {}; this.log = []; this.m = {}; this.t = {}; this.smooth = {};
       this.names = this.constructor.names;
@@ -255,6 +256,7 @@ window.FeatherSimulator = (function () {
       const p = this.picture = JSON.parse(this.sim.pace()), said = this.$('[data-now]');
       if (said) said.textContent = this.pictured();
       if (p.lost) return this.lostCard(p.level);
+      if (p.wrong && !this.pictureWrong) { this.pictureWrong = true; if (performance.now() - this.born < 20000) return this.end(null, null, p.wrong); } // Later, something small may be missing: let him fly on
       if (!p.slow || this.ready || this.prefs.told_slow) return;
       this.prefs.told_slow = true;
       this.save();
@@ -516,7 +518,7 @@ window.FeatherSimulator = (function () {
     }
 
     // `text`: why, if it was not asked for
-    end(text, button) { this.dispose(); this.ended(text, button); }
+    end(text, button, wrong) { this.dispose(); this.ended(text, button, wrong); }
     dispose() {
       if (this.gone) return;
       this.gone = true;
@@ -559,6 +561,16 @@ window.FeatherSimulator = (function () {
     if (!window.featherPipelines) window.featherPipelines = () => Promise.all(made.splice(0));
   }
 
+  function oneColor(canvas) {
+    const small = document.createElement('canvas');
+    [small.width, small.height] = [64, 36];
+    const g = small.getContext('2d', { willReadFrequently: true });
+    g.drawImage(canvas, 0, 0, 64, 36);
+    const all = g.getImageData(0, 0, 64, 36).data, low = [255, 255, 255], high = [0, 0, 0];
+    for (let i = 0; i < all.length; i++) if (i % 4 < 3) { low[i % 4] = Math.min(low[i % 4], all[i]); high[i % 4] = Math.max(high[i % 4], all[i]); }
+    return high.every((v, k) => v - low[k] < 8);
+  }
+
   // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
   async function start(box, { files, design, kit, ended, tell }) {
     const module = window.featherModule();
@@ -573,6 +585,9 @@ window.FeatherSimulator = (function () {
     const small = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; // A phone or tablet
     const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('once', {}).picture || read('prefs', {}).picture || '', small, tell);
     keep('once', {});
+    // A browser may refuse a part of the picture without a word, and show the instruments over nothing
+    sim.draw(0);
+    if (oneColor(canvas)) { sim.close(); sim.free(); throw 'picture: the whole canvas has one color'; }
     Flight.names = module.Simulator.telemetry_names().split(' ');
     const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(await cardOf()), table);
     performance.mark('feather flies');

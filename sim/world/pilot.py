@@ -285,7 +285,7 @@ def groups():
     neck = man.at("neck01")
     print("his neck turns at", neck.round(3))
 
-    body, head, ribbon = Mesh(), Mesh(), Mesh()
+    body, head, far, ribbon = Mesh(), Mesh(), Mesh(), Mesh()  # `far`: his head for afar, without what is finer there
     folder = "clothes/male_casualsuit01/male_casualsuit01"
     suit, spots, faces, hidden = man.wear(folder, p)
     faces = np.concatenate(list(faces.values()))
@@ -323,6 +323,7 @@ def groups():
     put(body, p, man.uv, np.concatenate([skin[hands & shown], skin[chest]]), ruddy, "skin", 0.5)
     q, uv, quads = finer(p - neck, man.uv, skin[top])
     put(head, q, uv, quads, ruddy, "skin", 0.45)
+    put(far, p - neck, man.uv, skin[top], ruddy, "skin", 0.45)
     eyes = []
     for side in "rl":
         ball = man.faces[f"helper-{side}-eye"]
@@ -352,11 +353,15 @@ def groups():
     thick = look_up(strands, spots[faces[..., 1]].reshape(-1, 2))[:, 3].reshape(-1, 4).mean(1) > 90
     thick &= hair[faces[..., 0], 2].min(1) < line
     put(head, hair, spots, faces[thick], lambda place, normal, spot: 0.35 * linear(look_up(strands, spot)[:, :3]) * (1.0, 0.9, 0.8), "cloth", 0.4)
+    rest = list(zip(head.vertices, head.indices, np.cumsum([0] + [len(v) for v in head.vertices])))[1:]
+    for v, i, start in rest:  # The rest of it as it is
+        far.vertices.append(v), far.indices.append(i - np.uint32(start) + np.uint32(far.count))
+        far.count += len(v)
     transmitter(body, at, turn)
     # The ribbon: its place is made in the shader, by the wind; u along it, v across, both 0 to 1
     n = 48
     uv = np.array([(i / n, j) for i in range(n + 1) for j in (0, 1)], float)
     tri = [t for i in range(n) for t in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))]
     ribbon.add(np.c_[uv, np.zeros(len(uv))], (0, 0, 1), uv, tri, "ribbon", tint=(0.70, 0.06, 0.02), number=0.5)
-    print("the pilot:", body.count, "and", head.count, "vertices")
-    return {"pilot": body, "head": head, "ribbon": ribbon}
+    print("the pilot:", body.count, "and", head.count, "or", far.count, "vertices")
+    return {"pilot": body, "head": head, "head far": far, "ribbon": ribbon}

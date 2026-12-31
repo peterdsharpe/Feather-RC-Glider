@@ -100,7 +100,7 @@ def trees_of(block):
     x, y, h, red, green, blue = (v[keep] for v in (x, y, h, red, green, blue))
     rough = rough[y, x]
     if not len(x):
-        return np.zeros((0, 9))
+        return np.zeros((0, 10))
     # The highest first; within its crown no other
     order = np.argsort(-h)
     x, y, h, red, green, blue, rough = (v[order] for v in (x, y, h, red, green, blue, rough))
@@ -118,17 +118,34 @@ def trees_of(block):
     ends = (rays < 0.5 * h[:, None, None]) | (np.diff(rays, axis=2, prepend=np.repeat(soft[y, x][:, None, None], 12, axis=1)) > 0.15)
     radius = np.where(ends.any(2), ends.argmax(2) + 0.5, 16).mean(1) * STEP
     steep = (h - rays[:, :, 2].mean(1)) / 1.5 / np.maximum(h, 5) ** 0.5  # How it falls away from its top in 1.5 m
-    light = (red + green + blue) / 3
-    kind = np.zeros(len(x))
-    # Beeches and maples rule below 1200 m; up at the meadow they stand singly among spruces, whose tops the survey rounds off too
     foot = np.nan_to_num(ground)[y, x]
+    inside = (y + r0 >= row) & (y + r0 < row + size) & (x + c0 >= col) & (x + c0 < col + size)
+    return np.column_stack([(x + c0 + 0.5) * STEP, (y + r0 + 0.5) * STEP, foot, h, radius, steep, rough, red, green, blue])[inside]
+
+
+def kinds(t):
+    """Each tree's kind, by its color, by how it falls away from its top, by its neighbors and by the height of its place."""
+    foot, h, radius, steep = t[:, 2:6].T
+    light, green = t[:, 7:10].mean(1), t[:, 8]
+    # Beeches and maples rule below 1200 m; up at the meadow they stand singly among spruces, whose tops the survey rounds off too
     blunt = np.interp(foot, [1150, 1400], [0.42, 0.24])
     broad = ((steep < blunt) & (green > 62) & (light > 45)) | ((light > 92) & (steep < blunt + 0.15))
-    kind[broad] = 1
-    kind[~broad & (light > 88) & (h > 6)] = 2
-    kind[h < 3.0] = 3
-    inside = (y + r0 >= row) & (y + r0 < row + size) & (x + c0 >= col) & (x + c0 < col + size)
-    return np.column_stack([(x + c0 + 0.5) * STEP, (y + r0 + 0.5) * STEP, foot, h, radius, kind, steep, light, rough])[inside]
+    larch = ~broad & (light > 88) & (h > 6)
+    # Between dark spruces the picture shows sunny grass as light as a maple: up there a tree in a wood is no spruce only if it is lighter than the trees
+    # for 40 m about and most of its neighbors seem no spruces either; one that stands alone, if it is light and wider than a spruce would be
+    tall = np.nonzero(h > 6)[0]
+    away, near = spatial.cKDTree(t[tall, :2]).query(t[:, :2], k=24, distance_upper_bound=40, workers=-1)
+    others = np.isfinite(away) & (away > 0.1)
+    usual = np.nanmedian(np.where(others, light[tall[np.minimum(near, len(tall) - 1)]], np.nan), axis=1)
+    alone = (away < 18).sum(1) < 4
+    seems = (broad | larch)[tall][np.minimum(near[:, 1:6], len(tall) - 1)].mean(1) > 0.5
+    sure = np.where(alone, (light > 60) & (radius > 0.24 * h), seems & (light > 1.6 * np.maximum(usual, 45)))
+    high = foot > np.random.default_rng(2).uniform(1100, 1280, len(t))
+    broad &= sure | ~high
+    larch &= sure | ~high
+    kind = np.zeros(len(t))
+    kind[broad], kind[larch], kind[h < 3.0] = 1, 2, 3
+    return kind
 
 
 def main(out, cache):
@@ -138,21 +155,29 @@ def main(out, cache):
     n, size = len(DATA[0]), 1000
     with ProcessPoolExecutor(12) as pool:
         t = np.concatenate(list(pool.map(trees_of, [(r, c, size) for r in range(0, n, size) for c in range(0, n, size)])))
+    np.save(cache / "survey.npy", t)
+    write(t, out)
+
+
+def write(t, out):
+    """`t`: of trees_of, of all blocks."""
+    kind = kinds(t)
     away = np.hypot(t[:, 0] - HALF, t[:, 1] - HALF)
-    shrub = t[:, 5] == 3
+    shrub = kind == 3
     keep = (t[:, 2] > 0) & np.where(away < ALL, True, (t[:, 3] > 5))
     # Shrubs stand thicker than they can be drawn: enough of them to cover
     keep &= ~shrub | (np.random.default_rng(1).random(len(t)) < np.clip(1.4 - away / 2000, 0.25, 1.0))
-    t = t[keep][np.argsort(away[keep], kind="stable")]
-    print(len(t), "trees; of each kind", np.bincount(t[:, 5].astype(int)), "within 3 km", (np.hypot(t[:, 0] - HALF, t[:, 1] - HALF) < 3000).sum())
-    for name, i in (("height", 3), ("radius", 4), ("steep", 6), ("light", 7), ("rough", 8)):
-        print(name, [np.percentile(t[t[:, 5] == k, i], [5, 25, 50, 75, 95]).round(2).tolist() for k in range(4) if (t[:, 5] == k).any()])
+    order = np.flatnonzero(keep)[np.argsort(away[keep], kind="stable")]
+    t, kind = t[order], kind[order]
+    print(len(t), "trees; of each kind", np.bincount(kind.astype(int)), "within 3 km", (np.hypot(t[:, 0] - HALF, t[:, 1] - HALF) < 3000).sum())
+    for name, i in (("height", 3), ("radius", 4), ("steep", 5), ("rough", 6), ("green", 8)):
+        print(name, [np.percentile(t[kind == k, i], [5, 25, 50, 75, 95]).round(2).tolist() for k in range(4) if (kind == k).any()])
     low, step = 500.0, 0.05
     record = np.zeros(len(t), [("x", "<u2"), ("y", "<u2"), ("z", "<u2"), ("height", "u1"), ("crown", "u1")])
     record["x"], record["y"] = (np.clip(t[:, k] / (2 * HALF) * 65536, 0, 65535) for k in (0, 1))
     record["z"] = np.clip((t[:, 2] - low) / step + 0.5, 0, 65535)
     record["height"] = np.clip(t[:, 3] / 0.2 + 0.5, 1, 255)
-    record["crown"] = t[:, 5] * 32 + np.clip(t[:, 4] / 0.25 + 0.5, 2, 31)
+    record["crown"] = kind * 32 + np.clip(t[:, 4] / 0.25 + 0.5, 2, 31)
     with gzip.open(out, "wb", 9) as f:
         f.write(struct.pack("<Ifff", len(t), 2 * HALF, low, step) + record.tobytes())
     print(out, round(Path(out).stat().st_size / 1e6, 2), "MB")

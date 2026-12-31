@@ -21,6 +21,11 @@
     document.head.append(s);
   });
 
+  function browser() {
+    const all = navigator.userAgent, of = [['Edge', /Edg\w*\/(\d+)/], ['Opera', /OPR\/(\d+)/], ['Firefox', /Firefox\/(\d+)/], ['Chrome', /Chrome\/(\d+)/], ['Safari', /Version\/(\d+).*Safari/]].find(b => b[1].test(all));
+    return of ? [of[0], of[1].exec(all)[1]] : ['this browser', ''];
+  }
+
   async function bytesOf(text) {
     if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text);
     const all = atob(text), out = new Uint8Array(all.length);
@@ -75,7 +80,21 @@
     if (!navigator.gpu) { button.hidden = true; say.textContent = NEEDS; return; }
     let gone = false;
     const viewer = box.viewer = { dispose: () => { gone = true; } }; // As the 3D view, for the page to dispose of
-    const back = (text, start) => { TABS.fly(el); if (text) el.querySelector('[data-say]').textContent = text; if (start) el.querySelector('[data-start]').textContent = start; };
+    const back = (text, start, wrong) => {
+      TABS.fly(el);
+      const says = el.querySelector('[data-say]'), again = el.querySelector('[data-start]');
+      if (text) says.textContent = text;
+      if (start) again.textContent = start;
+      if (!wrong) return;
+      // Something of the picture could not be made: the way out, and the error for whoever wants to report it
+      const [name, version] = browser(), others = ['Chrome', 'Edge'].filter(b => b !== name);
+      says.textContent = `The simulator cannot draw its picture in ${name}${version ? ` ${version}` : ''} on this computer. ${others.join(' or ')} may work.`;
+      again.textContent = 'Try again';
+      const copy = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Copy the error text' });
+      copy.dataset.copy = `${wrong}\n${navigator.userAgent}`;
+      copy.onclick = () => navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = 'Copied'; }, () => { says.textContent = copy.dataset.copy; });
+      says.after(copy);
+    };
     button.onclick = async () => {
       button.hidden = true; bar.hidden = false;
       viewer.stays = true; // Not drawn anew by a change of the window's size, while it loads
@@ -88,7 +107,9 @@
         await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back, tell: share => { bar.value = share; } });
       } catch (e) {
         console.error(e);
-        if (!gone) back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
+        if (gone) return;
+        const wrong = /^picture: ([^]*)/.exec(String(e));
+        if (wrong) back(null, null, wrong[1]); else back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
       }
     };
   };

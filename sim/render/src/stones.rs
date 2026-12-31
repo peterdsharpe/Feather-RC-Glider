@@ -20,7 +20,7 @@ const SHAPES: usize = 7;
 /// Side of a square [m].
 const SQUARE: f32 = 64.0;
 /// Where a square's largest stone is this many pixels wide the finer meshes begin, from the coarsest up.
-const FINER: [f32; 2] = [14.0, 60.0];
+const FINER: [f32; 2] = [20.0, 90.0];
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -210,7 +210,7 @@ impl Layer for Stones {
                 (count > 0).then_some((mesh - usize::from(low && mesh > 0), s.first..s.first + count))
             };
             if within(&sides, eye, s.low, s.high) {
-                self.seen.extend(some(if low { 2.5 } else { 1.3 } * pixel * far, pixel * far));
+                self.seen.extend(some(if low { 2.5 } else { 2.0 } * pixel * far, pixel * far));
             }
             for (k, shades) in self.shades.iter_mut().enumerate() {
                 let texel = frame.globals.cascade_texel[k];

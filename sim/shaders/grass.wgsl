@@ -7,6 +7,7 @@ struct Blade {
   @location(4) moved: vec2f,
   @location(5) more: vec4f,
 };
+fn blade_kind(b: Blade) -> u32 { return u32(b.more.x * 255.0 + 0.5) & 7u; }
 struct Point { at: vec3f, along: vec3f, t: f32, across: f32 };
 
 // A vertex of the strip: a parabola from the root, upright, to the tip
@@ -15,7 +16,7 @@ fn blade_point(b: Blade, i: u32, rows: u32, widen: f32) -> Point {
   let middle = vec3f(b.tip.xy * 0.2, 0.5 * b.tip.z + 0.25 * b.root.w);
   let at = 2.0 * t * (1.0 - t) * middle + t * t * b.tip.xyz;
   let along = normalize(mix(middle, b.tip.xyz - middle, t));
-  let kind = u32(b.more.x * 8.0 + 0.5);
+  let kind = blade_kind(b);
   var w = (1.0 - pow(t, 2.2)) * (0.45 + 0.55 * min(t * 4.0, 1.0));
   if (kind == 2u) { w = 1.0 - 0.4 * t; } else if (kind == 3u) { w = sin(PI * pow(min(t * 0.96 + 0.03, 1.0), 0.75)); }
   let across = select(-1.0, 1.0, i % 2u == 1u);
