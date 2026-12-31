@@ -48,9 +48,9 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     let cover = ground_cover_at(at);
     if (cover <= COVER_LONG) {
       if (distance < 400.0) {
-        let clump = clump_at(world.xy);
+        let clump = clump_at(world.xy, sqrt(length(dx) * length(dy)));
         let far = smoothstep(150.0, 400.0, distance);
-        color *= mix(meadow_tint(world.xy, clump), vec3f(1.0), far);
+        color *= mix(meadow_tint(clump), vec3f(1.0), far);
         normal = meadow_normal(normal, clump, 1.0 - far);
       }
       normal = no_mirror(normal, normalize(-rel));

@@ -119,18 +119,18 @@ impl Fixed {
 }
 
 /// The views of what group 0 has beyond the fixed ones, in the order of shaders/world.wgsl, but for the shadow map.
-fn world_views(shared: &Shared) -> ([wgpu::TextureView; 15], wgpu::TextureView) {
+fn world_views(shared: &Shared) -> ([wgpu::TextureView; 16], wgpu::TextureView) {
     let s = shared;
     let shadow = s.shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
     let g = &s.ground;
     let all = [
         &s.transmittance, &s.sky_view, &s.aerial, &s.cloud_shadow, &s.wind, &g.height[0], &s.clouds, &s.cloud_span, &s.sky_dome, &g.height[1], &g.color[0], &g.color[1], &g.cover, &g.shade,
-        &g.open,
+        &g.open, &g.meadow,
     ];
     (all.map(view), shadow)
 }
 
-fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'a ([wgpu::TextureView; 15], wgpu::TextureView)) -> Vec<wgpu::BindingResource<'a>> {
+fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'a ([wgpu::TextureView; 16], wgpu::TextureView)) -> Vec<wgpu::BindingResource<'a>> {
     let mut all = fixed.resources();
     let mut views = views.iter().map(wgpu::BindingResource::TextureView);
     all.extend(views.by_ref().take(2));
@@ -143,10 +143,10 @@ fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'
 
 /// The bindings of `Layouts::world` and of `Layouts::land` beyond the fixed ones, and the stages that see the latter's.
 const WORLD: [u32; 10] = [6, 7, 8, 9, 10, 11, 14, 15, 16, 21];
-const LAND: [(u32, wgpu::ShaderStages); 7] = {
+const LAND: [(u32, wgpu::ShaderStages); 8] = {
     const PLACE: wgpu::ShaderStages = wgpu::ShaderStages::VERTEX.union(wgpu::ShaderStages::COMPUTE);
     const ALL: wgpu::ShaderStages = PLACE.union(wgpu::ShaderStages::FRAGMENT);
-    [(12, wgpu::ShaderStages::COMPUTE), (13, PLACE), (17, PLACE), (18, ALL), (19, ALL), (20, ALL), (22, ALL)]
+    [(12, wgpu::ShaderStages::COMPUTE), (13, PLACE), (17, PLACE), (18, ALL), (19, ALL), (20, ALL), (22, ALL), (23, ALL)]
 };
 
 /// The groups of both.
@@ -237,7 +237,7 @@ impl Renderer {
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::NEAREST, bind::COMPARISON, bind::TEXTURE];
         let light = [
             bind::TEXTURE, bind::TEXTURE, bind::UNIFORM, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE,
-            bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE, bind::ARRAY, bind::TEXTURE,
+            bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE, bind::ARRAY, bind::TEXTURE, bind::TEXTURE,
         ];
         let types = [&common[..], &light[..]].concat();
         let layouts = Layouts {

@@ -151,7 +151,7 @@ fn grow_blade(o: Spot, g: Grows) {
   if (kind == 1u) { color *= vec3f(0.86, 0.96, 1.1); }
   if (kind == 3u) { color = mix(vec3f(0.68, 0.90, 0.80), vec3f(1.05, 1.14, 1.05), kin.z); }
   if (kind == 2u) { color = mix(vec3f(0.85, 0.90, 1.0), vec3f(1.35, 1.08, 1.5), kin.y * kin.y); }
-  color *= leaf_albedo(world) * meadow_tint(world, o.clump) * GAIN;
+  color *= leaf_albedo(world) * meadow_tint(o.clump) * GAIN;
   let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
   color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
 
@@ -196,7 +196,7 @@ fn grow_blade(o: Spot, g: Grows) {
   let distance = length(rel);
   // By rank: where this one ends
   // In a clump they stand thicker, and last farther: from the air it is the clumps that one sees
-  let clump = clump_at(world);
+  let clump = clump_at(world, 0.0);
   let rank = select(mix(0.75 * a.z, 1.0 - 0.45 * (1.0 - a.z), smoothstep(0.05, 0.5, clump.high)), a.z, tile.flowers == 1u);
   let end = whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * rank);
   let last = select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w);

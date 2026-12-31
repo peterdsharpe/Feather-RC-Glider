@@ -47,36 +47,27 @@ struct Clump {
   slope: vec2f, // Of the canopy there
   shade: f32,   // How deep the place lies in the shadow of one
   sort: f32,    // 0 to 1: dark herbs, sedge, grass, straw
+  thin: f32,    // 0 to 1: how thin the soil is, over some metres
 };
-const CLUMP = 0.8; // Side of the lattice that they stand on [m]
-fn clump_at(world: vec2f) -> Clump {
-  let p = world / CLUMP;
-  let corner = floor(p - 0.5);
+const CLUMPS_SIDE = 51.2; // As grass.rs has it [m]
+// `size`: of what the place is to stand for [m]
+fn clump_at(world: vec2f, size: f32) -> Clump {
+  let p = world / CLUMPS_SIDE;
+  let lod = max(log2(size / CLUMPS_SIDE * f32(textureDimensions(meadow_clumps).x)), 0.0);
+  let c = textureSampleLevel(meadow_clumps, samp_repeat, p, lod);
   let light = globals.light.xyz;
-  let toward = light.xy / max(light.z, 0.25) * 0.13 / CLUMP; // From as far off the top of one some 13 cm high throws its shadow here
-  let rich = 0.75 + 0.45 * waves(world / 8.3, 36u); // They keep company
-  var best = Clump(0.0, vec2f(0.0), 0.0, 0.5);
-  for (var k = 0; k < 4; k++) {
-    let c = corner + vec2f(vec2i(k & 1, k >> 1u));
-    let r = dice(vec2i(c), 35u);
-    let away = p - c - 0.5 - 0.6 * (r.xy - 0.5);
-    let size = max(r.z * r.z * 0.85 - 0.12, 0.0) * rich * (0.7 + 0.6 * fract(r.w * 9.0)); // Radius [cells]; four in ten have none
-    let frayed = 1.0 + 0.35 * sin(3.0 * atan2(away.y, away.x) + 40.0 * r.w);
-    let area = max(size * size, 1e-4);
-    let q = 1.0 - dot(away, away) * frayed / area;
-    best.shade = max(best.shade, 1.0 - dot(away + toward, away + toward) * frayed / area);
-    if (q > best.high) { best = Clump(q, away / size * 0.9, best.shade, r.w); }
-  }
-  best.shade = saturate(2.5 * best.shade) * (1.0 - best.high);
-  return best;
+  let toward = light.xy / max(light.z, 0.25) * 0.13 / CLUMPS_SIDE; // From as far off the top of one some 13 cm high throws its shadow here
+  let shade = textureSampleLevel(meadow_clumps, samp_repeat, p + toward, lod).x;
+  let sort = textureSampleLevel(meadow_clumps, samp_repeat, p + 0.37, max(lod, 4.0)).w;
+  let wide = textureSampleLevel(meadow_clumps, samp_repeat, vec2f(p.x * 0.23 - p.y * 0.13, p.x * 0.13 + p.y * 0.23), max(lod - 2.0, 2.0)).w;
+  return Clump(c.x, (c.yz - 0.5) * 2.0, saturate(2.5 * shade) * (1.0 - c.x), saturate(2.0 * sort - 0.5), saturate(0.5 + 1.3 * (0.55 * c.w + 0.75 * wide - 0.65)));
 }
 // The meadow's canopy leans with its clumps' sides
 fn meadow_normal(n: vec3f, clump: Clump, share: f32) -> vec3f { return normalize(vec3f(n.xy + clump.slope * share * n.z, n.z)); }
 // The meadow's patches: lush and dark where it is wet or where a cow has been, yellow and straw where the soil is thin; about 1 in the mean.
 // The ground wears it too (ground.wgsl), so that blades and ground agree at every distance
-fn meadow_tint(world: vec2f, clump: Clump) -> vec3f {
-  let t = 0.5 + 0.40 * waves(world / 13.0, 31u) + 0.26 * waves(world / 3.1, 32u) + 0.16 * waves(world / 0.6, 33u);
-  let turf = mix(vec3f(0.86, 0.92, 0.80), vec3f(1.52, 1.20, 1.10), saturate(t));
+fn meadow_tint(clump: Clump) -> vec3f {
+  let turf = mix(vec3f(0.86, 0.92, 0.80), vec3f(1.52, 1.20, 1.10), clump.thin);
   let own = mix(mix(vec3f(0.70, 0.76, 0.58), vec3f(0.92, 0.98, 0.80), saturate(clump.sort * 1.6)), vec3f(1.70, 1.32, 1.12), saturate(clump.sort * 5.0 - 3.6));
   let direct = 1.0 - 0.8 * globals.weather.x; // Under clouds nothing throws a shadow
   return mix(turf, own, 0.9 * smoothstep(0.0, 0.7, clump.high)) * (1.0 - 0.45 * direct * clump.shade);

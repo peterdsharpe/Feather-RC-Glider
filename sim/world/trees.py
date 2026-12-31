@@ -139,7 +139,7 @@ def kinds(t):
     usual = np.nanmedian(np.where(others, light[tall[np.minimum(near, len(tall) - 1)]], np.nan), axis=1)
     alone = (away < 18).sum(1) < 4
     seems = (broad | larch)[tall][np.minimum(near[:, 1:6], len(tall) - 1)].mean(1) > 0.5
-    sure = np.where(alone, (light > 60) & (radius > 0.24 * h), seems & (light > 1.3 * np.maximum(usual, 45)))
+    sure = np.where(alone, (light > 60) & (radius > 0.24 * h), seems & (light > 1.6 * np.maximum(usual, 45)))
     high = foot > np.random.default_rng(2).uniform(1100, 1280, len(t))
     broad &= sure | ~high
     larch &= sure | ~high

@@ -39,6 +39,7 @@ pub struct Textures {
     pub cover: wgpu::Texture,
     pub shade: wgpu::Texture,
     pub open: wgpu::Texture,
+    pub meadow: wgpu::Texture,
 }
 
 impl Textures {
@@ -62,6 +63,7 @@ impl Textures {
             color,
             cover,
             shade: gpu.texture("ground shade", (side, side, 2), wgpu::TextureDimension::D2, 1, HDR, made | wgpu::TextureUsages::TEXTURE_BINDING),
+            meadow: crate::grass::clumps(gpu),
             open: gpu.target("ground open", (side, side), wgpu::TextureFormat::Rgba8Unorm, made),
         }
     }
