@@ -232,7 +232,7 @@ impl Pace {
         let (at, scale) = better;
         self.tried = kind;
         (self.raised, self.before) = (now, (self.at, self.scale));
-        self.go(at, if at == self.at { scale.min(STEP * self.scale) } else { scale })
+        self.go(at, if at == self.at && cost > 0.45 * wait { scale.min(STEP * self.scale) } else { scale })
     }
 
     /// Pictures a second, of the last second or so.
@@ -402,6 +402,14 @@ mod tests {
             let ((rate, _), wanted) = (flown.after(4.0), if card < 20.0 { 57.0 } else { 27.0 });
             assert!(rate > wanted && pace.level() < Level::High && flown.changes < 14, "{card}: {rate} {:?} {} {}", pace.level(), pace.scale, flown.changes);
         }
+    }
+
+    #[test]
+    fn a_card_shared_at_the_start_comes_back_to_high() {
+        let mut pace = Pace::new(None, Level::Low, 1.0, true);
+        let flown = fly(&mut pace, 120.0, |t| if t < 12.0 { of(22.0) } else { Computer { lazy: 5.7, ..of(4.0) } });
+        let high = flown.shown.iter().find(|s| s.0 > 12000.0 && s.1 == Level::High).map(|s| s.0 / 1000.0);
+        assert!(high.is_some_and(|at| at < 60.0) && pace.level() == Level::High, "{high:?}");
     }
 
     #[test]
