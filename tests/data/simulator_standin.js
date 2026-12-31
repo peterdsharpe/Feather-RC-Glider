@@ -20,6 +20,7 @@ let wasm_bindgen = (function () {
     listener() { return new Float32Array(9); }
     air_at_hand() { return new Float32Array([0, -0.5, 0.1]); }
     flown() { return Float32Array.from(this.sticks); }
+    damage() { return ''; }
     close() { this.closed = true; }
     free() { this.freed = this.closed; }
   }

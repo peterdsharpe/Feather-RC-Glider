@@ -1,5 +1,6 @@
 //! The clouds that have a reason to stand where they do, for shaders/clouds_map.wgsl, which makes up the others.
 
+use flight::Weather;
 use glam::{dvec2, DVec2, Vec4};
 
 use crate::{Scene, Thermal};
@@ -55,8 +56,8 @@ fn day_growth(hour: f64) -> f64 {
     0.25 + 0.75 * ramp(8.5, 14.0) * (1.0 - ramp(17.0, 20.5))
 }
 
-pub fn named(scene: &Scene) -> Named {
-    let w = &scene.weather;
+/// `wind`: at 10 m [m/s], x and y; `time` [s].
+pub fn named(w: &Weather, thermals: &[Thermal], wind: DVec2, time: f64) -> Named {
     let growth = day_growth(w.hour);
     let mut clouds = [Cumulus::default(); MOST];
     let mut count = 0;
@@ -68,9 +69,9 @@ pub fn named(scene: &Scene) -> Named {
         }
     };
     // Air that is pushed up a summit makes a cloud there before the free air does, and trails it down the wind; it comes and goes
-    let wind = dvec2(scene.wind.x, scene.wind.y).normalize_or_zero();
+    let wind = wind.normalize_or_zero();
     for (k, s) in SUMMITS.iter().enumerate().filter(|_| w.cloud_cover >= DRY) {
-        let there = (std::f64::consts::TAU * (scene.time / 2400.0 + w.day * 0.37 + k as f64 * 0.29)).sin() * 0.5 + 0.2 + w.cloud_cover;
+        let there = (std::f64::consts::TAU * (time / 2400.0 + w.day * 0.37 + k as f64 * 0.29)).sin() * 0.5 + 0.2 + w.cloud_cover;
         add(dvec2(s[0], s[1]) + wind * 250.0, 620.0 * there.clamp(0.0, 1.1), 0.68, (s[2] - 190.0).min(w.cloud_base), 0.4, k as i64, true);
     }
     // Clouds of random places cover 1 - exp(-their area) of the sky; theirs is 1.18 times a typical radius squared, over sizes and lives. Beyond a
@@ -80,10 +81,10 @@ pub fn named(scene: &Scene) -> Named {
     // The thermals that come near the clouds' base feed as many: which, their own chance says. A cloud is as big as its thermal is strong, where the
     // lean has carried it. In the morning too few come so high, and the clouds over the valley are the shader's own like all others
     let near = |t: &Thermal| ((t.top / w.cloud_base - 0.7) / 0.2).clamp(0.0, 1.0);
-    let high = scene.thermals.iter().filter(|t| near(t) > 0.0).count() as f64;
+    let high = thermals.iter().filter(|t| near(t) > 0.0).count() as f64;
     let wanted = to_a_square * (2.0 * VALLEY).powi(2);
     let share = if high >= wanted { wanted / high.max(1.0) } else { 0.0 };
-    for t in &scene.thermals {
+    for t in thermals {
         let grown = near(t) * ((share - t.chance) / (0.15 * share).max(1e-9)).clamp(0.0, 1.0) * t.strength.clamp(0.0, 1.0);
         if grown > 0.03 {
             let own = t.chance / share; // Again a number from 0 to 1
@@ -96,3 +97,22 @@ pub fn named(scene: &Scene) -> Named {
     Named { count: Vec4::new(count as f32, step as f32, w.day as f32 * 31.0, growth as f32), valley, clouds }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn carried(cover: f64, count: usize) -> (usize, f32) {
+        let thermal = |i| Thermal { x: i as f64, y: 0.0, strength: 1.0, lean: [0.1, 0.0], top: 1500.0, chance: i as f64 / count as f64 };
+        let weather = Weather { hour: 14.0, cloud_cover: cover, cloud_base: 1500.0, ..Default::default() };
+        let named = named(&weather, &(0..count).map(thermal).collect::<Vec<_>>(), DVec2::X, 0.0);
+        (named.count.x as usize - SUMMITS.len(), named.valley.x)
+    }
+
+    #[test]
+    fn as_many_thermals_carry_clouds_as_the_cover_asks_for() {
+        // The shader's own would be 1.18 x 400^2 m^2 each: 55 over the valley for a quarter of the sky
+        let (n, valley) = carried(0.25, 300);
+        assert!((48..=56).contains(&n) && valley == VALLEY as f32, "{n}");
+        assert_eq!(carried(0.25, 20), (0, 0.0)); // Too few come so high: the shader's own stand over the valley too
+    }
+}

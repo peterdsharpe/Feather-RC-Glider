@@ -65,7 +65,7 @@ impl Weather {
     pub const FIELDS: &'static [Field] = &[
         field("hour", "Time of day", "h", [4.0, 21.0, 0.25], "Solar time: the sun stands in the south at 12. The clock in Urnerboden shows about 1 h 25 min more in summer."),
         field("day", "Day of the year", "", [90.0, 300.0, 1.0], "196 is the 15th of July: how high the sun climbs, and so how much it heats the ground."),
-        field("wind_speed", "Wind", "m/s", [0.0, 8.0, 0.1], "The mean wind 10 m over the meadow. Feather glides at 2.4 m/s: more wind than that carries it off."),
+        field("wind_speed", "Wind", "m/s", [0.0, 8.0, 0.1], "The mean wind 10 m over the launch, but for the lee of trees and houses. Feather glides at 2.4 m/s: more wind than that carries it off."),
         field("wind_from", "Wind from", "deg", [0.0, 360.0, 5.0], "Clockwise from north. Along the valley is 65 (up from Linthal) or 245 (down from the Klausen pass)."),
         field("turbulence", "Turbulence", "", [0.0, 2.0, 0.05], "1 is what this wind and this sun would make; 0 is smooth air."),
         field("thermals", "Thermals", "", [0.0, 2.0, 0.05], "1 is what the sun would make of this day; 0 turns off thermals and the winds that the slopes make."),

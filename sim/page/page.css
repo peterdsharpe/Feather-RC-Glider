@@ -34,7 +34,6 @@
 .fly .middle { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 16px; text-align: center; max-width: 80%; }
 .fly .middle button { margin: 6px 3px 0; }
 .fly .tip { position: absolute; z-index: 5; max-width: 270px; padding: 7px 11px; font-size: 13px; pointer-events: none; background: var(--bg); }
-.fly .bare > :not(canvas):not(.middle):not(.sheet) { display: none !important; }
 
 .fly .stage:has(.sheet) .rail { visibility: hidden; }
 

@@ -284,7 +284,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
     // The pod and the boom: slender-body theory by stretches (Munk; Drela, Flight Vehicle Aerodynamics, sec. 6.5), the drag of a cylinder across the
     // flow (Allen and Perkins; Jorgensen), and friction along it by the design's own numbers
     let b = &shape.tables.header.body;
-    let wind = to_body * around.gusts[WING / 2]; // The gust at the wing's root
+    let wind = to_body * (around.gusts[WING / 2 - 1] + around.gusts[WING / 2]) / 2.0; // The gust at the wing's root
     let mut whole = DVec3::ZERO;
     let mut about = DVec3::ZERO;
     for s in &shape.stretches {
