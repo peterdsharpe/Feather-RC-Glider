@@ -69,11 +69,11 @@ fn in_view(rel: vec3f, radius: f32) -> bool {
   let world = (vec2f(cell) + 0.5) * side;
   let rel = vec3f(world, ground_at(world)) - globals.eye.xyz;
   let end = 2.0 * whole(level, flowers);
+  let radius = side * 0.75 + 0.5;
+  if (select(thinned(max(length(rel) - radius, 0.0)), length(rel) - radius, flowers == 1u) > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
   // No meadow on a cliff
   let rise = vec2f(ground_at(world + vec2f(1.0, 0.0)), ground_at(world + vec2f(0.0, 1.0))) - rel.z - globals.eye.z;
   if (dot(rise, rise) > 1.4) { return; }
-  let radius = side * 0.75 + 0.5;
-  if (select(thinned(max(length(rel) - radius, 0.0)), length(rel) - radius, flowers == 1u) > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
   let i = atomicAdd(&tile_count[0], 1u);
   if (i < arrayLength(&tiles)) { tiles[i] = Tile(cell, level, flowers); } else { atomicSub(&tile_count[0], 1u); }
 }
@@ -268,7 +268,7 @@ fn grow_blade(o: Spot, g: Grows) {
   }
   // As grass.wgsl's curve ends
   let axis = normalize(tip - vec3f(tip.xy * 0.2, 0.5 * tip.z + 0.25 * length_));
-  let bin = BLADE_BINS + kind * 3u + select(select(1u, 2u, pixel < 6.0), 0u, near);
+  let bin = BLADE_BINS + kind * 3u + select(select(1u, 2u, pixel < 4.5), 0u, near);
   let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
   if (i >= HEAD_ROOM) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
   heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(tint, 1.0)), select(1.0, far, near));
