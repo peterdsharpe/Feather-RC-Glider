@@ -165,7 +165,7 @@
     wing_rib_cap_wrinkling: 'wrinkling of the rib caps under the film’s pull', airfoil_top_convex: 'an airfoil top without a hollow', wing_chords_concave: 'a chord that never grows outward and is concave along the span',
     airfoil_surfaces_apart: 'an airfoil whose surfaces do not cross', tail_reversal: 'reversal of the ruddervators', tail_divergence: 'divergence of the tail’s panels', tail_roll: 'the tail rolling the boom over', vtail_adapter_bearing: 'the tail adapter’s sockets', battery_current: 'the battery’s current', climb_current: 'the ESC’s current', pod_clearance: 'the pod ending ahead of the wing',
     wing_dbox_shear_buckling: 'shear buckling of the D-box', wing_caps_fit: 'room for the web between the spar caps', wing_cap_buckling_on_web: 'buckling of the spar caps', wing_cap_compressive_strength: 'strength of the spar caps', vtail_sheet_strength: 'strength of the tail’s panels', aft_flex_in_range: 'flex of the wing’s aft section', wing_chords: 'the chords’ bounds',
-    spiral: `a bank left alone doubling no faster than in ${f(L.spiral_time_to_double_min, 0)} s`, dutch_roll: `the Dutch roll’s damping (a ratio of at least ${L.dutch_roll_damping_min})`,
+    spiral: `a bank left alone ${L.spiral_time_to_double_min < 0 ? 'halving within' : 'doubling no faster than in'} ${f(Math.abs(L.spiral_time_to_double_min), 0)} s`, dutch_roll: `the Dutch roll’s damping (a ratio of at least ${L.dutch_roll_damping_min})`,
     dutch_roll_decay: `how fast the Dutch roll dies out${L.dutch_roll_decay_min ? ` (halving within ${f(Math.LN2 / L.dutch_roll_decay_min, 1)} s)` : ''}`, short_period: 'the damping of the fast motion in pitch', horizontal_tail_volume: 'the least size of the tail in pitch',
     vtail_aspect_ratio_max: `the most slender V-tail allowed (an aspect ratio of ${f(L.vtail_aspect_ratio_max * L.vtail_aspect_ratio_2023, 0)})`, vtail_aspect_ratio_min: 'the least slender V-tail allowed',
     vtail_adapter_cheeks: 'the walls of the tail adapter’s sockets', vtail_root: 'room at the V-tail’s root for the adapter’s tabs', vtail_ruddervators_clear: 'the ruddervators clear of each other at full throw',
@@ -218,22 +218,22 @@
   // The tests that settle the most, the first first: [what, how]
   const testFirst = () => [
     pk.linkage ? ['The servos', `each lifts ${f(pk.linkage.test, 0)} g over ${f(pk.linkage.needed_stroke, 1)} mm (${servoTest})`] : null,
-    cricut().small ? ['A trial cut', `the smallest ribs, on the Cricut (${trialCut})`] : null,
+    cricut().small ? ['A trial cut', `rib 1, riblets, and a piece of the web, on the Cricut (${trialCut})`] : null,
     pk.joint ? ['A trial root joint', `loaded until it breaks (${jointTest})`] : null,
     tightest ? ['The film', `shrunk on a small frame, to measure its pull (${tabLink('assumptions', 'Assumptions')})`] : null,
     pk.soft_balsa ? ['The closed D-box', `its stiffness in twist, which sets how fast it may dive (${boxTest})`] : null,
-    ['The first glides', `timed in calm air: ${f(sinkOf('polar'), 2)} m/s${part(/first flight/i) ? ` (${buildPart(/first flight/i)})` : ''}`],
+    ['The first glides', `in calm air: they should sink ${f(sinkOf('polar'), 2)} m/s${part(/first flight/i) ? ` (${buildPart(/first flight/i)})` : ''}`],
     heat() ? ['The motor', `climbs of 10 s at ${f(gentle.throttle, 0)}% throttle, then feel how warm it is`] : null,
   ].filter(Boolean);
   // The limit load, and which part sets it
   const limitLoad = `${f(pull.limit_load, 1)} g${weakness ? `, all that the weakest part leaves of the ${f(L.n_limit, 1)} g meant: ${weakness}` : pull.members.length ? ` that it is sized for. The parts nearest their limits at 1.5 times that: ${list(pull.members.slice(0, 2).map(q => `${q.name} (${f(100 * q.share, 0)}%)`))}` : ''}`;
   const flyingLimits = () => [
     ['First flights', `at most ${f(checked, 1)} m/s, the fastest glide that was optimized`],
-    ['Never faster than', `${f(p.dive_speed, 1)} m/s`],
+    ['Never faster than', `${f(get(pk, 'never', 'speed') ?? p.dive_speed, 1)} m/s${get(pk, 'never', 'speed') < p.dive_speed ? `, until the D-box has shown its stiffness (${boxTest}). Nothing on board measures speed: no dives` : ''}`],
     ok(maneuvering) ? ['Full up elevator', `only below ${f(maneuvering, 1)} m/s: faster, it can overload the wing (${tabLink('strength', 'Structure')})`] : null,
     ok(K.stall) ? ['Stall', `at ${f(K.stall, 1)} m/s${turnStall ? `, and at ${f(turnStall.speed, 1)} in a ${f(L.turn_bank_angle, 0)}° turn, the ${turnStall.half} wing first` : ''}. The real one may come at a little more speed`] : null,
     ['Balance', `${cg} behind the wing root’s leading edge`],
-    pk.hands_off ? ['Climb', 'at 60% throttle: at full power it goes over unless you fly it'] : null,
+    pk.hands_off ? ['Climb', `at 60% throttle: at full power it goes over unless you fly it${pk.hands_off.climb60.wind_4[0] < pk.hands_off.climb60.wind_4[1] / 2 ? ', and in a wind of 4 m/s at 60% too' : ''}`] : null,
     pk.hands_off ? ['In wind', `trim for ${f(pk.hands_off.fast.speed, 0)} m/s: at least sink, gusts stall it (${tabLink('steady', 'Stability')})`] : slowMotions() ? ['Hands on the sticks', slowMotions()] : null,
     pk.handling && pk.handling.tip <= 1e3 * K.mass ? ['On the ground', `never rest it on a wing tip: its own weight there breaks the outer spar (${tabLink('repairs', 'Repairs')})`] : null,
   ].filter(Boolean);
@@ -410,11 +410,12 @@
   const handling = () => {
     const q = d.stability_at_glides;
     if (!q) return '';
-    const t2 = s => { const x = Math.LN2 / Math.abs(s); return !ok(s) ? '—' : x > L.spiral_time_to_double_min ? 'about neutral' : `${s > 0 ? '<span class="bad">doubles</span>' : 'halves'} in ${f(x, x < 1 ? 2 : 1)} s`; };
+    const NEUTRAL = get(pk, 'slow_modes', 'neutral_time') ?? 20; // [s] to halve or double
+    const t2 = s => { const x = Math.LN2 / Math.abs(s); return !ok(s) ? '—' : x > NEUTRAL ? 'about neutral' : `${s > 0 ? '<span class="bad">doubles</span>' : 'halves'} in ${f(x, x < 1 ? 2 : 1)} s`; };
     const rows = q.speed.map((V, i) => row([`${f(V, 2)} m/s${Math.abs(V / p.speed - 1) < 1e-6 ? ' (least sink)' : ''}`, t2(q.dutch_roll_eigenvalue[i]), f(q.dutch_roll_damping[i], 2), t2(q.spiral_eigenvalue[i]), t2(q.phugoid_eigenvalue[i]), minus(100 * q.speed_margin[i], 1)]));
     const worstOf = (key, sign = 1) => q[key].reduce((a, v, i) => (ok(v) && (a < 0 || sign * v > sign * q[key][a]) ? i : a), -1);
     const wag = q.dutch_roll_damping[worstOf('dutch_roll_damping', -1)], left = wag >= 1 ? 0 : Math.exp(-2 * Math.PI * wag / Math.sqrt(1 - wag * wag)); // Of a swing, one swing later
-    const slowly = (key, what, grows = 'grows') => { const i = worstOf(key), s = q[key][i], x = Math.LN2 / Math.abs(s); return x > L.spiral_time_to_double_min ? `${what} stays about as it is` : s > 0 ? `${what} ${grows}, doubling in ${f(x, 1)} s at ${f(q.speed[i], 1)} m/s, and has to be stopped` : `${what} fades by itself, by half in ${f(x, 1)} s at the slowest (${f(q.speed[i], 1)} m/s)`; };
+    const slowly = (key, what, grows = 'grows') => { const i = worstOf(key), s = q[key][i], x = Math.LN2 / Math.abs(s); return x > NEUTRAL ? `${what} stays about as it is` : s > 0 ? `${what} ${grows}, doubling in ${f(x, 1)} s at ${f(q.speed[i], 1)} m/s, and has to be stopped` : `${what} fades by itself, by half in ${f(x, 1)} s at the slowest (${f(q.speed[i], 1)} m/s)`; };
     const loose = worstOf('speed_margin', -1);
     return `<h2>How it would handle</h2><p>To the pilot: a wag of the tail ${wag <= 0 ? 'grows' : left < 0.1 ? 'is gone within one swing' : `is down to ${f(100 * left, 0)}% after one swing`}; ${slowly('spiral_eigenvalue', 'a bank left alone', 'steepens')}; ${slowly('phugoid_eigenvalue', 'a slow swoop')}; and it holds its speed most loosely near ${f(q.speed[loose], 1)} m/s.</p>` +
       table(['Glide', num('Dutch roll'), num('Its damping ratio [–]'), num('Spiral'), num('Slow pitch motion'), num('Speed stability [%]')], rows) +
@@ -533,7 +534,7 @@
       const sv = c.settings, v = c.variables, mm = (x, n = 2) => `${f(1e3 * x, n)} mm`;
       const parts = [
         ['Spar caps', `${esc(stock(sv.cap_stock))}, ${f(layers, 0)} layer${layers > 1 ? 's' : ''} at the root`, ['cap_compressive_strength', 'cap_buckling_on_web', 'caps_fit'], layers <= 1 ? 'one layer is the least there is' : 'its layers follow the bending moment'],
-        ['Spar web', `${mm(sv.web_sheet)} balsa, grain upright`, ['web_shear_strength', 'web_shear_buckling'], 'cut from the ribs’ sheet'],
+        ['Spar web', `${mm(sv.web_sheet)} balsa, grain upright`, ['web_shear_strength', 'web_shear_buckling'], 'cut from the riblets’ sheet'],
         ['D-box', `${mm(sv.dbox_sheet)} balsa sheet`, ['dbox_buckling_1g', 'dbox_shear_buckling'], 'it gives the wing its stiffness in twist, against divergence'],
         ['Ribs', `${mm(sv.rib_sheet)} balsa, every ${mm(v.rib_spacing, 0)}`, ['rib_tail_strength', 'rib_tail_shear', 'rib_tail_depth', 'rib_joint_bend'], 'their spacing trades weight and hours against the film’s sag'],
         ['Rib caps', `carbon, ${mm(v.rib_cap_thickness)} thick`, ['rib_tail_strength', 'rib_cap_wrinkling', 'rib_tail_sideways'], 'stock size'],
@@ -555,7 +556,7 @@
       ${ok(tipInDive) ? card('Tip twist at the dive speed', minus(tipInDive, 0), 'deg', `at ${f(p.dive_speed, 1)} m/s and 1 g: too much, see below`) : ''}
       ${card('Divergence speed', f(ae.divergence_speed, 1), 'm/s', `vortex lattice; ${f(required, 1)} m/s required`)}
       ${card('Flutter speed of the wing', f(ae.flutter_speed, 1), 'm/s', 'the same method; the tail’s is not computed')}</div>
-      <p>The optimizer’s own divergence speed, by a simpler method, is ${f(required / Math.sqrt(1 - p.wing_divergence_margin), 1)} m/s${p.wing_divergence_margin < 1 - 0.99 / L.divergence_speed_ratio ** 2 ? `, at its limit: it is held ${f(100 * (L.divergence_speed_ratio - 1), 0)}% above the speed required, as it reads above the vortex lattice` : ''}. Treat the dive speed of ${f(p.dive_speed, 1)} m/s as one never to exceed.</p>${ok(tipInDive) ? `<p>In a dive the wing twists nose-down toward its tips. The model’s ${f(Math.abs(tipInDive), 0)}° at ${f(p.dive_speed, 1)} m/s overstates it: its lift is linear in the angle, so the tips keep loading where real ones would stall. The wing does twist a lot there, but the number is no forecast. The D-box’s load in a dive rests on the same model.</p>` : ''}`);
+      <p>The optimizer’s own divergence speed, by a simpler method, is ${f(required / Math.sqrt(1 - p.wing_divergence_margin), 1)} m/s${p.wing_divergence_margin < 1 - 0.99 / L.divergence_speed_ratio ** 2 ? `, at its limit: it is held ${f(100 * (L.divergence_speed_ratio - 1), 0)}% above the speed required, as it reads above the vortex lattice` : ''}. ${get(pk, 'never', 'speed') < p.dive_speed ? `Both with balsa 25% softer and with the lift 3% of the chord farther forward, it would diverge at ${f(pk.never.divergence, 1)} m/s: so the page’s limit for the pilot is ${f(pk.never.speed, 1)} m/s, not the dive speed of ${f(p.dive_speed, 1)} that the wing was sized for.` : `Treat the dive speed of ${f(p.dive_speed, 1)} m/s as one never to exceed.`}</p>${ok(tipInDive) ? `<p>In a dive the wing twists nose-down toward its tips. The model’s ${f(Math.abs(tipInDive), 0)}° at ${f(p.dive_speed, 1)} m/s overstates it: its lift is linear in the angle, so the tips keep loading where real ones would stall. The wing does twist a lot there, but the number is no forecast. The D-box’s load in a dive rests on the same model.</p>` : ''}`);
     more(el, 'More: bending, each member along the span, twist at every speed, the boom', box => TABS.structure(box, d));
   };
 
@@ -675,7 +676,7 @@
       ...(ok(webShare) ? [['The balsa’s strength in the spar’s web', 'A handbook’s shear strength, scaled to sheet of 6 lb/ft³', `With 25% less, the web is at ${f(100 * webShare / 0.75, 0)}% of its limit: at the ${f(L.n_limit, 1)} g that the wing is sized for, its factor of safety is ${f(1.5 * 0.75 / webShare, 2)} and not ${f(1.5 / webShare, 2)}`, 'Weigh the sheet that the webs are cut from: light wood is weaker, nearly in proportion. Keep the heaviest for them']] : []),
       ...(film() ? [film()] : []),
       ...(j ? [['Strength of the glue in the root joint', `${f(j.bond_strength / 1e6, 0)} MPa over ${f(j.bond_area, 0)} mm² (judged)`, `It needs ${f(j.bond_strength / 1e6 / j.bond_margin, 1)} MPa at the ultimate load times ${f(j.fitting_factor, 2)}, the factor for a fitting; ${f(j.bond_strength / 1e6, 0)} is assumed${tooWeak(j.bond_margin, j.bond_asked)}`, 'Load a trial joint to failure'],
-        ['Strength of the carbon plate in the root joint', `${f(j.plate_strength / 1e6, 0)} MPa in bending (judged)`, `It needs ${f(j.plate_strength / 1e6 / j.plate_margin, 0)} MPa at that load; ${f(j.plate_strength / 1e6, 0)} is assumed${tooWeak(j.plate_margin, j.plate_asked)}`, 'The same trial joint']] : []),
+        ['Strength of the plate in the root joint', `${f(j.plate_strength / 1e6, 0)} MPa in bending (judged)`, `It needs ${f(j.plate_strength / 1e6 / j.plate_margin, 0)} MPa at that load; ${f(j.plate_strength / 1e6, 0)} is assumed${tooWeak(j.plate_margin, j.plate_asked)}`, 'The same trial joint']] : []),
       ...(T_ ? [['The wing’s twist as built', 'Exactly as drawn', `${T_.one_half}° at the tip of one half only asks for about ${f(T_.rudder, 1)}° of rudder, and ${f(T_.sideslip, 1)}° of sideslip, to fly straight at least sink. ${f(T_.both, 0)}° more washout at both tips ${mms(T_.sink_more)}; ${f(T_.both, 0)}° less ${mms(T_.sink_more_up)}, and brings the tips nearer to their stall`, 'The incidence gauges on the jig; then the rudder trim of the first hand glides']] : []),
       ...(w ? [['The propeller’s data and the motor', P.folding_propeller ? 'No data were found for the 5.5 × 3.3 in folding blades. Theirs are those that UIUC measured of two 9 in carbon folding propellers, brought to this pitch and size. The motor, with its ESC and leads, is a resistance fitted to one published static test, with another propeller' : 'UIUC’s data of this propeller; the motor, with its ESC and leads, is a resistance fitted to one published static test', `10% less thrust costs about ${f(0.1 * w.fastest.thrust * w.fastest.airspeed / (d.mass.total * 9.81), 2)} of the ${f(w.fastest.climb_rate, 2)} m/s of climb, and the height per charge nearly in proportion`, 'Pull and current at full throttle, held against a kitchen scale']] : []),
       ...(I ? [['The current that the servos draw in the glide', `None: the ${f(1e3 * I.idle, 0)} mA assumed is for the receiver and idle servos (judged)`, `Each ${f(1e3 * I.extra, 0)} mA more costs ${f(I.minutes, 1)} min of the time per charge and ${f(I.height, 0)} m of the height`, 'Measure the battery’s current with the ruddervators at the glide’s trim']] : []),
