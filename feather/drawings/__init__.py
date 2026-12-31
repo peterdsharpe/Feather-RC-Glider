@@ -1376,7 +1376,7 @@ def sheet_pod(params, perf, ctx):
     long, r = hw.motor_length * MM, hw.motor_diameter * MM / 2
     page.polygon(on_shaft([(-long, -r), (0, -r), (0, r), (-long, r)]), lw=THIN, fill="#cccccc", zorder=4)
     if pod.motor_lean(params):  # The thrust's line, past the CG
-        line = on_shaft([(-POD_REACH + 2, 0), ((x_cg - 11 - x_nose if cg_in_view else 100.0), 0)])
+        line = on_shaft([(-geo.spinner_length * MM - 1.5, 0), ((x_cg - 11 - x_nose if cg_in_view else 100.0), 0)])
         page.line(line, color="#b03030", lw=THIN * 1.5, ls=(0, (10, 2, 2, 2)), zorder=7)
         past = (z_cg - (zm + (x_cg - x_nose) * np.tan(np.radians(params["motor_down"])))) * np.cos(np.radians(params["motor_down"]))
         page.text(on_shaft([(-x_nose - 14, 0)])[0] + [0, 0.12 + LINE], f"thrust line, {params['motor_down']:g} deg down in front:\nit passes {abs(past):.0f} {'above' if past < 0 else 'under'} the CG", ha="right", size=FONT - 1, color="#b03030", zorder=8)

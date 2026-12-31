@@ -234,7 +234,7 @@ def sheet_wing_mount(params, perf, ctx):
     z_low = zb - m["r_out"]
     page.polygon(Q([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]), lw=dr.THIN * 2, fill="none", zorder=8)
     page.ax.patches[-1].set_linestyle((0, (4, 2)))
-    page.leader(Q([x0 + 5, z0 + 2]), Q([m["x_front"] + 2, z_low - 5]), "HOLD HERE: thumb and finger on its flat sides (dashed), between the ridges")
+    page.leader(Q([x0 + 5, z0 + 2]), Q([m["x_front"] + 2, z_low - 5]), "HOLD HERE: thumb and finger on the flat sides (dashed)")
     for k in ("front", "rear"):
         n = wing_mount.screws[k]
         page.leader(Q([m[f"x_{k}"], m["z_head"][k]]), Q([m[f"x_{k}"] - 8, 16]), f"M{n['d']:g} x {m['length'][k]:g} nylon, head flush")
@@ -263,7 +263,7 @@ def sheet_wing_mount(params, perf, ctx):
         _draw(page, slices, "front", np.array([dr.EDGE + 1.1 + 2.3 * k, y3 - 0.12 - s3 * max(q.zmax for q in boxes)]), s3)
         page.text((dr.EDGE + 1.1 + 2.3 * k, y3), f"{name}, x {x:.0f}, {n3:g}:1", weight="bold", ha="center")
     # What it holds
-    x_t, y_t = dr.EDGE + 9.75, page.top - 1.05
+    x_t, y_t = max(dr.EDGE + 9.75, Q([m["x_tail"] + 4, 0])[0] + 0.15), page.top - 1.05  # Behind the boom's end
     page.text((x_t, y_t), "What it is sized for, and what each part holds (ultimate loads, times 1.15 for a fitting)", weight="bold")
     rows = [f"{'case':26s} {'part':34s} {'load':>7s} {'holds':>8s} {'margin':>6s}"]
     rows += [f"{r['case']:26s} {r['part'].replace(' [N mm]', ''):34s} {r['load']:5.0f} N{'mm' if 'mm]' in r['part'] else '  '} {r['strength']:5.0f} {r['margin']:6.1f}" for r in wing_mount.margins(params, perf.get("dive_speed", 10.0)) if r["margin"] < 20]
