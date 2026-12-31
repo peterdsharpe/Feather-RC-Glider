@@ -14,6 +14,8 @@ pub enum Picture {}
 pub struct Assets {
     bytes: HashMap<String, Vec<u8>>,
     pictures: HashMap<String, Picture>,
+    /// The valley's heights, as the flight has them.
+    pub ground: Option<std::rc::Rc<flight::ground::Terrain>>,
 }
 
 impl Assets {

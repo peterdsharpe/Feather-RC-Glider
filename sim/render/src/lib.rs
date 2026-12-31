@@ -12,6 +12,8 @@ pub mod gpu;
 pub mod grass;
 mod grass_heads;
 pub mod picture;
+pub mod trees;
+mod trees_grow;
 pub mod renderer;
 pub mod scene;
 pub mod sky;
@@ -31,6 +33,7 @@ pub fn shaders() -> Vec<gpu::Source> {
         terrain::SHADERS,
         airplane::SHADERS,
         grass::SHADERS,
+        trees::SHADERS,
         airlines::SHADERS,
     ]
     .concat()

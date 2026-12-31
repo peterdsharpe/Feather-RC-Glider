@@ -8,7 +8,7 @@ use crate::{
     clouds::{CloudMap, MAP},
     frame::{Frame, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, HDR},
-    renderer::Shared,
+    renderer::{Level, Shared},
     scene, Assets, Scene,
 };
 
@@ -22,8 +22,10 @@ const NIGHT: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "sky
 pub const DOME_SIDE: u32 = 256;
 pub const DOME_MIPS: u32 = 6;
 pub const SHADOW_SIDE: u32 = 1024;
-/// The clouds' shadows are redrawn in this many frames.
-const SHADOW_STEPS: u32 = 16;
+/// Voxels of the clouds' optical depth toward the light, over the map and the slab.
+const DEPTHS: (u32, u32, u32) = (256, 256, 24);
+/// The dome, the depths and the clouds' shadows are redrawn in this many frames.
+const STEPS: u32 = 16;
 const NOISE_SIDE: u32 = 128;
 pub const AERIAL: (u32, u32, u32) = (128, 72, 64);
 /// The picture's clouds, whatever its own size.
@@ -78,6 +80,7 @@ const OUT_BYTES: BindingType = BindingType::StorageTexture { access: StorageText
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Cloudy {
     drift: Vec4,
+    rows: Vec4,
     slab: Vec4,
 }
 
@@ -99,6 +102,7 @@ pub struct Sky {
     sky_view: Pass,
     aerial: Pass,
     shadow: Pass,
+    depths: Pass,
     trace: Pass,
     resolve: Pass,
     /// The picture's clouds of this frame, on their way to `Shared::clouds` and `cloud_span`, which hold the last frame's until then.
@@ -139,11 +143,14 @@ impl Sky {
 
         // What every pass that sees clouds binds, and then what it makes
         let seen: [Own; 3] = [(0, bind::UNIFORM, cloudy.as_entire_binding()), (1, bind::TEXTURE, t(&map_view)), (2, bind::VOLUME, t(&noise))];
+        let depth_view = view(&gpu.texture("cloud depth", DEPTHS, wgpu::TextureDimension::D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING));
+        let depth: [Own; 1] = [(7, bind::VOLUME, t(&depth_view))];
+        let depths = make.pass(PICTURE, "depths", &[], &[&seen[..], &[(8, OUT_DEEP, t(&depth_view))]].concat());
         let shadow = make.pass(PICTURE, "shadow", &[], &[&seen[..], &[(3, OUT, t(&shadow))]].concat());
         let traced = ["clouds traced", "their span"].map(|label| view(&gpu.target(label, (CLOUDS.0 / 2, CLOUDS.1 / 2), HDR, U::STORAGE_BINDING)));
         let next = ["clouds", "their span"].map(|label| gpu.target(label, CLOUDS, HDR, U::STORAGE_BINDING | U::COPY_SRC));
         let next_views = next.each_ref().map(view);
-        let trace = make.pass(PICTURE, "trace", &[6, 7, 9, 14], &[&seen[..], &[(3, OUT, t(&traced[0])), (4, OUT, t(&traced[1]))]].concat());
+        let trace = make.pass(PICTURE, "trace", &[6, 7, 9, 14], &[&seen[..], &depth[..], &[(3, OUT, t(&traced[0])), (4, OUT, t(&traced[1]))]].concat());
         let resolve = make.pass(
             PICTURE,
             "resolve",
@@ -153,12 +160,12 @@ impl Sky {
 
         let level = |i| shared.sky_dome.create_view(&wgpu::TextureViewDescriptor { base_mip_level: i, mip_level_count: Some(1), ..Default::default() });
         let levels: Vec<_> = (0..DOME_MIPS).map(level).collect();
-        let dome = make.pass(DOME, "dome", &[6, 7, 8, 11], &[&seen[..], &[(3, OUT, t(&levels[0]))]].concat());
+        let dome = make.pass(DOME, "dome", &[6, 7, 8, 11], &[&seen[..], &depth[..], &[(3, OUT, t(&levels[0]))]].concat());
         let blur = levels.windows(2).map(|l| make.pass(DOME, "blur", &[], &[(3, OUT, t(&l[1])), (4, bind::TEXTURE, t(&l[0]))])).collect();
         let light = make.pass(DOME, "light", &[], &[(4, bind::TEXTURE, t(&levels[3])), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
         let night = Night::new(gpu, layouts, assets);
         Self {
-            cloudy, map: CloudMap::new(), map_texture, clear, sky_view, aerial, shadow, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
+            cloudy, map: CloudMap::new(), map_texture, clear, sky_view, aerial, shadow, depths, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
             made_for: None, frame: 0,
         }
     }
@@ -177,11 +184,13 @@ impl Layer for Sky {
         let whole = scene.camera.cut || self.made_for != Some(weather);
         self.map.advance(gpu, &self.map_texture, scene, whole);
         let (low, high) = CloudMap::slab(scene);
-        let row = if whole { 0 } else { self.frame % SHADOW_STEPS * SHADOW_SIDE / SHADOW_STEPS };
+        let part = if whole { 1 } else { STEPS };
+        let row = |side: u32| (self.frame % part * side / part) as f32;
         let sheet = ((w.cloud_cover - 0.5) / 0.5).clamp(0.0, 1.0);
         let cloudy = Cloudy {
-            drift: Vec4::new(self.map.drift.x as f32, self.map.drift.y as f32, (scene.time * 0.7) as f32, row as f32),
-            slab: Vec4::new(low as f32, high as f32, sheet as f32, 0.8),
+            drift: Vec4::new(self.map.drift.x as f32, self.map.drift.y as f32, (scene.time * 0.7) as f32, 0.0),
+            rows: Vec4::new(row(DOME_SIDE), row(DEPTHS.1), row(SHADOW_SIDE), if frame.quality.level == Level::Low { 40.0 } else { 72.0 }),
+            slab: Vec4::new(low as f32, high as f32, sheet as f32, (0.2 + 1.2 * w.cloud_cover).min(0.9) as f32),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
         self.night.prepare(gpu, scene);
@@ -192,10 +201,11 @@ impl Layer for Sky {
             self.clear[0].run(pass, 256 / 8, 64 / 8, 1);
             self.clear[1].run(pass, 32 / 8, 32 / 8, 1);
         }
-        self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / if whole { 1 } else { SHADOW_STEPS }, 1);
-        self.sky_view.run(pass, 256 / 8, 192 / 8, 1);
+        self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / part, 1);
+        self.depths.run(pass, DEPTHS.0 / 8, DEPTHS.1 / 8 / part, DEPTHS.2);
+        self.sky_view.run(pass, 256 / 8, 192 / 8 / if whole { 1 } else { 4 }, 1);
         for _ in 0..if whole { 3 } else { 1 } { // The land's light and the sky's feed one another
-            self.dome.run(pass, DOME_SIDE / 8, DOME_SIDE / 8, 1);
+            self.dome.run(pass, DOME_SIDE / 8, DOME_SIDE / 8 / part, 1);
             for (i, blur) in self.blur.iter().enumerate() {
                 let n = (DOME_SIDE >> (i + 1)) / 8;
                 blur.run(pass, n, n, 1);

@@ -107,7 +107,7 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
     around.mirror = mirror_ray(rel + s.normal * length(rel) * 0.001, reflect(-view, s.normal), noise.y);
     around.mirror.a *= max(smoothstep(0.3, 0.15, s.roughness), coat);
   }
-  var sun = sun_light(rel) * cloud_light(rel);
+  var sun = sun_light(rel) * cloud_light(rel) * terrain_shadow(rel);
   if (sun.g > 0.0 && (dot(s.normal, globals.light.xyz) > 0.0 || s.kind == KIND_LEAF)) {
     // Sheets and panels lit from behind are looked at from their lit side, or they would be in their own shadow
     let behind = s.kind == KIND_LEAF && s.coat > 0.0 && dot(s.normal, globals.light.xyz) < 0.0;
