@@ -26,8 +26,9 @@ $PY sim/dev/tab.py build/feather-A 'flight.throwIt(); await wait(3)' out.jpg
 gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
 ```
 
-The valley's files (`assets/world-*`) come from `world/`, on a machine with 64 GB of memory: `python fetch.py` (36 GB from swisstopo, into `raw/`), then
-`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`.
+The valley's files (`assets/world-*`) come from `world/`, on a machine with 32 GB of memory and 30 GB of disk: `python fetch.py` (17 GB from swisstopo, into `raw/`), then
+`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`. Python needs geopandas, pyogrio,
+rasterio, scipy, scikit-image, numba, pillow (12 or later, for AVIF), opencv-python-headless and fast-simplification.
 
 ### The page's part
 

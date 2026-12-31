@@ -70,7 +70,10 @@ pub struct Props {
     feet: [f64; 2],
 }
 
-fn read(file: &[u8]) -> Option<(&[u8], &[u8], Vec<Group>, Vec<Cow>)> {
+/// Vertices and indices as they are in the file, and what is drawn of them.
+type Parts<'a> = (&'a [u8], &'a [u8], Vec<Group>, Vec<Cow>);
+
+fn read(file: &[u8]) -> Option<Parts<'_>> {
     let number = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
     let (vertices, indices, count) = (number(0)? as usize * VERTEX, number(4)? as usize * 4, number(8)?);
     let table = 12 + vertices + indices;
@@ -189,7 +192,7 @@ impl Layer for Props {
             Place { now: rel(c.place), before: rel(c.place), air, air_before }
         }));
         let mut bytes = vec![0u8; all.len() * PLACE as usize];
-        for (slot, place) in bytes.chunks_exact_mut(PLACE as usize).zip(&all) {
+        for (slot, place) in bytes.as_chunks_mut::<{ PLACE as usize }>().0.iter_mut().zip(&all) {
             slot[..size_of::<Place>()].copy_from_slice(bytemuck::bytes_of(place));
         }
         frame.gpu.queue.write_buffer(&self.places, 0, &bytes);
