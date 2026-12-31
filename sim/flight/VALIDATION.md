@@ -75,6 +75,18 @@ root of the wing, the pod and the tail, at nearly twice the airspeed. Without it
   also rests on a lift slope at a kink; an ordinary one gives the 17 ms that the simulator has without the air's mass.
 - **A plunge dies out in 58 ms, not 29,** for the same two reasons: 39 g of air go with the 67 g of airplane when it moves up or down (rho pi c²/4 a metre of a wing with chords of 0.19 to 0.09 m, 4% less for its ends).
 
+The derivatives about the center of gravity, away from the kink, are the design's to about a sixth, each from flows a degree to either side of the trim (the design's are local slopes, which wander more with
+speed). The static margin -Cma/CLa is 9% of the chord at 2.6 m/s in both.
+
+| | CLa | Cma | Cmq | CYb | Clb | Cnb | Clp | Cnp | Clr | Cnr |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 2.6 m/s, design | 4.69 | -0.42 | -7.16 | -0.39 | -0.18 | 0.08 | -0.43 | -0.05 | 0.11 | -0.09 |
+| simulator | 5.54 | -0.50 | -6.42 | -0.41 | -0.21 | 0.08 | -0.50 | -0.04 | 0.16 | -0.09 |
+| 3.3 m/s, design | 5.18 | -0.47 | -6.76 | -0.42 | -0.20 | 0.08 | -0.56 | -0.04 | 0.07 | -0.08 |
+| simulator | 5.34 | -0.55 | -5.87 | -0.38 | -0.20 | 0.07 | -0.54 | -0.04 | 0.09 | -0.09 |
+| 4.2 m/s, design | 6.16 | -0.68 | -6.52 | -0.43 | -0.23 | 0.07 | -0.76 | -0.06 | 0.01 | -0.08 |
+| simulator | 5.50 | -0.59 | -5.99 | -0.36 | -0.20 | 0.06 | -0.57 | -0.05 | 0.03 | -0.09 |
+
 ## Against closed forms
 
 | | Here | Known |
