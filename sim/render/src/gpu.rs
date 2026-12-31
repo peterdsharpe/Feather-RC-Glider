@@ -32,9 +32,10 @@ pub struct Gpu {
     pub screen: wgpu::TextureFormat,
 }
 
-/// The vertex's number, as `@location(15)`: for what is drawn by `draw_indirect`, in place of `@builtin(vertex_index)`. With that one, Chrome has the
-/// numbers of each such draw copied over by a compute pass and hands them to the shader as root constants of an ExecuteIndirect. Intel's driver
-/// hung on it (UHD Graphics, 2026-12-31), without it never (.scratch/NOTES.md of lane/sim-sky has the counts).
+/// The vertex's number, as `@location(15)`: for what is drawn by `draw_indirect`, in place of `@builtin(vertex_index)`, with which Intel's driver
+/// (UHD Graphics, Chrome on Windows) hung in 4 of 11 starts, and without it in none of 40. For the builtin, Chrome has to hand the shader each
+/// draw's first vertex, which on Direct3D 12 the GPU writes into the root constants from the indirect buffer; that this is what the driver fails on
+/// is a guess.
 pub const NUMBERED: Option<wgpu::VertexBufferLayout> =
     Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Vertex, attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 0, shader_location: 15 }] });
 
