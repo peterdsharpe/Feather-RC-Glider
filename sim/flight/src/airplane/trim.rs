@@ -1,0 +1,224 @@
+//! Steady flight by the same model: what a glide or a turn needs of the controls, for the page's diagrams and to start in flight.
+
+use glam::{DQuat, DVec3};
+use std::sync::{Arc, Mutex};
+
+use super::forces::{Loads, loads};
+use super::matrix::{inverse, times};
+use super::shape::Shape;
+use super::{Airplane, Launch, attitude};
+use crate::{Air, AirSample, G};
+
+/// One steady flight. Angles [rad], elevator and rudder of the ruddervators [trailing edge down; right ones over left ones].
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Steady {
+    pub speed: f64,
+    pub sink: f64,
+    pub cl: f64,
+    pub cd: f64,
+    pub alpha: f64,
+    pub beta: f64,
+    pub elevator: f64,
+    pub rudder: f64,
+    pub bank: f64,
+    /// Of the turn [m]; endless in straight flight.
+    pub radius: f64,
+}
+
+/// Air of one density, at rest.
+struct Still(AirSample);
+
+impl Air for Still {
+    fn at(&self, _p: DVec3, _t: f64) -> AirSample {
+        self.0
+    }
+}
+
+fn still(density: f64) -> Still {
+    // The standard atmosphere's own temperature where it has this density
+    let altitude = 288.15 / 0.0065 * (1.0 - (density / 1.225).powf(1.0 / 4.25588));
+    Still(AirSample { density, ..crate::air::standard(altitude) })
+}
+
+/// What a trim turns: angle of attack, sideslip, path below the horizon, elevator, rudder, turn rate about the vertical.
+type Unknowns = [f64; 6];
+
+/// The forces and moments over the weight (and its arm, the mean chord) that are left over in that flight.
+fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns, extra: f64) -> Unknowns {
+    let [alpha, beta, path, elevator, rudder, turn] = *x;
+    // The attitude: the flow's direction in the body, at this bank about it, on this path
+    let flow = DQuat::from_rotation_y(alpha) * DQuat::from_rotation_z(-beta); // From wind axes to body axes
+    let wind = attitude(0.0, -path, bank);
+    let m = &mut airplane.motion;
+    m.attitude = (wind * flow.inverse()).normalize();
+    m.velocity = wind * DVec3::X * speed;
+    m.rates = m.attitude.inverse() * (-DVec3::Z * turn);
+    airplane.ruddervators = [elevator - rudder, elevator + rudder];
+    let body = m.attitude.inverse() * m.velocity;
+    let acceleration = m.rates.cross(body);
+    airplane.settle(acceleration);
+    let f = airplane.free(&airplane.loads);
+    let s = &airplane.shape;
+    let weight = s.mass * G;
+    std::array::from_fn(|i| {
+        let inert: f64 = (0..3).map(|k| (s.masses[i][k] + airplane.density * s.air[i][k]) * acceleration[k]).sum();
+        let pulled = if i == 0 { extra } else { 0.0 };
+        (f[i] + pulled - inert) / if i < 3 { weight } else { weight * s.chord }
+    })
+}
+
+/// Newton's method from `x`, with the slopes by small steps; None where it does not come to rest within the ruddervators' travel.
+fn solve(airplane: &mut Airplane, speed: f64, bank: f64, mut x: Unknowns, extra: f64) -> Option<Unknowns> {
+    let mut slopes = None;
+    let mut before = f64::INFINITY;
+    for round in 0..25 {
+        let r = left_over(airplane, speed, bank, &x, extra);
+        let size = r.iter().map(|r| r * r).sum::<f64>().sqrt();
+        if size < 2e-5 {
+            let travel = airplane.shape.tables.header.servo.travel;
+            return (x[3].abs() + x[4].abs() < travel * 1.2 && x[0].abs() < 0.5).then_some(x);
+        }
+        if round % 3 == 0 || size > 0.5 * before {
+            let mut a = [[0.0; 6]; 6];
+            for k in 0..6 {
+                let h = [2e-3, 2e-3, 2e-3, 4e-3, 4e-3, 2e-2][k];
+                let mut y = x;
+                y[k] += h;
+                let s = left_over(airplane, speed, bank, &y, extra);
+                for i in 0..6 {
+                    a[i][k] = (s[i] - r[i]) / h;
+                }
+            }
+            slopes = Some(inverse(&a));
+        }
+        before = size;
+        let step = times(slopes.as_ref()?, &r);
+        let most = [0.05, 0.05, 0.1, 0.1, 0.1, 0.5];
+        let short = step.iter().zip(most).map(|(s, m)| m / s.abs().max(m)).fold(1.0, f64::min);
+        for k in 0..6 {
+            x[k] -= short * step[k];
+        }
+        if x.iter().any(|v| !v.is_finite()) {
+            return None;
+        }
+    }
+    None
+}
+
+fn steady(airplane: &Airplane, speed: f64, bank: f64, x: &Unknowns) -> Steady {
+    let s = &airplane.shape;
+    let q = 0.5 * airplane.density * speed * speed * s.area;
+    let of_air = airplane.loads.wing + airplane.loads.tail + airplane.loads.body;
+    let way = (airplane.motion.attitude.inverse() * airplane.motion.velocity) / speed;
+    let drag = -of_air.dot(way);
+    Steady {
+        speed, bank, sink: speed * x[2].sin(), cl: (of_air + way * drag).length() / q, cd: drag / q, alpha: x[0], beta: x[1], elevator: x[3], rudder: x[4],
+        radius: if x[5].abs() < 1e-6 { f64::INFINITY } else { speed * x[2].cos() / x[5].abs() },
+    }
+}
+
+fn at_rest(density: f64, speed: f64) -> Airplane {
+    let air = still(density);
+    let mut airplane = Airplane::flying(DVec3::ZERO, DVec3::Y * speed, attitude(0.0, 0.0, 0.0), DVec3::ZERO, &air, 0.0);
+    airplane.roughness = 0.01; // Ordinary air
+    airplane
+}
+
+/// Steady flights at `bank` [rad] in air of `density` [kg/m^3], from just above the stall to three times as fast: 60 of them, fewer where none can be flown.
+pub fn trimmed(density: f64, bank: f64) -> Vec<Steady> {
+    let lift = (density * 0.5 * reference().area).recip() * reference().mass * G / bank.cos();
+    let (slow, fast) = ((lift / 1.05).sqrt(), 3.0 * (lift / 1.05).sqrt());
+    let speeds: Vec<f64> = (0..60).map(|k| slow * (fast / slow).powf(k as f64 / 59.0)).collect();
+    let start = 24;
+    let mut airplane = at_rest(density, speeds[start]);
+    let first = guess(&airplane, speeds[start], bank);
+    let mut found = vec![];
+    for order in [(start..60).collect::<Vec<_>>(), (0..start).rev().collect()] {
+        let mut x = first;
+        let mut misses = 0;
+        for k in order {
+            match solve(&mut airplane, speeds[k], bank, x, 0.0) {
+                Some(y) => {
+                    x = y;
+                    misses = 0;
+                    found.push(steady(&airplane, speeds[k], bank, &y));
+                }
+                None => misses += 1,
+            }
+            if misses > 3 {
+                break;
+            }
+        }
+    }
+    found.sort_by(|a, b| a.speed.total_cmp(&b.speed));
+    found
+}
+
+fn guess(airplane: &Airplane, speed: f64, bank: f64) -> Unknowns {
+    let lift = airplane.shape.mass * G / bank.cos() / (0.5 * airplane.density * speed * speed * airplane.shape.area);
+    [0.02 + 0.12 * lift, 0.0, 0.09, 0.09, 0.0, G * bank.tan() / speed]
+}
+
+/// The steady flight at a speed and a bank.
+pub fn at(density: f64, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
+    let mut airplane = at_rest(density, speed);
+    let x = guess(&airplane, speed, bank);
+    let x = solve(&mut airplane, speed, bank, x, 0.0)?;
+    Some((steady(&airplane, speed, bank, &x), airplane))
+}
+
+/// In flight at `launch`'s height, speed and heading, trimmed at that `bank` [rad]; None where that cannot be flown.
+pub fn trimmed_at(launch: Launch, bank: f64, ground: &dyn crate::Ground, air: &dyn Air, time: f64) -> Option<Airplane> {
+    let position = DVec3::new(0.0, 0.0, ground.height(0.0, 0.0) + launch.height);
+    let sample = air.at(position, time);
+    let (_, still) = at(sample.density, launch.speed, bank)?;
+    let turn = DQuat::from_rotation_z(-launch.heading);
+    let m = &still.motion;
+    let mut out = Airplane::flying(position, turn * m.velocity + sample.velocity, turn * m.attitude, m.rates, air, time);
+    out.ruddervators = still.ruddervators;
+    out.servos = still.ruddervators;
+    out.settle(m.rates.cross(m.attitude.inverse() * m.velocity));
+    Some(out)
+}
+
+fn reference() -> Arc<Shape> {
+    super::SHAPE.get().expect("the airplane's tables come first: flight::airplane::load").clone()
+}
+
+/// The most lift coefficient that the straight, trimmed airplane has, at the mean chord's Reynolds number of now: sought once for a few of them.
+pub fn most_lift(shape: &Arc<Shape>, reynolds: f64) -> f64 {
+    static FOUND: Mutex<Option<Vec<(f64, f64)>>> = Mutex::new(None);
+    let _ = shape;
+    let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
+    let table = found.get_or_insert_with(|| [12e3, 20e3, 30e3, 45e3, 70e3, 110e3].map(|re| (re, sweep(re))).to_vec());
+    let (x, y): (Vec<f64>, Vec<f64>) = table.iter().copied().unzip();
+    super::tables::interpolate(&x, &y, reynolds)
+}
+
+/// The wing's greatest lift coefficient over the angle of attack in straight flight, at a Reynolds number, before it first falls by a twentieth.
+fn sweep(reynolds: f64) -> f64 {
+    let shape = reference();
+    let density = 1.225;
+    let mut airplane = at_rest(density, 2.4);
+    let speed = reynolds * airplane.viscosity / (density * shape.chord);
+    let mut best = 0.0f64;
+    for k in 0..28 {
+        let alpha = (2.0 + 0.5 * k as f64).to_radians();
+        let m = &mut airplane.motion;
+        m.attitude = attitude(0.0, alpha, 0.0);
+        m.velocity = DVec3::Y * speed;
+        airplane.settle(DVec3::ZERO);
+        let lift = (m_lift(&airplane) / (0.5 * density * speed * speed * shape.area)).max(0.0);
+        if lift < 0.95 * best {
+            break;
+        }
+        best = best.max(lift);
+    }
+    best
+}
+
+fn m_lift(airplane: &Airplane) -> f64 {
+    let mut out = Loads::default();
+    loads(&airplane.shape, &airplane.motion, &airplane.around(1.0, 1.0), &airplane.setting(), &mut out);
+    (airplane.motion.attitude * (out.wing + out.tail + out.body)).z
+}

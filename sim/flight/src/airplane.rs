@@ -1,10 +1,37 @@
-//! The airplane. For now a point that glides straight: the interface that the rest is built against.
+//! The airplane: a rigid body with a flexing wing and boom, in air that remembers it.
+//!
+//! What the numbers are is in `sim/tables/aero.py` (all from the design), how they move is here and in the files below. `sim/flight/VALIDATION.md` has the
+//! checks against the design's own model.
+
+mod contact;
+mod forces;
+mod matrix;
+mod power;
+mod shape;
+mod tables;
+mod trim;
+mod vortex;
+mod wake;
+
+#[cfg(test)]
+mod tests;
+
+use std::sync::{Arc, OnceLock};
 
 use glam::{DMat3, DQuat, DVec3};
 
-use crate::{Air, Ground, G, Telemetry};
+pub use contact::Damage;
+pub use trim::{Steady, trimmed, trimmed_at};
 
-/// The pilot's sticks, -1 to 1 (throttle 0 to 1): elevator, back positive; rudder, right positive.
+use crate::{Air, G, Ground, Telemetry};
+use contact::Touches;
+use forces::{Around, Loads, Motion, Setting, loads, moved, remember};
+use matrix::{Matrix, times};
+use power::Motor;
+use shape::{FLEX, HALF, PANEL, STEP, STRIPS, Shape, WAYS, WING};
+use wake::{Front, RINGS, Wake};
+
+/// The pilot's sticks, -1 to 1 (throttle 0 to 1): elevator, back positive; rudder, right positive. Let go, they hold the glide of least sink.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Controls {
     pub elevator: f64,
@@ -42,11 +69,67 @@ pub struct Pose {
 
 pub const WING_STATIONS: usize = 33;
 
+/// Steps between two looks at the air, and between two at the wing's wake.
+const LOOK: u32 = 4;
+const TRAIL: u32 = 8;
+/// Where the air is looked at: along the wing's leading edge, on both panels of the tail, and at the center of gravity.
+const LOOKS: usize = 12;
+const ACROSS: usize = 9;
+/// The wind that all of the airplane shares follows the air at its center of gravity in this time [s]; what is faster is a gust, which the wing feels as one.
+const WIND_TIME: f64 = 0.5;
+/// Of the sticks: how far the ruddervators go for all of either one [rad]; together they reach their stops at `Servo::travel`.
+const ELEVATOR_THROW: f64 = 0.35;
+const RUDDER_THROW: f64 = 0.35;
+
+static SHAPE: OnceLock<Arc<Shape>> = OnceLock::new();
+
+/// Reads the airplane's tables (`flight-tables.bin`), once, before the first `launched`.
+pub fn load(tables: &[u8]) -> Result<(), String> {
+    let shape = Shape::new(tables::Tables::read(tables)?);
+    let _ = SHAPE.set(Arc::new(shape)); // A second load of the same file changes nothing
+    Ok(())
+}
+
+pub fn is_loaded() -> bool {
+    SHAPE.get().is_some()
+}
+
+#[derive(Clone)]
 pub struct Airplane {
+    shape: Arc<Shape>,
     pub position: DVec3,
     pub velocity: DVec3,
     pub attitude: DQuat,
     pub time: f64,
+    motion: Motion,
+    /// The air where it is looked at: over the last look and the next.
+    looks: [[DVec3; LOOKS]; 2],
+    /// The shared wind, likewise; and the wing's wake at the tail's strips.
+    wind: [DVec3; 2],
+    wash: [[DVec3; 2 * PANEL]; 2],
+    density: f64,
+    viscosity: f64,
+    /// The mean square of the gusts [m^2/s^2].
+    roughness: f64,
+    wake: Wake,
+    motor: Motor,
+    /// The servos' places and the ruddervators' [rad, trailing edge down], left and right.
+    servos: [f64; 2],
+    ruddervators: [f64; 2],
+    throttle: f64,
+    touches: Touches,
+    damage: Vec<Damage>,
+    whole: [bool; 2],
+    stiffness: [f64; FLEX],
+    inverse: Matrix<WAYS>,
+    inverse_density: f64,
+    loads: Loads,
+    acceleration: DVec3,
+    bending: f64,
+    ticks: u32,
+    /// Time asked for and not yet flown [s]: less than a step either way.
+    owed: f64,
+    launched_from: DVec3,
 }
 
 /// The attitude of a heading, pitch and bank [rad], body to world: heading from north, clockwise.
@@ -56,62 +139,520 @@ pub fn attitude(heading: f64, pitch: f64, bank: f64) -> DQuat {
 }
 
 impl Airplane {
+    /// As it leaves the pilot's hand: the air already flows about it as it does at that speed. Needs `load` first.
     pub fn launched(launch: Launch, ground: &dyn Ground, air: &dyn Air, time: f64) -> Self {
         let position = DVec3::new(0.0, 0.0, ground.height(0.0, 0.0) + launch.height);
         let attitude = attitude(launch.heading, launch.pitch, 0.0);
-        Self { position, velocity: attitude * DVec3::X * launch.speed + air.at(position, time).velocity, attitude, time }
+        let velocity = attitude * DVec3::X * launch.speed + air.at(position, time).velocity;
+        Self::flying(position, velocity, attitude, DVec3::ZERO, air, time)
     }
 
-    pub fn step(&mut self, dt: f64, _controls: &Controls, air: &dyn Air, ground: &dyn Ground) {
-        let wind = air.at(self.position, self.time).velocity;
-        self.velocity = self.attitude * DVec3::new(2.37, 0.0, 0.18) + wind;
-        self.position += self.velocity * dt;
-        self.position.z = self.position.z.max(ground.height(self.position.x, self.position.y) + 0.05);
-        self.time += dt;
+    /// In flight at a place, with its velocity over the ground (world axes) and its rates (body axes), in the flow that they have had for long.
+    pub fn flying(position: DVec3, velocity: DVec3, attitude: DQuat, rates: DVec3, air: &dyn Air, time: f64) -> Self {
+        let shape = SHAPE.get().expect("the airplane's tables come first: flight::airplane::load").clone();
+        let motion = Motion { position, velocity, attitude, rates, flex: [0.0; FLEX], flexing: [0.0; FLEX], lags: [[0.0; STRIPS]; forces::LAGS] };
+        let sample = air.at(position, time);
+        let trim = shape.tables.header.performance.elevator.to_radians();
+        let stiffness = shape.stiffness;
+        let mut out = Self {
+            inverse: shape.inverse(sample.density, &stiffness), inverse_density: sample.density, stiffness,
+            position, velocity, attitude, time, motion, looks: [[DVec3::ZERO; LOOKS]; 2], wind: [sample.velocity; 2], wash: [[DVec3::ZERO; 2 * PANEL]; 2],
+            density: sample.density, viscosity: sample.viscosity, roughness: 0.0, wake: Wake::default(), motor: Motor { fold: 1.0, ..Default::default() },
+            servos: [trim; 2], ruddervators: [trim; 2], throttle: 0.0, touches: Touches::new(&shape), damage: vec![], whole: [true; 2], loads: Loads::default(),
+            acceleration: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
+        };
+        let looks = out.look(air, 0.0);
+        out.looks = [looks; 2];
+        out.settle(DVec3::ZERO);
+        out
     }
 
-    pub fn telemetry(&self, air: &dyn Air, ground: &dyn Ground) -> Telemetry {
-        let sample = air.at(self.position, self.time);
-        let through = self.velocity - sample.velocity;
-        Telemetry {
-            time: self.time as f32,
-            x: self.position.x as f32,
-            y: self.position.y as f32,
-            z: self.position.z as f32,
-            height: (self.position.z - ground.height(self.position.x, self.position.y)) as f32,
-            airspeed: through.length() as f32,
-            energy_height: (self.position.z + self.velocity.length_squared() / (2.0 * G)) as f32,
-            density: sample.density as f32,
-            phase: 1.0,
-            ..Default::default()
+    /// Where the air is looked at now, and what it does there `ahead` seconds from now, over the shared wind.
+    fn look(&self, air: &dyn Air, ahead: f64) -> [DVec3; LOOKS] {
+        let m = &self.motion;
+        let through = m.velocity - self.wind[1];
+        let place = |p: DVec3| m.position + m.attitude * p + through * ahead;
+        std::array::from_fn(|k| {
+            let p = if k < ACROSS {
+                let along = k as f64 / (ACROSS - 1) as f64 * (WING - 1) as f64;
+                let i = (along.round() as usize).min(WING - 1);
+                let s = &self.shape.strips[i];
+                s.piece.at + s.forward * s.edge
+            } else if k < ACROSS + 2 {
+                let s = &self.shape.strips[WING + if k == ACROSS { PANEL / 2 } else { PANEL + PANEL / 2 }];
+                s.piece.at + s.forward * s.edge
+            } else {
+                DVec3::ZERO
+            };
+            air.at(place(p), self.time + ahead).velocity
+        })
+    }
+
+    /// The air as the strips meet it, the part `f` of the way from the last look to the next, and `g` from the last wake to the next.
+    fn around(&self, f: f64, g: f64) -> Around {
+        let mix = |a: DVec3, b: DVec3, f: f64| a + (b - a) * f;
+        let wind = mix(self.wind[0], self.wind[1], f);
+        let looks: [DVec3; LOOKS] = std::array::from_fn(|k| mix(self.looks[0][k], self.looks[1][k], f) - wind);
+        let gusts = std::array::from_fn(|i| {
+            if i < WING {
+                let along = i as f64 / (WING - 1) as f64 * (ACROSS - 1) as f64;
+                let k = (along as usize).min(ACROSS - 2);
+                mix(looks[k], looks[k + 1], along - k as f64)
+            } else {
+                let i = i - WING;
+                looks[ACROSS + (i >= PANEL) as usize] + mix(self.wash[0][i], self.wash[1][i], g)
+            }
+        });
+        // Between the design's two airs, by the gusts' rms: 0.1 m/s is ordinary air, none very smooth (judged)
+        let smooth = (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0);
+        Around { density: self.density, viscosity: self.viscosity, wind, gusts, smooth }
+    }
+
+    fn setting(&self) -> Setting {
+        Setting { ruddervators: self.ruddervators, motor: self.motor, whole: self.whole }
+    }
+
+    /// The line that the wing's wake leaves from, and its circulation.
+    fn front(&self) -> Front {
+        let m = &self.motion;
+        let circulation = |i: usize| m.lags[forces::CIRCULATION][i];
+        let node = |k: usize| {
+            let (strip, at) = self.shape.nodes[2 * k];
+            let s = &self.shape.strips[strip];
+            let (_, turn, _, _) = moved(&s.piece, m);
+            let shift = s.piece.modes.iter().fold(DVec3::ZERO, |sum, mode| sum + mode.shift * m.flex[mode.way]);
+            m.position + m.attitude * (at + shift + turn.cross(at - s.piece.at))
+        };
+        let sink = |k: usize| {
+            let i = (2 * k).clamp(1, WING - 1);
+            let (a, b) = (&self.shape.strips[i - 1], &self.shape.strips[i]);
+            m.attitude * (a.up * self.loads.downwash[i - 1] + b.up * self.loads.downwash[i]) / 2.0
+        };
+        Front {
+            nodes: std::array::from_fn(node),
+            circulation: std::array::from_fn::<_, RINGS, _>(|k| (circulation(2 * k) + circulation(2 * k + 1)) / 2.0),
+            sink: std::array::from_fn(sink),
         }
     }
 
+    /// The flow of the wing's wake at the tail's strips, world axes.
+    fn washed(&self, front: &Front) -> [DVec3; 2 * PANEL] {
+        let m = &self.motion;
+        // At every second strip, and between them in straight lines
+        let at: [DVec3; PANEL] = std::array::from_fn(|k| {
+            let (a, b) = (&self.shape.strips[WING + 2 * k], &self.shape.strips[WING + 2 * k + 1]);
+            let p = |s: &shape::Strip| moved(&s.piece, m).0 + s.forward * (s.quarter + s.control) / 2.0;
+            self.wake.at(m.position + m.attitude * (p(a) + p(b)) / 2.0, front)
+        });
+        std::array::from_fn(|i| {
+            let panel = i / PANEL * (PANEL / 2);
+            let along = ((i % PANEL) as f64 - 0.5) / 2.0;
+            let k = (along.floor().max(0.0) as usize).min(PANEL / 2 - 2);
+            let f = along - k as f64;
+            at[panel + k] * (1.0 - f) + at[panel + k + 1] * f
+        })
+    }
+
+    /// Lets the flow and the flexing come to rest while the airplane flies on as it does: `acceleration` is its center of gravity's, body axes.
+    fn settle(&mut self, acceleration: DVec3) {
+        let mut out = Loads::default();
+        for round in 0..80 {
+            if round % 8 == 0 {
+                self.trail();
+                let wash = self.washed(&self.front());
+                self.wash = [wash; 2];
+            }
+            let around = self.around(1.0, 1.0);
+            loads(&self.shape, &self.motion, &around, &self.setting(), &mut out);
+            for (lags, targets) in self.motion.lags.iter_mut().zip(&out.targets) {
+                for (lag, target) in lags.iter_mut().zip(targets) {
+                    *lag += 0.3 * (target - *lag);
+                }
+            }
+            let pushed = self.free(&out);
+            for i in 0..FLEX {
+                let inert: f64 = (0..3).map(|k| (self.shape.masses[6 + i][k] + self.density * self.shape.air[6 + i][k]) * acceleration[k]).sum();
+                self.motion.flex[i] += 0.3 * ((pushed[6 + i] - inert) / self.stiffness[i] - self.motion.flex[i]);
+            }
+        }
+        self.loads = out;
+    }
+
+    /// A wake as a long steady flight leaves it: along the way that the airplane came.
+    fn trail(&mut self) {
+        let mut front = self.front();
+        let m = &self.motion;
+        let through = m.attitude.inverse() * (m.velocity - self.wind[1]);
+        let speed = through.length().max(0.1);
+        let nodes = front.nodes.map(|p| m.attitude.inverse() * (p - m.position));
+        self.wake = Wake::default();
+        let mut rows = vec![];
+        let (mut place, mut turned) = (m.position, m.attitude);
+        let step = 0.03;
+        for k in 1..=(3.0 / step) as usize {
+            let back = -step / speed;
+            let half = turned * DQuat::from_scaled_axis(m.rates * back / 2.0);
+            place += half * through * back;
+            turned = (turned * DQuat::from_scaled_axis(m.rates * back)).normalize();
+            if k % 2 == 0 && (k < 28 || k % 8 == 0) {
+                let age = k as f64 * step;
+                let sunk = (age + (age * age + 0.04).sqrt() - 0.2) / speed; // The time, weighted as `Wake::advance` does
+                rows.push((age, std::array::from_fn(|i| place + turned * nodes[i] + front.sink[i] * sunk)));
+            }
+        }
+        for (age, nodes) in rows.into_iter().rev() {
+            front.nodes = nodes;
+            self.wake.leave(&front, age);
+        }
+    }
+
+    /// All that pushes, but the springs: the air, the weight, and what the turning masses ask for.
+    fn free(&self, loads: &Loads) -> [f64; WAYS] {
+        let (s, m) = (&self.shape, &self.motion);
+        let mut f = loads.ways;
+        let weight = m.attitude.inverse() * (-DVec3::Z * G);
+        for (i, f) in f.iter_mut().enumerate() {
+            *f += (0..3).map(|k| s.masses[i][k] * weight[k]).sum::<f64>();
+        }
+        let rotor = DVec3::X * power::inertia(&s.tables.header.power, self.motor.fold) * self.motor.speed;
+        let turning = m.rates.cross(s.inertia * m.rates + rotor);
+        for k in 0..3 {
+            f[3 + k] -= turning[k];
+        }
+        for lump in &s.lumps {
+            let out = m.rates.cross(m.rates.cross(lump.piece.at)) * lump.mass;
+            for mode in &lump.piece.modes {
+                f[6 + mode.way] -= mode.shift.dot(out);
+            }
+        }
+        f
+    }
+
+    /// The accelerations that all that pushes makes, the springs' own half a step on (so that they cannot run away, and lose nothing).
+    fn accelerations(&self, loads: &Loads) -> [f64; WAYS] {
+        let mut f = self.free(loads);
+        for i in 0..FLEX {
+            let (x, v) = (self.motion.flex[i], self.motion.flexing[i]);
+            f[6 + i] -= self.shape.damping[i] * v + self.stiffness[i] * (x + STEP / 2.0 * v);
+        }
+        times(&self.inverse, &f)
+    }
+
+    /// `from` a time `part` of a step later, at accelerations that hold over all of it.
+    fn moved_on(from: &Motion, a: &[f64; WAYS], loads: &Loads, attitude: DQuat, part: f64) -> Motion {
+        let dt = STEP * part;
+        let velocity = from.velocity + attitude * DVec3::new(a[0], a[1], a[2]) * dt;
+        let rates = from.rates + DVec3::new(a[3], a[4], a[5]) * dt;
+        let flexing = std::array::from_fn(|i| from.flexing[i] + a[6 + i] * dt);
+        Motion {
+            position: from.position + (from.velocity + velocity) / 2.0 * dt,
+            attitude: (from.attitude * DQuat::from_scaled_axis((from.rates + rates) / 2.0 * dt)).normalize(),
+            flex: std::array::from_fn(|i| from.flex[i] + (from.flexing[i] + flexing[i]) / 2.0 * dt),
+            lags: remember(&from.lags, loads, part),
+            velocity, rates, flexing,
+        }
+    }
+
+    /// Flies on by `dt` [s], in steps of its own.
+    pub fn step(&mut self, dt: f64, controls: &Controls, air: &dyn Air, ground: &dyn Ground) {
+        self.owed += dt;
+        while self.owed > STEP / 2.0 {
+            self.tick(controls, air, ground);
+            self.owed -= STEP;
+        }
+        // Between two steps the picture moves on evenly
+        self.position = self.motion.position + self.motion.velocity * self.owed;
+        self.velocity = self.motion.velocity;
+        self.attitude = self.motion.attitude * DQuat::from_scaled_axis(self.motion.rates * self.owed);
+    }
+
+    fn tick(&mut self, controls: &Controls, air: &dyn Air, ground: &dyn Ground) {
+        if self.ticks.is_multiple_of(LOOK) {
+            self.breathe(air);
+        }
+        if self.ticks.is_multiple_of(TRAIL) {
+            let dt = TRAIL as f64 * STEP;
+            let front = self.front();
+            let flown = (self.motion.velocity - self.wind[1]).length() * dt;
+            self.wake.advance(&front, self.wind[1], flown, dt);
+            self.wash = [self.wash[1], self.washed(&front)];
+            self.touches.near(&self.motion, ground);
+        }
+        self.steer(controls);
+
+        let power = &self.shape.clone().tables.header.power;
+        let along = (self.motion.attitude.inverse() * (self.motion.velocity - self.wind[1])).x;
+        let (pull, battery) = self.motor.pull(power, along, self.density, self.throttle);
+        let shaft = self.shape.body(DVec3::new(power.x, 0.0, power.axis_z));
+        let push = |out: &mut Loads| out.push(&shape::Piece::default(), shaft, DVec3::ZERO, DVec3::X * pull.thrust, -DVec3::X * pull.torque);
+
+        // The midpoint rule: a first look at the whole step gives its middle, and what pushes there makes the step
+        let part = |ticks: u32, of: u32, f: f64| ((ticks % of) as f64 + f) / of as f64;
+        let mut out = std::mem::take(&mut self.loads);
+        let start = self.motion.clone();
+        loads(&self.shape, &start, &self.around(part(self.ticks, LOOK, 0.0), part(self.ticks, TRAIL, 0.0)), &self.setting(), &mut out);
+        push(&mut out);
+        self.touches.push(&self.shape, &start, ground, &self.inverse, &mut out);
+        let a = self.accelerations(&out);
+        self.motion = Self::moved_on(&start, &a, &out, start.attitude, 0.5);
+        let middle = self.motion.attitude;
+        loads(&self.shape, &self.motion, &self.around(part(self.ticks, LOOK, 0.5), part(self.ticks, TRAIL, 0.5)), &self.setting(), &mut out);
+        push(&mut out);
+        self.touches.push(&self.shape, &self.motion, ground, &self.inverse, &mut out);
+        let halfway = std::mem::replace(&mut self.motion, start.clone());
+        // The springs from the step's start, everything else from its middle
+        let mut f = {
+            self.motion.attitude = halfway.attitude;
+            self.motion.rates = halfway.rates;
+            self.free(&out)
+        };
+        for i in 0..FLEX {
+            f[6 + i] -= self.shape.damping[i] * start.flexing[i] + self.stiffness[i] * (start.flex[i] + STEP / 2.0 * start.flexing[i]);
+        }
+        let a = times(&self.inverse, &f);
+        self.motion = Self::moved_on(&start, &a, &out, middle, 1.0);
+        self.touches.settle(&self.motion);
+
+        self.motor.advance(power, &pull, battery, along, self.density, self.throttle, STEP);
+        self.acceleration = DVec3::new(a[0], a[1], a[2]);
+        self.loads = out;
+        self.strain(&a);
+        self.time += STEP;
+        self.ticks = self.ticks.wrapping_add(1);
+    }
+
+    /// Looks at the air a little ahead: at the next look the wing will be there.
+    fn breathe(&mut self, air: &dyn Air) {
+        let ahead = LOOK as f64 * STEP;
+        let here = air.at(self.motion.position, self.time);
+        (self.density, self.viscosity) = (here.density, here.viscosity);
+        if (self.density / self.inverse_density - 1.0).abs() > 1e-3 {
+            self.inverse = self.shape.inverse(self.density, &self.stiffness);
+            self.inverse_density = self.density;
+        }
+        self.looks = [self.looks[1], self.look(air, ahead)];
+        let center = self.looks[1][LOOKS - 1];
+        let gust = center - self.wind[1];
+        self.wind = [self.wind[1], self.wind[1] + gust * (ahead / WIND_TIME)];
+        self.roughness += (gust.length_squared() - self.roughness) * (ahead / 2.0);
+    }
+
+    /// The servos go to where the sticks and the mix of the V-tail send them, as fast as they can against the air on the ruddervators.
+    fn steer(&mut self, controls: &Controls) {
+        let h = &self.shape.tables.header;
+        let (servo, trim) = (&h.servo, h.performance.elevator.to_radians());
+        let elevator = trim - controls.elevator * ELEVATOR_THROW;
+        let rudder = controls.rudder * RUDDER_THROW;
+        self.throttle = controls.throttle;
+        for (side, sign) in [(0, -1.0), (1, 1.0)] {
+            // Trailing edge down on the right and up on the left pushes the tail left: the nose goes right
+            let asked = (elevator + sign * rudder).clamp(-servo.travel, servo.travel);
+            let step = 2.0 * servo.travel / servo.steps;
+            let asked = (asked / step).round() * step;
+            // The air's moment about the hinge, trailing edge down positive, by the plate's theory
+            let strips = &self.shape.strips[WING + side * PANEL..][..PANEL];
+            let moment: f64 = strips.iter().enumerate().map(|(k, s)| {
+                let i = WING + side * PANEL + k;
+                let flap = (1.0 - h.tail.hinge_fraction) * s.chord;
+                let alpha = self.loads.alpha[i].clamp(-0.3, 0.3);
+                -self.loads.pressure[i] * flap * flap * s.skin * s.moving * (servo.hinge_moment * self.ruddervators[side] + self.shape.hinge_by_alpha * alpha)
+            }).sum();
+            let force = moment / servo.lever;
+            let way = asked - self.servos[side];
+            // A linear servo slows evenly with its load, and stalls at its force
+            let speed = servo.speed / servo.lever * (1.0 + force * way.signum() / servo.force).clamp(0.0, 1.5);
+            self.servos[side] += way.clamp(-speed * STEP, speed * STEP);
+            // The free play is taken up on the side that the air pushes to, and the rod gives
+            let free = servo.play / 2.0 * (force / 0.01).clamp(-1.0, 1.0);
+            self.ruddervators[side] = self.servos[side] + free + servo.compliance * force;
+        }
+    }
+
+    /// The bending in the wing by what pushes on it and what its masses take, and what breaks.
+    fn strain(&mut self, a: &[f64; WAYS]) {
+        let shape = self.shape.clone();
+        let w = &shape.tables.header.wing;
+        let (center, spin) = (DVec3::new(a[0], a[1], a[2]), DVec3::new(a[3], a[4], a[5]));
+        let weight = self.motion.attitude.inverse() * (-DVec3::Z * G);
+        let mut worst = 0.0f64;
+        for half in 0..2 {
+            let (mut shear, mut moment) = (0.0, 0.0);
+            let mut last = 1.0;
+            for n in (0..HALF).rev() {
+                let i = if half == 0 { HALF - 1 - n } else { HALF + n };
+                let s = &shape.strips[i];
+                let mut speeding = center - weight + spin.cross(s.piece.at) + self.motion.rates.cross(self.motion.rates.cross(s.piece.at));
+                let mut air = center + spin.cross(s.piece.at);
+                for mode in &s.piece.modes {
+                    speeding += mode.shift * a[6 + mode.way];
+                    air += mode.shift * a[6 + mode.way];
+                }
+                moment += shear * (last - s.eta) * w.half_span;
+                last = s.eta;
+                shear += self.loads.normal[i] - s.mass * speeding.dot(s.up) - self.density * s.air * air.dot(s.up);
+                let carries = tables::interpolate(&w.eta, &w.moment_capacity, s.eta);
+                if self.whole[half] && moment.abs() > carries && n < HALF - 2 {
+                    self.break_wing(half, s.eta, moment.abs(), carries);
+                }
+            }
+            moment += shear * last * w.half_span;
+            worst = if moment.abs() > worst.abs() { moment } else { worst };
+        }
+        self.bending = worst / w.moment_limit[0];
+        // The boom, clamped behind the wing, under what its flexing says
+        let t = &shape.tables.header.tail;
+        let arm = t.x_hinge - t.x_clamp;
+        let bent = (self.motion.flex[8].hypot(self.motion.flex[9])) * t.boom_stiffness * arm;
+        if bent > t.boom_moment_capacity && self.damage.iter().all(|d| d.part != "tail boom") {
+            self.damage.push(Damage { part: "tail boom", place: 0.0, load: bent, limit: t.boom_moment_capacity, time: self.time });
+        }
+    }
+
+    fn break_wing(&mut self, half: usize, place: f64, load: f64, limit: f64) {
+        self.whole[half] = false;
+        self.damage.push(Damage { part: ["left wing", "right wing"][half], place, load, limit, time: self.time });
+        for k in 0..4 {
+            self.stiffness[4 * half + k] *= 0.02; // It hangs by its film
+        }
+        self.inverse = self.shape.inverse(self.density, &self.stiffness);
+    }
+
+    /// What has broken, in order.
+    pub fn damage(&self) -> &[Damage] {
+        &self.damage
+    }
+
+    pub fn telemetry(&self, air: &dyn Air, ground: &dyn Ground) -> Telemetry {
+        let m = &self.motion;
+        let (s, h) = (&self.shape, &self.shape.tables.header);
+        let sample = air.at(m.position, self.time);
+        let weight = s.mass * G;
+        let through = m.velocity - self.wind[1] - (self.looks[1][LOOKS - 1] - self.wind[1]);
+        let body = m.attitude.inverse() * through;
+        let speed = through.length().max(1e-6);
+        let nose = m.attitude * DVec3::X;
+        let right = m.attitude * DVec3::Y;
+        let up = m.attitude * -DVec3::Z;
+        let q = 0.5 * self.density * speed * speed;
+        let of_air = self.loads.wing + self.loads.tail + self.loads.body;
+        let (pull, _) = self.motor.pull(&h.power, body.x, self.density, self.throttle);
+        let way = body / speed;
+        let drag = -of_air.dot(way);
+        let part = |force: DVec3| -force.dot(way);
+        let lift_way = (-DVec3::Z - way * (-DVec3::Z).dot(way)).normalize_or_zero();
+        let side_way = way.cross(lift_way);
+        let wind = m.velocity - through;
+        let ground_height = ground.height(m.position.x, m.position.y);
+        let coefficient = 1.0 / (q * s.area);
+        let felt = self.acceleration - m.attitude.inverse() * (-DVec3::Z * G);
+        let angle = |v: f64| v.to_degrees().rem_euclid(360.0) as f32;
+        let wing_drag = part(self.loads.wing);
+        let (tip_left, tip_right) = (self.bend_at(-1.0), self.bend_at(1.0));
+        let most = trim::most_lift(s, self.density * speed * s.chord / self.viscosity);
+        let stalled = |r: std::ops::Range<usize>| {
+            let (sum, area) = r.fold((0.0, 0.0), |(a, b), i| (a + self.loads.separated[i] * s.strips[i].chord * s.strips[i].skin, b + s.strips[i].chord * s.strips[i].skin));
+            (sum / area) as f32
+        };
+        Telemetry {
+            time: self.time as f32,
+            hour: 0.0,
+            x: m.position.x as f32,
+            y: m.position.y as f32,
+            z: m.position.z as f32,
+            height: (m.position.z - ground_height) as f32,
+            above_launch: (m.position.z - self.launched_from.z) as f32,
+            altitude: standard_altitude(sample.pressure) as f32,
+            vx: m.velocity.x as f32,
+            vy: m.velocity.y as f32,
+            vz: m.velocity.z as f32,
+            airspeed: speed as f32,
+            indicated_airspeed: (speed * (self.density / 1.225).sqrt()) as f32,
+            ground_speed: m.velocity.truncate().length() as f32,
+            alpha: body.z.atan2(body.x).to_degrees() as f32,
+            beta: (body.y / speed).clamp(-1.0, 1.0).asin().to_degrees() as f32,
+            bank: (-right.z).atan2(up.z).to_degrees() as f32,
+            pitch: nose.z.clamp(-1.0, 1.0).asin().to_degrees() as f32,
+            heading: angle(nose.x.atan2(nose.y)),
+            track: angle(m.velocity.x.atan2(m.velocity.y)),
+            roll_rate: m.rates.x.to_degrees() as f32,
+            pitch_rate: m.rates.y.to_degrees() as f32,
+            yaw_rate: m.rates.z.to_degrees() as f32,
+            load_forward: (felt.x / G) as f32,
+            load_right: (felt.y / G) as f32,
+            load_factor: (-felt.z / G) as f32,
+            climb_rate: m.velocity.z as f32,
+            air_climb: wind.z as f32,
+            air_relative_climb: through.z as f32,
+            energy_height: (m.position.z - self.launched_from.z + m.velocity.length_squared() / (2.0 * G)) as f32,
+            energy_rate: ((of_air + DVec3::X * pull.thrust).dot(m.attitude.inverse() * m.velocity) / weight) as f32,
+            drag_loss_rate: (-drag * speed / weight) as f32,
+            thrust_gain_rate: (pull.thrust * body.x / weight) as f32,
+            air_gain_rate: ((of_air + DVec3::X * pull.thrust).dot(m.attitude.inverse() * wind) / weight) as f32,
+            cl: (of_air.dot(lift_way) * coefficient) as f32,
+            cd: (drag * coefficient) as f32,
+            cy: (of_air.dot(side_way) * coefficient) as f32,
+            cd_wing_profile: (self.loads.profile * coefficient) as f32,
+            cd_induced: ((wing_drag - self.loads.profile) * coefficient) as f32,
+            cd_tail: (part(self.loads.tail) * coefficient) as f32,
+            cd_body: (part(self.loads.body) * coefficient) as f32,
+            lift_to_drag: (of_air.dot(lift_way) / drag) as f32,
+            lift: of_air.dot(lift_way) as f32,
+            drag: drag as f32,
+            thrust: pull.thrust as f32,
+            weight: weight as f32,
+            reynolds: (self.density * speed * s.chord / self.viscosity) as f32,
+            stall_margin: (of_air.dot(lift_way) * coefficient / most) as f32,
+            stalled_left: stalled(0..HALF),
+            stalled_right: stalled(HALF..WING),
+            ruddervator_left: self.ruddervators[0].to_degrees() as f32,
+            ruddervator_right: self.ruddervators[1].to_degrees() as f32,
+            throttle: self.throttle as f32,
+            rpm: (self.motor.speed * 30.0 / std::f64::consts::PI) as f32,
+            voltage: self.motor.voltage as f32,
+            current: self.motor.current as f32,
+            charge_used: (self.motor.used / 3.6) as f32,
+            charge_left: (1.0 - self.motor.used / h.power.capacity) as f32,
+            power: (self.motor.voltage * self.motor.current) as f32,
+            bending_share: self.bending as f32,
+            tip_left: tip_left.0 as f32,
+            tip_right: tip_right.0 as f32,
+            twist_left: tip_left.1.to_degrees() as f32,
+            twist_right: tip_right.1.to_degrees() as f32,
+            wind_x: wind.x as f32,
+            wind_y: wind.y as f32,
+            wind_z: wind.z as f32,
+            density: self.density as f32,
+            gust_rms: self.roughness.sqrt() as f32,
+            phase: if !self.damage.is_empty() { 3.0 } else if self.touches.resting(m) { 2.0 } else { 1.0 },
+            distance: m.position.distance(self.launched_from) as f32,
+        }
+    }
+
+    /// The wing's bend [m, up] and twist [rad, nose up] at a place from the left tip (-1) to the right one (1).
+    fn bend_at(&self, place: f64) -> (f64, f64) {
+        let w = &self.shape.tables.header.wing;
+        let half = if place < 0.0 { 0 } else { 4 };
+        let of = |values: &[Vec<f64>], first: usize| (0..2).map(|k| tables::interpolate(&w.eta, &values[k], place.abs()) * self.motion.flex[half + first + k]).sum::<f64>();
+        (of(&w.bend, 0), of(&w.torsion, 2) * w.sweep.cos() - of(&w.bend_slope, 0) * w.sweep.sin())
+    }
+
     pub fn pose(&self) -> Pose {
+        let at = |k: usize| self.bend_at(k as f64 / (WING_STATIONS - 1) as f64 * 2.0 - 1.0);
         Pose {
             position: self.position,
             attitude: self.attitude,
-            cg: DVec3::new(0.104, 0.0, 0.0),
-            ruddervators: [0.0; 2],
-            propeller_angle: 0.0,
-            propeller_speed: 0.0,
-            blade_fold: 1.0,
-            bend: [0.0; WING_STATIONS],
-            twist: [0.0; WING_STATIONS],
+            cg: self.shape.cg,
+            ruddervators: self.ruddervators,
+            propeller_angle: self.motor.angle + self.motor.speed * self.owed,
+            propeller_speed: self.motor.speed,
+            blade_fold: self.motor.fold,
+            bend: std::array::from_fn(|k| at(k).0 as f32),
+            twist: std::array::from_fn(|k| at(k).1 as f32),
         }
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn attitudes_turn_as_a_pilot_says() {
-        let close = |a: DVec3, b: DVec3| assert!((a - b).length() < 1e-12, "{a} is not {b}");
-        close(attitude(0.0, 0.0, 0.0) * DVec3::X, DVec3::Y); // North
-        close(attitude(std::f64::consts::FRAC_PI_2, 0.0, 0.0) * DVec3::X, DVec3::X); // East
-        assert!((attitude(1.0, 0.2, 0.0) * DVec3::X).z > 0.0); // Nose up
-        assert!((attitude(1.0, 0.0, 0.3) * DVec3::Y).z < 0.0); // Right wing down
-    }
+/// The height above the sea [m] at which the standard atmosphere has this pressure [Pa].
+fn standard_altitude(pressure: f64) -> f64 {
+    288.15 / 0.0065 * (1.0 - (pressure / 101325.0).powf(1.0 / 5.25588))
 }
