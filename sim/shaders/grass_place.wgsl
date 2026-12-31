@@ -37,6 +37,7 @@ const LEVELS = 8u;
 const TILES = 48u;     // Along a level's side
 const BLADES = 16;     // Along a tile's side
 const LEAN_SIDE = 128.0;
+const GAIN = 1.0; // So that a meadow is as light as the ground's picture of it (measured)
 const SHADOWED = 7.5; // As far as the first cascade goes [m]
 const BLADE_BINS = 4u; // Near to far, and those near enough to throw shadows
 const BLADE_FIRST = array(0u, 50000u, 200000u, 500000u);
@@ -65,6 +66,9 @@ fn in_view(rel: vec3f, radius: f32) -> bool {
   let world = (vec2f(cell) + 0.5) * side;
   let rel = vec3f(world, ground_at(world)) - globals.eye.xyz;
   let end = 2.0 * whole(level, flowers);
+  // No meadow on a cliff
+  let rise = vec2f(ground_at(world + vec2f(1.0, 0.0)), ground_at(world + vec2f(0.0, 1.0))) - rel.z - globals.eye.z;
+  if (dot(rise, rise) > 1.4) { return; }
   let radius = side * 0.75 + 0.5;
   if (length(rel) - radius > end || length(rel) - radius > select(params.far.x, params.far.z, flowers == 1u) || !in_view(rel + vec3f(0.0, 0.0, 0.2), radius)) { return; }
   let i = atomicAdd(&tile_count[0], 1u);
@@ -122,6 +126,14 @@ fn pressed(world: vec3f) -> vec3f {
   let step = spacing(tile.level, tile.flowers);
   var world = (vec2f(cell) + a.xy) * step;
 
+  let ground = ground_at(world);
+  let rel = vec3f(world, ground) - globals.eye.xyz;
+  let distance = length(rel);
+  // By rank: where this one ends
+  let end = min(whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z), select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w));
+  let left = saturate((end - distance) / (0.18 * end));
+  if (left <= 0.0) { return; }
+
   // Tufts: each blade belongs to the nearest one's middle, and leans out from it
   let tuft_side = 0.17;
   var tuft = vec2f(0.0);
@@ -136,14 +148,6 @@ fn pressed(world: vec3f) -> vec3f {
   let kin = dice(tuft_cell, 10u);
   let g = grows(world);
   if (b.x > g.cover) { return; }
-  let ground = ground_at(world);
-  let rel = vec3f(world, ground) - globals.eye.xyz;
-  let distance = length(rel);
-
-  // By rank: where this one ends
-  let end = min(whole(tile.level, tile.flowers) / sqrt(1.0 - 0.75 * a.z), select(params.far.x, params.far.z, tile.flowers == 1u) * (0.4 + 0.6 * a.w));
-  let left = saturate((end - distance) / (0.18 * end));
-  if (left <= 0.0) { return; }
   let wide = max(distance / whole(0u, tile.flowers), 1.0);
   let far = saturate(log2(wide) / 5.0);
   let out = normalize(world - tuft + (b.xy - 0.5) * 0.12);
@@ -152,7 +156,7 @@ fn pressed(world: vec3f) -> vec3f {
     // Kinds: 0 fine grass, 1 broad grass, 2 a culm, 3 a herb's leaf
     var kind = select(0u, 1u, kin.x > 0.6);
     var length_ = g.height * (0.65 + 0.6 * b.z) * (0.75 + 0.5 * kin.y) * 1.25;
-    var half = select(0.0011, 0.0024, kind == 1u) * (0.7 + 0.6 * b.w);
+    var half = select(0.0014, 0.0030, kind == 1u) * (0.7 + 0.6 * b.w);
     var tilt = 0.15 + 0.85 * b.w * b.w + select(0.0, 0.35, kind == 1u) * b.z;
     var stiff = clamp(length_ / 0.35, 0.15, 1.3);
     if (b.y < g.herbs * 0.35 && kin.z < 0.75) {
@@ -168,6 +172,9 @@ fn pressed(world: vec3f) -> vec3f {
     if (kind == 2u) { color = mix(vec3f(0.095, 0.125, 0.04), vec3f(0.19, 0.165, 0.075), kin.y * kin.y); }
     let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
     color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
+
+    // The ground's own color from the air is that of all its leaves together, half of them in the others' shade
+    color *= mix(vec3f(1.0), ground_albedo(world) / vec3f(0.068, 0.108, 0.026), 0.8) * GAIN;
 
     let natural = out * tilt;
     let p = pressed(vec3f(world, ground));

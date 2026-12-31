@@ -31,15 +31,30 @@ fn waves(p: vec2f, salt: u32) -> f32 {
   return mix(a, b, s.y) * 2.0 - 1.0;
 }
 
-// The farmers' strips, along the valley: some mown this week, some a fortnight ago, most still to be cut (judged from July photographs)
-fn grows_by_noise(world: vec2f) -> Grows {
-  let along = vec2f(0.906, 0.423);
-  let p = vec2f(dot(world, along), dot(world, vec2f(-along.y, along.x))) + vec2f(20.0, 14.0);
-  let bent = p + 1.5 * vec2f(waves(p / 19.0, 1u), waves(p / 23.0, 2u));
-  let strip = dice(vec2i(floor(bent / vec2f(110.0, 38.0))), 3u);
-  let edge = abs(fract(bent / vec2f(110.0, 38.0)) - 0.5);
-  var g = Grows(mix(0.22, 0.38, strip.y), 1.0, 0.2, 0.25, 0.6);
-  if (strip.x < 0.3) { g = Grows(0.055, 1.0, 0.45, 0.3, 0.02); } else if (strip.x < 0.5) { g = Grows(0.12, 1.0, 0.12, 0.45, 0.15); }
+// By what the survey says covers the ground (world.wgsl), the farmers' strips and the unevenness of the soil
+fn grows(world: vec2f) -> Grows {
+  let frayed = world + 0.7 * vec2f(waves(world / 1.3, 1u), waves(world / 1.3, 2u));
+  var cover = ground_cover_at(frayed);
+  if (max(abs(world.x), abs(world.y)) > COVER_HALF - 2.0) {
+    // Beyond the map: Alpine pasture where the ground is green
+    let c = ground_albedo(world);
+    cover = select(COVER_ROCK, COVER_SHORT, c.g > 1.15 * c.r && c.g > 1.3 * c.b);
+  }
+  var g = Grows(0.05, 0.0, 0.3, 0.3, 0.05);
+  switch cover {
+    case COVER_SHORT, COVER_LONG: {
+      // Along the valley some strips are mown this week, some a fortnight ago (judged from July photographs)
+      let along = vec2f(0.906, 0.423);
+      let p = vec2f(dot(frayed, along), dot(frayed, vec2f(-along.y, along.x))) + vec2f(20.0, 14.0);
+      let strip = dice(vec2i(floor(p / vec2f(110.0, 38.0))), 3u);
+      if (cover == COVER_LONG) { g = Grows(mix(0.20, 0.34, strip.y), 1.0, 0.18, 0.25, 0.6); } else { g = Grows(mix(0.05, 0.11, strip.y), 1.0, mix(0.35, 0.12, strip.y), 0.35, 0.10); }
+    }
+    case COVER_FOREST: { g = Grows(0.14, 0.18, 0.15, 0.5, 0.05); }
+    case COVER_SOIL: { g = Grows(0.05, 0.12, 0.4, 0.4, 0.05); }
+    case COVER_ROCK, COVER_SCREE: { g = Grows(0.09, 0.10, 0.35, 0.3, 0.3); }
+    case COVER_GRAVEL: { g = Grows(0.05, 0.02, 0.4, 0.5, 0.05); }
+    default: { return g; }
+  }
   // Uneven soil: patches of some metres
   let rich = waves(world / 7.3, 4u) + 0.6 * waves(world / 2.9, 5u);
   g.height *= 1.0 + 0.28 * rich;
@@ -48,4 +63,3 @@ fn grows_by_noise(world: vec2f) -> Grows {
   g.flowers *= saturate(0.55 + 0.9 * waves(world / 9.1, 8u));
   return g;
 }
-fn grows(world: vec2f) -> Grows { return grows_by_noise(world); }
