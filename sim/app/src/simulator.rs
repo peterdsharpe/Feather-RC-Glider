@@ -2,13 +2,7 @@
 
 use std::{collections::VecDeque, rc::Rc};
 
-<<<<<<< HEAD
-use flight::{air, Air, Airplane, Controls, ground, FlatGround, Ground, Launch, Telemetry, Weather};
-||||||| a9d377a
-use flight::{air, Air, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
-=======
-use flight::{air::Atmosphere, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
->>>>>>> 11f9e16
+use flight::{air::Atmosphere, ground, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
 use render::{gpu::Gpu, scene, Assets, Level, Quality, Renderer, Scene};
 use wasm_bindgen::prelude::*;
@@ -96,14 +90,8 @@ impl Simulator {
         files.ground = ground::Terrain::read(&mut |name| files.take(name)).map(Rc::new);
         let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
-<<<<<<< HEAD
-        let air = Box::new(air::StillAir { elevation: 1350.0 });
-||||||| a9d377a
-        let (air, ground) = (Box::new(air::StillAir { elevation: 1350.0 }), Box::new(FlatGround));
-=======
-        let (ground, weather) = (Box::new(FlatGround), Weather::default());
+        let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
->>>>>>> 11f9e16
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
@@ -190,7 +178,7 @@ impl Simulator {
         let step = scene::WIND_SIDE / scene::WIND_MAP as f64;
         let corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
         let wind_map = self.air.wind_map(corner, step, scene::WIND_MAP as usize, self.time);
-        let meadow = DVec3::new(0.0, 0.0, 10.0);
+        let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
         let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, radius: t.radius, strength: t.strength, lean: t.lean }).collect();
         let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
