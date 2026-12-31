@@ -16,6 +16,7 @@ pub struct Header {
     pub body: Body,
     pub power: Power,
     pub contacts: Vec<Contact>,
+    pub mount: Mount,
     pub performance: Performance,
     tables: Vec<Shape>,
 }
@@ -191,6 +192,13 @@ pub struct Power {
 pub struct Contact {
     pub at: [f64; 3],
     pub kind: String,
+}
+
+/// What tears the wing off: its own push forward [N], and a turn about the vertical [N m].
+#[derive(Deserialize)]
+pub struct Mount {
+    pub forward: f64,
+    pub yaw: f64,
 }
 
 #[derive(Deserialize)]

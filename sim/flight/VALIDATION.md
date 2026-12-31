@@ -92,7 +92,8 @@ root of the wing, the pod and the tail, at nearly twice the airspeed. Without it
   out, moves the second to and fro).
 - (t) Left is right in the mirror, to 1e-9, through 5 s of rudder and stall. (t) A steady wind changes nothing but the place, to 1e-6 m. (t) A copy flies on as the original.
 - (t) The energy's account, drag, thrust and what the air gives, adds up at every step, and over 2 s through a gust's edge with power on to the height and speed that it had, to 1 cm of 85.
-- (t) Thrown down in four attitudes on each of seven grounds, on a slope, against a hut, it comes to rest and never has more energy than it brought. It breaks a wing where the spar's own numbers say so.
+- (t) Thrown down in four attitudes on each of seven grounds, on a slope, against a hut, it comes to rest and never has more energy than it brought. It breaks a wing where the design's own margins say that the spar fails (0.69 N m at the root), or tears
+  the wing off its pylon at a turn of 2.4 N m, as `feather/cad/wing_mount.py` has it.
 - Steps of 1/960 s, by the midpoint rule: after 4 s of rudder, power and dive its place is within 2 mm of that with steps of 1/3840 s; with 1/480 s, within 6 mm.
 
 ## Far from a glide

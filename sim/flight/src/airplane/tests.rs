@@ -494,9 +494,7 @@ fn a_gust_comes_upon_the_wing_and_then_the_tail() {
         a.motion.lags = remember(&a.motion.lags, &out, 1.0);
         if k < 400 {
             // The downwash along the span held as it was, for the section's own answer
-            for m in forces::CIRCULATION..forces::LAGS {
-                a.motion.lags[m] = start[m];
-            }
+            a.motion.lags[forces::CIRCULATION..].copy_from_slice(&start[forces::CIRCULATION..]);
         }
         a.motion.position += a.motion.velocity * STEP;
         if k == 400 {

@@ -261,6 +261,16 @@ def power(params):
     )
 
 
+def mount(params, performance):
+    """What tears the wing off its pylon (`feather.cad.wing_mount`): its own push forward as the nose stops [N], and a turn about the vertical, as when a tip is caught [N m]."""
+    from feather.cad import builtup, wing_mount
+
+    loads = wing_mount.loads(params, performance["dive_speed"])
+    margins = wing_mount.margins(params, performance["dive_speed"])
+    least = lambda case: builtup.FITTING_FACTOR * min(m["margin"] for m in margins if m["case"] == case)  # noqa: E731
+    return dict(forward=loads["nose"] * least("nose first"), yaw=loads["yaw"] * least("tip caught or pushed back"))
+
+
 def contacts(params):
     """What touches the ground first: the airplane's outermost points [m], in geometry axes."""
     pod, x_nose = geo.pod_box(params), params["x_nose"]
@@ -295,7 +305,7 @@ def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz"):
                   deflection=np.radians(DEFLECTION)),
         reference=dict(area=design.wing.area(), chord=design.wing.mean_aerodynamic_chord(), span=params["span"]),
         mass=masses(params, design), wing=wing(params, design, performance), tail=tail(params, performance), servo=servos(params, performance),
-        body=body(params, design), power=power(params), contacts=contacts(params),
+        body=body(params, design), power=power(params), contacts=contacts(params), mount=mount(params, performance),
         performance={k: performance[k] for k in ("speed", "sink_rate", "elevator", "alpha")},
     )
     head = json.dumps({**numbers(header), "tables": tables}, separators=(",", ":")).encode()
