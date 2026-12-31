@@ -17,6 +17,7 @@ use std::f64::consts::PI;
 use super::power::Motor;
 use super::shape::{Shape, FLEX, MEMORIES, PANEL, STEP, STRIPS, WAYS, WING};
 use super::tables::interpolate;
+use super::vortex::add_flow;
 
 /// What each strip remembers.
 pub const LAGS: usize = 7 + MEMORIES;
@@ -143,10 +144,9 @@ fn kirchhoff(f: f64) -> f64 {
     ((1.0 + f.max(0.0).sqrt()) / 2.0).powi(2)
 }
 
-/// A cylinder's drag across the flow (AeroSandbox's fit, below its drag crisis).
+/// A cylinder's drag across the flow, below its drag crisis (White, Viscous Fluid Flow, eq. 3-225).
 fn cylinder(reynolds: f64) -> f64 {
-    let x = reynolds.max(1e-3).log10();
-    10f64.powf(-0.698_949 * x + 1.046_519) + 0.704_423 + 0.084_650 * x
+    1.0 + 10.0 / (reynolds * reynolds).max(1e-3).cbrt()
 }
 
 pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out: &mut Loads) {
@@ -163,9 +163,9 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
     let of = |r: std::ops::Range<usize>| std::array::from_fn(|k| &m.lags[CIRCULATION + k][r.clone()]);
     shape.wing.induced(of(0..WING), &mut turn[..WING], &mut seen[..WING]);
     shape.tail.induced(of(WING..STRIPS), &mut turn[WING..], &mut seen[WING..]);
-    let tail = &m.lags[CIRCULATION + 1][WING..];
-    for i in 0..WING {
-        let v = shape.tail_on_wing[i * 2 * PANEL..(i + 1) * 2 * PANEL].iter().zip(tail).map(|(a, g)| a * g).sum::<f64>();
+    let mut from_tail = [0.0; WING];
+    add_flow(&shape.tail_on_wing, &m.lags[CIRCULATION + 1][WING..], &mut from_tail);
+    for (i, v) in from_tail.into_iter().enumerate() {
         turn[i] += v;
         seen[i] += v;
     }
@@ -244,7 +244,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         }
         // The aft section yields to the pressure on it, as the design has it
         let yielded = -(s.aft_turn + s.aft_compliance * q * s.chord * s.chord * aft);
-        out.targets[AFT][i] = yielded / (1.0 + (yielded / AFT_MOST).powi(4)).powf(0.25);
+        out.targets[AFT][i] = yielded / (1.0 + (yielded / AFT_MOST).powi(4)).sqrt().sqrt();
         out.speeds[AFT][i] = 1.0 / AFT_TIME;
 
         // The flow's direction at the quarter chord, with what the wakes turn it by
@@ -332,5 +332,15 @@ pub fn share(z: f64) -> f64 {
 
 /// The memory after the part `time` of a step.
 pub fn remember(from: &Lags, loads: &Loads, time: f64) -> Lags {
-    std::array::from_fn(|k| std::array::from_fn(|i| from[k][i] + (loads.targets[k][i] - from[k][i]) * share(loads.speeds[k][i] * time * STEP)))
+    #[cfg(test)]
+    let hurried = |k: usize| time * HURRY.with(|h| h.get()).min(if k < CIRCULATION { f64::INFINITY } else { 6.0 });
+    #[cfg(not(test))]
+    let hurried = |_| time;
+    std::array::from_fn(|k| std::array::from_fn(|i| from[k][i] + (loads.targets[k][i] - from[k][i]) * share(loads.speeds[k][i] * hurried(k) * STEP)))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How much faster than it does the air forgets: for a test of what its memory changes.
+    pub static HURRY: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
 }

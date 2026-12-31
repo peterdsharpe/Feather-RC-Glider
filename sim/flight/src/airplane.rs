@@ -130,6 +130,8 @@ pub struct Airplane {
     inverse_density: f64,
     loads: Loads,
     acceleration: DVec3,
+    /// What the air that goes along with the airplane takes to be sped up [N], body axes.
+    taken: DVec3,
     bending: f64,
     ticks: u32,
     /// Time asked for and not yet flown [s]: less than a step either way.
@@ -164,7 +166,7 @@ impl Airplane {
             position, velocity, attitude, time, motion, looks: [[DVec3::ZERO; LOOKS]; 2], wind: [sample.velocity; 2], wash: [[DVec3::ZERO; 2 * PANEL]; 2],
             density: sample.density, viscosity: sample.viscosity, roughness: 0.0, wake: Wake::default(), motor: Motor { fold: 1.0, ..Default::default() },
             servos: [trim; 2], ruddervators: [trim; 2], throttle: 0.0, touches: Touches::new(&shape), damage: vec![], whole: [true; 2], loads: Loads::default(),
-            acceleration: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
+            acceleration: DVec3::ZERO, taken: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
         };
         let looks = out.look(air, 0.0);
         out.looks = [looks; 2];
@@ -223,6 +225,7 @@ impl Airplane {
         let circulation = |i: usize| m.lags[forces::CIRCULATION][i];
         let node = |k: usize| {
             let (strip, at) = self.shape.nodes[2 * k];
+            let Some(strip) = strip else { return m.position + m.attitude * at };
             let s = &self.shape.strips[strip];
             let (_, turn, _, _) = moved(&s.piece, m);
             let shift = s.piece.modes.iter().fold(DVec3::ZERO, |sum, mode| sum + mode.shift * m.flex[mode.way]);
@@ -261,23 +264,31 @@ impl Airplane {
     /// Lets the flow and the flexing come to rest while the airplane flies on as it does: `acceleration` is its center of gravity's, body axes.
     fn settle(&mut self, acceleration: DVec3) {
         let mut out = Loads::default();
-        for round in 0..80 {
-            if round % 8 == 0 {
+        for round in 0..120 {
+            if round % 10 == 0 {
                 self.trail();
                 let wash = self.washed(&self.front());
                 self.wash = [wash; 2];
             }
             let around = self.around(1.0, 1.0);
             loads(&self.shape, &self.motion, &around, &self.setting(), &mut out);
-            for (lags, targets) in self.motion.lags.iter_mut().zip(&out.targets) {
+            let mut moving = 0.0f64;
+            for (k, (lags, targets)) in self.motion.lags.iter_mut().zip(&out.targets).enumerate() {
+                // The nearest wakes answer the most to each other: no faster than they can bear
+                let part = [0.22, 0.35, 0.5].get(k.wrapping_sub(forces::CIRCULATION)).copied().unwrap_or(0.5);
                 for (lag, target) in lags.iter_mut().zip(targets) {
-                    *lag += 0.3 * (target - *lag);
+                    moving = moving.max((target - *lag).abs());
+                    *lag += part * (target - *lag);
                 }
             }
             let pushed = self.free(&out);
             for i in 0..FLEX {
                 let inert: f64 = (0..3).map(|k| (self.shape.masses[6 + i][k] + self.density * self.shape.air[6 + i][k]) * acceleration[k]).sum();
-                self.motion.flex[i] += 0.3 * ((pushed[6 + i] - inert) / self.stiffness[i] - self.motion.flex[i]);
+                self.motion.flex[i] += 0.35 * ((pushed[6 + i] - inert) / self.stiffness[i] - self.motion.flex[i]);
+            }
+            // At rest, and the wake has seen it
+            if moving < 2e-7 && round % 10 >= 4 {
+                break;
             }
         }
         self.loads = out;
@@ -293,13 +304,13 @@ impl Airplane {
         self.wake = Wake::default();
         let mut rows = vec![];
         let (mut place, mut turned) = (m.position, m.attitude);
-        let step = 0.03;
-        for k in 1..=(3.0 / step) as usize {
+        let step = wake::APART / 2.0;
+        for k in 1..=(wake::REACH / step) as usize {
             let back = -step / speed;
             let half = turned * DQuat::from_scaled_axis(m.rates * back / 2.0);
             place += half * through * back;
             turned = (turned * DQuat::from_scaled_axis(m.rates * back)).normalize();
-            if k % 2 == 0 && (k < 28 || k % 8 == 0) {
+            if k % 2 == 0 && (k / 2 <= wake::FINE || (k / 2) % wake::COARSE == 0) {
                 let age = k as f64 * step;
                 let sunk = (age + (age * age + 0.04).sqrt() - 0.2) / speed; // The time, weighted as `Wake::advance` does
                 rows.push((age, std::array::from_fn(|i| place + turned * nodes[i] + front.sink[i] * sunk)));
@@ -372,18 +383,24 @@ impl Airplane {
     }
 
     fn tick(&mut self, controls: &Controls, air: &dyn Air, ground: &dyn Ground) {
+        self.steer(controls);
+        self.fly(air, ground);
+    }
+
+    /// One step with the ruddervators and the throttle where they are.
+    fn fly(&mut self, air: &dyn Air, ground: &dyn Ground) {
         if self.ticks.is_multiple_of(LOOK) {
             self.breathe(air);
         }
         if self.ticks.is_multiple_of(TRAIL) {
-            let dt = TRAIL as f64 * STEP;
             let front = self.front();
-            let flown = (self.motion.velocity - self.wind[1]).length() * dt;
-            self.wake.advance(&front, self.wind[1], flown, dt);
+            if self.ticks > 0 {
+                let dt = TRAIL as f64 * STEP;
+                self.wake.advance(&front, self.wind[1], (self.motion.velocity - self.wind[1]).length() * dt, dt);
+            }
             self.wash = [self.wash[1], self.washed(&front)];
             self.touches.near(&self.motion, ground);
         }
-        self.steer(controls);
 
         let power = &self.shape.clone().tables.header.power;
         let along = (self.motion.attitude.inverse() * (self.motion.velocity - self.wind[1])).x;
@@ -420,6 +437,7 @@ impl Airplane {
 
         self.motor.advance(power, &pull, battery, along, self.density, self.throttle, STEP);
         self.acceleration = DVec3::new(a[0], a[1], a[2]);
+        self.taken = DVec3::from_array(std::array::from_fn(|k| -self.density * self.shape.air[k].iter().zip(&a).map(|(m, a)| m * a).sum::<f64>()));
         self.loads = out;
         self.strain(&a);
         self.time += STEP;
@@ -539,7 +557,7 @@ impl Airplane {
         let right = m.attitude * DVec3::Y;
         let up = m.attitude * -DVec3::Z;
         let q = 0.5 * self.density * speed * speed;
-        let of_air = self.loads.wing + self.loads.tail + self.loads.body;
+        let of_air = self.loads.wing + self.loads.tail + self.loads.body + self.taken;
         let (pull, _) = self.motor.pull(&h.power, body.x, self.density, self.throttle);
         let way = body / speed;
         let drag = -of_air.dot(way);

@@ -114,7 +114,7 @@ pub struct Shape {
     /// What the tail's vortices do at the wing's strips, along their normals, per circulation.
     pub tail_on_wing: Vec<f64>,
     /// The wing's bound vortices' ends, left to right: `WING` + 1, with the strip whose piece they move with.
-    pub nodes: Vec<(usize, DVec3)>,
+    pub nodes: Vec<(Option<usize>, DVec3)>,
     pub stretches: Vec<Stretch>,
     pub munk: f64,
     pub cross: f64,
@@ -220,10 +220,13 @@ impl Shape {
             let (inner, outer) = (n as f64 * width / w.half_span, (n + 1) as f64 * width / w.half_span);
             let ends = if side < 0.0 { (quarter(outer), quarter(inner)) } else { (quarter(inner), quarter(outer)) };
             bound.push(Bound { left: ends.0, right: ends.1, normal: up, control: on_wing(side, eta, (0.75 - w.x_spar) * chord), chord });
-            if k == 0 {
-                nodes.push((0, ends.0));
+            // The strip outboard of each moves it; the root stays
+            if k <= HALF {
+                nodes.push(((k < HALF).then_some(k), ends.0));
             }
-            nodes.push((k, ends.1));
+            if k >= HALF {
+                nodes.push((Some(k), ends.1));
+            }
             let skin = if n == HALF - 1 { 1.25 * width } else { width };
             strips.push(Strip {
                 piece: piece(eta), forward, up, axis: outward * side, chord, width, skin,
@@ -276,7 +279,7 @@ impl Shape {
             for (j, of) in tail_bound.iter().enumerate() {
                 let p = (at.left + at.right) / 2.0;
                 let v = super::vortex::segment(p, of.left, of.right, 0.0) + super::vortex::ray(p, of.right, aft, 0.0) - super::vortex::ray(p, of.left, aft, 0.0);
-                tail_on_wing[i * 2 * PANEL + j] = v.dot(at.normal);
+                tail_on_wing[j * WING + i] = v.dot(at.normal);
             }
         }
 
@@ -296,13 +299,16 @@ impl Shape {
         }
         let length = b.x[n - 1] - b.x[0];
         let attached = b.x[0] + length - ((1.0 - 0.378) * length * contraction - 0.527 * moment) / expansion;
-        let stretches = (0..n - 1)
-            .map(|i| {
-                let (x0, x1) = (b.x[i], b.x[i + 1]);
+        // Every third station is enough for that, and the boom's two ends
+        let kept: Vec<usize> = (0..n).filter(|i| i % 3 == 0 || *i + 2 >= n).collect();
+        let stretches = kept.windows(2)
+            .map(|w| {
+                let (i, j) = (w[0], w[1]);
+                let (x0, x1) = (b.x[i], b.x[j]);
                 let on = ((attached - x0) / (x1 - x0)).clamp(0.0, 1.0);
                 Stretch {
-                    at: body(dvec3((x0 + x1) / 2.0, 0.0, (b.z[i] + b.z[i + 1]) / 2.0)), length: x1 - x0, front: b.area[i], rear: b.area[i] + on * (b.area[i + 1] - b.area[i]),
-                    diameter: (b.width[i] + b.width[i + 1] + b.height[i] + b.height[i + 1]) / 4.0, area: (b.area[i] + b.area[i + 1]) / 2.0,
+                    at: body(dvec3((x0 + x1) / 2.0, 0.0, (b.z[i] + b.z[j]) / 2.0)), length: x1 - x0, front: b.area[i], rear: b.area[i] + on * (b.area[j] - b.area[i]),
+                    diameter: (b.width[i] + b.width[j] + b.height[i] + b.height[j]) / 4.0, area: (b.area[i] + b.area[j]) / 2.0,
                 }
             })
             .collect::<Vec<_>>();

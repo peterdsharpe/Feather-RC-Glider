@@ -4,7 +4,7 @@ use glam::{DQuat, DVec3};
 use std::sync::{Arc, Mutex};
 
 use super::forces::{Loads, loads};
-use super::matrix::{inverse, times};
+use super::matrix::{Matrix, inverse, times};
 use super::shape::Shape;
 use super::{Airplane, Launch, attitude};
 use crate::{Air, AirSample, G};
@@ -44,7 +44,7 @@ fn still(density: f64) -> Still {
 type Unknowns = [f64; 6];
 
 /// The forces and moments over the weight (and its arm, the mean chord) that are left over in that flight.
-fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns, extra: f64) -> Unknowns {
+fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns) -> Unknowns {
     let [alpha, beta, path, elevator, rudder, turn] = *x;
     // The attitude: the flow's direction in the body, at this bank about it, on this path
     let flow = DQuat::from_rotation_y(-alpha) * DQuat::from_rotation_z(beta); // From wind axes to body axes
@@ -62,34 +62,33 @@ fn left_over(airplane: &mut Airplane, speed: f64, bank: f64, x: &Unknowns, extra
     let weight = s.mass * G;
     std::array::from_fn(|i| {
         let inert: f64 = (0..3).map(|k| (s.masses[i][k] + airplane.density * s.air[i][k]) * acceleration[k]).sum();
-        let pulled = if i == 0 { extra } else { 0.0 };
-        (f[i] + pulled - inert) / if i < 3 { weight } else { weight * s.chord }
+        (f[i] - inert) / if i < 3 { weight } else { weight * s.chord }
     })
 }
 
-/// Newton's method from `x`, with the slopes by small steps; None where it does not come to rest within the ruddervators' travel.
-fn solve(airplane: &mut Airplane, speed: f64, bank: f64, mut x: Unknowns, extra: f64) -> Option<Unknowns> {
-    let mut slopes = None;
+/// Newton's method from `x`, with the slopes by small steps, those of the flight before it as long as they serve; None where it does not come to rest within
+/// the ruddervators' travel.
+fn solve(airplane: &mut Airplane, speed: f64, bank: f64, mut x: Unknowns, slopes: &mut Option<Matrix<6>>) -> Option<Unknowns> {
     let mut before = f64::INFINITY;
-    for round in 0..25 {
-        let r = left_over(airplane, speed, bank, &x, extra);
+    for _ in 0..25 {
+        let r = left_over(airplane, speed, bank, &x);
         let size = r.iter().map(|r| r * r).sum::<f64>().sqrt();
-        if size < 2e-5 {
+        if size < 5e-5 {
             let travel = airplane.shape.tables.header.servo.travel;
             return (x[3].abs() + x[4].abs() < travel * 1.2 && x[0].abs() < 0.5).then_some(x);
         }
-        if round % 3 == 0 || size > 0.5 * before {
+        if slopes.is_none() || size > 0.4 * before {
             let mut a = [[0.0; 6]; 6];
             for k in 0..6 {
                 let h = [2e-3, 2e-3, 2e-3, 4e-3, 4e-3, 2e-2][k];
                 let mut y = x;
                 y[k] += h;
-                let s = left_over(airplane, speed, bank, &y, extra);
+                let s = left_over(airplane, speed, bank, &y);
                 for i in 0..6 {
                     a[i][k] = (s[i] - r[i]) / h;
                 }
             }
-            slopes = Some(inverse(&a));
+            *slopes = Some(inverse(&a));
         }
         before = size;
         let step = times(slopes.as_ref()?, &r);
@@ -134,16 +133,16 @@ pub fn trimmed(density: f64, bank: f64) -> Vec<Steady> {
     let first = guess(&airplane, speeds[start], bank);
     let mut found = vec![];
     for order in [(start..60).collect::<Vec<_>>(), (0..start).rev().collect()] {
-        let mut x = first;
+        let (mut x, mut slopes) = (first, None);
         let mut misses = 0;
         for k in order {
-            match solve(&mut airplane, speeds[k], bank, x, 0.0) {
+            match solve(&mut airplane, speeds[k], bank, x, &mut slopes) {
                 Some(y) => {
                     x = y;
                     misses = 0;
                     found.push(steady(&airplane, speeds[k], bank, &y));
                 }
-                None => misses += 1,
+                None => (misses, slopes) = (misses + 1, None),
             }
             if misses > 3 {
                 break;
@@ -163,7 +162,7 @@ fn guess(airplane: &Airplane, speed: f64, bank: f64) -> Unknowns {
 pub fn at(density: f64, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
     let mut airplane = at_rest(density, speed);
     let x = guess(&airplane, speed, bank);
-    let x = solve(&mut airplane, speed, bank, x, 0.0)?;
+    let x = solve(&mut airplane, speed, bank, x, &mut None)?;
     Some((steady(&airplane, speed, bank, &x), airplane))
 }
 
@@ -190,7 +189,7 @@ pub fn most_lift(shape: &Arc<Shape>, reynolds: f64) -> f64 {
     static FOUND: Mutex<Option<Vec<(f64, f64)>>> = Mutex::new(None);
     let _ = shape;
     let mut found = FOUND.lock().unwrap_or_else(|e| e.into_inner());
-    let table = found.get_or_insert_with(|| [12e3, 20e3, 30e3, 45e3, 70e3, 110e3].map(|re| (re, sweep(re))).to_vec());
+    let table = found.get_or_insert_with(|| [12e3, 25e3, 45e3, 100e3].map(|re| (re, sweep(re))).to_vec());
     let (x, y): (Vec<f64>, Vec<f64>) = table.iter().copied().unzip();
     super::tables::interpolate(&x, &y, reynolds)
 }
@@ -202,8 +201,8 @@ fn sweep(reynolds: f64) -> f64 {
     let mut airplane = at_rest(density, 2.4);
     let speed = reynolds * airplane.viscosity / (density * shape.chord);
     let mut best = 0.0f64;
-    for k in 0..28 {
-        let alpha = (2.0 + 0.5 * k as f64).to_radians();
+    for k in 0..14 {
+        let alpha = (4.0 + k as f64).to_radians();
         let m = &mut airplane.motion;
         m.attitude = attitude(0.0, alpha, 0.0);
         m.velocity = DVec3::Y * speed;

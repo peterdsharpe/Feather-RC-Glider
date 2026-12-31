@@ -39,7 +39,7 @@ FLEX = np.array([-6.0, -2.5, -1.0, 0.5])  # Of the aft section, about the spar [
 N_CRIT = np.array([9.0, 11.0])
 TAIL_RE = np.array([3e3, 6e3, 12e3, 24e3, 50e3, 100e3])
 DEFLECTION = np.arange(-30, 30.1, 2.5)  # Of a ruddervator [deg]
-MODEL = "large"
+MODEL = "medium"  # NeuralFoil's, as in all the design's analyses, so that the two can be compared
 
 
 def numbers(x, digits=6):
