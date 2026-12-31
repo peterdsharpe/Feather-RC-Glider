@@ -416,7 +416,7 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
     from feather import repairs
     sheet = " ".join(next(s for s in flat if "Repairs: what breaks" in s).split())
-    assert all(r["part"].split(",")[0] in sheet for r in repairs.table(params, perf)) and "Before each flight" in " ".join(s for s in flat if "Repairs" in s)
+    assert all(r["part"].replace(",", "").split()[0] in sheet for r in repairs.table(params, perf)) and "Before each flight" in " ".join(s for s in flat if "Repairs" in s)
     glue = dr._model_masses(params)["glue"] * 1e3
     mass = " ".join(next(s for s in flat if "Mass and CG" in s).split())
     assert f"glue, the expected growth, {glue:.2f} g" in mass
@@ -462,7 +462,7 @@ def test_build_sequence(name):
              "Print jig_fit_coupon", "the two rails", "Bottom D-box sheets first", "Rib tails down", "Try every rib against its incidence gauge", "Only then glue the tails", "Glue in the rib noses", "File two braces", "Set the brace in slow epoxy",
              "Top cap into the notches", "straightedge laid across two ribs", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
              "Join, standing on the tabs", "The twist, first check", "Drill the wing's two screw holes", "Cut the tabs off", "Bottom rib caps on", "At once turn the wing over", "The twist, second check", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
-             "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Glue the panels' tabs", "Screw the wing on", "Wind sewing thread on the boom", "Brush slow epoxy round the boom",
+             "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
              "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the glide's trim", "Shell's top on", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
              "Slide the mount, wing and all", "its roll", "spread slow epoxy round the boom", "alike to both tail panels", "round the sleeve's rear edge", "Glue the cell's stop", "Range check", "Failsafe", "Controls, seen from behind", "CG once more", "Wait for calm air", "Launch into the wind",
              "Trim, one change a launch", "Use power only")
@@ -528,6 +528,27 @@ def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
 
     order("A1_h1_b5_thincaps", "Bottom rib caps on", "Turn the wing over", "Shrink it as it lies, the bottom up", "Cover the top aft of the spar")
     order("H_h1_b5_x", "Glue the web upright", "Slow epoxy on the bottom cap", "Wrap the cloth round the leading edge", "Rib tails down", "Top rib caps")
+
+
+@pytest.mark.parametrize("chords, joints", [("saved", None), ("straight", []), ("round", [1, 2, 3, 4])])
+def test_build_sequence_of_one_some_or_no_splices(chords, joints):
+    """The steps name the trailing edge's joints, where a length runs on uncut, and no splice where there is none; the leading edge's strip is cracked only where it must be."""
+    from feather.cad import builtup
+    from feather.drawings import sequence
+
+    p = d.load_params(ROOT / "designs" / "feather_A.json")
+    eta, c = np.asarray(p["wing_station_eta"]), np.asarray(p["wing_chords"])
+    if chords == "straight":
+        p.update(wing_chords=np.interp(eta, [0, 1], c[[0, -1]]), wing_twists=0 * eta)
+    elif chords == "round":
+        p.update(wing_chords=c[0] * np.sqrt(1 - 0.75 * eta**2))
+    joints = [q["rib"] for q in builtup.te_splices(p)] if joints is None else joints
+    text = " ".join(sequence.build_sequence(p)[0][1])
+    assert ("splice" in text) == bool(joints) and ("in one length, root to tip" in text) == (not joints) and "Crack the LE strip" not in text
+    if joints:
+        assert f"{len(joints) + 1} lengths, mitred to meet at {sequence.ribs_named(joints)}." in text and f"of its TE strip ({sequence.ribs_named(joints)})" in text
+        assert ("runs on uncut through rib" in text) == (len(joints) < len(builtup.rib_stations(p)) - 2)
+    assert "Crack the LE strip" in " ".join(sequence.build_sequence(d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json"))[0][1])  # It turns by 6 deg
 
 
 def test_one_number_for_each_quantity(tmp_path, monkeypatch):

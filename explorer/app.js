@@ -423,6 +423,7 @@
     rib_tail_sideways: ['rib tails sideways', 'Rib tails: folding sideways at the aft section’s ultimate load, the compressed top edge held by the taut film'],
     covering_taut_1g: ['top film taut, 1 g', 'Top film: its shrink pre-strain exceeds the bending strain at 1 g'],
     te_strip_strength: ['TE strip', 'Trailing-edge strip: strength between ribs under the films’ pull'],
+    te_strip_tipping: ['TE strip tipping', 'Trailing-edge strip: tipping over and warping between ribs under the film’s pull, with a factor of 1.5'],
     te_strip_buckling: ['TE strip buckling', 'Trailing-edge strip: buckling between ribs, held by the films, under their spanwise pull'],
     nose_skin_wrinkling: ['nose ply wrinkling', 'Nose ply: face wrinkling on the foam, at the ultimate load'],
     face_wrinkling: ['face wrinkling', 'Skins: face wrinkling on the core, at the ultimate load'],
@@ -1129,6 +1130,7 @@
   }
   function shown(id) {
     shownTab = id;
+    if (document.querySelector('.viewer.full')) return; // Drawn anew, it would close: a phone turned on its side. It asks again as it closes
     if (rendered[id] !== state()) render(id);
   }
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => shownTab && shown(shownTab));

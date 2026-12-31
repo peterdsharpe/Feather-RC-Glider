@@ -12,7 +12,7 @@ import json
 
 import numpy as np
 
-from feather import constructions, structure
+from feather import constructions
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw

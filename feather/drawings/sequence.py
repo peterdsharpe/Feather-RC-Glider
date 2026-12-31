@@ -217,6 +217,25 @@ def _twist_text(params) -> str:
     return "Pass: a wedge of light at one end of at most " + ", ".join(f"{g:.2f}" for g in light) + f" mm, root to tip ({jig.TWIST[0]:g} deg). Twice that ({jig.TWIST[1]:g} deg) is the limit."
 
 
+def ribs_named(ribs) -> str:
+    """As "rib 2", or "ribs 2, 3 and 4"."""
+    return f"rib{'s' if len(ribs) > 1 else ''} " + " and ".join(filter(None, (", ".join(map(str, ribs[:-1])), str(ribs[-1]))))
+
+
+def _le_strip(params, strips) -> list:
+    """The step that readies the leading-edge strip, if it needs one: cracked where it turns too sharply to bend, butted where one length does not reach."""
+    (part,) = [p for p in builtup.parts(params) if p.name == "le_strip"]
+    steps = [f"Crack the LE strip half through where it turns too sharply to bend ({strips}), with CA in the crack."] if builtup.turns(part) else []
+    return steps + ([f"Join the LE strip end to end at a rib, for it is {part.length():.0f} mm long and is sold in {bom.BALSA_LENGTH:.0f}."] if part.length() > bom.BALSA_LENGTH else [])
+
+
+def _le_rod(params) -> str:
+    (part,) = [p for p in builtup.parts(params) if p.name == "le_rod"]
+    if builtup.turns(part):
+        return "in lengths that butt where the edge turns too sharply to bend it"
+    return "in lengths that butt at a rib" if part.length() > bom.CARBON_LENGTH else "in one length: it bends to the edge"
+
+
 def _wing_ribbed(params, sheets) -> list:
     kind, box = params["wing_construction"], params["wing_construction"] != "H"
     brace, hand, t_rc = builtup._brace(params), _by_hand(params), params["rib_cap_thickness"] * MM
@@ -237,7 +256,14 @@ def _wing_ribbed(params, sheets) -> list:
             "In the LEFT half, put the dummy in its film, with its block, in the same place. No glue touches either, now or later."]
     gusset = "Glue the root gusset (RG) on edge behind the brace, from the web and the caps to the root rib's face."
     corner = [f"Glue the gussets (G) of {bare} from behind, flat in the corners of tail and caps, halfway up, their front edge between the caps. CA along tail and caps."] if bare else []
-    te = [f"Lay the TE strip on its rest: {len(builtup.te_splices(params)) + 1} straight lengths, one a bay, their ends mitred to the table on {strips} to meet at each inner rib. Do not bend it edgewise. A touch of CA at each mitre."]
+    runs = builtup.te_runs(params)
+    spliced = [run["last"] for run in runs[:-1]]
+    through = [f"T{k + 1} runs on uncut through {ribs_named(range(run['first'] + 1, run['last']))}" for k, run in enumerate(runs) if run["last"] > run["first"] + 1]
+    if spliced:
+        te = [f"Cut the TE strip to the table on {strips}: {len(runs)} lengths, mitred to meet at {ribs_named(spliced)}. Lay them on the rest, a touch of CA at each mitre."
+              + (f" {', and '.join(through)}." if through else "")]
+    else:
+        te = [f"Lay the TE strip on its rest in one length, root to tip, its ends cut to the table on {strips}. No cut at any rib."]
     check = "Try every rib against its incidence gauge. Pass: no light between them. If there is, find what lifts the rib."
     tip = "Glue the tip's gusset flat in its corner with the TE strip."
     lift = "Off the jig, once all of it has cured: slide the root fence away, peel the tapes, and lift the half straight up by the spar at both ends. Draw the left half's dummy out along the caps."
@@ -260,7 +286,8 @@ def _wing_ribbed(params, sheets) -> list:
             "Only then glue the tails with thin CA, to the joint strip, the cap and the TE strip. The root rib clears the cap: leave it for its gusset.",
             tip,
             "Chamfer the LE strip's lower front corner to the bottom sheet's inside, about 1 mm back from its front face.",
-            f"Crack the LE strip half through where it turns ({strips}), with CA in the crack. Glue it on the sheet. Pass: its front face is {con.settings_of(params).dbox_sheet * MM:.1f} mm behind the leading edge.",
+            *_le_strip(params, strips),
+            f"Glue the LE strip on the sheet, held to its line with low-tack tape until the glue has set. Pass: its front face is {con.settings_of(params).dbox_sheet * MM:.1f} mm behind the leading edge.",
             "Glue in the rib noses, each along its joint strip. The root has none: the block goes there.",
             "Glue in the bottom riblets, each in line with its notch in the cradle's shelf (the riblet table on the sheets 'Ribs, full size' has their y).",
             *fit,
@@ -279,7 +306,7 @@ def _wing_ribbed(params, sheets) -> list:
             lift,
             *_box_twist_steps(params),
             "Put the half in soft foam. Trim the two sheets' front edges flush with each other.",
-            f"File a groove {hw.cap_stocks[hw.leading_edge_rod]['width'] * MM:g} mm wide and deep along the seam with a folded strip of 240 paper. Wick the leading edge's carbon rod in with thin CA, in lengths that butt where the edge turns.",
+            f"File a groove {hw.cap_stocks[hw.leading_edge_rod]['width'] * MM:g} mm wide and deep along the seam with a folded strip of 240 paper. Wick the leading edge's carbon rod in with thin CA, " + _le_rod(params) + ".",
             f"Try the nose gauges with a {jig.nose_drill(params):.1f} mm drill's shank. Pass: it reaches the bottom of each slot. If not, clear the slot with a needle file.",
             "Then sand the nose round, 240 paper on a soft block, along the span, from both surfaces to the front, until the paper just touches the rod, never into it. Wear a mask: carbon dust.",
             "Set each rib's nose gauge (one notch more than the rib's number; turned over for the left half) square to the chord. Pass: no light round it. Radius, root to tip: " + ", ".join(f"{jig.nose_radius(params, y):.2f}" for y in builtup.rib_stations(params)) + " mm.",
@@ -325,11 +352,11 @@ def _wing_ribbed(params, sheets) -> list:
         f"The twist, first check, the joint cured, the wing on its stands. Pass: no gap over {first:.2f} mm under either tab of rib {i:02d}, on either side. Up to {limit * first:.2f}, note the side for the film's shrinking. Over that, make the joint again.",
         "Drill the wing's two screw holes up through the block's own holes and both sheets, square to the bottom sheet's crease: 2.2 mm in front, 3.2 mm behind.",
         "Countersink them from above by hand. Pass: each head lies flush, its rim on the block. Thin CA round the edges.",
-        "Cut the tabs off at their marks. Sand each TE splice's corners off to the strip's own outline.",
+        "Cut the tabs off at their marks." + (" Sand each TE splice's corners off to the strip's own outline." if spliced else ""),
         f"Get the jig ready to take the half at once: front rail and TE rest on the board, root fence off. In each pocket of the rest a slip of {jig.SPLICE_ROOM:g} mm foam tape, film over it.",
-        "Lay the wing on its back in soft foam. Now one half at a time, to the thin CA below. Glue a splice on each joint of its TE strip with slow epoxy, both faces abraded, its middle on the joint.",
-        "Bottom rib caps on, slow epoxy at both ends: " + ("the front end on its joint strip, " if box else "") + ("the aft end scarfed, against the splice (at root and tip lapped on the TE strip)" if con.settings_of(params).bottom_covered else "the aft end flush with the rib's") + ". Hold them with low-tack tape.",
-        "At once turn the wing over and lay the half in its jig, each splice in its pocket. Prop the other half at the tip rib and at mid-span.",
+        "Lay the wing on its back in soft foam. Now one half at a time, to the thin CA below." + (f" Glue a splice on {'each joint' if len(spliced) > 1 else 'the joint'} of its TE strip ({ribs_named(spliced)}) with slow epoxy, both faces abraded, its middle on the joint." if spliced else ""),
+        "Bottom rib caps on, slow epoxy at both ends: " + ("the front end on its joint strip, " if box else "") + ("the aft end scarfed, lapped on the TE strip" + (" or, at a splice, against that" if spliced else "") if con.settings_of(params).bottom_covered else "the aft end flush with the rib's") + ". Hold them with low-tack tape.",
+        "At once turn the wing over and lay the half in its jig, each " + ("splice" if spliced else "rib's end") + " in its pocket. Prop the other half at the tip rib and at mid-span.",
         f"Press the glue: a soft foam block on the front rail under each cap's front end, 2 mm taller than its gap ({min(gaps):.0f} to {max(gaps):.0f} mm), film between, sandbags on the spar, small ones on the TE strip at each rib. Overnight: the rest holds the tails.",
         "Peel the tape, and run thin CA along each bottom rib cap.",
         "The twist, second check, once both halves have their caps: each half in its cradle by its own weight, the gauge at each rib. " + _twist_text(params),

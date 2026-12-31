@@ -456,13 +456,11 @@ def sheet_rib_joint(params, perf, ctx):
 
 
 def _strip_edges(part) -> dict:
-    """Of a mitred length of strip: its middle, front and aft edges' lengths [mm], and each end's angle off square [deg]."""
-    d = part.path[1] - part.path[0]
-    length = float(np.linalg.norm(d))
-    d = d / length
-    side = np.cross(part.up[0], d)
-    side = side * -np.sign(side[0])  # Forward
-    slants = [float(np.dot(side, n) / np.dot(d, n)) for n in part.ends]
+    """Of a mitred length of strip, cut straight: its middle, front and aft edges' lengths [mm], and each end's angle off square [deg]."""
+    slants, length = [], part.length()
+    for d, up, n in zip(np.diff(part.path, axis=0)[[0, -1]], part.up[[0, -1]], part.ends):
+        side = np.cross(up, d)
+        slants.append(float(np.dot(side, n) / np.dot(d, n)) * -np.sign(side[0]))  # Forward
     front = length + part.section[0] / 2 * (slants[0] - slants[1])
     return dict(middle=length, front=front, aft=2 * length - front, ends=[abs(float(np.degrees(np.arctan(s)))) for s in slants])
 
@@ -479,11 +477,14 @@ def sheet_edge_strips(params, perf, ctx):
     le = parts.get("le_strip")
     hs, ribs = params["span"] / 2 * MM, builtup.rib_stations(params)
     page = dr.Page("Detail: edge strips", dr.TABLOID, "")
-    page.heading("The trailing-edge strip, one straight length a bay" + (", and the leading-edge strip" if le is not None else ""),
-                 "Carbon strip does not bend edgewise: cut each length to the table, mitre it, and splice each joint from below once the jig's tabs are off, on the rest, which has a pocket for each splice. The left half's are the mirror image."
-                 + (" The balsa strip is cracked half through at each turn." if le is not None else ""))
+    runs, cracks = builtup.te_runs(params), builtup.turns(le) if le is not None else []
+    page.heading(f"The trailing-edge strip, in {f'{len(strips)} lengths' if len(strips) > 1 else 'one length'}" + (", and the leading-edge strip" if le is not None else ""),
+                 (f"Cut {'each length' if len(strips) > 1 else 'the trailing-edge strip'} straight, to the table. "
+                  + ("Mitre them where they meet, and splice each joint from below once the jig's tabs are off. " if splices else "It runs on through every rib. ")
+                  + ("" if le is None else "Crack the balsa strip half through at each mark. " if cracks else "The balsa strip bends to the leading edge by hand: no cut. ")
+                  + "The left half's are the mirror image."))
     # The half's plan: the strips' lengths, numbered
-    te = np.array([strips[0].path[0], *(p.path[1] for p in strips)])
+    te = np.vstack([strips[0].path, *(p.path[1:] for p in strips[1:])])
     lines = [te] + ([le.path] if le is not None else [])
     lo, hi = min(q[:, 0].min() for q in lines), max(q[:, 0].max() for q in lines)
     n, s = dr._choose((hs, hi - lo), (page.width - 1.5, 2.3))
@@ -493,15 +494,16 @@ def sheet_edge_strips(params, perf, ctx):
     for y in ribs:
         page.line(P(np.array([np.interp(y, q[:, 1], q[:, 0]) for q in (lines[-1], te)]), np.array([y, y])), color=dr.DIM, lw=dr.THIN)
     page.line(P(te[:, 0], te[:, 1]), lw=1.8, color="#222222")
-    for k, (a, b) in enumerate(zip(te[:-1], te[1:])):
-        page.text(P((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) + [0, -0.17], f"T{k + 1}", ha="center", size=dr.FONT)
-    for q in te[1:-1]:
+    for k, p in enumerate(strips):
+        y = (p.path[0, 1] + p.path[-1, 1]) / 2
+        page.text(P(np.interp(y, p.path[:, 1], p.path[:, 0]), y) + [0, -0.17], f"T{k + 1}", ha="center", size=dr.FONT)
+    for q in te[[q["rib"] for q in splices]]:
         page.ax.plot(*P(q[0], q[1]), "o", ms=4, mfc="w", mec="k", zorder=6)
     if le is not None:
         page.line(P(le.path[:, 0], le.path[:, 1]), lw=1.8, color=dr.COLORS["le_strip"])
-        for k, u, turn in builtup.turns(le.path):
+        for k, _, _ in cracks:
             page.ax.plot(*P(*le.path[k, :2]), "v", ms=4, mfc="w", mec="k", zorder=6)
-    key = [*(["o  a joint of the trailing edge, spliced"] if splices else []), *(["v  a crack in the leading-edge strip"] if le is not None and builtup.turns(le.path) else [])]
+    key = [*(["o  a joint of the trailing edge, spliced"] if splices else []), *(["v  a crack in the leading-edge strip"] if cracks else [])]
     page.text(P(hi, 0) + [0, -0.3], ";  ".join(key))
     y_top = float(P(hi, 0)[1]) - 0.75
     # The sharpest joint, from below and across
@@ -514,11 +516,11 @@ def sheet_edge_strips(params, perf, ctx):
         along = (b - a) / np.linalg.norm(b - a)
         J = lambda x, y: o + s5 * np.array([np.dot([x - at[0], y - at[1]], along), np.dot([x - at[0], y - at[1]], [along[1], -along[0]])])  # noqa: E731  # From below: along the splice, aft up
         page.text((dr.EDGE + 0.3, y_top), f"Joint at rib {i}, turn {abs(worst['turn']):.1f} deg, from below, 5:1 (aft up)", weight="bold")
-        for part, far in ((strips[i - 1], 0), (strips[i], 1)):
+        for part, far in ((next(p for p, run in zip(strips, runs) if run["last"] == i), 0), (next(p for p, run in zip(strips, runs) if run["first"] == i), 1)):
             shape = assembly.part_shape(part)
             xy = np.unique(np.round([v.toTuple()[:2] for v in shape.Vertices()], 6), axis=0)
             near = xy[np.argsort(np.linalg.norm(xy - at[:2], axis=1))[:4]]
-            d = (part.path[1] - part.path[0])[:2] * (1 if far else -1)
+            d = (part.path[1] - part.path[0] if far else part.path[-2] - part.path[-1])[:2]
             d = d / np.linalg.norm(d)
             corners = [near[np.argmin(near[:, 0])], near[np.argmax(near[:, 0])]]
             page.polygon([J(*corners[0]), J(*corners[1]), J(*(corners[1] + 17 * d)), J(*(corners[0] + 17 * d))], fill="#a8a8a8", lw=dr.THIN * 1.5, zorder=3)
@@ -527,7 +529,7 @@ def sheet_edge_strips(params, perf, ctx):
         across = np.array([along[1], -along[0]]) * w / 2
         page.polygon([J(*(a - across)), J(*(b - across)), J(*(b + across)), J(*(a + across))], fill="#555555", lw=dr.OUTLINE, zorder=5)
         page.dimension(J(*(a + across)), J(*(b + across)), 0.35, f"splice {2 * worst['arm']:.0f}, its middle on the joint", text_side=1)
-        page.text(J(x_end - 6, ribs[i] + 0.8), "rib's tail", size=dr.FONT - 0.5)
+        page.text(J(x_end - 6, ribs[i] + t_rib / 2 + 0.4), "rib's tail", size=dr.FONT - 0.5)
         # Across, 10:1
         s10, st = 10 / dr.IN, builtup.station(params, ribs[i])
         x_te = float(st.to_half(np.array([st.c, 0.0]))[0])
@@ -550,17 +552,17 @@ def sheet_edge_strips(params, perf, ctx):
         y_top = o[1] - s5 * 9.0 - 0.3
     header = ["length", "from rib", "to", "middle", "front edge", "aft edge", "inner end", "outer end"]
     rows = []
-    for k, p in enumerate(strips):
+    for k, (p, run) in enumerate(zip(strips, runs)):
         q = _strip_edges(p)
-        rows.append([f"T{k + 1}", k, k + 1, f"{q['middle']:.1f}", f"{q['front']:.1f}", f"{q['aft']:.1f}", *(f"{a:.1f}" for a in q["ends"])])
+        rows.append([f"T{k + 1}", run["first"], run["last"], f"{q['middle']:.1f}", f"{q['front']:.1f}", f"{q['aft']:.1f}", *(f"{a:.1f}" for a in q["ends"])])
     pages = [page]
     table = [(header, rows, "Trailing-edge lengths [mm]; ends: degrees off square")]
     if splices:
         table.append((["joint at rib", "turn deg", "splice", "MPa in it", "margin", "MPa in glue", "margin"],
                       [[q["rib"], f"{q['turn']:+.1f}", f"{2 * q['arm']:.0f}", f"{q['stress'] / 1e6:.0f}", f"{q['margin']:.1f}", f"{q['bond_stress'] / 1e6:.1f}", f"{q['bond_margin']:.2f}"] for q in splices],
                       "Splices (turn: + aft, going outboard)"))
-    if le is not None and builtup.turns(le.path):
-        table.append((["crack", "from the root", "turn deg"], [[k + 1, f"{u:.1f}", f"{a:+.1f}"] for k, (_, u, a) in enumerate(builtup.turns(le.path))],
+    if cracks:
+        table.append((["crack", "from the root", "turn deg"], [[k + 1, f"{u:.1f}", f"{a:+.1f}"] for k, (_, u, a) in enumerate(cracks)],
                       f"Leading-edge strip, {le.length():.1f} long: cracks"))
     room = max(1, int((y_top - page.bottom - 0.6) / dr.LINE))
     for first in range(0, max(len(t[1]) for t in table), 10**9 if len(rows) <= room else 60):  # Many bays: tables on sheets of their own
@@ -575,8 +577,11 @@ def sheet_edge_strips(params, perf, ctx):
             if part:
                 dr._table(page, (x, y_top), head, part, title=title)
             x += max(dr._table_width(head, body), len(title) * dr.CHAR) + 0.5
-    if splices:
-        _note(pages[0], (dr.EDGE, pages[0].bottom + 0.35), ["Splices: " + builtup.splice_note(params) + "."], 150)
+    notes = ["Splices: " + builtup.splice_note(params) + "."] if splices else []
+    if through := [(k + 1, run) for k, run in enumerate(runs) if run["last"] > run["first"] + 1]:
+        notes.insert(0, "Uncut: " + "; ".join(f"T{k} springs into place through {sequence.ribs_named(range(run['first'] + 1, run['last']))}, at {run['sideways']:.0%} of the moment that would buckle it sideways "
+                                              f"before the film is on, and turns no rib's tail by more than {max(run['twist'] * jig.TWIST[0], 0.01):.2f} deg" for k, run in through) + ".")
+    _note(pages[0], (dr.EDGE, pages[0].bottom + 0.35), notes, 150)
     return pages
 
 
@@ -836,7 +841,7 @@ def sheet_jig_section(params, perf, ctx):
         spots.append((name, [float(rail.x_center(y)), zb + 1.5]))
     spots.append(("spar caps and web", [st.x_spar, float(st.to_half(np.array([st.xs, st.cap_frame(True)[0][1]]))[1])]))
     if rests and rests[0].y[-1] >= y:
-        spots.append(("trailing-edge strip on its rest, which has a pocket under each rib for the splice", [float(rests[0].x_center(y)), zb + 6]))
+        spots.append(("trailing-edge strip on its rest, which has a pocket under each rib for the splice or the bottom cap's end", [float(rests[0].x_center(y)), zb + 6]))
     dr._balloons(page, [(Q(p), t) for t, p in spots], page.top - 0.75, dr.EDGE + 0.2, Q([0, zb - 4])[1] - 0.35)
     # The root, from behind: the fence, the leaning rib
     s2 = 2 / dr.IN

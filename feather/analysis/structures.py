@@ -190,6 +190,36 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
     )
 
 
+TE_TIPPING_FACTOR = 1.5  # On the film's pull, which is assumed, before the trailing-edge strip tips over between two ribs
+
+
+def te_strip_tipping_factor(rib_spacing, film_pull, L_aft, strip: dict, terms: int = 10) -> float:
+    """
+    How many times the film's pull [N/m] the trailing-edge strip carries before it tips over and warps between two ribs
+    (lateral-torsional buckling), by Ritz with `terms` sines each of its rise w and its twist phi, both held at the ribs.
+
+    Laid flat, it carries the pull in the chord's plane, where it is stiff, as a continuous beam: M = T (s y / 2 - y^2 / 2 -
+    s^2 / 12). Twisted by phi, it would have to bend that way by -phi w'', so the pull works by the integral of M phi w''.
+    Against it: its own weak bending and twist; the film, which leaves its front edge, half its width ahead of its middle, and holds
+    that edge's rise down (T k coth(k L) per length for a wave of k: `constructions._te_strip_buckling_load`); and the pull at
+    that edge, which steadies the twist as a weight hung below a beam does. All of these but the strip's own grow with the film's tension.
+    Added 2026-12-31: at 3 MPa a strip of 0.3 x 3 mm carbon holds 0.7 times the pull over a bay of 149 mm, twice it over 106.
+    """
+    from scipy.linalg import eigh
+
+    s, e, h, b = float(rib_spacing), strip["width"] / 2, strip["height"], strip["width"]
+    EI, GJ = hw.carbon_youngs_modulus * b * h**3 / 12, hw.spar_shear_modulus * b * h**3 / 3 * (1 - 0.63 * h / b)
+    y, k = onp.linspace(0, s, 801), onp.pi * onp.arange(1, terms + 1) / s
+    sines, over = onp.sin(onp.outer(k, y)), lambda f: onp.trapezoid(f, y, axis=-1)
+    M = s * y / 2 - y**2 / 2 - s**2 / 12  # For a pull of 1
+    own = onp.diag(onp.concatenate([EI * k**4, GJ * k**2]) * s / 2)
+    hold = onp.diag(k / onp.tanh(k * L_aft)) * s / 2
+    work = onp.array([[over(-M * ki**2 * si * sj) for sj in sines] for ki, si in zip(k, sines)]) - e * hold
+    pull = onp.block([[-hold, work], [work.T, -(e**2) * hold - e * onp.eye(terms) * s / 2]])
+    most = eigh(pull, own, eigvals_only=True)[-1]
+    return float(1 / (most * film_pull)) if most > 0 else onp.inf
+
+
 def construction_margins(dsn: d.Design, perf: dict) -> dict:
     """
     The members of a wing of the constructions of 2026-12-27 and their margins, at the loads that `design._problem`
@@ -215,6 +245,11 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     margins = constructions.constraints(ws["section"], constructions.variables_of(params), moment_1g,
                                         structure.N_ULTIMATE * moment_1g, structure.N_ULTIMATE * shear_1g, aft,
                                         np.array(perf["torque_dive"], dtype=float) if "torque_dive" in perf else None)
+    sec = ws["section"]
+    if "te_strip" in sec:  # By each station's length of film; the count of ribs decides it (`design.Settings.rib_bays`), so not the optimizer's
+        factors = [te_strip_tipping_factor(params["rib_spacing"], sec["films"] * sec["film_tension"], float(L), sec["te_strip"])
+                   for L in onp.ravel(sec["L_aft"])]
+        margins["te_strip_tipping"] = 1 - TE_TIPPING_FACTOR / onp.array(factors)
     at_ends = {}
     if "cap_ends" in params:
         at_ends = dict(y_cap_ends=np.array(params["cap_ends"], dtype=float) * ws["half_span"],

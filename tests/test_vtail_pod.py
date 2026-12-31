@@ -238,6 +238,21 @@ def test_no_nan_at_vanishing_chords(chords):
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
 
 
+@pytest.mark.parametrize("aspect_ratio", [4.0, 11.0])
+def test_fin_effectiveness_against_the_vortex_lattice(aspect_ratio):
+    """A slimmer tail's side force per unit of area and sideslip, over that of the 2023 tail's aspect ratio."""
+    def side_force(A):
+        span = 0.25
+        p = {**load("design_2026"), "vtail_chords": [2 * span / A] * 6, "vtail_panel_span": span, "vtail_incidence": 0.0, "vtail_dihedral": 50.0}
+        tail = asb.Airplane(wings=[geo.make_vtail(p)], xyz_ref=[0, 0, 0], s_ref=1, c_ref=1, b_ref=1)
+        run = asb.VortexLatticeMethod(tail, asb.OperatingPoint(velocity=3.0, beta_deg=2.0), spanwise_resolution=4, chordwise_resolution=5).run()
+        return abs(float(np.ravel(run["Y"])[0])) / tail.wings[0].area(), float(structure.fin_effectiveness(p))
+
+    (force, factor), (force_2023, factor_2023) = side_force(aspect_ratio), side_force(geo.vtail_aspect_ratio_2023)
+    assert factor_2023 == pytest.approx(1)
+    assert factor == pytest.approx(force / force_2023, rel=0.05)
+
+
 def test_sections_never_cross():
     """However deep the tab, the V-tail's sections stay in order, and its area and mass near their own; where the
     ruddervator would start past the next station, the requirement `vtail_root` fails."""

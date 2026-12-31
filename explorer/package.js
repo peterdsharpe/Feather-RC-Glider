@@ -486,7 +486,7 @@
         ['D-box', `${mm(sv.dbox_sheet)} balsa sheet`, ['dbox_buckling_1g', 'dbox_shear_buckling'], 'it gives the wing its stiffness in twist, against divergence'],
         ['Ribs', `${mm(sv.rib_sheet)} balsa, every ${mm(v.rib_spacing, 0)}`, ['rib_tail_strength', 'rib_tail_shear', 'rib_tail_depth'], 'their spacing trades weight and hours against the film’s sag'],
         ['Rib caps', `carbon, ${mm(v.rib_cap_thickness)} thick`, ['rib_tail_strength', 'rib_cap_wrinkling', 'rib_tail_sideways'], 'stock size'],
-        ['Trailing-edge strip', `${esc(stock(sv.te_strip))}`, ['te_strip_strength', 'te_strip_buckling'], 'stock size'],
+        ['Trailing-edge strip', `${esc(stock(sv.te_strip))}`, ['te_strip_strength', 'te_strip_buckling', 'te_strip_tipping'], 'stock size'],
         ['Film', `Mylar, ${f(1e6 * sv.mylar, 1)} µm`, ['covering_taut_1g'], 'stock size'],
       ].map(([name, what, checks, otherwise]) => {
         const has = checks.filter(k => get(c, 'members', 'margins', k) != null && k !== GEOMETRIC);
@@ -599,8 +599,8 @@
   const film = () => {
     const q = pk.film_limits;
     if (!q) return null;
-    const MPa = x => `${f(x / 1e6, 1)} MPa`, at = Object.fromEntries(q.limits), fr = q.frame, cap = at.rib_cap_wrinkling, slack = at.covering_taut_1g, te = at.te_strip_buckling;
-    const more = [cap ? `over ${MPa(cap)} the rib caps have less than the factor of safety of 1.5 in the fastest dive${at.rib_cap_wrinkling_limit ? `, and at ${MPa(at.rib_cap_wrinkling_limit)} they wrinkle in it` : ''}` : '', te ? `at ${MPa(te)} the trailing-edge strip buckles between ribs` : ''].filter(Boolean);
+    const MPa = x => `${f(x / 1e6, 1)} MPa`, at = Object.fromEntries(q.limits), fr = q.frame, cap = at.rib_cap_wrinkling, slack = at.covering_taut_1g, te = at.te_strip_buckling, tips = at.te_strip_tipping;
+    const more = [cap ? `over ${MPa(cap)} the rib caps have less than the factor of safety of 1.5 in the fastest dive${at.rib_cap_wrinkling_limit ? `, and at ${MPa(at.rib_cap_wrinkling_limit)} they wrinkle in it` : ''}` : '', tips ? `over ${MPa(tips)} the trailing-edge strip has less than a factor of 1.5 before it tips over and warps between ribs` : '', te ? `at ${MPa(te)} it buckles in the wing’s own bending` : ''].filter(Boolean);
     return ['The film’s tension once shrunk', `${MPa(q.assumed)} (assumed), in ${f(1e6 * q.film, 1)} µm film`, `${more.length ? `More of it presses on the frame: ${more.join('; ')}. ` : ''}${slack ? `Less of it, under ${MPa(slack)}, and the top film goes slack in level flight` : ''}`,
       `Before covering, make a frame: a stiff stick and ${f(1e3 * fr.span, 0)} mm of the ${esc(stock(fr.strip))}, lying flat, ${f(1e3 * fr.depth, 0)} mm apart, with a stick between their ends that the strip can pivot on. Glue film to those two only, and shrink it as on the wing. At ${MPa(q.assumed)} the middle of the strip bows in by ${f(1e3 * fr.bow, 1)} mm; twice the tension, twice the bow`];
   };

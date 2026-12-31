@@ -104,7 +104,7 @@ def test_rest_carries_the_trailing_edge_strip(a_strip):
 
 
 def test_the_rest_holds_the_tails_while_the_splices_cure(a_strip):
-    """Under each rib the rest has a pocket: the splice fits in it over its slip of foam, pressed to half, and on both sides of it the strip lies on the rest; at the root and the tip the bottom rib cap's lap does."""
+    """Under each rib the rest has a pocket: the splice fits in it over its slip of foam, pressed to half, and on both sides of it the strip lies on the rest; where there is no splice, the rib's end does."""
     from feather.cad import assembly, builtup
 
     rails = jig._rails(a_strip)

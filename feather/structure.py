@@ -704,6 +704,17 @@ def boom_bending_stiffness(params: dict):
     return hw.boom_youngs_modulus * np.pi / 64 * (D**4 - d**4)
 
 
+def fin_effectiveness(params: dict):
+    """
+    The V-tail's side force per unit of area and sideslip, over that of the 2023 tail (Drela's Allegro panel, for whose like his
+    Vv B is a rule). In sideslip the panels lift opposite ways and the load at their joint is zero, so that each works as a wing
+    of its own aspect ratio, half the tail's: 2 pi A / (A + 8), for A = `geometry.vtail_aspect_ratio`. From A = 4 to 11 the ratio is
+    within 5% of the vortex lattice's.
+    """
+    A, A_2023 = geo.vtail_aspect_ratio(params), geo.vtail_aspect_ratio_2023
+    return A / (A + 8) * (A_2023 + 8) / A_2023
+
+
 def tail_flex_factor(params: dict, dynamic_pressure, tail_lift_slope, tail_area, tail_arm):
     """
     The fraction of its rigid lift slope that the tail keeps on the flexible boom, 1 / (1 + q S a L^2 /
