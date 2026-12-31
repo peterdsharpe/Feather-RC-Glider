@@ -204,18 +204,18 @@ fn conifer(c: &Conifer) -> Tree {
             let shade = d.between(-0.5, 0.5);
             let phase = d.roll();
             // Inside the crown it is dark, and under its skirts darker
-            let open = |t: f32| (0.22 + 0.78 * (t * reach / reach.max(0.4)).powf(1.3)) * (1.0 - 0.25 * x);
+            let open = |t: f32| (0.34 + 0.66 * (t * reach / reach.max(0.4)).powf(1.2)) * (1.0 - 0.2 * x);
             let twig: Vec<_> = (0..6).step_by(1).map(|k| (line[k].0, 0.0035 + 0.0085 * long * (1.0 - k as f32 / 5.0))).collect();
             levels[0].tube(&twig, 3, BARK, 0.3, (0.0, 0.7));
             let pairs = ((long - 0.1) / 0.17).ceil().max(1.0) as usize;
             for k in 0..pairs {
                 for s in [-1.0, 1.0] {
                     let t = (0.10 + 0.90 * (k as f32 + 0.5 + 0.35 * s) / pairs as f32).min(0.99);
-                    let l = (0.40 * long * (1.0 - t) + 0.24).min(0.85) * d.between(0.75, 1.2);
+                    let l = (0.40 * long * (1.0 - t) + 0.24 + 0.25 * c.hang * x).min(1.0) * d.between(0.7, 1.25);
                     let hang = (c.hang * (1.15 - 0.75 * t) * x.sqrt() + d.between(-0.1, 0.15)).max(0.0);
                     let ahead = at((t + 0.1).min(1.0)) - at((t - 0.1).max(0.0));
                     let dir = (ahead.normalize_or(round(a, 0.0)) * d.between(0.6, 0.9) + side * s).normalize();
-                    let end = (dir * (1.0 - 0.75 * hang) - Vec3::Z * hang * 1.1).normalize();
+                    let end = (dir * (1.0 - 0.8 * hang).max(0.1) - Vec3::Z * hang * 1.5).normalize();
                     let p = at(t);
                     let line = [p, p + (dir + end).normalize() * l * 0.5, p + (dir + end).normalize() * l * 0.5 + (end - Vec3::Z * 0.2 * hang).normalize() * l * 0.5];
                     let across = dir.cross(Vec3::Z).normalize_or(side).lerp(dir.cross(side * s).normalize_or(Vec3::X), 0.5 * hang * d.roll()).normalize();
@@ -230,14 +230,14 @@ fn conifer(c: &Conifer) -> Tree {
             let l = (0.25 * long).clamp(0.18, 0.5);
             levels[0].card(&[p, p + tip * l], side * l * 0.31, Vec3::ZERO, &look, 0.9);
             // From afar one folded card a branch, a little wider for what it stands for
-            for (level, points, wide) in [(1, &[0.0, 0.5, 1.0][..], 1.0), (2, &[0.0, 1.0][..], 1.25)] {
-                if level == 2 && ring % 2 == 1 {
+            for (level, points, wide) in [(1, &[0.0, 0.5, 1.0][..], 1.0), (2, &[0.0, 1.0][..], 1.5)] {
+                if level == 2 && i % 2 == 1 {
                     continue;
                 }
                 let half = (0.5 * SPRAY_WIDE[1] * long * wide).max(0.12);
                 let look = Look { layer: c.layer + 1, open: open(1.0), swing: 0.8, puff: out(at(0.8)), shade, phase };
                 let line: Vec<_> = points.iter().map(|&t| at(0.03 + 0.97 * t) + if t == 1.0 { tip * 0.12 * long } else { Vec3::ZERO }).collect();
-                let fold = -Vec3::Z * half * (0.35 + 1.1 * c.hang * x.sqrt());
+                let fold = -Vec3::Z * half * (0.4 + 1.6 * c.hang * x.sqrt());
                 levels[level].card(&line, side * half, fold, &look, 0.3);
             }
         }
@@ -341,10 +341,10 @@ fn broadleaf(b: &Broadleaf) -> Tree {
 
 /// The trees that stand for all, as shaders/trees.wgsl chooses among them by kind and height.
 pub fn trees() -> Vec<Tree> {
-    let spruce = |height, radius, seed, hang, base| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.35 } else { 2.0 }, hang, rise: -0.22, base });
+    let spruce = |height, radius, seed, hang, base| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.6 } else { 2.2 }, hang, rise: -0.22, base });
     vec![
-        spruce(29.0, 3.1, 1, 0.85, 0.05),
-        spruce(26.0, 2.7, 2, 0.6, 0.10),
+        spruce(29.0, 3.1, 1, 0.95, 0.05),
+        spruce(26.0, 2.7, 2, 0.75, 0.10),
         spruce(18.0, 2.5, 3, 0.7, 0.03),
         spruce(16.0, 2.0, 4, 0.45, 0.05),
         spruce(9.0, 1.7, 5, 0.35, 0.02),
@@ -544,7 +544,7 @@ mod tests {
             let counts = t.levels.each_ref().map(|m| m.indices.len() / 3);
             println!("{i}: {top:.1} of {} m, {wide:.1} of {} m, triangles {counts:?}", t.height, t.radius);
             assert!((top / t.height - 1.0).abs() < 0.2 && (0.8..1.6).contains(&(wide / t.radius)));
-            assert!(counts[0] < 60_000 && counts[1] < 9000 && counts[2] < 3600);
+            assert!(counts[0] < 70_000 && counts[1] < 9000 && counts[2] < 3600);
         }
     }
 

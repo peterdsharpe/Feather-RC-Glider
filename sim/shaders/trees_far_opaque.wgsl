@@ -28,5 +28,5 @@ struct Out {
   let s = far_look(t.shape, v.q, v.at.xy, v.at.z, noise.zw);
   if (s.color.a < 0.2 + 0.5 * noise.x || noise.y < -v.fade) { discard; }
   let through = select(select(0.7, 0.45, t.kind == 2u), 0.33, t.kind == 0u);
-  return gbuffer(tree_surface(s.color.rgb, turned(oct_decode(s.normal.xy), t.turn), s.normal.w, through, t), v.rel, vec3f(v.moved, 0.0));
+  return gbuffer(tree_surface(s.color.rgb, turned(oct_decode(s.normal.xy), t.turn), s.normal.w, through, normalize(-v.rel), t), v.rel, vec3f(v.moved, 0.0));
 }
