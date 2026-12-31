@@ -192,7 +192,7 @@ impl Renderer {
         let layouts = Layouts {
             plain: gpu.layout("plain", all, &common),
             world: gpu.layout("world", all, &[&common[..], &light[..]].concat()),
-            cascade: gpu.layout("cascade", wgpu::ShaderStages::VERTEX, &[bind::UNIFORM_AT]),
+            cascade: gpu.layout("cascade", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::UNIFORM_AT]),
         };
         let globals = gpu.empty_buffer("globals", size_of::<Globals>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let sampler = |label, filter: bool, address, compare, anisotropy| {
