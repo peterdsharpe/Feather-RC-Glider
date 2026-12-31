@@ -8,7 +8,8 @@ fn plain_slope(k: i32, p: vec2f, dx: vec2f, dy: vec2f, side: f32) -> vec2f {
   return vec2f(-n.x, n.y);
 }
 
-fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
+// `far`: over FAR from the eye (ground.wgsl), where only the picture from the air and the rock are told
+fn ground_low(rel: vec3f, pixel: vec2u, far: bool) -> Surface {
   let world = rel + globals.eye.xyz;
   let dx = dpdx(rel);
   let dy = dpdy(rel);
@@ -42,7 +43,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     color *= mix(vec3f(1.0), clamp(tint, vec3f(0.35), vec3f(2.2)), away);
     normal = normalize(normal - away * vec3f(select(vec2f(slope.x, 0.0), vec2f(0.0, slope.x), west), slope.y + 0.4 * beds.y));
     roughness = 0.85;
-  } else if (max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0) {
+  } else if (!far && max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0) {
     let near = 1.0 - smoothstep(40.0, 150.0, distance);
     let at = world.xy + 0.9 * (noise.zw - 0.5) * near; // The map's cells melt into one another
     let cover = ground_cover_at(at);

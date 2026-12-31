@@ -12,5 +12,7 @@ fn point(t: Tile, corner: vec2u) -> Out {
   let rel = vec3f(world - globals.eye.xy, height_of(world, log2(t.step / 0.5) + morph) - globals.eye.z);
   return Out(globals.view_proj * vec4f(rel, 1.0), rel);
 }
-@fragment fn fs(v: Out) -> GBuffer { return gbuffer(ground_surface(v.rel), v.rel, vec3f(0.0)); }
-@fragment fn fs_low(v: Out) -> GBuffer { return gbuffer(ground_low(v.rel, vec2u(v.position.xy)), v.rel, vec3f(0.0)); }
+@fragment fn fs(v: Out) -> GBuffer { return gbuffer(ground_surface(v.rel, false), v.rel, vec3f(0.0)); }
+@fragment fn fs_far(v: Out) -> GBuffer { return gbuffer(ground_surface(v.rel, true), v.rel, vec3f(0.0)); }
+@fragment fn fs_low(v: Out) -> GBuffer { return gbuffer(ground_low(v.rel, vec2u(v.position.xy), false), v.rel, vec3f(0.0)); }
+@fragment fn fs_low_far(v: Out) -> GBuffer { return gbuffer(ground_low(v.rel, vec2u(v.position.xy), true), v.rel, vec3f(0.0)); }

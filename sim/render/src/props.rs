@@ -61,10 +61,12 @@ struct Group {
 const SIZES: [f32; 9] = [0.0, 0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2, 6.4];
 
 impl Group {
-    /// The indices of what is at least of a size [m].
-    fn over(&self, size: f32) -> std::ops::Range<u32> {
+    /// What is at least of a size [m].
+    fn draw(&self, pass: &mut wgpu::RenderPass, size: f32) {
         let k = SIZES.iter().rposition(|s| *s <= size).unwrap_or(0);
-        self.first..self.first + self.counts[k]
+        if self.counts[k] > 0 {
+            pass.draw_indexed(self.first..self.first + self.counts[k], 0, 0..1);
+        }
     }
 }
 
@@ -264,12 +266,12 @@ impl Layer for Props {
         for g in self.groups.iter().filter(|g| g.far < reach && g.shades[cascade] && !(cascade == 3 && g.place.is_none_or(|p| p > 0))) {
             let Some(place) = g.place else { continue };
             pass.set_bind_group(2, &self.group, &[place * PLACE as u32]);
-            pass.draw_indexed(g.over(self.texels[cascade]), 0, 0..1);
+            g.draw(pass, self.texels[cascade]);
         }
         for (i, c) in self.cows.iter().enumerate().filter(|(_, c)| c.far < reach.min(600.0)) {
             let g = &self.groups[c.group.min(self.groups.len() - 1)];
             pass.set_bind_group(2, &self.group, &[(4 + i as u32) * PLACE as u32]);
-            pass.draw_indexed(g.over(self.texels[cascade]), 0, 0..1);
+            g.draw(pass, self.texels[cascade]);
         }
     }
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
@@ -280,12 +282,12 @@ impl Layer for Props {
         for g in self.groups.iter().filter(|g| g.seen) {
             let Some(place) = g.place else { continue };
             pass.set_bind_group(1, &self.group, &[place * PLACE as u32]);
-            pass.draw_indexed(g.over(self.pixel * g.far), 0, 0..1);
+            g.draw(pass, self.pixel * g.far);
         }
         for (i, c) in self.cows.iter().enumerate().filter(|(_, c)| c.seen) {
             let g = &self.groups[c.group.min(self.groups.len() - 1)];
             pass.set_bind_group(1, &self.group, &[(4 + i as u32) * PLACE as u32]);
-            pass.draw_indexed(g.over(self.pixel * c.far), 0, 0..1);
+            g.draw(pass, self.pixel * c.far);
         }
     }
 }
