@@ -22,7 +22,7 @@ struct Out {
   let phase = f32(v.what.y) / 255.0;
   let now = sway(t, i.wind, v.p, v.along.w, phase, globals.clock.x);
   let was = sway(t, i.wind, v.p, v.along.w, phase, globals.clock.x - globals.eye_moved.w);
-  let rel = t.rel + turned(v.p * t.scale.xxy, t.turn) + now;
+  let rel = t.rel + turned(shaped(t, v.p) * t.scale.xxy, t.turn) + now;
   return Out(globals.view_proj * vec4f(rel, 1.0), rel, v.p, v.n, v.along.xyz, v.puff, v.uv, v.what.x, motion_of(rel, now - was), i.fade, own_green(t), t.turn);
 }
 @fragment fn fs_depth(v: Out) {

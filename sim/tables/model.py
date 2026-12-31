@@ -32,6 +32,9 @@ BREAK = 0.10  # Where the boom breaks, if it does: right behind what holds it to
 # Not to be seen from afar: what the pod or the D-box hides, or what is under 3 mm
 HIDDEN = re.compile("motor_plate|motor_mount|avionics_mount|motor_bolts|brick|battery|insert|screw|elastic|root_block|root_fillet|gusset|web|dihedral_brace|riblet|splice|joint|cell_band|belly_glass|ruddervator_\\w+_skin|fixed_\\w+_skin|guide")
 
+# What gives way to its ribbon where it is thinner than some pixels: the wing's rear edge
+THIN = re.compile("te_")
+
 
 def unpack(mesh):
     """The page's parts, each with its points [m] and triangles; those of the right half also mirrored, their normals outward."""
@@ -151,6 +154,38 @@ def film(part, ribs, rows=FILM):
     a = i * n + j
     uv = np.stack([np.broadcast_to(s, x.shape), np.broadcast_to((np.arange(len(stations)) / rows[1])[:, None], x.shape)], axis=2)
     return points.reshape(-1, 3), normal.reshape(-1, 3), np.vstack([np.stack([a, a + 1, a + n + 1], axis=1), np.stack([a, a + n + 1, a + n], axis=1)]), uv.reshape(-1, 2)
+
+
+def ribbon(part, step=SPAN_STEP):
+    """A strip along the span as a line that has a width, for where it is thinner than a pixel (shaders/airplane_ribbon.wgsl): (points, normals, faces,
+    texture coordinates), each station twice, and for coordinates half its width, to the one side and to the other, and its thickness [m]."""
+    q = part["points"][part["faces"]]
+    low, high = part["points"][:, 1].min(), part["points"][:, 1].max()
+    at = np.linspace(low + 2e-4, high - 2e-4, int(np.ceil((high - low) / step)) + 1)
+    centers, chords, sizes = [], [], []
+    for y in at:  # Where the strip's triangles cross each station
+        hits = []
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            a, b = q[:, i], q[:, j]
+            across = (a[:, 1] < y) != (b[:, 1] < y)
+            hits.append((a + (b - a) * ((y - a[:, 1]) / np.where(across, b[:, 1] - a[:, 1], 1))[:, None])[across])
+        hits = np.vstack(hits)
+        far = hits[[hits[:, 0].argmin(), hits[:, 0].argmax()]]
+        chord = (far[1] - far[0]) / np.linalg.norm(far[1] - far[0])
+        up = np.array([-chord[2], 0, chord[0]])
+        a, b = (hits - hits[0]) @ chord, (hits - hits[0]) @ up
+        centers.append(hits[0] + (a.min() + a.max()) / 2 * chord + (b.min() + b.max()) / 2 * up)
+        chords.append(chord)
+        sizes.append([(a.max() - a.min()) / 2, b.max() - b.min()])
+    centers, chords, sizes = np.array(centers), np.array(chords), np.array(sizes)
+    along = np.gradient(centers, axis=0)
+    centers[0] += along[0] * (low - centers[0, 1]) / along[0, 1]
+    centers[-1] += along[-1] * (high - centers[-1, 1]) / along[-1, 1]
+    normal = np.cross(chords, along)
+    normal *= np.sign(normal[:, 2:]) / np.linalg.norm(normal, axis=1, keepdims=True)
+    k = 2 * np.arange(len(at) - 1)[:, None]
+    uv = np.repeat(sizes, 2, axis=0) * np.tile([[-1, 1], [1, 1]], (len(at), 1))
+    return np.repeat(centers, 2, axis=0), np.repeat(normal, 2, axis=0), np.vstack([k + [0, 1, 3], k + [0, 3, 2]]), uv
 
 
 def coordinates(part, points, material, leading_edge):
@@ -297,7 +332,7 @@ def main():
                 thin = min(part.get("thin") or 9.0, 9.0) if look == "balsa" else 9.0
                 thin = 0.4 if part["name"].startswith("dbox") else thin
                 grain = part.get("grain") or np.linalg.svd(part["points"] - part["points"].mean(axis=0), full_matrices=False)[2][0]  # Else its length
-                table.append([*grain, MATERIALS.index(material), (k * 0.6180339887) % 1, thin, 0, 0])
+                table.append([*grain, MATERIALS.index(material), (k * 0.6180339887) % 1, thin, bool(THIN.match(part["name"])), 0])
             elif HIDDEN.search(part["name"]):
                 continue
             points, faces = part["points"], part["faces"]
@@ -331,6 +366,15 @@ def main():
             vertices.append(v)
             lists.setdefault((far, kind), []).append(faces + count)
             count += len(v)
+    ribbons = []
+    for k, part in enumerate(parts):
+        if re.match(r"te_strip", part["name"]):
+            points, normals, faces, uv = ribbon(part)
+            v = np.zeros(len(points), VERTEX)
+            v["place"], v["normal"], v["uv"], v["part"], v["bone"], v["weight"] = points, octahedral(normals), uv, k, 1, 255
+            vertices.append(v)
+            ribbons.append(faces + count)
+            count += len(v)
     corners, start = [], 0
     for key in [(far, kind) for far in (False, True) for kind in ("solid", "blade", "film")]:
         faces = np.vstack(lists[key]).astype("<u4")
@@ -338,6 +382,9 @@ def main():
         corners.append(faces.tobytes())
         start += faces.size
         print(key, len(faces), "triangles")
+    faces = np.vstack(ribbons).astype("<u4")  # Last, and not in the ranges: their count is in the head
+    corners.append(faces.tobytes())
+    start += faces.size
 
     hub = named["propeller_hub"]["points"]
     axis = (hub.min(axis=0) + hub.max(axis=0)) / 2
@@ -355,7 +402,7 @@ def main():
     head = np.array([*four(s0, ends.max()), *four(s1), *four(a, BREAK), *four(b), *four(horn), *four(axis), *four(place, turn)], "<f4").tobytes()
     blades = sweep(named["propeller_blade_1"], axis).tobytes()
     v = np.concatenate(vertices)
-    counts = np.array([len(table), len(v), start, 0, *ranges], "<u4").tobytes()
+    counts = np.array([len(table), len(v), start, faces.size, *ranges], "<u4").tobytes()
     print(f"{len(v)} vertices; spar {s0.round(4)} to {s1.round(4)}; hinge {a.round(4)} to {b.round(4)}; horn {horn.round(4)}; axis {axis.round(4)}; pin {place.round(4)}, folds {np.degrees(turn):.1f} deg")
     whole = counts + head + blades + np.array(table, "<f4").tobytes() + v.tobytes() + b"".join(corners)
     save("model-feather.bin.gz", lambda path: path.write_bytes(gzip.compress(whole, 9, mtime=0)))

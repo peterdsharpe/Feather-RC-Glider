@@ -67,5 +67,7 @@ struct Film { @location(0) color: vec4f, @location(1) motion: vec2f };
   let clip = globals.view_proj * vec4f(v.rel, 1.0);
   let plain = globals.view_proj_plain * vec4f(v.rel, 1.0);
   let motion = vec2f(0.5, -0.5) * plain.xy / plain.w + 0.5 - uv_before(v.rel, v.along);
-  return Film(vec4f(exposed(through_air(color / (back + HAZE), v.rel, vec2f(0.5, -0.5) * clip.xy / clip.w + 0.5) * (back + HAZE)), back + HAZE), motion);
+  // It ends at the wing's rear edge, over the last pixel
+  let ends = saturate((1.0 - v.uv.x) / max(fwidth(v.uv.x), 1e-6));
+  return Film(vec4f(exposed(through_air(color / (back + HAZE), v.rel, vec2f(0.5, -0.5) * clip.xy / clip.w + 0.5) * (back + HAZE)), back + HAZE) * ends, motion);
 }

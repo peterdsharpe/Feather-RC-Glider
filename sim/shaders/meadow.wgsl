@@ -97,6 +97,8 @@ fn grows(world: vec2f, chance: vec2f) -> Grows {
   let near = chance * 2.0 - 1.0;
   let frayed = world + 2.6 * vec2f(waves(world / 5.3, 1u), waves(world / 5.3, 2u)) + 1.6 * near * abs(near.yx);
   var cover = ground_cover_at(frayed);
+  // None on the asphalt itself, whose edge the map has to a decimetre
+  if ((textureSampleLevel(ground_cover, samp, world / (2.0 * COVER_HALF) + 0.5, 0.0).y * 255.0 - 128.0) * 0.1 < 0.12 * chance.x) { cover = COVER_ASPHALT; }
   if (max(abs(world.x), abs(world.y)) > COVER_HALF - 6.0) {
     // Beyond the map: Alpine pasture where the ground is green
     let c = ground_albedo(world);

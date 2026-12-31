@@ -5,12 +5,12 @@ const RINGS = 24u;
 struct Shape { bones: array<mat4x4f, 14>, flex: array<vec4f, STATIONS>, boom: vec4f }; // From geometry axes to rel; bend [m], twist [rad], slope, shift [m]; the boom as in airplane.rs
 struct Moving {
   shapes: array<Shape, 2>,  // Now; and in the last frame, from this frame's eye
-  spar: array<vec4f, 2>,    // The right wing's, at the root (w: the half span) and at the tip
+  spar: array<vec4f, 2>,    // The right wing's, at the root (w: the half span) and at the tip (w: 1 if ribbons are drawn for what is thin)
   spin: vec4f,              // The propeller's angle, and how far it turned while the shutter was open [rad]; the stations of the left and the right half that have a kink
   clip: mat4x4f,            // From rel to the picture's clip space
   blade: array<array<vec4f, 2>, RINGS>,
 };
-struct Part { grain: vec3f, material: f32, chance: f32, thick: f32, spare: vec2f }; // `chance`: 0 to 1, its own; `thick` [mm]
+struct Part { grain: vec3f, material: f32, chance: f32, thick: f32, thin: f32, spare: f32 }; // `chance`: 0 to 1, its own; `thick` [mm]; `thin`: 1 if a ribbon can stand for it
 
 struct In { @location(0) place: vec3f, @location(1) normal: vec2f, @location(2) uv: vec2f, @location(3) part: u32 }; // Part, bone (8 bits), weight (8 bits)
 struct Out {

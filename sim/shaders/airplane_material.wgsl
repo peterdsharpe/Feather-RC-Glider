@@ -6,10 +6,12 @@
 @group(1) @binding(2) var wood: texture_2d<f32>; // sim/tables/model.py: tone, pores, flecks; 256 mm along the grain by 64 across
 
 @vertex fn vs(v: In) -> Out {
-  let along = parts[v.part & 0xffffu].grain;
+  let part = parts[v.part & 0xffffu];
+  let along = part.grain;
   let now = placed(0u, v, along);
   let was = placed(1u, v, along);
-  return Out(moving.clip * vec4f(now.rel, 1.0), now.rel, now.rel - was.rel, now.normal, now.along, v.place, v.uv, v.part & 0xffffu);
+  let clip = select(moving.clip * vec4f(now.rel, 1.0), vec4f(0.0, 0.0, 0.0, -1.0), part.thin * moving.spar[1].w > 0.5);
+  return Out(clip, now.rel, now.rel - was.rel, now.normal, now.along, v.place, v.uv, v.part & 0xffffu);
 }
 
 // How much of a pattern of this period still shows at so many of its units to a pixel: none under two pixels

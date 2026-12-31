@@ -221,11 +221,14 @@ impl Terrain {
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let mut types = vec![(0, both, bind::READ), (1, wgpu::ShaderStages::VERTEX, bind::EXACT), (2, wgpu::ShaderStages::VERTEX, bind::EXACT)];
         types.extend((3..9).map(|i| (i, both, bind::TEXTURE)));
+        types.push((9, wgpu::ShaderStages::FRAGMENT, bind::READ));
         let layout = gpu.layout_of("ground", &types);
         let tiles = gpu.empty_buffer("tiles", (MOST_TILES * size_of::<Tile>()) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let views: Vec<_> = far.iter().chain(&normals).chain(&color).map(view).collect();
         let mut resources = vec![tiles.as_entire_binding()];
         resources.extend(views.iter().map(wgpu::BindingResource::TextureView));
+        let road = gpu.buffer("road", bytemuck::cast_slice(&through_road(assets).unwrap_or(vec![1e6; 4])), wgpu::BufferUsages::STORAGE);
+        resources.push(road.as_entire_binding());
         let group = gpu.group("ground", &layout, &resources);
 
         let shade = Shade::new(gpu, layouts, shared, &all);
@@ -246,6 +249,13 @@ impl Terrain {
             shade,
         }
     }
+}
+
+/// The axis of the road through the valley, as sim/world/cover.py has it (`through_road` in shaders/ground.wgsl).
+fn through_road(assets: &Assets) -> Option<Vec<f32>> {
+    let text = std::str::from_utf8(assets.get("world.json")?).ok()?;
+    let (_, list) = text.split_once("\"road\": [")?;
+    list.split_once(']')?.0.split(',').map(|v| v.trim().parse().ok()).collect()
 }
 
 /// The lowest and highest of the ground on a tile.

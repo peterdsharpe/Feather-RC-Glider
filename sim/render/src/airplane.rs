@@ -12,10 +12,11 @@ use crate::{
     Assets,
 };
 
-pub const SHADERS: &[Source] = &[OPAQUE, SHADOW, FILM, BLUR, FAR, OVER];
+pub const SHADERS: &[Source] = &[OPAQUE, SHADOW, FILM, RIBBON, BLUR, FAR, OVER];
 const OPAQUE: Source = wgsl!("common.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_opaque.wgsl");
 const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "airplane.wgsl", "airplane_shadow.wgsl");
 const FILM: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_film.wgsl");
+const RIBBON: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_ribbon.wgsl");
 const BLUR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_blur.wgsl");
 const FAR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_far.wgsl");
 const OVER: Source = wgsl!("common.wgsl", "airplane_far_window.wgsl", "airplane_over.wgsl");
@@ -32,6 +33,10 @@ const RADIUS: f64 = 0.8;
 /// How long the camera's shutter is open [s], and the turn in that time from which the propeller is a blur [rad].
 const SHUTTER: f64 = 1.0 / 500.0;
 const BLURRED: f64 = 0.15;
+
+/// The wing's rear edge, 3 mm wide, is drawn as a ribbon from where it is so many pixels.
+const EDGE: f64 = 0.003;
+const RIBBON_UNDER: f64 = 2.5;
 
 const BONES: usize = 14;
 
@@ -74,6 +79,7 @@ pub struct Airplane {
     group: wgpu::BindGroup,
     solid: Two,
     film: Two,
+    ribbon: wgpu::RenderPipeline,
     blur: Two,
     shadow: wgpu::RenderPipeline,
     film_shadow: wgpu::RenderPipeline,
@@ -93,6 +99,8 @@ struct Show {
     none: bool,
     /// Its shadow from the coarser mesh, close by too: at the low level.
     plain: bool,
+    /// The wing's rear edge is a ribbon.
+    ribbons: bool,
     /// The propeller is a blur, not blades.
     blurred: bool,
     /// The right half of the film, the left one and the propeller's blur, from the farthest.
@@ -238,6 +246,7 @@ impl Airplane {
             corners: gpu.buffer("airplane's triangles", mesh.corners, wgpu::BufferUsages::INDEX),
             solid: two("airplane", (OPAQUE, Into::Opaque), (FAR, Into::Own { glass: false }), &vertex),
             film: two("airplane's film", (FILM, Into::MovingGlass), (FILM, Into::Own { glass: true }), &vertex),
+            ribbon: gpu.draw(Draw { label: "wing's rear edge", source: RIBBON, vs: "ribbon", layouts: &[&layouts.world, &layout], buffers: &vertex, into: Into::MovingGlass, ..Default::default() }),
             blur: two("propeller's blur", (BLUR, Into::Glass), (BLUR, Into::Own { glass: true }), &[]),
             shadow: shadow("airplane's shadow", None),
             film_shadow: shadow("film's shadow", Some("fs")),
@@ -248,7 +257,7 @@ impl Airplane {
             moving,
             group,
             before: None,
-            show: Show { far: false, none: false, plain: false, blurred: false, order: [0, 1, 2] },
+            show: Show { far: false, none: false, plain: false, ribbons: false, blurred: false, order: [0, 1, 2] },
         })
     }
 
@@ -390,7 +399,11 @@ impl Layer for Airplane {
             let covered = Vec4::new(covered.x.max(x), covered.y.max(y), covered.z.min(x + side), covered.w.min(y + side));
             frame.gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&[Vec4::new(x, y, side, texels), covered, now.bones[0] * middle, before.bones[0] * middle]));
         }
-        let spar = self.head.spar.map(Vec4::from_array);
+        let pixel = 2.0 * frame.globals.lens.x as f64 / frame.globals.size.y as f64; // At a metre
+        let edges = [-0.7, 0.0, 0.7].map(|y| near(DVec3::new(0.21, y, 0.19 * f64::abs(y))));
+        self.show.ribbons = window.is_none() && self.head.ribbons > 0 && EDGE < RIBBON_UNDER * pixel * edges.into_iter().fold(f64::MAX, f64::min);
+        let mut spar = self.head.spar.map(Vec4::from_array);
+        spar[1].w = self.show.ribbons as u32 as f32;
         let spin = Vec4::new(pose.propeller_angle as f32, turned as f32, kinks[0] as f32, kinks[1] as f32);
         frame.gpu.queue.write_buffer(&self.moving, 0, bytemuck::bytes_of(&Moving { now, before, spar, spin, clip, blade: self.head.blade }));
         if let Some([_, _, side, texels]) = window.filter(|_| !self.show.none) {
@@ -423,6 +436,10 @@ impl Layer for Airplane {
         if !self.show.far {
             self.bind(pass, 1);
             self.clear(pass, false);
+            if self.show.ribbons {
+                pass.set_pipeline(&self.ribbon);
+                pass.draw_indexed(self.head.corners - self.head.ribbons..self.head.corners, 0, 0..1);
+            }
         } else if !self.show.none {
             pass.set_pipeline(&self.over);
             pass.set_bind_group(1, &self.over_group, &[]);

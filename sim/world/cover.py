@@ -2,14 +2,16 @@
   1. one of KINDS (COVER_ in sim/shaders/world.wgsl, `Surface` in sim/flight/src/ground.rs);
   2. distance to the edge of a paved road and 3. to a stream's: 128 at it, more outside, a decimetre a step;
   4. height of a roof over the ground, a decimetre a step.
-From swissTLM3D's roads, waters, woods and rocks, the surface model less the ground, and the picture's own colors where the map is silent."""
+And into out/world.json the axis of the road through the valley, for its lines and its wear (ground.wgsl). From swissTLM3D's roads, waters, woods and rocks, the surface model less the ground, and the picture's own colors where the map is silent."""
 import json, warnings
 
 import cv2, numpy as np, pyogrio
 from rasterio.features import rasterize
 from rasterio.transform import from_origin
-from scipy.ndimage import distance_transform_edt as distance
+from scipy.ndimage import distance_transform_edt as distance, gaussian_filter1d
+from shapely import force_2d
 from shapely.geometry import Polygon
+from shapely.ops import linemerge
 
 from colors import from_mosaic, linear, resized, surface_model
 from layers import ORIGIN, OUT, RAW, write
@@ -42,12 +44,24 @@ def signed(shapes):
     return cv2.resize(d.astype(np.float32), (2 * HALF, 2 * HALF), interpolation=cv2.INTER_AREA)
 
 
+def through_road(roads):
+    """The Klausen road's axis: its y [m] at every fourth metre of x from -HALF to HALF, as the road never turns back there. Smoothed over 5 m, as
+    the map has it in straight pieces."""
+    line = linemerge(roads[(roads.strassenname == "Klausenstrasse") & ~roads.kunstbaute.isin(["Tunnel"])].geometry.map(force_2d).tolist())
+    points = np.array([line.interpolate(d).coords[0] for d in np.arange(0, line.length, 0.5)]) - ORIGIN
+    points = points[:: 1 if points[0, 0] < points[-1, 0] else -1]
+    points = gaussian_filter1d(points, 10, axis=0, mode="nearest")
+    assert (np.diff(points[:, 0]) > 0).all()
+    return np.round(np.interp(np.arange(-HALF, HALF + 1, 4), *points.T), 2).tolist()
+
+
 if __name__ == "__main__":
     n = 2 * HALF
     a, b = 3072 - HALF, 3072 + HALF
     color = np.load(RAW / "albedo-1.npy")[a:b, a:b].astype(np.float32)
     color = cv2.GaussianBlur(color, (0, 0), 1.0)
-    base = json.loads((OUT / "world.json").read_text())["origin"][2]
+    world = json.loads((OUT / "world.json").read_text())
+    base = world["origin"][2]
     ground = resized(np.load(RAW / "heights-1.npy")[1536 - 512:1536 + 512, 1536 - 512:1536 + 512], n)
     top = surface_model(HALF, 1.0) - base
     stands = np.maximum(top - ground, 0)
@@ -74,6 +88,7 @@ if __name__ == "__main__":
     print("roads", roads.groupby(["objektart", "belagsart"]).size().to_dict())
     print("waters", waters.objektart.value_counts().to_dict(), waters.columns.tolist())
     roads = roads[~roads.kunstbaute.isin(["Tunnel"])]
+    (OUT / "world.json").write_text(json.dumps(world | {"road": through_road(roads)}))
     width = roads.objektart.map(WIDTH).fillna(1.0)
     hard = roads.belagsart.astype(str).str.lower().str.contains("hart")
     shapes = [s.buffer(w / 2, cap_style="flat" if w > 3 else "round") for s, w in zip(roads.geometry, width)]

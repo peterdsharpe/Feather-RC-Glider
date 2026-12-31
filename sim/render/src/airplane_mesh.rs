@@ -11,7 +11,8 @@ pub struct Head {
     pub parts: u32,
     pub vertices: u32,
     pub corners: u32,
-    pub spare: u32,
+    /// The last of the triangles' corners: ribbons for the wing's rear edge (shaders/airplane_ribbon.wgsl).
+    pub ribbons: u32,
     /// Where each list of triangles starts and how many corners it has: near and far, each the solid parts, the propeller's blades and the film.
     pub ranges: [[[u32; 2]; 3]; 2],
     /// The right wing's spar at the root (its fourth: the half span) and at the tip: what the wing twists about.
