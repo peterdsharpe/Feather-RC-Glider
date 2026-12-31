@@ -135,12 +135,12 @@ fn ground_surface(rel: vec3f) -> Surface {
   // Bare rock where it is too steep for soil
   var steep = 0.0;
   if (normal.z < 0.72) { steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5)); }
-  let near = 1.0 - smoothstep(60.0, 220.0, distance);
+  let near = 1.0 - smoothstep(40.0, 150.0, distance);
   if (steep > 0.0 && distance < 9000.0) {
     let big = rock_at(MAT_CLIFF, 0.2, world, normal, dx, dy);      // 100 m a tile: walls and ledges
     var some = rock_at(MAT_CLIFF, 1.0, world + 31.0, normal, dx, dy); // 20 m
     var tint = big.color * some.color;
-    var push = 0.7 * big.push + 0.6 * some.push;
+    var push = 1.1 * big.push + 0.8 * some.push;
     if (near > 0.0) {
       let fine = rock_at(MAT_ROCK, 0.7, world, normal, dx, dy);
       tint *= mix(vec3f(1.0), fine.color, near);
@@ -227,7 +227,9 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
   let hy = mix(ripples(a + vec2f(0.0, e)), ripples(b + vec2f(0.0, e)), share);
   let calm = 1.0 / (1.0 + pixel * 2.0);
   let push = vec2f(hx - h, hy - h) / e * (0.10 + 0.8 * min(steep, 0.3)) * calm;
-  let foam = smoothstep(0.70, 0.88, h + 1.3 * min(steep, 0.3) - 0.03) * 0.8;
+  // Froth in threads, where ripples stand high and the bed falls
+  let thread = mix(smooth_noise(a * vec2f(9.0, 9.0) + h * 4.0), smooth_noise(b * vec2f(9.0, 9.0) + h * 4.0), share);
+  let foam = smoothstep(0.62, 0.95, h + 1.5 * min(steep, 0.3) - 0.12 + 0.35 * (thread - 0.5)) * 0.75;
   let deep = smoothstep(0.0, 1.5, -edge);
   let bed = mix(vec3f(0.10, 0.10, 0.08), vec3f(0.035, 0.055, 0.05), deep);
   (*s).albedo = mix((*s).albedo, mix(bed, vec3f(0.75), foam), on);
