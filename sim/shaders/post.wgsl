@@ -36,7 +36,7 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   let low = min(min(a, b), min(c, d));
   let high = max(max(a, b), max(c, d));
   let room = max(-min(low / max(4.0 * high, vec3f(1e-4)), (1.0 - high) / max(4.0 - 4.0 * low, vec3f(1e-4))), vec3f(-0.1875));
-  let k = max(room.r, max(room.g, room.b)) * select(mix(0.45, 0.8, moved), 0.45, globals.picture.y > 0.5);
+  let k = max(room.r, max(room.g, room.b)) * select(mix(0.45, 0.6, moved), 0.45, globals.picture.y > 0.5);
   let s = max((m + k * (a + b + c + d)) / (1.0 + 4.0 * k), vec3f(0.0));
   var color = s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-4);
 

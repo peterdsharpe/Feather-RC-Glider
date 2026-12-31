@@ -146,6 +146,16 @@ fn world_group(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> 
     gpu.group("world", &layouts.world, &world_resources(fixed, shared, &world_views(shared)))
 }
 
+/// A shadow cascade as it was last drawn.
+#[derive(Clone, Copy)]
+struct Drawn {
+    matrix: DMat4,
+    texel: f64,
+    depth: f64,
+    eye: DVec3,
+    light: DVec3,
+}
+
 #[derive(Clone, Copy)]
 struct Last {
     view_proj: DMat4,
@@ -183,6 +193,9 @@ pub struct Renderer {
     cascade_buffer: wgpu::Buffer,
     cascade_group: wgpu::BindGroup,
     cascade_views: Vec<wgpu::TextureView>,
+    drawn: [Option<Drawn>; 4],
+    /// Which of them this frame draws.
+    due: [bool; 4],
     picture: Picture,
     targets: Targets,
     eye: Eye,
@@ -263,7 +276,7 @@ impl Renderer {
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
         Self {
-            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, cascade_buffer, cascade_group, cascade_views, picture, targets, eye, still: false, frame: 0, last: None,
+            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
         }
     }
 
@@ -278,6 +291,7 @@ impl Renderer {
         if quality.level != before.level {
             self.shared.shadow = shadow_map(&self.gpu, quality.level);
             self.cascade_views = cascade_views(&self.shared.shadow);
+            self.drawn = [None; 4];
             self.world = world_group(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
         if quality.scale != before.scale || quality.budget != before.budget {
@@ -335,7 +349,7 @@ impl Renderer {
                 self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
             }
         }
-        for (i, depth) in self.cascade_views.iter().enumerate() {
+        for (i, depth) in self.cascade_views.iter().enumerate().filter(|&(i, _)| self.due[i]) {
             let mut pass = begin(&mut encoder, "shadow", &[], Some((depth, Depth::Clear(1.0))));
             pass.set_bind_group(0, &self.plain, &[]);
             pass.set_bind_group(1, &self.cascade_group, &[i as u32 * 256]);
@@ -403,11 +417,19 @@ impl Renderer {
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];
         for k in 0..4 {
-            let near = if k == 0 { c.near } else { CASCADES[k - 1] * 0.9 };
-            let (m, texel, depth) = cascade(c.position, c.turn, c.fov, aspect, near, CASCADES[k], light, self.quality.level.shadow_size() as f64);
-            cascades[k] = m.as_mat4();
-            texels[k] = texel as f32;
-            depths[k] = depth as f32;
+            // The far two by turns: what moves out there moves by less than their texels in a few frames
+            let due = [true, true, self.frame % 2 == 0, self.frame % 4 == 1][k];
+            let stands = self.drawn[k].filter(|d| !due && !c.cut && d.light.dot(light) > 0.999999);
+            let drawn = stands.unwrap_or_else(|| {
+                let near = if k == 0 { c.near } else { CASCADES[k - 1] * 0.9 };
+                let (matrix, texel, depth) = cascade(c.position, c.turn, c.fov, aspect, near, CASCADES[k], light, self.quality.level.shadow_size() as f64);
+                Drawn { matrix, texel, depth, eye: c.position, light }
+            });
+            self.due[k] = stands.is_none();
+            self.drawn[k] = Some(drawn);
+            cascades[k] = (drawn.matrix * DMat4::from_translation(c.position - drawn.eye)).as_mat4();
+            texels[k] = drawn.texel as f32;
+            depths[k] = drawn.depth as f32;
         }
         let four = |v: DVec3, w: f64| Vec4::new(v.x as f32, v.y as f32, v.z as f32, w as f32);
         Globals {
@@ -453,7 +475,8 @@ fn cascade(eye: DVec3, turn: DQuat, fov: f64, aspect: f64, near: f64, far: f64, 
     let k = 1.0 + t * t * (1.0 + aspect * aspect);
     let middle = ((near + far) / 2.0 * k).min(far);
     let radius = ((far - middle).powi(2) + far * far * (k - 1.0)).sqrt().max(((middle - near).powi(2) + near * near * (k - 1.0)).sqrt());
-    let radius = (radius * 16.0).ceil() / 16.0;
+    // The far ones stay for up to 4 frames, in which the view may turn by some degrees
+    let radius = (radius * if near > 40.0 { 1.06 } else { 1.0 } * 16.0).ceil() / 16.0;
     let texel = 2.0 * radius / texels;
     let center = eye + turn * DVec3::new(0.0, 0.0, -middle);
     let right = DVec3::Y.cross(light).normalize_or(DVec3::X);
