@@ -36,8 +36,11 @@ pub enum Into {
     Shadow,
     /// Over the lit picture, tested against its depth, premultiplied.
     Glass,
+    /// The same, and its motion into the G-buffer's.
+    MovingGlass,
     /// A whole target of its own, no depth.
     Target(wgpu::TextureFormat),
+    Targets(&'static [wgpu::TextureFormat]),
 }
 
 pub struct Draw<'a> {
@@ -81,15 +84,19 @@ impl Gpu {
         let targets: Vec<_> = match d.into {
             Into::Opaque => GBUFFER.iter().map(|&f| plain(f)).collect(),
             Into::Shadow => vec![],
-            Into::Glass => vec![Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+            Into::Glass | Into::MovingGlass => vec![
+                Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL }),
+                Some(wgpu::ColorTargetState { format: GBUFFER[3], blend: None, write_mask: if matches!(d.into, Into::MovingGlass) { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() } }),
+            ],
             Into::Target(f) => vec![plain(f)],
+            Into::Targets(all) => all.iter().map(|&f| plain(f)).collect(),
         };
         let depth = |write, compare, bias| wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: Default::default(), bias };
         let depth_stencil = match d.into {
             Into::Opaque => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
-            Into::Glass => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
+            Into::Glass | Into::MovingGlass => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
             Into::Shadow => Some(depth(true, wgpu::CompareFunction::LessEqual, wgpu::DepthBiasState { constant: 1, slope_scale: 1.5, clamp: 0.0 })),
-            Into::Target(_) => None,
+            Into::Target(_) | Into::Targets(_) => None,
         };
         self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(d.label),
