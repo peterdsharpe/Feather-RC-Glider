@@ -380,6 +380,7 @@ mod tests {
             }
         }
         let call = begin.elapsed().as_secs_f64() / (4800.0 * 60.0);
+        air.thermals.list(5.0, &air.terrain);
         let begin = Instant::now();
         let corners = 20_000;
         for i in 0..corners {

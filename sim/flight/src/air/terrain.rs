@@ -40,8 +40,8 @@ impl Map {
         x.abs().max(y.abs()) < -self.corner - self.step
     }
 
-    fn slope(&self, x: f64, y: f64) -> DVec2 {
-        let e = self.step;
+    /// Over a distance `e` to each side.
+    fn slope(&self, x: f64, y: f64, e: f64) -> DVec2 {
         dvec2(self.at(x + e, y) - self.at(x - e, y), self.at(x, y + e) - self.at(x, y - e)) / (2.0 * e)
     }
 }
@@ -194,7 +194,7 @@ impl Terrain {
                 let p = dvec2(x, y) + toward * d;
                 p.x.abs().max(p.y.abs()) > WIDE || self.wide.at(p.x, p.y) < here + d * rise + 4.0
             });
-            let slope = self.wide.slope(x, y);
+            let slope = self.wide.slope(x, y, self.wide.step);
             let incidence = (day.sun.z - slope.dot(flat)).max(0.0) / (1.0 + slope.length_squared()).sqrt();
             heat_flux(if lit { direct * incidence } else { 0.0 } + diffuse, weather.cloud_cover)
         });
@@ -252,7 +252,7 @@ impl Terrain {
                 let speed = wanted * (day.profile(level.min(if day.inverse_obukhov > 0.0 { 40.0 } else { 130.0 }), MEADOW) / ten);
                 for i in 0..cells {
                     let (x, y) = (self.corner + (i % n) as f64 * self.step, self.corner + (i / n) as f64 * self.step);
-                    let up = speed.dot(self.coarse.slope(x, y)) * (-level / 150.0).exp();
+                    let up = speed.dot(self.coarse.slope(x, y, self.step)) * (-level / 150.0).exp();
                     wind[k * cells + i] = [speed.x as f32, speed.y as f32, up as f32];
                 }
             }
@@ -281,8 +281,9 @@ impl Terrain {
             let rough = self.roughness(x, y);
             let share = day.profile(height, rough) / day.profile(lowest, rough);
             let mut v = self.level(0, x, y) * share;
-            let real = if self.near.has(x, y) { self.near.slope(x, y) } else { self.wide.slope(x, y) };
-            v.z += dvec2(v.x, v.y).dot(real - self.coarse.slope(x, y)) * (-height / 6.0).exp();
+            let e = 2.0 + 2.0 * height; // It passes over what is smaller than it is high
+            let real = if self.near.has(x.abs() + e, y.abs() + e) { self.near.slope(x, y, e) } else { self.wide.slope(x, y, e.max(self.wide.step)) };
+            v.z += dvec2(v.x, v.y).dot(real - self.coarse.slope(x, y, self.step)) * (1.0 - height / lowest);
             v
         } else {
             let h = height.ln();
