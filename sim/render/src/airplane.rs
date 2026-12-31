@@ -33,7 +33,7 @@ const RADIUS: f64 = 0.8;
 const SHUTTER: f64 = 1.0 / 500.0;
 const BLURRED: f64 = 0.15;
 
-const BONES: usize = 11;
+const BONES: usize = 14;
 
 /// As `Shape` in shaders/airplane.wgsl: where everything is, from geometry axes to rel.
 #[repr(C)]
@@ -113,6 +113,9 @@ fn about(point: DVec3, axis: DVec3, angle: f64) -> DMat4 {
 /// How each of the airplane's moving parts (`BONES` of sim/tables/model.py) lies in geometry axes.
 fn bones(head: &Head, pose: &Pose) -> [DMat4; BONES] {
     let mut all = [DMat4::IDENTITY; BONES];
+    // A broken boom hangs by its last fibers, to the side and down
+    let aft = if pose.broken_tail[2] { about(DVec3::new(head.hinge[0][3] as f64, 0.0, place(head.axis).z), DVec3::new(0.0, 0.5, 1.0).normalize(), 0.6) } else { DMat4::IDENTITY };
+    all[13] = aft;
     for (k, side) in [(0, -1.0), (1, 1.0)] {
         let mirror = DVec3::new(1.0, side, 1.0);
         let (inner, outer) = (place(head.hinge[0]) * mirror, place(head.hinge[1]) * mirror);
@@ -120,8 +123,11 @@ fn bones(head: &Head, pose: &Pose) -> [DMat4; BONES] {
         let turn = about(inner, (outer - inner).normalize() * side, pose.ruddervators[k]);
         let pin = place(head.horn) * mirror;
         let moved = turn.transform_point3(pin) - pin;
-        all[2 + k] = turn;
-        all[4 + k] = DMat4::from_translation(moved); // The rod's end, in the horn
+        // A broken panel lies over by its skin, at its root
+        let fold = if pose.broken_tail[k] { about(inner * DVec3::new(1.0, 0.2, 0.0), DVec3::X, -1.1 * side) } else { DMat4::IDENTITY };
+        all[11 + k] = aft * fold;
+        all[2 + k] = aft * fold * turn;
+        all[4 + k] = aft * DMat4::from_translation(moved); // The rod's end, in the horn
         all[9 + k] = DMat4::from_translation(moved.with_y(0.0).with_z(0.0)); // The rest of it, in its guides
     }
     let axis = place(head.axis);
