@@ -370,11 +370,6 @@ impl Renderer {
             self.gpu.write(&self.shared.wind, 0, 0, bytemuck::cast_slice(&halves));
         }
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        // CUT
-        let cut = |encoder: &mut wgpu::CommandEncoder| {
-            let done = std::mem::replace(encoder, self.gpu.device.create_command_encoder(&Default::default()));
-            self.gpu.queue.submit([done.finish()]);
-        };
         self.times.mark(&mut encoder, "start");
         for layer in &mut self.layers {
             layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, land: &self.land, quality: self.quality, encoder: &mut encoder, times: self.detail.then_some(&mut self.times) });
@@ -382,7 +377,6 @@ impl Renderer {
                 self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
             }
         }
-        cut(&mut encoder);
         for (i, depth) in self.cascade_views.iter().enumerate().filter(|&(i, _)| self.due[i]) {
             let mut pass = begin(&mut encoder, "shadow", &[], Some((depth, Depth::Clear(1.0))));
             pass.set_bind_group(0, &self.plain, &[]);
@@ -406,7 +400,6 @@ impl Renderer {
             }
             self.times.mark(&mut encoder, if self.detail { some[0].name() } else { "opaque" });
         }
-        cut(&mut encoder);
         let k = (self.frame % 2) as usize;
         self.picture.light(&mut encoder, &mut self.times, &self.world, t, k);
         {
