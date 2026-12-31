@@ -166,12 +166,14 @@ fn grow_blade(o: Spot, g: Grows) {
   let across = vec2f(-out.y * cos(turn) - out.x * sin(turn), out.x * cos(turn) - out.y * sin(turn));
   let square = normalize(vec2f(-rel.y, rel.x)) * select(-1.0, 1.0, dot(across, vec2f(-rel.y, rel.x)) > 0.0);
   let side = normalize(mix(across, square, 0.35 + 0.65 * smoothstep(0.0, 0.3, far)));
-  // Not in the lens; and one that stands for many still has the form of a leaf
+  // At the low level, where each stands for more, it still keeps the form of a leaf
+  half = select(half * wide, max(half, min(half * wide, 0.3 * length_)), globals.picture.x < 0.5);
+  // Not in the lens
   let clear = smoothstep(0.12, 0.35, distance);
   let pixel = length_ * params.far.y / distance;
   let bin = select(select(2u, 1u, pixel > 90.0), 0u, pixel > 380.0);
   let rows = array(6u, 3u, 1u)[bin];
-  let blade = Blade(vec4f(rel, length_), vec4f(tip, max(half, min(half * wide, 0.3 * length_)) * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
+  let blade = Blade(vec4f(rel, length_), vec4f(tip, half * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
     pack4x8unorm(vec4f(f32(kind) / 8.0, f32(rows) / 16.0, far, g.height / 0.8)));
   emit_blade(bin, blade);
   if (distance < SHADOWED && a.w < 0.45) { emit_blade(3u, blade); }
