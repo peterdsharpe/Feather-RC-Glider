@@ -719,6 +719,7 @@ class Station:
         x_start = self.le_square()[1] + JOINT_NOSE if x_start is None else x_start
         b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_end)
         x = np.union1d(b[:, 0], knots[knots > x_start])
+        x = x[np.r_[True, np.diff(x) > 1e-6]]  # (The section has a point at the spar cap's aft edge too)
         z = (self.z_upper if upper else self.z_lower)(0.0, x)
         nrm = np.stack([-np.gradient(z, x), np.ones(len(x))], axis=1) * (1 if upper else -1)
         nrm /= np.linalg.norm(nrm, axis=1)[:, None]
