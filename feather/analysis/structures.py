@@ -112,10 +112,15 @@ def full_elevator(dsn: d.Design, speeds=None) -> dict:
         end = balanced[0] + 1 if len(balanced) else len(alpha)
         load_factor.append(float(np.max(np.array(aero["L"])[:end])) / (float(mass_props.mass) * hw.g))
     load_factor = np.array(load_factor)
-    over = np.flatnonzero(load_factor > N_LIMIT_MIN)
+    return dict(speed=speeds, load_factor=load_factor, maneuvering_speed=maneuvering_speed(speeds, load_factor))
+
+
+def maneuvering_speed(speeds, load_factor, limit: float = N_LIMIT_MIN) -> float:
+    """The fastest [m/s] of `speeds` at which full up elevator pulls no more than `limit` [g], by its `load_factor` there (`full_elevator`); NaN if none is past it."""
+    speeds, load_factor = np.array(speeds, dtype=float), np.array(load_factor, dtype=float)
+    over = np.flatnonzero(load_factor > limit)
     k = over[0] if len(over) else 0  # Between k - 1 and k, by the square of the speed
-    limit = np.nan if k == 0 else float(np.interp(N_LIMIT_MIN, load_factor[k - 1 : k + 1], speeds[k - 1 : k + 1] ** 2)) ** 0.5
-    return dict(speed=speeds, load_factor=load_factor, maneuvering_speed=limit)
+    return np.nan if k == 0 else float(np.interp(limit, load_factor[k - 1 : k + 1], speeds[k - 1 : k + 1] ** 2)) ** 0.5
 
 
 ##### Wing bending
@@ -249,7 +254,7 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     if "te_strip" in sec:  # By each station's length of film; the count of ribs decides it (`design.Settings.rib_bays`), so not the optimizer's
         factors = [te_strip_tipping_factor(params["rib_spacing"], sec["films"] * sec["film_tension"], float(L), sec["te_strip"])
                    for L in onp.ravel(sec["L_aft"])]
-        margins["te_strip_tipping"] = 1 - TE_TIPPING_FACTOR / onp.array(factors)
+        margins["te_strip_tipping"] = constructions._margin(onp.array(factors), TE_TIPPING_FACTOR, 0.0)  # In the others' form
     at_ends = {}
     if "cap_ends" in params:
         at_ends = dict(y_cap_ends=np.array(params["cap_ends"], dtype=float) * ws["half_span"],
@@ -643,12 +648,13 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
 ##### Wing torsion
 
 
-def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
+def wing_aeroelasticity(dsn: d.Design, condition: dict, lift_ahead: float = 0.0) -> dict:
     """
     Divergence and flutter speeds [m/s] of the wing from `asb.AeroelasticAnalysis` (vortex lattice;
     beam on the spar axis, at params["spar_x_over_c"]; V-tail rigid), with the stiffness and mass of
     `structure.wing`, at the trimmed `condition`. Its static twist ('tip_twist_inviscid' [deg]) rests on
-    inviscid moments, about twice the viscous ones here (see the module's docstring).
+    inviscid moments, about twice the viscous ones here (see the module's docstring). `lift_ahead` [chords]: how much
+    farther ahead of the spar axis the lift acts than the lattice has it, as the axis moved back by as much.
     """
     airplane, op_point = val.trimmed(dsn, condition)
     wing = airplane.wings[0].subdivide_sections(2)
@@ -667,7 +673,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
         op_point=op_point,
         EI=np.interp(eta, eta_s, np.array(ws["EI"], dtype=float)),
         GJ=np.interp(eta, eta_s, np.array(ws["GJ"], dtype=float)),
-        axis_x_over_c=params["spar_x_over_c"],
+        axis_x_over_c=params["spar_x_over_c"] + lift_ahead,
         mass_per_length=np.interp(eta, eta_s, mass),
         mass_x_over_c=float(np.sum(mass * np.array(x_cg, dtype=float)) / np.sum(mass)),
         spanwise_resolution=16,

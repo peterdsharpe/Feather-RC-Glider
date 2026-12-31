@@ -582,6 +582,6 @@ def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     shell = max(q.xmax for q in shell) - min(q.xmin for q in shell)
     printed = float(re.search(r"shell ([\d.]+)", pod_sheet)[1])
     assert printed == pytest.approx(pod.shell_end(params) - params["x_nose"] * 1e3, abs=0.15) and printed < shell + 0.1  # (A meshed shape's box is looser)
-    assert all("Feather A: built-up wing, open bottom" in s for s in flat)  # Its plain name, in every title block
+    assert all("Feather: built-up wing, open bottom" in s for s in flat)  # Its plain name, in every title block
     for word in ("Detail: wing mount", "Detail: root joint", "Detail: pod across", "Detail: tail adapter and linkage", "Tooling: section through the jig"):
         assert any(word in s for s in flat), word

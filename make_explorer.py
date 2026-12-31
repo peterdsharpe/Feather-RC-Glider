@@ -295,6 +295,12 @@ def _turn_stall(perf, L_stall: float, stall_at) -> dict:
     return dict(speed=speed, eta=float(r["eta_stall"]), half="inner" if float(r["right_stall"]) > 0.5 else "outer")
 
 
+def held_glides(perf) -> dict:
+    """The optimizer's own trims, at which it holds the modes and the margins: 'speed', 'alpha' and 'elevator' of the design point and the envelope's, slowest first."""
+    glides = sorted(zip([perf["speed"], *perf["envelope_speeds"]], [perf["alpha"], *perf["envelope_alphas"]], [perf["elevator"], *perf["envelope_elevators"]]))
+    return dict(zip(("speed", "alpha", "elevator"), map(list, zip(*glides))))
+
+
 def analyze_one(path: Path, data_dir: Path) -> str:
     """Every analysis that the page shows of the design at `path` (.json, its <name>.performance.json beside it), saved as
     <data_dir>/<name>.json. Each part that fails is recorded with its traceback, and the rest go on."""
@@ -362,6 +368,7 @@ def analyze_one(path: Path, data_dir: Path) -> str:
                                                             out[key]["n_crit"]) for key in ("polar", "polar_smooth")})
     run("stability_at_min_sink", lambda: {key: st.over_speed(dsn, {k: [v] for k, v in out[key]["min_sink"].items()}, out[key]["n_crit"])
                                           for key in ("polar", "polar_smooth")})
+    run("stability_at_glides", lambda: st.over_speed(dsn, held_glides(perf)))
 
     def power():
         speeds = perf["speed"] * onp.linspace(0.95, 2.6, 16)
