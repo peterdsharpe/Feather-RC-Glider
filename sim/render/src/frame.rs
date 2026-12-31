@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec4};
 
-use crate::{gpu::Gpu, Scene};
+use crate::{gpu::Gpu, Quality, Scene};
 
 /// As `Globals` in shaders/common.wgsl.
 #[repr(C)]
@@ -29,6 +29,10 @@ pub struct Globals {
     pub cascades: [Mat4; 4],
     pub cascade_far: Vec4,
     pub cascade_texel: Vec4,
+    pub cascade_depth: Vec4,
+    pub light: Vec4,
+    pub picture: Vec4,
+    pub focus: Vec4,
 }
 
 pub struct Layouts {
@@ -45,6 +49,8 @@ pub struct Frame<'a> {
     pub gpu: &'a Gpu,
     pub scene: &'a Scene,
     pub globals: &'a Globals,
+    /// How much detail the viewer's machine can have; it may change from one frame to the next.
+    pub quality: Quality,
     pub plain: &'a wgpu::BindGroup,
     pub world: &'a wgpu::BindGroup,
     pub encoder: &'a mut wgpu::CommandEncoder,
@@ -58,5 +64,7 @@ pub trait Layer {
     fn prepare(&mut self, _frame: &mut Frame) {}
     fn shadow(&self, _pass: &mut wgpu::RenderPass, _cascade: usize) {}
     fn opaque(&self, _pass: &mut wgpu::RenderPass) {}
+    /// Over the lit picture. A pipeline `Into::MovingGlass` also says how it moved, as the G-buffer does, at `@location(1)`: what is nearly
+    /// all that is seen at its place (film before the sky) needs it to stay sharp in motion.
     fn glass(&self, _pass: &mut wgpu::RenderPass) {}
 }
