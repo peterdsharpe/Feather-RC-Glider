@@ -652,7 +652,7 @@ def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
 
 @pytest.mark.parametrize("shape", ["saved", "straight"])
 def test_a_length_through_ribs_is_one_solid(shape):
-    """A length that runs on through a rib is one piece with no gap in it; the bottom cap is lapped on it there, as at the root, and touches it without cutting into it."""
+    """A length that runs on through a rib is one piece with no gap in it; the bottom cap ends with the rib there, under the length's front edge, clear of it."""
     pytest.importorskip("cadquery")
     from feather.cad import assembly
 
@@ -667,8 +667,10 @@ def test_a_length_through_ribs_is_one_solid(shape):
         for i in range(run["first"] + 1, run["last"]):
             assert solid.isInside(tuple(part.path[i - run["first"]]), 1e-4)
             cap = parts[f"rib_cap_{i:02d}_bottom"]
-            assert cap.path[-1, 0] > part.path[i - run["first"], 0] - te["width"] * 5e2 and f"te_splice_{i:02d}" not in parts
-            assert solid.distance(assembly.part_shape(cap)) < 0.05 and solid.intersect(assembly.part_shape(cap)).Volume() < 0.05
+            assert cap.path[-1, 0] == pytest.approx(part.path[i - run["first"], 0] - te["width"] * 5e2, abs=0.15) and f"te_splice_{i:02d}" not in parts
+            assert solid.distance(assembly.part_shape(cap)) < 1.0 and solid.intersect(assembly.part_shape(cap)).Volume() < 1e-6
+            top = assembly.part_shape(parts[f"rib_cap_{i:02d}_top"])
+            assert solid.distance(top) < 0.05 and solid.intersect(top).Volume() < 0.05  # Which the top one laps
     assert sum(q.group == "te_strip" for q in parts.values()) == len(b.te_runs(p))
 
 

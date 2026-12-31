@@ -156,7 +156,7 @@ def _arc(x, z):
 def _open_rib_tail(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, x_aft=None) -> dict:
     """
     What shapes the lower edge of an open bottom's rib (`rib_edge`), at unit chord: where it leaves the airfoil's lower side (x_aft,
-    z_aft, slope_aft, the wing depth_aft deep), over what length it bends, where it ends (x_end), and its depths at the bend's end and there (depth, end); its
+    z_aft, slope_aft, turning by curve_aft per chord, the wing depth_aft deep), over what length it bends, where it ends (x_end), and its depths at the bend's end and there (depth, end); its
     slope at the bend's end, and by how much it turns (turn).
     """
     te = hw.cap_stocks[settings.te_strip]
@@ -171,7 +171,8 @@ def _open_rib_tail(airfoil, chord, settings: Settings, variables: dict, x_spar=X
     # The depth where a parabola from the airfoil's lower side meets the straight fall in depth, tangent to both
     depth = (top[4] - bottom[1] - bend / 2 * (slope_aft + top_slope - end / length)) / (1 + bend / (2 * length))
     slope = top_slope + (depth - end) / length
-    return dict(x_aft=x_aft, z_aft=bottom[1], depth_aft=top[1] - bottom[1], slope_aft=slope_aft, bend=bend, x_end=x_end, length=length, depth=depth, end=end,
+    curve_aft = (2 * bottom[1] - bottom[0] - bottom[2]) / h**2
+    return dict(x_aft=x_aft, z_aft=bottom[1], curve_aft=curve_aft, depth_aft=top[1] - bottom[1], slope_aft=slope_aft, bend=bend, x_end=x_end, length=length, depth=depth, end=end,
                 slope=slope, turn=slope_aft - slope)
 
 
@@ -401,8 +402,8 @@ def _joint_strip_pull(sec, variables, moment):
     """
     How hard the joint strip of a rib of A pulls off its tail's lower edge where the two turn behind the spar, and what holds it there
     [N/m]: the strip carries the tail's `moment` [N m] past the spar cap as a couple with the top rib cap. Its force times its turn, of
-    the edge's even bend over b (`rib_edge`) and of its own way out from under the D-box's sheet, over its lap, is spread along it as
-    along a beam on the balsa's edge (Hetenyi), of decay k: the greater of those at the bend's start and at its middle. It is held by
+    the airfoil's lower side, of the edge's even bend over b (`rib_edge`), and of its own way out from under the D-box's sheet, over its lap, is spread along it as
+    along a beam on the balsa's edge (Hetenyi), of decay k: the greatest of those in the bend's front half. It is held by
     the balsa across its grain (judged strength). `analysis.structures.rib_joints` has the same of the strip as it is drawn.
     """
     sv, tail, c = sec["settings"], sec["profile"]["rib_tail"], sec["chord"]
@@ -412,9 +413,9 @@ def _joint_strip_pull(sec, variables, moment):
     k = (_balsa_edge_stiffness() * sv.rib_sheet / (4 * hw.carbon_youngs_modulus * hw.rib_cap_width * t**3 / 12)) ** (1 / 3)
     b, out = hw.rib_edge_bend, (sheet - t - t_rc) / hw.rib_joint_lap
     near = lambda u: np.exp(-k * u) * np.cos(k * u)  # noqa: E731
-    start = out * k / 2 + tail["turn"] / (2 * b) * (1 - near(b))
-    middle = out * k / 2 * np.exp(-k * b / 2) * (np.cos(k * b / 2) + np.sin(k * b / 2)) + tail["turn"] / b * (1 - near(b / 2))
-    return force * _smooth_max([start, middle]), sv.rib_sheet * hw.balsa_cross_grain_strength
+    pulls = [out * k / 2 * np.exp(-k * u) * (np.cos(k * u) + np.sin(k * u)) + tail["turn"] / (2 * b) * (2 - near(u) - near(b - u)) + tail["curve_aft"] / c / 2 * near(u)
+             for u in (0.0, b / 4, b / 2)]
+    return force * _smooth_max(pulls), sv.rib_sheet * hw.balsa_cross_grain_strength
 
 
 def _rib_tail_gate(L_aft, width):
