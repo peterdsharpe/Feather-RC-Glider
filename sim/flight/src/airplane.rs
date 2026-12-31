@@ -21,13 +21,13 @@ use std::sync::{Arc, OnceLock};
 use glam::{DMat3, DQuat, DVec3};
 
 pub use contact::Damage;
-pub use trim::{Steady, trimmed, trimmed_at};
+pub use trim::{Steady, held, trimmed, trimmed_at};
 
 use crate::{Air, G, Ground, Telemetry};
 use contact::Touches;
 use forces::{Around, Loads, Motion, Setting, loads, moved, remember};
 use matrix::{Matrix, times};
-use power::Motor;
+use power::{Motor, Pull};
 use shape::{FLEX, HALF, PANEL, STEP, STRIPS, Shape, WAYS, WING};
 use wake::{Front, RINGS, Wake};
 
@@ -100,7 +100,7 @@ const ACROSS: usize = 9;
 const WIND_TIME: f64 = 0.5;
 /// Of the sticks: how far the ruddervators go for all of either one [rad]; together they reach their stops at `Servo::travel`.
 const ELEVATOR_THROW: f64 = 0.35;
-const RUDDER_THROW: f64 = 0.35;
+pub const RUDDER_THROW: f64 = 0.35;
 
 static SHAPE: OnceLock<Arc<Shape>> = OnceLock::new();
 /// The ruddervators' trim at the design's speed of least sink, by this model [rad]: where the sticks' middles are set.
@@ -139,6 +139,8 @@ pub struct Airplane {
     viscosity: f64,
     /// The mean square of the gusts [m^2/s^2].
     roughness: f64,
+    /// Whether it flies as in the design's ordinary air (n_crit 9) however still the air is: to be held against the design.
+    pub ordinary: bool,
     wake: Wake,
     motor: Motor,
     /// The servos' places and the ruddervators' [rad, trailing edge down], left and right.
@@ -187,7 +189,7 @@ impl Airplane {
         let mut out = Self {
             inverse: shape.inverse(sample.density, &stiffness), inverse_density: sample.density, stiffness,
             position, velocity, attitude, time, motion, looks: [[DVec3::ZERO; LOOKS]; 2], wind: [sample.velocity; 2], wash: [[DVec3::ZERO; STRIPS]; 2], floor: None,
-            density: sample.density, viscosity: sample.viscosity, roughness: 0.0, wake: Wake::default(), motor: Motor { fold: 1.0, ..Default::default() },
+            density: sample.density, viscosity: sample.viscosity, roughness: 0.0, ordinary: false, wake: Wake::default(), motor: Motor { fold: 1.0, ..Default::default() },
             servos: [trim; 2], ruddervators: [trim; 2], throttle: 0.0, touches: Touches::new(&shape), damage: vec![], whole: [true; 4], loads: Loads::default(),
             acceleration: DVec3::ZERO, taken: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
         };
@@ -238,7 +240,7 @@ impl Airplane {
 
     /// Where the air is between the design's two, by the gusts' rms: 0 at 0.1 m/s, ordinary air; 1 at none, very smooth (judged).
     fn smooth(&self) -> f64 {
-        (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0)
+        if self.ordinary { 0.0 } else { (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0) }
     }
 
     fn setting(&self) -> Setting {
@@ -380,7 +382,8 @@ impl Airplane {
         for (i, f) in f.iter_mut().enumerate() {
             *f += (0..3).map(|k| s.masses[i][k] * weight[k]).sum::<f64>();
         }
-        let rotor = DVec3::X * power::inertia(&s.tables.header.power, self.motor.fold) * self.motor.speed;
+        let power = &s.tables.header.power;
+        let rotor = power.shaft() * power::inertia(power, self.motor.fold) * self.motor.speed;
         let turning = m.rates.cross(s.inertia * m.rates + rotor);
         for k in 0..3 {
             f[3 + k] -= turning[k];
@@ -467,23 +470,21 @@ impl Airplane {
         }
 
         let power = &self.shape.clone().tables.header.power;
-        let along = (self.motion.attitude.inverse() * (self.motion.velocity - self.wind[1])).x;
+        let along = (self.motion.attitude.inverse() * (self.motion.velocity - self.wind[1])).dot(power.shaft());
         let (pull, battery) = self.motor.pull(power, along, self.density, self.throttle);
-        let shaft = self.shape.body(DVec3::new(power.x, 0.0, power.axis_z));
-        let push = |out: &mut Loads| out.push(&shape::Piece::default(), shaft, DVec3::ZERO, DVec3::X * pull.thrust, -DVec3::X * pull.torque);
 
         // The midpoint rule: a first look at the whole step gives its middle, and what pushes there makes the step
         let part = |ticks: u32, of: u32, f: f64| ((ticks % of) as f64 + f) / of as f64;
         let mut out = std::mem::take(&mut self.loads);
         let start = self.motion.clone();
         loads(&self.shape, &start, &self.around(part(self.ticks, LOOK, 0.0), part(self.ticks, TRAIL, 0.0)), &self.setting(), &mut out);
-        push(&mut out);
+        self.propel(&pull, &mut out);
         self.touches.push(&self.shape, &start, ground, &self.inverse, &mut out);
         let a = self.accelerations(&out);
         self.motion = Self::moved_on(&start, &a, &out, start.attitude, 0.5);
         let middle = self.motion.attitude;
         loads(&self.shape, &self.motion, &self.around(part(self.ticks, LOOK, 0.5), part(self.ticks, TRAIL, 0.5)), &self.setting(), &mut out);
-        push(&mut out);
+        self.propel(&pull, &mut out);
         self.touches.push(&self.shape, &self.motion, ground, &self.inverse, &mut out);
         let halfway = std::mem::replace(&mut self.motion, start.clone());
         // The springs from the step's start, everything else from its middle
@@ -507,6 +508,26 @@ impl Airplane {
         self.strain(&a);
         self.time += STEP;
         self.ticks = self.ticks.wrapping_add(1);
+    }
+
+    /// The propeller's force and moment on the airplane, body axes, at its disc: along its shaft, and what comes of the air that crosses it.
+    fn pulled(&self, pull: &Pull) -> (DVec3, DVec3) {
+        let m = &self.motion;
+        let power = &self.shape.tables.header.power;
+        let shaft = power.shaft();
+        let disc = self.shape.body(DVec3::new(power.x, 0.0, power.axis_z));
+        let through = m.attitude.inverse() * (m.velocity - self.looks[1][LOOKS - 1]) + m.rates.cross(disc);
+        let across = through - shaft * through.dot(shaft);
+        let (force, moment) = self.motor.across(power, through.dot(shaft), self.density);
+        (shaft * pull.thrust - across * force, -shaft * pull.torque - across * moment)
+    }
+
+    /// The propeller's push and turn at its disc.
+    fn propel(&self, pull: &Pull, out: &mut Loads) {
+        let power = &self.shape.tables.header.power;
+        let disc = self.shape.body(DVec3::new(power.x, 0.0, power.axis_z));
+        let (force, moment) = self.pulled(pull);
+        out.push(&shape::Piece::default(), disc, DVec3::ZERO, force, moment);
     }
 
     /// Looks at the air a little ahead: at the next look the wing will be there.
@@ -537,23 +558,32 @@ impl Airplane {
             let asked = (elevator + sign * rudder).clamp(-servo.travel, servo.travel);
             let step = 2.0 * servo.travel / servo.steps;
             let asked = (asked / step).round() * step;
-            // The air's moment about the hinge, trailing edge down positive, by the plate's theory
-            let strips = &self.shape.strips[WING + side * PANEL..][..PANEL];
-            let moment: f64 = strips.iter().enumerate().map(|(k, s)| {
-                let i = WING + side * PANEL + k;
-                let flap = (1.0 - h.tail.hinge_fraction) * s.chord;
-                let alpha = self.loads.alpha[i].clamp(-0.3, 0.3);
-                -self.loads.pressure[i] * flap * flap * s.skin * s.moving * (servo.hinge_moment * self.ruddervators[side] + self.shape.hinge_by_alpha * alpha)
-            }).sum();
-            let force = moment / servo.lever;
+            let force = self.hinge_force(side);
             let way = asked - self.servos[side];
             // A linear servo slows evenly with its load, and stalls at its force
             let speed = servo.speed / servo.lever * (1.0 + (force * way.signum() - servo.friction) / servo.force).clamp(0.0, 1.5);
             self.servos[side] += way.clamp(-speed * STEP, speed * STEP);
-            // The free play is taken up on the side that the air pushes to, and the rod gives
-            let free = servo.play / 2.0 * (force / 0.01).clamp(-1.0, 1.0);
-            self.ruddervators[side] = self.servos[side] + free + servo.compliance * force;
+            self.ruddervators[side] = self.servos[side] + self.given_way(force);
         }
+    }
+
+    /// What the air on a ruddervator (0 left, 1 right) pushes its rod with [N], trailing edge down positive, by the plate's theory.
+    fn hinge_force(&self, side: usize) -> f64 {
+        let h = &self.shape.tables.header;
+        let strips = &self.shape.strips[WING + side * PANEL..][..PANEL];
+        let moment: f64 = strips.iter().enumerate().map(|(k, s)| {
+            let i = WING + side * PANEL + k;
+            let flap = (1.0 - h.tail.hinge_fraction) * s.chord;
+            let alpha = self.loads.alpha[i].clamp(-0.3, 0.3);
+            -self.loads.pressure[i] * flap * flap * s.skin * s.moving * (h.servo.hinge_moment * self.ruddervators[side] + self.shape.hinge_by_alpha * alpha)
+        }).sum();
+        moment / h.servo.lever
+    }
+
+    /// How far a ruddervator is from its servo's place [rad]: the free play is taken up on the side that the air pushes to, and the rod gives.
+    fn given_way(&self, force: f64) -> f64 {
+        let servo = &self.shape.tables.header.servo;
+        servo.play / 2.0 * (force / 0.01).clamp(-1.0, 1.0) + servo.compliance * force
     }
 
     /// The bending in the wing by what pushes on it and what its masses take, and what breaks.
@@ -678,7 +708,9 @@ impl Airplane {
         let up = m.attitude * -DVec3::Z;
         let q = 0.5 * self.density * speed * speed;
         let of_air = self.loads.wing + self.loads.tail + self.loads.body + self.taken;
-        let (pull, _) = self.motor.pull(&h.power, body.x, self.density, self.throttle);
+        let shaft = h.power.shaft();
+        let (pull, _) = self.motor.pull(&h.power, body.dot(shaft), self.density, self.throttle);
+        let (pulled, _) = self.pulled(&pull);
         let way = body / speed;
         let drag = -of_air.dot(way);
         let part = |force: DVec3| -force.dot(way);
@@ -727,10 +759,10 @@ impl Airplane {
             air_climb: wind.z as f32,
             air_relative_climb: through.z as f32,
             energy_height: (m.position.z - self.launched_from.z + m.velocity.length_squared() / (2.0 * G)) as f32,
-            energy_rate: ((of_air + DVec3::X * pull.thrust).dot(m.attitude.inverse() * m.velocity) / weight) as f32,
+            energy_rate: ((of_air + pulled).dot(m.attitude.inverse() * m.velocity) / weight) as f32,
             drag_loss_rate: (-drag * speed / weight) as f32,
-            thrust_gain_rate: (pull.thrust * body.x / weight) as f32,
-            air_gain_rate: ((of_air + DVec3::X * pull.thrust).dot(m.attitude.inverse() * wind) / weight) as f32,
+            thrust_gain_rate: (pulled.dot(body) / weight) as f32,
+            air_gain_rate: ((of_air + pulled).dot(m.attitude.inverse() * wind) / weight) as f32,
             cl: (of_air.dot(lift_way) * coefficient) as f32,
             cd: (drag * coefficient) as f32,
             cy: (of_air.dot(side_way) * coefficient) as f32,

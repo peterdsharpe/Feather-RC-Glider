@@ -70,8 +70,8 @@ one with 19° of sideslip, 0.308 m/s of sink and hardly any rudder at 3.27 m/s, 
 
 | Throttle | Speed [m/s] | Climb [m/s]: design | simulator | without the stream | Shaft [rev/min] | | Thrust [N] | |
 |---|---|---|---|---|---|---|---|---|
-| 100% | 4.05 | 1.72 | 1.60 (-7%) | 1.74 (+1%) | 5961 | 5960 | 0.357 | 0.357 |
-| 100% | 4.60 | 1.64 | 1.53 (-7%) | 1.69 (+3%) | 6000 | 6000 | 0.340 | 0.340 |
+| 100% | 4.05 | 1.72 | 1.58 (-8%) | 1.74 (+1%) | 5961 | 5960 | 0.357 | 0.357 |
+| 100% | 4.60 | 1.64 | 1.52 (-7%) | 1.69 (+3%) | 6000 | 6000 | 0.340 | 0.340 |
 | 60% | 3.47 | 0.67 | 0.62 (-8%) | 0.68 (+2%) | 4486 | 4486 | 0.184 | 0.184 |
 | 60% | 4.07 | 0.58 | 0.52 (-10%) | 0.60 (+4%) | 4546 | 4545 | 0.171 | 0.171 |
 
@@ -141,6 +141,107 @@ speed). The static margin -Cma/CLa is 9% of the chord at 2.6 m/s in both.
 | 4.2 m/s, design | 6.16 | -0.68 | -6.52 | -0.43 | -0.23 | 0.07 | -0.76 | -0.06 | 0.01 | -0.08 |
 | simulator | 5.50 | -0.59 | -5.99 | -0.36 | -0.20 | 0.06 | -0.57 | -0.05 | 0.03 | -0.09 |
 
+### Rudder lifts the nose
+
+In still air of 1.07 kg/m³, from the trimmed glide, the arrow key held with the help off (0.6 of the stick, 12° of rudder at the ruddervators). It is the airplane: the mix is exact in degrees and meets no stop.
+
+| From [m/s] | 2.4 | 3.0 | 4.0 |
+|---|---|---|---|
+| The nose rises by [deg], within [s] | 3.7, 0.9 | 6.8, 1.2 | 13.3, 1.4 |
+| Bank then, and the least speed of the first 2 s [m/s] | 7°, 2.0 | 9°, 2.1 | 12°, 2.2 |
+| Without the bend of the ruddervators' lift curve, after 1 s (3.7, 6.4 as it is) | 1.1 | 3.0 | |
+| Without the bend of the panels' lift by their own angles too (slip, yaw, own downwash) | 0.6 | 0.6 | |
+| The tail's incidence at -2° in place of -5.9° | 0 | 0.1 | 2.1 |
+
+The tail's plates meet the flow at -3 to -5° in the glide, with both ruddervators 3 to 6° down to make up for it. With rudder, the one that goes up then gains more lift downward than the one that goes down gains upward, so the tail is pushed down before the
+airplane banks; it slows, stalls and drops the nose by some 15°. Each other cause alone (the boom, the wing in the slip, its wake at the tail, the body, the tail's drag, the turning masses, the servos) switched off by itself changes that first second by less than half a degree.
+
+The lift curve is NeuralFoil's at a Reynolds number of 12,000, where nobody has measured this plate. Its other sizes, n_crit from 6 to 12, or a tripped flow give 1.8 to 4.2° at 2.4 m/s and 3.3 to 8.5° at 3.0; straight lift with a flap that fades past 8° (judged) gives 2.8 and 5.3°. With -2° of
+incidence all of them leave between 0 and 0.4° at these speeds.
+
+### A propeller at an angle to the air
+
+It turns clockwise as seen from behind, in the CAD (`feather/cad/pod.py`) and here; so its torque rolls the airplane left, and with the nose up its right side pulls more and the nose goes left (the P-factor); slipping to the right its upper side does, and the nose goes down. By blade elements the mean moment over a turn is w/2 times
+what the thrust gains by turning faster, w being the flow across the axis, whatever the blades are; so it is taken from the propeller's own data, and so is the force across the axis, a fin's, from its torque. The other effects of the angle (thrust and torque themselves) are of its square.
+
+| At full power, for each radian between axis and flow | 2.4 m/s | 3.0 | 4.05 |
+|---|---|---|---|
+| Moment to the side [N mm] | 1.8 | 2.3 | 3.0 |
+| Force across the axis, 0.26 m ahead of the center of gravity [mN] | 10.6 | 13.3 | 18.6 |
+| The same by elements of the CAD's blades, with the momentum of each ring (`sim/tables/propeller.py`) | 1.0, 8.8 | 1.3, 10.8 | 1.7, 14.4 |
+| Ribner's fin, of these blades' side (NACA Rep. 819), in the flow at the disc | 6.7 | 9.2 | 14.3 |
+
+The blades of the CAD give only 0.55 of the thrust that the data have (those are of blades of another make, relatively wider), and so less of this too; the moment is within 5% of w/2 dT/dΩ for them as well. It is small: at the climb's 1.6° of angle of attack the P-factor is 0.08 N mm, where the
+torque is 4.3 about the roll axis.
+
+### The climb does not stay
+
+At full power at 4.05 m/s, trimmed, with the sticks held (`sim/tables/hands_off.py`): a speed that is off by 2 cm/s is off by twice as much each 0.9 s, and within ten seconds the airplane has dived past the vertical and lies on its back, or, pushed the other way, has zoomed. It goes over **by its nose, not by a wing**: a bank of 1° is
+1.27° after two seconds, so it doubles in some 6 s. The elevator's trim says the same: 10.6° down at 3.7 m/s, 10.0° at 4.05, 9.1° at 4.6; faster, it wants less down, where a stable airplane wants more.
+
+It is the airplane, and three things add up. Each switched off by itself or together, trimmed anew at the same speed, the ruddervators held; the rates are the fastest in pitch [1/s], positive where it grows, and the bank is what 1° has become:
+
+| At 4.05 m/s, full power | Rate in pitch: wing free | wing's and boom's shape held | Elevator [deg] | Bank after 2 s |
+|---|---|---|---|---|
+| as it is | **+0.76** | +0.58 | 10.0 | 1.27° |
+| the thrust through the center of gravity, not 29 mm under it | +0.58 | +0.49 | 8.5 | 1.28° |
+| without the propeller's stream | +0.57 | +0.32 | 8.0 | 1.45° |
+| without both | +0.17 | **-0.56** | 6.1 | 1.48° |
+| no thrust: the glide at this speed | +0.13 | **-0.41** | 5.9 | 0.12° |
+
+- **The shaft is 29 mm under the center of gravity.** Its push lifts the nose by the same moment at every speed, and the elevator that makes up for it grows with the speed's square: slower, the nose rises; faster, it falls.
+- **The stream does the same,** on the wing's root (without it there +0.59) and on the tail (+0.61); its swirl is 0.11 of it. On the pod it does nothing.
+- **The wing's flex has taken the margin** that would have borne some of it: of itself, the glide at 4 m/s only just does not hold its speed.
+- Nothing else counts, in pitch: without the propeller's torque +0.75, without the turning masses +0.76, the ruddervators' lift curve made straight +0.72, a tail at -2° of incidence +0.71.
+- **Sideways** a glide closes a bank of 1° to 0.12° in two seconds and the climb opens it. That is the path: on a steep one a turn of the nose turns into bank. It is not the torque (1.15° without), the swirl (1.30°), nor the turning masses (1.26°).
+
+A slower climb is worse, less power hardly better: at full power +0.86 at 3.4 m/s and +1.0 at 2.6; at 60% +0.65 at 4.05, +0.78 at 3.4, +0.89 at 3.0. At 30%, just level flight, it stays up to 3.0 m/s and not at 3.4 (+0.38).
+With the stick of the best glide, full power is another matter: that is 6.4° less down than the climb needs, so the nose goes to 60 to 80°, the airplane stands on its tail within three seconds and falls off it.
+
+### The motor canted
+
+The design's `motor_down` and `motor_right` [deg] tilt the shaft about the propeller, the stream with it. The delivered design, with its center of gravity ahead by so many hundredths of the chord (1.7 mm each), its tail at another incidence (it has -5.9°), more dihedral of the wing (10.9°). "Stays": of five flights of a minute with the
+sticks held, from the trim, 0.3 m/s faster and slower, and 5° of bank either way; then the rate in pitch. "Motor on": the highest pitch and bank in the 10 s after full power is set in the best glide, the sticks held.
+
+| Down | Also | Full power: 3.4 m/s | 4.05 | 4.6 | 60%: 3.4 m/s | 4.05 | 4.6 | Motor on, full | 60% |
+|---|---|---|---|---|---|---|---|---|---|
+| 0° | | 0, +0.85 | 0, +0.73 | 0, +0.65 | 0, +0.76 | 0, +0.61 | 0, +0.50 | 83°, 137° | 56°, 59° |
+| 3° | | 0 | 0, +0.51 | 0, +0.49 | 0, +0.52 | 0, +0.48 | 0, +0.42 | 74°, 98° | 52°, 44° |
+| 6.4° | | 0 | 0, +0.31 | 0, +0.32 | 0, +0.24 | 0, +0.31 | 1, +0.27 | 63°, 71° | 45°, 41° |
+| 9° | | 0 | 0, +0.23 | 0, +0.28 | 0, +0.23 | 0, +0.31 | 0, +0.25 | 60°, 63° | 42°, 38° |
+| 12° | | 0 | 0, +0.32 | 0, +0.27 | 0, +0.31 | 0, +0.42 | 0, +0.27 | 61°, 58° | 43°, 35° |
+| 6.4° | tail -2° | 0 | 0, +0.28 | 0, +0.27 | 0, +0.27 | 0, +0.30 | 0, +0.22 | 63°, 70° | 44°, 38° |
+| 6.4° | 3 points | 0 | 0, +0.25 | 0, +0.28 | 3, +0.07 | 0, +0.21 | 0, +0.20 | 70°, 87° | 48°, 45° |
+| 9° | 3 points, tail -2° | 0 | 0, +0.07 | 0, +0.18 | 3, +0.04 | 3, +0.10 | 3, +0.08 | 68°, 75° | 45°, 39° |
+| 9° | 6 points | 0 | 0, +0.17 | 0, +0.14 | **5**, -0.16 | **5**, -0.03 | **5**, +0.04 | 72°, 89° | 47°, 48° |
+| 9° | 8 points, tail -2°, dihedral +4° | 3, -0.16 | 3, +0.04 | 5, +0.05 | **5**, -0.40 | **5**, -0.42 | **5**, -0.44 | 77°, 105° | 51°, 47° |
+| 9° | 10 points, tail -2°, dihedral +4° | **5**, -0.41 | **5**, -0.06 | **5**, -0.01 | **5**, -0.40 | **5**, -0.41 | **5** | 79°, 116° | 52°, 51° |
+| 0° | the same | 0, +0.62 | 0, +0.53 | 0, +0.42 | 0, +0.42 | 2, +0.24 | 4, +0.11 | 83°, 151° | 56°, 71° |
+
+- **Down alone does not do it, and past 9° no more of it helps:** the stream goes with the shaft, up under the wing's root and over the tail. It halves the growth at 6.4° and takes 2.5° off the elevator's 6.4° between the glide and the climb; no angle takes the rest, which is the faster flight's own.
+- **At full power it then goes over by a wing:** the bank doubles in 2 to 3 s at 4.05 m/s, in just over 1 s at 3.4; 4° more dihedral stop it at 4.05.
+- **Wind asks for more than calm air.** At 60% and 3.48 m/s, 9° with 6 points stays in 4 of 8 flights in 2 m/s of wind and in none in 4 m/s; with 10 points, the tail at -2° and 4° more dihedral it stays in all 16, and at full power in 5 of 8 and none. (That one's turn of 25° at 3.0 m/s finds no trim.)
+- **Full power set in the glide with the sticks held pitches it past 59° whatever was tried,** at 60% to 40 to 55°; more margin makes it worse, as the elevator then differs by more. Only a mix of the elevator to the throttle, or less power, would cure that.
+
+The rudder that holds the straight climb [deg, right positive], the airplane as delivered; its bank is 1° or less without side tilt, and 0.9° more to the left for each degree of tilt to the right:
+
+| Down, right | Full power: 3.0 m/s | 3.5 | 4.05 | Half: 3.0 | 3.5 | 4.05 |
+|---|---|---|---|---|---|---|
+| 0°, 0° | | -0.9 | -0.6 | -0.9 | -0.5 | -0.3 |
+| 6.4°, 2° to the left | | +0.1 | -0.1 | -0.4 | -0.4 | -0.4 |
+| 6.4°, 0° | -1.0 | -1.1 | -1.1 | -1.3 | -1.1 | -0.9 |
+| 6.4°, 1° | -1.8 | -1.8 | -1.7 | -1.9 | -1.5 | -1.2 |
+| 6.4°, 2° | -2.9 | -2.6 | -2.4 | -2.5 | -2.0 | -1.6 |
+| 6.4°, 3° | -4.1 | -3.6 | -3.2 | -3.2 | -2.6 | -2.0 |
+| 6.4°, 4° | -5.2 | -4.7 | -4.1 | -4.0 | -3.1 | -2.4 |
+| 9°, 0° | -1.3 | -1.3 | -1.3 | -1.5 | -1.2 | -1.0 |
+| 9°, 2° | | -2.4 | -2.1 | -2.2 | -1.8 | -1.4 |
+
+- **It needs no tilt to the right; it would rather have 1 to 2° to the left.** What asks for right rudder is the torque, 0.5 to 0.8°, and what turns with the stream asks for left, 1.5 to 1.8°. The P-factor is worth 0.1°, and with the shaft down its sign is the other: the air then meets the disc from above.
+- The swirl is two large parts that nearly cancel: that on the wing's root needs 2 to 4° of left rudder, that on the tail about as much to the right without the cant, 0.7° with 6.4° of it, as the stream then passes the tail otherwise. The wing's root takes the swirl out of the stream before the tail is there, as it should: the roll that it
+  gets (7.7 N mm) is more than the torque (4.7), which no wing could do much better. So this sum is the least sure number here: without any swirl it would be +0.4 to +0.8°. The sign of the side tilt should come from the first flights.
+- In the glide the blades are folded and none of this is there.
+
 ## Against closed forms
 
 | | Here | Known |
@@ -156,6 +257,7 @@ speed). The static margin -Cma/CLa is 9% of the chord at 2.6 m/s in both.
 
 - (t) Tumbling for 4 s without air, the airplane keeps its energy to 0.02% of what moves and its turning to 0.06% (its frame's damping takes some; its inertia is that of the wing at rest, but for what the bending swings aside).
 - (t) Left is right in the mirror, to 1e-9, through 5 s of rudder and stall, and through 8 s of gusts. (t) A steady wind changes nothing but the place, to 1e-6 m in still air and 1e-8 m in gusts that it carries along. (t) A copy flies on as the original.
+- (t) The propeller's stream carries its torque and, once it has its speed, its thrust, to 3%, from 5 cm to 0.8 m behind it.
 - (t) The motor, turning evenly, turns the airplane as hard as the air holds its propeller, to 0.1%.
 - (t) The energy's account, drag, thrust and what the air gives, adds up at every step, and over 2 s through a gust's edge with power on to the height and speed that it had, to 1 cm of 85.
 - (t) Thrown down in four attitudes on each of seven grounds, on a slope, against a hut, it comes to rest and never has more energy than it brought. It breaks a wing where the design's own margins say that the spar fails (0.69 N m at the root), or tears

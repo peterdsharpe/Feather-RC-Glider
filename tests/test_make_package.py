@@ -212,6 +212,10 @@ async function fly() {
   sim.slow = true; await wait(1); out.slow = $('.slow').textContent; $('.slow button').click(); await wait(1); out.slow_again = !!$('.slow');
   flight.sheet('options'); out.picture = $('[data-now]').textContent; $('[data-picture=medium]').click(); out.own = [sim.own, JSON.parse(localStorage.getItem('feather-sim.prefs')).picture]; $('[data-picture=""]').click(); flight.shut(); flight.pause(false);
 
+  // The keys are the flight's again once a panel is closed; the stall lesson brings its own help and its diagram; in the hand there is no speed
+  $('.bar [data-sheet=options]').focus(); flight.sheet('options'); flight.shut(); flight.pause(false); out.focus = document.activeElement === flight.stage;
+  flight.teach('stall'); await frames(20); out.stall = [flight.helped, flight.prefs.help, $('.tell').textContent]; key('Enter'); await frames(20); out.span = !!flight.t.span; flight.act('leave'); out.left = flight.helped; key('Enter'); await frames(3);
+
   // A transmitter that no one has set up: axis 2 turns, axis 0 (its other way round) is the elevator, axis 3 the throttle
   const axes = [0.1, 0, 0, -0.9], pad = { id: 'Transmitter (Vendor: 1)', connected: true, mapping: '', axes, buttons: [] };
   navigator.getGamepads = () => [pad];
@@ -229,6 +233,13 @@ async function fly() {
   flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key('Enter'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
   flight.sheet('debrief'); out.debrief = $('.sheet').textContent; flight.shut();
   key('m'); out.full = $('.fly').classList.contains('full'); key('Escape'); out.left_full = $('.fly').classList.contains('full');
+  sim.lost = true; await wait(1.5); out.lost = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent]; $('#fly [data-start]').click();
+  for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
+  return await left(out, $('.fly').viewer, window.standIn);
+}
+async function left(out, flight, sim) {
+  out.simpler = sim.level;
+  key('Enter'); await frames(3);
   const drawn = sim.drawn;
   document.querySelector('[role=tab][aria-controls=summary]').click(); await wait(1); out.away = sim.drawn - drawn < 5 && flight.paused;
   await wait(61); out.freed = sim.freed; out.again = !!$('#fly [data-start]');
@@ -270,6 +281,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
     for (says, error, flying), what in zip(seen["fails"], ("Validation Error", "one color")):
         assert "Edge may work" in says and "Chrome " in says and what in error and "Mozilla" in error and not flying
+    assert seen["focus"] and seen["stall"][:2] == [1, 2] and "prevents stalls" in seen["stall"][2] and seen["span"] and seen["left"] == 2
+    assert "settings are kept" in seen["lost"][0] and seen["lost"][1] == "Start again" and seen["simpler"] == "medium"
     assert seen["level"] == ""  # No level of the visitor's own: the module finds one
     assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
     assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]

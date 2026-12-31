@@ -154,7 +154,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
     let own = to_body * (m.velocity - around.wind); // Of the center of gravity through the air
     let rho = around.density;
     let power = &shape.tables.header.power;
-    let shaft = shape.body(DVec3::new(power.x, 0.0, power.axis_z));
+    let (disc, shaft) = (shape.body(DVec3::new(power.x, 0.0, power.axis_z)), power.shaft());
     *out = Loads::default();
 
     // The lifting lines' downwash, from what the strips' circulations were
@@ -181,8 +181,8 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         if setting.motor.stream > 0.01 && at.y.abs() < 0.16 {
             // In the propeller's stream, the mean of three places across the strip
             for f in [-1.0, 0.0, 1.0] {
-                let p = at + s.axis * (f * s.width / 3.0) - shaft;
-                gust += setting.motor.stream_at(power, own.x, -p.x, p.with_x(0.0)) / 3.0;
+                let p = at + s.axis * (f * s.width / 3.0) - disc;
+                gust += setting.motor.stream_at(power, shaft, own.dot(shaft), p) / 3.0;
             }
         }
         let quarter = base + rates.cross(forward * s.quarter);
