@@ -63,6 +63,8 @@ impl Simulator {
                 Err(bytes) => files.put(&name, js_sys::Uint8Array::new(&bytes).to_vec()),
             }
         });
+        let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.bin.gz"))?;
+        flight::airplane::load(&tables).map_err(error)?;
         let size = (canvas.width().max(8), canvas.height().max(8));
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::BROWSER_WEBGPU, ..wgpu::InstanceDescriptor::new_without_display_handle() });
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(error)?;
