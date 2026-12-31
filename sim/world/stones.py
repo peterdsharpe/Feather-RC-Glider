@@ -76,6 +76,10 @@ if __name__ == "__main__":
         grain = np.exp(0.09 * grain + 0.10 * cv2.GaussianBlur(grain, (0, 0), 0.8 / pixel) * 1.5 / pixel)[..., None]
         soft = cv2.GaussianBlur(out.astype(np.float32), (0, 0), 0.3 / pixel)[..., None]
         color = color * (1 - soft) + np.clip(patched * grain, 0.01, 0.8) * soft
+        # Ten photographs of the valley from the ground have meadows of a duller green than the airplane's camera (green over red 1.24 to 1.61, not 1.7)
+        r, g, b = np.moveaxis(color, -1, 0)
+        leaf = (np.clip((0.95 - r / g) / 0.15, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1))[..., None]
+        color = color * (1 + leaf * np.array([0.14, -0.01, 0.28], np.float32))
         save(k, color, (66, 60)[k])
         if k == 0:
             for name, (x, y) in {"church": (-440, -300), "meadow": (-60, -20)}.items():

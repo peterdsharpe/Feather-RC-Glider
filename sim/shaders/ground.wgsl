@@ -143,7 +143,7 @@ fn meadow_look(world: vec3f, normal: vec3f, hollow: f32, pixel: f32, distance: f
   m.tint *= mix(vec3f(1.0), clumps.color, 0.65 * shown);
   m.push = 0.8 * clumps.slope * shown;
   // Damp ground is dark and lush
-  m.tint *= mix(vec3f(1.0), vec3f(0.60, 0.80, 0.66), saturate(9.0 * hollow - 0.05));
+  m.tint *= mix(vec3f(1.0), vec3f(0.68, 0.82, 0.68), saturate(9.0 * hollow - 0.15));
   if (normal.z > 0.985 && pixel < 1.8) { // Each swath of the mower lies the other way
     let field = smoothstep(0.45, 0.62, smooth_noise(world.xy / 83.0 + 5.0)) * smoothstep(0.985, 0.995, normal.z) * (1.0 - smoothstep(0.6, 1.8, pixel));
     let across = (0.906 * world.y - 0.423 * world.x + 0.4 * clumps.height) / 2.6;
@@ -307,7 +307,7 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
   let push = vec2f(hx - h, hy - h) / e * (0.10 + 0.8 * min(steep, 0.3)) * calm;
   // Froth in threads, where ripples stand high and the bed falls
   let thread = mix(smooth_noise(a * vec2f(9.0, 9.0) + h * 4.0), smooth_noise(b * vec2f(9.0, 9.0) + h * 4.0), share);
-  let foam = smoothstep(0.62, 0.95, h + 1.5 * min(steep, 0.3) - 0.12 + 0.35 * (thread - 0.5)) * 0.75;
+  let foam = smoothstep(0.62, 0.95, h + 1.5 * min(steep, 0.3) - 0.12 + 0.35 * (thread - 0.5)) * mix(0.25, 0.75, mix(smooth_noise(a * 31.0), smooth_noise(b * 31.0), share));
   let deep = smoothstep(0.0, 1.5, -edge);
   let bed = mix(vec3f(0.10, 0.10, 0.08), vec3f(0.035, 0.055, 0.05), deep);
   (*s).albedo = mix((*s).albedo, mix(bed, vec3f(0.75), foam), on);

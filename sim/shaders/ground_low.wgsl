@@ -62,7 +62,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
       let m = select(material_of(cover), MAT_CLUMPS, meadow && noise.w > leaves);
       if (meadow) {
         if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
-        color *= mix(vec3f(1.0), vec3f(0.60, 0.80, 0.66), saturate(9.0 * hollow.y - 0.05));
+        color *= mix(vec3f(1.0), vec3f(0.68, 0.82, 0.68), saturate(9.0 * hollow.y - 0.15));
         color = mix(color, luminance(color) * vec3f(0.58, 0.68, 0.28), 0.65 * (1.0 - smoothstep(12.0, 70.0, distance)));
       }
       color *= mix(vec3f(1.0), plain_color(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]), near * select(1.0, 0.65, meadow));
