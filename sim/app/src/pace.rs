@@ -51,6 +51,7 @@ pub struct Pace {
     changed: f64,
     raised: f64,
     patience: f64,
+    pub changes: u32,
 }
 
 impl Pace {
@@ -61,7 +62,7 @@ impl Pace {
             None => LADDER.to_vec(),
         };
         let at = ladder.iter().rposition(|r| r.level <= first).unwrap_or(ladder.len() - 1);
-        Self { ladder, at, scale: most, most, told, times: vec![], gaps: vec![], work: 0.0, busy: false, room: ROOM, now: 0.0, last: None, changed: 0.0, raised: f64::NEG_INFINITY, patience: PATIENCE.0 }
+        Self { ladder, at, scale: most, most, told, times: vec![], gaps: vec![], work: 0.0, busy: false, room: ROOM, now: 0.0, last: None, changed: 0.0, raised: f64::NEG_INFINITY, patience: PATIENCE.0, changes: 0 }
     }
 
     pub fn level(&self) -> Level {
@@ -148,6 +149,7 @@ impl Pace {
         let other = at != self.at || (scale / self.scale - 1.0).abs() > 0.01;
         if other {
             (self.at, self.scale) = (at, scale);
+            self.changes += 1;
             self.begin_anew();
         }
         other
@@ -191,7 +193,7 @@ impl Pace {
             return false;
         }
         let (at, scale) = self.best(cost, self.at);
-        if at == self.at && scale.min(self.most) < 1.06 * self.scale {
+        if at == self.at && scale.min(self.most) < 1.1 * self.scale && (scale < self.most || self.scale > 0.97 * self.most) {
             return false;
         }
         self.raised = now;

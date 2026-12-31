@@ -294,8 +294,8 @@ impl Simulator {
     /// plainest.
     pub fn pace(&self) -> String {
         let ((width, height), level) = (self.renderer.size(), format!("{:?}", self.renderer.quality().level).to_lowercase());
-        let (rate, slow, thirty) = self.pace.as_ref().map_or((0.0, false, false), |pace| (pace.rate(), pace.slow(), pace.thirty()));
-        serde_json::json!({ "level": level, "width": width, "height": height, "rate": rate, "slow": slow, "thirty": thirty, "trial": self.trial }).to_string()
+        let (rate, slow, thirty, changes) = self.pace.as_ref().map_or((0.0, false, false, 0), |pace| (pace.rate(), pace.slow(), pace.thirty(), pace.changes));
+        serde_json::json!({ "level": level, "width": width, "height": height, "rate": rate, "slow": slow, "thirty": thirty, "changes": changes, "trial": self.trial }).to_string()
     }
     /// For a scene that stands still (`advance` not called): the frames are averaged, and after a second or so are as sharp and smooth as can be.
     pub fn set_still(&mut self, still: bool) {

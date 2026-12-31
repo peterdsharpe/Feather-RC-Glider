@@ -19,7 +19,7 @@ COUNT = """async () => {
   while (performance.now() < end) { const now = await new Promise(requestAnimationFrame); gaps.push(now - last); last = now; busy.push(cpu); cpu = 0; }
   for (const f in own) delete flight.sim[f];
   const at = (x, q) => x.sort((a, b) => a - b)[Math.floor(q * (x.length - 1))].toFixed(1);
-  return [`${(gaps.length / 5).toFixed(0)} a second; between two: ${at(gaps, 0.5)} ms, 1 in 20 over ${at(gaps, 0.95)}, longest ${at(gaps, 1)}; processor ${at(busy, 0.5)} ms; ${(p => `${p.level}, ${p.width} x ${p.height}`)(JSON.parse(flight.sim.pace()))}, canvas ${flight.canvas.width} x ${flight.canvas.height}`, flight.sim.times()];
+  return `${(gaps.length / 5).toFixed(0)} a second; between two: ${at(gaps, 0.5)} ms, 1 in 20 over ${at(gaps, 0.95)}, longest ${at(gaps, 1)}; processor ${at(busy, 0.5)} ms; ${(p => `${p.level}, ${p.width} x ${p.height}, ${p.changes} changes`)(JSON.parse(flight.sim.pace()))}, canvas ${flight.canvas.width} x ${flight.canvas.height}`;
 }"""
 
 
@@ -30,6 +30,7 @@ def main():
     a.add_argument("--size", default="2560x1440")
     a.add_argument("--level", help="as the visitor's own setting")
     a.add_argument("--seconds", type=int, default=25)
+    a.add_argument("--shot", help="a picture at the end, .jpg")
     a = a.parse_args()
     width, height = map(int, a.size.split("x"))
     said, port = [], serve(a.package.resolve())
@@ -43,13 +44,17 @@ def main():
         page.wait_for_function("document.querySelector('.fly.flying')", timeout=170000)
         print(f"{(page.evaluate('performance.now()') - start) / 1000:.1f} s from the button to the flight")
         page.evaluate("window.flight = document.querySelector('.fly').viewer; flight.act('full')")
+        print(page.evaluate("flight.sim.pace()"))
         if a.level:
             page.evaluate(f"flight.prefs.picture = '{a.level}'; flight.sim.hold_pace('{a.level}', 1)")
         page.evaluate("flight.throwIt()")
         for _ in range(a.seconds // 5):
-            pace, times = page.evaluate(COUNT)
-            print(pace)
-        print(times)
+            print(page.evaluate(COUNT))
+        page.evaluate("flight.sim.times()")  # From now on by pass, which costs a little
+        page.wait_for_timeout(1500)
+        print(page.evaluate("flight.sim.times()"))
+        if a.shot:
+            page.screenshot(path=a.shot, quality=85)
     print("\n".join(dict.fromkeys(said)) or "nothing on the console")
 
 
