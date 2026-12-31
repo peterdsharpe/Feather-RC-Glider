@@ -128,10 +128,10 @@ fn main() {
     out.insert("rings".into(), json!(rings.iter().enumerate().map(|(i, r)| [2.0 * i as f64, r[0] / r[1]]).collect::<Vec<_>>()));
     out.insert("rings day".into(), json!([still.day.w_star, still.day.mixed_depth]));
 
-    // How long and how high Feather would stay up from 60 m, by the hour
+    // How long and how high Feather would stay up from 60 m, by the hour, sent off along the valley, up and down in turns
     for hour in [6.0, 8.0, 10.0, 13.0, 16.0, 18.0] {
         let a = air(Weather { hour, wind_speed: 0.7, wind_from: 65.0, ..Weather::default() });
-        let flights: Vec<[f64; 2]> = (0..40).map(|k| soar(&a, ground.as_ref(), 1000.0 + 311.0 * k as f64, k as f64 * 2.4, 60.0)).collect();
+        let flights: Vec<[f64; 2]> = (0..40).map(|k| soar(&a, ground.as_ref(), 1000.0 + 311.0 * k as f64, (65.0 + 180.0 * (k % 2) as f64).to_radians(), 60.0)).collect();
         out.insert(format!("soar {hour}"), json!(flights));
     }
     let path = std::env::args().nth(1).unwrap_or("air.json".into());
