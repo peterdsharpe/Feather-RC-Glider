@@ -443,7 +443,7 @@ def test_board_and_tabs():
 @pytest.mark.parametrize("name", ["A_strip", "H_strip", "stock", "changed", "tip"])
 def test_rib_caps_reach_the_trailing_edge_strip(name):
     """Each rib's caps run on to the trailing-edge strip and lap it where the section has room over it (else they butt
-    on its edge, as an inner rib's bottom one does, ahead of the splice there), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
+    on its edge, as the bottom one does ahead of a splice), touching it (0.03 mm) without cutting into it, their ends no thicker than the section leaves; and the balsa between them ends where they meet, or at the strip."""
     p = DESIGNS[name]()
     te_w = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
     for r in b._build(p)["extra"]["ribs"]:
@@ -451,7 +451,7 @@ def test_rib_caps_reach_the_trailing_edge_strip(name):
         strip = st.te_strip_polygon()
         for upper in (True, False):
             laps = upper or not r["spliced"]
-            assert r["spliced"] == (0 < r["y"] < p["span"] / 2e-3 - 1)
+            assert r["spliced"] == (r["index"] in [q["rib"] for q in b.te_splices(p)])
             seg, t, n = st.rib_cap(upper, body["x_rib_caps"], body["x_tail_end"], laps)
             inner = seg - n * t[:, None]
             x = st.x_te + 0.2 * te_w
@@ -582,32 +582,101 @@ def _varied(name, bays, span):
     return dict(p, riblet_spacing=p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04)))
 
 
+def _feather_A(shape):
+    """The final design (its trailing edge turns at ribs 2 to 4, not at rib 1), or that with a planform straight from root to tip, or one that turns at every rib."""
+    p = d.load_params(Path(__file__).resolve().parents[1] / "designs" / "feather_A.json")
+    eta, chords = np.asarray(p["wing_station_eta"]), np.asarray(p["wing_chords"])
+    if shape == "straight":
+        p.update(wing_chords=np.interp(eta, [0, 1], chords[[0, -1]]), wing_twists=np.interp(eta, [0, 1], np.asarray(p["wing_twists"])[[0, -1]]))
+    elif shape == "round":
+        p.update(wing_chords=chords[0] * np.sqrt(1 - 0.75 * eta**2))
+    return p
+
+
+@pytest.mark.parametrize("shape, lasts", [("saved", None), ("straight", [5]), ("round", [1, 2, 3, 4, 5])])
+def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
+    """No joint where the edge runs straight on (rib 1 of the final design), one where it turns; what springing a strip through one rib asks of it, by the beam of two spans; no length
+    longer than it is sold, and no more of them than that takes."""
+    from feather.cad import bom, jig
+
+    p = _feather_A(shape)
+    runs = b.te_runs(p)
+    path, ups = b._te_path(p)
+    assert [q["first"] for q in runs] == [0] + [q["last"] for q in runs[:-1]] and runs[-1]["last"] == len(path) - 1
+    turn = lambda i: np.degrees(np.arccos(np.clip(np.dot(*(v[:2] / np.linalg.norm(v[:2]) for v in np.diff(path[i - 1:i + 2], axis=0))), -1, 1)))  # noqa: E731
+    joints = [q["last"] for q in runs[:-1]]
+    if lasts is None:  # (The saved design's shape moves with each solve)
+        assert all(i in joints for i in range(1, len(path) - 1) if turn(i) > 1.5) and not any(i in joints for i in range(1, len(path) - 1) if turn(i) < 0.1)
+    else:
+        assert [q["last"] for q in runs] == lasts
+    assert [q["rib"] for q in b.te_splices(p)] == joints
+    spring, te = b._te_spring(p), b.hw.cap_stocks[C.settings_of(p).te_strip]
+    w, h, E = te["width"] * 1e3, te["height"] * 1e3, b.hw.carbon_youngs_modulus / 1e6
+    for i in range(1, len(path) - 1):
+        got = spring(i - 1, i + 1)
+        bays = np.linalg.norm(np.diff(path[i - 1:i + 2], axis=0), axis=1)
+        off = path[i] - (path[i - 1] * bays[1] + path[i + 1] * bays[0]) / sum(bays)
+        edge = np.linalg.norm(off - ups[i] * (off @ ups[i]))
+        moment = 3 * E * h * w**3 / 12 * edge / (bays[0] * bays[1])  # Of a beam of two spans whose middle support stands off by `edge`
+        pops = np.pi / max(bays) * np.sqrt(E * w * h**3 / 12 * b.hw.spar_shear_modulus / 1e6 * w * h**3 / 3 * (1 - 0.63 * h / w))
+        assert 0.5 * moment / pops < got["sideways"] <= 1.001 * moment / pops  # Less: the ribs' tails give way
+        assert got["twist"] * jig.TWIST[0] <= np.degrees(np.linalg.norm(off) / (0.3 * path[i, 0])) * 3  # No tail moves farther than the strip is off
+        assert (max(got["sideways"], got["twist"], got["strength"]) <= 1) or i in joints
+    p = dict(p, span=2.9, rib_spacing=1.45 / 5)
+    assert all(q["length"] <= bom.CARBON_LENGTH for q in b.te_runs(p))
+    if shape == "straight":
+        assert len(b.te_runs(p)) == 2
+
+
+@pytest.mark.parametrize("shape", ["saved", "straight"])
+def test_a_length_through_ribs_is_one_solid(shape):
+    """A length that runs on through a rib is one piece with no gap in it; the bottom cap is lapped on it there, as at the root, and touches it without cutting into it."""
+    pytest.importorskip("cadquery")
+    from feather.cad import assembly
+
+    p = _feather_A(shape)
+    parts = {q.name: q for q in b.parts(p)}
+    te = b.hw.cap_stocks[C.settings_of(p).te_strip]
+    for k, run in enumerate(b.te_runs(p)):
+        part = parts[f"te_strip_{k + 1}"]
+        solid = assembly.part_shape(part)
+        assert solid.isValid() and len(solid.Solids()) == 1 and solid.Volume() == pytest.approx(run["length"] * te["area"] * 1e6, rel=2e-3)
+        assert part.length() == pytest.approx(run["length"])
+        for i in range(run["first"] + 1, run["last"]):
+            assert solid.isInside(tuple(part.path[i - run["first"]]), 1e-4)
+            cap = parts[f"rib_cap_{i:02d}_bottom"]
+            assert cap.path[-1, 0] > part.path[i - run["first"], 0] - te["width"] * 5e2 and f"te_splice_{i:02d}" not in parts
+            assert solid.distance(assembly.part_shape(cap)) < 0.05 and solid.intersect(assembly.part_shape(cap)).Volume() < 0.05
+    assert sum(q.group == "te_strip" for q in parts.values()) == len(b.te_runs(p))
+
+
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", 4, 1.75), ("A_h1_b4_x", 5, 1.55), ("A_h1_b4_x", 6, 1.35), ("A1_h1_b5_thincaps", 5, 1.75), ("H_h1_b5_x", 5, 1.55)])
 def test_trailing_edge_strip_is_straight_lengths_spliced_at_the_ribs(name, bays, span):
-    """One straight length a bay, no bend in any, meeting its neighbours on the ribs along one mitre, with no gap and no overlap;
+    """Straight lengths between the joints, meeting on the ribs along one mitre, with no gap and no overlap;
     a splice lies under each such joint, against both, and holds the moment there with its margins, counted here afresh."""
     pytest.importorskip("cadquery")
     from feather.cad import assembly
 
     p = _varied(name, bays, span)
     parts = {q.name: q for q in b.parts(p)}
-    strips = [parts[f"te_strip_{k + 1}"] for k in range(bays)]
-    assert sum(q.group == "te_strip" for q in parts.values()) == bays and all(len(q.path) == 2 for q in strips)
-    assert np.allclose([q.path[1, 1] for q in strips], b.rib_stations(p)[1:])
+    runs, path = b.te_runs(p), b._te_path(p)[0]
+    strips, joints = [parts[f"te_strip_{k + 1}"] for k in range(len(runs))], [q["last"] for q in runs[:-1]]
+    assert sum(q.group == "te_strip" for q in parts.values()) == len(runs) and len(joints) >= bays - 2
+    assert all(np.allclose(q.path, path[run["first"]:run["last"] + 1]) for q, run in zip(strips, runs)) and np.allclose(path[1:, 1], b.rib_stations(p)[1:])
     shapes = {q.name: assembly.part_shape(q) for q in parts.values() if q.name.startswith("te_")}
     for a, c in zip(strips[:-1], strips[1:]):
-        assert np.allclose(a.path[1], c.path[0]) and np.allclose(a.ends[1], c.ends[0])
+        assert np.allclose(a.path[-1], c.path[0]) and np.allclose(a.ends[1], c.ends[0])
         assert shapes[a.name].isValid() and shapes[a.name].intersect(shapes[c.name]).Volume() < 1e-3
         ends = [np.array([v.toTuple() for v in shapes[q.name].Vertices()]) for q in (a, c)]
-        near = [e[np.argsort(np.linalg.norm(e - a.path[1], axis=1))[:4]] for e in ends]
+        near = [e[np.argsort(np.linalg.norm(e - a.path[-1], axis=1))[:4]] for e in ends]
         assert max(np.min(np.linalg.norm(near[1] - v, axis=1)) for v in near[0]) < 0.03  # The same cut, corner on corner
     te, section = b.hw.cap_stocks[C.settings_of(p).te_strip], C.wing_structure(p)["section"]
     modulus = te["height"] * te["width"] ** 2 / 6
     moment = section["films"] * section["film_tension"] * p["rib_spacing"] ** 2 / 12  # The model's pull, on a bay
     splices = b.te_splices(p)
-    assert [q["rib"] for q in splices] == list(range(1, bays))
-    for q in splices:
-        lengths = [np.linalg.norm(np.diff(strips[k].path, axis=0)) / 1e3 for k in (q["rib"] - 1, q["rib"])]
+    assert [q["rib"] for q in splices] == joints
+    for n, q in enumerate(splices):
+        lengths = np.linalg.norm(np.diff(path[q["rib"] - 1:q["rib"] + 2], axis=0), axis=1) / 1e3
         assert q["moment"] == pytest.approx(moment * (max(lengths) / p["rib_spacing"]) ** 2)
         load = q["moment"] * 1.5 * b.FITTING_FACTOR
         assert q["stress"] == pytest.approx(load / modulus) and q["margin"] > 2.0
@@ -620,7 +689,7 @@ def test_trailing_edge_strip_is_straight_lengths_spliced_at_the_ribs(name, bays,
         rough = load * 1e3 * np.hypot(arm, lap / arm) / 2 / (lap * (arm**2 + (lap / arm) ** 2) / 12)  # [MPa], of a rectangle as long and as large
         assert q["bond_stress"] / 1e6 == pytest.approx(rough, rel=0.25)
         splice = shapes[f"te_splice_{q['rib']:02d}"]
-        for k in (q["rib"], q["rib"] + 1):  # Against both
+        for k in (n + 1, n + 2):  # Against both
             assert splice.distance(shapes[f"te_strip_{k}"]) < 0.02 and splice.intersect(shapes[f"te_strip_{k}"]).Volume() < 0.3
     assert "TOO WEAK" not in b.splice_note(p)
 
@@ -650,7 +719,12 @@ def test_root_ribs_tail_is_joined_to_the_spar(name, bays, span):
 def test_leading_edge_strip_says_where_to_crack_it():
     p = _varied("A_h1_b4_x", 4, 1.55)
     (strip,) = [q for q in b.parts(p) if q.name == "le_strip"]
-    found = b.turns(strip.path)
+    found = b.turns(strip)
+    sharp = np.sqrt(16 * b.LE_GLUE * b.hw.balsa_bending_strength / 1.5 / (b.hw.balsa_youngs_modulus * strip.section[0]))
+    steps = np.diff(strip.path, axis=0)
+    turns = np.diff(np.arctan2(steps[:, 0], steps[:, 1]))
+    radius = 8 * b.LE_GLUE / np.abs(turns).max() ** 2  # At its sharpest turn it would break: the outer fibres' strain over the balsa's
+    assert strip.section[0] / 2 / radius > b.hw.balsa_bending_strength / 1.5 / b.hw.balsa_youngs_modulus and len(found) == np.sum(np.abs(turns) > sharp)
     assert found and all(f"{u:.1f} ({abs(a):.1f} deg" in strip.label for _, u, a in found)
     assert np.allclose([strip.path[k, 1] for k, _, _ in found], [y for y in b.rib_stations(p) if np.any(np.isclose(strip.path[[k for k, _, _ in found], 1], y))])
 
@@ -664,12 +738,13 @@ def test_what_hands_and_grass_meet_is_closed(name, bays, span):
 
     p = _varied(name, bays, span)
     parts = {q.name: q for q in b.parts(p)}
-    new = ("le_rod", "root_fillet", "tip_corner_gusset", "dbox_top_0", f"rib_{bays:02d}_tail_double", *(f"te_splice_{k:02d}" for k in range(1, bays)))
+    joints = [q["rib"] for q in b.te_splices(p)]
+    new = ("le_rod", "root_fillet", "tip_corner_gusset", "dbox_top_0", f"rib_{bays:02d}_tail_double", *(f"te_splice_{k:02d}" for k in joints))
     shapes = {n: assembly.part_shape(parts[n]) for n in new}
     assert all(s.isValid() and s.Volume() > 0 for s in shapes.values())
     te = b.hw.cap_stocks[C.settings_of(p).te_strip]["width"] * 1e3
     path = b._te_path(p)[0]
-    for k in range(1, bays):
+    for k in joints:
         for v in shapes[f"te_splice_{k:02d}"].tessellate(0.05)[0]:
             q = np.array([v.x, v.y])
             off = [abs(b._cross(a[:2] - c[:2], q - c[:2])) / np.linalg.norm(a[:2] - c[:2]) for c, a in ((path[k - 1], path[k]), (path[k], path[k + 1]))]

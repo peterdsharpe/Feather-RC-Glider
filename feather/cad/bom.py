@@ -65,8 +65,9 @@ def consumables(params) -> list[dict]:
     kind = params["wing_construction"]
     built_up, ribbed = kind in ("A", "A'"), kind in ("A", "A'", "H")
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
+    splices = builtup.te_splices(params)
     out = [("thin CA", "caps to web and ribs, rib caps, the pushrods' ends over their thread, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "brace, root ribs, TE splices, " + ("bottom rib caps' front ends, " if built_up else "") + "pylon and block, hub, tail's adapter, rod guides", "2 x 15 g")]
+           ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + ("bottom rib caps' front ends, " if built_up else "") + "pylon and block, hub, tail's adapter, rod guides", "2 x 15 g")]
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
                 ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",
@@ -85,7 +86,7 @@ def consumables(params) -> list[dict]:
         a, b = 2 * wing_mount.block_half[1] + 10, 2 * (block["x_spar"] - block["x_front"] + 20) + 10
         out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace, one round its block; no wax near the joint", f"{np.ceil(max(w, a) / 10) * 10:.0f} x {np.ceil((h + b) / 10) * 10:.0f} mm"))
     out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's front end in its socket", "1 m"),
-            (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it" + ("; slips under the TE splices while they cure" if ribbed else ""), "300 x 20 mm" if ribbed else "30 x 20 mm"),
+            (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it" + (f"; slips under the bottom rib caps' ends{' and TE splices' if splices else ''} while they cure" if ribbed else ""), "300 x 20 mm" if ribbed else "30 x 20 mm"),
             ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
             ("abrasive paper, 120 and 240", "bonds abraded; bevels; the brace's edges (wear a mask: carbon dust)", "2 sheets each")]
     return [dict(zip(COLUMNS, ("consumable", item, "used up", "bought", "", use, amount, "as needed", "", ""))) for item, use, amount in out]
@@ -94,6 +95,7 @@ def consumables(params) -> list[dict]:
 def _lengths(pieces, sold) -> int:
     """How many lengths `sold` long the `pieces` take, the longest first, each in the first length with room for it [mm]."""
     left = []
+    pieces = [q for piece in pieces for q in [sold] * int(piece // sold) + [piece % sold]]  # (One that is longer, butted)
     for piece in sorted(pieces, reverse=True):
         k = next((k for k, room in enumerate(left) if room >= piece), None)
         if k is None:
