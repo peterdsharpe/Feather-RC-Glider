@@ -238,7 +238,10 @@ impl Trees {
 
         let cull_layout = gpu.layout("trees' choice", S::COMPUTE, &[bind::UNIFORM, bind::READ, bind::WRITE, bind::WRITE]);
         let layout = gpu.layout("trees", S::VERTEX_FRAGMENT, &[bind::UNIFORM, bind::READ, bind::ARRAY, bind::ARRAY]);
-        let group = |views: &[wgpu::TextureView; 2]| gpu.group("trees", &layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), texture(&views[0]), texture(&views[1])]);
+        let group = |views: &[wgpu::TextureView; 2]| {
+            let of = wgpu::BindingResource::TextureView;
+            gpu.group("trees", &layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), of(&views[0]), of(&views[1])])
+        };
         let placed = |first| [(first, wgpu::VertexFormat::Uint32, 0), (first + 1, wgpu::VertexFormat::Float32, 4), (first + 2, wgpu::VertexFormat::Float32x2, 8)].map(|(shader_location, format, offset)| wgpu::VertexAttribute { shader_location, format, offset });
         let (placed_near, placed_far) = (placed(6), placed(0));
         let instance = |attributes| Some(wgpu::VertexBufferLayout { array_stride: INSTANCE, step_mode: VertexStepMode::Instance, attributes });

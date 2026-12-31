@@ -42,6 +42,7 @@ pub struct Pose {
 
 pub const WING_STATIONS: usize = 33;
 
+#[derive(Clone)]
 pub struct Airplane {
     pub position: DVec3,
     pub velocity: DVec3,

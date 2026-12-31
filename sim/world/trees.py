@@ -28,7 +28,7 @@ STAC = "https://data.geo.admin.ch/api/stac/v0.9/collections/ch.swisstopo."
 def newest(collection, ending, tiles):
     """The address of each tile's latest file."""
     found = {}
-    url = STAC + f"{collection}/items?bbox=8.77,46.82,8.98,46.97&limit=100"
+    url = STAC + f"{collection}/items?bbox=8.77,46.82,9.01,46.97&limit=100"
     while url:
         page = json.load(urllib.request.urlopen(url))
         for item in page["features"]:
@@ -84,7 +84,7 @@ def trees_of(block):
     ground = DATA[1][part]
     over = np.nan_to_num(np.clip(DATA[0][part] - ground, 0, 50))
     # A roof or a rock is smooth where a crown is rough: the residue from a plane, by local moments
-    rough = np.sqrt(ndimage.uniform_filter((over - ndimage.gaussian_filter(over, 2)) ** 2, 7))
+    rough = np.sqrt(np.maximum(ndimage.uniform_filter((over - ndimage.gaussian_filter(over, 2)) ** 2, 7), 0))
     slope = np.hypot(*np.gradient(np.nan_to_num(ndimage.gaussian_filter(ground, 2)), STEP))
     picture = DATA[2][:, r0 // 4 : r0 // 4 + over.shape[0] // 4 + 1, c0 // 4 : c0 // 4 + over.shape[1] // 4 + 1].astype(np.float32)
     picture = np.stack([ndimage.uniform_filter(c, 3) for c in picture])
@@ -112,7 +112,7 @@ def trees_of(block):
     turn = np.arange(12) * np.pi / 6
     reach = np.arange(1, 17)
     rays = ndimage.map_coordinates(soft, [(y[:, None, None] + np.sin(turn)[:, None] * reach).ravel(), (x[:, None, None] + np.cos(turn)[:, None] * reach).ravel()], order=1).reshape(len(x), 12, 16)
-    ends = (rays < 0.5 * h[:, None, None]) | (np.diff(rays, axis=2, prepend=soft[y, x][:, None, None]) > 0.15)
+    ends = (rays < 0.5 * h[:, None, None]) | (np.diff(rays, axis=2, prepend=np.repeat(soft[y, x][:, None, None], 12, axis=1)) > 0.15)
     radius = np.where(ends.any(2), ends.argmax(2) + 0.5, 16).mean(1) * STEP
     steep = (h - rays[:, :, 2].mean(1)) / 1.5 / np.maximum(h, 5) ** 0.5  # How it falls away from its top in 1.5 m
     light = (red + green + blue) / 3

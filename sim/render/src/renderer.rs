@@ -3,11 +3,13 @@
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4, Mat4, Vec4, Vec4Swizzles};
 
 use crate::{
+    airlines::AirLines,
     airplane::Airplane,
     frame::{Frame, Globals, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, GBUFFER, HDR},
     scene::{sun_direction, WIND_MAP, WIND_SIDE},
     terrain::Terrain,
+    times::Times,
     Assets, Scene,
 };
 
@@ -23,16 +25,41 @@ pub const CASCADES: [f64; 4] = [6.0, 45.0, 300.0, 2500.0];
 const SUN: f64 = 128.0;
 const MOON: f64 = 0.0003;
 
-#[derive(Clone, Copy, Debug)]
+/// How much detail: `Low` is for an integrated GPU, `High` for a good one, `Ultra` for pictures.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Level {
+    Low,
+    Medium,
+    High,
+    Ultra,
+}
+
+impl Level {
+    pub fn named(name: &str) -> Self {
+        match name {
+            "low" => Self::Low,
+            "medium" => Self::Medium,
+            "ultra" => Self::Ultra,
+            _ => Self::High,
+        }
+    }
+    fn shadow_size(self) -> u32 {
+        [1024, 1536, 2048, 4096][self as usize]
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Quality {
+    pub level: Level,
     /// Side of the picture as rendered over the canvas's.
     pub scale: f32,
-    pub shadow_size: u32,
+    /// If over 0, the GPU time that a frame may take [ms]: `scale` is then the most, and goes down to keep to it.
+    pub budget: f32,
 }
 
 impl Default for Quality {
     fn default() -> Self {
-        Self { scale: 1.0, shadow_size: 2048 }
+        Self { level: Level::High, scale: 1.0, budget: 0.0 }
     }
 }
 
@@ -50,19 +77,63 @@ pub struct Shared {
 
 impl Shared {
     fn new(gpu: &Gpu, quality: Quality) -> Self {
-        use wgpu::{TextureDimension::*, TextureUsages as U};
+        use wgpu::{TextureDimension::D3, TextureUsages as U};
         let made = U::STORAGE_BINDING | U::RENDER_ATTACHMENT | U::COPY_DST;
         Self {
             transmittance: gpu.target("transmittance", (256, 64), HDR, made),
             sky_view: gpu.target("sky view", (256, 192), HDR, made),
             sky_light: gpu.empty_buffer("sky light", 9 * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST),
             aerial: gpu.texture("aerial", (32, 32, 32), D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING | U::COPY_DST),
-            shadow: gpu.texture("shadow", (quality.shadow_size, quality.shadow_size, 4), D2, 1, DEPTH, U::RENDER_ATTACHMENT | U::TEXTURE_BINDING),
+            shadow: shadow_map(gpu, quality.level),
             cloud_shadow: gpu.target("cloud shadow", (512, 512), HDR, made),
             wind: gpu.target("wind", (WIND_MAP, WIND_MAP), wgpu::TextureFormat::Rg16Float, U::COPY_DST),
             ground_height: gpu.target("ground height", (2048, 2048), wgpu::TextureFormat::R32Float, U::COPY_DST),
         }
     }
+}
+
+fn shadow_map(gpu: &Gpu, level: Level) -> wgpu::Texture {
+    let side = level.shadow_size();
+    gpu.texture("shadow", (side, side, 4), wgpu::TextureDimension::D2, 1, DEPTH, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING)
+}
+
+fn cascade_views(shadow: &wgpu::Texture) -> Vec<wgpu::TextureView> {
+    let layer = |i| wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() };
+    (0..4).map(|i| shadow.create_view(&layer(i))).collect()
+}
+
+/// The first bindings of group 0, the same in every pass.
+struct Fixed {
+    globals: wgpu::Buffer,
+    samplers: [wgpu::Sampler; 4],
+    noise: wgpu::TextureView,
+}
+
+impl Fixed {
+    fn resources(&self) -> Vec<wgpu::BindingResource<'_>> {
+        let mut all = vec![self.globals.as_entire_binding()];
+        all.extend(self.samplers.iter().map(wgpu::BindingResource::Sampler));
+        all.push(wgpu::BindingResource::TextureView(&self.noise));
+        all
+    }
+}
+
+fn world_group(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> wgpu::BindGroup {
+    let texture = wgpu::BindingResource::TextureView;
+    let views = [&shared.transmittance, &shared.sky_view, &shared.aerial, &shared.cloud_shadow, &shared.wind, &shared.ground_height].map(view);
+    let shadow = shared.shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+    let mut all = fixed.resources();
+    all.extend([
+        texture(&views[0]),
+        texture(&views[1]),
+        shared.sky_light.as_entire_binding(),
+        texture(&views[2]),
+        texture(&shadow),
+        texture(&views[3]),
+        texture(&views[4]),
+        texture(&views[5]),
+    ]);
+    gpu.group("world", &layouts.world, &all)
 }
 
 /// The picture's own textures, at the size it is rendered, and the history at the canvas's.
@@ -92,7 +163,11 @@ pub struct Renderer {
     pub layouts: Layouts,
     pub layers: Vec<Box<dyn Layer>>,
     quality: Quality,
-    globals: wgpu::Buffer,
+    /// Of the picture as rendered over the canvas's: `quality.scale`, or less to keep to the budget.
+    scale: f32,
+    fixed: Fixed,
+    times: Times,
+    detail: bool,
     plain: wgpu::BindGroup,
     world: wgpu::BindGroup,
     cascade_buffer: wgpu::Buffer,
@@ -109,7 +184,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, _assets: &mut Assets) -> Self {
+    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets) -> Self {
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let shared = Shared::new(&gpu, quality);
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
@@ -144,25 +219,9 @@ impl Renderer {
         ];
         let noise = gpu.target("blue noise", (64, 64), wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_DST);
         gpu.write(&noise, 0, 0, include_bytes!("blue_noise.bin"));
-        let noise = view(&noise);
-        let texture = wgpu::BindingResource::TextureView;
-        let mut first = vec![globals.as_entire_binding()];
-        first.extend(samplers.iter().map(wgpu::BindingResource::Sampler));
-        first.push(texture(&noise));
-        let plain = gpu.group("plain", &layouts.plain, &first);
-        let views = [&shared.transmittance, &shared.sky_view, &shared.aerial, &shared.cloud_shadow, &shared.wind, &shared.ground_height].map(view);
-        let shadow = shared.shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        first.extend([
-            texture(&views[0]),
-            texture(&views[1]),
-            shared.sky_light.as_entire_binding(),
-            texture(&views[2]),
-            texture(&shadow),
-            texture(&views[3]),
-            texture(&views[4]),
-            texture(&views[5]),
-        ]);
-        let world = gpu.group("world", &layouts.world, &first);
+        let fixed = Fixed { globals, samplers, noise: view(&noise) };
+        let plain = gpu.group("plain", &layouts.plain, &fixed.resources());
+        let world = world_group(&gpu, &layouts, &fixed, &shared);
 
         let cascade_buffer = gpu.empty_buffer("cascades", 4 * 256, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let cascade_group = gpu.group(
@@ -170,16 +229,7 @@ impl Renderer {
             &layouts.cascade,
             &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &cascade_buffer, offset: 0, size: std::num::NonZeroU64::new(80) })],
         );
-        let cascade_views = (0..4)
-            .map(|i| {
-                shared.shadow.create_view(&wgpu::TextureViewDescriptor {
-                    dimension: Some(wgpu::TextureViewDimension::D2),
-                    base_array_layer: i,
-                    array_layer_count: Some(1),
-                    ..Default::default()
-                })
-            })
-            .collect();
+        let cascade_views = cascade_views(&shared.shadow);
 
         let fragment = wgpu::ShaderStages::FRAGMENT;
         let picture_layouts = [
@@ -194,23 +244,73 @@ impl Renderer {
         let occlusion = pass("occlusion", OCCLUSION, &picture_layouts[1], wgpu::TextureFormat::R8Unorm);
         let temporal = pass("temporal", TEMPORAL, &picture_layouts[2], HDR);
         let post = pass("post", POST, &picture_layouts[3], screen);
-        let layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts)), Box::new(crate::grass::Grass::new(&gpu, &layouts))];
+        let mut layers: Vec<Box<dyn Layer>> = vec![
+            Box::new(Terrain::new(&gpu, &layouts)),
+            Box::new(Airplane::new(&gpu, &layouts)),
+            Box::new(crate::grass::Grass::new(&gpu, &layouts)),
+            Box::new(AirLines::new(&gpu, &layouts)),
+        ];
+        if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, assets) {
+            layers.push(Box::new(trees));
+        }
         let targets = Targets::new(&gpu, &picture_layouts, out, quality.scale);
+        let times = Times::new(&gpu);
         Self {
-            gpu, shared, layouts, layers, quality, globals, plain, world, cascade_buffer, cascade_group, cascade_views, picture_layouts, lighting, occlusion, temporal, post,
+            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, cascade_buffer, cascade_group, cascade_views, picture_layouts, lighting, occlusion, temporal, post,
             targets, frame: 0, last: None,
         }
     }
 
     pub fn resize(&mut self, out: (u32, u32), scale: f32) {
         self.quality.scale = scale;
+        self.scale = scale;
         self.targets = Targets::new(&self.gpu, &self.picture_layouts, out, scale);
         self.last = None;
     }
 
+    pub fn set_quality(&mut self, quality: Quality) {
+        let before = std::mem::replace(&mut self.quality, quality);
+        if quality.level != before.level {
+            self.shared.shadow = shadow_map(&self.gpu, quality.level);
+            self.cascade_views = cascade_views(&self.shared.shadow);
+            self.world = world_group(&self.gpu, &self.layouts, &self.fixed, &self.shared);
+        }
+        if quality.scale != before.scale || quality.budget != before.budget {
+            self.resize(self.targets.out, quality.scale);
+        }
+    }
+
+    /// Follows the budget: by steps of an eighth of the pixels, once the times of the last size are out of the mean.
+    fn keep_to_budget(&mut self) {
+        let budget = self.quality.budget as f64;
+        if budget <= 0.0 || self.times.read < 30 {
+            return;
+        }
+        let step = 0.875f32.sqrt();
+        let scale = if self.times.frame > budget {
+            (self.scale * step).max(0.5)
+        } else if self.times.frame < budget * 0.75 {
+            (self.scale / step).min(self.quality.scale)
+        } else {
+            self.scale
+        };
+        self.times.read = 0;
+        if scale != self.scale {
+            self.scale = scale;
+            self.targets = Targets::new(&self.gpu, &self.picture_layouts, self.targets.out, scale);
+            self.last = None;
+        }
+    }
+
+    pub fn times(&mut self) -> String {
+        self.detail = true;
+        format!("{}, at {} x {}", self.times.text(), self.targets.size.0, self.targets.size.1)
+    }
+
     pub fn render(&mut self, scene: &Scene, screen: &wgpu::TextureView) {
+        self.keep_to_budget();
         let globals = self.globals_of(scene);
-        self.gpu.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&globals));
+        self.gpu.queue.write_buffer(&self.fixed.globals, 0, bytemuck::bytes_of(&globals));
         for (i, m) in globals.cascades.iter().enumerate() {
             let mut bytes = [0u8; 80];
             bytes[..64].copy_from_slice(bytemuck::bytes_of(m));
@@ -222,45 +322,61 @@ impl Renderer {
             self.gpu.write(&self.shared.wind, 0, 0, bytemuck::cast_slice(&halves));
         }
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        self.times.mark(&mut encoder, "start");
         for layer in &mut self.layers {
-            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, encoder: &mut encoder });
+            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, quality: self.quality, encoder: &mut encoder });
+            if self.detail {
+                self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
+            }
         }
         for (i, depth) in self.cascade_views.iter().enumerate() {
-            let mut pass = begin(&mut encoder, "shadow", &[], Some((depth, Some(1.0))));
+            let mut pass = begin(&mut encoder, "shadow", &[], Some((depth, Depth::Clear(1.0))));
             pass.set_bind_group(0, &self.plain, &[]);
             pass.set_bind_group(1, &self.cascade_group, &[i as u32 * 256]);
             for layer in &self.layers {
                 layer.shadow(&mut pass, i);
             }
         }
+        self.times.mark(&mut encoder, "shadows");
         let t = &self.targets;
-        {
-            let mut pass = begin(&mut encoder, "opaque", &t.gbuffer.each_ref().map(|v| (v, true)), Some((&t.depth, Some(0.0))));
-            pass.set_bind_group(0, &self.world, &[]);
-            for layer in &self.layers {
-                layer.opaque(&mut pass);
+        // In one pass, or in one for each layer, to tell their times apart
+        let colors = t.gbuffer.each_ref();
+        for (i, some) in self.layers.chunks(if self.detail { 1 } else { self.layers.len() }).enumerate() {
+            let first = i == 0;
+            {
+                let mut pass = begin(&mut encoder, "opaque", &colors.map(|v| (v, first)), Some((&t.depth, if first { Depth::Clear(0.0) } else { Depth::Keep })));
+                pass.set_bind_group(0, &self.world, &[]);
+                for layer in some {
+                    layer.opaque(&mut pass);
+                }
             }
+            self.times.mark(&mut encoder, if self.detail { some[0].name() } else { "opaque" });
         }
-        let full = |encoder: &mut wgpu::CommandEncoder, label, pipeline, group, target| {
+        let full = |encoder: &mut wgpu::CommandEncoder, times: &mut Times, label, pipeline, group, target| {
             let mut pass = begin(encoder, label, &[(target, true)], None);
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &self.world, &[]);
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
+            drop(pass);
+            times.mark(encoder, label);
         };
-        full(&mut encoder, "occlusion", &self.occlusion, &t.occluding, &t.occlusion);
-        full(&mut encoder, "lighting", &self.lighting, &t.lighting, &t.lit);
+        full(&mut encoder, &mut self.times, "occlusion", &self.occlusion, &t.occluding, &t.occlusion);
+        full(&mut encoder, &mut self.times, "lighting", &self.lighting, &t.lighting, &t.lit);
         {
-            let mut pass = begin(&mut encoder, "glass", &[(&t.lit, false)], Some((&t.depth, None)));
+            let mut pass = begin(&mut encoder, "glass", &[(&t.lit, false)], Some((&t.depth, Depth::Read)));
             pass.set_bind_group(0, &self.world, &[]);
             for layer in &self.layers {
                 layer.glass(&mut pass);
             }
         }
+        self.times.mark(&mut encoder, "glass");
         let k = (self.frame % 2) as usize;
-        full(&mut encoder, "temporal", &self.temporal, &t.temporal[k], &t.history[k]);
-        full(&mut encoder, "post", &self.post, &t.post[k], screen);
+        full(&mut encoder, &mut self.times, "temporal", &self.temporal, &t.temporal[k], &t.history[k]);
+        full(&mut encoder, &mut self.times, "post", &self.post, &t.post[k], screen);
+        self.times.end(&mut encoder);
         self.gpu.queue.submit([encoder.finish()]);
+        self.times.submitted();
         self.frame += 1;
     }
 
@@ -290,7 +406,7 @@ impl Renderer {
         let mut texels = [0.0f32; 4];
         for k in 0..4 {
             let near = if k == 0 { c.near } else { CASCADES[k - 1] * 0.9 };
-            let (m, texel) = cascade(c.position, c.turn, c.fov, aspect, near, CASCADES[k], light, self.quality.shadow_size as f64);
+            let (m, texel) = cascade(c.position, c.turn, c.fov, aspect, near, CASCADES[k], light, self.quality.level.shadow_size() as f64);
             cascades[k] = m.as_mat4();
             texels[k] = texel as f32;
         }
@@ -363,8 +479,16 @@ impl Targets {
     }
 }
 
-/// A pass into `colors` (cleared, or else kept) and a depth (cleared to a value, or else read only).
-pub fn begin<'e>(encoder: &'e mut wgpu::CommandEncoder, label: &str, colors: &[(&wgpu::TextureView, bool)], depth: Option<(&wgpu::TextureView, Option<f32>)>) -> wgpu::RenderPass<'e> {
+/// What a pass does with its depth at the start: clears it to a value, goes on with what is there, or only tests against it.
+#[derive(Clone, Copy)]
+pub enum Depth {
+    Clear(f32),
+    Keep,
+    Read,
+}
+
+/// A pass into `colors` (cleared, or else kept) and a depth.
+pub fn begin<'e>(encoder: &'e mut wgpu::CommandEncoder, label: &str, colors: &[(&wgpu::TextureView, bool)], depth: Option<(&wgpu::TextureView, Depth)>) -> wgpu::RenderPass<'e> {
     let attachments: Vec<_> = colors
         .iter()
         .map(|&(view, clear)| {
@@ -380,9 +504,13 @@ pub fn begin<'e>(encoder: &'e mut wgpu::CommandEncoder, label: &str, colors: &[(
         .begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &attachments,
-            depth_stencil_attachment: depth.map(|(view, clear)| wgpu::RenderPassDepthStencilAttachment {
+            depth_stencil_attachment: depth.map(|(view, start)| wgpu::RenderPassDepthStencilAttachment {
                 view,
-                depth_ops: clear.map(|v| wgpu::Operations { load: wgpu::LoadOp::Clear(v), store: wgpu::StoreOp::Store }),
+                depth_ops: match start {
+                    Depth::Clear(v) => Some(wgpu::Operations { load: wgpu::LoadOp::Clear(v), store: wgpu::StoreOp::Store }),
+                    Depth::Keep => Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
+                    Depth::Read => None,
+                },
                 stencil_ops: None,
             }),
             timestamp_writes: None,
