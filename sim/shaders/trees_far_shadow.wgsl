@@ -11,7 +11,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) uv: vec2f, @locati
   let pixels = forest.shapes[t.shape].z * t.scale.y / globals.cascade_texel[u32(cascade.index.x)];
   let f = far_card(t, corner_of(i), light, pixels);
   let frame = round(f.at);
-  return Out(to_cascade(f.rel), in_frame(t.shape, f.q, frame), vec3f(frame, min(f.lod, 4.5)), t.shape);
+  let lean = vec3f(lean_of(t) * max(f.rel.z - t.rel.z, 0.0), 0.0);
+  return Out(to_cascade(f.rel + lean), in_frame(t.shape, f.q, frame), vec3f(frame, min(f.lod, 4.5)), t.shape);
 }
 @fragment fn fs(v: Out) {
   let a = textureSampleLevel(far_color, samp, (v.frame.xy + clamp(v.uv, vec2f(0.0), vec2f(1.0))) / f32(FRAMES), v.shape, v.frame.z).a;

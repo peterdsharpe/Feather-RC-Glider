@@ -8,7 +8,7 @@ import argparse, os, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from chrome import chrome  # noqa: E402
+from chrome import LOOK, chrome  # noqa: E402
 from shot import serve  # noqa: E402
 
 
@@ -37,6 +37,9 @@ def main():
             page.evaluate("window.flight = document.querySelector('.fly').viewer")
             if a.full:
                 page.evaluate("flight.act('full')")
+            low, high = page.evaluate(LOOK)
+            if high - low < 8:
+                sys.exit(f"The canvas has one color: green from {low} to {high}")
             for script, out in zip(a.shots[::2], a.shots[1::2]):
                 got = page.evaluate(f"(async () => {{ const wait = s => new Promise(r => setTimeout(r, 1000 * s)); {script} }})()")
                 page.wait_for_timeout(500)

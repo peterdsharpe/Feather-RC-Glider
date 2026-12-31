@@ -156,11 +156,14 @@ struct Conifer {
     radius: f32,
     seed: u32,
     layer: u8,
-    /// Whorls a metre, how far the branchlets hang [0 to 1], how far the branches rise at the bottom of the crown [rad], where the crown begins.
+    /// Whorls a metre, how far the branchlets hang [0 to 1], how far the branches rise at the bottom of the crown [rad], where the living crown begins.
     whorls: f32,
     hang: f32,
     rise: f32,
     base: f32,
+    /// How much less it has on one side; how much higher it was before the storm broke its top (1: it did not).
+    lee: f32,
+    whole: f32,
 }
 
 fn conifer(c: &Conifer) -> Tree {
@@ -180,12 +183,12 @@ fn conifer(c: &Conifer) -> Tree {
     // One side of a tree has less than the other: its neighbor's shade, the wind
     let lee = d.roll() * TAU;
     while z > c.base * h {
-        let x = (h - z) / (h * (1.0 - c.base)); // 0 at the top, 1 at the crown's foot
+        let x = (h * c.whole - z) / (h * (c.whole - c.base)); // 0 at the top, 1 at the crown's foot
         let count = if ring % 2 == 0 { 5 + (d.roll() * 2.0) as usize } else { 3 + (d.roll() * 2.0) as usize };
         for i in 0..count {
             let a = turn + TAU * (i as f32 + d.between(-0.25, 0.25)) / count as f32;
             let reach = (1.75 * x).min(1.0).powf(0.8) * (1.0 - 0.18 * ((x - 0.75) / 0.25).max(0.0)) + 0.035;
-            let mut long = r * reach * d.between(0.72, 1.12) * (1.0 - 0.13 * (a - lee).cos());
+            let mut long = r * reach * d.between(0.72, 1.12) * (1.0 - c.lee * (a - lee).cos());
             if ring % 2 == 1 {
                 long *= d.between(0.45, 0.8);
             }
@@ -252,8 +255,18 @@ fn conifer(c: &Conifer) -> Tree {
         ring += 1;
         z -= 0.5 / c.whorls * d.between(0.8, 1.2) * (0.55 + 0.45 * (x * 3.0).min(1.0));
     }
+    // Below, the dead branches of its youth
+    let mut z = c.base * h;
+    while z > 0.05 * h && c.base > 0.1 {
+        let (a, long) = (d.roll() * TAU, r * d.between(0.15, 0.5));
+        let foot = middle(z) + Vec3::Z * z;
+        let line = [(foot, 0.018), (foot + round(a, -0.15) * long * 0.6, 0.011), (foot + round(a + 0.15, -0.45) * long, 0.004)];
+        levels[0].tube(&line, 3, BARK, 0.3, (0.0, 0.5));
+        levels[1].tube(&[line[0], line[2]], 3, BARK, 0.3, (0.0, 0.5));
+        z -= d.between(0.12, 0.4);
+    }
     // The leader
-    for m in &mut levels {
+    for m in levels.iter_mut().filter(|_| c.whole == 1.0) {
         for k in 0..2 {
             let side = round(PI / 2.0 * k as f32, 0.0) * 0.13;
             let p = Vec3::Z * (h - 0.45);
@@ -350,7 +363,7 @@ fn broadleaf(b: &Broadleaf) -> Tree {
 
 /// The trees that stand for all, as shaders/trees.wgsl chooses among them by kind and height.
 pub fn trees() -> Vec<Tree> {
-    let spruce = |height, radius, seed, hang, base| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.7 } else { 2.9 }, hang, rise: -0.22, base });
+    let spruce = |height, radius, seed, hang, base| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.7 } else { 2.9 }, hang, rise: -0.22, base, lee: 0.17, whole: 1.0 });
     vec![
         spruce(29.0, 3.1, 1, 0.95, 0.05),
         spruce(26.0, 2.7, 2, 0.75, 0.10),
@@ -361,9 +374,12 @@ pub fn trees() -> Vec<Tree> {
         broadleaf(&Broadleaf { height: 17.0, radius: 5.6, seed: 7, layer: MAPLE, stems: 1, boughs: 34, base: 0.14, spray: 0.62 }),
         broadleaf(&Broadleaf { height: 13.0, radius: 4.0, seed: 8, layer: MAPLE, stems: 1, boughs: 27, base: 0.16, spray: 0.55 }),
         broadleaf(&Broadleaf { height: 7.5, radius: 2.3, seed: 9, layer: MAPLE, stems: 1, boughs: 19, base: 0.14, spray: 0.45 }),
-        conifer(&Conifer { height: 23.0, radius: 3.0, seed: 10, layer: LARCH, whorls: 1.1, hang: 0.45, rise: 0.05, base: 0.16 }),
+        conifer(&Conifer { height: 23.0, radius: 3.0, seed: 10, layer: LARCH, whorls: 1.1, hang: 0.45, rise: 0.05, base: 0.16, lee: 0.2, whole: 1.0 }),
         broadleaf(&Broadleaf { height: 2.6, radius: 1.7, seed: 11, layer: ALDER, stems: 6, boughs: 9, base: 0.12, spray: 0.34 }),
         broadleaf(&Broadleaf { height: 1.7, radius: 1.3, seed: 12, layer: ALDER, stems: 5, boughs: 7, base: 0.10, spray: 0.30 }),
+        // One that the storm has had, and one that grew up in the shade of others
+        conifer(&Conifer { height: 25.0, radius: 2.9, seed: 13, layer: SPRUCE, whorls: 1.5, hang: 0.9, rise: -0.25, base: 0.20, lee: 0.36, whole: 1.14 }),
+        conifer(&Conifer { height: 17.0, radius: 1.7, seed: 14, layer: SPRUCE, whorls: 1.4, hang: 0.6, rise: -0.2, base: 0.26, lee: 0.40, whole: 1.0 }),
     ]
 }
 
@@ -455,7 +471,7 @@ impl Drawing {
             let turned = n + x * s * 0.3;
             for w in outline.windows(2) {
                 let (p, q) = ([w[0][0] * s, w[0][1]], [w[1][0] * s, w[1][1]]);
-                self.triangle([heart, put(p), put(q)], [n, turned + x * p[0], turned + x * q[0]], [color * 1.25, color, color * 0.95], 0.8);
+                self.triangle([heart, put(p), put(q)], [n, turned + x * p[0], turned + x * q[0]], [color * 1.25, color, color * 0.95], 0.55);
             }
         }
         self.stroke(at - dir * size * 0.5, at + dir * size * 0.03, (size * 0.018, size * 0.018), vec3(0.16, 0.10, 0.05));
@@ -501,8 +517,8 @@ pub fn sprays() -> Vec<(Vec<Dab>, Vec3)> {
     // Spruce needles reflect some 3, 5 and 2 % (dark green, bluish by their wax), July's new shoots twice that; larch and maple more
     let spruce = (vec3(0.023, 0.039, 0.017), vec3(0.054, 0.083, 0.027));
     let larch = (vec3(0.050, 0.092, 0.030), vec3(0.085, 0.140, 0.040));
-    let maple = (vec3(0.034, 0.072, 0.017), vec3(0.060, 0.105, 0.024));
-    let alder = (vec3(0.040, 0.080, 0.020), vec3(0.070, 0.112, 0.028));
+    let maple = (vec3(0.030, 0.055, 0.018), vec3(0.049, 0.081, 0.024));
+    let alder = (vec3(0.034, 0.063, 0.020), vec3(0.057, 0.090, 0.027));
     let start = vec3(0.0, -0.98, 0.0);
     (0..SPRAYS)
         .map(|layer| {

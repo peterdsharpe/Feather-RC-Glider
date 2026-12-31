@@ -5,7 +5,7 @@ window.FeatherSimulator = (function () {
   const { Controls, Pfd, PANES, PANE_WIDTH, Canvas, colors, fix, signed, clamp, Sound, LESSONS } = window.FeatherParts;
   const { read, keep } = Controls, DEG = Math.PI / 180;
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
-  const HELP = [['On your own', 'The sticks move the ruddervators, and nothing else does.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls are damped, and the wings come back level.'], ['Held', 'The sticks ask for a bank and a speed, and both are held. Let go, and it flies straight at the trim speed. The motor fades out over a few seconds, while the nose comes down.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators directly.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls die out by themselves, the wings come back level, and the motor does not pull the nose up.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go, and the wings come level, and the airplane settles on its heading at the trim speed.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
@@ -29,6 +29,7 @@ window.FeatherSimulator = (function () {
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
       this.passed = read('lessons', {});
       this.start = { speed: null, pitch: -3, height: 1.8 }; // No speed: as the wind asks
+      this.born = performance.now();
       this.pace = 1; this.paused = false; this.ready = true; // Ready: in the pilot's hand
       this.scales = {}; this.times = {}; this.log = []; this.m = {}; this.t = {}; this.smooth = {};
       this.names = this.constructor.names;
@@ -126,7 +127,7 @@ window.FeatherSimulator = (function () {
       if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
       this.thermal = lift.length ? { x: lift[1] * Math.sin(lift[0] * DEG), y: lift[1] * Math.cos(lift[0] * DEG) } : null;
       this.pause(false);
-      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
+      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, guided: 0, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
       if (this.lesson && this.lesson.target) {
         const h = this.heading * DEG, far = s.downwind || 60;
@@ -154,7 +155,7 @@ window.FeatherSimulator = (function () {
       this.prefs.throws = (this.prefs.throws || 0) + 1;
       this.save();
       this.short = !this.lesson && this.prefs.throws <= 4 ? 12 : 0; // [s] For how long a newcomer sees what the keys do
-      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also gives full motor.</p>' : `<p>Hold <b>Space</b> for the motor${this.helped === 2 ? '' : ', with <b>↑</b> to keep the nose down'}. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
+      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also gives full motor.</p>' : `<p>Hold <b>Space</b> for the motor${this.helped ? '' : ', with <b>↑</b> to keep the nose down'}. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
       if (this.lesson && this.lesson.open) for (const p of this.panes) p.show(this.lesson.open.includes(p.id)); // Those that it is about; the pilot's own come back after it
     }
 
@@ -198,7 +199,12 @@ window.FeatherSimulator = (function () {
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
       if (this.spanPane.el.classList.contains('open') && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
       const mark = this.target || this.thermal;
-      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 12) this.thermal = null; // Found: from here on the variometer leads
+      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 6) this.thermal = null; // Found: from here on the energy rate leads
+      if (this.lesson && this.lesson.guide && !this.ready && t.time > (this.guided || 0) + 3) { // Out of the lift, the mark goes to the best that is within reach
+        this.guided = t.time;
+        const q = this.recent(5), lifts = q.length > 20 && q.reduce((s, p) => s + p.netto, 0) / q.length > 0.12, at = lifts ? [] : this.sim.lift_near();
+        if (at.length || lifts) this.thermal = at.length ? { x: at[0], y: at[1] } : null;
+      }
       t.toward = mark ? Math.atan2(mark.x - t.x, mark.y - t.y) / DEG : null;
       this.learn(t);
       t.known = this.known;
@@ -255,6 +261,7 @@ window.FeatherSimulator = (function () {
       const p = this.picture = JSON.parse(this.sim.pace()), said = this.$('[data-now]');
       if (said) said.textContent = this.pictured();
       if (p.lost) return this.lostCard(p.level);
+      if (p.wrong && !this.pictureWrong) { this.pictureWrong = true; if (performance.now() - this.born < 20000) return this.end(null, null, p.wrong); } // Later, something small may be missing: let him fly on
       if (!p.slow || this.ready || this.prefs.told_slow) return;
       this.prefs.told_slow = true;
       this.save();
@@ -516,7 +523,7 @@ window.FeatherSimulator = (function () {
     }
 
     // `text`: why, if it was not asked for
-    end(text, button) { this.dispose(); this.ended(text, button); }
+    end(text, button, wrong) { this.dispose(); this.ended(text, button, wrong); }
     dispose() {
       if (this.gone) return;
       this.gone = true;
@@ -559,6 +566,16 @@ window.FeatherSimulator = (function () {
     if (!window.featherPipelines) window.featherPipelines = () => Promise.all(made.splice(0));
   }
 
+  function oneColor(canvas) {
+    const small = document.createElement('canvas');
+    [small.width, small.height] = [64, 36];
+    const g = small.getContext('2d', { willReadFrequently: true });
+    g.drawImage(canvas, 0, 0, 64, 36);
+    const all = g.getImageData(0, 0, 64, 36).data, low = [255, 255, 255], high = [0, 0, 0];
+    for (let i = 0; i < all.length; i++) if (i % 4 < 3) { low[i % 4] = Math.min(low[i % 4], all[i]); high[i % 4] = Math.max(high[i % 4], all[i]); }
+    return high.every((v, k) => v - low[k] < 8);
+  }
+
   // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
   async function start(box, { files, design, kit, ended, tell }) {
     const module = window.featherModule();
@@ -573,6 +590,9 @@ window.FeatherSimulator = (function () {
     const small = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; // A phone or tablet
     const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('once', {}).picture || read('prefs', {}).picture || '', small, tell);
     keep('once', {});
+    // A browser may refuse a part of the picture without a word, and show the instruments over nothing
+    sim.draw(0);
+    if (oneColor(canvas)) { sim.close(); sim.free(); throw 'picture: the whole canvas has one color'; }
     Flight.names = module.Simulator.telemetry_names().split(' ');
     const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(await cardOf()), table);
     performance.mark('feather flies');

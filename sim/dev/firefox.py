@@ -7,7 +7,7 @@ import argparse, functools, http.server, json, queue, sys, threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from chrome import _powershell, turn  # noqa: E402
+from chrome import LOOK, _powershell, turn  # noqa: E402
 
 EXE = r"C:\Program Files\Mozilla Firefox\firefox.exe"
 PREFS = {"browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False, "app.update.enabled": False, "browser.aboutwelcome.enabled": False}
@@ -17,7 +17,7 @@ addEventListener('error', e => say({ error: e.message })); addEventListener('unh
 addEventListener('load', async () => {
   say({ page: 'loaded', WebGPU: !!navigator.gpu });
   Object.defineProperty(document, 'hidden', { get: () => false }); Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
-  const ask = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function (...a) { return (device = await ask.apply(this, a)); };
+  const ask = GPUAdapter.prototype.requestDevice; GPUAdapter.prototype.requestDevice = async function (...a) { device = await ask.apply(this, a); device.addEventListener('uncapturederror', e => say({ error: 'WebGPU: ' + e.error.message.slice(0, 1500) })); return device; };
   const asked = [], bell = new MessageChannel(), first = performance.now(); let k = 0;
   bell.port1.onmessage = () => { const now = performance.now(), at = Math.floor((now - first) * 0.06); if (at > k) { k = at; for (const f of asked.splice(0)) f(first + k / 0.06); } bell.port2.postMessage(0); };
   window.requestAnimationFrame = f => asked.push(f); bell.port2.postMessage(0);
@@ -42,6 +42,7 @@ addEventListener('load', async () => {
     delete flight.sim.due; gaps.sort((a, b) => a - b);
     await say({ pictures: gaps.length / 5, refreshes: n / 5, median: gaps[gaps.length >> 1], late: gaps[Math.floor(gaps.length * .95)], longest: gaps[gaps.length - 1], pace: flight.sim.pace() });
   }
+  { const [low, high] = %s; await say(high - low < 8 ? { error: `the canvas has one color: green ${low} to ${high}` } : { canvas: `green from ${low} to ${high}` }); }
   say({ done: flight.sim.times() + ' canvas ' + flight.canvas.width + ' x ' + flight.canvas.height });
 });</script></body>"""
 
@@ -52,7 +53,7 @@ def main():
     a.add_argument("--seconds", type=int, default=25)
     a.add_argument("--burden", type=int, default=0, help="steps of a computation that the graphics card does besides: a slower one")
     a = a.parse_args()
-    said, script = queue.Queue(), SCRIPT % (a.burden, a.seconds // 5)
+    said, script = queue.Queue(), SCRIPT % (a.burden, a.seconds // 5, LOOK)
 
     class Page(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
@@ -77,6 +78,7 @@ def main():
     server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), functools.partial(Page, directory=str(a.package.resolve())))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     folder = "$env:TEMP\\feather-firefox-rig"
+    good = False
     with turn(True):
         try:
             prefs = "; ".join(f'user_pref("{k}", {json.dumps(v)})' for k, v in PREFS.items()) + ";"
@@ -86,6 +88,7 @@ def main():
                 o = said.get(timeout=150)
                 print({k: round(v, 1) if isinstance(v, float) else v for k, v in o.items()}, flush=True)
                 if "done" in o or "error" in o:
+                    good = "done" in o
                     break
         except queue.Empty:
             print("Firefox said nothing more")
@@ -93,6 +96,7 @@ def main():
             _powershell("$own = Get-CimInstance Win32_Process -Filter \"Name='firefox.exe'\" | Where-Object { $_.CommandLine -like '*feather-firefox-rig*' }; foreach ($p in $own) { "
                         "Get-CimInstance Win32_Process -Filter \"ParentProcessId=$($p.ProcessId)\" | Where-Object { $_.Name -eq 'firefox.exe' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; "
                         f"Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue }}; Start-Sleep 1; Remove-Item -Recurse -Force {folder} -ErrorAction SilentlyContinue")
+    sys.exit(not good)  # An error of WebGPU's, an empty canvas, or silence: it fails
 
 
 if __name__ == "__main__":

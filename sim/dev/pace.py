@@ -6,7 +6,7 @@ import argparse, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from chrome import chrome  # noqa: E402
+from chrome import LOOK, chrome  # noqa: E402
 from shot import serve  # noqa: E402
 
 COUNT = """async () => {
@@ -63,9 +63,12 @@ def main():
         page.evaluate("flight.sim.times()")  # From now on by pass, which costs a little
         page.wait_for_timeout(1500)
         print(page.evaluate("flight.sim.times()"))
+        low, high = page.evaluate(LOOK)
         if a.shot:
             page.screenshot(path=a.shot, quality=85)
     print("\n".join(dict.fromkeys(said)) or "nothing on the console")
+    if high - low < 8 or any("WebGPU: " in s for s in said):
+        sys.exit(f"The picture is wrong: green from {low} to {high}, or the errors above")
 
 
 if __name__ == "__main__":

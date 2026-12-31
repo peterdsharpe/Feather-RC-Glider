@@ -5,7 +5,7 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-        Arc,
+        Arc, Mutex, PoisonError,
     },
 };
 
@@ -45,6 +45,8 @@ pub struct Simulator {
     done: Arc<AtomicUsize>,
     /// The graphics card, or its driver, gave up.
     lost: Arc<AtomicBool>,
+    /// The first thing that WebGPU refused: something of the picture is then missing.
+    wrong: Arc<Mutex<Option<String>>>,
     /// What the graphics card took for the trial before the start [ms].
     trial: f64,
     airplane: Airplane,
@@ -135,7 +137,13 @@ impl Simulator {
         let lost = Arc::new(AtomicBool::new(false));
         let told = lost.clone();
         device.set_device_lost_callback(move |_, _| told.store(true, Relaxed));
-        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| web_sys::console::error_1(&format!("WebGPU: {e}").into())));
+        let wrong = Arc::new(Mutex::new(None));
+        let told = wrong.clone();
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+            let text = format!("WebGPU: {e}");
+            web_sys::console::error_1(&text.as_str().into());
+            told.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert(text);
+        }));
         let mut config = surface.get_default_config(&adapter, size.0, size.1).ok_or_else(|| error("this canvas cannot be drawn to"))?;
         config.format = config.format.remove_srgb_suffix();
         surface.configure(&device, &config);
@@ -164,12 +172,15 @@ impl Simulator {
         let telemetry = airplane.telemetry(&air, ground.as_ref());
         let pace = Some(Pace::new(own, level, most as f64, renderer.tells()).from_size(scale as f64));
         let mut made = Simulator {
-            surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
+            surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, wrong, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         };
         mark("air");
         pipelines().await;
         mark("pipelines");
         made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
+        if let Some(text) = made.wrong() {
+            return Err(error(format!("picture: {text}")));
+        }
         Ok(made)
     }
 
@@ -225,6 +236,9 @@ impl Simulator {
         (self.shown, self.cameras) = (Shown::default(), Cameras::default());
     }
 
+    fn wrong(&self) -> Option<String> {
+        self.wrong.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
     fn follow_pace(&mut self) {
         if let Some(pace) = &self.pace {
             self.renderer.set_quality(Quality { level: pace.level(), scale: pace.scale() });
@@ -363,7 +377,7 @@ impl Simulator {
     pub fn pace(&self) -> String {
         let ((width, height), level) = (self.renderer.size(), format!("{:?}", self.renderer.quality().level).to_lowercase());
         let (rate, slow, thirty, changes) = self.pace.as_ref().map_or((0.0, false, false, 0), |pace| (pace.rate(), pace.slow(), pace.thirty(), pace.changes));
-        serde_json::json!({ "level": level, "width": width, "height": height, "rate": rate, "slow": slow, "thirty": thirty, "changes": changes, "lost": self.lost.load(Relaxed), "trial": self.trial }).to_string()
+        serde_json::json!({ "level": level, "width": width, "height": height, "rate": rate, "slow": slow, "thirty": thirty, "changes": changes, "lost": self.lost.load(Relaxed), "wrong": self.wrong(), "trial": self.trial }).to_string()
     }
     /// For a scene that stands still (`advance` not called): the frames are averaged, and after a second or so are as sharp and smooth as can be.
     pub fn set_still(&mut self, still: bool) {
@@ -416,14 +430,14 @@ impl Simulator {
         let z = self.ground.height(0.0, 0.0) + height;
         let places: Vec<(f64, f64, DVec3)> = (0..32)
             .map(|k| {
-                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 35.0 + 20.0 * (k / 16) as f64);
+                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 20.0 + 15.0 * (k / 16) as f64);
                 (heading, far, DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0))
             })
             .collect();
         for wait in 0..180 {
             let time = self.time + wait as f64 * 10.0;
             // As it is reached, and still later: a moment for all places, since the air lists its thermals for each moment anew
-            let [first, later] = [20.0, 60.0].map(|ahead| places.iter().map(|p| self.air.updraft_at(p.2, time + ahead)).collect::<Vec<f64>>());
+            let [first, later] = [10.0, 60.0].map(|ahead| places.iter().map(|p| self.air.updraft_at(p.2, time + ahead)).collect::<Vec<f64>>());
             let climb = |k: usize| first[k].min(later[k]);
             let best = (0..places.len()).max_by(|&a, &b| climb(a).total_cmp(&climb(b))).unwrap_or(0);
             if climb(best) > 0.6 {
@@ -432,6 +446,19 @@ impl Simulator {
             }
         }
         vec![]
+    }
+
+    /// Where the air rises best within reach of the airplane now: x, y [m] and the climb [m/s], a far one counting less. Nothing if none does.
+    pub fn lift_near(&self) -> Vec<f32> {
+        let here = self.airplane.pose().position;
+        let worth = |k: usize| {
+            let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, [12.0, 28.0, 48.0, 72.0, 100.0][k / 16]);
+            let p = here + DVec3::new(far * heading.sin(), far * heading.cos(), -far / 10.0);
+            let climb = if p.z > self.ground.height(p.x, p.y) + 5.0 { self.air.updraft_at(p, self.time) } else { 0.0 };
+            (p, climb, climb - 0.004 * far)
+        };
+        let best = (0..80).map(worth).max_by(|a, b| a.2.total_cmp(&b.2)).filter(|b| b.2 > 0.35);
+        best.map_or(vec![], |(p, climb, _)| [p.x, p.y, climb].map(|v| v as f32).to_vec())
     }
 
     /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].

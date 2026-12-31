@@ -7,13 +7,14 @@ struct Out {
   @location(4) at: vec4f,    // t, across, how far, height over the canopy's
   @location(5) motion: vec2f,
   @location(6) @interpolate(flat) kind: u32,
+  @location(7) @interpolate(flat) up: vec3f, // Of the canopy that it stands in
 };
-fn blade_out(b: Blade, i: u32) -> Out {
-  let p = blade_point(b, i, u32(b.more.y * 16.0 + 0.5) , 1.0);
+fn blade_out(b: Blade, i: u32, rows: u32) -> Out {
+  let p = blade_point(b, i, rows, 1.0);
   let height = (p.at.z - b.root.z) / max(b.more.w * 0.8, 0.03);
-  return Out(globals.view_proj * vec4f(p.at, 1.0), p.at, p.along, b.side, vec4f(b.color.rgb * b.color.rgb, b.color.a), vec4f(p.t, p.across, b.more.z, height), motion_of(p.at, vec3f(b.moved, 0.0) * p.t * p.t), u32(b.more.x * 8.0 + 0.5));
+  return Out(globals.view_proj * vec4f(p.at, 1.0), p.at, p.along, b.side, vec4f(b.color.rgb * b.color.rgb, b.color.a), vec4f(p.t, p.across, b.more.z, height), motion_of(p.at, vec3f(b.moved, 0.0) * p.t * p.t), blade_kind(b), vec3f(0.0, 0.0, 1.0));
 }
-@vertex fn vs(b: Blade, @builtin(vertex_index) i: u32) -> Out { return blade_out(b, i); }
+@vertex fn vs(b: Blade, @builtin(vertex_index) i: u32) -> Out { return blade_out(b, i, u32(b.more.y * 16.0 + 0.5)); }
 @fragment fn fs(v: Out) -> GBuffer {
   let side = vec3f(v.side, 0.0);
   let along = normalize(v.along);
@@ -27,7 +28,8 @@ fn blade_out(b: Blade, i: u32) -> Out {
   // for many leaves, whose mean faces up: one blade after another goes over to that
   let sunny = select(-1.0, 1.0, dot(n, globals.light.xyz) > 0.0);
   let whole = fract(v.side.x * 917.3) < 0.9 * smoothstep(0.0, 0.6, far);
-  n = normalize(mix(n, vec3f(0.0, 0.0, select(sunny, 1.0, whole)), select(0.32, 0.8, whole)));
+  n = normalize(mix(n, vec3f(0.0, 0.0, sunny), 0.32));
+  if (whole) { n = normalize(mix(n, v.up, 0.8)); }
   n = no_mirror(n, view);
   let t = v.at.x;
   var color = v.color.rgb;

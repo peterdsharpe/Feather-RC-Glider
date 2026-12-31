@@ -28,7 +28,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     hollow = 2.0 * open_.yz - 1.0;
   }
 
-  let steep = smoothstep(0.70, 0.54, normal.z + 0.06 * (noise.y - 0.5));
+  let steep = smoothstep(0.66, 0.55, normal.z + 0.06 * (noise.y - 0.5));
   if (steep > 0.0 && distance < 9000.0) { // Bare rock, seen from the side it faces most
     let away = steep * (1.0 - smoothstep(4000.0, 9000.0, distance));
     let west = abs(normal.x) > abs(normal.y);
