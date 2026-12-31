@@ -233,6 +233,13 @@ impl Simulator {
         self.sense();
     }
 
+    /// The air at the pilot's hand: the mean wind, to the east and to the north, and the gusts' rms [m/s].
+    pub fn air_at_hand(&self) -> Vec<f32> {
+        let hand = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 1.8);
+        let wind = self.air.mean_wind(hand);
+        [wind.x, wind.y, self.air.gust_rms(hand)].map(|v| v as f32).to_vec()
+    }
+
     /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].
     pub fn set_help(&mut self, level: u32, speed: f64) {
         let help = [Help::None, Help::Damped, Help::Held][level.min(2) as usize];

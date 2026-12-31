@@ -39,8 +39,8 @@
     ///// How to throw
 
     launchSheet(el) {
-      const s = this.start, W = 460, H = 190, hand = [90, 118], px = 62; // [px per m/s]
-      el.insertAdjacentHTML('beforeend', `<h2>How to throw</h2><p>Drag from the hand: the longer the arrow, the faster the throw. A good one is level and as fast as the airplane glides. Let go to throw.</p>
+      const s = { ...this.start, speed: this.start.speed || Math.round(10 * this.thrown.speed) / 10 }, W = 460, H = 190, hand = [90, 118], px = 62; // [px per m/s]
+      el.insertAdjacentHTML('beforeend', `<h2>How to throw</h2><p>Drag from the hand: the longer the arrow, the faster the throw. A good one is level and as fast as the airplane glides. Let go to throw. It goes into the wind, now ${fix(this.thrown.wind, 1)} m/s at your hand${this.thrown.gusts > 0.15 ? `, with gusts of ${fix(2 * this.thrown.gusts, 1)} m/s: throw a little faster` : ''}.</p>
         <svg class="throw" viewBox="0 0 ${W} ${H}"><path d="M0 172H${W}" stroke="var(--rule)" stroke-width="2"/><circle cx="66" cy="78" r="9" fill="var(--context)"/><path d="M66 88V134M66 134L56 170M66 134L76 170M66 98L${hand}" stroke="var(--context)" stroke-width="5" stroke-linecap="round" fill="none"/><g data-glider></g><text x="${W - 10}" y="22" text-anchor="end" data-throw></text></svg>
         ${slider('speed', 'Speed', s.speed, 1.2, 5, 0.1, v => `${fix(v, 1)} m/s`)}${slider('pitch', 'Angle', s.pitch, -20, 30, 1, v => `${signed(v, 0)}°`)}
         <h3>Or start in the air</h3><div class="choices">${choices('height', [[1.8, 'From the hand'], [20, '20 m'], [50, '50 m'], [100, '100 m'], [200, '200 m']], s.height)}</div>
@@ -51,7 +51,7 @@
         svg.querySelector('[data-throw]').textContent = `${fix(s.speed, 1)} m/s, ${signed(s.pitch, 0)}°`;
         for (const [k, v, t] of [['speed', s.speed, `${fix(s.speed, 1)} m/s`], ['pitch', s.pitch, `${signed(s.pitch, 0)}°`]]) { const q = el.querySelector(`[data-set=${k}]`); q.value = v; q.parentNode.querySelector('output').textContent = t; }
       };
-      const again = () => { this.lesson = null; this.prepare(); };
+      const again = () => { this.lesson = null; this.start = { ...s }; this.prepare(); };
       show();
       this.listen(el, (k, v) => { s[k] = v; show(); again(); });
       el.querySelectorAll('[data-height]').forEach(b => { b.onclick = () => { s.height = +b.dataset.height; again(); this.sheet('launch'); this.sheet('launch'); }; });

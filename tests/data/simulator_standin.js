@@ -18,6 +18,7 @@ let wasm_bindgen = (function () {
     weather_fields() { return JSON.stringify([{ name: 'hour', label: 'Time of day', unit: 'h', min: 4, max: 21, step: 0.25, help: '' }, { name: 'wind_speed', label: 'Wind', unit: 'm/s', min: 0, max: 8, step: 0.1, help: 'The mean wind.' }]); }
     weather_presets() { return JSON.stringify([['Dawn calm', { hour: 5.5, wind_speed: 0.2 }, 'The air stands.']]); }
     listener() { return new Float32Array(9); }
+    air_at_hand() { return new Float32Array([0, -0.5, 0.1]); }
     flown() { return Float32Array.from(this.sticks); }
     close() { this.closed = true; }
     free() { this.freed = this.closed; }

@@ -33,6 +33,8 @@ pub struct Line {
     pub to: DVec3,
     pub color: [f32; 3],
     pub width: [f32; 2],
+    /// How it moved since the last picture [m]: 0 for what stands in the world.
+    pub moved: DVec3,
     pub opacity: [f32; 2],
 }
 

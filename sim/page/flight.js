@@ -7,6 +7,8 @@ window.FeatherSimulator = (function () {
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Round the airplane, as you turn it']];
   const HELP = [['On your own', 'The sticks move the ruddervators, and nothing else does.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls are damped, and the wings come back level.'], ['Held', 'The sticks ask for a bank and a speed, and both are held. Let go, and it flies straight at the trim speed.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
+  // The first weather that a newcomer gets: an early morning in July, nearly calm
+  const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
   const KEEP = ['time', 'x', 'y', 'z', 'height', 'above_launch', 'airspeed', 'ground_speed', 'vx', 'vy', 'vz', 'bank', 'pitch', 'heading', 'alpha', 'beta', 'load_factor', 'cl', 'cd', 'lift_to_drag', 'energy', 'vario', 'netto', 'drain', 'push', 'own_sink', 'elevator', 'rudder', 'throttle', 'rpm', 'charge_used', 'wind_x', 'wind_y', 'wind', 'bending_share', 'stalled_left', 'stalled_right', 'phase'];
   const UNITS = { time: 's', x: 'm east', y: 'm north', z: 'm', height: 'm', above_launch: 'm', airspeed: 'm/s', ground_speed: 'm/s', vx: 'm/s', vy: 'm/s', vz: 'm/s', bank: 'deg', pitch: 'deg', heading: 'deg', alpha: 'deg', beta: 'deg', load_factor: 'g', energy: 'm', vario: 'm/s', netto: 'm/s', drain: 'm/s', push: 'm/s', own_sink: 'm/s', rpm: 'rev/min', charge_used: 'mAh', wind_x: 'm/s', wind_y: 'm/s', wind: 'm/s' };
 
@@ -24,9 +26,9 @@ window.FeatherSimulator = (function () {
       this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
       this.level = this.prefs.picture || guess;
       this.dihedral = (design.params || {}).wing_dihedral;
-      this.weather = { ...JSON.parse(sim.weather()), ...read('weather', {}) };
+      this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
       this.passed = read('lessons', {});
-      this.start = { speed: 2.4, pitch: -3, height: 1.8 };
+      this.start = { speed: null, pitch: -3, height: 1.8 }; // No speed: as the wind asks
       this.pace = 1; this.paused = false; this.ready = true; // Ready: in the pilot's hand
       this.scales = {}; this.log = []; this.m = {}; this.t = {}; this.smooth = {};
       this.names = this.constructor.names;
@@ -114,9 +116,10 @@ window.FeatherSimulator = (function () {
 
     // In the hand, before the throw; a lesson's start may be in the air
     prepare() {
-      const s = this.lesson ? { speed: null, pitch: -3, ...this.lesson.start } : this.start, high = s.height > 3, w = this.wind(), known = this.known;
-      const speed = s.speed || (known ? known.least.V : 2.4);
-      this.heading = Math.hypot(w[0], w[1]) > 0.15 ? (Math.atan2(-w[0], -w[1]) / DEG + 360) % 360 : 60; // Into the wind, else along the valley
+      const s = this.lesson ? { speed: null, pitch: -3, ...this.lesson.start } : this.start, high = s.height > 3, [east, north, gusts] = this.sim.air_at_hand(), known = this.known;
+      // As a pilot throws: into the wind, and faster in gusts
+      const speed = s.speed || (known ? known.least.V : 2.45) + Math.min(1, 1.5 * gusts);
+      this.heading = Math.hypot(east, north) > 0.05 ? (Math.atan2(-east, -north) / DEG + 360) % 360 : 60; // (No wind: along the valley)
       this.pause(false);
       Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
@@ -133,6 +136,7 @@ window.FeatherSimulator = (function () {
       const help = `<span class="seg">${HELP.map(([n, what], k) => `<button type="button" data-help="${k}" aria-pressed="${this.prefs.help === k}" title="${what}">${n}</button>`).join('')}</span><br><small>${HELP[this.prefs.help][1]}</small>`;
       this.asked = `${L ? `<h3>${L.name}</h3><p>${L.aim}</p><p class="aim"><b>Watch:</b> ${L.watch}</p>` : '<h3>Ready to launch</h3>'}<p>Help with the sticks: ${help}</p><div class="bar"><button type="button" data-do="throw"><b>${high ? 'Fly' : 'Throw'}</b> (Enter)</button>${L ? '<button type="button" data-do="leave">Leave the lesson</button>' : '<button type="button" data-sheet="lessons">Lessons</button><button type="button" data-sheet="launch">How to throw</button>'}</div>`;
       this.tell(this.asked);
+      this.thrown = { speed, wind: Math.hypot(east, north), gusts };
     }
     throwIt() {
       if (!this.ready) return;
@@ -144,7 +148,6 @@ window.FeatherSimulator = (function () {
       this.frames = 0;
       if (this.lesson) for (const p of this.panes) if ((this.lesson.open || []).includes(p.id)) p.open(true);
     }
-    wind() { const w = this.weather, a = w.wind_from * DEG; return [-Math.sin(a) * w.wind_speed, -Math.cos(a) * w.wind_speed]; }
 
     ///// Numbers
 
@@ -319,7 +322,7 @@ window.FeatherSimulator = (function () {
         pause: () => this.pause(!this.paused), back: () => { this.goBack(5); if (!this.ready) this.pause(false); },
         sound: () => this.noise(!this.sound.on), full: () => this.full(!this.before), view: () => this.view(VIEWS[(VIEWS.findIndex(v => v[0] === this.prefs.view) + 1) % 4][0]),
         fold: () => { const folded = this.box.classList.toggle('folded'), b = this.$('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
-        leave: () => { this.lesson = null; this.shut(); this.setWeather(read('weather', {})); this.prepare(); },
+        leave: () => { this.lesson = null; this.shut(); this.setWeather(read('weather', FIRST)); this.prepare(); },
         trim: () => this.trimTo(), close: () => this.shut(), mouse: () => this.flyByMouse(!this.controls.mouse.on),
         csv: () => this.csv(), end: () => this.end(),
       };
