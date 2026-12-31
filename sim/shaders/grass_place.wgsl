@@ -22,7 +22,7 @@ struct Head {
   axis: vec4f,   // Unit; turn about it [rad]
   moved: vec2f,
   tint: u32,
-  far: f32,
+  far: f32,    // 1: a few strokes that stand for a flower
 };
 
 @group(1) @binding(0) var<uniform> params: Params;
@@ -37,7 +37,7 @@ const LEVELS = 8u;
 const TILES = 48u;     // Along a level's side
 const BLADES = 16;     // Along a tile's side
 const LEAN_SIDE = 128.0;
-const GAIN = 2.6; // So that a meadow is as light as the ground's picture of it (measured)
+const GAIN = vec3f(3.1, 2.7, 3.4); // So that a meadow has the light and the color of the ground's picture of it (measured)
 const SHADOWED = 7.5; // As far as the first cascade goes [m]; and about every second blade only, for the light that goes through them
 const BLADE_BINS = 4u; // Near to far, and those near enough to throw shadows
 const BLADE_FIRST = array(0u, 50000u, 200000u, 500000u);
@@ -264,5 +264,5 @@ fn grow_blade(o: Spot, g: Grows) {
   let bin = BLADE_BINS + kind * 2u + select(1u, 0u, near);
   let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
   if (i >= HEAD_ROOM) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
-  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(tint, 1.0)), far);
+  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(tint, 1.0)), select(1.0, far, near));
 }

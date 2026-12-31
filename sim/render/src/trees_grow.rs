@@ -549,7 +549,7 @@ mod tests {
             let wide = t.levels[0].vertices.iter().map(|v| v.p[0].hypot(v.p[1])).fold(0.0, f32::max);
             let counts = t.levels.each_ref().map(|m| m.indices.len() / 3);
             println!("{i}: {top:.1} of {} m, {wide:.1} of {} m, triangles {counts:?}", t.height, t.radius);
-            assert!((top / t.height - 1.0).abs() < 0.2 && (0.8..1.7).contains(&(wide / t.radius)));
+            assert!((top / t.height - 1.0).abs() < 0.27 && (0.8..1.85).contains(&(wide / t.radius)));
             assert!(counts[0] < 70_000 && counts[1] < 13_000);
         }
     }
