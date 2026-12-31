@@ -29,7 +29,7 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
 // A forest from afar is many trees deep: the smaller they are on the screen, the fewer stand for all, the low ones gone first, and each somewhat wider.
 // How much so; 0: not this one
 fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
-  let share = clamp(pixels / forest.view.w, 0.25, 1.0);
+  let share = clamp(pixels / 30.0, 0.25, 1.0);
   let rank = mix(fract(t.seed.x * 61.7), 1.0 - saturate(height / 32.0), 0.4);
   return saturate((share * 1.15 - rank) / 0.15) / sqrt(share);
 }
@@ -43,13 +43,12 @@ fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
   let middle = t.rel + vec3f(0.0, 0.0, size.y * 0.5);
   let radius = length(vec2f(size.x, size.y * 0.5));
   let distance = max(length(middle), 0.1);
-  let wind = wind_at(t.rel.xy + globals.eye.xy);
-
   let v = (globals.view * vec4f(middle, 1.0)).xyz;
   let k = vec2f(globals.lens.x * globals.lens.y, globals.lens.x);
   let out = (abs(v.xy) + v.z * k) / sqrt(1.0 + k * k);
   let pixels = max(size.y, 4.0 * size.x) * forest.view.x / distance; // Its height, or as much more as a wide crown gets of its picture's width
   if (v.z < radius && all(out < vec2f(radius)) && pixels > 1.2) {
+    let wind = wind_at(t.rel.xy + globals.eye.xy);
     // Whole down to so many pixels of height, gone at 0.85 of it
     let steps = array(forest.view.y, forest.view.z);
     let ends = array(130.0, 450.0); // However near a zoomed view brings them [m]
@@ -75,7 +74,6 @@ fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
   let size = vec2f(s.w * t.scale.x, s.z * t.scale.y);
   let middle = t.rel + vec3f(0.0, 0.0, size.y * 0.5);
   let radius = length(vec2f(size.x, size.y * 0.5));
-  let wind = wind_at(t.rel.xy + globals.eye.xy);
   for (var c = 0u; c < 4u; c++) {
     let m = globals.cascades[c];
     let p = (m * vec4f(middle, 1.0)).xyz;
@@ -83,6 +81,7 @@ fn stands_for(t: Tree, height: f32, pixels: f32) -> f32 {
     let deep = radius * length(vec3f(m[0].z, m[1].z, m[2].z));
     if (any(abs(p.xy) > vec2f(1.0 + r)) || p.z < -deep || p.z > 1.0 + deep) { continue; }
     if (radius < globals.cascade_texel[c] * 0.6) { continue; }
-    if (c < 2u) { emit(NEAR_SHADOW + c * KINDS + t.shape, Instance(i, 1.0, wind)); } else { emit(FAR_SHADOW + c - 2u, Instance(i, 1.0, wind)); }
+    let wind = wind_at(t.rel.xy + globals.eye.xy);
+    if (f32(c) < forest.view.w) { emit(NEAR_SHADOW + c * KINDS + t.shape, Instance(i, 1.0, wind)); } else { emit(FAR_SHADOW + c, Instance(i, 1.0, wind)); }
   }
 }
