@@ -112,7 +112,7 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
     let e = extinction(air) + mist;
     let near = at < 40000.0 && z < 6000.0;
     var lit = through_mist(z, light.z);
-    if (near) { lit *= cloud_light(dir * at); }
+    if (near) { lit *= cloud_light(dir * at) * terrain_shadow(dir * at); }
     let mu = (dot(dir, light) * at + (PLANET + h) * light.z) / (PLANET + hs);
     var s_ = source(air, mist, hs, dot(dir, light), mu, globals.light.w, lit, globals.light.w * SUN_COLOR * multiple(hs, mu) * under_clouds(z));
     if (night && globals.light.w != globals.sun.w) { // The sun's last light, on top of the moon's
@@ -154,7 +154,7 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
     var mist = mist_strength() * mist_profile(z);
     if (mist > 1e-6) { mist *= mist_patches(globals.eye.xyz + dir * at); }
     let e = extinction(air) + mist;
-    let lit = through_mist(z, light.z) * cloud_light(dir * at);
+    let lit = through_mist(z, light.z) * cloud_light(dir * at) * terrain_shadow(dir * at);
     let s = source(air, mist, hs, c, light.z, globals.light.w, lit, around);
     let step = exp(-e * (t - before));
     sum += through * s * (1.0 - step) / max(e, vec3f(1e-12));
