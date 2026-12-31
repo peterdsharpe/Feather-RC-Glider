@@ -36,6 +36,8 @@ pub enum Into {
     Shadow,
     /// Over the lit picture, tested against its depth, premultiplied.
     Glass,
+    /// Of the G-buffer only the motion, for what `Glass` lays over it later; tested against the depth, not written to it.
+    Motion,
     /// A picture of the layer's own, HDR with depth and 4 samples a texel: opaque, or over it as `Glass`.
     Own { glass: bool },
     /// A whole target of its own, no depth.
@@ -82,6 +84,7 @@ impl Gpu {
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         let targets: Vec<_> = match d.into {
             Into::Opaque => GBUFFER.iter().map(|&f| plain(f)).collect(),
+            Into::Motion => GBUFFER.iter().map(|&format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: if format == GBUFFER[3] { wgpu::ColorWrites::ALL } else { wgpu::ColorWrites::empty() } })).collect(),
             Into::Shadow => vec![],
             Into::Own { glass: false } => vec![plain(HDR)],
             Into::Glass | Into::Own { glass: true } => vec![Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
@@ -90,7 +93,7 @@ impl Gpu {
         let depth = |write, compare, bias| wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: Default::default(), bias };
         let depth_stencil = match d.into {
             Into::Opaque | Into::Own { glass: false } => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
-            Into::Glass | Into::Own { glass: true } => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
+            Into::Glass | Into::Motion | Into::Own { glass: true } => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
             Into::Shadow => Some(depth(true, wgpu::CompareFunction::LessEqual, wgpu::DepthBiasState { constant: 1, slope_scale: 1.5, clamp: 0.0 })),
             Into::Target(_) => None,
         };

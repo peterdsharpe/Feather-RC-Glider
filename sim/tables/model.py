@@ -294,7 +294,7 @@ def main():
             if not far:
                 thin = min(part.get("thin") or 9.0, 9.0) if look == "balsa" else 9.0
                 thin = 0.4 if part["name"].startswith("dbox") else thin
-                grain = part.get("grain") or [0, 0, 0]
+                grain = part.get("grain") or np.linalg.svd(part["points"] - part["points"].mean(axis=0), full_matrices=False)[2][0]  # Else its length
                 table.append([*grain, MATERIALS.index(material), (k * 0.6180339887) % 1, thin, 0, 0])
             elif HIDDEN.search(part["name"]):
                 continue

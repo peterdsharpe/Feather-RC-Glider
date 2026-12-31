@@ -3,7 +3,7 @@
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec4};
 
-use crate::{gpu::Gpu, Scene};
+use crate::{gpu::Gpu, Quality, Scene};
 
 /// As `Globals` in shaders/common.wgsl.
 #[repr(C)]
@@ -45,6 +45,8 @@ pub struct Frame<'a> {
     pub gpu: &'a Gpu,
     pub scene: &'a Scene,
     pub globals: &'a Globals,
+    /// How much detail the viewer's machine can have; it may change from one frame to the next.
+    pub quality: Quality,
     pub plain: &'a wgpu::BindGroup,
     pub world: &'a wgpu::BindGroup,
     pub encoder: &'a mut wgpu::CommandEncoder,

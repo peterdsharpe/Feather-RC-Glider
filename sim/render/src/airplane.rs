@@ -1,5 +1,5 @@
 //! The airplane as its CAD has it, where the flight puts it: close by as solid parts and clear film in the world's own passes; from afar, where a
-//! wing is thinner than a pixel, as a small picture of its own with 64 samples or more to a pixel, laid over the world by what it covers.
+//! wing is thinner than a pixel, as a small picture of its own with 36 samples or more to a pixel, laid over the world by what it covers.
 
 use bytemuck::{Pod, Zeroable};
 use flight::{airplane::WING_STATIONS, Pose};
@@ -12,20 +12,21 @@ use crate::{
     Assets,
 };
 
-pub const SHADERS: &[Source] = &[OPAQUE, SHADOW, FILM, BLUR, FAR, OVER];
+pub const SHADERS: &[Source] = &[OPAQUE, SHADOW, FILM, BLUR, FAR, OVER, DRIFT];
 const OPAQUE: Source = wgsl!("common.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_opaque.wgsl");
 const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "airplane.wgsl", "airplane_shadow.wgsl");
 const FILM: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_film.wgsl");
 const BLUR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_blur.wgsl");
 const FAR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_far.wgsl");
-const OVER: Source = wgsl!("common.wgsl", "airplane_over.wgsl");
+const OVER: Source = wgsl!("common.wgsl", "airplane_far_window.wgsl", "airplane_over.wgsl");
+const DRIFT: Source = wgsl!("common.wgsl", "airplane_far_window.wgsl", "airplane_drift.wgsl");
 
 /// Where the onboard camera sits, body axes from the center of gravity [m]: on the fin's mount, over the boom, the whole wing and its flex ahead.
 pub const ONBOARD: DVec3 = DVec3::new(-0.42, 0.0, -0.11);
 
-/// The far picture's side [texels], and up to how many pixels the airplane has there: at the most, it has 4 texels of 4 samples to a pixel each way.
+/// The far picture's side [texels], and up to how many pixels the airplane has there: at the most, it has 3 x 3 texels of 4 samples to a pixel.
 const FAR_SIDE: u32 = 1024;
-const FAR_PIXELS: f64 = 256.0;
+const FAR_PIXELS: f64 = 340.0;
 /// A sphere round the airplane: its center in geometry axes, its radius [m].
 const CENTER: DVec3 = DVec3::new(0.2, 0.0, 0.05);
 const RADIUS: f64 = 0.8;
@@ -76,7 +77,8 @@ pub struct Airplane {
     shadow: wgpu::RenderPipeline,
     film_shadow: wgpu::RenderPipeline,
     over: wgpu::RenderPipeline,
-    /// Where the far picture is on the screen: its corner and side [px], and texels to a pixel.
+    drift: wgpu::RenderPipeline,
+    /// Of the far picture (`Window` in shaders/airplane_far_window.wgsl).
     window: wgpu::Buffer,
     over_group: wgpu::BindGroup,
     picture: [wgpu::TextureView; 3],
@@ -199,13 +201,14 @@ impl Airplane {
         };
         let picture = [picture("airplane from afar, sampled", HDR, 4), picture("airplane from afar", HDR, 1), picture("airplane from afar, depth", DEPTH, 4)];
         let over_layout = gpu.layout("airplane from afar", both, &[bind::UNIFORM, bind::TEXTURE, bind::DEPTH_SAMPLES]);
-        let window = gpu.empty_buffer("airplane from afar", 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let window = gpu.empty_buffer("airplane from afar", 48, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let over_group = gpu.group(
             "airplane from afar",
             &over_layout,
             &[window.as_entire_binding(), wgpu::BindingResource::TextureView(&picture[1]), wgpu::BindingResource::TextureView(&picture[2])],
         );
         let over = gpu.draw(Draw { label: "airplane from afar", source: OVER, layouts: &[&layouts.world, &over_layout], into: Into::Glass, ..Default::default() });
+        let drift = gpu.draw(Draw { label: "airplane's motion from afar", source: DRIFT, layouts: &[&layouts.world, &over_layout], into: Into::Motion, ..Default::default() });
         Some(Self {
             head: mesh.head,
             vertices: gpu.buffer("airplane's vertices", mesh.vertices, wgpu::BufferUsages::VERTEX),
@@ -216,6 +219,7 @@ impl Airplane {
             shadow: shadow("airplane's shadow", None),
             film_shadow: shadow("film's shadow", Some("fs")),
             over,
+            drift,
             window,
             over_group,
             picture,
@@ -329,11 +333,12 @@ impl Layer for Airplane {
         self.show.far = window.is_some();
         self.show.none = false;
         if let Some([x, y, side, texels]) = window {
+            let middle = CENTER.as_vec3().extend(1.0);
             let (w, h) = (frame.globals.size.x, frame.globals.size.y);
             self.show.none = x > w || y > h || x + side < 0.0 || y + side < 0.0;
             let crop = Mat4::from_translation(Vec3::new((w - 2.0 * x) / side - 1.0, 1.0 - (h - 2.0 * y) / side, 0.0)) * Mat4::from_scale(Vec3::new(w / side, h / side, 1.0));
             clip = crop * clip;
-            frame.gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&[x, y, side, texels]));
+            frame.gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&[Vec4::new(x, y, side, texels), now.bones[0] * middle, before.bones[0] * middle]));
         }
         let spar = self.head.spar.map(Vec4::from_array);
         let spin = Vec4::new(pose.propeller_angle as f32, turned as f32, 0.0, 0.0);
@@ -361,6 +366,10 @@ impl Layer for Airplane {
             self.bind(pass, 1);
             pass.set_pipeline(&self.solid.near);
             self.solids(pass, false);
+        } else if !self.show.none {
+            pass.set_pipeline(&self.drift);
+            pass.set_bind_group(1, &self.over_group, &[]);
+            pass.draw(0..6, 0..1);
         }
     }
 
