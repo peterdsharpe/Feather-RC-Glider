@@ -76,16 +76,17 @@ pub struct Shared {
 impl Shared {
     fn new(gpu: &Gpu, quality: Quality, assets: &mut Assets) -> Self {
         use wgpu::{TextureDimension::D3, TextureUsages as U};
+        let sizes = sky::sizes(quality.level);
         let made = U::STORAGE_BINDING | U::RENDER_ATTACHMENT | U::COPY_DST;
         Self {
             transmittance: gpu.target("transmittance", (256, 64), HDR, made),
-            sky_view: gpu.target("sky view", (256, 192), HDR, made),
+            sky_view: gpu.target("sky view", (256, sky::VIEW_ROWS), HDR, made),
             sky_light: gpu.empty_buffer("sky light", 9 * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM),
-            aerial: gpu.texture("aerial", sky::AERIAL, D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING | U::COPY_DST),
+            aerial: gpu.texture("aerial", sizes.aerial, D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING | U::COPY_DST),
             shadow: shadow_map(gpu, quality.level),
-            cloud_shadow: gpu.target("cloud shadow", (sky::SHADOW_SIDE, sky::SHADOW_SIDE), HDR, made),
-            clouds: gpu.target("clouds", sky::CLOUDS, HDR, U::COPY_DST),
-            cloud_span: gpu.target("cloud span", sky::CLOUDS, HDR, U::COPY_DST),
+            cloud_shadow: gpu.target("cloud shadow", (sizes.shadow, sizes.shadow), HDR, made),
+            clouds: gpu.target("clouds", sizes.clouds, HDR, U::COPY_DST),
+            cloud_span: gpu.target("cloud span", sizes.clouds, HDR, U::COPY_DST),
             sky_dome: gpu.texture("sky dome", (sky::DOME_SIDE, sky::DOME_SIDE, 1), wgpu::TextureDimension::D2, sky::DOME_MIPS, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING),
             wind: gpu.target("wind", (WIND_MAP, WIND_MAP), wgpu::TextureFormat::Rg16Float, U::COPY_DST),
             ground: terrain::Textures::new(gpu, quality.level, assets),
@@ -291,7 +292,7 @@ impl Renderer {
         let mut picture = Picture::new(&gpu, &layouts);
         picture.low = quality.level == Level::Low;
         breathe().await;
-        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets))];
+        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, quality.level, assets))];
         breathe().await;
         let materials = Materials::new(&gpu, quality.level, assets);
         layers.push(Box::new(Props::new(&gpu, &layouts, &materials, assets)));
@@ -381,7 +382,7 @@ impl Renderer {
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.times.mark(&mut encoder, "start");
         for layer in &mut self.layers {
-            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, land: &self.land, quality: self.quality, encoder: &mut encoder });
+            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, land: &self.land, quality: self.quality, encoder: &mut encoder, times: self.detail.then_some(&mut self.times) });
             if self.detail {
                 self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
             }

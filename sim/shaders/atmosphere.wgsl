@@ -147,7 +147,7 @@ fn through_air(color: vec3f, rel: vec3f, uv: vec2f) -> vec3f {
 }
 // The light that the air itself sends from up to a distance, and what its mist lets through
 fn air_between(d: f32, uv: vec2f) -> vec4f {
-  let first = aerial_distance(0.5 / 64.0);
+  let first = aerial_distance(0.5 / f32(textureDimensions(aerial_lut).z));
   let air = textureSampleLevel(aerial_lut, samp, vec3f(uv, aerial_w(max(d, first))), 0.0);
   return mix(vec4f(0.0, 0.0, 0.0, 1.0), air, saturate(d / first));
 }
