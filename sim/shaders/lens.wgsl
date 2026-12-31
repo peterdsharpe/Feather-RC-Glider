@@ -19,8 +19,16 @@ fn disc(z: f32) -> f32 { return min(0.5 * globals.picture.w * abs(1.0 / globals.
   if (globals.picture.w > 0.0) {
     let z = far_at(v.uv);
     let own = disc(z);
-    let taps = 40;
-    let most = 24.0 * globals.out_size.y / 1440.0;
+    let taps = 24;
+    // As far as this place's own disc, or that of something nearer whose light falls here: looks spread wider would mostly miss, and leave grain
+    var most = own;
+    for (var k = 0; k < 8; k++) {
+      let far = vec2f(24.0, 10.0)[k & 1] * globals.out_size.y / 1440.0;
+      let a = (f32(k) + noise.y) * 0.785398;
+      let zs = far_at(v.uv + far * vec2f(cos(a), sin(a)) * globals.out_size.zw);
+      if (zs < z) { most = max(most, disc(zs)); }
+    }
+    if (most < 0.5) { return vec4f(here, 1.0); }
     var sum = here;
     var weight = 1.0;
     for (var k = 0; k < taps; k++) {
