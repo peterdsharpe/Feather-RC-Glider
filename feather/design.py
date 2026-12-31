@@ -477,6 +477,12 @@ class Settings:
     # short period's damping, 1.05 or more at every speed, is held at the design point (it has no value, NaN, where a start is unstable)
     mode_speed_ratios: tuple = (0.9, 2.0)
     dutch_roll_damping_min: float = 0.1
+    # In the climb at full power, whose steep path turns yaw into bank: no quicker than this [s] (None: not held; Peter, 2026-12-31: it should fly with a
+    # fixed stick, power on too). The motor's axis is taken through the CG (`motor_down`), as the climb's trim takes it
+    climb_spiral_time_to_double_min: float = None
+    # What 10 deg of rudder does to the pitch in the glide, as degrees of elevator, either way (None: not held). The nose rose with every rudder input where both
+    # ruddervators stood 5 deg down in trim, on the bend of their lift curve (Peter in the simulator, 2026-12-31): the tail's incidence cures it
+    rudder_pitch_max: float = None
     dutch_roll_decay_min: float = 0.0  # [1/s]: its damping ratio times its natural frequency, at the same speeds; it halves in ln 2 over this
     # The short period's damping: MIL-F-8785C, Level 1, category B (cruise and gentle manoeuvres), 0.3 to 2;
     # an overdamped short period (two real roots, damping 1 in asb.get_modes) meets it
@@ -557,6 +563,19 @@ class Settings:
     ### A minor preference for ease of build: relative increases of the objective (the sink rate)
     ballast_penalty: float = 0.01  # Per gram of ballast
     tip_thickness_penalty: float = 0.01  # Per (mm of thickness below tip_thickness_preferred)^2
+
+
+def _slow_lateral_margin(airplane, op_point, mass_props, aero, flight_path_angle, growth):
+    """
+    Above zero if no slow lateral motion (the spiral) grows faster than `growth` [1/s] on a path that climbs by `flight_path_angle` [deg], where asb.get_modes takes
+    level flight: the characteristic polynomial of sideslip, roll, yaw and bank at s = growth, over 100 / s^4. In a climb the bank also changes by the yaw rate times
+    the path's tangent, which makes the spiral grow the more, the more the fin turns the airplane into the wind.
+    """
+    A = asb.get_linearized_dynamics(airplane, op_point, mass_props, aero, g=hw.g)["A_lateral"]
+    b = [[(growth if i == j else 0.0) - A[i][j] for j in range(3)] for i in range(3)]
+    G, t = hw.g * np.cosd(flight_path_angle), np.tand(flight_path_angle)
+    C1, C2, C3 = (b[1][1] * b[2][2] - b[1][2] * b[2][1], b[1][2] * b[2][0] - b[1][0] * b[2][2], b[1][0] * b[2][1] - b[1][1] * b[2][0])
+    return (growth * (b[0][0] * C1 + b[0][1] * C2 + b[0][2] * C3) - G * (C2 + t * C3)) / 100
 
 
 def _problem(
@@ -1005,6 +1024,12 @@ def _problem(
                 derivatives = analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
                 all_modes.append(asb.get_modes(trim.airplane, trim.op_point, mass_props, derivatives, g=hw.g))
 
+    climb_spiral = None
+    if free and settings.climb_spiral_time_to_double_min is not None:
+        derivatives = analysis(airplane=climb.airplane, op_point=climb.op_point).run_with_stability_derivatives()
+        climb_spiral = _slow_lateral_margin(climb.airplane, climb.op_point, mass_props, derivatives, climb.flight_path_angle_deg,
+                                            np.log(2) / settings.climb_spiral_time_to_double_min)
+
     ### Tail volumes and Drela's spiral parameter B, for rudder-only roll control
     vtail_area = design.vtail.area()
     tail_arm = design.vtail.aerodynamic_center()[0] - mass_props.x_cg
@@ -1203,6 +1228,14 @@ def _problem(
         speed_margins = np.array([
             elevator_power * (faster.deflections_deg["Elevator"] - slower.deflections_deg["Elevator"]) / (slower.aero["CL"] - faster.aero["CL"])
             for slower, faster in zip(glides[:-1], glides[1:])])
+        if settings.rudder_pitch_max is not None:
+            pitches = []
+            for trim in glides:
+                turned = trim.airplane.with_control_deflections(deflections_deg={"Elevator": trim.deflections_deg["Elevator"], "Rudder": 10.0})
+                turned.xyz_ref = trim.airplane.xyz_ref
+                pitches.append((analysis(airplane=turned, op_point=trim.op_point).run()["Cm"] - trim.aero["Cm"]) / elevator_power)
+            rudder_pitches = np.array(pitches)  # [deg]
+            requirements.update(rudder_pitch=np.abs(rudder_pitches) <= settings.rudder_pitch_max)
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
             **({"wing_chords_concave": geo.chord_bends(p) <= 0} if settings.chords_concave and settings.free_planform else {}),
@@ -1229,6 +1262,7 @@ def _problem(
             trim_deflection=np.abs(np.array([t.deflections_deg["Elevator"] for t in [design_point, *envelope, climb]]))
             <= settings.trim_deflection_max,
             speed_margin=speed_margins >= settings.speed_margin_min,
+            **({} if climb_spiral is None else dict(climb_spiral=climb_spiral >= 0)),
             turn_deflection=np.array(
                 [
                     np.abs(turn.deflections_deg["Elevator"] + sign * turn.deflections_deg["Rudder"])
@@ -1396,6 +1430,7 @@ def _problem(
         climb_rpm=power["rpm"],
         static_margin=static_margin,
         **(dict(glide_static_margins=static_margins, speed_margins=speed_margins) if free else {}),
+        **(dict(rudder_pitches=rudder_pitches) if free and settings.rudder_pitch_max is not None else {}),
         static_margin_local=static_margin_local,
         static_margin_dive=static_margin_dive,
         boom_flex_at_dive=boom_flex,

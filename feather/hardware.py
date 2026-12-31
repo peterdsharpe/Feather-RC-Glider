@@ -95,7 +95,8 @@ exposed_drag_areas = dict(
     # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
     # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate of 40 x 18 mm: friction on both faces, 0.2 more for its
     # thickness: 0.5 and 0.3 (0.2 for that of 36 x 11 until 2026-12-30)
-    wing_mount=0.8e-4,
+    # No grip since 2026-12-31: he holds the airplane by the pylon and its sleeve themselves (Peter)
+    wing_mount=0.5e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
     # The V-tail's trailing edges, 0.55 mm thick where the model's NACA 0003 has 0.06: Hoerner's base drag, 0.135 Cf^(-1/3) (h / c)^(4/3) with both faces'
@@ -193,7 +194,7 @@ pushrods_mass = 1.75e-3
 pod_mass = 5.5e-3
 # On the designs of `feather.constructions`, what their mounts weigh over those: the pylon with its grip (2.25 g) and the block in the wing (0.6) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
-mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3
+mounts_growth_mass, pod_shell_fittings_mass = 0.85e-3, 0.2e-3  # Less the grip's 0.35 g, plus 0.1 for stiffer sides (judged)
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3
