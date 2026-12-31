@@ -93,6 +93,6 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
   }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
-  if (steep < 0.5) { s.kind = KIND_LEAF; } // Matt, as in ground.wgsl
+  s.kind = KIND_LEAF; // Matt, as in ground.wgsl
   return s;
 }

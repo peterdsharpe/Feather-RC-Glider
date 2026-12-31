@@ -172,10 +172,11 @@ fn edges_at(world: vec2f, distance: f32) -> vec2f {
 // At a wall's foot the map's cells and the picture's do not
 // meet: there it goes over into the wall's own mean, so that no white scraps lie along it
 fn subdued(color: vec3f, k: i32, world: vec2f) -> vec3f {
-  if (k > 1 || luminance(color) < 0.15) { return color; }
+  let pale = smoothstep(0.10, 0.20, luminance(color));
+  if (k > 1 || pale == 0.0) { return color; }
   let foot = smoothstep(0.45, 1.1, length(slope_in(k, world, vec2f(8.0, 0.0), vec2f(0.0, 8.0))));
   let calm = textureSampleLevel(ground_color_wide, samp, world / (2.0 * LAYER_HALF[1]) + 0.5, 3.6).rgb;
-  return mix(color, 0.7 * calm, 0.8 * foot);
+  return mix(color, 0.7 * calm, 0.8 * foot * pale);
 }
 
 fn ground_surface(rel: vec3f) -> Surface {
@@ -288,7 +289,7 @@ fn ground_surface(rel: vec3f) -> Surface {
   if (meadow) { normal = no_mirror(normal, normalize(-rel)); }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
-  if (steep < 0.5) { s.kind = KIND_LEAF; s.roughness = 0.95; } // Rubble and soil are as matt as grass: as a rough mirror they were white against the sun
+  s.kind = KIND_LEAF; // Rock, rubble and soil are as matt as grass: as rough mirrors they were white against the sun
   if (edges.x < 1.0 + pixel_) {
     road(&s, world.xy, way.edge, pixel_, near, dx.xy, dy.xy);
     if (way.own > 0.0) { wear(&s, world.xy, way, dx.xy, dy.xy); }
