@@ -101,8 +101,9 @@ impl Pace {
         self.last = Some(now);
         true
     }
-    /// The graphics card took so long for a picture as it is drawn now [ms].
+    /// The graphics card took so long for a picture as it is drawn now [ms]. Firefox at times says 0, and so nothing.
     pub fn took(&mut self, ms: f64) {
+        self.told = ms > 0.0;
         self.times.push(ms);
     }
     /// The processor took so long for one [ms].

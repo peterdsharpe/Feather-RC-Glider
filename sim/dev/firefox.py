@@ -1,7 +1,8 @@
-"""The tab Fly of a package in a Firefox of its own on Windows (a new profile, minimized), on either graphics card: what pace it holds. Without a
+"""The tab Fly of a package in a Firefox of its own on Windows (a new profile, minimized): what pace it holds. On the graphics
+card that Windows gives Firefox, whatever is asked for. Without a
 window Firefox has no canvas for WebGPU, and a minimized one gets no animation frames: they are made up here, sixty a second.
 
-    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/firefox.py build/feather-A-fly [--intel] [--seconds 25]"""
+    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/firefox.py build/feather-A-fly [--slower 5] [--seconds 25]"""
 import argparse, functools, http.server, json, queue, sys, threading
 from pathlib import Path
 
@@ -11,12 +12,11 @@ from chrome import _powershell, turn  # noqa: E402
 EXE = r"C:\Program Files\Mozilla Firefox\firefox.exe"
 PREFS = {"browser.shell.checkDefaultBrowser": False, "datareporting.policy.dataSubmissionEnabled": False, "app.update.enabled": False, "browser.aboutwelcome.enabled": False}
 SCRIPT = """<script>
-const say = o => fetch('/said', { method: 'POST', body: JSON.stringify(o) }), POWER = '%s';
+const say = o => fetch('/said', { method: 'POST', body: JSON.stringify(o) });
 addEventListener('error', e => say({ error: e.message })); addEventListener('unhandledrejection', e => say({ error: String(e.reason && e.reason.stack || e.reason) }));
 addEventListener('load', async () => {
   say({ page: 'loaded', WebGPU: !!navigator.gpu });
   Object.defineProperty(document, 'hidden', { get: () => false }); Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
-  const ask = GPU.prototype.requestAdapter; GPU.prototype.requestAdapter = function (o) { return ask.call(this, { ...o, powerPreference: POWER }); };
   const asked = [], bell = new MessageChannel(), first = performance.now(); let k = 0;
   bell.port1.onmessage = () => { const now = performance.now(), at = Math.floor((now - first) * 0.06); if (at > k) { k = at; for (const f of asked.splice(0)) f(first + k / 0.06); } bell.port2.postMessage(0); };
   window.requestAnimationFrame = f => asked.push(f); bell.port2.postMessage(0);
@@ -24,6 +24,7 @@ addEventListener('load', async () => {
   const start = performance.now();
   while (!document.querySelector('.fly.flying')) { if (performance.now() - start > 110000) return say({ error: document.querySelector('#fly').textContent }); await new Promise(r => setTimeout(r, 50)); }
   const flight = document.querySelector('.fly').viewer; say({ seconds: (performance.now() - start) / 1000, first: flight.sim.pace(), card: flight.card });
+  const draw = flight.sim.draw; flight.sim.draw = function (dt) { for (let i = 0; i < %d; i++) draw.call(this, i ? 0 : dt); };
   flight.throwIt();
   for (let k = 0; k < %d; k++) {
     const gaps = [], end = performance.now() + 5000; let last = performance.now(), n = 0;
@@ -39,10 +40,10 @@ addEventListener('load', async () => {
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     a.add_argument("package", type=Path)
-    a.add_argument("--intel", action="store_true")
     a.add_argument("--seconds", type=int, default=25)
+    a.add_argument("--slower", type=int, default=1, help="each picture is drawn so many times: a graphics card so much slower")
     a = a.parse_args()
-    said, script = queue.Queue(), SCRIPT % ("low-power" if a.intel else "high-performance", a.seconds // 5)
+    said, script = queue.Queue(), SCRIPT % (a.slower, a.seconds // 5)
 
     class Page(http.server.SimpleHTTPRequestHandler):
         def log_message(self, *a):
@@ -67,7 +68,7 @@ def main():
     server = http.server.ThreadingHTTPServer(("0.0.0.0", 0), functools.partial(Page, directory=str(a.package.resolve())))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     folder = "$env:TEMP\\feather-firefox-rig"
-    with turn(True, a.intel):
+    with turn(True):
         try:
             prefs = "; ".join(f'user_pref("{k}", {json.dumps(v)})' for k, v in PREFS.items()) + ";"
             _powershell(f"New-Item -ItemType Directory -Force {folder} | Out-Null; Set-Content {folder}\\user.js '{prefs}'")
