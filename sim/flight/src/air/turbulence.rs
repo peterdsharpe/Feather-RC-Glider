@@ -223,8 +223,7 @@ impl Turbulence {
         let sun = w_star * (1.0 + 0.25 * rising) * (6.0 * (1.1 - deep)).clamp(0.0, 1.0);
         let (sun_up, sun_flat) = (sun * deep.cbrt() * (1.0 - 0.8 * deep).max(0.0), sun);
         // The grass stills the lowest metre
-        let held = (h / MEADOW).ln_1p() / (1.0 / MEADOW).ln_1p();
-        let free = if held < 1.0 { held * held } else { 1.0 };
+        let free = if h < 1.0 { ((h / MEADOW).ln_1p() / (1.0 / MEADOW).ln_1p()).powi(2) } else { 1.0 };
         let (log, log_height, log_depth) = (size.ln(), h.ln(), day.mixed_depth.max(1.0).ln());
         std::array::from_fn(|band| {
             let (step, largest) = (LOG_WAVELENGTH + band as f64 * 4f64.ln(), band == BANDS - 1);
