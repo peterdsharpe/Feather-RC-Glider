@@ -1,14 +1,17 @@
 // The light and the air around every surface, for passes that draw with the whole frame bound (Frame::world). What fills these
-// textures: shaders/atmosphere.wgsl, clouds.wgsl, the shadow pass, terrain.rs, and the app (the wind map).
+// textures: shaders/sky*.wgsl, clouds*.wgsl, the shadow pass, terrain.rs, and the app (the wind map).
 
 @group(0) @binding(6) var transmittance_lut: texture_2d<f32>;   // Of the air toward the top, by height and zenith angle
 @group(0) @binding(7) var sky_view_lut: texture_2d<f32>;        // The sky's luminance round the camera, without the sun's disc
 @group(0) @binding(8) var<storage, read> sky_light: array<vec4f, 9>; // The sky's (and the ground's) irradiance as spherical harmonics
-@group(0) @binding(9) var aerial_lut: texture_3d<f32>;          // Air's own light and what it lets through, over the picture and the distance
+@group(0) @binding(9) var aerial_lut: texture_3d<f32>;          // The air's own light and what its mist lets through, over the picture and the distance
 @group(0) @binding(10) var shadow_map: texture_depth_2d_array;
-@group(0) @binding(11) var cloud_shadow: texture_2d<f32>;       // What the clouds let through of the sun, seen along its light
+@group(0) @binding(11) var cloud_shadow: texture_2d<f32>;       // Optical depth of the clouds along the sun's light, and between what heights [m]
 @group(0) @binding(12) var wind_texture: texture_2d<f32>;       // Wind near the ground round the camera, x and y [m/s]
 @group(0) @binding(13) var ground_height: texture_2d<f32>;      // Height of the terrain round the origin [m]
+@group(0) @binding(14) var clouds: texture_2d<f32>;             // Over the picture: the clouds' light and that of the air before them, and what they let through
+@group(0) @binding(15) var cloud_span: texture_2d<f32>;         // And at what distances they begin and end [km]
+@group(0) @binding(16) var sky_dome: texture_2d<f32>;           // The sky and the lit land all round (octahedral), each mip as a rougher surface mirrors it
 
 // The wind at a place near the ground [m/s], gusts and all
 fn wind_at(world: vec2f) -> vec2f {

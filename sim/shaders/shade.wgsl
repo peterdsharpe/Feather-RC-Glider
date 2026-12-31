@@ -11,7 +11,7 @@ fn schlick(f0: vec3f, c: f32) -> vec3f { return f0 + (1.0 - f0) * pow(1.0 - c, 5
 // Luminance toward `view` [kcd/m^2]. `sun`: illuminance square to its light, shadows in it [klx]; `ambient`: share of the sky it sees
 fn shade(s: Surface, view: vec3f, sun: vec3f, ambient: f32) -> vec3f {
   if (s.kind == KIND_GLOW) { return s.albedo * s.coat * 64.0; }
-  let l = globals.sun.xyz;
+  let l = globals.light.xyz;
   let h = normalize(l + view);
   let nv = max(dot(s.normal, view), 1e-3);
   let side = dot(s.normal, l);
@@ -24,6 +24,6 @@ fn shade(s: Surface, view: vec3f, sun: vec3f, ambient: f32) -> vec3f {
   if (s.kind == KIND_LEAF) { c += diffuse * s.through * saturate(-side) * sun; }
   let mirror = reflect(-view, s.normal);
   let glance = schlick(f0, nv) * (1.0 - 0.7 * s.roughness);
-  c += (diffuse * sky_irradiance(s.normal) + glance * sky_luminance(normalize(mix(mirror, s.normal, a)), false)) * ambient;
+  c += (diffuse * sky_irradiance(s.normal) + glance * sky_reflection(normalize(mix(mirror, s.normal, a)), s.roughness)) * ambient;
   return c;
 }

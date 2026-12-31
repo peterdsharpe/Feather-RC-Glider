@@ -25,6 +25,7 @@ struct Globals {
   cascades: array<mat4x4f, 4>, // rel to each shadow cascade's clip, xy and depth
   cascade_far: vec4f,       // To what distance each goes [m]
   cascade_texel: vec4f,     // Size of each one's texel on the ground [m]
+  light: vec4f,             // Toward what casts the shadows: the sun, or the moon once the sun is well down; w: as of the sun
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
