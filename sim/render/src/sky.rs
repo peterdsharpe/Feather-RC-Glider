@@ -23,13 +23,12 @@ const NIGHT: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "sky
 pub const DOME_SIDE: u32 = 256;
 pub const DOME_MIPS: u32 = 6;
 const MAP_SIDE: u32 = 512;
-/// The clouds' map, the dome, the depths and the clouds' shadows are redrawn in this many frames: in half a second a cloud goes a few metres.
-const STEPS: u32 = 32;
+/// The clouds' map, the dome, the depths and the clouds' shadows are redrawn in this many frames at the low setting, in half of them at the others: in a second a cloud goes a few metres.
+const STEPS: u32 = 64;
 const NOISE_SIDE: u32 = 128;
-/// Rows of the sky's table, and how many of them are made anew a frame.
+/// Rows of the sky's table.
 pub const VIEW_ROWS: u32 = 192;
-const VIEW_ROWS_A_FRAME: u32 = 8;
-/// Directions of the skyline; a fourth of them is looked along a frame.
+/// Directions of the skyline.
 const SKYLINE: u32 = 512;
 
 /// The sizes of what a small GPU has coarser.
@@ -215,20 +214,20 @@ impl Layer for Sky {
         let whole = scene.camera.cut || !self.made_for.is_some_and(same);
         self.drift += scene.wind.truncate() * 2.0 * scene.dt; // Twice the wind at 10 m, up there
         let (low, high) = clouds::slab(scene);
-        // At the low setting what changes slowly is seen to in turns, a fourth of it a frame
+        // What changes slowly is seen to in turns, one a frame, and each time a part of it. Few passes a frame count more than small ones: a large GPU
+        // spends as long on waiting between them as in them
         let low_setting = frame.quality.level == Level::Low;
-        let pause = if low_setting && !whole { 4 } else { 1 };
-        let turn = |k: u32| self.frame % pause == k % pause;
-        let part = if whole { 1 } else if low_setting { STEPS / 2 } else { STEPS };
-        let row = |side: u32| (self.frame / pause % part * side / part) as f32;
-        let view_row = if whole { 0 } else { self.frame / pause * VIEW_ROWS_A_FRAME % VIEW_ROWS };
-        let line = if whole { 0 } else { self.frame % 4 * SKYLINE / 4 };
+        let turn = |k: u32| whole || self.frame % 4 == k;
+        let part = if whole { 1 } else if low_setting { STEPS / 4 } else { STEPS / 8 };
+        let row = |side: u32| (self.frame / 4 % part * side / part) as f32;
+        let view_rows = if whole { VIEW_ROWS } else if low_setting { 16 } else { 32 };
+        let view_row = self.frame / 4 * view_rows % VIEW_ROWS;
         let sheet = ((w.cloud_cover - 0.5) / 0.5).clamp(0.0, 1.0);
         let cloudy = Cloudy {
             drift: Vec4::new(self.drift.x as f32, self.drift.y as f32, (scene.time * 0.7) as f32, row(MAP_SIDE)),
             rows: Vec4::new(row(DOME_SIDE), row(self.sizes.depths.1), row(self.sizes.shadow), if low_setting { 40.0 } else { 60.0 }),
             slab: Vec4::new(low as f32, high as f32, sheet as f32, (0.2 + 1.2 * w.cloud_cover).min(0.9) as f32),
-            made: Vec4::new(if whole { 1.0 } else { 0.0 }, view_row as f32, line as f32, if low_setting { 1.0 } else { 0.0 }),
+            made: Vec4::new(if whole { 1.0 } else { 0.0 }, view_row as f32, if low_setting { 1.0 } else { 0.0 }, 0.0),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
         gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &scene.thermals, scene.wind.truncate(), scene.time)));
@@ -251,11 +250,12 @@ impl Layer for Sky {
             step("shadow", &|pass| self.shadow.run(pass, self.sizes.shadow / 8, self.sizes.shadow / 8 / part, 1));
         }
         if turn(1) {
+            step("skyline", &|pass| self.skyline.run(pass, SKYLINE / 64, 1, 1));
             let (x, y, z) = self.sizes.depths;
             step("depths", &|pass| self.depths.run(pass, x / 8, y / 8 / part, z));
         }
         if turn(2) {
-            step("sky view", &|pass| self.sky_view.run(pass, 256 / 8, if whole { VIEW_ROWS } else { VIEW_ROWS_A_FRAME } / 8, 1));
+            step("sky view", &|pass| self.sky_view.run(pass, 256 / 8, view_rows / 8, 1));
         }
         if turn(3) {
             for _ in 0..if whole { 3 } else { 1 } { // The land's light and the sky's feed one another
@@ -270,7 +270,6 @@ impl Layer for Sky {
             }
         }
         step("aerial", &|pass| self.aerial.run(pass, self.sizes.aerial.0 / 8, self.sizes.aerial.1.div_ceil(8), 1));
-        step("skyline", &|pass| self.skyline.run(pass, SKYLINE / 64 / if whole { 1 } else { 4 }, 1, 1));
         let (x, y) = (self.sizes.clouds.0 / 16, self.sizes.clouds.1.div_ceil(16));
         step("trace", &|pass| self.trace.run(pass, x, y, 1));
         step("resolve", &|pass| self.resolve.run(pass, x, y, 1));
