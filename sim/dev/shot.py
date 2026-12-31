@@ -59,6 +59,7 @@ def main():
     a.add_argument("--frames", type=int, default=24)
     a.add_argument("--busy", type=int, default=0)
     a.add_argument("--alone", action="store_true", help="no other picture is made meanwhile: for times")
+    a.add_argument("--least", action="store_true", help="a device with only the limits that WebGPU promises, and no features")
     a.add_argument("--then", nargs=2, action="append", default=[], metavar=("JS", "PNG"))
     a = a.parse_args()
     width, height = map(int, a.size.split("x"))
@@ -67,7 +68,7 @@ def main():
         page = browser.new_context(viewport=dict(width=width, height=height)).new_page()
         page.on("console", lambda m: said.append(f"{m.type}: {m.text}"[:1500]))
         page.on("pageerror", lambda e: said.append(f"error: {e}"[:1500]))
-        page.goto(f"http://localhost:{port}/dev/index.html?still")
+        page.goto(f"http://localhost:{port}/dev/index.html?still{'&least' if a.least else ''}")
         page.wait_for_function("window.ready || window.failed", timeout=60000)
         if failed := page.evaluate("window.failed"):
             sys.exit(f"{failed}\n" + "\n".join(said))

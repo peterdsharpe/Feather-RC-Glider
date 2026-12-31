@@ -183,9 +183,9 @@ impl Terrain {
         let all = [&shared.height[0], &shared.height[1], &far[0], &far[1]];
         let normals: Vec<_> = all.iter().enumerate().map(|(k, t)| lighter(gpu, level, normals(gpu, t, layer(k).map_or(1.0, |l| l.half as f32)))).collect();
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let mut types = vec![bind::READ, bind::EXACT, bind::EXACT];
-        types.extend([bind::TEXTURE; 6]);
-        let layout = gpu.layout("ground", both, &types);
+        let mut types = vec![(0, both, bind::READ), (1, wgpu::ShaderStages::VERTEX, bind::EXACT), (2, wgpu::ShaderStages::VERTEX, bind::EXACT)];
+        types.extend((3..9).map(|i| (i, both, bind::TEXTURE)));
+        let layout = gpu.layout_of("ground", &types);
         let tiles = gpu.empty_buffer("tiles", (MOST_TILES * size_of::<Tile>()) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let views: Vec<_> = far.iter().chain(&normals).chain(&color).map(view).collect();
         let mut resources = vec![tiles.as_entire_binding()];
@@ -204,7 +204,7 @@ impl Terrain {
             .collect();
         let shade = Shade::new(gpu, layouts, shared, &all);
         Self {
-            ground: gpu.draw(Draw { label: "ground", source: GROUND, layouts: &[&layouts.world, &layout, &materials.layout], cull: Some(wgpu::Face::Back), ..Default::default() }),
+            ground: gpu.draw(Draw { label: "ground", source: GROUND, layouts: &[&layouts.land, &layout, &materials.layout], cull: Some(wgpu::Face::Back), ..Default::default() }),
             group,
             materials: materials.group.clone(),
             tiles,

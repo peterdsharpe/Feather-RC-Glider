@@ -6,6 +6,10 @@
 // The module alone, without the page's instruments: for looking at the world. ?assets=name,name loads assets/<name> each.
 const canvas = document.getElementById('view'), query = new URLSearchParams(location.search);
 canvas.width = innerWidth; canvas.height = innerHeight;
+if (query.has('least')) { // As on a graphics card that gives only what WebGPU promises
+  const ask = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = function () { return ask.call(this); };
+}
 try {
   const list = await fetch('/assets/list.json').then(r => (r.ok ? r.json() : [])).catch(() => []);
   const load = async name => {
