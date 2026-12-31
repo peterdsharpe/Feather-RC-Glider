@@ -4,7 +4,7 @@
 @group(1) @binding(0) var<uniform> moving: Moving;
 
 const INDEX = 1.65; // Of polyester
-const HAZE = 0.02;  // What it scatters: dust, fingerprints, the shrunk film's own cloud (judged)
+const HAZE = 0.01;  // What it scatters, as clear polyester film's data sheets have it (0.5 to 1.5 percent): most of it onward, near to where the light goes
 
 @vertex fn vs(v: In) -> Out {
   let now = placed(0u, v, vec3f(0, 1, 0));
@@ -57,7 +57,8 @@ fn height(place: vec3f, uv: vec2f) -> f32 {
   let a = 0.012; // About the sun's own half width: what the film spreads is less
   var color = back * sky_reflection(reflect(-view, n), 0.02);
   color += back * ggx(saturate(dot(n, half)), a) * smith(saturate(dot(n, l)), c, a) * saturate(dot(n, l)) * sun;
-  color += HAZE * (sky_irradiance(n) + abs(dot(n, l)) * sun) / PI;
+  let onward = select(0.3, 0.7 + 8.0 * pow(saturate(dot(-l, view)), 12.0), dot(n, l) < 0.0); // (The shares judged)
+  color += HAZE * (0.3 * sky_irradiance(n) + 0.7 * sky_irradiance(-n) + onward * abs(dot(n, l)) * sun) / PI;
   let clip = globals.view_proj * vec4f(v.rel, 1.0);
   return vec4f(through_air(color / (back + HAZE), v.rel, vec2f(0.5, -0.5) * clip.xy / clip.w + 0.5) * (back + HAZE), back + HAZE);
 }

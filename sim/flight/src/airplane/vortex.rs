@@ -10,14 +10,31 @@ use std::f64::consts::PI;
 
 /// Of a straight vortex from `a` to `b` with one unit of circulation, at `p`; `core2`: the square of its core's radius.
 pub fn segment(p: DVec3, a: DVec3, b: DVec3, core2: f64) -> DVec3 {
-    let (r1, r2, r0) = (p - a, p - b, b - a);
-    let across = r1.cross(r2);
-    let (l1, l2) = (r1.length(), r2.length());
-    let below = across.length_squared() + core2 * r0.length_squared();
-    if below < 1e-18 || l1 < 1e-9 || l2 < 1e-9 {
+    between(Seen::new(p - a), Seen::new(p - b), core2)
+}
+
+/// A vortex's end as a point sees it: the way from there, and one over its length.
+#[derive(Clone, Copy, Default)]
+pub struct Seen {
+    way: DVec3,
+    near: f64,
+}
+
+impl Seen {
+    pub fn new(way: DVec3) -> Self {
+        Self { way, near: 1.0 / way.length().max(1e-9) }
+    }
+}
+
+/// `segment`, by its two ends as the point sees them.
+pub fn between(a: Seen, b: Seen, core2: f64) -> DVec3 {
+    let along = a.way - b.way;
+    let across = a.way.cross(b.way);
+    let below = across.length_squared() + core2 * along.length_squared();
+    if below < 1e-18 {
         return DVec3::ZERO;
     }
-    across * (r0.dot(r1 / l1 - r2 / l2) / (4.0 * PI * below))
+    across * ((along.dot(a.way) * a.near - along.dot(b.way) * b.near) / (4.0 * PI * below))
 }
 
 /// Of one that starts at `a` and runs along the unit vector `d` without end.
@@ -36,8 +53,7 @@ pub const LENGTHS: [f64; 3] = [0.04, 0.17, 0.7];
 
 /// What the strips of one chain induce on each other, by the circulations as they were (`LENGTHS`).
 pub struct Line {
-    pub n: usize,
-    /// The flow along each strip's normal per circulation of each, in the lifting line: what turns its lift. By length.
+    /// The flow along each strip's normal per circulation of each, in the lifting line: what turns its lift. By length; the strips that feel it side by side.
     pub turn: [Vec<f64>; LENGTHS.len()],
     /// What more each strip's camber line sees, three quarters down its chord, where the flow must follow it: the bound vortices' and the legs' over the
     /// chord, less the strip's own two-dimensional one, which its section's table has (Weissinger). At once with the shortest length.
@@ -89,23 +105,32 @@ impl Line {
                 let d = aa * bb - ab * ab;
                 let (p, q) = ((ar * bb - br * ab) / d, (br * aa - ar * ab) / d);
                 for (m, v) in [p, q, whole - p - q].into_iter().enumerate() {
-                    turn[m][i * n + j] = v;
+                    turn[m][j * n + i] = v;
                 }
                 let horseshoe = segment(at.control, of.left, of.right, 0.0) + ray(at.control, of.right, aft, 0.0) - ray(at.control, of.left, aft, 0.0);
                 let own = if i == j { 1.0 / (PI * at.chord) } else { 0.0 };
-                chordwise[i * n + j] = horseshoe.dot(at.normal) + own - whole;
+                chordwise[j * n + i] = horseshoe.dot(at.normal) + own - whole;
             }
         }
-        Self { n, turn, chordwise }
+        Self { turn, chordwise }
     }
 
     /// The flow along the normals: (what turns the lift, what the angle of attack sees), from the circulations as they were, by length.
     pub fn induced(&self, circulation: [&[f64]; LENGTHS.len()], turn: &mut [f64], seen: &mut [f64]) {
-        for i in 0..self.n {
-            let row = i * self.n..(i + 1) * self.n;
-            let sum = |a: &[f64], g: &[f64]| a[row.clone()].iter().zip(g).map(|(a, g)| a * g).sum::<f64>();
-            turn[i] = (0..LENGTHS.len()).map(|m| sum(&self.turn[m], circulation[m])).sum();
-            seen[i] = turn[i] + sum(&self.chordwise, circulation[0]);
+        turn.fill(0.0);
+        for (matrix, circulation) in self.turn.iter().zip(circulation) {
+            add_flow(matrix, circulation, turn);
+        }
+        seen.copy_from_slice(turn);
+        add_flow(&self.chordwise, circulation[0], seen);
+    }
+}
+
+/// Adds to `flow` what each vortex does there: a matrix with those that feel one vortex side by side.
+pub fn add_flow(matrix: &[f64], circulation: &[f64], flow: &mut [f64]) {
+    for (column, g) in matrix.chunks_exact(flow.len()).zip(circulation) {
+        for (flow, a) in flow.iter_mut().zip(column) {
+            *flow += a * g;
         }
     }
 }

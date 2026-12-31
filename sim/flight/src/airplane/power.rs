@@ -54,6 +54,7 @@ pub fn open_voltage(left: f64) -> f64 {
     interpolate(&CHARGE, &VOLTAGE, left)
 }
 
+#[cfg(test)]
 /// The charge left at which the open voltage is `volts`.
 pub fn charge_at(volts: f64) -> f64 {
     interpolate(&VOLTAGE, &CHARGE, volts)
@@ -94,7 +95,9 @@ impl Motor {
         (Pull { thrust, drag, torque: current / p.kv }, current * duty)
     }
 
-    pub fn advance(&mut self, p: &Power, pull: &Pull, battery: f64, along: f64, density: f64, throttle: f64, dt: f64) {
+    /// `battery`: the motor's current from the cell. [A]
+    pub fn advance(&mut self, p: &Power, pull: &Pull, battery: f64, [along, density, throttle]: [f64; 3]) {
+        let dt = super::shape::STEP;
         self.current = battery + p.avionics_current;
         self.voltage = open_voltage(1.0 - self.used / p.capacity) - self.current * p.battery_resistance;
         self.used = (self.used + self.current * dt).min(p.capacity);
