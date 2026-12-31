@@ -1,10 +1,10 @@
 // The clouds: how dense they are at a place, and what a ray sees of them.
 //
-// Cumulus are domes over flat bases: render/src/clouds.rs draws how high each reaches into a map over the land, on its thermals and where the day
-// would have others. Here noise makes puffs of the domes, and light goes through them. From a cover of half the sky on, a sheet grows between them.
+// Cumulus are domes over flat bases: clouds_map.wgsl draws how high each reaches into a map over the land. Here noise makes
+// puffs of the domes, and light goes through them. From a cover of half the sky on, a sheet grows between them.
 
 struct Clouds {
-  drift: vec4f,  // How far the wind has carried them [m]
+  drift: vec4f,  // How far the wind has carried them [m]; w: from which row on the map is written in this frame
   rows: vec4f,   // From which rows on the dome, the depths and the shadows are written in this frame; steps along a ray
   slab: vec4f,   // Between what heights they are [m, world z]; how far the sheet has closed [0 to 1]; how much cirrus there is
 };
@@ -40,7 +40,7 @@ fn cloud_shape(p: vec3f) -> vec4f {
   return shape;
 }
 // How far the noise moves a cloud's edge at a height over its base [m]: hardly at the flat base, much on the sprouting top
-fn cloud_reach(shape: vec4f) -> f32 { return mix(24.0, 170.0, smoothstep(0.0, 170.0, shape.y)) * (1.0 + 0.8 * shape.z); }
+fn cloud_reach(shape: vec4f) -> f32 { return mix(36.0, 170.0, smoothstep(0.0, 170.0, shape.y)) * (1.0 + 0.8 * shape.z); }
 fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
   let reach = cloud_reach(shape);
   if (shape.x < -reach * 0.5) { return 0.0; }
