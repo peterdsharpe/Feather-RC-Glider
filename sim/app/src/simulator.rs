@@ -241,6 +241,29 @@ impl Simulator {
         [wind.x, wind.y, self.air.gust_rms(hand)].map(|v| v as f32).to_vec()
     }
 
+    /// Waits, at most half an hour, for a thermal within reach of a glide from `height` over the ground [m]: gives where it is (heading [deg], distance
+    /// [m]) and its climb [m/s], and lets the day go on to that time. Nothing, and no time gone, if none comes.
+    pub fn wait_for_lift(&mut self, height: f64) -> Vec<f32> {
+        let z = self.ground.height(0.0, 0.0) + height;
+        for wait in 0..180 {
+            let time = self.time + wait as f64 * 10.0;
+            let mut best = [0.0; 3];
+            for k in 0..48 {
+                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 30.0 + 15.0 * (k / 16) as f64);
+                let place = DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0);
+                let climb = self.air.updraft_at(place, time + 20.0).min(self.air.updraft_at(place, time + 60.0)); // As it is reached, and still later
+                if climb > best[2] {
+                    best = [heading.to_degrees(), far, climb];
+                }
+            }
+            if best[2] > 0.6 {
+                self.time = time;
+                return best.map(|v| v as f32).to_vec();
+            }
+        }
+        vec![]
+    }
+
     /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].
     pub fn set_help(&mut self, level: u32, speed: f64) {
         let help = [Help::None, Help::Damped, Help::Held][level.min(2) as usize];
