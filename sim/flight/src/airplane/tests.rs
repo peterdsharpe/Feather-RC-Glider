@@ -128,6 +128,48 @@ fn accounts_for_its_energy() {
     assert!((gained - rose).abs() < 0.01, "gained {gained} m by the account, {rose} m by its place and speed");
 }
 
+/// Gusts of eight waves 0.3 to 5 m long, 0.5 m/s rms, without divergence, that a steady wind carries along; seen in the mirror where `mirror` is -1.
+struct Gusty {
+    wind: DVec3,
+    mirror: f64,
+}
+
+impl Air for Gusty {
+    fn at(&self, p: DVec3, t: f64) -> AirSample {
+        let mirror = DVec3::new(self.mirror, 1.0, 1.0);
+        let p = p * mirror - self.wind * t;
+        let gust: DVec3 = (0..8).map(|n| {
+            let (n, longer) = (n as f64, 1.5f64.powi(n));
+            let way = DVec3::new((n * 2.1).sin(), (n * 3.7).cos(), (n * 1.3).sin()).normalize();
+            way.cross(DVec3::new(0.3, 0.5, 0.8)).normalize() * 0.35 * longer.powf(-0.33) * (way.dot(p) * 1.2 * longer + n).sin()
+        }).sum();
+        AirSample { velocity: (self.wind + gust) * mirror, density: 1.05, ..standard(1300.0) }
+    }
+}
+
+/// Eight seconds of turning about in those gusts, frame by frame.
+fn tossed(wind: DVec3, mirror: f64) -> Vec<Motion> {
+    ready();
+    let air = Gusty { wind, mirror };
+    let mut a = Airplane::launched(Launch { height: 500.0, speed: 3.2, bank: mirror * 0.52, ..Default::default() }, &FlatGround, &air, 0.0);
+    (0..480).map(|k| {
+        a.step(1.0 / 60.0, &Controls { rudder: mirror * (0.3 + 0.5 * (k as f64 * 0.03).sin()), elevator: 0.3, throttle: 0.0 }, &air, &FlatGround);
+        a.motion.clone()
+    }).collect()
+}
+
+/// A gust on the left is a gust on the right in the mirror; and gusts that a wind carries along with the airplane are the same gusts.
+#[test]
+fn meets_gusts_the_same_in_the_mirror_and_in_a_wind() {
+    let flown = tossed(DVec3::ZERO, 1.0);
+    let wind = DVec3::new(3.0, -1.0, 0.0);
+    for (k, ((a, m), w)) in flown.iter().zip(tossed(DVec3::ZERO, -1.0)).zip(tossed(wind, 1.0)).enumerate() {
+        let mirrored = (a.position * DVec3::new(-1.0, 1.0, 1.0) - m.position).length() + (a.rates * DVec3::new(-1.0, 1.0, -1.0) - m.rates).length();
+        let carried = (w.position - wind * (k + 1) as f64 / 60.0 - a.position).length();
+        assert!(mirrored < 1e-9 && carried < 1e-8, "after {k} frames {mirrored:.1e} apart in the mirror, {carried:.1e} m in a wind");
+    }
+}
+
 /// Flight in a steady wind is flight in still air, carried along.
 #[test]
 fn does_not_feel_a_steady_wind() {

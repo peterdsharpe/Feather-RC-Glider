@@ -198,21 +198,21 @@ impl Airplane {
     /// Where the air is looked at now, and what it does there `ahead` seconds from now, over the shared wind.
     fn look(&self, air: &dyn Air, ahead: f64) -> [DVec3; LOOKS] {
         let m = &self.motion;
-        let through = m.velocity - self.wind[1];
-        let place = |p: DVec3| m.position + m.attitude * p + through * ahead;
+        // The leading edge at a place between two strips' middles, counted as the strips are: the same on the left as on the right
+        let edge = |along: f64| {
+            let i = (along as usize).min(STRIPS - 2);
+            let [a, b] = [i, i + 1].map(|i| self.shape.strips[i].piece.at + self.shape.strips[i].forward * self.shape.strips[i].edge);
+            a + (b - a) * (along - i as f64)
+        };
+        let middle = (PANEL - 1) as f64 / 2.0;
         std::array::from_fn(|k| {
-            let p = if k < ACROSS {
-                let along = k as f64 / (ACROSS - 1) as f64 * (WING - 1) as f64;
-                let i = (along.round() as usize).min(WING - 1);
-                let s = &self.shape.strips[i];
-                s.piece.at + s.forward * s.edge
-            } else if k < ACROSS + 2 {
-                let s = &self.shape.strips[WING + if k == ACROSS { PANEL / 2 } else { PANEL + PANEL / 2 }];
-                s.piece.at + s.forward * s.edge
-            } else {
-                DVec3::ZERO
+            let p = match k {
+                0..ACROSS => edge(k as f64 / (ACROSS - 1) as f64 * (WING - 1) as f64),
+                ACROSS => edge(WING as f64 + middle),
+                _ if k == ACROSS + 1 => edge((WING + PANEL) as f64 + middle),
+                _ => DVec3::ZERO,
             };
-            air.at(place(p), self.time + ahead).velocity
+            air.at(m.position + m.attitude * p + m.velocity * ahead, self.time + ahead).velocity
         })
     }
 
