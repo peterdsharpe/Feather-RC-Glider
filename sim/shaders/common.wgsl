@@ -29,6 +29,7 @@ struct Globals {
   light: vec4f,             // Toward what lights the world and throws the shadows, the sun or, once that is well down, the moon; w: its illuminance above the atmosphere [klx]
   picture: vec4f,           // Level of quality (0 to 3); 1 if all stands still and frames are averaged; night to the eye (0 to 1); aperture [m]
   focus: vec4f,             // Distance in focus [m]; the exposure over the last frame's; pixels of the picture as rendered to one of the canvas; and to one of the light from around
+  white: vec4f,             // What the picture's red, green and blue are multiplied by, as an eye is used to the light's color (render/src/eye.rs)
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;

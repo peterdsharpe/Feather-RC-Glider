@@ -14,7 +14,8 @@ const MAT_GREY = 10;
 const MAT_SLATE = 11;
 const MAT_SHINGLE = 12;
 const MAT_PLASTER = 13;
-const MAT_SIDE = array(2.0, 1.0, 2.16, 2.0, 2.5, 4.04, 3.15, 2.0, 20.0, 1.6, 2.0, 2.0, 2.0, 2.0); // [m]
+const MAT_CLUMPS = 14; // A meadow from above
+const MAT_SIDE = array(2.0, 1.0, 2.16, 2.0, 2.5, 4.04, 3.15, 2.0, 20.0, 1.6, 2.0, 2.0, 2.0, 2.0, 12.8); // [m]
 
 struct Material {
   color: vec3f,     // Over its own mean: 1 on average

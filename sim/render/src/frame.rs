@@ -33,6 +33,7 @@ pub struct Globals {
     pub light: Vec4,
     pub picture: Vec4,
     pub focus: Vec4,
+    pub white: Vec4,
 }
 
 pub struct Layouts {
