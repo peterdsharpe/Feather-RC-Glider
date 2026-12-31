@@ -575,12 +575,12 @@
   if (!R) document.querySelectorAll('[aria-controls=repairs], #repairs').forEach(q => q.remove());
   else TABS.repairs = el => {
     const heavy = whatIf('All-up mass +5')[0], perGram = heavy ? 1e3 * (heavy[2] - sinkOf('polar')) / 5 : null;
-    const adds = q => (ok(q.grams) ? `${f(q.grams, 2)} g${q.ballast > 0.05 ? `, and ${f(q.ballast, 2)} in the nose` : ''}` : 'nothing');
+    const adds = q => (ok(q.grams) ? `${f(q.grams, 2)} g more${q.ballast > 0.05 ? `, and ${f(q.ballast, 2)} in the nose` : ''}` : 'no weight');
     const plain = q => `<ul class="plain">${q.map(x => `<li>${esc(x).replace('Pass: ', '<b>Pass:</b> ')}</li>`).join('')}</ul>`;
     block(el, `<h2>What breaks, and how to repair it</h2><p>The airplane weighs ${f(1e3 * K.mass, 0)} g, and a thumb in the wrong place can break it. The parts most often broken, the rear ends of the wing’s ribs, take ten minutes at the field, because the wing is open below. The breaks that can lose the airplane are in the tail, the boom, the wing’s mount, and the spar: look for those before each flight.</p>
       <p>The loads are computed, in grams as a kitchen scale shows them. How often each happens (in a season of about 40 outings), the times, and what a break does in flight are judged. Nothing has been built yet, so none of it has been tried.</p>`);
     block(el, `<h2>Before each flight</h2>${plain(R.checks)}`);
-    block(el, `<h2>Break by break</h2>${table(['What', 'What breaks it', 'A season', 'What then', 'At the field', 'At home', 'Hands-on time', 'Adds'], R.table.map(q => row([`<b>${esc(q.part)}</b>`, words(esc(q.cause)), esc(q.often), words(esc(q.then)), words(q.field ? esc(q.field) : '<b>Do not fly it.</b>'), words(esc(q.home)), esc(q.time), adds(q)])))}
+    block(el, `<h2>Break by break</h2>${table(['What, and how often', 'What breaks it', 'What then', 'At the field', 'At home', 'Hands-on time, and what it adds'], R.table.map(q => row([`<b>${esc(q.part)}</b><br><span class="meta">${esc(q.often)}</span>`, words(esc(q.cause)), words(esc(q.then)), words(q.field ? esc(q.field) : '<b>Do not fly it.</b>'), words(esc(q.home)), { text: `${esc(q.time)}<br>${adds(q)}`, cls: 'left' }])))}
       ${ok(perGram) ? `<p class="meta">A gram more costs about ${f(perGram, 1)} mm/s of sink.</p>` : ''}`);
     block(el, `<h2>Any repair</h2>${plain(R.notes)}`);
     block(el, `<div class="two"><div><h2>In the airplane’s box</h2><ul class="plain">${R.kit.map(([what, n]) => `<li>${upper(esc(what))}: ${esc(n)}</li>`).join('')}</ul><p>${esc(R.keep)}.</p></div><div><h2>What is glued to the boom, and how it comes off</h2>${plain(R.apart)}</div></div>`);

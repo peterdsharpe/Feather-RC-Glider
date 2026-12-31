@@ -1922,10 +1922,10 @@ def sheet_repairs(params, perf, ctx):
     page = Page("Repairs", TABLOID, "none")
     page.heading(title, "Loads in grams on a kitchen scale, computed; how often (in a season of about 40 outings), times and what a break does in flight are judged. Nothing has been built yet.")
     pages, y, chars = [page], page.top - 0.6, int(page.width / CHAR)
-    widths = [15, 0, 11, 32, 56, 56, 14, 11]
+    widths = [15, 0, 13, 32, 54, 54, 14, 11]
     widths[1] = chars - sum(widths) - 2 * (len(widths) - 1)
     added = lambda r: "0" if r["grams"] is None else f"{r['grams']:.2f}" + (f" + {r['ballast']:.2f}" if r["ballast"] > 0.05 else "")  # noqa: E731
-    rows = [["what", "what breaks it", "a season", "what then", "at the field", "at home", "time", "adds [g]"],
+    rows = [["what", "what breaks it", "how often", "what then", "at the field", "at home", "time", "adds [g]"],
             *([r["part"], r["cause"], r["often"], r["then"], r["field"] or "Do not fly", r["home"], r["time"], added(r)] for r in repairs.table(params, perf))]
     listed = [("Before each flight", repairs.checks(params)), ("What is glued to the boom, and how it comes off", repairs.taking_apart(params)), ("Any repair", repairs.notes(params)),
               ("In the airplane's box", ["; ".join(f"{what} ({n})" for what, n in repairs.kit(params)), repairs.keep(params)])]

@@ -151,8 +151,12 @@ def spares(params, parts) -> list[dict]:
     out.append(("tail panels, one pair", panels[0].material, "the same core and layup, made with the first pair", "as the V-tail's drawing", 2, grams(panels)))
     for (material, stock), lengths in _spare_strips(params, parts).items():
         out.append((stock, material, "for splints and patches", f"L {lengths[0]:.0f}", len(lengths), ""))
-    for p in [p for p in mine if p.group == "printed" or p.group == "propeller"]:
-        out.append((p.name, p.material, "printed twice", "", copies(p), grams([p])))
+    prints = {}  # Those that differ by a number or a side alone, as one
+    for p in mine:
+        if p.group in ("printed", "propeller"):
+            prints.setdefault(re.sub(r"_(\d+|left|right|top|bottom)$", "", p.name), []).append(p)
+    for name, some in prints.items():
+        out.append((name, some[0].material, "printed twice", "", sum(copies(p) for p in some), grams(some)))
     return [dict(zip(COLUMNS, ("spare", what, "spare", "made", material, stock, size, n, "", g))) for what, material, stock, size, n, g in out]
 
 

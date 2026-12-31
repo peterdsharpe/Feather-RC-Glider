@@ -411,11 +411,11 @@ def test_whole_riblets_and_bays():
             q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
             assert (len(b.rib_stations(q)) - 1, b.riblets_per_bay(q)) == (bays, n)
 
-    def pieces(bays, n):  # Of the ribs' sheet, the web's too
+    def pieces(bays, n):  # Of the ribs' sheet, and of the riblets', the web's too
         q = dict(p, rib_spacing=half / bays, riblet_spacing=half / bays / (n + 1))
         eta = geo.wing_stations(q)
         packed = C.cricut_mats_packed(eta, geo.wing_chords(q), half, geo.wing_airfoil_at(q, eta), C.settings_of(q), C.variables_of(q))
-        return packed[C.settings_of(q).rib_sheet][0]
+        return packed[C.settings_of(q).rib_sheet][0] + packed[C.settings_of(q).riblet_sheet][0]
 
     for bays, n in ((3, 6), (4, 6), (7, 4)):  # Both halves, and under both sheets
         assert pieces(bays, n) - pieces(1, 0) == 2 * (bays - 1) + 2 * 2 * n * bays
