@@ -123,7 +123,6 @@ impl Times {
             let frame = since(at[0], at[labels.len().max(1) - 1]);
             let same = passes.len() == self.passes.len();
             let keep = if same { 0.9 } else { 0.0 };
-            let keep = if crate::knob(15) != 0.0 { 0.0 } else { keep }; // KNOB
             for (i, p) in passes.iter_mut().enumerate().filter(|_| same) {
                 p.1 += keep * (self.passes[i].1 - p.1);
             }
