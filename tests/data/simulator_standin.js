@@ -22,7 +22,7 @@ let wasm_bindgen = (function () {
     lift_near() { return []; }
     wait_for_lift() { return []; }
     due() { return true; }
-    pace() { return JSON.stringify({ level: 'high', width: 1200, height: 700, rate: 60, slow: !!this.slow }); }
+    pace() { return JSON.stringify({ level: 'high', width: 1200, height: 700, rate: 60, slow: !!this.slow, lost: !!this.lost }); }
     span() { return new Float32Array([-1, 5, 9, 1, 5, 9]); }
     air_at_hand() { return new Float32Array([0, -0.5, 0.1]); }
     flown() { return Float32Array.from(this.sticks); }

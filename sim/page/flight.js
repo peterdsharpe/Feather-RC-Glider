@@ -5,7 +5,7 @@ window.FeatherSimulator = (function () {
   const { Controls, Pfd, PANES, PANE_WIDTH, Canvas, colors, fix, signed, clamp, Sound, LESSONS } = window.FeatherParts;
   const { read, keep } = Controls, DEG = Math.PI / 180;
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
-  const HELP = [['On your own', 'The sticks move the ruddervators directly.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls die out by themselves, the wings come back level, and the motor does not pull the nose up.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go, and the wings come level, and the airplane settles on its heading at the trim speed.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators directly.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls die out by themselves, the wings come back level, and the motor does not pull the nose up.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
