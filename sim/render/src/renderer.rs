@@ -152,7 +152,11 @@ struct Last {
     eye: DVec3,
     jitter: [f32; 2],
     exposure: f64,
+    sun: DVec3,
 }
+
+/// Cosine of how far the sun moves between two frames only when the hour is set anew: 3 degrees, or 12 minutes.
+const ANOTHER_HOUR: f64 = 0.9986;
 
 pub struct Renderer {
     pub gpu: Gpu,
@@ -367,7 +371,9 @@ impl Renderer {
         let aspect = self.targets.out.0 as f64 / self.targets.out.1 as f64;
         let view = DMat4::from_quat(c.turn.inverse());
         let proj = projection(c.fov, aspect, c.near);
-        if c.cut {
+        let sun = sun_direction(scene.weather.hour, scene.weather.day);
+        // Pictures under another light are of no use either: brought to dusk's exposure, noon would shine through it for a second
+        if c.cut || self.last.is_some_and(|l| l.sun.dot(sun) < ANOTHER_HOUR) {
             self.last = None;
             self.frame = 0;
         }
@@ -377,11 +383,10 @@ impl Renderer {
         let jitter = DVec4::new((halton(i, 2) - 0.5) * 2.0 / w, (halton(i, 3) - 0.5) * 2.0 / h, 0.0, 0.0);
         let plain = proj * view;
         let jittered = DMat4::from_translation(jitter.xyz()) * plain;
-        let sun = sun_direction(scene.weather.hour, scene.weather.day);
         let (light, power) = main_light(scene.weather.hour, scene.weather.day);
         let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
         let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)
-        let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure };
+        let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure, sun };
         let before = self.last.replace(now).unwrap_or(now);
         let mut cascades = [Mat4::IDENTITY; 4];
         let mut texels = [0.0f32; 4];
