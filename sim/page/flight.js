@@ -5,7 +5,7 @@ window.FeatherSimulator = (function () {
   const { Controls, Pfd, PANES, PANE_WIDTH, Canvas, colors, fix, signed, clamp, Sound, LESSONS } = window.FeatherParts;
   const { read, keep } = Controls, DEG = Math.PI / 180;
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Round the airplane, as you turn it']];
-  const HELP = [['On your own', 'The sticks move the ruddervators, and nothing else does.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls are damped, and the wings come back level.'], ['Held', 'The sticks ask for a bank and a speed, and both are held. Let go, and it flies straight at the trim speed.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators, and nothing else does.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls are damped, and the wings come back level.'], ['Held', 'The sticks ask for a bank and a speed, and both are held. Let go, and it flies straight at the trim speed. The motor fades out over a few seconds, while the nose comes down.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
@@ -120,6 +120,8 @@ window.FeatherSimulator = (function () {
       // As a pilot throws: into the wind, and faster in gusts
       const speed = s.speed || (known ? known.least.V : 2.45) + Math.min(1, 1.5 * gusts);
       this.heading = Math.hypot(east, north) > 0.05 ? (Math.atan2(-east, -north) / DEG + 360) % 360 : 60; // (No wind: along the valley)
+      const lift = this.lesson && this.lesson.lift ? this.sim.wait_for_lift(s.height) : [];
+      if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
       this.pause(false);
       Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
@@ -209,7 +211,7 @@ window.FeatherSimulator = (function () {
       const u = this.controls.update(dt, what => this.act(what)), running = !this.ready && !this.paused;
       if (this.setup) this.stepSetup();
       this.sim.controls(u.elevator, u.rudder, u.throttle);
-      if (this.rewinding && !this.ready) this.goBack(dt * 2.5);
+      if (this.rewinding && !this.ready) { this.owed = (this.owed || 0) + 4 * dt; if (this.owed >= 0.1) { this.goBack(this.owed); this.owed = 0; } this.sense(0); } // Four times as fast as it went
       else if (running) this.on(dt * this.pace);
       this.sim.set_speed(running ? this.pace : 0);
       this.sim.draw(dt);

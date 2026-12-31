@@ -39,7 +39,7 @@
 .fly .stage:has(.sheet) .rail { visibility: hidden; }
 
 /* Weather, controls, lessons, the debrief: a sheet over the world */
-.fly .sheet { position: absolute; inset: 10px 10px 10px auto; width: min(560px, calc(100% - 20px)); overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px 18px; background: color-mix(in srgb, var(--bg) 95%, transparent); font-size: 14px; z-index: 4; touch-action: auto; user-select: text; -webkit-user-select: text; }
+.fly .sheet { position: absolute; inset: 10px 10px 10px auto; width: min(560px, calc(100% - 20px)); overflow-y: auto; overscroll-behavior: contain; padding: 14px 18px 18px; background: color-mix(in srgb, var(--bg) 98%, transparent); font-size: 14px; z-index: 4; touch-action: auto; user-select: text; -webkit-user-select: text; }
 .fly .sheet.wide { width: min(980px, calc(100% - 20px)); }
 .fly .sheet h2 { margin: 0 0 6px; font-size: 19px; } .fly .sheet h3 { margin: 16px 0 4px; font-size: 15px; } .fly .sheet > .close { position: sticky; float: right; top: 0; z-index: 1; }
 .fly .sheet p { margin: 4px 0 8px; } .fly .sheet .row { display: grid; grid-template-columns: 11.5em minmax(0, 1fr) 6.5em; gap: 2px 12px; align-items: center; margin: 7px 0; } .fly .sheet .row small { grid-column: 1 / -1; color: var(--ink2); font-size: 12.5px; }

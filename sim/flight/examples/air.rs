@@ -50,7 +50,7 @@ fn soar(air: &Atmosphere, ground: &dyn Ground, begin: f64, heading: f64, start: 
             if home.length() > 300.0 {
                 let want = home.x.atan2(home.y);
                 let turn = (want - heading + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
-                heading += turn.clamp(-1.0 * DT, 1.0 * DT);
+                heading += turn.clamp(-DT, DT);
             }
             if lift > 0.3 && since > 6.0 && home.length() < 400.0 {
                 (circling, since, slow) = (true, 0.0, lift);

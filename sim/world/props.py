@@ -7,7 +7,7 @@ import pyogrio
 import shapely
 from shapely.geometry import Point
 
-import houses, pilot
+import cows, houses, pilot
 from colors import linear
 from layers import ORIGIN, OUT, RAW, write
 from shapes import Mesh, packed
@@ -170,14 +170,31 @@ if __name__ == "__main__":
                 part.box((*q, z + 0.42), (0.05, 0.06, 0.52), "plain", turn, 2, tint=(0.7, 0.7, 0.68), number=0.5)
                 part.box((*q, z + 0.78), (0.052, 0.062, 0.12), "plain", turn, 2, tint=(0.02, 0.02, 0.02), number=0.5)
                 part.box((*q, z + 0.79), (0.055, 0.022, 0.045), "plain", turn, 2, tint=(0.6, 0.6, 0.58), number=0.1)
+        last = None
         for p, d in along(klausen, 3.5, 1):
             q = p + side * 6.0 * np.array([-d[1], d[0]])
-            if free(q):
-                line = shapely.LineString([q, q + d * 0.1])
-                fence(square(q), line, dice, lambda x: True)
+            if not free(q):
+                last = None
+                continue
+            line = shapely.LineString([q, q + d * 0.1])
+            fence(square(q), line, dice, lambda x: True)
+            if last is not None and np.hypot(*(q - last)) < 5:
+                for up in (0.5, 0.9):
+                    square(q).wire((*last, ground(last) + up), (*q, ground(q) + up), 0.002, (0.55, 0.55, 0.52), 0.02, 2)
+            last = q
     for g in lines("tlm_bauten_verbauung").query("objektart == 'Trockenmauer'").geometry:
         for one in getattr(g, "geoms", [g]):
             wall(square(one.centroid.coords[0]), one, dice)
+    for g, kind in zip(*(lambda d: (d.geometry, d.objektart))(lines("tlm_oev_uebrige_bahn"))):  # The cable car to the Fisetengrat, and the farmers' ropeways
+        for one in getattr(g, "geoms", [g]):
+            ends = np.array(one.coords)
+            for a, b in zip(ends[:-1], ends[1:]):
+                way = (b - a) / max(np.hypot(*(b - a)), 1e-6)
+                for side in (-1.8, 1.8) if kind == "Luftseilbahn" else (0.0,):
+                    p, q = a + side * np.array([-way[1], way[0]]), b + side * np.array([-way[1], way[0]])
+                    length = float(np.hypot(*(b - a)))
+                    square(a).wire((*p, ground(p) + 8), (*q, ground(q) + 8), 0.024 if kind == "Luftseilbahn" else 0.01, (0.10, 0.10, 0.10), 0.02 * length, max(int(length / 25), 1))
+            print(kind, round(one.length), "m")
     # Wood by the three houses nearest to the pilot
     near = sorted((g for g in prints.geometry if g.area > 40), key=lambda g: g.distance(Point(0, 0)))[:3]
     for g in near:
@@ -187,5 +204,5 @@ if __name__ == "__main__":
         place = (a + b) / 2 + out * (0.7 if not g.contains(Point((a + b) / 2 + out)) else -0.7)
         wood(square(place), place, np.arctan2(*(b - a)[::-1]), dice)
     camp(groups.setdefault("camp", Mesh()))
-    groups |= pilot.groups()
-    write("world-props.bin", packed(groups))
+    groups |= pilot.groups() | cows.groups()
+    write("world-props.bin", packed(groups, cows.herds(np.load(RAW / "cover.npy"), ground, dice)))

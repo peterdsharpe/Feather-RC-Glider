@@ -249,13 +249,13 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         dot(g, clamp(X(t.cd), box.x, box.x + box.w), clamp(Y(t.cl), box.y, box.y + box.h), 5, c.b, c.bg);
         if (k.best) text(g, `best ${fix(k.best, 1)}`, box.x + box.w - 4, box.y + box.h - 8, c.ink2, { size: 10.5, align: 'right' });
         // What the drag is made of
-        const parts = [['Profile', t.cd_wing_profile, c.a], ['Induced', t.cd_induced, c.plum], ['Tail', t.cd_tail, c.good], ['Body', t.cd_body, c.context]], sum = parts.reduce((s, q) => s + Math.max(0, q[1]), 0);
+        const parts = [['Profile', t.cd_wing_profile, c.a], ['Induced', t.cd_induced, c.plum], ['Tail', t.cd_tail, c.good], ['Body', t.cd_body, c.context]], sum = t.phase === 1 ? parts.reduce((s, q) => s + Math.max(0, q[1]), 0) : 0; // On the ground it says nothing
         let x = 10;
         parts.forEach(([name, v, color], i) => {
           const wide = sum > 0 ? Math.max(0, v) / sum * (w - 20) : 0;
           g.fillStyle = color; g.fillRect(x, 168, Math.max(0, wide - 1), 9); x += wide;
           dot(g, 14 + i * 64, 191, 3.4, color); text(g, name, 21 + i * 64, 191, c.ink2, { size: 10.5 });
-          text(g, sum > 0 ? `${fix(100 * v / sum, 0)}%` : '', 21 + i * 64, 202, c.ink, { size: 10.5 });
+          text(g, sum > 0 ? `${fix(100 * Math.max(0, v) / sum, 0)}%` : '', 21 + i * 64, 202, c.ink, { size: 10.5 });
         });
       },
     },
@@ -278,7 +278,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       },
     },
     {
-      id: 'wing', name: 'Load on the wing', h: 92,
+      id: 'wing', name: 'Load on the wing', h: 98,
       teaches: 'How far the wing bends now, drawn to scale from ahead, and how much of the spar’s strength that takes. The load grows with the square of the speed: pull gently when fast.',
       now: t => `${fix(100 * t.bending_share, 0)}%`,
       draw(g, c, w, h, t) {
