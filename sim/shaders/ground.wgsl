@@ -174,7 +174,10 @@ fn ground_surface(rel: vec3f) -> Surface {
     roughness = mix(roughness, m.roughness, t);
     occlusion *= mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.5, m.height), t);
   }
-  if (distance < 400.0 && ground_cover_at(world.xy) <= COVER_LONG) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
+  if (max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && ground_cover_at(world.xy) <= COVER_LONG) {
+    color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance));
+    normal = no_mirror(normal, normalize(-rel));
+  }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
   if (distance < 1500.0 && max(abs(world.x), abs(world.y)) < COVER_HALF - 2.0) {

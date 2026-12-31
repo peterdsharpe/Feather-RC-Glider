@@ -13,7 +13,7 @@ use crate::{
 pub const SHADERS: &[Source] = &[LEAN, PLACE, BLADES, BLADES_SHADOW, HEADS, HEADS_SHADOW];
 const LEAN: Source = wgsl!("common.wgsl", "world.wgsl", "meadow.wgsl", "grass_lean.wgsl");
 const PLACE: Source = wgsl!("common.wgsl", "world.wgsl", "meadow.wgsl", "grass_place.wgsl");
-const BLADES: Source = wgsl!("common.wgsl", "grass.wgsl", "grass_opaque.wgsl");
+const BLADES: Source = wgsl!("common.wgsl", "world.wgsl", "meadow.wgsl", "grass.wgsl", "grass_opaque.wgsl");
 const BLADES_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "grass.wgsl", "grass_shadow.wgsl");
 const HEADS: Source = wgsl!("common.wgsl", "heads.wgsl", "heads_opaque.wgsl");
 const HEADS_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "heads.wgsl", "heads_shadow.wgsl");

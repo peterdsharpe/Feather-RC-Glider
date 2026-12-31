@@ -38,6 +38,8 @@ fn leaf_albedo(world: vec2f) -> vec3f {
   let c = ground_albedo(world);
   return mix(vec3f(0.058, 0.092, 0.028), c, smoothstep(1.0, 1.25, c.g / max(c.r, 1.4 * c.b)));
 }
+// Leaves turn every way: seen along the ground they do not become a mirror for the sun behind them
+fn no_mirror(n: vec3f, toward: vec3f) -> vec3f { return normalize(n + toward * max(0.5 - dot(n, toward), 0.0)); }
 // The meadow's patches: lush and dark where it is wet or where a cow has been, yellow and straw where the soil is thin; about 1 in the mean.
 // The ground wears it too (ground.wgsl), so that blades and ground agree at every distance
 fn meadow_tint(world: vec2f) -> vec3f {

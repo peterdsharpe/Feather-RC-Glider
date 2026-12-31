@@ -224,9 +224,10 @@ fn conifer(c: &Conifer) -> Tree {
                     let across = (flat * roll.cos() + dir.cross(flat) * roll.sin()).normalize();
                     let look = Look { layer: c.layer, open: open(t), swing: 0.25 + 0.75 * t, puff: out(p + end * l), shade: shade * 0.6 + d.between(-0.4, 0.4), phase };
                     let half = across * l * SPRAY_WIDE[c.layer as usize] * 0.5;
-                    // From afar one of three, larger
-                    if (2 * k + usize::from(s > 0.0) + i) % 3 == 0 {
-                        levels[1].card(&[line[0], line[2] + (line[2] - line[0]) * 0.4], half * 1.6, Vec3::ZERO, &look, 0.75);
+                    // From afar one of six, larger, each a branch with twigs of its own
+                    if (2 * k + usize::from(s > 0.0) + i) % 6 == 0 {
+                        let look = Look { layer: c.layer + 1, ..look };
+                        levels[1].card(&[line[0], line[2] + (line[2] - line[0]) * 0.8], half * 2.2, Vec3::ZERO, &look, 0.75);
                     }
                     if l > 0.4 { levels[0].card(&line, half, Vec3::ZERO, &look, 0.75) } else { levels[0].card(&[line[0], line[2]], half, Vec3::ZERO, &look, 0.75) }
                 }

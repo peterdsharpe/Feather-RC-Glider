@@ -27,6 +27,7 @@ struct Out {
   let sunny = select(-1.0, 1.0, dot(n, globals.light.xyz) > 0.0);
   let whole = fract(v.side.x * 917.3) < 0.9 * smoothstep(0.0, 0.6, far);
   n = normalize(mix(n, vec3f(0.0, 0.0, select(sunny, 1.0, whole)), select(0.32, 0.8, whole)));
+  n = no_mirror(n, view);
   let t = v.at.x;
   var color = v.color.rgb;
   // Paler and yellower at the sheath, dry at the very tip
