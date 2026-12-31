@@ -527,6 +527,27 @@ def test_build_sequence_of_the_covered_bottom_and_the_foam_nose():
     order("H_h1_b5_x", "Glue the web upright", "Slow epoxy on the bottom cap", "Wrap the cloth round the leading edge", "Rib tails down", "Top rib caps")
 
 
+@pytest.mark.parametrize("chords, joints", [("saved", None), ("straight", []), ("round", [1, 2, 3, 4])])
+def test_build_sequence_of_one_some_or_no_splices(chords, joints):
+    """The steps name the trailing edge's joints, where a length runs on uncut, and no splice where there is none; the leading edge's strip is cracked only where it must be."""
+    from feather.cad import builtup
+    from feather.drawings import sequence
+
+    p = d.load_params(ROOT / "designs" / "feather_A.json")
+    eta, c = np.asarray(p["wing_station_eta"]), np.asarray(p["wing_chords"])
+    if chords == "straight":
+        p.update(wing_chords=np.interp(eta, [0, 1], c[[0, -1]]), wing_twists=0 * eta)
+    elif chords == "round":
+        p.update(wing_chords=c[0] * np.sqrt(1 - 0.75 * eta**2))
+    joints = [q["rib"] for q in builtup.te_splices(p)] if joints is None else joints
+    text = " ".join(sequence.build_sequence(p)[0][1])
+    assert ("splice" in text) == bool(joints) and ("in one length, root to tip" in text) == (not joints) and "Crack the LE strip" not in text
+    if joints:
+        assert f"{len(joints) + 1} lengths, mitred to meet at {sequence.ribs_named(joints)}." in text and f"of its TE strip ({sequence.ribs_named(joints)})" in text
+        assert ("runs on uncut through rib" in text) == (len(joints) < len(builtup.rib_stations(p)) - 2)
+    assert "Crack the LE strip" in " ".join(sequence.build_sequence(d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json"))[0][1])  # It turns by 6 deg
+
+
 def test_one_number_for_each_quantity(tmp_path, monkeypatch):
     """The sheets agree: root chord, boom as cut, V-tail's dihedral, the linkage, the web's height."""
     from feather.cad import builtup, pod

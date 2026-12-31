@@ -580,7 +580,7 @@ def sheet_edge_strips(params, perf, ctx):
     notes = ["Splices: " + builtup.splice_note(params) + "."] if splices else []
     if through := [(k + 1, run) for k, run in enumerate(runs) if run["last"] > run["first"] + 1]:
         notes.insert(0, "Uncut: " + "; ".join(f"T{k} springs into place through {sequence.ribs_named(range(run['first'] + 1, run['last']))}, at {run['sideways']:.0%} of the moment that would buckle it sideways "
-                                              f"before the film is on, and turns no rib's tail by more than {run['twist'] * jig.TWIST[0]:.2f} deg" for k, run in through) + ".")
+                                              f"before the film is on, and turns no rib's tail by more than {max(run['twist'] * jig.TWIST[0], 0.01):.2f} deg" for k, run in through) + ".")
     _note(pages[0], (dr.EDGE, pages[0].bottom + 0.35), notes, 150)
     return pages
 
