@@ -10,10 +10,11 @@ use crate::{
     grass_heads::{meshes, Vertex, KINDS},
 };
 
-pub const SHADERS: &[Source] = &[LEAN, PLACE, BLADES, BLADES_SHADOW, HEADS, HEADS_SHADOW];
+pub const SHADERS: &[Source] = &[LEAN, PLACE, BLADES, FAR_BLADES, BLADES_SHADOW, HEADS, HEADS_SHADOW];
 const LEAN: Source = wgsl!("common.wgsl", "world.wgsl", "meadow.wgsl", "grass_lean.wgsl");
 const PLACE: Source = wgsl!("common.wgsl", "world.wgsl", "meadow.wgsl", "grass_place.wgsl");
 const BLADES: Source = wgsl!("common.wgsl", "world.wgsl", "meadow.wgsl", "grass.wgsl", "grass_opaque.wgsl");
+const FAR_BLADES: Source = wgsl!("common.wgsl", "world.wgsl", "meadow.wgsl", "grass.wgsl", "grass_opaque.wgsl", "grass_far.wgsl");
 const BLADES_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "grass.wgsl", "grass_shadow.wgsl");
 const HEADS: Source = wgsl!("common.wgsl", "heads.wgsl", "heads_opaque.wgsl");
 const HEADS_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "heads.wgsl", "heads_shadow.wgsl");
@@ -26,9 +27,10 @@ const BLADE_ROOM: [u64; 4] = [50_000, 150_000, 300_000, 60_000];
 const HEAD_ROOM: u64 = 12_000;
 const BLADE_BYTES: u64 = 48;
 const HEAD_BYTES: u64 = 48;
-/// Vertices of a blade's strip, two a row: near to far, those a single triangle, and for the shadow. Each blade is an instance: as one draw without
-/// instances, whose vertices the GPU had counted, the far ones hung the driver of Intel's graphics (UHD, 32.0.101.7084).
-const BLADE_VERTICES: [u32; 4] = [14, 8, 3, 8];
+/// Vertices of a blade's strip, two a row: near to far, and for the shadow.
+const BLADE_VERTICES: [u32; 4] = [14, 8, 0, 8];
+/// The bin of the far ones: they are single triangles, drawn without instances, of which each would cost as much as many vertices.
+const FAR: usize = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -57,6 +59,8 @@ pub struct Grass {
     heads: wgpu::Buffer,
     meshes: wgpu::Buffer,
     opaque: [wgpu::RenderPipeline; 2],
+    far: wgpu::RenderPipeline,
+    far_group: wgpu::BindGroup,
     shadow: [wgpu::RenderPipeline; 2],
     frame: usize,
 }
@@ -137,6 +141,7 @@ impl Grass {
 
         let (vertices, parts) = meshes();
         let mut zero: Vec<[u32; 4]> = BLADE_VERTICES.iter().map(|&n| [n, 0, 0, 0]).collect();
+        zero[FAR] = [0, 1, 3 * BLADE_ROOM[..FAR].iter().sum::<u64>() as u32, 0];
         zero.extend(parts.iter().map(|&[first, count]| [count, 0, first, 0]));
         let made = U::STORAGE | U::VERTEX;
         let params = gpu.empty_buffer("grass", size_of::<Params>() as u64, U::UNIFORM | U::COPY_DST);
@@ -160,7 +165,11 @@ impl Grass {
             gpu.draw(Draw { label: "grass's shadow", source, layouts: &[&layouts.plain, &layouts.cascade], fs: None, buffers, topology, into: Into::Shadow, ..Default::default() })
         };
         let list = wgpu::PrimitiveTopology::TriangleList;
+        let far_layout = gpu.layout("far blades", ShaderStages::VERTEX, &[bind::READ]);
+        let far_group = gpu.group("far blades", &far_layout, &[blades.as_entire_binding()]);
         Self {
+            far: gpu.draw(Draw { label: "far blades", source: FAR_BLADES, vs: "vs_far", layouts: &[&layouts.land, &far_layout], ..Default::default() }),
+            far_group,
             lean: gpu.compute("lean", LEAN, &[&layouts.land, &lean_layout], "main"),
             choose: gpu.compute("grass tiles", PLACE, &[&layouts.land, &tile_layout, &count_layout], "choose"),
             place: gpu.compute("grass", PLACE, &[&layouts.land, &tile_layout, &place_layout], "place"),
@@ -248,6 +257,9 @@ impl Layer for Grass {
     }
 
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
-        self.draw(pass, &self.opaque, 0..3, true);
+        self.draw(pass, &self.opaque, 0..FAR, true);
+        pass.set_pipeline(&self.far);
+        pass.set_bind_group(1, &self.far_group, &[]);
+        pass.draw_indirect(&self.counts, FAR as u64 * 16);
     }
 }

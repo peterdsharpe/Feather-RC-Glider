@@ -179,7 +179,8 @@ impl Trees {
         let card = [4, 0, 0, 0, 0];
         let mut zero = meshes.clone();
         zero.extend([ROUND; 2]);
-        zero.extend([card; FAR_ROOM.len() - 2]);
+        let small = zero.len()..zero.len() + FAR_ROOM.len() - 2;
+        zero.extend([[0, 1, 0, 0, 0]; FAR_ROOM.len() - 2]);
         for _ in 0..NEAR_SHADOW_ROOM.len() {
             zero.extend_from_slice(&meshes[KINDS..]);
         }
@@ -193,6 +194,9 @@ impl Trees {
         for (bin, &room) in bins.iter_mut().zip(&rooms) {
             *bin = UVec4::new(all, room, 0, 0);
             all += room;
+        }
+        for bin in small {
+            zero[bin][2] = 6 * bins[bin].x;
         }
         let mut shapes = [Vec4::ZERO; KINDS];
         for (s, t) in shapes.iter_mut().zip(&grown) {
@@ -250,10 +254,10 @@ impl Trees {
         let far_views = [whole(&far.color), whole(&far.normal)];
 
         let cull_layout = gpu.layout("trees' choice", S::COMPUTE, &[bind::UNIFORM, bind::READ, bind::WRITE, bind::WRITE]);
-        let layout = gpu.layout("trees", S::VERTEX_FRAGMENT, &[bind::UNIFORM, bind::READ, bind::ARRAY, bind::ARRAY]);
+        let layout = gpu.layout("trees", S::VERTEX_FRAGMENT, &[bind::UNIFORM, bind::READ, bind::ARRAY, bind::ARRAY, bind::READ]);
         let group = |views: &[wgpu::TextureView; 2]| {
             let of = wgpu::BindingResource::TextureView;
-            gpu.group("trees", &layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), of(&views[0]), of(&views[1])])
+            gpu.group("trees", &layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), of(&views[0]), of(&views[1]), instances.as_entire_binding()])
         };
         let placed = |first| [(first, wgpu::VertexFormat::Uint32, 0), (first + 1, wgpu::VertexFormat::Float32, 4), (first + 2, wgpu::VertexFormat::Float32x2, 8)].map(|(shader_location, format, offset)| wgpu::VertexAttribute { shader_location, format, offset });
         let (placed_near, placed_far) = (placed(6), placed(0));
@@ -271,7 +275,7 @@ impl Trees {
             cull_group: gpu.group("trees' choice", &cull_layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), counts.as_entire_binding(), instances.as_entire_binding()]),
             near: [("fs_depth", Into::Depth), ("fs", Into::Seen)].map(|(fs, into)| gpu.draw(Draw { label: "trees", source: MESH, layouts: &opaque, buffers: &near_buffers, fs: Some(fs), into, ..Default::default() })),
             near_shadow: gpu.draw(Draw { label: "trees' shadows", source: MESH_SHADOW, layouts: &shadow, buffers: &near_buffers, into, ..Default::default() }),
-            small: gpu.draw(Draw { label: "small trees", source: FAR, layouts: &opaque, buffers: &far_buffers, vs: "vs_small", topology: strip, ..Default::default() }),
+            small: gpu.draw(Draw { label: "small trees", source: FAR, layouts: &opaque, vs: "vs_small", ..Default::default() }),
             round: gpu.draw(Draw { label: "round trees", source: FAR, layouts: &opaque, buffers: &far_buffers, vs: "vs_round", ..Default::default() }),
             far_shadow: gpu.draw(Draw { label: "trees' shadows afar", source: FAR_SHADOW, layouts: &shadow, buffers: &far_buffers, topology: strip, into, ..Default::default() }),
             near_group: group(&spray_views),
