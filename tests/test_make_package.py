@@ -262,7 +262,7 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert not seen["before"]["loaded"] and "MB" in seen["before"]["says"]
     assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
     assert seen["level"] == ""  # No level of the visitor's own: the module finds one
-    assert "Plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
+    assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
     assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]
     assert seen["keys"][:2] == [1, 1] and seen["let_go"][:2] == [0, 0]
     assert "launch" in seen["instruments"] and "battery" in seen["instruments"]
