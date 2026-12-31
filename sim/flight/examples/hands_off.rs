@@ -96,7 +96,9 @@ fn main() {
     let number = |k: usize| args.get(k).and_then(|a| a.parse::<f64>().ok()).expect("tables.bin and the speeds of the glide, the turn and the climb [m/s]");
     airplane::load(&std::fs::read(&args[0]).expect("the tables, unzipped")).expect("the tables");
     let (glide, turn, climb) = (number(1), number(2), number(3));
-    let state = |name, speed, bank: f64, throttle, from| State { name, bank, from, trim: held(SEA_LEVEL, speed, bank.to_radians(), throttle).map(|(s, c, mut a)| {
+    // At the speed, or at the nearest that has a steady flight: the sections' tables have small steps, over which single speeds have none
+    let near = [1.0, 1.005, 0.995, 1.01, 0.99, 1.02, 0.98, 1.04];
+    let state = |name, speed: f64, bank: f64, throttle, from| State { name, bank, from, trim: near.iter().find_map(|share| held(SEA_LEVEL, speed * share, bank.to_radians(), throttle)).map(|(s, c, mut a)| {
         a.ordinary = true;
         (s, c, a)
     }) };

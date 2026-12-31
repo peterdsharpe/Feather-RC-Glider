@@ -188,6 +188,19 @@ fn led_to(airplane: &mut Airplane, speed: f64, bank: f64) -> Option<Unknowns> {
     Some(x)
 }
 
+/// The same, and where lesser banks do not lead to it, by way of the same bank at another speed near by: in a steep turn single speeds are missed.
+fn found(airplane: &mut Airplane, speed: f64, bank: f64) -> Option<Unknowns> {
+    led_to(airplane, speed, bank).or_else(|| {
+        [1.04, 1.08, 1.13, 0.96].into_iter().find_map(|share| {
+            let mut x = led_to(airplane, speed * share, bank)?;
+            for k in 1..=10 {
+                x = solve(airplane, speed * (share + (1.0 - share) * k as f64 / 10.0), bank, x, &mut None)?;
+            }
+            Some(x)
+        })
+    })
+}
+
 /// The steady flight at a speed and a bank, in ordinary air.
 pub fn at(density: f64, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
     of(at_rest(density, speed, ORDINARY), speed, bank)
@@ -195,7 +208,7 @@ pub fn at(density: f64, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
 
 /// The steady flight of this very airplane, in the air that it is in.
 pub fn of(mut airplane: Airplane, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
-    let x = led_to(&mut airplane, speed, bank)?;
+    let x = found(&mut airplane, speed, bank)?;
     Some((steady(&airplane, speed, bank, &x), airplane))
 }
 
@@ -223,7 +236,7 @@ pub fn held(density: f64, speed: f64, bank: f64, throttle: f64) -> Option<(Stead
             a.power_up(speed, throttle * k as f64 / steps as f64);
             x = Some(match x {
                 Some(x) => solve(&mut a, speed, lean, x, &mut None)?,
-                None => led_to(&mut a, speed, lean)?,
+                None => found(&mut a, speed, lean)?,
             });
         }
         x
@@ -323,5 +336,3 @@ fn m_lift(airplane: &Airplane) -> f64 {
     loads(&airplane.shape, &airplane.motion, &airplane.around(1.0, 1.0), &airplane.setting(), &mut out);
     (airplane.motion.attitude * (out.wing + out.tail + out.body)).z
 }
-
-thread_local! { pub static TIGHT: std::cell::Cell<f64> = const { std::cell::Cell::new(2e-4) }; }
