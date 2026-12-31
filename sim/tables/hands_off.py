@@ -107,7 +107,7 @@ def leaves(flight, trim):
     """Why a flight is not one that stays, in a word; or None."""
     stalls = flight["stalls"]
     if flight["most_bank"] > MOST_BANK:
-        return "rolls over" if flight["most_bank"] > 120 else "banks past 60 deg"
+        return "goes over by its nose" if flight["most_pitch"] > MOST_BANK else "banks past 60 deg"
     if flight["down"]:
         return "comes down within the minute"
     if stalls and max(stalls) > LONGEST_STALL:

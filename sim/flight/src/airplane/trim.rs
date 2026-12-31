@@ -212,21 +212,22 @@ pub fn from(density: f64, guess: &Steady) -> Option<(Steady, Airplane)> {
 /// The steady flight at a speed, a bank and a throttle, in ordinary air, the cell at its mean voltage; and the sticks that hold it, their servos' and rods'
 /// give taken in. Under power the wings are not quite level in straight flight: `bank` 0 stands for the bank that does not turn.
 pub fn held(density: f64, speed: f64, bank: f64, throttle: f64) -> Option<(Steady, Controls, Airplane)> {
-    let mut a = at_rest(density, speed, ORDINARY);
-    a.throttle = throttle;
-    if throttle > 0.0 {
-        let power = &a.shape.clone().tables.header.power;
-        let used = power.capacity * (1.0 - power::charge_at(power.voltage));
-        for _ in 0..3000 {
-            // Three seconds: it turns evenly, and its stream is there
-            a.motor.used = used;
-            let (pull, battery) = a.motor.pull(power, speed, density, throttle);
-            a.motor.advance(power, &pull, battery, [speed, density, throttle]);
-        }
-        a.motor.used = used;
-    }
+    let glide = at_rest(density, speed, ORDINARY);
+    let mut a = glide.clone();
     let mut lean = bank;
-    let mut x = led_to(&mut a, speed, lean)?;
+    // At full throttle at once, or, where that finds nothing, in ten steps of it
+    let mut x = [1, 10].into_iter().find_map(|steps| {
+        a = glide.clone();
+        let mut x = None;
+        for k in 1..=steps {
+            a.power_up(speed, throttle * k as f64 / steps as f64);
+            x = Some(match x {
+                Some(x) => solve(&mut a, speed, lean, x, &mut None)?,
+                None => led_to(&mut a, speed, lean)?,
+            });
+        }
+        x
+    })?;
     for _ in 0..8 {
         if bank != 0.0 || x[5].abs() < 1e-4 {
             break;
@@ -241,6 +242,21 @@ pub fn held(density: f64, speed: f64, bank: f64, throttle: f64) -> Option<(Stead
 }
 
 impl Airplane {
+    /// The motor as it turns after a while at this speed and throttle, its stream there, the cell at its mean voltage.
+    fn power_up(&mut self, speed: f64, throttle: f64) {
+        self.throttle = throttle;
+        if throttle > 0.0 {
+            let power = &self.shape.clone().tables.header.power;
+            let used = power.capacity * (1.0 - power::charge_at(power.voltage));
+            for _ in 0..3000 {
+                self.motor.used = used;
+                let (pull, battery) = self.motor.pull(power, speed, self.density, throttle);
+                self.motor.advance(power, &pull, battery, [speed, self.density, throttle]);
+            }
+            self.motor.used = used;
+        }
+    }
+
     /// This airplane, as it flies now in still air, in another air and place: its nose turned by `turned`, `faster` by so much [m/s], and rolled about its
     /// way by `rolled` [rad, right wing down]; the flow has had the time to follow.
     pub fn taken_to(&self, position: DVec3, [turned, faster, rolled]: [f64; 3], air: &dyn Air, time: f64) -> Airplane {
@@ -307,3 +323,5 @@ fn m_lift(airplane: &Airplane) -> f64 {
     loads(&airplane.shape, &airplane.motion, &airplane.around(1.0, 1.0), &airplane.setting(), &mut out);
     (airplane.motion.attitude * (out.wing + out.tail + out.body)).z
 }
+
+thread_local! { pub static TIGHT: std::cell::Cell<f64> = const { std::cell::Cell::new(2e-4) }; }
