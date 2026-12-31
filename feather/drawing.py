@@ -54,9 +54,9 @@ WING_NAMES = {"A": "built-up wing, open bottom", "A'": "built-up wing, covered b
 
 
 def plain_name(params: dict) -> str:
-    """What to call a design on its drawings, e.g. "Feather A: built-up wing, open bottom"."""
+    """What to call a design on its drawings, e.g. "Feather: built-up wing, open bottom"."""
     kind = params["wing_construction"]
-    return f"Feather {kind}: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
+    return f"Feather: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
 
 
 def _monospace_font() -> str:

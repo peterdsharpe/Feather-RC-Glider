@@ -2,7 +2,6 @@
 <main>
 <h1><!--TITLE--></h1>
 <!--LEAD-->
-<p class="meta" id="built"></p>
 
 <div role="tablist" aria-label="Sections">
   <button role="tab" aria-controls="summary">Summary</button>
@@ -13,11 +12,11 @@
   <button role="tab" aria-controls="masshours">Mass and hours</button>
   <button role="tab" aria-controls="build">Build</button>
   <button role="tab" aria-controls="repairs">Repairs</button>
-  <button role="tab" aria-controls="drawings">Drawings</button>
+  <button role="tab" aria-controls="drawings">Drawings and files</button>
   <button role="tab" aria-controls="assumptions">Assumptions</button>
 </div>
 
-<section role="tabpanel" id="summary"><p class="meta">The rest of the page is loading (about 3 MB). It needs JavaScript.</p></section>
+<section role="tabpanel" id="summary"><p class="meta">Loading. This page needs JavaScript.</p></section>
 <section role="tabpanel" id="shape"></section>
 <section role="tabpanel" id="performance"></section>
 <section role="tabpanel" id="steady"></section>
@@ -31,8 +30,8 @@
 <footer id="foot"></footer>
 </main>
 <style>
-@media (max-width: 600px) { .wide { display: none; } }
-.hero { display: block; width: 100%; max-width: 900px; height: auto; background: #fff; border-radius: 8px; margin: 16px 0; }
+.hero { display: block; width: 100%; height: auto; background: #fff; border-radius: 8px; }
+table.facts { min-width: 0; } table.facts th { white-space: nowrap; color: var(--ink2); padding-left: 0; }
 details.more { border-top: 1px solid var(--rule); margin-top: 28px; padding-top: 10px; }
 details.more > summary { cursor: pointer; font-weight: 600; font-size: 17px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 36px; align-items: start; }

@@ -130,8 +130,8 @@
       }
       return null;
     }).filter(Boolean);
-    // The focus first, so that it keeps its place
-    pts.sort((p, q) => (q.it.bold ? 1 : 0) - (p.it.bold ? 1 : 0));
+    // The focus first, so that it keeps its place; then from the top down, so that labels stand in the order of their lines
+    pts.sort((p, q) => (q.it.bold ? 1 : 0) - (p.it.bold ? 1 : 0) || q.y - p.y);
     for (const p of pts) {
       const X = (p.x - xRange[0]) / (xRange[1] - xRange[0]) * plotW;
       const Y = (p.y - yRange[0]) / (yRange[1] - yRange[0]) * panelPx;

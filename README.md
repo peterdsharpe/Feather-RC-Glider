@@ -7,8 +7,6 @@ motor, then glides with the propeller folded, on calm mornings and in weak therm
 
 ![Feather, drawn from its CAD: a V-tailed glider with a balsa and film wing](figures/feather.jpg)
 
-**Nothing of this design has been built or flown yet.** Every number below is computed.
-
 **[The design's page](https://peterdsharpe.github.io/Feather-RC-Glider/)** has the airplane in 3D, the drawings, the CAD, the files to cut and
 print, the build in steps, and the analysis.
 
@@ -119,7 +117,7 @@ The page and its files are too large for Git, so they go to a GitHub release, an
 package and its zip as above, and publish a release with that zip:
 
 ```bash
-gh release create v2.0 build/feather.zip --title "Feather A" --notes "The design package: unzip it, and open index.html."
+gh release create v2.0 build/feather.zip --title "Feather" --notes "The design package: unzip it, and open index.html."
 ```
 
 To go back to an older one, mark its release as the latest (`gh release edit <tag> --latest`) and run the workflow by hand

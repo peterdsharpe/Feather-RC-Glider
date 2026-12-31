@@ -229,9 +229,12 @@ def test_page_is_one_offline_file(tmp_path):
     assert shown["designs"]["x"]["note"] == "</script>"
     assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]
     before_scripts = html[: html.index("<script>")]  # What a slow line and a shared link show first
-    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather: a 1.50 m, 70 g RC motor-glider</title>" in html
-    assert all(q in before_scripts for q in ("about 0.20 m/s", "It has not been built or flown yet", "about 0.25 m/s", 'property="og:image" content="https://'))
-    assert '<img class="hero"' not in html  # No picture in the folder
+    line = "A 1.50 m, 70 g electric RC glider, designed for the lowest sink rate"
+    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather</title>" in html and f'name="description" content="{line}"' in html
+    assert 'property="og:image" content="https://' in before_scripts
+    top = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[html.index("<main>") : html.index('<div role="tablist"')])).strip()
+    assert top == f"Feather {line}" and "<a " not in html[html.index("<main>") : html.index('<div role="tablist"')]  # Its name and one line, then the tabs
+    assert shown["designs"]["x"]["package"]["picture"] is None  # None in the folder
 
 
 def test_the_site_of_a_package(tmp_path, monkeypatch):
@@ -257,7 +260,7 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
         names = {q for q in z.namelist() if not q.endswith("/")}
         html = z.read("feather/index.html").decode()
     assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
-    assert '<img class="hero" src="feather.jpg" width="160" height="70"' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
+    assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
     assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "x"]
 
 

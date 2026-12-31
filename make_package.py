@@ -44,7 +44,7 @@ import make_explorer as explorer
 
 ROOT = Path(__file__).parent
 PRINTED = "print"
-PICTURE = "feather.jpg"  # The airplane's, at the top of the page and on links to it, if the folder has it (make_site.py)
+PICTURE = "feather.jpg"  # The airplane's, on the Summary and on links to the page, if the folder has it (make_site.py)
 SITE = "https://peterdsharpe.github.io/Feather-RC-Glider/"  # Where make_site.py's copy of a package is published
 # How the 3D view groups the CAD's parts (`feather.cad.parts` groups), by its names on the page
 VIEW_GROUPS = {
@@ -853,20 +853,9 @@ def write_tables(d: dict, out: Path) -> None:
         _csv(out / "wing_margins.csv", {"y_m": k["y"], **{name if name == "caps_fit" else f"{name}: (1-u)/(1+u), u the share of the limit used": v if isinstance(v, list) else [v] * len(k["y"]) for name, v in k["margins"].items()}})
 
 
-UNBUILT = "It has not been built or flown yet"
-
-
-def introduction(d: dict) -> tuple:
-    """The page's title and what stands under it, two paragraphs of plain text: also what a search or a shared link shows."""
-    perf, sink = d["performance"], ((d.get("polar") or {}).get("min_sink") or d["performance"])["sink_rate"]
-    title = f"Feather: a {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g RC motor-glider"
-    drag, worst = (next((q[2] for q in d["package"].get("what_if", []) if q[0].startswith(start)), None) for start in ("Drag of the wing", ALL_AT_ONCE))
-    return title, (
-        f"Feather is a design for a small electric RC glider that sinks as slowly as possible in still air: about {sink:.2f} m/s. It climbs on its motor at "
-        f"{perf['climb_rate']:.1f} m/s, then glides{' with the propeller folded' if d['params'].get('folding_propeller') else ''}. {UNBUILT}: every number here is computed.",
-        "Here are its drawings, CAD, files to cut and print, and build sequence, and the analysis behind them. The largest doubt about its sink rate is the drag of the wing’s airfoils: at Reynolds numbers this low, "
-        "the error of the model used (NeuralFoil) is not known." + (f" With 20% more of it, the least sink would be about {drag:.2f} m/s" + (
-            f"; with more drag of every kind and a heavier airplane, all at once, about {worst:.2f} m/s." if worst else ".") if drag else ""))
+def introduction(d: dict) -> str:
+    """What it is, in one line: under the page's name, and where a search or a shared link shows it."""
+    return f"A {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g electric RC glider, designed for the lowest sink rate"
 
 
 def _head(title: str, about: str) -> str:
@@ -897,17 +886,14 @@ def write_page(out: Path) -> Path:
     d["package"]["pull_up"] = pull_up(d)
     if names := unnamed(d):
         raise SystemExit(f"The page has no words for {', '.join(names)}: add them to LIMIT in explorer/package.js or MEMBERS in explorer/app.js")
-    title, lead = introduction(d)
-    picture = ""
-    if (out / PICTURE).exists():
-        width, height = Image.open(out / PICTURE).size
-        picture = f'<img class="hero" src="{PICTURE}" width="{width}" height="{height}" alt="The airplane, drawn from its CAD">\n'
+    line = introduction(d)
+    d["package"]["picture"] = dict(zip(("src", "width", "height"), (PICTURE, *Image.open(out / PICTURE).size))) if (out / PICTURE).exists() else None
     html = (explorer.SOURCE / "page.html").read_text()
     for mark, text in {
         "<!--BODY-->": (explorer.SOURCE / "package.html").read_text(),
-        "<!--HEAD-->": _head(title, lead[0]),
-        "<!--TITLE-->": title,
-        "<!--LEAD-->": f'<p class="lead">{lead[0].replace(UNBUILT, f"<b>{UNBUILT}</b>")}</p>\n{picture}<p>{lead[1]}</p>',
+        "<!--HEAD-->": _head("Feather", line),
+        "<!--TITLE-->": "Feather",
+        "<!--LEAD-->": f'<p class="lead">{line}</p>',
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
         "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),
         "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),
