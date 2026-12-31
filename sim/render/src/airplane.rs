@@ -91,6 +91,8 @@ struct Show {
     /// By the far picture, not by the near parts; or not at all, being outside the view.
     far: bool,
     none: bool,
+    /// Its shadow from the coarser mesh, close by too: at the low level.
+    plain: bool,
     /// The propeller is a blur, not blades.
     blurred: bool,
     /// The right half of the film, the left one and the propeller's blur, from the farthest.
@@ -246,7 +248,7 @@ impl Airplane {
             moving,
             group,
             before: None,
-            show: Show { far: false, none: false, blurred: false, order: [0, 1, 2] },
+            show: Show { far: false, none: false, plain: false, blurred: false, order: [0, 1, 2] },
         })
     }
 
@@ -376,6 +378,7 @@ impl Layer for Airplane {
         let window = Self::window(frame.globals, rel.transform_point3(CENTER).as_vec3());
         let mut clip = frame.globals.view_proj;
         self.show.far = window.is_some();
+        self.show.plain = frame.quality.level == crate::Level::Low;
         self.show.none = false;
         if let Some([x, y, side, texels]) = window {
             let middle = CENTER.as_vec3().extend(1.0);
@@ -399,7 +402,7 @@ impl Layer for Airplane {
         if cascade > 2 {
             return; // Its texels are wider than the airplane
         }
-        let far = cascade > 0;
+        let far = cascade > 0 || self.show.plain;
         self.bind(pass, 2);
         pass.set_pipeline(&self.shadow);
         self.solids(pass, far);

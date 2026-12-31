@@ -1,15 +1,23 @@
 //! The simulator as the page has it: a canvas, the files, the sticks and the settings in; pictures and telemetry out.
 
-use std::{collections::VecDeque, rc::Rc};
+use std::{
+    collections::VecDeque,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc,
+    },
+};
 
 use flight::{air::Atmosphere, airplane, ground, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
-use render::{gpu::Gpu, scene, Assets, Level, Quality, Renderer, Scene};
+use render::{gpu::Gpu, probe, scene, Assets, Level, Quality, Renderer, Scene};
 use wasm_bindgen::prelude::*;
 
 use crate::{
     assist::{Assist, Help},
     cameras::Cameras,
+    pace::Pace,
     shown::Shown,
 };
 
@@ -28,6 +36,12 @@ pub struct Simulator {
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     renderer: Renderer,
+    /// Which picture is drawn, by what the graphics card can do; none if it was said once and for all.
+    pace: Option<Pace>,
+    /// The graphics card, or its driver, gave up.
+    lost: Arc<AtomicBool>,
+    /// What the graphics card took for the trial before the start [ms].
+    trial: f64,
     airplane: Airplane,
     air: Atmosphere,
     ground: Box<dyn Ground>,
@@ -50,15 +64,21 @@ pub struct Simulator {
     stood: bool,
 }
 
+/// The time now [ms].
+fn now() -> f64 {
+    web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now())
+}
+
 fn error(e: impl std::fmt::Display) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
 #[wasm_bindgen]
 impl Simulator {
-    /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps; `level`: as for `set_quality`; the land's pictures stay as fine as it
-    /// says here. `tell` is called with how much of the start is done, 0 to 1. Rejects where the browser has no WebGPU.
-    pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, scale: f32, level: Option<String>, tell: Option<js_sys::Function>) -> Result<Simulator, JsValue> {
+    /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps; `most` and `own`: as for `hold_pace`, which goes on from the start;
+    /// `small`: little memory for textures, as in a phone. The land's pictures stay as fine as the first level has them: that is found by a quick
+    /// trial of the graphics card. `tell` is called with how much of the start is done, 0 to 1. Rejects where the browser has no WebGPU.
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, most: f32, own: Option<String>, small: bool, tell: Option<js_sys::Function>) -> Result<Simulator, JsValue> {
         console_error_panic_hook::set_once();
         let tell = |share: f64| {
             if let Some(tell) = &tell {
@@ -92,21 +112,31 @@ impl Simulator {
             })
             .await
             .map_err(error)?;
-        device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| web_sys::console::error_1(&format!("WebGPU: {e}").into())));
+        let lost = Arc::new(AtomicBool::new(false));
+        let told = lost.clone();
+        device.set_device_lost_callback(move |_, _| told.store(true, Relaxed));
+        device.on_uncaptured_error(Arc::new(|e: wgpu::Error| web_sys::console::error_1(&format!("WebGPU: {e}").into())));
         let mut config = surface.get_default_config(&adapter, size.0, size.1).ok_or_else(|| error("this canvas cannot be drawn to"))?;
         config.format = config.format.remove_srgb_suffix();
         surface.configure(&device, &config);
         let gpu = Gpu { device, queue, screen: config.format };
         files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
         let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
-        let renderer = Renderer::new(gpu, size, Quality { scale, level: Level::named(level.as_deref().unwrap_or("high")), ..Default::default() }, &mut files, &|share| tell(share * MADE)).await;
+        let own = own.filter(|own| !own.is_empty()).map(|own| Level::named(&own));
+        let (level, trial) = match own {
+            Some(level) => (level, 0.0),
+            None if small => (Level::Low, 0.0),
+            None => probe::level(&gpu, &now).await,
+        };
+        let renderer = Renderer::new(gpu, size, Quality { scale: most, level }, &mut files, &|share| tell(share * MADE)).await;
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
+        let pace = Some(Pace::new(own, level, most as f64, renderer.tells()));
         let mut made = Simulator {
-            surface, config, renderer, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
+            surface, config, renderer, pace, lost, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         };
         made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
         Ok(made)
@@ -116,6 +146,8 @@ impl Simulator {
     /// graphics card, when something is first drawn with it. The last ones are as the flight begins, so that light and exposure have settled.
     async fn warm_up(&mut self, tell: &dyn Fn(f64)) {
         const FRAMES: usize = 6; // The far shadows' turns come round in four
+        const TRIED: usize = 8;
+        const AWAKE: f64 = 400.0; // [ms] A graphics card at rest takes a while to come to its full clock
         let hour = self.weather.hour;
         let kinds = [("onboard", 23.0), ("orbit", 12.0), ("pilot", hour), ("chase", hour)];
         self.shown.air = true;
@@ -128,7 +160,35 @@ impl Simulator {
                 self.renderer.gpu.breathe().await;
             }
         }
+        // As the flight begins: what such a picture takes, and so the best that comes in time. Twice more, as the first guess is from another level or size
+        for _ in 0..3 {
+            let begun = now();
+            let mut cost;
+            loop {
+                self.renderer.took();
+                let start = now();
+                for _ in 0..TRIED {
+                    self.draw(1.0 / 60.0);
+                }
+                self.renderer.gpu.breathe().await;
+                let took = self.renderer.took();
+                cost = if took.is_empty() { (now() - start) / TRIED as f64 } else { took.iter().sum::<f64>() / took.len() as f64 };
+                if now() - begun > AWAKE {
+                    break;
+                }
+            }
+            if !self.pace.as_mut().is_some_and(|pace| pace.choose(cost)) {
+                break;
+            }
+            self.follow_pace();
+        }
         (self.shown, self.cameras) = (Shown::default(), Cameras::default());
+    }
+
+    fn follow_pace(&mut self) {
+        if let Some(pace) = &self.pace {
+            self.renderer.set_quality(Quality { level: pace.level(), scale: pace.scale() });
+        }
     }
 
     /// Flies on to `now` [ms, as requestAnimationFrame gives it] and draws.
@@ -224,10 +284,38 @@ impl Simulator {
         self.renderer.gpu.queue.present(texture);
     }
 
-    /// "low", "medium", "high" or "ultra", and the side of the picture as rendered over the canvas's. With a `budget` over 0 [ms of GPU time a
-    /// frame], that side is only the most, and follows the time that the frames take.
-    pub fn set_quality(&mut self, level: &str, scale: f32, budget: f32) {
-        self.renderer.set_quality(Quality { level: Level::named(level), scale, budget });
+    /// The picture as it is said here, whatever it takes: "low", "medium", "high" or "ultra", and its side as rendered over the canvas's.
+    pub fn set_quality(&mut self, level: &str, scale: f32) {
+        self.pace = None;
+        self.renderer.set_quality(Quality { level: Level::named(level), scale });
+    }
+    /// The best picture that this computer draws in time, from now on: of the visitor's `own` level, or else of any. `most`: of the picture's side
+    /// as rendered over the canvas's.
+    pub fn hold_pace(&mut self, own: Option<String>, most: f32) {
+        let own = own.filter(|own| !own.is_empty()).map(|own| Level::named(&own));
+        self.pace = Some(Pace::new(own, self.renderer.quality().level, most as f64, self.renderer.tells()));
+        self.follow_pace();
+    }
+    /// At each refresh of the display, with its time [ms]: whether a picture is due.
+    pub fn due(&mut self, now: f64) -> bool {
+        self.pace.as_mut().is_none_or(|pace| pace.due(now))
+    }
+    /// How long the processor was at a picture, the page's part included [ms]. Follows what the graphics card said of the last ones.
+    pub fn worked(&mut self, ms: f64) {
+        let took = self.renderer.took();
+        let Some(pace) = &mut self.pace else { return };
+        took.into_iter().for_each(|ms| pace.took(ms));
+        pace.worked(ms);
+        if pace.keep() {
+            self.follow_pace();
+        }
+    }
+    /// How it goes, as JSON: the level, the picture as rendered [px], pictures a second, and whether the graphics card is too slow for sixty of the
+    /// plainest.
+    pub fn pace(&self) -> String {
+        let ((width, height), level) = (self.renderer.size(), format!("{:?}", self.renderer.quality().level).to_lowercase());
+        let (rate, slow, thirty, changes) = self.pace.as_ref().map_or((0.0, false, false, 0), |pace| (pace.rate(), pace.slow(), pace.thirty(), pace.changes));
+        serde_json::json!({ "level": level, "width": width, "height": height, "rate": rate, "slow": slow, "thirty": thirty, "changes": changes, "lost": self.lost.load(Relaxed), "trial": self.trial }).to_string()
     }
     /// For a scene that stands still (`advance` not called): the frames are averaged, and after a second or so are as sharp and smooth as can be.
     pub fn set_still(&mut self, still: bool) {
@@ -238,9 +326,14 @@ impl Simulator {
         self.renderer.times()
     }
 
-    pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
+    /// The canvas's size, and `most` as for `hold_pace`.
+    pub fn resize(&mut self, width: u32, height: u32, most: f32) {
         (self.config.width, self.config.height) = (width.max(8), height.max(8));
         self.surface.configure(&self.renderer.gpu.device, &self.config);
+        let scale = self.pace.as_mut().map_or(most, |pace| {
+            pace.limit(most as f64);
+            pace.scale()
+        });
         self.renderer.resize((self.config.width, self.config.height), scale);
     }
 

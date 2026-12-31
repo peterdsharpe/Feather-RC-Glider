@@ -4,7 +4,7 @@ const LIGHT_SPREAD = 0.00465; // Tangent of the sun's (and the moon's) angular r
 
 // Numbers known to the compiler, and no way out of a loop: the graphics card then asks for all of a loop's texels at once, and waits once
 const LOOKS = 3;
-const TAPS = 5;
+const TAPS = 4;
 
 fn vogel(k: i32, n: i32, turn: f32) -> vec2f {
   let a = f32(k) * 2.39996323 + turn;

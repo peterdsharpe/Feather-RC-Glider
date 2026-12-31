@@ -12,6 +12,7 @@ pub mod gpu;
 pub mod grass;
 mod grass_heads;
 pub mod picture;
+pub mod probe;
 pub mod trees;
 mod trees_grow;
 pub mod props;
@@ -30,6 +31,7 @@ pub use scene::{Camera, Scene, Thermal};
 pub fn shaders() -> Vec<gpu::Source> {
     [
         picture::SHADERS,
+        probe::SHADERS,
         assets::MIPS,
         sky::SHADERS,
         terrain::SHADERS,

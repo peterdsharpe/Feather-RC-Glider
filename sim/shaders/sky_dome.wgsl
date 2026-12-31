@@ -117,7 +117,7 @@ var<workgroup> wholes: array<f32, HANDS>;
     for (var i = 0; i < 9; i++) { c[i] += sums[k][i]; }
   }
   let k = array(0.25, 0.5, 0.5, 0.5, 0.9375, 0.9375, 0.078125, 0.9375, 0.234375);
-  let old = select(0.9, 0.0, globals.clock.y < 4.0 || cloudy.made.x == 1.0); // Noon's light must not linger once the hour has jumped
+  let old = select(0.7, 0.0, globals.clock.y < 4.0 || cloudy.made.x == 1.0); // Noon's light must not linger once the hour has jumped
   let a = work_out_around();
   let also = array(a.sky.r, a.sky.g, a.sky.b, a.land.r, a.land.g, a.land.b, a.sun.r, a.sun.g, a.sun.b);
   for (var i = 0; i < 9; i++) { light_out[i] = vec4f(mix(c[i] * k[i] * 4.0 * PI / whole, light_out[i].rgb, old), also[i]); }
@@ -126,8 +126,7 @@ var<workgroup> wholes: array<f32, HANDS>;
 // How high the land stands in each direction, as the rise of a ray that just clears it before it is up among the clouds: under it none can be seen
 @group(1) @binding(7) var<storage, read_write> skyline_out: array<f32, SKYLINE>;
 @compute @workgroup_size(64) fn skyline(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x + u32(cloudy.made.z);
-  let a = (f32(i) / f32(SKYLINE) * 2.0 - 1.0) * PI;
+  let a = (f32(id.x) / f32(SKYLINE) * 2.0 - 1.0) * PI;
   let eye = globals.eye.xyz;
   var most = -1.0;
   for (var i = 0; i < 64; i++) {
@@ -136,5 +135,5 @@ var<workgroup> wholes: array<f32, HANDS>;
     if (max(abs(p.x), abs(p.y)) > LAYER_HALF[1] - 10.0) { break; }
     most = max(most, (min(ground_at(p), cloudy.slab.x) - eye.z) / t);
   }
-  skyline_out[i] = most;
+  skyline_out[id.x] = most;
 }

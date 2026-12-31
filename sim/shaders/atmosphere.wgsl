@@ -135,15 +135,18 @@ fn clear_between(rel: vec3f) -> vec3f {
   return exp(-length(rel) * (a.rayleigh * mean_exp(rel.z / 8000.0) + a.aerosol * mean_exp(rel.z / AEROSOL_HEIGHT)));
 }
 fn mean_exp(x: f32) -> f32 { if (abs(x) < 1e-3) { return 1.0 - 0.5 * x; } return (1.0 - exp(-x)) / x; } // Of exp(-x s) for s from 0 to 1
+const LOWEST_CLOUD = 1178.0; // The lowest summit's cloud (slab in render/src/clouds.rs) [m, world z]
 // A luminance seen at `rel` through the air between, its mist and its clouds; `uv`: where in the picture
 fn through_air(color: vec3f, rel: vec3f, uv: vec2f) -> vec3f {
   let d = length(rel);
   let air = air_between(d, uv);
   if (d < 150.0) { return color * clear_between(rel) * air.a + air.rgb; } // No cloud comes so near
+  let clear = color * clear_between(rel) * air.a + air.rgb;
+  if (max(globals.eye.z, globals.eye.z + rel.z) < min(globals.weather.y, LOWEST_CLOUD) - 80.0) { return clear; } // Under all clouds
   let c = textureSampleLevel(clouds, samp, uv, 0.0);
   let span = textureSampleLevel(cloud_span, samp, uv, 0.0).xy * 1000.0; // Where the cloud on this ray begins and ends [m]
   let in_front = saturate((d - span.x) / max(span.y - span.x, 1.0));
-  return (color * clear_between(rel) * air.a + air.rgb) * mix(1.0, c.a, in_front) + c.rgb * in_front;
+  return clear * mix(1.0, c.a, in_front) + c.rgb * in_front;
 }
 // The light that the air itself sends from up to a distance, and what its mist lets through
 fn air_between(d: f32, uv: vec2f) -> vec4f {
