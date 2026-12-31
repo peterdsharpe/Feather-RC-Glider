@@ -6,7 +6,7 @@ struct Shape { bones: array<mat4x4f, 11>, flex: array<vec4f, STATIONS> }; // Fro
 struct Moving {
   shapes: array<Shape, 2>,  // Now; and in the last frame, from this frame's eye
   spar: array<vec4f, 2>,    // The right wing's, at the root (w: the half span) and at the tip
-  spin: vec4f,              // The propeller's angle, and how far it turned while the shutter was open [rad]
+  spin: vec4f,              // The propeller's angle, and how far it turned while the shutter was open [rad]; the stations of the left and the right half that have a kink
   clip: mat4x4f,            // From rel to the picture's clip space
   blade: array<array<vec4f, 2>, RINGS>,
 };
@@ -30,15 +30,16 @@ fn octahedral(e: vec2f) -> vec3f {
   let t = max(-n.z, 0.0);
   return normalize(vec3f(n.xy + select(vec2f(t), vec2f(-t), n.xy >= vec2f(0.0)), n.z));
 }
-// A cubic through the stations' values, so that the wing has no kinks where they are; but one in the root, where its halves meet
+// A cubic through the stations' values, so that the wing has no kinks where they are; but one in the root, where its halves meet, and where it is broken
+fn kinked(i: u32) -> bool { return i == STATIONS / 2u || i == u32(moving.spin.z) || i == u32(moving.spin.w); }
 fn flexed(shape: u32, y: f32) -> vec4f {
   let at = clamp((0.5 + 0.5 * y / moving.spar[0].w) * f32(STATIONS - 1u), 0.0, f32(STATIONS - 1u) - 1e-3);
   let i = u32(at);
   let t = at - f32(i);
   let b = moving.shapes[shape].flex[i];
   let c = moving.shapes[shape].flex[i + 1u];
-  let a = select(2.0 * b - c, moving.shapes[shape].flex[max(i, 1u) - 1u], i != 0u && i != STATIONS / 2u);
-  let d = select(2.0 * c - b, moving.shapes[shape].flex[min(i + 2u, STATIONS - 1u)], i + 2u < STATIONS && i + 1u != STATIONS / 2u);
+  let a = select(2.0 * b - c, moving.shapes[shape].flex[max(i, 1u) - 1u], i != 0u && !kinked(i));
+  let d = select(2.0 * c - b, moving.shapes[shape].flex[min(i + 2u, STATIONS - 1u)], i + 2u < STATIONS && !kinked(i + 1u));
   return b + 0.5 * t * (c - a + t * (2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a)));
 }
 fn placed(shape: u32, v: In, along: vec3f) -> Placed {

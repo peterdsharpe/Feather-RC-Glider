@@ -94,7 +94,7 @@ impl Simulator {
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
-        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
+        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
         Ok(Simulator {
@@ -222,7 +222,7 @@ impl Simulator {
 
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
-        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians() };
+        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians(), ..Default::default() };
         // From a hand as it is thrown; high up, in the glide of that speed
         let gliding = if height > 3.0 { airplane::trimmed_at(self.launch, 0.0, self.ground.as_ref(), &self.air, self.time) } else { None };
         self.airplane = gliding.unwrap_or_else(|| Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time));
@@ -238,6 +238,29 @@ impl Simulator {
         let hand = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 1.8);
         let wind = self.air.mean_wind(hand);
         [wind.x, wind.y, self.air.gust_rms(hand)].map(|v| v as f32).to_vec()
+    }
+
+    /// Waits, at most half an hour, for a thermal within reach of a glide from `height` over the ground [m]: gives where it is (heading [deg], distance
+    /// [m]) and its climb [m/s], and lets the day go on to that time. Nothing, and no time gone, if none comes.
+    pub fn wait_for_lift(&mut self, height: f64) -> Vec<f32> {
+        let z = self.ground.height(0.0, 0.0) + height;
+        for wait in 0..180 {
+            let time = self.time + wait as f64 * 10.0;
+            let mut best = [0.0; 3];
+            for k in 0..48 {
+                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 30.0 + 15.0 * (k / 16) as f64);
+                let place = DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0);
+                let climb = self.air.updraft_at(place, time + 20.0).min(self.air.updraft_at(place, time + 60.0)); // As it is reached, and still later
+                if climb > best[2] {
+                    best = [heading.to_degrees(), far, climb];
+                }
+            }
+            if best[2] > 0.6 {
+                self.time = time;
+                return best.map(|v| v as f32).to_vec();
+            }
+        }
+        vec![]
     }
 
     /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].

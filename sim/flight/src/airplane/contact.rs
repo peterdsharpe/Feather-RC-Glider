@@ -154,7 +154,7 @@ impl Touches {
                 }
             } else if surface == Surface::Water {
                 let drag = 0.5 * 1000.0 * WET * v.length() * (-above / 0.02).clamp(0.0, 1.0);
-                force += (DVec3::Z * (bed.spring * -above) - v * drag) / (1.0 + lightness(DVec3::Z) * STEP * drag);
+                force += (DVec3::Z * (bed.spring * -above) - v * drag) / (1.0 + lightness(v.normalize_or(DVec3::Z)) * STEP * drag);
                 self.slack[i] = 0.0;
             } else {
                 // Through the grass: its stems yield, so that they hold about as hard whatever the speed

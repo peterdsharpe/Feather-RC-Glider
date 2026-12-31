@@ -120,6 +120,8 @@ window.FeatherSimulator = (function () {
       // As a pilot throws: into the wind, and faster in gusts
       const speed = s.speed || (known ? known.least.V : 2.45) + Math.min(1, 1.5 * gusts);
       this.heading = Math.hypot(east, north) > 0.05 ? (Math.atan2(-east, -north) / DEG + 360) % 360 : 60; // (No wind: along the valley)
+      const lift = this.lesson && this.lesson.lift ? this.sim.wait_for_lift(s.height) : [];
+      if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
       this.pause(false);
       Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);

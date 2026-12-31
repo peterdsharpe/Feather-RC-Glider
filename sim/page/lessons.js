@@ -49,15 +49,15 @@
       },
     },
     {
-      id: 'turns', name: 'Steady turns', aim: 'Circle twice at a steady 25° of bank, and lose no more height than the turn costs.',
+      id: 'turns', name: 'Steady turns', aim: 'Circle twice at a steady 20° of bank, and lose no more height than the turn costs.',
       watch: 'The bank. The turn needs a little back stick to hold the speed, and the same bank all round.', weather: CALM, start: { height: 50 }, view: 'chase', last: 150, open: ['sink'],
-      hint: (t, s) => { const b = Math.abs(t.bank); return b < 17 ? 'More bank: rudder toward the turn.' : b > 33 ? 'Less bank: rudder against the turn for a moment.' : speed(t, s.known.least.V * Math.sqrt(t.turning), 0.4) || `Steady. ${fix(Math.max(0, 720 - Math.abs(s.m.turned || 0)) / 360, 1)} circles to go.`; },
+      hint: (t, s) => { const b = Math.abs(t.bank); return b < 14 ? 'More bank: rudder toward the turn.' : b > 28 ? 'Less bank: rudder against the turn for a moment.' : speed(t, s.known.least.V * Math.sqrt(t.turning), 0.4) || `Steady. ${fix(Math.max(0, 720 - Math.abs(s.m.turned || 0)) / 360, 1)} circles to go.`; },
       step: (t, s) => { const h = t.heading; if (s.m.was != null) { const d = ((h - s.m.was + 540) % 360) - 180; s.m.turned = Math.abs(t.bank) > 10 ? (s.m.turned || 0) + d : 0; } s.m.was = h; return clamp(Math.abs(s.m.turned || 0) / 720, 0, 1); },
       over: (t, s) => Math.abs(s.m.turned || 0) >= 720 || down(t),
       judge: (s, t) => {
         const p = s.log.filter(q => Math.abs(q.bank) > 10), b = mean(p.map(q => ({ b: Math.abs(q.bank) })), 'b'), off = Math.sqrt(mean(p.map(q => ({ d: (Math.abs(q.bank) - b) ** 2 })), 'd'));
         const sink = p.length > 1 ? (p[0].energy - t.energy) / (t.time - p[0].time) : NaN, best = s.known.least.sink * Math.cos(b * Math.PI / 180) ** -1.5;
-        return [['Circles', fix(Math.abs(s.m.turned || 0) / 360, 1), '2', Math.abs(s.m.turned || 0) >= 715], ['Mean bank', `${deg(b)} ± ${deg(off)}`, '18 to 32°, within ± 8°', b > 18 && b < 32 && off < 8], ['Mean sink', ms(sink), `under ${ms(1.5 * best)}`, sink < 1.5 * best]];
+        return [['Circles', fix(Math.abs(s.m.turned || 0) / 360, 1), '2', Math.abs(s.m.turned || 0) >= 715], ['Mean bank', `${deg(b)} ± ${deg(off)}`, '15 to 28°, within ± 6°', b > 15 && b < 28 && off < 6], ['Mean sink', ms(sink), `under ${ms(1.5 * best)}`, sink < 1.5 * best]];
       },
     },
     {
@@ -83,12 +83,12 @@
       judge: s => { const p = s.log.filter(q => q.throttle > 0.3), v = p.length > 1 ? (p[p.length - 1].z - p[0].z) / (p[p.length - 1].time - p[0].time) : NaN; return [['Reached 50 m', s.m.top ? `after ${s0(s.m.top.time)}` : 'no', 'yes', !!s.m.top], ['Mean climb', ms(v), 'at least 1 m/s', v >= 1], ['Charge used', s.m.top ? `${fix(s.m.top.used, 1)} mAh` : '–', '', true], ['Steady glide after', s0(s.m.held || 0), '10 s', s.m.held >= 10]]; },
     },
     {
-      id: 'thermal', name: 'Finding a thermal', aim: 'Gain 25 m in rising air, without the motor.',
+      id: 'thermal', name: 'Finding a thermal', aim: 'Gain 20 m in rising air, without the motor. There is a thermal ahead of you, less than 60 m away.', lift: true,
       watch: 'The variometer’s hollow mark: what the air does. When it goes up, wait two seconds and circle. Then widen the circle where it is weak, and tighten it where it is strong. “Show the air” (X) draws what you are looking for.', weather: { hour: 11.5, wind_speed: 0.6, turbulence: 0.6, thermals: 1 }, start: { height: 60 }, view: 'chase', last: 420, open: ['energy', 'map'],
       hint: (t, s) => { const p = s.recent(4), was = mean(p.slice(0, 15), 'netto'), now = mean(p.slice(-12), 'netto'), turns = Math.abs(t.bank) > 12; return t.throttle > 0.05 ? 'The motor does not count here: close the throttle.' : now > 0.12 && !turns ? 'It rises here: circle.' : turns && now > was + 0.12 ? 'Stronger: a little less bank, to move this way.' : turns && now < was - 0.12 ? 'Weaker: more bank, back to where it was strong.' : turns && now > 0.1 ? 'Good: keep circling.' : turns && now < -0.1 ? 'Sinking air: straight on, and look elsewhere.' : 'Fly straight and watch for the air to rise: over dry, sunny ground, and downwind of it.'; },
-      step: (t, s) => { s.m.low = Math.min(s.m.low ?? t.energy, t.energy); if (t.throttle > 0.05) s.m.low = t.energy; s.m.gain = Math.max(s.m.gain || 0, t.energy - s.m.low); return clamp(s.m.gain / 25, 0, 1); },
-      over: (t, s) => s.m.gain >= 25 || down(t),
-      judge: s => [['Height gained', m1(s.m.gain || 0), '25 m', s.m.gain >= 25], ['Best 10 s', ms(Math.max(...s.log.map((p, k) => (k >= 100 ? (p.energy - s.log[k - 100].energy) / 10 : -9)))), '', true]],
+      step: (t, s) => { s.m.low = Math.min(s.m.low ?? t.energy, t.energy); if (t.throttle > 0.05) s.m.low = t.energy; s.m.gain = Math.max(s.m.gain || 0, t.energy - s.m.low); return clamp(s.m.gain / 20, 0, 1); },
+      over: (t, s) => s.m.gain >= 20 || down(t),
+      judge: s => [['Height gained', m1(s.m.gain || 0), '20 m', s.m.gain >= 20], ['Best 10 s', ms(Math.max(...s.log.map((p, k) => (k >= 100 ? (p.energy - s.log[k - 100].energy) / 10 : -9)))), '', true]],
     },
     {
       id: 'land', name: 'Landing on the spot', aim: 'Land inside the ring, into the wind, without the motor.',
