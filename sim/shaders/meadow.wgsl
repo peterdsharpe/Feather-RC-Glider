@@ -33,6 +33,11 @@ fn waves(at: vec2f, salt: u32) -> f32 {
   return mix(a, b, s.y) * 2.0 - 1.0;
 }
 
+// The color of leaves at a place: the ground's own from the air where it is green, and a green of their own over gravel, rock and soil
+fn leaf_albedo(world: vec2f) -> vec3f {
+  let c = ground_albedo(world);
+  return mix(vec3f(0.058, 0.092, 0.028), c, smoothstep(1.0, 1.25, c.g / max(c.r, 1.4 * c.b)));
+}
 // The meadow's patches: lush and dark where it is wet or where a cow has been, yellow and straw where the soil is thin; about 1 in the mean.
 // The ground wears it too (ground.wgsl), so that blades and ground agree at every distance
 fn meadow_tint(world: vec2f) -> vec3f {

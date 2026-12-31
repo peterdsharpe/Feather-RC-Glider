@@ -11,7 +11,7 @@ fn emit(bin: u32, i: Instance) {
   instances[forest.bins[bin].x + k] = i;
 }
 
-const NEAR_SHADOW = KINDS * LEVELS + 1u;
+const NEAR_SHADOW = KINDS * LEVELS + 2u; // After the pictures from afar: those with their depth, and the small ones without
 const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
 
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -41,7 +41,7 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
       above = 1.0 - have;
       if (above == 0.0) { return; }
     }
-    emit(KINDS * LEVELS, Instance(i, -1.0 + above, wind));
+    emit(KINDS * LEVELS + select(0u, 1u, pixels < SMALL), Instance(i, -1.0 + above, wind));
   }
 }
 

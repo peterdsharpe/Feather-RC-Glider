@@ -28,14 +28,27 @@ struct Out {
   let middle = t.rel + vec3f(0.0, 0.0, forest.shapes[t.shape].z * 0.5 * t.scale.y);
   let pixels = forest.shapes[t.shape].z * t.scale.y * forest.view.x / length(middle);
   let corner = corner_of(i);
-  let f = far_card(t, corner, normalize(-middle), pixels);
+  var f = far_card(t, corner, normalize(-middle), pixels);
+  if (pixels < SMALL) { f.rel *= 1.0 - 0.5 * forest.shapes[t.shape].w * t.scale.x / length(f.rel); } // At the crown's near side, which has the light
   let top = vec3f(0.0, 0.0, max(corner.y, 0.0) * forest.shapes[t.shape].x);
   let now = sway(t, wind, top, 0.0, 0.0, globals.clock.x).xy;
   let was = sway(t, wind, top, 0.0, 0.0, globals.clock.x - globals.eye_moved.w).xy;
   let through = select(select(0.7, 0.45, t.kind == 2u), 0.33, t.kind == 0u);
   return Out(globals.view_proj * vec4f(f.rel + vec3f(now, 0.0), 1.0), f.q, vec3f(f.at, f.lod), vec3f(f32(t.shape), t.turn, through), fade, now - was, f.rel + vec3f(now, 0.0), own_green(t), corner, vec3f(f.deep, f.above, t.scale.x));
 }
+// What lies behind the crown's skin has its shade, sun or not
+fn shade_behind(v: Out, s: Seen) -> f32 {
+  let behind = crown_before(u32(v.what.x), v.deep.z, v.corner, v.deep.y) - (s.normal.z * 2.0 - 1.0) * v.deep.x;
+  return mix(0.42, 0.88, exp(-max(behind, 0.0) / 0.6));
+}
 struct Deep { @builtin(frag_depth) depth: f32, @location(0) albedo: vec4f, @location(1) normal: vec4f, @location(2) matter: vec4f, @location(3) motion: vec2f };
+// Too small on the screen for its depth to show: the card alone, which the depth test can then reject before it is drawn
+@fragment fn fs_small(v: Out) -> GBuffer {
+  let noise = noise_at(vec2u(v.position.xy));
+  let s = far_look(u32(v.what.x), v.q, v.at.xy, v.at.z, noise.zw);
+  if (s.color.a < 0.2 + 0.5 * noise.x) { discard; }
+  return gbuffer(tree_surface(s.color.rgb * shade_behind(v, s), turned(oct_decode(s.normal.xy), v.what.y), s.normal.w, v.what.z, normalize(-v.rel), v.green), v.rel, vec3f(v.moved, 0.0));
+}
 @fragment fn fs(v: Out) -> Deep {
   let noise = noise_at(vec2u(v.position.xy));
   if (noise.y < -v.fade) { discard; }
@@ -44,9 +57,6 @@ struct Deep { @builtin(frag_depth) depth: f32, @location(0) albedo: vec4f, @loca
   // Where the picture's depth has it: so its boughs have the sun or the shadow of their own place
   let before = (s.normal.z * 2.0 - 1.0) * v.deep.x;
   let nearer = clamp(1.0 - before / length(v.rel), 0.1, 2.0);
-  // What lies behind the crown's skin has its shade, sun or not
-  let behind = max(crown_before(u32(v.what.x), v.deep.z, v.corner, v.deep.y) - before, 0.0);
-  let shade = mix(0.42, 0.88, exp(-behind / 0.6));
-  let g = gbuffer(tree_surface(s.color.rgb * shade, turned(oct_decode(s.normal.xy), v.what.y), s.normal.w, v.what.z, normalize(-v.rel), v.green), v.rel * nearer, vec3f(v.moved, 0.0));
+  let g = gbuffer(tree_surface(s.color.rgb * shade_behind(v, s), turned(oct_decode(s.normal.xy), v.what.y), s.normal.w, v.what.z, normalize(-v.rel), v.green), v.rel * nearer, vec3f(v.moved, 0.0));
   return Deep(v.position.z / nearer, g.albedo, g.normal, g.matter, g.motion);
 }
