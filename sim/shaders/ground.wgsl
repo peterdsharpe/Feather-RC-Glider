@@ -134,7 +134,11 @@ fn material_of(cover: u32) -> i32 {
 
 // What a meadow shows from 5 to 900 m: clumps with a lit side and a dark one, mown lines, damp hollows, and on slopes the steps that cattle tread along them
 // The map's cells are a metre wide: what lies there frays over their edges, tuft by tuft [m]
-fn frays(clumps: Material) -> vec2f { return clamp(1.6 * clumps.slope, vec2f(-0.8), vec2f(0.8)); }
+// and by broader waves, as from farther off the tufts are gone
+fn frays(world: vec2f, clumps: Material) -> vec2f {
+  let waves_ = vec2f(smooth_noise(world * 0.8 + 3.0), smooth_noise(world * 0.8 + 41.0)) + 0.5 * vec2f(smooth_noise(world * 2.3 + 9.0), smooth_noise(world * 2.3 + 23.0)) - 0.75;
+  return clamp(1.6 * clumps.slope, vec2f(-0.8), vec2f(0.8)) + 1.5 * waves_;
+}
 struct Meadow { tint: vec3f, push: vec2f, open_: f32 };
 fn meadow_look(world: vec3f, normal: vec3f, hollow: f32, pixel: f32, distance: f32, clumps: Material) -> Meadow {
   var m = Meadow(vec3f(1.0), vec2f(0.0), 1.0);
@@ -177,7 +181,7 @@ fn ground_surface(rel: vec3f) -> Surface {
   if (edges.x < VERGE + pixel_) { way = road_at(world.xy, edges.x); }
   // The picture and the map are too coarse for the through road's edge: what lies beside it is what lies as far beyond its verge
   var place = world.xy;
-  if (way.own > 0.0) { place += way.left * sign(way.off) * 2.0 * saturate((VERGE - way.edge) / VERGE) * VERGE * way.own; }
+  if (way.own > 0.0 && way.edge > -0.4) { place += way.left * sign(way.off) * 2.0 * saturate((VERGE - way.edge) / VERGE) * VERGE * way.own; }
   var slope = slope_in(w.k, world.xy, dx.xy, dy.xy);
   var color = color_in(w.k, place, dx.xy, dy.xy);
   if (w.over > 0.0) {
@@ -237,13 +241,15 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   var meadow = false;
   var clumps = Material(vec3f(1.0), 0.5, vec2f(0.0), 0.95);
+  var frayed = vec2f(0.0);
   if (max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0 && steep < 1.0) {
     if (distance < 900.0) { // Another piece of the picture from patch to patch, without a blend, as `material` has it: among tufts no seam shows
       let side = MAT_SIDE[MAT_CLUMPS];
       let shift = sin(vec2f(3.0, 7.0) * floor(smooth_noise(world.xy / 34.0 + 17.0) * 8.0));
       clumps = material_once(colors, shapes, MAT_CLUMPS, world.xy / side + shift, dx.xy / side, dy.xy / side);
     }
-    meadow = ground_cover_at(place + frays(clumps)) <= COVER_LONG;
+    frayed = frays(world.xy, clumps);
+    meadow = ground_cover_at(place + frayed) <= COVER_LONG;
   }
   let far = 1.0 - smoothstep(600.0, 900.0, distance);
   if (meadow && distance < 900.0) {
@@ -258,7 +264,7 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   let close = select(near, 1.0 - smoothstep(12.0, 28.0, distance), meadow); // The clumps are a meadow's from there on
   if (close > 0.0 && steep < 1.0) {
-    let m = layers_at(place + frays(clumps), world.xy, dx.xy, dy.xy);
+    let m = layers_at(place + frayed, world.xy, dx.xy, dy.xy);
     let t = close * (1.0 - steep);
     // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
     let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
@@ -290,10 +296,11 @@ fn road(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: f3
   if (near > 0.0) { m = stuff(MAT_ASPHALT, world, dx, dy); }
   let worn = 0.92 + 0.16 * smooth_noise(world * 0.35);
   let sand = smoothstep(-0.7, 0.0, frayed) * smooth_noise(world * 5.0 + 9.0);
-  let color = mix(vec3f(0.120, 0.120, 0.111) * worn * mix(vec3f(1.0), m.color, near), vec3f(0.24, 0.22, 0.19), 0.5 * sand);
+  let color = mix(vec3f(0.120, 0.120, 0.111) * worn * mix(vec3f(1.0), m.color * m.color, near), vec3f(0.24, 0.22, 0.19), 0.5 * sand);
   (*s).albedo = mix((*s).albedo, color, on);
   (*s).normal = normalize(mix((*s).normal, normalize((*s).normal - vec3f(m.slope * 0.6 * near, 0.0)), on));
   (*s).roughness = mix((*s).roughness, 0.85, on);
+  if (on > 0.5) { (*s).kind = KIND_PLAIN; }
 }
 
 // The Klausen road, 5.6 m wide: how far left of its axis a place is [m], which way that is, the distance to the asphalt's edge (`edge`, by the map, where the
@@ -337,9 +344,12 @@ fn wear(s: ptr<function, Surface>, world: vec2f, r: Road, dx: vec2f, dy: vec2f) 
   let noise = vec2f(smooth_noise(world * 0.5 + 3.0), smooth_noise(world * 7.0));
   let along = world.x + 0.25 * r.off;
   let lane = abs(abs(r.off) - 1.4); // From the middle of a lane, whose wheels run 0.75 m to each side
-  var tone = 0.62 + 0.14 * noise.x + 0.10 * smooth_noise(world * 2.3) + 0.12 * (1.0 - smoothstep(0.12, 0.45, abs(lane - 0.75))) * (0.5 + noise.x);
+  var tone = 0.52 + 0.14 * noise.x + 0.10 * smooth_noise(world * 2.3) + 0.12 * (1.0 - smoothstep(0.12, 0.45, abs(lane - 0.75))) * (0.5 + noise.x);
   let patch_ = vec2f(floor(along / 6.5 + 0.3 * step(0.0, r.off)), step(0.0, r.off));
-  if (hash2(patch_ + 11.3) < 0.2) { tone *= 0.72 + 0.14 * hash2(patch_ + 4.1); }
+  if (hash2(patch_ + 11.3) < 0.25) { tone *= 0.72 + 0.14 * hash2(patch_ + 4.1); }
+  // Where a pipe was laid, along a lane for some tens of metres
+  let trench = vec2f(floor(along / 47.0), 3.0 + step(0.0, r.off));
+  if (hash2(trench) < 0.45 && abs(abs(r.off) - 1.0 + 0.1 * (noise.x - 0.5)) < 0.38) { tone *= 1.18; }
   var color = (*s).albedo * tone * vec3f(0.97, 1.0, 1.04);
   // Along the joint of the two lanes, and here and there across one
   let joint = line_share(r.off + 0.22 * (smooth_noise(world * 1.1) - 0.5) + 0.05 * (smooth_noise(world * 6.0) - 0.5), 0.011, across) * smoothstep(0.45, 0.6, smooth_noise(world * 0.11 + 7.0));
@@ -348,7 +358,7 @@ fn wear(s: ptr<function, Surface>, world: vec2f, r: Road, dx: vec2f, dy: vec2f) 
   let length_ = max(abs(dx.x + 0.25 * dot(r.left, dx)) + abs(dy.x + 0.25 * dot(r.left, dy)), 1e-4);
   color *= 1.0 - 0.6 * max(joint, line_share(cut, 0.011, length_) * step(hash2(vec2f(cell, 8.7)), 0.6));
   // Paint that forty winters' ploughs have scraped
-  let paint = line_share(abs(r.off) - ROAD_HALF + LINE.x, LINE.y, across) * (1.0 - 0.75 * smoothstep(0.66, 0.8, noise.y) - 0.2 * noise.x);
+  let paint = line_share(abs(r.off) - ROAD_HALF + LINE.x, LINE.y, across) * (1.0 - 0.6 * smoothstep(0.72, 0.95, 0.65 * noise.y + 0.5 * noise.x) - 0.15 * noise.y);
   color = mix(color, vec3f(0.62, 0.61, 0.57), paint);
   (*s).albedo = mix((*s).albedo, color, on);
   (*s).roughness = mix((*s).roughness, 0.6, paint * on);
