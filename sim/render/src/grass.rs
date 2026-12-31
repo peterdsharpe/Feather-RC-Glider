@@ -176,17 +176,21 @@ impl Layer for Grass {
         pass.set_bind_group(0, frame.world, &[]);
         pass.set_pipeline(&self.lean);
         pass.set_bind_group(1, &self.lean_groups[k], &[]);
-        pass.dispatch_workgroups(LEAN_TEXELS / 8, LEAN_TEXELS / 8, 1);
+        let bits = crate::knob(0) as u32; // KNOB
+        if bits & 1 == 0 // KNOB
+        { pass.dispatch_workgroups(LEAN_TEXELS / 8, LEAN_TEXELS / 8, 1); }
         pass.set_pipeline(&self.choose);
         pass.set_bind_group(1, &self.tile_group, &[]);
         pass.set_bind_group(2, &self.count_group, &[]);
         pass.dispatch_workgroups(TILES / 8, TILES / 8, LEVELS * 2);
         pass.set_pipeline(&self.place);
         pass.set_bind_group(2, &self.place_groups[k], &[]);
-        pass.dispatch_workgroups_indirect(&self.tile_count, 0);
+        if bits & 2 == 0 // KNOB
+        { pass.dispatch_workgroups_indirect(&self.tile_count, 0); }
     }
 
     fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
+        if crate::knob(1) as u32 >> 4 & 1 == 1 { return; } // KNOB
         if cascade == 0 {
             self.draw(pass, &self.shadow, 3..4, false);
         }

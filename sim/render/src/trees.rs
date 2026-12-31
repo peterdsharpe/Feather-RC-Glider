@@ -341,6 +341,7 @@ impl Layer for Trees {
     }
 
     fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
+        if crate::knob(1) as u32 >> cascade & 1 == 1 { return; } // KNOB
         if cascade < 2 {
             let near = SHADOW_BIN + cascade * KINDS;
             self.draw(pass, 2, &self.near_shadow, true, near..near + KINDS);
@@ -351,10 +352,14 @@ impl Layer for Trees {
     }
 
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
-        for near in &self.near {
+        let bits = crate::knob(2) as u32; // KNOB
+        if bits & 1 == 0 // KNOB
+        { for near in &self.near {
             self.draw(pass, 1, near, true, 0..FAR_BIN);
-        }
-        self.draw(pass, 1, &self.round, false, FAR_BIN..FAR_BIN + 2);
-        self.draw(pass, 1, &self.small, false, FAR_BIN + 2..SHADOW_BIN);
+        } }
+        if bits & 2 == 0 // KNOB
+        { self.draw(pass, 1, &self.round, false, FAR_BIN..FAR_BIN + 2); }
+        if bits & 4 == 0 // KNOB
+        { self.draw(pass, 1, &self.small, false, FAR_BIN + 2..SHADOW_BIN); }
     }
 }
