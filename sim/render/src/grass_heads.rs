@@ -259,9 +259,9 @@ fn speck(m: &Mesh) -> Mesh {
         all += a;
         middle += a * (p[0] + p[1] + p[2]) / 3.0;
         color = std::array::from_fn(|k| color[k] + a * t[1].color[k] as f32 / 255.0);
-        // Petals show from both sides; and those round an axis turn, in the mean over all sides, 2 / pi of their area to one that looks
-        over += area.z.abs();
-        beside += area.x.hypot(area.y) * 2.0 / PI;
+        // Petals show from both sides, of a closed shape half the faces look away: between the two (judged)
+        over += 0.65 * area.z.abs();
+        beside += 1.3 * area.x.hypot(area.y) / PI;
     }
     let (middle, [r, g, b, through]) = (middle / all, color.map(|c| c / all));
     let c = (r * r, g * g, b * b, through);
