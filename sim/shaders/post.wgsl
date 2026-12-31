@@ -9,7 +9,7 @@ const GLARE_SIZES = 6.0;
 const LOCAL = 0.2; // Of the stops by which a part differs from the middle, how many are taken back (judged)
 const COLOR = 1.33;
 
-override SIMPLE: bool = false; // At the low level: the picture is smaller than the canvas, and is drawn out over it here
+override SIMPLE: bool = false; // At the low level: `stretch` follows
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
@@ -58,6 +58,11 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 
   let noise = noise_at(vec2u(v.position.xy)).rgb - 0.5;
   let shown = film(color);
-  let grain = (noise.r + noise.g) * 0.012 * sqrt(max(shown.g, 0.02)) * (1.0 - shown.g);
+  let grain = (noise.r + noise.g) * select(0.012, 0.004, SIMPLE) * sqrt(max(shown.g, 0.02)) * (1.0 - shown.g);
   return vec4f(shown + grain + noise / 255.0, 1.0);
+}
+
+// At the low level all that is done at the size as rendered, and only this at the canvas's: here `hdr` is what fs has made
+@fragment fn stretch(v: Full) -> @location(0) vec4f {
+  return vec4f(textureSampleLevel(hdr, samp, v.uv, 0.0).rgb + (noise_at(vec2u(v.position.xy)).rgb - 0.5) / 255.0, 1.0);
 }
