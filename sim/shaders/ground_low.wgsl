@@ -17,7 +17,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
   let noise = noise_at(pixel);
   let w = within(world.xy);
   let k = w.k + select(0, 1, noise.x < w.over);
-  var color = color_in(k, world.xy, dx.xy, dy.xy);
+  var color = subdued(color_in(k, world.xy, dx.xy, dy.xy), k, world.xy);
   var normal = normalize(vec3f(-slope_in(k, world.xy, dx.xy, dy.xy), 1.0));
   var roughness = 0.95;
   var occlusion = 1.0;
@@ -77,27 +77,22 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
       let paint = r.own * line_share(abs(r.off) - ROAD_HALF + LINE.x, LINE.y, across);
       color = mix(color, mix(vec3f(0.120, 0.120, 0.111) * (1.0 + 0.25 * r.own), vec3f(0.55), paint), on);
       normal = normalize(mix(normal, vec3f(0.0, 0.0, 1.0), 0.5 * on));
-      roughness = mix(roughness, 0.85, on);
+      roughness = mix(roughness, 0.75, on);
     }
-    if (edges.y < 1.0 + 0.5 * size && distance < 1500.0) {
+    if (edges.y < 1.0 + 0.5 * size && distance < 1500.0 && steep < 0.5) { // Not up a wall that it runs along
       let wet = 1.0 - smoothstep(0.0, 1.0, edges.y);
       let on = 1.0 - smoothstep(-0.1 - 0.5 * size, 0.1 + 0.5 * size, edges.y);
       let fall = textureSampleLevel(slope_1, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.0).xy;
       let steep_ = min(length(fall), length(normal.xy) / max(normal.z, 0.05)); // Not that of a bank or a wall beside it
       let run = world.xy + fract(globals.clock.x * 0.1) * 16.0 * fall / max(length(fall), 0.05); // By whole squares of the picture, more or less
       let ripples = plain_slope(MAT_SNOW, run, dx.xy, dy.xy, 1.6);
-      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, steep_ + 0.6 * abs(ripples.x))), on);
+      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, steep_ * smoothstep(0.9, 0.5, length(fall)) + 0.6 * abs(ripples.x))), on);
       normal = normalize(mix(normal, normalize(vec3f(-fall * steep_ / max(length(fall), 1e-3) - 0.25 * ripples, 1.0)), on));
       roughness = mix(mix(roughness, 0.45, wet), 0.1, on);
-    }
-    if (meadow && edges.x > 0.0 && edges.y > 0.0) {
-      var s = surface(color, normal, 0.95);
-      s.occlusion = occlusion;
-      s.kind = KIND_LEAF;
-      return s;
     }
   }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
+  if (steep < 0.5) { s.kind = KIND_LEAF; } // Matt, as in ground.wgsl
   return s;
 }

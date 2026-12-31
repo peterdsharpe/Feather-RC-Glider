@@ -12,6 +12,7 @@ from shapes import Mesh, finer, smooth
 
 CORE = "https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/"
 MORE = "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip"
+LEATHER = np.array([0.070, 0.046, 0.030])  # Oiled, brown (judged)
 SCALE = 0.1025  # From MakeHuman's decimetres to a man of 1.80 m in his shoes
 SOLE = 0.022
 SHIRT, TROUSERS, FELT, RIBBON = np.array([0.105, 0.118, 0.112]), np.array([0.088, 0.074, 0.052]), np.array([0.235, 0.185, 0.120]), np.array([0.035, 0.024, 0.016])
@@ -302,7 +303,14 @@ def groups():
     put(body, suit, spots, faces, dyed, "cloth", 0.5, bumps)
     shoes, spots, faces, _ = man.wear("clothes/shoes01/shoes01", p)
     leather = picture("clothes/shoes01/shoes01_diffuse.png")
-    put(body, shoes, spots, np.concatenate(list(faces.values())), lambda place, normal, spot: 0.5 * linear(look_up(leather, spot)[:, :3]), "plain", 0.6)
+
+    def brown(place, normal, spot):  # Walking shoes: the picture's are red
+        light = linear(look_up(leather, spot)[:, :3]).mean(1, keepdims=True)
+        return LEATHER * np.clip(light / np.median(light), 0.3, 2.5)
+
+    faces = np.concatenate(list(faces.values()))
+    faces = faces[(shoes[faces[..., 0], 2] < 0.14).all(1)]  # What the trousers hide would come through them
+    put(body, shoes, spots, faces, brown, "plain", 0.6)
 
     # His skin where it shows: hands, neck, and the head, whose finer mesh carries the picture's lips, stubble and brows
     paint = picture("skins/middleage_caucasian_male/middleage_lightskinned_male_diffuse.png")

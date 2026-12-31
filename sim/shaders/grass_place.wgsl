@@ -280,5 +280,5 @@ fn grow_blade(o: Spot, g: Grows) {
   let bin = BLADE_BINS + kind * 3u + select(select(1u, 2u, pixel < 4.5), 0u, near);
   let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
   if (i >= HEAD_ROOM) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
-  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(tint, 1.0)), select(1.0, far, near));
+  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * smoothstep(0.2, 0.45, length(rel + tip)) * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(tint, 1.0)), select(1.0, far, near));
 }

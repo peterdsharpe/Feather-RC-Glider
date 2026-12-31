@@ -169,6 +169,15 @@ fn edges_at(world: vec2f, distance: f32) -> vec2f {
   return (textureSampleLevel(ground_cover, samp, world / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
 }
 
+// At a wall's foot the map's cells and the picture's do not
+// meet: there it goes over into the wall's own mean, so that no white scraps lie along it
+fn subdued(color: vec3f, k: i32, world: vec2f) -> vec3f {
+  if (k > 1 || luminance(color) < 0.15) { return color; }
+  let foot = smoothstep(0.45, 1.1, length(slope_in(k, world, vec2f(8.0, 0.0), vec2f(0.0, 8.0))));
+  let calm = textureSampleLevel(ground_color_wide, samp, world / (2.0 * LAYER_HALF[1]) + 0.5, 3.6).rgb;
+  return mix(color, 0.7 * calm, 0.8 * foot);
+}
+
 fn ground_surface(rel: vec3f) -> Surface {
   let world = rel + globals.eye.xyz;
   let dx = dpdx(rel);
@@ -188,6 +197,7 @@ fn ground_surface(rel: vec3f) -> Surface {
     slope = mix(slope, slope_in(w.k + 1, world.xy, dx.xy, dy.xy), w.over);
     color = mix(color, color_in(w.k + 1, place, dx.xy, dy.xy), w.over);
   }
+  color = subdued(color, w.k, world.xy);
   var normal = normalize(vec3f(-slope, 1.0));
   var roughness = 0.95;
   var occlusion = 1.0;
@@ -278,12 +288,12 @@ fn ground_surface(rel: vec3f) -> Surface {
   if (meadow) { normal = no_mirror(normal, normalize(-rel)); }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
-  if (meadow) { s.kind = KIND_LEAF; s.roughness = 0.95; }
+  if (steep < 0.5) { s.kind = KIND_LEAF; s.roughness = 0.95; } // Rubble and soil are as matt as grass: as a rough mirror they were white against the sun
   if (edges.x < 1.0 + pixel_) {
     road(&s, world.xy, way.edge, pixel_, near, dx.xy, dy.xy);
     if (way.own > 0.0) { wear(&s, world.xy, way, dx.xy, dy.xy); }
   }
-  if (edges.y < 2.0 + pixel_) { stream(&s, world.xy, edges.y, pixel_, near); }
+  if (edges.y < 2.0 + pixel_ && steep < 0.5) { stream(&s, world.xy, edges.y, pixel_, near); }
   return s;
 }
 
@@ -299,8 +309,7 @@ fn road(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: f3
   let color = mix(vec3f(0.120, 0.120, 0.111) * worn * mix(vec3f(1.0), m.color * m.color, near), vec3f(0.24, 0.22, 0.19), 0.5 * sand);
   (*s).albedo = mix((*s).albedo, color, on);
   (*s).normal = normalize(mix((*s).normal, normalize((*s).normal - vec3f(m.slope * 0.6 * near, 0.0)), on));
-  (*s).roughness = mix((*s).roughness, 0.85, on);
-  if (on > 0.5) { (*s).kind = KIND_PLAIN; }
+  (*s).roughness = mix((*s).roughness, 0.75, on); // Some of the sheen that asphalt has against the sun
 }
 
 // The Klausen road, 5.6 m wide: how far left of its axis a place is [m], which way that is, the distance to the asphalt's edge (`edge`, by the map, where the
@@ -344,7 +353,7 @@ fn wear(s: ptr<function, Surface>, world: vec2f, r: Road, dx: vec2f, dy: vec2f) 
   let noise = vec2f(smooth_noise(world * 0.5 + 3.0), smooth_noise(world * 7.0));
   let along = world.x + 0.25 * r.off;
   let lane = abs(abs(r.off) - 1.4); // From the middle of a lane, whose wheels run 0.75 m to each side
-  var tone = 0.52 + 0.14 * noise.x + 0.10 * smooth_noise(world * 2.3) + 0.12 * (1.0 - smoothstep(0.12, 0.45, abs(lane - 0.75))) * (0.5 + noise.x);
+  var tone = 0.72 + 0.14 * noise.x + 0.10 * smooth_noise(world * 2.3) + 0.12 * (1.0 - smoothstep(0.12, 0.45, abs(lane - 0.75))) * (0.5 + noise.x);
   let patch_ = vec2f(floor(along / 6.5 + 0.3 * step(0.0, r.off)), step(0.0, r.off));
   if (hash2(patch_ + 11.3) < 0.25) { tone *= 0.72 + 0.14 * hash2(patch_ + 4.1); }
   // Where a pipe was laid, along a lane for some tens of metres
