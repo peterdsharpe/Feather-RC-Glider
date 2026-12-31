@@ -30,8 +30,8 @@ impl Follower {
     }
 }
 
-/// The eyes of someone who stands behind the launch point [m from it, and over the ground].
-const EYES: [f64; 3] = [-0.5, -0.4, 1.68];
+/// The eyes of someone who stands behind the launch and to its left [m back, left, and over the ground].
+const EYES: [f64; 3] = [3.2, 1.4, 1.68];
 
 pub struct Cameras {
     view: View,
@@ -40,6 +40,8 @@ pub struct Cameras {
     zoom: f64,
     /// Whether the ground view's glasses keep the airplane at a size to see its attitude by.
     pub auto_zoom: bool,
+    /// Where they stand, x and y [m].
+    eyes: [f64; 2],
     /// Where the eyes look (a direction), what the chase camera hangs on, and which way is behind it (a direction).
     gaze: Follower,
     anchor: Follower,
@@ -49,12 +51,13 @@ pub struct Cameras {
     /// Of the camera, world axes [m, m/s]: where the sound is heard.
     pub position: DVec3,
     pub velocity: DVec3,
+    pub right: DVec3,
 }
 
 impl Default for Cameras {
     fn default() -> Self {
         let none = Follower { at: DVec3::ZERO, rate: DVec3::ZERO };
-        Self { view: View::Chase, turn: [0.0; 2], zoom: 1.0, auto_zoom: true, gaze: none, anchor: none, behind: none, size: 1.0, cut: true, position: DVec3::ZERO, velocity: DVec3::ZERO }
+        Self { view: View::Chase, turn: [0.0; 2], zoom: 1.0, auto_zoom: true, eyes: [-EYES[0], EYES[1]], gaze: none, anchor: none, behind: none, size: 1.0, cut: true, position: DVec3::ZERO, velocity: DVec3::ZERO, right: DVec3::X }
     }
 }
 
@@ -72,7 +75,10 @@ impl Cameras {
         self.turn = [self.turn[0] + right, (self.turn[1] + up).clamp(-1.4, 1.4)];
         self.zoom = (self.zoom * zoom).clamp(0.25, 12.0);
     }
-    pub fn cut(&mut self) {
+    /// A new flight, from the origin toward a heading [rad].
+    pub fn launched(&mut self, heading: f64) {
+        let (s, c) = heading.sin_cos();
+        self.eyes = [-EYES[0] * s - EYES[1] * c, -EYES[0] * c + EYES[1] * s];
         self.cut = true;
     }
 
@@ -83,7 +89,8 @@ impl Cameras {
         // Which way it goes, level: by its path, or by its nose while it hardly moves
         let level = |v: DVec3| v.with_z(0.0);
         let course = (level(velocity) + level(nose) * 0.8).normalize_or(self.behind.at.normalize_or(DVec3::Y));
-        let eyes = DVec3::new(EYES[0], EYES[1], ground.height(EYES[0], EYES[1]) + EYES[2]);
+        let [x, y] = self.eyes;
+        let eyes = DVec3::new(x, y, ground.height(x, y) + EYES[2]);
         let (toward, far) = ((pose.position - eyes).normalize_or(DVec3::Y), (pose.position - eyes).length().max(0.3));
         let size = (1.5 / far / 0.16).clamp(0.05, 0.75); // [rad] A sixth of the picture's height to the span
         if cut {
@@ -133,6 +140,7 @@ impl Cameras {
         let moved = camera.position - self.position;
         self.velocity = if cut || dt <= 0.0 { DVec3::ZERO } else { self.velocity.lerp(moved / dt, 0.3) };
         self.position = camera.position;
+        self.right = camera.turn * DVec3::X;
         camera
     }
 }
