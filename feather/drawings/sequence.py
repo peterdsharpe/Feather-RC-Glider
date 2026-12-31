@@ -539,8 +539,8 @@ def _marks(params) -> list:
     """The marks and the tape, on before the airplane is balanced, for they weigh."""
     a, tape = hw.wear_tape, tail.hinge_tape
     return ["Marks, with a fine felt pen: HOLD on both sides of the grip; NO HAND on the pod, at both wings' trailing edges, and on the tail; the CG on the wing's root.",
-            f"Clear tape, {tape['thickness']:g} mm, where it touches the ground: {a['tail'][0]:g} x {a['tail'][1]:g} mm under the tail adapter, {a['grip'][0]:g} x {a['grip'][1]:g} round the grip's lower edge, {a['tips'][0] / 2:g} x {a['tips'][1]:g} folded round each tip's rear corner. "
-            f"Pass: {hw.wear_tape_mass * 1e3:.2f} g in all. Renew it when it frays."]
+            f"Clear tape, {tape['thickness']:g} mm, where it touches the ground: {a['tail'][0]:g} x {a['tail'][1]:g} mm under the tail adapter, {a['grip'][0]:g} x {a['grip'][1]:g} along the grip's lower edge, {a['tips'][0] / 2:g} x {a['tips'][1]:g} over each tip's rear corner. "
+            f"Pass: {hw.wear_tape_mass * 1e3:.2f} g in all."]
 
 
 def print_settings(params, perf=None) -> list:
@@ -609,7 +609,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "Glue the panels' tabs into the adapter's sockets: the print sets their angles.",
         f"Screw the wing on as in step {seat}.1. Slip the adapter on the boom, its end at the bore's bottom. Hold the wing level with the brick's tray, and turn the adapter. Pass: seen from behind, both panels stand alike to the wing.",
         f"Mark its front edge there on the boom, and a line along both. Take it off. Wind sewing thread on the boom, dry, in open turns from {ring[0] - 3:.0f} mm ahead of its end to the end. Pass: the adapter goes on snug, and does not rock.",
-        f"Spread slow epoxy round the boom from {ring[0]:.0f} to {ring[1]:.0f} mm ahead of its end, and on nothing else, so that the adapter can come off again. Push it on, turning, to its marks.",
+        f"Brush slow epoxy round the boom from {ring[0]:.0f} to {ring[1]:.0f} mm ahead of its end, and on nothing else, so that the adapter can come off again. Push it on, turning, to its marks.",
         *_straps(params, perf),
     ]))
     out.append((f"Linkage: {linkage_text(params)}", [
@@ -617,9 +617,9 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         "Shell's top on, and its screw. Move each ruddervator by hand, lightly, the servos on. Pass: it may give, and does not click.",
     ]))
     out.append(("Balance, then glue the wing's mount", [
-        *_marks(params),
         "Seat the wing on the pylon, where it lies one way only. " + screws_text(params) + ". Snug, and no more: nylon.",
         f"Hold it and launch it by the grip under the wing, x {m['grip'][0]:.0f} to {m['grip'][1]:.0f}, between thumb and finger. Not by the pod, the nose, the trailing edge, the ribs' tails or the film ({_sheet(sheets, 'Detail: wing mount')}).",
+        *_marks(params),
         "Put everything on board: rods and guides, the servos centered, the propeller folded, the shell's top and the hatch on, the cell at mid-travel.",
         "Measure the CG with two kitchen scales (0.01 g) under the boom, level, supports at xa and xb from the root's leading edge: CG = xa + (xb - xa) Wb / (Wa + Wb). Or on a ruler's edge.",
         f"Slide the mount, wing and all, up to {fore:.0f} mm forward or {aft:.0f} aft: each mm aft brings the CG {b['per_slide']:.2f} mm forward on the wing. Pass: {b['x']:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g}, the wing square to the tail.",

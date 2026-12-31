@@ -329,11 +329,15 @@ def test_wing_mount_holds_every_load(name):
     # The roll's pull on the rear screw, afresh: the moment over the screw's distance to the middle of the strip that is pressed
     q, m = wing_mount.loads(params, 11.0), wing_mount.layout(params)
     (pull,) = [r["load"] for r in rows if r["case"].startswith("tip pushed up") and r["part"] == "rear screw, pulled"]
-    strip = pull / (hw.lw_pla_strength * 1e-6 * (m["x_aft"] - m["x_rear"] + wing_mount.block_ahead))
+    strip = pull / (hw.lw_asa_strength * 1e-6 * (m["x_aft"] - m["x_rear"] + wing_mount.block_ahead))
     assert pull * (wing_mount.block_half[1] - strip / 2) * 1e-3 == pytest.approx(1.15 * q["roll"], rel=1e-3)
     # A tip pushed fore or aft: a couple between the screws
     assert next(r["load"] for r in caught) * (m["x_rear"] - m["x_front"]) * 1e-3 == pytest.approx(1.15 * q["yaw"])
     assert q["yaw"] >= 0.5 * params["span"] * wing_mount.handling_force
+    # Each of the two rings of glue on the boom holds the roll alone, and is all that has to be cut to take the pylon off
+    (rings,) = [r for r in rows if r["part"].startswith("sleeve's two glue rings [")]
+    r = m["r_out"] - pod.wall
+    assert rings["strength"] == pytest.approx(2 * 2 * onp.pi * r**2 * wing_mount.glue_ring * hw.lw_asa_strength * 0.5e-6) and rings["margin"] > 2 * 1.5
     # The joint's proof load hangs from the block's rear hole
     (proof,) = [r for r in rows if r["case"].startswith("proof load")]
     assert proof["margin"] > 10 and "block's glue" in proof["part"]

@@ -98,9 +98,19 @@ def test_every_flown_part_has_a_line_to_buy(wing_a):
     """The stock list is built from the flown parts: each printed plastic, tape, rubber and wire has its line, and a part of a stuff that has none stops the package."""
     p, parts = wing_a
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
-    for word in ("PETG filament", "LW-PLA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
+    for word in ("PETG filament", "LW-PLA filament", "LW-ASA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
         assert any(k.startswith(word) or word in k for k in rows), word
     assert rows["M2 x 3 heat-set insert, 3.2 across"]["stock"].endswith(": 2") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    # The spares are in what to buy, and in no row or mass of the airplane
+    spares = {r["parts"]: r for r in bom.spares(p, parts)}
+    ribs = [q for q in parts if q.group == "rib"]
+    assert spares["ribs, one whole set"]["quantity"] == sum(bom.copies(q) for q in ribs) and spares["tail panels, one pair"]["quantity"] == 2
+    assert {r["use"] for r in spares.values()} == {"spare"} and "wing_mount" in spares and not any(r["use"] == "spare" for r in bom.bom_rows(parts))
+    from feather.cad import nesting
+    mats = [m for m in nesting.nest([q for q in parts if isinstance(q, FlatPart)]) if any(k.part.group == "rib" for k in m.placed)]
+    assert all(k.part.group == "rib" for m in mats for k in m.placed)  # So their mats, cut again, are the spare set
+    thick = next(r for k, r in rows.items() if k.startswith(f"balsa sheet, {ribs[0].thickness:.2f} mm"))
+    assert thick["quantity"] > 2 * sum(m.sheets_used() for m in mats)
     odd = FlatPart(name="odd_plate", group="brace", material="unobtainium", thickness=1.0, density=1e3, outline=np.array([[0.0, 0], [1, 0], [0, 1]]), grain=None)
     with pytest.raises(ValueError, match="odd_plate"):
         bom.stock_to_buy(p, [*parts, odd])
