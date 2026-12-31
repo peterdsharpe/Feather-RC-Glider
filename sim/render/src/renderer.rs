@@ -7,7 +7,8 @@ use crate::{
     airplane::Airplane,
     frame::{Frame, Globals, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, GBUFFER, HDR},
-    scene::{sun_direction, WIND_MAP, WIND_SIDE},
+    scene::{self, main_light, moon_direction, moon_light, sun_direction, WIND_MAP, WIND_SIDE},
+    sky::{self, Sky},
     terrain::Terrain,
     times::Times,
     Assets, Scene,
@@ -21,9 +22,6 @@ const POST: Source = wgsl!("common.wgsl", "world.wgsl", "post.wgsl");
 
 /// To what distance each shadow cascade goes [m]: the first for the airplane close by, millimetres to a texel.
 pub const CASCADES: [f64; 4] = [6.0, 45.0, 300.0, 2500.0];
-/// Illuminance of the sun and of a full moon above the atmosphere [klx].
-const SUN: f64 = 128.0;
-const MOON: f64 = 0.0003;
 
 /// How much detail: `Low` is for an integrated GPU, `High` for a good one, `Ultra` for pictures.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -71,6 +69,9 @@ pub struct Shared {
     pub aerial: wgpu::Texture,
     pub shadow: wgpu::Texture,
     pub cloud_shadow: wgpu::Texture,
+    pub clouds: wgpu::Texture,
+    pub cloud_span: wgpu::Texture,
+    pub sky_dome: wgpu::Texture,
     pub wind: wgpu::Texture,
     pub ground_height: wgpu::Texture,
 }
@@ -83,9 +84,12 @@ impl Shared {
             transmittance: gpu.target("transmittance", (256, 64), HDR, made),
             sky_view: gpu.target("sky view", (256, 192), HDR, made),
             sky_light: gpu.empty_buffer("sky light", 9 * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST),
-            aerial: gpu.texture("aerial", (32, 32, 32), D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING | U::COPY_DST),
+            aerial: gpu.texture("aerial", sky::AERIAL, D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING | U::COPY_DST),
             shadow: shadow_map(gpu, quality.level),
-            cloud_shadow: gpu.target("cloud shadow", (512, 512), HDR, made),
+            cloud_shadow: gpu.target("cloud shadow", (sky::SHADOW_SIDE, sky::SHADOW_SIDE), HDR, made),
+            clouds: gpu.target("clouds", sky::CLOUDS, HDR, U::COPY_DST),
+            cloud_span: gpu.target("cloud span", sky::CLOUDS, HDR, U::COPY_DST),
+            sky_dome: gpu.texture("sky dome", (sky::DOME_SIDE, sky::DOME_SIDE, 1), wgpu::TextureDimension::D2, sky::DOME_MIPS, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING),
             wind: gpu.target("wind", (WIND_MAP, WIND_MAP), wgpu::TextureFormat::Rg16Float, U::COPY_DST),
             ground_height: gpu.target("ground height", (2048, 2048), wgpu::TextureFormat::R32Float, U::COPY_DST),
         }
@@ -118,22 +122,26 @@ impl Fixed {
     }
 }
 
-fn world_group(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> wgpu::BindGroup {
-    let texture = wgpu::BindingResource::TextureView;
-    let views = [&shared.transmittance, &shared.sky_view, &shared.aerial, &shared.cloud_shadow, &shared.wind, &shared.ground_height].map(view);
-    let shadow = shared.shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+/// The views of what group 0 has beyond the fixed ones, in the order of shaders/world.wgsl, but for the shadow map.
+fn world_views(shared: &Shared) -> ([wgpu::TextureView; 9], wgpu::TextureView) {
+    let s = shared;
+    let shadow = s.shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+    ([&s.transmittance, &s.sky_view, &s.aerial, &s.cloud_shadow, &s.wind, &s.ground_height, &s.clouds, &s.cloud_span, &s.sky_dome].map(view), shadow)
+}
+
+fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'a ([wgpu::TextureView; 9], wgpu::TextureView)) -> Vec<wgpu::BindingResource<'a>> {
     let mut all = fixed.resources();
-    all.extend([
-        texture(&views[0]),
-        texture(&views[1]),
-        shared.sky_light.as_entire_binding(),
-        texture(&views[2]),
-        texture(&shadow),
-        texture(&views[3]),
-        texture(&views[4]),
-        texture(&views[5]),
-    ]);
-    gpu.group("world", &layouts.world, &all)
+    let mut views = views.iter().map(wgpu::BindingResource::TextureView);
+    all.extend(views.by_ref().take(2));
+    all.push(shared.sky_light.as_entire_binding());
+    all.extend(views.by_ref().take(1));
+    all.push(wgpu::BindingResource::TextureView(shadow));
+    all.extend(views);
+    all
+}
+
+fn world_group(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> wgpu::BindGroup {
+    gpu.group("world", &layouts.world, &world_resources(fixed, shared, &world_views(shared)))
 }
 
 /// The picture's own textures, at the size it is rendered, and the history at the canvas's.
@@ -184,14 +192,15 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, _assets: &mut Assets) -> Self {
+    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets) -> Self {
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let shared = Shared::new(&gpu, quality);
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
-        let light = [bind::TEXTURE, bind::TEXTURE, bind::READ, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT];
+        let light = [bind::TEXTURE, bind::TEXTURE, bind::READ, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE];
+        let types = [&common[..], &light[..]].concat();
         let layouts = Layouts {
             plain: gpu.layout("plain", all, &common),
-            world: gpu.layout("world", all, &[&common[..], &light[..]].concat()),
+            world: gpu.layout("world", all, &types),
             cascade: gpu.layout("cascade", wgpu::ShaderStages::VERTEX, &[bind::UNIFORM_AT]),
         };
         let globals = gpu.empty_buffer("globals", size_of::<Globals>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
@@ -244,7 +253,9 @@ impl Renderer {
         let occlusion = pass("occlusion", OCCLUSION, &picture_layouts[1], wgpu::TextureFormat::R8Unorm);
         let temporal = pass("temporal", TEMPORAL, &picture_layouts[2], HDR);
         let post = pass("post", POST, &picture_layouts[3], screen);
+        let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
         let layers: Vec<Box<dyn Layer>> = vec![
+            Box::new(sky),
             Box::new(Terrain::new(&gpu, &layouts)),
             Box::new(Airplane::new(&gpu, &layouts)),
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
@@ -395,8 +406,7 @@ impl Renderer {
         let last = self.last.replace(Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32] });
         let (before, eye_before, jitter_before) = last.map_or((plain, c.position, [0.0; 2]), |l| (l.view_proj, l.eye, l.jitter));
         let sun = sun_direction(scene.weather.hour, scene.weather.day);
-        let moon = DVec3::new(-sun.x, -sun.y, -sun.z * 0.6).normalize(); // A full moon, about opposite
-        let light = if sun.z > -0.1 { sun } else { moon };
+        let (light, power) = main_light(scene.weather.hour, scene.weather.day);
         let night = (-sun.z * 6.0).clamp(0.0, 1.0);
         let stops = 15.0 - 13.0 * night - c.stops - 3.0 * (1.0 - (sun.z * 4.0).clamp(0.0, 1.0)) * (1.0 - night);
         let mut cascades = [Mat4::IDENTITY; 4];
@@ -416,8 +426,8 @@ impl Renderer {
             view: view.as_mat4(),
             eye: four(c.position, c.position.z + 1350.0),
             eye_moved: four(c.position - eye_before, scene.dt),
-            sun: four(sun, SUN),
-            moon: four(moon, MOON),
+            sun: four(sun, scene::SUN),
+            moon: four(moon_direction(scene.weather.hour, scene.weather.day), moon_light(scene.weather.hour, scene.weather.day)),
             size: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32),
             out_size: Vec4::new(self.targets.out.0 as f32, self.targets.out.1 as f32, 1.0 / self.targets.out.0 as f32, 1.0 / self.targets.out.1 as f32),
             jitter: Vec4::new(jitter.x as f32, jitter.y as f32, jitter_before[0], jitter_before[1]),
@@ -429,6 +439,7 @@ impl Renderer {
             cascades,
             cascade_far: Vec4::from_array(CASCADES.map(|v| v as f32)),
             cascade_texel: Vec4::from_array(texels),
+            light: four(light, power),
         }
     }
 }

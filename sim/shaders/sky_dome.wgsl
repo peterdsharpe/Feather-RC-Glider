@@ -1,0 +1,59 @@
+// The sky with its clouds and the lit land all round the camera, for what mirrors it, and its light on surfaces.
+
+@group(1) @binding(3) var dome_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(4) var finer: texture_2d<f32>;
+@group(1) @binding(5) var<storage, read_write> light_out: array<vec4f, 9>;
+
+@compute @workgroup_size(8, 8) fn dome(@builtin(global_invocation_id) id: vec3u) {
+  let dir = oct_decode((vec2f(id.xy) + 0.5) / vec2f(textureDimensions(dome_out)));
+  var c = sky_luminance(dir, false);
+  if (dir.z > 0.0) {
+    let seen = see_clouds(dir, 28, 0.5);
+    let air = clear_between(dir * seen.mean);
+    c = c * (seen.through + (1.0 - seen.through) * (1.0 - air)) + seen.light * air;
+  } else { // The land: as bright as the sun, in the clouds' shade, and the sky make it
+    let light = sun_light(vec3f(0.0)) * cloud_light(dir * 20.0) * max(globals.light.z, 0.0) + sky_irradiance(vec3f(0.0, 0.0, 1.0));
+    c = mix(c, EARTH_ALBEDO / PI * light, saturate(-dir.z * 12.0));
+  }
+  textureStore(dome_out, id.xy, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
+}
+
+// Each mip from the one before, blurred on until it is what a surface mirrors whose roughness is the square of a fifth of the mip's number
+@compute @workgroup_size(8, 8) fn blur(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(dome_out).x;
+  let n = oct_decode((vec2f(id.xy) + 0.5) / f32(size));
+  let width = array(0.012, 0.05, 0.25, 0.55, 0.9)[clamp(7u - firstLeadingBit(size), 0u, 4u)]; // For sizes from 128 down to 8
+  let side = normalize(select(cross(n, vec3f(0.0, 0.0, 1.0)), vec3f(1.0, 0.0, 0.0), abs(n.z) > 0.99));
+  let other = cross(n, side);
+  var sum = vec3f(0.0);
+  var weight = 0.0;
+  for (var i = 0; i < 24; i++) {
+    let r = sqrt((f32(i) + 0.5) / 24.0);
+    let a = f32(i) * 2.39996;
+    let w = exp(-2.0 * r * r);
+    let d = normalize(n + 1.6 * width * r * (cos(a) * side + sin(a) * other));
+    sum += w * textureSampleLevel(finer, samp, oct_encode(d), 0.0).rgb;
+    weight += w;
+  }
+  textureStore(dome_out, id.xy, vec4f(sum / weight, 1.0));
+}
+
+// Irradiance as spherical harmonics to the second order (Ramamoorthi and Hanrahan 2001), the constants folded in; slowly, as clouds are redrawn in steps
+@compute @workgroup_size(1) fn light() {
+  var c = array<vec3f, 9>();
+  let n = textureDimensions(finer).x;
+  var whole = 0.0;
+  for (var i = 0u; i < n * n; i++) {
+    let e = vec2f(f32(i % n), f32(i / n)) + 0.5;
+    let d = oct_decode(e / f32(n));
+    let p = abs(d.x) + abs(d.y) + abs(d.z);
+    let w = p * p * p; // Solid angle of an octahedral texel, but for a constant
+    let l = textureLoad(finer, vec2u(e), 0).rgb * w;
+    whole += w;
+    c[0] += l; c[1] += l * d.x; c[2] += l * d.y; c[3] += l * d.z; c[4] += l * d.x * d.y; c[5] += l * d.y * d.z;
+    c[6] += l * (3.0 * d.z * d.z - 1.0); c[7] += l * d.x * d.z; c[8] += l * (d.x * d.x - d.y * d.y);
+  }
+  let k = array(0.25, 0.5, 0.5, 0.5, 0.9375, 0.9375, 0.078125, 0.9375, 0.234375);
+  let old = select(0.9, 0.0, globals.clock.y < 4.0);
+  for (var i = 0; i < 9; i++) { light_out[i] = vec4f(mix(c[i] * k[i] * 4.0 * PI / whole, light_out[i].rgb, old), 0.0); }
+}
