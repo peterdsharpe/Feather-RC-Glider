@@ -1,0 +1,46 @@
+"""Pictures of the tab Fly as a visitor has it, on this machine's GPU (dev/chrome.py): the page of a design package with the simulator in it
+(make_package.py, --page-only for a change of sim/page or of the module).
+
+    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/tab.py build/feather-A [--size 1920x1080] [--dark] [--full] 'JS' out.png ['JS' out.png ...]
+
+starts the simulator, then runs each script (`flight` is the page's; it may await) and takes a picture after half a second."""
+import argparse, sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from chrome import chrome  # noqa: E402
+from shot import serve  # noqa: E402
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    a.add_argument("package", type=Path)
+    a.add_argument("shots", nargs="+", metavar="JS PNG")
+    a.add_argument("--size", default="1920x1080")
+    a.add_argument("--dark", action="store_true")
+    a.add_argument("--full", action="store_true")
+    a = a.parse_args()
+    width, height = map(int, a.size.split("x"))
+    said, port = [], serve(a.package.resolve())
+    with chrome(width=width, height=height) as browser:
+        page = browser.new_context(viewport=dict(width=width, height=height), color_scheme="dark" if a.dark else "light").new_page()
+        page.on("console", lambda m: said.append(f"{m.type}: {m.text}"[:1500]))
+        page.on("pageerror", lambda e: said.append(f"error: {e} {e.stack}"[:1500]))
+        page.goto(f"http://localhost:{port}/index.html#tab=fly")
+        try:
+            page.click("[data-start]", timeout=20000)
+            page.wait_for_function("document.querySelector('.fly.flying') || !document.querySelector('.fly progress')", timeout=90000)
+            page.evaluate("window.flight = document.querySelector('.fly').viewer")
+            if a.full:
+                page.evaluate("flight.act('full')")
+            for script, out in zip(a.shots[::2], a.shots[1::2]):
+                got = page.evaluate(f"(async () => {{ const wait = s => new Promise(r => setTimeout(r, 1000 * s)); {script} }})()")
+                page.wait_for_timeout(500)
+                page.screenshot(path=out)
+                print(out, got if got is not None else "")
+        finally:
+            print("\n".join(dict.fromkeys(said)) or "nothing on the console")
+
+
+if __name__ == "__main__":
+    main()

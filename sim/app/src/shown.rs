@@ -56,14 +56,17 @@ impl Shown {
         self.path.truncate(self.path.len().saturating_sub(last));
     }
 
-    pub fn lines(&mut self, pose: &Pose, t: &Telemetry, air: &dyn Air, ground: &dyn Ground, time: f64, dt: f64) -> Vec<Line> {
+    /// `eye`: where they are seen from.
+    #[allow(clippy::too_many_arguments)]
+    pub fn lines(&mut self, pose: &Pose, t: &Telemetry, eye: DVec3, air: &dyn Air, ground: &dyn Ground, time: f64, dt: f64) -> Vec<Line> {
         let mut lines = vec![];
         let here = pose.position;
         if self.trail {
             let n = self.path.len();
             for (i, w) in self.path.windows(2).enumerate() {
                 let new = (i as f32 / n as f32).powf(0.7);
-                lines.push(Line { from: w[0].0, to: w[1].0, color: gain(w[1].1, 0.5), width: [2.2; 2], opacity: [0.75 * new; 2] });
+                let clear = |p: DVec3| 0.75 * new * (((p - eye).length() - 3.0) / 6.0).clamp(0.0, 1.0) as f32; // Not in the eyes of who follows it
+                lines.push(Line { from: w[0].0, to: w[1].0, color: gain(w[1].1, 0.5), width: [2.2; 2], opacity: [clear(w[0].0), clear(w[1].0)] });
             }
         }
         let [x, y, radius] = self.ring;

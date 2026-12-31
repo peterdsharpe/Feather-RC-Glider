@@ -63,7 +63,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         for (const [from, to, color] of bands) { const a = clamp(Y(to), 0, h), b = clamp(Y(from), 0, h); g.fillStyle = color; g.fillRect(right ? x : x + w - 6, a, 6, b - a); }
         const first = Math.ceil((value - h / 2 / scale) / step) * step;
         for (let v = first; Y(v) > 0; v += step) {
-          if (v < -1e-9 && unit === 'm/s') continue;
+          if (v < -1e-9) continue;
           const big = Math.abs(v / labels - Math.round(v / labels)) < 1e-6;
           stroke(g, right ? [[x + 1, Y(v)], [x + (big ? 9 : 5), Y(v)]] : [[x + w - 1, Y(v)], [x + w - (big ? 9 : 5), Y(v)]], c.ink2, 1);
           if (big && Math.abs(Y(v) - mid) > 17) text(g, fix(v, digits), right ? x + 13 : x + w - 13, Y(v), c.ink2, { align: right ? 'left' : 'right' });
@@ -76,7 +76,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       g.fillStyle = c.bg; g.strokeStyle = c.ink2; g.lineWidth = 1;
       g.beginPath(); g.roundRect(x + 0.5, mid - 14, w - 1, 28, 5); g.fill(); g.stroke();
       const s = fix(value, value >= 100 ? 0 : value >= 10 && right ? 1 : 2);
-      text(g, s, x + w - 24, mid + 0.5, c.ink, { size: 18, weight: 650, align: 'right' });
+      text(g, s, x + w - 24, mid + 0.5, c.ink, { size: 17, weight: 650, align: 'right' });
       text(g, unit, x + w - 5, mid + 3, c.ink2, { size: 10.5, align: 'right' });
     }
 

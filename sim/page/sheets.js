@@ -137,7 +137,7 @@
         <h3>Shown in the world</h3>${tick('air', 'The air (X)', p.air, 'Bits of air with the way they went in the last second: orange where the air rises, blue where it sinks.')}${tick('wind', 'The wind', p.wind, 'Arrows at the airplane’s height: a meter for each m/s.')}${tick('forces', 'The forces', p.forces, 'Lift green, weight white: a meter for each newton. Drag red and thrust yellow, ten times as long.')}${tick('trail', 'The trail', p.trail, 'The last two minutes: orange where the airplane gained energy, blue where it lost.')}
         <h3>Time</h3>${choices('pace', SPEEDS.map(v => [v, `${v}×`]), this.pace)}
         <h3>View</h3>${tick('zoom', 'From the ground, zoom in on the airplane by itself', p.zoom)}
-        <h3>Picture</h3>${choices('sharp', [[1, 'By itself', 'As sharp as 40 pictures a second allow'], [1.001, 'Sharp'], [0.67, 'Fast'], [0.45, 'Fastest']], p.sharp)}<p><small>Now ${this.canvas.width} × ${this.canvas.height} pixels, drawn at ${fix(100 * (p.sharp === 1 ? this.share : p.sharp), 0)}% and sharpened.</small></p>
+        <h3>Picture</h3>${choices('picture', [['', 'By itself'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], p.picture)}<p><small>${p.picture ? '' : `Now ${this.level}: it goes down when the pictures come too slowly. `}Where the graphics card is short of time, fewer pixels are drawn, and sharpened.</small></p>
         <h3>Sound</h3>${slider('volume', 'Volume', p.volume, 0, 1, 0.05, v => `${fix(100 * v, 0)}%`)}${tick('vario', 'The variometer’s tone', p.vario, 'Beeps while the airplane gains energy, quicker and higher the more; a low tone in strong sink.')}
         <h3>Instruments</h3>${this.panes.map(q => tick(`pane-${q.id}`, q.name, p.panes[q.id], q.teaches)).join('')}
         <p><button type="button" data-do="end">End the simulator</button></p>`);
@@ -150,7 +150,7 @@
         this.save();
       });
       el.querySelectorAll('[data-pace]').forEach(b => { b.onclick = () => { this.pace = +b.dataset.pace; draw(); }; });
-      el.querySelectorAll('[data-sharp]').forEach(b => { b.onclick = () => { p.sharp = +b.dataset.sharp; this.share = Math.min(1, Math.sqrt(2560 * 1440 / (this.canvas.width * this.canvas.height))); this.size = null; this.save(); draw(); }; });
+      el.querySelectorAll('[data-picture]').forEach(b => { b.onclick = () => { p.picture = b.dataset.picture; this.quality(p.picture || this.guess); this.save(); draw(); }; });
     },
 
     ///// Lessons

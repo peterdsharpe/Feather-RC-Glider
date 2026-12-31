@@ -31,9 +31,10 @@ window.FeatherSimulator = (function () {
   const clock = h => `${Math.floor(h)}:${String(Math.floor(60 * (h % 1) + 1e-6)).padStart(2, '0')}`;
 
   class Flight {
-    constructor(box, { design, kit, ended }, sim, canvas) {
-      Object.assign(this, { box, design, kit, ended, sim, canvas });
-      this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, sharp: 1, panes: { energy: true, sink: true, lift: innerHeight > 860 } });
+    constructor(box, { design, kit, ended }, sim, canvas, guess) {
+      Object.assign(this, { box, design, kit, ended, sim, canvas, guess });
+      this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
+      this.level = this.prefs.picture || guess;
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', {}) };
       this.passed = read('lessons', {});
       this.start = { speed: 2.4, pitch: -3, height: 1.8 };
@@ -53,6 +54,7 @@ window.FeatherSimulator = (function () {
       this.view(this.prefs.view);
       this.prepare();
       this.resized();
+      box.scrollIntoView({ block: 'nearest' });
       this.frame = requestAnimationFrame(t => this.tick(t));
     }
     save() { keep('prefs', this.prefs); }
@@ -81,7 +83,7 @@ window.FeatherSimulator = (function () {
       this.$('.pfd').prepend(this.pfd.canvas.el);
       const zones = this.$('.zones');
       for (const [x, y, w, h, name, what] of this.pfd.zones) { const i = document.createElement('i'); i.style.cssText = `left:${8 + x}px;top:${6 + y}px;width:${w}px;height:${h}px`; i.dataset.tip = `${name}|${what}`; zones.append(i); }
-      this.sticks = new Canvas(132, 62);
+      this.sticks = new Canvas(136, 70);
       this.$('.sticks').append(this.sticks.el, Object.assign(document.createElement('div'), { className: 'trimmed' }));
       this.panes = PANES.map(p => {
         const el = document.createElement('div'), canvas = new Canvas(PANE_WIDTH, p.h);
@@ -117,7 +119,7 @@ window.FeatherSimulator = (function () {
 
     // The card at the top left: what is asked now
     tell(html) { if (this.told !== html) { this.told = html; this.tellBox.innerHTML = html ? `<div class="glass">${html}</div>` : ''; } }
-    big(html) { let b = this.$('.big'); if (!html) { if (b) b.remove(); this.bigTold = null; return; } if (this.bigTold === html) return; this.bigTold = html; if (!b) { b = document.createElement('div'); b.className = 'glass big'; this.stage.append(b); } b.innerHTML = html; }
+    big(html) { let b = this.$('.middle'); if (!html) { if (b) b.remove(); this.bigTold = null; return; } if (this.bigTold === html) return; this.bigTold = html; if (!b) { b = document.createElement('div'); b.className = 'glass middle'; this.stage.append(b); } b.innerHTML = html; }
 
     ///// Launching
 
@@ -223,23 +225,28 @@ window.FeatherSimulator = (function () {
       if (this.sound.on) { const e = this.sim.listener(); this.sound.update(t, { x: e[0], y: e[1], z: e[2], vx: e[3], vy: e[4], vz: e[5], right: [e[6], e[7], e[8]] }, this.prefs.view, running && this.pace <= 1.01); }
       this.drawn = (this.drawn || 0) + 1;
       if (!this.over.hidden) this.instruments(t);
-      this.adapt(wait, running);
+      this.adapt(wait);
     }
 
-    // Slower pictures than 40 a second for a while: fewer pixels
-    adapt(wait, running) {
-      if (wait > 200 || this.prefs.sharp !== 1) return;
-      this.slow = 0.96 * (this.slow || 16) + 0.04 * wait;
-      if (this.slow > 26 && this.share > 0.45 && this.drawn - (this.changed || 0) > 90) { this.share *= 0.82; this.changed = this.drawn; this.slow = 16; this.size = null; }
+    // The module keeps the pixels to what the graphics card can draw in time (its budget). Still under 33 pictures a second: a plainer picture
+    adapt(wait) {
+      if (wait > 200 || this.prefs.picture) return;
+      this.slow = 0.97 * (this.slow || 16) + 0.03 * wait;
+      if (this.slow > 30 && this.level !== 'low' && this.drawn - this.changed > 150) this.quality(this.level === 'high' ? 'medium' : 'low');
+    }
+    // `level` of the picture: low, medium, high or ultra; the least of both sizes in what it is drawn at
+    quality(level) {
+      Object.assign(this, { level, changed: this.drawn || 0, slow: 16 });
+      const share = Math.min(1, Math.sqrt(2560 * 1440 / (this.canvas.width * this.canvas.height)));
+      this.sim.set_quality(level, share, { low: 26, medium: 13, high: 11, ultra: 0 }[level]);
     }
     resized() {
       const r = Math.max(1, devicePixelRatio), w = Math.round(this.stage.clientWidth * r), h = Math.round(this.stage.clientHeight * r), size = `${w}x${h}`;
       if (this.size === size) return;
-      if (this.size === undefined) this.share = Math.min(1, Math.sqrt(2560 * 1440 / (w * h)));
       this.size = size;
-      const share = this.prefs.sharp === 1 ? this.share : this.prefs.sharp;
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
-      this.sim.resize(w, h, share);
+      this.sim.resize(w, h, Math.min(1, Math.sqrt(2560 * 1440 / (w * h))));
+      this.quality(this.level);
     }
     // The tab was left: it stands still, and after a minute it frees the graphics card
     away(now) {
@@ -290,7 +297,7 @@ window.FeatherSimulator = (function () {
     drawSticks() {
       const { g, c } = { g: this.sticks.begin(), c: this.c }, { stroke, dot, text } = window.FeatherParts.draw, C = this.controls, at = C.layout(), f = this.sim.flown();
       const flown = { elevator: f[0], rudder: f[1], throttle: f[2] };
-      [36, 96].forEach((x, k) => {
+      [34, 102].forEach((x, k) => {
         const [v, h] = [at[2 * k], at[2 * k + 1]], R = 24, y = 28;
         g.strokeStyle = c.ink3; g.lineWidth = 1; g.beginPath(); g.roundRect(x - R - 4, y - R - 3, 2 * R + 8, 2 * R + 6, 8); g.stroke();
         stroke(g, [[x - R, y], [x + R, y]], c.rule, 1); stroke(g, [[x, y - R], [x, y + R]], c.rule, 1);
@@ -298,7 +305,7 @@ window.FeatherSimulator = (function () {
         const [a, b] = place(flown);
         if (this.prefs.help) { g.beginPath(); g.arc(a, b, 5, 0, 7); g.strokeStyle = c.a; g.lineWidth = 1.6; g.stroke(); }
         dot(g, ...place(C.now), 4, c.b);
-        text(g, [v, h].filter(Boolean).map(q => q[0].toUpperCase() + q.slice(1)).join(', '), x, 59, c.ink2, { size: 8.5, align: 'center' });
+        text(g, [v, h].filter(Boolean).map(q => q[0].toUpperCase() + q.slice(1)).join(', '), x, 65, c.ink2, { size: 9, align: 'center' });
       });
       if (this.drawn % 12) return;
       const trim = `Trim ${signed(100 * C.trim.elevator, 0)}%${C.pad ? `<br>${C.pad.known ? '' : '<button type="button" data-sheet="controls">Set up '}${this.kit.esc(C.pad.name.slice(0, 24))}${C.pad.known ? '' : '</button>'}` : ''}`;
@@ -475,7 +482,9 @@ window.FeatherSimulator = (function () {
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
     const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))));
     Flight.names = module.Simulator.telemetry_names().split(' ');
-    const viewer = new Flight(box, { design, kit, ended }, sim, canvas);
+    // What the graphics card is likely to carry
+    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), vendor = ((adapter && adapter.info) || {}).vendor || '';
+    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, /nvidia|amd/i.test(vendor) ? 'high' : /apple/i.test(vendor) ? 'medium' : 'low');
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;
     return viewer;
