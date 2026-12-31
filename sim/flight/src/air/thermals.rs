@@ -24,6 +24,8 @@ pub struct Thermal {
     pub strength: f64,
     pub lean: [f64; 2],
     pub top: f64,
+    /// A number of its own for its life [0 to 1): by it the picture chooses which carry a cloud.
+    pub chance: f64,
 }
 
 /// Up to so many plumes at the ground merge to one thermal.
@@ -351,7 +353,7 @@ impl Thermals {
                 let at = self.center(p, 0.0, t);
                 let age = t - p.born;
                 let life = smooth(4.0 * age / self.turnover) * (1.0 - smooth((age - p.fed) / self.turnover));
-                Thermal { x: at.x, y: at.y, radius: self.radius(0.5 * self.depth), strength: p.strength * life, lean: self.lean.to_array(), top: self.reached(age).min(self.depth) }
+                Thermal { x: at.x, y: at.y, radius: self.radius(0.5 * self.depth), strength: p.strength * life, lean: self.lean.to_array(), top: self.reached(age).min(self.depth), chance: ((p.source.x + p.born) * 0.618034).rem_euclid(1.0) }
             })
             .collect()
     }

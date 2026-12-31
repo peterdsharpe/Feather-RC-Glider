@@ -43,12 +43,14 @@ pub const WIND_SIDE: f64 = 160.0;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Thermal {
-    /// Of its core at the ground, world axes [m]; radius [m]; how strong it is of its life's most [0 to 1]; what the wind makes it lean [m per m of height].
+    /// Of its core at the ground, world axes [m]; how strong it is of a mean one's most [0 to about 1.5]; what the wind makes it lean [m per m of height].
     pub x: f64,
     pub y: f64,
-    pub radius: f64,
     pub strength: f64,
     pub lean: [f64; 2],
+    /// How high it reaches now [m over the ground], and a number of its own [0 to 1), by which some carry clouds.
+    pub top: f64,
+    pub chance: f64,
 }
 
 #[derive(Clone, Copy, Debug)]

@@ -2,7 +2,7 @@
 
 use glam::{dvec2, DVec2, Vec4};
 
-use crate::Scene;
+use crate::{Scene, Thermal};
 
 /// As `Cumulus` in shaders/clouds_map.wgsl.
 #[repr(C)]
@@ -17,13 +17,18 @@ struct Cumulus {
     on_summit: f32,
 }
 
-const MOST: usize = 60;
+/// Radius of a typical cumulus [m], as in shaders/clouds_map.wgsl.
+const TYPICAL: f64 = 400.0;
+/// Half the side of the square in which the air has thermals [m].
+const VALLEY: f64 = 3000.0;
+const MOST: usize = 160;
 
 /// As `Named` in shaders/clouds_map.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Named {
     count: Vec4,
+    valley: Vec4,
     clouds: [Cumulus; MOST],
 }
 
@@ -68,19 +73,26 @@ pub fn named(scene: &Scene) -> Named {
         let there = (std::f64::consts::TAU * (scene.time / 2400.0 + w.day * 0.37 + k as f64 * 0.29)).sin() * 0.5 + 0.2 + w.cloud_cover;
         add(dvec2(s[0], s[1]) + wind * 250.0, 620.0 * there.clamp(0.0, 1.1), 0.68, (s[2] - 190.0).min(w.cloud_base), 0.4, k as i64, true);
     }
-    // A thermal feeds a cloud as big as it is strong, where its lean has carried it. On a dry day few reach their dew point
-    if w.cloud_cover > 0.01 {
-        for t in &scene.thermals {
-            let seed = (t.radius * 977.0) as i64 % 9973 + 10;
-            let feeds = (seed % 100) as f64 / 100.0 < w.cloud_cover * 2.0;
+    // Clouds of random places cover 1 - exp(-their area) of the sky; theirs is 1.18 times a typical radius squared, over sizes and lives. Beyond a
+    // cover of 0.6 the sheet closes between them (shaders/clouds.wgsl)
+    let cover = w.cloud_cover.min(0.6);
+    let to_a_square = -(1.0 - cover).ln() / (1.18 * TYPICAL * TYPICAL); // Clouds to a square metre
+    // The thermals that come near the clouds' base feed as many: which, their own chance says. A cloud is as big as its thermal is strong, where the
+    // lean has carried it. In the morning too few come so high, and the clouds over the valley are the shader's own like all others
+    let near = |t: &Thermal| ((t.top / w.cloud_base - 0.7) / 0.2).clamp(0.0, 1.0);
+    let high = scene.thermals.iter().filter(|t| near(t) > 0.0).count() as f64;
+    let wanted = to_a_square * (2.0 * VALLEY).powi(2);
+    let share = if high >= wanted { wanted / high.max(1.0) } else { 0.0 };
+    for t in &scene.thermals {
+        let grown = near(t) * ((share - t.chance) / (0.15 * share).max(1e-9)).clamp(0.0, 1.0) * t.strength.clamp(0.0, 1.0);
+        if grown > 0.03 {
+            let own = t.chance / share; // Again a number from 0 to 1
             let at = dvec2(t.x + t.lean[0] * w.cloud_base, t.y + t.lean[1] * w.cloud_base);
-            let strength = if feeds { t.strength.clamp(0.0, 1.0) } else { 0.0 };
-            add(at, (t.radius * 6.0).clamp(150.0, 550.0) * strength.sqrt(), 0.4, w.cloud_base, growth, seed, false);
+            add(at, 1.15 * TYPICAL * (0.3 + 1.1 * (own * 7.0).fract().powi(2)) * grown.sqrt(), 0.4, w.cloud_base, growth, (own * 9973.0) as i64 + 10, false);
         }
     }
-    // Clouds of random places cover 1 - exp(-their area) of the sky; theirs is 1.18 times a typical radius squared (400 m), over sizes and lives.
-    // Beyond a cover of 0.6 the sheet closes between them (shaders/clouds.wgsl)
-    let cover = w.cloud_cover.min(0.6);
-    let step = if cover > 0.01 { 400.0 * (1.18 / -(1.0 - cover).ln()).sqrt() } else { 0.0 };
-    Named { count: Vec4::new(count as f32, step as f32, w.day as f32 * 31.0, growth as f32), clouds }
+    let valley = Vec4::new(if share > 0.0 { VALLEY as f32 } else { 0.0 }, 0.0, 0.0, 0.0);
+    let step = if cover > 0.01 { to_a_square.recip().sqrt() } else { 0.0 };
+    Named { count: Vec4::new(count as f32, step as f32, w.day as f32 * 31.0, growth as f32), valley, clouds }
 }
+

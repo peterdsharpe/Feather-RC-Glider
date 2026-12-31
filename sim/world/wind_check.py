@@ -37,7 +37,7 @@ def plain(ax, title, x, y):
 
 
 def save(fig, name):
-    fig.savefig(SIM / "flight" / f"{name}.webp", dpi=110, pil_kwargs=dict(quality=82))
+    fig.savefig(SIM / "flight" / f"{name}.webp", dpi=90, pil_kwargs=dict(quality=70))
 
 
 def gusts(a):
@@ -130,7 +130,7 @@ def valley(a):
 
 def soaring(a):
     fig, ax = plt.subplots(figsize=(7, 3.6), layout="constrained")
-    for i, hour in enumerate(h for h in a if h.startswith("soar")):
+    for i, hour in enumerate(sorted((h for h in a if h.startswith("soar")), key=lambda h: float(h[5:]))):
         time, best = np.array(a[hour]).T
         ax.plot(np.sort(time) / 60, np.linspace(0, 1, len(time)), color=plt.cm.viridis(i / 6), label=f"{hour[5:]} h, {np.mean(best > 100):.0%} above 100 m")
         print(hour, f"median {np.median(time) / 60:.1f} min, over 10 min {np.mean(time > 600):.0%}, above 100 m {np.mean(best > 100):.0%}, highest {best.max():.0f} m")
