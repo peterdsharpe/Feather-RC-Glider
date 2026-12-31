@@ -555,7 +555,8 @@ def motor_mount(params: dict) -> cq.Workplane:
         mount = mount.union(leaning(_rod(x0, x0 + plate_screw["length"], side * plate_screw_y, z, plate_boss)))
     for up in (1, -1):  # The shell's screws, above and below
         x_s, _ = shell_screw_place(params, up)
-        mount = mount.union(cq.Workplane("XY", origin=(x_s, 0, z)).circle(plate_boss).extrude(up * 14))
+        clear = motor_bolt_square / 2 + motor_bolt_head[0] / 2 + 0.3 if ahead else 0.0  # Of the motor's bolts, nearer on top where the plate leans
+        mount = mount.union(cq.Workplane("XY", origin=(x_s, 0, z + up * clear)).circle(plate_boss).extrude(up * (14 - clear)))
     for up in (1, -1):
         x_s, _ = shell_screw_place(params, up)
         pad = cq.Workplane("XY", origin=(x_s, 0, z)).circle(shell_screw["head"][0] / 2 + 1.3).extrude(up * 20)
