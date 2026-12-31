@@ -228,6 +228,8 @@ def shell_section(params: dict, x: float, inset: float = 0.0, n: int = 48) -> li
     z, a, b, e = shell_curves(params, x)
     t = onp.linspace(0, 2 * onp.pi, n, endpoint=False)
     r = (onp.abs(onp.cos(t) / (a - inset)) ** e + onp.abs(onp.sin(t) / (b - inset)) ** e) ** (-1 / e)
+    if not motor_lean(params):
+        return [cq.Vector(float(x), float(v), float(w)) for v, w in zip(r * onp.cos(t), z + r * onp.sin(t))]
     at = onp.array([x, 0.0, geo.boom_z * MM])
     flat = onp.stack([0 * t, r * onp.cos(t), z - geo.boom_z * MM + r * onp.sin(t)], axis=1)
     return [cq.Vector(*(float(v) for v in p)) for p in at + flat @ _section_turns(params, x)[0].T]
