@@ -1,6 +1,6 @@
 // Houses, posts, walls, the pilot and his things (sim/world/shapes.py has their form).
 
-struct Place { now: mat4x4f, before: mat4x4f, air: vec4f }; // To rel, now and in the last frame; the wind's x and y at the ribbon, how far it has run, time
+struct Place { now: mat4x4f, before: mat4x4f, air: vec4f, air_before: vec4f }; // To rel, now and in the last frame; the wind's x and y at the ribbon, how far it has run, time
 struct Vertex {
   @location(0) place: vec3f,
   @location(1) normal: vec4f,
@@ -18,23 +18,22 @@ const RIBBON = vec2f(0.75, 0.018); // Its length and width [m]
 const FALL_SPEED = 1.7; // Wind that lifts silk ribbon to 45 degrees [m/s], judged: 40 g/m2 of cloth at a drag coefficient of about 0.25
 
 // Where a point of the ribbon is from the rod's tip, `s` along it and `v` across: hanging in still air, streaming and fluttering in wind
-fn ribbon_at(s: f32, v: f32, air: vec4f, back: f32) -> vec3f {
+fn ribbon_at(s: f32, v: f32, air: vec4f) -> vec3f {
   let speed = length(air.xy);
   let way = select(vec2f(1.0, 0.0), air.xy / max(speed, 1e-3), speed > 0.05);
   let lift = atan(speed * speed / (FALL_SPEED * FALL_SPEED)); // From straight down
   let x = s * RIBBON.x;
   let flutter = min(speed * 0.35, 1.0);
-  let run = air.z - back * speed;
-  let wave = sin(9.0 * x - 5.0 * run) * 0.6 + sin(17.0 * x - 9.0 * run + 1.3) * 0.3 + 0.35 * sin(3.0 * x - 1.7 * (air.w - back)) ;
+  let wave = sin(9.0 * x - 5.0 * air.z) * 0.6 + sin(17.0 * x - 9.0 * air.z + 1.3) * 0.3 + 0.35 * sin(3.0 * x - 1.7 * air.w) ;
   let across = vec2f(-way.y, way.x);
   let out = x * sin(lift) + 0.02 * s;
   let down = x * cos(lift);
-  let twist = 1.4 * s * sin(2.1 * (air.w - back) + 5.0 * s) * flutter + 0.6 * s;
+  let twist = 1.4 * s * sin(2.1 * air.w + 5.0 * s) * flutter + 0.6 * s;
   let edge = (v - 0.5) * RIBBON.y;
-  let p = way * out + across * (wave * 0.09 * s * flutter + 0.02 * s * sin(air.w - back));
+  let p = way * out + across * (wave * 0.09 * s * flutter + 0.02 * s * sinair.w);
   return vec3f(p + across * edge * sin(twist), -down + wave * 0.03 * s * flutter + edge * cos(twist));
 }
-fn local(v: Vertex, air: vec4f, back: f32) -> vec3f {
-  if (v.skin.w == SKIN_RIBBON) { return ribbon_at(v.uv.x, v.uv.y, air, back); }
+fn local(v: Vertex, air: vec4f) -> vec3f {
+  if (v.skin.w == SKIN_RIBBON) { return ribbon_at(v.uv.x, v.uv.y, air); }
   return v.place;
 }

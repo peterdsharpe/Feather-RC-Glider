@@ -20,4 +20,7 @@ cargo test --workspace # from sim/: the flight's checks, and every shader parsed
 /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/shot.py out.png --view chase --weather '{"hour": 18}' --fly 5
 ```
 
+The valley's files (`assets/world-*`) come from `world/`, on a machine with 64 GB of memory: `python fetch.py` (36 GB from swisstopo, into `raw/`), then
+`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`.
+
 Light has real units: illuminance in klx, luminance in kcd/m². Depth is reversed. Positions in shaders are relative to the camera.
