@@ -1,16 +1,15 @@
-// The ground. (A stand-in: a flat plain with a grid.)
-struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
-@vertex fn vs(@builtin(vertex_index) i: u32) -> Out {
-  let c = array(vec2f(0, 0), vec2f(1, 0), vec2f(1, 1), vec2f(0, 0), vec2f(1, 1), vec2f(0, 1))[i % 6u];
-  let q = i / 6u;
-  let g = (vec2f(f32(q % 64u), f32(q / 64u)) + c) / 32.0 - 1.0;
-  let far = sign(g) * (exp(abs(g) * 8.0) - 1.0) * 2.0;
-  let rel = vec3f(far, -globals.eye.z);
+// The ground's tiles: a grid that goes over into the next coarser one toward the edge of its reach.
+
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> Out {
+  let t = tiles[i];
+  var grid = vec2f(f32(v % 33u), f32(v / 33u));
+  let flat_ = t.corner + grid * t.step - globals.eye.xy;
+  let over = globals.eye.z - ground_under_eye();
+  let far = sqrt(dot(flat_, flat_) + over * over);
+  let morph = saturate((far / t.reach - 0.8) / 0.18);
+  grid -= fract(grid * 0.5) * 2.0 * morph;
+  let world = t.corner + grid * t.step;
+  let rel = vec3f(world - globals.eye.xy, height_of(world, log2(t.step / 0.5) + morph) - globals.eye.z);
   return Out(globals.view_proj * vec4f(rel, 1.0), rel);
 }
-@fragment fn fs(v: Out) -> GBuffer {
-  let world = v.rel.xy + globals.eye.xy;
-  let line = min(abs(fract(world / 10.0 + 0.5) - 0.5) * 10.0, vec2f(1.0));
-  let grid = 1.0 - smoothstep(0.02, 0.06, min(line.x, line.y));
-  return gbuffer(surface(mix(vec3f(0.045, 0.085, 0.02), vec3f(0.2), grid * 0.5), vec3f(0, 0, 1), 0.9), v.rel, vec3f(0.0));
-}
+@fragment fn fs(v: Out) -> GBuffer { return gbuffer(ground_surface(v.rel), v.rel, vec3f(0.0)); }

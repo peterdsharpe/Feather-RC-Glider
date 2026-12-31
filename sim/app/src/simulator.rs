@@ -1,8 +1,8 @@
 //! The simulator as the page has it: a canvas, the files, the sticks and the settings in; pictures and telemetry out.
 
-use std::collections::VecDeque;
+use std::{collections::VecDeque, rc::Rc};
 
-use flight::{air, Air, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
+use flight::{air, Air, Airplane, Controls, ground, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
 use render::{gpu::Gpu, scene, Assets, Level, Quality, Renderer, Scene};
 use wasm_bindgen::prelude::*;
@@ -85,8 +85,10 @@ impl Simulator {
         config.format = config.format.remove_srgb_suffix();
         surface.configure(&device, &config);
         let gpu = Gpu { device, queue, screen: config.format };
+        files.ground = ground::Terrain::read(&mut |name| files.take(name)).map(Rc::new);
+        let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
-        let (air, ground) = (Box::new(air::StillAir { elevation: 1350.0 }), Box::new(FlatGround));
+        let air = Box::new(air::StillAir { elevation: 1350.0 });
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
         let airplane = Airplane::launched(launch, ground.as_ref(), air.as_ref(), 0.0);
         let telemetry = airplane.telemetry(air.as_ref(), ground.as_ref());

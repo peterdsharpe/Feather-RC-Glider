@@ -113,7 +113,7 @@ pub struct Terrain {
 
 impl Terrain {
     /// From the files that there are, by name; none if the finest heights are missing.
-    pub fn read(file: &dyn Fn(&str) -> Option<Vec<u8>>) -> Option<Self> {
+    pub fn read(file: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let layers: Vec<_> = (0..LAYERS).map_while(|k| Heights::read(&file(&format!("world-heights-{k}.bin"))?)).collect();
         (!layers.is_empty()).then_some(Self { layers })
     }
@@ -162,7 +162,7 @@ mod tests {
     fn a_slope_comes_back_as_it_was_and_layers_join() {
         let slope = |x: f64, y: f64| 0.2 * x - 0.1 * y + 3.0;
         let files = [packed(64, 16.0, 0.01, slope), packed(64, 96.0, 0.05, |x, y| slope(x, y) + 2.0)];
-        let ground = Terrain::read(&|name| files.get(name.strip_prefix("world-heights-")?.strip_suffix(".bin")?.parse::<usize>().ok()?).cloned()).expect("two layers");
+        let ground = Terrain::read(&mut |name| files.get(name.strip_prefix("world-heights-")?.strip_suffix(".bin")?.parse::<usize>().ok()?).cloned()).expect("two layers");
         for (x, y) in [(0.0, 0.0), (3.3, -7.1), (-14.0, 2.0)] {
             assert!((ground.height(x, y) - slope(x, y)).abs() < 0.011, "{x} {y}");
         }

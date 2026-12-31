@@ -18,6 +18,6 @@
   let m = textureLoad(g_matter, pixel, 0);
   let s = Surface(a.rgb, oct_decode(n.xy), n.z, m.x, a.a, m.y, m.z, u32(round(n.w * 3.0)));
   let ambient = min(s.occlusion, textureLoad(occlusion, pixel, 0).x);
-  let sun = sun_light(rel) * cloud_light(rel) * sun_visibility(rel, s.normal, pixel);
+  let sun = sun_light(rel) * cloud_light(rel) * terrain_shadow(rel) * sun_visibility(rel, s.normal, pixel);
   return vec4f(through_air(shade(s, normalize(-rel), sun, ambient), rel, v.uv), 1.0);
 }

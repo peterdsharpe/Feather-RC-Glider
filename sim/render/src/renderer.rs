@@ -9,7 +9,7 @@ use crate::{
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, GBUFFER, HDR},
     scene::{self, main_light, moon_direction, moon_light, sun_direction, WIND_MAP, WIND_SIDE},
     sky::{self, Sky},
-    terrain::Terrain,
+    terrain::{self, Terrain},
     times::Times,
     Assets, Scene,
 };
@@ -73,11 +73,11 @@ pub struct Shared {
     pub cloud_span: wgpu::Texture,
     pub sky_dome: wgpu::Texture,
     pub wind: wgpu::Texture,
-    pub ground_height: wgpu::Texture,
+    pub ground: terrain::Textures,
 }
 
 impl Shared {
-    fn new(gpu: &Gpu, quality: Quality) -> Self {
+    fn new(gpu: &Gpu, quality: Quality, assets: &mut Assets) -> Self {
         use wgpu::{TextureDimension::D3, TextureUsages as U};
         let made = U::STORAGE_BINDING | U::RENDER_ATTACHMENT | U::COPY_DST;
         Self {
@@ -91,7 +91,7 @@ impl Shared {
             cloud_span: gpu.target("cloud span", sky::CLOUDS, HDR, U::COPY_DST),
             sky_dome: gpu.texture("sky dome", (sky::DOME_SIDE, sky::DOME_SIDE, 1), wgpu::TextureDimension::D2, sky::DOME_MIPS, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING),
             wind: gpu.target("wind", (WIND_MAP, WIND_MAP), wgpu::TextureFormat::Rg16Float, U::COPY_DST),
-            ground_height: gpu.target("ground height", (2048, 2048), wgpu::TextureFormat::R32Float, U::COPY_DST),
+            ground: terrain::Textures::new(gpu, quality.level, assets),
         }
     }
 }
@@ -123,13 +123,18 @@ impl Fixed {
 }
 
 /// The views of what group 0 has beyond the fixed ones, in the order of shaders/world.wgsl, but for the shadow map.
-fn world_views(shared: &Shared) -> ([wgpu::TextureView; 9], wgpu::TextureView) {
+fn world_views(shared: &Shared) -> ([wgpu::TextureView; 15], wgpu::TextureView) {
     let s = shared;
     let shadow = s.shadow.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-    ([&s.transmittance, &s.sky_view, &s.aerial, &s.cloud_shadow, &s.wind, &s.ground_height, &s.clouds, &s.cloud_span, &s.sky_dome].map(view), shadow)
+    let g = &s.ground;
+    let all = [
+        &s.transmittance, &s.sky_view, &s.aerial, &s.cloud_shadow, &s.wind, &g.height[0], &s.clouds, &s.cloud_span, &s.sky_dome, &g.height[1], &g.color[0], &g.color[1], &g.cover, &g.shade,
+        &g.open,
+    ];
+    (all.map(view), shadow)
 }
 
-fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'a ([wgpu::TextureView; 9], wgpu::TextureView)) -> Vec<wgpu::BindingResource<'a>> {
+fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'a ([wgpu::TextureView; 15], wgpu::TextureView)) -> Vec<wgpu::BindingResource<'a>> {
     let mut all = fixed.resources();
     let mut views = views.iter().map(wgpu::BindingResource::TextureView);
     all.extend(views.by_ref().take(2));
@@ -194,9 +199,12 @@ pub struct Renderer {
 impl Renderer {
     pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets) -> Self {
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
-        let shared = Shared::new(&gpu, quality);
+        let shared = Shared::new(&gpu, quality, assets);
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
-        let light = [bind::TEXTURE, bind::TEXTURE, bind::READ, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE];
+        let light = [
+            bind::TEXTURE, bind::TEXTURE, bind::READ, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE,
+            bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE, bind::ARRAY, bind::TEXTURE,
+        ];
         let types = [&common[..], &light[..]].concat();
         let layouts = Layouts {
             plain: gpu.layout("plain", all, &common),
@@ -256,7 +264,7 @@ impl Renderer {
         let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
         let layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
-            Box::new(Terrain::new(&gpu, &layouts)),
+            Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, assets)),
             Box::new(Airplane::new(&gpu, &layouts)),
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
             Box::new(AirLines::new(&gpu, &layouts)),
