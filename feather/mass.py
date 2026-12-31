@@ -48,8 +48,8 @@ def rod(mass, start, end) -> asb.MassProperties:
     )
 
 
-def point(mass, x, z=geo.boom_z) -> asb.MassProperties:
-    return asb.MassProperties(mass=mass, x_cg=x, z_cg=z)
+def point(mass, x, z=geo.boom_z, y=0.0) -> asb.MassProperties:
+    return asb.MassProperties(mass=mass, x_cg=x, y_cg=y, z_cg=z)
 
 
 def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict = None) -> dict:
@@ -79,14 +79,15 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     mass_props["linkages"] = point(linkages, (x_nose + x_tail) / 2)
 
     ### Pod: motor, propeller, brick (receiver, ESC and servos), battery and the printed mounts
-    mass_props["motor"] = point(hw.motor_mass, x_nose + geo.motor_x, z=geo.motor_z)
+    ahead = geo.motor_turn(params)[:, 0]  # Along the shaft, which can lean, from where it meets the boom's axis at x_nose
+    on_shaft = lambda x: dict(x=x_nose + ahead[0] * x, y=ahead[1] * x, z=geo.motor_z + ahead[2] * x)  # noqa: E731
+    mass_props["motor"] = point(hw.motor_mass, **on_shaft(geo.motor_x))
     mass_props["motor_bolts"] = point(hw.motor_bolts_mass, x_nose)
     mass_props["propeller"] = point(
         hw.folding_propeller_mass
         if params["folding_propeller"]
         else hw.propeller_mass + hw.propeller_band_mass,
-        x_nose + (geo.folding_propeller_x if params["folding_propeller"] else geo.propeller_x),
-        z=geo.motor_z,
+        **on_shaft(geo.folding_propeller_x if params["folding_propeller"] else geo.propeller_x),
     )
     mass_props["brick"] = point(
         hw.brick_mass, x_nose + geo.brick_x, z=boom_top + geo.pod_tray + geo.pod_brick_tape + hw.brick_size[2] / 2
@@ -136,7 +137,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     if ours:  # And the tape on what a landing wears
         tape = hw.wear_tape_masses
         tip = geo.wing_point(params, 1.0, geo.wing_leading_edge_x(params, params["wing_chords"][-1], 1.0) + params["wing_chords"][-1])
-        mass_props["glue"] = mass_props["glue"] + point(tape["tail"], x_tail) + point(tape["grip"], params["wing_chords"][0] / 2) + sum(
+        mass_props["glue"] = mass_props["glue"] + point(tape["tail"], x_tail) + sum(
             (asb.MassProperties(mass=tape["tips"] / 2, x_cg=tip[0], y_cg=side * tip[1], z_cg=tip[2]) for side in (1, -1)), asb.MassProperties(mass=0))
     return mass_props
 

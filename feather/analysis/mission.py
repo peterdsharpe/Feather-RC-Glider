@@ -14,7 +14,7 @@ Assumptions:
 - The propeller follows the UIUC CT and CP versus J data [UIUC], interpolated linearly. The GWS's were
   taken at 9047 rpm (the folding one's: `feather.propulsion`); at lower rpm, CT is scaled down by (rpm / 9047)^0.1 for the lower Reynolds
   number (an estimate: low-Re propeller data drop a few percent in CT for a 20% drop in rpm).
-- The thrust acts along the flight path. The propeller's stream adds drag to what stands in it (`propulsion.stream_drag`), no lift. In the glide, the stopped propeller's drag is in `feather.design`'s sink rate.
+- The thrust acts along the motor's shaft, if the design says how it stands (`propulsion.with_thrust_line`), else along the flight path. The propeller's stream adds drag to what stands in it (`propulsion.stream_drag`), no lift. In the glide, the stopped propeller's drag is in `feather.design`'s sink rate.
 - Climbs are steady: no time or energy for the transition from launch to climb or climb to glide.
 - The receiver, flight controller and servos draw `avionics_current` all the time, an estimate.
 
@@ -252,7 +252,7 @@ def climb(
             mass_props=mass_props,
             controls=["Elevator"],
             thrust=power["thrust"].ravel() - pod_drag,
-            analysis=analysis,
+            analysis=propulsion.with_thrust_line(analysis, dsn.params, mass_props, power["thrust"].ravel()),
         )
     except asb.Trim.TrimError as error:  # Some points have no trim: NaN there, and the rest as found
         trim = error.trim

@@ -72,9 +72,10 @@ propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
 # A folding propeller removes nearly all of that drag. None is sold to fit the EX1103's bare 1.5 mm shaft as
 # a tractor, so: HyperFlight's Sugar Glider assembly, 5.5 x 3.3 in blades in a printed 25.5 mm spinner,
 # 4.2 g [HF] (made to bolt to a motor's bell with two M2 screws), on a small hub that grips the shaft and
-# carries those threads: 0.5 g with its screws, an estimate. Folded back, the blades lie some 13 to 17 deg off the axis
+# carries those threads: 0.5 g with its screws, an estimate. Folded back, the blades lie some 10 to 17 deg off the shaft
 # (feather/cad/pod.py, `fold_angle`: their wide roots' trailing edges touch the pod first), which is more than the 1.5% of the drag of stopped
-# ones that a full-scale propeller's add [X-57]: 0.6 cm^2, an estimate, of plates of 10 cm^2 and aspect ratio 0.2 at 14 deg (slender-wing lift and
+# ones that a full-scale propeller's add [X-57]: 0.6 cm^2, an estimate, of plates of 10 cm^2 and aspect ratio 0.2 at 14 deg to the air, on top and under the belly alike
+# with the shaft 9 deg down and the pod 5 deg up (slender-wing lift and
 # its cross-flow, C_N = pi/2 AR a + 2 sin^2 a, 0.5 cm^2) and their friction.
 folding_propeller_mass = 4.2e-3 + 0.5e-3
 folding_propeller_drag_area = 0.6e-4
@@ -93,9 +94,7 @@ wing_drag_coefficient_in_climb = 0.02
 # along their length as on a thin cylinder. Their sum is likely 2.4 cm^2, between 1.6 and 3.5
 exposed_drag_areas = dict(
     # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
-    # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate of 40 x 18 mm: friction on both faces, 0.2 more for its
-    # thickness: 0.5 and 0.3 (0.2 for that of 36 x 11 until 2026-12-30)
-    # No grip since 2026-12-31: he holds the airplane by the pylon and its sleeve themselves (Peter)
+    # 0.6: at its length's Re of 13,000 the flow leaves its rear). The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
     wing_mount=0.5e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
@@ -192,9 +191,9 @@ pushrods_mass = 1.75e-3
 # The motor's plate and mount (PETG), the avionics and wing mounts (LW-PLA): 4.68 g as solid prints of feather/cad for the 2023
 # design (4.15 g until 2026-12-30, with the motor glued in for good), plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.5e-3
-# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon with its grip (2.25 g) and the block in the wing (0.6) for the 2023
+# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (1.9 g) and the block in the wing (0.9) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
-mounts_growth_mass, pod_shell_fittings_mass = 0.85e-3, 0.2e-3  # Less the grip's 0.35 g, plus 0.1 for stiffer sides (judged)
+mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3  # As before the grip went, 0.35 g: the CAD weighed 0.2 more, and the sides that a hand holds took the rest
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3
@@ -230,8 +229,8 @@ wing_joint_mass = dict(
 #   mount:
 airframe_extras_mass = 1.1e-3  # An estimate
 # - Clear tape where the airplane touches the ground (0.05 mm of polypropylene with its adhesive, as the hinges'), on what a
-#   landing wears: [mm] under the tail adapter, round the grip's lower edge, and at the tips' rear corners, both together
-wear_tape = dict(tail=(20.0, 45.0), grip=(8.0, 40.0), tips=(60.0, 15.0))  # (judged)
+#   landing wears: [mm] under the tail adapter, and at the tips' rear corners, both together. The pod's belly has its glass (feather/cad/pod.py)
+wear_tape = dict(tail=(20.0, 45.0), tips=(60.0, 15.0))  # (judged)
 wear_tape_masses = {k: a * b * 1e-6 * 0.05e-3 * 1200.0 for k, (a, b) in wear_tape.items()}  # [kg]
 wear_tape_mass = sum(wear_tape_masses.values())
 

@@ -39,6 +39,10 @@ WING_A = dataclasses.replace(
     SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.55, 1.7, 2.0),
     extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
 
+# How the motor stands [deg], where the start does not say: held, as no model here sees what it is for. Peter's simulator flew 0 to 12 deg down (2026-12-31): with the
+# sticks held, the nose's rise at full power grows slowest at 9. To the side it wants 1 to 2 deg left, of unsure sign: none, and shims for the first flights (`pod.motor_shim`)
+MOTOR = dict(motor_down=9.0, motor_right=0.0)
+
 
 def optimize(settings: d.Settings, start: dict, guess: dict, name: str, polish: bool = False):
     """
@@ -104,7 +108,7 @@ def report(saved: dict, new: dict) -> None:
 
 
 def main(start: Path, polish: bool) -> None:
-    params, guess = d.load_params(start), json.loads(start.with_suffix(".performance.json").read_text())
+    params, guess = {**MOTOR, **d.load_params(start)}, json.loads(start.with_suffix(".performance.json").read_text())
     design, performance = optimize(WING_A, params, guess, "feather_A_free")
     params, settings = of_stock(design.params, WING_A)
     design, performance = optimize(settings, params, performance, "feather_A", polish)

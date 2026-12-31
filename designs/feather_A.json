@@ -69,6 +69,8 @@
     "x_nose": -0.13623422085432305,
     "x_tail": 0.6897343913854806,
     "foam_density": 43.0,
+    "motor_down": 9.0,
+    "motor_right": 0.0,
     "ballast_mass": 6.163872129670277e-06,
     "ballast_x": -0.13623422085432305,
     "wing_construction": "A",

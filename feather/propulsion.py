@@ -23,6 +23,7 @@ import aerosandbox as asb
 import aerosandbox.numpy as np
 import aerosandbox.tools.units as u
 
+from feather import geometry as geo
 from feather import hardware as hw
 
 rho = 1.225  # Sea-level standard air [kg/m^3], as in `mission`
@@ -146,6 +147,35 @@ def stream_drag(params: dict, thrust):
     return thrust / (np.pi * D**2 / 4) * in_stream
 
 
+def with_thrust_line(analysis, params: dict, mass_props, thrust):
+    """
+    `analysis` for an `asb.Trim` of the airplane under power, whose thrust [N] pulls along the motor's shaft (`geometry.motor_turn`) and not, as asb.Trim takes it,
+    along the flight path through the CG: its moment about the CG, the lift of its tilt, and, in the drag, what of it is lost along the path. `analysis` itself for
+    a design that does not say how its motor stands (all before 2026-12-31). A side tilt's yaw is left out: no rudder is in these trims. So are what the stream does to
+    the wing's root and the tail, and the propeller's own force across its shaft: of the 6.5 deg of elevator between the glide and the full-power climb, 9 deg down take
+    4 to 5 here, and about 2.5 in the simulator, which has them.
+    """
+    if params.get("motor_down") is None:
+        return analysis
+    turn = geo.motor_turn(params)
+    pull = [-thrust * turn[0, 0], -thrust * turn[2, 0]]  # Aft and up [N]
+    arm = [params["x_nose"] - mass_props.x_cg, geo.motor_z - mass_props.z_cg]
+
+    def under_power(airplane, op_point):
+        air = analysis(airplane=airplane, op_point=op_point)
+        run = air.run
+
+        def run_with_thrust():
+            aero, alpha = run(), op_point.alpha_deg
+            along, across = pull[1] * np.sind(alpha) - pull[0] * np.cosd(alpha), pull[1] * np.cosd(alpha) + pull[0] * np.sind(alpha)
+            return {**aero, "L": aero["L"] + across, "D": aero["D"] + thrust - along, "m_b": aero["m_b"] + arm[1] * pull[0] - arm[0] * pull[1]}
+
+        air.run = run_with_thrust
+        return air
+
+    return under_power
+
+
 def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airplane=None, speed=None, extra_drag_area=0.0,
           extra_drag=None, init_gamma=15.0, init_rpm=None):
     """
@@ -166,18 +196,18 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
     if speed is None:
         speed = opti.variable(init_guess=init_speed, lower_bound=1, upper_bound=20)
     gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=80)
+    power = powertrain(
+        opti, speed, throttle=1.0, folding=folding, battery_resistance=hw.battery(design.params)["resistance"],
+        init_rpm=init_rpm,
+    )
     trim = asb.Trim(
         airplane=design.airplane if airplane is None else airplane,
         op_point=asb.OperatingPoint(velocity=speed),
         mass_props=design.mass_props_TOGW,
         controls=["Elevator"],
         flight_path_angle_deg=gamma,
-        analysis=analysis,
+        analysis=with_thrust_line(analysis, design.params, design.mass_props_TOGW, power["thrust"]),
         opti=opti,
-    )
-    power = powertrain(
-        opti, speed, throttle=1.0, folding=folding, battery_resistance=hw.battery(design.params)["resistance"],
-        init_rpm=init_rpm,
     )
     opti.subject_to(
         trim.thrust

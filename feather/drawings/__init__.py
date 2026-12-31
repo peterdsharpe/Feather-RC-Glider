@@ -1372,9 +1372,14 @@ def sheet_pod(params, perf, ctx):
     _balloons(page, [(low, label) for _, _, low, label in shown[half:]], y_low - 0.35, x_text, y_list - 1.4 * LINE * half, first=half + 1, clear=fixed)
     drop = Q([0, z_low])[1] - y_low + 0.55  # The dimensions go under that row
     zm = geo.motor_z * MM
-    page.polygon(Q([[x_nose - hw.motor_length * MM, zm - hw.motor_diameter * MM / 2], [x_nose, zm - hw.motor_diameter * MM / 2],
-                    [x_nose, zm + hw.motor_diameter * MM / 2], [x_nose - hw.motor_length * MM, zm + hw.motor_diameter * MM / 2]]),
-                 lw=THIN, fill="#cccccc", zorder=4)
+    on_shaft = lambda points: Q(pod.shaft_points(params, [(x_nose + a, 0, zm + b) for a, b in points])[:, [0, 2]])  # From the plate, along the shaft and across it  # noqa: E731
+    long, r = hw.motor_length * MM, hw.motor_diameter * MM / 2
+    page.polygon(on_shaft([(-long, -r), (0, -r), (0, r), (-long, r)]), lw=THIN, fill="#cccccc", zorder=4)
+    if pod.motor_lean(params):  # The thrust's line, past the CG
+        line = on_shaft([(-geo.spinner_length * MM - 1.5, 0), ((x_cg - 11 - x_nose if cg_in_view else 100.0), 0)])
+        page.line(line, color="#b03030", lw=THIN * 1.5, ls=(0, (10, 2, 2, 2)), zorder=7)
+        past = (z_cg - (zm + (x_cg - x_nose) * np.tan(np.radians(params["motor_down"])))) * np.cos(np.radians(params["motor_down"]))
+        page.text(on_shaft([(-x_nose - 14, 0)])[0] + [0, 0.12 + LINE], f"thrust line, {params['motor_down']:g} deg down in front:\nit passes {abs(past):.0f} {'above' if past < 0 else 'under'} the CG", ha="right", size=FONT - 1, color="#b03030", zorder=8)
     if cg_in_view:
         page.cg_symbol(Q([x_cg, z_cg]))
         for sh in (-dx, dx):
@@ -1388,7 +1393,7 @@ def sheet_pod(params, perf, ctx):
     big = max(range(len(xs_)), key=lambda k: (round(xs_[k][3], 3), k))  # The tallest, the aftmost of equals
     for k, (xq, zq, wq, hq, _) in enumerate(xs_):
         if k != big:  # That one's height is dimensioned
-            page.line(Q([[xq, zq - hq / 2], [xq, zq + hq / 2]]), color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)), zorder=6)
+            page.line(on_shaft([(0, zq - hq / 2 - zm), (0, zq + hq / 2 - zm)]) if k == 0 else Q([[xq, zq - hq / 2], [xq, zq + hq / 2]]), color=DIM, lw=THIN, ls=(0, (6, 2, 1, 2)), zorder=6)
         page.text(Q([xq, zq + hq / 2]) + [0, 0.04], f"S{k + 1}", ha="center", va="bottom", size=FONT - 1.5, zorder=7, bbox=dict(fc="w", ec="none", pad=0.3))
     page.dimension(Q([xs_[0][0], z_low]), Q([x_shell[1], z_low]), -drop - 0.8, f"shell {shell_long:.1f}",
                    text_side=1)
@@ -1400,6 +1405,8 @@ def sheet_pod(params, perf, ctx):
             ["battery", f"{hw.battery(params)['capacity'] / 3.6:.0f} mAh 1S, {' x '.join(f'{float(v) * MM:.1f}' for v in hw.battery(params)['size'])}"],
             ["brick (RX, ESC, servos)", " x ".join(f"{v * MM:.2f}" for v in hw.brick_size)],
             ["CG x, z (battery mid-travel)", f"{x_cg:.1f}, {z_cg:.1f}"],
+            *([["motor's shaft: down in front / to the right; shims, either way", f"{params['motor_down']:g} / {params.get('motor_right') or 0:g} deg; " + " and ".join(f"{v:g}" for v in pod.shims) + " deg"]]
+              if params.get("motor_down") is not None else []),
             ["CG range by the battery's travel", f"{x_cg - dx:.1f} .. {x_cg + dx:.1f}"],
             ["neutral point x; static margin, at the design speed", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"],
             ["the least static margin of all speeds", "lower: on the design page"]]

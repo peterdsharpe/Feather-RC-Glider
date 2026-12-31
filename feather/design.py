@@ -478,7 +478,7 @@ class Settings:
     mode_speed_ratios: tuple = (0.9, 2.0)
     dutch_roll_damping_min: float = 0.1
     # In the climb at full power, whose steep path turns yaw into bank: no quicker than this [s] (None: not held; Peter, 2026-12-31: it should fly with a
-    # fixed stick, power on too). The motor's axis is taken through the CG (`motor_down`), as the climb's trim takes it
+    # fixed stick, power on too). The climb's trim has the motor's lean (`motor_down`; `propulsion.with_thrust_line`)
     climb_spiral_time_to_double_min: float = None
     # What 10 deg of rudder does to the pitch in the glides up to 1.4 times the least-sink speed, as degrees of elevator, either way (None: not held). The nose rose with every rudder input where both
     # ruddervators stood 5 deg down in trim, on the bend of their lift curve (Peter in the simulator, 2026-12-31): the tail's incidence cures it. Against it stands `turn_deflection_max`: in a turn the tail meets the air some 7 deg from

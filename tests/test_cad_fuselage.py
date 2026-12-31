@@ -1,6 +1,7 @@
 """The fuselage's and tail's CAD parts (`feather.cad.pod.parts`, `feather.cad.tail.parts`), the pod's shell around
 what it holds, the assembly of any lane's parts, and the mass check against the model."""
 
+import json
 from pathlib import Path
 
 import numpy as onp
@@ -361,15 +362,31 @@ def test_wing_mount_holds_every_load(name):
 
 
 @pytest.mark.parametrize("name", FINAL)
-def test_the_grip_is_under_the_wing_near_the_balance(name):
-    """Where the airplane is held: a flat a thumb wide, within 40 mm ahead of the CG, behind the pod's shell and clear of its belly."""
+def test_the_mount_is_where_a_hand_holds_it(name):
+    """No fin under it: thumb and finger, 16 mm across, on the pylon's flat sides under the spar, a web between them, clear of the wing, of the pod wherever the mount slides, and of the
+    pushrods' passages; and nothing of the airplane is lower than the pod but a folded blade."""
     from feather.drawings import sequence
 
     params = load(name)
-    x0, x1, z = wing_mount.layout(params)["grip"]
-    cg = sequence.balance(params)["x"]
-    assert x1 - x0 >= 40 and wing_mount.grip["depth"] >= 18 and x0 > pod.shell_end(params) + wing_mount.pylon_slide
-    assert abs(cg - (x0 + x1) / 2) < 45
+    m = wing_mount.layout(params)
+    mount, (x0, x1, z0, z1), half = pod.pod_parts(params)["wing_mount"][0].val(), m["hold"], wing_mount.hold["half"]
+    boom, low = geo.boom_z * 1e3, mount.BoundingBox().zmin
+    assert low == pytest.approx(boom - m["r_out"], abs=0.05) and low > boom - float(geo.pod_box(params)["bottom"]) * 1e3 + 5
+    assert x1 - x0 >= 30 and z1 - z0 >= 9 and x0 > pod.shell_end(params) + wing_mount.pylon_slide + 20
+    # Under the spar, ahead of the CG: two fingertips 16 mm across, their friction 0.5, keep it from tipping on its tail at a firm pinch
+    weight = float(d.make_design(params).mass_props_TOGW.mass) * hw.g
+    assert x0 < m["x_spar"] < x1 and 0 < weight * (sequence.balance(params)["x"] - (x0 + x1) / 2) < 2 * 0.5 * wing_mount.pinch_force * (2 / 3 * 8.0)  # [N mm]
+    for x in onp.linspace(x0 + 2, x1 - 2, 7):
+        for side in (1, -1):
+            outside = cq.Solid.makeBox(1.0, 1.0, z1 - z0 - 0.2, cq.Vector(x, half + 0.02 if side > 0 else -half - 1.02, z0 + 0.1))
+            assert mount.intersect(outside).Volume() < 1e-3 and mount.distance(outside) < 0.05, (x, side)  # Flat, from end to end
+        web = cq.Solid.makeBox(1.0, 2 * half - 0.1, 0.2, cq.Vector(x, 0.05 - half, m["z_web"] - 0.1))
+        assert mount.intersect(web).Volume() > 0.98 * web.Volume(), x  # From wall to wall
+    x = (m["x_rear"] + m["x_spar"]) / 2  # A fingertip that reaches 1 mm under the flat's lower edge: under the wing's skin
+    st = __import__("feather.cad.builtup", fromlist=["station"]).station(params, half + 3.0)
+    assert z1 - 10.5 - 16 < z0 and float(st.to_half(onp.array([[st.xs, st.z_lower(0.0, st.xs)]]))[0, 1]) > z1 + 1.5
+    (row,) = [r for r in wing_mount.margins(params, 11.0) if "thumb" in r["case"]]
+    assert row["load"] == pytest.approx(1.15 * 10.0) and row["margin"] > 1.5
     assert "HOLD" in sequence.hold_text(params).upper() and "NOT by the pod" in sequence.hold_text(params)
 
 
@@ -431,7 +448,8 @@ def test_the_propeller_folds_and_its_hub_prints(design):
     if not params["folding_propeller"]:
         pytest.skip("a rigid propeller")
     (hub,) = [p for p in parts if p.name == "propeller_hub"]
-    box, bell, yoke = (shapes[k].BoundingBox() for k in ("propeller_hub", "motor", "spinner_yoke"))
+    along = {k: pod.along_shaft(params, shapes[k]) for k in ("propeller_hub", "motor", "spinner_yoke")}
+    box, bell, yoke = (along[k].BoundingBox() for k in ("propeller_hub", "motor", "spinner_yoke"))
     assert hub.printed and len(shapes["propeller_hub"].Solids()) == 1 and shapes["propeller_hub"].isValid()
     assert box.xmax == pytest.approx(bell.xmax - pod.motor_can_length, abs=0.05) and bell.xmin < box.xmin
     assert shapes["propeller_hub"].distance(shapes["spinner_yoke"]) < 1e-6  # Against the spinner's web
@@ -444,23 +462,74 @@ def test_the_propeller_folds_and_its_hub_prints(design):
 
 
 def test_the_blades_fold_back_clear_of_the_pod(design):
-    """Stopped at any angle, both blades swing back to within 17 deg of the axis without touching the shell, the spinner or anything else;
-    folded any further they would. The elastic lies clear of what stands still."""
+    """Stopped at any angle, each blade swings back to within 17 deg of the shaft without touching the shell, the spinner or anything else;
+    folded any further it would. The elastic lies clear of what stands still."""
     params, _, shapes = design
     if not params["folding_propeller"]:
         pytest.skip("a rigid propeller")
     fixed = [shapes[k] for k in ("pod_shell_top", "pod_shell_bottom", "pod_hatch", "motor_plate", "plate_screws", "spinner_yoke") if k in shapes]
     for stopped in (0.0, 45.0, 90.0):
-        angle = pod.fold_angle(params, stopped)
-        assert 5 < angle < 17, stopped
+        assert all(5 < pod.fold_angle(params, stopped + turned) < 17 for turned in (0.0, 180.0)), stopped
         for name, blade in pod.folded_blades(params, stopped).items():
             assert blade.isValid() and blade.Volume() == pytest.approx(shapes[name].Volume(), rel=1e-3)
             for other in fixed[:-1] if stopped else fixed:  # The spinner turns with them
                 assert blade.intersect(other).Volume() < 0.01, (stopped, name)
-            assert 0.1 < min(blade.distance(q) for q in fixed[:2]) < 1.2
+            assert 0.1 < min(blade.distance(q) for q in fixed[:3]) < 1.2
     for name in ("blade_elastic_top", "blade_elastic_bottom"):
         if name in shapes:
             assert min(shapes[name].distance(shapes[k]) for k in ("pod_shell_top", "motor_plate")) > 0.5
+
+
+def test_the_motor_leans_with_all_that_is_square_to_it(design):
+    """The shaft meets the boom's axis at the plate's face and leans down in front by the design's angle; plate, spinner and the pod's front are square to it, the spinner's gap even all round;
+    the bolts' heads and the shaft's end clear the boom."""
+    params, parts, shapes = design
+    lean = float(params.get("motor_down") or 0.0)
+    assert pod.motor_lean(params) == pytest.approx(lean) and (lean == 9.0 or "motor_down" not in params)
+    at = onp.array([params["x_nose"] * 1e3, 0.0, geo.boom_z * 1e3])
+    ahead = -onp.asarray(geo.motor_turn(params))[:, 0]
+    assert ahead == pytest.approx([-onp.cos(onp.radians(lean)), 0.0, -onp.sin(onp.radians(lean))])
+    c = shapes["motor"].Center().toTuple() - at  # On the shaft
+    assert onp.linalg.norm(onp.cross(c, ahead)) < 0.01 and c @ ahead > 4
+    points = lambda name: onp.array([v.toTuple() for v in shapes[name].tessellate(0.02, 0.1)[0]]) - at  # noqa: E731
+    front = {name: (points(name) @ ahead).max() for name in ("motor_plate", "pod_shell_top", "pod_shell_bottom")}
+    assert front == pytest.approx({name: 0.0 for name in front}, abs=0.02)
+    if params["folding_propeller"]:
+        rim = points("spinner_yoke")
+        aft = rim[rim @ ahead < (rim @ ahead).min() + 0.01]
+        assert (aft @ ahead) == pytest.approx(geo.spinner_gap * 1e3, abs=0.01) and onp.ptp(onp.degrees(onp.arctan2(aft[:, 2], aft[:, 1]))) > 300
+    assert shapes["motor_bolts"].distance(shapes["boom"]) > 0.3 and shapes["motor_bolts"].distance(shapes["motor_mount"]) > 0.2
+    # The mass model has them where they are
+    m = d.make_design(params).mass_props["motor"]
+    assert onp.linalg.norm(onp.cross(onp.array([m.x_cg, m.y_cg, m.z_cg], dtype=float) * 1e3 - at, ahead)) < 1e-6 and float(m.z_cg) <= geo.boom_z
+
+
+def test_the_shims_lean_the_shaft_any_way():
+    """Each shim is a wedge of its angle that leaves its thinnest layers, goes on the mount's bosses at every quarter turn, clears the plate's windows, and leaves the plate's own screws thread
+    enough; both are printed and in the bill, and neither is in the airplane."""
+    from feather.cad import bom, jig
+    from feather.drawings import sequence
+
+    params = load("feather_A")
+    x = params["x_nose"] * 1e3
+    for part, lean in zip(pod.shim_parts(params), pod.shims):
+        s, r = part.shape, geo.pod_front_radius * 1e3 - pod.shell_wall - pod.plate_fit
+        assert s.isValid() and len(s.Solids()) == 1 and s.BoundingBox().xmax == pytest.approx(x, abs=0.01)
+        thick = [s.intersect(cq.Solid.makeBox(20, 0.1, 40, cq.Vector(x - 20, y, geo.boom_z * 1e3 - 20))).BoundingBox().xlen for y in (-r + 0.3, r - 0.4)]
+        assert onp.degrees(onp.arctan((thick[1] - thick[0]) / (2 * r - 0.7))) == pytest.approx(lean, abs=0.05) and min(thick) > 0.55
+        grip = pod.plate_screw["length"] - pod.motor_plate - pod.shim_thickness(params, lean)[2]
+        assert grip >= 3.0  # [mm] of thread in the mount, as `wing_mount.screw_engagement` asks of M2
+        turned = [s.rotate(cq.Vector(0, 0, geo.boom_z * 1e3), cq.Vector(1, 0, geo.boom_z * 1e3), 90 * k) for k in range(4)]
+        for t in turned:  # The mount's ring under it all round, the screws' holes open
+            for side in (1, -1):
+                screw = cq.Solid.makeCylinder(1.0, 30, cq.Vector(x - 20, side * pod.plate_screw_y, geo.boom_z * 1e3), cq.Vector(1, 0, 0))
+                assert t.intersect(screw).Volume() < 1e-6
+        assert part.frame == "own" and part.printed and part.mass() < 0.15e-3
+    names = {p.name for p in jig.parts(params)}
+    assert {"motor_shim_1deg", "motor_shim_2deg"} <= names and "motor_shim" in " ".join(r["parts"] for r in bom.bom_rows(jig.parts(params)))
+    assert not any(p.name.startswith("motor_shim") for p in pod.parts(params)) and pod.shim_parts(load("A_gentle_small")) == []
+    last = " ".join(sequence.build_sequence(params, json.loads((ROOT / "designs" / "feather_A.performance.json").read_text()))[-1][1])
+    assert "full throttle, high up, the stick centered. Which way does it turn?" in last and "thick side (notched) on the side it turned to" in last
 
 
 def test_the_blades_are_twisted_to_their_pitch():
@@ -545,7 +614,7 @@ def test_the_pod_goes_together_in_the_sequences_order(name):
 
     params = load(name)
     shapes = {n: s for p in assembly.fuselage_parts(params) for n, s in assembly.placed(params, p)}
-    tail_, up, down, ahead = (1, 0, 0), (0, 0, 1), (0, 0, -1), (-1, 0, 0)
+    tail_, up, down, ahead = (1, 0, 0), (0, 0, 1), (0, 0, -1), tuple(-onp.asarray(geo.motor_turn(params))[:, 0])  # Along the shaft
     length = params["x_tail"] * 1e3 - pod.boom_front(params)
     order = [("avionics_mount", tail_), ("pod_tail_cone", tail_), ("wing_mount", tail_), ("motor_plate", ahead), ("motor", ahead), ("motor_bolts", None), ("plate_screws", ahead), ("brick", up), ("pod_shell_bottom", down), ("battery", down), ("pod_hatch", down),
              ("pushrod_right", None), ("pushrod_left", None), ("pushrod_wire_front_right", None), ("pushrod_wire_front_left", None), ("pod_shell_top", up)]
