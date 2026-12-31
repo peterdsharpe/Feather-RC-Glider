@@ -141,6 +141,24 @@ speed). The static margin -Cma/CLa is 9% of the chord at 2.6 m/s in both.
 | 4.2 m/s, design | 6.16 | -0.68 | -6.52 | -0.43 | -0.23 | 0.07 | -0.76 | -0.06 | 0.01 | -0.08 |
 | simulator | 5.50 | -0.59 | -5.99 | -0.36 | -0.20 | 0.06 | -0.57 | -0.05 | 0.03 | -0.09 |
 
+### Rudder lifts the nose
+
+In still air of 1.07 kg/m³, from the trimmed glide, the arrow key held with the help off (0.6 of the stick, 12° of rudder at the ruddervators). It is the airplane: the mix is exact in degrees and meets no stop.
+
+| From [m/s] | 2.4 | 3.0 | 4.0 |
+|---|---|---|---|
+| The nose rises by [deg], within [s] | 3.7, 0.9 | 6.8, 1.2 | 13.3, 1.4 |
+| Bank then, and the least speed of the first 2 s [m/s] | 7°, 2.0 | 9°, 2.1 | 12°, 2.2 |
+| Without the bend of the ruddervators' lift curve, after 1 s (3.7, 6.4 as it is) | 1.1 | 3.0 | |
+| Without the bend of the panels' lift by their own angles too (slip, yaw, own downwash) | 0.6 | 0.6 | |
+| The tail's incidence at -2° in place of -5.9° | 0 | 0.1 | 2.1 |
+
+The tail's plates meet the flow at -3 to -5° in the glide, with both ruddervators 3 to 6° down to make up for it. With rudder, the one that goes up then gains more lift downward than the one that goes down gains upward, so the tail is pushed down before the
+airplane banks; it slows, stalls and drops the nose by some 15°. Each other cause alone (the boom, the wing in the slip, its wake at the tail, the body, the tail's drag, the turning masses, the servos) switched off by itself changes that first second by less than half a degree.
+
+The lift curve is NeuralFoil's at a Reynolds number of 12,000, where nobody has measured this plate. Its other sizes, n_crit from 6 to 12, or a tripped flow give 1.8 to 4.2° at 2.4 m/s and 3.3 to 8.5° at 3.0; straight lift with a flap that fades past 8° (judged) gives 2.8 and 5.3°. With -2° of
+incidence all of them leave between 0 and 0.4° at these speeds. Not looked at: the climb.
+
 ## Against closed forms
 
 | | Here | Known |
