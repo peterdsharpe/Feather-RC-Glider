@@ -1,20 +1,21 @@
 //! The sky: the air's tables, clouds and their shadows, the light of all of it on the land, and the night's lights. What it makes, other shaders
 //! read by shaders/atmosphere.wgsl.
 
-use glam::{DVec3, Mat4, Vec4};
+use glam::{DVec2, DVec3, Mat4, Vec4};
 use wgpu::{BindingResource, BindingType, ShaderStages, StorageTextureAccess, TextureUsages as U, TextureViewDimension::*};
 
 use crate::{
-    clouds::{CloudMap, MAP},
+    clouds::{self, Named},
     frame::{Frame, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, HDR},
     renderer::{Level, Shared},
     scene, Assets, Scene,
 };
 
-pub const SHADERS: &[Source] = &[TABLES, NOISE, PICTURE, DOME, NIGHT];
+pub const SHADERS: &[Source] = &[TABLES, NOISE, MAP, PICTURE, DOME, NIGHT];
 const TABLES: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "sky_tables.wgsl");
 const NOISE: Source = wgsl!("common.wgsl", "clouds_noise.wgsl");
+const MAP: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "clouds.wgsl", "clouds_map.wgsl");
 const PICTURE: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "clouds.wgsl", "clouds_picture.wgsl");
 const DOME: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "clouds.wgsl", "sky_dome.wgsl");
 const NIGHT: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "sky_night.wgsl");
@@ -22,9 +23,10 @@ const NIGHT: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "sky
 pub const DOME_SIDE: u32 = 256;
 pub const DOME_MIPS: u32 = 6;
 pub const SHADOW_SIDE: u32 = 1024;
+const MAP_SIDE: u32 = 512;
 /// Voxels of the clouds' optical depth toward the light, over the map and the slab.
 const DEPTHS: (u32, u32, u32) = (256, 256, 24);
-/// The dome, the depths and the clouds' shadows are redrawn in this many frames.
+/// The clouds' map, the dome, the depths and the clouds' shadows are redrawn in this many frames.
 const STEPS: u32 = 16;
 const NOISE_SIDE: u32 = 128;
 pub const AERIAL: (u32, u32, u32) = (128, 72, 64);
@@ -95,8 +97,10 @@ struct NightLights {
 
 pub struct Sky {
     cloudy: wgpu::Buffer,
-    map: CloudMap,
-    map_texture: wgpu::Texture,
+    named: wgpu::Buffer,
+    /// How far the wind has carried the clouds [m].
+    drift: DVec2,
+    map: Pass,
     /// Those of the clear air, for its visibility.
     clear: [Pass; 2],
     sky_view: Pass,
@@ -123,8 +127,8 @@ impl Sky {
         let make = Maker { gpu, world: types.iter().copied().zip(resources).collect() };
         let t = BindingResource::TextureView;
         let cloudy = gpu.empty_buffer("clouds", size_of::<Cloudy>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let map_texture = gpu.target("cloud map", (MAP as u32, MAP as u32), HDR, U::COPY_DST);
-        let map_view = view(&map_texture);
+        let map_view = view(&gpu.target("cloud map", (MAP_SIDE, MAP_SIDE), HDR, U::STORAGE_BINDING));
+        let named = gpu.empty_buffer("clouds with names", size_of::<Named>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let noise = view(&gpu.texture("cloud noise", (NOISE_SIDE, NOISE_SIDE, NOISE_SIDE), wgpu::TextureDimension::D3, 1, wgpu::TextureFormat::Rgba8Unorm, U::STORAGE_BINDING | U::TEXTURE_BINDING));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         let groups = NOISE_SIDE / 4;
@@ -138,11 +142,12 @@ impl Sky {
             make.pass(TABLES, "transmittance", &[], &[(1, OUT, t(&transmittance))]),
             make.pass(TABLES, "scatter_again", &[6], &[(1, OUT, t(&multiple))]),
         ];
-        let sky_view = make.pass(TABLES, "sky_view", &[6, 11], &[table.clone(), (1, OUT, t(&sky_view))]);
-        let aerial = make.pass(TABLES, "aerial", &[6, 8, 11], &[table, (2, OUT_DEEP, t(&aerial)), (3, bind::VOLUME, t(&noise))]);
+        let sky_view = make.pass(TABLES, "sky_view", &[6, 11, 21], &[table.clone(), (1, OUT, t(&sky_view))]);
+        let aerial = make.pass(TABLES, "aerial", &[6, 8, 11, 21], &[table, (2, OUT_DEEP, t(&aerial)), (3, bind::VOLUME, t(&noise))]);
 
         // What every pass that sees clouds binds, and then what it makes
         let seen: [Own; 3] = [(0, bind::UNIFORM, cloudy.as_entire_binding()), (1, bind::TEXTURE, t(&map_view)), (2, bind::VOLUME, t(&noise))];
+        let map = make.pass(MAP, "map", &[], &[(0, bind::UNIFORM, cloudy.as_entire_binding()), (1, bind::UNIFORM, named.as_entire_binding()), (3, OUT, t(&map_view))]);
         let depth_view = view(&gpu.texture("cloud depth", DEPTHS, wgpu::TextureDimension::D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING));
         let depth: [Own; 1] = [(7, bind::VOLUME, t(&depth_view))];
         let depths = make.pass(PICTURE, "depths", &[], &[&seen[..], &[(8, OUT_DEEP, t(&depth_view))]].concat());
@@ -160,12 +165,13 @@ impl Sky {
 
         let level = |i| shared.sky_dome.create_view(&wgpu::TextureViewDescriptor { base_mip_level: i, mip_level_count: Some(1), ..Default::default() });
         let levels: Vec<_> = (0..DOME_MIPS).map(level).collect();
-        let dome = make.pass(DOME, "dome", &[6, 7, 8, 11], &[&seen[..], &depth[..], &[(3, OUT, t(&levels[0]))]].concat());
+        let open = view(&gpu.target("sky without mountains", (DOME_SIDE / 8, DOME_SIDE / 8), HDR, U::STORAGE_BINDING));
+        let dome = make.pass(DOME, "dome", &[6, 7, 8, 11, 13, 17, 18, 19, 21], &[&seen[..], &depth[..], &[(3, OUT, t(&levels[0])), (6, OUT, t(&open))]].concat());
         let blur = levels.windows(2).map(|l| make.pass(DOME, "blur", &[], &[(3, OUT, t(&l[1])), (4, bind::TEXTURE, t(&l[0]))])).collect();
-        let light = make.pass(DOME, "light", &[], &[(4, bind::TEXTURE, t(&levels[3])), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
+        let light = make.pass(DOME, "light", &[], &[(4, bind::TEXTURE, t(&open)), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
         let night = Night::new(gpu, layouts, assets);
         Self {
-            cloudy, map: CloudMap::new(), map_texture, clear, sky_view, aerial, shadow, depths, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
+            cloudy, named, drift: DVec2::ZERO, map, clear, sky_view, aerial, shadow, depths, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
             made_for: None, frame: 0,
         }
     }
@@ -182,17 +188,18 @@ impl Layer for Sky {
         let w = &scene.weather;
         let weather = [w.visibility, w.cloud_cover, w.cloud_base, w.hour, w.day];
         let whole = scene.camera.cut || self.made_for != Some(weather);
-        self.map.advance(gpu, &self.map_texture, scene, whole);
-        let (low, high) = CloudMap::slab(scene);
+        self.drift += scene.wind.truncate() * 2.0 * scene.dt; // Twice the wind at 10 m, up there
+        let (low, high) = clouds::slab(scene);
         let part = if whole { 1 } else { STEPS };
         let row = |side: u32| (self.frame % part * side / part) as f32;
         let sheet = ((w.cloud_cover - 0.5) / 0.5).clamp(0.0, 1.0);
         let cloudy = Cloudy {
-            drift: Vec4::new(self.map.drift.x as f32, self.map.drift.y as f32, (scene.time * 0.7) as f32, 0.0),
+            drift: Vec4::new(self.drift.x as f32, self.drift.y as f32, (scene.time * 0.7) as f32, row(MAP_SIDE)),
             rows: Vec4::new(row(DOME_SIDE), row(DEPTHS.1), row(SHADOW_SIDE), if frame.quality.level == Level::Low { 40.0 } else { 72.0 }),
             slab: Vec4::new(low as f32, high as f32, sheet as f32, (0.2 + 1.2 * w.cloud_cover).min(0.9) as f32),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
+        gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(scene)));
         self.night.prepare(gpu, scene);
 
         let mut compute = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("sky"), timestamp_writes: None });
@@ -201,6 +208,7 @@ impl Layer for Sky {
             self.clear[0].run(pass, 256 / 8, 64 / 8, 1);
             self.clear[1].run(pass, 32 / 8, 32 / 8, 1);
         }
+        self.map.run(pass, MAP_SIDE / 8, MAP_SIDE / 8 / part, 1);
         self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / part, 1);
         self.depths.run(pass, DEPTHS.0 / 8, DEPTHS.1 / 8 / part, DEPTHS.2);
         self.sky_view.run(pass, 256 / 8, 192 / 8 / if whole { 1 } else { 4 }, 1);

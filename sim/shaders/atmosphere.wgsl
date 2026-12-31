@@ -41,10 +41,10 @@ fn droplet_phase(c: f32, flat: f32) -> f32 {
 
 const MIST_TOP = 28.0;  // Over the meadow [m, world z]
 const MIST_EDGE = 9.0;  // [m] to a factor of e above it
-fn mist_strength() -> f32 { // [1/m]: 500 m of sight at its best
+fn mist_strength() -> f32 { // [1/m]: 700 m of sight at its best
   let hour = globals.clock.z;
   let time = smoothstep(2.5, 5.0, hour) * (1.0 - smoothstep(6.6, 8.8, hour)) + 0.35 * smoothstep(20.5, 22.5, hour) + 0.35 * (1.0 - smoothstep(1.0, 2.5, hour));
-  return 0.0075 * time * exp(-dot(globals.wind.xy, globals.wind.xy) / 6.0) * (1.0 - 0.8 * globals.weather.x);
+  return 0.0055 * time * exp(-dot(globals.wind.xy, globals.wind.xy) / 6.0) * (1.0 - 0.8 * globals.weather.x);
 }
 fn mist_profile(z: f32) -> f32 { return 1.0 / (1.0 + exp((z - MIST_TOP) / MIST_EDGE)); }
 fn mist_above(z: f32) -> f32 { return MIST_EDGE * log(1.0 + exp(min(-(z - MIST_TOP) / MIST_EDGE, 60.0))); } // Integral of the profile from z up [m]

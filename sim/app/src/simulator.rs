@@ -2,7 +2,7 @@
 
 use std::{collections::VecDeque, rc::Rc};
 
-use flight::{air::Atmosphere, ground, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
+use flight::{air::Atmosphere, airplane, ground, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
 use render::{gpu::Gpu, scene, Assets, Level, Quality, Renderer, Scene};
 use wasm_bindgen::prelude::*;
@@ -94,7 +94,7 @@ impl Simulator {
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
-        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
+        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
         Ok(Simulator {
@@ -130,7 +130,8 @@ impl Simulator {
                     self.past.pop_front();
                 }
                 if self.telemetry.phase > 0.0 {
-                    self.shown.remember(self.airplane.pose().position, self.telemetry.energy_rate);
+                    let t = &self.telemetry; // As a variometer says it: of the speed through the air, so that the wind does not count
+                    self.shown.remember(self.airplane.pose().position, t.drag_loss_rate + t.thrust_gain_rate + t.air_climb);
                 }
             }
         }
@@ -223,13 +224,22 @@ impl Simulator {
 
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
-        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians() };
-        self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time);
+        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians(), ..Default::default() };
+        // From a hand as it is thrown; high up, in the glide of that speed
+        let gliding = if height > 3.0 { airplane::trimmed_at(self.launch, 0.0, self.ground.as_ref(), &self.air, self.time) } else { None };
+        self.airplane = gliding.unwrap_or_else(|| Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time));
         self.assist = Assist::new(self.assist.help, self.assist.speed);
         self.shown.forget(usize::MAX);
         self.past.clear();
         self.cameras.launched(heading.to_radians());
         self.sense();
+    }
+
+    /// The air at the pilot's hand: the mean wind, to the east and to the north, and the gusts' rms [m/s].
+    pub fn air_at_hand(&self) -> Vec<f32> {
+        let hand = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 1.8);
+        let wind = self.air.mean_wind(hand);
+        [wind.x, wind.y, self.air.gust_rms(hand)].map(|v| v as f32).to_vec()
     }
 
     /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].
@@ -253,6 +263,11 @@ impl Simulator {
     }
     pub fn set_auto_zoom(&mut self, on: bool) {
         self.cameras.auto_zoom = on;
+    }
+
+    /// Along the wing from the left tip (-1) to the right (1): the place, the angle of attack, and the one that stalls it [deg].
+    pub fn span(&self) -> Vec<f32> {
+        self.airplane.along_span().iter().flat_map(|s| [s[0], s[1].to_degrees(), s[2].to_degrees()].map(|v| v as f32)).collect()
     }
 
     /// Where the picture is seen and the sound heard from: place, velocity, and which way is right, world axes [m, m/s].
@@ -311,7 +326,8 @@ impl Simulator {
 
     /// Looks from a place `up` over the ground [m], toward a heading and a pitch, with a vertical field of view [rad]: for pictures of the world.
     pub fn stand(&mut self, x: f64, y: f64, up: f64, heading: f64, pitch: f64, fov: f64) {
-        self.stood = self.stand.is_none_or(|s| s != [x, y, up, heading, pitch, fov]);
+        let step = |s: [f64; 6]| (s[0] - x).abs() + (s[1] - y).abs() + (s[2] - up).abs() + (s[3] - heading).abs() + (s[4] - pitch).abs();
+        self.stood |= self.stand.is_none_or(|s| step(s) > 0.5); // By small steps the view moves, and does not jump
         self.stand = Some([x, y, up, heading, pitch, fov]);
     }
 

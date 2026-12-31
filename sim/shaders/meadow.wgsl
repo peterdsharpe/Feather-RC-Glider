@@ -22,7 +22,9 @@ fn dice(cell: vec2i, salt: u32) -> vec4f {
   return vec4f(vec4u(a, b) >> vec4u(8u)) / 16777216.0;
 }
 // Smooth noise about 0, from -1 to 1, with cells of side 1
-fn waves(p: vec2f, salt: u32) -> f32 {
+fn waves(at: vec2f, salt: u32) -> f32 {
+  let turn = f32(salt) * 2.4; // So that no cells line up
+  let p = vec2f(at.x * cos(turn) - at.y * sin(turn), at.x * sin(turn) + at.y * cos(turn));
   let i = vec2i(floor(p));
   let f = p - floor(p);
   let s = f * f * (3.0 - 2.0 * f);
@@ -31,35 +33,50 @@ fn waves(p: vec2f, salt: u32) -> f32 {
   return mix(a, b, s.y) * 2.0 - 1.0;
 }
 
-// By what the survey says covers the ground (world.wgsl), the farmers' strips and the unevenness of the soil
-fn grows(world: vec2f) -> Grows {
-  let frayed = world + 0.7 * vec2f(waves(world / 1.3, 1u), waves(world / 1.3, 2u));
+// The meadow's patches: lush and dark where it is wet or where a cow has been, yellow and straw where the soil is thin; about 1 in the mean.
+// The ground wears it too (ground.wgsl), so that blades and ground agree at every distance
+fn meadow_tint(world: vec2f) -> vec3f {
+  let t = 0.5 + 0.36 * waves(world / 6.1, 31u) + 0.30 * waves(world / 1.9, 32u) + 0.22 * waves(world / 0.6, 33u);
+  return mix(vec3f(0.74, 0.86, 0.80), vec3f(1.42, 1.16, 1.18), saturate(t));
+}
+// The tufts that cows leave round their dung: how much of one is at a place
+fn left_tuft(world: vec2f) -> f32 {
+  let p = world / 2.6;
+  let c = vec2i(floor(p));
+  let r = dice(c, 34u);
+  let size = 0.09 + 0.13 * r.z; // Radius [cells]
+  let middle = size + (1.0 - 2.0 * size) * r.xy;
+  return select(0.0, smoothstep(size, 0.55 * size, length(p - vec2f(c) - middle)), r.w < 0.45);
+}
+
+// By what the survey says covers the ground (world.wgsl); `chance`: a plant's own, by which it crosses an edge or not
+fn grows(world: vec2f, chance: vec2f) -> Grows {
+  let near = chance * 2.0 - 1.0;
+  let frayed = world + 2.6 * vec2f(waves(world / 5.3, 1u), waves(world / 5.3, 2u)) + 1.6 * near * abs(near.yx);
   var cover = ground_cover_at(frayed);
-  if (max(abs(world.x), abs(world.y)) > COVER_HALF - 2.0) {
+  if (max(abs(world.x), abs(world.y)) > COVER_HALF - 6.0) {
     // Beyond the map: Alpine pasture where the ground is green
     let c = ground_albedo(world);
     cover = select(COVER_ROCK, COVER_SHORT, c.g > 1.15 * c.r && c.g > 1.3 * c.b);
   }
+  // Uneven soil: patches of some metres
+  let rich = waves(world / 7.3, 4u) + 0.6 * waves(world / 2.9, 5u);
   var g = Grows(0.05, 0.0, 0.3, 0.3, 0.05);
   switch cover {
-    case COVER_SHORT, COVER_LONG: {
-      // Along the valley some strips are mown this week, some a fortnight ago (judged from July photographs)
-      let along = vec2f(0.906, 0.423);
-      let p = vec2f(dot(frayed, along), dot(frayed, vec2f(-along.y, along.x))) + vec2f(20.0, 14.0);
-      let strip = dice(vec2i(floor(p / vec2f(110.0, 38.0))), 3u);
-      if (cover == COVER_LONG) { g = Grows(mix(0.20, 0.34, strip.y), 1.0, 0.18, 0.25, 0.6); } else { g = Grows(mix(0.05, 0.11, strip.y), 1.0, mix(0.35, 0.12, strip.y), 0.35, 0.10); }
+    case COVER_SHORT: {
+      let tuft = left_tuft(world);
+      g = Grows(mix(0.075 + 0.025 * waves(world / 0.9, 3u), 0.19, tuft), 1.0, 0.30, 0.55, 0.55 * (1.0 - tuft));
     }
+    case COVER_LONG: { g = Grows(0.26 + 0.07 * waves(world / 31.0, 3u), 1.0, 0.18, 0.25, 0.7); }
     case COVER_FOREST: { g = Grows(0.14, 0.18, 0.15, 0.5, 0.05); }
     case COVER_SOIL: { g = Grows(0.05, 0.12, 0.4, 0.4, 0.05); }
     case COVER_ROCK, COVER_SCREE: { g = Grows(0.09, 0.10, 0.35, 0.3, 0.3); }
     case COVER_GRAVEL: { g = Grows(0.05, 0.02, 0.4, 0.5, 0.05); }
     default: { return g; }
   }
-  // Uneven soil: patches of some metres
-  let rich = waves(world / 7.3, 4u) + 0.6 * waves(world / 2.9, 5u);
-  g.height *= 1.0 + 0.28 * rich;
+  g.height *= 1.0 + 0.26 * rich;
   g.dry = saturate(g.dry - 0.15 * rich + 0.15 * waves(world / 13.0, 6u));
   g.herbs = saturate(g.herbs + 0.25 * waves(world / 3.7, 7u));
-  g.flowers *= saturate(0.55 + 0.9 * waves(world / 9.1, 8u));
+  g.flowers *= saturate(0.65 + 0.9 * waves(world / 9.1, 8u));
   return g;
 }

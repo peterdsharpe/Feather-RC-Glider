@@ -30,8 +30,8 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
   let out = (abs(v.xy) + v.z * k) / sqrt(1.0 + k * k);
   let pixels = size.y * forest.view.x / distance;
   if (v.z < radius && all(out < vec2f(radius)) && pixels > 1.2) {
-    // Whole down to so many pixels of height, gone at 0.85 of it; the ones of few pixels go one by one
-    let steps = array(750.0, 300.0, 120.0);
+    // Whole down to so many pixels of height, gone at 0.85 of it
+    let steps = array(forest.view.y, forest.view.z);
     var above = 1.0;
     for (var level = 0u; level < LEVELS; level++) {
       let have = smoothstep(steps[level] * 0.85, steps[level], pixels);
