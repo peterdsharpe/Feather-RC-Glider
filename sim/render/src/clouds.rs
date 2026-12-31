@@ -123,8 +123,8 @@ fn domes(scene: &Scene, drift: DVec2) -> Vec<Dome> {
     let n = (SIDE / 2.0 / APART).ceil() as i64;
     let first = (-drift / APART).floor();
     let seed = w.day as i64 * 977;
-    // Clouds of random places cover 1 - exp(-their area) of the sky; 0.62 is the mean of what `cumulus` makes of a radius squared, over a life
-    let size = APART * (-(1.0 - cover).ln() / (std::f64::consts::PI * 0.62)).sqrt();
+    // Clouds of random places cover 1 - exp(-their area) of the sky; 0.48 is the mean of what `cumulus` makes of a radius squared, over a life
+    let size = APART * (-(1.0 - cover).ln() / (std::f64::consts::PI * 0.48)).sqrt();
     for j in -n..=n {
         for i in -n..=n {
             let cell = first + dvec2(i as f64, j as f64);
@@ -135,7 +135,7 @@ fn domes(scene: &Scene, drift: DVec2) -> Vec<Dome> {
             if !scene.thermals.is_empty() && at.length() < VALLEY {
                 continue;
             }
-            cumulus(&mut all, at, size * (0.35 + 1.1 * key(life + 4).powi(2)), turn.fract(), growth, w.cloud_base + 50.0 * (key(life + 5) - 0.5), |k| key(life + 6 + k));
+            cumulus(&mut all, at, size * (0.22 + 1.5 * key(life + 4).powi(3)), turn.fract(), growth, w.cloud_base + 50.0 * (key(life + 5) - 0.5), |k| key(life + 6 + k));
         }
     }
     for t in &scene.thermals {
@@ -149,14 +149,14 @@ fn cumulus(all: &mut Vec<Dome>, at: DVec2, radius: f64, life: f64, growth: f64, 
     let grown = (life / 0.3).min(1.0) * (1.0 - ((life - 0.75) / 0.25).max(0.0)).sqrt();
     let torn = ((life - 0.6) / 0.4).max(0.0);
     let r = radius * grown.sqrt();
-    if r < 60.0 {
+    if r < 70.0 {
         return;
     }
     let crowd = 4 + (r / 90.0).min(9.0) as i64;
     for k in 0..crowd {
         let (a, out) = (std::f64::consts::TAU * chance(3 * k), 0.75 * (k as f64 / crowd as f64).sqrt());
         let own = r * (0.62 - 0.3 * out + 0.18 * chance(3 * k + 1));
-        let high = own * (0.7 + 1.0 * chance(3 * k + 2)) * (0.45 + 1.25 * growth) * (1.0 - 0.45 * torn);
+        let high = own * (0.7 + 0.6 * chance(3 * k + 2)) * (0.4 + 0.9 * growth) * (1.0 - 0.45 * torn);
         all.push(Dome { at: at + dvec2(a.cos(), a.sin() * 0.8) * r * out, radius: own, height: high.clamp(50.0, HIGHEST * growth.max(0.45) * 0.9), base, torn });
     }
 }
@@ -166,7 +166,7 @@ fn over_thermal(all: &mut Vec<Dome>, t: &Thermal, size: f64, growth: f64, base: 
     let at = dvec2(t.x + t.lean[0] * base, t.y + t.lean[1] * base);
     let strength = t.strength.clamp(0.0, 1.0);
     let key = |k: i64| hash((t.radius * 1000.0) as i64, 7, k);
-    let radius = (size * (0.35 + 1.1 * key(1).powi(2))).min(t.radius * 9.0);
+    let radius = (size * (0.22 + 1.5 * key(1).powi(3))).min(t.radius * 9.0);
     cumulus(all, at, radius * strength.sqrt(), 0.4, growth, base + 50.0 * (key(2) - 0.5), |k| key(6 + k));
 }
 

@@ -5,11 +5,13 @@
 
 struct Clouds {
   drift: vec4f,  // How far the wind has carried them [m]; w: the map's rows are written from here on in this frame
+  rows: vec4f,   // From which rows on the dome and the depths are written in this frame
   slab: vec4f,   // Between what heights they are [m, world z]; how far the sheet has closed [0 to 1]; how much cirrus there is
 };
 @group(1) @binding(0) var<uniform> cloudy: Clouds;
 @group(1) @binding(1) var cloud_map: texture_2d<f32>; // How high they reach over their base, squared [km^2]; how fast that falls outward [km]; the base [m, world z]; how torn they are
 @group(1) @binding(2) var cloud_noise: texture_3d<f32>;
+@group(1) @binding(7) var cloud_depth: texture_3d<f32>; // Optical depth from places in the slab toward the light, over all the map
 
 const CLOUD_DENSITY = 0.07;  // Extinction in their middle [1/m]: 0.55 g/m^3 of water in droplets of 12 micrometres
 const CIRRUS_HEIGHT = 7600.0; // [m, world z]: 9 km above the sea
@@ -34,7 +36,7 @@ fn cloud_shape(p: vec3f) -> vec4f {
   return shape;
 }
 // How far the noise moves a cloud's edge at a height over its base [m]: hardly at the flat base, much on the sprouting top
-fn cloud_reach(shape: vec4f) -> f32 { return mix(22.0, 60.0 + 0.16 * clamp(shape.w, 0.0, 700.0), saturate(shape.y / 160.0)) * (1.0 + 1.2 * shape.z); }
+fn cloud_reach(shape: vec4f) -> f32 { return mix(20.0, 125.0, saturate(shape.y / 200.0)) * (1.0 + 0.8 * shape.z); }
 fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
   let reach = cloud_reach(shape);
   if (shape.x < -reach * 0.6) { return 0.0; }
@@ -49,17 +51,17 @@ fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
   return CLOUD_DENSITY * smoothstep(0.0, 1.0, d / mix(16.0, 60.0, shape.z)) * mix(0.55, 1.0, saturate(shape.y / 300.0)) * (1.0 - 0.6 * shape.z);
 }
 
-// Optical depth toward the light
+// Optical depth toward the light: close by from the clouds themselves, farther from what clouds_picture.wgsl has laid down of it
 fn cloud_toward_light(p: vec3f, turn: f32) -> f32 {
-  var depth = 0.0;
-  var before = 0.0;
-  for (var i = 1; i <= 6; i++) {
-    let t = 14.0 * (exp(0.68 * f32(i)) - 1.0);
-    let at = p + globals.light.xyz * mix(before, t, 0.3 + 0.4 * turn);
-    depth += cloud_density(at, cloud_shape(at), i <= 2) * (t - before);
-    before = t;
-  }
-  return depth;
+  let l = globals.light.xyz;
+  let a = p + l * 22.0 * turn;
+  let b = p + l * (22.0 + 60.0 * turn);
+  let near = cloud_density(a, cloud_shape(a), true) * 22.0 + cloud_density(b, cloud_shape(b), false) * 60.0;
+  return near + cloud_depth_at(p + l * 82.0);
+}
+fn cloud_depth_at(p: vec3f) -> f32 {
+  let h = (p.z - cloudy.slab.x) / (cloudy.slab.y - cloudy.slab.x);
+  return textureSampleLevel(cloud_depth, samp, vec3f(p.xy / CLOUD_SIDE + 0.5, h), 0.0).r * step(h, 1.0);
 }
 
 // The light round about a cloud, mean luminance over the upper and the lower half [kcd/m^2]
@@ -80,14 +82,13 @@ fn around_clouds() -> Around {
   return Around(sky, EARTH_ALBEDO * (sun * max(l.z, 0.0) * open / PI + sky), sun);
 }
 
-// Luminance per metre of cloud and per its extinction. Of the sun's light, what is scattered once goes as droplets send it; what is scattered
-// often spreads, and dies away much more slowly: three terms, whose sum makes a thick, sunlit cloud as bright as 0.75 of a white wall (judged
-// against 25 to 35 kcd/m^2 measured on cumulus at noon)
+// Luminance per metre of cloud and per its extinction. Of the sun's light, what is scattered once goes as droplets send it, and what is
+// scattered a few times is spread wider; the rest wanders about, and dies away with depth as two streams do: 1 / (1 + 0.75 (1 - g) depth), g 0.86
 fn cloud_source(depth: f32, c: f32, shape: vec4f, a: Around) -> vec3f {
   let deep = saturate(shape.x / 90.0 + 0.45); // Near its edge a cloud has not yet scattered much
-  let sun = droplet_phase(c, 0.0) * exp(-depth) + deep * (0.55 * droplet_phase(c, 0.55) * exp(-0.35 * depth) + 0.17 * droplet_phase(c, 1.0) * 12.0 * exp(-0.07 * depth) * 0.55);
+  let sun = droplet_phase(c, 0.0) * exp(-depth) + deep * (0.5 * droplet_phase(c, 0.55) * exp(-0.35 * depth) + 0.15 / (1.0 + 0.105 * depth));
   let over = max(shape.w - shape.y, 0.0);
-  return a.sun * sun + 0.62 * a.sky * exp(-0.0022 * over) + 0.5 * a.land * exp(-0.004 * max(shape.y, 0.0));
+  return a.sun * sun + 0.55 * a.sky * exp(-0.0025 * over) + 0.5 * a.land * exp(-0.004 * max(shape.y, 0.0));
 }
 
 struct Seen { light: vec3f, through: f32, near: f32, far: f32, mean: f32 }; // Distances in m
@@ -100,7 +101,7 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
   let b = (cloudy.slab.y - eye.z) / up;
   let start = max(min(a, b), 0.0);
   let end = min(max(a, b), 22000.0);
-  let round = around_clouds();
+  let about = around_clouds();
   let c = dot(dir, globals.light.xyz);
   var t = start;
   var weight = 0.0;
@@ -117,7 +118,7 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
     if (d > 1e-5) {
       if (weight == 0.0) { seen.near = t; }
       seen.far = t + step;
-      let s = cloud_source(cloud_toward_light(p, turn), c, shape, round);
+      let s = cloud_source(cloud_toward_light(p, turn), c, shape, about);
       let pass_ = exp(-d * step);
       let part = seen.through * (1.0 - pass_);
       seen.light += s * part;
@@ -137,22 +138,20 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
     let sun = globals.light.w * SUN_COLOR * to_top(h, globals.light.z) * over_edge(h, globals.light.z);
     let ice = 0.55 * henyey(c, 0.8) + 0.45 * henyey(c, 0.1); // Ice crystals, blurred
     let air = clear_between(dir * far);
-    seen.light += part * (air * (sun * ice * 1.3 + 0.6 * round.sky + 0.4 * round.land) + (1.0 - air) * sky_luminance(dir, false));
+    seen.light += part * (air * (sun * ice * 1.3 + 0.6 * about.sky + 0.4 * about.land) + (1.0 - air) * sky_luminance(dir, false));
     seen.through *= exp(-depth);
     if (weight == 0.0 && part > 0.0) { seen.near = far; seen.far = far + 100.0; seen.mean = far; }
   }
   return seen;
 }
-// Optical depth of the high ice clouds, straight up: fibres that the wind up there has drawn out from their heads
+// Optical depth of the high ice clouds, straight up: in patches, fibres that the wind up there has combed one way
 fn cirrus(p: vec2f) -> f32 {
   let q = p - cloudy.drift.xy * 2.5;
-  let along = vec2f(dot(q, vec2f(0.87, 0.5)), dot(q, vec2f(-0.5, 0.87)));
-  let bend = textureSampleLevel(cloud_noise, samp_repeat, vec3f(q / 60000.0, 0.13), 0.0);
-  let w = along + vec2f(3000.0, 1500.0) * (bend.a - 0.5);
-  let banks = textureSampleLevel(cloud_noise, samp_repeat, vec3f(q / 80000.0, 0.61), 0.0).a;
-  let a = textureSampleLevel(cloud_noise, samp_repeat, vec3f(w / vec2f(26000.0, 5200.0), 0.29), 0.0).a;
-  let b = textureSampleLevel(cloud_noise, samp_repeat, vec3f(w / vec2f(9000.0, 1100.0), 0.83), 0.0).a;
-  let d = textureSampleLevel(cloud_noise, samp_repeat, vec3f(w / vec2f(2600.0, 420.0), 0.47), 0.0).a;
-  let body = smoothstep(0.35, 0.9, a * 0.55 + b * 0.3 + d * 0.15 + 0.9 * (banks - 0.5));
-  return 0.5 * cloudy.slab.w * body * (0.45 + 0.8 * b * d * 2.0);
+  let patch_ = textureSampleLevel(cloud_noise, samp_repeat, vec3f(q / 90000.0, 0.61), 0.0).a;
+  let bend = 2600.0 * (textureSampleLevel(cloud_noise, samp_repeat, vec3f(q / 70000.0, 0.13), 0.0).a - 0.5);
+  let w = vec2f(dot(q, vec2f(0.87, 0.5)), dot(q, vec2f(-0.5, 0.87)) + bend);
+  let a = textureSampleLevel(cloud_noise, samp_repeat, vec3f(w / vec2f(70000.0, 9000.0), 0.29), 0.0).a;
+  let b = textureSampleLevel(cloud_noise, samp_repeat, vec3f(w / vec2f(32000.0, 2600.0), 0.83), 0.0).a;
+  let body = smoothstep(0.52, 0.85, patch_) * smoothstep(0.3, 0.8, a);
+  return 0.55 * cloudy.slab.w * body * (0.25 + 1.5 * b * b);
 }
