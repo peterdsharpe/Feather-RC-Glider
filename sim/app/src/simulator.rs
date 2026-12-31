@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 
 use flight::{air, Air, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
-use render::{gpu::Gpu, renderer::Quality, scene, Assets, Renderer, Scene};
+use render::{gpu::Gpu, scene, Assets, Level, Quality, Renderer, Scene};
 use wasm_bindgen::prelude::*;
 
 use crate::{
@@ -183,6 +183,16 @@ impl Simulator {
         let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: 0.0, wind, wind_map, wind_corner: corner, thermals: vec![], lines };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
+    }
+
+    /// "low", "medium", "high" or "ultra", and the side of the picture as rendered over the canvas's. With a `budget` over 0 [ms of GPU time a
+    /// frame], that side is only the most, and follows the time that the frames take.
+    pub fn set_quality(&mut self, level: &str, scale: f32, budget: f32) {
+        self.renderer.set_quality(Quality { level: Level::named(level), scale, budget });
+    }
+    /// What each pass of a frame takes on the GPU, as text. From the first call on, the layers' share is told apart.
+    pub fn times(&mut self) -> String {
+        self.renderer.times()
     }
 
     pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
