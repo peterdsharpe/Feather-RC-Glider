@@ -48,22 +48,23 @@ fn tree_of(i: u32, bits: vec2u) -> Tree {
   let s = forest.shapes[shape];
   let up = height / s.x;
   // The crowns as measured, within what a tree of its kind can have
-  let own = select(1.15, 1.32, kind == 0u || kind == 2u); // The outline of its own takes some of a conifer's
+  let own = select(1.15, 1.22, kind == 0u || kind == 2u); // The outline of its own takes some of a conifer's
   let across = clamp(radius * own / s.y, 0.75 * up, 1.6 * up);
   return Tree(vec3f(at, z - 0.15) - globals.eye.xyz, r.w * 2.0 * PI, vec2f(across, up), kind, shape, r.xz, sin(at.x / 23.0 + 2.0 * sin(at.y / 31.0)) * sin(at.y / 19.0));
 }
+fn wave(x: f32) -> f32 { let t = fract(x) * 2.0 - 1.0; return 4.0 * t * (1.0 - abs(t)); } // Nearly a sine, of period 1
 // No two conifers have one outline: at a height (0 to 1) and a side (-1 to 1, the cosine to `outline_way`), how wide its crown is
 // over the grown one's. More of a spire or more of a column, and uneven in waves that differ from side to side; never over 1
 fn girth(own: vec4f, up: f32, side: f32) -> f32 {
   let taper = 1.0 - select(own.x * up, -own.x * (1.0 - up), own.x < 0.0);
-  return mix(1.0, taper * (0.87 + 0.13 * sin(own.y * up + own.z + 2.0 * side)), own.w);
+  return mix(1.0, taper * (0.87 + 0.13 * wave(own.y * up + own.z + 0.32 * side)), own.w);
 }
 // Of a tree: how it tapers, how its waves run, and whether it has them
 fn outline(t: Tree) -> vec4f {
   let c = fract(t.seed.y * 53.0) * 2.0 - 1.0;
-  return vec4f(c * select(0.32, 0.42, c > 0.0), 11.0 + 13.0 * fract(t.seed.x * 71.0), 40.0 * t.seed.x, f32(t.kind == 0u || t.kind == 2u));
+  return vec4f(c * select(0.32, 0.42, c > 0.0), 1.8 + 2.0 * fract(t.seed.x * 71.0), 6.4 * t.seed.x, f32(t.kind == 0u || t.kind == 2u));
 }
-fn outline_way(own: vec4f) -> vec2f { return vec2f(cos(own.z * 1.7), sin(own.z * 1.7)); }
+fn outline_way(own: vec4f) -> vec2f { return vec2f(cos(own.z * 10.0), sin(own.z * 10.0)); }
 fn shaped(t: Tree, p: vec3f) -> vec3f { // A grown point as this tree has it
   let own = outline(t);
   return vec3f(p.xy * girth(own, saturate(p.z / forest.shapes[t.shape].z), dot(p.xy, outline_way(own)) / max(length(p.xy), 1e-3)), p.z);

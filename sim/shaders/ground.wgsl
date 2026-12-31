@@ -136,8 +136,9 @@ fn material_of(cover: u32) -> i32 {
 // The map's cells are a metre wide: what lies there frays over their edges, tuft by tuft [m]
 // and by broader waves, as from farther off the tufts are gone
 fn frays(world: vec2f, clumps: Material) -> vec2f {
-  let waves_ = vec2f(smooth_noise(world * 0.8 + 3.0), smooth_noise(world * 0.8 + 41.0)) + 0.5 * vec2f(smooth_noise(world * 2.3 + 9.0), smooth_noise(world * 2.3 + 23.0)) - 0.75;
-  return clamp(1.6 * clumps.slope, vec2f(-0.8), vec2f(0.8)) + 1.5 * waves_;
+  let p = world.yx * vec2f(1.7, 2.1);
+  let broad = sin(p + 2.0 * sin(p.yx * 0.43 + 0.9) + sin(p * 2.7 + 1.3 * p.yx));
+  return clamp(1.6 * clumps.slope, vec2f(-0.8), vec2f(0.8)) + 0.6 * broad;
 }
 struct Meadow { tint: vec3f, push: vec2f, open_: f32 };
 fn meadow_look(world: vec3f, normal: vec3f, hollow: f32, pixel: f32, distance: f32, clumps: Material) -> Meadow {
@@ -207,6 +208,16 @@ fn ground_surface(rel: vec3f) -> Surface {
     let open_ = textureSampleLevel(ground_open, samp, world.xy / (2.0 * SHADE_HALF.x) + 0.5, 0.0).xyz;
     occlusion = open_.x;
     hollow = 2.0 * open_.yz - 1.0;
+  }
+
+  if (edges.x < -0.3 - pixel_) { // Asphalt and nothing else
+    var s = surface(color, normal, 0.95);
+    s.occlusion = occlusion;
+    s.kind = KIND_LEAF;
+    let close = 1.0 - smoothstep(40.0, 150.0, distance);
+    road(&s, world.xy, way.edge, pixel_, close, dx.xy, dy.xy);
+    if (way.own > 0.0) { wear(&s, world.xy, way, dx.xy, dy.xy); }
+    return s;
   }
 
   // Bare rock where it is too steep for soil
@@ -287,9 +298,10 @@ fn ground_surface(rel: vec3f) -> Surface {
     occlusion *= mix(1.0, 0.55 + 0.45 * smoothstep(0.0, 0.5, m.height), t);
   }
   if (meadow) { normal = no_mirror(normal, normalize(-rel)); }
-  var s = surface(color, normal, roughness);
+  // Rock, rubble and soil are as matt as grass: as rough mirrors they were white against the sun
+  var s = surface(color, normal, max(roughness, 0.9));
   s.occlusion = occlusion;
-  s.kind = KIND_LEAF; // Rock, rubble and soil are as matt as grass: as rough mirrors they were white against the sun
+  s.kind = KIND_LEAF;
   if (edges.x < 1.0 + pixel_) {
     road(&s, world.xy, way.edge, pixel_, near, dx.xy, dy.xy);
     if (way.own > 0.0) { wear(&s, world.xy, way, dx.xy, dy.xy); }
@@ -351,24 +363,35 @@ fn wear(s: ptr<function, Surface>, world: vec2f, r: Road, dx: vec2f, dy: vec2f) 
   let across = max(abs(dot(r.left, dx)) + abs(dot(r.left, dy)), 1e-4); // A pixel's width square to the road
   let on = saturate(0.5 - (r.edge + 0.03) / across) * r.own;
   if (on <= 0.0) { return; }
-  let noise = vec2f(smooth_noise(world * 0.5 + 3.0), smooth_noise(world * 7.0));
+  let noise = smooth_noise(world * 0.5 + 3.0);
   let along = world.x + 0.25 * r.off;
   let lane = abs(abs(r.off) - 1.4); // From the middle of a lane, whose wheels run 0.75 m to each side
-  var tone = 0.72 + 0.14 * noise.x + 0.10 * smooth_noise(world * 2.3) + 0.12 * (1.0 - smoothstep(0.12, 0.45, abs(lane - 0.75))) * (0.5 + noise.x);
+  var tone = 0.72 + 0.20 * noise + 0.12 * (1.0 - smoothstep(0.12, 0.45, abs(lane - 0.75))) * (0.5 + noise);
   let patch_ = vec2f(floor(along / 6.5 + 0.3 * step(0.0, r.off)), step(0.0, r.off));
   if (hash2(patch_ + 11.3) < 0.25) { tone *= 0.72 + 0.14 * hash2(patch_ + 4.1); }
   // Where a pipe was laid, along a lane for some tens of metres
   let trench = vec2f(floor(along / 47.0), 3.0 + step(0.0, r.off));
-  if (hash2(trench) < 0.45 && abs(abs(r.off) - 1.0 + 0.1 * (noise.x - 0.5)) < 0.38) { tone *= 1.18; }
+  if (hash2(trench) < 0.45 && abs(abs(r.off) - 1.0 + 0.1 * (noise - 0.5)) < 0.38) { tone *= 1.18; }
   var color = (*s).albedo * tone * vec3f(0.97, 1.0, 1.04);
   // Along the joint of the two lanes, and here and there across one
-  let joint = line_share(r.off + 0.22 * (smooth_noise(world * 1.1) - 0.5) + 0.05 * (smooth_noise(world * 6.0) - 0.5), 0.011, across) * smoothstep(0.45, 0.6, smooth_noise(world * 0.11 + 7.0));
+  var crack = 0.0;
+  if (abs(r.off) < 0.2) {
+    let off = r.off + 0.22 * (smooth_noise(world * 1.1) - 0.5) + 0.05 * (smooth_noise(world * 6.0) - 0.5);
+    crack = line_share(off, 0.011, across) * smoothstep(0.45, 0.6, smooth_noise(world * 0.11 + 7.0));
+  }
   let cell = floor(along / 11.0);
-  let cut = along - 11.0 * (cell + 0.2 + 0.6 * hash2(vec2f(cell, 2.9))) + 0.35 * (smooth_noise(world * 1.4 + 5.0) - 0.5) + 0.06 * (smooth_noise(world * 7.0) - 0.5);
+  let cut = along - 11.0 * (cell + 0.2 + 0.6 * hash2(vec2f(cell, 2.9)));
   let length_ = max(abs(dx.x + 0.25 * dot(r.left, dx)) + abs(dy.x + 0.25 * dot(r.left, dy)), 1e-4);
-  color *= 1.0 - 0.6 * max(joint, line_share(cut, 0.011, length_) * step(hash2(vec2f(cell, 8.7)), 0.6));
+  if (abs(cut) < 0.3 + length_ && hash2(vec2f(cell, 8.7)) < 0.6) {
+    crack = max(crack, line_share(cut + 0.35 * (smooth_noise(world * 1.4 + 5.0) - 0.5) + 0.06 * (smooth_noise(world * 7.0) - 0.5), 0.011, length_));
+  }
+  color *= 1.0 - 0.6 * crack;
   // Paint that forty winters' ploughs have scraped
-  let paint = line_share(abs(r.off) - ROAD_HALF + LINE.x, LINE.y, across) * (1.0 - 0.6 * smoothstep(0.72, 0.95, 0.65 * noise.y + 0.5 * noise.x) - 0.15 * noise.y);
+  var paint = line_share(abs(r.off) - ROAD_HALF + LINE.x, LINE.y, across);
+  if (paint > 0.0) {
+    let scraped = smooth_noise(world * 7.0);
+    paint *= 1.0 - 0.6 * smoothstep(0.72, 0.95, 0.65 * scraped + 0.5 * noise) - 0.15 * scraped;
+  }
   color = mix(color, vec3f(0.62, 0.61, 0.57), paint);
   (*s).albedo = mix((*s).albedo, color, on);
   (*s).roughness = mix((*s).roughness, 0.6, paint * on);
