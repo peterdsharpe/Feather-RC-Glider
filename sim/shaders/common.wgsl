@@ -21,14 +21,14 @@ struct Globals {
   clock: vec4f,             // Time [s, wraps at 4096], frame number (wraps at 65536), hour, day of the year
   wind: vec4f,              // Mean wind at 10 m, x and y [m/s]; the gusts' rms; side of the wind map [m]
   weather: vec4f,           // Cloud cover, cloud base [m, world z], visibility [m], sun's elevation [rad]
-  wind_map: vec4f,          // The wind map's lower left corner, world x and y [m]; spare
+  wind_map: vec4f,          // The wind map's lower left corner, world x and y [m]; the light's gain by night (night_gain)
   cascades: array<mat4x4f, 4>, // rel to each shadow cascade's clip, xy and depth
   cascade_far: vec4f,       // To what distance each goes [m]
   cascade_texel: vec4f,     // Size of each one's texel on the ground [m]
   cascade_depth: vec4f,     // From each one's near plane to its far one, along the light [m]
   light: vec4f,             // Toward what lights the world and throws the shadows, the sun or, once that is well down, the moon; w: its illuminance above the atmosphere [klx]
   picture: vec4f,           // Level of quality (0 to 3); 1 if all stands still and frames are averaged; night to the eye (0 to 1); aperture [m]
-  focus: vec4f,             // Distance in focus [m]; spare
+  focus: vec4f,             // Distance in focus [m]; the exposure over the last frame's; spare
 };
 
 @group(0) @binding(0) var<uniform> globals: Globals;
@@ -40,7 +40,13 @@ struct Globals {
 
 const PI = 3.14159265359;
 
+// By night light would fall under what half floats hold: then every illuminance and luminance, the sun's and moon's in the globals too, is kept
+// times this, and the exposure (lens.w) takes it back out. By day it is 1. Whatever shines by itself must be multiplied by it.
+fn night_gain() -> f32 { return globals.wind_map.z; }
+
 fn saturate3(v: vec3f) -> vec3f { return clamp(v, vec3f(0.0), vec3f(1.0)); }
+// The lit picture, and what passes over it add, is kept times the exposure (white is about 1): a night's light would fall under what half floats hold
+fn exposed(luminance: vec3f) -> vec3f { return min(luminance * globals.lens.w, vec3f(60000.0)); }
 fn luminance(c: vec3f) -> f32 { return dot(c, vec3f(0.2126, 0.7152, 0.0722)); }
 
 // Blue noise at a pixel, a new pattern each frame [0, 1)

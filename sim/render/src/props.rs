@@ -27,8 +27,9 @@ const PLACE: u64 = 256;
 struct Place {
     now: Mat4,
     before: Mat4,
-    /// Of the ribbon: the wind, and how far its waves have run.
+    /// Of the ribbon, now and in the last frame: the wind, how far its waves have run, and the time.
     air: Vec4,
+    air_before: Vec4,
 }
 
 struct Group {
@@ -53,7 +54,7 @@ pub struct Props {
     groups: Vec<Group>,
     heading: f64,
     gaze: f64,
-    run: f64,
+    air: Vec4,
     before: Option<[DMat4; 3]>,
     feet: [f64; 2],
 }
@@ -107,7 +108,7 @@ impl Props {
             groups,
             heading: 1.0,
             gaze: 0.0,
-            run: 0.0,
+            air: Vec4::ZERO,
             before: None,
             feet: [PILOT, ROD].map(|p| assets.ground.as_deref().map_or(0.0, |g| flight::Ground::height(g, p.x, p.y))),
         }
@@ -150,14 +151,20 @@ impl Layer for Props {
         } else {
             scene.wind.xy() * 0.7
         };
-        self.run = (self.run + wind.length() * scene.dt).rem_euclid(1000.0);
-        let air = Vec4::new(wind.x as f32, wind.y as f32, self.run as f32, scene.time.rem_euclid(1000.0) as f32);
+        // The ribbon follows the wind with the slowness of the air that it carries along: some 0.2 s, judged
+        let slow = if scene.camera.cut { 1.0 } else { 1.0 - (-scene.dt / 0.2).exp() } as f32;
+        let felt = self.air.xy().lerp(wind.as_vec2(), slow);
+        let air_before = self.air;
+        self.air = felt.extend(self.air.z + felt.length() * scene.dt as f32).extend(self.air.w + scene.dt as f32);
+        if self.air.w > 1000.0 {
+            (self.air.z, self.air.w) = (0.0, 0.0);
+        }
         let rel = |m: DMat4| (DMat4::from_translation(-eye) * m).as_mat4();
         let still = rel(DMat4::IDENTITY);
         let mut bytes = vec![0u8; 4 * PLACE as usize];
         let all = [(still, still), (rel(now[0]), rel(before[0])), (rel(now[1]), rel(before[1])), (rel(now[2]), rel(before[2]))];
         for (slot, (now, before)) in bytes.chunks_exact_mut(PLACE as usize).zip(all) {
-            slot[..size_of::<Place>()].copy_from_slice(bytemuck::bytes_of(&Place { now, before, air }));
+            slot[..size_of::<Place>()].copy_from_slice(bytemuck::bytes_of(&Place { now, before, air: self.air, air_before }));
         }
         frame.gpu.queue.write_buffer(&self.places, 0, &bytes);
 

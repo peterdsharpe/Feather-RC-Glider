@@ -139,7 +139,7 @@ pub fn trimmed(density: f64, bank: f64) -> Vec<Steady> {
     let (slow, fast) = ((lift / 1.05).sqrt(), 3.0 * (lift / 1.05).sqrt());
     let speeds: Vec<f64> = (0..60).map(|k| slow * (fast / slow).powf(k as f64 / 59.0)).collect();
     let mut airplane = at_rest(density, speeds[0]);
-    let Some((start, first)) = [18, 24, 12, 30, 6].into_iter().find_map(|k| Some((k, led_to(&mut airplane, speeds[k], bank)?))) else { return vec![] };
+    let Some((start, first)) = [18, 21, 24, 15, 12, 30].into_iter().find_map(|k| Some((k, led_to(&mut airplane, speeds[k], bank)?))) else { return vec![] };
     let mut found = vec![];
     for order in [(start..60).collect::<Vec<_>>(), (0..start).rev().collect()] {
         let (mut x, mut slopes) = (first, None);
@@ -166,7 +166,7 @@ pub fn trimmed(density: f64, bank: f64) -> Vec<Steady> {
 fn led_to(airplane: &mut Airplane, speed: f64, bank: f64) -> Option<Unknowns> {
     let lift = airplane.shape.mass * G / (0.5 * airplane.density * speed * speed * airplane.shape.area);
     let mut x = [0.02 + 0.12 * lift, 0.0, 0.09, 0.09, 0.0, 0.0];
-    let steps = 1 + (bank.abs() / 0.09).ceil() as usize;
+    let steps = 1 + (bank.abs() / 0.045).ceil() as usize;
     let mut slopes = None;
     for k in 0..steps {
         let bank = if steps == 1 { bank } else { bank * k as f64 / (steps - 1) as f64 };

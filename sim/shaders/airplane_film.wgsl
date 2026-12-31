@@ -63,5 +63,5 @@ fn height(place: vec3f, uv: vec2f) -> f32 {
   let onward = select(0.3, 0.7 + 8.0 * pow(saturate(dot(-l, view)), 12.0), dot(n, l) < 0.0); // (The shares judged)
   color += HAZE * (0.3 * sky_irradiance(n) + 0.7 * sky_irradiance(-n) + onward * abs(dot(n, l)) * sun) / PI;
   let clip = globals.view_proj * vec4f(v.rel, 1.0);
-  return vec4f(through_air(color / (back + HAZE), v.rel, vec2f(0.5, -0.5) * clip.xy / clip.w + 0.5) * (back + HAZE), back + HAZE);
+  return vec4f(exposed(through_air(color / (back + HAZE), v.rel, vec2f(0.5, -0.5) * clip.xy / clip.w + 0.5) * (back + HAZE)), back + HAZE);
 }

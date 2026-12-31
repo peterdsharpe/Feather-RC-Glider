@@ -64,7 +64,7 @@ pub trait Layer {
     fn prepare(&mut self, _frame: &mut Frame) {}
     fn shadow(&self, _pass: &mut wgpu::RenderPass, _cascade: usize) {}
     fn opaque(&self, _pass: &mut wgpu::RenderPass) {}
-    /// Over the lit picture. A pipeline `Into::MovingGlass` also says how it moved, as the G-buffer does, at `@location(1)`: what is nearly
+    /// Over the lit picture, whose colors are `exposed` (shaders/common.wgsl). A pipeline `Into::MovingGlass` also says how it moved, as the G-buffer does, at `@location(1)`: what is nearly
     /// all that is seen at its place (film before the sky) needs it to stay sharp in motion.
     fn glass(&self, _pass: &mut wgpu::RenderPass) {}
 }

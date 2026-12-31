@@ -5,7 +5,7 @@ WebGPU. Rust, compiled to WebAssembly.
 
 | Where | What |
 |---|---|
-| `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs` |
+| `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs`. How far it can be trusted: `flight/VALIDATION.md` |
 | `render/` | The picture: `renderer.rs` makes a frame; what stands in the world are `Layer`s (`frame.rs`), a file each |
 | `shaders/` | WGSL. It has no imports: a shader is a list of these files (`wgsl!` in `render/src/gpu.rs`), and `common.wgsl` and `world.wgsl` come first |
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
@@ -25,6 +25,9 @@ $PY sim/dev/tab.py build/feather-A 'flight.throwIt(); await wait(3)' out.jpg
 # The airplane's steady flight for the page's diagrams, when its tables have changed (a minute)
 gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
 ```
+
+The valley's files (`assets/world-*`) come from `world/`, on a machine with 64 GB of memory: `python fetch.py` (36 GB from swisstopo, into `raw/`), then
+`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`.
 
 ### The page's part
 

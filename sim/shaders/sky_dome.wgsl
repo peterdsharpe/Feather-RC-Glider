@@ -50,8 +50,8 @@ fn land(dir: vec3f) -> vec4f {
     let light = sun_light(vec3f(0.0)) * cloud_light(dir * 20.0) * terrain_shadow(vec3f(0.0)) * max(globals.light.z, 0.0) + sky_irradiance(vec3f(0.0, 0.0, 1.0));
     c = mix(c, EARTH_ALBEDO / PI * light, saturate(-dir.z * 12.0));
   }
-  if (open) { textureStore(open_out, pixel / 8u, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0)); }
-  textureStore(dome_out, pixel, vec4f(min(mix(c, ahead.rgb, ahead.w) * night_gain(), vec3f(60000.0)), 1.0));
+  if (open) { textureStore(open_out, pixel / 8u, vec4f(min(c, vec3f(60000.0)), 1.0)); }
+  textureStore(dome_out, pixel, vec4f(min(mix(c, ahead.rgb, ahead.w), vec3f(60000.0)), 1.0));
 }
 
 // Each mip from the one before, blurred on until it is what a surface mirrors whose roughness is the square of a fifth of the mip's number
@@ -75,6 +75,22 @@ fn land(dir: vec3f) -> vec4f {
 }
 
 // Irradiance as spherical harmonics to the second order (Ramamoorthi and Hanrahan 2001), the constants folded in; slowly, as clouds are redrawn in steps
+fn work_out_around() -> Around {
+  let l = globals.light.xyz;
+  let side = normalize(vec3f(l.xy + vec2f(1e-4, 0.0), 0.0));
+  let cross_ = vec3f(-side.y, side.x, 0.0);
+  var sky = sky_luminance(vec3f(0.0, 0.0, 1.0), false);
+  for (var i = 0; i < 4; i++) {
+    let a = f32(i) * 1.5708 + 0.7854;
+    sky += sky_luminance(normalize(side * cos(a) + cross_ * sin(a) + vec3f(0.0, 0.0, 0.7)), false);
+  }
+  sky /= 5.0;
+  let h = globals.eye.w - globals.eye.z + globals.weather.y + 300.0;
+  let sun = globals.light.w * SUN_COLOR * to_top(h, l.z) * over_edge(h, l.z);
+  let open = 1.0 - 0.8 * globals.weather.x;
+  return Around(sky, EARTH_ALBEDO * (sun * max(l.z, 0.0) * open / PI + sky), sun);
+}
+
 const HANDS = 64u; // Each sums a share of the texels
 var<workgroup> sums: array<array<vec3f, 9>, HANDS>;
 var<workgroup> wholes: array<f32, HANDS>;
@@ -102,5 +118,22 @@ var<workgroup> wholes: array<f32, HANDS>;
   }
   let k = array(0.25, 0.5, 0.5, 0.5, 0.9375, 0.9375, 0.078125, 0.9375, 0.234375);
   let old = select(0.9, 0.0, globals.clock.y < 4.0);
-  for (var i = 0; i < 9; i++) { light_out[i] = vec4f(mix(c[i] * k[i] * 4.0 * PI / whole, light_out[i].rgb, old), 0.0); }
+  let a = work_out_around();
+  let also = array(a.sky.r, a.sky.g, a.sky.b, a.land.r, a.land.g, a.land.b, a.sun.r, a.sun.g, a.sun.b);
+  for (var i = 0; i < 9; i++) { light_out[i] = vec4f(mix(c[i] * k[i] * 4.0 * PI / whole, light_out[i].rgb, old), also[i]); }
+}
+
+// How high the land stands in each direction, as the rise of a ray that just clears it before it is up among the clouds: under it none can be seen
+@group(1) @binding(7) var<storage, read_write> skyline_out: array<f32, SKYLINE>;
+@compute @workgroup_size(64) fn skyline(@builtin(global_invocation_id) id: vec3u) {
+  let a = (f32(id.x) / f32(SKYLINE) * 2.0 - 1.0) * PI;
+  let eye = globals.eye.xyz;
+  var most = -1.0;
+  for (var i = 0; i < 64; i++) {
+    let t = 30.0 * exp(0.072 * f32(i)); // To 2.8 km
+    let p = eye.xy + t * vec2f(cos(a), sin(a));
+    if (max(abs(p.x), abs(p.y)) > LAYER_HALF[1] - 10.0) { break; }
+    most = max(most, (min(ground_at(p), cloudy.slab.x) - eye.z) / t);
+  }
+  skyline_out[id.x] = most;
 }

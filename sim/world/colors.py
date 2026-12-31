@@ -155,7 +155,8 @@ def tamed(albedo, slope, meters, high=False):
     which a picture from above hardly shows and whose light the heights do not tell, of weathered limestone with a little of the picture's light and dark."""
     r, g, b = np.moveaxis(albedo, -1, 0)
     r = np.clip(r, 0.52 * g, 1.35 * g)
-    b = np.clip(b, 0.28 * g, 0.96 * np.maximum(g, r))
+    b = np.clip(b, 0.28 * g, 0.95 * g)
+    r = np.minimum(r, 1.35 * g - 0.27 * b)  # Not pink: what is as blue as green is no redder
     leaf = np.clip((0.95 - r / g) / 0.1, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1)
     most = 0.34 * (1 - leaf) + 0.105 * leaf
     albedo = np.dstack([r, g, b])
@@ -279,5 +280,5 @@ if __name__ == "__main__":
         else:
             albedo = np.where(sure[..., None], albedo, filled(albedo, sure))
         albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n, k >= 2), 0.01, 0.8)
-        save(k, albedo, (58, 50, 50, 55)[k])
+        save(k, albedo, (66, 60, 54, 56)[k])
         cv2.imwrite(str(OUT / f"look-{k}.jpg"), cv2.resize((srgb(albedo) * 255).astype(np.uint8), (900, 900), interpolation=cv2.INTER_AREA)[::-1, :, ::-1], [1, 75])

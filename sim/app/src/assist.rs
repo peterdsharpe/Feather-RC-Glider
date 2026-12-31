@@ -97,7 +97,7 @@ mod tests {
             let out = std::process::Command::new("gunzip").args(["-c", concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/flight-tables.bin.gz")]).output().expect("gunzip");
             airplane::load(&out.stdout).expect("sim/assets/flight-tables.bin.gz");
         });
-        Airplane::launched(Launch { height, speed, pitch: -0.05, heading: 1.0 }, &FlatGround, &AIR, 0.0)
+        Airplane::launched(Launch { height, speed, pitch: -0.05, heading: 1.0, ..Default::default() }, &FlatGround, &AIR, 0.0)
     }
 
     /// Flies `seconds` with the pilot's sticks by time; the telemetry thirty times a second.

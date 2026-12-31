@@ -8,14 +8,26 @@
 
 fn traced_corner() -> vec2i { return array(vec2i(0, 0), vec2i(1, 1), vec2i(1, 0), vec2i(0, 1))[u32(globals.clock.y) % 4u]; }
 
+@group(1) @binding(9) var<storage, read> skyline: array<f32, SKYLINE>; // sky_dome.wgsl
+fn hidden(dir: vec3f) -> bool {
+  let a = (atan2(dir.y, dir.x) / PI * 0.5 + 0.5) * f32(SKYLINE);
+  let i = u32(a) % SKYLINE;
+  return dir.z / max(length(dir.xy), 1e-4) < min(skyline[i], skyline[(i + 1u) % SKYLINE]) - 0.012;
+}
+
 @compute @workgroup_size(8, 8) fn trace(@builtin(global_invocation_id) id: vec3u) {
   let size = vec2f(textureDimensions(clouds));
   let uv = (vec2f(vec2i(id.xy) * 2 + traced_corner()) + 0.5) / size;
   let dir = ray_of(uv);
+  if (hidden(dir)) {
+    textureStore(now_out, id.xy, vec4f(0.0, 0.0, 0.0, 1.0));
+    textureStore(span_out, id.xy, vec4f(100.0, 100.0, 20.0, 0.0));
+    return;
+  }
   let seen = see_clouds(dir, i32(cloudy.rows.w), noise_at(id.xy).x);
   let rel = dir * seen.mean;
   let air = air_between(seen.mean, uv);
-  let light = seen.light * clear_between(rel) * air.a * night_gain() + air.rgb * (1.0 - seen.through);
+  let light = seen.light * clear_between(rel) * air.a + air.rgb * (1.0 - seen.through);
   textureStore(now_out, id.xy, vec4f(min(light, vec3f(60000.0)), seen.through));
   textureStore(span_out, id.xy, vec4f(seen.near, seen.far, seen.mean, 0.0) / 1000.0);
 }
