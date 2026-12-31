@@ -595,8 +595,9 @@ def test_screws_and_wires_are_in_the_bill(design):
         assert word in bill, word
     assert [r["quantity"] for r in bom.bom_rows(parts) if "blade_elastic" in r["parts"]] == [1]  # One loop, drawn as two arcs
     bought = " ".join(r["parts"] + r["size_mm"] for r in bom.tools(params))
-    for word in ("transmitter", "charger", "hobby knife", "2 of"):
+    for word in ("transmitter", "charger", "hobby knife", "2 of", "M2 tap", "small weights"):
         assert word in bought, word
+    assert any("slow epoxy" in r["parts"] and "horns" in r["stock"] for r in bom.consumables(params))
     (boom,) = [r for r in bom.bom_rows(parts) if r["group"] == "boom"]
     assert boom["kind"] == "bought"
 

@@ -38,7 +38,7 @@ The foam wings and H's nose (H, B', B) lie in cradles (`jig_cradle`): the lower 
 whose flat bottoms are the half's datum plane z = `datum_z` (the blocks must be cut with their bottoms on it).
 
 The ribbed halves are joined standing on their tabs, which come off only after: the two root ribs' tabs side by side in
-the pockets of one root block (`jig_joining_root`) and each half's outermost rib that a printed stand can reach on its
+the pockets of one joining stand (`jig_joining_root`) and each half's outermost rib that a printed stand can reach on its
 tip stand (`jig_tip_stand`), whose top is the half's datum plane there, at the dihedral, under both tabs: a gap under one
 of the four would show a twist. The foam wings, which have no tabs, are joined in their cradles on V-blocks
 (`jig_joining_v`, front and rear), whose two top faces are the halves' datum planes at the dihedral, meeting in the plane
@@ -89,7 +89,7 @@ NOSE_WALL = 6.0  # [mm] Of a nose gauge round its slot (judged)
 CRADLE_INFILL = 0.25  # Of a printed cradle, its walls and skins included (judged: 3 walls, 15% infill)
 FENCE_DEPTH = 25.0  # [mm] Along the span, of the root fence (judged)
 FENCE_OVER = 3.0  # [mm] Of the root fence above the root section (judged)
-POCKET_DEPTH = 3.0  # [mm] Of the joining root block's pockets, and height of the tip stands' lips (judged)
+POCKET_DEPTH = 3.0  # [mm] Of the joining stand's pockets, and height of the tip stands' lips (judged)
 JOIN_FOOT = 20.0  # [mm] Either side of a joining part's middle along the span, its foot (judged)
 CRADLE_FLOOR = 10.0  # [mm] Foam under a cradle's lowest point (judged)
 CRADLE_MARGIN = 15.0  # [mm] Of a cradle ahead of the leading edge and behind the trailing edge (judged)
@@ -757,7 +757,7 @@ def to_airplane(params, y, z) -> tuple:
 
 
 def _joining_root(params) -> cq.Solid:
-    """The root block of the ribbed halves' joining jig, in the airplane's frame: on its base two pockets, each for both
+    """The joining stand of the ribbed halves, in the airplane's frame: on its base two pockets, each for both
     halves' root tabs side by side in the plane of symmetry, their floor at the tabs' feet."""
     z_floor = datum_z(params) / np.cos(np.radians(dihedral(params)))
     front, rear = rib_tabs(params)[0]
@@ -954,7 +954,7 @@ def parts(params) -> list:
                                  density=foam["density"], shape=c, label=f"Lower offcut of panel {k + 1}"))
     if ribbed(params):
         printed("jig_joining_root", "jig_joining", _joining_root(params), twin=False, frame="airplane",
-                label="Root block: both halves' root tabs side by side in its pockets")
+                label="Joining stand: both halves' root tabs side by side in its pockets")
         from feather.cad import pod
 
         if params["wing_construction"] in con._BUILT_UP and not pod.has_spar_tube(params):

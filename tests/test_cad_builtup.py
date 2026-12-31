@@ -215,33 +215,29 @@ def test_layer_end_rule_and_cap_mass():
 @pytest.mark.parametrize("name", ["A_strip", "changed", "H_strip", "tip"])
 def test_web_covers_the_caps_whole_span(name):
     """The brace, the web pieces and the wedge abut from the root to the caps' end; no web is shallower than
-    `WEB_DEPTH_MIN`, nor a piece shorter than `WEB_PIECE_MIN`; and no layer runs where its stacks would cross: a layer
+    `WEB_DEPTH_MIN`, nor a piece longer than `WEB_PIECE_MAX`, which snaps, nor the wedge thinner than `WEDGE_MIN`; and no layer runs where its stacks would cross: a layer
     above the first ends where it would leave the web less than DEPTH_MIN (A_strip's second layer, at the midpoint
     rule, crossed from y = 919 to 934.6 mm)."""
     p = DESIGNS[name]()
     hs = p["span"] / 2 * 1e3
     root, tip = b.station(p, 0.0), b.station(p, hs)
     along = np.hypot(tip.x_spar - root.x_spar, hs)
-    width = b.ROOM[1]
+    web_from, web_to, _ = b.web_span(p)
     web = [q for q in b.parts(p) if q.group == "web"]
     pieces = [q for q in web if isinstance(q, FlatPart)]
-    spans = sorted((int(q.name.split("_")[1]) * width + q.outline[:, 0].min(), int(q.name.split("_")[1]) * width + q.outline[:, 0].max())
-                   for q in pieces)
-    clear = root.t_web / 2 * abs(tip.x_spar - root.x_spar) / along  # Its square end's inner corner stands so far in of its middle, on a swept spar
-    assert np.isclose(spans[0][0], (b._brace(p)["y1"] + clear) * along / hs, atol=1e-6)
-    for (_, end), (start, _) in zip(spans[:-1], spans[1:]):
-        assert start <= end + 1e-6, (end, start)
-    for q in pieces:
-        assert np.ptp(q.outline[:, 0]) >= b.WEB_PIECE_MIN - 1e-6
+    lengths = [np.ptp(q.outline[:, 0]) for q in pieces]
+    assert max(lengths) <= b.WEB_PIECE_MAX + 1e-6 and np.ptp(lengths) < 1e-3  # All as long
+    assert np.isclose(sum(lengths), (web_to - web_from) * along / hs, atol=1e-3) and 0 <= web_from - b._brace(p)["y1"] < 0.5
     ends = b.cap_layer_ends(p)
     (wedge,) = [q for q in web if isinstance(q, StockPart)]  # Every one of these designs has one
-    assert np.isclose(wedge.path[0, 1] * along / hs, spans[-1][1], atol=1e-3)
-    # No higher than its stock, though the gap widens by a layer's two strips where one ends; the web may stop at its last joint
-    joint = np.isclose((wedge.path[0, 1] * along / hs + 0.01) % width, 0.0, atol=0.02)
-    assert (joint or wedge.heights[0] <= b.WEB_DEPTH_MIN + 1e-3) and wedge.heights.max() <= wedge.section[1]
-    for y in np.linspace(b._brace(p)["y1"] + clear, wedge.path[0, 1] - 1e-3, 30):
+    assert np.isclose(wedge.path[0, 1], web_to, atol=1e-3)
+    # No higher than its stock, though the gap widens by a layer's two strips where one ends
+    assert wedge.heights[0] <= b.WEB_DEPTH_MIN + 1e-3 and wedge.heights.max() <= wedge.section[1]
+    for y in np.linspace(web_from, wedge.path[0, 1] - 1e-3, 30):
         assert b.Station(p, y).h_web >= b.WEB_DEPTH_MIN - 0.01, y
-    assert wedge.path[-1, 1] >= ends.max() - 1e-6 or b.station(p, wedge.path[-1, 1] + 0.5).h_web <= b.DEPTH_MIN + 0.02
+    assert wedge.path[-1, 1] >= ends.max() - 1e-6 or b.station(p, wedge.path[-1, 1] + 0.5).h_web <= b.WEDGE_MIN + 0.02
+    filler = b.web_filler(p)  # Epoxy from there on
+    assert filler[0] == pytest.approx(wedge.path[-1, 1], abs=1.0) and 0 <= filler[2] < 0.1e-3 and (filler[2] > 0) == (filler[1] > filler[0])
     for k, y_end in enumerate(ends):
         for y in np.linspace(0, y_end, 60):
             assert b.Station(p, y, n_layers=0).room(k + 1) > (b.DEPTH_MIN if k else 0.0) - 1e-9, (k + 1, y)
@@ -315,14 +311,13 @@ def test_notches_are_the_models_stack():
             assert np.isclose(P[1], (sec["z_cap_top"] + sec["stack"] / 2) * 1e3, atol=0.01)
 
 
-def test_web_that_ends_on_a_joint_has_no_empty_piece():
-    """Within these spans the web stops at a joint of its pieces, at some of them a rounding error past it, which made a
-    last piece of no length: the drawing of its heights failed (the small wing A, 2026-12-30)."""
+def test_web_has_no_sliver_of_a_piece():
+    """At any span: with joints at set places, some webs ended a rounding error past one, which made a last piece of no length, and the drawing of its heights failed (the small wing A, 2026-12-30)."""
     p0 = load("A_strip")
     for shorter in (0.086, 0.088, 0.090):
         p = dict(p0, span=p0["span"] * (1 - shorter))
         lengths = [np.ptp(q.outline[:, 0]) for q in b.parts(p) if q.group == "web" and isinstance(q, FlatPart)]
-        assert min(lengths) >= b.WEB_PIECE_MIN - 1e-6, (shorter, lengths)
+        assert min(lengths) > b.WEB_PIECE_MAX / 2, (shorter, lengths)
 
 
 def test_nose_is_the_outer_section_less_the_sheet():

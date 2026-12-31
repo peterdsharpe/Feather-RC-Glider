@@ -454,8 +454,8 @@ def test_nesting_refuses_a_part_longer_than_a_sheet():
 
 def test_mats_fit_the_cricut(a_strip):
     """Of the real wing's mats (the reviewed ones held 12 in of sheets, and web pieces cut to their edges): the wood at most
-    11 in wide, every cut inside the 10.5 x 23.5 in that the knife blade cuts and 1/4 in inside its own sheet; a web piece as
-    long as that leaves, 88 mm; and the sheets that are too thin for Cricut's list also full size, to cut by hand."""
+    11 in wide, every cut inside the 10.5 x 23.5 in that the knife blade cuts and 1/4 in inside its own sheet; a web piece short
+    enough to come off the mat whole; and the sheets that are too thin for Cricut's list also full size, to cut by hand."""
     from feather.cad import builtup
 
     parts = builtup.parts(a_strip)
@@ -469,7 +469,10 @@ def test_mats_fit_the_cricut(a_strip):
             assert pl.outline[:, 1].min() >= y0 + 6.35 - 1e-6 and pl.outline[:, 1].max() <= y0 + m.sheet_widths[pl.sheet] - 6.35 + 1e-6, pl.name
             assert pl.outline[:, 0].min() >= 6.35 - 1e-6 and pl.outline[:, 0].max() <= m.size[0] - 6.35 + 1e-6, pl.name
     webs = [np.ptp(p.outline[:, 0]) for p in parts if p.group == "web" and isinstance(p, FlatPart)]
-    assert max(webs) == pytest.approx(88.0) and nesting.ROOM[1] == 88.0
+    assert max(webs) <= builtup.WEB_PIECE_MAX + 1e-6 and nesting.ROOM[1] == 88.0
+    for m in mats:  # The sheets to lay on it, as the bill counts them
+        n = m.sheets_used()
+        assert f"{n} sheet{'s' if n > 1 else ''} of wood on the mat" in nesting.legend(m)
     dbox = [p for p in parts if p.group == "dbox"]
     assert dbox and not nesting.on_cricuts_list(dbox[0].thickness)
     by_hand = {pl.part.name for m in nesting.pattern_sheets(parts) for pl in m.placed}

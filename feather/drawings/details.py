@@ -264,7 +264,7 @@ def sheet_wing_mount(params, perf, ctx):
     x_t, y_t = dr.EDGE + 9.75, page.top - 1.05
     page.text((x_t, y_t), "What it is sized for, and what each part holds (ultimate loads, times 1.15 for a fitting)", weight="bold")
     rows = [f"{'case':26s} {'part':34s} {'load':>7s} {'holds':>8s} {'margin':>6s}"]
-    rows += [f"{r['case']:26s} {r['part'].replace(' [N mm]', ''):34s} {r['load']:5.0f} N{'mm' if 'mm]' in r['part'] else '  '} {r['strength']:5.0f} {r['margin']:6.1f}" for r in wing_mount.margins(params, perf.get("dive_speed", 10.0)) if r["margin"] < 20]
+    rows += [f"{r['case']:26s} {r['part'].replace(' [N mm]', ''):34s} {r['load']:5.0f} N{'mm' if 'mm]' in r['part'] else '  '} {r['strength']:5.0f} {np.floor(100 * r['margin']) / 100:6.2f}{'  UNDER 1: TOO WEAK' if r['margin'] < 1 else ''}" for r in wing_mount.margins(params, perf.get("dive_speed", 10.0)) if r["margin"] < 20]
     page.text((x_t, y_t - 0.18), "\n".join(rows), size=dr.FONT - 1.5, va="top")
     q = wing_mount.loads(params, perf.get("dive_speed", 10.0))
     y_t -= 0.35 + len(rows) * 0.125
@@ -664,6 +664,8 @@ def sheet_tail_linkage(params, perf, ctx):
     Q = _draw_faceted(page, shapes, "side", o, s)
     page.text((dr.EDGE + 0.5, page.top - 0.72), f"Side view, {n2:g}:1", weight="bold")
     page.dimension(Q([x0, bb.zmin]), Q([x1, bb.zmin]), -0.2, f"{x1 - x0:.1f}", text_side=1)
+    x_e = tail.print_front(params)
+    page.leader(Q([x_e, zb + a["bore_radius"]]), Q([x0 - 12, zb + 0.55 * (top - zb)]), "E: the guides are\nmeasured from here")
     xs = tail.strap_stations(params)
     page.dimension(Q([xs[0], bb.zmin]), Q([xs[1], bb.zmin]), -0.5, f"straps {xs[1] - xs[0]:.1f}", text_side=1)
     o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), Q([0, bb.zmin])[1] - 1.05 - s * wide.ymax])
@@ -771,7 +773,9 @@ def sheet_tail_linkage(params, perf, ctx):
         w = tail.guide_length / 2
         page.polygon([R([x - w, zb + 2]), R([x + w, zb + 2]), R([x + w, z + 1.1]), R([x - w, z + 1.1])], lw=dr.THIN, fill=FILL["printed"], zorder=5)
     page.line([R(q) for q in line[:, [0, 2]]], color="#303030", lw=1.0, zorder=6)
-    page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image. Measure the guides' places ahead of the tail adapter's front edge", weight="bold")
+    page.line([R([x_e, zb - 4]), R([x_e, zb + 14])], color=dr.DIM, lw=dr.THIN, zorder=7)
+    page.text(R([x_e, zb + 15]), "E", ha="center", weight="bold")
+    page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image. Measure the guides' places from the tail print's foremost edge, E", weight="bold")
     ahead = {f"guide {k + 1}": f"\n{v:.1f} ahead" for k, v in enumerate(tail.guide_distances(params))}
     marks = [(line[0, 0], "servo", "left"), *[(x, f"wing mount, {k}", "center") for x, k in zip(tail.rod_passage(params)[0][::2], ("front", "rear"))], *[(x, f"guide {k + 1}", "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
     ends = [-np.inf, -np.inf]  # Of each row of labels: a label that would touch its neighbour goes a row lower
@@ -791,7 +795,7 @@ def sheet_tail_linkage(params, perf, ctx):
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)
         notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "
-                  f"an upper bound), and {q['friction']:.2f} of friction, bent as it is: 1.5 times the most is the servos' test, {tail.servo_test_load(params, perf):.0f} g. Between guides it buckles at {q['buckling']:.2f} N",
+                  f"an upper bound), and {q['friction']:.2f} of friction, bent as it is. The servos' test, {tail.servo_test_load(params, perf):.0f} g, is 1.5 times {max(q['full'], q['dive']):.2f} N and the friction, the most within the flying limits; full throw at the dive speed, which they rule out, would ask {1.5 * (q['dive_full'] + q['friction']) / hw.g * 1e3:.0f} g. Between guides it buckles at {q['buckling']:.2f} N",
                   f"- Free play {q['play']:.2f} deg of the ruddervator, if each hole is {tail.hole_play:g} mm wider than its wire (judged). At the dive speed the rod gives {q['give']:.1f} deg"]
     _note(page, (dr.EDGE, min(page.bottom + 0.3, low)), notes, 118)
     return [page]

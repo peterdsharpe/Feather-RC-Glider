@@ -116,10 +116,13 @@ TAB_APART = 3.5  # Least between a rib's two tabs [mm] (judged: the jig's two ra
 TAB_EDGE = 0.5  # A tab keeps this far from the end of its rib's balsa [mm] (judged)
 TAB_OVERLAP = 0.25  # Of the rib's local depth, how far a tab's rectangle reaches into the rib to fuse with it (judged)
 FILM_GLUE_MARGIN = 5.0  # All round a film's pattern [mm] (judged, as the brief says)
+FILM_LINE = 20e-3  # [kg/m^2] Of dry film adhesive where it is brushed on (judged)
 DEPTH_MIN = 0.05  # Thinner than this [mm], a rib tail is not cut (judged: the Cricut's knife can't)
 # The shallowest web that is cut, its grain vertical: as the shallowest rib tail (judged there: 1.0 mm)
 WEB_DEPTH_MIN = hw.rib_tail_depth_min * MM
-WEB_PIECE_MIN = 10.0  # A last web piece shorter than this [mm] is not cut: the wedge starts at the last joint (judged)
+WEB_PIECE_MAX = 30.0  # Of a web piece along the span [mm] (judged: longer, a strip 1 to 2 mm high with its grain across it snaps on its way off the mat)
+WEDGE_MIN = 0.3  # Thinner than this [mm] the wedge outboard of the web is not sanded: epoxy with microballoons fills the rest (judged)
+FILLER_DENSITY = 700.0  # [kg/m^3] Of that epoxy (judged)
 RIB_CAP_SCARF = 3.0  # Of the rib caps' aft ends ahead of the trailing-edge strip, at least [mm] (judged: 10:1 or so)
 JOINT_RAMP = 8.0  # Behind the spar caps, over which a top rib cap sinks under the D-box's sheet [mm] (judged: a slope of 1:30)
 JOINT_LAP = hw.rib_joint_lap * MM
@@ -880,9 +883,15 @@ def brace_note(params) -> str:
     bond = (f"each cap's {FITTING_FACTOR} x {b['force']:.0f} N through {b['bond_area']:.1f} mm^2 of epoxy at {BRACE_BOND_STRENGTH / 1e6:.0f} MPa "
             f"(judged), margin {b['bond_margin']:.2f} (at least {BRACE_BOND_MARGIN:g})")
     first, then = (plate, bond) if b["plate_margin"] <= b["bond_margin"] else (bond, plate)
-    weak = b["bond_margin"] < BRACE_BOND_MARGIN or b["plate_margin"] < BRACE_MARGIN
+    weak = weak_joint(params)
     return (f"root ultimate moment {b['moment']:.2f} N m, with {FITTING_FACTOR} for a fitting (CS 22.625): {first}; {then}"
             + ("; TOO WEAK: no flat plate carries it with those margins" if weak else ""))
+
+
+def weak_joint(params) -> list:
+    """[(part, margin, the least asked)] of the root joint's parts that are under it, to the two decimals that the sheets give."""
+    b = _brace(params)
+    return [(part, m, least) for part, m, least in (("the brace's plate", b["plate_margin"], BRACE_MARGIN), ("the brace's glue on the caps", b["bond_margin"], BRACE_BOND_MARGIN)) if np.round(m, 2) < least]
 
 
 def brace_trial_depth(params) -> float:
@@ -1268,13 +1277,47 @@ def film_pull(params) -> float:
     return max(0.0, tension * max(curvature) * float(rib_stations(params)[1]) * 1e-3)
 
 
+def film_line_mass(params) -> float:
+    """What the film's adhesive weighs in a line on the top cap of every rib between the root's and the tip's, both halves [kg]: under what the mass model's figure
+    (`hw.mylar_adhesive_areal_density`, for the frame's edges) can tell."""
+    lengths = [st.x_te - st.x_cap_aft for st in (station(params, float(y)) for y in rib_stations(params)[1:-1])]
+    return 2 * float(np.sum(lengths)) / MM * hw.rib_cap_width * FILM_LINE
+
+
 def web_span(params) -> tuple:
-    """(y0, y1, y2) [mm]: the web runs from y0, where its end, cut square to a swept spar, clears the brace's, to y1, where the caps leave it `WEB_DEPTH_MIN` (or the
-    last joint of its pieces, as long as the Cricut cuts across a sheet, within `WEB_PIECE_MIN` of there), and the sanded wedge from there to
-    y2, the caps' end, or where they meet."""
-    hs = _half_span(params)
-    brace, y_end = _brace(params), float(cap_layer_ends(params)[0])
-    y0 = brace["y1"] + station(params, 0.0).t_web / 2 * abs(np.sin(np.arctan(brace["slope"])))
+    """(y0, y1, y2) [mm]: the web runs from y0, just clear of the brace's end, to y1, where the caps leave it `WEB_DEPTH_MIN`, and the sanded wedge from there to
+    y2, the caps' end, or where they leave it `WEDGE_MIN`."""
+    y0, (y1, y2, _) = _web_start(params), _gap_ends(params)
+    return y0, y1, y2
+
+
+def _web_start(params) -> float:
+    """Where the web starts along the half [mm]: its end, cut square to a swept spar, clears the brace's."""
+    brace = _brace(params)
+    return brace["y1"] + station(params, 0.0).t_web / 2 * abs(np.sin(np.arctan(brace["slope"])))
+
+
+def web_filler(params) -> tuple:
+    """(y0, y1, mass) [mm, kg]: where thickened epoxy fills between the caps, from the wedge's end to theirs or to where they meet, and what it weighs in both halves."""
+    _, y0, y1 = _gap_ends(params)
+    if y1 < y0 + 1:
+        return y0, y0, 0.0
+    y = np.linspace(y0, y1, 50)
+    area = np.trapezoid([max(station(params, q).h_web, 0.0) for q in y], y) * np.sqrt(C.settings_of(params).le_strip_area) * MM  # As wide as the wedge
+    return y0, y1, 2 * float(area) * 1e-9 * FILLER_DENSITY
+
+
+def web_note(params) -> str:
+    """Why the web is in short pieces, and what their joints cost: for the spar's sheet."""
+    pieces = [p for p in parts(params) if p.name.startswith("web_") and p.group == "web" and isinstance(p, FlatPart)]
+    long = max(float(np.ptp(p.outline[:, 0])) for p in pieces)
+    return (f"The web is in {len(pieces)} pieces a half, {long:.0f} long: with its grain upright, a longer one snaps coming off the mat (judged). A butt between two, glued with CA, costs no strength: the shear crosses it along the grain, "
+            f"as it crosses every other upright line of the web, and CA holds more than the balsa. Left dry, it would: each piece's ends then carry less over about its own height, some {station(params, 0.0).h_web / long:.0%} of its length")
+
+
+def _gap_ends(params) -> tuple:
+    """Where along the half [mm] the gap between the caps first is under `WEB_DEPTH_MIN`, `WEDGE_MIN` and `DEPTH_MIN`, or the caps' end."""
+    y0, y_end = _web_start(params), float(cap_layer_ends(params)[0])
     y = np.unique(np.r_[np.linspace(y0, y_end, 400), cap_layer_ends(params)[1:] + 1e-3])
     y = y[(y >= y0) & (y <= y_end)]
     h = np.array([Station(params, q).h_web for q in y])
@@ -1286,13 +1329,7 @@ def web_span(params) -> tuple:
         k = low[0]
         return y0 if k == 0 else float(np.interp(-depth, [-h[k - 1], -h[k]], [y[k - 1], y[k]]))
 
-    y1 = until(WEB_DEPTH_MIN)
-    along = np.hypot(station(params, hs).x_spar - station(params, 0.0).x_spar, hs)
-    width = ROOM[1] * hs / along
-    joint = width * np.floor(y1 / width)
-    if y1 < y_end and y1 - max(joint, y0) < WEB_PIECE_MIN:
-        y1 = max(joint, y0)
-    return y0, y1, until(DEPTH_MIN)
+    return until(WEB_DEPTH_MIN), until(WEDGE_MIN), until(DEPTH_MIN)
 
 
 def _rib_body(st: Station, brace=None, wedge=False):
@@ -1732,11 +1769,11 @@ def _build(params):
     p0, p1 = np.array([root.x_spar, 0.0]), np.array([tip.x_spar, hs])
     along = np.linalg.norm(p1 - p0)
     u_hat = np.array([(p1 - p0)[0], (p1 - p0)[1], 0.0]) / along
-    width = ROOM[1]
     eps = 1e-3
     web_from, web_to, fill_to = web_span(params)
+    joints = np.linspace(web_from, web_to, 1 + max(1, int(np.ceil((web_to - web_from) * along / hs / WEB_PIECE_MAX - 1e-6)))) * along / hs  # Of the web's pieces, all as long
     y_web = np.unique(np.r_[np.linspace(0, hs, 97), np.asarray(geo.wing_stations(params)) * hs, ends - eps, ends + eps,
-                            np.arange(0, along, width) * hs / along, web_from, web_to])
+                            joints * hs / along, web_from, web_to])
     y_web = y_web[(y_web >= 0) & (y_web <= hs)]
     tops, bots = [], []
     for y in y_web:
@@ -1746,8 +1783,7 @@ def _build(params):
     tops, bots = np.array(tops), np.array(bots)
     u_all = y_web * along / hs
     extra["web_area"] = 0.0
-    for m, u0 in enumerate(np.arange(0, along, width)):
-        u1 = min(u0 + width, along)
+    for m, (u0, u1) in enumerate(zip(joints, joints[1:])):
         k = (u_all >= u0 - 1e-9) & (u_all <= u1 + 1e-9)
         u, top, bot = u_all[k] - u0, tops[k], bots[k]
         ok = np.r_[False, (y_web[k] >= web_from) & (y_web[k] <= web_to) & (top - bot > DEPTH_MIN), False].astype(int)

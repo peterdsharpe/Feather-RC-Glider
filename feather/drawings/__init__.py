@@ -53,6 +53,7 @@ from feather import geometry as geo  # noqa: E402
 from feather import hardware as hw  # noqa: E402
 from feather import repairs  # noqa: E402
 from feather.cad import bom  # noqa: E402
+from feather.cad import nesting  # noqa: E402
 from feather.cad import wing  # noqa: E402
 from feather.cad.parts import FlatPart, SolidPart, StockPart  # noqa: E402
 from feather.drawings import sequence, standin  # noqa: E402
@@ -188,7 +189,7 @@ def judged_constants(kind: str, standin_parts: bool = False) -> list[tuple[str, 
 # The judged numbers that whoever builds or flies the airplane can measure or act on, for the notes; the others stay in the code. (module, name),
 # what it is, its value as text (from the source's), why that, what to do about it
 TO_CHECK = (
-    ("cad.tail", "servo_stroke", "the servos' stroke, at the least", lambda v: f"{v:g} mm", "not published; Spektrum's like it give 7 to 9", "measure it: the tail's throws need it"),
+    ("cad.tail", "servo_stroke", "the servos' stroke, at the least", lambda v: f"{v:g} mm, assumed", "not published; Spektrum's like it give 7 to 9", "measure it: the bench tests say how much the tail needs"),
     ("cad.pod", "prop_hub_screws", "between the spinner's two screws", lambda v: f"{v:g} mm", "usual on motors with a 1.5 mm shaft", "measure the spinner; if it differs, drill the hub through the spinner's holes"),
     ("cad.pod", "motor_bolt_length", "the motor's bolts, under the head", lambda v: f"{v:g} mm", "a longer one can touch the windings", "measure the depth of the motor's holes"),
     ("cad.pod", "antenna", "the receiver's antenna", lambda v: f"{v['length']:g} mm", "a quarter wave at 2.4 GHz; not published", "measure it; never cut it"),
@@ -202,15 +203,15 @@ TO_CHECK = (
     ("cad.wing_mount", "nylon_strength", "the wing's nylon screws, in tension", lambda v: f"{v / 1e6:g} MPa", "data sheets give 80 dry, 50 to 60 in moist air", "snug, no more; change a screw that has stretched"),
     ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
     ("cad.wing_mount", "nose_strike", "a landing on the nose", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "after a harder one look at the mount and its glue"),
-    ("cad.wing_mount", "handling_force", "a push on a wing's tip, held by the grip", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "steady the wing with the other hand"),
+    ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
     ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
     ("cad.pod", "cell_band", "the battery's rubber bands, stretched", lambda v: f"{v['stretch']:g} times", "about 1 N in each strand", "shake it: the battery may not move"),
-    ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess, not tried", "weigh the books; try it on an offcut"),
+    ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess", "weigh the books; try it on an offcut"),
     ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "the ruddervator must fall freely"),
     ("cad.tail", "hole_play", "a hole wider than the wire in it", lambda v: f"{v:g} mm", "the tail's free play comes from it", "drill to the wire; no shake"),
     ("cad.tail", "trim_step", "a click of trim moves the rod", lambda v: f"{v:g} mm", "0.5% of the servos' stroke", "watch a ruddervator over 10 clicks"),
-    ("cad.tail", "adjuster_range", "what the front wire's V gives", lambda v: f"{v:g} mm either way", "a guess, not tried", "try it on a spare wire first"),
+    ("cad.tail", "adjuster_range", "what the front wire's V gives", lambda v: f"{v:g} mm either way", "a guess", "try it on a spare wire first"),
 )
 
 
@@ -586,7 +587,7 @@ def model_total(params, parts) -> float:
 
 def sheet_general(params, perf, ctx):
     perf = dict(perf, mass=model_total(params, ctx["parts"]))  # The mass sheet's total
-    sheet, n = drawing.general_arrangement(params, perf, title=ctx["meta"]["name"], subtitle=ctx["meta"]["design"], mass_table=False)
+    sheet, n = drawing.general_arrangement(params, perf, title=ctx["meta"]["name"], subtitle=ctx["meta"]["design"], mass_table=False, parts=ctx["parts"])
     page = Page("General arrangement", PORTRAIT, f"1:{n:g}", sheet=sheet)
     page.block_left = True
     # Under the notes, right of the title block: under the table that it explains, it runs into a short wing's tail
@@ -661,7 +662,7 @@ def sheet_plan(params, perf, ctx):
         page.text((a[0], y_dim), f"{yb:.0f}", rotation=90, ha="center", va="top", size=FONT - 0.5)
     page.text((EDGE, y_dim), "panel breaks, y:", va="top", size=FONT - 0.5)
     legend = []
-    # Spar cap layer ends and web / D-box joints
+    # Spar cap layer ends and the D-box's joints (the web's, many, are on the spar schedule)
     marks = []
     for p in _of(parts, "spar_cap", kind=StockPart):
         _, y1 = _stock_ends(p)
@@ -674,15 +675,11 @@ def sheet_plan(params, perf, ctx):
         q = P(float(geo.spar_x(params, y1 / b2)) * MM, y1)
         page.ax.plot(*q, marker="|", ms=9, color="k", zorder=6)
         legend.append(f"| cap layers end at y {y1:.1f}: " + ", ".join(sorted(set(labels))))
-    for group, xf, name in (("web", None, "web joint"), ("dbox", "le", "D-box joint")):
-        spans = sorted(_flat_span(p) for p in _of(parts, group, kind=FlatPart))
-        joints = sorted({round(a, 1) for a, _ in spans if a > b2 / 100})  # The first pieces start at the root, canted
-        for j in joints:
-            xj = float(geo.spar_x(params, j / b2)) * MM if xf is None else wing.section(params, j / b2)[0][0]
-            q = P(xj, j)
-            page.ax.plot(*q, marker="x" if group == "web" else "+", ms=4, color="k", mew=THIN * 1.5, zorder=6)
-        if joints:
-            legend.append(f"{'x' if group == 'web' else '+'} {name}s at y " + ", ".join(f"{j:.1f}" for j in joints))
+    joints = sorted({round(a, 1) for a, _ in map(_flat_span, _of(parts, "dbox", kind=FlatPart)) if a > b2 / 100})  # The first pieces start at the root, canted
+    for j in joints:
+        page.ax.plot(*P(wing.section(params, j / b2)[0][0], j), marker="+", ms=4, color="k", mew=THIN * 1.5, zorder=6)
+    if joints:
+        legend.append("+ D-box joints at y " + ", ".join(f"{j:.1f}" for j in joints))
     gussets = [p for p in _of(parts, "brace", kind=FlatPart) if p.name.startswith("gusset_")]
     if gussets:
         for p in gussets:
@@ -920,17 +917,18 @@ def sheet_sections(params, perf, ctx):
     b2 = params["span"] / 2 * MM
     pages = []
     for label, frac in (("root", 0.0), ("mid-span", 0.5), ("tip", 0.95)):
+        where = "near the tip" if label == "tip" else f"at the {label}"  # (The last is cut a little inboard, where the section is whole)
         y = frac * b2
         layers = section_layers(params, y)
         outer = wing.section(params, frac)
         x0, x1 = outer[0][0], outer[0][-1]
         z0, z1 = outer[2].min(), outer[1].max()
-        page = Page(f"Section at the {label}", TABLOID, "")
+        page = Page(f"Section {where}", TABLOID, "")
         room = (page.width - 0.3, 2.3)
         n, s = _enlarge((x1 - x0, z1 - z0), room)
         enl = s * IN >= 1
         page.scale = f"{_scale_text(n, enl)}; details as marked"
-        page.heading(f"Section at the {label}, y = {y:.1f} (scale {_scale_text(n, enl)}; details as marked)",
+        page.heading(f"Section {where}, y = {y:.1f} (scale {_scale_text(n, enl)}; details as marked)",
                      "As built, in the rib's plane: x aft, z up. Film and skins are thinner than the line: their thickness is in the table."
                      + (" Aft of the spar the bottom is open." if params["wing_construction"] in ("A", "H") else "")
                      + (f"\n{_station_airfoil_note(params, frac)}" if geo.has_tip_airfoil(params) else ""))
@@ -1003,7 +1001,7 @@ def sheet_spar(params, perf, ctx):
     page.scale = f"1:{n:g} along the span"
     sv = con.settings_of(params)
     page.heading(f"Spar schedule: caps of {sv.cap_stock} carbon, web of {sv.web_sheet * MM:.3g} mm balsa (grain vertical)",
-                 f"Span axis at 1:{n:g}; layer 1 lies against the skin and is the longest; each layer from the root to its end.")
+                 f"Span axis at 1:{n:g}; " + ("layer 1 lies against the skin and is the longest; each layer from the root to its end." if len(caps) > 2 else "one layer a cap, from the root to its end."))
     x_root = EDGE + 1.3
     yc = page.top - 0.75 - 0.14 * len(caps) / 2
 
@@ -1032,7 +1030,7 @@ def sheet_spar(params, perf, ctx):
     for k, p in enumerate(webs):
         y0, y1 = _flat_span(p)
         page.ax.add_patch(mpatches.Rectangle((x_root + s * y0, yw), s * (y1 - y0), 0.25, fc=COLORS["web"], ec="k", lw=THIN))
-        label = f"W{k}"  # The pieces of web; the wedge outboard of them below
+        label = nesting.code(p.name)  # The pieces of web; the wedge outboard of them below
         if s * (y1 - y0) > (len(label) + 1) * CHAR * (FONT - 1.5) / FONT:  # Inside its box, if it fits
             page.text((x_root + s * (y0 + y1) / 2, yw + 0.125), label, ha="center", va="center", size=FONT - 1.5)
         else:  # Below a narrow box, staggered so that neighbours do not collide
@@ -1052,7 +1050,7 @@ def sheet_spar(params, perf, ctx):
     for k, p in enumerate(webs):
         y0, y1 = _flat_span(p)
         heights = bom.end_heights(p)
-        wrows.append([f"W{k}", f"{y0:.1f}", f"{y1:.1f}", "{:.2f}-{:.2f}".format(*heights), f"{p.thickness:.3g}", f"{p.mass() * 1e3:.3f}", p.name])
+        wrows.append([nesting.code(p.name), f"{y0:.1f}", f"{y1:.1f}", "{:.2f}-{:.2f}".format(*heights), f"{p.thickness:.3g}", f"{p.mass() * 1e3:.3f}", p.name])
     for p in _of(parts, "web", kind=StockPart):
         y0, y1 = _stock_ends(p)
         wrows.append(["wedge", f"{y0:.1f}", f"{y1:.1f}", f"{p.heights[0]:.2f}-{p.heights[-1]:.2f}", f"{p.section[0]:.3g}", f"{p.mass() * 1e3:.3f}", p.name])
@@ -1070,10 +1068,11 @@ def sheet_spar(params, perf, ctx):
                 f"the web starts at y {y0:.1f}, where the dihedral brace's arm of {b['arm']:.1f} ends, and stops at y {y1:.1f}, "
                 + (f"where it would be under {builtup.WEB_DEPTH_MIN:g} mm deep, too shallow to cut and handle with its grain "
                    f"upright (judged). From there to y {y2:.1f} a strip of 1/16 in square balsa, grain along the span, sanded "
-                   "to a wedge, fills the gap between the caps. " if y2 > y1 + 1 else "the caps' end. ")
-                + f"Brace: {builtup.brace_note(params)}.")
-        page.text((EDGE, page.bottom + 5.2 * LINE), "\n".join(textwrap.wrap(text, int(page.width / CHAR) - 6)))
-        _gusset_detail(page, params, parts, y_t - LINE * (len(wrows) + 2) if wx == EDGE else bottom, page.bottom + 6.2 * LINE)
+                   "to a wedge, fills the gap between the caps" + (f"; beyond it, to y {builtup.web_filler(params)[1]:.1f}, thickened epoxy. " if builtup.web_filler(params)[2] else ". ") if y2 > y1 + 1 else "the caps' end. ")
+                + f"{builtup.web_note(params)}. Brace: {builtup.brace_note(params)}.")
+        text = textwrap.wrap(text, int(page.width / CHAR) - 6)
+        page.text((EDGE, page.bottom + (len(text) - 0.8) * LINE), "\n".join(text))
+        _gusset_detail(page, params, parts, y_t - LINE * (len(wrows) + 2) if wx == EDGE else bottom, page.bottom + (len(text) + 0.2) * LINE)
     return [page]
 
 
@@ -1252,7 +1251,8 @@ def sheet_vtail(params, perf, ctx):
         page.line([a + [0, 0.03], a + [0, 0.2]], color=DIM, lw=THIN)
         page.text(a + [0, 0.23], f"{yy:.1f}", rotation=90, ha="center", va="bottom", size=FONT - 1.5)
     page.text(P(x_le[0], ys[1]) + [-0.12, 0.23], "breakpoints, Y:", ha="right", va="bottom", size=FONT - 1.5)
-    page.dimension(P(np.interp(y_tab, ys, x_le), y_tab), P(h, y_tab), -0.15, f"{h - np.interp(y_tab, ys, x_le):.1f}")
+    tab = np.asarray(out["fixed"], float)[:, 0]  # The piece as cut, as the bill has it: from its front, short of the hinge's gap
+    page.dimension(P(tab.min(), y_tab), P(tab.max(), y_tab), -0.15, f"{np.ptp(tab):.1f}")
     x_name = -np.inf
     for yy, name in ((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root")):
         page.line([P(pts[:, 0].min() - 4, yy), P(xmax + 4, yy)], color=DIM, lw=THIN, ls=(0, (2, 2)))
@@ -1493,7 +1493,7 @@ def _sheet_joining(params, parts) -> list:
     pts = np.concatenate([v for v, _, _ in views])
     page = Page("Tooling: joining the halves", TABLOID, "")
     ribbed = params["wing_construction"] in RIBBED
-    how = ("The halves stand on their jig tabs: both root ribs' in the root block's pockets, the tip ribs' on the stands, at the\n"
+    how = ("The halves stand on their jig tabs: both root ribs' in the joining stand's pockets, the tip ribs' on the stands, at the\n"
            f"dihedral ({params['wing_dihedral']:.2f} deg each side). A gap under a tab is twist. Cut the tabs off only when the joint has cured."
            if ribbed else
            f"The halves' datum planes lie on the V-blocks' top faces, at the dihedral ({params['wing_dihedral']:.2f} "
@@ -1897,6 +1897,9 @@ def sheet_notes(params, perf, ctx):
         adhesives.append(f"One thin coat of clear nitrate dope on the bare D-box, {hw.dbox_sealer_areal_density * 1e3:.0f} g/m^2 dry (judged): "
                          f"{_lane('builtup').sealer_mass(params) * 1e3:.2f} g, in the D-box's mass")
     check, widths = to_check_rows(kind, ctx["standin"]), (44, 28, 46, 40)
+    if perf and "aft_moment_ultimate" in perf and kind in ("A", "A'"):  # What the wing bears the other way, beside the row on fore and aft
+        q, k = repairs.loads(params, perf), next(k for k, row in enumerate(check) if row[0].startswith("a push on a wing's tip"))
+        check.insert(k + 1, ["a push on a wing's tip, up or down", f"{q['tip']:.0f} g break the outer spar, {q['root']:.0f} g the root joint", "computed, from the spar's and the joint's own margins", "never lift or press it by a tip"])
     judged = [head := _columns([["what", "value", "why", "what to do"]], widths)[0], *_columns(check, widths)]
     if ctx["standin"]:
         judged.append(f"Stand-in parts (feather.drawings.standin; the CAD lanes' modules absent): tabs {standin.TAB_WIDTH:g} mm "
@@ -1929,7 +1932,7 @@ def sheet_repairs(params, perf, ctx):
         return []
     title = "Repairs: what breaks, at what load, and what to do"
     page = Page("Repairs", TABLOID, "none")
-    page.heading(title, "Loads in grams on a kitchen scale, computed; how often (in a season of about 40 outings), times and what a break does in flight are judged. Nothing has been built yet.")
+    page.heading(title, "Loads in grams on a kitchen scale, computed; how often (in a season of about 40 outings), times and what a break does in flight are judged.")
     pages, y, chars = [page], page.top - 0.6, int(page.width / CHAR)
     widths = [15, 0, 13, 32, 54, 54, 14, 11]
     widths[1] = chars - sum(widths) - 2 * (len(widths) - 1)

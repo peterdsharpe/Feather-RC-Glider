@@ -392,10 +392,11 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
 
 
 def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Glider", subtitle: str = "",
-                        mass_table: bool = True):
+                        mass_table: bool = True, parts=()):
     """
     The sheet of `make_drawing`, unsaved: returns (sheet, n) with its scale 1:n. Without `mass_table`, the bottom
-    left corner is left free (for the drawing package's title block, which has the masses on a sheet of their own).
+    left corner is left free (for the drawing package's title block, which has the masses on a sheet of their own). `parts`: the CAD's, for what
+    the printed ones are of.
     """
     dsn = d.make_design(params)
     wing, vtail = dsn.airplane.wings
@@ -494,7 +495,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
              "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "xps_core": f"hot-wire-cut XPS (Foamular 150), {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, Polyspan-covered",
-             **{k: f"{k}: {v}" for k, v in WING_2026.items()},
+             **WING_2026,
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps,\n"
@@ -611,12 +612,14 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
             f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in prop (rigid),\n"
             f"{T['thrust'] / hw.g * 1e3:.0f} gf static thrust"
         )
+    of = {p.name: p.material for p in parts}
+    printed = f"printed: pod of {of['pod_shell_top']},\nwing mount of {of['wing_mount']}" if {"pod_shell_top", "wing_mount"} <= set(of) else "printed pod\nand wing mount"
     pod = [
         (c + [0, 0, 0.6 * r], prop_text),
         ("brick", "brick: RX, ESC and\n2 linear servos"),  # Before the motor: their leaders would cross
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
-        ("pod", "printed LW-PLA pod\nand wing mount"),
+        ("pod", printed),
     ]
     if params["wing_construction"] in WING_2026:  # The grip under the wing's pylon
         from feather.cad import wing_mount

@@ -569,8 +569,13 @@ def servo_test_load(params: dict, perf: dict) -> float:
 
 
 def guide_distances(params: dict) -> onp.ndarray:
-    """How far ahead of the tail adapter's front edge each guide's middle is [mm], front to rear: the adapter is glued before them, the wing's mount after."""
-    return adapter(params)["x_front"] - pushrod_guides(params)[:, 0]
+    """How far ahead of the tail adapter's foremost edge (`print_front`) each guide's middle is [mm], front to rear: the adapter is glued before them, the wing's mount after."""
+    return print_front(params) - pushrod_guides(params)[:, 0]
+
+
+def print_front(params: dict) -> float:
+    """x of the tail adapter's foremost edge [mm], where its ramp meets the boom: the one that a rule can be laid against."""
+    return adapter(params)["x_front"] - adapter_ramp
 
 
 def loose_guides(params: dict, slid: float = 0.0) -> list:

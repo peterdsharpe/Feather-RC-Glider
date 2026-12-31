@@ -2,7 +2,7 @@
 What breaks on Feather, at what load, what then, and how it is repaired: for the drawings' sheet and the page of the package.
 
 `loads` has what each part bears of a hand, a landing or a door frame, from the functions that size it, and by hand formulas
-where none does (each marked). Nothing has been built, so none is a measurement. `table` has the breaks with their repairs; its
+where none does (each marked). None is a measurement. `table` has the breaks with their repairs; its
 "how often" (of a season of some 40 outings and 200 landings), its times and what a break does in flight are judged. The
 order of the repairs is that of RC and free-flight builders (the sources: Gregorie's and Joyner's notes on carbon and Mylar wings;
 two threads on creased Rohacell tails, both mended with thin CA alone).
@@ -179,7 +179,7 @@ def taking_apart(params) -> list:
 
     a, b = wing_mount.glue_ring, tail.glue_ring
     return [f"Two rings of glue, {a:g} mm long, hold the pylon on the boom, at its ends; one of {b:g} mm holds the tail adapter, at its front. Nothing between them is glued.",
-            f"Warm a ring with hot air until the epoxy gives, about {HOT:.0f} C (judged): LW-ASA stands {hw.lw_asa_softens:.0f}, and the epoxy softens first. Twist, and draw the part off. If it holds, run a thin blade round the ring; the boom's fibres lie under it, so cut no deeper.",
+            f"Warm a ring with hot air until the epoxy gives, about {HOT:.0f} C (judged; it starts to soften at some {hw.lw_pla_softens:.0f}): LW-ASA stands {hw.lw_asa_softens:.0f}. Twist, and draw the part off. If it holds, run a thin blade round the ring; the boom's fibres lie under it, so cut no deeper.",
             "The tail adapter: unhook the rods at the horns first. It comes off to the rear, panels and straps with it. A new one goes on over dry thread, as in the build; do its proof load again.",
             "The pylon: the wing, the tail adapter, the rods, and the guides behind it first. The guides are cut off, and printed again. It comes off to the rear.",
             "The motor mount twists out of its thread. The brick: saw its foam tape through with a thread. The propeller's hub: warm the shaft with a soldering iron, and pull."]
@@ -190,7 +190,7 @@ def notes(params) -> list:
     at_tail, at_edge = ballast(params, params["x_tail"]), ballast(params, params["wing_chords"][0])
     return [f"Weigh each repair. A gram at the tail asks for {at_tail:.1f} g more in the nose, one at the wing's trailing edge for {at_edge:.1f}. Keep glue and tape off the ruddervators behind their hinge: weight there invites flutter.",
             "Repair only with thin CA at the field, and only what does not change the wing's twist. What does goes into its cradle at home.",
-            f"Leave it in no hot car. The pylon and the tail adapter stand {hw.lw_asa_softens:.0f} C; the pod, the wing's block and the avionics' mount soften at {hw.lw_pla_softens:.0f} to 60, and so does the epoxy. After a hot day, check that the wing's screws are snug.",
+            f"Leave it in no hot car. The pylon and the tail adapter stand {hw.lw_asa_softens:.0f} C; the pod, the wing's block and the avionics' mount soften at {hw.lw_pla_softens:.0f} to 60. The epoxy starts to soften there too: under load it creeps, though it lets a part go only near {HOT:.0f}. After a hot day, check that the wing's screws are snug.",
             "In long grass, lift it straight up. Pull it neither forward nor back: the wing is open below, and stems catch the ribs.",
             "Dew on the bare balsa twists the wing for a day. Let it dry in its cradle."]
 
@@ -215,5 +215,5 @@ def page(params, perf) -> dict | None:
 
 def keep(params) -> str:
     """What stays at home of the tools and the spares."""
-    return ("Keep at home: the two D-box cradles, the incidence gauges, the joining block and the tip stands, for any repair of the D-box, the spar or the root; the rails and rests can go, as their files remain. "
+    return ("Keep at home: the two D-box cradles, the incidence gauges, the joining stand and the tip stands, for any repair of the D-box, the spar or the root; the rails and rests can go, as their files remain. "
             "And the spares: a set of ribs, two tail panels, the prints, four lengths of trailing edge")
