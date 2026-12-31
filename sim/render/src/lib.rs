@@ -1,19 +1,36 @@
 //! Feather's world on the screen, by WebGPU. `Renderer` owns the frame: the light, the shadows, the G-buffer, the picture's making. What
 //! stands in the world are `Layer`s, each in a file of its own.
 
+pub mod airlines;
 pub mod airplane;
 pub mod assets;
+pub mod clouds;
+pub mod eye;
 pub mod frame;
 pub mod gpu;
+pub mod grass;
+mod grass_heads;
+pub mod picture;
 pub mod renderer;
 pub mod scene;
+pub mod sky;
 pub mod terrain;
+pub mod times;
 
 pub use assets::Assets;
-pub use renderer::Renderer;
+pub use renderer::{Level, Quality, Renderer};
 pub use scene::{Camera, Scene, Thermal};
 
 /// Every shader of the crate, for the test that parses them without a browser.
 pub fn shaders() -> Vec<gpu::Source> {
-    [renderer::SHADERS, assets::MIPS, terrain::SHADERS, airplane::SHADERS].concat()
+    [
+        picture::SHADERS,
+        assets::MIPS,
+        sky::SHADERS,
+        terrain::SHADERS,
+        airplane::SHADERS,
+        grass::SHADERS,
+        airlines::SHADERS,
+    ]
+    .concat()
 }
