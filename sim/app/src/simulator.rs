@@ -94,7 +94,7 @@ impl Simulator {
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
-        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
+        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
         Ok(Simulator {
@@ -221,7 +221,7 @@ impl Simulator {
 
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
-        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians() };
+        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians(), ..Default::default() };
         self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time);
         self.assist = Assist::new(self.assist.help, self.assist.speed);
         self.shown.forget(usize::MAX);
@@ -309,7 +309,8 @@ impl Simulator {
 
     /// Looks from a place `up` over the ground [m], toward a heading and a pitch, with a vertical field of view [rad]: for pictures of the world.
     pub fn stand(&mut self, x: f64, y: f64, up: f64, heading: f64, pitch: f64, fov: f64) {
-        self.stood = self.stand.is_none_or(|s| s != [x, y, up, heading, pitch, fov]);
+        let step = |s: [f64; 6]| (s[0] - x).abs() + (s[1] - y).abs() + (s[2] - up).abs() + (s[3] - heading).abs() + (s[4] - pitch).abs();
+        self.stood |= self.stand.is_none_or(|s| step(s) > 0.5); // By small steps the view moves, and does not jump
         self.stand = Some([x, y, up, heading, pitch, fov]);
     }
 

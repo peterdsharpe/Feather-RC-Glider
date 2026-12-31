@@ -17,6 +17,7 @@ use std::f64::consts::PI;
 use super::power::Motor;
 use super::shape::{Shape, FLEX, MEMORIES, PANEL, STEP, STRIPS, WAYS, WING};
 use super::tables::interpolate;
+use super::vortex::add_flow;
 
 /// What each strip remembers.
 pub const LAGS: usize = 7 + MEMORIES;
@@ -62,12 +63,12 @@ pub struct Around {
     pub smooth: f64,
 }
 
-/// The controls at the surfaces [rad, trailing edge down], left and right; the propeller; and which halves of the wing are whole.
+/// The controls at the surfaces [rad, trailing edge down], left and right; the propeller; and which are whole of the wing's halves and the tail's panels.
 #[derive(Clone, Copy, Debug)]
 pub struct Setting {
     pub ruddervators: [f64; 2],
     pub motor: Motor,
-    pub whole: [bool; 2],
+    pub whole: [bool; 4],
 }
 
 #[derive(Clone, Debug)]
@@ -143,10 +144,9 @@ fn kirchhoff(f: f64) -> f64 {
     ((1.0 + f.max(0.0).sqrt()) / 2.0).powi(2)
 }
 
-/// A cylinder's drag across the flow (AeroSandbox's fit, below its drag crisis).
+/// A cylinder's drag across the flow, below its drag crisis (White, Viscous Fluid Flow, eq. 3-225).
 fn cylinder(reynolds: f64) -> f64 {
-    let x = reynolds.max(1e-3).log10();
-    10f64.powf(-0.698_949 * x + 1.046_519) + 0.704_423 + 0.084_650 * x
+    1.0 + 10.0 / (reynolds * reynolds).max(1e-3).cbrt()
 }
 
 pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out: &mut Loads) {
@@ -163,9 +163,9 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
     let of = |r: std::ops::Range<usize>| std::array::from_fn(|k| &m.lags[CIRCULATION + k][r.clone()]);
     shape.wing.induced(of(0..WING), &mut turn[..WING], &mut seen[..WING]);
     shape.tail.induced(of(WING..STRIPS), &mut turn[WING..], &mut seen[WING..]);
-    let tail = &m.lags[CIRCULATION + 1][WING..];
-    for i in 0..WING {
-        let v = shape.tail_on_wing[i * 2 * PANEL..(i + 1) * 2 * PANEL].iter().zip(tail).map(|(a, g)| a * g).sum::<f64>();
+    let mut from_tail = [0.0; WING];
+    add_flow(&shape.tail_on_wing, &m.lags[CIRCULATION + 1][WING..], &mut from_tail);
+    for (i, v) in from_tail.into_iter().enumerate() {
         turn[i] += v;
         seen[i] += v;
     }
@@ -233,9 +233,10 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         let moment = static_moment + lift * 0.135 * (f - on); // The center of pressure moves back with the separation (Leishman and Beddoes, K1)
         if is_wing {
             drag += s.rib_drag / speed.max(0.3).sqrt();
-            if !setting.whole[(i >= WING / 2) as usize] {
-                (lift, drag) = (0.0, 0.3); // A broken panel trails and flutters
-            }
+        }
+        let part = if is_wing { (i >= WING / 2) as usize } else { 2 + (i >= WING + PANEL) as usize };
+        if !setting.whole[part] {
+            (lift, drag) = (0.0, 0.3); // A broken panel trails and flutters
         }
         let q = 0.5 * rho * speed * speed;
         for k in 0..MEMORIES {
@@ -244,11 +245,13 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         }
         // The aft section yields to the pressure on it, as the design has it
         let yielded = -(s.aft_turn + s.aft_compliance * q * s.chord * s.chord * aft);
-        out.targets[AFT][i] = yielded / (1.0 + (yielded / AFT_MOST).powi(4)).powf(0.25);
+        out.targets[AFT][i] = yielded / (1.0 + (yielded / AFT_MOST).powi(4)).sqrt().sqrt();
         out.speeds[AFT][i] = 1.0 / AFT_TIME;
 
-        // The flow's direction at the quarter chord, with what the wakes turn it by
-        let through = lifted + turn[i] + late + arrived;
+        // The lift is normal to the flow at the middle of the chord, with what the wakes turn it by: there the circulation and the air that goes along
+        // share the force of a turning plate, and a plate that circles steadily takes no power (Milne-Thomson, Theoretical Hydrodynamics, sec. 9.53)
+        let middle = base + rates.cross(forward * s.middle);
+        let through = turn[i] + late + arrived - middle.dot(up);
         let length = (ahead * ahead + through * through).sqrt().max(1e-6);
         let along = (forward * ahead - up * through) / length;
         let across = (up * ahead + forward * through) / length;
@@ -259,14 +262,15 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         let mut about = q * s.chord * s.chord * s.width * moment - rho * PI / 16.0 * speed * s.chord.powi(3) * pitching * s.width;
         about += force.dot(up) * s.quarter;
         // The momentum of the air that it takes along, as the strip turns under it
-        let middle = base + rates.cross(forward * s.middle);
         let swing = rates.cross(up);
         let place = at + forward * s.middle;
         let turning = m.rates.cross(m.rates.cross(place)).dot(up) + middle.dot(swing);
         let taken = (up * turning + swing * middle.dot(up)) * (-rho * s.air);
         about += taken.dot(up) * s.middle;
         force += taken;
-        out.push(&s.piece, at, DVec3::ZERO, force, s.axis * about);
+        // Munk's moment, but for its part about the strip's axis, which is in the section's own
+        let across_it = forward * (rho * s.air * middle.dot(up) * middle.dot(s.axis));
+        out.push(&s.piece, at, DVec3::ZERO, force, s.axis * about + across_it);
         if is_wing {
             out.wing += force;
             out.profile += sheet;
@@ -332,5 +336,15 @@ pub fn share(z: f64) -> f64 {
 
 /// The memory after the part `time` of a step.
 pub fn remember(from: &Lags, loads: &Loads, time: f64) -> Lags {
-    std::array::from_fn(|k| std::array::from_fn(|i| from[k][i] + (loads.targets[k][i] - from[k][i]) * share(loads.speeds[k][i] * time * STEP)))
+    #[cfg(test)]
+    let hurried = |k: usize| time * HURRY.with(|h| h.get()).min(if k < CIRCULATION { f64::INFINITY } else { 6.0 });
+    #[cfg(not(test))]
+    let hurried = |_| time;
+    std::array::from_fn(|k| std::array::from_fn(|i| from[k][i] + (loads.targets[k][i] - from[k][i]) * share(loads.speeds[k][i] * hurried(k) * STEP)))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How much faster than it does the air forgets: for a test of what its memory changes.
+    pub static HURRY: std::cell::Cell<f64> = const { std::cell::Cell::new(1.0) };
 }
