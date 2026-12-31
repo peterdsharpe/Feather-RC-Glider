@@ -32,6 +32,13 @@ pub struct Gpu {
     pub screen: wgpu::TextureFormat,
 }
 
+/// The vertex's number, as `@location(15)`: for what is drawn by `draw_indirect`, in place of `@builtin(vertex_index)`, with which Intel's driver
+/// (UHD Graphics, Chrome on Windows) hung in 4 of 11 starts, and without it in none of 70. For the builtin, Chrome has to hand the shader each
+/// draw's first vertex, which on Direct3D 12 the GPU writes into the root constants from the indirect buffer; that this is what the driver fails on
+/// is a guess.
+pub const NUMBERED: Option<wgpu::VertexBufferLayout> =
+    Some(wgpu::VertexBufferLayout { array_stride: 4, step_mode: wgpu::VertexStepMode::Vertex, attributes: &[wgpu::VertexAttribute { format: wgpu::VertexFormat::Uint32, offset: 0, shader_location: 15 }] });
+
 /// What a pipeline draws into.
 #[derive(Clone, Copy)]
 pub enum Into {
@@ -180,6 +187,11 @@ impl Gpu {
 
     pub fn buffer(&self, label: &str, bytes: &[u8], usage: wgpu::BufferUsages) -> wgpu::Buffer {
         self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytes, usage })
+    }
+
+    /// The numbers from 0 to `n`, for `NUMBERED`.
+    pub fn numbers(&self, n: u32) -> wgpu::Buffer {
+        self.buffer("numbers", bytemuck::cast_slice(&(0..n).collect::<Vec<_>>()), wgpu::BufferUsages::VERTEX)
     }
 
     pub fn empty_buffer(&self, label: &str, size: u64, usage: wgpu::BufferUsages) -> wgpu::Buffer {

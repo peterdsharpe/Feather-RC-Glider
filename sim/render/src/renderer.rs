@@ -612,6 +612,16 @@ mod tests {
         }
     }
 
+    /// `gpu::NUMBERED` says why.
+    #[test]
+    fn what_the_gpu_counts_is_drawn_without_builtin_numbers() {
+        for source in crate::grass::SHADERS.iter().chain(crate::trees::SHADERS) {
+            let (name, text) = crate::gpu::join(source);
+            let once = name == "trees_bake.wgsl"; // Drawn in the start alone, as many as the processor says
+            assert!(once || !text.contains("vertex_index") && !text.contains("instance_index"), "{name}");
+        }
+    }
+
     #[test]
     fn a_cascade_holds_its_slice_and_moves_by_whole_texels() {
         let c = crate::Camera::looking(DVec3::new(300.0, -20.0, 40.0), DVec3::new(0.0, 0.0, 10.0), 0.9);

@@ -14,7 +14,7 @@ fn blade_out(b: Blade, i: u32, rows: u32) -> Out {
   let height = (p.at.z - b.root.z) / max(b.more.w * 0.8, 0.03);
   return Out(globals.view_proj * vec4f(p.at, 1.0), p.at, p.along, b.side, vec4f(b.color.rgb * b.color.rgb, b.color.a), vec4f(p.t, p.across, b.more.z, height), motion_of(p.at, vec3f(b.moved, 0.0) * p.t * p.t), blade_kind(b), vec3f(0.0, 0.0, 1.0));
 }
-@vertex fn vs(b: Blade, @builtin(vertex_index) i: u32) -> Out { return blade_out(b, i, u32(b.more.y * 16.0 + 0.5)); }
+@vertex fn vs(b: Blade, @location(15) i: u32) -> Out { return blade_out(b, i, u32(b.more.y * 16.0 + 0.5)); }
 @fragment fn fs(v: Out) -> GBuffer {
   let side = vec3f(v.side, 0.0);
   let along = normalize(v.along);

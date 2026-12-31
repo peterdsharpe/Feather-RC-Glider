@@ -262,8 +262,8 @@ window.FeatherSimulator = (function () {
     watch() {
       const p = this.picture = JSON.parse(this.sim.pace()), said = this.$('[data-now]');
       if (said) said.textContent = this.pictured();
-      if (p.lost) return this.lostCard(p.level);
-      if (p.wrong && !this.pictureWrong) { this.pictureWrong = true; if (performance.now() - this.born < 20000) return this.end(null, null, p.wrong); } // Later, something small may be missing: let him fly on
+      if (p.lost) return this.end(null, null, `lost: ${p.level}`);
+      if (p.wrong && !this.pictureWrong) { this.pictureWrong = true; if (performance.now() - this.born < 20000) return this.end(null, null, `picture: ${p.wrong}`); } // Later, something small may be missing: let him fly on
       if (!p.slow || this.ready || this.prefs.told_slow) return;
       this.prefs.told_slow = true;
       this.save();
@@ -272,11 +272,6 @@ window.FeatherSimulator = (function () {
       el.innerHTML = `<button type="button" class="close" title="Close">Close</button><p><b>The simulator runs slowly on this graphics card.</b> If this is a laptop, plug it in: on its battery the graphics card is held back.${/Windows/.test(navigator.userAgent) ? ' If it has a second, faster graphics card, tell Windows 11 to use it: Settings, System, Display, Graphics, this browser (or “Add desktop app”), “GPU preference”, “High performance”. In older versions: Options, High performance. Then close all of the browser’s windows and open it again.' : ''}</p>`;
       el.querySelector('button').onclick = () => { el.remove(); this.stage.focus({ preventScroll: true }); };
       this.stage.append(el);
-    }
-    // The driver gave the graphics card up. The next start, once, at a plainer picture; all else is as the visitor had it
-    lostCard(level) {
-      keep('once', { picture: { ultra: 'high', high: 'medium' }[level] || 'low' });
-      this.end('The graphics driver stopped, and the simulator with it. Your settings are kept, and the next start uses a simpler picture.', 'Start again');
     }
     pictured() { const p = this.picture; return `Now ${p.level}, ${p.width} × ${p.height} of ${this.canvas.width} × ${this.canvas.height} pixels, ${fix(p.rate, 0)} a second${this.card ? `. Your browser names the graphics card “${this.card}”` : ''}.`; }
     resized() {
@@ -524,8 +519,8 @@ window.FeatherSimulator = (function () {
       scrollTo(before.x, before.y);
     }
 
-    // `text`: why, if it was not asked for
-    end(text, button, wrong) { this.dispose(); this.ended(text, button, wrong); }
+    // `text`: why, if it was not asked for; `failed`: what `start` would have thrown
+    end(text, button, failed) { this.dispose(); this.ended(text, button, failed); }
     dispose() {
       if (this.gone) return;
       this.gone = true;
@@ -541,8 +536,7 @@ window.FeatherSimulator = (function () {
   // The most of the picture's side as rendered over the canvas's: more pixels than 2560 x 1440 are not worth their time
   const most = (w, h) => Math.min(1, Math.sqrt(2560 * 1440 / (w * h)));
   // The graphics card as the browser names it, if it does. WebGPU's word may be blank (Firefox), and WebGL's tells no more than the family
-  async function cardOf() {
-    const { description, vendor = '', architecture = '' } = ((await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) || {}).info || {};
+  function cardOf({ description, vendor = '', architecture = '' }) {
     const gl = description || vendor ? null : document.createElement('canvas').getContext('webgl'), told = gl && gl.getExtension('WEBGL_debug_renderer_info');
     const name = description || `${vendor} ${architecture}`.trim() || (gl ? String(gl.getParameter(told ? told.UNMASKED_RENDERER_WEBGL : gl.RENDERER)).replace(/^ANGLE \([^,]*, ?|(\(0x[0-9A-F]+\) ?)?Direct3D.*$/gi, '').trim() : '');
     if (gl) gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -551,7 +545,8 @@ window.FeatherSimulator = (function () {
 
   // Most of the start is the graphics driver's: it compiles some eighty pipelines, one after another if they are asked for as wgpu does. Asked for
   // by their asynchronous call they are compiled side by side. wgpu gets a stand-in for each, that every `setPipeline` looks into: what is needed
-  // before it is there is made at once. `featherPipelines()` waits for all of them.
+  // before it is there is made at once. `featherPipelines()` waits for all of them. Not on Intel's: in 5 of 57 starts Chrome's graphics process
+  // came down with a corrupted heap, and in none of 97 with one after another.
   function sideBySide() {
     const made = [];
     for (const kind of ['Render', 'Compute']) {
@@ -568,6 +563,19 @@ window.FeatherSimulator = (function () {
     if (!window.featherPipelines) window.featherPipelines = () => Promise.all(made.splice(0));
   }
 
+  // Rejects when the graphics card is lost that is asked for next: the module cannot say so, as it may come down with it
+  function loss() {
+    return new Promise((_, failed) => {
+      const all = GPUAdapter.prototype, ask = all.requestDevice;
+      all.requestDevice = async function (...how) {
+        all.requestDevice = ask;
+        const device = await ask.apply(this, how);
+        device.lost.then(() => failed('lost: '));
+        return device;
+      };
+    });
+  }
+
   function oneColor(canvas) {
     const small = document.createElement('canvas');
     [small.width, small.height] = [64, 36];
@@ -578,10 +586,11 @@ window.FeatherSimulator = (function () {
     return high.every((v, k) => v - low[k] < 8);
   }
 
-  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
+  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes. Throws `picture: ...` where
+  // the browser cannot draw it, and `lost: ` where the graphics driver stopped
   async function start(box, { files, design, kit, ended, tell }) {
-    const module = window.featherModule();
-    sideBySide();
+    const module = window.featherModule(), info = ((await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) || {}).info || {};
+    if (info.vendor !== 'intel') sideBySide();
     await module({ module_or_path: files.get('app.wasm') });
     files.delete('app.wasm');
     const steady = files.get('page-polars.json'), p = design.polar;
@@ -590,13 +599,18 @@ window.FeatherSimulator = (function () {
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
     const small = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; // A phone or tablet
-    const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('once', {}).picture || read('prefs', {}).picture || '', small, tell);
-    keep('once', {});
-    // A browser may refuse a part of the picture without a word, and show the instruments over nothing
-    sim.draw(0);
-    if (oneColor(canvas)) { sim.close(); sim.free(); throw 'picture: the whole canvas has one color'; }
+    const make = async () => {
+      const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('once', {}).picture || read('prefs', {}).picture || '', small, tell);
+      keep('once', {});
+      // A browser may refuse a part of the picture without a word, and show the instruments over nothing
+      sim.draw(0);
+      if (oneColor(canvas)) { sim.close(); sim.free(); throw 'picture: the whole canvas has one color'; }
+      return sim;
+    };
+    // What fails because the graphics card is lost may fail a moment before the browser says so
+    const sim = await Promise.race([loss(), make().catch(e => new Promise((_, failed) => setTimeout(failed, 500, e)))]);
     Flight.names = module.Simulator.telemetry_names().split(' ');
-    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(await cardOf()), table);
+    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(cardOf(info)), table);
     performance.mark('feather flies');
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;

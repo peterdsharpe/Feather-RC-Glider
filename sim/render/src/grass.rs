@@ -5,7 +5,7 @@ use glam::{Mat4, Vec4};
 use crate::{
     airplane::to_world,
     frame::{Frame, Layer, Layouts},
-    gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, HDR},
+    gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, HDR, NUMBERED},
     renderer::Level,
     grass_heads::{meshes, Vertex, KINDS},
 };
@@ -58,6 +58,7 @@ pub struct Grass {
     blades: wgpu::Buffer,
     heads: wgpu::Buffer,
     meshes: wgpu::Buffer,
+    numbers: wgpu::Buffer,
     opaque: [wgpu::RenderPipeline; 2],
     far: wgpu::RenderPipeline,
     far_group: wgpu::BindGroup,
@@ -152,7 +153,7 @@ impl Grass {
         let heads = gpu.empty_buffer("flowers", 3 * KINDS as u64 * HEAD_ROOM * HEAD_BYTES, made);
 
         let blade = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Unorm8x4, 3 => Float16x2, 4 => Float16x2, 5 => Unorm8x4];
-        let blade = [Some(wgpu::VertexBufferLayout { array_stride: BLADE_BYTES, step_mode: VertexStepMode::Instance, attributes: &blade })];
+        let blade = [Some(wgpu::VertexBufferLayout { array_stride: BLADE_BYTES, step_mode: VertexStepMode::Instance, attributes: &blade }), NUMBERED];
         let head = wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Float32];
         let mesh = wgpu::vertex_attr_array![5 => Float32x3, 6 => Float32x3, 7 => Unorm8x4];
         let head = [
@@ -168,7 +169,7 @@ impl Grass {
         let far_layout = gpu.layout("far blades", ShaderStages::VERTEX, &[bind::READ]);
         let far_group = gpu.group("far blades", &far_layout, &[blades.as_entire_binding()]);
         Self {
-            far: gpu.draw(Draw { label: "far blades", source: FAR_BLADES, vs: "vs_far", layouts: &[&layouts.land, &far_layout], ..Default::default() }),
+            far: gpu.draw(Draw { label: "far blades", source: FAR_BLADES, vs: "vs_far", layouts: &[&layouts.land, &far_layout], buffers: &[NUMBERED], ..Default::default() }),
             far_group,
             lean: gpu.compute("lean", LEAN, &[&layouts.land, &lean_layout], "main"),
             choose: gpu.compute("grass tiles", PLACE, &[&layouts.land, &tile_layout, &count_layout], "choose"),
@@ -184,6 +185,7 @@ impl Grass {
             zero,
             blades,
             heads,
+            numbers: gpu.numbers(3 * BLADE_ROOM[..=FAR].iter().sum::<u64>() as u32),
             meshes: gpu.buffer("flowers", bytemuck::cast_slice(&vertices), U::VERTEX),
             opaque: [opaque(BLADES, &blade, strip), opaque(HEADS, &head, list)],
             shadow: [shadow(BLADES_SHADOW, &blade, strip), shadow(HEADS_SHADOW, &head, list)],
@@ -194,6 +196,7 @@ impl Grass {
     /// Draws some bins of the blades, and the flowers near by or all.
     fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &[wgpu::RenderPipeline; 2], bins: std::ops::Range<usize>, far_heads: bool) {
         pass.set_pipeline(&pipelines[0]);
+        pass.set_vertex_buffer(1, self.numbers.slice(..));
         for i in bins {
             let at = BLADE_ROOM[..i].iter().sum::<u64>();
             pass.set_vertex_buffer(0, self.blades.slice(at * BLADE_BYTES..(at + BLADE_ROOM[i]) * BLADE_BYTES));
@@ -260,6 +263,7 @@ impl Layer for Grass {
         self.draw(pass, &self.opaque, 0..FAR, true);
         pass.set_pipeline(&self.far);
         pass.set_bind_group(1, &self.far_group, &[]);
+        pass.set_vertex_buffer(0, self.numbers.slice(..));
         pass.draw_indirect(&self.counts, FAR as u64 * 16);
     }
 }

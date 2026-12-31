@@ -201,6 +201,8 @@ async function fly() {
     for (let k = 0; k < 200 && !$('[data-copy]'); k++) await wait(0.05);
     out.fails.push([$('#fly [data-say]').textContent, $('[data-copy]').dataset.copy, !!$('.fly.flying')]); $('[data-copy]').remove();
   }
+  window.standInFails = 'lost'; $('#fly [data-start]').click(); await wait(1); out.lost_early = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent, !!$('[data-copy]')];
+  Explorer.TABS.fly($('#fly'));
   window.standInFails = null; $('#fly [data-start]').click();
   for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
   if (!$('.fly.flying')) throw new Error($('#fly').textContent);
@@ -233,19 +235,22 @@ async function fly() {
   flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key('Enter'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
   flight.sheet('debrief'); out.debrief = $('.sheet').textContent; flight.shut();
   key('m'); out.full = $('.fly').classList.contains('full'); key('Escape'); out.left_full = $('.fly').classList.contains('full');
-  sim.lost = true; await wait(1.5); out.lost = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent]; $('#fly [data-start]').click();
-  for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
-  return await left(out, $('.fly').viewer, window.standIn);
+  sim.lost = true; await wait(1.5); out.lost = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent];
+  sessionStorage.setItem('so far', JSON.stringify(out)); $('#fly [data-start]').click(); // It loads the page again, and starts by itself
+  await new Promise(() => {});
 }
-async function left(out, flight, sim) {
-  out.simpler = sim.level;
+async function left(out) {
+  for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
+  const flight = $('.fly').viewer, sim = window.standIn;
+  out.simpler = sim.level; out.once = localStorage.getItem('feather-sim.once');
   key('Enter'); await frames(3);
   const drawn = sim.drawn;
   document.querySelector('[role=tab][aria-controls=summary]').click(); await wait(1); out.away = sim.drawn - drawn < 5 && flight.paused;
   await wait(61); out.freed = sim.freed; out.again = !!$('#fly [data-start]');
   return out;
 }
-fly().catch(e => ({ error: String(e && e.stack || e) })).then(out => { document.body.append(Object.assign(document.createElement('pre'), { id: 'found', textContent: JSON.stringify(out) })); });
+const soFar = JSON.parse(sessionStorage.getItem('so far'));
+(soFar ? left(soFar) : fly()).catch(e => ({ error: String(e && e.stack || e) })).then(out => { document.body.append(Object.assign(document.createElement('pre'), { id: 'found', textContent: JSON.stringify(out) })); });
 """
 
 
@@ -268,7 +273,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     data["designs"]["x"]["polar"] = dict(speed=V, sink_rate=[0.23, 0.18, 0.2, 0.31, 0.6], LD=[9, 13, 14, 11, 7.5], CL=[0.98, 0.76, 0.55, 0.35, 0.21], elevator=[4, 5, 6, 6, 7])
     (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
     page = make_package.write_page(tmp_path)
-    card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 } }) } });" \
+    card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 }, __proto__: GPUAdapter.prototype }) } });" \
+           "window.GPUAdapter = class { async requestDevice() { let lose; return { lost: new Promise(done => { lose = done; }), lose }; } };" \
            "window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout;</script>"  # (The browser draws nothing in virtual time)
     page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{FLY}</script></body>"))
     run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", page.as_uri()],
@@ -282,7 +288,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     for (says, error, flying), what in zip(seen["fails"], ("Validation Error", "one color")):
         assert "Edge may work" in says and "Chrome " in says and what in error and "Mozilla" in error and not flying
     assert seen["focus"] and seen["stall"][:2] == [1, 2] and "prevents stalls" in seen["stall"][2] and seen["span"] and seen["left"] == 2
-    assert "settings are kept" in seen["lost"][0] and seen["lost"][1] == "Start again" and seen["simpler"] == "medium"
+    assert "graphics driver stopped" in seen["lost_early"][0] and seen["lost_early"][1:] == ["Reload the page", False]
+    assert "settings are kept" in seen["lost"][0] and seen["lost"][1] == "Reload the page" and seen["simpler"] == "medium" and seen["once"] == "{}"
     assert seen["level"] == ""  # No level of the visitor's own: the module finds one
     assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
     assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]

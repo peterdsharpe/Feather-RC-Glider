@@ -5,7 +5,7 @@ use glam::{UVec4, Vec4};
 
 use crate::{
     frame::{Frame, Layer, Layouts},
-    gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH},
+    gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, NUMBERED},
     trees_grow::{self, Dab, Vertex, SPRAYS},
     renderer::Level,
     Assets,
@@ -52,6 +52,7 @@ pub struct Trees {
     instances: wgpu::Buffer,
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
+    numbers: wgpu::Buffer,
     cull: wgpu::ComputePipeline,
     cull_group: wgpu::BindGroup,
     /// `Into::Depth`, and `Into::Seen`.
@@ -195,9 +196,10 @@ impl Trees {
             *bin = UVec4::new(all, room, 0, 0);
             all += room;
         }
-        for bin in small {
+        for bin in small.clone() {
             zero[bin][2] = 6 * bins[bin].x;
         }
+        let numbers = gpu.numbers(small.map(|bin| 6 * (bins[bin].x + bins[bin].y)).max().unwrap_or(0));
         let mut shapes = [Vec4::ZERO; KINDS];
         for (s, t) in shapes.iter_mut().zip(&grown) {
             let reach = |f: fn(&Vertex) -> f32| t.levels[0].vertices.iter().map(f).fold(0.0, f32::max);
@@ -263,7 +265,7 @@ impl Trees {
         let (placed_near, placed_far) = (placed(6), placed(0));
         let instance = |attributes| Some(wgpu::VertexBufferLayout { array_stride: INSTANCE, step_mode: VertexStepMode::Instance, attributes });
         let near_buffers = [Some(vertex), instance(&placed_near)];
-        let far_buffers = [instance(&placed_far)];
+        let far_buffers = [instance(&placed_far), NUMBERED];
         let strip = wgpu::PrimitiveTopology::TriangleStrip;
         let into = Into::Shadow;
         let opaque = [&layouts.land, &layout];
@@ -275,7 +277,7 @@ impl Trees {
             cull_group: gpu.group("trees' choice", &cull_layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), counts.as_entire_binding(), instances.as_entire_binding()]),
             near: [("fs_depth", Into::Depth), ("fs", Into::Seen)].map(|(fs, into)| gpu.draw(Draw { label: "trees", source: MESH, layouts: &opaque, buffers: &near_buffers, fs: Some(fs), into, ..Default::default() })),
             near_shadow: gpu.draw(Draw { label: "trees' shadows", source: MESH_SHADOW, layouts: &shadow, buffers: &near_buffers, into, ..Default::default() }),
-            small: gpu.draw(Draw { label: "small trees", source: FAR, layouts: &opaque, vs: "vs_small", ..Default::default() }),
+            small: gpu.draw(Draw { label: "small trees", source: FAR, layouts: &opaque, buffers: &[None, NUMBERED], vs: "vs_small", ..Default::default() }),
             round: gpu.draw(Draw { label: "round trees", source: FAR, layouts: &opaque, buffers: &far_buffers, vs: "vs_round", ..Default::default() }),
             far_shadow: gpu.draw(Draw { label: "trees' shadows afar", source: FAR_SHADOW, layouts: &shadow, buffers: &far_buffers, topology: strip, into, ..Default::default() }),
             near_group: group(&spray_views),
@@ -286,6 +288,7 @@ impl Trees {
             instances,
             vertices,
             indices,
+            numbers,
         })
     }
 
@@ -296,6 +299,8 @@ impl Trees {
         if meshes {
             pass.set_vertex_buffer(0, self.vertices.slice(..));
             pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        } else {
+            pass.set_vertex_buffer(1, self.numbers.slice(..));
         }
         for bin in bins {
             let b = self.forest.bins[bin];
