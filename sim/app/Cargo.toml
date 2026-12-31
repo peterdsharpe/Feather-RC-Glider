@@ -1,0 +1,22 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+flight.workspace = true
+render.workspace = true
+glam.workspace = true
+bytemuck.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = { version = "31", default-features = false, features = ["std", "webgpu", "wgsl"] }
+wasm-bindgen = "=0.2.132"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "console", "Window", "ImageBitmap", "Performance"] }
+console_error_panic_hook = "0.1"
