@@ -164,6 +164,9 @@ struct Conifer {
     /// How much less it has on one side; how much higher it was before the storm broke its top (1: it did not).
     lee: f32,
     whole: f32,
+    /// How soon the crown has its full width: 1 at its foot, a cone; 3 at a third of the way down, a column. And how uneven its outline is [0 to 1].
+    column: f32,
+    ragged: f32,
 }
 
 fn conifer(c: &Conifer) -> Tree {
@@ -182,15 +185,30 @@ fn conifer(c: &Conifer) -> Tree {
     let mut ring = 0;
     // One side of a tree has less than the other: its neighbor's shade, the wind
     let lee = d.roll() * TAU;
+    // Where others stood close, or snow and stones have broken it, its boughs are short; between those a few reach far out
+    let gaps: Vec<_> = (0..(c.ragged * h * 0.9) as usize).map(|_| (d.between(0.12, 0.92) * h, d.roll() * TAU, d.between(0.03, 0.09) * h, d.between(0.5, 1.2))).collect();
+    let mut tier = 1.0;
     while z > c.base * h {
         let x = (h * c.whole - z) / (h * (c.whole - c.base)); // 0 at the top, 1 at the crown's foot
         let count = if ring % 2 == 0 { 5 + (d.roll() * 2.0) as usize } else { 3 + (d.roll() * 2.0) as usize };
+        // A year's whorl is stronger or weaker than the last: the outline goes in steps
+        tier = 0.45 * tier + 0.55 * (1.0 + c.ragged * d.between(-0.75, 0.55));
         for i in 0..count {
             let a = turn + TAU * (i as f32 + d.between(-0.25, 0.25)) / count as f32;
-            let reach = (1.75 * x).min(1.0).powf(0.8) * (1.0 - 0.18 * ((x - 0.75) / 0.25).max(0.0)) + 0.035;
+            let reach = (c.column * x).min(1.0).powf(0.8) * (1.0 - 0.18 * ((x - 0.75) / 0.25).max(0.0)) + 0.035;
             let mut long = r * reach * d.between(0.72, 1.12) * (1.0 - c.lee * (a - lee).cos());
             if ring % 2 == 1 {
                 long *= d.between(0.45, 0.8);
+            }
+            if x > 0.12 {
+                long *= tier;
+                for &(at, around, tall, wide) in &gaps {
+                    let off = ((a - around + PI).rem_euclid(TAU) - PI) / wide;
+                    long *= 1.0 - 0.6 * (-((z - at) / tall).powi(2) - off * off).exp();
+                }
+                if d.roll() < 0.10 * c.ragged {
+                    long *= 1.35;
+                }
             }
             if d.roll() < 0.05 {
                 long *= 0.4; // Broken by snow
@@ -363,23 +381,23 @@ fn broadleaf(b: &Broadleaf) -> Tree {
 
 /// The trees that stand for all, as shaders/trees.wgsl chooses among them by kind and height.
 pub fn trees() -> Vec<Tree> {
-    let spruce = |height, radius, seed, hang, base| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.7 } else { 2.9 }, hang, rise: -0.22, base, lee: 0.17, whole: 1.0 });
+    let spruce = |height, radius, seed, hang, base, column, ragged| conifer(&Conifer { height, radius, seed, layer: SPRUCE, whorls: if height > 12.0 { 1.7 } else { 2.9 }, hang, rise: -0.22, base, lee: 0.17, whole: 1.0, column, ragged });
     vec![
-        spruce(29.0, 3.1, 1, 0.95, 0.05),
-        spruce(26.0, 2.7, 2, 0.75, 0.10),
-        spruce(18.0, 2.5, 3, 0.7, 0.03),
-        spruce(16.0, 2.0, 4, 0.45, 0.05),
-        spruce(9.0, 1.7, 5, 0.35, 0.02),
-        spruce(4.0, 1.0, 6, 0.15, 0.015),
+        spruce(29.0, 3.1, 1, 0.95, 0.05, 2.3, 0.7),
+        spruce(26.0, 2.9, 2, 0.75, 0.10, 1.5, 0.5),
+        spruce(18.0, 2.6, 3, 0.7, 0.03, 1.5, 0.55),
+        spruce(16.0, 2.0, 4, 0.45, 0.05, 2.4, 0.6),
+        spruce(9.0, 1.8, 5, 0.35, 0.02, 1.4, 0.45),
+        spruce(4.0, 1.0, 6, 0.15, 0.015, 1.3, 0.3),
         broadleaf(&Broadleaf { height: 17.0, radius: 5.6, seed: 7, layer: MAPLE, stems: 1, boughs: 34, base: 0.14, spray: 0.62 }),
         broadleaf(&Broadleaf { height: 13.0, radius: 4.0, seed: 8, layer: MAPLE, stems: 1, boughs: 27, base: 0.16, spray: 0.55 }),
         broadleaf(&Broadleaf { height: 7.5, radius: 2.3, seed: 9, layer: MAPLE, stems: 1, boughs: 19, base: 0.14, spray: 0.45 }),
-        conifer(&Conifer { height: 23.0, radius: 3.0, seed: 10, layer: LARCH, whorls: 1.1, hang: 0.45, rise: 0.05, base: 0.16, lee: 0.2, whole: 1.0 }),
+        conifer(&Conifer { height: 23.0, radius: 3.0, seed: 10, layer: LARCH, whorls: 1.1, hang: 0.45, rise: 0.05, base: 0.16, lee: 0.2, whole: 1.0, column: 1.75, ragged: 0.5 }),
         broadleaf(&Broadleaf { height: 2.6, radius: 1.7, seed: 11, layer: ALDER, stems: 6, boughs: 9, base: 0.12, spray: 0.34 }),
         broadleaf(&Broadleaf { height: 1.7, radius: 1.3, seed: 12, layer: ALDER, stems: 5, boughs: 7, base: 0.10, spray: 0.30 }),
         // One that the storm has had, and one that grew up in the shade of others
-        conifer(&Conifer { height: 25.0, radius: 2.9, seed: 13, layer: SPRUCE, whorls: 1.5, hang: 0.9, rise: -0.25, base: 0.20, lee: 0.36, whole: 1.14 }),
-        conifer(&Conifer { height: 17.0, radius: 1.7, seed: 14, layer: SPRUCE, whorls: 1.4, hang: 0.6, rise: -0.2, base: 0.26, lee: 0.40, whole: 1.0 }),
+        conifer(&Conifer { height: 25.0, radius: 2.9, seed: 13, layer: SPRUCE, whorls: 1.5, hang: 0.9, rise: -0.25, base: 0.20, lee: 0.36, whole: 1.14, column: 2.0, ragged: 0.9 }),
+        conifer(&Conifer { height: 17.0, radius: 1.7, seed: 14, layer: SPRUCE, whorls: 1.4, hang: 0.6, rise: -0.2, base: 0.26, lee: 0.40, whole: 1.0, column: 2.8, ragged: 0.9 }),
     ]
 }
 

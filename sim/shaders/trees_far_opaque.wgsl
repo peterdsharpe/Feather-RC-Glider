@@ -7,7 +7,7 @@
 // How far the crown's skin stands before the card, by its place on it from -1 to 1 [m]
 fn crown_before(shape: u32, scale: f32, at: vec2f, above: f32) -> f32 {
   let round = shape >= 6u && shape != 9u && shape < 12u;
-  let wide = select(0.5 - 0.5 * at.y, sqrt(max(1.0 - at.y * at.y, 0.0)), round); // A cone's half width, or a ball's
+  let wide = select(min(0.75 - 0.75 * at.y, 1.0), sqrt(max(1.0 - at.y * at.y, 0.0)), round); // A spire's half width, or a ball's
   let side = sqrt(max(wide * wide - at.x * at.x, 0.0));
   return 0.8 * scale * forest.shapes[shape].w * mix(side, 1.0 - length(at), above);
 }
@@ -22,7 +22,8 @@ struct Out {
   @location(5) @interpolate(flat) look: vec4f, // Its own green; light through it
   @location(6) @interpolate(flat) turn: vec2f, // Cosine and sine
   @location(7) corner: vec2f,
-  @location(8) @interpolate(flat) deep: vec3f, // Half the crown's depth [m], how much it is seen from above, its scale
+  @location(8) @interpolate(flat) deep: vec4f, // Half the crown's depth [m], how much it is seen from above, its scale, how its right side lies to its outline's waves
+  @location(9) @interpolate(flat) own: vec4f, // Its outline
 };
 fn far_out(t: Tree, corner: vec2f, fade: f32, wind: vec2f, pixels: f32) -> Out {
   let middle = t.rel + vec3f(0.0, 0.0, forest.shapes[t.shape].z * 0.5 * t.scale.y);
@@ -41,8 +42,9 @@ fn far_out(t: Tree, corner: vec2f, fade: f32, wind: vec2f, pixels: f32) -> Out {
   let near = select(vec2f(1.0 - part.x - part.y, part.x), vec2f(part.x + part.y - 1.0, 1.0 - part.y), upper);
   let frames = vec3u(vec3f(first.x, second.x, third.x) + 16.0 * vec3f(first.y, second.y, third.y));
   let through = select(select(select(0.5, 0.45, t.kind == 2u), 0.33, t.kind == 0u), 0.03, dead(t));
+  let shape = shape_of(t, normalize(-middle));
   return Out(globals.view_proj * vec4f(rel, 1.0), vec4f(in_frame(t.shape, f.q, first), in_frame(t.shape, f.q, second)), vec4f(in_frame(t.shape, f.q, third), motion_of(rel, vec3f(now - was, 0.0))),
-    vec4u(frames, t.shape), vec4f(near.x, near.x + near.y, min(f.lod, 4.5), fade), rel, vec4f(own_green(t), through), vec2f(cos(t.turn), sin(t.turn)), corner, vec3f(f.deep, f.above, t.scale.x));
+    vec4u(frames, t.shape), vec4f(near.x, near.x + near.y, min(f.lod, 4.5), fade), rel, vec4f(own_green(t), through), vec2f(cos(t.turn), sin(t.turn)), corner, vec4f(f.deep, f.above, t.scale.x, shape.right), shape.own);
 }
 fn pixels_of(t: Tree) -> f32 {
   let height = forest.shapes[t.shape].z * t.scale.y;
@@ -81,6 +83,7 @@ fn nearer(o: Out, by: f32) -> Out {
 fn far_place(v: Out, dice: f32) -> vec3f {
   var p = v.b.xy; var frame = v.frames.z;
   if (dice < v.share.x) { p = v.a.xy; frame = v.frames.x; } else if (dice < v.share.y) { p = v.a.zw; frame = v.frames.y; }
+  p = in_outline(v.own, v.deep.w, v.deep.y, p);
   return vec3f((vec2f(vec2u(frame % 16u, frame / 16u)) + p) / f32(FRAMES), 0.5 - max(abs(p.x - 0.5), abs(p.y - 0.5)));
 }
 @fragment fn fs(v: Out) -> GBuffer {
