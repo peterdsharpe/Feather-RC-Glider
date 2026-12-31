@@ -5,19 +5,21 @@
 
 const GLARE = 0.0035; // Share of the light that each doubling of the angle takes; an eye's is 0.013, a clean lens's a few thousandths
 const GLARE_SIZES = 7.0;
+const CONTRAST = 1.18;
+const COLOR = 1.08;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
 
-// AgX (Troy Sobotka), as fitted by Benjamin Wrensch, with a grade between its log and its display
-fn agx(color: vec3f) -> vec3f {
-  let m = mat3x3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104);
-  let x = saturate3((log2(max(m * color, vec3f(1e-10))) + 12.47393) / (4.026069 + 12.47393));
-  let x2 = x * x; let x4 = x2 * x2;
-  let y = 15.5 * x4 * x2 - 40.14 * x4 * x + 31.96 * x4 - 6.868 * x2 * x + 0.4298 * x2 + 0.1191 * x - 0.00232;
-  let g = pow(max(y, vec3f(0.0)), vec3f(1.15)); // Contrast and colour as of a slide film; judged against photographs of the place
-  let s = mix(vec3f(luminance(g)), g, 1.25);
+// The film: contrast round middle grey as of a camera's own pictures, a shoulder that lets a sunlit cloud come near to white, and AgX's way (Troy
+// Sobotka's, Benjamin Wrensch's numbers) of letting strong light lose its color: channels mixed a little before the curve, and unmixed after it.
+// A meadow in the sun of 2.5 kcd/m^2 comes out near sRGB (105, 120, 60), a cloud of 22 near 235: as in photographs of alpine meadows.
+fn film(color: vec3f) -> vec3f {
+  let mixed = mat3x3f(0.842479062253094, 0.0423282422610123, 0.0423756549057051, 0.0784335999999992, 0.878468636469772, 0.0784336, 0.0792237451477643, 0.0791661274605434, 0.879142973793104) * color;
+  let e = 0.18 * pow(max(mixed, vec3f(0.0)) / 0.18, vec3f(CONTRAST));
+  let y = pow(1.0 - exp(-1.1 * e), vec3f(1.0 / 2.2));
   let back = mat3x3f(1.19687900512017, -0.0528968517574562, -0.0529716355144438, -0.0980208811401368, 1.15190312990417, -0.0980434501171241, -0.0990297440797205, -0.0989611768448433, 1.15107367264116);
-  return saturate3(back * s);
+  let s = back * y;
+  return saturate3(mix(vec3f(luminance(s)), s, COLOR));
 }
 fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 
@@ -46,7 +48,7 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   color = mix(color, dot(color, vec3f(0.05, 0.45, 0.5)) * vec3f(0.8, 0.95, 1.25), night * 0.7);
 
   let noise = noise_at(vec2u(v.position.xy)).rgb - 0.5;
-  let shown = agx(color);
+  let shown = film(color);
   let grain = (noise.r + noise.g) * 0.012 * sqrt(max(shown.g, 0.02)) * (1.0 - shown.g);
   return vec4f(shown + grain + noise / 255.0, 1.0);
 }
