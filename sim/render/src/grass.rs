@@ -147,7 +147,7 @@ impl Layer for Grass {
         let (blades, end) = match frame.quality.level {
             Level::Low => (1.0, 120.0),
             Level::Medium => (1.6, 200.0),
-            Level::High => (2.5, 300.0),
+            Level::High => (2.2, 300.0),
             Level::Ultra => (3.5, 400.0),
         };
         let params = Params {
