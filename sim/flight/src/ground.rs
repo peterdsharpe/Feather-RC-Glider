@@ -106,16 +106,97 @@ impl Heights {
     }
 }
 
+/// The trees that an airplane can hit, by the square of `TREE_CELL` that they stand in (sim/world/trees.py has the file's form).
+#[derive(Default)]
+struct Trees {
+    /// For each square, row by row, where its trees begin in `all`; and the end.
+    first: Vec<u32>,
+    /// East and north [m], height and crown radius [m].
+    all: Vec<[f32; 4]>,
+}
+
+const TREE_CELL: f64 = 16.0;
+const TREE_CELLS: usize = 256; // Along a side of the square about the origin: 2 km each way
+const WIDEST_CROWN: f64 = 7.75;
+
+impl Trees {
+    fn read(file: &[u8]) -> Option<Self> {
+        let side = f32::from_le_bytes(file.get(4..8)?.try_into().ok()?);
+        let mut found: Vec<(usize, [f32; 4])> = file
+            .get(16..)?
+            .chunks_exact(8)
+            .filter_map(|r| {
+                let place = |i: usize| u16::from_le_bytes([r[i], r[i + 1]]) as f32 / 65536.0 * side - side / 2.0;
+                let (x, y) = (place(0), place(2));
+                Some((Self::cell(x as f64, y as f64)?, [x, y, r[6] as f32 * 0.2, (r[7] & 31) as f32 * 0.25]))
+            })
+            .collect();
+        found.sort_by_key(|t| t.0);
+        let first = (0..=TREE_CELLS * TREE_CELLS).map(|c| found.partition_point(|t| t.0 < c) as u32).collect();
+        Some(Self { first, all: found.into_iter().map(|t| t.1).collect() })
+    }
+    fn cell(x: f64, y: f64) -> Option<usize> {
+        let half = TREE_CELLS as f64 / 2.0;
+        let (i, j) = ((x / TREE_CELL + half).floor(), (y / TREE_CELL + half).floor());
+        let inside = 0.0..TREE_CELLS as f64;
+        (inside.contains(&i) && inside.contains(&j)).then(|| j as usize * TREE_CELLS + i as usize)
+    }
+    /// Height of the crowns over a place [m]: a cone, blunt at its rim.
+    fn at(&self, x: f64, y: f64) -> f64 {
+        if self.all.is_empty() {
+            return 0.0;
+        }
+        let mut top = 0.0f64;
+        let mut seen = [usize::MAX; 4];
+        for k in 0..4 {
+            let r = WIDEST_CROWN;
+            let Some(cell) = Self::cell(x + if k & 1 == 0 { -r } else { r }, y + if k & 2 == 0 { -r } else { r }) else { continue };
+            if seen.contains(&cell) {
+                continue;
+            }
+            seen[k] = cell;
+            for t in &self.all[self.first[cell] as usize..self.first[cell + 1] as usize] {
+                let away = (x - t[0] as f64).hypot(y - t[1] as f64) / (t[3] as f64).max(0.3);
+                if away < 1.0 {
+                    top = top.max(t[2] as f64 * (1.0 - 0.8 * away));
+                }
+            }
+        }
+        top
+    }
+}
+
 /// The valley.
 pub struct Terrain {
     layers: Vec<Heights>,
+    /// Of each square metre within `COVER_HALF` of the origin, four bytes (sim/world/cover.py): what covers it, the distances to a paved road's edge and
+    /// to a stream's, and the height of a roof [0.1 m]. May be empty.
+    cover: Vec<u8>,
+    trees: Trees,
 }
+
+const COVER_HALF: f64 = 1024.0;
 
 impl Terrain {
     /// From the files that there are, by name; none if the finest heights are missing.
     pub fn read(file: &mut dyn FnMut(&str) -> Option<Vec<u8>>) -> Option<Self> {
         let layers: Vec<_> = (0..LAYERS).map_while(|k| Heights::read(&file(&format!("world-heights-{k}.bin"))?)).collect();
-        (!layers.is_empty()).then_some(Self { layers })
+        let side = 2 * COVER_HALF as usize;
+        let cover = file("world-cover.bin").filter(|c| c.len() == side * side * 4).unwrap_or_default();
+        let trees = file("plants-trees.bin").and_then(|f| Trees::read(&f)).unwrap_or_default();
+        (!layers.is_empty()).then_some(Self { layers, cover, trees })
+    }
+    pub fn cover(&self) -> &[u8] {
+        &self.cover
+    }
+    fn cover_at(&self, x: f64, y: f64) -> Option<[u8; 4]> {
+        let (i, j) = ((x + COVER_HALF).floor(), (y + COVER_HALF).floor());
+        let side = 2.0 * COVER_HALF;
+        if !(0.0..side).contains(&i) || !(0.0..side).contains(&j) {
+            return None;
+        }
+        let k = 4 * (j * side + i) as usize;
+        self.cover.get(k..k + 4)?.try_into().ok()
     }
     pub fn layers(&self) -> &[Heights] {
         &self.layers
@@ -132,8 +213,20 @@ impl Ground for Terrain {
         let over = (far / l.half - (1.0 - SEAM)) / SEAM;
         if over <= 0.0 || k == last { h } else { h + (self.layers[k + 1].at(x, y) - h) * over.min(1.0) }
     }
-    fn surface(&self, _x: f64, _y: f64) -> Surface {
-        Surface::Grass
+    fn surface(&self, x: f64, y: f64) -> Surface {
+        match self.cover_at(x, y).map(|c| c[0]) {
+            Some(1) => Surface::LongGrass,
+            Some(2 | 3) => Surface::Gravel, // Bare earth is as hard
+            Some(4 | 5) => Surface::Rock,
+            Some(6) => Surface::Asphalt,
+            Some(7) => Surface::Forest,
+            Some(9) => Surface::Water,
+            Some(10) => Surface::Roof,
+            _ => Surface::Grass,
+        }
+    }
+    fn obstacle(&self, x: f64, y: f64) -> f64 {
+        self.cover_at(x, y).map_or(0.0, |c| c[3] as f64 * 0.1).max(self.trees.at(x, y))
     }
 }
 
@@ -159,6 +252,18 @@ mod tests {
     }
 
     #[test]
+    fn a_tree_stands_where_the_file_has_it() {
+        let place = |v: f64| (((v + 6000.0) / 12000.0 * 65536.0).round() as u16).to_le_bytes();
+        let mut file = [2u32.to_le_bytes(), 12000f32.to_le_bytes(), [0; 4], [0; 4]].concat();
+        for (x, y) in [(100.0, -50.0), (-300.0, 700.0)] {
+            file.extend([place(x), place(y), [0, 0], [100, 12]].concat()); // 20 m high, 3 m about
+        }
+        let trees = Trees::read(&file).expect("two trees");
+        assert!(trees.at(100.0, -50.0) > 19.0 && trees.at(102.0, -50.0) > 5.0 && trees.at(104.0, -50.0) == 0.0 && trees.at(-300.0, 700.0) > 19.0);
+        assert!(trees.at(9000.0, 0.0) == 0.0);
+    }
+
+    #[test]
     fn a_slope_comes_back_as_it_was_and_layers_join() {
         let slope = |x: f64, y: f64| 0.2 * x - 0.1 * y + 3.0;
         let files = [packed(64, 16.0, 0.01, slope), packed(64, 96.0, 0.05, |x, y| slope(x, y) + 2.0)];
@@ -171,5 +276,11 @@ mod tests {
         let up = dvec3(-0.2, 0.1, 1.0).normalize();
         assert!((ground.normal(1.0, 1.0) - up).length() < 0.02);
         assert!(Heights::read(&files[0][..100]).is_none());
+        assert_eq!((ground.surface(1.0, 1.0), ground.obstacle(1.0, 1.0)), (Surface::Grass, 0.0));
+        let mut cover = vec![0u8; 2048 * 2048 * 4];
+        cover[4 * (1034 * 2048 + 1025)..][..4].copy_from_slice(&[10, 200, 200, 43]);
+        let ground = Terrain { layers: ground.layers, cover, trees: Trees::default() };
+        assert_eq!((ground.surface(1.5, 10.5), ground.surface(1.5, 11.5)), (Surface::Roof, Surface::Grass));
+        assert!((ground.obstacle(1.5, 10.5) - 4.3).abs() < 1e-9 && ground.obstacle(5000.0, 0.0) == 0.0);
     }
 }

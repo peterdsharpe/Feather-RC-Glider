@@ -5,6 +5,8 @@
 
 use glam::{dvec2, DVec2};
 
+use flight::Weather;
+
 use crate::{gpu::Gpu, renderer::half, Scene, Thermal};
 
 /// Texels of a side, over `SIDE` metres about the world's origin (CLOUD_SIDE in shaders/atmosphere.wgsl).
@@ -13,10 +15,12 @@ const SIDE: f64 = 32768.0;
 /// The map is drawn in this many frames, and takes as many to be sent.
 const STEPS: usize = 8;
 /// From one place of a cloud to the next [m].
-const APART: f64 = 1900.0;
+const APART: f64 = 1500.0;
 /// How far the air's thermals reach from the origin [m]: farther out the clouds make up their own.
 const VALLEY: f64 = 2500.0;
 const HIGHEST: f64 = 1500.0;
+/// Summits that gather clouds: Clariden, Schärhorn, Chammliberg, Ortstock (swisstopo), world axes [m].
+const SUMMITS: [[f64; 3]; 4] = [[-2757.0, -5546.0, 1918.0], [-5912.0, -7279.0, 1947.0], [-4752.0, -6172.0, 1866.0], [2935.0, 3829.0, 1368.0]];
 
 #[derive(Clone, Copy, Debug)]
 struct Dome {
@@ -45,7 +49,8 @@ impl CloudMap {
 
     /// Between what heights there can be clouds [m, world z].
     pub fn slab(scene: &Scene) -> (f64, f64) {
-        (scene.weather.cloud_base - 80.0, scene.weather.cloud_base + HIGHEST * day_growth(scene.weather.hour).max(0.45))
+        let lowest = if scene.weather.cloud_cover < 0.1 { f64::MAX } else { SUMMITS[3][2] - 200.0 };
+        (scene.weather.cloud_base.min(lowest) - 80.0, scene.weather.cloud_base + HIGHEST * day_growth(scene.weather.hour).max(0.45))
     }
 
     /// Goes on by a frame, or, if `whole`, draws all at once; what is ready goes to the texture.
@@ -53,7 +58,7 @@ impl CloudMap {
         self.drift += dvec2(scene.wind.x, scene.wind.y) * 2.0 * scene.dt; // Twice the wind at 10 m, up there
         for _ in 0..if whole { 2 * STEPS } else { 1 } {
             if self.step == 0 {
-                self.domes = domes(scene, self.drift);
+                self.domes = domes(&scene.weather, &scene.thermals, dvec2(scene.wind.x, scene.wind.y), scene.time, self.drift);
                 self.ready = std::mem::replace(&mut self.drawing, empty(scene.weather.cloud_base));
             }
             for d in self.domes.iter().skip(self.step).step_by(STEPS) {
@@ -112,8 +117,7 @@ fn day_growth(hour: f64) -> f64 {
     0.25 + 0.75 * ramp(8.5, 14.0) * (1.0 - ramp(17.0, 20.5))
 }
 
-fn domes(scene: &Scene, drift: DVec2) -> Vec<Dome> {
-    let w = &scene.weather;
+fn domes(w: &Weather, thermals: &[Thermal], wind: DVec2, time: f64, drift: DVec2) -> Vec<Dome> {
     let growth = day_growth(w.hour);
     let cover = w.cloud_cover.clamp(0.0, 0.6); // Beyond, the sheet closes (shaders/clouds.wgsl)
     let mut all = vec![];
@@ -129,16 +133,25 @@ fn domes(scene: &Scene, drift: DVec2) -> Vec<Dome> {
         for i in -n..=n {
             let cell = first + dvec2(i as f64, j as f64);
             let key = |k: i64| hash(cell.x as i64, cell.y as i64, seed + k);
-            let turn = scene.time / (1300.0 + 900.0 * key(0)) + key(1);
+            let turn = time / (1300.0 + 900.0 * key(0)) + key(1);
             let life = turn.floor() as i64 * 31;
             let at = drift + (cell + 0.15 + 0.7 * dvec2(key(life + 2), key(life + 3))) * APART;
-            if !scene.thermals.is_empty() && at.length() < VALLEY {
+            let summit = w.cloud_cover >= 0.1 && SUMMITS.iter().any(|s| at.distance(dvec2(s[0], s[1])) < 1300.0); // It has a cloud of its own, lower
+            if summit || !thermals.is_empty() && at.length() < VALLEY {
                 continue;
             }
             cumulus(&mut all, at, size * (0.22 + 1.5 * key(life + 4).powi(3)), turn.fract(), growth, w.cloud_base + 50.0 * (key(life + 5) - 0.5), |k| key(life + 6 + k));
         }
     }
-    for t in &scene.thermals {
+    // Air that is pushed up a summit makes a cloud there before the free air does, and trails it down the wind; it comes and goes
+    for (k, s) in SUMMITS.iter().enumerate().filter(|_| w.cloud_cover >= 0.1) {
+        let k = k as i64;
+        let turn = time / 2400.0 + hash(k, w.day as i64, 1);
+        let there = (std::f64::consts::TAU * turn).sin() * 0.5 + 0.2 + w.cloud_cover;
+        let base = (s[2] - 190.0).min(w.cloud_base);
+        cumulus(&mut all, dvec2(s[0], s[1]) + wind.normalize_or_zero() * 250.0, 620.0 * there.clamp(0.0, 1.1), 0.68, 0.45, base, |i| hash(k, i, w.day as i64));
+    }
+    for t in thermals {
         over_thermal(&mut all, t, size, growth, w.cloud_base);
     }
     all
@@ -181,24 +194,15 @@ fn hash(x: i64, y: i64, z: i64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Camera;
-    use glam::DVec3;
-
-    fn scene(hour: f64, cover: f64, time: f64) -> Scene {
-        let weather = flight::Weather { hour, cloud_cover: cover, ..Default::default() };
-        let camera = Camera::looking(DVec3::ZERO, DVec3::Y, 1.0);
-        let airplane = flight::Pose::still(DVec3::ZERO, glam::DQuat::IDENTITY);
-        Scene { time, dt: 0.02, camera, weather, airplane, gust: 0.0, wind: DVec3::X, wind_map: vec![], wind_corner: [0.0; 2], thermals: vec![], lines: vec![] }
-    }
 
     #[test]
     fn clouds_cover_what_the_weather_says() {
         for cover in [0.1, 0.25, 0.5] {
             let mut mean = 0.0;
             for k in 0..6 {
-                let s = scene(13.0, cover, 700.0 * k as f64);
+                let weather = Weather { hour: 13.0, cloud_cover: cover, ..Default::default() };
                 let mut map = empty(1500.0);
-                domes(&s, DVec2::ZERO).iter().for_each(|d| draw(&mut map, d));
+                domes(&weather, &[], DVec2::X, 700.0 * k as f64, DVec2::ZERO).iter().for_each(|d| draw(&mut map, d));
                 mean += map.iter().filter(|m| m[0] > 0.001).count() as f64 / map.len() as f64 / 6.0;
             }
             assert!((mean - cover).abs() < 0.25 * cover, "{mean} for {cover}");

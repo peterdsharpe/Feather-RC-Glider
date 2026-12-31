@@ -2,12 +2,12 @@
 
     with chrome() as browser: page = browser.new_page() ...
 
-One at a time over all agents (a lock), as the GPU also draws Peter's desktop. Run with a Python that has playwright:
+Two at a time over all agents (locks), as the GPU also draws Peter's desktop; `alone` for times that another one would falsify. Run with a Python that has playwright:
 /home/psharpe/gh/aerozoo-talk/.venv/bin/python"""
 import contextlib, fcntl, subprocess, time, urllib.request
 
 EXE = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-LOCK = "/tmp/feather-sim-gpu.lock"
+LOCKS = {9377: "/tmp/feather-sim-gpu.lock", 9378: "/tmp/feather-sim-gpu-2.lock"}  # By port
 
 
 def _powershell(command: str) -> str:
@@ -15,11 +15,33 @@ def _powershell(command: str) -> str:
 
 
 @contextlib.contextmanager
-def chrome(port: int = 9377, width: int = 1920, height: int = 1080, flags: tuple = ()):
+def turn(alone: bool):
+    """Waits for a free place and gives its port."""
+    files = {port: open(path, "w") for port, path in LOCKS.items()}
+    try:
+        port = None
+        for f in files.values() if alone else ():  # Always in the same order, so that two of them cannot wait for one another
+            fcntl.flock(f, fcntl.LOCK_EX)
+            port = min(files)
+        while port is None:
+            for p, f in files.items():
+                with contextlib.suppress(BlockingIOError):
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    port = p
+                    break
+            else:
+                time.sleep(0.2)
+        yield port
+    finally:
+        for f in files.values():
+            f.close()
+
+
+@contextlib.contextmanager
+def chrome(width: int = 1920, height: int = 1080, flags: tuple = (), alone: bool = False):
     from playwright.sync_api import sync_playwright
 
-    with open(LOCK, "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+    with turn(alone) as port:
         arguments = ",".join(f"'{a}'" for a in ("--headless=new", f"--remote-debugging-port={port}", "--no-first-run", "--force_high_performance_gpu", "--mute-audio", "--enable-webgpu-developer-features",
                                                 "--disable-background-timer-throttling", "--disable-renderer-backgrounding", f"--window-size={width},{height}", *flags, "about:blank"))
         pid = _powershell(f"$p = Start-Process -PassThru -WindowStyle Hidden '{EXE}' -ArgumentList \"--user-data-dir=$env:TEMP\\feather-sim-rig-{port}\",{arguments}; $p.Id")

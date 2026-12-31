@@ -8,7 +8,7 @@ use crate::{
     clouds::{CloudMap, MAP},
     frame::{Frame, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, HDR},
-    renderer::Shared,
+    renderer::{Level, Shared},
     scene, Assets, Scene,
 };
 
@@ -189,7 +189,7 @@ impl Layer for Sky {
         let sheet = ((w.cloud_cover - 0.5) / 0.5).clamp(0.0, 1.0);
         let cloudy = Cloudy {
             drift: Vec4::new(self.map.drift.x as f32, self.map.drift.y as f32, (scene.time * 0.7) as f32, 0.0),
-            rows: Vec4::new(row(DOME_SIDE), row(DEPTHS.1), row(SHADOW_SIDE), 0.0),
+            rows: Vec4::new(row(DOME_SIDE), row(DEPTHS.1), row(SHADOW_SIDE), if frame.quality.level == Level::Low { 40.0 } else { 72.0 }),
             slab: Vec4::new(low as f32, high as f32, sheet as f32, (0.2 + 1.2 * w.cloud_cover).min(0.9) as f32),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
@@ -203,7 +203,7 @@ impl Layer for Sky {
         }
         self.shadow.run(pass, SHADOW_SIDE / 8, SHADOW_SIDE / 8 / part, 1);
         self.depths.run(pass, DEPTHS.0 / 8, DEPTHS.1 / 8 / part, DEPTHS.2);
-        self.sky_view.run(pass, 256 / 8, 192 / 8, 1);
+        self.sky_view.run(pass, 256 / 8, 192 / 8 / if whole { 1 } else { 4 }, 1);
         for _ in 0..if whole { 3 } else { 1 } { // The land's light and the sky's feed one another
             self.dome.run(pass, DOME_SIDE / 8, DOME_SIDE / 8 / part, 1);
             for (i, blur) in self.blur.iter().enumerate() {

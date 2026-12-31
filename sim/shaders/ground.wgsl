@@ -148,7 +148,63 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
+  if (distance < 1500.0 && max(abs(world.x), abs(world.y)) < COVER_HALF - 2.0) {
+    let edges = (textureSampleLevel(ground_cover, samp, world.xy / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
+    let pixel = max(length(dx.xy), length(dy.xy));
+    if (edges.x < 1.0 + pixel) { road(&s, world.xy, edges.x, pixel, near, dx.xy, dy.xy); }
+    if (edges.y < 2.0 + pixel) { stream(&s, world.xy, edges.y, pixel, near); }
+  }
   return s;
+}
+
+// Asphalt that has seen forty winters: grey, darker in the wheels' tracks' middle where oil drips, sand along its frayed edge
+fn road(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: f32, dx: vec2f, dy: vec2f) {
+  let frayed = edge + 0.12 * (smooth_noise(world * 3.0) - 0.5) + 0.05;
+  let on = 1.0 - smoothstep(-0.03 - 0.5 * pixel, 0.03 + 0.5 * pixel, frayed);
+  if (on <= 0.0) { return; }
+  var m = Material(vec3f(1.0), 0.5, vec2f(0.0), 0.9);
+  if (near > 0.0) { m = stuff(MAT_ASPHALT, world, dx, dy); }
+  let worn = 0.92 + 0.16 * smooth_noise(world * 0.35);
+  let sand = smoothstep(-0.7, 0.0, frayed) * smooth_noise(world * 5.0 + 9.0);
+  let color = mix(vec3f(0.125, 0.123, 0.12) * worn * mix(vec3f(1.0), m.color, near), vec3f(0.24, 0.22, 0.19), 0.5 * sand);
+  (*s).albedo = mix((*s).albedo, color, on);
+  (*s).normal = normalize(mix((*s).normal, normalize((*s).normal - vec3f(m.slope * 0.6 * near, 0.0)), on));
+  (*s).roughness = mix((*s).roughness, 0.85, on);
+}
+
+// Height of the water's ripples as they pass a place
+fn ripples(p: vec2f) -> f32 { return 0.6 * smooth_noise(p * 1.3) + 0.3 * smooth_noise(p * 3.1 + 7.0) + 0.14 * smooth_noise(p * 7.7 + 3.0); }
+
+// The Fatschbach and its brooks: clear, quick, knee-deep water over limestone, white where it falls; wet stones beside it
+fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: f32) {
+  let wet = 1.0 - smoothstep(0.0, 1.4, edge + 0.6 * (smooth_noise(world * 2.0) - 0.5));
+  (*s).albedo *= 1.0 - 0.45 * wet;
+  (*s).roughness = mix((*s).roughness, 0.45, wet);
+  let on = 1.0 - smoothstep(-0.1 - 0.5 * pixel, 0.1 + 0.5 * pixel, edge + 0.5 * (smooth_noise(world * 1.1) - 0.5));
+  if (on <= 0.0) { return; }
+  let uv = world / (2.0 * LAYER_HALF[1]) + 0.5;
+  let fall = textureSampleLevel(slope_1, samp, uv, 3.0).xy;
+  let steep = length(fall);
+  let way = -fall / max(steep, 1e-3);
+  let speed = 0.8 + 6.0 * min(steep, 0.4);
+  // Two trains of ripples carried downstream, each fading in as the other starts anew
+  let phase = fract(globals.clock.x * 0.4 + 0.5 * smooth_noise(world * 0.2) + vec2f(0.0, 0.5));
+  let share = abs(1.0 - 2.0 * phase.x);
+  let a = world - way * speed * phase.x * 2.5;
+  let b = world - way * speed * phase.y * 2.5 + 21.0;
+  let e = max(0.06, pixel);
+  let h = mix(ripples(a), ripples(b), share);
+  let hx = mix(ripples(a + vec2f(e, 0.0)), ripples(b + vec2f(e, 0.0)), share);
+  let hy = mix(ripples(a + vec2f(0.0, e)), ripples(b + vec2f(0.0, e)), share);
+  let calm = 1.0 / (1.0 + pixel * 2.0);
+  let push = vec2f(hx - h, hy - h) / e * (0.10 + 0.8 * min(steep, 0.3)) * calm;
+  let foam = smoothstep(0.62, 0.8, h + 1.6 * min(steep, 0.35) - 0.08) * 0.85;
+  let deep = smoothstep(0.0, 1.5, -edge);
+  let bed = mix(vec3f(0.10, 0.10, 0.08), vec3f(0.035, 0.055, 0.05), deep);
+  (*s).albedo = mix((*s).albedo, mix(bed, vec3f(0.75), foam), on);
+  (*s).normal = normalize(mix((*s).normal, normalize(vec3f(-push - fall, 1.0)), on));
+  (*s).roughness = mix((*s).roughness, mix(0.06, 0.7, foam) + 0.1 * min(pixel, 2.0), on);
+  (*s).occlusion = mix((*s).occlusion, 1.0, 0.5 * on);
 }
 
 // The one or two materials that lie at a place, by the map of what covers it, each where it stands higher
