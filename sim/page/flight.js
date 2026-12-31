@@ -122,6 +122,7 @@ window.FeatherSimulator = (function () {
       this.heading = Math.hypot(east, north) > 0.05 ? (Math.atan2(-east, -north) / DEG + 360) % 360 : 60; // (No wind: along the valley)
       const lift = this.lesson && this.lesson.lift ? this.sim.wait_for_lift(s.height) : [];
       if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
+      this.thermal = lift.length ? { x: lift[1] * Math.sin(lift[0] * DEG), y: lift[1] * Math.cos(lift[0] * DEG) } : null;
       this.pause(false);
       Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
@@ -191,7 +192,9 @@ window.FeatherSimulator = (function () {
       t.wind = Math.hypot(t.wind_x, t.wind_y);
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
       if (this.drawn % 6 === 0 && this.prefs.panes.span) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
-      t.toward = this.target ? Math.atan2(this.target.x - t.x, this.target.y - t.y) / DEG : null;
+      const mark = this.target || this.thermal;
+      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 12) this.thermal = null; // Found: from here on the variometer leads
+      t.toward = mark ? Math.atan2(mark.x - t.x, mark.y - t.y) / DEG : null;
       this.learn(t);
       t.known = this.known;
     }
@@ -492,6 +495,16 @@ window.FeatherSimulator = (function () {
     }
   }
 
+  // The picture that the graphics card is likely to carry. Browsers name its maker and family, and not its strength: AMD's may be a part of the
+  // processor, so it starts in the middle, and `adapt` goes down from there. Phones and tablets have little memory for the land's pictures
+  function likely(adapter) {
+    const { vendor = '', architecture = '', isFallbackAdapter } = (adapter && adapter.info) || {};
+    const touch = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    if (touch || !adapter || isFallbackAdapter || adapter.isFallbackAdapter || adapter.limits.maxTextureDimension2D < 16384) return 'low';
+    if (/nvidia/i.test(vendor)) return /kepler|maxwell/i.test(architecture) ? 'medium' : 'high';
+    return /apple|amd/i.test(vendor) || /xe-2|gen-12hp/i.test(architecture) ? 'medium' : 'low';
+  }
+
   // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures
   async function start(box, { files, design, kit, ended }) {
     const module = window.featherModule();
@@ -502,11 +515,10 @@ window.FeatherSimulator = (function () {
     files.delete('page-polars.json');
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
-    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))));
+    const guess = likely(await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })), asked = read('prefs', {}).picture;
+    const sim = await module.Simulator.create(canvas, files, Math.min(1, Math.sqrt(2560 * 1440 / (canvas.width * canvas.height))), asked || guess);
     Flight.names = module.Simulator.telemetry_names().split(' ');
-    // What the graphics card is likely to carry
-    const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), vendor = ((adapter && adapter.info) || {}).vendor || '';
-    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, /nvidia|amd/i.test(vendor) ? 'high' : /apple/i.test(vendor) ? 'medium' : 'low', table);
+    const viewer = new Flight(box, { design, kit, ended }, sim, canvas, guess, table);
     viewer.stays = true; // Not drawn anew while it flies
     box.viewer = viewer;
     return viewer;
