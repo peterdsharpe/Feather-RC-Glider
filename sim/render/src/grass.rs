@@ -31,7 +31,6 @@ const HEAD_BYTES: u64 = 48;
 const BLADE_VERTICES: [u32; 4] = [14, 8, 0, 8];
 /// The bin of the far ones: they are single triangles, drawn without instances, of which each would cost as much as many vertices.
 const FAR: usize = 2;
-const LEAN_TEXELS: u32 = 512;
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -46,6 +45,7 @@ pub struct Grass {
     lean: wgpu::ComputePipeline,
     choose: wgpu::ComputePipeline,
     place: wgpu::ComputePipeline,
+    lean_texels: u32,
     lean_groups: [wgpu::BindGroup; 2],
     tile_group: wgpu::BindGroup,
     count_group: wgpu::BindGroup,
@@ -66,14 +66,15 @@ pub struct Grass {
 }
 
 impl Grass {
-    pub fn new(gpu: &Gpu, layouts: &Layouts) -> Self {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, level: Level) -> Self {
         use wgpu::{BufferUsages as U, ShaderStages, VertexStepMode};
         let compute = ShaderStages::COMPUTE;
         let lean_layout = gpu.layout("lean", compute, &[bind::TEXTURE, bind::storage(HDR, wgpu::TextureViewDimension::D2)]);
         let tile_layout = gpu.layout("grass tiles", compute, &[bind::UNIFORM, bind::WRITE]);
         let count_layout = gpu.layout("grass tiles' count", compute, &[bind::WRITE]);
         let place_layout = gpu.layout("grass", compute, &[bind::WRITE, bind::WRITE, bind::WRITE, bind::TEXTURE]);
-        let lean = [0, 1].map(|_| view(&gpu.target("lean", (LEAN_TEXELS, LEAN_TEXELS), HDR, wgpu::TextureUsages::STORAGE_BINDING)));
+        let lean_texels = if level == Level::Low { 256 } else { 512 };
+        let lean = [0, 1].map(|_| view(&gpu.target("lean", (lean_texels, lean_texels), HDR, wgpu::TextureUsages::STORAGE_BINDING)));
         let texture = wgpu::BindingResource::TextureView;
 
         let (vertices, parts) = meshes();
@@ -110,6 +111,7 @@ impl Grass {
             lean: gpu.compute("lean", LEAN, &[&layouts.land, &lean_layout], "main"),
             choose: gpu.compute("grass tiles", PLACE, &[&layouts.land, &tile_layout, &count_layout], "choose"),
             place: gpu.compute("grass", PLACE, &[&layouts.land, &tile_layout, &place_layout], "place"),
+            lean_texels,
             lean_groups: [0, 1].map(|k| gpu.group("lean", &lean_layout, &[texture(&lean[k]), texture(&lean[1 - k])])),
             tile_group: gpu.group("grass tiles", &tile_layout, &[params.as_entire_binding(), tiles.as_entire_binding()]),
             count_group: gpu.group("grass tiles' count", &count_layout, &[tile_count.as_entire_binding()]),
@@ -176,7 +178,7 @@ impl Layer for Grass {
         pass.set_bind_group(0, frame.land, &[]);
         pass.set_pipeline(&self.lean);
         pass.set_bind_group(1, &self.lean_groups[k], &[]);
-        pass.dispatch_workgroups(LEAN_TEXELS / 8, LEAN_TEXELS / 8, 1);
+        pass.dispatch_workgroups(self.lean_texels / 8, self.lean_texels / 8, 1);
         pass.set_pipeline(&self.choose);
         pass.set_bind_group(1, &self.tile_group, &[]);
         pass.set_bind_group(2, &self.count_group, &[]);

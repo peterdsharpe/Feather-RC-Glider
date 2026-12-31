@@ -5,7 +5,7 @@ const LEVELS = 2u;
 const SMALL = 80.0; // Below this height on the screen a picture from afar goes without its crown's depth [px]
 struct Forest {
   place: vec4f,                // Side of the square [m], its lowest height over the world's zero, step of height [m]; how many trees
-  view: vec4f,                 // Pixels per radian; down to what height on the screen each level goes, and all trees are drawn [px]
+  view: vec4f,                 // Pixels per radian; down to what height on the screen each level goes [px]; from which cascade on pictures throw the shadows
   shapes: array<vec4f, KINDS>, // Height and radius as grown; and what they reach
   bins: array<vec4u, 80>,      // First instance, room
 };
