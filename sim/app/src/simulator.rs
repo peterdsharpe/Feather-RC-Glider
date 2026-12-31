@@ -150,7 +150,8 @@ impl Simulator {
             None => probe::level(&gpu, &now).await,
         };
         mark("trial");
-        let renderer = Renderer::new(gpu, size, Quality { scale: most, level }, &mut files, &|share| {
+        let scale = if level == Level::Low { 0.5 * most } else { most }; // The first pictures too take their time
+        let renderer = Renderer::new(gpu, size, Quality { scale, level }, &mut files, &|share| {
             mark(&format!("{:.0}/9", share * 9.0));
             tell(share * MADE);
         })
@@ -161,7 +162,7 @@ impl Simulator {
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
-        let pace = Some(Pace::new(own, level, most as f64, renderer.tells()));
+        let pace = Some(Pace::new(own, level, most as f64, renderer.tells()).from_size(scale as f64));
         let mut made = Simulator {
             surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         };
@@ -175,11 +176,11 @@ impl Simulator {
     /// Draws some frames of every kind before anyone sees them: a pipeline is only then compiled to its end, and a texture only then brought to the
     /// graphics card, when something is first drawn with it. The last ones are as the flight begins, so that light and exposure have settled.
     async fn warm_up(&mut self, tell: &dyn Fn(f64)) {
-        const FRAMES: usize = 6; // The far shadows' turns come round in four
+        const FRAMES: usize = 4; // The far shadows' turns come round in as many
         const TRIED: usize = 8;
         const AWAKE: f64 = 400.0; // [ms] A graphics card at rest takes a while to come to its full clock
         let hour = self.weather.hour;
-        let kinds = [("onboard", 23.0), ("orbit", 12.0), ("pilot", hour), ("chase", hour)];
+        let kinds = [("onboard", 23.0), ("orbit", 12.0), ("pilot", hour)];
         self.shown.air = true;
         for (i, (view, hour)) in kinds.into_iter().enumerate() {
             self.weather.hour = hour;
@@ -191,6 +192,7 @@ impl Simulator {
             }
         }
         mark("frames");
+        self.set_view("chase");
         // As the flight begins: what such a picture takes, and so the best that comes in time. Twice more, as the first guess is from another level or size
         for _ in 0..3 {
             let begun = now();

@@ -19,12 +19,13 @@ def main():
     a.add_argument("--size", default="1280x720")
     a.add_argument("--dark", action="store_true")
     a.add_argument("--full", action="store_true")
+    a.add_argument("--intel", action="store_true", help="on the graphics in the processor")
     a.add_argument("--phone", action="store_true", help="as a touch screen")
     a.add_argument("--file", action="store_true", help="opened from its folder, not from a server")
     a = a.parse_args()
     width, height = map(int, a.size.split("x"))
     said, port = [], serve(a.package.resolve())
-    with chrome(width=width, height=height) as browser:
+    with chrome(width=width, height=height, intel=a.intel) as browser:
         page = browser.new_context(viewport=dict(width=width, height=height), color_scheme="dark" if a.dark else "light", has_touch=a.phone, is_mobile=a.phone).new_page()
         page.on("console", lambda m: said.append(f"{m.type}: {m.text}"[:1500]))
         page.on("pageerror", lambda e: said.append(f"error: {e} {e.stack}"[:1500]))

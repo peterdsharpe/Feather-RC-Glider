@@ -81,6 +81,11 @@ impl Pace {
         Self { ladder, at, scale: most, most, told, times: vec![], gaps: vec![], work: 0.0, busy: false, now: 0.0, first: None, last: None, changed: 0.0, raised: f64::NEG_INFINITY, before: (0, 0.0), patience: [PATIENCE.0, TRY.0 * PATIENCE.0], tried: 0, changes: 0 }
     }
 
+    /// The picture is drawn at this size for now, and tried from there.
+    pub fn from_size(mut self, scale: f64) -> Self {
+        self.scale = scale;
+        self
+    }
     pub fn level(&self) -> Level {
         self.ladder[self.at].level
     }
