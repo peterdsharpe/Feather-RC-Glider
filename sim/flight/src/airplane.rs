@@ -583,12 +583,27 @@ impl Airplane {
                 self.damage.push(Damage { part: ["left tail panel", "right tail panel"][panel], place: 0.0, load: moment, limit, time: self.time });
             }
         }
+        // The wing's mount, by what the wing's masses and the ground at its tips pull at it, against what the air holds
+        let mut pull = DVec3::ZERO;
+        let mut turn = 0.0;
+        for (i, s) in shape.strips[..WING].iter().enumerate() {
+            let taken = (weight - center - spin.cross(s.piece.at)) * s.mass + s.up * self.loads.normal[i] + self.touches.on_strip(i, s.up);
+            pull += taken;
+            turn += s.piece.at.cross(taken).z;
+        }
+        let mount = &shape.tables.header.mount;
+        for (load, limit) in [(pull.x.abs(), mount.forward), (turn.abs(), mount.yaw)] {
+            if load > limit && (self.whole[0] || self.whole[1]) && self.damage.iter().all(|d| d.part != "wing mount") {
+                self.damage.push(Damage { part: "wing mount", place: 0.0, load, limit, time: self.time });
+                (self.whole[0], self.whole[1]) = (false, false);
+            }
+        }
         // The boom, clamped behind the wing, under what its flexing says
         let t = &shape.tables.header.tail;
-        let arm = t.x_hinge - t.x_clamp;
-        let bent = (self.motion.flex[8].hypot(self.motion.flex[9])) * t.boom_stiffness * arm;
+        let bent = (self.motion.flex[8].hypot(self.motion.flex[9])) * t.boom_stiffness * (t.x_hinge - t.x_clamp);
         if bent > t.boom_moment_capacity && self.damage.iter().all(|d| d.part != "tail boom") {
             self.damage.push(Damage { part: "tail boom", place: 0.0, load: bent, limit: t.boom_moment_capacity, time: self.time });
+            (self.whole[2], self.whole[3]) = (false, false);
         }
     }
 

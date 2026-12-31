@@ -5,7 +5,7 @@ WebGPU. Rust, compiled to WebAssembly.
 
 | Where | What |
 |---|---|
-| `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs` |
+| `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs`. How far it can be trusted: `flight/VALIDATION.md` |
 | `render/` | The picture: `renderer.rs` makes a frame; what stands in the world are `Layer`s (`frame.rs`), a file each |
 | `shaders/` | WGSL. It has no imports: a shader is a list of these files (`wgsl!` in `render/src/gpu.rs`), and `common.wgsl` and `world.wgsl` come first |
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
