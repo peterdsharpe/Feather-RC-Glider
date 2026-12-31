@@ -40,37 +40,47 @@ fn leaf_albedo(world: vec2f) -> vec3f {
 }
 // Leaves turn every way: seen along the ground they do not become a mirror for the sun behind them
 fn no_mirror(n: vec3f, toward: vec3f) -> vec3f { return normalize(n + toward * max(0.5 - dot(n, toward), 0.0)); }
-// Out of the even turf stand clumps of some decimetres, each of one sort of grass or herb that cows leave or that grows faster: what a glider sees of a
-// meadow from 10 to 60 m
+// Smooth noise as `waves`, and how it rises along x and y
+fn swell(at: vec2f, salt: u32) -> vec3f {
+  let a = f32(salt) * 2.4;
+  let c = vec2f(cos(a), sin(a));
+  let p = vec2f(at.x * c.x - at.y * c.y, at.x * c.y + at.y * c.x);
+  let i = floor(p);
+  let f = p - i;
+  let s = f * f * (3.0 - 2.0 * f);
+  let d = 6.0 * f * (1.0 - f);
+  let h = vec4f(hash2(i), hash2(i + vec2f(1.0, 0.0)), hash2(i + vec2f(0.0, 1.0)), hash2(i + 1.0)) * 2.0 - 1.0;
+  let rise = d * vec2f(mix(h.y - h.x, h.w - h.z, s.y), mix(h.z - h.x, h.w - h.y, s.x));
+  return vec3f(mix(mix(h.x, h.y, s.x), mix(h.z, h.w, s.x), s.y), rise.x * c.x + rise.y * c.y, rise.y * c.x - rise.x * c.y);
+}
+// The meadow's patches: lush and dark where it is wet or where a cow has been, yellow and straw where the soil is thin; about 1 in the mean.
+// The ground wears it too (ground.wgsl), so that blades and ground agree at every distance
+fn meadow_tint(world: vec2f) -> vec3f {
+  let t = 0.5 + 0.40 * waves(world / 7.1, 31u) + 0.36 * waves(world / 1.9, 32u);
+  return mix(vec3f(0.74, 0.86, 0.80), vec3f(1.42, 1.16, 1.18), saturate(t));
+}
+// Out of the even turf stand clumps of some decimetres, each of one sort of grass or herb that cows leave or that grows faster, lit on one side
 struct Clump {
   high: f32,    // How far up its mound a place is, 0 to 1
   slope: vec2f, // Of the canopy there
   shade: f32,   // How deep the place lies in the shadow of one
   sort: f32,    // 0 to 1: dark herbs, sedge, grass, straw
-  thin: f32,    // 0 to 1: how thin the soil is, over some metres
 };
 const CLUMPS_SIDE = 51.2; // As grass.rs has it [m]
-// `size`: of what the place is to stand for [m]
-fn clump_at(world: vec2f, size: f32) -> Clump {
+fn clump_at(world: vec2f) -> Clump {
   let p = world / CLUMPS_SIDE;
-  let lod = max(log2(size / CLUMPS_SIDE * f32(textureDimensions(meadow_clumps).x)), 0.0);
-  let c = textureSampleLevel(meadow_clumps, samp_repeat, p, lod);
+  let c = textureSampleLevel(meadow_clumps, samp_repeat, p, 0.0);
   let light = globals.light.xyz;
   let toward = light.xy / max(light.z, 0.25) * 0.13 / CLUMPS_SIDE; // From as far off the top of one some 13 cm high throws its shadow here
-  let shade = textureSampleLevel(meadow_clumps, samp_repeat, p + toward, lod).x;
-  let sort = textureSampleLevel(meadow_clumps, samp_repeat, p + 0.37, max(lod, 4.0)).w;
-  let wide = textureSampleLevel(meadow_clumps, samp_repeat, vec2f(p.x * 0.23 - p.y * 0.13, p.x * 0.13 + p.y * 0.23), max(lod - 2.0, 2.0)).w;
-  return Clump(c.x, (c.yz - 0.5) * 2.0, saturate(2.5 * shade) * (1.0 - c.x), saturate(2.0 * sort - 0.5), saturate(0.5 + 1.3 * (0.55 * c.w + 0.75 * wide - 0.65)));
+  let shade = textureSampleLevel(meadow_clumps, samp_repeat, p + toward, 0.0).x;
+  let sort = textureSampleLevel(meadow_clumps, samp_repeat, p + 0.37, 4.0).w;
+  return Clump(c.x, (c.yz - 0.5) * 2.0, saturate(2.5 * shade) * (1.0 - c.x), saturate(2.0 * sort - 0.5));
 }
-// The meadow's canopy leans with its clumps' sides
-fn meadow_normal(n: vec3f, clump: Clump, share: f32) -> vec3f { return normalize(vec3f(n.xy + clump.slope * share * n.z, n.z)); }
-// The meadow's patches: lush and dark where it is wet or where a cow has been, yellow and straw where the soil is thin; about 1 in the mean.
-// The ground wears it too (ground.wgsl), so that blades and ground agree at every distance
-fn meadow_tint(clump: Clump) -> vec3f {
-  let turf = mix(vec3f(0.86, 0.92, 0.80), vec3f(1.52, 1.20, 1.10), clump.thin);
-  let own = mix(mix(vec3f(0.70, 0.76, 0.58), vec3f(0.92, 0.98, 0.80), saturate(clump.sort * 1.6)), vec3f(1.70, 1.32, 1.12), saturate(clump.sort * 5.0 - 3.6));
+// What a clump makes of the color of the turf about it
+fn clump_tint(clump: Clump) -> vec3f {
+  let own = mix(mix(vec3f(0.62, 0.74, 0.60), vec3f(0.84, 0.96, 0.84), saturate(clump.sort * 1.6)), vec3f(1.45, 1.26, 1.15), saturate(clump.sort * 5.0 - 3.6));
   let direct = 1.0 - 0.8 * globals.weather.x; // Under clouds nothing throws a shadow
-  return mix(turf, own, 0.9 * smoothstep(0.0, 0.7, clump.high)) * (1.0 - 0.45 * direct * clump.shade);
+  return mix(vec3f(1.0), own, 0.9 * smoothstep(0.0, 0.7, clump.high)) * (1.0 - 0.45 * direct * clump.shade);
 }
 // The tufts that cows leave round their dung: how much of one is at a place
 fn left_tuft(world: vec2f) -> f32 {

@@ -8,7 +8,7 @@ from PIL import Image
 from colors import linear
 from fetch import get
 from layers import RAW
-from shapes import Mesh
+from shapes import Mesh, finer, smooth
 
 CORE = "https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/"
 MORE = "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip"
@@ -47,37 +47,6 @@ def shape(text: str):
     return np.array(places, float), np.array(spots, float), {g: np.array(f) for g, f in faces.items()}
 
 
-def finer(p, uv, quads, times=1):
-    """Catmull and Clark's smoothing, places on the picture halved straight."""
-    for _ in range(times):
-        q, t = quads[..., 0], quads[..., 1]
-        n, m = len(p), len(q)
-        ends = np.sort(np.stack([q, np.roll(q, -1, 1)], -1).reshape(-1, 2), axis=1)
-        edges, of = np.unique(ends, axis=0, return_inverse=True)
-        of = of.reshape(m, 4)
-        middles = p[q].mean(1)
-        count = np.bincount(of.ravel(), minlength=len(edges))[:, None]
-        near = np.zeros((len(edges), 3))
-        np.add.at(near, of.ravel(), np.repeat(middles, 4, axis=0))
-        half = p[edges].mean(1)
-        points = np.where(count == 2, 0.5 * half + 0.25 * near, half)
-        faces_, sides, number, rim, rims = np.zeros((n, 3)), np.zeros((n, 3)), np.zeros((n, 1)), np.zeros((n, 3)), np.zeros((n, 1))
-        np.add.at(faces_, q.ravel(), np.repeat(middles, 4, axis=0)), np.add.at(number, q.ravel(), 1)
-        np.add.at(sides, edges.ravel(), np.repeat(half, 2, axis=0))
-        out = (count[:, 0] == 1).nonzero()[0]
-        np.add.at(rim, edges[out].ravel(), np.repeat(half[out], 2, axis=0)), np.add.at(rims, edges[out].ravel(), 1)
-        k = np.maximum(number, 1)
-        inner = (faces_ / k + 2 * sides / np.maximum(number, 1) + (k - 3) * p) / k
-        moved = np.where(rims > 0, 0.5 * p + 0.5 * rim / np.maximum(rims, 1), np.where(number > 0, inner, p))
-        s, u = uv[t], len(uv)
-        new = np.concatenate([uv, s.mean(1), ((s + np.roll(s, -1, 1)) / 2).reshape(-1, 2)])
-        a, b, c = np.arange(4), (np.arange(4) + 3) % 4, u + m + np.arange(4 * m).reshape(m, 4)
-        quads = np.stack([np.stack([q[:, a], t[:, a]], -1), np.stack([n + m + of[:, a], c[:, a]], -1), np.stack(np.broadcast_arrays(n + np.arange(m)[:, None], u + np.arange(m)[:, None] + 0 * of), -1),
-                          np.stack([n + m + of[:, b], c[:, b]], -1)], 2).reshape(-1, 4, 2)
-        p, uv = np.concatenate([moved, middles, points]), new
-    return p, uv, quads
-
-
 def look_up(picture, uv):
     h, w = picture.shape[:2]
     return picture[np.clip(((1 - uv[:, 1]) * h).astype(int), 0, h - 1), np.clip((uv[:, 0] * w).astype(int), 0, w - 1)]
@@ -91,13 +60,7 @@ def put(mesh, p, uv, quads, tint, skin, number, bumps=None):
     """Smooth triangles; `tint` of the place, the normal and the place on the picture gives a color for each vertex."""
     used, index = np.unique(quads.reshape(-1, 2), axis=0, return_inverse=True)
     index = index.reshape(-1, 4)
-    q = quads[..., 0]
-    n = np.zeros_like(p)
-    for a, b, c in ((0, 1, 2), (0, 2, 3)):
-        w = np.cross(p[q[:, b]] - p[q[:, a]], p[q[:, c]] - p[q[:, a]])
-        for k in (a, b, c):
-            np.add.at(n, q[:, k], w)
-    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+    n = smooth(p, quads[..., 0])
     place, normal, spot = p[used[:, 0]], n[used[:, 0]], uv[used[:, 1]]
     if bumps is not None:  # The picture of normals, by the way the picture lies on the shape
         side = np.zeros_like(place)
@@ -322,7 +285,7 @@ def groups():
     neck = man.at("neck01")
     print("his neck turns at", neck.round(3))
 
-    body, head, ribbon = Mesh(), Mesh(), Mesh()
+    body, head, far, ribbon = Mesh(), Mesh(), Mesh(), Mesh()  # `far`: his head for afar, without what is finer there
     folder = "clothes/male_casualsuit01/male_casualsuit01"
     suit, spots, faces, hidden = man.wear(folder, p)
     faces = np.concatenate(list(faces.values()))
@@ -360,6 +323,7 @@ def groups():
     put(body, p, man.uv, np.concatenate([skin[hands & shown], skin[chest]]), ruddy, "skin", 0.5)
     q, uv, quads = finer(p - neck, man.uv, skin[top])
     put(head, q, uv, quads, ruddy, "skin", 0.45)
+    put(far, p - neck, man.uv, skin[top], ruddy, "skin", 0.45)
     eyes = []
     for side in "rl":
         ball = man.faces[f"helper-{side}-eye"]
@@ -389,11 +353,15 @@ def groups():
     thick = look_up(strands, spots[faces[..., 1]].reshape(-1, 2))[:, 3].reshape(-1, 4).mean(1) > 90
     thick &= hair[faces[..., 0], 2].min(1) < line
     put(head, hair, spots, faces[thick], lambda place, normal, spot: 0.35 * linear(look_up(strands, spot)[:, :3]) * (1.0, 0.9, 0.8), "cloth", 0.4)
+    rest = list(zip(head.vertices, head.indices, np.cumsum([0] + [len(v) for v in head.vertices])))[1:]
+    for v, i, start in rest:  # The rest of it as it is
+        far.vertices.append(v), far.indices.append(i - np.uint32(start) + np.uint32(far.count))
+        far.count += len(v)
     transmitter(body, at, turn)
     # The ribbon: its place is made in the shader, by the wind; u along it, v across, both 0 to 1
     n = 48
     uv = np.array([(i / n, j) for i in range(n + 1) for j in (0, 1)], float)
     tri = [t for i in range(n) for t in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))]
     ribbon.add(np.c_[uv, np.zeros(len(uv))], (0, 0, 1), uv, tri, "ribbon", tint=(0.70, 0.06, 0.02), number=0.5)
-    print("the pilot:", body.count, "and", head.count, "vertices")
-    return {"pilot": body, "head": head, "ribbon": ribbon}
+    print("the pilot:", body.count, "and", head.count, "or", far.count, "vertices")
+    return {"pilot": body, "head": head, "head far": far, "ribbon": ribbon}

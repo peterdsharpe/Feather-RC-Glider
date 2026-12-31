@@ -146,7 +146,7 @@ const WORLD: [u32; 10] = [6, 7, 8, 9, 10, 11, 14, 15, 16, 21];
 const LAND: [(u32, wgpu::ShaderStages); 8] = {
     const PLACE: wgpu::ShaderStages = wgpu::ShaderStages::VERTEX.union(wgpu::ShaderStages::COMPUTE);
     const ALL: wgpu::ShaderStages = PLACE.union(wgpu::ShaderStages::FRAGMENT);
-    [(12, wgpu::ShaderStages::COMPUTE), (13, PLACE), (17, PLACE), (18, ALL), (19, ALL), (20, ALL), (22, ALL), (23, ALL)]
+    [(12, wgpu::ShaderStages::COMPUTE), (13, PLACE), (17, PLACE), (18, ALL), (19, ALL), (20, ALL), (22, ALL), (23, wgpu::ShaderStages::COMPUTE)]
 };
 
 /// The groups of both.
@@ -292,6 +292,7 @@ impl Renderer {
         breathe().await;
         let materials = Materials::new(&gpu, quality.level, assets);
         layers.push(Box::new(Props::new(&gpu, &layouts, &materials, assets)));
+        layers.push(Box::new(crate::stones::Stones::new(&gpu, &layouts, &materials, assets)));
         breathe().await;
         layers.push(Box::new(Airplane::new(&gpu, &layouts, assets)));
         breathe().await;

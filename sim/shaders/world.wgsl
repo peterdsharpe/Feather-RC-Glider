@@ -26,7 +26,7 @@ fn wind_at(world: vec2f) -> vec2f {
 @group(0) @binding(19) var ground_color_wide: texture_2d<f32>;  // and of the second
 @group(0) @binding(20) var ground_cover: texture_2d<f32>;       // What covers it, COVER_HALF about: COVER_ kind / 255; distance to the road's edge and to the stream's (0.5: at it, over 0.5: outside, 0.1 m a step of 1/255)
 @group(0) @binding(21) var ground_shade: texture_2d_array<f32>; // The mountains' shadow, by place: under what height the sun is all hidden, over what height all there is [m]; near and far
-@group(0) @binding(22) var ground_open: texture_2d<f32>;        // Share of the sky that the ground sees over the mountains, SHADE_HALF.x about
+@group(0) @binding(22) var ground_open: texture_2d<f32>;        // Share of the sky that the ground sees over the mountains, and how hollow it is over 7 m and over 25 m (0.5: a plane), SHADE_HALF.x about
 @group(0) @binding(23) var meadow_clumps: texture_2d<f32>;      // The clumps of grass that stand out of the turf (grass.rs), CLUMPS_SIDE about, repeating: how high, slope x and y (0.5: none), uneven noise
 
 const LAYER_HALF = array(512.0, 3072.0, 12288.0, 49152.0); // Half of each square's side [m]

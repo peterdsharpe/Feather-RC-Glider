@@ -87,8 +87,8 @@ fn laid(uv: vec2f, size: vec2f, round_: f32, uneven: f32, pixel: f32) -> Laid {
     let wide = smooth_noise(v.uv * vec2f(0.45, 0.30) + 40.0);
     let fine = smooth_noise(v.uv * vec2f(3.1, 1.3));
     let spots = smooth_noise(v.uv * 11.0);
-    let moss = smoothstep(0.62, 0.95, wide * 0.75 + fine * 0.35 + spots * 0.15) * select(0.35, 0.25 + 0.7 * number, v.skin == SKIN_TILES);
-    s.albedo = mix(tint * l.tone * (0.72 + 0.35 * fine + 0.2 * wide), select(vec3f(0.12, 0.12, 0.10), vec3f(0.11, 0.105, 0.035), v.skin == SKIN_TILES), moss) * l.shade;
+    let moss = smoothstep(0.62, 0.95, wide * 0.75 + fine * 0.35 + spots * 0.15) * select(0.35, 0.15 + 0.6 * number, v.skin == SKIN_TILES);
+    s.albedo = mix(tint * l.tone * (0.72 + 0.35 * fine + 0.2 * wide), select(vec3f(0.12, 0.12, 0.10), vec3f(0.088, 0.086, 0.036), v.skin == SKIN_TILES), moss) * l.shade;
     s.normal = tilted(n, dx, dy, ux, uy, l.slope + 0.1 * moss * (vec2f(fine, spots) - 0.5));
     s.roughness = 0.82 + 0.12 * moss;
     s.occlusion = l.shade;
@@ -102,6 +102,11 @@ fn laid(uv: vec2f, size: vec2f, round_: f32, uneven: f32, pixel: f32) -> Laid {
     s.normal = tilted(n, dx, dy, ux, uy, l.slope + vec2f(0.0, 0.12) + 0.5 * (vec2f(grain, smooth_noise(v.uv * 8.0 + 50.0)) - 0.5) * (1.0 - smoothstep(0.03, 0.15, pixel)));
     s.roughness = 0.9;
     s.occlusion = 1.0 - 0.4 * joint;
+  } else if (v.skin == SKIN_PAINT) {
+    // Paint with a summer's dust on it
+    s.roughness = 0.5;
+    s.kind = KIND_COATED;
+    s.coat = 0.5;
   } else if (v.skin == SKIN_SKIN) {
     // Pores close by; blood carries some light round into the shade
     let pore = smooth_noise(v.uv * 900.0) * (1.0 - smoothstep(0.0005, 0.002, pixel));
@@ -137,9 +142,9 @@ fn laid(uv: vec2f, size: vec2f, round_: f32, uneven: f32, pixel: f32) -> Laid {
     s = surface(mix(vec3f(0.012), vec3f(0.16, 0.15, 0.13), smoothstep(0.55, 0.6, room) * step(number, 0.55)), tilted(n, dx, dy, ux, uy, bent * 0.03), 0.05);
     s.kind = KIND_COATED;
     s.coat = 1.0;
-    // After sunset there is a lamp on behind some
+    // After sunset there is a lamp on behind some, but not in the church or a parked car
     let hour = hash2(floor(place_of(v.rel).xy * 0.31) + 3.0);
-    if (globals.sun.z < -0.02 - 0.12 * hour && hour < 0.45) {
+    if (globals.sun.z < -0.02 - 0.12 * hour && hour < 0.45 && number < 0.55) {
       s.kind = KIND_GLOW;
       s.albedo = vec3f(0.62, 0.36, 0.13) * (0.5 + 0.5 * smooth_noise(v.uv * 3.0));
       s.coat = 1.0 / 255.0; // Some 0.1 kcd/m^2

@@ -21,8 +21,8 @@ const COARSE: Source = wgsl!("terrain_coarse.wgsl");
 const SHADE: Source = wgsl!("common.wgsl", "terrain_shade.wgsl");
 
 /// Layers of the materials' arrays, as in shaders/materials.wgsl; files `world-<name>-color.avif` and `-shape.avif`.
-const MATERIALS: [&str; 14] =
-    ["grass", "soil", "gravel", "rock", "scree", "asphalt", "forest", "snow", "cliff", "planks", "grey", "slate", "shingle", "plaster"];
+const MATERIALS: [&str; 15] =
+    ["grass", "soil", "gravel", "rock", "scree", "asphalt", "forest", "snow", "cliff", "planks", "grey", "slate", "shingle", "plaster", "clumps"];
 
 /// The finest tiles' side [m], and squares along any tile's, at the low level and at the others (terrain.wgsl).
 const FINEST: f64 = 16.0;
