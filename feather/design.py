@@ -286,7 +286,9 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     `lift` and `rolling_moment`; AeroBuildup's moment about the CG, whose height off the root line moves it by the
     side force times a few millimetres). Returns the
     correction [N] and the lifting line's dict (D, L, e, delta); with `lifting_line` False, no correction, and
-    AeroBuildup's own induced drag and span efficiency in the dict. `strips`: the lifting line's strips a panel; its
+    AeroBuildup's own induced drag and span efficiency in the dict. What the wing and the tail cause each other stays AeroBuildup's
+    (`transition.SharedDragBuildup`): until 2026-12-31 the wing's share of it went out with the rest of AeroBuildup's, 0.5 mm/s of
+    sink at least sink and 1.2 in the turn too many. `strips`: the lifting line's strips a panel; its
     error is first order in their width, highest at the tip (round 12's wings: e 1.033, 1.017, 1.009 and 1.005 at
     2, 4, 8 and 16), so "richardson" takes 2 D(4) - D(2): 1.001 there, within 0.5% of 16 strips'.
     """
@@ -315,7 +317,7 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
         ll["e"] = ll["L"] ** 2 / (trim.op_point.dynamic_pressure() * np.pi * p["span"] ** 2 * ll["D"])
     else:
         ll = at(strips)
-    return ll["D"] - by_aerobuildup, ll
+    return ll["D"] - by_aerobuildup + getattr(wing, "shared_induced_drag", 0.0), ll
 
 
 def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None,
