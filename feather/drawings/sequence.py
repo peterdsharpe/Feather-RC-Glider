@@ -274,7 +274,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
     tip = "Glue the tip's gusset flat in its corner with the TE strip."
     mount = wing_mount.layout(params)
     x_front, x_rear = mount["x_front"], mount["x_rear"]
-    nick = (f"The right half's root block stands half out, its two screw holes in view. Nick the root edges of both {'sheets' if box else 'skins'} at each hole's middle, {x_front:.1f} and {x_rear:.1f} mm behind the leading edge: they are drilled there later.")
+    nick = (f"The right half's root block stands half out, its two screw holes in view. Nick the root edges of both {'sheets' if box else 'skins'} at each hole's middle, {x_front:.1f} and {x_rear:.1f} mm behind the leading edge: the holes go on through there later.")
     lift = "Off the jig, once all of it has cured: slide the root fence away, peel the tapes, and lift the half straight up by the spar at both ends. Draw the left half's dummy out along the caps."
     if box:
         jig_ = [
