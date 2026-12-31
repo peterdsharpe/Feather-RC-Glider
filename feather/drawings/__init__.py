@@ -1409,6 +1409,7 @@ def sheet_tooling(params, perf, ctx):
     parts = ctx["parts"]
     jig = [p for p in parts if p.group.startswith(("jig", "board", "gauge", "cradle", "comb", "rail"))
            or (isinstance(p, SolidPart) and p.printed and p.frame != "airplane")]
+    jig = [p for p in jig if p.group != "jig_board_plan"]  # Drawn here itself
     ribs = rib_rows(params, parts)
     if not jig and not ribs:
         return []
