@@ -139,6 +139,7 @@ fn mean_exp(x: f32) -> f32 { if (abs(x) < 1e-3) { return 1.0 - 0.5 * x; } return
 fn through_air(color: vec3f, rel: vec3f, uv: vec2f) -> vec3f {
   let d = length(rel);
   let air = air_between(d, uv);
+  if (d < 150.0) { return color * clear_between(rel) * air.a + air.rgb; } // No cloud comes so near
   let c = textureSampleLevel(clouds, samp, uv, 0.0);
   let span = textureSampleLevel(cloud_span, samp, uv, 0.0).xy * 1000.0; // Where the cloud on this ray begins and ends [m]
   let in_front = saturate((d - span.x) / max(span.y - span.x, 1.0));

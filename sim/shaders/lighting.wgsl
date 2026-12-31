@@ -19,7 +19,7 @@ fn contact(rel: vec3f, normal: vec3f, noise: f32) -> f32 {
   let start = rel + normal * z * 0.0012;
   let a = to_screen(start);
   let b = to_screen(way_end(start, globals.light.xyz, long));
-  let steps = 4 + 2 * i32(globals.picture.x);
+  let steps = 4 + i32(globals.picture.x);
   for (var k = 0; k < steps; k++) {
     let t = (f32(k) + 0.2 + 0.8 * noise) / f32(steps);
     let p = mix(a, b, t);
@@ -107,7 +107,7 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
     let behind = s.kind == KIND_LEAF && s.coat > 0.0 && dot(s.normal, globals.light.xyz) < 0.0;
     let seen = sun_visibility(rel, select(s.normal, -s.normal, behind), pixel);
     sun *= seen;
-    if (seen > 0.0 && !behind) { sun *= contact(rel, s.normal, noise.w); }
+    if (seen > 0.0 && !behind && depth > globals.lens.z / 80.0) { sun *= contact(rel, s.normal, noise.w); }
   }
   return vec4f(exposed(through_air(shade_in(s, view, sun, around), rel, v.uv)), 1.0);
 }
