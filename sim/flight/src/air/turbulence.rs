@@ -19,6 +19,10 @@ pub fn wavelength(band: usize) -> f64 {
 
 /// Points of the box to a metre, by copy.
 const PER_METRE: [f64; BANDS] = [WAVE / 1.6, WAVE / 6.4, WAVE / 25.6, WAVE / 102.4, WAVE / 409.6];
+/// Logarithm of the smallest copy's middle wavelength; and, times the dissipation^(2/3), the energy in each direction of a copy that lies in the inertial
+/// range: 0.905 k^(-2/3), k half of its middle wave number, less in the largest two, where the thermals themselves have it.
+const LOG_WAVELENGTH: f64 = 0.470_003_629_245_735_6;
+const INERTIAL: [f64; BANDS] = [0.577, 1.454, 3.664, 6.463, 6.980];
 /// A great many whole boxes.
 const FAR: f64 = (N as i64 * (1 << 24)) as f64;
 
@@ -29,6 +33,7 @@ pub struct Turbulence {
     pub carried: [DVec3; BANDS],
     offsets: [DVec3; BANDS],
     pub churn: [f64; BANDS],
+    spectra: Spectra,
 }
 
 /// A good and quick mixing of bits (splitmix64).
@@ -89,7 +94,7 @@ impl Turbulence {
                 boxes[1][index][c] = value[1] * scale as f32;
             }
         }
-        Self { boxes, carried: [DVec3::ZERO; BANDS], offsets: [DVec3::ZERO; BANDS], churn: [0.0; BANDS] }
+        Self { boxes, carried: [DVec3::ZERO; BANDS], offsets: [DVec3::ZERO; BANDS], churn: [0.0; BANDS], spectra: Spectra::new() }
     }
 
     /// Other places in the same box: another day's gusts.
@@ -168,37 +173,62 @@ fn transform(values: &mut [[f32; 2]]) {
     }
 }
 
-/// How strong each copy is at a place: the rms along the wind, across it and up [m/s].
-///
-/// The wind's part: the spectra of Kaimal et al. (1972) over flat Kansas, which go by height over wavelength. The rms of a copy whose eddies have the
-/// wavelength L is sqrt(a x / (1 + b x)^(5/3)) u*, x = height / L (upward: a x^p / (1 + b x^(p + 2/3))); a, b and p are the least squares fit of the sum of the
-/// copies' one-dimensional spectra to Kaimal's (`wind_check.py` shows it). What is larger than the largest copy is in that one.
-///
-/// The sun's part: the inertial range below the thermals, by the dissipation in a mixed layer, 0.4 w*^3 / zi (Kaimal et al. 1976), up and down less
-/// where the ground is nearer than the eddy is wide. The largest copies have less of it, as the thermals themselves are there.
-pub fn strengths(height: f64, friction: f64, wake: (f64, f64), w_star: f64, rising: f64, day: &Day) -> [[f64; 3]; BANDS] {
-    // Stable air holds the eddies small; above the surface layer they grow no more, and fade toward the top of what the wind stirs
-    let stirred = (0.25 * friction / 1.06e-4).clamp(40.0, 1200.0); // Coriolis' parameter at 47 N
-    let h = height.max(0.05);
-    let size = h / (1.0 + 4.0 * h * day.inverse_obukhov.max(0.0)) / (1.0 + h / 150.0);
-    let own = friction * (1.0 - h / stirred).max(0.0);
-    let sun = w_star * (0.55 + 0.45 * rising) * (1.2 - h / day.mixed_depth.max(1.0)).clamp(0.0, 1.0);
-    let dissipation = 0.4 * sun.powi(3) / day.mixed_depth;
-    let two_thirds = dissipation.powf(2.0 / 3.0);
-    std::array::from_fn(|band| {
-        let length = wavelength(band);
-        let largest = band == BANDS - 1;
-        let sum = |term: &dyn Fn(f64) -> f64| term(size / length) + if largest { (1..4).map(|k| term(size / (length * 4f64.powi(k)))).sum() } else { 0.0 };
-        let along = sum(&|x| 40.4 * x / (1.0 + 9.42 * x).powf(5.0 / 3.0));
-        let across = sum(&|x| 8.31 * x / (1.0 + 3.56 * x).powf(5.0 / 3.0));
-        let up = sum(&|x| 3.43 * x.powf(1.881) / (1.0 + 3.90 * x.powf(2.548)));
-        // Energy between a half and twice the middle wave number: 2.25 e^(2/3) k^(-2/3) (1 - 4^(-2/3)), a third to each direction and rms^2 = 2/3
-        let k = std::f64::consts::PI / length;
-        let near = (2.0 * h / length).min(1.0);
-        let heat = 0.905 * two_thirds * k.powf(-2.0 / 3.0) * [1.0, 1.0, 1.0, 0.7, 0.3][band];
-        let behind = wake.0.powi(2) * 0.5 * (-0.5 * (length / wake.1).ln().powi(2)).exp();
-        [own * own * along + heat + behind, own * own * across + heat + behind, own * own * up + heat * near * near + behind].map(f64::sqrt)
-    })
+/// The energy of a copy in Kaimal's surface layer over u*^2, by the logarithm of height over its wavelength: along the wind, across it, up; and the same
+/// for the largest copy, with all that is larger.
+struct Spectra {
+    table: Vec<[f64; 6]>,
+}
+
+const TABLE_FROM: f64 = -12.0;
+const TABLE_STEP: f64 = 0.1;
+
+impl Spectra {
+    fn new() -> Self {
+        let energy = |x: f64| [40.4 * x / (1.0 + 9.42 * x).powf(5.0 / 3.0), 8.31 * x / (1.0 + 3.56 * x).powf(5.0 / 3.0), 3.43 * x.powf(1.881) / (1.0 + 3.90 * x.powf(2.548))];
+        let row = |x: f64| {
+            let larger = [0, 1, 2, 3].map(|k| energy(x / 4f64.powi(k)));
+            std::array::from_fn(|c| if c < 3 { larger[0][c] } else { larger.iter().map(|e| e[c - 3]).sum() })
+        };
+        Self { table: (0..240).map(|i| row((TABLE_FROM + i as f64 * TABLE_STEP).exp())).collect() }
+    }
+
+    #[inline]
+    fn at(&self, log: f64, largest: bool) -> [f64; 3] {
+        let u = ((log - TABLE_FROM) / TABLE_STEP).clamp(0.0, 238.0);
+        let (i, f, c0) = (u as usize, u.fract(), 3 * largest as usize);
+        let (a, b) = (&self.table[i], &self.table[i + 1]);
+        [0, 1, 2].map(|c| a[c0 + c] + f * (b[c0 + c] - a[c0 + c]))
+    }
+}
+
+impl Turbulence {
+    /// How strong each copy is at a place: the rms along the wind, across it and up [m/s].
+    ///
+    /// The wind's part: the spectra of Kaimal et al. (1972) over flat Kansas, which go by height over wavelength. The rms of a copy whose eddies have the
+    /// wavelength L is sqrt(a x / (1 + b x)^(5/3)) u*, x = height / L (upward: a x^p / (1 + b x^(p + 2/3))); a, b and p are the least squares fit of the sum of the
+    /// copies' one-dimensional spectra to Kaimal's (`wind_check.py` shows it). What is larger than the largest copy is in that one.
+    ///
+    /// The sun's part: the inertial range below the thermals, by the dissipation in a mixed layer, 0.4 w*^3 / zi (Kaimal et al. 1976), up and down less
+    /// where the ground is nearer than the eddy is wide. The largest copies have less of it, as the thermals themselves are there.
+    pub fn strengths(&self, height: f64, friction: f64, wake: (f64, f64), w_star: f64, rising: f64, day: &Day) -> [[f64; 3]; BANDS] {
+        // Stable air holds the eddies small; above the surface layer they grow no more, and fade toward the top of what the wind stirs
+        let stirred = (0.25 * friction / 1.06e-4).clamp(40.0, 1200.0); // Coriolis' parameter at 47 N
+        let h = height.max(0.05);
+        let size = h / (1.0 + 4.0 * h * day.inverse_obukhov.max(0.0)) / (1.0 + h / 150.0);
+        let own = friction * (1.0 - h / stirred).max(0.0);
+        let sun = w_star * (0.55 + 0.45 * rising) * (1.2 - h / day.mixed_depth.max(1.0)).clamp(0.0, 1.0);
+        let dissipation = 0.4 * sun.powi(3) / day.mixed_depth;
+        let two_thirds = dissipation.cbrt().powi(2);
+        let log = size.ln();
+        std::array::from_fn(|band| {
+            let [along, across, up] = self.spectra.at(log - LOG_WAVELENGTH - band as f64 * 4f64.ln(), band == BANDS - 1);
+            // Energy between a half and twice the middle wave number: 2.25 e^(2/3) k^(-2/3) (1 - 4^(-2/3)), a third to each direction and rms^2 = 2/3
+            let near = (2.0 * h * PER_METRE[band] / WAVE).min(1.0);
+            let heat = two_thirds * INERTIAL[band];
+            let behind = if wake.0 > 0.0 { wake.0.powi(2) * 0.5 * (-0.5 * (wavelength(band) / wake.1).ln().powi(2)).exp() } else { 0.0 };
+            [own * own * along + heat + behind, own * own * across + heat + behind, own * own * up + heat * near * near + behind].map(f64::sqrt)
+        })
+    }
 }
 
 #[cfg(test)]

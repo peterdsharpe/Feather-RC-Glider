@@ -219,30 +219,25 @@ impl Terrain {
                 };
                 dvec2(mean(0), mean(1))
             };
-            let mut shares = circulation(weather, day);
-            let own: DVec2 = (0..4).map(|i| meadow(WINDS + i) * shares[i] as f64).sum();
+            let slopes = circulation(weather, day);
+            // What the slopes' own circulation blows over the meadow is part of the asked wind; the rest comes from above the ridges: from the two
+            // neighbouring winds whose sum over the meadow it is. (A wind across the valley turns there, so that they are not the ones one would
+            // think; the wind above is two to three times the one below)
+            let rest = wanted - (0..slopes.len()).map(|i| meadow(WINDS + i) * slopes[i] as f64).sum::<DVec2>();
+            let winds: Vec<DVec2> = (0..WINDS).map(meadow).collect();
             let mut parts = [0f32; WINDS];
-            if weather.wind_speed > 0.0 {
-                // The two neighbouring winds whose sum over the meadow is the asked one with the least wind above
-                let winds: Vec<DVec2> = (0..WINDS).map(meadow).collect();
-                let best = (0..WINDS)
-                    .filter_map(|a| {
-                        let b = (a + 1) % WINDS;
-                        let det = winds[a].perp_dot(winds[b]);
-                        let (p, q) = (wanted.perp_dot(winds[b]) / det, winds[a].perp_dot(wanted) / det);
-                        (det.abs() > 1e-6 && p >= 0.0 && q >= 0.0).then_some((p + q, a, b, p, q))
-                    })
-                    .min_by(|a, b| a.0.total_cmp(&b.0));
-                if let Some((_, a, b, p, q)) = best {
-                    // A wind across the valley hardly comes down to the meadow: no more above than four times the asked one
-                    let most = (4.0 * weather.wind_speed / (p + q)).min(1.0);
-                    (parts[a], parts[b]) = ((p * most) as f32, (q * most) as f32);
-                }
+            let best = (0..WINDS)
+                .filter_map(|a| {
+                    let b = (a + 1) % WINDS;
+                    let det = winds[a].perp_dot(winds[b]);
+                    let (p, q) = (rest.perp_dot(winds[b]) / det, winds[a].perp_dot(rest) / det);
+                    (det.abs() > 1e-6 && p >= 0.0 && q >= 0.0).then_some((a, b, p, q))
+                })
+                .min_by(|a, b| (a.2 + a.3).total_cmp(&(b.2 + b.3)));
+            if let Some((a, b, p, q)) = best {
+                (parts[a], parts[b]) = (p as f32, q as f32);
             }
-            // The asked wind is the whole one over the meadow: the circulation keeps its shape, but for its own part there
-            let share_of = |v: DVec2| if v.length() > 1e-9 { (own.length() - weather.wind_speed).max(0.0) / own.length() } else { 1.0 };
-            let _ = share_of;
-            for (case, share) in parts.iter().chain(shares.iter_mut().map(|s| &*s)).enumerate().filter(|(_, s)| **s != 0.0) {
+            for (case, share) in parts.iter().chain(&slopes).enumerate().filter(|(_, s)| **s != 0.0) {
                 let (values, unit) = flows.case(case);
                 let size = wind.len();
                 for (i, w) in wind.iter_mut().enumerate() {
@@ -254,7 +249,7 @@ impl Terrain {
         } else {
             let ten = day.profile(10.0, MEADOW);
             for (k, level) in self.levels.iter().enumerate() {
-                let speed = wanted * (day.profile(level.min(130.0), MEADOW) / ten);
+                let speed = wanted * (day.profile(level.min(if day.inverse_obukhov > 0.0 { 40.0 } else { 130.0 }), MEADOW) / ten);
                 for i in 0..cells {
                     let (x, y) = (self.corner + (i % n) as f64 * self.step, self.corner + (i / n) as f64 * self.step);
                     let up = speed.dot(self.coarse.slope(x, y)) * (-level / 150.0).exp();
