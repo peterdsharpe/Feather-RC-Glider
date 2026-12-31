@@ -3,6 +3,7 @@
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4, Mat4, Vec4, Vec4Swizzles};
 
 use crate::{
+    airlines::AirLines,
     airplane::Airplane,
     frame::{Frame, Globals, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, GBUFFER, HDR},
@@ -253,7 +254,13 @@ impl Renderer {
         let temporal = pass("temporal", TEMPORAL, &picture_layouts[2], HDR);
         let post = pass("post", POST, &picture_layouts[3], screen);
         let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
-        let layers: Vec<Box<dyn Layer>> = vec![Box::new(sky), Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts))];
+        let layers: Vec<Box<dyn Layer>> = vec![
+            Box::new(sky),
+            Box::new(Terrain::new(&gpu, &layouts)),
+            Box::new(Airplane::new(&gpu, &layouts)),
+            Box::new(crate::grass::Grass::new(&gpu, &layouts)),
+            Box::new(AirLines::new(&gpu, &layouts)),
+        ];
         let targets = Targets::new(&gpu, &picture_layouts, out, quality.scale);
         let times = Times::new(&gpu);
         Self {

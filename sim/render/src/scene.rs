@@ -22,6 +22,18 @@ pub struct Scene {
     pub wind_corner: [f64; 2],
     /// The day's thermals, whose tops carry the cumulus.
     pub thermals: Vec<Thermal>,
+    /// Drawn over the world: the air made visible, forces, trails.
+    pub lines: Vec<Line>,
+}
+
+/// A line of a width in pixels at each end, and an opacity [0 to 1]; its color linear, 1 as bright as the picture's white.
+#[derive(Clone, Copy, Debug)]
+pub struct Line {
+    pub from: DVec3,
+    pub to: DVec3,
+    pub color: [f32; 3],
+    pub width: [f32; 2],
+    pub opacity: [f32; 2],
 }
 
 pub const WIND_MAP: u32 = 64;
