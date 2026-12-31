@@ -165,7 +165,7 @@ fn pressed(world: vec3f) -> vec3f {
     var color = mix(vec3f(0.052, 0.098, 0.022), vec3f(0.085, 0.118, 0.030), saturate(0.5 + 0.8 * lush + 0.5 * (b.z - 0.5)));
     if (kind == 1u) { color *= vec3f(0.82, 0.95, 1.1); }
     if (kind == 3u) { color = mix(vec3f(0.045, 0.095, 0.022), vec3f(0.075, 0.125, 0.03), kin.z); }
-    if (kind == 2u) { color = mix(vec3f(0.13, 0.135, 0.05), vec3f(0.25, 0.19, 0.10), kin.y); }
+    if (kind == 2u) { color = mix(vec3f(0.095, 0.125, 0.04), vec3f(0.19, 0.165, 0.075), kin.y * kin.y); }
     let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
     color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
 
