@@ -41,7 +41,7 @@ struct Out {
   color *= mix(1.0, sun, smoothstep(2.5, 5.5, length(v.rel)));
   var s = surface(color, n, mix(0.52, 0.95, saturate(far * 3.0)));
   s.kind = KIND_LEAF;
-  s.through = select(0.85, 0.25, v.kind == 2u);
+  s.through = select(0.6, 0.25, v.kind == 2u);
   s.occlusion = sky;
   return gbuffer(s, v.rel, vec3f(v.moved, 0.0) * t * t);
 }

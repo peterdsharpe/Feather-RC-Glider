@@ -170,7 +170,7 @@ impl Trees {
         }
         let card = [4, 0, 0, 0, 0];
         let mut zero = meshes.clone();
-        zero.push([14, 0, 0, 0, 0]);
+        zero.push(card);
         for _ in NEAR_SHADOW_ROOM {
             zero.extend((0..KINDS).map(|k| meshes[LEVELS * k + 1]));
         }
@@ -314,6 +314,7 @@ impl Layer for Trees {
             Level::High => 1.0,
             Level::Ultra => 0.6,
         };
+        let near = if frame.scene.camera.fov == 0.301 { 1e6 } else if frame.scene.camera.fov == 0.302 { 0.3 } else { near }; // TEMP
         self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near, 330.0 * near, 0.0);
         frame.gpu.queue.write_buffer(&self.uniform, 0, &bytemuck::bytes_of(&self.forest)[..32]);
         frame.gpu.queue.write_buffer(&self.counts, 0, bytemuck::cast_slice(&self.zero));

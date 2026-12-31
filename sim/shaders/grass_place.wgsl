@@ -144,7 +144,7 @@ fn grow_blade(o: Spot, g: Grows) {
   var color = mix(vec3f(0.80, 0.92, 0.82), vec3f(1.24, 1.09, 1.05), saturate(kin.w + 0.5 * (b.z - 0.5)));
   if (kind == 1u) { color *= vec3f(0.86, 0.96, 1.1); }
   if (kind == 3u) { color = mix(vec3f(0.68, 0.90, 0.80), vec3f(1.05, 1.14, 1.05), kin.z); }
-  if (kind == 2u) { color = mix(vec3f(1.1, 1.05, 1.2), vec3f(1.8, 1.25, 1.9), kin.y * kin.y); }
+  if (kind == 2u) { color = mix(vec3f(0.85, 0.90, 1.0), vec3f(1.35, 1.08, 1.5), kin.y * kin.y); }
   color *= ground_albedo(world) * meadow_tint(world) * GAIN;
   let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
   color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
@@ -248,7 +248,7 @@ fn grow_blade(o: Spot, g: Grows) {
   let pixel = 0.03 * params.far.y / distance;
   let near = pixel > 22.0;
   let swell = clamp(2.5 / pixel, 1.0, 2.5);
-  let stem = ground_albedo(world) * GAIN * select(vec3f(1.05, 1.05, 1.0), vec3f(1.9, 1.35, 1.9), seeds);
+  let stem = ground_albedo(world) * GAIN * select(vec3f(1.05, 1.05, 1.0), vec3f(1.4, 1.1, 1.5), seeds);
   // Clover is red here and white there
   var tint = vec3f(0.8 + 0.2 * b.z);
   if (kind == 1u && fract(drift.y * 7.0 + 0.3 * kin.x) < 0.6) { tint *= vec3f(0.80, 0.34, 0.55); }
