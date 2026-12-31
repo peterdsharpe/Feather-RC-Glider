@@ -287,5 +287,8 @@ if __name__ == "__main__":
         else:
             albedo = np.where(sure[..., None], albedo, filled(albedo, sure))
         albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n, k >= 2), 0.01, 0.8)
-        save(k, albedo, (66, 60, 54, 56)[k])
+        if k <= 1:
+            np.save(RAW / f"clean-{k}.npy", albedo.astype(np.float16))  # stones.py saves these two
+        else:
+            save(k, albedo, (54, 56)[k - 2])
         cv2.imwrite(str(OUT / f"look-{k}.jpg"), cv2.resize((srgb(albedo) * 255).astype(np.uint8), (900, 900), interpolation=cv2.INTER_AREA)[::-1, :, ::-1], [1, 75])

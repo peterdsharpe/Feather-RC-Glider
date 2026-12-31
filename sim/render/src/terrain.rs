@@ -21,8 +21,8 @@ const COARSE: Source = wgsl!("terrain_coarse.wgsl");
 const SHADE: Source = wgsl!("common.wgsl", "terrain_shade.wgsl");
 
 /// Layers of the materials' arrays, as in shaders/materials.wgsl; files `world-<name>-color.avif` and `-shape.avif`.
-const MATERIALS: [&str; 14] =
-    ["grass", "soil", "gravel", "rock", "scree", "asphalt", "forest", "snow", "cliff", "planks", "grey", "slate", "shingle", "plaster"];
+const MATERIALS: [&str; 15] =
+    ["grass", "soil", "gravel", "rock", "scree", "asphalt", "forest", "snow", "cliff", "planks", "grey", "slate", "shingle", "plaster", "clumps"];
 
 /// The finest tiles' side [m], and squares along any tile's, at the low level and at the others (terrain.wgsl).
 const FINEST: f64 = 16.0;
@@ -291,7 +291,8 @@ fn side(level: u32) -> f64 {
 }
 /// To what distance a level is drawn [m].
 fn reach(level: u32, detail: f64) -> f64 {
-    side(level) * detail
+    // What is far is seen from below, against the sky, and has its edges there: walls and crests, not a meadow
+    side(level) * detail * if level >= 5 && detail > 6.0 { 2.0 } else { 1.0 }
 }
 
 impl Layer for Terrain {
