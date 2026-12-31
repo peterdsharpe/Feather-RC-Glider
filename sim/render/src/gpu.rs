@@ -156,8 +156,11 @@ impl Gpu {
 
     /// A bind group layout, its bindings numbered in order.
     pub fn layout(&self, label: &str, stages: wgpu::ShaderStages, types: &[wgpu::BindingType]) -> wgpu::BindGroupLayout {
-        let entries: Vec<_> =
-            types.iter().enumerate().map(|(i, &ty)| wgpu::BindGroupLayoutEntry { binding: i as u32, visibility: stages, ty, count: None }).collect();
+        self.layout_of(label, &types.iter().enumerate().map(|(i, &ty)| (i as u32, stages, ty)).collect::<Vec<_>>())
+    }
+    /// The same of single bindings: number, stages that see it, type.
+    pub fn layout_of(&self, label: &str, bindings: &[(u32, wgpu::ShaderStages, wgpu::BindingType)]) -> wgpu::BindGroupLayout {
+        let entries: Vec<_> = bindings.iter().map(|&(binding, visibility, ty)| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None }).collect();
         self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some(label), entries: &entries })
     }
 
@@ -230,6 +233,8 @@ pub mod bind {
     pub const EXACT: BindingType = BindingType::Texture { sample_type: TextureSampleType::Float { filterable: false }, view_dimension: TextureViewDimension::D2, multisampled: false };
     pub const INTEGERS: BindingType = BindingType::Texture { sample_type: TextureSampleType::Uint, view_dimension: TextureViewDimension::D2, multisampled: false };
     pub const SAMPLER: BindingType = BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+    /// For what is not filtered: depth too.
+    pub const NEAREST: BindingType = BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering);
     pub const COMPARISON: BindingType = BindingType::Sampler(wgpu::SamplerBindingType::Comparison);
 
     pub const fn texture(view_dimension: TextureViewDimension) -> BindingType {

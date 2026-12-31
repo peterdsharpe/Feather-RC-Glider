@@ -80,7 +80,7 @@ impl Shared {
         Self {
             transmittance: gpu.target("transmittance", (256, 64), HDR, made),
             sky_view: gpu.target("sky view", (256, 192), HDR, made),
-            sky_light: gpu.empty_buffer("sky light", 9 * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST),
+            sky_light: gpu.empty_buffer("sky light", 9 * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM),
             aerial: gpu.texture("aerial", sky::AERIAL, D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING | U::COPY_DST),
             shadow: shadow_map(gpu, quality.level),
             cloud_shadow: gpu.target("cloud shadow", (sky::SHADOW_SIDE, sky::SHADOW_SIDE), HDR, made),
@@ -142,8 +142,23 @@ fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'
     all
 }
 
-fn world_group(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> wgpu::BindGroup {
-    gpu.group("world", &layouts.world, &world_resources(fixed, shared, &world_views(shared)))
+/// The bindings of `Layouts::world` and of `Layouts::land` beyond the fixed ones, and the stages that see the latter's.
+const WORLD: [u32; 10] = [6, 7, 8, 9, 10, 11, 14, 15, 16, 21];
+const LAND: [(u32, wgpu::ShaderStages); 7] = {
+    const PLACE: wgpu::ShaderStages = wgpu::ShaderStages::VERTEX.union(wgpu::ShaderStages::COMPUTE);
+    const ALL: wgpu::ShaderStages = PLACE.union(wgpu::ShaderStages::FRAGMENT);
+    [(12, wgpu::ShaderStages::COMPUTE), (13, PLACE), (17, PLACE), (18, ALL), (19, ALL), (20, ALL), (22, ALL)]
+};
+
+/// The groups of both.
+fn world_groups(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> [wgpu::BindGroup; 2] {
+    let views = world_views(shared);
+    let all = world_resources(fixed, shared, &views);
+    let group = |label, layout, some: &mut dyn Iterator<Item = u32>| {
+        let entries: Vec<_> = (0..6).chain(some).map(|i| wgpu::BindGroupEntry { binding: i, resource: all[i as usize].clone() }).collect();
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries })
+    };
+    [group("world", &layouts.world, &mut WORLD.into_iter()), group("land", &layouts.land, &mut LAND.into_iter().map(|b| b.0))]
 }
 
 /// A shadow cascade as it was last drawn.
@@ -194,6 +209,7 @@ pub struct Renderer {
     detail: bool,
     plain: wgpu::BindGroup,
     world: wgpu::BindGroup,
+    land: wgpu::BindGroup,
     cascade_buffer: wgpu::Buffer,
     cascade_group: wgpu::BindGroup,
     cascade_views: Vec<wgpu::TextureView>,
@@ -221,15 +237,16 @@ impl Renderer {
         };
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let shared = Shared::new(&gpu, quality, assets);
-        let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
+        let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::NEAREST, bind::COMPARISON, bind::TEXTURE];
         let light = [
-            bind::TEXTURE, bind::TEXTURE, bind::READ, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE,
+            bind::TEXTURE, bind::TEXTURE, bind::UNIFORM, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE,
             bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE, bind::ARRAY, bind::TEXTURE,
         ];
         let types = [&common[..], &light[..]].concat();
         let layouts = Layouts {
             plain: gpu.layout("plain", all, &common),
-            world: gpu.layout("world", all, &types),
+            world: gpu.layout_of("world", &(0..6).chain(WORLD).map(|i| (i, all, types[i as usize])).collect::<Vec<_>>()),
+            land: gpu.layout_of("land", &(0..6).map(|i| (i, all)).chain(LAND).map(|(i, stages)| (i, stages, types[i as usize])).collect::<Vec<_>>()),
             cascade: gpu.layout("cascade", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::UNIFORM_AT]),
         };
         let globals = gpu.empty_buffer("globals", size_of::<Globals>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
@@ -259,7 +276,7 @@ impl Renderer {
         gpu.write(&noise, 0, 0, include_bytes!("blue_noise.bin"));
         let fixed = Fixed { globals, samplers, noise: view(&noise) };
         let plain = gpu.group("plain", &layouts.plain, &fixed.resources());
-        let world = world_group(&gpu, &layouts, &fixed, &shared);
+        let [world, land] = world_groups(&gpu, &layouts, &fixed, &shared);
 
         let cascade_buffer = gpu.empty_buffer("cascades", 4 * 256, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let cascade_group = gpu.group(
@@ -294,7 +311,7 @@ impl Renderer {
         let times = Times::new(&gpu);
         breathe().await;
         Self {
-            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
+            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, land, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
         }
     }
 
@@ -310,7 +327,7 @@ impl Renderer {
             self.shared.shadow = shadow_map(&self.gpu, quality.level);
             self.cascade_views = cascade_views(&self.shared.shadow);
             self.drawn = [None; 4];
-            self.world = world_group(&self.gpu, &self.layouts, &self.fixed, &self.shared);
+            [self.world, self.land] = world_groups(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
         if quality.scale != before.scale || quality.budget != before.budget {
             self.resize(self.targets.out, quality.scale);
@@ -362,7 +379,7 @@ impl Renderer {
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.times.mark(&mut encoder, "start");
         for layer in &mut self.layers {
-            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, quality: self.quality, encoder: &mut encoder });
+            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, land: &self.land, quality: self.quality, encoder: &mut encoder });
             if self.detail {
                 self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
             }
@@ -383,7 +400,7 @@ impl Renderer {
             let first = i == 0;
             {
                 let mut pass = begin(&mut encoder, "opaque", &colors.map(|v| (v, first)), Some((&t.depth, if first { Depth::Clear(0.0) } else { Depth::Keep })));
-                pass.set_bind_group(0, &self.world, &[]);
+                pass.set_bind_group(0, &self.land, &[]);
                 for layer in some {
                     layer.opaque(&mut pass);
                 }

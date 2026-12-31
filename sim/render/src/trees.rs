@@ -260,12 +260,12 @@ impl Trees {
         let far_buffers = [instance(&placed_far)];
         let strip = wgpu::PrimitiveTopology::TriangleStrip;
         let into = crate::gpu::Into::Shadow;
-        let opaque = [&layouts.world, &layout];
+        let opaque = [&layouts.land, &layout];
         let shadow = [&layouts.plain, &layouts.cascade, &layout];
         Some(Self {
             forest,
             count,
-            cull: ["main", "shadows"].map(|entry| gpu.compute("trees' choice", CULL, &[&layouts.world, &cull_layout], entry)),
+            cull: ["main", "shadows"].map(|entry| gpu.compute("trees' choice", CULL, &[&layouts.land, &cull_layout], entry)),
             cull_group: gpu.group("trees' choice", &cull_layout, &[uniform.as_entire_binding(), trees.as_entire_binding(), counts.as_entire_binding(), instances.as_entire_binding()]),
             near: gpu.draw(Draw { label: "trees", source: MESH, layouts: &opaque, buffers: &near_buffers, ..Default::default() }),
             near_shadow: gpu.draw(Draw { label: "trees' shadows", source: MESH_SHADOW, layouts: &shadow, buffers: &near_buffers, into, ..Default::default() }),
@@ -326,7 +326,7 @@ impl Layer for Trees {
         frame.gpu.queue.write_buffer(&self.uniform, 0, &bytemuck::bytes_of(&self.forest)[..32]);
         frame.gpu.queue.write_buffer(&self.counts, 0, bytemuck::cast_slice(&self.zero));
         let mut pass = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("trees"), timestamp_writes: None });
-        pass.set_bind_group(0, frame.world, &[]);
+        pass.set_bind_group(0, frame.land, &[]);
         pass.set_bind_group(1, &self.cull_group, &[]);
         for pipeline in &self.cull {
             pass.set_pipeline(pipeline);

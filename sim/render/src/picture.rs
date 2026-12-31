@@ -108,7 +108,7 @@ impl Picture {
             depths_next: step("depths", DEPTHS, "next", &[DEPTH, EXACT], &[R32Float]),
             occlusion: step("around", OCCLUSION, "fs", &[EXACT, TEXTURE, TEXTURE], &[HDR, HDR]),
             settle: step("around, settled", SETTLE, "fs", &[TEXTURE; 5], &[HDR, HDR]),
-            lighting: step("lighting", LIGHTING, "fs", &[TEXTURE, TEXTURE, TEXTURE, DEPTH, TEXTURE, TEXTURE, TEXTURE], &[HDR]),
+            lighting: step("lighting", LIGHTING, "fs", &[TEXTURE, TEXTURE, TEXTURE, DEPTH, bind::ARRAY, TEXTURE], &[HDR]),
             temporal: step("temporal", TEMPORAL, "fs", &[TEXTURE, TEXTURE, TEXTURE, DEPTH], &[HDR]),
             lens: step("lens", LENS, "fs", &[TEXTURE, TEXTURE, DEPTH], &[HDR]),
             glare_first: step("glare", GLARE, "first", &[TEXTURE], &[HDR]),
@@ -139,7 +139,10 @@ impl Picture {
         let depths_texture = gpu.texture("depths", (half.0, half.1, 1), wgpu::TextureDimension::D2, mips, R32Float, draw | wgpu::TextureUsages::TEXTURE_BINDING);
         let depths: Vec<_> = (0..mips).map(|i| depths_texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: i, mip_level_count: Some(1), ..Default::default() })).collect();
         let raw = [target("around", half, HDR), target("around, open", half, HDR)];
-        let around = [0, 1].map(|_| [target("around, settled", half, HDR), target("around, open, settled", half, HDR)]);
+        let both_around = [0, 1].map(|_| gpu.texture("around, settled", (half.0, half.1, 2), wgpu::TextureDimension::D2, 1, HDR, draw | wgpu::TextureUsages::TEXTURE_BINDING));
+        let around = both_around.each_ref().map(|t| {
+            [0, 1].map(|i| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2), base_array_layer: i, array_layer_count: Some(1), ..Default::default() }))
+        });
         let (history, seen) = match kept {
             Some(k) if k.out == out => (k.history.clone(), k.seen.clone()),
             _ => ([target("history", out, HDR), target("history", out, HDR)], target("seen", out, HDR)),
@@ -158,7 +161,7 @@ impl Picture {
         Targets {
             occlusion_group: self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&down[1])]),
             settle_groups: [1, 0].map(|last: usize| self.settle.group(gpu, &[T(&raw[0]), T(&raw[1]), T(&around[last][0]), T(&around[last][1]), T(&g[3])])),
-            lighting_groups: [0, 1].map(|k: usize| self.lighting.group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&around[k][0]), T(&around[k][1]), T(&history[1 - k])])),
+            lighting_groups: [0, 1].map(|k: usize| self.lighting.group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&view(&both_around[k])), T(&history[1 - k])])),
             temporal_groups: [1, 0].map(|last: usize| self.temporal.group(gpu, &[T(&lit), T(&history[last]), T(&g[3]), T(&depth)])),
             lens_groups: [0, 1].map(|k: usize| self.lens.group(gpu, &[T(&history[k]), T(&g[3]), T(&depth)])),
             glare_first: pictures.map(|p| self.glare_first.group(gpu, &[T(p)])),

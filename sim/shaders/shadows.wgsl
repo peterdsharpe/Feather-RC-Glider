@@ -2,6 +2,10 @@
 
 const LIGHT_SPREAD = 0.00465; // Tangent of the sun's (and the moon's) angular radius, 0.266 degrees
 
+// Numbers known to the compiler, and no way out of a loop: the graphics card then asks for all of a loop's texels at once, and waits once
+const LOOKS = 3;
+const TAPS = 5;
+
 fn vogel(k: i32, n: i32, turn: f32) -> vec2f {
   let a = f32(k) * 2.39996323 + turn;
   return sqrt((f32(k) + 0.5) / f32(n)) * vec2f(cos(a), sin(a));
@@ -11,8 +15,7 @@ fn vogel(k: i32, n: i32, turn: f32) -> vec2f {
 fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   let noise = noise_at(pixel);
   let distance = length(rel) * (1.0 + 0.12 * noise.z); // Cascades mix pixel by pixel where they meet; shaders/temporal.wgsl smooths it
-  var i = 0;
-  while (i < 4 && distance > globals.cascade_far[i]) { i++; }
+  let i = i32(dot(select(vec4f(0.0), vec4f(1.0), vec4f(distance) > globals.cascade_far), vec4f(1.0)));
   if (i == 4) { return 1.0; }
   let texel = globals.cascade_texel[i];
   let m = globals.cascades[i];
@@ -27,31 +30,31 @@ fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   let slope = vec2f(dot(normal, right), dot(normal, up)) / square * radius / depth;
   let grazing = sqrt(max(1.0 - pow(dot(normal, toward), 2.0), 0.0));
   let p = (m * vec4f(rel + normal * texel * (0.8 + 1.8 * grazing), 1.0)).xyz;
-  let level = i32(globals.picture.x);
   let turn = noise.x * 2.0 * PI;
 
   // What stands in the way, on average, within the cone that sees the sun's disc
   let search = clamp(min(p.z * depth, 80.0) * LIGHT_SPREAD, 1.5 * texel, 24.0 * texel) / radius;
-  let looks = 4 + level;
+  // Four texels to a look
   var found = 0.0;
   var blocker = 0.0;
-  for (var k = 0; k < looks; k++) {
-    let o = vogel(k, looks, turn) * search;
+  for (var k = 0; k < LOOKS; k++) {
+    let o = vogel(k, LOOKS, turn) * search;
     let q = p.xy + o;
-    let z = textureLoad(shadow_map, clamp(vec2i(vec2f(0.5 + 0.5 * q.x, 0.5 - 0.5 * q.y) * side), vec2i(0), vec2i(i32(side) - 1)), i, 0);
-    if (z < p.z + dot(slope, o)) { found += 1.0; blocker += z; }
+    let z = textureGather(shadow_map, samp_point, vec2f(0.5 + 0.5 * q.x, 0.5 - 0.5 * q.y), i);
+    let nearer = select(vec4f(0.0), vec4f(1.0), z < vec4f(p.z + dot(slope, o)));
+    found += dot(nearer, vec4f(0.25));
+    blocker += dot(nearer, z) * 0.25;
   }
   if (found == 0.0) { return 1.0; }
   let end = smoothstep(0.9, 1.0, distance / globals.cascade_far[3]); // Beyond, terrain_shadow has the mountains'
-  if (found == f32(looks)) { return end; }
+  if (found == f32(LOOKS)) { return end; }
   let away = max(p.z - blocker / found, 0.0) * depth;
   let soft = clamp(away * LIGHT_SPREAD, 0.9 * texel, 24.0 * texel) / radius;
-  let taps = select(4 + level, 12, level == 3);
   var lit = 0.0;
-  for (var k = 0; k < taps; k++) {
-    let o = vogel(k, taps, turn + 1.7) * soft;
+  for (var k = 0; k < TAPS; k++) {
+    let o = vogel(k, TAPS, turn + 1.7) * soft;
     let q = p.xy + o;
     lit += textureSampleCompareLevel(shadow_map, samp_shadow, vec2f(0.5 + 0.5 * q.x, 0.5 - 0.5 * q.y), i, p.z + dot(slope, o));
   }
-  return mix(lit / f32(taps), 1.0, end);
+  return mix(lit / f32(TAPS), 1.0, end);
 }
