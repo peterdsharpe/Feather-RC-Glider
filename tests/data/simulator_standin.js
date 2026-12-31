@@ -19,6 +19,8 @@ let wasm_bindgen = (function () {
     weather_presets() { return JSON.stringify([['Dawn calm', { hour: 5.5, wind_speed: 0.2 }, 'The air stands.']]); }
     listener() { return new Float32Array(9); }
     hold_pace(own) { this.own = own; }
+    lift_near() { return []; }
+    wait_for_lift() { return []; }
     due() { return true; }
     pace() { return JSON.stringify({ level: 'high', width: 1200, height: 700, rate: 60, slow: !!this.slow }); }
     span() { return new Float32Array([-1, 5, 9, 1, 5, 9]); }
