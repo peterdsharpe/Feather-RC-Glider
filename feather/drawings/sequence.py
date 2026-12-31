@@ -243,7 +243,8 @@ def _wing_ribbed(params, sheets) -> list:
     lift = "Off the jig, once all of it has cured: slide the root fence away, peel the tapes, and lift the half straight up by the spar at both ends. Draw the left half's dummy out along the caps."
     if box:
         steps = [
-            f"Glue up the mats' wood, {hw.cricut_wood[1] * MM:.0f} long: two sheets of {hw.balsa_sheet_width * MM:.0f} mm, and where a mat's drawing (cut/) shows a third, one cut to {min(nesting.SHEETS) * MM:.0f}. No wider: it passes under the star wheels. Cut the parts (cut/), and the ribs' {jig.rib_sheet(params):.1f} mm mats twice: the second set is the spare.",
+            f"Glue up the mats' wood, {hw.cricut_wood[1] * MM:.0f} long: two sheets of {hw.balsa_sheet_width * MM:.0f} mm, and where a mat's drawing (cut/) shows a third, one cut to {min(nesting.SHEETS) * MM:.0f}. No wider: it passes under the star wheels. Cut the parts (cut/).",
+            f"Cut the ribs' mats, of {jig.rib_sheet(params):.1f} mm, once more: the second set is the spare.",
             abrade,
             "Tape the plan (templates/board_plan.pdf) to a board. Pass: the board is flat to 0.2 mm.",
             "Fix the jig on the plan: the two rails, the D-box's cradle with packing tape on its top, the TE rest, and last the root fence, its face on the plane of symmetry.",

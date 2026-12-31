@@ -34,6 +34,7 @@ import re
 import subprocess
 import sys
 import textwrap
+from fractions import Fraction
 from pathlib import Path
 
 import matplotlib
@@ -749,7 +750,7 @@ def sheet_ribs(params, perf, ctx):
     sv = con.settings_of(params)
     x_cursor, y_cursor, row_h = None, None, 0
     s = 1 / IN
-    sub = (f"{sv.rib_sheet * MM:.3g} mm ({sv.rib_sheet / 0.0254 * 64:.0f}/64 in) balsa, grain along the chord (arrow). "
+    sub = (f"{sv.rib_sheet * MM:.3g} mm ({Fraction(round(sv.rib_sheet / 0.0254 * 64), 64)} in) balsa, grain along the chord (arrow). "
            "Each rib as it stands on the building board (dashed): its tabs' feet on the board.")
     builtup = _lane("builtup")
     if sv.construction in ("A", "A'") and builtup is not None and hasattr(builtup, "station"):
