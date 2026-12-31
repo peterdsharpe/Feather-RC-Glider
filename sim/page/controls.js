@@ -54,6 +54,8 @@
       out.buttons = { launch: 0, view: 3, back: 2 };
       return out;
     }
+    // A device's name without its numbers
+    static name(id) { return id.replace(/\s*\((STANDARD GAMEPAD )?Vendor.*$/i, '').trim().slice(0, 40) || 'Joystick'; }
     static value(pad, m) {
       if (!m) return null;
       if (m.button != null) return pad.buttons[m.button] ? pad.buttons[m.button].value : 0;
@@ -73,7 +75,7 @@
     // `dt` [s], `act(name)` for buttons
     update(dt, act) {
       const pads = this.pads(), pad = pads.find(p => this.pad && p.id === this.pad.id) || pads.find(p => this.map(p)) || pads[0], m = pad && this.map(pad);
-      this.pad = pad ? { id: pad.id, name: pad.id.replace(/\s*\((STANDARD GAMEPAD )?Vendor.*$/i, '').trim() || 'Joystick', known: !!m } : null;
+      this.pad = pad ? { id: pad.id, name: Controls.name(pad.id), known: !!m } : null;
       const stick = { elevator: 0, rudder: 0 };
       if (m) {
         for (const q of ['elevator', 'rudder']) stick[q] = this.shape(Controls.value(pad, m[q]) || 0);
