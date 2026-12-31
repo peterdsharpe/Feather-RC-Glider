@@ -477,6 +477,8 @@ rib_tail_depth_min = 1.0e-3
 # Behind the spar, over which an open bottom's rib turns from the airfoil's lower side into its own even fall in depth
 # (`constructions.rib_edge`): judged, as short as keeps the pull of the joint strip that bends with it at half its glue's strength (`structures.rib_joints`)
 rib_edge_bend = 6e-3
+rib_joint_lap = 4e-3  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves (feather/cad/builtup.py; `structures.rib_beams` checks it)
+joint_margin = 1.5  # On a glued joint's judged strength at the ultimate load, as on the brace's bond (judged)
 # The sharpest leading edge [m, radius] the build holds: an ASSUMPTION (judged), 0.5 mm, to check on a coupon: what a
 # balsa leading-edge strip keeps when sanded and handled without denting, and what 25 g/m^2 glass or carbon tissue
 # drapes over wet. Sharper noses also stall abruptly from the leading edge, which the section model does not see.

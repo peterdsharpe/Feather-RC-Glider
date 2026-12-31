@@ -535,8 +535,9 @@ class Settings:
     twist_roughness_weight: float = 1e-5
     # Behind the spar of an open bottom the airfoil's lower side is neither in the air nor in the ribs (`constructions.rib_edge`), so the
     # weights that shape it are nearly free. They follow the ribs' edge, so that the airfoil that is saved and drawn is the one built:
-    # sink rate [m/s] per mean square, over the chord, of the distance between the two [chords]. 0.5% of the chord costs 0.025 mm/s
-    rib_edge_weight: float = 1.0
+    # sink rate [m/s] per mean square, over the chord, of the distance between the two [chords]. The nearest that the weights can come,
+    # some 0.15% of the chord, costs 0.02 mm/s. (At 1, the airfoil strayed 0.7%, in waves behind the spar.)
+    rib_edge_weight: float = 10.0
     wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
     free_sweep: bool = True  # The sweep free between those bounds, or held at the start's
     divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D
@@ -608,15 +609,18 @@ def _problem(
             # start's, or as its root's if it has none. Each keeps the start's trailing-edge thickness.
             start = {**{key: start[key.replace("wing_tip_", "wing_")] for key in geo.TIP_AIRFOIL_KEYS}, **start}
             p.update({key: start[key] for key in geo.TIP_AIRFOIL_KEYS})
+            low = 0.5  # Of the lower sides' weights
+            if p["wing_construction"] in ("A", "H"):
+                low = 1.5  # To follow the bend from the nose's lower side to the ribs' (`rib_edge_weight`), which 0.5 is too little for
             for name in ("wing_airfoil", "wing_tip_airfoil"):
                 variable(f"{name}_upper_weights", -0.25, 0.75)
                 if settings.round_nose and f"{name}_lower_weights" not in settings.held:
                     # A round nose: near it a side is its first weight times sqrt(x), so that only opposite first weights join
                     # the sides in one parabola (Peter, 2026-12-30). With 0.144 above and 0.001 below, the nose was flat below
-                    aft = opti.variable(init_guess=np.array(start[f"{name}_lower_weights"][1:]), lower_bound=-0.5, upper_bound=0.5)
+                    aft = opti.variable(init_guess=np.array(start[f"{name}_lower_weights"][1:]), lower_bound=-low, upper_bound=low)
                     p[f"{name}_lower_weights"] = np.concatenate([-p[f"{name}_upper_weights"][:1], aft])
                 else:
-                    variable(f"{name}_lower_weights", -0.5, 0.5)
+                    variable(f"{name}_lower_weights", -low, low)
                 variable(f"{name}_leading_edge_weight", -1, 1)
         variable("vtail_dihedral", *settings.vtail_dihedral_bounds)
         variable("vtail_incidence", -15, 15)

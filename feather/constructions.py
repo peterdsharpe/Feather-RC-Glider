@@ -153,6 +153,28 @@ def _arc(x, z):
     return dict(S0=np.sum(ds), S1=np.sum(zm * ds), S2=np.sum(zm**2 * ds), Sx=np.sum(xm * ds))
 
 
+def _open_rib_tail(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, x_aft=None) -> dict:
+    """
+    What shapes the lower edge of an open bottom's rib (`rib_edge`), at unit chord: where it leaves the airfoil's lower side (x_aft,
+    z_aft, slope_aft, the wing depth_aft deep), over what length it bends, where it ends (x_end), and its depths at the bend's end and there (depth, end); its
+    slope at the bend's end, and by how much it turns (turn).
+    """
+    te = hw.cap_stocks[settings.te_strip]
+    x_aft = x_spar + hw.cap_stocks[settings.cap_stock]["width"] / 2 / chord if x_aft is None else x_aft
+    x_end = 1 - te["width"] / chord
+    end = (max(hw.rib_tail_depth_min, te["height"]) + 2 * variables["rib_cap_thickness"]) / chord
+    bend, h = hw.rib_edge_bend / chord, 1e-4
+    at = np.array([x_aft - h, x_aft, x_aft + h, x_aft + bend - h, x_aft + bend, x_aft + bend + h])
+    top, bottom = airfoil.upper_coordinates(at)[:, 1], airfoil.lower_coordinates(at)[:, 1]
+    top_slope, slope_aft = (top[5] - top[3]) / (2 * h), (bottom[2] - bottom[0]) / (2 * h)
+    length = x_end - x_aft - bend
+    # The depth where a parabola from the airfoil's lower side meets the straight fall in depth, tangent to both
+    depth = (top[4] - bottom[1] - bend / 2 * (slope_aft + top_slope - end / length)) / (1 + bend / (2 * length))
+    slope = top_slope + (depth - end) / length
+    return dict(x_aft=x_aft, z_aft=bottom[1], depth_aft=top[1] - bottom[1], slope_aft=slope_aft, bend=bend, x_end=x_end, length=length, depth=depth, end=end,
+                slope=slope, turn=slope_aft - slope)
+
+
 def rib_edge(airfoil, x, chord, settings: Settings, variables: dict, x_spar=X_SPAR, x_aft=None):
     """
     The lower edge of an open bottom's ribs (A, H) at the points `x`, at unit chord: z on the chord line's axes. To the D-box's aft
@@ -163,22 +185,12 @@ def rib_edge(airfoil, x, chord, settings: Settings, variables: dict, x_spar=X_SP
     even force. Between the two the edge bends evenly over `hw.rib_edge_bend`, where a corner would pull the joint strip off it.
     Over the trailing-edge strip, where no rib is, the depth falls on to the trailing edge's thickness.
     """
-    te = hw.cap_stocks[settings.te_strip]
-    x_aft = x_spar + hw.cap_stocks[settings.cap_stock]["width"] / 2 / chord if x_aft is None else x_aft
-    x_end = 1 - te["width"] / chord
-    end = (max(hw.rib_tail_depth_min, te["height"]) + 2 * variables["rib_cap_thickness"]) / chord
-    bend, h = hw.rib_edge_bend / chord, 1e-4
-    at = np.array([x_aft - h, x_aft, x_aft + h, x_aft + bend - h, x_aft + bend, x_aft + bend + h])
-    top, bottom = airfoil.upper_coordinates(at)[:, 1], airfoil.lower_coordinates(at)[:, 1]
-    top_slope, bottom_slope = (top[5] - top[3]) / (2 * h), (bottom[2] - bottom[0]) / (2 * h)
-    length = x_end - x_aft - bend
-    # The depth at the bend's end, where a parabola from the airfoil's lower side meets the straight fall in depth, tangent to both
-    depth = (top[4] - bottom[1] - bend / 2 * (bottom_slope + top_slope - end / length)) / (1 + bend / (2 * length))
-    slope = top_slope + (depth - end) / length
-    upper, u = airfoil.upper_coordinates(x)[:, 1], x - x_aft
-    parabola = upper - (bottom[1] + bottom_slope * u + (slope - bottom_slope) * u**2 / (2 * bend))
-    tail = np.fmax(np.where(u < bend, parabola, end + (depth - end) * (x_end - x) / length), end)
-    strip = airfoil.TE_thickness + (end - airfoil.TE_thickness) * (1 - x) / (1 - x_end)
+    q = _open_rib_tail(airfoil, chord, settings, variables, x_spar, x_aft)
+    upper, u = airfoil.upper_coordinates(x)[:, 1], x - q["x_aft"]
+    parabola = upper - (q["z_aft"] + q["slope_aft"] * u - q["turn"] * u**2 / (2 * q["bend"]))
+    straight = q["end"] + (q["depth"] - q["end"]) * (q["x_end"] - x) / q["length"]
+    tail = np.fmax(np.where(u < q["bend"], parabola, straight), q["end"])  # (Never less: the requirement rib_tail_depth)
+    strip = airfoil.TE_thickness + (q["end"] - airfoil.TE_thickness) * (1 - x) / (1 - q["x_end"])
     return np.where(u > 0, upper - np.fmin(tail, strip), airfoil.lower_coordinates(x)[:, 1])
 
 
@@ -244,6 +256,7 @@ def profile(airfoil, x_spar=X_SPAR, chord=None, settings: Settings = None, varia
         z_range_aft=_smooth_max([zua[i] for i in range(len(_XI))], 0.005) + _smooth_max([-zla[i] for i in range(len(_XI))], 0.005),
         z_mid_aft=[(zua[i] + zla[i]) / 2 for i in range(len(_XI))],
         aft_length=1 - x_spar,
+        **(dict(rib_tail=_open_rib_tail(airfoil, chord, settings, variables, x_spar)) if own_edge else {}),
     )
 
 
@@ -382,6 +395,26 @@ def _cap_wrinkling_load(EI, sheet):
     than the cap is wide, only the balsa under the cap counts: a little low, as what is beside it helps.
     """
     return 0.5 / 0.91 * 3 / 2 ** (2 / 3) * (_balsa_edge_stiffness() * min(sheet, hw.rib_cap_width)) ** (2 / 3) * EI ** (1 / 3)
+
+
+def _joint_strip_pull(sec, variables, moment):
+    """
+    How hard the joint strip of a rib of A pulls off its tail's lower edge where the two turn behind the spar, and what holds it there
+    [N/m]: the strip carries the tail's `moment` [N m] past the spar cap as a couple with the top rib cap. Its force times its turn, of
+    the edge's even bend over b (`rib_edge`) and of its own way out from under the D-box's sheet, over its lap, is spread along it as
+    along a beam on the balsa's edge (Hetenyi), of decay k: the greater of those at the bend's start and at its middle. It is held by
+    the balsa across its grain (judged strength). `analysis.structures.rib_joints` has the same of the strip as it is drawn.
+    """
+    sv, tail, c = sec["settings"], sec["profile"]["rib_tail"], sec["chord"]
+    sheet, t_rc = sv.dbox_sheet, variables["rib_cap_thickness"]
+    t = np.fmin(t_rc, sheet / 3)  # As the CAD has it where it crosses the spar cap (`cad.builtup.Station.over_spar`)
+    force = moment / np.fmax(tail["depth_aft"] * c - 2 * sheet + t, 1e-4)
+    k = (_balsa_edge_stiffness() * sv.rib_sheet / (4 * hw.carbon_youngs_modulus * hw.rib_cap_width * t**3 / 12)) ** (1 / 3)
+    b, out = hw.rib_edge_bend, (sheet - t - t_rc) / hw.rib_joint_lap
+    near = lambda u: np.exp(-k * u) * np.cos(k * u)  # noqa: E731
+    start = out * k / 2 + tail["turn"] / (2 * b) * (1 - near(b))
+    middle = out * k / 2 * np.exp(-k * b / 2) * (np.cos(k * b / 2) + np.sin(k * b / 2)) + tail["turn"] / b * (1 - near(b / 2))
+    return force * _smooth_max([start, middle]), sv.rib_sheet * hw.balsa_cross_grain_strength
 
 
 def _rib_tail_gate(L_aft, width):
@@ -715,14 +748,21 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
         k_film = 2 * hw.mylar_youngs_modulus * sv.mylar / s
         EI_sideways = E_c * variables["rib_cap_thickness"] * hw.rib_cap_width**3 / 12
         out["rib_tail_sideways"] = _margin(2 * (k_film * EI_sideways) ** 0.5, largest, 1e-3)
-        # Under a covered bottom the rib tails have the airfoil's depth, which must be, all the way to the trailing-edge strip
-        # (`rib_tail_gate`), no less than a cut tail survives (`hw.rib_tail_depth_min`) between the grooves of its two caps: the
-        # in-plane loads alone let the optimizer thin it to the two caps bonded. Open, they have a depth of their own (`rib_edge`)
+        # The rib tails are nowhere shallower than a cut tail survives (`hw.rib_tail_depth_min`) between the grooves of its two caps.
+        # An open bottom's have a depth of their own, which falls to that (`rib_edge`) if it is no less where the fall begins. Under a
+        # covered bottom they have the airfoil's, all the way to the trailing-edge strip (`rib_tail_gate`): the in-plane loads alone
+        # let the optimizer thin it to the two caps bonded.
         # Geometric, as caps_fit: as a margin (depth - h_min) / (depth + h_min), h_min / depth its "demand over capacity"
         if sv.bottom_covered:
             gate, h_min = sec["rib_tail_gate"], hw.rib_tail_depth_min + 2 * variables["rib_cap_thickness"]
             out["rib_tail_depth"] = _smooth_min([gate[i] * _margin(prof["thickness_aft"][i] * c, h_min, 1e-5) + (1 - gate[i])
                                                  for i in range(len(_XI))])
+        else:
+            tail = prof["rib_tail"]
+            out["rib_tail_depth"] = _margin(tail["depth"] * c, tail["end"] * c, 1e-5)
+            if kind == "A":
+                pull, holds = _joint_strip_pull(sec, variables, aft_moment_ultimate * s)
+                out["rib_joint_bend"] = _margin(holds / hw.joint_margin, pull, 1.0)
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
         eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
         out["covering_taut_1g"] = _margin(hw.mylar_shrink_stress / hw.mylar_youngs_modulus, eps_bend, 1e-9)
