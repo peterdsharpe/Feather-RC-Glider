@@ -197,7 +197,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         need = ", ".join(dict.fromkeys(re.sub(r"_\d+$|_(front|rear)$", "", k).replace("_", " ") for k in names))
         if "motor_bolts" in names and any(p.name == "propeller_hub" for p in flown):
             n, need = n + 2, need + ", and two for the spinner's hub"
-        out.append((what, "", f"{need}: {n}", _with_spare(n) if small else n))
+        out.append((what, "", f"{need}: {n}", _with_spare(n) + ("wing_screw_front" in names) if small else n))  # (The front one is meant to break first: `repairs.kit` has two)
     ### Sheets
     sheets, narrow = {}, {}
     for mat in nesting.nest(with_spare_ribs(parts)):
