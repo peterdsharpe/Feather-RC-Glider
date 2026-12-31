@@ -276,7 +276,8 @@ window.FeatherSimulator = (function () {
       } else if (this.short && t.time > this.short) { this.short = 0; this.tell(''); } else if (this.landed > 1.2 || (t.phase === 3 && this.landed > 0.4)) {
         this.paused = true;
         const far = Math.hypot(t.x, t.y);
-        this.big(`<b>${t.phase === 3 ? 'Broken' : 'Landed'}</b> ${fix(far, 0)} m from you, after ${fix(t.time, 0)} s in the air<br><button type="button" data-do="again"><b>Launch again</b> (Enter)</button><button type="button" data-do="back">Back 5 s</button><button type="button" data-sheet="debrief">Debrief</button>`);
+        const broke = this.sim.damage().split(', ').filter(Boolean).map(q => q.replace(/ [\d.]+$/, '')); // The first is what gave way, and the rest follows
+        this.big(`<b>${broke.length ? `Broken: the ${broke[0]}` : 'Landed'}</b>${broke.length > 1 ? `, then the ${broke.slice(1, 3).join(' and the ')}` : ''}<br>${fix(far, 0)} m from you, after ${fix(t.time, 0)} s<br><button type="button" data-do="again"><b>Launch again</b> (Enter)</button><button type="button" data-do="back">Back 5 s</button><button type="button" data-sheet="debrief">Debrief</button>`);
       }
     }
     judge(t) {
