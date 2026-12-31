@@ -45,15 +45,23 @@ pub struct Front {
     pub sink: [DVec3; NODES],
 }
 
+/// How much of its sinking the ground below leaves to a wake: half at a tenth of the span, as Wieselsberger's image takes of the downwash, none on it.
+pub fn slowed(p: DVec3, floor: Option<(DVec3, DVec3)>) -> f64 {
+    floor.map_or(1.0, |(on, normal)| {
+        let height = (p - on).dot(normal).max(0.0);
+        height / (height + 0.15)
+    })
+}
+
 impl Wake {
     /// Lets `dt` pass, in which the airplane flew `flown` [m] through the air and the air moved at `wind`; and leaves a row, if it is time.
-    pub fn advance(&mut self, front: &Front, wind: DVec3, flown: f64, dt: f64) {
+    pub fn advance(&mut self, front: &Front, wind: DVec3, flown: f64, dt: f64, floor: Option<(DVec3, DVec3)>) {
         for row in &mut self.rows {
             row.age += flown;
             // The downwash doubles from the wing to far behind it, over about an eighth of the span as an elliptic load's
             let grown = 1.0 + row.age / (row.age * row.age + 0.04).sqrt();
             for (p, sink) in row.nodes.iter_mut().zip(&row.sink) {
-                *p += (wind + *sink * grown) * dt;
+                *p += (wind + *sink * (grown * slowed(*p, floor))) * dt;
             }
         }
         if self.rows.front().is_none_or(|r| r.age >= APART) {

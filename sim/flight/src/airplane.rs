@@ -109,9 +109,11 @@ pub struct Airplane {
     motion: Motion,
     /// The air where it is looked at: over the last look and the next.
     looks: [[DVec3; LOOKS]; 2],
-    /// The shared wind, likewise; and the wing's wake at the tail's strips.
+    /// The shared wind, likewise; and at each strip what the wing's wake does there: at the tail itself, and everywhere by its image under the ground.
     wind: [DVec3; 2],
-    wash: [[DVec3; 2 * PANEL]; 2],
+    wash: [[DVec3; STRIPS]; 2],
+    /// The ground's plane below, a point of it and its normal, where it is near enough to turn the flow.
+    floor: Option<(DVec3, DVec3)>,
     density: f64,
     viscosity: f64,
     /// The mean square of the gusts [m^2/s^2].
@@ -163,7 +165,7 @@ impl Airplane {
         let stiffness = shape.stiffness;
         let mut out = Self {
             inverse: shape.inverse(sample.density, &stiffness), inverse_density: sample.density, stiffness,
-            position, velocity, attitude, time, motion, looks: [[DVec3::ZERO; LOOKS]; 2], wind: [sample.velocity; 2], wash: [[DVec3::ZERO; 2 * PANEL]; 2],
+            position, velocity, attitude, time, motion, looks: [[DVec3::ZERO; LOOKS]; 2], wind: [sample.velocity; 2], wash: [[DVec3::ZERO; STRIPS]; 2], floor: None,
             density: sample.density, viscosity: sample.viscosity, roughness: 0.0, wake: Wake::default(), motor: Motor { fold: 1.0, ..Default::default() },
             servos: [trim; 2], ruddervators: [trim; 2], throttle: 0.0, touches: Touches::new(&shape), damage: vec![], whole: [true; 2], loads: Loads::default(),
             acceleration: DVec3::ZERO, taken: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
@@ -201,14 +203,14 @@ impl Airplane {
         let wind = mix(self.wind[0], self.wind[1], f);
         let looks: [DVec3; LOOKS] = std::array::from_fn(|k| mix(self.looks[0][k], self.looks[1][k], f) - wind);
         let gusts = std::array::from_fn(|i| {
-            if i < WING {
+            let air = if i < WING {
                 let along = i as f64 / (WING - 1) as f64 * (ACROSS - 1) as f64;
                 let k = (along as usize).min(ACROSS - 2);
                 mix(looks[k], looks[k + 1], along - k as f64)
             } else {
-                let i = i - WING;
-                looks[ACROSS + (i >= PANEL) as usize] + mix(self.wash[0][i], self.wash[1][i], g)
-            }
+                looks[ACROSS + (i >= WING + PANEL) as usize]
+            };
+            air + mix(self.wash[0][i], self.wash[1][i], g)
         });
         // Between the design's two airs, by the gusts' rms: 0.1 m/s is ordinary air, none very smooth (judged)
         let smooth = (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0);
@@ -243,22 +245,43 @@ impl Airplane {
         }
     }
 
-    /// The flow of the wing's wake at the tail's strips, world axes.
-    fn washed(&self, front: &Front) -> [DVec3; 2 * PANEL] {
+    /// The flow of the wing's wake at the strips, world axes: at the tail's, and, near the ground, that of its image under it at all of them.
+    fn washed(&self, front: &Front) -> [DVec3; STRIPS] {
         let m = &self.motion;
-        // At every second strip, and between them in straight lines
-        let at: [DVec3; PANEL] = std::array::from_fn(|k| {
-            let (a, b) = (&self.shape.strips[WING + 2 * k], &self.shape.strips[WING + 2 * k + 1]);
-            let p = |s: &shape::Strip| moved(&s.piece, m).0 + s.forward * (s.quarter + s.control) / 2.0;
-            self.wake.at(m.position + m.attitude * (p(a) + p(b)) / 2.0, front)
-        });
-        std::array::from_fn(|i| {
-            let panel = i / PANEL * (PANEL / 2);
-            let along = ((i % PANEL) as f64 - 0.5) / 2.0;
-            let k = (along.floor().max(0.0) as usize).min(PANEL / 2 - 2);
-            let f = along - k as f64;
-            at[panel + k] * (1.0 - f) + at[panel + k + 1] * f
-        })
+        // At the middle of every second strip, and between them in straight lines
+        let flow = |k: usize| {
+            let (a, b) = (&self.shape.strips[2 * k], &self.shape.strips[2 * k + 1]);
+            // A quarter down the chord, where the lift turns with the flow; at the tail, whose lift the flow half a chord on counts for too, between the two
+            let place = |s: &shape::Strip| moved(&s.piece, m).0 + s.forward * if 2 * k < WING { s.quarter } else { (s.quarter + s.control) / 2.0 };
+            let p = m.position + m.attitude * (place(a) + place(b)) / 2.0;
+            let own = if 2 * k < WING { DVec3::ZERO } else { self.wake.at(p, front) };
+            // An image of the wake is the wake as the point's own image sees it
+            own + self.floor.map_or(DVec3::ZERO, |(on, normal)| {
+                let mirrored = |v: DVec3| v - normal * (2.0 * v.dot(normal));
+                mirrored(self.wake.at(on + mirrored(p - on), front))
+            })
+        };
+        let mut out = [DVec3::ZERO; STRIPS];
+        for (first, n) in [(0, WING), (WING, PANEL), (WING + PANEL, PANEL)] {
+            if first < WING && self.floor.is_none() {
+                continue;
+            }
+            let at: Vec<DVec3> = (0..n / 2).map(|k| flow(first / 2 + k)).collect();
+            for i in 0..n {
+                let along = (i as f64 - 0.5) / 2.0;
+                let k = (along.floor().max(0.0) as usize).min(n / 2 - 2);
+                let f = along - k as f64;
+                out[first + i] = at[k] * (1.0 - f) + at[k + 1] * f;
+            }
+        }
+        out
+    }
+
+    /// Finds the ground below, if the flow about the airplane reaches it: within two spans, where an image's part is under a hundredth of the downwash.
+    fn feel(&mut self, ground: &dyn Ground) {
+        let p = self.motion.position;
+        let height = ground.height(p.x, p.y);
+        self.floor = (p.z - height < 2.0 * self.shape.span && p.z > height).then(|| (p.with_z(height), ground.normal(p.x, p.y)));
     }
 
     /// Lets the flow and the flexing come to rest while the airplane flies on as it does: `acceleration` is its center of gravity's, body axes.
@@ -313,7 +336,10 @@ impl Airplane {
             if k % 2 == 0 && (k / 2 <= wake::FINE || (k / 2) % wake::COARSE == 0) {
                 let age = k as f64 * step;
                 let sunk = (age + (age * age + 0.04).sqrt() - 0.2) / speed; // The time, weighted as `Wake::advance` does
-                rows.push((age, std::array::from_fn(|i| place + turned * nodes[i] + front.sink[i] * sunk)));
+                rows.push((age, std::array::from_fn(|i| {
+                    let p = place + turned * nodes[i];
+                    (0..6).fold(p, |p, _| p + front.sink[i] * (sunk / 6.0 * wake::slowed(p, self.floor)))
+                })));
             }
         }
         for (age, nodes) in rows.into_iter().rev() {
@@ -334,6 +360,11 @@ impl Airplane {
         let turning = m.rates.cross(s.inertia * m.rates + rotor);
         for k in 0..3 {
             f[3 + k] -= turning[k];
+        }
+        // Far bent or twisted, film and sheets go taut: the springs stiffen as the square of the way (judged; nothing in flight comes near)
+        for i in 0..8 {
+            let far = if i % 4 < 2 { 0.3 } else { 0.5 }; // [m], [rad]
+            f[6 + i] -= s.stiffness[i] * m.flex[i] * (m.flex[i] / far).powi(2);
         }
         for lump in &s.lumps {
             let out = m.rates.cross(m.rates.cross(lump.piece.at)) * lump.mass;
@@ -396,8 +427,9 @@ impl Airplane {
             let front = self.front();
             if self.ticks > 0 {
                 let dt = TRAIL as f64 * STEP;
-                self.wake.advance(&front, self.wind[1], (self.motion.velocity - self.wind[1]).length() * dt, dt);
+                self.wake.advance(&front, self.wind[1], (self.motion.velocity - self.wind[1]).length() * dt, dt, self.floor);
             }
+            self.feel(ground);
             self.wash = [self.wash[1], self.washed(&front)];
             self.touches.near(&self.motion, ground);
         }
@@ -534,7 +566,7 @@ impl Airplane {
     fn break_wing(&mut self, half: usize, place: f64, load: f64, limit: f64) {
         self.whole[half] = false;
         self.damage.push(Damage { part: ["left wing", "right wing"][half], place, load, limit, time: self.time });
-        for k in 0..4 {
+        for k in 0..2 {
             self.stiffness[4 * half + k] *= 0.02; // It hangs by its film
         }
         self.inverse = self.shape.inverse(self.density, &self.stiffness);

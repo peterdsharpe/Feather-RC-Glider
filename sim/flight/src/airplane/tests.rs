@@ -380,3 +380,109 @@ fn turning() {
         }
     }
 }
+
+/// A climb at full power or less, the speed held by the elevator, the cell at the design's mean voltage: speed, climb rate, elevator, shaft speed, thrust.
+fn climb(speed: f64, throttle: f64) -> [f64; 6] {
+    let mut a = gliding(speed);
+    let power = a.shape.clone();
+    let power = &power.tables.header.power;
+    let used = power.capacity * (1.0 - power::charge_at(power.voltage));
+    let (mut held, mut sum) = (0.0f64, [0.0; 6]);
+    for k in 0..1800 {
+        let t = a.telemetry(&HIGH, &FlatGround);
+        let off = t.airspeed as f64 - speed;
+        held = (held + 0.004 * off).clamp(-1.0, 1.0);
+        a.motor.used = used;
+        a.roughness = 0.01;
+        a.step(1.0 / 60.0, &Controls { elevator: held + 0.5 * off - 0.01 * t.pitch_rate as f64, rudder: -0.02 * t.bank as f64 - 0.01 * t.roll_rate as f64, throttle }, &HIGH, &FlatGround);
+        if k >= 1200 {
+            let now = [t.airspeed as f64, t.climb_rate as f64, (t.ruddervator_left as f64 + t.ruddervator_right as f64) / 2.0, t.rpm as f64, t.thrust as f64, t.bank as f64];
+            sum.iter_mut().zip(now).for_each(|(s, v)| *s += v / 600.0);
+        }
+    }
+    sum
+}
+
+#[test]
+fn climbs_as_the_design_does() {
+    for (speed, throttle) in [(3.5, 1.0), (4.05, 1.0), (4.6, 1.0), (3.5, 0.6), (4.05, 0.6)] {
+        println!("{speed} {throttle}: {:.3?}", climb(speed, throttle));
+    }
+}
+
+/// Near the ground, the image of the wake takes a part of the induced drag away: Wieselsberger's (NACA TM 77, 1922), for a wing of elliptic load.
+#[test]
+fn flies_easier_near_the_ground() {
+    let high = gliding(2.4);
+    let induced = |a: &Airplane| {
+        let way = a.motion.attitude.inverse() * a.motion.velocity / a.motion.velocity.length();
+        (-a.loads.wing.dot(way) - a.loads.profile) / (a.loads.wing.length().powi(2))
+    };
+    for height in [0.1, 0.2, 0.4] {
+        let mut low = high.clone();
+        // The mean height of the wing, whose tips stand higher than its root
+        low.motion.position.z = height * low.shape.span - 0.06;
+        low.feel(&FlatGround);
+        low.settle(DVec3::ZERO);
+        let less = 1.0 - induced(&low) / induced(&high);
+        let known = (1.0 - 1.32 * height) / (1.05 + 7.4 * height);
+        println!("{height} spans up: {less:.3} less, Wieselsberger {known:.3}");
+        assert!((less - known).abs() < 0.08);
+    }
+}
+
+/// A ground of one kind, with a hut on it.
+struct Field(crate::Surface);
+
+impl Ground for Field {
+    fn height(&self, x: f64, _y: f64) -> f64 {
+        0.1 * x
+    }
+    fn surface(&self, x: f64, y: f64) -> crate::Surface {
+        if self.obstacle(x, y) > 0.0 { crate::Surface::Roof } else { self.0 }
+    }
+    fn obstacle(&self, x: f64, y: f64) -> f64 {
+        if (4.0..8.0).contains(&y) && (3.0..9.0).contains(&x) { 3.0 } else { 0.0 }
+    }
+}
+
+/// Thrown down in every way, it comes to rest, and never has more energy than it brought: on each kind of ground, on a slope, against a hut.
+#[test]
+fn comes_to_rest_wherever_it_falls() {
+    use crate::Surface::*;
+    ready();
+    for surface in [Grass, LongGrass, Gravel, Asphalt, Water, Forest, Rock] {
+        let field = Field(surface);
+        for (k, bank) in [0.0, 1.2, -2.0, 3.1].into_iter().enumerate() {
+            let way = attitude(k as f64, -0.6, bank);
+            let mut a = Airplane::flying(DVec3::new(k as f64 * 2.0, 0.0, 2.5), way * DVec3::X * 5.0, way, DVec3::new(1.0, 0.0, 2.0), &HIGH, 0.0);
+            let (first, mut most) = (energy(&a).0, f64::MIN);
+            for _ in 0..600 {
+                a.step(1.0 / 60.0, &Controls::default(), &HIGH, &field);
+                most = most.max(energy(&a).0);
+                assert!(a.motion.position.is_finite() && a.motion.rates.is_finite(), "lost on {surface:?}, banked {bank}");
+            }
+            let t = a.telemetry(&HIGH, &field);
+            println!("{surface:?} {bank}: at {:.2} above the ground, {:.3} m/s, {:?}", t.height, a.motion.velocity.length(), a.damage.iter().map(|d| (d.part, (d.load / d.limit * 100.0).round())).collect::<Vec<_>>());
+            assert!(most < first + 0.02, "energy rose from {first} to {most} J on {surface:?}, banked {bank}");
+            assert!(a.motion.velocity.length() < 0.3, "still moves at {} m/s on {surface:?}, banked {bank}", a.motion.velocity.length());
+        }
+    }
+}
+
+#[test]
+#[ignore = "for looking at"]
+fn falls_on_the_hut() {
+    ready();
+    let field = Field(crate::Surface::Forest);
+    let way = attitude(3.0, -0.6, 3.1);
+    let mut a = Airplane::flying(DVec3::new(6.0, 0.0, 2.5), way * DVec3::X * 5.0, way, DVec3::new(1.0, 0.0, 2.0), &HIGH, 0.0);
+    for k in 0..9600 {
+        a.step(STEP, &Controls::default(), &HIGH, &field);
+        let m = &a.motion;
+        if m.velocity.length() > 7.0 || m.rates.length() > 60.0 || k % 960 == 0 {
+            println!("{k} p {:.2} v {:.2} w {:.1} flex {:.2?} flexing {:.1?} ways {:.1?}", m.position, m.velocity, m.rates, m.flex, m.flexing, a.loads.ways);
+        }
+        if m.velocity.length() > 50.0 || !m.velocity.is_finite() { break }
+    }
+}
