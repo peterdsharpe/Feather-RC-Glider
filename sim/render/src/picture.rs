@@ -34,6 +34,7 @@ struct Step {
 }
 
 impl Step {
+    #[allow(clippy::too_many_arguments)]
     fn new(gpu: &Gpu, layouts: &Layouts, label: &'static str, source: Source, fs: &str, set: &[(&str, f64)], bindings: &[wgpu::BindingType], targets: &'static [wgpu::TextureFormat]) -> Self {
         let layout = gpu.layout(label, wgpu::ShaderStages::FRAGMENT, bindings);
         let pipeline = gpu.draw(Draw { label, source, layouts: &[&layouts.world, &layout], fs: Some(fs), into: Into::Targets(targets), set, ..Default::default() });
