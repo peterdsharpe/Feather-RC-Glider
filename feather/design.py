@@ -471,7 +471,7 @@ class Settings:
     # 3.6 m/s, where the airplane let go drifts to another speed. 3%: what the methods differ by in the neutral point (3 mm, 1.7%), the CG's tolerance
     # (0.5%), and the dips between the glides (0.8%)
     speed_margin_min: float = 0.03
-    spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable (MIL-F-8785C, Level 1, category B)
+    spiral_time_to_double_min: float = 20.0  # [s]; a slow spiral divergence is acceptable (MIL-F-8785C, Level 1, category B). Negative: it must halve in that time
     # The spiral and the Dutch roll hold their limits at the design point and at these of `speed_ratios`: held at the design point only
     # (until 2026-12-31), a bank left alone doubled in 0.9 s at 0.9 times its speed. In pitch, every glide holds the static margin; the
     # short period's damping, 1.05 or more at every speed, is held at the design point (it has no value, NaN, where a start is unstable)
@@ -1352,7 +1352,7 @@ def _problem(
             # No wider at the tip than at the root: AeroBuildup does not resolve how the chord is spread along the panel, and the
             # lighter adapter of a narrow root (round 14: 76 mm at the root, 170 at the tip) is no reason to trust it there. The
             # rectangle that rides this bound is no artefact of it: by a vortex lattice with NeuralFoil's sections, the trims and the
-            # tail's size solved again on feather_A, a straight taper is worth 0 to 0.2 mm/s of 236. It adds 4% to the panels' lift
+            # tail's size solved again on feather, a straight taper is worth 0 to 0.2 mm/s of 236. It adds 4% to the panels' lift
             # slope in pitch (AeroBuildup: -1%), but takes 1 to 3% off that in yaw, which sizes the tail (`roll_control`)
             requirements["vtail_taper"] = p["vtail_chords"][-1] <= p["vtail_chords"][0]
             requirements["vtail_ruddervators_clear"] = geo.vtail_ruddervator_clearance(p)[2:] / p["vtail_panel_span"] >= 0

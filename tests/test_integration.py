@@ -86,7 +86,7 @@ def test_page_margins_are_the_optimizers(ends):
 def test_wing_a_starts_from_the_saved_design():
     """What optimize.py solves first, `WING_A` with the riblets' spacing free, starts from the saved design as it was saved, its requirements
     met; and the settings of its last stage are those the saved design was solved with."""
-    start = DESIGNS / "feather_A.json"
+    start = DESIGNS / "feather.json"
     params, guess = d.load_params(start), json.loads(start.with_suffix(".performance.json").read_text())
     stocked, settings = optimize.of_stock(params, optimize.WING_A)
     assert stocked == params  # Already of whole riblets and a core that is sold

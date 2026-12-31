@@ -17,7 +17,7 @@ from feather.cad.parts import FlatPart  # noqa: E402
 
 def load():
     """Wing A as solved on 2026-12-30."""
-    return d.load_params(Path(__file__).resolve().parents[1] / "designs/feather_A.json")
+    return d.load_params(Path(__file__).resolve().parents[1] / "designs/feather.json")
 
 
 def _square(name, group, size=10.0):

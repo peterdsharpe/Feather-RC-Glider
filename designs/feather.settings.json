@@ -17,12 +17,23 @@
  "speed_ratios": [
   0.9,
   1.4,
+  1.55,
   1.7,
   2.0
  ],
  "extra_n_crits": [
   11.0
  ],
+ "turn_deflection_max": 21.0,
+ "static_margin_min": 0.16,
+ "speed_margin_min": 0.08,
+ "spiral_time_to_double_min": -4.0,
+ "mode_speed_ratios": [
+  0.9,
+  1.4,
+  2.0
+ ],
+ "rudder_pitch_max": 1.6,
  "total_ascent_min": 300.0,
  "boom_length_max": 0.826,
  "hours_weight": 0.001,

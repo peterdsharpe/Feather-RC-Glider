@@ -10,7 +10,7 @@ from feather import hardware as hw
 from feather import repairs
 from feather.analysis import structures
 
-DESIGN = Path(__file__).resolve().parents[1] / "designs" / "feather_A.json"
+DESIGN = Path(__file__).resolve().parents[1] / "designs" / "feather.json"
 
 
 @pytest.fixture(scope="module")

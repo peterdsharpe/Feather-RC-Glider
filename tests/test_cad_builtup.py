@@ -47,7 +47,7 @@ def tip(name="A_strip"):
 
 def thin():
     """Wing A as last solved (2026-12-30): 196 mm of chord, 3.5% thick at its root."""
-    return d.load_params(Path(__file__).parents[1] / "designs/feather_A.json")
+    return d.load_params(Path(__file__).parents[1] / "designs/feather.json")
 
 
 def stock(name="A_strip_h5_b"):
@@ -561,14 +561,14 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
 
 
 @pytest.mark.parametrize("name, bays, span", [("A_h1_b4_x", None, None), ("A1_h1_b5_thincaps", None, None), ("H_h1_b5_x", None, None),
-                                              ("A_h1_b4_x", 6, 1.35), ("feather_A", None, None), ("A_gentle_small", None, None), ("H_h1_b5_x", 5, 1.55)])
+                                              ("A_h1_b4_x", 6, 1.35), ("feather", None, None), ("A_gentle_small", None, None), ("H_h1_b5_x", 5, 1.55)])
 def test_each_half_slides_onto_the_brace(name, bays, span):
     """The filed brace enters each half along its spar caps, all the way home, past the caps, web, root rib, sheets and rib
     caps; square to the root, a swept wing's would jam. Its bond has its margin, and the joint's mass its allowance."""
     cq = pytest.importorskip("cadquery")
     from feather.cad import assembly
 
-    p = thin() if name == "feather_A" else d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
+    p = thin() if name == "feather" else d.load_params(Path(__file__).resolve().parent / "data" / f"{name}.json")
     if bays is not None:
         p.update(span=span, rib_spacing=span / 2 / bays)
         p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
@@ -600,9 +600,9 @@ def _varied(name, bays, span):
     return dict(p, riblet_spacing=p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04)))
 
 
-def _feather_A(shape):
+def _feather(shape):
     """The final design, or that with a planform straight from root to tip, or one that turns at every rib."""
-    p = d.load_params(Path(__file__).resolve().parents[1] / "designs" / "feather_A.json")
+    p = d.load_params(Path(__file__).resolve().parents[1] / "designs" / "feather.json")
     eta, chords = np.asarray(p["wing_station_eta"]), np.asarray(p["wing_chords"])
     if shape == "straight":
         p.update(wing_chords=np.interp(eta, [0, 1], chords[[0, -1]]), wing_twists=np.interp(eta, [0, 1], np.asarray(p["wing_twists"])[[0, -1]]))
@@ -617,7 +617,7 @@ def test_trailing_edge_strip_runs_on_where_it_springs_into_place(shape, lasts):
     longer than it is sold, and no more of them than that takes."""
     from feather.cad import bom, jig
 
-    p = _feather_A(shape)
+    p = _feather(shape)
     runs = b.te_runs(p)
     path, ups = b._te_path(p)
     assert [q["first"] for q in runs] == [0] + [q["last"] for q in runs[:-1]] and runs[-1]["last"] == len(path) - 1
@@ -652,7 +652,7 @@ def test_a_length_through_ribs_is_one_solid(shape):
     pytest.importorskip("cadquery")
     from feather.cad import assembly
 
-    p = _feather_A(shape)
+    p = _feather(shape)
     parts = {q.name: q for q in b.parts(p)}
     te = b.hw.cap_stocks[C.settings_of(p).te_strip]
     for k, run in enumerate(b.te_runs(p)):

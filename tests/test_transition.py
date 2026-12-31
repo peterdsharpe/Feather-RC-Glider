@@ -100,7 +100,7 @@ def test_spar_as_a_design_variable():
 def test_the_wing_s_share_of_what_wing_and_tail_cause_each_other():
     """Equal shares (Munk), and each about L_wing L_tail / (pi q b^2): half of a small tail's vertical lift times the wake's downwash far behind
     an elliptic wing. A tail that pushes down is a gain; alone, a wing has none."""
-    params = d.load_params(DESIGN.parent.parent.parent / "designs" / "feather_A.json")
+    params = d.load_params(DESIGN.parent.parent.parent / "designs" / "feather.json")
     design = d.make_design(params)
     for deflection in (8.0, -12.0):
         airplane = design.airplane.with_control_deflections(deflections_deg={"Elevator": deflection})

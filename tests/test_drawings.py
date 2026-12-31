@@ -38,7 +38,7 @@ def close_figures():
 
 
 def load(name, **changes):
-    src = ROOT / "designs/feather_A.json" if name == "A" else DATA / f"{name}.json"
+    src = ROOT / "designs/feather.json" if name == "A" else DATA / f"{name}.json"
     params = d.load_params(src)
     params.update(changes)
     return params, json.loads(src.with_suffix(".performance.json").read_text()), src
@@ -243,7 +243,7 @@ def test_rib_tabs_from_outline():
         assert r["board_z"] == pytest.approx(bz)
         x, _, zl = wing.section(params, r["y"] / (params["span"] / 2 * 1e3))
         for (xt, _), h in zip(r["tabs"], r["tab_heights"]):
-            assert h == pytest.approx(np.interp(xt, x, zl) - bz, abs=1e-3)
+            assert h == pytest.approx(np.interp(xt, x, zl) - bz, abs=5e-3)  # [mm]; the edge between its points
             assert h >= params.get("rib_tab_height", 0.010) * 1e3 - 1e-6  # The lowest rib's tab is the tab height
 
 
@@ -570,7 +570,7 @@ def test_build_sequence_of_one_some_or_no_splices(chords, joints):
     from feather.cad import builtup
     from feather.drawings import sequence
 
-    p = d.load_params(ROOT / "designs" / "feather_A.json")
+    p = d.load_params(ROOT / "designs" / "feather.json")
     eta, c = np.asarray(p["wing_station_eta"]), np.asarray(p["wing_chords"])
     if chords == "straight":
         p.update(wing_chords=np.interp(eta, [0, 1], c[[0, -1]]), wing_twists=0 * eta)

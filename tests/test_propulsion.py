@@ -69,7 +69,7 @@ def test_climb_matches_mission(design_2023):
 def test_the_thrust_line_in_the_climb():
     """A design that says how its motor stands is trimmed under the pull along its shaft, and the optimizer's climb agrees with the mission's; one that does not is trimmed as before, through the CG.
     The elevator takes the thrust's moment about the CG."""
-    plain = {k: v for k, v in d.load_params(ROOT / "designs" / "feather_A.json").items() if k not in ("motor_down", "motor_right")}
+    plain = {k: v for k, v in d.load_params(ROOT / "designs" / "feather.json").items() if k not in ("motor_down", "motor_right")}
     speed, found = 4.0, {}
     for down in (None, 0.0, 9.0):
         params = plain if down is None else {**plain, "motor_down": down, "motor_right": 0.0}

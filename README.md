@@ -104,10 +104,10 @@ uv sync --extra cad --extra explorer --group dev   # CadQuery for the CAD, plotl
 
 | Command | What it does |
 |---|---|
-| `uv run python make_package.py designs/feather_A.json build/feather-A` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 40 minutes |
+| `uv run python make_package.py designs/feather.json build/feather` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 40 minutes |
 | `uv run python optimize.py` | Optimizes the design again from the saved one, and prints how the two compare. About 35 minutes, on a machine with memory to spare |
-| `uv run python make_site.py build/feather-A build/feather.zip` | Makes the public copy of that package, one zip of about 75 MB. It needs a Chromium |
-| `uv run python make_figures.py build/feather-A` | Makes this page's figures. The picture of the airplane needs a Chromium |
+| `uv run python make_site.py build/feather build/feather.zip` | Makes the public copy of that package, one zip of about 75 MB. It needs a Chromium |
+| `uv run python make_figures.py build/feather` | Makes this page's figures. The picture of the airplane needs a Chromium |
 | `uv run pytest tests/test_designs.py` | Runs one file of tests. All of them together take hours |
 
 ### Publishing the page
@@ -127,7 +127,7 @@ To go back to an older one, mark its release as the latest (`gh release edit <ta
 
 | Path | What it holds |
 |---|---|
-| [designs/](designs) | The final design, `feather_A.json`, with what the model computes for it (`.performance.json`) and the settings it was optimized with (`.settings.json`); and the 2023 design |
+| [designs/](designs) | The final design, `feather.json`, with what the model computes for it (`.performance.json`) and the settings it was optimized with (`.settings.json`); and the 2023 design |
 | [feather/](feather) | The model: geometry, hardware, mass, structure, propulsion, and the optimization problem ([design.py](feather/design.py)) |
 | [feather/analysis/](feather/analysis) | Analyses of a finished design: glides, stability, climb, structure, and checks against other methods |
 | [feather/cad/](feather/cad), [feather/drawings/](feather/drawings) | The CAD, in CadQuery, and the drawings |

@@ -13,7 +13,7 @@ from feather import geometry as geo
 from feather import hardware as hw
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = ("feather_A", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one
+FINAL = ("feather", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one
 
 
 def load(name):
@@ -27,7 +27,7 @@ DESIGN_2026 = load("design_2026")
 CHANGED = {
     "big": {**DESIGN_2026, "battery_capacity": 1100e-3 * 3600, "boom_scale": 1.6},
     "small": {**DESIGN_2026, "battery_capacity": 100e-3 * 3600, "boom_scale": 0.7},
-    "swept": {**load("feather_A"), "wing_sweep": 20.0},
+    "swept": {**load("feather"), "wing_sweep": 20.0},
 }
 
 
@@ -271,14 +271,14 @@ def test_the_mount_slides_with_the_linkage_in(name):
     params = load(name)
     shapes = {n: s for p in assembly.fuselage_parts(params) if p.name.startswith(("pushrod", "wing_mount", "pod_", "vtail_mount", "vtail_strap", "vtail_horn")) for n, s in assembly.placed(params, p)}
     mount, (fore, aft) = shapes.pop("wing_mount"), wing_mount.slide_range(params)
-    assert aft == wing_mount.pylon_slide and (name != "feather_A" or fore == aft == 10.0)
+    assert aft == wing_mount.pylon_slide and (name != "feather" or fore == aft == 10.0)
     loose = [f"pushrod_guide_{k}" for k in tail.loose_guides(params, sequence.GLUE_ROOM)]
     for d_ in (-fore, -fore / 2, 0.0, aft / 2, aft, aft + sequence.GLUE_ROOM):
         moved = mount.translate(cq.Vector(d_, 0, 0))
         for n, s in shapes.items():
             if n not in loose and _near(moved, s):
                 assert shared(moved, s) < 0.01, (n, d_)  # mm^3
-    if name == "feather_A":
+    if name == "feather":
         assert loose == []
     # A guide in the way would be named
     x0, _, x1 = tail.rod_passage(params)[0]
@@ -510,7 +510,7 @@ def test_the_shims_lean_the_shaft_any_way():
     from feather.cad import bom, jig
     from feather.drawings import sequence
 
-    params = load("feather_A")
+    params = load("feather")
     x = params["x_nose"] * 1e3
     for part, lean in zip(pod.shim_parts(params), pod.shims):
         s, r = part.shape, geo.pod_front_radius * 1e3 - pod.shell_wall - pod.plate_fit
@@ -528,7 +528,7 @@ def test_the_shims_lean_the_shaft_any_way():
     names = {p.name for p in jig.parts(params)}
     assert {"motor_shim_1deg", "motor_shim_2deg"} <= names and "motor_shim" in " ".join(r["parts"] for r in bom.bom_rows(jig.parts(params)))
     assert not any(p.name.startswith("motor_shim") for p in pod.parts(params)) and pod.shim_parts(load("A_gentle_small")) == []
-    last = " ".join(sequence.build_sequence(params, json.loads((ROOT / "designs" / "feather_A.performance.json").read_text()))[-1][1])
+    last = " ".join(sequence.build_sequence(params, json.loads((ROOT / "designs" / "feather.performance.json").read_text()))[-1][1])
     assert "full throttle, high up, the stick centered. Which way does it turn?" in last and "thick side (notched) on the side it turned to" in last
 
 
