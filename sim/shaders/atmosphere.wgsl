@@ -141,7 +141,9 @@ fn through_air(color: vec3f, rel: vec3f, uv: vec2f) -> vec3f {
   let d = length(rel);
   let air = air_between(d, uv);
   if (d < 150.0) { return color * clear_between(rel) * air.a + air.rgb; } // No cloud comes so near
-  let clear = color * clear_between(rel) * air.a + air.rgb;
+  var clear = color * clear_between(rel) * air.a + air.rgb;
+  // The land's map ends some 49 km off, while there is land and haze for 150 km: toward its end it goes over into the sky behind, or a line would show there
+  if (d > 22000.0) { clear = mix(clear, sky_luminance(rel / d, false), smoothstep(22000.0, 46000.0, d)); }
   if (max(globals.eye.z, globals.eye.z + rel.z) < min(globals.weather.y, LOWEST_CLOUD) - 80.0) { return clear; } // Under all clouds
   let c = textureSampleLevel(clouds, samp, uv, 0.0);
   let span = textureSampleLevel(cloud_span, samp, uv, 0.0).xy * 1000.0; // Where the cloud on this ray begins and ends [m]
