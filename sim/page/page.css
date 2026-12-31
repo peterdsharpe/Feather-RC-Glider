@@ -31,7 +31,8 @@
 .fly .tell > * { padding: 9px 13px; font-size: 14px; } .fly .tell h3 { font-size: 15px; } .fly .tell p { margin: 3px 0; } .fly .tell .hint { font-weight: 600; } .fly .tell .bar { margin: 6px 0 0; font-size: 13px; }
 .fly .tell .aim { color: var(--ink2); }
 .fly .tell meter { width: 100%; height: 8px; }
-.fly .middle { position: absolute; left: 50%; top: 34%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 16px; text-align: center; max-width: 80%; }
+.fly .mousing { position: absolute; left: 10px; bottom: 106px; padding: 6px 11px; font-size: 13px; font-weight: 600; background: var(--bg); }
+.fly .middle { position: absolute; z-index: 3; background: color-mix(in srgb, var(--bg) 94%, transparent); left: 50%; top: 34%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 16px; text-align: center; max-width: 80%; }
 .fly .middle button { margin: 6px 3px 0; }
 .fly .tip { position: absolute; z-index: 5; max-width: 270px; padding: 7px 11px; font-size: 13px; pointer-events: none; background: var(--bg); }
 
@@ -58,8 +59,9 @@
 .fly .touch::before, .fly .touch::after { content: ""; position: absolute; background: color-mix(in srgb, var(--ink) 26%, transparent); } .fly .touch::before { left: 50%; top: 12%; bottom: 12%; width: 1px; } .fly .touch::after { top: 50%; left: 12%; right: 12%; height: 1px; }
 .fly .touch i { position: absolute; z-index: 1; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px; border-radius: 50%; background: color-mix(in srgb, var(--bg) 86%, transparent); border: 2px solid var(--a); }
 .fly .touch.left { left: 14px; } .fly .touch.right { right: 14px; }
-@media (max-width: 900px), (max-height: 560px) {
-  .fly .rail { width: 220px; } .fly .tell { width: min(280px, calc(100% - 20px)); } .fly .tell > * { font-size: 13px; }
+/* A narrow window: the diagrams smaller, folded to their names and values until they are opened (flight.js), and over the row of instruments */
+@media (max-width: 1100px), (max-height: 560px) {
+  .fly:not(.thumbs) .rail { width: 222px; max-height: calc(100% - 200px); } .fly .pane canvas { zoom: 0.8; } .fly .tell { width: min(280px, calc(100% - 20px)); } .fly .tell > * { font-size: 13px; }
 }
 @media (min-height: 1200px) { .fly:not(.thumbs) .pfd, .fly:not(.thumbs) .rail, .fly:not(.thumbs) .sticks, .fly:not(.thumbs) .tell { zoom: 1.25; } }
 @media (max-height: 820px) { .fly:not(.full) .pfd { zoom: 0.86; } }
