@@ -235,7 +235,6 @@ impl Renderer {
         let materials = Materials::new(&gpu, assets);
         let mut layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
-            Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, &materials, assets)),
             Box::new(Props::new(&gpu, &layouts, &materials, assets)),
             Box::new(Airplane::new(&gpu, &layouts, assets)),
             Box::new(crate::grass::Grass::new(&gpu, &layouts)),
@@ -244,6 +243,8 @@ impl Renderer {
         if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, assets) {
             layers.push(Box::new(trees));
         }
+        // Last, as most of it is hidden by what stands on it
+        layers.push(Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, &materials, assets)));
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
         Self {
