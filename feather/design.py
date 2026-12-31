@@ -286,7 +286,9 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     `lift` and `rolling_moment`; AeroBuildup's moment about the CG, whose height off the root line moves it by the
     side force times a few millimetres). Returns the
     correction [N] and the lifting line's dict (D, L, e, delta); with `lifting_line` False, no correction, and
-    AeroBuildup's own induced drag and span efficiency in the dict. `strips`: the lifting line's strips a panel; its
+    AeroBuildup's own induced drag and span efficiency in the dict. What the wing and the tail cause each other stays AeroBuildup's
+    (`transition.SharedDragBuildup`): until 2026-12-31 the wing's share of it went out with the rest of AeroBuildup's, 0.5 mm/s of
+    sink at least sink and 1.2 in the turn too many. `strips`: the lifting line's strips a panel; its
     error is first order in their width, highest at the tip (round 12's wings: e 1.033, 1.017, 1.009 and 1.005 at
     2, 4, 8 and 16), so "richardson" takes 2 D(4) - D(2): 1.001 there, within 0.5% of 16 strips'.
     """
@@ -315,7 +317,7 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
         ll["e"] = ll["L"] ** 2 / (trim.op_point.dynamic_pressure() * np.pi * p["span"] ** 2 * ll["D"])
     else:
         ll = at(strips)
-    return ll["D"] - by_aerobuildup, ll
+    return ll["D"] - by_aerobuildup + getattr(wing, "shared_induced_drag", 0.0), ll
 
 
 def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None,
@@ -412,9 +414,9 @@ class Settings:
     variant: str = "new_wing"  # "new_wing": keep the start's V-tail panels; "clean_sheet": shape and size them too
     free_airfoil: bool = True
     round_nose: bool = True  # The first Kulfan weights of a free airfoil's two sides opposite: a round leading edge
-    # No chord longer than the one inboard of it (Peter, 2026-12-30). Left free, the chord dipped by 3 to 6 mm at the first rib, to
-    # score on the tip-stall rule; without the dip, the objective is 0.1% worse
-    chords_fall: bool = True
+    # The chord never grows outward, and is concave along the span (`geometry.chord_bends`; Peter, 2026-12-30 and 31). Left free, it dipped
+    # by 3 to 6 mm at the first rib, to score on the tip-stall rule, and the tip was 6 mm longer than the bay inboard of it led to
+    chords_concave: bool = True
     convex_top: bool = True  # No hollow in the upper side, which the film spans (`geometry.upper_curvature`)
     free_planform: bool = True
     # The span: free between these bounds, or fixed at `span`
@@ -1159,7 +1161,7 @@ def _problem(
         by_speed = [trim.deflections_deg["Elevator"] for trim in glides]
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
-            **({"wing_chords_fall": np.diff(p["wing_chords"]) <= 0} if settings.chords_fall and settings.free_planform else {}),
+            **({"wing_chords_concave": geo.chord_bends(p) <= 0} if settings.chords_concave and settings.free_planform else {}),
             boom_length=boom_length <= settings.boom_length_max,
             # The pod's shell ends on the boom ahead of the wing's mount; under the wing's leading edge it is down to the boom:
             pod_clearance=p["x_nose"] + geo.pod_size(p)["end"] + 1e-3 + geo.wing_mount_slide - geo.wing_mount_front * p["wing_chords"][0] <= 0,
@@ -1221,7 +1223,7 @@ def _problem(
             end_chords = [geo.wing_chords(p, 0.0)[0], geo.wing_chords(p, 1.0)[0]]
             requirements["leading_edge_radius"] = np.array(
                 [a.LE_radius() * c for a, c in zip(shape_airfoils if len(shape_airfoils) == 2 else shape_airfoils * 2, end_chords)]
-            ) >= hw.leading_edge_radius_min
+            ) / hw.leading_edge_radius_min >= 1  # (As a share: in metres, a nose of 7 um missed it by less than `FEASIBLE`)
         else:
             requirements.update(
                     spar_strength=stresses["spar"][has_spar] / hw.spar_flexural_strength <= 1,

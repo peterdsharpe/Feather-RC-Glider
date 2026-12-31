@@ -337,6 +337,17 @@ def spar_x(params: dict, eta=0.0):
     return x[0] if scalar else x
 
 
+def chord_bends(params: dict):
+    """
+    How the chord turns along the span, over the root chord: its slope over eta in the root's bay, then the change of slope at
+    each inner break. None above zero: a chord that never grows outward, and is concave, d2c/dy2 <= 0 (Peter, 2026-12-31).
+    """
+    chords, eta = params["wing_chords"], onp.asarray(params["wing_station_eta"], dtype=float)
+    chords = chords if np.is_symbolic(chords) else onp.asarray(chords, dtype=float)
+    slopes = (chords[1:] - chords[:-1]) / onp.diff(eta)
+    return np.concatenate([slopes[:1], slopes[1:] - slopes[:-1]]) / chords[0]
+
+
 def wing_roughness(params: dict):
     """
     Of the planform's breaks: the sums of the squared second differences of the chords over the root chord
