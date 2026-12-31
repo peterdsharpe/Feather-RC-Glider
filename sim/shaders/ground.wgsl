@@ -12,8 +12,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
 @group(1) @binding(6) var slope_3: texture_2d<f32>;
 @group(1) @binding(7) var color_2: texture_2d<f32>;
 @group(1) @binding(8) var color_3: texture_2d<f32>;
-@group(1) @binding(9) var colors: texture_2d_array<f32>;
-@group(1) @binding(10) var shapes: texture_2d_array<f32>;
+@group(2) @binding(0) var colors: texture_2d_array<f32>;
+@group(2) @binding(1) var shapes: texture_2d_array<f32>;
 
 fn ground_under_eye() -> f32 { return height_of(globals.eye.xy, 2.0); }
 
