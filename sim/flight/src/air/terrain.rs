@@ -40,8 +40,8 @@ impl Map {
         x.abs().max(y.abs()) < -self.corner - self.step
     }
 
-    fn slope(&self, x: f64, y: f64) -> DVec2 {
-        let e = self.step;
+    /// Over a distance `e` to each side.
+    fn slope(&self, x: f64, y: f64, e: f64) -> DVec2 {
         dvec2(self.at(x + e, y) - self.at(x - e, y), self.at(x, y + e) - self.at(x, y - e)) / (2.0 * e)
     }
 }
@@ -89,7 +89,7 @@ impl Flows {
         let (level_count, cases) = (float(4)? as usize, float(5)? as usize);
         let levels = (0..level_count).map(|i| float(8 + i).map(f64::from)).collect::<Option<Vec<_>>>()?;
         let values: Vec<i16> = bytes.get(4 * (8 + level_count)..)?.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
-        (n > 1 && level_count > 1 && cases == WINDS + 4 && values.len() == cases * 3 * level_count * n * n).then_some(Self { n, corner, step, levels, cases, units: [float(6)?, float(7)?], values })
+        (n > 1 && level_count > 3 && cases == WINDS + 4 && values.len() == cases * 3 * level_count * n * n).then_some(Self { n, corner, step, levels, cases, units: [float(6)?, float(7)?], values })
     }
 
     fn case(&self, case: usize) -> (&[i16], f32) {
@@ -194,70 +194,81 @@ impl Terrain {
                 let p = dvec2(x, y) + toward * d;
                 p.x.abs().max(p.y.abs()) > WIDE || self.wide.at(p.x, p.y) < here + d * rise + 4.0
             });
-            let slope = self.wide.slope(x, y);
+            let slope = self.wide.slope(x, y, self.wide.step);
             let incidence = (day.sun.z - slope.dot(flat)).max(0.0) / (1.0 + slope.length_squared()).sqrt();
             heat_flux(if lit { direct * incidence } else { 0.0 } + diffuse, weather.cloud_cover)
         });
     }
 
-    /// Puts the mean wind together: the wind above the ridges that gives the asked one over the meadow, and the slopes' own circulation.
+    /// Puts the mean wind together: the solved winds that give the asked one over the meadow, and the slopes' own circulation.
     fn blow(&mut self, weather: &Weather, day: &Day) {
         let from = weather.wind_from.to_radians();
         let wanted = -dvec2(from.sin(), from.cos()) * weather.wind_speed;
         self.toward = wanted.normalize_or(DVec2::Y);
         let (n, cells) = (self.n, self.n * self.n);
         let mut wind = vec![[0f32; 3]; cells * self.levels.len()];
-        // At 10 m over the meadow, from the lowest level
-        let down = day.profile(10.0, MEADOW) / day.profile(self.levels[0], MEADOW);
         if let Some(flows) = &self.flows {
-            let meadow = |case: usize| {
+            // Over the meadow, by level
+            let meadow = |case: usize, level: usize| {
                 let (values, unit) = flows.case(case);
                 let mean = |c: usize| {
-                    let row = |j: usize| (c * flows.levels.len() * n + j) * n + n / 2 - 2;
+                    let row = |j: usize| ((c * flows.levels.len() + level) * n + j) * n + n / 2 - 2;
                     let sum: f64 = (n / 2 - 2..n / 2 + 2).flat_map(|j| &values[row(j)..row(j) + 4]).map(|v| *v as f64).sum();
-                    sum / 16.0 * unit as f64 * down
+                    sum / 16.0 * unit as f64
                 };
                 dvec2(mean(0), mean(1))
             };
-            let mut shares = circulation(weather, day);
-            let own: DVec2 = (0..4).map(|i| meadow(WINDS + i) * shares[i] as f64).sum();
-            let mut parts = [0f32; WINDS];
-            if weather.wind_speed > 0.0 {
-                // The two neighbouring winds whose sum over the meadow is the asked one with the least wind above
-                let winds: Vec<DVec2> = (0..WINDS).map(meadow).collect();
+            // The two neighbouring winds whose sum over the meadow is this one, the least above the ridges. (A wind across the valley turns there, so that
+            // they are not the ones one would think)
+            let split = |v: DVec2, level: usize| {
+                let winds: [DVec2; WINDS] = std::array::from_fn(|case| meadow(case, level));
                 let best = (0..WINDS)
                     .filter_map(|a| {
                         let b = (a + 1) % WINDS;
                         let det = winds[a].perp_dot(winds[b]);
-                        let (p, q) = (wanted.perp_dot(winds[b]) / det, winds[a].perp_dot(wanted) / det);
-                        (det.abs() > 1e-6 && p >= 0.0 && q >= 0.0).then_some((p + q, a, b, p, q))
+                        let (p, q) = (v.perp_dot(winds[b]) / det, winds[a].perp_dot(v) / det);
+                        (det.abs() > 1e-6 && p >= 0.0 && q >= 0.0).then_some((a, b, p, q))
                     })
-                    .min_by(|a, b| a.0.total_cmp(&b.0));
-                if let Some((_, a, b, p, q)) = best {
-                    // A wind across the valley hardly comes down to the meadow: no more above than four times the asked one
-                    let most = (4.0 * weather.wind_speed / (p + q)).min(1.0);
-                    (parts[a], parts[b]) = ((p * most) as f32, (q * most) as f32);
+                    .min_by(|a, b| (a.2 + a.3).total_cmp(&(b.2 + b.3)));
+                let mut parts = [0.0; WINDS];
+                if let Some((a, b, p, q)) = best {
+                    (parts[a], parts[b]) = (p, q);
                 }
-            }
-            // The asked wind is the whole one over the meadow: the circulation keeps its shape, but for its own part there
-            let share_of = |v: DVec2| if v.length() > 1e-9 { (own.length() - weather.wind_speed).max(0.0) / own.length() } else { 1.0 };
-            let _ = share_of;
-            for (case, share) in parts.iter().chain(shares.iter_mut().map(|s| &*s)).enumerate().filter(|(_, s)| **s != 0.0) {
-                let (values, unit) = flows.case(case);
-                let size = wind.len();
-                for (i, w) in wind.iter_mut().enumerate() {
-                    for (c, v) in w.iter_mut().enumerate() {
-                        *v += values[c * size + i] as f32 * unit * share;
+                parts
+            };
+            let lowest = self.levels[0];
+            let parts = split(wanted * (day.profile(lowest, MEADOW) / day.profile(10.0, MEADOW)), 0);
+            let solved = |level: usize| (0..WINDS).map(|case| meadow(case, level) * parts[case]).sum::<DVec2>().length();
+            let slopes = circulation(weather, day);
+            // The solved winds are neutral. Under the sun, thermals mix the air so well that the wind hardly grows above a tenth of their layer
+            let mixed = day.w_star / (day.w_star + 2.0 * day.u_star);
+            for (k, level) in self.levels.iter().enumerate() {
+                let mut shares = parts;
+                if solved(k) > 1e-6 {
+                    let even = day.profile(level.min(0.1 * day.mixed_depth).max(lowest), MEADOW) / day.profile(lowest, MEADOW) * solved(0) / solved(k);
+                    shares = shares.map(|s| s * (1.0 + mixed * (even - 1.0)));
+                }
+                // The asked wind is the whole one over the meadow. Of the slopes' circulation there is what it differs by from its own wind there, in the
+                // valley; higher up it stays as it is. (Shares that change with height leave a divergence of the rising wind over some 100 m: 0.002 1/s)
+                let own: DVec2 = slopes.iter().enumerate().map(|(i, s)| meadow(WINDS + i, k) * *s).sum();
+                let valley = ((900.0 - level) / 500.0).clamp(0.0, 1.0);
+                split(-own * valley, k).iter().zip(&mut shares).for_each(|(more, share)| *share += more);
+                for (case, share) in shares.iter().chain(&slopes).enumerate().filter(|(_, s)| **s != 0.0) {
+                    let (values, unit) = flows.case(case);
+                    let scale = unit * *share as f32;
+                    for c in 0..3 {
+                        let from = &values[(c * flows.levels.len() + k) * cells..][..cells];
+                        wind[k * cells..][..cells].iter_mut().zip(from).for_each(|(w, v)| w[c] += *v as f32 * scale);
                     }
                 }
             }
         } else {
             let ten = day.profile(10.0, MEADOW);
             for (k, level) in self.levels.iter().enumerate() {
-                let speed = wanted * (day.profile(level.min(130.0), MEADOW) / ten);
+                let speed = wanted * (day.profile(level.min(if day.inverse_obukhov > 0.0 { 40.0 } else { 130.0 }), MEADOW) / ten);
                 for i in 0..cells {
                     let (x, y) = (self.corner + (i % n) as f64 * self.step, self.corner + (i / n) as f64 * self.step);
-                    let up = speed.dot(self.coarse.slope(x, y)) * (-level / 150.0).exp();
+                    let up = speed.dot(self.coarse.slope(x, y, self.step)) * (-level / 150.0).exp();
                     wind[k * cells + i] = [speed.x as f32, speed.y as f32, up as f32];
                 }
             }
@@ -286,8 +297,9 @@ impl Terrain {
             let rough = self.roughness(x, y);
             let share = day.profile(height, rough) / day.profile(lowest, rough);
             let mut v = self.level(0, x, y) * share;
-            let real = if self.near.has(x, y) { self.near.slope(x, y) } else { self.wide.slope(x, y) };
-            v.z += dvec2(v.x, v.y).dot(real - self.coarse.slope(x, y)) * (-height / 6.0).exp();
+            let e = 2.0 + 2.0 * height; // It passes over what is smaller than it is high
+            let real = if self.near.has(x.abs() + e, y.abs() + e) { self.near.slope(x, y, e) } else { self.wide.slope(x, y, e.max(self.wide.step)) };
+            v.z += dvec2(v.x, v.y).dot(real - self.coarse.slope(x, y, self.step)) * (1.0 - height / lowest);
             v
         } else {
             let h = height.ln();
@@ -358,7 +370,7 @@ impl Terrain {
 }
 
 /// How much of each of the four circulations there is: by the hour between them, and by the sun's strength over that of a clear July day.
-fn circulation(weather: &Weather, day: &Day) -> [f32; 4] {
+fn circulation(weather: &Weather, day: &Day) -> [f64; 4] {
     let hour = weather.hour;
     let mut shares = [0.0; 4];
     let strength = weather.thermals;
@@ -375,7 +387,7 @@ fn circulation(weather: &Weather, day: &Day) -> [f32; 4] {
         shares[0] = root * if hour < 12.5 { (1.0 - noon) * (1.0 - morning) } else { 0.0 };
         shares[2] = root * if hour >= 12.5 { (1.0 - noon) * (1.0 - evening) } else { 0.0 };
     }
-    shares.map(|s| s as f32)
+    shares
 }
 
 #[cfg(test)]
@@ -409,5 +421,28 @@ mod tests {
         let lee = |y: f64| terrain.mean_wind(0.0, y, 4.0, &day).y / terrain.mean_wind(0.0, -300.0, 4.0, &day).y;
         assert!(lee(30.0) < 0.5 && lee(30.0) < lee(100.0) && lee(300.0) > 0.85, "{} {} {}", lee(30.0), lee(100.0), lee(300.0));
         assert!(terrain.wake(0.0, 30.0, 10.0, &day).0 > 0.2 && terrain.wake(0.0, -30.0, 10.0, &day).0 == 0.0);
+    }
+    /// A file as `wind.py` packs it: over the meadow each wind comes down at 0.4 of its speed and turned by 30 degrees, and noon blows 1.5 m/s to the west.
+    #[test]
+    fn the_solved_winds_add_up_to_the_asked_one() {
+        let (n, levels, units) = (20usize, [15f32, 35.0, 70.0, 130.0], [0.004f32, 0.02]);
+        let mut file: Vec<u8> = [n as f32, -2850.0, -2850.0, 300.0, levels.len() as f32, 12.0, units[0], units[1]].iter().chain(&levels).flat_map(|v| v.to_le_bytes()).collect();
+        for case in 0..12 {
+            let toward = -DVec2::from_angle((60.0 - 45.0 * case as f64).to_radians());
+            let v = if case < WINDS { toward * 0.4 / units[0] as f64 } else if case == WINDS + 1 { dvec2(-1.5, 0.0) / units[1] as f64 } else { DVec2::ZERO };
+            for component in [v.x, v.y, 0.0] {
+                (0..levels.len() * n * n).for_each(|_| file.extend((component as i16).to_le_bytes()));
+            }
+        }
+        let mut terrain = Terrain::new(&crate::FlatGround, Some(file));
+        assert!(terrain.flows.is_some());
+        for (hour, speed, from) in [(12.5, 0.0, 0.0), (12.5, 2.0, 100.0), (23.0, 3.0, 310.0), (9.0, 1.0, 245.0)] {
+            let weather = Weather { hour, wind_speed: speed, wind_from: from, cloud_cover: 0.0, ..Weather::default() };
+            let day = Day::new(&weather, 1349.0);
+            terrain.change(&weather, &day);
+            let v = terrain.mean_wind(0.0, 0.0, 10.0, &day);
+            let asked = -DVec2::from_angle((90.0 - from).to_radians()) * speed;
+            assert!((v.truncate() - asked).length() < 0.02, "{v} is not {asked}");
+        }
     }
 }

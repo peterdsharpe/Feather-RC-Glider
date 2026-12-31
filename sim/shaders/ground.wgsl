@@ -12,8 +12,8 @@ struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
 @group(1) @binding(6) var slope_3: texture_2d<f32>;
 @group(1) @binding(7) var color_2: texture_2d<f32>;
 @group(1) @binding(8) var color_3: texture_2d<f32>;
-@group(1) @binding(9) var colors: texture_2d_array<f32>;
-@group(1) @binding(10) var shapes: texture_2d_array<f32>;
+@group(2) @binding(0) var colors: texture_2d_array<f32>;
+@group(2) @binding(1) var shapes: texture_2d_array<f32>;
 
 fn ground_under_eye() -> f32 { return height_of(globals.eye.xy, 2.0); }
 
@@ -81,22 +81,34 @@ fn stuff(k: i32, p: vec2f, dx: vec2f, dy: vec2f) -> Material { return material(c
 // Rock from three sides, its height and roughness, and its slope as a push to the normal
 struct Rock { color: vec3f, height: f32, push: vec3f, roughness: f32 };
 fn rock_at(k: i32, scale: f32, p: vec3f, n: vec3f, dx: vec3f, dy: vec3f) -> Rock {
-  let w3 = pow(abs(n), vec3f(6.0));
+  var w3 = pow(abs(n), vec3f(6.0));
+  w3 = max(w3 - 0.12 * max(w3.x, max(w3.y, w3.z)), vec3f(0.0)); // Mostly one side alone, for speed
   let w = w3 / (w3.x + w3.y + w3.z);
   var r = Rock(vec3f(0.0), 0.0, vec3f(0.0), 0.0);
-  if (w.x > 0.02) {
+  if (w.x > 0.0) {
     let m = stuff(k, p.yz * scale, dx.yz * scale, dy.yz * scale);
     r = Rock(r.color + w.x * m.color, r.height + w.x * m.height, r.push + w.x * vec3f(0.0, m.slope), r.roughness + w.x * m.roughness);
   }
-  if (w.y > 0.02) {
+  if (w.y > 0.0) {
     let m = stuff(k, p.xz * scale, dx.xz * scale, dy.xz * scale);
     r = Rock(r.color + w.y * m.color, r.height + w.y * m.height, r.push + w.y * vec3f(m.slope.x, 0.0, m.slope.y), r.roughness + w.y * m.roughness);
   }
-  if (w.z > 0.02) {
+  if (w.z > 0.0) {
     let m = stuff(k, p.xy * scale, dx.xy * scale, dy.xy * scale);
     r = Rock(r.color + w.z * m.color, r.height + w.z * m.height, r.push + w.z * vec3f(m.slope, 0.0), r.roughness + w.z * m.roughness);
   }
   return r;
+}
+
+// Of the beds of a wall: how pale at a height (in beds), -1 to 1, and how its face leans; nothing of what is finer than a pixel
+fn bed(z: f32, pixel: f32) -> vec2f {
+  let i = floor(z);
+  let f = z - i;
+  let a = hash2(vec2f(i, 3.7));
+  let b = hash2(vec2f(i + 1.0, 3.7));
+  let step_ = smoothstep(0.72, 0.95, f);
+  let ledge = (step_ * (1.0 - step_)) * 4.0 * (b - a); // Where one gives way to the next
+  return vec2f(mix(a, b, step_) * 2.0 - 1.0, ledge) * (1.0 - smoothstep(0.2, 0.7, pixel));
 }
 
 fn material_of(cover: u32) -> i32 {
@@ -121,19 +133,31 @@ fn ground_surface(rel: vec3f) -> Surface {
   if (w.k <= 1) { occlusion = textureSampleLevel(ground_open, samp, world.xy / (2.0 * SHADE_HALF.x) + 0.5, 0.0).x; }
 
   // Bare rock where it is too steep for soil
-  let steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5));
-  let near = 1.0 - smoothstep(60.0, 220.0, distance);
+  var steep = 0.0;
+  if (normal.z < 0.72) { steep = smoothstep(0.66, 0.55, normal.z + 0.12 * (smooth_noise(world.xy / 9.0) - 0.5)); }
+  let near = 1.0 - smoothstep(40.0, 150.0, distance);
   if (steep > 0.0 && distance < 9000.0) {
     let big = rock_at(MAT_CLIFF, 0.2, world, normal, dx, dy);      // 100 m a tile: walls and ledges
     var some = rock_at(MAT_CLIFF, 1.0, world + 31.0, normal, dx, dy); // 20 m
     var tint = big.color * some.color;
-    var push = 0.7 * big.push + 0.6 * some.push;
+    var push = 1.1 * big.push + 0.8 * some.push;
     if (near > 0.0) {
       let fine = rock_at(MAT_ROCK, 0.7, world, normal, dx, dy);
       tint *= mix(vec3f(1.0), fine.color, near);
       push += 0.8 * near * fine.push;
     }
     let away = 1.0 - smoothstep(4000.0, 9000.0, distance);
+    // A picture and heights from above smear a wall downward: it takes its color from the mean of some 12 m, and its lines from the limestone's
+    // beds, which lie nearly flat, a few metres thick, the hard ones pale and standing out
+    if (w.k <= 1) {
+      let calm = textureSampleLevel(ground_color_wide, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.6).rgb;
+      color = mix(color, calm, 0.75 * steep);
+    }
+    let tilt = world.z + 0.05 * world.x + 0.03 * world.y + 7.0 * smooth_noise(world.xy / 70.0) + 1.5 * smooth_noise(world.xy / 9.0);
+    let pixel = max(length(dx), length(dy));
+    let beds = bed(tilt / 11.0, pixel / 11.0) * 0.55 + bed(tilt / 3.7 + 40.0, pixel / 3.7) * 0.45;
+    tint *= 1.0 + 0.36 * beds.x;
+    push.z += 0.4 * beds.y;
     color *= mix(vec3f(1.0), clamp(tint, vec3f(0.35), vec3f(2.2)), steep * away);
     normal = normalize(normal - push * steep * away);
     roughness = mix(roughness, 0.85, steep);
@@ -141,6 +165,10 @@ fn ground_surface(rel: vec3f) -> Surface {
   if (near > 0.0 && steep < 1.0) {
     let m = layers_at(world.xy, dx.xy, dy.xy);
     let t = near * (1.0 - steep);
+    // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
+    let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
+    let under = leaf * (1.0 - smoothstep(12.0, 70.0, distance)) * (1.0 - steep);
+    color = mix(color, luminance(color) * vec3f(0.62, 0.66, 0.29), 0.8 * under);
     color *= mix(vec3f(1.0), m.color, t);
     normal = normalize(vec3f(normal.xy - m.slope * t * normal.z, normal.z));
     roughness = mix(roughness, m.roughness, t);
@@ -199,7 +227,9 @@ fn stream(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: 
   let hy = mix(ripples(a + vec2f(0.0, e)), ripples(b + vec2f(0.0, e)), share);
   let calm = 1.0 / (1.0 + pixel * 2.0);
   let push = vec2f(hx - h, hy - h) / e * (0.10 + 0.8 * min(steep, 0.3)) * calm;
-  let foam = smoothstep(0.62, 0.8, h + 1.6 * min(steep, 0.35) - 0.08) * 0.85;
+  // Froth in threads, where ripples stand high and the bed falls
+  let thread = mix(smooth_noise(a * vec2f(9.0, 9.0) + h * 4.0), smooth_noise(b * vec2f(9.0, 9.0) + h * 4.0), share);
+  let foam = smoothstep(0.62, 0.95, h + 1.5 * min(steep, 0.3) - 0.12 + 0.35 * (thread - 0.5)) * 0.75;
   let deep = smoothstep(0.0, 1.5, -edge);
   let bed = mix(vec3f(0.10, 0.10, 0.08), vec3f(0.035, 0.055, 0.05), deep);
   (*s).albedo = mix((*s).albedo, mix(bed, vec3f(0.75), foam), on);
@@ -230,7 +260,7 @@ fn layers_at(world: vec2f, dx: vec2f, dy: vec2f) -> Material {
     if (kinds[k] == kinds[a]) { share += shares[k]; } else if (other < 0 || shares[k] > shares[other]) { other = k; }
   }
   let first = stuff(kinds[a], world, dx, dy);
-  if (other < 0) { return first; }
+  if (other < 0 || share > 0.8) { return first; }
   let second = stuff(kinds[other], world, dx, dy);
-  return material_mix(second, first, smoothstep(-0.2, 0.2, (first.height - second.height) * 0.6 + share * 2.0 - 1.0));
+  return material_mix(second, first, smoothstep(-0.2, 0.2, (first.height - second.height) * 0.4 + share * 2.0 - 1.0));
 }

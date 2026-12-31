@@ -11,7 +11,7 @@ use glam::{DVec3, dvec3};
 use super::day::{Day, MEADOW};
 use super::terrain::{NEAR_STEP, Terrain};
 use super::thermals::{Thermal, Thermals};
-use super::turbulence::{BANDS, FINE, Turbulence, hash, strengths, wavelength};
+use super::turbulence::{BANDS, FINE, Turbulence, hash, wavelength};
 use super::{Air, AirSample, Weather};
 use crate::Ground;
 
@@ -119,7 +119,7 @@ impl Atmosphere {
     }
 
     fn strengths(&self, x: f64, y: f64, height: f64, rising: f64) -> [[f64; 3]; BANDS] {
-        strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.day.w_star, rising, &self.day)
+        self.turbulence.strengths(height, self.terrain.friction.at(x, y), self.terrain.wake(x, y, height, &self.day), self.thermals.w_star, rising, &self.day)
     }
 
     /// The mean wind and what the thermals add, `h` over the ground.
@@ -218,11 +218,6 @@ impl Atmosphere {
         self.thermals.now(t)
     }
 
-    /// Where the thermals end [m over the meadow], and whether they reach the clouds there.
-    pub fn thermal_top(&self) -> f64 {
-        self.thermals.depth()
-    }
-
     /// The wind 1 m over the ground at `n` x `n` points `step` apart, row by row from the south-west `corner` [m/s, x and y]: gusts of 6 m and more. The
     /// mean wind and the largest eddies are worked out at every fourth point.
     pub fn wind_map(&self, corner: [f64; 2], step: f64, n: usize, t: f64) -> Vec<[f32; 2]> {
@@ -263,6 +258,11 @@ fn slot(key: [i32; 4], slots: usize) -> usize {
 }
 
 impl Air for Atmosphere {
+    /// Straight from the models, as cells pay only where many ask for the same place; without the eddies of less than 6 m.
+    fn drift(&self, p: DVec3, t: f64) -> DVec3 {
+        self.slow(p.x, p.y, (p.z - self.terrain.height(p.x, p.y)).max(0.0), t, FINE).0
+    }
+
     fn at(&self, p: DVec3, t: f64) -> AirSample {
         let h = (p.z - self.terrain.height(p.x, p.y)).max(0.0);
         let [temperature, pressure, density, viscosity] = self.day.state(p.z);
@@ -318,6 +318,25 @@ mod tests {
         }
     }
 
+    /// On a sunny day without wind the air rises and sinks as much as measured: Lenschow et al. (1980), var w = 1.8 (z/zi)^(2/3) (1 - 0.8 z/zi)^2 w*^2; and
+    /// moves sideways with 0.6 w* or less (Kaimal et al. 1976).
+    #[test]
+    fn a_sunny_day_is_as_rough_as_measured() {
+        let air = over_flat(Weather { hour: 12.5, wind_speed: 0.0, cloud_cover: 0.1, cloud_base: 2500.0, ..Weather::default() });
+        let (w_star, depth) = (air.day.w_star, air.day.mixed_depth);
+        for z in [5.0, 20.0, 80.0, 200.0] {
+            let (mut up, mut flat, n) = (0.0, 0.0, 6000);
+            for i in 0..n {
+                let v = air.at(dvec3((i % 97) as f64 * 27.0 - 1300.0, (i / 97 % 53) as f64 * 49.0 - 1290.0, z), 700.0 + 400.0 * (i % 7) as f64).velocity;
+                (up, flat) = (up + v.z * v.z, flat + 0.5 * (v.x * v.x + v.y * v.y));
+            }
+            let (up, flat) = ((up / n as f64).sqrt() / w_star, (flat / n as f64).sqrt() / w_star);
+            let asked = 1.8f64.sqrt() * (z / depth).cbrt() * (1.0 - 0.8 * z / depth);
+            println!("{z:4} m: rms up {up:.2} w* of {asked:.2}, sideways {flat:.2} w*");
+            assert!((0.6..1.4).contains(&(up / asked)) && (0.2..0.75).contains(&flat));
+        }
+    }
+
     /// What is read from the cells is what it stands for.
     #[test]
     fn cells_lose_little() {
@@ -356,6 +375,13 @@ mod tests {
             }
         }
         let call = begin.elapsed().as_secs_f64() / (4800.0 * 60.0);
+        air.thermals.list(5.0, &air.terrain);
+        let begin = Instant::now();
+        let corners = 20_000;
+        for i in 0..corners {
+            sum += air.slow((i % 200) as f64 * 3.1 - 300.0, (i / 200) as f64 * 3.3 - 160.0, 1.0 + (i % 60) as f64, 5.0, FINE).0;
+        }
+        println!("a corner {:.0} ns", begin.elapsed().as_secs_f64() * 1e9 / corners as f64);
         let begin = Instant::now();
         let map = air.wind_map([-80.0, -80.0], 2.5, 64, 100.0);
         println!("made in {:.0} ms, changed in {:.0} ms, a call {:.0} ns, a wind map {:.2} ms, {} thermals ({sum:.1} {:?})", made * 1e3, changed * 1e3, call * 1e9, begin.elapsed().as_secs_f64() * 1e3, air.thermals(100.0).len(), map[7]);

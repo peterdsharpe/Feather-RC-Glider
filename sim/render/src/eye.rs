@@ -1,10 +1,10 @@
-//! The exposure, as an eye that gets used to the light: by the light that falls on the viewer, and in part by what he looks at.
+//! The exposure, as an eye that gets used to the light: by the light that falls on the land round him, and in part by what he looks at.
 
 use glam::DVec3;
 
 use crate::{gpu::Gpu, times::Readback};
 
-/// Of shaders/meter.wgsl: counts of the picture's luminances, half a stop to a bin from 2^-22 kcd/m², and the light on the camera [klx].
+/// Of shaders/meter.wgsl: counts of the picture's luminances, half a stop to a bin from 2^-22 kcd/m², and the light on the land round the camera [klx].
 const BINS: usize = 64;
 const SIZE: u64 = (BINS as u64 + 4) * 4;
 /// What the picture's own brightness moves, of what would bring it to a middle grey: the rest is held by the incident light, so that a sky
@@ -14,6 +14,9 @@ const BY_PICTURE: f64 = 0.35;
 const GREY: f64 = 0.25;
 /// The most it moves it [stops].
 const REACH: f64 = 1.5;
+/// What the brightest 3 % of the picture may come to, where white is at 6 (shaders/post.wgsl).
+const BRIGHT: f64 = 2.8;
+const BRIGHT_SHARE: f64 = 0.03;
 /// Time to get used to more light, and to less [s]. An eye's first quick part; its slow one takes minutes.
 const BRIGHTER: f64 = 0.35;
 const DARKER: f64 = 0.9;
@@ -38,8 +41,11 @@ impl Eye {
 
     /// For a frame [s] after the last: the factor on luminance, and how far the eye is in its night sight, without colors [0 to 1].
     pub fn adapt(&mut self, dt: f64, cut: bool, sun: DVec3, stops: f64) -> (f64, f64) {
-        if cut || sun.dot(self.sun) < 0.9998 {
-            self.fresh = 12; // Until the first counts of the new view are here
+        if cut {
+            self.fresh = self.fresh.max(12); // Until the first counts of the new view are here
+        }
+        if sun.dot(self.sun) < 0.9998 {
+            self.fresh = 90; // The hour was moved: until the sky's light, which is summed over many frames, has followed
         }
         self.sun = sun;
         self.fresh = self.fresh.saturating_sub(1);
@@ -65,9 +71,9 @@ impl Eye {
 
 /// log2 of the factor from luminance to the picture that suits what is seen under so much light [klx].
 fn wanted(bins: &[u32], light: f64) -> f64 {
-    // A white wall under that light comes out at 3 by day, where the film's curve still tells it from a cloud; at night all is left darker
-    let dim = 0.55 * (1.0 - light.log10()).max(0.0);
-    let incident = (3.0 * std::f64::consts::PI / light).log2() - dim;
+    // A white wall under that light comes out at 2.6 by day, where the film's curve still tells it from a cloud; at night all is left darker
+    let dim = 0.4 * (1.0 - light.log10()).max(0.0);
+    let incident = (2.6 * std::f64::consts::PI / light).log2() - dim;
     // The mean of the logarithms, without the darkest third and the brightest twentieth
     let all: f64 = bins.iter().map(|&n| n as f64).sum();
     let (low, high) = (all * 0.33, all * 0.95);
@@ -81,8 +87,16 @@ fn wanted(bins: &[u32], light: f64) -> f64 {
     if count == 0.0 {
         return incident;
     }
+    // The brightest part that is more than a glint or the sun is held where the film still draws it
+    let mut above = 0.0;
+    let bright = bins.iter().enumerate().rev().find(|(_, n)| {
+        above += **n as f64;
+        above > all * BRIGHT_SHARE
+    });
+    let most = bright.map_or(f64::INFINITY, |(i, _)| BRIGHT.log2() - ((i as f64 + 0.5) / 2.0 - 22.0));
     let grey = GREY.log2() - dim - sum / count;
-    incident + ((grey - incident) * BY_PICTURE).clamp(-REACH, REACH)
+    let suited = incident + ((grey - incident) * BY_PICTURE).clamp(-REACH, REACH);
+    suited.min(most.max(suited - REACH))
 }
 
 #[cfg(test)]
@@ -103,6 +117,6 @@ mod tests {
         // A blue sky of 5 kcd/m² comes out brighter than grey under dusk's light, and a cloud of 20 no whiter than white by day
         assert!(wanted(&seen(20.0), light).exp2() * 20.0 < 1.8);
         // By moonlight (0.3 lx) all is darker than by day
-        assert!(wanted(&seen(1.8e-5), 3e-4).exp2() * 1.8e-5 < 0.15);
+        assert!(wanted(&seen(1.8e-5), 3e-4).exp2() * 1.8e-5 < 0.25);
     }
 }

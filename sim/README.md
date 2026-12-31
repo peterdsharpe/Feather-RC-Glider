@@ -5,7 +5,7 @@ WebGPU. Rust, compiled to WebAssembly.
 
 | Where | What |
 |---|---|
-| `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs` |
+| `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs`. How far it can be trusted: `flight/VALIDATION.md` |
 | `render/` | The picture: `renderer.rs` makes a frame; what stands in the world are `Layer`s (`frame.rs`), a file each |
 | `shaders/` | WGSL. It has no imports: a shader is a list of these files (`wgsl!` in `render/src/gpu.rs`), and `common.wgsl` and `world.wgsl` come first |
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
@@ -17,7 +17,21 @@ WebGPU. Rust, compiled to WebAssembly.
 ```bash
 sim/build.sh fast      # seconds: for looking at a change. Without "fast": for publishing
 cargo test --workspace # from sim/: the flight's checks, and every shader parsed and validated
-/home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/shot.py out.png --view chase --weather '{"hour": 18}' --fly 5
+PY=/home/psharpe/gh/aerozoo-talk/.venv/bin/python # Any with playwright
+$PY sim/dev/shot.py out.jpg --view chase --weather '{"hour": 18}' --fly 5
+# The tab, in the page of a design package that is there already: build/feather-A/index.html opens from its folder, without a server
+sim/build.sh && uv run --extra explorer python make_package.py designs/feather_A.json build/feather-A --page-only
+$PY sim/dev/tab.py build/feather-A 'flight.throwIt(); await wait(3)' out.jpg
+# The airplane's steady flight for the page's diagrams, when its tables have changed (a minute)
+gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
 ```
+
+### The page's part
+
+`make_package.py` puts the module and every file of `assets/` into `feather-sim/` of the package as scripts that carry them as text, since a page
+opened from a folder may not fetch; `make_site.py` takes them along. `page/fly.js` is in the page itself: the picture, the button, the loading.
+The rest of `page/` comes with the module: `controls.js` (keys, mouse, touch, joysticks and their setting up), `instruments.js`, `sound.js`,
+`lessons.js`, `flight.js` (the loop and what the pilot asks for), and `sheets.js` (weather, controls, options, lessons, debrief). The help with the
+sticks is in the module (`app/src/assist.rs`), as it acts between two pictures. `page/still.jpg` is a picture of `shot.py`.
 
 Light has real units: illuminance in klx, luminance in kcd/m². Depth is reversed. Positions in shaders are relative to the camera.

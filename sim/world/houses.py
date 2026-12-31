@@ -79,8 +79,9 @@ def door(mesh, foot, out, width, height, tint):
 SHUTTERS = [(0.035, 0.09, 0.045), (0.22, 0.028, 0.02), (0.10, 0.055, 0.03), (0.30, 0.29, 0.26), None]
 
 
-def house(mesh, triangles, ground, base, color, holy, salt):
-    """One building: `ground` gives the terrain's height at a place, `color` the roof's albedo at one."""
+def house(mesh, triangles, ground, base, color, holy, towers, salt):
+    """One building: `ground` gives the terrain's height at a place, `color` the roof's albedo at one; `towers`: outlines
+    of church towers."""
     dice = np.random.default_rng(salt)
     t = np.array([upward(a) for a in triangles]) - (0, 0, base)
     normals = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
@@ -98,6 +99,8 @@ def house(mesh, triangles, ground, base, color, holy, salt):
     middle = t.mean((0, 1))
     tint = np.clip(color(middle[:2], outline), 0.03, 0.5)
     red = tint[0] > 1.35 * tint[1]
+    if not red:  # Slate, fibre cement and tin: grey, a little brown with age; the picture's green is the meadow's light
+        tint = tint.mean() * np.array([1.06, 1.0, 0.93])
     kind = "church" if holy else "house" if area > 75 and dice.random() < 0.62 else "barn"
     skin = "slate" if red or kind != "barn" or dice.random() < 0.3 else "tin" if dice.random() < 0.75 else "shingle"
 
@@ -155,6 +158,36 @@ def house(mesh, triangles, ground, base, color, holy, salt):
             if over := lower != "rock" and plinth > 0.45:
                 mesh.box(np.append(p + way * length / 2, level + plinth) + out * 0.03, (length / 2 + 0.05, 0.04, 0.04), "planks", np.c_[np.append(way, 0), [0, 0, 1], out], 0, tint=timber * 0.8)
             longest.append((length, p, way, out, level, float(np.interp(length / 2, s, tops)), float(tops.min())))
+    # Where a roof ends over another one, as a tower's over the nave, a wall goes down from it to that
+    inside = outline.buffer(-0.4)
+    for a in t:
+        for i in range(3):
+            p, q = a[i], a[(i + 1) % 3]
+            key = tuple(sorted([tuple(np.round(p, 1)), tuple(np.round(q, 1))]))
+            length = np.linalg.norm((q - p)[:2])
+            if edges[key] is None or length < 0.3 or not inside.contains(shapely.geometry.Point((p + q)[:2] / 2)):
+                continue
+            way = (q - p) / length
+            out = np.array([way[1], -way[0], 0.0])
+            f = np.linspace(0, 1, max(int(length / 0.4), 1) + 1)
+            edge = p + np.outer(f, q - p)
+            below = [roof.at((e + out * 0.12)[:2]) for e in edge]
+            below = np.array([ground(e[:2]) if z is None else z for z, e in zip(below, edge)]) - 0.2
+            if (edge[:, 2] - below).max() < 0.5:
+                continue
+            top = np.c_[(edge - out * 0.3)[:, :2], np.maximum(edge[:, 2] - 0.1, below)]
+            foot = np.c_[top[:, :2], below]
+            n, s = len(f), f * length
+            mesh.add(np.vstack([foot, top]), out, np.vstack([np.c_[below, s], np.c_[top[:, 2], s]]), [x for k in range(n - 1) for x in ((k, k + 1, n + k + 1), (k, n + k + 1, n + k))], "plaster" if kind == "church" else "planks", tint=white if kind == "church" else timber, number=0.3)
+    for tower in towers if kind == "church" else ():  # The map has its walls
+        if not outline.contains(tower.centroid):
+            continue
+        ring = np.array(shapely.geometry.polygon.orient(tower.buffer(-0.1, join_style="mitre")).exterior.coords)[:, :2]
+        eaves = min((z for z in (roof.at(r) for r in ring) if z is not None), default=level + 12) - 0.1
+        for p, q in zip(ring[:-1], ring[1:]):
+            mesh.polygon([(*p, level - 1), (*q, level - 1), (*q, eaves), (*p, eaves)], "plaster", tint=white, number=0.3)
+            way = (q - p) / max(np.linalg.norm(q - p), 1e-6)
+            window(mesh, np.array([*((p + q) / 2), eaves - 2.6]), np.array([way[1], -way[0], 0.0]), 1.0, 1.7, None)
     longest.sort(key=lambda w: -w[0])
     if kind == "church":
         for length, p, way, out, level, top, low in longest:

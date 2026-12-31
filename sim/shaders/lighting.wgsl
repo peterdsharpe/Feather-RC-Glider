@@ -19,7 +19,7 @@ fn contact(rel: vec3f, normal: vec3f, noise: f32) -> f32 {
   let start = rel + normal * z * 0.0012;
   let a = to_screen(start);
   let b = to_screen(way_end(start, globals.light.xyz, long));
-  let steps = 6 + 3 * i32(globals.picture.x);
+  let steps = 4 + 2 * i32(globals.picture.x);
   for (var k = 0; k < steps; k++) {
     let t = (f32(k) + 0.2 + 0.8 * noise) / f32(steps);
     let p = mix(a, b, t);
@@ -59,7 +59,7 @@ fn mirror_ray(rel: vec3f, ray: vec3f, noise: f32) -> vec4f {
         let was = uv_before(rel_of(q.xy, q.z), vec3f(0.0));
         let edge = min(was, 1.0 - was);
         let sure = smoothstep(0.0, 0.08, min(edge.x, edge.y));
-        return vec4f(min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(200.0)), sure);
+        return vec4f(min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(20.0)) * globals.focus.y / globals.lens.w, sure);
       }
     }
     last = t;
@@ -86,13 +86,13 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
     weight += w;
   }
   light /= weight;
-  return Around(light.a, normalize(open + normal * weight * 0.5), light.rgb, vec4f(0.0));
+  return Around(light.a, normalize(open + normal * weight * 0.5), light.rgb / globals.lens.w, vec4f(0.0));
 }
 
 @fragment fn fs(v: Full) -> @location(0) vec4f {
   let pixel = vec2u(v.position.xy);
   let depth = textureLoad(g_depth, pixel, 0);
-  if (depth == 0.0) { return vec4f(sky_behind(ray_of(v.uv), v.uv), 0.0); }
+  if (depth == 0.0) { return vec4f(exposed(sky_behind(ray_of(v.uv), v.uv)), 0.0); }
   let rel = rel_of(v.uv, depth);
   let a = textureLoad(g_albedo, pixel, 0);
   let n = textureLoad(g_normal, pixel, 0);
@@ -102,15 +102,18 @@ fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
   let noise = noise_at(pixel);
   var around = around_at(v.uv, globals.lens.z / depth, s.normal);
   around.sky = min(around.sky, s.occlusion);
-  if (s.roughness < 0.3 || s.coat > 0.0) {
+  let coat = select(0.0, s.coat, s.kind == KIND_COATED);
+  if (s.roughness < 0.3 || coat > 0.0) {
     around.mirror = mirror_ray(rel + s.normal * length(rel) * 0.001, reflect(-view, s.normal), noise.y);
-    around.mirror.a *= max(smoothstep(0.3, 0.15, s.roughness), s.coat);
+    around.mirror.a *= max(smoothstep(0.3, 0.15, s.roughness), coat);
   }
   var sun = sun_light(rel) * cloud_light(rel) * terrain_shadow(rel);
   if (sun.g > 0.0 && (dot(s.normal, globals.light.xyz) > 0.0 || s.kind == KIND_LEAF)) {
-    let seen = sun_visibility(rel, s.normal, pixel);
+    // Sheets and panels lit from behind are looked at from their lit side, or they would be in their own shadow
+    let behind = s.kind == KIND_LEAF && s.coat > 0.0 && dot(s.normal, globals.light.xyz) < 0.0;
+    let seen = sun_visibility(rel, select(s.normal, -s.normal, behind), pixel);
     sun *= seen;
-    if (seen > 0.0) { sun *= contact(rel, s.normal, noise.w); }
+    if (seen > 0.0 && !behind) { sun *= contact(rel, s.normal, noise.w); }
   }
-  return vec4f(through_air(shade_in(s, view, sun, around), rel, v.uv), 1.0);
+  return vec4f(exposed(through_air(shade_in(s, view, sun, around), rel, v.uv)), 1.0);
 }

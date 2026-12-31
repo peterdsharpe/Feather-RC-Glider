@@ -26,7 +26,9 @@ MATERIALS = "balsa rod tube film glass foam foamed print black steel aluminium b
 BY_LOOK = {"carbon": "rod", "foamed print": "foamed", "plastic": "black", "soft foam": "rubber", "line": "wire"}
 # What moves a part (`BONE_*`): the first of these patterns in its name; else the wing's flexing if it is of the wing, else nothing
 BONES = [("ruddervator_left|horn_left", 2), ("ruddervator_right|horn_right", 3), ("pushrod_(wire_\\w+_)?left", 4), ("pushrod_(wire_\\w+_)?right", 5),
-         ("spinner_yoke|propeller_hub|blade_elastic", 6), ("propeller_blade_1", 7), ("propeller_blade_2", 8), ("hinge_tape_left", 2), ("hinge_tape_right", 3)]
+         ("spinner_yoke|propeller_hub|blade_elastic", 6), ("propeller_blade_1", 7), ("propeller_blade_2", 8), ("hinge_tape_left", 2), ("hinge_tape_right", 3),
+         ("fixed_left", 11), ("fixed_right", 12), ("vtail_(mount|strap)|pushrod_guide_[2-9]", 13)]
+BREAK = 0.10  # Where the boom breaks, if it does: right behind what holds it to the wing [m]
 # Not to be seen from afar: what the pod or the D-box hides, or what is under 3 mm
 HIDDEN = re.compile("motor_plate|motor_mount|avionics_mount|motor_bolts|brick|battery|insert|screw|elastic|root_block|root_fillet|gusset|web|dihedral_brace|riblet|splice|joint|cell_band|belly_glass|ruddervator_\\w+_skin|fixed_\\w+_skin|guide")
 
@@ -310,17 +312,21 @@ def main():
                     points, faces = subdivided(points, faces, 3 * SPAN_STEP if far else SPAN_STEP)
                 if material == "tape":  # Over the hinge: a row more, where it bends
                     points, faces = subdivided_at(points, faces, named["vtail_ruddervator_right"]["points"][:, 0].min())
+                if part["name"] == "boom" or bone in (4, 5):
+                    points, faces = subdivided_at(points, faces, BREAK)
                 points, normals, faces = split(points, faces)
                 uv = coordinates(part, points, material, leading_edge)
             v = np.zeros(len(points), VERTEX)
             v["place"], v["normal"], v["uv"], v["part"], v["bone"], v["weight"] = points, octahedral(normals), uv, k, bone, 255
-            if material == "tape":
+            if material == "tape":  # The other half of it is on the fixed part
                 v["weight"] = 255 * (points[:, 0] > named["vtail_ruddervator_right"]["points"][:, 0].min() + 2e-5)
             elif "wire_rear" in part["name"]:  # Its end is in the horn; its root goes with the rod
                 a, b = points[:, 0].min(), points[:, 0].max()
                 v["weight"] = np.round(255 * (points[:, 0] - a) / (b - a))
             elif bone in (4, 5):
-                v["weight"] = 0
+                v["weight"] = 255 * (points[:, 0] > BREAK)
+            elif part["name"] == "boom":
+                v["bone"] = np.where(points[:, 0] > BREAK, 13, 0)
             kind = "film" if material == "film" else "blade" if bone in (7, 8) else "solid"
             vertices.append(v)
             lists.setdefault((far, kind), []).append(faces + count)
@@ -346,7 +352,7 @@ def main():
     order = np.argsort(spar[:, 1])
     s0, s1 = spar[order[:4]].mean(axis=0), spar[order[-4:]].mean(axis=0)
     four = lambda v, w=0.0: [*v, w]
-    head = np.array([*four(s0, ends.max()), *four(s1), *four(a), *four(b), *four(horn), *four(axis), *four(place, turn)], "<f4").tobytes()
+    head = np.array([*four(s0, ends.max()), *four(s1), *four(a, BREAK), *four(b), *four(horn), *four(axis), *four(place, turn)], "<f4").tobytes()
     blades = sweep(named["propeller_blade_1"], axis).tobytes()
     v = np.concatenate(vertices)
     counts = np.array([len(table), len(v), start, 0, *ranges], "<u4").tobytes()

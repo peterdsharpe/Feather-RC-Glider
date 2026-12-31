@@ -124,7 +124,7 @@ impl Thermals {
         // Lenschow and Stephens count 1.2 thermals along a way of one depth; so one has depth x radius / 0.6 of ground (Allen's equation 16), the radius
         // taken at three tenths of the depth; and each place rests for some of the time
         let radius = 0.102 * 0.3f64.cbrt() * (1.0 - 0.25 * 0.3) * depth;
-        let spacing = (depth * radius / 0.6 * DUTY).sqrt().max(40.0);
+        let spacing = (depth * radius / 0.6 * DUTY).sqrt().max(60.0);
         // They move with the air of the lower mixed layer, but the source holds them back; and what rises slowly at the ground lags behind
         let wind = terrain.mean_wind(0.0, 0.0, (0.1 * depth).clamp(10.0, 130.0), day);
         let wind = dvec2(wind.x, wind.y);
@@ -134,7 +134,7 @@ impl Thermals {
             depth,
             turnover: depth / w_star.max(0.02),
             spacing,
-            half: (30.0 * spacing).min(3000.0),
+            half: (20.0 * spacing).min(3000.0),
             luck: 1.0,
             drift: 0.6 * wind,
             lean: (0.4 * wind / w_star.max(0.1)).clamp_length_max(1.0),
@@ -153,6 +153,11 @@ impl Thermals {
         self.w_star > 0.05
     }
 
+    /// About when the `life`th thermal of a place's own ground begins: they follow one another every PERIOD turnovers.
+    fn due(&self, i: i64, j: i64, life: i64) -> f64 {
+        self.turnover * PERIOD * (life as f64 + chance(self.seed, hash((i * 7919 + j) as u64)))
+    }
+
     /// The `life`th thermal of a place's own ground: where it is hottest of six spots tried, and the stronger the hotter.
     fn plume(&self, i: i64, j: i64, life: i64, terrain: &Terrain) -> Plume {
         let seed = self.seed ^ hash((i as u64) << 40 ^ (j as u64 & 0xfffff) << 20 ^ (life as u64 & 0xfffff));
@@ -163,7 +168,7 @@ impl Thermals {
         let turn = chance(seed, 21) * TAU;
         Plume {
             source,
-            born: self.turnover * (PERIOD * (life as f64 + chance(self.seed, hash((i * 7919 + j) as u64))) + 0.4 * (chance(seed, 22) - 0.5)),
+            born: self.due(i, j, life) + self.turnover * 0.4 * (chance(seed, 22) - 0.5),
             fed: self.turnover * (0.5 + 0.8 * chance(seed, 23)),
             strength: (0.6 + 0.8 * chance(seed, 24)) * (heat / 150.0).max(0.0).sqrt() / self.luck,
             roots,
@@ -184,12 +189,17 @@ impl Thermals {
         self.w_star * x.cbrt() * (1.0 - 1.1 * x).max(0.0)
     }
 
+    /// How high air has come some time after it left the ground [m]: it rises faster the higher it is, as the updraft does.
+    #[inline]
+    fn reached(&self, age: f64) -> f64 {
+        let x = 1.2 * age.max(0.0) / self.turnover;
+        self.depth * x * x.sqrt()
+    }
+
     /// How much of a plume there is at a height: the first air rises through it, and when the source is spent the last air follows.
     #[inline]
     fn there(&self, plume: &Plume, h: f64, t: f64) -> f64 {
-        // Air that rises as the updraft at each height does is at depth x (1.2 age / turnover)^(3/2)
-        let reached = |age: f64| if age > 0.0 { self.depth * (1.2 * age / self.turnover).powf(1.5) } else { 0.0 };
-        let (front, end) = (reached(t - plume.born), reached(t - plume.born - plume.fed));
+        let (front, end) = (self.reached(t - plume.born), self.reached(t - plume.born - plume.fed));
         let before = if front > 0.0 { 1.0 - smooth((h / front - 0.6) / 0.6) } else { 0.0 };
         let after = if end > 0.0 { smooth((h / end - 0.6) / 0.6) } else { 1.0 };
         before * after
@@ -209,9 +219,13 @@ impl Thermals {
             let n = (self.half / self.spacing) as i64;
             for j in -n..n {
                 for i in -n..n {
-                    // A place's lives follow one another every PERIOD turnovers, and may overlap a little
-                    let life = (t / (PERIOD * self.turnover) - chance(self.seed, hash((i * 7919 + j) as u64))).floor() as i64;
+                    let life = ((t - self.due(i, j, 0)) / (PERIOD * self.turnover)).floor() as i64;
                     for life in life - 1..=life + 1 {
+                        // They begin up to 0.2 turnovers off that, and are gone 2.3 later at the most
+                        let since = (t - self.due(i, j, life)) / self.turnover;
+                        if !(-0.2 - LISTED / self.turnover..2.5).contains(&since) {
+                            continue;
+                        }
                         let plume = self.plume(i, j, life, terrain);
                         let age = t - plume.born;
                         if age > -LISTED && age < plume.fed + self.turnover && plume.strength > 0.03 {
@@ -329,7 +343,6 @@ impl Thermals {
 
     /// Those that are there now.
     pub fn now(&self, t: f64) -> Vec<Thermal> {
-        let reached = |age: f64| self.depth * (1.2 * age.max(0.0) / self.turnover).powf(1.5);
         let list = self.list.borrow();
         list.plumes
             .iter()
@@ -338,13 +351,9 @@ impl Thermals {
                 let at = self.center(p, 0.0, t);
                 let age = t - p.born;
                 let life = smooth(4.0 * age / self.turnover) * (1.0 - smooth((age - p.fed) / self.turnover));
-                Thermal { x: at.x, y: at.y, radius: self.radius(0.5 * self.depth), strength: p.strength * life, lean: self.lean.to_array(), top: reached(age).min(self.depth) }
+                Thermal { x: at.x, y: at.y, radius: self.radius(0.5 * self.depth), strength: p.strength * life, lean: self.lean.to_array(), top: self.reached(age).min(self.depth) }
             })
             .collect()
-    }
-
-    pub fn depth(&self) -> f64 {
-        self.depth
     }
 }
 

@@ -25,13 +25,14 @@ fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   let up = vec3f(m[0].y, m[1].y, m[2].y) * radius;
   let square = max(dot(normal, toward), 0.25);
   let slope = vec2f(dot(normal, right), dot(normal, up)) / square * radius / depth;
-  let p = (m * vec4f(rel + normal * texel * 1.2, 1.0)).xyz;
+  let grazing = sqrt(max(1.0 - pow(dot(normal, toward), 2.0), 0.0));
+  let p = (m * vec4f(rel + normal * texel * (0.8 + 1.8 * grazing), 1.0)).xyz;
   let level = i32(globals.picture.x);
   let turn = noise.x * 2.0 * PI;
 
   // What stands in the way, on average, within the cone that sees the sun's disc
   let search = clamp(min(p.z * depth, 80.0) * LIGHT_SPREAD, 1.5 * texel, 24.0 * texel) / radius;
-  let looks = 5 + 2 * level;
+  let looks = 4 + level;
   var found = 0.0;
   var blocker = 0.0;
   for (var k = 0; k < looks; k++) {
@@ -44,7 +45,7 @@ fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   if (found == f32(looks)) { return 0.0; }
   let away = max(p.z - blocker / found, 0.0) * depth;
   let soft = clamp(away * LIGHT_SPREAD, 0.9 * texel, 24.0 * texel) / radius;
-  let taps = 5 + 2 * level;
+  let taps = 4 + 2 * level;
   var lit = 0.0;
   for (var k = 0; k < taps; k++) {
     let o = vogel(k, taps, turn + 1.7) * soft;

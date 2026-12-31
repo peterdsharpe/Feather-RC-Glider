@@ -7,7 +7,6 @@ const TURN: usize = 1440;
 
 #[derive(Deserialize)]
 pub struct Header {
-    pub design: String,
     pub axes: Axes,
     pub reference: Reference,
     pub mass: Mass,
@@ -17,7 +16,7 @@ pub struct Header {
     pub body: Body,
     pub power: Power,
     pub contacts: Vec<Contact>,
-    pub limits: Limits,
+    pub mount: Mount,
     pub performance: Performance,
     tables: Vec<Shape>,
 }
@@ -105,7 +104,6 @@ pub struct Tail {
     pub chord: Vec<f64>,
     pub areal_density: f64,
     pub mount_mass: f64,
-    pub mount_front: f64,
     /// Of a panel at its root [N m].
     pub root_moment_capacity: f64,
     /// The boom, clamped at `x_clamp`: its stiffness at the tail [N/m], its shape under a load there, its slope at the tail [1/m], its twist's [N m/rad].
@@ -119,13 +117,13 @@ pub struct Tail {
 
 #[derive(Deserialize)]
 pub struct Servo {
-    /// Either way [rad], the rod's lever about the hinge [m], the servo's way from end to end [m].
+    /// Either way [rad], and the rod's lever about the hinge [m].
     pub travel: f64,
     pub lever: f64,
-    pub stroke: f64,
     /// Of the ruddervator, free in its linkage [rad], and what it yields to the force in its rod [rad/N].
     pub play: f64,
     pub compliance: f64,
+    /// Of the bent rod in its guides [N].
     pub friction: f64,
     /// -dCh/d(deflection) on the ruddervator's own chord squared [1/rad].
     pub hinge_moment: f64,
@@ -153,7 +151,6 @@ pub struct Body {
 
 #[derive(Deserialize)]
 pub struct Item {
-    pub name: String,
     pub at: [f64; 3],
     pub area: f64,
     /// Whether it is the folded propeller's, which is gone while the blades turn.
@@ -168,11 +165,11 @@ pub struct Power {
     pub kv: f64,
     pub resistance: f64,
     pub no_load_current: f64,
-    pub current_max: f64,
     pub avionics_current: f64,
     /// [C], [ohm], and the cell's mean voltage over a discharge.
     pub capacity: f64,
     pub battery_resistance: f64,
+    #[cfg(test)]
     pub voltage: f64,
     pub diameter: f64,
     #[serde(rename = "J")]
@@ -193,22 +190,25 @@ pub struct Power {
 
 #[derive(Deserialize)]
 pub struct Contact {
-    pub name: String,
     pub at: [f64; 3],
     pub kind: String,
 }
 
+/// What tears the wing off: its own push forward [N], and a turn about the vertical [N m].
 #[derive(Deserialize)]
-pub struct Limits {
-    pub load_factor: f64,
-    pub dive_speed: f64,
+pub struct Mount {
+    pub forward: f64,
+    pub yaw: f64,
 }
 
 #[derive(Deserialize)]
 pub struct Performance {
     pub speed: f64,
+    #[cfg(test)]
     pub sink_rate: f64,
+    #[cfg(test)]
     pub elevator: f64,
+    #[cfg(test)]
     pub alpha: f64,
 }
 
@@ -333,7 +333,7 @@ impl Tables {
         let mut found = std::collections::HashMap::new();
         for table in &header.tables {
             let n = table.shape.iter().product::<usize>() * 2;
-            let values: Vec<f64> = rest.get(..n).ok_or_else(short)?.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f64 * table.scale).collect();
+            let values: Vec<f64> = rest.get(..n).ok_or_else(short)?.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b) as f64 * table.scale).collect();
             found.insert(table.name.clone(), values);
             rest = &rest[n..];
         }
