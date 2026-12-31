@@ -38,5 +38,5 @@ struct Out { @location(0) color: vec4f, @location(1) motion: vec2f };
   if (cover < 0.02) { discard; }
   let p = globals.view_proj_plain * vec4f(v.rel, 1.0);
   let now = vec2f(0.5 + 0.5 * p.x / p.w, 0.5 - 0.5 * p.y / p.w);
-  return Out(vec4f(v.color.rgb * 0.8 / globals.lens.w * cover, cover), now - uv_before(v.rel, v.moved)); // Without its motion the averaging over time would lose it
+  return Out(vec4f(v.color.rgb * 0.8 * cover, cover), now - uv_before(v.rel, v.moved)); // Without its motion the averaging over time would lose it
 }
