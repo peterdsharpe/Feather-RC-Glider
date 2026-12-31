@@ -31,8 +31,9 @@ Over the speeds that the airplane is flown at, 2.2 to 4.6 m/s, the sink agrees t
 - **Faster than 4.7 m/s, 6 to 9% less sink.** The wing twists nose-down with speed, by 4.2° at the tip at 4.7 m/s against the design's 5.3°. The design takes the
   twisting moment of the section as built; here the aft section yields first (it bends up by 1.1° at the root, 0.4° at the tip), which relieves it. NeuralFoil's own confidence is under 0.75 there.
 - **The elevator is 0.4 to 1.6° less down.** At 2.37 m/s the design's AeroBuildup gives the wing a moment coefficient of -0.021 about the center of
-  gravity. AeroSandbox's own `LiftingLine` gives the same wing -0.042, and the strips here -0.040: the swept wing's lift sits further out and so further aft than AeroBuildup has it. The tail carries
-  the difference. The built airplane will probably need less down-trim than the design says.
+  gravity. AeroSandbox's own `LiftingLine` gives the same wing -0.042, and the strips here -0.040 (by what the tail balances). Three quarters of it is where the lift is: by the lifting line its middle is 26 mm further out than
+  by AeroBuildup, which on this swept wing is 3.7 mm further aft; the rest is the sections' own moments at their own angles of attack. The tail carries the difference. The built airplane will
+  probably need less down-trim than the design says.
 
 ### Turns, by elevator and rudder
 
