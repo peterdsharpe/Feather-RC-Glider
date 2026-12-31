@@ -4,7 +4,7 @@
     $PY sim/dev/shot.py out.png [--view chase] [--weather '{"hour": 18}'] [--fly 5] [--do 'sim.look(1, 0, 1)'] [--size 1920x1080] [--frames 24]
 
 draws `--frames` frames (so that what builds up over time has done so) after flying on for `--fly` seconds, saves the picture, and prints the
-telemetry that is not zero, the console's messages, and the milliseconds a frame takes. Several pictures of one run: repeat `--then 'JS' next.png`."""
+telemetry that is not zero, the console's messages, the milliseconds a frame takes, and the GPU's by pass. Several pictures of one run: repeat `--then 'JS' next.png`."""
 import argparse, functools, http.server, json, sys, threading
 from pathlib import Path
 
@@ -67,13 +67,13 @@ def main():
         page.wait_for_function("window.ready || window.failed", timeout=60000)
         if failed := page.evaluate("window.failed"):
             sys.exit(f"{failed}\n" + "\n".join(said))
-        page.evaluate(f"sim.set_weather({json.dumps(a.weather)}); sim.set_view({json.dumps(a.view)}); {a.do}; sim.advance({a.fly})")
+        page.evaluate(f"sim.set_weather({json.dumps(a.weather)}); sim.set_view({json.dumps(a.view)}); sim.times(); {a.do}; sim.advance({a.fly})")
         for script, out in [("", a.out), *a.then]:
             if script:
                 page.evaluate(script)
             wait = page.evaluate(DRAW, a.frames)
             page.screenshot(path=out)
-            print(f"{out}: {wait:.1f} ms a frame")
+            print(f"{out}: {wait:.1f} ms a frame. {page.evaluate('sim.times()')}")
         print({k: round(v, 3) for k, v in page.evaluate("read()").items() if v})
     print("\n".join(dict.fromkeys(said)) or "nothing on the console")
 
