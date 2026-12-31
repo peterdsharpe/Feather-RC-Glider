@@ -22,6 +22,7 @@ from feather.cad.parts import FlatPart, SolidPart, StockPart
 BALSA_LENGTH = 914.0  # [mm] Of balsa sheet and strip as sold, 36 in
 CARBON_LENGTH = 1000.0  # [mm] Of carbon strip and rod as sold (judged: the usual length)
 SPOILAGE = 0.25  # Of sheets, strips and cloth bought beyond what the parts take, at least one of each (judged)
+EDGE_WEIGHT = 15.0  # [g] On the trailing edge at a rib while the bottom caps' glue cures (judged: enough to seat a tail on its rest; under a third of what breaks the weakest, `repairs.rib_loads`)
 KERF = 2.0  # [mm] Lost at each cut of a strip (judged)
 COLUMNS = ("group", "parts", "use", "kind", "material", "stock", "size_mm", "quantity", "mass_each_g", "mass_total_g")
 
@@ -68,14 +69,16 @@ def consumables(params) -> list[dict]:
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
     splices = builtup.te_splices(params)
     out = [("thin CA", "caps to web and ribs, rib caps, the pushrods' ends over their thread, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + ("bottom rib caps' front ends, " if built_up else "") + "pylon and block, hub, tail's adapter, rod guides", "2 x 15 g")]
+           ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + ("bottom rib caps' front ends, " if built_up else "") + "pylon and block, hub, tail's adapter, horns, rod guides", "2 x 15 g")]
+    if (filler := builtup.web_filler(params)[2]) > 0:
+        out.append(("microballoons", f"thicken the epoxy that fills between the caps beyond the web's wedge: {filler * 1e3:.2f} g with it stays on", "a spoonful"))
     if built_up:
         out += [("aliphatic wood glue", "D-box sheets and balsa joints", "about 10 g"),
                 ("clear nitrate dope and its thinner, 1:1", f"seals the bare D-box: {builtup.sealer_mass(params) * 1e3:.1f} g stays on",
                  "50 ml"),
                 ("packing tape, 50 mm", "on the cradles' tops: glue lets go", "3 m")]
     if ribbed:
-        out += [("heat-activated film adhesive (brush-on)", "the film's frame" + (" and every bottom rib cap" if kind == "A'" else ""), "30 ml"),
+        out += [("heat-activated film adhesive (brush-on)", f"the film's frame, and a thin line on every rib's top cap ({builtup.film_line_mass(params) * 1e3:.2f} g there)" + (" and every bottom rib cap" if kind == "A'" else ""), "30 ml"),
                 ("low-tack tape, 12 mm", "holds sheets, plan and jig", "one roll")]
     if skin is not None or not built_up:
         out.append(("laminating epoxy, thin, slow", "the skins' layups, the tail's straps: no more than 0.8 g to each g of cloth", "30 g mixed"))
@@ -176,6 +179,7 @@ def stock_to_buy(params, parts) -> list[dict]:
     """
     from feather.cad import builtup, nesting
     from feather.cad.package import is_tooling
+    from feather.drawings import sequence
 
     flown = [p for p in parts if not is_tooling(p)]
     flat, spare = [p for p in parts if isinstance(p, FlatPart)], {p.name for p in spare_parts(parts)}
@@ -216,8 +220,6 @@ def stock_to_buy(params, parts) -> list[dict]:
         strips[key] += lengths
     trial = 0.0
     if params["wing_construction"] in ("A", "A'", "H", "B'", "B"):
-        from feather.drawings import sequence
-
         trial = sequence.TRIAL_ARM + 20
         layers = max(builtup.layers_at(params, 0.0), 1) * (max(1, round(builtup.station(params, 0.0).cap_width / (hw.cap_stocks[builtup.C.settings_of(params).cap_stock]["width"] * 1e3))))
         cap = next(p for p in parts if p.group == "spar_cap")
@@ -229,11 +231,12 @@ def stock_to_buy(params, parts) -> list[dict]:
     plates = covers([p for p in flat if p.material == "carbon_plate"])
     if plates:
         w, h = np.max([_bbox(p.outline) for p in plates], axis=0)
-        n = sum(copies(p) for p in plates) + 1  # And the trial joint's
-        out.append((f"carbon plate, {plates[0].thickness:g} mm, 0/90 fibres", f"{np.ceil((w + 10) / 10) * 10:.0f} x {np.ceil(_with_spare(n) * (h + 3) / 10) * 10:.0f}",
-                    f"brace, dummy, trial joint: {n} strips {w:.0f} x {h:.0f}, long along a fibre", 1))
+        n, long = sum(copies(p) for p in plates) + 1, sequence.trial_joint(params)["long"]  # And the trial joint's
+        w_all = max(w, long)
+        out.append((f"carbon plate, {plates[0].thickness:g} mm, 0/90 fibres", f"{np.ceil((w_all + 10) / 10) * 10:.0f} x {np.ceil(_with_spare(n) * (h + 3) / 10) * 10:.0f}",
+                    f"brace and dummy: {n - 1} strips {w:.0f} x {h:.0f}; trial joint: one {long:.0f} x {h:.0f}; long along a fibre", 1))
         root = builtup.station(params, 0.0)
-        out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(root.h_web):.0f} mm, spruce", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to its depth", 1))
+        out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(root.h_web):.0f} mm, spruce", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to {root.h_web:.2f} high", 1))
     films = covers([p for p in flat if p.group == "film"])
     if films:
         w, h = np.max([_bbox(p.outline) for p in films], axis=0)
@@ -300,8 +303,9 @@ def tools(params) -> list[dict]:
            ("carbon cutting: razor saw or diamond disk", f"strips, rib caps{plate}, the boom (wear a mask; wet it)", "one"),
            ("flat needle files and a sanding block", "the brace's outline, the strips' mitres, scarfs, the nose", "a set"),
            ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),
-           ("straightedge, square, calipers", "straightness, the web, stock as bought", "one each"),
+           ("straightedge, square, calipers", "straightness, the leading edge's groove, the web, stock as bought", "one each"),
            ("M2 pan-head driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
+           ("M2 tap and its holder", "the motor mount's four holes, for nylon screws", "one"),
            ("flat screwdriver, 3 mm; 2.2, 3.2 mm drills, a countersink", "the wing's two nylon screws", "one each"),
            ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
            ("weights, 10 to 200 g", "the servos' push, the tail's and the trials' loads", "a set"),
@@ -318,7 +322,9 @@ def tools(params) -> list[dict]:
     if built_up:
         out[1:1] = [("Cricut Maker with its knife blade", "the balsa (cut/)", "mat 12 x 24 in"),
                     (f"{jig.nose_drill(params):.1f} mm drill", "its shank tries the nose gauges' slots", "one"),
-                    ("sandbags, 0.5 kg, long and thin", "press the D-box into its cradle, end to end", f"{half / 100:.0f}")]
+                    ("sandbags, 0.5 kg, long and thin", "press the D-box into its cradle, end to end", f"{half / 100:.0f}"),
+                    (f"small weights, {EDGE_WEIGHT:g} g each (sand in twists of film)", "the trailing edge on its rest, one at each rib, while the bottom caps' glue cures", f"{len(builtup.rib_stations(params))}"),
+                    ("two light sticks, 300 mm", "show the D-box's twist: weigh them", "2")]
     if ribbed:
         out += [("covering iron and its thermometer", "tacks and shrinks the film", "one"),
                 ("towels, a sheet of card", "under the wing and over the jig, which softens near 60 C, while the film is ironed", "2, 1"),
