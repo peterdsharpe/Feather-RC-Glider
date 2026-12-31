@@ -8,15 +8,19 @@ use super::day::Day;
 /// Points along a side of the box, and how many of them the middle wavelength of its eddies takes.
 const N: usize = 64;
 const WAVE: f64 = 10.0;
-/// Copies of the box, and the middle wavelength of the smallest [m]. A copy holds wavelengths of a quarter to four times its own.
+/// Copies of the box; the middle wavelength of the smallest is 1.6 m, and a copy holds wavelengths of a quarter to four times its own.
 pub const BANDS: usize = 5;
-pub const SMALLEST: f64 = 1.6;
 /// Those that are sampled at every call; the larger ones are smooth enough for `atmosphere`'s cells.
 pub const FINE: usize = 2;
 
 pub fn wavelength(band: usize) -> f64 {
-    SMALLEST * 4f64.powi(band as i32)
+    WAVE / PER_METRE[band]
 }
+
+/// Points of the box to a metre, by copy.
+const PER_METRE: [f64; BANDS] = [WAVE / 1.6, WAVE / 6.4, WAVE / 25.6, WAVE / 102.4, WAVE / 409.6];
+/// A great many whole boxes.
+const FAR: f64 = (N as i64 * (1 << 24)) as f64;
 
 pub struct Turbulence {
     /// Two boxes of three components of rms 1, padded to four.
@@ -96,7 +100,7 @@ impl Turbulence {
     /// The eddies of one copy: each component of rms 1.
     #[inline]
     pub fn band(&self, band: usize, p: DVec3, t: f64) -> DVec3 {
-        let per_metre = WAVE / wavelength(band);
+        let per_metre = PER_METRE[band];
         let q = (p - self.carried[band] * t) * per_metre + self.offsets[band];
         let apart = dvec3(0.36, 0.48, 0.8) * (0.5 * self.churn[band] * t * per_metre);
         let (a, b) = (self.sample(0, q + apart), self.sample(1, q - apart));
@@ -106,9 +110,10 @@ impl Turbulence {
 
     #[inline]
     fn sample(&self, which: usize, q: DVec3) -> [f32; 4] {
-        let low = q.floor();
-        let f = (q - low).as_vec3();
-        let (x, y, z) = (low.x as i64 as usize & (N - 1), low.y as i64 as usize & (N - 1), low.z as i64 as usize & (N - 1));
+        let q = q + DVec3::splat(FAR); // Not below 0, where cutting off the fraction would not be the floor
+        let low = [q.x as i64, q.y as i64, q.z as i64];
+        let f = dvec3(q.x - low[0] as f64, q.y - low[1] as f64, q.z - low[2] as f64).as_vec3();
+        let [x, y, z] = low.map(|v| v as usize & (N - 1));
         let (x1, y1, z1) = ((x + 1) & (N - 1), (y + 1) & (N - 1), (z + 1) & (N - 1));
         let values: &[[f32; 4]; N * N * N] = self.boxes[which].as_slice().try_into().unwrap_or_else(|_| unreachable!());
         let row = |y: usize, z: usize| {
@@ -130,7 +135,7 @@ fn transform(values: &mut [[f32; 2]]) {
     let mut line = [[[0f32; SIDE]; 2]; N];
     for stride in [1, N, N * N] {
         let starts: Vec<usize> = (0..N * N * N).filter(|i| i / stride % N == 0).collect();
-        for group in starts.chunks_exact(SIDE) {
+        for group in starts.as_chunks::<SIDE>().0 {
             for i in 0..N {
                 let to = &mut line[(i as u32).reverse_bits() as usize >> (32 - bits)];
                 for (s, start) in group.iter().enumerate() {
@@ -166,7 +171,7 @@ fn transform(values: &mut [[f32; 2]]) {
 /// How strong each copy is at a place: the rms along the wind, across it and up [m/s].
 ///
 /// The wind's part: the spectra of Kaimal et al. (1972) over flat Kansas, which go by height over wavelength. The rms of a copy whose eddies have the
-/// wavelength L is sqrt(a x / (1 + b x)^(5/3)) u*, x = height / L (upward: b x^(5/3)); a and b are the least squares fit of the sum of the
+/// wavelength L is sqrt(a x / (1 + b x)^(5/3)) u*, x = height / L (upward: a x^p / (1 + b x^(p + 2/3))); a, b and p are the least squares fit of the sum of the
 /// copies' one-dimensional spectra to Kaimal's (`wind_check.py` shows it). What is larger than the largest copy is in that one.
 ///
 /// The sun's part: the inertial range below the thermals, by the dissipation in a mixed layer, 0.4 w*^3 / zi (Kaimal et al. 1976), up and down less
@@ -186,7 +191,7 @@ pub fn strengths(height: f64, friction: f64, wake: (f64, f64), w_star: f64, risi
         let sum = |term: &dyn Fn(f64) -> f64| term(size / length) + if largest { (1..4).map(|k| term(size / (length * 4f64.powi(k)))).sum() } else { 0.0 };
         let along = sum(&|x| 40.4 * x / (1.0 + 9.42 * x).powf(5.0 / 3.0));
         let across = sum(&|x| 8.31 * x / (1.0 + 3.56 * x).powf(5.0 / 3.0));
-        let up = sum(&|x| 0.782 * x / (1.0 + 0.746 * x.powf(5.0 / 3.0)));
+        let up = sum(&|x| 3.43 * x.powf(1.881) / (1.0 + 3.90 * x.powf(2.548)));
         // Energy between a half and twice the middle wave number: 2.25 e^(2/3) k^(-2/3) (1 - 4^(-2/3)), a third to each direction and rms^2 = 2/3
         let k = std::f64::consts::PI / length;
         let near = (2.0 * h / length).min(1.0);

@@ -149,7 +149,7 @@ impl Atmosphere {
         dvec3(along * d.x - across * d.y, along * d.y + across * d.x, v.z * rms[2])
     }
 
-    fn corner(&self, cache: &mut Vec<([i32; 4], Corner)>, key: [i32; 4]) -> Corner {
+    fn corner(&self, cache: &mut [([i32; 4], Corner)], key: [i32; 4]) -> Corner {
         let slot = &mut cache[slot(key, CORNERS)];
         if slot.0 != key {
             let (v, rms) = self.slow(key[0] as f64 * NEAR_STEP, key[1] as f64 * NEAR_STEP, layer_height(key[2] as f64), key[3] as f64 * MOMENT, FINE);
@@ -267,5 +267,109 @@ impl Air for Atmosphere {
         let h = (p.z - self.terrain.height(p.x, p.y)).max(0.0);
         let [temperature, pressure, density, viscosity] = self.day.state(p.z);
         AirSample { velocity: self.velocity(p, h, t), density, viscosity, temperature, pressure }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::FlatGround;
+
+    fn over_flat(weather: Weather) -> Atmosphere {
+        Atmosphere::new(&|_| None, &FlatGround, &weather, 5)
+    }
+
+    fn breezy() -> Atmosphere {
+        over_flat(Weather { hour: 5.0, cloud_cover: 1.0, cloud_base: 2500.0, wind_speed: 5.0, wind_from: 270.0, thermals: 0.0, ..Weather::default() })
+    }
+
+    /// Of a wind of 5 m/s under clouds: the rms and the spectrum along the wind and of what rises at 5 and 20 m, against Kaimal et al. (1972).
+    #[test]
+    fn gusts_have_the_measured_spectra() {
+        let air = breezy();
+        println!("u* {:.3}, 1/L {:+.4}", air.day.u_star, air.day.inverse_obukhov);
+        for z in [5.0, 20.0] {
+            // A line of points along the wind at one moment, in pieces of 1,024 points half a metre apart: means over pieces of the structure
+            // function, 2 x the energy of what is smaller, are easier to compare than a spectrum
+            let u_star = air.terrain.friction.at(0.0, 0.0);
+            let kaimal = |c: usize, f: f64| if c == 0 { 102.0 * f / (1.0 + 33.0 * f).powf(5.0 / 3.0) } else { 2.1 * f / (1.0 + 5.3 * f.powf(5.0 / 3.0)) };
+            for (c, name) in [(0, "along"), (2, "up")] {
+                for lag in [2.0, 8.0, 32.0] {
+                    let (mut sum, mut n) = (0.0, 0.0);
+                    for i in 0..6000 {
+                        let p = dvec3((i % 77) as f64 * 11.3 - 430.0, (i / 77) as f64 * 11.7 - 440.0, z);
+                        let t = 60.0 * (i % 13) as f64;
+                        let d = (air.at(p + DVec3::X * lag, t).velocity - air.at(p, t).velocity)[c];
+                        (sum, n) = (sum + d * d, n + 1.0);
+                    }
+                    // The same from the spectrum: the integral of 2 (1 - cos k lag) S(k), over ln k
+                    let asked: f64 = (0..900)
+                        .map(|i| {
+                            let k = 1e-3 * (i as f64 * 0.0125).exp();
+                            2.0 * (1.0 - (k * lag).cos()) * kaimal(c, k * z / std::f64::consts::TAU) * 0.0125
+                        })
+                        .sum::<f64>()
+                        * u_star
+                        * u_star;
+                    println!("{z:3} m, {name:5}, over {lag:3} m: {:.4} of {asked:.4} m2/s2, {:.2}", sum / n, sum / n / asked);
+                    assert!((0.5..1.6).contains(&(sum / n / asked)));
+                }
+            }
+        }
+    }
+
+    /// What is read from the cells is what it stands for.
+    #[test]
+    fn cells_lose_little() {
+        let air = over_flat(Weather { hour: 12.0, wind_speed: 2.0, ..Weather::default() });
+        let (mut wrong, mut whole) = (0.0, 0.0);
+        for i in 0..3000 {
+            let p = dvec3((i % 60) as f64 * 7.37, (i / 60) as f64 * 5.91, 0.3 + (i % 37) as f64);
+            let t = 0.013 * i as f64;
+            let (mut v, rms) = air.slow(p.x, p.y, p.z, t, 0);
+            let _ = rms;
+            let read = air.at(p, t).velocity;
+            wrong += (read - v).length_squared();
+            v -= air.mean_wind(p);
+            whole += v.length_squared();
+        }
+        println!("rms error {:.1}% of what is not mean wind", 100.0 * (wrong / whole).sqrt());
+        assert!((wrong / whole).sqrt() < 0.06);
+    }
+
+    #[test]
+    fn it_is_quick() {
+        use std::time::Instant;
+        let begin = Instant::now();
+        let mut air = over_flat(Weather::default());
+        let made = begin.elapsed().as_secs_f64();
+        let begin = Instant::now();
+        air.set_weather(&Weather { hour: 13.0, ..Weather::default() });
+        let changed = begin.elapsed().as_secs_f64();
+        // An airplane of 60 points over 1.5 m that flies at 3 m/s, 960 steps a second
+        let begin = Instant::now();
+        let mut sum = DVec3::ZERO;
+        for step in 0..4800 {
+            let t = step as f64 / 960.0;
+            for i in 0..60 {
+                sum += air.at(dvec3(3.0 * t, i as f64 * 0.025, 20.0 + 0.1 * t), t).velocity;
+            }
+        }
+        let call = begin.elapsed().as_secs_f64() / (4800.0 * 60.0);
+        let begin = Instant::now();
+        let map = air.wind_map([-80.0, -80.0], 2.5, 64, 100.0);
+        println!("made in {:.0} ms, changed in {:.0} ms, a call {:.0} ns, a wind map {:.2} ms, {} thermals ({sum:.1} {:?})", made * 1e3, changed * 1e3, call * 1e9, begin.elapsed().as_secs_f64() * 1e3, air.thermals(100.0).len(), map[7]);
+        assert!(call < 1e-6 && changed < 0.5); // This machine may be busy
+    }
+
+    #[test]
+    fn calm_is_calm_and_the_asked_wind_blows() {
+        let dawn = over_flat(Weather { hour: 5.0, wind_speed: 0.2, cloud_cover: 0.0, ..Weather::default() });
+        assert!(dawn.gust_rms(dvec3(0.0, 0.0, 10.0)) < 0.06, "{}", dawn.gust_rms(dvec3(0.0, 0.0, 10.0)));
+        let air = breezy();
+        assert!((air.mean_wind(dvec3(0.0, 0.0, 10.0)) - DVec3::X * 5.0).length() < 0.05, "{}", air.mean_wind(dvec3(0.0, 0.0, 10.0)));
+        let mean = (0..2000).map(|i| air.at(dvec3(i as f64 * 0.31 - 300.0, (i % 40) as f64 * 9.7, 10.0), i as f64).velocity).sum::<DVec3>() / 2000.0;
+        assert!((mean - DVec3::X * 5.0).length() < 0.25, "{mean}");
+        assert_eq!(air.at(dvec3(3.0, 4.0, 30.0), 7.0).velocity, breezy().at(dvec3(3.0, 4.0, 30.0), 7.0).velocity);
     }
 }

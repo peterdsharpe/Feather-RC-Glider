@@ -5,6 +5,7 @@
 //! again within the thermal's own ground.
 
 use std::cell::RefCell;
+use std::f64::consts::TAU;
 
 use glam::{DVec2, DVec3, dvec2};
 
@@ -159,14 +160,14 @@ impl Thermals {
         let (heat, source) = (0..6).map(|k| (terrain.heating(spot(k).x, spot(k).y), spot(k))).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or_default();
         let roots = 1 + (chance(seed, 20) * ROOTS as f64) as usize;
         let reach = self.radius(ROOT_TOP * self.depth) * 1.1;
-        let turn = chance(seed, 21) * 6.283;
+        let turn = chance(seed, 21) * TAU;
         Plume {
             source,
             born: self.turnover * (PERIOD * (life as f64 + chance(self.seed, hash((i * 7919 + j) as u64))) + 0.4 * (chance(seed, 22) - 0.5)),
             fed: self.turnover * (0.5 + 0.8 * chance(seed, 23)),
             strength: (0.6 + 0.8 * chance(seed, 24)) * (heat / 150.0).max(0.0).sqrt() / self.luck,
             roots,
-            offsets: std::array::from_fn(|k| if roots == 1 { DVec2::ZERO } else { DVec2::from_angle(turn + k as f64 * 6.283 / roots as f64) * reach * (0.6 + 0.6 * chance(seed, 30 + k as u64)) }),
+            offsets: std::array::from_fn(|k| if roots == 1 { DVec2::ZERO } else { DVec2::from_angle(turn + k as f64 * TAU / roots as f64) * reach * (0.6 + 0.6 * chance(seed, 30 + k as u64)) }),
             swirl: 1.2 * (chance(seed, 25) - 0.5),
         }
     }

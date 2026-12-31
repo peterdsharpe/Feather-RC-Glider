@@ -88,7 +88,7 @@ impl Flows {
         let (n, corner, step) = (float(0)? as usize, float(1)? as f64, float(3)? as f64);
         let (level_count, cases) = (float(4)? as usize, float(5)? as usize);
         let levels = (0..level_count).map(|i| float(8 + i).map(f64::from)).collect::<Option<Vec<_>>>()?;
-        let values: Vec<i16> = bytes.get(4 * (8 + level_count)..)?.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+        let values: Vec<i16> = bytes.get(4 * (8 + level_count)..)?.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
         (n > 1 && level_count > 1 && cases == WINDS + 4 && values.len() == cases * 3 * level_count * n * n).then_some(Self { n, corner, step, levels, cases, units: [float(6)?, float(7)?], values })
     }
 
@@ -151,8 +151,8 @@ impl Terrain {
             wide,
             coarse,
             flows,
+            wind: vec![[0.0; 3]; n * n * levels.len()],
             levels,
-            wind: vec![],
             n,
             corner,
             step,
@@ -221,7 +221,7 @@ impl Terrain {
             };
             let mut shares = circulation(weather, day);
             let own: DVec2 = (0..4).map(|i| meadow(WINDS + i) * shares[i] as f64).sum();
-            let mut parts = vec![0f32; WINDS];
+            let mut parts = [0f32; WINDS];
             if weather.wind_speed > 0.0 {
                 // The two neighbouring winds whose sum over the meadow is the asked one with the least wind above
                 let winds: Vec<DVec2> = (0..WINDS).map(meadow).collect();

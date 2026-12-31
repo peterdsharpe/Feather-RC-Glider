@@ -77,17 +77,17 @@ impl Weather {
     ];
 
     /// Days to fly in, by the names pilots have for them; and what each teaches.
-    pub fn presets() -> Vec<(&'static str, &'static str, Weather)> {
+    pub fn presets() -> Vec<(&'static str, Weather, &'static str)> {
         let of = |hour, wind_speed, wind_from, cloud_cover, cloud_base, temperature| Weather { hour, wind_speed, wind_from, cloud_cover, cloud_base, temperature, ..Self::default() };
         vec![
-            ("Dawn calm", "The air stands. The glider shows its own sink, and every error of the pilot's.", of(5.5, 0.2, 245.0, 0.05, 2000.0, 7.0)),
-            ("First thermals", "Small, narrow and gentle: turn tight, and stay low enough to land by the chair.", of(8.5, 0.5, 65.0, 0.1, 1300.0, 13.0)),
-            ("Strong midday", "Wide lift to the clouds, and sink between that a light glider must run from.", of(12.5, 1.0, 65.0, 0.35, 1700.0, 21.0)),
-            ("Evening glide", "The sun leaves the valley: the last lift is weak, wide and smooth.", of(17.75, 0.4, 65.0, 0.15, 2000.0, 19.0)),
-            ("Breezy", "As much wind as Feather can fly against: launch into it, and never let it get behind you.", of(10.0, 3.0, 245.0, 0.5, 1500.0, 14.0)),
-            ("Slope wind", "The sunny slope draws the air up along itself: fly along it, not into it.", of(15.5, 1.5, 150.0, 0.2, 1900.0, 21.0)),
-            ("Overcast", "No sun, no thermals: only the wind's own gusts.", of(11.0, 1.5, 245.0, 1.0, 900.0, 11.0)),
-            ("Foehn", "Wind over the ridges to the south: rotors and gusts in the lee. Not a day for 67 grams.", of(14.0, 4.5, 170.0, 0.4, 2500.0, 24.0)),
+            ("Dawn calm", of(5.5, 0.2, 245.0, 0.05, 2000.0, 7.0), "The air stands. The glider shows its own sink, and every error of the pilot's."),
+            ("First thermals", of(8.5, 0.5, 65.0, 0.1, 1300.0, 13.0), "Small, narrow and gentle: turn tight, and stay low enough to land by the chair."),
+            ("Strong midday", of(12.5, 1.0, 65.0, 0.35, 1700.0, 21.0), "Wide lift to the clouds, and sink between that a light glider must run from."),
+            ("Evening glide", of(17.75, 0.4, 65.0, 0.15, 2000.0, 19.0), "The sun leaves the valley: the last lift is weak, wide and smooth."),
+            ("Breezy", of(10.0, 3.0, 245.0, 0.5, 1500.0, 14.0), "As much wind as Feather can fly against: launch into it, and never let it get behind you."),
+            ("Slope wind", of(15.5, 1.5, 150.0, 0.2, 1900.0, 21.0), "The sunny slope draws the air up along itself: fly along it, not into it."),
+            ("Overcast", of(11.0, 1.5, 245.0, 1.0, 900.0, 11.0), "No sun, no thermals: only the wind's own gusts."),
+            ("Foehn", of(14.0, 4.5, 170.0, 0.4, 2500.0, 24.0), "Wind over the ridges to the south: rotors and gusts in the lee. Not a day for 67 grams."),
         ]
     }
 }
@@ -104,7 +104,7 @@ mod tests {
         listed.sort();
         held.sort();
         assert_eq!(listed, held);
-        for (name, _, weather) in Weather::presets() {
+        for (name, weather, _) in Weather::presets() {
             for field in Weather::FIELDS {
                 let v = names(&weather)[field.name].as_f64().unwrap();
                 assert!((field.min..=field.max).contains(&v), "{name}: {} is {v}", field.name);
