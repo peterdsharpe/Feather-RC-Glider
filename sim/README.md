@@ -27,7 +27,8 @@ gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run -
 ```
 
 The valley's files (`assets/world-*`) come from `world/`, on a machine with 64 GB of memory: `python fetch.py` (36 GB from swisstopo, into `raw/`), then
-`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`.
+`heights.py`, `materials.py`, `colors.py`, `cover.py` and `props.py`, in that order; they write to `out/`. The trees (`assets/plants-trees.bin.gz`): `trees.py`, ten minutes and 6 GB from swisstopo, format at its head; what they and the
+meadow look like has no files, it is grown when the simulator starts.
 
 ### The page's part
 

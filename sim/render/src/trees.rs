@@ -317,12 +317,11 @@ impl Layer for Trees {
     fn prepare(&mut self, frame: &mut Frame) {
         let g = frame.globals;
         let near = match frame.quality.level {
-            Level::Low => 1.6,
-            Level::Medium => 1.2,
-            Level::High => 1.1,
+            Level::Low => 2.2,
+            Level::Medium => 1.6,
+            Level::High => 1.3,
             Level::Ultra => 0.6,
         };
-        let near = if frame.scene.camera.fov == 0.301 { 1e6 } else if frame.scene.camera.fov == 0.302 { 0.3 } else { near }; // TEMP
         self.forest.view = Vec4::new(g.size.y / (2.0 * g.lens.x), 750.0 * near, 330.0 * near, 0.0);
         frame.gpu.queue.write_buffer(&self.uniform, 0, &bytemuck::bytes_of(&self.forest)[..32]);
         frame.gpu.queue.write_buffer(&self.counts, 0, bytemuck::cast_slice(&self.zero));
