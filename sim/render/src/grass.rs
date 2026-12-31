@@ -97,7 +97,7 @@ impl Grass {
             Some(wgpu::VertexBufferLayout { array_stride: size_of::<Vertex>() as u64, step_mode: VertexStepMode::Vertex, attributes: &mesh }),
         ];
         let strip = wgpu::PrimitiveTopology::TriangleStrip;
-        let opaque = |source, buffers, topology| gpu.draw(Draw { label: "grass", source, layouts: &[&layouts.world], buffers, topology, ..Default::default() });
+        let opaque = |source, buffers, topology| gpu.draw(Draw { label: "grass", source, layouts: &[&layouts.land], buffers, topology, ..Default::default() });
         let shadow = |source, buffers, topology| {
             gpu.draw(Draw { label: "grass's shadow", source, layouts: &[&layouts.plain, &layouts.cascade], fs: None, buffers, topology, into: Into::Shadow, ..Default::default() })
         };
@@ -105,11 +105,11 @@ impl Grass {
         let far_layout = gpu.layout("far blades", ShaderStages::VERTEX, &[bind::READ]);
         let far_group = gpu.group("far blades", &far_layout, &[blades.as_entire_binding()]);
         Self {
-            far: gpu.draw(Draw { label: "far blades", source: FAR_BLADES, vs: "vs_far", layouts: &[&layouts.world, &far_layout], ..Default::default() }),
+            far: gpu.draw(Draw { label: "far blades", source: FAR_BLADES, vs: "vs_far", layouts: &[&layouts.land, &far_layout], ..Default::default() }),
             far_group,
-            lean: gpu.compute("lean", LEAN, &[&layouts.world, &lean_layout], "main"),
-            choose: gpu.compute("grass tiles", PLACE, &[&layouts.world, &tile_layout, &count_layout], "choose"),
-            place: gpu.compute("grass", PLACE, &[&layouts.world, &tile_layout, &place_layout], "place"),
+            lean: gpu.compute("lean", LEAN, &[&layouts.land, &lean_layout], "main"),
+            choose: gpu.compute("grass tiles", PLACE, &[&layouts.land, &tile_layout, &count_layout], "choose"),
+            place: gpu.compute("grass", PLACE, &[&layouts.land, &tile_layout, &place_layout], "place"),
             lean_groups: [0, 1].map(|k| gpu.group("lean", &lean_layout, &[texture(&lean[k]), texture(&lean[1 - k])])),
             tile_group: gpu.group("grass tiles", &tile_layout, &[params.as_entire_binding(), tiles.as_entire_binding()]),
             count_group: gpu.group("grass tiles' count", &count_layout, &[tile_count.as_entire_binding()]),
@@ -173,7 +173,7 @@ impl Layer for Grass {
         let k = self.frame % 2;
         self.frame += 1;
         let mut pass = frame.encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("grass"), timestamp_writes: None });
-        pass.set_bind_group(0, frame.world, &[]);
+        pass.set_bind_group(0, frame.land, &[]);
         pass.set_pipeline(&self.lean);
         pass.set_bind_group(1, &self.lean_groups[k], &[]);
         let bits = crate::knob(0) as u32; // KNOB

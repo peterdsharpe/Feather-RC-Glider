@@ -80,7 +80,7 @@ impl Shared {
         Self {
             transmittance: gpu.target("transmittance", (256, 64), HDR, made),
             sky_view: gpu.target("sky view", (256, 192), HDR, made),
-            sky_light: gpu.empty_buffer("sky light", 9 * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST),
+            sky_light: gpu.empty_buffer("sky light", 9 * 16, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::UNIFORM),
             aerial: gpu.texture("aerial", sky::AERIAL, D3, 1, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING | U::COPY_DST),
             shadow: shadow_map(gpu, quality.level),
             cloud_shadow: gpu.target("cloud shadow", (sky::SHADOW_SIDE, sky::SHADOW_SIDE), HDR, made),
@@ -142,8 +142,23 @@ fn world_resources<'a>(fixed: &'a Fixed, shared: &'a Shared, (views, shadow): &'
     all
 }
 
-fn world_group(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> wgpu::BindGroup {
-    gpu.group("world", &layouts.world, &world_resources(fixed, shared, &world_views(shared)))
+/// The bindings of `Layouts::world` and of `Layouts::land` beyond the fixed ones, and the stages that see the latter's.
+const WORLD: [u32; 10] = [6, 7, 8, 9, 10, 11, 14, 15, 16, 21];
+const LAND: [(u32, wgpu::ShaderStages); 7] = {
+    const PLACE: wgpu::ShaderStages = wgpu::ShaderStages::VERTEX.union(wgpu::ShaderStages::COMPUTE);
+    const ALL: wgpu::ShaderStages = PLACE.union(wgpu::ShaderStages::FRAGMENT);
+    [(12, wgpu::ShaderStages::COMPUTE), (13, PLACE), (17, PLACE), (18, ALL), (19, ALL), (20, ALL), (22, ALL)]
+};
+
+/// The groups of both.
+fn world_groups(gpu: &Gpu, layouts: &Layouts, fixed: &Fixed, shared: &Shared) -> [wgpu::BindGroup; 2] {
+    let views = world_views(shared);
+    let all = world_resources(fixed, shared, &views);
+    let group = |label, layout, some: &mut dyn Iterator<Item = u32>| {
+        let entries: Vec<_> = (0..6).chain(some).map(|i| wgpu::BindGroupEntry { binding: i, resource: all[i as usize].clone() }).collect();
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some(label), layout, entries: &entries })
+    };
+    [group("world", &layouts.world, &mut WORLD.into_iter()), group("land", &layouts.land, &mut LAND.into_iter().map(|b| b.0))]
 }
 
 /// A shadow cascade as it was last drawn.
@@ -194,6 +209,7 @@ pub struct Renderer {
     detail: bool,
     plain: wgpu::BindGroup,
     world: wgpu::BindGroup,
+    land: wgpu::BindGroup,
     cascade_buffer: wgpu::Buffer,
     cascade_group: wgpu::BindGroup,
     cascade_views: Vec<wgpu::TextureView>,
@@ -221,15 +237,16 @@ impl Renderer {
         };
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let shared = Shared::new(&gpu, quality, assets);
-        let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
+        let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::NEAREST, bind::COMPARISON, bind::TEXTURE];
         let light = [
-            bind::TEXTURE, bind::TEXTURE, bind::READ, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE,
+            bind::TEXTURE, bind::TEXTURE, bind::UNIFORM, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE,
             bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE, bind::ARRAY, bind::TEXTURE,
         ];
         let types = [&common[..], &light[..]].concat();
         let layouts = Layouts {
             plain: gpu.layout("plain", all, &common),
-            world: gpu.layout("world", all, &types),
+            world: gpu.layout_of("world", &(0..6).chain(WORLD).map(|i| (i, all, types[i as usize])).collect::<Vec<_>>()),
+            land: gpu.layout_of("land", &(0..6).map(|i| (i, all)).chain(LAND).map(|(i, stages)| (i, stages, types[i as usize])).collect::<Vec<_>>()),
             cascade: gpu.layout("cascade", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::UNIFORM_AT]),
         };
         let globals = gpu.empty_buffer("globals", size_of::<Globals>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
@@ -259,7 +276,7 @@ impl Renderer {
         gpu.write(&noise, 0, 0, include_bytes!("blue_noise.bin"));
         let fixed = Fixed { globals, samplers, noise: view(&noise) };
         let plain = gpu.group("plain", &layouts.plain, &fixed.resources());
-        let world = world_group(&gpu, &layouts, &fixed, &shared);
+        let [world, land] = world_groups(&gpu, &layouts, &fixed, &shared);
 
         let cascade_buffer = gpu.empty_buffer("cascades", 4 * 256, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let cascade_group = gpu.group(
@@ -271,7 +288,8 @@ impl Renderer {
 
         breathe().await;
         let eye = Eye::new(&gpu);
-        let picture = Picture::new(&gpu, &layouts);
+        let mut picture = Picture::new(&gpu, &layouts);
+        picture.low = quality.level == Level::Low;
         breathe().await;
         let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets))];
         breathe().await;
@@ -294,7 +312,7 @@ impl Renderer {
         let times = Times::new(&gpu);
         breathe().await;
         Self {
-            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
+            gpu, shared, layouts, layers, quality, scale: quality.scale, fixed, times, detail: false, plain, world, land, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
         }
     }
 
@@ -310,9 +328,10 @@ impl Renderer {
             self.shared.shadow = shadow_map(&self.gpu, quality.level);
             self.cascade_views = cascade_views(&self.shared.shadow);
             self.drawn = [None; 4];
-            self.world = world_group(&self.gpu, &self.layouts, &self.fixed, &self.shared);
+            self.picture.low = quality.level == Level::Low;
+            [self.world, self.land] = world_groups(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
-        if quality.scale != before.scale || quality.budget != before.budget {
+        if quality.level != before.level || quality.scale != before.scale || quality.budget != before.budget {
             self.resize(self.targets.out, quality.scale);
         }
     }
@@ -347,7 +366,7 @@ impl Renderer {
         self.keep_to_budget();
         let last = self.last;
         let globals = self.globals_of(scene);
-        let lens = scene.camera.aperture > 0.0 || last.is_some_and(|l| l.moves_on(scene, self.targets.out.1 as f64));
+        let lens = self.quality.level > Level::Low && (scene.camera.aperture > 0.0 || last.is_some_and(|l| l.moves_on(scene, self.targets.out.1 as f64)));
         self.gpu.queue.write_buffer(&self.fixed.globals, 0, bytemuck::bytes_of(&globals));
         for (i, m) in globals.cascades.iter().enumerate() {
             let mut bytes = [0u8; 80];
@@ -362,7 +381,7 @@ impl Renderer {
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.times.mark(&mut encoder, "start");
         for layer in &mut self.layers {
-            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, quality: self.quality, encoder: &mut encoder });
+            layer.prepare(&mut Frame { gpu: &self.gpu, scene, globals: &globals, plain: &self.plain, world: &self.world, land: &self.land, quality: self.quality, encoder: &mut encoder });
             if self.detail {
                 self.times.mark(&mut encoder, &format!("{} prepares", layer.name()));
             }
@@ -383,7 +402,7 @@ impl Renderer {
             let first = i == 0;
             {
                 let mut pass = begin(&mut encoder, "opaque", &colors.map(|v| (v, first)), Some((&t.depth, if first { Depth::Clear(0.0) } else { Depth::Keep })));
-                pass.set_bind_group(0, &self.world, &[]);
+                pass.set_bind_group(0, &self.land, &[]);
                 for layer in some {
                     layer.opaque(&mut pass);
                 }
@@ -420,8 +439,9 @@ impl Renderer {
             self.last = None;
             self.frame = 0;
         }
-        // As many places as it takes for each canvas pixel to be met by eight; of a still picture, a new one each time
-        let samples = if self.still { 1024 } else { (8.0 / (self.scale * self.scale).min(1.0)).ceil() as u64 };
+        let averaged = (self.targets.averaged.0 as f64, self.targets.averaged.1 as f64);
+        // As many places as it takes for each pixel of what is averaged to be met by eight; of a still picture, a new one each time
+        let samples = if self.still { 1024 } else { (8.0 / (w * h / (averaged.0 * averaged.1)).min(1.0)).ceil() as u64 };
         let i = self.frame % samples + 1;
         let jitter = DVec4::new((halton(i, 2) - 0.5) * 2.0 / w, (halton(i, 3) - 0.5) * 2.0 / h, 0.0, 0.0);
         let plain = proj * view;
@@ -438,8 +458,9 @@ impl Renderer {
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];
         for k in 0..4 {
-            // The far two by turns: what moves out there moves by less than their texels in a few frames
-            let due = [true, true, self.frame % 2 == 0, self.frame % 4 == 1][k];
+            // The far two by turns: what moves out there moves by less than their texels in a few frames. At the low level all four, one to a frame
+            let turns = if self.quality.level == Level::Low { [(2, 0), (4, 1), (8, 3), (8, 7)] } else { [(1, 0), (1, 0), (2, 0), (4, 1)] };
+            let due = self.frame % turns[k].0 == turns[k].1;
             let stands = self.drawn[k].filter(|d| !due && !c.cut && d.light.dot(light) > 0.999999);
             let drawn = stands.unwrap_or_else(|| {
                 let near = if k == 0 { c.near } else { CASCADES[k - 1] * 0.9 };
@@ -464,7 +485,7 @@ impl Renderer {
             sun: four(sun, scene::SUN * gain),
             moon: four(moon_direction(scene.weather.hour, scene.weather.day), moon_light(scene.weather.hour, scene.weather.day) * gain),
             size: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32),
-            out_size: Vec4::new(self.targets.out.0 as f32, self.targets.out.1 as f32, 1.0 / self.targets.out.0 as f32, 1.0 / self.targets.out.1 as f32),
+            out_size: Vec4::new(averaged.0 as f32, averaged.1 as f32, 1.0 / averaged.0 as f32, 1.0 / averaged.1 as f32),
             jitter: Vec4::new(jitter.x as f32, jitter.y as f32, before.jitter[0], before.jitter[1]),
             lens: Vec4::new((c.fov / 2.0).tan() as f32, aspect as f32, c.near as f32, (exposure / gain) as f32),
             clock: Vec4::new((scene.time % 4096.0) as f32, (self.frame % 65536) as f32, scene.weather.hour as f32, scene.weather.day as f32),
@@ -477,7 +498,7 @@ impl Renderer {
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power * gain),
             picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
-            focus: Vec4::new(c.focus as f32, brighter as f32, 0.0, 0.0),
+            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.picture.low { 4.0 } else { 2.0 }),
         }
     }
 }
