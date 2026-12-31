@@ -163,8 +163,12 @@ impl Motor {
         // It mixes with the air outside: wider by a tenth of its way, as fully turbulent jets are by half their width in 0.11 of it (Pope, 2000), less
         // in a stream that moves too
         let wide = narrow + 0.1 * behind * excess / (excess + 2.0 * v).max(0.1);
-        let inside = 1.0 / (1.0 + (off.length() / wide).powi(6));
-        let thinned = (narrow / wide).powi(2) * inside;
-        -shaft * excess * thinned + shaft.cross(off) * self.spin * thinned
+        // An edge that is not sharp, where a stream of that width with a sharp one has as much area
+        let inside = 1.0 / (1.0 + (off.length() / (0.909 * wide)).powi(6));
+        // As it widens it keeps its momentum, and its turning: what the propeller gave it, by the integrals of that edge across the stream
+        let share = (v + excess) * (narrow / wide).powi(2);
+        let thinned = if excess > 1e-3 { (((v * v + 2.67 * excess * share).sqrt() - v) / (1.333 * excess)).min(1.0) } else { 1.0 };
+        let turning = self.spin * (v + far / 2.0) * (r / wide).powi(4) / (1.65 * v + 0.55 * excess * thinned).max(0.1);
+        (shaft.cross(off) * turning - shaft * excess * thinned) * inside
     }
 }

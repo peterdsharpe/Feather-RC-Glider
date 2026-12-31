@@ -54,6 +54,9 @@ def performance_of(design):
 def tables(designs, feather):
     """The unzipped tables of each design; those that are not there yet by one job on the cluster."""
     made, missing = [], {}
+    for old in WORK.glob("job-*"):  # Of runs that were stopped, or brought back by another's copy of the folder
+        if not Path(f"/proc/{old.name[4:]}").exists():
+            shutil.rmtree(old, ignore_errors=True)
     aero = Path(__file__).with_name("aero.py")
     for design in designs:
         source = Path(feather or subprocess.run(["git", "-C", design.parent, "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True).stdout.strip()) / "feather"

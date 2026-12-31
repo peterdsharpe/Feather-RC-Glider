@@ -596,6 +596,28 @@ fn glides_on_when_the_motor_is_cut() {
     }
 }
 
+/// Behind the propeller, near and far, the stream carries the push and the turning that it was given, no more: its momentum and its angular momentum through a
+/// plane across it, against the thrust (once the stream has its full speed) and the blades' torque.
+#[test]
+fn the_stream_carries_what_the_propeller_gives_it() {
+    ready();
+    let speed = 4.0;
+    let (_, _, a) = trim::held(1.225, speed, 0.0, 1.0).expect("a climb");
+    let p = &a.shape.tables.header.power;
+    let (pull, _) = a.motor.pull(p, speed, 1.225, 1.0);
+    for behind in [0.05, 0.2, 0.5, 0.8] {
+        let (mut push, mut turn) = (0.0, 0.0);
+        for k in 0..400 {
+            let r = (k as f64 + 0.5) * 1e-3;
+            let v = a.motor.stream_at(p, DVec3::X, speed, DVec3::new(-behind, r, 0.0));
+            let flux = 1.225 * (speed - v.x) * std::f64::consts::TAU * r * 1e-3;
+            (push, turn) = (push - flux * v.x, turn + flux * r * v.z);
+        }
+        println!("{behind} m behind: {:.2} of the thrust, {:.2} of the torque", push / pull.thrust, turn / pull.drag);
+        assert!((turn / pull.drag - 1.0).abs() < 0.12 && (behind < 0.4 || (push / pull.thrust - 1.0).abs() < 0.12));
+    }
+}
+
 /// The nose up, the blade that goes down on the right meets the air faster: it pulls more, and the nose goes left; slipping to the right, the upper one does, and
 /// the nose goes down. The disc is pushed as a fin is. As much as the thrust gains by turning faster, by the propeller's data; and nothing of it with the blades folded.
 #[test]
