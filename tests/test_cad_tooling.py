@@ -320,7 +320,7 @@ def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):
     gauge = next(p for p in a_parts if p.name == "jig_root_fence").shape
     bb = gauge.BoundingBox()
     for z in (zb + 1, zb + 10):
-        y_face = jig.rib_y_at(a_strip, 0, z) - jig.rib_sheet(a_strip) / 2
+        y_face = jig.rib_y_at(a_strip, 0, z) - jig.rib_sheet(a_strip) / 2 / np.cos(g)
         x = (bb.xmin + bb.xmax) / 2
         assert _inside(gauge, (x, y_face - 0.02, z)) and not _inside(gauge, (x, y_face + 0.02, z))
     # The joining jig stands both halves on their tabs, at the dihedral: each tab of the root ribs in a pocket of the root

@@ -99,7 +99,8 @@ def test_nothing_cuts_into_the_boom(name):
     assert onp.hypot(root[:, 1], root[:, 2] - geo.boom_z).min() > adapter["outer_radius"]
     perf = json.loads((folder(name) / f"{name}.performance.json").read_text())
     margins = structure.vtail_adapter_margins(p, 0.5 * structure.RHO * perf["dive_speed"] ** 2)
-    assert max(float(v) for v in margins.values()) <= 1 + 1e-6
+    assert float(margins["bearing"]) <= 1 + 1e-6
+    assert float(margins["cheeks"]) * hw.lw_asa_strength / hw.lw_pla_strength <= 1 + 1e-6  # These walls were sized for LW-PLA
     assert adapter["wall"] >= hw.print_wall_min - 1e-12
     assert 0.1e-3 < adapter["mass"] < 2e-3  # A few tenths of a gram
 

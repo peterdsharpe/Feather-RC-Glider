@@ -649,7 +649,7 @@ def sheet_tail_linkage(params, perf, ctx):
     n2 = next((k for k in (2, 1.5) if (bb.xlen + 12 + wide.ylen) * k / dr.IN < 6.9 and (wide.ylen + wide.zlen) * k / dr.IN < 5.6), 1)
     page = dr.Page("Detail: tail adapter and linkage", dr.TABLOID, f"{n2:g}:1; horn 4:1")
     page.heading("Tail adapter, straps and linkage: " + sequence.linkage_text(params),
-                 "The print sets the panels' angles; the glass straps carry their load round the boom. Each rod pushes and pulls its ruddervator: there are no springs.")
+                 "The print sets the panels' angles; the glass straps carry their load round the boom.\nEach rod pushes and pulls its ruddervator: there are no springs.")
     glass = "#7fc4dc"
     x0, x1 = bb.xmin, bb.xmax
     s = n2 / dr.IN
@@ -688,7 +688,8 @@ def sheet_tail_linkage(params, perf, ctx):
         rows = [[names[k], f"{c['tension']:.2f}", *(f"{c[p]:.1f}" for p in ("strap", "wrinkle", "lap", "boom", "peel"))] for k, c in m["cases"].items()]
         y_below = dr._table(page, (ox - s * wide.ymax, y_table - dr.LINE * 10.2), ["strength / load", "N/mm", "pulled", "pressed", "lap", "at boom", "peel, no strap"], rows)
         peel = min(c["peel"] for c in m["cases"].values())
-        _note(page, (ox - s * wide.ymax, y_below - 0.05), ["Strength over load: below 1 fails." + (f" With no strap the panels peel out of the sockets ({peel:.1f}): this is why the straps are there." if peel < 1 else "")], 62)
+        _note(page, (ox - s * wide.ymax, y_below - 0.05), ["Strength over load: below 1 fails." + (f" With no strap the panels peel out of the sockets ({peel:.1f}): this is why the straps are there." if peel < 1 else ""),
+                                                                      f"On the boom, one ring of glue, {tail.glue_ring:g} long, at the adapter's front, dry thread behind it: it holds {m['sleeve']:.1f} times the most that both panels twist it by, and lets go when warmed."], 62)
     # Horn: a section across the hinge, 4:1, in the panel's frame (x aft of the hinge, z into the V)
     s4 = 4 / dr.IN
     t, h = tail.panel_thickness(params), float(tail.hinge_x(params))

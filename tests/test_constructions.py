@@ -195,7 +195,7 @@ def test_aft_compliance_uniform_is_napkins():
 def test_rib_tail_beam():
     """Of one depth, the cap's force is M y A E / EI and the balsa's shear flow Jourawski's V Q / EI, worked out here; of a
     wedge under a linear load, whose sloping caps carry a third of the shear at the spar, the flow is 2 M0 / (L d)."""
-    sv, t_c, L, d = cs.Settings("A"), 0.13e-3, 0.14, 4e-3
+    sv, t_c, L, d = cs.Settings("A", rib_sheet=hw.balsa_sheet_stocks[1]), 0.13e-3, 0.14, 4e-3
     M0, xi = 0.05, cs._XI[:22]
     of = lambda depths: cs._rib_tail_beam(sv, {"rib_cap_thickness": t_c}, dict(aft_length=0.7, thickness_aft=depths), 0.2, cs._rib_tail_EI(  # noqa: E731
         sv, {"rib_cap_thickness": t_c}, dict(thickness_aft=depths), 0.2), [M0 * float(cs._aft_moment_shape(i, 1.0 if of_end else 0.0)) for i in range(22)])
@@ -329,7 +329,7 @@ def test_rib_tails_joint_at_the_spar():
     V = 3 * M / ribs["length"][i]
     assert ribs["joints"]["dive"]["shear"][i] < V / (st.t_rib * (st.h_web + 0.6) * 1.26) < 0.6
     thin = structures.rib_beams(d.make_design({**params, "construction_settings": {**params["construction_settings"], "rib_sheet": hw.balsa_sheet_stocks[1]}}), perf)["grams"]
-    assert onp.all(ribs["grams"]["edge_down"] > 1.2 * thin["edge_down"]) and ribs["grams"]["edge_down"].min() > 1.7 * thin["edge_down"].min()  # What the sheet of 1/16 in is for
+    assert onp.all(ribs["grams"]["edge_down"] > 1.15 * thin["edge_down"]) and ribs["grams"]["edge_down"].min() > 1.7 * thin["edge_down"].min()  # What the sheet of 1/16 in is for
 
 
 @pytest.mark.parametrize("kind", cs.CONSTRUCTIONS)

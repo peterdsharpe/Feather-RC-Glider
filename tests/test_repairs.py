@@ -49,7 +49,7 @@ def test_every_break_has_its_repair(saved):
 def test_the_tape_is_in_the_mass(saved, monkeypatch):
     params, _ = saved
     whole = d.make_design(params).mass_props_TOGW
-    monkeypatch.setattr(hw, "wear_tape_masses", {k: 0.0 for k in hw.wear_tape_masses})
+    monkeypatch.setattr(hw, "wear_tape_masses", {k: 1e-15 for k in hw.wear_tape_masses})
     bare = d.make_design(params).mass_props_TOGW
     assert whole.mass - bare.mass == pytest.approx(hw.wear_tape_mass) and 0.05e-3 < hw.wear_tape_mass < 0.3e-3
     assert whole.x_cg > bare.x_cg and whole.y_cg == pytest.approx(0, abs=1e-12)
