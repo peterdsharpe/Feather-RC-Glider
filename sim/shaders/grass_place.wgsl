@@ -98,11 +98,8 @@ fn tip_of(natural: vec2f, lean: vec2f, length_: f32) -> vec3f {
   return length_ * vec3f(h / max(a, 1e-4) * sin(angle), cos(angle));
 }
 fn emit_blade(bin: u32, b: Blade) {
-  // Of the far ones three corners each, of the others an instance
-  let count = bin * 4u + select(1u, 0u, bin == 2u);
-  let step = select(1u, 3u, bin == 2u);
-  let i = atomicAdd(&counts[count], step) / step;
-  if (i >= BLADE_ROOM[bin]) { atomicSub(&counts[count], step); return; }
+  let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
+  if (i >= BLADE_ROOM[bin]) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
   blades[BLADE_FIRST[bin] + i] = b;
 }
 

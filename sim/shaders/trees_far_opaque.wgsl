@@ -2,7 +2,6 @@
 @group(1) @binding(1) var<storage, read> trees: array<vec2u>;
 @group(1) @binding(2) var far_color: texture_2d_array<f32>;
 @group(1) @binding(3) var far_normal: texture_2d_array<f32>;
-@group(1) @binding(4) var<storage, read> instances: array<Instance>;
 
 // How far the crown's skin stands before the card, by its place on it from -1 to 1 [m]
 fn crown_before(shape: u32, scale: f32, at: vec2f, above: f32) -> f32 {
@@ -52,13 +51,12 @@ fn pixels_of(t: Tree) -> f32 {
   let t = tree_of(tree, trees[tree]);
   return far_out(t, corner_of(i), fade, wind, pixels_of(t));
 }
-// Drawn at the crown's near side, which has the light: at every pixel where it was, but nearer. All in one draw without instances, of which each costs as
-// much as many vertices
-@vertex fn vs_small(@builtin(vertex_index) i: u32) -> Out {
-  let placed = instances[i / 6u];
-  var t = tree_of(placed.tree, trees[placed.tree]);
-  t.scale.x *= placed.fade;
-  let o = far_out(t, corner_of(array(0u, 1u, 2u, 2u, 1u, 3u)[i % 6u]), 0.0, placed.wind, pixels_of(t));
+// Drawn at the crown's near side, which has the light: at every pixel where it was, but nearer. An instance each: as one draw without instances, whose
+// vertices the GPU had counted, they hung the driver of Intel's graphics
+@vertex fn vs_small(@builtin(vertex_index) i: u32, @location(0) tree: u32, @location(1) fade: f32, @location(2) wind: vec2f) -> Out {
+  var t = tree_of(tree, trees[tree]);
+  t.scale.x *= fade;
+  let o = far_out(t, corner_of(i), 0.0, wind, pixels_of(t));
   return nearer(o, 1.0 - 0.5 * forest.shapes[t.shape].w * t.scale.x / length(o.rel));
 }
 fn nearer(o: Out, by: f32) -> Out {

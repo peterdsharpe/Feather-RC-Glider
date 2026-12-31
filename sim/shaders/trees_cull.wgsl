@@ -6,12 +6,8 @@
 @group(1) @binding(3) var<storage, read_write> instances: array<Instance>;
 
 fn emit(bin: u32, i: Instance) {
-  // Of the small ones six corners each, of the others an instance
-  let small = bin >= FAR + 2u && bin < NEAR_SHADOW;
-  let count = bin * 5u + select(1u, 0u, small);
-  let step = select(1u, 6u, small);
-  let k = atomicAdd(&counts[count], step) / step;
-  if (k >= forest.bins[bin].y) { atomicSub(&counts[count], step); return; }
+  let k = atomicAdd(&counts[bin * 5u + 1u], 1u);
+  if (k >= forest.bins[bin].y) { atomicSub(&counts[bin * 5u + 1u], 1u); return; }
   instances[forest.bins[bin].x + k] = i;
 }
 
