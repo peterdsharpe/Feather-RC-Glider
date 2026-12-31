@@ -380,9 +380,9 @@ impl Renderer {
         let sun = sun_direction(scene.weather.hour, scene.weather.day);
         let (light, power) = main_light(scene.weather.hour, scene.weather.day);
         let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
+        let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)
         let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure };
         let before = self.last.replace(now).unwrap_or(now);
-        let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)
         let mut cascades = [Mat4::IDENTITY; 4];
         let mut texels = [0.0f32; 4];
         let mut depths = [0.0f32; 4];

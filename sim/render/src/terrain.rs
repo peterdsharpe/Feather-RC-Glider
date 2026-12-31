@@ -78,7 +78,7 @@ impl Materials {
         let mut array = |kind: &str, srgb| {
             let pictures: Vec<_> = MATERIALS.iter().filter_map(|name| assets.take_picture(&format!("world-{name}-{kind}.avif"))).collect();
             if pictures.len() == MATERIALS.len() {
-                lighter(gpu, level, gpu.pictures("materials", &pictures.iter().collect::<Vec<_>>(), srgb))
+                gpu.squeezed(lighter(gpu, level, gpu.pictures("materials", &pictures.iter().collect::<Vec<_>>(), srgb)))
             } else {
                 let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
                 plain(gpu, "materials", format, &[128, 128, 128, 128])
@@ -100,10 +100,10 @@ fn plain(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, texel: &[u8]) -> w
 }
 
 fn picture_or(gpu: &Gpu, level: Level, picture: Option<Picture>) -> wgpu::Texture {
-    picture.map_or_else(|| plain(gpu, "ground", wgpu::TextureFormat::Rgba8UnormSrgb, &[62, 84, 38, 255]), |p| lighter(gpu, level, gpu.picture("ground", &p, true)))
+    picture.map_or_else(|| plain(gpu, "ground", wgpu::TextureFormat::Rgba8UnormSrgb, &[62, 84, 38, 255]), |p| gpu.squeezed(lighter(gpu, level, gpu.picture("ground", &p, true))))
 }
 
-/// At the low level a picture without its largest mip, a quarter of the memory.
+/// At the low level a texture without its largest mip, a quarter of the memory.
 fn lighter(gpu: &Gpu, level: Level, picture: wgpu::Texture) -> wgpu::Texture {
     if level > Level::Low || picture.mip_level_count() < 3 {
         return picture;
@@ -181,7 +181,7 @@ impl Terrain {
         let far = [2, 3].map(|k| heights(gpu, layer(k)));
         let color = [2, 3].map(|k| picture_or(gpu, level, assets.take_picture(&format!("world-color-{k}.avif"))));
         let all = [&shared.height[0], &shared.height[1], &far[0], &far[1]];
-        let normals: Vec<_> = all.iter().enumerate().map(|(k, t)| normals(gpu, t, layer(k).map_or(1.0, |l| l.half as f32))).collect();
+        let normals: Vec<_> = all.iter().enumerate().map(|(k, t)| lighter(gpu, level, normals(gpu, t, layer(k).map_or(1.0, |l| l.half as f32)))).collect();
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let mut types = vec![bind::READ, bind::EXACT, bind::EXACT];
         types.extend([bind::TEXTURE; 6]);
@@ -303,7 +303,7 @@ fn normals(gpu: &Gpu, heights: &wgpu::Texture, half: f32) -> wgpu::Texture {
         wgpu::TextureDimension::D2,
         n.ilog2() + 1,
         wgpu::TextureFormat::Rg16Float,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
     );
     let cell = Vec2::splat(2.0 * half / n as f32);
     fill(gpu, NORMALS, &[&view(heights)], &slopes, bytemuck::bytes_of(&[cell, cell]));
