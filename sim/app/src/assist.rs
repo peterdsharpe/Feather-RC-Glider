@@ -51,7 +51,7 @@ struct Gains {
 
 const HELD: Gains = Gains {
     speed: 12.5, speed_kept: 1.5, pitch: 0.15, pitching: 0.008, lift: 0.6, thrust: 0.85, turn: 0.2, bank: 0.16, yawing: 0.0165, bank_kept: 0.008,
-    heading: 0.43, heading_most: 4.0, lead: 0.3, banked: 0.03, rough: 4.0, given_back: 0.43,
+    heading: 0.43, heading_most: 8.0, lead: 0.3, banked: 0.03, rough: 4.0, given_back: 0.43,
 };
 
 /// The most bank that the held stick asks for [deg], and how far it moves the speed to the slow side, where the stall is, and to the fast [m/s].
