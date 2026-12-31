@@ -28,6 +28,10 @@ pub struct AirSample {
 pub trait Air {
     /// At `p` (world axes [m]) and time `t` [s since the flight's day began].
     fn at(&self, p: DVec3, t: f64) -> AirSample;
+    /// The velocity alone, for many places far apart: what a leaf that drifts there would do.
+    fn drift(&self, p: DVec3, t: f64) -> DVec3 {
+        self.at(p, t).velocity
+    }
 }
 
 /// Still standard air over a field at `elevation` [m]: for tests, and until the weather is there.

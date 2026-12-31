@@ -39,6 +39,8 @@ pub struct Simulator {
     shown: Shown,
     past: VecDeque<(f64, Airplane, Assist)>,
     telemetry: Telemetry,
+    /// The south-west corner of the grass's last map of the wind, and whether the next picture gets a new one.
+    mapped: ([f64; 2], bool),
     time: f64,
     speed: f64,
     last: Option<f64>,
@@ -92,11 +94,11 @@ impl Simulator {
         let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
-        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
+        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
         let airplane = Airplane::launched(launch, ground.as_ref(), &air, 0.0);
         let telemetry = airplane.telemetry(&air, ground.as_ref());
         Ok(Simulator {
-            surface, config, renderer, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
+            surface, config, renderer, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         })
     }
 
@@ -176,8 +178,15 @@ impl Simulator {
         let lines = self.shown.lines(&pose, &self.telemetry, camera.position, &self.air, self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
         let half = scene::WIND_SIDE / 2.0;
         let step = scene::WIND_SIDE / scene::WIND_MAP as f64;
-        let corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
-        let wind_map = self.air.wind_map(corner, step, scene::WIND_MAP as usize, self.time);
+        // The grass gets its wind anew in every second picture, and stays where that was
+        let (mut corner, due) = self.mapped;
+        self.mapped.1 = !due;
+        let mut wind_map = vec![];
+        if due {
+            corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
+            wind_map = self.air.wind_map(corner, step, scene::WIND_MAP as usize, self.time);
+            self.mapped.0 = corner;
+        }
         let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
         let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, radius: t.radius, strength: t.strength, lean: t.lean }).collect();
         let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines };
@@ -212,7 +221,7 @@ impl Simulator {
 
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
-        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians() };
+        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians(), ..Default::default() };
         self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time);
         self.assist = Assist::new(self.assist.help, self.assist.speed);
         self.shown.forget(usize::MAX);
@@ -300,7 +309,8 @@ impl Simulator {
 
     /// Looks from a place `up` over the ground [m], toward a heading and a pitch, with a vertical field of view [rad]: for pictures of the world.
     pub fn stand(&mut self, x: f64, y: f64, up: f64, heading: f64, pitch: f64, fov: f64) {
-        self.stood = self.stand.is_none_or(|s| s != [x, y, up, heading, pitch, fov]);
+        let step = |s: [f64; 6]| (s[0] - x).abs() + (s[1] - y).abs() + (s[2] - up).abs() + (s[3] - heading).abs() + (s[4] - pitch).abs();
+        self.stood |= self.stand.is_none_or(|s| step(s) > 0.5); // By small steps the view moves, and does not jump
         self.stand = Some([x, y, up, heading, pitch, fov]);
     }
 

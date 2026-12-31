@@ -1,0 +1,202 @@
+//! What stands on the ground but plants: houses, posts, walls, fences, and the pilot with his things (sim/world/props.py), a group for each
+//! square of the land. The pilot turns after the airplane, and the ribbon on its rod flies in the wind that blows there.
+
+use glam::{DMat4, DVec3, Mat4, Vec3, Vec3Swizzles, Vec4, Vec4Swizzles};
+
+use crate::{
+    frame::{Frame, Layer, Layouts},
+    gpu::{bind, wgsl, Draw, Gpu, Into, Source},
+    terrain::Materials,
+    Assets,
+};
+
+pub const SHADERS: &[Source] = &[OPAQUE, SHADOW];
+const OPAQUE: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "props.wgsl", "props_opaque.wgsl");
+const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "props.wgsl", "props_shadow.wgsl");
+
+/// Where the pilot stands and his head turns, and the tip of the ribbon's rod (sim/world/pilot.py and `camp` in props.py) [m].
+const PILOT: DVec3 = DVec3::new(-0.4, -0.3, 0.0);
+const NECK: f64 = 1.53;
+const ROD: DVec3 = DVec3::new(3.0, 5.0, 1.88);
+/// Bytes of a vertex and of an instance's place: `Place` in shaders/props.wgsl, at the uniform's own steps.
+const VERTEX: usize = 28;
+const PLACE: u64 = 256;
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Place {
+    now: Mat4,
+    before: Mat4,
+    /// Of the ribbon: the wind, and how far its waves have run.
+    air: Vec4,
+}
+
+struct Group {
+    place: u32,
+    first: u32,
+    count: u32,
+    low: Vec3,
+    high: Vec3,
+    seen: bool,
+    /// Distance to the camera [m].
+    far: f32,
+}
+
+pub struct Props {
+    opaque: wgpu::RenderPipeline,
+    shadow: wgpu::RenderPipeline,
+    vertices: wgpu::Buffer,
+    indices: wgpu::Buffer,
+    places: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    materials: wgpu::BindGroup,
+    groups: Vec<Group>,
+    heading: f64,
+    gaze: f64,
+    run: f64,
+    before: Option<[DMat4; 3]>,
+    feet: [f64; 2],
+}
+
+fn read(file: &[u8]) -> Option<(&[u8], &[u8], Vec<Group>)> {
+    let number = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
+    let (vertices, indices, count) = (number(0)? as usize * VERTEX, number(4)? as usize * 4, number(8)?);
+    let table = 12 + vertices + indices;
+    let groups = (0..count as usize)
+        .map(|i| {
+            let row = table + 48 * i;
+            let float = |k: usize| number(row + 24 + 4 * k).map(f32::from_bits);
+            let name = std::str::from_utf8(file.get(row..row + 16)?).ok()?.trim_end_matches('\0');
+            Some(Group {
+                place: ["", "pilot", "head", "ribbon"].iter().position(|n| *n == name).unwrap_or(0) as u32,
+                first: number(row + 16)?,
+                count: number(row + 20)?,
+                low: Vec3::new(float(0)?, float(1)?, float(2)?),
+                high: Vec3::new(float(3)?, float(4)?, float(5)?),
+                seen: false,
+                far: 0.0,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((file.get(12..12 + vertices)?, file.get(12 + vertices..table)?, groups))
+}
+
+impl Props {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, materials: &Materials, assets: &mut Assets) -> Self {
+        let file = assets.take("world-props.bin").unwrap_or_default();
+        let (vertices, indices, groups) = read(&file).unwrap_or((&[0; VERTEX], &[0; 4], vec![]));
+        let place = gpu.layout("place", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::UNIFORM_AT]);
+        let places = gpu.empty_buffer("places", 4 * PLACE, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let size = std::num::NonZeroU64::new(size_of::<Place>() as u64);
+        let group = gpu.group("place", &place, &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &places, offset: 0, size })]);
+        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint8x4];
+        let mut attributes = attributes.to_vec();
+        (attributes[2].offset, attributes[3].offset, attributes[4].offset) = (16, 24, 12);
+        let buffer = Some(wgpu::VertexBufferLayout { array_stride: VERTEX as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes });
+        let draw = |label, source, layouts: &[&wgpu::BindGroupLayout], fs, into| {
+            gpu.draw(Draw { label, source, layouts, fs, buffers: std::slice::from_ref(&buffer), into, ..Default::default() })
+        };
+        Self {
+            opaque: draw("props", OPAQUE, &[&layouts.world, &place, &materials.layout], Some("fs"), Into::Opaque),
+            shadow: draw("props' shadow", SHADOW, &[&layouts.plain, &layouts.cascade, &place], None, Into::Shadow),
+            vertices: gpu.buffer("props", vertices, wgpu::BufferUsages::VERTEX),
+            indices: gpu.buffer("props' indices", indices, wgpu::BufferUsages::INDEX),
+            places,
+            group,
+            materials: materials.group.clone(),
+            groups,
+            heading: 1.0,
+            gaze: 0.0,
+            run: 0.0,
+            before: None,
+            feet: [PILOT, ROD].map(|p| assets.ground.as_deref().map_or(0.0, |g| flight::Ground::height(g, p.x, p.y))),
+        }
+    }
+}
+
+/// Goes toward an angle by at most a step [rad], the short way.
+fn turn_to(from: f64, to: f64, most: f64) -> f64 {
+    from + ((to - from + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI).clamp(-most, most)
+}
+
+impl Layer for Props {
+    fn name(&self) -> &'static str {
+        "props"
+    }
+    fn prepare(&mut self, frame: &mut Frame) {
+        let scene = frame.scene;
+        let feet = PILOT.with_z(self.feet[0]);
+        let toward = scene.airplane.position - feet - DVec3::Z * NECK;
+        let (azimuth, up) = (toward.x.atan2(toward.y), toward.z.atan2(toward.x.hypot(toward.y)));
+        let pace = if scene.camera.cut { f64::MAX } else { scene.dt };
+        // His eyes and head lead; the feet follow once the neck has turned far
+        let apart = turn_to(0.0, azimuth - self.heading, f64::MAX);
+        if apart.abs() > 0.5 || pace == f64::MAX {
+            self.heading = turn_to(self.heading, azimuth, 1.2 * pace);
+        }
+        self.gaze = turn_to(self.gaze, turn_to(0.0, azimuth - self.heading, 1.1), (3.0 * pace).min(9.0));
+        let body = DMat4::from_translation(feet) * DMat4::from_rotation_z(-self.heading);
+        let head = body * DMat4::from_translation(DVec3::Z * NECK) * DMat4::from_rotation_z(-self.gaze) * DMat4::from_rotation_x((0.75 * up).clamp(-0.5, 0.75));
+        let rod = DMat4::from_translation(ROD + DVec3::Z * self.feet[1]);
+        let now = [body, head, rod];
+        let eye = scene.camera.position;
+        let before = self.before.replace(now).unwrap_or(now);
+        // The wind at the ribbon, from the map if it reaches there
+        let at = (ROD.xy() - glam::DVec2::from_array(scene.wind_corner)) / (crate::scene::WIND_SIDE / crate::scene::WIND_MAP as f64);
+        let side = crate::scene::WIND_MAP as f64 - 1.0;
+        let wind = if at.x >= 0.0 && at.y >= 0.0 && at.x <= side && at.y <= side {
+            let i = at.y as usize * crate::scene::WIND_MAP as usize + at.x as usize;
+            scene.wind_map.get(i).map_or(scene.wind.xy() * 0.7, |w| glam::DVec2::new(w[0] as f64, w[1] as f64))
+        } else {
+            scene.wind.xy() * 0.7
+        };
+        self.run = (self.run + wind.length() * scene.dt).rem_euclid(1000.0);
+        let air = Vec4::new(wind.x as f32, wind.y as f32, self.run as f32, scene.time.rem_euclid(1000.0) as f32);
+        let rel = |m: DMat4| (DMat4::from_translation(-eye) * m).as_mat4();
+        let still = rel(DMat4::IDENTITY);
+        let mut bytes = vec![0u8; 4 * PLACE as usize];
+        let all = [(still, still), (rel(now[0]), rel(before[0])), (rel(now[1]), rel(before[1])), (rel(now[2]), rel(before[2]))];
+        for (slot, (now, before)) in bytes.chunks_exact_mut(PLACE as usize).zip(all) {
+            slot[..size_of::<Place>()].copy_from_slice(bytemuck::bytes_of(&Place { now, before, air }));
+        }
+        frame.gpu.queue.write_buffer(&self.places, 0, &bytes);
+
+        let rows = frame.globals.view_proj_plain.transpose();
+        let sides = [rows.w_axis + rows.x_axis, rows.w_axis - rows.x_axis, rows.w_axis + rows.y_axis, rows.w_axis - rows.y_axis];
+        let eye = eye.as_vec3();
+        for g in &mut self.groups {
+            if g.place > 0 {
+                let middle = [feet, feet, ROD][g.place as usize - 1].as_vec3();
+                (g.low, g.high) = (middle - Vec3::splat(2.5), middle + Vec3::splat(2.5));
+                // From inside his head he is not to be seen
+                g.seen = g.place == 3 || (eye - (feet + DVec3::Z * 1.7).as_vec3()).length() > 0.45;
+            }
+            g.far = (g.low - eye).max(eye - g.high).max(Vec3::ZERO).length();
+            let hidden = sides.iter().any(|p| {
+                let corner = Vec3::select(p.xyz().cmpgt(Vec3::ZERO), g.high, g.low) - eye;
+                p.dot(corner.extend(1.0)) < 0.0
+            });
+            g.seen = !hidden && (g.place == 0 || g.seen);
+        }
+    }
+    fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
+        pass.set_pipeline(&self.shadow);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        let reach = crate::renderer::CASCADES[cascade] as f32 * 1.3 + 40.0;
+        for g in self.groups.iter().filter(|g| g.far < reach && !(cascade == 3 && g.far < 100.0 && g.place > 0)) {
+            pass.set_bind_group(2, &self.group, &[g.place * PLACE as u32]);
+            pass.draw_indexed(g.first..g.first + g.count, 0, 0..1);
+        }
+    }
+    fn opaque(&self, pass: &mut wgpu::RenderPass) {
+        pass.set_pipeline(&self.opaque);
+        pass.set_bind_group(2, &self.materials, &[]);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for g in self.groups.iter().filter(|g| g.seen) {
+            pass.set_bind_group(1, &self.group, &[g.place * PLACE as u32]);
+            pass.draw_indexed(g.first..g.first + g.count, 0, 0..1);
+        }
+    }
+}

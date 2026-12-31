@@ -7,16 +7,16 @@ use glam::DVec3;
 use std::collections::VecDeque;
 
 use super::shape::WING;
-use super::vortex::{ray, segment};
+use super::vortex::{Seen, between, ray};
 
 /// Across the wake: every second strip's edge.
 pub const RINGS: usize = WING / 2;
 const NODES: usize = RINGS + 1;
 /// Between rows [m]: near the wing, and further back, where only every `COARSE`th stays; and how far back they go before the last runs on straight.
-const APART: f64 = 0.06;
-const FINE: usize = 14;
-const COARSE: usize = 4;
-const REACH: f64 = 3.0;
+pub const APART: f64 = 0.08;
+pub const FINE: usize = 9;
+pub const COARSE: usize = 4;
+pub const REACH: f64 = 3.0;
 /// Of the vortices' cores [m]: the thickness of the wing's two boundary layers where they leave it (judged).
 const CORE: f64 = 0.012;
 
@@ -45,15 +45,23 @@ pub struct Front {
     pub sink: [DVec3; NODES],
 }
 
+/// How much of its sinking the ground below leaves to a wake: half at a tenth of the span, as Wieselsberger's image takes of the downwash, none on it.
+pub fn slowed(p: DVec3, floor: Option<(DVec3, DVec3)>) -> f64 {
+    floor.map_or(1.0, |(on, normal)| {
+        let height = (p - on).dot(normal).max(0.0);
+        height / (height + 0.15)
+    })
+}
+
 impl Wake {
     /// Lets `dt` pass, in which the airplane flew `flown` [m] through the air and the air moved at `wind`; and leaves a row, if it is time.
-    pub fn advance(&mut self, front: &Front, wind: DVec3, flown: f64, dt: f64) {
+    pub fn advance(&mut self, front: &Front, wind: DVec3, flown: f64, dt: f64, floor: Option<(DVec3, DVec3)>) {
         for row in &mut self.rows {
             row.age += flown;
             // The downwash doubles from the wing to far behind it, over about an eighth of the span as an elliptic load's
             let grown = 1.0 + row.age / (row.age * row.age + 0.04).sqrt();
             for (p, sink) in row.nodes.iter_mut().zip(&row.sink) {
-                *p += (wind + *sink * grown) * dt;
+                *p += (wind + *sink * (grown * slowed(*p, floor))) * dt;
             }
         }
         if self.rows.front().is_none_or(|r| r.age >= APART) {
@@ -68,7 +76,7 @@ impl Wake {
     }
 
     fn thin(&mut self) {
-        if self.rows.len() > FINE && self.rows[FINE].id as usize % COARSE != 0 {
+        if self.rows.len() > FINE && !(self.rows[FINE].id as usize).is_multiple_of(COARSE) {
             self.rows.remove(FINE);
         }
         while self.rows.back().is_some_and(|r| r.age > REACH) {
@@ -79,26 +87,29 @@ impl Wake {
     /// The flow at `p`: the wing's bound vortices, now at `front`, and all that it left behind.
     pub fn at(&self, p: DVec3, front: &Front) -> DVec3 {
         let core2 = CORE * CORE;
+        let see = |nodes: &[DVec3; NODES]| nodes.map(|n| Seen::new(p - n));
         let mut v = DVec3::ZERO;
-        let mut ahead = (&front.nodes, &front.circulation, [0.0; RINGS]);
+        let mut nodes = see(&front.nodes);
+        let (mut circulation, mut before) = (front.circulation, [0.0; RINGS]);
         for row in self.rows.iter().map(Some).chain([None]) {
-            let (nodes, circulation, before) = ahead;
             for i in 0..RINGS {
-                v += segment(p, nodes[i], nodes[i + 1], core2) * (circulation[i] - before[i]);
+                v += between(nodes[i], nodes[i + 1], core2) * (circulation[i] - before[i]);
             }
-            for i in 0..NODES {
-                let leg = if i > 0 { circulation[i - 1] } else { 0.0 } - if i < RINGS { circulation[i] } else { 0.0 };
-                v += match row {
-                    Some(row) => segment(p, nodes[i], row.nodes[i], core2),
-                    None => {
-                        // On, the way that the last two rows lie
-                        let from = self.rows.iter().rev().nth(1).map_or(front.nodes[i], |r| r.nodes[i]);
-                        ray(p, nodes[i], (nodes[i] - from).try_normalize().unwrap_or(-DVec3::X), core2)
-                    }
-                } * leg;
-            }
+            let leg = |i: usize| if i > 0 { circulation[i - 1] } else { 0.0 } - if i < RINGS { circulation[i] } else { 0.0 };
             if let Some(row) = row {
-                ahead = (&row.nodes, &row.circulation, *circulation);
+                let next = see(&row.nodes);
+                for i in 0..NODES {
+                    v += between(nodes[i], next[i], core2) * leg(i);
+                }
+                nodes = next;
+                (before, circulation) = (circulation, row.circulation);
+            } else {
+                // On, the way that the last two rows lie
+                let of = |back: usize| self.rows.iter().rev().nth(back).map_or(&front.nodes, |r| &r.nodes);
+                let (last, from) = (of(0), of(1));
+                for i in 0..NODES {
+                    v += ray(p, last[i], (last[i] - from[i]).try_normalize().unwrap_or(-DVec3::X), core2) * leg(i);
+                }
             }
         }
         v

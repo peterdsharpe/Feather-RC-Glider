@@ -1,4 +1,4 @@
-// What a lens and a shutter do: things out of focus as discs, moving things drawn out along their way.
+// What a lens and a shutter do: things out of focus as discs, moving things drawn out along their way. Alpha: whether it moves (0 to 1).
 
 @group(1) @binding(0) var picture: texture_2d<f32>;
 @group(1) @binding(1) var motion: texture_2d<f32>;
@@ -34,7 +34,7 @@ fn disc(z: f32) -> f32 { return min(0.5 * globals.picture.w * abs(1.0 / globals.
       sum += textureSampleLevel(picture, samp, uv, 0.0).rgb * w;
       weight += w;
     }
-    return vec4f(sum / weight, 1.0);
+    return vec4f(sum / weight, 0.0);
   }
   // The quickest motion near by, so that a moving thing blurs over its own edge too
   var shift = vec2f(0.0);
@@ -45,9 +45,10 @@ fn disc(z: f32) -> f32 { return min(0.5 * globals.picture.w * abs(1.0 / globals.
   } }
   let trail = shift * min(SHUTTER / max(globals.eye_moved.w, 1e-3), 1.0);
   let long = length(trail * globals.out_size.xy);
-  if (long < 0.75 || globals.picture.y > 0.5) { return vec4f(here, 1.0); }
+  let speed = saturate(length(shift * globals.out_size.xy));
+  if (long < 0.75 || globals.picture.y > 0.5) { return vec4f(here, speed); }
   let n = clamp(i32(long * 0.7), 2, 12);
   var sum = here;
   for (var k = 0; k < n; k++) { sum += textureSampleLevel(picture, samp, v.uv + trail * ((f32(k) + noise.z) / f32(n) - 0.5), 0.0).rgb; }
-  return vec4f(sum / f32(n + 1), 1.0);
+  return vec4f(sum / f32(n + 1), speed);
 }
