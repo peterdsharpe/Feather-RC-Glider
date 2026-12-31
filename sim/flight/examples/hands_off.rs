@@ -17,13 +17,14 @@ const MINUTE: f64 = 60.0;
 /// Samples a second: of the flights, and of the small disturbances that the slow modes are taken from (`check.poles` counts on this).
 const RATE: f64 = 20.0;
 const MODES_RATE: f64 = 240.0;
+/// The speed of the best climb at 60% throttle, over that at full: 3.47 m/s to 4.05 by the design's model (`VALIDATION.md`).
+const GENTLE: f64 = 0.86;
 const SEEDS: u64 = 8;
 const CALM: StillAir = StillAir { elevation: 0.0 };
 
 struct State {
     name: &'static str,
     bank: f64,
-    throttle: f64,
     /// Where its flights begin [m]: a minute of sinking ends over 30 m.
     from: f64,
     trim: Option<(Steady, Controls, Airplane)>,
@@ -95,11 +96,12 @@ fn main() {
     let number = |k: usize| args.get(k).and_then(|a| a.parse::<f64>().ok()).expect("tables.bin and the speeds of the glide, the turn and the climb [m/s]");
     airplane::load(&std::fs::read(&args[0]).expect("the tables, unzipped")).expect("the tables");
     let (glide, turn, climb) = (number(1), number(2), number(3));
-    let state = |name, speed, bank: f64, throttle, from| State { name, bank, throttle, from, trim: held(SEA_LEVEL, speed, bank.to_radians(), throttle).map(|(s, c, mut a)| {
+    let state = |name, speed, bank: f64, throttle, from| State { name, bank, from, trim: held(SEA_LEVEL, speed, bank.to_radians(), throttle).map(|(s, c, mut a)| {
         a.ordinary = true;
         (s, c, a)
     }) };
-    let states = [state("glide", glide, 0.0, 0.0, 50.0), state("fast", 3.0, 0.0, 0.0, 50.0), state("climb", climb, 0.0, 1.0, 30.0), state("turn", turn, 25.0, 0.0, 50.0)];
+    let states = [state("glide", glide, 0.0, 0.0, 50.0), state("fast", 3.0, 0.0, 0.0, 50.0), state("climb", climb, 0.0, 1.0, 30.0),
+        state("climb60", GENTLE * climb, 0.0, 0.6, 30.0), state("turn", turn, 25.0, 0.0, 50.0)];
     let slow = state("slow", 2.4, 0.0, 0.0, 50.0);
 
     // Every flight is a job of its own, for as many threads as there are
@@ -130,12 +132,16 @@ fn main() {
             (format!("{}/modes", s.name), json!(runs))
         }));
         // The motor on and off with the sticks where they are
-        if s.name == "glide" || s.name == "climb" {
+        for throttle in match s.name {
+            "glide" => vec![1.0, 0.6],
+            "climb" | "climb60" => vec![0.0],
+            _ => vec![],
+        } {
             jobs.push(Box::new(move || {
-                let flight = fly(a.taken_to(at, [0.0; 3], &CALM, 0.0), &Controls { throttle: 1.0 - s.throttle, ..*controls }, &CALM, 10.0, RATE);
+                let flight = fly(a.taken_to(at, [0.0; 3], &CALM, 0.0), &Controls { throttle, ..*controls }, &CALM, 10.0, RATE);
                 let mut out = strays(&flight, &in_trim, 0.0);
                 out["after"] = json!([1, 2, 3, 5, 10].map(|k| flight.get(k * RATE as usize).map(row)));
-                (format!("{}/motor", s.name), out)
+                (format!("{}/motor {throttle}", s.name), out)
             }));
         }
         for (wind, seed) in [2.0, 4.0].into_iter().flat_map(|w| (0..SEEDS).map(move |k| (w, k))) {

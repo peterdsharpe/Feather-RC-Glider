@@ -220,6 +220,7 @@ sticks held, from the trim, 0.3 m/s faster and slower, and 5° of bank either wa
 
 - **Down alone does not do it, and past 9° no more of it helps:** the stream goes with the shaft, up under the wing's root and over the tail. It halves the growth at 6.4° and takes 2.5° off the elevator's 6.4° between the glide and the climb; no angle takes the rest, which is the faster flight's own.
 - **At full power it then goes over by a wing:** the bank doubles in 2 to 3 s at 4.05 m/s, in just over 1 s at 3.4; 4° more dihedral stop it at 4.05.
+- **Wind asks for more than calm air.** At 60% and 3.48 m/s, 9° with 6 points stays in 4 of 8 flights in 2 m/s of wind and in none in 4 m/s; with 10 points, the tail at -2° and 4° more dihedral it stays in all 16, and at full power in 5 of 8 and none. (That one's turn of 25° at 3.0 m/s finds no trim.)
 - **Full power set in the glide with the sticks held pitches it past 59° whatever was tried,** at 60% to 40 to 55°; more margin makes it worse, as the elevator then differs by more. Only a mix of the elevator to the throttle, or less power, would cure that.
 
 The rudder that holds the straight climb [deg, right positive], the airplane as delivered; its bank is 1° or less without side tilt, and 0.9° more to the left for each degree of tilt to the right:

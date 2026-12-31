@@ -43,7 +43,8 @@ SVG = Path("/home/psharpe/gh/Feather-RC-Glider-simulator/.scratch/svg.sh")
 CARGO = Path("/home/psharpe/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin")
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / ".scratch" / "hands-off"
-STATES = dict(glide="glide, least sink", fast="glide, 3.0 m/s", climb="climb, full power", turn="turn, 25 deg")
+SWITCHES = {"motor on": "glide/motor 1", "motor off": "climb/motor 0", "motor on, to 60%": "glide/motor 0.6", "motor off, from 60%": "climb60/motor 0"}
+STATES = dict(glide="glide, least sink", fast="glide, 3.0 m/s", climb="climb, full power", climb60="climb, 60%", turn="turn, 25 deg")
 WINDS = ("2", "4")
 
 
@@ -161,8 +162,8 @@ def judged(raw):
         change = trim["elevator"] - level["elevator"] if level else 0
         if abs(change) > TRIM_CHANGE:
             fails.append(f"{name}: elevator {change:+.1f} deg from the glide")
-    for state, what in (("glide", "motor on"), ("climb", "motor off")):
-        f = flights.get(f"{state}/motor")
+    for what, flight in SWITCHES.items():
+        f = flights.get(flight)
         if f:
             f["fails"] = "banks past 60 deg" if f["most_bank"] > MOST_BANK and f["most_pitch"] < MOTOR_PITCH else f"pitches to {f['most_pitch']:.0f} deg" if f["most_pitch"] > MOTOR_PITCH else \
                 "stays stalled" if f["stalls"] and max(f["stalls"]) > LONGEST_STALL else None
@@ -204,7 +205,7 @@ def rows(r):
             yield "    bank; pitch [deg]", f"{w['rms'][1]:.0f}, {w['worst'][1]:.0f}; {w['rms'][2]:.0f}, {w['worst'][2]:.0f}"
             if state != "turn":  # A turn's heading goes round
                 yield "    heading [deg]", f"{w['rms'][3]:.0f}, {w['worst'][3]:.0f}"
-    for what in ("motor on", "motor off"):
+    for what in SWITCHES:
         if what in r:
             f = r[what]
             yield f"{what.upper()}, 10 s: pitch, bank to", f"{f['most_pitch']:.0f}, {f['most_bank']:.0f} deg"
