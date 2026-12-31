@@ -630,6 +630,7 @@ def build_sequence(params, perf=None, sheets=None) -> list:
         f"Warm a drop of slow epoxy, and brush it round the sleeve's rear edge, so that it draws about {wing_mount.glue_ring:g} mm in. No glue between the two ends: the mount must come off again. Leave the wing on until both have set.",
         *([f"Glue guide{'s' if len(loose) > 1 else ''} {' and '.join(map(str, loose))} now, in line with the others."] if loose else []),
         "Glue the cell's stop to the slot's front wall: a balsa block as long as the gap between that wall and the cell where it balances.",
+        *([f"Make its box, inside {' x '.join(f'{q:.0f}' for q in jig.box_size(params))} mm, with a saddle of soft foam (templates/, box saddle) under each half's nose at mid-span. Pass: the wing rests on them from the leading edge to the spar, and nothing else touches it."] if params["wing_construction"] in ("A", "A'") else []),
         "Shake the airplane, the hatch off, and tap it nose down on a cushion. Pass: the cell does not move.",
     ]))
     out.append(("First flight", _first_flight(params, perf)))

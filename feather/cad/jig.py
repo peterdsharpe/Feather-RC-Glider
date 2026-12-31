@@ -101,6 +101,9 @@ TIP_STAND_SIZE = 30.0  # [mm] Square footprint of a tip stand (judged)
 TWIST = (0.25, 0.5)  # [deg] A rib may stand off the design's angle, and the most (judged: Peter does not accept 1 to 2)
 WEB_SQUARE = 20.0  # [mm] Along the span, of a web square (judged)
 WEB_SQUARES = 4  # A half's set (judged)
+# The airplane's box, which is its stand at the field: two saddles of soft foam under the wing's nose, a rib each side
+SADDLE = dict(thick=40.0, wall=12.0, lip=4.0, behind=30.0, drop=15.0, hand=60.0)  # [mm] Along the span; ahead of the leading edge, and above it; behind the spar, and how far below the wing there, clear of ribs and film; under the grip, for a hand at the hatch (judged)
+BOX_ROOM = 20.0  # [mm] Round the airplane in its box, all ways but down (judged)
 
 
 ##### Ribs: lane cad-builtup's, or synthesized by its documented rules
@@ -950,6 +953,10 @@ def parts(params) -> list:
     if ribbed(params):
         printed("jig_joining_root", "jig_joining", _joining_root(params), twin=False, frame="airplane",
                 label="Root block: both halves' root tabs side by side in its pockets")
+        from feather.cad import pod
+
+        if params["wing_construction"] in con._BUILT_UP and not pod.has_spar_tube(params):
+            out.append(saddle(params))
         i = joining_rib(params)
         printed("jig_tip_stand", "jig_joining", _rib_stand(params), frame="airplane", infill=CRADLE_INFILL,
                 label=f"Tip stand under rib {i:02d}'s two tabs (the left half's is its mirror)")
@@ -962,6 +969,35 @@ def parts(params) -> list:
         printed("jig_tip_stand", "jig_joining", stand, frame="airplane", label="Tip stand (the left half's is its mirror)")
     out.append(board_plan(params))
     return out
+
+
+def saddle(params) -> FlatPart:
+    """A saddle of the airplane's box: a block of soft foam whose top is the wing's own underside from the leading edge to the spar caps' aft edge, on a middle
+    rib. It holds the wing by its nose and spar alone, as high as a hand needs under the grip; behind the spar it stands clear of the open bottom."""
+    from feather.cad import wing_mount  # Here, as it imports the wing's modules
+
+    i = (len(rib_stations(params)) - 1) // 2
+    y, a = float(rib_stations(params)[i]), SADDLE
+    st, g = _builtup().station(params, y), np.radians(dihedral(params))
+    x = np.linspace(0.0, st.x_cap_aft, 40)
+    under = st.to_half(np.stack([x, st.z_lower(0.0, x)], axis=1))
+    floor = (wing_mount.layout(params)["grip"][2] - a["hand"] - y * np.sin(g)) / np.cos(g)  # In the half's frame there
+    (x0, z0), (x1, z1) = under[0], under[-1]
+    p = np.vstack([[[x0 - a["wall"], floor], [x1 + a["behind"], floor], [x1 + a["behind"], z1 - a["drop"]], [x1, z1 - a["drop"]]], under[::-1], [[x0, z0 + a["lip"]], [x0 - a["wall"], z0 + a["lip"]]]])
+    p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 1e-6]] - [0.0, floor]
+    return FlatPart(name="box_saddle", group="jig_box_saddle", material="soft_foam", thickness=a["thick"], density=30.0, outline=p, grain=None, frame="own",
+                    label=f"saddle of the box, under rib {i:02d} on each side, y {y:.0f}: its front to the nose, its top shaved to lean {dihedral(params):.0f} deg outboard and up")
+
+
+def box_size(params) -> tuple:
+    """(along the span, along the boom, high) [mm] inside the airplane's box, the wing on its saddles, the propeller folded."""
+    from feather.cad import tail, wing_mount
+
+    g, v = np.radians(dihedral(params)), np.radians(params["vtail_dihedral"])
+    low = wing_mount.layout(params)["grip"][2] - SADDLE["hand"]
+    high = max(half_span(params) * np.sin(g) + 10, geo.boom_z * MM + params["vtail_panel_span"] * MM * np.sin(v))
+    length = params["x_tail"] * MM + (1 - params["vtail_hinge_fraction"]) * tail.planform(params)[2].max() - params["x_nose"] * MM + 40.0  # And the spinner ahead of the motor
+    return tuple(float(np.ceil(q / 10) * 10) for q in (2 * half_span(params) * np.cos(g) + 2 * BOX_ROOM, length + 2 * BOX_ROOM, high - low + BOX_ROOM))
 
 
 ##### The board plan as a PDF, tiled on letter paper

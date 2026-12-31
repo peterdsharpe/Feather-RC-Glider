@@ -312,6 +312,9 @@ def tools(params) -> list[dict]:
                 ("towels, a sheet of card", "under the wing and over the jig, which softens near 60 C, while the film is ironed", "2, 1"),
                 ("soft foam blocks, 60 mm and offcuts to press the rib caps; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
     if built_up:
+        wide, long, high = jig.box_size(params)
+        out += [("box for the airplane, of corrugated plastic or card", "carries it, and is its stand while the cell is changed", f"inside {wide:.0f} x {long:.0f} x {high:.0f} mm"),
+                (f"soft foam, {jig.SADDLE['thick']:.0f} mm", "the box's two saddles (templates/)", f"2 of {np.ptp(jig.saddle(params).outline[:, 0]):.0f} x {np.ptp(jig.saddle(params).outline[:, 1]):.0f} mm")]
         out += [(what, "the repair kit, in the airplane's box", amount) for what, amount in repairs.kit(params)]
     return [dict(zip(COLUMNS, ("tool", item, "kept", "bought", "", use, amount, "", "", ""))) for item, use, amount in out]
 
