@@ -121,7 +121,12 @@
     const out = [];
     const pts = items.map(it => {
       for (let k = it.ys.length - 1; k >= 0; k--) {
-        if (ok(it.ys[k]) && ok(it.xs[k]) && inside(it.ys[k], yRange) && inside(it.xs[k], xRange)) return { it, x: it.xs[k], y: it.ys[k] };
+        if (!(ok(it.ys[k]) && ok(it.xs[k]) && inside(it.ys[k], yRange) && inside(it.xs[k], xRange))) continue;
+        // A line that goes on past the plot's right edge has its label there, clear of the lines
+        const x = it.xs[k + 1], y = it.ys[k + 1], edge = Math.max(...xRange);
+        if (!(ok(x) && ok(y) && x > edge)) return { it, x: it.xs[k], y: it.ys[k] };
+        const at = it.ys[k] + (y - it.ys[k]) * (edge - it.xs[k]) / (x - it.xs[k]);
+        return { it, x: edge, y: Math.min(Math.max(at, Math.min(...yRange)), Math.max(...yRange)) };
       }
       return null;
     }).filter(Boolean);
@@ -418,6 +423,7 @@
     dbox_shear_buckling: ['D-box shear buckling', 'D-box: its sheets must not buckle in shear between riblets under the torque at the dive speed, up to which its torsional stiffness is counted'],
     rib_tail_depth: ['rib tails, thinnest cut', 'Rib tails: the thinnest that can be cut over their depth (a judged limit of the Cricut)'],
     rib_tail_strength: ['rib tails', 'Rib tails: bending strain under the aft section’s ultimate load'],
+    rib_joint_bend: ['rib joint, strip off its bend', 'Rib joints: the carbon strip that joins a rib’s tail to the spar pulls off the balsa where it turns behind the spar, at the aft section’s ultimate load, with the factor of 1.5 asked of a judged strength'],
     rib_tail_shear: ['rib tail shear', 'Rib tails: shear in the balsa between the two caps, at the aft section’s ultimate load'],
     rib_cap_wrinkling: ['rib cap wrinkling', 'Rib caps: the compressed one rippling on the balsa’s edge, under the aft section’s ultimate load and the film’s pull'],
     rib_tail_sideways: ['rib tails sideways', 'Rib tails: folding sideways at the aft section’s ultimate load, the compressed top edge held by the taut film'],

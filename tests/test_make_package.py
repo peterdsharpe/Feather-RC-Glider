@@ -1,5 +1,6 @@
 """The design package (make_package.py): the 3D view's meshes, the folder, and the analyses at a design's own speeds."""
 
+import ast
 import base64
 import copy
 import dataclasses
@@ -404,6 +405,80 @@ def test_hours_left_out_are_counted_from_the_parts():
     assert counts["A rib"] == (1, 9) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
     assert counts["A joint strip under the bottom spar cap, at each rib"][0] == 2
     assert make_package.hours_left_out(dict(construction="H"), bom) == []
+
+
+def test_every_requirement_has_words(gentle):
+    """What the optimizer can ask, and each member of the wing, has words on the page; and a page that would show a variable's name is not written."""
+    tree = ast.parse((ROOT / "feather" / "design.py").read_text())
+    calls = [q for q in ast.walk(tree) if isinstance(q, ast.Call) and (ast.unparse(q.func) == "requirements.update" or any(k.arg == "design_confidence" for k in q.keywords))]
+    names = {k.arg for q in calls for k in q.keywords if k.arg} | {k.value for q in calls for w in q.keywords if w.arg is None for v in ast.walk(w.value) if isinstance(v, ast.Dict) for k in v.keys}
+    names |= {q.slice.value for q in ast.walk(tree) if isinstance(q, ast.Subscript) and ast.unparse(q.value) == "requirements" and isinstance(q.slice, ast.Constant)}
+    assert {"root_joint", "spiral", "wing_chords_concave", "vtail_aspect_ratio_max", "wing_divergence"} <= names and len(names) > 50
+    params, perf = gentle
+    members = structures.construction_margins(d.make_design(params), perf)["margins"]
+    data = dict(performance={f"multiplier_{k}": 0.0 for k in [*names, *(f"wing_{m}" for m in members), "wing_cap_compressive_strength_at_cap_ends"]}, construction=dict(members=dict(margins=members)))
+    assert make_package.unnamed(data) == []
+    data["performance"]["multiplier_flux_capacitor"] = 0.0
+    data["construction"]["members"]["margins"] = {**members, "gluon_field": 0.5}
+    assert make_package.unnamed(data) == ["flux_capacitor", "gluon_field"]
+
+
+def test_the_weakest_part_sets_the_limit_load():
+    """The load factor and the speed for full up elevator are those of the weakest part that carries a pull-up, the root joint and the wing's mount included."""
+    def pull(joint=1.6, mount=2.0, web=0.0):
+        full = dict(speed=[2.0, 4.0, 6.0, 8.0], load_factor=[1.0, 4.0, 9.0, 16.0])
+        return make_package.pull_up(dict(
+            structure=dict(full_elevator=full), construction=dict(members=dict(margins=dict(web_shear_strength=[web, 0.5], cap_buckling_on_web=[0.6, None]))),
+            package=dict(limits=dict(n_limit=5.3), joint=dict(plate_margin=1.25, plate_asked=1.25, bond_margin=joint, bond_asked=1.5), mount=dict(lift=dict(margin=mount)))))
+
+    held = pull()
+    assert held["limit_load"] == 5.3 and held["speed"] == pytest.approx(2 * 5.3**0.5) and held["members"][0]["share"] == pytest.approx(1.0)
+    assert pull(web=-0.002)["limit_load"] == 5.3  # Within the optimizer's tolerance
+    short, broken = pull(joint=1.2), pull(joint=0.75)
+    assert short["limit_load"] == pytest.approx(5.3 * 0.8) and short["members"][0] == dict(name="the root joint’s glue", share=pytest.approx(1.25), broken=False)
+    assert broken["limit_load"] == pytest.approx(2.65) and broken["members"][0]["broken"] and broken["speed"] == pytest.approx(2 * 2.65**0.5)
+    assert pull(mount=0.5)["limit_load"] == pytest.approx(2.65) and pull(web=-1 / 3)["limit_load"] == pytest.approx(2.65)
+    assert make_package.pull_up(dict(package={})) is None
+
+
+def test_the_page_s_mount_is_its_weakest_row():
+    pytest.importorskip("cadquery")
+    params = d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json")
+    mount = make_package.mount(params, dict(dive_speed=10.0))
+    assert mount["lift"]["case"] == "lift" and mount["worst"]["margin"] <= mount["lift"]["margin"]
+    assert mount["worst"]["margin"] == pytest.approx(mount["worst"]["strength"] / mount["worst"]["load"])
+
+
+def test_errors_together_are_worse_than_each(gentle):
+    """Each row of `what_if` against the finished design, all of them at once, and the model's numbers back in place after."""
+    from feather import hardware as hw
+    from feather.analysis import performance
+
+    params, perf = gentle
+    kept = [copy.copy(v) for v in (hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area, hw.step_drag_coefficient)]
+    at = performance.optimum(params, "min_sink")
+    rows = {what: sink for what, _, sink, *_ in make_package.what_if(params, perf, at)}
+    assert [hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area, hw.step_drag_coefficient] == kept
+    worse = {k: v - at["sink_rate"] for k, v in rows.items()}
+    together, small = worse.pop(make_package.ALL_AT_ONCE), worse["Drag of the small parts, twice as much"]
+    # The parts' drag power over the weight, as the sink it adds
+    area = sum(kept[0].values()) + kept[1] + kept[2]
+    assert small == pytest.approx(0.5 * 1.225 * at["speed"] ** 3 * area / (perf["mass"] * 9.81), rel=0.25)
+    parts = [worse["Drag of the wing’s airfoils, +20%"], small, worse["A wing twice as heavy as the sum of its parts"], worse["Drag of the open bottom's step, high end of its range"]]
+    assert together == pytest.approx(sum(parts), rel=0.2) and together > max(parts)
+
+
+def test_lift_farther_forward_diverges_sooner(gentle):
+    """As the root of the arm that it twists the wing by, or less: the swept spar's bending sheds load all the same."""
+    params, perf = gentle
+    at = {k: perf[k] for k in ("speed", "alpha", "elevator")}
+    ahead, same = (make_package.lift_ahead(params, at, by=x) for x in (0.03, 0.0))
+    assert 0.6 < ahead["divergence_speed"] / same["divergence_speed"] < 0.95
+
+
+def test_the_glides_that_hold_the_modes():
+    perf = dict(speed=2.4, alpha=6.0, elevator=7.0, envelope_speeds=[2.1, 4.7], envelope_alphas=[8.0, 2.0], envelope_elevators=[6.0, 10.0])
+    assert make_explorer.held_glides(perf) == dict(speed=[2.1, 2.4, 4.7], alpha=[8.0, 6.0, 2.0], elevator=[6.0, 7.0, 10.0])
 
 
 def test_soft_balsa_diverges_sooner(gentle, monkeypatch):

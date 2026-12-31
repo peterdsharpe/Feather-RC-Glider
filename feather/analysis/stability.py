@@ -138,7 +138,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
 
     Returns a dict of arrays over polar["speed"], NaN where the polar is: speed [m/s], static_margin (secants over
     +-`ALPHA_STEP`), short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
-    roll_eigenvalue, spiral_eigenvalue and phugoid_eigenvalue (its real part) [1/s]: above zero the mode grows; and, where the slow
+    roll_eigenvalue, spiral_eigenvalue, and phugoid_eigenvalue and dutch_roll_eigenvalue (their real parts) [1/s]: above zero the mode grows; and, where the slow
     pitching mode is no oscillation but leaves the trim, pitch_wander [deg] (`pitch_wander`), else NaN.
     """
     design = pf._design(params)
@@ -147,7 +147,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
     deflection = dsn_module.bend(wing_structure, mass_props.mass * hw.g)
     method = pf.analysis(design.params, n_crit=n_crit)
     names = ("speed_margin", "static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
-             "phugoid_eigenvalue", "pitch_wander")
+             "phugoid_eigenvalue", "dutch_roll_eigenvalue", "pitch_wander")
     out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
     for i, (speed, alpha, elevator) in enumerate(zip(polar["speed"], polar["alpha"], polar["elevator"])):
         if not np.isfinite(alpha):
@@ -167,6 +167,7 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
         out["roll_eigenvalue"][i] = float(mode["roll_subsidence"]["eigenvalue_real"])
         out["spiral_eigenvalue"][i] = float(mode["spiral"]["eigenvalue_real"])
         out["phugoid_eigenvalue"][i] = float(mode["phugoid"]["eigenvalue_real"])
+        out["dutch_roll_eigenvalue"][i] = float(mode["dutch_roll"]["eigenvalue_real"])
         if out["phugoid_eigenvalue"][i] > 0 and np.isnan(out["phugoid_damping"][i]):
             out["pitch_wander"][i] = pitch_wander(method, airplane, op_point)
     return dict(speed=np.array(polar["speed"], dtype=float), **out)
