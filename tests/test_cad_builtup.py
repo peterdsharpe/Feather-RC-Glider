@@ -123,6 +123,28 @@ def test_section_matches_the_loft():
         assert np.allclose(np.interp(x[k], lo[:, 0], lo[:, 1]), zl[k], atol=0.01)
 
 
+@pytest.mark.parametrize("name", ["A_strip", "H_strip", "gentle"])
+def test_open_ribs_are_cut_to_the_models_depth(name):
+    """Behind the spar of an open bottom each rib's tail is as deep as the model has it (`constructions.rib_edge`), less its two caps'
+    thickness, falling all the way to the trailing-edge strip, where the balsa is as deep as a cut tail needs at least."""
+    p = d.load_params(Path(__file__).parent / "data/A_gentle_small.json") if name == "gentle" else DESIGNS[name]()
+    sv, var = C.settings_of(p), C.variables_of(p)
+    for r in b._build(p)["extra"]["ribs"]:
+        st, tail = r["station"], r["body"]["tail"]
+        x = np.linspace(r["body"]["x_rib_caps"] + b.JOINT_RAMP + 1, r["body"]["x_tail_end"] - 0.05, 60)
+        q = np.vstack([tail, tail[:1]])
+        cut = []
+        for x_ in x:
+            k = np.flatnonzero((q[:-1, 0] - x_) * (q[1:, 0] - x_) <= 0)
+            z = [np.interp(x_, *q[j : j + 2][np.argsort(q[j : j + 2, 0])].T) for j in k]
+            cut.append(max(z) - min(z))
+        airfoil = geo.wing_airfoil_at(p, st.eta)
+        model = (airfoil.upper_coordinates(x / st.c)[:, 1] - C.rib_edge(airfoil, x / st.c, st.c / 1e3, sv, var, p["spar_x_over_c"])) * st.c
+        assert np.allclose(cut, model - 2 * st.t_rc, atol=0.03), (r["y"], np.abs(cut - model + 2 * st.t_rc).max())
+        assert np.all(np.diff(cut) < 0.005) and cut[-1] > b.hw.rib_tail_depth_min * 1e3 - 0.02
+        assert r["body"]["x_tail_end"] == pytest.approx(st.x_te)
+
+
 def test_insets_of_a_cornered_nose():
     """The insets of a nose with a corner at its leading edge (`stock`'s, at the root) by the D-box's sheet, by half of it
     and by the rib caps lie that far inside the surface, each branch running aft from one leading edge."""

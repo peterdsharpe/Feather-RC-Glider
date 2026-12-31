@@ -672,7 +672,8 @@ def _airfoil_detail(sheet, perf, wing, xy, width, params):
         s = 1 / (n * u.inch)
         if chord * s <= width - 0.1:
             break
-    coords = airfoil.coordinates * chord
+    x = np.linspace(0, 1, 201) ** 2  # The lower side as it is built: behind an open bottom's spar, the ribs' edge
+    coords = np.vstack([airfoil.upper_coordinates() * chord, np.stack([x, constructions.wing_lower_side(params, 0.0, x)[0]], axis=1) * chord])
     t = float(airfoil.max_thickness())
     xs = np.linspace(0.01, 0.99, 197)
     x_t = xs[np.argmax(airfoil.local_thickness(xs))]

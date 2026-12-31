@@ -196,12 +196,17 @@ def _construction(dsn, perf) -> dict:
     def outline(af, chord):
         return (chord * onp.array(af.to_airfoil(n_coordinates_per_side=100).coordinates, dtype=float)).round(6).tolist()
 
+    def rib(k, chord):  # Its lower edge, behind the spar, its own
+        x = (1 - onp.cos(onp.linspace(0, onp.pi, 100))) / 2
+        lower = onp.stack([x, cs.wing_lower_side(params, eta[k], x)[0]], axis=1)
+        return (chord * onp.vstack([airfoil[k].upper_coordinates(x)[::-1], lower[1:]])).round(6).tolist()
+
     air = d.air_sections(params)
     sections = {}
     for where, k in (("root", 0), ("tip", len(eta) - 1)):
         c = float(chords[k])
         sections[where] = dict(
-            chord=c, eta=float(eta[k]), rib=outline(airfoil[k], c), air=outline(air[k], c), x_spar=x_spar * c,
+            chord=c, eta=float(eta[k]), rib=rib(k, c), air=outline(air[k], c), x_spar=x_spar * c,
             cap_width=sec["cap"]["width"], stack=float(onp.ravel(sec["stack"])[k]),
             z_cap_top=float(onp.ravel(sec["z_cap_top"])[k]), z_cap_bottom=float(onp.ravel(sec["z_cap_bottom"])[k]),
             cap_layers=float(onp.ravel(sec["cap_layers"])[k]),

@@ -352,7 +352,8 @@ def test_mass_order():
     masses = {k: total_mass(cs.section(AIRFOIL, CHORD, cs.Settings(k), variables(1.0))) for k in cs.CONSTRUCTIONS}
     assert masses["A"] < masses["A'"] < masses["H"] < masses["B'"] < masses["B"]
     film = (hw.mylar_films[7.5e-6] + hw.mylar_adhesive_areal_density)
-    assert masses["A'"] - masses["A"] == pytest.approx(film * 2 * HALF * onp.trapezoid(
+    ribs = {k: 2 * HALF * onp.trapezoid(cs.section(AIRFOIL, CHORD, cs.Settings(k), variables(1.0))["parts"]["ribs"][0], ETA) for k in ("A", "A'")}
+    assert masses["A'"] - masses["A"] - ribs["A'"] + ribs["A"] == pytest.approx(film * 2 * HALF * onp.trapezoid(
         cs.profile(AIRFOIL)["aft_lower"]["S0"] * CHORD, ETA), rel=1e-6)
 
 
@@ -376,6 +377,42 @@ def test_air_sections():
     assert cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, cs.Settings("A'"), var)[0] == 0
     step = hw.step_drag_coefficient * cs.profile(AIRFOIL, cs.X_SPAR)["depth"]  # The spar's step, beside the rib tails' friction
     assert 0 < cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, cs.Settings("A"), var)[0] - step < 0.003
+
+
+def test_ribs_of_an_open_bottom_have_a_depth_of_their_own():
+    """Behind the D-box the rib leaves the airfoil's lower side without a corner, and its depth under the film falls, never grows, to
+    a cut tail's least between its two caps at the trailing-edge strip; in the sections' depths, areas and masses too. What the
+    airfoil's lower side does behind there changes neither the rib nor what the air sees. A covered bottom keeps the airfoil's."""
+    var, sv, x = variables(), cs.Settings("A"), onp.linspace(0.02, 1, 2000)
+    end = hw.rib_tail_depth_min + 2 * var["rib_cap_thickness"]
+
+    class Hollow(asb.KulfanAirfoil):
+        def lower_coordinates(self, x_over_c, **kwargs):
+            return super().lower_coordinates(x_over_c, **kwargs) + onp.stack([0 * x_over_c, 0.02 * (onp.asarray(x_over_c) > x_aft + 1e-3)], axis=1)
+
+    hollow = Hollow(**{k: getattr(AIRFOIL, k) for k in ("name", "upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness")})
+    for c in CHORD:
+        x_aft, x_end = cs.X_SPAR + 1.5e-3 / c, 1 - 3e-3 / c
+        edge = cs.rib_edge(AIRFOIL, x, c, sv, var)
+        depth = AIRFOIL.upper_coordinates(x)[:, 1] - edge
+        assert onp.allclose(edge[x <= x_aft], AIRFOIL.lower_coordinates(x[x <= x_aft])[:, 1])
+        assert onp.all(onp.diff(depth[x >= x_aft]) < 1e-9)
+        assert onp.interp(x_end, x, depth) * c == pytest.approx(end, rel=0.01)
+        on = (x > x_aft - 0.01) & (x < 0.9)
+        steps = onp.abs(onp.diff(onp.diff(edge[on]) / onp.diff(x[on]))).max()  # Of its slope
+        assert steps < 0.01 or c < 0.055, (c, steps)  # The narrowest tips reach the least depth within the bend, at a small corner
+        straight = (x > x_aft + hw.rib_edge_bend / c) & (x < x_end)
+        assert onp.abs(onp.diff(depth[straight], 2)).max() < 1e-9 or depth[straight].min() * c == pytest.approx(end, rel=1e-6)
+        assert onp.allclose(cs.rib_edge(hollow, x, c, sv, var), edge, atol=1e-9)
+        assert onp.allclose(cs.air_section(hollow, c, sv, var).lower_weights, cs.air_section(AIRFOIL, c, sv, var).lower_weights, atol=1e-7)
+    of = cs.profile(AIRFOIL, cs.X_SPAR, CHORD, sv, var)
+    for i, c in enumerate(CHORD):
+        xa = cs.X_SPAR + (1 - cs.X_SPAR) * cs._XI
+        assert onp.allclose([t[i] for t in of["thickness_aft"]], AIRFOIL.upper_coordinates(xa)[:, 1] - cs.rib_edge(AIRFOIL, xa, c, sv, var))
+    own = cs.profile(AIRFOIL)
+    assert onp.allclose(cs.profile(AIRFOIL, cs.X_SPAR, CHORD, cs.Settings("A'"), var)["thickness_aft"], own["thickness_aft"])
+    assert cs.section(AIRFOIL, CHORD, sv, var)["parts"]["ribs"][0] == pytest.approx(
+        hw.balsa_density * sv.rib_sheet * (own["nose"]["A"] + of["aft"]["A"]) * CHORD**2 / var["rib_spacing"])
 
 
 def test_build_hours():
@@ -442,16 +479,13 @@ def test_in_opti(kind):
     # the core's thickness is the airfoil's, not sized here
     mass = 2 * HALF * np.sum((sec["mass_per_length"][1:] + sec["mass_per_length"][:-1]) / 2 * onp.diff(ETA))
     opti.minimize(mass / 1e-3 + 0.5 * hours["hours"])
-    # (Not the rib tails' depth: the airfoil and the chords, which alone set it, are parameters here)
-    for name, g in con.items():
-        if name not in ("core_cells_across", "rib_tail_depth"):
-            opti.subject_to(g >= 0)
+    for g in con.values():
+        opti.subject_to(g >= 0)
     opti.subject_to(sec["EI"] >= ref["EI"])  # Stand-in for the integration's stiffness requirements
     sol = opti.solve(verbose=False)
     assert 0.01 < sol(mass) < 0.06
     for name, g in con.items():
-        if name not in ("core_cells_across", "rib_tail_depth"):
-            assert onp.all(sol(g) > -1e-6), name
+        assert onp.all(sol(g) > -1e-6), name
 
 
 def test_design_saves_with_its_stock(tmp_path):

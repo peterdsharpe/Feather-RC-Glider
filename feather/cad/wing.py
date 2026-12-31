@@ -20,6 +20,7 @@ from OCP.GProp import GProp_GProps
 
 from feather import geometry as geo
 from feather import hardware as hw
+from feather.constructions import wing_lower_side
 
 MM = 1e3  # Millimeters per meter
 
