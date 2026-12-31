@@ -62,13 +62,15 @@ pub struct Camera {
     /// Distance to what is in focus [m], and stops of exposure over what the picture asks for.
     pub focus: f64,
     pub stops: f64,
+    /// Width of the lens's opening [m]; 0: all is sharp.
+    pub aperture: f64,
 }
 
 impl Camera {
     pub fn looking(position: DVec3, at: DVec3, fov: f64) -> Self {
         let back = (position - at).normalize();
         let right = DVec3::Z.cross(back).normalize_or(DVec3::X);
-        Self { position, turn: DQuat::from_mat3(&DMat3::from_cols(right, back.cross(right), back)), fov, near: 0.05, cut: false, focus: (at - position).length(), stops: 0.0 }
+        Self { position, turn: DQuat::from_mat3(&DMat3::from_cols(right, back.cross(right), back)), fov, near: 0.05, cut: false, focus: (at - position).length(), stops: 0.0, aperture: 0.0 }
     }
     pub fn forward(&self) -> DVec3 {
         self.turn * -DVec3::Z

@@ -1,0 +1,19 @@
+// What the exposure goes by (render/src/eye.rs): how many places of the picture are how bright, and the light that falls on the camera.
+
+struct Meter { bins: array<atomic<u32>, 64>, light: array<u32, 4> }; // Bins: half a stop each, from 2^-22 kcd/m^2; light: floats [klx]
+@group(1) @binding(0) var<storage, read_write> meter: Meter;
+@group(1) @binding(1) var small: texture_2d<f32>; // One of shaders/glare.wgsl's sizes
+
+@compute @workgroup_size(8, 8) fn count(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(small);
+  if (any(id.xy >= size)) { return; }
+  let c = luminance(textureLoad(small, id.xy, 0).rgb) / globals.lens.w;
+  // The middle counts for more
+  let q = (vec2f(id.xy) + 0.5) / vec2f(size) * 2.0 - 1.0;
+  let weight = u32(16.0 * exp(-1.5 * dot(q, q)) + 1.0);
+  atomicAdd(&meter.bins[u32(clamp((log2(max(c, 1e-9)) + 22.0) * 2.0, 0.0, 63.0))], weight);
+  if (id.x == 0u && id.y == 0u) {
+    let here = vec3f(0.0);
+    meter.light[0] = bitcast<u32>(luminance(sun_light(here)) * cloud_light(here) * max(globals.light.z, 0.4) + luminance(sky_irradiance(vec3f(0.0, 0.0, 1.0))));
+  }
+}

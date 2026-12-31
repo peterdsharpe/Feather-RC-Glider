@@ -54,7 +54,7 @@ fn traced_corner() -> vec2i { return array(vec2i(0, 0), vec2i(1, 1), vec2i(1, 0)
 
 // What they let through of the light, as cloud_light reads it, some rows a frame
 @compute @workgroup_size(8, 8) fn shadow(@builtin(global_invocation_id) id: vec3u) {
-  let pixel = id.xy + vec2u(0u, u32(cloudy.drift.w));
+  let pixel = id.xy + vec2u(0u, u32(cloudy.rows.z));
   let at = ((vec2f(pixel) + 0.5) / vec2f(textureDimensions(now_out)) - 0.5) * CLOUD_SIDE;
   let l = globals.light.xyz;
   let up = max(l.z, 0.03);
@@ -74,4 +74,24 @@ fn traced_corner() -> vec2i { return array(vec2i(0, 0), vec2i(1, 1), vec2i(1, 0)
   let high_ice = select(0.0, cirrus(at + l.xy / up * (CIRRUS_HEIGHT - globals.weather.y)) * 0.5 / max(l.z, 0.2), cloudy.slab.w > 0.0);
   if (depth == 0.0) { least = CIRRUS_HEIGHT - 100.0; most = CIRRUS_HEIGHT; }
   textureStore(now_out, pixel, vec4f(depth + high_ice, least, most, 1.0));
+}
+
+// Optical depth toward the light through the slab, some rows a frame
+@group(1) @binding(8) var depth_out: texture_storage_3d<rgba16float, write>;
+@compute @workgroup_size(8, 8) fn depths(@builtin(global_invocation_id) id: vec3u) {
+  let size = textureDimensions(depth_out);
+  let pixel = id + vec3u(0u, u32(cloudy.rows.y), 0u);
+  let x = (vec3f(pixel) + 0.5) / vec3f(size);
+  let p = vec3f((x.xy - 0.5) * CLOUD_SIDE, mix(cloudy.slab.x, cloudy.slab.y, x.z));
+  let end = min((cloudy.slab.y - p.z) / max(globals.light.z, 0.02), 2600.0);
+  var depth = 0.0;
+  var before = 0.0;
+  for (var i = 1; i <= 10; i++) {
+    let s = f32(i) / 10.0;
+    let t = end * s * s;
+    let at = p + globals.light.xyz * 0.5 * (before + t);
+    depth += cloud_density(at, cloud_shape(at), false) * (t - before);
+    before = t;
+  }
+  textureStore(depth_out, pixel, vec4f(depth, 0.0, 0.0, 0.0));
 }
