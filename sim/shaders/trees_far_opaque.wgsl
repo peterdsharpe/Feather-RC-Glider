@@ -3,6 +3,21 @@
 @group(1) @binding(2) var far_color: texture_2d_array<f32>;
 @group(1) @binding(3) var far_normal: texture_2d_array<f32>;
 
+// The card has nine points, whose middle ones stand before it as the crown does, so that its near side has the sun or the shadow of its place
+fn grid_of(i: u32) -> vec2f {
+  if (i == 6u) { return vec2f(1.0, 0.0); }
+  if (i == 7u) { return vec2f(-1.0, 0.0); }
+  let k = i % 8u;
+  return vec2f(f32(k / 2u), f32(k % 2u + i / 8u)) - 1.0;
+}
+fn crown_before(t: Tree, corner: vec2f, above: f32) -> f32 {
+  let s = forest.shapes[t.shape];
+  let cone = 0.5 - 0.5 * corner.y;
+  let ball = array(0.35, 1.0, 0.15)[u32(corner.y + 1.0)];
+  let side = 0.85 * s.w * t.scale.x * select(cone, ball, t.kind == 1u || t.kind == 3u);
+  return (1.0 - abs(corner.x)) * mix(side, 0.5 * s.z * t.scale.y * (1.0 - abs(corner.y)), above);
+}
+
 struct Out {
   @builtin(position) position: vec4f,
   @location(0) q: vec3f,
@@ -17,8 +32,10 @@ struct Out {
   let t = tree_of(tree, trees[tree]);
   let middle = t.rel + vec3f(0.0, 0.0, forest.shapes[t.shape].z * 0.5 * t.scale.y);
   let pixels = forest.shapes[t.shape].z * t.scale.y * forest.view.x / length(middle);
-  let f = far_card(t, corner_of(i), normalize(-middle), pixels, 0.6);
-  let top = vec3f(0.0, 0.0, max(corner_of(i).y, 0.0) * forest.shapes[t.shape].x);
+  let corner = grid_of(i);
+  var f = far_card(t, corner, normalize(-middle), pixels);
+  f.rel *= max(1.0 - crown_before(t, corner, f.above) / length(f.rel), 0.1);
+  let top = vec3f(0.0, 0.0, max(corner.y, 0.0) * forest.shapes[t.shape].x);
   let now = sway(t, wind, top, 0.0, 0.0, globals.clock.x).xy;
   let was = sway(t, wind, top, 0.0, 0.0, globals.clock.x - globals.eye_moved.w).xy;
   let through = select(select(0.7, 0.45, t.kind == 2u), 0.33, t.kind == 0u);

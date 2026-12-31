@@ -170,7 +170,7 @@ impl Trees {
         }
         let card = [4, 0, 0, 0, 0];
         let mut zero = meshes.clone();
-        zero.push(card);
+        zero.push([14, 0, 0, 0, 0]);
         for _ in NEAR_SHADOW_ROOM {
             zero.extend((0..KINDS).map(|k| meshes[LEVELS * k + 1]));
         }

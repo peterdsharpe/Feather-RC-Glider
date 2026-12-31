@@ -32,9 +32,10 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
   if (v.z < radius && all(out < vec2f(radius)) && pixels > 1.2) {
     // Whole down to so many pixels of height, gone at 0.85 of it
     let steps = array(forest.view.y, forest.view.z);
+    let ends = array(130.0, 450.0); // However near a zoomed view brings them [m]
     var above = 1.0;
     for (var level = 0u; level < LEVELS; level++) {
-      let have = smoothstep(steps[level] * 0.85, steps[level], pixels);
+      let have = smoothstep(steps[level] * 0.85, steps[level], pixels) * step(distance, ends[level]);
       if (have > 0.0 && above > 0.0) { emit(t.shape * LEVELS + level, Instance(i, select(have, -1.0 + above, above < 1.0), wind)); }
       if (above < 1.0) { return; }
       above = 1.0 - have;
