@@ -13,11 +13,11 @@ struct Cumulus {
   seed: f32,
   spare: f32,
 };
-struct Named { count: vec4f, clouds: array<Cumulus, 60> }; // Of the thermals and summits; y: the grid's step [m]; z: a seed of the day; w: the day's growth
+struct Named { count: vec4f, valley: vec4f, clouds: array<Cumulus, 160> }; // Of the thermals and summits; y: the grid's step [m]; z: a seed of the day; w: the day's growth; valley.x: half the side of the
+// square about the origin in which the thermals' clouds are the only ones [m]
 @group(1) @binding(1) var<uniform> named: Named;
 @group(1) @binding(3) var map_out: texture_storage_2d<rgba16float, write>;
 const TYPICAL = 400.0; // Radius [m]
-const VALLEY = 2500.0; // How far the air's thermals reach from the origin [m]
 
 fn random(x: i32, y: i32, z: i32) -> vec3f { // pcg3d (Jarzynski and Olano 2020)
   var v = vec3u(vec3i(x, y, z) + 100000) * 1664525u + 1013904223u;
@@ -68,7 +68,7 @@ fn add(best: vec4f, p: vec2f, c: Cumulus) -> vec4f {
       let turn = globals.clock.x / (1300.0 + 900.0 * own.x) + own.y;
       let place = random(o.x, o.y, i32(named.count.z) + 1 + i32(turn));
       let at = cloudy.drift.xy + (vec2f(o) + 0.15 + 0.7 * place.xy) * step;
-      if (named.count.x > 4.0 && length(at) < VALLEY) { continue; }
+      if (max(abs(at.x), abs(at.y)) < named.valley.x) { continue; }
       let radius = TYPICAL * (0.3 + 1.1 * place.z * place.z);
       best = add(best, p, Cumulus(at, radius, fract(turn), globals.weather.y, named.count.w, floor(place.x * 1e6), 0.0));
     }

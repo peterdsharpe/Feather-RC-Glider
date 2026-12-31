@@ -189,9 +189,7 @@ impl Simulator {
             self.mapped.0 = corner;
         }
         let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
-        // Those that come near the clouds' base carry them; in the morning none does, and the picture has clouds of its own
-        let near = 0.7 * self.weather.cloud_base;
-        let thermals = self.air.thermals(self.time).iter().filter(|t| t.top > near).map(|t| render::Thermal { x: t.x, y: t.y, radius: t.radius, strength: t.strength, lean: t.lean }).collect();
+        let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
         let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
