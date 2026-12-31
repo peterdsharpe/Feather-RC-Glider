@@ -290,7 +290,7 @@
     const local = location.protocol === 'file:', about = { drawings: 'drawings', cut: 'build', print: 'build', templates: 'build', jig: 'build', hotwire: 'build' };
     const where = k => (!pk.files[k] || local ? link(k + (pk.files[k] ? '/' : ''), k) : about[k] ? tabLink(about[k], k) : k);
     const listed = k => (local || !pk.files[k] || about[k] ? '' : `<br>${files(k).map(q => link(q, `${q.slice(k.length + 1)}${pk.large[q] ? ` (${size(pk.large[q])})` : ''}`)).join(' · ')}`);
-    block(el, `<h2>The files</h2>${pk.zip ? `<p><a href="${REPOSITORY}/releases/latest/download/${pk.zip}">All of it as one zip</a>, about ${size(Object.values(pk.bytes).reduce((a, n) => a + n, 0))}: this page, which then works offline, and every file below.</p>` : ''}${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([where(k), words(esc(v) + listed(k)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : '']))) }`);
+    block(el, `<h2>The files</h2>${pk.zip ? `<p><a href="${REPOSITORY}/releases/latest/download/${pk.zip}">All of it as one zip</a> (about ${size(Object.values(pk.bytes).reduce((a, n) => a + n, 0))} once unzipped): this page, which then works offline, and every file below.</p>` : ''}${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([where(k), words(esc(v) + listed(k)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : '']))) }`);
   };
 
   ///// 3D and three-view
@@ -298,7 +298,7 @@
   TABS.shape = el => {
     TABS.view3d(el, d);
     $('h2', el).textContent = 'The CAD’s parts, assembled';
-    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, as fine triangles. The exact shapes, as STEP: ${link(cad.assembly, `the airplane (${kind(cad.assembly, 'STEP')})`)} and ${link(cad.parts, `each part (${kind(cad.parts, 'STEP')})`)}. Untick the film and the D-box to see the frame, or cut the airplane open with a section. The ribs are shown as they fly, without the small tabs that stand in the jig: the CAD files still have those.</p>`);
+    el.lastElementChild.insertAdjacentHTML('beforeend', `<p class="meta">Every flown part of the CAD, as fine triangles. The exact shapes: ${link(cad.assembly, `the airplane (${kind(cad.assembly, 'STEP')})`)} and ${link(cad.parts, `each part (${kind(cad.parts, 'STEP')})`)}. Untick the film and the D-box to see the frame, or cut the airplane open with a section. The ribs are shown as they fly, without the small tabs that stand in the jig: the CAD files still have those.</p>`);
     TABS.geometry(el, d);
     if (layers <= 1) el.lastElementChild.remove(); // The spar's layers, drawn along the span: nothing to see with one
   };
