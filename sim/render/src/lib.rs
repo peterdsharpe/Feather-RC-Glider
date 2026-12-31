@@ -18,6 +18,7 @@ pub mod props;
 pub mod renderer;
 pub mod scene;
 pub mod sky;
+pub mod squeeze;
 pub mod terrain;
 pub mod times;
 
@@ -33,6 +34,7 @@ pub fn shaders() -> Vec<gpu::Source> {
         sky::SHADERS,
         terrain::SHADERS,
         props::SHADERS,
+        squeeze::SHADERS,
         airplane::SHADERS,
         grass::SHADERS,
         trees::SHADERS,

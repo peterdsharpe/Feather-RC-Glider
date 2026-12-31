@@ -61,6 +61,8 @@ fn feel(surface: Surface) -> (f64, f64) {
     }
 }
 
+/// The share of the wind that a tree or a house takes from its lee at first.
+const STOPPED: f64 = 0.75;
 /// Heights of the flow's levels over the ground without the file [m]; the file has its own.
 const LEVELS: [f64; 8] = [15.0, 35.0, 70.0, 130.0, 230.0, 400.0, 700.0, 1200.0];
 /// Side of the wide maps [m], half; and of the one round the launch, whose steps are the ones of `atmosphere`'s cells.
@@ -124,6 +126,8 @@ pub struct Terrain {
     /// Friction velocity by place [m/s], and the heat of the sun on the slopes [W/m^2].
     pub friction: Map,
     pub heat: Map,
+    /// The convective velocity over that of level, sunny ground: by the heat of what lies within 300 m. In the mountains' shadow the air calms down.
+    pub stirred: Map,
     pub toward: DVec2,
 }
 
@@ -147,6 +151,7 @@ impl Terrain {
             shelter_height: nothing,
             friction: Map::new(WIDE, 60.0, |_, _| 0.0),
             heat: Map::new(WIDE, 60.0, |_, _| 0.0),
+            stirred: Map::new(WIDE, 60.0, |_, _| 1.0),
             log_levels: levels.iter().map(|z| z.ln()).collect(),
             wide,
             coarse,
@@ -197,6 +202,11 @@ impl Terrain {
             let slope = self.wide.slope(x, y, self.wide.step);
             let incidence = (day.sun.z - slope.dot(flat)).max(0.0) / (1.0 + slope.length_squared()).sqrt();
             heat_flux(if lit { direct * incidence } else { 0.0 } + diffuse, weather.cloud_cover)
+        });
+        let level = day.heat_flux.max(1.0);
+        self.stirred = Map::new(WIDE, 60.0, |x, y| {
+            let around = (-3..=3).flat_map(|j| (-3..=3).map(move |i| (i as f64 * 100.0, j as f64 * 100.0)));
+            (around.map(|(dx, dy)| self.heat.at(x + dx, y + dy)).sum::<f64>() / 49.0 / level).clamp(0.0, 2.0).cbrt()
         });
     }
 
@@ -350,17 +360,22 @@ impl Terrain {
             for p in 1..n {
                 let (i, j) = (order(dx >= 0.0, p), order(dy >= 0.0, q));
                 let (before_i, before_j) = (order(dx >= 0.0, p - 1), order(dy >= 0.0, q - 1));
-                let mix = |m: &Map| a * m.values[j * n + before_i] as f64 + b * m.values[before_j * n + i] as f64;
-                let (mut lost, mut top) = (mix(&self.shelter), mix(&self.shelter_height));
-                lost *= (-length / (9.0 * top.max(0.5))).exp();
-                top += 0.03 * length * (lost > 0.02) as u8 as f64;
+                let (left, below) = (j * n + before_i, before_j * n + i);
+                let part = |k: usize, share: f64| share * self.shelter.values[k] as f64;
+                let (from_left, from_below) = (part(left, a), part(below, b));
+                let mut lost = from_left + from_below;
+                let mut top = 0.0;
+                if lost > 0.01 {
+                    top = (from_left * self.shelter_height.values[left] as f64 + from_below * self.shelter_height.values[below] as f64) / lost;
+                    lost *= (-length / (9.0 * top)).exp();
+                } else {
+                    lost = 0.0;
+                }
                 let here = self.obstacle.values[j * n + i] as f64;
                 if here > 0.5 {
-                    lost = lost.max(0.75);
-                    top = top.max(here);
-                }
-                if lost < 0.01 {
-                    (lost, top) = (0.0, 0.0);
+                    // What stands in a lee is itself in the lower wind of the taller thing before it
+                    top = here.max(top * lost / STOPPED);
+                    lost = STOPPED;
                 }
                 self.shelter.values[j * n + i] = lost as f32;
                 self.shelter_height.values[j * n + i] = top as f32;

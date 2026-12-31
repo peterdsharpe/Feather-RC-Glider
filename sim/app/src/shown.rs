@@ -23,6 +23,8 @@ const STREAK: f64 = 1.5;
 #[derive(Clone, Copy)]
 struct Bit {
     at: DVec3,
+    /// The air there when it was last asked, every tenth picture: over so wide a space each asking takes 10 us [m/s].
+    v: DVec3,
     age: f64,
 }
 
@@ -38,6 +40,7 @@ pub struct Shown {
     /// Where the airplane was [m], and the rate of its energy there [m/s], ten times a second.
     path: Vec<(DVec3, f32)>,
     seed: u64,
+    turn: usize,
 }
 
 impl Shown {
@@ -118,13 +121,15 @@ impl Shown {
     fn streaks(&mut self, lines: &mut Vec<Line>, here: DVec3, air: &dyn Air, ground: &dyn Ground, time: f64, dt: f64) {
         while self.bits.len() < BITS {
             let age = self.random() * LIFE;
-            self.bits.push(Bit { at: DVec3::splat(f64::MAX), age });
+            self.bits.push(Bit { at: DVec3::splat(f64::MAX), v: DVec3::ZERO, age });
         }
         let dt = dt.min(0.1);
+        self.turn = (self.turn + 1) % 10;
         for i in 0..BITS {
             let mut b = self.bits[i];
             let off = b.at - here;
-            if b.age > LIFE || off.x.abs() > REACH[0] || off.y.abs() > REACH[0] || off.z.abs() > REACH[1] {
+            let new = b.age > LIFE || off.x.abs() > REACH[0] || off.y.abs() > REACH[0] || off.z.abs() > REACH[1];
+            if new {
                 let r = [self.random(), self.random(), self.random()].map(|v| 2.0 * v - 1.0);
                 b.at = here + DVec3::new(r[0] * REACH[0], r[1] * REACH[0], r[2] * REACH[1]);
                 b.age = if b.age > LIFE { 0.0 } else { b.age };
@@ -133,7 +138,10 @@ impl Shown {
                     b.at.z = floor + 0.2 + self.random() * REACH[1];
                 }
             }
-            let v = air.drift(b.at, time);
+            if new || i % 10 == self.turn {
+                b.v = air.drift(b.at, time);
+            }
+            let v = b.v;
             b.at += v * dt;
             b.age += dt;
             self.bits[i] = b;

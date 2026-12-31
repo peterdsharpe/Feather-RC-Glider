@@ -83,10 +83,11 @@ impl Weather {
             ("Dawn calm", of(5.5, 0.2, 245.0, 0.05, 2000.0, 7.0), "The air stands. The glider shows its own sink, and every error of the pilot's."),
             ("First thermals", of(8.5, 0.5, 65.0, 0.1, 1300.0, 13.0), "Small, narrow and gentle: turn tight, and stay low enough to land by the chair."),
             ("Strong midday", of(12.5, 1.0, 65.0, 0.35, 1700.0, 21.0), "Wide lift to the clouds, and sink between that a light glider must run from."),
-            ("Evening glide", of(17.75, 0.4, 65.0, 0.15, 2000.0, 19.0), "The sun leaves the valley: the last lift is weak, wide and smooth."),
+            ("Evening glide", of(17.0, 0.4, 65.0, 0.15, 2000.0, 19.0), "The last sun on the meadow: the lift is weaker, wide and slow. In a quarter of an hour the shadow of the mountains is here."),
+            ("Evening calm", of(18.5, 0.3, 245.0, 0.15, 2000.0, 16.0), "The valley lies in shadow and the air is smooth again: a glide from height takes as long as the glider is good."),
             ("Breezy", of(10.0, 3.0, 245.0, 0.5, 1500.0, 14.0), "As much wind as Feather can fly against: launch into it, and never let it get behind you."),
-            ("Slope wind", of(13.5, 0.8, 65.0, 0.15, 1900.0, 21.0), "The sun draws the air up the slope north of the meadow: fly along the slope, not into it."),
-            ("Overcast", of(11.0, 1.5, 245.0, 1.0, 900.0, 11.0), "No sun, no thermals: only the wind's own gusts."),
+            ("Slope wind", of(11.5, 0.8, 65.0, 0.15, 1900.0, 20.0), "The sun draws the air up the slope north of the meadow: fly along the slope, not into it."),
+            ("Overcast", of(11.0, 1.5, 245.0, 1.0, 900.0, 11.0), "Hardly any sun: weak, broken lift, and the wind's own gusts."),
             ("Foehn", of(14.0, 3.5, 285.0, 0.4, 2500.0, 24.0), "A wind from the south falls over the ridges and turns along the valley: sink, rotors and gusts. Not a day for 67 grams."),
         ]
     }
