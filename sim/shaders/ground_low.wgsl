@@ -71,8 +71,11 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     if (meadow) { normal = no_mirror(normal, normalize(-rel)); }
     let edges = (textureSampleLevel(ground_cover, samp, world.xy / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
     if (edges.x < 0.5 * size && distance < 1500.0) {
-      let on = 1.0 - smoothstep(-0.03 - 0.5 * size, 0.03 + 0.5 * size, edges.x);
-      color = mix(color, vec3f(0.120, 0.120, 0.111), on);
+      let r = road_at(world.xy, edges.x);
+      let on = 1.0 - smoothstep(-0.03 - 0.5 * size, 0.03 + 0.5 * size, r.edge);
+      let across = max(abs(dot(r.left, dx.xy)) + abs(dot(r.left, dy.xy)), 1e-4);
+      let paint = r.own * line_share(abs(r.off) - ROAD_HALF + LINE.x, LINE.y, across);
+      color = mix(color, mix(vec3f(0.120, 0.120, 0.111) * (1.0 + 0.25 * r.own), vec3f(0.55), paint), on);
       normal = normalize(mix(normal, vec3f(0.0, 0.0, 1.0), 0.5 * on));
       roughness = mix(roughness, 0.85, on);
     }

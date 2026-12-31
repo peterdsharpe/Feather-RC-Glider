@@ -12,6 +12,7 @@ struct Out { @builtin(position) position: vec4f, @location(0) rel: vec3f };
 @group(1) @binding(6) var slope_3: texture_2d<f32>;
 @group(1) @binding(7) var color_2: texture_2d<f32>;
 @group(1) @binding(8) var color_3: texture_2d<f32>;
+@group(1) @binding(9) var<storage, read> through_road: array<f32>; // The Klausen road's axis: its y at every fourth metre of x from -COVER_HALF on [m]
 @group(2) @binding(0) var colors: texture_2d_array<f32>;
 @group(2) @binding(1) var shapes: texture_2d_array<f32>;
 
@@ -158,17 +159,30 @@ fn meadow_look(world: vec3f, normal: vec3f, hollow: f32, pixel: f32, distance: f
   return m;
 }
 
+// How far a place is from the asphalt's edge and from the stream's [m], where the map has them; else far
+fn edges_at(world: vec2f, distance: f32) -> vec2f {
+  if (distance >= 1500.0 || max(abs(world.x), abs(world.y)) >= COVER_HALF - 2.0) { return vec2f(1e3); }
+  return (textureSampleLevel(ground_cover, samp, world / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
+}
+
 fn ground_surface(rel: vec3f) -> Surface {
   let world = rel + globals.eye.xyz;
   let dx = dpdx(rel);
   let dy = dpdy(rel);
   let distance = length(rel);
   let w = within(world.xy);
+  let pixel_ = max(length(dx.xy), length(dy.xy));
+  let edges = edges_at(world.xy, distance);
+  var way = Road(0.0, vec2f(0.0, 1.0), edges.x, 0.0);
+  if (edges.x < VERGE + pixel_) { way = road_at(world.xy, edges.x); }
+  // The picture and the map are too coarse for the through road's edge: what lies beside it is what lies as far beyond its verge
+  var place = world.xy;
+  if (way.own > 0.0) { place += way.left * sign(way.off) * 2.0 * saturate((VERGE - way.edge) / VERGE) * VERGE * way.own; }
   var slope = slope_in(w.k, world.xy, dx.xy, dy.xy);
-  var color = color_in(w.k, world.xy, dx.xy, dy.xy);
+  var color = color_in(w.k, place, dx.xy, dy.xy);
   if (w.over > 0.0) {
     slope = mix(slope, slope_in(w.k + 1, world.xy, dx.xy, dy.xy), w.over);
-    color = mix(color, color_in(w.k + 1, world.xy, dx.xy, dy.xy), w.over);
+    color = mix(color, color_in(w.k + 1, place, dx.xy, dy.xy), w.over);
   }
   var normal = normalize(vec3f(-slope, 1.0));
   var roughness = 0.95;
@@ -229,7 +243,7 @@ fn ground_surface(rel: vec3f) -> Surface {
       let shift = sin(vec2f(3.0, 7.0) * floor(smooth_noise(world.xy / 34.0 + 17.0) * 8.0));
       clumps = material_once(colors, shapes, MAT_CLUMPS, world.xy / side + shift, dx.xy / side, dy.xy / side);
     }
-    meadow = ground_cover_at(world.xy + frays(clumps)) <= COVER_LONG;
+    meadow = ground_cover_at(place + frays(clumps)) <= COVER_LONG;
   }
   let far = 1.0 - smoothstep(600.0, 900.0, distance);
   if (meadow && distance < 900.0) {
@@ -244,7 +258,7 @@ fn ground_surface(rel: vec3f) -> Surface {
   }
   let close = select(near, 1.0 - smoothstep(12.0, 28.0, distance), meadow); // The clumps are a meadow's from there on
   if (close > 0.0 && steep < 1.0) {
-    let m = layers_at(world.xy + frays(clumps), world.xy, dx.xy, dy.xy);
+    let m = layers_at(place + frays(clumps), world.xy, dx.xy, dy.xy);
     let t = close * (1.0 - steep);
     // Between the blades that are drawn close by one looks down on straw and soil in their shade; farther off the picture's color is the whole meadow's
     let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
@@ -259,12 +273,11 @@ fn ground_surface(rel: vec3f) -> Surface {
   var s = surface(color, normal, roughness);
   s.occlusion = occlusion;
   if (meadow) { s.kind = KIND_LEAF; s.roughness = 0.95; }
-  if (distance < 1500.0 && max(abs(world.x), abs(world.y)) < COVER_HALF - 2.0) {
-    let edges = (textureSampleLevel(ground_cover, samp, world.xy / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
-    let pixel = max(length(dx.xy), length(dy.xy));
-    if (edges.x < 1.0 + pixel) { road(&s, world.xy, edges.x, pixel, near, dx.xy, dy.xy); }
-    if (edges.y < 2.0 + pixel) { stream(&s, world.xy, edges.y, pixel, near); }
+  if (edges.x < 1.0 + pixel_) {
+    road(&s, world.xy, way.edge, pixel_, near, dx.xy, dy.xy);
+    if (way.own > 0.0) { wear(&s, world.xy, way, dx.xy, dy.xy); }
   }
+  if (edges.y < 2.0 + pixel_) { stream(&s, world.xy, edges.y, pixel_, near); }
   return s;
 }
 
@@ -281,6 +294,64 @@ fn road(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: f3
   (*s).albedo = mix((*s).albedo, color, on);
   (*s).normal = normalize(mix((*s).normal, normalize((*s).normal - vec3f(m.slope * 0.6 * near, 0.0)), on));
   (*s).roughness = mix((*s).roughness, 0.85, on);
+}
+
+// The Klausen road, 5.6 m wide: how far left of its axis a place is [m], which way that is, the distance to the asphalt's edge (`edge`, by the map, where the
+// map knows no better), and how surely the edge is this road's own: not where another joins it
+struct Road { off: f32, left: vec2f, edge: f32, own: f32 };
+const ROAD_HALF = 2.8;
+const VERGE = 1.5;
+const LINE = vec2f(0.15, 0.06); // Of the white line along its edge, its middle from the edge, and half its width [m] (judged by a photograph)
+fn axis(x: f32) -> vec2f { // The axis's y, and its slope: a cubic through the table's values
+  let at = clamp((x + COVER_HALF) / 4.0, 1.0, f32(arrayLength(&through_road)) - 2.001);
+  let i = u32(at);
+  let t = at - f32(i);
+  let a = through_road[i - 1u];
+  let b = through_road[i];
+  let c = through_road[i + 1u];
+  let d = through_road[i + 2u];
+  let q = vec3f(c - a, 2.0 * a - 5.0 * b + 4.0 * c - d, 3.0 * (b - c) + d - a);
+  return vec2f(b + 0.5 * t * (q.x + t * (q.y + t * q.z)), (0.5 * q.x + t * (q.y + 1.5 * t * q.z)) / 4.0);
+}
+fn road_at(world: vec2f, edge: f32) -> Road {
+  let first = axis(world.x);
+  let long = sqrt(1.0 + first.y * first.y);
+  let off = (world.y - first.x) / long;
+  if (abs(off) > ROAD_HALF + 2.0 * VERGE) { return Road(0.0, vec2f(0.0, 1.0), edge, 0.0); }
+  let foot = world.x + off * first.y / long; // Square to the axis from there
+  let a = axis(foot);
+  let left = vec2f(-a.y, 1.0) / sqrt(1.0 + a.y * a.y);
+  let o = dot(world - vec2f(foot, a.x), left);
+  let mine = abs(o) - ROAD_HALF;
+  let own = 1.0 - smoothstep(0.3, 0.6, mine - edge);
+  return Road(o, left, mix(edge, mine, own), own);
+}
+// How much of a pixel of this width [m] a line covers whose middle is so far off
+fn line_share(off: f32, half: f32, pixel: f32) -> f32 { return saturate((min(off + 0.5 * pixel, half) - max(off - 0.5 * pixel, -half)) / pixel); }
+
+// What only the through road has: white lines along its edges, wheels' tracks worn pale, patches of younger asphalt, and cracks that were filled with tar
+fn wear(s: ptr<function, Surface>, world: vec2f, r: Road, dx: vec2f, dy: vec2f) {
+  let across = max(abs(dot(r.left, dx)) + abs(dot(r.left, dy)), 1e-4); // A pixel's width square to the road
+  let on = saturate(0.5 - (r.edge + 0.03) / across) * r.own;
+  if (on <= 0.0) { return; }
+  let noise = vec2f(smooth_noise(world * 0.5 + 3.0), smooth_noise(world * 7.0));
+  let along = world.x + 0.25 * r.off;
+  let lane = abs(abs(r.off) - 1.4); // From the middle of a lane, whose wheels run 0.75 m to each side
+  var tone = 0.62 + 0.14 * noise.x + 0.10 * smooth_noise(world * 2.3) + 0.12 * (1.0 - smoothstep(0.12, 0.45, abs(lane - 0.75))) * (0.5 + noise.x);
+  let patch_ = vec2f(floor(along / 6.5 + 0.3 * step(0.0, r.off)), step(0.0, r.off));
+  if (hash2(patch_ + 11.3) < 0.2) { tone *= 0.72 + 0.14 * hash2(patch_ + 4.1); }
+  var color = (*s).albedo * tone * vec3f(0.97, 1.0, 1.04);
+  // Along the joint of the two lanes, and here and there across one
+  let joint = line_share(r.off + 0.22 * (smooth_noise(world * 1.1) - 0.5) + 0.05 * (smooth_noise(world * 6.0) - 0.5), 0.011, across) * smoothstep(0.45, 0.6, smooth_noise(world * 0.11 + 7.0));
+  let cell = floor(along / 11.0);
+  let cut = along - 11.0 * (cell + 0.2 + 0.6 * hash2(vec2f(cell, 2.9))) + 0.35 * (smooth_noise(world * 1.4 + 5.0) - 0.5) + 0.06 * (smooth_noise(world * 7.0) - 0.5);
+  let length_ = max(abs(dx.x + 0.25 * dot(r.left, dx)) + abs(dy.x + 0.25 * dot(r.left, dy)), 1e-4);
+  color *= 1.0 - 0.6 * max(joint, line_share(cut, 0.011, length_) * step(hash2(vec2f(cell, 8.7)), 0.6));
+  // Paint that forty winters' ploughs have scraped
+  let paint = line_share(abs(r.off) - ROAD_HALF + LINE.x, LINE.y, across) * (1.0 - 0.75 * smoothstep(0.66, 0.8, noise.y) - 0.2 * noise.x);
+  color = mix(color, vec3f(0.62, 0.61, 0.57), paint);
+  (*s).albedo = mix((*s).albedo, color, on);
+  (*s).roughness = mix((*s).roughness, 0.6, paint * on);
 }
 
 // Height of the water's ripples as they pass a place
