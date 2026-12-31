@@ -161,7 +161,7 @@ fn pressed(world: vec3f) -> vec3f {
     var stiff = clamp(length_ / 0.35, 0.15, 1.3);
     if (b.y < g.herbs * 0.5 && kin.z < 0.8) {
       kind = 3u; length_ = min(length_ * 0.55, 0.05 + 0.13 * b.z) + 0.012; half = length_ * (0.12 + 0.20 * kin.w); tilt = 0.6 + 1.1 * b.w; stiff *= 0.35;
-    } else if (b.y > 0.93 && g.height > 0.09) {
+    } else if (b.y > 0.955 && g.height > 0.09) {
       kind = 2u; length_ = g.height * (1.35 + 0.6 * b.z); half = 0.0008; tilt = 0.04 + 0.22 * b.w; stiff = 1.1;
     }
     // Greens in July: leaves reflect some 5 to 7 % of red, 9 to 14 % of green, 3 % of blue; straw 30, 24, 13 %
@@ -169,7 +169,7 @@ fn pressed(world: vec3f) -> vec3f {
     var color = mix(vec3f(0.052, 0.098, 0.022), vec3f(0.085, 0.118, 0.030), saturate(0.5 + 0.8 * lush + 0.5 * (b.z - 0.5)));
     if (kind == 1u) { color *= vec3f(0.82, 0.95, 1.1); }
     if (kind == 3u) { color = mix(vec3f(0.045, 0.095, 0.022), vec3f(0.075, 0.125, 0.03), kin.z); }
-    if (kind == 2u) { color = mix(vec3f(0.095, 0.125, 0.04), vec3f(0.19, 0.165, 0.075), kin.y * kin.y); }
+    if (kind == 2u) { color = mix(vec3f(0.080, 0.115, 0.036), vec3f(0.14, 0.135, 0.06), kin.y * kin.y); }
     let dry = select(0.0, 0.55 + 0.45 * b.z, a.w < g.dry * 0.45) * select(1.0, 0.2, kind == 3u);
     color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
 

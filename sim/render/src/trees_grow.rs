@@ -490,7 +490,7 @@ const ALDER_LEAF: &[[f32; 2]] = &[[0.0, 0.0], [0.24, 0.10], [0.38, 0.32], [0.38,
 /// Each layer's drawing; and the color between its leaves, for the edges of its mips.
 pub fn sprays() -> Vec<(Vec<Dab>, Vec3)> {
     // Spruce needles reflect some 3, 5 and 2 % (dark green, bluish by their wax), July's new shoots twice that; larch and maple more
-    let spruce = (vec3(0.026, 0.039, 0.018), vec3(0.060, 0.082, 0.029));
+    let spruce = (vec3(0.023, 0.039, 0.017), vec3(0.054, 0.083, 0.027));
     let larch = (vec3(0.050, 0.092, 0.030), vec3(0.085, 0.140, 0.040));
     let maple = (vec3(0.034, 0.072, 0.017), vec3(0.060, 0.105, 0.024));
     let alder = (vec3(0.040, 0.080, 0.020), vec3(0.070, 0.112, 0.028));

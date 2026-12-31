@@ -39,7 +39,7 @@ struct Out {
   let sky = exp(-1.0 * deep);
   let sun = exp(-0.9 * deep / clamp(globals.light.z + 0.25, 0.3, 1.0));
   color *= mix(1.0, sun, smoothstep(2.5, 5.5, length(v.rel)));
-  var s = surface(color, n, mix(0.42, 0.75, saturate(far * 2.0)));
+  var s = surface(color, n, mix(0.52, 0.95, saturate(far * 3.0)));
   s.kind = KIND_LEAF;
   s.through = select(0.85, 0.25, v.kind == 2u);
   s.occlusion = sky;
