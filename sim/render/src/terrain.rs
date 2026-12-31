@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub const SHADERS: &[Source] = &[GROUND, NORMALS, COARSE, SHADE];
-const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "meadow.wgsl", "ground.wgsl", "terrain.wgsl");
+const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "meadow.wgsl", "ground.wgsl", "ground_low.wgsl", "terrain.wgsl");
 const NORMALS: Source = wgsl!("terrain_normals.wgsl");
 const COARSE: Source = wgsl!("terrain_coarse.wgsl");
 const SHADE: Source = wgsl!("common.wgsl", "terrain_shade.wgsl");
@@ -24,9 +24,9 @@ const SHADE: Source = wgsl!("common.wgsl", "terrain_shade.wgsl");
 const MATERIALS: [&str; 14] =
     ["grass", "soil", "gravel", "rock", "scree", "asphalt", "forest", "snow", "cliff", "planks", "grey", "slate", "shingle", "plaster"];
 
-/// Squares along a tile's side, and its finest step [m].
-const TILE: u32 = 32;
-const FINEST: f64 = 0.5;
+/// The finest tiles' side [m], and squares along any tile's, at the low level and at the others (terrain.wgsl).
+const FINEST: f64 = 16.0;
+const SQUARES: [u32; 2] = [16, 32];
 /// Of the largest tiles, nine of which cover the widest square, over the finest.
 const LEVELS: u32 = 11;
 /// West and south edge of the middle one of the nine [m]: half a tile from the origin, and on the finest heights.
@@ -157,16 +157,50 @@ struct Tile {
     corner: [f32; 2],
     step: f32,
     reach: f32,
+    over: f32,
+    spare: f32,
 }
 
 const MOST_TILES: usize = 4096;
 
+/// How the tiles are drawn: at the low level, or at the others.
+struct Look {
+    pipeline: wgpu::RenderPipeline,
+    indices: wgpu::Buffer,
+    count: u32,
+}
+
+impl Look {
+    fn new(gpu: &Gpu, layouts: [&wgpu::BindGroupLayout; 3], low: bool) -> Self {
+        let n = SQUARES[!low as usize];
+        let across = n + 1;
+        let indices: Vec<u16> = (0..n * n)
+            .flat_map(|i| {
+                let a = (i / n) * across + i % n;
+                // The diagonal turns from square to square, so that a slope has no grain
+                let [b, c, d] = [a + 1, a + across, a + across + 1];
+                if (i / n + i % n) % 2 == 0 { [a, b, d, a, d, c] } else { [a, b, c, b, d, c] }
+            })
+            .map(|i| i as u16)
+            .collect();
+        let (vs, fs) = if low { ("vs_low", "fs_low") } else { ("vs", "fs") };
+        Self {
+            pipeline: gpu.draw(Draw { label: "ground", source: GROUND, layouts: &layouts, vs, fs: Some(fs), cull: Some(wgpu::Face::Back), ..Default::default() }),
+            indices: gpu.buffer("tiles' indices", bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
+            count: indices.len() as u32,
+        }
+    }
+}
+
 pub struct Terrain {
-    ground: wgpu::RenderPipeline,
+    /// Of the low level and of the others, each made when it is first asked for.
+    looks: [Option<Look>; 2],
+    /// Which of them this frame is drawn in.
+    look: usize,
+    layouts: [wgpu::BindGroupLayout; 3],
     group: wgpu::BindGroup,
     materials: wgpu::BindGroup,
     tiles: wgpu::Buffer,
-    indices: wgpu::Buffer,
     count: u32,
     /// Lowest and highest of the ground on a tile, by level and place: found once.
     spans: HashMap<(u32, i32, i32), (f32, f32)>,
@@ -192,23 +226,18 @@ impl Terrain {
         resources.extend(views.iter().map(wgpu::BindingResource::TextureView));
         let group = gpu.group("ground", &layout, &resources);
 
-        let across = TILE + 1;
-        let indices: Vec<u16> = (0..TILE * TILE)
-            .flat_map(|i| {
-                let a = (i / TILE) * across + i % TILE;
-                // The diagonal turns from square to square, so that a slope has no grain
-                let [b, c, d] = [a + 1, a + across, a + across + 1];
-                if (i / TILE + i % TILE) % 2 == 0 { [a, b, d, a, d, c] } else { [a, b, c, b, d, c] }
-            })
-            .map(|i| i as u16)
-            .collect();
         let shade = Shade::new(gpu, layouts, shared, &all);
+        let layouts = [layouts.land.clone(), layout, materials.layout.clone()];
+        let mut looks = [None, None];
+        let look = (level > Level::Low) as usize;
+        looks[look] = Some(Look::new(gpu, layouts.each_ref(), look == 0));
         Self {
-            ground: gpu.draw(Draw { label: "ground", source: GROUND, layouts: &[&layouts.land, &layout, &materials.layout], cull: Some(wgpu::Face::Back), ..Default::default() }),
+            looks,
+            look,
+            layouts,
             group,
             materials: materials.group.clone(),
             tiles,
-            indices: gpu.buffer("tiles' indices", bytemuck::cast_slice(&indices), wgpu::BufferUsages::INDEX),
             count: 0,
             spans: HashMap::new(),
             heights: ground,
@@ -231,7 +260,7 @@ fn span(ground: &flight::ground::Terrain, level: u32, x: i32, y: i32) -> (f32, f
 
 /// The tiles to draw: a tile is split in four where any of it is nearer than the reach of the next finer level. `over`: height of the eye over the
 /// ground; `sides`: planes that what is seen lies within; `span`: lowest and highest of a tile.
-fn choose(eye: DVec3, over: f64, detail: f64, sides: &[Vec4], mut span: impl FnMut(u32, i32, i32) -> (f32, f32)) -> Vec<Tile> {
+fn choose(eye: DVec3, over: f64, detail: f64, squares: u32, sides: &[Vec4], mut span: impl FnMut(u32, i32, i32) -> (f32, f32)) -> Vec<Tile> {
     let mut found: Vec<(f64, Tile)> = vec![];
     let mut open: Vec<(u32, i32, i32)> = (0..9).map(|i| (LEVELS, i % 3 - 1, i / 3 - 1)).collect();
     while let Some((level, x, y)) = open.pop() {
@@ -248,7 +277,7 @@ fn choose(eye: DVec3, over: f64, detail: f64, sides: &[Vec4], mut span: impl FnM
         if level > 0 && near < reach(level - 1, detail) {
             open.extend((0..4).map(|i| (level - 1, 2 * x + (i & 1), 2 * y + (i >> 1))));
         } else if found.len() < MOST_TILES {
-            found.push((near, Tile { corner: [west as f32, south as f32], step: (s / TILE as f64) as f32, reach: reach(level, detail) as f32 }));
+            found.push((near, Tile { corner: [west as f32, south as f32], step: (s / squares as f64) as f32, reach: reach(level, detail) as f32, over: over as f32, spare: 0.0 }));
         }
     }
     // The nearest first: what they hide is then not painted
@@ -258,7 +287,7 @@ fn choose(eye: DVec3, over: f64, detail: f64, sides: &[Vec4], mut span: impl FnM
 
 /// Side of a tile of a level [m].
 fn side(level: u32) -> f64 {
-    TILE as f64 * FINEST * (1u32 << level) as f64
+    FINEST * (1u32 << level) as f64
 }
 /// To what distance a level is drawn [m].
 fn reach(level: u32, detail: f64) -> f64 {
@@ -270,15 +299,17 @@ impl Layer for Terrain {
         "terrain"
     }
     fn prepare(&mut self, frame: &mut Frame) {
+        self.look = (frame.quality.level > Level::Low) as usize;
+        self.looks[self.look].get_or_insert_with(|| Look::new(frame.gpu, self.layouts.each_ref(), self.look == 0));
         let eye = frame.scene.camera.position;
         let under = self.heights.as_deref().map_or(0.0, |g| g.height(eye.x, eye.y));
         // A long lens sees farther tiles larger
-        let fine = if frame.quality.level == Level::Low { 5.0 } else { 6.5 };
+        let fine = [5.0, 6.5][self.look];
         let detail = fine * (0.45 / (frame.scene.camera.fov / 2.0).tan()).clamp(1.0, 3.0);
         let rows = frame.globals.view_proj_plain.transpose();
         let sides = [rows.w_axis + rows.x_axis, rows.w_axis - rows.x_axis, rows.w_axis + rows.y_axis, rows.w_axis - rows.y_axis];
         let (heights, spans) = (&self.heights, &mut self.spans);
-        let tiles = choose(eye, eye.z - under, detail, &sides, |level, x, y| {
+        let tiles = choose(eye, eye.z - under, detail, SQUARES[self.look], &sides, |level, x, y| {
             heights.as_deref().map_or((0.0, 0.0), |g| *spans.entry((level, x, y)).or_insert_with(|| span(g, level, x, y)))
         });
         self.count = tiles.len() as u32;
@@ -286,11 +317,12 @@ impl Layer for Terrain {
         self.shade.prepare(frame);
     }
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
-        pass.set_pipeline(&self.ground);
+        let Some(look) = &self.looks[self.look] else { return };
+        pass.set_pipeline(&look.pipeline);
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_bind_group(2, &self.materials, &[]);
-        pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint16);
-        pass.draw_indexed(0..TILE * TILE * 6, 0, 0..self.count);
+        pass.set_index_buffer(look.indices.slice(..), wgpu::IndexFormat::Uint16);
+        pass.draw_indexed(0..look.count, 0, 0..self.count);
     }
 }
 
@@ -422,8 +454,8 @@ mod tests {
     #[test]
     fn tiles_cover_the_land_once_and_go_over_into_one_another() {
         for (eye, over) in [(DVec3::new(3.0, -8.0, 1.7), 1.7), (DVec3::new(-740.0, 1210.0, 900.0), 420.0)] {
-            let tiles = choose(eye, over, 5.0, &[], |_, _, _| (0.0, 100.0));
-            let area: f64 = tiles.iter().map(|t| (t.step as f64 * TILE as f64).powi(2)).sum();
+            let tiles = choose(eye, over, 5.0, 32, &[], |_, _, _| (0.0, 100.0));
+            let area: f64 = tiles.iter().map(|t| (t.step as f64 * 32.0).powi(2)).sum();
             assert!((area / (3.0 * side(LEVELS)).powi(2) - 1.0).abs() < 1e-9 && tiles.len() < 1500, "{}", tiles.len());
             let at = |x: f32, y: f32| tiles.iter().find(|t| (0.0..t.step * 32.0).contains(&(x - t.corner[0])) && (0.0..t.step * 32.0).contains(&(y - t.corner[1])));
             for t in &tiles {

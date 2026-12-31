@@ -25,11 +25,11 @@ fn dice(cell: vec2i, salt: u32) -> vec4f {
 fn waves(at: vec2f, salt: u32) -> f32 {
   let turn = f32(salt) * 2.4; // So that no cells line up
   let p = vec2f(at.x * cos(turn) - at.y * sin(turn), at.x * sin(turn) + at.y * cos(turn));
-  let i = vec2i(floor(p));
-  let f = p - floor(p);
+  let i = floor(p);
+  let f = p - i;
   let s = f * f * (3.0 - 2.0 * f);
-  let a = mix(dice(i, salt).x, dice(i + vec2i(1, 0), salt).x, s.x);
-  let b = mix(dice(i + vec2i(0, 1), salt).x, dice(i + 1, salt).x, s.x);
+  let a = mix(hash2(i), hash2(i + vec2f(1.0, 0.0)), s.x);
+  let b = mix(hash2(i + vec2f(0.0, 1.0)), hash2(i + 1.0), s.x);
   return mix(a, b, s.y) * 2.0 - 1.0;
 }
 
