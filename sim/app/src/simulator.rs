@@ -245,20 +245,21 @@ impl Simulator {
     /// [m]) and its climb [m/s], and lets the day go on to that time. Nothing, and no time gone, if none comes.
     pub fn wait_for_lift(&mut self, height: f64) -> Vec<f32> {
         let z = self.ground.height(0.0, 0.0) + height;
+        let places: Vec<(f64, f64, DVec3)> = (0..32)
+            .map(|k| {
+                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 35.0 + 20.0 * (k / 16) as f64);
+                (heading, far, DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0))
+            })
+            .collect();
         for wait in 0..180 {
             let time = self.time + wait as f64 * 10.0;
-            let mut best = [0.0; 3];
-            for k in 0..48 {
-                let (heading, far) = ((k % 16) as f64 * std::f64::consts::TAU / 16.0, 30.0 + 15.0 * (k / 16) as f64);
-                let place = DVec3::new(far * heading.sin(), far * heading.cos(), z - far / 10.0);
-                let climb = self.air.updraft_at(place, time + 20.0).min(self.air.updraft_at(place, time + 60.0)); // As it is reached, and still later
-                if climb > best[2] {
-                    best = [heading.to_degrees(), far, climb];
-                }
-            }
-            if best[2] > 0.6 {
+            // As it is reached, and still later: a moment for all places, since the air lists its thermals for each moment anew
+            let [first, later] = [20.0, 60.0].map(|ahead| places.iter().map(|p| self.air.updraft_at(p.2, time + ahead)).collect::<Vec<f64>>());
+            let climb = |k: usize| first[k].min(later[k]);
+            let best = (0..places.len()).max_by(|&a, &b| climb(a).total_cmp(&climb(b))).unwrap_or(0);
+            if climb(best) > 0.6 {
                 self.time = time;
-                return best.map(|v| v as f32).to_vec();
+                return [places[best].0.to_degrees(), places[best].1, climb(best)].map(|v| v as f32).to_vec();
             }
         }
         vec![]

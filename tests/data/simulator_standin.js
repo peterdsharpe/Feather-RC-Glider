@@ -2,7 +2,7 @@
 let wasm_bindgen = (function () {
   const NAMES = 'time hour x y z height above_launch altitude vx vy vz airspeed ground_speed alpha beta bank pitch heading load_factor energy_height energy_rate drag_loss_rate thrust_gain_rate cl cd cd_wing_profile cd_induced cd_tail cd_body lift_to_drag thrust stalled_left stalled_right throttle rpm voltage current power charge_used charge_left bending_share tip_left tip_right wind_x wind_y wind_z density phase distance'.split(' ');
   class Simulator {
-    static async create(canvas, files) { window.standIn = Object.assign(new Simulator(), { files, sticks: [0, 0, 0], drawn: 0, past: [] }); window.standIn.launch(1.8, 2.4, 0, 0); return window.standIn; }
+    static async create(canvas, files, scale, level) { window.standIn = Object.assign(new Simulator(), { files, level, sticks: [0, 0, 0], drawn: 0, past: [] }); window.standIn.launch(1.8, 2.4, 0, 0); return window.standIn; }
     static telemetry_names() { return NAMES.join(' '); }
     launch(height, speed) { Object.assign(this, { s: { time: 0, y: 0, z: height }, speed, low: false }); }
     controls(...sticks) { this.sticks = sticks; }
