@@ -23,7 +23,7 @@ struct Out {
   // Folded along its middle, as grass leaves are; round as a stem
   n = normalize(n + side * v.at.y * select(0.45, 0.9, v.kind == 2u));
   // One stroke stands for many leaves, whose mean faces up
-  n = normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.18 + 0.62 * smoothstep(0.0, 0.7, far)));
+  n = normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.32 + 0.48 * smoothstep(0.0, 0.7, far)));
   let t = v.at.x;
   var color = v.color.rgb;
   // Paler and yellower at the sheath, dry at the very tip
@@ -33,7 +33,7 @@ struct Out {
   color *= 1.0 + select(0.22, 0.5, v.kind == 3u) * rib;
   // Down in the canopy little light comes: of the sky always; of the sun, where the shadow map has no blades, here
   let deep = max(1.0 - v.at.w, 0.0);
-  let sky = exp(-1.9 * deep);
+  let sky = exp(-1.0 * deep);
   let sun = exp(-0.9 * deep / clamp(globals.light.z + 0.25, 0.3, 1.0));
   color *= mix(1.0, sun, smoothstep(2.5, 5.5, length(v.rel)));
   var s = surface(color, n, mix(0.42, 0.75, saturate(far * 2.0)));

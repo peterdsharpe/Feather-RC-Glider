@@ -37,8 +37,8 @@ const LEVELS = 8u;
 const TILES = 48u;     // Along a level's side
 const BLADES = 16;     // Along a tile's side
 const LEAN_SIDE = 128.0;
-const GAIN = 1.0; // So that a meadow is as light as the ground's picture of it (measured)
-const SHADOWED = 7.5; // As far as the first cascade goes [m]
+const GAIN = 1.9; // So that a meadow is as light as the ground's picture of it (measured)
+const SHADOWED = 7.5; // As far as the first cascade goes [m]; and six in ten blades only, for the light that goes through them
 const BLADE_BINS = 4u; // Near to far, and those near enough to throw shadows
 const BLADE_FIRST = array(0u, 50000u, 200000u, 500000u);
 const BLADE_ROOM = array(50000u, 150000u, 300000u, 60000u);
@@ -174,7 +174,7 @@ fn pressed(world: vec3f) -> vec3f {
     color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
 
     // The ground's own color from the air is that of all its leaves together, half of them in the others' shade
-    color *= mix(vec3f(1.0), ground_albedo(world) / vec3f(0.068, 0.108, 0.026), 0.8) * GAIN;
+    color *= mix(vec3f(1.0), ground_albedo(world) / vec3f(0.068, 0.108, 0.026), select(0.8, 0.4, kind == 2u)) * GAIN;
 
     let natural = out * tilt;
     let p = pressed(vec3f(world, ground));
@@ -195,14 +195,14 @@ fn pressed(world: vec3f) -> vec3f {
     let blade = Blade(vec4f(rel, length_), vec4f(tip, half * wide * left * clear), pack4x8unorm(vec4f(sqrt(color), dry)), pack2x16float(side), pack2x16float((tip - was).xy),
       pack4x8unorm(vec4f(f32(kind) / 8.0, f32(rows) / 16.0, far, g.height / 0.8)));
     emit_blade(bin, blade);
-    if (distance < SHADOWED) { emit_blade(3u, blade); }
+    if (distance < SHADOWED && a.w < 0.6) { emit_blade(3u, blade); }
     return;
   }
 
   // Flowers and the grasses' own heads, in drifts by kind
   let drift = dice(vec2i(floor(world / 2.7 + vec2f(waves(world / 1.9, 12u), waves(world / 1.7, 13u)))), 14u);
   var kind = 0u;
-  let seeds = b.y < 0.45 || g.flowers < 0.05; // Timothy, panicles, sorrel
+  let seeds = b.y < 0.30 || g.flowers < 0.05; // Timothy, panicles, sorrel
   if (seeds) {
     if (g.height < 0.1) { return; }
     kind = select(select(7u, 6u, kin.x < 0.35), 9u, kin.x > 0.85);
@@ -221,11 +221,13 @@ fn pressed(world: vec3f) -> vec3f {
   if (tip.z > p.z) { return; }
   let was = tip_of(natural, lean.before, length_);
   let moved = (tip - was).xy;
-  let pixel = 0.03 * wide * params.far.y / distance;
-  let near = pixel > 14.0;
+  // Its size on the screen [px], and how much larger it is drawn so as not to be lost between pixels
+  let pixel = 0.03 * params.far.y / distance;
+  let near = pixel > 22.0;
+  let swell = clamp(2.5 / pixel, 1.0, 2.5);
   let stem = select(vec3f(0.075, 0.115, 0.03), vec3f(0.17, 0.15, 0.065), seeds);
   let half = select(0.0009, 0.0016, kind == 4u) * left * max(distance * 1.1 / params.far.y / 0.0018, 1.0);
-  if (distance < 60.0) {
+  if (distance < 25.0) {
     let side = normalize(vec2f(-rel.y, rel.x));
     let bin = select(2u, 1u, near);
     emit_blade(bin, Blade(vec4f(rel, length_), vec4f(tip, half), pack4x8unorm(vec4f(sqrt(stem), 0.3)), pack2x16float(side), pack2x16float(moved),
@@ -236,5 +238,5 @@ fn pressed(world: vec3f) -> vec3f {
   let bin = BLADE_BINS + kind * 2u + select(1u, 0u, near);
   let i = atomicAdd(&counts[bin * 4u + 1u], 1u);
   if (i >= HEAD_ROOM) { atomicSub(&counts[bin * 4u + 1u], 1u); return; }
-  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, wide * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(vec3f(0.8 + 0.2 * b.z), 1.0)), far);
+  heads[(bin - BLADE_BINS) * HEAD_ROOM + i] = Head(vec4f(rel + tip, swell * left * (0.8 + 0.4 * b.x)), vec4f(axis, a.x * 6.2832), moved, pack4x8unorm(vec4f(vec3f(0.8 + 0.2 * b.z), 1.0)), far);
 }
