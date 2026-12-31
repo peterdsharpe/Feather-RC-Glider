@@ -656,7 +656,7 @@
           const cr = crossing(coords);
           if (cr) div.insertAdjacentHTML('beforeend', `<p class="meta"><span class="b">The wing’s ${end} airfoil’s surfaces cross</span> from x/c ${f(cr[0], 2)} to ${f(cr[1], 2)}: its thickness there is negative.</p>`);
         }
-        div.insertAdjacentHTML('beforeend', `<p class="meta">Between the root and the tip, each station’s airfoil is the two blended linearly in eta, the fraction of the half-span.</p>`);
+        div.insertAdjacentHTML('beforeend', `<p class="meta">Between the root and the tip, each station’s airfoil is the two blended linearly in eta, the fraction of the half-span.${['A', 'H'].includes(d.params.wing_construction) ? ` Behind the spar, at ${f(100 * d.params.spar_x_over_c, 0)}% of the chord, the bottom is open: no skin and no air follows the lower line there. It only stands for the ribs’ lower edge, which is straighter (Drawings, Ribs).` : ''}</p>`);
         return;
       }
       const cross = crossing(g.wing_airfoil);
