@@ -826,7 +826,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
 
     from feather import design as d
     from feather import repairs
-    from feather.cad import package
+    from feather import drawings
     from feather.drawings import sequence
 
     if out.exists() and any(out.iterdir()) and not (out / "analysis" / "page.json").exists():
@@ -854,7 +854,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf), repairs=repairs.page(params, perf),
         what_if=what_if(params, perf, min_sink) if min_sink else [], film_limits=film_limits(params, perf),
-        soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=package._git("rev-parse", "--short", "HEAD"),
+        soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=drawings.git_commit(),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
         build_twist=build_twist(params, min_sink) if min_sink else None,
         more_current=more_current(perf, data["power"]) if data.get("power") else None,

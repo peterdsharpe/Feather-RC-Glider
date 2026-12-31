@@ -392,8 +392,9 @@ def test_the_cell_is_held_without_the_hatch(design):
     assert stop.xmax == pytest.approx(cell.xmin) and stop.xmin == pytest.approx(pod.battery_slot(params)[0])
     assert shapes["avionics_mount"].distance(shapes["battery_stop"]) < 0.01 and shapes["avionics_mount"].distance(shapes["motor_mount"]) < 0.01
     assert mount.xmin == pytest.approx(shapes["motor_mount"].BoundingBox().xmax, abs=0.15)  # (OpenCASCADE's boxes are that loose; the distance above is exact)
-    # The belly's glass is all that is below the hatch
-    assert shapes["belly_glass"].distance(shapes["pod_hatch"]) < 1e-3 and shapes["belly_glass"].BoundingBox().zmin < hatch.zmin + 1e-6
+    # The belly's glass is all that is below the hatch: by distances from a plate under both, which are exact (a box is of the mesh, once a shape has one)
+    plate = cq.Solid.makeBox(400, 200, 1, cq.Vector(hatch.center.x - 200, -100, hatch.zmin - 20))
+    assert shapes["belly_glass"].distance(shapes["pod_hatch"]) < 1e-3 and shapes["belly_glass"].distance(plate) < shapes["pod_hatch"].distance(plate) - 0.03
 
 
 def test_the_shell_clears_the_brick(design):
