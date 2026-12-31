@@ -39,8 +39,8 @@ fn matter(p: vec3f, n: vec4f, along: vec3f, puff: vec4f, uv: vec2f, layer: u32, 
   let across = normalize(cross(a, face));
   var s = across * b.x + a * b.y + face * b.z;
   s = select(s - 2.0 * dot(s, face) * face, s, dot(face, toward) > 0.0);
-  // A needle's normal says little of how a bough takes the light: most of it comes from the crown's shape
-  let soft = normalize(s + puff.xyz * 1.1);
+  // A needle's normal says little of how a bough takes the light: most of it comes from the crown's shape; a broad leaf's says more
+  let soft = normalize(s + puff.xyz * select(1.1, 0.55, (layer & 2u) == 2u));
   let albedo = color.rgb * exp2(puff.w * 0.55);
   return Matter(albedo, soft, n.w, m.a);
 }
