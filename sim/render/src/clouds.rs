@@ -187,7 +187,7 @@ mod tests {
     fn scene(hour: f64, cover: f64, time: f64) -> Scene {
         let weather = flight::Weather { hour, cloud_cover: cover, ..Default::default() };
         let camera = Camera::looking(DVec3::ZERO, DVec3::Y, 1.0);
-        let airplane = flight::Airplane::launched(flight::Launch { height: 1.8, speed: 2.4, pitch: 0.0, heading: 0.0 }, &flight::FlatGround, &flight::air::StillAir { elevation: 0.0 }, 0.0).pose();
+        let airplane = flight::Pose::still(DVec3::ZERO, glam::DQuat::IDENTITY);
         Scene { time, dt: 0.02, camera, weather, airplane, gust: 0.0, wind: DVec3::X, wind_map: vec![], wind_corner: [0.0; 2], thermals: vec![], lines: vec![] }
     }
 
