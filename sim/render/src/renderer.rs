@@ -186,7 +186,7 @@ pub struct Renderer {
     picture: Picture,
     targets: Targets,
     eye: Eye,
-    /// The scene stands still, and the frames are averaged without end: a picture as sharp and as smooth as it can be.
+    /// The scene stands still, and while the view does too, the frames are averaged without end: a picture as sharp and as smooth as it can be.
     pub still: bool,
     frame: u64,
     last: Option<Last>,
@@ -397,6 +397,7 @@ impl Renderer {
         let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
         let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure, turn: c.turn, airplane: scene.airplane.position };
         let before = self.last.replace(now).unwrap_or(now);
+        let still = self.still && plain == before.view_proj && c.position == before.eye;
         let gain = night_gain(sun.z); // Of all light, for the half floats' sake (shaders/common.wgsl)
         let mut cascades = [Mat4::IDENTITY; 4];
         let mut texels = [0.0f32; 4];
@@ -432,7 +433,7 @@ impl Renderer {
             cascade_texel: Vec4::from_array(texels),
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power * gain),
-            picture: Vec4::new(self.quality.level as u8 as f32, self.still as u8 as f32, night as f32, c.aperture as f32),
+            picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
             focus: Vec4::new(c.focus as f32, (exposure / before.exposure) as f32, 0.0, 0.0),
         }
     }

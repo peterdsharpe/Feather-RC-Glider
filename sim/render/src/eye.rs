@@ -9,9 +9,9 @@ const BINS: usize = 64;
 const SIZE: u64 = (BINS as u64 + 4) * 4;
 /// What the picture's own brightness moves, of what would bring it to a middle grey: the rest is held by the incident light, so that a sky
 /// stays bright, a forest dark, and a white glider before a cloud no whiter than it is. Judged.
-const BY_PICTURE: f64 = 0.35;
+const BY_PICTURE: f64 = 0.55;
 /// What it would bring the picture's mean to: middle grey is 0.18, a sunny landscape is shown brighter.
-const GREY: f64 = 0.25;
+const GREY: f64 = 0.22;
 /// The most it moves it [stops].
 const REACH: f64 = 1.5;
 /// What the brightest 3 % of the picture may come to, where white is at 6 (shaders/post.wgsl).
