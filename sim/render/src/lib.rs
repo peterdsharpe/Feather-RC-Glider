@@ -2,6 +2,7 @@
 //! stands in the world are `Layer`s, each in a file of its own.
 
 pub mod airplane;
+mod airplane_mesh;
 pub mod assets;
 pub mod frame;
 pub mod gpu;

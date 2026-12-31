@@ -1,42 +1,304 @@
-//! The airplane as its CAD has it, where the flight puts it.
+//! The airplane as its CAD has it, where the flight puts it: close by as solid parts and clear film in the world's own passes; from afar, where a
+//! wing is thinner than a pixel, as a small picture of its own with 64 samples or more to a pixel, laid over the world by what it covers.
 
-use glam::{DMat4, DVec3, Mat4};
+use bytemuck::{Pod, Zeroable};
+use flight::{airplane::WING_STATIONS, Pose};
+use glam::{DMat4, DQuat, DVec3, Mat4, Vec3, Vec4};
 
 use crate::{
-    frame::{Frame, Layer, Layouts},
-    gpu::{bind, wgsl, Draw, Gpu, Into, Source},
+    airplane_mesh::{Head, Mesh, RINGS, VERTEX},
+    frame::{Frame, Globals, Layer, Layouts},
+    gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, HDR},
+    Assets,
 };
 
-pub const SHADERS: &[Source] = &[OPAQUE, SHADOW];
-const OPAQUE: Source = wgsl!("common.wgsl", "airplane.wgsl", "airplane_opaque.wgsl");
+pub const SHADERS: &[Source] = &[OPAQUE, SHADOW, FILM, BLUR, FAR, OVER];
+const OPAQUE: Source = wgsl!("common.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_opaque.wgsl");
 const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "airplane.wgsl", "airplane_shadow.wgsl");
+const FILM: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_film.wgsl");
+const BLUR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_blur.wgsl");
+const FAR: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "airplane.wgsl", "airplane_material.wgsl", "airplane_far.wgsl");
+const OVER: Source = wgsl!("common.wgsl", "airplane_over.wgsl");
+
+/// Where the onboard camera sits, body axes from the center of gravity [m]: on the fin's mount, over the boom, the whole wing and its flex ahead.
+pub const ONBOARD: DVec3 = DVec3::new(-0.42, 0.0, -0.11);
+
+/// The far picture's side [texels], and up to how many pixels the airplane has there: at the most, it has 4 texels of 4 samples to a pixel each way.
+const FAR_SIDE: u32 = 1024;
+const FAR_PIXELS: f64 = 256.0;
+/// A sphere round the airplane: its center in geometry axes, its radius [m].
+const CENTER: DVec3 = DVec3::new(0.2, 0.0, 0.05);
+const RADIUS: f64 = 0.8;
+/// How long the camera's shutter is open [s], and the turn in that time from which the propeller is a blur [rad].
+const SHUTTER: f64 = 1.0 / 500.0;
+const BLURRED: f64 = 0.15;
+
+const BONES: usize = 11;
+
+/// As `Shape` in shaders/airplane.wgsl: where everything is, from geometry axes to rel.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Shape {
+    bones: [Mat4; BONES],
+    /// The wing's bend and twist at its stations, the bend's slope, and how far the tip's bend draws each inward.
+    flex: [Vec4; WING_STATIONS],
+}
+
+/// As `Moving` in shaders/airplane.wgsl.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Moving {
+    now: Shape,
+    before: Shape,
+    spar: [Vec4; 2],
+    /// Of the blur: where the propeller is as the shutter closes, and how far it has turned meanwhile [rad].
+    spin: Vec4,
+    /// From rel to the clip space of the picture that is drawn into: the world's own, or the far one.
+    clip: Mat4,
+    blade: [[f32; 8]; RINGS],
+}
+
+/// A pipeline for the world's own pass, and one for the far picture.
+struct Two {
+    near: wgpu::RenderPipeline,
+    far: wgpu::RenderPipeline,
+}
 
 pub struct Airplane {
-    opaque: wgpu::RenderPipeline,
-    shadow: wgpu::RenderPipeline,
-    part: wgpu::Buffer,
+    head: Head,
+    vertices: wgpu::Buffer,
+    corners: wgpu::Buffer,
+    moving: wgpu::Buffer,
     group: wgpu::BindGroup,
-    before: Option<DMat4>,
+    solid: Two,
+    film: Two,
+    blur: Two,
+    shadow: wgpu::RenderPipeline,
+    film_shadow: wgpu::RenderPipeline,
+    over: wgpu::RenderPipeline,
+    /// Where the far picture is on the screen: its corner and side [px], and texels to a pixel.
+    window: wgpu::Buffer,
+    over_group: wgpu::BindGroup,
+    picture: [wgpu::TextureView; 3],
+    before: Option<Shape>,
+    show: Show,
+}
+
+/// What this frame shows.
+#[derive(Default)]
+struct Show {
+    /// By the far picture, not by the near parts; or not at all, being outside the view.
+    far: bool,
+    none: bool,
+    /// The propeller is a blur, not blades.
+    blurred: bool,
+    /// The right half of the film, the left one and the propeller's blur, from the farthest.
+    order: [usize; 3],
 }
 
 /// From geometry axes (x aft, y right, z up, from the root's leading edge) to world axes.
-pub fn to_world(pose: &flight::Pose) -> DMat4 {
+pub fn to_world(pose: &Pose) -> DMat4 {
     let flip = DMat4::from_scale(DVec3::new(-1.0, 1.0, -1.0));
     DMat4::from_rotation_translation(pose.attitude, pose.position) * flip * DMat4::from_translation(-pose.cg)
 }
 
+fn place(v: [f32; 4]) -> DVec3 {
+    DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64)
+}
+
+/// A turn about an axis through a point.
+fn about(point: DVec3, axis: DVec3, angle: f64) -> DMat4 {
+    DMat4::from_translation(point) * DMat4::from_quat(DQuat::from_axis_angle(axis, angle)) * DMat4::from_translation(-point)
+}
+
+/// How each of the airplane's moving parts (`BONES` of sim/tables/model.py) lies in geometry axes.
+fn bones(head: &Head, pose: &Pose) -> [DMat4; BONES] {
+    let mut all = [DMat4::IDENTITY; BONES];
+    for (k, side) in [(0, -1.0), (1, 1.0)] {
+        let mirror = DVec3::new(1.0, side, 1.0);
+        let (inner, outer) = (place(head.hinge[0]) * mirror, place(head.hinge[1]) * mirror);
+        // Trailing edge down turns the right one about its hinge line outward, the left one about its own inward
+        let turn = about(inner, (outer - inner).normalize() * side, pose.ruddervators[k]);
+        let pin = place(head.horn) * mirror;
+        let moved = turn.transform_point3(pin) - pin;
+        all[2 + k] = turn;
+        all[4 + k] = DMat4::from_translation(moved); // The rod's end, in the horn
+        all[9 + k] = DMat4::from_translation(moved.with_y(0.0).with_z(0.0)); // The rest of it, in its guides
+    }
+    let axis = place(head.axis);
+    let spin = about(axis, DVec3::NEG_X, pose.propeller_angle);
+    let fold = about(place(head.pin), DVec3::Z, head.pin[3] as f64 * pose.blade_fold);
+    let half = about(axis, DVec3::X, std::f64::consts::PI);
+    all[6] = spin;
+    all[7] = spin * fold;
+    all[8] = spin * half * fold * half;
+    all
+}
+
+/// The wing's stations as the shader has them, from the flight's bend and twist: the spar keeps its length, so what bends up is drawn inward.
+fn flex(head: &Head, pose: &Pose) -> [Vec4; WING_STATIONS] {
+    let step = 2.0 * head.spar[0][3] / (WING_STATIONS - 1) as f32;
+    let rise = (head.spar[1][2] - head.spar[0][2]) / (head.spar[1][1] - head.spar[0][1]); // The dihedral's slope at rest
+    let middle = WING_STATIONS / 2;
+    let mut all: [Vec4; WING_STATIONS] = std::array::from_fn(|i| {
+        let (a, b) = (i.saturating_sub(1), (i + 1).min(WING_STATIONS - 1));
+        let slope = |a: usize, b: usize| (pose.bend[b] - pose.bend[a]) / ((b - a) as f32 * step);
+        // The two halves meet at an angle in the root, not in a curve
+        let slope = if i == middle { 0.0 } else { slope(a, b) };
+        Vec4::new(pose.bend[i], pose.twist[i], slope, 0.0)
+    });
+    for side in [1i32, -1] {
+        let mut drawn = 0.0;
+        for k in 1..=middle as i32 {
+            let (a, b) = ((middle as i32 + side * (k - 1)) as usize, (middle as i32 + side * k) as usize);
+            let slope = (pose.bend[b] - pose.bend[a]) / step;
+            drawn -= (rise * slope + slope * slope / 2.0) * step * side as f32;
+            all[b].w = drawn;
+        }
+    }
+    all
+}
+
 impl Airplane {
-    pub fn new(gpu: &Gpu, layouts: &Layouts) -> Self {
-        let layout = gpu.layout("airplane", wgpu::ShaderStages::VERTEX, &[bind::UNIFORM]);
-        let part = gpu.empty_buffer("airplane", 128, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let group = gpu.group("airplane", &layout, &[part.as_entire_binding()]);
-        Self {
-            opaque: gpu.draw(Draw { label: "airplane", source: OPAQUE, layouts: &[&layouts.world, &layout], ..Default::default() }),
-            shadow: gpu.draw(Draw { label: "airplane's shadow", source: SHADOW, layouts: &[&layouts.plain, &layouts.cascade, &layout], fs: None, into: Into::Shadow, ..Default::default() }),
-            part,
+    /// `None` without its file: there is then no airplane to see.
+    pub fn new(gpu: &Gpu, layouts: &Layouts, assets: &mut Assets) -> Option<Self> {
+        let bytes = assets.take("model-feather.bin")?;
+        let mesh = Mesh::read(&bytes)?;
+        let wood = match assets.take_picture("model-balsa.webp") {
+            Some(picture) => gpu.picture("balsa", &picture, false),
+            None => {
+                let plain = gpu.target("balsa", (1, 1), wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_DST);
+                gpu.write(&plain, 0, 0, &[128, 0, 0, 255]);
+                plain
+            }
+        };
+        let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let layout = gpu.layout("airplane", both, &[bind::UNIFORM, bind::READ, bind::TEXTURE]);
+        let moving = gpu.empty_buffer("airplane's shape", size_of::<Moving>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let parts = gpu.buffer("airplane's parts", mesh.parts, wgpu::BufferUsages::STORAGE);
+        let group = gpu.group("airplane", &layout, &[moving.as_entire_binding(), parts.as_entire_binding(), wgpu::BindingResource::TextureView(&view(&wood))]);
+        let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Uint32];
+        let vertex = [Some(wgpu::VertexBufferLayout { array_stride: VERTEX as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes })];
+        let two = |label, near: (Source, Into), far: (Source, Into), buffers: &[Option<wgpu::VertexBufferLayout>]| {
+            let make = |(source, into)| gpu.draw(Draw { label, source, layouts: &[&layouts.world, &layout], buffers, into, ..Default::default() });
+            Two { near: make(near), far: make(far) }
+        };
+        let shadow = |label, fs| gpu.draw(Draw { label, source: SHADOW, layouts: &[&layouts.plain, &layouts.cascade, &layout], buffers: &vertex, fs, into: Into::Shadow, ..Default::default() });
+
+        let picture = |label, format, samples| {
+            view(&gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: FAR_SIDE, height: FAR_SIDE, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }))
+        };
+        let picture = [picture("airplane from afar, sampled", HDR, 4), picture("airplane from afar", HDR, 1), picture("airplane from afar, depth", DEPTH, 4)];
+        let over_layout = gpu.layout("airplane from afar", both, &[bind::UNIFORM, bind::TEXTURE, bind::DEPTH_SAMPLES]);
+        let window = gpu.empty_buffer("airplane from afar", 16, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let over_group = gpu.group(
+            "airplane from afar",
+            &over_layout,
+            &[window.as_entire_binding(), wgpu::BindingResource::TextureView(&picture[1]), wgpu::BindingResource::TextureView(&picture[2])],
+        );
+        let over = gpu.draw(Draw { label: "airplane from afar", source: OVER, layouts: &[&layouts.world, &over_layout], into: Into::Glass, ..Default::default() });
+        Some(Self {
+            head: mesh.head,
+            vertices: gpu.buffer("airplane's vertices", mesh.vertices, wgpu::BufferUsages::VERTEX),
+            corners: gpu.buffer("airplane's triangles", mesh.corners, wgpu::BufferUsages::INDEX),
+            solid: two("airplane", (OPAQUE, Into::Opaque), (FAR, Into::Own { glass: false }), &vertex),
+            film: two("airplane's film", (FILM, Into::Glass), (FILM, Into::Own { glass: true }), &vertex),
+            blur: two("propeller's blur", (BLUR, Into::Glass), (BLUR, Into::Own { glass: true }), &[]),
+            shadow: shadow("airplane's shadow", None),
+            film_shadow: shadow("film's shadow", Some("fs")),
+            over,
+            window,
+            over_group,
+            picture,
+            moving,
             group,
             before: None,
+            show: Show::default(),
+        })
+    }
+
+    /// Of the far picture's square on the screen, its corner, its side [px] and texels to a pixel; `None` if the airplane is too near for it.
+    fn window(globals: &Globals, center: Vec3) -> Option<[f32; 4]> {
+        let p = globals.view_proj_plain * center.extend(1.0);
+        let focal = globals.size.y as f64 / 2.0 / globals.lens.x as f64; // [px]
+        let deep = p.w as f64;
+        if deep < 2.0 * RADIUS {
+            return None;
         }
+        let side = 2.0 * focal * RADIUS / deep * (center.length() as f64 / deep) * 1.05 + 4.0;
+        if side > FAR_PIXELS {
+            return None;
+        }
+        let side = (side / 2.0).ceil() as f32 * 2.0;
+        let texels = (FAR_SIDE as f32 / side).floor().min(16.0);
+        let corner = |ndc: f32, size: f32| ((0.5 + 0.5 * ndc) * size - side / 2.0).round();
+        Some([corner(p.x / p.w, globals.size.x), corner(-p.y / p.w, globals.size.y), side, texels])
+    }
+
+    /// The film's halves and the propeller's blur, from the farthest.
+    fn clear(&self, pass: &mut wgpu::RenderPass, far: bool) {
+        let [at, count] = self.head.ranges[far as usize][2];
+        let choose = |two: &Two| if far { two.far.clone() } else { two.near.clone() };
+        for item in self.show.order {
+            if item < 2 {
+                pass.set_pipeline(&choose(&self.film));
+                let half = count / 2;
+                pass.draw_indexed(at + half * item as u32..at + half * (item as u32 + 1), 0, 0..1);
+            } else if self.show.blurred {
+                pass.set_pipeline(&choose(&self.blur));
+                pass.draw(0..(RINGS as u32 - 1) * 128 * 6, 0..1);
+            }
+        }
+    }
+
+    fn solids(&self, pass: &mut wgpu::RenderPass, far: bool) {
+        let kinds = if self.show.blurred { 1 } else { 2 };
+        for [at, count] in &self.head.ranges[far as usize][..kinds] {
+            pass.draw_indexed(*at..at + count, 0, 0..1);
+        }
+    }
+
+    fn bind(&self, pass: &mut wgpu::RenderPass, group: u32) {
+        pass.set_bind_group(group, &self.group, &[]);
+        pass.set_vertex_buffer(0, self.vertices.slice(..));
+        pass.set_index_buffer(self.corners.slice(..), wgpu::IndexFormat::Uint32);
+    }
+
+    fn draw_far(&self, frame: &mut Frame, side: f32) {
+        let color = wgpu::RenderPassColorAttachment {
+            view: &self.picture[0],
+            depth_slice: None,
+            resolve_target: Some(&self.picture[1]),
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
+        };
+        let mut pass = frame.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("airplane from afar"),
+            color_attachments: &[Some(color)],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.picture[2],
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_viewport(0.0, 0.0, side, side, 0.0, 1.0);
+        pass.set_bind_group(0, frame.world, &[]);
+        self.bind(&mut pass, 1);
+        pass.set_pipeline(&self.solid.far);
+        self.solids(&mut pass, true);
+        self.clear(&mut pass, true);
     }
 }
 
@@ -44,21 +306,73 @@ impl Layer for Airplane {
     fn name(&self) -> &'static str {
         "airplane"
     }
+
     fn prepare(&mut self, frame: &mut Frame) {
-        let now = to_world(&frame.scene.airplane);
-        let before = self.before.replace(now).unwrap_or(now);
-        let rel = |m: DMat4| (DMat4::from_translation(-frame.scene.camera.position) * m).as_mat4();
-        let parts: [Mat4; 2] = [rel(now), rel(before)];
-        frame.gpu.queue.write_buffer(&self.part, 0, bytemuck::cast_slice(&parts));
+        let (pose, eye) = (&frame.scene.airplane, frame.scene.camera.position);
+        let world = to_world(pose);
+        let rel = DMat4::from_translation(-eye) * world;
+        let now = Shape { bones: bones(&self.head, pose).map(|m| (rel * m).as_mat4()), flex: flex(&self.head, pose) };
+        // In place, not from this frame's eye: that has moved by `eye_moved`
+        let mut before = self.before.replace(now).unwrap_or(now);
+        let moved = Mat4::from_translation(-frame.globals.eye_moved.truncate());
+        before.bones = before.bones.map(|m| moved * m);
+        if (before.bones[0].w_axis - now.bones[0].w_axis).truncate().length() > 5.0 {
+            before = now; // Launched anew
+        }
+        let turned = pose.propeller_speed * SHUTTER;
+        self.show.blurred = turned.abs() > BLURRED;
+        let near = |v: DVec3| rel.transform_point3(v).length();
+        let of = [near(DVec3::new(0.13, 0.37, 0.08)), near(DVec3::new(0.13, -0.37, 0.08)), near(place(self.head.axis))];
+        self.show.order.sort_by(|&a, &b| of[b].total_cmp(&of[a]));
+
+        let window = Self::window(frame.globals, rel.transform_point3(CENTER).as_vec3());
+        let mut clip = frame.globals.view_proj;
+        self.show.far = window.is_some();
+        self.show.none = false;
+        if let Some([x, y, side, texels]) = window {
+            let (w, h) = (frame.globals.size.x, frame.globals.size.y);
+            self.show.none = x > w || y > h || x + side < 0.0 || y + side < 0.0;
+            let crop = Mat4::from_translation(Vec3::new((w - 2.0 * x) / side - 1.0, 1.0 - (h - 2.0 * y) / side, 0.0)) * Mat4::from_scale(Vec3::new(w / side, h / side, 1.0));
+            clip = crop * clip;
+            frame.gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&[x, y, side, texels]));
+        }
+        let spar = self.head.spar.map(Vec4::from_array);
+        let spin = Vec4::new(pose.propeller_angle as f32, turned as f32, 0.0, 0.0);
+        frame.gpu.queue.write_buffer(&self.moving, 0, bytemuck::bytes_of(&Moving { now, before, spar, spin, clip, blade: self.head.blade }));
+        if let Some([_, _, side, texels]) = window.filter(|_| !self.show.none) {
+            self.draw_far(frame, side * texels);
+        }
     }
-    fn shadow(&self, pass: &mut wgpu::RenderPass, _cascade: usize) {
+
+    fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
+        if cascade > 2 {
+            return; // Its texels are wider than the airplane
+        }
+        let far = cascade > 0;
+        self.bind(pass, 2);
         pass.set_pipeline(&self.shadow);
-        pass.set_bind_group(2, &self.group, &[]);
-        pass.draw(0..72, 0..1);
+        self.solids(pass, far);
+        let [at, count] = self.head.ranges[far as usize][2];
+        pass.set_pipeline(&self.film_shadow);
+        pass.draw_indexed(at..at + count, 0, 0..1);
     }
+
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
-        pass.set_pipeline(&self.opaque);
-        pass.set_bind_group(1, &self.group, &[]);
-        pass.draw(0..72, 0..1);
+        if !self.show.far {
+            self.bind(pass, 1);
+            pass.set_pipeline(&self.solid.near);
+            self.solids(pass, false);
+        }
+    }
+
+    fn glass(&self, pass: &mut wgpu::RenderPass) {
+        if !self.show.far {
+            self.bind(pass, 1);
+            self.clear(pass, false);
+        } else if !self.show.none {
+            pass.set_pipeline(&self.over);
+            pass.set_bind_group(1, &self.over_group, &[]);
+            pass.draw(0..6, 0..1);
+        }
     }
 }

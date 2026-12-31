@@ -36,6 +36,8 @@ pub enum Into {
     Shadow,
     /// Over the lit picture, tested against its depth, premultiplied.
     Glass,
+    /// A picture of the layer's own, HDR with depth and 4 samples a texel: opaque, or over it as `Glass`.
+    Own { glass: bool },
     /// A whole target of its own, no depth.
     Target(wgpu::TextureFormat),
 }
@@ -81,13 +83,14 @@ impl Gpu {
         let targets: Vec<_> = match d.into {
             Into::Opaque => GBUFFER.iter().map(|&f| plain(f)).collect(),
             Into::Shadow => vec![],
-            Into::Glass => vec![Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
+            Into::Own { glass: false } => vec![plain(HDR)],
+            Into::Glass | Into::Own { glass: true } => vec![Some(wgpu::ColorTargetState { format: HDR, blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING), write_mask: wgpu::ColorWrites::ALL })],
             Into::Target(f) => vec![plain(f)],
         };
         let depth = |write, compare, bias| wgpu::DepthStencilState { format: DEPTH, depth_write_enabled: Some(write), depth_compare: Some(compare), stencil: Default::default(), bias };
         let depth_stencil = match d.into {
-            Into::Opaque => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
-            Into::Glass => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
+            Into::Opaque | Into::Own { glass: false } => Some(depth(true, wgpu::CompareFunction::GreaterEqual, Default::default())),
+            Into::Glass | Into::Own { glass: true } => Some(depth(false, wgpu::CompareFunction::GreaterEqual, Default::default())),
             Into::Shadow => Some(depth(true, wgpu::CompareFunction::LessEqual, wgpu::DepthBiasState { constant: 1, slope_scale: 1.5, clamp: 0.0 })),
             Into::Target(_) => None,
         };
@@ -97,7 +100,7 @@ impl Gpu {
             vertex: wgpu::VertexState { module: &module, entry_point: Some(d.vs), compilation_options: Default::default(), buffers: d.buffers },
             primitive: wgpu::PrimitiveState { topology: d.topology, cull_mode: d.cull, ..Default::default() },
             depth_stencil,
-            multisample: Default::default(),
+            multisample: wgpu::MultisampleState { count: if matches!(d.into, Into::Own { .. }) { 4 } else { 1 }, ..Default::default() },
             fragment: d.fs.map(|fs| wgpu::FragmentState { module: &module, entry_point: Some(fs), compilation_options: Default::default(), targets: &targets }),
             multiview_mask: None,
             cache: None,
@@ -190,6 +193,7 @@ pub mod bind {
     pub const VOLUME: BindingType = texture(TextureViewDimension::D3);
     pub const ARRAY: BindingType = texture(TextureViewDimension::D2Array);
     pub const DEPTH: BindingType = BindingType::Texture { sample_type: TextureSampleType::Depth, view_dimension: TextureViewDimension::D2, multisampled: false };
+    pub const DEPTH_SAMPLES: BindingType = BindingType::Texture { sample_type: TextureSampleType::Depth, view_dimension: TextureViewDimension::D2, multisampled: true };
     pub const DEPTH_ARRAY: BindingType = BindingType::Texture { sample_type: TextureSampleType::Depth, view_dimension: TextureViewDimension::D2Array, multisampled: false };
     /// Not filtered: 32-bit floats.
     pub const EXACT: BindingType = BindingType::Texture { sample_type: TextureSampleType::Float { filterable: false }, view_dimension: TextureViewDimension::D2, multisampled: false };

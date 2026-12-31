@@ -109,7 +109,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, _assets: &mut Assets) -> Self {
+    pub fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets) -> Self {
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let shared = Shared::new(&gpu, quality);
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::SAMPLER, bind::COMPARISON, bind::TEXTURE];
@@ -194,7 +194,10 @@ impl Renderer {
         let occlusion = pass("occlusion", OCCLUSION, &picture_layouts[1], wgpu::TextureFormat::R8Unorm);
         let temporal = pass("temporal", TEMPORAL, &picture_layouts[2], HDR);
         let post = pass("post", POST, &picture_layouts[3], screen);
-        let layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts))];
+        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts))];
+        if let Some(airplane) = Airplane::new(&gpu, &layouts, assets) {
+            layers.push(Box::new(airplane));
+        }
         let targets = Targets::new(&gpu, &picture_layouts, out, quality.scale);
         Self {
             gpu, shared, layouts, layers, quality, globals, plain, world, cascade_buffer, cascade_group, cascade_views, picture_layouts, lighting, occlusion, temporal, post,
