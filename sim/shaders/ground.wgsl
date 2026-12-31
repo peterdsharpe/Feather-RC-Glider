@@ -140,7 +140,7 @@ fn meadow_look(world: vec3f, normal: vec3f, hollow: f32, pixel: f32, distance: f
   if (distance < 400.0) { m.tint = mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
   // Near by the blades are drawn, each for itself
   let shown = smoothstep(4.0, 25.0, distance);
-  m.tint *= mix(vec3f(1.0), clumps.color, 0.8 * shown);
+  m.tint *= mix(vec3f(1.0), clumps.color, 0.65 * shown);
   m.push = 0.8 * clumps.slope * shown;
   // Damp ground is dark and lush
   m.tint *= mix(vec3f(1.0), vec3f(0.60, 0.80, 0.66), saturate(9.0 * hollow - 0.05));

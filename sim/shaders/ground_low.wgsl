@@ -65,7 +65,7 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
         color *= mix(vec3f(1.0), vec3f(0.60, 0.80, 0.66), saturate(9.0 * hollow.y - 0.05));
         color = mix(color, luminance(color) * vec3f(0.58, 0.68, 0.28), 0.65 * (1.0 - smoothstep(12.0, 70.0, distance)));
       }
-      color *= mix(vec3f(1.0), plain_color(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]), near * select(1.0, 0.8, meadow));
+      color *= mix(vec3f(1.0), plain_color(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]), near * select(1.0, 0.65, meadow));
       normal = normalize(vec3f(normal.xy - plain_slope(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]) * near, normal.z));
     }
     if (meadow) { normal = no_mirror(normal, normalize(-rel)); }

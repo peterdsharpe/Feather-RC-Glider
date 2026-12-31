@@ -10,7 +10,7 @@ from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from scipy.ndimage import distance_transform_edt as distance
 
-from colors import resized, surface_model
+from colors import from_mosaic, linear, resized, surface_model
 from layers import ORIGIN, OUT, RAW, write
 
 warnings.filterwarnings("ignore")
@@ -76,6 +76,23 @@ if __name__ == "__main__":
     hard = roads.belagsart.astype(str).str.lower().str.contains("hart")
     shapes = [s.buffer(w / 2, cap_style="flat" if w > 3 else "round") for s, w in zip(roads.geometry, width)]
     paved = signed([s for s, h in zip(shapes, hard) if h])
+    # Squares, lanes and yards that the map does not have: grey in the picture as it was taken, close to a house. In the village they are paved
+    r, g, bl = np.moveaxis(cv2.GaussianBlur(linear(from_mosaic("mosaic-0.5.npz", HALF, round(n / FINE / 2))), (0, 0), 0.8), -1, 0)
+    walls = cv2.resize(drawn(houses.geometry, FINE).astype(np.uint8), r.shape[::-1], interpolation=cv2.INTER_AREA) > 0
+    parks = layer("tlm_areale_verkehrsareal")
+    grey = (np.abs(g - r) < 0.07 * g) & (bl > 0.80 * g) & (g > 0.10)
+    grey |= cv2.resize(drawn(parks[parks.objektart.str.contains("Parkplatz")].geometry, 0.5).astype(np.uint8), r.shape[::-1], interpolation=cv2.INTER_NEAREST) > 0
+    oval = lambda k: cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k))
+    grey = cv2.morphologyEx((grey | walls).astype(np.uint8), cv2.MORPH_CLOSE, oval(9))  # Cars stand on it, and it goes up to the walls
+    grey = (cv2.morphologyEx(grey, cv2.MORPH_OPEN, oval(7)) > 0) & ~walls & (distance(~walls) * 0.5 < 28)
+    count, label, stats, _ = cv2.connectedComponentsWithStats(grey.astype(np.uint8))
+    grey = (stats[:, 4] * 0.25 > 40)[label] & (label > 0)
+    u, v = np.meshgrid((np.arange(2 * n) + 0.5) / 2 - HALF, (np.arange(2 * n) + 0.5) / 2 - HALF)
+    village = (u > -650) & (u < -330) & (v > -450) & (v < -180)
+    square = grey & village
+    paved = np.minimum(paved, cv2.resize(((distance(~square) - distance(square)) * 0.5).astype(np.float32), (n, n), interpolation=cv2.INTER_AREA))
+    cover[(cv2.resize((grey & ~village).astype(np.float32), (n, n), interpolation=cv2.INTER_AREA) > 0.5) & (slope < 0.3)] = GRAVEL
+    print("squares", int(square.sum() / 4), "m2 paved,", int((grey & ~village).sum() / 4), "m2 of gravel")
     for w, kind in ((1.2, SOIL), (9.0, GRAVEL)):
         cover[drawn([s for s, h, x in zip(shapes, hard, width) if not h and (x <= 1.2) == (w <= 1.2)], 1.0)] = kind
     beds = soils[soils.objektart == "Fliessgewaesser"].geometry.tolist()

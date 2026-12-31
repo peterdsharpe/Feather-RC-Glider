@@ -111,7 +111,7 @@ def sun_of(picture, surface, cell, wide, wide_cell, half, reach):
 
 
 def unlit(picture, surface, cell, wide, wide_cell, half, bare, reach):
-    """The picture (linear) less its light, up to a factor; and where that can be trusted."""
+    """The picture (linear) less its light, up to a factor; where that can be trusted; and where the sun did not reach."""
     n = picture.shape[0]
     small = resized(surface, 1536) if len(surface) > 1536 else surface
     direction = sun_of(picture, small, 2 * half / len(small), wide, wide_cell, half, reach)
@@ -133,7 +133,7 @@ def unlit(picture, surface, cell, wide, wide_cell, half, bare, reach):
     sky = np.array(ratio, np.float32)
     light = seen[..., None] * face[..., None] * (1 - sky) + sky
     rim = cv2.dilate(((seen > 0.05) & (seen < 0.95)).astype(np.uint8), np.ones((3, 3))) > 0
-    return picture / np.maximum(light, 0.1), ~rim
+    return picture / np.maximum(light, 0.1), ~rim, cv2.GaussianBlur((seen < 0.5).astype(np.float32), (0, 0), 1.5)
 
 
 def to_known(albedo, masks):
@@ -151,7 +151,7 @@ def to_known(albedo, masks):
     return np.maximum(np.maximum(albedo, 1e-4) ** power @ mix.astype(np.float32), 1e-3)
 
 
-def tamed(albedo, slope, meters, high=False):
+def tamed(albedo, slope, meters, dark, high=False):
     """Keeps to what ground can be: colors of stone and plants, plants no brighter than hay, no spots much brighter than what is around; and walls,
     which a picture from above hardly shows and whose light the heights do not tell, of weathered limestone with a little of the picture's light and dark."""
     r, g, b = np.moveaxis(albedo, -1, 0)
@@ -161,6 +161,8 @@ def tamed(albedo, slope, meters, high=False):
     r = np.where(b > 0.72 * g, np.maximum(r, 0.98 * g), r)  # nor green
     leaf = np.clip((0.95 - r / g) / 0.1, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1)
     most = 0.34 * (1 - leaf) + 0.105 * leaf
+    if not high:  # What the sun did not reach may be divided by too little light: no stone there is paler than the shaded walls are elsewhere
+        most *= 1 - 0.5 * dark * (1 - leaf)
     albedo = np.dstack([r, g, b])
     stone = (np.clip(1.25 - np.abs(r / g - 1.03) / 0.2, 0, 1) * (1 - leaf) * 0.5)[..., None]  # Limestone is greyer than haze and grass light make it
     albedo = albedo * (1 - stone) + albedo.mean(-1, keepdims=True) * np.array([1.02, 1.0, 0.95], np.float32) * stone
@@ -249,7 +251,7 @@ if __name__ == "__main__":
             top, size, tall_ = ground[k], cells[k], np.zeros(ground[k].shape, bool)
         tall = cv2.resize(tall_.astype(np.uint8), (n, n), interpolation=cv2.INTER_NEAREST) > 0
         wide = ground[min(k + 1, 3)]
-        albedo, sure = unlit(picture, top, size, wide, cells[min(k + 1, 3)], half, (~tall).astype(np.uint8), (1500, 5000, 8000, 12000)[k])
+        albedo, sure, dark = unlit(picture, top, size, wide, cells[min(k + 1, 3)], half, (~tall).astype(np.uint8), (1500, 5000, 8000, 12000)[k])
         z = resized(ground[k], n)
         gy, gx = np.gradient(cv2.GaussianBlur(z, (0, 0), 1), 2 * half / n)
         slope = np.hypot(gx, gy)
@@ -286,7 +288,7 @@ if __name__ == "__main__":
             albedo = np.where(hole[..., None], filled(albedo, np.where(green, 1.0, 0.12) * ~hole), albedo)
         else:
             albedo = np.where(sure[..., None], albedo, filled(albedo, sure))
-        albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n, k >= 2), 0.01, 0.8)
+        albedo = np.clip(tamed(np.maximum(albedo, 1e-4).astype(np.float32), cv2.GaussianBlur(slope.astype(np.float32), (0, 0), max(4 * n / (2 * half), 0.6)), 2 * half / n, dark, k >= 2), 0.01, 0.8)
         if k <= 1:
             np.save(RAW / f"clean-{k}.npy", albedo.astype(np.float16))  # stones.py saves these two
         else:
