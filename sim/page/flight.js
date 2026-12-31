@@ -158,12 +158,15 @@ window.FeatherSimulator = (function () {
     ///// Numbers
 
     // The airplane's own curve at this air's density and a bank, by the flight model (sim/flight/examples/polars.rs), or else by the design's
-    // analysis: that of the nearest density, with its speeds brought to this one. At a bank that it cannot hold: null
-    polar(bank, density) {
-      const key = `${bank}|${density.toFixed(2)}`;
+    // analysis: that of the nearest density, with its speeds brought to this one, and between ordinary and very smooth air as the wing meets it
+    // (`smooth`, 0 to 1). At a bank that it cannot hold: null
+    polar(bank, density, smooth = Math.round(10 * (this.smooth.smooth || 0)) / 10) {
+      const key = `${bank}|${density.toFixed(2)}|${smooth}`;
       if (!this.polars.has(key)) {
         const P = this.table, i = P.densities.reduce((a, d, k) => (Math.abs(d - density) < Math.abs(P.densities[a] - density) ? k : a), 0), s = Math.sqrt(P.densities[i] / density);
-        const rows = (P.polars[i][P.banks.indexOf(bank)] || []).map(([V, sink, CL, CD, elevator]) => ({ V: V * s, sink: sink * s, CL, CD, elevator }));
+        const b = P.banks.indexOf(bank), other = new Map(smooth && P.smooth ? (P.smooth[i][b] || []).map(q => [q[0], q]) : []); // Both at the same speeds
+        const mixed = (P.polars[i][b] || []).filter(q => !other.size || other.has(q[0])).map(q => (other.size ? q.map((v, k) => v + smooth * (other.get(q[0])[k] - v)) : q));
+        const rows = mixed.map(([V, sink, CL, CD, elevator]) => ({ V: V * s, sink: sink * s, CL, CD, elevator }));
         this.polars.set(key, rows.length > 3 ? rows : null);
       }
       return this.polars.get(key);
@@ -180,7 +183,7 @@ window.FeatherSimulator = (function () {
       if (this.began == null) this.began = t.time;
       t.time -= this.began; // Of this flight, and not of the day
       const ease = (key, value, slow) => (s[key] = s[key] == null || !dt ? value : s[key] + (value - s[key]) * (1 - Math.exp(-dt / slow)));
-      ease('bank', t.bank, 0.6); ease('wx', t.wind_x, 3); ease('wy', t.wind_y, 3);
+      ease('bank', t.bank, 0.6); ease('smooth', t.smooth, 3); ease('wx', t.wind_x, 3); ease('wy', t.wind_y, 3);
       // Energy by the speed through the air, as a total-energy variometer has it: by the speed over the ground it would swing in every circle in a wind
       t.energy = t.above_launch + t.airspeed ** 2 / 19.6133;
       t.drain = ease('drain', -t.drag_loss_rate, 0.5); t.push = ease('push', t.thrust_gain_rate, 0.5); t.netto = ease('netto', t.air_climb, 0.6);

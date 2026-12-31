@@ -150,7 +150,8 @@ pub fn trimmed(density: f64, bank: f64, very_smooth: bool) -> Vec<Steady> {
         let (mut x, mut slopes) = (first, None);
         let mut misses = 0;
         for k in order {
-            match solve(&mut airplane, speeds[k], bank, x, &mut slopes) {
+            // From the flight before, or past a jump of the lift by way of lesser banks
+            match solve(&mut airplane, speeds[k], bank, x, &mut slopes).or_else(|| led_to(&mut airplane, speeds[k], bank)) {
                 Some(y) => {
                     x = y;
                     misses = 0;
@@ -158,7 +159,7 @@ pub fn trimmed(density: f64, bank: f64, very_smooth: bool) -> Vec<Steady> {
                 }
                 None => (misses, slopes) = (misses + 1, None),
             }
-            if misses > 3 {
+            if misses > 10 {
                 break;
             }
         }

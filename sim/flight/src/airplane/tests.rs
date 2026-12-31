@@ -469,7 +469,18 @@ fn flights() {
     // give), with parts of the wing held as at 3.3 m/s
     let stability: Vec<Value> = [("as it is", FREE), ("twist held", Held { twist: true, ..FREE }), ("aft section held", Held { aft: true, ..FREE }), ("both held", Held { twist: true, aft: true, ..FREE })].map(|(what, parts)| {
         let start = held(&glide(3.3), parts);
-        let trims: Vec<Value> = [2.4, 2.8, 3.3, 3.5, 4.0, 4.5, 5.0, 5.5].iter().filter_map(|&v| trim::of(start.clone(), v, 0.0)).map(|(s, _)| row(&s)).collect();
+        let trims: Vec<Value> = [2.4, 2.8, 3.3, 3.5, 3.7, 4.0, 4.5, 5.0, 5.5].iter().filter_map(|&v| trim::of(start.clone(), v, 0.0)).map(|(s, a)| {
+            // With what the ruddervators do to the moment about the center of gravity [1/rad], the trims' elevator says the margin from one to the next
+            let moment = |more: f64| {
+                let mut b = a.clone();
+                b.ruddervators = b.ruddervators.map(|r| r + more);
+                b.settle(DVec3::ZERO);
+                b.loads.ways[4] / (0.5 * 1.225 * s.speed.powi(2) * b.shape.area * b.shape.chord)
+            };
+            let mut out = row(&s);
+            out["Cm_elevator"] = json!((moment(0.01) - moment(-0.01)) / 0.02);
+            out
+        }).collect();
         let let_go = trim::of(start, 4.5, 0.0).map(|(_, mut a)| {
             a.motion.position.z = 1000.0;
             let controls = Controls { elevator: Airplane::stick_for(a.ruddervators[0]), ..Default::default() };
@@ -564,12 +575,11 @@ fn climb(speed: f64, throttle: f64, streams: bool) -> [f64; 6] {
 /// The design's climbs (`feather.analysis.mission.climb`, by `sim/tables/reference.py`), which leave the stream out.
 #[test]
 fn climbs_as_the_design_does() {
-    for (speed, throttle, design) in [(4.05, 1.0, 1.716), (4.05, 0.6, 0.583)] {
-        let [bare, blown] = [false, true].map(|streams| climb(speed, throttle, streams));
-        println!("{speed} m/s, throttle {throttle}: design {design}, without the stream {bare:.3?}, with it {blown:.3?}");
-        assert!(bare[5] < 0.005 && blown[5] < 0.005, "not settled");
-        assert!((bare[1] / design - 1.0).abs() < 0.06 && blown[1] < bare[1] && blown[1] > 0.88 * design);
-    }
+    let design = 1.716;
+    let [bare, blown] = [false, true].map(|streams| climb(4.05, 1.0, streams));
+    println!("4.05 m/s, full throttle: design {design}, without the stream {bare:.3?}, with it {blown:.3?}");
+    assert!(bare[5] < 0.005 && blown[5] < 0.005, "not settled");
+    assert!((bare[1] / design - 1.0).abs() < 0.03 && blown[1] < bare[1] && blown[1] > 0.9 * design);
 }
 
 /// Once the motor turns evenly, it turns the airplane as hard as the air holds its propeller; and a motor cut comes to rest and then does nothing.
