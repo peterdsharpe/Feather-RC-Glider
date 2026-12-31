@@ -15,7 +15,7 @@ use crate::{
 };
 
 pub const SHADERS: &[Source] = &[GROUND, NORMALS, COARSE, SHADE];
-const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "meadow.wgsl", "ground.wgsl", "terrain.wgsl");
+const GROUND: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "meadow.wgsl", "ground.wgsl", "ground_low.wgsl", "terrain.wgsl");
 const NORMALS: Source = wgsl!("terrain_normals.wgsl");
 const COARSE: Source = wgsl!("terrain_coarse.wgsl");
 const SHADE: Source = wgsl!("common.wgsl", "terrain_shade.wgsl");
@@ -204,7 +204,7 @@ impl Terrain {
             .collect();
         let shade = Shade::new(gpu, layouts, shared, &all);
         Self {
-            ground: gpu.draw(Draw { label: "ground", source: GROUND, layouts: &[&layouts.world, &layout, &materials.layout], cull: Some(wgpu::Face::Back), ..Default::default() }),
+            ground: gpu.draw(Draw { label: "ground", source: GROUND, fs: Some(if level == Level::Low { "fs_low" } else { "fs" }), layouts: &[&layouts.world, &layout, &materials.layout], cull: Some(wgpu::Face::Back), ..Default::default() }),
             group,
             materials: materials.group.clone(),
             tiles,

@@ -13,3 +13,4 @@
   return Out(globals.view_proj * vec4f(rel, 1.0), rel);
 }
 @fragment fn fs(v: Out) -> GBuffer { return gbuffer(ground_surface(v.rel), v.rel, vec3f(0.0)); }
+@fragment fn fs_low(v: Out) -> GBuffer { return gbuffer(ground_low(v.rel, vec2u(v.position.xy)), v.rel, vec3f(0.0)); }
