@@ -198,6 +198,7 @@ impl Simulator {
 
     /// "low", "medium", "high" or "ultra", and the side of the picture as rendered over the canvas's. With a `budget` over 0 [ms of GPU time a
     /// frame], that side is only the most, and follows the time that the frames take.
+    pub fn knob(&mut self, i: usize, v: f32) { render::KNOBS[i].store(v.to_bits(), std::sync::atomic::Ordering::Relaxed); } // KNOB
     pub fn set_quality(&mut self, level: &str, scale: f32, budget: f32) {
         self.renderer.set_quality(Quality { level: Level::named(level), scale, budget });
     }

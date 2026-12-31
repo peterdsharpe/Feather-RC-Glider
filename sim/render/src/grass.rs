@@ -120,13 +120,16 @@ impl Grass {
     /// Draws some bins of the blades, and the flowers near by or all.
     fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &[wgpu::RenderPipeline; 2], bins: std::ops::Range<usize>, far_heads: bool) {
         pass.set_pipeline(&pipelines[0]);
+        let skip = crate::knob(4) as u32; // KNOB
         for i in bins {
+            if skip >> i & 1 == 1 { continue; } // KNOB
             let at = BLADE_ROOM[..i].iter().sum::<u64>();
             pass.set_vertex_buffer(0, self.blades.slice(at * BLADE_BYTES..(at + BLADE_ROOM[i]) * BLADE_BYTES));
             pass.draw_indirect(&self.counts, i as u64 * 16);
         }
         pass.set_pipeline(&pipelines[1]);
         pass.set_vertex_buffer(1, self.meshes.slice(..));
+        if skip >> 4 & 1 == 1 { return; } // KNOB
         for i in (0..2 * KINDS).step_by(if far_heads { 1 } else { 2 }) {
             let from = i as u64 * HEAD_ROOM * HEAD_BYTES;
             pass.set_vertex_buffer(0, self.heads.slice(from..from + HEAD_ROOM * HEAD_BYTES));

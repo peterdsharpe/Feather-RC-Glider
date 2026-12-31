@@ -82,6 +82,13 @@ impl Mesh {
         });
     }
 
+    /// Puts what is outermost, as its openness tells, first: from every side it is drawn before most of what it hides.
+    fn outside_in(&mut self) {
+        let mut quads: Vec<[u32; 6]> = self.indices.as_chunks().0.to_vec();
+        quads.sort_by_key(|q| std::cmp::Reverse(self.vertices[q[5] as usize].n[3]));
+        self.indices = quads.concat();
+    }
+
     /// A spray's card along a line of points, `half` as wide to each side at its middle; `fold`: how far the edges hang below the middle [m].
     fn card(&mut self, line: &[Vec3], side: Vec3, fold: Vec3, l: &Look, inner: f32) {
         let columns: &[f32] = if fold == Vec3::ZERO { &[-1.0, 1.0] } else { &[-1.0, 0.0, 1.0] };
@@ -157,7 +164,7 @@ struct Conifer {
 }
 
 fn conifer(c: &Conifer) -> Tree {
-    let mut levels = [Mesh::default(), Mesh::default()];
+    let mut levels = <[Mesh; 2]>::default();
     let mut d = Dice(c.seed * 7919 + 13);
     let (h, r) = (c.height, c.radius);
     let bow = round(d.roll() * TAU, 0.0) * h * 0.006;
@@ -253,6 +260,7 @@ fn conifer(c: &Conifer) -> Tree {
             m.card(&[p, p + Vec3::Z * 0.5], side, Vec3::ZERO, &Look { layer: c.layer, open: 1.0, swing: 0.5, puff: Vec3::Z, shade: 0.3, phase: 0.0 }, 1.0);
         }
     }
+    levels.iter_mut().for_each(Mesh::outside_in);
     Tree { height: h, radius: r, levels }
 }
 
@@ -269,7 +277,7 @@ struct Broadleaf {
 }
 
 fn broadleaf(b: &Broadleaf) -> Tree {
-    let mut levels = [Mesh::default(), Mesh::default()];
+    let mut levels = <[Mesh; 2]>::default();
     let mut d = Dice(b.seed * 104729 + 5);
     let (h, r) = (b.height, b.radius);
     let foot = |i: usize| if b.stems == 1 { Vec3::ZERO } else { round(TAU * i as f32 / b.stems as f32, 0.0) * 0.12 * r };
@@ -336,6 +344,7 @@ fn broadleaf(b: &Broadleaf) -> Tree {
             }
         }
     }
+    levels.iter_mut().for_each(Mesh::outside_in);
     Tree { height: h, radius: r, levels }
 }
 

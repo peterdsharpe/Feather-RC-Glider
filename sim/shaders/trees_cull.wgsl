@@ -6,12 +6,24 @@
 @group(1) @binding(3) var<storage, read_write> instances: array<Instance>;
 
 fn emit(bin: u32, i: Instance) {
-  let k = atomicAdd(&counts[bin * 5u + 1u], 1u);
-  if (k >= forest.bins[bin].y) { atomicSub(&counts[bin * 5u + 1u], 1u); return; }
+  // Of the small ones six corners each, of the others an instance
+  let small = bin >= FAR + 2u && bin < NEAR_SHADOW;
+  let count = bin * 5u + select(1u, 0u, small);
+  let step = select(1u, 6u, small);
+  let k = atomicAdd(&counts[count], step) / step;
+  if (k >= forest.bins[bin].y) { atomicSub(&counts[count], step); return; }
   instances[forest.bins[bin].x + k] = i;
 }
 
-const NEAR_SHADOW = KINDS * LEVELS + 2u; // After the pictures from afar: those with their depth, and the small ones without
+// The pictures from afar, those with their crown's depth and the small ones without, in rings of distance so that the near ones are drawn first and hide
+// the rest
+const FAR = KINDS * LEVELS;
+const RINGS = 5u;
+fn far_bin(pixels: f32, distance: f32) -> u32 {
+  if (pixels > SMALL) { return FAR + select(0u, 1u, distance > 250.0); }
+  return FAR + 2u + u32(clamp(log2(distance / 200.0), 0.0, f32(RINGS) - 1.0));
+}
+const NEAR_SHADOW = FAR + 2u + RINGS;
 const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
 
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
@@ -29,19 +41,19 @@ const FAR_SHADOW = NEAR_SHADOW + 2u * KINDS;
   let k = vec2f(globals.lens.x * globals.lens.y, globals.lens.x);
   let out = (abs(v.xy) + v.z * k) / sqrt(1.0 + k * k);
   let pixels = max(size.y, 4.0 * size.x) * forest.view.x / distance; // Its height, or as much more as a wide crown gets of its picture's width
-  if (v.z < radius && all(out < vec2f(radius)) && pixels > 1.2) {
+  if (v.z < radius && all(out < vec2f(radius)) && pixels > forest.view.w) {
     // Whole down to so many pixels of height, gone at 0.85 of it
     let steps = array(forest.view.y, forest.view.z);
     let ends = array(130.0, 450.0); // However near a zoomed view brings them [m]
     var above = 1.0;
     for (var level = 0u; level < LEVELS; level++) {
       let have = smoothstep(steps[level] * 0.85, steps[level], pixels) * step(distance, ends[level]);
-      if (have > 0.0 && above > 0.0) { emit(t.shape * LEVELS + level, Instance(i, select(have, -1.0 + above, above < 1.0), wind)); }
+      if (have > 0.0 && above > 0.0) { emit(level * KINDS + t.shape, Instance(i, select(have, -1.0 + above, above < 1.0), wind)); }
       if (above < 1.0) { return; }
       above = 1.0 - have;
       if (above == 0.0) { return; }
     }
-    emit(KINDS * LEVELS + select(0u, 1u, pixels < SMALL), Instance(i, -1.0 + above, wind));
+    emit(far_bin(pixels, distance), Instance(i, -1.0 + above, wind));
   }
 }
 
