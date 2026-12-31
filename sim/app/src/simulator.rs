@@ -292,7 +292,8 @@ impl Simulator {
 
     /// Looks from a place `up` over the ground [m], toward a heading and a pitch, with a vertical field of view [rad]: for pictures of the world.
     pub fn stand(&mut self, x: f64, y: f64, up: f64, heading: f64, pitch: f64, fov: f64) {
-        self.stood = self.stand.is_none_or(|s| s != [x, y, up, heading, pitch, fov]);
+        let step = |s: [f64; 6]| (s[0] - x).abs() + (s[1] - y).abs() + (s[2] - up).abs() + (s[3] - heading).abs() + (s[4] - pitch).abs();
+        self.stood |= self.stand.is_none_or(|s| step(s) > 0.5); // By small steps the view moves, and does not jump
         self.stand = Some([x, y, up, heading, pitch, fov]);
     }
 

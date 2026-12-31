@@ -19,7 +19,7 @@ fn contact(rel: vec3f, normal: vec3f, noise: f32) -> f32 {
   let start = rel + normal * z * 0.0012;
   let a = to_screen(start);
   let b = to_screen(way_end(start, globals.light.xyz, long));
-  let steps = 6 + 3 * i32(globals.picture.x);
+  let steps = 4 + 2 * i32(globals.picture.x);
   for (var k = 0; k < steps; k++) {
     let t = (f32(k) + 0.2 + 0.8 * noise) / f32(steps);
     let p = mix(a, b, t);

@@ -24,10 +24,11 @@ fn film(color: vec3f) -> vec3f {
 fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
 
 @fragment fn fs(v: Full) -> @location(0) vec4f {
-  // Sharpened as far as no neighbour is overshot (after AMD's RCAS)
+  // Sharpened as far as no neighbour is overshot (after AMD's RCAS), more where motion has softened it
   let t = globals.out_size.zw;
   let e = globals.lens.w;
-  let m = squash(textureSampleLevel(hdr, samp_point, v.uv, 0.0).rgb * e);
+  let middle = textureSampleLevel(hdr, samp_point, v.uv, 0.0);
+  let m = squash(middle.rgb * e);
   let a = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(t.x, 0.0), 0.0).rgb * e);
   let b = squash(textureSampleLevel(hdr, samp_point, v.uv - vec2f(t.x, 0.0), 0.0).rgb * e);
   let c = squash(textureSampleLevel(hdr, samp_point, v.uv + vec2f(0.0, t.y), 0.0).rgb * e);
@@ -35,7 +36,7 @@ fn squash(c: vec3f) -> vec3f { return c / (1.0 + max(c.r, max(c.g, c.b))); }
   let low = min(min(a, b), min(c, d));
   let high = max(max(a, b), max(c, d));
   let room = max(-min(low / max(4.0 * high, vec3f(1e-4)), (1.0 - high) / max(4.0 - 4.0 * low, vec3f(1e-4))), vec3f(-0.1875));
-  let k = max(room.r, max(room.g, room.b)) * 0.45;
+  let k = max(room.r, max(room.g, room.b)) * select(mix(0.45, 0.8, middle.a), 0.45, globals.picture.y > 0.5);
   let s = max((m + k * (a + b + c + d)) / (1.0 + 4.0 * k), vec3f(0.0));
   var color = s / max(1.0 - max(s.r, max(s.g, s.b)), 1e-4);
 
