@@ -3,8 +3,10 @@
 
 pub mod airplane;
 pub mod assets;
+pub mod eye;
 pub mod frame;
 pub mod gpu;
+pub mod picture;
 pub mod renderer;
 pub mod scene;
 pub mod terrain;
@@ -16,5 +18,5 @@ pub use scene::{Camera, Scene, Thermal};
 
 /// Every shader of the crate, for the test that parses them without a browser.
 pub fn shaders() -> Vec<gpu::Source> {
-    [renderer::SHADERS, assets::MIPS, terrain::SHADERS, airplane::SHADERS].concat()
+    [picture::SHADERS, assets::MIPS, terrain::SHADERS, airplane::SHADERS].concat()
 }

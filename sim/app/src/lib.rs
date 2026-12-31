@@ -138,6 +138,10 @@ impl Simulator {
     pub fn set_quality(&mut self, level: &str, scale: f32, budget: f32) {
         self.renderer.set_quality(Quality { level: Level::named(level), scale, budget });
     }
+    /// For a scene that stands still (`advance` not called): the frames are averaged, and after a second or so are as sharp and smooth as can be.
+    pub fn set_still(&mut self, still: bool) {
+        self.renderer.still = still;
+    }
     /// What each pass of a frame takes on the GPU, as text. From the first call on, the layers' share is told apart.
     pub fn times(&mut self) -> String {
         self.renderer.times()

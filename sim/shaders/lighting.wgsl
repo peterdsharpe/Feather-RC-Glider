@@ -4,20 +4,113 @@
 @group(1) @binding(1) var g_normal: texture_2d<f32>;
 @group(1) @binding(2) var g_matter: texture_2d<f32>;
 @group(1) @binding(3) var g_depth: texture_depth_2d;
-@group(1) @binding(4) var occlusion: texture_2d<f32>; // Ambient, from the depth (shaders/occlusion.wgsl)
+@group(1) @binding(4) var around_light: texture_2d<f32>;   // shaders/occlusion.wgsl, settled, at half the size
+@group(1) @binding(5) var around_open: texture_2d<f32>;
+@group(1) @binding(6) var picture_before: texture_2d<f32>;
 
 @vertex fn vs(@builtin(vertex_index) i: u32) -> Full { return full_triangle(i); }
+
+fn depth_at(uv: vec2f) -> f32 { return textureLoad(g_depth, clamp(vec2i(uv * globals.size.xy), vec2i(0), vec2i(globals.size.xy) - 1), 0); }
+
+// What is too small for the shadow map: a short way toward the light through the picture's depth
+fn contact(rel: vec3f, normal: vec3f, noise: f32) -> f32 {
+  let z = along_view(rel);
+  let long = clamp(z * 0.045, 0.02, 3.0);
+  let start = rel + normal * z * 0.0012;
+  let a = to_screen(start);
+  let b = to_screen(way_end(start, globals.light.xyz, long));
+  let steps = 6 + 3 * i32(globals.picture.x);
+  for (var k = 0; k < steps; k++) {
+    let t = (f32(k) + 0.2 + 0.8 * noise) / f32(steps);
+    let p = mix(a, b, t);
+    if (any(p.xy < vec2f(0.0)) || any(p.xy > vec2f(1.0))) { return 1.0; }
+    let d = depth_at(p.xy);
+    if (d > p.z * 1.0008) {
+      if (globals.lens.z / p.z - globals.lens.z / d < long * 0.3) { return smoothstep(0.6, 1.0, t); }
+    }
+  }
+  return 1.0;
+}
+
+// What stands in a mirrored ray, from the last picture; and how surely
+fn mirror_ray(rel: vec3f, ray: vec3f, noise: f32) -> vec4f {
+  let z = along_view(rel);
+  let a = to_screen(rel);
+  let b = to_screen(way_end(rel, ray, 40.0 + 6.0 * z));
+  let steps = 12 + 12 * i32(globals.picture.x);
+  var last = 0.0;
+  for (var k = 0; k < steps; k++) {
+    let s = (f32(k) + noise) / f32(steps);
+    let t = s * s;
+    let p = mix(a, b, t);
+    if (any(p.xy < vec2f(0.0)) || any(p.xy > vec2f(1.0))) { return vec4f(0.0); }
+    let d = depth_at(p.xy);
+    if (d > p.z) {
+      var low = last;
+      var high = t;
+      for (var i = 0; i < 5; i++) {
+        let m = 0.5 * (low + high);
+        let q = mix(a, b, m);
+        if (depth_at(q.xy) > q.z) { high = m; } else { low = m; }
+      }
+      let q = mix(a, b, high);
+      let behind = globals.lens.z / q.z - globals.lens.z / depth_at(q.xy);
+      if (behind < (globals.lens.z / q.z) * 0.03 + 0.05 && high > 1e-4) {
+        let was = uv_before(rel_of(q.xy, q.z), vec3f(0.0));
+        let edge = min(was, 1.0 - was);
+        let sure = smoothstep(0.0, 0.08, min(edge.x, edge.y));
+        return vec4f(min(textureSampleLevel(picture_before, samp, was, 0.0).rgb, vec3f(200.0)), sure);
+      }
+    }
+    last = t;
+  }
+  return vec4f(0.0);
+}
+
+// The four half-size neighbours, those on the same surface
+fn around_at(uv: vec2f, z: f32, normal: vec3f) -> Around {
+  let size = vec2i(textureDimensions(around_light));
+  let at = uv * vec2f(size) - 0.5;
+  let f = fract(at);
+  var light = vec4f(0.0);
+  var open = vec3f(0.0);
+  var weight = 0.0;
+  for (var k = 0; k < 4; k++) {
+    let o = vec2i(k & 1, k >> 1);
+    let q = clamp(vec2i(floor(at)) + o, vec2i(0), size - 1);
+    let b = textureLoad(around_open, q, 0);
+    let bent = oct_decode(b.xy);
+    let w = (mix(1.0 - f.x, f.x, f32(o.x)) * mix(1.0 - f.y, f.y, f32(o.y)) + 0.01) * (exp(-abs(b.z - z) / z * 80.0) + 1e-4) * (saturate(dot(bent, normal)) + 0.02);
+    light += textureLoad(around_light, q, 0) * w;
+    open += bent * w;
+    weight += w;
+  }
+  light /= weight;
+  return Around(light.a, normalize(open + normal * weight * 0.5), light.rgb, vec4f(0.0));
+}
 
 @fragment fn fs(v: Full) -> @location(0) vec4f {
   let pixel = vec2u(v.position.xy);
   let depth = textureLoad(g_depth, pixel, 0);
-  if (depth == 0.0) { return vec4f(sky_luminance(ray_of(v.uv), true), 0.0); }
+  if (depth == 0.0) { return vec4f(min(sky_luminance(ray_of(v.uv), true), vec3f(65000.0)), 0.0); }
   let rel = rel_of(v.uv, depth);
   let a = textureLoad(g_albedo, pixel, 0);
   let n = textureLoad(g_normal, pixel, 0);
   let m = textureLoad(g_matter, pixel, 0);
   let s = Surface(a.rgb, oct_decode(n.xy), n.z, m.x, a.a, m.y, m.z, u32(round(n.w * 3.0)));
-  let ambient = min(s.occlusion, textureLoad(occlusion, pixel, 0).x);
-  let sun = sun_light(rel) * cloud_light(rel) * sun_visibility(rel, s.normal, pixel);
-  return vec4f(through_air(shade(s, normalize(-rel), sun, ambient), rel, v.uv), 1.0);
+  let view = normalize(-rel);
+  let noise = noise_at(pixel);
+  var around = around_at(v.uv, globals.lens.z / depth, s.normal);
+  around.sky = min(around.sky, s.occlusion);
+  if (s.roughness < 0.3 || s.coat > 0.0) {
+    around.mirror = mirror_ray(rel + s.normal * length(rel) * 0.001, reflect(-view, s.normal), noise.y);
+    around.mirror.a *= max(smoothstep(0.3, 0.15, s.roughness), s.coat);
+  }
+  var sun = sun_light(rel) * cloud_light(rel);
+  if (sun.g > 0.0 && (dot(s.normal, globals.light.xyz) > 0.0 || s.kind == KIND_LEAF)) {
+    let seen = sun_visibility(rel, s.normal, pixel);
+    sun *= seen;
+    if (seen > 0.0) { sun *= contact(rel, s.normal, noise.w); }
+  }
+  return vec4f(through_air(shade_in(s, view, sun, around), rel, v.uv), 1.0);
 }

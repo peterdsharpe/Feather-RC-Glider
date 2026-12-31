@@ -1,0 +1,205 @@
+//! From the G-buffer to the screen: the passes over the whole picture, and the textures between them.
+
+use crate::{
+    eye::Eye,
+    frame::Layouts,
+    gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, GBUFFER, HDR},
+    renderer::begin,
+    times::Times,
+};
+use wgpu::{BindingResource::TextureView as T, TextureFormat::R32Float};
+
+pub const SHADERS: &[Source] = &[DEPTHS, OCCLUSION, SETTLE, LIGHTING, TEMPORAL, LENS, GLARE, METER, POST];
+const DEPTHS: Source = wgsl!("common.wgsl", "depths.wgsl");
+const OCCLUSION: Source = wgsl!("common.wgsl", "occlusion.wgsl");
+const SETTLE: Source = wgsl!("common.wgsl", "settle.wgsl");
+const LIGHTING: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "screen.wgsl", "lighting.wgsl");
+const TEMPORAL: Source = wgsl!("common.wgsl", "temporal.wgsl");
+const LENS: Source = wgsl!("common.wgsl", "lens.wgsl");
+const GLARE: Source = wgsl!("common.wgsl", "glare.wgsl");
+const METER: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "meter.wgsl");
+const POST: Source = wgsl!("common.wgsl", "post.wgsl");
+
+/// Sizes of the half-size depth, and of the glare: from half the canvas down to 1/128.
+const DEPTH_MIPS: u32 = 5;
+const GLARE_SIZES: usize = 7;
+/// Which size of the glare is counted for the exposure.
+const METERED: usize = 3;
+
+/// A pass over the whole of its targets.
+struct Step {
+    label: &'static str,
+    layout: wgpu::BindGroupLayout,
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl Step {
+    fn new(gpu: &Gpu, layouts: &Layouts, label: &'static str, source: Source, fs: &str, bindings: &[wgpu::BindingType], targets: &'static [wgpu::TextureFormat]) -> Self {
+        let layout = gpu.layout(label, wgpu::ShaderStages::FRAGMENT, bindings);
+        let pipeline = gpu.draw(Draw { label, source, layouts: &[&layouts.world, &layout], fs: Some(fs), into: Into::Targets(targets), ..Default::default() });
+        Self { label, layout, pipeline }
+    }
+    fn group(&self, gpu: &Gpu, resources: &[wgpu::BindingResource]) -> wgpu::BindGroup {
+        gpu.group(self.label, &self.layout, resources)
+    }
+    fn run(&self, encoder: &mut wgpu::CommandEncoder, world: &wgpu::BindGroup, group: &wgpu::BindGroup, targets: &[&wgpu::TextureView]) {
+        let colors: Vec<_> = targets.iter().map(|&t| (t, true)).collect();
+        let mut pass = begin(encoder, self.label, &colors, None);
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, world, &[]);
+        pass.set_bind_group(1, group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+}
+
+pub struct Picture {
+    depths_first: Step,
+    depths_next: Step,
+    occlusion: Step,
+    settle: Step,
+    lighting: Step,
+    temporal: Step,
+    lens: Step,
+    glare_first: Step,
+    glare_down: Step,
+    glare_up: Step,
+    post: Step,
+    meter_layout: wgpu::BindGroupLayout,
+    meter: wgpu::ComputePipeline,
+}
+
+/// The textures of a size of the picture, and the passes' groups of them. Where there are two, the frames take turns: one is the last frame's.
+pub struct Targets {
+    /// Of the picture as rendered, and of the canvas.
+    pub size: (u32, u32),
+    pub out: (u32, u32),
+    pub gbuffer: [wgpu::TextureView; 4],
+    pub depth: wgpu::TextureView,
+    pub lit: wgpu::TextureView,
+    depths: Vec<wgpu::TextureView>,
+    raw: [wgpu::TextureView; 2],
+    around: [[wgpu::TextureView; 2]; 2],
+    history: [wgpu::TextureView; 2],
+    seen: wgpu::TextureView,
+    down: Vec<wgpu::TextureView>,
+    up: Vec<wgpu::TextureView>,
+    metered: (u32, u32),
+    depths_groups: Vec<wgpu::BindGroup>,
+    occlusion_groups: [wgpu::BindGroup; 2],
+    settle_groups: [wgpu::BindGroup; 2],
+    lighting_groups: [wgpu::BindGroup; 2],
+    temporal_groups: [wgpu::BindGroup; 2],
+    lens_groups: [wgpu::BindGroup; 2],
+    glare_groups: Vec<wgpu::BindGroup>,
+    up_groups: Vec<wgpu::BindGroup>,
+    post_group: wgpu::BindGroup,
+    meter_group: wgpu::BindGroup,
+}
+
+impl Picture {
+    pub fn new(gpu: &Gpu, layouts: &Layouts) -> Self {
+        use bind::{DEPTH, EXACT, TEXTURE};
+        let step = |label, source, fs: &str, bindings: &[wgpu::BindingType], targets| Step::new(gpu, layouts, label, source, fs, bindings, targets);
+        let meter_layout = gpu.layout("meter", wgpu::ShaderStages::COMPUTE, &[bind::WRITE, TEXTURE]);
+        Self {
+            depths_first: step("depths", DEPTHS, "first", &[DEPTH], &[R32Float]),
+            depths_next: step("depths", DEPTHS, "next", &[DEPTH, EXACT], &[R32Float]),
+            occlusion: step("around", OCCLUSION, "fs", &[EXACT, TEXTURE, TEXTURE], &[HDR, HDR]),
+            settle: step("around, settled", SETTLE, "fs", &[TEXTURE; 5], &[HDR, HDR]),
+            lighting: step("lighting", LIGHTING, "fs", &[TEXTURE, TEXTURE, TEXTURE, DEPTH, TEXTURE, TEXTURE, TEXTURE], &[HDR]),
+            temporal: step("temporal", TEMPORAL, "fs", &[TEXTURE, TEXTURE, TEXTURE, DEPTH], &[HDR]),
+            lens: step("lens", LENS, "fs", &[TEXTURE, TEXTURE, DEPTH], &[HDR]),
+            glare_first: step("glare", GLARE, "first", &[TEXTURE], &[HDR]),
+            glare_down: step("glare", GLARE, "down", &[TEXTURE], &[HDR]),
+            glare_up: step("glare", GLARE, "up", &[TEXTURE, TEXTURE], &[HDR]),
+            post: step("post", POST, "fs", &[TEXTURE, TEXTURE], match gpu.screen {
+                wgpu::TextureFormat::Rgba8Unorm => &[wgpu::TextureFormat::Rgba8Unorm],
+                wgpu::TextureFormat::Rgba16Float => &[wgpu::TextureFormat::Rgba16Float],
+                _ => &[wgpu::TextureFormat::Bgra8Unorm],
+            }),
+            meter: gpu.compute("meter", METER, &[&layouts.world, &meter_layout], "count"),
+            meter_layout,
+        }
+    }
+
+    /// `kept`: the targets before, whose last frames go on being used if the canvas has the same size.
+    pub fn targets(&self, gpu: &Gpu, eye: &Eye, out: (u32, u32), scale: f32, kept: Option<&Targets>) -> Targets {
+        let out = (out.0.max(8), out.1.max(8));
+        let size = (((out.0 as f32 * scale) as u32).max(8), ((out.1 as f32 * scale) as u32).max(8));
+        let draw = wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let target = |label, size, format| view(&gpu.target(label, size, format, draw));
+        let halved = |size: (u32, u32), n: u32| ((size.0 >> n).max(1), (size.1 >> n).max(1));
+        let gbuffer = GBUFFER.map(|f| target("gbuffer", size, f));
+        let depth = target("depth", size, DEPTH);
+        let lit = target("lit", size, HDR);
+        let half = halved(size, 1);
+        let mips = DEPTH_MIPS.min(half.0.min(half.1).ilog2() + 1);
+        let depths_texture = gpu.texture("depths", (half.0, half.1, 1), wgpu::TextureDimension::D2, mips, R32Float, draw | wgpu::TextureUsages::TEXTURE_BINDING);
+        let depths: Vec<_> = (0..mips).map(|i| depths_texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: i, mip_level_count: Some(1), ..Default::default() })).collect();
+        let raw = [target("around", half, HDR), target("around, open", half, HDR)];
+        let around = [0, 1].map(|_| [target("around, settled", half, HDR), target("around, open, settled", half, HDR)]);
+        let (history, seen) = match kept {
+            Some(k) if k.out == out => (k.history.clone(), k.seen.clone()),
+            _ => ([target("history", out, HDR), target("history", out, HDR)], target("seen", out, HDR)),
+        };
+        let sizes: Vec<_> = (1..=GLARE_SIZES as u32).map(|n| halved(out, n)).collect();
+        let down: Vec<_> = sizes.iter().map(|&s| target("glare", s, HDR)).collect();
+        let up: Vec<_> = sizes[..GLARE_SIZES - 1].iter().map(|&s| target("glare, summed", s, HDR)).collect();
+
+        let g = &gbuffer;
+        let all_depths = view(&depths_texture);
+        let mut depths_groups = vec![self.depths_first.group(gpu, &[T(&depth)])];
+        depths_groups.extend(depths[..depths.len() - 1].iter().map(|finer| self.depths_next.group(gpu, &[T(&depth), T(finer)])));
+        let glare_groups = (0..GLARE_SIZES).map(|i| if i == 0 { self.glare_first.group(gpu, &[T(&seen)]) } else { self.glare_down.group(gpu, &[T(&down[i - 1])]) }).collect();
+        let up_groups = (0..GLARE_SIZES - 1).map(|i| self.glare_up.group(gpu, &[T(&down[i]), T(up.get(i + 1).unwrap_or(&down[GLARE_SIZES - 1]))])).collect();
+        Targets {
+            occlusion_groups: [1, 0].map(|last: usize| self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&history[last])])),
+            settle_groups: [1, 0].map(|last: usize| self.settle.group(gpu, &[T(&raw[0]), T(&raw[1]), T(&around[last][0]), T(&around[last][1]), T(&g[3])])),
+            lighting_groups: [0, 1].map(|k: usize| self.lighting.group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&around[k][0]), T(&around[k][1]), T(&history[1 - k])])),
+            temporal_groups: [1, 0].map(|last: usize| self.temporal.group(gpu, &[T(&lit), T(&history[last]), T(&g[3]), T(&depth)])),
+            lens_groups: [0, 1].map(|k: usize| self.lens.group(gpu, &[T(&history[k]), T(&g[3]), T(&depth)])),
+            post_group: self.post.group(gpu, &[T(&seen), T(&up[0])]),
+            meter_group: gpu.group("meter", &self.meter_layout, &[eye.meter.as_entire_binding(), T(&down[METERED])]),
+            metered: sizes[METERED],
+            size, out, gbuffer, depth, lit, depths, raw, around, history, seen, down, up, depths_groups, glare_groups, up_groups,
+        }
+    }
+
+    /// What surrounds each point, and the light on all that is opaque. `k`: whose turn it is of the two.
+    pub fn light(&self, encoder: &mut wgpu::CommandEncoder, times: &mut Times, world: &wgpu::BindGroup, t: &Targets, k: usize) {
+        for (i, (group, target)) in t.depths_groups.iter().zip(&t.depths).enumerate() {
+            if i == 0 { &self.depths_first } else { &self.depths_next }.run(encoder, world, group, &[target]);
+        }
+        self.occlusion.run(encoder, world, &t.occlusion_groups[k], &t.raw.each_ref());
+        self.settle.run(encoder, world, &t.settle_groups[k], &t.around[k].each_ref());
+        times.mark(encoder, "around");
+        self.lighting.run(encoder, world, &t.lighting_groups[k], &[&t.lit]);
+        times.mark(encoder, "lighting");
+    }
+
+    /// From the lit picture to the screen.
+    pub fn finish(&self, encoder: &mut wgpu::CommandEncoder, times: &mut Times, world: &wgpu::BindGroup, t: &Targets, k: usize, eye: &mut Eye, screen: &wgpu::TextureView) {
+        self.temporal.run(encoder, world, &t.temporal_groups[k], &[&t.history[k]]);
+        times.mark(encoder, "temporal");
+        self.lens.run(encoder, world, &t.lens_groups[k], &[&t.seen]);
+        times.mark(encoder, "lens");
+        for (i, (group, target)) in t.glare_groups.iter().zip(&t.down).enumerate() {
+            if i == 0 { &self.glare_first } else { &self.glare_down }.run(encoder, world, group, &[target]);
+        }
+        for (group, target) in t.up_groups.iter().zip(&t.up).rev() {
+            self.glare_up.run(encoder, world, group, &[target]);
+        }
+        times.mark(encoder, "glare");
+        encoder.clear_buffer(&eye.meter, 0, None);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor { label: Some("meter"), timestamp_writes: None });
+            pass.set_pipeline(&self.meter);
+            pass.set_bind_group(0, world, &[]);
+            pass.set_bind_group(1, &t.meter_group, &[]);
+            pass.dispatch_workgroups(t.metered.0.div_ceil(8), t.metered.1.div_ceil(8), 1);
+        }
+        eye.copy(encoder);
+        self.post.run(encoder, world, &t.post_group, &[screen]);
+        times.mark(encoder, "post");
+    }
+}
