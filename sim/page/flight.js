@@ -127,7 +127,7 @@ window.FeatherSimulator = (function () {
       if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
       this.thermal = lift.length ? { x: lift[1] * Math.sin(lift[0] * DEG), y: lift[1] * Math.cos(lift[0] * DEG) } : null;
       this.pause(false);
-      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, guided: 0, target: null, best: null });
+      Object.assign(this, { ready: true, log: [], m: {}, smooth: {}, landed: 0, began: null, guided: 0, lift: null, target: null, best: null });
       this.sim.launch(s.height, speed, high ? -4 : s.pitch, this.heading);
       if (this.lesson && this.lesson.target) {
         const h = this.heading * DEG, far = s.downwind || 60;
@@ -199,11 +199,13 @@ window.FeatherSimulator = (function () {
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
       if (this.spanPane.el.classList.contains('open') && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
       const mark = this.target || this.thermal;
-      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 6) this.thermal = null; // Found: from here on the energy rate leads
-      if (this.lesson && this.lesson.guide && !this.ready && t.time > (this.guided || 0) + 3) { // Out of the lift, the mark goes to the best that is within reach
+      const guide = this.lesson && this.lesson.guide && !this.ready;
+      if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 6) { this.lift = this.thermal; this.thermal = null; } // Found: from here on the energy rate leads
+      if (guide && t.time > this.guided + 2) { // Out of the lift, the mark leads back to it, or to the best within reach
         this.guided = t.time;
-        const q = this.recent(5), lifts = q.length > 20 && q.reduce((s, p) => s + p.netto, 0) / q.length > 0.12, at = lifts ? [] : this.sim.lift_near();
-        if (at.length || lifts) this.thermal = at.length ? { x: at[0], y: at[1] } : null;
+        const q = this.recent(5), was = this.thermal || this.lift, at = this.sim.lift_near(was && was.x, was && was.y), lifts = q.length > 20 && q.reduce((s, p) => s + p.netto, 0) / q.length > 0.12;
+        this.lift = at.length ? { x: at[0], y: at[1] } : null;
+        this.thermal = lifts ? null : this.lift;
       }
       t.toward = mark ? Math.atan2(mark.x - t.x, mark.y - t.y) / DEG : null;
       this.learn(t);

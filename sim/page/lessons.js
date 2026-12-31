@@ -85,11 +85,11 @@
     },
     {
       id: 'thermal', name: 'Finding a thermal', aim: 'Gain 20 m in rising air, without the motor. The green mark on the heading scale leads you to it.', lift: true, guide: true,
-      watch: 'The hollow mark beside “Energy rate”: it shows whether the air itself rises. When it goes up, wait two seconds and circle. While the lift grows, bank less; when it fades, bank more. Key X draws the air’s motion.', weather: { hour: 11.5, wind_speed: 0.6, turbulence: 0.6, thermals: 1 }, start: { height: 80 }, view: 'chase', last: 420, open: ['energy', 'map'],
+      watch: 'The hollow mark beside “Energy rate”: it shows whether the air itself rises. When it goes up, wait two seconds and circle. While the lift grows, bank less; when it fades, bank more. Key X draws the air’s motion.', weather: { hour: 10.5, wind_speed: 0.5, turbulence: 0.5, thermals: 1 }, start: { height: 100 }, view: 'chase', last: 500, open: ['energy', 'map'],
       hint: (t, s) => { const p = s.recent(4), was = mean(p.slice(0, 15), 'netto'), now = mean(p.slice(-12), 'netto'), turns = Math.abs(t.bank) > 12; return t.throttle > 0.05 ? 'Without the motor: close the throttle.' : s.thermal && !(now > 0.3) ? 'Steer to the green mark on the heading scale: the air rises there.' : now > 0.12 && !turns ? 'Rising air: circle here.' : turns && now > was + 0.12 ? 'The lift grows: a little less bank.' : turns && now < was - 0.12 ? 'The lift fades: more bank, back to where it was strong.' : turns && now > 0.1 ? 'Good: keep circling.' : turns && now < -0.1 ? 'Sinking air: fly straight, and look elsewhere.' : 'Fly straight, and watch for rising air: over dry, sunny ground, and downwind of it.'; },
       step: (t, s) => { s.m.low = Math.min(s.m.low ?? t.energy, t.energy); if (t.throttle > 0.05) s.m.low = t.energy; s.m.gain = Math.max(s.m.gain || 0, t.energy - s.m.low); return clamp(s.m.gain / 20, 0, 1); },
       over: (t, s) => s.m.gain >= 20 || down(t),
-      judge: s => [['Height gained', m1(s.m.gain || 0), '20 m', s.m.gain >= 20], ['Best 10 s', ms(Math.max(...s.log.map((p, k) => (k >= 100 ? (p.energy - s.log[k - 100].energy) / 10 : -9)))), '', true]],
+      judge: s => [['Height gained', m1(s.m.gain || 0), '20 m', s.m.gain >= 20], ['Best 10 s', ms(s.log.length > 100 ? Math.max(...s.log.slice(100).map((p, k) => (p.energy - s.log[k].energy) / 10)) : NaN), '', true]],
     },
     {
       id: 'land', name: 'Landing on the spot', aim: 'Land within 10 m of the middle of the ring, into the wind, without the motor.',
@@ -109,9 +109,9 @@
       },
     },
     {
-      id: 'soar', name: 'Soaring', aim: 'Stay up for five minutes from 80 m, without the motor. The green mark on the heading scale leads you to rising air.', lift: true, guide: true, minutes: 5,
+      id: 'soar', name: 'Soaring', aim: 'Stay up for five minutes from 100 m, without the motor. The green mark on the heading scale leads you to rising air.', lift: true, guide: true, minutes: 5,
       again: { aim: 'You have stayed up for five minutes. Now ten, without the motor, and without the green mark after the first thermal.', guide: false, minutes: 10, last: 620 },
-      watch: 'The hollow mark beside “Energy rate”. In rising air, circle at the speed of least sink. In sinking air, fly faster until you are out of it.', weather: { hour: 11.5, wind_speed: 0.6, turbulence: 0.6, thermals: 1 }, start: { height: 80 }, view: 'chase', last: 320, open: ['energy', 'map'],
+      watch: 'The hollow mark beside “Energy rate”. In rising air, circle at the speed of least sink. In sinking air, fly faster until you are out of it.', weather: { hour: 10.5, wind_speed: 0.5, turbulence: 0.5, thermals: 1 }, start: { height: 100 }, view: 'chase', last: 320, open: ['energy', 'map'],
       hint: (t, s) => (t.throttle > 0.05 ? 'Without the motor: close the throttle.' : t.netto > 0.15 ? 'Rising air: circle, and stay in it.' : s.thermal ? 'Steer to the green mark on the heading scale: the air rises there.' : t.netto < -0.2 ? 'Sinking air: fly a little faster, and out of it.' : `${fix(Math.max(0, s.lesson.minutes - t.time / 60), 1)} minutes to go. In still air your height would last ${fix(Math.max(0, t.height) / s.known.least.sink / 60, 1)}.`),
       step: (t, s) => clamp(t.time / 60 / s.lesson.minutes, 0, 1),
       over: (t, s) => t.time >= 60 * s.lesson.minutes || down(t),
