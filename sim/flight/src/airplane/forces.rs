@@ -36,7 +36,7 @@ const KUESSNER: [(f64, f64); 2] = [(0.5, 0.13), (0.5, 1.0)];
 const PRESSURE_TIME: f64 = 1.7;
 const SEPARATION_TIME: f64 = 3.0;
 const AFT_TIME: f64 = 0.005;
-const AFT_MOST: f64 = 0.174_533; // The design's bound on the flap model [rad]
+pub const AFT_MOST: f64 = 0.174_533; // The design's bound on the flap model [rad]
 
 /// What is integrated: the airplane's place and motion, its shape, and the flow's memory.
 #[derive(Clone, Debug)]

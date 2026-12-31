@@ -231,9 +231,12 @@ impl Airplane {
             };
             air + mix(self.wash[0][i], self.wash[1][i], g)
         });
-        // Between the design's two airs, by the gusts' rms: 0.1 m/s is ordinary air, none very smooth (judged)
-        let smooth = (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0);
-        Around { density: self.density, viscosity: self.viscosity, wind, gusts, smooth }
+        Around { density: self.density, viscosity: self.viscosity, wind, gusts, smooth: self.smooth() }
+    }
+
+    /// Where the air is between the design's two, by the gusts' rms: 0 at 0.1 m/s, ordinary air; 1 at none, very smooth (judged).
+    fn smooth(&self) -> f64 {
+        (1.0 - self.roughness.sqrt() / 0.1).clamp(0.0, 1.0)
     }
 
     fn setting(&self) -> Setting {
@@ -385,8 +388,16 @@ impl Airplane {
             let far = if i % 4 < 2 { 0.3 } else { 0.5 }; // [m], [rad]
             f[6 + i] -= s.stiffness[i] * m.flex[i] * (m.flex[i] / far).powi(2);
         }
+        // What flexes is thrown outward by the turning, and as it moves in the turning airplane it is swung aside, which the whole airplane must take
         for lump in &s.lumps {
-            let out = m.rates.cross(m.rates.cross(lump.piece.at)) * lump.mass;
+            let flexing: DVec3 = lump.piece.modes.iter().map(|mode| mode.shift * m.flexing[mode.way]).sum();
+            let swung = m.rates.cross(flexing) * (2.0 * lump.mass);
+            let taken = lump.piece.at.cross(swung);
+            for k in 0..3 {
+                f[k] -= swung[k];
+                f[3 + k] -= taken[k];
+            }
+            let out = m.rates.cross(m.rates.cross(lump.piece.at)) * lump.mass + swung;
             for mode in &lump.piece.modes {
                 f[6 + mode.way] -= mode.shift.dot(out);
             }
@@ -477,6 +488,7 @@ impl Airplane {
         let mut f = {
             self.motion.attitude = halfway.attitude;
             self.motion.rates = halfway.rates;
+            self.motion.flexing = halfway.flexing;
             self.free(&out)
         };
         for i in 0..FLEX {
@@ -752,6 +764,7 @@ impl Airplane {
             wind_z: wind.z as f32,
             density: self.density as f32,
             gust_rms: self.roughness.sqrt() as f32,
+            smooth: self.smooth() as f32,
             phase: if !self.damage.is_empty() { 3.0 } else if self.touches.resting(m) { 2.0 } else { 1.0 },
             distance: m.position.distance(DVec3::Z * (ground.height(0.0, 0.0) + 1.7)) as f32, // From the pilot's eyes
         }

@@ -6,6 +6,7 @@
 use glam::DVec3;
 use std::f64::consts::PI;
 
+use super::shape::STEP;
 use super::tables::{interpolate, Power};
 
 /// A lithium-polymer cell's open voltage by its charge left (a typical curve of cells at rest; the design's 3.7 V is its mean under use).
@@ -45,7 +46,7 @@ pub struct Motor {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pull {
     pub thrust: f64,
-    /// Of the air on the propeller, against its turning, and of the motor on it [N m].
+    /// Of the air on the propeller, against its turning, and of the motor on it, its friction taken off [N m]: the airplane gets the second the other way.
     pub drag: f64,
     pub torque: f64,
 }
@@ -92,19 +93,20 @@ impl Motor {
         let duty = if self.cut { 0.0 } else { throttle };
         // The ESC has no brake: it never draws current back
         let current = ((duty * volts - self.speed / p.kv) / (p.resistance + duty * duty * p.battery_resistance)).max(0.0);
-        (Pull { thrust, drag, torque: current / p.kv }, current * duty)
+        // The friction takes no more than what turns, so that it can bring the rotor to rest within a step
+        let turning = self.speed * inertia(p, self.fold) / STEP + current / p.kv - drag;
+        let friction = (p.no_load_current / p.kv).min(turning.abs()) * turning.signum();
+        (Pull { thrust, drag, torque: current / p.kv - friction }, current * duty)
     }
 
     /// `battery`: the motor's current from the cell. [A]
     pub fn advance(&mut self, p: &Power, pull: &Pull, battery: f64, [along, density, throttle]: [f64; 3]) {
-        let dt = super::shape::STEP;
+        let dt = STEP;
         self.current = battery + p.avionics_current;
         self.voltage = open_voltage(1.0 - self.used / p.capacity) - self.current * p.battery_resistance;
         self.used = (self.used + self.current * dt).min(p.capacity);
         self.cut = (self.cut || self.voltage < CUTOFF) && throttle > 0.0;
-        let friction = p.no_load_current / p.kv;
-        let speed = self.speed + (pull.torque - pull.drag) / inertia(p, self.fold) * dt;
-        self.speed = (speed.abs() - friction / inertia(p, self.fold) * dt).max(0.0) * speed.signum();
+        self.speed += (pull.torque - pull.drag) / inertia(p, self.fold) * dt;
         self.angle = (self.angle + self.speed * dt).rem_euclid(2.0 * PI);
         let target = if p.folding && self.speed.abs() < FOLDS { 1.0 } else { 0.0 };
         self.fold += (target - self.fold) * dt / FOLD_TIME;

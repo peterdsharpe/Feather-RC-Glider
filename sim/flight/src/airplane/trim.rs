@@ -76,7 +76,7 @@ fn solve(airplane: &mut Airplane, speed: f64, bank: f64, mut x: Unknowns, slopes
         let size = r.iter().map(|r| r * r).sum::<f64>().sqrt();
         if size < 2e-4 {
             let travel = airplane.shape.tables.header.servo.travel;
-            return (x[3].abs() + x[4].abs() < travel * 1.2 && x[0].abs() < 0.5).then_some(x);
+            return (x[3].abs() + x[4].abs() < travel && x[0].abs() < 0.5).then_some(x);
         }
         if size > before && fresh {
             // Over a jump of the lift: half the way
@@ -126,19 +126,24 @@ fn steady(airplane: &Airplane, speed: f64, bank: f64, x: &Unknowns) -> Steady {
     }
 }
 
-fn at_rest(density: f64, speed: f64) -> Airplane {
+/// The gusts' mean square [m^2/s^2] in the design's two airs, as `Airplane::smooth` tells them apart.
+const ORDINARY: f64 = 0.01;
+const VERY_SMOOTH: f64 = 0.0;
+
+fn at_rest(density: f64, speed: f64, roughness: f64) -> Airplane {
     let air = still(density);
     let mut airplane = Airplane::flying(DVec3::ZERO, DVec3::Y * speed, attitude(0.0, 0.0, 0.0), DVec3::ZERO, &air, 0.0);
-    airplane.roughness = 0.01; // Ordinary air
+    airplane.roughness = roughness;
     airplane
 }
 
-/// Steady flights at `bank` [rad] in air of `density` [kg/m^3], from just above the stall to three times as fast: 60 of them, fewer where none can be flown.
-pub fn trimmed(density: f64, bank: f64) -> Vec<Steady> {
+/// Steady flights at `bank` [rad] in air of `density` [kg/m^3], ordinary or very smooth, from just above the stall to three times as fast: at 60 speeds, the same
+/// in both airs, but for those where none can be flown.
+pub fn trimmed(density: f64, bank: f64, very_smooth: bool) -> Vec<Steady> {
     let lift = (density * 0.5 * reference().area).recip() * reference().mass * G / bank.cos();
     let (slow, fast) = ((lift / 1.05).sqrt(), 3.0 * (lift / 1.05).sqrt());
     let speeds: Vec<f64> = (0..60).map(|k| slow * (fast / slow).powf(k as f64 / 59.0)).collect();
-    let mut airplane = at_rest(density, speeds[0]);
+    let mut airplane = at_rest(density, speeds[0], if very_smooth { VERY_SMOOTH } else { ORDINARY });
     let Some((start, first)) = [18, 21, 24, 15, 12, 30].into_iter().find_map(|k| Some((k, led_to(&mut airplane, speeds[k], bank)?))) else { return vec![] };
     let mut found = vec![];
     for order in [(start..60).collect::<Vec<_>>(), (0..start).rev().collect()] {
@@ -176,10 +181,24 @@ fn led_to(airplane: &mut Airplane, speed: f64, bank: f64) -> Option<Unknowns> {
     Some(x)
 }
 
-/// The steady flight at a speed and a bank.
+/// The steady flight at a speed and a bank, in ordinary air.
 pub fn at(density: f64, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
-    let mut airplane = at_rest(density, speed);
+    of(at_rest(density, speed, ORDINARY), speed, bank)
+}
+
+/// The steady flight of this very airplane, in the air that it is in.
+pub fn of(mut airplane: Airplane, speed: f64, bank: f64) -> Option<(Steady, Airplane)> {
     let x = led_to(&mut airplane, speed, bank)?;
+    Some((steady(&airplane, speed, bank, &x), airplane))
+}
+
+/// The steady flight that is found from a guess: a steep turn has more than one.
+#[cfg(test)]
+pub fn from(density: f64, guess: &Steady) -> Option<(Steady, Airplane)> {
+    let Steady { speed, bank, .. } = *guess;
+    let mut airplane = at_rest(density, speed, ORDINARY);
+    let x = [guess.alpha, guess.beta, 0.09, guess.elevator, guess.rudder, G * bank.tan() / speed];
+    let x = solve(&mut airplane, speed, bank, x, &mut None)?;
     Some((steady(&airplane, speed, bank, &x), airplane))
 }
 
@@ -215,7 +234,7 @@ pub fn most_lift(shape: &Arc<Shape>, reynolds: f64) -> f64 {
 fn sweep(reynolds: f64) -> f64 {
     let shape = reference();
     let density = 1.225;
-    let mut airplane = at_rest(density, 2.4);
+    let mut airplane = at_rest(density, 2.4, ORDINARY);
     let speed = reynolds * airplane.viscosity / (density * shape.chord);
     let mut best = 0.0f64;
     for k in 0..14 {
