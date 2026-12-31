@@ -1,5 +1,5 @@
 // A grown tree seen from every frame's direction, for its pictures from afar: an instance a frame.
-@group(0) @binding(0) var samp_repeat: sampler;
+@group(0) @binding(0) var samp: sampler;
 @group(0) @binding(1) var<uniform> forest: Forest;
 @group(0) @binding(2) var spray_color: texture_2d_array<f32>;
 @group(0) @binding(3) var spray_normal: texture_2d_array<f32>;
@@ -26,7 +26,7 @@ struct Out {
 }
 struct Two { @location(0) albedo: vec4f, @location(1) normal: vec4f };
 @fragment fn fs(v: Out) -> Two {
-  let m = matter(vec3f(0.0), v.n, v.along, v.puff, v.uv, v.layer, v.toward);
-  if (m.alpha < 0.4) { discard; }
+  let m = matter(vec3f(0.0), v.n, v.along, v.puff, v.uv, v.layer, v.toward, 0.4);
+  if (m.alpha == 0.0) { discard; }
   return Two(vec4f(m.albedo, 1.0), vec4f(oct_encode(m.normal), 0.5 + 0.5 * v.deep, m.open));
 }

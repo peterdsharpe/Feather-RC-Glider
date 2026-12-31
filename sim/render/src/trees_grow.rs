@@ -161,7 +161,7 @@ fn conifer(c: &Conifer) -> Tree {
     let (h, r) = (c.height, c.radius);
     let bow = round(d.roll() * TAU, 0.0) * h * 0.006;
     let middle = |z: f32| bow * (PI * z / h).sin();
-    let trunk = |z: f32| 0.012 * h * (1.0 - 0.97 * (z / h).max(0.0)).powf(0.9) * (1.0 + 0.5 * (-z / 0.5).exp()) + 0.004;
+    let trunk = |z: f32| 0.012 * h * (1.0 - 0.97 * (z / h).max(0.0)).powf(0.9) * (1.0 + 0.5 * (-z.max(0.0) / 0.5).exp()) + 0.004;
     for (m, (rows, sides)) in levels.iter_mut().zip([(16, 9), (8, 5), (4, 3)]) {
         let line: Vec<_> = (0..=rows).map(|i| -1.0 + (h + 0.9) * (i as f32 / rows as f32).powf(1.2)).map(|z| (middle(z), trunk(z))).collect();
         m.tube(&line, sides, BARK, 0.35, (0.0, 0.0));
@@ -281,13 +281,13 @@ fn broadleaf(b: &Broadleaf) -> Tree {
         let a = i as f32 * 2.39996 + d.between(-0.3, 0.3);
         let lift = 1.0 - 1.25 * t; // From the top down
         let across = (1.0 - (lift * 0.92).powi(2)).max(0.0).sqrt();
-        let size = r * d.between(0.36, 0.52) * if i == 0 { 1.1 } else { 1.0 };
+        let size = r * d.between(0.26, 0.50) * if i == 0 { 1.1 } else { 1.0 };
         let center = vec3(0.0, 0.0, h * (b.base + 1.0) / 2.0) + vec3(a.cos() * across * (r - size * 0.75), a.sin() * across * (r - size * 0.75), lift * (h * (1.0 - b.base) / 2.0 - size * 0.6));
         lumps.push((center, size));
     }
     if b.stems == 1 {
         for (m, (rows, sides)) in levels.iter_mut().zip([(10, 10), (5, 6), (3, 4)]) {
-            let line: Vec<_> = (0..=rows).map(|i| i as f32 / rows as f32).map(|t| (vec3((t * 5.0).sin() * 0.012 * h, (t * 4.0).cos() * 0.01 * h, -1.0 + t * (0.8 * h + 1.0)), thick * (1.0 - 0.8 * t) * (1.0 + 0.6 * (-(t * h) / 0.5).exp()))).collect();
+            let line: Vec<_> = (0..=rows).map(|i| i as f32 / rows as f32).map(|t| (vec3((t * 5.0).sin() * 0.012 * h, (t * 4.0).cos() * 0.01 * h, -1.0 + t * (0.8 * h + 1.0)), thick * (1.0 - 0.8 * t) * (1.0 + 0.6 * (-(t * h - 1.0).max(0.0) / 0.5).exp()))).collect();
             m.tube(&line, sides, BARK + 1, 0.4, (0.0, 0.0));
         }
     }
@@ -310,7 +310,7 @@ fn broadleaf(b: &Broadleaf) -> Tree {
             let count = (5.2 * 4.0 * PI * size * size / (spray * spray)).clamp(10.0, 420.0) as usize;
             for k in 0..count {
                 let u = round(k as f32 * 2.39996, (1.0 - 1.85 * (k as f32 + 0.5) / count as f32).asin());
-                let deep = d.between(0.55, 1.06).max(d.between(0.5, 1.0));
+                let deep = d.between(0.55, 1.22) * (1.0 + 0.16 * (3.0 * u.x + 7.0 * u.y + i as f32).sin() * (5.0 * u.z).cos());
                 let p = center + u * size * deep;
                 let whole = ((p - vec3(0.0, 0.0, h * (b.base + 1.0) / 2.0)) * vec3(1.0 / r, 1.0 / r, 2.0 / (h * (1.0 - b.base)))).length();
                 let swirl = vec3(d.between(-1.0, 1.0), d.between(-1.0, 1.0), d.between(-1.0, 0.3));
@@ -349,9 +349,9 @@ pub fn trees() -> Vec<Tree> {
         spruce(16.0, 2.0, 4, 0.45, 0.05),
         spruce(9.0, 1.7, 5, 0.35, 0.02),
         spruce(4.0, 1.0, 6, 0.15, 0.015),
-        broadleaf(&Broadleaf { height: 17.0, radius: 5.6, seed: 7, layer: MAPLE, stems: 1, boughs: 15, base: 0.16, spray: 0.75 }),
-        broadleaf(&Broadleaf { height: 13.0, radius: 4.0, seed: 8, layer: MAPLE, stems: 1, boughs: 12, base: 0.2, spray: 0.7 }),
-        broadleaf(&Broadleaf { height: 7.5, radius: 2.3, seed: 9, layer: MAPLE, stems: 1, boughs: 9, base: 0.18, spray: 0.6 }),
+        broadleaf(&Broadleaf { height: 17.0, radius: 5.6, seed: 7, layer: MAPLE, stems: 1, boughs: 26, base: 0.14, spray: 0.75 }),
+        broadleaf(&Broadleaf { height: 13.0, radius: 4.0, seed: 8, layer: MAPLE, stems: 1, boughs: 20, base: 0.16, spray: 0.7 }),
+        broadleaf(&Broadleaf { height: 7.5, radius: 2.3, seed: 9, layer: MAPLE, stems: 1, boughs: 14, base: 0.14, spray: 0.6 }),
         conifer(&Conifer { height: 23.0, radius: 3.0, seed: 10, layer: LARCH, whorls: 1.1, hang: 0.45, rise: 0.05, base: 0.16 }),
         broadleaf(&Broadleaf { height: 2.6, radius: 1.7, seed: 11, layer: ALDER, stems: 6, boughs: 9, base: 0.12, spray: 0.5 }),
         broadleaf(&Broadleaf { height: 1.7, radius: 1.3, seed: 12, layer: ALDER, stems: 5, boughs: 7, base: 0.10, spray: 0.45 }),
@@ -491,19 +491,19 @@ pub fn sprays() -> Vec<(Vec<Dab>, Vec3)> {
             let mut d = Drawing { dice: layer as u32 * 977 + 3, ..Default::default() };
             let mean = match layer {
                 0 => {
-                    d.spray(start, Vec3::Y, 0.56, 1.96 / 0.58, 1, (0.015, 0.0019, 0.0011), spruce);
+                    d.spray(start, Vec3::Y, 0.56, 1.96 / 0.58, 1, (0.0155, 0.0026, 0.00055), spruce);
                     spruce
                 }
                 1 => {
-                    d.spray(start, Vec3::Y, 2.4, 1.96 / 2.45, 2, (0.022, 0.006, 0.0042), spruce);
+                    d.spray(start, Vec3::Y, 2.4, 1.96 / 2.45, 2, (0.024, 0.0085, 0.0024), spruce);
                     spruce
                 }
                 4 => {
-                    d.spray(start, Vec3::Y, 0.56, 1.96 / 0.58, 1, (0.022, 0.0016, 0.0022), larch);
+                    d.spray(start, Vec3::Y, 0.56, 1.96 / 0.58, 1, (0.024, 0.0022, 0.0011), larch);
                     larch
                 }
                 5 => {
-                    d.spray(start, Vec3::Y, 2.4, 1.96 / 2.45, 2, (0.028, 0.006, 0.0085), larch);
+                    d.spray(start, Vec3::Y, 2.4, 1.96 / 2.45, 2, (0.030, 0.008, 0.0045), larch);
                     larch
                 }
                 2 => {
@@ -543,8 +543,8 @@ mod tests {
             let wide = t.levels[0].vertices.iter().map(|v| v.p[0].hypot(v.p[1])).fold(0.0, f32::max);
             let counts = t.levels.each_ref().map(|m| m.indices.len() / 3);
             println!("{i}: {top:.1} of {} m, {wide:.1} of {} m, triangles {counts:?}", t.height, t.radius);
-            assert!((top / t.height - 1.0).abs() < 0.2 && (0.8..1.45).contains(&(wide / t.radius)));
-            assert!(counts[0] < 60_000 && counts[1] < 9000 && counts[2] < 2600);
+            assert!((top / t.height - 1.0).abs() < 0.2 && (0.8..1.6).contains(&(wide / t.radius)));
+            assert!(counts[0] < 60_000 && counts[1] < 9000 && counts[2] < 3600);
         }
     }
 

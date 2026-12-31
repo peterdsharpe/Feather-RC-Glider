@@ -25,9 +25,9 @@ struct Out {
 }
 @fragment fn fs(v: Out) -> GBuffer {
   let t = tree_of(v.what.y, trees[v.what.y]);
-  let m = matter(v.local, v.n, v.along, v.puff, v.uv, v.what.x, turned(-v.rel, -t.turn));
   let noise = noise_at(vec2u(v.position.xy));
+  let m = matter(v.local, v.n, v.along, v.puff, v.uv, v.what.x, turned(-v.rel, -t.turn), 0.25 + 0.4 * noise.x);
   let fades = select(noise.y >= -v.fade, v.fade > noise.y, v.fade > 0.0);
-  if (m.alpha < 0.25 + 0.4 * noise.x || !fades) { discard; }
+  if (m.alpha == 0.0 || !fades) { discard; }
   return gbuffer(tree_surface(m.albedo, turned(m.normal, t.turn), m.open, m.through, t), v.rel, v.moved);
 }
