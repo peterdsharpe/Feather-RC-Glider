@@ -516,9 +516,29 @@ window.FeatherSimulator = (function () {
     return name;
   }
 
+  // Most of the start is the graphics driver's: it compiles some eighty pipelines, one after another if they are asked for as wgpu does. Asked for
+  // by their asynchronous call they are compiled side by side. wgpu gets a stand-in for each, that every `setPipeline` looks into: what is needed
+  // before it is there is made at once. `featherPipelines()` waits for all of them.
+  function sideBySide() {
+    const made = [];
+    for (const kind of ['Render', 'Compute']) {
+      const name = `create${kind}Pipeline`, make = GPUDevice.prototype[name], P = window[`GPU${kind}PassEncoder`].prototype, set = P.setPipeline;
+      if (make.ours) continue;
+      GPUDevice.prototype[name] = function (what) {
+        const it = { now: () => (it.pipeline ||= make.call(this, what)) };
+        made.push(this[`${name}Async`](what).then(p => { it.pipeline ||= p; }, () => {})); // Its error comes again with `now`
+        return it;
+      };
+      GPUDevice.prototype[name].ours = true;
+      P.setPipeline = function (it) { set.call(this, it.now ? it.now() : it); };
+    }
+    if (!window.featherPipelines) window.featherPipelines = () => Promise.all(made.splice(0));
+  }
+
   // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes
   async function start(box, { files, design, kit, ended, tell }) {
     const module = window.featherModule();
+    sideBySide();
     await module({ module_or_path: files.get('app.wasm') });
     files.delete('app.wasm');
     const steady = files.get('page-polars.json'), p = design.polar;

@@ -76,6 +76,13 @@ fn mark(what: &str) {
     }
 }
 
+/// Until all pipelines are made, where the page has them made side by side (sim/page/flight.js, `sideBySide`).
+async fn pipelines() {
+    if let Ok(made) = js_sys::Reflect::get(&js_sys::global(), &"featherPipelines".into()).and_then(|f| f.dyn_into::<js_sys::Function>()).and_then(|f| f.call0(&JsValue::NULL)) {
+        let _ = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&made)).await;
+    }
+}
+
 /// The time now [ms].
 fn now() -> f64 {
     web_sys::window().and_then(|w| w.performance()).map_or(0.0, |p| p.now())
@@ -143,7 +150,11 @@ impl Simulator {
             None => probe::level(&gpu, &now).await,
         };
         mark("trial");
-        let renderer = Renderer::new(gpu, size, Quality { scale: most, level }, &mut files, &|share| tell(share * MADE)).await;
+        let renderer = Renderer::new(gpu, size, Quality { scale: most, level }, &mut files, &|share| {
+            mark(&format!("{:.0}/9", share * 9.0));
+            tell(share * MADE);
+        })
+        .await;
         mark("renderer");
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
@@ -155,6 +166,8 @@ impl Simulator {
             surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         };
         mark("air");
+        pipelines().await;
+        mark("pipelines");
         made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
         Ok(made)
     }
