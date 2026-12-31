@@ -490,7 +490,7 @@ def film_limits(params: dict, perf: dict) -> dict | None:
 
     limits = []
     try:
-        for member in ("rib_cap_wrinkling", "rib_cap_wrinkling_limit", "te_strip_buckling", "te_strip_strength", "covering_taut_1g"):
+        for member in ("rib_cap_wrinkling", "rib_cap_wrinkling_limit", "te_strip_buckling", "te_strip_tipping", "te_strip_strength", "covering_taut_1g"):
             steps = assumed * np.geomspace(0.01, 10, 61)
             signs = [margin(member, x) > 0 for x in steps]
             change = next((i for i in range(60) if signs[i] != signs[i + 1]), None)

@@ -683,3 +683,18 @@ def test_twist_moves_the_lift():
         assert onp.allclose(st.twist(ws, q, -0.08, 0.6, 1.0, a), onp.degrees(exact), atol=0.01 * onp.degrees(abs(exact).max()))
         assert onp.allclose(st.torque(ws, q, -0.08, 0.6, 1.0, a), torque, atol=0.01 * abs(torque).max())
     assert st.twist(ws, 3.4, 0.0, 0.0, 0.0, a)[-1] < -0.01
+
+
+def test_te_strip_tipping():
+    """By Ritz: with no hold of the film and no steadying it is the textbook's lateral buckling (tested by its scaling: a strip's own stiffness only, h^3 at a
+    pull so small that the film's hold is nothing); more terms change nothing; a shorter bay, a thicker strip or a weaker film each hold more."""
+    from feather.analysis import structures
+
+    strip, pull = hw.cap_stocks["strip 0.3 x 3 mm"], 7.5e-6 * 3e6
+    factor = lambda s=0.149, T=pull, q=strip, n=10: structures.te_strip_tipping_factor(s, T, 0.135, q, n)  # noqa: E731
+    assert factor(n=16) == pytest.approx(factor(), rel=0.01)
+    assert factor(T=2 * pull) == pytest.approx(factor() / 2)  # All but the strip's own grows with the pull
+    assert 0.5 < factor() < 0.9 and factor(0.106) > 1.7 and factor(q=hw.cap_stocks["strip 0.5 x 3 mm"]) > 2.5
+    # Pi / s sqrt(EI GJ) of a uniform moment, against the most of the strip's, T s^2 / 12, whose sign changes along the bay: the strip holds a few times more
+    EI, GJ = (hw.carbon_youngs_modulus * 3e-3 * 0.3e-3**3 / 12, hw.spar_shear_modulus * 3e-3 * 0.3e-3**3 / 3)
+    assert factor() * pull * 0.149**2 / 12 > np.pi / 0.149 * (EI * GJ) ** 0.5
