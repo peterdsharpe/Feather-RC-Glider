@@ -6,6 +6,7 @@ use crate::{
     airplane::to_world,
     frame::{Frame, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, HDR},
+    renderer::Level,
     grass_heads::{meshes, Vertex, KINDS},
 };
 
@@ -21,12 +22,12 @@ const HEADS_SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "heads.wgs
 const LEVELS: u32 = 8;
 const TILES: u32 = 48;
 const TILE_ROOM: u64 = 16384;
-const BLADE_ROOM: [u64; 3] = [60_000, 160_000, 400_000];
+const BLADE_ROOM: [u64; 4] = [50_000, 150_000, 300_000, 60_000];
 const HEAD_ROOM: u64 = 12_000;
 const BLADE_BYTES: u64 = 48;
 const HEAD_BYTES: u64 = 48;
-/// Vertices of a blade's strip, near to far: two a row.
-const BLADE_VERTICES: [u32; 3] = [18, 10, 6];
+/// Vertices of a blade's strip, two a row: near to far, and for the shadow.
+const BLADE_VERTICES: [u32; 4] = [14, 8, 4, 8];
 const LEAN_TEXELS: u32 = 512;
 
 #[repr(C)]
@@ -116,21 +117,20 @@ impl Grass {
         }
     }
 
-    /// Draws the first `bins` of the blades and the flowers near by, or all.
-    fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &[wgpu::RenderPipeline; 2], bins: usize, far_heads: bool) {
+    /// Draws some bins of the blades, and the flowers near by or all.
+    fn draw(&self, pass: &mut wgpu::RenderPass, pipelines: &[wgpu::RenderPipeline; 2], bins: std::ops::Range<usize>, far_heads: bool) {
         pass.set_pipeline(&pipelines[0]);
-        let mut at = 0;
-        for (i, room) in BLADE_ROOM.iter().enumerate().take(bins) {
-            pass.set_vertex_buffer(0, self.blades.slice(at * BLADE_BYTES..(at + room) * BLADE_BYTES));
+        for i in bins {
+            let at = BLADE_ROOM[..i].iter().sum::<u64>();
+            pass.set_vertex_buffer(0, self.blades.slice(at * BLADE_BYTES..(at + BLADE_ROOM[i]) * BLADE_BYTES));
             pass.draw_indirect(&self.counts, i as u64 * 16);
-            at += room;
         }
         pass.set_pipeline(&pipelines[1]);
         pass.set_vertex_buffer(1, self.meshes.slice(..));
         for i in (0..2 * KINDS).step_by(if far_heads { 1 } else { 2 }) {
             let from = i as u64 * HEAD_ROOM * HEAD_BYTES;
             pass.set_vertex_buffer(0, self.heads.slice(from..from + HEAD_ROOM * HEAD_BYTES));
-            pass.draw_indirect(&self.counts, (3 + i as u64) * 16);
+            pass.draw_indirect(&self.counts, (BLADE_ROOM.len() + i) as u64 * 16);
         }
     }
 }
@@ -143,11 +143,18 @@ impl Layer for Grass {
     fn prepare(&mut self, frame: &mut Frame) {
         let pose = &frame.scene.airplane;
         let g = frame.globals;
+        // To what distance every blade is there [m], and where the last ones end
+        let (blades, end) = match frame.quality.level {
+            Level::Low => (1.0, 120.0),
+            Level::Medium => (1.6, 200.0),
+            Level::High => (2.3, 300.0),
+            Level::Ultra => (3.5, 400.0),
+        };
         let params = Params {
             airplane: to_world(pose).inverse().as_mat4(),
             feet: Vec4::new(-0.4, -0.3, 0.32, 1.0),
-            reach: Vec4::new(0.022, 3.2, 0.16, 12.0),
-            far: Vec4::new(400.0, g.size.y / (2.0 * g.lens.x), 0.0, 0.0),
+            reach: Vec4::new(0.025, blades, 0.16, 5.0 * blades),
+            far: Vec4::new(if frame.scene.camera.fov == 0.801 { 0.01 } else { end }, g.size.y / (2.0 * g.lens.x), 0.35 * end, 0.0),
         };
         let queue = &frame.gpu.queue;
         queue.write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
@@ -171,11 +178,11 @@ impl Layer for Grass {
 
     fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
         if cascade == 0 {
-            self.draw(pass, &self.shadow, 2, false);
+            self.draw(pass, &self.shadow, 3..4, false);
         }
     }
 
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
-        self.draw(pass, &self.opaque, 3, true);
+        self.draw(pass, &self.opaque, 0..3, true);
     }
 }
