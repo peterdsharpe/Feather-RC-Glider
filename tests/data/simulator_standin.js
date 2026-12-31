@@ -1,0 +1,25 @@
+// A stand-in for the simulator's module (sim/app): the same methods, a glider that goes straight, and no picture. For tests of sim/page.
+let wasm_bindgen = (function () {
+  const NAMES = 'time hour x y z height above_launch altitude vx vy vz airspeed ground_speed alpha beta bank pitch heading load_factor energy_height energy_rate drag_loss_rate thrust_gain_rate cl cd cd_wing_profile cd_induced cd_tail cd_body lift_to_drag thrust stalled_left stalled_right throttle rpm voltage current power charge_used charge_left bending_share tip_left tip_right wind_x wind_y wind_z density phase distance'.split(' ');
+  class Simulator {
+    static async create(canvas, files) { window.standIn = Object.assign(new Simulator(), { files, sticks: [0, 0, 0], drawn: 0, past: [] }); window.standIn.launch(1.8, 2.4, 0, 0); return window.standIn; }
+    static telemetry_names() { return NAMES.join(' '); }
+    launch(height, speed) { Object.assign(this, { s: { time: 0, y: 0, z: height }, speed, low: false }); }
+    controls(...sticks) { this.sticks = sticks; }
+    advance(dt) { const s = this.s; s.time += dt; if (s.z > 0.05) { s.y += this.speed * dt; s.z = Math.max(0.05, s.z - 0.2 * dt * (this.low ? 9 : 1)); } }
+    rewind(dt) { this.s.time = Math.max(0, this.s.time - dt); return 0; }
+    draw() { this.drawn++; }
+    telemetry() {
+      const s = this.s, down = s.z <= 0.05, v = down ? 0 : this.speed;
+      const t = { ...s, height: s.z, above_launch: s.z - 1.8, altitude: 1350 + s.z, hour: 7, vy: v, vz: down ? 0 : -0.2, airspeed: v, ground_speed: v, load_factor: 1, energy_height: s.z, energy_rate: -0.2, drag_loss_rate: -0.2, cl: 0.7, cd: 0.055, lift_to_drag: 12.7, density: 1.07, charge_left: 1, phase: down ? 2 : 1, distance: s.y };
+      return Float32Array.from(NAMES, k => t[k] || 0);
+    }
+    weather() { return '{"hour": 10, "day": 196, "wind_speed": 0, "wind_from": 240}'; }
+    listener() { return new Float32Array(9); }
+    flown() { return Float32Array.from(this.sticks); }
+    close() { this.closed = true; }
+    free() { this.freed = this.closed; }
+  }
+  for (const k of ['set_weather', 'set_view', 'set_auto_zoom', 'set_help', 'set_speed', 'set_quality', 'show', 'mark', 'resize', 'look']) Simulator.prototype[k] = () => {};
+  return Object.assign(async () => {}, { Simulator });
+})();

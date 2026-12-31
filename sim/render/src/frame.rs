@@ -29,7 +29,10 @@ pub struct Globals {
     pub cascades: [Mat4; 4],
     pub cascade_far: Vec4,
     pub cascade_texel: Vec4,
+    pub cascade_depth: Vec4,
     pub light: Vec4,
+    pub picture: Vec4,
+    pub focus: Vec4,
 }
 
 pub struct Layouts {
@@ -61,5 +64,7 @@ pub trait Layer {
     fn prepare(&mut self, _frame: &mut Frame) {}
     fn shadow(&self, _pass: &mut wgpu::RenderPass, _cascade: usize) {}
     fn opaque(&self, _pass: &mut wgpu::RenderPass) {}
+    /// Over the lit picture. A pipeline `Into::MovingGlass` also says how it moved, as the G-buffer does, at `@location(1)`: what is nearly
+    /// all that is seen at its place (film before the sky) needs it to stay sharp in motion.
     fn glass(&self, _pass: &mut wgpu::RenderPass) {}
 }

@@ -1,0 +1,89 @@
+// The tab "Fly" as it is before anything is loaded: a picture, what will be downloaded, and a button. Part of index.html (make_package.py);
+// the rest of sim/page, the module and its files come as scripts of feather-sim/, since a page opened from a folder may not fetch.
+'use strict';
+(function () {
+  const { TABS, kit } = window.Explorer, { F, esc, f } = kit;
+  const d = F.designs[F.order[0]], have = d.package.simulator; // { parts: [[name, bytes, scripts]], bytes, version, still }
+  const FOLDER = 'feather-sim/', AT_ONCE = 4;
+  if (!have) {
+    document.querySelector('[role=tab][aria-controls=fly]').remove();
+    document.getElementById('fly').remove();
+    return;
+  }
+  const NEEDS = 'It draws with WebGPU, which this browser does not offer. These do: Chrome and Edge on Windows, macOS and Android; Safari 26 or later; Firefox 141 or later on Windows.';
+
+  // One script of the folder. It hands what it carries to FEATHER_SIM.put, or is code
+  const script = src => new Promise((done, failed) => {
+    const s = document.createElement('script');
+    s.src = `${FOLDER}${src.split('/').map(encodeURIComponent).join('/')}?${have.version}`;
+    s.onload = () => { s.remove(); done(); };
+    s.onerror = () => { s.remove(); failed(new Error(`${FOLDER}${src} did not load. Check the connection, and start again.`)); };
+    document.head.append(s);
+  });
+
+  async function bytesOf(text) {
+    if (Uint8Array.fromBase64) return Uint8Array.fromBase64(text);
+    const all = atob(text), out = new Uint8Array(all.length);
+    for (let k = 0; k < all.length; k++) out[k] = all.charCodeAt(k);
+    return out;
+  }
+
+  // Everything the simulator needs, by name: bytes, and pictures decoded. `tell(share, what)` as it goes
+  async function load(tell, ended) {
+    const waiting = new Map(), files = new Map();
+    window.FEATHER_SIM = { put: (name, part, text) => waiting.set(`${name}/${part}`, text) };
+    const parts = have.parts.filter(p => p[0] !== 'page' || !window.FeatherSimulator).flatMap(([name, bytes, scripts]) => Array.from({ length: scripts }, (_, k) => ({ name, k, scripts, bytes: bytes / scripts })));
+    let got = 0;
+    const next = async () => {
+      for (let p; !ended() && (p = parts.shift());) {
+        await script(p.scripts > 1 ? `${p.name}.${p.k}.js` : `${p.name}.js`);
+        got += p.bytes;
+        tell(Math.min(1, got / have.bytes), `${f(got / 1e6, 0)} of ${f(have.bytes / 1e6, 0)} MB`);
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, next));
+    if (ended()) return null;
+    tell(1, 'Unpacking');
+    await Promise.all(have.parts.map(async ([name, , scripts]) => {
+      if (name === 'page') return; // Code: it has run
+      const pieces = [];
+      for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
+      const blob = new Blob(pieces);
+      if (/\.(jpg|png|webp|avif)$/.test(name)) return files.set(name, await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
+      const body = name.endsWith('.gz') ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
+      files.set(name.replace(/\.gz$/, ''), new Uint8Array(await new Response(body).arrayBuffer()));
+    }));
+    delete window.FEATHER_SIM;
+    return files;
+  }
+
+  TABS.fly = el => {
+    el.innerHTML = `<h2>Fly it</h2>
+      <p>Fly Feather over the meadow of Urnerboden, a high valley in Switzerland, by keyboard, mouse, touch, joystick, or an RC transmitter on USB. The flight model computes the airplane’s forces from this design’s own shape, masses, and airfoils. Its numbers are as uncertain as the rest of this page’s: ${`<a href="#tab=assumptions">Assumptions</a>`}.</p>
+      <div class="viewer fly"><div class="stage start">${have.still ? `<img alt="Feather over the meadow in the simulator" src="${FOLDER}${have.still}?${have.version}">` : ''}
+        <div class="begin"><button type="button" data-start>Start flying</button><p data-say></p><progress max="1" value="0" hidden></progress></div></div></div>
+      <p class="meta">The valley is made from open data of the Swiss Federal Office of Topography, swisstopo. <span data-credits></span></p>`;
+    const box = el.querySelector('.fly'), say = el.querySelector('[data-say]'), button = el.querySelector('[data-start]'), bar = el.querySelector('progress');
+    const first = `Downloads ${f(have.bytes / 1e6, 0)} MB${location.protocol === 'file:' ? ' from this folder' : ''}. A computer with a graphics card gives the best picture.`;
+    say.textContent = first;
+    if (have.credits) el.querySelector('[data-credits]').innerHTML = `<a href="${FOLDER}${have.credits}">All sources and licenses</a>.`;
+    if (!navigator.gpu) { button.hidden = true; say.textContent = NEEDS; return; }
+    let gone = false;
+    const viewer = box.viewer = { dispose: () => { gone = true; } }; // As the 3D view, for the page to dispose of
+    const back = text => { TABS.fly(el); if (text) el.querySelector('[data-say]').textContent = text; };
+    button.onclick = async () => {
+      button.hidden = true; bar.hidden = false;
+      viewer.stays = true; // Not drawn anew by a change of the window's size, while it loads
+      try {
+        const files = await load((share, what) => { bar.value = share; say.textContent = what; }, () => gone);
+        if (!files || gone) return;
+        say.textContent = 'Preparing the world';
+        await new Promise(requestAnimationFrame);
+        await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back });
+      } catch (e) {
+        console.error(e);
+        if (!gone) back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);
+      }
+    };
+  };
+})();
