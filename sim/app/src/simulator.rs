@@ -292,6 +292,11 @@ impl Simulator {
         self.airplane.along_span().iter().flat_map(|s| [s[0], s[1].to_degrees(), s[2].to_degrees()].map(|v| v as f32)).collect()
     }
 
+    /// What has broken, in order, each as the part and the load over what it bears: "left wing 1.12", by commas.
+    pub fn damage(&self) -> String {
+        self.airplane.damage().iter().map(|d| format!("{} {:.2}", d.part, d.load / d.limit)).collect::<Vec<_>>().join(", ")
+    }
+
     /// Where the picture is seen and the sound heard from: place, velocity, and which way is right, world axes [m, m/s].
     pub fn listener(&self) -> Vec<f32> {
         let (p, v) = (self.cameras.position, self.cameras.velocity);

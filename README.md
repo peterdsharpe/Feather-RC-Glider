@@ -134,6 +134,7 @@ To go back to an older one, mark its release as the latest (`gh release edit <ta
 | [feather/analysis/](feather/analysis) | Analyses of a finished design: glides, stability, climb, structure, and checks against other methods |
 | [feather/cad/](feather/cad), [feather/drawings/](feather/drawings) | The CAD, in CadQuery, and the drawings |
 | [make_explorer.py](make_explorer.py), [explorer/](explorer) | The package's page: the analyses behind it, and its HTML, charts, and 3D view |
+| [sim/](sim) | The flight simulator of the page's tab Fly, in Rust and JavaScript. Its [README](sim/README.md) says how it is built: before `make_package.py`, which takes it along if it is there |
 | [historical_weights/](historical_weights) | Wing mass against span of 28 RC gliders |
 | [tests/](tests) | The tests; `tests/data/` has older designs that they use |
 

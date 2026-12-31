@@ -30,6 +30,7 @@
       this.touch = { elevator: 0, rudder: 0 };
       this.pad = null; // The device in use: { id, elevator, rudder, throttle, named }
       this.throttle = 0;
+      this.reach = 1; // How far a key pushes the stick
       this.full = false; // The motor's key is held
       this.trim = { elevator: 0, rudder: 0 };
       this.now = { elevator: 0, rudder: 0, throttle: 0 };
@@ -90,7 +91,7 @@
       // A key moves the stick as a hand would: out in a third of a second, and back sooner
       const want = q => [...this.down].reduce((s, k) => s + (KEYS[q][k] || 0), 0);
       for (const q of ['elevator', 'rudder']) {
-        const w = clamp(want(q)), v = this.key[q], back = w === 0 || w * v < 0, step = (back ? 6 : 2.6) * dt;
+        const w = this.reach * clamp(want(q)), v = this.key[q], back = w === 0 || w * v < 0, step = (back ? 6 : 2.6) * dt;
         this.key[q] = Math.abs(w - v) <= step ? w : v + Math.sign(w - v) * step;
       }
       this.throttle = clamp(this.throttle + want('throttle') * 0.8 * dt, 0, 1);
