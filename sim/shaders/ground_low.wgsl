@@ -21,9 +21,14 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
   var normal = normalize(vec3f(-slope_in(k, world.xy, dx.xy, dy.xy), 1.0));
   var roughness = 0.95;
   var occlusion = 1.0;
-  if (k <= 1) { occlusion = textureSampleLevel(ground_open, samp, world.xy / (2.0 * SHADE_HALF.x) + 0.5, 0.0).x; }
+  var hollow = vec2f(0.0);
+  if (k <= 1) {
+    let open_ = textureSampleLevel(ground_open, samp, world.xy / (2.0 * SHADE_HALF.x) + 0.5, 0.0).xyz;
+    occlusion = open_.x;
+    hollow = 2.0 * open_.yz - 1.0;
+  }
 
-  let steep = smoothstep(0.66, 0.55, normal.z + 0.06 * (noise.y - 0.5));
+  let steep = smoothstep(0.70, 0.54, normal.z + 0.06 * (noise.y - 0.5));
   if (steep > 0.0 && distance < 9000.0) { // Bare rock, seen from the side it faces most
     let away = steep * (1.0 - smoothstep(4000.0, 9000.0, distance));
     let west = abs(normal.x) > abs(normal.y);
@@ -33,35 +38,37 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
     if (k <= 1) {
       let calm = textureSampleLevel(ground_color_wide, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.6).rgb;
       color = mix(color, calm, 0.75 * steep);
-      color = mix(color, luminance(color) * vec3f(1.05, 1.0, 0.86), 0.55 * steep);
+      color = mix(color, luminance(color) * vec3f(1.02, 1.0, 0.92), 0.7 * steep) * (1.0 - 0.3 * steep);
     }
     var tint = plain_color(MAT_CLIFF, p, px, py, 100.0) * plain_color(MAT_CLIFF, p + 31.0, px, py, 20.0);
     let slope = plain_slope(MAT_CLIFF, p, px, py, 100.0) + plain_slope(MAT_CLIFF, p + 31.0, px, py, 20.0);
     let beds = bed((world.z + 0.05 * world.x + 0.03 * world.y + 7.0 * smooth_noise(world.xy / 70.0)) / 7.0, size / 7.0);
-    tint *= 1.0 + 0.3 * beds.x;
-    color *= mix(vec3f(1.0), clamp(tint, vec3f(0.35), vec3f(2.2)), away);
-    normal = normalize(normal - away * vec3f(select(vec2f(slope.x, 0.0), vec2f(0.0, slope.x), west), slope.y + 0.4 * beds.y));
+    tint *= 1.0 + 0.16 * beds.x;
+    // Clefts from top to bottom, and gullies
+    let split = smooth_noise(vec2f(p.x, 0.2 * p.y) / 13.0) - 0.5;
+    let deep = (1.0 - smoothstep(0.0, 0.12, abs(split))) * (1.0 - smoothstep(2.0, 7.0, size));
+    tint *= (1.0 - 0.45 * deep) * (1.0 - 0.55 * saturate(2.2 * hollow.x + 1.2 * hollow.y)) * (1.0 + 0.5 * saturate(-2.0 * hollow.x));
+    color *= mix(vec3f(1.0), clamp(tint, vec3f(0.12), vec3f(2.2)), away);
+    normal = normalize(normal - away * vec3f(select(vec2f(slope.x, 0.0), vec2f(0.0, slope.x), west), slope.y + 0.3 * beds.y));
     roughness = 0.85;
   } else if (max(abs(world.x), abs(world.y)) < COVER_HALF - 6.0) {
-    let near = 1.0 - smoothstep(40.0, 150.0, distance);
-    let at = world.xy + 0.9 * (noise.zw - 0.5) * near; // The map's cells melt into one another
-    let cover = ground_cover_at(at);
-    if (cover <= COVER_LONG) {
-      if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
-      normal = no_mirror(normal, normalize(-rel));
-    }
+    // The map's cells melt into one another
+    let cover = ground_cover_at(world.xy + 1.1 * (noise.zw - 0.5) * (1.0 - smoothstep(40.0, 150.0, distance)));
+    let meadow = cover <= COVER_LONG;
+    // On a meadow blades near by, and from some way off the clumps as one looks down on them; elsewhere what lies there
+    let leaves = 1.0 - smoothstep(3.0, 9.0, distance);
+    let near = select(1.0 - smoothstep(40.0, 150.0, distance), 1.0, meadow) * (1.0 - smoothstep(600.0, 900.0, distance));
     if (near > 0.0) {
-      let m = material_of(cover);
-      let leaf = saturate((0.92 - color.r / color.g) / 0.15) * saturate((0.7 - color.b / color.g) / 0.2);
-      color = mix(color, luminance(color) * vec3f(0.58, 0.68, 0.28), 0.65 * leaf * (1.0 - smoothstep(12.0, 70.0, distance)));
-      color *= mix(vec3f(1.0), plain_color(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]), near);
-      if (cover > COVER_LONG) { normal = normalize(vec3f(normal.xy - plain_slope(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]) * near, normal.z)); }
-      occlusion *= mix(1.0, 0.8, near);
+      let m = select(material_of(cover), MAT_CLUMPS, meadow && noise.w > leaves);
+      if (meadow) {
+        if (distance < 400.0) { color *= mix(meadow_tint(world.xy), vec3f(1.0), smoothstep(150.0, 400.0, distance)); }
+        color *= mix(vec3f(1.0), vec3f(0.68, 0.82, 0.68), saturate(9.0 * hollow.y - 0.15));
+        color = mix(color, luminance(color) * vec3f(0.58, 0.68, 0.28), 0.65 * (1.0 - smoothstep(12.0, 70.0, distance)));
+      }
+      color *= mix(vec3f(1.0), plain_color(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]), near * select(1.0, 0.65, meadow));
+      normal = normalize(vec3f(normal.xy - plain_slope(m, world.xy, dx.xy, dy.xy, MAT_SIDE[m]) * near, normal.z));
     }
-    if (distance < 900.0) {
-      let tufts = plain_color(MAT_GRASS, world.xy, dx.xy, dy.xy, 6.3).g;
-      color *= mix(1.0, clamp(0.35 + 0.65 * tufts, 0.5, 1.6), 1.0 - smoothstep(600.0, 900.0, distance));
-    }
+    if (meadow) { normal = no_mirror(normal, normalize(-rel)); }
     let edges = (textureSampleLevel(ground_cover, samp, world.xy / (2.0 * COVER_HALF) + 0.5, 0.0).yz * 255.0 - 128.0) * 0.1;
     if (edges.x < 0.5 * size && distance < 1500.0) {
       let on = 1.0 - smoothstep(-0.03 - 0.5 * size, 0.03 + 0.5 * size, edges.x);
@@ -73,13 +80,14 @@ fn ground_low(rel: vec3f, pixel: vec2u) -> Surface {
       let wet = 1.0 - smoothstep(0.0, 1.0, edges.y);
       let on = 1.0 - smoothstep(-0.1 - 0.5 * size, 0.1 + 0.5 * size, edges.y);
       let fall = textureSampleLevel(slope_1, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.0).xy;
+      let steep_ = min(length(fall), length(normal.xy) / max(normal.z, 0.05)); // Not that of a bank or a wall beside it
       let run = world.xy + fract(globals.clock.x * 0.1) * 16.0 * fall / max(length(fall), 0.05); // By whole squares of the picture, more or less
       let ripples = plain_slope(MAT_SNOW, run, dx.xy, dy.xy, 1.6);
-      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, length(fall) + 0.6 * abs(ripples.x))), on);
-      normal = normalize(mix(normal, normalize(vec3f(-fall - 0.25 * ripples, 1.0)), on));
+      color = mix(color * (1.0 - 0.45 * wet), mix(vec3f(0.05, 0.065, 0.055), vec3f(0.6), smoothstep(0.1, 0.5, steep_ + 0.6 * abs(ripples.x))), on);
+      normal = normalize(mix(normal, normalize(vec3f(-fall * steep_ / max(length(fall), 1e-3) - 0.25 * ripples, 1.0)), on));
       roughness = mix(mix(roughness, 0.45, wet), 0.1, on);
     }
-    if (cover <= COVER_LONG && edges.x > 0.0 && edges.y > 0.0) {
+    if (meadow && edges.x > 0.0 && edges.y > 0.0) {
       var s = surface(color, normal, 0.95);
       s.occlusion = occlusion;
       s.kind = KIND_LEAF;

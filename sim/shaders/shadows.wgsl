@@ -6,6 +6,12 @@ const LIGHT_SPREAD = 0.00465; // Tangent of the sun's (and the moon's) angular r
 const LOOKS = 3;
 const TAPS = 4;
 
+// How many cascades end before a distance. Counted in whole numbers: a dot() of constants alone is one of doubles in Firefox's HLSL, which its compiler refuses.
+fn cascades_before(distance: f32) -> i32 {
+  let past = vec4f(distance) > globals.cascade_far;
+  return i32(past.x) + i32(past.y) + i32(past.z) + i32(past.w);
+}
+
 fn vogel(k: i32, n: i32, turn: f32) -> vec2f {
   let a = f32(k) * 2.39996323 + turn;
   return sqrt((f32(k) + 0.5) / f32(n)) * vec2f(cos(a), sin(a));
@@ -15,7 +21,7 @@ fn vogel(k: i32, n: i32, turn: f32) -> vec2f {
 fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   let noise = noise_at(pixel);
   let distance = length(rel) * (1.0 + 0.12 * noise.z); // Cascades mix pixel by pixel where they meet; shaders/temporal.wgsl smooths it
-  let i = i32(dot(select(vec4f(0.0), vec4f(1.0), vec4f(distance) > globals.cascade_far), vec4f(1.0)));
+  let i = cascades_before(distance);
   if (i == 4) { return 1.0; }
   let texel = globals.cascade_texel[i];
   let m = globals.cascades[i];
@@ -63,7 +69,7 @@ fn sun_visibility(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
 fn sun_visibility_simple(rel: vec3f, normal: vec3f, pixel: vec2u) -> f32 {
   let noise = noise_at(pixel);
   let distance = length(rel) * (1.0 + 0.12 * noise.z);
-  let i = i32(dot(select(vec4f(0.0), vec4f(1.0), vec4f(distance) > globals.cascade_far), vec4f(1.0)));
+  let i = cascades_before(distance);
   if (i == 4) { return 1.0; }
   let texel = globals.cascade_texel[i];
   let p = (globals.cascades[i] * vec4f(rel + normal * texel * 2.4 + globals.light.xyz * texel, 1.0)).xyz;

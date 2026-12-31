@@ -4,12 +4,13 @@
 window.FeatherSimulator = (function () {
   const { Controls, Pfd, PANES, PANE_WIDTH, Canvas, colors, fix, signed, clamp, Sound, LESSONS } = window.FeatherParts;
   const { read, keep } = Controls, DEG = Math.PI / 180;
-  const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Round the airplane, as you turn it']];
+  const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
   const HELP = [['On your own', 'The sticks move the ruddervators, and nothing else does.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls are damped, and the wings come back level.'], ['Held', 'The sticks ask for a bank and a speed, and both are held. Let go, and it flies straight at the trim speed. The motor fades out over a few seconds, while the nose comes down.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
   const KEEP = ['time', 'x', 'y', 'z', 'height', 'above_launch', 'airspeed', 'ground_speed', 'vx', 'vy', 'vz', 'bank', 'pitch', 'heading', 'alpha', 'beta', 'load_factor', 'cl', 'cd', 'lift_to_drag', 'energy', 'vario', 'netto', 'drain', 'push', 'own_sink', 'elevator', 'rudder', 'throttle', 'rpm', 'charge_used', 'wind_x', 'wind_y', 'wind', 'bending_share', 'stalled_left', 'stalled_right', 'phase'];
+  const IN_HAND = Object.fromEntries(['airspeed', 'vario', 'netto', 'drain', 'push', 'own_sink', 'cl', 'cd', 'lift_to_drag', 'beta', 'load_factor', 'alpha', 'bending_share', 'tip_left', 'tip_right'].map(k => [k, NaN]));
   const UNITS = { time: 's', x: 'm east', y: 'm north', z: 'm', height: 'm', above_launch: 'm', airspeed: 'm/s', ground_speed: 'm/s', vx: 'm/s', vy: 'm/s', vz: 'm/s', bank: 'deg', pitch: 'deg', heading: 'deg', alpha: 'deg', beta: 'deg', load_factor: 'g', energy: 'm', vario: 'm/s', netto: 'm/s', drain: 'm/s', push: 'm/s', own_sink: 'm/s', rpm: 'rev/min', charge_used: 'mAh', wind_x: 'm/s', wind_y: 'm/s', wind: 'm/s' };
 
   // Toward the sun, as render::scene::sun_direction: elevation and azimuth [deg]
@@ -57,14 +58,14 @@ window.FeatherSimulator = (function () {
       box.className = 'viewer fly flying';
       box.innerHTML = `
         <div class="bar top"><span class="seg" role="group" aria-label="Views">${VIEWS.map(([k, n, what], i) => `<button type="button" data-view="${k}" title="${what}. Key ${i + 1}">${n}</button>`).join('')}</span>
-          <span class="seg"><button type="button" data-do="again" title="Key Enter">Launch</button><button type="button" data-do="pause" title="Key P">Pause</button><button type="button" data-do="back" title="Five seconds back. Key B, or hold it">Back 5 s</button></span>
+          <span class="seg"><button type="button" data-do="again" title="Key Enter">Launch</button><button type="button" data-do="pause" title="Key P">Pause</button><button type="button" data-do="back" title="Go back five seconds in time. Key B: hold it to go further">Back 5 s</button></span>
           <span class="seg"><button type="button" data-sheet="lessons" title="Key L">Lessons</button><button type="button" data-sheet="weather">Weather</button><button type="button" data-sheet="controls">Controls</button><button type="button" data-sheet="options">Options</button><button type="button" data-sheet="debrief" title="Key J">Debrief</button></span>
           <button type="button" data-do="sound" title="Key N">Sound on</button>
           <span class="keep"><button type="button" data-do="fold" aria-expanded="true">Hide controls</button><button type="button" data-do="full" title="Key M">Full screen</button></span></div>
         <div class="stage" tabindex="0" role="application" aria-label="Flight simulator">
           <div class="over"><div class="tell"></div><div class="rail"></div>
             <div class="glass sticks"></div><div class="glass pfd"><div class="zones"></div><div class="line"></div></div></div></div>
-        <p class="meta panel">Keys: ↑ ↓ ← → or W A S D the stick, Space full motor, E and Q throttle, period and comma trim, T trim speed; Enter launch, P pause, O one step, B back; 1 to 4 or V views, + − zoom, X the air, C fly by mouse, H instruments, N sound, M full screen. Drag to look round.</p>`;
+        <p class="meta panel">Keys: ↑ ↓ ← → or W A S D move the stick (↓ is back, nose up). Space is full motor, E and Q move the throttle. Enter launches, P pauses, B goes back in time. 1 to 4 change the view, + and − zoom, and dragging looks around. All keys are listed under Controls.</p>`;
       this.stage = this.$('.stage');
       this.stage.prepend(this.canvas);
       this.canvas.style.cssText = '';
@@ -88,11 +89,13 @@ window.FeatherSimulator = (function () {
         text.hidden = true;
         canvas.el.onclick = () => { text.hidden = !text.hidden; };
         canvas.el.title = 'Click for what it teaches';
-        pane.open(!!this.prefs.panes[p.id]);
+        pane.show(this.paneOpen(p.id));
         return pane;
       });
+      this.spanPane = this.panes.find(p => p.id === 'span');
     }
 
+    paneOpen(id) { return innerWidth > 1100 && !!this.prefs.panes[id]; } // Folded where they would hide the airplane, until they are clicked
     // A tip under the pointer: data-tip="Name|Sentence"
     tip(target, x, y) {
       if (target === this.tipped) return;
@@ -135,8 +138,8 @@ window.FeatherSimulator = (function () {
       this.sense(0);
       this.sense(0);
       const L = this.lesson;
-      const help = `<span class="seg">${HELP.map(([n, what], k) => `<button type="button" data-help="${k}" aria-pressed="${this.prefs.help === k}" title="${what}">${n}</button>`).join('')}</span><br><small>${HELP[this.prefs.help][1]}</small>`;
-      this.asked = `${L ? `<h3>${L.name}</h3><p>${L.aim}</p><p class="aim"><b>Watch:</b> ${L.watch}</p>` : '<h3>Ready to launch</h3>'}<p>${Math.hypot(east, north) > 0.05 ? `Wind ${fix(Math.hypot(east, north), 1)} m/s, from ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(this.heading / 45) % 8]}: straight at you <b title="Toward you">↓</b>` : 'No wind.'}</p><p>Help with the sticks: ${help}</p><div class="bar"><button type="button" data-do="throw"><b>${high ? 'Fly' : 'Throw'}</b> (Enter)</button>${L ? '<button type="button" data-do="leave">Leave the lesson</button>' : '<button type="button" data-sheet="lessons">Lessons</button><button type="button" data-sheet="launch">How to throw</button>'}</div>`;
+      const help = `<span class="seg">${HELP.map(([n, what], k) => `<button type="button" data-help="${k}" aria-pressed="${this.helped === k}" title="${what}">${n}</button>`).join('')}</span><br><small>${L && L.help != null ? L.why : HELP[this.helped][1]}</small>`;
+      this.asked = `${L ? `<h3>${L.name}</h3><p>${L.aim}</p><p class="aim"><b>Watch:</b> ${L.watch}</p>` : '<h3>Ready to launch</h3>'}<p>${Math.hypot(east, north) > 0.05 ? `Wind ${fix(Math.hypot(east, north), 1)} m/s, from ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(this.heading / 45) % 8]}: you launch straight into it.` : 'No wind.'}</p><p>Help with the sticks: ${help}</p><div class="bar"><button type="button" data-do="throw"><b>${high ? 'Fly' : 'Launch'}</b> (Enter)</button>${L ? '<button type="button" data-do="leave">Leave the lesson</button>' : '<button type="button" data-sheet="lessons">Lessons</button><button type="button" data-sheet="launch">How to launch</button>'}</div>`;
       this.tell(this.asked);
       this.thrown = { speed, wind: Math.hypot(east, north), gusts };
     }
@@ -151,7 +154,7 @@ window.FeatherSimulator = (function () {
       this.prefs.throws = (this.prefs.throws || 0) + 1;
       this.save();
       this.short = !this.lesson && this.prefs.throws <= 4 ? 12 : 0; // [s] For how long a newcomer sees what the keys do
-      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: the motor, up. Right thumb: sideways turns, up is faster and down slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>The sticks are yours. Hold <b>Space</b> for full motor.</p>' : '<p>Hold <b>Space</b>: the motor climbs. <b>← →</b> turn. <b>↑</b> faster, <b>↓</b> slower.</p>');
+      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also gives full motor.</p>' : `<p>Hold <b>Space</b> for the motor${this.helped === 2 ? '' : ', with <b>↑</b> to keep the nose down'}. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
       if (this.lesson && this.lesson.open) for (const p of this.panes) p.show(this.lesson.open.includes(p.id)); // Those that it is about; the pilot's own come back after it
     }
 
@@ -193,7 +196,7 @@ window.FeatherSimulator = (function () {
       t.turning = 1 / Math.max(0.2, Math.cos(Math.min(75, Math.abs(s.bank)) * DEG));
       t.wind = Math.hypot(t.wind_x, t.wind_y);
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
-      if (this.prefs.panes.span && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
+      if (this.spanPane.el.classList.contains('open') && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
       const mark = this.target || this.thermal;
       if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 12) this.thermal = null; // Found: from here on the variometer leads
       t.toward = mark ? Math.atan2(mark.x - t.x, mark.y - t.y) / DEG : null;
@@ -203,6 +206,7 @@ window.FeatherSimulator = (function () {
     recent(seconds) { const from = this.t.time - seconds; let k = this.log.length; while (k && this.log[k - 1].time >= from) k--; return this.log.slice(k); }
     // A scale that grows at once and shrinks only when the value is well below: by `levels`, or by thirds
     scale(id, value, levels) {
+      if (!Number.isFinite(value)) value = 0;
       const up = levels || Array.from({ length: 24 }, (_, k) => 0.1 * 10 ** (k / 6)), now = this.scales[id];
       if (now == null || value > now || value < 0.55 * now) this.scales[id] = up.find(v => v >= value) || up[up.length - 1];
       return this.scales[id];
@@ -219,7 +223,7 @@ window.FeatherSimulator = (function () {
       if (!this.sim.due(now)) return;
       const began = performance.now(), dt = Math.min((now - (this.last || now)) / 1000, 0.1);
       this.last = now;
-      this.left = 0;
+      if (this.left) { this.left = 0; this.box.scrollIntoView({ block: 'start' }); this.stage.focus({ preventScroll: true }); } // Back from another tab of the page: the keys are the flight's again
       this.resized();
       const u = this.controls.update(dt, what => this.act(what)), running = !this.ready && !this.paused;
       if (this.setup) this.stepSetup();
@@ -233,6 +237,7 @@ window.FeatherSimulator = (function () {
       if (this.sound.on) { const e = this.sim.listener(); this.sound.update(t, { x: e[0], y: e[1], z: e[2], vx: e[3], vy: e[4], vz: e[5], right: [e[6], e[7], e[8]] }, this.prefs.view, running && this.pace <= 1.01); }
       if (!this.over.hidden) this.instruments(t);
       if (this.every('picture', 500)) this.watch();
+      if (this.gone) return; // It ended there: the graphics card was lost
       this.sim.worked(performance.now() - began); // It keeps the picture to what the computer can draw in time (sim/app/src/pace.rs)
     }
 
@@ -249,28 +254,36 @@ window.FeatherSimulator = (function () {
     watch() {
       const p = this.picture = JSON.parse(this.sim.pace()), said = this.$('[data-now]');
       if (said) said.textContent = this.pictured();
-      if (p.lost) return this.end('The graphics card’s driver stopped the picture. Start again.');
+      if (p.lost) return this.lostCard(p.level);
       if (!p.slow || this.ready || this.prefs.told_slow) return;
       this.prefs.told_slow = true;
       this.save();
       const el = document.createElement('div');
       el.className = 'glass slow';
-      el.innerHTML = `<button type="button" class="close" title="Close">Close</button><p><b>The picture comes slowly here.</b> This browser may be drawing on the slower of two graphics cards, or the laptop runs on its battery. Plug it in${/Windows/.test(navigator.userAgent) ? ', and choose the card: in Windows 11 open Settings, System, Display, Graphics, pick this browser (or “Add desktop app”), and set “GPU preference” to “High performance” (older versions: Options, High performance). Then close the browser fully and start it again' : ''}.</p>`;
+      el.innerHTML = `<button type="button" class="close" title="Close">Close</button><p><b>The simulator runs slowly on this graphics card.</b> If this is a laptop, plug it in: on its battery the graphics card is held back.${/Windows/.test(navigator.userAgent) ? ' If it has a second, faster graphics card, tell Windows 11 to use it: Settings, System, Display, Graphics, this browser (or “Add desktop app”), “GPU preference”, “High performance”. In older versions: Options, High performance. Then close all of the browser’s windows and open it again.' : ''}</p>`;
       el.querySelector('button').onclick = () => { el.remove(); this.stage.focus({ preventScroll: true }); };
       this.stage.append(el);
     }
-    pictured() { const p = this.picture; return `Now ${p.level}, ${p.width} × ${p.height} of ${this.canvas.width} × ${this.canvas.height} pixels, ${fix(p.rate, 0)} a second${this.card ? `. Graphics card, by the browser’s word: ${this.card}` : ''}.`; }
+    // The driver gave the graphics card up. The next start, once, at a plainer picture; all else is as the visitor had it
+    lostCard(level) {
+      keep('once', { picture: { ultra: 'high', high: 'medium' }[level] || 'low' });
+      this.end('The graphics driver stopped, and the simulator with it. Your settings are kept, and the next start uses a simpler picture.', 'Start again');
+    }
+    pictured() { const p = this.picture; return `Now ${p.level}, ${p.width} × ${p.height} of ${this.canvas.width} × ${this.canvas.height} pixels, ${fix(p.rate, 0)} a second${this.card ? `. Your browser names the graphics card “${this.card}”` : ''}.`; }
     resized() {
       const r = Math.max(1, devicePixelRatio), w = Math.round(this.stage.clientWidth * r), h = Math.round(this.stage.clientHeight * r), size = `${w}x${h}`;
       if (this.size === size) return;
       this.size = size;
+      const wide = innerWidth > 1100;
+      if (this.wide != null && wide !== this.wide && !(this.lesson && this.lesson.open)) for (const p of this.panes) p.show(this.paneOpen(p.id));
+      this.wide = wide;
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
       this.sim.resize(w, h, most(w, h));
     }
     // The tab was left: it stands still, and after a minute it frees the graphics card
     away(now) {
       if (!this.left) { this.left = now; if (!this.ready) this.pause(true); this.sound.stop(); }
-      if (now - this.left > 60000) this.end('The simulator closed while you were on another tab.');
+      if (now - this.left > 60000) this.end('The simulator closed because you were on another tab for a minute. Your settings are kept.');
     }
 
     // What the flight comes to: landings, breaks, the lesson
@@ -288,11 +301,11 @@ window.FeatherSimulator = (function () {
         this.paused = true;
         const far = Math.hypot(t.x, t.y);
         const broke = this.sim.damage().split(', ').filter(Boolean).map(q => q.replace(/ [\d.]+$/, '')); // The first is what gave way, and the rest follows
-        this.big(`<b>${broke.length ? `Broken: the ${broke[0]}` : 'Landed'}</b>${broke.length > 1 ? `, then the ${broke.slice(1, 3).join(' and the ')}` : ''}<br>${fix(far, 0)} m from you, after ${fix(t.time, 0)} s<br><button type="button" data-do="again"><b>Launch again</b> (Enter)</button><button type="button" data-do="back">Back 5 s</button><button type="button" data-sheet="debrief">Debrief</button>`);
+        this.big(`<b>${broke.length ? `Broken: the ${broke[0]}` : 'Landed'}</b>${broke.length > 1 ? `, then the ${broke.slice(1, 3).join(' and the ')}` : ''}<br>${fix(far, 0)} m from where you stand, after ${fix(t.time, 0)} s<br><button type="button" data-do="again"><b>Launch again</b> (Enter)</button><button type="button" data-do="back">Back 5 s</button><button type="button" data-sheet="debrief">Debrief</button>`);
       }
     }
     judge(t) {
-      const L = this.lesson, rows = L.judge(this, t), good = rows.every(r => r[3]), next = LESSONS[LESSONS.indexOf(L) + 1];
+      const L = this.lesson, rows = L.judge(this, t), good = rows.every(r => r[3]), next = LESSONS[LESSONS.findIndex(l => l.id === L.id) + 1];
       this.paused = true;
       if (good) { this.passed[L.id] = true; keep('lessons', this.passed); }
       this.tell('');
@@ -300,6 +313,7 @@ window.FeatherSimulator = (function () {
         <button type="button" data-do="again">${good ? 'Again' : '<b>Try again</b> (Enter)'}</button>${good && next ? `<button type="button" data-lesson="${next.id}"><b>Next: ${next.name}</b></button>` : ''}<button type="button" data-sheet="debrief">Debrief</button><button type="button" data-do="leave">Fly freely</button>`);
     }
     instruments(t) {
+      if (this.ready) t = { ...t, ...IN_HAND, span: null }; // Before the launch it does not fly, whatever the flow over it is
       const c = this.c, plain = this.picture && this.picture.level === 'low' ? 50 : 0, texts = this.every('texts', 200);
       if (this.every('pfd', plain)) this.pfd.draw(t, c);
       if (this.every('panes', 50 + plain)) for (const p of this.panes) {
@@ -310,7 +324,7 @@ window.FeatherSimulator = (function () {
       if (this.every('sticks', plain || 33)) this.drawSticks();
       if (texts) {
         this.tellTrim();
-        const line = [`<span title="Of the flight">${Math.floor(t.time / 60)}:${String(Math.floor(t.time % 60)).padStart(2, '0')}</span>`, `<span title="Above the launch point">launch <b>${signed(t.above_launch, 1)} m</b></span>`, `<span title="Above the sea">sea <b>${fix(t.altitude, 0)} m</b></span>`, `<span title="Angle of attack">α <b>${fix(t.alpha, 1)}°</b></span>`, `<span title="Charge left in the battery">battery <b>${fix(100 * t.charge_left, 0)}%</b></span>`, this.pace !== 1 ? `<span><b>${this.pace}×</b> time</span>` : ''].join('');
+        const line = [`<span title="Time in flight">${Math.floor(t.time / 60)}:${String(Math.floor(t.time % 60)).padStart(2, '0')}</span>`, `<span title="Height above the launch point">launch <b>${signed(t.above_launch, 1)} m</b></span>`, `<span title="Height above the sea">sea <b>${fix(t.altitude, 0)} m</b></span>`, `<span title="Angle of attack">α <b>${fix(t.alpha, 1)}°</b></span>`, `<span title="Charge left in the battery">battery <b>${fix(100 * t.charge_left, 0)}%</b></span>`, this.pace !== 1 ? `<span><b>${this.pace}×</b> time</span>` : ''].join('');
         if (line !== this.lined) this.$('.pfd .line').innerHTML = this.lined = line;
       }
     }
@@ -324,7 +338,7 @@ window.FeatherSimulator = (function () {
         stroke(g, [[x - R, y], [x + R, y]], c.rule, 1); stroke(g, [[x, y - R], [x, y + R]], c.rule, 1);
         const place = s => [x + (h ? s[h] : 0) * R, y + (v === 'throttle' ? 1 - 2 * s.throttle : v ? s[v] : 0) * R];
         const [a, b] = place(flown);
-        if (this.prefs.help) { g.beginPath(); g.arc(a, b, 5, 0, 7); g.strokeStyle = c.a; g.lineWidth = 1.6; g.stroke(); }
+        if (this.helped) { g.beginPath(); g.arc(a, b, 5, 0, 7); g.strokeStyle = c.a; g.lineWidth = 1.6; g.stroke(); }
         dot(g, ...place(C.now), 4, c.b);
         text(g, [v, h].filter(Boolean).map(q => q[0].toUpperCase() + q.slice(1)).join(', '), x, 65, c.ink2, { size: 9, align: 'center' });
       });
@@ -344,7 +358,7 @@ window.FeatherSimulator = (function () {
         pause: () => this.pause(!this.paused), back: () => { this.goBack(5); if (!this.ready) this.pause(false); },
         sound: () => this.noise(!this.sound.on), full: () => this.full(!this.before), view: () => this.view(VIEWS[(VIEWS.findIndex(v => v[0] === this.prefs.view) + 1) % 4][0]),
         fold: () => { const folded = this.box.classList.toggle('folded'), b = this.$('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
-        leave: () => { this.lesson = null; this.shut(); for (const p of this.panes) p.show(!!this.prefs.panes[p.id]); this.setWeather(read('weather', FIRST)); this.prepare(); },
+        leave: () => { this.lesson = null; this.shut(); this.help(this.prefs.help); for (const p of this.panes) p.show(this.paneOpen(p.id)); this.setWeather(read('weather', FIRST)); this.prepare(); },
         trim: () => this.trimTo(), close: () => this.shut(), mouse: () => this.flyByMouse(!this.controls.mouse.on),
         csv: () => this.csv(), end: () => this.end(),
       };
@@ -365,8 +379,10 @@ window.FeatherSimulator = (function () {
       this.big('');
     }
     view(name) { this.prefs.view = name; this.sim.set_view(name); this.box.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === name)); this.save(); }
-    help(level) {
-      this.prefs.help = level;
+    // `own`: the pilot's choice, and not that of a lesson, which lasts as long as the lesson does
+    help(level, own = true) {
+      this.helped = level;
+      if (own && !(this.lesson && this.lesson.help != null)) this.prefs.help = level;
       this.controls.reach = [0.6, 0.7, 1][level]; // A key is all or nothing: too much for the surfaces themselves
       this.sim.set_help(level, this.trimSpeed || (this.known ? this.known.least.V : 2.4));
       this.save();
@@ -377,7 +393,7 @@ window.FeatherSimulator = (function () {
     trimTo(speed = this.trimSpeed || this.known.least.V) {
       const q = this.known.curve, k = q.findIndex(p => p.V >= speed), a = q[Math.max(0, k - 1)], b = q[Math.max(0, k)], s = b.V > a.V ? (speed - a.V) / (b.V - a.V) : 0;
       this.controls.trim.elevator = clamp(a.elevator + (b.elevator - a.elevator) * s, -0.8, 0.8);
-      this.sim.set_help(this.prefs.help, speed);
+      this.sim.set_help(this.helped, speed);
     }
     setWeather(some) {
       this.weather = { ...this.weather, ...some };
@@ -385,7 +401,9 @@ window.FeatherSimulator = (function () {
       this.polars.clear();
     }
     teach(id) {
-      this.lesson = LESSONS.find(l => l.id === id);
+      const L = LESSONS.find(l => l.id === id);
+      this.lesson = this.passed[id] ? { ...L, ...L.again } : L; // Passed once, some ask for more
+      this.help(L.help ?? this.prefs.help, false);
       const day = JSON.parse(this.sim.weather());
       this.setWeather({ ...day, turbulence: 1, thermals: 1, ...this.lesson.weather });
       if (this.lesson.view) this.view(this.lesson.view);
@@ -431,7 +449,13 @@ window.FeatherSimulator = (function () {
       on(window, 'blur', () => { controls.letGo(); this.rewinding = false; });
       on(document, 'visibilitychange', () => { if (document.hidden) { controls.letGo(); this.pause(true); this.sound.wasOn = this.sound.on; this.sound.stop(); } else { this.last = 0; if (this.sound.wasOn) this.sound.start(); } });
       on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) this.full(false); });
-      on(document, 'pointerlockchange', () => { controls.mouse.on = document.pointerLockElement === stage; if (!controls.mouse.on) controls.letGo(); });
+      on(document, 'pointerlockchange', () => {
+        const on = controls.mouse.on = document.pointerLockElement === stage;
+        if (!on) controls.letGo();
+        if (this.mousing) this.mousing.remove();
+        this.mousing = null;
+        if (on) { this.mousing = Object.assign(document.createElement('div'), { className: 'glass mousing', textContent: 'The mouse is the stick. Esc ends it.' }); this.stage.append(this.mousing); }
+      });
       on(matchMedia('(prefers-color-scheme: dark)'), 'change', () => { this.c = colors(box); });
 
       // The picture: drag looks round, the right button is the stick while it is held, two fingers zoom
@@ -492,7 +516,7 @@ window.FeatherSimulator = (function () {
     }
 
     // `text`: why, if it was not asked for
-    end(text) { this.dispose(); this.ended(text); }
+    end(text, button) { this.dispose(); this.ended(text, button); }
     dispose() {
       if (this.gone) return;
       this.gone = true;
@@ -547,7 +571,8 @@ window.FeatherSimulator = (function () {
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
     const small = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; // A phone or tablet
-    const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('prefs', {}).picture || '', small, tell);
+    const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('once', {}).picture || read('prefs', {}).picture || '', small, tell);
+    keep('once', {});
     Flight.names = module.Simulator.telemetry_names().split(' ');
     const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(await cardOf()), table);
     performance.mark('feather flies');

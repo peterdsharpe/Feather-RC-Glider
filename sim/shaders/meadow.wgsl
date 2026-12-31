@@ -40,10 +40,23 @@ fn leaf_albedo(world: vec2f) -> vec3f {
 }
 // Leaves turn every way: seen along the ground they do not become a mirror for the sun behind them
 fn no_mirror(n: vec3f, toward: vec3f) -> vec3f { return normalize(n + toward * max(0.5 - dot(n, toward), 0.0)); }
+// Smooth noise as `waves`, and how it rises along x and y
+fn swell(at: vec2f, salt: u32) -> vec3f {
+  let a = f32(salt) * 2.4;
+  let c = vec2f(cos(a), sin(a));
+  let p = vec2f(at.x * c.x - at.y * c.y, at.x * c.y + at.y * c.x);
+  let i = floor(p);
+  let f = p - i;
+  let s = f * f * (3.0 - 2.0 * f);
+  let d = 6.0 * f * (1.0 - f);
+  let h = vec4f(hash2(i), hash2(i + vec2f(1.0, 0.0)), hash2(i + vec2f(0.0, 1.0)), hash2(i + 1.0)) * 2.0 - 1.0;
+  let rise = d * vec2f(mix(h.y - h.x, h.w - h.z, s.y), mix(h.z - h.x, h.w - h.y, s.x));
+  return vec3f(mix(mix(h.x, h.y, s.x), mix(h.z, h.w, s.x), s.y), rise.x * c.x + rise.y * c.y, rise.y * c.x - rise.x * c.y);
+}
 // The meadow's patches: lush and dark where it is wet or where a cow has been, yellow and straw where the soil is thin; about 1 in the mean.
 // The ground wears it too (ground.wgsl), so that blades and ground agree at every distance
 fn meadow_tint(world: vec2f) -> vec3f {
-  let t = 0.5 + 0.36 * waves(world / 6.1, 31u) + 0.30 * waves(world / 1.9, 32u) + 0.22 * waves(world / 0.6, 33u);
+  let t = 0.5 + 0.40 * waves(world / 7.1, 31u) + 0.36 * waves(world / 1.9, 32u);
   return mix(vec3f(0.74, 0.86, 0.80), vec3f(1.42, 1.16, 1.18), saturate(t));
 }
 // The tufts that cows leave round their dung: how much of one is at a place
