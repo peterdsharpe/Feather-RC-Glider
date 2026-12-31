@@ -233,7 +233,9 @@ def test_no_nan_at_vanishing_chords(chords):
             *structure.vtail_sheet_loads(p, Q_DIVE).values(),
             np.array([structure.tail_panel_reversal_dynamic_pressure(p, t), structure.tail_panel_divergence_margin(p, t, Q_DIVE)]),
         ])
+        opti.minimize(np.sum(outputs))  # `opti.x` has only the unknowns that the objective or a constraint uses
         jacobian = opti.array(cas.jacobian(opti.casadi(outputs), opti.casadi(opti.x)))
+        assert np.shape(jacobian) == (np.size(outputs), len(chords) + 2)
         assert onp.isfinite(onp.asarray(opti.value(outputs, opti.initial()), dtype=float)).all()
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
 
@@ -303,7 +305,9 @@ def test_a_chord_that_outgrows_the_clearance():
         opti = asb.Opti()
         p["vtail_chords"] = opti.variable(init_guess=onp.array(chords))
         out = np.concatenate([np.array([geo.vtail_moving_root(p) - geo.vtail_moving_root_limit(p)]), geo.vtail_ruddervator_clearance(p)[2:]])
+        opti.minimize(np.sum(out))  # `opti.x` has only the unknowns that the objective or a constraint uses
         jacobian = opti.array(cas.jacobian(opti.casadi(out), opti.casadi(opti.x)))
+        assert np.shape(jacobian) == (np.size(out), len(chords))
         value = onp.asarray(opti.value(out, opti.initial()), dtype=float)
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
         assert (value[0] > 0) == (fails == "root") and (fails == "root" or value[1:].min() < 0)

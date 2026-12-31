@@ -697,7 +697,9 @@ def test_no_divergence_with_the_spar_ahead():
     opti = asb.Opti()
     x, sweep = opti.variable(init_guess=0.25), opti.variable(init_guess=0.0)
     margin = st.divergence_margin({**ROUND_14, "spar_x_over_c": x, "wing_sweep": sweep}, 5.158, 91.0)
+    opti.minimize(margin)  # `opti.x` has only the unknowns that the objective or a constraint uses
     slopes = opti.array(cas.jacobian(opti.casadi(margin), opti.casadi(opti.x)))
+    assert np.size(slopes) == 2
     for x_spar in (0.15, 0.25, 0.3):
         for degrees in (-20.0, 0.0, 10.0):
             opti.set_initial(x, x_spar), opti.set_initial(sweep, degrees)
