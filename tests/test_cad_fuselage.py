@@ -373,7 +373,9 @@ def test_the_mount_is_where_a_hand_holds_it(name):
     boom, low = geo.boom_z * 1e3, mount.BoundingBox().zmin
     assert low == pytest.approx(boom - m["r_out"], abs=0.05) and low > boom - float(geo.pod_box(params)["bottom"]) * 1e3 + 5
     assert x1 - x0 >= 30 and z1 - z0 >= 9 and x0 > pod.shell_end(params) + wing_mount.pylon_slide + 20
-    assert 0 < sequence.balance(params)["x"] - (x0 + x1) / 2 < 55 and x0 < m["x_spar"] < x1
+    # Under the spar, ahead of the CG: two fingertips 16 mm across, their friction 0.5, keep it from tipping on its tail at a firm pinch
+    weight = float(d.make_design(params).mass_props_TOGW.mass) * hw.g
+    assert x0 < m["x_spar"] < x1 and 0 < weight * (sequence.balance(params)["x"] - (x0 + x1) / 2) < 2 * 0.5 * wing_mount.pinch_force * (2 / 3 * 8.0)  # [N mm]
     for x in onp.linspace(x0 + 2, x1 - 2, 7):
         for side in (1, -1):
             outside = cq.Solid.makeBox(1.0, 1.0, z1 - z0 - 0.2, cq.Vector(x, half + 0.02 if side > 0 else -half - 1.02, z0 + 0.1))
