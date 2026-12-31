@@ -1,0 +1,282 @@
+//! The simulator as the page has it: a canvas, the files, the sticks and the settings in; pictures and telemetry out.
+
+use std::collections::VecDeque;
+
+use flight::{air, Air, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
+use glam::DVec3;
+use render::{gpu::Gpu, renderer::Quality, scene, Assets, Renderer, Scene};
+use wasm_bindgen::prelude::*;
+
+use crate::{
+    assist::{Assist, Help},
+    cameras::Cameras,
+    shown::Shown,
+};
+
+/// Steps of the flight in a second, at the least.
+const RATE: f64 = 480.0;
+/// How often the flight is remembered, to go back to [Hz], and for how long [s].
+const KEPT: f64 = 10.0;
+const REWIND: f64 = 60.0;
+/// The help looks at the flight once in so many steps.
+const HELPED: usize = 8;
+
+#[wasm_bindgen]
+pub struct Simulator {
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    renderer: Renderer,
+    airplane: Airplane,
+    air: Box<dyn Air>,
+    ground: Box<dyn Ground>,
+    controls: Controls,
+    /// Those that the airplane gets, helped.
+    flown: Controls,
+    launch: Launch,
+    weather: Weather,
+    cameras: Cameras,
+    assist: Assist,
+    shown: Shown,
+    past: VecDeque<(f64, Airplane, Assist)>,
+    telemetry: Telemetry,
+    time: f64,
+    speed: f64,
+    last: Option<f64>,
+    stand: Option<[f64; 6]>,
+    stood: bool,
+}
+
+fn error(e: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&e.to_string())
+}
+
+#[wasm_bindgen]
+impl Simulator {
+    /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps. Rejects where the browser has no WebGPU.
+    pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, scale: f32) -> Result<Simulator, JsValue> {
+        console_error_panic_hook::set_once();
+        let mut files = Assets::default();
+        assets.for_each(&mut |value, key| {
+            let name = key.as_string().unwrap_or_default();
+            match value.dyn_into::<web_sys::ImageBitmap>() {
+                Ok(picture) => files.put_picture(&name, picture),
+                Err(bytes) => files.put(&name, js_sys::Uint8Array::new(&bytes).to_vec()),
+            }
+        });
+        let size = (canvas.width().max(8), canvas.height().max(8));
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::BROWSER_WEBGPU, ..wgpu::InstanceDescriptor::new_without_display_handle() });
+        let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(error)?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, compatible_surface: Some(&surface), ..Default::default() })
+            .await
+            .map_err(error)?;
+        let optional = wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::FLOAT32_FILTERABLE | wgpu::Features::SHADER_F16 | wgpu::Features::TEXTURE_COMPRESSION_BC;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("feather"),
+                required_features: adapter.features() & optional,
+                required_limits: adapter.limits(),
+                ..Default::default()
+            })
+            .await
+            .map_err(error)?;
+        device.on_uncaptured_error(std::sync::Arc::new(|e: wgpu::Error| web_sys::console::error_1(&format!("WebGPU: {e}").into())));
+        let mut config = surface.get_default_config(&adapter, size.0, size.1).ok_or_else(|| error("this canvas cannot be drawn to"))?;
+        config.format = config.format.remove_srgb_suffix();
+        surface.configure(&device, &config);
+        let gpu = Gpu { device, queue, screen: config.format };
+        let renderer = Renderer::new(gpu, size, Quality { scale, ..Default::default() }, &mut files);
+        let (air, ground) = (Box::new(air::StillAir { elevation: 1350.0 }), Box::new(FlatGround));
+        let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0 };
+        let airplane = Airplane::launched(launch, ground.as_ref(), air.as_ref(), 0.0);
+        let telemetry = airplane.telemetry(air.as_ref(), ground.as_ref());
+        Ok(Simulator {
+            surface, config, renderer, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather: Weather::default(), cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
+        })
+    }
+
+    /// Flies on to `now` [ms, as requestAnimationFrame gives it] and draws.
+    pub fn frame(&mut self, now: f64) {
+        let dt = self.last.map_or(0.0, |last| ((now - last) / 1000.0).clamp(0.0, 0.1));
+        self.last = Some(now);
+        self.advance(dt * self.speed);
+        self.draw(dt);
+    }
+
+    /// Flies on by `seconds` without drawing.
+    pub fn advance(&mut self, seconds: f64) {
+        let n = (seconds * RATE).ceil().max(0.0) as usize;
+        let dt = seconds / n.max(1) as f64;
+        for i in 0..n {
+            if i % HELPED == 0 && self.assist.help != Help::None {
+                self.sense();
+            }
+            if i % HELPED == 0 {
+                self.flown = self.assist.fly(&self.controls, &self.telemetry, dt * HELPED.min(n - i) as f64);
+            }
+            self.airplane.step(dt, &self.flown, self.air.as_ref(), self.ground.as_ref());
+            self.time += dt;
+            if self.past.back().is_none_or(|p| self.time - p.0 >= 1.0 / KEPT) {
+                self.sense();
+                self.past.push_back((self.time, self.airplane.clone(), self.assist));
+                if self.past.len() > (KEPT * REWIND) as usize {
+                    self.past.pop_front();
+                }
+                if self.telemetry.phase > 0.0 {
+                    self.shown.remember(self.airplane.pose().position, self.telemetry.energy_rate);
+                }
+            }
+        }
+        self.sense();
+    }
+
+    fn sense(&mut self) {
+        self.telemetry = self.airplane.telemetry(self.air.as_ref(), self.ground.as_ref());
+        self.telemetry.hour = self.weather.hour as f32;
+    }
+
+    /// Back in time by `seconds`, at most a minute; what is left to go back [s].
+    pub fn rewind(&mut self, seconds: f64) -> f64 {
+        let to = self.time - seconds;
+        let mut gone = 0;
+        while self.past.len() > 1 && self.past.back().is_some_and(|p| p.0 > to) {
+            self.past.pop_back();
+            gone += 1;
+        }
+        if let Some((time, airplane, assist)) = self.past.back() {
+            (self.time, self.airplane, self.assist) = (*time, airplane.clone(), *assist);
+        }
+        self.shown.forget(gone);
+        self.sense();
+        self.past.len() as f64 / KEPT
+    }
+
+    /// Draws the moment as it is; `dt`: since the last picture [s].
+    pub fn draw(&mut self, dt: f64) {
+        use wgpu::CurrentSurfaceTexture::{Outdated, Suboptimal, Success};
+        let texture = match self.surface.get_current_texture() {
+            Success(t) | Suboptimal(t) => t,
+            Outdated => return self.surface.configure(&self.renderer.gpu.device, &self.config),
+            _ => return,
+        };
+        let pose = self.airplane.pose();
+        let t = &self.telemetry;
+        let mut camera = self.cameras.at(&pose, DVec3::new(t.vx as f64, t.vy as f64, t.vz as f64), self.ground.as_ref(), dt);
+        if let Some([x, y, up, heading, pitch, fov]) = self.stand {
+            let eye = DVec3::new(x, y, self.ground.height(x, y) + up);
+            let ahead = DVec3::new(heading.sin() * pitch.cos(), heading.cos() * pitch.cos(), pitch.sin());
+            camera = render::Camera { cut: std::mem::take(&mut self.stood), ..render::Camera::looking(eye, eye + ahead * 10.0, fov) };
+        }
+        let lines = self.shown.lines(&pose, &self.telemetry, self.air.as_ref(), self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
+        let half = scene::WIND_SIDE / 2.0;
+        let step = scene::WIND_SIDE / scene::WIND_MAP as f64;
+        let corner = [camera.position.x, camera.position.y].map(|v| (v / step).round() * step - half);
+        let n = scene::WIND_MAP as usize;
+        let wind_map = (0..n * n)
+            .map(|i| {
+                let (x, y) = (corner[0] + (i % n) as f64 * step, corner[1] + (i / n) as f64 * step);
+                let v = self.air.at(DVec3::new(x, y, self.ground.height(x, y) + 1.0), self.time).velocity;
+                [v.x as f32, v.y as f32]
+            })
+            .collect();
+        let wind = self.air.at(DVec3::new(0.0, 0.0, 10.0), self.time).velocity;
+        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: 0.0, wind, wind_map, wind_corner: corner, thermals: vec![], lines };
+        self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
+        self.renderer.gpu.queue.present(texture);
+    }
+
+    pub fn resize(&mut self, width: u32, height: u32, scale: f32) {
+        (self.config.width, self.config.height) = (width.max(8), height.max(8));
+        self.surface.configure(&self.renderer.gpu.device, &self.config);
+        self.renderer.resize((self.config.width, self.config.height), scale);
+    }
+
+    /// The sticks: elevator (back positive) and rudder (right positive) from -1 to 1, throttle from 0 to 1.
+    pub fn controls(&mut self, elevator: f64, rudder: f64, throttle: f64) {
+        self.controls = Controls { elevator: elevator.clamp(-1.0, 1.0), rudder: rudder.clamp(-1.0, 1.0), throttle: throttle.clamp(0.0, 1.0) };
+    }
+
+    /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
+    pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
+        self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians() };
+        self.airplane = Airplane::launched(self.launch, self.ground.as_ref(), self.air.as_ref(), self.time);
+        self.assist = Assist::new(self.assist.help, self.assist.speed);
+        self.shown.forget(usize::MAX);
+        self.past.clear();
+        self.cameras.cut();
+        self.sense();
+    }
+
+    /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].
+    pub fn set_help(&mut self, level: u32, speed: f64) {
+        let help = [Help::None, Help::Damped, Help::Held][level.min(2) as usize];
+        if help != self.assist.help {
+            self.assist = Assist::new(help, speed);
+        }
+        self.assist.speed = speed;
+    }
+
+    /// What is drawn over the world: "air" (what rises and sinks), "wind", "forces", "trail".
+    pub fn show(&mut self, what: &str, on: bool) {
+        match what {
+            "air" => self.shown.air = on,
+            "wind" => self.shown.wind = on,
+            "forces" => self.shown.forces = on,
+            "trail" => self.shown.trail = on,
+            _ => {}
+        }
+    }
+    pub fn set_auto_zoom(&mut self, on: bool) {
+        self.cameras.auto_zoom = on;
+    }
+
+    /// Where the picture is seen and the sound heard from: place and velocity, world axes [m, m/s].
+    pub fn listener(&self) -> Vec<f32> {
+        let (p, v) = (self.cameras.position, self.cameras.velocity);
+        [p.x, p.y, p.z, v.x, v.y, v.z].map(|q| q as f32).to_vec()
+    }
+
+    /// The airplane's sticks as the help sets them: elevator, rudder, throttle.
+    pub fn flown(&self) -> Vec<f32> {
+        [self.flown.elevator, self.flown.rudder, self.flown.throttle].map(|q| q as f32).to_vec()
+    }
+
+    /// 0: stands still; 1: as it is; more: faster.
+    pub fn set_speed(&mut self, speed: f64) {
+        self.speed = speed;
+    }
+
+    /// The weather as JSON, by the names of `flight::Weather`; those left out go to their defaults.
+    pub fn set_weather(&mut self, json: &str) -> Result<(), JsValue> {
+        self.weather = serde_json::from_str(json).map_err(error)?;
+        Ok(())
+    }
+    pub fn weather(&self) -> String {
+        serde_json::to_string(&self.weather).unwrap_or_default()
+    }
+
+    /// "pilot" (on the ground, eyes on the airplane), "chase", "onboard", or "orbit".
+    pub fn set_view(&mut self, name: &str) {
+        self.cameras.choose(name);
+        self.stand = None;
+    }
+    /// Turns the view [rad], and zooms it (more than 1: closer).
+    pub fn look(&mut self, right: f64, up: f64, zoom: f64) {
+        self.cameras.look(right, up, zoom);
+    }
+
+    /// Looks from a place `up` over the ground [m], toward a heading and a pitch, with a vertical field of view [rad]: for pictures of the world.
+    pub fn stand(&mut self, x: f64, y: f64, up: f64, heading: f64, pitch: f64, fov: f64) {
+        self.stood = self.stand.is_none_or(|s| s != [x, y, up, heading, pitch, fov]);
+        self.stand = Some([x, y, up, heading, pitch, fov]);
+    }
+
+    /// The telemetry's floats, by `telemetry_names`: a view of the module's memory, to be read at once.
+    pub fn telemetry(&self) -> js_sys::Float32Array {
+        // Safe: read by the page before it calls again
+        unsafe { js_sys::Float32Array::view(bytemuck::cast_slice(std::slice::from_ref(&self.telemetry))) }
+    }
+    pub fn telemetry_names() -> String {
+        Telemetry::NAMES.join(" ")
+    }
+}

@@ -3,6 +3,7 @@
 use glam::{DMat3, DMat4, DQuat, DVec3, DVec4, Mat4, Vec4, Vec4Swizzles};
 
 use crate::{
+    airlines::AirLines,
     airplane::Airplane,
     frame::{Frame, Globals, Layer, Layouts},
     gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, DEPTH, GBUFFER, HDR},
@@ -194,7 +195,7 @@ impl Renderer {
         let occlusion = pass("occlusion", OCCLUSION, &picture_layouts[1], wgpu::TextureFormat::R8Unorm);
         let temporal = pass("temporal", TEMPORAL, &picture_layouts[2], HDR);
         let post = pass("post", POST, &picture_layouts[3], screen);
-        let layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts))];
+        let layers: Vec<Box<dyn Layer>> = vec![Box::new(Terrain::new(&gpu, &layouts)), Box::new(Airplane::new(&gpu, &layouts)), Box::new(AirLines::new(&gpu, &layouts))];
         let targets = Targets::new(&gpu, &picture_layouts, out, quality.scale);
         Self {
             gpu, shared, layouts, layers, quality, globals, plain, world, cascade_buffer, cascade_group, cascade_views, picture_layouts, lighting, occlusion, temporal, post,
