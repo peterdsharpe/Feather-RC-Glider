@@ -147,13 +147,13 @@ impl Layer for Grass {
         let (blades, end) = match frame.quality.level {
             Level::Low => (1.0, 120.0),
             Level::Medium => (1.6, 200.0),
-            Level::High => (2.3, 300.0),
+            Level::High => (3.0, 300.0),
             Level::Ultra => (3.5, 400.0),
         };
         let params = Params {
             airplane: to_world(pose).inverse().as_mat4(),
             feet: Vec4::new(-0.4, -0.3, 0.32, 1.0),
-            reach: Vec4::new(0.025, blades, 0.16, 5.0 * blades),
+            reach: Vec4::new(0.021, blades, 0.16, 5.0 * blades),
             far: Vec4::new(if frame.scene.camera.fov == 0.801 { 0.01 } else { end }, g.size.y / (2.0 * g.lens.x), 0.35 * end, 0.0),
         };
         let queue = &frame.gpu.queue;

@@ -157,10 +157,10 @@ fn pressed(world: vec3f) -> vec3f {
     var kind = select(0u, 1u, kin.x > 0.6);
     var length_ = g.height * (0.65 + 0.6 * b.z) * (0.75 + 0.5 * kin.y) * 1.25;
     var half = select(0.0014, 0.0030, kind == 1u) * (0.7 + 0.6 * b.w);
-    var tilt = 0.15 + 0.85 * b.w * b.w + select(0.0, 0.35, kind == 1u) * b.z;
+    var tilt = 0.15 + 0.85 * b.w * b.w + select(0.0, 0.35, kind == 1u) * b.z + 0.5 * smoothstep(0.12, 0.05, g.height) * b.z;
     var stiff = clamp(length_ / 0.35, 0.15, 1.3);
-    if (b.y < g.herbs * 0.35 && kin.z < 0.75) {
-      kind = 3u; length_ = min(length_ * 0.55, 0.05 + 0.13 * b.z); half = length_ * (0.10 + 0.12 * kin.w); tilt = 0.5 + 0.8 * b.w; stiff *= 0.35;
+    if (b.y < g.herbs * 0.5 && kin.z < 0.8) {
+      kind = 3u; length_ = min(length_ * 0.55, 0.05 + 0.13 * b.z) + 0.012; half = length_ * (0.12 + 0.20 * kin.w); tilt = 0.6 + 1.1 * b.w; stiff *= 0.35;
     } else if (b.y > 0.93 && g.height > 0.09) {
       kind = 2u; length_ = g.height * (1.35 + 0.6 * b.z); half = 0.0008; tilt = 0.04 + 0.22 * b.w; stiff = 1.1;
     }
@@ -174,7 +174,7 @@ fn pressed(world: vec3f) -> vec3f {
     color = mix(color, vec3f(0.30, 0.235, 0.125), dry * 0.85);
 
     // The ground's own color from the air is that of all its leaves together, half of them in the others' shade
-    color *= mix(vec3f(1.0), ground_albedo(world) / vec3f(0.068, 0.108, 0.026), select(0.8, 0.4, kind == 2u)) * GAIN;
+    color *= mix(vec3f(1.0), ground_albedo(world) / vec3f(0.068, 0.108, 0.026), select(0.8, 0.4, kind == 2u)) * vec3f(1.10, 1.0, 0.85) * GAIN;
 
     let natural = out * tilt;
     let p = pressed(vec3f(world, ground));

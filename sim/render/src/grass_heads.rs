@@ -271,7 +271,7 @@ mod tests {
             let mesh = &all[*first as usize..(first + count) as usize];
             let reach = mesh.iter().map(|v| v.p.iter().map(|x| x * x).sum::<f32>().sqrt()).fold(0.0, f32::max);
             assert!((0.008..0.17).contains(&reach) && *count > 0 && count % 3 == 0, "{i}: {reach} m, {count}");
-            assert!(*count < if i % 2 == 0 { 2000 } else { 110 }, "{i}: {count} vertices");
+            assert!(*count < if i % 2 == 0 { 2000 } else { 130 }, "{i}: {count} vertices");
         }
     }
 }

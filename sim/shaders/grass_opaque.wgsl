@@ -22,8 +22,11 @@ struct Out {
   n = select(-n, n, dot(n, view) > 0.0);
   // Folded along its middle, as grass leaves are; round as a stem
   n = normalize(n + side * v.at.y * select(0.45, 0.9, v.kind == 2u));
-  // One stroke stands for many leaves, whose mean faces up
-  n = normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.32 + 0.48 * smoothstep(0.0, 0.7, far)));
+  // Its neighbors' light evens it out: toward the side that has the sun, so that a leaf against the light stays one. And far off a stroke stands
+  // for many leaves, whose mean faces up: one blade after another goes over to that
+  let sunny = select(-1.0, 1.0, dot(n, globals.light.xyz) > 0.0);
+  let whole = fract(v.side.x * 917.3) < 0.9 * smoothstep(0.0, 0.6, far);
+  n = normalize(mix(n, vec3f(0.0, 0.0, select(sunny, 1.0, whole)), select(0.32, 0.8, whole)));
   let t = v.at.x;
   var color = v.color.rgb;
   // Paler and yellower at the sheath, dry at the very tip
