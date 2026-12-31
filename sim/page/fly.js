@@ -62,11 +62,10 @@
       <p>Fly Feather over the meadow of Urnerboden, a high valley in Switzerland, by keyboard, mouse, touch, joystick, or an RC transmitter on USB. The flight model computes the airplane’s forces from this design’s own shape, masses, and airfoils. Its numbers are as uncertain as the rest of this page’s: ${`<a href="#tab=assumptions">Assumptions</a>`}.</p>
       <div class="viewer fly"><div class="stage start">${have.still ? `<img alt="Feather over the meadow in the simulator" src="${FOLDER}${have.still}?${have.version}">` : ''}
         <div class="begin"><button type="button" data-start>Start flying</button><p data-say></p><progress max="1" value="0" hidden></progress></div></div></div>
-      <p class="meta">The valley is made from open data of the Swiss Federal Office of Topography, swisstopo. <span data-credits></span></p>`;
+      <p class="meta">The valley is made from open data of the Swiss Federal Office of Topography, swisstopo.</p>${have.credits ? `<details><summary class="meta">Sources and licenses of all that the simulator loads</summary>${have.credits.map(p => `<p class="meta">${p}</p>`).join('')}</details>` : ''}`;
     const box = el.querySelector('.fly'), say = el.querySelector('[data-say]'), button = el.querySelector('[data-start]'), bar = el.querySelector('progress');
     const first = `Downloads ${f(have.bytes / 1e6, 0)} MB${location.protocol === 'file:' ? ' from this folder' : ''}. A computer with a graphics card gives the best picture.`;
     say.textContent = first;
-    if (have.credits) el.querySelector('[data-credits]').innerHTML = `<a href="${FOLDER}${have.credits}">All sources and licenses</a>.`;
     if (!navigator.gpu) { button.hidden = true; say.textContent = NEEDS; return; }
     let gone = false;
     const viewer = box.viewer = { dispose: () => { gone = true; } }; // As the 3D view, for the page to dispose of

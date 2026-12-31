@@ -156,6 +156,7 @@ fn ground_surface(rel: vec3f) -> Surface {
     if (w.k <= 1) {
       let calm = textureSampleLevel(ground_color_wide, samp, world.xy / (2.0 * LAYER_HALF[1]) + 0.5, 3.6).rgb;
       color = mix(color, calm, 0.75 * steep);
+      color = mix(color, luminance(color) * vec3f(1.05, 1.0, 0.86), 0.55 * steep); // Moss and grass hang on its ledges only
     }
     let tilt = world.z + 0.05 * world.x + 0.03 * world.y + 7.0 * smooth_noise(world.xy / 70.0) + 1.5 * smooth_noise(world.xy / 9.0);
     let pixel = max(length(dx), length(dy));
@@ -214,7 +215,7 @@ fn road(s: ptr<function, Surface>, world: vec2f, edge: f32, pixel: f32, near: f3
   if (near > 0.0) { m = stuff(MAT_ASPHALT, world, dx, dy); }
   let worn = 0.92 + 0.16 * smooth_noise(world * 0.35);
   let sand = smoothstep(-0.7, 0.0, frayed) * smooth_noise(world * 5.0 + 9.0);
-  let color = mix(vec3f(0.125, 0.123, 0.12) * worn * mix(vec3f(1.0), m.color, near), vec3f(0.24, 0.22, 0.19), 0.5 * sand);
+  let color = mix(vec3f(0.120, 0.120, 0.111) * worn * mix(vec3f(1.0), m.color, near), vec3f(0.24, 0.22, 0.19), 0.5 * sand);
   (*s).albedo = mix((*s).albedo, color, on);
   (*s).normal = normalize(mix((*s).normal, normalize((*s).normal - vec3f(m.slope * 0.6 * near, 0.0)), on));
   (*s).roughness = mix((*s).roughness, 0.85, on);

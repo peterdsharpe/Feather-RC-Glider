@@ -92,7 +92,7 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
 
 @compute @workgroup_size(8, 8) fn sky_view(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
   // A quarter of the rows a frame, unless all are asked for
-  let pixel = id.xy + vec2u(0u, select(0u, u32(globals.clock.y) % 4u * 48u, groups.y < 24u));
+  let pixel = id.xy + vec2u(0u, select(0u, u32(globals.clock.y) / select(1u, 4u, globals.picture.x == 0.0) % 4u * 48u, groups.y < 24u));
   let dir = sky_view_dir((vec2f(pixel) + 0.5) / vec2f(textureDimensions(flat_out)));
   let h = max(globals.eye.w, GROUND + 2.0);
   let end = ray_end(h, dir.z);

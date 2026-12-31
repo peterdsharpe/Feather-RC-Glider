@@ -1,4 +1,4 @@
-"""The clear air's coefficients in red, green and blue, for shaders/air.wgsl: python sim/tables/sky_colors.py
+"""The clear air's coefficients in red, green and blue, for shaders/atmosphere.wgsl: python sim/tables/sky_colors.py demo.cc
 
 The shaders know three colors (linear sRGB), the air has a spectrum. What passes through a path is, in truth, the sun's spectrum times
 exp(-Rayleigh a - ozone o - aerosol m), seen by the eye. This finds the three coefficients of each that agree best with that over the paths that
@@ -20,7 +20,7 @@ z = 1.217 * g(wave, 437.0, 11.8, 36.0) + 0.681 * g(wave, 459.0, 26.0, 13.8)
 to_rgb = np.array([[3.2406, -1.5372, -0.4986], [-0.9689, 1.8758, 0.0415], [0.0557, -0.2040, 1.0570]])
 see = lambda spectrum: to_rgb @ np.array([(spectrum * c).sum(-1) for c in (x, y, z)])
 
-rayleigh = 1.1406e-5 * (550 / wave) ** (3.916 + 7.4e-5 * wave + 50.0 / wave) / (550 / 550) ** 0 / 1.0  # [1/m] at sea level, 15 C
+rayleigh = 1.1406e-5 * (550 / wave) ** (3.916 + 7.4e-5 * wave + 50.0 / wave)  # [1/m] at sea level, 15 C
 rayleigh *= 1.1406e-5 / np.interp(550, wave, rayleigh)
 ozone = ozone * 300 * 2.687e20 / 15000  # [1/m] at the peak of a 300 Dobson layer, a tent 30 km wide
 aerosol = (550 / wave) ** 1.3
@@ -28,9 +28,8 @@ aerosol = (550 / wave) ** 1.3
 white = see(sun)
 sun_color = white / (np.array([0.2126, 0.7152, 0.0722]) @ white)
 print("sun", sun_color)
-luminous = (np.array([0.2126, 0.7152, 0.0722]) @ white)
 
-paths = [(a, o, m) for a in (0.3, 1, 2, 4, 8, 16, 28, 38) for o in (1.0,) for m in (0.05, 0.12)]
+paths = [(a, 1.0, m) for a in (0.3, 1, 2, 4, 8, 16, 28, 38) for m in (0.05, 0.12)]
 def through(c, a, o, m):
     c = c.reshape(3, 3)
     return np.exp(-c[0] * a * 8000 * 1e-6 - c[1] * a * 15000 * 1e-6 * o * min(1, 14 / a if a > 14 else 1) - c[2] * a * m)
@@ -41,7 +40,7 @@ def miss(c):
     for p in paths:
         t, f = truth(*p), through(c, *p)
         lum = max((np.array([0.2126, 0.7152, 0.0722]) * sun_color) @ t, 1e-6)
-        out.append((f - np.maximum(t, 0)) / (lum + 0.02 * 0 + 1e-3) * np.array([0.7, 1.0, 0.6]))
+        out.append((f - np.maximum(t, 0)) / (lum + 1e-3) * np.array([0.7, 1.0, 0.6]))
     # What scatters by a little air, seen direct: the sky's own blue
     out.append((np.log(c[:3]) - np.log(see(sun * rayleigh) / white * 1e6)) * 1.0)
     return np.concatenate(out)

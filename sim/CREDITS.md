@@ -4,4 +4,6 @@
 
 **Air.** `air-wind`: our own solution of the flow over swissALTI3D's terrain, with forest from swissSURFACE3D Raster, both © swisstopo (open government data, free use with the source named).
 
+**Sky.** Stars: Yale Bright Star Catalogue, 5th edition (Hoffleit and Warren 1991, public domain). The moon: NASA's CGI Moon Kit (SVS 4720, Lunar Reconnaissance Orbiter; public domain). The Milky Way: NASA/Goddard Space Flight Center Scientific Visualization Studio, Deep Star Maps 2020 (SVS 4851), from Gaia DR2 (ESA/Gaia/DPAC). Spectra of the sun and of ozone behind the air's colors: as tabulated in E. Bruneton's precomputed_atmospheric_scattering (BSD). Clouds, mist and air: our own.
+
 **Plants.** Where the trees stand, their heights, crowns and kinds: from swissSURFACE3D Raster, swissALTI3D and SWISSIMAGE, © swisstopo (open government data, free use with the source named). The trees, grasses and flowers themselves: grown by our own rules (`render/src/trees_grow.rs`, `grass_heads.rs`), no models or pictures of others.

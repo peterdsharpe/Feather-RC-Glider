@@ -108,7 +108,7 @@ uv sync --extra cad --extra explorer --group dev   # CadQuery for the CAD, plotl
 |---|---|
 | `uv run python make_package.py designs/feather_A.json build/feather-A` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 40 minutes |
 | `uv run python optimize.py` | Optimizes the design again from the saved one, and prints how the two compare. About 35 minutes, on a machine with memory to spare |
-| `uv run python make_site.py build/feather-A build/feather.zip` | Makes the public copy of that package, one zip of about 75 MB. It needs a Chromium |
+| `uv run python make_site.py build/feather-A build/feather.zip` | Makes the public copy of that package, one zip of about 130 MB, half of it the flight simulator. It needs a Chromium |
 | `uv run python make_figures.py build/feather-A` | Makes this page's figures. The picture of the airplane needs a Chromium |
 | `uv run pytest tests/test_designs.py` | Runs one file of tests. All of them together take hours |
 
@@ -134,6 +134,7 @@ To go back to an older one, mark its release as the latest (`gh release edit <ta
 | [feather/analysis/](feather/analysis) | Analyses of a finished design: glides, stability, climb, structure, and checks against other methods |
 | [feather/cad/](feather/cad), [feather/drawings/](feather/drawings) | The CAD, in CadQuery, and the drawings |
 | [make_explorer.py](make_explorer.py), [explorer/](explorer) | The package's page: the analyses behind it, and its HTML, charts, and 3D view |
+| [sim/](sim) | The flight simulator of the page's tab Fly, in Rust and JavaScript. Its [README](sim/README.md) says how it is built: before `make_package.py`, which takes it along if it is there |
 | [historical_weights/](historical_weights) | Wing mass against span of 28 RC gliders |
 | [tests/](tests) | The tests; `tests/data/` has older designs that they use |
 

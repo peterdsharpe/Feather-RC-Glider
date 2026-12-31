@@ -7,6 +7,7 @@ struct Clouds {
   drift: vec4f,  // How far the wind has carried them [m]; w: from which row on the map is written in this frame
   rows: vec4f,   // From which rows on the dome, the depths and the shadows are written in this frame; steps along a ray
   slab: vec4f,   // Between what heights they are [m, world z]; how far the sheet has closed [0 to 1]; how much cirrus there is
+  made: vec4f,   // x: 1 if all was made anew for another weather or view, so that the last frame's clouds are of no use
 };
 @group(1) @binding(0) var<uniform> cloudy: Clouds;
 @group(1) @binding(1) var cloud_map: texture_2d<f32>; // How high they reach over their base, squared [km^2]; how fast that falls outward [km]; the base [m, world z]; how torn they are
@@ -41,7 +42,7 @@ fn cloud_shape(p: vec3f) -> vec4f {
   return shape;
 }
 // How far the noise moves a cloud's edge at a height over its base [m]: hardly at the flat base, much on the sprouting top
-fn cloud_reach(shape: vec4f) -> f32 { return mix(36.0, 170.0, smoothstep(0.0, 170.0, shape.y)) * (1.0 + 0.8 * shape.z); }
+fn cloud_reach(shape: vec4f) -> f32 { return mix(55.0, 170.0, smoothstep(0.0, 170.0, shape.y)) * (1.0 + 0.8 * shape.z); }
 fn cloud_density(p: vec3f, shape: vec4f, fine: bool) -> f32 {
   let reach = cloud_reach(shape);
   if (shape.x < -reach * 0.5) { return 0.0; }
@@ -77,12 +78,20 @@ fn around_clouds() -> Around {
 }
 
 // Luminance per metre of cloud and per its extinction. Of the sun's light, what is scattered once goes as droplets send it, and what is
-// scattered a few times is spread wider; the rest wanders about, and dies away with depth as two streams do: 1 / (1 + 0.75 (1 - g) depth), g 0.86
+// scattered a few times is spread wider; the rest wanders about, and dies away with depth about as two streams do, 1 / (1 + 0.75 (1 - g) depth), a
+// little faster for what leaves by the sides. Its share is such that a thick cloud sends back 0.75 to 0.8 of the light that falls square on it:
+// some 25 kcd/m^2 at noon
 fn cloud_source(depth: f32, c: f32, shape: vec4f, density: f32, a: Around) -> vec3f {
   let deep = mix(0.7, 1.0, saturate(density / CLOUD_DENSITY)); // Near its edge a cloud has not yet scattered much
-  let sun = droplet_phase(c, 0.0) * exp(-depth) + deep * (0.5 * droplet_phase(c, 0.55) * exp(-0.35 * depth) + 0.15 / (1.0 + 0.105 * depth));
+  let sun = droplet_phase(c, 0.0) * exp(-depth) + deep * (0.5 * droplet_phase(c, 0.55) * exp(-0.35 * depth) + 0.26 / (1.0 + 0.15 * depth));
   let over = max(shape.w - shape.y, 0.0);
   return a.sun * sun + 0.55 * a.sky * exp(-0.0025 * over) + 0.5 * a.land * exp(-0.004 * max(shape.y, 0.0));
+}
+
+// The far part of the way to the light is known on a coarse grid only: this gives it back some of the unevenness that shows on a cloud's base
+fn lumps(p: vec3f) -> f32 {
+  let n = textureSampleLevel(cloud_noise, samp_repeat, (p - cloudy.drift.xyz).yxz / vec3f(1300.0, 1300.0, 2600.0), 0.0);
+  return exp2(3.2 * (0.55 - (0.6 * n.g + 0.4 * n.b)));
 }
 
 struct Seen { light: vec3f, through: f32, near: f32, far: f32, mean: f32 }; // Distances in m
@@ -102,7 +111,7 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
   var mean = 0.0;
   var inside = false;
   for (var i = 0; i < steps && t < end; i++) {
-    let step = max(22.0, t * 0.008) * 72.0 / f32(steps + 8);
+    let step = max(22.0, t * 0.008) * 68.0 / f32(steps + 8);
     if (i == 0) { t += step * turn; }
     let p = eye + dir * t;
     let shape = cloud_shape(p);
@@ -112,7 +121,7 @@ fn see_clouds(dir: vec3f, steps: i32, turn: f32) -> Seen {
     if (d > 1e-5) {
       if (weight == 0.0) { seen.near = t; }
       seen.far = t + step;
-      let s = cloud_source(cloud_toward_light(p, turn, t < 3500.0), c, shape, d, about);
+      let s = cloud_source(cloud_toward_light(p, turn, t < 3500.0) * lumps(p), c, shape, d, about);
       let pass_ = exp(-d * step);
       let part = seen.through * (1.0 - pass_);
       seen.light += s * part;
