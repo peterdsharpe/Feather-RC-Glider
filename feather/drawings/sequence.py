@@ -328,7 +328,7 @@ def _wing_ribbed(params, sheets) -> list:
         "Cut the tabs off at their marks. Sand each TE splice's corners off to the strip's own outline.",
         f"Get the jig ready to take the half at once: front rail and TE rest on the board, root fence off. In each pocket of the rest a slip of {jig.SPLICE_ROOM:g} mm foam tape, film over it.",
         "Lay the wing on its back in soft foam. Now one half at a time, to the thin CA below. Glue a splice on each joint of its TE strip with slow epoxy, both faces abraded, its middle on the joint.",
-        "Bottom rib caps on, slow epoxy at both ends: " + ("the front end on its joint strip, " if box else "") + "the aft end scarfed, against the splice (at root and tip lapped on the TE strip). Hold them with low-tack tape.",
+        "Bottom rib caps on, slow epoxy at both ends: " + ("the front end on its joint strip, " if box else "") + ("the aft end scarfed, against the splice (at root and tip lapped on the TE strip)" if con.settings_of(params).bottom_covered else "the aft end flush with the rib's") + ". Hold them with low-tack tape.",
         "At once turn the wing over and lay the half in its jig, each splice in its pocket. Prop the other half at the tip rib and at mid-span.",
         f"Press the glue: a soft foam block on the front rail under each cap's front end, 2 mm taller than its gap ({min(gaps):.0f} to {max(gaps):.0f} mm), film between, sandbags on the spar, small ones on the TE strip at each rib. Overnight: the rest holds the tails.",
         "Peel the tape, and run thin CA along each bottom rib cap.",
