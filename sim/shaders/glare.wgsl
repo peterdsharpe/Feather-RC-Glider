@@ -20,7 +20,7 @@ fn halved(uv: vec2f) -> vec3f {
   // A half float ends at 65 kcd/m^2 x 1000, the sun's disc is some 1,500,000: what is as bright as can be is taken to be the sun
   let c = halved(v.uv);
   let sun = globals.sun.w * 0.8 / (PI * 0.00465 * 0.00465);
-  let clipped = smoothstep(15000.0, 60000.0, luminance(c));
+  let clipped = smoothstep(15000.0, 60000.0, luminance(c)) * step(-0.01, globals.sun.z); // By night the moon is, and is no more than that
   return vec4f(min(c * mix(1.0, sun / 60000.0, clipped) * globals.lens.w, vec3f(60000.0)), 1.0);
 }
 @fragment fn down(v: Full) -> @location(0) vec4f { return vec4f(halved(v.uv), 1.0); }

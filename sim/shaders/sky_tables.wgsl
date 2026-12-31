@@ -128,9 +128,9 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
     let up = max(light.z, 0.0);
     c += through * EARTH_ALBEDO * (globals.light.w * SUN_COLOR * to_top(GROUND, light.z) * up / PI + PI * multiple(GROUND, light.z) * globals.light.w * SUN_COLOR / PI);
   } else { // The air's own glow and the light of stars too faint to see: 22 magnitudes a square second of arc, more toward the horizon
-    c += through * vec3f(1.5e-7, 1.7e-7, 1.6e-7) * (1.0 + 1.5 * pow(1.0 - saturate(dir.z), 4.0));
+    c += through * night_gain() * vec3f(1.5e-7, 1.7e-7, 1.6e-7) * (1.0 + 1.5 * pow(1.0 - saturate(dir.z), 4.0));
   }
-  textureStore(flat_out, pixel, vec4f(min(c * night_gain(), vec3f(60000.0)), 1.0));
+  textureStore(flat_out, pixel, vec4f(min(c, vec3f(60000.0)), 1.0));
 }
 
 // Under the picture's own rays, slice by slice
@@ -140,7 +140,7 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
   let light = globals.light.xyz;
   let c = dot(dir, light);
   let ground = globals.eye.z - 200.0; // No air is lit deep under the meadow: rays that go there meet the land first
-  let around = max(sky_light[0].rgb, vec3f(0.0)) / PI / night_gain();
+  let around = max(sky_light[0].rgb, vec3f(0.0)) / PI;
   var sum = vec3f(0.0);
   var through = vec3f(1.0);
   var clear = 1.0;
@@ -161,7 +161,7 @@ fn under_clouds(z: f32) -> f32 { return 1.0 - 0.75 * globals.weather.x * globals
     through *= step;
     clear *= exp(-mist * (t - before));
     before = t;
-    textureStore(deep_out, vec3u(id.xy, k), vec4f(min(sum * night_gain(), vec3f(60000.0)), clear));
+    textureStore(deep_out, vec3u(id.xy, k), vec4f(min(sum, vec3f(60000.0)), clear));
   }
 }
 
