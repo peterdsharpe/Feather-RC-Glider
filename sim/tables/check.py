@@ -84,6 +84,12 @@ def main(flights, reference, package, picture):
     print(f"| design (`asb.get_modes`) | {pair(complex(*own['phugoid']))} | {pair(complex(*own['dutch_roll']))} | {own['spiral'][0]:.2f} | {1000 * plunge:.0f} ms | {-1000 / own['roll_subsidence'][0]:.0f} ms |")
     for name, m in found.items():
         print(f"| simulator{'' if name == 'whole' else ', ' + name} | {pair(m['phugoid'])} | {pair(m['dutch'])} | {m['spiral']:.2f} | {1000 * m['plunge']:.0f} ms | {1000 * m['roll']:.0f} ms |")
+    names = ("CLa", "Cma", "Cmq", "CYb", "Clb", "Cnb", "Clp", "Cnp", "Clr", "Cnr")
+    print("\n| | " + " | ".join(names) + " |\n|---" * 1 + "|---" * len(names) + "|")
+    for d in f["derivatives"]:
+        other = min(r["glides"], key=lambda g: abs(g["speed"] - d["speed"]))["derivatives"]
+        print(f"| {d['speed']} m/s, design | " + " | ".join(f"{other[n]:.2f}" for n in names) + " |")
+        print(f"| simulator | " + " | ".join(f"{v:.2f}" for v in d["of"]) + " |")
     print(f"\nMost lift coefficient at a Reynolds number of 24,000: {f['most_lift']:.3f}")
 
     import matplotlib.pyplot as plt

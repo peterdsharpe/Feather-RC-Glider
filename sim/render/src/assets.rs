@@ -48,7 +48,7 @@ impl Gpu {
     pub fn pictures(&self, label: &str, pictures: &[&Picture], srgb: bool) -> wgpu::Texture {
         let (w, h) = (pictures[0].width(), pictures[0].height());
         let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
-        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::RENDER_ATTACHMENT;
+        let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::RENDER_ATTACHMENT;
         let texture = self.texture(label, (w, h, pictures.len() as u32), wgpu::TextureDimension::D2, w.max(h).ilog2() + 1, format, usage);
         for (i, picture) in pictures.iter().enumerate() {
             self.queue.copy_external_image_to_texture(

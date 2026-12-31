@@ -234,7 +234,7 @@ impl Renderer {
         let eye = Eye::new(&gpu);
         let picture = Picture::new(&gpu, &layouts);
         let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, assets);
-        let materials = Materials::new(&gpu, assets);
+        let materials = Materials::new(&gpu, quality.level, assets);
         let mut layers: Vec<Box<dyn Layer>> = vec![
             Box::new(sky),
             Box::new(Props::new(&gpu, &layouts, &materials, assets)),
