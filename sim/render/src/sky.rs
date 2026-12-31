@@ -107,6 +107,7 @@ pub struct Sky {
     aerial: Pass,
     shadow: Pass,
     depths: Pass,
+    skyline: Pass,
     trace: Pass,
     resolve: Pass,
     /// The picture's clouds of this frame, on their way to `Shared::clouds` and `cloud_span`, which hold the last frame's until then.
@@ -155,7 +156,9 @@ impl Sky {
         let traced = ["clouds traced", "their span"].map(|label| view(&gpu.target(label, (CLOUDS.0 / 2, CLOUDS.1 / 2), HDR, U::STORAGE_BINDING)));
         let next = ["clouds", "their span"].map(|label| gpu.target(label, CLOUDS, HDR, U::STORAGE_BINDING | U::COPY_SRC));
         let next_views = next.each_ref().map(view);
-        let trace = make.pass(PICTURE, "trace", &[6, 7, 9, 14], &[&seen[..], &depth[..], &[(3, OUT, t(&traced[0])), (4, OUT, t(&traced[1]))]].concat());
+        let lines = gpu.empty_buffer("skyline", 512 * 4, wgpu::BufferUsages::STORAGE);
+        let skyline = make.pass(DOME, "skyline", &[13, 17], &[(0, bind::UNIFORM, cloudy.as_entire_binding()), (7, bind::WRITE, lines.as_entire_binding())]);
+        let trace = make.pass(PICTURE, "trace", &[6, 7, 8, 9, 14], &[&seen[..], &depth[..], &[(3, OUT, t(&traced[0])), (4, OUT, t(&traced[1])), (9, bind::READ, lines.as_entire_binding())]].concat());
         let resolve = make.pass(
             PICTURE,
             "resolve",
@@ -168,10 +171,10 @@ impl Sky {
         let open = view(&gpu.target("sky without mountains", (DOME_SIDE / 8, DOME_SIDE / 8), HDR, U::STORAGE_BINDING));
         let dome = make.pass(DOME, "dome", &[6, 7, 8, 11, 13, 17, 18, 19, 21], &[&seen[..], &depth[..], &[(3, OUT, t(&levels[0])), (6, OUT, t(&open))]].concat());
         let blur = levels.windows(2).map(|l| make.pass(DOME, "blur", &[], &[(3, OUT, t(&l[1])), (4, bind::TEXTURE, t(&l[0]))])).collect();
-        let light = make.pass(DOME, "light", &[], &[(4, bind::TEXTURE, t(&open)), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
+        let light = make.pass(DOME, "light", &[6, 7], &[(4, bind::TEXTURE, t(&open)), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
         let night = Night::new(gpu, layouts, assets);
         Self {
-            cloudy, named, drift: DVec2::ZERO, map, clear, sky_view, aerial, shadow, depths, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
+            cloudy, named, drift: DVec2::ZERO, map, clear, sky_view, aerial, shadow, depths, skyline, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
             made_for: None, frame: 0,
         }
     }
@@ -221,6 +224,7 @@ impl Layer for Sky {
             self.light.run(pass, 1, 1, 1);
         }
         self.aerial.run(pass, AERIAL.0 / 8, AERIAL.1 / 8, 1);
+        self.skyline.run(pass, 512 / 64, 1, 1);
         self.trace.run(pass, CLOUDS.0 / 16, CLOUDS.1.div_ceil(16), 1);
         self.resolve.run(pass, CLOUDS.0 / 8, CLOUDS.1 / 8, 1);
         drop(compute);
