@@ -1,4 +1,4 @@
-"""The farmhouses, barns, huts and the chapel of Urnerboden, from swissBUILDINGS3D's roofs: walls of larch and plaster set back under the eaves,
+"""The farmhouses, barns and huts of Urnerboden (its church: church.py), from swissBUILDINGS3D's roofs: walls of larch and plaster set back under the eaves,
 windows with frames and shutters, plinths, chimneys; each roof of the color that it has in the aerial picture. What the data does not say (which
 wall has the door, the shutters' color) is made up, the same each time."""
 import re, zipfile
@@ -98,11 +98,14 @@ def house(mesh, triangles, ground, base, color, holy, towers, salt):
         return
     middle = t.mean((0, 1))
     tint = np.clip(color(middle[:2], outline), 0.03, 0.5)
-    red = tint[0] > 1.35 * tint[1]
-    if not red:  # Slate, fibre cement and tin: grey, a little brown with age; the picture's green is the meadow's light
-        tint = tint.mean() * np.array([1.06, 1.0, 0.93])
     kind = "church" if holy else "house" if area > 75 and dice.random() < 0.62 else "barn"
-    skin = "slate" if red or kind != "barn" or dice.random() < 0.3 else "tin" if dice.random() < 0.75 else "shingle"
+    # Tiles where the picture is red; else as in the photographs of the village: grey slates of fibre cement, brown tiles, sheets of tin, shingles of larch
+    skin = dice.choice(["slates", "tiles", "tin", "seam", "shingles"], p=[0.5, 0.35, 0.05, 0.05, 0.05] if kind != "barn" else [0.3, 0.1, 0.3, 0.1, 0.2])
+    light = 0.8 * tint.mean()  # The picture's own green is the meadow's light
+    if tint[0] > 1.35 * tint[1]:
+        skin, tint = "tiles", 0.8 * tint
+    else:
+        tint = min(light, 0.17) * np.array({"tiles": (1.30, 0.90, 0.75), "shingles": (1.12, 1.0, 0.88)}.get(skin, [(1.0, 1.0, 1.0), (0.94, 1.0, 1.06), (1.1, 1.0, 0.9)][dice.integers(3)]))
 
     # The roof: its faces, the boards under it, and its edge
     edges = {}
@@ -119,7 +122,7 @@ def house(mesh, triangles, ground, base, color, holy, towers, salt):
     for pair in edges.values():
         if pair is not None:
             p, q = pair
-            mesh.polygon([p - down, q - down, q, p], "planks", tint=(0.13, 0.085, 0.05) if skin != "tin" else tint * 0.9)
+            mesh.polygon([p - down, q - down, q, p], "planks", tint=(0.13, 0.085, 0.05) if skin not in ("tin", "seam") else tint * 0.9)
 
     # The walls, in strips whose tops follow the roof
     roof = Roof(t)
@@ -144,7 +147,7 @@ def house(mesh, triangles, ground, base, color, holy, towers, salt):
             feet = np.array([ground(x) for x in spots]) - 0.4
             join = np.full(len(s), level + plinth)
             wall = "plaster" if kind == "church" else "planks"
-            lower = "plaster" if kind != "barn" else "rock"
+            lower = "plaster" if kind != "barn" else "rubble"
             for low, high, name, color_, over in ((feet, np.minimum(join, tops), lower, white if kind != "barn" else (0.30, 0.29, 0.27), 0.05), (np.minimum(join, tops), tops, wall, white if kind == "church" else timber, 0.0)):
                 if (high - low).max() < 0.02:
                     continue
@@ -155,7 +158,7 @@ def house(mesh, triangles, ground, base, color, holy, towers, salt):
                 else:
                     uv = np.vstack([np.c_[s, low], np.c_[s, high]])
                 mesh.add(place, out, uv, [x for i in range(n - 1) for x in ((i, i + 1, n + i + 1), (i, n + i + 1, n + i))], name, tint=color_, number=0.3)
-            if over := lower != "rock" and plinth > 0.45:
+            if over := lower != "rubble" and plinth > 0.45:
                 mesh.box(np.append(p + way * length / 2, level + plinth) + out * 0.03, (length / 2 + 0.05, 0.04, 0.04), "planks", np.c_[np.append(way, 0), [0, 0, 1], out], 0, tint=timber * 0.8)
             longest.append((length, p, way, out, level, float(np.interp(length / 2, s, tops)), float(tops.min())))
     # Where a roof ends over another one, as a tower's over the nave, a wall goes down from it to that

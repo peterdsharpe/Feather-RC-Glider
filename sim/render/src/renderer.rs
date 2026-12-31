@@ -292,6 +292,7 @@ impl Renderer {
         breathe().await;
         let materials = Materials::new(&gpu, quality.level, assets);
         layers.push(Box::new(Props::new(&gpu, &layouts, &materials, assets)));
+        layers.push(Box::new(crate::stones::Stones::new(&gpu, &layouts, &materials, assets)));
         breathe().await;
         layers.push(Box::new(Airplane::new(&gpu, &layouts, assets)));
         breathe().await;
@@ -444,7 +445,7 @@ impl Renderer {
         let plain = proj * view;
         let jittered = DMat4::from_translation(jitter.xyz()) * plain;
         let (light, power) = main_light(scene.weather.hour, scene.weather.day);
-        let (exposure, night) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
+        let (exposure, night, white) = self.eye.adapt(scene.dt, c.cut, sun, c.stops);
         let now = Last { view_proj: plain, eye: c.position, jitter: [jitter.x as f32, jitter.y as f32], exposure, turn: c.turn, airplane: scene.airplane.position, sun };
         let before = self.last.replace(now).unwrap_or(now);
         let still = self.still && plain == before.view_proj && c.position == before.eye;
@@ -497,6 +498,7 @@ impl Renderer {
             light: four(light, power * gain),
             picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
             focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.picture.low { 4.0 } else { 2.0 }),
+            white: white.as_vec3().extend(1.0),
         }
     }
 }

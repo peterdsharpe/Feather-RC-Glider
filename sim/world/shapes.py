@@ -5,12 +5,14 @@
   north] and tilt [rad] (6 f32); and for each group how many of its triangles belong to things as large as each of SIZES (8 u32): they come first."""
 import struct
 
+import fast_simplification
 import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
+from skimage.measure import marching_cubes
 
 # As in shaders/props.wgsl. The first ones are the materials' layers that wear them
-SKINS = dict(rock=3, scree=4, planks=9, grey=10, slate=11, shingle=12, plaster=13, plain=32, tin=33, glass=34, cloth=35, ribbon=36, hide=37, wire=38)
+SKINS = dict(rock=3, scree=4, planks=9, grey=10, plaster=13, plain=32, tin=33, glass=34, cloth=35, ribbon=36, hide=37, wire=38, tiles=39, slates=40, shingles=41, seam=42, skin=43, rubble=44, paint=45)
 
 
 class Mesh:
@@ -43,6 +45,12 @@ class Mesh:
         u /= max(np.linalg.norm(u), 1e-9)
         uv = np.c_[c @ u, c @ np.cross(normal, u)]
         self.add(c, normal, uv, [(0, i, i + 1) for i in range(1, len(c) - 1)], skin, **k)
+
+    def quad(self, corners, normals, skin, **k):
+        """A face with a normal at each corner; the skin's u and v run along its sides."""
+        c = np.asarray(corners, float)
+        a, b = np.linalg.norm(c[1] - c[0]), np.linalg.norm(c[3] - c[0])
+        self.add(c, normals, [(0, 0), (a, 0), (a, b), (0, b)], [(0, 1, 2), (0, 2, 3)], skin, **k)
 
     def box(self, center, half, skin, turn=np.eye(3), along=0, **k):
         """A box, its axes the columns of `turn`; the grain (u) runs along its axis `along`."""
@@ -96,6 +104,85 @@ class Mesh:
         m = sides + 1
         tri = [t for i in range(len(q) - 1) for j in range(sides) for t in ((i * m + j, i * m + j + 1, i * m + m + j + 1), (i * m + j, i * m + m + j + 1, i * m + m + j))]
         self.add(place, normal, uv, tri, skin, **k)
+
+
+def finer(p, uv, quads, times=1):
+    """Catmull and Clark's smoothing, places on the picture halved straight. The four faces that come of one follow one another."""
+    for _ in range(times):
+        q, t = quads[..., 0], quads[..., 1]
+        n, m = len(p), len(q)
+        ends = np.sort(np.stack([q, np.roll(q, -1, 1)], -1).reshape(-1, 2), axis=1)
+        edges, of = np.unique(ends, axis=0, return_inverse=True)
+        of = of.reshape(m, 4)
+        middles = p[q].mean(1)
+        count = np.bincount(of.ravel(), minlength=len(edges))[:, None]
+        near = np.zeros((len(edges), 3))
+        np.add.at(near, of.ravel(), np.repeat(middles, 4, axis=0))
+        half = p[edges].mean(1)
+        points = np.where(count == 2, 0.5 * half + 0.25 * near, half)
+        faces_, sides, number, rim, rims = np.zeros((n, 3)), np.zeros((n, 3)), np.zeros((n, 1)), np.zeros((n, 3)), np.zeros((n, 1))
+        np.add.at(faces_, q.ravel(), np.repeat(middles, 4, axis=0)), np.add.at(number, q.ravel(), 1)
+        np.add.at(sides, edges.ravel(), np.repeat(half, 2, axis=0))
+        out = (count[:, 0] == 1).nonzero()[0]
+        np.add.at(rim, edges[out].ravel(), np.repeat(half[out], 2, axis=0)), np.add.at(rims, edges[out].ravel(), 1)
+        k = np.maximum(number, 1)
+        inner = (faces_ / k + 2 * sides / np.maximum(number, 1) + (k - 3) * p) / k
+        moved = np.where(rims > 0, 0.5 * p + 0.5 * rim / np.maximum(rims, 1), np.where(number > 0, inner, p))
+        s, u = uv[t], len(uv)
+        new = np.concatenate([uv, s.mean(1), ((s + np.roll(s, -1, 1)) / 2).reshape(-1, 2)])
+        a, b, c = np.arange(4), (np.arange(4) + 3) % 4, u + m + np.arange(4 * m).reshape(m, 4)
+        quads = np.stack([np.stack([q[:, a], t[:, a]], -1), np.stack([n + m + of[:, a], c[:, a]], -1), np.stack(np.broadcast_arrays(n + np.arange(m)[:, None], u + np.arange(m)[:, None] + 0 * of), -1),
+                          np.stack([n + m + of[:, b], c[:, b]], -1)], 2).reshape(-1, 4, 2)
+        p, uv = np.concatenate([moved, middles, points]), new
+    return p, uv, quads
+
+
+def smooth(p, q):
+    """Normals of places that quads share."""
+    n = np.zeros_like(p)
+    for a, b, c in ((0, 1, 2), (0, 2, 3)):
+        w = np.cross(p[q[:, b]] - p[q[:, a]], p[q[:, c]] - p[q[:, a]])
+        for k in (a, b, c):
+            np.add.at(n, q[:, k], w)
+    return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+
+
+# Rounded solids that melt into one another, by the distance to them [m]
+def melt(a, b, k):
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
+    return b * (1 - h) + a * h - k * h * (1 - h)
+
+
+def limb(p, a, b, ra, rb):
+    a, b = np.array(a, float), np.array(b, float)
+    d = b - a
+    t = np.clip((p - a) @ d / (d @ d), 0, 1)
+    return np.linalg.norm(p - a - t[..., None] * d, axis=-1) - (ra + (rb - ra) * t)
+
+
+def egg(p, c, r):
+    r = np.array(r)
+    q = (p - np.array(c)) / r
+    k = np.linalg.norm(q, axis=-1)
+    return k * (k - 1) / np.maximum(np.linalg.norm(q / r, axis=-1), 1e-6)
+
+
+def solid(mesh, distance, low, high, skin, tint, number, cell=0.007, faces=3000):
+    axes = [np.arange(a, b + cell, cell) for a, b in zip(low, high)]
+    p = np.stack(np.meshgrid(*axes, indexing="ij"), -1)
+    d = distance(p)
+    v, f, *_ = marching_cubes(d.astype(np.float32), 0.0, spacing=(cell,) * 3)
+    v += np.array(low)
+    if len(f) > faces:
+        v, f = fast_simplification.simplify(v.astype(np.float32), f.astype(np.int32), 1 - faces / len(f))
+    e = 0.004
+    n = np.stack([distance(v + e * np.eye(3)[i]) - distance(v - e * np.eye(3)[i]) for i in range(3)], -1)
+    # Marching cubes may wind either way: outward is where the distance grows
+    a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
+    if (np.cross(b - a, c - a) * n[f[:, 0]]).sum() < 0:
+        f = f[:, ::-1]
+    uv = np.c_[np.arctan2(v[:, 1] - 0.02, v[:, 0]) * 0.15, v[:, 2]]
+    mesh.add(v, n, uv, f, skin, tint=tint(v) if callable(tint) else tint, number=number)
 
 
 SIZES = 0.05 * 2.0 ** np.arange(8)  # [m]

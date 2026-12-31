@@ -1,154 +1,362 @@
-"""The pilot, standing with his transmitter: made of rounded solids that melt into one another, each garment by itself with folds where it bunches.
-He faces north from the origin of his own axes; his head is a group of its own, to turn after the glider (sim/render/src/props.rs)."""
-import fast_simplification
+"""The pilot, standing with his transmitter: a man of about 38 from MakeHuman's base mesh, clothes, shoes, hair and skin (all CC0), put into his pose here by the bones that come with them;
+hat, sunglasses and transmitter are ours. He faces north from the origin of his own axes; his head is a group of its own, to turn after the glider (sim/render/src/props.rs)."""
+import io, json, zipfile
+
 import numpy as np
-from skimage.measure import marching_cubes
+from PIL import Image
 
-from shapes import Mesh
+from colors import linear
+from fetch import get
+from layers import RAW
+from shapes import Mesh, finer, smooth
 
-JACKET, TROUSERS, BOOTS = (0.030, 0.042, 0.055), (0.085, 0.074, 0.056), (0.055, 0.035, 0.022)
-SKIN, HAIR, FELT = (0.36, 0.20, 0.135), (0.045, 0.028, 0.018), (0.20, 0.165, 0.11)
-SKULL = np.array([0.0, 0.0, 1.53])  # Where the head turns
-
-
-def melt(a, b, k):
-    h = np.clip(0.5 + 0.5 * (b - a) / k, 0, 1)
-    return b * (1 - h) + a * h - k * h * (1 - h)
-
-
-def limb(p, a, b, ra, rb):
-    a, b = np.array(a, float), np.array(b, float)
-    d = b - a
-    t = np.clip((p - a) @ d / (d @ d), 0, 1)
-    return np.linalg.norm(p - a - t[..., None] * d, axis=-1) - (ra + (rb - ra) * t)
+CORE = "https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/"
+MORE = "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip"
+SCALE = 0.1025  # From MakeHuman's decimetres to a man of 1.80 m in his shoes
+SOLE = 0.022
+SHIRT, TROUSERS, FELT, RIBBON = np.array([0.105, 0.118, 0.112]), np.array([0.088, 0.074, 0.052]), np.array([0.235, 0.185, 0.120]), np.array([0.035, 0.024, 0.016])
 
 
-def egg(p, c, r):
-    r = np.array(r)
-    q = (p - np.array(c)) / r
-    k = np.linalg.norm(q, axis=-1)
-    return k * (k - 1) / np.maximum(np.linalg.norm(q / r, axis=-1), 1e-6)
+def core(name: str) -> str:
+    path = RAW / name.split("/")[-1]
+    if not path.exists():
+        path.write_bytes(get(CORE + name))
+    return path.read_text()
 
 
-def folds(p, about, reach, size, step, turn=0.0):
-    """Creases across a sleeve or a leg near a place where the cloth bunches [m]."""
-    d = np.linalg.norm(p - np.array(about), axis=-1)
-    wave = np.sin((p[..., 2] + 0.25 * np.sin(9 * p[..., 0] + 7 * p[..., 1] + turn) * 0.1 + 0.5 * (p[..., 1] - about[1]) * np.cos(turn)) * 2 * np.pi / step + turn)
-    return -size * np.maximum(wave, -0.4) * np.exp(-((d / reach) ** 2))
+def more(name: str) -> bytes:
+    path = RAW / "makehuman.zip"
+    if not path.exists():
+        path.write_bytes(get(MORE))
+    return zipfile.ZipFile(path).read(name)
 
 
-def solid(mesh, distance, low, high, skin, tint, number, cell=0.007, faces=3000):
-    axes = [np.arange(a, b + cell, cell) for a, b in zip(low, high)]
-    p = np.stack(np.meshgrid(*axes, indexing="ij"), -1)
-    d = distance(p)
-    v, f, *_ = marching_cubes(d.astype(np.float32), 0.0, spacing=(cell,) * 3)
-    v += np.array(low)
-    if len(f) > faces:
-        v, f = fast_simplification.simplify(v.astype(np.float32), f.astype(np.int32), 1 - faces / len(f))
-    e = 0.004
-    n = np.stack([distance(v + e * np.eye(3)[i]) - distance(v - e * np.eye(3)[i]) for i in range(3)], -1)
-    # Marching cubes may wind either way: outward is where the distance grows
-    a, b, c = v[f[:, 0]], v[f[:, 1]], v[f[:, 2]]
-    if (np.cross(b - a, c - a) * n[f[:, 0]]).sum() < 0:
-        f = f[:, ::-1]
-    uv = np.c_[np.arctan2(v[:, 1] - 0.02, v[:, 0]) * 0.15, v[:, 2]]
-    mesh.add(v, n, uv, f, skin, tint=tint(v) if callable(tint) else tint, number=number)
+def shape(text: str):
+    """An OBJ's places, places on its picture, and quads as (place, place on the picture) by group."""
+    places, spots, faces, group = [], [], {}, ""
+    for p in (line.split() for line in text.splitlines()):
+        if p and p[0] == "v":
+            places.append(p[1:4])
+        elif p and p[0] == "vt":
+            spots.append(p[1:3])
+        elif p and p[0] == "g":
+            group = p[1]
+        elif p and p[0] == "f":
+            f = [[int(k) - 1 for k in x.split("/")[:2]] for x in p[1:]]
+            faces.setdefault(group, []).append(f if len(f) == 4 else [*f, f[2]])
+    return np.array(places, float), np.array(spots, float), {g: np.array(f) for g, f in faces.items()}
 
 
-def trousers(p):
-    d = egg(p, (0, -0.012, 0.95), (0.168, 0.125, 0.14))
-    for s in (-1, 1):
-        leg = melt(limb(p, (s * 0.085, -0.005, 0.90), (s * 0.115, 0.022, 0.50), 0.092, 0.066), limb(p, (s * 0.115, 0.022, 0.50), (s * 0.135, -0.022, 0.07), 0.066, 0.060), 0.03)
-        leg += folds(p, (s * 0.115, -0.02, 0.50), 0.13, 0.006, 0.055, s) + folds(p, (s * 0.135, 0.0, 0.10), 0.10, 0.008, 0.045, 2 * s) + folds(p, (s * 0.06, 0.05, 0.88), 0.12, 0.005, 0.05, 1.5 * s)
-        d = melt(d, leg, 0.035)
-    return np.maximum(d, 0.055 - p[..., 2])
+def look_up(picture, uv):
+    h, w = picture.shape[:2]
+    return picture[np.clip(((1 - uv[:, 1]) * h).astype(int), 0, h - 1), np.clip((uv[:, 0] * w).astype(int), 0, w - 1)]
 
 
-def jacket(p):
-    d = melt(egg(p, (0, 0.0, 1.30), (0.192, 0.128, 0.24)), egg(p, (0, 0.0, 0.99), (0.196, 0.152, 0.36)), 0.08)  # It hangs over the trousers
-    d = melt(d, limb(p, (-0.165, -0.012, 1.425), (0.165, -0.012, 1.425), 0.066, 0.066), 0.06)
-    for s in (-1, 1):
-        arm = melt(limb(p, (s * 0.198, -0.012, 1.41), (s * 0.262, -0.075, 1.15), 0.066, 0.055), limb(p, (s * 0.262, -0.075, 1.15), (s * 0.125, 0.20, 1.075), 0.055, 0.043), 0.03)
-        arm += folds(p, (s * 0.255, -0.05, 1.16), 0.10, 0.007, 0.042, s) + folds(p, (s * 0.15, 0.16, 1.08), 0.07, 0.004, 0.03, 2 * s)
-        d = melt(d, arm, 0.03)
-    d += folds(p, (0.0, -0.10, 1.06), 0.20, 0.006, 0.075, 0.7) + folds(p, (0.1, -0.10, 1.33), 0.14, 0.004, 0.09, 2.2)
-    collar = np.maximum(np.abs(np.hypot(p[..., 0], p[..., 1] + 0.004) - 0.076) - 0.009, np.abs(p[..., 2] - 1.505) - 0.045)
-    d = melt(d, collar, 0.02)
-    return np.maximum(d, 0.86 + 0.01 * np.sin(6 * p[..., 0]) - p[..., 2])
+def picture(name: str) -> np.ndarray:
+    return np.asarray(Image.open(io.BytesIO(more(name))).convert("RGBA").resize((1024, 1024), Image.BOX))
 
 
-def boots(p):
-    d = np.full(p.shape[:-1], 1.0)
-    for s in (-1, 1):
-        turn = 0.18 * s
-        q = p - np.array([s * 0.135, -0.01, 0.0])
-        q = np.stack([q[..., 0] * np.cos(turn) - q[..., 1] * np.sin(turn), q[..., 0] * np.sin(turn) + q[..., 1] * np.cos(turn), q[..., 2]], -1)
-        shoe = melt(egg(q, (0, 0.085, 0.045), (0.052, 0.125, 0.055)), melt(egg(q, (0, -0.02, 0.05), (0.046, 0.075, 0.06)), limb(q, (0, -0.02, 0.05), (0, -0.02, 0.16), 0.052, 0.056), 0.03), 0.03)
-        sole = np.maximum(np.maximum(np.abs(q[..., 0]) - 0.05 + 0.06 * (q[..., 1] - 0.04) ** 2 * 10, np.abs(q[..., 1] - 0.055) - 0.15), np.abs(q[..., 2] - 0.012) - 0.012)
-        d = np.minimum(d, np.minimum(np.maximum(shoe, 0.018 - q[..., 2]), np.maximum(sole, egg(q, (0, 0.055, 0.012), (0.058, 0.16, 0.1)))))
-    return d
+def put(mesh, p, uv, quads, tint, skin, number, bumps=None):
+    """Smooth triangles; `tint` of the place, the normal and the place on the picture gives a color for each vertex."""
+    used, index = np.unique(quads.reshape(-1, 2), axis=0, return_inverse=True)
+    index = index.reshape(-1, 4)
+    n = smooth(p, quads[..., 0])
+    place, normal, spot = p[used[:, 0]], n[used[:, 0]], uv[used[:, 1]]
+    if bumps is not None:  # The picture of normals, by the way the picture lies on the shape
+        side = np.zeros_like(place)
+        d, s = place[index], spot[index]
+        e1, e2, a, b = d[:, 1] - d[:, 0], d[:, 2] - d[:, 0], s[:, 1] - s[:, 0], s[:, 2] - s[:, 0]
+        along = (e1 * b[:, 1:] - e2 * a[:, 1:]) * np.sign(a[:, :1] * b[:, 1:] - b[:, :1] * a[:, 1:])
+        np.add.at(side, index.ravel(), np.repeat(along, 4, axis=0))
+        side -= normal * (side * normal).sum(1, keepdims=True)
+        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-12)
+        x, y, z = (look_up(bumps, spot)[:, :3] / 127.5 - 1).T[:, :, None]
+        normal = side * x + np.cross(normal, side) * y + normal * np.maximum(z, 0.3)
+    mesh.add(place, normal, np.c_[np.arctan2(place[:, 1], place[:, 0]) * 0.15, place[:, 2]], np.concatenate([index[:, [0, 1, 2]], index[:, [0, 2, 3]]]), skin, tint=tint(place, normal, spot), number=number)
 
 
-def hands(p):
-    d = np.full(p.shape[:-1], 1.0)
-    for s in (-1, 1):
-        hand = melt(limb(p, (s * 0.128, 0.195, 1.075), (s * 0.108, 0.262, 1.075), 0.027, 0.034), limb(p, (s * 0.108, 0.262, 1.09), (s * 0.052, 0.262, 1.125), 0.016, 0.011), 0.02)
-        for k in range(4):
-            hand = melt(hand, limb(p, (s * 0.118, 0.27, 1.085 - 0.02 * k), (s * 0.085, 0.335, 1.075 - 0.018 * k), 0.012, 0.009), 0.012)
-        d = np.minimum(d, hand)
-    return melt(d, limb(p, (0, -0.004, 1.44), (0, 0.012, 1.57), 0.056, 0.052), 0.001)
+class Man:
+    def __init__(self):
+        self.places, self.uv, self.faces = shape(core("3dobjs/base.obj"))
+        for part, name in ((0.75, "caucasian-male-young"), (0.25, "caucasian-male-old"), (1, "universal-male-young-averagemuscle-averageweight")):
+            for line in core(f"targets/macrodetails/{name}.target").splitlines():
+                if line and line[0] != "#":
+                    k, *d = line.split()
+                    self.places[int(k)] += part * np.array(d, float)
+        bones = json.loads(core("rigs/default.mhskel"))
+        middle = lambda joint: self.places[bones["joints"][joint]].mean(0)
+        self.parent = {b: v["parent"] for b, v in bones["bones"].items()}
+        self.head = {b: self.turned(middle(v["head"])) for b, v in bones["bones"].items()}
+        self.weights = json.loads(core("rigs/default_weights.mhw"))["weights"]
+        self.turn = {}
+
+    @staticmethod
+    def turned(p):
+        """To our axes, a sole's thickness over the ground; the base mesh stands with its soles 8.183 dm under its middle, and its neck a little before it."""
+        p = np.atleast_2d(p)
+        return np.squeeze(np.c_[-p[:, 0], p[:, 2] - 0.14, p[:, 1] + 8.183] * SCALE + (0, 0, SOLE))
+
+    def of(self, bone):
+        """The turn of a bone, its own or the one that it hangs on."""
+        while bone and bone not in self.turn:
+            bone = self.parent[bone]
+        return self.turn[bone] if bone else np.eye(3)
+
+    def at(self, bone):
+        up = self.parent[bone]
+        return self.head[bone] if up is None else self.at(up) + self.of(up) @ (self.head[bone] - self.head[up])
+
+    def aim(self, bone, end, way):
+        """Turns a bone so that the way from its head to that of `end` becomes `way`."""
+        up = self.of(self.parent[bone])
+        a, b = up @ (self.head[end] - self.head[bone]), np.asarray(way, float)
+        a, b = a / np.linalg.norm(a), b / np.linalg.norm(b)
+        c = np.cross(a, b)
+        k = np.array([[0, -c[2], c[1]], [c[2], 0, -c[0]], [-c[1], c[0], 0]])
+        self.turn[bone] = (np.eye(3) + k + k @ k / (1 + a @ b)) @ up
+
+    def spin(self, bone, axis, angle):
+        a = np.asarray(axis, float) / np.linalg.norm(axis)
+        k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+        self.turn[bone] = (np.eye(3) + np.sin(angle) * k + (1 - np.cos(angle)) * k @ k) @ self.of(bone if bone in self.turn else self.parent[bone])
+
+    def posed(self):
+        """All places of the base mesh, in our axes, bent by the bones."""
+        p = self.turned(self.places)
+        out, sum_ = np.zeros_like(p), np.zeros((len(p), 1))
+        for bone, w in self.weights.items():
+            w = np.array(w)
+            i = w[:, 0].astype(int)
+            np.add.at(out, i, w[:, 1:] * (self.at(bone) + (p[i] - self.head[bone]) @ self.of(bone).T)), np.add.at(sum_, i, w[:, 1:])
+        return np.where(sum_ > 0, out / np.maximum(sum_, 1e-9), p)
+
+    def wear(self, name, body):
+        """A garment's places on the posed body, its own shape, and which places of the body it hides."""
+        lines, scale, rows, hidden, part = more(name + ".mhclo").decode().splitlines(), np.ones(3), [], [], ""
+        for p in (line.split() for line in lines):
+            if not p or p[0].startswith("#"):
+                continue
+            if p[0] in ("x_scale", "y_scale", "z_scale"):
+                k = "xyz".index(p[0][0])
+                scale[k] = abs(self.places[int(p[1])] - self.places[int(p[2])])[k] / float(p[3])
+            elif p[0] in ("verts", "delete_verts"):
+                part = p[0]
+            elif part == "verts" and p[0].lstrip("-").isdigit():
+                rows.append([float(x) for x in p] if len(p) >= 9 else [float(p[0]), 0, 0, 1, 0, 0, 0, 0, 0])
+            elif part == "delete_verts":
+                k = 0
+                while k < len(p):
+                    if k + 2 < len(p) and p[k + 1] == "-":
+                        hidden += range(int(p[k]), int(p[k + 2]) + 1)
+                        k += 3
+                    else:
+                        hidden.append(int(p[k]))
+                        k += 1
+        r = np.array(rows)
+        i, w, d = r[:, :3].astype(int), r[:, 3:6, None], r[:, 6:9] * scale
+        # What stands off the skin turns with the body there: its own frame, at rest and posed
+        rest = self.turned(self.places)
+        def frame(p):
+            a, b = p[i[:, 1]] - p[i[:, 0]], p[i[:, 2]] - p[i[:, 0]]
+            n = np.cross(a, b)
+            x = a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9)
+            z = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+            return np.stack([x, np.cross(z, x), z], 2)
+        off = np.c_[-d[:, 0], d[:, 2], d[:, 1]] * SCALE
+        moved = np.where((r[:, 4:6] == 0).all(1)[:, None], off, np.einsum("nij,nkj,nk->ni", frame(body), frame(rest), off))
+        return (body[i] * w).sum(1) + moved, *shape(more(name + ".obj").decode())[1:], np.array(hidden, int)
 
 
-def face(p):
-    d = melt(egg(p, (0, 0.008, 1.675), (0.076, 0.096, 0.108)), egg(p, (0, 0.045, 1.605), (0.056, 0.062, 0.062)), 0.04)
-    d = melt(d, limb(p, (0, 0.10, 1.668), (0, 0.118, 1.642), 0.009, 0.014), 0.018)
-    for s in (-1, 1):
-        d = melt(d, egg(p, (s * 0.078, -0.002, 1.655), (0.012, 0.022, 0.034)), 0.008)
-    return melt(d, limb(p, (0, 0.005, 1.55), (0, 0.012, 1.62), 0.053, 0.055), 0.03)
-
-
-def hair(p):
-    d = egg(p, (0, -0.012, 1.682), (0.082, 0.095, 0.108))
-    return np.maximum(np.maximum(d, p[..., 1] - 0.035 - 0.4 * np.maximum(p[..., 2] - 1.70, 0)), 1.605 - p[..., 2])
-
-
-def hat(p):
-    r = np.hypot(p[..., 0], p[..., 1] * 0.92)
-    z = p[..., 2] + 0.1 * np.maximum(r - 0.09, 0) * np.cos(2 * np.arctan2(p[..., 1], p[..., 0]))  # Its brim bent down before and behind
-    crown = np.maximum(np.maximum(r - (0.094 - 0.12 * np.maximum(z - 1.74, 0)), np.abs(z - 1.755) - 0.055), -(z - 1.715))
-    brim = np.maximum(np.abs(z - 1.718 + 0.10 * np.maximum(r - 0.095, 0)) - 0.0035, r - 0.158)
-    return melt(crown - 0.006, brim, 0.012)
-
-
-def groups():
-    body, head, ribbon = Mesh(), Mesh(), Mesh()
-    solid(body, trousers, (-0.26, -0.2, 0.03), (0.26, 0.2, 1.1), "cloth", TROUSERS, 0.35, faces=6000)
-    solid(body, jacket, (-0.36, -0.2, 0.82), (0.36, 0.3, 1.58), "cloth", JACKET, 0.6, faces=8000)
-    solid(body, boots, (-0.25, -0.16, -0.02), (0.25, 0.26, 0.24), "plain", BOOTS, 0.7, faces=3000)
-    solid(body, hands, (-0.18, -0.08, 0.98), (0.18, 0.36, 1.6), "plain", SKIN, 0.55, cell=0.005, faces=3500)
-    # The transmitter, tilted toward him, two sticks, a display, and the strap about his neck
-    a = 0.55
-    turn = np.array([[1, 0, 0], [0, np.cos(a), -np.sin(a)], [0, np.sin(a), np.cos(a)]])
-    at = lambda u, v, w: np.array([0, 0.285, 1.09]) + turn @ np.array([u, v, w])
+def transmitter(body, at, turn):
     body.box(at(0, 0, 0), (0.088, 0.082, 0.021), "plain", turn, tint=(0.028, 0.028, 0.030), number=0.45)
     body.box(at(0, 0, 0.004), (0.080, 0.088, 0.014), "plain", turn, tint=(0.05, 0.05, 0.053), number=0.4)
     body.box(at(0, -0.045, 0.021), (0.036, 0.019, 0.002), "glass", turn, number=0.2)
     for s in (-1, 1):
         body.lathe(at(s * 0.05, 0.022, 0.016), [(0.021, 0), (0.02, 0.006), (0, 0.007)], "plain", 16, tint=(0.09, 0.09, 0.09), number=0.4)
         body.tube([at(s * 0.05, 0.022, 0.02), at(s * 0.05, 0.024, 0.045)], [0.0028, 0.004], "plain", 8, tint=(0.5, 0.5, 0.5), number=0.3)
-        body.tube([at(s * 0.082, 0.06, 0.02), (s * 0.10, 0.17, 1.25), (s * 0.082, 0.075, 1.42), (s * 0.07, -0.02, 1.50), (s * 0.02, -0.085, 1.505)], 0.006, "cloth", 6, tint=(0.02, 0.02, 0.02), number=0.5)
     body.tube([at(0.03, 0.085, 0.01), at(0.03, 0.12, 0.05), at(0.03, 0.13, 0.17)], [0.006, 0.005, 0.0045], "plain", 8, tint=(0.02, 0.02, 0.02), number=0.5)
-    # The head, about its own turning point
-    about = lambda f: lambda p: f(p + SKULL)
-    solid(head, about(face), (-0.11, -0.12, 0.0), (0.11, 0.15, 0.28), "plain", SKIN, 0.55, cell=0.005, faces=4000)
-    solid(head, about(hair), (-0.11, -0.13, 0.05), (0.11, 0.12, 0.28), "cloth", HAIR, 0.4, cell=0.005, faces=1500)
-    solid(head, about(hat), (-0.18, -0.19, 0.12), (0.18, 0.19, 0.31), "cloth", FELT, 0.4, cell=0.005, faces=4000)
-    for s in (-1, 1):  # Dark glasses
-        head.box(np.array([s * 0.033, 0.100, 0.145]), (0.026, 0.006, 0.017), "plain", tint=(0.01, 0.01, 0.012), number=0.08)
-        head.tube([(s * 0.058, 0.098, 0.150), (s * 0.080, 0.05, 0.150), (s * 0.082, -0.01, 0.142)], 0.003, "plain", 6, tint=(0.02, 0.02, 0.02), number=0.3)
+
+
+def glasses(head, eyes, ears):
+    """Dark ones: two lenses bent about the face, a rim, a bridge, and bars to the ears."""
+    middle, rim = eyes.mean(0), dict(tint=(0.012, 0.011, 0.010), number=0.25)
+    front = middle[1] + 0.017
+    on = lambda x, z: np.array([x, front - (x * x) / (2 * 0.075), middle[2] + z])
+    a = np.linspace(0, 2 * np.pi, 33)
+    for s in (-1, 1):
+        outline = lambda r: [on(s * (0.0345 + r * 0.0275 * np.sign(np.cos(x)) * abs(np.cos(x)) ** 0.8), -0.002 + r * (0.0205 - 0.002 * np.cos(x)) * np.sign(np.sin(x)) * abs(np.sin(x)) ** 0.8) for x in a]
+        rings = np.array([outline(r) for r in (0.02, 0.4, 0.75, 1.0)])
+        tri = [v for i in range(3) for j in range(32) for v in ((i * 33 + j, i * 33 + 33 + j, i * 33 + 34 + j), (i * 33 + j, i * 33 + 34 + j, i * 33 + j + 1))]
+        p = rings.reshape(-1, 3)
+        head.add(p, np.c_[p[:, 0] / 0.075, np.ones(len(p)), (p[:, 2] - middle[2]) / 0.12], p[:, [0, 2]], tri, "plain", tint=(0.008, 0.008, 0.010), number=0.06)
+        head.tube(rings[-1], 0.0016, "plain", 6, caps=False, **rim)
+        ear = ears[(s > 0) * 1]
+        head.tube([on(s * 0.0625, 0.010), (ear[0] * 0.93, on(0.0625, 0)[1] - 0.025, middle[2] + 0.010), (ear[0] * 0.97, ear[1], ear[2]), (ear[0] * 0.95, ear[1] - 0.022, ear[2] - 0.02)], [0.0026, 0.0022, 0.002, 0.0022], "plain", 6, **rim)
+    head.tube([on(-0.0085, 0.006), on(0, 0.0095), on(0.0085, 0.006)], 0.0017, "plain", 6, **rim)
+
+
+def hat(head, middle, wide, deep):
+    """Of felt, with a brim against the sun: its crown pinched in front and creased along the top, about an ellipse round the head [m]."""
+    n = 96
+    a = np.linspace(0, 2 * np.pi, n + 1)
+    c, s = np.cos(a), np.sin(a)
+    front = lambda t: np.exp(-(((np.mod(a - np.pi / 2 + np.pi, 2 * np.pi) - np.pi) - t) / 0.42) ** 2)
+    wave = 0.0025 * np.sin(3 * a + 0.7) + 0.0018 * np.sin(5 * a + 2.0)
+    rows = []
+
+    def brim(out, under):
+        lift = 0.016 * c**2 - 0.013 * np.maximum(s, 0) ** 2 + 0.003 * np.maximum(-s, 0)  # Down before the eyes, up at the sides
+        r = 0.068 * out
+        return np.stack([(wide + r) * c, (deep + r) * s, (lift * 1.3 + wave) * out**1.5 - under], 1)
+
+    for out in (0.0, 0.3, 0.6, 0.85, 0.97):  # Below from the head outward, round the edge, and back above
+        rows.append(brim(out, 0.0035))
+    for out in (1.0, 0.97, 0.85, 0.6, 0.3, 0.06):
+        rows.append(brim(out, 0.0015 if out == 1.0 else 0.0))
+    for part, up in ((1.0, 0.002), (1.012, 0.003), (1.005, 0.015), (0.998, 0.027), (0.986, 0.028), (0.975, 0.043), (0.955, 0.059), (0.93, 0.074), (0.895, 0.085), (0.83, 0.093), (0.70, 0.097), (0.52, 0.098), (0.34, 0.098), (0.17, 0.098), (0.0, 0.098)):
+        x, y = part * wide * c, part * deep * s
+        high = np.clip((up - 0.03) / 0.055, 0, 1)
+        pinch = 0.017 * high * (front(0.62) + front(-0.62)) * part
+        top = np.clip((0.97 - part) / 0.2, 0, 1)
+        dent = top * 0.024 * np.exp(-((x / 0.030) ** 2)) * np.clip(1.1 - (y / deep) ** 2 * 0.6, 0, 1) + 0.010 * top * (y / deep < 0) * (y / deep) ** 2
+        rows.append(np.stack([x - pinch * c, y - pinch * s, up * (1 + 0.05 * s) - dent + 0.4 * wave * high], 1))
+    p = np.concatenate(rows)
+    p[:, 2] -= 0.10 * p[:, 1]  # A little into the forehead
+    m, k = n + 1, np.arange(len(rows) - 1)[:, None] * (n + 1) + np.arange(n)
+    quads = np.stack([k, k + 1, k + m + 1, k + m], -1).reshape(-1, 4)
+    p = p.reshape(len(rows), m, 3)
+    p[:, -1] = p[:, 0]
+    weld = np.arange(len(rows) * m).reshape(-1, m)
+    weld[:, -1] = weld[:, 0]
+    row = np.repeat(np.arange(len(rows)), m)
+    q = weld.ravel()[quads]
+    band = (row >= 12) & (row <= 14)
+    uv = np.c_[band, np.zeros(len(row))].astype(float)
+    put(head, p.reshape(-1, 3) + middle, uv, np.stack([q, quads], -1), lambda place, normal, spot: np.where(spot[:, :1] > 0.5, RIBBON, FELT) * (1.0 - 0.12 * np.clip(-normal[:, 2:], 0, 1)), "cloth", 0.4)
+
+
+def groups():
+    man = Man()
+    # His arms: the hands before him at the height of his belt, palms toward one another, the elbows let down
+    hold = np.array([0.0, 0.335, 1.115])
+    for side, s in (("L", -1), ("R", 1)):
+        man.spin(f"clavicle.{side}", (0, 1, 0), s * 0.06)
+        shoulder, elbow, wrist = (f"{b}.{side}" for b in ("upperarm01", "lowerarm01", "wrist"))
+        a, target = man.at(shoulder), hold + (s * 0.128, -0.105, -0.01)
+        l1, l2 = np.linalg.norm(man.head[elbow] - man.head[shoulder]), np.linalg.norm(man.head[wrist] - man.head[elbow])
+        d = target - a
+        far = np.linalg.norm(d)
+        x = (far**2 + l1**2 - l2**2) / (2 * far)
+        out = np.array([s * 0.45, -0.55, -1.0])
+        out -= d * (out @ d) / far**2
+        joint = a + d / far * x + out / np.linalg.norm(out) * np.sqrt(max(l1**2 - x**2, 0))
+        man.aim(shoulder, elbow, joint - a)
+        man.aim(elbow, wrist, target - joint)
+        # The hand by its own axes: fingers, and the way from the last to the first of them
+        def axes(f, a):
+            f = f / np.linalg.norm(f)
+            a = a - f * (a @ f)
+            a = a / np.linalg.norm(a)
+            return np.stack([f, a, np.cross(f, a)], 1)
+        knuckle = lambda k: man.head[f"finger{k}-1.{side}"]
+        rest = axes(knuckle(3) - man.head[wrist], knuckle(2) - knuckle(5))
+        fingers, across = np.array([-s * 0.22, 0.95, 0.12]), np.array([s * 0.25, 0.0, 1.0])
+        hand = axes(fingers, across) @ rest.T
+        man.turn[wrist] = hand
+        fore = man.turn[elbow]
+        u, _, v = np.linalg.svd(fore + hand)
+        man.turn[f"lowerarm02.{side}"] = u @ v
+        palm = np.array([-s, 0.0, 0.25])
+        for k in (2, 3, 4, 5):
+            for part, angle in ((1, 0.62), (2, 0.85), (3, 0.5)):
+                man.spin(f"finger{k}-{part}.{side}", np.cross(fingers, palm), angle)
+        tilt = 0.55
+        turn = np.array([[1, 0, 0], [0, np.cos(tilt), -np.sin(tilt)], [0, np.sin(tilt), np.cos(tilt)]])
+        at = lambda u, v, w: hold + turn @ np.array([u, v, w])
+        man.aim(f"finger1-2.{side}", f"finger1-3.{side}", at(s * 0.062, 0.0, 0.055) - man.at(f"finger1-2.{side}"))
+        man.aim(f"finger1-3.{side}", f"finger1-2.{side}", man.at(f"finger1-3.{side}") - at(s * 0.05, 0.022, 0.05))
+    for side, s in (("L", -1), ("R", 1)):  # Feet apart, toes out
+        man.aim(f"upperleg01.{side}", f"lowerleg01.{side}", (s * 0.045, 0.03, -0.98))
+        man.aim(f"lowerleg01.{side}", f"foot.{side}", (s * 0.03, -0.03, -0.98))
+        man.turn[f"foot.{side}"] = np.eye(3)
+        man.spin(f"foot.{side}", (0, 0, 1), -s * 0.15)
+    p = man.posed()
+    p[:, 2] += SOLE - p[man.faces["body"][..., 0].ravel(), 2].min()
+    neck = man.at("neck01")
+    print("his neck turns at", neck.round(3))
+
+    body, head, ribbon = Mesh(), Mesh(), Mesh()
+    folder = "clothes/male_casualsuit01/male_casualsuit01"
+    suit, spots, faces, hidden = man.wear(folder, p)
+    faces = np.concatenate(list(faces.values()))
+    belt = man.at("upperleg01.L")[2] + 0.075
+    cloth, shade, bumps = (picture(folder + k) for k in ("_diffuse.png", "_ao.png", "_normal.png"))
+
+    def dyed(place, normal, spot):
+        c = linear(look_up(cloth, spot)[:, :3])
+        light = c.mean(1, keepdims=True)
+        legs = place[:, 2:] < belt
+        dye = np.where(legs, TROUSERS * light / np.median(light[legs]), SHIRT * light / np.median(light[~legs]))
+        return dye * (0.45 + 0.55 * look_up(shade, spot)[:, :1] / 255.0)
+
+    put(body, suit, spots, faces, dyed, "cloth", 0.5, bumps)
+    shoes, spots, faces, _ = man.wear("clothes/shoes01/shoes01", p)
+    leather = picture("clothes/shoes01/shoes01_diffuse.png")
+    put(body, shoes, spots, np.concatenate(list(faces.values())), lambda place, normal, spot: 0.5 * linear(look_up(leather, spot)[:, :3]), "plain", 0.6)
+
+    # His skin where it shows: hands, neck, and the head, whose finer mesh carries the picture's lips, stubble and brows
+    paint = picture("skins/middleage_caucasian_male/middleage_lightskinned_male_diffuse.png")
+    skin = man.faces["body"]
+    away = np.zeros(len(p), bool)
+    away[hidden] = True
+    shown = ~away[skin[..., 0]].any(1)
+    z, x = p[skin[..., 0], 2], np.abs(p[skin[..., 0], 0])
+    arms = np.zeros(len(p))
+    for b, w in man.weights.items():
+        if b.startswith(("wrist", "finger", "metacarpal", "lowerarm02")):
+            w = np.array(w)
+            arms[w[:, 0].astype(int)] += w[:, 1]
+    hands = (arms[skin[..., 0]] > 0.3).all(1)
+    top = (z.min(1) > neck[2] - 0.03) & (x.max(1) < 0.2) & ~hands
+    chest = shown & (z.min(1) > 1.25) & (z.max(1) < neck[2] + 0.02) & ~hands & (x.max(1) < 0.2)
+    ruddy = lambda place, normal, spot: linear(look_up(paint, spot)[:, :3]) * (0.62, 0.59, 0.58)  # Some sun in it
+    put(body, p, man.uv, np.concatenate([skin[hands & shown], skin[chest]]), ruddy, "skin", 0.5)
+    q, uv, quads = finer(p - neck, man.uv, skin[top])
+    put(head, q, uv, quads, ruddy, "skin", 0.45)
+    eyes = []
+    for side in "rl":
+        ball = man.faces[f"helper-{side}-eye"]
+        eyes.append((p[ball[..., 0]] - neck).max((0, 1)) * (0, 1, 0) + (p[ball[..., 0]] - neck).mean((0, 1)) * (1, 0, 1))
+        put(head, p - neck, man.uv, ball, lambda place, normal, spot: np.full((len(place), 3), 0.25), "plain", 0.2)
+    flat = q[np.unique(quads[..., 0])]
+    ears = []
+    for s in (-1, 1):
+        level = flat[(np.abs(flat[:, 2] - eyes[0][2]) < 0.03) & (flat[:, 1] < eyes[0][1] - 0.06)]
+        ear = level[np.argmax(level[:, 0] * s)]
+        close = flat[(np.abs(flat[:, 0]) > abs(ear[0]) - 0.012) & (flat[:, 0] * s > 0) & (np.abs(flat[:, 1] - ear[1]) < 0.04) & (np.abs(flat[:, 2] - ear[2]) < 0.05)]
+        ears.append(np.array([ear[0] - s * 0.008, close[:, 1].max() - 0.008, close[:, 2].max() - 0.012]))
+    glasses(head, np.array(eyes), ears)
+    # The hat sits on the skull's widest line over the ears; the hair is pressed flat beneath it
+    line = eyes[0][2] + 0.045
+    round_ = flat[np.abs(flat[:, 2] - line) < 0.008]
+    middle = np.array([0, (round_[:, 1].max() + round_[:, 1].min()) / 2, line])
+    wide, deep = np.abs(round_[:, 0]).max() + 0.009, np.ptp(round_[:, 1]) / 2 + 0.009
+    hat(head, middle, wide, deep)
+    hair, spots, faces, _ = man.wear("hair/short02/short02", p)
+    hair, faces = hair - neck, np.concatenate(list(faces.values()))
+    beyond = np.hypot(hair[:, 0] / wide, (hair[:, 1] - middle[1]) / deep) / 0.97
+    under = np.clip((hair[:, 2] - (line - 0.03)) / 0.03, 0, 1)[:, None]
+    flat_ = np.c_[hair[:, 0] / np.maximum(beyond, 1), middle[1] + (hair[:, 1] - middle[1]) / np.maximum(beyond, 1), hair[:, 2]]
+    hair = hair * (1 - under) + flat_ * under
+    strands = picture("hair/short02/short02_diffuse.png")
+    thick = look_up(strands, spots[faces[..., 1]].reshape(-1, 2))[:, 3].reshape(-1, 4).mean(1) > 90
+    thick &= hair[faces[..., 0], 2].min(1) < line
+    put(head, hair, spots, faces[thick], lambda place, normal, spot: 0.35 * linear(look_up(strands, spot)[:, :3]) * (1.0, 0.9, 0.8), "cloth", 0.4)
+    transmitter(body, at, turn)
     # The ribbon: its place is made in the shader, by the wind; u along it, v across, both 0 to 1
     n = 48
     uv = np.array([(i / n, j) for i in range(n + 1) for j in (0, 1)], float)
     tri = [t for i in range(n) for t in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))]
     ribbon.add(np.c_[uv, np.zeros(len(uv))], (0, 0, 1), uv, tri, "ribbon", tint=(0.70, 0.06, 0.02), number=0.5)
+    print("the pilot:", body.count, "and", head.count, "vertices")
     return {"pilot": body, "head": head, "ribbon": ribbon}

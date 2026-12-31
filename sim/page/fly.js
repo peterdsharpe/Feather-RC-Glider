@@ -75,7 +75,7 @@
     if (!navigator.gpu) { button.hidden = true; say.textContent = NEEDS; return; }
     let gone = false;
     const viewer = box.viewer = { dispose: () => { gone = true; } }; // As the 3D view, for the page to dispose of
-    const back = text => { TABS.fly(el); if (text) el.querySelector('[data-say]').textContent = text; };
+    const back = (text, start) => { TABS.fly(el); if (text) el.querySelector('[data-say]').textContent = text; if (start) el.querySelector('[data-start]').textContent = start; };
     button.onclick = async () => {
       button.hidden = true; bar.hidden = false;
       viewer.stays = true; // Not drawn anew by a change of the window's size, while it loads
@@ -83,7 +83,7 @@
         performance.mark('feather start');
         const files = await load((share, what) => { bar.value = share; say.textContent = what; }, () => gone);
         if (!files || gone) return;
-        say.textContent = 'Preparing the world';
+        say.textContent = 'Building the valley';
         await new Promise(requestAnimationFrame);
         await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back, tell: share => { bar.value = share; } });
       } catch (e) {
