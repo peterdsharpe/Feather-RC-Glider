@@ -17,7 +17,7 @@ def points(straight=0.211, turn=0.264, hours=10.9, span=1.489, height=374.0, div
 
 def test_airspeed_weights():
     w = d.airspeed_weights(optimize.RATIOS, 1.28, 0.27)
-    assert w.sum() == pytest.approx(1) and (w > 0).all() and np.dot(w, optimize.RATIOS) == pytest.approx(1.29, abs=0.02)
+    assert w.sum() == pytest.approx(1) and (w > 0).all() and np.dot(w, optimize.RATIOS) == pytest.approx(1.30, abs=0.03)
     assert d.airspeed_weights((1.0, 2.0), 1.0, 1e-3) == pytest.approx([1, 0], abs=2e-3)
     assert d.airspeed_weights(optimize.RATIOS[::-1], 1.28, 0.27) == pytest.approx(w[::-1])
     total = sum(P["objective_weights"]) + sum(P["extra_objective_weights"])

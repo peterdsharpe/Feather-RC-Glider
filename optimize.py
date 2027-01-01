@@ -37,14 +37,14 @@ SETTINGS = d.Settings(variant="clean_sheet")  # The requirements, with the V-tai
 # - 3 points a meter of span: he likes about 1.50 m, and doors do. On a curve this flat that is enough to choose; if the models move it, so be it.
 # - 5 points for each factor e of height per charge: 200 m is "a little low", 400 "would be nice", 500 "a nice point to shoot for"; and he left
 #   3.4 mm/s (1.4 points) for 165 m, which asks for 3.5 to 4.4.
-# - 2 points for each factor e of divergence speed over the one required, and ever less past a quarter more: he gave 0.6 mm/s for 20%.
+# - 2.5 points for each factor e of divergence speed over the one required, and ever less past a quarter more: he gave 0.6 mm/s for 20%.
 # - 0.005 points per square degree that the elevator moves between the straight glide and the turn: "we want this to be small" (judged).
 # Handling has limits below, not points: they act, and he gave 5 to 10 mm/s (2 to 4 points) for all of it together.
 RATIOS = (0.9, 1.0, 1.1, 1.25, 1.4, 1.55, 1.7, 2.0)
 CALM, WINDY = d.airspeed_weights(RATIOS, mean=1.05, spread=0.10), d.airspeed_weights(RATIOS, mean=1.28, spread=0.27)
 POINTS = dict(
     objective_speed_ratios=RATIOS, objective_weights=tuple((CALM / 4 + WINDY / 2).round(3).tolist()), extra_objective_weights=tuple((CALM / 4).round(3).tolist()),
-    points_per_hour=0.7, points_per_span=3.0, points_for_height=5.0, points_for_divergence=2.0, points_for_trim=0.005)
+    points_per_hour=0.7, points_per_span=3.0, points_for_height=5.0, points_for_divergence=2.5, points_for_trim=0.005)
 # Wing A: built up, the bottom open. The twist's smoothing is ten
 # times the default: at that, the first rib stood 0.7 to 2.2 deg above its neighbours, for less gain than one start differs from the next.
 # The tube, the cell, the rib caps and the tail's 3 mm core are held as they are sold; 2 mm would sink 0.4 mm/s less, but a push of
