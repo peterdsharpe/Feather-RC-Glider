@@ -83,10 +83,15 @@ figcaption { max-width: 80ch; margin-top: 8px; }
 .viewer label { white-space: nowrap; } .viewer input { accent-color: var(--a); vertical-align: middle; } .viewer input[type=range] { width: 170px; } .viewer [data-section] input { width: 280px; max-width: 100%; }
 .viewer output { display: inline-block; min-width: 7.5em; font-variant-numeric: tabular-nums; }
 .viewer .stage { position: relative; height: min(74vh, 760px); min-height: 440px; border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; background: radial-gradient(ellipse at 50% 38%, #fff 0%, #f3f5f7 55%, #dfe4e9 100%); }
-.viewer .stage:active { cursor: grabbing; }
+.viewer .stage:active { cursor: grabbing; } .viewer .about { cursor: default; }
 .viewer canvas { display: block; width: 100%; height: 100%; }
-.viewer .about { position: absolute; left: 12px; top: 12px; max-width: min(340px, calc(100% - 24px)); padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--rule); font-size: 14px; line-height: 1.45; pointer-events: none; }
-.viewer .about span { color: var(--ink2); } .viewer .about a { pointer-events: auto; }
+.viewer .told { position: absolute; left: 12px; top: 12px; max-width: min(340px, calc(100% - 24px)); display: flex; flex-direction: column; align-items: start; gap: 6px; pointer-events: none; }
+.viewer .about { max-width: 100%; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--rule); font-size: 14px; line-height: 1.45; pointer-events: none; }
+.viewer .about span { color: var(--ink2); } .viewer .about.mine { pointer-events: auto; } .viewer .about:not(.mine) .acts { display: none; } .viewer .over { padding: 3px 12px; }
+.viewer .acts { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 7px; } .viewer .acts label { display: flex; align-items: center; gap: 8px; } .viewer .acts input { width: 130px; } .viewer .acts button { padding: 2px 10px; }
+.viewer .about summary { cursor: pointer; color: var(--a); } @media (min-width: 601px) { .viewer .about summary { display: none; } }
+/* What the view turns about */
+.viewer .pivot { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--a); box-shadow: 0 0 0 1.5px var(--bg); opacity: 0; transition: opacity 0.3s; pointer-events: none; } .viewer .pivot.on { opacity: 0.85; transition: none; }
 .viewer .triad { position: absolute; left: 8px; bottom: 8px; width: 84px; height: 84px; pointer-events: none; } .viewer .triad text { font: 600 13px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .viewer .scale { position: absolute; right: 16px; bottom: 14px; height: 8px; border: 2px solid var(--ink2); border-top: 0; pointer-events: none; } .viewer .scale span { position: absolute; right: 0; bottom: 8px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
 @media screen and (prefers-color-scheme: dark) { .viewer .stage { background: radial-gradient(ellipse at 50% 38%, #3a4049 0%, #2a2e35 55%, #1c1f24 100%); } }
@@ -99,7 +104,7 @@ html:has(.viewer.full) { overflow: hidden; }
   padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)); }
 .viewer.full .top { grid-area: top; margin: 0; } .viewer.full .stage { grid-area: stage; height: auto; min-height: 0; }
 .viewer.full .panel { grid-area: panel; max-height: 34vh; overflow-y: auto; overscroll-behavior: contain; } .viewer.full .panel > * { margin: 0 0 8px; max-width: none; }
-@media (max-width: 600px) { .viewer.full .keep { display: contents; } .viewer.full .top > :not(.seg) { order: -1; } .viewer.full [data-do=fold] { order: -2; } .viewer.full [data-do=full] { order: -1; margin-left: auto; } .viewer.full.folded .about { top: 56px; } }
+@media (max-width: 600px) { .viewer.full .keep { display: contents; } .viewer.full .top > :not(.seg) { order: -1; } .viewer.full [data-do=fold] { order: -2; } .viewer.full [data-do=full] { order: -1; margin-left: auto; } .viewer.full.folded .told { top: 56px; } }
 @media (max-height: 500px) and (orientation: landscape) {
   .viewer.full { grid-template: "stage top" auto "stage panel" minmax(0, 1fr) / minmax(0, 1fr) 270px; }
   .viewer.full .bar { gap: 6px 10px; font-size: 14px; } .viewer.full button { padding: 3px 8px; } .viewer.full .keep { order: -1; width: 100%; justify-content: space-between; } .viewer.full .panel { max-height: none; } .viewer.full [data-section] input { width: 240px; }
