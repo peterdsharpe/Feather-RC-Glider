@@ -19,7 +19,7 @@ pub struct Tolerance {
 pub fn heights<C: Coder>(c: &mut C, n: usize, tolerance: Tolerance, v: &mut [u16]) {
     let (mut before, mut model) = (0, Model::NEW);
     for i in (0..n * n).step_by(WIDEST * n).flat_map(|row| (row..row + n).step_by(WIDEST)) {
-        before += number(c, &mut model, 8, v[i] as i32 - before);
+        before = number(c, &mut model, 8, v[i] as i32 - before).wrapping_add(before);
         v[i] = before as u16;
     }
     let mut h = WIDEST / 2;
@@ -80,7 +80,7 @@ impl Pass {
             let off = number(c, &mut self.models[size(rough)][size(around)], fine, if C::WRITES { (off + off.signum() * tolerance) / step } else { 0 });
             last = off.unsigned_abs();
             self.off[k] = last;
-            v[i] = (foretold + off * step).clamp(0, 65535) as u16;
+            v[i] = foretold.wrapping_add(off.wrapping_mul(step)).clamp(0, 65535) as u16; // (A broken file may say anything)
         }
     }
 }

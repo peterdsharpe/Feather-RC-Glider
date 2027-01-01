@@ -106,9 +106,11 @@ mod tests {
         }
         // What is cut off or broken gives something or nothing, and no more harm
         let _ = unpack(&packed[..packed.len() / 2]);
-        let mut broken = packed.clone();
-        (40..broken.len()).step_by(97).for_each(|i| broken[i] ^= 0x55);
-        let _ = unpack(&broken);
+        for (from, every) in [(40, 97), (25, 1000), (60, 7), (100, 1)] {
+            let mut broken = packed.clone();
+            (from..broken.len()).step_by(every).for_each(|i| broken[i] ^= 0x55);
+            let _ = unpack(&broken);
+        }
         packed.len()
     }
 
