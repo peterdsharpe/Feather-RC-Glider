@@ -107,48 +107,63 @@ def flat_shape(part: FlatPart) -> cq.Shape:
     return solid if part.placement is None else move(solid, part.placement)
 
 
+def _bends(points, tol: float = 0.01) -> onp.ndarray:
+    """The indices of the rows of a polyline (N, k) [mm] that keep it within `tol` of itself (Douglas-Peucker): a strip along an airfoil has hundreds."""
+    keep, spans = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while spans:
+        a, c = spans.pop()
+        if c - a < 2:
+            continue
+        e, r = points[c] - points[a], points[a + 1:c] - points[a]
+        off = onp.linalg.norm(r - onp.clip(r @ e / max(e @ e, 1e-12), 0, 1)[:, None] * e, axis=1)
+        k = int(onp.argmax(off))
+        if off[k] > tol:
+            keep.add(a + 1 + k)
+            spans += [(a, a + 1 + k), (a + 1 + k, c)]
+    return onp.array(sorted(keep))
+
+
 def stock_shape(part: StockPart) -> cq.Shape:
-    """A StockPart [mm]: its section along each segment of its path (a round, or a rectangle whose height is along
-    `up`), as a compound of straight pieces."""
+    """A StockPart [mm]: its section (a round, or a rectangle whose height is along `up`) along its path, in one solid, mitred where the path bends (a closed path: a ring); its ends square, or cut to the
+    planes `ends`."""
     path = onp.asarray(part.path, dtype=float)
-    if part.ends is not None:  # Mitred: its edges run on to the planes that cut it
-        steps = onp.diff(path, axis=0) / onp.linalg.norm(onp.diff(path, axis=0), axis=1)[:, None]
-        wires = []
-        for p, up, n, d in zip(path, part.up, [part.ends[0], *(steps[:-1] + steps[1:]), part.ends[1]], [steps[0], *steps]):
-            up = up - onp.dot(up, d) * d
-            up = up / onp.linalg.norm(up)
-            side, (w, h) = onp.cross(up, d), part.section
-            corners = [p + a * w / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-            wires.append(cq.Wire.makePolygon([cq.Vector(*(q + d * onp.dot(p - q, n) / onp.dot(d, n))) for q in corners], close=True))
-        return cq.Solid.makeLoft(wires, True)
-    pieces = []
-    for k in range(len(path) - 1):
-        a, b = path[k], path[k + 1]
-        d = b - a
-        length = float(onp.linalg.norm(d))
-        if length < 1e-9:
-            continue
-        d = d / length
-        if len(part.section) == 1:
-            pieces.append(cq.Solid.makeCylinder(part.section[0] / 2, length, cq.Vector(*a), cq.Vector(*d)))
-            continue
-        up = onp.asarray(part.up[k] if part.up is not None else (0, 0, 1), dtype=float)
-        up = up - onp.dot(up, d) * d
-        if onp.linalg.norm(up) < 1e-9:  # The path along `up`: any normal
-            up = onp.cross(d, [1.0, 0, 0] if abs(d[0]) < 0.9 else [0, 1.0, 0])
-        up = up / onp.linalg.norm(up)
-        side = onp.cross(up, d)
+    k = _bends(path if part.heights is None else onp.column_stack([path, part.heights]))
+    path, steps = path[k], onp.diff(path[k], axis=0)
+    steps = steps / onp.linalg.norm(steps, axis=1)[:, None]
+    loop = onp.linalg.norm(path[-1] - path[0]) < 1e-6
+    ends = part.ends if part.ends is not None else [steps[-1] + steps[0]] * 2 if loop else [steps[0], steps[-1]]
+    normals = [ends[0], *(steps[:-1] + steps[1:]), ends[1]]
+    if len(part.section) == 1 and len(path) == 2:
+        return cq.Solid.makeCylinder(part.section[0] / 2, float(onp.linalg.norm(path[1] - path[0])), cq.Vector(*path[0]), cq.Vector(*steps[0]))
+    if len(part.section) == 1:
+        angles = onp.linspace(0, 2 * onp.pi, 24, endpoint=False)
+        shape = part.section[0] / 2 * onp.stack([onp.cos(angles), onp.sin(angles)], axis=1) * onp.sqrt(onp.pi / (12 * onp.sin(onp.pi / 12)))  # A prism of as much area
+        heights = onp.ones(len(path))
+    else:
         width, height = part.section
-        height = height if part.heights is None else float(part.heights[k] + part.heights[k + 1]) / 2
-        plane = cq.Plane(origin=tuple(a), xDir=tuple(side), normal=tuple(d))
-        pieces.append(cq.Workplane(plane).rect(width, height).extrude(length).val())
-    return pieces[0] if len(pieces) == 1 else cq.Compound.makeCompound(pieces)
+        shape = onp.array([(-1, -1), (1, -1), (1, 1), (-1, 1)]) / 2 * [width, 1.0]
+        heights = onp.full(len(path), height) if part.heights is None else onp.asarray(part.heights, dtype=float)[k]
+    wires, up, last = [], onp.array((0, 0, 1.0) if abs(steps[0][2]) < 0.9 else (1.0, 0, 0)), steps[0]
+    for i, (p, n, h) in enumerate(zip(path, normals, heights)):
+        d = steps[min(i, len(steps) - 1)]
+        up = onp.asarray(part.up, dtype=float)[k[i]] if part.up is not None else up - onp.dot(up, d) / (1 + onp.dot(last, d)) * (last + d)  # Or any normal, turned with the path
+        up, last = up - onp.dot(up, d) * d, d
+        up = up / onp.linalg.norm(up)
+        ring = p + shape[:, :1] * onp.cross(up, d) + shape[:, 1:] * h * up
+        ring = ring + ((p - ring) @ n / (d @ n))[:, None] * d  # Along the segment, to the plane that cuts it there
+        wires.append(cq.Wire.makePolygon([cq.Vector(*q) for q in ring], close=True))
+    if not loop:
+        return cq.Solid.makeLoft(wires, True)
+    half = len(wires) // 2
+    return cq.Solid.makeLoft(wires[:half + 1], True).fuse(cq.Solid.makeLoft([*wires[half:-1], wires[0]], True)).Solids()[0]
 
 
 def part_shape(part) -> cq.Shape:
     """A part's shape [mm] in its frame, less what its `cut_by` takes."""
     if getattr(part, "cut_by", None) is not None:
-        return part_shape(dataclasses.replace(part, cut_by=None)).cut(part.cut_by)
+        solids = part_shape(dataclasses.replace(part, cut_by=None)).cut(part.cut_by).Solids()
+        solids = [s for s in solids if s.Volume() > 1e-3 * max(q.Volume() for q in solids)]  # No crumbs beside the cut
+        return solids[0] if len(solids) == 1 else cq.Compound.makeCompound(solids)
     if isinstance(part, FlatPart) and part.formed is not None:  # A sheet formed to the wing (`parts.FlatPart.formed`)
         from feather.cad import builtup
 
@@ -160,16 +175,28 @@ def part_shape(part) -> cq.Shape:
     return part.shape.val() if hasattr(part.shape, "val") else part.shape
 
 
+def without_tabs(part: FlatPart) -> FlatPart:
+    """A rib without its jig tabs, as it flies: cut along its `marks`."""
+    outline = onp.asarray(part.outline, dtype=float)
+    for mark in part.marks:
+        tab = (outline[:, 0] > mark[0, 0] - 1e-6) & (outline[:, 0] < mark[-1, 0] + 1e-6) & (outline[:, 1] < onp.interp(outline[:, 0], *mark.T) - 1e-4)
+        if tab.any() and not tab.all():
+            start = int(onp.argmax(tab & ~onp.roll(tab, 1)))
+            outline, tab = onp.roll(outline, -start, axis=0), onp.roll(tab, -start)
+            outline = onp.vstack([mark, outline[~tab]])  # The outline runs counterclockwise, so aft along the lower edge
+    return dataclasses.replace(part, outline=outline)
+
+
 def placed(params: dict, part) -> list:
     """
     The part's instances in the airplane's frame [mm]: [(name, shape)]. A wing-half part goes on the right half,
     turned about the root's leading edge (the x axis) by the dihedral, and its mirrored twin on the left; an
     airplane-frame part stays as it is (with its twin mirrored, if it has one); a part in its own frame is not
-    placed.
+    placed. The ribs fly without their jig tabs.
     """
     if part.frame == "own":
         return []
-    shape = part_shape(part)
+    shape = part_shape(without_tabs(part) if part.group == "rib" else part)
     if part.frame == "wing_half":
         shape = shape.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), params["wing_dihedral"])
     elif part.frame != "airplane":

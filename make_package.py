@@ -170,18 +170,6 @@ def _swept(part):
     return _tube(np.array(rings), closed=True, caps=not loop)
 
 
-def _without_tabs(part):
-    """A rib without its jig tabs, as it flies: cut along its `marks`."""
-    outline = np.asarray(part.outline, dtype=float)
-    for mark in part.marks:
-        tab = (outline[:, 0] > mark[0, 0] - 1e-6) & (outline[:, 0] < mark[-1, 0] + 1e-6) & (outline[:, 1] < np.interp(outline[:, 0], *mark.T) - 1e-4)
-        if tab.any() and not tab.all():
-            start = int(np.argmax(tab & ~np.roll(tab, 1)))
-            outline, tab = np.roll(outline, -start, axis=0), np.roll(tab, -start)
-            outline = np.vstack([mark, outline[~tab]])  # The outline runs counterclockwise, so aft along the lower edge
-    return dataclasses.replace(part, outline=outline)
-
-
 def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
     """(points [mm, airplane's frame], triangles) of a part, the right half's if it has a mirrored twin: formed sheets from their
     sections and stock from its path, and the rest tessellated from the CAD's shape to `tolerance` [mm] and `angle` [rad]."""
@@ -200,7 +188,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
         points, faces = _swept(part)
     else:
         if isinstance(part, FlatPart) and part.formed is None:
-            part = _without_tabs(part) if part.group == "rib" else part
+            part = assembly.without_tabs(part) if part.group == "rib" else part
             part = dataclasses.replace(part, outline=_simplified(part.outline, tolerance), holes=[_simplified(q, tolerance) for q in part.holes])
         shape, points, faces = assembly.part_shape(part).copy(), [], []  # (A copy: without the finer mesh it may have)
         for solid in shape.Solids() or [shape]:  # One by one: a face that two of them share is in the shape once, and each needs its own to close

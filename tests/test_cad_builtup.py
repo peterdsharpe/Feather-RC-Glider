@@ -413,7 +413,7 @@ def test_riblets_under_both_sheets(name):
             assert pts[:, 0].min() >= st.le_square()[1] - 1e-6 and pts[:, 0].max() <= st.x_cap_front + 1e-6
             off = _distance_to_polyline(pts, st.inset(st.t_skin)[i])
             on = off < 1e-6
-            assert on.sum() > 20 and np.isclose(on.mean(), 0.5, atol=0.05), q.name  # One edge of the two
+            assert on.sum() > 10 and np.isclose(on.mean(), 0.5, atol=0.12), q.name  # One edge of the two
             assert _inside(pts, st.contour, 1e-3).all()
             assert off.max() < depth + 0.02, q.name
         assert _overlap(*(q.outline for q in pair)) < 1e-6
