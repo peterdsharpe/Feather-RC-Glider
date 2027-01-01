@@ -284,7 +284,7 @@
     </div>`);
     const picture = pk.picture ? `<img class="hero" src="${pk.picture.src}" width="${pk.picture.width}" height="${pk.picture.height}" alt="The airplane, drawn from its CAD">` : topView();
     block(el, `<div class="two"><div class="top">${picture}</div><div>${facts([
-      ['Wing', P.wing_construction === 'A' ? 'balsa ribs, cut on a Cricut, on a carbon and balsa spar; film on the top only' : KIND_TEXT[P.wing_construction]],
+      ['Wing', P.wing_construction === 'A' ? 'balsa ribs, cut on a vinyl cutter, on a carbon and balsa spar; film on the top only' : KIND_TEXT[P.wing_construction]],
       ['Tail', 'a V-tail on a carbon boom; its two ruddervators do all the steering'],
       ['Motor', `EX1103${P.folding_propeller ? ', with a folding propeller' : ''}`],
       ['Battery', `one ${f(p.battery_capacity / 3.6, 0)} mAh LiPo cell`],
