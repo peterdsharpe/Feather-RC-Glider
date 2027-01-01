@@ -509,7 +509,7 @@ window.FeatherSimulator = (function () {
       this.aimed = null;
       if (!on) return;
       const el = this.aimed = document.createElement('div');
-      el.className = 'aim';
+      el.className = 'cross';
       el.innerHTML = `<svg viewBox="-20 -20 40 40"><path d="M-4 0H4M0-4V4"/></svg><svg viewBox="-20 -20 40 40" data-cross><circle r="9"/><path d="M0-17V-5M0 17V5M-17 0H-5M17 0H5"/></svg>${this.controls.mouse.on ? `<p class="glass caps">${Flight.cap('motor', 'click')}<span>hold: climb</span>${Flight.cap('motor', 'wheel')}<span>power</span>${Flight.cap('mouse', 'C')}<span>free the mouse</span></p>` : ''}`;
       this.stage.append(el);
     }
@@ -538,9 +538,9 @@ window.FeatherSimulator = (function () {
         if (onButton && (k === ' ' || k === 'enter')) return;
         const once = !e.repeat, view = VIEWS[(/^(?:Digit|Numpad)(\d)$/.exec(e.code) || [, k])[1] - 1]; // (With Shift held, 1 is another sign)
         this.lit(k, true);
-        // Space throws it, goes on, or begins anew, whichever is next; then it is the motor's key
-        if (k === ' ' && once && this.done) { e.preventDefault(); return this.act('again'); }
-        if (k === ' ' && once) { if (this.ready) this.throwIt(); else if (this.paused) { this.shut(); this.pause(false); } }
+        // Space throws it, goes on, or begins anew, whichever is next; in flight it is the motor's key
+        if (k === ' ' && once && (this.done || this.paused)) { e.preventDefault(); if (this.done) return this.act('again'); this.shut(); return this.pause(false); }
+        if (k === ' ' && once && this.ready) this.throwIt();
         if (controls.keyDown(k)) return e.preventDefault();
         if (k === 'b') { this.rewinding = true; this.big(''); if (once) this.goBack(1); if (this.paused) this.pause(false); }
         else if (k === '.' || k === '>') controls.trimBy(1); else if (k === ',' || k === '<') controls.trimBy(-1);
