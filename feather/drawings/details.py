@@ -591,62 +591,71 @@ def sheet_edge_strips(params, perf, ctx):
 
 
 def sheet_propeller(params, perf, ctx):
-    """The folding propeller: the printed hub, the bought blades and spinner, open and folded."""
+    """The folding propeller: the bought blades, open and folded, on the print that is spinner, yoke and hub; the print from ahead and cut through its plates, and what it bears."""
     from feather import drawings as dr
 
     if not params["folding_propeller"] or pod.has_spar_tube(params):
         return []
-    page = dr.Page("Detail: propeller", dr.TABLOID, "1:1; hub 5:1")
-    page.heading("The folding propeller: bought blades and spinner on a printed hub",
-                 "Buy HyperFlight's blades HF55X33 (5.5 x 3.3 in, a pair) and spinner SG-SPINNER (25.5 mm, for 1.5 mm pins and 4.1 mm roots), which encloses the motor. Print the hub (its STL):\n"
-                 "the spinner is made to screw to a motor's face, which this motor, with its bare shaft, does not have.")
+    page = dr.Page("Detail: propeller", dr.TABLOID, "1:1; spinner 3:1")
+    buy, (D, pitch) = pod.blades_to_buy(params), pod.in_inches(params)
     shapes = {p.name: pod.along_shaft(params, assembly.part_shape(p)) for p in ctx["parts"] if p.group in ("propeller", "bought", "printed", "fastening") and p.frame == "airplane"}
+    yoke, grams = shapes["spinner_yoke"], {p.name: p.mass() * 1e3 for p in ctx["parts"] if p.group == "propeller"}
+    other = f", or {buy[1]['name']}" if buy else ""
+    page.heading("The folding propeller: bought blades on a spinner, yoke and hub in one print",
+                 f"{buy[0]['name'] + ' folding blades' if buy else f'Folding blades {D:.3g} x {pitch:.3g} in'}, a pair{other}, with 4 mm roots, on {pod.blade_pin:g} mm steel pins. "
+                 f"Print the spinner nose down, solid, in PETG or ASA ({grams['spinner_yoke']:.1f} g).\nIt is glued on the motor's shaft, with no screws.")
     _, z_m, x_nose = pod.motor_axis(params)
-    s = 1 / dr.IN
-    fills = dict(propeller_blade_1="#c8c8c8", propeller_blade_2="#c8c8c8", spinner_yoke="#e8c0a0", propeller_hub="#b03030", motor="#d0d0ff", pod_shell_top="#b6d7a8", blade_elastic_top="#b03030")
-    o = np.array([dr.EDGE + 1.2 - s * (x_nose - 30), page.top - 4.2])
-    Q = _draw(page, [(shapes[k], f) for k, f in fills.items()], "top", o, s)
-    page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, square to the shaft, 1:1: open under power; dashed: folded back in the glide", weight="bold")
-    hub = shapes["propeller_hub"].BoundingBox()
-    x_pin = pod.pin_x(params)
-    fold = pod.fold_angle(params)
+    s, x_pin, hinge = 1 / dr.IN, pod.pin_x(params), pod.blade_hinge(params)
+    fills = dict(propeller_blade_1="#c8c8c8", propeller_blade_2="#c8c8c8", spinner_yoke=FILL["printed"], motor="#d0d0ff", pod_shell_top="#b6d7a8", blade_elastic_top="#b03030")
+    r = pod.blades.sizes(params)["propeller_diameter"] * MM / 2
+    o = np.array([dr.EDGE + 1.2 - s * (x_nose - 30), page.top - 1.55 - s * r])
+    Q = _draw(page, [(shapes[k] if k != "pod_shell_top" else _slab(shapes[k], x_nose, x_nose + 72), f) for k, f in fills.items()], "top", o, s)
+    page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, square to the shaft, 1:1: open under power;\ndashed: folded back in the glide", weight="bold")
     for blade in (pod.along_shaft(params, q) for q in pod.folded_blades(params).values()):
         page.ax.add_collection(LineCollection([Q(e) for e in visible_edges(blade, "top")], colors="k", linewidths=dr.THIN * 1.5, linestyles=[(0, (4, 2))], zorder=9))
-    long = pod.folding_blade_diameter / 2 - pod.blade_hinge
-    r = pod.folding_blade_diameter / 2
     page.dimension(Q([x_pin - 23, -r]), Q([x_pin - 23, r]), 0.15, f"{2 * r:.1f}")
-    page.dimension(Q([x_pin - 17.5, -pod.blade_hinge]), Q([x_pin - 17.5, pod.blade_hinge]), 0.1, f"pins {2 * pod.blade_hinge:.0f}")
-    tip = Q([x_pin + long * np.cos(np.radians(fold)) + 3, pod.blade_hinge + long * np.sin(np.radians(fold))])
-    page.text(tip, f"folded, {fold:.0f} deg off the axis: its trailing edge on the shell", size=dr.FONT - 0.5)
-    # The hub, 5:1: from ahead and from the side
-    s5, d = 5 / dr.IN, pod.prop_hub_diameter
-    o1 = np.array([dr.EDGE + 9.6, page.top - 2.6])
-    H = lambda p: o1 + s5 * np.asarray(p, dtype=float)  # noqa: E731
-    page.text((dr.EDGE + 8.3, page.top - 0.95), "The hub, 5:1: its face, and through its screws", weight="bold")
-    page.ax.add_patch(mpatches.Circle(H([0, 0]), s5 * d / 2, fc=FILL["printed"], ec="k", lw=dr.OUTLINE, zorder=3))
-    holes = [(0.0, pod.motor_shaft_diameter + 2 * pod.prop_hub_fit)] + [(e * pod.prop_hub_screws / 2, pod.prop_hub_pilot) for e in (1, -1)]
-    for y, dia in holes:
-        page.ax.add_patch(mpatches.Circle(H([y, 0]), s5 * dia / 2, fc="w", ec="k", lw=dr.THIN * 1.5, zorder=4))
-    page.dimension(H([-d / 2, -d / 2]), H([d / 2, -d / 2]), -0.15, f"{d:g} dia", text_side=1)
-    page.dimension(H([-pod.prop_hub_screws / 2, d / 2]), H([pod.prop_hub_screws / 2, d / 2]), 0.15, f"{pod.prop_hub_screws:g}: check on the spinner", text_side=1)
-    o1 = np.array([dr.EDGE + 12.6, page.top - 2.6])
-    long_h = hub.xlen
-    page.polygon([H([0, -d / 2]), H([long_h, -d / 2]), H([long_h, d / 2]), H([0, d / 2])], fill=FILL["printed"], lw=dr.OUTLINE, zorder=3)
-    for y, dia in holes:
-        page.polygon([H([0, y - dia / 2]), H([long_h, y - dia / 2]), H([long_h, y + dia / 2]), H([0, y + dia / 2])], fill="w", lw=dr.THIN, zorder=4)
-        page.leader(H([long_h - 0.2, y]), H([long_h + 4, y]), f"{dia:g} dia" + (", glued on the shaft" if y == 0 else ", for an M2 screw"))
-    page.dimension(H([0, -d / 2]), H([long_h, -d / 2]), -0.15, f"{long_h:.1f}", text_side=1)
-    _note(page, (dr.EDGE + 8.3, page.top - 4.4), [
-        "- " + pod.hub_note(params)[0].upper() + pod.hub_note(params)[1:],
-        f"- The hub stands on the shaft between the bell and the spinner; the shaft, {hw.motor_length * MM - pod.motor_can_length:.0f} long ahead of the bell (judged), ends inside the spinner",
-        "- Two M2 screws through the spinner cut their thread in the hub. Choose their length on the bench: 2 to 2.5 in the hub, never as far as the bell",
-        "- The screws' spacing is judged. If the spinner's differs, drill the hub through the spinner's own holes",
-        "- Blades: their curved faces forward, on 1.5 mm pins, free to swing. In the glide they lie back against the shell; under power they swing out",
-        f"- Drawn from HyperFlight's sizes and photographs, twisted to their pitch of {pod.folding_blade_pitch:.1f} mm: outlines and the spinner's depth are good to some 10 %",
-        "- One loop of elastic thread (red) round both roots, across the spinner, folds them: the motor has no brake, and the air of a glide does not lift a hanging blade",
+    page.dimension(Q([x_pin - 17.5, -hinge]), Q([x_pin - 17.5, hinge]), 0.1, f"pins {2 * hinge:.0f}")
+    fold = pod.fold_angle(params)
+    page.text(Q([x_pin + 8, hinge + 14]), f"folded, {fold:.0f} deg off the shaft: its rear edge on the shell", size=dr.FONT - 0.5)
+    ### The print, 3:1: from ahead, and from above with all over the upper plate's middle cut off
+    s3, width, t = 3 / dr.IN, pod.yoke_half(), pod.yoke_cheek["thickness"]
+    half = pod.spinner_diameter / 2
+    o1 = np.array([dr.EDGE + 7.75, page.top - 3.35 - s3 * z_m])
+    F = _draw(page, [(yoke, FILL["printed"])], "front", o1, s3)
+    page.text((dr.EDGE + 5.75, page.top - 0.95), "The print from ahead, 3:1", weight="bold")
+    page.dimension(F([-half, z_m - half]), F([half, z_m - half]), -0.25, f"{2 * half:g} dia", text_side=1)
+    hole = pod.spinner_holes["at"][2]
+    page.leader(F([1.0, z_m + hole[0]]), F([-12.5, z_m + half + 2.2]), f"6 x {pod.spinner_holes['diameter']:g} dia: cooling air; by this one and the one\nopposite a driver reaches the plate's screws")
+    page.leader(F([0, z_m]), F([7, z_m - half - 5.5]), f"{pod.prop_hub_vent:g} dia: lets the glue's air out")
+    x_tip = yoke.BoundingBox().xmin
+    below = yoke.intersect(cq.Solid.makeBox(60, 60, 30, cq.Vector(x_nose - 40, -30, z_m + width - t / 2 - 30)))
+    cut = yoke.intersect(cq.Solid.makeBox(60, 60, 0.05, cq.Vector(x_nose - 40, -30, z_m + width - t / 2 - 0.05)))
+    o2 = np.array([dr.EDGE + 10.9 - s3 * x_tip, page.top - 3.35])
+    T = _draw(page, [(below, FILL["printed"]), (cut, "#c08850")], "top", o2, s3)
+    page.text((dr.EDGE + 10.6, page.top - 0.95), "Cut through a plate (dark), from above, 3:1", weight="bold")
+    page.dimension(T([x_tip, -hinge]), T([x_pin, -hinge]), -0.55, f"{x_pin - x_tip:.1f}", text_side=1)
+    page.leader(T([x_pin, hinge]), T([x_pin + 6, hinge + 2.5]), f"pin {pod.blade_pin:g} dia, {2 * width:.1f} long")
+    page.leader(T([x_nose - pod.motor_can_length - pod.yoke_bell_gap[1], 4]), T([x_pin + 6, 6]), "flat ahead of the motor's bell")
+    page.leader(T([x_pin - 3.5, -hinge + 1.0]), T([x_pin + 6, -hinge + 3]), "stops the open blade")
+    page.text(T([x_pin + 7, -3]), f"two plates {t:g} thick, {2 * (width - t):.1f} apart;\ncone {pod.spinner_wall:g}", size=dr.FONT - 0.5)
+    ### What it bears
+    y = page.top - 5.75
+    if perf and "dive_speed" in perf:
+        q = pod.propeller_margins(params, perf["dive_speed"])
+        y = dr._table(page, (dr.EDGE + 5.75, y), ["part", "stress MPa", "strength MPa", "margin"], [[row["part"], f"{row['stress'] / 1e6:.1f}", f"{row['strength'] / 1e6:.0f}", f"{row['margin']:.1f}"] for row in q["rows"]],
+                      title=f"Each blade pulls {q['pull']:.0f} N at {round(q['rpm'], -2):,.0f} rpm: full throttle, a fresh cell, at the dive speed (in the climb {q['climb_pull']:.0f} N)", words=(0,)) - 0.15
+        strike = [f"- If the ground stops a blade, the glue lets go at some {q['strike']['glue']:.0f} g at its tip, a cheek cracks at {q['strike']['cheek']:.0f} (judged). The spinner then turns on its shaft, or is a new print"]
+    else:
+        strike = []
+    _note(page, (dr.EDGE + 5.75, y), [
+        *strike,
+        "- The two plates carry the pull from blade to blade, round the motor's bell. The layers lie across the shaft, along that pull",
+        f"- Blades: curved faces forward, free to swing. Drawn with the outline of a like blade, {float(pod.blades.sizes(params)['propeller_chord']) * MM:.0f} at the widest: no seller gives the outline, the mass ({grams['propeller_blade_1']:.2f} g each assumed), or the length from hole to tip ({r - hinge:.1f} assumed)",
+        f"- One loop of elastic thread (red) in the groove behind the pins, and round the front of both roots just outside the cheeks, folds them from any angle with about {float(pod.elastic_moment(params, 0)):.1f} N mm, open, to {float(pod.elastic_moment(params, 80)):.1f}. The motor has no brake, and the air of a glide does not lift a hanging blade",
+        *([f"- For the {buy[1]['name']} blades: the same print with its cheeks turned {abs(buy[1]['turn'] - buy[0]['turn']):g} deg, which sets them as much flatter (spinner_flatter.stl)"] if buy else []),
         *([f"- The shaft leans {pod.motor_lean(params):g} deg from the boom, down in front: stopped upright, the blade on top lies {pod.fold_angle(params, 90.0):.0f} deg off it, the one under the belly {pod.fold_angle(params, -90.0):.0f}, both on the shell. "
            + f"The spinner's rim turns {geo.spinner_gap * MM:g} ahead of the shell's front all round"] if pod.motor_lean(params) else []),
-        "- Balance it on the shaft before the first run, and stay out of its plane"], 88)
+        "- Stay out of its plane whenever the cell is in"], 118)
     return [page]
 
 

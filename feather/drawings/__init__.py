@@ -79,7 +79,7 @@ CONSTRUCTION = drawing.WING_2026
 PLAIN = dict(dbox="D-box sheets", le_strip="leading-edge strip", printed="screw block", spar_cap="spar caps", brace="dihedral brace", rib="ribs", rib_cap="rib caps", riblet="riblets",
              film="film", te_strip="trailing-edge strip", web="spar web", glue="growth: glue, joints, small parts", core="foam core", skin="skin")  # The parts' groups in words
 RIBBED, FOAM = ("A", "A'", "H"), ("H", "B'", "B")
-POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spinner and the propeller's hub; layout)
+POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spinner; layout)
 
 
 ##### Judged numbers in the code
@@ -190,7 +190,7 @@ def judged_constants(kind: str, standin_parts: bool = False) -> list[tuple[str, 
 # what it is, its value as text (from the source's), why that, what to do about it
 TO_CHECK = (
     ("cad.tail", "servo_stroke", "the servos' stroke, at the least", lambda v: f"{v:g} mm, assumed", "not published; Spektrum's like it give 7 to 9", "measure it: the bench tests say how much the tail needs"),
-    ("cad.pod", "prop_hub_screws", "between the spinner's two screws", lambda v: f"{v:g} mm", "usual on motors with a 1.5 mm shaft", "measure the spinner; if it differs, drill the hub through the spinner's holes"),
+    ("cad.pod", "yoke_bell_gap", "round the motor's bell and ahead of it, in the spinner", lambda v: f"{v[0]:g} and {v[1]:g} mm", "the bell's shape is not published", "turn the spinner on the shaft by hand before you glue it"),
     ("cad.pod", "motor_bolt_length", "the motor's bolts, under the head", lambda v: f"{v:g} mm", "a longer one can touch the windings", "measure the depth of the motor's holes"),
     ("cad.pod", "antenna", "the receiver's antenna", lambda v: f"{v['length']:g} mm", "a quarter wave at 2.4 GHz; not published", "measure it; never cut it"),
     ("cad.jig", "BED", "the printer's bed", lambda v: " x ".join(f"{q:g}" for q in v) + " mm", "a common size", "if yours is smaller, the jig must be split again"),
