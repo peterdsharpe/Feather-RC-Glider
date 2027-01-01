@@ -98,5 +98,23 @@
   ],
   "sink_2": 2.1001,
   "sink_4": 2.6309
+ },
+ "mix": {
+  "elevator": 2.0,
+  "throttle": 0.6,
+  "from_speed": 3.0,
+  "trim_off": 1.0,
+  "peak": 28,
+  "nose": 15,
+  "slowest": 2.2,
+  "fastest": 4.9,
+  "climb": 0.8,
+  "speed": 3.6,
+  "wind_2": [
+   8,
+   8
+  ],
+  "too_much": 3.5,
+  "without": 35
  }
 }
