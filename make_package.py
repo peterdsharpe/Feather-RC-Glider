@@ -943,7 +943,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
         cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}, hands_off), limits=limits(params, settings), joint=joint(params), mount=mount(params, perf), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf), repairs=repairs.page(params, perf),
-        rib_joint=sequence.rib_joint(params, perf) if params["wing_construction"] in ("A", "A'") else None, hands_off=hands_off, mix=sequence.power_mix(params, perf, hands_off) if hands_off and params.get("motor_down") is not None else None, never={k: never[k] for k in ("divergence", "gentle", "measured")} | dict(speed=never["never"]),
+        rib_joint=sequence.rib_joint(params, perf) if params["wing_construction"] in ("A", "A'") else None, hands_off=hands_off, never={k: never[k] for k in ("divergence", "gentle", "measured")} | dict(speed=never["never"]),
         gust=dict(speed=load["gust_velocity"], load_factor=load["n_gust"], airspeed=load["speed"]) if (load := (data.get("structure") or {}).get("load_factor")) else None,
         handling=repairs.loads(params, perf) if params["wing_construction"] in ("A", "A'") else None,
         what_if=errors, low_lift=low_lift(errors, perf, min_sink), film_limits=film_limits(params, perf),
