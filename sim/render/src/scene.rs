@@ -24,6 +24,33 @@ pub struct Scene {
     pub thermals: Vec<Thermal>,
     /// Drawn over the world: the air made visible, forces, trails.
     pub lines: Vec<Line>,
+    /// What the air does to the airplane's surface, in colors on it.
+    pub paint: Option<Paint>,
+}
+
+/// Colors for the airplane's own surface (shaders/airplane_paint.wgsl), and where its parts are, geometry axes [m].
+#[derive(Clone, Debug)]
+pub struct Paint {
+    /// sRGB, `PAINT` texels: the wing's strips from the left tip to the right one, the tail's, each its upper side from the leading edge back, then its lower one; and round the body.
+    pub texels: Vec<[u8; 4]>,
+    /// At 17 even places from the root to the tip: the leading edge's x and the chord of the wing, and of the tail.
+    pub plan: [[f32; 4]; 17],
+    /// The wing's tip, y; the body's nose, x, and its length.
+    pub reach: [f32; 3],
+    /// A tail panel's cosine and sine of its dihedral, the hinge's z, and its span.
+    pub tail: [f32; 4],
+}
+pub const PAINT: (u32, u32) = (64, 57);
+
+/// How a line is drawn: in the world, behind what is nearer; over all else; or, at its first end and as wide as that, a mark that always faces the eye and is over all else: the
+/// quartered disk of a center of gravity, or the ring of a neutral point.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Form {
+    #[default]
+    World,
+    Over,
+    Center,
+    Neutral,
 }
 
 /// A line of a width in pixels at each end, and an opacity [0 to 1]; its color linear, 1 as bright as the picture's white.
@@ -36,6 +63,7 @@ pub struct Line {
     /// How it moved since the last picture [m]: 0 for what stands in the world.
     pub moved: DVec3,
     pub opacity: [f32; 2],
+    pub form: Form,
 }
 
 pub const WIND_MAP: u32 = 64;

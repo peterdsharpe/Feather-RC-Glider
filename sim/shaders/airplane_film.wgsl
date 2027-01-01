@@ -58,6 +58,11 @@ struct Film { @location(0) color: vec4f, @location(1) motion: vec2f };
   let back = 0.5 * (r.x + r.y);
   let sun = v.moved; // Its vertices bring it there
   let l = globals.light.xyz;
+  if (moving.paint.x > 0.5) { // The forces' colors, on the side that is seen
+    let top = dot(v.normal, view) > 0.0;
+    let color = lit(wing_color(v.place, top), n);
+    return Film(vec4f(color, 1.0) * saturate((1.0 - v.uv.x) / max(fwidth(v.uv.x), 1e-6)), motion_of(v.rel, v.along));
+  }
   let half = normalize(l + view);
   let a = 0.012; // About the sun's own half width: what the film spreads is less
   var color = back * sky_reflection(reflect(-view, n), 0.02);

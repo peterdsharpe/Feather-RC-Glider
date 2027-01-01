@@ -9,6 +9,9 @@ struct Moving {
   spin: vec4f,              // The propeller's angle, and how far it turned while the shutter was open [rad]; the stations of the left and the right half that have a kink
   clip: mat4x4f,            // From rel to the picture's clip space
   blade: array<array<vec4f, 2>, RINGS>,
+  paint: vec4f,             // 1 with the forces' colors on the surface (airplane_paint.wgsl); the wing tip's y; the body's nose, x, and its length [m]
+  tail: vec4f,              // A panel's cosine and sine of the dihedral, the hinge's z, its span
+  plan: array<vec4f, 17>,   // From root to tip, leading edge and chord: the wing's, the tail's
 };
 struct Part { grain: vec3f, material: f32, chance: f32, thick: f32, thin: f32, spare: f32 }; // `chance`: 0 to 1, its own; `thick` [mm]; `thin`: 1 if a ribbon can stand for it
 

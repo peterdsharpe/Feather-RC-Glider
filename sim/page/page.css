@@ -42,6 +42,14 @@
 
 .fly .slow { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; width: min(470px, calc(100% - 20px)); padding: 9px 13px; background: var(--bg); } .fly .slow p { margin: 0; } .fly .slow .close { float: right; margin: 0 0 4px 10px; }
 
+/* The forces' card (forces.js), between what is asked and the sticks */
+.fly .forces { position: absolute; left: 10px; width: 286px; padding: 6px 10px 7px; overflow: hidden auto; scrollbar-width: thin; font-size: 12px; } .fly .forces h3 { margin: 0 0 3px; font-size: 13px; } .fly .forces .close { float: right; font-size: 11.5px; padding: 0 7px; }
+.fly .of { margin: 3px 0; } .fly .of .seg { display: flex; margin-top: 1px; } .fly .of .seg button { flex: 1 1 auto; padding: 1px 5px; font-size: 12px; white-space: nowrap; } .fly .forces small { color: var(--ink2); font-size: 11.5px; }
+.fly .forces .colors { height: 11px; border-radius: 3px; margin-top: 4px; } .fly .forces .marks { position: relative; display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; } .fly .forces .marks [style] { position: absolute; transform: translateX(-50%); }
+.fly .forces .ends i { display: inline-block; width: 12px; height: 12px; margin: 0 4px -2px 0; border-radius: 3px; } .fly .forces .ends i + i { margin-left: 12px; }
+.fly .forces table { min-width: 0; margin: 4px 0 0; font-size: 12px; } .fly .forces th { padding: 0; border: 0; font-weight: 500; text-align: left; white-space: nowrap; color: var(--ink2); } .fly .forces td { padding: 0; border: 0; text-align: right; font-variant-numeric: tabular-nums; } .fly .forces .two { display: grid; grid-template-columns: 1fr 1.35fr; gap: 0 18px; } .fly .forces .two table { width: 100%; margin: 0; align-self: start; }
+.fly .forces p { margin: 4px 0 0; } .fly .forces:not(.waits) .wait, .fly .forces.waits :is(.flies, [data-colors], [data-curtain]) { display: none; }
+
 .fly .stage:has(.sheet) .rail { visibility: hidden; }
 
 /* Weather, controls, lessons, the debrief: a sheet over the world */
@@ -83,4 +91,5 @@
 @media (max-width: 950px) { .fly.thumbs .rail { display: none; } }
 @media (max-width: 500px) { .fly.thumbs .pfd { zoom: 0.68; } .fly.thumbs .tell { width: calc(100% - 20px); } }
 @media (max-height: 500px) { .fly.thumbs .pfd { zoom: 0.62; } .fly.thumbs .tell { top: 8px; width: 210px; } .fly.thumbs .pfd { left: auto; right: 8px; transform: none; } .fly.thumbs.folded .pfd { top: 78px; } .fly.thumbs.folded .tell { top: 8px; } .fly.thumbs .tell:has([data-do=throw]) { width: 48%; } .fly.thumbs .tell small { display: none; } }
+.fly.thumbs .forces { display: none; } /* Its choices are in the options too */
 @media print { .fly { display: none; } }
