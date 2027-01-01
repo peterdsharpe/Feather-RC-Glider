@@ -10,6 +10,10 @@ window.FeatherViewer = (function () {
   const SHARP = 2; // Pixels drawn to each of the page's, at rest; fewer while it moves, where the machine is slow
   const MOST = 16e6; // Pixels in all, unless the screen itself has more: on a big screen, twice each way is a gigabyte with its smoothing (judged)
   const NEAREST = 3; // [mm] from the camera to what it turns about, at the least
+  const REACH = 40; // [px] from the pointer to the part that it takes, if it is on none
+  const THIN = 0.3, FAINT = 0.12; // Opacities of the others: a click goes through them below THIN; beside what a link from the page shows alone
+  const CHOSEN = '#1467c4', UNDER = '#4aa3e8'; // The selected part, and the one under the pointer: blues, as the printed parts are orange
+  const HALF_TURN = 200; // [deg] that a drag as long as the view's shorter side turns: alike on a phone and a wide screen
 
   // color, roughness, metalness, clearcoat, grain (its contrast), edge (its color; else the part's own, darker)
   const LOOKS = {
@@ -23,6 +27,7 @@ window.FeatherViewer = (function () {
     print: { color: '#b8481c', rough: 0.5 },
     plastic: { color: '#2b2e33', rough: 0.42, clear: 0.2, edge: '#0c0d0f', edgeDark: '#8b95a1' },
     aluminium: { color: '#c3c8ce', rough: 0.34, metal: 0.9, edge: '#5f656c' },
+    brass: { color: '#c9a04c', rough: 0.35, metal: 0.9, edge: '#7a5d1f' },
     steel: { color: '#a7adb4', rough: 0.28, metal: 1, edge: '#4a4f55' },
     board: { color: '#1f6b4d', rough: 0.45, clear: 0.3 },
     cell: { color: '#6d8fb8', rough: 0.4, metal: 0.35 },
@@ -150,6 +155,8 @@ window.FeatherViewer = (function () {
       this.caps = [];
       this.section = null; // { axis: 0 to 2, at [mm], flip }
       this.explode = 0;
+      this.whole = null; // What is drawn whole, a Set of items, and how opaque all the others are (0 to 1); null: all whole
+      this.others = 1;
       this.hidden = new Set(); // Groups, and single parts
       this.places = new Set(mesh.parts.map(p => p.place).filter(Boolean));
       this.states = [...new Set(mesh.parts.map(p => p.state).filter(Boolean))];
@@ -162,11 +169,15 @@ window.FeatherViewer = (function () {
         if (part.mirror) this.add(part, shapes[k], true);
       });
       this.ground = this.makeGround();
+      // The edges of one part, seen through what is before it
+      this.hint = new T.LineSegments2(new T.LineSegmentsGeometry(), new T.LineMaterial({ color: CHOSEN, linewidth: 1.3, transparent: true, opacity: 0.8, depthTest: false, depthWrite: false }));
+      this.hint.renderOrder = 5;
+      this.hint.visible = false;
       this.settle();
     }
 
     add(part, { solid, edges }, mirrored) {
-      const look = LOOKS[part.look] || LOOKS.plastic, film = !!look.alpha;
+      const look = LOOKS[part.look], film = !!look.alpha;
       const along = new T.Vector3(...(part.grain || [0, 1, 0])), base = new T.Color(look.color);
       const material = new T.MeshPhysicalMaterial({
         color: base, roughness: look.rough, metalness: look.metal || 0, clearcoat: look.clear || 0, clearcoatRoughness: 0.25,
@@ -237,6 +248,7 @@ window.FeatherViewer = (function () {
         Object.assign(it.object.material, { clippingPlanes: planes, clipShadows: true, needsUpdate: true });
         if (it.lines) Object.assign(it.lines.material, { clippingPlanes: planes, needsUpdate: true });
       }
+      Object.assign(this.hint.material, { clippingPlanes: planes, needsUpdate: true });
       this.cap();
     }
 
@@ -259,6 +271,7 @@ window.FeatherViewer = (function () {
         face.scale.set(...[[size.z, size.y], [size.x, size.z], [size.x, size.y]][axis].map(q => q + 2), 1);
         it.now.getCenter(face.position).setComponent(axis, at);
         this.scene.add(face);
+        face.userData.item = it;
         for (const mesh of [...counted, face]) { mesh.renderOrder = order; order += 1e-3; this.caps.push(mesh); }
       }
     }
@@ -289,7 +302,8 @@ window.FeatherViewer = (function () {
       depth.uniforms.reach.value = Math.max(90, 0.35 * size.z);
       const kept = this.items.filter(it => it.film || it.lines).map(it => [it, it.object.visible]);
       for (const it of this.items) { if (it.lines) it.lines.visible = false; if (it.film) it.object.visible = false; }
-      floor.visible = false;
+      const hinted = this.hint.visible;
+      floor.visible = this.hint.visible = false;
       for (const mesh of this.caps) mesh.visible = false;
       this.scene.overrideMaterial = depth;
       const shadows = r.shadowMap.enabled;
@@ -306,6 +320,7 @@ window.FeatherViewer = (function () {
       r.shadowMap.enabled = shadows;
       for (const [it, was] of kept) { if (it.lines) it.lines.visible = true; it.object.visible = was; }
       floor.visible = true;
+      this.hint.visible = hinted;
       for (const mesh of this.caps) mesh.visible = true;
       floor.material.map = a.texture;
       a.texture.repeat.set(1, -1); a.texture.offset.set(0, 1);
@@ -356,6 +371,7 @@ window.FeatherViewer = (function () {
 
     // The camera at `place`, its near and far planes about what there is to see
     aim({ at, distance, az, el }) {
+      this.place = { at, distance, az, el };
       const { back, right, up } = Stage.axes(az, el), camera = this.camera = this.ortho ? this.orthographic : this.perspective;
       camera.position.copy(at).addScaledVector(back, distance);
       camera.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(right, up, back));
@@ -367,7 +383,7 @@ window.FeatherViewer = (function () {
       if (this.ortho) {
         const h = distance * TAN;
         Object.assign(camera, { left: -h * aspect, right: h * aspect, top: h, bottom: -h, near: near - 1, far: far + 1 });
-      } else Object.assign(camera, { aspect, near: Math.max(near * 0.98, 0.02 * distance), far: Math.max(far * 1.02, distance) });
+      } else Object.assign(camera, { aspect, near: Math.max(near * 0.98, Math.min(0.02 * distance, 0.5)), far: Math.max(far * 1.02, distance) });
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       // The key light over the viewer's left shoulder, its shadow's grid as fine as what is in view allows
@@ -387,49 +403,134 @@ window.FeatherViewer = (function () {
         const d = this.ortho ? distance : Math.max(distance - it.sphere.center.clone().sub(at).dot(back) - it.sphere.radius, 0.3 * distance);
         const px = it.sphere.radius / (d * TAN) * this.size[1] / 2, mm = this.size[1] / 2 / (d * TAN); // Pixels: the part's radius; a millimeter
         const o = it.lit ? 1 : Math.min(1, Math.max(0, (px - 5) / 30)) * Math.min(0.72, 0.16 + 0.12 * mm) * Math.min(1, Math.max(0, ((it.part.thin || 99) * mm - 1.5) / 3));
-        it.lines.visible = o > 0.02 && !it.faint && !(this.quick && !it.lit);
+        it.lines.visible = o > 0.02 && !(this.quick && !it.lit);
         it.lines.material.opacity = o;
       }
     }
 
-    // What the pointer is on, at (x, y) from -1 to 1: { item, point }; a film only if nothing is behind it
-    pick(x, y, film = true) {
-      const ray = this.ray = this.ray || new T.Raycaster();
-      ray.setFromCamera(new T.Vector2(x, y), this.camera);
-      if (this.ortho) ray.ray.origin.addScaledVector(ray.ray.direction, this.camera.near); // From the front of what shows
-      const meshes = this.items.filter(it => it.group.visible && ray.ray.intersectsBox(it.now)).map(it => it.object);
-      const hits = ray.intersectObjects(meshes, false).filter(h => !this.section || this.plane.distanceToPoint(h.point) >= 0);
-      const hit = (film && hits.find(h => !h.object.userData.item.film)) || hits[0];
-      return hit ? { item: hit.object.userData.item, point: hit.point } : null;
+    // Where `point` shows in the camera's place `g`: x and y, from -1 to 1, and how far before the camera (orthographic: the view's distance, its scale)
+    seen(point, g) {
+      const { back, right, up } = Stage.axes(g.az, g.el), off = point.clone().sub(g.at), distance = g.distance - (this.ortho ? 0 : off.dot(back)), h = distance * TAN;
+      return { x: off.dot(right) / (h * this.size[0] / this.size[1]), y: off.dot(up) / h, distance };
     }
 
-    // Only `items` as they are, the rest faint and without edges; of null all as they are
-    single(items) {
+    // The other way round: the camera's place from (az, el) that shows `point` there
+    hold(point, { x, y, distance }, az, el) {
+      const { right, up } = Stage.axes(az, el), h = distance * TAN;
+      return { at: point.clone().addScaledVector(right, -x * h * this.size[0] / this.size[1]).addScaledVector(up, -y * h), distance, az, el };
+    }
+
+    // All that the pointer is over at (x, y): [{ item, point }], from the front to the back, the films last
+    through(x, y) {
+      const ray = this.ray = this.ray || new T.Raycaster(), cut = this.section && this.plane;
+      ray.setFromCamera(new T.Vector2(x, y), this.camera);
+      if (this.ortho) ray.ray.origin.addScaledVector(ray.ray.direction, this.camera.near); // From the front of what shows
+      const found = [];
       for (const it of this.items) {
-        const faint = it.faint = !!items && !items.includes(it), m = it.object.material;
-        if (it.film) { it.object.visible = !faint; continue; }
-        Object.assign(m, { transparent: faint, opacity: faint ? 0.1 : 1, depthWrite: !faint, needsUpdate: true });
-        it.object.castShadow = !faint;
-        it.object.renderOrder = faint ? 4 : 0;
+        if (!it.group.visible || !ray.ray.intersectsBox(it.now) || (this.others < 0.01 && !this.isWhole(it))) continue;
+        const { material } = it.object, { side } = material;
+        if (cut) material.side = T.DoubleSide;
+        const hit = ray.intersectObject(it.object, false).find(h => !cut || cut.distanceToPoint(h.point) >= 0);
+        material.side = side;
+        if (!hit) continue;
+        // The first of a cut part is its far side: one looks at the face of the cut
+        const into = cut && !it.film && hit.face.normal.clone().transformDirection(it.object.matrixWorld).dot(ray.ray.direction) > 0;
+        const point = into && ray.ray.intersectPlane(cut, new T.Vector3()) || hit.point;
+        found.push({ item: it, point, far: point.distanceTo(ray.ray.origin) + (it.film ? 1e6 : 0) });
       }
+      return found.sort((p, q) => p.far - q.far);
+    }
+
+    isWhole(item) { return !this.whole || this.others >= THIN || this.whole.has(item); }
+
+    // What one sees at (x, y): the first part, or what shows through those that are faint; a film only if nothing is behind it
+    pick(x, y) {
+      const all = this.through(x, y);
+      return all.find(h => this.isWhole(h.item)) || all[0] || null;
+    }
+
+    // The point of `items` nearest to (x, y) on the screen, no farther than `reach` [px]. It is on an edge of a triangle, as every outline is
+    nearest(x, y, items, reach = Infinity) {
+      const [w, h] = this.size, px = x * w / 2, py = y * h / 2, view = new T.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse), m = new T.Matrix4();
+      const a = new T.Vector3(), b = new T.Vector3(), q = new Float64Array(9);
+      let best = reach, point = null;
+      for (const it of items) {
+        if (!it.group.visible) continue;
+        const c = this.seen(it.sphere.center, this.place), r = it.sphere.radius;
+        if (c.distance > r && Math.hypot(c.x * w / 2 - px, c.y * h / 2 - py) - 1.5 * r / ((c.distance - r) * TAN) * h / 2 > best) continue;
+        const { array } = it.object.geometry.attributes.position, e = m.multiplyMatrices(view, it.object.matrixWorld).elements;
+        for (let k = 0; k < array.length; k += 9) {
+          for (let i = 0; i < 9; i += 3) {
+            const X = array[k + i], Y = array[k + i + 1], Z = array[k + i + 2], W = e[3] * X + e[7] * Y + e[11] * Z + e[15];
+            q[i] = (e[0] * X + e[4] * Y + e[8] * Z + e[12]) / W * w / 2 - px; q[i + 1] = (e[1] * X + e[5] * Y + e[9] * Z + e[13]) / W * h / 2 - py; q[i + 2] = W;
+          }
+          for (let i = 0; i < 9; i += 3) {
+            const j = (i + 3) % 9, wa = q[i + 2], wb = q[j + 2];
+            if (wa <= 0 || wb <= 0) continue;
+            const dx = q[j] - q[i], dy = q[j + 1] - q[i + 1], t = Math.min(1, Math.max(0, -(q[i] * dx + q[i + 1] * dy) / (dx * dx + dy * dy || 1)));
+            const X = q[i] + t * dx, Y = q[i + 1] + t * dy, d = Math.hypot(X, Y);
+            if (d >= best || Math.abs(X + px) > w / 2 || Math.abs(Y + py) > h / 2) continue;
+            a.fromArray(array, k + i).lerp(b.fromArray(array, k + j), t * wa / (wb + t * (wa - wb))).applyMatrix4(it.object.matrixWorld);
+            if (this.section && this.plane.distanceToPoint(a) < 0) continue;
+            best = d; point = a.clone();
+          }
+        }
+      }
+      return point;
     }
 
     light(item, color) {
       item.lit = !!color;
       item.object.material.emissive.set(color || '#000');
-      item.object.material.emissiveIntensity = color ? (item.film ? 0.4 : 0.16) : 0;
+      item.object.material.emissiveIntensity = color ? (item.film ? 0.4 : 0.08) : 0;
       if (item.lines) { item.lines.material.color.set(color || item.tone); item.lines.material.linewidth = color ? 1.8 : 1; }
     }
 
+    // `item`'s edges through all that is before it; of null, none
+    reveal(item) {
+      const { hint } = this;
+      hint.removeFromParent();
+      hint.visible = !!(item && item.lines);
+      if (hint.visible) { hint.geometry = item.lines.geometry; item.group.add(hint); }
+    }
+
+    // With some parts whole and the others faint: two pictures, of all parts as they are and of the whole ones alone, laid over each other.
+    // So of the others only what is in front shows, however many lie behind it, and nothing has to be sorted
     draw(place) {
       if (this.shadowDue) this.drawGround();
       this.aim(place);
+      const { renderer, scene, camera, whole, others } = this;
+      if (!whole || others >= 1) { renderer.render(scene, camera); return; }
+      const off = [...this.items.filter(it => it.group.visible && !whole.has(it)).map(it => it.group), ...this.caps.filter(q => q.userData.item && !whole.has(q.userData.item)), this.ground.floor];
+      if (others < 0.01) { this.without(off); return; }
+      const mix = this.mix = this.mix || this.makeMix(), { width, height } = renderer.domElement, copy = k => renderer.copyFramebufferToTexture(mix.pictures[k].texture);
+      for (const q of mix.pictures) { q.setSize(width, height); renderer.initRenderTarget(q); }
+      renderer.render(scene, camera); copy(0);
+      this.without(off); copy(1);
+      mix.sheet.material.uniforms.others.value = others;
+      renderer.render(mix.scene, this.orthographic);
+    }
+
+    without(off) {
+      for (const q of off) q.visible = false;
       this.renderer.render(this.scene, this.camera);
+      for (const q of off) q.visible = true;
+    }
+
+    makeMix() {
+      const pictures = [0, 1].map(() => new T.WebGLRenderTarget(1, 1, { depthBuffer: false }));
+      const sheet = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ uniforms: { all: { value: pictures[0].texture }, whole: { value: pictures[1].texture }, others: { value: 1 } }, depthTest: false, depthWrite: false,
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+        fragmentShader: 'varying vec2 vUv; uniform sampler2D all, whole; uniform float others; void main() { gl_FragColor = mix(texture2D(whole, vUv), texture2D(all, vUv), others); }' }));
+      sheet.frustumCulled = false;
+      return { pictures, sheet, scene: new T.Scene().add(sheet) };
     }
 
     dispose() {
       this.setSection(null);
       this.scene.traverse(q => { if (q.geometry) q.geometry.dispose(); if (q.material) q.material.dispose(); });
+      if (this.mix) { this.mix.pictures.forEach(q => q.dispose()); this.mix.sheet.geometry.dispose(); this.mix.sheet.material.dispose(); }
+      this.hint.geometry.dispose(); this.hint.material.dispose();
       this.ground.a.dispose(); this.ground.b.dispose(); this.environment.dispose();
       this.renderer.dispose();
       this.renderer.forceContextLoss();
@@ -456,18 +557,20 @@ window.FeatherViewer = (function () {
           <button type="button" data-do="reset" title="Key R">Reset</button><button type="button" data-do="png">Save PNG</button>
           <span class="keep"><button type="button" data-do="fold" aria-expanded="true">Hide controls</button><button type="button" data-do="full" title="Key M">Full screen</button></span></div>
         <div class="stage" tabindex="0" role="application" aria-label="3D model of the airplane"><canvas></canvas>
-          <div class="about" hidden></div>
+          <div class="told"><div class="about" hidden><div data-what></div><div class="acts"><label title="How solid the other parts are">Others <input type="range" min="0" max="1" step="0.01" value="1" data-do="others" aria-label="The other parts, from gone to solid"></label><button type="button" data-do="hide" title="Key H">Hide</button></div></div>
+            <div class="about over" hidden></div></div><i class="pivot" aria-hidden="true"></i>
           <svg class="triad" viewBox="-44 -44 88 88" aria-hidden="true"></svg><div class="scale" aria-hidden="true"><span></span></div></div>
         <div class="panel"><div class="bar"><label>Explode <input type="range" min="0" max="1" step="0.01" value="0" data-do="explode"></label>
           <label>Section <select data-do="axis"><option value="">none</option>${AXES.map(([a, what], k) => `<option value="${k}">${a}, ${what}</option>`).join('')}</select></label>
           <span data-section hidden><input type="range" min="0" max="1" step="0.0005" value="0.5" data-do="at" aria-label="Where the section is"> <output></output> <button type="button" data-do="flip">Other side</button></span>
           ${states.length > 1 ? `<span>Propeller <span class="seg">${states.map((s, k) => `<button type="button" data-state="${esc(s)}" aria-pressed="${!k}">${esc(s)}</button>`).join('')}</span></span>` : ''}</div>
         <div class="bar groups">${groups.map(g => `<label><input type="checkbox" data-group="${esc(g)}" checked> ${esc(groupNames[g] || g)}</label>`).join('')}<button type="button" data-do="show" hidden>Show the hidden part</button></div>
-        <p class="meta">Drag to turn, right-drag or Shift-drag to move, scroll to zoom toward the pointer; on a phone, one finger turns, two move and zoom. Click a part for its material, mass and place in the bill of materials; double-click to go to it. Keys: 1–${views.length} views, O projection, E explode, F go to the selected part, H hide it, + and − zoom, arrows turn, R reset, M full screen, Esc clear or leave the full screen.</p></div>`;
+        <p class="meta">Drag to turn, right-drag or Shift-drag to move, scroll to zoom; on a phone, one finger turns, two move and zoom. Click a part for its card and to fade the others, again for the part behind it; double-click to fill the view with it. Keys: 1–${views.length} views, O projection, E explode, F fill the view, H hide, + and − zoom, arrows turn, R reset, M full screen, Esc back.</p></div>`;
       const $ = q => el.querySelector(q);
-      this.stageEl = $('.stage'); this.canvas = $('canvas'); this.about = $('.about'); this.triad = $('.triad'); this.scale = $('.scale');
+      this.stageEl = $('.stage'); this.canvas = $('canvas'); this.about = $('.about'); this.over = $('.over'); this.dot = $('.pivot'); this.triad = $('.triad'); this.scale = $('.scale');
       this.stage = new Stage(mesh, { dark, canvas: this.canvas });
       this.fitted = 'iso';
+      this.others = 1; // How opaque all is but the selected part, or what is shown alone
       this.watch = new ResizeObserver(() => this.resized());
       this.watch.observe(this.stageEl);
       this.resized();
@@ -509,7 +612,7 @@ window.FeatherViewer = (function () {
       dispatchEvent(new Event('resize')); // For what the page put off meanwhile (explorer/app.js)
     }
 
-    // To a place of the camera, smoothly or at once
+    // To a place of the camera, smoothly or at once. `place.about`: the point that turns go about, else what it looks at
     go(place, now = false, slow = true) {
       this.goal = { ...place, at: place.at.clone() };
       if (now || !this.here) this.here = { ...this.goal, at: this.goal.at.clone() };
@@ -533,15 +636,18 @@ window.FeatherViewer = (function () {
         this.stage.explode = there ? this.exploding : e;
         if (there) this.exploding = null;
         this.stage.settle();
-        if (this.fitted) { const v = this.stage.view(this.fitted); this.goal.at.copy(v.at); this.goal.distance = v.distance; }
+        if (this.fitted) { const v = this.stage.view(this.fitted); this.goal.at.copy(v.at); this.goal.distance = v.distance; this.goal.about = null; }
       }
       const off = Math.max(here.at.distanceTo(goal.at) / goal.distance, Math.abs(here.distance / goal.distance - 1), Math.abs(here.az - goal.az) / 50, Math.abs(here.el - goal.el) / 50);
       const moving = off > 3e-4;
       if (moving) { // All by one share of the way, so that what a zoom holds under the pointer stays there
-        here.at.lerp(goal.at, k);
+        const about = goal.about || goal.at, side = g => { const { right, up, back } = Stage.axes(g.az, g.el), off = g.at.clone().sub(about); return new T.Vector3(off.dot(right), off.dot(up), off.dot(back)); };
+        const off = side(here).lerp(side(goal), k); // In the camera's axes: so what it turns about stays where it shows, too
         for (const q of ['distance', 'az', 'el']) here[q] += (goal[q] - here[q]) * k;
+        const { right, up, back } = Stage.axes(here.az, here.el);
+        here.at.copy(about).addScaledVector(right, off.x).addScaledVector(up, off.y).addScaledVector(back, off.z);
       } else Object.assign(here, { ...goal, at: goal.at.clone() });
-      const still = !moving && this.exploding == null;
+      const still = !moving && this.exploding == null && !(this.dragged > 0);
       if (!still && this.last && t - this.last > 1) this.slow = 0.7 * (this.slow || 16) + 0.3 * (t - this.last); // [ms] a frame
       if (still ? this.ratio !== this.sharp : this.slow > 42 && !stage.quick) {
         stage.quick = !still && this.ratio === 1; // Then without the edges
@@ -553,6 +659,7 @@ window.FeatherViewer = (function () {
       this.stage.draw(here);
       this.overlay();
       this.drawn = (this.drawn || 0) + 1;
+      if (this.dragged) this.dragged--;
       if (!still) this.change();
     }
 
@@ -563,6 +670,9 @@ window.FeatherViewer = (function () {
       const px = this.stage.size[1] / 2 / (distance * TAN), most = 130 / px, ten = 10 ** Math.floor(Math.log10(most)), mm = [5, 2, 1].map(k => k * ten).find(v => v <= most);
       this.scale.style.width = `${(mm * px).toFixed(1)}px`;
       this.scale.firstElementChild.textContent = mm >= 1000 ? `${mm / 1000} m` : `${+mm.toPrecision(1)} mm`;
+      if (!this.turned) return;
+      const at = this.stage.seen(this.turned, this.here);
+      this.dot.style.translate = `${((1 + at.x) / 2 * this.stage.size[0]).toFixed(1)}px ${((1 - at.y) / 2 * this.stage.size[1]).toFixed(1)}px`;
     }
 
     ///// What the reader does
@@ -575,7 +685,7 @@ window.FeatherViewer = (function () {
         view: name => { this.fitted = name; this.go(stage.view(name)); },
         ortho: v => { stage.ortho = v; pressed('ortho', v ? 1 : 0); this.fitted ? this.go(stage.view(this.fitted), true) : this.change(); },
         explode: v => { $('[data-do=explode]').value = v; this.exploding = v; this.pace = 0.13; this.change(); },
-        state: v => { stage.state = v; pressed('state', v); stage.settle(); this.change(); },
+        state: v => { stage.state = v; pressed('state', v); this.settle(); },
         section: () => {
           const axis = $('[data-do=axis]').value, slider = $('[data-do=at]');
           $('[data-section]').hidden = axis === '';
@@ -589,10 +699,22 @@ window.FeatherViewer = (function () {
           }
           this.change();
         },
-        hide: () => { if (!this.selected) return; stage.hidden.add(this.selected); this.select(null); stage.settle(); const n = [...stage.hidden].filter(q => q.part).length, b = $('[data-do=show]'); b.hidden = false; b.textContent = n > 1 ? `Show the ${n} hidden parts` : 'Show the hidden part'; this.change(); },
-        show: () => { this.single(null); for (const q of [...stage.hidden]) if (q.part) stage.hidden.delete(q); $('[data-do=show]').hidden = true; stage.settle(); this.change(); },
-        focus: item => { if (!item) return; const { az, el: e } = this.goal; this.fitted = null; const v = stage.fit([item.now], az, e, 1.5); v.distance = Math.max(v.distance, 25); this.go(v); },
-        reset: () => { this.select(null); say.show(); stage.hidden.clear(); el.querySelectorAll('[data-group]').forEach(b => (b.checked = true)); $('[data-do=axis]').value = ''; say.section(); say.explode(0); if (stage.states.length) say.state(stage.states[0]); stage.settle(); say.view('iso'); },
+        hide: () => { if (!this.selected) return; stage.hidden.add(this.selected); this.settle(); stageEl.focus({ preventScroll: true }); },
+        show: () => { if (this.alone) { this.select(null); return; } for (const q of [...stage.hidden]) if (q.part) stage.hidden.delete(q); this.settle(); },
+        back: () => { // One step at a time
+          if (this.selected && this.others < 1) this.fade(1); else if (this.selected || this.alone) this.select(null);
+          else if ([...stage.hidden].some(q => q.part)) say.show(); else return false;
+          return true;
+        },
+        focus: item => {
+          if (!item) return;
+          const { az, el: e } = this.goal, box = item.now.clone(), s = stage.section;
+          if (s && s.at > box.min.getComponent(s.axis) && s.at < box.max.getComponent(s.axis)) box[s.flip ? 'min' : 'max'].setComponent(s.axis, s.at); // What the section leaves of it
+          this.fitted = null;
+          const v = stage.fit([box], az, e, 1.25);
+          v.distance = Math.max(v.distance, 25); this.go(v);
+        },
+        reset: () => { this.select(null); say.show(); stage.hidden.clear(); el.querySelectorAll('[data-group]').forEach(b => (b.checked = true)); $('[data-do=axis]').value = ''; say.section(); say.explode(0); if (stage.states.length) say.state(stage.states[0]); this.settle(); say.view('iso'); },
         png: () => this.save(),
         full: () => this.full(!this.before),
         fold: () => { const folded = el.classList.toggle('folded'), b = $('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
@@ -613,45 +735,59 @@ window.FeatherViewer = (function () {
         say.section();
       });
       on($('[data-do=at]'), 'input', say.section);
-      el.querySelectorAll('[data-group]').forEach(b => on(b, 'change', () => { stage.hidden[b.checked ? 'delete' : 'add'](b.dataset.group); stage.settle(); this.change(); }));
+      el.querySelectorAll('[data-group]').forEach(b => on(b, 'change', () => { stage.hidden[b.checked ? 'delete' : 'add'](b.dataset.group); this.settle(); }));
+      on($('[data-do=others]'), 'input', e => this.fade(e.target.value ** 2)); // Squared: the faint ones are what one chooses among
 
       const where = e => { const r = stageEl.getBoundingClientRect(); return [2 * (e.clientX - r.left) / r.width - 1, 1 - 2 * (e.clientY - r.top) / r.height]; };
       const down = new Map();
-      let moved = 0, before = 0, held = null;
-      const spread = () => { const [a, b] = [...down.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.hypot(a[0] - b[0], a[1] - b[1]) }; };
+      // `grip`: what a drag holds: { how, point }; it takes hold once it has gone `slack` [px] from `from`, a click until then
+      let click = false, grip = null, from = null, slack = 0, last = null;
+      const middle = () => { const q = [...down.values()], n = q.length, x = q.reduce((s, p) => s + p[0], 0) / n, y = q.reduce((s, p) => s + p[1], 0) / n; return { x, y, d: n > 1 ? Math.hypot(q[0][0] - q[1][0], q[0][1] - q[1][1]) : 1 }; };
+      const mine = e => e.target.closest('a, .acts, .about.mine');
       on(stageEl, 'pointerdown', e => {
-        if (e.target.closest('a, button')) return;
+        if (mine(e)) return;
         stageEl.focus({ preventScroll: true });
         try { stageEl.setPointerCapture(e.pointerId); } catch { /* A pointer already gone */ }
         down.set(e.pointerId, [e.clientX, e.clientY]);
-        if (down.size === 1) moved = 0; else { moved = 99; held = spread(); }
+        click = down.size === 1; grip = null; from = middle(); slack = e.pointerType === 'touch' && click ? 8 : 4;
         this.hover(null);
       });
       on(stageEl, 'pointermove', e => {
-        const p = down.get(e.pointerId);
-        if (!p) { if (e.pointerType === 'mouse' && !down.size) { this.over = where(e); if (!this.looking) this.looking = requestAnimationFrame(() => { this.looking = 0; if (this.over && !this.gone) this.hover(stage.camera ? stage.pick(...this.over) : null); }); } return; }
-        const dx = e.clientX - p[0], dy = e.clientY - p[1];
+        if (!down.has(e.pointerId)) {
+          if (e.pointerType !== 'mouse' || down.size) return;
+          this.near = mine(e) ? null : where(e);
+          if (!this.looking) this.looking = requestAnimationFrame(() => { this.looking = 0; if (!this.gone && stage.camera) this.hover(this.near && stage.pick(...this.near)); });
+          return;
+        }
         down.set(e.pointerId, [e.clientX, e.clientY]);
-        moved += Math.abs(dx) + Math.abs(dy);
-        if (moved < 4) return;
-        if (down.size > 1) {
-          const now = spread();
-          this.pan(now.x - held.x, now.y - held.y);
-          const r = stageEl.getBoundingClientRect();
-          this.zoom(held.d / Math.max(now.d, 1), 2 * (now.x - r.left) / r.width - 1, 1 - 2 * (now.y - r.top) / r.height);
-          held = now;
-        } else if (e.shiftKey || e.buttons & 6) this.pan(dx, dy);
-        else this.turn(-0.32 * dx, 0.32 * dy);
+        const now = middle(), how = down.size > 1 ? 'pinch' : e.shiftKey || e.buttons & 6 ? 'pan' : 'turn';
+        if (!grip && Math.hypot(now.x - from.x, now.y - from.y) + Math.abs(now.d - from.d) < slack) return;
+        if (!grip || grip.how !== how) { // What is under the pointer now, even in the middle of a motion: that stops
+          this.go({ ...this.here, about: this.goal.about || this.goal.at }, true);
+          const r = stageEl.getBoundingClientRect(), p = grip ? now : from;
+          grip = { how, point: this.find(2 * (p.x - r.left) / r.width - 1, 1 - 2 * (p.y - r.top) / r.height).point };
+          from = p; click = false;
+          if (how === 'turn') this.mark(grip.point);
+        }
+        const [w, h] = stage.size, x = 2 * (now.x - from.x) / w, y = -2 * (now.y - from.y) / h, rate = HALF_TURN / Math.min(w, h);
+        if (how === 'turn') this.move(grip.point, { az: -rate * (now.x - from.x), el: rate * (now.y - from.y) });
+        else this.move(grip.point, { x, y, factor: how === 'pinch' ? from.d / Math.max(now.d, 1) : 1 });
+        from = now;
       });
       on(stageEl, 'pointerup pointercancel', e => {
         if (!down.delete(e.pointerId)) return;
-        if (e.type === 'pointerup' && moved < 4 && e.button === 0) {
-          const hit = stage.pick(...where(e)), twice = performance.now() - before < 350;
-          before = performance.now();
-          if (twice && hit) { this.select(hit.item); say.focus(hit.item); } else if (!twice) this.select(hit && hit.item !== this.selected ? hit.item : null);
+        if (e.type === 'pointerup' && click && e.button === 0) {
+          const touch = e.pointerType === 'touch', time = performance.now(), again = last && last.goal === this.goal && Math.hypot(e.clientX - last.x, e.clientY - last.y) < (touch ? 20 : 4);
+          const twice = again && time - last.time < 350;
+          const before = twice ? last.before || this.selected : this.choose(...where(e), again);
+          last = twice ? null : { x: e.clientX, y: e.clientY, time, goal: this.goal, before };
+          if (twice && before) { this.select(before); say.focus(before); }
         }
+        click = false; grip = null; this.mark(null);
+        if (down.size) { from = middle(); slack = 16; } // The finger that leaves last does not turn it
       });
-      on(stageEl, 'pointerleave', () => { this.over = null; this.hover(null); });
+      on(stageEl, 'pointerleave', () => { this.near = null; this.hover(null); });
+      on(stageEl, 'mousedown', e => mine(e) || e.preventDefault()); // Clicks here select no text of the page
       on(stageEl, 'contextmenu', e => e.preventDefault());
       on(stageEl, 'wheel', e => {
         e.preventDefault();
@@ -659,7 +795,7 @@ window.FeatherViewer = (function () {
         this.zoom(Math.exp(Math.max(-240, Math.min(240, step)) * (e.ctrlKey ? 0.01 : 0.0016)), ...where(e));
       }, { passive: false });
       on(stageEl, 'keydown', e => {
-        if (e.ctrlKey || e.metaKey || e.altKey) return;
+        if (e.ctrlKey || e.metaKey || e.altKey || (e.target.type === 'range' && /^(Arrow|Page|Home|End)/.test(e.key))) return;
         const views = [...el.querySelectorAll('[data-view]')], k = e.key.toLowerCase(), arrow = { arrowleft: [1, 0], arrowright: [-1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[k];
         if (views[+k - 1]) say.view(views[+k - 1].dataset.view);
         else if (arrow) e.shiftKey ? this.pan(40 * arrow[0], 40 * arrow[1]) : this.turn(-10 * arrow[0], 10 * arrow[1]);
@@ -671,8 +807,7 @@ window.FeatherViewer = (function () {
         else if (k === 'h') say.hide();
         else if (k === 'r') say.reset();
         else if (k === 'm') say.full();
-        else if (k === 'escape') this.select(null);
-        else return;
+        else if (k !== 'escape' || !say.back()) return;
         e.preventDefault();
       });
       const { signal } = this.ended = new AbortController();
@@ -680,39 +815,58 @@ window.FeatherViewer = (function () {
       on(document, 'keydown', e => { if (e.key === 'Escape' && this.before) { e.preventDefault(); e.stopPropagation(); this.full(false); } }, { signal, capture: true }); // From any control
     }
 
-    turn(az, el) {
-      const g = this.goal;
+    // Turned by az and el [deg], the point moved by (x, y) of the screen and brought to `factor` times its distance: all of it about
+    // `point`, which else stays where it shows, in both projections
+    move(point, { az = 0, el = 0, x = 0, y = 0, factor = 1, about = point }, now = true) {
+      const { goal: g, stage } = this, at = stage.seen(point, g), most = 6 * stage.radius;
+      const distance = Math.min(Math.max(at.distance * factor, Math.min(NEAREST, at.distance)), Math.max(most, at.distance));
       this.fitted = null;
-      this.go({ ...g, az: g.az + az, el: Math.max(-90, Math.min(90, g.el + el)) }, false, false);
+      if (now) this.dragged = 8; // Frames: between two events of a drag it is not at rest, and not yet drawn sharp
+      this.go({ ...stage.hold(point, { x: at.x + x, y: at.y + y, distance }, g.az + az, Math.max(-90, Math.min(90, g.el + el))), about }, now, false);
+    }
+
+    // What a motion that begins at (x, y) is about: { point, sure: it is at the pointer, or near it }. Else the selected part, then what it was about
+    // before, if that is in view, then what the view looks at
+    find(x, y) {
+      const { stage, here } = this, about = this.goal.about || this.goal.at;
+      stage.aim(here);
+      const shows = p => { const q = stage.seen(p, here); return q.distance > 0 && Math.abs(q.x) < 1 && Math.abs(q.y) < 1 ? p : null; };
+      const seen = stage.items.filter(it => stage.isWhole(it)), hit = stage.pick(x, y);
+      const sure = hit && stage.isWhole(hit.item) ? hit.point : stage.nearest(x, y, seen, REACH);
+      if (sure) return { point: sure, sure };
+      const chosen = this.selected ? [this.selected] : this.alone || [], box = chosen.reduce((b, it) => b.union(it.now), new T.Box3());
+      const own = chosen.length ? shows(box.getCenter(new T.Vector3())) || stage.nearest(x, y, chosen) : null, center = () => stage.pick(0, 0);
+      return { point: own || (hit && hit.point) || shows(about) || (center() || {}).point || stage.nearest(0, 0, seen) || here.at.clone() };
+    }
+
+    // By the keys: about the selected part, or what the last motion was about
+    turn(az, el) {
+      const { point } = this.find(9, 9);
+      this.mark(point); this.mark(null);
+      this.move(point, { az, el }, false);
     }
 
     pan(dx, dy) { // [px]
-      const g = this.goal, { right, up } = Stage.axes(g.az, g.el), mm = g.distance * TAN * 2 / this.stage.size[1];
-      this.fitted = null;
-      this.go({ ...g, at: g.at.clone().addScaledVector(right, -dx * mm).addScaledVector(up, dy * mm) }, false, false);
+      const [w, h] = this.stage.size;
+      this.move(this.find(9, 9).point, { x: 2 * dx / w, y: -2 * dy / h }, false);
     }
 
     // By `factor` of the distance, holding what is under (x, y) where it is on the screen; then turns go about what was zoomed to
     zoom(factor, x, y) {
-      const { stage, goal } = this;
+      const { stage, goal, held } = this, time = performance.now();
       if (!stage.camera) return;
-      const s = Math.min(Math.max(goal.distance * factor, NEAREST), 6 * stage.radius) / goal.distance, { right, up, back } = Stage.axes(goal.az, goal.el);
-      const h = goal.distance * TAN, aspect = stage.size[0] / stage.size[1];
-      // The pointer's ray, from the camera's place that it is going to
-      const hit = this.under(x, y);
-      const depth = hit ? Math.max(goal.distance - hit.clone().sub(goal.at).dot(back), 0.05 * goal.distance) : goal.distance;
-      const at = goal.at.clone().addScaledVector(back, goal.distance - depth), wide = stage.ortho ? h : h * depth / goal.distance;
-      at.addScaledVector(right, x * wide * aspect).addScaledVector(up, y * wide);
-      this.fitted = null;
-      this.go({ ...goal, at: at.clone().add(goal.at.clone().sub(at).multiplyScalar(s)), distance: goal.distance * s }, false, false);
+      // One scroll holds one point, or the rounding loses a part's edge from under the pointer
+      const found = held && held.x === x && held.y === y && time - held.time < 400 && held.goal === goal ? held.found : this.find(x, y);
+      const { distance } = stage.seen(found.point, goal), { right, up, back } = Stage.axes(goal.az, goal.el), h = distance * TAN;
+      const at = goal.at.clone().addScaledVector(back, stage.ortho ? found.point.clone().sub(goal.at).dot(back) : goal.distance - distance).addScaledVector(right, x * h * stage.size[0] / stage.size[1]).addScaledVector(up, y * h);
+      this.move(at, { factor, about: found.sure || goal.about || goal.at }, false);
+      this.held = { x, y, time, found, goal: this.goal };
     }
 
-    // The point of a part under (x, y); of none there, what was last under the pointer, if it has not moved far since
-    under(x, y) {
-      const hit = this.stage.pick(x, y), was = this.held;
-      if (hit) this.held = { x, y, point: hit.point };
-      else if (!was || Math.hypot(x - was.x, y - was.y) > 0.12) this.held = null;
-      return this.held && this.held.point;
+    // The dot at what the view turns about; of null, it goes
+    mark(point) {
+      clearTimeout(this.fading);
+      if (point) { this.turned = point; this.dot.classList.add('on'); } else this.fading = setTimeout(() => this.dot.classList.remove('on'), 350);
     }
 
     hover(hit) {
@@ -720,44 +874,85 @@ window.FeatherViewer = (function () {
       if (item === this.hovered) return;
       if (this.hovered && this.hovered !== this.selected) this.stage.light(this.hovered, null);
       this.hovered = item;
-      if (item && item !== this.selected) this.stage.light(item, '#4aa3e8');
+      if (item && item !== this.selected) this.stage.light(item, UNDER);
       this.tell();
       this.change();
+    }
+
+    // By a click: what one sees there; if it is selected already, or `again` at the same place, the next part behind, and after the last one
+    // the first. Returns what was selected, if it went on from there
+    choose(x, y, again) {
+      const { stage, selected } = this, seen = stage.pick(x, y), all = seen ? stage.through(x, y) : [], k = all.findIndex(h => h.item === selected);
+      const deeper = k >= 0 && (again || seen.item === selected);
+      this.select(deeper ? all[(k + 1) % all.length].item : seen && seen.item);
+      return deeper ? selected : null;
     }
 
     select(item) {
       if (this.selected) this.stage.light(this.selected, null);
       this.selected = item;
-      if (item) this.stage.light(item, '#ff8a1f');
+      this.alone = null;
+      if (item) this.stage.light(item, CHOSEN);
+      this.stage.reveal(item);
+      this.fade(item ? this.others : 1);
       this.tell();
+    }
+
+    // How opaque all is but what is selected or shown alone: from part to part it stays so, until nothing is
+    fade(others) {
+      const { stage } = this, whole = this.selected ? [this.selected] : this.alone;
+      this.others = others;
+      Object.assign(stage, { whole: whole && new Set(whole), others: whole ? others : 1 });
+      this.el.querySelector('[data-do=others]').value = Math.sqrt(others);
+      this.restore();
       this.change();
+    }
+
+    // After a change of what shows
+    settle() {
+      this.stage.settle();
+      if (this.selected && !this.selected.group.visible) this.select(null);
+      this.restore();
+      this.change();
+    }
+
+    // The button that brings back what is hidden or faint
+    restore() {
+      const n = [...this.stage.hidden].filter(q => q.part).length, b = this.el.querySelector('[data-do=show]');
+      b.hidden = !n && !this.alone;
+      b.textContent = this.alone ? 'Show all parts alike' : n > 1 ? `Show the ${n} hidden parts` : 'Show the hidden part';
     }
 
     // Only the parts of the mesh that `is` says yes to, from near, the rest faint; of null, all again
     single(is) {
       const { stage } = this, items = is && stage.items.filter(it => it.group.visible && is(it.part));
       if (!items && !this.alone) return;
-      this.alone = !!items;
-      stage.single(items);
-      this.el.querySelector('[data-do=show]').hidden = !items;
-      if (items) {
-        this.el.querySelector('[data-do=show]').textContent = 'Show all parts alike';
-        this.fitted = null;
-        const place = stage.fit(items.map(it => it.now), VIEWS.iso.az, VIEWS.iso.el, 1.3);
-        this.go({ ...place, distance: Math.max(place.distance, 50 / TAN) }, true); // (Of a small one, 50 mm round it too)
-      }
-      this.change();
+      this.select(null);
+      if (!items) return;
+      this.alone = items;
+      this.fade(FAINT);
+      this.fitted = null;
+      const place = stage.fit(items.map(it => it.now), VIEWS.iso.az, VIEWS.iso.el, 1.3);
+      this.go({ ...place, distance: Math.max(place.distance, 50 / TAN) }, true); // (Of a small one, 50 mm round it too)
     }
 
-    // What the part under the pointer is, else the selected one
+    // The selected part's card, with what acts on it; else what the part under the pointer is. Beside the card, of that only its name
     tell() {
-      const item = this.hovered || this.selected, box = this.about;
-      box.hidden = !item;
-      if (!item) return;
-      const p = item.part, side = p.mirror ? (item.mirrored ? ', left' : ', right') : '';
-      const grams = p.mass == null ? '' : p.mass < 0.1 ? `${(1e3 * p.mass).toFixed(0)} mg` : `${p.mass.toFixed(2)} g`;
-      const made = [p.stock, p.size && `${p.size} mm`].filter(Boolean).join('; ').replace(/m\^2/g, 'm²').replace(/m\^3/g, 'm³');
-      box.innerHTML = `<b>${esc(this.partName(p.name))}${side}</b>${p.material ? `<br>${esc([p.material.replace(/_/g, ' '), grams].filter(Boolean).join(', '))}` : ''}${made ? `<br><span>${esc(made)}</span>` : ''}${p.row ? `<br><span>Row ${p.row} of the bill of materials, ${p.count} in all</span>` : ''}${this.hovered && this.hovered !== this.selected ? '' : this.more(p)}`;
+      const { selected, hovered, about, over } = this, item = selected || hovered;
+      const name = it => esc(this.partName(it.part.name)) + (it.part.mirror ? (it.mirrored ? ', left' : ', right') : '');
+      about.hidden = !item;
+      about.classList.toggle('mine', !!selected);
+      over.hidden = !(selected && hovered && hovered !== selected);
+      if (!over.hidden) over.innerHTML = name(hovered);
+      if (!item || item === this.told && !!selected === this.toldWhole) return;
+      [this.told, this.toldWhole] = [item, !!selected];
+      const p = item.part;
+      const grams = !(p.mass >= 5e-4) ? '' : p.mass < 0.1 ? `${(1e3 * p.mass).toFixed(0)} mg` : `${p.mass.toFixed(2)} g`; // (What another part's weight has in it has none)
+      const stock = (p.stock || '').replace(' (settings: notes)', ''), size = p.size && !stock.includes(p.size) ? /^L /.test(p.size) ? `${p.size.slice(2)} mm long` : `${p.size} mm` : '';
+      const units = q => esc(q.replace(/m\^2/g, 'm²').replace(/m\^3/g, 'm³').replace(/(\d) x (?=M?\d)/g, '$1 × ')), wide = matchMedia('(min-width: 601px)').matches;
+      const facts = [units([stock, size].filter(Boolean).join('; ')), p.row ? `Row ${p.row} of the bill of materials, ${p.count} in all` : ''].filter(Boolean).map(q => `<span>${q}</span>`).join('<br>');
+      const what = [/^(bought|motor)$/.test(p.material) ? '' : esc((p.material || '').replace(/_/g, ' ')), grams].filter(Boolean).join(', ');
+      about.querySelector('[data-what]').innerHTML = `<b>${name(item)}</b>${what ? `<br>${what}` : ''}<details${wide ? ' open' : ''}><summary>More</summary>${facts}${selected ? this.more(p) : ''}</details>`;
     }
 
     // The view as it is, on the page's background, as sharp as at rest
@@ -803,8 +998,8 @@ window.FeatherViewer = (function () {
           // From a third of the airplane's length or more, or a small part floats in nothing
           const center = box.getCenter(new T.Vector3()), half = Math.max(box.getSize(new T.Vector3()).length() / 2, 60) / Math.sqrt(3);
           const near = new T.Box3().setFromCenterAndSize(center, new T.Vector3(2 * half, 2 * half, 2 * half));
-          stage.single(items);
-          for (const it of stage.items) stage.light(it, items.includes(it) ? '#ff8a1f' : null);
+          Object.assign(stage, { whole: new Set(items), others: FAINT });
+          for (const it of stage.items) stage.light(it, items.includes(it) ? CHOSEN : null);
           stage.resize(width, height, 2);
           stage.draw(stage.fit([box.getSize(new T.Vector3()).length() > 200 ? box : near], VIEWS.iso.az, VIEWS.iso.el, 1.15));
           return stage.renderer.domElement.toDataURL('image/png');

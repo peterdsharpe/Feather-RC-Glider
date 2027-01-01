@@ -127,20 +127,54 @@ def test_the_view_of_a_whole_design(gentle):
     assert {q["place"] for q in view["parts"]} == {"wing", "boom", "pod", "tail"}
 
 
+# Of each part by its name: the group that it is shown with, its place, and its look
+SEEN = [
+    (r"rib_\d+_(nose|tail)$|riblet_", "Ribs and riblets", "wing", "balsa"), (r"rib_(cap|joint)_", "Ribs and riblets", "wing", "carbon"),
+    (r"spar_cap_|le_rod|te_(strip|splice)_", "Spar, leading and trailing edge", "wing", "carbon"), (r"dihedral_brace", "Spar, leading and trailing edge", "wing", "aluminium"),
+    (r"web_|le_strip|.*gusset|root_fillet", "Spar, leading and trailing edge", "wing", "balsa"), (r"dbox_", "D-box sheets", "wing", "balsa"), (r"film_", "Film", "wing", "film"),
+    (r"vtail_(fixed|ruddervator)_(left|right)$", "V-tail", "tail", "foam"), (r"vtail_(.*_skin|strap_.*)$", "V-tail", "tail", "glass"), (r"vtail_hinge_tape_", "V-tail", "tail", "film"),
+    (r"vtail_horn_", "Printed parts", "tail", "print"), (r"vtail_mount", "Printed parts", "tail", "foamed print"),
+    (r"pushrod_guide_", "Printed parts", "boom", "print"), (r"pushrod_wire_", "Boom and pushrods", "boom", "steel"), (r"pushrod_|boom$", "Boom and pushrods", "boom", "carbon"),
+    (r"wing_mount", "Printed parts", "boom", "foamed print"), (r"root_block", "Printed parts", "wing", "foamed print"),
+    (r"motor_(plate|mount)", "Printed parts", "pod", "print"), (r"avionics_mount|battery_shelf", "Printed parts", "pod", "foamed print"), (r"pod_|belly_glass", "Pod shell", "pod", "foamed print"), (r"hatch_", "Pod shell", "pod", "film"),
+    (r"wing_screw_", "Screws, inserts and elastic", "wing", "plastic"), (r"wing_insert_", "Screws, inserts and elastic", "boom", "brass"),
+    (r".*_screws", "Screws, inserts and elastic", "pod", "plastic"), (r"motor_bolts", "Screws, inserts and elastic", "pod", "steel"),
+    (r"blade_elastic_", "Screws, inserts and elastic", "pod", "rubber"), (r"battery_velcro", "Motor, battery and electronics", "pod", "soft foam"), (r"cell_tongue", "Motor, battery and electronics", "pod", "film"),
+    (r"motor$", "Motor, battery and electronics", "pod", "aluminium"), (r"brick$", "Motor, battery and electronics", "pod", "board"), (r"battery$", "Motor, battery and electronics", "pod", "cell"),
+    (r"propeller_blade_|antenna_sleeve|battery_plug", "Motor, battery and electronics", "pod", "plastic"), (r"spinner_yoke", "Motor, battery and electronics", "pod", "print"), (r"propeller_pins", "Motor, battery and electronics", "pod", "steel"),
+    (r"brick_lead|cell_lead|antenna$", "Motor, battery and electronics", "pod", "wire"),
+]
+
+
+def test_each_part_has_its_group_place_and_look():
+    """Of the design's CAD, by `SEEN`; and what the view does not know is an error, not a guess."""
+    pytest.importorskip("cadquery")
+    from feather import drawings
+    from feather.cad import package
+
+    parts, _ = drawings.package_parts(d.load_params(ROOT / "designs" / "feather.json"))
+    flown = [p for p in parts if not package.is_tooling(p)]
+    assert {p.name: make_package.in_view(p) for p in flown} == {p.name: next((q[1:] for q in SEEN if re.match(q[0], p.name)), "add it to SEEN") for p in flown}
+    for change in (dict(group="strap"), dict(material="unobtainium")):
+        with pytest.raises(ValueError, match="add it to IN_VIEW or LOOKS"):
+            make_package.in_view(dataclasses.replace(flown[0], **change))
+
+
 def test_the_viewer_uses_what_the_bundle_has():
     """explorer/viewer.js takes from three.js just what vendor/three-entry.js exports, and knows each look that the parts have."""
     viewer, entry = (make_explorer.SOURCE / "viewer.js").read_text(), (make_explorer.SOURCE / "vendor" / "three-entry.js").read_text()
     exported = {n for names in re.findall(r"export \{(.*?)\}", entry, re.S) for n in re.findall(r"\w+", names)}
     assert set(re.findall(r"\bT\.([A-Z]\w+)", viewer)) == exported
     looks = set(re.findall(r"^    '?([\w ]+)'?: \{ color:", viewer, re.M))
-    assert set(make_package.LOOKS.values()) | {"plastic"} <= looks
+    assert set(make_package.LOOKS.values()) <= looks
 
 
-def _slab():
-    """The 3D view's data of one slab, 200 x 600 x 10 mm."""
-    box = np.array([(x, y, z) for x in (0, 0.2) for y in (-0.3, 0.3) for z in (0, 0.01)])
+def _slab(**boxes):
+    """The 3D view's data of boxes, {name: (low corner, high corner) [m]}; of none, one slab, 200 x 600 x 10 mm."""
     faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
-    return make_explorer.pack_mesh([dict(name="slab", group="g", look="balsa", points=box, faces=faces, explode=(0, 0, 0))])
+    boxes = boxes or dict(slab=((0, -0.3, 0), (0.2, 0.3, 0.01)))
+    return make_explorer.pack_mesh([dict(name=name, group="g", look="balsa", points=np.array([(x, y, z) for x in (a[0], b[0]) for y in (a[1], b[1]) for z in (a[2], b[2])]),
+                                         faces=faces, explode=(0, 0, 0)) for name, (a, b) in boxes.items()])
 
 
 def test_a_picture_of_the_view(tmp_path):
@@ -156,6 +190,87 @@ def test_a_picture_of_the_view(tmp_path):
     alpha = np.asarray(image.open(tmp_path / "slab.png"))[:, :, 3] > 250
     rows, columns = np.flatnonzero(alpha.any(axis=1)), np.flatnonzero(alpha.any(axis=0))
     assert np.ptp(columns) / np.ptp(rows) == pytest.approx(3, rel=0.03) and np.ptp(columns) == pytest.approx(300 / 1.1, abs=4)
+
+
+# A viewer of `mesh` in a browser, moved by the events that a hand makes: `hand` gives them; `at(point)` is where a point [mm] shows [px]
+HAND = """(() => {
+  const mesh = %s, el = document.createElement('div'), out = {};
+  document.body.append(el); el.style.width = '420px'; document.body.style.background = '#fff';
+  const v = new FeatherViewer(el, mesh), st = v.stage, pane = v.stageEl, box = () => pane.getBoundingClientRect(), key = k => pane.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+  Object.assign(pane.style, { height: '300px', minHeight: 0 }); v.resized();
+  let time = 0;
+  const rest = (n = 200) => { do { v.tick(time += 16); } while (v.frame && --n > 0 && (cancelAnimationFrame(v.frame), true)); };
+  const at = p => { const q = st.seen(p, v.here); return [(1 + q.x) / 2 * st.size[0], (1 - q.y) / 2 * st.size[1]]; };
+  const send = (type, [x, y], buttons, o) => pane.dispatchEvent(new PointerEvent(type, { clientX: box().left + x, clientY: box().top + y, buttons, button: buttons === 2 ? 2 : 0, pointerId: 1, pointerType: 'mouse', bubbles: true, cancelable: true, ...o }));
+  const drag = ([x, y], [dx, dy], buttons = 1, each = () => {}) => { send('pointerdown', [x, y], buttons); for (let k = 1; k <= 20; k++) { send('pointermove', [x + dx * k / 20, y + dy * k / 20], buttons); rest(1); each(); } send('pointerup', [x + dx, y + dy], buttons); };
+  const wheel = ([x, y], dy, n = 1) => { for (let k = 0; k < n; k++) pane.dispatchEvent(new WheelEvent('wheel', { clientX: box().left + x, clientY: box().top + y, deltaY: dy, cancelable: true })); };
+  const click = p => { const t = performance.now(); while (performance.now() - t < 360); send('pointerdown', p, 1); send('pointerup', p, 0, { button: 0 }); rest(); }; // (Slower than a double click)
+  const point = (x, y, z) => new THREE.Vector3(x, y, z), away = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  rest();
+  %s
+  v.dispose();
+  return out;
+})()"""
+
+
+def _by_hand(mesh, script):
+    import make_renders
+
+    try:
+        make_renders.browser()
+    except SystemExit:
+        pytest.skip("No Chromium here")
+    return make_renders.evaluate(HAND % (json.dumps(mesh).replace("</", "<\\/"), script), "--window-size=900,900")
+
+
+@pytest.mark.parametrize("ortho", [False, True])
+def test_the_view_turns_about_what_it_is_held_at(ortho):
+    """At the left wingtip: a drag with the right button and the wheel keep what is under the pointer under it; a turn leaves it where it is, through 90 deg and
+    over the top, also if it begins while the wheel's motion still runs; then the keys turn about it too, and so does a drag that begins near it, on nothing."""
+    seen = _by_hand(_slab(wing=((0, -0.7, 0), (0.15, 0.7, 0.01)), pod=((-0.2, -0.02, -0.05), (-0.05, 0.02, -0.01))), """
+  let tip = point(75, -690, 10); const start = (v.actions.ortho(%s), rest(), at(tip));
+  drag(start, [-80, -40], 2); out.moved = away(at(tip), [start[0] - 80, start[1] - 40]);
+  let p = at(tip).map(Math.round), worst = 0; tip = st.pick(p[0] / st.size[0] * 2 - 1, 1 - 2 * p[1] / st.size[1]).point; // (The wheel's events are at whole pixels)
+  const held = () => { worst = Math.max(worst, away(at(tip), p)); };
+  wheel(p, -240, 4); for (let k = 0; k < 9; k++) { rest(1); held(); } out.zoomed = worst; // Not yet at rest
+  worst = 0; p = at(tip); const az = v.here.az, rate = 200 / st.size[1];
+  out.near = v.here.distance;
+  drag(p, [90 / rate, 30], 1, held); out.turned = [worst, Math.abs(v.here.az - az)];
+  drag(p, [20, 200], 1, held); out.above = [worst, v.here.el];
+  key('ArrowLeft'); key('ArrowDown'); for (let k = 0; k < 9; k++) { rest(1); held(); } rest(); out.keys = [worst, v.here.el];
+  const beside = st.seen(point(75, -700, 5), v.here).x < st.seen(tip, v.here).x ? -25 : 25; drag([p[0] + beside, p[1]], [40, -40], 1); out.beside = away(at(tip), p);
+  const g = v.goal; out.about = g.about.distanceTo(tip);
+  wheel(at(tip), -240, 40); rest(); out.closest = v.here.distance;""" % json.dumps(ortho))
+    assert max(seen["moved"], seen["zoomed"], seen["turned"][0], seen["above"][0], seen["keys"][0]) < 0.5, seen
+    assert seen["turned"][1] == pytest.approx(90, abs=1.5) and seen["above"][1] == 90 and seen["keys"][1] == 80
+    assert seen["about"] < 25 and seen["closest"] < 3.1, seen
+
+
+def test_a_click_goes_through_what_is_faint():
+    """Clicks at one place go from the shell to the core in it and round again. Beside the selected core the shell is drawn as faint as the card's slider says, and a
+    click or a turn goes through it; Escape brings all back step by step, and a part selected first and hidden uncovers the core."""
+    seen = _by_hand(_slab(shell=((-0.05, -0.03, -0.03), (0.05, 0.03, 0.03)), core=((-0.02, -0.01, -0.01), (0.02, 0.01, 0.01)), wing=((0.2, -0.7, 0), (0.35, 0.7, 0.01))), """
+  const name = () => v.selected && v.selected.part.name, q = x => el.querySelector(x), slide = x => { q('[data-do=others]').value = x; q('[data-do=others]').dispatchEvent(new Event('input', { bubbles: true })); rest(); };
+  const pixel = p => { const c = v.picture(1), d = c.getContext('2d').getImageData(Math.round(p[0]), Math.round(p[1]), 1, 1).data; return [...d].slice(0, 3); };
+  v.select(st.items[0]); v.actions.focus(v.selected); rest(); v.select(null); rest();
+  const mid = at(point(0, 0, 0)), by = at(point(0, 25, 25));
+  const clicks = []; for (let k = 0; k < 3; k++) { click(mid); clicks.push(name()); }
+  out.clicks = clicks;
+  out.solid = [st.pick(0, 0).item.part.name, pixel(mid)];
+  v.select(st.items[1]); slide(0.4); out.faint = [st.pick(0, 0).item.part.name, pixel(mid), pixel(by), st.others];
+  out.about = v.find(0, 0).point.length(); // On the core, not on the shell
+  slide(0); out.gone = [pixel(by), pixel([5, 150]), st.through(2 * by[0] / st.size[0] - 1, 1 - 2 * by[1] / st.size[1]).length]; slide(0.4);
+  key('Escape'); out.first = [name(), st.others]; key('Escape'); out.second = [name(), st.whole];
+  v.select(st.items[0]); key('h'); out.hidden = [st.pick(0, 0).item.part.name, q('[data-do=show]').hidden]; key('Escape'); out.third = [st.pick(0, 0).item.part.name, q('[data-do=show]').hidden];
+  v.single(p => p.name === 'core'); rest(); out.alone = [st.pick(0, 0).item.part.name, st.others < 0.3, q('[data-do=show]').hidden]; key('Escape'); out.together = [st.whole, q('[data-do=show]').hidden];""")
+    assert seen["clicks"] == ["shell", "core", "shell"]
+    assert seen["solid"][0] == "shell" and seen["faint"][0] == "core" and seen["faint"][3] == pytest.approx(0.16)
+    assert seen["solid"][1] != seen["faint"][1] and seen["about"] < 25
+    blank = np.array(seen["gone"][1])
+    assert seen["gone"][0] == seen["gone"][1] and seen["gone"][2] == 0 and 5 < np.abs(np.array(seen["faint"][2]) - blank).max() < 60  # The shell tints the page a little
+    assert seen["first"] == ["core", 1] and seen["second"] == [None, None]
+    assert seen["hidden"] == ["core", False] and seen["third"] == ["shell", True]
+    assert seen["alone"] == ["core", True, False] and seen["together"] == [None, True]
 
 
 def _simulator(folder, built=True):

@@ -184,10 +184,9 @@ def solve(choices: dict, start: Path, out: Path, polish: bool = False, patient: 
     g, low, high = (np.ravel(np.asarray(opti.value(q, opti.initial()), dtype=float)) for q in (opti.g, opti.lbg, opti.ubg))
     off = np.maximum(np.maximum(low - g, g - high), 0)
     print(f"start: largest violations {np.sort(off)[-5:][::-1].round(3).tolist()}, {np.sum(off > 1e-2)} over 0.01, after {time.time() - t:.0f} s", flush=True)
-    options = {"ipopt.hessian_approximation": "limited-memory", **d.ACCEPTABLE} if not polish else {**d.ACCEPTABLE, **d.WARM_START}
-    if patient:  # Not done before 40 iterations in a row change the objective by less than 0.02 mm/s each; 15 and 0.1 stop some points a millimeter a second short
-        options.update({"ipopt.acceptable_iter": 40, "ipopt.acceptable_obj_change_tol": 2e-5})
-    design, perf = d._solve(opti, design, outputs, False, options=options, max_iter=MAX_ITER if not polish else d.POLISH_ITERATIONS)
+    # `patient`: not done before 40 iterations in a row change the objective by less than 0.02 mm/s each; 15 and 0.1 stop some points a millimeter a second short
+    acceptable = dict(d.ACCEPTABLE, iterations=40, objective_change=2e-5) if patient else d.ACCEPTABLE
+    design, perf = d._solve(opti, design, outputs, False, options=d.WARM_START if polish else d.BARRIER_MAX, exact_hessian=polish, acceptable=acceptable, max_iter=MAX_ITER if not polish else d.POLISH_ITERATIONS)
     perf = {k: anp.array(v, dtype=float).tolist() for k, v in perf.items()}
     try:  # At its own speed of least sink in ordinary air, which the objective does not ask for
         _, glide = d.analyze(design.params, settings, init_speeds=(perf["speed"],), guess=perf)

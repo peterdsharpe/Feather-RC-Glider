@@ -460,6 +460,7 @@ vtail_rear_taper, vtail_rear_thickness = 10e-3, 0.5e-3
 # lift is a tenth too high. Its drag is below the measured by 0.02, most of it those plates' square front edges (judged): a tenth more.
 vtail_section_n_crit, vtail_section_lift, vtail_section_drag = 4.0, 0.9, 1.1
 ruddervator_gap = 1e-3  # Clearance around moving parts, total
+vtail_hinge_tape_width, vtail_bevel = 6e-3, 30.0  # [m] Of the clear tape on the hinge; [deg] of the ruddervator's leading edge, from the sheet's normal, back from the taped face (judged: 5 past the travel)
 
 ##### The wing constructions of feather.constructions (2026-12-27): A, A' (built up), H (hybrid), B', B (molded).
 # Sources (read 2026-12-27):
