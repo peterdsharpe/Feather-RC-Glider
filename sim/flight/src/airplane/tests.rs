@@ -909,8 +909,22 @@ fn shows_all_of_its_forces() {
         let round = |k: usize| (0..ROUND - 1).map(|r| -pressure[(STRIPS + r) * cells + k] as f64 * (r as f64 / (ROUND - 1) as f64 * std::f64::consts::TAU).cos()).sum::<f64>() / (ROUND - 1) as f64 * std::f64::consts::TAU;
         let shown: f64 = (0..cells).map(|k| (at(k as f64 + 0.5) - a.shape.cg.x) * round(k) * (tables::interpolate(&b.x, &b.area, at(k as f64 + 0.5)) / std::f64::consts::PI).sqrt() * (at(k as f64 + 1.0) - at(k as f64))).sum();
         let told: f64 = a.shape.stretches.iter().zip(&a.loads.stretches).map(|(s, f)| s.at.x * f.z).sum();
-assert!((shown - told).abs() < 0.6 * told.abs(), "the body's couple: {shown} N m by its pressure, {told} by its stretches");
+        assert!((shown - told).abs() < 0.6 * told.abs(), "the body's couple: {shown} N m by its pressure, {told} by its stretches");
     }
+}
+
+/// In a turn the wing pays for its lift as in straight flight: by the square of it, and a little more as the wake is rolled round; and the tail does not pay for the wing.
+#[test]
+fn shares_the_drag_out_in_a_turn() {
+    ready();
+    let [(level, l), (turn, t)] = [0.0f64, 25.0].map(|bank| {
+        let (_, _, a) = crate::airplane::held(1.225, 3.0, bank.to_radians(), 0.0).expect("a steady flight");
+        let seen = a.seen();
+        (seen.drags, seen.lifts[0].force.dot(seen.up))
+    });
+    println!("drag by causes [N]: {level:.4?} level, {turn:.4?} in the turn; the wing's lift {l:.3} and {t:.3} N");
+    let more = turn[1] / level[1] / (t / l).powi(2);
+    assert!((0.85..1.25).contains(&more) && turn[2] < 2.0 * level[2], "{more} times the lift's square");
 }
 
 /// The neutral point by small turns of the nose is the one of the derivatives.

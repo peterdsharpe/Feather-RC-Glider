@@ -247,7 +247,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           text(g, `air ${signed(air, 2)}`, x + (left ? -7 : 7), (from + y) / 2, c.a, { size: 10.5, weight: 600, align: left ? 'right' : 'left' });
         }
         dot(g, x, y, 5, c.b, c.bg);
-        const say = [[`Least sink ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)}`, c.good], k.go ? [`Best glide at ${fix(k.go.V, 1)}${Math.abs(k.go.wind) > 0.2 ? `, ${k.go.wind > 0 ? 'headwind' : 'tailwind'} ${fix(Math.abs(k.go.wind), 1)}` : ''}`, c.ink2] : ['This air carries it', c.ink2]];
+        const say = [[`Least sink ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)}`, c.good], k.go ? [`Best glide at ${fix(k.go.V, 1)}${Math.abs(k.go.wind) > 0.2 ? `, ${k.go.wind > 0 ? 'headwind' : 'tailwind'} ${fix(Math.abs(k.go.wind), 1)}` : ''}`, c.ink2] : [k.rises ? 'This air carries it' : 'No headway into this wind', c.ink2]];
         if (k.banked && !k.banked.curve) say.unshift([`${k.banked.bank}° of bank: too steep to hold`, c.bad]);
         say.reverse().forEach(([s, color], i) => text(g, s, box.x + 4, box.y + box.h - 7 - 12 * i, color, { size: 10.5 }));
       },

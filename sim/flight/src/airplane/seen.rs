@@ -89,6 +89,17 @@ impl Airplane {
         way * (-self.density * air * row(piece, arm, way).iter().zip(&self.acceleration).map(|(r, a)| r * a).sum::<f64>())
     }
 
+    /// What the airplane's turning adds to the drag of each strip and of the body [N], at so much airspeed. Each costs what its force does on its own way, which in a turn is
+    /// not that of the center of gravity: as the nose goes round, the tail's pull down pushes it on, and the wing's lift behind the center holds it back. In a steady turn this only
+    /// shares the drag out; what is left where it is not steady speeds the turning up, and is taken from either kind by its part.
+    pub(super) fn drag_of_turning(&self, speed: f64) -> ([f64; STRIPS], f64) {
+        let spun = &self.loads.spun;
+        let parts = [spun[..WING].iter().sum::<f64>(), spun[WING..].iter().sum(), self.loads.spun_body];
+        let (left, all) = (parts.iter().sum::<f64>(), parts.iter().map(|p| p.abs()).sum::<f64>().max(1e-12));
+        let kept = parts.map(|p| (left * p.signum() / all - 1.0) / speed.max(0.3));
+        (std::array::from_fn(|i| spun[i] * kept[(i >= WING) as usize]), parts[2] * kept[2])
+    }
+
     pub fn seen(&self) -> Seen {
         let (s, m) = (&self.shape, &self.motion);
         let to_world = |p: DVec3| self.position + self.attitude * p;
@@ -96,6 +107,7 @@ impl Airplane {
         let way = through / through.length().max(1e-6);
         let up = (-DVec3::Z + way * way.z).normalize_or_zero();
         let square = |f: DVec3| f - way * f.dot(way);
+        let (turned_strips, turned_body) = self.drag_of_turning(through.length());
         let mut out = Seen {
             strips: [SeenStrip::default(); STRIPS], body: vec![], lifts: [Acting::default(); 3], drag: Acting::default(), thrust: Acting::default(),
             weight: Acting { at: self.position, force: -DVec3::Z * s.mass * G }, way: self.attitude * way, up: self.attitude * up, drags: [0.0; 4],
@@ -116,8 +128,9 @@ impl Airplane {
         for (i, strip) in s.strips.iter().enumerate() {
             let (at, turn, ..) = moved(&strip.piece, m);
             let (forward, normal) = (bent(strip.forward, turn), bent(strip.up, turn));
-            let force = self.loads.forces[i] + self.back(&strip.piece, strip.forward * strip.middle, strip.up, strip.air);
-            let (sheet, drag) = (self.loads.sheets[i], -force.dot(way));
+            let back = self.back(&strip.piece, strip.forward * strip.middle, strip.up, strip.air);
+            let force = self.loads.forces[i] + back;
+            let (sheet, drag) = (self.loads.sheets[i], turned_strips[i] - force.dot(way));
             let (edge, rear) = (at + forward * strip.edge, at + forward * (strip.edge - strip.chord));
             let side = if at.y < 0.0 { -1.0 } else { 1.0 };
             out.strips[i] = SeenStrip {
@@ -126,7 +139,7 @@ impl Airplane {
             };
             // The moment says how far forward of its piece a strip's lift acts
             let level = force.dot(normal);
-            let arm = forward * self.loads.turns[i] * if level.abs() > 1e-9 { force.dot(up) / level } else { 0.0 };
+            let arm = forward * (self.loads.turns[i] + strip.middle * back.dot(normal)) * if level.abs() > 1e-9 { force.dot(up) / level } else { 0.0 };
             count((i >= WING) as usize, force, at, arm, [edge, rear]);
             if i < WING {
                 out.drags[0] += sheet;
@@ -138,9 +151,10 @@ impl Airplane {
         for (k, stretch) in s.stretches.iter().enumerate() {
             let fixed = super::shape::Piece { at: stretch.at, modes: vec![] };
             let force = self.loads.stretches[k] + [DVec3::Y, DVec3::Z].map(|way| self.back(&fixed, DVec3::ZERO, way, stretch.area * stretch.length)).into_iter().sum::<DVec3>();
+            let drag = turned_body * stretch.wet - force.dot(way);
             let ends = [0.5, -0.5].map(|f| stretch.at + DVec3::X * f * stretch.length);
-            out.body.push(SeenStretch { ends: ends.map(to_world), lift: self.attitude * square(force) / stretch.length, drag: -force.dot(way) / stretch.length });
-            out.drags[3] -= force.dot(way);
+            out.body.push(SeenStretch { ends: ends.map(to_world), lift: self.attitude * square(force) / stretch.length, drag: drag / stretch.length });
+            out.drags[3] += drag;
             count(2, force, stretch.at, DVec3::ZERO, ends);
         }
         for (acting, (force, turned, [low, high])) in out.lifts.iter_mut().zip(sums) {

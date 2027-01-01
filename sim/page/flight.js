@@ -7,7 +7,7 @@ window.FeatherSimulator = (function () {
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
   // What the build steps trim it for in wind and under power [m/s, at sea level]: at least sink, gusts stall it (sim/tables/hands_off.py)
   const TRIMMED = 3;
-  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 1° of down elevator at 60%.'], ['Damped', 'The same, with the stabilizer of Feather’s receiver board (SR3X) switched on. Its gyro moves the ruddervators against every turning of the nose: swoops and gusts are damped. It does not level the wings, and in a turn it pushes against your stick a little.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 1° of down elevator at 60%.'], ['Damped', 'The same, with the stabilizer of Feather’s receiver board (SR3X) switched on. Its gyro moves the ruddervators against every turning of the nose: swoops and gusts are damped. It does not level the wings, and it works against a turn too: the same stick banks about a quarter less.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
   const GYRO = 65; // The sensitivity of its gyro (sim/flight/src/gyro.rs)
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
@@ -203,15 +203,15 @@ window.FeatherSimulator = (function () {
     }
     learn(t) {
       const curve = this.polar(0, t.density), least = curve.reduce((a, q) => (q.sink < a.sink ? q : a)), glide = curve.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a));
-      const bank = 5 * Math.round(Math.abs(this.smooth.bank || 0) / 5), speed = Math.max(0.3, Math.hypot(t.vx, t.vy)), headwind = -((this.smooth.wx || 0) * t.vx + (this.smooth.wy || 0) * t.vy) / speed;
+      const bank = 5 * Math.round(Math.abs(this.smooth.bank || 0) / 5), headwind = -((this.smooth.wx || 0) * Math.sin(t.heading * DEG) + (this.smooth.wy || 0) * Math.cos(t.heading * DEG)); // Against the nose: in a strong wind it goes backward over the ground
       const air = this.smooth.air || 0; // None, where the air rises faster than it sinks
-      const go = air > least.sink - 0.03 ? null : curve.filter(q => q.V > headwind + 0.15).reduce((a, q) => (!a || (q.V - headwind) / (q.sink - air) > (a.V - headwind) / (a.sink - air) ? q : a), null);
+      const go = air >= least.sink ? null : curve.filter(q => q.V > headwind + 0.15).reduce((a, q) => (!a || (q.V - headwind) / (q.sink - air) > (a.V - headwind) / (a.sink - air) ? q : a), null);
       // The speeds of the turn that it flies now, between those of the table's banks; steeper than it can hold, by the load alone
       const banks = this.table.banks.filter(b => this.polar(b, t.density)), now = Math.abs(this.smooth.bank || 0), k = banks.findIndex(b => b >= now), [a, b] = k < 0 ? [banks.at(-1), banks.at(-1)] : [banks[Math.max(0, k - 1)], banks[k]];
       const more = Math.sqrt(Math.max(1, Math.cos(b * DEG) * t.turning)), f = b > a ? clamp((now - a) / (b - a), 0, 1) : 0;
       const at = pick => { const [u, v] = [a, b].map(q => pick(this.polar(q, t.density)).V); return (k < 0 ? more : 1) * (u + (v - u) * f); };
       const turn = { least: at(c => c.reduce((a, q) => (q.sink < a.sink ? q : a))), glide: at(c => c.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a))), stall: 0.985 * at(c => c[0]) };
-      this.known = { curve, turn, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral, never: (this.never || 99) * Math.sqrt(1.225 / t.density) };
+      this.known = { curve, turn, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, rises: air >= least.sink, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral, never: (this.never || 99) * Math.sqrt(1.225 / t.density) };
     }
     sense(dt) {
       const v = this.sim.telemetry(), t = this.t, names = this.names, s = this.smooth;

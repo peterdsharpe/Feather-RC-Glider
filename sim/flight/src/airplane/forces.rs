@@ -99,6 +99,9 @@ pub struct Loads {
     pub sheets: [f64; STRIPS],
     pub turns: [f64; STRIPS],
     pub stretches: [DVec3; STRETCHES],
+    /// The work of each strip's moment about the center of gravity, and of the body's, as the airplane turns [W].
+    pub spun: [f64; STRIPS],
+    pub spun_body: f64,
 }
 
 impl Default for Loads {
@@ -107,7 +110,7 @@ impl Default for Loads {
         Self {
             ways: [0.0; WAYS], targets: none, speeds: none, wing: DVec3::ZERO, tail: DVec3::ZERO, body: DVec3::ZERO, profile: 0.0, normal: [0.0; STRIPS],
             alpha: [0.0; STRIPS], lift: [0.0; STRIPS], pressure: [0.0; STRIPS], separated: [0.0; STRIPS], downwash: [0.0; STRIPS],
-            forces: [DVec3::ZERO; STRIPS], sheets: [0.0; STRIPS], turns: [0.0; STRIPS], stretches: [DVec3::ZERO; STRETCHES],
+            forces: [DVec3::ZERO; STRIPS], sheets: [0.0; STRIPS], turns: [0.0; STRIPS], stretches: [DVec3::ZERO; STRETCHES], spun: [0.0; STRIPS], spun_body: 0.0,
         }
     }
 }
@@ -278,6 +281,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         // Munk's moment, but for its part about the strip's axis, which is in the section's own
         let across_it = forward * (rho * s.air * middle.dot(up) * middle.dot(s.axis));
         out.push(&s.piece, at, DVec3::ZERO, force, s.axis * about + across_it);
+        out.spun[i] = (at.cross(force) + s.axis * about + across_it).dot(m.rates);
         if is_wing {
             out.wing += force;
             out.profile += sheet;
@@ -340,6 +344,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         out.ways[3 + k] += about[k];
     }
     out.body = whole;
+    out.spun_body = about.dot(m.rates);
 }
 
 /// The part of the way to its end that something goes in `z` of its own times: 1 - exp(-z), to the second order and never past the end.

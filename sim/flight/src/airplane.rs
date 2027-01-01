@@ -732,7 +732,8 @@ impl Airplane {
         let coefficient = 1.0 / (q * s.area);
         let felt = DVec3::from_slice(&self.acceleration[..3]) - m.attitude.inverse() * (-DVec3::Z * G);
         let angle = |v: f64| v.to_degrees().rem_euclid(360.0) as f32;
-        let wing_drag = part(self.loads.wing);
+        let (turned, turned_body) = self.drag_of_turning(speed);
+        let wing_drag = part(self.loads.wing) + turned[..WING].iter().sum::<f64>();
         let (tip_left, tip_right) = (self.bend_at(-1.0), self.bend_at(1.0));
         let most = trim::most_lift(s, self.density * speed * s.chord / self.viscosity);
         let stalled = |r: std::ops::Range<usize>| {
@@ -779,8 +780,8 @@ impl Airplane {
             cy: (of_air.dot(side_way) * coefficient) as f32,
             cd_wing_profile: (self.loads.profile * coefficient) as f32,
             cd_induced: ((wing_drag - self.loads.profile) * coefficient) as f32,
-            cd_tail: (part(self.loads.tail) * coefficient) as f32,
-            cd_body: (part(self.loads.body) * coefficient) as f32,
+            cd_tail: ((part(self.loads.tail) + turned[WING..].iter().sum::<f64>()) * coefficient) as f32,
+            cd_body: ((part(self.loads.body) + turned_body) * coefficient) as f32,
             lift_to_drag: (of_air.dot(lift_way) / drag) as f32,
             lift: of_air.dot(lift_way) as f32,
             drag: drag as f32,
