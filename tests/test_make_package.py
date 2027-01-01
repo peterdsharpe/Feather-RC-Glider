@@ -215,8 +215,18 @@ async function fly() {
   out.files = Object.fromEntries([...sim.files].map(([k, v]) => [k, v.length]));
   key('Enter'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
   out.instruments = $('.pfd .line').textContent;
+  key('f'); await wait(0.5); const card = $('.forces'), box = card.getBoundingClientRect(); out.forces = [card.innerText, sim.forced, box.top >= $('.tell').getBoundingClientRect().bottom && box.bottom <= $('.sticks').getBoundingClientRect().top];
+  $('.forces [data-wall=shear]').click(); out.chosen = [sim.forced, JSON.parse(localStorage.getItem('feather-sim.prefs')).wall]; key('f'); out.forces_gone = !$('.forces');
   sim.slow = true; await wait(1); out.slow = $('.slow').textContent; $('.slow button').click(); await wait(1); out.slow_again = !!$('.slow');
   flight.sheet('options'); out.picture = $('[data-now]').textContent; $('[data-picture=medium]').click(); out.own = [sim.own, JSON.parse(localStorage.getItem('feather-sim.prefs')).picture]; $('[data-picture=""]').click(); flight.shut(); flight.pause(false);
+
+  // The diagrams share the height that there is; each says its value, open or folded; the map keeps the pilot's own zoom
+  for (const p of flight.panes) { p.open(true); p.canvas.el.click(); } await wait(0.5); // With all that they teach, too
+  const rail = $('.rail'), heights = () => flight.panes.map(p => p.canvas.h);
+  out.least = [rail.classList.contains('more'), heights().every((h, k) => h === flight.panes[k].h[0])]; for (const p of flight.panes) p.canvas.el.click(); for (const p of flight.panes.slice(3, 6)) p.open(false); await wait(0.5);
+  out.fits = [rail.scrollHeight <= rail.clientHeight, flight.panes.every(p => p.canvas.h >= p.h[0] && p.canvas.h <= p.h[1]), heights().some((h, k) => h > flight.panes[k].h[0]), flight.panes.every(p => p.head.textContent && p.head.textContent === p.value.textContent)];
+  $('[data-map="1.4"]').click(); out.zoomed = JSON.parse(localStorage.getItem('feather-sim.prefs')).map; $('[data-map="0"]').click(); out.auto = JSON.parse(localStorage.getItem('feather-sim.prefs')).map;
+  const far = [0, 1, 2, 3].map(() => { flight.last += 100; return flight.reach('far', [0, 1], [3], [0, 2])[1]; }); flight.last += 1e5; out.reach = [far, flight.reach('far', [0, 1], [3], [0, 2])[0]];
 
   // The keys are the flight's again once a panel is closed; the stall lesson brings its own help and its diagram; in the hand there is no speed
   $('.bar [data-sheet=options]').focus(); flight.sheet('options'); flight.shut(); flight.pause(false); out.focus = document.activeElement === flight.stage;
@@ -291,6 +301,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
     for (says, error, flying), what in zip(seen["fails"], ("Validation Error", "one color")):
         assert "Edge may work" in says and "Chrome " in says and what in error and "Mozilla" in error and not flying
+    assert seen["least"] == [True, True] and seen["fits"] == [True] * 4 and 5 < seen["zoomed"] < 100 and seen["auto"] is None
+    assert 1 == seen["reach"][0][0] < seen["reach"][0][1] < seen["reach"][0][3] < 2.1 and seen["reach"][1] == 0  # Gently, and no farther than the most
     assert seen["focus"] and seen["stall"][:2] == [1, 2] and "prevents stalls" in seen["stall"][2] and seen["span"] and seen["left"] == 2
     assert "graphics driver stopped" in seen["lost_early"][0] and seen["lost_early"][1:] == ["Reload the page", False]
     assert "settings are kept" in seen["lost"][0] and seen["lost"][1] == "Reload the page" and seen["simpler"] == "medium" and seen["once"] == "{}"
@@ -299,6 +311,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]
     assert seen["keys"][:2] == [1, 1] and seen["let_go"][:2] == [0, 0]
     assert "launch" in seen["instruments"] and "battery" in seen["instruments"]
+    assert all(q in seen["forces"][0] for q in ("10 cm of the curtain: 0.2 N", "+680", "−20", "5 Pa", "16%")) and seen["forces"][1:] == [["lift", "pressure"], True]
+    assert seen["chosen"] == [["lift", "shear"], "shear"] and seen["forces_gone"]
     assert seen["unknown"][:2] == [0, 0] and "Move every stick" in seen["asked"]
     assert seen["pad"] == pytest.approx([1, -1, 0.5], abs=0.03) and seen["pad_rest"] == pytest.approx([0, 0, 0], abs=0.03)
     assert seen["saved"] == ["Transmitter (Vendor: 1)"]

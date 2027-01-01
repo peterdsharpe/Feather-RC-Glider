@@ -2,6 +2,7 @@
 
 pub mod assist;
 pub mod cameras;
+pub mod forces;
 pub mod pace;
 pub mod shown;
 #[cfg(target_arch = "wasm32")]

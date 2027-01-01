@@ -5,13 +5,15 @@
 //! The help moves the same sticks as the pilot, through the same servos, sixty times a second, by what a small flight controller can know: the attitude, heading
 //! and rates (gyro and accelerometer), the load, the airspeed, the air's density, and the thrust, by the motor's speed and the airspeed.
 //!
+//! "Damped" is the stabilizer of the receiver's board (`flight::gyro`).
+//!
 //! "Held" has two loops, state feedbacks as a linear-quadratic regulator has them for the flight's own answers to small sticks at 2.4 to 4.5 m/s, then moved by a
 //! search over flights in calm and rough air (`search` in the tests; to be run again for another design). The elevator holds a pitch, the known one of the
 //! speed, bank and thrust and more or less of it by the error of the speed: so the nose comes down with the motor, and not after the speed is lost. The rudder
 //! holds a bank, that of the stick, or with the stick let go the one that brings the heading back. How fast it banks is the airplane's own limit: the first
 //! second of a turn is flown at full rudder.
 
-use flight::{airplane::ELEVATOR_THROW, Controls, Telemetry};
+use flight::{airplane::ELEVATOR_THROW, gyro, Controls, Telemetry};
 
 /// The throttle's mix to the elevator at so much throttle, and even from none: trailing edges down by so much [deg]. The most that still climbs, the stick let go,
 /// with the trim three and a half degrees off: `mix` of `sim/tables/hands_off.py`. Too little only lifts the nose; five degrees are a dive.
@@ -23,7 +25,7 @@ pub enum Help {
     /// The sticks are the control surfaces, with the transmitter's mix.
     #[default]
     None,
-    /// The same, and what shakes the airplane is damped: slow rolls and swoops die out.
+    /// The same, and the board's gyro works against every turning.
     Damped,
     /// The sideways stick asks for a bank and the other for a speed, and both are held; let go, the heading is.
     Held,
@@ -80,11 +82,11 @@ pub struct Assist {
     pub help: Help,
     /// The speed to hold with the stick let go [m/s].
     pub speed: f64,
+    /// The sensitivity of the board's gyro, 0 to 125.
+    pub gyro: f64,
     gains: Gains,
     /// What the holding has found the airplane to need over what is known of it: pitch [deg] and rudder [stick].
     learned: [f64; 2],
-    /// The pitch of the last seconds [deg]: what a swoop is one from.
-    level: Option<f64>,
     /// The heading to hold [deg], while the stick asks for no turn.
     heading: Option<f64>,
     /// The speed over the one asked for that turns and the motor take [m/s]: at once when they come, given back slowly.
@@ -102,7 +104,12 @@ fn wrapped(angle: f64) -> f64 {
 
 impl Assist {
     pub fn new(help: Help, speed: f64) -> Self {
-        Self { help, speed, gains: HELD, learned: [0.0; 2], level: None, heading: None, extra: 0.0, rough: 0.0, throttle: 0.0 }
+        Self { help, speed, gyro: gyro::USUAL, gains: HELD, learned: [0.0; 2], heading: None, extra: 0.0, rough: 0.0, throttle: 0.0 }
+    }
+
+    /// The same help, as at the start of a flight.
+    pub fn anew(&self) -> Self {
+        Self { gyro: self.gyro, ..Self::new(self.help, self.speed) }
     }
 
     /// The airplane's sticks from the pilot's, `dt` after the last ones.
@@ -117,16 +124,7 @@ impl Assist {
         let mixed = pilot.elevator - (MIX * pilot.throttle / MIX_AT).to_radians() / ELEVATOR_THROW;
         match self.help {
             Help::None => Controls { elevator: mixed.clamp(-1.0, 1.0), ..*pilot },
-            Help::Damped => {
-                let over = pitch - 40.0 * push.max(0.0); // A climb's slope apart
-                let level = self.level.get_or_insert(over);
-                *level = (*level + (over - *level) * dt / 4.0).clamp(-8.0, 8.0);
-                Controls {
-                    elevator: (mixed - 0.36 * push - 0.015 * pitching - 0.04 * (over - *level)).clamp(-1.0, 1.0),
-                    rudder: (pilot.rudder + 0.05 * push - 0.006 * yawing - 0.02 * bank * (1.0 - pilot.rudder.abs())).clamp(-1.0, 1.0),
-                    ..*pilot
-                }
-            }
+            Help::Damped => gyro::stabilized(&Controls { elevator: mixed, ..*pilot }, [self.gyro; 2], [t.pitch_rate, t.yaw_rate].map(f64::from)),
             Help::Held => self.hold(pilot, t, dt, [bank, pitch, airspeed, push, pitching, yawing]),
         }
     }
@@ -184,6 +182,7 @@ mod tests {
 
     const AIR: StillAir = StillAir { elevation: 1350.0 };
     const DT: f64 = 1.0 / 60.0;
+    const TRIMMED: f64 = 3.0 * 1.066; // 3 m/s at sea level, in the air of `AIR`
 
     fn unzipped(name: &str) -> Option<Vec<u8>> {
         let path = format!("{}/../assets/{name}.gz", env!("CARGO_MANIFEST_DIR"));
@@ -307,6 +306,31 @@ mod tests {
         }
     }
 
+    /// What the gyro does, by its sensitivity: for a look.
+    #[test]
+    #[ignore = "prints"]
+    fn gyro() {
+        ready();
+        let ground = Terrain::read(&mut |n| unzipped(n)).expect("the valley");
+        for gyro in [0.0, 45.0, 65.0, 100.0, 125.0, 250.0, 500.0] {
+            let with = |speed| Assist { gyro, ..Assist::new(Help::Damped, speed) };
+            for (name, weather) in days() {
+                let air = Atmosphere::new(&unzipped, &ground, &weather, 1);
+                let flights = alone(with(2.5), &air, &ground, 8);
+                let rms = |f: &dyn Fn(&Telemetry) -> f32| (flights.iter().flatten().map(|t| f(t).powi(2)).sum::<f32>() / flights.iter().map(Vec::len).sum::<usize>() as f32).sqrt();
+                println!("gyro {gyro}, {name}: speed, rms, stalled s/min, off heading {:.2?}; rms bank {:.1}, pitch rate {:.1}, yaw rate {:.1}, sideslip {:.1}", kept(&flights), rms(&|t| t.bank), rms(&|t| t.pitch_rate), rms(&|t| t.yaw_rate), rms(&|t| t.beta));
+            }
+            for stick in [0.4, 0.7, 1.0] {
+                let t = fly_late(with(2.5), 0, gliding(2.7, &AIR), &AIR, &FlatGround, 12.0, key(1.0, 9.0, stick));
+                println!("  rudder {stick}: bank after 1, 2, 4, 8 s {:.0?}, yaw rate {:.0}, speed {:.2}", [2.0, 3.0, 5.0, 8.9].map(|s| at(&t, s).bank), at(&t, 8.9).yaw_rate, at(&t, 8.9).airspeed);
+            }
+            for speed in [2.7, 4.2, 6.0] {
+                let t = fly_late(with(speed), 0, gliding(speed, &AIR), &AIR, &FlatGround, 8.0, |s| Controls { elevator: if (1.0..1.3).contains(&s) { 0.3 } else { 0.0 }, ..Default::default() });
+                println!("  nudged at {speed}: pitch rate after 1, 2, 4 s {:.1?}", [2.0, 3.0, 5.0].map(|s| at(&t, s).pitch_rate));
+            }
+        }
+    }
+
     fn days() -> Vec<(&'static str, Weather)> {
         Weather::presets().into_iter().filter(|p| ["First thermals", "Strong midday", "Breezy"].contains(&p.0)).map(|p| (p.0, p.1)).collect()
     }
@@ -350,23 +374,47 @@ mod tests {
         assert!(stalled(&t) == 0.0 && t.iter().all(|t| t.bank.abs() < 32.0));
     }
 
-    #[test]
-    fn damped_a_push_dies_out() {
-        let t = fly(Help::Damped, gliding(2.5, &AIR), 25.0, |s| Controls { rudder: if (2.0..3.0).contains(&s) { 0.7 } else { 0.0 }, ..Default::default() });
-        println!("bank {:.1}, pitch {:.1} 5 s after a push", at(&t, 8.0).bank, at(&t, 8.0).pitch);
-        assert!(t[(8.0 / DT) as usize..].iter().all(|t| t.bank.abs() < 5.0 && (t.pitch - 2.0).abs() < 5.0));
+    /// The elevator of the glide at 3 m/s at sea level, for which the tab trims it outside "Held".
+    fn trim() -> f64 {
+        ready();
+        airplane::held(1.0746, TRIMMED, 0.0, 0.0).expect("a glide").1.elevator
     }
 
-    /// With nothing but the motor's key, from the throw on, and as it is let go; and at full throttle.
+    /// The swings of the pitch that a pull leaves, from the second one on: smaller, the more sensitive the gyro is; and at none it is the airplane alone.
+    #[test]
+    fn damped_a_pull_dies_out_sooner() {
+        let elevator = trim();
+        let swings = |help: Help, gyro: f64| {
+            let t = fly_late(Assist { gyro, ..Assist::new(help, 2.5) }, 0, gliding(TRIMMED, &AIR), &AIR, &FlatGround, 14.0, |s| Controls { elevator: elevator + key(1.0, 1.5, 0.5)(s).rudder, ..Default::default() });
+            (t[(5.0 / DT) as usize..].iter().map(|t| (t.pitch_rate as f64).powi(2)).sum::<f64>() * DT / 9.0).sqrt()
+        };
+        let [alone, none, low, high, most] = [(Help::None, 0.0), (Help::Damped, 0.0), (Help::Damped, 45.0), (Help::Damped, 65.0), (Help::Damped, 125.0)].map(|(h, g)| swings(h, g));
+        println!("rms of the pitch rate, 4 to 13 s after a pull: alone {alone:.2} deg/s, gyro at 0 {none:.2}, 45 {low:.2}, 65 {high:.2}, 125 {most:.2}");
+        assert!(none == alone && low < 0.8 * alone && high < low && most < high);
+    }
+
+    /// It knows nothing but rates, so it pushes against a turn too: the same stick banks the airplane less.
+    #[test]
+    fn damped_it_turns_less() {
+        let elevator = trim();
+        let bank = |help| at(&fly(help, gliding(TRIMMED, &AIR), 10.0, |s| Controls { elevator, ..key(1.0, 9.0, 0.5)(s) }), 8.9).bank;
+        let [alone, damped] = [Help::None, Help::Damped].map(bank);
+        println!("half a stick banks it {alone:.0} deg alone and {damped:.0} with the gyro");
+        assert!(damped > 6.0 && damped < 0.9 * alone);
+    }
+
+    /// With nothing but the motor's key, from the throw on, and as it is let go: as alone, with the nose a little lower.
     #[test]
     fn damped_the_motor_alone_climbs() {
-        for (throttle, height, steepest, lean) in [(MIX_AT, 14.0, 30.0, 22.0), (1.0, 30.0, 42.0, 35.0)] {
-            let t = fly(Help::Damped, thrown(&AIR), 40.0, motor(throttle, 20.0));
+        let elevator = trim();
+        let [alone, damped] = [Help::None, Help::Damped].map(|help| {
+            let t = fly(help, thrown(&AIR), 40.0, |s| Controls { elevator, ..motor(MIX_AT, 20.0)(s) });
             let [pitch, bank] = [|t: &Telemetry| t.pitch, |t: &Telemetry| t.bank.abs()].map(|f| t.iter().map(f).fold(0.0, f32::max));
-            println!("throttle {throttle}: pitch {pitch:.0} deg at most, bank {bank:.0}, up to {:.1} m, the slowest {:.2} m/s, stalled {:.1} s, at last {:.2} m/s", at(&t, 21.0).height, t.iter().map(|t| t.airspeed).fold(9.0, f32::min), stalled(&t), t[t.len() - 1].airspeed);
-            assert!(at(&t, 21.0).height > height && pitch < steepest && bank < lean && stalled(&t) == 0.0);
-            assert!((t[t.len() - 1].airspeed - 2.5).abs() < 0.5);
-        }
+            println!("{help:?}: pitch {pitch:.0} deg at most, bank {bank:.0}, up to {:.1} m, the slowest {:.2} m/s, stalled {:.1} s, at last {:.2} m/s", at(&t, 21.0).height, t.iter().map(|t| t.airspeed).fold(9.0, f32::min), stalled(&t), t[t.len() - 1].airspeed);
+            assert!(at(&t, 21.0).height > 12.0 && bank < 30.0 && stalled(&t) < 1.0 && (t[t.len() - 1].airspeed - 3.2).abs() < 0.4);
+            pitch
+        });
+        assert!(damped < alone && alone < 42.0);
     }
 
     /// The transmitter's mix as the build steps have it, at sea level: trimmed for 3 m/s, the stick let go, the throttle set at once; and the trim three and a half degrees off. And what the mix is not to be.

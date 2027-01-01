@@ -7,15 +7,14 @@ use crate::FlatGround;
 /// Sea level, high over it.
 const HIGH: StillAir = StillAir { elevation: -1000.0 };
 
-fn unzipped() -> Vec<u8> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../assets/flight-tables.bin.gz");
-    std::process::Command::new("gunzip").args(["-c", path]).output().expect("gunzip").stdout
+fn unzipped(name: &str) -> Vec<u8> {
+    std::process::Command::new("gunzip").args(["-c", &format!("{}/../assets/{name}", env!("CARGO_MANIFEST_DIR"))]).output().expect("gunzip").stdout
 }
 
 fn ready() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        load(&unzipped()).expect("sim/assets/flight-tables.bin.gz, from sim/tables/aero.py");
+        load(&unzipped("flight-tables.bin.gz")).expect("sim/assets/flight-tables.bin.gz, from sim/tables/aero.py");
     });
 }
 
@@ -348,7 +347,7 @@ const FROZEN: Held = Held { bends: true, twist: true, aft: true };
 
 fn held(glide: &Airplane, what: Held) -> Airplane {
     let mut a = glide.clone();
-    let mut shape = Shape::new(tables::Tables::read(&unzipped()).expect("tables"));
+    let mut shape = Shape::new(tables::Tables::read(&unzipped("flight-tables.bin.gz")).expect("tables"));
     let stiff = |way: usize| if way < 8 && way % 4 >= 2 { what.twist } else { what.bends };
     // Its shape at rest becomes that of the glide, about which it hardly gives
     let flex = a.motion.flex;
@@ -449,7 +448,7 @@ fn flights() {
         json!(pushes.map(|p| run(p).iter().zip(&still).map(|(a, b)| std::array::from_fn::<f64, 8, _>(|k| a[k] - b[k]).to_vec()).collect::<Vec<_>>()))
     };
     let without_air = |mut a: Airplane| {
-        let mut shape = Shape::new(tables::Tables::read(&unzipped()).expect("tables"));
+        let mut shape = Shape::new(tables::Tables::read(&unzipped("flight-tables.bin.gz")).expect("tables"));
         shape.air = [[0.0; WAYS]; WAYS];
         shape.strips.iter_mut().for_each(|s| (s.air, s.air_inertia) = (0.0, 0.0));
         a.inverse = shape.inverse(a.density, &a.stiffness);
@@ -872,5 +871,69 @@ fn tells_what_it_does() {
         ("height", t.height as f64, 1000.0, 0.01), ("altitude", t.altitude as f64, 0.0, 1.0), ("ruddervator", t.ruddervator_left as f64, glide.elevator.to_degrees(), 1.0),
     ] {
         assert!((told - known).abs() < within, "{name}: {told}, not {known}");
+    }
+}
+
+/// What the forces' view shows adds up to what the telemetry says: in a glide, in a climbing turn that it is thrown into, and in a stall. In the first two the pressure and the friction on the
+/// surface are those of the strips' own lift and drag; in the stall the flow lags behind what the tables have at an angle of attack, and so does the lift.
+#[test]
+fn shows_all_of_its_forces() {
+    let mut a = gliding(3.0);
+    load_flow(&unzipped("flow-tables.bin.gz")).expect("sim/assets/flow-tables.bin.gz, from sim/tables/flow.py");
+    let trim = Airplane::stick_for(a.ruddervators[0]);
+    for (elevator, rudder, throttle, seconds, stalls) in [(trim, 0.0, 0.0, 1.0, false), (trim, 0.3, 0.6, 1.0, false), (0.95, 0.0, 0.0, 0.6, true)] {
+        fly(&mut a, Controls { elevator, rudder, throttle }, seconds);
+        let (t, seen) = (a.telemetry(&HIGH, &FlatGround), a.seen());
+        let long = |s: &SeenStretch| s.ends[0].distance(s.ends[1]);
+        let lift: f64 = seen.strips.iter().map(|s| s.lift.dot(seen.up) * s.width).chain(seen.body.iter().map(|s| s.lift.dot(seen.up) * long(s))).sum();
+        let drag: f64 = seen.strips.iter().map(|s| (s.profile + s.induced) * s.width).chain(seen.body.iter().map(|s| s.drag * long(s))).sum();
+        let parts: f64 = seen.lifts.iter().map(|l| l.force.dot(seen.up)).sum();
+        for (what, shown, told) in [("lift", lift, t.lift), ("lift by parts", parts, t.lift), ("drag", drag, t.drag), ("drag by causes", seen.drags.iter().sum(), t.drag)] {
+            assert!((shown - told as f64).abs() < 1e-5, "{what}: {shown} N, not {told}");
+        }
+        if stalls {
+            break;
+        }
+        let (pressure, shear) = (a.wall(Wall::Pressure).unwrap(), a.wall(Wall::Shear).unwrap());
+        let mean = |v: &[f32]| v.iter().sum::<f32>() as f64 / v.len() as f64;
+        for (i, s) in a.shape.strips.iter().enumerate() {
+            let p = &pressure[i * 2 * STATIONS..][..2 * STATIONS];
+            let off = (mean(&p[STATIONS..]) - mean(&p[..STATIONS])) / a.loads.pressure[i] - a.loads.lift[i];
+            let (skin, sheet) = (2.0 * mean(&shear[i * 2 * STATIONS..][..2 * STATIONS]), a.loads.sheets[i] / s.chord / s.skin);
+            assert!(off.abs() < 0.08 && skin > 0.1 * sheet && skin < sheet, "strip {i} at {:.3} rad: cl off by {off}, {skin} Pa of friction in {sheet} of drag", a.loads.alpha[i]);
+        }
+        // The body's couple, which is all but nothing of its lift: by the pressure round it, and by its stretches (without the air that it takes along)
+        let b = &a.shape.tables.header.body;
+        let cells = 2 * STATIONS;
+        let at = |k: f64| b.x[0] + (b.x[32] - b.x[0]) * (k / cells as f64).powi(2);
+        let round = |k: usize| (0..ROUND - 1).map(|r| -pressure[(STRIPS + r) * cells + k] as f64 * (r as f64 / (ROUND - 1) as f64 * std::f64::consts::TAU).cos()).sum::<f64>() / (ROUND - 1) as f64 * std::f64::consts::TAU;
+        let shown: f64 = (0..cells).map(|k| (at(k as f64 + 0.5) - a.shape.cg.x) * round(k) * (tables::interpolate(&b.x, &b.area, at(k as f64 + 0.5)) / std::f64::consts::PI).sqrt() * (at(k as f64 + 1.0) - at(k as f64))).sum();
+        let told: f64 = a.shape.stretches.iter().zip(&a.loads.stretches).map(|(s, f)| s.at.x * f.z).sum();
+        assert!((shown - told).abs() < 0.6 * told.abs(), "the body's couple: {shown} N m by its pressure, {told} by its stretches");
+    }
+}
+
+/// In a turn the wing pays for its lift as in straight flight: by the square of it, and a little more as the wake is rolled round; and the tail does not pay for the wing.
+#[test]
+fn shares_the_drag_out_in_a_turn() {
+    ready();
+    let [(level, l), (turn, t)] = [0.0f64, 25.0].map(|bank| {
+        let (_, _, a) = crate::airplane::held(1.225, 3.0, bank.to_radians(), 0.0).expect("a steady flight");
+        let seen = a.seen();
+        (seen.drags, seen.lifts[0].force.dot(seen.up))
+    });
+    println!("drag by causes [N]: {level:.4?} level, {turn:.4?} in the turn; the wing's lift {l:.3} and {t:.3} N");
+    let more = turn[1] / level[1] / (t / l).powi(2);
+    assert!((0.85..1.25).contains(&more) && turn[2] < 2.0 * level[2], "{more} times the lift's square");
+}
+
+/// The neutral point by small turns of the nose is the one of the derivatives.
+#[test]
+fn knows_its_neutral_point() {
+    ready();
+    for speed in [2.6, 3.3] {
+        let [lift, pitch, ..] = derivatives(speed);
+        let (_, share) = Airplane::neutral(speed).expect("a glide");
+        assert!((share + pitch / lift).abs() < 0.01, "{share}, not {}", -pitch / lift);
     }
 }

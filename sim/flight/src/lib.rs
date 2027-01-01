@@ -7,6 +7,7 @@
 pub mod air;
 pub mod airplane;
 pub mod ground;
+pub mod gyro;
 pub mod telemetry;
 
 pub use air::{Air, AirSample, Weather};

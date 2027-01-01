@@ -814,7 +814,7 @@ def other_wings(paths: list, note: str = "") -> dict:
 
 
 SIMULATOR = Path(__file__).parent / "sim"
-SIMULATOR_PAGE = ("controls", "instruments", "sound", "lessons", "flight", "sheets")  # Of sim/page, in the order they need one another
+SIMULATOR_PAGE = ("controls", "instruments", "sound", "lessons", "flight", "sheets", "forces")  # Of sim/page, in the order they need one another
 SCRIPT_BYTES = 6_000_000  # The most that one of its scripts carries: the page tells how far it is after each
 FOLDERS = {
     "index.html": "the design on one page: open this first",

@@ -7,7 +7,8 @@ window.FeatherSimulator = (function () {
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
   // What the build steps trim it for in wind and under power [m/s, at sea level]: at least sink, gusts stall it (sim/tables/hands_off.py)
   const TRIMMED = 3;
-  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 1° of down elevator at 60%.'], ['Damped', 'The same, and swoops and rolls die out by themselves, and the wings come back level.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 1° of down elevator at 60%.'], ['Damped', 'The same, with the stabilizer on Feather’s receiver board switched on. Its gyro moves the ruddervators against every turning of the nose: swoops and gusts are damped. It does not level the wings, and it works against a turn too: the same stick banks about a quarter less.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
+  const GYRO = 65; // The sensitivity of its gyro (sim/flight/src/gyro.rs)
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
@@ -26,7 +27,7 @@ window.FeatherSimulator = (function () {
   class Flight {
     constructor(box, { design, kit, ended }, sim, canvas, card, table) {
       Object.assign(this, { box, design, kit, ended, sim, canvas, card, table });
-      this.prefs = read('prefs', { view: 'chase', help: 2, sound: true, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
+      this.prefs = read('prefs', { view: 'chase', help: 2, sound: true, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, along: 'lift', wall: 'pressure', trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 760, map: innerHeight > 860 }, map: null, ground: false });
       this.dihedral = (design.params || {}).wing_dihedral;
       this.never = ((design.package || {}).never || {}).speed; // [m/s at sea level] Never faster, as the Summary has it
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
@@ -34,7 +35,7 @@ window.FeatherSimulator = (function () {
       this.start = { speed: null, pitch: -3, height: 1.8 }; // No speed: as the wind asks
       this.born = performance.now();
       this.pace = 1; this.paused = false; this.ready = true; // Ready: in the pilot's hand
-      this.scales = {}; this.times = {}; this.log = []; this.m = {}; this.t = {}; this.smooth = {};
+      this.scales = {}; this.ends = {}; this.times = {}; this.log = []; this.m = {}; this.t = {}; this.smooth = {};
       this.names = this.constructor.names;
       this.c = colors(box);
       this.sound = new Sound();
@@ -65,6 +66,7 @@ window.FeatherSimulator = (function () {
         <div class="bar top"><span class="seg" role="group" aria-label="Views">${VIEWS.map(([k, n, what], i) => `<button type="button" data-view="${k}" title="${what}. Key ${i + 1}">${n}</button>`).join('')}</span>
           <span class="seg"><button type="button" data-do="again" title="Key Enter">Launch</button><button type="button" data-do="pause" title="Key P">Pause</button><button type="button" data-do="back" title="Go back five seconds in time. Key B: hold it to go further">Back 5 s</button></span>
           <span class="seg"><button type="button" data-sheet="lessons" title="Key L">Lessons</button><button type="button" data-sheet="weather">Weather</button><button type="button" data-sheet="controls">Controls</button><button type="button" data-sheet="options">Options</button><button type="button" data-sheet="debrief" title="Key J">Debrief</button></span>
+          <button type="button" data-do="forces" title="What the air does to the airplane, and where. Key F">Forces</button>
           <button type="button" data-do="sound" title="Key N">Sound on</button>
           <span class="keep"><button type="button" data-do="fold" aria-expanded="true">Hide controls</button><button type="button" data-do="full" title="Key M">Full screen</button></span></div>
         <div class="stage" tabindex="0" role="application" aria-label="Flight simulator">
@@ -83,21 +85,42 @@ window.FeatherSimulator = (function () {
       this.$('.sticks').append(this.sticks.el, Object.assign(document.createElement('div'), { className: 'trimmed' }));
       this.panes = PANES.map(p => {
         const el = document.createElement('div'), canvas = new Canvas(PANE_WIDTH, p.h);
-        el.className = 'glass pane';
-        el.innerHTML = `<button type="button" title="${p.name}">${p.name}<span></span></button>`;
+        el.className = `glass pane ${p.id}`;
+        el.innerHTML = `<button type="button" aria-expanded="true" title="Fold it">${p.name}<span></span></button>`;
         el.append(canvas.el);
+        if (p.id === 'map') el.insertAdjacentHTML('beforeend', '<div class="zoom"><button type="button" data-map="1.4" title="Show more of it">−</button><button type="button" data-map="0.714" title="Show it larger">+</button><button type="button" data-map="0" title="Zoom to the last 20 seconds of the flight">Auto</button><span></span><button type="button" data-track="air" title="The track in the air, without the wind’s drift">Air</button><button type="button" data-track="ground" title="The track over the ground">Ground</button></div>');
         el.insertAdjacentHTML('beforeend', `<p>${p.teaches}</p>`);
+        const chip = Object.assign(document.createElement('button'), { type: 'button', className: 'glass', title: p.name, innerHTML: `${p.short}<span></span>` }); // What is left of it when it is folded
+        chip.setAttribute('aria-expanded', false);
         this.rail.append(el);
-        const pane = { ...p, el, canvas, value: el.querySelector('span'), show: on => { el.classList.toggle('open', on); el.firstElementChild.setAttribute('aria-expanded', on); }, open: on => { pane.show(on); this.prefs.panes[p.id] = on; this.save(); } };
-        el.firstElementChild.onclick = () => pane.open(!el.classList.contains('open'));
+        const pane = { ...p, el, canvas, chip, head: el.querySelector('span'), value: chip.querySelector('span'), show: on => { pane.shown = on; el.hidden = !on; chip.hidden = on; this.fitted = null; }, open: on => { pane.show(on); this.prefs.panes[p.id] = on; this.save(); } };
+        el.firstElementChild.onclick = () => pane.open(false);
+        chip.onclick = () => pane.open(true);
         const text = el.querySelector('p'); // The sentence shows with a click on the drawing, and stays away otherwise
         text.hidden = true;
-        canvas.el.onclick = () => { text.hidden = !text.hidden; };
+        canvas.el.onclick = () => { text.hidden = !text.hidden; this.fitted = null; };
         canvas.el.title = 'Click for what it teaches';
         pane.show(this.paneOpen(p.id));
         return pane;
       });
+      this.rail.append(this.chips = Object.assign(document.createElement('div'), { className: 'chips' }));
+      this.chips.append(...this.panes.map(p => p.chip));
+      this.$('[data-map="0"]').setAttribute('aria-pressed', !this.prefs.map);
+      this.trackBy(this.prefs.ground);
       this.spanPane = this.panes.find(p => p.id === 'span');
+    }
+    // The open diagrams share the height that there is: each gets what it would like, or all of them less by the same share of what they can spare; in a low window
+    // they are also drawn smaller
+    fit() {
+      const open = this.panes.filter(p => p.shown), key = `${this.size}|${innerHeight}|${innerWidth}`;
+      if (this.fitted === key) return;
+      this.fitted = key;
+      const at = share => { for (const p of open) p.canvas.tall(Math.round(p.h[0] + share * (p.h[1] - p.h[0]))); return this.rail.scrollHeight - this.rail.clientHeight; };
+      let [low, high] = [0, 1];
+      this.rail.classList.remove('more');
+      this.rail.style.zoom = '';
+      for (const zoom of [0.9, 0.8]) if (at(0) > 0 && innerWidth > 1100) this.rail.style.zoom = zoom;
+      if (at(1) > 0) { for (let k = 0; k < 6; k++) { const mid = (low + high) / 2; if (at(mid) > 0) high = mid; else low = mid; } if (at(low) > 0) this.rail.classList.add('more'); }
     }
 
     paneOpen(id) { return innerWidth > 1100 && !!this.prefs.panes[id]; } // Folded where they would hide the airplane, until they are clicked
@@ -111,8 +134,10 @@ window.FeatherSimulator = (function () {
       const [name, what] = target.dataset.tip.split('|'), b = this.tipBox = document.createElement('div'), r = this.stage.getBoundingClientRect();
       b.className = 'glass tip'; b.innerHTML = `<b>${name}</b><br>${what}`;
       this.stage.append(b);
-      b.style.left = `${clamp(x - r.left - b.offsetWidth / 2, 6, r.width - b.offsetWidth - 6)}px`;
-      b.style.top = `${clamp(target.getBoundingClientRect().top - r.top - b.offsetHeight - 8, 6, r.height)}px`;
+      // Over it; or beside the card that it is on, so as not to lie on its other choices
+      const at = target.getBoundingClientRect(), card = target.closest('.forces'), left = card ? card.getBoundingClientRect().right - r.left + 8 : x - r.left - b.offsetWidth / 2;
+      b.style.left = `${clamp(left, 6, r.width - b.offsetWidth - 6)}px`;
+      b.style.top = `${clamp(at.top - r.top - (card ? 8 : b.offsetHeight + 8), 6, Math.max(6, r.height - b.offsetHeight - 6))}px`;
     }
 
     // The card at the top left: what is asked now
@@ -183,14 +208,15 @@ window.FeatherSimulator = (function () {
     }
     learn(t) {
       const curve = this.polar(0, t.density), least = curve.reduce((a, q) => (q.sink < a.sink ? q : a)), glide = curve.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a));
-      const bank = 5 * Math.round(Math.abs(this.smooth.bank || 0) / 5), speed = Math.max(0.3, Math.hypot(t.vx, t.vy)), headwind = -((this.smooth.wx || 0) * t.vx + (this.smooth.wy || 0) * t.vy) / speed;
-      const go = curve.filter(q => q.V > headwind + 0.15).reduce((a, q) => (!a || (q.V - headwind) / q.sink > (a.V - headwind) / a.sink ? q : a), null);
+      const bank = 5 * Math.round(Math.abs(this.smooth.bank || 0) / 5), headwind = -((this.smooth.wx || 0) * Math.sin(t.heading * DEG) + (this.smooth.wy || 0) * Math.cos(t.heading * DEG)); // Against the nose: in a strong wind it goes backward over the ground
+      const air = this.smooth.air || 0; // None, where the air rises faster than it sinks
+      const go = air >= least.sink ? null : curve.filter(q => q.V > headwind + 0.15).reduce((a, q) => (!a || (q.V - headwind) / (q.sink - air) > (a.V - headwind) / (a.sink - air) ? q : a), null);
       // The speeds of the turn that it flies now, between those of the table's banks; steeper than it can hold, by the load alone
       const banks = this.table.banks.filter(b => this.polar(b, t.density)), now = Math.abs(this.smooth.bank || 0), k = banks.findIndex(b => b >= now), [a, b] = k < 0 ? [banks.at(-1), banks.at(-1)] : [banks[Math.max(0, k - 1)], banks[k]];
       const more = Math.sqrt(Math.max(1, Math.cos(b * DEG) * t.turning)), f = b > a ? clamp((now - a) / (b - a), 0, 1) : 0;
       const at = pick => { const [u, v] = [a, b].map(q => pick(this.polar(q, t.density)).V); return (k < 0 ? more : 1) * (u + (v - u) * f); };
       const turn = { least: at(c => c.reduce((a, q) => (q.sink < a.sink ? q : a))), glide: at(c => c.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a))), stall: 0.985 * at(c => c[0]) };
-      this.known = { curve, turn, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral, never: (this.never || 99) * Math.sqrt(1.225 / t.density) };
+      this.known = { curve, turn, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, rises: air >= least.sink, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral, never: (this.never || 99) * Math.sqrt(1.225 / t.density) };
     }
     sense(dt) {
       const v = this.sim.telemetry(), t = this.t, names = this.names, s = this.smooth;
@@ -199,6 +225,8 @@ window.FeatherSimulator = (function () {
       t.time -= this.began; // Of this flight, and not of the day
       const ease = (key, value, slow) => (s[key] = s[key] == null || !dt ? value : s[key] + (value - s[key]) * (1 - Math.exp(-dt / slow)));
       ease('bank', t.bank, 0.6); ease('smooth', t.smooth, 3); ease('wx', t.wind_x, 3); ease('wy', t.wind_y, 3);
+      [t.blown_x, t.blown_y] = [s.blown_x, s.blown_y] = ['x', 'y'].map(k => (s[`blown_${k}`] || 0) + (s[`w${k}`] || 0) * dt); // How far the wind has carried the air since the launch [m]
+      t.air = ease('air', t.air_climb, 1.5); // What the diagram of the sink is moved by
       // Energy by the speed through the air, as a total-energy variometer has it: by the speed over the ground it would swing in every circle in a wind
       t.energy = t.above_launch + t.airspeed ** 2 / 19.6133;
       t.drain = ease('drain', -t.drag_loss_rate, 0.5); t.push = ease('push', t.thrust_gain_rate, 0.5); t.netto = ease('netto', t.air_climb, 0.6);
@@ -208,7 +236,7 @@ window.FeatherSimulator = (function () {
       t.turning = 1 / Math.max(0.2, Math.cos(Math.min(75, Math.abs(s.bank)) * DEG));
       t.wind = Math.hypot(t.wind_x, t.wind_y);
       t.elevator = this.controls ? this.controls.now.elevator : 0; t.rudder = this.controls ? this.controls.now.rudder : 0;
-      if (this.spanPane.el.classList.contains('open') && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
+      if (this.spanPane.shown && this.every('span', 100)) { const q = this.sim.span(); t.span = q.length ? Array.from({ length: q.length / 3 }, (_, k) => ({ y: q[3 * k], alpha: q[3 * k + 1], stall: q[3 * k + 2] })) : null; }
       const mark = this.target || this.thermal;
       const guide = this.lesson && this.lesson.guide && !this.ready;
       if (this.thermal && Math.hypot(this.thermal.x - t.x, this.thermal.y - t.y) < 6) { this.lift = this.thermal; this.thermal = null; } // Found: from here on the energy rate leads
@@ -229,6 +257,30 @@ window.FeatherSimulator = (function () {
       const up = levels || Array.from({ length: 24 }, (_, k) => 0.1 * 10 ** (k / 6)), now = this.scales[id];
       if (now == null || value > now || value < 0.55 * now) this.scales[id] = up.find(v => v >= value) || up[up.length - 1];
       return this.scales[id];
+    }
+    // The two ends of a diagram's axis: `base`, and as far beyond it as the `values` go, within `most`. It goes there gently, and back more slowly
+    reach(id, base, values, most) {
+      const was = this.ends[id] || (this.ends[id] = { at: this.last, ends: [...base] }), dt = clamp((this.last - was.at) / 1000, 0, 0.1), room = 0.07 * (base[1] - base[0]);
+      const seen = values.filter(Number.isFinite).map(v => clamp(v, ...most)), to = [Math.min(base[0], ...seen.map(v => v - room)), Math.max(base[1], ...seen.map(v => v + room))];
+      was.at = this.last;
+      was.ends = was.ends.map((v, k) => v + (to[k] - v) * (1 - Math.exp(-dt / ((k ? to[k] > v : to[k] < v) ? 0.5 : 2.5))));
+      return was.ends;
+    }
+    // How far the map shows round the airplane [m]: the pilot's own, or what the last 20 seconds took. So a circle fills it, and a straight glide shows where it goes
+    mapped(t) {
+      const to = this.prefs.map || clamp(1.25 * Math.max(...this.recent(20).map(p => this.tracked(p, t)).map(([x, y]) => Math.hypot(x - t.x, y - t.y)), 0), 12, 400), was = this.ends.map || (this.ends.map = { at: this.last, size: to });
+      was.size *= (to / was.size) ** (1 - Math.exp(-clamp((this.last - was.at) / 1000, 0, 0.1) / (this.prefs.map ? 0.12 : 1)));
+      was.at = this.last;
+      return was.size;
+    }
+    // Where a place of the track is on the map: in the air it has drifted with it since
+    tracked(p, t) { return this.prefs.ground ? [p.x, p.y] : [p.x + t.blown_x - p.blown_x, p.y + t.blown_y - p.blown_y]; }
+    trackBy(ground) { this.prefs.ground = ground; this.rail.querySelectorAll('[data-track]').forEach(b => b.setAttribute('aria-pressed', (b.dataset.track === 'ground') === ground)); this.save(); }
+    // Larger or smaller by so much, or by itself again
+    zoomMap(by) {
+      this.prefs.map = by ? clamp((this.ends.map ? this.prefs.map || this.ends.map.size : 40) * by, 5, 2000) : null;
+      this.rail.querySelector('[data-map="0"]').setAttribute('aria-pressed', !this.prefs.map);
+      this.save();
     }
 
     ///// The loop
@@ -265,7 +317,7 @@ window.FeatherSimulator = (function () {
       this.sim.advance(dt);
       this.sense(dt);
       const t = this.t;
-      if (!this.log.length || t.time - this.log[this.log.length - 1].time >= 0.0999) this.log.push(Object.fromEntries(KEEP.map(k => [k, t[k]])));
+      if (!this.log.length || t.time - this.log[this.log.length - 1].time >= 0.0999) this.log.push({ ...Object.fromEntries(KEEP.map(k => [k, t[k]])), air: t.air, blown_x: t.blown_x, blown_y: t.blown_y });
       this.follow(t, dt);
     }
 
@@ -289,6 +341,7 @@ window.FeatherSimulator = (function () {
       const r = Math.max(1, devicePixelRatio), w = Math.round(this.stage.clientWidth * r), h = Math.round(this.stage.clientHeight * r), size = `${w}x${h}`;
       if (this.size === size) return;
       this.size = size;
+      this.box.style.setProperty('--bar', `${this.$('.top').offsetHeight}px`); // In a narrow window it takes more than one row
       const wide = innerWidth > 1100;
       if (this.wide != null && wide !== this.wide && !(this.lesson && this.lesson.open)) for (const p of this.panes) p.show(this.paneOpen(p.id));
       this.wide = wide;
@@ -330,14 +383,15 @@ window.FeatherSimulator = (function () {
     instruments(t) {
       if (this.ready || t.phase >= 2) t = { ...t, ...IN_HAND, span: null }; // Before the launch and after the landing it does not fly, whatever the flow over it is
       const c = this.c, plain = this.picture && this.picture.level === 'low' ? 50 : 0, texts = this.every('texts', 200);
+      this.fit();
       if (this.every('pfd', plain)) this.pfd.draw(t, c);
       if (this.every('panes', 50 + plain)) for (const p of this.panes) {
-        if (!p.el.classList.contains('open')) { if (texts) p.value.textContent = p.now(t); continue; }
-        p.value.textContent = '';
-        p.draw(p.canvas.begin(), c, PANE_WIDTH, p.h, t, this);
+        if (p.shown) p.draw(p.canvas.begin(), c, PANE_WIDTH, p.canvas.h, t, this);
       }
       if (this.every('sticks', plain || 33)) this.drawSticks();
       if (texts) {
+        if (this.forced) this.tellForces();
+        for (const p of this.panes) p.head.textContent = p.value.textContent = p.now(t);
         this.tellTrim();
         const line = [`<span title="Time in flight">${Math.floor(t.time / 60)}:${String(Math.floor(t.time % 60)).padStart(2, '0')}</span>`, `<span title="Height above the launch point">launch <b>${signed(t.above_launch, 1)} m</b></span>`, `<span title="Height above the sea">sea <b>${fix(t.altitude, 0)} m</b></span>`, `<span title="Angle of attack">α <b>${fix(t.alpha, 1)}°</b></span>`, `<span title="Charge left in the battery">battery <b>${fix(100 * t.charge_left, 0)}%</b></span>`, this.pace !== 1 ? `<span><b>${this.pace}×</b> time</span>` : ''].join('');
         if (line !== this.lined) this.$('.pfd .line').innerHTML = this.lined = line;
@@ -375,7 +429,7 @@ window.FeatherSimulator = (function () {
         fold: () => { const folded = this.box.classList.toggle('folded'), b = this.$('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
         leave: () => { this.lesson = null; this.shut(); this.help(this.prefs.help); for (const p of this.panes) p.show(this.paneOpen(p.id)); this.setWeather(read('weather', FIRST)); this.prepare(); },
         trim: () => this.trimTo(), close: () => this.shut(), mouse: () => this.flyByMouse(!this.controls.mouse.on),
-        csv: () => this.csv(), end: () => this.end(),
+        csv: () => this.csv(), forces: () => this.showIn('forces', !this.prefs.forces), end: () => this.end(),
       };
       if (say[what]) say[what]();
     }
@@ -390,6 +444,8 @@ window.FeatherSimulator = (function () {
       this.sim.rewind(seconds);
       const v = this.sim.telemetry(), time = v[this.names.indexOf('time')] - this.began;
       while (this.log.length && this.log[this.log.length - 1].time > time) this.log.pop();
+      const last = this.log[this.log.length - 1];
+      if (last) [this.smooth.blown_x, this.smooth.blown_y] = [last.blown_x, last.blown_y];
       this.landed = 0;
       this.big('');
     }
@@ -398,11 +454,11 @@ window.FeatherSimulator = (function () {
     help(level, own = true) {
       this.helped = level;
       if (own && !(this.lesson && this.lesson.help != null)) this.prefs.help = level;
-      this.controls.reach = [0.6, 0.7, 1][level]; // A key is all or nothing: too much for the surfaces themselves
+      this.controls.reach = level === 2 ? 1 : 0.6; // A key is all or nothing: too much for the surfaces themselves
       if (this.known) this.trimTo();
       this.save();
     }
-    showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); this.save(); }
+    showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); if (what === 'forces') { this.forcesCard(on); this.$('.top [data-do=forces]').setAttribute('aria-pressed', on); } this.save(); }
     noise(on) { this.prefs.sound = on; this.save(); if (on) this.sound.start(); else this.sound.stop(); this.$('[data-do=sound]').textContent = on ? 'Sound off' : 'Sound on'; }
     // The speed to fly at with the stick let go: the pilot's, or that of the build steps; of least sink where the help holds it, and in lessons about it
     get trimmed() { return this.trimSpeed || (this.helped === 2 || (this.lesson && this.lesson.least) ? this.known.least.V : TRIMMED * Math.sqrt(1.225 / this.t.density)); }
@@ -411,7 +467,7 @@ window.FeatherSimulator = (function () {
       const q = this.known.curve, k = q.findIndex(p => p.V >= speed), a = q[Math.max(0, k - 1)], b = q[Math.max(0, k)], s = b.V > a.V ? (speed - a.V) / (b.V - a.V) : 0;
       this.trimmedFor = speed;
       this.controls.trim.elevator = this.helped === 2 ? 0 : clamp(a.elevator + (b.elevator - a.elevator) * s, -0.8, 0.8);
-      this.sim.set_help(this.helped, speed);
+      this.sim.set_help(this.helped, speed, this.prefs.gyro ?? GYRO);
     }
     setWeather(some) {
       this.weather = { ...this.weather, ...some };
@@ -437,7 +493,7 @@ window.FeatherSimulator = (function () {
         const b = e.target.closest('button');
         if (!b) return;
         const q = b.dataset;
-        if (q.view) this.view(q.view); else if (q.do) this.act(q.do); else if (q.sheet) this.sheet(q.sheet); else if (q.lesson) this.teach(q.lesson); else if (q.help) { this.help(+q.help); if (this.ready) this.prepare(); }
+        if (q.view) this.view(q.view); else if (q.do) this.act(q.do); else if (q.sheet) this.sheet(q.sheet); else if (q.lesson) this.teach(q.lesson); else if (q.map) this.zoomMap(+q.map); else if (q.track) this.trackBy(q.track === 'ground'); else if (q.help) { this.help(+q.help); if (this.ready) this.prepare(); }
         if (!q.sheet && !b.closest('.sheet')) stage.focus({ preventScroll: true }); // So that Space is the motor's again
       });
       const visible = () => { const r = stage.getBoundingClientRect(); return r.height && r.bottom > 0.3 * r.height && r.top < innerHeight - 0.3 * r.height; };
@@ -457,7 +513,7 @@ window.FeatherSimulator = (function () {
         else if (view) this.view(view[0]);
         else if (k === 'enter') this.act('again');
         else if (k === 'p') this.act('pause'); else if (k === 'v') this.act('view'); else if (k === 'm') this.act('full'); else if (k === 'n') this.act('sound'); else if (k === 't') this.trimTo(); else if (k === 'c') this.act('mouse');
-        else if (k === 'x') this.showIn('air', !this.prefs.air);
+        else if (k === 'x') this.showIn('air', !this.prefs.air); else if (k === 'f') this.act('forces');
         else if (k === 'h') this.over.hidden = !this.over.hidden;
         else if (k === 'l') this.sheet('lessons'); else if (k === 'j') this.sheet('debrief');
         else return;
@@ -504,9 +560,11 @@ window.FeatherSimulator = (function () {
       on(this.canvas, 'contextmenu', e => e.preventDefault());
       on(this.canvas, 'dblclick', () => this.sim.set_view(this.prefs.view));
       on(stage, 'wheel', e => {
-        if (e.target.closest('.sheet, .rail')) return;
+        const map = e.target.closest('.map canvas');
+        if (e.target.closest('.sheet, .rail') && !map) return;
         e.preventDefault();
         const step = clamp(e.deltaY * (e.deltaMode === 1 ? 16 : 1), -240, 240);
+        if (map) return this.zoomMap(Math.exp(0.0016 * step));
         if (controls.mouse.on || controls.mouse.held) controls.throttle = clamp(controls.throttle - step / 1200, 0, 1); else this.sim.look(0, 0, Math.exp(-0.0012 * step));
       }, { passive: false });
       if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) this.touched();
@@ -631,5 +689,5 @@ window.FeatherSimulator = (function () {
     box.viewer = viewer;
     return viewer;
   }
-  return { start, Flight, SPEEDS, HELP, UNITS, KEEP, sun, clock, most };
+  return { start, Flight, SPEEDS, GYRO, HELP, UNITS, KEEP, sun, clock, most };
 })();

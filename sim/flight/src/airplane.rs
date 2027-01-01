@@ -4,9 +4,11 @@
 //! checks against the design's own model.
 
 mod contact;
+mod flow;
 mod forces;
 mod matrix;
 mod power;
+mod seen;
 mod shape;
 mod tables;
 mod trim;
@@ -21,6 +23,9 @@ use std::sync::{Arc, OnceLock};
 use glam::{DMat3, DQuat, DVec3};
 
 pub use contact::Damage;
+pub use flow::{ROUND, STATIONS, Wall, load as load_flow};
+pub use seen::{Acting, Plan, Seen, SeenStretch, SeenStrip};
+pub use shape::{HALF, PANEL, STRIPS, WING};
 pub use trim::{Steady, held, trimmed, trimmed_at};
 
 use crate::{Air, G, Ground, Telemetry};
@@ -28,7 +33,7 @@ use contact::Touches;
 use forces::{Around, Loads, Motion, Setting, loads, moved, remember};
 use matrix::{Matrix, times};
 use power::{Motor, Pull};
-use shape::{FLEX, HALF, PANEL, STEP, STRIPS, Shape, WAYS, WING};
+use shape::{FLEX, STEP, Shape, WAYS};
 use wake::{Front, RINGS, Wake};
 
 /// The pilot's sticks, -1 to 1 (throttle 0 to 1): elevator, back positive; rudder, right positive. Let go, they hold the glide of least sink.
@@ -154,7 +159,8 @@ pub struct Airplane {
     inverse: Matrix<WAYS>,
     inverse_density: f64,
     loads: Loads,
-    acceleration: DVec3,
+    /// By each way of moving: the center of gravity's, body axes, first.
+    acceleration: [f64; WAYS],
     /// What the air that goes along with the airplane takes to be sped up [N], body axes.
     taken: DVec3,
     bending: f64,
@@ -191,7 +197,7 @@ impl Airplane {
             position, velocity, attitude, time, motion, looks: [[DVec3::ZERO; LOOKS]; 2], wind: [sample.velocity; 2], wash: [[DVec3::ZERO; STRIPS]; 2], floor: None,
             density: sample.density, viscosity: sample.viscosity, roughness: 0.0, ordinary: false, wake: Wake::default(), motor: Motor { fold: 1.0, ..Default::default() },
             servos: [trim; 2], ruddervators: [trim; 2], throttle: 0.0, touches: Touches::new(&shape), damage: vec![], whole: [true; 4], loads: Loads::default(),
-            acceleration: DVec3::ZERO, taken: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
+            acceleration: [0.0; WAYS], taken: DVec3::ZERO, bending: 0.0, ticks: 0, owed: 0.0, launched_from: position, shape,
         };
         let looks = out.look(air, 0.0);
         out.looks = [looks; 2];
@@ -502,7 +508,7 @@ impl Airplane {
         self.touches.settle(&self.motion);
 
         self.motor.advance(power, &pull, battery, [along, self.density, self.throttle]);
-        self.acceleration = DVec3::new(a[0], a[1], a[2]);
+        self.acceleration = a;
         self.taken = DVec3::from_array(std::array::from_fn(|k| -self.density * self.shape.air[k].iter().zip(&a).map(|(m, a)| m * a).sum::<f64>()));
         self.loads = out;
         self.strain(&a);
@@ -685,6 +691,11 @@ impl Airplane {
         out
     }
 
+    /// How fast the nose turns up and to the right, in the airplane's own axes [deg/s]: what a gyro feels.
+    pub fn turning(&self) -> [f64; 2] {
+        [self.motion.rates.y.to_degrees(), self.motion.rates.z.to_degrees()]
+    }
+
     /// The elevator stick that holds the ruddervators at an elevator angle [rad, trailing edge down].
     pub fn stick_for(elevator: f64) -> f64 {
         (NEUTRAL.get().copied().unwrap_or(0.0) - elevator) / ELEVATOR_THROW
@@ -719,9 +730,10 @@ impl Airplane {
         let wind = m.velocity - through;
         let ground_height = ground.height(m.position.x, m.position.y);
         let coefficient = 1.0 / (q * s.area);
-        let felt = self.acceleration - m.attitude.inverse() * (-DVec3::Z * G);
+        let felt = DVec3::from_slice(&self.acceleration[..3]) - m.attitude.inverse() * (-DVec3::Z * G);
         let angle = |v: f64| v.to_degrees().rem_euclid(360.0) as f32;
-        let wing_drag = part(self.loads.wing);
+        let (turned, turned_body) = self.drag_of_turning(speed);
+        let wing_drag = part(self.loads.wing) + turned[..WING].iter().sum::<f64>();
         let (tip_left, tip_right) = (self.bend_at(-1.0), self.bend_at(1.0));
         let most = trim::most_lift(s, self.density * speed * s.chord / self.viscosity);
         let stalled = |r: std::ops::Range<usize>| {
@@ -768,8 +780,8 @@ impl Airplane {
             cy: (of_air.dot(side_way) * coefficient) as f32,
             cd_wing_profile: (self.loads.profile * coefficient) as f32,
             cd_induced: ((wing_drag - self.loads.profile) * coefficient) as f32,
-            cd_tail: (part(self.loads.tail) * coefficient) as f32,
-            cd_body: (part(self.loads.body) * coefficient) as f32,
+            cd_tail: ((part(self.loads.tail) + turned[WING..].iter().sum::<f64>()) * coefficient) as f32,
+            cd_body: ((part(self.loads.body) + turned_body) * coefficient) as f32,
             lift_to_drag: (of_air.dot(lift_way) / drag) as f32,
             lift: of_air.dot(lift_way) as f32,
             drag: drag as f32,
