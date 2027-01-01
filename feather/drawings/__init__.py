@@ -197,7 +197,7 @@ TO_CHECK = (
     ("cad.jig", "FIT", "a jig pocket wider than the rib's sheet", lambda v: f"{v:g} mm", "foamed plastic comes out differently on each printer", "print the fit coupon first"),
     ("cad.bom", "CARBON_LENGTH", "carbon strip and rod, as sold", lambda v: f"{v:g} mm", "the usual length", "if yours is shorter, count the pieces again"),
     ("cad.bom", "SPOILAGE", "stock bought beyond what the parts take", lambda v: f"{v:.0%}", "room for spoiled pieces", "buy more if it is your first balsa wing"),
-        ("hardware", "brace_bond_strength", "slow epoxy on abraded carbon and aluminium, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "load the trial root joint before you build the wing"),
+    ("hardware", "brace_bond_strength", "slow epoxy on abraded carbon and aluminium, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "load the trial root joint before you build the wing"),
     ("cad.tail", "bond_strength", "epoxy on sanded carbon or glass, at the tail", lambda v: f"{v / 1e6:g} MPa", "set low", "proof-load the tail"),
     ("cad.wing_mount", "nylon_strength", "the wing's nylon screws, in tension", lambda v: f"{v / 1e6:g} MPa", "data sheets give 80 dry, 50 to 60 in moist air", "snug, no more; change a screw that has stretched"),
     ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
