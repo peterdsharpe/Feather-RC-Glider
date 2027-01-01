@@ -178,7 +178,7 @@ def scattered(rng, p, tri, grown, n, least=0.35):
     return q[keep][:n]
 
 
-def hair(parts, places, tri, grown, turns, at, count=6600):
+def hair(parts, places, tri, grown, turns, at, count=6400):
     """`places`, `tri`: the skin that may have hair, without the ears, and how far it goes with the head; `at`: where the head's axes begin in the body's. Gives
     the cards as pilot.rs reads them, 42 bytes each: the middle line / 2 m (i16), then as u8 width / 2 cm, tilt (half a turn to either side), its own number, how
     near it is to the outside, how loose it is, and how far it goes with the head."""

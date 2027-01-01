@@ -560,6 +560,13 @@ def hoodie(parts, man, body):
     flesh = man.faces["body"][..., 0]
     q = draped(q, quads, fat, body[: flesh.max() + 1], smooth(body, flesh)[: flesh.max() + 1], still)
     tri = triangles(quads)
+    # To be drawn it needs not as many places as its folds needed to form; but it is lit as if it had them
+    import fast_simplification
+    from scipy.spatial import cKDTree
+
+    fine, facing = cKDTree(q), smooth(q, quads)
+    q, tri = fast_simplification.simplify(q.astype(np.float32), tri.astype(np.int32), 0.55)
+    q, trunk = q.astype(float), trunk[fine.query(q)[1]]
     # The sleeves end with the wrists, in cuffs; the body in a hem
     neck = man.at("neck01")
     reach = np.full(len(q), 1.0)
@@ -585,7 +592,9 @@ def hoodie(parts, man, body):
     for value, tint, rough in ((border, ORANGE, 0.62), (-border, GRAY, 0.8)):
         t, place = cut(tri, value, q)
         place, t, spot = worn_as(place, t, shirt, spots, pieces)
-        parts.add("hoodie", place, t, uv=spot, tint=tint, number=rough, own=float(tint is GRAY))
+        d, i = fine.query(place, k=4)
+        up = (facing[i] / (d + 0.002)[..., None] ** 2).sum(1)
+        parts.add("hoodie", place, t, normal=up / np.linalg.norm(up, axis=1, keepdims=True), uv=spot, tint=tint, number=rough, own=float(tint is GRAY))
     lines = rim(tri, q)
     line = max((l for l in lines if q[l, 2].min() > 1.3), key=len)
     line = q[line]
