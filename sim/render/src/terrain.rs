@@ -197,7 +197,7 @@ impl Look {
 }
 
 pub struct Terrain {
-    /// Of the low level and of the others, each made when it is first asked for.
+    /// Of the low level, which a flight may have to fall back to at once, and of the others, made when it is first asked for.
     looks: [Option<Look>; 2],
     /// Which of them this frame is drawn in.
     look: usize,
@@ -235,9 +235,8 @@ impl Terrain {
 
         let shade = Shade::new(gpu, layouts, shared, &all);
         let layouts = [layouts.land.clone(), layout, materials.layout.clone()];
-        let mut looks = [None, None];
         let look = (level > Level::Low) as usize;
-        looks[look] = Some(Look::new(gpu, layouts.each_ref(), look == 0));
+        let looks = [true, false].map(|low| (low || look == 1).then(|| Look::new(gpu, layouts.each_ref(), low)));
         Self {
             looks,
             look,
