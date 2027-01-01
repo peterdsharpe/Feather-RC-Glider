@@ -988,7 +988,13 @@
       div.insertAdjacentHTML('beforeend', table(['Climb to', { text: 'Cheapest: flight time [min]', cls: 'num' }, { text: 'climbs', cls: 'num' }, { text: 'climbing [%]', cls: 'num' }, { text: 'Fastest: flight time [min]', cls: 'num' }, { text: 'climbs', cls: 'num' }, { text: 'climbing [%]', cls: 'num' }], rows) +
         `<p class="meta">Climb on the motor, glide down in still air at the minimum sink rate (the optimizer's, ${f(get(d, 'performance', 'sink_rate'), 3)} m/s), and repeat until the usable charge is spent; the avionics draw their current in the glide too.</p>`);
     });
-    block(el, '<h2>Power budget</h2>', div => {
+  };
+
+  // Every number of the two climbs, from the cell to the height gained
+  TABS.powerBudget = (el, d) => {
+    const pw = d.power, c = pw.climb;
+    const pick = cond => ({ i: c.throttle.findIndex(x => Math.abs(x - cond.throttle) < 1e-9), j: c.airspeed.findIndex(x => Math.abs(x - cond.airspeed) < 1e-9) });
+    block(el, '', div => {
       const W = (get(d, 'mass', 'total') ?? get(d, 'performance', 'mass')) * G;
       const at = (cond) => {
         const { i, j } = pick(cond);
