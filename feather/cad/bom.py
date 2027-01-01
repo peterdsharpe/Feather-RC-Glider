@@ -361,7 +361,7 @@ def describe(part) -> tuple[str, str, str]:
     shape = None if part.shape is None else part.shape.val() if hasattr(part.shape, "val") else part.shape
     size = "" if shape is None else " x ".join(f"{v:.1f}" for v in extent(shape))
     stock = part.label if bought else cloth(part.material) or ""
-    if part.printed and part.group == "propeller":
+    if part.group == "propeller":
         stock = part.label
     if part.group == "printed":
         stock = f"{part.material} {'foamed ' if part.material.startswith('LW-') else ''}at {part.density / 1e3:.2f} g/cm^3 (settings: notes)"
