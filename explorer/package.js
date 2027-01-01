@@ -183,18 +183,6 @@
     spar_fit: 'room for the spar in the airfoil', spar_stepped_down: 'a spar that only gets thinner outward', airfoil_TE_thickness: 'the thinnest trailing edge that can be built', airfoil_LE_radius: 'the sharpest nose that can be built',
     airfoil_thickness: 'the airfoil’s least thickness', airfoil_thickness_spread: 'the airfoil’s least thickness along the chord', airfoil_no_bulge: 'an airfoil without a bulge behind its thickest point',
   };
-  // The requirements that hold the optimum back, by what the optimizer's objective [m/s of sink] gains if each is eased by a tenth of itself: its
-  // multipliers, which are per unit of its own measure, times that tenth. Those with no size to take a tenth of (a sign, an order) have null.
-  const TENTH = {
-    LD: L.LD_min, roll_control: L.roll_control_min, turn_sideslip: L.turn_sideslip_max, static_margin: L.static_margin_min, speed_margin: L.speed_margin_min, boom_twist: L.boom_twist_max, boom_length: p.boom_length,
-    confidence: L.confidence_min, design_confidence: L.design_confidence_min, leading_edge_radius: 1, trim_deflection: L.trim_deflection_max, climb_rate: L.climb_rate_min,
-    stall_progression: L.stall_progression_min, short_period: L.short_period_damping_min, dutch_roll: L.dutch_roll_damping_min,
-    dutch_roll_decay: L.dutch_roll_decay_min || null, turn_deflection: L.turn_deflection_max, vtail_aspect_ratio_max: L.vtail_aspect_ratio_max, root_joint: pk.joint && pk.joint.height,
-  };
-  const active = Object.entries(p).filter(([k]) => k.startsWith('multiplier_')).map(([k, v]) => {
-    const name = k.slice(11), sum = [v].flat(2).reduce((a, x) => a + (ok(x) ? Math.abs(x) : 0), 0);
-    return [name, name.startsWith('wing_') && !name.startsWith('wing_chords') ? 0.1 * sum : ok(TENTH[name]) ? 0.1 * TENTH[name] * sum : null, sum]; // (The wing's members: shares of their strength)
-  }).filter(([, gain, sum]) => (gain === null ? sum > 1e-3 : gain > 1e-4)).sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
   const whatIf = start => pk.what_if.filter(q => q[0].startsWith(start));
   // What the servos' test covers (feather.cad.tail.servo_test_load), and what full throw at the dive speed would take
   const SERVO = (s => s && `1.5 times what the air and the rod’s friction ask at full throw at ${f(s.fast_speed, 1)} m/s, or in a dive at ${f(s.dive_speed, 1)} with no more throw than a glide’s trim takes (${f(s.most, 0)}°). Full throw in that dive would take about ${f(10 * Math.ceil(150 * (s.dive_full + s.friction) / 9.81), 0)} g`)(pk.linkage);
@@ -300,18 +288,13 @@
       ['Battery', `one ${f(p.battery_capacity / 3.6, 0)} mAh LiPo cell`],
       ['Radio', 'Crossover-RX MXL-RX62E: receiver, 5 A speed controller, and two linear servos in one'],
       ['Work', `about ${f(allHours, 0)} hours for the wing`],
-    ])}<p>${tabLink('shape', 'See it in 3D')} · ${pk.simulator ? `${tabLink('fly', 'Fly it')} · ` : ''}${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')}</p></div></div>`);
+    ])}<p>${tabLink('shape', 'See it in 3D')} · ${pk.simulator ? `${tabLink('fly', 'Fly it')} · ` : ''}${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')} · ${tabLink('design', 'Review the design')}</p></div></div>`);
     if (sizes()) block(el, sizes());
     // The airplane on one page: the first of the drawings
     const [file, title] = pk.sheets[0];
     block(el, `<div class="two onepage"><div><h2>On one page</h2><a href="${href(file)}"><img src="${href(file)}" alt="${esc(title)}: front, top and side views with their dimensions, the wing’s airfoil, and the main numbers"></a><p class="meta">The first of ${tabLink('drawings', 'the drawings')}. Click it to read it at full size.</p></div>
       <div><h2>Flying limits</h2>${facts(flyingLimits())}<h2>Test these first</h2>${facts(testFirst())}<p>${tabLink('assumptions', 'What else could be wrong')}</p></div></div>`);
     if (otherWings()) block(el, otherWings());
-  };
-  // The limits that the optimizer pushed against
-  const whatHoldsIt = el => {
-    const limit = k => LIMIT[k] || `the wing’s ${memberName(k.replace(/^wing_|_at_cap_ends$/g, ''))}`, sized = active.filter(q => q[1] !== null), plain = active.filter(q => q[1] === null);
-    block(el, `<p>What easing each limit by a tenth would gain, in the mean of the sink in still air and in the turn, all else optimized again. By the optimizer’s slopes, so roughly.</p>${table(['Limit', num('Gain [mm/s]')], sized.slice(0, 8).map(([k, g]) => row([upper(limit(k)), f(1e3 * g, 1)])))}${plain.length ? `<p>It also pushed against ${list(plain.map(([k]) => limit(k)))}, of which no tenth can be taken.</p>` : ''}`);
   };
   // Every file, for the Drawings tab. A folder opens as a list only from a disk; on the web its files are in the tab that is about them, or here
   const allFiles = el => {
@@ -416,7 +399,6 @@
     });
     more(el, 'More: lift curve, turns at every bank, airfoil polars, span loads', box => TABS.aero(box, d));
     more(el, 'More: climb at every throttle, and the power budget', box => TABS.power(box, d));
-    if (active.some(q => q[1] !== null)) more(el, 'More: what holds the sink rate up', whatHoldsIt);
   };
 
   ///// Stability
@@ -517,7 +499,7 @@
     extra(el, 'steady', 'before-balance');
     block(el, `<h2>Balance and control</h2><div class="cards">
       ${card('Balance point (CG)', f(1e3 * K.xcg, 1), `± ${f(L.cg_tolerance, 0)} mm`, `behind the wing root’s leading edge (the tolerance is judged)${ok(leastMargin) ? `; the least static margin is ${f(1e3 * leastMargin * p.wing_mac, 0)} mm of CG` : ''}`)}
-      ${card('Roll by rudder', f(p.roll_control, 2), '', `how well the rudder alone rolls it: the fin’s size times the wing’s dihedral, as Mark Drela rates it (V<sub>v</sub>·B). At least ${L.roll_control_min} asked; 0.2 is very effective`)}
+      ${card('Roll by rudder', f(p.roll_control, 3), '', `how well the rudder alone rolls it: the fin’s size times the wing’s dihedral, after Mark Drela’s rule (V<sub>v</sub>·B), a slender fin counted as more. ${L.roll_control_min} was asked${p.roll_control < L.roll_control_min - 5e-4 ? ' and the optimum has it; the balance moved forward took the rest' : ''}. 0.1 is marginal, 0.2 very effective. ${atLink('design', 'why-dihedral', 'Why')}`)}
       ${card('Margin at the dive speed', pct(p.static_margin_dive), '%', `static margin with the boom bending, at ${f(p.dive_speed, 1)} m/s. It takes the wing as rigid, but the wing twists far at that speed (${tabLink('strength', 'Structure')}), so the real margin there is not known`)}</div>`);
     more(el, 'More: neutral point by three methods, the CG’s range, and the modes at least sink', box => TABS.stability(box, d));
   };
@@ -705,7 +687,7 @@
       ...(T_ ? [['The wing’s twist as built', 'Exactly as drawn', `${T_.one_half}° at the tip of one half only asks for about ${f(T_.rudder, 1)}° of rudder, and ${f(T_.sideslip, 1)}° of sideslip, to fly straight at least sink. ${f(T_.both, 0)}° more washout at both tips ${mms(T_.sink_more)}; ${f(T_.both, 0)}° less ${mms(T_.sink_more_up)}, and brings the tips nearer to their stall`, 'The incidence gauges on the jig; then the rudder trim of the first hand glides']] : []),
       ...(w ? [['The propeller’s data and the motor', P.folding_propeller ? 'No data were found for the 5.5 × 3.3 in folding blades. Theirs are those that UIUC measured of two 9 in carbon folding propellers, brought to this pitch and size. The motor, with its ESC and leads, is a resistance fitted to one published static test, with another propeller' : 'UIUC’s data of this propeller; the motor, with its ESC and leads, is a resistance fitted to one published static test', `10% less thrust costs about ${f(0.1 * w.fastest.thrust * w.fastest.airspeed / (d.mass.total * 9.81), 2)} of the ${f(p.climb_rate, 2)} m/s of climb, and the height per charge nearly in proportion`, 'Pull and current at full throttle, held against a kitchen scale']] : []),
       ...(I ? [['The current that the servos draw in the glide', `None: the ${f(1e3 * I.idle, 0)} mA assumed is for the receiver and idle servos (judged)`, `Each ${f(1e3 * I.extra, 0)} mA more costs ${f(I.minutes, 1)} min of the time per charge and ${f(I.height, 0)} m of the height`, 'Measure the battery’s current with the ruddervators at the glide’s trim']] : []),
-      ['The sharpest leading edge that can be built', `${f(1e3 * L.leading_edge_radius_min, 1)} mm radius (judged)`, active.some(q => q[0] === 'leading_edge_radius') ? 'The airfoil is at this limit: a blunter nose costs sink' : 'The airfoil’s nose is blunter than this', 'Sand a trial piece, and measure it'],
+      ['The sharpest leading edge that can be built', `${f(1e3 * L.leading_edge_radius_min, 1)} mm radius (judged)`, get(d, 'review', 'decisions', 'requirements', 'leading_edge_radius', 'acts') ? 'The airfoil is at this limit: a blunter nose costs sink' : 'The airfoil’s nose is blunter than this', 'Sand a trial piece, and measure it'],
       ['The thinnest rib tail that can be cut', `${f(1e3 * L.rib_tail_depth_min, 1)} mm of balsa (judged)`, dc('rib_tail_depth') === undefined ? 'Every rib is this deep at its rear end, and deeper from there to the spar: a deeper end costs next to nothing' : dc('rib_tail_depth') > 0.95 ? 'The ribs are at this limit: thicker tails cost sink' : 'The ribs are thicker than this', 'Cut a tapered trial strip'],
       ['Hours', `About ${f(allHours, 0)} h for the wing, from judged minutes per task`, 'The choice of rib and riblet spacing rests on them', 'Time the first half'],
     ];
@@ -720,5 +702,5 @@
 
   // A link to one thing of a tab, by its element's id
   const atLink = (tab, id, text) => `<a href="#tab=${tab}&at=${id}">${text}</a>`;
-  window.Review = { add, TABS, kit, d, P, p, pk, L, K, S, R: d.review || {}, air, table, num, words, facts, link, href, tabLink, atLink, step, buildPart, sheet, more, bars, upper, minus, list, files, whichAir, dotted, slowest, fastest, LIMIT, REPOSITORY, reviewPdf };
+  window.Review = { add, extra, TABS, kit, d, P, p, pk, L, K, S, R: d.review || {}, air, table, num, words, facts, link, href, tabLink, atLink, step, buildPart, sheet, more, bars, upper, minus, list, files, whichAir, dotted, slowest, fastest, LIMIT, REPOSITORY, reviewPdf };
 })();

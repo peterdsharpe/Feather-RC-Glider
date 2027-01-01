@@ -79,5 +79,13 @@ html.print h2 { counter-increment: section; break-after: avoid; } html.print [ro
 html.print h3, html.print summary { break-after: avoid; } html.print tr, html.print .card, html.print .plot, html.print svg { break-inside: avoid; }
 html.print .scroll { overflow: visible; background: none; } html.print table { font-size: 11.5px; } html.print td.wrap { min-width: 0; }
 html.print p, html.print li { orphans: 3; widows: 3; } html.print img.sheet { display: block; width: 100%; margin-top: 18px; border: 1px solid var(--rule); }
+/* The Design tab (explorer/review/decisions.js): a decision a row, and diagrams to scale */
+details.why { border-top: 1px solid var(--rule2); } details.why > summary { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 2px 20px; padding: 9px 4px; cursor: pointer; list-style: none; max-width: 1080px; }
+details.why > summary::-webkit-details-marker { display: none; } details.why .what::before { content: "▸"; display: inline-block; width: 1.1em; color: var(--ink3); } details.why[open] .what::before { content: "▾"; }
+details.why .what { font-weight: 600; } details.why > summary:hover .what { color: var(--a); } details.why > div { padding: 4px 0 22px 20px; border-left: 2px solid var(--rule); margin-left: 8px; }
+details.why table { width: auto; } details.why .facts td { max-width: 78ch; } h3.whys { margin: 26px 0 6px; color: var(--ink2); }
+.dg { display: block; width: 100%; height: auto; } .dg text { font: 13px system-ui, "Segoe UI", Roboto, Arial, sans-serif; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; } .dgt { font-weight: 600; margin: 0 0 4px; }
+.equation { font-size: 18px; max-width: none; } td.left { white-space: normal; }
+@media (max-width: 600px) { details.why > summary { grid-template-columns: minmax(0, 1fr); } details.why .what::before { margin-left: -2px; } details.why > div { padding-left: 10px; margin-left: 2px; } .facts th { white-space: normal; } details.why .facts th, details.why .facts td { display: block; border: 0; padding: 1px 0; } details.why .facts th { padding-top: 8px; border-top: 1px solid var(--rule2); } .equation { font-size: 16px; } }
 /*FLY*/
 </style>
