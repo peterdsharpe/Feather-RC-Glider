@@ -207,10 +207,10 @@ pushrods_mass = 1.75e-3
 pod_mass = 5.5e-3
 # On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (1.9 g) and the block in the wing (0.9) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
-mounts_growth_mass, pod_shell_fittings_mass = 0.9e-3, 0.2e-3  # With them the mounts are the CAD's 5.7 g, and the wires 0.85
-# Where those are (feather/cad on wing A): the pylon (2.06 g) and the block in the wing (0.60) stay with the wing, so far ahead of its spar; the motor's plate and mount (1.26), the
+mounts_growth_mass, pod_shell_fittings_mass = 1.0e-3, 0.2e-3  # With them the mounts are the CAD's 5.8 g, and the wires 0.85
+# Where those are (feather/cad on wing A): the pylon (2.18 g) and the block in the wing (0.60) stay with the wing, so far ahead of its spar; the motor's plate and mount (1.26), the
 # brick's tray with the cell's slot (1.77) and the wires (0.86) go with the pod, so far behind x_nose
-wing_mount_mass, wing_mount_x_spar, pod_mounts_x = 2.66e-3, -17.1e-3, 39.8e-3
+wing_mount_mass, wing_mount_x_spar, pod_mounts_x = 2.78e-3, -15.6e-3, 39.8e-3
 wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
