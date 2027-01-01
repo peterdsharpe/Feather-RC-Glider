@@ -575,6 +575,7 @@ carbon_tissue = dict(areal_density=34e-3, thickness=0.03e-3, youngs_modulus=2e9,
 # 3.5-4.5 GPa for Mylar A).
 mylar_films = {5e-6: 6.8e-3, 7.5e-6: 10.2e-3, 10e-6: 13.6e-3, 12.5e-6: 20.4e-3}  # thickness: kg/m^2
 mylar_youngs_modulus = 4e9
+mylar_shear_modulus = mylar_youngs_modulus / 2.6  # Alike in every direction, Poisson's ratio 0.3
 # The tension shrinking leaves in it is an ASSUMPTION, 3 MPa, to measure on a frame: it sets how far the wing may bend before the
 # film on top goes slack, and it presses on the rib caps and the trailing-edge strip.
 mylar_shrink_stress = 3e6

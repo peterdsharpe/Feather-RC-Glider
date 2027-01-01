@@ -206,7 +206,7 @@ def bend(wing_structure: dict, weight):
     """The wing's deflection at its stations [m] at 1 g, for an airplane of weight `weight` [N]."""
     mass, _ = structure.mass_per_length(wing_structure)
     load = structure.lift_per_length(wing_structure, weight) - hw.g * mass
-    return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load))
+    return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load), structure.strip_force(wing_structure, load))
 
 
 def section_aero(design: "Design", velocity, alpha, load_factor, model_size="medium", weight=None):
@@ -1114,6 +1114,7 @@ def _problem(
         moment_1g = structure.bending_moment(wing_structure, load_1g)
         from_tip, _ = structure._cumulative_matrices(wing_structure["eta"])
         shear_1g = wing_structure["half_span"] * np.dot(from_tip, load_1g)
+        strip_force_1g = structure.strip_force(wing_structure, load_1g)
         # The aft section's load about the spar at the ultimate load, the worse of: the limit load factor at the stall
         # (each station's lift, times the aft section's share of a section's moment at the stall onset, by NeuralFoil
         # at the mean chord), and the dive speed's dynamic pressure on the aft load of the envelope's fastest speed
@@ -1148,7 +1149,7 @@ def _problem(
         torque_dive = np.softmax(*[(t**2 + 1e-4**2) ** 0.5 for t in torques], softness=1e-3)
         construction_constraints = constructions.constraints(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
-            structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive,
+            structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive, strip_force_1g,
         )
         x_spar_line = geo.wing_leading_edge_x(p, chords, eta) + x_spar * chords
         root_joint = constructions.root_joint_depth(
@@ -1156,7 +1157,7 @@ def _problem(
             (x_spar_line[-1] - x_spar_line[0]) / (p["span"] / 2), p["wing_dihedral"], x_spar)
         if "cap_ends" in p:
             construction_constraints.update(
-                constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE)
+                constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE, strip_force_1g)
             )
         build = constructions.build(eta, chords, p["span"] / 2, geo.wing_airfoil_at(p, eta), construction_settings,
                                     construction_variables, x_spar)

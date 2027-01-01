@@ -9,7 +9,6 @@ import numpy as np
 
 from feather import blades
 from feather import design as d
-from feather import geometry as geo
 from feather import hardware as hw
 from feather import structure, transition
 from feather.analysis.structures import BAD_CASE as BAD
@@ -138,16 +137,15 @@ def steepest_speed(polar: dict, weight: float) -> float:
     return float(polar["speed"][last] * np.sin(np.radians(-polar["gamma"][last])) ** -0.5)
 
 
-def sheet_below(params: dict, moment_1g) -> float:
+def sheet_below(params: dict, moment_1g, strip_force_1g) -> float:
     """The load factor, downward, at which the D-box's lower sheet buckles in bending: as `constructions.constraints`' dbox_buckling_1g has the upper one, but flat, as the lower nearly is."""
     from feather import constructions
 
     section = d.wing_structure_of(params)["section"]
-    x, chord = np.linspace(0.02, params["spar_x_over_c"], 40), np.ravel(section["chord"])
-    low = np.array([a.lower_coordinates(x)[:, 1].min() for a in geo.wing_airfoil_at(params, geo.wing_stations(params))]) * chord
-    stress = np.array(moment_1g) * hw.balsa_youngs_modulus * (np.ravel(section["z_na"]) - low) / np.ravel(section["EI"])  # At 1 g
+    chord, per_moment, per_force = np.ravel(section["chord"]), *(np.array(v, float) for v in section["cell"]["bottom_strain"])
+    stress = np.mean(np.maximum(-hw.balsa_youngs_modulus * (np.array(moment_1g) * per_moment + np.array(strip_force_1g) * per_force), 0), axis=0)  # At 1 g, upside down
     holds = constructions._dbox_buckling_stress(section["t_skin"], params["spar_x_over_c"] * chord, 1e3, min(params["riblet_spacing"], params["rib_spacing"]))
-    return float(np.min(np.ravel(holds)[:-1] / stress[:-1]))
+    return float(np.min(np.ravel(holds)[:-1] / np.maximum(stress[:-1], 1.0)))
 
 
 def share(margins: dict, *names) -> float:
@@ -216,7 +214,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict | Non
                   follows=2 * weight / perf["wing_area"] / (density * hw.g * lf["lift_slope"]), chord=chord),
         dives=[dict(angle=a, starts=[dict(start=s, **(dive(polar, weight, s, never, a) or dict(height=None, time=None))) for s in (polar["min_sink"]["speed"], 3.0)]) for a in (30, 45, 60, 90)],
         steady_path=float(-np.interp(never, speeds, gamma)),
-        straight_down=steepest_speed(polar, weight), level_full_power=_falling(speeds, np.ravel(thrust) + weight * np.sin(np.radians(gamma))), sheet_below=sheet_below(params, page["construction"]["members"]["moment_1g"]),
+        straight_down=steepest_speed(polar, weight), level_full_power=_falling(speeds, np.ravel(thrust) + weight * np.sin(np.radians(gamma))), sheet_below=sheet_below(params, *(page["construction"]["members"][k] for k in ("moment_1g", "strip_force_1g"))),
         twist=dict(speed=V, nominal=amplified(page["structure"]["aeroelastic"]["divergence_speed"]), bad=amplified(bad)),
         at=[dict(name=n, speed=v, nominal=(v / page["structure"]["aeroelastic"]["divergence_speed"]) ** 2, bad=(v / bad) ** 2) for n, v in
             (("maneuvering", maneuvering), ("never", never), ("dive", VD))],

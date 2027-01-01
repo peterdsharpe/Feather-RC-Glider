@@ -2,7 +2,7 @@
 Flutter of the whole free airplane, its V-tail's ruddervators on their pushrods included: a first check, as `asb.AeroelasticAnalysis`
 (`structures.wing_aeroelasticity`) has the wing alone, on a rigid tail.
 
-The airplane is a frame of beams, free in space: the half wings on their spar (`structure`'s EI and GJ), the boom from the end of the
+The airplane is a frame of beams, free in space: the half wings on their axis of twist (`structure.on_one_axis`), the boom from the end of the
 wing's mount to the tail, and the two tail panels from their sockets, each on the axis of its fixed part. What is ahead of the mount is
 rigid. Each ruddervator is a rigid plate on a hinge, held by a spring: its pushrod. The masses are `feather.mass`'s, those of wing and
 tail spread over strips.
@@ -196,7 +196,7 @@ class Airplane(Frame):
     `balance`: how much of each ruddervator's moment of mass about its hinge one weight takes away (0 to 1), `arm` [m] ahead of it and
     `at_span` of the way along it. `skin`: times the
     stiffness of the tail's panels; `boom`: of the boom's in twist; `axis` [chords]: how far ahead
-    of the spar the wing's axis of twist is, at `structure`'s stations; `clamp` [m]: where the boom becomes free, by default where the wing's mount ends in the CAD.
+    of `structure.on_one_axis`'s the wing's axis of twist is; `clamp` [m]: where the boom becomes free, by default where the wing's mount ends in the CAD.
     """
 
     def __init__(self, params: dict, clamp: float = None, balance: float = 0.0, arm: float = 0.015, at_span: float = 0.5, skin: float = 1.0, boom: float = 1.0, axis=0.0,
@@ -208,6 +208,8 @@ class Airplane(Frame):
         dsn = d.make_design(params)
         ws = d.wing_structure_of(params)
         props = mass.make_mass_props(params, dsn.airplane, ws)
+        ws = structure.on_one_axis(ws, float(structure.helmbold(dsn.wing.aspect_ratio())))
+        axis = params["spar_x_over_c"] - ws["spar_x_over_c"] + axis  # Ahead of the spar
         x_spar = float(geo.spar_x(params, 0.0))
         clamp = wing_mount.layout(params)["x_tail"] / 1e3 if clamp is None else clamp
         root = self._node(np.array([x_spar, 0, 0.0]))  # The rigid middle: the mount, and all on the boom ahead of its end
