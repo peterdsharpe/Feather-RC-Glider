@@ -206,7 +206,7 @@ def bend(wing_structure: dict, weight):
     """The wing's deflection at its stations [m] at 1 g, for an airplane of weight `weight` [N]."""
     mass, _ = structure.mass_per_length(wing_structure)
     load = structure.lift_per_length(wing_structure, weight) - hw.g * mass
-    return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load))
+    return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load), structure.strip_force(wing_structure, load))
 
 
 def section_aero(design: "Design", velocity, alpha, load_factor, model_size="medium", weight=None):
@@ -537,6 +537,17 @@ def saved_settings(saved: dict) -> Settings:
     """The settings of a design's <name>.settings.json. One solved for an earlier problem may name settings that are gone: those are left out."""
     fields = Settings.__dataclass_fields__
     return Settings(**{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in fields})
+
+
+def modes_on_path(airplane, op_point, mass_props, aero, flight_path_angle) -> dict:
+    """
+    `asb.get_modes` of the airplane on a path that climbs by `flight_path_angle` [deg], from its stability derivatives `aero`. asb.get_modes takes level flight, where
+    the bank changes by the roll rate alone; on a slope it changes by p + r tan(the angle). In terms of that sum, which takes p's place, the moments that go with
+    the yaw rate are Clr - Clp tan and Cnr - Cnp tan. In a glide it steadies the spiral a little; in the climb at full power it turns one that halves in about a second
+    into one that doubles in 2.6 (the whole equations of motion, `analysis.stability.linear_system`; 2.8 by this: tests/test_review_modes.py).
+    """
+    slope = np.tand(flight_path_angle)
+    return asb.get_modes(airplane, op_point, mass_props, {**aero, "Clr": aero["Clr"] - aero["Clp"] * slope, "Cnr": aero["Cnr"] - aero["Cnp"] * slope}, g=hw.g)
 
 
 def _slow_lateral_margin(airplane, op_point, mass_props, aero, flight_path_angle, growth):
@@ -983,15 +994,13 @@ def _problem(
         static_margins = np.array(  # And in the climb, faster than most of them (the propeller's own effects left out)
             [static_margin if trim is design_point else static_margin_at(trim) for trim in glides] + [static_margin_at(climb)]
         )
-    modes = asb.get_modes(
-        design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
-    )
+    modes = modes_on_path(design_point.airplane, design_point.op_point, mass_props, aero, gamma)
     all_modes = [modes]
     if free:
-        for ratio, trim in zip(settings.speed_ratios, envelope):
+        for ratio, trim, path in zip(settings.speed_ratios, envelope, envelope_gammas):
             if ratio in settings.mode_speed_ratios:
                 derivatives = analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
-                all_modes.append(asb.get_modes(trim.airplane, trim.op_point, mass_props, derivatives, g=hw.g))
+                all_modes.append(modes_on_path(trim.airplane, trim.op_point, mass_props, derivatives, path))
 
     climb_spiral = None
     if free and settings.climb_spiral_time_to_double_min is not None:
@@ -1110,6 +1119,7 @@ def _problem(
         moment_1g = structure.bending_moment(wing_structure, load_1g)
         from_tip, _ = structure._cumulative_matrices(wing_structure["eta"])
         shear_1g = wing_structure["half_span"] * np.dot(from_tip, load_1g)
+        strip_force_1g = structure.strip_force(wing_structure, load_1g)
         # The aft section's load about the spar at the ultimate load, the worse of: the limit load factor at the stall
         # (each station's lift, times the aft section's share of a section's moment at the stall onset, by NeuralFoil
         # at the mean chord), and the dive speed's dynamic pressure on the aft load of the envelope's fastest speed
@@ -1144,7 +1154,7 @@ def _problem(
         torque_dive = np.softmax(*[(t**2 + 1e-4**2) ** 0.5 for t in torques], softness=1e-3)
         construction_constraints = constructions.constraints(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
-            structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive,
+            structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive, strip_force_1g,
         )
         x_spar_line = geo.wing_leading_edge_x(p, chords, eta) + x_spar * chords
         root_joint = constructions.root_joint_depth(
@@ -1152,7 +1162,7 @@ def _problem(
             (x_spar_line[-1] - x_spar_line[0]) / (p["span"] / 2), p["wing_dihedral"], x_spar)
         if "cap_ends" in p:
             construction_constraints.update(
-                constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE)
+                constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE, strip_force_1g)
             )
         build = constructions.build(eta, chords, p["span"] / 2, geo.wing_airfoil_at(p, eta), construction_settings,
                                     construction_variables, x_spar)

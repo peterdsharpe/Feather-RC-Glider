@@ -379,7 +379,7 @@
     q.line([X(xs), Z(c.z_cap_top)], [X(xs), Z(c.z_cap_bottom)], { c: 'var(--ink)', w: 1.5 });
     const qx = 0.25 * c.chord, foot = base + 20;
     q.arrow([X(qx), Z(c.z_cap_top) - 4], [X(qx), Z(c.z_cap_top) - 46], { c: 'var(--b)', w: 2 }).text([X(qx) - 7, Z(c.z_cap_top) - 34], 'lift', { at: 'end', c: 'var(--b)' });
-    q.text([X(xs) + 8, Z(c.z_cap_top) - 16], narrow() ? `spar, ${pct(P.spar_x_over_c, 0)}%` : `spar and twist axis, ${pct(P.spar_x_over_c, 0)}% of the chord`, { c: 'var(--ink)' });
+    q.text([X(xs) + 8, Z(c.z_cap_top) - 16], narrow() ? `spar, ${pct(P.spar_x_over_c, 0)}%` : `spar, ${pct(P.spar_x_over_c, 0)}% of the chord`, { c: 'var(--ink)' });
     q.dim([X(qx), foot - 2], [X(xs), foot - 2], '').text([X(xs) + 6, foot + 2], `arm ${f(mm(xs - qx), 0)} mm`);
     q.text([X(0.04 * c.chord), foot + 24], narrow() ? 'D-box: closed' : 'D-box: closed balsa, stiff in twist', { c: 'var(--a)' }).text([X(0.97 * c.chord), foot + 24], narrow() ? 'film on top, open below' : 'film on top, open below: the ribs’ tails stand in the air', { at: 'end' });
     if (o.tail) { const m = low.filter(v => v[0] > 0.9 * c.chord)[0]; q.text([X(0.97 * c.chord), foot + 42], `rib’s depth falls evenly to ${f(mm(L.rib_tail_depth_min), 0)} mm`, { at: 'end', c: 'var(--ink3)' }); if (!m) return ''; }
@@ -409,7 +409,7 @@
     block(el, '<h3>What moving the spar does, all else held</h3>', div => { chart(plotDiv(div), { xtitle: 'Spar position [% of the chord]', panelPx: narrow() ? 160 : 180, mr: 24, panels: [
       { title: `Divergence speed [m/s]; dotted: the ${f(D.lines.required, 1)} required`, y: { range: [0, 26] }, traces: [line(x, q.speed, t.a, { mode: 'lines+markers' })], shapes: [hline(D.lines.required, t.ctx), vline(here, t.ctx)], ann: [label(here, 24, 'the design', t.ink2)] },
       { title: 'Change of the least sink, by drag alone [mm/s]', traces: [line(x, q.sink.map(v => 1e3 * v), t.b, { mode: 'lines+markers' })], shapes: [hline(0, t.ctx), vline(here, t.ctx)] }] });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">By the optimizer’s strip theory. At ${f(x[0], 0)}% the wing does not diverge: the lift, at 25%, then has almost no arm.</p>`); });
+      div.insertAdjacentHTML('beforeend', `<p class="meta">By the optimizer’s strip theory. The lift acts at 25%. What it twists the wing about is not the spar itself (${atLink('strength', 'loads-along', 'the axis of twist')}), but moves with it.</p>`); });
     sweep(el, 'spar_x_over_c');
     rows(el, { sets: 'Drag pulls the spar aft: ahead of it the lower side is closed and its flow can stay laminar, behind it the step makes it turbulent. Divergence, and the depth left for the web at the tip, hold it forward.', changed: 'Aft of about a third of the chord it would need a thicker nose sheet.', sure: 'Where the lift acts is the weak number: 3% of the chord farther forward takes the vortex lattice’s divergence to ' + f(pk.lift_ahead.divergence_speed, 1) + ' m/s.', see: [atLink('design', 'why-dbox', 'the D-box'), tabLink('strength', 'Structure')] });
   };

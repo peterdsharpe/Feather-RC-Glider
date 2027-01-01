@@ -279,6 +279,108 @@ def _sheet(E, t, arcs, c):
             E * t * c**3 * sum(a["S2"] for a in arcs))
 
 
+_NOSE = 1 - onp.cos(onp.linspace(0, onp.pi / 2, 21))  # Of the D-box's walls: x over the spar's, denser where the nose is round
+_ALONG = range(5, 21, 3)  # Where along them each sheet's strain is taken, from a twentieth of the way to the spar
+
+
+def nose_cell(airfoil, chord, x_spar, settings: Settings, stack, cap_area, cap_width) -> dict:
+    """
+    The D-box of A and A' at a station, as thin walls (each sheet at its own mid-line; the web, square to the chord, at the spar; spar caps
+    `stack` [m] high and `cap_width` wide), and what ties the trailing-edge strip to it. One sum round the walls gives all of it:
+
+    - 'GJ' [N m^2], Bredt and Batho's: the walls' compliance ds / (G t) is none where the caps back the sheets;
+    - 'EI' [N m^2] for a load square to the chord line, of a wing that is free to bend fore and aft as well. The sheets rise from the nose to the spar, so
+      the cell bends about an axis that leans with them: EI is the second moment less the product moment's square over the fore-and-aft one, half of
+      the second moment alone;
+    - 'shear_center' [chords behind the leading edge]: where a load bends the cell and does not twist it. Warping w, the axial displacement [m^2] per
+      unit of twist rate, runs round the walls as twice the area swept less the slip of their shear; the shear center is the pole about which the walls'
+      axial stiffness makes w square to every bending (Trefftz). It lies far ahead of the web because the sheets, whose grain runs along the span,
+      carry most of the bending: the shear that feeds them runs round the nose. With caps alone it would be the web's, less a few hundredths of the chord.
+    - 'strip_...': the trailing-edge strip is stretched as the wing bends and warps, since the taut film between it and the spar is a shear web, whose G t
+      is a third of the sheets'. Of its force N [N] (`structure.strip_force`) and the bending moment M: 'strip_bending' b and 'strip_own' a, the
+      strain of the cell's plane where the strip is being -(b M + a N); 'strip_warping' [m^2], by how much N' takes from the torque on the cell;
+      'strip_slip' [m^2/N], the film's compliance in shear.
+    - 'top_strain' and 'bottom_strain' of the sheets, each at `_ALONG`, and 'film_strain' (at the spar, where the film is glued): how much they shorten, per M and
+      per N.
+
+    Against finite elements of the walls with the wing's taper, sweep and airfoils, and every section free to warp: GJ within 1%, the twist at the tip at
+    1 g within 0.03 deg. `tests/test_constructions.py` has such a check.
+    """
+    sv, c = settings, chord
+    te = hw.cap_stocks[sv.te_strip]
+    E, G, t = hw.balsa_youngs_modulus, hw.balsa_shear_modulus, sv.dbox_sheet
+    x = np.concatenate([onp.zeros(1), x_spar * _NOSE[1:]])
+    zu, zl, n = airfoil.upper_coordinates(x)[:, 1], airfoil.lower_coordinates(x)[:, 1], len(_NOSE)
+    # From the spar forward along the bottom, and back along the top
+    x, z = c * np.concatenate([x[::-1], x[1:]]), c * np.concatenate([zl[::-1], zu[1:]])
+
+    def steps(v):  # Over each node, from the middle of the wall before it to that of the one behind
+        return np.concatenate([v[1:2] - v[0:1], (v[2:] - v[:-2]) / 2, v[-1:] - v[-2:-1]])
+
+    dx, dz = steps(x), steps(z)
+    ds = (dx**2 + dz**2) ** 0.5
+    ends = onp.r_[0.0, onp.ones(2 * n - 3), 0.0]  # The walls end at the web, on its line
+    x, z = x + ends * dz / ds * t / 2, z - dx / ds * t / 2  # Inward
+    dx, dz, xm, zm = x[1:] - x[:-1], z[1:] - z[:-1], (x[1:] + x[:-1]) / 2, (z[1:] + z[:-1]) / 2
+    ds = (dx**2 + dz**2) ** 0.5
+    h_web = z[-1] - z[0] - t - 2 * stack
+    x_s = x_spar * c
+    swept = (x[:-1] - x_s) * dz - z[:-1] * dx  # About the web's foot on the chord line: twice the area of each wall's sector
+    backed = _softplus(ds[-1] - cap_width / 2, 1e-4) / ds[-1]  # Of the last wall of each sheet, what lies ahead of the cap
+    slip = ds / (G * t) * np.concatenate([np.reshape(backed, (1,)), onp.ones(2 * n - 4), np.reshape(backed, (1,))])
+    twice_area, compliance = np.sum(swept), np.sum(slip) + _softplus(h_web, 1e-4) / (G * sv.web_sheet)
+    rate = twice_area / compliance
+    w = np.concatenate([onp.zeros(1), np.cumsum(swept - rate * slip)])
+
+    # What carries axial load: the sheets, the caps, and the leading edge's rod and strip
+    rod = hw.cap_stocks[hw.leading_edge_rod]["area"] * hw.carbon_youngs_modulus + E * sv.le_strip_area
+    EA_cap = hw.carbon_youngs_modulus * cap_area
+    z_caps = np.array([z[0] + (t + stack) / 2, z[-1] - (t + stack) / 2])
+    EA = np.concatenate([E * t * ds, np.array([EA_cap, EA_cap, rod])])
+    at = [np.concatenate([xm, np.array([x_s, x_s, x[n - 1]])]), np.concatenate([zm, z_caps, z[n - 1:n]]),
+          np.concatenate([(w[1:] + w[:-1]) / 2, np.array([w[0], w[-1], w[n - 1]])])]
+    total = np.sum(EA)
+    x0, z0, w0 = (np.sum(EA * v) / total for v in at)
+    xe, ze, we = at[0] - x0, at[1] - z0, at[2] - w0
+    Ixx, Izz, Ixz = np.sum(EA * xe**2), np.sum(EA * ze**2) + np.sum(E * t * ds * dz**2) / 12, np.sum(EA * xe * ze)
+    Ixw, Izw, det = np.sum(EA * xe * we), np.sum(EA * ze * we), Ixx * Izz - Ixz**2
+    fzz, fxz, fxx = Ixx / det, -Ixz / det, Izz / det  # Curvatures per moment
+    pole_x, pole_z = fzz * Izw + fxz * Ixw, fxz * Izw + fxx * Ixw  # How far the shear center lies behind the web's foot, and under it
+
+    # The film to the trailing-edge strip, in straight lengths along the upper side
+    xi = onp.linspace(0, 1, 9)
+    xf = x_spar + (1 - te["width"] / 2 / c - x_spar) * xi
+    zf = airfoil.upper_coordinates(xf)[:, 1] * c
+    xf = xf * c
+    dxf, dzf = xf[1:] - xf[:-1], zf[1:] - zf[:-1]
+    films = (2 if sv.bottom_covered else 1) * hw.mylar_shear_modulus * sv.mylar
+    dx_te, dz_te = xf[-1] - x0, zf[-1] - z0
+    w_te = w[-1] + np.sum((xf[:-1] - x_s) * dzf - zf[:-1] * dxf) - w0 - pole_x * dz_te - pole_z * dx_te
+    bx, bz = fxz * dz_te + fxx * dx_te, fzz * dz_te + fxz * dx_te  # Curvatures per force in the strip
+
+    def strain(x, z):
+        return ((x - x0) * fxz + (z - z0) * fzz, 1 / total + (x - x0) * bx + (z - z0) * bz)
+
+    top, bottom = ([strain(x[n - 1 + side * i], z[n - 1 + side * i]) for i in _ALONG] for side in (1, -1))
+    return dict(
+        GJ=rate * twice_area, EI=1 / fzz, shear_center=x_spar + pole_x / c, h_web=h_web, area=(twice_area**2) ** 0.5 / 2,
+        strip_bending=bz, strip_own=1 / total + bx * dx_te + bz * dz_te, strip_warping=-w_te,
+        strip_slip=np.sum((dxf**2 + dzf**2) ** 0.5) / films,
+        top_strain=([q[0] for q in top], [q[1] for q in top]), bottom_strain=([q[0] for q in bottom], [q[1] for q in bottom]),
+        film_strain=strain(x_s, z[-1]),
+    )
+
+
+def nose_cells(airfoil, chord, x_spar, settings: Settings, *caps) -> dict:
+    """`nose_cell` at each station, of one airfoil or a list, as `profile`; a chord that is one number gives numbers."""
+    if np.length(chord) == 1 and not isinstance(airfoil, (list, tuple)):
+        first = lambda v: v[0] if np.ndim(v) else v  # noqa: E731
+        return nose_cell(airfoil, first(chord), x_spar, settings, *(first(v) for v in caps))
+    n = np.length(chord)
+    airfoils = airfoil if isinstance(airfoil, (list, tuple)) else [airfoil] * n
+    return geo.per_station(lambda s: nose_cell(s[0], s[1], x_spar, settings, *s[2:]), [(a, chord[i], *(v[i] for v in caps)) for i, a in enumerate(airfoils)])
+
+
 def _shear_buckling_flow(D_width, D_length, width):
     """The shear flow [N/m] at which a long strip `width` wide, its edges simply supported, buckles, specially
     orthotropic (Seydel; Lekhnitskii): 4 (D_w^3 D_l)^(1/4) (8.125 + 5.045 / theta) / width^2, theta = sqrt(D_w D_l) / D_3
@@ -456,10 +558,9 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
 
     - 'EI' [N m^2]: in bending at 1 g, of all that carries it there; 'EI_ultimate' and 'z_na_ultimate' [m], of
       what is left at the ultimate load (A, A': the caps alone, the D-box having buckled); 'z_na' [m], the
-      neutral axis above the chord line at 1 g;
+      neutral axis above the chord line at 1 g (not of A, A', whose axis leans: `nose_cell`);
     - 'GJ' [N m^2]: Bredt and Batho's closed cell (Roark, Table 10.7), the nose cell closed by the web
-      (A, A', H) or the whole skin (B', B); the open aft section and the Mylar (which carries shear only in
-      tension [hardware: MMM]) add nothing;
+      (A, A', H) or the whole skin (B', B); of A and A', 'cell' has the rest of its sums (`nose_cell`);
     - 'parts': for each part, (mass per length [kg/m], chordwise centroid [-]); 'mass_per_length' and
       'x_centroid' of their sum;
     - 'aft_compliance' [rad per N m/m]: the turn of the aft section's chord line (spar to trailing edge: the
@@ -477,7 +578,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
     prof = profile(airfoil, x_spar, c, sv, variables)
     cap = hw.cap_stocks[sv.cap_stock]
     n = variables["cap_layers"]
-    E_c, E_b, G_b = hw.carbon_youngs_modulus, hw.balsa_youngs_modulus, hw.balsa_shear_modulus
+    E_c, G_b = hw.carbon_youngs_modulus, hw.balsa_shear_modulus
     ones = 1 + 0 * c
     lf = length_factors or {}
     f_spar, f_le, f_te = (lf.get(k, 1.0) * ones for k in ("spar", "leading_edge", "trailing_edge"))
@@ -515,10 +616,9 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
 
     if kind in _BUILT_UP:
         t = sv.dbox_sheet
-        dbox = _sheet(E_b, t, nose_arcs, c)
-        z_na, EI = _sum_bending(caps + [dbox])
+        cell = nose_cells(airfoil, c, x_spar, sv, stack, A_cap, cap_width)
+        EI, GJ, cell_area = cell["EI"], cell["GJ"], cell["area"]
         z_na_u, EI_u = _sum_bending(caps)
-        GJ = 4 * cell_area**2 / (nose_arc / (G_b * t) + web_path)
         s, a = variables["rib_spacing"], variables["riblet_spacing"]
         riblets_per_bay = _softplus(s / a - 1, 0.05)
         rib_area = (prof["nose"]["A"] + prof["aft"]["A"]) * c**2
@@ -534,7 +634,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         )
         # The sheet's panels end at riblets or ribs, whichever are closer together
         panel = _smooth_min([a + 0 * c, s + 0 * c], 0.02)
-        out.update(riblets_per_bay=riblets_per_bay, cell_area=cell_area,
+        out.update(cell=cell, riblets_per_bay=riblets_per_bay, cell_area=cell_area,
                    dbox_shear_buckling_flow=_dbox_shear_buckling_flow(t, x_spar * c, panel),
                    dbox_buckling_stress=_dbox_buckling_stress(t, x_spar * c, _nose_radius(airfoil, x_spar) * c, panel))
     elif kind == "H":
@@ -623,7 +723,7 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
 
     mass = sum(m for m, _ in parts.values())
     out.update(
-        EI=EI, z_na=z_na, EI_ultimate=EI_u, z_na_ultimate=z_na_u, GJ=GJ, parts=parts, mass_per_length=mass,
+        EI=EI, **({} if kind in _BUILT_UP else dict(z_na=z_na)), EI_ultimate=EI_u, z_na_ultimate=z_na_u, GJ=GJ, parts=parts, mass_per_length=mass,
         x_centroid=sum(m * x for m, x in parts.values()) / mass, aft_compliance=aft_compliance,
         covering_te_rotation=covering_te_rotation, L_aft=L_aft,
     )
@@ -665,21 +765,23 @@ def _dbox_buckling_stress(t, width, radius, riblet_spacing):
 
 
 def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ultimate, aft_moment_ultimate,
-                torque_dive=None) -> dict:
+                torque_dive=None, strip_force_1g=None) -> dict:
     """
     The constraints on the section `sec` (`section`), each named after the effect it guards, as arrays at the
     stations that must be >= 0: each member's margin (`_margin`), so that its demand over its capacity is
     (1 - g) / (1 + g); and caps_fit, the room left for the web over 5% of the chord. Loads at the stations: the
     bending moments [N m] at 1 g and at the ultimate load (positive: the top in compression), the shear [N] at
     the ultimate load, and the aft section's moment about the spar per unit span at the ultimate load [N m/m]
-    (positive: trailing edge up, as the aft load of a cambered section); and the torque about the spar at the dive
-    speed [N m] (`structure.torque`), without which A's and A''s dbox_shear_buckling is left out.
+    (positive: trailing edge up, as the aft load of a cambered section); the torque on the D-box at the dive
+    speed [N m] (`structure.torque`), without which A's and A''s dbox_shear_buckling is left out; and the force in the
+    trailing-edge strip at 1 g (`structure.strip_force`), which takes its part of the bending off A's and A''s D-box.
     """
     kind = sec["construction"]
     sv = sec["settings"]
     prof = sec["profile"]
     c = sec["chord"]
     E_c, E_b = hw.carbon_youngs_modulus, hw.balsa_youngs_modulus
+    strip_force_1g = 0 * moment_1g if strip_force_1g is None else strip_force_1g
     out = {}
 
     # Caps, at the ultimate load: the outer fibre of the top stack, in compression
@@ -711,9 +813,11 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
     out["web_shear_buckling"] = _margin(N_cr, tau * t_w, 1e-3)
 
     if kind in _BUILT_UP:
-        # The D-box's top sheet at 1 g, where its stiffness is counted, at the highest point of the nose
-        sigma = moment_1g * E_b * (prof["z_nose_top"] * c - sec["z_na"]) / sec["EI"]
-        out["dbox_buckling_1g"] = _margin(sec["dbox_buckling_stress"], sigma, 1.0)
+        # The D-box's top sheet at 1 g, where its stiffness is counted. It is pulled at the nose and pressed at the spar; a
+        # plate so loaded buckles as under the mean of its compression: half of the largest if that falls to zero across
+        # it (k = 7.8 against 4), and under less than that if it turns to tension (EN 1993-1-5, Table 4.1)
+        pressed = [_softplus(E_b * (moment_1g * m + strip_force_1g * n), 1e3) for m, n in zip(*sec["cell"]["top_strain"])]
+        out["dbox_buckling_1g"] = _margin(sec["dbox_buckling_stress"], sum(pressed) / len(pressed), 1.0)
         # Its top and bottom sheets in shear at the dive speed, up to which GJ is counted: the closed cell's flow
         # T / (2 A) (Bredt and Batho, as GJ) in both, over panels between riblets or ribs, as if both were flat: the bottom
         # nearly is, so it buckles first
@@ -765,7 +869,12 @@ def constraints(sec: dict, variables: dict, moment_1g, moment_ultimate, shear_ul
                 pull, holds = _joint_strip_pull(sec, variables, aft_moment_ultimate * s)
                 out["rib_joint_bend"] = _margin(holds / hw.joint_margin, pull, 1.0)
         # The covering on top stays taut while its shrink pre-strain exceeds the bending strain at 1 g
-        eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
+        # (for A and A', at the spar: behind it the film's shear leads the strain down to the trailing edge's)
+        if kind in _BUILT_UP:
+            at_spar = sec["cell"]["film_strain"]
+            eps_bend = moment_1g * at_spar[0] + strip_force_1g * at_spar[1]
+        else:
+            eps_bend = moment_1g * (prof["z_aft_top"] * c - sec["z_na"]) / sec["EI"]
         out["covering_taut_1g"] = _margin(hw.mylar_shrink_stress / hw.mylar_youngs_modulus, eps_bend, 1e-9)
         # The trailing-edge strip, laid flat, carries the films' pull between ribs as a continuous beam: at most
         # w s^2 / 12 over its section modulus in the chord's plane, t b^2 / 6
@@ -1186,7 +1295,7 @@ def root_joint_depth(airfoil, sec: dict, moment_ultimate, spar_slope, dihedral, 
     return depth - (6 * hw.brace_margin * hw.fitting_factor * moment_ultimate / (hw.brace_strength * t)) ** 0.5
 
 
-def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate) -> dict:
+def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate, strip_force_1g=None) -> dict:
     """
     The constraints (`constraints`, >= 0) at the end of each cap layer above the first (params["cap_ends"]), named
     "..._at_cap_ends": every one that the caps' layers enter, on the side of the end where it is the harder to meet.
@@ -1204,11 +1313,12 @@ def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate)
     airfoils = [geo.wing_airfoil_at(params, ends[i]) for i in range(n)]
     chord = np.array([np.sum(hat * chords) for hat in hats])
     shear = np.array([np.sum(hat * shear_1g) for hat in hats])
+    strip_force = None if strip_force_1g is None else np.array([np.sum(hat * strip_force_1g) for hat in hats])
     moment = moment_1g[0] - ws["spar_length_factor"] * ws["half_span"] * np.array([np.sum(i * shear_1g) for i in integrals])
 
     def at(layers):
         sec = section(airfoils, chord, ws["settings"], {**variables, "cap_layers": layers}, params["spar_x_over_c"])
-        return constraints(sec, variables, moment, n_ultimate * moment, n_ultimate * shear, 0 * chord)
+        return constraints(sec, variables, moment, n_ultimate * moment, n_ultimate * shear, 0 * chord, strip_force_1g=strip_force)
 
     outboard, inboard = at(onp.arange(n) + 1.0), at(onp.arange(n) + 2.0)
     # A layer that has gone (its end at the root) asks for no room: what it hurts counts by its share of the root's
@@ -1273,6 +1383,7 @@ def wing_structure(params: dict) -> dict:
         wing_sweep=params.get("wing_sweep", 0.0),
         EI=sec["EI"],
         GJ=sec["GJ"],
+        **(dict(shear_center_x_over_c=sec["cell"]["shear_center"]) if "cell" in sec else {}),
         parts={f"wing_{name}": part for name, part in sec["parts"].items()},
         spar_x_over_c=params["spar_x_over_c"],
         spar_length_factor=factors["spar"],

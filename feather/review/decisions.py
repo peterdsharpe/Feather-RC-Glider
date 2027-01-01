@@ -397,7 +397,7 @@ def _tail_lift(params: dict, perf: dict) -> float:
 
     from feather import transition
 
-    V, alpha, elevator, airplane = _glides(params, perf, (1.0,))[0]
+    V, alpha, elevator, airplane, _ = _glides(params, perf, (1.0,))[0]
     airplane = airplane.with_control_deflections(deflections_deg=dict(Elevator=elevator))
     return float(transition.wing_analysis(params, model_size="medium")(airplane=airplane, op_point=asb.OperatingPoint(velocity=V, alpha_deg=alpha)).run()["wing_aero_components"][1].L)
 
@@ -537,20 +537,20 @@ def held(params: dict, perf: dict, settings) -> dict:
 
 
 def _glides(params: dict, perf: dict, ratios) -> list:
-    """(speed, alpha, elevator, airplane as it flies there without deflections) at the optimizer's glides of `ratios` times the least-sink speed."""
+    """(speed, alpha, elevator, airplane as it flies there without deflections, path angle) at the optimizer's glides of `ratios` times the least-sink speed."""
     import aerosandbox.numpy as np
 
     from feather import design as d
 
     design, structure = d.make_design(params), d.wing_structure_of(params)
     V = [perf["speed"], *perf["envelope_speeds"], *perf["polar_speeds"]]
-    alphas, elevators = ([perf[k], *perf[f"envelope_{k}s"], *perf[f"polar_{k}s"]] for k in ("alpha", "elevator"))
+    alphas, elevators, gammas = ([perf[k], *perf[f"envelope_{k}s"], *perf[f"polar_{k}s"]] for k in ("alpha", "elevator", "gamma"))
     out = []
     for ratio in ratios:
         i = int(np.argmin(np.abs(np.array(V) / perf["speed"] - ratio)))
         twist, camber = d.flight_shape(design, structure, V[i], alphas[i], 1.0)
         airplane = d.deformed_airplane(design, twist, np.array(perf["deflection"]), camber)
-        out.append((V[i], alphas[i], elevators[i], airplane))
+        out.append((V[i], alphas[i], elevators[i], airplane, gammas[i]))
     return out
 
 
@@ -605,7 +605,7 @@ def tail_map(params: dict, perf: dict, angles=(30, 32, 34, 36, 38, 40, 42, 46, 4
         for size in sizes:
             other = dict(params, vtail_dihedral=float(angle), vtail_chords=(np.array(params["vtail_chords"]) * size**0.5).tolist(), vtail_panel_span=params["vtail_panel_span"] * size**0.5)
             tail = geo.make_vtail(other)
-            rows["static_margin"].append(min(margin(tail, *glide) for glide in glides))
+            rows["static_margin"].append(min(margin(tail, *glide[:4]) for glide in glides))
             rows["roll_control"].append(float(asked * size * np.sind(angle) ** 2))  # Its arm and its aspect ratio are held
             rows["boom_twist"].append(float(perf["boom_twist"] * torque(tail) / base))
         for k, v in rows.items():
@@ -618,7 +618,6 @@ def dihedral_line(params: dict, perf: dict, angles=(0, 3, 6, 9, 12, 15, 18), rat
     import aerosandbox as asb
 
     from feather import design as d
-    from feather import hardware as hw
     from feather import transition
 
     analysis, out = transition.wing_analysis(params, model_size="medium"), dict(angles=[*angles, params["wing_dihedral"]], ratios=list(ratios), spiral=[])
@@ -626,12 +625,12 @@ def dihedral_line(params: dict, perf: dict, angles=(0, 3, 6, 9, 12, 15, 18), rat
     mass = d.make_design(params).mass_props_TOGW
     for angle in out["angles"]:
         row = []
-        for V, alpha, elevator, airplane in _glides(dict(params, wing_dihedral=float(angle)), perf, ratios):
+        for V, alpha, elevator, airplane, gamma in _glides(dict(params, wing_dihedral=float(angle)), perf, ratios):
             airplane = airplane.with_control_deflections(deflections_deg=dict(Elevator=elevator))
             airplane.xyz_ref = list(mass.xyz_cg)
             op_point = asb.OperatingPoint(velocity=V, alpha_deg=alpha)
             aero = analysis(airplane=airplane, op_point=op_point).run_with_stability_derivatives()
-            row.append(float(asb.get_modes(airplane, op_point, mass, aero, g=hw.g)["spiral"]["eigenvalue_real"]))
+            row.append(float(d.modes_on_path(airplane, op_point, mass, aero, gamma)["spiral"]["eigenvalue_real"]))
         out["spiral"].append(row)
     return out
 

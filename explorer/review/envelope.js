@@ -142,6 +142,6 @@
       traces: [line(q.speed, q.nominal, t.a, { line: { color: t.a, width: 2.3 } }), line(q.speed, q.bad, t.b, { line: { color: t.b, width: 2.3, dash: 'dash' } })],
       labels: [{ xs: q.speed, ys: q.nominal, text: 'nominal', color: t.a }, { xs: q.speed.filter(v => v < 7.3), ys: q.bad, text: 'bad case', color: t.b }], shapes: lines.shapes, ann: lines.ann, y: { range: [0, 6] } }] });
     div.insertAdjacentHTML('beforeend', table(['At', num('[m/s]'), num('q/q<sub>D</sub>, nominal'), num('Twist'), num('q/q<sub>D</sub>, bad case'), num('Twist')], a.map(x => row([upper(at[x.name].short), f(x.speed, 1), f(x.nominal, 2), over(x.nominal), f(x.bad, 2), over(x.bad)]))) +
-      `<p class="meta">One mode of twist, with the two divergence speeds of the vortex lattice. Bad case: balsa ${f(100 * E.bad_case.softer, 0)}% softer and the lift ${f(100 * E.bad_case.ahead, 0)}% of the chord farther forward. It takes the wing to twist about the spar; ${atLink('strength', 'loads-along', 'the sheet’s bending puts the axis farther forward')}, which makes the real feedback smaller as long as the sheet has not buckled.</p>`);
+      `<p class="meta">One mode of twist, with the two divergence speeds of the vortex lattice. Bad case: balsa ${f(100 * E.bad_case.softer, 0)}% softer and the lift ${f(100 * E.bad_case.ahead, 0)}% of the chord farther forward. The wing twists about one straight axis, which stands for the D-box with the film and the strip at the trailing edge: ${atLink('strength', 'loads-along', 'where it lies, and why')}.</p>`);
   }));
 })();
