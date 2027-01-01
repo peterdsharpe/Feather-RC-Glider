@@ -303,6 +303,8 @@ impl Renderer {
         let (grass, lines) = (crate::grass::Grass::new(&gpu, &layouts, level), AirLines::new(&gpu, &layouts));
         assets.need(&["model-feather.bin", "model-balsa.webp"]).await?;
         let airplane = Airplane::new(&gpu, &layouts, assets);
+        assets.need(&crate::pilot::FILES).await?;
+        let pilot = crate::pilot::Pilot::new(&gpu, &layouts, assets);
         breathe().await?;
         meanwhile();
         let trees = crate::trees::Trees::new(&gpu, &layouts, tools, level, assets).await?;
@@ -320,7 +322,9 @@ impl Renderer {
         ground.fill(&gpu, &shared.ground, assets).await?;
         breathe().await?;
         // As they are drawn: the ground last, as most of it is hidden by what stands on it
-        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(sky), Box::new(props), Box::new(stones), Box::new(airplane), Box::new(grass), Box::new(lines)];
+        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(sky), Box::new(props)];
+        layers.extend(pilot.map(|p| Box::new(p) as _));
+        layers.extend([Box::new(stones) as _, Box::new(airplane) as _, Box::new(grass) as _, Box::new(lines) as Box<dyn Layer>]);
         layers.extend(trees.map(|t| Box::new(t) as _));
         layers.push(Box::new(ground));
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);

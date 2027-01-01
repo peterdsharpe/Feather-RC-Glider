@@ -9,24 +9,54 @@ const STEEP: f32 = 0.3;
 
 /// Packs a file `<name>.bin`, and gives what will come back of it too. None if its bytes are not what its name says.
 pub fn pack(name: &str, bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    let word = |i: usize| bytes.get(4 * i..4 * i + 4).and_then(|b| b.try_into().ok()).map(|b| u32::from_le_bytes(b) as usize);
+    // Of a mesh: its head's bytes, then how many vertices and triangles' corners
+    let mesh = match name {
+        "world-props" | "pilot" => Some((12, word(0)?, word(1)?)),
+        "model-feather" => Some((bytes.len().checked_sub(28 * word(1)? + 4 * word(2)?)?, word(1)?, word(2)?)),
+        _ => None,
+    };
+    let mut back = bytes.to_vec();
+    if let Some((head, vertices, corners)) = mesh {
+        by_first_use(back.get_mut(head..)?, if name == "pilot" { 32 } else { 28 }, vertices, corners)?;
+    }
+    let parts = parts(name, &back, mesh)?;
+    Some((packed(&parts, &mut back), back))
+}
+
+/// Numbers a mesh's vertices anew, in the order in which its triangles come to them: nothing else depends on it, and most are then the next one.
+fn by_first_use(mesh: &mut [u8], width: usize, vertices: usize, corners: usize) -> Option<()> {
+    let (own, rest) = mesh.split_at_mut_checked(width * vertices)?;
+    let (mut order, mut new) = (vec![], vec![u32::MAX; vertices]);
+    for corner in rest.get_mut(..4 * corners)?.as_chunks_mut::<4>().0 {
+        let old = u32::from_le_bytes(*corner) as usize;
+        if *new.get(old)? == u32::MAX {
+            new[old] = order.len() as u32;
+            order.push(old);
+        }
+        *corner = new[old].to_le_bytes();
+    }
+    order.extend((0..vertices).filter(|old| new[*old] == u32::MAX));
+    let moved: Vec<u8> = order.iter().flat_map(|old| &own[width * old..width * (old + 1)]).copied().collect();
+    own.copy_from_slice(&moved);
+    Some(())
+}
+
+fn parts(name: &str, bytes: &[u8], mesh: Option<(usize, usize, usize)>) -> Option<Vec<Part>> {
     let number = |i: usize| bytes.get(4 * i..4 * i + 4).and_then(|b| b.try_into().ok()).map(|b| u32::from_le_bytes(b) as usize);
     let table = |from: usize, width: usize, rows: usize, columns: &[(u8, u8, Kind)]| {
         let own = bytes.get(from..from + width * rows)?;
         Some(Part::Table(width, rows, columns.iter().map(|&(at, count, kind)| Column { at, count, kind, shift: 0 }.fitted(own, width)).collect()))
     };
-    // A head of numbers, vertices, and triangles; then what is not worth the trouble
-    let mesh = |head: usize, width: usize, vertices: usize, columns: &[(u8, u8, Kind)], corners: usize| Some(vec![Part::Text(head), table(head, width, vertices, columns)?, Part::Corners(corners / 3)]);
+    let (head, vertices, corners) = mesh.unwrap_or_default();
+    let mesh = |width: usize, columns: &[(u8, u8, Kind)]| Some(vec![Part::Text(head), table(head, width, vertices, columns)?, Part::Corners(corners / 3)]);
     let mut parts = match name {
-        "world-props" => mesh(12, 28, number(0)?, &[(0, 3, F32), (12, 3, I8), (16, 2, F32), (15, 1, U8), (24, 4, U8)], number(1)?)?,
-        "model-feather" => {
-            let (vertices, corners) = (number(1)?, number(2)?);
-            mesh(bytes.len().checked_sub(28 * vertices + 4 * corners)?, 28, vertices, &[(0, 3, F32), (12, 2, I16), (16, 2, F32), (24, 1, U16), (26, 2, U8)], corners)?
-        }
+        "world-props" => mesh(28, &[(0, 3, F32), (12, 3, I8), (16, 2, F32), (15, 1, U8), (24, 4, U8)])?,
+        "model-feather" => mesh(28, &[(0, 3, F32), (12, 2, I16), (16, 2, F32), (24, 1, U16), (26, 2, U8)])?,
         "pilot" => {
-            let (vertices, corners) = (number(0)?, number(1)?);
-            let mut parts = mesh(12, 32, vertices, &[(0, 3, I16), (8, 3, I8), (12, 2, U16), (6, 1, I16), (11, 1, I8), (16, 4, U8), (20, 4, U8), (24, 4, I16)], corners)?;
-            let cards = 12 + 32 * vertices + 4 * corners + 100;
-            parts.extend([Part::Text(100), table(cards, 42, (bytes.len() - cards) / 42, &[(0, 18, I16), (36, 6, U8)])?]);
+            let mut parts = mesh(32, &[(0, 3, I16), (8, 3, I8), (12, 2, U16), (6, 1, I16), (11, 1, I8), (16, 4, U8), (20, 4, U8), (24, 4, I16)])?;
+            let cards = head + 32 * vertices + 4 * corners + 100; // Behind the table of kinds and his neck and eyes
+            parts.extend([Part::Text(100), table(cards, 42, bytes.len().checked_sub(cards)? / 42, &[(0, 18, I16), (36, 6, U8)])?]);
             parts
         }
         "world-heights-0" | "world-heights-1" | "world-heights-2" | "world-heights-3" => {
@@ -55,9 +85,7 @@ pub fn pack(name: &str, bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
     if rest > 0 {
         parts.push(Part::Text(rest));
     }
-    let mut back = bytes.to_vec();
-    let out = packed(&parts, &mut back);
-    Some((out, back))
+    Some(parts)
 }
 
 #[cfg(test)]
@@ -118,6 +146,16 @@ mod tests {
         let head = [20f32, 0.0, 0.0, 60.0, 2.0, 3.0, 1.0, 1.0, 15.0, 35.0];
         let wind = (0..3 * 2 * 3 * 400).map(|i| ((i % 20 * (i / 20 % 20)) as f32 * 0.7) as i16 + (dice(&mut seed) % 5) as i16 - 32000);
         same("air-wind", &head.iter().flat_map(|v| v.to_le_bytes()).chain(wind.flat_map(i16::to_le_bytes)).collect::<Vec<u8>>());
+    }
+
+    #[test]
+    fn a_mesh_has_its_vertices_in_the_order_of_their_use() {
+        let vertex = |k: u8| [k; 28];
+        let corners = [3u32, 1, 2, 2, 1, 3];
+        let file = [&[4, 6, 1].map(u32::to_le_bytes).concat()[..], &[0, 1, 2, 3].map(vertex).concat(), &corners.map(u32::to_le_bytes).concat()].concat();
+        let back = unpack(&pack("world-props", &file).expect("a mesh").0).expect("a mesh");
+        assert_eq!(back[12..12 + 4 * 28], [3, 1, 2, 0].map(vertex).concat());
+        assert_eq!(back[12 + 4 * 28..], [0u32, 1, 2, 2, 1, 0].map(u32::to_le_bytes).concat());
     }
 
     #[test]

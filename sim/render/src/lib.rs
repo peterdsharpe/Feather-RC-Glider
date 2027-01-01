@@ -12,6 +12,7 @@ pub mod gpu;
 pub mod grass;
 mod grass_heads;
 pub mod picture;
+pub mod pilot;
 pub mod probe;
 pub mod trees;
 mod trees_grow;
@@ -37,6 +38,7 @@ pub fn shaders() -> Vec<gpu::Source> {
         sky::SHADERS,
         terrain::SHADERS,
         props::SHADERS,
+        pilot::SHADERS,
         stones::SHADERS,
         squeeze::SHADERS,
         airplane::SHADERS,

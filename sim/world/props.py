@@ -7,7 +7,7 @@ import pyogrio
 import shapely
 from shapely.geometry import Point
 
-import church, cows, houses, pilot
+import church, cows, houses
 from colors import linear
 from layers import ORIGIN, OUT, RAW, write
 from shapes import Mesh, packed
@@ -81,6 +81,15 @@ def wood(mesh, place, angle, dice):
             tone = dice.uniform(0.7, 1.2)
             mesh.tube([at(u, -0.25 + dice.normal(0, 0.02), w), at(u, 0.25, w)], r, "planks", 5, tint=(0.30 * tone, 0.21 * tone, 0.13 * tone))
     mesh.box(at(0, 0, 1.32), (1.7, 0.42, 0.015), "tin", turn @ np.array([[1, 0, 0], [0, 1, 0.08], [0, -0.08, 1]]), tint=(0.3, 0.29, 0.28))
+
+
+def ribbon():
+    """Its place is made in the shader, by the wind; u along it, v across, both 0 to 1."""
+    mesh, n = Mesh(), 48
+    uv = np.array([(i / n, j) for i in range(n + 1) for j in (0, 1)], float)
+    tri = [t for i in range(n) for t in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))]
+    mesh.add(np.c_[uv, np.zeros(len(uv))], (0, 0, 1), uv, tri, "ribbon", tint=(0.70, 0.06, 0.02), number=0.5)
+    return mesh
 
 
 def camp(mesh):
@@ -205,5 +214,5 @@ if __name__ == "__main__":
         place = (a + b) / 2 + out * (0.7 if not g.contains(Point((a + b) / 2 + out)) else -0.7)
         wood(square(place), place, np.arctan2(*(b - a)[::-1]), dice)
     camp(groups.setdefault("camp", Mesh()))
-    groups |= pilot.groups() | cows.groups()
+    groups |= {"ribbon": ribbon()} | cows.groups()
     write("world-props.bin", packed(groups, cows.herds(np.load(RAW / "cover.npy"), ground, dice)))

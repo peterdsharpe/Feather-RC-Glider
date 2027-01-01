@@ -910,7 +910,7 @@ def simulator(out: Path) -> dict | None:
     (folder / "unpack.js").write_bytes((module / "unpack.js").read_bytes())
     mark = lambda data: hashlib.sha256(data).hexdigest()[:12]  # Of what is in it: what a visitor has from an earlier release is not loaded again
     # As the simulator waits for them (sim/render/src/renderer.rs)
-    order = ["app.wasm", "page-", "flight-", "flow-", "sky-", "model-", "world-heights-", "world-cover", "plants-", "world.json", "air-", "world-props", "world-stones", "(?!world-color-)", ""]
+    order = ["app.wasm", "page-", "flight-", "flow-", "sky-", "model-", "pilot", "world-heights-", "world-cover", "plants-", "world.json", "air-", "world-props", "world-stones", "(?!world-color-)", ""]
     names.sort(key=lambda name: next(k for k, q in enumerate(order) if re.match(q, name)))
     parts = [[name, (folder / f"{name}.js").stat().st_size, 1, mark((folder / f"{name}.js").read_bytes())] for name in ("page", "unpack")]
     for name, data in [("app.wasm.gz", gzip.compress((module / "app_bg.wasm").read_bytes(), 9, mtime=0)), *((n, (assets / n).read_bytes()) for n in names)]:
