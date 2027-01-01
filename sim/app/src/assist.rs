@@ -5,7 +5,7 @@
 //! The help moves the same sticks as the pilot, through the same servos, sixty times a second, by what a small flight controller can know: the attitude, heading
 //! and rates (gyro and accelerometer), the load, the airspeed, the air's density, and the thrust, by the motor's speed and the airspeed.
 //!
-//! "Damped" is the stabilizer that the receiver's board can have (`GYRO`), as far as it is documented.
+//! "Damped" is the stabilizer of the receiver's board (`flight::gyro`).
 //!
 //! "Held" has two loops, state feedbacks as a linear-quadratic regulator has them for the flight's own answers to small sticks at 2.4 to 4.5 m/s, then moved by a
 //! search over flights in calm and rough air (`search` in the tests; to be run again for another design). The elevator holds a pitch, the known one of the
@@ -13,20 +13,12 @@
 //! holds a bank, that of the stick, or with the stick let go the one that brings the heading back. How fast it banks is the airplane's own limit: the first
 //! second of a turn is flown at full rudder.
 
-use flight::{airplane::ELEVATOR_THROW, Controls, Telemetry};
+use flight::{airplane::ELEVATOR_THROW, gyro, Controls, Telemetry};
 
 /// The throttle's mix to the elevator at so much throttle, and even from none: trailing edges down by so much [deg]. The most that still climbs, the stick let go,
 /// with the trim three and a half degrees off: `mix` of `sim/tables/hands_off.py`. Too little only lifts the nose; five degrees are a dive.
 const MIX: f64 = 1.0;
 const MIX_AT: f64 = 0.6;
-
-/// The stabilizer of the receiver's board, SR3X, which its versions with a "-G" have: a gyro on three axes, whose elevator and rudder work against the turning
-/// about theirs, before the mix of the V-tail. Each axis has a sensitivity of 0 to 125, and a switch on the transmitter chooses between none and two sets of them,
-/// for which a seller of airplanes with this board starts with 45 and 65. Its settings have nothing for leveling, for keeping a heading, or for giving way to
-/// the stick, so there is none of it here. What a sensitivity comes to is documented nowhere: here 100 is 0.61% of the stick's way for each deg/s, which is all
-/// that FlightStab gives (github.com/noobee/FlightStab, a small stabilizer whose code is public).
-/// Sources: Crossover-RX's "MXL-RX62E V3.0" and "Configuration Tool Instructions" (buzzardmodels.com), and MinimumRC's "Gyro Instruction".
-const GYRO: f64 = 0.0061 / 100.0;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Help {
@@ -112,7 +104,7 @@ fn wrapped(angle: f64) -> f64 {
 
 impl Assist {
     pub fn new(help: Help, speed: f64) -> Self {
-        Self { help, speed, gyro: 65.0, gains: HELD, learned: [0.0; 2], heading: None, extra: 0.0, rough: 0.0, throttle: 0.0 }
+        Self { help, speed, gyro: gyro::USUAL, gains: HELD, learned: [0.0; 2], heading: None, extra: 0.0, rough: 0.0, throttle: 0.0 }
     }
 
     /// The same help, as at the start of a flight.
@@ -132,10 +124,7 @@ impl Assist {
         let mixed = pilot.elevator - (MIX * pilot.throttle / MIX_AT).to_radians() / ELEVATOR_THROW;
         match self.help {
             Help::None => Controls { elevator: mixed.clamp(-1.0, 1.0), ..*pilot },
-            Help::Damped => {
-                let against = GYRO * self.gyro;
-                Controls { elevator: (mixed - against * t.pitch_rate as f64).clamp(-1.0, 1.0), rudder: (pilot.rudder - against * t.yaw_rate as f64).clamp(-1.0, 1.0), ..*pilot }
-            }
+            Help::Damped => gyro::stabilized(&Controls { elevator: mixed, ..*pilot }, [self.gyro; 2], [t.pitch_rate, t.yaw_rate].map(f64::from)),
             Help::Held => self.hold(pilot, t, dt, [bank, pitch, airspeed, push, pitching, yawing]),
         }
     }

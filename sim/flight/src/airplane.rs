@@ -685,6 +685,11 @@ impl Airplane {
         out
     }
 
+    /// How fast the nose turns up and to the right, in the airplane's own axes [deg/s]: what a gyro feels.
+    pub fn turning(&self) -> [f64; 2] {
+        [self.motion.rates.y.to_degrees(), self.motion.rates.z.to_degrees()]
+    }
+
     /// The elevator stick that holds the ruddervators at an elevator angle [rad, trailing edge down].
     pub fn stick_for(elevator: f64) -> f64 {
         (NEUTRAL.get().copied().unwrap_or(0.0) - elevator) / ELEVATOR_THROW

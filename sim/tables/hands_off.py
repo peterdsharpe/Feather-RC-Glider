@@ -6,12 +6,13 @@
 Does a design fly hands off? The simulator's airplane made of it flies glides, a climb and a turn with the sticks held where they are trimmed, a minute each, in calm
 air and in the gusts of 2 and 4 m/s of wind; and this judges the flights by a pilot's bounds, below. It also finds how much elevator to mix in with the throttle (`mix_of`).
 
-    sim/tables/hands_off.py design.json [more.json ...] [--feather CHECKOUT] [--out result.json]
+    sim/tables/hands_off.py design.json [more.json ...] [--feather CHECKOUT] [--gyro 65 [65]] [--out result.json]
 
 Each design needs its `.performance.json` beside it. Its tables are made by `aero.py` (some minutes and 2 GB a design; kept, so that they are made once)
 with the `feather/` of the checkout that the design's file lies in, or of `--feather`: here, with the checkout's `.venv`, or by the command in FEATHER_CLUSTER, which is given a
 shell command to run in a copy of this checkout elsewhere, and brings back what that wrote to `.scratch/`. The flights are flown here (a minute a design on 24 cores), by
-`sim/flight/examples/hands_off.rs`. It works from any folder; what it makes on the way is in `.scratch/hands-off/` of the checkout that this file is in.
+`sim/flight/examples/hands_off.rs`. With `--gyro`, the stabilizer of the receiver's board works too, at this sensitivity in pitch and yaw, 0 to 125
+(`sim/flight/src/gyro.rs`, which says what of it is known). It works from any folder; what it makes on the way is in `.scratch/hands-off/` of the checkout that this file is in.
 """
 
 import argparse
@@ -268,8 +269,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("designs", nargs="+", type=lambda p: Path(p).resolve(), metavar="design.json")
     parser.add_argument("--feather", type=lambda p: Path(p).resolve(), help="the checkout whose feather/ made the designs; else each the one that it lies in")
+    parser.add_argument("--gyro", nargs="+", type=float, default=[0.0], metavar=("PITCH", "YAW"), help="the sensitivity of the board's stabilizer, 0 to 125; one for both, or two")
     parser.add_argument("--out", type=Path, help="where all of it goes as JSON")
     args = parser.parse_args()
+    if len(args.gyro) > 2 or not all(0 <= g <= 125 for g in args.gyro):
+        parser.error("--gyro takes one or two numbers of 0 to 125")
+    gyro = [args.gyro[0], args.gyro[-1]]
     for design in args.designs:
         if not performance_of(design).exists():
             sys.exit(f"{performance_of(design)} is not there: the speeds and the loads are from it")
@@ -286,11 +291,11 @@ def main():
     for name, design, path in zip(names, args.designs, made):
         performance = json.loads(performance_of(design).read_text())
         speeds = [str(performance[k]) for k in ("speed", "turn_speed", "climb_speed")]
-        flown = subprocess.run(["nice", "-n", "19", ROOT / "sim/target/release/examples/hands_off", path, *speeds], capture_output=True, text=True)
+        flown = subprocess.run(["nice", "-n", "19", ROOT / "sim/target/release/examples/hands_off", path, *speeds, *map(str, gyro)], capture_output=True, text=True)
         if flown.returncode:
             results[name] = dict(passes=False, fails=["cannot be flown: " + flown.stderr.strip().splitlines()[-1][:200]])
         else:
-            results[name] = judged(json.loads(flown.stdout))
+            results[name] = dict(judged(json.loads(flown.stdout)), gyro=gyro)
         r = results[name]
         print(f"{name}: {'PASS' if r['passes'] else 'FAILS ' + '; '.join(r['fails'])}")
         costs = [f"{key} {' and '.join(format(r[key][f'wind {w}']['sink'] / r[key]['trim']['sink'], '.2f') for w in WINDS)}" for key in STATES if key in r]

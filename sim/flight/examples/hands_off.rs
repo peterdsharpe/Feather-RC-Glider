@@ -1,14 +1,15 @@
 //! One design flown with the sticks held fixed: glides, the climb and a turn, in calm air and in wind, for `sim/tables/hands_off.py`, which makes its tables, judges
 //! what comes out here, and says what each flight is for.
 //!
-//!     cargo run --release -p flight --example hands_off -- tables.bin 2.37 3.0 4.05 > flights.json   # Speeds of the glide, the turn and the climb [m/s]
+//!     cargo run --release -p flight --example hands_off -- tables.bin 2.37 3.0 4.05 [65 65] > flights.json   # Speeds of the glide, the turn and the climb [m/s];
+//!         and the sensitivities of the board's gyro in pitch and yaw (`flight::gyro`), 0 to 125: none, if they are not given
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use flight::air::{Atmosphere, StillAir};
 use flight::airplane::{self, ELEVATOR_THROW, RUDDER_THROW, Steady, held};
-use flight::{Air, Airplane, Controls, FlatGround, Launch, Telemetry, Weather};
+use flight::{gyro, Air, Airplane, Controls, FlatGround, Launch, Telemetry, Weather};
 use glam::DVec3;
 use serde_json::{Value, json};
 
@@ -23,6 +24,9 @@ const GENTLE: f64 = 0.86;
 const SEEDS: u64 = 24;
 const CALM: StillAir = StillAir { elevation: 0.0 };
 
+/// Of the board's gyro.
+static SENSITIVITY: OnceLock<[f64; 2]> = OnceLock::new();
+
 struct State {
     name: &'static str,
     bank: f64,
@@ -31,11 +35,23 @@ struct State {
     trim: Option<(Steady, Controls, Airplane)>,
 }
 
+/// On by `dt` with the sticks held, and the gyro's work added to them in each of the board's frames.
+fn on(a: &mut Airplane, dt: f64, sticks: &Controls, air: &dyn Air) {
+    let sensitivity = SENSITIVITY.get().copied().unwrap_or_default();
+    if sensitivity == [0.0; 2] {
+        return a.step(dt, sticks, air, &FlatGround);
+    }
+    let frames = (dt * gyro::FRAMES).round().max(1.0);
+    for _ in 0..frames as usize {
+        a.step(dt / frames, &gyro::stabilized(sticks, sensitivity, a.turning()), air, &FlatGround);
+    }
+}
+
 /// Flies for `seconds` with the sticks held, or until it is down.
 fn fly(mut a: Airplane, controls: &Controls, air: &dyn Air, seconds: f64, rate: f64) -> Vec<Telemetry> {
     let mut out = vec![a.telemetry(air, &FlatGround)];
     for _ in 0..(seconds * rate).round() as usize {
-        a.step(1.0 / rate, controls, air, &FlatGround);
+        on(&mut a, 1.0 / rate, controls, air);
         let t = a.telemetry(air, &FlatGround);
         out.push(t);
         if is_down(&t) {
@@ -105,11 +121,15 @@ fn main() {
     let number = |k: usize| args.get(k).and_then(|a| a.parse::<f64>().ok()).expect("tables.bin and the speeds of the glide, the turn and the climb [m/s]");
     airplane::load(&std::fs::read(&args[0]).expect("the tables, unzipped")).expect("the tables");
     let (glide, turn, climb) = (number(1), number(2), number(3));
+    let sensitivity = if args.len() > 4 { [number(4), number(5)] } else { [0.0; 2] };
+    SENSITIVITY.set(sensitivity).expect("once");
     // At the speed, or at the nearest that has a steady flight: the sections' tables have small steps, over which single speeds have none
     let near = [1.0, 1.005, 0.995, 1.01, 0.99, 1.02, 0.98, 1.04];
     let state = |name, speed: f64, bank: f64, throttle, from| State { name, bank, from, trim: near.iter().find_map(|share| held(SEA_LEVEL, speed * share, bank.to_radians(), throttle)).map(|(s, c, mut a)| {
         a.ordinary = true;
-        (s, c, a)
+        // In the turn the gyro works against the turning itself: the sticks are held farther into it
+        let against = gyro::stabilized(&Controls::default(), sensitivity, a.turning());
+        (s, Controls { elevator: c.elevator - against.elevator, rudder: c.rudder - against.rudder, ..c }, a)
     }) };
     let states = [state("glide", glide, 0.0, 0.0, 50.0), state("fast", 3.0, 0.0, 0.0, 50.0), state("climb", climb, 0.0, 1.0, 30.0),
         state("climb60", GENTLE * climb, 0.0, 0.6, 30.0), state("turn", turn, 25.0, 0.0, 50.0)];
@@ -175,7 +195,7 @@ fn main() {
                 for k in 1..=(60.0 * MINUTE) as usize {
                     let t = a.telemetry(&CALM, &FlatGround);
                     let bank = (0.5 * wrapped(in_trim.heading as f64 - t.heading as f64)).clamp(-15.0, 15.0);
-                    a.step(1.0 / 60.0, &Controls { rudder: (0.04 * (bank - t.bank as f64) - 0.015 * t.yaw_rate as f64).clamp(-1.0, 1.0), ..with(0.0) }, &CALM, &FlatGround);
+                    on(&mut a, 1.0 / 60.0, &Controls { rudder: (0.04 * (bank - t.bank as f64) - 0.015 * t.yaw_rate as f64).clamp(-1.0, 1.0), ..with(0.0) }, &CALM);
                     if k % 3 == 0 {
                         flight.push(a.telemetry(&CALM, &FlatGround));
                     }
