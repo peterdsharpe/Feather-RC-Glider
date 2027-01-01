@@ -465,9 +465,9 @@ def test_build_sequence(name):
              "Top cap into the notches", "Lay a sandbag on the right half's top cap", "straightedge laid across two ribs", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
              "Join, standing on the tabs", "The twist, first check", "The halves against each other", "Drill the wing's two screw holes", "Cut the tabs off", "Bottom rib caps on", "At once turn the wing over", "The twist, second check", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
              "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Wipe thin epoxy on the bare foam", "Lay both pieces outer face up", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
-             "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the glide's trim", "Shell's top on", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
+             "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the trim for a glide", "Shell's top on", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
              "Slide the mount, wing and all", "its roll", "spread slow epoxy round the boom", "alike to both tail panels", "round the sleeve's rear edge", "Glue the cell's stop", "Range check", "Failsafe", "Controls, seen from behind", "CG once more", "Wait for calm air", "Launch into the wind",
-             "Trim, one change a launch", "Use power only")
+             "Trim it for", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "Climb at 60% throttle", "trim up 2 clicks")
     # What is covered later is abraded, wiped and chamfered while it can be reached
     in_order("Abrade the inner face of all four spar caps", "Glue the bottom spar cap", "lower front corner", "upper front corner", "Close the box on the jig")
     assert f"leaning {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")] and "no CA, into the brace's top and bottom edges" in text[at("Work slow epoxy")]
@@ -539,15 +539,17 @@ def test_build_sequence(name):
     bow = re.search(r"at ([\d.]+) mm the (rib caps|trailing-edge strip)'s factor of 1.5", text[at("Glue film to those two only")])
     assert float(bow[1]) == pytest.approx(min(over) / film_limits(params, perf)["assumed"] * sequence.film_frame(params)["bow"] * 1e3, abs=0.06)
     # The first flight, by the design's own numbers, and the page's limits
-    last, t, lim = part["First flight"][1], sequence.trim_clicks(params, perf), sequence.flight_limits(params, perf)
-    assert len(last) == (13 if leans else 9) and f"at {perf['speed']:.1f} m/s" in last[5] and f"most {perf['speed'] / 2:.1f} m/s" in last[4]
-    assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[8] and f"never over {lim['never']:.1f}" in last[8]
-    assert f"{(1 - sequence.WIND) * perf['speed']:.1f} in the most wind" in last[5] and f"{sequence.HAND * perf['LD']:.0f} m ahead, {(1 - sequence.WIND) * sequence.HAND * perf['LD']:.0f} in that wind" in last[5]  # The air meets it as fast in both
-    assert f"{t['down']} click" in last[6] and 1 <= t["down"] <= t["most"] and 0.1 < t["step"] < 0.5
+    last, t, lim, first = part["First flight"][1], sequence.trim_clicks(params, perf), sequence.flight_limits(params, perf), sequence.first_trim(params, perf)
+    v, LD = first["speed"], first["LD"]
+    assert len(last) == (17 if leans else 13) and 1.2 * perf["speed"] < v < lim["checked"] and f"at {v:.1f} m/s" in last[6] and f"most {v / 2:.1f} m/s" in last[4]
+    assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[11] and f"never over {lim['never']:.1f}" in last[11]
+    assert f"{(1 - sequence.WIND) * v:.1f} in the most wind" in last[6] and f"{sequence.HAND * LD:.0f} m ahead, {(1 - sequence.WIND) * sequence.HAND * LD:.0f} in that wind" in last[6]  # The air meets it as fast in both
+    quick, slow = (float(q) for q in re.search(r"Pass: ([\d.]+) to ([\d.]+) s between the marks", last[7]).groups())  # The speed is timed, not guessed
+    assert 0.9 * v < sequence.MARKS / slow < v < sequence.MARKS / quick < 1.1 * v and 0.1 < t["step"] < 0.5
 
 
 def test_the_first_flights_take_the_simulator_s_trims():
-    """With what the simulator found of the design: in wind it is trimmed for the faster glide, in clicks from least sink; the throttle's mix is the one it has flown, and is added to by halves of a degree, only if the nose goes very high. The speed never to exceed is the bad case's, and the D-box's twist test can raise it, never past the design's."""
+    """With what the simulator found of the design: the first glides are trimmed for its faster glide, between its trim and the design's; the throttle's mix is the one it has flown, and is added to only if the nose goes very high. The speed never to exceed is the bad case's, and the D-box's twist test can raise it, never past the design's."""
     from feather import structure
     from feather.analysis import structures
     from feather.drawings import sequence
@@ -558,16 +560,21 @@ def test_the_first_flights_take_the_simulator_s_trims():
     words = [len(step.removeprefix("[overnight] ").split()) for step in text]
     assert np.mean(np.array(words) <= 40) > 0.88 and max(n for n, s in zip(words, text) if "The twist, " not in s) <= 50
     mix, m = next(s for s in text if "Mix the throttle" in s), found["mix"]
-    assert f"{m['elevator']:g} deg at 60% throttle, NO MORE" in mix and 0 < m["elevator"] < m["too_much"]
-    # Never the whole difference of the climb's and the glide's trims: with that it dives (the simulator, 2027-01-01)
-    assert m["trim_off"] >= 1.5 and m["elevator"] + m["trim_off"] < found["climb60"]["elevator"] - found["fast"]["elevator"]
-    air = text.index(next(s for s in text if s.startswith("The mix, 50 m up")))
-    assert f"some {m['peak']:.0f} deg and settles near {5 * round(m['nose'] / 5)}, in a wide circle" in text[air] and "take 0.5 deg off" in text[air + 1] and "Only if it rises past 45 deg, add 0.5" in text[air + 1]
+    assert f"{m['elevator']:g} deg at 60% throttle, and never over {m['elevator'] + sequence.MIX_STEP:g}" in mix and 0 < m["elevator"] + sequence.MIX_STEP < m["too_much"]
+    # Past the most elevator that any steady climb at this throttle asks for, it dives (the simulator, 2027-01-01): the glide's trim, the mix, and an error of the trim stay under it together
+    first = sequence.first_trim(params, perf, found)
+    assert found["fast"]["elevator"] + m["elevator"] + m["trim_off"] <= m["most"] and m["trim_off"] > 1.5 + first["ours"] - first["theirs"]  # Whichever of the two models has the trim right
+    assert first["theirs"] < first["elevator"] < first["ours"] and any(f"{first['elevator']:.1f} deg out of the V, between our two models'" in s for s in text)
+    # Power only after the glide is timed, turned, saved and landed; near the ground little of it, and at once; the mix is judged from higher up
+    order = [text.index(next(s for s in text if w in s)) for w in ("Trim it for", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "First power", "Leave the motor on", "From 10 m up", "The nose goes past 45 deg", "To climb straight")]
+    assert order == sorted(order) and f"already at {found['first']['throttle']:.0%}" in text[order[5]] and found["first"]["throttle"] < m["throttle"] and found["first"]["lowest"] > 1
+    assert f"settles near {5 * round(m['nose'] / 5)}, in a wide circle" in text[order[7]] and "take 0.5 deg off" in text[order[8]] and f"{m['elevator'] + sequence.MIX_STEP:g} at most" in text[order[8]]
+    low = next(s for s in text if s.startswith("Set a low rate too"))  # Enough up for the design's turn from there
+    assert f"{sequence.LOW_RATE[0]:g} deg up" in low and sequence.LOW_RATE[0] > first["ours"] - perf["turn_elevator"]
     assert not any("1 deg more" in s for s in text)
-    wind, step = next(s for s in text if s.startswith("In any wind")), sequence.trim_clicks(params, perf)["step"]
-    ours, theirs = (int(v) for v in re.search(r"(\d+) clicks down from there \((\d+) in the simulator", wind).groups())
-    assert theirs == round((found["fast"]["elevator"] - found["glide"]["elevator"]) / step) and 6 < ours < theirs
-    assert sum("m/s of wind" in s and "does not hold itself" in s for s in text) == 1
+    assert any("In wind go back to 3.0 m/s" in s for s in text)
+    climb = next(s for s in text if s.startswith("Climb at 60% throttle"))
+    assert "At full power" in climb and "does not hold itself" in climb and ("in 4 m/s of wind" in climb) == (found["climb60"]["wind_4"][0] == 0)
     # Never faster than
     lim, condition = sequence.flight_limits(params, perf), dict(velocity=perf["speed"], alpha=perf["alpha"], elevator=perf["elevator"])
     assert lim["divergence"] == pytest.approx(structures.divergence_speed(d.make_design(params), condition, **structures.BAD_CASE))

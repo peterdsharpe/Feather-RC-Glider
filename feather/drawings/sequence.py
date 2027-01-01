@@ -27,7 +27,9 @@ WING_PARTS = ("Bench tests", "Trial pieces", "Jig", "D-box and ribs", "Joining t
 PARTS = (*WING_PARTS, "Pod and boom", "Tail, hinges and horns", "Linkage", "Balance, then glue the wing's mount", "First flight")  # Of the build, in their order: the linkage before the balance, for it weighs behind the CG
 WIND = 0.5  # Of the glide's speed, the most for a first flight (judged: it always makes headway home, and a gust as strong leaves it under the fastest glide checked)
 HAND = 1.8  # [m] Over the ground, of a launch (judged)
-CG_STEP, CG_STEPS = 2.0, 2  # [mm] By which the CG may go aft once it flies well, and how often: to there AeroSandbox's newest model leaves some 5% of margin at its worst speed (2027-01-01)
+LOW_RATE = (15.0, 5.0)  # [deg] Of the elevator, up and down, for the first flights (judged: a 25 deg turn asks some 14 up from the trim at 3 m/s; full up can buckle the D-box above `gentle`, and much down with the motor on dives)
+MIX_STEP = 0.5  # [deg] By which the throttle's mix is changed in flight, and the most that it may be raised (the simulator: near the ground 2.5 deg comes down where 1 deg climbs away, 2027-01-01)
+MARKS = 10.0  # [m] Between the two marks that the first glides are timed over (judged: the glide from the hand is some 23 m, its first 8 m not yet steady)
 STICK, SHRINK = 100, 140  # [deg C] of the iron, to tack the film's adhesive and to shrink the film (judged, usual for both; their labels win)
 
 
@@ -89,8 +91,9 @@ def flight_limits(params, perf) -> dict:
             gentle = structures.maneuvering_speed(pull["speed"], pull["load_factor"], 1 / used)
         else:
             gentle = most
-        _LIMITS[key] = dict(checked=checked, dive=dive, maneuvering=most, gentle=float(np.fmin(gentle, most)), divergence=apart[bad["balsa"]], never=float(never),
-                            measured=[(share, float(never) if share == bad["balsa"] else max(never, min(v / structure.AEROELASTIC_MARGIN, dive))) for share, v in apart.items()])
+        never, most, gentle = (float(np.floor(10 * v + 1e-9) / 10) for v in (never, most, np.fmin(gentle, most)))  # As they are printed: a limit is never rounded up
+        _LIMITS[key] = dict(checked=checked, dive=dive, maneuvering=most, gentle=gentle, divergence=apart[bad["balsa"]], never=never,
+                            measured=[(share, never if share == bad["balsa"] else max(never, float(np.floor(10 * min(v / structure.AEROELASTIC_MARGIN, dive)) / 10))) for share, v in apart.items()])
     return _LIMITS[key]
 
 
@@ -111,6 +114,16 @@ def trim_clicks(params, perf) -> dict:
     return dict(step=step, down=max(1, round((at(1.1) - at(1.0)) / step)), up=max(1, round((at(1.0) - at(0.9)) / step)), most=int((trims.max() - at(1.0)) / step))
 
 
+def first_trim(params, perf, hands_off=None) -> dict:
+    """What the first glides are trimmed for: a `speed` [m/s] clear of the stall, the simulator's faster glide (`hands_off`), or 1.25 times that of least sink; the `elevator` [deg, out of the V] to begin with,
+    between the design's own trim there (`ours`) and the simulator's (`theirs`), which has the wing's lift farther aft; and the `LD` there."""
+    speed = hands_off["fast"]["speed"] if hands_off else 1.25 * perf["speed"]
+    speeds, LDs = np.r_[perf["speed"], perf["envelope_speeds"]], np.r_[perf["LD"], perf["envelope_LD"]]
+    ours = float(np.interp(speed, *_trims(perf)))
+    theirs = hands_off["fast"]["elevator"] if hands_off else ours
+    return dict(speed=float(speed), elevator=(ours + theirs) / 2, ours=ours, theirs=theirs, LD=float(np.interp(speed, *(v[np.argsort(speeds)] for v in (speeds, LDs)))))
+
+
 def full_throttle_heat(params, perf) -> float:
     """What stays as heat in the motor, the ESC and the leads [W] at full throttle, at the speed of the design's own climb. The one number for it: the notes and the page."""
     from feather.analysis import mission
@@ -129,7 +142,7 @@ def throw_text(params, perf=None) -> str:
     fixed panel (`tail.rod_travel`)."""
     into, out = tail.rod_travel(params, 0.0)
     trim = float((perf or {}).get("elevator", np.nan))
-    way = f"; the glide's trim, {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V, is {abs(tail.rod_slide(params, -trim)):.2f} mm {'aft' if trim >= 0 else 'forward'}" if np.isfinite(trim) else ""
+    way = f"; the trim for least sink, {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V, is {abs(tail.rod_slide(params, -trim)):.2f} mm {'aft' if trim >= 0 else 'forward'}" if np.isfinite(trim) else ""
     return (f"+/-{tail.travel:g} deg from the fixed panel's plane, where the servo is centered: it draws the rod {into:.1f} mm forward to full throw into the V, and pushes it "
             f"{out:.1f} mm aft to full throw out{way}")
 
@@ -620,13 +633,14 @@ def _straps(params, perf) -> list:
 
 def _pushrods(params, perf, sheets, hands_off=None) -> list:
     """The steps for the pushrods, before the airplane is balanced: the wing's mount still slides on the boom, with the rods in its passages."""
-    guides, trim = tail.pushrod_guides(params), float((perf or {}).get("elevator", np.nan))
+    guides, first = tail.pushrod_guides(params), first_trim(params, perf, hands_off) if perf and "envelope_speeds" in perf else None
     rod = next(p for p in tail.pushrod_parts(params) if p.name == "pushrod_right").length()
     deg, ahead, loose = np.degrees(1 / tail.horn_hole_arm), tail.guide_distances(params), tail.loose_guides(params, GLUE_ROOM)
     step = trim_clicks(params, perf)["step"] if perf and "envelope_speeds" in perf else tail.trim_step * deg
     ahead_of = guides[0, 0] < tail.passage_end(params)  # Of the wing's mount: guide 1 goes on from the front, once the rods are through
     into, out = tail.rod_travel(params, 0.0)
     apart = f" Leave guide{'s' if len(loose) > 1 else ''} {' and '.join(map(str, loose))} loose: the wing's mount slides there." if loose else ""
+    apart += " None on the rear face of guide 1." if ahead_of else ""
     return [
         "Fit the linkage before the balance, for it weighs behind the CG. The shell's top stays off, the wing's mount loose on the boom, its tape peeled.",
         f"Cut two {tail.rod_diameter:g} mm carbon rods. Pass: {rod:.0f} mm long.",
@@ -637,8 +651,10 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
         "Servos centered, trims at zero, V-tail mix on. Tape both ruddervators in the plane of their fixed panels.",
         f"Bend the front wires: a hook through the servo's hole, then a V {tail.adjuster[2]:g} mm high, lying flat. Hook them in, and bind and CA them to the rods as they lie. Peel the tape. Pass: neither ruddervator moves.",
         f"Throws: set {tail.travel:g} deg either way on the transmitter. Pass: the servo draws the rod {into:.1f} mm forward to full throw into the V, and pushes it {out:.1f} mm aft to full throw out.",
+        *([f"Set a low rate too, for the first flights: elevator {LOW_RATE[0]:g} deg up and {LOW_RATE[1]:g} down, the rudder whole."] if hands_off else []),
         "Move the sticks. Pass: up elevator, both into the V; right rudder, the right one down and the left one up.",
-        (f"Set the glide's trim with the transmitter's sub-trim, by a card cut to its angle on the hinge. Pass: {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V." if np.isfinite(trim) else "Set the glide's trim with the transmitter's sub-trim, by a card on the hinge."),
+        (f"Set the trim for a glide at {first['speed']:.1f} m/s by the sub-trim and a card cut to its angle. Pass: {abs(first['elevator']):.1f} deg {'out of' if first['elevator'] >= 0 else 'into'} the V"
+         + (f", between our two models' {first['theirs']:.1f} and {first['ours']:.1f}: the timed glides decide." if hands_off else ".") if first else "Set the glide's trim with the transmitter's sub-trim, by a card on the hinge."),
         *_mix(params, hands_off),
         f"For more trim than the transmitter's (a click is about {step:.2f} deg), squeeze or open the V in the front wire with flat pliers: 0.1 mm is {0.1 * deg:.1f} deg, and it has {tail.adjuster_range:g} mm either way.",
     ]
@@ -650,7 +666,7 @@ def _mix(params, hands_off=None) -> list:
     if params.get("motor_down") is None or not (hands_off or {}).get("mix"):
         return []
     m = hands_off["mix"]
-    return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, NO MORE. With {m['too_much']:g} deg, an error of the glide's trim counted in, it dives into the ground in the simulator.",
+    return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, and never over {m['elevator'] + MIX_STEP:g}. With more, and a glide trimmed too fast, it dives into the ground in the simulator.",
             "The spinner off, open the throttle. Pass: both ruddervators go down by that, by the card, and come back."]
 
 
@@ -676,29 +692,30 @@ def _first_flight(params, perf, hands_off=None) -> list:
     ]
     if not perf or "envelope_speeds" not in perf:
         return out + ["Wait for calm air. Launch over long grass by the mount, wings level, a little downward, at the glide's speed."]
-    speed, reach = float(perf["speed"]), HAND * float(perf["LD"])
-    t, lim = trim_clicks(params, perf), flight_limits(params, perf)
+    first, lim = first_trim(params, perf, hands_off), flight_limits(params, perf)
+    speed, reach, clicks = first["speed"], HAND * first["LD"], max(1, round(1.0 / trim_clicks(params, perf)["step"]))
+    slow, quick = (MARKS / (k * speed) for k in (0.93, 1.07))
     pull = f" Full up elevator: until the wing has flown, only under {lim['gentle']:.1f}, where the D-box's sheet stays flat; over {lim['maneuvering']:.1f}, never, and calm air only." if np.isfinite(lim["maneuvering"]) else ""
-    fast, gusts, mix = None, "", (hands_off or {}).get("mix")
-    if hands_off:
-        fast = hands_off["fast"]["speed"]
-        ours, theirs = (round(e / t["step"]) for e in (float(np.interp(fast, *_trims(perf))) - float(perf["elevator"]), hands_off["fast"]["elevator"] - hands_off["glide"]["elevator"]))
-        gusts = " or in 4 m/s of wind" if not hands_off["climb60"]["wind_4"][0] else ""
+    mix, gusts = (hands_off or {}).get("mix"), " or in 4 m/s of wind" if hands_off and not hands_off["climb60"]["wind_4"][0] else ""
     return out + [
         f"Wait for calm air, over long grass: smoke drifts, leaves hang still. Pass: wind at most {WIND * speed:.1f} m/s, half the glide's speed (judged).",
-        f"Launch into the wind by the mount, motor off, wings level, nose slightly down: push, no throw. Its airspeed at {speed:.1f} m/s: jog so fast in a calm, {(1 - WIND) * speed:.1f} in the most wind. Pass: it lands about {reach:.0f} m ahead, {(1 - WIND) * reach:.0f} in that wind.",
-        f"Trim, one change a launch. It stalls: {t['down']} click{'s' if t['down'] > 1 else ''} down, 10% faster. It dives: {t['up']} up, 10% slower. Pass: within {t['most']} clicks of the glide's trim. Past that, look for a wrong CG or a twist.",
-        *([f"In any wind, and for power, trim it for {fast:.0f} m/s: {ours} clicks down from there" + (f" ({theirs} in the simulator)" if theirs != ours else "") + ". At least sink gusts stall it."] if fast else []),
-        "Use power only once the glide is trimmed: half throttle, a few seconds, from the same launch; longer once the motor stays cool.",
+        f"Set two marks {MARKS:.0f} m apart, the first {MARKS - 2:.0f} m ahead of you, and film the glides from the side with a phone. In still air {MARKS / speed:.1f} s between them is {speed:.1f} m/s.",
+        f"Launch into the wind by the mount, motor off, wings level, nose slightly down: push, no throw. Run at {speed:.1f} m/s in a calm, {(1 - WIND) * speed:.1f} in the most wind. Pass: it lands about {reach:.0f} m ahead, {(1 - WIND) * reach:.0f} in that wind.",
+        f"Trim it for {speed:.1f} m/s, {clicks} clicks a launch: down if it is slow or stalls, up if it is fast or dives. Pass: {quick:.1f} to {slow:.1f} s between the marks, twice, in still air. Past {3 * clicks} clicks, look for a wrong CG or a twist.",
+        "Turn it, from the same launch: a third of the rudder, and a little up elevator. Pass: it banks gently, and comes level once you let go. If it does not turn, or steepens by itself, look for a twist.",
+        "If it mushes, or a wing drops: throttle closed, rudder centered, the stick a little forward. Once it flies, pull gently, never full.",
+        "Land it straight into the wind, motor off, wings level, at this trim, into long grass. Do not hold it off.",
         f"The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['never']:.1f}, or what the D-box's twist test allows.{pull} Nothing on board measures speed.",
         *([] if params.get("motor_down") is None else [
-            *([f"The mix, 50 m up, wings level, trimmed for {mix['from_speed']:.0f} m/s, the stick let go: open the throttle to {mix['throttle']:.0%} in 5 s. Pass: the nose rises to some {mix['peak']:.0f} deg and settles near {5 * round(mix['nose'] / 5)}, in a wide circle, {'right' if mix['turn'] > 0 else 'left'} in the simulator.",
-               "It does not rise, or the speed builds up: throttle closed, pull gently, and take 0.5 deg off the mix. Only if it rises past 45 deg, add 0.5."] if mix else []),
-            "To climb straight at 60%, hold the wings level with the rudder, and ease the stick forward: let go, it circles. Only if that takes more than a little rudder, and it glides straight, land and shim the motor.",
-            f"Climb at 60% throttle. At full power{gusts} it does not hold itself: it goes over unless you fly it." + (" Close the throttle over 2 s." if mix else "") + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
+            *([f"First power, only with the glide timed so: the same launch, nose level, the motor already at {hands_off['first']['throttle']:.0%} as it leaves the hand, nobody beside the propeller. Pass: it climbs away, its nose at most {5 * np.ceil(hands_off['first']['peak'] / 5):.0f} deg up.",
+               "Leave the motor on for 5 s at least, unless it dives: closed sooner, it has no height to glide from. Then close it over 2 s, and land.",
+               f"From 10 m up, open to {mix['throttle']:.0%} over 5 s, the stick let go. Pass: the nose rises to 25 to 45 deg and settles near {5 * round(mix['nose'] / 5)}, in a wide circle. Land after 20 s, and feel how warm the motor is.",
+               f"The nose goes past 45 deg: {MIX_STEP:g} deg more mix, {mix['elevator'] + MIX_STEP:g} at most. It does not rise, or the speed builds up: throttle closed, pull gently, never full, and take {MIX_STEP:g} deg off."] if mix else []),
+            "To climb straight, hold the wings level with the rudder" + (f", and ease the stick forward too, by {hands_off['climb60']['elevator'] - hands_off['fast']['elevator'] - mix['elevator']:.1f} deg at most: by the rudder alone it stalls" if mix else "") + ". Only if that takes much rudder, and it glides straight, shim the motor.",
+            f"Climb at 60% throttle. At full power{gusts} it does not hold itself: let go, it goes over, or past its top speed within seconds.",
             f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, the motor's leads through its gap, its thick side (notched) on the side it turns to, and the same screws back.",
             f"Fly it again. Still much rudder: the {pod.shims[-1]:g} deg shim."]),
-        *([f"Later, for a little less sink: {1e3 * float(d.make_design(params).mass_props_TOGW.mass) * CG_STEP / (tail.print_front(params) - x):.2f} g of clay on the tail's print moves the CG {CG_STEP:g} mm aft. Take 0.5 deg off the mix with it. Pass: pushed off its speed, it comes back by itself. {['Once', 'Twice'][CG_STEPS - 1]} at most."] if mix else []),
+        f"Later, high up and in calm air, trim up 2 clicks at a time for the least sink, at about {perf['speed']:.1f} m/s. It mushes: 4 clicks down. In wind go back to {speed:.1f} m/s: slower, gusts stall it.",
     ]
 
 
@@ -807,7 +824,7 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
         f"Slide the mount, wing and all, up to {fore:.0f} mm forward or {aft:.0f} aft: each mm aft brings the CG {b['per_slide']:.2f} mm forward on the wing. Pass: {b['x']:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g}, the wing square to the tail.",
         "Only if the slide runs out: nose ballast glued in the motor mount, between its webs.",
         "Mark the mount's place and its roll: both its ends on the boom, and one straight line along the boom's side and over the sleeve. Take the wing off.",
-        f"Slide the mount {GLUE_ROOM:g} mm aft, spread slow epoxy round the boom, {wing_mount.glue_ring:g} mm wide, just behind the front mark, off the rods, and slide it back. Pass: ends at their marks, the line in one, the rods still slide.",
+        f"Slide the mount {GLUE_ROOM:g} mm aft, spread slow epoxy round the boom, {wing_mount.glue_ring:g} mm wide, just behind the front mark, off the rods, and slide it back. Wipe off what it pushes ahead. Pass: ends at their marks, the line in one, the rods still slide.",
         "At once screw the wing on again, sight it from behind, and turn the mount. Pass: the wing stands alike to both tail panels.",
         f"Warm a drop of slow epoxy, and brush it round the sleeve's rear edge: it draws about {wing_mount.glue_ring:g} mm in. None between the ends, so that the mount can come off again. Leave the wing on until both have set.",
         *([f"Glue guide{'s' if len(loose) > 1 else ''} {' and '.join(map(str, loose))} now, in line with the others."] if loose else []),
