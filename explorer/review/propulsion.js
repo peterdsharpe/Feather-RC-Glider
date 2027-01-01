@@ -68,7 +68,7 @@
         ...Object.entries(q.lines).map(([k, rows]) => line(rows.map(x => x.diameter), rows.map(x => x[key]), k === 'molded' ? t.a : t.ink2, { line: { color: k === 'molded' ? t.a : t.ink2, width: 2.2, dash: k === 'molded' ? 'solid' : 'dash' }, customdata: rows.map(x => `${f(x.pitch, 1)} in of pitch: ${f(x.climb_rate, 2)} m/s, ${f(x.ascent, 0)} m`), hovertemplate: `${k}, %{x:.1f} in, %{customdata}<extra></extra>` })),
         ...q.blades.map(x => mark(x.propeller_diameter / 0.0254, x.full[key], t.ink2, x.name, { marker: { size: 9, color: t.ink2, symbol: 'diamond' }, hovertemplate: `${x.name} in: ${f(x.full.climb_rate, 2)} m/s, ${f(x.full.ascent, 0)} m, ${f(x.full.current, 1)} A<extra></extra>` })),
         mark(mine, own[key], t.b, 'as designed', { marker: { size: 13, color: t.b } })],
-      ann: [...(key === 'ascent' ? q.blades.map(x => label(x.propeller_diameter / 0.0254, x.full[key], short[x.key], t.ink2, at[x.key])) : []),
+      ann: [...(key === 'ascent' ? q.blades.filter(x => !(n && x.key === 'hyperflight')).map(x => label(x.propeller_diameter / 0.0254, x.full[key], short[x.key], t.ink2, at[x.key])) : []),
         ...Object.entries(q.lines).map(([k, rows]) => { const x = rows[key === 'ascent' ? rows.length - 1 : 0]; return label(x.diameter, x[key], k, k === 'molded' ? t.a : t.ink2, key === 'ascent' ? { xanchor: 'right', xshift: 0, yanchor: k === 'molded' ? 'bottom' : 'top', yshift: k === 'molded' ? 8 : -8 } : { xanchor: 'left', xshift: 4, yanchor: k === 'molded' ? 'bottom' : 'top', yshift: k === 'molded' ? 8 : -8 }); })],
     });
     const all = key => [...q.blades.map(x => x.full[key]), ...Object.values(q.lines).flat().map(x => x[key]), own[key]];
