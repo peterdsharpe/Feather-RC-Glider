@@ -446,7 +446,7 @@ window.FeatherSimulator = (function () {
     help(level, own = true) {
       this.helped = level;
       if (own && !(this.lesson && this.lesson.help != null)) this.prefs.help = level;
-      this.controls.reach = [0.6, 0.7, 1][level]; // A key is all or nothing: too much for the surfaces themselves
+      this.controls.reach = level === 2 ? 1 : 0.6; // A key is all or nothing: too much for the surfaces themselves
       if (this.known) this.trimTo();
       this.save();
     }

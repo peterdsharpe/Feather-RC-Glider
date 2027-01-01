@@ -20,7 +20,7 @@
 .fly .pfd .line { display: flex; gap: 14px; justify-content: center; margin-top: 3px; color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fly .pfd .line b { color: var(--ink); font-weight: 600; }
 .fly .rail { position: absolute; right: 10px; top: 10px; width: 276px; max-height: calc(100% - 20px); overflow: hidden auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; }
-.fly .rail.more { scrollbar-width: thin; padding-right: 12px; margin-right: -8px; } /* Not even the smallest diagrams fit */
+.fly .rail.more { scrollbar-width: thin; width: 290px; right: 4px; } /* Not even the smallest diagrams fit */
 .fly .pane { position: relative; flex: none; }
 .fly .pane > button, .fly .chips button { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; padding: 2px 9px; font-size: 12.5px; line-height: 17px; font-weight: 600; text-align: left; white-space: nowrap; }
 .fly .pane > button span, .fly .chips button span { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; } .fly .pane > button span { color: var(--ink2); font-size: 12px; }
@@ -65,7 +65,7 @@
 .fly .touch.left { left: 14px; } .fly .touch.right { right: 14px; }
 /* A narrow window: the diagrams smaller, folded to their names and values until they are opened (flight.js), and over the row of instruments */
 @media (max-width: 1100px), (max-height: 560px) {
-  .fly:not(.thumbs) .rail { width: 222px; max-height: calc(100% - 200px); } .fly .pane canvas { zoom: 0.8; } .fly .tell { width: min(280px, calc(100% - 20px)); } .fly .tell > * { font-size: 13px; }
+  .fly:not(.thumbs) .rail { width: 222px; max-height: calc(100% - 200px); } .fly:not(.thumbs) .rail.more { width: 236px; } .fly .pane canvas { zoom: 0.8; } .fly .chips button { padding: 2px 7px; gap: 4px; font-size: 11.5px; } .fly .chips button::after { content: none; } .fly .tell { width: min(280px, calc(100% - 20px)); } .fly .tell > * { font-size: 13px; }
 }
 @media (min-height: 1200px) { .fly:not(.thumbs) .pfd, .fly:not(.thumbs) .rail, .fly:not(.thumbs) .sticks, .fly:not(.thumbs) .tell { zoom: 1.25; } }
 @media (max-height: 820px) { .fly:not(.full) .pfd { zoom: 0.86; } }

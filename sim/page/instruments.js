@@ -195,7 +195,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
   // Each with its name, whole and short; the heights that it can do with and would like [px]; and `now`, its one value, beside its name
   const PANES = [
     {
-      id: 'energy', name: 'Energy rate', short: 'Energy', h: [74, 100],
+      id: 'energy', name: 'Energy rate', short: 'Energy', h: [70, 100],
       teaches: 'Energy height is the height that the airplane would reach if it traded all its speed for height. Drag takes from it all the time. Only the motor and rising air add to it.',
       now: t => `${signed(t.vario, 2)} m/s`,
       draw(g, c, w, h, t, S) {
@@ -216,13 +216,13 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       },
     },
     {
-      id: 'sink', name: 'Sink over airspeed', short: 'Sink', h: [112, 164],
+      id: 'sink', name: 'Sink over airspeed', short: 'Sink', h: [100, 164],
       teaches: 'How fast the airplane sinks at each speed. The thin curve is for still air. Rising air lifts the whole curve, and sinking air lowers it: the thick curve is for the air that you are in, and the dot on it is your climb or sink without the motor. Above the zero line you climb. The dashed line starts at the wind’s speed and touches the thick curve at the best glide over the ground, which is faster in sinking air. The least sink here is about 0.22 m/s. At sea level it is 0.19: up here the thinner air adds some 9%, and in a calm morning the very smooth air adds 7%, as the flow over the wing stays laminar for longer and then separates.',
       now: t => `${fix(t.own_sink, 2)} m/s`,
       draw(g, c, w, h, t, S) {
         const k = t.known, box = { x: 34, y: 2, w: w - 44, h: h - 18 }, air = t.air || 0, past = S.recent(12), at = p => p.air - p.own_sink;
         const { X, Y } = axes(g, c, box, S.reach('sink x', [Math.min(0.85 * k.stall, 1.9), Math.max(4.6, 1.95 * k.stall)], [t.airspeed, ...past.map(p => p.airspeed)], [0, 14]),
-          S.reach('sink y', [-0.6, 0], [air - t.own_sink, air - k.least.sink, ...past.map(at)], [-5, 5]), [4, 4], '', 'm/s');
+          S.reach('sink y', [-0.6, 0], [air - t.own_sink, air - k.least.sink, (air - k.least.sink) / 0.58, ...past.map(at)], [-5, 5]), [4, 4], '', 'm/s');
         const curve = (rows, up) => rows.map(p => [X(p.V), Y(up - p.sink)]), moved = Math.abs(air) > 0.04;
         inside(g, box.x, box.y, box.w + 6, box.h, () => {
           stroke(g, [[box.x, Y(0)], [box.x + box.w, Y(0)]], c.ink2, 1);
@@ -241,16 +241,19 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           trail(g, c, past, p => [X(p.airspeed), Y(at(p))]);
         });
         const x = clamp(X(t.airspeed), box.x, box.x + box.w), y = clamp(Y(air - t.own_sink), box.y, box.y + box.h), from = clamp(Y(-t.own_sink), box.y, box.y + box.h);
-        if (moved && Math.abs(y - from) > 9) arrow(g, [x, from], [x, y + Math.sign(from - y) * 5], c.a);
+        if (moved && Math.abs(y - from) > 9) {
+          arrow(g, [x, from], [x, y + Math.sign(from - y) * 5], c.a);
+          const left = x > box.x + box.w - 70;
+          text(g, `air ${signed(air, 2)}`, x + (left ? -7 : 7), (from + y) / 2, c.a, { size: 10.5, weight: 600, align: left ? 'right' : 'left' });
+        }
         dot(g, x, y, 5, c.b, c.bg);
         const say = [[`Least sink ${fix(k.least.sink, 2)} at ${fix(k.least.V, 1)}`, c.good], k.go ? [`Best glide at ${fix(k.go.V, 1)}${Math.abs(k.go.wind) > 0.2 ? `, ${k.go.wind > 0 ? 'headwind' : 'tailwind'} ${fix(Math.abs(k.go.wind), 1)}` : ''}`, c.ink2] : ['This air carries it', c.ink2]];
-        if (moved) say.unshift([`Air ${signed(air, 2)}`, c.a]);
         if (k.banked && !k.banked.curve) say.unshift([`${k.banked.bank}° of bank: too steep to hold`, c.bad]);
         say.reverse().forEach(([s, color], i) => text(g, s, box.x + 4, box.y + box.h - 7 - 12 * i, color, { size: 10.5 }));
       },
     },
     {
-      id: 'lift', name: 'Lift over drag', short: 'Lift/drag', h: [118, 164],
+      id: 'lift', name: 'Lift over drag', short: 'Lift/drag', h: [106, 164],
       teaches: 'Lift divided by drag is the glide ratio: the dashed line marks the best one. In slow flight most of the drag comes from making lift (induced), in fast flight from the wing’s section (profile).',
       now: t => fix(clamp(t.lift_to_drag, -99, 99), 1),
       draw(g, c, w, h, t, S) {
@@ -279,7 +282,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       },
     },
     {
-      id: 'span', name: 'Along the span', short: 'Span', h: [76, 100],
+      id: 'span', name: 'Along the span', short: 'Span', h: [66, 100],
       teaches: 'Seen from behind. Blue: the angle of attack along the wing. Red: the angle at which each part stalls. In a turn the inner wing flies slower. The side that reaches the red line first will drop.',
       now: t => `${fix(t.alpha, 1)}°`,
       draw(g, c, w, h, t) {
@@ -297,7 +300,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       },
     },
     {
-      id: 'wing', name: 'Load on the wing', short: 'Load', h: [56, 78],
+      id: 'wing', name: 'Load on the wing', short: 'Load', h: [50, 78],
       teaches: 'The wing’s bend, to scale, seen from the front, and how much of the spar’s strength it uses, up to the red mark. The possible load grows with the square of the speed: pull gently when you are fast.',
       now: t => `${fix(100 * t.bending_share, 0)}%`,
       draw(g, c, w, h, t) {
@@ -313,19 +316,19 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       },
     },
     {
-      id: 'motor', name: 'Motor and battery', short: 'Battery', h: [66, 66],
+      id: 'motor', name: 'Motor and battery', short: 'Battery', h: [60, 60],
       teaches: 'What the motor draws from the battery, and how much is left. The voltage sags under load. A full battery climbs faster than the Performance tab says, which counts with its mean voltage. Keep the last tenth for the landing.',
       now: t => `${fix(100 * t.charge_left, 0)}%`,
       draw(g, c, w, h, t) {
         g.fillStyle = c.rule; g.fillRect(10, 2, w - 20, 7); g.fillStyle = t.charge_left < 0.15 ? c.bad : c.good; g.fillRect(10, 2, (w - 20) * clamp(t.charge_left, 0, 1), 7);
         [['Throttle', `${fix(100 * t.throttle, 0)}%`], ['Speed', `${fix(t.rpm, 0)} rpm`], ['Thrust', `${fix(1000 * t.thrust / 9.80665, 0)} g`], ['Voltage', `${fix(t.voltage, 2)} V`], ['Current', `${fix(t.current, 2)} A`], ['Power', `${fix(t.power, 1)} W`]].forEach(([n, v], k) => {
-          const x = 10 + (k % 3) * 88, y = 17 + Math.floor(k / 3) * 26;
-          text(g, n, x, y, c.ink2, { size: 10.5 }); text(g, v, x, y + 12, c.ink, { size: 12.5, weight: 600 });
+          const x = 10 + (k % 3) * 88, y = 16 + Math.floor(k / 3) * 24;
+          text(g, n, x, y, c.ink2, { size: 10.5 }); text(g, v, x, y + 11.5, c.ink, { size: 12.5, weight: 600 });
         });
       },
     },
     {
-      id: 'map', name: 'Map', short: 'Map', h: [120, 210],
+      id: 'map', name: 'Map', short: 'Map', h: [104, 210],
       teaches: 'The flight seen from above, north up, with the airplane in the middle: orange where it gained energy, blue where it lost energy, and wider where that went faster. To center a thermal, move the circle toward the wide orange part. “Air” draws the track in the air, as if there were no wind, so that a circle stays a circle: thermals drift with the wind too. “Ground” draws it over the ground. “Auto” zooms to the last 20 seconds of the flight. The wheel, − and + set a zoom of your own.',
       now: t => `${fix(t.distance, 0)} m away`,
       draw(g, c, w, h, t, S) {
@@ -338,11 +341,11 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         g.globalAlpha = 1; g.lineCap = 'butt';
         // A place: itself, or where it lies and how far, if it is off the map
         const place = (x, y, name, color, shape) => {
-          const dx = X(x) - w / 2, dy = Y(y) - h / 2, out = Math.max(Math.abs(dx) / (w / 2 - 7), Math.abs(dy) / (h / 2 - 7));
+          const dx = X(x) - w / 2, dy = Y(y) - h / 2, out = Math.max(Math.abs(dx) / (w / 2 - 7), Math.abs(dy) / (h / 2 - (dy > 0 ? 20 : 7)));
           if (out <= 1) return shape(X(x), Y(y));
           const [u, v] = [w / 2 + dx / out, h / 2 + dy / out], a = Math.atan2(dy, dx), left = dx < 0;
           arrow(g, [u - 9 * Math.cos(a), v - 9 * Math.sin(a)], [u + 4 * Math.cos(a), v + 4 * Math.sin(a)], color);
-          text(g, `${name} ${fix(Math.hypot(x - t.x, y - t.y), 0)} m`, clamp(u + (left ? 14 : -14), 10, w - 10), clamp(v + (Math.abs(dy) * w > Math.abs(dx) * h ? -14 * Math.sign(dy) : 0), 30, h - 20), color, { size: 10.5, align: left ? 'left' : 'right' });
+          text(g, `${name} ${fix(Math.hypot(x - t.x, y - t.y), 0)} m`, clamp(u + (left ? 14 : -14), 10, w - 10), clamp(v + (Math.abs(dy) * w > Math.abs(dx) * h ? -15 * Math.sign(dy) : 0), 30, h - 30), color, { size: 10.5, align: left ? 'left' : 'right' });
         };
         place(0, 0, 'launch', c.ink, (x, y) => { stroke(g, [[x - 6, y], [x + 6, y]], c.ink, 1.5); stroke(g, [[x, y - 6], [x, y + 6]], c.ink, 1.5); });
         if (S.target) place(S.target.x, S.target.y, 'ring', c.good, (x, y) => { g.beginPath(); g.arc(x, y, Math.max(3, S.target.r * px), 0, 7); g.strokeStyle = c.good; g.lineWidth = 1.6; g.stroke(); });
