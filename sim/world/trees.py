@@ -1,13 +1,11 @@
 """Every tree round Urnerboden, from swisstopo's open data: where the surface with its trees (swissSURFACE3D, 0.5 m) stands over the ground
 (swissALTI3D, 0.5 m), its peaks are tree tops, and the aerial picture (SWISSIMAGE, 2 m) and the crown's shape tell spruce from broadleaf.
 
-    python sim/world/trees.py out.bin.gz cache/     # On the cluster: some 6 GB to fetch, 40 GB of memory, ten minutes. rasterio, scipy, numpy
+    python sim/world/trees.py out/plants-trees.bin cache/     # On the cluster: some 6 GB to fetch, 40 GB of memory, ten minutes. rasterio, scipy, numpy
 
-What it writes, little endian: uint32 how many, float32 the side of the square round the origin [m], float32 the height above the sea of z = 0 [m], and
-float32 the step of z [m]; then for each tree uint16 x and y [side / 65536, from the south-west corner], uint16 z of its foot [steps],
-uint8 height [0.2 m], uint8 kind * 32 + crown radius [0.25 m]. Kinds: 0 spruce, 1 maple and other broadleaves, 2 larch, 3 shrub (green alder).
+What it writes, little endian: uint32 how many, float32 the side of the square round the origin [m]; then for each tree uint16 x and y [side / 65536,
+from the south-west corner], uint8 height [0.2 m], uint8 kind * 32 + crown radius [0.25 m]. Its foot is where the simulator's ground is. Kinds: 0 spruce, 1 maple and other broadleaves, 2 larch, 3 shrub (green alder).
 Nearest to the origin first."""
-import gzip
 import json
 import struct
 import sys
@@ -172,14 +170,11 @@ def write(t, out):
     print(len(t), "trees; of each kind", np.bincount(kind.astype(int)), "within 3 km", (np.hypot(t[:, 0] - HALF, t[:, 1] - HALF) < 3000).sum())
     for name, i in (("height", 3), ("radius", 4), ("steep", 5), ("rough", 6), ("green", 8)):
         print(name, [np.percentile(t[kind == k, i], [5, 25, 50, 75, 95]).round(2).tolist() for k in range(4) if (kind == k).any()])
-    low, step = 500.0, 0.05
-    record = np.zeros(len(t), [("x", "<u2"), ("y", "<u2"), ("z", "<u2"), ("height", "u1"), ("crown", "u1")])
+    record = np.zeros(len(t), [("x", "<u2"), ("y", "<u2"), ("height", "u1"), ("crown", "u1")])
     record["x"], record["y"] = (np.clip(t[:, k] / (2 * HALF) * 65536, 0, 65535) for k in (0, 1))
-    record["z"] = np.clip((t[:, 2] - low) / step + 0.5, 0, 65535)
     record["height"] = np.clip(t[:, 3] / 0.2 + 0.5, 1, 255)
     record["crown"] = kind * 32 + np.clip(t[:, 4] / 0.25 + 0.5, 2, 31)
-    with gzip.open(out, "wb", 9) as f:
-        f.write(struct.pack("<Ifff", len(t), 2 * HALF, low, step) + record.tobytes())
+    Path(out).write_bytes(struct.pack("<If", len(t), 2 * HALF) + record.tobytes())
     print(out, round(Path(out).stat().st_size / 1e6, 2), "MB")
 
 

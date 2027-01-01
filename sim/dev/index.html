@@ -2,6 +2,7 @@
 <style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } canvas { display: block; width: 100vw; height: 100vh; }</style>
 <canvas id="view"></canvas>
 <script src="/dist/app.js"></script>
+<script src="/dist/unpack.js"></script>
 <script type="module">
 // The module alone, without the page's instruments: for looking at the world. ?level=low: made for a small GPU.
 const canvas = document.getElementById('view'), query = new URLSearchParams(location.search);
@@ -12,13 +13,13 @@ if (query.has('least')) { // As on a graphics card that gives only what WebGPU p
 }
 try {
   const list = await fetch('/assets/list.json').then(r => (r.ok ? r.json() : [])).catch(() => []);
-  const load = async name => {
+  const unpack = featherUnpacker(), load = async name => {
     const answer = await fetch('/assets/' + name);
     if (/\.(jpg|png|webp|avif)$/.test(name)) return createImageBitmap(await answer.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
-    const body = name.endsWith('.gz') ? answer.body.pipeThrough(new DecompressionStream('gzip')) : answer.body;
-    return new Uint8Array(await new Response(body).arrayBuffer());
+    const bytes = new Uint8Array(await answer.arrayBuffer());
+    return name.endsWith('.pack') ? unpack(name, bytes) : bytes;
   };
-  const files = new Map(await Promise.all(list.map(async name => [name.replace(/\.gz$/, ''), await load(name)])));
+  const files = new Map(list.map(name => [name.replace(/pack$/, 'bin'), load(name)]));
   await wasm_bindgen({ module_or_path: '/dist/app_bg.wasm' });
   const { Simulator } = wasm_bindgen;
   window.told = [];

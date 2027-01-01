@@ -1,7 +1,7 @@
 """
-The flow on the wing's and the tail's surface, for the simulator's view of the forces: `sim/assets/flow-tables.bin.gz`.
+The flow on the wing's and the tail's surface, for the simulator's view of the forces: `flow-tables.bin`, for sim/pack.
 
-    python -W ignore sim/tables/flow.py .scratch/flow-tables.bin.gz && mv .scratch/flow-tables.bin.gz sim/assets/   # Seconds. Prints how well it agrees with the sections' cl and cd
+    python -W ignore sim/tables/flow.py [sim/tables/out/flow-tables.bin]   # Seconds. Prints how well it agrees with the sections' cl and cd
 
 Of the very sections that the airplane flies by (`aero.py`), from NeuralFoil's boundary layer at its 32 stations of each side: the pressure coefficient, 1 - (ue / V)^2, and the wall's
 shear stress over the dynamic pressure of the flight, cf (ue / V)^2, with cf from the momentum thickness and the shape parameter by Drela's closures (XFOIL's CFL and CFT), negative where the
@@ -12,7 +12,6 @@ The file, as `aero.py`'s: a header's length, the header, the tables; i8, each va
 deflection, angle of attack, Reynolds number, then the upper side's stations from the leading edge and the lower's. `sim/flight/src/airplane/flow.rs` reads it.
 """
 
-import gzip
 import json
 import struct
 import sys
@@ -80,7 +79,7 @@ def agreement(what, out, cl, cd, reynolds):
     print(f"\nFrom -2 to 8 degrees: cl off by {np.sqrt((off**2).mean()):.3f} rms, {np.abs(off).max():.3f} at most")
 
 
-def main(out=aero.ROOT / "sim" / "assets" / "flow-tables.bin.gz"):
+def main(out=aero.ROOT / "sim" / "tables" / "out" / "flow-tables.bin"):
     params = dsn.load_params(aero.DESIGN)
     settings, variables, x_spar = constructions.settings_of(params), constructions.variables_of(params), params["spar_x_over_c"]
     wing = np.zeros((2, len(aero.N_CRIT), len(WING_ETA), len(FLEX), len(ALPHA), len(WING_RE), 2 * N))
@@ -103,12 +102,12 @@ def main(out=aero.ROOT / "sim" / "assets" / "flow-tables.bin.gz"):
         blob += np.round(127 * np.sign(share) * np.sqrt(np.abs(share))).astype("i1").tobytes()
     header = dict(alpha=np.radians(ALPHA), n_crit=aero.N_CRIT, scale=SCALE, wing_eta=WING_ETA, flex=np.radians(FLEX), wing_reynolds=WING_RE, deflection=np.radians(DEFLECTION), tail_reynolds=TAIL_RE)
     head = json.dumps({**aero.numbers(header), "stations": N}, separators=(",", ":")).encode()
-    data = gzip.compress(struct.pack("<I", len(head)) + head + blob, 9, mtime=0)
+    data = struct.pack("<I", len(head)) + head + blob
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(out.name + ".part")
     part.write_bytes(data)
     part.replace(out)
-    print(f"\n{out}: {len(data) / 1e3:.0f} kB, {len(blob) / 1e3:.0f} unzipped; pressure from {wing[0].min():.1f} to {wing[0].max():.1f}, shear from {wing[1].min():.4f} to {wing[1].max():.4f}")
+    print(f"\n{out}: {len(data) / 1e3:.0f} kB; pressure from {wing[0].min():.1f} to {wing[0].max():.1f}, shear from {wing[1].min():.4f} to {wing[1].max():.4f}")
 
 
 if __name__ == "__main__":

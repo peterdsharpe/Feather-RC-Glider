@@ -32,6 +32,7 @@ import contextlib
 import csv
 import dataclasses
 import functools
+import gzip
 import hashlib
 import json
 import re
@@ -906,10 +907,13 @@ def simulator(out: Path) -> dict | None:
     (folder / "page.js").write_text(f"window.featherModule = () => {{\n{(module / 'app.js').read_text()}\nreturn wasm_bindgen;\n}};\n{page}")
     assets = SIMULATOR / "assets"
     names = [str(p.relative_to(assets)) for p in sorted(assets.rglob("*")) if p.is_file() and not p.name.startswith(".")] if assets.is_dir() else []
+    (folder / "unpack.js").write_bytes((module / "unpack.js").read_bytes())
     mark = lambda data: hashlib.sha256(data).hexdigest()[:12]  # Of what is in it: what a visitor has from an earlier release is not loaded again
-    parts = [["page", (folder / "page.js").stat().st_size, 1, mark((folder / "page.js").read_bytes())]]
-    for name, path in [("app.wasm", module / "app_bg.wasm"), *((n, assets / n) for n in names)]:
-        data = path.read_bytes()
+    # As the simulator waits for them (sim/render/src/renderer.rs)
+    order = ["app.wasm", "page-", "flight-", "flow-", "sky-", "model-", "pilot", "world-heights-", "world-cover", "plants-", "world.json", "air-", "world-props", "world-stones", "(?!world-color-)", ""]
+    names.sort(key=lambda name: next(k for k, q in enumerate(order) if re.match(q, name)))
+    parts = [[name, (folder / f"{name}.js").stat().st_size, 1, mark((folder / f"{name}.js").read_bytes())] for name in ("page", "unpack")]
+    for name, data in [("app.wasm.gz", gzip.compress((module / "app_bg.wasm").read_bytes(), 9, mtime=0)), *((n, (assets / n).read_bytes()) for n in names)]:
         pieces = [data[k : k + SCRIPT_BYTES] for k in range(0, len(data), SCRIPT_BYTES)] or [b""]
         for k, piece in enumerate(pieces):
             script = folder / (f"{name}.{k}.js" if len(pieces) > 1 else f"{name}.js")

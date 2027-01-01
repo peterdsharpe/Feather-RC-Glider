@@ -1,6 +1,7 @@
 """What the aerial picture shows and what is drawn as a thing of its own, or not at all, goes out of the ground's color: stones on the meadow, which
-come back as stones, and cars by the houses, which have driven off. After colors.py and cover.py: out/world-color-0.avif and -1, and
-out/world-stones.bin.gz: rows of four f32, the largest first: x and y, world axes, the greatest width [m], and a turn about the vertical [rad]."""
+come back as stones, and cars by the houses, which have driven off. After colors.py and cover.py: out/world-color-0-*.avif and -1-*, and
+out/world-stones.bin: rows of four f32, the largest first: x and y, world axes, the greatest width [m], and a turn about the vertical [rad], all in
+steps of 1/64, the width of 1/128."""
 import cv2, numpy as np
 
 from colors import PIXELS, filled, resized, save
@@ -80,7 +81,7 @@ if __name__ == "__main__":
         r, g, b = np.moveaxis(color, -1, 0)
         leaf = (np.clip((0.95 - r / g) / 0.15, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1))[..., None]
         color = color * (1 + leaf * np.array([0.14, -0.01, 0.28], np.float32))
-        save(k, color, (66, 60)[k])
+        save(k, color, (65, 59)[k])
         if k == 0:
             for name, (x, y) in {"church": (-440, -300), "meadow": (-60, -20)}.items():
                 i, j = round((y + half) / pixel), round((x + half) / pixel)
@@ -98,4 +99,5 @@ if __name__ == "__main__":
     all_ = np.c_[all_, dice.random(len(all_)) * 2 * np.pi].astype("<f4")
     all_ = all_[np.argsort(-all_[:, 2])]
     print(len(all_), "stones, by size", np.percentile(all_[:, 2], [0, 10, 50, 90, 100]).round(2))
-    write("world-stones.bin", all_.tobytes())
+    steps = np.array([64, 64, 128, 64], "<f4")
+    write("world-stones.bin", (np.round(all_ * steps) / steps).astype("<f4").tobytes())

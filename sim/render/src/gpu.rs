@@ -1,6 +1,8 @@
 //! The device, and short ways to make what every pass needs.
 
 use std::{
+    cell::RefCell,
+    collections::HashMap,
     sync::{Arc, Mutex, PoisonError},
     task::{Poll, Waker},
 };
@@ -30,7 +32,11 @@ pub struct Gpu {
     pub queue: wgpu::Queue,
     /// Of the canvas.
     pub screen: wgpu::TextureFormat,
+    /// What textures are made with (`tool`), by shader and format, and what squeezes them, by format: made once.
+    tools: Kept<(Source, wgpu::TextureFormat), wgpu::RenderPipeline>,
+    squeeze: Kept<wgpu::TextureFormat, wgpu::ComputePipeline>,
 }
+type Kept<K, P> = RefCell<HashMap<K, (wgpu::BindGroupLayout, P)>>;
 
 /// The vertex's number, as `@location(15)`: for what is drawn by `draw_indirect`, in place of `@builtin(vertex_index)`, with which Intel's driver
 /// (UHD Graphics, Chrome on Windows) hung in 4 of 11 starts, and without it in none of 70. For the builtin, Chrome has to hand the shader each
@@ -92,8 +98,27 @@ impl Default for Draw<'_> {
 }
 
 impl Gpu {
-    /// Waits until all that was asked of the GPU is done, pipelines compiled too. Between the steps of a long start: the browser draws its page meanwhile.
-    pub async fn breathe(&self) {
+    pub fn new(device: wgpu::Device, queue: wgpu::Queue, screen: wgpu::TextureFormat) -> Self {
+        Self { device, queue, screen, tools: Default::default(), squeeze: Default::default() }
+    }
+
+    /// A shader that fills a whole target of a format from what it reads, and its bindings' layout.
+    pub fn tool(&self, source: Source, bindings: &[wgpu::BindingType], format: wgpu::TextureFormat) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+        let make = || {
+            let label = source[0].0;
+            let layout = self.layout(label, wgpu::ShaderStages::FRAGMENT, bindings);
+            let pipeline = self.draw(Draw { label, source, layouts: &[&layout], into: Into::Target(format), ..Default::default() });
+            (layout, pipeline)
+        };
+        self.tools.borrow_mut().entry((source, format)).or_insert_with(make).clone()
+    }
+    /// What squeezes textures into a format of blocks.
+    pub(crate) fn squeezer(&self, format: wgpu::TextureFormat, make: impl FnOnce() -> (wgpu::BindGroupLayout, wgpu::ComputePipeline)) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+        self.squeeze.borrow_mut().entry(format).or_insert_with(make).clone()
+    }
+
+    /// Waits until all that was asked of the GPU until now is done, pipelines compiled too.
+    pub fn done(&self) -> impl Future<Output = ()> + 'static {
         let state = Arc::new(Mutex::new((false, None::<Waker>)));
         let done = state.clone();
         self.queue.on_submitted_work_done(move || {
@@ -103,12 +128,11 @@ impl Gpu {
                 waker.wake();
             }
         });
-        std::future::poll_fn(|context| {
+        std::future::poll_fn(move |context| {
             let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
             state.1 = Some(context.waker().clone());
             if state.0 { Poll::Ready(()) } else { Poll::Pending }
         })
-        .await
     }
 
     pub fn shader(&self, source: Source) -> wgpu::ShaderModule {

@@ -1,7 +1,7 @@
 """
-The airplane as the simulator flies it, from the design: `sim/assets/flight-tables.bin.gz`.
+The airplane as the simulator flies it, from the design: `flight-tables.bin`, for sim/pack.
 
-    python -W ignore sim/tables/aero.py .scratch/flight-tables.bin.gz && mv .scratch/flight-tables.bin.gz sim/assets/   # Some minutes, on 8 cores with 16 GB
+    python -W ignore sim/tables/aero.py [sim/tables/out/flight-tables.bin]   # Some minutes, on 8 cores with 16 GB
 
 Everything comes from `designs/feather.json`, its `.performance.json` and `feather`'s models: the sections that the air sees, by NeuralFoil
 (turbulent under the wing behind the spar), over the full circle; the masses and stiffnesses; the pod, by its outline; the motor, the cell and
@@ -9,7 +9,6 @@ the propeller; the limits. The file: the length of a JSON header (u32, little-en
 the order of the header's "tables". `sim/flight/src/airplane/tables.rs` reads it.
 """
 
-import gzip
 import json
 import struct
 import sys
@@ -287,7 +286,7 @@ def contacts(params):
     return [dict(name=n, at=at, kind=kind) for n, at, kind in points]
 
 
-def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz", saved=DESIGN):
+def main(out=ROOT / "sim" / "tables" / "out" / "flight-tables.bin", saved=DESIGN):
     """`saved`: the design's file, with its `.performance.json` beside it."""
     params = dsn.load_params(saved)
     performance = json.loads(saved.with_suffix(".performance.json").read_text())
@@ -316,11 +315,10 @@ def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz", saved=DESIGN):
     head += b" " * (-(len(head) + 4) % 4)
     data = struct.pack("<I", len(head)) + head + blob
     out.parent.mkdir(parents=True, exist_ok=True)
-    whole = gzip.compress(data, 9, mtime=0)
     part = out.with_name(out.name + ".part")
-    part.write_bytes(whole)
+    part.write_bytes(data)
     part.replace(out)
-    print(f"{out}: {len(whole) / 1e3:.0f} kB, {len(data) / 1e3:.0f} unzipped; header {len(head) / 1e3:.0f}")
+    print(f"{out}: {len(data) / 1e3:.0f} kB; header {len(head) / 1e3:.0f}")
 
 
 if __name__ == "__main__":

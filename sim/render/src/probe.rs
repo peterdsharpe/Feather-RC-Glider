@@ -29,7 +29,7 @@ pub async fn level(gpu: &Gpu, clock: &dyn Fn() -> f64) -> (Level, f64) {
     let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default() });
     let groups = sides.each_ref().map(|side| gpu.group("probe", &layout, &[TextureView(side), Sampler(&sampler)]));
     let mut times = Times::new(gpu);
-    gpu.breathe().await;
+    gpu.done().await;
     let (start, mut rounds, mut before) = (clock(), 0, clock());
     let mut took = vec![];
     while rounds < ROUNDS || clock() - start < LONG {
@@ -45,7 +45,7 @@ pub async fn level(gpu: &Gpu, clock: &dyn Fn() -> f64) -> (Level, f64) {
         times.end(&mut encoder);
         gpu.queue.submit([encoder.finish()]);
         times.submitted();
-        gpu.breathe().await;
+        gpu.done().await;
         times.arrived();
         let now = clock();
         if times.told() { took.append(&mut times.fresh) } else { took.push(now - before) }
