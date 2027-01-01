@@ -955,7 +955,7 @@ def _blade(params: dict) -> cq.Shape:
         thin = 2.6 * onp.sqrt(f) - 1.6 * f - 1.0 * f**4 + 0.12 * f  # A round nose, thickest at a third, a trailing edge of 0.12 of it
         thin = thin / thin.max()
         t = thick / 2 * ((1 - airfoil) * oval + airfoil * thin)
-        t[-1] = max(t[-1], 0.06 * thick)
+        t[-1] = max(t[-1], 0.06 * thick, 0.055)  # (A molded blade's edge is no thinner)
         camber = airfoil * blade_camber * (le - te) * 4 * f * (1 - f)
         chordwise = le + f * (te - le)  # Along the chord, positive towards the leading edge
 
@@ -1043,7 +1043,7 @@ def _spinner(params: dict, turn: float = 0.0) -> cq.Workplane:
         right = right.rotate((x_pin, 0, z_m), (x_pin, 1, z_m), turn)
         return right, right.rotate((0, 0, z_m), (1, 0, z_m), 180)
 
-    whole, groove = cone(R, L), cq.Solid.makeTorus(_spinner_radius(params, x_pin + blade_elastic["aft"]), blade_elastic["diameter"] / 2, cq.Vector(x_pin + blade_elastic["aft"], 0, z_m), cq.Vector(1, 0, 0))
+    whole, groove = cone(R, L), cq.Solid.makeTorus(_spinner_radius(params, x_pin + blade_elastic["aft"]), blade_elastic["diameter"] / 2 + 0.03, cq.Vector(x_pin + blade_elastic["aft"], 0, z_m), cq.Vector(1, 0, 0))
     shell = whole.cut(cone(R - spinner_wall, L - spinner_wall)).cut(cq.Workplane().add(groove))  # The groove for the blades' elastic: half its thickness deep
     for r, a in spinner_holes["at"]:
         shell = shell.cut(_rod(x_tip - 1, x_bell + 2, r * onp.cos(onp.radians(a)), z_m + r * onp.sin(onp.radians(a)), spinner_holes["diameter"] / 2))
