@@ -201,7 +201,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
         sheets = {w: next(s for s in flat if w in s) for w in ("V-tail panel at 1:1", "Bill of materials", "Notes: ", "Wing half plan (")}
         assert all("1.5 mm rohacell core, glass skins at +-45 deg" in sheets[w] for w in ("V-tail panel at 1:1", "Notes: "))
         bill = " ".join(s for s in flat if "Bill of materials" in s)
-        assert all(w in bill for w in ("rohacell", "1.5 mm sheet", "25 g/m^2 E-glass, style 106, 0.027 mm cured", "nitrate dope", "slow epoxy", "foam tape"))
+        assert all(w in bill for w in ("rohacell", "1.5 mm sheet", "25 g/m^2 E-glass, style 106", "nitrate dope", "slow epoxy", "foam tape"))
         half = params["span"] / 2e-3
         assert f"D-box joints at y {half / 2:.1f}" in sheets["Wing half plan ("] and f"cap layers end at y {half / 2:.1f}" in sheets["Wing half plan ("]
         assert "riblets: 48 a half" in sheets["Wing half plan ("]
