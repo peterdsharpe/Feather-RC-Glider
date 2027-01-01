@@ -20,7 +20,7 @@ GLUE = 0.1  # Two parts reach into each other by no more, in the mean over where
 SEVERAL = dict(film_top="a film is drawn as a surface", motor_bolts="four bolts", plate_screws="two screws", shell_screws="two screws", propeller_pins="two pins", battery_velcro="two patches")
 SMALL = dict(
     te_splice="its corners and ends are sanded to nothing", rib_cap="its aft end is sanded to a feather", le_strip="a groove for a rod of 0.5 mm", jig_nose_gauge="a nose of 0.5 mm radius",
-    hatch_="tape of 0.05 mm", cell_tongue="tape of 0.05 mm", belly_glass="a ply, drawn 0.08 mm thick",
+    hatch_="tape of 0.05 mm", cell_tongue="tape of 0.05 mm", belly_glass="a ply, drawn 0.06 mm thick",
     jig_cradle="a joint across a wing's surface of many strips", jig_rest_te="a pocket that runs out at its top")
 INSIDE = {("le_strip", "dbox"): "sanded to the sheets once it is glued", ("le_strip", "rib"): "as the sheets",
           ("dbox", "rib_cap"): "pressed into the sheet over the spar caps", ("dbox", "rib_joint"): "as the caps",

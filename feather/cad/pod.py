@@ -99,7 +99,7 @@ hatch_gap = 0.2  # Round the hatch in its opening, but along its sides, where it
 hinge_tape = dict(width=12.0, length=42.0, thickness=0.05, density=1200.0)  # Clear tape along the left side of the hatch, where it is straight (judged)
 hatch_tab = dict(width=12.0, down=8.0, over=9.0, film=16.0)  # Of the tape that shuts it on the right: along x, down the shell, over the hatch, and the smooth film under it that stays on the shell (judged)
 belly_ply = dict(glass=0.025, resin=0.025)  # On the belly, which lands: one ply of 25 g/m^2 glass and as much epoxy [kg/m^2] (judged)
-belly_drawn = 0.08  # The ply as it is drawn: twice as thick as it is, as the 3D view's points are rounded
+belly_drawn = 0.06  # The ply as it is drawn: half as thick again as it is, as the 3D view's points are rounded
 belly_height = 2.5  # Of that ply's edges over the pod's lowest line (judged)
 parting = 7.0  # Of the shell's two halves, over the boom's axis: low enough that the top one still reaches into the tail cone (judged)
 shell_lip = 1.5  # Of the lips inside the shell, at the halves' parting and round the hatch's opening, past the edge and behind it (judged)
