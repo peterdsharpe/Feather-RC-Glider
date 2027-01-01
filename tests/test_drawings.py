@@ -402,8 +402,8 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
             first = next(q for q in riblets if q["y"] == r["y"])  # The row of a station has its first riblet's; the other is as long, but for hundredths
             assert f"{r['y']:.1f}" in table and f"{first['x1'] - first['x0']:.1f}" in table and r["x1"] - r["x0"] == pytest.approx(first["x1"] - first["x0"], abs=0.05)
     notes = " ".join(s for s in flat if "Notes: " in s or "Notes (continued)" in s)
-    # The judged numbers to check, in words and with the source's values; no module's or variable's name
-    assert all(row[0] in notes and row[1] in notes for row in dr.to_check_rows("A")) and "0.25 deg; 0.5 at the most" in notes
+    # The judged numbers to check, in words and with the source's values; no module's or variable's name; a long one runs on to a second line
+    assert all(row[0][:36] in notes and row[1] in notes for row in dr.to_check_rows("A")) and "0.25 deg; 0.5 at the most" in notes
     assert not re.search(r"\b(cad|hw|hardware|constructions|feather)\.[a-z_]", notes), "a code name"
     # The steps name the sheets by their numbers
     assert "'Ribs, full size'" in notes and sum("Ribs, full size" in texts(f) for f in pages) > 1  # (Several sheets: by their title)
