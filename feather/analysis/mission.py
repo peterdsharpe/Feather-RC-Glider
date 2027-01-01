@@ -86,6 +86,10 @@ def powertrain(
     motor_resistance=hw.motor_resistance,
     battery_resistance=hw.battery_resistance,
     folding=False,
+    motor_kv=hw.motor_kv,
+    no_load_current=hw.motor_no_load_current,
+    diameter=None,
+    blades=(1.0, 1.0),
 ):
     """
     The steady operating point of battery, ESC, motor and propeller, at a throttle (ESC duty cycle,
@@ -93,6 +97,9 @@ def powertrain(
 
     `battery_voltage` is the open-circuit voltage of the cell [V]; `folding`: with the folding propeller. The rpm at which the motor torque
     [Drela] equals the propeller torque [UIUC] is found by bisection.
+
+    For other drives (feather.review.propulsion): `motor_kv` [rpm/V] and `no_load_current` [A] of another motor, `diameter` [m] of a propeller of the same shape,
+    and `blades`, what its CT and CP are times the data's. A gear of ratio G that passes a share e of the torque is a motor of Kv / G whose propeller has CP / e.
 
     Returns a dict of arrays, SI units: "rpm", "J", "thrust" [N], "motor_current", "motor_voltage",
     "battery_current" (without the avionics), "battery_power" (open-circuit voltage times battery
@@ -104,16 +111,17 @@ def powertrain(
     throttle, airspeed = onp.broadcast_arrays(
         onp.asarray(throttle, dtype=float), onp.asarray(airspeed, dtype=float)
     )
-    kv = hw.motor_kv * np.pi / 30  # [rad/s/V]
-    D = propulsion.propellers[bool(folding)][0]
+    kv = motor_kv * np.pi / 30  # [rad/s/V]
+    D0 = propulsion.propellers[bool(folding)][0]
+    D = D0 if diameter is None else diameter
     resistance = motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
 
     def state(n):  # n: revolutions per second
         rpm = 60 * n
         J = airspeed / onp.maximum(n * D, 1e-9)
-        CT, CP = propeller_coefficients(J, rpm, folding)
+        CT, CP = (x * k for x, k in zip(propeller_coefficients(J, rpm * (D / D0) ** 2, folding), blades))  # (The data's rpm stands for a Reynolds number, n D^2)
         motor_current = (throttle * battery_voltage - 2 * np.pi * n / kv) / resistance
-        motor_torque = (motor_current - hw.motor_no_load_current) / kv
+        motor_torque = (motor_current - no_load_current) / kv
         propeller_torque = CP / (2 * np.pi) * rho * n**2 * D**5
         return dict(
             rpm=rpm,

@@ -24,6 +24,7 @@
   const href = path => path.split('/').map(encodeURIComponent).join('/');
   const link = (path, text) => `<a href="${href(path)}">${esc(text || path)}</a>`;
   const tabLink = (id, text) => `<a href="#tab=${id}">${text}</a>`;
+  const atLink = (tab, id, text) => `<a href="#tab=${tab}&at=${id}">${text}</a>`; // To one thing of a tab, by its element's id
   const files = folder => pk.files[folder] || [];
   const size = b => (b > 1e6 ? `${f(b / 1e6, b > 1e7 ? 0 : 1)} MB` : `${f(b / 1e3, 0)} kB`);
   const upper = q => q.replace(/^./, c => c.toUpperCase());
@@ -210,7 +211,7 @@
       `<b>Landings:</b> only the wing’s mount is sized for them, on judged loads.`,
       weakness ? `<b>The limit load.</b> The wing was meant for ${f(L.n_limit, 1)} g with a factor of 1.5, but ${weakness}. What that leaves is ${f(pull.limit_load, 1)} g.` : '',
       pk.handling ? `<b>Hands:</b> ${f(pk.handling.tip, 0)} g on a wing tip breaks the outer spar${pk.handling.tip <= 1e3 * K.mass ? `, and the airplane weighs ${f(1e3 * K.mass, 0)} g` : ''}. ${tabLink('repairs', 'Repairs')} has the loads of the other parts.` : '',
-      heat() ? `<b>The motor’s temperature.</b> Full throttle makes ${f(heat().heat, 1)} W of heat inside the pod; how hot that gets is not computed.` : '',
+      heat() ? `<b>The motor’s temperature.</b> Full throttle makes ${f(heat().heat, 1)} W of heat inside the pod; how hot that gets is only ${atLink('propulsion', 'motor-heat', 'estimated, within wide bounds')}.` : '',
       DBOX ? `<b>The D-box,</b> the closed nose of the wing. ${DBOX}` : '',
       openBottom ? '<b>The open bottom.</b> Its drag is an estimate. What it does to the lift, the pitching moment, and the stall is not in the airfoil model, which sees no step.' : '',
       pk.hands_off ? '<b>Damp and heat:</b> not computed.' : '<b>Gusts,</b> damp, and heat: not computed.',
@@ -406,13 +407,13 @@
       div.insertAdjacentHTML('beforeend', `<div class="cards">
         ${card('Fastest climb', f(p.climb_rate, 2), 'm/s', `full throttle at ${f(p.climb_speed, 1)} m/s, ${f(p.climb_current, 1)} A`)}
         ${card('Height per charge', f(gentle.height, 0), 'm', `at ${f(gentle.throttle, 0)}% throttle, each climb with its glide down`)}
-        ${card('The same, full throttle', f(p.total_ascent, 0), 'm', `from ${f(10 * Math.round(motorRun / 10), 0)} s of it in all. Whether the motor stands the heat is not computed`)}
+        ${card('The same, full throttle', f(p.total_ascent, 0), 'm', `from ${f(10 * Math.round(motorRun / 10), 0)} s of it in all. How warm the motor gets is only estimated: ${atLink('propulsion', 'motor-heat', 'Propulsion')}`)}
         ${card('Time per charge', f(w.mission_cheapest.flight_time[1] / 60, 0), 'min', `in still air, climbing to ${f(w.mission_cheapest.heights[1], 0)} m at ${f(100 * w.cheapest.throttle, 0)}% throttle and gliding down`)}
         ${card('Climbs per charge', f(w.mission_cheapest.climbs[1], 1), '', `to ${f(w.mission_cheapest.heights[1], 0)} m, the same way`)}</div>`);
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Both climbs use this airplane’s own propeller${P.folding_propeller ? ' (the 5.5 × 3.3 in folder)' : ''}. The simpler model flies the wing as built, not as the air twists it, and takes its induced drag from AeroBuildup, not from a lifting line. The time and the climbs per charge are by the simpler model.</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">Both climbs use this airplane’s own propeller${P.folding_propeller ? ' (the 5.5 × 3.3 in folder)' : ''}. The simpler model flies the wing as built, not as the air twists it, and takes its induced drag from AeroBuildup, not from a lifting line. The time and the climbs per charge are by the simpler model. Where the cell’s power goes, and why the motor and the propeller match poorly: ${tabLink('propulsion', 'Propulsion')}.</p>`);
     });
     more(el, 'More: lift curve, turns at every bank, airfoil polars, span loads', box => TABS.aero(box, d));
-    more(el, 'More: climb at every throttle, and the power budget', box => TABS.power(box, d));
+    more(el, 'More: climb at every throttle, and flights per charge', box => TABS.power(box, d));
     if (active.some(q => q[1] !== null)) more(el, 'More: what holds the sink rate up', whatHoldsIt);
   };
 
@@ -700,7 +701,7 @@
         ['Strength of the aluminium plate in the root joint', `${f(j.plate_strength / 1e6, 0)} MPa, the least of 7075-T6 plate (to be checked against its certificate)`, `It needs ${f(j.plate_strength / 1e6 / j.plate_margin, 0)} MPa at that load${tooWeak(j.plate_margin, j.plate_asked)}. Another alloy, such as 6061, has little more than half the strength: too weak`, 'Buy it as 7075-T6 or T651, by name. The same trial joint']] : []),
       ...(mix ? [['How far the nose rises as the motor starts', `With ${f(mix.elevator, 1)}° of elevator mixed in at ${f(100 * mix.throttle, 0)}% throttle, from a glide at ${f(mix.from_speed, 0)} m/s, it goes up to ${f(mix.peak, 0)}° and settles near ${f(5 * Math.round(mix.nose / 5), 0)}°: by the simulator alone, the stick let go`, `Too little mix is a steep nose: ${f(mix.without, 0)}° with none, and it still climbs. Too much is a dive: with ${f(mix.too_much, 1)}° it goes into the ground. An error of the glide’s trim adds to it: with ${f(mix.trim_off, 1)}° of that, either way, it still climbs`, `The first climbs (${buildPart(/first flight/i)}). Change the mix by half a degree at a time; add to it only if the nose rises past ${f(5 * Math.ceil(mix.peak / 5), 0)}°`]] : []),
       ...(T_ ? [['The wing’s twist as built', 'Exactly as drawn', `${T_.one_half}° at the tip of one half only asks for about ${f(T_.rudder, 1)}° of rudder, and ${f(T_.sideslip, 1)}° of sideslip, to fly straight at least sink. ${f(T_.both, 0)}° more washout at both tips ${mms(T_.sink_more)}; ${f(T_.both, 0)}° less ${mms(T_.sink_more_up)}, and brings the tips nearer to their stall`, 'The incidence gauges on the jig; then the rudder trim of the first hand glides']] : []),
-      ...(w ? [['The propeller’s data and the motor', P.folding_propeller ? 'No data were found for the 5.5 × 3.3 in folding blades. Theirs are those that UIUC measured of two 9 in carbon folding propellers, brought to this pitch and size. The motor, with its ESC and leads, is a resistance fitted to one published static test, with another propeller' : 'UIUC’s data of this propeller; the motor, with its ESC and leads, is a resistance fitted to one published static test', `10% less thrust costs about ${f(0.1 * w.fastest.thrust * w.fastest.airspeed / (d.mass.total * 9.81), 2)} of the ${f(p.climb_rate, 2)} m/s of climb, and the height per charge nearly in proportion`, 'Pull and current at full throttle, held against a kitchen scale']] : []),
+      ...(w ? [['The propeller’s data and the motor', P.folding_propeller ? 'No data were found for the 5.5 × 3.3 in folding blades. Theirs are those that UIUC measured of two 9 in carbon folding propellers, brought to this pitch and size. The motor, with its ESC and leads, is a resistance fitted to one published static test, with another propeller' : 'UIUC’s data of this propeller; the motor, with its ESC and leads, is a resistance fitted to one published static test', `10% less thrust costs about ${f(0.1 * w.fastest.thrust * w.fastest.airspeed / (d.mass.total * 9.81), 2)} of the ${f(p.climb_rate, 2)} m/s of climb, and the height per charge nearly in proportion. By the shape of these blades it may be much less: ${atLink('propulsion', 'propeller-doubt', 'Propulsion')}`, 'Pull and current at full throttle, held against a kitchen scale']] : []),
       ...(I ? [['The current that the servos draw in the glide', `None: the ${f(1e3 * I.idle, 0)} mA assumed is for the receiver and idle servos (judged)`, `Each ${f(1e3 * I.extra, 0)} mA more costs ${f(I.minutes, 1)} min of the time per charge and ${f(I.height, 0)} m of the height`, 'Measure the battery’s current with the ruddervators at the glide’s trim']] : []),
       ['The sharpest leading edge that can be built', `${f(1e3 * L.leading_edge_radius_min, 1)} mm radius (judged)`, active.some(q => q[0] === 'leading_edge_radius') ? 'The airfoil is at this limit: a blunter nose costs sink' : 'The airfoil’s nose is blunter than this', 'Sand a trial piece, and measure it'],
       ['The thinnest rib tail that can be cut', `${f(1e3 * L.rib_tail_depth_min, 1)} mm of balsa (judged)`, dc('rib_tail_depth') === undefined ? 'Every rib is this deep at its rear end, and deeper from there to the spar: a deeper end costs next to nothing' : dc('rib_tail_depth') > 0.95 ? 'The ribs are at this limit: thicker tails cost sink' : 'The ribs are thicker than this', 'Cut a tapered trial strip'],
@@ -715,7 +716,5 @@
 
   ///// For explorer/review/*.js
 
-  // A link to one thing of a tab, by its element's id
-  const atLink = (tab, id, text) => `<a href="#tab=${tab}&at=${id}">${text}</a>`;
   window.Review = { add, TABS, kit, d, P, p, pk, L, K, S, R: d.review || {}, air, table, num, words, facts, link, href, tabLink, atLink, step, buildPart, sheet, more, bars, upper, minus, list, files, whichAir, dotted, slowest, fastest, LIMIT, REPOSITORY };
 })();
