@@ -291,7 +291,7 @@
       [toPart('vtail', 'Tail'), 'a V-tail on a carbon boom; its two ruddervators do all the steering'],
       [toPart('motor', 'Motor'), `Happymodel EX1103${P.folding_propeller ? `, with a ${toPart('propeller', 'folding propeller')}` : ''}`],
       [toPart('battery', 'Battery'), `one ${f(p.battery_capacity / 3.6, 0)} mAh LiPo cell`],
-      [toPart('brick', 'Radio'), 'Crossover-RX MXL-RX62E: receiver, 5 A speed controller, and two linear servos in one'],
+      [toPart('brick', 'Radio'), 'Crossover-RX MXL-RX62E-G: receiver, 5 A speed controller, two linear servos, and a 3-axis gyro in one'],
       ['<a href="#tab=build&at=hours">Work</a>', `about ${f(allHours, 0)} hours for the wing`],
     ])}<p>${tabLink('shape', 'See it in 3D')} · ${pk.simulator ? `${tabLink('fly', 'Fly it')} · ` : ''}${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')} · ${tabLink('design', 'Review the design')}</p></div></div>`);
     if (sizes()) block(el, sizes());

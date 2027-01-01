@@ -39,7 +39,7 @@ printed.
 Small RC gliders are usually thrown, or spun by a wing tip and released. Such a discus launch goes high, but it
 loads the airframe to about 30 g, and that costs weight. With a motor, no part has to survive a launch. The
 motor comes with Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick): the motor, and
-one board with a receiver, a speed controller, and two servos (the Crossover-RX MXL-RX62E, here “the brick”).
+one board with a receiver, a speed controller, two servos, and a 3-axis gyro (the Crossover-RX MXL-RX62E-G, here “the brick”).
 
 ## What it is optimized for
 

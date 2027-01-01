@@ -237,8 +237,8 @@
   };
 
   INSIDE.brick = el => rows(el, {
-    sets: 'Receiver, 5 A speed controller and two linear servos on one board of 32 × 24 mm. Separate parts of that kind weigh more with their wires.',
-    tried: 'A version with a gyro exists. It was not weighed against the sink that was paid for an airplane that is stable with the stick held.',
+    sets: 'Receiver, 5 A speed controller, two linear servos and a 3-axis gyro on one board of 32 × 24 mm. Separate parts of that kind weigh more with their wires.',
+    tried: 'The same board is sold without the 3-axis gyro. The airplane was sized to fly with the stick held without its help: no limit here counts on it.',
     changed: `The servos must each push ${f(pk.linkage.test, 0)} g over ${f(pk.linkage.needed_stroke, 1)} mm, ${f(1.5, 1)} times the computed load. If they do not, the tail’s throw at speed is what gives.`,
     sure: 'Mass: weighed. Force: not published, so it is the first thing to test.', see: [tabLink('build', 'Build'), tabLink('assumptions', 'Assumptions')],
   });

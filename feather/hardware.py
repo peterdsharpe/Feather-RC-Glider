@@ -113,8 +113,9 @@ propeller_static_thrust_test = dict(  # GWS EP-5030 on the EX1103 6000 kV, 1S [B
     voltage=3.5,
 )
 
-# Crossover-RX MXL-RX62E: a receiver with a 5 A ESC and two linear servos built in. The 3-axis gyro (SR3X) is
-# only on its "-G" versions. Still sold, $69.99 with the motor and propeller [Buzzard].
+# Crossover-RX MXL-RX62E-G: a receiver with a 5 A ESC, two linear servos and a 3-axis gyro (SR3X) built in. Peter has this version; the
+# one without the "-G" has no gyro. Still sold, with the motor and propeller too [Buzzard].
+brick_name = "Crossover-RX MXL-RX62E-G"  # Before the G stands the letter of the transmitter's protocol, such as -D-G for DSMX
 brick_mass = 4.30e-3  # [2023]; 4.32 g with its power lead [Buzzard], 4.28 g from its maker
 brick_size = (32.0e-3, 24.25e-3, 7.9e-3)  # Length, width, height [Buzzard]
 esc_current_max = 5.0  # A [Buzzard]
