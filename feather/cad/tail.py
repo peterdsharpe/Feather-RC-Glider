@@ -55,7 +55,7 @@ MM = 1e3  # Millimeters per meter
 ### Panel, in mm. Balsa comes in sheets of stock thickness, so the thickness does not scale with the panel;
 # nor do the hardware-driven sizes (horn, clearances).
 hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the tape (judged)
-bevel = 30.0  # Of the ruddervator's leading edge, from the sheet's normal, back from the taped face [deg] (judged: 5 past the travel)
+bevel = hw.vtail_bevel  # Of the ruddervator's leading edge, from the sheet's normal, back from the taped face [deg]
 travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
 gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
 horn_thickness = 1.2  # Spanwise
@@ -95,7 +95,7 @@ strap_strength = 0.67 * 440e6  # In tension, threads along it: woven glass at 50
 bond_strength = 3e6  # Of epoxy on sanded carbon or glass, pulled or sheared [Pa] (judged, low)
 
 ### Hinge, in mm (judged: the 2023 drawing names it, gives no sizes)
-hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (polypropylene film and its adhesive)
+hinge_tape = dict(width=hw.vtail_hinge_tape_width * MM, thickness=0.05, density=1200.0)  # Clear tape (polypropylene film and its adhesive)
 
 
 ### The panels' edges, in mm
