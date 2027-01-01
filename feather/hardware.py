@@ -194,7 +194,11 @@ pushrods_mass = 1.75e-3
 pod_mass = 5.5e-3
 # On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (1.9 g) and the block in the wing (0.9) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
-mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3  # As before the grip went, 0.35 g: the CAD weighed 0.2 more, and the sides that a hand holds took the rest
+mounts_growth_mass, pod_shell_fittings_mass = 0.9e-3, 0.2e-3  # With them the mounts are the CAD's 5.7 g, and the wires 0.85
+# Where those are (feather/cad on wing A): the pylon (2.06 g) and the block in the wing (0.59) stay with the wing, so far ahead of its spar; the motor's plate and mount (1.26), the
+# brick's tray with the cell's slot (1.77) and the wires (0.86) go with the pod, so far behind x_nose
+wing_mount_mass, wing_mount_x_spar, pod_mounts_x = 2.65e-3, -17.5e-3, 39.8e-3
+wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3
@@ -227,7 +231,10 @@ wing_joint_mass = dict(
 # - The small parts of the pod and tail not in their masses above: the battery's pad, a hatch, the
 #   antenna's routing, the linkages' exits, and the glue of the boom into the pod and of the tail into its
 #   mount:
-airframe_extras_mass = 1.1e-3  # An estimate
+airframe_extras_mass = 1.1e-3  # An estimate, on the designs before `feather.constructions`
+# On those, what the CAD draws: the wing's two nylon screws with their inserts, at the pylon; and the cell's bands and stop, the glass on the belly, the plate's, the shell's and the hatch's
+# screws, so far behind x_nose. And the glue that holds the boom in the pod, in the pylon and in the tail's adapter, a third each, with the cell's pad (judged)
+wing_screws_mass, pod_fastenings_mass, pod_fastenings_x, boom_glue_mass = 0.45e-3, 0.61e-3, 45.0e-3, 0.5e-3
 # - Clear tape where the airplane touches the ground (0.05 mm of polypropylene with its adhesive, as the hinges'), on what a
 #   landing wears: [mm] under the tail adapter, and at the tips' rear corners, both together. The pod's belly has its glass (feather/cad/pod.py)
 wear_tape = dict(tail=(20.0, 45.0), tips=(60.0, 15.0))  # (judged)
@@ -430,6 +437,14 @@ lw_asa_strength = 8.9e6  # LW-ASA's, as foamed (260 deg C, 45% flow), 8.91 MPa (
 vtail_lift_coefficient_max = 0.9
 ultimate_factor = 1.5  # CS 22.303
 ruddervator_travel = 25.0  # Each way [deg]
+# The panels' section (`geometry.vtail_section`), as feather/cad/tail.py draws it: the front edge a half circle, unless params["vtail_nose_length"] sands it to a
+# half ellipse that long; a skinned core's rear sanded from both faces, over so far (or params["vtail_rear_taper"]), to so thin, before the skins go on (judged).
+vtail_rear_taper, vtail_rear_thickness = 10e-3, 0.5e-3
+# What such a section does at Re 5,000 to 12,000. Okamoto, Yasuda and Azuma (J. Exp. Biol. 199, 1996) measured plates 1, 3, 5 and 10% thick near Re 10,000: one of 5% has
+# c_l 0.49 at 5 deg, then keeps 0.60 from 6.5 deg to 12, and 0.7 at 20 (read off the replot in J. Winslow's thesis, University of Maryland, 2016, fig. 2.5). XFoil and NeuralFoil
+# have that only if the flow off the nose turns turbulent early and closes again, at an n_crit of 3 to 4; at 9 it stays open from c_l 0.43 (5%) or 0.2 to 0.3 (7.6%) on. At 4 NeuralFoil's
+# lift is a tenth too high. Its drag is below the measured by 0.02, most of it those plates' square front edges (judged): a tenth more.
+vtail_section_n_crit, vtail_section_lift, vtail_section_drag = 4.0, 0.9, 1.1
 ruddervator_gap = 1e-3  # Clearance around moving parts, total
 
 ##### The wing constructions of feather.constructions (2026-12-27): A, A' (built up), H (hybrid), B', B (molded).
@@ -458,7 +473,7 @@ cap_stocks = {
     "rod 0.5 mm": dict(area=np.pi / 4 * 0.5e-3**2, height=0.5e-3, width=0.5e-3, mass_per_length=0.27e-3, bundled=True),
     "rod 0.7 mm": dict(area=np.pi / 4 * 0.7e-3**2, height=0.7e-3, width=0.7e-3, mass_per_length=0.60e-3, bundled=True),
     "rod 1.0 mm": dict(area=np.pi / 4 * 1.0e-3**2, height=1.0e-3, width=1.0e-3, mass_per_length=1.10e-3, bundled=True),
-    "strip 0.3 x 3 mm": dict(area=0.9e-6, height=0.3e-3, width=3e-3, mass_per_length=1.2e-3),
+    "strip 0.3 x 3 mm": dict(area=0.9e-6, height=0.3e-3, width=3e-3, mass_per_length=0.9e-6 * carbon_density),  # Its sellers list 1.2 g/m, which would be 1,330 kg/m^3
     "strip 0.5 x 3 mm": dict(area=1.5e-6, height=0.5e-3, width=3e-3, mass_per_length=2.3e-3),
 }
 # Let in flush at the wing's very front, in the seam of the D-box's sheets (A, A'): bare 6 lb/ft^3 balsa, sanded to a radius of some 0.5 mm, takes a dent

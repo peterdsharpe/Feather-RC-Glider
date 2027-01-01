@@ -68,7 +68,7 @@ def _geometry(dsn) -> dict:
     from feather import geometry as geo
 
     wing_af = geo.make_wing_airfoil(dsn.params)  # The root's
-    tail_af = geo.vtail_airfoil
+    tail_af = geo.tail_airfoil(dsn.params)
 
     def coordinates(af):
         return onp.array(af.to_airfoil(n_coordinates_per_side=80).coordinates, dtype=float).round(5).tolist()
@@ -86,7 +86,7 @@ def _geometry(dsn) -> dict:
         body=body,
         wing_airfoil=coordinates(wing_af),
         **tip,
-        vtail_airfoil=onp.array(tail_af.coordinates, dtype=float).round(5).tolist(),
+        vtail_airfoil=onp.array(getattr(tail_af, "airfoil", tail_af).coordinates, dtype=float).round(5).tolist(),
         wing_area=float(dsn.wing.area()),
         wing_span=float(dsn.wing.span()),
         wing_mac=float(dsn.wing.mean_aerodynamic_chord()),
@@ -167,7 +167,7 @@ def _airfoil(dsn, perf) -> dict:
                                         xtr_lower=transition.lower_transition(dsn.params))
         out["wing"][str(n_crit)] = {k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")}
     tail_Re = perf["reynolds"] * dsn.vtail.mean_aerodynamic_chord() / dsn.wing.mean_aerodynamic_chord()
-    r = geo.vtail_airfoil.get_aero_from_neuralfoil(alpha_deg=alphas, Re=tail_Re, model_size="medium")
+    r = geo.tail_airfoil(dsn.params).get_aero_from_neuralfoil(alpha_deg=alphas, Re=tail_Re, model_size="medium", xtr_lower=transition.lower_transition(dsn.params))
     out["vtail"] = dict(Re=float(tail_Re), **{k: jsonable(r[k]) for k in ("CL", "CD", "CM", "analysis_confidence")})
     return out
 

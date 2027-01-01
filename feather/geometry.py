@@ -27,6 +27,9 @@ Parameters (keys of `params`):
                                  from the root's (`wing_airfoil_at`). Without them, the root's airfoil throughout.
     vtail_chords                 Of each V-tail panel at `vtail_stations` [m]
     vtail_panel_span             Of each V-tail panel, along it from the boom axis [m]
+    vtail_tip_sheet_thickness    Optional: of the V-tail's core at the tip, sanded thinner from the boom's axis on (`vtail_core_thickness`) [m]
+    vtail_nose_length            Optional: how far back from the front edge the V-tail's sheet is sanded, to a half ellipse [m] (`vtail_section`)
+    vtail_rear_taper             Optional: how far ahead of the trailing edge the sanding of its rear starts [m]
     vtail_hinge_fraction         Of each V-tail chord ahead of the ruddervators' straight hinge line [-]
     vtail_adapter_wall           Of the printed tail adapter (`vtail_adapter`) [m]
     vtail_tab_depth              Of each panel's root tab in its socket in the adapter [m]
@@ -43,13 +46,12 @@ import numpy as onp
 from scipy.special import comb
 
 from feather import hardware as hw
+from feather.transition import TailSection, has_sheet_tail
 
 wing_n_stations = 11  # Of the analysis grid, by default: closer together toward the tip
 boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
 vtail_n_stations = 6  # Of each V-tail panel, root to tip
-# The panels are flat plates about 1% of their chord thick. At the tail's Reynolds number of about 10k, thin
-# sections all have nearly the lift slope of a flat plate, and NeuralFoil agrees with XFoil on NACA 0003 (with
-# NACA 0002, trims at large deflections fall onto a stalled branch).
+# A thin section: in the air of the 2023 design, whose panels are printed, and only an outline (for drawings, areas and masses) of those cut from sheet, which have `vtail_section`
 vtail_airfoil = asb.Airfoil("naca0003")
 # Of the 2023 V-tail, both panels together, along the panels (about 5.5)
 vtail_aspect_ratio_2023 = float(
@@ -507,6 +509,13 @@ def xsec_frames(wing: asb.Wing) -> tuple:
     return le, (te - le) / chords, (up - le) / chords
 
 
+def wing_mount_end(params: dict):
+    """x [m] where the wing's mount lets go of the boom, which is free from there to the tail: the pylon's rear end, `hardware.wing_pylon_tail` behind the spar (feather/cad/wing_mount.py);
+    on the designs before `feather.constructions`, the root's trailing edge."""
+    chord = params["wing_chords"][0]
+    return params["spar_x_over_c"] * chord + hw.wing_pylon_tail if has_sheet_tail(params) else chord
+
+
 def boom_diameters(params: dict, along):
     """
     The tail boom's outer and inner diameters [m] at `along` (0 at the nose, 1 at the tail): a tube like
@@ -632,10 +641,17 @@ def vtail_adapter(params: dict) -> dict:
     )
 
 
-def vtail_sheet_thickness(params: dict):
-    """Of the panels' sheet [m]: the core and its skins (`hardware.vtail_skins`)."""
+def vtail_core_thickness(params: dict, along=0.0):
+    """Of the panels' sheet, without its skins [m], at the fraction `along` of the panel's span from the boom's axis: sanded straight from "vtail_sheet_thickness" there to
+    "vtail_tip_sheet_thickness" at the tip, if the design has that."""
+    root = params["vtail_sheet_thickness"]
+    return root + along * (params.get("vtail_tip_sheet_thickness", root) - root)
+
+
+def vtail_sheet_thickness(params: dict, along=0.0):
+    """Of the panels' sheet [m] at the fraction `along` of their span: the core (`vtail_core_thickness`) and its skins (`hardware.vtail_skins`)."""
     skin = hw.vtail_skins.get(params.get("vtail_skin")) or dict(thickness=0)
-    return params["vtail_sheet_thickness"] + 2 * skin["thickness"]
+    return vtail_core_thickness(params, along) + 2 * skin["thickness"]
 
 
 def vtail_sheet_text(params: dict) -> str:
@@ -682,6 +698,43 @@ def vtail_moving_root_limit(params: dict):
     return vtail_stations(params)[1] * params["vtail_panel_span"] - hw.ruddervator_gap
 
 
+_SHEET_X = (1 - onp.cos(onp.linspace(0, onp.pi, 162)[1:-1])) / 2  # Where `vtail_section` fits its outline, x/c
+_SHEET_FIT = onp.linalg.pinv(onp.stack([comb(7, i) * _SHEET_X ** (i + 0.5) * (1 - _SHEET_X) ** (8 - i) for i in range(8)], axis=1))  # Kulfan's shapes: x^0.5 (1 - x) times Bernstein's
+
+
+def vtail_section(params: dict, chord, along=0.0) -> asb.KulfanAirfoil:
+    """
+    The V-tail's section at the fraction `along` of the panel's span, where its chord is `chord` [m] (numbers or expressions), as the air meets it, the ruddervator straight: the sheet with its skins, its front edge a half circle, or a half
+    ellipse `vtail_nose_length` long; its rear sanded from both faces over the last `vtail_rear_taper` to `hardware.vtail_rear_thickness` under the skins (a bare sheet's is only rounded
+    off). Its half thickness at `_SHEET_X` is fitted with Kulfan's shapes, whose weights are then a constant matrix times it: smooth in the chord and the thickness. The fit is within 0.5% of the chord. The hinge's gap
+    and the bevel behind it are left out.
+    """
+    t, core = vtail_sheet_thickness(params, along), vtail_core_thickness(params, along)
+    c = np.softmax(chord, 0.02, softness=1e-3)  # An iterate's chord can shrink to nothing
+    half = t / 2
+    nose = params.get("vtail_nose_length", half)
+    if params.get("vtail_skin"):
+        taper, edge = params.get("vtail_rear_taper", hw.vtail_rear_taper), (hw.vtail_rear_thickness + t - core) / 2
+    else:
+        taper, edge = params.get("vtail_rear_taper", half), half / 3  # (judged)
+    ahead = np.fmax(1 - _SHEET_X * c / nose, 0.0)  # Of the nose's end, over its length
+    aft = np.softmax(1 - (1 - _SHEET_X) * c / taper, 0.0, softness=0.02)  # Into the taper, over its length
+    z = half * (1 - ahead**2) ** 0.5 - (half - edge) * aft
+    weights = np.dot(_SHEET_FIT, z / c - _SHEET_X * edge / c)
+    return asb.KulfanAirfoil(name="V-tail's sheet", upper_weights=weights, lower_weights=-weights, leading_edge_weight=0.0, TE_thickness=2 * edge / c)
+
+
+def tail_airfoils(params: dict, stations) -> list:
+    """The V-tail's airfoils at `stations` [(chord, fraction of the span)]: `vtail_section`; NACA 0003 for the 2023 design's printed panels."""
+    return [vtail_section(params, *at) if has_sheet_tail(params) else vtail_airfoil for at in stations]
+
+
+def tail_airfoil(params: dict) -> asb.Airfoil:
+    """The V-tail's airfoil at the panel's mean chord, halfway out, to be analyzed alone: with its own aerodynamics, as in the airplane (`transition.TailSection`)."""
+    (airfoil,) = tail_airfoils(params, [(vtail_panel_area(params) / params["vtail_panel_span"], 0.5)])
+    return TailSection(airfoil) if has_sheet_tail(params) else airfoil
+
+
 def make_vtail(params: dict) -> asb.Wing:
     """
     The V-tail: two flat panels with chords `vtail_chords` at `vtail_stations` of `vtail_panel_span`, straight
@@ -701,7 +754,7 @@ def make_vtail(params: dict) -> asb.Wing:
     s = [0.0, s_moving, *[eta * span for eta in stations[1:]]]
     c = [chords[0], vtail_root_chord(params, s_moving), *[chords[k] for k in range(1, len(stations))]]
     n = len(s)
-    airfoil = vtail_airfoil  # Its transition free beside an open-bottomed wing too (`transition.section_model`)
+    airfoils = tail_airfoils(params, [(c[k], s[k] / span) for k in range(n)])
     xsecs = []
     for k in range(n):
         xsecs.append(
@@ -711,7 +764,7 @@ def make_vtail(params: dict) -> asb.Wing:
                 xyz_le=vtail_point(params, s[k], -h * c[k]),
                 chord=c[k],
                 twist_deg=params["vtail_incidence"],
-                airfoil=airfoil,
+                airfoil=airfoils[k],
                 control_surfaces=[
                     asb.ControlSurface(name="Elevator", symmetric=True, hinge_point=h),
                     asb.ControlSurface(name="Rudder", symmetric=False, hinge_point=h),

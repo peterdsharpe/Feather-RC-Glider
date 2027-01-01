@@ -99,7 +99,7 @@ hinge_tape = dict(width=6.0, thickness=0.05, density=1200.0)  # Clear tape (poly
 
 
 ### The panels' edges, in mm
-te_taper, te_thickness = 10.0, 0.5  # A skinned core's rear is sanded from both faces, over so far, to so thin, before the skins go on (judged)
+te_taper, te_thickness = hw.vtail_rear_taper * MM, hw.vtail_rear_thickness * MM  # A skinned core's rear is sanded from both faces, over so far, to so thin, before the skins go on (judged)
 
 
 blank_margin = 5.0  # Of a skinned panel's blank over its outline, but at the trailing edge, where the taper ends on the outline [mm] (judged)

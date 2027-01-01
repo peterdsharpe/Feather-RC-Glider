@@ -443,6 +443,12 @@ def divergence_dynamic_pressure(ws: dict, lift_slope):
 ##### The tail
 
 
+def vtail_areal_density(params: dict):
+    """Of the panels [kg/m^2]: of a core as thick as at their centroid of area (`geometry.vtail_core_thickness`), which is its mean."""
+    along = vtail_area_centroid(params) / params["vtail_panel_span"]
+    return vtail_panel(params, geo.vtail_core_thickness(params, along))["areal_density"]
+
+
 def vtail_panel(params: dict, core_thickness) -> dict:
     """The V-tail's sheet (`hardware.vtail_cores`, `hardware.vtail_skins`) with a core `core_thickness` thick:
     its thickness [m], areal density with the fittings [kg/m^2], and per unit of width [N m^2 / m] its stiffness
@@ -513,7 +519,8 @@ def _vtail_twist(params: dict, core_thickness, panel: dict, lift, couple):
     # The mean of 1 / chord over a cell is one over its ends' logarithmic mean: here by Polya and Szego's
     # approximation, within 1% up to a ratio of 10, and without its 0 / 0 at equal ends
     log_mean = 2 / 3 * (c[1:] * c[:-1]) ** 0.5 + (c[1:] + c[:-1]) / 6
-    GJ = vtail_panel(params, core_thickness)["torsional_stiffness"] * hinge * log_mean
+    tapered = geo.vtail_core_thickness(params, s / params["vtail_panel_span"]) / params["vtail_sheet_thickness"]
+    GJ = vtail_panel(params, core_thickness * tapered)["torsional_stiffness"] * hinge * log_mean
     return np.dot(outboard.T, (torque * ds - moment * axis_step) / GJ)
 
 
@@ -580,7 +587,7 @@ def vtail_sheet_loads(params: dict, dynamic_pressure) -> dict:
     c0, c1 = panel["chord_edges"][:-1], panel["chord_edges"][1:]
     centroid = panel["s"] + panel["ds"] * (c1 - c0) / (6 * (c0 + c1))
     moment = pressure * (np.dot(outboard, panel["area"] * centroid) - panel["s_stations"] * np.dot(outboard, panel["area"]))
-    t = params["vtail_sheet_thickness"]
+    t = geo.vtail_core_thickness(params, panel["s_stations"] / params["vtail_panel_span"])
     curvature = moment / (
         params["vtail_hinge_fraction"] * panel["chord_stations"] * vtail_panel(params, t)["bending_stiffness"]
     )
@@ -663,16 +670,16 @@ def plain_vtail(params: dict, dive_speed: float) -> dict:
     out["x_tail"] += float(geo.make_vtail(params).aerodynamic_center()[0] - geo.make_vtail(out).aerodynamic_center()[0])
     if geo.vtail_moving_root(out) > geo.vtail_moving_root_limit(out) or np.min(geo.vtail_ruddervator_clearance(out)[2:]) < 0:
         raise ValueError("The plain V-tail's ruddervators do not clear each other by the panel's next station")
-    out["vtail_areal_density"] = vtail_panel(out, out["vtail_sheet_thickness"])["areal_density"]
+    out["vtail_areal_density"] = vtail_areal_density(out)
     return out
 
 
 def boom_torsional_compliance(params: dict):
     """
-    The twist [rad] per unit of torque [N m] of the tail boom from the end of the wing mount (the trailing
-    edge of the wing's root) to the tail (`geometry.boom_diameters`), in shear modulus `hw.boom_shear_modulus`.
+    The twist [rad] per unit of torque [N m] of the tail boom from the end of the wing mount (`geometry.wing_mount_end`)
+    to the tail (`geometry.boom_diameters`), in shear modulus `hw.boom_shear_modulus`.
     """
-    x0, x1 = params["wing_chords"][0], params["x_tail"]
+    x0, x1 = geo.wing_mount_end(params), params["x_tail"]
     s = np.linspace(0, 1, 9)
     along = (x0 + s * (x1 - x0) - params["x_nose"]) / (params["x_tail"] - params["x_nose"])  # 0 at the nose
     outer, inner = geo.boom_diameters(params, along)
@@ -718,8 +725,8 @@ def fin_effectiveness(params: dict):
 def tail_flex_factor(params: dict, dynamic_pressure, tail_lift_slope, tail_area, tail_arm):
     """
     The fraction of its rigid lift slope that the tail keeps on the flexible boom, 1 / (1 + q S a L^2 /
-    (2 EI)): the boom, a cantilever from the wing's trailing edge at the root, turns its tip by
-    F L^2 / (2 EI) under the tail's lift F at the tail arm L.
+    (2 EI)): the boom, a cantilever from the wing's mount, turns its tip by
+    F L^2 / (2 EI) under the tail's lift F at L behind that, `tail_arm`.
     """
     EI = boom_bending_stiffness(params)
     return 1 / (1 + dynamic_pressure * tail_area * tail_lift_slope * tail_arm**2 / (2 * EI))

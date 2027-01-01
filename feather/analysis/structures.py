@@ -563,23 +563,22 @@ def rib_beams(dsn: d.Design, perf: dict) -> dict:
 ##### Tail boom
 
 
-def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: float = 2.0, margin: float = FACTOR_OF_SAFETY) -> dict:
+def tail_boom(dsn: d.Design, perf: dict, deflection: float = hw.ruddervator_travel, speed_ratio: float = 2.0, margin: float = FACTOR_OF_SAFETY) -> dict:
     """
-    The tail boom under the largest tail loads: full ruddervator throw (`deflection` [deg], of about
-    20 available) as elevator and as rudder, at `speed_ratio` times the min-sink speed and the trim
+    The tail boom under the largest tail loads: full ruddervator throw (`deflection` [deg]) as elevator and as rudder, at `speed_ratio` times the min-sink speed and the trim
     angle of attack there. Tail forces from AeroBuildup on the V-tail alone (no downwash, which would
     lower them). The forces, moments, stresses and failure indices are times `margin`; the deflections
     and the twist are at the loads themselves, as `feather.design`'s boom_twist requirement takes them (a
     limit on stiffness takes no factor of safety).
 
-    The boom is clamped at the trailing edge of the wing's root (the end of the wing mount), and tapers
+    The boom is clamped at the end of the wing mount (`geometry.wing_mount_end`), and tapers
     linearly from the nose to the tail (geometry.boom_diameters). Returns the elevator case ('lift' [N], 'heave'
     at the tail [m], 'stress' at the clamp [Pa]), the rudder case ('side_force' [N], 'sideways'
     deflection [m], 'twist' of the tail [deg], 'torque' [Nm]), and the buckling and strength
     failure indices of `TubeSection` at the clamp.
     """
     params = dsn.params
-    x_clamp = params["wing_chords"][0]  # The root's trailing edge
+    x_clamp = float(geo.wing_mount_end(params))
     x_tail = params["x_tail"]
     x_nose = params["x_nose"]
     ref = [x_clamp, 0, geo.boom_z]
@@ -786,7 +785,7 @@ def main(path: str = "designs/design_2023.json"):  # A wing on a tube spar: its 
         f"  spar stress at ultimate {ult['spar_stress_max'] / 1e6:.0f} MPa of {hw.spar_flexural_strength / 1e6:.0f}; "
         f"{structure_name}, where it carries bending: stress {ult['wing_stress_ratio_max']:.2f} of its strength",
         "",
-        f"Tail boom at {boom['speed']:.1f} m/s, full 20 deg ruddervator, x{FACTOR_OF_SAFETY}: elevator lift {boom['lift']:.3f} N, "
+        f"Tail boom at {boom['speed']:.1f} m/s, full {hw.ruddervator_travel:g} deg ruddervator, x{FACTOR_OF_SAFETY}: elevator lift {boom['lift']:.3f} N, "
         f"tail moves {1e3 * boom['heave']:.1f} mm; rudder side force {boom['side_force']:.3f} N, sideways {1e3 * boom['sideways']:.1f} mm, "
         f"torque {1e3 * boom['torque']:.2f} N mm, twist {boom['twist']:.2f} deg",
         f"  root stress {boom['stress'] / 1e6:.0f} MPa; failure indices "

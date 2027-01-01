@@ -8,8 +8,9 @@ side is taken as turbulent from the spar on: NeuralFoil's `xtr_lower`. Left free
 AeroSandbox's analyses take one `xtr_lower` for the whole airplane, the V-tail too. So:
 
 - `wing_analysis` makes every analysis of the airplane: for AeroBuildup and the lifting lines, with a `section_model` that
-  trips the lower side of the wing's sections at the spar and leaves the other wings' free (`section_model`); the vortex
-  lattice and `asb.AeroelasticAnalysis`, which take no `section_model`, trip every wing at the spar;
+  trips the lower side of the wing's sections at the spar, leaves the other wings' free, and gives the V-tail's cut from sheet their own
+  n_crit, lift and drag, as measured (`section_model`); the vortex lattice and `asb.AeroelasticAnalysis`, which take no `section_model`,
+  trip every wing at the spar;
 - the wing's sections analyzed alone have the transition themselves (`OpenBottomAirfoil`).
 
 An analysis made without `wing_analysis` leaves the wing's flow laminar, silently.
@@ -21,12 +22,35 @@ import inspect
 import aerosandbox as asb
 import aerosandbox.numpy as np
 
-WING = "Wing"  # The name of the wing (`geometry.make_wing`), by which a `section_model` knows its sections
+from feather import hardware as hw
+
+WING, TAIL = "Wing", "V-tail"  # The names of the two (`geometry.make_wing`, `make_vtail`), by which a `section_model` knows their sections
 
 
 def has_open_bottom(params: dict) -> bool:
     """Whether the wing's bottom is open behind the spar (constructions A and H)."""
     return params.get("wing_construction") in ("A", "H")
+
+
+def has_sheet_tail(params: dict) -> bool:
+    """Whether the V-tail's panels are cut from sheet (the designs of `feather.constructions`; the 2023 one's are printed)."""
+    return params.get("wing_construction") in ("A", "A'", "H", "B'", "B")
+
+
+def _as_measured(aero: dict, is_tail=1.0) -> dict:
+    """NeuralFoil's `aero` of a tail's section, its lift and drag by the measurement (`hardware.vtail_section_lift`); `is_tail`: 0 leaves a strip as it is."""
+    lift, drag = (1 + is_tail * (f - 1) for f in (hw.vtail_section_lift, hw.vtail_section_drag))
+    return {**aero, "CL": aero["CL"] * lift, "CM": aero["CM"] * lift, "CD": aero["CD"] * drag}
+
+
+class TailSection(asb.KulfanAirfoil):
+    """`airfoil`, a section of a V-tail cut from sheet, analyzed alone: with its own n_crit, lift and drag (`hardware.vtail_section_n_crit`), whatever the analysis asks."""
+
+    def __init__(self, airfoil: asb.KulfanAirfoil):
+        super().__init__(name="V-tail's sheet", **airfoil.kulfan_parameters)
+
+    def get_aero_from_neuralfoil(self, *, xtr_lower=None, n_crit=None, **kwargs):
+        return _as_measured(super().get_aero_from_neuralfoil(n_crit=hw.vtail_section_n_crit, **kwargs))
 
 
 class OpenBottomAirfoil(asb.KulfanAirfoil):
@@ -43,13 +67,16 @@ class OpenBottomAirfoil(asb.KulfanAirfoil):
 def section_model(params: dict, correction=None):
     """
     The `section_model` of AeroBuildup and the lifting lines for the airplane of `params`: NeuralFoil, with the wing's lower side
-    turbulent from `lower_transition` on, and the other wings' free (or as the analysis has it). With `correction`, a function
+    turbulent from `lower_transition` on, and the other wings' free (or as the analysis has it); a V-tail cut from sheet as such
+    plates were measured (`hardware.vtail_section_n_crit`). With `correction`, a function
     `correction(aero, wing_name=, chord=)` of NeuralFoil's dict that returns the dict to use (`analysis.performance.airfoil_error`).
     """
     xtr_wing = lower_transition(params)
 
-    def model(airfoil, *, wing_name, xtr_lower, **inputs):
-        aero = airfoil.get_aero_from_neuralfoil(xtr_lower=np.where(wing_name == WING, xtr_wing, xtr_lower), **inputs)
+    def model(airfoil, *, wing_name, xtr_lower, n_crit, **inputs):
+        is_tail = (np.asarray(wing_name) == TAIL) * float(has_sheet_tail(params))
+        aero = _as_measured(airfoil.get_aero_from_neuralfoil(
+            xtr_lower=np.where(wing_name == WING, xtr_wing, xtr_lower), n_crit=np.where(is_tail, hw.vtail_section_n_crit, n_crit), **inputs), is_tail)
         return aero if correction is None else correction(aero, wing_name=wing_name, chord=inputs["chord"])
 
     return model

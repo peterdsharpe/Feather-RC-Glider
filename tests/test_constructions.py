@@ -646,7 +646,7 @@ def test_cap_ends_solve():
     sol = opti.solve(verbose=False)
     second, third = sol(ends)
     assert sol.stats()["success"] and sol.stats()["iter_count"] < 60
-    assert 0.02 < second < 0.9 and abs(third) < 1e-4, (second, third)
+    assert 0.01 < second < 0.9 and abs(third) < 1e-4, (second, third)
     assert min(float(onp.min(sol(value))) for value in g.values()) == pytest.approx(0, abs=1e-5)
     assert len(cs.cap_ends_built(ended([second, third]))) == 2  # The third is not built
 

@@ -61,7 +61,7 @@ front_screw_x = 0.075  # Over the root chord (judged: where the D-box is deep, b
 
 ### The pylon [mm]
 pylon_front = geo.wing_mount_front  # Of the root chord: its nose behind the wing's (judged)
-pylon_tail = 36.0  # Behind the spar (judged: sides closing at 10 to 15 deg)
+pylon_tail = hw.wing_pylon_tail * MM  # Behind the spar
 pylon_wall = 0.8  # Two extrusion lines (judged)
 seat = 1.0  # Of its top, under the wing (judged)
 insert_wall = 1.8  # Of the post round each insert, from the seat down to the sleeve (judged)

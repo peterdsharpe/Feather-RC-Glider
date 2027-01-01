@@ -10,6 +10,7 @@ import pytest
 from feather import constructions as cs
 from feather import design as d
 from feather import geometry as geo
+from feather import hardware as hw
 from feather import handling
 from feather import transition
 
@@ -29,7 +30,9 @@ def drags(aero) -> np.ndarray:  # Of the wing and of the tail [N]
 
 @pytest.mark.parametrize("construction", ["A", "H"])
 @pytest.mark.parametrize("op_point", [OP, asb.OperatingPoint(velocity=3.3, alpha_deg=4.0, beta_deg=3.0, r=0.5)], ids=["straight", "turn"])
-def test_wing_forced_and_tail_free(construction, op_point):
+def test_wing_forced_and_tail_free(construction, op_point, monkeypatch):
+    for name, value in dict(n_crit=9.0, lift=1.0, drag=1.0).items():  # NeuralFoil's own, as AeroSandbox's analyses have it
+        monkeypatch.setattr(hw, f"vtail_section_{name}", value)
     params = built_as(construction)
     airplane = d.make_design(params).airplane.with_control_deflections(deflections_deg={"Elevator": -5.0, "Rudder": 3.0})
     x_spar = params["spar_x_over_c"]
@@ -38,7 +41,7 @@ def test_wing_forced_and_tail_free(construction, op_point):
     # AeroSandbox's own, with the tail's plain airfoil: nothing forced, and everything
     plain, wings = airplane.copy(), [wing.copy() for wing in airplane.wings]
     for xsec in wings[1].xsecs:
-        xsec.airfoil = geo.vtail_airfoil
+        xsec.airfoil = geo.vtail_section(params, xsec.chord)
     plain.wings = wings
     free, forced = (drags(asb.AeroBuildup(plain, op_point, model_size="medium", xtr_lower=x).run()) for x in (1.0, x_spar))
     assert forced[0] > 1.01 * free[0]
@@ -74,7 +77,7 @@ def test_other_constructions_stay_free():
     params = built_as("A'")
     analysis = transition.wing_analysis(params, model_size="medium")
     assert analysis.func is asb.AeroBuildup and "xtr_lower" not in analysis.keywords  # Its `section_model` trips nothing
-    assert type(d.make_design(params).vtail.xsecs[0].airfoil) is asb.Airfoil
+    assert type(d.make_design(params).vtail.xsecs[0].airfoil) is asb.KulfanAirfoil  # Its sheet's section, whose own measurements `section_model` has
     assert type(d.mean_chord_airfoil(params, 0.15)) is asb.KulfanAirfoil
 
 

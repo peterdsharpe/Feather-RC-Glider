@@ -42,6 +42,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     boom_top = geo.boom_z + boom_front / 2
     boom_bottom = geo.boom_z - boom_front / 2
 
+    ours = params["wing_construction"] in constructions.CONSTRUCTIONS
+    x_mount = params["spar_x_over_c"] * params["wing_chords"][0] + hw.wing_mount_x_spar  # Of the pylon and its block
     mass_props = {}
 
     ### Wing: its structure, as `params["wing_construction"]` says, and its spar (`feather.structure`)
@@ -49,11 +51,15 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
 
     ### V-tail: flat panels, so their mass is proportional to their area (AeroSandbox's areal density is per
     # unit of wetted area, both faces)
-    mass_props["vtail"] = vtail.mass_properties(areal_density=params["vtail_areal_density"] / 2)
+    sheet = vtail.copy()
+    for xsec in sheet.xsecs:
+        xsec.airfoil = geo.vtail_airfoil  # So thin that both faces together are twice the panel, as the density counts them
+    mass_props["vtail"] = sheet.mass_properties(areal_density=params["vtail_areal_density"] / 2)
     adapter = geo.vtail_adapter(params)
     mass_props["vtail_mount"] = point(adapter["mass"], (adapter["x_front"] + adapter["x_back"]) / 2)
-    linkages = hw.pushrods_mass if params["wing_construction"] in constructions.CONSTRUCTIONS else hw.linkages_mass
-    mass_props["linkages"] = point(linkages, (x_nose + x_tail) / 2)
+    linkages = hw.pushrods_mass if ours else hw.linkages_mass
+    # The rods from the brick to the horns, whose ends, guides and horns are toward the tail (feather/cad: 0.38 of the boom ahead of its end)
+    mass_props["linkages"] = point(linkages, x_tail - (0.38 if ours else 0.5) * (x_tail - x_nose))
 
     ### Pod: motor, propeller, brick (receiver, ESC and servos), battery and the printed mounts
     ahead = geo.motor_turn(params)[:, 0]  # Along the shaft, which can lean, from where it meets the boom's axis at x_nose
@@ -79,27 +85,26 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     # for the pack on hand, and the pod's shell, over its wetted area
     pod = geo.pod_size(params)
     slot_on_hand = geo.pod_size({**params, "battery_capacity": None})["slot_area"]
-    mass_props["pod"] = point(
-        hw.pod_mass + hw.lw_pla_density * hw.pod_slot_wall * (pod["slot_area"] - slot_on_hand),
-        (x_nose + params["wing_chords"][0]) / 2,
-    )
-    ours = params["wing_construction"] in constructions.CONSTRUCTIONS
-    if ours:
-        mass_props["pod"] = mass_props["pod"] + point(hw.mounts_growth_mass, 0.4 * params["wing_chords"][0])
+    mounts = hw.pod_mass + hw.lw_pla_density * hw.pod_slot_wall * (pod["slot_area"] - slot_on_hand)
+    if ours:  # Those of the pod with it, the wing's with the wing
+        mass_props["pod"] = point(mounts + hw.mounts_growth_mass - hw.wing_mount_mass, x_nose + hw.pod_mounts_x) + point(hw.wing_mount_mass, x_mount, z=-1.5e-3)
+    else:
+        mass_props["pod"] = point(mounts, (x_nose + params["wing_chords"][0]) / 2)
     mass_props["pod_shell"] = point(
         hw.lw_pla_density * hw.pod_shell_thickness * geo.pod_wetted_area(params) + (hw.pod_shell_fittings_mass if ours else 0.0),
-        x_nose + 0.42 * pod["end"],  # Its skin's centroid, within 1 mm on the designs of 2026-12-30
+        x_nose + 0.46 * pod["end"],  # Its centroid in the CAD, with its lips and tongues
         z=(pod["z_top"] + pod["z_bottom"]) / 2,
     )
 
-    ### Boom: a tapered tube from the nose to the tail
+    ### Boom: a tapered tube from the nose to the tail, balanced as its wall thickens
     along = np.linspace(0, 1, 11)
     outer, inner = geo.boom_diameters(params, along)
-    mass_props["boom"] = asb.mass_properties_of_rod(
-        hw.boom_density * (x_tail - x_nose) * np.trapezoid(np.pi / 4 * (outer**2 - inner**2), along),
-        [x_nose, 0, geo.boom_z],
-        [x_tail, 0, geo.boom_z],
-    )
+    section = np.pi / 4 * (outer**2 - inner**2)
+    if ours:
+        x = [x_nose + s * (x_tail - x_nose) for s in np.linspace(0, 1, 11)]
+        mass_props["boom"] = total({k: asb.mass_properties_of_rod(hw.boom_density * (x[k + 1] - x[k]) * (section[k] + section[k + 1]) / 2, [x[k], 0, geo.boom_z], [x[k + 1], 0, geo.boom_z]) for k in range(10)})
+    else:
+        mass_props["boom"] = asb.mass_properties_of_rod(hw.boom_density * (x_tail - x_nose) * np.trapezoid(section, along), [x_nose, 0, geo.boom_z], [x_tail, 0, geo.boom_z])
 
     mass_props["ballast"] = point(params["ballast_mass"], params["ballast_x"])
 
@@ -109,9 +114,12 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     mass_props["glue"] = (
         wing * hw.wing_glue_fraction[construction]
         + point(hw.wing_joint_mass[construction], params["wing_chords"][0] / 2, z=geo.boom_z + boom_front)
-        + point(hw.airframe_extras_mass, (x_nose + params["wing_chords"][0]) / 2)
     )
-    if ours:  # And the tape on what a landing wears
+    if not ours:
+        mass_props["glue"] = mass_props["glue"] + point(hw.airframe_extras_mass, (x_nose + params["wing_chords"][0]) / 2)
+    else:  # And the tape on what a landing wears
+        for mass, x in ((hw.wing_screws_mass, x_mount), (hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x), *((hw.boom_glue_mass / 3, x) for x in (x_nose + hw.pod_mounts_x, x_mount, x_tail))):
+            mass_props["glue"] = mass_props["glue"] + point(mass, x)
         tape = hw.wear_tape_masses
         tip = geo.wing_point(params, 1.0, geo.wing_leading_edge_x(params, params["wing_chords"][-1], 1.0) + params["wing_chords"][-1])
         mass_props["glue"] = mass_props["glue"] + point(tape["tail"], x_tail) + sum(

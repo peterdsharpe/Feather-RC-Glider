@@ -344,13 +344,14 @@ def exposed_drag_area(params: dict) -> float:
 
 def rib_drag_area(params: dict, speed=None):
     """
-    The drag area [m^2] of the exposed rib tails at `speed` [m/s, a number, an array or an expression]
-    (`constructions.rib_drag_area`); 0 if none. Laminar (Blasius) skin friction goes as V^-1/2, so this is the
-    area at 1 m/s over sqrt(speed).
+    The drag area [m^2] of the exposed rib tails and of the step behind the spar at `speed` [m/s, a number, an array or an
+    expression] (`constructions.rib_drag_area`); 0 if none. The ribs' laminar (Blasius) skin friction goes as V^-1/2, so
+    theirs is the area at 1 m/s over sqrt(speed); the step's coefficient does not change with the speed.
     """
     if speed is None or not is_2026_construction(params):
         return 0.0
-    return constructions.rib_drag_area(params, 1.0) / speed**0.5
+    ribs, step = constructions.rib_drag_area(params, 1.0)
+    return ribs / speed**0.5 + step
 
 
 def load_params(path: Path) -> dict:
@@ -407,7 +408,7 @@ class Settings:
     # force with it, so a rudder input pitches by sin(theta) of its side force (9% at 5 deg). The 2023
     # design twists 1.9 deg; unbounded, the 2026 design's thin boom and big tail twisted 50 deg.
     boom_twist_max: float = 5.0  # [deg]
-    boom_twist_rudder: float = 20.0  # Full throw [deg], as in analysis.structures.tail_boom
+    boom_twist_rudder: float = hw.ruddervator_travel  # Full throw [deg], as in analysis.structures.tail_boom
     # The static margin, -dCm/dCL about the CG at fixed controls, at the design point. At these Reynolds
     # numbers, lift curves have kinks where the local derivative can take almost any value (an optimum
     # had a local margin of +8% where that over +-1 deg was 0), so it is taken over +-stability_alpha_step.
@@ -622,7 +623,7 @@ def _problem(
             if settings.battery_free:  # From the start's cell, or the capacity of the pack on hand
                 start = {"battery_capacity": hw.battery_capacity, **start}
                 variable("battery_capacity", *hw.battery_capacity_bounds, scale=hw.battery_capacity)
-            p["vtail_areal_density"] = structure.vtail_panel(p, p["vtail_sheet_thickness"])["areal_density"]
+            p["vtail_areal_density"] = structure.vtail_areal_density(p)
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
         stations = geo.wing_stations(p)
@@ -1014,7 +1015,7 @@ def _problem(
         0.5 * structure.RHO * dive_speed**2,
         tail_lift_slope * np.cosd(p["vtail_dihedral"]) ** 2,
         vtail_area,
-        design.vtail.aerodynamic_center()[0] - root_chord,  # From the end of the wing mount
+        design.vtail.aerodynamic_center()[0] - geo.wing_mount_end(p),
     )
     static_margin_dive = static_margin - (1 - boom_flex) * tail_part
     # The tail rolling the boom over (structure.tail_roll_moment_per_q) at 1.2 V_D, where the wing flies near

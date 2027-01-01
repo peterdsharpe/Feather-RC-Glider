@@ -76,6 +76,7 @@ pub struct Strip {
     pub aft_compliance: f64,
     pub moving: f64,
     pub rib_drag: f64,
+    pub step_drag: f64,
     /// Where it is on its own half: 0 at the root, 1 at the tip.
     pub eta: f64,
     pub mass: f64,
@@ -238,7 +239,7 @@ impl Shape {
                 piece: piece(eta), forward, up, axis: outward * side, chord, width, skin,
                 edge: w.x_spar * chord, quarter: (w.x_spar - 0.25) * chord, middle: (w.x_spar - 0.5) * chord, control: (w.x_spar - 0.75) * chord,
                 air: 0.0, air_inertia: 0.0,
-                section: n, aft_turn: at(eta, &w.aft_turn), aft_compliance: at(eta, &w.aft_compliance), moving: 0.0, rib_drag: at(eta, &w.rib_drag), eta,
+                section: n, aft_turn: at(eta, &w.aft_turn), aft_compliance: at(eta, &w.aft_compliance), moving: 0.0, rib_drag: at(eta, &w.rib_drag), step_drag: if w.step_drag.is_empty() { 0.0 } else { at(eta, &w.step_drag) }, eta,
                 mass: at(eta, &w.mass) * skin, mass_arm: (w.x_spar - at(eta, &w.x_mass)) * at(eta, &w.chord_built),
             });
         }
@@ -264,7 +265,7 @@ impl Shape {
                 piece: Piece { at, modes: boom(at, 1.0, t.boom_slope, 1.0) }, forward, up, axis: forward.cross(up), chord, width, skin,
                 edge: t.hinge_fraction * chord, quarter: (t.hinge_fraction - 0.25) * chord, middle: (t.hinge_fraction - 0.5) * chord, control: (t.hinge_fraction - 0.75) * chord,
                 air: 0.0, air_inertia: 0.0,
-                section: HALF, aft_turn: 0.0, aft_compliance: 0.0, moving: ((outer - t.moving_root) / width).clamp(0.0, 1.0), rib_drag: 0.0, eta: s / t.span,
+                section: HALF, aft_turn: 0.0, aft_compliance: 0.0, moving: ((outer - t.moving_root) / width).clamp(0.0, 1.0), rib_drag: 0.0, step_drag: 0.0, eta: s / t.span,
                 mass: t.areal_density * chord * skin, mass_arm: (t.hinge_fraction - 0.5) * chord,
             });
         }
