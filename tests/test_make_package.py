@@ -15,6 +15,7 @@ import pytest
 
 import make_explorer
 import make_package
+import optimize
 from feather import design as d
 from feather.analysis import structures
 
@@ -588,11 +589,12 @@ def test_the_weakest_part_sets_the_limit_load():
             package=dict(limits=dict(n_limit=5.3), joint=dict(plate_margin=1.25, plate_asked=1.25, bond_margin=joint, bond_asked=1.5), mount=dict(lift=dict(margin=mount)))))
 
     held = pull()
-    assert held["limit_load"] == 5.3 and held["speed"] == pytest.approx(2 * 5.3**0.5) and held["members"][0]["share"] == pytest.approx(1.0)
+    assert held["limit_load"] == 5.3 and held["speed"] == 4.6  # 2 * 5.3**0.5 is 4.604: as it is printed, and never rounded up
+    assert held["members"][0]["share"] == pytest.approx(1.0)
     assert pull(web=-0.002)["limit_load"] == 5.3  # Within the optimizer's tolerance
     short, broken = pull(joint=1.2), pull(joint=0.75)
     assert short["limit_load"] == pytest.approx(5.3 * 0.8) and short["members"][0] == dict(name="the root joint’s glue", share=pytest.approx(1.25), broken=False)
-    assert broken["limit_load"] == pytest.approx(2.65) and broken["members"][0]["broken"] and broken["speed"] == pytest.approx(2 * 2.65**0.5)
+    assert broken["limit_load"] == pytest.approx(2.65) and broken["members"][0]["broken"] and broken["speed"] == 3.2
     assert pull(mount=0.5)["limit_load"] == pytest.approx(2.65) and pull(web=-1 / 3)["limit_load"] == pytest.approx(2.65)
     assert make_package.pull_up(dict(package={})) is None
 
@@ -638,6 +640,14 @@ def test_errors_together_are_worse_than_each(gentle):
     assert "−28%" in less[0] and low == dict(share=0.66 / 0.92, stall=less[3], turn_stall=less[4], speed=at["speed"], turn_speed=perf["turn_speed"])
     assert low["stall"] / milder[3] == pytest.approx((0.9 / low["share"]) ** 0.5, rel=0.04) and low["turn_stall"] > low["stall"] and less[2] > milder[2]
     assert make_package.low_lift([], perf, None) is None
+
+
+def test_the_page_says_how_far_the_balance_was_moved():
+    """The final design's CG stands ahead of its optimum's by what moving the body gives; a design without an optimum beside it has no such row."""
+    design = ROOT / "designs" / "feather.json"
+    moved = make_package.balance_moved(design, json.loads(design.with_suffix(".performance.json").read_text()))
+    assert 0.5 * optimize.BODY_FORWARD < moved["forward"] < optimize.BODY_FORWARD and 0 < moved["margin"] < 0.16
+    assert make_package.balance_moved(ROOT / "designs" / "design_2023.json", {}) is None
 
 
 def test_lift_farther_forward_diverges_sooner(gentle):

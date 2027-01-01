@@ -559,15 +559,16 @@ def test_the_first_flights_take_the_simulator_s_trims():
     assert np.mean(np.array(words) <= 40) > 0.88 and max(n for n, s in zip(words, text) if "The twist, " not in s) <= 50
     mix, m = next(s for s in text if "Mix the throttle" in s), found["mix"]
     assert f"{m['elevator']:g} deg at 60% throttle, NO MORE" in mix and 0 < m["elevator"] < m["too_much"]
-    # Never the whole difference of the climb's and the glide's trims: with that it dives (the simulator, 2027-01-01)
-    assert m["trim_off"] >= 1.5 and m["elevator"] + m["trim_off"] < found["climb60"]["elevator"] - found["fast"]["elevator"]
+    # Past the most elevator that any steady climb at this throttle asks for, it dives (the simulator, 2027-01-01): the glide's trim, the mix, and an error of the trim stay under it together
+    assert m["trim_off"] >= 1.5 and found["fast"]["elevator"] + m["elevator"] + m["trim_off"] <= m["most"]
     air = text.index(next(s for s in text if s.startswith("The mix, 50 m up")))
     assert f"some {m['peak']:.0f} deg and settles near {5 * round(m['nose'] / 5)}, in a wide circle" in text[air] and "take 0.5 deg off" in text[air + 1] and "Only if it rises past 45 deg, add 0.5" in text[air + 1]
     assert not any("1 deg more" in s for s in text)
     wind, step = next(s for s in text if s.startswith("In any wind")), sequence.trim_clicks(params, perf)["step"]
     ours, theirs = (int(v) for v in re.search(r"(\d+) clicks down from there \((\d+) in the simulator", wind).groups())
     assert theirs == round((found["fast"]["elevator"] - found["glide"]["elevator"]) / step) and 6 < ours < theirs
-    assert sum("m/s of wind" in s and "does not hold itself" in s for s in text) == 1
+    climb = next(s for s in text if s.startswith("Climb at 60% throttle"))
+    assert "At full power" in climb and "does not hold itself" in climb and ("in 4 m/s of wind" in climb) == (found["climb60"]["wind_4"][0] == 0)
     # Never faster than
     lim, condition = sequence.flight_limits(params, perf), dict(velocity=perf["speed"], alpha=perf["alpha"], elevator=perf["elevator"])
     assert lim["divergence"] == pytest.approx(structures.divergence_speed(d.make_design(params), condition, **structures.BAD_CASE))

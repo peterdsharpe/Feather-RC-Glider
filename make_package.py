@@ -485,6 +485,15 @@ def low_lift(rows: list, perf: dict, min_sink: dict | None) -> dict | None:
     return row and dict(share=LOW_LIFT, stall=row[3], turn_stall=row[4], speed=min_sink["speed"], turn_speed=perf.get("turn_speed"))
 
 
+NEWER_MARGIN = 0.08  # The least static margin along the trim curve of designs/feather.json, 0.9 to 2 times the speed of least sink, by AeroSandbox v5 at f5708674 (2027-01-01: `optimize.BODY_FORWARD`)
+
+
+def balance_moved(design: Path, perf: dict) -> dict | None:
+    """Of a design whose body was moved after it was optimized (<design>_solved.json beside it): how far `forward` [m] the CG went with it, and the `margin` that a newer AeroSandbox leaves."""
+    solved = design.with_name(f"{design.stem}_solved.performance.json")
+    return dict(forward=json.loads(solved.read_text())["x_cg"] - perf["x_cg"], margin=NEWER_MARGIN) if solved.exists() else None
+
+
 def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) -> dict:
     """The wing's 'divergence_speed' [m/s], as `structures.wing_aeroelasticity` has it for the page, with balsa of `share` of the
     shear modulus that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself. The wing diverges
@@ -534,7 +543,7 @@ def pull_up(data: dict) -> dict | None:
     limit = pk["limits"]["n_limit"] / (members[0][1] if members[0][1] > OVER else 1)
     full = (data.get("structure") or {}).get("full_elevator")
     speed = structures.maneuvering_speed(full["speed"], full["load_factor"], limit) if full else np.nan
-    return dict(members=[dict(name=n, share=float(s), broken=bool(b)) for n, s, b in members], limit_load=float(limit), speed=float(speed) if np.isfinite(speed) else None)
+    return dict(members=[dict(name=n, share=float(s), broken=bool(b)) for n, s, b in members], limit_load=float(limit), speed=float(np.floor(10 * speed + 1e-9) / 10) if np.isfinite(speed) else None)  # As it is printed: a limit is never rounded up
 
 
 OVER = 1.005  # Of a limit's share: past the optimizer's own tolerance
@@ -992,7 +1001,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
         handling=repairs.loads(params, perf) if params["wing_construction"] in ("A", "A'") else None,
         what_if=errors, low_lift=low_lift(errors, perf, min_sink), film_limits=film_limits(params, perf),
         soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None,
-        lift_ahead=lift_ahead(params, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=drawings.git_commit(),
+        balance_moved=balance_moved(design, perf), lift_ahead=lift_ahead(params, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=drawings.git_commit(),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
         build_twist=build_twist(params, min_sink) if min_sink else None,
         more_current=more_current(perf, data["power"]) if data.get("power") else None,

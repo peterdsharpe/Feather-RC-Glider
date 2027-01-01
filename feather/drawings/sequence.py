@@ -89,8 +89,9 @@ def flight_limits(params, perf) -> dict:
             gentle = structures.maneuvering_speed(pull["speed"], pull["load_factor"], 1 / used)
         else:
             gentle = most
-        _LIMITS[key] = dict(checked=checked, dive=dive, maneuvering=most, gentle=float(np.fmin(gentle, most)), divergence=apart[bad["balsa"]], never=float(never),
-                            measured=[(share, float(never) if share == bad["balsa"] else max(never, min(v / structure.AEROELASTIC_MARGIN, dive))) for share, v in apart.items()])
+        never, most, gentle = (float(np.floor(10 * v + 1e-9) / 10) for v in (never, most, np.fmin(gentle, most)))  # As they are printed: a limit is never rounded up
+        _LIMITS[key] = dict(checked=checked, dive=dive, maneuvering=most, gentle=gentle, divergence=apart[bad["balsa"]], never=never,
+                            measured=[(share, never if share == bad["balsa"] else max(never, float(np.floor(10 * min(v / structure.AEROELASTIC_MARGIN, dive)) / 10))) for share, v in apart.items()])
     return _LIMITS[key]
 
 
@@ -650,7 +651,7 @@ def _mix(params, hands_off=None) -> list:
     if params.get("motor_down") is None or not (hands_off or {}).get("mix"):
         return []
     m = hands_off["mix"]
-    return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, NO MORE. With {m['too_much']:g} deg, an error of the glide's trim counted in, it dives into the ground in the simulator.",
+    return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, NO MORE. With {m['too_much']:g} deg, a wrong trim counted in, it dives into the ground in the simulator.",
             "The spinner off, open the throttle. Pass: both ruddervators go down by that, by the card, and come back."]
 
 
@@ -688,17 +689,17 @@ def _first_flight(params, perf, hands_off=None) -> list:
         f"Wait for calm air, over long grass: smoke drifts, leaves hang still. Pass: wind at most {WIND * speed:.1f} m/s, half the glide's speed (judged).",
         f"Launch into the wind by the mount, motor off, wings level, nose slightly down: push, no throw. Its airspeed at {speed:.1f} m/s: jog so fast in a calm, {(1 - WIND) * speed:.1f} in the most wind. Pass: it lands about {reach:.0f} m ahead, {(1 - WIND) * reach:.0f} in that wind.",
         f"Trim, one change a launch. It stalls: {t['down']} click{'s' if t['down'] > 1 else ''} down, 10% faster. It dives: {t['up']} up, 10% slower. Pass: within {t['most']} clicks of the glide's trim. Past that, look for a wrong CG or a twist.",
-        *([f"In any wind, and for power, trim it for {fast:.0f} m/s: {ours} clicks down from there" + (f" ({theirs} in the simulator)" if theirs != ours else "") + ". At least sink gusts stall it."] if fast else []),
+        *([f"In any wind, and for power, trim it for {fast:.0f} m/s: {ours} clicks down from there" + (f" ({theirs} in the simulator)" if theirs != ours else "") + ". Slower, gusts stall it; faster, the motor can make it dive."] if fast else []),
         "Use power only once the glide is trimmed: half throttle, a few seconds, from the same launch; longer once the motor stays cool.",
         f"The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['never']:.1f}, or what the D-box's twist test allows.{pull} Nothing on board measures speed.",
         *([] if params.get("motor_down") is None else [
             *([f"The mix, 50 m up, wings level, trimmed for {mix['from_speed']:.0f} m/s, the stick let go: open the throttle to {mix['throttle']:.0%} in 5 s. Pass: the nose rises to some {mix['peak']:.0f} deg and settles near {5 * round(mix['nose'] / 5)}, in a wide circle, {'right' if mix['turn'] > 0 else 'left'} in the simulator.",
                "It does not rise, or the speed builds up: throttle closed, pull gently, and take 0.5 deg off the mix. Only if it rises past 45 deg, add 0.5."] if mix else []),
             "To climb straight at 60%, hold the wings level with the rudder, and ease the stick forward: let go, it circles. Only if that takes more than a little rudder, and it glides straight, land and shim the motor.",
-            f"Climb at 60% throttle. At full power{gusts} it does not hold itself: it goes over unless you fly it." + (" Close the throttle over 2 s." if mix else "") + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
+            f"Climb at 60% throttle. At full power{gusts} it does not hold itself: let go, it goes over, or past its top speed within seconds." + (" Close the throttle over 2 s." if mix else "") + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
             f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, the motor's leads through its gap, its thick side (notched) on the side it turns to, and the same screws back.",
             f"Fly it again. Still much rudder: the {pod.shims[-1]:g} deg shim."]),
-        *([f"Later, for a little less sink: {1e3 * float(d.make_design(params).mass_props_TOGW.mass) * CG_STEP / (tail.print_front(params) - x):.2f} g of clay on the tail's print moves the CG {CG_STEP:g} mm aft. Take 0.5 deg off the mix with it. Pass: pushed off its speed, it comes back by itself. {['Once', 'Twice'][CG_STEPS - 1]} at most."] if mix else []),
+        *([f"Later, for a little less sink: {1e3 * float(d.make_design(params).mass_props_TOGW.mass) * CG_STEP / (tail.print_front(params) - x):.2f} g of clay on the tail's print moves the CG {CG_STEP:g} mm aft. Take 0.5 deg off the mix too. Pass: pushed off its speed, it comes back. {['Once', 'Twice'][CG_STEPS - 1]} at most."] if mix else []),
     ]
 
 

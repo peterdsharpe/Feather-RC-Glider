@@ -17,8 +17,8 @@ print, the build in steps, and the analysis.
 | All-up mass | 67 g |
 | Least sink, straight | about 0.19 m/s, at 2.3 m/s |
 | Least sink in a 25° turn | about 0.27 m/s, with a radius of 1.9 m |
-| Best glide | 14 : 1, at 2.7 m/s |
-| Climb | 1.5 m/s at full throttle; about 400 m in all from one charge at 60% throttle |
+| Best glide | 13 : 1, at 2.8 m/s |
+| Climb | 1.5 m/s at full throttle; about 390 m in all from one charge at 60% throttle |
 | Power | EX1103 6000 kV motor, its shaft 9° down in front, folding 5.5 × 3.3 in propeller, one 300 mAh LiPo cell |
 | Control | The motor, and two ruddervators on the V-tail; nothing moves on the wing |
 | Work | About 18 hands-on hours for the wing; the tail and the pod are not estimated |
@@ -85,13 +85,13 @@ Key design constraints (`Settings` in
 
 | What | Why it is uncertain | What to do first |
 |---|---|---|
-| Airfoil drag | The wing flies at a Reynolds number of about 28,000, where NeuralFoil's error is not known. With 20% more drag, the least sink is 0.20 m/s | Time glides in calm air |
+| Airfoil drag | The wing flies at a Reynolds number of about 28,000, where NeuralFoil's error is not known. With 20% more drag, the least sink is 0.21 m/s | Time glides in calm air |
 | Servos | Their force is not published. Each must push 30 g over 6.7 mm; that is at least 1.5 times the computed load | Hang the weight on them before building anything |
 | Root joint | The strength of its glue is an estimate | Load a trial joint until it breaks |
 | Wing twist in a dive | It diverges at 12.4 m/s, just above the 12.1 m/s asked. With balsa 25% softer, and the lift 3% of the chord farther forward, that is 8.4 m/s: so never faster than 6.9 m/s | Measure the finished D-box in twist |
 | Balance | How much margin is left at a CG depends on the model. Where the optimizer put it, 109 mm behind the root's leading edge, a newer AeroSandbox leaves 3 to 5% at 3.6 to 4.7 m/s; at 100 mm, where the design has it, at least 8% | Balance it at 100 mm; later, move the CG aft in small steps |
 | Flying by itself | In the simulator, with the sticks held for a minute in a wind of 2 m/s, it kept a glide at 3 m/s and a climb at 60% throttle in 24 of 24 flights, and a 25° turn in 21. In 4 m/s it kept the climb in 22, the glide in 16, and the turn in 1. At full throttle it goes out of control, and at its least sink gusts stall it | Trim for 3 m/s in wind, and climb at 60% |
-| Weight | 5 g more costs 4 mm/s of sink. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 12 mm/s | Weigh every part |
+| Weight | 5 g more costs 4 mm/s of sink. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 13 mm/s | Weigh every part |
 | Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
 
 The open bottom's drag is an estimate too, but over its likely range the least sink changes by about 4 mm/s. The
