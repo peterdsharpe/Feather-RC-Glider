@@ -1005,7 +1005,7 @@ def box_size(params) -> tuple:
     g, v = np.radians(dihedral(params)), np.radians(params["vtail_dihedral"])
     low = _belly(params) - SADDLE["under"]
     high = max(half_span(params) * np.sin(g) + 10, geo.boom_z * MM + params["vtail_panel_span"] * MM * np.sin(v))
-    length = params["x_tail"] * MM + (1 - params["vtail_hinge_fraction"]) * tail.planform(params)[2].max() - params["x_nose"] * MM + 40.0  # And the spinner ahead of the motor
+    length = params["x_tail"] * MM + ((1 - geo.vtail_hinge_fraction(params)) * tail.planform(params)[2]).max() - params["x_nose"] * MM + 40.0  # And the spinner ahead of the motor
     return tuple(float(np.ceil(q / 10) * 10) for q in (2 * half_span(params) * np.cos(g) + 2 * BOX_ROOM, length + 2 * BOX_ROOM, high - low + BOX_ROOM))
 
 

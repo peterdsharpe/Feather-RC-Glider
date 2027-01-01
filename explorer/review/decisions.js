@@ -489,7 +489,7 @@
   INSIDE['vtail-shape'] = el => {
     sweep(el, 'vtail_aspect_ratio');
     rows(el, { sets: `Roll by rudder sets the area. A slender panel makes more side force from the same area, so the aspect ratio goes to its cap, twice the 2023 tail’s: ${price('vtail_aspect_ratio_max')}. The cap is a judgment that stands in for flutter.`,
-      tried: `The slender tail gained ${f(runs.slender, 1)} mm/s over one of the old aspect ratio, ${EARLIER}. Taper is worth 0 to 0.2 mm/s.`, changed: 'More slender is softer and, at the tip, hard to build: the ruddervator there is 17 mm wide.'.replace('17', f(mm((1 - P.vtail_hinge_fraction) * tailOut.chord), 0)),
+      tried: `The slender tail gained ${f(runs.slender, 1)} mm/s over one of the old aspect ratio, ${EARLIER}. Taper is worth 0 to 0.2 mm/s.`, changed: 'More slender is softer and, at the tip, hard to build: the ruddervator there is 17 mm wide.'.replace('17', f(mm((1 - [P.vtail_hinge_fraction].flat().at(-1)) * tailOut.chord), 0)),
       sure: 'The cap rests on no flutter calculation in the optimizer.', see: [tabLink('strength', 'Structure'), sheetLink(/^V-tail panel/)] });
   };
   INSIDE['vtail-panels'] = el => {
@@ -498,7 +498,7 @@
     rows(el, { sets: `A hand at the tip. A push of ${f(pk.handling.tail_tip, 0)} g breaks the 3 mm panel; ${c[1]} g broke one of 2 mm, ${EARLIER}. In flight, stalled at the dive speed, the glass uses ${f(100 * Math.max(...p.vtail_sheet_loads), 0)}% of its strength.`, tried: `${EARLIER.replace('on', 'On')}, balsa under glass and Rohacell under carbon came out as good as this; bare balsa sank ${runs.balsa_tail} mm/s more.`,
       changed: `2 mm would sink ${f(-c[0], 1)} mm/s less. Each gram back there needs more than two in the nose.`, sure: 'The foam’s strength is from memory of its data sheet and is to be checked.', see: [sheetLink(/^V-tail panel/), tabLink('repairs', 'Repairs')] });
   };
-  INSIDE.hinge = el => { const h = runs.hinge; rows(el, { sets: 'An older tail’s value. The line is straight and square to the boom, so one strip of tape is the whole hinge.', tried: `Freed on the older, rectangular tail it went to about ${pct(h[0], 0)}% and gained ${h[1]} to ${h[2]} mm/s, for a third to two thirds more hinge moment.`, changed: 'More ruddervator gives more force for a degree, and loads the servos more.', sure: 'Not optimized for this airplane.', see: [sheetLink(/^V-tail panel/)] }); };
+  INSIDE.hinge = el => { const h = runs.hinge, own = [P.vtail_hinge_fraction].flat().length > 1; rows(el, { sets: (own ? 'The optimizer: the fixed part and the ruddervator have their own chords at the root and at the tip.' : 'An older tail’s value.') + ' The line is straight and square to the boom, so one strip of tape is the whole hinge, and the horns stand along the flow.', tried: `Freed on the older, rectangular tail it went to about ${pct(h[0], 0)}% and gained ${h[1]} to ${h[2]} mm/s, for a third to two thirds more hinge moment.`, changed: 'More ruddervator gives more force for a degree, and loads the servos more.', sure: own ? 'The servos’ force, which bounds their load, is judged. NeuralFoil gives a narrow ruddervator less force than thin-airfoil theory does.' : 'Not optimized for this airplane.', see: [sheetLink(/^V-tail panel/)] }); };
   ///// The tail's small parts (feather/review/tail.py)
 
   const T = R.tail, perTailGram = T && perGram ? perGram * (1 + T.mount.ballast) : null;

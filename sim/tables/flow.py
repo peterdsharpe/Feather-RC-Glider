@@ -92,7 +92,7 @@ def main(out=aero.ROOT / "sim" / "tables" / "out" / "flow-tables.bin"):
                     agreement(f"Wing, {eta:.0%} of the half span", wing[:, i, j, k], *of, WING_RE)
     tail = np.zeros((2, 1, 1, len(DEFLECTION), len(ALPHA), len(TAIL_RE), 2 * N))
     for k, deflection in enumerate(DEFLECTION):
-        flap = asb.ControlSurface(name="ruddervator", hinge_point=params["vtail_hinge_fraction"], deflection_deg=deflection)
+        flap = asb.ControlSurface(name="ruddervator", hinge_point=aero.hinge_fraction(params), deflection_deg=deflection)
         tail[:, 0, 0, k], *of = surface(geo.vtail_airfoil.to_kulfan_airfoil(), TAIL_RE, control_surfaces=[flap])
         if deflection in (0, 7.5):
             agreement(f"Tail, ruddervator {deflection:.1f} degrees down", tail[:, 0, 0, k], *of, TAIL_RE)

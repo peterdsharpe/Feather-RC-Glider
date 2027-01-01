@@ -87,7 +87,9 @@ def short(params: dict, perf: dict) -> dict:
                         "Roll control sets the area; the aspect ratio stands at its cap, a judged stand-in for flutter."),
         "vtail-panels": ("Tail panels", f"{mm * p['vtail_sheet_thickness']:.0f} mm Rohacell 31 under {g * hw.skin_cloths['glass'][0]:.0f} g/m² glass at ±45°, {grams('vtail'):.1f} g",
                          "Handling sets the core: 2 mm would fly as well, but a push at the tip breaks it sooner."),
-        "hinge": ("Hinge line", f"At {100 * p['vtail_hinge_fraction']:.0f}% of the chord, straight, square to the boom", "Inherited from an earlier tail and held; never optimized for this airplane."),
+        "hinge": ("Hinge line", f"At {' to '.join(f'{100 * h:.0f}' for h in _hinge(p))}% of the chord{', root to tip' if len(_hinge(p)) > 1 else ''}, straight, square to the boom",
+                  "The fixed part and the ruddervator each have a chord of their own at the root and at the tip, sized with the airplane; the hinge’s torque on the servos is held." if len(_hinge(p)) > 1
+                  else "Inherited from an earlier tail and held; never optimized for this airplane."),
         "tail-cut": ("Ruddervators’ roots", f"Toed in by {toed['angle']:.0f}°: {toed['start'][0]:.1f} mm from the boom’s axis at the hinge, {toed['start'][1]:.1f} at the trailing edge",
                      f"With both up, only their trailing edges come close to each other; cut so, each has {toed['gain']:.1f} cm² more than with a square root, and fills the wake of the tail’s adapter."),
         "tail-mount": ("Rear end of the tail’s adapter", f"Flat, {rear['face']:.0f} mm²", f"Its drag is at most {rear['ways']['toed']['most']:.2f} cm²; a boat-tail over it would weigh {rear['ways']['boat_tail']['mass']:.2f} g, at the worst place for the balance, and cost more sink than it saves."),
@@ -195,7 +197,8 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
     eased = lambda x, step, digits=2, unit="": f"{x:.{digits}f} → {x + step:.{digits}f}{unit}"  # noqa: E731
     L = Limit
     P, H, M, A, W, T = "Performance", "Handling", "Airfoil model", "Shape of the wing", "Strength and stiffness of the wing", "Tail and boom"
-    tip_least = geo.vtail_least_chords(params)  # [m]
+    tip_least, hinge, cut = geo.vtail_least_chords(params), _hinge(params), geo.vtail_moving_ends(params)[1]  # [m]
+    at_root = (1 - geo.vtail_hinge_fraction(params, cut / params["vtail_panel_span"])) * geo.vtail_root_chord(params, cut)
     rows = dict(
         LD=L(P, "Glide ratio in every glide and in the turn", f"≥ {s.LD_min:.0f}", f"{LD:.2f}" + (f" at {top}" if LD == q["envelope_LD"][-1] else ""), "what the designer calls an airplane: usable over a wide speed range", "asked", 0.1, eased(s.LD_min, -0.1, 1)),
         climb_rate=L(P, "Climb at full throttle", f"≥ {s.climb_rate_min:.1f} m/s", f"{q['climb_rate']:.2f} m/s", *(("CS 22.65: 360 m in 4 minutes", "rule") if s.climb_rate_min == 1.5 else ("asked by the designer: he climbs to find thermals, not fast", "asked")), 0.1, eased(s.climb_rate_min, -0.1, 1, " m/s")),
@@ -255,8 +258,10 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         vtail_sheet_strength=L(T, "Tail panels in bending and torsion", "the tail stalled at the dive speed × 1.5", f"{100 * max(q['vtail_sheet_loads']):.0f}% used", "CS 22.337 and 22.303", "rule"),
         vtail_root=L(T, "Room at the tail’s root for the adapter’s tabs", "≥ 0", "holds", "geometry", "physics"),
         vtail_ruddervators_clear=L(T, "Ruddervators clear of each other at full throw", "≥ 1 mm", "holds", "geometry", "physics"),
-        vtail_tip_ruddervator=L(T, "Ruddervator at its tip: room for the hinge’s tape and the sanded rear", f"≥ {1e3 * tip_least[0]:.0f} mm", f"{1e3 * (1 - params['vtail_hinge_fraction']) * params['vtail_chords'][-1]:.0f} mm", "what can be cut, sanded and taped", "physics"),
-        vtail_tip_fixed=L(T, "Fixed part at its tip: room for the tape and the rounded front", f"≥ {1e3 * tip_least[1]:.0f} mm", f"{1e3 * params['vtail_hinge_fraction'] * params['vtail_chords'][-1]:.0f} mm", "what can be cut, sanded and taped", "physics"),
+        vtail_horn_room=L(T, "Ruddervator at its root: room for the bevel, the horn’s foot and the sanded rear", f"≥ {1e3 * (at_root - geo.vtail_horn_room(params)):.0f} mm", f"{1e3 * at_root:.0f} mm", "the foot is glued flat on the skin", "physics"),
+        servo_load=L(T, f"Push of each servo: full throw at {top}, the turn’s throw, and the glides’ elevator at the dive speed", f"≤ {hw.servo_force:.1f} N at stall, over {hw.servo_margin:g}", "—" if "servo_loads" not in q else f"{100 * max(q['servo_loads']):.0f}% used", "the servos’ force is not published: judged from others of their kind, to be tested first", "judged", 0.1, "10% more force"),
+        vtail_tip_ruddervator=L(T, "Ruddervator at its tip: room for the hinge’s tape and the sanded rear", f"≥ {1e3 * tip_least[0]:.0f} mm", f"{1e3 * (1 - hinge[-1]) * params['vtail_chords'][-1]:.0f} mm", "what can be cut, sanded and taped", "physics"),
+        vtail_tip_fixed=L(T, "Fixed part at its tip: room for the tape and the rounded front", f"≥ {1e3 * tip_least[1]:.0f} mm", f"{1e3 * hinge[-1] * params['vtail_chords'][-1]:.0f} mm", "what can be cut, sanded and taped", "physics"),
         tail_reversal=L(T, "Reversal speed of the ruddervators", f"≥ {V_D:.1f} m/s", f"{q['tail_reversal_speed']:.0f} m/s", "CS 22.629", "rule"),
         tail_divergence=L(T, "Divergence of the tail’s panels", f"none up to {V_D:.1f} m/s", "none", "CS 22.629", "rule"),
         tail_roll=L(T, "The tail rolling the boom over", f"none up to {V_D:.1f} m/s", f"{q['tail_roll_divergence_speed']:.0f} m/s", "CS 22.629", "rule"),
@@ -272,6 +277,14 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         price = unit * slope * row.step if row.step else None
         out[key] = dict(vars(row), price=price, points=None if price is None else price / (1e3 * point(solved)), acts=unit * slope > 0.05, missed=key in missed)
     return out
+
+
+def _hinge(params: dict) -> list:
+    """The share of the tail's chord ahead of its hinge: at the root and at the tip, or one for both."""
+    from feather import geometry as geo
+
+    ends = [float(geo.vtail_hinge_fraction(params, along)) for along in (0.0, 1.0)]
+    return ends if abs(ends[1] - ends[0]) > 1e-3 else ends[:1]
 
 
 def _camber_max() -> float:
@@ -366,13 +379,13 @@ def _unknowns(p: dict, s) -> tuple:
         ("the wing’s outline", [("span", 1), ("dihedral", 1), ("sweep", 1), ("the chord at each rib", len(p["wing_chords"])), ("the twist at each rib but the root’s", len(p["wing_twists"]) - 1)]),
         ("its airfoils", [(f"the shapes of the root’s and the tip’s section, each by {sides[0]} weights above, {sides[1]} below and one at the nose", 2 * (sum(sides) + 1))]),
         ("its structure", [("the spar’s place on the chord", 1), *([("the thickness of the rib caps", 1)] if free("rib_cap_thickness") else [])]),
-        ("the tail", [("angle", 1), ("incidence", 1), ("the chords at its root and tip", 2), ("the panels’ span", 1), ("two sizes of the printed adapter", 2), *([("the thickness of its core", 1)] if free("vtail_sheet_thickness") else [])]),
+        ("the tail", [("angle", 1), ("incidence", 1), *([("the chords of the fixed part and of the ruddervator at its root and tip", 4)] if len(_hinge(p)) > 1 else [("the chords at its root and tip", 2)]), ("the panels’ span", 1), ("two sizes of the printed adapter", 2), *([("the thickness of its core", 1)] if free("vtail_sheet_thickness") else [])]),
         ("the balance", [("where the pod and the tail stand on the boom", 2), ("ballast, which it never took" if p["ballast_mass"] < 1e-4 else "ballast", 1), *([("the boom’s thickness", 1)] if free("boom_scale") else [])]),
         ("the power", [*([("the cell’s size", 1)] if free("battery_capacity", s.battery_free) else []), *[(what, 1) for k, what in (("diameter", "the propeller’s diameter"), ("pitch", "its pitch"), ("chord", "its blades’ widest chord")) if free(f"propeller_{k}", s.propeller_free)]]),
     ]
     held = [(free("boom_scale"), "the boom’s tube"), (free("battery_capacity", s.battery_free), "the cell"), (free("propeller_diameter", s.propeller_free), "the propeller"), (free("rib_cap_thickness"), "the thickness of the rib caps"),
             (free("vtail_sheet_thickness"), "the thickness of the tail’s core")]
-    given = [what for chosen, what in held if not chosen] + [f"{s.rib_bays} rib bays with {s.riblets_per_bay} riblets each", "one layer in each spar cap", "the hinge line", "the motor’s tilt", "every sheet and strip"]
+    given = [what for chosen, what in held if not chosen] + [f"{s.rib_bays} rib bays with {s.riblets_per_bay} riblets each", "one layer in each spar cap", "the hinge, straight and square to the boom" if len(_hinge(p)) > 1 else "the hinge line", "the motor’s tilt", "every sheet and strip"]
     return [[what, sum(n for _, n in parts), [name + (f" ({n})" if n > 1 else "") for name, n in parts]] for what, parts in groups if parts], given
 
 

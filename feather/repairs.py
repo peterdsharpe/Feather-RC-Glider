@@ -84,7 +84,7 @@ def _loads(params, perf) -> dict:
         strike = pod.propeller_margins(params, dive)["strike"]
         out.update(hub_glue=strike["glue"], cheek=strike["cheek"])
     out["rod"] = grams * float(tail.pushrod_loads(params, perf)["buckling"])
-    out["ruddervator"] = out["rod"] * tail.horn_hole_arm / ((1 - params["vtail_hinge_fraction"]) * params["vtail_chords"][0] * MM)
+    out["ruddervator"] = out["rod"] * tail.horn_hole_arm / ((1 - geo.vtail_hinge_fraction(params, 0.0)) * params["vtail_chords"][0] * MM)
     out["tail_tip"] = grams * float(tail.strap_margins(params, dive)["knock_force"])
     # The boom: pinched, as a ring whose wall bends (P r / pi, over `FINGER`), and pushed sideways at the tail, bent behind the wing
     at = lambda x: tuple(float(v) for v in geo.boom_diameters(params, (x - params["x_nose"]) / (params["x_tail"] - params["x_nose"])))  # noqa: E731

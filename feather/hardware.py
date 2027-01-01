@@ -458,6 +458,13 @@ lw_asa_strength = 8.9e6  # LW-ASA's, as foamed (260 deg C, 45% flow), 8.91 MPa (
 vtail_lift_coefficient_max = 0.9
 ultimate_factor = 1.5  # CS 22.303
 ruddervator_travel = 25.0  # Each way [deg]
+# What moves each ruddervator: a linear servo of the brick, by a pushrod to a horn, whose hole is over the hinge (feather/cad/tail.py)
+horn_hole_arm = 8e-3  # From the hinge's axis, normal to the panel: `ruddervator_travel` either way takes 6.8 mm of a servo's stroke
+horn_foot_length, vtail_horn_clearance = 10e-3, 0.2e-3  # Of the horn's foot, along the chord, on the flat of the ruddervator; and from there to its bevel, the hinge's half gap included
+pushrod_friction = 0.03  # Of a rod, bent over its guides [N]: 0.023 to 0.029 by the CAD (feather/cad/tail.py: `pushrod_loads`)
+# At stall [N]: 80 g, as Spektrum's linear servos in such bricks. Judged, to be measured first of all (feather/drawings/sequence.py, `_servos`): Buzzard publishes none. What the air and the friction ask, times
+# `servo_margin`, as in that test, is at most this: a servo slows with its load
+servo_force, servo_margin = 0.8, 1.5
 # The panels' section (`geometry.vtail_section`), as feather/cad/tail.py draws it: the front edge a half circle, unless params["vtail_nose_length"] sands it to a
 # half ellipse that long; a skinned core's rear sanded from both faces, over so far (or params["vtail_rear_taper"]), to so thin, before the skins go on (judged).
 vtail_rear_taper, vtail_rear_thickness = 10e-3, 0.5e-3

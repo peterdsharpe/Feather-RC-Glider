@@ -30,7 +30,8 @@ Parameters (keys of `params`):
     vtail_tip_sheet_thickness    Optional: of the V-tail's core at the tip, sanded thinner from the boom's axis on (`vtail_core_thickness`) [m]
     vtail_nose_length            Optional: how far back from the front edge the V-tail's sheet is sanded, to a half ellipse [m] (`vtail_section`)
     vtail_rear_taper             Optional: how far ahead of the trailing edge the sanding of its rear starts [m]
-    vtail_hinge_fraction         Of each V-tail chord ahead of the ruddervators' straight hinge line [-]
+    vtail_hinge_fraction         Of each V-tail chord ahead of the ruddervators' straight hinge line [-]: a number, or one at each of
+                                 `vtail_stations`, where the panel's two edges are independent lines (`vtail_hinge_fraction`)
     vtail_adapter_wall           Of the printed tail adapter (`vtail_adapter`) [m]
     vtail_tab_depth              Of each panel's root tab in its socket in the adapter [m]
     vtail_dihedral               [deg]
@@ -578,6 +579,26 @@ def vtail_chords(params: dict):
     return c if np.is_symbolic(c) else onp.asarray(c, dtype=float)
 
 
+def vtail_hinge_fraction(params: dict, along=None):
+    """
+    The fraction of the V-tail panel's chord that is fixed, ahead of the hinge, at `vtail_stations`, or at the fractions `along` of the panel's span: the fixed
+    part's chord and the ruddervator's are each straight between the stations. One number where the design has one for the whole panel.
+    """
+    h = params["vtail_hinge_fraction"]
+    if np.length(h) == 1:
+        return h
+    h = h if np.is_symbolic(h) else onp.asarray(h, dtype=float)
+    if along is None:
+        return h
+    eta, chords = vtail_stations(params), vtail_chords(params)
+    fixed = [h[k] * chords[k] for k in range(len(eta))]
+
+    def at(values):
+        return values[0] + sum((b - a) * np.fmin(np.fmax((along - x0) / (x1 - x0), 0), 1) for a, b, x0, x1 in zip(values, values[1:], eta, eta[1:]))
+
+    return at(fixed) / at([chords[k] for k in range(len(eta))])
+
+
 def vtail_root_chord(params: dict, s):
     """The chord [m] at `s` along the panel's span from the boom axis, for `s` between the root and the next station
     (as the adapter and the ruddervator's root are): straight between them."""
@@ -618,7 +639,7 @@ def vtail_adapter(params: dict) -> dict:
     outer = bore + wall
     tab_root = outer
     tab_tip = tab_root + params["vtail_tab_depth"]
-    h = params["vtail_hinge_fraction"]
+    h = vtail_hinge_fraction(params, tab_tip / params["vtail_panel_span"])
     behind = hw.ruddervator_gap / 2  # The hinge, off the adapter's rear face
     tab_length = h * vtail_root_chord(params, tab_tip) - behind
     thickness = vtail_sheet_thickness(params)
@@ -675,7 +696,7 @@ def vtail_ruddervator_clearance(params: dict):
     into the V, clears the plane of symmetry, and so the other ruddervator, by more than `hw.ruddervator_gap` (as
     feather/cad/tail.py builds it). Linear between the stations, as the chords are.
     """
-    aft = (1 - params["vtail_hinge_fraction"]) * vtail_chords(params)
+    aft = (1 - vtail_hinge_fraction(params)) * vtail_chords(params)
     t, travel = vtail_sheet_thickness(params), hw.ruddervator_travel
     incidence, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
     x = aft * np.cosd(travel) - t / 2 * np.sind(travel)  # From the hinge
@@ -727,6 +748,14 @@ def vtail_least_chords(params: dict) -> tuple:
     return np.softmax(tape, bevel, softness=1e-4) + params.get("vtail_rear_taper", hw.vtail_rear_taper), tape + params.get("vtail_nose_length", thick / 2)
 
 
+def vtail_horn_room(params: dict):
+    """How much of each ruddervator's chord where its trailing edge starts [m] is left over by the bevel, the horn's foot behind it, flat on the skin, and the sanded rear behind that (feather/cad/tail.py)."""
+    s = vtail_moving_ends(params)[1]
+    chord = (1 - vtail_hinge_fraction(params, s / params["vtail_panel_span"])) * vtail_root_chord(params, s)
+    bevel = vtail_sheet_thickness(params) * onp.tan(onp.radians(hw.vtail_bevel)) + hw.vtail_horn_clearance
+    return chord - bevel - hw.horn_foot_length - params.get("vtail_rear_taper", hw.vtail_rear_taper)
+
+
 def vtail_section(params: dict, chord, along=0.0) -> asb.KulfanAirfoil:
     """
     The V-tail's section at the fraction `along` of the panel's span, where its chord is `chord` [m] (numbers or expressions), as the air meets it, the ruddervator straight: the sheet with its skins, its front edge a half circle, or a half
@@ -764,12 +793,11 @@ def make_vtail(params: dict) -> asb.Wing:
     """
     The V-tail: two flat panels with chords `vtail_chords` at `vtail_stations` of `vtail_panel_span`, straight
     between them, on one straight, unswept hinge line with `vtail_hinge_fraction` of each chord ahead of it (see
-    `vtail_point`). The model's panels run to the boom's axis; the sheet starts at the tail adapter's sleeve.
+    `vtail_point`); where that differs along the panel, each strip's control surface has the mean of its ends'. The model's panels run to the boom's axis; the sheet starts at the tail adapter's sleeve.
 
     Each panel has one control surface behind a tape hinge, from `vtail_moving_root` to the tip. Moving both
     the same way is "Elevator" and moving them opposite ways is "Rudder"; AeroBuildup adds the two.
     """
-    h = params["vtail_hinge_fraction"]
     span = params["vtail_panel_span"]
     stations = vtail_stations(params)
     chords = vtail_chords(params)
@@ -779,6 +807,12 @@ def make_vtail(params: dict) -> asb.Wing:
     s = [0.0, s_moving, *[eta * span for eta in stations[1:]]]
     c = [chords[0], vtail_root_chord(params, s_moving), *[chords[k] for k in range(1, len(stations))]]
     n = len(s)
+    h = vtail_hinge_fraction(params)
+    if np.length(h) == 1:
+        h = hinge = [h] * n
+    else:
+        h = [h[0], vtail_hinge_fraction(params, s_moving / span), *[h[k] for k in range(1, len(stations))]]
+        hinge = [(h[k] * c[k] + h[k + 1] * c[k + 1]) / (c[k] + c[k + 1]) for k in range(n - 1)]  # Of each strip, outboard of its section
     airfoils = tail_airfoils(params, [(c[k], s[k] / span) for k in range(n)])
     xsecs = []
     for k in range(n):
@@ -786,13 +820,13 @@ def make_vtail(params: dict) -> asb.Wing:
             asb.WingXSec(
                 # Each section turns about its leading edge by its twist: placed from the hinge, they make one
                 # flat sheet
-                xyz_le=vtail_point(params, s[k], -h * c[k]),
+                xyz_le=vtail_point(params, s[k], -h[k] * c[k]),
                 chord=c[k],
                 twist_deg=params["vtail_incidence"],
                 airfoil=airfoils[k],
                 control_surfaces=[
-                    asb.ControlSurface(name="Elevator", symmetric=True, hinge_point=h),
-                    asb.ControlSurface(name="Rudder", symmetric=False, hinge_point=h),
+                    asb.ControlSurface(name="Elevator", symmetric=True, hinge_point=hinge[k]),
+                    asb.ControlSurface(name="Rudder", symmetric=False, hinge_point=hinge[k]),
                 ]
                 if 0 < k < n - 1
                 else [],

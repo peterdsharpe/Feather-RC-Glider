@@ -224,5 +224,4 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict | Non
 
 def by_hand(params: dict) -> dict:
     """For the relief by hand: the distance [m] from the CG to the tail's hinge, and the share of an elevator's turn that the whole panel would have to make for the same lift (thin airfoil)."""
-    h = np.arccos(1 - 2 * params["vtail_hinge_fraction"])
-    return dict(arm=float(params["x_tail"] - d.make_design(params).mass_props_TOGW.x_cg), effectiveness=float((np.pi - h + np.sin(h)) / np.pi))
+    return dict(arm=float(params["x_tail"] - d.make_design(params).mass_props_TOGW.x_cg), effectiveness=float(structure.ruddervator_effectiveness(params)))

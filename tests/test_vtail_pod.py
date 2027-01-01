@@ -13,7 +13,7 @@ from feather import design as d
 from feather import drawing
 from feather import geometry as geo
 from feather import hardware as hw
-from feather import structure
+from feather import structure, transition
 
 ROOT = Path(__file__).resolve().parents[1]
 NAMES = ["design_2023", "design_2026", "option_cast_foam_ascent_300", "option_foam_core_ascent_300"]
@@ -58,6 +58,103 @@ def test_hinge_is_straight_and_unswept(name):
     direction = [0, float(np.cosd(p["vtail_dihedral"])), float(np.sind(p["vtail_dihedral"]))]
     off_line = points - [p["x_tail"], 0, geo.boom_z] - onp.outer(points[:, 1] / direction[1], direction)
     assert onp.abs(off_line).max() < 1e-5  # m: AeroSandbox turns each section in a frame of its own, to microns
+
+
+# Of two designs, by the code of commit cb5cbf8, whose panels had one hinge fraction all along: the sum of the sections' leading edges' x [m], the adapter's mass [kg] and tab [m], where
+# the ruddervator's trailing edge starts [m], the sum of its clearances [m], the dynamic pressure of reversal [Pa], the divergence margin at 1.44 times the dive speed's, the sheet's
+# largest load over its strength there, and the sockets' bearing
+ONE_FRACTION = {
+    "design_2026": [4.390337632039141, 0.0012440066659836805, 0.04619697274532279, 0.026720462534896867, 0.5954829411498219, 177.75434946131162, 1.2457458365149765, 3.0023016152669024, 1.01121961664122],
+    "A_h1_b4_x": [4.287760854033719, 0.0010407811003326026, 0.05075715360511517, 0.02687053387654828, 0.48309704814773546, 545.3287028964716, 0.945369714402894, 1.3435918667050977, 1.3564312802617344],
+}
+
+
+@pytest.mark.parametrize("name", ONE_FRACTION)
+def test_one_hinge_fraction_is_as_it_was(name):
+    """A tail with one fraction gives the numbers that it gave before the panel's two edges were independent; and so does that fraction said of every station."""
+    p, before = load(name), ONE_FRACTION[name]
+    for q, close in ((p, 1e-13), ({**p, "vtail_hinge_fraction": [p["vtail_hinge_fraction"]] * geo.vtail_n_stations}, 1e-9)):
+        adapter = geo.vtail_adapter(q)
+        now = [sum(x.xyz_le[0] for x in geo.make_vtail(q).xsecs), adapter["mass"], adapter["tab_length"], geo.vtail_moving_ends(q)[1], onp.sum(geo.vtail_ruddervator_clearance(q)),
+               structure.tail_panel_reversal_dynamic_pressure(q, q["vtail_sheet_thickness"]), structure.tail_panel_divergence_margin(q, q["vtail_sheet_thickness"], 1.44 * Q_DIVE),
+               max(float(onp.max(v)) for v in structure.vtail_sheet_loads(q, Q_DIVE).values()), structure.vtail_adapter_margins(q, Q_DIVE)["bearing"]]
+        assert [float(onp.ravel(v)[0]) for v in now] == pytest.approx(before, rel=close)
+
+
+def unequal(fixed, moving, **changes) -> dict:
+    """design_2026 with the chords of the fixed part and of the ruddervator [m] each from the first to the second."""
+    eta = onp.asarray(geo.vtail_stations({}), dtype=float)
+    ahead, behind = (a + (b - a) * eta for a, b in (fixed, moving))
+    return {**load("design_2026"), "vtail_chords": (ahead + behind).tolist(), "vtail_hinge_fraction": (ahead / (ahead + behind)).tolist(), **changes}
+
+
+def test_two_edges_about_one_straight_hinge():
+    """The fixed part and the ruddervator each a trapezoid of its own: the sections stand on one hinge line, square to the boom, each strip's control surface at the mean of its
+    ends', and between the stations both parts' chords are straight."""
+    p = unequal((0.040, 0.012), (0.020, 0.024))
+    vtail, span = geo.make_vtail(p), p["vtail_panel_span"]
+    for xsec, s in zip(vtail.xsecs, [0, float(geo.vtail_moving_root(p)), *(onp.asarray(geo.vtail_stations(p)[1:]) * span)]):
+        fixed, moving = 0.040 - 0.028 * s / span, 0.020 + 0.004 * s / span
+        assert float(geo.vtail_hinge_fraction(p, s / span)) == pytest.approx(fixed / (fixed + moving)) and float(xsec.chord) == pytest.approx(fixed + moving)
+        assert [float(v) for v in xsec.xyz_le] == pytest.approx([float(v) for v in geo.vtail_point(p, s, -fixed)], abs=1e-9)
+    strips = [x.control_surfaces[0].hinge_point for x in vtail.xsecs if x.control_surfaces]
+    assert onp.all(onp.diff(strips) < 0) and strips[-1] == pytest.approx(0.4, abs=0.1)
+
+
+def test_loads_of_a_panel_of_unequal_edges():
+    """Against each part's own chord, integrated afresh: the sheet's stress at the socket, a push at the tip, the speed of reversal of a fixed part of one width, and the torque on the hinge."""
+    from scipy.integrate import quad
+
+    p = unequal((0.030, 0.030), (0.030, 0.014), vtail_core="balsa", vtail_skin=None, vtail_sheet_thickness=2e-3)
+    L, mouth, t = p["vtail_panel_span"], float(geo.vtail_adapter(p)["tab_tip"]), 2e-3
+    moving = lambda s: 0.030 - 0.016 * s / L  # noqa: E731
+    push = hw.vtail_cores["balsa"]["bending_strength"] * 0.030 * t**2 / 6  # [N m] What breaks the fixed part
+    lift = hw.ultimate_factor * Q_DIVE * hw.vtail_lift_coefficient_max
+    assert float(structure.vtail_sheet_loads(p, Q_DIVE)["core"][0]) == pytest.approx(lift * quad(lambda s: (0.030 + moving(s)) * (s - mouth), mouth, L)[0] / push, rel=1e-6)
+    assert float(structure.vtail_tip_push(p)) == pytest.approx(push / (L - mouth - hw.vtail_strap_lap))
+    # GJ theta' is the couple outboard; the lift of twist and deflection cancel in sum
+    share = lambda s: 0.030 / (0.030 + moving(s))  # noqa: E731
+    couple = lambda s: onp.sin(2 * onp.arccos(1 - 2 * share(s)) / 2) * 2 * share(s) / 2 * (0.030 + moving(s)) ** 2  # noqa: E731
+    GJ = structure.vtail_panel(p, t)["torsional_stiffness"] * 0.030
+    twisted = quad(lambda s: (0.030 + moving(s)) * quad(lambda r: quad(couple, r, L)[0] / GJ, mouth, s)[0], mouth, L)[0]
+    lifted = quad(lambda s: (0.030 + moving(s)) * structure.flap_effectiveness(share(s)), mouth, L)[0]
+    assert float(structure.tail_panel_reversal_dynamic_pressure(p, t)) == pytest.approx(lifted / twisted, rel=0.01)
+    root, full = (float(v) for v in geo.vtail_moving_ends(p))
+    of = lambda s: structure.hinge_moment_coefficient(share(s)) * (moving(s) * min((s - root) / (full - root), 1)) ** 2  # noqa: E731
+    torque = 0.5 * structure.RHO * 25 * onp.radians(10) * (quad(of, root, full)[0] + quad(of, full, L)[0])
+    assert float(structure.ruddervator_hinge_moment(p, 5.0, 10.0)) == pytest.approx(torque, rel=1e-3)
+
+
+def test_flap_effectiveness():
+    """All of a wing that is all flap, none of one without; and the panel's is between its ends'."""
+    assert structure.flap_effectiveness(0.0) == pytest.approx(1) and structure.flap_effectiveness(1.0) == pytest.approx(0) and structure.flap_effectiveness(0.5) == pytest.approx(0.8183, abs=1e-4)
+    p = unequal((0.040, 0.012), (0.020, 0.024))
+    assert structure.flap_effectiveness(2 / 3) < structure.ruddervator_effectiveness(p) < structure.flap_effectiveness(1 / 3)
+
+
+@pytest.mark.parametrize("fixed, moving", [((0.035, 0.011), (0.018, 0.018)), ((0.018, 0.018), (0.035, 0.011)), ((0.031, 0.010), (0.010, 0.031)), ((0.030, 0.016), (0.022, 0.012))])
+def test_the_aerodynamics_of_unequal_edges(fixed, moving):
+    """Quarter-chord lines swept by up to 5 degrees and fractions from 24 to 76%: what either edge changes in the lift slope, the aerodynamic center and the ruddervators' forces is the
+    same by AeroBuildup, which the optimizer trusts, and by a lifting line with the same sections."""
+    skinned = load("A_h1_b4_x")
+    changed = {k: v for k, v in unequal(fixed, moving).items() if k in ("vtail_chords", "vtail_hinge_fraction")}
+    change = {}
+    for method in (asb.AeroBuildup, asb.NonlinearLiftingLine):
+        found = []
+        for hinge in (changed["vtail_hinge_fraction"], 0.5):
+            p = {**skinned, **changed, "vtail_hinge_fraction": hinge, "vtail_incidence": 0.0}
+            airplane = asb.Airplane(wings=[geo.make_vtail(p)], xyz_ref=[p["x_tail"], 0, geo.boom_z], s_ref=1, c_ref=1, b_ref=1)
+
+            def loads(alpha=0.0, beta=0.0, **deflections):
+                flown = airplane.with_control_deflections(deflections_deg=deflections) if deflections else airplane
+                run = transition.wing_analysis(p, method)(airplane=flown, op_point=asb.OperatingPoint(velocity=3.5, alpha_deg=alpha, beta_deg=beta)).run()
+                return onp.array([float(onp.ravel(v)[0]) for v in (*run["F_g"], *run["M_g"])])
+
+            pitch, yaw, elevator, rudder = loads(alpha=2.0) - loads(), loads(beta=2.0) - loads(), loads(Elevator=3.0) - loads(), loads(Rudder=3.0) - loads()
+            found.append([pitch[2], yaw[1], elevator[2], rudder[1], rudder[3], -1e3 * pitch[4] / pitch[2]])
+        ours, half = found
+        change[method] = onp.array([*[a / b for a, b in zip(ours[:5], half[:5])], (ours[5] - half[5]) / 50])  # The center's move, over 50 mm
+    assert change[asb.AeroBuildup] == pytest.approx(change[asb.NonlinearLiftingLine], abs=0.04)
 
 
 @pytest.mark.parametrize("name", NAMES)

@@ -174,14 +174,14 @@ def test_export(tmp_path):
 
 def test_hinge_moment_is_thin_airfoil_theory_s():
     """Hinged at the leading edge, the flap is the whole plate: its lift 2 pi a at the quarter chord, so pi / 2 about the hinge."""
-    assert tail.hinge_moment_coefficient(1e-9) == pytest.approx(np.pi / 2, rel=1e-3)
+    assert structure.hinge_moment_coefficient(1e-9) == pytest.approx(np.pi / 2, rel=1e-3)
     # By the flap's Fourier series, integrated on its own points
     hinge, n = 0.58, np.arange(1, 4001)
     t_h = np.arccos(1 - 2 * hinge)
     t = np.linspace(t_h, np.pi, 4001)[:-1]
     load = 4 * ((1 - t_h / np.pi) / np.tan(t / 2) + (2 * np.sin(np.outer(t, n)) * np.sin(n * t_h) / (n * np.pi)) @ np.ones(len(n)))
     x = (1 - np.cos(t)) / 2
-    assert tail.hinge_moment_coefficient(hinge) == pytest.approx(np.trapezoid(load * (x - hinge), x) / (1 - hinge) ** 2, rel=0.01)
+    assert structure.hinge_moment_coefficient(hinge) == pytest.approx(np.trapezoid(load * (x - hinge), x) / (1 - hinge) ** 2, rel=0.01)
 
 
 FINAL = ("A_h1_b4_x", "A1_h1_b5_thincaps", "H_h1_b5_x", "A_gentle_small")
@@ -194,7 +194,10 @@ def final(request):
 
 
 NEXT = dict(vtail_hinge_fraction=0.5, vtail_tip_sheet_thickness=1.5e-3, vtail_nose_length=6e-3, vtail_incidence=-3.0)  # A slimmer tail, its core thinned to the tip, its nose long
-TAILS = {"feather": {}, "38 deg": dict(NEXT, vtail_dihedral=38.0), "50 deg": dict(NEXT, vtail_dihedral=50.0), "leading edge up": dict(vtail_incidence=2.0)}
+# Its leading edge slopes and its trailing edge nearly not: both parts' chords straight, 36 to 12 mm ahead of the hinge and 24 to 18 behind
+_ETA = geo.vtail_stations({})
+EDGES = dict(NEXT, vtail_chords=(0.060 - 0.030 * _ETA).tolist(), vtail_hinge_fraction=((0.036 - 0.024 * _ETA) / (0.060 - 0.030 * _ETA)).tolist())
+TAILS = {"feather": {}, "unequal edges": EDGES, "38 deg": dict(NEXT, vtail_dihedral=38.0), "50 deg": dict(NEXT, vtail_dihedral=50.0), "leading edge up": dict(vtail_incidence=2.0)}
 
 
 @pytest.fixture(scope="module", params=TAILS)
@@ -265,6 +268,41 @@ def test_the_core_thins_to_the_tip_with_a_flat_outer_face(feather):
         top = nose[nose[:, 2] >= nose[:, 2].min() + half]
         top = top[np.argsort(top[:, 0], kind="stable")]
         assert np.interp(x, top[:, 0], top[:, 2]) - nose[:, 2].min() - half == pytest.approx(half * (1 - (1 - share) ** 2) ** 0.5, abs=0.06)
+
+
+def test_a_panel_of_unequal_edges_is_the_model_s():
+    """A panel whose hinge stands at another fraction of each chord: its two parts as cut against the model's, in outline, area, mass and its balance, and the hinge where the model turns it."""
+    params = {**d.load_params(Path(__file__).resolve().parents[1] / "designs/feather.json"), **EDGES}
+    ys, x_le, chord = tail.planform(params)
+    hinge, vtail = float(tail.hinge_x(params)), geo.make_vtail(params)
+    assert hinge == pytest.approx(36.0) and hinge - x_le[-1] == pytest.approx(12.0) and (x_le + chord)[-1] - hinge == pytest.approx(18.0)
+    for k, y in ((0, ys[0]), (-1, ys[-1])):  # The corners of the model's panel, in the airplane's axes
+        at = (tail.panel_matrix(params) @ np.array([x_le[k], y, 0, 1]))[:3]
+        assert at == pytest.approx(1e3 * np.array([float(v) for v in vtail.xsecs[k].xyz_le]), abs=1e-3)
+    for s in (0.0, 0.1, params["vtail_panel_span"]):
+        assert (tail.panel_matrix(params) @ np.array([hinge, 1e3 * s, 0, 1]))[:3] == pytest.approx(1e3 * np.array([float(v) for v in geo.vtail_point(params, s, 0)]))
+    fixed, ruddervator = tail.vtail_panel_flat(params).val().Solids()
+    assert fixed.isValid() and ruddervator.isValid() and fixed.BoundingBox().xmax < hinge < ruddervator.BoundingBox().xmin
+    # The cut parts' area and centroid, with the model's strip at the boom that they lack taken off it
+    pieces = [cq.Face.makeFromWires(cq.Workplane("XY").polyline(v).close().val()) for v in tail.outlines(params).values()]
+    area, x = sum(f.Area() for f in pieces), sum(f.Area() * f.Center().x for f in pieces) / sum(f.Area() for f in pieces)
+    start, (_, y_moving) = tail.root_stations(params)[0], tail.moving_ends(params)
+    root = [(36.0, start, 18.0), (24.0, (tail.moving_ends(params)[0] + y_moving) / 2, 48.0)]  # (Chord, missing span, its middle): of the fixed part and the ruddervator
+    whole = 1e6 * float(geo.vtail_panel_area(params))
+    model_x = np.trapezoid(chord * (x_le + chord / 2), ys) / whole  # (Its stations are close enough: 0.1 mm)
+    assert area == pytest.approx(whole - sum(c * w for c, w, _ in root), rel=0.01)
+    assert x == pytest.approx((whole * model_x - sum(c * w * at for c, w, at in root)) / (whole - sum(c * w for c, w, _ in root)), abs=0.3)
+    parts = [p for p in tail.parts(params) if p.group in ("vtail_panel", "vtail_skin") and "right" in p.name]
+    sheet = structure.vtail_areal_density(params) - hw.vtail_fittings_areal_density
+    assert sum(p.mass() for p in parts) == pytest.approx(sheet * 1e-6 * area, rel=0.02)
+
+
+def test_the_servo_s_load_is_the_cad_s(final):
+    """What the optimizer takes for it (`structure.servo_load`), against the rod as it lies: its way per degree, and its friction."""
+    q = tail.pushrod_loads(final, PERF)
+    assert q["friction"] == pytest.approx(hw.pushrod_friction, abs=0.02)
+    for key, speed, deflection in (("full", 4.7, tail.travel), ("dive", PERF["dive_speed"], 9.3)):
+        assert float(structure.servo_load(final, speed, deflection)) - hw.pushrod_friction == pytest.approx(q[key], rel=0.1)
 
 
 def test_pushrods_move_and_hold_the_ruddervators(final):

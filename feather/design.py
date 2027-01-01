@@ -646,11 +646,19 @@ def _problem(
         variable("vtail_incidence", -15, 15)
         if settings.variant == "clean_sheet":
             # The panel's chords, its span, and the tail adapter that holds it (`geometry.make_vtail`,
-            # `geometry.vtail_adapter`); the hinge stays at the start's fraction of the chord. The panel is a trapezoid, by
-            # its root's chord and its tip's: with every station's free, the optimizer cut necks and zigzags into it (round
+            # `geometry.vtail_adapter`), about its straight hinge line. The fixed part ahead of that and the ruddervator are each a trapezoid, by
+            # their chords at the root and the tip, so that the two edges are independent lines; or, with "vtail_hinge_fraction" held, both by the
+            # panel's, whose fraction stays the start's. With every station's chord free, the optimizer cut necks and zigzags into it (round
             # 14: 46, 124, 48, 83, 0 and 5 mm), whose aerodynamics AeroBuildup does not resolve (it gave a panel necked at
             # the root 2.2 times the lift of a vortex lattice)
-            if "vtail_chords" not in settings.held:
+            if "vtail_chords" not in settings.held and "vtail_hinge_fraction" not in settings.held:
+                # Above zero at every iterate, as the one's share of the two divides
+                share, chords = (onp.ones(geo.vtail_n_stations) * onp.asarray(v, dtype=float) for v in (start["vtail_hinge_fraction"], start["vtail_chords"]))
+                parts = [opti.variable(init_guess=(part * chords)[[0, -1]], log_transform=True) for part in (share, 1 - share)]
+                fixed, moving = (ends[0] + (ends[1] - ends[0]) * onp.asarray(geo.vtail_stations(p), dtype=float) for ends in parts)
+                p["vtail_chords"] = fixed + moving
+                p["vtail_hinge_fraction"] = fixed / (fixed + moving)
+            elif "vtail_chords" not in settings.held:
                 ends = opti.variable(init_guess=np.array(start["vtail_chords"], dtype=float)[np.array([0, -1])], lower=0, scale=0.05)
                 p["vtail_chords"] = ends[0] + (ends[1] - ends[0]) * onp.asarray(geo.vtail_stations(p), dtype=float)
             variable("vtail_panel_span", lower=0, scale=0.2)
@@ -1042,6 +1050,12 @@ def _problem(
     tail_divergence_margin = structure.tail_panel_divergence_margin(p, p["vtail_sheet_thickness"], aeroelastic_q)
     vtail_sheet_loads = np.concatenate(list(structure.vtail_sheet_loads(p, 0.5 * structure.RHO * dive_speed**2).values()))
 
+    # What holds a ruddervator, over what the servo gives (`structure.servo_load`), as the servos' bench test has it: at full travel at the fastest glide's speed, which
+    # covers the glides and the climb there; at the turn's two throws; and at the dive speed with the elevator of each glide, where the flying limits allow no more
+    held = [(speed * ratios.max(), hw.ruddervator_travel), *[(turn_speed, turn.deflections_deg["Elevator"] + sign * turn.deflections_deg["Rudder"]) for sign in (1, -1)]]
+    held += [(dive_speed, t.deflections_deg["Elevator"]) for t in [design_point, *envelope, *polar]]
+    servo_loads = np.array([hw.servo_margin * structure.servo_load(p, *at) / hw.servo_force for at in held])
+
     tail_lift_slope = structure.helmbold(geo.vtail_aspect_ratio(p))
     wing_lift_slope = structure.helmbold(wing_aspect_ratio)
     # The tail's part of the static margin, and the part of it that the flexible boom keeps at V_D
@@ -1213,10 +1227,9 @@ def _problem(
         design_confidence=design_point.aero["wing_aero_components"][0].analysis_confidence >= settings.design_confidence_min
     )
     if free:
-        # The elevator's moment by thin-airfoil theory (`structure.tail_panel_reversal_dynamic_pressure`'s): within 7% of AeroBuildup's at 1 and
-        # 1.4 V0; half as much again at 2 V0, near the 10 deg limit, where the margin is far from its least
-        theta = np.arccos(2 * p["vtail_hinge_fraction"] - 1)
-        elevator_power = horizontal_tail_volume * tail_lift_slope * (np.pi - theta + np.sin(theta)) / np.pi * np.pi / 180  # [1/deg]
+        # The elevator's moment by thin-airfoil theory: at the trims of three designs 0 to 30% more than AeroBuildup's, 46% at the worst (the hinge at 58% of the
+        # chord, at 2 V0), whose sections, at these Reynolds numbers, lose the more to the flow behind the hinge the narrower the ruddervator is
+        elevator_power = horizontal_tail_volume * tail_lift_slope * structure.ruddervator_effectiveness(p) * np.pi / 180  # [1/deg]
         speed_margins = np.array([
             elevator_power * (faster.deflections_deg["Elevator"] - slower.deflections_deg["Elevator"]) / (slower.aero["CL"] - faster.aero["CL"])
             for slower, faster in zip(glides[:-1], glides[1:])])
@@ -1347,8 +1360,11 @@ def _problem(
             # At the tip the ruddervator still holds its half of the hinge's tape, the bevel and the sanded rear, and the fixed part its half and the rounded front
             if geo.has_sheet_tail(p):
                 rear, front = geo.vtail_least_chords(p)
-                requirements["vtail_tip_ruddervator"] = (1 - p["vtail_hinge_fraction"]) * p["vtail_chords"][-1] >= rear
-                requirements["vtail_tip_fixed"] = p["vtail_hinge_fraction"] * p["vtail_chords"][-1] >= front
+                fixed = np.ones(geo.vtail_n_stations) * geo.vtail_hinge_fraction(p) * p["vtail_chords"]
+                requirements["vtail_tip_ruddervator"] = p["vtail_chords"][-1] - fixed[-1] >= rear
+                requirements["vtail_tip_fixed"] = fixed[-1] >= front
+                requirements["vtail_horn_room"] = geo.vtail_horn_room(p) / p["vtail_panel_span"] >= 0
+            requirements["servo_load"] = servo_loads <= 1
             requirements["vtail_ruddervators_clear"] = geo.vtail_ruddervator_clearance(p)[2:] / p["vtail_panel_span"] >= 0
         requirements["tail_roll"] = tail_roll <= 1
         # The wing's torsional divergence, up to 1.2 V_D (CS 22.629; feather.structure)
@@ -1454,6 +1470,8 @@ def _problem(
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
         tail_divergence_margin=tail_divergence_margin,
         vtail_sheet_loads=vtail_sheet_loads,
+        vtail_tip_push=structure.vtail_tip_push(p),
+        servo_loads=servo_loads,
         vtail_aspect_ratio=geo.vtail_aspect_ratio(p),
         **{f"vtail_adapter_{k}": v for k, v in structure.vtail_adapter_margins(p, 0.5 * structure.RHO * dive_speed**2).items()},
         pod_length=geo.pod_size(p)["length"],
