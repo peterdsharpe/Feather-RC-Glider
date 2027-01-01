@@ -30,8 +30,8 @@ impl Follower {
     }
 }
 
-/// The eyes of someone who stands behind the launch and to its left [m back, left, and over the ground].
-const EYES: [f64; 3] = [3.2, 1.4, 1.68];
+/// The eyes of someone who stands behind the launch and to its right, where the pilot does not hide the airplane [m back, left, and over the ground].
+const EYES: [f64; 3] = [3.2, -1.3, 1.68];
 /// Where the pilot stands from his airplane, held out by his right hand [m back, left]: its tail passes beside his head.
 const PILOT: [f64; 2] = [0.5, 0.34];
 

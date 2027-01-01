@@ -27,7 +27,7 @@
       this.devices = read('devices', {});
       this.down = new Set();
       this.key = { elevator: 0, rudder: 0 };
-      this.mouse = { on: false, held: false, elevator: 0, rudder: 0 };
+      this.mouse = { on: false, held: false, elevator: 0, rudder: 0, motor: false };
       this.touch = { elevator: 0, rudder: 0 };
       this.pad = null; // The device in use: { id, elevator, rudder, throttle, named }
       this.throttle = 0;
@@ -99,7 +99,7 @@
       }
       this.throttle = clamp(this.throttle + want('throttle') * 0.8 * dt, 0, 1);
       for (const q of ['elevator', 'rudder']) this.now[q] = clamp(this.set.rate * (stick[q] + this.key[q] + this.mouse[q] + this.touch[q]) + this.trim[q]);
-      this.now.throttle = this.motor ? Math.max(CLIMB, this.throttle) : this.throttle;
+      this.now.throttle = this.motor || this.mouse.motor ? Math.max(CLIMB, this.throttle) : this.throttle;
       return this.now;
     }
 
@@ -113,7 +113,8 @@
       return true;
     }
     keyUp(k) { if (k === ' ') this.motor = false; this.down.delete(k); }
-    letGo() { this.down.clear(); this.motor = false; Object.assign(this.mouse, { held: false, elevator: 0, rudder: 0 }); Object.assign(this.touch, { elevator: 0, rudder: 0 }); }
+    dropMouse() { Object.assign(this.mouse, { held: false, elevator: 0, rudder: 0, motor: false }); }
+    letGo() { this.down.clear(); this.motor = false; this.dropMouse(); Object.assign(this.touch, { elevator: 0, rudder: 0 }); }
     moveMouse(dx, dy) { // Toward you is back
       this.mouse.rudder = clamp(this.mouse.rudder + dx / FULL_MOUSE);
       this.mouse.elevator = clamp(this.mouse.elevator + dy / FULL_MOUSE);

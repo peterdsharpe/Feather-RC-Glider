@@ -213,7 +213,7 @@ async function fly() {
   const flight = $('.fly').viewer, sim = window.standIn;
   out.level = sim.level;
   out.files = Object.fromEntries([...sim.files].map(([k, v]) => [k, v.length]));
-  key('Enter'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
+  key(' '); key(' ', 'keyup'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
   out.instruments = $('.pfd .line').textContent;
   key('f'); await wait(0.5); const card = $('.forces'), box = card.getBoundingClientRect(); out.forces = [card.innerText, sim.forced, box.top >= $('.tell').getBoundingClientRect().bottom && box.bottom <= $('.sticks').getBoundingClientRect().top];
   $('.forces [data-wall=shear]').click(); out.chosen = [sim.forced, JSON.parse(localStorage.getItem('feather-sim.prefs')).wall]; key('f'); out.forces_gone = !$('.forces');
@@ -230,7 +230,7 @@ async function fly() {
 
   // The keys are the flight's again once a panel is closed; the stall lesson brings its own help and its diagram; in the hand there is no speed
   $('.bar [data-sheet=settings]').focus(); flight.sheet('settings'); flight.shut(); flight.pause(false); out.focus = document.activeElement === flight.stage;
-  flight.teach('stall'); await frames(20); out.stall = [flight.helped, flight.prefs.help, $('.tell').textContent]; key('Enter'); await frames(20); out.span = !!flight.t.span; flight.act('leave'); out.left = flight.helped; key('Enter'); await frames(3);
+  flight.teach('stall'); await frames(20); out.stall = [flight.helped, flight.prefs.help, $('.tell').textContent]; key(' '); key(' ', 'keyup'); await frames(20); out.span = !!flight.t.span; flight.act('leave'); out.left = flight.helped; key(' '); key(' ', 'keyup'); await frames(3);
 
   // A transmitter that no one has set up: axis 2 turns, axis 0 (its other way round) is the elevator, axis 3 the throttle
   const axes = [0.1, 0, 0, -0.9], pad = { id: 'Transmitter (Vendor: 1)', connected: true, mapping: '', axes, buttons: [] };
@@ -246,7 +246,7 @@ async function fly() {
   axes[0] = 0.1; axes[2] = 0; axes[3] = -0.9; await frames(4); out.pad_rest = sim.sticks.slice();
   out.saved = Object.keys(JSON.parse(localStorage.getItem('feather-sim.devices')));
 
-  flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key('Enter'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
+  flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key(' '); key(' ', 'keyup'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
   flight.sheet('debrief'); out.debrief = $('.sheet').textContent; flight.shut();
   key('m'); out.full = $('.fly').classList.contains('full'); key('Escape'); out.left_full = $('.fly').classList.contains('full');
   sim.lost = true; await wait(1.5); out.lost = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent];
@@ -257,7 +257,7 @@ async function left(out) {
   for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
   const flight = $('.fly').viewer, sim = window.standIn;
   out.simpler = sim.level; out.once = localStorage.getItem('feather-sim.once');
-  key('Enter'); await frames(3);
+  key(' '); key(' ', 'keyup'); await frames(3);
   const drawn = sim.drawn;
   document.querySelector('[role=tab][aria-controls=summary]').click(); await wait(1); out.away = sim.drawn - drawn < 5 && flight.paused;
   await wait(61); out.freed = sim.freed; out.again = !!$('#fly [data-start]');

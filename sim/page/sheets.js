@@ -24,12 +24,16 @@
       const draw = () => { el.innerHTML = `<button type="button" class="close" data-do="close" title="Key Esc">Close</button>`; this[`${name}Sheet`](el, draw); };
       draw();
       el.scrollTop = 0;
+      this.redraw = draw;
+      this.lend();
+      this.stage.focus({ preventScroll: true }); // Space is not the button's that opened it
     },
     shut() {
-      if (this.sheetBox) { this.sheetBox.remove(); this.stage.focus({ preventScroll: true }); } // The keys are the flight's again, and not the button's
+      const was = this.sheetBox;
+      if (was) { was.remove(); this.stage.focus({ preventScroll: true }); } // The keys are the flight's again, and not the button's
       this.setup = this.sheetBox = this.sheetName = null;
       this.box.querySelectorAll('[data-sheet].on').forEach(b => b.classList.remove('on'));
-      if (this.pausedFor) { this.pausedFor = false; if (this.paused) this.pause(true); }
+      if (this.pausedFor) { this.pausedFor = false; if (this.paused) this.pause(true); } else if (was) this.take();
     },
     // A sheet's inputs: `f(id, value, output)` as they move
     listen(el, f) {

@@ -115,7 +115,7 @@
       to(this.hiss.gain, live * near * 0.03 * V ** 2.2 * (1 + 0.4 * over)); to(this.hissAt.frequency, 320 + 330 * V);
       to(this.rumble.gain, live * near * (0.02 + 0.5 * stalled) * V * 0.35); to(this.rumbleAt.frequency, 70 + 38 * V);
       to(this.film.gain, live * near * clamp(0.0016 * V ** 2.4 * (0.25 + stalled + clamp(V - 3.6, 0, 3)), 0, 0.6)); to(this.flap.frequency, 24 + 5 * V);
-      const n = Math.max(0, t.rpm) / 60, r = t.rpm / 6000, load = clamp(t.thrust / 0.4, 0, 1.5);
+      const n = Math.max(0, t.rpm) / 60, r = Math.max(0, t.rpm) / 6000, load = clamp(t.thrust / 0.4, 0, 1.5);
       to(this.blades.frequency, Math.max(1, 2 * n), 0.03); to(this.prop.gain, live * near * 0.5 * r ** 2.4 * (0.4 + load));
       to(this.shedAt.frequency, 500 + 1500 * r); to(this.shed.gain, live * near * 0.28 * r ** 2.6 * (0.3 + load));
       to(this.magnets.frequency, clamp(7 * n, 1, 9000), 0.03); to(this.whine.gain, live * near * 0.05 * Math.min(1, r) * (0.4 + load));
