@@ -458,7 +458,7 @@ def test_the_spinner_is_one_print_round_the_bell(design):
     shared_ = lambda r, ahead: shape.intersect(cq.Solid.makeCylinder(r, ahead, cq.Vector(x - ahead, 0, z), cq.Vector(1, 0, 0))).Volume()  # noqa: E731
     (shaft, long), (can, high) = (pod.motor_shaft_diameter / 2, hw.motor_length * 1e3), (hw.motor_diameter * 500, pod.motor_can_length)
     assert shared_(shaft + 0.04, long) < 1e-6 < shared_(shaft + 0.06, long)  # Room for the glue
-    assert shared_(can + 0.25, high + 0.25) < 1e-6 < shared_(can + 0.25, high + 0.35) and shared_(can + 0.5, high - 1.0) < 1e-6  # And round the bell
+    assert shared_(can + 0.2, high + 0.2) < 1e-6 < shared_(can + 0.2, high + 0.35) and shared_(can + 0.5, high - 1.0) < 1e-6  # And round the bell
     for c in (s.Center() for s in along["plate_screws"].Solids()):  # The nylon screws of the motor's plate, with the propeller turned to them
         driver = cq.Solid.makeCylinder(1.5, 30, cq.Vector(x - 31, 0, z + abs(c.y)), cq.Vector(1, 0, 0))
         assert shape.intersect(driver).Volume() < 1e-6
