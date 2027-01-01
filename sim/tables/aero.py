@@ -19,6 +19,7 @@ import aerosandbox as asb
 import numpy as np
 
 from feather import constructions
+from feather import blades
 from feather import design as dsn
 from feather import geometry as geo
 from feather import hardware as hw
@@ -251,12 +252,18 @@ def masses(params, design):
 
 def power(params):
     battery = hw.battery(params)
-    diameter, data, data_rpm = propulsion.propellers[bool(params["folding_propeller"])]
+    propeller, exponent = blades.of(params), propulsion.propeller_reynolds_exponent
+    if isinstance(propeller, dict):  # By blade elements, at the climb's rpm: its CT moves 2% from 7,000 to 14,000
+        J, data_rpm, exponent = np.linspace(0, 1, 21), 10000, 0.0
+        CT, CP = blades.coefficients(J, data_rpm, propeller)
+        diameter, data = propeller["propeller_diameter"], dict(J=J, CT=CT, CP=CP)
+    else:
+        diameter, data, data_rpm = propulsion.propellers[propeller]
     return dict(
         axis_z=geo.motor_z, x=params["x_nose"] - geo.spinner_gap, kv=hw.motor_kv * np.pi / 30, resistance=hw.motor_resistance, no_load_current=hw.motor_no_load_current,
         avionics_current=hw.avionics_current, capacity=battery["capacity"], battery_resistance=battery["resistance"], voltage=hw.battery_voltage_nominal,
-        diameter=diameter, J=data["J"], CT=data["CT"], CP=data["CP"], data_rpm=data_rpm, reynolds_exponent=propulsion.propeller_reynolds_exponent,
-        folding=bool(params["folding_propeller"]), blades_mass=1.8e-3, hub_mass=(hw.folding_propeller_mass - 1.8e-3), motor_mass=hw.motor_mass,
+        diameter=diameter, J=data["J"], CT=data["CT"], CP=data["CP"], data_rpm=data_rpm, reynolds_exponent=exponent,
+        folding=bool(params["folding_propeller"]), blades_mass=(hinged := hw.folding_blades_mass * blades.size(params)), hub_mass=blades.mass(params) - hinged, motor_mass=hw.motor_mass,
         spinner_radius=geo.spinner_diameter / 2, down=np.radians(params.get("motor_down", 0.0)), right=np.radians(params.get("motor_right", 0.0)),
     )
 

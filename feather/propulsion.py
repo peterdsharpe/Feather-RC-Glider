@@ -11,6 +11,8 @@ smooth derivatives. Beyond the data, both ends extrapolate linearly, as `mission
 point. The rounding changes CT and CP by at most about `corner_softness * ln 2` times the change of
 slope at a corner: under 0.0005 in CT for the GWS EP-5030.
 
+A design with its own propeller (`params["propeller_diameter"]`) has its thrust and torque by blade elements instead (`feather.blades`).
+
 Sources:
     [UIUC]  UIUC Propeller Data Site. Vol. 2: the GWS direct-drive 5x3 (see `feather.hardware`).
             Vol. 3: Aero-Naut CAM carbon folding 9x5 and 9x6, at 6010 and 5999 rpm and static
@@ -23,6 +25,7 @@ import aerosandbox as asb
 import aerosandbox.numpy as np
 import aerosandbox.tools.units as u
 
+from feather import blades
 from feather import geometry as geo
 from feather import hardware as hw
 
@@ -49,6 +52,11 @@ propellers = {  # By `folding`: diameter [m], data, and the rpm of the data's Re
     False: (hw.propeller_diameter, hw.propeller_data, 9047),  # GWS EP-5030, at 9047 rpm [UIUC]
     True: (folding_propeller_diameter, folding_propeller_data, folding_propeller_data_rpm),
 }
+
+
+def diameter_of(folding):
+    """[m] Of the propeller that `folding` names: False the rigid one, True the folding one of data, or a design's own (`blades.of`)."""
+    return folding["propeller_diameter"] if isinstance(folding, dict) else propellers[bool(folding)][0]
 
 
 def smooth_interp(x, xp, fp, softness=corner_softness):
@@ -86,7 +94,7 @@ def powertrain(
     """
     The steady operating point of battery, ESC, motor and propeller at a throttle (ESC duty cycle, 0 to
     1) and an airspeed [m/s], which may be arrays of one length, or optimization variables. `init_rpm`, the
-    shaft speed's start [rpm] (an earlier solve's), or 60% of the no-load speed.
+    shaft speed's start [rpm] (an earlier solve's), or 60% of the no-load speed. `folding`: as `diameter_of`.
 
     Adds the shaft speed to `opti` as a variable, and the torque balance of motor [Drela] and propeller
     [UIUC] as a constraint. Returns a dict of expressions, with the keys of `mission.powertrain`:
@@ -94,7 +102,7 @@ def powertrain(
     avionics) [A], "battery_power", "shaft_power", "propulsive_power" [W], "motor_efficiency",
     "propeller_efficiency" and "total_efficiency".
     """
-    D, _, _ = propellers[folding]
+    D = diameter_of(folding)
     kv = hw.motor_kv * np.pi / 30  # [rad/s/V]
     no_load_speed = throttle * battery_voltage * kv / (2 * np.pi)  # [rev/s], without the I0 term
     size = max(np.length(airspeed), np.length(throttle))
@@ -105,14 +113,17 @@ def powertrain(
     )
     resistance = hw.motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
     J = airspeed / (n * D)
-    CT, CP = propeller_coefficients(J, 60 * n, folding)
+    if isinstance(folding, dict):
+        points = [(airspeed if np.length(airspeed) == 1 else airspeed[k], n if size == 1 else n[k]) for k in range(size)]
+        thrust, propeller_torque = (np.array(x) if size > 1 else x[0] for x in zip(*(blades.loads(opti, *point, folding) for point in points)))
+    else:
+        CT, CP = propeller_coefficients(J, 60 * n, folding)
+        thrust, propeller_torque = CT * rho * n**2 * D**4, CP / (2 * np.pi) * rho * n**2 * D**5
     motor_current = (throttle * battery_voltage - 2 * np.pi * n / kv) / resistance
-    propeller_torque = CP / (2 * np.pi) * rho * n**2 * D**5
     # The torque balance, as currents [A]: the motor's torque is (I - I0) / kv
     opti.subject_to(motor_current == hw.motor_no_load_current + kv * propeller_torque)
 
-    thrust = CT * rho * n**2 * D**4
-    shaft_power = CP * rho * n**3 * D**5
+    shaft_power = 2 * np.pi * n * propeller_torque
     battery_current = throttle * motor_current
     battery_power = battery_voltage * battery_current
     motor_voltage = throttle * (battery_voltage - battery_current * battery_resistance)
@@ -142,7 +153,7 @@ def stream_drag(params: dict, thrust, diameter=None):
     """
     from feather.design import exposed_drag_area  # (It imports this module)
 
-    D = diameter or propellers[params["folding_propeller"]][0]
+    D = diameter or diameter_of(blades.of(params))
     in_stream = hw.pod_friction_drag_area + exposed_drag_area(params) + hw.pod_excrescence_drag_area + hw.wing_drag_coefficient_in_climb * D * params["wing_chords"][0]
     return thrust / (np.pi * D**2 / 4) * in_stream
 
