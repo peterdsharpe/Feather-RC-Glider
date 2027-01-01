@@ -1,8 +1,12 @@
 // The forces' view: what the air does to the surface, in colors on it (app/src/forces.rs makes them), whatever the light. Where a place lies on the wing's, the tail's or the body's
 // own map follows from its place at rest; what is none of these stays as it is.
-@group(1) @binding(3) var colors: texture_2d<f32>; // 64 along: the upper side from the leading edge back, then the lower one; or the body, closer together toward its nose. Down: 28 strips, 12 of the tail, 17 places round the body
+@group(1) @binding(3) var wall: texture_2d<f32>; // Places on the scale. 64 along: the upper side from the leading edge back, then the lower one; or the body, closer together toward its nose. Down: 28 strips, 12 of the tail, 17 places round the body
+@group(1) @binding(4) var scale: texture_2d<f32>; // Its 256 colors
 
-fn color_at(along: f32, down: f32) -> vec3f { return textureSampleLevel(colors, samp, vec2f(along / 64.0, down / 57.0), 0.0).rgb; }
+fn color_at(along: f32, down: f32) -> vec3f {
+  let at = textureSampleLevel(wall, samp, vec2f(along / 64.0, down / 57.0), 0.0).r;
+  return textureSampleLevel(scale, samp, vec2f((at * 255.0 + 0.5) / 256.0, 0.5), 0.0).rgb;
+}
 fn plan_at(share: f32) -> vec4f {
   let at = clamp(share * 16.0, 0.0, 15.999);
   return mix(moving.plan[u32(at)], moving.plan[u32(at) + 1u], fract(at));

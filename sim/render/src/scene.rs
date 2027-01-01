@@ -31,8 +31,10 @@ pub struct Scene {
 /// Colors for the airplane's own surface (shaders/airplane_paint.wgsl), and where its parts are, geometry axes [m].
 #[derive(Clone, Debug)]
 pub struct Paint {
-    /// sRGB, `PAINT` texels: the wing's strips from the left tip to the right one, the tail's, each its upper side from the leading edge back, then its lower one; and round the body.
-    pub texels: Vec<[u8; 4]>,
+    /// Places on the scale, `PAINT` texels: the wing's strips from the left tip to the right one, the tail's, each its upper side from the leading edge back, then its lower one; and round the body.
+    pub texels: Vec<u8>,
+    /// The scale's colors, sRGB.
+    pub scale: [[u8; 4]; 256],
     /// At 17 even places from the root to the tip: the leading edge's x and the chord of the wing, and of the tail.
     pub plan: [[f32; 4]; 17],
     /// The wing's tip, y; the body's nose, x, and its length.

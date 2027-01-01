@@ -143,7 +143,7 @@ impl Airplane {
         let flow = FLOW.get()?;
         let (s, m, l) = (&self.shape, &self.motion, &self.loads);
         let mut out = vec![0f32; (STRIPS + ROUND) * ALONG];
-        for (i, (strip, row)) in s.strips.iter().zip(out.chunks_exact_mut(ALONG)).enumerate() {
+        for (i, (strip, row)) in s.strips.iter().zip(out.as_chunks_mut::<ALONG>().0).enumerate() {
             let q = l.pressure[i];
             let reynolds = (2.0 * q * self.density).sqrt() * strip.chord / self.viscosity;
             let (table, smooth, eta, turn) = if i < WING {

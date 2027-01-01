@@ -8,7 +8,7 @@ use render::scene::{Form, Line, Paint};
 use crate::shown::{arrow, DRAG, LIFT, THRUST, WEIGHT};
 
 /// Linear: what the wakes take.
-const INDUCED: [f32; 3] = [0.42, 0.2, 1.0];
+const INDUCED: [f32; 3] = [0.62, 0.36, 1.0];
 
 /// Meters to a newton, and for the small ones, drag and thrust.
 const LONG: f64 = 1.0;
@@ -22,7 +22,7 @@ const PRESSURE: [(f64, [u8; 3]); 7] = [(0.0, [8, 29, 110]), (0.17, [28, 86, 190]
 /// Of the friction, from a quarter of the scale the other way round over none to all of it.
 const SHEAR: [(f64, [u8; 3]); 8] = [(0.0, [232, 30, 150]), (0.185, [240, 130, 195]), (0.2, [16, 24, 62]), (0.3, [22, 62, 120]), (0.45, [20, 120, 140]), (0.62, [48, 176, 130]), (0.8, [170, 220, 90]), (1.0, [255, 244, 150])];
 /// Of the separation: with flow on it, and without, in the color of what runs the other way round.
-const STALL: [(f64, [u8; 3]); 2] = [(0.0, [138, 160, 178]), (1.0, [232, 30, 150])];
+const STALL: [(f64, [u8; 3]); 4] = [(0.0, [138, 160, 178]), (0.35, [138, 160, 178]), (0.65, [232, 30, 150]), (1.0, [232, 30, 150])];
 /// What the friction's scale shows of the other way round.
 const BACK: f64 = 0.25;
 
@@ -143,7 +143,7 @@ impl Forces {
     }
 
     /// The load for each meter of the wing, the tail's panels and the body, as thin lines from it with their ends joined: lift from a quarter of the chord the way that it pushes, drag from
-    /// the rear edge with the flow.
+    /// the rear edge with the flow, and the body's from it downward.
     fn curtain(&mut self, lines: &mut Vec<Line>, seen: &Seen, dt: f64) {
         let (which, color, kind): (_, _, fn(&SeenStrip) -> f64) = match self.along {
             Along::None => return,
@@ -171,9 +171,9 @@ impl Forces {
                     // Through the strips' own values, rounded between them (Catmull and Rom)
                     let (b, c) = (w[0].1, w[1].1);
                     let tip = base + b + (c - a + (a * 2.0 - b * 5.0 + c * 4.0 - d + (b * 3.0 - c * 3.0 + d - a) * t) * t) * 0.5 * t;
-                    lines.push(Line { from: base, to: tip, color, width: [1.2; 2], opacity: [0.25, 0.6], moved: none, form: Form::World });
+                    lines.push(Line { from: base, to: tip, color, width: [1.3; 2], opacity: [0.35, 0.7], moved: none, form: Form::World });
                     if let Some(last) = last.replace(tip) {
-                        lines.push(Line { from: last, to: tip, color, width: [2.4; 2], opacity: [0.95; 2], moved: none, form: Form::World });
+                        lines.push(Line { from: last, to: tip, color, width: [3.0; 2], opacity: [0.95; 2], moved: none, form: Form::World });
                     }
                 }
             }
@@ -195,50 +195,46 @@ impl Forces {
             }
             draw(&points, if range.start < WING { 4 } else { 3 });
         }
-        // The body's stretches, each with one load over all of it
+        // The body's stretches, each with one load over all of it; its drag downward, as it lies along the flow itself
         if along != Along::Induced {
             let mut points = vec![];
             for s in &seen.body {
-                let load = if along == Along::Lift { s.lift } else { seen.way * -s.drag } * each;
+                let load = if along == Along::Lift { s.lift } else { seen.up * -s.drag } * each;
                 let n = (s.ends[0].distance(s.ends[1]) / 0.03).ceil().max(1.0) as usize;
                 points.extend((0..=n).map(|k| (s.ends[0].lerp(s.ends[1], k as f64 / n as f64), load)));
             }
-            if along == Along::Lift {
-                draw(&points, 1);
-            }
+            draw(&points, 1);
         }
     }
 
     /// The surface's colors of this moment; None if none are asked for, or their tables are not there.
     pub fn paint(&mut self, airplane: &Airplane, dt: f64) -> Option<Paint> {
         let pressure = self.told.as_ref()?.seen.pressure;
-        let plan = airplane.plan();
-        let texels = match self.surface {
+        let byte = |at: f32| (at.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let (texels, scale): (Vec<u8>, _) = match self.surface {
             Surface::None => return None,
             Surface::Pressure => {
                 let full = self.walls[0].follow(1.1 * pressure, dt) as f32;
-                let colors = ramp(&PRESSURE);
-                airplane.wall(Wall::Pressure)?.into_iter().map(|p| pick(&colors, 0.5 + 0.5 * p / full)).collect()
+                (airplane.wall(Wall::Pressure)?.into_iter().map(|p| byte(0.5 + 0.5 * p / full)).collect(), ramp(&PRESSURE))
             }
             Surface::Shear => {
                 let full = self.walls[1].follow(0.006 * pressure, dt) as f32;
-                let colors = ramp(&SHEAR);
-                airplane.wall(Wall::Shear)?.into_iter().map(|p| pick(&colors, (p / full + BACK as f32) / (1.0 + BACK as f32))).collect()
+                (airplane.wall(Wall::Shear)?.into_iter().map(|p| byte((p / full + BACK as f32) / (1.0 + BACK as f32))).collect(), ramp(&SHEAR))
             }
             Surface::Stall => {
-                let colors = ramp(&STALL);
                 let strips = &self.told.as_ref()?.seen.strips;
-                // The flight's share alone is some fifth in a good glide, by where its lift falls short of the steepest: it counts where the air also rubs no longer
-                airplane.wall(Wall::Shear)?.into_iter().enumerate().map(|(k, rubs)| {
-                    let (row, at) = (k / (2 * STATIONS), k % (2 * STATIONS));
-                    let Some(s) = strips.get(row) else { return pick(&colors, 0.0) };
+                // The flight's share alone is some fifth in a good glide, by where its lift falls short of the steepest: up to half, it counts only where the air rubs no longer
+                let off = |(k, rubs): (usize, f32)| {
+                    let (at, Some(s)) = (k % (2 * STATIONS), strips.get(k / (2 * STATIONS))) else { return 0 }; // The body
                     let x = (at % STATIONS) as f64 + 0.5; // The flow leaves from behind: what is ahead of its place still has it
-                    let off = (x - (1.0 - s.separated) * STATIONS as f64 + 0.5).clamp(0.0, 1.0) * (2.0 - rubs as f64 / (0.0007 * pressure)).clamp(0.0, 1.0);
-                    pick(&colors, if (at < STATIONS) == s.upper { off as f32 } else { 0.0 })
-                }).collect()
+                    let off = (x - (1.0 - s.separated) * STATIONS as f64 + 0.5).clamp(0.0, 1.0) * (2.0 - rubs as f64 / (0.0007 * pressure)).max((s.separated - 0.45) / 0.15).clamp(0.0, 1.0);
+                    byte(if (at < STATIONS) == s.upper { off as f32 } else { 0.0 })
+                };
+                (airplane.wall(Wall::Shear)?.into_iter().enumerate().map(off).collect(), ramp(&STALL))
             }
         };
-        Some(Paint { texels, plan: plan.chords, reach: plan.reach, tail: plan.tail })
+        let plan = airplane.plan();
+        Some(Paint { texels, scale, plan: plan.chords, reach: plan.reach, tail: plan.tail })
     }
 
     /// For the page's card, as JSON: forces [N], the margin over the mean chord, and the scales with their colors.
@@ -274,10 +270,6 @@ fn ramp(stops: &[(f64, [u8; 3])]) -> [[u8; 4]; 256] {
     })
 }
 
-fn pick(colors: &[[u8; 4]; 256], at: f32) -> [u8; 4] {
-    colors[(at.clamp(0.0, 1.0) * 255.0 + 0.5) as usize]
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -305,6 +297,6 @@ mod tests {
             assert_eq!(colors[0][..3], stops[0].1);
             assert_eq!(colors[255][..3], stops[stops.len() - 1].1);
         }
-        assert!(pick(&ramp(&PRESSURE), 0.5)[..3].iter().all(|&c| c > 228)); // No pressure: white
+        assert!(ramp(&PRESSURE)[128][..3].iter().all(|&c| c > 228)); // No pressure: white
     }
 }

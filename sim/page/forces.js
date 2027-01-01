@@ -3,7 +3,7 @@
 'use strict';
 (function () {
   const { Flight } = window.FeatherSimulator, { fix, signed } = window.FeatherParts;
-  const ALONG = [['', 'None'], ['lift', 'Lift', 'The force on each strip of the wing and the tail, and on the pod and boom, for each meter of length. The curtain points the way that the force pushes'], ['profile', 'Profile drag', 'The drag of the wing’s and tail’s own sections: the air’s friction, and the pressure behind what it does not follow. The curtain goes back from the rear edge'], ['induced', 'Induced drag', 'The price of lift: the wing leaves air sinking behind it, and flies in that, so its lift tilts back. The curtain goes back from the rear edge']];
+  const ALONG = [['', 'None'], ['lift', 'Lift', 'The force on each strip of the wing and the tail, and on the pod and boom, for each meter of length. The curtain points the way that the force pushes'], ['profile', 'Profile drag', 'The drag of the wing’s and tail’s own sections: the air’s friction, and the pressure behind what it does not follow. The curtain goes back from the rear edge, and down from the pod and the boom, where the folded propeller and the cooling air stand out'], ['induced', 'Induced drag', 'The price of lift: the wing leaves air sinking behind it, and flies in that, so its lift tilts back. The curtain goes back from the rear edge']];
   const WALL = [['', 'None'], ['pressure', 'Pressure', 'How far the air’s pressure on the surface is above or below that of the air around. Blue sucks, orange pushes'], ['shear', 'Friction', 'How hard the air rubs along the surface (wall shear stress). Where it is pink, the air at the surface runs forward: the flow has come off there'], ['stall', 'Stall', 'Where the air no longer follows the surface. Seen from above it begins at the rear edge, and lift is lost as it spreads forward']];
   const seg = (name, list, now) => `<span class="seg" role="group">${list.map(([v, text, what]) => `<button type="button" data-${name}="${v}" aria-pressed="${v === now}" ${what ? `data-tip="${text}|${what}."` : ''}>${text}</button>`).join('')}</span>`;
   const row = (name, key, what) => `<tr data-tip="${name}|${what}"><th>${name}</th><td data-n="${key}"></td></tr>`;
@@ -13,6 +13,7 @@
     forcesChoices() { return `<div class="of">Along the span ${seg('along', ALONG, this.prefs.along)}</div><div class="of">On the surface ${seg('wall', WALL, this.prefs.wall)}</div>`; },
     forcesCard(on) {
       const { box, prefs } = this;
+      this.tip(null); // Not of a card that has gone
       if (this.forced) this.forced.remove();
       this.forced = null;
       if (!this.choosing) {
@@ -57,8 +58,8 @@
       const key = JSON.stringify(t.wall);
       if (key === this.colored && el.querySelector('[data-colors]').innerHTML) return;
       this.colored = key;
-      const [low, high, stops] = t.wall || [], much = v => (high >= 1 ? fix(v, high < 10 && v % 1 ? 1 : 0) : fix(1000 * v, 0)), unit = high >= 1 ? 'Pa' : 'mPa', zero = 100 * -low / (high - low);
-      el.querySelector('[data-colors]').innerHTML = !t.wall ? '' : this.prefs.wall === 'stall' ? `<div class="ends"><i style="background:${stops.split(/ 0\.0%/)[0]}"></i>follows the surface <i style="background:${stops.split('%, ')[1].split(' 100')[0]}"></i>has come off</div>`
+      const [low, high, stops] = t.wall || [], much = v => (high >= 1 ? fix(v, high < 10 && v % 1 ? 1 : 0) : fix(1000 * v, 0)), unit = high >= 1 ? 'Pa' : 'mPa', zero = 100 * -low / (high - low), ends = (stops || '').match(/rgb\([^)]*\)/g);
+      el.querySelector('[data-colors]').innerHTML = !t.wall ? '' : this.prefs.wall === 'stall' ? `<div class="ends"><i style="background:${ends[0]}"></i>follows the surface <i style="background:${ends.at(-1)}"></i>has come off</div>`
         : `<div class="colors" style="background: linear-gradient(90deg, ${stops})"></div><div class="marks"><span>${low < 0 ? '−' : ''}${much(-low)}</span><span style="left:${zero}%">0</span>${[0.25, 0.5, 0.75].filter(f => this.prefs.wall === 'shear' && f !== 0.25 && f !== 0.75).map(f => `<span style="left:${zero + f * (100 - zero)}%">${much(f * high)}</span>`).join('')}<span>${much(high)} ${unit}</span></div><small>${this.prefs.wall === 'pressure' ? 'sucks · as the air around · pushes' : 'pink: the air at the surface runs forward'}</small>`;
     },
   });

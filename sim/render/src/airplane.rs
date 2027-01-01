@@ -81,7 +81,8 @@ pub struct Airplane {
     vertices: wgpu::Buffer,
     corners: wgpu::Buffer,
     moving: wgpu::Buffer,
-    painted: wgpu::Texture,
+    /// The forces' colors: where on their scale each place of the surface is, and the scale.
+    painted: [wgpu::Texture; 2],
     group: wgpu::BindGroup,
     solid: Two,
     film: Two,
@@ -215,11 +216,11 @@ impl Airplane {
             }
         };
         let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let layout = gpu.layout("airplane", both, &[bind::UNIFORM, bind::READ, bind::TEXTURE, bind::TEXTURE]);
-        let painted = gpu.target("forces on the airplane", PAINT, wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::TextureUsages::COPY_DST);
+        let layout = gpu.layout("airplane", both, &[bind::UNIFORM, bind::READ, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE]);
+        let painted = [(PAINT, wgpu::TextureFormat::R8Unorm), ((256, 1), wgpu::TextureFormat::Rgba8UnormSrgb)].map(|(size, format)| gpu.target("forces on the airplane", size, format, wgpu::TextureUsages::COPY_DST));
         let moving = gpu.empty_buffer("airplane's shape", size_of::<Moving>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let parts = gpu.buffer("airplane's parts", mesh.parts, wgpu::BufferUsages::STORAGE);
-        let group = gpu.group("airplane", &layout, &[moving.as_entire_binding(), parts.as_entire_binding(), wgpu::BindingResource::TextureView(&view(&wood)), wgpu::BindingResource::TextureView(&view(&painted))]);
+        let group = gpu.group("airplane", &layout, &[moving.as_entire_binding(), parts.as_entire_binding(), wgpu::BindingResource::TextureView(&view(&wood)), wgpu::BindingResource::TextureView(&view(&painted[0])), wgpu::BindingResource::TextureView(&view(&painted[1]))]);
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm16x2, 2 => Float32x2, 3 => Uint32];
         let vertex = [Some(wgpu::VertexBufferLayout { array_stride: VERTEX as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes })];
         let two = |label, near: (Source, Into), far: (Source, Into), buffers: &[Option<wgpu::VertexBufferLayout>]| {
@@ -421,7 +422,8 @@ impl Layer for Airplane {
         let spin = Vec4::new(pose.propeller_angle as f32, turned as f32, kinks[0] as f32, kinks[1] as f32);
         let (mut paint, mut tail, mut plan) = (Vec4::ZERO, Vec4::ZERO, [[0.0; 4]; 17]);
         if let Some(p) = &frame.scene.paint {
-            frame.gpu.write(&self.painted, 0, 0, bytemuck::cast_slice(&p.texels));
+            frame.gpu.write(&self.painted[0], 0, 0, &p.texels);
+            frame.gpu.write(&self.painted[1], 0, 0, bytemuck::cast_slice(&p.scale));
             (paint, tail, plan) = (Vec4::new(1.0, p.reach[0], p.reach[1], p.reach[2]), Vec4::from_array(p.tail), p.plan);
         }
         frame.gpu.queue.write_buffer(&self.moving, 0, bytemuck::bytes_of(&Moving { now, before, spar, spin, clip, blade: self.head.blade, paint, tail, plan }));
