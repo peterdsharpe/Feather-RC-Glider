@@ -46,7 +46,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
   const PFD = { w: 446, h: 172 };
   // What each part of it is, for the pointer: [x, y, w, h, name, sentence]
   const ZONES = [
-    [0, 0, 74, 172, 'Airspeed', 'Speed through the air, in m/s. In the red at its lower end the wing is stalled; that at its upper end is faster than it may ever fly. S marks the speed of least sink, G that of the best glide.'],
+    [0, 0, 74, 172, 'Airspeed', 'Speed through the air, in m/s. In the red at its lower end the wing is stalled; that at its upper end is faster than it may ever fly. S marks the speed of least sink, G that of the best glide: in a turn, those of the turn. The air is thinner up here, so every speed is some 9% higher than on the other tabs.'],
     [82, 0, 204, 22, 'Heading and wind', 'Where the nose points. The small arrow shows where the wind blows to, seen from the airplane: down is a headwind.'],
     [82, 22, 204, 118, 'Attitude', 'The airplane’s pitch and bank against the horizon. The scale above shows the bank in steps of 15°.'],
     [82, 140, 204, 32, 'Sideslip', 'The angle between the nose and the oncoming air. After a rudder input the nose swings out, and that slip banks the airplane, because its wing has dihedral.'],
@@ -84,8 +84,8 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     draw(t, c) {
       const g = this.canvas.begin(), k = t.known;
       text(g, 'Airspeed', 0, 5, c.ink2, { size: 10.5 }); text(g, 'Height', 294, 5, c.ink2, { size: 10.5 }); text(g, 'Energy rate', 376, 5, c.ink2, { size: 10.5 });
-      const stall = k.stall * Math.sqrt(Math.max(0.05, t.load_factor || 1));
-      this.tape(g, c, 0, t.airspeed, 'm/s', { scale: 46, step: 0.2, labels: 1, digits: 0, bands: [[-1, stall, c.bad], [k.never, 99, c.bad]], marks: [[k.least.V * Math.sqrt(t.turning), 'S', c.good], [k.glide.V * Math.sqrt(t.turning), 'G', c.a]] });
+      const stall = k.turn.stall * Math.sqrt(Math.max(0.05, (t.load_factor || 1) / t.turning)); // A gust or a pull loads it over the turn's own
+      this.tape(g, c, 0, t.airspeed, 'm/s', { scale: 46, step: 0.2, labels: 1, digits: 0, bands: [[-1, stall, c.bad], [k.never, 99, c.bad]], marks: [[k.turn.least, 'S', c.good], [k.turn.glide, 'G', c.a]] });
       this.tape(g, c, 294, t.height, 'm', { right: true, scale: t.height > 60 ? 1.6 : 6, step: t.height > 60 ? 10 : 1, labels: t.height > 60 ? 20 : 5, digits: 0, bands: [[-9, 0, c.b]] });
       this.attitude(g, c, t);
       this.heading(g, c, t);
@@ -299,7 +299,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     },
     {
       id: 'motor', name: 'Motor and battery', h: 78,
-      teaches: 'What the motor draws from the battery, and how much is left. The voltage sags under load. Keep the last tenth for the landing.',
+      teaches: 'What the motor draws from the battery, and how much is left. The voltage sags under load. A full battery climbs faster than the Performance tab says, which counts with its mean voltage. Keep the last tenth for the landing.',
       now: t => `${fix(100 * t.charge_left, 0)}%`,
       draw(g, c, w, h, t) {
         g.fillStyle = c.rule; g.fillRect(10, 6, w - 20, 8); g.fillStyle = t.charge_left < 0.15 ? c.bad : c.good; g.fillRect(10, 6, (w - 20) * clamp(t.charge_left, 0, 1), 8);

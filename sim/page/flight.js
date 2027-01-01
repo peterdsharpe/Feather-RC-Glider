@@ -160,7 +160,7 @@ window.FeatherSimulator = (function () {
       this.prefs.throws = (this.prefs.throws || 0) + 1;
       this.save();
       this.short = !this.lesson && this.prefs.throws <= 4 ? 12 : 0; // [s] For how long a newcomer sees what the keys do
-      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also runs the motor.</p>' : `<p>Hold <b>Space</b> for the motor: its nose rises at first, then settles. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
+      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also runs the motor.</p>' : `<p>Hold <b>Space</b> for the motor: the airplane’s nose rises at first, then settles. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
       if (this.lesson && this.lesson.open) for (const p of this.panes) p.show(this.lesson.open.includes(p.id)); // Those that it is about; the pilot's own come back after it
     }
 
@@ -184,7 +184,12 @@ window.FeatherSimulator = (function () {
       const curve = this.polar(0, t.density), least = curve.reduce((a, q) => (q.sink < a.sink ? q : a)), glide = curve.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a));
       const bank = 5 * Math.round(Math.abs(this.smooth.bank || 0) / 5), speed = Math.max(0.3, Math.hypot(t.vx, t.vy)), headwind = -((this.smooth.wx || 0) * t.vx + (this.smooth.wy || 0) * t.vy) / speed;
       const go = curve.filter(q => q.V > headwind + 0.15).reduce((a, q) => (!a || (q.V - headwind) / q.sink > (a.V - headwind) / a.sink ? q : a), null);
-      this.known = { curve, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral, never: (this.never || 99) * Math.sqrt(1.225 / t.density) };
+      // The speeds of the turn that it flies now, between those of the table's banks; steeper than it can hold, by the load alone
+      const banks = this.table.banks.filter(b => this.polar(b, t.density)), now = Math.abs(this.smooth.bank || 0), k = banks.findIndex(b => b >= now), [a, b] = k < 0 ? [banks.at(-1), banks.at(-1)] : [banks[Math.max(0, k - 1)], banks[k]];
+      const more = Math.sqrt(Math.max(1, Math.cos(b * DEG) * t.turning)), f = b > a ? clamp((now - a) / (b - a), 0, 1) : 0;
+      const at = pick => { const [u, v] = [a, b].map(q => pick(this.polar(q, t.density)).V); return (k < 0 ? more : 1) * (u + (v - u) * f); };
+      const turn = { least: at(c => c.reduce((a, q) => (q.sink < a.sink ? q : a))), glide: at(c => c.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a))), stall: 0.985 * at(c => c[0]) };
+      this.known = { curve, turn, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral, never: (this.never || 99) * Math.sqrt(1.225 / t.density) };
     }
     sense(dt) {
       const v = this.sim.telemetry(), t = this.t, names = this.names, s = this.smooth;
@@ -322,7 +327,7 @@ window.FeatherSimulator = (function () {
         <button type="button" data-do="again">${good ? 'Again' : '<b>Try again</b> (Enter)'}</button>${good && next ? `<button type="button" data-lesson="${next.id}"><b>Next: ${next.name}</b></button>` : ''}<button type="button" data-sheet="debrief">Debrief</button><button type="button" data-do="leave">Fly freely</button>`);
     }
     instruments(t) {
-      if (this.ready) t = { ...t, ...IN_HAND, span: null }; // Before the launch it does not fly, whatever the flow over it is
+      if (this.ready || t.phase >= 2) t = { ...t, ...IN_HAND, span: null }; // Before the launch and after the landing it does not fly, whatever the flow over it is
       const c = this.c, plain = this.picture && this.picture.level === 'low' ? 50 : 0, texts = this.every('texts', 200);
       if (this.every('pfd', plain)) this.pfd.draw(t, c);
       if (this.every('panes', 50 + plain)) for (const p of this.panes) {

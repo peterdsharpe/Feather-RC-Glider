@@ -52,7 +52,7 @@
     {
       id: 'turns', name: 'Steady turns', aim: 'Circle twice at a steady bank of 20 to 30°, without losing more height than you must.',
       watch: 'The bank angle, and the airspeed: a turn needs a little more of it than straight flight.', weather: CALM, start: { height: 50 }, least: true, view: 'chase', last: 150, open: ['sink'],
-      hint: (t, s) => { const b = Math.abs(t.bank); return b < 17 ? 'More bank: stick into the turn (→ or ←).' : b > 33 ? 'Less bank: stick out of the turn for a moment.' : speed(t, s.known.least.V * Math.sqrt(t.turning), 0.4) || `Steady. ${fix(Math.max(0, 720 - Math.abs(s.m.turned || 0)) / 360, 1)} circles to go.`; },
+      hint: (t, s) => { const b = Math.abs(t.bank); return b < 17 ? 'More bank: stick into the turn (→ or ←).' : b > 33 ? 'Less bank: stick out of the turn for a moment.' : speed(t, s.known.turn.least, 0.45) || `Steady: keep the stick there. ${fix(Math.max(0, 720 - Math.abs(s.m.turned || 0)) / 360, 1)} circles to go.`; },
       step: (t, s) => { const h = t.heading; if (s.m.was != null) { const d = ((h - s.m.was + 540) % 360) - 180; s.m.turned = Math.abs(t.bank) > 10 ? (s.m.turned || 0) + d : 0; } s.m.was = h; return clamp(Math.abs(s.m.turned || 0) / 720, 0, 1); },
       over: (t, s) => Math.abs(s.m.turned || 0) >= 720 || down(t),
       judge: (s, t) => {
@@ -77,7 +77,7 @@
     },
     {
       id: 'climb', name: 'Climb and glide', aim: 'Climb to 40 m with the motor, close the throttle, and settle into a glide.',
-      watch: 'The nose rises as the motor starts: ease it down (↑), and hold the wings level (← →). Let go, Feather climbs in a circle to the right. Level off before you close the throttle. Climb at 60%: at full power it does not hold itself.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
+      watch: 'The nose rises as the motor starts: ease it down (↑). With “Held” Feather climbs straight; otherwise it circles to the right, unless you hold the wings level (← →). Level off before you close the throttle. Climb at 60%: only “Held” holds full power.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
       hint: (t, s) => (s.m.top ? (speed(t, s.trimmed, 0.35) || 'Good: hold this glide.') : t.above_launch > 40 ? 'High enough: level the nose, and close the throttle.' : t.throttle < 0.5 ? 'Open the throttle: hold Space.' : t.airspeed < 2.6 ? 'Too steep: stick forward (↑).' : t.airspeed > 5.2 ? 'Too flat: stick back (↓).' : `Climbing. ${fix(40 - t.above_launch, 0)} m to go.`),
       step: (t, s) => { if (!s.m.top && t.above_launch > 38 && t.throttle < 0.05) s.m.top = { time: t.time, used: t.charge_used }; if (s.m.top) held(s, t, Math.abs(t.airspeed - s.trimmed) < 0.45); return s.m.top ? 0.7 + 0.03 * (s.m.held || 0) : clamp(0.7 * t.above_launch / 40, 0, 0.7); },
       over: (t, s) => s.m.held >= 10 || down(t),
@@ -100,7 +100,7 @@
         const off = Math.abs(((Math.atan2(x, y) * 180 / Math.PI - t.heading + 540) % 360 + 360) % 360 - 180), reach = Math.max(0, t.height - 0.4) * Math.max(0.3, g.V - headwind) / g.sink; // [m] As far as it glides over the ground
         if (t.height < 1.2) return 'Level off, wings level, and let it settle.';
         if (off > 90 && far > 0.5 * s.target.r) return t.height > 4 ? 'You are past it: turn back.' : 'You are past it, and low: land straight ahead.';
-        return reach > 1.6 * far + 10 ? 'Too high: make an S-turn, or fly faster.' : reach < 0.95 * far ? `Low: straight to the ring at ${fix(s.known.go ? s.known.go.V : g.V, 1)} m/s.` : 'Good. Keep the green mark in the middle.';
+        return reach > 1.15 * far + 4 ? 'Too high: make an S-turn, or fly faster.' : reach < 0.95 * far ? `Low: straight to the ring at ${fix(s.known.go ? s.known.go.V : g.V, 1)} m/s.` : 'Good. Keep the green mark in the middle.';
       },
       over: t => down(t) && t.ground_speed < 0.15,
       judge: (s, t) => {
