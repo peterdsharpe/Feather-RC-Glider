@@ -2,7 +2,7 @@
 pilot_face.py (a face model fitted to his photos), hair and glasses from pilot_hair.py; his body from MakeHuman's base mesh, clothes and shoes (CC0), put into
 his pose by the bones that come with them: a zipped hoodie with its hood down, made here from a shirt, over a T-shirt, chinos, sneakers, and two rings.
 
-Writes out/pilot.bin.gz, as sim/render/src/pilot.rs reads it. He faces north from the origin of his own axes: x to his right, y ahead, z up [m]."""
+Writes out/pilot.bin, as sim/render/src/pilot.rs reads it. He faces north from the origin of his own axes: x to his right, y ahead, z up [m]."""
 import io, json, zipfile
 
 import numpy as np

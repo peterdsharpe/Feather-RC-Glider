@@ -2,12 +2,11 @@
 
     uv run --with fast-simplification python sim/tables/model.py [build/feather/analysis/page.json]
 
-reads the parts as the page's 3D view has them (`make_package.cad_mesh`) and writes sim/assets/model-feather.bin.gz: one list of vertices with
+reads the parts as the page's 3D view has them (`make_package.cad_mesh`) and writes sim/tables/out/model-feather.bin: one list of vertices with
 normals, texture coordinates and what moves each, near and far; and what it takes to move them (the hinges, the horns' pins, the propeller's
 axis and its blades' pins), measured on the same meshes. The bytes are `Head`, `Part`, `Vertex` of sim/render/src/airplane_mesh.rs, and the
 triangles' corners. It also draws the balsa's texture, sim/assets/model-balsa.webp. No part's name is needed but those in `BONES` and `main`."""
 import base64
-import gzip
 import json
 import re
 import sys
@@ -17,6 +16,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "sim" / "assets"
+OUT = Path(__file__).parent / "out"  # For sim/pack
 CREASE = np.cos(np.radians(32))  # Faces that meet at more than this have an edge between them, as in explorer/viewer.js
 SPAN_STEP = 0.030  # Longest piece of the wing along the span [m]: 12 tip deflections of 0.1 m bend it by under 0.05 mm
 FILM = (24, 10)  # Pieces of the film: along the chord, and across each bay between ribs
@@ -422,10 +422,14 @@ def main():
     head = np.array([*four(s0, ends.max()), *four(s1), *four(a, BREAK), *four(b, stands[0]), *four(horn, right), *four(axis, down), *four(place, turn)], "<f4").tobytes()
     blades = sweep(named["propeller_blade_1"], axis).tobytes()
     v = np.concatenate(vertices)
+    for k in ("place", "uv"):  # No finer than can be seen: in steps of 15 micrometres and of 0.03 degrees
+        v[k] = np.round(v[k] * 65536) / 65536 + 0.0
+    v["normal"] = np.clip(np.round(v["normal"] / 16), -2047, 2047) * 16
     counts = np.array([len(table), len(v), start, faces.size, *ranges], "<u4").tobytes()
     print(f"{len(v)} vertices; spar {s0.round(4)} to {s1.round(4)}; hinge {a.round(4)} to {b.round(4)}; horn {horn.round(4)}; axis {axis.round(4)}; pin {place.round(4)}, folds {np.degrees(turn):.1f} deg")
     whole = counts + head + blades + np.array(table, "<f4").tobytes() + v.tobytes() + b"".join(corners)
-    save("model-feather.bin.gz", lambda path: path.write_bytes(gzip.compress(whole, 9, mtime=0)))
+    OUT.mkdir(exist_ok=True)
+    (OUT / "model-feather.bin").write_bytes(whole)
     balsa()
 
 

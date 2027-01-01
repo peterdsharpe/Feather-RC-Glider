@@ -12,6 +12,8 @@
   }
   const NEEDS = 'It draws with WebGPU, which this browser does not offer. These do: Chrome and Edge on Windows, macOS and Android; Safari 26 or later; Firefox 141 or later on Windows.';
 
+  const CODE = { page: 'FeatherSimulator', unpack: 'featherUnpacker' }; // Scripts that run, and do not carry a file; and what each leaves
+
   // One script of the folder. It hands what it carries to FEATHER_SIM.put, or is code
   const script = (src, mark) => new Promise((done, failed) => {
     const s = document.createElement('script');
@@ -23,13 +25,21 @@
 
   // The files of the last visit, by name and content: GitHub's pages are kept by browsers for ten minutes only, and every release makes all of them new to it.
   // None for a page opened from a folder, whose files are here already, or where the browser keeps nothing
-  const KEPT = 'feather-sim', place = ([name, , , mark]) => `${new URL(FOLDER, location.href).pathname}${name}?${mark}`;
+  const SERVED = location.protocol !== 'file:', KEPT = 'feather-sim', place = ([name, , , mark]) => `${new URL(FOLDER, location.href).pathname}${name}?${mark}`;
   const kept = async () => {
     try {
-      if (location.protocol === 'file:') throw 0;
-      const cache = await caches.open(KEPT), here = new Set((await cache.keys()).map(r => { const u = new URL(r.url); return u.pathname + u.search; }));
-      return { here: new Map(have.parts.filter(p => here.has(place(p))).map(p => [p[0], p])), of: p => cache.match(place(p)).then(r => r && r.blob()), keep: (p, blob) => cache.put(place(p), new Response(blob)).catch(() => {}), old: () => { const now = new Set(have.parts.map(place)); for (const k of here) if (!now.has(k)) cache.delete(k); } };
+      if (!SERVED) throw 0;
+      const cache = await Promise.race([caches.open(KEPT), new Promise((_, failed) => setTimeout(failed, 5000))]), here = new Set((await cache.keys()).map(r => { const u = new URL(r.url); return u.pathname + u.search; }));
+      return { here: new Map(have.parts.filter(p => here.has(place(p))).map(p => [p[0], p])), of: p => cache.match(place(p)).then(r => r && r.blob()).catch(() => null), keep: (p, blob) => cache.put(place(p), new Response(blob)).catch(() => {}), old: () => { const now = new Set(have.parts.map(place)); for (const k of here) if (!now.has(k)) cache.delete(k); } };
     } catch { return { here: new Map(), keep: () => {}, old: () => {} }; }
+  };
+
+  // Whether a file is the one that the page was made with, to the last bit: a broken one would be kept, and break every start
+  const sound = async ([, bytes, , mark], blob) => {
+    if (!blob || blob.size !== bytes) return false;
+    if (!SERVED || !crypto.subtle) return true;
+    const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    return Array.from(sum.slice(0, mark.length / 2), b => b.toString(16).padStart(2, '0')).join('') === mark;
   };
 
   // What holds for the next start only, as sim/page/controls.js keeps it: `picture`, its level; `start`: at once
@@ -52,49 +62,70 @@
     return out;
   }
 
-  // Everything the simulator needs, by name: bytes, and pictures decoded. `tell(share, what)` as it goes
-  async function load(tell, ended) {
-    const waiting = new Map(), files = new Map(), cache = await kept(), unpacked = [];
+  // Everything the simulator needs, each file on its way at once: `files` is a Map of names to promises of bytes, of pictures decoded, and of the module
+  // compiled; `code` is fulfilled when the page's scripts have run, and `all` when nothing is missing. It is rejected with the first that failed, or once
+  // `ended()`, and so are then all that are still to come. `tell(share, what)` as they arrive
+  function load(tell, ended) {
+    const waiting = new Map(), files = new Map(), jobs = new Map(), nameOf = p => p[0].replace(/\.pack$/, '.bin').replace(/\.gz$/, '');
+    let unpacker, quiet;
     window.FEATHER_SIM = { put: (name, part, text) => waiting.set(`${name}/${part}`, text) };
+    const code = have.parts.filter(p => CODE[p[0]] && !window[CODE[p[0]]]).map(p => [p, script(`${p[0]}.js`, p[3])]);
+    for (const p of have.parts.filter(p => !CODE[p[0]])) {
+      const file = new Promise((done, failed) => jobs.set(p, { done, failed }));
+      file.catch(() => {}); // Heard by who waits for it, and by `all`
+      files.set(nameOf(p), file);
+    }
     const unpack = async (name, blob) => {
-      if (/\.(jpg|png|webp|avif)$/.test(name)) return files.set(name, await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-      const body = name.endsWith('.gz') ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
-      files.set(name.replace(/\.gz$/, ''), new Uint8Array(await new Response(body).arrayBuffer()));
+      if (/\.(jpg|png|webp|avif)$/.test(name)) return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      if (name.endsWith('.wasm.gz')) return WebAssembly.compile(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (!name.endsWith('.pack')) return bytes;
+      await Promise.all(code.map(c => c[1]));
+      return (unpacker ||= window.featherUnpacker())(name, bytes);
     };
     const arrived = async p => {
       const [name, , scripts] = p, pieces = [];
-      for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
+      for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`) || '')); waiting.delete(`${name}/${k}`); }
       const blob = new Blob(pieces);
-      cache.keep(p, blob);
-      return unpack(name, blob);
+      if (!await sound(p, blob)) throw new Error(`${FOLDER}${name} arrived broken. Check the connection, and start again.`);
+      return blob;
     };
-    const news = (await Promise.all(have.parts.map(async p => {
-      const blob = cache.here.has(p[0]) && await cache.of(p), here = blob && blob.size === p[1];
-      if (here) { const done = unpack(p[0], blob); done.catch(() => {}); unpacked.push(done); } // Heard below
-      return here || (p[0] === 'page' && window.FeatherSimulator) ? null : p;
-    }))).filter(Boolean);
-    const all = news.reduce((sum, p) => sum + p[1], 0), missing = new Map(news.map(p => [p, p[2]]));
-    const scripts = news.flatMap(p => Array.from({ length: p[2] }, (_, k) => [p, k]));
-    let got = 0;
-    const next = async () => {
-      for (let s; !ended() && (s = scripts.shift());) {
-        const [p, k] = s, [name, bytes, count, mark] = p;
-        await script(count > 1 ? `${name}.${k}.js` : `${name}.js`, mark);
-        missing.set(p, missing.get(p) - 1);
-        if (!missing.get(p) && name !== 'page') { const done = arrived(p); done.catch(() => {}); unpacked.push(done); } // Each file as soon as all of it is here; the page's is code, and has run
-        got += bytes / count;
-        tell(Math.min(1, got / all), all > 1e6 ? `${f(got / 1e6, 0)} of ${f(all / 1e6, 0)} MB` : 'Unpacking');
-      }
+    const run = async () => {
+      const cache = await kept(), ready = (p, blob) => unpack(p[0], blob).then(jobs.get(p).done, jobs.get(p).failed);
+      const had = await Promise.all([...jobs.keys()].map(async p => { const blob = cache.here.has(p[0]) && await cache.of(p); return [p, await sound(p, blob) && blob]; }));
+      had.filter(q => q[1]).sort((a, b) => b[0][1] - a[0][1]).forEach(q => ready(...q)); // The largest first, as they share the processor
+      const news = had.filter(q => !q[1]).map(q => q[0]);
+      const bytes = [...news, ...code.map(c => c[0])].reduce((sum, p) => sum + p[1], 0), missing = new Map(news.map(p => [p, p[2]]));
+      const scripts = news.flatMap(p => Array.from({ length: p[2] }, (_, k) => [p, k]));
+      let got = 0;
+      // A connection that falls silent never fails: then he is told what to do
+      const silent = () => { clearTimeout(quiet); quiet = setTimeout(() => tell(got / bytes, 'The connection is slow or has stopped. If nothing changes, load the page again: the files that are here already are kept.'), 30000); };
+      silent();
+      const more = n => { got += n; silent(); tell(got < bytes - 1 ? got / bytes : 1, `${f(got / 1e6, 0)} of ${f(bytes / 1e6, 0)} MB`); };
+      const next = async () => {
+        for (let s; !ended() && (s = scripts.shift());) {
+          const [p, k] = s, [name, bytes, count, mark] = p;
+          await script(count > 1 ? `${name}.${k}.js` : `${name}.js`, mark);
+          missing.set(p, missing.get(p) - 1);
+          if (!missing.get(p)) { // Each file as soon as all of it is here
+            const blob = await arrived(p);
+            cache.keep(p, blob);
+            ready(p, blob);
+          }
+          more(bytes / count);
+        }
+      };
+      await Promise.all([...code.map(([p, done]) => done.then(() => more(p[1]))), ...Array.from({ length: AT_ONCE }, next)]);
+      if (ended()) throw 'stopped';
+      clearTimeout(quiet);
+      performance.mark('feather loaded');
+      await Promise.all(files.values());
+      performance.mark('feather unpacked');
+      cache.old();
     };
-    await Promise.all(Array.from({ length: AT_ONCE }, next));
-    if (ended()) return null;
-    tell(1, 'Unpacking');
-    performance.mark('feather loaded');
-    await Promise.all(unpacked);
-    cache.old();
-    delete window.FEATHER_SIM;
-    performance.mark('feather unpacked');
-    return files;
+    const all = run();
+    all.catch(e => { clearTimeout(quiet); jobs.forEach(job => job.failed(e)); }).then(() => unpacker && unpacker.end());
+    return { files, all, code: Promise.all(code.map(c => c[1])) };
   }
 
   TABS.fly = el => {
@@ -146,14 +177,19 @@
       viewer.stays = true; // Not drawn anew by a change of the window's size, while it loads
       try {
         performance.mark('feather start');
-        const files = await load((share, what) => { bar.value = share; say.textContent = what; }, () => gone);
-        if (!files || gone) return;
-        say.textContent = 'Building the valley';
-        await new Promise(requestAnimationFrame);
-        await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back, tell: share => { bar.value = share; } });
+        navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => {}); // Awake by when the module asks
+        let share = [1, 0], failed = false; // Of the files, and of what is made of them meanwhile
+        const show = what => { bar.value = share[0] < 1 ? (2 * share[0] + share[1]) / 3 : share[1]; say.textContent = share[0] < 1 ? what : 'Building the valley'; };
+        const { files, all, code } = load((loaded, what) => { share[0] = loaded; show(what); }, () => gone);
+        all.catch(() => { failed = true; });
+        const begin = async () => {
+          await code;
+          if (!gone) await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back, gone: () => gone || failed, tell: made => { share[1] = made; show(say.textContent); } });
+        };
+        await Promise.all([all, begin()]); // Whichever fails first
       } catch (e) {
-        console.error(e);
         if (gone) return;
+        console.error(e);
         if (/^(lost|picture): /.test(String(e))) back(null, null, String(e));
         else if (start && /adapter/i.test(String(e))) back('The graphics driver stopped, and the browser now offers no graphics card. Close all of its windows, open it again, and start once more.');
         else back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);

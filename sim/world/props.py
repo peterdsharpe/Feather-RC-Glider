@@ -1,4 +1,4 @@
-"""Everything that stands on the ground but plants: out/world-props.bin.gz (shapes.py has its form). The houses (houses.py), the road's posts, dry stone
+"""Everything that stands on the ground but plants: out/world-props.bin (shapes.py has its form). The houses (houses.py), the road's posts, dry stone
 walls and fences by swissTLM3D's lines, stacks of wood, and at the origin what a pilot brings along."""
 import json
 

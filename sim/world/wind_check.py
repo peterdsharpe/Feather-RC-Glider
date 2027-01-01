@@ -3,7 +3,6 @@
     python sim/world/wind_check.py      # From the project's folder; needs Rust, NumPy, SciPy, Matplotlib. Two minutes
 
 `flight/examples/air.rs` samples the air itself, with the valley's wind and ground if their files are in `assets/`."""
-import gzip
 import json
 import subprocess
 import sys
@@ -22,8 +21,8 @@ BLUE, ORANGE, GREEN, GRAY = "#1f6fb2", "#d9660f", "#2f8f4e", "0.6"
 
 def sampled():
     WORK.mkdir(parents=True, exist_ok=True)
-    for packed in [p for name in ("air-*", "world-*", "plants-trees") for p in (SIM / "assets").glob(f"{name}.bin.gz")]:
-        (WORK / packed.stem).write_bytes(gzip.decompress(packed.read_bytes()))
+    files = [str(p) for name in ("air-*", "world-*", "plants-trees") for p in (SIM / "assets").glob(f"{name}.pack")]
+    subprocess.run(["nice", "-n", "19", "cargo", "run", "-q", "--release", "-j", "2", "-p", "pack", "--", *files, str(WORK)], cwd=SIM, check=True)
     (WORK / "world.json").write_bytes((SIM / "assets" / "world.json").read_bytes())
     subprocess.run(["nice", "-n", "19", "cargo", "run", "-q", "--release", "-j", "2", "-p", "flight", "--example", "air", "--", str(WORK / "air.json"), str(WORK)], cwd=SIM, check=True)
     return json.loads((WORK / "air.json").read_text())

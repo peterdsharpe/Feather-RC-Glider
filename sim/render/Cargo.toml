@@ -12,6 +12,9 @@ wgpu = { version = "31", default-features = false, features = ["std", "webgpu", 
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 web-sys = { version = "0.3", features = ["ImageBitmap"] }
+js-sys = "0.3"
+wasm-bindgen = "=0.2.132"
+wasm-bindgen-futures = "0.4"
 
 [dev-dependencies]
 naga = { version = "31", features = ["wgsl-in"] }

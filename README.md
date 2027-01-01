@@ -113,22 +113,16 @@ uv sync --extra cad --extra explorer --group dev   # CadQuery for the CAD, plotl
 |---|---|
 | `uv run python make_package.py designs/feather.json build/feather` | Makes the design package: a page that explains the design (`index.html`, start there), drawings, CAD, files to cut and print, the building jig, and the numbers. About 40 minutes |
 | `uv run python optimize.py` | Optimizes the design again from the saved one, and prints how the two compare. About 35 minutes, on a machine with memory to spare |
-| `uv run python make_site.py build/feather build/feather.zip` | Makes the public copy of that package, one zip of about 130 MB, half of it the flight simulator. It needs a Chromium |
+| `uv run python make_site.py build/feather` | Publishes that package as the [design's page](https://peterdsharpe.github.io/Feather-RC-Glider/). It needs a Chromium |
 | `uv run python make_figures.py build/feather` | Makes this page's figures. The picture of the airplane needs a Chromium |
 | `uv run pytest tests/test_designs.py` | Runs one file of tests. All of them together take hours |
 
 ### Publishing the page
 
-The page and its files are too large for Git, so they go to a GitHub release, and
-[a workflow](.github/workflows/pages.yml) puts them on the web from there. For a new design, commit and push it, make its
-package and its zip as above, and publish a release with that zip:
+`make_site.py` makes the public copy of a package and pushes it to the branch `gh-pages`, which GitHub shows on the web a
+minute or two later. Only what has changed is uploaded. To look at the copy first, give it a folder: `--to build/site`.
 
-```bash
-gh release create v2.0 build/feather.zip --title "Feather" --notes "The design package: unzip it, and open index.html."
-```
-
-To go back to an older one, mark its release as the latest (`gh release edit <tag> --latest`) and run the workflow by hand
-(`gh workflow run pages.yml`).
+That branch holds some 120 MB of built files. To clone the code without them, use `git clone --single-branch`.
 
 ## Repository layout
 

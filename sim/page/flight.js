@@ -696,14 +696,23 @@ window.FeatherSimulator = (function () {
     if (!window.featherPipelines) window.featherPipelines = () => Promise.all(made.splice(0));
   }
 
-  // Rejects when the graphics card is lost that is asked for next: the module cannot say so, as it may come down with it
-  function loss() {
+  // Rejects when the module comes down, which then says no more, or when the graphics card is lost that is asked for next; until `signal`
+  function loss(signal) {
     return new Promise((_, failed) => {
       const all = GPUAdapter.prototype, ask = all.requestDevice;
+      let device;
+      for (const type of ['error', 'unhandledrejection']) {
+        addEventListener(type, e => {
+          const why = e.error || e.reason;
+          if (!(why instanceof WebAssembly.RuntimeError)) return;
+          if (device) device.destroy();
+          failed(`picture: ${why.message}`);
+        }, { signal });
+      }
       all.requestDevice = async function (...how) {
         all.requestDevice = ask;
-        const device = await ask.apply(this, how);
-        device.lost.then(() => failed('lost: '));
+        device = await ask.apply(this, how);
+        device.lost.then(why => { if (!why || why.reason !== 'destroyed') failed('lost: '); }); // (Not by us)
         return device;
       };
     });
@@ -719,29 +728,31 @@ window.FeatherSimulator = (function () {
     return high.every((v, k) => v - low[k] < 8);
   }
 
-  // The module started, and the flight on the page. `files`: a Map of names to bytes and pictures; `tell(share)` as it goes. Throws `picture: ...` where
-  // the browser cannot draw it, and `lost: ` where the graphics driver stopped
-  async function start(box, { files, design, kit, ended, tell }) {
+  // The module started, and the flight on the page. `files`: a Map of names to promises of bytes, pictures and the module, which may still be on their way;
+  // `tell(share)` as it goes; once `gone()`, all stops and the graphics card is free. Throws `picture: ...` where the browser cannot draw it, and
+  // `lost: ` where the graphics driver stopped
+  async function start(box, { files, design, kit, ended, tell, gone }) {
     const module = window.featherModule(), info = ((await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' })) || {}).info || {};
     if (info.vendor !== 'intel') sideBySide();
-    await module({ module_or_path: files.get('app.wasm') });
+    await module({ module_or_path: await files.get('app.wasm') });
     files.delete('app.wasm');
-    const steady = files.get('page-polars.json'), p = design.polar;
+    const steady = await files.get('page-polars.json'), p = design.polar;
     const table = steady ? JSON.parse(new TextDecoder().decode(steady)) : { densities: [1.225], banks: [0], polars: [[p.speed.map((V, k) => [V, p.sink_rate[k], p.CL[k], p.CL[k] / p.LD[k], 0]).filter(q => Number.isFinite(q[1]))]] };
     files.delete('page-polars.json');
     const canvas = document.createElement('canvas'), stage = box.querySelector('.stage'), r = Math.max(1, devicePixelRatio);
     [canvas.width, canvas.height] = [Math.round(stage.clientWidth * r), Math.round(stage.clientHeight * r)];
     const small = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; // A phone or tablet
     const make = async () => {
-      const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('once', {}).picture || read('prefs', {}).picture || '', small, tell);
+      const sim = await module.Simulator.create(canvas, files, most(canvas.width, canvas.height), read('once', {}).picture || read('prefs', {}).picture || '', small, async share => { if (gone()) throw 'stopped'; tell(share); await new Promise(next => setTimeout(next)); });
       keep('once', {});
       // A browser may refuse a part of the picture without a word, and show the instruments over nothing
       sim.draw(0);
-      if (oneColor(canvas)) { sim.close(); sim.free(); throw 'picture: the whole canvas has one color'; }
+      const wrong = gone() ? 'stopped' : oneColor(canvas) && 'picture: the whole canvas has one color';
+      if (wrong) { sim.close(); sim.free(); throw wrong; }
       return sim;
     };
     // What fails because the graphics card is lost may fail a moment before the browser says so
-    const sim = await Promise.race([loss(), make().catch(e => new Promise((_, failed) => setTimeout(failed, 500, e)))]);
+    const made = new AbortController(), sim = await Promise.race([loss(made.signal), make().catch(e => new Promise((_, failed) => setTimeout(failed, 500, e)))]).finally(() => made.abort());
     Flight.names = module.Simulator.telemetry_names().split(' ');
     const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(cardOf(info)), table);
     performance.mark('feather flies');

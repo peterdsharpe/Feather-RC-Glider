@@ -26,7 +26,7 @@ pub mod terrain;
 pub mod times;
 
 pub use assets::Assets;
-pub use renderer::{Level, Quality, Renderer};
+pub use renderer::{Level, Quality, Renderer, Tell};
 pub use scene::{Camera, Scene, Thermal};
 
 /// Every shader of the crate, for the test that parses them without a browser.

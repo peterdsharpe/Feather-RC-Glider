@@ -4,7 +4,6 @@ import ast
 import base64
 import copy
 import dataclasses
-import gzip
 import html
 import json
 import re
@@ -165,9 +164,10 @@ def _simulator(folder, built=True):
     if built:
         (folder / "dist").mkdir()
         (folder / "dist" / "app.js").write_text((ROOT / "tests" / "data" / "simulator_standin.js").read_text())
-        (folder / "dist" / "app_bg.wasm").write_bytes(b"module")
+        (folder / "dist" / "app_bg.wasm").write_bytes(b"\0asm\1\0\0\0")
+        (folder / "dist" / "unpack.js").write_text("window.featherUnpacker = () => Object.assign(async (name, bytes) => bytes.slice(1), { end() {} });")
         (folder / "assets" / "far").mkdir(parents=True)
-        (folder / "assets" / "world-a.bin.gz").write_bytes(gzip.compress(b"heights"))
+        (folder / "assets" / "world-a.pack").write_bytes(b"_heights")
         (folder / "assets" / "far" / "b.bin").write_bytes(bytes(range(256)) * 10)
     return folder
 
@@ -178,7 +178,7 @@ def test_the_simulator_as_scripts(tmp_path, monkeypatch):
     monkeypatch.setattr(make_package, "SCRIPT_BYTES", 1000)
     about = make_package.simulator(tmp_path)
     parts = {name: (size, scripts) for name, size, scripts, _ in about["parts"]}
-    assert parts["far/b.bin"] == (2560, 3) and parts["app.wasm"] == (6, 1) and about["bytes"] == sum(q[0] for q in parts.values())
+    assert parts["far/b.bin"] == (2560, 3) and parts["app.wasm.gz"][1] == 1 and parts["unpack"][1] == 1 and about["bytes"] == sum(q[0] for q in parts.values())
     texts = [(tmp_path / "feather-sim" / "far" / f"b.bin.{k}.js").read_text() for k in range(3)]
     found = [re.fullmatch(r'FEATHER_SIM\.put\("far/b\.bin",(\d),"(.*)"\)', q) for q in texts]
     assert [q[1] for q in found] == ["0", "1", "2"] and b"".join(base64.b64decode(q[2]) for q in found) == bytes(range(256)) * 10
@@ -207,9 +207,13 @@ async function fly() {
     for (let k = 0; k < 200 && !$('[data-copy]'); k++) await wait(0.05);
     out.fails.push([$('#fly [data-say]').textContent, $('[data-copy]').dataset.copy, !!$('.fly.flying')]); $('[data-copy]').remove();
   }
-  window.standInFails = 'lost'; $('#fly [data-start]').click(); await wait(1); out.lost_early = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent, !!$('[data-copy]')];
+  window.standInFails = 'lost'; $('#fly [data-start]').click(); for (let k = 0; k < 200 && $('#fly [data-start]').hidden; k++) await wait(0.05); out.lost_early = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent, !!$('[data-copy]')];
   Explorer.TABS.fly($('#fly'));
-  window.standInFails = null; $('#fly [data-start]').click();
+  // A file that does not come, and a tab that is left, while the simulator is being made: nothing of it is left
+  window.standInFails = null; const made = window.standIn, append = document.head.append;
+  document.head.append = function (s) { s.src = s.src.replace('b.bin', 'gone'); append.call(this, s); }; $('#fly [data-start]').click(); await wait(1); delete document.head.append; out.missing = [$('#fly [data-say]').textContent, !$('#fly [data-start]').hidden];
+  $('#fly [data-start]').click(); $('.fly').viewer.dispose(); await wait(1); out.left_early = window.standIn === made && !$('.fly.flying'); Explorer.TABS.fly($('#fly'));
+  $('#fly [data-start]').click();
   for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
   if (!$('.fly.flying')) throw new Error($('#fly').textContent);
   const flight = $('.fly').viewer, sim = window.standIn;
@@ -326,6 +330,7 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert 1 == seen["reach"][0][0] < seen["reach"][0][1] < seen["reach"][0][3] < 2.1 and seen["reach"][1] == 0  # Gently, and no farther than the most
     assert seen["focus"] and seen["stall"][:2] == [1, 2] and "prevents stalls" in seen["stall"][2] and seen["span"] and seen["left"] == 2
     assert "graphics driver stopped" in seen["lost_early"][0] and seen["lost_early"][1:] == ["Reload the page", False]
+    assert "did not load" in seen["missing"][0] and seen["missing"][1] and seen["left_early"]
     assert "settings are kept" in seen["lost"][0] and seen["lost"][1] == "Reload the page" and seen["simpler"] == "medium" and seen["once"] == "{}"
     assert seen["level"] == ""  # No level of the visitor's own: the module finds one
     assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
@@ -354,7 +359,7 @@ def test_a_second_visit_loads_no_file_again(tmp_path, monkeypatch):
 })().catch(e => ({ error: String(e) })).then(out => document.body.append(Object.assign(document.createElement('pre'), { id: 'found', textContent: JSON.stringify(out) })));""", tmp_path, monkeypatch, served=True)
     first, second = visit(), visit()
     assert first["flying"] and "Downloads" in first["says"] and first["asked"] > 3
-    assert second["flying"] and "still here" in second["says"] and second["asked"] == 1  # The page's own code
+    assert second["flying"] and "still here" in second["says"] and second["asked"] == 2  # The page's own code, and the files' reader
 
 
 def _page_data():
@@ -441,9 +446,7 @@ def test_page_is_one_offline_file(tmp_path, monkeypatch):
 
 
 def test_the_site_of_a_package(tmp_path, monkeypatch):
-    """make_site.py: one zip with the large files zipped, whose page knows them; and none of a package that names this computer."""
-    import zipfile
-
+    """make_site.py: a copy with the large files zipped, whose page knows them, and the same each time; none of a package that names this computer."""
     import make_site
 
     image = pytest.importorskip("PIL.Image")
@@ -458,14 +461,43 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
     image.new("RGBA", (40, 30), "red").save(package / "drawings" / "sheet_01.png")
     monkeypatch.setattr(make_site.make_figures, "plot_airplane", lambda package, path: image.new("RGB", (160, 70)).save(path))
     with pytest.raises(SystemExit, match="names a folder of this computer"):
-        make_site.make(package, tmp_path / "feather.zip")
+        make_site.make(package, tmp_path / "site")
     (package / "README.txt").write_text("from x.json")
-    with zipfile.ZipFile(make_site.make(package, tmp_path / "feather.zip")) as z:
-        names = {q for q in z.namelist() if not q.endswith("/")}
-        html = z.read("feather/index.html").decode()
-    assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
-    assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
-    assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "sim", "x"]
+    files = lambda: {str(q.relative_to(tmp_path / "site")): q.read_bytes() for q in make_site.make(package, tmp_path / "site").rglob("*") if q.is_file()}
+    first = files()
+    html = first["index.html"].decode()
+    assert set(first) == {".nojekyll", "README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png"}
+    assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and f'"zip":"{make_site.ALL}"' in html and '"cad/parts.zip"' in html
+    assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["sim", "site", "x"]
+    (package / "cad" / "assembly.step").touch()  # A new date alone is nothing to upload
+    assert files() == first
+    with pytest.raises(SystemExit, match="something else"):  # Whose files would be lost
+        make_site.make(package, package)
+
+
+def test_the_site_is_pushed_to_its_branch(tmp_path):
+    """make_site.publish: a commit on the branch for each change, none where there is none, and the checkout as it was."""
+    import subprocess
+
+    import make_site
+
+    git = lambda *args, at="here": subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", *args], cwd=tmp_path / at, check=True, capture_output=True, text=True).stdout.strip()
+    site = tmp_path / "site"
+    for folder in ("there", "here", "site"):
+        (tmp_path / folder).mkdir()
+    git("init", "--bare", at="there")
+    git("init"), git("config", "user.name", "x"), git("config", "user.email", "x@x"), git("remote", "add", "origin", str(tmp_path / "there"))
+    git("commit", "--allow-empty", "-m", "code")
+    (site / ".gitignore").write_text("*.html")  # Nothing is left out
+    (site / "index.html").write_text("one")
+    first = make_site.publish(site, tmp_path / "here")
+    assert first and make_site.publish(site, tmp_path / "here") is None
+    (site / "index.html").write_text("two")
+    (site / ".gitignore").unlink()
+    second = make_site.publish(site, tmp_path / "here")
+    assert git("log", "--format=%H", make_site.BRANCH, at="there").split() == [second, first]
+    assert git("show", f"{second}:index.html", at="there") == "two" and git("ls-tree", "--name-only", second, at="there") == "index.html"
+    assert git("status", "--porcelain") == "" and git("branch", "--list", make_site.BRANCH) == ""
 
 
 def test_other_wings_come_from_their_files(tmp_path):

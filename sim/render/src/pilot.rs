@@ -301,6 +301,8 @@ pub struct Pilot {
     show: Show,
 }
 
+pub const FILES: [&str; 4] = ["pilot.bin", "pilot-skin.avif", "pilot-skin-shape.avif", "pilot-cloth.avif"];
+
 impl Pilot {
     /// None without his files.
     pub fn new(gpu: &Gpu, layouts: &Layouts, assets: &mut Assets) -> Option<Self> {

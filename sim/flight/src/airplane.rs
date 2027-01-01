@@ -121,6 +121,13 @@ pub fn load(tables: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Works out ahead what the first telemetry needs, which takes a quarter of a second in a browser: the most lift that the wing has.
+pub fn ready() {
+    if let Some(shape) = SHAPE.get() {
+        trim::most_lift(shape, 25e3);
+    }
+}
+
 pub fn is_loaded() -> bool {
     SHAPE.get().is_some()
 }
