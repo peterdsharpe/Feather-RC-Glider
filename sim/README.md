@@ -9,7 +9,7 @@ WebGPU. Rust, compiled to WebAssembly.
 | `render/` | The picture: `renderer.rs` makes a frame; what stands in the world are `Layer`s (`frame.rs`), a file each |
 | `shaders/` | WGSL. It has no imports: a shader is a list of these files (`wgsl!` in `render/src/gpu.rs`), and `common.wgsl` and `world.wgsl` come first |
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
-| `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather_A.json`; the valley from swisstopo's open data |
+| `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather.json`; the valley from swisstopo's open data |
 | `page/` | The tab: controls, instruments, settings, sound, lessons |
 | `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone. `tab.py`: pictures of the page's tab. `pace.py`: how many frames a second a visitor gets, what each pass costs, and what the start is spent on; `firefox.py`: the same pace in Firefox, also with a card made slower |
 | `assets/` | What the Python writes and the module loads. Not in git: built, or taken from the last release |
@@ -19,11 +19,11 @@ sim/build.sh fast      # seconds: for looking at a change. Without "fast": for p
 cargo test --workspace # from sim/: the flight's checks, and every shader parsed and validated
 PY=/home/psharpe/gh/aerozoo-talk/.venv/bin/python # Any with playwright
 $PY sim/dev/shot.py out.jpg --view chase --weather '{"hour": 18}' --fly 5
-# The tab, in the page of a design package that is there already: build/feather-A/index.html opens from its folder, without a server
-sim/build.sh && uv run --extra explorer python make_package.py designs/feather_A.json build/feather-A --page-only
-$PY sim/dev/tab.py build/feather-A 'flight.throwIt(); await wait(3)' out.jpg
+# The tab, in the page of a design package that is there already: build/feather/index.html opens from its folder, without a server
+sim/build.sh && uv run --extra explorer python make_package.py designs/feather.json build/feather --page-only
+$PY sim/dev/tab.py build/feather 'flight.throwIt(); await wait(3)' out.jpg
 # Does a design fly hands off, in calm air and in wind? Any design's file, several side by side; its head says what it needs
-sim/tables/hands_off.py designs/feather_A.json --out result.json
+sim/tables/hands_off.py designs/feather.json --out result.json
 # The airplane's steady flight for the page's diagrams, when its tables have changed (a minute)
 gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
 ```

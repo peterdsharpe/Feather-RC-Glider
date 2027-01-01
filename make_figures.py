@@ -1,5 +1,5 @@
 """
-Make the figures of the README, from the final design, designs/feather_A.json.
+Make the figures of the README, from the final design, designs/feather.json.
 
     uv run python make_figures.py               # figures/glide.png, mass.png and span.png: about 10 minutes, nearly all for the glides
     uv run python make_figures.py <package>     # And figures/feather.jpg, from the 3D view of its design package (make_package.py)
@@ -31,7 +31,7 @@ DRAG_ERROR = 1.2  # Of NeuralFoil on the wing's sections (judged: at these Reyno
 def glides() -> dict:
     """The trimmed glides over speed (`performance.speed_polar`): the final design in ordinary and very smooth air, and in ordinary air
     with `DRAG_ERROR`; and the 2023 design's."""
-    feather, old = (d.load_params(DESIGNS / f"{name}.json") for name in ("feather_A", "design_2023"))
+    feather, old = (d.load_params(DESIGNS / f"{name}.json") for name in ("feather", "design_2023"))
     out = dict(ordinary=performance.speed_polar(feather), smooth=performance.speed_polar(feather, n_crit=11.0))
     with performance.airfoil_error(feather, drag=DRAG_ERROR):
         out["more_drag"] = performance.speed_polar(feather)
@@ -107,7 +107,7 @@ def plot_span(path: Path) -> None:
     with open(FIGURES / "span_sweep.csv") as f:
         rows = list(csv.DictReader(line for line in f if not line.startswith("#")))
     span, straight, turn = (np.array([float(q[k]) for q in rows]) for k in ("span_m", "mean_straight_sink_m_s", "turn_sink_m_s"))
-    chosen = json.loads((DESIGNS / "feather_A.performance.json").read_text())["span"]
+    chosen = json.loads((DESIGNS / "feather.performance.json").read_text())["span"]
     fig, ax = plt.subplots(figsize=(8, 4.2))
     ax.axvline(chosen, color=GRAY, linewidth=1, linestyle=":")
     ax.text(chosen, 0.279, f" final design: {chosen:.2f} m", color="#4a515c", va="top")
@@ -140,7 +140,7 @@ def plot_airplane(package: Path, path: Path) -> None:
 def main(package: Path | None = None) -> None:
     FIGURES.mkdir(exist_ok=True)
     with plt.rc_context(STYLE):
-        plot_mass(d.make_design(d.load_params(DESIGNS / "feather_A.json")), FIGURES / "mass.png")
+        plot_mass(d.make_design(d.load_params(DESIGNS / "feather.json")), FIGURES / "mass.png")
         plot_span(FIGURES / "span.png")
         plot_glides(glides(), FIGURES / "glide.png")
     if package:

@@ -3,7 +3,9 @@ The CAD package of one design: every component as a model, and a drawing package
 "a complete, detailed, dimensionally-exact cad package of all components, both in model form and in a drawing
 package I can review", for every variant compared.
 
-    uv run --no-sync python make_cad.py designs/<name>.json [out_dir]
+    uv run --no-sync python make_cad.py designs/<name>.json [out_dir] [--weak]
+
+(`--weak`: even if the root joint or the wing's mount is too weak, for a study)
 
 writes, to out_dir (by default build/cad/<name>/):
 
@@ -28,7 +30,6 @@ from the functions that size it in the model.
 """
 
 import json
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -57,8 +58,21 @@ def _export(shape, path: Path) -> Path:
     return path
 
 
-def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print) -> dict:
-    """Writes the design's package to `out_dir` (see the module's docstring); returns {what: [paths]}."""
+def weak_parts(params: dict, perf: dict) -> list:
+    """Each part of the root joint and of the wing's mount whose margin is under the least asked of it, in words: what stops a package."""
+    from feather.cad import builtup, pod, wing_mount
+
+    out = [f"the root joint: {part}, margin {m:.2f}, at least {least:g} is asked" for part, m, least in builtup.weak_joint(params)]
+    if not pod.has_spar_tube(params):
+        out += [f"the wing's mount: {r['part']} ({r['case']}), margin {r['margin']:.2f}, at least 1 is asked" for r in wing_mount.margins(params, float(perf.get("dive_speed", 10.0))) if r["margin"] < 1]
+    return out
+
+
+def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print, weak: bool = False, hands_off: dict | None = None) -> dict:
+    """Writes the design's package to `out_dir` (see the module's docstring); returns {what: [paths]}. ValueError, before anything is written, if a part of the
+    root joint or the wing's mount is too weak (`weak_parts`), unless `weak`, for a study that is not to be built from. `hands_off`: as `drawings.make_package`."""
+    if (failing := weak_parts(params, perf)) and not weak:
+        raise ValueError("Too weak to build, so no package: " + "; ".join(failing) + ". For a study only: weak=True, or --weak")
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     name = Path(source).stem if source != "<params>" else out.name
@@ -88,7 +102,7 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     log(f"  {name}: parts, printed and jig files ({time.time() - t0:.0f} s)")
 
     flat = [p for p in parts if isinstance(p, FlatPart)]
-    mats = nesting.nest(flat)
+    mats = nesting.nest(bom.with_spare_ribs(flat))
     written["cut"] = []
     (out / "cut").mkdir(parents=True, exist_ok=True)
     (out / "templates").mkdir(parents=True, exist_ok=True)
@@ -110,11 +124,11 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     written["hotwire"] = hotwire.write_cuts(params, out / "hotwire") if params["wing_construction"] in FOAM else []
     log(f"  {name}: {len(mats)} mats, patterns, hot-wire cuts ({time.time() - t0:.0f} s)")
 
-    written["drawings"] = drawings.make_package(params, perf, parts, out / "drawings" / name, source=source)
+    written["drawings"] = drawings.make_package(params, perf, parts, out / "drawings" / name, source=source, hands_off=hands_off)
     log(f"  {name}: drawings, {len(written['drawings']) - 1} sheets ({time.time() - t0:.0f} s)")
     rows = bom.bom_rows(parts)
     totals = drawings.mass_totals(params, parts)
-    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals, bom.stock_to_buy(params, parts) + bom.consumables(params) + bom.tools(params))]
+    written["bom"] = [bom.write_csv(rows, out / "bom.csv", totals, bom.spares(params, parts) + bom.stock_to_buy(params, parts) + bom.consumables(params) + bom.tools(params))]
     (out / "masses.txt").write_text(drawings.mass_report(params, parts) + "\n")
     written["masses"] = [out / "masses.txt"]
     written["avl"] = _aero_exports(params, out / "avl")
@@ -131,21 +145,12 @@ def _aero_exports(params: dict, out_dir: Path) -> list:
     return make_cad.exports(params, out_dir)
 
 
-def _git(*args) -> str:
-    try:
-        return subprocess.run(["git", *args], capture_output=True, text=True, cwd=Path(__file__).resolve().parent,
-                              timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return "unknown"
-
-
 def _readme(out, name, source, params, totals, flown, tools, mats, problems, written) -> None:
-    dirty = "-dirty" if _git("status", "--porcelain", "--untracked-files=no") else ""
     lines = [
         f"{drawings.drawing.plain_name(params)}",
         f"CAD package {name}",
-        f"Construction {params['wing_construction']} ({drawings.CONSTRUCTION.get(params['wing_construction'], '')}); "
-        f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {Path(source).name} at git {_git('rev-parse', '--short', 'HEAD')}{dirty}.",
+        f"Wing: {drawings.CONSTRUCTION.get(params['wing_construction'], params['wing_construction'])}; "
+        f"generated {time.strftime('%Y-%m-%d %H:%M UTC', time.gmtime())} from {Path(source).name} at git {drawings.git_commit()}.",
         "Units: mm. Frames: the airplane's (x aft, y right, z up, origin at the wing root's leading edge); a wing half's",
         "parts in parts/ sit on the right half, with the dihedral; the left half is their mirror image.",
         "",
@@ -166,13 +171,15 @@ def _readme(out, name, source, params, totals, flown, tools, mats, problems, wri
 
 
 def main(argv=None):
-    argv = sys.argv[1:] if argv is None else argv
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if weak := "--weak" in argv:
+        argv.remove("--weak")
     src = Path(argv[0])
     params = d.load_params(src)
     perf_path = src.with_name(src.stem + ".performance.json")
     perf = json.loads(perf_path.read_text()) if perf_path.exists() else d.analyze(params)[1]
     out = Path(argv[1]) if len(argv) > 1 else Path("build/cad") / src.stem
-    build(params, perf, out, source=str(src))
+    build(params, perf, out, source=str(src), weak=weak)
     print((out / "README.txt").read_text())
 
 

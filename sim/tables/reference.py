@@ -80,8 +80,8 @@ def turn(design, speed, bank, guess):
 
 
 def main(out):
-    params = dsn.load_params(ROOT / "designs" / "feather_A.json")
-    perf = json.loads((ROOT / "designs" / "feather_A.performance.json").read_text())
+    params = dsn.load_params(ROOT / "designs" / "feather.json")
+    perf = json.loads((ROOT / "designs" / "feather.performance.json").read_text())
     design = dsn.make_design(params)
     guess = dict(speed=perf["speed"], gamma=perf["gamma"], alpha=perf["alpha"], Elevator=perf["elevator"])
     glides = [g for g in (glide(design, v, guess) for v in SPEEDS) if g]

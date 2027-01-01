@@ -99,7 +99,8 @@ def test_nothing_cuts_into_the_boom(name):
     assert onp.hypot(root[:, 1], root[:, 2] - geo.boom_z).min() > adapter["outer_radius"]
     perf = json.loads((folder(name) / f"{name}.performance.json").read_text())
     margins = structure.vtail_adapter_margins(p, 0.5 * structure.RHO * perf["dive_speed"] ** 2)
-    assert max(float(v) for v in margins.values()) <= 1 + 1e-6
+    assert float(margins["bearing"]) <= 1 + 1e-6
+    assert float(margins["cheeks"]) * hw.lw_asa_strength / hw.lw_pla_strength <= 1 + 1e-6  # These walls were sized for LW-PLA
     assert adapter["wall"] >= hw.print_wall_min - 1e-12
     assert 0.1e-3 < adapter["mass"] < 2e-3  # A few tenths of a gram
 
@@ -232,9 +233,26 @@ def test_no_nan_at_vanishing_chords(chords):
             *structure.vtail_sheet_loads(p, Q_DIVE).values(),
             np.array([structure.tail_panel_reversal_dynamic_pressure(p, t), structure.tail_panel_divergence_margin(p, t, Q_DIVE)]),
         ])
+        opti.minimize(np.sum(outputs))  # `opti.x` has only the unknowns that the objective or a constraint uses
         jacobian = opti.array(cas.jacobian(opti.casadi(outputs), opti.casadi(opti.x)))
+        assert np.shape(jacobian) == (np.size(outputs), len(chords) + 2)
         assert onp.isfinite(onp.asarray(opti.value(outputs, opti.initial()), dtype=float)).all()
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
+
+
+@pytest.mark.parametrize("aspect_ratio", [4.0, 11.0])
+def test_fin_effectiveness_against_the_vortex_lattice(aspect_ratio):
+    """A slimmer tail's side force per unit of area and sideslip, over that of the 2023 tail's aspect ratio."""
+    def side_force(A):
+        span = 0.25
+        p = {**load("design_2026"), "vtail_chords": [2 * span / A] * 6, "vtail_panel_span": span, "vtail_incidence": 0.0, "vtail_dihedral": 50.0}
+        tail = asb.Airplane(wings=[geo.make_vtail(p)], xyz_ref=[0, 0, 0], s_ref=1, c_ref=1, b_ref=1)
+        run = asb.VortexLatticeMethod(tail, asb.OperatingPoint(velocity=3.0, beta_deg=2.0), spanwise_resolution=4, chordwise_resolution=5).run()
+        return abs(float(np.ravel(run["Y"])[0])) / tail.wings[0].area(), float(structure.fin_effectiveness(p))
+
+    (force, factor), (force_2023, factor_2023) = side_force(aspect_ratio), side_force(geo.vtail_aspect_ratio_2023)
+    assert factor_2023 == pytest.approx(1)
+    assert factor == pytest.approx(force / force_2023, rel=0.05)
 
 
 def test_sections_never_cross():
@@ -287,7 +305,9 @@ def test_a_chord_that_outgrows_the_clearance():
         opti = asb.Opti()
         p["vtail_chords"] = opti.variable(init_guess=onp.array(chords))
         out = np.concatenate([np.array([geo.vtail_moving_root(p) - geo.vtail_moving_root_limit(p)]), geo.vtail_ruddervator_clearance(p)[2:]])
+        opti.minimize(np.sum(out))  # `opti.x` has only the unknowns that the objective or a constraint uses
         jacobian = opti.array(cas.jacobian(opti.casadi(out), opti.casadi(opti.x)))
+        assert np.shape(jacobian) == (np.size(out), len(chords))
         value = onp.asarray(opti.value(out, opti.initial()), dtype=float)
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
         assert (value[0] > 0) == (fails == "root") and (fails == "root" or value[1:].min() < 0)

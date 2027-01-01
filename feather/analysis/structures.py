@@ -64,11 +64,11 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
       distribution linearly (LiftingLine; `loads` at min sink).
     - Gust: a sharp-edged vertical gust of `gust_velocity` [m/s] (a strong thermal edge or a gusty
       day near the ground), without alleviation: n = 1 + rho U V a / (2 W/S), with a from Helmbold's
-      equation. This is conservative: so light an airplane rises with a gust.
+      equation; and no more than the stall's, for past it the wing makes no more lift.
     - The motor climb (thrust 0.59 N, below the weight) and the hand launch (about 5 m/s) load the
       wing less than either.
 
-    The limit is the smaller of the two, but at least `N_LIMIT_MIN`, as full-size sailplanes. Returns a
+    The limit is the gust's, but at least `N_LIMIT_MIN`, as full-size sailplanes. Returns a
     dict with all of these.
     """
     CL = perf["CL"]
@@ -79,13 +79,14 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
     lift_slope = 2 * np.pi * AR / (2 + (AR**2 + 4) ** 0.5)  # Helmbold, per radian
     wing_loading = perf["mass"] * hw.g / perf["wing_area"]
     n_stall = CL_max / CL * speed_ratio**2
-    n_gust = 1 + 1.225 * gust_velocity * V * lift_slope / (2 * wing_loading)
+    n_gust = min(n_stall, 1 + 1.225 * gust_velocity * V * lift_slope / (2 * wing_loading))
     return dict(
         speed=V,
         CL_max=CL_max,
         n_stall=n_stall,
         n_gust=n_gust,
-        n_limit=max(min(n_stall, n_gust), N_LIMIT_MIN),
+        gust_velocity=gust_velocity,
+        n_limit=max(n_gust, N_LIMIT_MIN),
         lift_slope=lift_slope,
         wing_loading=wing_loading,
     )
@@ -112,10 +113,15 @@ def full_elevator(dsn: d.Design, speeds=None) -> dict:
         end = balanced[0] + 1 if len(balanced) else len(alpha)
         load_factor.append(float(np.max(np.array(aero["L"])[:end])) / (float(mass_props.mass) * hw.g))
     load_factor = np.array(load_factor)
-    over = np.flatnonzero(load_factor > N_LIMIT_MIN)
+    return dict(speed=speeds, load_factor=load_factor, maneuvering_speed=maneuvering_speed(speeds, load_factor))
+
+
+def maneuvering_speed(speeds, load_factor, limit: float = N_LIMIT_MIN) -> float:
+    """The fastest [m/s] of `speeds` at which full up elevator pulls no more than `limit` [g], by its `load_factor` there (`full_elevator`); NaN if none is past it."""
+    speeds, load_factor = np.array(speeds, dtype=float), np.array(load_factor, dtype=float)
+    over = np.flatnonzero(load_factor > limit)
     k = over[0] if len(over) else 0  # Between k - 1 and k, by the square of the speed
-    limit = np.nan if k == 0 else float(np.interp(N_LIMIT_MIN, load_factor[k - 1 : k + 1], speeds[k - 1 : k + 1] ** 2)) ** 0.5
-    return dict(speed=speeds, load_factor=load_factor, maneuvering_speed=limit)
+    return np.nan if k == 0 else float(np.interp(limit, load_factor[k - 1 : k + 1], speeds[k - 1 : k + 1] ** 2)) ** 0.5
 
 
 ##### Wing bending
@@ -190,6 +196,36 @@ def wing_bending(dsn: d.Design, loads: dict, load_factor: float, n_stations: int
     )
 
 
+TE_TIPPING_FACTOR = 1.5  # On the film's pull, which is assumed, before the trailing-edge strip tips over between two ribs
+
+
+def te_strip_tipping_factor(rib_spacing, film_pull, L_aft, strip: dict, terms: int = 10) -> float:
+    """
+    How many times the film's pull [N/m] the trailing-edge strip carries before it tips over and warps between two ribs
+    (lateral-torsional buckling), by Ritz with `terms` sines each of its rise w and its twist phi, both held at the ribs.
+
+    Laid flat, it carries the pull in the chord's plane, where it is stiff, as a continuous beam: M = T (s y / 2 - y^2 / 2 -
+    s^2 / 12). Twisted by phi, it would have to bend that way by -phi w'', so the pull works by the integral of M phi w''.
+    Against it: its own weak bending and twist; the film, which leaves its front edge, half its width ahead of its middle, and holds
+    that edge's rise down (T k coth(k L) per length for a wave of k: `constructions._te_strip_buckling_load`); and the pull at
+    that edge, which steadies the twist as a weight hung below a beam does. All of these but the strip's own grow with the film's tension.
+    Added 2026-12-31: at 3 MPa a strip of 0.3 x 3 mm carbon holds 0.7 times the pull over a bay of 149 mm, twice it over 106.
+    """
+    from scipy.linalg import eigh
+
+    s, e, h, b = float(rib_spacing), strip["width"] / 2, strip["height"], strip["width"]
+    EI, GJ = hw.carbon_youngs_modulus * b * h**3 / 12, hw.spar_shear_modulus * b * h**3 / 3 * (1 - 0.63 * h / b)
+    y, k = onp.linspace(0, s, 801), onp.pi * onp.arange(1, terms + 1) / s
+    sines, over = onp.sin(onp.outer(k, y)), lambda f: onp.trapezoid(f, y, axis=-1)
+    M = s * y / 2 - y**2 / 2 - s**2 / 12  # For a pull of 1
+    own = onp.diag(onp.concatenate([EI * k**4, GJ * k**2]) * s / 2)
+    hold = onp.diag(k / onp.tanh(k * L_aft)) * s / 2
+    work = onp.array([[over(-M * ki**2 * si * sj) for sj in sines] for ki, si in zip(k, sines)]) - e * hold
+    pull = onp.block([[-hold, work], [work.T, -(e**2) * hold - e * onp.eye(terms) * s / 2]])
+    most = eigh(pull, own, eigvals_only=True)[-1]
+    return float(1 / (most * film_pull)) if most > 0 else onp.inf
+
+
 def construction_margins(dsn: d.Design, perf: dict) -> dict:
     """
     The members of a wing of the constructions of 2026-12-27 and their margins, at the loads that `design._problem`
@@ -215,6 +251,11 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     margins = constructions.constraints(ws["section"], constructions.variables_of(params), moment_1g,
                                         structure.N_ULTIMATE * moment_1g, structure.N_ULTIMATE * shear_1g, aft,
                                         np.array(perf["torque_dive"], dtype=float) if "torque_dive" in perf else None)
+    sec = ws["section"]
+    if "te_strip" in sec:  # By each station's length of film; the count of ribs decides it (`design.Settings.rib_bays`), so not the optimizer's
+        factors = [te_strip_tipping_factor(params["rib_spacing"], sec["films"] * sec["film_tension"], float(L), sec["te_strip"])
+                   for L in onp.ravel(sec["L_aft"])]
+        margins["te_strip_tipping"] = constructions._margin(onp.array(factors), TE_TIPPING_FACTOR, 0.0)  # In the others' form
     at_ends = {}
     if "cap_ends" in params:
         at_ends = dict(y_cap_ends=np.array(params["cap_ends"], dtype=float) * ws["half_span"],
@@ -289,8 +330,9 @@ def rib_joints(params, moments, shears) -> dict:
     couple; the nose rib between them hands it to the D-box's sheets, evenly round the nose (Bredt: M / 2A), so that what
     is left of it at a place is the share of the nose's area ahead of there:
     - 'lap': the bottom cap's epoxy on the joint strip (`builtup.BRACE_BOND_STRENGTH`, judged).
-    - 'kink': where a strip sinks under the sheet its force pulls off the balsa's edge, across the grain (judged strength);
-      spread along the strip as a beam on that edge (Hetenyi).
+    - 'kink': where a strip turns, as it sinks under the sheet and where the rib's lower edge leaves the airfoil's lower side
+      (`constructions.rib_edge`), its force pulls off the balsa's edge, across the grain (judged strength); spread along the
+      strip as a beam on that edge (Hetenyi).
     - 'nose': the balsa of the nose rib (at the root, the wing mount's printed block in its place, in bending): its shear between the strips, and at their front ends its bending alone and its shear
       as they hand their force to it, over a length of one depth (judged, Saint-Venant).
     - 'sheet': the strips' glue on the D-box's sheets, in rolling shear, over the strips' width and without the glue's fillets
@@ -311,9 +353,15 @@ def rib_joints(params, moments, shears) -> dict:
         force = M / z(st.x_cap_aft)
         lap = (strip[-1, 0] - r["body"]["x_rib_caps"]) * 1e-3
         out["lap"].append(force / (builtup.BRACE_BOND_STRENGTH * w * lap))
-        slope = max((sheet - t_c) / builtup.JOINT_RAMP, (sheet - 2 * t_c) / lap / 1e3, t_c / builtup.JOINT_STEP) * 1e3
         stiff = (cs._balsa_edge_stiffness() * t / (4 * E_c * w * t_c**3 / 12)) ** (1 / 3)  # 1 / m, of the bent strip
-        out["kink"].append(force * slope * stiff / 2 / (t * hw.balsa_cross_grain_strength))
+        pull = 0
+        for path in (top, strip):  # Each corner's pull, spread; those of a bend add up
+            path = path[(path[:, 0] > st.x_cap_front - builtup.JOINT_STEP - 2) & (path[:, 0] < st.x_cap_aft + 2 * builtup.JOINT_RAMP)]
+            path = path[onp.r_[True, onp.diff(path[:, 0]) > 1e-3]]
+            turn = onp.diff(onp.arctan2(*onp.diff(path, axis=0).T[::-1]))
+            u = stiff * 1e-3 * onp.abs(path[:, 0][:, None] - path[1:-1, 0])
+            pull = max(pull, onp.max(onp.abs(onp.exp(-u) * (onp.cos(u) + onp.sin(u)) @ turn)))
+        out["kink"].append(force * pull * stiff / 2 / (t * hw.balsa_cross_grain_strength))
 
         x = onp.linspace(0, st.xs, 400)
         height = onp.maximum(st.z_upper(st.t_skin / 2, x) - st.z_lower(st.t_skin / 2, x), 0) * 1e-3
@@ -601,12 +649,13 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = 20.0, speed_ratio: 
 ##### Wing torsion
 
 
-def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
+def wing_aeroelasticity(dsn: d.Design, condition: dict, lift_ahead: float = 0.0) -> dict:
     """
     Divergence and flutter speeds [m/s] of the wing from `asb.AeroelasticAnalysis` (vortex lattice;
     beam on the spar axis, at params["spar_x_over_c"]; V-tail rigid), with the stiffness and mass of
     `structure.wing`, at the trimmed `condition`. Its static twist ('tip_twist_inviscid' [deg]) rests on
-    inviscid moments, about twice the viscous ones here (see the module's docstring).
+    inviscid moments, about twice the viscous ones here (see the module's docstring). `lift_ahead` [chords]: how much
+    farther ahead of the spar axis the lift acts than the lattice has it, as the axis moved back by as much.
     """
     airplane, op_point = val.trimmed(dsn, condition)
     wing = airplane.wings[0].subdivide_sections(2)
@@ -625,7 +674,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
         op_point=op_point,
         EI=np.interp(eta, eta_s, np.array(ws["EI"], dtype=float)),
         GJ=np.interp(eta, eta_s, np.array(ws["GJ"], dtype=float)),
-        axis_x_over_c=params["spar_x_over_c"],
+        axis_x_over_c=params["spar_x_over_c"] + lift_ahead,
         mass_per_length=np.interp(eta, eta_s, mass),
         mass_x_over_c=float(np.sum(mass * np.array(x_cg, dtype=float)) / np.sum(mass)),
         spanwise_resolution=16,
@@ -638,6 +687,19 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict) -> dict:
         tip_twist_inviscid=float(np.asarray(aero["twist_deg"])[-1]),
         GJ_root=float(ws["GJ"][0]),
     )
+
+
+BAD_CASE = dict(balsa=0.75, lift_ahead=0.03)  # A quarter softer balsa, and the lift 3% of the chord farther ahead, as far as the page's own static margin moves from speed to speed (judged)
+
+
+def divergence_speed(dsn: d.Design, condition: dict, balsa: float = 1.0, lift_ahead: float = 0.0) -> float:
+    """The wing's divergence speed [m/s] (`wing_aeroelasticity`) with `balsa` times the shear modulus that the model takes, and its lift `lift_ahead` [chords] farther ahead."""
+    kept = hw.balsa_shear_modulus
+    hw.balsa_shear_modulus = balsa * kept
+    try:
+        return wing_aeroelasticity(dsn, condition, lift_ahead=lift_ahead)["divergence_speed"]
+    finally:
+        hw.balsa_shear_modulus = kept
 
 
 def dive_twist(dsn: d.Design, perf: dict) -> dict:

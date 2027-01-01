@@ -1,7 +1,7 @@
 """
 The public copy of a design package: the zip that .github/workflows/pages.yml puts on the web, and that a visitor can download.
 
-    uv run python make_site.py build/feather-A build/feather.zip
+    uv run python make_site.py build/feather build/feather.zip
 
 The package (make_package.py) stays as it is. In the copy the large CAD files are zipped, the drawings' pictures have fewer
 colors, and the page has a picture of the airplane, drawn from the package's 3D view, which needs a Chromium (make_renders.py).

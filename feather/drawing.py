@@ -54,9 +54,9 @@ WING_NAMES = {"A": "built-up wing, open bottom", "A'": "built-up wing, covered b
 
 
 def plain_name(params: dict) -> str:
-    """What to call a design on its drawings, e.g. "Feather A: built-up wing, open bottom"."""
+    """What to call a design on its drawings, e.g. "Feather: built-up wing, open bottom"."""
     kind = params["wing_construction"]
-    return f"Feather {kind}: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
+    return f"Feather: {WING_NAMES[kind]}" if kind in WING_NAMES else "Feather Motor-Glider"
 
 
 def _monospace_font() -> str:
@@ -392,10 +392,11 @@ def make_drawing(params: dict, path, title: str = "Feather Motor-Glider", perf: 
 
 
 def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Glider", subtitle: str = "",
-                        mass_table: bool = True):
+                        mass_table: bool = True, parts=()):
     """
     The sheet of `make_drawing`, unsaved: returns (sheet, n) with its scale 1:n. Without `mass_table`, the bottom
-    left corner is left free (for the drawing package's title block, which has the masses on a sheet of their own).
+    left corner is left free (for the drawing package's title block, which has the masses on a sheet of their own). `parts`: the CAD's, for what
+    the printed ones are of.
     """
     dsn = d.make_design(params)
     wing, vtail = dsn.airplane.wings
@@ -494,7 +495,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
              "foam_core": f"hot-wire-cut EPS, {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "xps_core": f"hot-wire-cut XPS (Foamular 150), {params['foam_density']:.0f} kg/m^3, tissue-covered",
              "built_up": f"balsa ribs every {hw.rib_spacing * 1e3:.0f} mm, Polyspan-covered",
-             **{k: f"{k}: {v}" for k, v in WING_2026.items()},
+             **WING_2026,
          }[params["wing_construction"]]),
         (top(_mirror(0.3 * root + 0.7 * end)),
          f"Spar (dashed): {(params.get('construction_settings') or {}).get('cap_stock', 'strip 0.3 x 3 mm')} carbon caps,\n"
@@ -553,7 +554,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         wle, wte = _wing_planform(w)
         sheet.line(side(wle), lw=OUTLINE)
         sheet.line(side(wte), lw=OUTLINE)
-    sheet.line(side(np.array([c + [0, 0, -r], c + [0, 0, r]])), lw=OUTLINE * 1.5)
+    across = r * np.asarray(geo.motor_turn(params), dtype=float)[:, 2]  # The disk leans with the motor
+    sheet.line(side(np.array([c - across, c + across])), lw=OUTLINE * 1.5)
     z_cg = dsn.mass_props_TOGW.z_cg
     sheet.cg_symbol(side([x_cg, 0, z_cg]))
     sheet.np_symbol(side([x_np, 0, 0]))
@@ -611,20 +613,24 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
             f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in prop (rigid),\n"
             f"{T['thrust'] / hw.g * 1e3:.0f} gf static thrust"
         )
+    of = {p.name: p.material for p in parts}
+    printed = f"printed: pod of {of['pod_shell_top']},\nwing mount of {of['wing_mount']}" if {"pod_shell_top", "wing_mount"} <= set(of) else "printed pod\nand wing mount"
     pod = [
-        (c + [0, 0, 0.6 * r], prop_text),
+        (c + 0.6 * across, prop_text),
         ("brick", "brick: RX, ESC and\n2 linear servos"),  # Before the motor: their leaders would cross
         ("motor", f"{hw.motor_kv:.0f} kV motor"),
         ("battery", f"1S {hw.battery(params)['capacity'] / 3.6:.0f} mAh LiPo"),
-        ("pod", "printed LW-PLA pod\nand wing mount"),
+        ("pod", printed),
     ]
-    if params["wing_construction"] in WING_2026:  # The grip under the wing's pylon
+    if params["wing_construction"] in WING_2026:  # The wing's mount, whose flat sides are where to hold it
         from feather.cad import wing_mount
 
-        x0, x1, z0 = (v / 1e3 for v in wing_mount.layout(params)["grip"])
-        depth = wing_mount.grip["depth"] / 1e3
-        sheet.polygon(side(np.array([[x0, 0, z0 + depth], [x0 + depth, 0, z0], [x1, 0, z0], [x1, 0, z0 + depth]])), lw=THIN * 1.5, zorder=4)
-        pod.append(([(x0 + x1 + depth) / 2, 0, z0 + 0.3 * depth], "HOLD HERE, by the grip;\nnot by pod, nose sheet,\ntrailing edge or film"))
+        m = {k: np.asarray(v) / 1e3 for k, v in wing_mount.layout(params).items() if not isinstance(v, dict)}
+        z0 = geo.boom_z - m["r_out"]
+        sheet.polygon(side(np.array([[x, 0, z] for x, z in ((m["x_nose"], z0), (m["x_tail"], z0), (m["x_tail"], geo.boom_z + m["r_out"]), (m["x_aft"], m["z_aft"]), (m["x_nose"], geo.boom_z + m["r_out"]))])), lw=THIN * 1.5, zorder=4)
+        x0, x1, z0, z1 = m["hold"]
+        sheet.polygon(side(np.array([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]])), lw=THIN, fill="none", zorder=5)
+        pod.append(([(x0 + x1) / 2, 0, (z0 + z1) / 2], "HOLD HERE, by the mount;\nnot by pod, nose sheet,\ntrailing edge or film"))
     for point, label in pod:
         if isinstance(point, str):
             m = dsn.mass_props[point]
@@ -672,7 +678,8 @@ def _airfoil_detail(sheet, perf, wing, xy, width, params):
         s = 1 / (n * u.inch)
         if chord * s <= width - 0.1:
             break
-    coords = airfoil.coordinates * chord
+    x = np.linspace(0, 1, 201) ** 2  # The lower side as it is built: behind an open bottom's spar, the ribs' edge
+    coords = np.vstack([airfoil.upper_coordinates() * chord, np.stack([x, constructions.wing_lower_side(params, 0.0, x)[0]], axis=1) * chord])
     t = float(airfoil.max_thickness())
     xs = np.linspace(0.01, 0.99, 197)
     x_t = xs[np.argmax(airfoil.local_thickness(xs))]

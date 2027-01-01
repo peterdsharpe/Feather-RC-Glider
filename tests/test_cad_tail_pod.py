@@ -245,7 +245,7 @@ def test_the_straps_carry_the_tail(final, request):
     q = tail.strap_margins(final, PERF["dive_speed"])
     for name, case in q["cases"].items():
         assert min(case[k] for k in ("strap", "wrinkle", "lap", "boom")) >= 1.5, (name, case)
-    assert q["cases"]["knock"]["peel"] < 1 < q["sleeve"]
+    assert q["cases"]["knock"]["peel"] < 1 and q["sleeve"] > 1.5  # The one ring of glue on the boom, in both panels' worst twist of it
     # By hand: the panel's lift at its centroid of area, over the sheet's thickness and the strap's width
     lift = 1.5 * 0.5 * structure.RHO * PERF["dive_speed"] ** 2 * 0.9 * float(geo.vtail_panel_area(final))
     arm = float(structure.vtail_area_centroid(final)) * 1e3 - tail.adapter(final)["tab_tip"]

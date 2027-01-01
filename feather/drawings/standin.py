@@ -180,7 +180,7 @@ def parts(params: dict) -> list:
     dsn_masses = _fuselage_masses(params)
     for name, m in dsn_masses.items():
         out.append(SolidPart(name=name, group=name, material="bought" if name in ("motor", "battery", "brick", "propeller")
-                             else "LW-PLA" if name in ("pod", "vtail_mount") else "various",
+                             else "LW-ASA" if name == "vtail_mount" else "LW-PLA" if name == "pod" else "various",
                              density=0, shape=None, mass_override=m, mirrored_twin=False, frame="airplane"))
     return out
 

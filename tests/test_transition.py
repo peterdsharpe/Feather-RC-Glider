@@ -76,7 +76,7 @@ def test_wing_sections_forced():
 def test_other_constructions_stay_free():
     params = built_as("A'")
     analysis = transition.wing_analysis(params, model_size="medium")
-    assert analysis.func is asb.AeroBuildup and analysis.keywords["xtr_lower"] == 1
+    assert analysis.func is transition.SharedDragBuildup and analysis.keywords["xtr_lower"] == 1
     assert type(d.make_design(params).vtail.xsecs[0].airfoil) is asb.Airfoil
     assert type(d.mean_chord_airfoil(params, 0.15)) is asb.KulfanAirfoil
 
@@ -95,3 +95,18 @@ def test_spar_as_a_design_variable():
     value, slope = (float(np.ravel(opti.value(v, opti.initial()))[0]) for v in values)
     assert value == pytest.approx(float(drag(x0)), rel=1e-6)
     assert slope < 0 and slope == pytest.approx((float(drag(x0 + h)) - float(drag(x0 - h))) / (2 * h), rel=1e-3)
+
+
+def test_the_wing_s_share_of_what_wing_and_tail_cause_each_other():
+    """Equal shares (Munk), and each about L_wing L_tail / (pi q b^2): half of a small tail's vertical lift times the wake's downwash far behind
+    an elliptic wing. A tail that pushes down is a gain; alone, a wing has none."""
+    params = d.load_params(DESIGN.parent.parent.parent / "designs" / "feather.json")
+    design = d.make_design(params)
+    for deflection in (8.0, -12.0):
+        airplane = design.airplane.with_control_deflections(deflections_deg={"Elevator": deflection})
+        wing, tail = transition.wing_analysis(params, model_size="medium")(airplane, OP).run()["wing_aero_components"]
+        assert wing.shared_induced_drag == pytest.approx(tail.shared_induced_drag, rel=1e-6)
+        expected = wing.L * tail.L / (np.pi * OP.dynamic_pressure() * params["span"] ** 2)
+        assert wing.shared_induced_drag == pytest.approx(expected, rel=0.25) and wing.shared_induced_drag * tail.L > 0
+    alone = asb.Airplane(wings=[design.wing], xyz_ref=design.airplane.xyz_ref)
+    assert not hasattr(transition.wing_analysis(params, model_size="medium")(alone, OP).run()["wing_aero_components"][0], "shared_induced_drag")

@@ -38,7 +38,7 @@ The foam wings and H's nose (H, B', B) lie in cradles (`jig_cradle`): the lower 
 whose flat bottoms are the half's datum plane z = `datum_z` (the blocks must be cut with their bottoms on it).
 
 The ribbed halves are joined standing on their tabs, which come off only after: the two root ribs' tabs side by side in
-the pockets of one root block (`jig_joining_root`) and each half's outermost rib that a printed stand can reach on its
+the pockets of one joining stand (`jig_joining_root`) and each half's outermost rib that a printed stand can reach on its
 tip stand (`jig_tip_stand`), whose top is the half's datum plane there, at the dihedral, under both tabs: a gap under one
 of the four would show a twist. The foam wings, which have no tabs, are joined in their cradles on V-blocks
 (`jig_joining_v`, front and rear), whose two top faces are the halves' datum planes at the dihedral, meeting in the plane
@@ -89,7 +89,7 @@ NOSE_WALL = 6.0  # [mm] Of a nose gauge round its slot (judged)
 CRADLE_INFILL = 0.25  # Of a printed cradle, its walls and skins included (judged: 3 walls, 15% infill)
 FENCE_DEPTH = 25.0  # [mm] Along the span, of the root fence (judged)
 FENCE_OVER = 3.0  # [mm] Of the root fence above the root section (judged)
-POCKET_DEPTH = 3.0  # [mm] Of the joining root block's pockets, and height of the tip stands' lips (judged)
+POCKET_DEPTH = 3.0  # [mm] Of the joining stand's pockets, and height of the tip stands' lips (judged)
 JOIN_FOOT = 20.0  # [mm] Either side of a joining part's middle along the span, its foot (judged)
 CRADLE_FLOOR = 10.0  # [mm] Foam under a cradle's lowest point (judged)
 CRADLE_MARGIN = 15.0  # [mm] Of a cradle ahead of the leading edge and behind the trailing edge (judged)
@@ -101,6 +101,9 @@ TIP_STAND_SIZE = 30.0  # [mm] Square footprint of a tip stand (judged)
 TWIST = (0.25, 0.5)  # [deg] A rib may stand off the design's angle, and the most (judged: Peter does not accept 1 to 2)
 WEB_SQUARE = 20.0  # [mm] Along the span, of a web square (judged)
 WEB_SQUARES = 4  # A half's set (judged)
+# The airplane's box, which is its stand at the field: two saddles of soft foam under the wing's nose, a rib each side
+SADDLE = dict(thick=40.0, wall=12.0, lip=4.0, behind=30.0, drop=15.0, hand=60.0)  # [mm] Along the span; ahead of the leading edge, and above it; behind the spar, and how far below the wing there, clear of ribs and film; under the pod, for a hand at the hatch (judged)
+BOX_ROOM = 20.0  # [mm] Round the airplane in its box, all ways but down (judged)
 
 
 ##### Ribs: lane cad-builtup's, or synthesized by its documented rules
@@ -527,20 +530,22 @@ def _rests(params, rails) -> list:
     te = hw.cap_stocks[settings(params).te_strip]
     tw, th = te["width"] * MM, te["height"] * MM
     secs = []
-    for y in ys:  # Laid flat, its aft edge at the trailing edge, on the section's mean line
-        x, zu, zl = outer_section(params, y)
-        xc = x[-1] - tw / 2
-        zc = float(np.interp(xc, x, (zu + zl) / 2))
+    for y in ys:  # Laid flat, its aft edge at the trailing edge
+        st = _builtup().station(params, float(y))
+        xc, zc = (float(q) for q in st.to_half(st.te_strip()[0][None])[0])
         secs.append(_lipped(xc, zb, zc - th / 2, REST_WIDTH / 2, None, tw / 2 + 0.1, min(LIP, th + 0.5)))
     rest = _rest(params, "jig_rest_te", ys, secs, rails)
     if rest is None:
         return []
-    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: a pocket for each splice, and at the root and the tip for the cap's lap
+    # The rest holds the strip, and with it the ribs' tails, while the splices and the bottom rib caps go on under it: under each rib a pocket for the splice there and for the rib's end, as deep as that is
     arms = {s["rib"]: s["arm"] for s in _builtup().te_splices(params)}
     for i in range(len(rest.y) - 1):
-        half, top = arms.get(i, hw.rib_cap_width * MM / 2) + CLEAR, zb + 1000
+        half, top = arms.get(i, rib_sheet(params)) + CLEAR, zb + 1000
         lo, hi = float(rest.x_extent()[:, 0].min()) - 1, float(rest.x_extent()[:, 1].max()) + 1
-        floor = [(y, float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections])) - th - SPLICE_ROOM) for y in (ys[i] - half, ys[i], ys[i] + half)]
+        st = _builtup().station(params, float(ys[i]))
+        x = np.linspace(float(np.interp(ys[i], rest.y, rest.x_extent()[:, 0])), float(st.to_half(np.array([[st.x_te, 0.0]]))[0, 0]), 9)
+        under = float(lower_edge(params, ys[i], x).min()) - CLEAR  # The rib's end ahead of the strip, which an open bottom's ribs have deeper
+        floor = [(y, min(under, float(np.interp(y, rest.y, [np.sort(q[:, 1])[2] for q in rest.sections])) - th - SPLICE_ROOM)) for y in (ys[i] - half, ys[i], ys[i] + half)]
         rest.slots.append(_prism([(lo, y, z) for y, z in floor] + [(lo, floor[-1][0], top), (lo, floor[0][0], top)], (hi - lo, 0, 0)))
     return [rest]
 
@@ -752,7 +757,7 @@ def to_airplane(params, y, z) -> tuple:
 
 
 def _joining_root(params) -> cq.Solid:
-    """The root block of the ribbed halves' joining jig, in the airplane's frame: on its base two pockets, each for both
+    """The joining stand of the ribbed halves, in the airplane's frame: on its base two pockets, each for both
     halves' root tabs side by side in the plane of symmetry, their floor at the tabs' feet."""
     z_floor = datum_z(params) / np.cos(np.radians(dihedral(params)))
     front, rear = rib_tabs(params)[0]
@@ -949,7 +954,11 @@ def parts(params) -> list:
                                  density=foam["density"], shape=c, label=f"Lower offcut of panel {k + 1}"))
     if ribbed(params):
         printed("jig_joining_root", "jig_joining", _joining_root(params), twin=False, frame="airplane",
-                label="Root block: both halves' root tabs side by side in its pockets")
+                label="Joining stand: both halves' root tabs side by side in its pockets")
+        from feather.cad import pod
+
+        if params["wing_construction"] in con._BUILT_UP and not pod.has_spar_tube(params):
+            out.append(saddle(params))
         i = joining_rib(params)
         printed("jig_tip_stand", "jig_joining", _rib_stand(params), frame="airplane", infill=CRADLE_INFILL,
                 label=f"Tip stand under rib {i:02d}'s two tabs (the left half's is its mirror)")
@@ -960,8 +969,43 @@ def parts(params) -> list:
                     label=f"Joining V-block, {dihedral(params):.2f} deg a side")
         stand = transformed(_tip_stand(params), _translate([float(geo.spar_x(params, TIP_STAND_ETA)) * MM - TIP_STAND_SIZE / 2, 0, 0]))
         printed("jig_tip_stand", "jig_joining", stand, frame="airplane", label="Tip stand (the left half's is its mirror)")
+    from feather.cad import pod
+
+    out += pod.shim_parts(params)
     out.append(board_plan(params))
     return out
+
+
+def _belly(params) -> float:
+    """z [mm] of the pod's lowest line, the airplane's lowest."""
+    return (geo.boom_z - float(geo.pod_box(params)["bottom"])) * MM
+
+
+def saddle(params) -> FlatPart:
+    """A saddle of the airplane's box: a block of soft foam whose top is the wing's own underside from the leading edge to the spar caps' aft edge, on a middle
+    rib. It holds the wing by its nose and spar alone, as high as a hand needs under the pod; behind the spar it stands clear of the open bottom."""
+    i = (len(rib_stations(params)) - 1) // 2
+    y, a = float(rib_stations(params)[i]), SADDLE
+    st, g = _builtup().station(params, y), np.radians(dihedral(params))
+    x = np.linspace(0.0, st.x_cap_aft, 40)
+    under = st.to_half(np.stack([x, st.z_lower(0.0, x)], axis=1))
+    floor = (_belly(params) - a["hand"] - y * np.sin(g)) / np.cos(g)  # In the half's frame there
+    (x0, z0), (x1, z1) = under[0], under[-1]
+    p = np.vstack([[[x0 - a["wall"], floor], [x1 + a["behind"], floor], [x1 + a["behind"], z1 - a["drop"]], [x1, z1 - a["drop"]]], under[::-1], [[x0, z0 + a["lip"]], [x0 - a["wall"], z0 + a["lip"]]]])
+    p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 1e-6]] - [0.0, floor]
+    return FlatPart(name="box_saddle", group="jig_box_saddle", material="soft_foam", thickness=a["thick"], density=30.0, outline=p, grain=None, frame="own",
+                    label=f"saddle of the box, under rib {i:02d} on each side, y {y:.0f}: its front to the nose, its top shaved to lean {dihedral(params):.0f} deg outboard and up")
+
+
+def box_size(params) -> tuple:
+    """(along the span, along the boom, high) [mm] inside the airplane's box, the wing on its saddles, the propeller folded."""
+    from feather.cad import tail
+
+    g, v = np.radians(dihedral(params)), np.radians(params["vtail_dihedral"])
+    low = _belly(params) - SADDLE["hand"]
+    high = max(half_span(params) * np.sin(g) + 10, geo.boom_z * MM + params["vtail_panel_span"] * MM * np.sin(v))
+    length = params["x_tail"] * MM + (1 - params["vtail_hinge_fraction"]) * tail.planform(params)[2].max() - params["x_nose"] * MM + 40.0  # And the spinner ahead of the motor
+    return tuple(float(np.ceil(q / 10) * 10) for q in (2 * half_span(params) * np.cos(g) + 2 * BOX_ROOM, length + 2 * BOX_ROOM, high - low + BOX_ROOM))
 
 
 ##### The board plan as a PDF, tiled on letter paper
@@ -1087,7 +1131,7 @@ def synthesized_flat_parts(params) -> list:
     sv = settings(params)
     kind = params["wing_construction"]
     zb = board_z(params) if ribbed(params) else 0.0
-    rib_t, web_t = sv.rib_sheet * MM, sv.web_sheet * MM
+    rib_t, riblet_t, web_t = sv.rib_sheet * MM, sv.riblet_sheet * MM, sv.web_sheet * MM
     out = []
     hs = half_span(params)
 
@@ -1116,7 +1160,7 @@ def synthesized_flat_parts(params) -> list:
                 keep = x <= xs
                 for side, z in (("top", zu), ("bottom", zl)):  # One under each sheet
                     arc = float(np.sum(np.hypot(np.diff(x[keep]), np.diff(z[keep]))))
-                    flat(f"riblet_{i:02d}_{k + 1}_{side}", "riblet", rib_t,
+                    flat(f"riblet_{i:02d}_{k + 1}_{side}", "riblet", riblet_t,
                          [(0, 0), (arc, 0), (arc, sv.riblet_depth * MM), (0, sv.riblet_depth * MM)], (1.0, 0.0))
         piece = ROOM[0]
         y0 = 0.0

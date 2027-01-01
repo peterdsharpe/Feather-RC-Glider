@@ -28,6 +28,7 @@ from the analysis/page.json of a package already made, for work on the page itse
 import copy
 import argparse
 import base64
+import contextlib
 import csv
 import dataclasses
 import functools
@@ -47,7 +48,7 @@ import make_explorer as explorer
 
 ROOT = Path(__file__).parent
 PRINTED = "print"
-PICTURE = "feather.jpg"  # The airplane's, at the top of the page and on links to it, if the folder has it (make_site.py)
+PICTURE = "feather.jpg"  # The airplane's, on the Summary and on links to the page, if the folder has it (make_site.py)
 SITE = "https://peterdsharpe.github.io/Feather-RC-Glider/"  # Where make_site.py's copy of a package is published
 # How the 3D view groups the CAD's parts (`feather.cad.parts` groups), by its names on the page
 VIEW_GROUPS = {
@@ -64,8 +65,8 @@ VIEW_GROUPS = {
 WING_GROUPS = ("film", "dbox", "core", "skin", "rib", "riblet", "rib_cap", "spar_cap", "web", "brace", "le_strip", "te_strip")
 # What a part looks like in the 3D view (`LOOKS` of explorer/viewer.js), by its material; else a plain plastic
 LOOKS = {
-    "balsa": "balsa", "carbon": "carbon", "carbon_plate": "carbon", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
-    "LW-PLA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
+    "balsa": "balsa", "carbon": "carbon", "7075-T6 aluminium": "aluminium", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
+    "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
     "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
 
@@ -360,7 +361,7 @@ def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
 ##### The CAD and the drawings
 
 
-def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dict:
+def make_cad(params: dict, perf: dict, source: str, out: Path, log=print, hands_off: dict | None = None) -> dict:
     """The CAD package (`feather.cad.package`) in the folders of this module's docstring; returns what the page says of
     it: 'sheets' [(file, title)], 'bom', 'totals', 'mesh'."""
     from feather import drawings
@@ -377,7 +378,7 @@ def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dic
         raw = Path(tmp) / "package"
         drawings.Page.title_block = recorded
         try:
-            package.build(params, perf, raw, source=source, log=log)
+            package.build(params, perf, raw, source=source, log=log, hands_off=hands_off)
         finally:
             drawings.Page.title_block = title_block
         (out / "cad").mkdir(parents=True)
@@ -397,11 +398,16 @@ def make_cad(params: dict, perf: dict, source: str, out: Path, log=print) -> dic
     rows = bom.bom_rows(parts)
     return dict(
         sheets=[(f"drawings/sheet_{k + 1:02d}.png", title) for k, title in enumerate(titles)],
-        bom=rows, stock=bom.stock_to_buy(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, with_folded_blades(params, flown), rows), about=about,
+        bom=rows, stock=bom.stock_to_buy(params, parts), spares=bom.spares(params, parts), totals=drawings.mass_totals(params, parts), mesh=cad_mesh(params, with_folded_blades(params, flown), rows), about=about,
     )
 
 
 ##### What the page says beyond the analyses
+
+
+ALL_AT_ONCE = "More drag and more mass, all of these at once"
+LOW_LIFT = 0.66 / 0.92  # Of NeuralFoil's maximum lift, on an E387 at Re 60,000: measured, over computed (`feather.handling`)
+LOW_LIFT_ROW = f"Maximum lift of the wing’s airfoils, −{1 - LOW_LIFT:.0%}"
 
 
 def what_if(params: dict, perf: dict, min_sink: dict) -> list:
@@ -420,15 +426,31 @@ def what_if(params: dict, perf: dict, min_sink: dict) -> list:
         stall = pf.stall(design)
         return pf.optimum(design, "min_sink", alpha_max=stall["alpha"], start=start)["sink_rate"], stall["speed"]
 
-    out = []
+    out, kept_drag = [], (hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area)
+
+    @contextlib.contextmanager
+    def small_parts(times):
+        """Meanwhile, what stands in the air beside wing, pod and tail has `times` the drag that `feather.hardware` estimates."""
+        hw.exposed_drag_areas = {k: times * v for k, v in kept_drag[0].items()}
+        hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area = (times * v for v in kept_drag[1:])
+        try:
+            yield
+        finally:
+            hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area = kept_drag
+
     design = d.make_design(params)
     for drag, max_lift, what, value in ((1.2, 1.0, "Drag of the wing’s airfoils, +20%", "1.2 times what NeuralFoil gives (judged: its error here is not known)"),
-                                        (1.0, 0.9, "Maximum lift of the wing’s airfoils, −10%", "0.9 times what NeuralFoil gives (judged, as above)")):
+                                        (1.0, 0.9, "Maximum lift of the wing’s airfoils, −10%", "0.9 times what NeuralFoil gives (judged, as above)"),
+                                        (1.0, LOW_LIFT, LOW_LIFT_ROW, f"{LOW_LIFT:.2f} times what NeuralFoil gives, as was measured on an E387 at a Reynolds number of 60,000: a thicker section than this one")):
         with pf.airfoil_error(params, drag, max_lift):
             sink, stall = flown()
         turn = explorer._stall(design, perf, max_lift).get("turn_stall") if max_lift != 1 and "turn_twist" in perf else None
         out.append((what, value, sink, stall, turn and turn["speed"]))
-    mass = float(design.mass_props_TOGW.mass)
+    small = sum(kept_drag[0].values()) * d.is_2026_construction(params) + kept_drag[1] * bool(params["folding_propeller"]) + kept_drag[2]
+    with small_parts(2.0):
+        out.append(("Drag of the small parts, twice as much", f"The mounts, horns, pushrods, {'folded propeller, ' if params['folding_propeller'] else ''}and cooling air: {2e4 * small:.1f} cm² of drag area, instead of {1e4 * small:.1f}, "
+                    "an estimate by hand", *flown(), None))
+    mass = heavy = float(design.mass_props_TOGW.mass)
     for extra in (-3e-3, 5e-3, 10e-3):
         out.append((f"All-up mass {1e3 * extra:+.0f} g", f"{1e3 * (mass + extra):.0f} g", *flown(mass=mass + extra), None))
     kind = params["wing_construction"]
@@ -438,15 +460,29 @@ def what_if(params: dict, perf: dict, min_sink: dict) -> list:
         heavy = mass + (1 - hw.wing_glue_fraction[kind]) * parts - hw.wing_joint_mass[kind]
         out.append(("A wing twice as heavy as the sum of its parts", f"{1e3 * heavy:.0f} g all-up. One weighed E-36 free-flight wing of this size came out so (Model Aviation, “Covering Materials for FF”), though it is built for a powered vertical climb",
                     *flown(mass=heavy), None))
+    heavy, kept = max(heavy, mass + 10e-3), hw.step_drag_coefficient
     if kind in ("A", "H"):
-        kept = hw.step_drag_coefficient
         try:
             for value, what in ((0.014, "low end of its range"), (0.15, "high end of its range")):
                 hw.step_drag_coefficient = value
                 out.append((f"Drag of the open bottom's step, {what}", f"{value:g} times the step's depth, instead of {kept:g}", *flown(), None))
         finally:
             hw.step_drag_coefficient = kept
+    # Together, as nothing says that only one is wrong
+    try:
+        hw.step_drag_coefficient = 0.15
+        with small_parts(2.0), pf.airfoil_error(params, 1.2):
+            out.append((ALL_AT_ONCE, f"The airfoils’ drag +20%, the small parts’ twice, {'the step’s at the high end, ' if kind in ('A', 'H') else ''}and {1e3 * heavy:.0f} g", *flown(mass=heavy), None))
+    finally:
+        hw.step_drag_coefficient = kept
     return out
+
+
+def low_lift(rows: list, perf: dict, min_sink: dict | None) -> dict | None:
+    """Of `what_if`'s row with the maximum lift that far under NeuralFoil's: the `share` of it that is left, the speeds [m/s] at which the airplane then stalls straight (`stall`) and in the design turn
+    (`turn_stall`, None if not computed), and those it flies at, `speed` and `turn_speed`."""
+    row = next((r for r in rows if r[0] == LOW_LIFT_ROW), None)
+    return row and dict(share=LOW_LIFT, stall=row[3], turn_stall=row[4], speed=min_sink["speed"], turn_speed=perf.get("turn_speed"))
 
 
 def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) -> dict:
@@ -458,18 +494,61 @@ def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) ->
     from feather import hardware as hw
     from feather.analysis import structures
 
-    kept = hw.balsa_shear_modulus
-
-    def speed(share):
-        hw.balsa_shear_modulus = share * kept
-        try:
-            return structures.wing_aeroelasticity(d.make_design(params), dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"]))["divergence_speed"]
-        finally:
-            hw.balsa_shear_modulus = kept
-
-    softer, as_modeled = speed(share), 1 / speed(1.0) ** 2
+    design, condition = d.make_design(params), dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"])
+    softer, as_modeled = structures.divergence_speed(design, condition, balsa=share), 1 / structures.divergence_speed(design, condition) ** 2
     slope = (1 / softer**2 - as_modeled) / (1 / share - 1)
-    return dict(share=share, modulus=kept, divergence_speed=softer, at_dive_speed=1 / (1 + (1 / perf["dive_speed"] ** 2 - as_modeled) / slope))
+    return dict(share=share, modulus=hw.balsa_shear_modulus, divergence_speed=softer, at_dive_speed=1 / (1 + (1 / perf["dive_speed"] ** 2 - as_modeled) / slope))
+
+
+def lift_ahead(params: dict, min_sink: dict, by: float = 0.03) -> dict:
+    """The wing's 'divergence_speed' [m/s] as `soft_balsa` has it, with its lift `by` [chords] farther ahead of the spar: 3% (judged), as far as the page's own
+    static margin moves from speed to speed. The arm it twists the wing by is only from the quarter chord to the spar."""
+    from feather import design as d
+    from feather.analysis import structures
+
+    condition = dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"])
+    return dict(by=by, arm=params["spar_x_over_c"] - 0.25, divergence_speed=structures.divergence_speed(d.make_design(params), condition, lift_ahead=by))
+
+
+def pull_up(data: dict) -> dict | None:
+    """What limits a pull-up: 'members', [dict(name, share, broken)], the parts that carry the lift past the wing's root, each with the share it uses of what it may at the
+    ultimate load (with the factors and the margins asked of it), the most used first, and whether it is past its strength; 'limit_load' [g], the one the airplane is
+    sized for or, if a part is over, what that part leaves of it; and 'speed' [m/s], up to which full up elevator stays within that (None: not computed)."""
+    from feather.analysis import structures
+
+    pk, margins = data["package"], ((data.get("construction") or {}).get("members") or {})
+    joint, mount = pk.get("joint"), pk.get("mount")
+
+    def share(*names):
+        found = [g for n in names for m in (margins.get("margins") or {}, margins.get("margins_at_cap_ends") or {}) for g in np.ravel(m.get(n, [])) if g is not None]
+        return max(((1 - g) / (1 + g) for g in found), default=None)  # (`constructions._margin`'s form)
+
+    members = [(name, s, s > 1) for name, s in (("the spar’s web", share("web_shear_strength", "web_shear_buckling")), ("the spar’s caps", share("cap_compressive_strength", "cap_buckling_on_web"))) if s is not None]
+    if joint:
+        members += [(f"the root joint’s {what}", joint[f"{key}_asked"] / joint[f"{key}_margin"], joint[f"{key}_margin"] < 1) for what, key in (("plate", "plate"), ("glue", "bond"))]
+    if mount:
+        members.append(("the wing’s mount", 1 / mount["lift"]["margin"], mount["lift"]["margin"] < 1))
+    if not members:
+        return None
+    members.sort(key=lambda q: -q[1])
+    limit = pk["limits"]["n_limit"] / (members[0][1] if members[0][1] > OVER else 1)
+    full = (data.get("structure") or {}).get("full_elevator")
+    speed = structures.maneuvering_speed(full["speed"], full["load_factor"], limit) if full else np.nan
+    return dict(members=[dict(name=n, share=float(s), broken=bool(b)) for n, s, b in members], limit_load=float(limit), speed=float(speed) if np.isfinite(speed) else None)
+
+
+OVER = 1.005  # Of a limit's share: past the optimizer's own tolerance
+
+
+def unnamed(data: dict) -> list:
+    """The optimizer's requirements and the wing's members in `data` that the page's scripts have no words for (`LIMIT` of package.js, `MEMBERS` of app.js): it would show their variables' names."""
+    def names(script, table):
+        return set(re.findall(r"(\w+): [\[`'(]", re.search(rf"const {table} = \{{(.*?)\n  \}};", (explorer.SOURCE / script).read_text(), re.S)[1]))
+
+    limits, members = names("package.js", "LIMIT"), names("app.js", "MEMBERS")
+    asked = [k.removeprefix("multiplier_") for k in data.get("performance") or {} if k.startswith("multiplier_")]
+    has = ((data.get("construction") or {}).get("members") or {}).get("margins") or {}
+    return sorted({k for k in asked if k not in limits and not (k.startswith("wing_") and k.removeprefix("wing_").removesuffix("_at_cap_ends") in members)} | (set(has) - members))
 
 
 def film_limits(params: dict, perf: dict) -> dict | None:
@@ -498,7 +577,7 @@ def film_limits(params: dict, perf: dict) -> dict | None:
 
     limits = []
     try:
-        for member in ("rib_cap_wrinkling", "rib_cap_wrinkling_limit", "te_strip_buckling", "te_strip_strength", "covering_taut_1g"):
+        for member in ("rib_cap_wrinkling", "rib_cap_wrinkling_limit", "te_strip_buckling", "te_strip_tipping", "te_strip_strength", "covering_taut_1g"):
             steps = assumed * np.geomspace(0.01, 10, 61)
             signs = [margin(member, x) > 0 for x in steps]
             change = next((i for i in range(60) if signs[i] != signs[i + 1]), None)
@@ -561,8 +640,13 @@ def more_current(perf: dict, power: dict, extra: float = 0.05) -> dict:
 # The tasks that the hours model (`feather.constructions.build`) leaves out of a built-up wing's hours, with the hands-on
 # minutes of each: all judged
 HOURS_LEFT_OUT = dict(
-    trial_joint=("Trial root joint: cut, glue and load it", 60),
-    braces=("The brace and its dummy: file and fit", 40),
+    servo_test=("Servos: measure stroke, idle current, and what they lift", 45),
+    trial_cut=("Trial cut of the smallest pieces, a leading edge, and a rib’s tail", 45),
+    trial_joint=("Trial root joint: cut, glue in two goes, and load it", 75),
+    trial_rib_joint=("Trial rib joint: glue it, clamp it to a board, and load it", 45),
+    trial_tail=("Trial rib tail: glue it, film it, and load it", 45),
+    trial_film=("Trial frame of film: shrink it, and measure the strip’s bow", 20),
+    braces=("The brace and its dummy: saw, file and fit", 60),
     te_splice=("A splice under a joint of the trailing-edge strip", 5),
     rib_joint=("A joint strip under the bottom spar cap, at each rib: cut, press in, glue", 0.75),
     proof_load=("Proof load of the root joint", 15),
@@ -651,30 +735,43 @@ def limits(params: dict, settings: dict | None = None) -> dict:
     """The requirements' bounds (`feather.design.Settings`, `feather.hardware`) that the page draws and lists: with
     those that the design's optimization changed (`settings`, its <name>.settings.json, if it has one)."""
     from feather import design as d
+    from feather import geometry as geo
     from feather import hardware as hw
     from feather import structure
     from feather.drawings import sequence
 
     s = d.Settings(**(settings or {}))
     return dict(
-        LD_min=s.LD_min, static_margin_min=s.static_margin_min, climb_rate_min=s.climb_rate_min, total_ascent_min=s.total_ascent_min,
+        LD_min=s.LD_min, static_margin_min=s.static_margin_min, speed_margin_min=s.speed_margin_min, climb_rate_min=s.climb_rate_min, total_ascent_min=s.total_ascent_min,
+        dutch_roll_decay_min=s.dutch_roll_decay_min, turn_deflection_max=s.turn_deflection_max, spiral_time_to_double_min=s.spiral_time_to_double_min, vtail_aspect_ratio_2023=geo.vtail_aspect_ratio_2023, vtail_aspect_ratio_max=s.vtail_aspect_ratio_bounds[1],
         turn_bank_angle=s.turn_bank_angle, stall_progression_min=s.stall_progression_min, turn_sideslip_max=s.turn_sideslip_max, boom_twist_max=s.boom_twist_max,
         trim_deflection_max=s.trim_deflection_max, short_period_damping_min=s.short_period_damping_min,
         dutch_roll_damping_min=s.dutch_roll_damping_min, roll_control_min=s.roll_control_min, confidence_min=s.confidence_min,
         design_confidence_min=s.design_confidence_min, ruddervator_travel=hw.ruddervator_travel, n_ultimate=structure.N_ULTIMATE,
         n_limit=structure.N_LIMIT, cg_tolerance=sequence.CG_TOLERANCE, aeroelastic_margin=structure.AEROELASTIC_MARGIN, divergence_speed_ratio=structure.DIVERGENCE_SPEED_RATIO, step_drag_coefficient=hw.step_drag_coefficient,
-        lw_pla_density=hw.lw_pla_density, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, cricut_piece_min=hw.cricut_piece_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
+        lw_pla_density=hw.lw_pla_density, lw_asa_softens=hw.lw_asa_softens, lw_pla_softens=hw.lw_pla_softens, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, cricut_piece_min=hw.cricut_piece_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
     )
 
 
 def joint(params: dict) -> dict | None:
-    """The root joint's plate and glue (`feather.cad.builtup`), for the wings that have them; both margins with the fitting factor."""
+    """The root joint's plate and glue (`feather.cad.builtup`), for the wings that have them; both margins with the fitting factor, and what is asked of each."""
     from feather.cad import builtup
 
     if not hasattr(builtup, "_brace"):
         return None
     b = {k: float(v) for k, v in builtup._brace(params).items()}
-    return dict(b, plate_strength=builtup.BRACE_STRENGTH, bond_strength=builtup.BRACE_BOND_STRENGTH, fitting_factor=builtup.FITTING_FACTOR)
+    return dict(b, plate_strength=builtup.BRACE_STRENGTH, bond_strength=builtup.BRACE_BOND_STRENGTH, fitting_factor=builtup.FITTING_FACTOR,
+                plate_asked=builtup.BRACE_MARGIN, bond_asked=builtup.BRACE_BOND_MARGIN)
+
+
+def mount(params: dict, perf: dict) -> dict | None:
+    """Of the wing's mount (`feather.cad.wing_mount.margins`): the row with the least margin, 'worst', and the one of the ultimate lift, 'lift'."""
+    if params["wing_construction"] not in ("A", "A'"):
+        return None
+    from feather.cad import wing_mount
+
+    rows = wing_mount.margins(params, perf["dive_speed"])
+    return dict(worst=min(rows, key=lambda r: r["margin"]), lift=min((r for r in rows if r["case"] == "lift"), key=lambda r: r["margin"]))
 
 
 def linkage(params: dict, perf: dict) -> dict:
@@ -766,19 +863,9 @@ def write_tables(d: dict, out: Path) -> None:
         _csv(out / "wing_margins.csv", {"y_m": k["y"], **{name if name == "caps_fit" else f"{name}: (1-u)/(1+u), u the share of the limit used": v if isinstance(v, list) else [v] * len(k["y"]) for name, v in k["margins"].items()}})
 
 
-UNBUILT = "It has not been built or flown yet"
-
-
-def introduction(d: dict) -> tuple:
-    """The page's title and what stands under it, two paragraphs of plain text: also what a search or a shared link shows."""
-    perf, sink = d["performance"], ((d.get("polar") or {}).get("min_sink") or d["performance"])["sink_rate"]
-    title = f"Feather: a {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g RC motor-glider"
-    drag = next((q[2] for q in d["package"].get("what_if", []) if q[0].startswith("Drag of the wing")), None)
-    return title, (
-        f"Feather is a design for a small electric RC glider that sinks as slowly as possible in still air: about {sink:.2f} m/s. It climbs on its motor at "
-        f"{perf['climb_rate']:.1f} m/s, then glides{' with the propeller folded' if d['params'].get('folding_propeller') else ''}. {UNBUILT}: every number here is computed.",
-        "Here are its drawings, CAD, files to cut and print, and build sequence, and the analysis behind them. The largest doubt about its sink rate is the drag of the wing’s airfoils: at Reynolds numbers this low, "
-        "the error of the model used (NeuralFoil) is not known." + (f" With 20% more drag, the least sink would be about {drag:.2f} m/s." if drag else ""))
+def introduction(d: dict) -> str:
+    """What it is, in one line: under the page's name, and where a search or a shared link shows it."""
+    return f"A {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g electric RC glider, designed for the lowest sink rate"
 
 
 def _head(title: str, about: str) -> str:
@@ -839,17 +926,17 @@ def write_page(out: Path) -> Path:
     d["package"]["bytes"] = {k: sum((out / f).stat().st_size for f in names) for k, names in files.items()}
     d["package"]["large"] = {f: n for names in files.values() for f in names if (n := (out / f).stat().st_size) > 1e6}
     d["package"]["simulator"] = simulator(out)
-    title, lead = introduction(d)
-    picture = ""
-    if (out / PICTURE).exists():
-        width, height = Image.open(out / PICTURE).size
-        picture = f'<img class="hero" src="{PICTURE}" width="{width}" height="{height}" alt="The airplane, drawn from its CAD">\n'
+    d["package"]["pull_up"] = pull_up(d)
+    if names := unnamed(d):
+        raise SystemExit(f"The page has no words for {', '.join(names)}: add them to LIMIT in explorer/package.js or MEMBERS in explorer/app.js")
+    line = introduction(d)
+    d["package"]["picture"] = dict(zip(("src", "width", "height"), (PICTURE, *Image.open(out / PICTURE).size))) if (out / PICTURE).exists() else None
     html = (explorer.SOURCE / "page.html").read_text()
     for mark, text in {
         "<!--BODY-->": (explorer.SOURCE / "package.html").read_text(),
-        "<!--HEAD-->": _head(title, lead[0]),
-        "<!--TITLE-->": title,
-        "<!--LEAD-->": f'<p class="lead">{lead[0].replace(UNBUILT, f"<b>{UNBUILT}</b>")}</p>\n{picture}<p>{lead[1]}</p>',
+        "<!--HEAD-->": _head("Feather", line),
+        "<!--TITLE-->": "Feather",
+        "<!--LEAD-->": f'<p class="lead">{line}</p>',
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
         "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),
         "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),
@@ -868,7 +955,8 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     import plotly  # noqa: F401  (The page's charts, at the end: missing, it fails here, before the long part)
 
     from feather import design as d
-    from feather.cad import package
+    from feather import repairs
+    from feather import drawings
     from feather.drawings import sequence
 
     if out.exists() and any(out.iterdir()) and not (out / "analysis" / "page.json").exists():
@@ -879,11 +967,13 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     perf = json.loads(perf_path.read_text())
     settings_path = design.with_name(f"{design.stem}.settings.json")
     settings = json.loads(settings_path.read_text()) if settings_path.exists() else {}
+    hands_off_path = design.with_name(f"{design.stem}.hands_off.json")  # The simulator's (hands_off_summary.py)
+    hands_off = json.loads(hands_off_path.read_text()) if hands_off_path.exists() else None
     new = out.with_name(out.name + ".partial")
     shutil.rmtree(new, ignore_errors=True)
     new.mkdir(parents=True)
 
-    cad = make_cad(params, perf, str(design), new, log=log)
+    cad = make_cad(params, perf, str(design), new, log=log, hands_off=hands_off)
     log(f"CAD and drawings: {time.time() - t0:.0f} s")
     shutil.copy(design, new / "analysis" / "design.json")
     shutil.copy(perf_path, new / "analysis" / "design.performance.json")
@@ -891,12 +981,16 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     page = new / "analysis" / f"{design.stem}.json"
     data = json.loads(page.read_text())
     min_sink = (data.get("polar") or {}).get("min_sink")
-    about = cad.pop("about")
+    about, never, errors = cad.pop("about"), sequence.flight_limits(params, perf), what_if(params, perf, min_sink) if min_sink else []
     data["mesh"] = cad.pop("mesh")
     data["package"] = explorer.jsonable(dict(
-        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}), limits=limits(params, settings), joint=joint(params), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf),
-        what_if=what_if(params, perf, min_sink) if min_sink else [], film_limits=film_limits(params, perf),
-        soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=package._git("rev-parse", "--short", "HEAD"),
+        cad, sequence=sequence.build_sequence(params, perf, {title: k + 1 for k, (_, title) in reversed(list(enumerate(cad["sheets"])))}, hands_off), limits=limits(params, settings), joint=joint(params), mount=mount(params, perf), linkage=linkage(params, perf), full_throttle_heat=sequence.full_throttle_heat(params, perf), repairs=repairs.page(params, perf),
+        rib_joint=sequence.rib_joint(params, perf) if params["wing_construction"] in ("A", "A'") else None, hands_off=hands_off, mix=sequence.power_mix(params, perf, hands_off) if hands_off and params.get("motor_down") is not None else None, never={k: never[k] for k in ("divergence", "gentle", "measured")} | dict(speed=never["never"]),
+        gust=dict(speed=load["gust_velocity"], load_factor=load["n_gust"], airspeed=load["speed"]) if (load := (data.get("structure") or {}).get("load_factor")) else None,
+        handling=repairs.loads(params, perf) if params["wing_construction"] in ("A", "A'") else None,
+        what_if=errors, low_lift=low_lift(errors, perf, min_sink), film_limits=film_limits(params, perf),
+        soft_balsa=soft_balsa(params, perf, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None,
+        lift_ahead=lift_ahead(params, min_sink) if min_sink and params["wing_construction"] in ("A", "A'") else None, commit=drawings.git_commit(),
         built=time.strftime("%Y-%m-%d"), others=others, sizes=sizes(size_paths, data, log=log) if size_paths else [],
         build_twist=build_twist(params, min_sink) if min_sink else None,
         more_current=more_current(perf, data["power"]) if data.get("power") else None,

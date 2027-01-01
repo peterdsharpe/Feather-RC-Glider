@@ -3,7 +3,7 @@ The simulator's flights against the design's own model, as tables for `sim/fligh
 
     /path/to/svg.sh 'python -W ignore sim/tables/reference.py .scratch/reference.json'              # the design's, on the cluster
     FLIGHTS=$PWD/.scratch/flights.json cargo test -p flight flights -- --ignored                    # the simulator's, from sim/
-    python sim/tables/check.py .scratch/flights.json .scratch/reference.json build/feather-A/analysis .scratch/check.jpg
+    python sim/tables/check.py .scratch/flights.json .scratch/reference.json build/feather/analysis .scratch/check.jpg
 
 The third is the package's folder with the glide's and the turns' tables.
 """

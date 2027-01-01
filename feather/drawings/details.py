@@ -137,7 +137,7 @@ def sheet_pod_sections(params, perf, ctx):
                  "Both halves of the shell tuck into the tail cone behind and take one nylon screw in front, the top one over the bottom one's lip: the brick, the leads and the rods stay within reach.\n"
                  "The battery leaves through the hatch below. Two rubber bands hold it up, from hook to hook, and a balsa stop ahead of it; the hatch carries nothing.")
     fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_tail_cone="#d9d2e9", pod_hatch="#f9cb9c",
-                 boom=FILL["boom"], brick="#ffd0d0", battery="#d0d0ff", cell_band_front="#b03030", belly_glass="#40a070")
+                 boom="#505050", brick="#ffd0d0", battery="#d0d0ff", cell_band_front="#b03030", belly_glass="#40a070")
     shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pushrod_") and p.group == "linkage"}
     fills.update({k: FILL["wire"] for k in shapes if k.startswith("pushrod_")})
     lay = pod.avionics_layout(params)
@@ -171,6 +171,9 @@ def sheet_pod_sections(params, perf, ctx):
         if k == 0:
             y1 = pod.battery_slot(params)[2]
             page.dimension(Q([-y1, z_lo - 3]), Q([y1, z_lo - 3]), -0.1, f"slot {2 * y1:.1f}", text_side=1)
+        if k == 3 and "belly_glass" in labels[title]:
+            low = _slab(shapes["belly_glass"], x - 0.02, x + 0.02).BoundingBox().zmin + labels[title]["belly_glass"]
+            page.leader(Q([-8, low + 0.1]), Q([-8, low]) + [0.35, -0.4], "glass on the hatch's outside, one ply")
         if k == 2:
             page.dimension(Q([-y_line, z_lo + 8]), Q([y_line, z_lo + 8]), -0.1, f"rods {2 * y_line:.1f} apart", text_side=1)
     # What the colors are, by swatches
@@ -178,7 +181,7 @@ def sheet_pod_sections(params, perf, ctx):
     page.text((dr.EDGE, y + 0.3), "Colors", weight="bold")
     for name, text in (("pod_shell_top", "shell, top half: one screw, from above"), ("pod_shell_bottom", "shell, bottom half: one screw, from below; with the lip"), ("pod_tail_cone", "shell, tail cone: glued on the boom"), ("pod_hatch", "battery hatch: two hooks ahead, one screw behind"),
                        ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("cell_band_front", "rubber band round the cell"), ("belly_glass", "glass on the hatch, one ply"),
-                       ("boom", "boom")):
+                       ("boom", "boom, a thin tube")):
         page.ax.add_patch(mpatches.Rectangle((dr.EDGE, y - 0.02), 0.22, 0.13, fc=fills[name], ec="k", lw=dr.THIN))
         page.text((dr.EDGE + 0.32, y), text)
         y -= 0.21
@@ -194,10 +197,10 @@ def sheet_pod_sections(params, perf, ctx):
     return [page]
 
 
-MOUNTS = (  # The wing mounts that were weighed (2026-12-30, on the 1.43 m wing A): what, grams, drag area [cm^2], seconds to take the wing off, what a crash breaks first
-    ("two nylon screws through a block at the spar (this one)", "2.9 g with its grip (0.3 g)", "0.7", "20", "a tip caught: the M2 screw"),
-    ("one M3 screw, a 2 mm pin in front", "2.8 g with it", "0.7", "15", "as above, the pin; but nose-up loads 4 times the pull on the one screw"),
-    ("band, from hooks at the spar", "2.5 g", "1.6", "10", "nothing: it gives; but the wing shifts on its seat, and no fixed incidence"),
+MOUNTS = (  # The wing mounts that were weighed (2026-12-30, on the 1.43 m wing A; less the fin that each had for a grip): what, grams, drag area [cm^2], seconds to take the wing off, what a crash breaks first
+    ("two nylon screws through a block at the spar (this one)", "2.7 g", "0.5", "20", "a tip caught: the M2 screw"),
+    ("one M3 screw, a 2 mm pin in front", "2.6 g", "0.5", "15", "as above, the pin; but nose-up loads 4 times the pull on the one screw"),
+    ("band, from hooks at the spar", "2.3 g", "1.4", "10", "nothing: it gives; but the wing shifts on its seat, and no fixed incidence"),
 )
 
 
@@ -207,14 +210,14 @@ def sheet_wing_mount(params, perf, ctx):
     if pod.has_spar_tube(params):
         return []
     page = dr.Page("Detail: wing mount", dr.TABLOID, "2:1; plan 1:1")
-    page.heading("Wing mount: a pylon that takes the wing at its spar by two nylon screws, slides on the boom until it is glued, and is the grip",
-                 "Printed, LW-PLA. x aft from the root's leading edge, z up.\n"
+    page.heading("Wing mount: a pylon that takes the wing at its spar by two nylon screws, slides on the boom until it is glued, and is where a hand holds it",
+                 "Printed, LW-ASA. x aft from the root's leading edge, z up.\n"
                  + "\n".join(textwrap.wrap(sequence.balance_text(params) + ".", 200)))
     by = {p.name: p for p in ctx["parts"]}
     mount = by["wing_mount"].shape.val()
     m = wing_mount.layout(params)
     zb = geo.boom_z * MM
-    fills = dict(root_block="#9db8d6", dihedral_brace="#707070", wing_screw_front="#f4f4f4", wing_screw_rear="#f4f4f4", wing_insert_front="#d8b13a", wing_insert_rear="#d8b13a")
+    fills = dict(root_block="#9db8d6", dihedral_brace="#e2e6ea", wing_screw_front="#f4f4f4", wing_screw_rear="#f4f4f4", wing_insert_front="#d8b13a", wing_insert_rear="#d8b13a")
     inner = {k: assembly.part_shape(by[k]) for k in fills}
     boom = _slab(pod.boom(params), 0.0, m["x_tail"] + 4)
 
@@ -229,28 +232,30 @@ def sheet_wing_mount(params, perf, ctx):
     Q = lambda p: o + s2 * np.asarray(p, dtype=float)  # noqa: E731
     page.polygon(Q(np.concatenate([np.stack([root[0], root[2]], 1)[keep], np.stack([root[0], root[1]], 1)[keep][::-1]])), lw=dr.THIN * 1.5, fill="#f4e8cc", zorder=2)
     _draw(page, [(cut(boom), FILL["boom"]), (cut(mount), FILL["printed"]), *[(cut(inner[k]), fills[k]) for k in fills]], "side", o, s2)
-    page.text((dr.EDGE, Q([0, 17])[1]), "Cut in the plane of symmetry, 2:1, with the wing's root section and its block (blue), brace (dark) and inserts (brass)", weight="bold")
-    x0, x1, z0 = m["grip"]
-    page.leader(Q([(x0 + x1) / 2 + 4, z0 + 5]), Q([m["x_front"] + 2, z0 + 8]), "HOLD HERE: thumb and finger on the grip")
+    page.text((dr.EDGE, Q([0, 17])[1]), "Cut in the plane of symmetry, 2:1, with the wing's root section and its block (blue), brace (light grey) and inserts (brass)", weight="bold")
+    x0, x1, z0, z1 = m["hold"]
+    z_low = zb - m["r_out"]
+    page.polygon(Q([[x0, z0], [x1, z0], [x1, z1], [x0, z1]]), lw=dr.THIN * 2, fill="none", zorder=8)
+    page.ax.patches[-1].set_linestyle((0, (4, 2)))
+    page.leader(Q([x0 + 5, z0 + 2]), Q([m["x_front"] + 2, z_low - 5]), "HOLD HERE: thumb and finger on the flat sides (dashed)")
     for k in ("front", "rear"):
         n = wing_mount.screws[k]
         page.leader(Q([m[f"x_{k}"], m["z_head"][k]]), Q([m[f"x_{k}"] - 8, 16]), f"M{n['d']:g} x {m['length'][k]:g} nylon, head flush")
-    zd = z0 - 3
+    zd = z_low - 9
     for k, (x, text) in enumerate(((m["x_front"], "front screw"), (m["x_rear"], "rear screw"), (m["x_spar"], "spar"), (m["x_tail"], "pylon's tail"))):
         page.dimension(Q([0, zd]), Q([x, zd]), -0.12 - 0.22 * k, f"{text} {x:.1f}", text_side=1)
         page.line([Q([x, m["z_seat"]["rear"]]), Q([x, zd - 2])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(Q([-3, zb]), Q([-3, 0]), 0.2, f"boom axis {-zb:.1f}")
-    page.dimension(Q([x0 - 3, z0]), Q([x0 - 3, zb - m["r_out"]]), 0.1, f"{wing_mount.grip['depth']:g}")
     # Plan
     s1 = 1 / dr.IN
-    o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.95])
+    o2 = np.array([dr.EDGE + 10.2, page.bottom + 1.42])
     P = _draw(page, [(boom, FILL["boom"]), (mount, FILL["printed"])], "top", o2, s1)
     P2 = _draw(page, [(inner["root_block"], fills["root_block"])], "top", o2 - [0, 0.9], s1)
     page.text(P([0, 11]), "The pylon from above, 1:1", weight="bold")
     page.text(P2([0, 11]), "The block from above, 1:1", weight="bold")
     # Sections across, from ahead: a row under the dimensions, its titles in one line above it, as large as fits
     sections = []
-    for name, x in (("Front screw", m["x_front"]), ("Between, the block open", (m["x_front"] + m["x_rear"]) / 2), ("Rear screw", m["x_rear"]), ("Grip", x1 - 8)):
+    for name, x in (("Front screw", m["x_front"]), ("Between, the block open", (m["x_front"] + m["x_rear"]) / 2), ("Rear screw", m["x_rear"]), ("Where it is held", x1 - 8)):
         slices = [(_slab(q, x, x + 1.0), c) for q, c in [(boom, FILL["boom"]), (mount, FILL["printed"]), *[(inner[n], fills[n]) for n in fills]]
                   if q.BoundingBox().xmin < x + 1 and q.BoundingBox().xmax > x]
         sections.append((name, x, slices))
@@ -261,10 +266,10 @@ def sheet_wing_mount(params, perf, ctx):
         _draw(page, slices, "front", np.array([dr.EDGE + 1.1 + 2.3 * k, y3 - 0.12 - s3 * max(q.zmax for q in boxes)]), s3)
         page.text((dr.EDGE + 1.1 + 2.3 * k, y3), f"{name}, x {x:.0f}, {n3:g}:1", weight="bold", ha="center")
     # What it holds
-    x_t, y_t = dr.EDGE + 9.75, page.top - 1.05
+    x_t, y_t = max(dr.EDGE + 9.75, Q([m["x_tail"] + 4, 0])[0] + 0.15), page.top - 1.05  # Behind the boom's end
     page.text((x_t, y_t), "What it is sized for, and what each part holds (ultimate loads, times 1.15 for a fitting)", weight="bold")
     rows = [f"{'case':26s} {'part':34s} {'load':>7s} {'holds':>8s} {'margin':>6s}"]
-    rows += [f"{r['case']:26s} {r['part'].replace(' [N mm]', ''):34s} {r['load']:5.0f} N{'mm' if 'mm]' in r['part'] else '  '} {r['strength']:5.0f} {r['margin']:6.1f}" for r in wing_mount.margins(params, perf.get("dive_speed", 10.0)) if r["margin"] < 20]
+    rows += [f"{r['case']:26s} {r['part'].replace(' [N mm]', ''):34s} {r['load']:5.0f} N{'mm' if 'mm]' in r['part'] else '  '} {r['strength']:5.0f} {np.floor(100 * r['margin']) / 100:6.2f}{'  UNDER 1: TOO WEAK' if r['margin'] < 1 else ''}" for r in wing_mount.margins(params, perf.get("dive_speed", 10.0)) if r["margin"] < 20]
     page.text((x_t, y_t - 0.18), "\n".join(rows), size=dr.FONT - 1.5, va="top")
     q = wing_mount.loads(params, perf.get("dive_speed", 10.0))
     y_t -= 0.35 + len(rows) * 0.125
@@ -278,9 +283,10 @@ def sheet_wing_mount(params, perf, ctx):
         f"- Loads: a tip pushed up or down with all that the spar holds, {q['roll']:.2f} N m; a tip pushed fore or aft with {wing_mount.handling_force:g} N, or caught at {wing_mount.tip_strike['speed']:g} m/s and stopped in "
         f"{wing_mount.tip_strike['stop'] * MM:.0f} mm, {q['yaw']:.2f} N m; the tail at its stall at the dive speed, {q['pitch']:.2f} N m; the nose stopped from {wing_mount.nose_strike['speed']:g} m/s in {wing_mount.nose_strike['stop'] * MM:.0f} mm, {q['nose']:.0f} N (judged)",
         "- " + sequence.hold_text(params),
+        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high; a web between them at z {m['z_web']:.1f} takes a pinch of {wing_mount.pinch_force:g} N. A light push on a wing's tip turns the airplane in the fingers: steady it with the other hand",
         f"- The seat is {2 * wing_mount.block_half[1]:.0f} wide under the spar, where the wing's roll presses on it", "- Nothing of the mount touches film, trailing edge or a rib's tail",
         f"- Two straight holes, {pod.linkage_hole:g} dia, {2 * wing_mount.passage_y:g} apart at z {m['z_line']:.1f}, pass the tail's pushrods",
-        f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last",
+        f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last, in a ring {wing_mount.glue_ring:g} long at each end and nowhere between: it can come off again",
         "- The block: glued to the brace first, then into the right half; the holes through the sheets are drilled from its own, the halves joined"], 84)
     return [page]
 
@@ -293,8 +299,7 @@ def sheet_root_joint(params, perf, ctx):
     root = builtup.station(params, 0.0)
     g = np.radians(params["wing_dihedral"])
     part = next(p for p in builtup.parts(params) if p.name == "dihedral_brace")
-    wedge = abs(root.cap_frame(True)[1][1] / root.cap_frame(True)[1][0] - root.cap_frame(False)[1][1] / root.cap_frame(False)[1][0]) / 2  # Between a cap and the brace's edge
-    uv = (np.c_[np.asarray(part.outline), np.zeros(len(part.outline)), np.ones(len(part.outline))] @ part.placement.T)[:, 1:3]  # In the airplane's y and z
+    uv = (np.c_[np.asarray(part.outline), np.full(len(part.outline), part.thickness / 2), np.ones(len(part.outline))] @ part.placement.T)[:, 1:3]  # In the airplane's y and z, halfway through it, where the caps are drawn
     y_s = b["y0"]  # Where the plane of symmetry meets the half at the spar's height: both halves are drawn from there
     reach = min(b["arm"] + 12.0, 32.0)
     ahead, behind = 9.2 + max(0.0, -b["slope"] * reach), 11.0 + max(0.0, b["slope"] * reach - 9.0)
@@ -303,7 +308,7 @@ def sheet_root_joint(params, perf, ctx):
     s = n / dr.IN
     page = dr.Page("Detail: root joint", dr.TABLOID, f"{n}:1")
     page.heading(f"Root joint at {n}:1: the dihedral brace, on edge between the spar caps, in the web's place, leaning as they do",
-                 f"{b['thickness']:g} mm carbon plate, {2 * b['arm']:.1f} long. Its edges, square, are glued to the caps' inner faces with slow epoxy, its front face to the wing mount's block.")
+                 f"{b['thickness']:g} mm {part.material} plate, {2 * b['arm']:.1f} long. Its edges, square, are glued to the caps' inner faces with slow epoxy, its front face to the wing mount's block.")
     # Plan: y to the right, x aft down the sheet, unfolded along each half
     o = np.array([page.size[0] / 2, page.top - 1.05 - s * ahead])
     x_0 = root.x_spar + b["slope"] * y_s
@@ -340,7 +345,7 @@ def sheet_root_joint(params, perf, ctx):
     page.polygon([P(-w_b[1], max(x_solid, root.x_spar - 8.5)), P(w_b[1], max(x_solid, root.x_spar - 8.5)), P(w_b[1], x_b - t_b / 2), P(-w_b[1], x_b - t_b / 2)], lw=dr.OUTLINE, fill="#9db8d6", zorder=4)
     page.text(P(w_b[1] / 2, root.x_spar - 7.2), "block", ha="center", zorder=9)
     page.polygon([P(-b["arm"], x_b - t_b / 2), P(b["arm"], x_b - t_b / 2), P(b["arm"], x_b + t_b / 2), P(-b["arm"], x_b + t_b / 2)],
-                 lw=dr.OUTLINE, fill="#444444", zorder=6)
+                 lw=dr.OUTLINE, fill="#e2e6ea", zorder=6)
     page.text([P(-reach, 0)[0], page.top - 0.85], "Plan, top cap and sheet off, both halves laid flat (leading edge up)", weight="bold")
     page.line([P(0, root.x_spar - 8.5), P(0, root.x_spar + 11)], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
     page.dimension(P(0, x_b + t_b / 2), P(b["arm"], x_b + t_b / 2), -0.75, f"arm {b['arm']:.1f}", text_side=1)
@@ -350,7 +355,7 @@ def sheet_root_joint(params, perf, ctx):
         tail_, tip = np.array([-reach, xs[-1] - 7.0]), np.array([-reach + 12.0, xs[-1] - 7.0 - 12.0 * b["slope"]])
         page.arrowhead(P(*tail_), P(*tip))
         page.line([P(*tail_), P(*tip)], color=dr.DIM, lw=dr.OUTLINE, zorder=9)
-        page.text(P(-reach, tip[1]) + [0, 0.12], f"the left half slides on so ({np.degrees(np.arctan(u[1])):.1f} deg aft)", size=dr.FONT - 0.5)
+        page.text(P(-reach, tip[1]) + [0, 0.12 + dr.LINE], f"the left half slides on so\n({np.degrees(np.arctan(u[1])):.1f} deg aft)", size=dr.FONT - 0.5)  # Short of the block, beside a short brace too
     page.dimension(P(reach + 1, xs[-1] - w / 2), P(reach + 1, xs[-1] + w / 2), 0.15, f"cap {w:.1f}")
     for x in (x_b - t_b / 2, x_b + t_b / 2):  # Its thickness, beyond the caps' ends
         page.line([P(-b["arm"] - 0.5, x), P(-reach, x)], color=dr.DIM, lw=dr.THIN, zorder=8)
@@ -370,7 +375,7 @@ def sheet_root_joint(params, perf, ctx):
             quad = [[side * (y * np.cos(g) - z * np.sin(g)), y * np.sin(g) + z * np.cos(g)] for y, z in
                     [*zip(y_s + ys, z_in), *zip(y_s + ys[::-1], z_out[::-1])]]
             page.polygon([E(q) for q in quad], lw=dr.THIN, fill="#9a9a9a", zorder=3)
-    page.polygon(E(uv), lw=dr.OUTLINE, fill="#666666", zorder=4)
+    page.polygon(E(uv), lw=dr.OUTLINE, fill="#e2e6ea", zorder=4)
     page.text(E([-reach, z_top]) + [0, 0.15], "Brace from behind, as it stands in the airplane, between the caps (its outline is square to its own plane)", weight="bold")
     lo, hi = uv.min(axis=0), uv.max(axis=0)
     page.dimension(E([lo[0], lo[1]]), E([hi[0], lo[1]]), -0.45, f"{hi[0] - lo[0]:.1f}", text_side=1)
@@ -381,18 +386,17 @@ def sheet_root_joint(params, perf, ctx):
     page.dimension(E(end[np.argmin(end[:, 1])]), E(end[np.argmax(end[:, 1])]), -0.35, f"{np.linalg.norm(end[np.argmax(end[:, 1])] - end[np.argmin(end[:, 1])]):.2f}")
     _note(page, (dr.EDGE, page.bottom + 1.0), [
         part.label[0].upper() + part.label[1:] + ".",
-        f"It is {b['height']:.2f} deep at the middle, square to its edges (straight up it measures more, as the arms rise), its edges square to its faces: as deep as passes between the caps all the way in. Leaning {abs(np.degrees(np.arctan(b['lean']))):.1f} deg it leaves {builtup.BRACE_GLUE:g} mm of glue at one corner of each edge and "
-        f"{builtup.BRACE_GLUE + b['thickness'] * wedge:.2f} at the other; a bevel would gain 0.2 mm of depth, and take filing two slopes on each of two plates.",
+        f"It is {b['height']:.2f} deep at the middle, square to its edges (straight up it measures more, as the arms rise), its edges square to its faces: as deep as passes between the caps all the way in. Leaning {abs(np.degrees(np.arctan(b['lean']))):.1f} deg it stands midway between them, with {builtup.brace_gap(params):.1f} mm of glue at each edge, "
+        f"less behind and more in front; a bevel would gain 0.2 mm of depth, and take filing two slopes on each of two plates.",
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
-        f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps. It goes into the right half on the "
-        "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 120)
+        f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps just before they are glued, wipe them, and work the epoxy in at once: aluminium skins over within minutes, and bare on carbon, damp, it corrodes, so a film of epoxy goes between them everywhere. It goes into the right half on the "
+        "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 190)
     return [page]
 
 
 def sheet_rib_joint(params, perf, ctx):
     """How the rib caps carry the tails' moment past the spar (A, A'): a section at the first inner rib, and every rib's lengths."""
     from feather import drawings as dr
-    from feather.analysis import structures
 
     if params["wing_construction"] not in ("A", "A'"):
         return []
@@ -445,24 +449,23 @@ def sheet_rib_joint(params, perf, ctx):
     bottom = dr._table(page, (dr.EDGE, y_t), header, rows, title="Carbon on the ribs, lengths along the strip [mm]")
     if perf and "aft_moment_ultimate" in perf:
         moments = sequence.rib_moments(params, perf)
-        shares = structures.rib_joints(params, moments, 3 * moments / np.array([(q["station"].c - q["station"].xs) * 1e-3 for q in ribs]))
+        shares, most = sequence.rib_joint_shares(params, perf), sequence.rib_joint(params, perf)
         dr._table(page, (dr.EDGE + dr._table_width(header, rows) + 0.6, y_t), ["rib", "N mm", *shares], [[q["index"], f"{moments[k] * MM:.0f}", *(f"{v[k]:.2f}" for v in shares.values())] for k, q in enumerate(ribs)],
                   title="Moment at the spar, ultimate, and the share of each strength")
+        said = [f"The most used is the {most['strength']}, at {most['share']:.2f} of its strength: {most['used']:.0%} of what it may use, as a judged strength is to keep a factor of {most['asked']:g} besides."]
     _note(page, (dr.EDGE, bottom - 0.12), [
         f"Lap: epoxy on carbon at {builtup.BRACE_BOND_STRENGTH / 1e6:.0f} MPa (judged). Kink: where a strip bends, off the balsa's edge at {hw.balsa_cross_grain_strength / 1e6:.1f} MPa across the grain (judged). Nose: the rib's balsa, {hw.balsa_shear_strength / 1e6:.2f} MPa in shear, {hw.balsa_bending_strength / 1e6:.0f} in bending (Wood Handbook, scaled by density). "
         f"Sheet: the strips on the D-box's sheet, whose grain they cross, at {hw.balsa_rolling_shear_strength / 1e6:.2f} MPa (rolling shear, a fifth of that along the grain). Shear: the tail on the web and the spar caps' edges, or by its gussets.",
-        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap.", *([sequence.trial_rib_note(params, perf)] if perf and "aft_moment_ultimate" in perf else [])], 196)
+        f"The sheet outside stays on the section, or proud of it by the strip's {t_c:.2f} mm at the most, where strip and spar cap cross. Spar caps, web and sheets are not cut. Epoxy fills the wedge at the lap.", *([*said, sequence.trial_rib_note(params, perf)] if perf and "aft_moment_ultimate" in perf else [])], 196)
     return [page]
 
 
 def _strip_edges(part) -> dict:
-    """Of a mitred length of strip: its middle, front and aft edges' lengths [mm], and each end's angle off square [deg]."""
-    d = part.path[1] - part.path[0]
-    length = float(np.linalg.norm(d))
-    d = d / length
-    side = np.cross(part.up[0], d)
-    side = side * -np.sign(side[0])  # Forward
-    slants = [float(np.dot(side, n) / np.dot(d, n)) for n in part.ends]
+    """Of a mitred length of strip, cut straight: its middle, front and aft edges' lengths [mm], and each end's angle off square [deg]."""
+    slants, length = [], part.length()
+    for d, up, n in zip(np.diff(part.path, axis=0)[[0, -1]], part.up[[0, -1]], part.ends):
+        side = np.cross(up, d)
+        slants.append(float(np.dot(side, n) / np.dot(d, n)) * -np.sign(side[0]))  # Forward
     front = length + part.section[0] / 2 * (slants[0] - slants[1])
     return dict(middle=length, front=front, aft=2 * length - front, ends=[abs(float(np.degrees(np.arctan(s)))) for s in slants])
 
@@ -479,11 +482,14 @@ def sheet_edge_strips(params, perf, ctx):
     le = parts.get("le_strip")
     hs, ribs = params["span"] / 2 * MM, builtup.rib_stations(params)
     page = dr.Page("Detail: edge strips", dr.TABLOID, "")
-    page.heading("The trailing-edge strip, one straight length a bay" + (", and the leading-edge strip" if le is not None else ""),
-                 "Carbon strip does not bend edgewise: cut each length to the table, mitre it, and splice each joint from below once the jig's tabs are off, on the rest, which has a pocket for each splice. The left half's are the mirror image."
-                 + (" The balsa strip is cracked half through at each turn." if le is not None else ""))
+    runs, cracks = builtup.te_runs(params), builtup.turns(le) if le is not None else []
+    page.heading(f"The trailing-edge strip, in {f'{len(strips)} lengths' if len(strips) > 1 else 'one length'}" + (", and the leading-edge strip" if le is not None else ""),
+                 (f"Cut {'each length' if len(strips) > 1 else 'the trailing-edge strip'} straight, to the table. "
+                  + ("Mitre them where they meet, and splice each joint from below once the jig's tabs are off. " if splices else "It runs on through every rib. ")
+                  + ("" if le is None else "Crack the balsa strip half through at each mark. " if cracks else "The balsa strip bends to the leading edge by hand: no cut. ")
+                  + "The left half's are the mirror image."))
     # The half's plan: the strips' lengths, numbered
-    te = np.array([strips[0].path[0], *(p.path[1] for p in strips)])
+    te = np.vstack([strips[0].path, *(p.path[1:] for p in strips[1:])])
     lines = [te] + ([le.path] if le is not None else [])
     lo, hi = min(q[:, 0].min() for q in lines), max(q[:, 0].max() for q in lines)
     n, s = dr._choose((hs, hi - lo), (page.width - 1.5, 2.3))
@@ -493,15 +499,16 @@ def sheet_edge_strips(params, perf, ctx):
     for y in ribs:
         page.line(P(np.array([np.interp(y, q[:, 1], q[:, 0]) for q in (lines[-1], te)]), np.array([y, y])), color=dr.DIM, lw=dr.THIN)
     page.line(P(te[:, 0], te[:, 1]), lw=1.8, color="#222222")
-    for k, (a, b) in enumerate(zip(te[:-1], te[1:])):
-        page.text(P((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) + [0, -0.17], f"T{k + 1}", ha="center", size=dr.FONT)
-    for q in te[1:-1]:
+    for k, p in enumerate(strips):
+        y = (p.path[0, 1] + p.path[-1, 1]) / 2
+        page.text(P(np.interp(y, p.path[:, 1], p.path[:, 0]), y) + [0, -0.17], f"T{k + 1}", ha="center", size=dr.FONT)
+    for q in te[[q["rib"] for q in splices]]:
         page.ax.plot(*P(q[0], q[1]), "o", ms=4, mfc="w", mec="k", zorder=6)
     if le is not None:
         page.line(P(le.path[:, 0], le.path[:, 1]), lw=1.8, color=dr.COLORS["le_strip"])
-        for k, u, turn in builtup.turns(le.path):
+        for k, _, _ in cracks:
             page.ax.plot(*P(*le.path[k, :2]), "v", ms=4, mfc="w", mec="k", zorder=6)
-    key = [*(["o  a joint of the trailing edge, spliced"] if splices else []), *(["v  a crack in the leading-edge strip"] if le is not None and builtup.turns(le.path) else [])]
+    key = [*(["o  a joint of the trailing edge, spliced"] if splices else []), *(["v  a crack in the leading-edge strip"] if cracks else [])]
     page.text(P(hi, 0) + [0, -0.3], ";  ".join(key))
     y_top = float(P(hi, 0)[1]) - 0.75
     # The sharpest joint, from below and across
@@ -514,11 +521,11 @@ def sheet_edge_strips(params, perf, ctx):
         along = (b - a) / np.linalg.norm(b - a)
         J = lambda x, y: o + s5 * np.array([np.dot([x - at[0], y - at[1]], along), np.dot([x - at[0], y - at[1]], [along[1], -along[0]])])  # noqa: E731  # From below: along the splice, aft up
         page.text((dr.EDGE + 0.3, y_top), f"Joint at rib {i}, turn {abs(worst['turn']):.1f} deg, from below, 5:1 (aft up)", weight="bold")
-        for part, far in ((strips[i - 1], 0), (strips[i], 1)):
+        for part, far in ((next(p for p, run in zip(strips, runs) if run["last"] == i), 0), (next(p for p, run in zip(strips, runs) if run["first"] == i), 1)):
             shape = assembly.part_shape(part)
             xy = np.unique(np.round([v.toTuple()[:2] for v in shape.Vertices()], 6), axis=0)
             near = xy[np.argsort(np.linalg.norm(xy - at[:2], axis=1))[:4]]
-            d = (part.path[1] - part.path[0])[:2] * (1 if far else -1)
+            d = (part.path[1] - part.path[0] if far else part.path[-2] - part.path[-1])[:2]
             d = d / np.linalg.norm(d)
             corners = [near[np.argmin(near[:, 0])], near[np.argmax(near[:, 0])]]
             page.polygon([J(*corners[0]), J(*corners[1]), J(*(corners[1] + 17 * d)), J(*(corners[0] + 17 * d))], fill="#a8a8a8", lw=dr.THIN * 1.5, zorder=3)
@@ -527,7 +534,7 @@ def sheet_edge_strips(params, perf, ctx):
         across = np.array([along[1], -along[0]]) * w / 2
         page.polygon([J(*(a - across)), J(*(b - across)), J(*(b + across)), J(*(a + across))], fill="#555555", lw=dr.OUTLINE, zorder=5)
         page.dimension(J(*(a + across)), J(*(b + across)), 0.35, f"splice {2 * worst['arm']:.0f}, its middle on the joint", text_side=1)
-        page.text(J(x_end - 6, ribs[i] + 0.8), "rib's tail", size=dr.FONT - 0.5)
+        page.text(J(x_end - 6, ribs[i] + t_rib / 2 + 0.4), "rib's tail", size=dr.FONT - 0.5)
         # Across, 10:1
         s10, st = 10 / dr.IN, builtup.station(params, ribs[i])
         x_te = float(st.to_half(np.array([st.c, 0.0]))[0])
@@ -550,17 +557,17 @@ def sheet_edge_strips(params, perf, ctx):
         y_top = o[1] - s5 * 9.0 - 0.3
     header = ["length", "from rib", "to", "middle", "front edge", "aft edge", "inner end", "outer end"]
     rows = []
-    for k, p in enumerate(strips):
+    for k, (p, run) in enumerate(zip(strips, runs)):
         q = _strip_edges(p)
-        rows.append([f"T{k + 1}", k, k + 1, f"{q['middle']:.1f}", f"{q['front']:.1f}", f"{q['aft']:.1f}", *(f"{a:.1f}" for a in q["ends"])])
+        rows.append([f"T{k + 1}", run["first"], run["last"], f"{q['middle']:.1f}", f"{q['front']:.1f}", f"{q['aft']:.1f}", *(f"{a:.1f}" for a in q["ends"])])
     pages = [page]
     table = [(header, rows, "Trailing-edge lengths [mm]; ends: degrees off square")]
     if splices:
         table.append((["joint at rib", "turn deg", "splice", "MPa in it", "margin", "MPa in glue", "margin"],
                       [[q["rib"], f"{q['turn']:+.1f}", f"{2 * q['arm']:.0f}", f"{q['stress'] / 1e6:.0f}", f"{q['margin']:.1f}", f"{q['bond_stress'] / 1e6:.1f}", f"{q['bond_margin']:.2f}"] for q in splices],
                       "Splices (turn: + aft, going outboard)"))
-    if le is not None and builtup.turns(le.path):
-        table.append((["crack", "from the root", "turn deg"], [[k + 1, f"{u:.1f}", f"{a:+.1f}"] for k, (_, u, a) in enumerate(builtup.turns(le.path))],
+    if cracks:
+        table.append((["crack", "from the root", "turn deg"], [[k + 1, f"{u:.1f}", f"{a:+.1f}"] for k, (_, u, a) in enumerate(cracks)],
                       f"Leading-edge strip, {le.length():.1f} long: cracks"))
     room = max(1, int((y_top - page.bottom - 0.6) / dr.LINE))
     for first in range(0, max(len(t[1]) for t in table), 10**9 if len(rows) <= room else 60):  # Many bays: tables on sheets of their own
@@ -575,8 +582,11 @@ def sheet_edge_strips(params, perf, ctx):
             if part:
                 dr._table(page, (x, y_top), head, part, title=title)
             x += max(dr._table_width(head, body), len(title) * dr.CHAR) + 0.5
-    if splices:
-        _note(pages[0], (dr.EDGE, pages[0].bottom + 0.35), ["Splices: " + builtup.splice_note(params) + "."], 150)
+    notes = ["Splices: " + builtup.splice_note(params) + "."] if splices else []
+    if through := [(k + 1, run) for k, run in enumerate(runs) if run["last"] > run["first"] + 1]:
+        notes.insert(0, "Uncut: " + "; ".join(f"T{k} springs into place through {sequence.ribs_named(range(run['first'] + 1, run['last']))}, at {run['sideways']:.0%} of the moment that would buckle it sideways "
+                                              f"before the film is on, and turns no rib's tail by more than {max(run['twist'] * jig.TWIST[0], 0.01):.2f} deg" for k, run in through) + ".")
+    _note(pages[0], (dr.EDGE, pages[0].bottom + 0.35), notes, 150)
     return pages
 
 
@@ -590,17 +600,17 @@ def sheet_propeller(params, perf, ctx):
     page.heading("The folding propeller: bought blades and spinner on a printed hub",
                  "Buy HyperFlight's blades HF55X33 (5.5 x 3.3 in, a pair) and spinner SG-SPINNER (25.5 mm, for 1.5 mm pins and 4.1 mm roots), which encloses the motor. Print the hub (its STL):\n"
                  "the spinner is made to screw to a motor's face, which this motor, with its bare shaft, does not have.")
-    shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"]}
+    shapes = {p.name: pod.along_shaft(params, assembly.part_shape(p)) for p in ctx["parts"] if p.group in ("propeller", "bought", "printed", "fastening") and p.frame == "airplane"}
     _, z_m, x_nose = pod.motor_axis(params)
     s = 1 / dr.IN
     fills = dict(propeller_blade_1="#c8c8c8", propeller_blade_2="#c8c8c8", spinner_yoke="#e8c0a0", propeller_hub="#b03030", motor="#d0d0ff", pod_shell_top="#b6d7a8", blade_elastic_top="#b03030")
     o = np.array([dr.EDGE + 1.2 - s * (x_nose - 30), page.top - 4.2])
     Q = _draw(page, [(shapes[k], f) for k, f in fills.items()], "top", o, s)
-    page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, 1:1: open under power; dashed: folded back in the glide", weight="bold")
+    page.text((dr.EDGE + 0.3, page.top - 0.95), "From above, square to the shaft, 1:1: open under power; dashed: folded back in the glide", weight="bold")
     hub = shapes["propeller_hub"].BoundingBox()
     x_pin = pod.pin_x(params)
     fold = pod.fold_angle(params)
-    for blade in pod.folded_blades(params).values():
+    for blade in (pod.along_shaft(params, q) for q in pod.folded_blades(params).values()):
         page.ax.add_collection(LineCollection([Q(e) for e in visible_edges(blade, "top")], colors="k", linewidths=dr.THIN * 1.5, linestyles=[(0, (4, 2))], zorder=9))
     long = pod.folding_blade_diameter / 2 - pod.blade_hinge
     r = pod.folding_blade_diameter / 2
@@ -634,6 +644,8 @@ def sheet_propeller(params, perf, ctx):
         "- Blades: their curved faces forward, on 1.5 mm pins, free to swing. In the glide they lie back against the shell; under power they swing out",
         f"- Drawn from HyperFlight's sizes and photographs, twisted to their pitch of {pod.folding_blade_pitch:.1f} mm: outlines and the spinner's depth are good to some 10 %",
         "- One loop of elastic thread (red) round both roots, across the spinner, folds them: the motor has no brake, and the air of a glide does not lift a hanging blade",
+        *([f"- The shaft leans {pod.motor_lean(params):g} deg from the boom, down in front: stopped upright, the blade on top lies {pod.fold_angle(params, 90.0):.0f} deg off it, the one under the belly {pod.fold_angle(params, -90.0):.0f}, both on the shell. "
+           + f"The spinner's rim turns {geo.spinner_gap * MM:g} ahead of the shell's front all round"] if pod.motor_lean(params) else []),
         "- Balance it on the shaft before the first run, and stay out of its plane"], 88)
     return [page]
 
@@ -649,7 +661,7 @@ def sheet_tail_linkage(params, perf, ctx):
     n2 = next((k for k in (2, 1.5) if (bb.xlen + 12 + wide.ylen) * k / dr.IN < 6.9 and (wide.ylen + wide.zlen) * k / dr.IN < 5.6), 1)
     page = dr.Page("Detail: tail adapter and linkage", dr.TABLOID, f"{n2:g}:1; horn 4:1")
     page.heading("Tail adapter, straps and linkage: " + sequence.linkage_text(params),
-                 "The print sets the panels' angles; the glass straps carry their load round the boom. Each rod pushes and pulls its ruddervator: there are no springs.")
+                 "The print sets the panels' angles; the glass straps carry their load round the boom.\nEach rod pushes and pulls its ruddervator: there are no springs.")
     glass = "#7fc4dc"
     x0, x1 = bb.xmin, bb.xmax
     s = n2 / dr.IN
@@ -659,6 +671,8 @@ def sheet_tail_linkage(params, perf, ctx):
     Q = _draw_faceted(page, shapes, "side", o, s)
     page.text((dr.EDGE + 0.5, page.top - 0.72), f"Side view, {n2:g}:1", weight="bold")
     page.dimension(Q([x0, bb.zmin]), Q([x1, bb.zmin]), -0.2, f"{x1 - x0:.1f}", text_side=1)
+    x_e = tail.print_front(params)
+    page.leader(Q([x_e, zb + a["bore_radius"]]), Q([x0 - 12, zb + 0.55 * (top - zb)]), "E: the guides are\nmeasured from here")
     xs = tail.strap_stations(params)
     page.dimension(Q([xs[0], bb.zmin]), Q([xs[1], bb.zmin]), -0.5, f"straps {xs[1] - xs[0]:.1f}", text_side=1)
     o = np.array([dr.EDGE + 0.9 - s * (x0 - 12), Q([0, bb.zmin])[1] - 1.05 - s * wide.ymax])
@@ -688,7 +702,8 @@ def sheet_tail_linkage(params, perf, ctx):
         rows = [[names[k], f"{c['tension']:.2f}", *(f"{c[p]:.1f}" for p in ("strap", "wrinkle", "lap", "boom", "peel"))] for k, c in m["cases"].items()]
         y_below = dr._table(page, (ox - s * wide.ymax, y_table - dr.LINE * 10.2), ["strength / load", "N/mm", "pulled", "pressed", "lap", "at boom", "peel, no strap"], rows)
         peel = min(c["peel"] for c in m["cases"].values())
-        _note(page, (ox - s * wide.ymax, y_below - 0.05), ["Strength over load: below 1 fails." + (f" With no strap the panels peel out of the sockets ({peel:.1f}): this is why the straps are there." if peel < 1 else "")], 62)
+        _note(page, (ox - s * wide.ymax, y_below - 0.05), ["Strength over load: below 1 fails." + (f" With no strap the panels peel out of the sockets ({peel:.1f}): this is why the straps are there." if peel < 1 else ""),
+                                                                      f"On the boom, one ring of glue, {tail.glue_ring:g} long, at the adapter's front, dry thread behind it: it holds {m['sleeve']:.1f} times the most that both panels twist it by, and lets go when warmed."], 62)
     # Horn: a section across the hinge, 4:1, in the panel's frame (x aft of the hinge, z into the V)
     s4 = 4 / dr.IN
     t, h = tail.panel_thickness(params), float(tail.hinge_x(params))
@@ -765,7 +780,9 @@ def sheet_tail_linkage(params, perf, ctx):
         w = tail.guide_length / 2
         page.polygon([R([x - w, zb + 2]), R([x + w, zb + 2]), R([x + w, z + 1.1]), R([x - w, z + 1.1])], lw=dr.THIN, fill=FILL["printed"], zorder=5)
     page.line([R(q) for q in line[:, [0, 2]]], color="#303030", lw=1.0, zorder=6)
-    page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image. Measure the guides' places ahead of the tail adapter's front edge", weight="bold")
+    page.line([R([x_e, zb - 4]), R([x_e, zb + 14])], color=dr.DIM, lw=dr.THIN, zorder=7)
+    page.text(R([x_e, zb + 15]), "E", ha="center", weight="bold")
+    page.text((dr.EDGE + 0.4, yr + 0.72), f"The right rod's run, side view, 1:{n:g}; the left's is its mirror image. Measure the guides' places from the tail print's foremost edge, E", weight="bold")
     ahead = {f"guide {k + 1}": f"\n{v:.1f} ahead" for k, v in enumerate(tail.guide_distances(params))}
     marks = [(line[0, 0], "servo", "left"), *[(x, f"wing mount, {k}", "center") for x, k in zip(tail.rod_passage(params)[0][::2], ("front", "rear"))], *[(x, f"guide {k + 1}", "center") for k, x in enumerate(guides[:, 0])], (line[-1, 0], "horn", "right")]
     ends = [-np.inf, -np.inf]  # Of each row of labels: a label that would touch its neighbour goes a row lower
@@ -785,7 +802,7 @@ def sheet_tail_linkage(params, perf, ctx):
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)
         notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "
-                  f"an upper bound), and {q['friction']:.2f} of friction, bent as it is: 1.5 times the most is the servos' test, {tail.servo_test_load(params, perf):.0f} g. Between guides it buckles at {q['buckling']:.2f} N",
+                  f"an upper bound), and {q['friction']:.2f} of friction, bent as it is. The servos' test, {tail.servo_test_load(params, perf):.0f} g, is 1.5 times {max(q['full'], q['dive']):.2f} N and the friction, the most within the flying limits; full throw at the dive speed, which they rule out, would ask {1.5 * (q['dive_full'] + q['friction']) / hw.g * 1e3:.0f} g. Between guides it buckles at {q['buckling']:.2f} N",
                   f"- Free play {q['play']:.2f} deg of the ruddervator, if each hole is {tail.hole_play:g} mm wider than its wire (judged). At the dive speed the rod gives {q['give']:.1f} deg"]
     _note(page, (dr.EDGE, min(page.bottom + 0.3, low)), notes, 118)
     return [page]
@@ -822,7 +839,10 @@ def sheet_jig_section(params, perf, ctx):
     rests = jig._rests(params, rails)
     for rest in rests:
         k = int(np.argmin(np.abs(rest.y - y)))
-        page.polygon(Q(rest.sections[k]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
+        page.polygon(Q(rest.sections[k]), fill="#f3dfd0", lw=dr.THIN, zorder=1)  # Beside the rib's pocket, whose floor is cut
+        floor = rest.slots[1 - len(rest.y) + 1].BoundingBox().zmin  # The pockets are its last cuts, one a rib from the root
+        a, b_ = rest.sections[k][:, 0].min(), rest.sections[k][:, 0].max()
+        page.polygon(Q([[a, zb], [b_, zb], [b_, floor], [a, floor]]), fill=FILL["printed"], lw=dr.THIN * 1.5, zorder=2)
     for _, pts in pieces:
         page.polygon(Q(pts), fill=FILL["balsa"], lw=dr.THIN, zorder=3)
     dr._draw_layers(page, layers, Q)
@@ -835,7 +855,7 @@ def sheet_jig_section(params, perf, ctx):
         spots.append((name, [float(rail.x_center(y)), zb + 1.5]))
     spots.append(("spar caps and web", [st.x_spar, float(st.to_half(np.array([st.xs, st.cap_frame(True)[0][1]]))[1])]))
     if rests and rests[0].y[-1] >= y:
-        spots.append(("trailing-edge strip on its rest, which has a pocket under each rib for the splice", [float(rests[0].x_center(y)), zb + 6]))
+        spots.append(("trailing-edge strip on its rest, which has a pocket under each rib for the splice or the bottom cap's end", [float(rests[0].x_center(y)), zb + 6]))
     dr._balloons(page, [(Q(p), t) for t, p in spots], page.top - 0.75, dr.EDGE + 0.2, Q([0, zb - 4])[1] - 0.35)
     # The root, from behind: the fence, the leaning rib
     s2 = 2 / dr.IN

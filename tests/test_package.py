@@ -10,14 +10,14 @@ pytest.importorskip("cadquery")
 
 from feather import design as d  # noqa: E402
 from feather import drawings  # noqa: E402
-from feather.cad import bom, package  # noqa: E402
+from feather.cad import bom, package, pod, wing_mount  # noqa: E402
 from feather.cad.parts import FlatPart  # noqa: E402
 
 
 
 def load():
     """Wing A as solved on 2026-12-30."""
-    return d.load_params(Path(__file__).resolve().parents[1] / "designs/feather_A.json")
+    return d.load_params(Path(__file__).resolve().parents[1] / "designs/feather.json")
 
 
 def _square(name, group, size=10.0):
@@ -75,7 +75,7 @@ def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
     p["riblet_spacing"] = p["rib_spacing"] / max(1, round(p["rib_spacing"] / 0.04))
     parts, _ = drawings.package_parts(p)
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
-    mats = nesting.nest([q for q in parts if isinstance(q, FlatPart)])
+    mats = nesting.nest(bom.with_spare_ribs(parts))
     sheets = [r for k, r in rows.items() if k.startswith("balsa sheet")]
     assert sum(r["quantity"] for r in sheets) >= sum(m.sheets_used() for m in mats) + len(sheets)
     caps = [q.length() for q in parts if isinstance(q, StockPart) and q.group == "spar_cap" for _ in range(bom.copies(q))]
@@ -84,12 +84,14 @@ def test_stock_to_buy_covers_the_parts(name, bays, span, tmp_path):
     assert "trial joint" in cap["stock"] and max(caps) < bom.CARBON_LENGTH
     films = sum(bom.copies(q) for q in parts if q.group == "film")
     assert next(r for k, r in rows.items() if k.startswith("Mylar"))["quantity"] > films
-    assert any(k.startswith("hardwood strip") for k in rows) and any(k.startswith("carbon plate") for k in rows)
+    assert any(k.startswith("hardwood strip") for k in rows) and any(k.startswith("7075-T6 aluminium plate") for k in rows)
     if p.get("vtail_skin") == "glass":
         wing = 2 * 0.06 * span if name.startswith("H") else 0.0  # Its nose's, both surfaces of some 60 mm at the least
         assert float(next(r for k, r in rows.items() if "E-glass" in k)["quantity"]) > wing + sum(q.area() * bom.copies(q) for q in parts if q.group == "vtail_skin") * 1e-6
     table = next(r for r in bom.tools(p) if "joining" in r["parts"])
     assert float(table["size_mm"].split(" x ")[0]) >= p["span"] * 1e3
+    straight = next(r for r in bom.tools(p) if r["parts"].startswith("straightedge"))
+    assert f"{bom.joining_length(p):.0f} mm" in straight["size_mm"] and any("alcohol" in r["parts"] for r in bom.consumables(p))
     out = list(csv.DictReader(open(bom.write_csv(bom.bom_rows(parts), tmp_path / "bom.csv", None, bom.stock_to_buy(p, parts)))))
     assert sum(r["group"] == "stock to buy" for r in out) == len(rows)
 
@@ -98,12 +100,42 @@ def test_every_flown_part_has_a_line_to_buy(wing_a):
     """The stock list is built from the flown parts: each printed plastic, tape, rubber and wire has its line, and a part of a stuff that has none stops the package."""
     p, parts = wing_a
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
-    for word in ("PETG filament", "LW-PLA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
+    for word in ("PETG filament", "LW-PLA filament", "LW-ASA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
         assert any(k.startswith(word) or word in k for k in rows), word
-    assert rows["M2 x 3 heat-set insert, 3.2 across"]["stock"].endswith(": 2") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    same = wing_mount.layout(p)["insert"]["front"] == pod.hatch_insert(p)[1]  # As long as the hatch's, if the pylon has the room
+    assert rows["M2 x 3 heat-set insert, 3.2 across"]["stock"].endswith(": 2" if same else ": 1") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    # The spares are in what to buy, and in no row or mass of the airplane
+    spares = {r["parts"]: r for r in bom.spares(p, parts)}
+    ribs = [q for q in parts if q.group == "rib"]
+    assert spares["ribs, one whole set"]["quantity"] == sum(bom.copies(q) for q in ribs) and spares["tail panels, one pair"]["quantity"] == 2
+    assert {r["use"] for r in spares.values()} == {"spare"} and "wing_mount" in spares and not any(r["use"] == "spare" for r in bom.bom_rows(parts))
+    from feather.cad import nesting
+    mats = [m for m in nesting.nest(bom.with_spare_ribs(parts)) if any(k.part.group == "rib" for k in m.placed)]
+    codes = [k.code for m in mats for k in m.placed]
+    assert len(set(codes)) == len(codes) == 2 * spares["ribs, one whole set"]["quantity"] and {"S" + c for c in codes if c[0] == "R"} == {c for c in codes if c[0] == "S"}
+    thick = next(r for k, r in rows.items() if k.startswith(f"balsa sheet, {ribs[0].thickness:.2f} mm"))
+    assert thick["quantity"] > sum(m.sheets_used() for m in mats)
     odd = FlatPart(name="odd_plate", group="brace", material="unobtainium", thickness=1.0, density=1e3, outline=np.array([[0.0, 0], [1, 0], [0, 1]]), grain=None)
     with pytest.raises(ValueError, match="odd_plate"):
         bom.stock_to_buy(p, [*parts, odd])
+
+
+def test_a_weak_joint_or_mount_stops_the_package(tmp_path, monkeypatch):
+    """No package of a design whose root joint or wing mount is under the margin asked: it names the part and writes nothing, but for a study that says so."""
+    from feather.cad import builtup, wing_mount
+
+    p = d.load_params(Path(__file__).resolve().parent / "data" / "A_gentle_small.json")
+    assert package.weak_parts(p, {}) == [] and "TOO WEAK" not in builtup.brace_note(p)
+    brace, rows = builtup._brace(p), wing_mount.margins(p)
+    monkeypatch.setattr(builtup, "_brace", lambda params: {**brace, "plate_margin": 1.24})
+    monkeypatch.setattr(wing_mount, "margins", lambda *_: [{**rows[0], "margin": 0.97}, *rows[1:]])
+    assert "TOO WEAK" in builtup.brace_note(p)
+    with pytest.raises(ValueError, match="the brace's plate, margin 1.24, at least 1.25.*" + rows[0]["part"] + ".*0.97"):
+        package.build(p, {}, tmp_path / "x")
+    assert not (tmp_path / "x").exists()
+    monkeypatch.setattr(drawings, "package_parts", lambda params: ([], True))  # Past the check, a study goes on
+    with pytest.raises(RuntimeError, match="stand-ins"):
+        package.build(p, {}, tmp_path / "x", weak=True)
 
 
 def test_lengths_are_cut_from_what_is_sold():

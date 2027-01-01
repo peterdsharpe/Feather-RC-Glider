@@ -196,12 +196,17 @@ def _construction(dsn, perf) -> dict:
     def outline(af, chord):
         return (chord * onp.array(af.to_airfoil(n_coordinates_per_side=100).coordinates, dtype=float)).round(6).tolist()
 
+    def rib(k, chord):  # Its lower edge, behind the spar, its own
+        x = (1 - onp.cos(onp.linspace(0, onp.pi, 100))) / 2
+        lower = onp.stack([x, cs.wing_lower_side(params, eta[k], x)[0]], axis=1)
+        return (chord * onp.vstack([airfoil[k].upper_coordinates(x)[::-1], lower[1:]])).round(6).tolist()
+
     air = d.air_sections(params)
     sections = {}
     for where, k in (("root", 0), ("tip", len(eta) - 1)):
         c = float(chords[k])
         sections[where] = dict(
-            chord=c, eta=float(eta[k]), rib=outline(airfoil[k], c), air=outline(air[k], c), x_spar=x_spar * c,
+            chord=c, eta=float(eta[k]), rib=rib(k, c), air=outline(air[k], c), x_spar=x_spar * c,
             cap_width=sec["cap"]["width"], stack=float(onp.ravel(sec["stack"])[k]),
             z_cap_top=float(onp.ravel(sec["z_cap_top"])[k]), z_cap_bottom=float(onp.ravel(sec["z_cap_bottom"])[k]),
             cap_layers=float(onp.ravel(sec["cap_layers"])[k]),
@@ -290,6 +295,12 @@ def _turn_stall(perf, L_stall: float, stall_at) -> dict:
     return dict(speed=speed, eta=float(r["eta_stall"]), half="inner" if float(r["right_stall"]) > 0.5 else "outer")
 
 
+def held_glides(perf) -> dict:
+    """The optimizer's own trims, at which it holds the modes and the margins: 'speed', 'alpha' and 'elevator' of the design point and the envelope's, slowest first."""
+    glides = sorted(zip([perf["speed"], *perf["envelope_speeds"]], [perf["alpha"], *perf["envelope_alphas"]], [perf["elevator"], *perf["envelope_elevators"]]))
+    return dict(zip(("speed", "alpha", "elevator"), map(list, zip(*glides))))
+
+
 def analyze_one(path: Path, data_dir: Path) -> str:
     """Every analysis that the page shows of the design at `path` (.json, its <name>.performance.json beside it), saved as
     <data_dir>/<name>.json. Each part that fails is recorded with its traceback, and the rest go on."""
@@ -357,12 +368,13 @@ def analyze_one(path: Path, data_dir: Path) -> str:
                                                             out[key]["n_crit"]) for key in ("polar", "polar_smooth")})
     run("stability_at_min_sink", lambda: {key: st.over_speed(dsn, {k: [v] for k, v in out[key]["min_sink"].items()}, out[key]["n_crit"])
                                           for key in ("polar", "polar_smooth")})
+    run("stability_at_glides", lambda: st.over_speed(dsn, held_glides(perf)))
 
     def power():
         speeds = perf["speed"] * onp.linspace(0.95, 2.6, 16)
         throttles = onp.round(onp.arange(1.0, 0.39, -0.1), 2)
         c = m.climb(dsn, speeds, throttles)
-        fastest, cheapest = m.best_climb_rate(c), m.least_energy_climb(c)
+        fastest, cheapest = m.best_climb_rate(c), m.least_energy_climb(c, m.HANDS_OFF_THROTTLE if params.get("motor_down") else 1.0)
         return dict(
             climb=c,
             fastest=fastest,

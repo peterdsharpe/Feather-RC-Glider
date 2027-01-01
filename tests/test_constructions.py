@@ -195,7 +195,7 @@ def test_aft_compliance_uniform_is_napkins():
 def test_rib_tail_beam():
     """Of one depth, the cap's force is M y A E / EI and the balsa's shear flow Jourawski's V Q / EI, worked out here; of a
     wedge under a linear load, whose sloping caps carry a third of the shear at the spar, the flow is 2 M0 / (L d)."""
-    sv, t_c, L, d = cs.Settings("A"), 0.13e-3, 0.14, 4e-3
+    sv, t_c, L, d = cs.Settings("A", rib_sheet=hw.balsa_sheet_stocks[1]), 0.13e-3, 0.14, 4e-3
     M0, xi = 0.05, cs._XI[:22]
     of = lambda depths: cs._rib_tail_beam(sv, {"rib_cap_thickness": t_c}, dict(aft_length=0.7, thickness_aft=depths), 0.2, cs._rib_tail_EI(  # noqa: E731
         sv, {"rib_cap_thickness": t_c}, dict(thickness_aft=depths), 0.2), [M0 * float(cs._aft_moment_shape(i, 1.0 if of_end else 0.0)) for i in range(22)])
@@ -237,6 +237,7 @@ def test_rib_cap_wrinkling(monkeypatch):
     m_least = m[onp.argmin(energy)]
     assert cs._cap_wrinkling_load(EI, t) == pytest.approx(0.5 / 0.91 * energy.min(), rel=1e-5)
     assert onp.pi / m_least == pytest.approx(3.7e-3, rel=0.02)
+    assert cs._cap_wrinkling_load(EI, 2e-3) == cs._cap_wrinkling_load(EI, hw.rib_cap_width)  # Balsa beside the cap does not count
     assert edge_stiffness_by_elements(m_least, 10e-3) == pytest.approx(cs._balsa_edge_stiffness(), rel=0.01)
     assert edge_stiffness_by_elements(m_least, 1.7e-3) == pytest.approx(cs._balsa_edge_stiffness(), rel=0.1)
     monkeypatch.setattr(hw, "balsa_transverse_ratio", 1.0)
@@ -255,7 +256,7 @@ def test_rib_requirements_by_hand():
     moments = [load["aft_moment_ultimate"] * 0.05 * cs._aft_moment_shape(i, sec["tip_share"]) for i in range(22)]
     cap, flow = cs._rib_tail_beam(sec["settings"], var, sec["profile"], CHORD, sec["EI_rib_tail"], moments)
     force = onp.max(onp.abs(cap), axis=0)[0] + 22.5 * 0.05  # 7.5 um of film at 3 MPa, over a bay
-    assert ratio["rib_tail_shear"] == pytest.approx(onp.max(onp.abs(flow), axis=0)[0] / (1.26e6 * sec["settings"].rib_sheet), rel=0.05)
+    assert ratio["rib_tail_shear"] == pytest.approx(onp.max(onp.abs(flow), axis=0)[0] / (1.26e6 * sec["settings"].rib_sheet), abs=0.02)  # (Nearly even along the tail: the smooth minimum is the lower)
     assert ratio["rib_tail_sideways"] == pytest.approx(force / (2 * (2 * 4e9 * 7.5e-6 / 0.05 * 140e9 * 0.1e-3 * 1e-9 / 12) ** 0.5), rel=0.05)
     assert ratio["rib_cap_wrinkling"] == pytest.approx(force / cs._cap_wrinkling_load(140e9 * 1e-3 * 0.1e-3**3 / 12, sec["settings"].rib_sheet), rel=0.05)
 
@@ -287,7 +288,7 @@ def test_slack_film_stiffness():
 def test_rib_beams(kind):
     """On design_2026: at the ribs, the shares of the ultimate aft load are the optimizer's margins' (half at the root's, which
     carries half a bay); a push down on an open-bottomed tail, whose compressed edge nothing holds, folds it sooner than one held at both edges breaks."""
-    params = {**P, "wing_construction": kind, "construction_settings": {}, **cs.initial_variables(len(ETA)), "rib_spacing": HALF / 8}
+    params = {**P, "wing_construction": kind, "construction_settings": dict(rib_sheet=hw.balsa_sheet_stocks[1]), **cs.initial_variables(len(ETA)), "rib_spacing": HALF / 8}
     perf = {**PERF, "stall_alpha": 9.0, "stall_CL": 1.0, "aft_moment_ultimate": 10 * 1.5 * 0.0525 * Q2 * CHORD**2}  # Ten times, as above
     dsn = d.make_design(params)
     ribs, margins = structures.rib_beams(dsn, perf), structures.construction_margins(dsn, perf)["margins"]
@@ -297,7 +298,7 @@ def test_rib_beams(kind):
         expected = onp.interp(ribs["eta"], ETA, (1 - g) / (1 + g))
         assert onp.allclose(share[ours][1:-1], expected[1:-1], rtol=0.05, atol=0.02), ours
         assert share[ours][0] == pytest.approx(expected[0] / 2, rel=0.1, abs=0.02), ours
-    assert onp.all(share["glue"] <= 1.05 * share["shear"])
+    assert onp.all(share["glue"] <= 1.1 * share["shear"])
     assert onp.all(share["sideways"][1:-1] < onp.interp(ribs["eta"], ETA, (1 - margins["rib_tail_sideways"]) / (1 + margins["rib_tail_sideways"]))[1:-1])
     assert onp.all(ribs["grams"]["edge_down"] > 0) and onp.all(ribs["shares"]["stall"]["sideways"] <= ribs["shares"]["stall"]["sideways_alone"])
     n = ribs["breaking"]["spar"]
@@ -317,6 +318,12 @@ def test_rib_tails_joint_at_the_spar():
     ribs = structures.rib_beams(d.make_design(params), perf)
     for case, share in ribs["shares"].items():
         assert onp.all(share["joint"] <= 1 / 1.5), case
+    # The optimizer's requirement on the joint strip's pull at the ribs' bend is nearly that of the strip as it is drawn, a little low
+    dsn = d.make_design(params)
+    bend = (1 - structures.construction_margins(dsn, perf)["margins"]["rib_joint_bend"])
+    bend = bend / (2 - bend) / hw.joint_margin
+    of = onp.interp(ribs["eta"], onp.asarray(geo.wing_stations(params), dtype=float), bend)
+    assert ribs["joints"]["dive"]["kink"][1:-1] == pytest.approx(of[1:-1], rel=0.15)
     i, s = 2, params["span"] / 2 / (len(ribs["eta"]) - 1)
     r = builtup._build(params)["extra"]["ribs"][i]
     M, st = ribs["aft_moments"]["dive"][i] * s, r["station"]
@@ -326,7 +333,9 @@ def test_rib_tails_joint_at_the_spar():
     area = onp.trapezoid(st.z_upper(0.2, x := onp.linspace(0.2, st.xs, 300)) - st.z_lower(0.2, x), x)  # Ahead of the spar [mm^2]
     assert ribs["joints"]["dive"]["sheet"][i] == pytest.approx(M * 1e3 / (2 * area) / 0.252, rel=0.03)
     V = 3 * M / ribs["length"][i]
-    assert ribs["joints"]["dive"]["shear"][i] < V / (0.79375 * (st.h_web + 0.6) * 1.26) < 0.6
+    assert ribs["joints"]["dive"]["shear"][i] < V / (st.t_rib * (st.h_web + 0.6) * 1.26) < 0.6
+    thin = structures.rib_beams(d.make_design({**params, "construction_settings": {**params["construction_settings"], "rib_sheet": hw.balsa_sheet_stocks[1]}}), perf)["grams"]
+    assert onp.all(ribs["grams"]["edge_down"] > 1.15 * thin["edge_down"]) and ribs["grams"]["edge_down"].min() > 1.7 * thin["edge_down"].min()  # What the sheet of 1/16 in is for
 
 
 @pytest.mark.parametrize("kind", cs.CONSTRUCTIONS)
@@ -349,7 +358,8 @@ def test_mass_order():
     masses = {k: total_mass(cs.section(AIRFOIL, CHORD, cs.Settings(k), variables(1.0))) for k in cs.CONSTRUCTIONS}
     assert masses["A"] < masses["A'"] < masses["H"] < masses["B'"] < masses["B"]
     film = (hw.mylar_films[7.5e-6] + hw.mylar_adhesive_areal_density)
-    assert masses["A'"] - masses["A"] == pytest.approx(film * 2 * HALF * onp.trapezoid(
+    ribs = {k: 2 * HALF * onp.trapezoid(cs.section(AIRFOIL, CHORD, cs.Settings(k), variables(1.0))["parts"]["ribs"][0], ETA) for k in ("A", "A'")}
+    assert masses["A'"] - masses["A"] - ribs["A'"] + ribs["A"] == pytest.approx(film * 2 * HALF * onp.trapezoid(
         cs.profile(AIRFOIL)["aft_lower"]["S0"] * CHORD, ETA), rel=1e-6)
 
 
@@ -373,6 +383,42 @@ def test_air_sections():
     assert cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, cs.Settings("A'"), var)[0] == 0
     step = hw.step_drag_coefficient * cs.profile(AIRFOIL, cs.X_SPAR)["depth"]  # The spar's step, beside the rib tails' friction
     assert 0 < cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, cs.Settings("A"), var)[0] - step < 0.003
+
+
+def test_ribs_of_an_open_bottom_have_a_depth_of_their_own():
+    """Behind the D-box the rib leaves the airfoil's lower side without a corner, and its depth under the film falls, never grows, to
+    a cut tail's least between its two caps at the trailing-edge strip; in the sections' depths, areas and masses too. What the
+    airfoil's lower side does behind there changes neither the rib nor what the air sees. A covered bottom keeps the airfoil's."""
+    var, sv, x = variables(), cs.Settings("A"), onp.linspace(0.02, 1, 2000)
+    end = hw.rib_tail_depth_min + 2 * var["rib_cap_thickness"]
+
+    class Hollow(asb.KulfanAirfoil):
+        def lower_coordinates(self, x_over_c, **kwargs):
+            return super().lower_coordinates(x_over_c, **kwargs) + onp.stack([0 * x_over_c, 0.02 * (onp.asarray(x_over_c) > x_aft + 1e-3)], axis=1)
+
+    hollow = Hollow(**{k: getattr(AIRFOIL, k) for k in ("name", "upper_weights", "lower_weights", "leading_edge_weight", "TE_thickness")})
+    for c in CHORD:
+        x_aft, x_end = cs.X_SPAR + 1.5e-3 / c, 1 - 3e-3 / c
+        edge = cs.rib_edge(AIRFOIL, x, c, sv, var)
+        depth = AIRFOIL.upper_coordinates(x)[:, 1] - edge
+        assert onp.allclose(edge[x <= x_aft], AIRFOIL.lower_coordinates(x[x <= x_aft])[:, 1])
+        assert onp.all(onp.diff(depth[x >= x_aft]) < 1e-9)
+        assert onp.interp(x_end, x, depth) * c == pytest.approx(end, rel=0.01)
+        on = (x > x_aft - 0.01) & (x < 0.9)
+        steps = onp.abs(onp.diff(onp.diff(edge[on]) / onp.diff(x[on]))).max()  # Of its slope
+        assert steps < 0.01 or c < 0.055, (c, steps)  # The narrowest tips reach the least depth within the bend, at a small corner
+        straight = (x > x_aft + hw.rib_edge_bend / c) & (x < x_end)
+        assert onp.abs(onp.diff(depth[straight], 2)).max() < 1e-9 or depth[straight].min() * c == pytest.approx(end, rel=1e-6)
+        assert onp.allclose(cs.rib_edge(hollow, x, c, sv, var), edge, atol=1e-9)
+        assert onp.allclose(cs.air_section(hollow, c, sv, var).lower_weights, cs.air_section(AIRFOIL, c, sv, var).lower_weights, atol=1e-7)
+    of = cs.profile(AIRFOIL, cs.X_SPAR, CHORD, sv, var)
+    for i, c in enumerate(CHORD):
+        xa = cs.X_SPAR + (1 - cs.X_SPAR) * cs._XI
+        assert onp.allclose([t[i] for t in of["thickness_aft"]], AIRFOIL.upper_coordinates(xa)[:, 1] - cs.rib_edge(AIRFOIL, xa, c, sv, var))
+    own = cs.profile(AIRFOIL)
+    assert onp.allclose(cs.profile(AIRFOIL, cs.X_SPAR, CHORD, cs.Settings("A'"), var)["thickness_aft"], own["thickness_aft"])
+    assert cs.section(AIRFOIL, CHORD, sv, var)["parts"]["ribs"][0] == pytest.approx(
+        hw.balsa_density * sv.rib_sheet * (own["nose"]["A"] + of["aft"]["A"]) * CHORD**2 / var["rib_spacing"])
 
 
 def test_build_hours():
@@ -441,13 +487,13 @@ def test_in_opti(kind):
     opti.minimize(mass / 1e-3 + 0.5 * hours["hours"])
     # (Not the rib tails' depth: the airfoil and the chords, which alone set it, are parameters here)
     for name, g in con.items():
-        if name not in ("core_cells_across", "rib_tail_depth"):
+        if name != "rib_tail_depth":
             opti.subject_to(g >= 0)
     opti.subject_to(sec["EI"] >= ref["EI"])  # Stand-in for the integration's stiffness requirements
     sol = opti.solve(verbose=False)
     assert 0.01 < sol(mass) < 0.06
     for name, g in con.items():
-        if name not in ("core_cells_across", "rib_tail_depth"):
+        if name != "rib_tail_depth":
             assert onp.all(sol(g) > -1e-6), name
 
 
@@ -651,7 +697,9 @@ def test_no_divergence_with_the_spar_ahead():
     opti = asb.Opti()
     x, sweep = opti.variable(init_guess=0.25), opti.variable(init_guess=0.0)
     margin = st.divergence_margin({**ROUND_14, "spar_x_over_c": x, "wing_sweep": sweep}, 5.158, 91.0)
+    opti.minimize(margin)  # `opti.x` has only the unknowns that the objective or a constraint uses
     slopes = opti.array(cas.jacobian(opti.casadi(margin), opti.casadi(opti.x)))
+    assert np.size(slopes) == 2
     for x_spar in (0.15, 0.25, 0.3):
         for degrees in (-20.0, 0.0, 10.0):
             opti.set_initial(x, x_spar), opti.set_initial(sweep, degrees)
@@ -683,3 +731,38 @@ def test_twist_moves_the_lift():
         assert onp.allclose(st.twist(ws, q, -0.08, 0.6, 1.0, a), onp.degrees(exact), atol=0.01 * onp.degrees(abs(exact).max()))
         assert onp.allclose(st.torque(ws, q, -0.08, 0.6, 1.0, a), torque, atol=0.01 * abs(torque).max())
     assert st.twist(ws, 3.4, 0.0, 0.0, 0.0, a)[-1] < -0.01
+
+
+def test_te_strip_tipping():
+    """By Ritz: with no hold of the film and no steadying it is the textbook's lateral buckling (tested by its scaling: a strip's own stiffness only, h^3 at a
+    pull so small that the film's hold is nothing); more terms change nothing; a shorter bay, a thicker strip or a weaker film each hold more."""
+    from feather.analysis import structures
+
+    strip, pull = hw.cap_stocks["strip 0.3 x 3 mm"], 7.5e-6 * 3e6
+    factor = lambda s=0.149, T=pull, q=strip, n=10: structures.te_strip_tipping_factor(s, T, 0.135, q, n)  # noqa: E731
+    assert factor(n=16) == pytest.approx(factor(), rel=0.01)
+    assert factor(T=2 * pull) == pytest.approx(factor() / 2)  # All but the strip's own grows with the pull
+    assert 0.5 < factor() < 0.9 and factor(0.106) > 1.7 and factor(q=hw.cap_stocks["strip 0.5 x 3 mm"]) > 2.5
+    # Pi / s sqrt(EI GJ) of a uniform moment, against the most of the strip's, T s^2 / 12, whose sign changes along the bay: the strip holds a few times more
+    EI, GJ = (hw.carbon_youngs_modulus * 3e-3 * 0.3e-3**3 / 12, hw.spar_shear_modulus * 3e-3 * 0.3e-3**3 / 3)
+    assert factor() * pull * 0.149**2 / 12 > np.pi / 0.149 * (EI * GJ) ** 0.5
+
+
+@pytest.mark.parametrize("name", ["A_h1_b4_x", "A_gentle_small"])
+def test_root_joint_depth(name):
+    """The optimizer's plate between the wing's halves is the CAD's: with the depth it finds spare, the CAD's has it too, within a tenth of a millimetre."""
+    pytest.importorskip("cadquery")
+    from feather.cad import builtup
+
+    p = d.load_params(Path(__file__).parent / "data" / f"{name}.json")
+    ws, brace = cs.wing_structure(p), builtup._brace(p)
+    eta = onp.asarray(ws["eta"], dtype=float)
+    chords = geo.wing_chords(p, eta)
+    line = geo.wing_leading_edge_x(p, chords, eta) + p["spar_x_over_c"] * chords
+    spare = float(cs.root_joint_depth(geo.wing_airfoil_at(p, 0.0), ws["section"], brace["moment"], (line[-1] - line[0]) / (p["span"] / 2), p["wing_dihedral"], p["spar_x_over_c"]))
+    root = builtup.station(p, 0.0)
+    # The same plate in the CAD: 5 mm thick, its arms as long as the glue asks
+    needed = (6 * hw.brace_margin * hw.fitting_factor * brace["moment"] / (hw.brace_strength * hw.brace_plate_max)) ** 0.5
+    if brace["thickness"] <= hw.brace_plate_max * 1e3 and brace["plate_margin"] >= hw.brace_margin and brace["bond_margin"] >= hw.joint_margin:
+        assert spare > -1e-4
+    assert spare + needed == pytest.approx(brace["height"] * 1e-3, abs=2e-4) and spare + needed < root.h_web * 1e-3

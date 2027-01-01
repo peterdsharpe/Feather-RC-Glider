@@ -3,7 +3,7 @@ The airplane as the simulator flies it, from the design: `sim/assets/flight-tabl
 
     /path/to/svg.sh -c 8 -m 16G 'python -W ignore sim/tables/aero.py .scratch/flight-tables.bin.gz' && mv .scratch/flight-tables.bin.gz sim/assets/
 
-Everything comes from `designs/feather_A.json`, its `.performance.json` and `feather`'s models: the sections that the air sees, by NeuralFoil
+Everything comes from `designs/feather.json`, its `.performance.json` and `feather`'s models: the sections that the air sees, by NeuralFoil
 (turbulent under the wing behind the spar), over the full circle; the masses and stiffnesses; the pod, by its outline; the motor, the cell and
 the propeller; the limits. The file: the length of a JSON header (u32, little-endian), the header, and the tables, i16, one after another, in
 the order of the header's "tables". `sim/flight/src/airplane/tables.rs` reads it.
@@ -28,7 +28,7 @@ from feather.analysis import structures
 from aerosandbox.aerodynamics.aero_3D.aero_buildup_submodels.fuselage_aerodynamics_utilities import jorgensen_eta
 
 ROOT = Path(__file__).resolve().parents[2]
-DESIGN = ROOT / "designs" / "feather_A.json"
+DESIGN = ROOT / "designs" / "feather.json"
 
 ### The tables' axes. Angles of attack: fine where the lift jumps (cl 0.7 to 0.9 within a degree)
 ALPHA = np.concatenate([np.arange(-180, -30, 7.5), np.arange(-30, -14, 2.0), np.arange(-14, 16, 0.25), np.arange(16, 30, 2.0), np.arange(30, 180.1, 7.5)])

@@ -1,6 +1,6 @@
 """The airplane as the simulator draws it, from a design package's own CAD meshes:
 
-    uv run --with fast-simplification python sim/tables/model.py [build/feather-A/analysis/page.json]
+    uv run --with fast-simplification python sim/tables/model.py [build/feather/analysis/page.json]
 
 reads the parts as the page's 3D view has them (`make_package.cad_mesh`) and writes sim/assets/model-feather.bin.gz: one list of vertices with
 normals, texture coordinates and what moves each, near and far; and what it takes to move them (the hinges, the horns' pins, the propeller's
@@ -327,7 +327,7 @@ def save(name, write):
 
 
 def main():
-    source = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "feather-A" / "analysis" / "page.json"
+    source = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "feather" / "analysis" / "page.json"
     page = json.loads(source.read_text())
     design = page["designs"][page["order"][0]]
     mesh = design["mesh"]

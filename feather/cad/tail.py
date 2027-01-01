@@ -20,7 +20,7 @@ boom, level over it through the wing mount's passages (`rod_passage`) and printe
 against one side of the guides, without play. Its ends are of music wire, bent through the horn's and the servo's holes; a V in
 the front one, squeezed or opened with pliers, sets the length.
 
-The mount is the tail adapter of `geometry.vtail_adapter`: a printed LW-PLA sleeve over the rear end of the boom,
+The mount is the tail adapter of `geometry.vtail_adapter`: a printed LW-ASA sleeve over the rear end of the boom,
 which stops at the hinge line, with a socket for each panel's root tab, as deep as the tab and as long as the fixed
 part's root chord. The print is only the jig that sets the panels' angles, faired round below and ramped in front so that
 nothing catches grass. The load goes past it in two plies of glass (`strap_paths`): one from each panel's outer face under the
@@ -85,6 +85,7 @@ trim_step = 0.035  # Of the rod, a click of the transmitter's trim: 0.5% of the 
 
 ### Mount, in mm (its wall, bore and sockets from `geometry.vtail_adapter`)
 slot_clearance = hw.vtail_socket_clearance * MM  # Of each socket on the sheet's thickness, total
+glue_ring = 10.0  # Of the epoxy round the boom, along it, at the front of the sleeve alone: warmed, or cut round, it lets go; behind it dry thread takes up the play (judged; `strap_margins`)
 adapter_ramp = 8.0  # Of the fairing ahead of the sockets, down to the boom (judged)
 
 ### Straps, in mm: one ply each of the wing's glass cloth, its threads along and across the strap (`hardware.glass_ply`)
@@ -568,8 +569,13 @@ def servo_test_load(params: dict, perf: dict) -> float:
 
 
 def guide_distances(params: dict) -> onp.ndarray:
-    """How far ahead of the tail adapter's front edge each guide's middle is [mm], front to rear: the adapter is glued before them, the wing's mount after."""
-    return adapter(params)["x_front"] - pushrod_guides(params)[:, 0]
+    """How far ahead of the tail adapter's foremost edge (`print_front`) each guide's middle is [mm], front to rear: the adapter is glued before them, the wing's mount after."""
+    return print_front(params) - pushrod_guides(params)[:, 0]
+
+
+def print_front(params: dict) -> float:
+    """x of the tail adapter's foremost edge [mm], where its ramp meets the boom: the one that a rule can be laid against."""
+    return adapter(params)["x_front"] - adapter_ramp
 
 
 def loose_guides(params: dict, slid: float = 0.0) -> list:
@@ -709,7 +715,7 @@ def parts(params: dict) -> list:
     bb = _transformed(mount, bed).BoundingBox()
     bed[:3, 3] = [-(bb.xmin + bb.xmax) / 2, -(bb.ymin + bb.ymax) / 2, -bb.zmin]
     out.append(SolidPart(
-        name="vtail_mount", group="printed", material="LW-PLA", density=hw.lw_pla_density, shape=mount,
+        name="vtail_mount", group="printed", material="LW-ASA", density=hw.lw_asa_density, shape=mount,
         mirrored_twin=False, frame="airplane", printed=True, print_placement=bed, label="Tail adapter",
     ))
     for name, (shape, area) in straps(params).items():
@@ -925,7 +931,7 @@ def strap_margins(params: dict, dive_speed: float) -> dict:
     first at 2 m/s (judged: a hard arrival) and the boom gives. The straps' parts, for each case: `strap`, the ply in tension; `wrinkle`, the pressed
     one on the panel's foam, sharing with the panel's own skin; `lap`, the ply's glue on the panel over `strap_lap`, as shear in its core; `boom`, what
     the bend round the sleeve pulls off or presses on the boom. `peel`: what the bare cheek would have, without straps, at 1.5 N/mm (judged). `sleeve`:
-    the glue round the boom, both panels turning the same way at the `flight` load, as the rudder does.
+    the ring of glue round the boom (`glue_ring`), both panels turning the same way at the `flight` load, as the rudder does.
     """
     q, x = _adapter_layout(params), strap_stations(params)
     width, t = x[1] - x[0], panel_thickness(params)
@@ -955,7 +961,7 @@ def strap_margins(params: dict, dive_speed: float) -> dict:
                                   lap=core["compressive_strength"] * (strap_lap / MM) / pull, boom=bond_strength * q["outer_radius"] / MM / pull,
                                   peel=1.5e3 / (moment / ((q["tab_length"]) / MM) / ((t + q["wall"]) / MM)))
     torque = 2 * lift * center
-    out["sleeve"] = bond_strength * 2 * onp.pi * (q["bore_radius"] / MM) ** 2 * (q["tab_length"] / MM) / torque
+    out["sleeve"] = bond_strength * 2 * onp.pi * (q["bore_radius"] / MM) ** 2 * (glue_ring / MM) / torque
     return out
 
 
@@ -964,7 +970,7 @@ def vtail_parts(params: dict) -> dict:
     from feather.cad.pod import pla_density  # Here, as pod imports this module
 
     return {
-        "vtail_mount": (vtail_mount(params), hw.lw_pla_density),
+        "vtail_mount": (vtail_mount(params), hw.lw_asa_density),
         "vtail_horn_right": (vtail_horn(params, 1), pla_density),
         "vtail_horn_left": (vtail_horn(params, -1), pla_density),
         **{f"pushrod_guide_{k + 1}": (pushrod_guide(params, *at), pla_density) for k, at in enumerate(pushrod_guides(params))},

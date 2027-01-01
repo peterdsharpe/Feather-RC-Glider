@@ -112,9 +112,9 @@ def stock_shape(part: StockPart) -> cq.Shape:
     `up`), as a compound of straight pieces."""
     path = onp.asarray(part.path, dtype=float)
     if part.ends is not None:  # Mitred: its edges run on to the planes that cut it
-        d = (path[1] - path[0]) / onp.linalg.norm(path[1] - path[0])
+        steps = onp.diff(path, axis=0) / onp.linalg.norm(onp.diff(path, axis=0), axis=1)[:, None]
         wires = []
-        for p, up, n in zip(path, part.up, part.ends):
+        for p, up, n, d in zip(path, part.up, [part.ends[0], *(steps[:-1] + steps[1:]), part.ends[1]], [steps[0], *steps]):
             up = up - onp.dot(up, d) * d
             up = up / onp.linalg.norm(up)
             side, (w, h) = onp.cross(up, d), part.section

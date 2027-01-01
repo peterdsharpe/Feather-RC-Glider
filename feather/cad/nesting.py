@@ -539,7 +539,8 @@ def key(mats) -> list:
 
 def advice(mat: Mat) -> list:
     """Lines on how to load a mat and where it leaves Cricut's own limits (`hw.cricut_wood` and what follows it)."""
-    lines = [f"wood {mat.size[0]:.0f} x {mat.size[1]:.0f} mm on the mat, sheets " + ", ".join(f"{w:.0f}" for w in mat.sheet_widths)
+    used = mat.sheet_widths[:max(p.sheet for p in mat.placed) + 1] if mat.placed else mat.sheet_widths  # (The mat takes more than the parts need)
+    lines = [f"{len(used)} sheet{'s' if len(used) > 1 else ''} of wood on the mat, side by side, {mat.size[0]:.0f} long and " + ", ".join(f"{w:.0f}" for w in used)
              + f" mm wide from y = 0, all four sides taped (at most 6 mm of tape on the wood); every cut {EDGE:.2f} mm inside its sheet"]
     if not on_cricuts_list(mat.thickness):
         lines.append(f"{mat.thickness:.2f} mm balsa is not on Cricut's list for the knife blade: try one part first, or cut them all by "

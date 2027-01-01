@@ -121,12 +121,17 @@
     const out = [];
     const pts = items.map(it => {
       for (let k = it.ys.length - 1; k >= 0; k--) {
-        if (ok(it.ys[k]) && ok(it.xs[k]) && inside(it.ys[k], yRange) && inside(it.xs[k], xRange)) return { it, x: it.xs[k], y: it.ys[k] };
+        if (!(ok(it.ys[k]) && ok(it.xs[k]) && inside(it.ys[k], yRange) && inside(it.xs[k], xRange))) continue;
+        // A line that goes on past the plot's right edge has its label there, clear of the lines
+        const x = it.xs[k + 1], y = it.ys[k + 1], edge = Math.max(...xRange);
+        if (!(ok(x) && ok(y) && x > edge)) return { it, x: it.xs[k], y: it.ys[k] };
+        const at = it.ys[k] + (y - it.ys[k]) * (edge - it.xs[k]) / (x - it.xs[k]);
+        return { it, x: edge, y: Math.min(Math.max(at, Math.min(...yRange)), Math.max(...yRange)) };
       }
       return null;
     }).filter(Boolean);
-    // The focus first, so that it keeps its place
-    pts.sort((p, q) => (q.it.bold ? 1 : 0) - (p.it.bold ? 1 : 0));
+    // The focus first, so that it keeps its place; then from the top down, so that labels stand in the order of their lines
+    pts.sort((p, q) => (q.it.bold ? 1 : 0) - (p.it.bold ? 1 : 0) || q.y - p.y);
     for (const p of pts) {
       const X = (p.x - xRange[0]) / (xRange[1] - xRange[0]) * plotW;
       const Y = (p.y - yRange[0]) / (yRange[1] - yRange[0]) * panelPx;
@@ -418,11 +423,13 @@
     dbox_shear_buckling: ['D-box shear buckling', 'D-box: its sheets must not buckle in shear between riblets under the torque at the dive speed, up to which its torsional stiffness is counted'],
     rib_tail_depth: ['rib tails, thinnest cut', 'Rib tails: the thinnest that can be cut over their depth (a judged limit of the Cricut)'],
     rib_tail_strength: ['rib tails', 'Rib tails: bending strain under the aft section’s ultimate load'],
+    rib_joint_bend: ['rib joint, strip off its bend', 'Rib joints: the carbon strip that joins a rib’s tail to the spar pulls off the balsa where it turns behind the spar, at the aft section’s ultimate load, with the factor of 1.5 asked of a judged strength'],
     rib_tail_shear: ['rib tail shear', 'Rib tails: shear in the balsa between the two caps, at the aft section’s ultimate load'],
     rib_cap_wrinkling: ['rib cap wrinkling', 'Rib caps: the compressed one rippling on the balsa’s edge, under the aft section’s ultimate load and the film’s pull'],
     rib_tail_sideways: ['rib tails sideways', 'Rib tails: folding sideways at the aft section’s ultimate load, the compressed top edge held by the taut film'],
     covering_taut_1g: ['top film taut, 1 g', 'Top film: its shrink pre-strain exceeds the bending strain at 1 g'],
     te_strip_strength: ['TE strip', 'Trailing-edge strip: strength between ribs under the films’ pull'],
+    te_strip_tipping: ['TE strip tipping', 'Trailing-edge strip: tipping over and warping between ribs under the film’s pull, with a factor of 1.5'],
     te_strip_buckling: ['TE strip buckling', 'Trailing-edge strip: buckling between ribs, held by the films, under their spanwise pull'],
     nose_skin_wrinkling: ['nose ply wrinkling', 'Nose ply: face wrinkling on the foam, at the ultimate load'],
     face_wrinkling: ['face wrinkling', 'Skins: face wrinkling on the core, at the ultimate load'],
@@ -649,7 +656,7 @@
           const cr = crossing(coords);
           if (cr) div.insertAdjacentHTML('beforeend', `<p class="meta"><span class="b">The wing’s ${end} airfoil’s surfaces cross</span> from x/c ${f(cr[0], 2)} to ${f(cr[1], 2)}: its thickness there is negative.</p>`);
         }
-        div.insertAdjacentHTML('beforeend', `<p class="meta">Between the root and the tip, each station’s airfoil is the two blended linearly in eta, the fraction of the half-span.</p>`);
+        div.insertAdjacentHTML('beforeend', `<p class="meta">Between the root and the tip, each station’s airfoil is the two blended linearly in eta, the fraction of the half-span.${['A', 'H'].includes(d.params.wing_construction) ? ` Behind the spar, at ${f(100 * d.params.spar_x_over_c, 0)}% of the chord, the bottom is open: no skin and no air follows the lower line there. It only stands for the ribs’ lower edge, which is straighter (Drawings, Ribs).` : ''}</p>`);
         return;
       }
       const cross = crossing(g.wing_airfoil);
@@ -1052,7 +1059,7 @@
       if (tube) for (const k of [2, 3]) panels[k].ann.push(label(1, 1, 'failure', t.b, { xref: 'domain', xanchor: 'right', yanchor: 'bottom' }));
       chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 140 : 160 });
       const n = s.load_factor || {};
-      div.insertAdjacentHTML('beforeend', `<p class="meta">The right half of the wing as a cantilever under the min-sink lift distribution (LiftingLine) times the load factor, less its own weight. Limit load factor ${f(n.n_limit, 2)} (stall at ${f(n.speed, 1)} m/s: ${f(n.n_stall, 2)}; 3 m/s gust: ${f(n.n_gust, 2)}), times 1.5 for the ultimate load.${tube ? ` Spar strength: ${f(SPAR_STRENGTH / 1e9, 2)} GPa, the flexural minimum of pultruded carbon.` : ''} Tip deflection at 1 g: ${f(1e3 * s.one_g.tip_deflection, 1)} mm.${s.one_g.sheet_buckling_load_factor != null ? ` The D-tube’s sheet buckles at ${f(s.one_g.sheet_buckling_load_factor, 2)} g where the spar runs (as a curved panel, after Bruhn C9): whole at 1 g, where it stiffens the wing, and buckled at the ultimate load, where the spar carries the bending alone.` : ''}</p>`);
+      div.insertAdjacentHTML('beforeend', `<p class="meta">The right half of the wing as a cantilever under the min-sink lift distribution (LiftingLine) times the load factor, less its own weight. Limit load factor ${f(n.n_limit, 2)} (stall at ${f(n.speed, 1)} m/s: ${f(n.n_stall, 2)}; a 3 m/s gust: ${n.n_gust >= n.n_stall ? 'as much, for it stalls the wing' : f(n.n_gust, 2)}), times 1.5 for the ultimate load.${tube ? ` Spar strength: ${f(SPAR_STRENGTH / 1e9, 2)} GPa, the flexural minimum of pultruded carbon.` : ''} Tip deflection at 1 g: ${f(1e3 * s.one_g.tip_deflection, 1)} mm.${s.one_g.sheet_buckling_load_factor != null ? ` The D-tube’s sheet buckles at ${f(s.one_g.sheet_buckling_load_factor, 2)} g where the spar runs (as a curved panel, after Bruhn C9): whole at 1 g, where it stiffens the wing, and buckled at the ultimate load, where the spar carries the bending alone.` : ''}</p>`);
     });
     if (isNew(d)) block(el, '<h2>The wing’s members</h2>', div => {
       if (!d.construction) { div.insertAdjacentHTML('beforeend', na(d, 'construction', 'The members’ margins')); return; }

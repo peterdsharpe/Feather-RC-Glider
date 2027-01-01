@@ -1,5 +1,6 @@
 """The design package (make_package.py): the 3D view's meshes, the folder, and the analyses at a design's own speeds."""
 
+import ast
 import base64
 import copy
 import dataclasses
@@ -378,9 +379,12 @@ def test_page_is_one_offline_file(tmp_path, monkeypatch):
     assert shown["designs"]["x"]["note"] == "</script>"
     assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]
     before_scripts = html[: html.index("<script>")]  # What a slow line and a shared link show first
-    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather: a 1.50 m, 70 g RC motor-glider</title>" in html
-    assert all(q in before_scripts for q in ("about 0.20 m/s", "It has not been built or flown yet", "about 0.25 m/s", 'property="og:image" content="https://'))
-    assert '<img class="hero"' not in html  # No picture in the folder
+    line = "A 1.50 m, 70 g electric RC glider, designed for the lowest sink rate"
+    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather</title>" in html and f'name="description" content="{line}"' in html
+    assert 'property="og:image" content="https://' in before_scripts
+    top = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[html.index("<main>") : html.index('<div role="tablist"')])).strip()
+    assert top == f"Feather {line}" and "<a " not in html[html.index("<main>") : html.index('<div role="tablist"')]  # Its name and one line, then the tabs
+    assert shown["designs"]["x"]["package"]["picture"] is None  # None in the folder
 
 
 def test_the_site_of_a_package(tmp_path, monkeypatch):
@@ -407,7 +411,7 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
         names = {q for q in z.namelist() if not q.endswith("/")}
         html = z.read("feather/index.html").decode()
     assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
-    assert '<img class="hero" src="feather.jpg" width="160" height="70"' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
+    assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
     assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "sim", "x"]
 
 
@@ -557,6 +561,96 @@ def test_hours_left_out_are_counted_from_the_parts():
     assert make_package.hours_left_out(dict(construction="H"), bom) == []
 
 
+def test_every_requirement_has_words(gentle):
+    """What the optimizer can ask, and each member of the wing, has words on the page; and a page that would show a variable's name is not written."""
+    tree = ast.parse((ROOT / "feather" / "design.py").read_text())
+    calls = [q for q in ast.walk(tree) if isinstance(q, ast.Call) and (ast.unparse(q.func) == "requirements.update" or any(k.arg == "design_confidence" for k in q.keywords))]
+    names = {k.arg for q in calls for k in q.keywords if k.arg} | {k.value for q in calls for w in q.keywords if w.arg is None for v in ast.walk(w.value) if isinstance(v, ast.Dict) for k in v.keys}
+    names |= {q.slice.value for q in ast.walk(tree) if isinstance(q, ast.Subscript) and ast.unparse(q.value) == "requirements" and isinstance(q.slice, ast.Constant)}
+    assert {"root_joint", "spiral", "wing_chords_concave", "vtail_aspect_ratio_max", "wing_divergence"} <= names and len(names) > 50
+    params, perf = gentle
+    members = structures.construction_margins(d.make_design(params), perf)["margins"]
+    data = dict(performance={f"multiplier_{k}": 0.0 for k in [*names, *(f"wing_{m}" for m in members), "wing_cap_compressive_strength_at_cap_ends"]}, construction=dict(members=dict(margins=members)))
+    assert make_package.unnamed(data) == []
+    data["performance"]["multiplier_flux_capacitor"] = 0.0
+    data["construction"]["members"]["margins"] = {**members, "gluon_field": 0.5}
+    assert make_package.unnamed(data) == ["flux_capacitor", "gluon_field"]
+
+
+def test_the_weakest_part_sets_the_limit_load():
+    """The load factor and the speed for full up elevator are those of the weakest part that carries a pull-up, the root joint and the wing's mount included."""
+    def pull(joint=1.6, mount=2.0, web=0.0):
+        full = dict(speed=[2.0, 4.0, 6.0, 8.0], load_factor=[1.0, 4.0, 9.0, 16.0])
+        return make_package.pull_up(dict(
+            structure=dict(full_elevator=full), construction=dict(members=dict(margins=dict(web_shear_strength=[web, 0.5], cap_buckling_on_web=[0.6, None]))),
+            package=dict(limits=dict(n_limit=5.3), joint=dict(plate_margin=1.25, plate_asked=1.25, bond_margin=joint, bond_asked=1.5), mount=dict(lift=dict(margin=mount)))))
+
+    held = pull()
+    assert held["limit_load"] == 5.3 and held["speed"] == pytest.approx(2 * 5.3**0.5) and held["members"][0]["share"] == pytest.approx(1.0)
+    assert pull(web=-0.002)["limit_load"] == 5.3  # Within the optimizer's tolerance
+    short, broken = pull(joint=1.2), pull(joint=0.75)
+    assert short["limit_load"] == pytest.approx(5.3 * 0.8) and short["members"][0] == dict(name="the root joint’s glue", share=pytest.approx(1.25), broken=False)
+    assert broken["limit_load"] == pytest.approx(2.65) and broken["members"][0]["broken"] and broken["speed"] == pytest.approx(2 * 2.65**0.5)
+    assert pull(mount=0.5)["limit_load"] == pytest.approx(2.65) and pull(web=-1 / 3)["limit_load"] == pytest.approx(2.65)
+    assert make_package.pull_up(dict(package={})) is None
+
+
+def test_the_stall_caps_a_gust():
+    """A gust lifts the wing no more than its stall lets it: the airplane is light, and the formula of a sharp gust alone gives several times that."""
+    perf = dict(CL=0.77, speed=2.34, wing_aspect_ratio=8.7, mass=0.067, wing_area=0.254)
+    loads = dict(distance_from_root=np.array([0.0, 0.3, 0.6]), CL_max=np.array([1.0, 1.0, 1.0]), CL=np.array([0.77, 0.77, 0.7]))
+    strong, weak = (structures.limit_load_factor(perf, loads, gust_velocity=v) for v in (3.0, 0.2))
+    assert strong["n_gust"] == strong["n_stall"] == pytest.approx(4 / 0.77) and 1 < weak["n_gust"] < weak["n_stall"]
+    assert strong["n_limit"] == max(strong["n_stall"], structures.N_LIMIT_MIN) and strong["gust_velocity"] == 3.0
+
+
+def test_the_page_s_mount_is_its_weakest_row():
+    pytest.importorskip("cadquery")
+    params = d.load_params(ROOT / "tests" / "data" / "A_h1_b4_x.json")
+    mount = make_package.mount(params, dict(dive_speed=10.0))
+    assert mount["lift"]["case"] == "lift" and mount["worst"]["margin"] <= mount["lift"]["margin"]
+    assert mount["worst"]["margin"] == pytest.approx(mount["worst"]["strength"] / mount["worst"]["load"])
+
+
+def test_errors_together_are_worse_than_each(gentle):
+    """Each row of `what_if` against the finished design, all of them at once, and the model's numbers back in place after."""
+    from feather import hardware as hw
+    from feather.analysis import performance
+
+    params, perf = gentle
+    kept = [copy.copy(v) for v in (hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area, hw.step_drag_coefficient)]
+    at = performance.optimum(params, "min_sink")
+    made = make_package.what_if(params, perf, at)
+    rows = {what: sink for what, _, sink, *_ in made}
+    assert [hw.exposed_drag_areas, hw.folding_propeller_drag_area, hw.pod_excrescence_drag_area, hw.step_drag_coefficient] == kept
+    worse = {k: v - at["sink_rate"] for k, v in rows.items()}
+    together, small = worse.pop(make_package.ALL_AT_ONCE), worse["Drag of the small parts, twice as much"]
+    # The parts' drag power over the weight, as the sink it adds
+    area = sum(kept[0].values()) + kept[1] + kept[2]
+    assert small == pytest.approx(0.5 * 1.225 * at["speed"] ** 3 * area / (perf["mass"] * 9.81), rel=0.25)
+    parts = [worse["Drag of the wing’s airfoils, +20%"], small, worse["A wing twice as heavy as the sum of its parts"], worse["Drag of the open bottom's step, high end of its range"]]
+    assert together == pytest.approx(sum(parts), rel=0.2) and together > max(parts)
+    # As little lift as was measured on the E387: it stalls faster, by the root of the lift, and the row says so beside the speeds flown
+    less, milder = (next(q for q in made if q[0] == what) for what in (make_package.LOW_LIFT_ROW, "Maximum lift of the wing’s airfoils, −10%"))
+    low = make_package.low_lift(made, perf, at)
+    assert "−28%" in less[0] and low == dict(share=0.66 / 0.92, stall=less[3], turn_stall=less[4], speed=at["speed"], turn_speed=perf["turn_speed"])
+    assert low["stall"] / milder[3] == pytest.approx((0.9 / low["share"]) ** 0.5, rel=0.04) and low["turn_stall"] > low["stall"] and less[2] > milder[2]
+    assert make_package.low_lift([], perf, None) is None
+
+
+def test_lift_farther_forward_diverges_sooner(gentle):
+    """As the root of the arm that it twists the wing by, or less: the swept spar's bending sheds load all the same."""
+    params, perf = gentle
+    at = {k: perf[k] for k in ("speed", "alpha", "elevator")}
+    ahead, same = (make_package.lift_ahead(params, at, by=x) for x in (0.03, 0.0))
+    assert 0.6 < ahead["divergence_speed"] / same["divergence_speed"] < 0.95
+
+
+def test_the_glides_that_hold_the_modes():
+    perf = dict(speed=2.4, alpha=6.0, elevator=7.0, envelope_speeds=[2.1, 4.7], envelope_alphas=[8.0, 2.0], envelope_elevators=[6.0, 10.0])
+    assert make_explorer.held_glides(perf) == dict(speed=[2.1, 2.4, 4.7], alpha=[8.0, 6.0, 2.0], elevator=[6.0, 7.0, 10.0])
+
+
 def test_soft_balsa_diverges_sooner(gentle, monkeypatch):
     """The page's divergence speed with softer balsa: its own method's, and the dive speed itself at the share it names."""
     from feather import hardware as hw
@@ -602,7 +696,20 @@ def test_box_twist_is_the_model_s(gentle):
     torque, length = t["weight"] / 1e3 * 9.81 * t["arm"] / 1e3, (y[t["outer"]] - y[t["inner"]]) / 1e3
     assert np.degrees(torque * length / ws["GJ"][0]) < t["twist"] < np.degrees(torque * length / ws["GJ"][-1])
     assert torque / 2 < 0.5 * float(np.min(2 * ws["section"]["cell_area"] * ws["section"]["dbox_shear_buckling_flow"]))  # Far from buckling its sheet
-    assert 0.04 < t["slower"][0.1] < 0.08 and t["slower"][0.4] > 1 - 1.4**-0.5
-    steps = sequence.build_sequence(params, perf)[0][1]
+    steps = next(steps for title, steps in sequence.build_sequence(params, perf) if title == "D-box and ribs")
     k = next(i for i, s in enumerate(steps) if s.startswith("Measure how stiff the closed D-box"))
-    assert steps[k - 1].startswith("Off the jig") and f"changes by {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]
+    assert steps[k - 1].startswith("Off the jig") and f"is {300 * np.radians(t['twist']):.0f} mm at most" in steps[k + 2]
+
+
+def test_hands_off_summary_counts_the_flights_that_stayed():
+    """Of the small pushes in calm air (the very smooth air is another air) and of the gusts' runs, how many flew on by themselves; and the saved design has its own."""
+    import hands_off_summary as h
+
+    trim = dict(speed=3.0, sink=0.22, elevator=4.61, rudder=0.0)
+    calm = {"bank +5": dict(fails=None), "speed -0.3": dict(fails="does not come back"), "very smooth": dict(fails=None)}
+    state = {"trim": trim, "calm": calm, "wind 2": dict(stay=3, sink=0.25, flights=[0] * 8), "wind 4": dict(stay=0, sink=0.5, flights=[0] * 8)}
+    out = h.summary({k: state for k in h.STATES})
+    assert out["fast"] == dict(trim, calm=[1, 2], wind_2=[3, 8], wind_4=[0, 8], sink_2=0.25, sink_4=0.5)
+    saved = json.loads((ROOT / "designs" / "feather.hands_off.json").read_text())
+    perf = json.loads((ROOT / "designs" / "feather.performance.json").read_text())
+    assert set(saved) == set(h.STATES) and saved["glide"]["speed"] == pytest.approx(perf["speed"], rel=0.02)  # Of this design, not of another

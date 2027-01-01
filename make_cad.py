@@ -7,7 +7,7 @@ Make all the CAD of a Feather design, and its exports to other aerodynamics tool
 A design of the constructions of 2026-12-27 (A, A', H, B', B) gets its whole CAD package, models and drawings, in
 build/cad/<name>/ (`feather.cad.package`, which says what is where). An earlier design writes to build/cad/
 (git-ignored): the wing half (STEP, STL), its foam-casting molds (STL), the printed parts and the whole airplane,
-the V-tail panel's cutting template, and the AVL and XFLR5 files. Defaults to the final design, designs/feather_A.json.
+the V-tail panel's cutting template, and the AVL and XFLR5 files. Defaults to the final design, designs/feather.json.
 """
 
 import sys
@@ -41,7 +41,7 @@ def main(argv=None):
     from feather.cad import assembly, molds, tail, wing
 
     argv = sys.argv[1:] if argv is None else argv
-    path = Path(argv[0]) if argv else ROOT / "designs" / "feather_A.json"
+    path = Path(argv[0]) if argv else ROOT / "designs" / "feather.json"
     params = d.load_params(path)
     print(f"Design: {path}")
     if d.is_2026_construction(params):  # The constructions of 2026-12-27: the whole CAD package (feather.cad.package)
