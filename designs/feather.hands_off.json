@@ -104,17 +104,18 @@
   "throttle": 0.6,
   "from_speed": 3.0,
   "trim_off": 1.0,
-  "peak": 28,
-  "nose": 15,
-  "slowest": 2.2,
-  "fastest": 4.9,
+  "peak": 27.6,
+  "nose": 16.5,
+  "slowest": 2.16,
+  "fastest": 4.89,
   "climb": 0.8,
-  "speed": 3.6,
+  "speed": 3.63,
   "wind_2": [
    8,
    8
   ],
+  "wind_2_stall": 2,
   "too_much": 3.5,
-  "without": 35
+  "without": 35.3
  }
 }
