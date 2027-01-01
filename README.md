@@ -12,23 +12,23 @@ print, the build in steps, and the analysis.
 
 | | |
 |---|---|
-| Span | 1.49 m along the wing, 1.46 m from tip to tip |
-| Wing | 0.245 m², aspect ratio 9.1, 195 mm of chord at the root and 93 mm at the tip, 3.8% to 2.7% thick |
+| Span | 1.49 m along the wing, 1.45 m from tip to tip |
+| Wing | 0.254 m², aspect ratio 8.7, 210 mm of chord at the root and 91 mm at the tip, 4.1% to 3.1% thick |
 | All-up mass | 67 g |
 | Least sink, straight | about 0.18 m/s, at 2.3 m/s |
-| Least sink in a 25° turn | about 0.26 m/s, with a radius of 2.0 m |
+| Least sink in a 25° turn | about 0.26 m/s, with a radius of 1.9 m |
 | Best glide | 14 : 1, at 2.8 m/s |
-| Climb | 1.7 m/s at full throttle; about 450 m in all from one charge at 60% throttle |
+| Climb | 1.5 m/s at full throttle; about 400 m in all from one charge at 60% throttle |
 | Power | EX1103 6000 kV motor, its shaft 9° down in front, folding 5.5 × 3.3 in propeller, one 300 mAh LiPo cell |
 | Control | The motor, and two ruddervators on the V-tail; nothing moves on the wing |
-| Work | About 15 hands-on hours for the wing; the tail and the pod are not estimated |
+| Work | About 18 hands-on hours for the wing; the tail and the pod are not estimated |
 
 The wing is built up: Cricut-cut balsa ribs and a closed nose of thin balsa sheet (the D-box) on a spar of
 carbon strips, with film on the top only. Behind the spar, the bottom is open. That saves a second film and the
 work of putting it on. The V-tail is a foam sandwich under glass, on a tapered carbon boom, and the pod is
 printed.
 
-![Mass by part: the wing 16.1 g, the V-tail 9.9 g, the motor and propeller 9.5 g, and so on](figures/mass.png)
+![Mass by part: the wing 17.5 g, the motor and propeller 9.5 g, the pod 8.7 g, the V-tail 8.3 g, and so on](figures/mass.png)
 
 ## Why a motor
 
@@ -51,8 +51,8 @@ the sum of:
 
 The last two are preferences. They are weights and not limits, so each has a price, and the best design moves when
 the physics models improve. The figure shows why the span needs so little weight: a longer wing sinks slower
-straight ahead and faster in the turn, and the mean of the two hardly changes above 1.4 m. (Its designs are from the
-round before the last corrections of mass and drag.)
+straight ahead and faster in the turn, and the mean of the two hardly changes above 1.4 m. (Its designs are from
+before the limits on handling and the last corrections of mass and drag.)
 
 ![Sink rate against span: falling in straight glides, rising in the turn, flat in the mean](figures/span.png)
 
@@ -60,10 +60,12 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 [feather/design.py](feather/design.py)):
 
 - **Glide:** a glide ratio of at least 6 from 0.9 to 2 times the speed of least sink, and in the turn.
-- **Stability and control:** a static margin of at least 8% at each speed checked, enough roll from the tail alone, and
-  a stall that starts inboard in straight flight.
+- **Handling:** it is to fly with the sticks held, so that the pilot can look for thermals. The static margin is at least
+  16%; the airplane comes back to its trimmed speed; a bank left alone fades; a wag of the tail dies out within a swing;
+  rudder hardly moves the nose up or down; and the stall starts inboard in straight flight. These limits cost about
+  3 mm/s of sink in the glide and 9 mm/s in the turn.
 - **Climb:** at least 1.5 m/s, and 300 m from one charge at full throttle.
-- **Strength:** 5.3 g with a factor of safety of 1.5, and no divergence below 1.2 times the dive speed (10.2 m/s).
+- **Strength:** 5.3 g with a factor of safety of 1.5, and no divergence below 1.2 times the dive speed (10.1 m/s).
 - **Stock that is sold:** sheets, strips, the boom, and the cell come in the sizes that shops have.
 
 ## How it is computed
@@ -73,7 +75,7 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
   the spar, where the bottom opens.
 - **Structure:** each spar cap, web, rib, and strip against its own ways to fail, along the span
   ([feather/constructions.py](feather/constructions.py)).
-- **Mass:** weighed parts where they are on hand, else geometry times density, and an allowance of 3.4 g for glue, joints,
+- **Mass:** weighed parts where they are on hand, else geometry times density, and an allowance of 3.6 g for glue, joints,
   and small parts. Data and sources are in [feather/hardware.py](feather/hardware.py).
 - **Propulsion:** a motor and battery model, with UIUC's measurements of similar propellers, 9 in across.
 
@@ -83,15 +85,15 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 
 | What | Why it is uncertain | What to do first |
 |---|---|---|
-| Airfoil drag | The wing flies at a Reynolds number of about 27,000, where NeuralFoil's error is not known. With 20% more drag, the least sink is 0.20 m/s | Time glides in calm air |
-| Servos | Their force is not published. Each must push 60 g over 6.6 mm; that is 1.5 times the computed load | Hang the weight on them before building anything |
+| Airfoil drag | The wing flies at a Reynolds number of about 28,000, where NeuralFoil's error is not known. With 20% more drag, the least sink is 0.20 m/s | Time glides in calm air |
+| Servos | Their force is not published. Each must push 30 g over 6.7 mm; that is at least 1.5 times the computed load | Hang the weight on them before building anything |
 | Root joint | The strength of its glue is an estimate | Load a trial joint until it breaks |
-| Wing twist in a dive | It diverges at 12.3 m/s, just above the 12.2 m/s asked. Balsa 25% softer lowers that to 10.4 m/s | Measure the finished D-box in twist |
-| Pitch stability | The static margin was held at the speeds checked. Near 2.6 m/s, between two of them, it falls to about 4%. At 2.8 to 2.9 m/s the nose can drift off its trim, by the model at most 0.5° | Correct early, with small inputs |
-| Weight | 5 g more costs 4 mm/s. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 11 mm/s | Weigh every part |
+| Wing twist in a dive | It diverges at 12.4 m/s, just above the 12.1 m/s asked. With balsa 25% softer, and the lift 3% of the chord farther forward, that is 8.4 m/s: so never faster than 6.9 m/s | Measure the finished D-box in twist |
+| Flying by itself | In the simulator it holds a glide at 3 m/s, a 25° turn, and a climb at 60% throttle with the sticks held, in calm air and in light wind (2 m/s). At full throttle it goes over, and at its least sink gusts stall it | Trim for 3 m/s in wind, and climb at 60% |
+| Weight | 5 g more costs 4 mm/s of sink. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 12 mm/s | Weigh every part |
 | Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
 
-The open bottom's drag is an estimate too, but over its likely range the least sink changes by about 5 mm/s. The
+The open bottom's drag is an estimate too, but over its likely range the least sink changes by about 4 mm/s. The
 [design's page](https://peterdsharpe.github.io/Feather-RC-Glider/#tab=assumptions) has the full list, with the flying limits and the build in steps.
 
 ## Using the code
