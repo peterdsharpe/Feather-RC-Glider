@@ -8,6 +8,7 @@ import re
 
 import numpy as np
 
+from feather import blades
 from feather import constructions as con
 from feather import design as d
 from feather import geometry as geo
@@ -130,7 +131,7 @@ def full_throttle_heat(params, perf) -> float:
     """What stays as heat in the motor, the ESC and the leads [W] at full throttle, at the speed of the design's own climb. The one number for it: the notes and the page."""
     from feather.analysis import mission
 
-    s = mission.powertrain(1.0, perf["climb_speed"], battery_resistance=hw.battery(params)["resistance"], folding=params["folding_propeller"])
+    s = mission.powertrain(1.0, perf["climb_speed"], battery_resistance=hw.battery(params)["resistance"], folding=blades.of(params))
     return float(s["motor_voltage"] * s["motor_current"] - s["shaft_power"])
 
 

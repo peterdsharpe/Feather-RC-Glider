@@ -7,6 +7,7 @@ takes, and how far the wing's twist is from running away.
 
 import numpy as np
 
+from feather import blades
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
@@ -203,7 +204,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict | Non
     V = np.linspace(0, FASTEST, 45)
     amplified = lambda divergence: [float(1 / (1 - (v / divergence) ** 2)) if v < 0.95 * divergence else None for v in V]  # noqa: E731
     speeds, gamma = np.array([[v, g] for v, g in zip(polar["speed"], polar["gamma"]) if g is not None]).T
-    thrust = mission.powertrain(np.ones(len(speeds)), speeds, battery_resistance=hw.battery(params)["resistance"], folding=params["folding_propeller"])["thrust"]
+    thrust = mission.powertrain(np.ones(len(speeds)), speeds, battery_resistance=hw.battery(params)["resistance"], folding=blades.of(params))["thrust"]
     chord, density = perf["wing_mac"], structure.RHO
     ratio = 2 * perf["mass"] / perf["wing_area"] / (density * chord * lf["lift_slope"])  # CS 22.341's mass ratio
     flight = sequence.flight_limits(params, perf)

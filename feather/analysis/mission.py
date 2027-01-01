@@ -37,6 +37,7 @@ import aerosandbox as asb
 import aerosandbox.numpy as np
 import numpy as onp
 
+from feather import blades as own_blades
 from feather import design as d
 from feather import hardware as hw
 from feather import propulsion
@@ -58,12 +59,14 @@ OUT = ROOT / "build" / "mission"
 def propeller_coefficients(J, rpm, folding=False):
     """
     CT and CP of the GWS EP-5030, or of the `folding` propeller, at advance ratio J = V / (n D) and speed `rpm`
-    (`feather.propulsion.propellers`).
+    (`feather.propulsion.propellers`), or of a design's own (`feather.blades.of`).
 
     Linear interpolation of the data; beyond the last point (the GWS's: J = 0.563), linear extrapolation, so
     that the thrust reaches zero (near J = 0.59) and turns negative (windmilling) past it.
     Below the data's rpm, CT is scaled by (rpm / data's)^0.1; CP is not.
     """
+    if isinstance(folding, dict):
+        return own_blades.coefficients(J, rpm, folding)
     _, data, data_rpm = propulsion.propellers[bool(folding)]
     J = onp.asarray(J, dtype=float)
 
@@ -95,7 +98,7 @@ def powertrain(
     The steady operating point of battery, ESC, motor and propeller, at a throttle (ESC duty cycle,
     0 to 1) and an airspeed [m/s]. Both may be arrays, which broadcast.
 
-    `battery_voltage` is the open-circuit voltage of the cell [V]; `folding`: with the folding propeller. The rpm at which the motor torque
+    `battery_voltage` is the open-circuit voltage of the cell [V]; `folding`: with the folding propeller, or a design's own (`feather.blades.of`). The rpm at which the motor torque
     [Drela] equals the propeller torque [UIUC] is found by bisection.
 
     For other drives (feather.review.propulsion): `motor_kv` [rpm/V] and `no_load_current` [A] of another motor, `diameter` [m] of a propeller of the same shape,
@@ -112,7 +115,7 @@ def powertrain(
         onp.asarray(throttle, dtype=float), onp.asarray(airspeed, dtype=float)
     )
     kv = motor_kv * np.pi / 30  # [rad/s/V]
-    D0 = propulsion.propellers[bool(folding)][0]
+    D0 = propulsion.diameter_of(folding)
     D = D0 if diameter is None else diameter
     resistance = motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
 
@@ -248,7 +251,7 @@ def climb(
     pod_drag = 0.5 * rho * V.ravel() ** 2 * (
         hw.pod_excrescence_drag_area + d.exposed_drag_area(dsn.params) + d.rib_drag_area(dsn.params, V.ravel()))
     power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"],
-                       folding=dsn.params["folding_propeller"])
+                       folding=own_blades.of(dsn.params))
     pod_drag = pod_drag + propulsion.stream_drag(dsn.params, power["thrust"].ravel())
     mass_props = dsn.mass_props_TOGW
     analysis = transition.wing_analysis(dsn.params, model_size=model_size)

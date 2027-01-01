@@ -9,7 +9,7 @@ Extra parameters (keys of `params`, besides those of `feather.geometry`):
     ballast_mass        [kg]
     ballast_x           [m]
     vtail_areal_density Of the V-tail panels, per unit of their area, all fittings included [kg/m^2]
-    folding_propeller   True for a folding propeller instead of the rigid GWS 5 x 3 (see `feather.hardware`)
+    folding_propeller   True for a folding propeller instead of the rigid GWS 5 x 3 (see `feather.hardware`; of its own size: `feather.blades`)
     wing_construction   One of `hardware.WING_CONSTRUCTIONS`
     spar_diameters      Outer diameter of the wing's spar at each station of the wing [m] (`feather.structure`)
     dtube_thickness     Of the balsa sheet of a built-up wing's D-tube [m]
@@ -19,6 +19,7 @@ Extra parameters (keys of `params`, besides those of `feather.geometry`):
 import aerosandbox as asb
 import aerosandbox.numpy as np
 
+from feather import blades
 from feather import constructions
 from feather import geometry as geo
 from feather import hardware as hw
@@ -84,7 +85,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     mass_props["motor"] = point(hw.motor_mass, **on_shaft(geo.motor_x))
     mass_props["motor_bolts"] = point(hw.motor_bolts_mass, x_nose)
     mass_props["propeller"] = point(
-        hw.folding_propeller_mass
+        blades.mass(params)
         if params["folding_propeller"]
         else hw.propeller_mass + hw.propeller_band_mass,
         **on_shaft(geo.folding_propeller_x if params["folding_propeller"] else geo.propeller_x),

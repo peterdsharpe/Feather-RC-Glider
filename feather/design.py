@@ -38,6 +38,7 @@ import numpy as onp
 
 import neuralfoil
 
+from feather import blades
 from feather import constructions
 from feather import geometry as geo
 from feather import handling
@@ -384,7 +385,7 @@ def parasite_drag_area(params: dict, speed=None):
     brick standing in the flow (see `feather.hardware`); what holds and moves the wing and the tail (`exposed_drag_area`); and at `speed` [m/s], the faces of a built-up wing's
     rib tails under an open bottom (`constructions.rib_drag_area`), in laminar skin friction.
     """
-    propeller = hw.folding_propeller_drag_area if params["folding_propeller"] else hw.propeller_drag_area
+    propeller = blades.folded_drag_area(params) if params["folding_propeller"] else hw.propeller_drag_area
     return propeller + hw.pod_excrescence_drag_area + exposed_drag_area(params) + rib_drag_area(params, speed)
 
 
@@ -520,6 +521,9 @@ class Settings:
     # The height that one charge climbs in still air: each climb at full throttle, followed by a glide at
     # minimum sink, the avionics on throughout. 200 m is four climbs to 50 m, about 20 minutes in still air.
     total_ascent_min: float = 200.0  # [m]
+    # The folding propeller's diameter, pitch and widest chord (`feather.blades`): sized by the optimizer, unless `held` names them, from the start's or those of today's blades;
+    # or the start's propeller as it is. What is sold is a blade: a diameter and a pitch, as its seller names them, and some 13 mm of chord
+    propeller_free: bool = False
     # The battery's capacity: sized by the optimizer, over the cells sold (`hardware.battery`), or held at the
     # start's (or the pack on hand, for a start without one)
     battery_free: bool = True
@@ -724,6 +728,15 @@ def _problem(
             p["spar_diameters"] = np.concatenate([spar, np.zeros(len(stations) - n_spar)])
             if p["wing_construction"] == "built_up":
                 variable("dtube_thickness", hw.dtube_thickness_min, 4e-3)
+        if settings.propeller_free:
+            if not p["folding_propeller"]:
+                raise ValueError("Only a folding propeller has a size to optimize")
+            start = {**blades.DEFAULTS, **start}
+            p.update({k: start[k] for k in blades.KEYS})
+            # The diameter to where the motor, still, keeps under the ESC's current; the chord to what still folds beside the pod; the rest keep the solver off nonsense
+            variable("propeller_diameter", 3 * 0.0254, 7 * 0.0254, scale=0.1)
+            variable("propeller_pitch", 1 * 0.0254, 6 * 0.0254, scale=0.05)
+            variable("propeller_chord", 6e-3, 14e-3, scale=0.01)
         variable("boom_scale", hw.boom_scale_min, 5)
         variable("x_nose", upper_bound=0)
         variable("x_tail", lower_bound=0.1)
@@ -943,7 +956,7 @@ def _problem(
     climb_airplane, climb_twist = flexed(climb_speed, climb_alpha, 1.0, g.get("climb_twist"))
     climb_camber = cambers[-1]
     climb, climb_rate, power = propulsion.climb(
-        opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed,
+        opti, design, analysis, folding=blades.of(p), airplane=climb_airplane, speed=climb_speed,
         extra_drag_area=rib_drag_area(p, climb_speed) + exposed_drag_area(p),
         extra_drag=lambda trim: induced_drag_correction(
             design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag,

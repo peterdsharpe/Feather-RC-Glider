@@ -78,6 +78,9 @@ propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
 # with the shaft 9 deg down and the pod 5 deg up (slender-wing lift and
 # its cross-flow, C_N = pi/2 AR a + 2 sin^2 a, 0.5 cm^2) and their friction.
 folding_propeller_mass = 4.2e-3 + 0.5e-3
+# A design with its own propeller (`feather.blades`) has HyperFlight's blades in proportion to their area, and a spinner printed in one piece with its yoke and its
+# hub: 1.5 g of solid PETG with a wall of 0.8 mm (1,214 mm^3, by feather/cad/pod.py, `_spinner`), 0.15 of hub, two steel pins of 1.5 x 8 mm, 0.2, and glue
+folding_blades_mass, folding_yoke_mass = 1.8e-3, 1.9e-3
 folding_propeller_drag_area = 0.6e-4
 # Of the pod, what AeroBuildup's smooth body leaves out: the air drawn through it to cool the motor and the ESC, which enters at the
 # spinner's holes and leaves at the pushrods' notch (some 0.3 cm^2 of stream, stopped inside: up to twice that in drag, but at a

@@ -29,6 +29,7 @@ import numpy as np
 import aerosandbox.tools.pretty_plots as p  # noqa: F401 (sets the repository's plot style)
 import aerosandbox.tools.units as u
 
+from feather import blades
 from feather import constructions
 from feather import design as d
 from feather import geometry as geo
@@ -287,7 +288,7 @@ def _airplane_points(dsn):
 def _propeller(dsn):
     """The propeller disk: its center (from the mass model) and radius [m]."""
     m = dsn.mass_props["propeller"]
-    diameter = propulsion.propellers[bool(dsn.params["folding_propeller"])][0]
+    diameter = propulsion.diameter_of(blades.of(dsn.params))
     return dict(center=np.array([m.x_cg, 0.0, m.z_cg], dtype=float), radius=diameter / 2)
 
 
@@ -604,10 +605,9 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
     y = side([0, 0, hi[2]])[1]
     T = hw.propeller_static_thrust_test
     if params["folding_propeller"]:
-        prop_text = (
-            f"{propulsion.folding_propeller_diameter / u.inch:g}x{propulsion.folding_propeller_pitch / u.inch:g} in "
-            f"folding prop\n(HyperFlight blades and spinner)"
-        )
+        size = {**blades.DEFAULTS, **{k: v for k, v in params.items() if k in blades.KEYS}}
+        bought = "HyperFlight blades and spinner" if params.get("propeller_diameter") is None else "printed spinner and yoke"
+        prop_text = f"{size['propeller_diameter'] / u.inch:.3g}x{size['propeller_pitch'] / u.inch:.3g} in folding prop\n({bought})"
     else:
         prop_text = (
             f"{hw.propeller_diameter / u.inch:g}x{hw.propeller_pitch / u.inch:g} in prop (rigid),\n"
