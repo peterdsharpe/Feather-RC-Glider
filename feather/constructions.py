@@ -1401,7 +1401,8 @@ def skin_end_constraints(params: dict, ws: dict, moment_1g, torque_dive, strip_f
     sec = section([geo.wing_airfoil_at(params, params.get("dbox_skin_end", 1.0))], at(ws["chord"]), ws["settings"], variables, params["spar_x_over_c"])
     moment = at(moment_1g)
     found = constraints(sec, variables, moment, 0 * moment, 0 * moment, 0 * moment, at(torque_dive), at(strip_force_1g))
-    return {f"{k}_at_skin_end": found[k] for k in ("dbox_buckling_1g", "dbox_shear_buckling")}
+    bare = 1 - variables_of(params)["skin_share"][-1]  # Of the tip's station: none is left outboard where the stronger skin runs to the tip, and the margin is 1
+    return {f"{k}_at_skin_end": 1 - bare * (1 - found[k]) for k in ("dbox_buckling_1g", "dbox_shear_buckling")}
 
 
 ##### The wing, for feather.design and feather.mass

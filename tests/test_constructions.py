@@ -862,6 +862,8 @@ def test_stronger_skin_ends():
     for k, v in ends.items():
         assert v[0] == pytest.approx(onp.interp(0.5, ws["eta"], bare_margins[k.removesuffix("_at_skin_end")]), abs=0.02)
     assert cs.skin_end_constraints(A_GENTLE, bare, moment, torque, strip) == {}
+    to_tip = skinned(A_GENTLE, 1.0, dbox_glass="both")
+    assert all(v[0] == pytest.approx(1) for v in cs.skin_end_constraints(to_tip, cs.wing_structure(to_tip), moment, torque, strip).values())
 
 
 def test_choices_that_no_part_has():
