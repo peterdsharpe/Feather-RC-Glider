@@ -6,7 +6,8 @@ Keep what the simulator's hands-off test found of a design beside it, as <design
 `result.json` is the --out of the flight simulator's sim/tables/hands_off.py, run on that design: each of five steady flights with the
 sticks held where they trim it, a minute at a time, in calm air after small pushes and in the gusts of 2 and 4 m/s of wind. `mix`, if it
 has one: the elevator [deg] to mix in with the throttle, the most with which it still climbs, the stick let go, its trim `trim_off` [deg]
-wrong; how high its nose goes (`peak`) and stays (`nose`); how fast it turns then (`turn` [deg/s], right positive); and the least that makes it dive (`too_much`).
+wrong; how high its nose goes (`peak`) and stays (`nose`); how fast it turns then (`turn` [deg/s], right positive); the least that makes it dive (`too_much`); and the most elevator
+with which it has a steady climb (`most`, trim and mix together).
 """
 
 import argparse

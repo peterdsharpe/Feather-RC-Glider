@@ -645,8 +645,8 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
 
 
 def _mix(params, hands_off=None) -> list:
-    """The steps for the throttle's mix to the elevator, if the simulator has flown one (`hands_off`: <design>.hands_off.json). It is not what the climb's trim asks beyond the glide's: the elevator of that climb
-    trims a faster one too, which does not hold, and with so much mix the airplane gets past it as the motor starts, and dives. Too little only lifts the nose."""
+    """The steps for the throttle's mix to the elevator, if the simulator has flown one (`hands_off`: <design>.hands_off.json). It is not what the climb's trim asks beyond the glide's: past the most
+    elevator that any speed asks for at that throttle (`most`) the airplane finds no steady flight, and dives, and the glide's trim may be wrong too. Too little only lifts the nose."""
     if params.get("motor_down") is None or not (hands_off or {}).get("mix"):
         return []
     m = hands_off["mix"]
