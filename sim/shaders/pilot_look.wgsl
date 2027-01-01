@@ -8,7 +8,7 @@ fn shown(v: Out, color: vec3f, cover: f32) -> Look {
 }
 fn sun_at(v: Out, n: vec3f) -> vec4f { // Its light, and the share that no shadow takes
   let light = sun_light(v.rel) * cloud_light(v.rel) * terrain_shadow(v.rel);
-  if (light.g <= 0.0) { return vec4f(0.0); }
+  if (light.g <= 0.0 || dot(n, globals.light.xyz) < -0.4) { return vec4f(light, 0.0); }
   return vec4f(light, sun_visibility(v.rel, n, vec2u(v.position.xy)));
 }
 
@@ -84,6 +84,11 @@ fn eye_light(v: Out) -> vec3f {
   return c;
 }
 
+@vertex fn vs_hair(v: Vertex) -> Out {
+  var o = placed(v);
+  o.sun = sun_visibility_simple(o.rel, normalize(o.normal), vec2u(0u));
+  return o;
+}
 fn hair_light(v: Out, t: Strand) -> vec3f {
   let view = normalize(-v.rel);
   let l = globals.light.xyz;
@@ -92,7 +97,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   n = normalize(n - way * dot(n, way));
   let across = cross(way, n);
   n = normalize(n + across * t.round_ * 0.5);
-  let sun = sun_at(v, n);
+  let sun = vec4f(sun_light(v.rel) * cloud_light(v.rel) * terrain_shadow(v.rel), v.sun);
   let open = v.tint.a;
   let tint = v.tint.rgb * v.tint.rgb * (0.7 + 0.6 * t.tone);
   let h = normalize(l + view);

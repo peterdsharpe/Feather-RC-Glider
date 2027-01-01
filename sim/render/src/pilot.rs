@@ -2,7 +2,7 @@
 //! thousand plain triangles. He watches his glider: the eyes go first, then the head, then the shoulders, and the feet last; he blinks, breathes, and
 //! shifts his weight now and then.
 
-use glam::{DMat4, DVec2, DVec3, Mat4, Vec3, Vec3Swizzles, Vec4};
+use glam::{DMat4, DVec2, DVec3, Mat4, Vec3, Vec4};
 
 use crate::{
     frame::{Frame, Layer, Layouts},
@@ -27,6 +27,9 @@ const HAIR: u8 = 8;
 const FINE: f32 = 11.0;
 /// And for the light of his skin and hair.
 const LOOKED_AT: f32 = 8.0;
+/// The same at the low level.
+const FINE_LOW: f32 = 6.0;
+const LOOKED_AT_LOW: f32 = 2.5;
 /// His eyes over the ground, and how near the camera may come to them before he is not drawn [m].
 const EYES: f64 = 1.66;
 const INSIDE: f32 = 0.22;
@@ -276,7 +279,8 @@ struct Show {
 }
 
 pub struct Pilot {
-    opaque: wgpu::RenderPipeline,
+    /// For the G-buffer: clothes and things, skin and eyes, hair and lashes.
+    opaque: [wgpu::RenderPipeline; 3],
     shadow: wgpu::RenderPipeline,
     skin: wgpu::RenderPipeline,
     hair: wgpu::RenderPipeline,
@@ -321,15 +325,15 @@ impl Pilot {
         ranges[2] = ((parts.indices.len() / 4) as u32, hull.1 + strand_indices.len() as u32);
         let attributes = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4, 2 => Unorm16x2, 3 => Unorm8x4, 4 => Unorm8x4, 5 => Snorm16x4];
         let buffer = Some(wgpu::VertexBufferLayout { array_stride: VERTEX as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes });
-        let draw = |label, source, layouts: &[&wgpu::BindGroupLayout], fs, into| {
-            gpu.draw(Draw { label, source, layouts, fs, buffers: std::slice::from_ref(&buffer), into, ..Default::default() })
+        let draw = |label, source, layouts: &[&wgpu::BindGroupLayout], vs, fs, into| {
+            gpu.draw(Draw { label, source, layouts, vs, fs, buffers: std::slice::from_ref(&buffer), into, ..Default::default() })
         };
         Some(Self {
-            opaque: draw("pilot", OPAQUE, &[&layouts.land, &layout], Some("fs"), Into::Opaque),
-            shadow: draw("pilot's shadow", SHADOW, &[&layouts.plain, &layouts.cascade, &plain], None, Into::Shadow),
-            skin: draw("pilot's skin", LOOK, &[&layouts.world, &layout], Some("fs"), Into::MovingGlass),
-            hair: draw("pilot's hair", LOOK, &[&layouts.world, &layout], Some("fs_hair"), Into::MovingGlass),
-            lens: draw("pilot's glasses", LOOK, &[&layouts.world, &layout], Some("fs_lens"), Into::MovingGlass),
+            opaque: ["fs", "fs_bare", "fs_hair"].map(|fs| draw("pilot", OPAQUE, &[&layouts.land, &layout], "vs", Some(fs), Into::Opaque)),
+            shadow: draw("pilot's shadow", SHADOW, &[&layouts.plain, &layouts.cascade, &plain], "vs", None, Into::Shadow),
+            skin: draw("pilot's skin", LOOK, &[&layouts.world, &layout], "vs", Some("fs"), Into::MovingGlass),
+            hair: draw("pilot's hair", LOOK, &[&layouts.world, &layout], "vs_hair", Some("fs_hair"), Into::MovingGlass),
+            lens: draw("pilot's glasses", LOOK, &[&layouts.world, &layout], "vs", Some("fs_lens"), Into::MovingGlass),
             vertices: gpu.buffer("pilot", &vertices, wgpu::BufferUsages::VERTEX),
             indices: gpu.buffer("pilot's indices", &indices, wgpu::BufferUsages::INDEX),
             uniform,
@@ -374,16 +378,16 @@ impl Layer for Pilot {
         let eye = camera.as_vec3();
         let far = (low - eye).max(eye - high).max(Vec3::ZERO).length();
         let inside = (eye - (feet + DVec3::Z * EYES).as_vec3()).length() < INSIDE;
-        let fine = far < FINE;
+        let modest = frame.quality.level == Level::Low;
+        let fine = far < if modest { FINE_LOW } else { FINE };
         self.show = Show {
             seen: !inside && within(&sides_of(&frame.globals.view_proj_plain), eye, low, high),
             fine,
-            looked_at: far < LOOKED_AT && fine,
+            looked_at: far < if modest { LOOKED_AT_LOW } else { LOOKED_AT } && fine,
             shades: frame.globals.cascades.map(|c| within(&sides_of(&c), eye, low, high)),
         };
         // From afar he is thinner than a texel of the farthest shadows
         self.show.shades[3] = false;
-        let _ = (feet.xy(), Level::Low);
     }
     fn shadow(&self, pass: &mut wgpu::RenderPass, cascade: usize) {
         if !self.show.shades[cascade] || self.show.seen && cascade > 2 {
@@ -396,10 +400,13 @@ impl Layer for Pilot {
     }
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
         if self.show.seen {
-            pass.set_pipeline(&self.opaque);
             pass.set_bind_group(1, &self.group, &[]);
             self.take(pass);
-            self.some(pass, if self.show.fine { &[2, 1, 0, 3] } else { &[5] });
+            let parts: &[(usize, &[usize])] = if self.show.fine { &[(0, &[0]), (1, &[1]), (2, &[2, 3])] } else { &[(0, &[5])] };
+            for (pipeline, which) in parts {
+                pass.set_pipeline(&self.opaque[*pipeline]);
+                self.some(pass, which);
+            }
         }
     }
     fn glass(&self, pass: &mut wgpu::RenderPass) {

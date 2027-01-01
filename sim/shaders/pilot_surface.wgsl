@@ -14,8 +14,9 @@ struct Out {
   @location(5) way: vec4f,  // Of a strand; or toward the camera in the eye's axes; or as x how far the cloth has folds. And the second of its numbers
   @location(6) what: vec2f, // How far it goes with the head, and the first of its numbers
   @location(7) @interpolate(flat) kind: u32,
+  @location(8) sun: f32,    // Of hair close by: the share of its light that no shadow takes
 };
-@vertex fn vs(v: Vertex) -> Out {
+fn placed(v: Vertex) -> Out {
   let rel = (pilot.now.body * vec4f(held(v, pilot.now), 1.0)).xyz;
   let was = (pilot.before.body * vec4f(held(v, pilot.before), 1.0)).xyz;
   let kind = kind_of(v);
@@ -25,8 +26,9 @@ struct Out {
   if (kind == EYE) {
     way = vec3f(dot(-rel, facing(vec3f(1.0, 0.0, 0.0), v, pilot.now)), dot(-rel, facing(vec3f(0.0, 1.0, 0.0), v, pilot.now)), dot(-rel, facing(vec3f(0.0, 0.0, 1.0), v, pilot.now)));
   }
-  return Out(globals.view_proj * vec4f(rel, 1.0), rel, rel - was, facing(v.normal.xyz, v, pilot.now), v.uv, v.tint, vec4f(way, v.what.w), v.what.yz, kind);
+  return Out(globals.view_proj * vec4f(rel, 1.0), rel, rel - was, facing(v.normal.xyz, v, pilot.now), v.uv, v.tint, vec4f(way, v.what.w), v.what.yz, kind, 1.0);
 }
+@vertex fn vs(v: Vertex) -> Out { return placed(v); }
 
 // How the place and its picture run over the pixels: asked before any branch
 struct Grain { dx: vec3f, dy: vec3f, ux: vec2f, uy: vec2f };
