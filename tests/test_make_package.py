@@ -183,7 +183,9 @@ def test_the_simulator_as_scripts(tmp_path, monkeypatch):
     assert [q[1] for q in found] == ["0", "1", "2"] and b"".join(base64.b64decode(q[2]) for q in found) == bytes(range(256)) * 10
     assert make_package.simulator(tmp_path)["version"] == about["version"]
     monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "none", built=False))
-    assert make_package.simulator(tmp_path) is None
+    with pytest.raises(SystemExit, match="would lose the tab"):  # A package that has it, in a checkout that has not built it
+        make_package.simulator(tmp_path)
+    assert make_package.simulator(tmp_path / "none") is None
 
 
 FLY = """
