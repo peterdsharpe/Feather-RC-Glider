@@ -286,7 +286,7 @@ impl Renderer {
         breathe().await;
         let eye = Eye::new(&gpu);
         let mut picture = Picture::new(&gpu, &layouts);
-        picture.low = quality.level == Level::Low;
+        picture.set_low(&gpu, &layouts, quality.level == Level::Low);
         breathe().await;
         let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, quality.level, assets))];
         breathe().await;
@@ -326,7 +326,7 @@ impl Renderer {
             self.shared.shadow = shadow_map(&self.gpu, quality.level);
             self.cascade_views = cascade_views(&self.shared.shadow);
             self.drawn = [None; 4];
-            self.picture.low = quality.level == Level::Low;
+            self.picture.set_low(&self.gpu, &self.layouts, quality.level == Level::Low);
             [self.world, self.land] = world_groups(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
         if quality.level != before.level || quality.scale != before.scale {
@@ -490,7 +490,7 @@ impl Renderer {
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power * gain),
             picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
-            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.picture.low { 4.0 } else { 2.0 }),
+            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.quality.level == Level::Low { 4.0 } else { 2.0 }),
             white: white.as_vec3().extend(1.0),
         }
     }
