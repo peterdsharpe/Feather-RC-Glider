@@ -26,10 +26,9 @@ window.featherUnpacker = () => {
     const made = await module;
     if (workers.length < MOST) {
       const url = URL.createObjectURL(new Blob([`(${work})()`], { type: 'text/javascript' })), worker = new Worker(url), jobs = new Map();
-      URL.revokeObjectURL(url);
       worker.onmessage = ({ data: { name, out, wrong } }) => { const job = jobs.get(name); jobs.delete(name); if (out) job.done(out); else job.failed(new Error(wrong)); };
       worker.onerror = e => jobs.forEach(job => job.failed(new Error(e.message || 'A worker did not start.')));
-      workers.push({ worker, jobs, bytes: 0 });
+      workers.push({ worker, url, jobs, bytes: 0 });
     }
     const least = workers.reduce((a, b) => (b.bytes < a.bytes ? b : a));
     least.bytes += bytes.length;
@@ -38,6 +37,6 @@ window.featherUnpacker = () => {
       least.worker.postMessage({ module: made, name, bytes }, [bytes.buffer]);
     });
   };
-  unpack.end = () => { workers.splice(0).forEach(w => w.worker.terminate()); };
+  unpack.end = () => { workers.splice(0).forEach(w => { w.worker.terminate(); URL.revokeObjectURL(w.url); }); };
   return unpack;
 };
