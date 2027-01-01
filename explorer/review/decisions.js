@@ -417,8 +417,27 @@
       tried: `Plywood is too weak. Carbon plate loses strength where the arms run across its fibers, ${f(P.wing_dihedral, 0)}° off: about 320 of 500 MPa (judged). Aluminium 6061 has little more than half the strength of 7075-T6.`,
       changed: `The depth between the caps was made a limit of the optimizer: ${price('root_joint')}.`, sure: `The glue’s ${f(j.bond_strength / 1e6, 0)} MPa is judged. Break a trial joint before the wing is joined.`, see: [sheetLink(/root joint/), tabLink('strength', 'Structure'), tabLink('assumptions', 'Assumptions')] });
   };
+  // The pylon behind the wing's seat, in two shapes: each from the left, and from behind
+  const pylonTails = el => {
+    const t = D.pylon_tails, n = narrow(), w = n ? 350 : 720, x0 = t.x_nose - 5, x1 = t.x_tail + (n ? 30 : 36), k = w / (x1 - x0), H = (t.top - t.boom[0] + 14) * k;
+    const view = (v, name) => {
+      const q = drawing(w, H, `The pylon from the left and from behind: ${name}`), X = x => (x - x0) * k, Z = z => (t.top + 9 - z) * k, yc = X(t.x_tail + (n ? 17 : 20)), rear = v.rear, blunt = v.blunt > 0;
+      q.poly([[X(x0), Z(t.boom[0] + 0.8)], [X(x1 - (n ? 27 : 30)), Z(t.boom[0] + 0.8)], [X(x1 - (n ? 27 : 30)), Z(t.boom[1] - 0.8)], [X(x0), Z(t.boom[1] - 0.8)]], { c: 'var(--ink3)', fill: 'var(--ink3)', w: 0.8 });
+      q.poly([[X(t.x_nose), Z(t.boom[0])], [X(t.x_tail), Z(t.boom[0])], ...v.end.map(([x, z]) => [X(x), Z(z)]), ...[...t.seat].reverse().map(([x, z]) => [X(x), Z(z)])], { c: 'var(--a)', fill: 'var(--a)', a: 0.25 });
+      q.path(t.seat.map(([x, z]) => [X(x), Z(z) - 1.5]), { c: 'var(--ink)', w: 2 }).text([X(t.x_nose) + 4, Z(t.seat[0][1]) - 21], 'the wing’s underside');
+      q.poly([...rear.map(([y, z]) => [yc + k * y, Z(z)]), ...[...rear].reverse().map(([y, z]) => [yc - k * y, Z(z)])], blunt ? { c: 'var(--b)', fill: 'var(--b)', a: 0.5 } : { c: 'var(--a)', fill: 'var(--a)', a: 0.5 });
+      q.path([...Array(25).keys()].map(i => { const a = i / 12 * Math.PI, r = (t.boom[1] - t.boom[0]) / 2; return [yc + k * r * Math.cos(a), Z((t.boom[0] + t.boom[1]) / 2 + r * Math.sin(a))]; }), { w: 1 });
+      return q.text([yc, 14], n ? 'rear' : blunt ? `${f(v.blunt, 1)} cm² face the rear` : 'from behind', { at: 'middle', c: blunt ? 'var(--b)' : undefined }).html();
+    };
+    const u = t.upright, o = t.sloping, sum = v => [v.glide, v.hoerner].map(x => x * t.sink_per_area[0] / 2 + v.turn * t.sink_per_area[1] / 2 + (ok(perGram) ? perGram * v.mass : 0)), less = sum(o).map((x, i) => x - sum(u)[i]).sort((a, b) => a - b);
+    block(el, `<h3>Its tail: upright, or sloping down to the boom</h3>${figure('As built: as high as the ribs allow, closing to an edge', view(u, 'upright'))}${figure('Cut by a slope from the seat’s end to the boom', view(o, 'sloping'))}
+      ${table(['Pylon', num('Drag area in the glide, NeuralFoil [cm²]'), num('by Hoerner’s data [cm²]'), num(`Turn, ${f(t.sideslip, 0)}° of sideslip, NeuralFoil [cm²]`), num('Mass behind the seat [g]')], [['Upright', u], ['Sloping', o]].map(([name, v]) => row([name, f(v.glide, 2), f(v.hoerner, 2), f(v.turn, 2), f(v.mass, 2)])))}
+      <p>The upright tail sinks ${f(less[0], 1)} to ${f(less[1], 1)} mm/s less, in the mean of glide and turn. It is lighter too: a slope needs a wide lid, and behind the fingers’ flats the upright sides are one printed line thick. The two methods differ on the slope: NeuralFoil lets the flow close behind a blunt end, and Hoerner’s measured base drag does not. At this size the layer is laminar, and by XFoil it leaves the upright sides before their end: an edge alone does not keep the flow on.</p>
+      <p class="meta">Both are sums over level slices of the strut between boom and wing, each as a section of its own. Left out: the flow down the slope, the corners with boom and ribs, and the open bottom of the wing above. The ribs’ tails do not touch the pylon, so it cannot push on them.</p>`);
+  };
   INSIDE['wing-mount'] = el => {
     block(el, `${comparison(['Mount', 'Mass [g]', 'Drag area [cm²]', { wide: 'What a crash breaks first' }], runs.mounts.map(r => [r[0], f(r[1], 1), f(r[2], 1), words(r[3])]))}<p class="meta">Drawn and weighed in CAD for an earlier wing of 1.43 m.</p>`);
+    pylonTails(el);
     rows(el, { sets: 'The load goes into the plate at the spar, and nothing crosses the thin trailing edge. The M2 screw in front is meant to break before the wing. The pylon is also what the hand holds.', changed: 'It slides 10 mm either way on the boom, so the balance is set with no ballast, and is glued last.', sure: 'Crash and handling loads are judged; so are most of its sizes.', see: [sheetLink(/wing mount/), tabLink('repairs', 'Repairs')] });
   };
 

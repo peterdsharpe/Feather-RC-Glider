@@ -96,9 +96,10 @@ wing_drag_coefficient_in_climb = 0.02
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the tail's in `tail_mount`; the rods' friction
 # along their length as on a thin cylinder. Their sum is likely 2.4 cm^2, between 1.6 and 3.5
 exposed_drag_areas = dict(
-    # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
-    # 0.6: at its length's Re of 13,000 the flow leaves its rear). The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
-    wing_mount=0.5e-4,
+    # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut six times as long as it is thick, rounded in front and closing to an upright edge: slice by slice 0.28 by
+    # Hoerner's data to 0.44 by NeuralFoil, at its length's Re of 15,000 (`feather.review.decisions.pylon_tails`), and the sleeve's friction. Its tail sloped down to the boom until
+    # 2027-01-01, and it had 0.5. In a turn at 10 deg of sideslip it has 1.3 by NeuralFoil, which no model counts. The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
+    wing_mount=0.4e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
     # The V-tail's trailing edges, 0.55 mm thick where the model's NACA 0003 has 0.06: Hoerner's base drag, 0.135 Cf^(-1/3) (h / c)^(4/3) with both faces'
@@ -198,9 +199,9 @@ pod_mass = 5.5e-3
 # On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (1.9 g) and the block in the wing (0.9) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
 mounts_growth_mass, pod_shell_fittings_mass = 0.9e-3, 0.2e-3  # With them the mounts are the CAD's 5.7 g, and the wires 0.85
-# Where those are (feather/cad on wing A): the pylon (2.06 g) and the block in the wing (0.59) stay with the wing, so far ahead of its spar; the motor's plate and mount (1.26), the
+# Where those are (feather/cad on wing A): the pylon (2.06 g) and the block in the wing (0.60) stay with the wing, so far ahead of its spar; the motor's plate and mount (1.26), the
 # brick's tray with the cell's slot (1.77) and the wires (0.86) go with the pod, so far behind x_nose
-wing_mount_mass, wing_mount_x_spar, pod_mounts_x = 2.65e-3, -17.5e-3, 39.8e-3
+wing_mount_mass, wing_mount_x_spar, pod_mounts_x = 2.66e-3, -17.1e-3, 39.8e-3
 wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).

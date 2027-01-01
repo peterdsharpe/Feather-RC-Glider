@@ -315,7 +315,7 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
     for k, screw in wing_mount.screws.items():
         assert m[f"x_{k}"] + screw["head"][0] / 2 < film
         assert m["z_head"][k] - m["length"][k] > geo.boom_z * 1e3 + m["r_out"] - 0.4  # Short of the sleeve
-        engaged = min(m["z_seat"][k] - (m["z_head"][k] - m["length"][k]), m["insert"][k])  # One cut short of the boom has less than `screw_engagement`
+        engaged = min(m["z_insert"][k] - (m["z_head"][k] - m["length"][k]), m["insert"][k])  # One cut short of the boom has less than `screw_engagement`
         strips = onp.pi * 0.8 * screw["d"] * 0.5 * engaged * wing_mount.nylon_shear_strength  # Half of the cylinder at the thread's root
         assert strips > 1.5 * screw["area"] * wing_mount.nylon_strength, (k, engaged)  # The screw breaks before its thread strips
     brace = builtup._brace(params)  # The block ends on its front face, which a thick one has ahead of the caps
@@ -334,6 +334,24 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
             assert top == pytest.approx((lower + abs(y) * onp.sin(g)) / onp.cos(g), abs=0.1), (x, y)
     ahead, aft = wing_mount.slide_range(params)
     assert ahead == pytest.approx(10.0, abs=1.1) and aft == 10.0
+
+
+@pytest.mark.parametrize("name", FINAL[:1])
+def test_the_pylon_closes_to_an_upright_edge_under_the_ribs(name):
+    """Behind the seat its top is level, clear of the root ribs, its sides come in to an edge two printed lines wide, and nothing else of it faces aft but the sleeve's end."""
+    from feather.cad import builtup
+
+    params = load(name)
+    m = wing_mount.layout(params)
+    mount = pod.pod_parts(params)["wing_mount"][0].val()
+    for x in onp.linspace(m["x_aft"] + 1, m["x_tail"] - 0.3, 7):
+        top = cq.Solid.makeBox(0.2, 0.1, 60, cq.Vector(x, -0.05, -20)).intersect(mount).BoundingBox().zmax
+        assert top == pytest.approx(m["z_tail"], abs=0.03) and top < wing_mount.seat_height(params, x) + 0.03, x
+    (rib,) = [s for q in builtup.parts(params) if q.name == "rib_00_tail" for n, s in assembly.placed(params, q) if not n.endswith("_mirror")]
+    assert rib.intersect(mount).Volume() < 0.01
+    sleeve = geo.boom_z * 1e3 + m["r_out"]
+    aft = sum(f.Area() * f.normalAt().x for f in mount.Faces() if f.Center().x > m["x_aft"] and f.Center().z > sleeve and f.normalAt().x > 0.5)
+    assert aft == pytest.approx(2 * wing_mount.tail_wall * (m["z_tail"] - sleeve), rel=0.1)  # [mm^2]
 
 
 @pytest.mark.parametrize("name", FINAL)
