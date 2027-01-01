@@ -62,7 +62,7 @@ horn_thickness = 1.2  # Spanwise: it breaks between its printed layers before it
 horn_hole_arm = 8.0  # Of the pushrod, from the hinge axis, normal to the panel: `travel` either way takes 6.8 mm of a servo's stroke
 horn_top = 3.2  # Width of the fin round the hole
 horn_foot = (10.0, 9.0, 0.6)  # Chordwise, spanwise and thick, its corners round (`horn_corner`): as wide as that, a knock breaks the fin before the foot tears the skin off the core (`feather.analysis.horn`)
-horn_corner = 4.0  # Radius
+horn_corner = 3.5  # Radius: what is left straight in front is wider than the fin
 
 ### Pushrods, in mm
 rod_diameter = 0.7  # Pultruded carbon
@@ -93,6 +93,7 @@ strap_bend = 4.0  # The least radius that the strap between the panels is bent t
 ### Straps, in mm: one ply each of the wing's glass cloth, its threads along and across the strap (`hardware.glass_ply`)
 strap_lap = hw.vtail_strap_lap * MM  # On each panel past its socket
 strap_edge = 1.0  # Short of the panel's leading edge
+strap_drawn = 0.12  # Its thickness in the CAD, for the eye: the ply is four times thinner
 strap_strength = 0.67 * 440e6  # In tension, threads along it: woven glass at 50% fibre by volume [PC, from memory: check], at 2/3 for a hand layup's 35%, as `hardware.vtail_skins`
 bond_strength = 3e6  # Of epoxy on sanded carbon or glass, pulled or sheared [Pa] (judged, low)
 
@@ -640,7 +641,10 @@ def pushrod_guide(params: dict, x: float, y: float, z: float) -> cq.Workplane:
     body = body.union(plane.polyline([(-y, high), (y, high), (guide_foot, 0), (-guide_foot, 0)]).close().extrude(guide_length))
     body = body.faces("<X").edges().fillet(0.4)
     body = body.cut(pod._boom_bore(params, x0, x0 + guide_length))
-    body = body.intersect(cq.Workplane("XY").box(20, 20, 20, centered=(True, True, False)).translate((x, 0, zb + 0.8)))
+    # Its foot ends where it is still over a line thick beside the boom, and not in two knife edges farther round
+    up, around = onp.linspace(0, high, 400), pod.boom_radius(params, x0) + pod.clearance
+    beside = guide_foot + (y - guide_foot) * up / high - onp.sqrt(onp.clip(around**2 - up**2, 0, None))
+    body = body.intersect(cq.Workplane("XY").box(20, 20, 20, centered=(True, True, False)).translate((x, 0, zb + float(up[onp.argmax(beside > 0.55)]))))
     return body.cut(plane.pushPoints([(y, high), (-y, high)]).circle(guide_bore / 2).extrude(guide_length))
 
 
@@ -811,12 +815,12 @@ def mount_sections(params: dict, x, wall: float = 0.0) -> dict:
     Between its two ends the outline's points run straight: that makes each of its faces one ruled surface. The straps lie on it (`strap_paths`).
     """
     q, (i, d) = _adapter_layout(params), onp.radians([params["vtail_incidence"], params["vtail_dihedral"]])
-    r, face, across = q["outer_radius"] - wall, q["socket"] - wall, onp.array([1.0, 0.0])
+    r, face = q["outer_radius"] - wall, q["socket"] - wall
 
     def ends(x):
         along = onp.array([onp.cos(d), onp.sin(d)])
         ### Below: the line from the tip to the sleeve, or to the socket's own corner, if that stands out farther
-        tip, corner = _across(params, x, [q["tip"], q["tab_root"]], -face)
+        tip, corner = _across(params, x, [q["tip"] - wall, q["tab_root"]], -face)
         reach = onp.hypot(*tip)
         t = onp.arctan2(tip[1], tip[0]) - onp.arccos(r / reach)
         touch = r * onp.array([onp.cos(t), onp.sin(t)])
@@ -827,16 +831,20 @@ def mount_sections(params: dict, x, wall: float = 0.0) -> dict:
         m = _meet(touch, u, -r)
         below = onp.array([touch, touch + 0.64 * (m - touch), bottom + 0.64 * (m - bottom), bottom])
         ### Above: an arc tangent to both panels, as low as the bend allows
-        edge = _across(params, x, q["tip"], face)[0]
-        apex = face / onp.cos(i) - (x - params["x_tail"] * MM) * onp.tan(i)
-        low = max(apex / onp.cos(d) + (strap_bend + wall) * (1 / onp.cos(d) - 1), q["outer_radius"] + 0.05 - wall)
+        edge = _across(params, x, q["tip"], q["socket"])[0]
+        apex = q["socket"] / onp.cos(i) - (x - params["x_tail"] * MM) * onp.tan(i)
+        low = max(apex / onp.cos(d) + strap_bend * (1 / onp.cos(d) - 1), q["outer_radius"] + 0.05)
         m, v = _meet(edge, -along, low), onp.array([0.0, low])
         if onp.linalg.norm(m - edge) < m[0] or m[0] < 0:  # No room for the tangent: the circle through the tip
             h = edge[1] - low
-            m = onp.array([edge[0] - (edge[0] ** 2 + h**2) / (2 * edge[0]), low])
-            above = onp.array([edge, edge + 0.64 * (m - edge), v + 0.64 * (m - v), v])
+            m, reach = onp.array([edge[0] - (edge[0] ** 2 + h**2) / (2 * edge[0]), low]), (0.64, 0.64)
         else:
-            above = onp.array([edge, edge + 0.8 * (m - edge), v + 0.95 * across * m[0], v])
+            reach = (0.8, 0.95)
+        if wall:  # Both tangents, a wall lower
+            u = (m - edge) / onp.linalg.norm(m - edge)
+            edge, v = edge + wall * onp.array([-u[1], u[0]]) + wall * u, v - [0, wall]
+            m = _meet(edge, u, v[1])
+        above = onp.array([edge, edge + reach[0] * (m - edge), v + reach[1] * (m - v), v])
         return tip, below, above
 
     f = (x - q["x_front"]) / (q["x_back"] - q["x_front"])
@@ -884,8 +892,8 @@ def vtail_mount(params: dict) -> cq.Workplane:
     x0, x1, w, tip = q["x_front"], q["x_back"], q["wall"], q["tip"]
     zb, x_tab, ramp = geo.boom_z * MM, tab_x(params), x0 - adapter_ramp
 
-    def loft(a, b):
-        return cq.Workplane().add(cq.Solid.makeLoft([a, b], ruled=True))
+    def loft(*wires):
+        return cq.Workplane().add(cq.Solid.makeLoft(list(wires), ruled=True))
 
     def slab(s0, s1, n, a, b):
         """Between two stations along the right panel's span, `n` off its mid-plane either way, from x = a to b."""
@@ -893,15 +901,17 @@ def vtail_mount(params: dict) -> cq.Workplane:
         return loft(*wires)
 
     def body(wall, a, b, r, x_ring):
-        """The outline's solid from x = a to b, and ahead of it the ramp, down to a circle of radius r at `x_ring`."""
-        wires = [_outline_wire(x, mount_sections(params, x, wall)) for x in (a, b)]
+        """The outline's solid from x = a to b, and ahead of it the ramp, down to a circle of radius r at `x_ring`. In pieces along x, which changes no surface: a mesh of one long
+        twisted face cuts its corners, by a third of a wall."""
+        wires = [_outline_wire(x, mount_sections(params, x, wall)) for x in onp.linspace(a, b, 9)]
         return loft(_outline_wire(x_ring, _ring_section(params, r)), wires[0]), loft(*wires)
 
     def cylinder(r, a, b):
         return cq.Workplane("YZ", origin=(a, 0, zb)).circle(r).extrude(b - a)
 
     nose, main = body(0.0, x0, x1, q["outer_radius"], ramp)
-    hollow_nose, hollow = body(w, x0, x1 - w, q["bore_radius"] - 0.1, ramp + w)
+    hollow_nose, _ = body(1.6 * w, x0, x1, q["bore_radius"] - 0.1, ramp + w)  # A wall square to the ramp, which slopes by some 50 deg
+    _, hollow = body(w, x0, x1 - w, q["bore_radius"], ramp)
     ### The hollow less what stands in it: the sleeve, and the sockets with their front walls
     inside = cylinder(q["outer_radius"], x0, x1)
     for side in (1, -1):
@@ -937,8 +947,8 @@ def strap_paths(params: dict, x: float) -> dict:
 
 
 def straps(params: dict) -> dict:
-    """The two straps {name: (shape, area)} [mm, mm^2], each drawn 0.1 mm thick on what it lies on."""
-    thick, x = 0.1, onp.linspace(*strap_stations(params), 7)
+    """The two straps {name: (shape, area)} [mm, mm^2], each drawn `strap_drawn` thick on what it lies on."""
+    thick, x = strap_drawn, onp.linspace(*strap_stations(params), 7)
     u, out = onp.linspace(0, 1, 41), {}
     for name in ("outer", "inner"):
         rings, lengths = [], []
