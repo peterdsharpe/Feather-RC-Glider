@@ -409,7 +409,7 @@ def smooth_triangles(p, tri):
 
 ##### His clothes
 
-ORANGE, GRAY, WHITE, TAN = np.array([0.80, 0.085, 0.010]), np.array([0.040, 0.041, 0.045]), np.array([0.74, 0.74, 0.73]), np.array([0.44, 0.27, 0.145])
+ORANGE, GRAY, WHITE, TAN = np.array([0.66, 0.066, 0.011]), np.array([0.026, 0.027, 0.030]), np.array([0.74, 0.74, 0.73]), np.array([0.44, 0.27, 0.145])
 ZIP = 1.375  # Up to where the hoodie is closed [m]
 
 
@@ -455,7 +455,11 @@ def worn_as(p, tri, v, uv, pieces):
             best = (out_, u) if best is None else (np.minimum(best[0], out_), np.where((out_ < best[0] - 1e-6)[:, None], u, best[1]))
         places.append(p[used]), spots.append(best[1]), out.append(index.reshape(-1, 3) + count)
         count += len(used)
-    return np.concatenate(places), np.concatenate(out), np.concatenate(spots)
+    places, out = np.concatenate(places), np.concatenate(out)
+    # How near a place is to where two pieces meet: there the picture's folds fade out
+    same, number = np.unique(np.round(places * 2e4).astype(int), axis=0, return_inverse=True, return_counts=True)[1:]
+    seam = cKDTree(places[number[same.ravel()] > 1]) if (number > 1).any() else None
+    return places, out, np.concatenate(spots), np.clip(seam.query(places)[0] / 0.035, 0, 1) if seam else np.ones(len(places))
 
 
 def along_rim(line, n):
@@ -506,10 +510,10 @@ def hoodie(parts, man, body):
     opening = np.minimum(wedge, ring)
     tri, q, reach, hem, trunk = cut(tri, opening, q, reach, hem, trunk)
     border = np.minimum(reach - 0.052, hem)
-    for value, tint, rough in ((border, ORANGE, 0.55), (-border, GRAY, 0.75)):
+    for value, tint, rough in ((border, ORANGE, 0.66), (-border, GRAY, 0.8)):
         t, place = cut(tri, value, q)
-        place, t, spot = worn_as(place, t, shirt, spots, pieces)
-        parts.add("hoodie", place, t, uv=spot, tint=tint, number=rough, own=float(tint is GRAY))
+        place, t, spot, folds = worn_as(place, t, shirt, spots, pieces)
+        parts.add("hoodie", place, t, uv=spot, tint=tint, number=rough, own=float(tint is GRAY), moved=folds[:, None] * [0.05, 0, 0])
     lines = rim(tri, q)
     line = max((l for l in lines if q[l, 2].min() > 1.3), key=len)
     line = q[line]
@@ -552,8 +556,9 @@ def zipper_and_hood(parts, man, q, tri, line, trunk):
     low, high = PchipInterpolator(k, low)(fine), PchipInterpolator(k, high)(fine)
     # Its seam lies highest at the nape, and dips over the shoulders
     round_ = np.clip((np.minimum(t, 1 - t) - 0.17) / 0.12, 0, 1)
-    line = line.copy()
+    seam, line = line, line.copy()
     line[:, 2] += round_ * (1.532 + 0.010 * np.cos(2 * np.pi * (t - 0.5) * 1.6) - line[:, 2])
+    parts.sheet("hoodie", np.stack([seam + (0, 0, -0.006), seam * 0.5 + line * 0.5, line], 1), uv=np.tile([0.97, 0.98], (3 * n, 1)), tint=ORANGE, number=0.55)
     middle = np.array([0, line[n // 2, 1] * 0.5 + line[:, 1].max() * 0.5 - 0.02, 0])
     out = line - middle
     out[:, 2] = 0
@@ -576,9 +581,10 @@ def zipper_and_hood(parts, man, q, tri, line, trunk):
         rows[1:-1] = 0.25 * rows[:-2] + 0.5 * rows[1:-1] + 0.25 * rows[2:]
     # Nowhere into the back or the shoulders
     flat_ = rows.reshape(-1, 3)
-    on_back = back.on(flat_, 0.003)
+    near = 0.006 - 0.022 * np.clip((np.tile(fine, n) - 0.86) / 0.10, 0, 1)  # Its lower edge tucked in
+    on_back = back.on(flat_, 0.0) + np.outer(near, (0, -1.0, 0))
     down = (np.tile(fine, n) > 0.40) & (flat_[:, 1] < line[n // 2, 1] + 0.03)
-    flat_[:, 1] = np.where(down, np.minimum(flat_[:, 1], on_back[:, 1]), flat_[:, 1])
+    flat_[:, 1] = np.where(down, np.where(np.tile(fine, n) > 0.86, on_back[:, 1], np.minimum(flat_[:, 1], on_back[:, 1])), flat_[:, 1])
     above = Front(q, tri, np.array([1e-4, 0, 1.0]))
     lying = above.on(flat_, 0.002)
     side = (np.tile(fine, n) > 0.4) & ~down
@@ -586,10 +592,10 @@ def zipper_and_hood(parts, man, q, tri, line, trunk):
     rows = flat_.reshape(rows.shape)
     band = (fine > 0.24) & (fine < 0.44)
     first, last = np.where(band)[0][[0, -1]]
-    for a, b, tint, rough in ((0, first, ORANGE * 0.92, 0.6), (first, last, GRAY, 0.75), (last, len(fine) - 1, ORANGE, 0.55)):
+    for a, b, tint, rough in ((0, first, ORANGE * 0.92, 0.7), (first, last, GRAY, 0.8), (last, len(fine) - 1, ORANGE, 0.66)):
         part = rows[:, a : b + 1]
-        u = np.stack(np.meshgrid(t, fine[a : b + 1], indexing="ij"), -1).reshape(-1, 2) * [0.04, 0.03] + [0.95, 0.965]  # Where the picture is flat
-        parts.sheet("hoodie", part, uv=u, tint=tint, number=rough, own=float(tint is GRAY))
+        u = np.stack(np.meshgrid(t, fine[a : b + 1], indexing="ij"), -1).reshape(-1, 2) * [0.38, 0.10] + [0.57, 0.845]  # A sleeve's folds
+        parts.sheet("hoodie", part, uv=u, tint=tint, number=rough, own=float(tint is GRAY), moved=(0.04, 0, 0))
     # Its cord's two ends
     rng = np.random.default_rng(3)
     for s, i in ((-1, 9), (1, n - 10)):
@@ -613,7 +619,9 @@ def under_it(parts, man, body, head):
     n = smooth(q, quads)
     q = q - n * 0.0045 * np.clip((1.50 - q[:, 2:]) / 0.03, 0, 1)
     q[:, 1] -= 0.009 * np.clip((1.47 - q[:, 2]) / 0.05, 0, 1) * (q[:, 1] > 0)
-    seen = np.where(q[:, 2] < 1.49, 0.020 + 0.085 * np.clip((q[:, 2] - ZIP) / 0.115, 0, 1) - np.abs(q[:, 0]), 0.1)  # In the hoodie's opening
+    seen = np.where(q[:, 2] < 1.49, 0.014 + 0.062 * np.clip((q[:, 2] - ZIP) / 0.12, 0, 1) ** 0.8 - np.abs(q[:, 0]), 0.1)  # In the hoodie's opening
+    collar = 1 - np.hypot(q[:, 0] / 0.080, (q[:, 1] - 0.010) / 0.090)
+    seen = np.where(q[:, 2] > 1.47, np.maximum(0.08 * collar, np.where(q[:, 2] < 1.49, seen, -1)), seen)
     seen = np.where((q[:, 1] < 0.03) & (q[:, 2] < 1.50), -0.01, seen)
     tri, q = cut(triangles(quads), np.minimum(q[:, 2] - (ZIP - 0.02), np.minimum(0.105 - np.abs(q[:, 0]), seen)), q)
     parts.add("cotton", q, tri, uv=np.c_[q[:, 0] * 2 + 0.5, (q[:, 2] - 1.2) * 2], tint=WHITE, number=0.85)
@@ -624,8 +632,9 @@ def under_it(parts, man, body, head):
     out = line - middle
     out[:, 2] = 0
     out /= np.linalg.norm(out, axis=1, keepdims=True)
+    line = line - out * 0.005 + (0, 0, 0.004)  # Close about the neck
     up = np.array([0, 0, 1.0])
-    rows = np.stack([line + out * 0.003 - up * 0.014, line + out * 0.0035 - up * 0.008, line + out * 0.0022 + up * 0.001, line - out * 0.0004 + up * 0.003, line - out * 0.002 + up * 0.0, line - out * 0.0015 - up * 0.008], 1)
+    rows = np.stack([line + out * 0.008 - up * 0.019, line + out * 0.0035 - up * 0.008, line + out * 0.0022 + up * 0.001, line - out * 0.0004 + up * 0.003, line - out * 0.002 + up * 0.0, line - out * 0.0015 - up * 0.008], 1)
     rows = np.r_[rows, rows[:1]]
     parts.sheet("cotton", rows, tint=WHITE, number=0.85, own=1.0, flip=True)
     return middle
@@ -767,7 +776,17 @@ def head(parts, at, file="pilot-head.npz"):
     t = drawn(tri[behind])
     used, index = np.unique(t, return_inverse=True)
     hairy = eased_step(grown[used], 0.25, 0.75)[:, None]
-    parts.add("skin", place[used], index.reshape(-1, 3), normal=normal[used], tint=skin_color * (0.90, 0.87, 0.86) * (1 - hairy) + np.array([0.030, 0.025, 0.022]) * hairy, number=0.5, turns=turns[used, None])
+    # Beside the picture's edge its own color, farther off an even one
+    rims = np.intersect1d(used, tri[face])
+    at_rim = h["rim"][rims]
+    from scipy.spatial import cKDTree
+
+    d, near = cKDTree(h["v"][rims]).query(h["v"][used], k=16)
+    w = 1 / (d + 0.003) ** 2
+    beside = (at_rim[near] * (w / w.sum(1, keepdims=True))[..., None]).sum(1)
+    fade = np.exp(-d[:, :1] / 0.03)
+    even = beside * fade + skin_color * (0.90, 0.87, 0.86) * (1 - fade)
+    parts.add("skin", place[used], index.reshape(-1, 3), normal=normal[used], tint=even * (1 - hairy) + np.array([0.030, 0.025, 0.022]) * hairy, number=0.5, turns=turns[used, None])
     dark = tri[(part == names.index("M_BackHead")) & (tri.min(1) >= 13294) & (tri.max(1) < 14062)]  # Behind the lids
     used, index = np.unique(dark, return_inverse=True)
     parts.add("skin", place[used], index.reshape(-1, 3), tint=(0.25, 0.09, 0.07), number=0.5, turns=1.0, moved=h["blink"][used])
@@ -781,30 +800,19 @@ def head(parts, at, file="pilot-head.npz"):
     # Hair stands on the skin that has some, the ears left out
     t = tri[(face | behind)]
     t = t[~ears[t].any(1)]
-    a = len(parts.all)
-    scalp = pilot_hair.hair(parts, h["v"][:11248], t, grown, at)
-    from scipy.spatial import cKDTree
-
-    tree = cKDTree(h["v"][:11248])
-    for g in parts.all[a:]:  # And goes with it: as much as the place where it grows
-        if g["kind"][0, 0] == KINDS["hair"] and g["own"].std() > 0:
-            root = g["place"].reshape(-1, 14, 3)[:, 0]
-            g["turns"] = np.repeat(turns[tree.query(root - at)[1]], 14)[:, None]
-        else:
-            g["turns"] = turns[:11248, None]
+    cards = pilot_hair.hair(parts, h["v"][:11248], t, grown, turns[:11248], at)
     temples = []
-    v, over = h["v"][:11248], ears
+    v = h["v"][:11248]
     for s in (-1, 1):
-        e = v[over & (v[:, 0] * s > 0)]
-        top = e[np.argmax(e[:, 2])]
-        ahead = e[e[:, 2] > top[2] - 0.012][:, 1].max()
-        a = np.array([0, ahead - 0.002, top[2] - 0.003])
-        k = v[~over]
-        k = k[(k[:, 0] * s > 0) & (np.hypot(k[:, 1] - a[1], k[:, 2] - a[2]) < 0.008)]
-        a[0] = s * (np.abs(k[:, 0]).max() + 0.0015)
-        temples.append(a)
+        e, k = v[ears & (v[:, 0] * s > 0)], v[~ears & (v[:, 0] * s > 0)]
+        top = e[:, 2].max()
+        ends = []
+        for y, z in ((e[e[:, 2] > top - 0.012][:, 1].max() - 0.002, top - 0.003), (e[np.abs(e[:, 2] - top + 0.020) < 0.004][:, 1].min() + 0.004, top - 0.020)):
+            near = k[np.argsort(np.hypot(k[:, 1] - y, k[:, 2] - z) + (np.abs(k[:, 0]) < 0.04))[:8]]
+            ends.append((s * (np.abs(near[:, 0]).mean() + 0.0025), y, z))
+        temples.append(ends)
     pilot_hair.glasses(parts, at, temples)
-    return h
+    return h, cards
 
 
 def open_to_light(place, normal, tri, middles=((0, 0, 0.9, 1.05), (0, -0.02, 1.64, 0.27)), ways=220, side=900, dense=None):
@@ -900,7 +908,7 @@ def main():
     body[:, 2] += SOLE - 0.004 - body[man.faces["body"][..., 0].ravel(), 2].min()
     parts = Parts()
     at = (man.at("eye.L") + man.at("eye.R")) / 2 * (0, 1, 1) + (0, 0.004, 0)
-    h = head(parts, at)
+    h, cards = head(parts, at)
     q, tri = hoodie(parts, man, body)
     under_it(parts, man, body, None)
     legs_and_shoes(parts, man, body)
@@ -913,6 +921,10 @@ def main():
     chest = np.exp(-(((a["place"][:, 2] - 1.27) / 0.13) ** 2)) * np.clip((a["place"][:, 1] + 0.05) / 0.12, 0, 1) * (np.abs(a["place"][:, 0]) < 0.17) * (a["place"][:, 1] < 0.19)
     a["breath"] = np.where(np.isin(a["kind"][:, 0], [KINDS["skin"], KINDS["hair"], KINDS["eye"], KINDS["lash"], KINDS["lens"], KINDS["hand"]]), 0, chest)[:, None]
     far, far_tri = coarse(a, tri, which)
+    # The cards of his hair are made where he is drawn
+    strands = (a["kind"][tri[:, 0], 0] == KINDS["hair"]) & (a["own"][tri[:, 0], 0] != 0.5)
+    used, index = np.unique(tri[~strands], return_inverse=True)
+    a, tri = {k: v[used] for k, v in a.items()}, index.reshape(-1, 3)
     skin = far["kind"][:, 0] == KINDS["skin"]
     lit = np.load(OUT / "pilot-albedo.npy").astype(float)
     s = lit.shape[0]
@@ -921,7 +933,7 @@ def main():
     far["tint"][textured] = lit[spot[textured, 1], spot[textured, 0]]
     far["kind"][:] = KINDS["plain"]
     far["number"][:] = np.maximum(far["number"], 0.45)
-    data = packed(a, tri, far, far_tri, h, at, man.at("neck02") + (0, 0.004, 0.012))
+    data = packed(a, tri, far, far_tri, h, at, man.at("neck02") + (0, 0.004, 0.012)) + np.uint32(len(cards) // 42).tobytes() + cards
     write("pilot.bin", data)
 
 

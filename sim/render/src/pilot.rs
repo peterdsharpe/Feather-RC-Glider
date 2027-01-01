@@ -18,6 +18,11 @@ const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "pilot.wgsl", "p
 const LOOK: Source = wgsl!("common.wgsl", "world.wgsl", "atmosphere.wgsl", "shadows.wgsl", "shade.wgsl", "pilot.wgsl", "pilot_surface.wgsl", "pilot_look.wgsl");
 
 const VERTEX: usize = 32;
+/// Of a card of hair in the file: points on its middle line, and bytes in all (`hair` in sim/world/pilot_hair.py). And the skull's middle from between his eyes [m].
+const POINTS: usize = 6;
+const CARD: usize = 6 * POINTS + 6;
+const SKULL: Vec3 = Vec3::new(0.0, -0.085, 0.030);
+const HAIR: u8 = 8;
 /// How near he must be for his finer mesh [m]: farther off, the coarse one's edges are some 2 pixels long.
 const FINE: f32 = 11.0;
 /// And for the light of his skin and hair.
@@ -54,6 +59,62 @@ struct Parts<'a> {
     ranges: [Range; 6],
     neck: Vec4,
     eye: [Vec4; 2],
+    cards: &'a [[u8; CARD]],
+}
+
+/// As in the file (`packed` in sim/world/pilot.py).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct Vertex {
+    place: [i16; 4],
+    normal: [i8; 4],
+    uv: [u16; 2],
+    tint: [u8; 4],
+    what: [u8; 4],
+    moved: [i16; 4],
+}
+
+/// The cards' vertices, two at each of their points, and triangles; `first`: the number of the first vertex.
+fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u32>) {
+    let (mut vertices, mut indices) = (Vec::with_capacity(cards.len() * 2 * POINTS), Vec::with_capacity(cards.len() * 6 * (POINTS - 1)));
+    for card in cards {
+        let line: [Vec3; POINTS] = std::array::from_fn(|i| Vec3::from_array(std::array::from_fn(|k| i16::from_le_bytes([card[6 * i + 2 * k], card[6 * i + 2 * k + 1]]) as f32 / 32767.0 * 2.0)));
+        let [width, tilt, own, layer, loose, turns] = std::array::from_fn(|k| card[6 * POINTS + k]);
+        let half = width as f32 / 255.0 * 0.01;
+        let (s, c) = ((tilt as f32 / 255.0 - 0.5) * std::f32::consts::TAU).sin_cos();
+        let shade = 0.85 + 0.3 * own as f32 / 255.0;
+        let tint = [0.0100, 0.0078, 0.0070].map(|v: f32| ((v * shade).sqrt() * 255.0).round() as u8);
+        let base = first + vertices.len() as u32;
+        for (i, p) in line.iter().enumerate() {
+            let v = i as f32 / (POINTS - 1) as f32;
+            let way = (line[(i + 1).min(POINTS - 1)] - line[i.saturating_sub(1)]).normalize_or(Vec3::NEG_Z);
+            let up = (*p - skull).normalize_or(Vec3::Z);
+            let flat = way.cross(up).normalize_or(Vec3::X);
+            let across = flat * c + flat.cross(way) * s;
+            // They shine as one head of hair, not each for itself
+            let normal = across.cross(way) * 0.35 + up * 0.65;
+            for side in [-1.0, 1.0] {
+                let place = *p + across * (side * half * (1.0 - 0.45 * v * v));
+                let small = |v: Vec3, scale: f32| v.to_array().map(|x| (x * scale).clamp(-32767.0, 32767.0).round() as i16);
+                let [x, y, z] = small(place, 32767.0 / 2.0);
+                let n = (normal + across * (side * 0.22)).normalize_or(up).to_array().map(|x| (x * 127.0).round() as i8);
+                let w = small(way, 32767.0);
+                vertices.push(Vertex {
+                    place: [x, y, z, 0],
+                    normal: [n[0], n[1], n[2], 0],
+                    uv: [if side > 0.0 { 65535 } else { 0 }, (v * 65535.0) as u16],
+                    tint: [tint[0], tint[1], tint[2], 128 + layer / 2],
+                    what: [HAIR, turns, loose, own],
+                    moved: [w[0], w[1], w[2], 0],
+                });
+            }
+        }
+        for i in 0..POINTS as u32 - 1 {
+            let a = base + 2 * i;
+            indices.extend([a, a + 1, a + 3, a, a + 3, a + 2]);
+        }
+    }
+    (vertices, indices)
 }
 
 fn read(file: &[u8]) -> Option<Parts<'_>> {
@@ -65,7 +126,7 @@ fn read(file: &[u8]) -> Option<Parts<'_>> {
         *r = (number(table + 8 * i)?, number(table + 8 * i + 4)?);
     }
     let four = |k: usize| Some(Vec4::from_array([0, 1, 2, 3].map(|j| number(table + 48 + 16 * k + 4 * j).map(f32::from_bits))[..].iter().copied().collect::<Option<Vec<_>>>()?.try_into().ok()?));
-    Some(Parts { vertices: file.get(12..12 + vertices)?, indices: file.get(12 + vertices..table)?, ranges, neck: four(0)?, eye: [four(1)?, four(2)?] })
+    Some(Parts { vertices: file.get(12..12 + vertices)?, indices: file.get(12 + vertices..table)?, ranges, neck: four(0)?, eye: [four(1)?, four(2)?], cards: file.get(table + 100..)?.as_chunks().0 })
 }
 
 /// An angle as the short way round, from -PI to PI.
@@ -249,6 +310,15 @@ impl Pilot {
         all.extend(views.iter().map(wgpu::BindingResource::TextureView));
         let group = gpu.group("pilot", &layout, &all);
         let shadow_group = gpu.group("pilot's stance", &plain, &all[..1]);
+        // His hair last, its hull first of it
+        let skull = (parts.eye[0].truncate() + parts.eye[1].truncate()) / 2.0 + SKULL;
+        let (strands, strand_indices) = strips(parts.cards, skull, (parts.vertices.len() / VERTEX) as u32);
+        let vertices = [parts.vertices, bytemuck::cast_slice(&strands)].concat();
+        let hull = parts.ranges[2];
+        let (from, to) = (hull.0 as usize * 4, (hull.0 + hull.1) as usize * 4);
+        let indices = [parts.indices, &parts.indices[from..to], bytemuck::cast_slice(&strand_indices)].concat();
+        let mut ranges = parts.ranges;
+        ranges[2] = ((parts.indices.len() / 4) as u32, hull.1 + strand_indices.len() as u32);
         let attributes = wgpu::vertex_attr_array![0 => Snorm16x4, 1 => Snorm8x4, 2 => Unorm16x2, 3 => Unorm8x4, 4 => Unorm8x4, 5 => Snorm16x4];
         let buffer = Some(wgpu::VertexBufferLayout { array_stride: VERTEX as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &attributes });
         let draw = |label, source, layouts: &[&wgpu::BindGroupLayout], fs, into| {
@@ -260,12 +330,12 @@ impl Pilot {
             skin: draw("pilot's skin", LOOK, &[&layouts.world, &layout], Some("fs"), Into::MovingGlass),
             hair: draw("pilot's hair", LOOK, &[&layouts.world, &layout], Some("fs_hair"), Into::MovingGlass),
             lens: draw("pilot's glasses", LOOK, &[&layouts.world, &layout], Some("fs_lens"), Into::MovingGlass),
-            vertices: gpu.buffer("pilot", parts.vertices, wgpu::BufferUsages::VERTEX),
-            indices: gpu.buffer("pilot's indices", parts.indices, wgpu::BufferUsages::INDEX),
+            vertices: gpu.buffer("pilot", &vertices, wgpu::BufferUsages::VERTEX),
+            indices: gpu.buffer("pilot's indices", &indices, wgpu::BufferUsages::INDEX),
             uniform,
             group,
             shadow_group,
-            ranges: parts.ranges,
+            ranges,
             fixed: (parts.neck, parts.eye),
             manner: Manner::default(),
             before: None,
@@ -277,9 +347,11 @@ impl Pilot {
         pass.set_vertex_buffer(0, self.vertices.slice(..));
         pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
     }
-    fn some(&self, pass: &mut wgpu::RenderPass, which: std::ops::Range<usize>) {
-        let (first, last) = (self.ranges[which.start], self.ranges[which.end - 1]);
-        pass.draw_indexed(first.0..last.0 + last.1, 0, 0..1);
+    fn some(&self, pass: &mut wgpu::RenderPass, which: &[usize]) {
+        for &k in which {
+            let (first, count) = self.ranges[k];
+            pass.draw_indexed(first..first + count, 0, 0..1);
+        }
     }
 }
 
@@ -320,21 +392,21 @@ impl Layer for Pilot {
         pass.set_pipeline(&self.shadow);
         pass.set_bind_group(2, &self.shadow_group, &[]);
         self.take(pass);
-        self.some(pass, if self.show.fine && cascade == 0 { 0..3 } else { 5..6 });
+        self.some(pass, if self.show.fine && cascade == 0 { &[0, 1, 2] } else { &[5] });
     }
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
         if self.show.seen {
             pass.set_pipeline(&self.opaque);
             pass.set_bind_group(1, &self.group, &[]);
             self.take(pass);
-            self.some(pass, if self.show.fine { 0..4 } else { 5..6 });
+            self.some(pass, if self.show.fine { &[2, 1, 0, 3] } else { &[5] });
         }
     }
     fn glass(&self, pass: &mut wgpu::RenderPass) {
         if self.show.seen && self.show.looked_at {
             pass.set_bind_group(1, &self.group, &[]);
             self.take(pass);
-            for (pipeline, which) in [(&self.skin, 1..2), (&self.hair, 2..4), (&self.lens, 4..5)] {
+            for (pipeline, which) in [(&self.skin, &[1][..]), (&self.hair, &[2, 3]), (&self.lens, &[4])] {
                 pass.set_pipeline(pipeline);
                 self.some(pass, which);
             }

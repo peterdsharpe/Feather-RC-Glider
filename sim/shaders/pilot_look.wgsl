@@ -18,9 +18,9 @@ fn skin_light(v: Out, albedo: vec3f, n: vec3f, fine: vec3f, rough: f32, thin: f3
   let sun = sun_at(v, n);
   let open = v.tint.a;
   // Red light goes farthest under the skin: it feels less of the pores, and reaches farther round into the shade
-  let goes = vec3f(0.30, 0.13, 0.07);
+  let goes = vec3f(0.15, 0.08, 0.05);
   let side = vec3f(dot(n, l), dot(normalize(n + fine), l), dot(fine, l));
-  let lit = saturate3((side + goes) / (1.0 + goes)) * pow(vec3f(sun.w), vec3f(0.75, 1.1, 1.2));
+  let lit = saturate3((side + goes) / (1.0 + goes)) * pow(vec3f(sun.w), vec3f(0.9, 1.04, 1.07));
   var c = albedo / PI * lit * sun.rgb;
   let all = vec3f(luminance(albedo));
   c += albedo / PI * sky_irradiance(normalize(n + 0.5 * fine)) * to_and_fro(open, albedo);
@@ -96,21 +96,21 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   let open = v.tint.a;
   let tint = v.tint.rgb * v.tint.rgb * (0.7 + 0.6 * t.tone);
   let h = normalize(l + view);
-  let lean = 0.12 * (t.tone - 0.5);
+  let lean = 0.07 * (t.tone - 0.5);
   // The first gloss, from the strands' outside toward the root, white; the second, from within, farther up and in their color
   let w1 = normalize(way + n * (0.07 + lean));
   let w2 = normalize(way - n * (0.12 - lean));
   let c1 = dot(w1, h);
   let c2 = dot(w2, h);
-  let s1 = pow(saturate(1.0 - c1 * c1), 42.0);
-  let s2 = pow(saturate(1.0 - c2 * c2), 14.0);
+  let s1 = pow(saturate(1.0 - c1 * c1), 110.0);
+  let s2 = pow(saturate(1.0 - c2 * c2), 26.0);
   let side = saturate(dot(n, l) * 0.8 + 0.2);
   let f = 0.046 + 0.5 * pow(1.0 - saturate(dot(view, h)), 5.0);
-  var c = (f * s1 * 1.5 + vec3f(0.055, 0.034, 0.024) * s2 * 0.45) * side * sun.rgb * sun.w * open;
+  var c = (f * s1 * 0.45 + vec3f(0.040, 0.025, 0.018) * s2 * 0.14) * side * sun.rgb * sun.w * open;
   c += tint / PI * (side * sun.rgb * sun.w + sky_irradiance(n) * open);
   // The sky in them
   let up = normalize(reflect(-view, n) - way * dot(reflect(-view, n), way) * 0.6);
-  c += 0.040 * (0.6 + 0.8 * t.tone) * sky_reflection(up, 0.45) * open * open;
+  c += 0.020 * (0.5 + 1.0 * t.tone) * sky_reflection(up, 0.45) * open * open;
   // And what comes through their edge from behind
   c += vec3f(0.20, 0.10, 0.048) * pow(saturate(dot(-l, view)), 6.0) * 0.35 * sun.rgb * sun.w * open * (0.3 + 0.7 * smoothstep(0.5, 1.0, v.uv.y));
   return c;
@@ -138,7 +138,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
 @fragment fn fs_hair(v: Out) -> Look {
   let g = grain(v);
   if (v.kind == LASH) { return shown(v, vec3f(0.006, 0.005, 0.004) * sky_irradiance(vec3f(0.0, 0.0, 1.0)), lash(v, g)); }
-  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, soft_noise(v.rel.xz * 900.0), 0.0)) * 0.5, 1.0); }
+  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.4, 0.0)) * 0.13, 1.0); }
   let t = strand(v, g);
   return shown(v, hair_light(v, t), t.cover);
 }
