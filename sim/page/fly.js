@@ -12,7 +12,7 @@
   }
   const NEEDS = 'It draws with WebGPU, which this browser does not offer. These do: Chrome and Edge on Windows, macOS and Android; Safari 26 or later; Firefox 141 or later on Windows.';
 
-  const CODE = { page: 'FeatherSimulator', unpack: 'featherUnpack' }; // Scripts that run, and do not carry a file; and what each leaves
+  const CODE = { page: 'FeatherSimulator', unpack: 'featherUnpacker' }; // Scripts that run, and do not carry a file; and what each leaves
 
   // One script of the folder. It hands what it carries to FEATHER_SIM.put, or is code
   const script = (src, mark) => new Promise((done, failed) => {
@@ -59,6 +59,7 @@
   // `ended()`, and so are then all that are still to come. `tell(share, what)` as they arrive
   function load(tell, ended) {
     const waiting = new Map(), files = new Map(), jobs = new Map(), nameOf = p => p[0].replace(/\.pack$/, '.bin').replace(/\.gz$/, '');
+    let unpacker;
     window.FEATHER_SIM = { put: (name, part, text) => waiting.set(`${name}/${part}`, text) };
     const code = have.parts.filter(p => CODE[p[0]] && !window[CODE[p[0]]]).map(p => [p, script(`${p[0]}.js`, p[3])]);
     for (const p of have.parts.filter(p => !CODE[p[0]])) {
@@ -72,7 +73,7 @@
       const bytes = new Uint8Array(await blob.arrayBuffer());
       if (!name.endsWith('.pack')) return bytes;
       await Promise.all(code.map(c => c[1]));
-      return window.featherUnpack(name, bytes);
+      return (unpacker ||= window.featherUnpacker())(name, bytes);
     };
     const arrived = async p => {
       const [name, , scripts] = p, pieces = [];
@@ -109,7 +110,7 @@
       cache.old();
     };
     const all = run();
-    all.catch(e => jobs.forEach(job => job.failed(e))).then(() => { if (window.featherUnpack) window.featherUnpack.end(); delete window.FEATHER_SIM; });
+    all.catch(e => jobs.forEach(job => job.failed(e))).then(() => unpacker && unpacker.end());
     return { files, all, code: Promise.all(code.map(c => c[1])) };
   }
 

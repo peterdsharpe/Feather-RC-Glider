@@ -13,11 +13,11 @@ if (query.has('least')) { // As on a graphics card that gives only what WebGPU p
 }
 try {
   const list = await fetch('/assets/list.json').then(r => (r.ok ? r.json() : [])).catch(() => []);
-  const load = async name => {
+  const unpack = featherUnpacker(), load = async name => {
     const answer = await fetch('/assets/' + name);
     if (/\.(jpg|png|webp|avif)$/.test(name)) return createImageBitmap(await answer.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     const bytes = new Uint8Array(await answer.arrayBuffer());
-    return name.endsWith('.pack') ? featherUnpack(name, bytes) : bytes;
+    return name.endsWith('.pack') ? unpack(name, bytes) : bytes;
   };
   const files = new Map(list.map(name => [name.replace(/pack$/, 'bin'), load(name)]));
   await wasm_bindgen({ module_or_path: '/dist/app_bg.wasm' });

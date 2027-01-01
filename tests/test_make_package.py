@@ -165,7 +165,7 @@ def _simulator(folder, built=True):
         (folder / "dist").mkdir()
         (folder / "dist" / "app.js").write_text((ROOT / "tests" / "data" / "simulator_standin.js").read_text())
         (folder / "dist" / "app_bg.wasm").write_bytes(b"\0asm\1\0\0\0")
-        (folder / "dist" / "unpack.js").write_text("window.featherUnpack = Object.assign(async (name, bytes) => bytes.slice(1), { end() {} });")
+        (folder / "dist" / "unpack.js").write_text("window.featherUnpacker = () => Object.assign(async (name, bytes) => bytes.slice(1), { end() {} });")
         (folder / "assets" / "far").mkdir(parents=True)
         (folder / "assets" / "world-a.pack").write_bytes(b"_heights")
         (folder / "assets" / "far" / "b.bin").write_bytes(bytes(range(256)) * 10)
@@ -209,7 +209,11 @@ async function fly() {
   }
   window.standInFails = 'lost'; $('#fly [data-start]').click(); await wait(1); out.lost_early = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent, !!$('[data-copy]')];
   Explorer.TABS.fly($('#fly'));
-  window.standInFails = null; $('#fly [data-start]').click();
+  // A file that does not come, and a tab that is left, while the simulator is being made: nothing of it is left
+  window.standInFails = null; const made = window.standIn, append = document.head.append;
+  document.head.append = function (s) { s.src = s.src.replace('b.bin', 'gone'); append.call(this, s); }; $('#fly [data-start]').click(); await wait(1); delete document.head.append; out.missing = [$('#fly [data-say]').textContent, !$('#fly [data-start]').hidden];
+  $('#fly [data-start]').click(); $('.fly').viewer.dispose(); await wait(1); out.left_early = window.standIn === made && !$('.fly.flying'); Explorer.TABS.fly($('#fly'));
+  $('#fly [data-start]').click();
   for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
   if (!$('.fly.flying')) throw new Error($('#fly').textContent);
   const flight = $('.fly').viewer, sim = window.standIn;
@@ -326,6 +330,7 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert 1 == seen["reach"][0][0] < seen["reach"][0][1] < seen["reach"][0][3] < 2.1 and seen["reach"][1] == 0  # Gently, and no farther than the most
     assert seen["focus"] and seen["stall"][:2] == [1, 2] and "prevents stalls" in seen["stall"][2] and seen["span"] and seen["left"] == 2
     assert "graphics driver stopped" in seen["lost_early"][0] and seen["lost_early"][1:] == ["Reload the page", False]
+    assert "did not load" in seen["missing"][0] and seen["missing"][1] and seen["left_early"]
     assert "settings are kept" in seen["lost"][0] and seen["lost"][1] == "Reload the page" and seen["simpler"] == "medium" and seen["once"] == "{}"
     assert seen["level"] == ""  # No level of the visitor's own: the module finds one
     assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once

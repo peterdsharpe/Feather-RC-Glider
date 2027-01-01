@@ -1,7 +1,7 @@
-// The files as sim/pack has written them, unpacked beside the page: `featherUnpack(name, bytes)` gives a promise of the file's own bytes, and takes
-// the packed ones away. A few workers share the files; `featherUnpack.end()` lets them go. sim/build.sh puts the module in.
+// The files as sim/pack has written them, unpacked beside the page: `const unpack = featherUnpacker()`; `unpack(name, bytes)` gives a promise of the
+// file's own bytes, and takes the packed ones away. A few workers share the files; `unpack.end()` lets them go. sim/build.sh puts the module in.
 'use strict';
-window.featherUnpack = (() => {
+window.featherUnpacker = () => {
   const MODULE = '@MODULE@', MOST = Math.min(6, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
   const workers = [];
   let module;
@@ -40,4 +40,4 @@ window.featherUnpack = (() => {
   };
   unpack.end = () => { workers.splice(0).forEach(w => w.worker.terminate()); };
   return unpack;
-})();
+};
