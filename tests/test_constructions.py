@@ -6,7 +6,6 @@ from pathlib import Path
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
-import casadi as cas
 import numpy as onp
 import pytest
 
@@ -445,10 +444,10 @@ def test_in_opti(kind):
     opti = asb.Opti()
     n = len(ETA)
     var = dict(
-        rib_spacing=opti.variable(init_guess=0.05, lower_bound=0.01, upper_bound=0.1),
-        riblet_spacing=opti.variable(init_guess=0.025, lower_bound=0.005),
-        cap_layers=opti.variable(init_guess=onp.ones(n), lower_bound=0.05),
-        rib_cap_thickness=opti.variable(init_guess=0.1e-3, lower_bound=1e-6),
+        rib_spacing=opti.variable(init_guess=0.05, lower=0.01, upper=0.1),
+        riblet_spacing=opti.variable(init_guess=0.025, lower=0.005),
+        cap_layers=opti.variable(init_guess=onp.ones(n), lower=0.05),
+        rib_cap_thickness=opti.variable(init_guess=0.1e-3, lower=1e-6),
     )
     chord = opti.parameter(CHORD)
     airfoil = asb.KulfanAirfoil(
@@ -472,13 +471,13 @@ def test_in_opti(kind):
     for name, value in [("EI", sec["EI"]), ("GJ", sec["GJ"]), ("mass", sec["mass_per_length"]),
                         ("x", sec["x_centroid"]), ("aft", sec["aft_compliance"])]:
         ref_value = ref[{"mass": "mass_per_length", "x": "x_centroid", "aft": "aft_compliance"}.get(name, name)]
-        assert onp.allclose(opti.debug.value(value, opti.initial()), ref_value, rtol=1e-9), name
+        assert onp.allclose(opti.value(value, opti.initial()), ref_value, rtol=1e-9), name
     for name in ref_con:
-        assert onp.allclose(opti.debug.value(con[name], opti.initial()).ravel(), ref_con[name], rtol=1e-8, atol=1e-12), name
-    assert opti.debug.value(hours["hours"], opti.initial()) == pytest.approx(ref_hours["hours"], rel=1e-9)
-    assert onp.allclose(opti.debug.value(air.lower_weights, opti.initial()).ravel(),
+        assert onp.allclose(opti.value(con[name], opti.initial()).ravel(), ref_con[name], rtol=1e-8, atol=1e-12), name
+    assert opti.value(hours["hours"], opti.initial()) == pytest.approx(ref_hours["hours"], rel=1e-9)
+    assert onp.allclose(opti.value(air.lower_weights, opti.initial()).ravel(),
                         onp.asarray(cs.air_section(AIRFOIL, CHORD[0], sv, float_var).lower_weights), atol=1e-10)
-    assert onp.allclose(opti.debug.value(drag, opti.initial()).ravel(), cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, sv, float_var))
+    assert onp.allclose(opti.value(drag, opti.initial()).ravel(), cs.rib_drag_coefficient(AIRFOIL, CHORD, 3.0, sv, float_var))
 
     # Size it: least mass, plus 0.5 g an hour of Peter's time. Stand-ins for the integration: the bound on the rib
     # spacing for the film sag's aero cost (air_section), and the stiffness for the aeroelastic requirements;
@@ -697,8 +696,7 @@ def test_no_divergence_with_the_spar_ahead():
     opti = asb.Opti()
     x, sweep = opti.variable(init_guess=0.25), opti.variable(init_guess=0.0)
     margin = st.divergence_margin({**ROUND_14, "spar_x_over_c": x, "wing_sweep": sweep}, 5.158, 91.0)
-    opti.minimize(margin)  # `opti.x` has only the unknowns that the objective or a constraint uses
-    slopes = opti.array(cas.jacobian(opti.casadi(margin), opti.casadi(opti.x)))
+    slopes = np.stack([opti.jacobian(margin, v) for v in (x, sweep)])
     assert np.size(slopes) == 2
     for x_spar in (0.15, 0.25, 0.3):
         for degrees in (-20.0, 0.0, 10.0):

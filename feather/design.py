@@ -260,64 +260,12 @@ def saturated_camber(camber):
     return camber / (1 + (camber / CAMBER_MAX) ** 4) ** 0.25
 
 
-def flap_effectiveness(hinge_x_over_c):
-    """The change of a section's zero-lift angle per degree of a flap hinged at `hinge_x_over_c`, by thin-airfoil
-    theory: 1 - (theta - sin theta) / pi, with cos theta = 1 - 2 x_h (Abbott and von Doenhoff, Sec. 8.3)."""
-    theta = np.arccos(1 - 2 * hinge_x_over_c)
-    return 1 - (theta - np.sin(theta)) / np.pi
-
-
-# The lifting line's strips a panel in every trim (`induced_drag_correction`): Richardson's extrapolation from 2 and
-# 4. On round 12's A' problem, 25 L-BFGS iterations took 5.5 s each with it, 6.0 at 2 and 10.4 at 4 (their paths
-# differ, so these are rough; the lifting line is a modest part of an iteration)
-LIFTING_LINE_STRIPS = "richardson"
-
-
-def induced_drag_correction(design: "Design", trim, twist, camber=None, model_size="medium", lifting_line=True,
-                            strips=LIFTING_LINE_STRIPS):
-    """
-    What to add to a trim's drag [N] for the wing's induced drag: the lifting line's (`handling.induced_drag`), in the
-    trim's flight (its operating point, with a turn's rates) with the built-in twist plus `twist` [deg] (elastic) and
-    the aft section's flex `camber` [deg] as a shift of the sections' zero-lift angles, less AeroBuildup's for the
-    wing in the trim. AeroBuildup (4.5.0) takes the induced drag from an untwisted wing's load: on the free planform
-    the optimizer found a waist near the tip and 6.6 deg of washout, which it counted as a span efficiency of 0.94,
-    where the vortex lattice found 0.60 and the lifting line 0.62. The lifting line's
-    drag is taken at the lift and the rolling moment that the wing carries in the trim (`handling.induced_drag`'s
-    `lift` and `rolling_moment`; AeroBuildup's moment about the CG, whose height off the root line moves it by the
-    side force times a few millimetres). Returns the
-    correction [N] and the lifting line's dict (D, L, e, delta); with `lifting_line` False, no correction, and
-    AeroBuildup's own induced drag and span efficiency in the dict. What the wing and the tail cause each other stays AeroBuildup's
-    (`transition.SharedDragBuildup`): until 2026-12-31 the wing's share of it went out with the rest of AeroBuildup's, 0.5 mm/s of
-    sink at least sink and 1.2 in the turn too many. `strips`: the lifting line's strips a panel; its
-    error is first order in their width, highest at the tip (round 12's wings: e 1.033, 1.017, 1.009 and 1.005 at
-    2, 4, 8 and 16), so "richardson" takes 2 D(4) - D(2): 1.001 there, within 0.5% of 16 strips'.
-    """
-    p = design.params
-    eta = geo.wing_stations(p)
-    chords = air_chords(p)
-    mac = design.wing.mean_aerodynamic_chord()
-    airfoil = mean_chord_airfoils(p, mac)
-    shift = 0.0 if camber is None else -flap_effectiveness(p["spar_x_over_c"]) * camber
-    wing = trim.aero["wing_aero_components"][0]
-    by_aerobuildup = sum(wing.sectional_D_induced)  # Each strip's [N]
-    lift = wing.L / np.cosd(p["wing_dihedral"])  # What the wing carries in the trim, in each half's own plane
-    if not lifting_line:
-        q = trim.op_point.dynamic_pressure()
-        return 0.0, dict(D=by_aerobuildup, L=lift, e=lift**2 / (q * np.pi * p["span"] ** 2 * by_aerobuildup), delta=0.0)
-    def at(n):
-        return handling.induced_drag(
-            trim.op_point, eta, p["span"] / 2, chords, geo.wing_twists(p) + twist, p["wing_dihedral"], airfoil,
-            x=geo.wing_leading_edge_x(p, geo.wing_chords(p), eta) + chords / 4, xyz_ref=trim.mass_props.xyz_cg,
-            zero_lift_shift=shift, lift=lift, rolling_moment=wing.M_g[0], model_size=model_size, strips_per_panel=n,
-        )
-
-    if strips == "richardson":
-        coarse, ll = at(2), dict(at(4))
-        ll["D"] = 2 * ll["D"] - coarse["D"]
-        ll["e"] = ll["L"] ** 2 / (trim.op_point.dynamic_pressure() * np.pi * p["span"] ** 2 * ll["D"])
-    else:
-        ll = at(strips)
-    return ll["D"] - by_aerobuildup + getattr(wing, "shared_induced_drag", 0.0), ll
+def wing_induced(params: dict, wing, op_point) -> dict:
+    """The wing's induced drag as AeroBuildup's wake has it, with what the tail causes it (D [N]); the lift that it carries, in each half's own plane (L [N]);
+    and their span efficiency (e). `wing`: its results, the first of AeroBuildup's "wing_aero_components"."""
+    D = np.sum(wing.strip_D_induced, axis=-1)
+    L = wing.L / np.cosd(params["wing_dihedral"])
+    return dict(D=D, L=L, e=L**2 / (op_point.dynamic_pressure() * np.pi * params["span"] ** 2 * D))
 
 
 def flight_shape(design: "Design", wing_structure: dict, velocity, alpha, load_factor, model_size="medium", weight=None,
@@ -502,9 +450,6 @@ class Settings:
     # gentle: by the nonlinear lifting line, averaged over the last tenth of the wing's lift, wings near zero keep 42-60% of their
     # damping in roll, and those at 0.15 or more 63-72% (round 17)
     stall_progression_min: float = 0.15
-    # The wing's induced drag from a lifting line of its load (`induced_drag_correction`), in place of AeroBuildup's
-    lifting_line_induced_drag: bool = True
-    lifting_line_strips: object = LIFTING_LINE_STRIPS  # Strips a panel, or "richardson" (`induced_drag_correction`)
     # The aft section's flex under its load and the covering's pull, in every trim (`flight_shape`), for the
     # constructions of 2026-12-27: on, or off (the section as cut, for a staged solve)
     aft_flex: bool = True
@@ -585,6 +530,7 @@ def _problem(
     free: bool,
     guess: dict | None = None,
     init_speed: float = 3.3,
+    opti: asb.Opti | None = None,
 ):
     """
     Set up the equations. With `free`, the design is optimized, subject to the requirements; without
@@ -595,9 +541,12 @@ def _problem(
     optimum: at these Reynolds numbers, the lift curves of airfoils have kinks, so the sink rate can have
     more than one minimum over speed.
 
+    `opti`: the problem to add the equations to, such as one whose parameters a study sweeps (`asb.Opti.solve_sweep`),
+    passed in the settings; by default a new one.
+
     Returns (opti, design, outputs), where `outputs` is a dict of the quantities to report.
     """
-    opti = asb.Opti()
+    opti = asb.Opti() if opti is None else opti
     p = dict(start)
     p["foam_density"] = settings.foam_density
     g = guess or {}
@@ -607,13 +556,13 @@ def _problem(
         if "cap_ends" in p:  # In place of the layers at the stations, which follow from them (`constructions.variables_of`)
             p.pop("cap_layers")
 
-    def variable(name, lower_bound=None, upper_bound=None, **kwargs):
+    def variable(name, lower=None, upper=None, **kwargs):
         if name in settings.held:  # (p has the start's)
             return
         p[name] = opti.variable(
             init_guess=np.array(start[name]),
-            lower_bound=lower_bound,
-            upper_bound=upper_bound,
+            lower=lower,
+            upper=upper,
             **kwargs,
         )
 
@@ -634,8 +583,8 @@ def _problem(
             p["wing_chords"] = opti.variable(init_guess=1.0) * np.array(start["wing_chords"], dtype=float)
         variable("spar_x_over_c", 0, 1)  # Between the leading and the trailing edge
         if settings.free_planform and settings.free_sweep:
-            p["wing_sweep"] = opti.variable(init_guess=start.get("wing_sweep", 0.0), lower_bound=settings.wing_sweep_bounds[0],
-                                            upper_bound=settings.wing_sweep_bounds[1])
+            p["wing_sweep"] = opti.variable(init_guess=start.get("wing_sweep", 0.0), lower=settings.wing_sweep_bounds[0],
+                                            upper=settings.wing_sweep_bounds[1])
         if settings.free_airfoil:
             # The root's airfoil and the tip's (`geometry.wing_airfoil_at`), within the same bounds; the tip's starts as the
             # start's, or as its root's if it has none. Each keeps the start's trailing-edge thickness.
@@ -649,7 +598,7 @@ def _problem(
                 if settings.round_nose and f"{name}_lower_weights" not in settings.held:
                     # A round nose: near it a side is its first weight times sqrt(x), so that only opposite first weights join
                     # the sides in one parabola (Peter, 2026-12-30). With 0.144 above and 0.001 below, the nose was flat below
-                    aft = opti.variable(init_guess=np.array(start[f"{name}_lower_weights"][1:]), lower_bound=-low, upper_bound=low)
+                    aft = opti.variable(init_guess=np.array(start[f"{name}_lower_weights"][1:]), lower=-low, upper=low)
                     p[f"{name}_lower_weights"] = np.concatenate([-p[f"{name}_upper_weights"][:1], aft])
                 else:
                     variable(f"{name}_lower_weights", -low, low)
@@ -663,11 +612,11 @@ def _problem(
             # 14: 46, 124, 48, 83, 0 and 5 mm), whose aerodynamics AeroBuildup does not resolve (it gave a panel necked at
             # the root 2.2 times the lift of a vortex lattice)
             if "vtail_chords" not in settings.held:
-                ends = opti.variable(init_guess=np.array(start["vtail_chords"], dtype=float)[np.array([0, -1])], lower_bound=0, scale=0.05)
+                ends = opti.variable(init_guess=np.array(start["vtail_chords"], dtype=float)[np.array([0, -1])], lower=0, scale=0.05)
                 p["vtail_chords"] = ends[0] + (ends[1] - ends[0]) * onp.asarray(geo.vtail_stations(p), dtype=float)
-            variable("vtail_panel_span", lower_bound=0, scale=0.2)
-            variable("vtail_adapter_wall", lower_bound=hw.print_wall_min, scale=1e-3)
-            variable("vtail_tab_depth", lower_bound=0, scale=1e-2)
+            variable("vtail_panel_span", lower=0, scale=0.2)
+            variable("vtail_adapter_wall", lower=hw.print_wall_min, scale=1e-3)
+            variable("vtail_tab_depth", lower=0, scale=1e-2)
             core = hw.vtail_cores[p.get("vtail_core") or "balsa"]
             variable("vtail_sheet_thickness", core["thickness_min"], 6e-3)
             if settings.battery_free:  # From the start's cell, or the capacity of the pack on hand
@@ -690,17 +639,17 @@ def _problem(
                     p["rib_spacing"] = p["span"] / 2 / settings.rib_bays
                 else:
                     p["rib_spacing"] = opti.variable(init_guess=float(np.clip(p["rib_spacing"], 0.011, 0.45)), log_transform=True,
-                                                     lower_bound=0.01, upper_bound=0.5)
+                                                     lower=0.01, upper=0.5)
                 if "rib_cap_thickness" not in settings.held:
                     p["rib_cap_thickness"] = opti.variable(
                         init_guess=float(np.clip(p["rib_cap_thickness"], 1.05 * hw.rib_cap_thickness_min, 0.9e-3)), log_transform=True,
-                        lower_bound=hw.rib_cap_thickness_min, upper_bound=1e-3,
+                        lower=hw.rib_cap_thickness_min, upper=1e-3,
                     )
             if kind in ("A", "A'") and settings.riblets_per_bay is not None:
                 p["riblet_spacing"] = p["rib_spacing"] / (settings.riblets_per_bay + 1)
             elif kind in ("A", "A'"):
                 p["riblet_spacing"] = opti.variable(init_guess=float(np.clip(p["riblet_spacing"], 0.0055, 0.45)),
-                                                    log_transform=True, lower_bound=0.005, upper_bound=0.5)
+                                                    log_transform=True, lower=0.005, upper=0.5)
             # Layers of cap stock at each station, relaxed to a continuous number (rounded up after the solve): at least
             # one, the least a cap can be, as the CAD builds it (builtup.cap_layer_ends never shortens the first). With a
             # floor of a thousandth of a layer, the relaxed caps took 0.13-0.6 of one strip outboard; rounded up, they
@@ -712,22 +661,22 @@ def _problem(
                     variable("cap_ends")
             elif "cap_layers" not in settings.held:
                 p["cap_layers"] = opti.variable(init_guess=np.fmax(np.array(p["cap_layers"], dtype=float), 1.02),
-                                                log_transform=True, lower_bound=1.0)
+                                                log_transform=True, lower=1.0)
         else:
             # The spar's diameter at each station that it reaches (`structure.SPAR_END`); none beyond
             n_spar = int(np.sum(stations <= structure.SPAR_END + 1e-9))
             spar = opti.variable(
                 init_guess=np.maximum(np.array(start["spar_diameters"][:n_spar]), hw.spar_diameter_min),
-                lower_bound=hw.spar_diameter_min,
-                upper_bound=12e-3,
+                lower=hw.spar_diameter_min,
+                upper=12e-3,
             )
             p["spar_diameters"] = np.concatenate([spar, np.zeros(len(stations) - n_spar)])
             if p["wing_construction"] == "built_up":
                 variable("dtube_thickness", hw.dtube_thickness_min, 4e-3)
         variable("boom_scale", hw.boom_scale_min, 5)
-        variable("x_nose", upper_bound=0)
-        variable("x_tail", lower_bound=0.1)
-        variable("ballast_mass", lower_bound=0)
+        variable("x_nose", upper=0)
+        variable("x_tail", lower=0.1)
+        variable("ballast_mass", lower=0)
         # Ballast, if any, goes in the nose, where a gram moves the CG furthest; the free nose and tail set the CG
         # otherwise. (A free position would be a direction of zero curvature whenever there is no ballast, as at
         # every optimum so far.)
@@ -769,8 +718,7 @@ def _problem(
             except Exception:
                 init_guess = np.zeros(n_stations)
         init_guess = np.where(np.isfinite(init_guess), init_guess, 0.0)  # CasADi takes no NaN for a start
-        unknown = opti.variable(init_guess=init_guess, n_vars=n_stations, scale=scale)
-        opti.subject_to(unknown / scale == expression / scale)
+        unknown = opti.variable(init_guess=init_guess, scale=scale, equal_to=expression)
         _lifted.append((f"lifted_{len(_lifted)}", unknown / scale - expression / scale))
         return unknown
 
@@ -803,14 +751,13 @@ def _problem(
 
     def lift_to_drag(trim):
         velocity = trim.op_point.velocity
-        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity) + trim.induced_correction)
+        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity))
         return trim.aero["L"] / drag
 
     def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, n_crit=9.0, **kwargs):
-        gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=0)
-        alpha = opti.variable(init_guess=init_alpha, lower_bound=-20, upper_bound=30)
+        gamma = opti.variable(init_guess=init_gamma, lower=-45, upper=0)
+        alpha = opti.variable(init_guess=init_alpha, lower=-20, upper=30)
         shaped, twist = flexed(velocity, alpha, load_factor, init_twist)
-        camber = cambers[-1]
         trim = asb.Trim(
             airplane=shaped,
             op_point=asb.OperatingPoint(velocity=velocity),
@@ -820,22 +767,18 @@ def _problem(
             opti=opti,
             **kwargs,
         )
-        # The wing's induced drag by the lifting line, in place of AeroBuildup's (`induced_drag_correction`)
-        trim.induced_correction, trim.induced = induced_drag_correction(
-            design, trim, twist, camber, settings.model_size, settings.lifting_line_induced_drag,
-            settings.lifting_line_strips,
-        )
+        trim.induced = wing_induced(p, trim.aero["wing_aero_components"][0], trim.op_point)
         opti.subject_to(
             [
                 trim.op_point.alpha_deg == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
-                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity) - trim.induced_correction
+                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity)
             ]
         )
         return trim, gamma, twist
 
     ### The design point: minimum sink, in a straight glide
-    speed = opti.variable(init_guess=g.get("speed", init_speed), lower_bound=1, upper_bound=20)
+    speed = opti.variable(init_guess=g.get("speed", init_speed), lower=1, upper=20)
     design_point, gamma, design_twist = glide(
         speed, g.get("gamma", -4.0), g.get("alpha", 3.0), init_twist=g.get("twist"), controls=["Elevator"]
     )
@@ -923,7 +866,7 @@ def _problem(
     ### A thermalling turn, at its own speed of least sink (the objective's circling part)
     load_factor = 1 / np.cosd(settings.turn_bank_angle)
     turn_speed = opti.variable(
-        init_guess=g.get("turn_speed", g.get("speed", init_speed) * load_factor**0.5), lower_bound=1, upper_bound=20
+        init_guess=g.get("turn_speed", g.get("speed", init_speed) * load_factor**0.5), lower=1, upper=20
     )
     turn, turn_gamma, turn_twist = glide(
         turn_speed,
@@ -938,17 +881,12 @@ def _problem(
     objective = (1 - settings.objective_turn_weight) * objective_sink_rate + settings.objective_turn_weight * turn_sink_rate
 
     ### The climb on the motor, at full throttle, at the best speed (feather.propulsion)
-    climb_speed = opti.variable(init_guess=g.get("climb_speed", 5.5), lower_bound=1, upper_bound=20)
-    climb_alpha = opti.variable(init_guess=g.get("climb_alpha", 1.0), lower_bound=-20, upper_bound=30)
+    climb_speed = opti.variable(init_guess=g.get("climb_speed", 5.5), lower=1, upper=20)
+    climb_alpha = opti.variable(init_guess=g.get("climb_alpha", 1.0), lower=-20, upper=30)
     climb_airplane, climb_twist = flexed(climb_speed, climb_alpha, 1.0, g.get("climb_twist"))
-    climb_camber = cambers[-1]
     climb, climb_rate, power = propulsion.climb(
         opti, design, analysis, folding=p["folding_propeller"], airplane=climb_airplane, speed=climb_speed,
         extra_drag_area=rib_drag_area(p, climb_speed) + exposed_drag_area(p),
-        extra_drag=lambda trim: induced_drag_correction(
-            design, trim, climb_twist, climb_camber, settings.model_size, settings.lifting_line_induced_drag,
-            settings.lifting_line_strips
-        )[0],
         # From the guess's climb: else its shaft speed starts at 60% of the motor's no-load speed and its path at 15
         # deg, the torque balance off by 13 A (round 12, every start since attempt 3)
         init_gamma=float(np.degrees(np.arcsin(np.clip(g["climb_rate"] / g["climb_speed"], -0.9, 0.9))))
@@ -997,14 +935,9 @@ def _problem(
     static_margin_local = (aero["x_np"] - mass_props.x_cg) / mac
 
     def static_margin_at(trim):
-        """Over +-`stability_alpha_step` about a trimmed glide, in the wing's shape there. Moments are about the CG
-        (asb.Trim puts xyz_ref there) and c_ref is the MAC."""
-        secant = []
-        for sign in (-1, 1):
-            op_point = copy.copy(trim.op_point)
-            op_point.alpha_deg = trim.op_point.alpha_deg + sign * settings.stability_alpha_step
-            secant.append(analysis(airplane=trim.airplane, op_point=op_point).run())
-        return -(secant[1]["Cm"] - secant[0]["Cm"]) / (secant[1]["CL"] - secant[0]["CL"])
+        """Over +-`stability_alpha_step` about a trimmed glide, in the wing's shape there, by the trim's own analysis. Moments
+        are about the CG (asb.Trim puts xyz_ref there) and c_ref is the MAC."""
+        return trim.get_static_margin(alpha_step_deg=settings.stability_alpha_step)
 
     static_margin = static_margin_at(design_point)
     # At every other glide too. Held at the design point only, the optimizer put that point on a kink of the wing's lift
@@ -1060,8 +993,7 @@ def _problem(
         has_spar = np.flatnonzero(wing_structure["has_spar"]).tolist()
         shares = np.flatnonzero(wing_structure["shares"][:-1]).tolist()  # Not at the tip, where the moment is zero
         spar_room = wing_structure["depth"] - p["spar_diameters"] - 2 * wing_structure["cover"]
-    CD_min = (envelope[-1].aero["CD"] + drag_area(speed * ratios[-1]) / wing_area
-              + envelope[-1].induced_correction / (envelope[-1].op_point.dynamic_pressure() * wing_area))
+    CD_min = envelope[-1].aero["CD"] + drag_area(speed * ratios[-1]) / wing_area
     dive_speed = structure.dive_speed(mass_props.mass, wing_area, CD_min)
     aeroelastic_q = 0.5 * structure.RHO * (structure.AEROELASTIC_MARGIN * dive_speed) ** 2
     tail_reversal_q = structure.tail_panel_reversal_dynamic_pressure(p, p["vtail_sheet_thickness"])
@@ -1171,7 +1103,7 @@ def _problem(
             start_alpha = envelope[-1].op_point.alpha_deg - 180 / np.pi * (envelope[-1].aero["CL"] - CL_dive) / wing_lift_slope
             saved = np.ravel(g.get("dive_alphas", []))
             alpha_dive = opti.variable(init_guess=float(saved[i]) if len(saved) == 2 else float(opti.value(start_alpha, opti.initial())),
-                                       lower_bound=-20, upper_bound=20)
+                                       lower=-20, upper=20)
             dive_alphas.append(alpha_dive)
             _, dive_aero = section_aero(design, dive_speed, alpha_dive, n, settings.model_size)
             opti.subject_to(dive_aero["CL"] == CL_dive)
@@ -1373,7 +1305,7 @@ def _problem(
                 # No bulges behind the thickest point, which cast foam would not fill:
                 airfoil_no_bulge=np.concatenate([np.diff(a.local_thickness(np.linspace(0.3, 0.95, 27))) for a in shape_airfoils]) <= 0,
             )
-    multipliers = {f"multiplier_{name}": opti.subject_to(constraint) for name, constraint in requirements.items()}
+    multipliers = {f"multiplier_{name}": opti.subject_to(constraint, name=name) for name, constraint in requirements.items()}
     lifted_residuals = dict(_lifted)
 
     outputs = dict(
@@ -1489,7 +1421,6 @@ def _problem(
         build_hours=build_hours,
         span_efficiency=design_point.induced["e"],
         turn_span_efficiency=turn.induced["e"],
-        induced_correction=design_point.induced_correction / (design_point.op_point.dynamic_pressure() * wing_area),
         wing_sweep=p.get("wing_sweep", 0.0),
         rib_drag_area=rib_drag_area(p, speed),
         camber=cambers[0] if cambers[0] is not None else np.zeros(n_stations),
@@ -1525,82 +1456,48 @@ def _problem(
 FEASIBLE = 1e-3  # The largest constraint violation of an iterate `_solve` may keep as its result [the constraints' units]
 
 
-def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None, max_iter=1000):
+def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None, max_iter=1000, exact_hessian=True,
+           acceptable=None):
     """
     Solves `opti` and returns the design and its performance there. Keeps the best iterate the solver passed: the one of
-    least objective among those that met every constraint to `FEASIBLE`, if the solver's last is worse or infeasible.
-    L-BFGS reaches the optimum in a few hundred iterations and wanders about it without meeting its tolerances; on
-    round 12 two such runs sat within 1e-3 of feasible at 0.206 and 0.214 m/s for 200 iterations, then raised the
-    barrier parameter, left, and diverged (to a span of 27 mm). Its performance then says so: 'converged' 0,
-    'acceptable' 1, 'best_iteration' the iterate's number; 'violation' is the result's largest violation and
-    'solver_objective' the objective the solver minimized. With FEATHER_CHECKPOINT set to a file prefix, every 25th
-    iterate is saved there too, for diagnosis; FEATHER_RESUME_X (saved iterates, newest first, os.pathsep apart) starts
-    the next solve of their size from the first of them, once.
+    least objective among those that met every constraint to `FEASIBLE`, if the solver's last is worse or infeasible
+    (AeroSandbox's `on_failure="best"`). L-BFGS reaches the optimum in a few hundred iterations and wanders about it
+    without meeting its tolerances; on round 12 two such runs sat within 1e-3 of feasible at 0.206 and 0.214 m/s for 200
+    iterations, then raised the barrier parameter, left, and diverged (to a span of 27 mm). Its performance then says so:
+    'converged' 0, 'acceptable' 1, 'best_iteration' the iterate's number; 'violation' is the result's largest violation
+    and 'solver_objective' the objective the solver minimized. With FEATHER_CHECKPOINT set to a file prefix, the iterate
+    is saved every 25 iterations to `<prefix>_<number of unknowns>.npz` too, for diagnosis; FEATHER_RESUME_X (such
+    files, newest first, os.pathsep apart) starts the next solve that one of them fits from the first such, once.
     """
     checkpoint = os.environ.get("FEATHER_CHECKPOINT")
-    best = dict(f=onp.inf, values=None, iteration=-1)
-    bounds = {}
-
-    def violation(g):
-        lbg, ubg = bounds["lbg"], bounds["ubg"]
-        below = onp.where(onp.isfinite(lbg), lbg - g, -onp.inf)
-        above = onp.where(onp.isfinite(ubg), g - ubg, -onp.inf)
-        return float(onp.max(onp.concatenate([below, above, [0.0]])))
-
-    def track(iteration):
-        here = opti.debug  # The solver's iterate: the values of the variables and the duals (lam_g)
-        if not bounds:
-            bounds.update(lbg=onp.ravel(onp.asarray(here(opti.lbg), dtype=float)),
-                          ubg=onp.ravel(onp.asarray(here(opti.ubg), dtype=float)))
-        x, g, f = (onp.ravel(onp.asarray(v, dtype=float)) for v in here([opti.x, opti.g, opti.f]))
-        f = float(f[0])
-        if onp.all(onp.isfinite(g)) and onp.isfinite(f) and violation(g) <= FEASIBLE and f < best["f"]:
-            best.update(f=f, values=here.values, iteration=iteration)
-        if checkpoint and iteration % 25 == 0:
-            onp.save(f"{checkpoint}_{iteration:04d}.npy", x)
-
     resume = os.environ.pop("FEATHER_RESUME_X", None)  # Saved iterates (FEATHER_CHECKPOINT's), newest first: the
-    for path in (resume.split(os.pathsep) if resume else []):  # first of this problem's size starts the solve
-        x0 = onp.load(path)
-        if x0.size == opti.nx:
-            opti.set_initial(opti.x, x0)
-            print(f"  (design._solve: from the iterate saved in {path})", flush=True)
-            break
+    for path in (resume.split(os.pathsep) if resume else []):  # first that fits this problem starts the solve
+        try:
+            opti.set_initial(path)
+        except (ValueError, KeyError):  # Another problem's
+            continue
+        print(f"  (design._solve: from the iterate saved in {path})", flush=True)
+        break
 
     sol = opti.solve(
         verbose=verbose,
         max_iter=max_iter,
-        behavior_on_failure="raise" if raise_on_failure else "return_last",
+        exact_hessian=exact_hessian,
+        acceptable=acceptable,
         options=options,
-        callback=track,
+        checkpoint=f"{checkpoint}_{opti.nx}.npz" if checkpoint else None,
+        **(dict(on_failure="raise") if raise_on_failure else dict(on_failure="best", feasibility_tolerance=FEASIBLE)),
     )
     stats = sol.stats()
-    g_last = onp.ravel(onp.asarray(sol(opti.g), dtype=float))
-    f_last = float(sol(opti.f))
-    last_violation = violation(g_last) if bounds else 0.0
-    use_best = best["values"] is not None and (not stats["success"]) and (
-        not last_violation <= FEASIBLE or not f_last <= best["f"]
-    )
-    value = sol
-    if use_best:
-        try:  # The outputs at the best iterate; if they cannot be had there, at the last (as before)
-            at_best = asb.OptiSol(opti, best["values"])  # The outputs hold the requirements' multipliers (lam_g) too
-            params = {k: at_best(v) for k, v in design.params.items()}
-            performance = {k: at_best(v) for k, v in outputs.items() if not k.startswith("_")}
-            value = at_best
-        except Exception as error:  # noqa: BLE001
-            print(f"  (design._solve: the best iterate could not be evaluated, {type(error).__name__}: {error}; kept the last)",
-                  flush=True)
-            use_best = False
-    if not use_best:
-        params = {k: sol(v) for k, v in design.params.items()}
-        performance = {k: sol(v) for k, v in outputs.items() if not k.startswith("_")}
+    use_best = "best_iteration" in stats
+    params = {k: sol(v) for k, v in design.params.items()}
+    performance = {k: sol(v) for k, v in outputs.items() if not k.startswith("_")}
     performance["converged"] = float(stats["success"] and not use_best)
     performance["acceptable"] = float(stats["return_status"] == "Solved_To_Acceptable_Level" or use_best)
     performance["iterations"] = float(stats["iter_count"])
-    performance["best_iteration"] = float(best["iteration"] if use_best else stats["iter_count"])
-    performance["solver_objective"] = float(best["f"] if use_best else f_last)
-    performance["violation"] = violation(onp.ravel(onp.asarray(value(opti.g), dtype=float))) if bounds else 0.0
+    performance["best_iteration"] = float(stats.get("best_iteration", stats["iter_count"]))
+    performance["solver_objective"] = float(sol(opti.f))
+    performance["violation"] = float(sol.violation["scaled"])
     return make_design(params), performance
 
 
@@ -1610,18 +1507,14 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
 # iterations and then sits on it without meeting the default tolerances (a 1000-iteration run held
 # 0.1733 m/s to 1e-4 from its 250th iteration on, its dual infeasibility 0.01-0.02, its constraint
 # violation now and then 4e-3).
-ACCEPTABLE = {
-    "ipopt.acceptable_tol": 5e-2,
-    "ipopt.acceptable_iter": 15,
-    "ipopt.acceptable_obj_change_tol": 1e-4,
-    "ipopt.acceptable_constr_viol_tol": 1e-2,
-    # From a start near the optimum, IPOPT's adaptive barrier parameter otherwise jumps to about 1 within a few iterations
-    # and pushes the design off its active bounds: on A_strip_h5 from four starts, none came back in 32 min; with this cap,
-    # three did (AeroSandbox v5's convergence study, 2026-12-29)
-    "ipopt.mu_max": 1e-3,
-}
+ACCEPTABLE = dict(tolerance=5e-2, iterations=15, objective_change=1e-4, violation=1e-2)
+# From a start near the optimum, IPOPT's adaptive barrier parameter otherwise jumps to about 1 within a few iterations
+# and pushes the design off its active bounds: on A_strip_h5 from four starts, none came back in 32 min; with this cap,
+# three did (AeroSandbox v5's convergence study, 2026-12-29). AeroSandbox has no argument for it: IPOPT's own option.
+BARRIER_MAX = {"ipopt.mu_max": 1e-3}
 # The exact-Hessian polish starts at a small barrier parameter, so that it stays at the point it is given
-# (from the default, 0.1, it first moves off the active bounds and climbs back for an hour).
+# (from the default, 0.1, it first moves off the active bounds and climbs back for an hour). It starts from a new
+# problem's initial guess, not from a solution of the same `Opti`, so AeroSandbox's `warm_start=sol` does not apply.
 WARM_START = {"ipopt.mu_init": 1e-6, "ipopt.warm_start_init_point": "yes", "ipopt.warm_start_bound_push": 1e-9}
 POLISH_ITERATIONS = 200
 
@@ -1647,7 +1540,9 @@ def optimize(
     design, performance = _solve(
         *_problem(settings, start, free=True, guess=guess),
         verbose,
-        options={"ipopt.hessian_approximation": "limited-memory", **ACCEPTABLE},
+        exact_hessian=False,
+        acceptable=ACCEPTABLE,
+        options=BARRIER_MAX,
     )
     if not polish:
         return design, performance
@@ -1663,7 +1558,8 @@ def polish_optimum(settings: Settings, params: dict, guess: dict, verbose: bool 
     return _solve(
         *_problem(settings, params, free=True, guess=guess),
         verbose,
-        options={**ACCEPTABLE, **WARM_START},
+        acceptable=ACCEPTABLE,
+        options={**BARRIER_MAX, **WARM_START},
         max_iter=POLISH_ITERATIONS,
     )
 

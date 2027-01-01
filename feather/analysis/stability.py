@@ -257,7 +257,7 @@ def modes(params, min_sink: dict = None) -> list:
 
 
 def _on_the_glide(aero: dict, gamma: float) -> dict:
-    """`aero` with the drag that the glide's path has, which also holds that of the small parts and the lifting line's correction (`performance`)."""
+    """`aero` with the drag that the glide's path has, which also holds that of the small parts (`performance`)."""
     return {**aero, "CD": -aero["CL"] * np.tand(gamma)}
 
 

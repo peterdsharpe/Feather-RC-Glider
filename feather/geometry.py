@@ -43,7 +43,6 @@ import numpy as onp
 from scipy.special import comb
 
 from feather import hardware as hw
-from feather.transition import FreeTransitionAirfoil, has_open_bottom
 
 wing_n_stations = 11  # Of the analysis grid, by default: closer together toward the tip
 boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
@@ -52,7 +51,6 @@ vtail_n_stations = 6  # Of each V-tail panel, root to tip
 # sections all have nearly the lift slope of a flat plate, and NeuralFoil agrees with XFoil on NACA 0003 (with
 # NACA 0002, trims at large deflections fall onto a stalled branch).
 vtail_airfoil = asb.Airfoil("naca0003")
-_vtail_airfoil_free = FreeTransitionAirfoil(vtail_airfoil)  # Beside an open-bottomed wing, whose own transition is forced
 # Of the 2023 V-tail, both panels together, along the panels (about 5.5)
 vtail_aspect_ratio_2023 = float(
     (2 * hw.vtail_planform["y_le"][-1]) ** 2
@@ -497,6 +495,18 @@ def make_wing(params: dict, twist=None, deflection=None, airfoils=None, camber=N
     return asb.Wing(name="Wing", symmetric=True, xsecs=xsecs)
 
 
+def xsec_frames(wing: asb.Wing) -> tuple:
+    """
+    Each cross-section's leading edge, and its chord's and its up direction (x and z of its frame, as AeroSandbox draws and
+    lofts it), in geometry axes, each (n, 3) [m]: from AeroSandbox's points at 0 and 1 of the chord and 1 chord above it
+    (`Wing.mesh_line`), since it has no public frames of the cross-sections. Where the dihedral changes, z is longer than 1, so
+    that the sections on both sides have their airfoils' thickness.
+    """
+    le, te, up = (onp.array(wing.mesh_line(x, z, add_camber=False), dtype=float) for x, z in ((0, 0), (1, 0), (0, 1)))
+    chords = onp.array([float(xsec.chord) for xsec in wing.xsecs])[:, None]
+    return le, (te - le) / chords, (up - le) / chords
+
+
 def boom_diameters(params: dict, along):
     """
     The tail boom's outer and inner diameters [m] at `along` (0 at the nose, 1 at the tail): a tube like
@@ -691,7 +701,7 @@ def make_vtail(params: dict) -> asb.Wing:
     s = [0.0, s_moving, *[eta * span for eta in stations[1:]]]
     c = [chords[0], vtail_root_chord(params, s_moving), *[chords[k] for k in range(1, len(stations))]]
     n = len(s)
-    airfoil = _vtail_airfoil_free if has_open_bottom(params) else vtail_airfoil
+    airfoil = vtail_airfoil  # Its transition free beside an open-bottomed wing too (`transition.section_model`)
     xsecs = []
     for k in range(n):
         xsecs.append(

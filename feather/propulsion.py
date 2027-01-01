@@ -101,7 +101,7 @@ def powertrain(
     n = opti.variable(  # The shaft speed [rev/s]
         init_guess=0.6 * (no_load_speed * np.ones(size) if size > 1 else no_load_speed) if init_rpm is None else init_rpm / 60,
         scale=100,
-        lower_bound=1,
+        lower=1,
     )
     resistance = hw.motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
     J = airspeed / (n * D)
@@ -177,7 +177,7 @@ def with_thrust_line(analysis, params: dict, mass_props, thrust):
 
 
 def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airplane=None, speed=None, extra_drag_area=0.0,
-          extra_drag=None, init_gamma=15.0, init_rpm=None):
+          init_gamma=15.0, init_rpm=None):
     """
     A steady, straight climb of `design` (a `feather.design.Design`) at full throttle, at an airspeed
     that is an optimization variable, so that the optimizer can pick it.
@@ -194,8 +194,8 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
     The caller limits `power["battery_current"]`, e.g. to `hw.esc_current_max`.
     """
     if speed is None:
-        speed = opti.variable(init_guess=init_speed, lower_bound=1, upper_bound=20)
-    gamma = opti.variable(init_guess=init_gamma, lower_bound=-45, upper_bound=80)
+        speed = opti.variable(init_guess=init_speed, lower=1, upper=20)
+    gamma = opti.variable(init_guess=init_gamma, lower=-45, upper=80)
     power = powertrain(
         opti, speed, throttle=1.0, folding=folding, battery_resistance=hw.battery(design.params)["resistance"],
         init_rpm=init_rpm,
@@ -212,7 +212,6 @@ def climb(opti: asb.Opti, design, analysis, init_speed=5.0, folding=False, airpl
     opti.subject_to(
         trim.thrust
         == power["thrust"] - trim.op_point.dynamic_pressure() * (hw.pod_excrescence_drag_area + extra_drag_area)
-        - (0.0 if extra_drag is None else extra_drag(trim))  # A drag [N] that depends on the trim
         - stream_drag(design.params, power["thrust"])
     )
     return trim, speed * np.sind(gamma), power
