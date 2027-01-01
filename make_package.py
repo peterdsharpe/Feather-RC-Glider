@@ -525,7 +525,7 @@ def unnamed(data: dict) -> list:
     limits, members = names("package.js", "LIMIT"), names("app.js", "MEMBERS")
     asked = [k.removeprefix("multiplier_") for k in data.get("performance") or {} if k.startswith("multiplier_")]
     has = ((data.get("construction") or {}).get("members") or {}).get("margins") or {}
-    return sorted({k for k in asked if k not in limits and not (k.startswith("wing_") and k.removeprefix("wing_").removesuffix("_at_cap_ends") in members)} | (set(has) - members))
+    return sorted({k for k in asked if k not in limits and not (k.startswith("wing_") and k.removeprefix("wing_").removesuffix("_at_cap_ends").removesuffix("_at_skin_end") in members)} | (set(has) - members))
 
 
 def film_limits(params: dict, perf: dict) -> dict | None:

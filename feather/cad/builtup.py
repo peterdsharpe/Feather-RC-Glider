@@ -458,6 +458,7 @@ class Station:
     turns it into the half's frame (`to_half`)."""
 
     def __init__(self, params, y, n_layers=None):
+        C.built_as_drawn(params)
         self.params = params
         self.sv = C.settings_of(params)
         self.kind = self.sv.construction

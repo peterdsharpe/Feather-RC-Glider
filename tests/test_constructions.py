@@ -85,13 +85,15 @@ def test_dbox_buckling():
         assert cs._dbox_buckling_stress(t, b, R, a) <= exact * (1 + 1e-9)
 
 
-def shear_buckling_by_series(t, a, b, radius=onp.inf, modes=30):
+def shear_buckling_by_series(t, a, b, radius=onp.inf, modes=30, plate=None):
     """The shear flow [N/m] at which a simply supported orthotropic panel a x b (grain along a), curved to `radius` across
-    b, buckles: a double sine series (Donnell's equations for the curvature)."""
+    b, buckles: a double sine series (Donnell's equations for the curvature). `plate`: its stiffnesses in bending (`constructions._plate`), if not the sheet's."""
     E_L, E_T, G = hw.balsa_youngs_modulus, hw.balsa_transverse_ratio * hw.balsa_youngs_modulus, hw.balsa_shear_modulus
     m, n = (i.ravel() for i in onp.meshgrid(onp.arange(1, modes + 1), onp.arange(1, modes + 1), indexing="ij"))
     al, be = m * onp.pi / a, n * onp.pi / b
     bending = t**3 / 12 * (E_L * al**4 + 4 * G * al**2 * be**2 + E_T * be**4)
+    if plate is not None:
+        bending = plate["along"] * al**4 + 2 * plate["D3"] * al**2 * be**2 + plate["across"] * be**4
     shell = al**4 / radius**2 * t / (al**4 / E_T + al**2 * be**2 / G + be**4 / E_L)
     K = (bending + shell) * a * b / 4
 
@@ -111,6 +113,8 @@ def test_dbox_shear_buckling():
             for b in (0.02, 0.04, 0.07, 0.1):
                 ratio = cs._dbox_shear_buckling_flow(t, b, a) / shear_buckling_by_series(t, a, b)
                 assert 0.92 < ratio < 1.04, (t, a, b, ratio)
+                glass = cs._dbox_shear_buckling_flow(t, b, a, 1.0) / shear_buckling_by_series(t, a, b, plate=cs._plate(t, 1.0))
+                assert 0.92 < glass < 1.06, (t, a, b, glass)
     for a, b, radius, most in ((0.028, 0.076, 0.134, 1.05), (0.279, 0.076, 0.134, 5.0)):
         curved = shear_buckling_by_series(sheet, a, b, radius)
         assert 1 < curved / cs._dbox_shear_buckling_flow(sheet, b, a) < most
@@ -791,6 +795,84 @@ def test_twist_against_walls(name, lift, couple, rise):
     cell = ws["section"]["cell"]
     limp = {**ws, "section": {**ws["section"], "cell": {**cell, "strip_slip": 1e6 * cell["strip_slip"]}}}  # A film that carries no shear
     assert twist(st._twist_per_lift(limp) @ load)[-1] < twist(st._twist_per_lift(ws) @ load)[-1] - 1
+
+
+def skinned(p, end, **settings):
+    """The design `p` with other settings of its D-box's skin, which ends at the fraction `end` of the half-span."""
+    return {**p, "dbox_skin_end": end, "construction_settings": {**p["construction_settings"], **settings}}
+
+
+@pytest.mark.parametrize("name, settings, lift, couple, rise, speed", [
+    ("A_gentle_small", dict(dbox_glass="both"), (-0.018, 0.022, 0.161, 0.486), (0.279, 0.552, 1.084, 1.954), 3.257, 15.7),
+    ("A_gentle_small", dict(dbox_glass="top"), (-0.012, 0.042, 0.197, 0.524), (0.735, 1.568, 2.425, 3.421), 3.426, 14.58),
+    ("A_h1_b4_x", dict(dbox_glass="top"), (-0.054, 0.062, 0.622, 1.864), (0.524, 1.051, 1.886, 3.136), 3.194, 7.16),
+    ("A_h1_b4_x", dict(dbox_sheet_inboard=hw.balsa_sheet_stocks[1]), (-0.011, 0.132, 0.706, 1.966), (0.464, 0.925, 1.756, 3.051), 2.802, 7.07)])
+def test_stronger_skins_against_walls(name, settings, lift, couple, rise, speed):
+    """As `test_twist_against_walls`, of wings whose D-box has a ply of glass, or a sheet twice as thick, to 0.6 of the half-span; and the speed at which they
+    diverge [m/s]. The glass, or the thickness, ends there at once in the walls, and over a station in the beam."""
+    p = skinned(d.load_params(Path(__file__).parent / "data" / f"{name}.json"), 0.6, **settings)
+    ws = cs.wing_structure(p)
+    at, load = [0.25, 0.5, 0.75, 1.0], st.lift_per_length(ws, 0.6)
+    twist = lambda t: onp.interp(at, ws["eta"], onp.degrees(t))  # noqa: E731
+    onp.testing.assert_allclose(twist(st._twist_per_lift(ws) @ load), lift, atol=0.3)
+    onp.testing.assert_allclose(twist(st._flexibility_of(ws)["twist_torque"] @ ws["chord"]**2), couple, atol=0.1 * max(couple))
+    assert 1e3 * st.deflection(ws, st.bending_moment(ws, load), st.strip_force(ws, load))[-1] == pytest.approx(rise, rel=0.05)
+    assert divergence_speed(ws, 5.0) == pytest.approx(speed, rel=0.11)
+
+
+def test_halves_apart_wash_out():
+    """With the trailing-edge strip's force nothing at the center, lift washes the wing out and bends it twice as far. Against walls whose strip and film end free there; the
+    beam, whose D-box does not warp on its own, makes too much of the washout at the root."""
+    p = skinned(A_GENTLE, 1.0, te_joined=False)
+    ws = cs.wing_structure(p)
+    load = st.lift_per_length(ws, 0.6)
+    twist = onp.interp([0.25, 0.5, 0.75, 1.0], ws["eta"], onp.degrees(st._twist_per_lift(ws) @ load))
+    onp.testing.assert_allclose(twist, (-0.484, -0.618, -0.585, -0.429), atol=0.3)
+    force = st.strip_force(ws, load)
+    assert force[0] == 0 and max(force) > 0
+    assert 1e3 * st.deflection(ws, st.bending_moment(ws, load), force)[-1] == pytest.approx(8.282, rel=0.1)
+
+
+def test_stronger_skin_ends():
+    """Where the stronger skin ends at the tip it is the whole D-box's; where it ends at the root it is none, for stiffness, mass and hours but those of its joints; and between,
+    its mass is that of its area. The sheet just outboard of its end is held to the bare one's buckling."""
+    thick = hw.balsa_sheet_stocks[1]
+    whole, all_over = (cs.wing_structure(q) for q in (skinned(A_GENTLE, 1.0, dbox_sheet_inboard=thick), skinned(A_GENTLE, 1.0, dbox_sheet=thick)))
+    bare, none = cs.wing_structure(A_GENTLE), cs.wing_structure(skinned(A_GENTLE, 0.0, dbox_glass="both"))
+    for a, b in ((whole, all_over), (bare, none)):
+        for k in ("EI", "GJ", "shear_center_x_over_c"):
+            onp.testing.assert_allclose(a[k], b[k], rtol=1e-9)
+        onp.testing.assert_allclose(st.mass_per_length(a)[0], st.mass_per_length(b)[0], rtol=1e-9)
+    half = skinned(A_GENTLE, 0.5, dbox_glass="top")
+    ws = cs.wing_structure(half)
+    grown = 2 * ws["half_span"] * onp.trapezoid(st.mass_per_length(ws)[0] - st.mass_per_length(bare)[0], ws["eta"])
+    eta = onp.linspace(0, 0.5, 201)
+    arc = onp.interp(eta, ws["eta"], ws["section"]["profile"]["nose_upper"]["S0"] * ws["chord"])
+    area = 2 * ws["half_span"] * onp.trapezoid(arc, eta)
+    assert grown == pytest.approx(area * (hw.vtail_skins["glass"]["areal_density"] - hw.dbox_sealer_areal_density), rel=0.02)
+    hours = [cs.build(w["eta"], w["chord"], w["half_span"], geo.wing_airfoil_at(q, w["eta"]), w["settings"], cs.variables_of(q), q["spar_x_over_c"])["hours"] for q, w in ((A_GENTLE, bare), (half, ws))]
+    ply, per_area = (cs.TASK_MINUTES[k][0] / 60 for k in ("ply_half", "ply_m2"))
+    assert hours[1] - hours[0] == pytest.approx(2 * ply + per_area * area, rel=0.01)
+
+    load = st.lift_per_length(ws, 0.6)
+    moment, torque = st.bending_moment(ws, load), 0.05 * (1 - ws["eta"])
+    strip = st.strip_force(ws, load)
+    ends = cs.skin_end_constraints(half, ws, moment, torque, strip)
+    bare_margins = cs.constraints(bare["section"], cs.variables_of(A_GENTLE), moment, moment, moment, 0 * moment, torque, strip)
+    for k, v in ends.items():
+        assert v[0] == pytest.approx(onp.interp(0.5, ws["eta"], bare_margins[k.removesuffix("_at_skin_end")]), abs=0.02)
+    assert cs.skin_end_constraints(A_GENTLE, bare, moment, torque, strip) == {}
+
+
+def test_choices_that_no_part_has():
+    """What only the sizing knows stops the CAD, rather than going missing there."""
+    from feather.drawings import standin
+
+    for settings in (dict(dbox_glass="top"), dict(dbox_sheet_inboard=hw.balsa_sheet_stocks[1]), dict(te_joined=False)):
+        with pytest.raises(NotImplementedError, match="stronger skin"):
+            standin.parts(skinned(A_GENTLE, 0.5, **settings))
+    with pytest.raises(ValueError, match="'top', 'bottom' and 'both'"):
+        cs.wing_structure(skinned(A_GENTLE, 0.5, dbox_glass="inside"))
 
 
 def test_one_axis_for_the_analyses_that_know_no_other():
