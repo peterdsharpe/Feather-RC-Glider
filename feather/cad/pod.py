@@ -1069,7 +1069,7 @@ def parts(params: dict) -> list:
                   label=f"4 x M2 x {motor_bolt_length:g} pan head, no longer: the windings are behind the holes"),
         SolidPart(name="brick", group="bought", material="electronics", density=0, shape=bought["brick"],
                   mirrored_twin=False, frame="airplane", mass_override=hw.brick_mass,
-                  label="Crossover-RX MXL-RX62E: receiver, 5 A ESC, two linear servos"),
+                  label="Crossover-RX MXL-RX62E, the brick: receiver, 5 A ESC, two linear servos; sold with the motor as Buzzard Models' 4gram 1S PRO-BRICK"),
         SolidPart(name="battery", group="bought", material="LiPo", density=0, shape=bought["battery"],
                   mirrored_twin=False, frame="airplane", mass_override=float(cell["mass"]),
                   label=f"1S LiPo {float(cell['capacity']) / 3.6:.0f} mAh, "

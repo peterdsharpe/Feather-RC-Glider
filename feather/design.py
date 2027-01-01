@@ -281,7 +281,7 @@ def induced_drag_correction(design: "Design", trim, twist, camber=None, model_si
     the aft section's flex `camber` [deg] as a shift of the sections' zero-lift angles, less AeroBuildup's for the
     wing in the trim. AeroBuildup (4.5.0) takes the induced drag from an untwisted wing's load: on the free planform
     the optimizer found a waist near the tip and 6.6 deg of washout, which it counted as a span efficiency of 0.94,
-    where the vortex lattice found 0.60 and the lifting line 0.62 (.scratch/induced-2026-12-28). The lifting line's
+    where the vortex lattice found 0.60 and the lifting line 0.62. The lifting line's
     drag is taken at the lift and the rolling moment that the wing carries in the trim (`handling.induced_drag`'s
     `lift` and `rolling_moment`; AeroBuildup's moment about the CG, whose height off the root line moves it by the
     side force times a few millimetres). Returns the

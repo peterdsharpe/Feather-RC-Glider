@@ -24,7 +24,7 @@
  "extra_n_crits": [
   11.0
  ],
- "turn_deflection_max": 21.0,
+ "turn_deflection_max": 24.0,
  "static_margin_min": 0.16,
  "speed_margin_min": 0.08,
  "spiral_time_to_double_min": -4.0,

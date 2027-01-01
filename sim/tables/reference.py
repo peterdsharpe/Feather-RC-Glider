@@ -1,7 +1,7 @@
 """
-What the design's own model says of the flights that `check.py` compares: written as JSON, on the cluster.
+What the design's own model says of the flights that `check.py` compares: written as JSON.
 
-    /path/to/svg.sh -c 4 -m 24G -t 1:00:00 'python -W ignore sim/tables/reference.py .scratch/out/reference.json'
+    python -W ignore sim/tables/reference.py .scratch/reference.json   # Some minutes, on 4 cores with 24 GB
 
 Glides by component and their modes (AeroBuildup, `feather.analysis`), turns, climbs at full and at 60 percent throttle.
 """

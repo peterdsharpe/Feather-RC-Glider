@@ -3,7 +3,7 @@ Off-the-shelf parts and materials of Feather, with where each number comes from.
 
 All values are in SI units: meters, kilograms, seconds, newtons, volts, amps, ohms.
 
-Sources (checked against the web on 2026-12-26; .scratch/assumptions-2026-12-26 has the notes):
+Sources (checked against the web on 2026-12-26):
     [2023]     Peter Sharpe's 2023 build of Feather: measured, or estimated where noted.
     [Buzzard]  https://www.buzzardmodels.com/4gram1spro-brick and the pages of its parts.
     [UIUC]     UIUC Propeller Data Site, vol. 2, GWS direct-drive 5x3: performance and geometry
@@ -146,7 +146,7 @@ battery_C_rating = 25.0
 #   and narrow or short and wide (300 mAh: 37 x 18 or 67 x 12 mm), so the fit is a typical cell, and the pod is
 #   sized for it. At 150 mAh, 43 x 10.5 x 5.8 mm, against the 38 x 12 x 7 mm of the pack on hand; at 1100 mAh,
 #   75 x 25 x 7.3 mm (GNB 1100: 56 x 26 x 8).
-# [BAT] .scratch/research-2026-12-27/batteries.md: makers' and sellers' listings, and the Rotorama benchmark.
+# [BAT] makers' and sellers' listings (GNB, BetaFPV, Tattu, Dualsky, Dogcom), and the Rotorama benchmark; read 2026-12-27.
 battery_size_fit = dict(  # Of each dimension [m]: coefficient at 1 Ah, and exponent of the capacity in Ah
     length=(72.6e-3, 0.281),
     width=(24.2e-3, 0.439),
@@ -199,8 +199,7 @@ mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3  # As before the gr
 pod_slot_wall = 0.8e-3
 motor_plate_thickness = 1.5e-3  # Of the motor's plate, in PETG (judged; 0.8 mm of PLA in 2023)
 # The pod's shell: a printed LW-PLA fairing over the brick, the boom and the cell, one extrusion line thick, the
-# thinnest wall a 0.4 mm nozzle lays; light printed airframes use walls of 0.4-0.6 mm in LW-PLA (Planeprint Dash,
-# .scratch/research-2026-12-27b/precedents.md). Its area is the pod's wetted area (geometry.pod_size).
+# thinnest wall a 0.4 mm nozzle lays; light printed airframes use walls of 0.4-0.6 mm in LW-PLA (Planeprint Dash). Its area is the pod's wetted area (geometry.pod_size).
 print_wall_min = 0.4e-3
 pod_shell_thickness = print_wall_min
 
@@ -433,7 +432,7 @@ ruddervator_travel = 25.0  # Each way [deg]
 ruddervator_gap = 1e-3  # Clearance around moving parts, total
 
 ##### The wing constructions of feather.constructions (2026-12-27): A, A' (built up), H (hybrid), B', B (molded).
-# Sources (.scratch/research-2026-12-27b/materials.md and precedents.md have the notes):
+# Sources (read 2026-12-27):
 #   [CPZ]  Compositesplaza, pultrusion profiles TDS (2017): standard-modulus carbon/epoxy, Vf 63%.
 #   [DPP]  DPP and R&G round rods, g/m.     [HYF] Hyperflight carbon strips, g/m.
 #   [RG]   R&G glass cloth, calculated hand-layup laminate at 35% fibre by volume.
@@ -447,7 +446,7 @@ ruddervator_gap = 1e-3  # Clearance around moving parts, total
 #          about 6 cells across.
 
 ### Pultruded carbon [CPZ]: the compressive strength is 64% of the tensile; nobody gives it for rods under
-# 1 mm (materials.md), so the bulk value stands for all stock here.
+# 1 mm, so the bulk value stands for all stock here.
 carbon_youngs_modulus = 140e9
 carbon_compressive_strength = 1.6e9
 carbon_density = 1550.0
@@ -468,9 +467,8 @@ leading_edge_rod = "rod 0.5 mm"
 # rib tail, overlapping the spar and the trailing edge [GRG, JOY]. Their thickness is a design variable; their
 # width covers the rib's edge, with room for the glue (an estimate):
 rib_cap_width = 1.0e-3
-# The thinnest rib caps of free-flight practice: carbon tow or unidirectional tape, 0.08-0.13 mm (Joyner;
-# .scratch/research-2026-12-27b/precedents.md); the thinnest pultruded strip sold 3 mm wide is 0.3 mm
-# (materials.md); 1.0 mm wide, 0.13, 0.4 and 0.5 mm (DPP, R&G, Free Flight Supplies, Wind Catcher RC)
+# The thinnest rib caps of free-flight practice: carbon tow or unidirectional tape, 0.08-0.13 mm (Joyner); the thinnest pultruded strip sold 3 mm wide is 0.3 mm;
+# 1.0 mm wide, 0.13, 0.4 and 0.5 mm (DPP, R&G, Free Flight Supplies, Wind Catcher RC)
 rib_cap_thickness_min = 0.1e-3
 # The shallowest rib tail [m] that is cut from the rib sheet (1/32 in balsa) and survives the weeding: an ASSUMPTION
 # (judged), 1.0 mm, to measure with a coupon of tapering strips on Peter's Cricut. The knife blade cuts balsa in
@@ -505,8 +503,7 @@ leading_edge_radius_min = 0.5e-3
 # step, 0.28; so 0.014 to 0.15. The shear along the bubble less the friction of the fairing that stands for it
 # (`constructions.air_section`), which is turbulent (`feather.transition`): K_e was 0.11 until 2026-12-30, when the fairing's
 # friction was laminar, and part of that is now counted there. No measurement at this step (Reynolds number about 1000 on
-# its depth) was found, and the shear layer is only probably transitional before it reattaches (judged, 75%):
-# .scratch/round14-2026-12-29/step-drag.md. A glide test, open against faired, would settle it.
+# its depth) was found, and the shear layer is only probably transitional before it reattaches (judged, 75%). A glide test, open against faired, would settle it.
 step_drag_coefficient = 0.05
 
 # The clear nitrate dope that keeps damp out of the bare D-box (A, A'), on its outside, dry [kg/m^2]: one thin coat,

@@ -8,8 +8,9 @@ air and in the gusts of 2 and 4 m/s of wind; and this judges the flights by a pi
 
     sim/tables/hands_off.py design.json [more.json ...] [--feather CHECKOUT] [--out result.json]
 
-Each design needs its `.performance.json` beside it. Its tables are made on the cluster (three minutes for any number of designs, by one job; kept, so that they are
-made once) with the `feather/` of the checkout that the design's file lies in, or of `--feather`. The flights are flown here (15 s a design on 24 cores), by
+Each design needs its `.performance.json` beside it. Its tables are made by `aero.py` (some minutes and 2 GB a design; kept, so that they are made once)
+with the `feather/` of the checkout that the design's file lies in, or of `--feather`: here, with the checkout's `.venv`, or by the command in FEATHER_CLUSTER, which is given a
+shell command to run in a copy of this checkout elsewhere, and brings back what that wrote to `.scratch/`. The flights are flown here (a minute a design on 24 cores), by
 `sim/flight/examples/hands_off.rs`. It works from any folder; what it makes on the way is in `.scratch/hands-off/` of the checkout that this file is in.
 """
 
@@ -18,6 +19,7 @@ import hashlib
 import json
 import math
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -39,8 +41,7 @@ MOTOR_PITCH = 45.0  # [deg] As the motor goes on or off: he would take the stick
 TRIM_CHANGE = 5.0  # [deg] Of the elevator between two of the flights: a quarter of the stick's 20, what a transmitter's trim has, so that no stick need be held
 DOUBLES = 20.0  # [s] No slow motion grows faster: what MIL-F-8785C allows a spiral at its best level
 
-SVG = Path("/home/psharpe/gh/Feather-RC-Glider-simulator/.scratch/svg.sh")
-CARGO = Path("/home/psharpe/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin")
+CARGO = Path.home() / ".rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin"
 ROOT = Path(__file__).resolve().parents[2]
 WORK = ROOT / ".scratch" / "hands-off"
 SWITCHES = {"motor on": "glide/motor 1", "motor off": "climb/motor 0", "motor on, to 60%": "glide/motor 0.6", "motor off, from 60%": "climb60/motor 0"}
@@ -53,7 +54,7 @@ def performance_of(design):
 
 
 def tables(designs, feather):
-    """The unzipped tables of each design; those that are not there yet by one job on the cluster."""
+    """The unzipped tables of each design; those that are not there yet are made."""
     made, missing = [], {}
     for old in WORK.glob("job-*"):  # Of runs that were stopped, or brought back by another's copy of the folder
         if not Path(f"/proc/{old.name[4:]}").exists():
@@ -76,8 +77,10 @@ def tables(designs, feather):
             shutil.copy(performance_of(design), folder / key / performance_of(design).name)
             lines.append(f"PYTHONPATH={inside}/{key} python -W ignore sim/tables/aero.py {inside}/{key}.bin.gz {inside}/{key}/{design.name} > {inside}/{key}.log 2>&1")
         (folder / "jobs").write_text("\n".join(lines) + "\n")
-        print(f"The tables of {len(missing)} on the cluster, some three minutes", file=sys.stderr)
-        done = subprocess.run([SVG, "-c", "8", "-m", "32G", "-t", "1:00:00", f"xargs -P 8 -d '\\n' -n 1 bash -c < {inside}/jobs"], cwd=ROOT)
+        elsewhere = shlex.split(os.environ.get("FEATHER_CLUSTER", ""))
+        print(f"The tables of {len(missing)}, some minutes", file=sys.stderr)
+        done = subprocess.run([*(elsewhere or ["nice", "-n", "19", "bash", "-c"]), f"xargs -P {8 if elsewhere else 2} -d '\\n' -n 1 bash -c < {inside}/jobs"], cwd=ROOT,
+                              env=os.environ | {"PATH": f"{ROOT}/.venv/bin:{os.environ['PATH']}"})
         (WORK / "tables").mkdir(exist_ok=True)
         for key, (design, _) in missing.items():
             packed, log = folder / f"{key}.bin.gz", folder / f"{key}.log"
@@ -125,9 +128,9 @@ def leaves(flight, trim):
 
 def mix_of(raw):
     """The elevator to mix in with the throttle [deg at 60%, trailing edges down]: the most with which it climbs on, the stick let go, as the throttle is opened at
-    once in the glide at 3 m/s, though the glide's trim is a degree and a half off: what a pilot who cannot see his speed gets wrong, and the model its stream. Too
-    little only lifts the nose; too much is a dive, for the stick that holds the climb at 3 m/s holds a second speed as well, at which the nose no longer comes
-    up by itself. What it does with that mix: the nose, speeds and climb; its circle, `turn` [deg/s], and its speeds where the pilot keeps it `straight` by the
+    once in the glide at 3 m/s, though the glide's trim is three and a half degrees off: two for a
+    pilot who cannot see his speed, and one and a half as two models differ by more in the trim itself. Too
+    little only lifts the nose; too much is a dive, where the glide's trim and the mix are more than any speed asks for at 60% throttle (`most`). What it does with that mix, the cell full, as it is the worst for the nose: the nose, speeds and `climb_full`; the `climb` with the cell at its mean voltage, as the climbs of `STATES` have it; its circle, `turn` [deg/s], and its speeds where the pilot keeps it `straight` by the
     rudder alone; then the least that is too much with the trim right, and how high the nose goes with none. None: nothing holds it."""
     trims, flights = raw["trims"], raw["flights"]
     glide, climb = trims["fast"], trims["climb60"]
@@ -139,16 +142,27 @@ def mix_of(raw):
         if kind == "mix":
             f["fails"] = leaves(f, climb)
             flown.setdefault(float(of[0]), {})[of[1]] = f
-    good = [m for m, f in flown.items() if not any(f[off]["fails"] for off in ("-1.5", "0", "1.5"))]
+    most = max(e for _, e in raw["powered"])
+    climbs = lambda f: not f["fails"] or "stall" in f["fails"]  # noqa: E731  (A stall on the way, as the nose goes too high, costs some of the climb)
+    good = [m for m, f in flown.items() if all(climbs(f[off]) for off in ("-3.5", "0", "3.5"))]
     if not good:
         return None
     best = max(good)
     f, bad = flown[best]["0"], [m for m, f in flown.items() if m > best and f["0"]["fails"]]
     windy = [f["fails"] for k, f in flown[best].items() if k.startswith("wind")]
     stall = sum(bool(w) and "stall" in w for w in windy)  # It climbs on after them
-    return dict(elevator=best, throttle=0.6, from_speed=round(glide["speed"], 2), trim_off=1.5, peak=round(glide["pitch"] + f["worst"][2], 1), nose=round(glide["pitch"] + f["end"][2], 1),
-                slowest=round(f["speeds"][0], 2), fastest=round(f["speeds"][1], 2), climb=round(-f["sink"], 2), speed=round(glide["speed"] + f["end"][0], 2), turn=round(abs(f["worst"][3]) / f["seconds"], 1), straight=[round(v, 2) for v in flown[best]["straight"]["speeds"]],
-                wind_2=[sum(not w for w in windy) + stall, len(windy)], wind_2_stall=stall, too_much=min(bad) if bad else None, without=round(glide["pitch"] + flown[0.0]["0"]["worst"][2], 1))
+    return dict(elevator=best, throttle=0.6, from_speed=round(glide["speed"], 2), trim_off=3.5, peak=round(glide["pitch"] + f["worst"][2], 1), nose=round(glide["pitch"] + f["end"][2], 1),
+                slowest=round(f["speeds"][0], 2), fastest=round(f["speeds"][1], 2), climb=round(-flown[best]["half empty"]["sink"], 2), climb_full=round(-f["sink"], 2), speed=round(glide["speed"] + f["end"][0], 2), turn=round(abs(f["worst"][3]) / f["seconds"], 1), straight=[round(v, 2) for v in flown[best]["straight"]["speeds"]],
+                wind_2=[sum(not w for w in windy) + stall, len(windy)], wind_2_stall=stall, too_much=min(bad) if bad else None, most=round(most, 1), without=round(glide["pitch"] + flown[0.0]["0"]["worst"][2], 1))
+
+
+def first_power(raw):
+    """The first power, from the hand, the worst over glide trims for 2.7 to 3.5 m/s and the nose level or 5 deg up; None if it ever comes down."""
+    flown = raw["first"]
+    if any(f["down"] for f in flown):
+        return None
+    worst = lambda key, of: of(f[key] for f in flown)  # noqa: E731
+    return dict(throttle=0.45, mix=1.0, peak=round(worst("peak", max), 1), lowest=round(worst("lowest", min), 2), slowest=round(worst("slowest", min), 2), fastest=round(worst("fastest", max), 2), rise_20s=round(worst("rise", min), 1))
 
 
 def judged(raw):
@@ -177,16 +191,16 @@ def judged(raw):
             if motion and -DOUBLES < motion["halves"] < 0:
                 fails.append(f"{name}: a motion doubles in {-motion['halves']:.1f} s")
         for wind in WINDS:
-            rows = [flights[f"{state}/wind {wind}/{k}"] for k in range(8)]
+            rows = [f for name, f in flights.items() if name.startswith(f"{state}/wind {wind}/")]
             for f in rows:
                 f["fails"] = leaves(f, trim)
             bad = [f["fails"] for f in rows if f["fails"]]
             rms = np.sqrt(np.mean([np.square(f["rms"]) for f in rows], 0))
             worst = np.max(np.abs([f["worst"] for f in rows]), 0)
-            got[f"wind {wind}"] = dict(stay=8 - len(bad), rms=list(rms), worst=list(worst), sink=float(np.mean([f["sink"] for f in rows])), flights=rows,
+            got[f"wind {wind}"] = dict(stay=len(rows) - len(bad), rms=list(rms), worst=list(worst), sink=float(np.mean([f["sink"] for f in rows])), flights=rows,
                                        stalls=float(np.mean([len(f["stalls"]) for f in rows])), stalled=max([0.0, *(s for f in rows for s in f["stalls"])]))
             if bad:
-                fails.append(f"{name}, {wind} m/s: {len(bad)} of 8: {max(set(bad), key=bad.count)}")
+                fails.append(f"{name}, {wind} m/s: {len(bad)} of {len(rows)}: {max(set(bad), key=bad.count)}")
         change = trim["elevator"] - level["elevator"] if level else 0
         if abs(change) > TRIM_CHANGE:
             fails.append(f"{name}: elevator {change:+.1f} deg from the glide")
@@ -202,7 +216,7 @@ def judged(raw):
         rows = flights.get(f"{state}/rudder")
         if rows:
             out[f"rudder at {speed}"] = dict(pitch=[r[3] - rows[0][3] for r in rows[1:4]], bank=[r[7] for r in rows[1:4]])
-    return dict(passes=not fails, fails=fails, mix=mix_of(raw), **out)
+    return dict(passes=not fails, fails=fails, mix=mix_of(raw), first=first_power(raw), **out)
 
 
 def rows(r):
@@ -227,7 +241,7 @@ def rows(r):
         yield "  calm, very smooth: speed, sink", f"{t['speed'] + s['calm']['very smooth']['end'][0]:.2f} m/s, {1000 * s['calm']['very smooth']['sink']:.0f} mm/s"
         for wind in WINDS:
             w = s[f"wind {wind}"]
-            yield f"  wind {wind} m/s: stay", f"{w['stay']} of 8"
+            yield f"  wind {wind} m/s: stay", f"{w['stay']} of {len(w['flights'])}"
             yield "    sink, stalls a minute", f"{1000 * w['sink']:.0f} mm/s, {w['stalls']:.1f} (to {w['stalled']:.1f} s)"
             yield "    speed rms, worst [m/s]", f"{w['rms'][0]:.2f}, {w['worst'][0]:.1f}"
             yield "    bank; pitch [deg]", f"{w['rms'][1]:.0f}, {w['worst'][1]:.0f}; {w['rms'][2]:.0f}, {w['worst'][2]:.0f}"

@@ -2,9 +2,8 @@
 
     with chrome() as browser: page = browser.new_page() ...
 
-Two at a time over all agents (locks), as the GPU also draws Peter's desktop; `alone` for times that another one would falsify;
-`intel` for the graphics in the laptop's processor, which is what a browser takes there unless it is told otherwise. Run with a Python that has playwright:
-/home/psharpe/gh/aerozoo-talk/.venv/bin/python"""
+Two at a time over all agents (locks), as the GPU also draws the desktop; `alone` for times that another one would falsify;
+`intel` for the graphics in the laptop's processor, which is what a browser takes there unless it is told otherwise. Run with a Python that has playwright."""
 import contextlib, fcntl, subprocess, time, urllib.request
 
 EXE = r"C:\Program Files\Google\Chrome\Application\chrome.exe"

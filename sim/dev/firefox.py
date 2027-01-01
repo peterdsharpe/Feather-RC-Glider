@@ -2,7 +2,7 @@
 card that Windows gives Firefox, whatever is asked for. Without a
 window Firefox has no canvas for WebGPU, and a minimized one gets no animation frames: they are made up here, sixty a second.
 
-    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/firefox.py build/feather-fly [--burden 4000] [--seconds 25]"""
+    python sim/dev/firefox.py build/feather-fly [--burden 4000] [--seconds 25]"""
 import argparse, functools, http.server, json, queue, sys, threading
 from pathlib import Path
 

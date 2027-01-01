@@ -77,7 +77,7 @@
     },
     {
       id: 'climb', name: 'Climb and glide', aim: 'Climb to 40 m with the motor, close the throttle, and settle into a glide.',
-      watch: 'The nose rises as the motor starts: ease it down (↑). With “Held” Feather climbs straight; otherwise it circles to the right, unless you hold the wings level (← →). Level off before you close the throttle. Climb at 60%: only “Held” holds full power.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
+      watch: 'The nose rises as the motor starts: ease it down (↑). With “Held” Feather climbs straight; otherwise it circles to the right, unless you hold the wings level (← →) and keep the stick a little forward. Level off before you close the throttle. Climb at 60%: only “Held” holds full power.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
       hint: (t, s) => (s.m.top ? (speed(t, s.trimmed, 0.9) || 'Good: let go of the stick. It finds its glide by itself.') : t.above_launch > 40 ? 'High enough: level the nose, and close the throttle.' : t.throttle < 0.5 ? 'Open the throttle: hold Space.' : t.airspeed < 2.2 ? 'Too steep: stick forward (↑).' : t.airspeed > 5.2 ? 'Too flat: stick back (↓).' : `Climbing. ${fix(40 - t.above_launch, 0)} m to go.`),
       step: (t, s) => { if (!s.m.top && t.above_launch > 38 && t.throttle < 0.05) s.m.top = { time: t.time, used: t.charge_used }; if (s.m.top) held(s, t, Math.abs(t.airspeed - s.trimmed) < 0.45); return s.m.top ? 0.7 + 0.03 * (s.m.held || 0) : clamp(0.7 * t.above_launch / 40, 0, 0.7); },
       over: (t, s) => s.m.held >= 10 || down(t),

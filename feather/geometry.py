@@ -85,7 +85,7 @@ pod_lip = 2.5e-3  # Of the rims on the brick's tray that locate it, a printed wa
 pod_shape = 4.0  # The shell's superellipse exponent round the brick and the cell: 2 is round (judged: at 4 the box is smallest, `pod_box`)
 pod_corner = 0.55  # Where the brick's corners stand on it: (y / half width)^shape there (judged: near the least perimeter)
 # The mean slope of the boat-tail's lower side, behind the cell; its steepest is 1.5 times it. The flow is laminar (Re 16,000 to
-# 25,000 on the pod's length) and leaves any useful boat-tail before its end (Thwaites's method, .scratch/prop/boat_tail.py): a longer
+# 25,000 on the pod's length) and leaves any useful boat-tail before its end (Thwaites's method): a longer
 # one only makes the wake smaller. 12 deg: steeper than some 15 to 18 deg nothing follows, longer ones cost as much friction (judged)
 pod_boat_tail_deg = 12.0
 

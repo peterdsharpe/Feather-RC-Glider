@@ -1,7 +1,7 @@
 // What explorer/viewer.js uses of three.js. After a change here, or for a newer three.js, in an empty folder:
 //   npm install three@0.188.0 esbuild@0.28.2
 //   NODE_PATH=node_modules npx esbuild <repo>/explorer/vendor/three-entry.js --bundle --minify --format=iife --global-name=THREE \
-//     --target=es2022 --legal-comments=none --banner:js="/* three.js r188, MIT License: see explorer/vendor/three-LICENSE.txt */" \
+//     --target=es2022 --legal-comments=none --banner:js="/* three.js r188, with the text of three-LICENSE.txt */" \
 //     --outfile=<repo>/explorer/vendor/three.min.js
 export {
   AlwaysStencilFunc, AmbientLight, BufferAttribute, BufferGeometry, Color, DecrementWrapStencilOp, DirectionalLight, DoubleSide, FrontSide, BackSide, Group, HalfFloatType, IncrementWrapStencilOp, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, NeutralToneMapping,

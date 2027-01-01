@@ -1,126 +1,137 @@
 {
  "glide": {
-  "speed": 2.3445,
-  "sink": 0.1816,
-  "elevator": 0.8338,
-  "rudder": -0.0021,
+  "speed": 2.3324,
+  "sink": 0.1872,
+  "elevator": -2.6386,
+  "rudder": 0.0001,
   "calm": [
    5,
    5
   ],
   "wind_2": [
    1,
-   8
+   24
   ],
   "wind_4": [
    0,
-   8
+   24
   ],
-  "sink_2": 0.3276,
-  "sink_4": 0.3544
+  "sink_2": 0.3721,
+  "sink_4": 0.4044
  },
  "fast": {
   "speed": 3.0,
-  "sink": 0.2276,
-  "elevator": 4.6046,
+  "sink": 0.234,
+  "elevator": 2.5323,
   "rudder": -0.0,
   "calm": [
    5,
    5
   ],
   "wind_2": [
-   8,
-   8
+   24,
+   24
   ],
   "wind_4": [
-   7,
-   8
+   16,
+   24
   ],
-  "sink_2": 0.2563,
-  "sink_4": 0.3302
+  "sink_2": 0.2503,
+  "sink_4": 0.3247
  },
  "turn": {
-  "speed": 2.9232,
-  "sink": 0.256,
-  "elevator": -6.4541,
-  "rudder": 12.908,
+  "speed": 2.9407,
+  "sink": 0.2649,
+  "elevator": -8.9791,
+  "rudder": 13.3352,
   "calm": [
    5,
    5
   ],
   "wind_2": [
-   7,
-   8
+   21,
+   24
   ],
   "wind_4": [
-   2,
-   8
+   1,
+   24
   ],
-  "sink_2": 0.2981,
-  "sink_4": 0.3702
+  "sink_2": 0.3058,
+  "sink_4": 0.3916
  },
  "climb60": {
-  "speed": 3.0169,
-  "sink": -0.6604,
-  "elevator": 8.0999,
-  "rudder": -1.4981,
+  "speed": 3.4175,
+  "sink": -0.6459,
+  "elevator": 6.1,
+  "rudder": -0.8051,
   "calm": [
-   4,
+   5,
    5
   ],
   "wind_2": [
-   8,
-   8
+   24,
+   24
   ],
   "wind_4": [
-   0,
-   8
+   22,
+   24
   ],
-  "sink_2": -0.5855,
-  "sink_4": 1.4722
+  "sink_2": -0.6217,
+  "sink_4": -0.4561
  },
  "climb": {
-  "speed": 3.508,
-  "sink": -1.6282,
-  "elevator": 9.4433,
-  "rudder": -1.0356,
+  "speed": 3.9739,
+  "sink": -1.647,
+  "elevator": 7.7958,
+  "rudder": -0.8424,
   "calm": [
    0,
    5
   ],
   "wind_2": [
    0,
-   8
+   24
   ],
   "wind_4": [
    0,
-   8
+   24
   ],
-  "sink_2": 2.1001,
-  "sink_4": 2.6309
+  "sink_2": 0.9573,
+  "sink_4": 1.6459
  },
  "mix": {
-  "elevator": 1.5,
+  "elevator": 1.0,
   "throttle": 0.6,
   "from_speed": 3.0,
-  "trim_off": 1.5,
-  "peak": 30.1,
-  "nose": 16.4,
-  "slowest": 1.93,
-  "fastest": 4.7,
-  "climb": 0.78,
-  "speed": 3.67,
-  "turn": 36.7,
+  "trim_off": 3.5,
+  "peak": 33.1,
+  "nose": 16.9,
+  "slowest": 1.71,
+  "fastest": 4.71,
+  "climb": 0.63,
+  "climb_full": 0.79,
+  "speed": 3.79,
+  "turn": 44.8,
   "straight": [
-   1.0,
-   4.68
+   1.36,
+   4.39
   ],
   "wind_2": [
-   8,
-   8
+   24,
+   24
   ],
-  "wind_2_stall": 2,
-  "too_much": 3.5,
-  "without": 35.3
+  "wind_2_stall": 0,
+  "too_much": 5.0,
+  "most": 7.1,
+  "without": 36.0
+ },
+ "first": {
+  "throttle": 0.45,
+  "mix": 1.0,
+  "peak": 26.5,
+  "lowest": 1.43,
+  "slowest": 1.53,
+  "fastest": 4.59,
+  "rise_20s": 7.7
  }
 }

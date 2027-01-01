@@ -1,7 +1,6 @@
 """Pictures and numbers of the simulator from this machine's GPU (dev/chrome.py), for looking at a change:
 
-    PY=/home/psharpe/gh/aerozoo-talk/.venv/bin/python
-    $PY sim/dev/shot.py out.png [--view chase] [--weather '{"hour": 18}'] [--fly 5] [--do 'sim.look(1, 0, 1)'] [--size 1920x1080] [--frames 24]
+    python sim/dev/shot.py out.png [--view chase] [--weather '{"hour": 18}'] [--fly 5] [--do 'sim.look(1, 0, 1)'] [--size 1920x1080] [--frames 24]
 
 draws `--frames` frames (so that what builds up over time has done so) after flying on for `--fly` seconds, saves the picture, and prints the
 telemetry that is not zero, the console's messages, the milliseconds a frame takes, and the GPU's by pass. Several pictures of one run: repeat `--then 'JS' next.png`.

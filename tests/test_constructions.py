@@ -687,7 +687,7 @@ def test_divergence_of_a_uniform_wing():
 @pytest.mark.parametrize("sweep, speed", [(-10, 9.80), (0, 10.88), (5.271, 11.77), (10, 12.95)])
 def test_divergence_of_a_tapered_wing(sweep, speed):
     """The coupled strip equations' speed on 201 stations or more, by their eigenvalues, the swept spar's bending with
-    them (.scratch/twist-2026-12-29/divergence.py). A twist shaped as sin(pi eta / 2) gave 12.2 m/s unswept."""
+    them (the whole equation, by finite differences). A twist shaped as sin(pi eta / 2) gave 12.2 m/s unswept."""
     assert divergence_speed({**ROUND_14, "wing_sweep": sweep}, 5.158) == pytest.approx(speed, rel=0.02)
 
 

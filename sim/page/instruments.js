@@ -211,7 +211,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     },
     {
       id: 'sink', name: 'Sink over airspeed', h: 178,
-      teaches: 'The curve shows how fast the airplane sinks at each speed, in still air. The dashed line starts at the wind’s speed and touches the curve at the best glide over the ground. The least sink here is about 0.21 m/s. At sea level it is 0.18: up here the thinner air adds 8%, and in a calm morning the very smooth air adds 6%, as the flow over the wing stays laminar for longer and then separates.',
+      teaches: 'The curve shows how fast the airplane sinks at each speed, in still air. The dashed line starts at the wind’s speed and touches the curve at the best glide over the ground. The least sink here is about 0.22 m/s. At sea level it is 0.19: up here the thinner air adds some 9%, and in a calm morning the very smooth air adds 7%, as the flow over the wing stays laminar for longer and then separates.',
       now: t => `${fix(t.own_sink, 2)} m/s`,
       draw(g, c, w, h, t, S) {
         const k = t.known, box = { x: 34, y: 20, w: w - 44, h: h - 52 }, xr = [Math.min(0.85 * k.stall, 1.9), Math.max(4.6, 1.95 * k.stall)];
