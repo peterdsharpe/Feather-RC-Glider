@@ -1239,11 +1239,12 @@ def sheet_vtail(params, perf, ctx):
     skinned = hw.vtail_skins.get(params.get("vtail_skin")) is not None
     if skinned:  # The core's taper, before the skins: from the hinge, as the blank's other edges are cut off later
         a, b = tail.taper_line(params)
+        thick = f"{params['vtail_sheet_thickness'] * MM:.1f} thick" if t - t_tip < 0.01 else "its full thickness"
         page.line(P([h + a, h + b], [y_moving, ys[-1]]), color="#b03030", lw=THIN * 1.5, ls=(0, (6, 2)), zorder=6)
         at = at + [CHAR * max(map(len, horn.split("\n"))) + 0.4, 0]
         y_t = (at[0] - 0.15 - o[0]) / s
         page.leader(P(h + float(np.interp(y_t, [y_moving, ys[-1]], [a, b])), y_t), at,
-                    f"core sanded, before the skins, from {f"{params['vtail_sheet_thickness'] * MM:.1f} thick" if t - t_tip < 0.01 else 'its full thickness'} at this line\nto {tail.te_thickness:g} at the edge; the line is behind the hinge by {a:.1f}"
+                    f"core sanded, before the skins, from {thick} at this line\nto {tail.te_thickness:g} at the edge; the line is behind the hinge by {a:.1f}"
                     + ("" if abs(a - b) < 0.05 else f"\nat the ruddervator's root, {b:.1f} at the tip"))
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -1.25, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
