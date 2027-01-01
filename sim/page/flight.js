@@ -16,7 +16,6 @@ window.FeatherSimulator = (function () {
   const GYRO = 65; // The sensitivity of its gyro (sim/flight/src/gyro.rs)
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
-  const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
   const KEEP = ['time', 'x', 'y', 'z', 'height', 'above_launch', 'airspeed', 'ground_speed', 'vx', 'vy', 'vz', 'bank', 'pitch', 'heading', 'alpha', 'beta', 'load_factor', 'cl', 'cd', 'lift_to_drag', 'energy', 'vario', 'netto', 'drain', 'push', 'own_sink', 'elevator', 'rudder', 'throttle', 'rpm', 'charge_used', 'wind_x', 'wind_y', 'wind', 'bending_share', 'stalled_left', 'stalled_right', 'phase'];
   const IN_HAND = Object.fromEntries(['airspeed', 'vario', 'netto', 'drain', 'push', 'own_sink', 'cl', 'cd', 'lift_to_drag', 'beta', 'load_factor', 'alpha', 'bending_share', 'tip_left', 'tip_right'].map(k => [k, NaN]));
   const UNITS = { time: 's', x: 'm east', y: 'm north', z: 'm', height: 'm', above_launch: 'm', airspeed: 'm/s', ground_speed: 'm/s', vx: 'm/s', vy: 'm/s', vz: 'm/s', bank: 'deg', pitch: 'deg', heading: 'deg', alpha: 'deg', beta: 'deg', load_factor: 'g', energy: 'm', vario: 'm/s', netto: 'm/s', drain: 'm/s', push: 'm/s', own_sink: 'm/s', rpm: 'rev/min', charge_used: 'mAh', wind_x: 'm/s', wind_y: 'm/s', wind: 'm/s' };
@@ -35,7 +34,7 @@ window.FeatherSimulator = (function () {
       this.prefs = read('prefs', { view: 'chase', help: 2, sound: true, volume: 0.8, vario: true, air: false, forces: false, along: 'lift', wall: 'pressure', trail: true, picture: '', cards: {}, map: null, ground: false });
       this.dihedral = (design.params || {}).wing_dihedral;
       this.never = ((design.package || {}).never || {}).speed; // [m/s at sea level] Never faster, as the Summary has it
-      this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
+      this.weather = this.ownWeather();
       this.passed = read('lessons', {});
       this.start = { pitch: -3, height: 1.8 };
       this.born = performance.now();
@@ -140,7 +139,7 @@ window.FeatherSimulator = (function () {
       b.className = 'glass tip'; b.innerHTML = `<b>${name}</b><br>${what}`;
       this.stage.append(b);
       // Over it; or beside the card that it is on, if that has other choices
-      const at = target.getBoundingClientRect(), card = target.closest('.forces, .sticks'), left = card ? card.getBoundingClientRect().right - r.left + 8 : x - r.left - b.offsetWidth / 2;
+      const at = target.getBoundingClientRect(), card = target.closest('.forces, .sticks, .sheet'), edge = card && card.getBoundingClientRect(), left = !card ? x - r.left - b.offsetWidth / 2 : edge.left - r.left > r.width / 3 ? edge.left - r.left - b.offsetWidth - 8 : edge.right - r.left + 8;
       b.style.left = `${clamp(left, 6, r.width - b.offsetWidth - 6)}px`;
       b.style.top = `${clamp(at.top - r.top - (card ? 8 : b.offsetHeight + 8), 6, Math.max(6, r.height - b.offsetHeight - 6))}px`;
     }
@@ -443,7 +442,7 @@ window.FeatherSimulator = (function () {
         pause: () => this.pause(!this.paused), back: () => { this.goBack(5); if (!this.ready) this.pause(false); },
         sound: () => this.noise(!this.prefs.sound), full: () => this.full(!this.before), view: () => this.view(VIEWS[(VIEWS.findIndex(v => v[0] === this.prefs.view) + 1) % 4][0]),
         fold: () => { const folded = this.box.classList.toggle('folded'), b = this.$('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
-        leave: () => { this.lesson = null; this.shut(); this.help(this.prefs.help); for (const p of this.panes) p.show(this.paneOpen(p.id)); this.setWeather(read('weather', FIRST)); this.prepare(); },
+        leave: () => { this.lesson = null; this.shut(); this.help(this.prefs.help); for (const p of this.panes) p.show(this.paneOpen(p.id)); this.setWeather(this.ownWeather()); this.prepare(); },
         trim: () => this.trimTo(), close: () => this.shut(), mouse: () => this.flyByMouse(!this.controls.mouse.on),
         keys: () => this.keys(!this.keyed), csv: () => this.csv(), air: () => this.showIn('air', !this.prefs.air), trail: () => this.showIn('trail', !this.prefs.trail), forces: () => this.showIn('forces', !this.prefs.forces), end: () => this.end(),
       };
@@ -452,6 +451,7 @@ window.FeatherSimulator = (function () {
     pause(on) {
       if (this.ready && on) return;
       this.paused = on;
+      this.box.classList.toggle('paused', on);
       this.$('[data-do=pause]').textContent = on ? 'Go on' : 'Pause';
       this.big(on ? 'Paused<br><button type="button" data-do="pause"><b>Go on</b> <kbd class="motor">Space</kbd></button>' : '');
     }
@@ -514,6 +514,7 @@ window.FeatherSimulator = (function () {
       this.stage.append(el);
     }
     aims() { const { mouse } = this.controls, far = Math.min(260, 0.4 * this.stage.clientHeight); this.aimed.querySelector('[data-cross]').style.transform = `translate(${mouse.rudder * far}px, ${mouse.elevator * far}px)`; }
+    ownWeather() { return { ...JSON.parse(this.sim.weather()), ...read('weather', JSON.parse(this.sim.weather_presets())[0][1]) }; }
     flyByMouse(on) { if (on && this.stage.requestPointerLock) { const p = this.stage.requestPointerLock(); if (p && p.catch) p.catch(() => {}); } else if (document.pointerLockElement) document.exitPointerLock(); }
 
     bind() {

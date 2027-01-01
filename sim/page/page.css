@@ -107,5 +107,6 @@
 @media (max-width: 950px) { .fly.thumbs .rail { display: none; } }
 @media (max-width: 500px) { .fly.thumbs .pfd { zoom: 0.68; } .fly.thumbs .tell { width: calc(100% - 20px); } }
 @media (max-height: 500px) { .fly.thumbs .pfd { zoom: 0.62; } .fly.thumbs .tell { top: 8px; width: 210px; } .fly.thumbs .pfd { left: auto; right: 8px; transform: none; } .fly.thumbs.folded .pfd { top: 78px; } .fly.thumbs.folded .tell { top: 8px; } .fly.thumbs .tell:has([data-do=throw]) { width: 48%; } .fly.thumbs .tell small { display: none; } }
-.fly.thumbs .forces { display: none; } /* Its choices are in the options too */
+.fly.thumbs:not(.paused) .forces, .fly.thumbs .forces table { display: none; } /* Its choices, while the flight waits */ .fly.thumbs.paused .stage:has(.forces) :is(.middle, .tell), .fly.thumbs kbd { display: none; }
+.fly:not(.thumbs) .sheet .row small { display: none; } /* They are tips there */ .fly .sheet [data-tip] { cursor: help; text-decoration: underline dotted var(--ink3); text-underline-offset: 3px; }
 @media print { .fly { display: none; } }

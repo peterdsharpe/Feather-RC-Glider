@@ -1,12 +1,12 @@
-// The sheets over the world: how to throw, weather, controls and their setting up, options, lessons, the debrief. They extend the flight
+// The sheets over the world: weather, settings and the setting up of a stick, lessons, the debrief. They extend the flight
 // of flight.js.
 'use strict';
 (function () {
   const { Flight, GYRO, UNITS, KEEP, sun, clock, most } = window.FeatherSimulator, { Controls, LESSONS, fix, signed, clamp } = window.FeatherParts, { keep } = Controls;
   const DEG = Math.PI / 180;
   // A slider with its name, value and what it does. `show`: the value as text
-  const slider = (id, label, value, min, max, step, show, help) => `<label class="row"><span>${label}</span><input type="range" data-set="${id}" min="${min}" max="${max}" step="${step}" value="${value}"><output>${show(value)}</output>${help ? `<small>${help}</small>` : ''}</label>`;
-  const tick = (id, label, on, help) => `<p><label><input type="checkbox" data-tick="${id}" ${on ? 'checked' : ''}> ${label}</label>${help ? `<br><small>${help}</small>` : ''}</p>`;
+  const slider = (id, label, value, min, max, step, show, help) => `<label class="row"><span${help ? ` data-tip="${label}|${help.replace(/"/g, '&quot;')}"` : ''}>${label}</span><input type="range" data-set="${id}" min="${min}" max="${max}" step="${step}" value="${value}"><output>${show(value)}</output>${help ? `<small>${help}</small>` : ''}</label>`;
+  const tick = (id, label, on, help) => `<p><label><input type="checkbox" data-tick="${id}" ${on ? 'checked' : ''}> <span${help ? ` data-tip="${label}|${help}"` : ''}>${label}</span></label></p>`;
   const choices = (name, list, now) => `<span class="seg" role="group">${list.map(([v, text, title]) => `<button type="button" data-${name}="${v}" aria-pressed="${String(now) === String(v)}" ${title ? `title="${title}"` : ''}>${text}</button>`).join('')}</span>`;
 
   Object.assign(Flight.prototype, {
@@ -42,7 +42,7 @@
     weatherSheet(el, draw) {
       const w = this.weather, fields = JSON.parse(this.sim.weather_fields()), presets = JSON.parse(this.sim.weather_presets()), of = JSON.stringify;
       const said = presets.find(p => Object.entries(p[1]).every(([k, v]) => of(w[k]) === of(v)));
-      const unit = f => ({ deg: '°', 'deg C': ' °C', '': '' })[f.unit] ?? ` ${f.unit}`, show = f => v => `${fix(v, f.step >= 1 ? 0 : f.step < 0.1 ? 2 : 1)}${unit(f)}`;
+      const unit = f => ({ deg: '°', 'deg C': ' °C', '': '' })[f.unit] ?? ` ${f.unit}`, show = f => v => f.name === 'day' ? new Date(2026, 0, v).toLocaleDateString('en', { month: 'long', day: 'numeric' }) : `${fix(v, f.step >= 1 ? 0 : f.step < 0.1 ? 2 : 1)}${unit(f)}`;
       const wide = 480, X = h => 14 + h / 24 * (wide - 28), Y = up => 96 - up * 1.2, points = Array.from({ length: 97 }, (_, k) => k / 4).map(h => [X(h), Y(sun(h, w.day).up)]);
       const now = () => { const s = sun(w.hour, w.day); return `<circle cx="${X(w.hour)}" cy="${Y(s.up)}" r="8" fill="${s.up > 0 ? '#f0a020' : 'var(--context)'}" stroke="var(--bg)" stroke-width="2"/><text x="${clamp(X(w.hour), 60, wide - 60)}" y="${s.up > 45 ? Y(s.up) + 24 : Y(s.up) - 13}" text-anchor="middle" style="paint-order: stroke; stroke: var(--bg); stroke-width: 5px">${clock(w.hour)}, ${s.up > 0 ? `${fix(s.up, 0)}° high in the ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(s.from / 45) % 8]}` : 'below the horizon'}</text>`; };
       el.insertAdjacentHTML('beforeend', `<h2>Weather and time of day</h2><div class="choices">${presets.map(([n, , what], k) => `<button type="button" data-preset="${k}" title="${what}" aria-pressed="${said === presets[k]}">${n}</button>`).join('')}</div><p><small>${said ? said[2] : 'Your own weather.'}</small></p>
@@ -108,9 +108,6 @@
       }
       if (pad) el.querySelector('[data-axes]').innerHTML = pad.axes.map((v, k) => `<div class="row"><span>Axis ${k + 1}</span><progress max="2" value="${clamp(v + 1, 0, 2)}" style="width:100%"></progress><output>${fix(v, 2)}</output></div>`).join('');
     },
-
-    ///// Options
-
 
     ///// Lessons
 
