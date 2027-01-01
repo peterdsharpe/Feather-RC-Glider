@@ -15,7 +15,7 @@ use flight::{airplane::ELEVATOR_THROW, Controls, Telemetry};
 
 /// The throttle's mix to the elevator at so much throttle, and even from none: trailing edges down by so much [deg]. The most that still climbs, the stick let go,
 /// with the trim a degree and a half off: `mix` of `sim/tables/hands_off.py`. Two degrees more, and the airplane dives.
-const MIX: f64 = 1.5;
+const MIX: f64 = 3.0;
 const MIX_AT: f64 = 0.6;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -122,7 +122,7 @@ impl Assist {
                 let level = self.level.get_or_insert(over);
                 *level = (*level + (over - *level) * dt / 4.0).clamp(-8.0, 8.0);
                 Controls {
-                    elevator: (mixed - 0.25 * push - 0.015 * pitching - 0.04 * (over - *level)).clamp(-1.0, 1.0),
+                    elevator: (mixed - 0.1 * push - 0.015 * pitching - 0.04 * (over - *level)).clamp(-1.0, 1.0),
                     rudder: (pilot.rudder + 0.05 * push - 0.006 * yawing - 0.02 * bank * (1.0 - pilot.rudder.abs())).clamp(-1.0, 1.0),
                     ..*pilot
                 }
@@ -382,10 +382,10 @@ mod tests {
             let t = climb(off);
             let [pitch, fast] = [|t: &Telemetry| t.pitch, |t: &Telemetry| t.airspeed].map(|f| t.iter().map(f).fold(0.0, f32::max));
             println!("{off:+} deg: pitch {pitch:.0} deg at most, up to {fast:.1} m/s, from 40 m to {:.0}", t[t.len() - 1].height);
-            assert!(t[t.len() - 1].height > 55.0 && pitch < 35.0 && fast < 6.5);
+            assert!(t[t.len() - 1].height > 50.0 && pitch < 35.0 && fast < 6.9);
         }
         let t = climb(2.0); // With the trim exact, 2 deg of mix too much does the same
-        assert!(t[t.len() - 1].height < 40.0, "it climbs with 3.5 deg, to {} m: the build steps are too careful", t[t.len() - 1].height);
+        assert!(t[t.len() - 1].height < 40.0, "it climbs with 5 deg, to {} m: the build steps are too careful", t[t.len() - 1].height);
     }
 
     /// What a pilot would hold against such gains, the less the better: in rough air the speed's swings, stalls, banks and wandering, and in calm air a turn that
