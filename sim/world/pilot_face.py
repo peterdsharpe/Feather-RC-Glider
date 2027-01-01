@@ -53,9 +53,10 @@ CONTOURS = {
     "28": (1125, 700, 1110, 767, 1098, 825, 1079, 892, 1054, 967, 1021, 1033, 992, 1100, 962, 1167, 942, 1217, 908, 1254, 858, 1279, 792, 1296, 733, 1304),
     "29": (1209, 708, 1212, 783, 1207, 858, 1197, 933, 1180, 1000, 1159, 1067, 1126, 1142, 1097, 1200, 1059, 1258, 1022, 1300),
 }
-# What he looks like while he watches his glider: as in photo 113, the one in which he smiles with his mouth closed, a little less so, as much on either side, and with open eyes
+# What he looks like while he watches his glider: as in photo 113, the one in which he smiles with his mouth closed, a little less so, as much on either side, with open eyes, and his lips as thin as they are there
 CALM, LESS = "113", 0.80
-EYES = dict(eyeBlink_L=0.16, eyeBlink_R=0.18, eyeSquint_L=0.26, eyeSquint_R=0.28, eyeWide_L=0.0, eyeWide_R=0.0, browDown_L=0.36, browDown_R=0.30, browOuterUp_L=0.0, browOuterUp_R=0.0)
+OPEN = dict(eyeBlink_L=0.16, eyeBlink_R=0.18, eyeSquint_L=0.26, eyeSquint_R=0.28, eyeWide_L=0.0, eyeWide_R=0.0, browDown_L=0.36, browDown_R=0.30, browOuterUp_L=0.0, browOuterUp_R=0.0,
+            mouthRollLower=0.50, mouthRollUpper=0.45)
 
 # How his nose differs from what the landmarks say: where (on either side), how wide round that, and how far it goes [cm, the model's axes]
 NOSE = (((1.0, 0.12, 11.65), (0.70, 0.42, 0.60), (0.0, -0.40, 0.0)), ((1.85, -0.45, 10.7), (0.65, 0.85, 1.0), (-0.17, 0.0, 0.0)))
@@ -492,7 +493,7 @@ def calm_expression(model, person, stands):
     names = [model.expressions[i] for i in model.used]
     e = {n: LESS * x for n, x in zip(names, stands[CALM]["e"])}
     other = {n: n[:-1] + "RL"[n[-1] == "R"] if n[-2] == "_" else n for n in names}
-    e = {n: 0.5 * (x + e[other[n]]) for n, x in e.items()} | dict(jawLeft=0, jawRight=0, jawForward=0, mouthLeft=0, mouthRight=0) | EYES  # The jaw forward is the fit's guess: one sees none from the front
+    e = {n: 0.5 * (x + e[other[n]]) for n, x in e.items()} | dict(jawLeft=0, jawRight=0, jawForward=0, mouthLeft=0, mouthRight=0) | OPEN  # The jaw forward is the fit's guess: one sees none from the front
     # His lips touch: as far as his jaw has to be up for it
     gap = lambda jaw: np.subtract(*model.face(person, model.expression(**e | dict(jawOpen=jaw)))[list(LIPS_MEET), 1]) + 0.03
     low, high = -0.3, 0.3

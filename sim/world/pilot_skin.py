@@ -273,6 +273,20 @@ def brows_and_lids(a, lids):
                 q.append((q[-1][0] + s * np.cos(way) * long / 5, q[-1][1] - np.sin(way) * long / 5))
                 way += bend / 5
             cv2.polylines(hairs, [np.round(np.array(q) * UNIT * fine * 8).astype(np.int32)], False, int(rng.uniform(110, 235) * ends * (1 - 0.35 * abs(at))), 2 if rng.random() < 0.25 else 1, cv2.LINE_AA, 3)
+    # His stubble, a day or two old: densest on the upper lip and the chin, thinner up the cheeks without an edge
+    short = np.zeros((SIDE * fine, SIDE * fine), np.uint8)
+    x, y = rng.uniform(95, 385, 90000), rng.uniform(205, 348, 90000)
+    aside = np.abs(x - 240)
+    hump = lambda a, middle, wide: np.exp(-(((a - middle) / wide) ** 2))
+    dense = 0.95 * hump(y, 236, 11) * step(-aside, -66, -46) + 0.9 * hump(aside, 62, 9) * hump(y, 262, 26) + 0.9 * hump(y, 309, 8) * step(-aside, -44, -20)
+    dense = np.maximum(dense, (0.62 * step(y, 285, 325) + 0.50 * step(aside, 60, 110) * step(y, 225 + 0.1 * aside, 300)) * step(-aside, -142, -112))
+    take = (rng.random(len(x)) < dense) & (LIPS[(y * UNIT).astype(int), (x * UNIT).astype(int)] < 0.25)
+    for cx, cy, a_ in zip(x[take], y[take], aside[take]):
+        way, long = np.radians(rng.normal(0, 16)) + np.sign(cx - 240) * np.radians(8 + 0.18 * a_) * (cy < 290), rng.uniform(1.2, 3.4)
+        q = np.array([(cx, cy), (cx + np.sin(way) * long, cy + np.cos(way) * long)])
+        cv2.polylines(short, [np.round(q * UNIT * fine * 8).astype(np.int32)], False, int(rng.uniform(70, 190)), 1, cv2.LINE_AA, 3)
+    short = cv2.resize(short, (SIDE, SIDE), interpolation=cv2.INTER_AREA).astype(np.float32)[..., None] / 255
+    a = a * (1 - short) + short * np.array([0.060, 0.050, 0.046], np.float32)
     hairs = cv2.resize(hairs, (SIDE, SIDE // 3), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     cover = np.zeros((SIDE, SIDE), np.float32)
     cover[: len(hairs)] = np.clip(hairs * 1.25, 0, 1)
@@ -342,20 +356,23 @@ def mended(a, cover, inside):
     for x, y, r, _ in BROW:
         for s in (-1, 1):
             cv2.circle(brow, (int((240 + s * (240 - x)) * UNIT), int(y * UNIT)), int((r + 6) * UNIT), 1, -1)
+    for x, y in ((122, 110), (116, 118), (112, 108)):  # And what the rims have left beside their ends
+        for s in (-1, 1):
+            cv2.circle(brow, (int((240 + s * (240 - x)) * UNIT), int(y * UNIT)), int(8 * UNIT), 1, -1)
     brow = blurred(cv2.morphologyEx(brow, cv2.MORPH_CLOSE, np.ones((61, 61))), 1.5 * UNIT)
     a = a * (1 - brow[..., None]) + blurred(filled(a, (brow < 0.05) * (light(a) > 0.26)), 2 * UNIT) * brow[..., None]
     # The stubble's hairs are gray brown in any light, not golden
     low = blurred(a, 2.2 * UNIT)
     clear = (light(a) / np.maximum(light(low), 1e-3))[..., None]
     beard = (np.clip(BEARD * 1.4 + np.clip((aside - 120) / 20, 0, 1) * (Y > 200) * step(-Y, -350, -325), 0, 1) * (1 - np.clip(1.4 * LIPS, 0, 1)) * np.clip((Y - 195) / 20, 0, 1))[..., None]
-    a = a * (1 - beard) + beard * low * np.clip(clear, 0.25, 1.5) ** np.array([1.10, 1.0, 0.88], np.float32) * np.array([0.72, 0.80, 0.89], np.float32)
+    a = a * (1 - beard) + beard * low * np.clip(clear, 0.25, 1.5) ** np.array([1.10, 1.0, 0.88], np.float32) * np.array([0.76, 0.81, 0.86], np.float32)
     # No trace of the lenses' edges
     edge = np.clip(6 * blurred(np.abs(blurred(LENSES, 1.5 * UNIT) - 0.5) < 0.47, 1.5 * UNIT), 0, 1)[..., None] * (1 - beard) * (1 - np.clip(8 * blurred(brow, 4), 0, 1))[..., None] * (Y > 60)[..., None] * (1 - np.clip(1.5 * hair, 0, 1))
     a = a * (1 - edge) + edge * blurred(a, 5 * UNIT) * (1 + 0.02 * grain(1.6) + 0.015 * grain(5))[..., None]
     # Within the lips, where teeth were, their own red goes on, with its fine furrows
     ring = (cv2.dilate(inner.astype(np.uint8), np.ones((29, 29))) > 0) & ~inner & (np.abs(X - 240) < 30)
     whole = blurred(cv2.dilate(inner.astype(np.uint8), np.ones((9, 9))), 1.3 * UNIT)[..., None]
-    a = a * (1 - whole) + whole * np.median(a[ring], 0) * (1 + 0.04 * grain(2.0, 14))[..., None]
+    a = a * (1 - whole) + whole * np.median(a[ring], 0) * 0.55 * (1 + 0.04 * grain(2.0, 14))[..., None]
     return np.clip(a, 0.003, 1).astype(np.float32)
 
 
@@ -388,7 +405,8 @@ def grown(h, a):
 def shape(a):
     """Slopes of what stands out of the skin and what lies in it, by the picture's fine tones, and how rough it is: oily on brow and nose, dull where stubble is."""
     l = np.log(np.maximum(light(a), 0.02))
-    high = np.clip(blurred(l, 1.0) - blurred(l, 7), -0.35, 0.35) * (1 - 0.6 * blurred(blurred(l, 9) < np.log(0.16), 6))
+    smooth = 1 - 0.9 * np.clip(BEARD * 1.5, 0, 1) * (1 - LIPS)  # Stubble is color, not relief
+    high = np.clip(blurred(l, 1.0) - blurred(l, 7), -0.35, 0.35) * smooth * (1 - 0.6 * blurred(blurred(l, 9) < np.log(0.16), 6))
     slopes = [0.5 - 0.5 * 7.0 * cv2.Sobel(high, cv2.CV_32F, *d, ksize=3) / 8 for d in ((1, 0), (0, 1))]
     spot = lambda x, y, rx, ry: np.exp(-(((X - x) / rx) ** 2) - ((Y - y) / ry) ** 2)
     oily = np.clip(spot(240, 110, 70, 45) + spot(240, 190, 28, 45) + 0.5 * spot(140, 190, 40, 30) + 0.5 * spot(340, 190, 40, 30) + 0.4 * spot(240, 330, 40, 20), 0, 1)

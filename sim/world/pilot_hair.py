@@ -90,7 +90,8 @@ def locks(rng, scalp, roots, loose=0.0):
         way /= np.linalg.norm(way, axis=1, keepdims=True)
         over = np.where((over == 1.0) & (scalp.at(way)[1] < 0.35), k / 11, over)
     beyond = 0.0035 + (0.006 + 0.010 * rng.random(n) ** 2) * step(u[:, 1], 0.35, 0.65) * step(u[:, 2], 0.15, 0.45)
-    long = np.maximum(np.minimum(long, long * over + beyond), 0.006)
+    burn = step(u[:, 1], 0.05, 0.25) * step(-u[:, 2], 0.05, 0.25)
+    long = np.maximum(np.minimum(long, long * over + beyond + 0.003 * burn), 0.006 + 0.006 * burn)
     path = [u]
     for k in range(11):
         s, w = k / 10, flow(u)
@@ -136,8 +137,8 @@ def cards(rng, scalp, roots, held, width, layers=(0.25, 1.0), loose=0.0, crossin
         h = high * rise * (1 - 0.40 * s**2.2) * (1 + loose * 0.6 * s) - 0.0015 * (1 - rise)
         # Beyond where it grows it comes down on the skin
         line.append(MIDDLE + w * (scalp.at(w)[0] + np.maximum(h, 0.0004 + 0.0012 * layer * s))[:, None])
-    width = width * (1 - 0.40 * step(-u[:, 2], 0.0, 0.35))  # Finer where it is short
-    return np.stack(line, 1), np.minimum(width * rng.uniform(0.7, 1.3, count), np.maximum(0.30 * long[which], 0.0022)), rng.normal(0, 0.30, count), rng.uniform(0, 1, count), np.clip(layer, 0, 1)
+    width = width * (1 - 0.62 * step(-u[:, 2], -0.05, 0.25))  # Finer where it is short
+    return np.stack(line, 1), np.minimum(width * rng.uniform(0.7, 1.3, count), np.maximum(0.25 * long[which], 0.0012)), rng.normal(0, 0.30, count), rng.uniform(0, 1, count), np.clip(layer, 0, 1)
 
 
 def strips(line, width, tilt):
@@ -194,7 +195,7 @@ def hair(parts, places, tri, grown, turns, at, count=10500):
     for n, width, layers, loose in ((count, 0.0032, (0.15, 1.0), 0.0), (count // 16, 0.0016, (0.9, 1.25), 1.0)):
         roots = scattered(rng, places, tri, grown, n, 0.30)
         burn = roots[(roots[:, 2] < 0.022) & (roots[:, 1] > -0.06) & (np.abs(roots[:, 0]) > 0.05)]
-        roots = np.r_[roots, np.repeat(burn, 3, 0) + rng.normal(0, 0.0016, (3 * len(burn), 3)) * (0.4, 1, 1)]  # His sideburns are as thick
+        roots = np.r_[roots, np.repeat(burn, 5, 0) + rng.normal(0, 0.0018, (5 * len(burn), 3)) * (0.4, 1, 1)]  # His sideburns are as thick
         d = WHORL + np.r_[rng.normal(0, 0.16, (n // 20, 3)), rng.normal(0, 0.13, (n // 24, 3))]  # More about the whorl
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         roots = np.r_[roots, MIDDLE + d * scalp.at(d)[0][:, None]]

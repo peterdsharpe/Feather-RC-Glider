@@ -467,6 +467,68 @@ def eased(line, times=3):
     return line
 
 
+def draped(p, quads, rest, body, skin, still, steps=320):
+    """Cloth that hangs on his body: places that quads join, pulled to the lengths it is cut to (`rest`: by how much more than it has here) by weight and by what is under it
+    (position based dynamics; Mueller and others, 2007). `still`: what is sewn or gathered (0 to 1)."""
+    import numba
+    from scipy.spatial import cKDTree
+
+    edges = np.unique(np.sort(np.concatenate([quads[:, k] for k in ([0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3])]), axis=1), axis=0)
+    # Across two quads it resists being bent
+    beside = {}
+    for a, b in np.sort(np.concatenate([quads[:, k] for k in ([0, 1], [1, 2], [2, 3], [3, 0])]), axis=1).tolist():
+        beside.setdefault(a, set()).add(b), beside.setdefault(b, set()).add(a)
+    joined = {tuple(e) for e in edges.tolist()}
+    far = []
+    for v, ns in beside.items():
+        ns = sorted(ns)
+        for i, a in enumerate(ns):
+            for b in ns[i + 1 :]:
+                if (a, b) not in joined and np.dot(p[a] - p[v], p[b] - p[v]) < -0.7 * np.linalg.norm(p[a] - p[v]) * np.linalg.norm(p[b] - p[v]):
+                    far.append((a, b))
+    all_ = np.r_[edges, np.array(far)]
+    long = np.linalg.norm(p[all_[:, 0]] - p[all_[:, 1]], axis=1) * (1 + 0.5 * (rest[all_[:, 0]] + rest[all_[:, 1]]))
+    stiff = np.r_[np.full(len(edges), 0.9), np.full(len(far), 0.10)]
+    order = np.random.default_rng(3).permutation(len(all_))
+    all_, long, stiff = all_[order], long[order], stiff[order]
+    free = 1 - still
+
+    @numba.njit(cache=True)
+    def pull(x, edges, long, stiff, free):
+        for e in range(len(edges)):
+            a, b = edges[e]
+            w = free[a] + free[b]
+            if w < 1e-6:
+                continue
+            d0, d1, d2 = x[b, 0] - x[a, 0], x[b, 1] - x[a, 1], x[b, 2] - x[a, 2]
+            l = (d0 * d0 + d1 * d1 + d2 * d2) ** 0.5
+            k = stiff[e] * (l - long[e]) / max(l, 1e-9) / w
+            x[a, 0] += free[a] * k * d0; x[a, 1] += free[a] * k * d1; x[a, 2] += free[a] * k * d2
+            x[b, 0] -= free[b] * k * d0; x[b, 1] -= free[b] * k * d1; x[b, 2] -= free[b] * k * d2
+
+    tree, x = cKDTree(body), p + np.random.default_rng(4).normal(0, 0.0012, p.shape) * free[:, None]
+    was = p.copy()
+    for step_ in range(steps):
+        v = (x - was) * 0.90
+        was = x.copy()
+        x = x + v + np.array([0, 0, -9.81]) * (1 / 120) ** 2 * 0.35 * free[:, None]
+        for _ in range(6):
+            pull(x, all_, long, stiff, free)
+        if step_ % 2 == 0 or step_ > steps - 5:
+            near, i = tree.query(x, k=4)
+            w = 1 / (near + 1e-4) ** 2
+            w /= w.sum(1, keepdims=True)
+            m, at = (skin[i] * w[..., None]).sum(1), (body[i] * w[..., None]).sum(1)
+            m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+            inside = 0.0045 - ((x - at) * m).sum(1)
+            x = x + m * (np.clip(inside, 0, 0.02) * free)[:, None]
+            off = x - p  # Nowhere farther than cloth of this cut can go
+            size = np.linalg.norm(off, axis=1, keepdims=True)
+            x = p + off * np.minimum(1, 0.030 / np.maximum(size, 1e-9))
+    print("cloth:", len(p), "places", f"{np.linalg.norm(x - p, axis=1).mean() * 1000:.1f} mm moved, edges {1000 * np.median(long):.1f} mm")
+    return x
+
+
 def hoodie(parts, man, body):
     shirt, spots, faces, _ = man.wear("clothes/male_casualsuit03/male_casualsuit03", body)
     pieces = [f for f in islands(np.concatenate(list(faces.values())), spots) if len(f) > 100 and not (shirt[f[..., 0], 2].min() < 0.5)]
@@ -474,13 +536,27 @@ def hoodie(parts, man, body):
     faces = np.concatenate(list(faces.values()))
     top = [f for f in islands(faces, uv) if p[f[..., 0], 2].max() > 1.2]
     trunk = np.repeat([np.ptp(p[f[..., 0], 2]) > 0.5 for f in top], [len(f) for f in top])  # Not the sleeves
-    q, _, quads = finer(p, uv, np.concatenate(top))
-    trunk = np.unique(quads[np.repeat(trunk, 4)][..., 0])
+    q, _, quads = finer(p, uv, np.concatenate(top), 2)
+    trunk = np.unique(quads[np.repeat(trunk, 16)][..., 0])
     used, index = np.unique(quads[..., 0], return_inverse=True)
     trunk = np.isin(used, trunk).astype(float)
     q, quads = q[used], index.reshape(-1, 4)
     n = smooth(q, quads)
     q = q + n * (0.0035 + 0.010 * np.exp(-(((q[:, 2:] - 1.02) / 0.07) ** 2)) * (np.abs(q[:, :1]) < 0.24))  # Loose, and bunched over its hem
+    # It hangs in folds, most where there is too much of it: about the elbows, over the hem, under the arms
+    fat = np.full(len(q), 0.045) + 0.05 * np.exp(-(((q[:, 2] - 1.06) / 0.06) ** 2)) * trunk
+    still = np.maximum(eased_step(q[:, 2], 1.43, 1.47), eased_step(-q[:, 2], -1.02, -0.99) * trunk)
+    still = np.maximum(still, trunk * (q[:, 1] > 0.02) * eased_step(-np.abs(q[:, 0]), -0.055, -0.018))  # And its zipper keeps it straight
+    for side in "LR":
+        elbow, wrist, shoulder = (man.at(f"{b}.{side}") for b in ("lowerarm01", "wrist", "upperarm01"))
+        fat += (1 - trunk) * 0.07 * np.exp(-((np.linalg.norm(q - elbow, axis=1) / 0.075) ** 2)) + 0.03 * np.exp(-((np.linalg.norm(q - shoulder + (0, 0, 0.07), axis=1) / 0.08) ** 2))
+        way = (elbow - wrist) / np.linalg.norm(elbow - wrist)
+        d = (q - wrist) @ way
+        beside = np.linalg.norm(q - wrist - np.outer(d, way), axis=1) < 0.09
+        fat += 0.06 * beside * np.exp(-(((d - 0.085) / 0.03) ** 2))  # Pushed up a little over the cuffs
+        still = np.maximum(still, beside * (d < 0.2) * eased_step(-d, -0.075, -0.06))
+    flesh = man.faces["body"][..., 0]
+    q = draped(q, quads, fat, body[: flesh.max() + 1], smooth(body, flesh)[: flesh.max() + 1], still)
     tri = triangles(quads)
     # The sleeves end with the wrists, in cuffs; the body in a hem
     neck = man.at("neck01")

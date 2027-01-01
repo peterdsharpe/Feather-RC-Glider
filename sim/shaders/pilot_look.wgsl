@@ -23,7 +23,7 @@ fn skin_light(v: Out, albedo: vec3f, n: vec3f, fine: vec3f, rough: f32, thin: f3
   let lit = saturate3((side + goes) / (1.0 + goes)) * pow(vec3f(sun.w), vec3f(0.9, 1.04, 1.07));
   var c = albedo / PI * lit * sun.rgb;
   let all = vec3f(luminance(albedo));
-  c += albedo / PI * sky_irradiance(normalize(n + 0.5 * fine)) * to_and_fro(open, albedo);
+  c += albedo / PI * sky_irradiance(normalize(n + 0.5 * fine)) * mix(vec3f(open), to_and_fro(open, albedo), 0.45);
   // Ears and nostrils glow against the light
   let through = saturate(0.35 - 0.8 * dot(n, l)) * (0.4 + 0.6 * pow(saturate(dot(-l, view)), 2.0));
   c += thin * through * vec3f(0.30, 0.055, 0.020) / PI * sun.rgb * mix(0.35, 1.0, sun.w);
