@@ -77,7 +77,7 @@ def short(params: dict, perf: dict) -> dict:
         "vtail": ("Tail layout", "Upright V", "It sinks the same as a conventional tail and stays out of the grass."),
         "vtail-angle": ("V-tail angle", f"{p['vtail_dihedral']:.1f}° between each panel and the horizontal",
                         "Static margin asks for area × cos² of the angle, roll control for area × sin²; both limits act, and together they fix the area and the angle."),
-        "tail-arm": ("Tail arm and volumes", f"{mm * (_tail_arm(p, q)):.0f} mm; V<sub>h</sub> {q['horizontal_tail_volume']:.3f}, V<sub>v</sub> {q['vertical_tail_volume']:.4f}",
+        "tail-arm": ("Tail arm and volumes", f"{mm * (_tail_arm(p, q)):.0f} mm; tail volumes {q['horizontal_tail_volume']:.3f} horizontal, {q['vertical_tail_volume']:.4f} vertical",
                      "The arm is as long as the boom allows; the volumes follow from static margin and roll control, and neither has a floor of its own."),
         "boom": ("Boom", f"Skyshark tapered carbon tube, {mm * q['boom_length']:.0f} mm, {grams('boom'):.1f} g", "The tube on hand, uncut; a longer one and one stiffer in twist would each sink less; strength does not size it."),
         "vtail-shape": ("Tail area and aspect ratio", f"{2e4 * geo.vtail_panel_area(p):.0f} cm² in two panels, aspect ratio {q['vtail_aspect_ratio']:.0f}",

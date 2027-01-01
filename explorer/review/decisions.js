@@ -55,7 +55,7 @@
 
   const terms = D.objective.terms;
   const problem = el => {
-    const o = D.objective, w = n => `${f(n, 0)} mm/s`;
+    const o = D.objective;
     block(el, `<h2 id="problem">The problem that was solved</h2>
       <p>One number was made as small as it can be, by a solver that sizes the whole airplane at once, in mm/s of sink:</p>
       <p class="equation"><i>J</i> = <b>${f(1 - o.turn_weight, 1)} s̄</b> + <b>${f(o.turn_weight, 1)} s<sub>turn</sub></b> + ${f(o.hours_weight, 0)} · hours of work on the wing + ${f(o.span_weight, 0)} · span in m + smoothing</p>
@@ -100,7 +100,7 @@
   const requirements = el => {
     const keys = Object.keys(held), shown = keys.filter(k => held[k].price >= 0.2 || held[k].missed || TOLD.includes(k)), rest = keys.filter(k => !shown.includes(k));
     block(el, `<h2 id="requirements">What was asked, and what was reached</h2><p>“Holds it back” is what the objective gains, in mm/s, if the limit is eased by the step in the last column and all else is solved again. “No” means that the optimum does not touch it.</p>${table(HEAD, requirementRows(shown))}
-      <p class="meta">${V0} is the speed of least sink, ${f(p.speed, 2)} m/s. The prices are of the optimum: the built airplane has its body farther forward (<a href="#tab=design&at=built-and-optimum">below</a>). CS-22 is the rule for crewed sailplanes; using it here is a judgment.</p>`);
+      <p class="meta">${V0} is the speed of least sink, ${f(p.speed, 2)} m/s, and V<sub>D</sub> the dive speed, ${f(p.dive_speed, 1)} m/s. The prices are of the optimum: the built airplane has its body farther forward (<a href="#tab=design&at=built-and-optimum">below</a>). CS-22 is the rule for crewed sailplanes; using it here is a judgment.</p>`);
     more(el, `The ${f(rest.length, 0)} other limits, which cost less than 0.2 mm/s or nothing`, box => block(box, table(HEAD, requirementRows(rest))), 'requirements-slack');
   };
 
@@ -255,7 +255,7 @@
       sets: `The simulator. With the stick held at full power, the nose rose slowest at ${runs.motor_tilt[2]}° of ${runs.motor_tilt[0]} to ${runs.motor_tilt[1]}° that were flown, ${EARLIER}.`,
       tried: 'To the side: 1 to 2° left was the best, by a sum of large parts that cancel, so its sign is not sure. It is left at 0°, with printed shims for 2° either way.',
       changed: 'Between 6 and 12° the elevator that may be mixed in with the throttle hardly changes. No tilt that was tried lets it climb at full throttle with the stick let go.',
-      sure: 'Simulated. The effect of the propeller’s stream on the wing’s root and the tail is in the simulator and not in the optimizer.', see: [atLink('steady', '', 'Stability').replace('&at=', ''), sheetLink(/propeller/)],
+      sure: 'Simulated. The effect of the propeller’s stream on the wing’s root and the tail is in the simulator and not in the optimizer.', see: [tabLink('steady', 'Stability'), sheetLink(/propeller/)],
     });
   };
 
@@ -330,7 +330,7 @@
     rows(el, { sets: `Roll by rudder (${price('roll_control')}) and the spiral at 0.9 ${V0} (${price('spiral')}). Roll by rudder is the tail’s volume times <i>B</i> = arm × dihedral / (span × C<sub>L</sub>), so dihedral stands in for tail.`,
       tried: `Polyhedral was not computed. A straight spar of one strip cannot pass a second break, and a second joint of the root’s kind weighs about ${f(D.brace.mass * 1e-9 * pk.joint.thickness * pk.joint.height * 2 * (pk.joint.y1) * 1e3, 1)} g a side in plate alone, besides its work.`,
       changed: `The lift of a wing with dihedral is tilted: at ${f(P.wing_dihedral, 1)}° the span seen from above is ${f(100 * (1 - Math.cos(P.wing_dihedral * deg)), 1)}% shorter than the wing. Raising the roll limit to ${f(rc[0], 2)} cost ${rc[1]} to ${rc[2]} mm/s, ${EARLIER}.`,
-      sure: `The value of V<sub>v</sub> B counts the fin by its side force, which a slender panel makes more of: without that factor of ${f(D.fin_effectiveness, 2)} it is ${f(p.roll_control / D.fin_effectiveness, 3)}, near the 0.1 that Drela calls marginal. In the simulator it banks and circles on its rudder.`, see: [atLink('steady', '', 'Stability').replace('&at=', ''), sheetLink(/root joint/)] });
+      sure: `The value of V<sub>v</sub> B counts the fin by its side force, which a slender panel makes more of: without that factor of ${f(D.fin_effectiveness, 2)} it is ${f(p.roll_control / D.fin_effectiveness, 3)}, near the 0.1 that Drela calls marginal. In the simulator it banks and circles on its rudder.`, see: [tabLink('steady', 'Stability'), sheetLink(/root joint/)] });
   };
   INSIDE.airfoils = el => {
     const w = wide(), k = w - 8, q = drawing(w, narrow() ? 92 : 150, 'The section at the root and at the tip, at the same width'), draw = (a, y, c, text) => { q.poly(a.map(([x, z]) => [4 + k * x, y - k * z]), { c, fill: c }); q.text([w - 6, y - k * 0.03 - (narrow() ? 6 : 10)], text, { at: 'end', c }); }, r = g.wing_airfoil_figures;
@@ -438,7 +438,7 @@
     const A = 1e4 * g.vtail_area;
     block(el, figure('The tail’s arm, to scale', q.html(), `V<sub>h</sub> = area × cos² × arm / (wing area × mean chord) = ${f(p.horizontal_tail_volume, 3)}. V<sub>v</sub> = area × sin² × arm / (wing area × span) = ${f(p.vertical_tail_volume, 4)}. The area is ${f(A, 0)} cm², along the panels; the span, along the wing.`));
     rows(el, { sets: `The boom’s length, the pod that has to end ahead of the wing’s mount (${price('pod_clearance')}), static margin and roll by rudder.`, tried: `A floor of ${f(runs.tail_floor[0], 2)} on the horizontal volume, where sailplanes have 0.3 to 0.6, cost ${runs.tail_floor[1]} to ${runs.tail_floor[2]} mm/s ${EARLIER}. It was not adopted: the static margin is held directly.`,
-      changed: 'A low horizontal volume leaves less damping in pitch and less room for an error of the neutral point. The short period stays overdamped, as the airplane is light for its wing.', sure: 'Pitching by gusts is not modeled in the optimizer. The simulator has it, and its flights chose among the candidates.', see: [atLink('steady', '', 'Stability').replace('&at=', ''), atLink('design', 'why-vtail-angle', 'the V-tail angle')] });
+      changed: 'A low horizontal volume leaves less damping in pitch and less room for an error of the neutral point. The short period stays overdamped, as the airplane is light for its wing.', sure: 'Pitching by gusts is not modeled in the optimizer. The simulator has it, and its flights chose among the candidates.', see: [tabLink('steady', 'Stability'), atLink('design', 'why-vtail-angle', 'the V-tail angle')] });
   };
   INSIDE.boom = el => {
     sweep(el, 'boom_length');
@@ -462,12 +462,12 @@
   };
   INSIDE.hinge = el => { const h = runs.hinge; rows(el, { sets: 'An older tail’s value. The line is straight and square to the boom, so one strip of tape is the whole hinge.', tried: `Freed on the older, rectangular tail it went to about ${pct(h[0], 0)}% and gained ${h[1]} to ${h[2]} mm/s, for a third to two thirds more hinge moment.`, changed: 'More ruddervator gives more force for a degree, and loads the servos more.', sure: 'Not optimized for this airplane.', see: [sheetLink(/^V-tail panel/)] }); };
   INSIDE.throws = el => rows(el, { sets: `Judged. The ${f(L.turn_bank_angle, 0)}° turn takes ${f(Math.abs(p.turn_elevator), 1)}° up and ${f(Math.abs(p.turn_rudder), 1)}° of rudder, which add up on one side to ${f(Math.abs(p.turn_elevator) + Math.abs(p.turn_rudder), 1)}° and leave ${f(L.ruddervator_travel - Math.abs(p.turn_elevator) - Math.abs(p.turn_rudder), 1)}°.`,
-    changed: `More throw would allow steeper turns, in which the model has the flow behind the hinge separate. It would also raise what full up elevator can do to the wing: above ${f(get(pk, 'pull_up', 'speed'), 1)} m/s that already overloads it.`, sure: 'Not studied.', see: [atLink('steady', '', 'Stability').replace('&at=', ''), tabLink('strength', 'Structure')] });
+    changed: `More throw would allow steeper turns, in which the model has the flow behind the hinge separate. It would also raise what full up elevator can do to the wing: above ${f(get(pk, 'pull_up', 'speed'), 1)} m/s that already overloads it.`, sure: 'Not studied.', see: [tabLink('steady', 'Stability'), tabLink('strength', 'Structure')] });
   INSIDE['tail-incidence'] = el => {
     const r = runs.rudder_pitch;
     block(el, `<h3>The whole airplane solved again with less pitch from rudder allowed</h3>${comparison(['Pitch from 10° of rudder, as elevator [deg]', 'Tail incidence [deg]', MEAN, 'Least sink [mm/s]', 'Sink in the turn [mm/s]'], r.map(x => [f(x[0], 1), minus(x[1], 1), f(x[2], 1), f(x[3], 0), f(x[4], 0)]))}`);
     rows(el, { sets: `The limit on pitch from rudder, at 1.4 ${V0}: ${price('rudder_pitch')}. With both ruddervators well down in trim they stand on the bend of their lift curve. Then one side loses more than the other gains, and the nose rises with each rudder input. The designer found that in the simulator.`,
-      changed: `At least sink the built airplane trims with ${minus(p.elevator, 1)}° of elevator, at ${f(p.envelope_speeds[1], 1)} m/s with ${f(p.envelope_elevators[1], 1)}°. Held to 1.0°, the airplane circled worse, as the turn’s up elevator then starts from higher.`, sure: 'The design’s trims and the simulator’s differ by about 2°.', see: [atLink('steady', '', 'Stability').replace('&at=', ''), sheetLink(/tail adapter/)] });
+      changed: `At least sink the built airplane trims with ${minus(p.elevator, 1)}° of elevator, at ${f(p.envelope_speeds[1], 1)} m/s with ${f(p.envelope_elevators[1], 1)}°. Held to 1.0°, the airplane circled worse, as the turn’s up elevator then starts from higher.`, sure: 'The design’s trims and the simulator’s differ by about 2°.', see: [tabLink('steady', 'Stability'), sheetLink(/tail adapter/)] });
   };
   INSIDE.pushrods = el => rows(el, { sets: 'A rod in a guide pushes and pulls, so the servos rest at trim. The guides stand at most 95 mm apart, as the thin rod buckles between them.', tried: `Lines with return springs: the servo would hold ${runs.spectra[0]} g all through the glide, and 30 K of warming would move the ruddervator ${runs.spectra[1]}°. Rods inside the boom: asked for, no result on record.`, changed: 'Rods and guides add 0.5 cm² of drag area.', sure: `The play left, ${f(pk.linkage.play, 1)}° at the ruddervator, is computed from the fits.`, see: [sheetLink(/tail adapter/), tabLink('build', 'Build')] });
 
