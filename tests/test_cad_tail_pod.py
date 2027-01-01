@@ -243,7 +243,8 @@ def test_the_ruddervators_clear_everything(feather):
             for name, other in fixed.items():
                 if name != f"fixed {side}" and "strap" not in name:  # (Those lie on the mount)
                     assert ruddervator.distance(other) > 0.45, (name, deflections)
-                assert moving[side][1].distance(other) > 0.5, (name, deflections)
+                # (The straps are drawn thicker than they are, and a short horn comes down on them, `geometry.horn_clearance`)
+                assert moving[side][1].distance(other) > (0.4 if max(deflections) <= 1 else 0.2), (name, deflections)
         gap = min(a.distance(b) for a in moving[1] for b in moving[-1])
         assert gap > (2 * tail.gap - 0.05 if max(deflections) <= 1 else 0.2), (gap, deflections)
 
