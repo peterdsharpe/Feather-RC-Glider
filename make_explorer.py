@@ -296,9 +296,9 @@ def _turn_stall(perf, L_stall: float, stall_at) -> dict:
 
 
 def held_glides(perf) -> dict:
-    """The optimizer's own trims, at which it holds the modes and the margins: 'speed', 'alpha' and 'elevator' of the design point and the envelope's, slowest first."""
-    glides = sorted(zip([perf["speed"], *perf["envelope_speeds"]], [perf["alpha"], *perf["envelope_alphas"]], [perf["elevator"], *perf["envelope_elevators"]]))
-    return dict(zip(("speed", "alpha", "elevator"), map(list, zip(*glides))))
+    """The optimizer's own trims, at which it holds the modes and the margins: 'speed', 'alpha', 'elevator' and 'gamma' of the design point and the envelope's, slowest first."""
+    glides = sorted(zip([perf["speed"], *perf["envelope_speeds"]], [perf["alpha"], *perf["envelope_alphas"]], [perf["elevator"], *perf["envelope_elevators"]], [perf["gamma"], *perf["envelope_gammas"]]))
+    return dict(zip(("speed", "alpha", "elevator", "gamma"), map(list, zip(*glides))))
 
 
 def analyze_one(path: Path, data_dir: Path) -> str:

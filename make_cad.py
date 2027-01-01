@@ -13,6 +13,8 @@ the V-tail panel's cutting template, and the AVL and XFLR5 files. Defaults to th
 import sys
 from pathlib import Path
 
+import aerosandbox as asb
+
 from feather import design as d
 
 ROOT = Path(__file__).parent
@@ -26,6 +28,9 @@ def exports(params: dict, out_dir: Path = BUILD) -> list:
     airplane = design.airplane
     airplane.xyz_ref = list(design.mass_props_TOGW.xyz_cg)  # Moments about the center of gravity
     paths = [out_dir / "feather.avl", out_dir / "feather.mass", out_dir / "feather_xflr5.xml"]
+    for wing in airplane.parts:  # AVL stops if it cannot put an edge between vortices on each rib
+        if isinstance(wing, asb.Wing):
+            wing.analysis_specific_options[asb.AVL] = dict(spanwise_resolution=90 if len(wing.xsecs) > 10 else 24)
     airplane.export_AVL(paths[0])
     design.mass_props_TOGW.export_AVL_mass_file(paths[1])
     airplane.export_XFLR5_xml(

@@ -660,8 +660,8 @@ def test_lift_farther_forward_diverges_sooner(gentle):
 
 
 def test_the_glides_that_hold_the_modes():
-    perf = dict(speed=2.4, alpha=6.0, elevator=7.0, envelope_speeds=[2.1, 4.7], envelope_alphas=[8.0, 2.0], envelope_elevators=[6.0, 10.0])
-    assert make_explorer.held_glides(perf) == dict(speed=[2.1, 2.4, 4.7], alpha=[8.0, 6.0, 2.0], elevator=[6.0, 7.0, 10.0])
+    perf = dict(speed=2.4, alpha=6.0, elevator=7.0, envelope_speeds=[2.1, 4.7], envelope_alphas=[8.0, 2.0], envelope_elevators=[6.0, 10.0], gamma=-5.0, envelope_gammas=[-6.0, -9.0])
+    assert make_explorer.held_glides(perf) == dict(speed=[2.1, 2.4, 4.7], alpha=[8.0, 6.0, 2.0], elevator=[6.0, 7.0, 10.0], gamma=[-6.0, -5.0, -9.0])
 
 
 def test_soft_balsa_diverges_sooner(gentle, monkeypatch):
