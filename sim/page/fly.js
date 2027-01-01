@@ -12,6 +12,8 @@
   }
   const NEEDS = 'It draws with WebGPU, which this browser does not offer. These do: Chrome and Edge on Windows, macOS and Android; Safari 26 or later; Firefox 141 or later on Windows.';
 
+  const CODE = { page: 'FeatherSimulator', unpack: 'featherUnpack' }; // Scripts that run, and do not carry a file; and what each leaves
+
   // One script of the folder. It hands what it carries to FEATHER_SIM.put, or is code
   const script = (src, mark) => new Promise((done, failed) => {
     const s = document.createElement('script');
@@ -52,45 +54,51 @@
     return out;
   }
 
-  // Everything the simulator needs, by name: bytes, and pictures decoded. `tell(share, what)` as it goes
+  // Everything the simulator needs, by name: bytes, pictures decoded, and the module compiled; each as soon as it is here. `tell(share, what)` as it goes
   async function load(tell, ended) {
     const waiting = new Map(), files = new Map(), cache = await kept(), unpacked = [];
     window.FEATHER_SIM = { put: (name, part, text) => waiting.set(`${name}/${part}`, text) };
+    const code = have.parts.filter(p => CODE[p[0]] && !window[CODE[p[0]]]).map(p => [p, script(`${p[0]}.js`, p[3])]), reader = Promise.all(code.filter(([p]) => p[0] === 'unpack').map(c => c[1]));
     const unpack = async (name, blob) => {
       if (/\.(jpg|png|webp|avif)$/.test(name)) return files.set(name, await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-      const body = name.endsWith('.gz') ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
-      files.set(name.replace(/\.gz$/, ''), new Uint8Array(await new Response(body).arrayBuffer()));
+      if (name.endsWith('.wasm.gz')) return files.set(name.slice(0, -3), await WebAssembly.compile(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      if (!name.endsWith('.pack')) return files.set(name, bytes);
+      await reader;
+      files.set(name.replace(/pack$/, 'bin'), await window.featherUnpack(name, bytes));
     };
+    const ready = (name, blob) => { const done = unpack(name, blob); done.catch(() => {}); unpacked.push(done); }; // Heard below
     const arrived = async p => {
       const [name, , scripts] = p, pieces = [];
       for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
       const blob = new Blob(pieces);
       cache.keep(p, blob);
-      return unpack(name, blob);
+      ready(name, blob);
     };
-    const news = (await Promise.all(have.parts.map(async p => {
+    const news = (await Promise.all(have.parts.filter(p => !CODE[p[0]]).map(async p => {
       const blob = cache.here.has(p[0]) && await cache.of(p), here = blob && blob.size === p[1];
-      if (here) { const done = unpack(p[0], blob); done.catch(() => {}); unpacked.push(done); } // Heard below
-      return here || (p[0] === 'page' && window.FeatherSimulator) ? null : p;
+      if (here) ready(p[0], blob);
+      return here ? null : p;
     }))).filter(Boolean);
-    const all = news.reduce((sum, p) => sum + p[1], 0), missing = new Map(news.map(p => [p, p[2]]));
+    const all = [...news, ...code.map(c => c[0])].reduce((sum, p) => sum + p[1], 0), missing = new Map(news.map(p => [p, p[2]]));
     const scripts = news.flatMap(p => Array.from({ length: p[2] }, (_, k) => [p, k]));
     let got = 0;
+    const more = bytes => { got += bytes; tell(Math.min(1, got / all), all > 1e6 ? `${f(got / 1e6, 0)} of ${f(all / 1e6, 0)} MB` : 'Unpacking'); };
     const next = async () => {
       for (let s; !ended() && (s = scripts.shift());) {
         const [p, k] = s, [name, bytes, count, mark] = p;
         await script(count > 1 ? `${name}.${k}.js` : `${name}.js`, mark);
         missing.set(p, missing.get(p) - 1);
-        if (!missing.get(p) && name !== 'page') { const done = arrived(p); done.catch(() => {}); unpacked.push(done); } // Each file as soon as all of it is here; the page's is code, and has run
-        got += bytes / count;
-        tell(Math.min(1, got / all), all > 1e6 ? `${f(got / 1e6, 0)} of ${f(all / 1e6, 0)} MB` : 'Unpacking');
+        if (!missing.get(p)) await arrived(p); // Each file as soon as all of it is here
+        more(bytes / count);
       }
     };
-    await Promise.all(Array.from({ length: AT_ONCE }, next));
+    await Promise.all([...code.map(([p, run]) => run.then(() => more(p[1]))), ...Array.from({ length: AT_ONCE }, next)]);
     if (ended()) return null;
     tell(1, 'Unpacking');
     performance.mark('feather loaded');
     await Promise.all(unpacked);
+    window.featherUnpack.end();
     cache.old();
     delete window.FEATHER_SIM;
     performance.mark('feather unpacked');

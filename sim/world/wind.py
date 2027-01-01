@@ -1,7 +1,7 @@
-"""The mean wind over the valley, for `sim/flight/src/air/`: `air-wind.bin.gz`.
+"""The mean wind over the valley, for `sim/flight/src/air/`: `air-wind.bin`.
 
     bash sim/world/wind.sh                                                 # The terrain, then all twelve cases at once: two hours on 72 cores with 80 GB
-    python sim/world/wind.py pack                                          # Here: .scratch/wind/*.npz into assets/air-wind.bin.gz
+    python sim/world/wind.py pack                                          # Here: .scratch/wind/*.npz into sim/world/out/air-wind.bin, for sim/pack
 
 It solves the Reynolds-averaged equations of incompressible flow over swissALTI3D's terrain, 9.6 x 9.6 km at 60 m and from the
 valley's floor to 4,400 m in steps of 14 to 110 m, marched to a steady state:
@@ -440,11 +440,8 @@ def solve(case):
 
 
 def pack():
-    """`air-wind.bin.gz`: a head of 8 numbers (f32: how many points a side, the first point's x and y, their distance, how many levels, how many cases,
+    """`air-wind.bin`: a head of 8 numbers (f32: how many points a side, the first point's x and y, their distance, how many levels, how many cases,
     the unit of the i16s of the winds and of the circulations [m/s]), the levels (f32), and for each case u, v, w (i16), each level by level, and in them row by row from the south-west."""
-    import gzip
-    import os
-
     n = INNER.stop - INNER.start
     units = 0.004, 0.02  # Of the wind above the ridges; and [m/s]
     out = np.array([n, X[INNER.start], X[INNER.start], DX, len(LEVELS), len(WINDS) + len(CIRCULATIONS), *units], "<f4").tobytes() + np.array(LEVELS, "<f4").tobytes()
@@ -452,11 +449,10 @@ def pack():
         f = np.load(OUT / f"{case}.npz")["field"].transpose(0, 1, 3, 2)  # Rows of x
         f = f / U0 / units[0] if case in WINDS else f / units[1]
         out += np.clip(np.rint(f), -32000, 32000).astype("<i2").tobytes()
-    path = Path(__file__).parents[1] / "assets" / "air-wind.bin.gz"
-    part = path.with_name(".air-wind.part")
-    part.write_bytes(gzip.compress(out, 9))
-    os.replace(part, path)
-    print(path, path.stat().st_size / 1e6, "MB, unzipped", len(out) / 1e6)
+    path = Path(__file__).parent / "out" / "air-wind.bin"
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(out)
+    print(path, len(out) / 1e6, "MB")
 
 
 if __name__ == "__main__":

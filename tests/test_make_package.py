@@ -4,7 +4,6 @@ import ast
 import base64
 import copy
 import dataclasses
-import gzip
 import html
 import json
 import re
@@ -165,9 +164,10 @@ def _simulator(folder, built=True):
     if built:
         (folder / "dist").mkdir()
         (folder / "dist" / "app.js").write_text((ROOT / "tests" / "data" / "simulator_standin.js").read_text())
-        (folder / "dist" / "app_bg.wasm").write_bytes(b"module")
+        (folder / "dist" / "app_bg.wasm").write_bytes(b"\0asm\1\0\0\0")
+        (folder / "dist" / "unpack.js").write_text("window.featherUnpack = Object.assign(async (name, bytes) => bytes.slice(1), { end() {} });")
         (folder / "assets" / "far").mkdir(parents=True)
-        (folder / "assets" / "world-a.bin.gz").write_bytes(gzip.compress(b"heights"))
+        (folder / "assets" / "world-a.pack").write_bytes(b"_heights")
         (folder / "assets" / "far" / "b.bin").write_bytes(bytes(range(256)) * 10)
     return folder
 
@@ -178,7 +178,7 @@ def test_the_simulator_as_scripts(tmp_path, monkeypatch):
     monkeypatch.setattr(make_package, "SCRIPT_BYTES", 1000)
     about = make_package.simulator(tmp_path)
     parts = {name: (size, scripts) for name, size, scripts, _ in about["parts"]}
-    assert parts["far/b.bin"] == (2560, 3) and parts["app.wasm"] == (6, 1) and about["bytes"] == sum(q[0] for q in parts.values())
+    assert parts["far/b.bin"] == (2560, 3) and parts["app.wasm.gz"][1] == 1 and parts["unpack"][1] == 1 and about["bytes"] == sum(q[0] for q in parts.values())
     texts = [(tmp_path / "feather-sim" / "far" / f"b.bin.{k}.js").read_text() for k in range(3)]
     found = [re.fullmatch(r'FEATHER_SIM\.put\("far/b\.bin",(\d),"(.*)"\)', q) for q in texts]
     assert [q[1] for q in found] == ["0", "1", "2"] and b"".join(base64.b64decode(q[2]) for q in found) == bytes(range(256)) * 10
@@ -354,7 +354,7 @@ def test_a_second_visit_loads_no_file_again(tmp_path, monkeypatch):
 })().catch(e => ({ error: String(e) })).then(out => document.body.append(Object.assign(document.createElement('pre'), { id: 'found', textContent: JSON.stringify(out) })));""", tmp_path, monkeypatch, served=True)
     first, second = visit(), visit()
     assert first["flying"] and "Downloads" in first["says"] and first["asked"] > 3
-    assert second["flying"] and "still here" in second["says"] and second["asked"] == 1  # The page's own code
+    assert second["flying"] and "still here" in second["says"] and second["asked"] == 2  # The page's own code, and the files' reader
 
 
 def _page_data():

@@ -1,5 +1,5 @@
-"""Simple solids as triangles, and the file that sim/render/src/props.rs reads: out/world-props.bin.gz.
-  Its head: how many vertices, indices and groups (u32). A vertex (28 bytes): place, world axes [m] (3 f32), normal (3 i8) and one of SKINS (u8), u and v
+"""Simple solids as triangles, and the file that sim/render/src/props.rs reads: out/world-props.bin.
+  Its head: how many vertices, indices and groups (u32). A vertex (28 bytes): place, world axes [m] (3 f32, in steps of `STEP`, as u and v are), normal (3 i8) and one of SKINS (u8), u and v
   along the surface [m] (2 f32), tint, linear, over 1 (3 u8), and one number of the skin's own (u8). Then the indices (u32), and the groups: name (16
   bytes), first index and count (u32), least and most of its place (6 f32). Last the cows: how many (u32), and of each its pose, place, heading [rad from
   north] and tilt [rad] (6 f32); and for each group how many of its triangles belong to things as large as each of SIZES (8 u32): they come first."""
@@ -202,12 +202,17 @@ def by_size(places: np.ndarray, triangles: np.ndarray) -> tuple[np.ndarray, list
     return triangles[np.argsort(-size, kind="stable")], [int((size >= s).sum()) for s in SIZES]
 
 
+STEP = 2.0**-12  # A quarter of a millimetre: no file need tell less [m]
+
+
 def packed(groups: dict[str, Mesh], cows: np.ndarray) -> bytes:
     vertices, indices, table, sizes, base, first = [], [], [], [], 0, 0
     for name, m in groups.items():
         if not m.count:
             continue
         v, i = np.concatenate(m.vertices), np.concatenate(m.indices)
+        for k in "pt":
+            v[k] = np.round(v[k] / STEP) * STEP + 0.0  # (No -0)
         i, counts = by_size(v["p"], i.reshape(-1, 3))
         i = i.ravel() + base
         sizes += counts

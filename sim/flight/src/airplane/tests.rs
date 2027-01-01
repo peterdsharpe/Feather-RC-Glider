@@ -7,14 +7,14 @@ use crate::FlatGround;
 /// Sea level, high over it.
 const HIGH: StillAir = StillAir { elevation: -1000.0 };
 
-fn unzipped(name: &str) -> Vec<u8> {
-    std::process::Command::new("gunzip").args(["-c", &format!("{}/../assets/{name}", env!("CARGO_MANIFEST_DIR"))]).output().expect("gunzip").stdout
+fn asset(name: &str) -> Option<Vec<u8>> {
+    pack::unpack(&std::fs::read(format!("{}/../assets/{}", env!("CARGO_MANIFEST_DIR"), name.replace(".bin", ".pack"))).ok()?)
 }
 
 fn ready() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
-        load(&unzipped("flight-tables.bin.gz")).expect("sim/assets/flight-tables.bin.gz, from sim/tables/aero.py");
+        load(&asset("flight-tables.bin").expect("sim/assets/flight-tables.pack, from sim/tables/aero.py")).expect("the tables");
     });
 }
 
@@ -347,7 +347,7 @@ const FROZEN: Held = Held { bends: true, twist: true, aft: true };
 
 fn held(glide: &Airplane, what: Held) -> Airplane {
     let mut a = glide.clone();
-    let mut shape = Shape::new(tables::Tables::read(&unzipped("flight-tables.bin.gz")).expect("tables"));
+    let mut shape = Shape::new(tables::Tables::read(&asset("flight-tables.bin").expect("sim/assets/flight-tables.pack")).expect("tables"));
     let stiff = |way: usize| if way < 8 && way % 4 >= 2 { what.twist } else { what.bends };
     // Its shape at rest becomes that of the glide, about which it hardly gives
     let flex = a.motion.flex;
@@ -448,7 +448,7 @@ fn flights() {
         json!(pushes.map(|p| run(p).iter().zip(&still).map(|(a, b)| std::array::from_fn::<f64, 8, _>(|k| a[k] - b[k]).to_vec()).collect::<Vec<_>>()))
     };
     let without_air = |mut a: Airplane| {
-        let mut shape = Shape::new(tables::Tables::read(&unzipped("flight-tables.bin.gz")).expect("tables"));
+        let mut shape = Shape::new(tables::Tables::read(&asset("flight-tables.bin").expect("sim/assets/flight-tables.pack")).expect("tables"));
         shape.air = [[0.0; WAYS]; WAYS];
         shape.strips.iter_mut().for_each(|s| (s.air, s.air_inertia) = (0.0, 0.0));
         a.inverse = shape.inverse(a.density, &a.stiffness);
@@ -728,11 +728,10 @@ fn comes_to_rest_wherever_it_falls() {
 #[ignore = "for looking at"]
 fn in_the_days_air() {
     ready();
-    let files = |name: &str| std::process::Command::new("gunzip").args(["-c", &format!("{}/../assets/{name}.gz", env!("CARGO_MANIFEST_DIR"))]).output().ok().filter(|o| o.status.success()).map(|o| o.stdout);
-    let ground = crate::ground::Terrain::read(&mut |n| files(n)).expect("the valley");
+    let ground = crate::ground::Terrain::read(&mut |n| asset(n)).expect("the valley");
     for (wind, sun) in [(0.0, 0.0), (1.0, 1.0), (3.0, 1.0)] {
         let weather = crate::Weather { wind_speed: wind, thermals: sun, turbulence: sun, ..Default::default() };
-        let air = crate::air::Atmosphere::new(&files, &ground, &weather, 1);
+        let air = crate::air::Atmosphere::new(&asset, &ground, &weather, 1);
         let mut a = Airplane::launched(Launch { height: 60.0, speed: 2.4, pitch: 0.0, heading: 0.0, ..Default::default() }, &ground, &air, 0.0);
         let clock = std::time::Instant::now();
         for k in 0..3600 {
@@ -879,7 +878,7 @@ fn tells_what_it_does() {
 #[test]
 fn shows_all_of_its_forces() {
     let mut a = gliding(3.0);
-    load_flow(&unzipped("flow-tables.bin.gz")).expect("sim/assets/flow-tables.bin.gz, from sim/tables/flow.py");
+    load_flow(&asset("flow-tables.bin").expect("sim/assets/flow-tables.pack, from sim/tables/flow.py")).expect("the flow's tables");
     let trim = Airplane::stick_for(a.ruddervators[0]);
     for (elevator, rudder, throttle, seconds, stalls) in [(trim, 0.0, 0.0, 1.0, false), (trim, 0.3, 0.6, 1.0, false), (0.95, 0.0, 0.0, 0.6, true)] {
         fly(&mut a, Controls { elevator, rudder, throttle }, seconds);

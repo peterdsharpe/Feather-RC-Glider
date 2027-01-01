@@ -117,7 +117,7 @@ impl Simulator {
             }
         });
         mark("files taken");
-        let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.bin.gz"))?;
+        let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.pack"))?;
         flight::airplane::load(&tables).map_err(error)?;
         if let Some(Err(e)) = files.take("flow-tables.bin").map(|tables| flight::airplane::load_flow(&tables)) {
             web_sys::console::warn_1(&e.into()); // Only the surface's colors need it

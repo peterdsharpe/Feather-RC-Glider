@@ -148,34 +148,30 @@ fn picture_pipeline(gpu: &Gpu, label: &str, source: Source, layouts: &[&wgpu::Bi
     })
 }
 
-/// The surveyed trees: how many, side of their square, height above the sea of their zero and its step, and the records.
-fn read(assets: &mut Assets) -> Option<(u32, [f32; 3], Vec<u8>)> {
-    let bytes = assets.take("plants-trees.bin")?;
-    let word = |i: usize| bytes.get(4 * i..4 * i + 4).and_then(|b| b.try_into().ok());
-    let count = u32::from_le_bytes(word(0)?);
-    let numbers = [f32::from_le_bytes(word(1)?), f32::from_le_bytes(word(2)?), f32::from_le_bytes(word(3)?)];
-    let mut records = bytes.get(16..16 + count as usize * 8)?.to_vec();
-    // The survey takes a steeple for a spruce: none stand on a roof, on the road or in the stream
-    if let Some(ground) = assets.ground.as_deref() {
-        let place = |r: &[u8], i: usize| (u16::from_le_bytes([r[i], r[i + 1]]) as f64 / 65536.0 - 0.5) * numbers[0] as f64;
-        let free = |r: &[u8]| !matches!(flight::Ground::surface(ground, place(r, 0), place(r, 2)), flight::Surface::Roof | flight::Surface::Asphalt | flight::Surface::Water);
-        records = records.chunks_exact(8).filter(|r| free(r)).flatten().copied().collect();
-    }
-    Some((records.len() as u32 / 8, numbers, records))
-}
+/// Step of a foot's height [m], and what stands for the lowest [m].
+const STEP: f32 = 0.05;
+const LOWEST: f32 = -1000.0;
 
-/// Height above the sea of the world's origin [m].
-fn origin_height(assets: &Assets) -> Option<f32> {
-    let text = std::str::from_utf8(assets.get("world.json")?).ok()?;
-    text.split("\"origin\"").nth(1)?.split('[').nth(1)?.split(']').next()?.split(',').nth(2)?.trim().parse().ok()
+/// The surveyed trees: how many, the side of their square, and the records as `tree_of` in shaders/trees.wgsl reads them: place, and the foot's height.
+fn read(assets: &mut Assets) -> Option<(u32, f32, Vec<u8>)> {
+    let bytes = assets.take("plants-trees.bin")?;
+    let side = f32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?);
+    let ground = assets.ground.as_deref();
+    let records: Vec<[u8; 8]> = bytes.get(8..)?.as_chunks::<6>().0.iter().filter_map(|&[x0, x1, y0, y1, height, crown]| {
+        let [x, y] = [[x0, x1], [y0, y1]].map(|v| (u16::from_le_bytes(v) as f64 / 65536.0 - 0.5) * side as f64);
+        // The survey takes a steeple for a spruce: none stand on a roof, on the road or in the stream
+        let free = ground.is_none_or(|g| !matches!(flight::Ground::surface(g, x, y), flight::Surface::Roof | flight::Surface::Asphalt | flight::Surface::Water));
+        let [z0, z1] = (((ground.map_or(0.0, |g| flight::Ground::height(g, x, y)) as f32 - LOWEST) / STEP).round() as u16).to_le_bytes();
+        free.then_some([x0, x1, y0, y1, z0, z1, height, crown])
+    }).collect();
+    Some((records.len() as u32, side, records.into_flattened()))
 }
 
 impl Trees {
     /// None until the survey is there.
     pub fn new(gpu: &Gpu, layouts: &Layouts, level: Level, assets: &mut Assets) -> Option<Self> {
         use wgpu::{BufferUsages as U, ShaderStages as S, VertexStepMode};
-        let height = origin_height(assets).unwrap_or(1349.0);
-        let (count, [side, low, step], records) = read(assets)?;
+        let (count, side, records) = read(assets)?;
         let grown = trees_grow::trees();
 
         // The meshes in one buffer, and each bin's draw
@@ -213,7 +209,7 @@ impl Trees {
             let reach = |f: fn(&Vertex) -> f32| t.levels[0].vertices.iter().map(f).fold(0.0, f32::max);
             *s = Vec4::new(t.height, t.radius, reach(|v| v.p[2]), reach(|v| v.p[0].hypot(v.p[1])));
         }
-        let forest = Forest { place: Vec4::new(side, low - height, step, count as f32), view: Vec4::ZERO, shapes, bins };
+        let forest = Forest { place: Vec4::new(side, LOWEST, STEP, count as f32), view: Vec4::ZERO, shapes, bins };
         let uniform = gpu.buffer("forest", bytemuck::bytes_of(&forest), U::UNIFORM | U::COPY_DST);
         let vertices = gpu.buffer("trees", bytemuck::cast_slice(&vertices), U::VERTEX);
         let indices = gpu.buffer("trees", bytemuck::cast_slice(&indices), U::INDEX);

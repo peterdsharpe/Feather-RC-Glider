@@ -7,7 +7,7 @@ import numpy as np
 ORIGIN = (2712030, 1194420)
 HALF = (512, 3072, 12288, 49152)  # Half of a side [m]
 CELLS = (2048, 3072, 2048, 2048)  # Heights along a side
-STEP = (0.01, 0.05, 0.5, 2.0)  # What a height is rounded to [m]
+STEP = (0.01, 0.05, 0.05, 0.05)  # What a height is rounded to [m]; how far off it may be once packed: sim/pack/src/layouts.rs
 RAW, OUT = Path("raw"), Path("out")
 
 
@@ -38,10 +38,7 @@ def mosaic(files, west, south, east, north, size):
 
 
 def write(name: str, data: bytes):
-    """Zipped, for the page to unzip."""
-    import gzip
-
+    """As sim/pack makes it smaller."""
     OUT.mkdir(exist_ok=True)
-    path = OUT / f"{name}.gz"
-    path.write_bytes(gzip.compress(data, 9))
-    print(name, f"{path.stat().st_size / 1e6:.2f} MB", flush=True)
+    (OUT / name).write_bytes(data)
+    print(name, f"{len(data) / 1e6:.2f} MB", flush=True)

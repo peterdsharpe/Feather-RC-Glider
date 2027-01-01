@@ -1,6 +1,5 @@
-"""The heights of the four layers (layers.py), from swissALTI3D and swissALTIRegio: out/world-heights-<layer>.bin.gz, and out/world.json.
-A file: cells along a side (u32), half a side [m], step [m], offset [m] (f32); then what each height, in steps, is over what its neighbours to
-the west and south foretell (west + south - southwest), zigzag, all low bytes and then all high ones."""
+"""The heights of the four layers (layers.py), from swissALTI3D and swissALTIRegio: out/world-heights-<layer>.bin, and out/world.json.
+A file: cells along a side (u32), half a side [m], step [m], offset [m] (f32); then each height over the offset, in steps (u16)."""
 import json, struct
 
 import cv2, numpy as np
@@ -43,9 +42,6 @@ for k, a in enumerate(layers):
     a = a - height
     np.save(RAW / f"heights-{k}.npy", a.astype(np.float32))
     offset = float(np.floor(a.min()))
-    q = np.round((a - offset) / STEP[k]).astype(np.int32)
-    p = np.pad(q, ((1, 0), (1, 0)))
-    r = q - (p[1:, :-1] + p[:-1, 1:] - p[:-1, :-1])
-    z = ((r << 1) ^ (r >> 31)).astype(np.uint32)
-    assert z.max() < 65536, z.max()
-    write(f"world-heights-{k}.bin", struct.pack("<Ifff", CELLS[k], HALF[k], STEP[k], offset) + (z & 255).astype(np.uint8).tobytes() + (z >> 8).astype(np.uint8).tobytes())
+    steps = np.round((a - offset) / STEP[k])
+    assert steps.max() < 65536, steps.max()
+    write(f"world-heights-{k}.bin", struct.pack("<Ifff", CELLS[k], HALF[k], STEP[k], offset) + steps.astype("<u2").tobytes())

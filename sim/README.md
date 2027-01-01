@@ -8,6 +8,7 @@ WebGPU. Rust, compiled to WebAssembly.
 | `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs`. How far it can be trusted: `flight/VALIDATION.md` |
 | `render/` | The picture: `renderer.rs` makes a frame; what stands in the world are `Layer`s (`frame.rs`), a file each |
 | `shaders/` | WGSL. It has no imports: a shader is a list of these files (`wgsl!` in `render/src/gpu.rs`), and `common.wgsl` and `world.wgsl` come first |
+| `pack/` | The files' coder: what each holds is known, so that they are half of what zip makes of them. The page unpacks them in workers (`page/unpack.js`) |
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
 | `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather.json`, and the air's pressure and friction on its surface (`flow.py`); the valley from swisstopo's open data |
 | `page/` | The tab: controls, instruments, settings, sound, lessons |
@@ -26,13 +27,15 @@ $PY sim/dev/tab.py build/feather 'flight.throwIt(); await wait(3)' out.jpg
 sim/tables/hands_off.py designs/feather.json --out result.json
 # After a change of the design, the first four in this order: its tables (head of sim/tables/aero.py), its steady flight for the page's diagrams (a minute, below), the gains of the help
 # (`search` in app/src/assist.rs) with MIX of hands_off.py, its looks (sim/tables/model.py), its surface's flow (sim/tables/flow.py), and flight/VALIDATION.md (sim/tables/check.py)
-gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
+cd sim && cargo run --release -p flight --example polars -- tables/out/flight-tables.bin > assets/page-polars.json
+# What the Python wrote, smaller and into assets/; of a file there, the .bin again
+cargo run --release -p pack -- tables/out/*.bin world/out/*.bin assets && cargo run --release -p pack -- assets/air-wind.pack world/out
 ```
 
 The valley's files (`assets/world-*`) come from `world/`, on a machine with 32 GB of memory and 30 GB of disk: `python fetch.py` (17 GB from swisstopo, into `raw/`), then
-`heights.py`, `materials.py`, `clumps.py`, `colors.py`, `cover.py`, `stones.py` and `props.py`, in that order; they write to `out/` (`world.json` too: the origin from `heights.py`, the through road's axis from `cover.py`). Python needs geopandas, pyogrio,
+`heights.py`, `materials.py`, `clumps.py`, `colors.py`, `cover.py`, `stones.py` and `props.py`, in that order; they write to `out/`, whose `.bin` files `pack` then makes smaller and whose others go to `assets/` as they are (`world.json` too: the origin from `heights.py`, the through road's axis from `cover.py`). Python needs geopandas, pyogrio,
 rasterio, scipy, scikit-image, numba, pillow (12 or later, for AVIF), opencv-python-headless and fast-simplification.
-The trees (`assets/plants-trees.bin.gz`): `trees.py`, ten minutes and 6 GB from swisstopo, format at its head; what they and the
+The trees (`plants-trees.bin`): `trees.py`, ten minutes and 6 GB from swisstopo, format at its head; what they and the
 meadow look like has no files, it is grown when the simulator starts.
 
 ### The page's part

@@ -76,7 +76,7 @@ def tables(designs, feather):
             shutil.copytree(source, folder / key / "feather", ignore=shutil.ignore_patterns("__pycache__"))
             shutil.copy(design, folder / key / design.name)
             shutil.copy(performance_of(design), folder / key / performance_of(design).name)
-            lines.append(f"PYTHONPATH={inside}/{key} python -W ignore sim/tables/aero.py {inside}/{key}.bin.gz {inside}/{key}/{design.name} > {inside}/{key}.log 2>&1")
+            lines.append(f"PYTHONPATH={inside}/{key} python -W ignore sim/tables/aero.py {inside}/{key}.bin {inside}/{key}/{design.name} > {inside}/{key}.log 2>&1")
         (folder / "jobs").write_text("\n".join(lines) + "\n")
         elsewhere = shlex.split(os.environ.get("FEATHER_CLUSTER", ""))
         print(f"The tables of {len(missing)}, some minutes", file=sys.stderr)
@@ -84,12 +84,12 @@ def tables(designs, feather):
                               env=os.environ | {"PATH": f"{ROOT}/.venv/bin:{os.environ['PATH']}"})
         (WORK / "tables").mkdir(exist_ok=True)
         for key, (design, _) in missing.items():
-            packed, log = folder / f"{key}.bin.gz", folder / f"{key}.log"
-            if not packed.exists():
+            table, log = folder / f"{key}.bin", folder / f"{key}.log"
+            if not table.exists():
                 sys.exit(f"No tables for {design} (the job ended with {done.returncode}):\n{log.read_text()[-3000:] if log.exists() else 'no log'}")
             whole = WORK / "tables" / f"{key}.bin"
             part = whole.with_suffix(f".{os.getpid()}")
-            part.write_bytes(subprocess.run(["gunzip", "-c", packed], capture_output=True, check=True).stdout)
+            shutil.copy(table, part)
             part.replace(whole)
         shutil.rmtree(folder)
     return made
