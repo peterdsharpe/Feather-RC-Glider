@@ -51,6 +51,7 @@ impl Gpu {
             self.queue.submit([encoder.finish()]);
         }
         texture.destroy();
+        blocks.destroy();
         small
     }
 }

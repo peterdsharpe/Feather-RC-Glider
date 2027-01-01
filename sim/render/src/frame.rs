@@ -51,7 +51,7 @@ pub struct Layouts {
 /// Handed to every layer once a frame, ahead of the draws.
 pub struct Frame<'a> {
     pub gpu: &'a Gpu,
-    pub scene: &'a Scene,
+    pub scene: &'a Scene<'a>,
     pub globals: &'a Globals,
     /// How much detail the viewer's machine can have; it may change from one frame to the next.
     pub quality: Quality,

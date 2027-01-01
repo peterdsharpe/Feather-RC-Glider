@@ -211,8 +211,8 @@ impl Simulator {
         mark("frames");
         self.set_view("chase");
         // As the flight begins: what such a picture takes, and so the best that comes in time. Twice more, as the first guess is from another level or size
+        let begun = now();
         for _ in 0..3 {
-            let begun = now();
             let mut cost;
             loop {
                 self.renderer.took();
@@ -222,7 +222,7 @@ impl Simulator {
                     self.draw(1.0 / 60.0);
                 }
                 self.renderer.gpu.breathe().await;
-                let took: Vec<_> = self.renderer.took().into_iter().filter(|&ms| ms > 0.0).collect();
+                let took: Vec<_> = self.renderer.took().into_iter().skip(2).filter(|&ms| ms > 0.0).collect(); // The first two pay for a change
                 // By the clock, or by the card's own account if that is less: of pictures one upon another its times overlap, and a browser may tell
                 // late that all is done
                 cost = took.iter().sum::<f64>() / took.len().max(1) as f64;
@@ -233,6 +233,7 @@ impl Simulator {
                 }
                 told = !took.is_empty();
             }
+            mark(&format!("{cost:.1} ms a picture"));
             if !self.pace.as_mut().is_some_and(|pace| pace.choose(cost)) {
                 break;
             }
@@ -343,8 +344,8 @@ impl Simulator {
             self.mapped.0 = corner;
         }
         let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
-        let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
-        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, pilot: self.cameras.pilot(self.ground.as_ref()), gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines, paint };
+        let thermals = || self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
+        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, pilot: self.cameras.pilot(self.ground.as_ref()), gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals: &thermals, lines, paint };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
         self.drawn.push_back(now());

@@ -25,8 +25,9 @@ const OVER: Source = wgsl!("common.wgsl", "airplane_far_window.wgsl", "airplane_
 /// Where the onboard camera sits, body axes from the center of gravity [m]: on the fin's mount, over the boom, the whole wing and its flex ahead.
 pub const ONBOARD: DVec3 = DVec3::new(-0.42, 0.0, -0.11);
 
-/// The far picture's side [texels], and up to how many pixels the airplane has there: at the most, it has 3 x 3 texels of 4 samples to a pixel.
-const FAR_SIDE: u32 = 1024;
+/// The far picture's sides [texels], one of which is drawn, since a graphics card clears and averages all of it; and up to how many pixels the airplane
+/// has there: at the most, it has 3 x 3 texels of 4 samples to a pixel, and 4 x 4 where it is smaller.
+const FAR_SIDES: [u32; 4] = [128, 256, 512, 1024];
 const FAR_PIXELS: f64 = 340.0;
 /// A sphere round the airplane: its center in geometry axes, its radius [m].
 const CENTER: DVec3 = DVec3::new(0.2, 0.0, 0.05);
@@ -38,6 +39,8 @@ const BLURRED: f64 = 0.15;
 /// The wing's rear edge, 3 mm wide, is drawn as a ribbon from where it is so many pixels.
 const EDGE: f64 = 0.003;
 const RIBBON_UNDER: f64 = 2.5;
+/// How much of the airplane is in a pixel, from where on the coarser mesh looks as the finer one does [m].
+const COARSE: f64 = 0.0025;
 
 const BONES: usize = 15;
 
@@ -93,10 +96,15 @@ pub struct Airplane {
     over: wgpu::RenderPipeline,
     /// Of the far picture (`Window` in shaders/airplane_far_window.wgsl).
     window: wgpu::Buffer,
-    over_group: wgpu::BindGroup,
-    picture: [wgpu::TextureView; 3],
+    pictures: [FarPicture; 4],
     before: Option<Shape>,
     show: Show,
+}
+
+/// Its samples, their mean and their depth; and the group of `over`.
+struct FarPicture {
+    views: [wgpu::TextureView; 3],
+    group: wgpu::BindGroup,
 }
 
 /// What this frame shows.
@@ -104,8 +112,12 @@ struct Show {
     /// By the far picture, not by the near parts; or not at all, being outside the view.
     far: bool,
     none: bool,
+    /// Which of the far pictures.
+    picture: usize,
     /// Its shadow from the coarser mesh, close by too: at the low level.
     plain: bool,
+    /// The coarser mesh: no pixel would show more.
+    coarse: bool,
     /// The wing's rear edge is a ribbon.
     ribbons: bool,
     /// The propeller is a blur, not blades.
@@ -232,10 +244,10 @@ impl Airplane {
         };
         let shadow = |label, fs| gpu.draw(Draw { label, source: SHADOW, layouts: &[&layouts.plain, &layouts.cascade, &layout], buffers: &vertex, fs, into: Into::Shadow, ..Default::default() });
 
-        let picture = |label, format, samples| {
+        let picture = |side, label, format, samples| {
             view(&gpu.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d { width: FAR_SIDE, height: FAR_SIDE, depth_or_array_layers: 1 },
+                size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
                 mip_level_count: 1,
                 sample_count: samples,
                 dimension: wgpu::TextureDimension::D2,
@@ -245,14 +257,13 @@ impl Airplane {
                 texture_binding_view_dimension: None,
             }))
         };
-        let picture = [picture("airplane from afar, sampled", HDR, 4), picture("airplane from afar", HDR, 1), picture("airplane from afar, depth", DEPTH, 4)];
         let over_layout = gpu.layout("airplane from afar", both, &[bind::UNIFORM, bind::TEXTURE, bind::DEPTH_SAMPLES]);
         let window = gpu.empty_buffer("airplane from afar", 64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
-        let over_group = gpu.group(
-            "airplane from afar",
-            &over_layout,
-            &[window.as_entire_binding(), wgpu::BindingResource::TextureView(&picture[1]), wgpu::BindingResource::TextureView(&picture[2])],
-        );
+        let pictures = FAR_SIDES.map(|side| {
+            let views = [picture(side, "airplane from afar, sampled", HDR, 4), picture(side, "airplane from afar", HDR, 1), picture(side, "airplane from afar, depth", DEPTH, 4)];
+            let of = wgpu::BindingResource::TextureView;
+            FarPicture { group: gpu.group("airplane from afar", &over_layout, &[window.as_entire_binding(), of(&views[1]), of(&views[2])]), views }
+        });
         let over = gpu.draw(Draw { label: "airplane from afar", source: OVER, layouts: &[&layouts.world, &over_layout], into: Into::MovingGlass, ..Default::default() });
         Some(Self {
             head: mesh.head,
@@ -266,13 +277,12 @@ impl Airplane {
             film_shadow: shadow("film's shadow", Some("fs")),
             over,
             window,
-            over_group,
-            picture,
+            pictures,
             moving,
             painted,
             group,
             before: None,
-            show: Show { far: false, none: false, plain: false, ribbons: false, blurred: false, order: [0, 1, 2] },
+            show: Show { far: false, none: false, plain: false, coarse: false, ribbons: false, blurred: false, order: [0, 1, 2], picture: 0 },
         })
     }
 
@@ -289,7 +299,7 @@ impl Airplane {
             return None;
         }
         let side = (side / 2.0).ceil() as f32 * 2.0;
-        let texels = (FAR_SIDE as f32 / side).floor().min(8.0);
+        let texels = (FAR_SIDES[3] as f32 / side).floor().min(4.0);
         let corner = |ndc: f32, size: f32| ((0.5 + 0.5 * ndc) * size - side / 2.0).round();
         Some([corner(p.x / p.w, globals.size.x), corner(-p.y / p.w, globals.size.y), side, texels])
     }
@@ -347,17 +357,18 @@ impl Airplane {
     }
 
     fn draw_far(&self, frame: &mut Frame, side: f32) {
+        let [samples, mean, depth] = &self.pictures[self.show.picture].views;
         let color = wgpu::RenderPassColorAttachment {
-            view: &self.picture[0],
+            view: samples,
             depth_slice: None,
-            resolve_target: Some(&self.picture[1]),
+            resolve_target: Some(mean),
             ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Discard },
         };
         let mut pass = frame.encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("airplane from afar"),
             color_attachments: &[Some(color)],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &self.picture[2],
+                view: depth,
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
@@ -410,13 +421,16 @@ impl Layer for Airplane {
             self.show.none = x > w || y > h || x + side < 0.0 || y + side < 0.0;
             let crop = Mat4::from_translation(Vec3::new((w - 2.0 * x) / side - 1.0, 1.0 - (h - 2.0 * y) / side, 0.0)) * Mat4::from_scale(Vec3::new(w / side, h / side, 1.0));
             clip = crop * clip;
+            self.show.picture = FAR_SIDES.iter().position(|s| *s as f32 >= side * texels).unwrap_or(3);
             let covered = self.covered(frame.globals, &now, pose);
             let covered = Vec4::new(covered.x.max(x), covered.y.max(y), covered.z.min(x + side), covered.w.min(y + side));
             frame.gpu.queue.write_buffer(&self.window, 0, bytemuck::cast_slice(&[Vec4::new(x, y, side, texels), covered, now.bones[0] * middle, before.bones[0] * middle]));
         }
         let pixel = 2.0 * frame.globals.lens.x as f64 / frame.globals.size.y as f64; // At a metre
         let edges = [-0.7, 0.0, 0.7].map(|y| near(DVec3::new(0.21, y, 0.19 * f64::abs(y))));
-        self.show.ribbons = window.is_none() && self.head.ribbons > 0 && EDGE < RIBBON_UNDER * pixel * edges.into_iter().fold(f64::MAX, f64::min);
+        let pixel = pixel * edges.into_iter().fold(f64::MAX, f64::min); // There
+        self.show.ribbons = window.is_none() && self.head.ribbons > 0 && EDGE < RIBBON_UNDER * pixel;
+        self.show.coarse = pixel > COARSE;
         let mut spar = self.head.spar.map(Vec4::from_array);
         spar[1].w = self.show.ribbons as u32 as f32;
         let spin = Vec4::new(pose.propeller_angle as f32, turned as f32, kinks[0] as f32, kinks[1] as f32);
@@ -449,7 +463,7 @@ impl Layer for Airplane {
         if !self.show.far {
             self.bind(pass, 1);
             pass.set_pipeline(&self.solid.near);
-            self.solids(pass, false);
+            self.solids(pass, self.show.coarse);
         }
     }
 
@@ -463,7 +477,7 @@ impl Layer for Airplane {
             }
         } else if !self.show.none {
             pass.set_pipeline(&self.over);
-            pass.set_bind_group(1, &self.over_group, &[]);
+            pass.set_bind_group(1, &self.pictures[self.show.picture].group, &[]);
             pass.draw(0..6, 0..1);
         }
     }

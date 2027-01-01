@@ -70,9 +70,10 @@ fn for_eye(i: u32, t: Tree, size: vec2f, middle: vec3f, radius: f32) {
   }
 }
 
-// The shadows' cascades: their light sees trees that the eye does not
+// The shadows' cascades that are drawn now: their light sees trees that the eye does not
 fn for_shadows(i: u32, t: Tree, middle: vec3f, radius: f32) {
   for (var c = 0u; c < 4u; c++) {
+    if (((u32(globals.wind_map.w) >> c) & 1u) == 0u) { continue; }
     let m = globals.cascades[c];
     let p = (m * vec4f(middle, 1.0)).xyz;
     let r = radius * length(vec3f(m[0].x, m[1].x, m[2].x));
