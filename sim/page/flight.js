@@ -508,6 +508,7 @@ window.FeatherSimulator = (function () {
       if (this.aimed) this.aimed.remove();
       this.aimed = null;
       if (!on) return;
+      this.tip(null); // The pointer is no longer there
       const el = this.aimed = document.createElement('div');
       el.className = 'cross';
       el.innerHTML = `<svg viewBox="-20 -20 40 40"><path d="M-4 0H4M0-4V4"/></svg><svg viewBox="-20 -20 40 40" data-cross><circle r="9"/><path d="M0-17V-5M0 17V5M-17 0H-5M17 0H5"/></svg>${this.controls.mouse.on ? `<p class="glass caps">${Flight.cap('motor', 'click')}<span>hold: climb</span>${Flight.cap('motor', 'wheel')}<span>power</span>${Flight.cap('mouse', 'C')}<span>free the mouse</span></p>` : ''}`;
