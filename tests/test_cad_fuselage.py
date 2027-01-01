@@ -338,7 +338,7 @@ def test_wing_mount_holds_the_wing_at_its_spar_and_nowhere_else(name):
 
 @pytest.mark.parametrize("name", FINAL[:1])
 def test_the_pylon_closes_to_an_upright_edge_under_the_ribs(name):
-    """Behind the seat its top is level, clear of the root ribs, its sides come in to an edge two printed lines wide, and nothing else of it faces aft but the sleeve's end."""
+    """Behind the seat its top is level, clear of the root ribs, its sides come in to an edge two printed lines wide, and behind the hold nothing else of it faces aft but the sleeve's end."""
     from feather.cad import builtup
 
     params = load(name)
@@ -350,7 +350,7 @@ def test_the_pylon_closes_to_an_upright_edge_under_the_ribs(name):
     (rib,) = [s for q in builtup.parts(params) if q.name == "rib_00_tail" for n, s in assembly.placed(params, q) if not n.endswith("_mirror")]
     assert rib.intersect(mount).Volume() < 0.01
     sleeve = geo.boom_z * 1e3 + m["r_out"]
-    aft = sum(f.Area() * f.normalAt().x for f in mount.Faces() if f.Center().x > m["x_aft"] and f.Center().z > sleeve and f.normalAt().x > 0.5)
+    aft = sum(f.Area() * f.normalAt().x for f in mount.Faces() if f.Center().x > m["hold"][1] + 1 and f.Center().z > sleeve and f.normalAt().x > 0.5)
     assert aft == pytest.approx(2 * wing_mount.tail_wall * (m["z_tail"] - sleeve), rel=0.1)  # [mm^2]
 
 

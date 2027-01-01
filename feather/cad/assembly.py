@@ -167,17 +167,15 @@ def stock_rings(part: StockPart, tolerance: float = 0.01, sides: int = 24) -> tu
 
 
 def stock_shape(part: StockPart) -> cq.Shape:
-    """A StockPart [mm]: its section (a round, or a rectangle whose height is along `up`) along its path, in one solid, mitred where the path bends (`stock_rings`)."""
+    """A StockPart [mm]: its section (a round, or a rectangle whose height is along `up`) along its path, in one solid, mitred where the path bends (`stock_rings`); a loop in straight pieces."""
     path = onp.asarray(part.path, dtype=float)
     if len(part.section) == 1 and len(path) == 2:
         return cq.Solid.makeCylinder(part.section[0] / 2, float(onp.linalg.norm(path[1] - path[0])), cq.Vector(*path[0]), cq.Vector(*(path[1] - path[0])))
-    rings, loop = stock_rings(part)
-    if loop:  # A ring of ruled faces, which a loft does not close
-        corners = [[cq.Vector(*q) for q in [*ring, ring[0]]] for ring in rings]
-        faces = [cq.Face.makeRuledSurface(cq.Edge.makeLine(a[n], a[n + 1]), cq.Edge.makeLine(b[n], b[n + 1])) for a, b in zip(corners, corners[1:]) for n in range(len(rings[0]))]
-        solid = cq.Solid.makeSolid(cq.Shell.makeShell(faces))
-    else:
-        solid = cq.Solid.makeLoft([cq.Wire.makePolygon([cq.Vector(*q) for q in ring], close=True) for ring in rings], True)
+    if len(path) > 2 and onp.linalg.norm(path[-1] - path[0]) < 1e-6:  # A rubber band folds round its hooks: its strands, each square
+        up = [None if part.up is None else onp.asarray(part.up)[[k, k]] for k in range(len(path) - 1)]
+        return cq.Compound.makeCompound([stock_shape(dataclasses.replace(part, path=path[k:k + 2], up=up[k])) for k in range(len(path) - 1)])
+    rings, _ = stock_rings(part)
+    solid = cq.Solid.makeLoft([cq.Wire.makePolygon([cq.Vector(*q) for q in ring], close=True) for ring in rings], True)
     return solid if solid.Volume() > 0 else cq.Shape.cast(solid.wrapped.Reversed())  # (Some come inside out)
 
 
