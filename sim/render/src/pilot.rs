@@ -29,7 +29,7 @@ const FINE: f32 = 11.0;
 const LOOKED_AT: f32 = 8.0;
 /// The same at the low level.
 const FINE_LOW: f32 = 6.0;
-const LOOKED_AT_LOW: f32 = 2.5;
+const LOOKED_AT_LOW: f32 = 1.2;
 /// His eyes over the ground, and how near the camera may come to them before he is not drawn [m].
 const EYES: f64 = 1.66;
 const INSIDE: f32 = 0.22;
@@ -421,5 +421,54 @@ impl Layer for Pilot {
                 self.some(pass, which);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Half a minute of a glider that flies a circle round him, and up: what he does in each frame.
+    fn watched(mut each: impl FnMut(&Manner, f64)) {
+        let (mut manner, eyes) = (Manner::default(), DVec3::new(0.0, 0.0, EYES));
+        for i in 0..1800 {
+            let a = i as f64 / 60.0 * 0.35;
+            let glider = DVec3::new(25.0 * a.sin(), 25.0 * a.cos(), 4.0 + a);
+            manner.on(glider, DVec3::X, 0.0, eyes, 1.0 / 60.0, i == 0);
+            let toward = glider - eyes;
+            let (to, up) = (toward.x.atan2(toward.y), toward.z.atan2(toward.x.hypot(toward.y)));
+            let off = short(manner.feet + manner.shoulders.at + manner.head[0].at + manner.eyes[0] - to).hypot(manner.head[1].at + manner.eyes[1] - up);
+            each(&manner, off);
+        }
+    }
+
+    #[test]
+    fn his_eyes_stay_on_the_glider() {
+        let mut worst: f64 = 0.0;
+        watched(|_, off| worst = worst.max(off));
+        assert!(worst < 0.05, "{worst} rad");
+    }
+
+    #[test]
+    fn he_moves_without_a_jolt_and_blinks_now_and_then() {
+        let (mut last, mut blinks, mut shut) = (None::<[f64; 3]>, 0, false);
+        watched(|m, _| {
+            let now = [m.feet, m.shoulders.at, m.head[0].at];
+            if let Some(last) = last.replace(now) {
+                let step = now.iter().zip(last).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max);
+                assert!(step < 0.05, "{step} rad in a frame");
+            }
+            assert!(m.head[0].at.abs() < 1.1 && m.eyes[0].abs() < 0.6);
+            let lids = m.stance(DVec3::ZERO, DVec3::ZERO).head.w;
+            assert!((-0.25..=1.0).contains(&lids), "{lids}");
+            blinks += (lids > 0.9 && !shut) as u32;
+            shut = lids > 0.9;
+        });
+        assert!((4..=16).contains(&blinks), "{blinks} blinks in half a minute");
+    }
+
+    #[test]
+    fn a_file_that_ends_early_is_no_file() {
+        assert!(read(&[0; 11]).is_none() && read(&[1; 64]).is_none());
     }
 }

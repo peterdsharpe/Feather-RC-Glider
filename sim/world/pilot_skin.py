@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 from layers import OUT
-from pilot_face import FACE, HEAD, fitted, normals, on_picture, raster
+from pilot_face import HEAD, fitted, normals, on_picture, raster
 from pilot_hair import step
 
 SIDE = 2048

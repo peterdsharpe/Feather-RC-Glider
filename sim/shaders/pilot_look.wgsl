@@ -135,8 +135,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
     return shown(v, skin_light(v, tint * (0.86 + 0.28 * skin), n, n, 0.5, 0.15), 1.0);
   }
   if (own > 0.5) {
-    let slope = (shape.xy * 2.0 - 1.0) * vec2f(1.0, 1.0);
-    let fine = bent(n, g, slope * 1.3);
+    let fine = bent(n, g, (shape.xy * 2.0 - 1.0) * 1.3);
     return shown(v, skin_light(v, color, n, fine, shape.z, v.what.y), 1.0);
   }
   return shown(v, skin_light(v, v.tint.rgb * v.tint.rgb, n, n, 0.52, 0.0), 1.0);

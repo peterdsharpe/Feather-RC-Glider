@@ -7,7 +7,7 @@ photos are MediaPipe's 478 landmarks (Apache 2.0), marks set by hand on his ears
 model's own shapes it may bend by some millimetres where the photos ask for it. In the photos he laughs; the head that comes out has a calm expression.
 
 Writes raw/pilot-fit.npy, and out/pilot-head.npz: places [m] from between his eyes' centers, x to his right, y ahead, z up. The photos stay where they are."""
-import functools, json, sys, urllib.request
+import functools, json, sys
 from pathlib import Path
 
 import cv2
@@ -463,7 +463,6 @@ class Fit:
 
     def say(self, faces):
         """How far off it is, over the distance between his eyes. MediaPipe only guesses at the brow up to the hair and at the outline, so those are left out."""
-        v = self.model.mean[:, 1]
         seen = (self.on(self.model.mean)[:, 1] < 5.2) & (self.sure > 0.25)
         seen[OVAL] = False
         for n in faces:

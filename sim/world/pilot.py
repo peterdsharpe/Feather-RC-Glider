@@ -52,10 +52,6 @@ def look_up(picture, uv):
     return picture[np.clip(((1 - uv[:, 1]) * h).astype(int), 0, h - 1), np.clip((uv[:, 0] * w).astype(int), 0, w - 1)]
 
 
-def picture(name: str) -> np.ndarray:
-    return np.asarray(Image.open(io.BytesIO(more(name))).convert("RGBA").resize((1024, 1024), Image.BOX))
-
-
 class Man:
     def __init__(self):
         self.places, self.uv, self.faces = shape(core("3dobjs/base.obj"))
@@ -273,8 +269,6 @@ class Front:
     """Where a garment is along one direction, over the plane across it: to lay something on it."""
 
     def __init__(self, p, tri, way, step=0.002):
-        import numba
-
         self.way = way / np.linalg.norm(way)
         self.x = np.cross(self.way, (0, 0, 1.0))
         self.x /= np.linalg.norm(self.x)
@@ -459,7 +453,7 @@ def worn_as(p, tri, v, uv, pieces):
     # How near a place is to where two pieces meet: there the picture's folds fade out
     same, number = np.unique(np.round(places * 2e4).astype(int), axis=0, return_inverse=True, return_counts=True)[1:]
     seam = cKDTree(places[number[same.ravel()] > 1]) if (number > 1).any() else None
-    return places, out, np.concatenate(spots), np.clip(seam.query(places)[0] / 0.035, 0, 1) if seam else np.ones(len(places))
+    return places, out, np.concatenate(spots), np.clip(seam.query(places)[0] / 0.055, 0, 1) if seam else np.ones(len(places))
 
 
 def along_rim(line, n):
@@ -486,11 +480,11 @@ def hoodie(parts, man, body):
     trunk = np.isin(used, trunk).astype(float)
     q, quads = q[used], index.reshape(-1, 4)
     n = smooth(q, quads)
-    q = q + n * (0.006 + 0.012 * np.exp(-(((q[:, 2:] - 1.02) / 0.07) ** 2)) * (np.abs(q[:, :1]) < 0.24))  # Loose, and bunched over its hem
+    q = q + n * (0.0035 + 0.010 * np.exp(-(((q[:, 2:] - 1.02) / 0.07) ** 2)) * (np.abs(q[:, :1]) < 0.24))  # Loose, and bunched over its hem
     tri = triangles(quads)
     # The sleeves end with the wrists, in cuffs; the body in a hem
     neck = man.at("neck01")
-    reach, wrist_of = np.full(len(q), 1.0), np.zeros(len(q))
+    reach = np.full(len(q), 1.0)
     for side in "LR":
         wrist, elbow = man.at(f"wrist.{side}"), man.at(f"lowerarm01.{side}")
         way = (elbow - wrist) / np.linalg.norm(elbow - wrist)
@@ -513,7 +507,7 @@ def hoodie(parts, man, body):
     for value, tint, rough in ((border, ORANGE, 0.66), (-border, GRAY, 0.8)):
         t, place = cut(tri, value, q)
         place, t, spot, folds = worn_as(place, t, shirt, spots, pieces)
-        parts.add("hoodie", place, t, uv=spot, tint=tint, number=rough, own=float(tint is GRAY), moved=folds[:, None] * [0.05, 0, 0])
+        parts.add("hoodie", place, t, uv=spot, tint=tint, number=rough, own=float(tint is GRAY), moved=folds[:, None] * [0.0 if tint is GRAY else 0.05, 0, 0])
     lines = rim(tri, q)
     line = max((l for l in lines if q[l, 2].min() > 1.3), key=len)
     line = q[line]
@@ -523,12 +517,10 @@ def hoodie(parts, man, body):
     if line[len(line) // 4, 0] > 0:
         line = line[::-1]  # From the zipper up his left side, round the nape, and down the right
     line = eased(along_rim(line, 97), 2)
-    print("the neckline:", line[::12].round(3).tolist())
-    zipper_and_hood(parts, man, q, tri, line, tri[(trunk[tri] > 0.99).all(1)])
-    return q, tri
+    zipper_and_hood(parts, q, tri, line, tri[(trunk[tri] > 0.99).all(1)])
 
 
-def zipper_and_hood(parts, man, q, tri, line, trunk):
+def zipper_and_hood(parts, q, tri, line, trunk):
     front, back = (Front(q, trunk, np.array([0, s, 0])) for s in (1.0, -1.0))
     z = np.linspace(0.945, ZIP + 0.006, 60)
     flat = lambda x, z, over: front.on(np.c_[np.full(len(z), x), np.zeros(len(z)), z], over)
@@ -597,7 +589,6 @@ def zipper_and_hood(parts, man, q, tri, line, trunk):
         u = np.stack(np.meshgrid(t, fine[a : b + 1], indexing="ij"), -1).reshape(-1, 2) * [0.38, 0.10] + [0.57, 0.845]  # A sleeve's folds
         parts.sheet("hoodie", part, uv=u, tint=tint, number=rough, own=float(tint is GRAY), moved=(0.04, 0, 0))
     # Its cord's two ends
-    rng = np.random.default_rng(3)
     for s, i in ((-1, 9), (1, n - 10)):
         a = rows[i, 12] + out[i] * 0.002
         z = np.linspace(0, 1, 14)
@@ -609,7 +600,7 @@ def zipper_and_hood(parts, man, q, tri, line, trunk):
         parts.tube("metal", l[-3:] + (0, 0, -0.004), 0.0029, 7, tint=(0.12, 0.12, 0.125), number=0.35)
 
 
-def under_it(parts, man, body, head):
+def under_it(parts, man, body):
     """The T-shirt, where the hoodie leaves it to be seen, its collar knitted."""
     p, uv, faces, _ = man.wear("clothes/male_casualsuit06/male_casualsuit06", body)
     faces = np.concatenate(list(faces.values()))
@@ -637,7 +628,6 @@ def under_it(parts, man, body, head):
     rows = np.stack([line + out * 0.008 - up * 0.019, line + out * 0.0035 - up * 0.008, line + out * 0.0022 + up * 0.001, line - out * 0.0004 + up * 0.003, line - out * 0.002 + up * 0.0, line - out * 0.0015 - up * 0.008], 1)
     rows = np.r_[rows, rows[:1]]
     parts.sheet("cotton", rows, tint=WHITE, number=0.85, own=1.0, flip=True)
-    return middle
 
 
 def legs_and_shoes(parts, man, body):
@@ -675,7 +665,6 @@ def hands(parts, man, body, skin):
             share[w[:, 0].astype(int)] += w[:, 1]
     q, uv, quads = finer(body, man.uv, faces[(share[faces[..., 0]] > 0.3).all(1)])
     place, _, at, index = welded(quads, q, uv)
-    paint = np.asarray(Image.open(io.BytesIO(more("skins/young_asian_male/young_lightskinned_male_diffuse.png"))).convert("RGB").resize((2048, 2048), Image.BOX)).astype(float) / 255 if False else None
     parts.add("hand", place, triangles(index), uv=at, tint=skin * (0.93, 0.88, 0.86), number=0.5)
     # Rings on his ring fingers: gold on the left; on the right his school's, of steel, with its broad bezel
     for side in "LR":
@@ -686,8 +675,8 @@ def hands(parts, man, body, skin):
         near = near[np.linalg.norm(near - middle, axis=1) < 0.016]
         middle = middle + (lambda d: d - way * (d @ way))(0.5 * (near.max(0) + near.min(0)) - middle)
         radius = np.percentile(np.linalg.norm(np.cross(near - middle, way), axis=1), 80)
-        back = man.turn[f"wrist.{side}"] @ (np.cross(man.head[f"finger3-1.{side}"] - man.head[f"wrist.{side}"], man.head[f"finger2-1.{side}"] - man.head[f"finger5-1.{side}"]) * (1 if side == "L" else -1))
-        u = way * 0 + (back - way * (back @ way))
+        u = b - man.at(f"finger4-3.{side}")  # Away from where the finger bends to: its back
+        u = u - way * (u @ way)
         u /= np.linalg.norm(u)
         v = np.cross(way, u)
         angle = np.linspace(0, 2 * np.pi, 33)
@@ -696,7 +685,8 @@ def hands(parts, man, body, skin):
         profile = np.array([(-1, 0), (-1, 0.7), (-0.6, 1), (0.6, 1), (1, 0.7), (1, 0)])
         rows = np.array([[middle + way * (h * half * (1 + (0.9 * max(np.cos(x), 0) ** 3 if steel else 0))) + (np.cos(x) * u + np.sin(x) * v) * (radius - 0.0002 + r * thick) for h, r in profile] for x in angle])
         tint = (0.46, 0.46, 0.47) if steel else (0.95, 0.62, 0.22)
-        parts.sheet("metal", rows, tint=tint, number=0.3 if steel else 0.18, own=1.0)
+        around = np.cross(rows[1, 2] - rows[0, 2], rows[0, 3] - rows[0, 2]) @ (rows[0, 2] - middle)
+        parts.sheet("metal", rows, tint=tint, number=0.3 if steel else 0.18, own=1.0, flip=around < 0)
         if steel:
             turn = np.stack([v, way, u], 1)
             if np.linalg.det(turn) < 0:
@@ -709,7 +699,7 @@ def transmitter(parts):
     at, turn = on_transmitter, rotation((1, 0, 0), TILT)
     parts.box("plain", at(0, 0, 0), (0.088, 0.082, 0.021), turn, 0.35, tint=(0.022, 0.022, 0.024), number=0.5)
     parts.box("plain", at(0, 0, 0.004), (0.080, 0.088, 0.014), turn, 0.35, tint=(0.05, 0.05, 0.053), number=0.45)
-    parts.box("lens", at(0, -0.045, 0.0215), (0.036, 0.019, 0.0016), turn, 0.3, tint=(0.02, 0.03, 0.035), number=0.1) if False else parts.box("plain", at(0, -0.045, 0.0215), (0.036, 0.019, 0.0016), turn, 0.3, tint=(0.020, 0.030, 0.034), number=0.12)
+    parts.box("plain", at(0, -0.045, 0.0215), (0.036, 0.019, 0.0016), turn, 0.3, tint=(0.020, 0.030, 0.034), number=0.12)
     for s in (-1, 1):
         parts.tube("plain", [at(s * 0.05, 0.022, 0.016), at(s * 0.05, 0.022, 0.0225)], [0.0215, 0.020], 24, tint=(0.09, 0.09, 0.09), number=0.4)
         parts.tube("metal", [at(s * 0.05, 0.022, 0.02), at(s * 0.05, 0.023, 0.038), at(s * 0.05, 0.0235, 0.041), at(s * 0.05, 0.024, 0.047)], [0.0026, 0.0026, 0.0045, 0.0042], 10, tint=(0.5, 0.5, 0.5), number=0.3)
@@ -815,7 +805,7 @@ def head(parts, at, file="pilot-head.npz"):
     return h, cards
 
 
-def open_to_light(place, normal, tri, middles=((0, 0, 0.9, 1.05), (0, -0.02, 1.64, 0.27)), ways=220, side=900, dense=None):
+def open_to_light(place, normal, tri, middles=((0, 0, 0.9, 1.05), (0, -0.02, 1.64, 0.27)), ways=220, side=900):
     """The share of light from all around that reaches each place, by drawing the whole from many sides. `middles`: a sphere for each step of fineness."""
     i = np.arange(ways) + 0.5
     z = 1 - 2 * i / ways
@@ -909,8 +899,8 @@ def main():
     parts = Parts()
     at = (man.at("eye.L") + man.at("eye.R")) / 2 * (0, 1, 1) + (0, 0.004, 0)
     h, cards = head(parts, at)
-    q, tri = hoodie(parts, man, body)
-    under_it(parts, man, body, None)
+    hoodie(parts, man, body)
+    under_it(parts, man, body)
     legs_and_shoes(parts, man, body)
     hands(parts, man, body, h["skin"])
     transmitter(parts)
@@ -918,6 +908,7 @@ def main():
     which = np.repeat(np.arange(len(parts.all)), [len(x["place"]) for x in parts.all])
     solid = ~np.isin(a["kind"][tri[:, 0], 0], [KINDS["lens"], KINDS["lash"]])
     a["open"] = open_to_light(a["place"], a["normal"], tri[solid])[:, None]
+    a["open"] = np.where(a["kind"] == KINDS["metal"], np.maximum(a["open"], 0.6), a["open"])  # What lies close on skin or cloth shines all the same
     chest = np.exp(-(((a["place"][:, 2] - 1.27) / 0.13) ** 2)) * np.clip((a["place"][:, 1] + 0.05) / 0.12, 0, 1) * (np.abs(a["place"][:, 0]) < 0.17) * (a["place"][:, 1] < 0.19)
     a["breath"] = np.where(np.isin(a["kind"][:, 0], [KINDS["skin"], KINDS["hair"], KINDS["eye"], KINDS["lash"], KINDS["lens"], KINDS["hand"]]), 0, chest)[:, None]
     far, far_tri = coarse(a, tri, which)

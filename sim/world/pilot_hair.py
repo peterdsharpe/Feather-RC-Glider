@@ -67,7 +67,7 @@ def growth(u):
 POINTS = 6  # Of a card's middle line
 
 
-def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0, longer=1.0):
+def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0):
     """Strips that follow the hair: each one's middle line (count, POINTS, 3), its width [m], how it is tilted about that line [rad], a number of its own, and how
     near it is to the outside (0 to 1)."""
     points = POINTS
@@ -76,7 +76,7 @@ def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0, longer
     long, high = growth(u)
     clump = np.floor(roots * 70) @ np.array([12.9898, 78.233, 37.719])
     clump = np.modf(np.abs(np.sin(clump)) * 43758.5)[0]
-    long = long * rng.uniform(0.72, 1.12, count) * longer
+    long = long * rng.uniform(0.72, 1.12, count)
     layer = rng.uniform(*layers, count) ** 0.7
     bend = 0.26 * (clump - 0.5) + rng.normal(0, 0.09 + 0.35 * stray, count)
     curl = rng.normal(0, 0.12 + 0.5 * stray, count)
