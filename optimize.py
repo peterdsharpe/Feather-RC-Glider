@@ -26,11 +26,26 @@ DESIGNS = Path(__file__).parent / "designs"
 RUNS = Path(__file__).parent / "build" / "runs"
 
 SETTINGS = d.Settings(variant="clean_sheet")  # The requirements, with the V-tail's shape and size free
-# Wing A as Peter wants it now (2026-12-30: built up, the bottom open, about 1.50 m). What he prefers is in the objective, never a
-# constraint: the span is free, and lands where sink, turn and hours put it with today's models; when those change, so does it. The
-# weights: ordinary and very smooth air alike, slow glides most, and his hours at 1 mm/s of sink each. Without `span_weight` the span
-# lands at 1.53 m, on a curve so flat (0.22 m/s per m^2) that 0.7 mm/s for each 10 cm takes it to about 1.50 m, which he likes and which
-# goes through doors more easily: calibrate it again if he wants another span, not if the models move it. The twist's smoothing is ten
+# What the objective counts, in points: one is 1% of sink, and fewer are better (`feather.design.Settings`). What Peter prefers is here, never in a
+# constraint: each weight follows from what he said, or from a trade he took or refused, and a trade he has not been asked about is safest near it.
+# - How often it flies at each speed: half in calm air, trimmed for a little over least sink, in ordinary and very smooth air alike; half in wind,
+#   trimmed for 3 m/s, 1.28 times that speed, where his simulator spreads the airspeed by 0.3 m/s in 2 m/s of wind and 0.8 in 4 ("in winds, my
+#   airspeed will be bouncing around"). A narrow calm peak alone would tune the airfoil to it. He refused 70 mm/s at 4.7 m/s for 3 at least sink:
+#   L/D of 6 at twice the least-sink speed stays a limit, as so rare a speed cannot hold it by its weight.
+# - Straight and turning half each: "some mix of the still air sink rate and the circling sink rate".
+# - 0.7 points an hour of his work: he took wing A for 4% more sink straight and 1% more in the turn than the foam-nosed H, with 6 h less work.
+# - 3 points a meter of span: he likes about 1.50 m, and doors do. On a curve this flat that is enough to choose; if the models move it, so be it.
+# - 5 points for each factor e of height per charge: 200 m is "a little low", 400 "would be nice", 500 "a nice point to shoot for"; and he left
+#   3.4 mm/s (1.4 points) for 165 m, which asks for 3.5 to 4.4.
+# - 2.5 points for each factor e of divergence speed over the one required, and ever less past a quarter more: he gave 0.6 mm/s for 20%.
+# - 0.005 points per square degree that the elevator moves between the straight glide and the turn: "we want this to be small" (judged).
+# Handling has limits below, not points: they act, and he gave 5 to 10 mm/s (2 to 4 points) for all of it together.
+RATIOS = (0.9, 1.0, 1.1, 1.25, 1.4, 1.55, 1.7, 2.0)
+CALM, WINDY = d.airspeed_weights(RATIOS, mean=1.05, spread=0.10), d.airspeed_weights(RATIOS, mean=1.28, spread=0.27)
+POINTS = dict(
+    objective_speed_ratios=RATIOS, objective_weights=tuple((CALM / 4 + WINDY / 2).round(3).tolist()), extra_objective_weights=tuple((CALM / 4).round(3).tolist()),
+    points_per_hour=0.7, points_per_span=3.0, points_for_height=5.0, points_for_divergence=2.5, points_for_trim=0.005)
+# Wing A: built up, the bottom open. The twist's smoothing is ten
 # times the default: at that, the first rib stood 0.7 to 2.2 deg above its neighbours, for less gain than one start differs from the next.
 # The tube, the cell, the rib caps and the tail's 3 mm core are held as they are sold; 2 mm would sink 0.4 mm/s less, but a push of
 # 61 g at a tail's tip breaks it, not 92. `rib_bays` is a count: with
@@ -42,8 +57,8 @@ HANDS_OFF = dict(
     static_margin_min=0.16, speed_margin_min=0.08, spiral_time_to_double_min=-4.0, mode_speed_ratios=(0.9, 1.4, 2.0), rudder_pitch_max=1.6,
     turn_deflection_max=21.0)  # The turn's up-elevator comes on top of a trim near neutral: 21 of the 25 deg of travel
 WING_A = dataclasses.replace(
-    SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.55, 1.7, 2.0),
-    extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, **HANDS_OFF, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
+    SETTINGS, **POINTS, twist_roughness_weight=4e-2, speed_ratios=(0.9, 1.4, 1.55, 1.7, 2.0),
+    extra_n_crits=(11.0,), climb_rate_min=1.0, total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, **HANDS_OFF, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
 
 # How the motor stands [deg], where the start does not say: held, as no model here sees what it is for. Peter's simulator flew 0 to 12 deg down (2026-12-31): with the
 # sticks held, the nose's rise at full power grows slowest at 9. To the side it wants 1 to 2 deg left, of unsure sign: none, and shims for the first flights (`pod.motor_shim`)
@@ -82,7 +97,7 @@ def optimize(settings: d.Settings, start: dict, guess: dict, name: str, polish: 
             else:
                 print(f"  {name}: the polish did not converge; kept the L-BFGS result", flush=True)
     state = "converged" if performance["converged"] else "acceptable" if performance["acceptable"] else "NOT CONVERGED"
-    print(f"{name}: {(time.time() - t) / 60:.0f} min, {state}, largest violation {performance['violation']:.1e}, objective {performance['solver_objective']:.4f}", flush=True)
+    print(f"{name}: {(time.time() - t) / 60:.0f} min, {state}, largest violation {performance['violation']:.1e}, objective {performance['solver_objective']:.2f} points", flush=True)
     return design, performance
 
 
@@ -116,7 +131,7 @@ def report(saved: dict, new: dict) -> None:
     """The saved design's performance beside the new one's."""
     print(f"{'':34s}{'saved':>10s}{'new':>10s}{'change':>10s}")
     for key, label, scale in (
-        ("objective", "Objective [mm/s]", 1e3), ("sink_rate", "Least sink, straight [mm/s]", 1e3), ("turn_sink_rate", "Least sink in the turn [mm/s]", 1e3),
+        ("objective", "Objective [points]", 1), ("sink_rate", "Least sink, straight [mm/s]", 1e3), ("turn_sink_rate", "Least sink in the turn [mm/s]", 1e3),
         ("speed", "Speed of least sink [m/s]", 1), ("LD", "L/D there", 1), ("span", "Span [m]", 1), ("wing_area", "Wing area [m^2]", 1),
         ("mass", "Mass [g]", 1e3), ("build_hours", "Hands-on hours, wing", 1), ("climb_rate", "Climb rate [m/s]", 1), ("total_ascent", "Climb per charge [m]", 1),
         ("static_margin", "Static margin", 1), ("airfoil_max_thickness", "Airfoil thickness, root", 1), ("airfoil_max_camber", "Airfoil camber, root", 1),
