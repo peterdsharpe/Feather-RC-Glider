@@ -26,7 +26,7 @@ FACE, HEAD = 9409, 11248  # Of the model's vertices: the face's, and with the ba
 # Where his head is on each photo of the session, by its number: the middle over the picture's width and height, half a side over the width; the focal length [mm] on 35.9 mm
 CROPS = {"92": (0.51, 0.32, 0.19, 70), "90": (0.52, 0.31, 0.14, 70), "91": (0.495, 0.27, 0.15, 70), "109": (0.585, 0.44, 0.14, 70), "112": (0.44, 0.255, 0.20, 135), "115": (0.46, 0.32, 0.17, 135),
          "16": (0.42, 0.235, 0.2, 65), "28": (0.32, 0.27, 0.18, 135), "29": (0.34, 0.27, 0.18, 135), "47": (0.34, 0.235, 0.16, 51), "82": (0.63, 0.34, 0.06, 70), "86": (0.6, 0.275, 0.12, 47),
-         "102": (0.53, 0.29, 0.14, 70), "121": (0.605, 0.25, 0.16, 51)}
+         "102": (0.53, 0.29, 0.14, 70), "121": (0.605, 0.25, 0.16, 51), "113": (0.495, 0.333, 0.122, 135), "7": (0.336, 0.313, 0.195, 51), "76": (0.615, 0.328, 0.199, 70), "63": (0.57, 0.244, 0.172, 135), "62": (0.543, 0.241, 0.153, 135)}
 # And the boxes [px] on the pictures of his website, whose cameras are not known
 OTHERS = {"headshot": (100, 0, 580, 480), "portrait": (90, 0, 460, 470), "github": (0, 0, 460, 460)}
 MARKED = ("16", "86")  # Profiles, in which MediaPipe finds no face
@@ -39,11 +39,13 @@ MARKS = {
     "28": {"right top": (52, 460), "right rear": (17, 530), "right lobe": (178, 785), "right tragus": (190, 640), "right edge": (75, 690)},
     "92": {"right rear": (202, 590), "right lobe": (275, 872), "left rear": (1177, 640), "left lobe": (1087, 912)},
     "91": {"left rear": (919, 480), "left lobe": (858, 692), "left edge": (900, 585), "right rear": (172, 490), "right lobe": (232, 705), "right edge": (197, 600)},
+    "113": {"left top": (731, 343), "left rear": (748, 407), "left lobe": (718, 531)},
     "112": {"left top": (1205, 403), "left rear": (1232, 500), "left lobe": (1190, 742)},
 }
 EAR = {"top": (-0.2, 3.6), "rear": (-1.65, 1.8), "lobe": (1.2, -1.98), "tragus": (1.25, 0.3), "edge": (-1.05, -0.35)}  # On the model: z and y
 # The jaw's contour, traced on the crops [px]
 CONTOURS = {
+    "113": (261, 636, 278, 674, 299, 715, 323, 749, 353, 779, 389, 802, 426, 816, 470, 823, 515, 821, 559, 812, 601, 795, 639, 766, 668, 734, 690, 699, 706, 661, 718, 623),
     "92": (283, 871, 289, 918, 298, 976, 324, 1047, 365, 1129, 406, 1188, 465, 1253, 536, 1306, 606, 1339, 677, 1353, 748, 1343, 818, 1320, 889, 1271, 953, 1188, 1006, 1106, 1048, 1035, 1069, 953, 1075, 908),
     "91": (237, 734, 249, 795, 268, 847, 298, 903, 333, 951, 398, 999, 459, 1034, 520, 1049, 581, 1047, 650, 1025, 711, 995, 772, 934, 807, 882, 837, 821, 849, 769),
     "112": (336, 888, 368, 1000, 418, 1100, 493, 1194, 593, 1275, 680, 1313, 768, 1323, 855, 1313, 955, 1288, 1043, 1231, 1105, 1163, 1149, 1075, 1180, 975, 1190, 875),
@@ -51,9 +53,9 @@ CONTOURS = {
     "28": (1125, 700, 1110, 767, 1098, 825, 1079, 892, 1054, 967, 1021, 1033, 992, 1100, 962, 1167, 942, 1217, 908, 1254, 858, 1279, 792, 1296, 733, 1304),
     "29": (1209, 708, 1212, 783, 1207, 858, 1197, 933, 1180, 1000, 1159, 1067, 1126, 1142, 1097, 1200, 1059, 1258, 1022, 1300),
 }
-# What he looks like while he watches his glider: the beginning of a smile, the lids over the top of the iris as in photo 77, the left brow lower as always
-CALM = dict(browDown_L=0.30, browDown_R=0.18, mouthSmile_L=0.42, mouthSmile_R=0.36, mouthPucker=0.36, mouthRollUpper=0.05, mouthRollLower=0.05, noseSneer_L=0.16, noseSneer_R=0.18, cheekSquint_L=0.14,
-            cheekSquint_R=0.14, eyeSquint_L=0.22, eyeSquint_R=0.24, eyeBlink_L=0.25, eyeBlink_R=0.28, jawOpen=-0.092)
+# What he looks like while he watches his glider: as in photo 113, the one in which he smiles with his mouth closed, a little less so, as much on either side, and with open eyes
+CALM, LESS = "113", 0.80
+EYES = dict(eyeBlink_L=0.16, eyeBlink_R=0.18, eyeSquint_L=0.26, eyeSquint_R=0.28, eyeWide_L=0.0, eyeWide_R=0.0, browDown_L=0.36, browDown_R=0.30, browOuterUp_L=0.0, browOuterUp_R=0.0)
 
 # MediaPipe's numbers: the face's outline, which slides over the skin as the head turns, and the lips
 OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
@@ -61,7 +63,7 @@ LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0
         307, 306, 408, 304, 303, 302, 11, 72, 73, 74, 184, 62, 96, 89, 179, 86, 15, 316, 403, 319, 325, 292, 407, 272, 271, 268, 12, 38, 41, 42, 183]
 # The model's own 68 landmarks (Multi-PIE), from its README: the brows, and the lips' outer line
 BROWS, MOUTH = ((268, 493, 1914, 2044, 1401), (3615, 4240, 4114, 2734, 2509)), (5708, 5695, 2081, 0, 4275, 6200, 6213, 6346, 6461, 5518, 5957, 5841)
-MENTON = 966
+MENTON, LIPS_MEET = 966, (5533, 5517)  # Its chin from below; the upper lip's and the lower one's middle where they touch
 
 
 ##### Drawing
@@ -473,17 +475,40 @@ class Fit:
 
 ##### His calm head
 
-def calm(model, person):
+def calm_expression(model, person, stands):
+    names = [model.expressions[i] for i in model.used]
+    e = {n: LESS * x for n, x in zip(names, stands[CALM]["e"])}
+    other = {n: n[:-1] + "RL"[n[-1] == "R"] if n[-2] == "_" else n for n in names}
+    e = {n: 0.5 * (x + e[other[n]]) for n, x in e.items()} | dict(jawLeft=0, jawRight=0, jawForward=0, mouthLeft=0, mouthRight=0) | EYES  # The jaw forward is the fit's guess: one sees none from the front
+    # His lips touch: as far as his jaw has to be up for it
+    gap = lambda jaw: np.subtract(*model.face(person, model.expression(**e | dict(jawOpen=jaw)))[list(LIPS_MEET), 1]) + 0.03
+    low, high = -0.3, 0.3
+    for _ in range(20):
+        middle = (low + high) / 2
+        low, high = (low, middle) if gap(middle) > 0 else (middle, high)
+    return e | dict(jawOpen=low)
+
+
+def calm(model, person, stands):
     """The head as the simulator has it: see the top of this file."""
     from scipy.spatial import cKDTree
 
     mean = model.mean
-    v = model.face(person, model.expression(**CALM))
+    expression = calm_expression(model, person, stands)
+    v = model.face(person, model.expression(**expression))
     # The photos say less of depth than of the other two ways: there left and right go more than halfway together, as does the nose; in the face they stay his own
     other = v[cKDTree(mean * (-1, 1, 1)).query(mean)[1]] * (-1, 1, 1)
     nose = np.exp(-((mean[:, 0] / 1.6) ** 2 + ((mean[:, 1] - 0.6) / 2.2) ** 2)) * (mean[:, 2] > 9)
     share = np.c_[np.repeat((0.2 + 0.45 * nose)[:, None], 2, 1), np.full(len(v), 0.6)]
     v = v + share * 0.5 * (other - v)
+    # The wings of his nose run softly into the cheeks, without the model's sharp creases
+    wings = np.exp(-(((np.abs(mean[:, 0]) - 1.75) / 0.75) ** 2 + ((mean[:, 1] + 0.75) / 1.0) ** 2)) * (mean[:, 2] > 9) * (np.arange(len(mean)) < FACE)
+    face = model.tri[model.of("M_Face")]
+    for _ in range(14):
+        sums, count = np.zeros_like(v), np.zeros(len(v))
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            np.add.at(sums, face[:, i], v[face[:, j]]), np.add.at(count, face[:, i], 1)
+        v = np.where((count > 0)[:, None], v + 0.5 * wings[:, None] * (sums / np.maximum(count, 1)[:, None] - v), v)
     eyes = []
     for name in ("M_ScleraLeft", "M_ScleraRight"):  # Balls, with half of the cornea's bulge
         i = np.unique(model.tri[model.of(name)])
@@ -506,7 +531,7 @@ def calm(model, person):
     size = APART / np.linalg.norm(eyes[0][0] - eyes[1][0])
     place = lambda p: (p - middle) @ ours.T * size
     blink = (model.moves[model.expressions.index("eyeBlink_L")] + model.moves[model.expressions.index("eyeBlink_R")]) @ ours.T * size
-    return place(v), blink * (1 - np.mean([CALM["eyeBlink_L"], CALM["eyeBlink_R"]])), np.array([place(m) for m, _ in eyes]), np.array([r for _, r in eyes]) * size
+    return place(v), blink * (1 - np.mean([expression["eyeBlink_L"], expression["eyeBlink_R"]])), np.array([place(m) for m, _ in eyes]), np.array([r for _, r in eyes]) * size
 
 
 def fitted(folder: Path):
@@ -529,8 +554,8 @@ def fitted(folder: Path):
 
 
 if __name__ == "__main__":
-    model, _, _, person, _ = fitted(Path(sys.argv[1]))
-    place, blink, eyes, radii = calm(model, person)
+    model, _, _, person, stands = fitted(Path(sys.argv[1]))
+    place, blink, eyes, radii = calm(model, person, stands)
     OUT.mkdir(exist_ok=True)
     np.savez(OUT / "pilot-head.npz", v=place, blink=blink, eyes=eyes, r=radii, F=model.tri, T=model.spots, M=model.part, vt=model.uv, mats=model.materials, rest=model.mean)
     print("his head: crown", place[:HEAD, 2].max().round(3), "chin", place[MENTON, 2].round(3), "width", np.ptp(place[:HEAD][np.abs(place[:HEAD, 2] - 0.03) < 0.01][:, 0]).round(3), "m")

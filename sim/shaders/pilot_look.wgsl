@@ -112,7 +112,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   let s2 = pow(saturate(1.0 - c2 * c2), 26.0);
   let side = saturate(dot(n, l) * 0.8 + 0.2);
   let f = 0.046 + 0.5 * pow(1.0 - saturate(dot(view, h)), 5.0);
-  var c = (f * s1 * 0.27 + vec3f(0.040, 0.025, 0.018) * s2 * 0.11) * side * sun.rgb * sun.w * open;
+  var c = (f * s1 * 0.25 + vec3f(0.050, 0.028, 0.017) * s2 * 0.30) * side * sun.rgb * sun.w * open;
   c += tint / PI * (side * sun.rgb * sun.w + sky_irradiance(n) * open);
   // The sky in them
   let up = normalize(reflect(-view, n) - way * dot(reflect(-view, n), way) * 0.6);

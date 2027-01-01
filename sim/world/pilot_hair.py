@@ -1,4 +1,4 @@
-"""The pilot's hair, as some thousand narrow cards that the shader (shaders/pilot.wgsl) splits into strands, and his glasses. All in the axes of his head: x to
+"""The pilot's hair, as locks of some thousand narrow cards that the shader (shaders/pilot_surface.wgsl) splits into strands, and his glasses. All in the axes of his head: x to
 his right, y ahead, z up, from between his eyes' centers [m]."""
 import numpy as np
 from scipy.spatial import cKDTree
@@ -55,64 +55,70 @@ def flow(u):
 
 def growth(u):
     """Length, and how far from the skin it lies [m]."""
-    top = step(u[:, 2], 0.15, 0.75)
-    nape = step(-u[:, 2], 0.05, 0.50)
+    top = step(u[:, 2], 0.15, 0.70)
+    nape = step(-u[:, 2], 0.02, 0.50)
     brow = step(u[:, 1], 0.50, 0.75) * step(u[:, 2], 0.05, 0.3)
     temple = step(u[:, 1], 0.05, 0.35) * step(-u[:, 2], -0.35, 0.0)
-    long = 0.036 + 0.036 * top - 0.018 * nape - 0.014 * brow * top - 0.012 * temple
-    high = 0.0130 + 0.0140 * top - 0.0100 * nape - 0.0075 * temple - 0.002 * brow
+    long = 0.038 + 0.034 * top - 0.020 * nape - 0.006 * brow * top - 0.012 * temple
+    high = 0.0135 + 0.0145 * top - 0.0110 * nape - 0.0070 * temple - 0.004 * brow
     return long, high
 
 
 POINTS = 6  # Of a card's middle line
 
 
-def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0, crossing=0):
-    """Strips that follow the hair: each one's middle line (count, POINTS, 3), its width [m], how it is tilted about that line [rad], a number of its own, and how
-    near it is to the outside (0 to 1)."""
-    points = POINTS
-    d = roots - MIDDLE
-    u = d / np.linalg.norm(d, axis=1, keepdims=True)
-    long, high = growth(u)
-    clump = np.floor(roots * 70) @ np.array([12.9898, 78.233, 37.719])
-    clump = np.modf(np.abs(np.sin(clump)) * 43758.5)[0]
-    long = long * rng.uniform(0.72, 1.12, count)
-    layer = rng.uniform(*layers, count) ** 0.7
-    bend = 0.26 * (clump - 0.5) + rng.normal(0, 0.09 + 0.35 * stray, count)
-    # Crosswise where all others part: about the whorl, and along the parting
-    bend += rng.normal(0, 1.0, count) * np.exp(-((np.linalg.norm(u - WHORL, axis=1) / 0.24) ** 2)) + rng.normal(0, 0.45, count) * np.exp(-(((u[:, 0] - PARTING) / 0.10) ** 2)) * step(u[:, 1], -0.2, 0.3) * step(u[:, 2], 0.3, 0.6)
-    curl = rng.normal(0, 0.12 + 0.5 * stray, count)
-    lift = high * layer + 0.0006
-    # None goes far beyond where hair grows: a little over the brow, hardly over the ears and the nape
-    way, over = u, np.full(count, 1.0)
-    for k in range(1, 9):
-        way = way + flow(way) * (long / 8 / scalp.far.mean())[:, None]
+def locks(rng, scalp, roots, loose=0.0):
+    """How hair hangs together: for each lock, from its root, twelve directions from the skull's middle, and how high it lies, as a share of what is usual there."""
+    u = (roots - MIDDLE) / np.linalg.norm(roots - MIDDLE, axis=1, keepdims=True)
+    n = len(u)
+    long = growth(u)[0] * rng.uniform(0.85, 1.25, n)
+    whorl = np.exp(-((np.linalg.norm(u - WHORL, axis=1) / 0.22) ** 2))
+    parting = np.exp(-(((u[:, 0] - PARTING) / 0.09) ** 2)) * step(u[:, 1], -0.2, 0.3) * step(u[:, 2], 0.3, 0.6)
+    bend = rng.normal(0, 0.15 + 0.3 * loose, n) + rng.normal(0, 0.8, n) * whorl + rng.normal(0, 0.40, n) * parting
+    wave, phase = rng.uniform(0.05, 0.30, n), rng.uniform(0, 2 * np.pi, n)
+    # None goes far beyond where hair grows: over the brow in loose tips, over the ears and the nape hardly
+    way, over = u, np.full(n, 1.0)
+    for k in range(1, 12):
+        way = way + flow(way) * (long / 11 / scalp.far.mean())[:, None]
         way /= np.linalg.norm(way, axis=1, keepdims=True)
-        over = np.where((over == 1.0) & (scalp.at(way)[1] < 0.35), k / 8, over)
-    beyond = 0.003 + 0.007 * step(u[:, 1], 0.45, 0.7) * step(u[:, 2], 0.2, 0.5)
-    long = np.maximum(np.minimum(long, long * over + beyond), 0.007)
-    # The last ones lie straight across the whorl, as all others go away from it
-    straight = np.arange(count) >= count - crossing
-    long = np.where(straight, 0.040, long)
-    course = -flow(u)
-    line = []
-    for k in range(points):
-        s = k / (points - 1)
-        far, grown = scalp.at(u)
-        rise = 1 - np.exp(-s / (0.20 - 0.08 * step(u[:, 1], 0.5, 0.8)))
-        h = lift * rise * (1 - 0.35 * s**2.2) * (1 + stray * 0.5 * s) - 0.0015 * (1 - rise)
-        # Beyond where it grows it comes down on the skin
-        line.append(MIDDLE + u * (far + np.maximum(h, 0.0004 + 0.0012 * layer * s))[:, None])
-        w = flow(u)
-        a = bend * (0.4 + s) + curl * s * s
+        over = np.where((over == 1.0) & (scalp.at(way)[1] < 0.35), k / 11, over)
+    beyond = 0.0035 + (0.006 + 0.010 * rng.random(n) ** 2) * step(u[:, 1], 0.35, 0.65) * step(u[:, 2], 0.15, 0.45)
+    long = np.maximum(np.minimum(long, long * over + beyond), 0.006)
+    path = [u]
+    for k in range(11):
+        s, w = k / 10, flow(u)
+        a = bend * (0.5 + s) + wave * np.sin(phase + 5.0 * s)
         w = w * np.cos(a)[:, None] + np.cross(u, w) * np.sin(a)[:, None]
-        course = course - u * (course * u).sum(1, keepdims=True)
-        course /= np.linalg.norm(course, axis=1, keepdims=True)
-        w = np.where(straight[:, None], course, w)
-        u = u + w * (long / (points - 1) / far)[:, None]
+        u = u + w * (long / 11 / scalp.at(u)[0])[:, None]
         u /= np.linalg.norm(u, axis=1, keepdims=True)
-    line = np.stack(line, 1)
-    return line, np.minimum(width * rng.uniform(0.7, 1.25, count), np.maximum(0.28 * long, 0.0035)), rng.normal(0, 0.22, count), rng.uniform(0, 1, count), np.clip(layer, 0, 1)
+        path.append(u)
+    return np.stack(path, 1), rng.uniform(0.62, 1.22, n), long
+
+
+def cards(rng, scalp, roots, held, width, layers=(0.25, 1.0), loose=0.0):
+    """Strips that follow the hair: each one's middle line (count, POINTS, 3), its width [m], how it is tilted about that line [rad], a number of its own, and how
+    near it is to the outside (0 to 1). `held`: the locks, to which they are drawn together toward their tips."""
+    path, lift, long = held
+    count = len(roots)
+    u = (roots - MIDDLE) / np.linalg.norm(roots - MIDDLE, axis=1, keepdims=True)
+    which = cKDTree(path[:, 0]).query(u)[1]
+    off = u - path[which, 0]
+    layer = rng.uniform(*layers, count) ** 0.75
+    high = growth(u)[1] * layer * (0.45 + 0.55 * lift[which]) + 0.0005
+    reach, pull = rng.uniform(0.66, 1.0, count), rng.uniform(0.35, 0.85, count)
+    line = []
+    for k in range(POINTS):
+        s = k / (POINTS - 1)
+        t = s * reach * (path.shape[1] - 1)
+        i = np.minimum(t.astype(int), path.shape[1] - 2)
+        f = (t - i)[:, None]
+        w = path[which, i] * (1 - f) + path[which, i + 1] * f + off * (1 - pull * s**1.3)[:, None] + rng.normal(0, 0.0035 * s + 0.008 * loose * s, (count, 3))
+        w /= np.linalg.norm(w, axis=1, keepdims=True)
+        rise = 1 - np.exp(-s / (0.22 - 0.08 * step(u[:, 1], 0.5, 0.8)))
+        h = high * rise * (1 - 0.40 * s**2.2) * (1 + loose * 0.6 * s) - 0.0015 * (1 - rise)
+        # Beyond where it grows it comes down on the skin
+        line.append(MIDDLE + w * (scalp.at(w)[0] + np.maximum(h, 0.0004 + 0.0012 * layer * s))[:, None])
+    return np.stack(line, 1), np.minimum(width * rng.uniform(0.7, 1.3, count), np.maximum(0.30 * long[which], 0.0022)), rng.normal(0, 0.30, count), rng.uniform(0, 1, count), np.clip(layer, 0, 1)
 
 
 def strips(line, width, tilt):
@@ -152,7 +158,7 @@ def scattered(rng, p, tri, grown, n, least=0.35):
     return q[keep][:n]
 
 
-def hair(parts, places, tri, grown, turns, at, count=4600):
+def hair(parts, places, tri, grown, turns, at, count=8600):
     """`places`, `tri`: the skin that may have hair, without the ears, and how far it goes with the head; `at`: where the head's axes begin in the body's. Gives
     the cards as pilot.rs reads them, 42 bytes each: the middle line / 2 m (i16), then as u8 width / 2 cm, tilt (half a turn to either side), its own number, how
     near it is to the outside, how loose it is, and how far it goes with the head."""
@@ -165,14 +171,11 @@ def hair(parts, places, tri, grown, turns, at, count=4600):
     hull = places + u * high[:, None]
     parts.add("hair", hull + at, tri[keep], uv=(0.5, 0.0), tint=BLACK * 0.6, number=1.0, turns=turns[:, None], moved=flow(u) * 0.04, own=0.5)
     near, rows = cKDTree(places), []
-    for n, width, layers, stray in ((count, 0.0085, (0.25, 1.0), 0.0), (count // 14, 0.005, (0.85, 1.10), 0.30)):
-        roots = scattered(rng, places, tri, grown, n)
-        if not stray:  # More about the whorl, from where all others go away
-            d = WHORL + rng.normal(0, 0.09, (170, 3))
-            d /= np.linalg.norm(d, axis=1, keepdims=True)
-            roots = np.r_[roots, MIDDLE + d * scalp.at(d)[0][:, None]]
+    held = locks(rng, scalp, scattered(rng, places, tri, grown, 560))
+    for n, width, layers, loose in ((count, 0.0038, (0.15, 1.0), 0.0), (count // 16, 0.0016, (0.9, 1.25), 1.0)):
+        roots = scattered(rng, places, tri, grown, n, 0.30)
+        line, width, tilt, own, layer = cards(rng, scalp, roots, held, width, layers, loose)
         m = len(roots)
-        line, width, tilt, own, layer = cards(rng, scalp, roots, m, width, layers, stray, 0 if stray else 170)
         sides = strips(line, width, tilt) + at
         k = np.arange(m * POINTS * 2).reshape(m, POINTS, 2)
         quads = np.stack([k[:, :-1, 0], k[:, :-1, 1], k[:, 1:, 1], k[:, 1:, 0]], -1).reshape(-1, 4)
@@ -180,26 +183,32 @@ def hair(parts, places, tri, grown, turns, at, count=4600):
         parts.add("hair", sides.reshape(-1, 3), np.concatenate([quads[:, :3], quads[:, [0, 2, 3]]]), tint=BLACK, turns=np.repeat(goes, 2 * POINTS)[:, None], own=0.0)
         row = np.zeros(m, dtype=[("line", "<i2", (POINTS, 3)), ("rest", "u1", 6)])
         row["line"] = np.round((line + at) / 2 * 32767)
-        row["rest"] = np.round(np.clip(np.stack([width / 0.02, tilt / np.pi * 0.5 + 0.5, own, layer, np.full(m, stray), goes], 1), 0, 1) * 255)
+        row["rest"] = np.round(np.clip(np.stack([width / 0.02, tilt / np.pi * 0.5 + 0.5, own, layer, np.full(m, loose), goes], 1), 0, 1) * 255)
         rows.append(row)
         print("hair:", m, "cards")
     rows = np.concatenate(rows)
     return rows[rng.permutation(len(rows))].tobytes()
 
 
+def lens_places(x, z):
+    """Where a place on his lenses is, which lean and bend a little: by how far it is to his right and up."""
+    return np.stack([x, LENS[1] - np.abs(x / 0.055) ** 2 * 0.0035 + z * np.tan(SLANT), z], -1)
+
+
+def rims():
+    """His lenses' outlines, the left one first: (2, 96, 3)."""
+    a, r = np.radians(np.arange(48) * 7.5 - 180), np.array(OUTLINE) / 1000
+    fine = np.linspace(-np.pi, np.pi, 97)[:-1]
+    r = np.interp(fine, np.r_[a, np.pi], np.r_[r, r[0]])
+    return np.array([lens_places(s * (LENS[0] + r * np.cos(fine)), LENS[2] + r * np.sin(fine)) for s in (-1, 1)])
+
+
 def glasses(parts, at, ears):
     """`ears`: for the left and the right one the places where the arm goes over its root and where it ends behind it; `at` as above."""
     gold, black = np.array([0.90, 0.60, 0.27]), np.array([0.012, 0.011, 0.011])
-    a = np.radians(np.arange(48) * 7.5 - 180)
-    r = np.array(OUTLINE) / 1000
-    fine = np.linspace(-np.pi, np.pi, 97)[:-1]
-    r = np.interp(fine, np.r_[a, np.pi], np.r_[r, r[0]])
-    tilt = lambda x, z: np.stack([x, LENS[1] - np.abs(x / 0.055) ** 2 * 0.0035 + z * np.tan(SLANT) * 1.0, z], -1)
-    for s in (-1, 1):
-        x, z = s * (LENS[0] + r * np.cos(fine)), LENS[2] + r * np.sin(fine)
-        outline = tilt(x, z)
+    for s, outline in zip((-1, 1), rims()):
         k = dict(turns=1.0)
-        middle = tilt(np.array([s * LENS[0]]), np.array([LENS[2]]))[0]
+        middle = lens_places(np.array([s * LENS[0]]), np.array([LENS[2]]))[0]
         out = (outline - middle) / np.linalg.norm(outline - middle, axis=1, keepdims=True)
         ahead = np.array([0, 1.0, 0])
         # The rim: gold round the lens, its front enamelled black
@@ -215,7 +224,7 @@ def glasses(parts, at, ears):
         parts.sheet("lens", rows, tint=(0.02, 0.02, 0.02), number=0.05, flip=s > 0, normal=None, **k)
         # The hinge, and the arm over the ear's root and down behind it
         over, behind = (np.array(e) for e in ears[0 if s < 0 else 1])
-        begin = tilt(np.array([s * 0.0553]), np.array([0.0015]))[0]
+        begin = lens_places(np.array([s * 0.0553]), np.array([0.0015]))[0]
         corner = begin + (s * 0.0095, -0.004, 0.0005)
         parts.tube("metal", np.array([begin, begin + (s * 0.005, 0.0005, 0.0006), corner]) + at, [0.0012, 0.0015, 0.0014], 8, tint=gold, number=0.22, **k)
         line = np.array([corner, corner * 0.5 + over * 0.5 + (s * 0.003, 0, 0.0006), over, (over + behind) / 2 + (0, -0.001, 0.0045), behind])

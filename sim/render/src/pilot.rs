@@ -33,6 +33,8 @@ const LOOKED_AT_LOW: f32 = 1.2;
 /// His eyes over the ground, and how near the camera may come to them before he is not drawn [m].
 const EYES: f64 = 1.66;
 const INSIDE: f32 = 0.22;
+/// He carries his head a little bowed, as in nearly all of his photos, and looks out from under his brows [rad].
+const BOWED: f64 = 0.11;
 
 /// As in shaders/pilot.wgsl.
 #[repr(C)]
@@ -95,7 +97,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
             let flat = way.cross(up).normalize_or(Vec3::X);
             let across = flat * c + flat.cross(way) * s;
             // They shine as one head of hair, not each for itself
-            let normal = across.cross(way) * 0.35 + up * 0.65;
+            let normal = across.cross(way) * 0.45 + up * 0.55;
             for side in [-1.0, 1.0] {
                 let place = *p + across * (side * half * (1.0 - 0.75 * v * v));
                 let small = |v: Vec3, scale: f32| v.to_array().map(|x| (x * scale).clamp(-32767.0, 32767.0).round() as i16);
@@ -106,7 +108,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
                     place: [x, y, z, 0],
                     normal: [n[0], n[1], n[2], 0],
                     uv: [if side > 0.0 { 65535 } else { 0 }, (v * 65535.0) as u16],
-                    tint: [tint[0], tint[1], tint[2], 128 + layer / 2],
+                    tint: [tint[0], tint[1], tint[2], 77 + (layer as u32 * 178 / 255) as u8],
                     what: [HAIR, turns, loose, own],
                     moved: [w[0], w[1], w[2], 0],
                 });
@@ -233,7 +235,7 @@ impl Manner {
         // What is only a little aside he sees with his eyes alone
         let share = |a: f64, free: f64| a.signum() * (a.abs() - free).max(0.0);
         self.head[0].follow((share(left, 0.10) * 0.92).clamp(-1.05, 1.05), 4.5 * quick, dt);
-        self.head[1].follow((share(up, 0.06) * 0.85).clamp(-0.60, 0.60), 4.5 * quick, dt);
+        self.head[1].follow((share(up, 0.06) * 0.85 - BOWED).clamp(-0.60, 0.60), 4.5 * quick, dt);
         for (k, want) in [left, up].into_iter().enumerate() {
             let want = (want - self.head[k].at).clamp([-0.55, -0.30][k], [0.55, 0.38][k]);
             self.eyes[k] += (want - self.eyes[k]).clamp(-9.0 * whole.min(1.0), 9.0 * whole.min(1.0));
