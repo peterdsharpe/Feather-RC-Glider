@@ -26,7 +26,7 @@ window.FeatherSimulator = (function () {
   class Flight {
     constructor(box, { design, kit, ended }, sim, canvas, card, table) {
       Object.assign(this, { box, design, kit, ended, sim, canvas, card, table });
-      this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
+      this.prefs = read('prefs', { view: 'chase', help: 2, sound: true, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
       this.dihedral = (design.params || {}).wing_dihedral;
       this.never = ((design.package || {}).never || {}).speed; // [m/s at sea level] Never faster, as the Summary has it
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
@@ -47,6 +47,7 @@ window.FeatherSimulator = (function () {
       for (const k of ['air', 'wind', 'forces', 'trail']) this.showIn(k, this.prefs[k]);
       sim.set_weather(JSON.stringify(this.weather));
       this.view(this.prefs.view);
+      this.noise(this.prefs.sound);
       this.prepare();
       this.resized();
       box.scrollIntoView({ block: 'start' });
@@ -241,7 +242,7 @@ window.FeatherSimulator = (function () {
       if (!this.sim.due(now)) return;
       const began = performance.now(), dt = Math.min((now - (this.last || now)) / 1000, 0.1);
       this.last = now;
-      if (this.left) { this.left = 0; this.box.scrollIntoView({ block: 'start' }); this.stage.focus({ preventScroll: true }); } // Back from another tab of the page: the keys are the flight's again
+      if (this.left) { this.left = 0; this.box.scrollIntoView({ block: 'start' }); this.stage.focus({ preventScroll: true }); if (this.prefs.sound) this.sound.start(); } // Back from another tab of the page: the keys are the flight's again
       this.resized();
       const u = this.controls.update(dt, what => this.act(what)), running = !this.ready && !this.paused;
       if (this.setup) this.stepSetup();
@@ -370,7 +371,7 @@ window.FeatherSimulator = (function () {
         throw: () => this.throwIt(), launch: () => (this.ready ? this.throwIt() : this.prepare()),
         again: () => (this.ready ? this.throwIt() : this.prepare()),
         pause: () => this.pause(!this.paused), back: () => { this.goBack(5); if (!this.ready) this.pause(false); },
-        sound: () => this.noise(!this.sound.on), full: () => this.full(!this.before), view: () => this.view(VIEWS[(VIEWS.findIndex(v => v[0] === this.prefs.view) + 1) % 4][0]),
+        sound: () => this.noise(!this.prefs.sound), full: () => this.full(!this.before), view: () => this.view(VIEWS[(VIEWS.findIndex(v => v[0] === this.prefs.view) + 1) % 4][0]),
         fold: () => { const folded = this.box.classList.toggle('folded'), b = this.$('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
         leave: () => { this.lesson = null; this.shut(); this.help(this.prefs.help); for (const p of this.panes) p.show(this.paneOpen(p.id)); this.setWeather(read('weather', FIRST)); this.prepare(); },
         trim: () => this.trimTo(), close: () => this.shut(), mouse: () => this.flyByMouse(!this.controls.mouse.on),
@@ -402,7 +403,7 @@ window.FeatherSimulator = (function () {
       this.save();
     }
     showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); this.save(); }
-    noise(on) { if (on) this.sound.start(); else this.sound.stop(); const b = this.$('[data-do=sound]'); b.textContent = on ? 'Sound off' : 'Sound on'; }
+    noise(on) { this.prefs.sound = on; this.save(); if (on) this.sound.start(); else this.sound.stop(); this.$('[data-do=sound]').textContent = on ? 'Sound off' : 'Sound on'; }
     // The speed to fly at with the stick let go: the pilot's, or that of the build steps; of least sink where the help holds it, and in lessons about it
     get trimmed() { return this.trimSpeed || (this.helped === 2 || (this.lesson && this.lesson.least) ? this.known.least.V : TRIMMED * Math.sqrt(1.225 / this.t.density)); }
     // The elevator trim for it; what holds the speed by itself needs none
@@ -464,7 +465,8 @@ window.FeatherSimulator = (function () {
       }, { capture: true });
       on(document, 'keyup', e => { const k = e.key.toLowerCase(); controls.keyUp(k); if (k === 'b') this.rewinding = false; });
       on(window, 'blur', () => { controls.letGo(); this.rewinding = false; });
-      on(document, 'visibilitychange', () => { if (document.hidden) { controls.letGo(); this.pause(true); this.sound.wasOn = this.sound.on; this.sound.stop(); } else { this.last = 0; if (this.sound.wasOn) this.sound.start(); } });
+      on(document, 'visibilitychange', () => { if (document.hidden) { controls.letGo(); this.pause(true); this.sound.stop(); } else { this.last = 0; if (this.prefs.sound && !this.left) this.sound.start(); } });
+      on(document, 'pointerdown keydown', () => { if (this.prefs.sound && !this.sound.on && !this.left) this.sound.start(); }, { capture: true }); // Where the browser waited for it
       on(document, 'fullscreenchange', () => { if (!document.fullscreenElement) this.full(false); });
       on(document, 'pointerlockchange', () => {
         const on = controls.mouse.on = document.pointerLockElement === stage;
