@@ -9,8 +9,8 @@ window.FeatherSimulator = (function () {
   const TRIMMED = 3;
   // The control modes: who holds the airplane, the pilot or the help (sim/app/src/assist.rs)
   const HELP = [
-    ['None', 'Your sticks move the tail directly, as on the real transmitter.'],
-    ['Damped', 'As the real airplane with its gyro switched on: it calms gusts and swoops. It does not level the wings.'],
+    ['None', 'Your sticks move the tail directly, as on the real transmitter. Key T.'],
+    ['Damped', 'As the real airplane with its gyro switched on: it calms gusts and swoops. It does not level the wings. Key T.'],
     ['Aided', 'Let go, and it glides straight and level by itself. Left and right set the bank, up and down the speed.'],
   ];
   const GYRO = 65; // The sensitivity of its gyro (sim/flight/src/gyro.rs)
@@ -550,7 +550,7 @@ window.FeatherSimulator = (function () {
         else if (!once) return;
         else if (view) this.view(view[0]);
         else if (k === 'enter') this.act('again');
-        else if (k === 'p') this.act('pause'); else if (k === 'v') this.act('view'); else if (k === 'm') this.act('full'); else if (k === 'n') this.act('sound'); else if (k === 't') this.trimTo(); else if (k === 'c') this.act('mouse');
+        else if (k === 'p') this.act('pause'); else if (k === 'v') this.act('view'); else if (k === 'm') this.act('full'); else if (k === 'n') this.act('sound'); else if (k === 't') this.help(this.helped === 1 ? 0 : 1); else if (k === '/') this.trimTo(); else if (k === 'c') this.act('mouse');
         else if (k === 'x') controls.throttle = 0; else if (k === 'z') controls.throttle = 1;
         else if (k === 'r') this.act('air'); else if (k === 'f') this.act('forces'); else if (k === 'k') this.act('keys');
         else if (k === 'h') this.over.hidden = !this.over.hidden;
