@@ -692,7 +692,7 @@ def _first_flight(params, perf, hands_off=None) -> list:
         "Use power only once the glide is trimmed: half throttle, a few seconds, from the same launch; longer once the motor stays cool.",
         f"The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['never']:.1f}, or what the D-box's twist test allows.{pull} Nothing on board measures speed.",
         *([] if params.get("motor_down") is None else [
-            *([f"The mix, 50 m up, wings level, trimmed for {mix['from_speed']:.0f} m/s, the stick let go: open the throttle to {mix['throttle']:.0%} in 5 s. Pass: the nose rises to some {mix['peak']:.0f} deg, and settles near {mix['nose']:.0f}.",
+            *([f"The mix, 50 m up, wings level, trimmed for {mix['from_speed']:.0f} m/s, the stick let go: open the throttle to {mix['throttle']:.0%} in 5 s. Pass: the nose rises to some {mix['peak']:.0f} deg, and settles near {5 * round(mix['nose'] / 5)}.",
                "It does not rise, or the speed builds up: throttle closed, pull gently, and take 0.5 deg off the mix. Only if it rises past 45 deg, add 0.5."] if mix else []),
             "The motor's side: 60% throttle, high up, the stick centered. Which way does it turn? Pass: straight for 5 s. If not, and only if it glides straight, land and shim the motor.",
             f"Climb at 60% throttle. At full power{gusts} it does not hold itself: it goes over unless you fly it." + (" Close the throttle over 2 s." if mix else "") + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
