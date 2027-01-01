@@ -823,64 +823,6 @@
       chart(plotDiv(div), { xtitle: 'Bank angle [deg]', panels, panelPx: narrow() ? 160 : 190 });
       div.insertAdjacentHTML('beforeend', `<p class="meta">Banked glides, each at its own speed of least sink below the stall, trimmed by elevator and rudder, circling about the center of an Allen thermal 30 m up: midday w* = ${f(c.midday.thermal && c.midday.thermal.w_star, 1)} m/s (peak updraft ${f(c.midday.thermal && c.midday.thermal.w_peak, 2)} m/s), early morning w* = ${f(c.early_morning.thermal && c.early_morning.thermal.w_star, 1)} m/s (peak ${f(c.early_morning.thermal && c.early_morning.thermal.w_peak, 2)} m/s). The radius axis is logarithmic. ${circlingEndText(c, 'The')} No limit is set on the sideslip here; the optimizer's own 25° turn flies at the speed that holds it within ${TURN_SIDESLIP_MAX}°, there ${f(Math.abs(get(d, 'performance', 'turn_sideslip')), 1)}°.</p>`);
     });
-
-    block(el, '<h2>Airfoil polars</h2>', div => {
-      const af = d.airfoil;
-      if (!af) { div.insertAdjacentHTML('beforeend', na(d, 'airfoil', 'The airfoil polars')); return; }
-      const grid = document.createElement('div');
-      grid.className = 'grid2';
-      div.appendChild(grid);
-      const dashes = { 9: 'solid', 7: 'dash', 5: 'dot' };
-      const ncs = Object.keys(af.wing).sort((a, b) => b - a);
-      const alpha = af.alpha;
-      const one = (title, xtitle, xs, ys, names, labelsAtEnd, dash = []) => {
-        const box = document.createElement('div');
-        grid.appendChild(box);
-        const traces = xs.map((x, k) => line(x, ys[k], t.a, { name: names[k], line: { color: t.a, width: k === 0 ? 2.4 : 1.6, dash: dash[k] || 'solid' } }));
-        const labels = labelsAtEnd ? ys.map((y, k) => ({ xs: xs[k], ys: y, text: names[k], color: t.a })) : [];
-        chart(plotDiv(box), { xtitle, panels: [{ title, traces, labels }], panelPx: 260, mr: labelsAtEnd ? (narrow() ? 70 : 84) : 16 });
-        return box;
-      };
-      const cl = ncs.map(n => af.wing[n].CL), cd = ncs.map(n => af.wing[n].CD);
-      const names = ncs.map(n => `n<sub>crit</sub> ${n}`);
-      const dl = ncs.map(n => dashes[n]);
-      one(`Wing section C<sub>l</sub> [–], Re ${f(af.Re / 1e3, 1)}k`, 'Angle of attack [deg]', ncs.map(() => alpha), cl, names, true, dl);
-      const endurance = ncs.map((n, k) => cl[k].map((c, j) => (ok(c) && ok(cd[k][j]) && c > 0 ? Math.pow(c, 1.5) / cd[k][j] : null)));
-      one('Wing section C<sub>l</sub><sup>1.5</sup>/C<sub>d</sub> [–]', 'Section lift coefficient C<sub>l</sub> [–]', cl, endurance, names, true, dl);
-      const vt = af.vtail;
-      one(`V-tail section C<sub>l</sub> [–], Re ${f(vt.Re / 1e3, 1)}k`, 'Angle of attack [deg]', [alpha], [vt.CL], ['tail'], false);
-      one('V-tail section C<sub>d</sub> [–]', 'Section lift coefficient C<sub>l</sub> [–]', [vt.CL], [vt.CD], ['tail'], false);
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Section polars from NeuralFoil (model "medium", as AeroBuildup uses it), each at one Reynolds number: the wing's at Re = ${f(af.Re / 1e3, 1)}k, that of its mean aerodynamic chord at the optimizer's minimum-sink speed (${f(get(d, 'performance', 'speed'), 2)} m/s); the V-tail's at Re = ${f(vt.Re / 1e3, 1)}k, the wing's scaled by the ratio of their mean chords. AeroBuildup assumes n<sub>crit</sub> = 9; 5 and 7 stand for a more turbulent sky.</p>`);
-    });
-
-    block(el, '<h2>Spanwise loads</h2>', div => {
-      const s = d.spanwise;
-      if (!s) { div.insertAdjacentHTML('beforeend', na(d, 'spanwise', 'The spanwise loads')); return; }
-      const cases = [['min_sink', 'min sink', 'solid'], ['slow', `slow (${speedRatios(d)[0]}× speed)`, 'dash']].filter(c => s[c[0]]);
-      const half = (get(d, 'performance', 'span') || 1) / 2;
-      const se = get(d, 'geometry', 'spar_end');
-      const spar = ok(se) ? [vline(se * half, t.ctx, 'dash')] : [];
-      const panels = [
-        {
-          title: 'Section C<sub>l</sub> and NeuralFoil C<sub>l,max</sub> (thin) [–]',
-          traces: cases.flatMap(([k, n, dash]) => [line(s[k].distance_from_root, s[k].CL, t.a, { name: `${n}: C_l`, line: { color: t.a, width: 2.2, dash } }), line(s[k].distance_from_root, s[k].CL_max, t.a, { name: `${n}: C_l,max`, line: { color: t.a, width: 1, dash }, opacity: 0.6 })]),
-          labels: cases.map(([k, n]) => ({ xs: s[k].distance_from_root, ys: s[k].CL, text: n, color: t.a })), shapes: spar,
-        },
-        {
-          title: 'Stall margin C<sub>l,max</sub> − C<sub>l</sub> [–]',
-          traces: cases.map(([k, n, dash]) => line(s[k].distance_from_root, s[k].stall_margin, t.a, { name: n, line: { color: t.a, width: 2.2, dash } })),
-          labels: cases.map(([k, n]) => ({ xs: s[k].distance_from_root, ys: s[k].stall_margin, text: n, color: t.a })), shapes: spar.concat([hline(0, t.ctx, 'solid')]),
-          ann: ok(se) ? [label(se * half, 0, 'spar ends', t.ink2, { yref: 'domain', yanchor: 'bottom', xanchor: 'right', xshift: -4 })] : [],
-        },
-      ];
-      if (cases.every(([k]) => s[k].lift_per_span)) panels.push({
-        title: 'Lift per span [N/m]',
-        traces: cases.map(([k, n, dash]) => line(s[k].distance_from_root, s[k].lift_per_span, t.a, { name: n, line: { color: t.a, width: 2.2, dash } })),
-        labels: cases.map(([k, n]) => ({ xs: s[k].distance_from_root, ys: s[k].lift_per_span, text: n, color: t.a })), shapes: spar,
-      });
-      chart(plotDiv(div), { xtitle: 'Distance from the root along the span [m]', panels, panelPx: narrow() ? 170 : 200, x: { range: [0, half] } });
-      div.insertAdjacentHTML('beforeend', '<p class="meta">LiftingLine ("medium") on the trimmed airplane; the stall margin is smoothed over half a chord.</p>');
-    });
   };
 
   // Stability and control
