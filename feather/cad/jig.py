@@ -406,8 +406,8 @@ def _pieces(strip: Strip, keep_clear, z0) -> list:
         p = np.array([x, y])
 
         def poly(a, length, grow):
-            pts = [p - d * 0.01 - n * (a / 2 + grow), p + d * (length + grow) - n * (a / 2 + length * flare + grow),
-                   p + d * (length + grow) + n * (a / 2 + length * flare + grow), p - d * 0.01 + n * (a / 2 + grow)]
+            pts = [p - d - n * (a / 2 + grow), p + d * (length + grow) - n * (a / 2 + length * flare + grow),
+                   p + d * (length + grow) + n * (a / 2 + length * flare + grow), p - d + n * (a / 2 + grow)]
             return [(q[0], q[1], z0 - 1) for q in pts]
 
         tongue = _prism(poly(tongue_root, key, 0), (0, 0, z_top))
@@ -415,9 +415,8 @@ def _pieces(strip: Strip, keep_clear, z0) -> list:
         big = 4000.0
         half = [p - n * big, p + n * big, p + n * big - d * big, p - n * big - d * big]  # Inboard of the cut
         inboard = _prism([(q[0], q[1], z0 - 1) for q in half], (0, 0, z_top))
-        piece = rest.intersect(inboard).fuse(rest.intersect(tongue))
-        pieces.append(_clean(piece.clean()))
-        rest = rest.cut(inboard).cut(socket)
+        pieces.append(_clean(rest.intersect(inboard.fuse(tongue)).clean()))
+        rest = rest.cut(inboard.fuse(socket))
     pieces.append(_clean(rest.clean()))
     return pieces
 
@@ -515,11 +514,11 @@ def _lipped(x_center, z_bottom, z_top, half_width, lip_front, lip_back, lip):
     if lip_back is not None:
         pts += [(x1, z_top + lip), (x_center + lip_back, z_top + lip), (x_center + lip_back, z_top)]
     else:
-        pts += [(x1, z_top), (x1 - 1e-3, z_top), (x1 - 2e-3, z_top)]
+        pts += [(x1, z_top)]
     if lip_front is not None:
         pts += [(x_center + lip_front, z_top), (x_center + lip_front, z_top + lip), (x0, z_top + lip)]
     else:
-        pts += [(x0 + 2e-3, z_top), (x0 + 1e-3, z_top), (x0, z_top)]
+        pts += [(x0, z_top)]
     return np.array(pts)
 
 
@@ -553,9 +552,10 @@ def _rests(params, rails) -> list:
 def _cradle(params, rails) -> Strip:
     """The D-box's cradle (A, A'): `_cradle_sections`' at the root, the ribs and the planform's breaks, cut at the root by
     the plane of symmetry; across its shelf, which the sheets leave open, a notch at each riblet (`TICK`)."""
-    ys = np.union1d(rib_stations(params), geo.wing_breaks(params) * half_span(params))
+    ys = np.unique(np.round(np.r_[rib_stations(params), geo.wing_breaks(params) * half_span(params)], 6))  # (A break at a rib once)
     sections = [_cradle_section(params, y, rails) for y in ys]
-    strip = Strip("jig_cradle", np.r_[-10.0, ys], [sections[0]] + sections, [_root_cutter(params)])
+    sections[0] = sections[0] + (sections[0] - sections[1]) * 10.0 / (ys[1] - ys[0])  # Straight on past the plane of symmetry, with no bend where the cut is
+    strip = Strip("jig_cradle", np.r_[ys[0] - 10.0, ys[1:]], sections, [_root_cutter(params)])
     for y in _builtup().riblet_stations(params):
         x, z = (float(np.interp(y, strip.y, [s[-1, k] for s in strip.sections])) for k in (0, 1))  # The shelf's front edge
         strip.slots.append(cq.Solid.makeBox(CRADLE_MARGIN + 0.5, TICK[0], 20.0, cq.Vector(x - 1, y - TICK[0] / 2, z - TICK[1])))
@@ -629,7 +629,7 @@ def _nose_gauge(params, i) -> cq.Solid:
         edge += [(-NOSE_WALL, z), (1 - NOSE_WALL, z - 0.3 * pitch), (-NOSE_WALL, z - 0.6 * pitch)]
     edge += [(-NOSE_WALL, lo), (NOSE_REACH, lo)]
     slot = [*zip(x[::-1], bottom[::-1]), *zip(x[1:], top[1:])]
-    pts = st.to_half(np.array(edge + slot))
+    pts = _builtup()._decimate(st.to_half(np.array(edge + slot)))
     return _prism([(q[0], y, q[1]) for q in pts], (0, GAUGE_THICKNESS, 0))
 
 
@@ -733,7 +733,8 @@ def _cradle_section(params, y, rails=()) -> np.ndarray:
         side = -1 if params["wing_construction"] == "H" else 1
         x_end = float(geo.spar_x(params, y / half_span(params))) * MM + side * spar_member_width(params, y) / 2
         x_end = min(x_end, float(np.interp(y, rails[0].y, rails[0].x_extent()[:, 0])) - CLEAR)
-        xs = x[0] + (x_end - x[0]) * (1 - np.cos(np.linspace(0, np.pi / 2, wing.n_points)))
+        s = np.linspace(0, 1, wing.n_points)
+        xs = x[0] + (x_end - x[0]) * (0.15 * s + 0.85 * (1 - np.cos(np.pi / 2 * s)))  # Closer at the nose, but no closer than can be printed
         zs = np.interp(xs, x, zl)
         aft = [(xs[-1], z0)]
     else:
@@ -761,7 +762,7 @@ def _joining_root(params) -> cq.Solid:
     halves' root tabs side by side in the plane of symmetry, their floor at the tabs' feet."""
     z_floor = datum_z(params) / np.cos(np.radians(dihedral(params)))
     front, rear = rib_tabs(params)[0]
-    x0, x1 = front[0] - RAIL_WALL, rear[1] + RAIL_WALL
+    x0, x1 = front[0] - FIT_LENGTH / 2 - RAIL_WALL, rear[1] + FIT_LENGTH / 2 + RAIL_WALL
     body = cq.Solid.makeBox(x1 - x0, 2 * JOIN_FOOT, V_BASE, cq.Vector(x0, -JOIN_FOOT, z_floor - V_BASE))
     half = rib_sheet(params) + FIT / 2
     for a, b in (front, rear):
