@@ -207,7 +207,7 @@ async function fly() {
     for (let k = 0; k < 200 && !$('[data-copy]'); k++) await wait(0.05);
     out.fails.push([$('#fly [data-say]').textContent, $('[data-copy]').dataset.copy, !!$('.fly.flying')]); $('[data-copy]').remove();
   }
-  window.standInFails = 'lost'; $('#fly [data-start]').click(); await wait(1); out.lost_early = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent, !!$('[data-copy]')];
+  window.standInFails = 'lost'; $('#fly [data-start]').click(); for (let k = 0; k < 200 && $('#fly [data-start]').hidden; k++) await wait(0.05); out.lost_early = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent, !!$('[data-copy]')];
   Explorer.TABS.fly($('#fly'));
   // A file that does not come, and a tab that is left, while the simulator is being made: nothing of it is left
   window.standInFails = null; const made = window.standIn, append = document.head.append;
