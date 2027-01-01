@@ -7,6 +7,9 @@ import pytest
 
 cq = pytest.importorskip("cadquery")
 
+from OCP.BRepMesh import BRepMesh_IncrementalMesh  # noqa: E402
+from OCP.BRepTools import BRepTools  # noqa: E402
+
 from feather import design as d, drawings, hardware as hw  # noqa: E402
 from feather.cad import assembly, package  # noqa: E402
 from feather.cad.parts import SolidPart, StockPart  # noqa: E402
@@ -14,14 +17,15 @@ from feather.cad.parts import SolidPart, StockPart  # noqa: E402
 EDGE, FACE, LINE = 0.1, 0.05, 1e3 * hw.print_wall_min  # [mm, mm^2, mm]
 GLUE = 0.1  # Two parts reach into each other by no more, in the mean over where they do [mm]: glue, a strip pressed into balsa, or a rib's square edge on a swept strip
 # {start of a part's name: why}. Keep these short: a name here hides every later fault of that kind in the part
-SEVERAL = dict(film_top="a film is drawn as a surface", motor_bolts="four bolts", plate_screws="two screws", shell_screws="three screws", cell_band="a loop of straight strands")
+SEVERAL = dict(film_top="a film is drawn as a surface", motor_bolts="four bolts", plate_screws="two screws", shell_screws="two screws", propeller_pins="two pins", battery_velcro="two patches")
 SMALL = dict(
     te_splice="its corners and ends are sanded to nothing", rib_cap="its aft end is sanded to a feather", le_strip="a groove for a rod of 0.5 mm", jig_nose_gauge="a nose of 0.5 mm radius",
+    hatch_="tape of 0.05 mm", cell_tongue="tape of 0.05 mm", belly_glass="a ply, drawn 0.04 mm thick",
     jig_cradle="a joint across a wing's surface of many strips", jig_rest_te="a pocket that runs out at its top")
 INSIDE = {("le_strip", "dbox"): "sanded to the sheets once it is glued", ("le_strip", "rib"): "as the sheets",
           ("dbox", "rib_cap"): "pressed into the sheet over the spar caps", ("dbox", "rib_joint"): "as the caps",
           ("rib_cap_00", "spar_cap"): "the strip turns from the leaning rib's edge flat onto the spar cap"}
-TO_MEND = ("pod_", "hatch_", "cell_tongue", "brick_lead", "vtail_mount", "vtail_strap")  # Parts that do not pass yet: take a name out once it does
+TO_MEND = ("vtail_mount", "vtail_strap")  # Parts that do not pass yet: take a name out once it does
 
 
 def named(name, listed):
@@ -73,8 +77,10 @@ def test_no_slivers(parts, shapes):
 
 
 def mesh(shape, tolerance=0.02):
-    """(vertices, triangles), the vertices of neighbouring faces merged."""
-    points, triangles = shape.tessellate(tolerance, 0.2)
+    """(vertices, triangles) within `tolerance` [mm] of the shape, the vertices of neighbouring faces merged."""
+    BRepTools.Clean_s(shape.wrapped)
+    BRepMesh_IncrementalMesh(shape.wrapped, tolerance, False, 0.2)  # CadQuery's own takes the tolerance as a share of each edge's length: a third of a millimeter on the pod's shell
+    points, triangles = shape.tessellate(1.0, 0.2)  # (As it is: no finer one is asked for)
     points = np.array([p.toTuple() for p in points])
     _, first, index = np.unique(points.round(5), axis=0, return_index=True, return_inverse=True)
     triangles = index.reshape(-1)[np.array(triangles)]
