@@ -78,9 +78,11 @@ propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
 # with the shaft 9 deg down and the pod 5 deg up (slender-wing lift and
 # its cross-flow, C_N = pi/2 AR a + 2 sin^2 a, 0.5 cm^2) and their friction.
 folding_propeller_mass = 4.2e-3 + 0.5e-3
-# A design with its own propeller (`feather.blades`) has HyperFlight's blades in proportion to their area, and a spinner printed in one piece with its yoke and its
-# hub: 1.5 g of solid PETG with a wall of 0.8 mm (1,214 mm^3, by feather/cad/pod.py, `_spinner`), 0.15 of hub, two steel pins of 1.5 x 8 mm, 0.2, and glue
-folding_blades_mass, folding_yoke_mass = 1.8e-3, 1.9e-3
+# A design with its own propeller (`feather.blades`) has HyperFlight's blades in proportion to their area (no seller gives a smaller pair's mass), and a spinner printed in one piece with its yoke and its
+# hub: 2.29 g of solid PETG (feather/cad/pod.py, `_spinner`), two steel pins of 1.5 x 6.6 mm, 0.18, and glue, 0.03. Their center of mass is so far behind the motor's face
+folding_blades_mass, folding_yoke_mass, folding_yoke_x = 1.8e-3, 2.5e-3, -9.7e-3
+folding_pin_x = -4.2e-3  # Of the blades' pins
+folding_propeller_x = -0.5e-3  # Of the whole of HyperFlight's, folded: 2.4 g of spinner at -9 mm, 1.8 g of blades at +13, 0.5 g of hub at -12
 folding_propeller_drag_area = 0.6e-4
 # Of the pod, what AeroBuildup's smooth body leaves out: the air drawn through it to cool the motor and the ESC, which enters at the
 # spinner's holes and leaves at the pushrods' notch (some 0.3 cm^2 of stream, stopped inside: up to twice that in drag, but at a
@@ -96,9 +98,10 @@ wing_drag_coefficient_in_climb = 0.02
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the tail's in `tail_mount`; the rods' friction
 # along their length as on a thin cylinder. Their sum is likely 2.4 cm^2, between 1.6 and 3.5
 exposed_drag_areas = dict(
-    # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
-    # 0.6: at its length's Re of 13,000 the flow leaves its rear). The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
-    wing_mount=0.5e-4,
+    # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut six times as long as it is thick, rounded in front and closing to an upright edge: slice by slice 0.28 by
+    # Hoerner's data to 0.44 by NeuralFoil, at its length's Re of 15,000 (`feather.review.decisions.pylon_tails`), and the sleeve's friction. Its tail sloped down to the boom until
+    # 2027-01-01, and it had 0.5. In a turn at 10 deg of sideslip it has 1.3 by NeuralFoil, which no model counts. The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
+    wing_mount=0.4e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
     # The V-tail's trailing edges, 0.55 mm thick where the model's NACA 0003 has 0.06: Hoerner's base drag, 0.135 Cf^(-1/3) (h / c)^(4/3) with both faces'
@@ -129,6 +132,7 @@ battery_mass = 4.61e-3  # [2023]
 battery_size = (38e-3, 12e-3, 7e-3)  # Of the Lectron Pro 160 mAh, which is similar [Buzzard]
 battery_capacity = 150e-3 * 3600  # Coulombs (150 mAh)
 battery_voltage_nominal = 3.7
+battery_voltage_full = 4.2  # Of a fresh LiPo cell
 battery_resistance = 0.15  # Estimated: new 1S packs of 150-260 mAh measure 0.1-0.2 ohm
 battery_usable_fraction = 0.8  # Of the rated capacity, to leave margin for age and cold: an estimate
 # Or a 1S LiPo cell whose capacity the optimizer sizes (params["battery_capacity"] [C]), after 33 cells sold for
@@ -198,9 +202,9 @@ pod_mass = 5.5e-3
 # On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (1.9 g) and the block in the wing (0.9) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
 mounts_growth_mass, pod_shell_fittings_mass = 0.9e-3, 0.2e-3  # With them the mounts are the CAD's 5.7 g, and the wires 0.85
-# Where those are (feather/cad on wing A): the pylon (2.06 g) and the block in the wing (0.59) stay with the wing, so far ahead of its spar; the motor's plate and mount (1.26), the
+# Where those are (feather/cad on wing A): the pylon (2.06 g) and the block in the wing (0.60) stay with the wing, so far ahead of its spar; the motor's plate and mount (1.26), the
 # brick's tray with the cell's slot (1.77) and the wires (0.86) go with the pod, so far behind x_nose
-wing_mount_mass, wing_mount_x_spar, pod_mounts_x = 2.65e-3, -17.5e-3, 39.8e-3
+wing_mount_mass, wing_mount_x_spar, pod_mounts_x = 2.66e-3, -17.1e-3, 39.8e-3
 wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
@@ -449,6 +453,7 @@ vtail_rear_taper, vtail_rear_thickness = 10e-3, 0.5e-3
 # lift is a tenth too high. Its drag is below the measured by 0.02, most of it those plates' square front edges (judged): a tenth more.
 vtail_section_n_crit, vtail_section_lift, vtail_section_drag = 4.0, 0.9, 1.1
 ruddervator_gap = 1e-3  # Clearance around moving parts, total
+vtail_hinge_tape_width, vtail_bevel = 6e-3, 30.0  # [m] Of the clear tape on the hinge; [deg] of the ruddervator's leading edge, from the sheet's normal, back from the taped face (judged: 5 past the travel)
 
 ##### The wing constructions of feather.constructions (2026-12-27): A, A' (built up), H (hybrid), B', B (molded).
 # Sources (read 2026-12-27):
@@ -562,6 +567,7 @@ glass_ply = dict(areal_density=45e-3, thickness=0.027e-3, youngs_modulus=14e9, s
 # What to buy for each skin (`glass_ply`, `carbon_tissue`, `vtail_skins`): its dry weight [kg/m^2], its name, and more.
 skin_cloths = dict(glass=(25e-3, "E-glass, style 106", "plain weave, 0.75 oz/yd^2"), carbon=(20e-3, "carbon spread tow", "+-45 deg"),
                    carbon_tissue=(17e-3, "carbon tissue", "a veil, 0.5 oz/yd^2"))
+light_glass = f"{1e3 * skin_cloths['glass'][0]:.0f} g/m^2 glass"  # In the texts: on the brace's edges too, between its aluminium and the carbon
 # Carbon tissue (non-woven veil), about 17 g/m^2 (0.5 oz/yd^2), vacuum-bagged in about its weight of resin, as
 # Bauer's molded wings (precedents.md). Its modulus is an assumption, the napkin's (2 GPa), to measure: a
 # random-mat laminate at Vf of about 0.15 might reach 5-10 GPa. Shear modulus as isotropic, nu 0.33.

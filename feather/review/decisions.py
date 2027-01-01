@@ -21,14 +21,15 @@ CARDS = {
 
 def short(params: dict, perf: dict) -> dict:
     """{id: (title, value, the reason in one sentence)} of every decision, from the design's own numbers."""
-    from feather import constructions, structure
+    from feather import blades, constructions, structure
     from feather import geometry as geo
     from feather import hardware as hw
-    from feather.cad import builtup, tail
+    from feather.cad import builtup, pod, tail
     from feather.review.tail import cut, mount
 
     p, q, mm, g = params, perf, 1e3, 1e3
     toed, rear = cut(p, q), mount(p, q)
+    inches = pod.in_inches(p)
     stock, ribs = constructions.settings_of(p), len(p["wing_station_eta"]) - 1
     share = lambda key: 100 * max((1 - m) / (1 + m) for m in q[key])  # noqa: E731  (`constructions._margin`'s form)
     brace, root, tip = builtup._brace(p), geo.wing_airfoil_at(p, 0.0), geo.wing_airfoil_at(p, 1.0)
@@ -39,9 +40,9 @@ def short(params: dict, perf: dict) -> dict:
         "motor": ("Motor or hand launch", f"A motor: {climb:.1f} of {g * q['mass']:.1f} g with its propeller and cell",
                   "It climbs on its own, so no part has to survive a discus launch. No trade between the two was computed."),
         "motor-choice": ("Motor", f"Happymodel EX1103, {hw.motor_kv} rpm/V, {grams('motor'):.2f} g",
-                         f"On hand and sold with the receiver; at full throttle the airplane climbs {q['climb_rate']:.2f} m/s on it, just over the 1.5 m/s asked."),
-        "propeller": ("Propeller", f"Folding, 5.5 × 3.3 in, {grams('propeller'):.1f} g with its spinner and hub",
-                      f"Folded it has {1e4 * hw.folding_propeller_drag_area:.1f} cm² of drag area; the rigid one sold with the motor has {1e4 * hw.propeller_drag_area:.0f}, and no brake to stop it."),
+                         f"On hand and sold with the receiver; at full throttle the airplane climbs {q['climb_rate']:.2f} m/s on it."),
+        "propeller": ("Propeller", f"Folding, {inches[0]:.3g} × {inches[1]:.3g} in, {grams('propeller'):.1f} g with its spinner",
+                      f"Small and of low pitch, so that the motor turns fast, where it wastes less; folded it has {1e4 * float(blades.folded_drag_area(p)):.1f} cm² of drag area; the rigid one sold with the motor has {1e4 * hw.propeller_drag_area:.0f}, and no brake to stop it."),
         "battery": ("Cell", f"1S LiPo, {p['battery_capacity'] / 3.6:.0f} mAh, {grams('battery'):.1f} g",
                     f"A size that several makers sell, held while the rest was optimized; one charge climbs {q['total_ascent']:.0f} m at full throttle where 300 m was asked."),
         "brick": ("Receiver, speed controller, servos, gyro", f"One board, {hw.brick_name}, {grams('brick'):.1f} g",
@@ -188,6 +189,7 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
     V_D, speeds = structure.AEROELASTIC_MARGIN * q["dive_speed"], "0.9, 1, 1.1, 1.25, 1.4, 1.55, 1.7 and 2 V₀"
     L = Limit
     P, H, M, A, W, T = "Performance", "Handling", "Airfoil model", "Shape of the wing", "Strength and stiffness of the wing", "Tail and boom"
+    tip_least = geo.vtail_least_chords(params)  # [m]
     rows = dict(
         LD=L(P, "Glide ratio in every glide and in the turn", f"≥ {s.LD_min:.0f}", f"{LD:.2f} at 2 V₀", "what the designer calls an airplane: usable over a wide speed range", "asked", 0.1, "6 → 5.9"),
         climb_rate=L(P, "Climb at full throttle", f"≥ {s.climb_rate_min:.1f} m/s", f"{q['climb_rate']:.2f} m/s", "CS 22.65: 360 m in 4 minutes", "rule", 0.1, "1.5 → 1.4 m/s"),
@@ -247,6 +249,8 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         vtail_sheet_strength=L(T, "Tail panels in bending and torsion", "the tail stalled at the dive speed × 1.5", f"{100 * max(q['vtail_sheet_loads']):.0f}% used", "CS 22.337 and 22.303", "rule"),
         vtail_root=L(T, "Room at the tail’s root for the adapter’s tabs", "≥ 0", "holds", "geometry", "physics"),
         vtail_ruddervators_clear=L(T, "Ruddervators clear of each other at full throw", "≥ 1 mm", "holds", "geometry", "physics"),
+        vtail_tip_ruddervator=L(T, "Ruddervator at its tip: room for the hinge’s tape and the sanded rear", f"≥ {1e3 * tip_least[0]:.0f} mm", f"{1e3 * (1 - params['vtail_hinge_fraction']) * params['vtail_chords'][-1]:.0f} mm", "what can be cut, sanded and taped", "physics"),
+        vtail_tip_fixed=L(T, "Fixed part at its tip: room for the tape and the rounded front", f"≥ {1e3 * tip_least[1]:.0f} mm", f"{1e3 * params['vtail_hinge_fraction'] * params['vtail_chords'][-1]:.0f} mm", "what can be cut, sanded and taped", "physics"),
         tail_reversal=L(T, "Reversal speed of the ruddervators", f"≥ {V_D:.1f} m/s", f"{q['tail_reversal_speed']:.0f} m/s", "CS 22.629", "rule"),
         tail_divergence=L(T, "Divergence of the tail’s panels", f"none up to {V_D:.1f} m/s", "none", "CS 22.629", "rule"),
         tail_roll=L(T, "The tail rolling the boom over", f"none up to {V_D:.1f} m/s", f"{q['tail_roll_divergence_speed']:.0f} m/s", "CS 22.629", "rule"),
@@ -371,6 +375,44 @@ def _boom_twist(params: dict, perf: dict) -> dict:
     stalled = wing_mount.loads(params, perf["dive_speed"])["pitch"]
     return dict(strength=max(index.values()), stalled=stalled, stalled_strength=max(index["axial_strength"], index["buckling"]) * stalled / boom[asked]["bending_moment"],
         rudder=asked, twist=perf["boom_twist"], travel=hw.ruddervator_travel, at_travel=perf["boom_twist"] * torques[hw.ruddervator_travel] / torques[asked])
+
+
+def pylon_tails(params: dict, perf: dict) -> dict:
+    """
+    The pylon behind the wing's seat, as it is, upright to the height of the ribs and closing to an edge, and as it was before, cut by a slope from under the seat down to the boom:
+    {name: the drag area [cm^2] of the whole strut between boom and wing by NeuralFoil, slice by slice, in the glide and at the turn's sideslip; the same by Hoerner's data for
+    smooth struts and for blunt ends; the blunt area seen from behind [cm^2]; the mass [g] of sides and top behind the seat; its outlines [mm]}. One pair of walls and one plan for both.
+    """
+    import aerosandbox as asb
+    import numpy as np
+
+    from feather import geometry as geo
+    from feather import hardware as hw
+    from feather.cad import wing_mount
+
+    s, half = wing_mount.layout(params), wing_mount.half_width(params)
+    low, high, x0, x1, flat = geo.boom_z * 1e3 + s["r_out"], s["z_tail"], s["x_aft"], s["x_tail"], s["hold"][1]
+    z = np.linspace(low, high, 9)
+    nu, out = asb.Atmosphere().kinematic_viscosity(), {}
+    for name, end, top in (("upright", x1 + 0 * z, wing_mount.tail_wall), ("sloping", x1 - (z - low) / (high - low) * (x1 - x0), wing_mount.seat)):
+        rows = []
+        for h, e in zip(z, end):
+            x = s["x_nose"] + (e - s["x_nose"]) * (1 - np.cos(np.linspace(0, np.pi, 90))) / 2
+            w, c = np.r_[0.0, half(x[1:], h)], e - s["x_nose"]
+            section = asb.Airfoil(coordinates=np.r_[np.c_[x, w][::-1], np.c_[x, -w][1:]] / c - [s["x_nose"] / c, 0.0]).to_kulfan_airfoil()
+            cd = [float(np.ravel(section.get_aero_from_neuralfoil(alpha_deg=a, Re=V * c * 1e-3 / nu, model_size="large")["CD"])[0]) for a, V in ((0.0, perf["speed"]), (abs(perf["turn_sideslip"]), perf["turn_speed"]))]
+            friction, t, blunt = 2 * 1.328 / (perf["speed"] * c * 1e-3 / nu) ** 0.5, 2 * w.max() / c, 2 * w[-1]  # Hoerner: of both faces, laminar; a strut's form; and the pressure on its blunt end, as `hw.exposed_drag_areas`' trailing edges
+            rows.append((cd[0] * c, cd[1] * c, friction * (1 + 2 * t + 60 * t**4) * c + 0.135 * friction ** (-1 / 3) * (blunt / c) ** (4 / 3) * c, blunt))
+        glide, turn, hoerner, blunt = np.trapezoid(rows, z, axis=0) / 100
+        # Its walls behind the seat, as `wing_mount.pylon` has them
+        x, mid = np.linspace(x0, x1, 200), 0.5 * (low + high)
+        tall = np.interp(x, end[::-1], z[::-1]) - low if name == "sloping" else high - low + 0 * x
+        sides = 2 * np.trapezoid(tall * np.where((x < flat) | (name == "sloping"), wing_mount.pylon_wall, wing_mount.tail_wall) * np.hypot(1, np.gradient(half(x, mid), x)), x)
+        lid = 2 * np.trapezoid(half(x, low + tall), x) * top * (np.hypot(x1 - x0, high - low) / (x1 - x0) if name == "sloping" else 1.0)
+        out[name] = dict(glide=glide, turn=turn, hoerner=hoerner, blunt=blunt if name == "sloping" else 0.0, mass=(sides + lid) * 1e-6 * hw.lw_asa_density, end=np.c_[end, z].tolist(), rear=np.c_[half(end, z), z].tolist())
+    X = np.linspace(s["x_nose"], x0, 20)
+    return dict(out, seat=np.c_[X, wing_mount.seat_height(params, X)].tolist(), x_nose=s["x_nose"], x_tail=x1, x_spar=s["x_spar"], boom=[geo.boom_z * 1e3 - s["r_out"], low], top=high, sideslip=abs(perf["turn_sideslip"]),
+                sink_per_area=[0.5 * 1.225 * perf[k] ** 3 * 1e-4 / (perf["mass"] * hw.g) * 1e3 for k in ("speed", "turn_speed")])
 
 
 SOLVED = Path(__file__).parents[2] / "designs" / "feather_solved.json"  # The optimum; the design to build is it with its body moved forward (`optimize.BODY_FORWARD`)
@@ -514,7 +556,7 @@ def dihedral_line(params: dict, perf: dict, angles=(0, 3, 6, 9, 12, 15, 18), rat
 def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     import numpy as np
 
-    from feather import constructions, structure
+    from feather import blades, constructions, structure
     from feather import design as d
     from feather import geometry as geo
     from feather import hardware as hw
@@ -529,11 +571,11 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
         multipliers={k: v for k, v in solved_perf.items() if k.startswith("multiplier_")},
         solved={**{k: solved_perf[k] for k in kept if k in solved_perf}, **{k: solved[k] for k in ("x_nose", "x_tail", "vtail_dihedral", "vtail_incidence")}},
         forward=solved["x_nose"] - params["x_nose"], asked=dict(static_margin=settings.static_margin_min, turn_deflection=settings.turn_deflection_max),
-        built=saved.get("built"), optimum=saved.get("optimum"), tail=saved.get("tail"), dihedral=saved.get("dihedral"), lines=_strip_lines(params, perf), boom_twist=_boom_twist(params, perf),
+        built=saved.get("built"), optimum=saved.get("optimum"), tail=saved.get("tail"), dihedral=saved.get("dihedral"), lines=_strip_lines(params, perf), boom_twist=_boom_twist(params, perf), pylon_tails=pylon_tails(params, perf),
         z_cg=float(mass.z_cg), motor_z=geo.motor_z, boom_z=geo.boom_z, tail_arm=_tail_arm(params, perf), fin_effectiveness=float(structure.fin_effectiveness(params)), nose_radii=_nose_radii(params),
         cell_per_100=hw.battery(dict(battery_capacity=360 + params["battery_capacity"]))["mass"] - hw.battery(params)["mass"],
         tail_lift=[_tail_lift(solved, solved_perf), _tail_lift(params, perf)], weight=perf["mass"] * hw.g,
-        drag_areas=dict(small=1e4 * (sum(hw.exposed_drag_areas.values()) + hw.pod_excrescence_drag_area + hw.folding_propeller_drag_area), rigid_propeller=1e4 * hw.propeller_drag_area, folded=1e4 * hw.folding_propeller_drag_area),
+        drag_areas=dict(small=1e4 * (sum(hw.exposed_drag_areas.values()) + hw.pod_excrescence_drag_area + float(blades.folded_drag_area(params))), rigid_propeller=1e4 * hw.propeller_drag_area, folded=1e4 * float(blades.folded_drag_area(params))),
         films=[dict(t=t, mass=m, saved=(hw.mylar_films[constructions.settings_of(params).mylar] - m) * perf["mass_wing_covering"] / (hw.mylar_films[constructions.settings_of(params).mylar] + hw.mylar_adhesive_areal_density)) for t, m in hw.mylar_films.items()],
         tail_moment_of_twist=float(np.sin(np.radians(settings.boom_twist_max))), brace=dict(mass=hw.brace_density, alloy_strength=hw.brace_strength),
     )

@@ -65,12 +65,11 @@ vtail_aspect_ratio_2023 = float(
 motor_x = -0.3 * 25.4e-3  # Center of the motor
 motor_z = boom_z  # Axis of the motor: the boom's, so that brick, boom and cell stand behind the spinner; 8.95 mm above it until 2026-12-30
 propeller_x = -0.7 * 25.4e-3  # Of the rigid propeller of before 2026-12-27
-spinner_diameter = 25.5e-3  # HyperFlight's SG-SPINNER, a hollow cone that encloses the motor [HF]
+spinner_diameter = 25.5e-3  # A hollow cone that encloses the motor; printed, as wide as HyperFlight's SG-SPINNER [HF]
 spinner_length = 18e-3  # Of its cone (judged from HyperFlight's photographs: some 0.7 of its diameter)
 spinner_gap = 0.8e-3  # Between its rim, which turns, and the pod's front (judged)
 pod_front_radius = spinner_diameter / 2 - 1.55e-3  # The pod stands this far inside the spinner's rim: just behind it the folded blades' trailing
 # edges reach in to 11 mm from the axis, and on a pod as wide as the spinner they would stand off at 31 deg, not 17 (feather/cad/pod.py, `fold_angle`)
-folding_propeller_x = -0.5e-3  # Center of mass, blades folded: 2.4 g of spinner at -9 mm, 1.8 g of blades at +13, 0.5 g of hub at -12
 battery_slot_front = 17.0e-3  # The slot starts behind the motor mount: its 1.5 mm plate, 2 mm for the bolts' heads, a 12.7 mm boom socket and the slot's own end wall
 brick_x = battery_slot_front + 10.2e-3 + hw.brick_size[0] / 2  # Center of the brick: far enough aft for the motor's leads ahead of it, and for the shell
 # to swell slowly, out of the way of the folded blades (judged)
@@ -714,6 +713,14 @@ _SHEET_X = (1 - onp.cos(onp.linspace(0, onp.pi, 162)[1:-1])) / 2  # Where `vtail
 _SHEET_FIT = onp.linalg.pinv(onp.stack([comb(7, i) * _SHEET_X ** (i + 0.5) * (1 - _SHEET_X) ** (8 - i) for i in range(8)], axis=1))  # Kulfan's shapes: x^0.5 (1 - x) times Bernstein's
 
 
+def vtail_least_chords(params: dict) -> tuple:
+    """The least chord [m] of a ruddervator, and of the fixed part ahead of it, that can be made, at the panel's tip: half the hinge's tape or the bevel, whichever is
+    wider, and the sanded rear; half the tape and the rounded front."""
+    tape, thick = hw.vtail_hinge_tape_width / 2, vtail_sheet_thickness(params, 1.0)
+    bevel = thick * onp.tan(onp.radians(hw.vtail_bevel))
+    return np.softmax(tape, bevel, softness=1e-4) + params.get("vtail_rear_taper", hw.vtail_rear_taper), tape + params.get("vtail_nose_length", thick / 2)
+
+
 def vtail_section(params: dict, chord, along=0.0) -> asb.KulfanAirfoil:
     """
     The V-tail's section at the fraction `along` of the panel's span, where its chord is `chord` [m] (numbers or expressions), as the air meets it, the ruddervator straight: the sheet with its skins, its front edge a half circle, or a half
@@ -722,7 +729,7 @@ def vtail_section(params: dict, chord, along=0.0) -> asb.KulfanAirfoil:
     and the bevel behind it are left out.
     """
     t, core = vtail_sheet_thickness(params, along), vtail_core_thickness(params, along)
-    c = np.softmax(chord, 0.02, softness=1e-3)  # An iterate's chord can shrink to nothing
+    c = np.softmax(chord, 5e-3, softness=5e-4)  # An iterate's chord can shrink to nothing; above that a smaller chord must read as a thicker section, or a pointed tip looks free
     half = t / 2
     nose = params.get("vtail_nose_length", half)
     if params.get("vtail_skin"):

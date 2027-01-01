@@ -46,7 +46,8 @@
     wing_spar_caps: 'Spar caps', wing_web: 'Spar web', wing_dbox: 'D-box', wing_leading_edge: 'Leading-edge strip and rod', wing_ribs: 'Ribs', wing_riblets: 'Riblets', wing_rib_caps: 'Rib caps', wing_trailing_edge: 'Trailing-edge strip',
     wing_covering: 'Film', vtail: 'V-tail panels', vtail_mount: 'Tail adapter', linkages: 'Pushrods, guides, and horns', brick: 'Receiver, ESC, and servos', propeller: 'Propeller and spinner', pod: 'Mounts and wires', glue: 'Growth: glue, joints, small parts',
   };
-  const partName = n => PART_NAMES[n] || String(n).replace(/_/g, ' ').replace(/^le (?=strip|rod)/, 'leading-edge ').replace(/^te (?=strip|splice)/, 'trailing-edge ').replace(/^web\b/, 'spar web').replace(/^vtail mount/, 'tail adapter').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^./, c => c.toUpperCase());
+  const partName = n => PART_NAMES[n] || String(n).replace(/_/g, ' ').replace(/^le (?=strip|rod)/, 'leading-edge ').replace(/^te (?=strip|splice)/, 'trailing-edge ').replace(/^web\b/, 'spar web').replace(/^vtail mount/, 'tail adapter').replace(/^vtail fixed/, 'vtail fixed part').replace(/^vtail (?=ruddervator)/, '').replace(/^vtail (?=strap)/, 'tail ')
+    .replace(/ (left|right) (outer|inner) skin$/, ', $2 skin $1').replace(/ (left|right)$/, ', $1').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^./, c => c.toUpperCase());
   // On paper (explorer/review/print.js) a chart shares its page with the words round it [px]
   const PAGE = () => (document.documentElement.classList.contains('print') ? 680 : Infinity);
   const narrow = () => document.documentElement.clientWidth < 640;

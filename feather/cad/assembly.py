@@ -107,48 +107,84 @@ def flat_shape(part: FlatPart) -> cq.Shape:
     return solid if part.placement is None else move(solid, part.placement)
 
 
-def stock_shape(part: StockPart) -> cq.Shape:
-    """A StockPart [mm]: its section along each segment of its path (a round, or a rectangle whose height is along
-    `up`), as a compound of straight pieces."""
+def _bends(points, tol: float = 0.01) -> onp.ndarray:
+    """The indices of the rows of a polyline (N, k) [mm] that keep it within `tol` of itself (Douglas-Peucker): a strip along an airfoil has hundreds."""
+    keep, spans = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while spans:
+        a, c = spans.pop()
+        if c - a < 2:
+            continue
+        e, r = points[c] - points[a], points[a + 1:c] - points[a]
+        off = onp.linalg.norm(r - onp.clip(r @ e / max(e @ e, 1e-12), 0, 1)[:, None] * e, axis=1)
+        k = int(onp.argmax(off))
+        if off[k] > tol:
+            keep.add(a + 1 + k)
+            spans += [(a, a + 1 + k), (a + 1 + k, c)]
+    return onp.array(sorted(keep))
+
+
+def stock_rings(part: StockPart, tolerance: float = 0.01, sides: int = 24) -> tuple:
+    """A StockPart's outline (M, 3) [mm] at each bend of its path, to `tolerance`, in the plane that halves the bend, as its pieces are mitred; a round as a prism of `sides` and as much
+    area; and whether the path is a loop, as a rubber band's, whose last ring is its first."""
     path = onp.asarray(part.path, dtype=float)
-    if part.ends is not None:  # Mitred: its edges run on to the planes that cut it
-        steps = onp.diff(path, axis=0) / onp.linalg.norm(onp.diff(path, axis=0), axis=1)[:, None]
-        wires = []
-        for p, up, n, d in zip(path, part.up, [part.ends[0], *(steps[:-1] + steps[1:]), part.ends[1]], [steps[0], *steps]):
-            up = up - onp.dot(up, d) * d
-            up = up / onp.linalg.norm(up)
-            side, (w, h) = onp.cross(up, d), part.section
-            corners = [p + a * w / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-            wires.append(cq.Wire.makePolygon([cq.Vector(*(q + d * onp.dot(p - q, n) / onp.dot(d, n))) for q in corners], close=True))
-        return cq.Solid.makeLoft(wires, True)
-    pieces = []
-    for k in range(len(path) - 1):
-        a, b = path[k], path[k + 1]
-        d = b - a
-        length = float(onp.linalg.norm(d))
-        if length < 1e-9:
-            continue
-        d = d / length
-        if len(part.section) == 1:
-            pieces.append(cq.Solid.makeCylinder(part.section[0] / 2, length, cq.Vector(*a), cq.Vector(*d)))
-            continue
-        up = onp.asarray(part.up[k] if part.up is not None else (0, 0, 1), dtype=float)
-        up = up - onp.dot(up, d) * d
-        if onp.linalg.norm(up) < 1e-9:  # The path along `up`: any normal
-            up = onp.cross(d, [1.0, 0, 0] if abs(d[0]) < 0.9 else [0, 1.0, 0])
-        up = up / onp.linalg.norm(up)
+    keep = onp.append(True, onp.linalg.norm(onp.diff(path, axis=0), axis=1) > 1e-6)  # No point twice
+    keep[-1] = True
+    heights = onp.full(len(path), part.section[-1]) if part.heights is None else onp.asarray(part.heights, dtype=float)
+    ups = onp.tile([0.0, 0.0, 1.0], (len(path), 1)) if part.up is None else onp.asarray(part.up, dtype=float)
+    path, heights, ups = path[keep], heights[keep], ups[keep]
+    some = _bends(onp.hstack([path, heights[:, None], 5 * ups]), tolerance)
+    path, heights, ups = path[some], heights[some], ups[some]
+    steps = onp.diff(path, axis=0)
+    steps /= onp.linalg.norm(steps, axis=1, keepdims=True)
+    loop = onp.linalg.norm(path[-1] - path[0]) < 1e-6
+    before, after = onp.vstack([steps[-1:] if loop else steps[:1], steps]), onp.vstack([steps, steps[:1] if loop else steps[-1:]])
+    cut = before + after  # The normals of the planes that the pieces meet in
+    turned_back = onp.linalg.norm(cut, axis=1) < 0.2
+    cut[turned_back] = after[turned_back]
+    if part.ends is not None:
+        cut[[0, -1]] = part.ends
+    rings, rings_up = [], onp.zeros(3)
+    for k, (p, up, h) in enumerate(zip(path, ups, heights)):
+        d = before[k]
+        if onp.linalg.norm(onp.cross(up, d)) < 1e-6:  # Any normal there; the last one's, if it has one
+            up = rings_up if k else onp.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else onp.array([0, 1.0, 0])
+        up = up - (up @ d) * d
+        up /= onp.linalg.norm(up)
+        up = -up if k and up @ rings_up < 0 else up  # Half a turn leaves the section as it is, and the piece untwisted
         side = onp.cross(up, d)
-        width, height = part.section
-        height = height if part.heights is None else float(part.heights[k] + part.heights[k + 1]) / 2
-        plane = cq.Plane(origin=tuple(a), xDir=tuple(side), normal=tuple(d))
-        pieces.append(cq.Workplane(plane).rect(width, height).extrude(length).val())
-    return pieces[0] if len(pieces) == 1 else cq.Compound.makeCompound(pieces)
+        if len(part.section) == 1:
+            angle = onp.linspace(0, 2 * onp.pi, sides, endpoint=False)
+            ring = part.section[0] / 2 * onp.sqrt(2 * onp.pi / sides / onp.sin(2 * onp.pi / sides)) * (onp.cos(angle)[:, None] * side + onp.sin(angle)[:, None] * up)
+        else:
+            ring = onp.array([a * part.section[0] / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        ring = ring - onp.outer(ring @ cut[k] / (d @ cut[k]), d) if abs(d @ cut[k]) > 0.2 else ring
+        rings.append(p + ring)
+        # The section's height direction carried round the bend, for a path that turns onto it
+        rings_up = up - (up @ after[k]) * after[k] if onp.linalg.norm(onp.cross(up, after[k])) > 1e-6 else -d
+    if loop:
+        rings[-1] = min((onp.roll(rings[0], k, axis=0) for k in (0, len(rings[0]) // 2)), key=lambda ring: onp.linalg.norm(ring - rings[-1]))
+    return onp.array(rings), loop
+
+
+def stock_shape(part: StockPart) -> cq.Shape:
+    """A StockPart [mm]: its section (a round, or a rectangle whose height is along `up`) along its path, in one solid, mitred where the path bends (`stock_rings`); a loop in straight pieces."""
+    path = onp.asarray(part.path, dtype=float)
+    if len(part.section) == 1 and len(path) == 2:
+        return cq.Solid.makeCylinder(part.section[0] / 2, float(onp.linalg.norm(path[1] - path[0])), cq.Vector(*path[0]), cq.Vector(*(path[1] - path[0])))
+    if len(path) > 2 and onp.linalg.norm(path[-1] - path[0]) < 1e-6:  # A rubber band folds round its hooks: its strands, each square
+        up = [None if part.up is None else onp.asarray(part.up)[[k, k]] for k in range(len(path) - 1)]
+        return cq.Compound.makeCompound([stock_shape(dataclasses.replace(part, path=path[k:k + 2], up=up[k])) for k in range(len(path) - 1)])
+    rings, _ = stock_rings(part)
+    solid = cq.Solid.makeLoft([cq.Wire.makePolygon([cq.Vector(*q) for q in ring], close=True) for ring in rings], True)
+    return solid if solid.Volume() > 0 else cq.Shape.cast(solid.wrapped.Reversed())  # (Some come inside out)
 
 
 def part_shape(part) -> cq.Shape:
     """A part's shape [mm] in its frame, less what its `cut_by` takes."""
     if getattr(part, "cut_by", None) is not None:
-        return part_shape(dataclasses.replace(part, cut_by=None)).cut(part.cut_by)
+        solids = part_shape(dataclasses.replace(part, cut_by=None)).cut(part.cut_by).Solids()
+        solids = [s for s in solids if s.Volume() > 1e-3 * max(q.Volume() for q in solids)]  # No crumbs beside the cut
+        return solids[0] if len(solids) == 1 else cq.Compound.makeCompound(solids)
     if isinstance(part, FlatPart) and part.formed is not None:  # A sheet formed to the wing (`parts.FlatPart.formed`)
         from feather.cad import builtup
 
@@ -160,16 +196,28 @@ def part_shape(part) -> cq.Shape:
     return part.shape.val() if hasattr(part.shape, "val") else part.shape
 
 
+def without_tabs(part: FlatPart) -> FlatPart:
+    """A rib without its jig tabs, as it flies: cut along its `marks`."""
+    outline = onp.asarray(part.outline, dtype=float)
+    for mark in part.marks:
+        tab = (outline[:, 0] > mark[0, 0] - 1e-6) & (outline[:, 0] < mark[-1, 0] + 1e-6) & (outline[:, 1] < onp.interp(outline[:, 0], *mark.T) - 1e-4)
+        if tab.any() and not tab.all():
+            start = int(onp.argmax(tab & ~onp.roll(tab, 1)))
+            outline, tab = onp.roll(outline, -start, axis=0), onp.roll(tab, -start)
+            outline = onp.vstack([mark, outline[~tab]])  # The outline runs counterclockwise, so aft along the lower edge
+    return dataclasses.replace(part, outline=outline)
+
+
 def placed(params: dict, part) -> list:
     """
     The part's instances in the airplane's frame [mm]: [(name, shape)]. A wing-half part goes on the right half,
     turned about the root's leading edge (the x axis) by the dihedral, and its mirrored twin on the left; an
     airplane-frame part stays as it is (with its twin mirrored, if it has one); a part in its own frame is not
-    placed.
+    placed. The ribs fly without their jig tabs.
     """
     if part.frame == "own":
         return []
-    shape = part_shape(part)
+    shape = part_shape(without_tabs(part) if part.group == "rib" else part)
     if part.frame == "wing_half":
         shape = shape.rotate(cq.Vector(0, 0, 0), cq.Vector(1, 0, 0), params["wing_dihedral"])
     elif part.frame != "airplane":
@@ -273,7 +321,7 @@ def mass_check(params: dict, parts: list = None) -> list:
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),
-        ("propeller", total(propeller), model["propeller"], "bought"),
+        ("propeller", total(propeller), model["propeller"], "bought blades, in proportion to their area, on a printed spinner; the model has its glue too"),
         ("brick", total(["brick"]), model["brick"], "bought"),
         ("battery", total(["battery"]), model["battery"], "bought"),
         ("V-tail sheet (core and skins)", total([p.name for p in parts if p.group in ("vtail_panel", "vtail_skin")]),

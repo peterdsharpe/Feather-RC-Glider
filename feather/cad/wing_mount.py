@@ -7,7 +7,7 @@ D-box across the root, glued to its sheets and to the front face of the dihedral
 what the airplane does to its wing goes into spar and D-box there, and nothing touches the film, the trailing edge or a rib's
 tail. The heads are sunk in the block, flush with the top sheet; brass inserts in the pylon take the threads. The pylon's top is the
 wing's own lower surface at its dihedral, wide under the spar, where it carries the wing's roll, and narrow ahead: a strut
-rounded in front and tapering behind the spar. Its sleeve slides on the boom until the airplane balances (`slide_range`), then is
+rounded in front. Behind the spar it goes on as high as it is there, clear of the ribs, and tapers to an upright edge under the plane of symmetry (why: `feather.review.decisions.pylon_tails`). Its sleeve slides on the boom until the airplane balances (`slide_range`), then is
 glued, in a ring at each end only, so that it can come off again (`glue_ring`). Two straight holes pass the tail's pushrods. A hand holds the airplane by the pylon
 itself, thumb and finger on its flat sides under the spar (`hold`): until 2026-12-31 a fin under the sleeve was the grip.
 
@@ -63,9 +63,11 @@ front_screw_x = 0.075  # Over the root chord (judged: where the D-box is deep, b
 pylon_front = geo.wing_mount_front  # Of the root chord: its nose behind the wing's (judged)
 pylon_tail = hw.wing_pylon_tail * MM  # Behind the spar
 pylon_wall = 0.8  # Two extrusion lines (judged)
+tail_wall = hw.print_wall_min * MM  # One line, behind the fingers' flats, where the pylon only closes round the boom and the air; its rear edge is two of them, side by side
 seat = 1.0  # Of its top, under the wing (judged)
 insert_wall = 1.8  # Of the post round each insert, from the seat down to the sleeve (judged)
 passage_y = 3.0  # Of the pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
+on_sleeve = (1.0, 1.6)  # Over the boom's axis, between which the sides, upright above, come in to the sleeve (judged: where its own side leans)
 glue_ring = 5.0  # Of the epoxy round the boom, along it, at each end of the sleeve, and none between: warmed, or cut round, it lets go (judged; `margins`)
 pylon_slide = geo.wing_mount_slide * MM  # On the boom, either way, before it is glued, to set the CG (judged; `slide_range`)
 
@@ -86,7 +88,7 @@ nose_strike = dict(speed=5.0, stop=0.01)  # A nose-first arrival, stopped by the
 def layout(params: dict) -> dict:
     """Where the mount's parts are [mm]: x_front and x_rear of the screws, x_spar (the spar caps' middle in the plane of symmetry), cap
     (their width), x_nose, x_aft (where the wing's seat ends) and x_tail of the pylon, r_out of its sleeve, z_line of the passages'
-    axes, hold (x0, x1, z0, z1: the flat that the fingers have on each side) and the z_web of the web between them, z_aft of the seat's end, insert, the longest of each screw's that stays clear of the boom, and of each screw its head's top, its length and the length as sold: z_head, length, sold."""
+    axes, hold (x0, x1, z0, z1: the flat that the fingers have on each side) and the z_web of the web between them, z_tail of the top behind the seat, z_insert of each insert's top, insert, the longest of each screw's that stays clear of the boom, and of each screw its head's top, its length and the length as sold: z_head, length, sold."""
     from feather.cad import builtup
 
     root, brace = builtup.station(params, 0.0), builtup._brace(params)
@@ -98,18 +100,21 @@ def layout(params: dict) -> dict:
     x_tail = x_spar + pylon_tail
     out = dict(x_front=x["front"], x_rear=x["rear"], x_spar=x_spar, cap=root.cap_width, x_nose=x_nose, x_aft=x_spar + root.cap_width / 2 + 0.5,
                x_tail=x_tail, r_out=r_out, z_line=z_boom + float(onp.sqrt((r_out + linkage_hole / 2 + 0.1) ** 2 - passage_y**2)),
-               z_head={}, z_seat={}, insert={}, sold={}, length={})
+               z_head={}, z_seat={}, z_insert={}, insert={}, sold={}, length={})
     out["z_web"] = out["z_line"] + linkage_hole / 2 + pylon_wall
     for k, s in screws.items():
         top, low = (float(root.to_half(onp.array([[x[k] - root.x_spar + root.xs, f(0.0, x[k] - root.x_spar + root.xs)]]))[0, 1])
                     for f in (root.z_upper, root.z_lower))
         out["z_head"][k], out["z_seat"][k] = top, low
+        across = x[k] - root.x_spar + root.xs + s["insert"][0] * onp.linspace(-0.5, 0.5, 9)  # Flat, and nowhere above the seat, which slopes
+        out["z_insert"][k] = float(root.to_half(onp.stack([across, root.z_lower(0.0, across)], 1))[:, 1].min())
         out["sold"][k] = next((n for n in screw_lengths if n >= top - low + screw_engagement[k]), screw_lengths[-1])
         out["length"][k] = min(out["sold"][k], float(onp.floor(2 * (top - z_boom - r_out))) / 2)  # Cut short of the sleeve, where the next length sold would reach the boom
-        room = low - z_boom - boom_radius(params, x[k]) - clearance
+        room = out["z_insert"][k] - z_boom - boom_radius(params, x[k]) - clearance
         out["insert"][k] = next((n for n in insert_lengths if n <= min(s["insert"][1], room)), insert_lengths[-1])
     out["hold"] = (x["rear"] - hold["ahead"], x["rear"] + hold["behind"], z_boom - hold["low"], max(out["z_seat"].values()) + 2.0 - hold["flare"])
-    out["z_aft"] = float(root.to_half(onp.array([[0.0, root.z_lower(0.0, out["x_aft"] - root.x_spar + root.xs)]]))[0, 1])  # The seat's end
+    x = onp.linspace(out["x_aft"], x_tail, 20) - root.x_spar + root.xs  # From the seat's end on no higher than the root ribs come down, in the plane of symmetry
+    out["z_tail"] = float(root.to_half(onp.stack([x, root.z_lower(0.0, x)], 1))[:, 1].min()) / float(onp.cos(onp.radians(params["wing_dihedral"])))
     return out
 
 
@@ -180,7 +185,7 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
     lean = f * q["lift"] * (q["x_rest"] - s["x_nose"]) / (s["x_rear"] - s["x_nose"])
     pitch = {"rear": f * q["pitch"] * 1e3 / (s["x_rear"] - s["x_nose"] - 2.0), "front": f * q["pitch"] * 1e3 / (s["x_aft"] - s["x_front"] - 2.0)}
     yaw, nose = f * q["yaw"] * 1e3 / base, f * q["nose"]
-    neck = 2 * (s["x_tail"] - s["x_nose"]) * 0.5 * pylon_wall  # Of the pylon's side walls that carry the roll down to the sleeve (half their length) [mm^2]
+    neck = (s["hold"][1] - s["x_nose"]) * pylon_wall + (s["x_tail"] - s["hold"][1]) * tail_wall  # Of the pylon's two side walls that carry the roll down to the sleeve (half their length) [mm^2]
     brace = builtup._brace(params)
     tongue = 2 * block_half[1] * brace["height"]  # Of the block's glue on the brace [mm^2]
     glued = 2 * (2 * block_half[1] * block_ahead + block_half[0] * 2 * (s["x_rear"] - block_ahead - s["x_front"] + block_half[0]))  # On both sheets [mm^2]
@@ -221,12 +226,12 @@ def _to_air(params, points):
 
 
 def _loft(params, half, section):
-    """The solid across the root between the outlines `section(station)`, (N, 2) in each station's chord frame, in the plane of symmetry and
+    """The solid across the root between the outlines `section(station)`, each a list of lines (`_wire`) of points (N, 2) in its station's chord frame, in the plane of symmetry and
     `half` [mm] along each half of the wing."""
     from feather.cad import builtup
 
-    ends = [_to_air(params, st.to_3d(section(st), canted=i == 0)) for i, st in enumerate(builtup.station(params, y) for y in (0.0, half))]
-    right = cq.Solid.makeLoft([cq.Wire.makePolygon([cq.Vector(*q) for q in p], close=True) for p in ends], True)
+    ends = [_wire([_to_air(params, st.to_3d(line, canted=i == 0)) for line in section(st)]) for i, st in enumerate(builtup.station(params, y) for y in (0.0, half))]
+    right = cq.Solid.makeLoft(ends, True)
     return cq.Workplane().add(right).union(cq.Workplane().add(right.mirror("XZ")))
 
 
@@ -246,35 +251,47 @@ def root_block(params: dict) -> cq.Workplane:
 
     def profile(x0, x1, inset=0.0):
         def section(st):
-            a, b = (st.xs + at(x) for x in (x0, x1))
-            up, lo = (builtup._between(q, a, b) for q in st.inset(st.t_skin + block_glue + inset))
-            n = onp.linspace(0, 1, 40)
-            x = a + (b - a) * n
-            return onp.vstack([onp.stack([x, onp.interp(x, *lo.T)], 1), onp.stack([x, onp.interp(x, *up.T)], 1)[::-1]])
+            return closed(chain(st, [(st.xs + at(x), inset) for x in onp.linspace(x0, x1, 40)]), 40)
         return section
 
-    x_f, x_r, x_cap = s["x_front"], s["x_rear"], s["x_spar"] - s["cap"] / 2 - block_glue
-    front, solid = block_half
-    body = _loft(params, solid, profile(x_r - block_ahead, x_cap - carbon_room[0])).union(_loft(params, front, profile(x_seat, x_r - block_ahead + 0.1)))
-    body = body.union(_loft(params, solid, profile(x_cap - carbon_room[0] - 0.1, x_cap, carbon_room[1])))
-    windows = [(x_f + front, x_r - block_ahead)] + ([(x_seat + 1.5, x_f - front)] if x_f - front > x_seat + 4 else [])
-    for a, b in windows:
-        body = body.cut(_loft(params, front + 5, profile(a, b, block_flange)))
-    # The tongue: between the caps, to the brace's front face
+    def closed(outline, n):
+        """The outline's lines: its first and last `n` points smooth, the lower and the upper side, and straight edges between."""
+        return [outline[:n], *(outline[k:k + 2] for k in range(n - 1, len(outline) - n)), outline[-n:], outline[[-1, 0]]]
+
+    def chain(st, ends):
+        """Of (x, inset) from ahead to behind: the outline `inset` inside the block's room between the sheets."""
+        up, lo = ([(x, onp.interp(x, *st.inset(st.t_skin + block_glue + inset)[k].T)) for x, inset in ends] for k in (0, 1))
+        return onp.array(lo + up[::-1])
+
+    # Behind, it ends on the brace's front face
     lean = onp.arctan(brace["lean"])
-
-    def tongue(st):
-        x0, x1 = st.xs + at(x_cap) - 1.0, st.xs + s["cap"] / 2
-        x = onp.array([x0, x1])
-        low, up = st.stack_inner(False, x) + 2 * block_glue, st.stack_inner(True, x) - 2 * block_glue
-        return onp.array([[x0, low[0]], [x1, low[1]], [x1, up[1]], [x0, up[0]]])
-
     face = onp.array([brace["x"] - brace["forward"] * brace["y0"], 0.0, 0.0])
     z_mid = float(root.to_half(onp.array([root.xs, (root.stack_inner(True, root.xs) + root.stack_inner(False, root.xs)) / 2]))[1]) / onp.cos(onp.radians(params["wing_dihedral"]))
     aft, up = onp.array([onp.cos(lean), 0, onp.sin(lean)]), onp.array([-onp.sin(lean), 0, onp.cos(lean)])
     p = face + [0, 0, z_mid] - aft * (brace["thickness"] / 2 + block_glue)
+    x_f, x_r, x_cap = s["x_front"], s["x_rear"], s["x_spar"] - s["cap"] / 2 - block_glue
+    front, solid = block_half
+
+    def whole(st):
+        """The block's outline from its front to the brace: its rear edge lower for the carbon strips, and, if the brace stands back between the caps, a tongue to it."""
+        x_step = x_cap - carbon_room[0]
+        body = chain(st, [(st.xs + at(x), 0.0) for x in onp.linspace(x_seat, x_step, 60)] + [(st.xs + at(x), carbon_room[1]) for x in (x_step, x_cap)])
+        if p[0] - x_cap < 0.5:  # Too short a one to print: glue
+            return closed(body, 60)
+        x = st.xs + onp.array([at(x_cap), s["cap"] / 2])
+        low, up = st.stack_inner(False, x) + 2 * block_glue, st.stack_inner(True, x) - 2 * block_glue
+        half = len(body) // 2
+        return closed(onp.vstack([body[:half], onp.stack([x, low], 1), onp.stack([x, up], 1)[::-1], body[half:]]), 60)
+
+    body = _loft(params, solid, whole)  # In one piece, so that no two of its faces nearly coincide
+    c, n = (onp.array([onp.cos(a), onp.sin(a)]) for a in onp.radians([params["wing_dihedral"], params["wing_dihedral"] + 90]))  # Along a half, and its normal
+    beside = cq.Workplane("YZ", origin=(x_seat - 5, 0, 0)).polyline([tuple(front * c + a * c + b * n) for a, b in ((0, -30), (30, -30), (30, 40), (0, 40))]).close().extrude(x_r - block_ahead - x_seat + 5)
+    body = body.cut(beside).cut(beside.mirror("XZ"))  # Narrow ahead of the rear screw
+    windows = [(x_f + front, x_r - block_ahead)] + ([(x_seat + 1.5, x_f - front)] if x_f - front > x_seat + 4 else [])
+    for a, b in windows:
+        body = body.cut(_loft(params, front + 5, profile(a, b, block_flange)))
     behind = cq.Workplane("XZ", origin=(0, 50, 0)).polyline([tuple((p + a * up + b * aft)[[0, 2]]) for a, b in ((-60, 0), (-60, 60), (60, 60), (60, 0))]).close().extrude(100)
-    body = body.union(_loft(params, solid, tongue)).cut(behind)
+    body = body.cut(behind)
     for k, screw in screws.items():
         x, r, (d_head, k_head) = s[f"x_{k}"], screw["d"] / 2 + 0.05, screw["head"]
         body = body.cut(cq.Workplane("XY", origin=(x, 0, -50)).circle(r).extrude(100))
@@ -285,27 +302,37 @@ def root_block(params: dict) -> cq.Workplane:
 ##### The boom's side
 
 
+def _wire(lines) -> cq.Wire:
+    """A closed wire of `lines` [(N, 3) points, mm], each on from the last: a smooth curve through five points or more, straight edges through fewer."""
+    edges = []
+    for points in lines:
+        points = [cq.Vector(*map(float, p)) for p in points]
+        edges += [cq.Edge.makeSpline(points)] if len(points) > 4 else [cq.Edge.makeLine(a, b) for a, b in zip(points, points[1:])]
+    return cq.Wire.assembleEdges(edges)
+
+
 def _wing_lower_cutter(params: dict, side: int) -> cq.Workplane:
     """
     Everything above the lower surface of one half of the wing, from the root to its next cross-section
     [mm]: a ruled loft, as AeroSandbox lofts the wing, of the cross-sections' lower surfaces, each closed
-    far above, in the planes in which AeroSandbox draws them (normal to the half's span).
+    far above, in the planes in which AeroSandbox draws them (normal to the half's span); inboard, run on to the plane of symmetry and cut there, so that both halves' meet.
     """
     wing = geo.make_wing(params)
     _, xgs, zgs = geo.xsec_frames(wing)
-    wires = []
+    outlines = []
     for i in (0, 1):
         xsec = wing.xsecs[i]
         lower = xsec.airfoil.to_airfoil().lower_coordinates()  # The station's airfoil (`geometry.wing_airfoil_at`)
         lower = lower[np.argsort(lower[:, 0])]
         xg, zg = xgs[i], zgs[i]
         c = float(xsec.chord) * MM
-        local = [(-5.0, lower[0, 1] * c)] + [(x * c, z * c) for x, z in lower]
-        local += [(c + 5, lower[-1, 1] * c), (c + 5, 60.0), (-5.0, 60.0)]
+        local = [(-5.0, lower[0, 1] * c), *((x * c, z * c) for x, z in lower), (c + 5, lower[-1, 1] * c), (c + 5, 60.0), (-5.0, 60.0)]
         origin = np.array(xsec.xyz_le, dtype=float) * MM
-        pts = [cq.Vector(*(origin + u * np.array(xg) + w * np.array(zg))) for u, w in local]
-        wires.append(cq.Wire.makePolygon(pts, close=True))
+        outlines.append(np.array([origin + u * np.array(xg) + w * np.array(zg) for u, w in local]))
+    outlines[0] = outlines[0] + (outlines[0] - outlines[1]) * 20.0 / (outlines[1][0, 1] - outlines[0][0, 1])
+    wires = [_wire([p[:2], p[1:-3], p[-4:], p[[-1, 0]]]) for p in outlines]
     cutter = cq.Workplane().add(cq.Solid.makeLoft(wires, ruled=True))
+    cutter = cutter.intersect(_box(-50, 2000, 0, 2000, -200, 500))
     return cutter.mirror("XZ") if side < 0 else cutter
 
 
@@ -316,67 +343,98 @@ def _plan(params) -> tuple:
     front, half = block_half
     knots = onp.array([[0.0, 0.0], [0.06, 0.45], [0.25, 0.8], [1.0, 1.0]]) * [b - a, front]
     x = [*(a + knots[:, 0]), s["x_rear"] - block_ahead, x_s, x_s + 0.3 * (e - x_s), e]
-    y = [*knots[:, 1], 0.95 * half, half, 0.78 * half, 0.3]
-    X = onp.unique(onp.r_[a + (b - a) * onp.linspace(0, 1, 14) ** 2, onp.linspace(b, e, 24)])
-    top = PchipInterpolator(x, y)(X)
+    y = [*knots[:, 1], 0.95 * half, half, 0.78 * half, tail_wall]
+    curve = PchipInterpolator(x, y)
+    X = onp.unique(onp.r_[a + (b - a) * onp.linspace(0, 1, 14) ** 2, onp.linspace(b, e, 60), curve.solve(hold["half"], extrapolate=False)].round(6))  # And where the flats begin and end
+    top = curve(X)
     return X, top, onp.minimum(top, hold["half"])
+
+
+def half_width(params: dict):
+    """f(x, z) [mm]: half the pylon's width over the sleeve: upright up to its flare, then out to the seat's."""
+    X, top, low = _plan(params)
+    z0, z1 = layout(params)["hold"][3], _flare_top(params)
+    return lambda x, z: onp.interp(x, X, low) + onp.interp(x, X, top - low) * onp.clip((onp.asarray(z) - z0) / (z1 - z0), 0, 1)
+
+
+def _flare_top(params) -> float:
+    """z [mm] where the pylon's plan has its full width: clear of its rear edge's upper end."""
+    s = layout(params)
+    return min(max(s["z_seat"].values()) + 2.0, s["z_tail"] - 0.5)
+
+
+def seat_height(params: dict, x):
+    """z [mm] of the wing's lower surface at x, in the plane of symmetry."""
+    from feather.cad import builtup
+
+    root = builtup.station(params, 0.0)
+    a = onp.asarray(x, dtype=float) - layout(params)["x_spar"] + root.xs
+    return root.to_half(onp.stack([a, root.z_lower(0.0, a)], axis=-1))[..., 1] / onp.cos(onp.radians(params["wing_dihedral"]))
 
 
 def pylon(params: dict) -> cq.Workplane:
     """
     The pylon [mm], in LW-ASA: a hollow strut with walls of `pylon_wall`, a post round each insert, its top (`seat` thick) the wing's lower
-    surface from its nose to just behind the spar, from where it slopes down to the boom; the sleeve on the boom; the passages; the web between the fingers (`hold`).
+    surface from its nose to just behind the spar, and level from there to its upright rear edge, under the root ribs; behind the fingers' flats one line thick; the sleeve on the boom; the passages; the web between the fingers (`hold`).
     It prints standing on its nose, without supports.
     """
     s, z_boom = layout(params), geo.boom_z * MM
     X, top, low = _plan(params)
+    wide = X[top > hold["half"] - 1e-6]
+    bends = onp.array([wide[0], wide[-1]])  # Where the sides come to the fingers' flats
     wing = [_wing_lower_cutter(params, side) for side in (1, -1)]
     high = z_boom + 40.0
-    g = onp.radians(params["wing_dihedral"])
-    z_seat = max(s["z_seat"].values()) + 2.0  # Where the plan's widths are
+    rise = onp.tan(onp.radians(params["wing_dihedral"]))
+    z_seat = _flare_top(params)
 
-    def strut(inset, x0, x1, dz):
-        """The strut between x0 and x1, `inset` smaller all round, its top dz below the wing."""
-        keep = (X > x0) & (X < x1)
-        x = onp.r_[x0, X[keep], x1]
+    def strut(inset, x0, x1, dz, flared=1):
+        """The strut between x0 and x1, less `inset` across its sides, its top dz below the wing; upright all the way if not `flared`."""
+        ends = onp.unique(onp.r_[x0, bends[(bends > x0 + 0.5) & (bends < x1 - 0.5)], x1])
+        x = [onp.r_[a, X[(X > a + 0.2) & (X < b - 0.2)], b] for a, b in zip(ends, ends[1:])]
+        steep = onp.gradient(top, X) ** 2
         wires = []
-        for z, f in ((z_boom, 0), (s["hold"][3], 0), (z_seat, 1), (high, 1)):  # Its sides are upright from the boom's axis to the flare, and past the seat
-            w = onp.interp(x, X, low + (top - low) * f) - inset
-            w = onp.maximum(w, 0.05)
-            wires.append(cq.Wire.makePolygon([cq.Vector(a, b, z) for a, b in [*zip(x, w), *zip(x[::-1], -w[::-1])]], close=True))
+        foot = [(z_boom, 0)] if inset else [(z_boom + on_sleeve[0], 0), (z_boom + on_sleeve[1], 0)]
+        for z, f in (*foot, (s["hold"][3], 0), (z_seat, 1), (high, 1)):  # Off the sleeve, upright to the flare, and past the seat
+            sides = []
+            for part in x:
+                w = onp.interp(part, X, low + (top - low) * f * flared)
+                w = w if z != z_boom + on_sleeve[0] else onp.minimum(w, s["r_out"] - 0.5)  # Into it
+                flare = f * flared * onp.interp(part, X, top - low) / (z_seat - s["hold"][3])
+                sides.append(onp.stack([part, onp.maximum(w - inset * onp.sqrt(1 + onp.interp(part, X, steep) + flare**2), 0.15), onp.full(len(part), z)], 1))
+            back = [q[::-1] * [1, -1, 1] for q in sides[::-1]]
+            wires.append(_wire([*sides, [sides[-1][-1], back[0][0]], *back, [back[-1][-1], sides[0][0]]]))
         out = cq.Workplane().add(cq.Solid.makeLoft(wires, True))
-        for side, cutter in zip((1, -1), wing):  # Each once more, moved in along its half: it starts square to that, short of the plane of symmetry
-            for u in (0.0, 0.4):
-                out = out.cut(cutter.translate((0, -side * u * onp.cos(g), -u * onp.sin(g) - dz)))
-        slope = [(s["x_aft"], s["z_aft"] - dz), (s["x_tail"], z_boom + s["r_out"] - dz)]  # From under the spar down to the boom, straight, in profile
-        return out.cut(cq.Workplane("XZ", origin=(0, 50, 0)).polyline([slope[0], (s["x_aft"], 60), (s["x_tail"] + 5, 60), (s["x_tail"] + 5, slope[1][1]), slope[1]]).close().extrude(100))
+        z = s["z_tail"]  # Behind the seat, level along the boom, and as the halves' dihedral across it
+        behind = cq.Workplane("YZ", origin=(s["x_aft"], 0, 0)).polyline([(0, z), (30, z + 30 * rise), (30, high + 30), (-30, high + 30), (-30, z + 30 * rise)]).close().extrude(60)
+        for cutter in (*wing, behind):
+            out = out.cut(cutter.translate((0, 0, -dz * onp.hypot(1, rise))))
+        return out
 
     sleeve = _rod(s["x_nose"], s["x_tail"], 0, z_boom, s["r_out"])
     body = strut(0.0, s["x_nose"], s["x_tail"], 0.0)
-    room = strut(pylon_wall, s["x_front"], s["x_tail"] - 0.25 * pylon_tail, seat).cut(sleeve)
-    for k, screw in screws.items():
-        a = screw["insert"][0] / 2 + insert_wall
-        room = room.cut(_box(s[f"x_{k}"] - a, s[f"x_{k}"] + a, -20, 20, z_boom, high))
-    for side in (1, -1):  # The flare is solid where the wing's roll presses on it
-        room = room.cut(_box(s["x_rear"] - block_ahead, s["x_aft"], *sorted((side * (hold["half"] - pylon_wall), side * 20)), z_boom, high))
-    x0, x1, z0, z1 = s["hold"]
-    room = room.cut(_box(x0, x1, -20, 20, s["z_web"] - pylon_wall / 2, s["z_web"] + pylon_wall / 2))
-    body = body.cut(room)
+    (x0, x1, z0, z1), x2 = s["hold"], float(onp.interp(-2 * tail_wall, -top[X > s["x_spar"]], X[X > s["x_spar"]]))  # Up to where the sides meet
+    after, before = (s[f"x_{k}"] + sign * (screws[k]["insert"][0] / 2 + insert_wall) for k, sign in (("front", 1), ("rear", -1)))  # The posts round the inserts
+    pressed = s["x_rear"] - block_ahead  # The flare is solid where the wing's roll presses on it
+    web = _box(x0, x1, -20, 20, s["z_web"] - pylon_wall / 2, s["z_web"] + pylon_wall / 2)
+    for room in ((pylon_wall, after, pressed, seat), (pylon_wall, pressed, before, seat, 0), (pylon_wall, 2 * s["x_rear"] - before, s["x_aft"], seat, 0),
+                 (pylon_wall, s["x_aft"], x1, tail_wall), (tail_wall, x1, x2, tail_wall)):  # Nothing presses on its top behind the seat
+        body = body.cut(strut(*room).cut(sleeve).cut(web))
     body = body.union(sleeve)
     z2 = z_boom - s["r_out"] + 0.3  # Between the fingers the flat goes on round the sleeve
-    corner = [(z_boom, hold["half"]), (z0, hold["half"]), (z2, hold["half"] - z0 + z2)]
+    corner = [(z_boom + on_sleeve[1], hold["half"]), (z0, hold["half"]), (z2, hold["half"] - z0 + z2)]
     around = cq.Workplane("YZ", origin=(x0, 0, 0)).polyline([(y, z) for z, y in corner] + [(-y, z) for z, y in corner[::-1]]).close().extrude(x1 - x0)
     body = body.union(around)
     for x in (x0, x1):
         w = float(onp.interp(x, X, low)) + hold["ridge"]
-        body = body.union(_box(x - pylon_wall / 2, x + pylon_wall / 2, -w, w, z0, z1).cut(_box(x - 1, x + 1, 1 - w, w - 1, z0 - 1, z1 + 1)))
+        body = body.union(_box(x - pylon_wall / 2, x + pylon_wall / 2, -w, w, z0, z1).cut(_box(x - 1, x + 1, 0.6 - w, w - 0.6, z0 - 1, z1 + 1)))
     for k, screw in screws.items():
         r, n = screw["insert"][0] / 2, s["insert"][k]
-        body = body.cut(cq.Workplane("XY", origin=(s[f"x_{k}"], 0, s["z_seat"][k] - n)).circle(r).extrude(n + 20))
+        body = body.cut(cq.Workplane("XY", origin=(s[f"x_{k}"], 0, s["z_insert"][k] - n)).circle(r).extrude(n + 20))
         tip = s["z_head"][k] - s["length"][k] - 0.5
         body = body.cut(cq.Workplane("XY", origin=(s[f"x_{k}"], 0, tip)).circle(screw["d"] / 2 + 0.1).extrude(60))
     for y in (passage_y, -passage_y):
-        body = body.cut(_rod(s["x_nose"] - 1, s["x_tail"] + 1, y, s["z_line"], linkage_hole / 2))
+        passage = _rod(s["x_nose"] - 1, s["x_tail"] + 1, y, s["z_line"], linkage_hole / 2)
+        body = body.cut(passage.rotate((0, y, s["z_line"]), (1, y, s["z_line"]), 90))  # Its seam away from the walls
     return cq.Workplane().add(max(body.cut(_boom_bore(params, s["x_nose"], s["x_tail"])).solids().vals(), key=lambda q: q.Volume()))
 
 
@@ -390,10 +448,10 @@ def screw_shape(params: dict, which: str) -> cq.Shape:
 
 
 def insert_shape(params: dict, which: str) -> cq.Shape:
-    """A brass insert [mm] in its place, its top at the seat."""
+    """A brass insert [mm] in its place, its top flush with the lowest of the seat round it."""
     s, screw = layout(params), screws[which]
     d, n = screw["insert"][0], s["insert"][which]
-    x, z = s[f"x_{which}"], s["z_seat"][which]
+    x, z = s[f"x_{which}"], s["z_insert"][which]
     return cq.Solid.makeCylinder(d / 2, n, cq.Vector(x, 0, z - n)).cut(cq.Solid.makeCylinder(screw["d"] / 2, n, cq.Vector(x, 0, z - n)))
 
 

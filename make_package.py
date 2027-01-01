@@ -50,25 +50,43 @@ ROOT = Path(__file__).parent
 PRINTED = "print"
 PICTURE = "feather.jpg"  # The airplane's, on the Summary and on links to the page, if the folder has it (make_site.py)
 SITE = "https://peterdsharpe.github.io/Feather-RC-Glider/"  # Where make_site.py's copy of a package is published
-# How the 3D view groups the CAD's parts (`feather.cad.parts` groups), by its names on the page
-VIEW_GROUPS = {
-    "Film": ("film",),
-    "D-box sheets": ("dbox",),
-    "Foam and skins": ("core", "skin"),
-    "Ribs and riblets": ("rib", "riblet", "rib_cap"),
-    "Spar, leading and trailing edge": ("spar_cap", "web", "brace", "le_strip", "te_strip"),
-    "V-tail": ("vtail_panel", "vtail_skin", "hinge"),
-    "Boom and pushrods": ("boom", "linkage"),
-    "Printed parts": ("printed",),
-    "Motor, battery and electronics": ("bought", "propeller", "wiring", "fastening"),
-}
-WING_GROUPS = ("film", "dbox", "core", "skin", "rib", "riblet", "rib_cap", "spar_cap", "web", "brace", "le_strip", "te_strip")
-# What a part looks like in the 3D view (`LOOKS` of explorer/viewer.js), by its material; else a plain plastic
+# What the 3D view says of a part, by its "group/name" in the CAD, the first that matches: the group it is shown and hidden with, and the assembly it
+# belongs to ("wing", "boom", "pod" or "tail"), which a view goes to and which comes apart together (`_exploded`). A part that none matches is an error
+SCREWS = "Screws, inserts and bands"
+IN_VIEW = [
+    (r"film/", "Film", "wing"),
+    (r"dbox/", "D-box sheets", "wing"),
+    (r"(core|skin)/", "Foam and skins", "wing"),
+    (r"(rib|riblet|rib_cap)/", "Ribs and riblets", "wing"),
+    (r"(spar_cap|web|brace|le_strip|te_strip)/", "Spar, leading and trailing edge", "wing"),
+    (r"(vtail_panel|vtail_skin|vtail_strap|hinge)/", "V-tail", "tail"),
+    (r"(boom|linkage)/", "Boom and pushrods", "boom"),
+    (r"printed/root_block", "Printed parts", "wing"),
+    (r"printed/(wing_mount|pushrod_guide)", "Printed parts", "boom"),
+    (r"printed/vtail_", "Printed parts", "tail"),
+    (r"printed/pod_|fastening/belly_glass", "Pod shell", "pod"),
+    (r"printed/(motor|avionics)_", "Printed parts", "pod"),
+    (r"fastening/wing_screw", SCREWS, "wing"),
+    (r"fastening/wing_insert", SCREWS, "boom"),
+    (r"fastening/|bought/motor_bolts", SCREWS, "pod"),
+    (r"(bought|propeller|wiring)/", "Motor, battery and electronics", "pod"),
+]
+# What a part looks like there (`LOOKS` of explorer/viewer.js), by its material
 LOOKS = {
     "balsa": "balsa", "carbon": "carbon", "7075-T6 aluminium": "aluminium", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
-    "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
-    "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
+    "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "PETG": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "brass": "brass",
+    "nylon": "plastic", "plastic": "plastic", "bought": "plastic", "electronics": "board", "LiPo": "cell", "rubber": "rubber", "elastic": "rubber", "soft foam": "soft foam",
+    "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
+
+
+def in_view(part) -> tuple:
+    """(group, place, look) of a part in the 3D view."""
+    found = next((q[1:] for q in IN_VIEW if re.match(q[0], f"{part.group}/{part.name}")), None)
+    if found is None or part.material not in LOOKS:
+        raise ValueError(f"The 3D view does not know {part.group}/{part.name}, of {part.material}: add it to IN_VIEW or LOOKS in {__name__}")
+    # (The belly's glass is one clear ply: what shows is the hatch under it)
+    return *found, "film" if part.group == "film" else LOOKS["LW-PLA"] if part.name == "belly_glass" else LOOKS[part.material]
 
 
 ##### The 3D view: the CAD's own parts, as light meshes
@@ -130,56 +148,10 @@ def _tube(rings, closed: bool, caps: bool):
 
 def _swept(part):
     """(points, triangles) [mm] of a `StockPart`, in its frame: its section along its path, mitred where the path bends."""
-    path = np.asarray(part.path, dtype=float)
-    keep = np.append(True, np.linalg.norm(np.diff(path, axis=0), axis=1) > 1e-6)  # No point twice
-    keep[-1] = True
-    heights = np.full(len(path), part.section[-1]) if part.heights is None else np.asarray(part.heights, dtype=float)
-    ups = np.tile([0.0, 0.0, 1.0], (len(path), 1)) if part.up is None else np.asarray(part.up, dtype=float)
-    path, heights, ups = path[keep], heights[keep], ups[keep]
-    some = _kept(np.hstack([path, heights[:, None], 5 * ups]), 0.02)
-    path, heights, ups = path[some], heights[some], ups[some]
-    steps = np.diff(path, axis=0)
-    steps /= np.linalg.norm(steps, axis=1, keepdims=True)
-    loop = np.linalg.norm(path[-1] - path[0]) < 1e-6  # As a rubber band: its last piece meets its first
-    before, after = np.vstack([steps[-1:] if loop else steps[:1], steps]), np.vstack([steps, steps[:1] if loop else steps[-1:]])
-    cut = before + after  # The normals of the planes that the pieces meet in
-    turned_back = np.linalg.norm(cut, axis=1) < 0.2
-    cut[turned_back] = after[turned_back]
-    if part.ends is not None:
-        cut[[0, -1]] = part.ends
-    rings, rings_up = [], np.zeros(3)
-    for k, (p, up, h) in enumerate(zip(path, ups, heights)):
-        d = before[k]
-        if np.linalg.norm(np.cross(up, d)) < 1e-6:  # Any normal there, as `assembly.stock_shape`; the last one's, if it has one
-            up = rings_up if k else np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
-        up = up - (up @ d) * d
-        up /= np.linalg.norm(up)
-        up = -up if k and up @ rings_up < 0 else up  # Half a turn leaves the section as it is, and the piece untwisted
-        side = np.cross(up, d)
-        if len(part.section) == 1:
-            angle = np.linspace(0, 2 * np.pi, 20, endpoint=False)
-            ring = part.section[0] / 2 * (np.cos(angle)[:, None] * side + np.sin(angle)[:, None] * up)
-        else:
-            ring = np.array([a * part.section[0] / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
-        ring = ring - np.outer(ring @ cut[k] / (d @ cut[k]), d) if abs(d @ cut[k]) > 0.2 else ring
-        rings.append(p + ring)
-        # The section's height direction carried round the bend, for a path that turns onto it
-        rings_up = up - (up @ after[k]) * after[k] if np.linalg.norm(np.cross(up, after[k])) > 1e-6 else -d
-    if loop:
-        rings[-1] = min((np.roll(rings[0], k, axis=0) for k in (0, len(rings[0]) // 2)), key=lambda ring: np.linalg.norm(ring - rings[-1]))
-    return _tube(np.array(rings), closed=True, caps=not loop)
+    from feather.cad import assembly
 
-
-def _without_tabs(part):
-    """A rib without its jig tabs, as it flies: cut along its `marks`."""
-    outline = np.asarray(part.outline, dtype=float)
-    for mark in part.marks:
-        tab = (outline[:, 0] > mark[0, 0] - 1e-6) & (outline[:, 0] < mark[-1, 0] + 1e-6) & (outline[:, 1] < np.interp(outline[:, 0], *mark.T) - 1e-4)
-        if tab.any() and not tab.all():
-            start = int(np.argmax(tab & ~np.roll(tab, 1)))
-            outline, tab = np.roll(outline, -start, axis=0), np.roll(tab, -start)
-            outline = np.vstack([mark, outline[~tab]])  # The outline runs counterclockwise, so aft along the lower edge
-    return dataclasses.replace(part, outline=outline)
+    rings, loop = assembly.stock_rings(part, tolerance=0.02, sides=20)
+    return _tube(rings, closed=True, caps=not loop)
 
 
 def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
@@ -200,7 +172,7 @@ def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):
         points, faces = _swept(part)
     else:
         if isinstance(part, FlatPart) and part.formed is None:
-            part = _without_tabs(part) if part.group == "rib" else part
+            part = assembly.without_tabs(part) if part.group == "rib" else part
             part = dataclasses.replace(part, outline=_simplified(part.outline, tolerance), holes=[_simplified(q, tolerance) for q in part.holes])
         shape, points, faces = assembly.part_shape(part).copy(), [], []  # (A copy: without the finer mesh it may have)
         for solid in shape.Solids() or [shape]:  # One by one: a face that two of them share is in the shape once, and each needs its own to close
@@ -231,14 +203,6 @@ def _grain(params: dict, part) -> list | None:
         return None
     grain = grain @ _dihedral(params) if part.frame == "wing_half" else grain
     return (grain / max(np.linalg.norm(grain), 1e-9)).round(4).tolist()
-
-
-def _places(parts: list, boxes) -> list:
-    """Which of the airplane's assemblies each part belongs to: "wing", "boom", "pod" or "tail" (what sits past the boom's middle)."""
-    boom = next((box for p, box in zip(parts, boxes) if p.group == "boom"), None)
-    aft = np.inf if boom is None else boom[:, 0].mean()
-    return ["wing" if p.group in WING_GROUPS else "boom" if p.group in ("boom", "linkage") else "tail" if box[:, 0].mean() > aft else "pod"
-            for p, box in zip(parts, boxes)]
 
 
 def _first(parts: list, k: int) -> int:
@@ -275,7 +239,7 @@ def _exploded(parts: list, meshes: list, places: list, gap: float = 14.0) -> lis
             placed.append((box, dz))
         if up > 0:
             top = max(q[1, 2] + dz for q, dz in placed) if placed else 0.0
-    layers = dict(film=(0, 95), dbox=(-45, 60), riblet=(-25, 30), rib_cap=(0, 16), skin=(0, 40))
+    layers = dict(film=(0, 95), dbox=(-45, 60), riblet=(-25, 30), rib_cap=(0, 16), skin=(0, 40), fastening=(0, 80), printed=(0, -25))  # (The screws, and the block they go through)
     for k, part in enumerate(parts):
         if places[k] == "wing":
             aft, off = layers.get(part.group, (0, 0))
@@ -338,23 +302,20 @@ def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
     "folded") shows in that state only."""
     from feather.cad import bom
 
-    groups = {g: name for name, members in VIEW_GROUPS.items() for g in members}
     meshes = [part_mesh(params, _as_cut(part)) for part in parts]
-    places = _places(parts, [np.array([points.min(axis=0), points.max(axis=0)]) for points, _ in meshes])
+    shown = [in_view(part) for part in parts]
+    places = [place for _, place, _ in shown]
     entries = []
-    for k, (part, (points, faces), place, move) in enumerate(zip(parts, meshes, places, _exploded(parts, meshes, places))):
+    for k, (part, (points, faces), (group, place, look), move) in enumerate(zip(parts, meshes, shown, _exploded(parts, meshes, places))):
         kind, stock, size = bom.describe(parts[_first(parts, k)])
         row = next((k + 1 for k, r in enumerate(rows) if (r["group"], r["kind"], r["material"], r["stock"], r["size_mm"]) == (part.group, kind, part.material, stock, size)
                     and abs(r["mass_each_g"] - 1e3 * part.mass()) < 0.011), None)
-        look = "film" if part.group == "film" else LOOKS.get(part.material.split(" ")[0] if part.material not in LOOKS else part.material, "plastic")
-        if part.name == "belly_glass":  # One clear ply: what shows is the hatch under it
-            look = LOOKS["LW-PLA"]
         inside = place == "wing" and part.group not in ("film", "dbox", "skin", "core")
         entries.append(dict(
-            name=part.name, group=groups.get(part.group, "Motor, battery and electronics"), place=place, look=look, points=points / 1e3, faces=faces, explode=move / 1e3,
+            name=part.name, group=group, place=place, look=look, points=points / 1e3, faces=faces, explode=move / 1e3,
             mirror=part.mirrored_twin, material=part.material, mass=1e3 * float(part.mass()), stock=stock, size=size, row=row,
             count=None if row is None else rows[row - 1]["quantity"], grain=_grain(params, part) if look in ("balsa", "bamboo", "carbon") else None,
-            state=getattr(part, "state", None), thin=getattr(part, "thickness", None) or min(part.section) if inside else None))
+            state=getattr(part, "state", None), thin=(getattr(part, "thickness", None) or min(getattr(part, "section", None) or [0]) or None) if inside else None))
     return explorer.pack_mesh(entries)
 
 

@@ -71,7 +71,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         blades.mass(params)
         if params["folding_propeller"]
         else hw.propeller_mass + hw.propeller_band_mass,
-        **on_shaft(geo.folding_propeller_x if params["folding_propeller"] else geo.propeller_x),
+        **on_shaft(blades.center_x(params) if params["folding_propeller"] else geo.propeller_x),
     )
     mass_props["brick"] = point(
         hw.brick_mass, x_nose + geo.brick_x, z=boom_top + geo.pod_tray + geo.pod_brick_tape + hw.brick_size[2] / 2

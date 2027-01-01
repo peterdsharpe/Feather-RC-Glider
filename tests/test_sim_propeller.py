@@ -9,7 +9,7 @@ spec = importlib.util.spec_from_file_location("propeller", Path(__file__).parent
 propeller = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(propeller)
 
-### HyperFlight's 5.5 x 3.3 in folding blades, as `feather.cad.pod.blade_sections` has them: radius and chord [m]
+### HyperFlight's 5.5 x 3.3 in folding blades, as `feather.cad.pod.blade_outline` has them: radius and chord [m]
 TIP, PITCH, TURNS = 0.06985, 0.08382, 99.3
 AT = np.array([15.6, 17.5, 20.0, 22.5, 25.5, 31.0, 40.0, 49.0, 57.0, 63.0, 67.0, 69.3]) * 1e-3
 CHORD = np.array([3.8, 6.4, 10.8, 12.7, 13.3, 12.7, 10.9, 9.7, 8.6, 7.1, 4.9, 2.4]) * 1e-3
@@ -51,3 +51,18 @@ def test_the_force_is_that_of_a_fin_as_large_as_the_blades_from_the_side():
         side = propeller.BLADES / 2 * np.trapezoid(C * np.sin(np.arctan2(PITCH / (2 * np.pi), R)), R)
         fin = 0.5 * propeller.RHO * along * swifter * side * 2 * np.pi * 8 / 10
         assert 0.75 < force / fin < 1.3, (along, force / fin)
+
+
+def test_the_designs_own_blades_cross_the_air_as_the_simulator_has_it():
+    """The chosen 4.7 x 2.4 in blades, with the section fitted to small propellers (`feather.blades`): the same two laws, and the same place of the torque's change, so the simulator's constants hold for them."""
+    from feather import blades
+
+    r, chord, beta, tip = blades.outline(blades.sizes(dict(propeller_diameter=4.7 * 0.0254, propeller_pitch=2.4 * 0.0254, propeller_chord=13e-3)))
+    n = 10000 / 60
+    polar = lambda alpha, k: blades.section(alpha, 2 * np.pi * n * r[k] * chord[k] / blades.nu, chord[k] / r[k], 0.9)  # noqa: E731
+    for along in (3.0, 4.0):
+        thrust, torque, force, moment = propeller.cross_flow(r, chord, 2.4 * 0.0254, polar, tip, along, n)
+        own = np.array([blades.elements(r, chord, beta, tip, along, k * n, 0.9)[:2] for k in (1.0, 1.01, 0.99)])[:, :, 0]
+        gained, torque_gained = (own[1] - own[2]) / (0.02 * 2 * np.pi * n)
+        assert abs(thrust / own[0, 0] - 1) < 0.03 and abs(torque / own[0, 1] - 1) < 0.03
+        assert abs(moment / (gained / 2) - 1) < 0.06 and abs(np.sqrt(torque_gained / 2 / force) / (2 * tip) - 0.29) < 0.015

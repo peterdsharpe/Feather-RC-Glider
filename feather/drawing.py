@@ -623,7 +623,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
 
         m = {k: np.asarray(v) / 1e3 for k, v in wing_mount.layout(params).items() if not isinstance(v, dict)}
         z0 = geo.boom_z - m["r_out"]
-        sheet.polygon(side(np.array([[x, 0, z] for x, z in ((m["x_nose"], z0), (m["x_tail"], z0), (m["x_tail"], geo.boom_z + m["r_out"]), (m["x_aft"], m["z_aft"]), (m["x_nose"], geo.boom_z + m["r_out"]))])), lw=THIN * 1.5, zorder=4)
+        sheet.polygon(side(np.array([[x, 0, z] for x, z in ((m["x_nose"], z0), (m["x_tail"], z0), (m["x_tail"], m["z_tail"]), (m["x_aft"], m["z_tail"]), (m["x_nose"], geo.boom_z + m["r_out"]))])), lw=THIN * 1.5, zorder=4)
         x0, x1, z0, z1 = m["hold"]
         sheet.polygon(side(np.array([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]])), lw=THIN, fill="none", zorder=5)
         pod.append(([(x0 + x1) / 2, 0, (z0 + z1) / 2], "HOLD HERE, by the mount;\nnot by pod, nose sheet,\ntrailing edge or film"))

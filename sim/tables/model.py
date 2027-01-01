@@ -26,12 +26,12 @@ MATERIALS = "balsa rod tube film glass foam foamed print black steel aluminium b
 BY_LOOK = {"carbon": "rod", "foamed print": "foamed", "plastic": "black", "soft foam": "rubber", "line": "wire"}
 # What moves a part (`BONE_*`): the first of these patterns in its name; else the wing's flexing if it is of the wing, else nothing
 BONES = [("ruddervator_left|horn_left", 2), ("ruddervator_right|horn_right", 3), ("pushrod_(wire_\\w+_)?left", 4), ("pushrod_(wire_\\w+_)?right", 5),
-         ("spinner_yoke|propeller_hub|blade_elastic", 6), ("propeller_blade_1", 7), ("propeller_blade_2", 8), ("hinge_tape_left", 2), ("hinge_tape_right", 3),
+         ("spinner_yoke|propeller_pins|blade_elastic", 6), ("propeller_blade_1", 7), ("propeller_blade_2", 8), ("hinge_tape_left", 2), ("hinge_tape_right", 3),
          ("fixed_left", 11), ("fixed_right", 12), ("vtail_(mount|strap)|pushrod_guide_[2-9]", 13)]
 TURNS = "|".join(pattern for pattern, bone in BONES if bone in (6, 7, 8))  # With the propeller
 BREAK = 0.10  # Where the boom breaks, if it does: right behind what holds it to the wing [m]
 # Not to be seen from afar: what the pod or the D-box hides, or what is under 3 mm
-HIDDEN = re.compile("motor_plate|motor_mount|avionics_mount|motor_bolts|brick|battery|insert|screw|elastic|root_block|root_fillet|gusset|web|dihedral_brace|riblet|splice|joint|cell_band|belly_glass|ruddervator_\\w+_skin|fixed_\\w+_skin|guide")
+HIDDEN = re.compile("motor_plate|motor_mount|avionics_mount|motor_bolts|brick|battery|insert|screw|elastic|propeller_pins|root_block|root_fillet|gusset|web|dihedral_brace|riblet|splice|joint|cell_band|belly_glass|ruddervator_\\w+_skin|fixed_\\w+_skin|guide")
 
 # What gives way to its ribbon where it is thinner than some pixels: the wing's rear edge
 THIN = re.compile("te_")
@@ -406,7 +406,7 @@ def main():
     corners.append(faces.tobytes())
     start += faces.size
 
-    hub = named["propeller_hub"]["points"]
+    hub = named["spinner_yoke"]["points"]  # The same turned half round: its middle is on the axis
     axis = (hub.min(axis=0) + hub.max(axis=0)) / 2
     place, turn = pin(data, mesh, "propeller_blade_1")
     if named["propeller_blade_1"]["points"][:, 1].mean() < 0:
