@@ -100,9 +100,9 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   n = normalize(n + across * t.round_ * 0.5);
   let sun = vec4f(sun_light(v.rel) * cloud_light(v.rel) * terrain_shadow(v.rel), v.sun);
   let open = v.tint.a;
-  let tint = v.tint.rgb * v.tint.rgb * (0.7 + 0.6 * t.tone);
+  let tint = v.tint.rgb * v.tint.rgb * (0.4 + 1.2 * t.tone);
   let h = normalize(l + view);
-  let lean = 0.07 * (t.tone - 0.5);
+  let lean = 0.22 * (t.tone - 0.5) + 0.16 * (v.way.w - 0.5);
   // The first gloss, from the strands' outside toward the root, white; the second, from within, farther up and in their color
   let w1 = normalize(way + n * (0.07 + lean));
   let w2 = normalize(way - n * (0.12 - lean));
@@ -112,7 +112,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   let s2 = pow(saturate(1.0 - c2 * c2), 26.0);
   let side = saturate(dot(n, l) * 0.8 + 0.2);
   let f = 0.046 + 0.5 * pow(1.0 - saturate(dot(view, h)), 5.0);
-  var c = (f * s1 * 0.25 + vec3f(0.050, 0.028, 0.017) * s2 * 0.30) * side * sun.rgb * sun.w * open;
+  var c = (f * s1 * 0.20 + vec3f(0.050, 0.028, 0.017) * s2 * 0.13) * (0.3 + 1.4 * t.tone) * side * sun.rgb * sun.w * open;
   c += tint / PI * (side * sun.rgb * sun.w + sky_irradiance(n) * open);
   // The sky in them
   let up = normalize(reflect(-view, n) - way * dot(reflect(-view, n), way) * 0.6);
@@ -143,7 +143,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
 @fragment fn fs_hair(v: Out) -> Look {
   let g = grain(v);
   if (v.kind == LASH) { return shown(v, vec3f(0.006, 0.005, 0.004) * sky_irradiance(vec3f(0.0, 0.0, 1.0)), lash(v, g)); }
-  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.4, 0.0)) * 0.55, 1.0); }
+  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.1, 0.0)) * 0.25, 1.0); }
   let t = strand(v, g);
   return shown(v, hair_light(v, t), t.cover);
 }

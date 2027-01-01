@@ -50,7 +50,7 @@ fn strand(v: Out, g: Grain) -> Strand {
   let uv = v.uv;
   let loose = v.what.y;
   let own = v.way.w;
-  let count = mix(11.0, 3.0, step(0.1, loose));
+  let count = mix(9.0, 3.0, step(0.1, loose));
   let x = uv.x * count;
   let i = floor(x);
   let r = hash2(vec2f(i + 0.5, own * 255.0 + 0.5));
@@ -63,7 +63,9 @@ fn strand(v: Out, g: Grain) -> Strand {
   let sides = smoothstep(0.0, 0.12, uv.x) * smoothstep(1.0, 0.88, uv.x);
   let far = smoothstep(0.45, 1.3, pixel);
   let cover = mix(sharp, saturate(wide * 0.95), far) * ends * mix(1.0, sides, 0.6);
-  return Strand(cover, mix(r, 0.5, far * 0.7), at * (1.0 - far));
+  // From farther off one sees some of them together as one
+  let some = hash2(vec2f(floor(x / 3.6 + own * 3.0) + 9.5, own * 255.0 + 7.5));
+  return Strand(cover, mix(r, some, 0.35 + 0.5 * far), at * (1.0 - far));
 }
 // Lashes: fewer and finer ones below
 fn lash(v: Out, g: Grain) -> f32 {

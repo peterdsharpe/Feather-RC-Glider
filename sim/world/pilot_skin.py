@@ -244,7 +244,7 @@ def together(sheet, photos):
 
 
 # His brows by that median: the middle line of each from its inner end outward, half its breadth, and which way its hairs grow there [degrees from outward up]
-BROW = np.array([(224, 102.5, 2.6, 66), (217, 100.0, 4.4, 50), (205, 96.6, 5.2, 28), (190, 93.8, 5.3, 14), (173, 91.2, 4.9, 6), (156, 89.6, 4.2, -2), (141, 91.4, 3.3, -14), (128, 96.2, 2.2, -28), (117, 102.5, 1.0, -36)], float)
+BROW = np.array([(222, 100.5, 3.2, 62), (215, 98.6, 4.6, 46), (204, 95.6, 5.2, 26), (190, 92.8, 5.3, 13), (173, 90.2, 4.9, 5), (156, 88.8, 4.3, -4), (141, 90.4, 3.5, -13), (127, 94.6, 2.5, -24), (112, 100.6, 1.2, -30)], float)
 
 
 def brows_and_lids(a, lids):
@@ -257,25 +257,28 @@ def brows_and_lids(a, lids):
     for s, up in ((-1, 0.0), (1, -0.8)):  # His left one is a little higher
         x = lambda v: 240 + s * (240 - v)
         for cx, cy, r, _ in course:
+            if cx > 220 or cx < 118:
+                continue
             cv2.ellipse(near, (int(x(cx) * UNIT), int((cy + up) * UNIT)), (int(4 * UNIT), int(r * 0.85 * UNIT)), 0, 0, 360, 1, -1)
         for _ in range(1900):
             k = rng.uniform(0, 1) ** 0.92 * 59
             cx, cy, r, way = course[int(k)]
+            ends = np.clip(0.30 + k / 9, 0, 1) * np.clip(0.35 + (59 - k) / 14, 0, 1)  # It begins and ends thin
             at = np.clip(rng.normal(0, 0.44), -1.0, 1.0)
             way = np.radians(way + rng.normal(0, 6) - 15 * at * (0.3 + 0.7 * (cx < 205)))  # From above and below they run together
             long = rng.uniform(7, 13) * (0.55 + 0.45 * min(r / 4.5, 1))
             bend = np.radians(rng.normal(-14, 8))
-            q = [(x(cx + rng.uniform(-1, 1)), cy + up + at * r)]
+            q = [(x(cx + rng.uniform(-1, 1) + 5 * rng.random() ** 2 * (k < 9)), cy + up + at * r * 1.1)]
             for _ in range(5):
                 q.append((q[-1][0] + s * np.cos(way) * long / 5, q[-1][1] - np.sin(way) * long / 5))
                 way += bend / 5
-            cv2.polylines(hairs, [np.round(np.array(q) * UNIT * fine * 8).astype(np.int32)], False, int(rng.uniform(110, 235)), 2 if rng.random() < 0.25 else 1, cv2.LINE_AA, 3)
+            cv2.polylines(hairs, [np.round(np.array(q) * UNIT * fine * 8).astype(np.int32)], False, int(rng.uniform(110, 235) * ends * (1 - 0.35 * abs(at))), 2 if rng.random() < 0.25 else 1, cv2.LINE_AA, 3)
     hairs = cv2.resize(hairs, (SIDE, SIDE // 3), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     cover = np.zeros((SIDE, SIDE), np.float32)
     cover[: len(hairs)] = np.clip(hairs * 1.25, 0, 1)
-    shade = np.clip(0.80 * blurred(near, 1.5 * UNIT), 0, 1)[..., None]
-    dark = np.array([0.030, 0.022, 0.018], np.float32)
-    a = a * (1 - shade) + shade * np.array([0.080, 0.056, 0.044], np.float32)
+    shade = np.clip(0.72 * blurred(near, 2.0 * UNIT), 0, 1)[..., None]
+    dark = np.array([0.014, 0.010, 0.008], np.float32)
+    a = a * (1 - shade) + shade * np.array([0.055, 0.038, 0.030], np.float32)
     a = a * (1 - 0.92 * cover[..., None]) + 0.92 * cover[..., None] * dark
     edge = np.zeros((SIDE, SIDE), np.float32)
     for line in lids:
@@ -325,7 +328,7 @@ def mended(a, cover, inside):
     folds = 0.8 * both([(140, 215), (174, 180), (198, 196), (190, 236), (168, 262), (160, 305), (134, 300)], 9) + 0.6 * both([(118, 150), (205, 150), (190, 190), (130, 190)], 8)
     a = a * (1 + np.clip(folds, 0, 1)[..., None] * (np.clip(blurred(a, 50) / np.maximum(blurred(a, 6), 1e-3), 0.6, 1.8) - 1))
     # The creases about his nose are in its shape, not in its skin
-    nose = both([(196, 208), (206, 180), (240, 196), (240, 236), (214, 240), (194, 230)], 7)
+    nose = both([(184, 202), (203, 174), (240, 192), (240, 238), (210, 244), (184, 238)], 7)
     even = filled(a, (1 - np.clip(nose * 1.2, 0, 1)) * (light(a) > 0.2))
     a = a * (1 + nose[..., None] * (np.clip((0.6 * blurred(even, 25) + 0.4 * blurred(a, 40)) / np.maximum(blurred(a, 4), 1e-3), 0.5, 2.5) - 1))
     # The same broad tones left and right: what differs is the photos' light
@@ -344,8 +347,11 @@ def mended(a, cover, inside):
     # The stubble's hairs are gray brown in any light, not golden
     low = blurred(a, 2.2 * UNIT)
     clear = (light(a) / np.maximum(light(low), 1e-3))[..., None]
-    beard = (np.clip(BEARD * 1.4, 0, 1) * (1 - np.clip(1.4 * LIPS, 0, 1)) * np.clip((Y - 195) / 20, 0, 1))[..., None]
-    a = a * (1 - beard) + beard * low * np.clip(clear, 0.25, 1.5) ** np.array([1.10, 1.0, 0.88], np.float32) * np.array([0.84, 0.90, 0.97], np.float32)
+    beard = (np.clip(BEARD * 1.4 + np.clip((aside - 120) / 20, 0, 1) * (Y > 200) * step(-Y, -350, -325), 0, 1) * (1 - np.clip(1.4 * LIPS, 0, 1)) * np.clip((Y - 195) / 20, 0, 1))[..., None]
+    a = a * (1 - beard) + beard * low * np.clip(clear, 0.25, 1.5) ** np.array([1.10, 1.0, 0.88], np.float32) * np.array([0.72, 0.80, 0.89], np.float32)
+    # No trace of the lenses' edges
+    edge = np.clip(6 * blurred(np.abs(blurred(LENSES, 1.5 * UNIT) - 0.5) < 0.47, 1.5 * UNIT), 0, 1)[..., None] * (1 - beard) * (1 - np.clip(8 * blurred(brow, 4), 0, 1))[..., None] * (Y > 60)[..., None] * (1 - np.clip(1.5 * hair, 0, 1))
+    a = a * (1 - edge) + edge * blurred(a, 5 * UNIT) * (1 + 0.02 * grain(1.6) + 0.015 * grain(5))[..., None]
     # Within the lips, where teeth were, their own red goes on, with its fine furrows
     ring = (cv2.dilate(inner.astype(np.uint8), np.ones((29, 29))) > 0) & ~inner & (np.abs(X - 240) < 30)
     whole = blurred(cv2.dilate(inner.astype(np.uint8), np.ones((9, 9))), 1.3 * UNIT)[..., None]
@@ -365,7 +371,7 @@ def grown(h, a):
     aside = np.abs(x - 240)
     out = step(-light(blurred(a, 6))[i], -0.24, -0.12) * ((y < 78) | (aside > 128)) * (y < 190) * ~((aside > 186) & (y > 150)) * on_face
     line = -0.066 + 0.050 * step(np.arctan2(np.abs(v[:, 0]), -(v[:, 1] + 0.085)), 0.35, 1.25)
-    out = np.where(on_face, out, step(v[:, 2] - line, -0.006, 0.010))
+    out = np.where(on_face, out, step(v[:, 2] - line, -0.012, 0.016))
     ears = (np.abs(rest[:, 0]) > 6.9) & (rest[:, 1] > -2.3) & (rest[:, 1] < 3.9) & (rest[:, 2] < 2.3) & (rest[:, 2] > -2.2)
     out[ears] = 0
     for s in (-1, 1):
@@ -374,7 +380,7 @@ def grown(h, a):
         ahead = ear[ear[:, 2] > top - 0.03][:, 1].max()
         down = (top + 0.004 - v[:, 2]) / 0.045
         wide = 0.026 * (1 - 0.62 * np.clip(down, 0, 1))
-        burn = step(v[:, 1] - ahead + 0.004, 0, 0.004) * step(ahead + 0.001 + wide - v[:, 1], -0.002, 0.002) * (down > -0.6) * step(-down, -1.05, -0.9) * (v[:, 0] * s > 0.05) * ~ears
+        burn = step(v[:, 1] - ahead + 0.004, 0, 0.004) * step(ahead + 0.001 + wide - v[:, 1], -0.002, 0.002) * (down > -0.6) * step(-down, -1.10, -0.85) * (v[:, 0] * s > 0.05) * ~ears
         out = np.maximum(out, burn)
     return out, ears, blurred(a, 5)[i], face
 
@@ -433,9 +439,9 @@ def main(folder: Path):
     flat = np.c_[h["vt"][:, 0] * 1024, (1 - h["vt"][:, 1]) * 1024, np.ones(len(h["vt"]))]
     which, where, _ = raster(flat, h["T"][face], 1024, 1024)
     roots = cv2.resize(blurred(np.where(which >= 0, (hair[h["F"][face][which]] * where).sum(-1), 0), 2.5), (SIDE, SIDE))
-    strands = cv2.GaussianBlur(np.random.default_rng(4).normal(size=(SIDE, SIDE)).astype(np.float32), (0, 0), sigmaX=1.4, sigmaY=9)
+    strands = cv2.GaussianBlur(np.random.default_rng(4).normal(size=(SIDE, SIDE)).astype(np.float32), (0, 0), sigmaX=1.0, sigmaY=8)
     strands /= strands.std()
-    k = step(roots + 0.16 * strands * np.clip(roots * 5, 0, 1), 0.42, 0.80)[..., None]
+    k = step(roots + 0.10 * strands * np.clip(roots * 5, 0, 1), 0.35, 1.0)[..., None] * 0.85
     dark = np.array([0.030, 0.025, 0.022]) * (1 + 0.5 * np.clip(strands, -1, 2))[..., None]
     a = a * (1 - k) + k * np.minimum(a, dark)
     np.save(OUT / "pilot-skin.npy", a.astype(np.float16)) if "--keep" in sys.argv else None

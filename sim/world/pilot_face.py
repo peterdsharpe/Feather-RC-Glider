@@ -57,6 +57,9 @@ CONTOURS = {
 CALM, LESS = "113", 0.80
 EYES = dict(eyeBlink_L=0.16, eyeBlink_R=0.18, eyeSquint_L=0.26, eyeSquint_R=0.28, eyeWide_L=0.0, eyeWide_R=0.0, browDown_L=0.36, browDown_R=0.30, browOuterUp_L=0.0, browOuterUp_R=0.0)
 
+# How his nose differs from what the landmarks say: where (on either side), how wide round that, and how far it goes [cm, the model's axes]
+NOSE = (((1.0, 0.12, 11.65), (0.70, 0.42, 0.60), (0.0, -0.40, 0.0)), ((1.85, -0.45, 10.7), (0.65, 0.85, 1.0), (-0.17, 0.0, 0.0)))
+
 # MediaPipe's numbers: the face's outline, which slides over the skin as the head turns, and the lips
 OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185, 78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191, 76, 77, 90, 180, 85, 16, 315, 404, 320,
@@ -147,8 +150,18 @@ class Model:
     def of(self, name):
         return self.part == self.materials.index(name)
 
+    @functools.cached_property
+    def nose(self):
+        """What no landmark shows, set by eye over the photos: the wings of his nose are narrower and hang lower, so that one hardly sees into it from the front."""
+        x, y, z = self.mean.T
+        bump = lambda at, size: np.exp(-(((np.abs(x) - at[0]) / size[0]) ** 2 + ((y - at[1]) / size[1]) ** 2 + ((z - at[2]) / size[2]) ** 2))
+        out = np.zeros_like(self.mean)
+        for at, size, move in NOSE:
+            out += bump(at, size)[:, None] * move * np.c_[np.sign(x), np.ones_like(x), np.ones_like(x)]
+        return out
+
     def face(self, person, expression):
-        return self.mean + np.tensordot(person, self.shapes[: len(person)], 1) + np.tensordot(expression, self.moves[self.used], 1)
+        return self.mean + self.nose + np.tensordot(person, self.shapes[: len(person)], 1) + np.tensordot(expression, self.moves[self.used], 1)
 
     def expression(self, **share):
         return np.array([share.get(self.expressions[i], 0.0) for i in self.used])

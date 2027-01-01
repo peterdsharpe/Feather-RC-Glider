@@ -64,7 +64,14 @@ def growth(u):
     return long, high
 
 
+def divided(u):
+    """How near it is to where hair goes different ways from one place (0 to 1): the whorl and the parting."""
+    parting = np.exp(-(((u[:, 0] - PARTING) / 0.13) ** 2)) * step(u[:, 1], -0.25, 0.1) * step(u[:, 2], 0.25, 0.55)
+    return np.maximum(np.exp(-((np.linalg.norm(u - WHORL, axis=1) / 0.27) ** 2)), parting)
+
+
 POINTS = 6  # Of a card's middle line
+OVER = 70  # Locks that go over the whorl
 
 
 def locks(rng, scalp, roots, loose=0.0):
@@ -92,19 +99,30 @@ def locks(rng, scalp, roots, loose=0.0):
         u = u + w * (long / 11 / scalp.at(u)[0])[:, None]
         u /= np.linalg.norm(u, axis=1, keepdims=True)
         path.append(u)
-    return np.stack(path, 1), rng.uniform(0.62, 1.22, n), long
+    # From the whorl all others go away: so some begin beside it and go straight over it
+    m = OVER
+    a, side = rng.uniform(0, 2 * np.pi, m), np.cross(WHORL, (1.0, 0, 0))
+    side /= np.linalg.norm(side)
+    out = np.cos(a)[:, None] * side + np.sin(a)[:, None] * np.cross(WHORL, side)
+    b = rng.normal(0, 0.5, m)[:, None]
+    course = -out * np.cos(b) + np.cross(WHORL, out) * np.sin(b)
+    over = WHORL + (rng.uniform(0.05, 0.26, m)[:, None] * out)[:, None] + course[:, None] * np.linspace(0, 0.44, 12)[None, :, None]
+    over /= np.linalg.norm(over, axis=2, keepdims=True)
+    return np.r_[np.stack(path, 1), over], np.r_[rng.uniform(0.62, 1.22, n), rng.uniform(0.75, 1.0, m)], np.r_[long, np.full(m, 0.045)]
 
 
-def cards(rng, scalp, roots, held, width, layers=(0.25, 1.0), loose=0.0):
+def cards(rng, scalp, roots, held, width, layers=(0.25, 1.0), loose=0.0, crossing=0):
     """Strips that follow the hair: each one's middle line (count, POINTS, 3), its width [m], how it is tilted about that line [rad], a number of its own, and how
-    near it is to the outside (0 to 1). `held`: the locks, to which they are drawn together toward their tips."""
+    near it is to the outside (0 to 1). `held`: the locks, to which they are drawn together toward their tips;
+    the last `crossing` of them go over the whorl."""
     path, lift, long = held
     count = len(roots)
     u = (roots - MIDDLE) / np.linalg.norm(roots - MIDDLE, axis=1, keepdims=True)
-    which = cKDTree(path[:, 0]).query(u)[1]
+    which = np.r_[cKDTree(path[:-OVER, 0]).query(u[: count - crossing])[1], len(path) - OVER + cKDTree(path[-OVER:, 0]).query(u[count - crossing :])[1]]
     off = u - path[which, 0]
     layer = rng.uniform(*layers, count) ** 0.75
     high = growth(u)[1] * layer * (0.45 + 0.55 * lift[which]) + 0.0005
+    split = divided(u)
     reach, pull = rng.uniform(0.66, 1.0, count), rng.uniform(0.35, 0.85, count)
     line = []
     for k in range(POINTS):
@@ -114,10 +132,11 @@ def cards(rng, scalp, roots, held, width, layers=(0.25, 1.0), loose=0.0):
         f = (t - i)[:, None]
         w = path[which, i] * (1 - f) + path[which, i + 1] * f + off * (1 - pull * s**1.3)[:, None] + rng.normal(0, 0.0035 * s + 0.008 * loose * s, (count, 3))
         w /= np.linalg.norm(w, axis=1, keepdims=True)
-        rise = 1 - np.exp(-s / (0.22 - 0.08 * step(u[:, 1], 0.5, 0.8)))
+        rise = 1 - np.exp(-s / (0.22 - 0.08 * step(u[:, 1], 0.5, 0.8) - 0.13 * split))
         h = high * rise * (1 - 0.40 * s**2.2) * (1 + loose * 0.6 * s) - 0.0015 * (1 - rise)
         # Beyond where it grows it comes down on the skin
         line.append(MIDDLE + w * (scalp.at(w)[0] + np.maximum(h, 0.0004 + 0.0012 * layer * s))[:, None])
+    width = width * (1 - 0.40 * step(-u[:, 2], 0.0, 0.35))  # Finer where it is short
     return np.stack(line, 1), np.minimum(width * rng.uniform(0.7, 1.3, count), np.maximum(0.30 * long[which], 0.0022)), rng.normal(0, 0.30, count), rng.uniform(0, 1, count), np.clip(layer, 0, 1)
 
 
@@ -158,7 +177,7 @@ def scattered(rng, p, tri, grown, n, least=0.35):
     return q[keep][:n]
 
 
-def hair(parts, places, tri, grown, turns, at, count=8600):
+def hair(parts, places, tri, grown, turns, at, count=10500):
     """`places`, `tri`: the skin that may have hair, without the ears, and how far it goes with the head; `at`: where the head's axes begin in the body's. Gives
     the cards as pilot.rs reads them, 42 bytes each: the middle line / 2 m (i16), then as u8 width / 2 cm, tilt (half a turn to either side), its own number, how
     near it is to the outside, how loose it is, and how far it goes with the head."""
@@ -166,15 +185,20 @@ def hair(parts, places, tri, grown, turns, at, count=8600):
     scalp = Scalp(places, grown)
     # Under all a dark hull, so that no skin shines through where the cards part
     u = (places - MIDDLE) / np.linalg.norm(places - MIDDLE, axis=1, keepdims=True)
-    high = growth(u)[1] * 0.50 * step(grown, 0.45, 1.0) - 0.0012 * (1 - step(grown, 0.3, 0.6))
+    high = growth(u)[1] * 0.45 * (1 - 0.85 * divided(u)) * step(grown, 0.45, 1.0) - 0.0012 * (1 - step(grown, 0.3, 0.6))
     keep = (grown[tri].min(1) > 0.6) & ~((u[tri][:, :, 2].mean(1) < 0.02) & (u[tri][:, :, 1].mean(1) > 0.0))
     hull = places + u * high[:, None]
     parts.add("hair", hull + at, tri[keep], uv=(0.5, 0.0), tint=BLACK * 0.6, number=1.0, turns=turns[:, None], moved=flow(u) * 0.04, own=0.5)
     near, rows = cKDTree(places), []
     held = locks(rng, scalp, scattered(rng, places, tri, grown, 560))
-    for n, width, layers, loose in ((count, 0.0038, (0.15, 1.0), 0.0), (count // 16, 0.0016, (0.9, 1.25), 1.0)):
+    for n, width, layers, loose in ((count, 0.0032, (0.15, 1.0), 0.0), (count // 16, 0.0016, (0.9, 1.25), 1.0)):
         roots = scattered(rng, places, tri, grown, n, 0.30)
-        line, width, tilt, own, layer = cards(rng, scalp, roots, held, width, layers, loose)
+        burn = roots[(roots[:, 2] < 0.022) & (roots[:, 1] > -0.06) & (np.abs(roots[:, 0]) > 0.05)]
+        roots = np.r_[roots, np.repeat(burn, 3, 0) + rng.normal(0, 0.0016, (3 * len(burn), 3)) * (0.4, 1, 1)]  # His sideburns are as thick
+        d = WHORL + np.r_[rng.normal(0, 0.16, (n // 20, 3)), rng.normal(0, 0.13, (n // 24, 3))]  # More about the whorl
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        roots = np.r_[roots, MIDDLE + d * scalp.at(d)[0][:, None]]
+        line, width, tilt, own, layer = cards(rng, scalp, roots, held, width, layers, loose, n // 24)
         m = len(roots)
         sides = strips(line, width, tilt) + at
         k = np.arange(m * POINTS * 2).reshape(m, POINTS, 2)
@@ -225,9 +249,9 @@ def glasses(parts, at, ears):
         # The hinge, and the arm over the ear's root and down behind it
         over, behind = (np.array(e) for e in ears[0 if s < 0 else 1])
         begin = lens_places(np.array([s * 0.0553]), np.array([0.0015]))[0]
-        corner = begin + (s * 0.0095, -0.004, 0.0005)
-        parts.tube("metal", np.array([begin, begin + (s * 0.005, 0.0005, 0.0006), corner]) + at, [0.0012, 0.0015, 0.0014], 8, tint=gold, number=0.22, **k)
-        line = np.array([corner, corner * 0.5 + over * 0.5 + (s * 0.003, 0, 0.0006), over, (over + behind) / 2 + (0, -0.001, 0.0045), behind])
+        corner = begin + (s * 0.0135, -0.0045, 0.0005)
+        parts.tube("metal", np.array([begin, begin + (s * 0.007, 0.0005, 0.0006), corner]) + at, [0.0012, 0.0015, 0.0014], 8, tint=gold, number=0.22, **k)
+        line = np.array([corner, corner * 0.5 + over * 0.5 + (s * 0.0012, 0, 0.0006), over, (over + behind) / 2 + (0, -0.001, 0.0045), behind])
         t = np.linspace(0, 1, 26)
         from scipy.interpolate import CubicSpline
 
