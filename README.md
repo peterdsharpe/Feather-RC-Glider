@@ -15,8 +15,8 @@ print, the build in steps, and the analysis.
 | Span | 1.49 m along the wing, 1.45 m from tip to tip |
 | Wing | 0.254 m², aspect ratio 8.7, 210 mm of chord at the root and 91 mm at the tip, 4.2% to 3.1% thick |
 | All-up mass | 67 g |
-| Least sink, straight | about 0.18 m/s, at 2.3 m/s |
-| Least sink in a 25° turn | about 0.26 m/s, with a radius of 1.9 m |
+| Least sink, straight | about 0.19 m/s, at 2.3 m/s |
+| Least sink in a 25° turn | about 0.27 m/s, with a radius of 1.9 m |
 | Best glide | 14 : 1, at 2.7 m/s |
 | Climb | 1.5 m/s at full throttle; about 400 m in all from one charge at 60% throttle |
 | Power | EX1103 6000 kV motor, its shaft 9° down in front, folding 5.5 × 3.3 in propeller, one 300 mAh LiPo cell |
@@ -61,9 +61,9 @@ Key design constraints (`Settings` in
 
 - **Glide:** a glide ratio of at least 6 from 0.9 to 2 times the speed of least sink, and in the turn.
 - **Handling:** it is to fly with the sticks held, so that the pilot can look for thermals. The static margin is at least
-  16%; the airplane comes back to its trimmed speed; a bank left alone fades; a wag of the tail dies out within a swing;
+  18%; the airplane comes back to its trimmed speed; a bank left alone fades; a wag of the tail dies out within a swing;
   rudder hardly moves the nose up or down; and the stall starts inboard in straight flight. These limits cost about
-  3 mm/s of sink in the glide and 9 mm/s in the turn.
+  9 mm/s of sink in the glide and 16 mm/s in the turn.
 - **Climb:** at least 1.5 m/s, and 300 m from one charge at full throttle.
 - **Strength:** 5.3 g with a factor of safety of 1.5, and no divergence below 1.2 times the dive speed (10.1 m/s).
 - **Stock that is sold:** sheets, strips, the boom, and the cell come in the sizes that shops have.
@@ -89,7 +89,8 @@ Key design constraints (`Settings` in
 | Servos | Their force is not published. Each must push 30 g over 6.7 mm; that is at least 1.5 times the computed load | Hang the weight on them before building anything |
 | Root joint | The strength of its glue is an estimate | Load a trial joint until it breaks |
 | Wing twist in a dive | It diverges at 12.4 m/s, just above the 12.1 m/s asked. With balsa 25% softer, and the lift 3% of the chord farther forward, that is 8.4 m/s: so never faster than 6.9 m/s | Measure the finished D-box in twist |
-| Flying by itself | In the simulator it holds a glide at 3 m/s, a 25° turn, and a climb at 60% throttle with the sticks held, in calm air and in light wind (2 m/s). At full throttle it goes over, and at its least sink gusts stall it | Trim for 3 m/s in wind, and climb at 60% |
+| Balance | How much margin is left at a CG depends on the model. Where the optimizer put it, 109 mm behind the root's leading edge, a newer AeroSandbox leaves 3 to 5% at 3.6 to 4.7 m/s; at 100 mm, where the design has it, at least 8% | Balance it at 100 mm; later, move the CG aft in small steps |
+| Flying by itself | In the simulator, with the sticks held, it keeps a glide at 3 m/s and a climb at 60% throttle in wind up to 4 m/s, and a 25° turn up to 2 m/s. At full throttle it does not, and at its least sink gusts stall it | Trim for 3 m/s in wind, and climb at 60% |
 | Weight | 5 g more costs 4 mm/s of sink. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 12 mm/s | Weigh every part |
 | Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
 
@@ -129,7 +130,7 @@ To go back to an older one, mark its release as the latest (`gh release edit <ta
 
 | Path | What it holds |
 |---|---|
-| [designs/](designs) | The final design, `feather.json`, with what the model computes for it (`.performance.json`) and the settings it was optimized with (`.settings.json`); and the 2023 design |
+| [designs/](designs) | The final design, `feather.json`, with what the model computes for it (`.performance.json`), its settings (`.settings.json`), and the optimum it was made of, `feather_solved.json`, whose body stands 14 mm farther aft; and the 2023 design |
 | [feather/](feather) | The model: geometry, hardware, mass, structure, propulsion, and the optimization problem ([design.py](feather/design.py)) |
 | [feather/analysis/](feather/analysis) | Analyses of a finished design: glides, stability, climb, structure, and checks against other methods |
 | [feather/cad/](feather/cad), [feather/drawings/](feather/drawings) | The CAD, in CadQuery, and the drawings |

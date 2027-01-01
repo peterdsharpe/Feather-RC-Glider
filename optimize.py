@@ -1,13 +1,13 @@
 """
-Optimize Feather: wing A (built up, film on top only, its bottom open) from the saved design, designs/feather.json, for the settings
-of `WING_A`, and compare the result with it.
+Optimize Feather: wing A (built up, film on top only, its bottom open) from its last optimum, designs/feather_solved.json, for the settings
+of `WING_A`, compare the result with it, and move its body forward by `BODY_FORWARD`: that is the design to build, designs/feather.json.
 
     uv run python optimize.py             # About 35 minutes: on a machine with memory to spare, not a shared one
     uv run python optimize.py --polish    # Then again with the exact Hessian, which can find a little less sink
 
 First with the riblets' spacing free, then again with a whole number of riblets.
-Keeps both results in build/runs/ (feather_free, feather) and prints how the second compares with the saved design. To adopt it,
-copy build/runs/feather.* to designs/ and make its package again (make_package.py). Another start can end a percent or so apart: before
+Keeps the results in build/runs/ (feather_free, feather_solved, and feather, with its body moved) and prints how the second compares with
+the saved one. To adopt it, copy build/runs/feather.* and feather_solved.* to designs/ and make its package again (make_package.py). Another start can end a percent or so apart: before
 you trust a small difference, start from another design too (--start).
 """
 
@@ -49,6 +49,13 @@ WING_A = dataclasses.replace(
 # sticks held, the nose's rise at full power grows slowest at 9. To the side it wants 1 to 2 deg left, of unsure sign: none, and shims for the first flights (`pod.motor_shim`)
 MOTOR = dict(motor_down=9.0, motor_right=0.0)
 
+# [m] The pod, the boom and the tail go this far forward under the finished wing, and the CG 9.1 mm with them, to 100 mm behind the root's leading edge. AeroBuildup of the pinned
+# AeroSandbox gives the optimum 16% of static margin; the newest gives it 2.6 to 5% along its trim curve at 3.6 to 4.7 m/s, and at least 8% with the CG moved so (v5 at f5708674, and its
+# nonlinear lifting line, 2027-01-01). It costs 5 mm/s of sink in the glide and 7 in the turn by this model, and in the simulator the airplane then climbs at 60% throttle by itself in
+# 4 m/s of wind, and circles in 2 m/s without a stall. Its turn asks 23 deg of a ruddervator's 25.
+BODY_FORWARD = 0.0143
+MOVED = dict(turn_deflection_max=24.0)  # What `WING_A` asks, where the moved design may miss it
+
 
 def optimize(settings: d.Settings, start: dict, guess: dict, name: str, polish: bool = False):
     """
@@ -88,6 +95,11 @@ def of_stock(params: dict, settings: d.Settings) -> tuple:
             dataclasses.replace(settings, riblets_per_bay=riblets, held=tuple(dict.fromkeys((*settings.held, "vtail_sheet_thickness")))))
 
 
+def body_forward(params: dict, by: float) -> dict:
+    """`params` with the pod, the boom, the tail and the ballast `by` [m] forward: the wing slid aft on the boom."""
+    return dict(params, **{k: params[k] - by for k in ("x_nose", "x_tail", "ballast_x")})
+
+
 def save(name: str, design: d.Design, performance: dict, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     d.save_params(design.params, directory / f"{name}.json")
@@ -117,15 +129,20 @@ def main(start: Path, polish: bool) -> None:
     params, guess = {**MOTOR, **d.load_params(start)}, json.loads(start.with_suffix(".performance.json").read_text())
     design, performance = optimize(WING_A, params, guess, "feather_free")
     params, settings = of_stock(design.params, WING_A)
-    design, performance = optimize(settings, params, performance, "feather", polish)
-    changed = {f.name: v for f in dataclasses.fields(settings) if (v := getattr(settings, f.name)) != f.default}
-    (RUNS / "feather.settings.json").write_text(json.dumps(changed, indent=1) + "\n")  # As make_package.py reads them
-    report(json.loads((DESIGNS / "feather.performance.json").read_text()), performance)
+    design, performance = optimize(settings, params, performance, "feather_solved", polish)
+    report(json.loads((DESIGNS / "feather_solved.performance.json").read_text()), performance)
+    solved = design.params
+    for share in (0.55, 1.0):  # In two steps: in one, the slowest glide's trim runs off
+        design, performance = d.analyze(body_forward(solved, share * BODY_FORWARD), moved := dataclasses.replace(settings, **MOVED), init_speeds=(performance["speed"],), guess=performance)
+    save("feather", design, performance, RUNS)
+    for name, its in (("feather_solved", settings), ("feather", moved)):
+        changed = {f.name: v for f in dataclasses.fields(its) if (v := getattr(its, f.name)) != f.default}
+        (RUNS / f"{name}.settings.json").write_text(json.dumps(changed, indent=1) + "\n")  # As make_package.py reads them
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--start", type=Path, default=DESIGNS / "feather.json", help="the design to start from (.json, its .performance.json beside it)")
+    parser.add_argument("--start", type=Path, default=DESIGNS / "feather_solved.json", help="the design to start from (.json, its .performance.json beside it)")
     parser.add_argument("--polish", action="store_true", help="solve the second stage again with the exact Hessian: more memory and time")
     args = parser.parse_args()
     main(args.start, args.polish)

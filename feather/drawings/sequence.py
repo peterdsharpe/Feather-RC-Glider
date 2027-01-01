@@ -27,6 +27,7 @@ WING_PARTS = ("Bench tests", "Trial pieces", "Jig", "D-box and ribs", "Joining t
 PARTS = (*WING_PARTS, "Pod and boom", "Tail, hinges and horns", "Linkage", "Balance, then glue the wing's mount", "First flight")  # Of the build, in their order: the linkage before the balance, for it weighs behind the CG
 WIND = 0.5  # Of the glide's speed, the most for a first flight (judged: it always makes headway home, and a gust as strong leaves it under the fastest glide checked)
 HAND = 1.8  # [m] Over the ground, of a launch (judged)
+CG_STEP, CG_STEPS = 2.0, 2  # [mm] By which the CG may go aft once it flies well, and how often: to there AeroSandbox's newest model leaves some 5% of margin at its worst speed (2027-01-01)
 STICK, SHRINK = 100, 140  # [deg C] of the iron, to tack the film's adhesive and to shrink the film (judged, usual for both; their labels win)
 
 
@@ -36,10 +37,9 @@ def balance(params) -> dict:
     it, and `battery` [mm], what the cell's travel gives either way."""
     dsn = d.make_design(params)
     masses = {k: float(v.mass) for k, v in dsn.mass_props.items()}
-    total = sum(masses.values())
-    kind = params["wing_construction"]
-    wing = sum(m for k, m in masses.items() if k.startswith("wing_")) * (1 + hw.wing_glue_fraction[kind]) + hw.wing_joint_mass[kind]
-    return dict(x=float(dsn.mass_props_TOGW.x_cg) * MM, slide=wing_mount.slide_range(params), per_slide=1 - wing / total,
+    total, x = sum(masses.values()), float(dsn.mass_props_TOGW.x_cg)
+    slid = d.make_design({**params, **{k: params[k] - 1e-3 for k in ("x_nose", "x_tail", "ballast_x") if k in params}})  # The wing 1 mm aft, its mount with it
+    return dict(x=x * MM, slide=wing_mount.slide_range(params), per_slide=(x - float(slid.mass_props_TOGW.x_cg)) * MM,
                 battery=masses["battery"] / total * geo.battery_slide * MM)
 
 
@@ -698,6 +698,7 @@ def _first_flight(params, perf, hands_off=None) -> list:
             f"Climb at 60% throttle. At full power{gusts} it does not hold itself: it goes over unless you fly it." + (" Close the throttle over 2 s." if mix else "") + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
             f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, the motor's leads through its gap, its thick side (notched) on the side it turns to, and the same screws back.",
             f"Fly it again. Still much rudder: the {pod.shims[-1]:g} deg shim."]),
+        *([f"Later, for a little less sink: {1e3 * float(d.make_design(params).mass_props_TOGW.mass) * CG_STEP / (tail.print_front(params) - x):.2f} g of clay on the tail's print moves the CG {CG_STEP:g} mm aft. Take 0.5 deg off the mix with it. Pass: pushed off its speed, it comes back by itself. {['Once', 'Twice'][CG_STEPS - 1]} at most."] if mix else []),
     ]
 
 
