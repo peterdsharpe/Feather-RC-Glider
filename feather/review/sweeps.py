@@ -198,7 +198,7 @@ def solve(choices: dict, start: Path, out: Path, polish: bool = False, patient: 
     d.save_params(design.params, out)
     out.with_suffix(".performance.json").write_text(json.dumps(perf) + "\n")
     print(f"{out.stem}: {perf['minutes']:.0f} min, {perf['iterations']:.0f} iterations, converged {perf['converged']:.0f}, acceptable {perf['acceptable']:.0f}, violation {perf['violation']:.1e}, "
-          f"objective {1e3 * perf['solver_objective']:.2f} mm/s", flush=True)
+          f"objective {perf['solver_objective']:.2f} points", flush=True)
 
 
 def points(names: list, params: dict, perf: dict, settings) -> list:
@@ -361,10 +361,13 @@ def drag_shares(params: dict, perf: dict) -> dict:
 
 def objective(settings) -> dict:
     """What the sweeps' objective is, for the page: its `unit` and the `scale` that brings the optimizer's number to it, and its terms in words."""
-    w, hours, span = settings.objective_turn_weight, settings.hours_weight, settings.span_weight
-    terms = [f"{100 * (1 - w):.0f}% the mean sink of the straight glides", f"{100 * w:.0f}% the sink in the {settings.turn_bank_angle:.0f}° turn",
-             *([f"{1e3 * hours:g} mm/s for each hour of work on the wing"] if hours else []), *([f"{100 * span:g} mm/s for each 10 cm of span"] if span else [])]
-    return dict(unit="mm/s", scale=1e3, terms=terms)
+    w, s = settings.objective_turn_weight, settings
+    terms = [f"{1 - w:g} for each 1% of the mean sink of the straight glides", f"{w:g} for each 1% of the sink in the {s.turn_bank_angle:.0f}° turn",
+             *([f"{s.points_per_hour:g} for each hour of work on the wing"] if s.points_per_hour else []), *([f"{0.1 * s.points_per_span:g} for each 10 cm of span"] if s.points_per_span else []),
+             *([f"{s.points_for_height * np.log(2):.1f} less for each doubling of the height per charge"] if s.points_for_height else []),
+             *(["small terms for the divergence speed and the trim’s change"] if s.points_for_divergence or s.points_for_trim else [])]
+    return dict(unit="points", scale=1.0, terms=terms)
+
 
 def tenths(settings: dict, perf: dict) -> dict:
     """What a tenth of each limit is, in the units of its multiplier; the wing's members are shares of their strength, whose tenth is 0.1 (as explorer/package.js, `TENTH`)."""

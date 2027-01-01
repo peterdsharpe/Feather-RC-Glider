@@ -26,7 +26,7 @@ def short(params: dict, perf: dict) -> dict:
     from feather import hardware as hw
     from feather.cad import builtup
 
-    p, q, mm, g = params, perf, 1e3, 1e3
+    p, q, mm, g, asked = params, perf, 1e3, 1e3, optimum()[2]
     stock, ribs = constructions.settings_of(p), len(p["wing_station_eta"]) - 1
     share = lambda key: 100 * max((1 - m) / (1 + m) for m in q[key])  # noqa: E731  (`constructions._margin`'s form)
     brace, root, tip = builtup._brace(p), geo.wing_airfoil_at(p, 0.0), geo.wing_airfoil_at(p, 1.0)
@@ -37,11 +37,11 @@ def short(params: dict, perf: dict) -> dict:
         "motor": ("Motor or hand launch", f"A motor: {climb:.1f} of {g * q['mass']:.1f} g with its propeller and cell",
                   "It climbs on its own, so no part has to survive a discus launch. No trade between the two was computed."),
         "motor-choice": ("Motor", f"Happymodel EX1103, {hw.motor_kv} rpm/V, {grams('motor'):.2f} g",
-                         f"On hand and sold with the receiver; at full throttle the airplane climbs {q['climb_rate']:.2f} m/s on it, just over the 1.5 m/s asked."),
+                         f"On hand and sold with the receiver; at full throttle the airplane climbs {q['climb_rate']:.2f} m/s on it, where {asked.climb_rate_min:.1f} was asked."),
         "propeller": ("Propeller", f"Folding, 5.5 × 3.3 in, {grams('propeller'):.1f} g with its spinner and hub",
                       f"Folded it has {1e4 * hw.folding_propeller_drag_area:.1f} cm² of drag area; the rigid one sold with the motor has {1e4 * hw.propeller_drag_area:.0f}, and no brake to stop it."),
         "battery": ("Cell", f"1S LiPo, {p['battery_capacity'] / 3.6:.0f} mAh, {grams('battery'):.1f} g",
-                    f"A size that several makers sell, held while the rest was optimized; one charge climbs {q['total_ascent']:.0f} m at full throttle where 300 m was asked."),
+                    f"A size that several makers sell, held while the rest was optimized; one charge climbs {q['total_ascent']:.0f} m at full throttle, where {asked.total_ascent_min:.0f} m was asked."),
         "brick": ("Receiver, speed controller, servos, gyro", f"One board, {hw.brick_name}, {grams('brick'):.1f} g",
                   "On hand, still sold, and light; the servos’ force is not published, and no other was compared."),
         "motor-tilt": ("Motor tilt", f"{p['motor_down']:.0f}° down in front, {p['motor_right']:.0f}° sideways",
@@ -89,7 +89,7 @@ def short(params: dict, perf: dict) -> dict:
         "tail-incidence": ("Tail incidence", f"{p['vtail_incidence']:.1f}° to the boom".replace("-", "−"), "Set so that the ruddervators stand near neutral in slow flight, where a rudder input then hardly moves the nose up or down."),
         "pushrods": ("Linkage", f"Two 0.7 mm carbon rods in printed guides, {grams('linkages'):.2f} g", "Rods push and pull, so the servos hold no spring force in the glide; buckling sets how close the guides stand."),
         "cg": ("Balance point", f"{mm * q['x_cg']:.1f} mm behind the root’s leading edge", "A newer AeroSandbox leaves the optimum too little static margin, so pod, boom and tail stand farther forward than the optimizer had them."),
-        "handling": ("Handling limits", "Static margin 16%, speed stability 8%, a bank that halves within 4 s, little pitch from rudder",
+        "handling": ("Handling limits", f"Static margin {100 * asked.static_margin_min:.0f}%, speed stability {100 * asked.speed_margin_min:.0f}%, a bank that halves within {-asked.spiral_time_to_double_min:.0f} s, little pitch from rudder",
                      "The pilot should be free to look for thermals, so it is meant to fly with the stick held, and sink was paid for it."),
         "turn": ("Design turn", f"{_bank():.0f}° of bank, {q['turn_radius']:.1f} m radius at {q['turn_speed']:.1f} m/s", "Judged from the 2023 airplane, which climbed best near this bank in a morning thermal."),
         "load-factor": ("Limit load", f"{structure.N_LIMIT:.1f} g, and {structure.FACTOR_OF_SAFETY:.1f} times that before anything breaks", "The utility category of CS-22, a rule for crewed sailplanes, taken by analogy."),
@@ -163,7 +163,7 @@ class Limit:
 
 
 def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
-    """{its name in `feather.design._problem`: its row}, each with its `price` [mm/s of the objective for its easing], whether it `acts` at the optimum, and
+    """{its name in `feather.design._problem`: its row}, each with its `price` [mm/s of sink, straight and in the turn alike] and its `points` for its easing, whether it `acts` at the optimum, and
     whether the built design `missed` it (from `held`, if that was computed)."""
     import numpy as np
 
@@ -173,44 +173,50 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
 
     q, mm = perf, 1e3
     _, solved, s = optimum()
+    unit = 1e3 * multiplier_unit(solved)  # [mm/s] of sink for a multiplier's own
     built = built or {}
     least = lambda key, limit=0.0, sign=1: None if key not in built.get("spare", {}) else limit + sign * min(built["spare"][key])  # noqa: E731
     say = lambda x, form, unit="": "—" if x is None else f"{x:{form}}{unit}".replace("-", "−")  # noqa: E731
     used = lambda key: f"{100 * max((1 - m) / (1 + m) for m in np.ravel(q[key])):.0f}% used"  # noqa: E731
     spiral = None if not built else np.log(2) / s.spiral_time_to_double_min - min(built["spare"]["spiral"])  # [1/s]
     LD, pull = min([q["LD"], *q["envelope_LD"], q["turn_LD"]]), f"holds {structure.N_ULTIMATE:.2f} g"
-    V_D, speeds = structure.AEROELASTIC_MARGIN * q["dive_speed"], "0.9, 1, 1.1, 1.25, 1.4, 1.55, 1.7 and 2 V₀"
+    V_D = structure.AEROELASTIC_MARGIN * q["dive_speed"]
+    allowed = built_settings().turn_deflection_max
+    of = lambda ratios: " and ".join(", ".join(f"{r:g}" for r in sorted({1.0, *ratios})).rsplit(", ", 1))  # noqa: E731
+    speeds, modes = f"{of((*s.speed_ratios, *s.objective_speed_ratios))} V₀", f"{of(s.mode_speed_ratios)} V₀"
+    top = f"{max(s.speed_ratios):g} V₀"
+    eased = lambda x, step, digits=2, unit="": f"{x:.{digits}f} → {x + step:.{digits}f}{unit}"  # noqa: E731
     L = Limit
     P, H, M, A, W, T = "Performance", "Handling", "Airfoil model", "Shape of the wing", "Strength and stiffness of the wing", "Tail and boom"
     tip_least = geo.vtail_least_chords(params)  # [m]
     rows = dict(
-        LD=L(P, "Glide ratio in every glide and in the turn", f"≥ {s.LD_min:.0f}", f"{LD:.2f} at 2 V₀", "what the designer calls an airplane: usable over a wide speed range", "asked", 0.1, "6 → 5.9"),
-        climb_rate=L(P, "Climb at full throttle", f"≥ {s.climb_rate_min:.1f} m/s", f"{q['climb_rate']:.2f} m/s", "CS 22.65: 360 m in 4 minutes", "rule", 0.1, "1.5 → 1.4 m/s"),
-        total_ascent=L(P, "Height climbed on one charge", f"≥ {s.total_ascent_min:.0f} m", f"{q['total_ascent']:.0f} m", "asked by the designer, who would like 400", "asked", None),
+        LD=L(P, "Glide ratio in every glide and in the turn", f"≥ {s.LD_min:.0f}", f"{LD:.2f}" + (f" at {top}" if LD == q["envelope_LD"][-1] else ""), "what the designer calls an airplane: usable over a wide speed range", "asked", 0.1, eased(s.LD_min, -0.1, 1)),
+        climb_rate=L(P, "Climb at full throttle", f"≥ {s.climb_rate_min:.1f} m/s", f"{q['climb_rate']:.2f} m/s", *(("CS 22.65: 360 m in 4 minutes", "rule") if s.climb_rate_min == 1.5 else ("asked by the designer: he climbs to find thermals, not fast", "asked")), 0.1, eased(s.climb_rate_min, -0.1, 1, " m/s")),
+        total_ascent=L(P, "Height climbed on one charge", f"≥ {s.total_ascent_min:.0f} m", f"{q['total_ascent']:.0f} m", "asked by the designer as the least; more counts in the objective", "asked", None),
         climb_current=L(P, "Current from the cell in the climb", f"≤ {hw.esc_current_max:.0f} A", f"{q['climb_current']:.1f} A", "the speed controller’s rating", "stock"),
         battery_current=L(P, "Current from the cell in the climb, with the receiver’s", f"≤ {hw.battery_C_rating:.0f} C", f"{(q['climb_current'] + hw.avionics_current) / q['battery_capacity'] * 3600:.0f} C", "the cell’s rating", "stock"),
-        static_margin=L(H, f"Static margin at {speeds}, and in the climb", f"≥ {100 * s.static_margin_min:.0f}%", say(least("static_margin", s.static_margin_min), ".1%"), "asked: to fly with the stick held", "asked", 0.01, "16 → 15%"),
-        speed_margin=L(H, "Speed stability: the same margin from each of these speeds to the next, the wing free to twist", f"≥ {100 * s.speed_margin_min:.0f}%", say(least("speed_margin", s.speed_margin_min), ".1%"), "asked: to fly with the stick held", "asked", 0.01, "8 → 7%"),
-        rudder_pitch=L(H, "Pitch from 10° of rudder, as elevator, up to 1.4 V₀", f"≤ {s.rudder_pitch_max:.1f}°", say(least("rudder_pitch", s.rudder_pitch_max, -1), ".1f", "°"), "asked: the nose rose with each rudder input in the simulator", "asked", 0.1, "1.6 → 1.7°"),
-        roll_control=L(H, "Roll by rudder: V<sub>v</sub> B, the fin counted by its side force", f"≥ {s.roll_control_min:.2f}", f"{q['roll_control']:.3f}", "Drela’s rule: 0.1 marginal, 0.2 very effective", "judged", 0.01, "0.15 → 0.14"),
-        spiral=L(H, "Spiral at 0.9, 1, 1.4 and 2 V₀", f"halves within {-s.spiral_time_to_double_min:.0f} s", "—" if not built else f"{'halves' if spiral < 0 else 'doubles'} in {np.log(2) / abs(spiral):.1f} s at 0.9 V₀", "asked: to fly with the stick held", "asked", np.log(2) * (1 / 4 - 1 / 8), "halving within 4 → 8 s"),
+        static_margin=L(H, f"Static margin at {speeds}, and in the climb", f"≥ {100 * s.static_margin_min:.0f}%", say(least("static_margin", s.static_margin_min), ".1%"), "asked: to fly with the stick held", "asked", 0.01, eased(100 * s.static_margin_min, -1, 0, "%")),
+        speed_margin=L(H, "Speed stability: the same margin from each of these speeds to the next, the wing free to twist", f"≥ {100 * s.speed_margin_min:.0f}%", say(least("speed_margin", s.speed_margin_min), ".1%"), "asked: to fly with the stick held", "asked", 0.01, eased(100 * s.speed_margin_min, -1, 0, "%")),
+        rudder_pitch=L(H, "Pitch from 10° of rudder, as elevator, up to 1.4 V₀", f"≤ {s.rudder_pitch_max:.1f}°", say(least("rudder_pitch", s.rudder_pitch_max, -1), ".1f", "°"), "asked: the nose rose with each rudder input in the simulator", "asked", 0.1, eased(s.rudder_pitch_max, 0.1, 1, "°")),
+        roll_control=L(H, "Roll by rudder: V<sub>v</sub> B, the fin counted by its side force", f"≥ {s.roll_control_min:.2f}", f"{q['roll_control']:.3f}", "Drela’s rule: 0.1 marginal, 0.2 very effective", "judged", 0.01, eased(s.roll_control_min, -0.01)),
+        spiral=L(H, f"Spiral at {modes}", f"halves within {-s.spiral_time_to_double_min:.0f} s", "—" if not built else f"{'halves' if spiral < 0 else 'doubles'} in {np.log(2) / abs(spiral):.1f} s at 0.9 V₀", "asked: to fly with the stick held", "asked", -np.log(2) / s.spiral_time_to_double_min / 2, f"halving within {-s.spiral_time_to_double_min:.0f} → {-2 * s.spiral_time_to_double_min:.0f} s"),
         dutch_roll=L(H, "Damping ratio of the Dutch roll at the same speeds", f"≥ {s.dutch_roll_damping_min}", say(least("dutch_roll", s.dutch_roll_damping_min), ".2f"), "judged, near MIL-F-8785C", "judged", 0.01),
-        dutch_roll_decay=L(H, "Decay rate of the Dutch roll at 0.9, 1, 1.4 and 2 V₀", f"≥ {s.dutch_roll_decay_min:.0f} 1/s", say(least("dutch_roll_decay", s.dutch_roll_decay_min), ".1f", " 1/s"), "no wag may grow", "physics"),
+        dutch_roll_decay=L(H, f"Decay rate of the Dutch roll at {modes}", f"≥ {s.dutch_roll_decay_min:.0f} 1/s", say(least("dutch_roll_decay", s.dutch_roll_decay_min), ".1f", " 1/s"), "no wag may grow", "physics"),
         short_period=L(H, "Damping ratio of the short period at V₀", f"≥ {s.short_period_damping_min}", f"{q['short_period_damping']:.2f}", "MIL-F-8785C, level 1, category B", "rule"),
         static_margin_dive=L(H, "Static margin at the dive speed, the boom bending", "≥ 0", f"{100 * q['static_margin_dive']:.0f}%", "CS-22: stable up to the dive speed; the wing taken as rigid", "rule"),
-        stall_progression=L(H, "Stall progression, straight flight at 0.9 V₀: damping in roll kept, against NACA TN 713’s marginal wing", f"≥ {s.stall_progression_min:.2f} more", f"{q['stall_criterion']:.2f} more", "NACA TN 713, with a margin judged from a nonlinear lifting line", "judged", 0.01, "0.15 → 0.14"),
+        stall_progression=L(H, "Stall progression, straight flight at 0.9 V₀: damping in roll kept, against NACA TN 713’s marginal wing", f"≥ {s.stall_progression_min:.2f} more", f"{q['stall_criterion']:.2f} more", "NACA TN 713, with a margin judged from a nonlinear lifting line", "judged", 0.01, eased(s.stall_progression_min, -0.01)),
         stall_progression_turn=L(H, "Stall progression in the design turn", "≥ 0", f"{q['turn_stall_criterion']:.2f}", "NACA TN 713’s marginal wing", "judged"),
         stall_margin=L(H, "Lift left at 0.9 V₀, of the airplane’s weight", "≥ 0", say(least("stall_margin"), ".1%"), "it must fly there", "physics"),
         stall_margin_turn=L(H, "Lift left in the turn flown 10% slower, of the weight", "≥ 0", say(least("stall_margin_turn"), ".1%"), "the turn as far above its stall as the glide", "judged"),
         trim_deflection=L(H, "Elevator to trim, glides and climb", f"≤ {s.trim_deflection_max:.0f}°", say(least("trim_deflection", s.trim_deflection_max, -1), ".1f", "°"), "leaves throw to steer with", "judged"),
-        turn_deflection=L(H, "Elevator plus rudder in the 25° turn", f"≤ {s.turn_deflection_max:.0f}°", f"{abs(q['turn_elevator']) + abs(q['turn_rudder']):.1f}°", f"judged: {hw.ruddervator_travel:.0f}° is the travel. The built design was allowed 24°", "judged", 1.0, "21 → 22°"),
-        turn_sideslip=L(H, "Sideslip in the turn", f"≤ {s.turn_sideslip_max:.0f}°", f"{abs(q['turn_sideslip']):.1f}°", "where the model is trusted; no study on record", "judged", 1.0, "10 → 11°"),
-        confidence=L(M, "NeuralFoil’s confidence, every surface, in every glide, both airs, and the turn", f"≥ {s.confidence_min:.1f}", say(least("confidence", s.confidence_min), ".2f"), "AeroSandbox’s advice: below 0.8 do not trust", "judged", 0.01, "0.80 → 0.79"),
+        turn_deflection=L(H, f"Elevator plus rudder in the {s.turn_bank_angle:.0f}° turn", f"≤ {s.turn_deflection_max:.0f}°", f"{abs(q['turn_elevator']) + abs(q['turn_rudder']):.1f}°", f"judged: {hw.ruddervator_travel:.0f}° is the travel" + (f". The built design was allowed {allowed:.0f}°" if allowed != s.turn_deflection_max else ""), "judged", 1.0, eased(s.turn_deflection_max, 1, 0, "°")),
+        turn_sideslip=L(H, "Sideslip in the turn", f"≤ {s.turn_sideslip_max:.0f}°", f"{abs(q['turn_sideslip']):.1f}°", "where the model is trusted; no study on record", "judged", 1.0, eased(s.turn_sideslip_max, 1, 0, "°")),
+        confidence=L(M, "NeuralFoil’s confidence, every surface, in every glide, both airs, and the turn", f"≥ {s.confidence_min:.1f}", say(least("confidence", s.confidence_min), ".2f"), "AeroSandbox’s advice: below 0.8 do not trust", "judged", 0.01, eased(s.confidence_min, -0.01)),
         design_confidence=L(M, "NeuralFoil’s confidence for the wing at V₀", f"≥ {s.design_confidence_min:.1f}", f"{q['wing_confidence']:.2f}", "AeroSandbox’s advice", "judged"),
         aft_flex_in_range=L(M, "Flex of the ribs’ tails, as a flap", "within ±" + f"{_camber_max():.0f}°", f"{max(abs(x) for x in [*q['camber'], *q['camber_fastest']]):.1f}°", "where the flap model holds", "physics"),
         wing_chords=L(A, "Chords", "≥ 0", f"{mm * min(params['wing_chords']):.0f} mm at least", "keeps the solver in bounds", "physics"),
         wing_chords_concave=L(A, "Chord: never wider outboard, and concave", "d²c/dy² ≤ 0", "holds", "asked", "asked", 0.05, "a bend of 5% of the root’s chord per half-span"),
-        leading_edge_radius=L(A, "Radius of the nose, root and tip", f"≥ {mm * hw.leading_edge_radius_min:.1f} mm", f"{mm * min(_nose_radii(params)):.2f} mm", "what sanded balsa keeps", "judged", 0.2, "0.5 → 0.4 mm"),
+        leading_edge_radius=L(A, "Radius of the nose, root and tip", f"≥ {mm * hw.leading_edge_radius_min:.1f} mm", f"{mm * min(_nose_radii(params)):.2f} mm", "what sanded balsa keeps", "judged", 0.2, eased(mm * hw.leading_edge_radius_min, -0.2 * mm * hw.leading_edge_radius_min, 1, " mm")),
         airfoil_top_convex=L(A, "No hollow in the upper side", "curvature ≤ 0", "holds", "the film would bridge it", "physics"),
         airfoil_surfaces_apart=L(A, "Upper and lower side apart", "> 0", "holds", "a section that can be cut", "physics"),
         wing_rib_tail_depth=L(A, "Depth of the rib tails’ balsa", f"≥ {mm * hw.rib_tail_depth_min:.1f} mm", f"{mm * hw.rib_tail_depth_min:.1f} mm at the tip", "the thinnest that the knife cuts", "judged", 0.04, "1.0 → 0.9 mm"),
@@ -233,8 +239,8 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         wing_te_strip_strength=L(W, "Trailing-edge strip between ribs", "holds the film’s pull", used("wing_te_strip_strength"), "physics", "physics"),
         wing_te_strip_buckling=L(W, "Trailing-edge strip between ribs, buckling", "holds the film’s pull", used("wing_te_strip_buckling"), "physics", "physics"),
         boom_length=L(T, "Length of the boom", f"≤ {mm * s.boom_length_max:.0f} mm", f"{mm * q['boom_length']:.0f} mm", "the tube on hand", "stock", 0.01, "10 mm longer"),
-        boom_twist=L(T, f"Twist of the boom under {s.boom_twist_rudder:.0f}° of rudder at 2 V₀", f"≤ {s.boom_twist_max:.0f}°", f"{q['boom_twist']:.1f}°", "then 9% of the rudder’s force pitches the airplane", "judged", 1.0, "5 → 6°"),
-        vtail_aspect_ratio_max=L(T, "Aspect ratio of the tail", f"≤ {s.vtail_aspect_ratio_bounds[1] * geo.vtail_aspect_ratio_2023:.1f}", f"{q['vtail_aspect_ratio']:.1f}", "twice the 2023 tail’s, a stand-in for flutter", "judged", 1 / geo.vtail_aspect_ratio_2023, "11 → 12"),
+        boom_twist=L(T, f"Twist of the boom under {s.boom_twist_rudder:.0f}° of rudder at {top}", f"≤ {s.boom_twist_max:.0f}°", f"{q['boom_twist']:.1f}°", "then 9% of the rudder’s force pitches the airplane", "judged", 1.0, eased(s.boom_twist_max, 1, 0, "°")),
+        vtail_aspect_ratio_max=L(T, "Aspect ratio of the tail", f"≤ {s.vtail_aspect_ratio_bounds[1] * geo.vtail_aspect_ratio_2023:.1f}", f"{q['vtail_aspect_ratio']:.1f}", "twice the 2023 tail’s, a stand-in for flutter", "judged", 1 / geo.vtail_aspect_ratio_2023, eased(s.vtail_aspect_ratio_bounds[1] * geo.vtail_aspect_ratio_2023, 1, 1)),
         vtail_aspect_ratio_min=L(T, "Aspect ratio of the tail, at the least", f"≥ {s.vtail_aspect_ratio_bounds[0] * geo.vtail_aspect_ratio_2023:.1f}", f"{q['vtail_aspect_ratio']:.1f}", "keeps the solver in bounds", "judged"),
         vtail_taper=L(T, "Tail no wider at the tip than at the root", "≤ 1", f"{params['vtail_chords'][-1] / params['vtail_chords'][0]:.2f}", "the model does not see how the chord is spread", "judged"),
         vtail_adapter_bearing=L(T, "Sockets of the tail’s adapter, bearing", "the tail stalled at the dive speed × 1.5", f"{100 * q['vtail_adapter_bearing']:.0f}% used", "CS 22.303", "rule", 0.1, "10% more stress"),
@@ -253,8 +259,11 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
     missed.pop("turn_deflection", None)  # `optimize.MOVED` allowed it more
     out = {}
     for key, row in rows.items():
+        if f"multiplier_{key}" not in solved:  # A limit younger than the optimum
+            continue
         slope = float(np.sum(np.abs(solved[f"multiplier_{key}"])))
-        out[key] = dict(vars(row), price=1e3 * slope * row.step if row.step else None, acts=slope > 5e-5, missed=key in missed)
+        price = unit * slope * row.step if row.step else None
+        out[key] = dict(vars(row), price=price, points=None if price is None else price / (1e3 * point(solved)), acts=unit * slope > 0.05, missed=key in missed)
     return out
 
 
@@ -271,31 +280,93 @@ def _nose_radii(params: dict) -> list:
     return [float(geo.wing_airfoil_at(params, eta).LE_radius() * geo.wing_chords(params, eta)[0]) for eta in (0.0, 1.0)]
 
 
-def objective() -> dict:
-    """What the optimizer made as small as it can, at the optimum: each term [mm/s], and the numbers of its unknowns by kind."""
+def point(perf: dict, straight: float | None = None) -> float:
+    """[m/s] of sink, in the straight glides and in the turn alike, that one point of the objective is worth at an airplane: each half is 50 times a logarithm. `straight`: the
+    straight sink, if it is not the one that the airplane was solved for."""
+    return 1 / (50 / (straight or perf["objective_sink_rate"]) + 50 / perf["turn_sink_rate"])
+
+
+def in_points(perf: dict) -> bool:
+    """Whether the design was solved with the objective in points (`feather.design.Settings`): an earlier one was a sink rate [m/s]."""
+    return "points_straight" in perf
+
+
+def multiplier_unit(perf: dict) -> float:
+    """[m/s] of sink, straight and in the turn alike, that a gain of 1 in the optimum's own objective is: what its multipliers count in."""
+    return point(perf) if in_points(perf) else 1.0
+
+
+# {term of `feather.design._problem`'s objective: (name, what it is, whose wish it is and who sized it, why it has the weight it has)}
+TERMS = {
+    "straight": ("Sink, straight", "the mean over the airspeeds below", "asked; the split is judged", "Asked: a mix of the sink straight ahead and circling. No split was named, so each has half."),
+    "turn": ("Sink, circling", "in the design turn of {bank:.0f}° of bank, at its own best speed", "asked; the split is judged", "The other half. The bank is judged from the 2023 airplane in a morning thermal."),
+    "height": ("Height per charge, h", "climbed at full throttle, in still air", "asked; sized by a choice he made", "Asked: 200 m is too little, 400 to 500 m would be good. A smaller cell would have gained 3.4 mm/s of sink for 165 m of height, and he refused it. By the logarithm, each doubling counts the same."),
+    "hours": ("Work on the wing, H", "the designer’s own hours, as the optimizer counts them", "asked; sized by a choice he made", "He took a wing with 4% more sink straight and 1% more in the turn, for 6 h less work. That asks for 0.4 points an hour or more; what is over that is judged."),
+    "span": ("Span, b", "along the wing", "asked; its size is judged", "Asked: about 1.5 m is liked, for doors and cars, but not as a limit. The sink hardly changes along the span, so a small weight is enough to choose."),
+    "divergence": ("Divergence speed, V<sub>div</sub>", "at which the air twists the wing off, over the speed required", "sized by a choice he made", "He gave 0.6 mm/s of sink for a speed 20% higher. That asks for 1.4 points for each factor e, or more. Past a quarter over the speed required it counts less and less."),
+    "trim": ("Trim change, Δδ", "of the elevator, from the straight glide to the turn", "asked; its size is judged", "Asked: that the trim changes little. No trade was named."),
+    "ballast": ("Ballast", "in the nose", "judged", "So that the balance comes from where things stand."),
+    "smoothing": ("Smoothing", "of the outline and the twist from rib to rib, and of the lower side along the ribs", "for the solver", "No wish: it keeps out waves that gain nothing."),
+}
+
+
+def objective(perf: dict) -> dict:
+    """What the optimizer makes as small as it can, in points, and each term at the design `perf`; the airspeeds it counts; and the numbers of its unknowns by kind.
+    Of an optimum that was solved for an `earlier` objective, it is today's, without the points of its terms."""
     import numpy as np
 
+    import optimize
     from feather import constructions
+    from feather import design as d
 
-    p, q, s = optimum()
-    w = np.array(s.objective_weights) / sum(s.objective_weights)
-    straight, turn, hours, span = 1e3 * q["objective_sink_rate"], 1e3 * q["turn_sink_rate"], 1e3 * s.hours_weight * q["build_hours"], 1e3 * s.span_weight * q["span"]
-    each = 1e3 * s.hours_weight, 1e3 * s.span_weight
-    total = 1e3 * q["solver_objective"]
-    free = [
-        ("the wing’s outline", [("span", 1), ("dihedral", 1), ("sweep", 1), ("the chord at each rib", len(p["wing_chords"])), ("the twist at each rib but the root’s", len(p["wing_twists"]) - 1)]),
-        ("its airfoils", [("the shapes of the root’s and the tip’s section, each by 8 weights above, 7 below and one at the nose", 2 * (len(p["wing_airfoil_upper_weights"]) + len(p["wing_airfoil_lower_weights"]) - 1 + 1))]),
-        ("its structure", [("the spar’s place on the chord", 1)]),
-        ("the tail", [("angle", 1), ("incidence", 1), ("the chords at its root and tip", 2), ("the panels’ span", 1), ("two sizes of the printed adapter", 2)]),
-        ("the balance", [("where the pod and the tail stand on the boom", 2), ("ballast, which it never took", 1)]),
-    ]
+    p, q, own = optimum()
+    earlier = not in_points(q)
+    s = optimize.WING_A if earlier else own
+    faster = (1 - perf["wing_divergence_margin"]) ** -0.5  # The divergence speed over the one required
+    gained = lambda ratio: -s.points_for_divergence * s.divergence_enough * (1 - ratio ** (-1 / s.divergence_enough))  # noqa: E731
+    V = {1.0: (perf["speed"], perf["sink_rate"], perf["elevator"])}
+    for k in ("envelope", "polar"):
+        V |= {round(v / perf["speed"], 3): (v, sink, elevator) for v, sink, elevator in zip(perf[f"{k}_speeds"], perf[f"{k}_sink_rates"], perf[f"{k}_elevators"])}
+    change = abs(perf["turn_elevator"] - V[min(V, key=lambda r: abs(r - 1.25))][2])  # [deg], as `_problem` takes it
+    # Calm air is ordinary and very smooth alike, and wind ordinary: what the smooth air's glides count is half of the calm (`optimize.POINTS`)
+    plain, smooth = np.array(s.objective_weights, dtype=float), np.array(s.extra_objective_weights or s.objective_weights, dtype=float)
+    total = plain.sum() + smooth.sum()
+    flown = [r for r, w in zip(own.objective_speed_ratios, own.extra_objective_weights or own.objective_weights) if w > 0]
+    calmest = dict(zip(flown, perf["robust_sinks"]))
+    speeds = [dict(ratio=r, calm=2 * b / total, windy=(a - b) / total, speed=V[r][0], sink=V[r][1], smooth=calmest.get(r)) for r, a, b in sorted(zip(s.objective_speed_ratios, plain, smooth))]
+    straight = sum(q["calm"] / 2 * (q["sink"] + (q["smooth"] or q["sink"])) + q["windy"] * q["sink"] for q in speeds)  # [m/s]
+    steps = dict(  # {term: (one unit of it, its points)}
+        straight=("1 mm/s", 0.1 * (1 - s.objective_turn_weight) / straight), turn=("1 mm/s", 0.1 * s.objective_turn_weight / perf["turn_sink_rate"]),
+        height=("50 m less", s.points_for_height * np.log(perf["total_ascent"] / (perf["total_ascent"] - 50))), hours=("1 h", s.points_per_hour), span=("10 cm", 0.1 * s.points_per_span),
+        divergence=("10% slower", gained(0.9 * faster) - gained(faster)), trim=("1° more", s.points_for_trim * ((change + 1) ** 2 - change**2)), ballast=("1 g", s.ballast_penalty))
+    terms = [dict(key=k, name=name, what=what.format(bank=s.turn_bank_angle), basis=basis, why=why, points=perf.get(f"points_{k}"), unit=steps.get(k, (None, None))[0],
+                  costs=steps.get(k, (None, None))[1]) for k, (name, what, basis, why) in TERMS.items()]
+    of = {k: [q[k] for q in speeds] for k in ("ratio", "calm", "windy")}
+    spread = {k: [float(m := np.average(of["ratio"], weights=of[k])), float(np.average((np.array(of["ratio"]) - m) ** 2, weights=of[k]) ** 0.5), float(sum(of[k]))] for k in ("calm", "windy")}
+    free, held = _unknowns(p, own)
     return dict(
-        terms=[("half the straight sink", straight / 2), ("half the sink in the turn", turn / 2), ("hours", hours), ("span", span), ("smoothing", total - straight / 2 - turn / 2 - hours - span)], total=total, straight=straight, turn=turn,
-        speed_ratios=list(s.objective_speed_ratios), weights=w.tolist(), air=[9.0, *s.extra_n_crits], turn_weight=s.objective_turn_weight, hours_weight=each[0], span_weight=each[1], bank=s.turn_bank_angle,
-        free=[(what, sum(n for _, n in parts), [f"{name}" + (f" ({n})" if n > 1 else "") for name, n in parts]) for what, parts in free], count=sum(n for _, parts in free for _, n in parts),
-        held=["the boom’s tube", "the cell", "the thickness of the rib caps and of the tail’s core", f"{s.rib_bays} rib bays with {s.riblets_per_bay} riblets each", "one layer in each spar cap", "the hinge line", "the motor’s tilt", "every sheet and strip"],
-        cap_stock=constructions.settings_of(p).cap_stock,
+        earlier=earlier, terms=terms, total=perf["objective"] if in_points(perf) else None, point=1e3 * point(perf, straight), straight=1e3 * straight, turn_weight=s.objective_turn_weight, references=[*d.SINK_REFERENCE, d.HEIGHT_REFERENCE],
+        weights=dict(height=s.points_for_height, hours=s.points_per_hour, span=s.points_per_span, divergence=s.points_for_divergence, enough=s.divergence_enough, trim=s.points_for_trim, ballast=s.ballast_penalty),
+        speeds=speeds, spread=spread, air=[9.0, *s.extra_n_crits], bank=s.turn_bank_angle, free=free, held=held, count=sum(n for _, n, _ in free), cap_stock=constructions.settings_of(p).cap_stock,
     )
+
+
+def _unknowns(p: dict, s) -> tuple:
+    """([what, how many numbers, which] that the optimizer chose of the design `p` under `s`, [what was given])."""
+    free = lambda key, asked=True: asked and key not in s.held  # noqa: E731
+    sides = len(p["wing_airfoil_upper_weights"]), len(p["wing_airfoil_lower_weights"]) - 1
+    groups = [
+        ("the wing’s outline", [("span", 1), ("dihedral", 1), ("sweep", 1), ("the chord at each rib", len(p["wing_chords"])), ("the twist at each rib but the root’s", len(p["wing_twists"]) - 1)]),
+        ("its airfoils", [(f"the shapes of the root’s and the tip’s section, each by {sides[0]} weights above, {sides[1]} below and one at the nose", 2 * (sum(sides) + 1))]),
+        ("its structure", [("the spar’s place on the chord", 1), *([("the thickness of the rib caps", 1)] if free("rib_cap_thickness") else [])]),
+        ("the tail", [("angle", 1), ("incidence", 1), ("the chords at its root and tip", 2), ("the panels’ span", 1), ("two sizes of the printed adapter", 2), *([("the thickness of its core", 1)] if free("vtail_sheet_thickness") else [])]),
+        ("the balance", [("where the pod and the tail stand on the boom", 2), ("ballast, which it never took" if p["ballast_mass"] < 1e-4 else "ballast", 1), *([("the boom’s thickness", 1)] if free("boom_scale") else [])]),
+        ("the power", [*([("the cell’s size", 1)] if free("battery_capacity", s.battery_free) else []), *[(what, 1) for k, what in (("diameter", "the propeller’s diameter"), ("pitch", "its pitch"), ("chord", "its blades’ widest chord")) if free(f"propeller_{k}", s.propeller_free)]]),
+    ]
+    held = [(free("boom_scale"), "the boom’s tube"), (free("battery_capacity", s.battery_free), "the cell"), (free("propeller_diameter", s.propeller_free), "the propeller"), (free("rib_cap_thickness"), "the thickness of the rib caps"),
+            (free("vtail_sheet_thickness"), "the thickness of the tail’s core")]
+    given = [what for chosen, what in held if not chosen] + [f"{s.rib_bays} rib bays with {s.riblets_per_bay} riblets each", "one layer in each spar cap", "the hinge line", "the motor’s tilt", "every sheet and strip"]
+    return [[what, sum(n for _, n in parts), [name + (f" ({n})" if n > 1 else "") for name, n in parts]] for what, parts in groups if parts], given
 
 
 def _drag(changed: dict, params: dict, perf: dict) -> float:
@@ -378,7 +449,14 @@ def optimum() -> tuple:
     from feather import design as d
 
     texts = [SOLVED.with_name(f"{SOLVED.stem}.{k}.json").read_text() for k in ("performance", "settings")]
-    return d.load_params(SOLVED), json.loads(texts[0]), d.Settings(**json.loads(texts[1]))
+    return d.load_params(SOLVED), json.loads(texts[0]), d.saved_settings(json.loads(texts[1]))
+
+
+def built_settings():
+    """What the design to build was analyzed with: the optimum's, but for what `optimize.MOVED` allows it."""
+    from feather import design as d
+
+    return d.saved_settings(json.loads((SOLVED.parent / "feather.settings.json").read_text()))
 
 
 def compute(params: dict, perf: dict) -> dict:
@@ -519,12 +597,12 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     saved = saved or {}
     solved, solved_perf, settings = optimum()
     words, mass = short(params, perf), d.make_design(params).mass_props_TOGW
-    kept = ("sink_rate", "turn_sink_rate", "x_cg", "static_margin", "roll_control", "turn_elevator", "turn_rudder", "objective", "objective_sink_rate", "glide_static_margins", "vtail_dihedral", "horizontal_tail_volume", "vertical_tail_volume")
+    kept = ("sink_rate", "turn_sink_rate", "x_cg", "static_margin", "roll_control", "turn_elevator", "turn_rudder", "objective_sink_rate", "glide_static_margins", "vtail_dihedral", "horizontal_tail_volume", "vertical_tail_volume")
     return dict(
         cards={group: [dict(id=k, title=words[k][0], value=words[k][1], sentence=words[k][2]) for k in cards] for group, cards in CARDS.items()},
-        requirements=requirements(params, perf, saved.get("built")), objective=objective(), runs=RUNS,
+        requirements=requirements(params, perf, saved.get("built")), objective=objective(perf), runs=RUNS,
         multipliers={k: v for k, v in solved_perf.items() if k.startswith("multiplier_")},
-        solved={**{k: solved_perf[k] for k in kept if k in solved_perf}, **{k: solved[k] for k in ("x_nose", "x_tail", "vtail_dihedral", "vtail_incidence")}},
+        solved={"mean_sink": (solved_perf["objective_sink_rate"] + solved_perf["turn_sink_rate"]) / 2, **{k: solved_perf[k] for k in kept if k in solved_perf}, **{k: solved[k] for k in ("x_nose", "x_tail", "vtail_dihedral", "vtail_incidence")}},
         forward=solved["x_nose"] - params["x_nose"], asked=dict(static_margin=settings.static_margin_min, turn_deflection=settings.turn_deflection_max),
         built=saved.get("built"), optimum=saved.get("optimum"), tail=saved.get("tail"), dihedral=saved.get("dihedral"), lines=_strip_lines(params, perf), boom_twist=_boom_twist(params, perf),
         z_cg=float(mass.z_cg), motor_z=geo.motor_z, boom_z=geo.boom_z, tail_arm=_tail_arm(params, perf), fin_effectiveness=float(structure.fin_effectiveness(params)), nose_radii=_nose_radii(params),

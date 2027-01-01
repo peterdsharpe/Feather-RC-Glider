@@ -6,9 +6,11 @@
   const { f, pct, get, ok, block, row, chart, plotDiv, line, mark, label, hline, vline, theme, rgba, narrow, range, minOf, maxOf } = kit;
   const D = R.decisions;
   if (!D) return;
-  const mm = x => 1e3 * x, deg = Math.PI / 180, G = 9.81, runs = D.runs, held = D.requirements, built = D.built, V0 = 'V<sub>0</sub>', s = D.solved;
+  const mm = x => 1e3 * x, deg = Math.PI / 180, G = 9.81, runs = D.runs, held = D.requirements, O = D.objective, built = D.built, V0 = 'V<sub>0</sub>', s = D.solved;
+  const nowrap = q => `<span style="white-space:nowrap">${q}</span>`;
   const signed = (x, n = 1) => `${x > 0 ? '+' : ''}${minus(x, n)}`;
   const EARLIER = 'on an earlier version of the design';
+  const SINCE = O.earlier ? '' : ` This is of an earlier version of the design.`; // The solves of `RUNS` that are of the optimum itself, until there is another
   const price = k => `${f(held[k].price, held[k].price < 1 ? 2 : 1)} mm/s for ${held[k].eased}`, span_ = (a, n = 0) => `${f(a[0], n)} to ${f(a[1], n)}`;
   const sheetLink = title => { const n = sheet(title); return n ? link(pk.sheets[n - 1][0], `sheet ${n}, ${pk.sheets[n - 1][1].replace(/^Detail: /, '')}`) : ''; };
   // What a gram costs, by the page's own run with more mass (make_package.what_if)
@@ -53,37 +55,50 @@
 
   ///// The problem that was solved
 
-  const terms = D.objective.terms;
+  // A number as short as it is: 5, 0.7, 0.005
+  const short = x => minus(x, [0, 1, 2, 3, 4].find(n => Math.abs(x - +x.toFixed(n)) < 1e-9) ?? 4);
+  const signedPoints = x => (Math.abs(x) < 0.005 ? '0.00' : signed(x, 2));
+  const weightOf = (() => {
+    const w = O.weights, [straight, turn, height] = O.references, half = a => f(100 * a, 0);
+    return {
+      straight: `${half(1 - O.turn_weight)} ln(s̄ / ${short(straight)} m/s)`, turn: `${half(O.turn_weight)} ln(s<sub>turn</sub> / ${short(turn)} m/s)`, height: `−${short(w.height)} ln(h / ${short(height)} m)`, hours: `${short(w.hours)} for each hour`, span: `${short(w.span)} for each m`,
+      divergence: `−${short(w.divergence)} for each factor e, at first`, trim: `${short(w.trim)} for each deg²`, ballast: `${short(w.ballast)} for each g`, smoothing: 'small',
+    };
+  })();
   const problem = el => {
-    const o = D.objective;
+    const o = O, w = o.weights, [straight, turn, height] = o.references;
     block(el, `<h2 id="problem">The problem that was solved</h2>
-      <p>One number was made as small as it can be, by a solver that sizes the whole airplane at once, in mm/s of sink:</p>
-      <p class="equation"><i>J</i> = <b>${f(1 - o.turn_weight, 1)} s̄</b> + <b>${f(o.turn_weight, 1)} s<sub>turn</sub></b> + ${f(o.hours_weight, 0)} · hours of work on the wing + ${f(o.span_weight, 0)} · span in m + smoothing</p>
-      ${table(['Term', 'What it is', num('At the optimum [mm/s]')], [
-        row([`${f(1 - o.turn_weight, 1)} s̄`, words(`Sink in straight glides at ${list(o.speed_ratios.map(x => f(x, x === 1.25 ? 2 : 1)))} times ${V0}, the speed of least sink, weighted ${o.weights.map(x => f(x / o.weights[0], x === o.weights[0] ? 0 : 1)).join(' : ')}, in ordinary and in very smooth air alike (n<sub>crit</sub> ${o.air.map(x => f(x, 0)).join(' and ')})`), f(terms[0][1], 1)]),
-        row([`${f(o.turn_weight, 1)} s<sub>turn</sub>`, words(`Sink in a steady turn at ${f(o.bank, 0)}° of bank, at its own best speed`), f(terms[1][1], 1)]),
-        row(['Hours', words(`${f(p.build_hours, 1)} h by the optimizer’s count, which leaves out trial pieces and joints`), f(terms[2][1], 1)]),
-        row(['Span', words('A preference for a wing that is easy to carry and store, as a weight and not as a limit'), f(terms[3][1], 1)]),
-        row(['Smoothing', words('Of the outline and the twist from rib to rib'), f(terms[4][1], 1)]),
-      ])}
-      <p class="meta">The two shares, the speeds and their weights, and the bank were judged. One speed alone gives an airfoil that is good only there.</p>`, div => {
-      const t = theme(), q = d.polar, sm = d.polar_smooth, V = [...p.envelope_speeds.slice(0, 1), p.speed, ...p.polar_speeds, p.envelope_speeds[1]], sink = [p.envelope_sink_rates[0], p.sink_rate, ...p.polar_sink_rates, p.envelope_sink_rates[1]];
-      const size = D.objective.weights.map(x => 11 * Math.sqrt(x / D.objective.weights[0])), points = (x, y, c, n) => ({ x, y, type: 'scatter', mode: 'markers', name: n, marker: { size, color: c, line: { color: t.bg, width: 1.5 } }, hovertemplate: `${n}: %{y:.0f} mm/s at %{x:.2f} m/s<extra></extra>` });
-      const ms = a => a.map(v => (ok(v) ? 1e3 * v : null)), top = 1.06 * p.envelope_speeds[1];
-      block(div, '<h3>The glides that the objective counts</h3>', box => chart(plotDiv(box), { xtitle: 'Airspeed [m/s]', panelPx: narrow() ? 210 : 250, mr: narrow() ? 14 : 130, x: { range: [1.98, top] }, panels: [{
-        title: narrow() ? 'Sink rate [mm/s]; area of a dot: its weight' : 'Sink rate [mm/s]; the area of a dot is its weight', y: { range: [170, 340] },
-        traces: [line(q.speed, ms(q.sink_rate), t.a, { hoverinfo: 'skip' }), line(sm.speed, ms(sm.sink_rate), t.b, { line: { color: t.b, width: 2, dash: 'dash' }, hoverinfo: 'skip' }), points(V, ms(sink), t.a, 'ordinary air'), points(V, ms(p.robust_sinks), t.b, 'very smooth air'), { ...mark(p.turn_speed, 1e3 * p.turn_sink_rate, t.ink2, 'the turn'), marker: { symbol: 'diamond', size: 12, color: t.ink2 } }],
-        labels: narrow() ? [] : [{ xs: q.speed, ys: ms(q.sink_rate), text: 'ordinary air', color: t.a }, { xs: sm.speed, ys: ms(sm.sink_rate), text: 'very smooth air', color: t.b }],
-        ann: [label(p.turn_speed, 1e3 * p.turn_sink_rate, `the ${f(L.turn_bank_angle, 0)}° turn`, t.ink2, { xshift: 9 }), label(p.envelope_speeds[0], 1e3 * p.robust_sinks[0], narrow() ? 'next to the stall' : 'next to the stall: the optimum had less here', t.b, { xshift: 9 })],
-      }] }));
-      div.insertAdjacentHTML('beforeend', `<p class="meta">${narrow() ? '<b class="a">Solid: ordinary air</b>, <b class="b">dashed: very smooth air</b>. ' : ''}The airplane as built. At 0.9 ${V0} in very smooth air it sinks ${f(1e3 * p.robust_sinks[0], 0)} mm/s; it is past the top of the lift curve there.</p>`);
+      <p>The optimizer sizes the whole airplane at once. It makes one number <i>J</i> as small as it can, and keeps every limit <a href="#tab=design&at=requirements">below</a>. <i>J</i> is counted in points, and fewer are better. In one line, with <i>s̄</i> and <i>s</i><sub>turn</sub> in m/s, <i>h</i> and <i>b</i> in m, <i>H</i> in hours, Δ<i>δ</i> in degrees and <i>m</i><sub>ballast</sub> in g:</p>
+      <p class="equation"><i>J</i> = ${[`${f(100 * (1 - o.turn_weight), 0)} ln(<i>s̄</i> / ${short(straight)})`, `+ ${f(100 * o.turn_weight, 0)} ln(<i>s</i><sub>turn</sub> / ${short(turn)})`, `− ${short(w.height)} ln(<i>h</i> / ${short(height)})`, `+ ${short(w.hours)} <i>H</i>`, `+ ${short(w.span)} <i>b</i>`,
+        '− <i>D</i>(<i>V</i><sub>div</sub>)', `+ ${short(w.trim)} Δ<i>δ</i>²`, `+ ${w.ballast === 1 ? '' : `${short(w.ballast)} `}<i>m</i><sub>ballast</sub>`, '+ smoothing'].map(nowrap).join(' ')}</p>
+      <p><b>One point is 1% of sink</b>, straight and circling alike. At this airplane that is ${f(o.point, 1)} mm/s of each. The weights are choices: they say what the designer would trade for what, and with others the airplane would be another one. The limits are not choices of that kind: each comes from physics, a rule, the stock that is sold, or a wish stated as a limit.</p>
+      ${o.earlier ? `<p id="earlier"><b>This airplane was solved for an earlier objective</b>, a sink rate in mm/s. What stands here is the objective that the optimizer has now, with what its terms cost at this airplane. The prices of the limits further down are of the earlier one.</p>` : ''}
+      ${table(['Term', 'Weight [points]', ...(o.earlier ? [] : [num('At this airplane [points]')]), num('One unit costs [points]'), num('The same as sink [mm/s]')], o.terms.map(q => row([`${q.name}<div class="meta" style="font-weight:400;white-space:normal;max-width:24em;margin:0">${q.what}</div>`, { text: `${weightOf[q.key]}<div class="meta" style="font-weight:400;white-space:normal;max-width:24em;margin:0">${q.basis}</div>`, cls: 'left' }, ...(o.earlier ? [] : [signedPoints(q.points)]),
+        ok(q.costs) ? `${q.unit}: ${f(q.costs, 2)}` : '', ok(q.costs) ? f(q.costs * o.point, 1) : ''])))}
+      <p class="meta">${o.earlier ? '' : `At this airplane they add up to ${signedPoints(o.total)}. `}Only differences count: a logarithm is zero at the value it is divided by, which is no target. “The same as sink” is the sink, straight and circling alike, that costs as many points.</p>`);
+    block(el, '<h3 id="airspeeds">How often it flies at each speed</h3>', div => {
+      const t = theme(), n = narrow(), q = d.polar, sm = d.polar_smooth, G_ = o.speeds, x = G_.map(v => v.speed), ms = a => a.map(v => (ok(v) ? 1e3 * v : null)), share = a => a.map(v => 100 * v), c = o.spread;
+      const sizes = G_.map(v => 44 * Math.sqrt(v.calm / 2 + v.windy)), smooth = G_.map(v => 44 * Math.sqrt(v.calm / 2)), dots = (y, size, color, name) => ({ x, y, type: 'scatter', mode: 'markers', name, marker: { size, color, line: { color: t.bg, width: 1.5 } }, hovertemplate: `${name}: %{y:.0f} mm/s at %{x:.2f} m/s<extra></extra>` });
+      const bar = (y, color, name) => ({ x, y: share(y), type: 'bar', width: 0.1, name, marker: { color }, hovertemplate: `${name}: %{y:.0f}% at %{x:.2f} m/s<extra></extra>` }), sunk = G_.flatMap(v => [v.sink, v.smooth]).filter(ok), last = G_[G_.length - 1].speed;
+      div.insertAdjacentHTML('beforeend', `<p>The straight sink s̄ is a mean over airspeeds, because a pilot, and more so the wind, does not hold one. Half of the flying counts as calm air, at ${f(c.calm[0], 2)} ${V0} on average with a spread of ${f(c.calm[1], 2)}, half as wind, at ${f(c.windy[0], 2)} with a spread of ${f(c.windy[1], 2)}. ${V0}, ${f(p.speed, 2)} m/s, is the speed of least sink.</p>`);
+      chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', gap: 58, mr: n ? 12 : 130, x: { range: [0.84 * p.speed, last + 0.12] }, layout: { barmode: 'stack', bargap: 0 }, panels: [
+        { title: 'Share of the flying [%]', h: 0.62, traces: [bar(G_.map(v => v.calm / 2), t.b, 'calm, very smooth air'), bar(G_.map(v => v.calm / 2), rgba(t.a, 0.45), 'calm, ordinary air'), bar(G_.map(v => v.windy), t.a, 'wind')], ann: G_.map(v => ({ x: v.speed, y: 100 * (v.calm + v.windy), text: n ? f(v.ratio, 2).replace(/0$/, '') : `${f(v.ratio, 2).replace(/0$/, '')} V₀`, showarrow: false, yanchor: 'bottom', font: { color: t.ink2, size: n ? 10.5 : 12 } })).concat([[`wind: ${f(100 * c.windy[2], 0)}%`, t.a], [`calm, ordinary air: ${f(50 * c.calm[2], 0)}%`, rgba(t.a, 0.75)], [`calm, very smooth air: ${f(50 * c.calm[2], 0)}%`, t.b]].map(([text, color], k) => ({ x: 1, xref: 'domain', y: 1 - 0.19 * k, yref: 'domain', text, showarrow: false, xanchor: 'right', yanchor: 'top', font: { color, size: n ? 11.5 : 13 } }))),
+          y: { range: [0, 120 * maxOf(G_.map(v => v.calm + v.windy))] } },
+        { title: n ? 'Sink rate [mm/s]; area of a dot: its weight' : 'Sink rate of this airplane [mm/s]; the area of a dot is its weight', h: 1.1, y: { range: [0.85e3 * minOf(sunk), 1.06e3 * maxOf(sunk)] },
+          traces: [line(q.speed, ms(q.sink_rate), t.a, { hoverinfo: 'skip' }), line(sm.speed, ms(sm.sink_rate), t.b, { line: { color: t.b, width: 2, dash: 'dash' }, hoverinfo: 'skip' }), dots(ms(G_.map(v => v.sink)), sizes, t.a, 'ordinary air'), dots(ms(G_.map(v => v.smooth)), smooth, t.b, 'very smooth air'),
+            { ...mark(p.turn_speed, 1e3 * p.turn_sink_rate, t.ink2, 'the turn'), marker: { symbol: 'diamond', size: 12, color: t.ink2 } }],
+          ann: [label(p.turn_speed, 1e3 * p.turn_sink_rate, `the ${f(o.bank, 0)}° turn`, t.ink2, { xanchor: 'right', xshift: -9, yshift: 8 })] }] });
+      div.insertAdjacentHTML('beforeend', `<p class="meta"><b class="a">Solid: ordinary air</b> (n<sub>crit</sub> ${f(o.air[0], 0)}), <b class="b">dashed: very smooth air</b> (${list(o.air.slice(1).map(v => f(v, 0)))}). Calm air is taken as half the one and half the other, wind as ordinary. That the airspeed wanders in wind was asked to count. How much calm and how much wind was judged; how far the wind spreads the airspeed is the simulator’s. A single speed would give an airfoil that is good only there.</p>`);
     });
+    more(el, 'Why each weight is what it is', box => block(box, `${table(['Term', 'Whose it is', 'Why'], o.terms.map(q => row([q.name, { text: q.basis, cls: 'left' }, words(q.why)])))}
+      <p><i>D</i> = ${short(w.divergence)} · ${short(w.enough)} · [1 − (<i>V</i><sub>div</sub> / <i>V</i><sub>required</sub>)<sup>−1/${short(w.enough)}</sup>]. Its slope is ${short(w.divergence)} points for each factor e at the speed required, and it never gives more than ${f(w.divergence * w.enough, 2)} in all. Handling has no term: it has limits, as its worth to the pilot is that it is there.</p>`), 'weights');
     more(el, `The ${f(o.count, 0)} numbers that the optimizer could choose, and what it was given`, box => block(box, `${table(['Of', num('Free numbers'), 'Which'], o.free.map(([what, n, which]) => row([kit.esc(what).replace(/^./, c => c.toUpperCase()), f(n, 0), words(kit.esc(which.join(', ')))])))}
       <p>${built ? `With the trims of ${f(1 + p.envelope_speeds.length + p.polar_speeds.length + p.robust_sinks.length, 0)} glides, the turn and the climb, and the wing’s bend and twist in each, it solves for ${f(built.unknowns, 0)} unknowns under ${f(built.constraints, 0)} equations and limits. ` : ''}Given, and not free: ${list(o.held)}. Those are bought or counted, so each was set to a size that is sold, and the rest was solved again.</p>`), 'variables');
   };
 
   ///// The requirements
 
+  const apart = Math.abs(ahead) > 5e-5; // The design to build is not the optimum itself
   const KINDS = { rule: 'a rule', asked: 'asked', physics: 'physics', stock: 'stock', judged: 'judged' };
   const requirementRows = keys => {
     const out = [];
@@ -91,16 +106,16 @@
     for (const k of keys) {
       const q = held[k];
       if (q.group !== group) { group = q.group; out.push(`<tr class="group"><th colspan="6">${group}</th></tr>`); }
-      out.push(row([q.name, { text: q.asked, cls: 'left' }, { text: q.missed ? `<span class="bad">${q.reached}: missed</span>` : q.reached, cls: 'left' }, words(`${q.source}${q.source.toLowerCase().includes(KINDS[q.kind]) || q.kind === 'physics' ? '' : ` (${KINDS[q.kind]})`}`), q.acts ? (ok(q.price) ? `${f(q.price, q.price < 1 ? 2 : 1)}` : 'yes') : 'no', words(q.acts && ok(q.price) ? q.eased : '')]));
+      out.push(row([q.name, { text: q.asked, cls: 'left' }, { text: q.missed ? `<span class="bad">${q.reached}: missed</span>` : q.reached, cls: 'left' }, words(`${q.source}${q.source.toLowerCase().includes(KINDS[q.kind]) || q.kind === 'physics' ? '' : ` (${KINDS[q.kind]})`}`), q.acts ? (ok(q.price) ? `${f(q.points, 2)} (${f(q.price, q.price < 1 ? 2 : 1)})` : 'yes') : 'no', words(q.acts && ok(q.price) ? q.eased : '')]));
     }
     return out;
   };
-  const HEAD = ['Requirement', 'Asked', 'The airplane as built', 'Where it comes from', num('Holds it back [mm/s]'), 'for'];
+  const HEAD = ['Requirement', 'Asked', 'The airplane as built', 'Where it comes from', num('Its price: points (mm/s)'), 'for'];
   const TOLD = ['climb_rate', 'total_ascent', 'dutch_roll', 'stall_progression', 'turn_sideslip', 'wing_divergence', 'root_joint', 'horizontal_tail_volume']; // Shown though they cost little
   const requirements = el => {
     const keys = Object.keys(held), shown = keys.filter(k => held[k].price >= 0.2 || held[k].missed || TOLD.includes(k)), rest = keys.filter(k => !shown.includes(k));
-    block(el, `<h2 id="requirements">What was asked, and what was reached</h2><p>“Holds it back” is what the objective gains, in mm/s, if the limit is eased by the step in the last column and all else is solved again. “No” means that the optimum does not touch it.</p>${table(HEAD, requirementRows(shown))}
-      <p class="meta">${V0} is the speed of least sink, ${f(p.speed, 2)} m/s, and V<sub>D</sub> the dive speed, ${f(p.dive_speed, 1)} m/s. The prices are of the optimum: the built airplane has its body farther forward (<a href="#tab=design&at=built-and-optimum">below</a>). CS-22 is the rule for crewed sailplanes; using it here is a judgment.</p>`);
+    block(el, `<h2 id="requirements">What was asked, and what was reached</h2><p>The optimizer may not trade these for anything. The price of a limit is what the objective would gain if it were eased by the step in the last column, and all else solved again: in points, and as sink, straight and circling alike. “No” means that the optimum does not touch it.</p>${table(HEAD, requirementRows(shown))}
+      <p class="meta">${V0} is the speed of least sink, ${f(p.speed, 2)} m/s, and V<sub>D</sub> the dive speed, ${f(p.dive_speed, 1)} m/s. ${apart ? 'The prices are of the optimum: the built airplane has its body farther forward (<a href="#tab=design&at=built-and-optimum">below</a>). ' : ''}CS-22 is the rule for crewed sailplanes; using it here is a judgment.</p>`);
     more(el, `The ${f(rest.length, 0)} other limits, which cost less than 0.2 mm/s or nothing`, box => block(box, table(HEAD, requirementRows(rest))), 'requirements-slack');
   };
 
@@ -110,17 +125,21 @@
     LD: 'Glide ratio at 2 V₀', static_margin: 'Static margin', speed_margin: 'Speed stability', rudder_pitch: 'Pitch from rudder', roll_control: 'Roll by rudder', spiral: 'Spiral', stall_progression: 'Stall begins inboard', turn_deflection: 'Throw in the turn',
     turn_sideslip: 'Sideslip in the turn', confidence: 'NeuralFoil’s confidence', leading_edge_radius: 'Nose radius', pod_clearance: 'Pod ahead of the wing', boom_length: 'Length of the boom', boom_twist: 'Twist of the boom', vtail_aspect_ratio_max: 'Aspect ratio of the tail', wing_divergence: 'Wing divergence', wing_caps_fit: 'Spar’s depth at the tip',
   };
+  const priced = () => Object.entries(SHORT).map(([k, name]) => ({ k, name, q: held[k] })).filter(x => x.q && ok(x.q.price)).sort((a, b) => b.q.price - a.q.price);
+  const lower = x => (/^NeuralFoil/.test(x) ? x : x.replace(/^./, c => c.toLowerCase()));
   const prices = el => block(el, '<h2 id="prices">What sets the airplane</h2>', div => {
-    const t = theme(), items = Object.entries(SHORT).map(([k, name]) => ({ k, name, q: held[k] })).filter(x => ok(x.q.price)).sort((a, b) => b.q.price - a.q.price);
-    div.insertAdjacentHTML('beforeend', `<p>Flying by itself, steering with a rudder alone, and the tube it is built on set this airplane. Its strength hardly does: of the wing’s structure only divergence, the joint at the root, and sizes at the tip act at all, each for about 0.1 mm/s.</p><h3>What the objective gains if one limit is eased by a small step</h3>`);
+    const t = theme(), items = priced();
+    const wing = Object.values(held).filter(q => q.group.startsWith('Strength') && q.acts && ok(q.price)).sort((a, b) => b.price - a.price);
+    div.insertAdjacentHTML('beforeend', `<p>For the steps drawn here, the dearest limits are those on ${list(items.slice(0, 4).map(x => `<b>${lower(x.name)}</b>`))}. ${wing.length ? `The strength and the stiffness of the wing cost ${f(wing[0].points, 2)} points or less each.` : 'The strength and the stiffness of the wing do not hold it back.'}</p><h3>What the objective gains if one limit is eased by a small step</h3>`);
     const plain = x => x.replace(/<[^>]*>/g, '');
-    bars(div, items.map(x => ({ name: narrow() ? x.name : `${x.name}: ${plain(x.q.eased)}`, value: x.q.price, text: `${f(x.q.price, 2)}${narrow() ? ` (${plain(x.q.eased)})` : ''}`, color: ['LD', 'boom_length', 'boom_twist', 'vtail_aspect_ratio_max', 'pod_clearance'].includes(x.k) ? t.ctx : ['wing_divergence', 'wing_caps_fit', 'leading_edge_radius', 'confidence'].includes(x.k) ? rgba(t.ctx, 0.45) : t.a, hover: `${plain(x.q.name)}: ${x.q.asked}` })), 'Gain in the objective [mm/s]', t, { room: narrow() ? 2.1 : 1.15 });
+    bars(div, items.map(x => ({ name: narrow() ? x.name : `${x.name}: ${plain(x.q.eased)}`, value: x.q.points, text: narrow() ? `${f(x.q.points, 2)} (${plain(x.q.eased)})` : `${f(x.q.points, 2)}, or ${f(x.q.price, 2)} mm/s`, color: ['LD', 'boom_length', 'boom_twist', 'vtail_aspect_ratio_max', 'pod_clearance'].includes(x.k) ? t.ctx : ['wing_divergence', 'wing_caps_fit', 'leading_edge_radius', 'confidence'].includes(x.k) ? rgba(t.ctx, 0.45) : t.a, hover: `${plain(x.q.name)}: ${x.q.asked}` })), 'Gain in the objective [points]', t, { room: narrow() ? 2.1 : 1.3 });
     const rp = runs.rudder_pitch, slope = held.rudder_pitch.price * (rp[0][0] - rp[1][0]) / 0.1, real = rp[1][5] - rp[0][5];
-    div.insertAdjacentHTML('beforeend', `<p class="meta"><b class="a">Blue: limits on how it flies.</b> Gray: stock, geometry, the glide ratio and, lighter, the airfoil model and the wing’s structure. By the optimum’s Lagrange multipliers, which are slopes, so they hold for small steps. One was checked with a large step: with the pitch from rudder held to ${f(rp[1][0], 1)}° instead of ${f(rp[0][0], 1)}°, the slope predicts ${f(slope, 1)} mm/s more, and the whole airplane solved again gives ${f(real, 1)}.</p>
-      <p>All handling limits together cost ${f(runs.handling, 1)} mm/s in the mean of the straight and the turning sink, against looser ones that were tried first. Sideslip in the turn stands on its limit of ${f(L.turn_sideslip_max, 0)}° and yet costs little: ${price('turn_sideslip')}.</p>`);
+    div.insertAdjacentHTML('beforeend', `<p class="meta"><b class="a">Blue: limits on how it flies.</b> Gray: stock, geometry, the glide ratio and, lighter, the airfoil model and the wing’s structure. By the optimum’s Lagrange multipliers, which are slopes, so they hold for small steps.${O.earlier ? ` One was checked with a large step: with the pitch from rudder held to ${f(rp[1][0], 1)}° instead of ${f(rp[0][0], 1)}°, the slope predicts ${f(slope, 1)} mm/s more, and the whole airplane solved again gives ${f(real, 1)}.` : ''}</p>
+      <p>All handling limits together cost ${f(runs.handling, 1)} mm/s in the mean of the straight and the turning sink, against looser ones that were tried first.${SINCE}</p>`);
   });
 
   const moved = el => {
+    if (!apart) return;
     const b = pk.balance_moved || {}, m = Object.entries(held).filter(([, q]) => q.missed).map(([k]) => k);
     const MISSED = {
       spiral: () => `<b>The spiral at 0.9 ${V0}.</b> Asked: a bank ${held.spiral.asked}. It ${held.spiral.reached.replace(' at 0.9 V₀', '')}, so the pilot has to stop it there. At ${V0} and faster it halves as asked.`,
@@ -142,7 +161,7 @@
       <p>It costs ${f(1e3 * (p.sink_rate - s.sink_rate), 1)} mm/s in the straight glide and ${f(1e3 * (p.turn_sink_rate - s.turn_sink_rate), 1)} in the turn, as the tail has to push down harder, ${f(-1e3 * D.tail_lift[1], 0)} mN and not ${f(-1e3 * D.tail_lift[0], 0)} at least sink, of ${f(1e3 * D.weight, 0)} mN of weight, and the wing carries that too. In the simulator, in 4 m/s of wind, the airplane then climbs at 60% throttle by itself in ${runs.moved_climbs[1]} of 24 flights, and before in ${runs.moved_climbs[0]}.</p>
       ${figure('The same wing, the body moved', svg)}
       ${m.length ? `<p id="missed">The airplane as built misses ${m.length === 3 ? 'three' : f(m.length, 0)} of the limits that the optimizer was held to:</p><ul class="plain">${m.map(k => `<li>${MISSED[k] ? MISSED[k]() : `${held[k].name}: asked ${held[k].asked}, reached ${held[k].reached}.`}</li>`).join('')}</ul>` : ''}
-      <p class="meta">The turn may use ${f(L.turn_deflection_max, 0)}° of throw in the built design, where the optimizer was held to ${f(D.asked.turn_deflection, 0)}°; it uses ${f(Math.abs(p.turn_elevator) + Math.abs(p.turn_rudder), 1)}°.</p>`);
+      ${L.turn_deflection_max !== D.asked.turn_deflection ? `<p class="meta">The turn may use ${f(L.turn_deflection_max, 0)}° of throw in the built design, where the optimizer was held to ${f(D.asked.turn_deflection, 0)}°; it uses ${f(Math.abs(p.turn_elevator) + Math.abs(p.turn_rudder), 1)}°.</p>` : ''}`);
   };
 
   ///// The cards: {id: el => what is inside}
@@ -183,7 +202,7 @@
       div.insertAdjacentHTML('beforeend', `<p class="meta">${narrow() ? `<b class="a">Blue: static margin ${pct(D.asked.static_margin, 0)}%, at least. </b><b class="b">Orange: roll control ${f(L.roll_control_min, 2)}, at least.</b> Dashed: boom twist ${f(L.boom_twist_max, 0)}°, at most. ` : ''}The optimum’s airplane with another tail of the same outline, each glide trimmed again; the balance point and all else held. In the whole problem the balance point and the wing move too.</p>`);
     });
     const a = runs.static_margin;
-    block(el, `<h3>The whole airplane solved again with another static margin</h3>${comparison(['Static margin held', 'V-tail angle [deg]', MEAN], a.map(r => [`${pct(r[0], 0)}%`, f(r[1], 1), f(r[2], 1)]))}<p class="meta">Less pitch to hold turns the panels up. All three with the pitch from rudder held to 1.3° and not ${f(L.rudder_pitch_max ?? 1.6, 1)}°.</p>`);
+    block(el, `<h3>The whole airplane solved again with another static margin</h3>${comparison(['Static margin held', 'V-tail angle [deg]', MEAN], a.map(r => [`${pct(r[0], 0)}%`, f(r[1], 1), f(r[2], 1)]))}<p class="meta">Less pitch to hold turns the panels up. All three with the pitch from rudder held to 1.3°.${SINCE}</p>`);
     sweep(el, 'vtail_dihedral');
     rows(el, {
       sets: `Three limits that all act. Static margin (${price('static_margin')}) wants a flat V, roll by rudder (${price('roll_control')}) a steep one, and the least area that meets both is where their lines cross. The boom’s twist caps the area from above, just there.`,
@@ -195,9 +214,8 @@
   INSIDE.span = el => {
     sweep(el, 'span');
     rows(el, {
-      sets: `The weight of ${f(D.objective.span_weight / 10, 1)} mm/s for each 10 cm of span. Without it the objective’s flat bottom lies near 1.53 m; with it, at ${f(P.span, 2)} m. No bound on span acts.`,
+      sets: `A longer wing sinks slower straight ahead, and faster in the turn, where its inner tip flies slowest. Between the two the objective is nearly flat, so the small weight on span chooses: ${f(0.1 * O.weights.span, 1)} points for each 10 cm, as much as ${f(0.1 * O.weights.span * O.point, 1)} mm/s of sink. No bound on span acts.`,
       tried: 'A fixed 1.50 m was not used: a preference that is held as a limit hides its price.',
-      changed: `10 cm either way costs about 1 mm/s of the objective: a longer wing gains straight ahead and loses in the turn, where its inner tip flies slowest.`,
       sure: 'Computed. The flatness is the safe part of it; where the bottom lies moves with the models.', see: [sheetLink(/^General/), atLink('design', 'problem', 'the objective')],
     });
   };
@@ -230,7 +248,7 @@
   INSIDE.battery = el => {
     sweep(el, 'battery_capacity');
     rows(el, {
-      sets: `The receiver takes one cell, and ${f(p.battery_capacity / 3.6, 0)} mAh is sold by several makers. It was held, and so the height per charge, ${f(p.total_ascent, 0)} m against ${f(L.total_ascent_min, 0)} m asked, is more than the limit needs.`,
+      sets: `The receiver takes one cell, and ${f(p.battery_capacity / 3.6, 0)} mAh is sold by several makers. It was held, and so the height per charge, ${f(p.total_ascent, 0)} m against ${f(L.total_ascent_min, 0)} m asked, is more than the limit needs. Above the limit height still counts in the objective: ${f(O.weights.height * Math.LN2, 1)} points for each doubling.`,
       changed: ok(perGram) ? `100 mAh weigh ${f(1e3 * D.cell_per_100, 1)} g, so 100 mAh less gains about ${f(1e3 * D.cell_per_100 * perGram, 0)} mm/s of least sink by mass alone, and loses ${f(36000 / p.battery_capacity, 0)}% of the charge.` : '',
       sure: 'The mass is a fit through cells that are sold, within about 0.7 g.', see: [tabLink('performance', 'Performance'), tabLink('propulsion', 'Propulsion')],
     });
@@ -238,9 +256,9 @@
 
   INSIDE.brick = el => rows(el, {
     sets: 'Receiver, 5 A speed controller, two linear servos and a 3-axis gyro on one board of 32 × 24 mm. Separate parts of that kind weigh more with their wires.',
-    tried: 'The same board is sold without the 3-axis gyro. The airplane was sized to fly with the stick held without its help: no limit here counts on it.',
+    tried: 'The same board is sold without the 3-axis gyro. The airplane was sized to fly with the stick held without its help: no limit here counts on it. It works against turning alone: it knows no level, and holds no trim or heading.',
     changed: `The servos must each push ${f(pk.linkage.test, 0)} g over ${f(pk.linkage.needed_stroke, 1)} mm, ${f(1.5, 1)} times the computed load. If they do not, the tail’s throw at speed is what gives.`,
-    sure: 'Mass: weighed. Force: not published, so it is the first thing to test.', see: [tabLink('build', 'Build'), tabLink('assumptions', 'Assumptions')],
+    sure: 'Mass: weighed. Force: not published, so it is the first thing to test. Nor is it published how far the gyro moves the surfaces for a rate of turn.', see: [tabLink('build', 'Build'), tabLink('assumptions', 'Assumptions')],
   });
 
   INSIDE['motor-tilt'] = el => {
@@ -465,7 +483,7 @@
     changed: `More throw would allow steeper turns, in which the model has the flow behind the hinge separate. It would also raise what full up elevator can do to the wing: above ${f(get(pk, 'pull_up', 'speed'), 1)} m/s that already overloads it.`, sure: 'Not studied.', see: [tabLink('steady', 'Stability'), tabLink('strength', 'Structure')] });
   INSIDE['tail-incidence'] = el => {
     const r = runs.rudder_pitch;
-    block(el, `<h3>The whole airplane solved again with less pitch from rudder allowed</h3>${comparison(['Pitch from 10° of rudder, as elevator [deg]', 'Tail incidence [deg]', MEAN, 'Least sink [mm/s]', 'Sink in the turn [mm/s]'], r.map(x => [f(x[0], 1), minus(x[1], 1), f(x[2], 1), f(x[3], 0), f(x[4], 0)]))}`);
+    block(el, `<h3>The whole airplane solved again with less pitch from rudder allowed</h3>${comparison(['Pitch from 10° of rudder, as elevator [deg]', 'Tail incidence [deg]', MEAN, 'Least sink [mm/s]', 'Sink in the turn [mm/s]'], r.map(x => [f(x[0], 1), minus(x[1], 1), f(x[2], 1), f(x[3], 0), f(x[4], 0)]))}${SINCE ? `<p class="meta">${SINCE}</p>` : ''}`);
     rows(el, { sets: `The limit on pitch from rudder, at 1.4 ${V0}: ${price('rudder_pitch')}. With both ruddervators well down in trim they stand on the bend of their lift curve. Then one side loses more than the other gains, and the nose rises with each rudder input. The designer found that in the simulator.`,
       changed: `At least sink the built airplane trims with ${minus(p.elevator, 1)}° of elevator, at ${f(p.envelope_speeds[1], 1)} m/s with ${f(p.envelope_elevators[1], 1)}°. Held to 1.0°, the airplane circled worse, as the turn’s up elevator then starts from higher.`, sure: 'The design’s trims and the simulator’s differ by about 2°.', see: [tabLink('steady', 'Stability'), sheetLink(/tail adapter/)] });
   };
@@ -484,13 +502,13 @@
   INSIDE.handling = el => {
     const a = runs.static_margin, b = runs.speed_margin;
     ['static_margin_min', 'speed_margin_min', 'roll_control_min'].forEach(k => sweep(el, k));
-    block(el, `<h3>The whole airplane solved again with one limit changed</h3>${comparison(['Limits', MEAN], [...a.map(r => [`Static margin ${pct(r[0], 0)}%, speed stability 8%`, f(r[2], 1)]), ...b.map(r => [`Speed stability ${pct(r[0], 0)}%, static margin 16%`, f(r[1], 1)])])}<p class="meta">All with the pitch from rudder held to 1.3°. The optimum, held to 1.6°, has ${f(1e3 * s.objective, 1)} mm/s.</p>`);
+    block(el, `<h3>The whole airplane solved again with one limit changed</h3>${comparison(['Limits', MEAN], [...a.map(r => [`Static margin ${pct(r[0], 0)}%, speed stability 8%`, f(r[2], 1)]), ...b.map(r => [`Speed stability ${pct(r[0], 0)}%, static margin 16%`, f(r[1], 1)])])}<p class="meta">All with the pitch from rudder held to 1.3°.${O.earlier ? ` The optimum, held to ${f(runs.rudder_pitch[0][0], 1)}°, has ${f(1e3 * s.mean_sink, 1)} mm/s.` : SINCE}</p>`);
     rows(el, { sets: `The pilot’s attention: it is meant to hold a glide, a turn and a climb with the stick held. Together these limits cost ${f(runs.handling, 1)} mm/s of the mean sink; 5 to 10 had been allowed for them. Of 18 designs that differed in them, this one was chosen by its flights in the simulator with the stick held.`, tried: 'A limit on the spiral in the climb: it cost nothing and was left out.', changed: 'The table and the multipliers give the prices. The phugoid is not limited.', sure: 'The limits act on derivatives of a model that differs by several points of static margin from others. The simulator shares part of that model.', see: [tabLink('steady', 'Stability'), atLink('design', 'requirements', 'the limits')] });
   };
   INSIDE.turn = el => {
     sweep(el, 'turn_bank_angle');
     const th = ['early_morning', 'midday'].map(k => get(d, 'circling', k, 'best')).filter(Boolean);
-    rows(el, { sets: 'The 2023 airplane climbed best at ' + runs.old_turn[0] + '° in a modeled morning thermal. Past about ' + runs.old_turn[1] + '° the flow behind its hinges separated.', changed: th.length === 2 ? `In the two thermals of ${tabLink('performance', 'Performance')}, this airplane climbs best at ${f(th[0].bank_angle, 0)} and ${f(th[1].bank_angle, 0)}°, flatter than the turn it was sized for.` : '', tried: window.Review.sweep ? '' : 'No other bank was solved for.', sure: 'Judged. Half of the objective rests on it.', see: [tabLink('performance', 'Performance'), atLink('design', 'problem', 'the objective')] });
+    rows(el, { sets: 'The 2023 airplane climbed best at ' + runs.old_turn[0] + '° in a modeled morning thermal. Past about ' + runs.old_turn[1] + '° the flow behind its hinges separated.', changed: th.length === 2 ? `In the two thermals of ${tabLink('performance', 'Performance')}, this airplane climbs best at ${f(th[0].bank_angle, 0)} and ${f(th[1].bank_angle, 0)}°, flatter than the turn it was sized for.` : '', tried: window.Review.sweep ? '' : 'No other bank was solved for.', sure: `Judged. ${f(100 * O.turn_weight, 0)} of each 100 points for sink rest on it.`, see: [tabLink('performance', 'Performance'), atLink('design', 'problem', 'the objective')] });
     sweep(el, 'turn_weight');
   };
   INSIDE['load-factor'] = el => rows(el, { sets: 'CS 22.337 asks 5.3 g of a utility sailplane and CS 22.303 a factor of 1.5. At the top of its tested speeds, and in a 3 m/s gust there, the wing stalls at ' + f(get(d, 'structure', 'load_factor', 'n_stall'), 1) + ' g, so the limit just covers it.', tried: 'None.', changed: `It sizes the root joint, and nothing else of the spar: ${price('root_joint')}. Faster, full up elevator can pass it: ${f(get(pk, 'pull_up', 'speed'), 1)} m/s is the limit for that.`, sure: 'A rule for crewed sailplanes, by analogy. Landings are not in it.', see: [tabLink('strength', 'Structure')] });
@@ -517,10 +535,10 @@
   TABS.design = el => {
     const early = get(d, 'circling', 'early_morning', 'thermal', 'w_peak'), ms = d.polar.min_sink, bg = d.polar.best_glide;
     block(el, `${facts([
-      ['Asked', 'the least sink in still air, half of it straight and half in a 25° turn, from an airplane that flies with the stick held, climbs on its own motor, and can be built at home'],
+      ['Asked', `the least sink in still air, ${f(100 * (1 - O.turn_weight), 0)}% of it straight and ${f(100 * O.turn_weight, 0)}% in a ${f(O.bank, 0)}° turn, from an airplane that flies with the stick held, climbs on its own motor, and can be built at home`],
       ['Reached', `${f(ms.sink_rate, 2)} m/s at ${f(ms.speed, 1)} m/s, ${f(p.turn_sink_rate, 2)} m/s in the turn, best glide ${f(bg.LD, 0)} : 1, ${f(1e3 * K.mass, 0)} g with ${f(1e2 * p.wing_area, 0)} dm² of wing`],
-      ['What limits it', 'roll by rudder alone, stability with the stick held, the length and the twist of a boom tube that is sold, and a glide ratio of 6 at twice the speed of least sink. Strength hardly does'],
-    ])}<p>It is for calm mornings, when thermals are weak${ok(early) ? ` (about ${f(early, 1)} m/s at their core in the model used here)` : ''} and start close to the ground. It climbs to ${f(d.power.mission_cheapest.heights[1], 0)} m or so on its motor, folds the propeller, and looks for lift. Sink decides whether it stays up, so sink is the objective; glide, speed and cost are limits or small terms.</p>`);
+      ['What limits it', `most of all the limits on ${list(priced().slice(0, 5).map(x => lower(x.name)))} (<a href="#tab=design&at=prices">what each costs</a>)`],
+    ])}<p>It is for calm mornings, when thermals are weak${ok(early) ? ` (about ${f(early, 1)} m/s at their core in the model used here)` : ''} and start close to the ground. It climbs to ${f(d.power.mission_cheapest.heights[1], 0)} m or so on its motor, folds the propeller, and looks for lift. Sink decides whether it stays up, so sink is nearly all of the objective; height per charge, work and span are small terms in it, and the rest is held by limits.</p>`);
     problem(el);
     requirements(el);
     prices(el);
