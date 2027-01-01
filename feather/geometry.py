@@ -65,12 +65,11 @@ vtail_aspect_ratio_2023 = float(
 motor_x = -0.3 * 25.4e-3  # Center of the motor
 motor_z = boom_z  # Axis of the motor: the boom's, so that brick, boom and cell stand behind the spinner; 8.95 mm above it until 2026-12-30
 propeller_x = -0.7 * 25.4e-3  # Of the rigid propeller of before 2026-12-27
-spinner_diameter = 25.5e-3  # HyperFlight's SG-SPINNER, a hollow cone that encloses the motor [HF]
+spinner_diameter = 25.5e-3  # A hollow cone that encloses the motor; printed, as wide as HyperFlight's SG-SPINNER [HF]
 spinner_length = 18e-3  # Of its cone (judged from HyperFlight's photographs: some 0.7 of its diameter)
 spinner_gap = 0.8e-3  # Between its rim, which turns, and the pod's front (judged)
 pod_front_radius = spinner_diameter / 2 - 1.55e-3  # The pod stands this far inside the spinner's rim: just behind it the folded blades' trailing
 # edges reach in to 11 mm from the axis, and on a pod as wide as the spinner they would stand off at 31 deg, not 17 (feather/cad/pod.py, `fold_angle`)
-folding_propeller_x = -0.5e-3  # Center of mass, blades folded: 2.4 g of spinner at -9 mm, 1.8 g of blades at +13, 0.5 g of hub at -12
 battery_slot_front = 17.0e-3  # The slot starts behind the motor mount: its 1.5 mm plate, 2 mm for the bolts' heads, a 12.7 mm boom socket and the slot's own end wall
 brick_x = battery_slot_front + 10.2e-3 + hw.brick_size[0] / 2  # Center of the brick: far enough aft for the motor's leads ahead of it, and for the shell
 # to swell slowly, out of the way of the folded blades (judged)

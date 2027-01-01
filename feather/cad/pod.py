@@ -33,6 +33,7 @@ import aerosandbox.numpy as np
 import cadquery as cq
 import numpy as onp
 
+from feather import blades
 from feather import geometry as geo
 from feather import hardware as hw
 from feather.cad import tail
@@ -40,6 +41,7 @@ from feather.cad.parts import SolidPart, StockPart
 from feather.cad.tail import MM, printed_mass
 
 pla_density = 1.24e3  # Solid PLA, for parts that must be stiff [kg/m^3] (NatureWorks Ingeo 4043D data sheet)
+petg_strength = (45e6, 25e6)  # [Pa] Along the layers (Prusament's data sheet: 47 MPa) and across them (judged), at 20 C. ASA has about as much
 petg_density = 1.27e3  # Solid PETG, beside the motor: it softens near 80 C, PLA near 60 [kg/m^3] (Prusament PETG data sheet)
 
 wall = hw.pod_slot_wall * MM  # Of sleeves, sockets and trays [mm]: the model's (`geometry.pod_xsecs` holds them)
@@ -101,37 +103,46 @@ antenna_sleeve = dict(outer=1.2, length=8.0, density=1400.0)  # PVC insulation o
 ### Bought parts [mm]: sizes from `feather.hardware` where it has them; the rest judged, to draw them
 motor_can_length = 11.0  # Of the EX1103's can; the shaft makes up the rest of `hardware.motor_length` (judged)
 motor_shaft_diameter = 1.5  # The EX1103's bare shaft (Happymodel's data)
-# The folding propeller [hardware: HF]: HyperFlight's 5.5 x 3.3 in blades (HF55X33, 1.8 g a pair, 1.5 mm pins, 4.1 mm roots) in
-# the Sugar Glider's printed 25.5 mm spinner (SG-SPINNER, 2.4 g, 26 mm across its pins), a hollow cone round the motor, on a hub that
-# grips the shaft (0.5 g with its screws). Sizes not in the shop's tables are read off its photographs (read 2026-12-30): good to some 10%.
-folding_blade_diameter = 5.5 * 25.4
-folding_blade_pitch = 3.3 * 25.4
-folding_blade_mass = 1.8e-3 / 2  # Each [kg]
+# The folding propeller: two bought blades (`BLADES`) on steel pins, in one print that is spinner, yoke and hub, glued on the motor's shaft. Each blade's root swings between two cheeks, the
+# outer ends of two plates that run ahead of the motor's bell from one blade to the other: they carry the blades' pull across, which the thin cone alone could not (`propeller_margins`).
+# It prints nose down, all of it growing from the bed: the layers lie across the shaft, so the blades pull along them
 spinner_diameter = geo.spinner_diameter * MM
-spinner_mass = 2.4e-3  # [kg]
-spinner_wall = 1.0  # (judged)
-spinner_holes = dict(number=6, diameter=3.4, radius=5.6)  # In its nose, where the cooling air enters (photographs)
-spinner_lug = dict(radius=2.7, thickness=1.5, play=0.1)  # The two cheeks either side of each blade's root (photographs)
-prop_hub_mass = hw.folding_propeller_mass - 2 * folding_blade_mass - spinner_mass  # [kg]: 0.5 g
-# The hub is printed, as none is sold: it is glued on the motor's shaft between its bell and the spinner's web, which two M2 screws
-# hold to it (HyperFlight's page: "Mounts using two M2 bolts onto the front of the motor").
-prop_hub_diameter = 9.0  # (judged: 1.2 mm of wall round the screws)
-prop_hub_length = 2.8  # (judged: what the spinner's depth leaves ahead of the bell)
-prop_hub_screws = 5.0  # Between its two screws' axes (judged: the usual two-hole mount of 1.5 mm shaft motors; check on the spinner)
-prop_hub_pilot = 1.6  # Of their holes, for M2 to cut its thread (judged)
+spinner_wall = 0.8  # Two lines of a 0.4 mm nozzle
+spinner_holes = dict(diameter=3.4, at=((6.9, 50), (6.9, 130), (plate_screw_y, 90), (6.9, 230), (6.9, 310), (plate_screw_y, 270)))  # In its nose, above and below the plates, where the cooling air enters: [mm] from the shaft, and [deg] round it.
+# Through the two farther ones a 3 mm driver reaches the screws of the motor's plate, so the motor comes off with the spinner on
+yoke_cheek = dict(thickness=1.2, radius=2.7, play=0.1)  # Three lines; round each pin; and beside the blade's root
+yoke_bell_gap = (0.55, 1.0, 0.3)  # Round the motor's bell; ahead of it, to the plates; and to the hub (judged)
+yoke_corner = 1.1  # Cut off the plates' inner corner at 45 deg, where the pull is hardest on them: still 0.3 from the bell's own
+yoke_floor = 1.2  # Of the wall between the plates, along the bell
+yoke_rib = (3.0, 1.6)  # Of the ribs ahead of the cheeks: where they leave the cone, behind its tip, and how far they stand out of it at the bell's front
+yoke_stop = 0.35  # Ahead of each open blade's shank, which a block between the cheeks stops if it swings forward
+yoke_turns = (0.0, -3.0)  # [deg] Of the cheeks about their blade, which adds to the blades' pitch: one print for each of `BLADES`
+prop_hub_radius = 2.5
 prop_hub_fit = 0.05  # Of glue round the shaft (judged; drill it out by hand)
-blade_hinge = 13.0  # Of each blade's pin from the axis: 26 mm across the pins [HF]
-blade_pin = 1.5  # Its diameter [HF]
-blade_pin_x = 3.2  # Of the pins ahead of the spinner's rim (photographs)
-blade_root = (4.1, 2.2)  # Width of its root along the pin [HF], and the root's radius round it (photographs)
-# Each blade at radii [mm]: its leading and trailing edges from the line through the pin, along its chord, and its thickness. The outline
-# is the photograph's: a narrow shank, the widest chord at a third of the radius, a straight trailing edge and a tip that rounds back to it
-blade_sections = np.array([
+prop_hub_vent = 1.0  # Across the hole from the shaft's end out through the nose: the air leaves by it as the hub goes on, and a wire pushes the shaft out again
+hub_glue = 5e6  # [Pa] Of slow epoxy in shear between the abraded shaft and the print (judged)
+pin_strength = 1000e6  # [Pa] Of spring steel wire, at the least
+yoke_notch = 1.5  # Of the stress at the corner by the bell, over the formula's: by finite elements of the whole print, a blade's pull of 30.9 N makes 22.7 MPa along the layers and 14.6 across them there, over 1 mm^3
+yoke_twist = 120.0  # [N mm] Of a blade stopped at its tip, prying its cheeks apart, at 45 MPa over 1 mm^3 in them, by the same
+blade_pin = 1.5  # Across, of steel: in both blades' holes, of 1.5 and 1.6 mm
+blade_pin_x = -hw.folding_pin_x * MM - geo.spinner_gap * MM  # Of the pins ahead of the spinner's rim (judged: farther forward the folded blades' rear edges touch the rim, farther back their pull bends the print more)
+blade_shank = 1.7  # Half of a root's thickness along the shaft, outside its eye (judged)
+blade_root = (4.0, 2.2)  # Width of its root along the pin, as sold, and the root's radius round it (judged from photographs)
+# What to buy, the first choice first: [shop, address, as read 2027-01-01]. Graupner's and SUPER's are the same moulding. Of neither are the mass and the length from the hole to the tip published
+BLADES = (
+    dict(name="Graupner (or SUPER) CAM 4.7 x 2.4 in", diameter=4.7, pitch=2.4, hole=1.6, turn=yoke_turns[0], shops=(
+        ("HT model, Slovakia", "https://www.htmodel.sk/en/vrtulove-listy-cam-folding-prop-4-7x2-4/"),
+        ("Lindinger, Austria", "https://www.lindinger.at/en/AIRPLANES/ELECTRIC-POWERPLANTS/Propellers/Folding-Propellers/SUPER-Folding-propeller-blades-4.7x2.4-inch-carbon-black-Replacement-blades-for-RC-folding-propellers-2-pcs-12-6-cm/9766660"),
+        ("Icare, Canada", "https://icare-icarus.3dcartstores.com/CAM-Folding-Prop-47-x-24-with-Spinner-2-mm-shaft_p_1160.html"))),
+    dict(name="Haoye 4.5 x 3 in", diameter=4.5, pitch=3.0, hole=1.5, turn=yoke_turns[1], shops=(("Aloft Hobbies, USA", "https://alofthobbies.com/products/4-5x3-folding-propeller"),)))
+# A blade at radii [mm]: its leading and trailing edges from the line through the pin, along its chord, and its thickness. The outline is that of HyperFlight's 5.5 x 3.3 in blade by its photograph: a narrow shank,
+# the widest chord at a third of the radius, a straight trailing edge and a tip that rounds back to it. `blade_sections` fits it to a design's propeller
+blade_outline = np.array([
     (15.6, 1.9, -1.9, 3.4), (17.5, 2.5, -3.9, 2.9), (20.0, 3.8, -7.0, 2.3), (22.5, 4.6, -8.1, 1.9), (25.5, 4.9, -8.4, 1.7), (31.0, 4.6, -8.1, 1.5),
     (40.0, 3.0, -7.9, 1.25), (49.0, 1.6, -8.1, 1.05), (57.0, 0.3, -8.3, 0.9), (63.0, -1.6, -8.7, 0.75), (67.0, -4.2, -9.1, 0.6), (69.3, -7.0, -9.4, 0.45)])
 blade_camber = 0.05  # Of its chord, hollow aft (judged)
 blade_fold_clearance = 0.3  # Of the folded blades from the shell, at the least, where they are drawn (judged: in flight they touch it)
-blade_elastic = dict(diameter=0.6, density=1100.0)  # Of the thread that pulls the blades back (`blade_elastic_paths`)
+blade_elastic = dict(diameter=0.6, density=1100.0, aft=1.8, pull=0.3)  # Of the thread that pulls the blades back: where its groove is behind the pins, and each strand's pull [N] (judged; `blade_elastic_paths`)
 # The model's wires and connectors, inside `hardware.pod_mass` with the mounts
 pod_wires_mass = 0.85e-3
 
@@ -809,7 +820,7 @@ def bought_shapes(params: dict) -> dict:
         _tube((x_nose - hw.motor_length * MM, 0, z_motor), (x_nose, 0, z_motor), motor_shaft_diameter / 2)
     )
     motor = _leaning(params, motor.cut(_motor_bolts(params).val()))
-    x_prop, d_prop = (pin_x(params), folding_blade_diameter) if params["folding_propeller"] else (x_nose + geo.propeller_x * MM, hw.propeller_diameter * MM)
+    x_prop, d_prop = (pin_x(params), blades.sizes(params)["propeller_diameter"] * MM) if params["folding_propeller"] else (x_nose + geo.propeller_x * MM, hw.propeller_diameter * MM)
     propeller = _leaning(params, _tube((x_prop - 0.25, 0, z_motor), (x_prop + 0.25, 0, z_motor), d_prop / 2))
     lay = avionics_layout(params)
 
@@ -824,6 +835,21 @@ def bought_shapes(params: dict) -> dict:
     }
 
 
+def blade_sections(params: dict) -> onp.ndarray:
+    """`blade_outline` for the design's propeller: as many [mm] from the pins at its shank, stretched beyond to the tip, and as much wider as its widest chord is; no thinner or thicker."""
+    p = blades.sizes(params)
+    out, pin, tip = onp.array(blade_outline, dtype=float), p["propeller_pins"] * MM, p["propeller_diameter"] * MM / 2
+    shank, old_tip = out[0, 0] - blades.PIN * MM, blades.DEFAULTS["propeller_diameter"] * MM / 2
+    out[:, 0] = pin + shank + (out[:, 0] - out[0, 0]) * (tip - pin - shank) / (old_tip - out[0, 0])
+    out[1:, 1:3] *= p["propeller_chord"] / blades.DEFAULTS["propeller_chord"]
+    return out
+
+
+def blade_hinge(params: dict) -> float:
+    """Of each blade's pin from the shaft's axis [mm]."""
+    return float(blades.sizes(params)["propeller_pins"]) * MM
+
+
 def _blade(params: dict) -> cq.Shape:
     """
     The right-hand folding blade [mm], open, along +y from its pin, the shaft along the boom's axis (`_leaning`): its root round the pin, and sections (`blade_sections`) set at the
@@ -831,10 +857,10 @@ def _blade(params: dict) -> cq.Shape:
     down and forward, its hollow face aft.
     """
     _, z_m, _ = motor_axis(params)
-    x_pin = pin_x(params)
+    x_pin, hinge, sections, pitch = pin_x(params), blade_hinge(params), blade_sections(params), float(blades.sizes(params)["propeller_pitch"]) * MM
     wires = []
-    for k, (r, le, te, thick) in enumerate(blade_sections):
-        beta = onp.arctan(folding_blade_pitch / (2 * onp.pi * r))
+    for k, (r, le, te, thick) in enumerate(sections):
+        beta = onp.arctan(pitch / (2 * onp.pi * r))
         airfoil = min(k / 3, 1.0)  # From an oval at the shank to a thin cambered section
         f = (1 - onp.cos(onp.linspace(0, onp.pi, 15))) / 2  # From the leading edge to the trailing one
         oval = onp.sqrt(4 * f * (1 - f))
@@ -852,9 +878,9 @@ def _blade(params: dict) -> cq.Shape:
         back[0] = front[0]
         wires.append(cq.Wire.assembleEdges([cq.Edge.makeSpline(front), cq.Edge.makeLine(front[-1], back[-1]), cq.Edge.makeSpline(back[::-1])]))
     width, r_root = blade_root
-    eye = cq.Solid.makeCylinder(r_root, width, cq.Vector(x_pin, blade_hinge, z_m - width / 2), cq.Vector(0, 0, 1))
-    shank = cq.Solid.makeBox(2 * 1.7, blade_sections[0, 0] + 1.2 - blade_hinge, width, cq.Vector(x_pin - 1.7, blade_hinge, z_m - width / 2))
-    pin = cq.Solid.makeCylinder(blade_pin / 2, width + 2, cq.Vector(x_pin, blade_hinge, z_m - width / 2 - 1), cq.Vector(0, 0, 1))
+    eye = cq.Solid.makeCylinder(r_root, width, cq.Vector(x_pin, hinge, z_m - width / 2), cq.Vector(0, 0, 1))
+    shank = cq.Solid.makeBox(2 * blade_shank, sections[0, 0] + 1.2 - hinge, width, cq.Vector(x_pin - blade_shank, hinge, z_m - width / 2))
+    pin = cq.Solid.makeCylinder(blade_pin / 2, width + 2, cq.Vector(x_pin, hinge, z_m - width / 2 - 1), cq.Vector(0, 0, 1))
     return cq.Workplane().add(cq.Solid.makeLoft(wires, ruled=False)).union(cq.Workplane().add(eye.fuse(shank))).cut(cq.Workplane().add(pin)).val()
 
 
@@ -870,12 +896,12 @@ def fold_angle(params: dict, stopped: float = 0.0, blade: cq.Shape = None) -> fl
     """
     _, z_m, _ = motor_axis(params)
     verts, _ = (_blade(params) if blade is None else blade).tessellate(0.1)
-    q = onp.array([v.toTuple() for v in verts]) - [pin_x(params), blade_hinge, z_m]
+    q = onp.array([v.toTuple() for v in verts]) - [pin_x(params), blade_hinge(params), z_m]
     turn = onp.radians(stopped)
 
     def clear(angle):
         s, c = onp.sin(onp.radians(90 - angle)), onp.cos(onp.radians(90 - angle))
-        x, y, z = q[:, 0] * c + q[:, 1] * s + pin_x(params), q[:, 1] * c - q[:, 0] * s + blade_hinge, q[:, 2]
+        x, y, z = q[:, 0] * c + q[:, 1] * s + pin_x(params), q[:, 1] * c - q[:, 0] * s + blade_hinge(params), q[:, 2]
         at = onp.stack([x, y * onp.cos(turn) - z * onp.sin(turn), y * onp.sin(turn) + z * onp.cos(turn) + z_m], axis=1)
         station, depth = shell_depth(params, shaft_points(params, at), blade_fold_clearance)
         return depth[station > params["x_nose"] * MM - 0.5].min(initial=2.0) >= 1
@@ -892,7 +918,7 @@ def folded_blades(params: dict, stopped: float = 0.0) -> dict:
     shell, each as far as it lets it (`fold_angle`), with the propeller stopped `stopped` [deg] from level."""
     _, z_m, _ = motor_axis(params)
     blade, axis = _blade(params), (cq.Vector(0, 0, z_m), cq.Vector(1, 0, z_m))
-    pin = cq.Vector(pin_x(params), blade_hinge, 0)
+    pin = cq.Vector(pin_x(params), blade_hinge(params), 0)
     back = [blade.rotate(pin, pin + cq.Vector(0, 0, 1), -(90 - fold_angle(params, stopped + 180 * k, blade))) for k in (0, 1)]
     return {f"propeller_blade_{k + 1}": _leaning(params, back[k].rotate(*axis, stopped + 180 * k)) for k in (0, 1)}
 
@@ -903,12 +929,16 @@ def _spinner_radius(params: dict, x: float) -> float:
     return float(spinner_diameter / 2 * geo.spinner_profile(1 - (x_rim - x) / L))
 
 
-def _spinner(params: dict) -> cq.Workplane:
-    """The spinner [mm]: a hollow cone round the motor, holes in its nose for the cooling air, a web that screws to the hub, and two
-    cheeks either side of a slot for each blade's root."""
+def _spinner(params: dict, turn: float = 0.0) -> cq.Workplane:
+    """
+    The spinner, yoke and hub [mm], one print: a thin cone round the motor, holes in its nose for the cooling air, a hub from its tip to the motor's bell, and two plates across it,
+    above and below the blades' roots, whose ends are the cheeks that hold the pins. Ahead of each root a block between the cheeks carries them while they print, and
+    keeps the blade from swinging forward of the disc. `turn` [deg] of the cheeks about their blade (`yoke_turns`).
+    """
     _, z_m, x_nose = motor_axis(params)
-    L, R = geo.spinner_length * MM, spinner_diameter / 2
-    x_rim, x_web = x_nose - geo.spinner_gap * MM, x_nose - motor_can_length - prop_hub_length
+    L, R, lug, t = geo.spinner_length * MM, spinner_diameter / 2, yoke_cheek["radius"], yoke_cheek["thickness"]
+    x_rim, x_bell, x_pin, hinge, half = x_nose - geo.spinner_gap * MM, x_nose - motor_can_length - yoke_bell_gap[2], pin_x(params), blade_hinge(params), blade_root[0] / 2 + yoke_cheek["play"]
+    x_tip = x_rim - L
 
     def cone(radius, length):
         f = onp.linspace(0, 1, 9)
@@ -917,52 +947,85 @@ def _spinner(params: dict) -> cq.Workplane:
                  cq.Edge.makeLine(cq.Vector(x_rim, 0, 0), cq.Vector(pts[0].x, 0, 0))]
         return cq.Workplane().add(cq.Solid.revolve(cq.Wire.assembleEdges(edges), [], 360, cq.Vector(0, 0, 0), cq.Vector(1, 0, 0))).translate((0, 0, z_m))
 
-    whole, hollow = cone(R, L), cone(R - spinner_wall, L - spinner_wall)
-    body = whole.cut(hollow.cut(_rod(x_web - 1.2, x_web, 0, z_m, R)))
-    width, lug = blade_root[0] / 2 + spinner_lug["play"], spinner_lug["radius"]
-    x_pin = pin_x(params)
-    cheeks = None
-    for side in (1, -1):
-        for up in (1, -1):
-            z0 = z_m + (width if up > 0 else -width - spinner_lug["thickness"])
-            cheek = (cq.Workplane("XY", origin=(0, 0, z0)).center(x_pin, side * blade_hinge).circle(lug).extrude(spinner_lug["thickness"]))
-            cheek = cheek.union(_box(x_pin - lug, x_pin + lug, min(side * 8, side * blade_hinge), max(side * 8, side * blade_hinge), z0, z0 + spinner_lug["thickness"]))
-            cheeks = cheek if cheeks is None else cheeks.union(cheek)
-    groove = cq.Solid.makeTorus(_spinner_radius(params, x_pin), blade_elastic["diameter"] / 2 + 0.05, cq.Vector(x_pin, 0, z_m), cq.Vector(1, 0, 0))
-    body = body.cut(cq.Workplane().add(groove))  # For the blades' elastic, filed in: half its thickness deep
-    body = body.union(cheeks.cut(_rod(x_rim - L, x_rim + 5, 0, z_m, R - spinner_wall - 0.2)))
-    for side in (1, -1):  # The slots for the roots, which swing in them
-        y0, y1 = sorted((side * (blade_hinge - blade_root[1] - 1.0), side * 30))
-        body = body.cut(_box(x_pin - blade_root[1] - 0.4, x_rim + 1, y0, y1, z_m - width, z_m + width))
-        body = body.cut(cq.Workplane("XY", origin=(0, 0, z_m - 10)).center(x_pin, side * blade_hinge).circle(blade_pin / 2).extrude(20))
-    for k in range(spinner_holes["number"]):
-        t = onp.radians(30 + 360 * k / spinner_holes["number"])
-        y, z = spinner_holes["radius"] * onp.cos(t), spinner_holes["radius"] * onp.sin(t)
-        body = body.cut(_rod(x_rim - L - 1, x_web - 1.2, y, z_m + z, spinner_holes["diameter"] / 2))
-        body = body.cut(_rod(x_web - 1.3, x_web + 1, 1.25 * y, z_m + 1.25 * z, spinner_holes["diameter"] / 2 - 0.6))  # On through the web
-    for y, d in ((0, motor_shaft_diameter + 0.2), (prop_hub_screws / 2, 2.2), (-prop_hub_screws / 2, 2.2)):
-        body = body.cut(_rod(x_web - 1.3, x_web + 0.1, y, z_m, d / 2))
-    return body
+    def slab(points, z0, z1):
+        return cq.Workplane("XY", origin=(0, 0, z0)).polyline(points).close().extrude(z1 - z0)
+
+    def both(right):
+        """What is on the right, turned with its cheeks, and the same on the left."""
+        right = right.rotate((x_pin, 0, z_m), (x_pin, 1, z_m), turn)
+        return right, right.rotate((0, 0, z_m), (1, 0, z_m), 180)
+
+    whole, groove = cone(R, L), cq.Solid.makeTorus(_spinner_radius(params, x_pin + blade_elastic["aft"]), blade_elastic["diameter"] / 2, cq.Vector(x_pin + blade_elastic["aft"], 0, z_m), cq.Vector(1, 0, 0))
+    shell = whole.cut(cone(R - spinner_wall, L - spinner_wall)).cut(cq.Workplane().add(groove))  # The groove for the blades' elastic: half its thickness deep
+    for r, a in spinner_holes["at"]:
+        shell = shell.cut(_rod(x_tip - 1, x_bell + 2, r * onp.cos(onp.radians(a)), z_m + r * onp.sin(onp.radians(a)), spinner_holes["diameter"] / 2))
+    ### Of the right half: a plate inside the cone; the cheek's round end outside it, and the rib that leads to it from the cone, deepest at the bell's corner, where the blade's pull bends the plate most
+    x_plate, x_stop, r_bell = x_nose - motor_can_length - yoke_bell_gap[1], x_pin - blade_shank - yoke_stop, hw.motor_diameter * MM / 2 + yoke_bell_gap[0]
+    x_rib, slope = x_tip + yoke_rib[0], _spinner_radius(params, x_tip + yoke_rib[0] + 0.05) - _spinner_radius(params, x_tip + yoke_rib[0] - 0.05)
+    middle = onp.array([x_plate, _spinner_radius(params, x_plate) + yoke_rib[1]])
+    to = onp.array([x_pin, hinge]) - middle
+    a = onp.arctan2(to[1], to[0]) + onp.arcsin(lug / onp.hypot(*to))  # Of the line from there that touches the cheek's round end
+    touch = onp.array([x_pin - lug * onp.sin(a), hinge + lug * onp.cos(a)])
+
+    def rib(z0, z1):
+        line = cq.Workplane("XY", origin=(0, 0, z0)).moveTo(x_rib, _spinner_radius(params, x_rib) - 0.02)
+        return line.spline([tuple(middle), tuple(touch)], tangents=[(0.1, slope), (onp.cos(a), onp.sin(a))], includeCurrent=True).lineTo(x_pin, hinge).lineTo(x_pin, 7.0).lineTo(x_rib, 7.0).close().extrude(z1 - z0)
+
+    halves = None
+    for up in (1, -1):
+        z0, z1 = sorted((z_m + up * half, z_m + up * (half + t)))
+        plate = slab([(x_tip, -1), (x_pin, -1), (x_pin, R), (x_tip, R)], z0, z1).intersect(whole)
+        plate = plate.union(rib(z0, z1)).union(cq.Workplane("XY", origin=(0, 0, z0)).center(x_pin, hinge).circle(lug).extrude(t))
+        halves = plate if halves is None else halves.union(plate)
+    block = rib(z_m - half - 0.01, z_m + half + 0.01).cut(_box(x_stop, x_rim, 0, 30, z_m - 10, z_m + 10)).cut(cone(R - spinner_wall, L - spinner_wall))
+    floor = [(x_plate - yoke_floor, -1), (x_plate, -1), (x_plate, r_bell), (x_pin, r_bell), (x_pin, r_bell + yoke_floor), (x_plate - yoke_floor, r_bell + yoke_floor)]  # Round the bell, where the pull stretches the plates
+    block = block.union(slab(floor, z_m - half - 0.01, z_m + half + 0.01).intersect(whole)).cut(cq.Workplane("XY", origin=(0, 0, z_m - 10)).center(x_pin, hinge).circle(blade_root[1] + 0.4).extrude(20))
+    slot = _box(x_pin - blade_root[1] - 0.4, x_rim + 1, hinge - blade_root[1] - 1.0, 30, z_m - half, z_m + half)  # For the root, which swings in it
+    hole = cq.Workplane("XY", origin=(0, 0, z_m - 10)).center(x_pin, hinge).circle(blade_pin / 2).extrude(20)
+    body = shell
+    for q in both(slot):
+        body = body.cut(q)
+    for q in both(halves.union(block)):
+        body = body.union(q)
+    bell = _rod(x_plate, x_rim + 1, 0, z_m, r_bell).faces("<X").edges().chamfer(yoke_corner)
+    body = body.cut(bell).union(_rod(x_tip, x_bell, 0, z_m, prop_hub_radius))
+    for q in both(hole):
+        body = body.cut(q)
+    x_shaft = x_nose - hw.motor_length * MM - 0.2
+    return body.cut(_rod(x_shaft, x_bell + 1, 0, z_m, motor_shaft_diameter / 2 + prop_hub_fit)).cut(_rod(x_tip - 1, x_shaft + 0.1, 0, z_m, prop_hub_vent / 2))
 
 
 def blade_elastic_paths(params: dict) -> dict:
     """
-    The elastic thread [mm] that folds the blades: a loop round both roots and the spinner between them, drawn where it lies on the
-    spinner, half sunk in a groove round it (`_spinner`), above and below. The motor has no brake, and air alone does not do it: at 2.3 m/s it pushes a hanging blade back with some
-    0.06 N mm about its pin, and the blade's own weight holds it down with 0.2.
+    The elastic thread [mm] that folds the blades: one loop round the spinner, half sunk in a groove behind the pins (`_spinner`), and round the front of each open blade's root, just outside its cheeks. Drawn where it
+    lies on the spinner, above and below. The motor has no brake, and air alone does not do it: at 2.3 m/s it pushes a hanging blade back with some 0.06 N mm about its pin, and the blade's own weight holds it down with 0.15.
     """
     _, z_m, _ = motor_axis(params)
-    x, r = pin_x(params), _spinner_radius(params, pin_x(params))
-    clear = onp.degrees(onp.arcsin((blade_root[0] / 2 + spinner_lug["play"] + spinner_lug["thickness"] + 0.5) / r))
+    x = pin_x(params) + blade_elastic["aft"]
+    r = _spinner_radius(params, x)
+    clear = onp.degrees(onp.arcsin((blade_root[0] / 2 + yoke_cheek["play"] + yoke_cheek["thickness"] + 0.5) / r))
     t = onp.radians(onp.linspace(clear, 180 - clear, 25))
     return {f"blade_elastic_{name}": shaft_points(params, onp.stack([0 * t + x, r * onp.cos(t), z_m + side * r * onp.sin(t)], axis=1)) for name, side in (("top", 1), ("bottom", -1))}
+
+
+def elastic_moment(params: dict, back) -> onp.ndarray:
+    """What the elastic turns each blade back with [N mm], `back` [deg] behind the disc (negative: ahead of it): the pull of its two strands between the front of the root, just outside the cheeks, and the groove."""
+    a = onp.radians(onp.asarray(back, dtype=float))
+    d, out = blade_shank + blade_elastic["diameter"] / 2, yoke_cheek["radius"] + 0.6  # Of the thread ahead of the blade's middle, and out from its pin
+    x, y = out * onp.sin(a) - d * onp.cos(a), out * onp.cos(a) + d * onp.sin(a)  # Aft and out from the pin
+    _, r = None, _spinner_radius(params, pin_x(params) + blade_elastic["aft"])
+    z = blade_root[0] / 2 + yoke_cheek["play"] + yoke_cheek["thickness"] + 0.5
+    to = onp.array([blade_elastic["aft"], (r**2 - z**2) ** 0.5 - blade_hinge(params), z])
+    way = onp.stack([to[0] - x, to[1] - y, 0 * x + to[2] - blade_root[0] / 2])
+    way = way / onp.linalg.norm(way, axis=0)
+    return 2 * blade_elastic["pull"] * (y * way[0] - x * way[1])
 
 
 def propeller(params: dict) -> dict:
     """
     The propeller's parts [mm], open (under power), the blades in the plane through the motor's axis and y:
-    {name: (shape, mass [kg])}. A folding one (params["folding_propeller"]): two blades, the spinner and the
-    hub on the shaft (`folded_blades` has them as in the glide); else the rigid GWS EP-5030, as one part.
+    {name: (shape, mass [kg])}. A folding one (params["folding_propeller"]): two blades, their two pins, and the print that holds them on the
+    shaft (`folded_blades` has them as in the glide); else the rigid GWS EP-5030, as one part.
     """
     _, z_motor, x_nose = motor_axis(params)
     x_bell = x_nose - motor_can_length
@@ -972,28 +1035,88 @@ def propeller(params: dict) -> dict:
         face = cq.Workplane("XY").polyline([(x_prop - 6, 2.5), (x_prop - 3.5, r), (x_prop + 3.5, r), (x_prop + 6, 2.5)]).close().extrude(1.2)
         face = face.translate((0, 0, z_motor - 0.6)).val()
         return {"propeller": (_leaning(params, cq.Compound.makeCompound([hub, face, face.mirror("XZ")])), hw.propeller_mass + hw.propeller_band_mass)}
-    x_web = x_bell - prop_hub_length
-    hub = _tube((x_web, 0, z_motor), (x_bell, 0, z_motor), prop_hub_diameter / 2, motor_shaft_diameter / 2 + prop_hub_fit)
-    for side in (1, -1):
-        y = side * prop_hub_screws / 2
-        hub = hub.cut(_tube((x_web - 1, y, z_motor), (x_bell + 1, y, z_motor), prop_hub_pilot / 2))
-    blade = _blade(params)
+    blade, yoke, pins = _blade(params), _spinner(params).val(), _blade_pins(params)
+    each = float(hw.folding_blades_mass * blades.size(params)) / 2
     out = {
-        "spinner_yoke": (_spinner(params).val(), spinner_mass),
-        "propeller_hub": (hub, prop_hub_mass),
-        "propeller_blade_1": (blade, folding_blade_mass),
-        "propeller_blade_2": (blade.rotate(cq.Vector(0, 0, z_motor), cq.Vector(1, 0, z_motor), 180), folding_blade_mass),
+        "spinner_yoke": (yoke, petg_density * yoke.Volume() * 1e-9),
+        "propeller_pins": (pins, tail.wire_density * pins.Volume() * 1e-9),
+        "propeller_blade_1": (blade, each),
+        "propeller_blade_2": (blade.rotate(cq.Vector(0, 0, z_motor), cq.Vector(1, 0, z_motor), 180), each),
     }
     return {k: (_leaning(params, shape), mass) for k, (shape, mass) in out.items()}
 
 
-def hub_note(params: dict) -> str:
-    """The glue of the propeller's hub on the motor's shaft, at the motor's greatest torque: its current at `esc_current_max`."""
-    length = prop_hub_length
-    torque = 60 / (2 * onp.pi * hw.motor_kv) * hw.esc_current_max  # [N m]
-    shear = torque / (onp.pi * motor_shaft_diameter * length * 1e-6 * motor_shaft_diameter / 2 * 1e-3)
-    return (f"{length:.1f} mm long; at the ESC's {hw.esc_current_max:g} A the motor turns it with {torque * 1e3:.1f} N mm: {shear / 1e6:.1f} MPa in the glue on "
-            "the shaft, against some 5 (judged, a glue line in printed PLA)")
+def _blade_pins(params: dict) -> cq.Shape:
+    """The two pins [mm], flush with the cheeks."""
+    _, z_m, _ = motor_axis(params)
+    half, y = blade_root[0] / 2 + yoke_cheek["play"] + yoke_cheek["thickness"], blade_hinge(params)
+    return cq.Compound.makeCompound([_tube((pin_x(params), side * y, z_m - half), (pin_x(params), side * y, z_m + half), blade_pin / 2) for side in (1, -1)])
+
+
+def yoke_half() -> float:
+    """From the middle of a blade's root to its cheek's outside [mm]."""
+    return blade_root[0] / 2 + yoke_cheek["play"] + yoke_cheek["thickness"]
+
+
+def in_inches(params: dict) -> tuple:
+    """The folding propeller's diameter and pitch, as blades are sold."""
+    return tuple(float(blades.sizes(params)[k]) / 0.0254 for k in ("propeller_diameter", "propeller_pitch"))
+
+
+def blades_to_buy(params: dict) -> list:
+    """Of `BLADES`: those of the design's size first, then the other choice; none, if it has another size."""
+    at = next((q for q in BLADES if onp.allclose((q["diameter"], q["pitch"]), in_inches(params), rtol=0.01)), None)
+    return [at, *(q for q in BLADES if q is not at)] if at else []
+
+
+def propeller_margins(params: dict, dive_speed: float) -> dict:
+    """
+    What the print, its pins and its glue bear, by hand formulas: dict(rpm, pull [N], climb_rpm, climb_pull, rows=[dict(part, stress [Pa], strength, margin)], strike={part: grams}).
+    The pull is a blade's at the fastest that the propeller turns: a fresh cell, full throttle, at the dive speed; in the climb it is about three quarters of that. It bends the channel round the bell (two
+    plates, and the floor between them), whose arm is from the pins to the bell's front; the thin cone carries little. At the channel's corner `yoke_notch` times the formula's stress stands over 1 mm^3.
+    `strike`: what at a blade's tip, across it in the disc, turns the glue loose, and what breaks a cheek, if the ground stops a blade.
+    """
+    from feather.analysis import mission
+
+    at, t, half = blades.sizes(params), yoke_cheek["thickness"], blade_root[0] / 2 + yoke_cheek["play"]
+    speeds = onp.array([dive_speed, 4.0])
+    rpm = mission.powertrain(1.0, speeds, battery_voltage=hw.battery_voltage_full, battery_resistance=hw.battery(params)["resistance"], folding=blades.of(params))["rpm"]
+    (r, front, rear, thick), tip = blade_sections(params).T, at["propeller_diameter"] / 2
+    center = onp.trapezoid(r * (front - rear) * thick, r) / onp.trapezoid((front - rear) * thick, r) / MM
+    P, climb = (float(hw.folding_blades_mass * blades.size(params)) / 2 * center * (rpm * onp.pi / 30) ** 2).tolist()
+
+    def channel(depth, lever, outer=0.0):
+        """The stress [MPa] at the inner edge of two plates `depth` deep, with the floor between them there and a block `outer` thick between them at the other edge, `lever` from the pins: (bent, stretched)."""
+        pieces = [(w * h, y, w * h**3 / 12) for w, h, y in ((2 * t, depth, depth / 2), (2 * half, yoke_floor, yoke_floor / 2), (2 * half, outer, depth - outer / 2))]
+        area = sum(A for A, _, _ in pieces)
+        middle = sum(A * y for A, y, _ in pieces) / area
+        return P * (lever + (0 if outer else middle)) * middle / sum(I + A * (y - middle) ** 2 for A, y, I in pieces), P / area
+
+    x_nose = params["x_nose"] * MM
+    r_bell, x_plate = hw.motor_diameter * MM / 2 + yoke_bell_gap[0], x_nose - motor_can_length - yoke_bell_gap[1]
+    lever, ahead = pin_x(params) - x_plate, onp.linspace(0, x_plate - x_nose + (geo.spinner_gap + geo.spinner_length) * MM, 200)
+    deep = float(ahead[[_spinner_radius(params, x_plate - v) > r_bell - yoke_corner for v in ahead]][-1])  # Of the plates ahead of the bell, at its corner
+    bar, side = yoke_notch * sum(channel(deep, lever)), yoke_notch * channel(_spinner_radius(params, x_plate) + yoke_rib[1] - r_bell, lever - yoke_corner, yoke_rib[1] + spinner_wall)[0]
+    glued = onp.pi * motor_shaft_diameter * (hw.motor_length * MM - motor_can_length - yoke_bell_gap[2])  # [mm^2]
+    rows = [("the plates ahead of the bell, bent, along the layers", bar, petg_strength[0]),
+            ("the plates beside the bell, bent, across the layers", side, petg_strength[1]),
+            ("a cheek, torn out by its pin", P / 2 / (2 * t * (yoke_cheek["radius"] - blade_pin / 2)), petg_strength[0] / 2),
+            ("a cheek's hole, pressed by its pin", P / 2 / (blade_pin * t), petg_strength[0]),
+            ("a pin, bent", P / 2 * (t + half) / 2 / (onp.pi * blade_pin**3 / 32), pin_strength),
+            ("the glue on the shaft, at the ESC's most current", 60 / (2 * onp.pi * hw.motor_kv) * hw.esc_current_max * 1e3 / (glued * motor_shaft_diameter / 2), hub_glue)]
+    grams, out = 1e3 / hw.g, tip * MM - blade_hinge(params)
+    return dict(rpm=float(rpm[0]), pull=P, climb_rpm=float(rpm[1]), climb_pull=climb, rows=[dict(part=k, stress=float(a) * 1e6, strength=b, margin=float(b / a / 1e6)) for k, a, b in rows],
+                strike=dict(glue=grams * hub_glue * 1e-6 * glued * motor_shaft_diameter / 2 / (tip * MM), cheek=grams * yoke_twist / out))
+
+
+def yoke_parts(params: dict) -> list:
+    """The spinner for the second choice of blades (`BLADES`), its cheeks turned: printed with the first, and in the box for the bench test. Not in the airplane as it is drawn."""
+    other = blades_to_buy(params)[1:]
+    if not params["folding_propeller"] or not other:
+        return []
+    shape = _spinner(params, other[0]["turn"] - blades_to_buy(params)[0]["turn"]).val()
+    return [SolidPart(name="spinner_flatter", group="jig_spinner", material="PETG", density=petg_density, shape=shape, mirrored_twin=False, frame="own", printed=True, print_placement=_bed(shape, X_UP),
+                      label=f"as the spinner, its cheeks turned {abs(yoke_turns[1]):g} deg: for the {other[0]['name']} blades, if the bench test picks them; nose down")]
 
 
 def _bed(shape, rotation=onp.eye(3)) -> onp.ndarray:
@@ -1075,13 +1198,15 @@ def parts(params: dict) -> list:
                   label=f"1S LiPo {float(cell['capacity']) / 3.6:.0f} mAh, "
                         + " x ".join(f"{float(v) * MM:.1f}" for v in cell["size"]) + " mm"),
     ]
-    blade = "HyperFlight HF55X33, 5.5 x 3.3 in, of a pair"
-    labels = dict(propeller="GWS EP-5030", spinner_yoke="HyperFlight SG-SPINNER, 25.5 mm, folding", propeller_blade_1=blade, propeller_blade_2=blade,
-                  propeller_hub="solid PLA, with the spinner's two M2 screws")
+    bought_blades = blades_to_buy(params)
+    blade = f"{bought_blades[0]['name']} folding blades, 4 mm root, {bought_blades[0]['hole']:g} mm hole, of a pair" if bought_blades else "folding blades {:.3g} x {:.3g} in, 4 mm root, of a pair".format(
+        *in_inches(params))
+    labels = dict(propeller="GWS EP-5030", propeller_blade_1=blade, propeller_blade_2=blade, propeller_pins=f"spring steel wire {blade_pin:g} mm, cut to two pins of {2 * yoke_half():.1f} mm",
+                  spinner_yoke=f"spinner, yoke and hub in one, solid PETG or ASA, {spinner_diameter:g} mm across, glued on the motor's shaft")
     for k, (shape, mass) in propeller(params).items():
-        printed_ = k == "propeller_hub"
-        out.append(SolidPart(name=k, group="propeller", material="PLA" if printed_ else "bought", density=pla_density if printed_ else 0, shape=shape,
-                             mirrored_twin=False, frame="airplane", mass_override=mass, printed=printed_,
+        printed_, pins = k == "spinner_yoke", k == "propeller_pins"
+        out.append(SolidPart(name=k, group="propeller", material="PETG" if printed_ else "steel" if pins else "bought", density=petg_density if printed_ else 0, shape=shape,
+                             mirrored_twin=False, frame="airplane", mass_override=None if printed_ else mass, printed=printed_,
                              print_placement=_bed(shape, X_UP @ unlean) if printed_ else None, label=labels[k]))
     if has_spar_tube(params):
         return out
