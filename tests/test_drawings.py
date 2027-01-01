@@ -497,7 +497,7 @@ def test_build_sequence(name):
     assert f"{t['apart']:.2f} deep, which leaves the wing's gap for the glue" in text[at("Make its two stubs of spar")] and t["apart"] - t["deep"] == pytest.approx(2 * builtup.brace_gap(params))
     glue = kg * 9.81 / 2 * sequence.TRIAL_ARM / (t["apart"] + root.stack) / (t["into"] * min(brace["thickness"], root.cap_width))  # [MPa]
     assert glue == pytest.approx(builtup.FITTING_FACTOR * brace["force"] / brace["bond_area"], rel=0.03)
-    assert all(f"{t['gap']:.1f} mm of" in s for s in (text[at("Glue it first as the wing's right half")], text[at("At once set it in slow epoxy")], note))
+    assert all(f"{t['gap']:.1f} mm " in s for s in (text[at("Glue it first as the wing's right half")], text[at("Set it in slow epoxy, no CA")], note))
     assert promised["glue"] / kg == pytest.approx(brace["bond_margin"], rel=0.05) and f"the {first} should go first, as in the wing" in text[at("Note what gave")]
     assert first == ("plate" if brace["yield_margin"] <= brace["bond_margin"] else "glue")
     assert f"{builtup.brace_trial_depth(params):.2f} mm deep, as the brace is at its middle" in text[at("Make a trial root joint")]  # As weak as the real plate at its weakest
