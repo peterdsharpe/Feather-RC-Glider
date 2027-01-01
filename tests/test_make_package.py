@@ -177,12 +177,14 @@ def test_the_simulator_as_scripts(tmp_path, monkeypatch):
     monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "sim"))
     monkeypatch.setattr(make_package, "SCRIPT_BYTES", 1000)
     about = make_package.simulator(tmp_path)
-    parts = {name: (size, scripts) for name, size, scripts in about["parts"]}
+    parts = {name: (size, scripts) for name, size, scripts, _ in about["parts"]}
     assert parts["far/b.bin"] == (2560, 3) and parts["app.wasm"] == (6, 1) and about["bytes"] == sum(q[0] for q in parts.values())
     texts = [(tmp_path / "feather-sim" / "far" / f"b.bin.{k}.js").read_text() for k in range(3)]
     found = [re.fullmatch(r'FEATHER_SIM\.put\("far/b\.bin",(\d),"(.*)"\)', q) for q in texts]
     assert [q[1] for q in found] == ["0", "1", "2"] and b"".join(base64.b64decode(q[2]) for q in found) == bytes(range(256)) * 10
-    assert make_package.simulator(tmp_path)["version"] == about["version"]
+    (tmp_path / "sim" / "assets" / "far" / "b.bin").write_bytes(b"new")
+    marks = [{q[0]: q[3] for q in a["parts"]} for a in (about, make_package.simulator(tmp_path))]
+    assert [name for name in marks[0] if marks[0][name] != marks[1][name]] == ["far/b.bin"]  # The others need not be loaded anew
     monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "none", built=False))
     with pytest.raises(SystemExit, match="would lose the tab"):  # A package that has it, in a checkout that has not built it
         make_package.simulator(tmp_path)
@@ -269,10 +271,12 @@ const soFar = JSON.parse(sessionStorage.getItem('so far'));
 """
 
 
-def test_the_tab_fly(tmp_path, monkeypatch):
-    """The tab in a browser, on a stand-in for the module: nothing loads before Start; keys and a transmitter that is set up here move
-    the sticks; a lesson is judged; and a tab that is left stands still, then frees the graphics card."""
+def _in_tab_fly(script, tmp_path, monkeypatch, served=False):
+    """What `script` puts into <pre id="found"> of the page whose tab "Fly" has a stand-in for the module; a function, for each visit of the same visitor."""
+    import functools
+    import http.server
     import subprocess
+    import threading
 
     import make_renders
 
@@ -291,12 +295,28 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 }, __proto__: GPUAdapter.prototype }) } });" \
            "window.GPUAdapter = class { async requestDevice() { let lose; return { lost: new Promise(done => { lose = done; }), lose }; } };" \
            "window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout;</script>"  # (The browser draws nothing in virtual time)
-    page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{FLY}</script></body>"))
-    run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", page.as_uri()],
-                         capture_output=True, text=True, timeout=300)
-    found = re.search(r'<pre id="found">(.*?)</pre>', run.stdout, re.S)
-    assert found, run.stderr[-2000:]
-    seen = json.loads(html.unescape(found[1]))
+    page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{script}</script></body>"))
+    address = page.as_uri()
+    if served:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=tmp_path))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{server.server_port}/{page.name}"
+
+    def visit():
+        run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", address],
+                             capture_output=True, text=True, timeout=300)
+        found = re.search(r'<pre id="found">(.*?)</pre>', run.stdout, re.S)
+        assert found, run.stderr[-2000:]
+        seen = json.loads(html.unescape(found[1]))
+        return seen
+
+    return visit
+
+
+def test_the_tab_fly(tmp_path, monkeypatch):
+    """The tab in a browser, on a stand-in for the module: nothing loads before Start; keys and a transmitter that is set up here move
+    the sticks; a lesson is judged; and a tab that is left stands still, then frees the graphics card."""
+    seen = _in_tab_fly(FLY, tmp_path, monkeypatch)()
     assert "error" not in seen, seen["error"]
     assert not seen["before"]["loaded"] and "MB" in seen["before"]["says"]
     assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
@@ -321,6 +341,20 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert "First glide" in seen["lesson"] and "Glided" in seen["judged"] and "asked: at least 14 m" in seen["judged"]
     assert "Mean airspeed" in seen["debrief"] and seen["full"] and not seen["left_full"]
     assert seen["away"] and seen["freed"] and seen["again"]
+
+
+def test_a_second_visit_loads_no_file_again(tmp_path, monkeypatch):
+    """Over http the browser keeps the simulator's files, and the page says so; from a folder (above) it cannot."""
+    visit = _in_tab_fly("""(async () => {
+  const $ = q => document.querySelector(q), until = async f => { for (let k = 0; k < 3000 && !f(); k++) await fetch('README.txt?' + k); }; // (The browser's time stands still only while it loads)
+  location.hash = 'tab=fly'; await until(() => $('[data-say]')); const first = performance.now(); await until(() => /still here/.test($('[data-say]').textContent) || performance.now() > first + 300); const says = $('[data-say]').textContent;
+  $('[data-start]').click(); await until(() => $('.fly.flying'));
+  const keys = async () => (await (await caches.open('feather-sim')).keys()).length; let n = 0; await until(() => { keys().then(q => { n = q; }); return n > 2; });
+  return { says, flying: !!$('.fly.flying'), asked: performance.getEntriesByType('resource').map(r => r.name).filter(n => /feather-sim.*[.]js/.test(n)).length };
+})().catch(e => ({ error: String(e) })).then(out => document.body.append(Object.assign(document.createElement('pre'), { id: 'found', textContent: JSON.stringify(out) })));""", tmp_path, monkeypatch, served=True)
+    first, second = visit(), visit()
+    assert first["flying"] and "Downloads" in first["says"] and first["asked"] > 3
+    assert second["flying"] and "still here" in second["says"] and second["asked"] == 1  # The page's own code
 
 
 def _page_data():
