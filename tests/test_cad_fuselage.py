@@ -454,10 +454,11 @@ def test_the_spinner_is_one_print_round_the_bell(design):
     box = shape.BoundingBox()
     assert yoke.printed and yoke.material == "PETG" and shape.isValid() and len(shape.Solids()) == 1 and yoke.mass() < 2.5e-3
     assert box.xmin < bell.xmin and params["x_nose"] * 1e3 - 1.0 < box.xmax < params["x_nose"] * 1e3  # It encloses the motor
-    assert shape.intersect(along["motor"]).Volume() < 1e-6 and 0.03 < shape.distance(along["motor"]) < 0.06  # The glue on the shaft is the nearest
     _, z, x = pod.motor_axis(params)
-    can = cq.Solid.makeCylinder(hw.motor_diameter * 500, pod.motor_can_length, cq.Vector(x - pod.motor_can_length, 0, z), cq.Vector(1, 0, 0))
-    assert shape.distance(can) == pytest.approx(pod.yoke_bell_gap[2], abs=0.02)
+    shared_ = lambda r, ahead: shape.intersect(cq.Solid.makeCylinder(r, ahead, cq.Vector(x - ahead, 0, z), cq.Vector(1, 0, 0))).Volume()  # noqa: E731
+    (shaft, long), (can, high) = (pod.motor_shaft_diameter / 2, hw.motor_length * 1e3), (hw.motor_diameter * 500, pod.motor_can_length)
+    assert shared_(shaft + 0.04, long) < 1e-6 < shared_(shaft + 0.06, long)  # Room for the glue
+    assert shared_(can + 0.25, high + 0.25) < 1e-6 < shared_(can + 0.25, high + 0.35) and shared_(can + 0.5, high - 1.0) < 1e-6  # And round the bell
     for c in (s.Center() for s in along["plate_screws"].Solids()):  # The nylon screws of the motor's plate, with the propeller turned to them
         driver = cq.Solid.makeCylinder(1.5, 30, cq.Vector(x - 31, 0, z + abs(c.y)), cq.Vector(1, 0, 0))
         assert shape.intersect(driver).Volume() < 1e-6
@@ -473,8 +474,8 @@ def test_the_spinner_prints_without_supports():
     """Nose down, no face hangs over by more than the cone's own first layers do, but for short bridges between the plates; no wall is under two 0.4 mm lines but at the elastic's groove; the spinner for the second blades is the same, its
     pins 3 deg off."""
     params = load(FINAL[0])
-    (yoke,) = [p for p in pod.parts(params) if p.name == "spinner_yoke"]
-    bed = assembly.move(assembly.part_shape(yoke), yoke.print_placement)
+    yoke = pod._spinner(params).val()
+    bed = assembly.move(yoke, pod._bed(yoke, pod.X_UP))
     points, faces = bed.tessellate(0.05)
     v = onp.array([p.toTuple() for p in points])[onp.array(faces)]
     normal = onp.cross(v[:, 1] - v[:, 0], v[:, 2] - v[:, 0])
@@ -485,12 +486,12 @@ def test_the_spinner_prints_without_supports():
     assert area[hangs].sum() < 120 and bridges[:, :, 2].min() > 3  # The bell's side of the plates is their upper one; the floor between them bridges 4 mm
     assert pod.spinner_wall >= 0.8 and pod.spinner_wall - pod.blade_elastic["diameter"] / 2 >= 0.45 and min(pod.yoke_cheek["thickness"], pod.yoke_floor) >= 1.2
     (other,) = pod.yoke_parts(params)
-    assert other.shape.isValid() and len(other.shape.Solids()) == 1 and other.shape.Volume() == pytest.approx(yoke.volume(), rel=0.02) and other.frame == "own"
+    assert other.shape.isValid() and len(other.shape.Solids()) == 1 and other.shape.Volume() == pytest.approx(yoke.Volume(), rel=0.02) and other.frame == "own"
     x, z = pod.pin_x(params), pod.motor_axis(params)[1]
-    for turn, shape in ((0.0, pod._spinner(params).val()), (-3.0, other.shape)):
+    for turn, shape in ((0.0, yoke), (-3.0, other.shape)):
         for side in (1, -1):
-            pin = cq.Solid.makeCylinder(0.7, 12, cq.Vector(x, side * pod.blade_hinge(params), z - 6), cq.Vector(0, 0, 1)).rotate(cq.Vector(x, 0, z), cq.Vector(x, 1, z), side * turn)
-            assert shape.intersect(pin).Volume() < 1e-3 and shape.distance(pin) < 0.1
+            thin, thick = (cq.Solid.makeCylinder(r, 12, cq.Vector(x, side * pod.blade_hinge(params), z - 6), cq.Vector(0, 0, 1)).rotate(cq.Vector(x, 0, z), cq.Vector(x, 1, z), side * turn) for r in (0.73, 0.78))
+            assert shape.intersect(thin).Volume() < 1e-3 < 0.2 < shape.intersect(thick).Volume()  # All round each cheek's hole
 
 
 def _round_pod(params, rise):
