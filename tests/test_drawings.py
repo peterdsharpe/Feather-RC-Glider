@@ -467,7 +467,7 @@ def test_build_sequence(name):
              "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Wipe thin epoxy on the bare foam", "Lay both pieces outer face up", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
              "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the trim for a glide", "Shell's top on", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
              "Slide the mount, wing and all", "its roll", "spread slow epoxy round the boom", "alike to both tail panels", "round the sleeve's rear edge", "Glue the cell's stop", "Range check", "Failsafe", "Controls, seen from behind", "CG once more", "Wait for calm air", "Launch into the wind",
-             "Trim it for", "Slow, or it stalls", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "Climb at 60% throttle", "trim up 2 clicks")
+             "Trim it for", "Slow, or it stalls", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "trim up 2 clicks")
     # What is covered later is abraded, wiped and chamfered while it can be reached
     in_order("Abrade the inner face of all four spar caps", "Glue the bottom spar cap", "lower front corner", "upper front corner", "Close the box on the jig")
     assert f"leaning {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")] and "no CA, into the brace's top and bottom edges" in text[at("Work slow epoxy")]
@@ -511,7 +511,7 @@ def test_build_sequence(name):
     assert f"Hang {tail.servo_test_load(params, perf):.0f} g" in text[at("from each arm")] and tail.servo_test_load(params, perf) >= 1.5 * (max(q["full"], q["dive"]) + q["friction"]) / 9.81e-3
     # No mix from the throttle before the simulator has flown one
     leans = "motor_down" in params
-    assert not any("Mix the throttle" in s for s in text) and leans == any("The shim: " in s for s in text)
+    assert not any("Mix the throttle" in s for s in text) and leans == any("shim the motor" in s for s in text)
     # The twist has a number, and is checked joined, off its tabs, and covered
     light = jig.twist_light(params)
     assert all(", ".join(f"{g:.2f}" for g, _ in light) in text[at(w)] for w in ("second check", "last check")) and jig.TWIST == (0.25, 0.5)
@@ -544,7 +544,7 @@ def test_build_sequence(name):
     assert len(last) == (18 if leans else 15) and 1.2 * perf["speed"] < v < lim["checked"] and f"at {v:.1f} m/s" in last[6] and f"most {v / 2:.1f} m/s" in last[4]
     assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[12] and f"never over {lim['never']:.1f}" in last[12]
     assert f"{(1 - sequence.WIND) * v:.1f} in the most wind" in last[6] and f"{sequence.HAND * LD:.0f} m ahead, {(1 - sequence.WIND) * sequence.HAND * LD:.0f} in that wind" in last[6]  # The air meets it as fast in both
-    quick, slow = (float(q) for q in re.search(r"Pass: ([\d.]+) to ([\d.]+) s between the marks", last[7]).groups())  # The speed is timed, not guessed
+    quick, slow = (float(q) for q in re.search(r"Pass: ([\d.]+) to ([\d.]+) s, twice", last[7]).groups())  # The speed is timed, not guessed
     assert 0.9 * v < sequence.MARKS / slow < v < sequence.MARKS / quick < 1.1 * v and 0.1 < t["step"] < 0.5
 
 
@@ -567,19 +567,19 @@ def test_the_first_flights_take_the_simulator_s_trims():
     assert first["theirs"] < first["elevator"] < first["ours"] and any(f"{first['elevator']:.1f} deg out of the V, between our two models'" in s for s in text)
     # Power only after the glide is timed, turned, saved and landed; near the ground little of it, and at once; the mix is judged from higher up
     first_flights = ("Low rate on", "Trim it for", "Slow, or it stalls", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "Learn this before any power", "First power",
-                     "Leave the motor on", "Next flight, leave", "There, open to", "After 20 s", "To climb straight", "Back to 3.0 m/s before any power")
+                     "Leave the motor on", "Next flight, leave", "There, open to", "If the nose went past", "After 20 s", "To climb straight", "Back to 3.0 m/s before any power")
     order = [text.index(next(s for s in text if w in s)) for w in first_flights]
     step = {w: text[k] for w, k in zip(first_flights, order)}
     assert order == sorted(order) and f"already at {found['first']['throttle']:.0%}" in step["First power"] and found["first"]["throttle"] < m["throttle"] and found["first"]["lowest"] > 1
     # Slow under power it saves itself, and would fall with the throttle closed; only in a dive is it closed
-    assert "leave the throttle" in step["Learn this before any power"] and "throttle closed at once" in step["Learn this before any power"] and "throttle" not in step["a wing drops"]
-    assert f"settles near {5 * round(m['nose'] / 5)}" in step["There, open to"] and f"{m['elevator'] + sequence.MIX_STEP:g} at most" in step["There, open to"] and m["peak"] <= 35
+    assert "leave the throttle" in step["Learn this before any power"] and "speed builds: throttle closed" in step["Learn this before any power"] and "throttle" not in step["a wing drops"]
+    assert f"settles near {5 * round(m['nose'] / 5)}" in step["There, open to"] and f"{m['elevator'] + sequence.MIX_STEP:g} at most" in step["If the nose went past"] and m["peak"] <= 35
     # The most stick that a straight climb may take, on top of the trim and the mix, is short of the dive
     assert found["fast"]["elevator"] + m["elevator"] + sequence.LOW_RATE[1] / 2 < m["most"] - 1
     low = next(s for s in text if s.startswith("Set a low rate too"))  # Enough up for the design's turn from there
     assert f"{sequence.LOW_RATE[0]:g} deg up" in low and sequence.LOW_RATE[0] > first["ours"] - perf["turn_elevator"]
     assert not any("1 deg more" in s for s in text)
-    assert any("In wind go back to 3.0 m/s" in s for s in text)
+    assert any("before any power, and in wind" in s for s in text)
     climb = next(s for s in text if s.startswith("Climb at 60% throttle"))
     assert "At full power" in climb and "does not hold itself" in climb and ("in 4 m/s of wind" in climb) == (found["climb60"]["wind_4"][0] == 0)
     # Never faster than

@@ -3,6 +3,7 @@ name = "feather-rc-glider"
 version = "0.2.0"
 description = "Design and optimization of Feather, a small RC motor-glider for the lowest still-air sink rate"
 requires-python = ">=3.11"
+license = "MIT"  # The code; the design is under CC BY 4.0 (README.md)
 dependencies = [
     "aerosandbox @ git+https://github.com/peterdsharpe/AeroSandbox@6378e966",  # 5.0, unreleased (branch v5)
     "openpyxl>=3.1",

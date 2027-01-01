@@ -133,7 +133,7 @@
   const cad = { assembly: 'cad/assembly.step', parts: 'cad/parts/' };
   for (const k in cad) if (files('cad').includes(`cad/${k}.zip`)) cad[k] = `cad/${k}.zip`;
   const kind = (path, what) => [what, path.endsWith('.zip') ? 'zipped' : '', pk.large[path] ? size(pk.large[path]) : ''].filter(Boolean).join(', ');
-  $('#foot').innerHTML = `By <a href="https://peterdsharpe.github.io">Peter Sharpe</a> · <a href="${REPOSITORY}">Code on GitHub</a>, at ${esc(pk.commit)}`;
+  $('#foot').innerHTML = `By <a href="https://peterdsharpe.github.io">Peter Sharpe</a> · <a href="${REPOSITORY}">Code on GitHub</a>, at ${esc(pk.commit)} · Design: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, code: MIT`;
 
   ///// Summary
 

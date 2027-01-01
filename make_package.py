@@ -828,6 +828,7 @@ FOLDERS = {
     "cad": "the airplane (assembly) and each flown part (parts), as STEP, and masses.txt (the CAD's masses against the model's)",
     "feather-sim": "the flight simulator of the page's tab Fly",
     "analysis": "the numbers behind the page (JSON, CSV), the design's own two files, and avl (AVL and XFLR5)",
+    "LICENSE.txt": "Creative Commons Attribution 4.0: build it, change it, and share it, and name Peter Sharpe. What the simulator loads keeps its own (the page's tab Fly)",
 }
 
 
@@ -1016,6 +1017,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
                                allow_nan=False, separators=(",", ":")))
     (new / "analysis" / f"{design.stem}.json").unlink()  # All of it is in page.json
     write_tables(data, new / "analysis")
+    shutil.copy(Path(__file__).with_name("LICENSE-CC-BY-4.0.txt"), new / "LICENSE.txt")
     write_page(new)
     (new / "README.txt").write_text(about + "\n\nWhat is in this folder:\n" + "".join(
         f"  {k + ('/' if (new / k).is_dir() else ''):24s}{v}\n" for k, v in FOLDERS.items() if (new / k).exists()))

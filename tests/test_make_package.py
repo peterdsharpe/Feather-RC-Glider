@@ -374,7 +374,7 @@ def test_page_is_one_offline_file(tmp_path, monkeypatch):
     (tmp_path / "analysis" / "page.json").write_text(json.dumps(_page_data()))
     pytest.importorskip("plotly")
     html = make_package.write_page(tmp_path).read_text()
-    assert "three.js r188, MIT License" in html and "window.FeatherViewer" in html
+    assert "three.js r188" in html and "Copyright © 2010-2026 three.js authors" in html and "window.FeatherViewer" in html
     assert not re.search(r"/\*(PLOTLY|THREE|VIEWER|DATA|APP|PACKAGE)\*/", html)
     assert not re.search(r"<(script|link|img)[^>]*(src|href)=[\"']?https?:", html)
     assert html.count("<main>") == html.count("</main>") == 1

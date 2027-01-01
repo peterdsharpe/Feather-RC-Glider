@@ -30,6 +30,7 @@ HAND = 1.8  # [m] Over the ground, of a launch (judged)
 CLIMBED = 10.0  # [m] From which the throttle is opened beyond the first power's (judged: a fall from a closed throttle takes some 3 m)
 LOW_RATE = (15.0, 5.0)  # [deg] Of the elevator, up and down, for the first flights (judged: a 25 deg turn asks some 14 up from the trim at 3 m/s; full up can buckle the D-box above `gentle`, and much down with the motor on dives)
 MIX_STEP = 0.5  # [deg] By which the throttle's mix is changed in flight, and the most that it may be raised (the simulator: near the ground 2.5 deg comes down where 1 deg climbs away, 2027-01-01)
+FIELD = 150.0  # [m] Clear all round for the first flights (judged: the last 5 m of height take some 64 m straight, and the climb at 45% some 90 m of path)
 MARKS = 10.0  # [m] Between the two marks that the first glides are timed over (judged: the glide from the hand is some 23 m, its first 8 m not yet steady)
 STICK, SHRINK = 100, 140  # [deg C] of the iron, to tack the film's adhesive and to shrink the film (judged, usual for both; their labels win)
 
@@ -700,21 +701,22 @@ def _first_flight(params, perf, hands_off=None) -> list:
     pull = f" Full up elevator: until the wing has flown, only under {lim['gentle']:.1f}, where the D-box's sheet stays flat; over {lim['maneuvering']:.1f}, never, and calm air only." if np.isfinite(lim["maneuvering"]) else ""
     mix, power, gusts = (hands_off or {}).get("mix"), (hands_off or {}).get("first"), " or in 4 m/s of wind" if hands_off and not hands_off["climb60"]["wind_4"][0] else ""
     return out + [
-        f"Wait for calm air, over long grass: smoke drifts, leaves hang still. Pass: wind at most {WIND * speed:.1f} m/s, half the glide's speed (judged).",
+        f"Wait for calm air, over long grass, some {FIELD:.0f} m clear all round: smoke drifts, leaves hang still. Pass: wind at most {WIND * speed:.1f} m/s, half the glide's speed (judged).",
         f"Set two marks {MARKS:.0f} m apart, the first {MARKS - 2:.0f} m ahead of you, and film the glides from the side with a phone. In still air {MARKS / speed:.1f} s between them is {speed:.1f} m/s.",
         f"Launch into the wind by the mount, motor off, wings level, nose slightly down: push, no throw. Run at {speed:.1f} m/s in a calm, {(1 - WIND) * speed:.1f} in the most wind. Pass: it lands about {reach:.0f} m ahead, {(1 - WIND) * reach:.0f} in that wind.",
-        f"Trim it for {speed:.1f} m/s. Time it only when smoke rises straight up, one glide each way, and average the two. Pass: {quick:.1f} to {slow:.1f} s between the marks, twice.",
+        f"Trim it for {speed:.1f} m/s. Time it only when smoke rises straight up: one glide each way, each from {MARKS - 2:.0f} m before its first mark, and average the two. Pass: {quick:.1f} to {slow:.1f} s, twice.",
         f"Slow, or it stalls: {clicks} clicks down. Fast, or it dives, or it lands before the second mark: {clicks} up. Past {3 * clicks} clicks, look for a wrong CG or a twist.",
         "Turn it, from the same launch: a third of the rudder, and a little up elevator. Pass: it banks gently, and comes level once you let go. If it does not turn, or steepens by itself, look for a twist.",
         "In a glide, if it mushes or a wing drops: rudder centered, the stick a little forward. Once it flies, pull gently, never full.",
         "Land it straight into the wind, motor off, wings level, at this trim, into long grass. Do not hold it off.",
         f"The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['never']:.1f}, or what the D-box's twist test allows.{pull} Nothing on board measures speed.",
         *([] if params.get("motor_down") is None else [
-            *([f"Learn this before any power. Nose high and slow: let go of the stick, leave the throttle. Nose down and faster: throttle closed at once, pull gently, never full, land, and take {MIX_STEP:g} deg off the mix.",
+            *([f"Learn this before any power. Nose high and slow: let go of the stick, leave the throttle; a short dip follows. Nose stays down and speed builds: throttle closed, pull gently, never full, land, {MIX_STEP:g} deg off the mix.",
                f"First power, only with the glide timed so: the same launch, nose level, the motor already at {power['throttle']:.0%} as it leaves the hand, nobody beside the propeller. Pass: it climbs away, its nose at most {5 * np.ceil(power['peak'] / 5):.0f} deg up.",
                "Leave the motor on for 5 s at least, unless it dives: closed sooner, it has no height to glide from. Then close it over 2 s, and land.",
                f"Next flight, leave {power['throttle']:.0%} on for some {5 * round(4 * CLIMBED / power['rise_20s']):.0f} s, to {CLIMBED:.0f} m. It circles by itself. Steer with a third of the rudder at most, and bank no more than 20 deg.",
-               f"There, open to {mix['throttle']:.0%} over 5 s, the stick let go. Pass: the nose rises to {5 * np.ceil(mix['peak'] / 5):.0f} deg at most, and settles near {5 * round(mix['nose'] / 5)}. Past that: land, then {MIX_STEP:g} deg more mix, {mix['elevator'] + MIX_STEP:g} at most.",
+               f"There, open to {mix['throttle']:.0%} over 5 s, the stick let go. Pass: the nose rises to {5 * np.ceil(mix['peak'] / 5):.0f} deg at most, and settles near {5 * round(mix['nose'] / 5)}. It may bank to 30 deg at first: leave it.",
+               f"If the nose went past {5 * np.ceil(mix['peak'] / 5):.0f} deg: let it settle, land as in the next step, then {MIX_STEP:g} deg more mix, {mix['elevator'] + MIX_STEP:g} at most.",
                "After 20 s close it over 2 s. It glides for a minute or more: wide turns, the last 5 m straight into the wind. Feel how warm the motor is before the next climb.",
                f"To climb straight, hold the wings level with the rudder, and ease the stick forward: a third of its low-rate travel, with {mix['elevator']:g} deg of mix never over half. By the rudder alone it stalls. Speed builds: let go."] if mix else []),
             f"Climb at 60% throttle. At full power{gusts} it does not hold itself: let go, it goes over, or past its top speed within seconds.",

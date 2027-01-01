@@ -151,3 +151,10 @@ today's model, that design would weigh 73 g and sink at 0.34 m/s, more than the 
 ![The 2023 design](docs/history/feather-2023.png)
 
 ([One-page PDF](docs/history/feather-2023.pdf), and a [photo of the first casting](docs/history/2023-expanding-foam-attempt.jpg).)
+
+## License
+
+The code is under the [MIT license](LICENSE). The design is under [CC BY 4.0](LICENSE-CC-BY-4.0.txt): the files in `designs/`, the
+pictures, and all that the design package holds (CAD, drawings, and files to print and cut). Build it, change it, and share
+it, and name Peter Sharpe and this repository. Others' work keeps its own license: the data and pictures that the simulator loads
+([sim/CREDITS.md](sim/CREDITS.md)), and three.js ([explorer/vendor/](explorer/vendor)).
