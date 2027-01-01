@@ -559,7 +559,7 @@ def test_hours_left_out_are_counted_from_the_parts():
     bom.append(dict(group="rib_cap", parts="rib_joint_00", quantity=2.0))
     rows = make_package.hours_left_out(dict(construction="A", hours=dict(counts=dict(rib=11.0), minutes=minutes)), bom)
     counts = {what.split(":")[0]: (n, each) for what, n, each in rows}
-    assert counts["A rib"] == (1, 9) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
+    assert counts["A second root rib"] == (1, 9) and counts["A splice under a joint of the trailing-edge strip"][0] == 8
     assert counts["A joint strip under the bottom spar cap, at each rib"][0] == 2
     assert make_package.hours_left_out(dict(construction="H"), bom) == []
 
