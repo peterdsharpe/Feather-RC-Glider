@@ -696,13 +696,22 @@ window.FeatherSimulator = (function () {
     if (!window.featherPipelines) window.featherPipelines = () => Promise.all(made.splice(0));
   }
 
-  // Rejects when the graphics card is lost that is asked for next: the module cannot say so, as it may come down with it
-  function loss() {
+  // Rejects when the module comes down, which then says no more, or when the graphics card is lost that is asked for next; until `signal`
+  function loss(signal) {
     return new Promise((_, failed) => {
       const all = GPUAdapter.prototype, ask = all.requestDevice;
+      let device;
+      for (const type of ['error', 'unhandledrejection']) {
+        addEventListener(type, e => {
+          const why = e.error || e.reason;
+          if (!(why instanceof WebAssembly.RuntimeError)) return;
+          if (device) device.destroy();
+          failed(`picture: ${why.message}`);
+        }, { signal });
+      }
       all.requestDevice = async function (...how) {
         all.requestDevice = ask;
-        const device = await ask.apply(this, how);
+        device = await ask.apply(this, how);
         device.lost.then(why => { if (!why || why.reason !== 'destroyed') failed('lost: '); }); // (Not by us)
         return device;
       };
@@ -743,7 +752,7 @@ window.FeatherSimulator = (function () {
       return sim;
     };
     // What fails because the graphics card is lost may fail a moment before the browser says so
-    const sim = await Promise.race([loss(), make().catch(e => new Promise((_, failed) => setTimeout(failed, 500, e)))]);
+    const made = new AbortController(), sim = await Promise.race([loss(made.signal), make().catch(e => new Promise((_, failed) => setTimeout(failed, 500, e)))]).finally(() => made.abort());
     Flight.names = module.Simulator.telemetry_names().split(' ');
     const viewer = new Flight(box, { design, kit, ended }, sim, canvas, kit.esc(cardOf(info)), table);
     performance.mark('feather flies');

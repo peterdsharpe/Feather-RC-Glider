@@ -25,13 +25,21 @@
 
   // The files of the last visit, by name and content: GitHub's pages are kept by browsers for ten minutes only, and every release makes all of them new to it.
   // None for a page opened from a folder, whose files are here already, or where the browser keeps nothing
-  const KEPT = 'feather-sim', place = ([name, , , mark]) => `${new URL(FOLDER, location.href).pathname}${name}?${mark}`;
+  const SERVED = location.protocol !== 'file:', KEPT = 'feather-sim', place = ([name, , , mark]) => `${new URL(FOLDER, location.href).pathname}${name}?${mark}`;
   const kept = async () => {
     try {
-      if (location.protocol === 'file:') throw 0;
-      const cache = await caches.open(KEPT), here = new Set((await cache.keys()).map(r => { const u = new URL(r.url); return u.pathname + u.search; }));
-      return { here: new Map(have.parts.filter(p => here.has(place(p))).map(p => [p[0], p])), of: p => cache.match(place(p)).then(r => r && r.blob()), keep: (p, blob) => cache.put(place(p), new Response(blob)).catch(() => {}), old: () => { const now = new Set(have.parts.map(place)); for (const k of here) if (!now.has(k)) cache.delete(k); } };
+      if (!SERVED) throw 0;
+      const cache = await Promise.race([caches.open(KEPT), new Promise((_, failed) => setTimeout(failed, 5000))]), here = new Set((await cache.keys()).map(r => { const u = new URL(r.url); return u.pathname + u.search; }));
+      return { here: new Map(have.parts.filter(p => here.has(place(p))).map(p => [p[0], p])), of: p => cache.match(place(p)).then(r => r && r.blob()).catch(() => null), keep: (p, blob) => cache.put(place(p), new Response(blob)).catch(() => {}), old: () => { const now = new Set(have.parts.map(place)); for (const k of here) if (!now.has(k)) cache.delete(k); } };
     } catch { return { here: new Map(), keep: () => {}, old: () => {} }; }
+  };
+
+  // Whether a file is the one that the page was made with, to the last bit: a broken one would be kept, and break every start
+  const sound = async ([, bytes, , mark], blob) => {
+    if (!blob || blob.size !== bytes) return false;
+    if (!SERVED || !crypto.subtle) return true;
+    const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+    return Array.from(sum.slice(0, mark.length / 2), b => b.toString(16).padStart(2, '0')).join('') === mark;
   };
 
   // What holds for the next start only, as sim/page/controls.js keeps it: `picture`, its level; `start`: at once
@@ -59,7 +67,7 @@
   // `ended()`, and so are then all that are still to come. `tell(share, what)` as they arrive
   function load(tell, ended) {
     const waiting = new Map(), files = new Map(), jobs = new Map(), nameOf = p => p[0].replace(/\.pack$/, '.bin').replace(/\.gz$/, '');
-    let unpacker;
+    let unpacker, quiet;
     window.FEATHER_SIM = { put: (name, part, text) => waiting.set(`${name}/${part}`, text) };
     const code = have.parts.filter(p => CODE[p[0]] && !window[CODE[p[0]]]).map(p => [p, script(`${p[0]}.js`, p[3])]);
     for (const p of have.parts.filter(p => !CODE[p[0]])) {
@@ -78,17 +86,22 @@
     const arrived = async p => {
       const [name, , scripts] = p, pieces = [];
       for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
-      return new Blob(pieces);
+      const blob = new Blob(pieces);
+      if (!await sound(p, blob)) throw new Error(`${FOLDER}${name} arrived broken. Check the connection, and start again.`);
+      return blob;
     };
     const run = async () => {
       const cache = await kept(), ready = (p, blob) => unpack(p[0], blob).then(jobs.get(p).done, jobs.get(p).failed);
-      const had = await Promise.all([...jobs.keys()].map(async p => [p, cache.here.has(p[0]) && await cache.of(p)])), here = ([p, blob]) => blob && blob.size === p[1];
-      had.filter(here).sort((a, b) => b[0][1] - a[0][1]).forEach(q => ready(...q)); // The largest first, as they share the processor
-      const news = had.filter(q => !here(q)).map(q => q[0]);
+      const had = await Promise.all([...jobs.keys()].map(async p => { const blob = cache.here.has(p[0]) && await cache.of(p); return [p, await sound(p, blob) && blob]; }));
+      had.filter(q => q[1]).sort((a, b) => b[0][1] - a[0][1]).forEach(q => ready(...q)); // The largest first, as they share the processor
+      const news = had.filter(q => !q[1]).map(q => q[0]);
       const bytes = [...news, ...code.map(c => c[0])].reduce((sum, p) => sum + p[1], 0), missing = new Map(news.map(p => [p, p[2]]));
       const scripts = news.flatMap(p => Array.from({ length: p[2] }, (_, k) => [p, k]));
       let got = 0;
-      const more = n => { got += n; tell(got < bytes - 1 ? got / bytes : 1, `${f(got / 1e6, 0)} of ${f(bytes / 1e6, 0)} MB`); };
+      // A connection that falls silent never fails: then he is told what to do
+      const silent = () => { clearTimeout(quiet); quiet = setTimeout(() => tell(got / bytes, 'The connection is slow or has stopped. If nothing changes, load the page again: the files that are here already are kept.'), 30000); };
+      silent();
+      const more = n => { got += n; silent(); tell(got < bytes - 1 ? got / bytes : 1, `${f(got / 1e6, 0)} of ${f(bytes / 1e6, 0)} MB`); };
       const next = async () => {
         for (let s; !ended() && (s = scripts.shift());) {
           const [p, k] = s, [name, bytes, count, mark] = p;
@@ -104,13 +117,14 @@
       };
       await Promise.all([...code.map(([p, done]) => done.then(() => more(p[1]))), ...Array.from({ length: AT_ONCE }, next)]);
       if (ended()) throw 'stopped';
+      clearTimeout(quiet);
       performance.mark('feather loaded');
       await Promise.all(files.values());
       performance.mark('feather unpacked');
       cache.old();
     };
     const all = run();
-    all.catch(e => jobs.forEach(job => job.failed(e))).then(() => unpacker && unpacker.end());
+    all.catch(e => { clearTimeout(quiet); jobs.forEach(job => job.failed(e)); }).then(() => unpacker && unpacker.end());
     return { files, all, code: Promise.all(code.map(c => c[1])) };
   }
 
