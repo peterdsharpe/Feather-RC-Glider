@@ -958,7 +958,7 @@ def write_page(out: Path) -> Path:
         "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),
         "/*DATA*/": "window.FEATHER = " + json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/") + ";",
         "/*APP*/": (explorer.SOURCE / "app.js").read_text(),
-        "/*PACKAGE*/": (explorer.SOURCE / "package.js").read_text() + "</script>\n<script>" + (SIMULATOR / "page" / "fly.js").read_text(),
+        "/*PACKAGE*/": (explorer.SOURCE / "package.js").read_text() + "</script>\n<script>" + "</script>\n<script>".join(q.read_text() for q in sorted((explorer.SOURCE / "review").glob("*.js"))) + "</script>\n<script>" + (SIMULATOR / "page" / "fly.js").read_text(),
         "/*FLY*/": (SIMULATOR / "page" / "page.css").read_text(),
     }.items():
         html = html.replace(mark, text)
@@ -973,6 +973,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
     from feather import design as d
     from feather import repairs
     from feather import drawings
+    from feather import review
     from feather.drawings import sequence
 
     if out.exists() and any(out.iterdir()) and not (out / "analysis" / "page.json").exists():
@@ -1012,6 +1013,7 @@ def make(design: Path, out: Path, others: dict = None, size_paths: list = (), lo
         more_current=more_current(perf, data["power"]) if data.get("power") else None,
         hours_left_out=hours_left_out(data["construction"], cad["bom"]) if data.get("construction") else [],
     ))
+    data["review"] = explorer.jsonable(review.collect(params, perf, data))
     page = new / "analysis" / "page.json"
     page.write_text(json.dumps(dict(order=[data["name"]], designs={data["name"]: data}, built=time.strftime("%Y-%m-%d %H:%M")),
                                allow_nan=False, separators=(",", ":")))

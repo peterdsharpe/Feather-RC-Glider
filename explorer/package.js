@@ -100,9 +100,10 @@
     return { all: n(q), small: n(q.filter(r => minOf(r.size_mm.split(' x ').map(parseFloat)) < 1e3 * L.cricut_piece_min)), thin: pk.bom.some(r => r.kind === 'cut' && r.material === 'balsa' && parseFloat(r.stock) < 0.45) };
   };
   // A block drawn when it is opened: charts need the width of the page
-  function more(el, title, draw) {
+  function more(el, title, draw, id) {
     const box = document.createElement('details');
     box.className = 'more';
+    if (id) box.id = id; // For a link to it (page.html, toPlace)
     box.innerHTML = `<summary>${title}</summary><div></div>`;
     el.appendChild(box);
     box.ontoggle = () => { if (box.open && !box.dataset.drawn) { box.dataset.drawn = 1; draw(box.lastElementChild); } };
@@ -121,6 +122,12 @@
       shapes: o.shapes || [], annotations: o.ann || [],
     }), CONFIG);
   }
+
+  // What explorer/review/*.js, each on one topic of a design review, adds to the tabs here: `Review.add('steady', 'modes', el => ...)`
+  // draws at that place of that tab, if the topic has data. Their own tabs are in TABS, as these are
+  const added = {};
+  const extra = (el, tab, place) => (added[`${tab}.${place}`] || []).forEach(draw => draw(el));
+  const add = (tab, place, draw) => (added[`${tab}.${place}`] = added[`${tab}.${place}`] || []).push(draw);
 
   ///// The header
 
@@ -384,6 +391,7 @@
       div.insertAdjacentHTML('beforeend', table(['Air', num('Least sink, at speed [m/s]'), num('Speeds within 10% of it [m/s]'), num('Best L/D, at speed [m/s]'), num(`Speeds with L/D ≥ ${f(L.LD_min, 0)} [m/s]`), num('Stall speed [m/s]')], rows) +
         `<p class="meta">Trimmed by the elevator, at sea level, motor off. Ordinary and very smooth air are NeuralFoil’s n<sub>crit</sub> ${f(d[air[0][0]].n_crit ?? 9, 0)} and ${f(L.smooth_n_crit, 0)}: how long the boundary layer stays laminar. Open circles: the optimizer’s own trims. Shaded in each air’s color: NeuralFoil’s confidence is under ${f(L.confidence_min, 1)} (1 is best), so take those speeds as rough. A steep step in the elevator curve is where a laminar bubble moves on the wing.${overTrim.length ? ` The elevator goes past the ${f(T, 0)}° that the optimizer held at its own speeds: ${list(overTrim)}. The ruddervators move ±${f(L.ruddervator_travel, 0)}°.` : ''}</p>`);
     });
+    extra(el, 'performance', 'after-glides');
     block(el, `<h2>Thermalling turn, ${f(L.turn_bank_angle, 0)}° of bank</h2><div class="cards">
       ${card('Sink', f(p.turn_sink_rate, 3), 'm/s', `L/D ${f(p.turn_LD, 1)}`)}${card('Radius', f(p.turn_radius, 1), 'm', `at ${f(p.turn_speed, 2)} m/s`)}
       ${card('Ruddervators', `${f(Math.abs(p.turn_elevator) + Math.abs(p.turn_rudder), 1)}`, 'deg', `elevator plus rudder, of ±${f(L.ruddervator_travel, 0)}° of travel`)}
@@ -392,6 +400,7 @@
     if (thermals.length) block(el, `<h2>Climb in a thermal</h2><div class="cards">${thermals.map(([name, q]) => card(name, f(q.best.climb_rate, 2), 'm/s', `circling at ${f(q.best.bank_angle, 0)}° of bank, where the air rises at ${f(q.best.updraft, 2)} m/s and the airplane sinks at ${f(q.best.sink_rate, 2)}`)).join('')}</div>
       <p class="meta">Assumed: Allen’s model of a thermal, ${f(thermals[0][1].thermal.z, 0)} m up, circled about its center, where the air rises at ${thermals.map(([, q]) => f(q.thermal.w_peak, 2)).join(' and ')} m/s. Each at its best bank, not the ${f(L.turn_bank_angle, 0)}° above.</p>`);
     const w = d.power;
+    extra(el, 'performance', 'before-climb');
     block(el, '<h2>Climb on the motor</h2>', div => {
       if (!w) { div.insertAdjacentHTML('beforeend', na(d, 'power', 'The climb')); return; }
       div.insertAdjacentHTML('beforeend', `<div class="cards">
@@ -438,6 +447,7 @@
   TABS.steady = el => {
     const t = theme();
     if (pk.hands_off) block(el, handsOff());
+    extra(el, 'steady', 'after-hands-off');
     block(el, '<h2>Stability at every speed</h2>', div => {
       if (!d.stability_over_speed) { div.insertAdjacentHTML('beforeend', na(d, 'stability_over_speed', 'The stability over speed')); return; }
       const color = c => (c === 'a' ? t.a : t.b);
@@ -499,7 +509,9 @@
       ] });
       div.insertAdjacentHTML('beforeend', `<p class="meta">About the CG, each speed trimmed and with the wing in the shape it takes there. The static margin is a mean over ±1° of angle of attack; speed stability is that margin along the trimmed glides, where a faster flight also twists the wing nose-down: it brings the airplane back to its trimmed speed, and below zero it drifts to another; the modes rest on derivatives at a point, which jump where a laminar bubble moves, so single points of theirs mean little. A gap in the phugoid’s curve is a speed at which it is no swoop: one of its two roots is real and positive, a divergence in pitch (listed above, unless it takes over ${f(neutral, 0)} s to double). Left of the dotted line it is within ${f(100 * (slowest / get(d, 'polar', 'stall', 'speed') - 1), 0)}% of the stall speed. A damping ratio of 1 or more returns without swinging.</p>`);
     });
+    extra(el, 'steady', 'after-speeds');
     if (handling()) block(el, handling());
+    extra(el, 'steady', 'before-balance');
     block(el, `<h2>Balance and control</h2><div class="cards">
       ${card('Balance point (CG)', f(1e3 * K.xcg, 1), `± ${f(L.cg_tolerance, 0)} mm`, `behind the wing root’s leading edge (the tolerance is judged)${ok(leastMargin) ? `; the least static margin is ${f(1e3 * leastMargin * p.wing_mac, 0)} mm of CG` : ''}`)}
       ${card('Roll by rudder', f(p.roll_control, 2), '', `how well the rudder alone rolls it: the fin’s size times the wing’s dihedral, as Mark Drela rates it (V<sub>v</sub>·B). At least ${L.roll_control_min} asked; 0.2 is very effective`)}
@@ -527,6 +539,7 @@
       ['V-tail: control reversal', required / p.tail_reversal_speed, 'The speed required over the reversal speed'],
       ['V-tail: sockets', p.vtail_adapter_bearing, 'Bearing in the printed adapter at the ultimate tail load'],
     ].filter(q => ok(q[1])).sort((a, q) => q[1] - a[1]);
+    extra(el, 'strength', 'first');
     block(el, '<h2>How much of each limit is used</h2>', div => {
       const named = q => `${q[0].includes('mount') ? 'the ' : ''}${esc(q[0].replace(/ \(no factor\)$/, '').replace(/^Wing: /, 'the wing’s ').replace(/^(Root joint|Boom): /, m => `the ${m.slice(0, -2).toLowerCase()}’s `).replace(/^V-tail: /, 'the V-tail’s ').replace(/^Wing’s mount: (.*)/, 'wing’s mount ($1)'))}`;
       const over = used.filter(q => q[1] > 1.005).map(q => `${named(q)} ${q[3] === false ? 'has less margin than was asked' : q[3] ? 'is over its strength' : 'is over its limit'} (${pct(q[1])}%)`), at = used.filter(q => q[1] > 1 && q[1] <= 1.005 && f(100 * q[1], 1) !== '100.0'), soft = pk.soft_balsa, diverging = used.find(q => q[0] === 'Wing: divergence speed');
@@ -534,6 +547,7 @@
       bars(div, used.map(q => ({ name: q[0], value: 100 * q[1], text: `${f(100 * q[1], q[1] > 0.9 ? 1 : 0)}%`, color: q[1] > 1.005 ? t.b : q[1] > 0.95 ? t.a : rgba(t.ctx, 0.75), hover: esc(q[2]) })), 'Share of the limit used [%]', t, { clear: 100, shapes: [{ type: 'line', x0: 100, x1: 100, y0: 0, y1: 1, yref: 'paper', line: { color: t.b, width: 1.2 } }] });
       div.insertAdjacentHTML('beforeend', `<p class="meta">Each bar is a load over the strength that meets it, a speed that must be reached over the speed computed, or a stiffness or cutting limit over what the design has. The ultimate load is ${f(L.n_ultimate, 2)} g: a limit of ${f(L.n_limit, 1)} g times 1.5 (CS-22).${j ? ` The root joint’s bars take ${f(j.fitting_factor, 2)} times that, as a fitting, and the margins asked over its judged strengths: ${f(j.plate_asked, 2)} for the plate, ${f(j.bond_asked, 1)} for the glue. Sheet ${sheet(/root joint|brace/i)} has the margins themselves.` : ''}${ok(dc('rib_joint_bend')) ? ` The rib joint’s bar has a factor of 1.5 in it as well, for a judged strength: the drawings’ table of the rib joint gives the share of the strength itself, as “kink”.` : ''} Aeroelastic speeds must reach ${f(L.aeroelastic_margin, 1)} times the dive speed of ${f(p.dive_speed, 1)} m/s: ${f(required, 1)} m/s.</p>`);
     });
+    extra(el, 'strength', 'after-limits');
     if (c) block(el, '<h2>What sizes each part of the wing</h2>', div => {
       const sv = c.settings, v = c.variables, mm = (x, n = 2) => `${f(1e3 * x, n)} mm`;
       const parts = [
@@ -561,6 +575,7 @@
       ${card('Divergence speed', f(ae.divergence_speed, 1), 'm/s', `vortex lattice; ${f(required, 1)} m/s required`)}
       ${card('Flutter speed of the wing', f(ae.flutter_speed, 1), 'm/s', 'the same method; the tail’s is not computed')}</div>
       <p>The optimizer’s own divergence speed, by a simpler method, is ${f(required / Math.sqrt(1 - p.wing_divergence_margin), 1)} m/s${p.wing_divergence_margin < 1 - 0.99 / L.divergence_speed_ratio ** 2 ? `, at its limit: it is held ${f(100 * (L.divergence_speed_ratio - 1), 0)}% above the speed required, as it reads above the vortex lattice` : ''}. ${get(pk, 'never', 'speed') < p.dive_speed ? `Both with balsa 25% softer and with the lift 3% of the chord farther forward, it would diverge at ${f(pk.never.divergence, 1)} m/s: so the page’s limit for the pilot is ${f(pk.never.speed, 1)} m/s, not the dive speed of ${f(p.dive_speed, 1)} that the wing was sized for.` : `Treat the dive speed of ${f(p.dive_speed, 1)} m/s as one never to exceed.`}</p>${ok(tipInDive) ? `<p>In a dive the wing twists nose-down toward its tips. The model’s ${f(Math.abs(tipInDive), 0)}° at ${f(p.dive_speed, 1)} m/s overstates it: its lift is linear in the angle, so the tips keep loading where real ones would stall. The wing does twist a lot there, but the number is no forecast. The D-box’s load in a dive rests on the same model.</p>` : ''}`);
+    extra(el, 'strength', 'before-more');
     more(el, 'More: bending, each member along the span, twist at every speed, the boom', box => TABS.structure(box, d));
   };
 
@@ -584,6 +599,7 @@
       div.insertAdjacentHTML('beforeend', `<p class="meta">Both halves: ${f(h.total, 1)} h in the chart${leftOut.length ? `, and ${f(leftOutHours, 1)} h in the table below` : ''}. Glue curing and the Cricut cutting on its own are not counted. The minutes per task are estimates; tap or hover over a bar for its count. Not estimated: the tail, the pod and boom, and the 3D prints, the jig’s included.</p>`);
       if (leftOut.length) div.insertAdjacentHTML('beforeend', `<h3>The other ${f(leftOutHours, 1)} h</h3><p>The optimizer’s estimate, which the chart shows, has no time for these. The minutes are judged.</p>` + table(['Task', num('Number'), num('Minutes each'), num('Hours')], leftOut.map(([what, n, m]) => row([esc(what), String(n), sig(m, 2), f(n * m / 60, 1)]))));
     });
+    extra(el, 'masshours', 'before-more');
     more(el, 'More: where each mass sits', box => TABS.mass(box, d));
   };
 
@@ -691,8 +707,15 @@
       ['Hours', `About ${f(allHours, 0)} h for the wing, from judged minutes per task`, 'The choice of rib and riblet spacing rests on them', 'Time the first half'],
     ];
     block(el, `<h2>What each number does if it is wrong</h2><p>“Judged” marks an estimate that no source or test backs.</p>${table(['Assumption', 'Value', 'If it is wrong', 'How to find out'], what.map(q => row([q[0], ...q.slice(1).map(x => words(x))])))}<p class="meta">Each “if” flies the finished design as it is, trimmed again at its new speed of least sink. The design rests on many more judged numbers, mostly small sizes and clearances. These are the ones found to matter most.</p>`);
+    extra(el, 'assumptions', 'before-methods');
     block(el, `<h2>How the numbers were made</h2><p>The airplane was optimized as a whole for least sink, half in a straight glide and half in the turn, with the wing’s shape, structure, mass, and hours in one model. The aerodynamics are AeroSandbox’s AeroBuildup with NeuralFoil, and a lifting line for the wing’s induced drag, on the wing as it bends and twists in flight. The glides, turns, climbs, and structure on this page were computed again from the finished design, by the same models (the charts of the climb by a simpler one). That checks the optimizer’s arithmetic. It does not test the models against a real airplane.</p>`);
     const site = (url, text) => `<a href="${url}">${text}</a>`;
     block(el, `<h2>Tools, data, and names</h2><p>The model is built on ${site('https://github.com/peterdsharpe/AeroSandbox', 'AeroSandbox')} and ${site('https://github.com/peterdsharpe/NeuralFoil', 'NeuralFoil')}, which was fitted to Mark Drela’s ${site('https://web.mit.edu/drela/Public/web/xfoil/', 'XFoil')}. The propeller’s data come from the ${site('https://m-selig.ae.illinois.edu/props/propDB.html', 'UIUC Propeller Data Site')}, and the thermals from Michael Allen’s updraft model (NASA, 2006). The CAD is made with ${site('https://github.com/CadQuery/cadquery', 'CadQuery')}, the charts with ${site('https://plotly.com/javascript/', 'Plotly.js')}, and the 3D view with ${site('https://threejs.org', 'three.js')}. ${site(`${REPOSITORY}/blob/master/feather/hardware.py`, 'The code')} cites the source of each part’s mass and size. Makers and products are named only to say which part was used.</p>`);
   };
+
+  ///// For explorer/review/*.js
+
+  // A link to one thing of a tab, by its element's id
+  const atLink = (tab, id, text) => `<a href="#tab=${tab}&at=${id}">${text}</a>`;
+  window.Review = { add, TABS, kit, d, P, p, pk, L, K, S, R: d.review || {}, air, table, num, words, facts, link, href, tabLink, atLink, step, buildPart, sheet, more, bars, upper, minus, list, files, whichAir, dotted, slowest, fastest, LIMIT, REPOSITORY };
 })();

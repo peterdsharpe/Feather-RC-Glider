@@ -136,8 +136,16 @@ function show(tab) {
 const hashParams = () => new URLSearchParams(location.hash.slice(1));
 function writeHash(changes) {
   const p = hashParams();
-  for (const [k, v] of Object.entries(changes)) p.set(k, v);
+  for (const [k, v] of Object.entries(changes)) if (v === null) p.delete(k); else p.set(k, v);
   history.replaceState(null, '', '#' + p.toString());
+}
+// #tab=design&at=vtail-angle: to the element with that id, open if it folds, and every fold round it too
+function toPlace(id) {
+  const place = id && document.getElementById(id);
+  if (!place) return false;
+  for (let q = place; q; q = q.parentElement) if (q.tagName === 'DETAILS') q.open = true;
+  requestAnimationFrame(() => requestAnimationFrame(() => place.scrollIntoView())); // Once what the folds hold is drawn
+  return true;
 }
 // From far down one tab, a link or a click goes to the top of the other
 const toTop = tab => { if (panel(tab).getBoundingClientRect().top < 0) panel(tab).scrollIntoView(); };
@@ -148,7 +156,7 @@ const fromHash = () => {
   return tab;
 };
 tabs.forEach((tab, i) => {
-  tab.onclick = () => { show(tab); toTop(tab); writeHash({ tab: panel(tab).id }); };
+  tab.onclick = () => { show(tab); toTop(tab); writeHash({ tab: panel(tab).id, at: null }); };
   tab.onkeydown = e => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step) return;
@@ -157,7 +165,9 @@ tabs.forEach((tab, i) => {
   };
 });
 fromHash();
-addEventListener('hashchange', () => toTop(fromHash()));
+const follow = () => { const tab = fromHash(); if (!toPlace(hashParams().get('at'))) toTop(tab); };
+if (hashParams().get('at')) follow();
+addEventListener('hashchange', follow);
 </script>
 </body>
 </html>
