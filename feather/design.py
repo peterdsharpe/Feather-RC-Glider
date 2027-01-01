@@ -409,6 +409,22 @@ def load_params(path: Path) -> dict:
     return json.loads(Path(path).read_text())
 
 
+# Where the objective's points are zero: a sink rate of 0.21 m/s straight and 0.26 m/s in the design turn [m/s], and 400 m of height on one
+# charge. Only differences matter: another reference moves every design's points alike.
+SINK_REFERENCE = (0.21, 0.26)
+HEIGHT_REFERENCE = 400.0
+POINT = 2.4e-3  # [m/s] What the solver minimizes is the points times this, a point's worth of sink, so that its tolerances (`ACCEPTABLE`) keep the size they were set for
+
+
+def airspeed_weights(ratios, mean: float, spread: float) -> np.ndarray:
+    """How much each of `ratios` counts, their sum 1, if the airspeed is normally distributed about `mean` with the standard deviation `spread`
+    (all over the design point's speed) and what lies between two of them is interpolated linearly. What lies outside them is left out."""
+    V = onp.linspace(min(ratios), max(ratios), 2001)
+    density, order = onp.exp(-0.5 * ((V - mean) / spread) ** 2), onp.argsort(ratios)
+    hats = [onp.sum(density * onp.interp(V, onp.array(ratios, dtype=float)[order], onp.eye(len(ratios))[k][order])) for k in range(len(ratios))]
+    return onp.array(hats) / onp.sum(density)
+
+
 @dataclass
 class Settings:
     variant: str = "new_wing"  # "new_wing": keep the start's V-tail panels; "clean_sheet": shape and size them too
@@ -430,15 +446,22 @@ class Settings:
     foam_density: float = hw.foam_density
     model_size: str = "medium"  # Of NeuralFoil; AeroSandbox recommends "medium" below Re = 200k
 
-    ### The objective: the sink rate at the design point alone, or a weighted mean of the sink rates at speeds
-    # around it, so that the glide is good over a range of trim rather than at one point. (Drela, "Pros and
-    # Cons of Airfoil Optimization", 1998: at low Reynolds numbers a point optimum has a cusped polar, its
-    # airfoil tuned to the laminar bubble at one lift coefficient.)
+    ### The objective, in points: one point is 1% of sink, and fewer are better (`_problem`, `points`). First the sink rate of the straight
+    # glides, averaged over speeds around the design point, so that the glide is good over a range of trim rather than at one point.
+    # (Drela, "Pros and Cons of Airfoil Optimization", 1998: at low Reynolds numbers a point optimum has a cusped polar, its airfoil tuned
+    # to the laminar bubble at one lift coefficient.) The weights are how often the airplane flies at each speed (`airspeed_weights`).
     objective_speed_ratios: tuple = (1.0,)  # Over the design point's speed
-    objective_weights: tuple = (1.0,)
-    # The objective mixes that still-air sink with the circling sink in the design turn, both trimmed (Peter,
-    # 2026-12-27): the turn's share. The turn flies at its own speed of least sink at `turn_bank_angle`.
+    objective_weights: tuple = (1.0,)  # At n_crit 9
+    extra_objective_weights: tuple = ()  # Of the same speeds at each of `extra_n_crits`; 0 leaves that glide out
+    # Then the sink rate in the design turn, trimmed, at its own speed of least sink at `turn_bank_angle`: its share of the two
     objective_turn_weight: float = 0.5
+    # Then what Peter would have more or less of, if it costs little sink (`optimize.POINTS` has each weight's reason). 0 leaves a term out
+    points_per_hour: float = 0.0  # Of his hands-on work on the wing
+    points_per_span: float = 0.0  # Per m: a smaller wing goes through doors and into a car
+    points_for_height: float = 0.0  # Per unit of ln(height climbed on one charge): each doubling is worth the same, so more counts less and less
+    points_for_divergence: float = 0.0  # Per unit of ln(the speed at which the wing twists off / the one required), at first ...
+    divergence_enough: float = 0.22  # ... and then less, over about this much of it: in all never more than the two's product
+    points_for_trim: float = 0.0  # Per deg^2 of elevator between the straight glide and the design turn, at about the same speed
 
     ### What makes it an airplane
     LD_min: float = 6.0  # At every speed in the envelope and in the turn
@@ -535,12 +558,6 @@ class Settings:
     airfoil_TE_thickness_min: float = 0.006  # Anywhere from 5% to 90% of the chord; AG13 has 0.0077 at 90%
     airfoil_LE_radius_min: float = 0.004  # AG13 has 0.0045
 
-    ### The wing's construction (feather.constructions, for the constructions of 2026-12-27). Peter's hands-on hours
-    # to build it, priced in sink rate [m/s per hour]: 0 leaves them out; a sweep over it traces each construction's
-    # sink against its hours.
-    hours_weight: float = 0.0
-    # The preference for a smaller span (through doors, in a car, on a shelf), in sink rate [m/s per m]: 0 leaves it out
-    span_weight: float = 0.0
     # What is bought or counted, at a value that exists: names of design variables held at the start's values (sheet and
     # strip thicknesses, the boom, the cell, whole "cap_layers" or their "cap_ends"), and the ribs as whole bays in each half,
     # with whole riblets in each (A, A'); None leaves a spacing free. A result with these free is a guide to which stock to
@@ -548,22 +565,22 @@ class Settings:
     held: tuple = ()
     rib_bays: int | None = None
     riblets_per_bay: int | None = None
-    # The planform's smoothing across its breaks (geometry.wing_roughness), in sink rate [m/s]: per unit of the
-    # chords' roughness (squared second differences over the root chord) and per deg^2 of the twists'
-    chord_roughness_weight: float = 1e-2
-    twist_roughness_weight: float = 1e-5
+    # The planform's smoothing across its breaks (geometry.wing_roughness), in points: per unit of the chords' roughness
+    # (squared second differences over the root chord) and per deg^2 of the twists'
+    chord_roughness_weight: float = 4.0
+    twist_roughness_weight: float = 4e-3
     # Behind the spar of an open bottom the airfoil's lower side is neither in the air nor in the ribs (`constructions.rib_edge`), so the
     # weights that shape it are nearly free. They follow the ribs' edge, so that the airfoil that is saved and drawn is the one built:
-    # sink rate [m/s] per mean square, over the chord, of the distance between the two [chords]. The nearest that the weights can come,
-    # some 0.15% of the chord, costs 0.02 mm/s. (At 1, the airfoil strayed 0.7%, in waves behind the spar.)
-    rib_edge_weight: float = 10.0
+    # points per mean square, over the chord, of the distance between the two [chords]. The nearest that the weights can come,
+    # some 0.15% of the chord, costs 0.01 points. (At a tenth of this, the airfoil strayed 0.7%, in waves behind the spar.)
+    rib_edge_weight: float = 4000.0
     wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
     free_sweep: bool = True  # The sweep free between those bounds, or held at the start's
     divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D
 
-    ### A minor preference for ease of build: relative increases of the objective (the sink rate)
-    ballast_penalty: float = 0.01  # Per gram of ballast
-    tip_thickness_penalty: float = 0.01  # Per (mm of thickness below tip_thickness_preferred)^2
+    ### A minor preference for ease of build, in points
+    ballast_penalty: float = 1.0  # Per gram of ballast
+    tip_thickness_penalty: float = 1.0  # Per (mm of thickness below tip_thickness_preferred)^2
 
 
 def _slow_lateral_margin(airplane, op_point, mass_props, aero, flight_path_angle, growth):
@@ -885,8 +902,7 @@ def _problem(
             return -speed * ratio * np.sind(envelope_gammas[list(settings.speed_ratios).index(ratio)])
         return -speed * ratio * np.sind(polar_gammas[extra_ratios.index(ratio)])
 
-    weights = np.array(settings.objective_weights, dtype=float) / np.sum(settings.objective_weights)
-    objective_sink_rate = sum(w * sink_at(r) for r, w in zip(settings.objective_speed_ratios, weights))
+    nominal_sink_rate = sum(w * sink_at(r) for r, w in zip(settings.objective_speed_ratios, settings.objective_weights)) / sum(settings.objective_weights)
 
     ### The same glides at the further values of n_crit, in the shape that n_crit 9's section moments give the wing
     def guess_at(ratio):  # Of the glide at this speed at n_crit 9: its path, angle of attack, elevator and twist
@@ -898,9 +914,10 @@ def _problem(
         return (polar_guess(f"{name}_gammas", size, -5 * np.ones(size))[k], polar_guess(f"{name}_alphas", size, 3 / ratio**2 * np.ones(size))[k],
                 polar_guess(f"{name}_elevators", size, np.zeros(size))[k], None if twists is None else np.reshape(twists, (size, n_stations))[k])
 
-    conditions = [(n_crit, ratio) for n_crit in settings.extra_n_crits for ratio in settings.objective_speed_ratios]
+    extra_weights = settings.extra_objective_weights or settings.objective_weights
+    conditions = [(n_crit, ratio, w) for n_crit in settings.extra_n_crits for ratio, w in zip(settings.objective_speed_ratios, extra_weights) if w > 0]
     robust, robust_gammas, robust_twists = [], [], []
-    for k, (n_crit, ratio) in enumerate(conditions):
+    for k, (n_crit, ratio, _) in enumerate(conditions):
         init_gamma, init_alpha, init_elevator, init_twist = guess_at(ratio)
         saved = [polar_guess(f"robust_{key}", len(conditions), None) for key in ("gammas", "alphas", "elevators")]
         if all(v is not None for v in saved):
@@ -914,11 +931,9 @@ def _problem(
         robust.append(trim)
         robust_gammas.append(robust_gamma)
         robust_twists.append(robust_twist)
-    robust_sinks = [-speed * ratio * np.sind(gamma_) for (_, ratio), gamma_ in zip(conditions, robust_gammas)]
-    nominal_sink_rate = objective_sink_rate
-    if conditions:
-        objective_sink_rate = (nominal_sink_rate + sum(
-            w * v for w, v in zip(list(weights) * len(settings.extra_n_crits), robust_sinks))) / (1 + len(settings.extra_n_crits))
+    robust_sinks = [-speed * ratio * np.sind(gamma_) for (_, ratio, _), gamma_ in zip(conditions, robust_gammas)]
+    objective_sink_rate = (nominal_sink_rate * sum(settings.objective_weights) + sum(w * v for (*_, w), v in zip(conditions, robust_sinks))) / (
+        sum(settings.objective_weights) + sum(w for *_, w in conditions))
 
     ### A thermalling turn, at its own speed of least sink (the objective's circling part)
     load_factor = 1 / np.cosd(settings.turn_bank_angle)
@@ -935,7 +950,6 @@ def _problem(
         bank_angle_deg=settings.turn_bank_angle,
     )
     turn_sink_rate = -turn_speed * np.sind(turn_gamma)
-    objective = (1 - settings.objective_turn_weight) * objective_sink_rate + settings.objective_turn_weight * turn_sink_rate
 
     ### The climb on the motor, at full throttle, at the best speed (feather.propulsion)
     climb_speed = opti.variable(init_guess=g.get("climb_speed", 5.5), lower_bound=1, upper_bound=20)
@@ -1195,12 +1209,25 @@ def _problem(
     else:
         build_hours = 0.0
 
-    ### Objective: the sink rate, plus the preference for ease of build
-    build_penalty = settings.ballast_penalty * p["ballast_mass"] / 1e-3
+    ### The objective, in points (`Settings`): 100 times a logarithm, so that a point is 1%, whatever the airplane's size
+    total_ascent = usable_charge / (climb_drain / climb_rate + hw.avionics_current / sink_rate)
+    wing_divergence_margin = structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q)
+    # The straight glide nearest in speed to the design turn's, about 1.25 times the design point's (the load factor, and the turn's own optimum)
+    beside_turn = min([(1.0, design_point), *zip(settings.speed_ratios, envelope), *zip(extra_ratios, polar)], key=lambda q: abs(q[0] - 1.25))[1]
+    points = dict(
+        straight=100 * (1 - settings.objective_turn_weight) * np.log(objective_sink_rate / SINK_REFERENCE[0]),
+        turn=100 * settings.objective_turn_weight * np.log(turn_sink_rate / SINK_REFERENCE[1]),
+        hours=settings.points_per_hour * build_hours,
+        span=settings.points_per_span * p["span"],
+        height=-settings.points_for_height * np.log(np.softmax(total_ascent, 50.0, softness=5.0) / HEIGHT_REFERENCE),
+        # (1 - the margin) is the required dynamic pressure over that of divergence: its square root the ratio of the speeds
+        divergence=-settings.points_for_divergence * settings.divergence_enough * (
+            1 - np.softmax(1 - wing_divergence_margin, 1e-3, softness=1e-3) ** (0.5 / settings.divergence_enough)),
+        trim=settings.points_for_trim * (turn.deflections_deg["Elevator"] - beside_turn.deflections_deg["Elevator"]) ** 2,
+        ballast=settings.ballast_penalty * p["ballast_mass"] / 1e-3,
+    )
     if foam_wing:
-        build_penalty = build_penalty + settings.tip_thickness_penalty * np.softmax(
-            0, (settings.tip_thickness_preferred - tip_thickness) / 1e-3, softness=0.1
-        ) ** 2
+        points["tip_thickness"] = settings.tip_thickness_penalty * np.softmax(0, (settings.tip_thickness_preferred - tip_thickness) / 1e-3, softness=0.1) ** 2
     chord_roughness, twist_roughness = geo.wing_roughness(p)
     smoothing = settings.chord_roughness_weight * chord_roughness + settings.twist_roughness_weight * twist_roughness
     rib_edge_misfit = 0.0  # Root mean square over the chord, the root's airfoil and the tip's [chords]
@@ -1211,8 +1238,9 @@ def _problem(
         misfit = sum(np.sum(z**2) for z in apart) / sum(len(x) for _ in apart)
         smoothing = smoothing + settings.rib_edge_weight * misfit
         rib_edge_misfit = (misfit + 1e-12) ** 0.5
+    points["smoothing"] = smoothing
     if free:
-        opti.minimize(objective * (1 + build_penalty) + settings.hours_weight * build_hours + settings.span_weight * p["span"] + smoothing)
+        opti.minimize(POINT * sum(points.values()))
     else:  # Analysis: the glides, the turn at its own best speed and the best climb, which share no unknowns
         opti.minimize(sink_rate + turn_sink_rate - 1e-3 * climb_rate)
 
@@ -1374,6 +1402,7 @@ def _problem(
                 airfoil_no_bulge=np.concatenate([np.diff(a.local_thickness(np.linspace(0.3, 0.95, 27))) for a in shape_airfoils]) <= 0,
             )
     multipliers = {f"multiplier_{name}": opti.subject_to(constraint) for name, constraint in requirements.items()}
+    multipliers = {k: [v_ / POINT for v_ in v] if isinstance(v, list) else v / POINT for k, v in multipliers.items()}  # In points per unit
     lifted_residuals = dict(_lifted)
 
     outputs = dict(
@@ -1398,7 +1427,8 @@ def _problem(
         envelope_elevators=np.array([trim.deflections_deg["Elevator"] for trim in envelope]),
         envelope_confidence=np.array([trim.aero["analysis_confidence"] for trim in envelope]),
         objective_sink_rate=objective_sink_rate,
-        objective=objective,
+        objective=sum(points.values()),
+        **{f"points_{k}": v for k, v in points.items()},
         turn_speed=turn_speed,
         short_period_damping=modes["short_period"]["damping_ratio"],
         polar_speeds=speed * np.array(extra_ratios) if extra_ratios else np.zeros(0),
@@ -1429,7 +1459,7 @@ def _problem(
         climb_current=power["battery_current"],
         battery_capacity=battery["capacity"],
         battery_mass=battery["mass"],
-        total_ascent=usable_charge / (climb_drain / climb_rate + hw.avionics_current / sink_rate),
+        total_ascent=total_ascent,
         climb_rpm=power["rpm"],
         static_margin=static_margin,
         **(dict(glide_static_margins=static_margins, speed_margins=speed_margins) if free else {}),
@@ -1454,7 +1484,7 @@ def _problem(
         wing_confidence=design_point.aero["wing_aero_components"][0].analysis_confidence,
         tail_confidence=design_point.aero["wing_aero_components"][1].analysis_confidence,
         dive_speed=dive_speed,
-        wing_divergence_margin=structure.divergence_margin(wing_structure, wing_lift_slope, aeroelastic_q),
+        wing_divergence_margin=wing_divergence_margin,
         tail_reversal_speed=(2 * tail_reversal_q / structure.RHO) ** 0.5,
         tail_divergence_margin=tail_divergence_margin,
         vtail_sheet_loads=vtail_sheet_loads,
@@ -1512,7 +1542,6 @@ def _problem(
         wing_area=wing_area,
         wing_mac=mac,
         wing_aspect_ratio=wing_aspect_ratio,
-        build_penalty=build_penalty,
         **{f"mass_{name}": part.mass for name, part in design.mass_props.items()},
         **multipliers,
     )
@@ -1533,7 +1562,7 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
     round 12 two such runs sat within 1e-3 of feasible at 0.206 and 0.214 m/s for 200 iterations, then raised the
     barrier parameter, left, and diverged (to a span of 27 mm). Its performance then says so: 'converged' 0,
     'acceptable' 1, 'best_iteration' the iterate's number; 'violation' is the result's largest violation and
-    'solver_objective' the objective the solver minimized. With FEATHER_CHECKPOINT set to a file prefix, every 25th
+    'solver_objective' the objective the solver minimized, in points. With FEATHER_CHECKPOINT set to a file prefix, every 25th
     iterate is saved there too, for diagnosis; FEATHER_RESUME_X (saved iterates, newest first, os.pathsep apart) starts
     the next solve of their size from the first of them, once.
     """
@@ -1599,7 +1628,7 @@ def _solve(opti, design, outputs, verbose, raise_on_failure=False, options=None,
     performance["acceptable"] = float(stats["return_status"] == "Solved_To_Acceptable_Level" or use_best)
     performance["iterations"] = float(stats["iter_count"])
     performance["best_iteration"] = float(best["iteration"] if use_best else stats["iter_count"])
-    performance["solver_objective"] = float(best["f"] if use_best else f_last)
+    performance["solver_objective"] = float(best["f"] if use_best else f_last) / POINT
     performance["violation"] = violation(onp.ravel(onp.asarray(value(opti.g), dtype=float))) if bounds else 0.0
     return make_design(params), performance
 
