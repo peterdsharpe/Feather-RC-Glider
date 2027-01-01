@@ -286,15 +286,18 @@ def _loft(sections: list) -> cq.Solid:
 
 @_once
 def shell_loft(params: dict, inset: float = 0.0, x0: float = None, x1: float = None) -> cq.Workplane:
-    """Everything `inset` [mm] inside the shell's outer surface, all along it or from x0 to x1 [mm]."""
-    xs = onp.array([float(q.xyz_c[0]) * MM for q in geo.pod_xsecs(params)])
-    x0, x1 = xs[0] if x0 is None else x0, xs[-1] if x1 is None else x1
-    return cq.Workplane().add(_loft([shell_section(params, x, inset) for x in onp.r_[x0, xs[(xs > x0 + 0.5) & (xs < x1 - 0.5)], x1]]))
+    """Everything `inset` [mm] inside the shell's outer surface, all along it or from x0 to x1 [mm]: a piece of the whole loft, as one through fewer sections would swing up to 1 mm off it."""
+    if x0 is not None:
+        return shell_loft(params, inset).intersect(_box(x0, x1, -50, 50, -100, 100))
+    return cq.Workplane().add(_loft([shell_section(params, float(q.xyz_c[0]) * MM, inset) for q in geo.pod_xsecs(params)]))
 
 
+@_once
 def shell_wall_between(params: dict, outer: float, inner: float, x0: float = None, x1: float = None) -> cq.Workplane:
-    """The wall [mm] from `outer` to `inner` inside the shell's outer surface, open at both ends: the two lofts' sides, closed by flat rings."""
-    lofts = [shell_loft(params, inset, x0, x1).val() for inset in (outer, inner)]
+    """The wall [mm] from `outer` to `inner` inside the shell's outer surface, all along it or from x0 to x1, open at both ends: the two lofts' sides, closed by flat rings."""
+    if x0 is not None:
+        return shell_wall_between(params, outer, inner).intersect(_box(x0, x1, -50, 50, -100, 100))
+    lofts = [shell_loft(params, inset).val() for inset in (outer, inner)]
     sides = [[f for f in loft.Faces() if f.geomType() != "PLANE"] for loft in lofts]
     ends = [sorted((f for f in loft.Faces() if f.geomType() == "PLANE"), key=lambda f: f.Center().x) for loft in lofts]
     rings = [cq.Face.makeFromWires(big.outerWire(), [small.outerWire()]) for big, small in zip(*ends)]
@@ -609,7 +612,7 @@ def motor_mount(params: dict) -> cq.Workplane:
     for side in (1, -1):
         ear = _rod(x0, x0 + mount_ear, side * plate_screw_y, z, plate_boss).union(_box(x0, x0 + mount_ear, *sorted((side * plate_screw_y, side * (r_out + 2))), z - plate_boss, z + plate_boss))
         ring = ring.union(ear.intersect(_rod(x0 - 1, x0 + 20, 0, z, r_out)))
-    body = body.union(_leaning(params, ring))
+    body = body.union(_leaning(params, ring).intersect(cq.Workplane().add(shell_inside(params))))  # The shaft's axis climbs behind the plate, and the shell's does not
     nose = cq.Workplane().add(cq.Solid.makeCone(r_socket - wall, r_socket, wall, cq.Vector(x_boom - wall, 0, z_boom), cq.Vector(1, 0, 0)))
     body = body.union(nose).union(_rod(x_boom, x1, 0, z_boom, r_socket)).cut(_rod(x_boom, x1 + 1, 0, z_boom, r_bore))
     # The screws cut their thread
@@ -728,7 +731,7 @@ def plug_shape(params: dict) -> cq.Workplane:
     """The joined plugs of the cell's lead and the brick's [mm], where they lie in the scoop behind the cell."""
     (l, w, h), bay = plug["size"], battery_bay(params)
     z = geo.boom_z * MM + well["floor"]
-    x = bay["hatch"][1] - 3.0 - (bay["sill"] - 2.0 - z) + 1.0  # Against the foot of the scoop's rear slope
+    x = bay["hatch"][1] - 3.0 - (bay["sill"] - 2.0 - z) - 0.3  # Against the foot of the scoop's rear slope
     return _box(x - l, x, -w / 2, w / 2, z, z + h)
 
 

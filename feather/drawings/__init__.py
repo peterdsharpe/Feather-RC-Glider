@@ -1414,7 +1414,7 @@ def sheet_pod(params, perf, ctx):
     _table(page, (EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * (len(srows) + 3.4)),
            ["section", "x", "from S1", "z center", "width", "height", "shape"], srows,
            title="Shell's cross-sections [mm] (shape: 2 is an ellipse, 4 nearer a rectangle); smooth curves between")
-    page.text((EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * 0.8), f"The shell ends on the boom at S{len(xs_)} with its whole wall. Its halves part level, through the boom's axis.", size=FONT - 0.5)
+    page.text((EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * 0.8), f"The shell ends on the boom at S{len(xs_)} with its whole wall. Its halves part level, {pod.parting:g} over the boom's axis.", size=FONT - 0.5)
     return [page]
 
 

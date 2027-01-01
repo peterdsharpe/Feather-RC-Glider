@@ -149,7 +149,7 @@ def sheet_pod_sections(params, perf, ctx):
     z_hi, z_lo = float(geo.pod_size(params)["z_top"]) * MM, float(geo.pod_size(params)["z_bottom"]) * MM
     cuts = [("Through the cell's velcro", x_cell, 0.0), ("Through the plugs and the tab", x_tab if q.xmin < x_tab < q.xmax else x_plug, 0.0), ("Through the rods' holes", x_tail, 0.0), ("Open", x_cell, 1.0)]
     for k, (title, x, apart) in enumerate(cuts):
-        o = np.array([dr.EDGE + 1.75 + 3.95 * k, top - s * (z_hi + 14)])
+        o = np.array([dr.EDGE + 1.75 + 3.7 * k, top - s * (z_hi + 14)])
         drawn = []
         for name, shape in shapes.items():
             if apart and name == "hatch_hinge":
