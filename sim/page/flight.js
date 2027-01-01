@@ -27,7 +27,7 @@ window.FeatherSimulator = (function () {
   class Flight {
     constructor(box, { design, kit, ended }, sim, canvas, card, table) {
       Object.assign(this, { box, design, kit, ended, sim, canvas, card, table });
-      this.prefs = read('prefs', { view: 'chase', help: 2, sound: true, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 760, map: innerHeight > 860 }, map: null, ground: false });
+      this.prefs = read('prefs', { view: 'chase', help: 2, sound: true, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, along: 'lift', wall: 'pressure', trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 760, map: innerHeight > 860 }, map: null, ground: false });
       this.dihedral = (design.params || {}).wing_dihedral;
       this.never = ((design.package || {}).never || {}).speed; // [m/s at sea level] Never faster, as the Summary has it
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
@@ -383,6 +383,7 @@ window.FeatherSimulator = (function () {
       }
       if (this.every('sticks', plain || 33)) this.drawSticks();
       if (texts) {
+        if (this.forced) this.tellForces();
         for (const p of this.panes) p.head.textContent = p.value.textContent = p.now(t);
         this.tellTrim();
         const line = [`<span title="Time in flight">${Math.floor(t.time / 60)}:${String(Math.floor(t.time % 60)).padStart(2, '0')}</span>`, `<span title="Height above the launch point">launch <b>${signed(t.above_launch, 1)} m</b></span>`, `<span title="Height above the sea">sea <b>${fix(t.altitude, 0)} m</b></span>`, `<span title="Angle of attack">α <b>${fix(t.alpha, 1)}°</b></span>`, `<span title="Charge left in the battery">battery <b>${fix(100 * t.charge_left, 0)}%</b></span>`, this.pace !== 1 ? `<span><b>${this.pace}×</b> time</span>` : ''].join('');
@@ -421,7 +422,7 @@ window.FeatherSimulator = (function () {
         fold: () => { const folded = this.box.classList.toggle('folded'), b = this.$('[data-do=fold]'); b.textContent = folded ? 'Show controls' : 'Hide controls'; b.setAttribute('aria-expanded', !folded); },
         leave: () => { this.lesson = null; this.shut(); this.help(this.prefs.help); for (const p of this.panes) p.show(this.paneOpen(p.id)); this.setWeather(read('weather', FIRST)); this.prepare(); },
         trim: () => this.trimTo(), close: () => this.shut(), mouse: () => this.flyByMouse(!this.controls.mouse.on),
-        csv: () => this.csv(), end: () => this.end(),
+        csv: () => this.csv(), forces: () => this.showIn('forces', !this.prefs.forces), end: () => this.end(),
       };
       if (say[what]) say[what]();
     }
@@ -450,7 +451,7 @@ window.FeatherSimulator = (function () {
       if (this.known) this.trimTo();
       this.save();
     }
-    showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); this.save(); }
+    showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); if (what === 'forces') this.forcesCard(on); this.save(); }
     noise(on) { this.prefs.sound = on; this.save(); if (on) this.sound.start(); else this.sound.stop(); this.$('[data-do=sound]').textContent = on ? 'Sound off' : 'Sound on'; }
     // The speed to fly at with the stick let go: the pilot's, or that of the build steps; of least sink where the help holds it, and in lessons about it
     get trimmed() { return this.trimSpeed || (this.helped === 2 || (this.lesson && this.lesson.least) ? this.known.least.V : TRIMMED * Math.sqrt(1.225 / this.t.density)); }
@@ -505,7 +506,7 @@ window.FeatherSimulator = (function () {
         else if (view) this.view(view[0]);
         else if (k === 'enter') this.act('again');
         else if (k === 'p') this.act('pause'); else if (k === 'v') this.act('view'); else if (k === 'm') this.act('full'); else if (k === 'n') this.act('sound'); else if (k === 't') this.trimTo(); else if (k === 'c') this.act('mouse');
-        else if (k === 'x') this.showIn('air', !this.prefs.air);
+        else if (k === 'x') this.showIn('air', !this.prefs.air); else if (k === 'f') this.act('forces');
         else if (k === 'h') this.over.hidden = !this.over.hidden;
         else if (k === 'l') this.sheet('lessons'); else if (k === 'j') this.sheet('debrief');
         else return;

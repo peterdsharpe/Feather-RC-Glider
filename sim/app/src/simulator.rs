@@ -17,6 +17,7 @@ use wasm_bindgen::prelude::*;
 use crate::{
     assist::{Assist, Help},
     cameras::Cameras,
+    forces::{Along, Forces, Surface},
     pace::Pace,
     shown::Shown,
 };
@@ -60,6 +61,7 @@ pub struct Simulator {
     cameras: Cameras,
     assist: Assist,
     shown: Shown,
+    forces: Forces,
     past: VecDeque<(f64, Airplane, Assist)>,
     telemetry: Telemetry,
     /// The south-west corner of the grass's last map of the wind, and whether the next picture gets a new one.
@@ -117,6 +119,9 @@ impl Simulator {
         mark("files taken");
         let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.bin.gz"))?;
         flight::airplane::load(&tables).map_err(error)?;
+        if let Some(Err(e)) = files.take("flow-tables.bin").map(|tables| flight::airplane::load_flow(&tables)) {
+            web_sys::console::warn_1(&e.into()); // Only the surface's colors need it
+        }
         let size = (canvas.width().max(8), canvas.height().max(8));
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::BROWSER_WEBGPU, ..wgpu::InstanceDescriptor::new_without_display_handle() });
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(error)?;
@@ -172,7 +177,7 @@ impl Simulator {
         let telemetry = airplane.telemetry(&air, ground.as_ref());
         let pace = Some(Pace::new(own, level, most as f64, renderer.tells()).from_size(scale as f64));
         let mut made = Simulator {
-            surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, wrong, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
+            surface, config, renderer, pace, drawn: VecDeque::new(), done: Arc::default(), lost, wrong, trial, airplane, air, ground, controls: Controls::default(), flown: Controls::default(), launch, weather, cameras: Cameras::default(), assist: Assist::new(Help::None, 2.4), shown: Shown::default(), forces: Forces::default(), past: VecDeque::new(), telemetry, mapped: ([0.0; 2], true), time: 0.0, speed: 1.0, last: None, stand: None, stood: false,
         };
         mark("air");
         pipelines().await;
@@ -319,7 +324,13 @@ impl Simulator {
             let ahead = DVec3::new(heading.sin() * pitch.cos(), heading.cos() * pitch.cos(), pitch.sin());
             camera = render::Camera { cut: std::mem::take(&mut self.stood), ..render::Camera::looking(eye, eye + ahead * 10.0, fov) };
         }
-        let lines = self.shown.lines(&pose, &self.telemetry, camera.position, &self.air, self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
+        let mut lines = self.shown.lines(&pose, camera.position, &self.air, self.ground.as_ref(), self.time, dt * self.speed.min(1.0));
+        let mut paint = None;
+        if self.shown.forces && self.telemetry.phase > 0.0 {
+            let dt = dt * self.speed.min(1.0);
+            lines.extend(self.forces.lines(&self.airplane, self.telemetry.indicated_airspeed as f64, camera.position, dt));
+            paint = self.forces.paint(&self.airplane, dt);
+        }
         let half = scene::WIND_SIDE / 2.0;
         let step = scene::WIND_SIDE / scene::WIND_MAP as f64;
         // The grass gets its wind anew in every second picture, and stays where that was
@@ -333,7 +344,7 @@ impl Simulator {
         }
         let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
         let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
-        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines };
+        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines, paint };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
         self.drawn.push_back(now());
@@ -412,6 +423,7 @@ impl Simulator {
         self.airplane = gliding.unwrap_or_else(|| Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time));
         self.assist = self.assist.anew();
         self.shown.forget(usize::MAX);
+        self.forces.forget();
         self.past.clear();
         self.cameras.launched(heading.to_radians());
         self.sense();
@@ -488,6 +500,25 @@ impl Simulator {
             "trail" => self.shown.trail = on,
             _ => {}
         }
+    }
+    /// Of the forces' view: along the span "lift", "profile" or "induced" drag, and on the surface "pressure", "shear" or "stall"; anything else: none.
+    pub fn set_forces(&mut self, along: &str, surface: &str) {
+        self.forces.along = match along {
+            "lift" => Along::Lift,
+            "profile" => Along::Profile,
+            "induced" => Along::Induced,
+            _ => Along::None,
+        };
+        self.forces.surface = match surface {
+            "pressure" => Surface::Pressure,
+            "shear" => Surface::Shear,
+            "stall" => Surface::Stall,
+            _ => Surface::None,
+        };
+    }
+    /// The forces' numbers and scales, as JSON, of the last picture that showed them: null before.
+    pub fn forces(&self) -> String {
+        self.forces.told()
     }
     pub fn set_auto_zoom(&mut self, on: bool) {
         self.cameras.auto_zoom = on;

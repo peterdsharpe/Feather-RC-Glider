@@ -18,6 +18,7 @@ const MOST: usize = 8192;
 struct Drawn {
     ends: [[f32; 4]; 2],
     colors: [[f32; 4]; 2],
+    /// And its form.
     moved: [f32; 4],
 }
 
@@ -51,7 +52,7 @@ impl Layer for AirLines {
             .lines
             .iter()
             .take(MOST)
-            .map(|l: &Line| Drawn { ends: [end(l.from, l.width[0]), end(l.to, l.width[1])], colors: [color(l.color, l.opacity[0]), color(l.color, l.opacity[1])], moved: l.moved.as_vec3().extend(0.0).to_array() })
+            .map(|l: &Line| Drawn { ends: [end(l.from, l.width[0]), end(l.to, l.width[1])], colors: [color(l.color, l.opacity[0]), color(l.color, l.opacity[1])], moved: l.moved.as_vec3().extend(l.form as u32 as f32).to_array() })
             .collect();
         self.count = drawn.len() as u32;
         if self.count > 0 {

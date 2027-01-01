@@ -24,6 +24,8 @@ let wasm_bindgen = (function () {
     due() { return true; }
     pace() { return JSON.stringify({ level: 'high', width: 1200, height: 700, rate: 60, slow: !!this.slow, lost: !!this.lost }); }
     span() { return new Float32Array([-1, 5, 9, 1, 5, 9]); }
+    forces() { return JSON.stringify({ lifts: [0.68, -0.02, 0], drags: [0.03, 0.02, 0.003, 0.002], thrust: 0, weight: 0.66, margin: 0.16, curtain: 0.2, wall: [-5, 5, 'rgb(8 29 110) 0.0%, rgb(127 34 4) 100.0%'] }); }
+    set_forces(...what) { this.forced = what; }
     air_at_hand() { return new Float32Array([0, -0.5, 0.1]); }
     flown() { return Float32Array.from(this.sticks); }
     damage() { return ''; }

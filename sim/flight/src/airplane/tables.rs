@@ -231,7 +231,7 @@ pub struct Sections {
 }
 
 /// The place of `x` on an axis, held to its ends: the cell, and how far through it.
-fn place(axis: &[f64], x: f64) -> (usize, f64) {
+pub fn place(axis: &[f64], x: f64) -> (usize, f64) {
     let i = axis.partition_point(|&a| a <= x).clamp(1, axis.len() - 1) - 1;
     (i, ((x - axis[i]) / (axis[i + 1] - axis[i])).clamp(0.0, 1.0))
 }

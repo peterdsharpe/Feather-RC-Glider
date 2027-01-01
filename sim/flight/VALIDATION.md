@@ -194,6 +194,28 @@ and is in this file's history (`git show 688b8a6:sim/flight/VALIDATION.md`). Wha
   first flights. The final design circles to the right in the climb with the rudder let go (above).
 - More static margin and more dihedral let the climb at 60% hold itself; at full power only a good deal more of both did.
 
+### The pressure and the friction on the surface
+
+The forces' view (`src/airplane/flow.rs`, tables from `sim/tables/flow.py`, which prints these numbers) has them from the boundary layer that NeuralFoil gives for the very sections of the flight's tables, in ordinary air, with the ruddervator and the aft section where they are. Integrated over the chord they say again what the flight has from the same network's lift and drag:
+
+| From -2 to 8° of angle of attack, Reynolds numbers of 12,000 to 90,000 (tail: 5,000 to 30,000) | cl by the pressure, off by rms | at most | Friction's share of cd at 0, 4 and 8° |
+|---|---|---|---|
+| Wing's root | 0.016 | 0.039 | 55 to 65%, 31 to 56%, 7 to 13% |
+| Half way out | 0.012 | 0.025 | 59 to 66%, 33 to 56%, 6 to 10% |
+| Tip | 0.008 | 0.019 | 55 to 64%, 32 to 51%, 5 to 10% |
+| Tail's plate, ruddervator straight | 0.006 | 0.013 | 84 to 85%, 30 to 45%, 8 to 23% |
+| The same, 7.5° down | 0.007 | 0.019 | 45 to 67%, 8 to 24%, 5 to 15% |
+
+The rest of the drag is pressure drag, as it should be: on no section did the friction come to more than the whole. Nothing was fitted to make these agree.
+
+- (t) **In flight** each strip's cl by its pressure is within 0.08 of what it flies with, in a glide and in a climbing turn. In a stall it is not: the flow comes off with a delay and the colors, by the angle of attack alone, do without it. The forces, the curtains and the share that is separated have it.
+- **The wing's underside is open behind the spar.** What is painted there is the film, seen from below, with the flow that the section's model has on it: a free layer over the step that lies on again, turbulent. It is the least sure part of the picture.
+- **Past 15 to 20°** the network's boundary layer is an extrapolation. There the picture is a plate's across the flow: an even pressure in front and behind, by the section's normal force, and no friction.
+- **The view of the stall** shows the share of the chord that the flight model has separated: from some half of the chord on as it is, and under that only where the friction has also fallen under 0.0007 of the dynamic pressure or runs forward. The share alone is 0.2 in a good glide, on the wing and on the tail, since it says only by how much the lift falls short of the steepest line through its own curve.
+- **The pod and the boom are an estimate:** a slender body of revolution of their cross-sections, sources on its axis for the flow along it, a cylinder with a dead lee side for the flow across it, and a laminar plate's friction scaled to the drag that the flight has for them. (t) The couple that this pressure makes is within 60% of that of the body's loads (17% in a glide), and some 1e-5 N m. Wing, mount and spinner change the flow there, and are left out.
+
+(t) All the forces that the view draws add up to the telemetry's lift and drag to 1e-5 N, in a stall too. (t) The neutral point that it shows, by turning the nose by 1° either way in the trimmed glide of that speed and letting wing, film and wakes follow, is that of the derivatives above, to 1% of the mean chord: 16% behind the center of gravity at 2.6 m/s, 19% at 3.3 m/s.
+
 ## Against closed forms
 
 | | Here | Known |

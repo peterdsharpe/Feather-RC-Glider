@@ -9,7 +9,7 @@ WebGPU. Rust, compiled to WebAssembly.
 | `render/` | The picture: `renderer.rs` makes a frame; what stands in the world are `Layer`s (`frame.rs`), a file each |
 | `shaders/` | WGSL. It has no imports: a shader is a list of these files (`wgsl!` in `render/src/gpu.rs`), and `common.wgsl` and `world.wgsl` come first |
 | `app/` | What JavaScript sees (`Simulator`), and the cameras |
-| `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather.json`; the valley from swisstopo's open data |
+| `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather.json`, and the air's pressure and friction on its surface (`flow.py`); the valley from swisstopo's open data |
 | `page/` | The tab: controls, instruments, settings, sound, lessons |
 | `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone. `tab.py`: pictures of the page's tab. `pace.py`: how many frames a second a visitor gets, what each pass costs, and what the start is spent on; `firefox.py`: the same pace in Firefox, also with a card made slower |
 | `assets/` | What the Python writes and the module loads. Not in git: built, or taken from the last release |
@@ -25,7 +25,7 @@ $PY sim/dev/tab.py build/feather 'flight.throwIt(); await wait(3)' out.jpg
 # Does a design fly hands off, in calm air and in wind? Any design's file, several side by side; its head says what it needs
 sim/tables/hands_off.py designs/feather.json --out result.json
 # After a change of the design, the first four in this order: its tables (head of sim/tables/aero.py), its steady flight for the page's diagrams (a minute, below), the gains of the help
-# (`search` in app/src/assist.rs) with MIX of hands_off.py, its looks (sim/tables/model.py), and flight/VALIDATION.md (sim/tables/check.py)
+# (`search` in app/src/assist.rs) with MIX of hands_off.py, its looks (sim/tables/model.py), its surface's flow (sim/tables/flow.py), and flight/VALIDATION.md (sim/tables/check.py)
 gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
 ```
 
@@ -40,7 +40,7 @@ meadow look like has no files, it is grown when the simulator starts.
 `make_package.py` puts the module and every file of `assets/` into `feather-sim/` of the package as scripts that carry them as text, since a page
 opened from a folder may not fetch; `make_site.py` takes them along. `page/fly.js` is in the page itself: the picture, the button, the loading.
 The rest of `page/` comes with the module: `controls.js` (keys, mouse, touch, joysticks and their setting up), `instruments.js`, `sound.js`,
-`lessons.js`, `flight.js` (the loop and what the pilot asks for), and `sheets.js` (weather, controls, options, lessons, debrief). The help with the
+`lessons.js`, `flight.js` (the loop and what the pilot asks for), `sheets.js` (weather, controls, options, lessons, debrief), and `forces.js` (the card of the forces' view, whose arrows, curtains and colors are in `app/src/forces.rs`). The help with the
 sticks is in the module (`app/src/assist.rs`), as it acts between two pictures. `page/still.jpg` is a picture of `shot.py`.
 
 Light has real units: illuminance in klx, luminance in kcd/m². Depth is reversed. Positions in shaders are relative to the camera.

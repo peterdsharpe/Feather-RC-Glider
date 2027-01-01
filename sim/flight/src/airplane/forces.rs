@@ -15,7 +15,7 @@ use glam::{DQuat, DVec3};
 use std::f64::consts::PI;
 
 use super::power::Motor;
-use super::shape::{Shape, FLEX, MEMORIES, PANEL, STEP, STRIPS, WAYS, WING};
+use super::shape::{Shape, FLEX, MEMORIES, PANEL, STEP, STRETCHES, STRIPS, WAYS, WING};
 use super::tables::interpolate;
 use super::vortex::add_flow;
 
@@ -93,6 +93,12 @@ pub struct Loads {
     pub separated: [f64; STRIPS],
     /// What the lifting line does to each strip's lift: the flow along its normal [m/s].
     pub downwash: [f64; STRIPS],
+    /// For who looks at it (`seen.rs`): each strip's whole force, body axes [N], its section's drag alone [N] and its moment about its piece [N m]; and each
+    /// stretch's force [N]. They add up to the wing's, the tail's and the body's.
+    pub forces: [DVec3; STRIPS],
+    pub sheets: [f64; STRIPS],
+    pub turns: [f64; STRIPS],
+    pub stretches: [DVec3; STRETCHES],
 }
 
 impl Default for Loads {
@@ -101,6 +107,7 @@ impl Default for Loads {
         Self {
             ways: [0.0; WAYS], targets: none, speeds: none, wing: DVec3::ZERO, tail: DVec3::ZERO, body: DVec3::ZERO, profile: 0.0, normal: [0.0; STRIPS],
             alpha: [0.0; STRIPS], lift: [0.0; STRIPS], pressure: [0.0; STRIPS], separated: [0.0; STRIPS], downwash: [0.0; STRIPS],
+            forces: [DVec3::ZERO; STRIPS], sheets: [0.0; STRIPS], turns: [0.0; STRIPS], stretches: [DVec3::ZERO; STRETCHES],
         }
     }
 }
@@ -121,7 +128,7 @@ impl Loads {
 }
 
 /// `v` after a turn by the small vector `turn`, to its second order.
-fn bent(v: DVec3, turn: DVec3) -> DVec3 {
+pub fn bent(v: DVec3, turn: DVec3) -> DVec3 {
     let once = turn.cross(v);
     (v + once + turn.cross(once) / 2.0).normalize()
 }
@@ -279,6 +286,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         }
         (out.alpha[i], out.lift[i], out.pressure[i], out.separated[i]) = (alpha, lift, q, 1.0 - f);
         out.normal[i] = force.dot(up);
+        (out.forces[i], out.sheets[i], out.turns[i]) = (force, sheet, about);
     }
 
     // The pod and the boom: slender-body theory by stretches (Munk; Drela, Flight Vehicle Aerodynamics, sec. 6.5), the drag of a cylinder across the
@@ -287,7 +295,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
     let wind = to_body * (around.gusts[WING / 2 - 1] + around.gusts[WING / 2]) / 2.0; // The gust at the wing's root
     let mut whole = DVec3::ZERO;
     let mut about = DVec3::ZERO;
-    for s in &shape.stretches {
+    for (k, s) in shape.stretches.iter().enumerate() {
         let v = own - wind + m.rates.cross(s.at); // Through the air
         let side = v.with_x(0.0);
         let across = side.length();
@@ -301,6 +309,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         force -= spin.with_x(0.0) * (rho * s.area * s.length);
         whole += force;
         about += s.at.cross(force);
+        out.stretches[k] = force;
     }
     let v = own - wind;
     let speed = v.length();
@@ -310,6 +319,9 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
     let force = -DVec3::X * (0.5 * rho * along * along.abs().max(speed * 0.2) * friction);
     whole += force;
     about += (shape.stretches[shape.stretches.len() / 2].at).cross(force);
+    for (k, s) in shape.stretches.iter().enumerate() {
+        out.stretches[k] += force * s.wet;
+    }
     for t in &shape.things {
         if t.folds && setting.motor.fold < 0.01 {
             continue;
@@ -321,6 +333,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         let force = -v * (0.5 * rho * v.length() * t.area * if t.folds { setting.motor.fold } else { 1.0 });
         whole += force;
         about += t.at.cross(force);
+        out.stretches[t.stretch] += force;
     }
     for k in 0..3 {
         out.ways[k] += whole[k];

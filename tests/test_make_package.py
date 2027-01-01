@@ -215,6 +215,8 @@ async function fly() {
   out.files = Object.fromEntries([...sim.files].map(([k, v]) => [k, v.length]));
   key('Enter'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
   out.instruments = $('.pfd .line').textContent;
+  key('f'); await wait(0.5); const card = $('.forces'), box = card.getBoundingClientRect(); out.forces = [card.innerText, sim.forced, box.top >= $('.tell').getBoundingClientRect().bottom && box.bottom <= $('.sticks').getBoundingClientRect().top];
+  $('.forces [data-wall=shear]').click(); out.chosen = [sim.forced, JSON.parse(localStorage.getItem('feather-sim.prefs')).wall]; key('f'); out.forces_gone = !$('.forces');
   sim.slow = true; await wait(1); out.slow = $('.slow').textContent; $('.slow button').click(); await wait(1); out.slow_again = !!$('.slow');
   flight.sheet('options'); out.picture = $('[data-now]').textContent; $('[data-picture=medium]').click(); out.own = [sim.own, JSON.parse(localStorage.getItem('feather-sim.prefs')).picture]; $('[data-picture=""]').click(); flight.shut(); flight.pause(false);
 
@@ -309,6 +311,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]
     assert seen["keys"][:2] == [1, 1] and seen["let_go"][:2] == [0, 0]
     assert "launch" in seen["instruments"] and "battery" in seen["instruments"]
+    assert all(q in seen["forces"][0] for q in ("10 cm of the curtain: 0.2 N", "+680", "−20", "5 Pa", "16%")) and seen["forces"][1:] == [["lift", "pressure"], True]
+    assert seen["chosen"] == [["lift", "shear"], "shear"] and seen["forces_gone"]
     assert seen["unknown"][:2] == [0, 0] and "Move every stick" in seen["asked"]
     assert seen["pad"] == pytest.approx([1, -1, 0.5], abs=0.03) and seen["pad_rest"] == pytest.approx([0, 0, 0], abs=0.03)
     assert seen["saved"] == ["Transmitter (Vendor: 1)"]

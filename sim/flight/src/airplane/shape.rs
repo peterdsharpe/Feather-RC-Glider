@@ -16,6 +16,8 @@ pub const HALF: usize = 14;
 pub const PANEL: usize = 6;
 pub const WING: usize = 2 * HALF;
 pub const STRIPS: usize = WING + 2 * PANEL;
+/// The most stretches that the pod and the boom can have.
+pub const STRETCHES: usize = 16;
 /// Ways to flex, and to move in all: the center of gravity's velocity, the rates, and those.
 pub const FLEX: usize = 11;
 pub const WAYS: usize = 6 + FLEX;
@@ -95,6 +97,8 @@ pub struct Stretch {
     pub rear: f64,
     pub diameter: f64,
     pub area: f64,
+    /// Of all the skin, its share.
+    pub wet: f64,
 }
 
 /// A small thing in the air, by its drag area.
@@ -102,6 +106,8 @@ pub struct Thing {
     pub at: DVec3,
     pub area: f64,
     pub folds: bool,
+    /// The stretch that it sits on.
+    pub stretch: usize,
 }
 
 pub struct Shape {
@@ -156,7 +162,7 @@ fn add(matrix: &mut Matrix<WAYS>, row: &[f64; WAYS], mass: f64) {
 }
 
 /// The velocity along `along` of the point `arm` from a piece, by each way of moving.
-fn row(piece: &Piece, arm: DVec3, along: DVec3) -> [f64; WAYS] {
+pub fn row(piece: &Piece, arm: DVec3, along: DVec3) -> [f64; WAYS] {
     let mut out = [0.0; WAYS];
     let turned = (piece.at + arm).cross(along);
     (out[0], out[1], out[2]) = along.into();
@@ -301,6 +307,7 @@ impl Shape {
         let attached = b.x[0] + length - ((1.0 - 0.378) * length * contraction - 0.527 * moment) / expansion;
         // Every third station is enough for that, and the boom's two ends
         let kept: Vec<usize> = (0..n).filter(|i| i % 3 == 0 || *i + 2 >= n).collect();
+        let wet: f64 = kept.windows(2).map(|w| (b.x[w[1]] - b.x[w[0]]) * (b.width[w[0]] + b.width[w[1]])).sum();
         let stretches = kept.windows(2)
             .map(|w| {
                 let (i, j) = (w[0], w[1]);
@@ -309,6 +316,7 @@ impl Shape {
                 Stretch {
                     at: body(dvec3((x0 + x1) / 2.0, 0.0, (b.z[i] + b.z[j]) / 2.0)), length: x1 - x0, front: b.area[i], rear: b.area[i] + on * (b.area[j] - b.area[i]),
                     diameter: (b.width[i] + b.width[j] + b.height[i] + b.height[j]) / 4.0, area: (b.area[i] + b.area[j]) / 2.0,
+                    wet: (x1 - x0) * (b.width[i] + b.width[j]) / wet,
                 }
             })
             .collect::<Vec<_>>();
@@ -390,7 +398,7 @@ impl Shape {
 
         // Each strip's own section, for the two values of n_crit
         let sections = (0..HALF).map(|n| (0..h.axes.n_crit.len()).map(|k| tables.section(strips[HALF + n].eta, k)).collect()).collect();
-        let things = b.items.iter().map(|i| Thing { at: body(i.at.into()), area: i.area, folds: i.folds }).collect();
+        let things = b.items.iter().map(|i| Thing { at: body(i.at.into()), area: i.area, folds: i.folds, stretch: kept.partition_point(|&k| b.x[k] <= i.at[0]).clamp(1, kept.len() - 1) - 1 }).collect();
         // A plate's load at an angle of attack, 4 a sqrt((1 - x) / x), about the hinge
         let n = 2000;
         let hinge_by_alpha = (0..n)
