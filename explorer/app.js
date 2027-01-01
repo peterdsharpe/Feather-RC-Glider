@@ -6,7 +6,7 @@
   const G = 9.81; // [m/s^2], as feather.hardware.g
   const SPAR_STRENGTH = 1.37e9; // [Pa] flexural strength of the spar's carbon, feather.hardware.spar_flexural_strength
   const LAUNCH = [30, 60, 100]; // [m], feather.analysis.mission.launch_heights
-  const STATIC_MARGIN_MIN = 0.08; // feather.design.Settings.static_margin_min
+  const staticMarginMin = d => get(d, 'package', 'limits', 'static_margin_min') ?? 0.08; // What the design's optimization held, or feather.design.Settings's
   const CLIMB_RATE_MIN = 1.5; // [m/s], feather.design.Settings.climb_rate_min
   const TURN_SIDESLIP_MAX = 10; // [deg], feather.design.Settings.turn_sideslip_max
   const RUDDERVATOR_TRAVEL = 25; // [deg] each way, feather.hardware.ruddervator_travel
@@ -886,7 +886,7 @@
     const t = theme();
     const p = d.performance || {}, st = d.stability, k = keys(d);
     block(el, `<h2>Static stability</h2><div class="cards">
-      ${card('Static margin', pct(k.sm), '% MAC', `this page's analysis (AeroBuildup at min sink). The optimizer's: ${pct(p.static_margin)}% (its bound: at least ${pct(STATIC_MARGIN_MIN, 0)}%), and ${pct(p.static_margin_dive)}% at the dive speed`)}
+      ${card('Static margin', pct(k.sm), '% MAC', `this page's analysis (AeroBuildup at min sink). The optimizer's: ${pct(p.static_margin)}% (its bound: at least ${pct(staticMarginMin(d), 0)}%), and ${pct(p.static_margin_dive)}% at the dive speed`)}
       ${card('Neutral point', f(1e3 * k.xnp, 1), 'mm', `CG at ${f(1e3 * k.xcg, 1)} mm, from the wing's root leading edge`)}
       ${card('Tail volumes', `${f(p.horizontal_tail_volume, 3)}, ${f(p.vertical_tail_volume, 4)}`, '', 'horizontal, vertical')}
       ${card('Spiral parameter', f(p.spiral_parameter, 2), '', `C<sub>nβ</sub> ${f(p.Cnb, 3)}, C<sub>lβ</sub> ${f(p.Clb, 3)} [1/rad]; roll control V<sub>v</sub>B ${f(p.roll_control, 3)}`)}
@@ -916,7 +916,7 @@
       const x = cg.x_cg;
       const design = [vline(cg.x_cg_design, t.b, 'solid')];
       const panels = [
-        { title: 'Static margin [% MAC]', traces: [line(x, cg.static_margin.map(v => (ok(v) ? 100 * v : null)), t.a, { mode: 'lines+markers', marker: { size: 5 } })], shapes: design.concat([hline(100 * STATIC_MARGIN_MIN, t.ctx), hline(0, t.ctx, 'solid')]), ann: [label(0, 100 * STATIC_MARGIN_MIN, `${pct(STATIC_MARGIN_MIN, 0)}% (the optimizer's minimum)`, t.ink2, { xref: 'domain', yanchor: 'bottom' }), label(cg.x_cg_design, 1, 'design CG', t.b, { yref: 'domain', yanchor: 'top' })] },
+        { title: 'Static margin [% MAC]', traces: [line(x, cg.static_margin.map(v => (ok(v) ? 100 * v : null)), t.a, { mode: 'lines+markers', marker: { size: 5 } })], shapes: design.concat([hline(100 * staticMarginMin(d), t.ctx), hline(0, t.ctx, 'solid')]), ann: [label(0, 100 * staticMarginMin(d), `${pct(staticMarginMin(d), 0)}% (the optimizer's minimum)`, t.ink2, { xref: 'domain', yanchor: 'bottom' }), label(cg.x_cg_design, 1, 'design CG', t.b, { yref: 'domain', yanchor: 'top' })] },
         { title: 'Elevator to trim [deg]', traces: [line(x, cg.elevator, t.a, { mode: 'lines+markers', marker: { size: 5 } })], shapes: design },
         { title: `Sink rate at ${f(cg.speed, 2)} m/s [m/s]`, traces: [line(x, cg.sink_rate, t.a, { mode: 'lines+markers', marker: { size: 5 } })], shapes: design },
       ];
