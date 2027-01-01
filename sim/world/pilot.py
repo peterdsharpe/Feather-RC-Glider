@@ -629,12 +629,16 @@ def under_it(parts, man, body, neck):
     far = np.clip(skin + 0.0035, far - 0.012, far + 0.012)
     for _ in range(4):
         far = 0.25 * np.roll(far, 1) + 0.5 * far + 0.25 * np.roll(far, -1)
-    line = np.c_[middle[:2] + out[:, :2] * far[:, None], line[:, 2] + 0.003]
+    seam, line = line, np.c_[middle[:2] + out[:, :2] * far[:, None], line[:, 2] + 0.003]
     up = np.array([0, 0, 1.0])
-    rows = np.stack([line + out * 0.008 - up * 0.019, line + out * 0.0035 - up * 0.008, line + out * 0.0022 + up * 0.001, line - out * 0.0004 + up * 0.003, line - out * 0.002 + up * 0.0, line - out * 0.0015 - up * 0.008], 1)
+    wide = np.maximum(far, np.linalg.norm((seam - middle)[:, :2], axis=1))  # Over the cloth's edge, or over the neck where that is farther out
+    ring = lambda r, z: np.c_[middle[:2] + out[:, :2] * r[:, None], z]
+    low, high = np.minimum(seam[:, 2], line[:, 2]), line[:, 2]
+    rows = np.stack([ring(wide + 0.0065, low - 0.013), ring(wide + 0.0055, low - 0.006), ring(wide + 0.0035, (low + high) / 2), ring(far + 0.0015, high + 0.003), ring(far - 0.0005, high + 0.002), ring(far - 0.0010, high - 0.001)], 1)
     rows = np.r_[rows, rows[:1]]
-    x, y = (line - middle)[:, :2].T
-    parts.sheet("cotton", rows, tint=WHITE, number=0.85, own=1.0, flip=(x * np.roll(y, -1) - y * np.roll(x, -1)).sum() > 0)
+    way = np.stack([out * a + up * b for a, b in ((1, 0), (1, 0.3), (0.8, 0.6), (0.2, 1), (-0.8, 0.6), (-1, 0))], 1)
+    way = np.r_[way, way[:1]].reshape(-1, 3)
+    parts.sheet("cotton", rows, normal=way / np.linalg.norm(way, axis=1, keepdims=True), tint=WHITE, number=0.85, own=1.0)
 
 
 def legs_and_shoes(parts, man, body):
@@ -916,6 +920,7 @@ def main():
     solid = ~np.isin(a["kind"][tri[:, 0], 0], [KINDS["lens"], KINDS["lash"]])
     a["open"] = open_to_light(a["place"], a["normal"], tri[solid])[:, None]
     a["open"] = np.where(a["kind"] == KINDS["metal"], np.maximum(a["open"], 0.6), a["open"])  # What lies close on skin or cloth shines all the same
+    a["open"] = np.where((a["kind"] == KINDS["hair"]) & (a["own"] == 0.5), np.maximum(a["open"], 0.55), a["open"])  # Nor is his hair black holes where its cards part
     chest = np.exp(-(((a["place"][:, 2] - 1.27) / 0.13) ** 2)) * np.clip((a["place"][:, 1] + 0.05) / 0.12, 0, 1) * (np.abs(a["place"][:, 0]) < 0.17) * (a["place"][:, 1] < 0.19)
     a["breath"] = np.where(np.isin(a["kind"][:, 0], [KINDS["skin"], KINDS["hair"], KINDS["eye"], KINDS["lash"], KINDS["lens"], KINDS["hand"]]), 0, chest)[:, None]
     far, far_tri = coarse(a, tri, which)

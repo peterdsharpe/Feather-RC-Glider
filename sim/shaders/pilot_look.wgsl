@@ -143,7 +143,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
 @fragment fn fs_hair(v: Out) -> Look {
   let g = grain(v);
   if (v.kind == LASH) { return shown(v, vec3f(0.006, 0.005, 0.004) * sky_irradiance(vec3f(0.0, 0.0, 1.0)), lash(v, g)); }
-  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.4, 0.0)) * 0.13, 1.0); }
+  if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.4, 0.0)) * 0.55, 1.0); }
   let t = strand(v, g);
   return shown(v, hair_light(v, t), t.cover);
 }
