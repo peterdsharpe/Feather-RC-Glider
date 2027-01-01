@@ -880,9 +880,11 @@ def simulator(out: Path) -> dict | None:
     """The flight simulator (sim/README.md) as out/feather-sim: the module and each of its files as a script that carries it as text, since a
     page opened from a folder may not fetch. Gives what the page has to know of them; None where the simulator has not been built."""
     module = SIMULATOR / "dist"
-    if not (module / "app.js").exists():
-        return None
     folder = out / "feather-sim"
+    if not (module / "app.js").exists():
+        if folder.exists():
+            raise SystemExit(f"{out} has the flight simulator, and this checkout has not built it, so its page would lose the tab: sim/README.md, or copy sim/assets and sim/dist from where it is built")
+        return None
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir()
     page = "".join((SIMULATOR / "page" / f"{name}.js").read_text() for name in SIMULATOR_PAGE)
