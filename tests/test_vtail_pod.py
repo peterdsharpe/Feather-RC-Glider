@@ -20,8 +20,8 @@ NAMES = ["design_2023", "design_2026", "option_cast_foam_ascent_300", "option_fo
 
 # Of each design before the migration of 2026-12-27 (its 2023 panel scaled, the hinge straight through about 0.6 of its
 # chords), by the code of commit 6c96daf: the V-tail's area [m^2] and the x of its aerodynamic center [m], the
-# design's CG [m], the tail-reversal speed [m/s], and the tail's roll moment per q at 5 deg (structure.
-# tail_roll_moment_per_q)
+# design's CG [m], the tail-reversal speed [m/s] (times 0.799, as that code took the hinge's angle from the wrong edge),
+# and the tail's roll moment per q at 5 deg (structure.tail_roll_moment_per_q)
 # The boom's end on each design before the planform's migration, which moved the body and the tail forward with
 # the wing's neutral point (geometry.migrate_planform): the tail is compared in its own frame, from there
 X_TAIL_BEFORE = {
@@ -31,10 +31,10 @@ X_TAIL_BEFORE = {
     "option_foam_core_ascent_300": 0.6530367926688855,
 }
 BEFORE = {
-    "design_2023": (0.01682147905518414, 0.6534251558708726, 0.10070394819767428, 14.437815884782669, -0.00021606783754346963),
-    "design_2026": (0.04175446796668605, 0.6341880403519655, 0.12203343646010231, 20.16618425082073, -0.001945981656414422),
-    "option_cast_foam_ascent_300": (0.022817981201003413, 0.6507643310921153, 0.05811266755363886, 30.552140463616812, -0.0008792998215615681),
-    "option_foam_core_ascent_300": (0.033655713406396975, 0.6257782601622874, 0.11279377062083724, 25.692973055767055, -0.001181990960081357),
+    "design_2023": (0.01682147905518414, 0.6534251558708726, 0.10070394819767428, 11.537, -0.00021606783754346963),
+    "design_2026": (0.04175446796668605, 0.6341880403519655, 0.12203343646010231, 16.114, -0.001945981656414422),
+    "option_cast_foam_ascent_300": (0.022817981201003413, 0.6507643310921153, 0.05811266755363886, 24.414, -0.0008792998215615681),
+    "option_foam_core_ascent_300": (0.033655713406396975, 0.6257782601622874, 0.11279377062083724, 20.531, -0.001181990960081357),
 }
 
 
@@ -189,7 +189,7 @@ def test_compliance_against_closed_forms():
     h, c, t = p["vtail_hinge_fraction"], 0.06, p["vtail_sheet_thickness"]
     L = p["vtail_panel_span"] - float(geo.vtail_adapter(p)["tab_tip"])
     GJ = structure.vtail_panel(p, t)["torsional_stiffness"] * h * c
-    theta = onp.arccos(2 * h - 1)
+    theta = onp.arccos(1 - 2 * h)
     couple = onp.sin(theta) * (1 - onp.cos(theta)) / 2 * c**2
     q = (onp.pi - theta + onp.sin(theta)) / onp.pi * 3 * GJ / (couple * L**2)
     assert float(structure.tail_panel_reversal_dynamic_pressure(p, t)) == pytest.approx(q, rel=0.01)
@@ -201,9 +201,9 @@ def test_compliance_against_closed_forms():
 
 def test_a_narrow_neck_fails():
     """The narrower the panel's neck, the higher its stress and the lower its reversal speed, to zero, and it diverges;
-    design_2026's plain taper keeps 1.5 times the reversal speed it needs, and does not diverge."""
+    design_2026's plain taper keeps 1.2 times the reversal speed it needs, and does not diverge."""
     speed, margin, load_plain = aeroelastic(load("design_2026"))
-    assert speed == pytest.approx(21.3, abs=0.1) and speed > 1.5 * 1.2 * 11.74 and margin > 0
+    assert speed == pytest.approx(17.0, abs=0.1) and speed > 1.2 * 1.2 * 11.74 and margin > 0
     necks = [aeroelastic(necked(c)) for c in (20e-3, 6e-3, 1e-3, 1e-4)]
     speeds, margins, loads = zip(*necks)
     assert speed > speeds[0] > speeds[1] > speeds[2] > speeds[3] and speeds[1] < 1.2 * 11.74 and speeds[3] < 2

@@ -531,17 +531,17 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     mouth of its socket.
 
     By thin-airfoil theory a ruddervator's lift effectiveness is CL_delta = 2 (pi - theta + sin theta), with cos theta
-    = 2 hinge - 1, and its moment about the quarter chord Cm_delta = -sin(theta) (1 - cos theta) / 2 [Abbott and von
-    Doenhoff, Sec. 8.4]. At reversal the twist's lift cancels the ruddervator's, so that this couple alone turns the
+    = 1 - 2 hinge (0 behind a hinge at the trailing edge, 2 pi at the leading one), and its moment about the quarter
+    chord Cm_delta = -sin(theta) (1 - cos theta) / 2 [Abbott and von Doenhoff, Sec. 8.4]. At reversal the twist's lift cancels the ruddervator's, so that this couple alone turns the
     panel, whatever the axis (a couple has no arm) and the lift slope (it scales both lifts alike): the twist, averaged
     by the chord, is then -CL_delta / (2 pi) per radian of deflection. The twist comes from its compliance
     (`_vtail_twist`), so a soft neck lowers the speed, to zero as it vanishes. For a rigid panel on a torsion spring
     this is exact [Bisplinghoff, Ashley and Halfman, Sec. 8-3]; against the solution of the panel's strip equations,
-    which lets the lifts cancel only in sum, it is within 5% in speed on a uniform panel, and below it on a tapered
-    one (design_2026: 21.3 against 27.0 m/s), whose axis, swept aft, washes the nose-down twist out again.
+    which lets the lifts cancel only in sum, it is within 5% in speed on a uniform panel, and about a fifth below it on
+    a tapered one (design_2026), whose axis, swept aft, washes the nose-down twist out again.
     """
     panel = _vtail_free_panel(params)
-    theta = np.arccos(1 - 2 * (1 - params["vtail_hinge_fraction"]))
+    theta = np.arccos(1 - 2 * params["vtail_hinge_fraction"])
     CL_delta = 2 * (np.pi - theta + np.sin(theta))
     couple = np.sin(theta) * (1 - np.cos(theta)) / 2 * panel["area"] * panel["chord"]
     twist = _vtail_twist(params, sheet_thickness, panel, 0 * couple, couple)
