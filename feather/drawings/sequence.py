@@ -111,25 +111,6 @@ def trim_clicks(params, perf) -> dict:
     return dict(step=step, down=max(1, round((at(1.1) - at(1.0)) / step)), up=max(1, round((at(1.0) - at(0.9)) / step)), most=int((trims.max() - at(1.0)) / step))
 
 
-def throttle_mix(params, perf) -> list:
-    """What to mix from the throttle to the elevator: [(throttle, deg of the ruddervators out of the V, beyond the glide's trim)], at 60% and at full throttle, each at the speed at which
-    it climbs best: from the design's own climb and glide trims, and between its two throttles from `mission.climb`. It does not have what the propeller's stream does to the tail."""
-    from feather.analysis import mission
-
-    c = mission.climb(d.make_design(params), perf["climb_speed"] * np.array([0.75, 0.8, 0.85, 0.9, 0.95, 1.0, 1.05]), [0.6, 1.0])
-    part, full = (float(c.elevator[i, int(np.nanargmax(c.climb_rate[i]))]) for i in (0, 1))
-    most = float(perf["climb_elevator"]) - float(perf["elevator"])
-    return [(0.6, most + part - full), (1.0, most)]
-
-
-def power_mix(params, perf, hands_off) -> dict:
-    """The mix [deg] at 60% throttle for an airplane trimmed to glide at `from_speed`, the simulator's faster trim (`hands_off`: <design>.hands_off.json): `start`, what its trims ask there, which has the propeller's
-    stream on the tail; and `low` and `high`, that and what `throttle_mix` has, which leaves the stream out."""
-    fast, start = hands_off["fast"]["speed"], hands_off["climb60"]["elevator"] - hands_off["fast"]["elevator"]
-    ours = throttle_mix(params, perf)[0][1] - (float(np.interp(fast, *_trims(perf))) - float(perf["elevator"]))
-    return dict(from_speed=fast, start=start, low=min(start, ours), high=max(start, ours))
-
-
 def full_throttle_heat(params, perf) -> float:
     """What stays as heat in the motor, the ESC and the leads [W] at full throttle, at the speed of the design's own climb. The one number for it: the notes and the page."""
     from feather.analysis import mission
@@ -658,22 +639,19 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
         f"Throws: set {tail.travel:g} deg either way on the transmitter. Pass: the servo draws the rod {into:.1f} mm forward to full throw into the V, and pushes it {out:.1f} mm aft to full throw out.",
         "Move the sticks. Pass: up elevator, both into the V; right rudder, the right one down and the left one up.",
         (f"Set the glide's trim with the transmitter's sub-trim, by a card cut to its angle on the hinge. Pass: {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V." if np.isfinite(trim) else "Set the glide's trim with the transmitter's sub-trim, by a card on the hinge."),
-        *_mix(params, perf, hands_off),
+        *_mix(params, hands_off),
         f"For more trim than the transmitter's (a click is about {step:.2f} deg), squeeze or open the V in the front wire with flat pliers: 0.1 mm is {0.1 * deg:.1f} deg, and it has {tail.adjuster_range:g} mm either way.",
     ]
 
 
-def _mix(params, perf, hands_off=None) -> list:
-    """The step for the throttle's mix to the elevator: by the simulator's trims (`power_mix`), whose airplane has the propeller's stream on its tail and so lifts its nose as the motor starts, if there are any; else by
-    the design's own, whose climb asks for more elevator because it is faster than the glide."""
-    if params.get("motor_down") is None or not perf or "climb_elevator" not in perf:
+def _mix(params, hands_off=None) -> list:
+    """The steps for the throttle's mix to the elevator, if the simulator has flown one (`hands_off`: <design>.hands_off.json). It is not what the climb's trim asks beyond the glide's: that climb holds itself
+    only when slowed, and with so much mix the airplane dives as the motor starts. Too little only lifts the nose."""
+    if params.get("motor_down") is None or not (hands_off or {}).get("mix"):
         return []
-    if hands_off:
-        m = power_mix(params, perf, hands_off)
-        return [f"Mix the throttle to the elevator, trailing edges down (out of the V): {m['start']:.1f} deg at 60%, for a glide at {m['from_speed']:.0f} m/s, as the propeller's stream on the tail lifts the nose. Our two models give {m['low']:.1f} to {m['high']:.1f}: the flights decide.",
-                "The spinner off, open the throttle. Pass: both ruddervators go down by that, by the card, and come back."]
-    (_, part), (_, full) = throttle_mix(params, perf)
-    return [f"Mix the throttle to the elevator, trailing edges down (out of the V): {part:.1f} deg at 60%, {full:.1f} at full, for the climb is faster than the glide. The spinner off, open the throttle. Pass: both go down by that, by the card, and come back."]
+    m = hands_off["mix"]
+    return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, NO MORE. With {m['too_much']:g} deg it dives into the ground in the simulator.",
+            "The spinner off, open the throttle. Pass: both ruddervators go down by that, by the card, and come back."]
 
 
 def _propeller(params, sheets) -> list:
@@ -701,7 +679,7 @@ def _first_flight(params, perf, hands_off=None) -> list:
     speed, reach = float(perf["speed"]), HAND * float(perf["LD"])
     t, lim = trim_clicks(params, perf), flight_limits(params, perf)
     pull = f" Full up elevator: until the wing has flown, only under {lim['gentle']:.1f}, where the D-box's sheet stays flat; over {lim['maneuvering']:.1f}, never, and calm air only." if np.isfinite(lim["maneuvering"]) else ""
-    fast, gusts = None, ""
+    fast, gusts, mix = None, "", (hands_off or {}).get("mix")
     if hands_off:
         fast = hands_off["fast"]["speed"]
         ours, theirs = (round(e / t["step"]) for e in (float(np.interp(fast, *_trims(perf))) - float(perf["elevator"]), hands_off["fast"]["elevator"] - hands_off["glide"]["elevator"]))
@@ -711,12 +689,13 @@ def _first_flight(params, perf, hands_off=None) -> list:
         f"Launch into the wind by the mount, motor off, wings level, nose slightly down: push, no throw. Its airspeed at {speed:.1f} m/s: jog so fast in a calm, {(1 - WIND) * speed:.1f} in the most wind. Pass: it lands about {reach:.0f} m ahead, {(1 - WIND) * reach:.0f} in that wind.",
         f"Trim, one change a launch. It stalls: {t['down']} click{'s' if t['down'] > 1 else ''} down, 10% faster. It dives: {t['up']} up, 10% slower. Pass: within {t['most']} clicks of the glide's trim. Past that, look for a wrong CG or a twist.",
         *([f"In any wind, and for power, trim it for {fast:.0f} m/s: {ours} clicks down from there" + (f" ({theirs} in the simulator)" if theirs != ours else "") + ". At least sink gusts stall it."] if fast else []),
-        f"Use power only once the glide is trimmed: half throttle, a few seconds, from the same launch; longer once the motor stays cool.",
+        "Use power only once the glide is trimmed: half throttle, a few seconds, from the same launch; longer once the motor stays cool.",
         f"The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['never']:.1f}, or what the D-box's twist test allows.{pull} Nothing on board measures speed.",
         *([] if params.get("motor_down") is None else [
-            "The mix, high up, wings level, " + (f"trimmed for {fast:.0f} m/s, " if fast else "") + "the stick let go: open the throttle slowly to 60%. The nose keeps rising: 1 deg more. It drops: 1 deg less. Pass: a steady climb for 5 s.",
+            *([f"The mix, 50 m up, wings level, trimmed for {mix['from_speed']:.0f} m/s, the stick let go: open the throttle to {mix['throttle']:.0%} in 5 s. Pass: the nose rises to some {mix['peak']:.0f} deg, and settles near {mix['nose']:.0f}.",
+               "It does not rise, or the speed builds up: throttle closed, pull gently, and take 0.5 deg off the mix. Only if it rises past 45 deg, add 0.5."] if mix else []),
             "The motor's side: 60% throttle, high up, the stick centered. Which way does it turn? Pass: straight for 5 s. If not, and only if it glides straight, land and shim the motor.",
-            f"Climb at 60% throttle. At full power{gusts} it does not hold itself: it goes over unless you fly it." + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
+            f"Climb at 60% throttle. At full power{gusts} it does not hold itself: it goes over unless you fly it." + (" Close the throttle over 2 s." if mix else "") + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
             f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, the motor's leads through its gap, its thick side (notched) on the side it turned to, and the same screws back.",
             f"Fly it again. Still that way: the {pod.shims[-1]:g} deg shim."]),
     ]
