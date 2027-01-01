@@ -126,74 +126,75 @@ def _note(page, xy, text, width):
 
 
 def sheet_pod_sections(params, perf, ctx):
-    """The pod across: the shell's halves, the tray, the battery's slot and hatch with its pad, and the rods' slots; and how the
-    shell goes on."""
+    """The pod across: the shell's halves, the tray, the cell on its shelf under the hatch, the plugs in their scoop, and the rods' slots; how it opens; and what it stands."""
     from feather import drawings as dr
 
     if pod.has_spar_tube(params):
         return []
     page = dr.Page("Detail: pod across", dr.TABLOID, "2:1")
     page.heading("The pod across, 2:1, seen from ahead: what the shell holds, and how it opens",
-                 "Both halves of the shell tuck into the tail cone behind and take one nylon screw in front, the top one over the bottom one's lip: the brick, the leads and the rods stay within reach.\n"
-                 "The battery leaves through the hatch below. Two rubber bands hold it up, from hook to hook, and a balsa stop ahead of it; the hatch carries nothing.")
-    fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_tail_cone="#d9d2e9", pod_hatch="#f9cb9c",
-                 boom="#505050", brick="#ffd0d0", battery="#d0d0ff", cell_band_front="#b03030", belly_glass="#40a070")
+                 "The cell is changed from above, with no tool: the hatch swings over on a hinge of tape, one patch of hook and loop holds the cell on its shelf, and a tab of tape shuts the hatch.\n"
+                 "For a repair the shell's top comes off by its one screw; then the shelf, cut free at its four tabs, and the brick. Both halves of the shell tuck into the tail cone behind.")
+    fills = dict(motor_mount="#d0b0a0", avionics_mount=FILL["printed"], battery_shelf="#c9a46a", pod_shell_bottom="#9fc5e8", pod_shell_top="#b6d7a8", pod_tail_cone="#d9d2e9", pod_hatch="#f9cb9c",
+                 boom="#505050", brick="#ffd0d0", battery="#d0d0ff", battery_velcro="#2c9c5a", battery_plug="#808080", hatch_hinge="#b03030", hatch_tab="#b03030", belly_glass="#40a070")
     shapes = {p.name: assembly.part_shape(p) for p in ctx["parts"] if p.name in fills or p.name.startswith("pushrod_") and p.group == "linkage"}
     fills.update({k: FILL["wire"] for k in shapes if k.startswith("pushrod_")})
-    lay = pod.avionics_layout(params)
-    x_brick = float(np.clip(lay["battery"][1] - 5, lay["brick"][0] + 3, lay["brick"][1] - 3))
-    x_band = pod.cell_band_stations(params)[0] - pod.band_hook[0] / 2 - 0.6
-    x_tail = sum(pod.tail_cone_range(params)[2:]) / 2  # In the rods' holes
+    bay, q = pod.battery_bay(params), pod.plug_shape(params).val().BoundingBox()
+    x_cell, x_plug = bay["x0"] + pod.velcro["x"] + 2, (q.xmin + q.xmax) / 2
+    x_tail, x_tab = sum(pod.tail_cone_range(params)[2:]) / 2, pod.tab_x(params)  # In the rods' holes, and through the hatch's tab
     y_line, z_line = tail.pushrod_paths(params)[1][0][1:]
-    xb, zb = pod.boom_radius(params, x_band), geo.boom_z * MM
+    xb, zb = pod.boom_radius(params, x_cell), geo.boom_z * MM
     s = 2 / dr.IN
     top = page.top - 1.0
-    z_hi, z_lo = lay["brick"][3] + 4, lay["battery"][2] - 6
-    cuts = [("Through a band of the cell", x_band, 0.0), ("Through the brick", x_brick, 0.0), ("Through the rods' holes", x_tail, 0.0), ("Opened", x_brick, 1.0)]
-    labels = {}
+    z_hi, z_lo = float(geo.pod_size(params)["z_top"]) * MM, float(geo.pod_size(params)["z_bottom"]) * MM
+    cuts = [("Through the cell's velcro", x_cell, 0.0), ("Through the plugs and the tab", x_tab if q.xmin < x_tab < q.xmax else x_plug, 0.0), ("Through the rods' holes", x_tail, 0.0), ("Open", x_cell, 1.0)]
     for k, (title, x, apart) in enumerate(cuts):
-        o = np.array([dr.EDGE + 1.75 + 3.95 * k, top - s * (z_hi + 14)])
+        o = np.array([dr.EDGE + 1.75 + 3.7 * k, top - s * (z_hi + 14)])
         drawn = []
         for name, shape in shapes.items():
+            if apart and name == "hatch_hinge":
+                continue
             piece = _slab(shape, x - 0.02, x + 0.02)
             if not piece.Solids():
                 continue
-            dz = apart * {"pod_shell_top": 13.0, "pod_hatch": -17.0, "belly_glass": -17.0, "cell_band_front": -9.0, "battery": -9.0}.get(name, 0.0)
-            drawn.append((piece.translate(cq.Vector(0, 0, dz)), fills[name]))
-            labels.setdefault(title, {})[name] = dz
+            piece = pod.open_hatch(params, piece) if apart and name in ("pod_hatch", "hatch_tab") else piece.translate(cq.Vector(0, 0, 9.0 * apart)) if name == "battery" else piece
+            drawn.append((piece, fills[name]))
         Q = _draw(page, drawn, "front", o, s)
         page.text(Q([-19, z_hi + 14]) + [0, 0.1], f"{title}, x {x:.1f}", weight="bold")
-        if k == 1:
+        if k == 0:
             half = pod.hw.brick_size[1] * MM / 2
             page.dimension(Q([-half, z_lo - 3]), Q([half, z_lo - 3]), -0.1, f"brick {2 * half:.1f}", text_side=1)
             w = float(pod.shell_curves(params, x)[1])
             page.dimension(Q([-w, z_lo - 3]), Q([w, z_lo - 3]), -0.45, f"shell {2 * w:.1f}", text_side=1)
-        if k == 0:
-            y1 = pod.battery_slot(params)[2]
-            page.dimension(Q([-y1, z_lo - 3]), Q([y1, z_lo - 3]), -0.1, f"slot {2 * y1:.1f}", text_side=1)
-        if k == 3 and "belly_glass" in labels[title]:
-            low = _slab(shapes["belly_glass"], x - 0.02, x + 0.02).BoundingBox().zmin + labels[title]["belly_glass"]
-            page.leader(Q([-8, low + 0.1]), Q([-8, low]) + [0.35, -0.4], "glass on the hatch's outside, one ply")
+            page.leader(Q([-8, z_lo + 0.1]), Q([-8, z_lo]) + [0.35, -0.95], "glass on the belly's outside, one ply")
+        if k == 1:
+            page.dimension(Q([-pod.well["half"], z_lo - 3]), Q([pod.well["half"], z_lo - 3]), -0.1, f"scoop {2 * pod.well['half']:.1f}", text_side=1)
         if k == 2:
-            page.dimension(Q([-y_line, z_lo + 8]), Q([y_line, z_lo + 8]), -0.1, f"rods {2 * y_line:.1f} apart", text_side=1)
+            page.dimension(Q([-y_line, z_lo - 3]), Q([y_line, z_lo - 3]), -0.1, f"rods {2 * y_line:.1f} apart", text_side=1)
     # What the colors are, by swatches
-    y = page.bottom + 1.8
+    y = page.bottom + 2.75
     page.text((dr.EDGE, y + 0.3), "Colors", weight="bold")
-    for name, text in (("pod_shell_top", "shell, top half: one screw, from above"), ("pod_shell_bottom", "shell, bottom half: one screw, from below; with the lip"), ("pod_tail_cone", "shell, tail cone: glued on the boom"), ("pod_hatch", "battery hatch: two hooks ahead, one screw behind"),
-                       ("avionics_mount", "avionics mount: tray above, slot below, on the boom"), ("brick", "brick"), ("battery", "battery"), ("cell_band_front", "rubber band round the cell"), ("belly_glass", "glass on the hatch, one ply"),
-                       ("boom", "boom, a thin tube")):
+    for name, text in (("pod_shell_top", "shell, top half: one screw, from above; the hatch's opening in it"), ("pod_shell_bottom", "shell, bottom half: one screw, from below; whole, with the lip"), ("pod_tail_cone", "shell, tail cone: glued on the boom"), ("pod_hatch", "hatch"),
+                       ("hatch_tab", "clear tape: the hatch's hinge (left) and its tab (right)"), ("avionics_mount", "avionics mount: the brick's tray, on the boom"), ("battery_shelf", "the cell's shelf, its wall ahead, the plugs' scoop behind"), ("brick", "brick"), ("battery", "battery"),
+                       ("battery_velcro", "hook and loop"), ("battery_plug", "the two plugs, joined"), ("belly_glass", "glass on the belly, one ply"), ("boom", "boom, a thin tube")):
         page.ax.add_patch(mpatches.Rectangle((dr.EDGE, y - 0.02), 0.22, 0.13, fc=fills[name], ec="k", lw=dr.THIN))
         page.text((dr.EDGE + 0.32, y), text)
         y -= 0.21
-    x_a, x_b = pod.lip_range(params)
-    _note(page, (dr.EDGE + 5.2, page.bottom + 2.1), [
-        f"- Parting: level, through the boom's axis, z {pod.parting_z(params):.1f}: the sides stand upright there, so each half draws straight off",
-        f"- Lip on the bottom half, x {x_a:.1f} to {x_b:.1f}: {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside the top half, {pod.shell_lip_gap:g} of room",
+    (l, w), h = pod.velcro["size"], geo.pod_velcro * MM
+    _note(page, (dr.EDGE + 5.4, page.bottom + 3.05), [
+        f"- Hatch: x {bay['hatch'][0]:.1f} to {bay['hatch'][1]:.1f}, all above z {bay['sill']:.1f}; round its opening a lip {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside it, {pod.shell_lip_gap:g} of room",
+        f"- Hinge: tape {pod.hinge_tape['length']:g} x {pod.hinge_tape['width']:g}; tab {pod.hatch_tab['width']:g} wide at x {x_tab:.1f}, behind the folded blades, on a film that stays on the shell",
+        f"- Cell: its front at x {bay['x0']:.1f} always; room for {bay['x1'] - bay['x0']:.0f}; velcro {l:g} x {w:g}, {h:g} high engaged (judged: measure)",
+        f"- Parting: level, z {pod.parting_z(params):.1f}; lip on the bottom half ahead of the tray and behind it, as the hatch's",
         f"- Tail cone from x {pod.tail_cone_range(params)[0]:.1f}: both halves reach {pod.tongue:g} into it, {pod.tongue_gap:g} of room; two holes {pod.exit_width:g} wide over the pushrods, z {z_line:.1f}",
-        f"- Screws: nylon M2 x {pod.shell_screw['length']:g}, countersunk: top and bottom at x {pod.shell_screw_place(params, 1)[0]:.1f}, hatch at x {pod.hatch_screw_place(params)[0]:.1f}",
-        "- Order: motor mount on the boom; avionics mount, tail cone and wing mount on from the tail; motor on its plate; brick; bottom half; pushrods; top half",
-        f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_brick_room * MM - pod.brick_tape:.1f} clear over it at the least, under the shell's top",
-        f"- Bands: contest rubber, a loop each, stretched {pod.cell_band['stretch']:g} times; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}"], 105)
+        f"- Screws: nylon M2 x {pod.shell_screw['length']:g}, countersunk: top at x {pod.shell_screw_place(params, 1)[0]:.1f}, bottom at x {pod.shell_screw_place(params, -1)[0]:.1f}",
+        f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_shelf_gap * MM:g} of air over it; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}; the motor's {(geo.motor_z - geo.boom_z) * MM:g} over it"], 74)
+    x_t, y_t = dr.EDGE + 10.6, page.bottom + 3.05
+    hit = wing_mount.nose_strike
+    page.text((x_t, y_t), f"What it stands (stopped from {hit['speed']:g} m/s in {hit['stop'] * MM:g} mm, judged; mean loads)", weight="bold")
+    rows = [f"{'case':20s} {'part':60s} {'load':>5s} {'holds':>5s} {'margin':>6s}"]
+    rows += [f"{r['case']:20s} {r['part']:60s} {r['load']:5.1f} {r['strength']:5.1f} {np.floor(10 * r['margin']) / 10:6.1f}" for r in pod.margins(params)]
+    page.text((x_t, y_t - 0.18), "\n".join(rows), size=dr.FONT - 1.5, va="top")
     return [page]
 
 

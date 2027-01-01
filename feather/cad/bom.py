@@ -91,7 +91,7 @@ def consumables(params) -> list[dict]:
         out.append(("thin release film, 0.01 mm", "one wrap round the dummy brace, one round its block; no wax near the joint", f"{np.ceil(max(w, a) / 10) * 10:.0f} x {np.ceil((h + b) / 10) * 10:.0f} mm"))
     out += [("sewing thread, polyester", "binds the wires on the pushrods' ends; the boom's two ends, in the motor mount and the tail adapter", "2 m"),
             (f"double-sided foam tape, {geo.pod_brick_tape * 1e3:g} mm", "brick on its tray: its solder joints sink into it" + (f"; slips under the bottom rib caps' ends{' and TE splices' if splices else ''} while they cure" if ribbed else ""), "300 x 20 mm" if ribbed else "30 x 20 mm"),
-            ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the cell's plug, if it needs one", "a little"),
+            ("solder, 0.5 mm, with flux", "the motor's three leads to the brick; the brick's plug", "a little"),
             ("abrasive paper, 120 and 240", "bonds abraded, the brace's among them; bevels (wear a mask: carbon dust)", "2 sheets each"),
             ("alcohol (isopropyl), lint-free cloth", "wipes the carbon and the aluminium before they are glued", "50 ml")]
     return [dict(zip(COLUMNS, ("consumable", item, "used up", "bought", "", use, amount, "as needed", "", ""))) for item, use, amount in out]
@@ -192,7 +192,7 @@ def stock_to_buy(params, parts) -> list[dict]:
 
     ### Bought whole
     whole = {}
-    for p in covers([p for p in flown if isinstance(p, SolidPart) and not p.printed and p.material not in ("glass", "carbon_tissue", "plastic") and p.group not in ("core", "nose_core")]):
+    for p in covers([p for p in flown if isinstance(p, SolidPart) and not p.printed and p.material not in ("glass", "carbon_tissue", "plastic", "tape") and p.group not in ("core", "nose_core")]):
         what, n = _shop(p)
         whole.setdefault(what, [0, p.group, []])
         whole[what][0] += n * copies(p)
@@ -260,22 +260,20 @@ def stock_to_buy(params, parts) -> list[dict]:
         side = np.max([_bbox(p.outline) for p in core], axis=0)
         out.append((f"{core[0].material} sheet, {core[0].thickness:.2g} mm", "m^2", f"the V-tail's core and a spare pair's: {area:.3f} m^2, pieces to {side.max():.0f} long; half again", f"{np.ceil(150 * area) / 100:.2f}"))
     tapes = covers([p for p in flat if p.material == "tape"])
+    covers([p for p in flown if isinstance(p, SolidPart) and p.material == "tape"])
     if tapes:
         w, h = np.sort(np.max([_bbox(p.outline) for p in tapes], axis=0))
-        out.append((f"clear polypropylene tape, {tapes[0].thickness:g} mm", "a roll", f"the ruddervators' hinges: {sum(copies(p) for p in tapes)} of {h:.0f} x {w:.0f}, cut from wider; what touches the ground; repairs", 1))
+        out.append((f"clear polypropylene tape, {tapes[0].thickness:g} mm", "a roll", f"the ruddervators' hinges: {sum(copies(p) for p in tapes)} of {h:.0f} x {w:.0f}, cut from wider; the hatch's hinge, tab and film, a tongue on each cell; what touches the ground; repairs", 1))
     ### Wire, rubber and thread
-    for stock, extra, use in (("music wire", 200.0, "the pushrods' ends, and 50 to hold each by while it is bent"), ("rubber", 200.0, "the cell's two bands, with the ends to tie; spares"), ("elastic", 200.0, "folds the blades; renew it when it slackens")):
+    for stock, extra, use in (("music wire", 200.0, "the pushrods' ends, and 50 to hold each by while it is bent"), ("elastic", 200.0, "folds the blades; renew it when it slackens")):
         found = covers([p for p in flown if isinstance(p, StockPart) and p.material == stock and p.stock])
         if found:
             size = BALSA_LENGTH if stock == "music wire" else 1000.0
             total = sum(p.length() * copies(p) for p in found) + extra
             n = int(np.ceil(total / size))
             out.append((found[0].stock.partition(",")[0], f"{size:.0f} long", f"{use}: {total:.0f} in all", _with_spare(n) if stock == "music wire" else n))
-    for p in covers([p for p in flown if p.name == "battery_stop"]):
-        out.append((p.stock.partition(",")[0], "50 long", "the cell's stop, cut to length at the balance; or glued up of sheet", 1))
-    if covers([p for p in flown if p.name in ("wires", "antenna_sleeve")]):
+    if covers([p for p in flown if p.name in ("brick_lead", "cell_lead", "antenna_sleeve")]):
         out.append(("hook-up wire, PVC, 1.2 mm across (26 AWG)", "300 long", "the leads, if the brick's or the motor's are short; its insulation is the antenna's sleeve", 1))
-        out.append(("plug and lead to fit the cell (UMX, Molex 1.25)", "", "the brick's, if it comes with another", 1))
     ### What is printed, the jig too
     for material in dict.fromkeys(p.material for p in parts if getattr(p, "printed", False)):
         mine = covers([p for p in parts if getattr(p, "printed", False) and p.material == material])
@@ -318,9 +316,9 @@ def tools(params) -> list[dict]:
            ("multimeter, to 10 A", "the brick's current, and the motor's", "one"),
            ("transmitter that binds to the brick: sold for DSMX/DSM2, S-FHSS, FrSky or AFHDS, as ordered", "a mix of two channels, sub-trim, failsafe; a switch with three positions for the gyro; the range check", "one"),
            ("USB tool MXUSB-PG02, with the cord for the brick's M.BUS port, and a Windows computer", "the brick's aircraft type, the gyro's directions and sensitivities", "one"),
-           ("charger for one LiPo cell, with its plug", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),
+           ("charger for one LiPo cell, with its plug, and a setting for HV cells (4.35 V)", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),
            ("hobby knife and spare blades", "sheets, tape, film, the prints' whiskers", "one"),
-           ("soldering iron, fine tip", "the motor's leads", "one")]
+           ("soldering iron, fine tip", "the motor's leads, the brick's plug", "one")]
     blank = tail.blank(params)
     if blank is not None:  # The V-tail's skins
         kg = tail.LAYUP_PRESSURE * blank[0] * blank[1] * 1e-6 / hw.g
@@ -338,7 +336,7 @@ def tools(params) -> list[dict]:
                 ("soft foam blocks, 60 mm and offcuts to press the rib caps; clothes-pegs; an M3 x 20 steel screw, its nut and washer", "the joined wing's rests; the root ribs; the proof load hangs from it", "4, 4, 1")]
     if built_up:
         wide, long, high = jig.box_size(params)
-        out += [("box for the airplane, of corrugated plastic or card", "carries it, and is its stand while the cell is changed", f"inside {wide:.0f} x {long:.0f} x {high:.0f} mm"),
+        out += [("box for the airplane, of corrugated plastic or card", "carries it", f"inside {wide:.0f} x {long:.0f} x {high:.0f} mm"),
                 (f"soft foam, {jig.SADDLE['thick']:.0f} mm", "the box's two saddles (templates/)", f"2 of {np.ptp(jig.saddle(params).outline[:, 0]):.0f} x {np.ptp(jig.saddle(params).outline[:, 1]):.0f} mm")]
         out += [(what, "the repair kit, in the airplane's box", amount) for what, amount in repairs.kit(params)]
     return [dict(zip(COLUMNS, ("tool", item, "kept", "bought", "", use, amount, "", "", ""))) for item, use, amount in out]

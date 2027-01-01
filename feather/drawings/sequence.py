@@ -25,13 +25,14 @@ TRIAL_RIB = 60.0  # [mm] Behind the spar, where the trial rib's weight hangs (ju
 GLUE_ROOM = 20.0  # [mm] That the wing's mount is slid aft of its place while the boom gets its glue (judged)
 TRIAL_ARM = 60.0  # [mm] From the trial root joint to each support (judged: with no D-box to hold them, longer caps fold sideways first)
 WING_PARTS = ("Bench tests", "Trial pieces", "Jig", "D-box and ribs", "Joining the halves", "Bottom rib caps and proof load", "Film")  # Of a ribbed wing
-PARTS = (*WING_PARTS, "Pod and boom", "Tail, hinges and horns", "Linkage", "Gyro", "Balance, then glue the wing's mount", "First flight")  # Of the build, in their order: the linkage before the balance, for it weighs behind the CG
+PARTS = (*WING_PARTS, "Pod and boom", "Tail, hinges and horns", "Linkage", "Gyro", "The cell, in and out", "Balance, then glue the wing's mount", "First flight")  # Of the build, in their order: the linkage before the balance, for it weighs behind the CG
 WIND = 0.5  # Of the glide's speed, the most for a first flight (judged: it always makes headway home, and a gust as strong leaves it under the fastest glide checked)
 HAND = 1.8  # [m] Over the ground, of a launch (judged)
 CLIMBED = 10.0  # [m] From which the throttle is opened beyond the first power's (judged: a fall from a closed throttle takes some 3 m)
 LOW_RATE = (15.0, 5.0)  # [deg] Of the elevator, up and down, for the first flights (judged: a 25 deg turn asks some 14 up from the trim at 3 m/s; full up can buckle the D-box above `gentle`, and much down with the motor on dives)
 MIX_STEP = 0.5  # [deg] By which the throttle's mix is changed in flight, and the most that it may be raised (the simulator: near the ground 2.5 deg comes down where 1 deg climbs away, 2027-01-01)
 FIELD = 150.0  # [m] Clear all round for the first flights (judged: the last 5 m of height take some 64 m straight, and the climb at 45% some 90 m of path)
+SWAP_TIME = 25.0  # [s] One cell out and the next in (judged, step by step: 3 + 5 + 7 + 4 + 6)
 MARKS = 10.0  # [m] Between the two marks that the first glides are timed over (judged: the glide from the hand is some 23 m, its first 8 m not yet steady)
 STICK, SHRINK = 100, 140  # [deg C] of the iron, to tack the film's adhesive and to shrink the film (judged, usual for both; their labels win)
 
@@ -39,22 +40,22 @@ STICK, SHRINK = 100, 140  # [deg C] of the iron, to tack the film's adhesive and
 def balance(params) -> dict:
     """The target CG x [mm, aft of the wing root's leading edge] and what sets it: `slide` (forward, aft) [mm] of the wing
     on the boom before its mount is glued, `per_slide` [mm] the CG moves the other way, relative to the wing, for 1 mm of
-    it, and `battery` [mm], what the cell's travel gives either way."""
+    it, and `battery` [mm], what the room behind the cell gives, aft."""
     dsn = d.make_design(params)
     masses = {k: float(v.mass) for k, v in dsn.mass_props.items()}
     total, x = sum(masses.values()), float(dsn.mass_props_TOGW.x_cg)
     slid = d.make_design({**params, **{k: params[k] - 1e-3 for k in ("x_nose", "x_tail", "ballast_x") if k in params}})  # The wing 1 mm aft, its mount with it
     return dict(x=x * MM, slide=wing_mount.slide_range(params), per_slide=(x - float(slid.mass_props_TOGW.x_cg)) * MM,
-                battery=masses["battery"] / total * geo.battery_slide * MM)
+                battery=masses["battery"] / total * geo.battery_room * MM)
 
 
 def balance_text(params) -> str:
     b = balance(params)
     fore, aft = b["slide"]
-    return (f"CG {b['x']:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g} (judged), battery at mid-travel. The wing slides "
+    return (f"CG {b['x']:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g} (judged), the cell against its wall. The wing slides "
             f"{fore:.0f} mm forward to {aft:.0f} mm aft of its drawn place: each mm aft brings the CG {b['per_slide']:.2f} mm forward on "
-            f"the wing, so {-aft * b['per_slide']:+.1f} to {fore * b['per_slide']:+.1f} mm; the battery's travel then gives "
-            f"+/-{b['battery']:.1f} mm")
+            f"the wing, so {-aft * b['per_slide']:+.1f} to {fore * b['per_slide']:+.1f} mm; a pad ahead of the cell, up to {geo.battery_room * MM:.0f} mm thick, then "
+            f"gives {b['battery']:+.1f} mm")
 
 
 def screws_text(params) -> str:
@@ -781,10 +782,11 @@ def print_settings(params, perf=None) -> list:
            f"LW-ASA, of the same maker, for the wing's mount and the tail adapter, foamed to {hw.lw_asa_density / 1e3:.2f} too: it stands {hw.lw_asa_softens:.0f} C, LW-PLA {hw.lw_pla_softens:.0f} to 60, and a hot car would let either part creep. {LW_ASA_START}. The same box, the same weight. White, not black",
            f"Solid PLA (horns, pushrods' guides): {PLA_START}",
            f"Solid PETG (the motor's plate and mount, the spinner, which ASA serves too: at full throttle motor, ESC and leads give {heat} of heat, and PLA softens near 60 C, PETG near 80): 240 C, bed 80 C, little fan"]
-    how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="slot down, tray up; walls of two lines, solid; supports under the tray's overhang",
+    how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="tray up; walls of two lines, solid; supports under the tray's overhang",
+               battery_shelf="standing on the wall ahead of the cell; solid, no supports; 5 mm brim",
                wing_mount="standing on its nose; walls of two lines, the posts and the web between them solid; 5 mm brim, no supports",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
-               pod_shell_top="as the bottom half", pod_tail_cone="on its wide end; one line; 5 mm brim", pod_hatch="on its front edge, its hooks on supports; one line; 5 mm brim",
+               pod_shell_top="as the bottom half", pod_tail_cone="on its wide end; one line; 5 mm brim", pod_hatch="on its front edge; one line; 5 mm brim",
                vtail_mount=f"standing on its closed rear end; walls of one line, no infill, its hollows left empty, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid",
                pushrod_guide="standing on their rear faces, in a row, front to rear; solid")
     if not pod.has_spar_tube(params):
@@ -796,12 +798,39 @@ def print_settings(params, perf=None) -> list:
     return out + ["; ".join(f"{k}: {v}".replace("; ", ", ") for k, v in how.items())]
 
 
+def _shelf(params) -> list:
+    """The cell's shelf over the brick, and the hatch: steps, once the pushrods are in."""
+    (l, w), tape, tab = pod.velcro["size"], pod.hinge_tape, pod.hatch_tab
+    return [f"Cut the plug off the brick's lead, and solder on the kind that the cells have: {pod.plug_name}, male, its red wire on +. Shrink tube on both joints. Pass: a meter at the plug shows no short.",
+            f"Stick the hook half of the velcro, {l:g} x {w:g} mm, on the shelf, its middle {pod.velcro['x']:g} mm behind the wall.",
+            "Shelf on the tray, the brick's lead up beside its scoop: its wall against the motor mount's flange, its four tabs inside the tray, thin CA at each. Pass: rods and servos move freely.",
+            "Lay the hatch in the shell's top. Pass: it lies level on the lip all round, and lifts out freely. If not, sand its edges.",
+            f"Seal the print where tape will lie, hatch and shell, with a wipe of thin CA: along the hatch's straight left edge, and on the right {pod.tab_x(params) - pod.battery_bay(params)['x0']:.0f} mm behind the cell's wall. Pass: smooth and dry.",
+            f"Hinge: {tape['length']:g} mm of {tape['width']:g} mm clear tape along that left edge, half on each, the hatch shut. Pass: it swings over to the left, and falls shut level.",
+            f"On the right, under the hatch, rub {tab['film']:g} x {tab['down'] + 2:g} mm of the same tape onto the shell: it stays there, and saves the print.",
+            f"Tab: {tab['width']:g} mm of tape from the hatch down onto that film, its last 3 mm folded on itself. Pass: it peels off the film, not off the hatch."]
+
+
+def cell_steps(params) -> list:
+    """The cell out, in and tried: the airplane upright, no tool (`SWAP_TIME` for both)."""
+    l, w = pod.velcro["size"]
+    return [f"Each cell, once: the loop half of the velcro, {l:g} x {w:g} mm, under it, its middle {pod.velcro['x']:g} mm behind its front; on top a tongue of tape, 5 mm over its rear end, where the leads are. Pass: both stick.",
+            f"Charge: to 4.35 V only a cell marked HV, any other to 4.2. The brick takes {hw.brick_voltage[0]:g} to {hw.brick_voltage[1]:g} V. Pass: the charger names the right one.",
+            "Out: throttle shut, the airplane upright, on its belly or in a hand at the wing's mount. Turn the propeller level. Peel the tab off, and lay the hatch over to the left. Pass: the cell stands free.",
+            "Pull the tongue up: the cell's rear comes off first. Lift it out, the plugs after it. Part the plugs by their bodies, never by the wires. Pass: nothing stays on the plug.",
+            "In: fingers clear of the propeller, join the plugs, and lay them in the scoop behind the brick. Pass: the servos center.",
+            "Set the cell's front against the wall, and press it down for two seconds. Pass: it touches the wall, and no wire lies under it.",
+            f"Shut the hatch, draw the tab down onto its film, and rub it. Pass: the hatch lies level all round. Out and in: about {SWAP_TIME:g} s.",
+            "Tab lost or worn: one turn of tape round pod and hatch, behind the folded blades. A new tab every 25 changes or so.",
+            "Shake test, each new cell or velcro: the hatch open, shake the airplane, upside down too, and tap its nose on a cushion. Pass: the cell does not move."]
+
+
 def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
     """[(title, [steps])] of the whole airplane, in the order to build it, one action a step, with what passes in its last sentences and "[overnight]" before one that ends in a night's wait; `sheets`: {title: number} of the drawings'
     sheets, for the steps that name one (without it, by its title); `hands_off`: what the simulator found of the design (<design>.hands_off.json), if it has. The reasons and margins are on the sheets."""
     sheets = sheets or {}
     ribbed = params["wing_construction"] in ("A", "A'", "H")
-    boom, cell = params["x_tail"] * MM - pod.boom_front(params), pod.antenna_sleeve["length"]
+    boom, sleeve = params["x_tail"] * MM - pod.boom_front(params), pod.antenna_sleeve["length"]
     wing = [("Bench tests", _servos(params, perf)), ("Trial pieces", _trials(params, sheets, perf))]
     if ribbed:
         wing[-1][1].extend(_fit_coupon())
@@ -818,22 +847,18 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
         f"Turn one M2 x {pod.motor_bolt_length:g} bolt into the motor by hand, without the plate, and stop at the first touch: the windings stand right behind the holes. Pass: over {(pod.motor_bolt_length - pod.motor_plate) / 0.4 + 0.5:.1f} turns, half a turn more than it will need. If not, file the bolts shorter.",
         f"Bolt the motor to its plate from behind, four M2 x {pod.motor_bolt_length:g} pan heads, NO LONGER ONES. Lead its wires back through a window of the plate.",
         "Tap the motor mount's four holes M2, two ahead, one above, one below: first a 1.6 mm drill, then the tap, by hand and straight. Pass: a nylon screw goes in with two fingers on the driver.",
-        "Motor mount on the boom, dry: wrap sewing thread round the boom's end until it goes in snug, up to the four webs. Then one drop of thin CA at the socket's rear, no epoxy: it must come off again.",
-        *([f"Mark the top of the motor mount: where its ring stands farthest ahead. It leans the motor {pod.motor_lean(params):g} deg, down in front."] if pod.motor_lean(params) else []),
+        "Motor mount on the boom, dry: wrap sewing thread round the boom's end until it goes in snug, against the socket's closed front. Then one drop of thin CA at the socket's rear, no epoxy: it must come off again.",
         "Melt the brass inserts into the wing mount's top with a soldering iron at about 200 C, M2 in front, M3 behind, a drop of thin CA round each. Pass: flush.",
-        "Melt an M2 insert, from below, into the boss of the shell's bottom half, for the hatch's screw. A drop of thin CA round it. Pass: flush.",
         "From the boom's tail end slide on the avionics mount, tray up, then the shell's tail cone, its wide end ahead, and the wing mount, its narrow nose ahead. Leave cone and wing mount free.",
-        "Push the avionics mount against the motor mount's socket, turn its tray level with the two bosses beside the motor, and fix it with one drop of CA at its rear.",
+        "Push the avionics mount against the motor mount's socket, turn its tray level with the two ears beside the motor, and fix it with one drop of CA at its rear.",
         f"Motor's plate on the mount: its two nylon M2 x {pod.plate_screw['length']:g} screws from ahead.",
         f"Brick on the tray on {pod.brick_tape:g} mm foam tape. Join the motor's leads. Pass: it turns the right way, the propeller off. If not, swap two leads.",
-        "Glue one ply of 25 g/m^2 glass on the hatch's outside with thin epoxy, over film. Cured, open its screw's hole again.",
-        f"Glue an {cell:g} mm sleeve of PVC insulation, off hook-up wire, into the hole at the left edge of the shell's bottom half, a drop of CA to the shell.",
+        f"Glue one ply of 25 g/m^2 glass along the belly of the shell's bottom half, outside, {pod.belly_height:g} mm up its sides, behind its screw, with thin epoxy, under film. Pass: no dry spot.",
+        f"Glue an {sleeve:g} mm sleeve of PVC insulation, off hook-up wire, into the hole at the left edge of the shell's bottom half, a drop of CA to the shell.",
         f"Shell, bottom half: lead the antenna's bare last {pod.antenna['length']:g} mm out through the sleeve. Rear end into the tail cone, front up from below; one nylon M2 x {pod.shell_screw['length']:g} screw from below into the motor mount.",
         "Stand the antenna aft and out at 45 deg, away from the carbon boom. Never lay it along the boom, never cut it.",
         f"Shell, top half: its rear end into the cone, its front down over the lip; one nylon M2 x {pod.shell_screw['length']:g} screw from above.",
         "With both halves on and level, tack the cone to the boom with thin CA at its rear edge. Take the top off, and run CA round inside. Glue neither half. Leave the top off until the pushrods are in.",
-        "Cell in: plug it, its lead beside the slot behind the brick; cell up into the slot, both rubber bands under it and over their hooks. Hatch on, its two hooks first, then its screw.",
-        "Cell out, to charge or swap it: the hatch's screw, its rear end down, 2 mm aft, and down. Slip both bands off their hooks: the cell drops out.",
         *_propeller(params, sheets),
     ]))
     out.append(("Tail, hinges and horns", [
@@ -857,24 +882,24 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
     ]))
     out.append((f"Linkage: {linkage_text(params)}", [
         *_pushrods(params, perf, sheets, hands_off),
+        *_shelf(params),
     ]))
     out.append(("Gyro", _gyro()))
+    out.append(("The cell, in and out", cell_steps(params)))
     out.append(("Balance, then glue the wing's mount", [
         "Seat the wing on the pylon, where it lies one way only. " + screws_text(params) + ". Snug, and no more: nylon.",
         f"Hold it and launch it by the wing's mount, thumb and finger on its flat sides under the spar, x {m['hold'][0]:.0f} to {m['hold'][1]:.0f}, between the ridges. Not by the pod, the nose, the trailing edge, the ribs' tails or the film ({_sheet(sheets, 'Detail: wing mount')}).",
         *_marks(params),
-        "Put everything on board: rods and guides, the servos centered, the propeller folded, the shell's top and the hatch on, the cell at mid-travel.",
+        "Put everything on board: rods and guides, the servos centered, the propeller folded, the shell's top on and the hatch shut, the cell against its wall.",
         "Measure the CG with two kitchen scales (0.01 g) under the boom, level, supports at xa and xb from the root's leading edge: CG = xa + (xb - xa) Wb / (Wa + Wb). Or on a ruler's edge.",
         f"Slide the mount, wing and all, up to {fore:.0f} mm forward or {aft:.0f} aft: each mm aft brings the CG {b['per_slide']:.2f} mm forward on the wing. Pass: {b['x']:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g}, the wing square to the tail.",
-        "Only if the slide runs out: nose ballast glued in the motor mount, between its webs.",
+        f"Only if the slide runs out: a strip of foam, up to {geo.battery_room * MM:.0f} mm thick, on the wall ahead of the cell brings the CG {b['battery']:.1f} mm aft; nose ballast, glued beside the motor mount's web, forward.",
         "Mark the mount's place and its roll: both its ends on the boom, and one straight line along the boom's side and over the sleeve. Take the wing off.",
         f"Slide the mount {GLUE_ROOM:g} mm aft, spread slow epoxy round the boom, {wing_mount.glue_ring:g} mm wide, just behind the front mark, off the rods, and slide it back. Wipe off what it pushes ahead. Pass: ends at their marks, the line in one, the rods still slide.",
         "At once screw the wing on again, sight it from behind, and turn the mount. Pass: the wing stands alike to both tail panels.",
         f"Warm a drop of slow epoxy, and brush it round the sleeve's rear edge: it draws about {wing_mount.glue_ring:g} mm in. None between the ends, so that the mount can come off again. Leave the wing on until both have set.",
         *([f"Glue guide{'s' if len(loose) > 1 else ''} {' and '.join(map(str, loose))} now, in line with the others."] if loose else []),
-        "Glue the cell's stop to the slot's front wall: a balsa block as long as the gap between that wall and the cell where it balances.",
         *([f"Make its box, inside {' x '.join(f'{q:.0f}' for q in jig.box_size(params))} mm, with a saddle of soft foam (templates/) under each half at mid-span. Pass: the wing rests on both from leading edge to spar, and nothing else touches it."] if params["wing_construction"] in ("A", "A'") else []),
-        "Shake the airplane, the hatch off, and tap it nose down on a cushion. Pass: the cell does not move.",
     ]))
     out.append(("First flight", _first_flight(params, perf, hands_off)))
     return [(title, [f"[overnight] {step}" if _WAITS.search(step) else step for step in steps]) for title, steps in out]

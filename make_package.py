@@ -52,7 +52,7 @@ PICTURE = "feather.jpg"  # The airplane's, on the Summary and on links to the pa
 SITE = "https://peterdsharpe.github.io/Feather-RC-Glider/"  # Where make_site.py's copy of a package is published
 # What the 3D view says of a part, by its "group/name" in the CAD, the first that matches: the group it is shown and hidden with, and the assembly it
 # belongs to ("wing", "boom", "pod" or "tail"), which a view goes to and which comes apart together (`_exploded`). A part that none matches is an error
-SCREWS = "Screws, inserts and bands"
+SCREWS = "Screws, inserts and elastic"
 IN_VIEW = [
     (r"film/", "Film", "wing"),
     (r"dbox/", "D-box sheets", "wing"),
@@ -64,10 +64,11 @@ IN_VIEW = [
     (r"printed/root_block", "Printed parts", "wing"),
     (r"printed/(wing_mount|pushrod_guide)", "Printed parts", "boom"),
     (r"printed/vtail_", "Printed parts", "tail"),
-    (r"printed/pod_|fastening/belly_glass", "Pod shell", "pod"),
-    (r"printed/(motor|avionics)_", "Printed parts", "pod"),
+    (r"printed/pod_|fastening/(belly_glass|hatch_)", "Pod shell", "pod"),
+    (r"printed/(motor|avionics|battery)_", "Printed parts", "pod"),
     (r"fastening/wing_screw", SCREWS, "wing"),
     (r"fastening/wing_insert", SCREWS, "boom"),
+    (r"fastening/(battery_velcro|cell_tongue)", "Motor, battery and electronics", "pod"),
     (r"fastening/|bought/motor_bolts", SCREWS, "pod"),
     (r"(bought|propeller|wiring)/", "Motor, battery and electronics", "pod"),
 ]
@@ -76,7 +77,7 @@ LOOKS = {
     "balsa": "balsa", "carbon": "carbon", "7075-T6 aluminium": "aluminium", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
     "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "PETG": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "brass": "brass",
     "nylon": "plastic", "plastic": "plastic", "bought": "plastic", "electronics": "board", "LiPo": "cell", "rubber": "rubber", "elastic": "rubber", "soft foam": "soft foam",
-    "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
+    "hook and loop": "soft foam", "plug": "plastic", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
 
 
@@ -85,7 +86,7 @@ def in_view(part) -> tuple:
     found = next((q[1:] for q in IN_VIEW if re.match(q[0], f"{part.group}/{part.name}")), None)
     if found is None or part.material not in LOOKS:
         raise ValueError(f"The 3D view does not know {part.group}/{part.name}, of {part.material}: add it to IN_VIEW or LOOKS in {__name__}")
-    # (The belly's glass is one clear ply: what shows is the hatch under it)
+    # (The belly's glass is one clear ply: what shows is the shell under it)
     return *found, "film" if part.group == "film" else LOOKS["LW-PLA"] if part.name == "belly_glass" else LOOKS[part.material]
 
 

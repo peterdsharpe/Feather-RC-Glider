@@ -10,7 +10,7 @@ Sheets, in order (a construction without a part skips its sheet; long lists run 
      5  Spar schedule: cap layers, their ends and stagger; web pieces
      6  Foam panels and blocks (H, B', B)
      7  V-tail panel at 1:1
-     8  Pod at 1:1: motor, brick, battery slot and its travel, the CG and its range
+     8  Pod at 1:1: motor, brick, battery on its shelf, the CG
      9  Details to work from: the wing's mount, the root joint, the tail adapter and the linkage
     10  Tooling: the building board plan, a section through the jig, the jig parts (A, A', H), the joining jig
     11  Bill of materials (`feather.cad.bom`)
@@ -205,7 +205,8 @@ TO_CHECK = (
     ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
     ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
-    ("cad.pod", "cell_band", "the battery's rubber bands, stretched", lambda v: f"{v['stretch']:g} times", "about 1 N in each strand", "shake it: the battery may not move"),
+    ("cad.pod", "velcro", "the battery's one patch of hook and loop", lambda v: f"{v['size'][0]:g} x {v['size'][1]:g} mm", "a maker's figures for its strength; its height under the cell is a guess", "measure it engaged; shake it: the battery may not move"),
+    ("cad.pod", "plug", "the battery's two plugs, joined", lambda v: " x ".join(f"{q:g}" for q in v["size"]) + " mm", "each from its seller's page; how deep they join is a guess", "they must lie in the scoop, clear of the hatch"),
     ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess", "weigh the books; try it on an offcut"),
     ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "the ruddervator must fall freely"),
     ("cad.tail", "hole_play", "a hole wider than the wire in it", lambda v: f"{v:g} mm", "the tail's free play comes from it", "drill to the wire; no shake"),
@@ -1310,7 +1311,7 @@ def sheet_pod(params, perf, ctx):
     page = Page("Pod, full size", TABLOID, "1:1")
     s = 1 / IN
     page.heading("Pod at 1:1, side view (airplane frame: x aft from the wing root LE, z up)",
-                 "Dashed: the battery's travel in its slot, and what it moves the CG. The wing's place on the boom sets the CG first (notes). Parts by their names in the bill and the files.")
+                 "The cell always stands against the wall ahead of it, so the CG repeats; dashed: the room behind it. The wing's place on the boom sets the CG (notes). Parts by their names in the bill and the files.")
     zs = outline[outline[:, 0] <= x_end][:, 2]
     m = dsn.mass_props_TOGW
     x_cg, z_cg = m.x_cg * MM, m.z_cg * MM
@@ -1326,24 +1327,22 @@ def sheet_pod(params, perf, ctx):
     page.polygon(Q(np.concatenate([np.stack([root[0], root[2]], 1), np.stack([root[0], root[1]], 1)[::-1]])),
                  lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
     page.ax.patches[-1].set_clip_path(window)
-    dx = dsn.mass_props["battery"].mass * geo.battery_slide * MM / m.mass  # The CG's travel with the cell's
-    cg_in_view = x_cg + dx + 3 < x_cut
+    cg_in_view = x_cg + 3 < x_cut
     z_low = min(zs.min(), root[2].min()) - 4  # Below the bodies, for the dimensions
     if x_cut < x_end:
         zr = (root[2].min() - 3, root[1].max() + 3)
         page.line(Q([[x_cut, zr[0]], [x_cut, zr[1]]]), lw=THIN, ls=(0, (6, 2)), zorder=6)
         page.text(Q([x_cut, geo.boom_z * MM - 7]) + [-0.03, 0], f"view broken: the\nroot chord runs\non to x {root[0][-1]:.1f}"
-                  + ("" if cg_in_view else f";\nthe CG lies beyond it, at x {x_cg:.1f} +/- {dx:.1f}, z {z_cg:.1f}"),
+                  + ("" if cg_in_view else f";\nthe CG lies beyond it, at x {x_cg:.1f}, z {z_cg:.1f}"),
                   ha="right", va="top", size=FONT - 1)
     lay = pod.avionics_layout(params)
     for name, (a, b, c, e) in lay.items():
         page.polygon(Q([[a, c], [b, c], [b, e], [a, e]]), lw=THIN, fill="#d0d0ff" if name == "battery" else "#ffd0d0", zorder=4)
-        page.text(Q([(a + b) / 2, (c + e) / 2]), name, ha="center", va="center", size=FONT - 1, zorder=6, bbox=dict(fc="#d0d0ff" if name == "battery" else "#ffd0d0", ec="none", pad=0.3))
-    slide = geo.battery_slide * MM
+        page.text(Q([a + (b - a) * (0.25 if name == "battery" else 0.5), (c + e) / 2]), name, ha="center", va="center", size=FONT - 1, zorder=6, bbox=dict(fc="#d0d0ff" if name == "battery" else "#ffd0d0", ec="none", pad=0.3))
     a, b, c, e = lay["battery"]
-    for sh in (-slide, slide):
-        page.polygon(Q([[a + sh, c], [b + sh, c], [b + sh, e], [a + sh, e]]), lw=THIN, fill="none", zorder=5)
-        page.ax.patches[-1].set_linestyle((0, (3, 2)))
+    bay = pod.battery_bay(params)
+    page.polygon(Q([[a, c], [bay["x1"], c], [bay["x1"], e], [a, e]]), lw=THIN, fill="none", zorder=5)
+    page.ax.patches[-1].set_linestyle((0, (3, 2)))
     shown, taken = [], []
     for hull, label in solids:
         if not hull[:, 0].min() < x_cut:  # Beyond where the view is broken
@@ -1371,7 +1370,7 @@ def sheet_pod(params, perf, ctx):
     y_list = page.top - 0.6
     _balloons(page, [(top, label) for _, top, _, label in shown[:half]], page.top - 0.55, x_text, y_list)
     y_low = Q([0, min(z_low, min((h[:, 1].min() for h, _ in solids), default=z_low))])[1]  # Under all of it
-    fixed = [Q([x, 0])[0] for x in (x_nose, 0.0, *([x_cg] if cg_in_view else []), a - slide, b + slide, x_shell[1])]
+    fixed = [Q([x, 0])[0] for x in (x_nose, 0.0, *([x_cg] if cg_in_view else []), a, bay["x1"], x_shell[1])]
     _balloons(page, [(low, label) for _, _, low, label in shown[half:]], y_low - 0.35, x_text, y_list - 1.4 * LINE * half, first=half + 1, clear=fixed)
     drop = Q([0, z_low])[1] - y_low + 0.55  # The dimensions go under that row
     zm = geo.motor_z * MM
@@ -1385,13 +1384,10 @@ def sheet_pod(params, perf, ctx):
         page.text(on_shaft([(-x_nose - 14, 0)])[0] + [0, 0.12 + LINE], f"thrust line, {params['motor_down']:g} deg down in front:\nit passes {abs(past):.0f} {'above' if past < 0 else 'under'} the CG", ha="right", size=FONT - 1, color="#b03030", zorder=8)
     if cg_in_view:
         page.cg_symbol(Q([x_cg, z_cg]))
-        for sh in (-dx, dx):
-            page.line(Q([[x_cg + sh, z_cg - 3], [x_cg + sh, z_cg + 3]]), lw=THIN, ls=(0, (2, 1)))
-        page.dimension(Q([x_cg - dx, z_cg + 6]), Q([x_cg + dx, z_cg + 6]), 0.15, f"CG range {2 * dx:.1f}")
     page.dimension(Q([x_nose, z_low]), Q([0, z_low]), -drop - 0.15, f"motor face to wing LE {-x_nose:.1f}", text_side=1)
     if cg_in_view:
         page.dimension(Q([0, z_low]), Q([x_cg, z_low]), -drop - 0.15, f"CG {x_cg:.1f}", text_side=1)
-    page.dimension(Q([a - slide, z_low]), Q([b + slide, z_low]), -drop - 0.5, f"slot {b - a + 2 * slide:.1f} (cell {b - a:.1f} +/- {slide:.0f})", text_side=1)
+    page.dimension(Q([a, z_low]), Q([bay["x1"], z_low]), -drop - 0.5, f"cell {b - a:.1f}, room {bay['x1'] - b:.1f}", text_side=1)
     shell_long = x_shell[1] - xs_[0][0]
     big = max(range(len(xs_)), key=lambda k: (round(xs_[k][3], 3), k))  # The tallest, the aftmost of equals
     for k, (xq, zq, wq, hq, _) in enumerate(xs_):
@@ -1407,10 +1403,10 @@ def sheet_pod(params, perf, ctx):
              f"{max(q[2] for q in xs_):.1f} / {z_shell[1] - z_shell[0]:.1f}"],
             ["battery", f"{hw.battery(params)['capacity'] / 3.6:.0f} mAh 1S, {' x '.join(f'{float(v) * MM:.1f}' for v in hw.battery(params)['size'])}"],
             ["brick (RX, ESC, servos)", " x ".join(f"{v * MM:.2f}" for v in hw.brick_size)],
-            ["CG x, z (battery mid-travel)", f"{x_cg:.1f}, {z_cg:.1f}"],
+            ["CG x, z", f"{x_cg:.1f}, {z_cg:.1f}"],
             *([["motor's shaft: down in front / to the right; shims, either way", f"{params['motor_down']:g} / {params.get('motor_right') or 0:g} deg; " + " and ".join(f"{v:g}" for v in pod.shims) + " deg"]]
               if params.get("motor_down") is not None else []),
-            ["CG range by the battery's travel", f"{x_cg - dx:.1f} .. {x_cg + dx:.1f}"],
+            ["hatch's opening: x; long; over the boom's axis", f"{bay['hatch'][0]:.1f} .. {bay['hatch'][1]:.1f}; {bay['hatch'][1] - bay['hatch'][0]:.1f}; {bay['sill'] - geo.boom_z * MM:.1f}"],
             ["neutral point x; static margin, at the design speed", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"]]
     _table(page, (EDGE, page.bottom + LINE * (len(rows) + 1)), ["pod", "mm"], rows)
     srows = [[f"S{k + 1}", f"{xq:.1f}", f"{xq - xs_[0][0]:.1f}", f"{zq:.1f}", f"{wq:.1f}", f"{hq:.1f}", f"{e:g}"]
@@ -1418,7 +1414,7 @@ def sheet_pod(params, perf, ctx):
     _table(page, (EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * (len(srows) + 3.4)),
            ["section", "x", "from S1", "z center", "width", "height", "shape"], srows,
            title="Shell's cross-sections [mm] (shape: 2 is an ellipse, 4 nearer a rectangle); smooth curves between")
-    page.text((EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * 0.8), f"The shell ends on the boom at S{len(xs_)} with its whole wall. Its halves part level, through the boom's axis.", size=FONT - 0.5)
+    page.text((EDGE + _table_width(["pod", "mm"], rows) + 0.6, page.bottom + LINE * 0.8), f"The shell ends on the boom at S{len(xs_)} with its whole wall. Its halves part level, {pod.parting:g} over the boom's axis.", size=FONT - 0.5)
     return [page]
 
 

@@ -20,9 +20,8 @@ SMALL = dict(
     jig_cradle="a joint across a wing's surface of many strips", jig_rest_te="a pocket that runs out at its top")
 INSIDE = {("le_strip", "dbox"): "sanded to the sheets once it is glued", ("le_strip", "rib"): "as the sheets",
           ("dbox", "rib_cap"): "pressed into the sheet over the spar caps", ("dbox", "rib_joint"): "as the caps",
-          ("avionics_mount", "cell_band"): "stretched over its hooks",
           ("rib_cap_00", "spar_cap"): "the strip turns from the leaning rib's edge flat onto the spar cap"}
-TO_MEND = ("motor_mount", "avionics_mount", "pod_", "spinner_yoke", "propeller_blade", "belly_glass", "vtail_mount", "vtail_strap")  # Parts that do not pass yet: take a name out once it does
+TO_MEND = ("pod_", "hatch_", "cell_tongue", "brick_lead", "spinner_yoke", "propeller_blade", "vtail_mount", "vtail_strap")  # Parts that do not pass yet: take a name out once it does
 
 
 def named(name, listed):

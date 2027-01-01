@@ -146,7 +146,7 @@ def table(params, perf) -> list:
         ("Propeller, motor", f"The ground under power; the shaft bends at about {one(q['shaft'])} sideways", "1 or 2 pairs of blades a season", "It shakes: stop the motor and glide home", "Both blades, their pins and the elastic", "Weigh them alike. A bent shaft: a new motor, on its plate", "5-10 min; a motor 40 min", None),
         *([("Spinner, the blades' yoke", f"The ground stops a turning blade: about {one(q['hub_glue'])} at its tip turns the spinner loose on the shaft, {one(q['cheek'])} cracks a cheek", "1 or 2 a season", "Thrust fades, the motor races: close the throttle, glide home. A blade that wobbles on its pin: the same",
             "", "Warm the shaft with a soldering iron, push it out with a wire through the nose, scrape both clean, and glue it again. A cracked cheek is not glued: put on the spare print, with new pins", "10 min and a night", None)] if "hub_glue" in q else []),
-        ("Pod's shell, hatch", f"A pinch of {one(SHELL_PINCH)}; a hard landing on the nose", "2 to 4 a season", "Nothing: the shell carries no load", "Tape", "Fit the spare half", "3 min; a new half 10 min", "shell"),
+        ("Pod's shell, hatch", f"A pinch of {one(SHELL_PINCH)}; a hard landing on the nose", "2 to 4 a season", "Nothing: the shell carries no load. If the hatch's tab lets go, the hatch swings open, on its hinge; the cell stays on its velcro", "Tape; for the hatch a turn of tape round the pod", "Fit the spare half, a new hinge or tab", "3 min; a new half 10 min", "shell"),
         ("Pushrod, servo", f"Lifted by the boom, grass on a ruddervator: a rod buckles at {one(q['rod'])}, or {one(q['ruddervator'])} at the ruddervator's rear edge", "once a season", "One ruddervator hangs loose: land at once. Found by wiggling both",
          f"{ROD_SPLINT:.0f} mm of the same rod beside the break, between two guides and 5 mm clear of both, bound with thread and thin CA. Check both throws", "A stripped servo means a new brick", "15 min; a brick 45 min", "rod"),
         ("Hinge tape", "Age, damp, dirt, heat", "once a season", "Flutter, or the ruddervator is lost. A corner lifts", "Peel it off, clean the glass and dry it. New tape on the outer face, the ruddervator straight. Pass: it falls freely", "", "10-15 min", None),
@@ -187,7 +187,7 @@ def taking_apart(params) -> list:
             f"Warm a ring with hot air until the epoxy gives, about {HOT:.0f} C (judged; it starts to soften at some {hw.lw_pla_softens:.0f}): LW-ASA stands {hw.lw_asa_softens:.0f}. Twist, and draw the part off. If it holds, run a thin blade round the ring; the boom's fibres lie under it, so cut no deeper.",
             "The tail adapter: unhook the rods at the horns first. It comes off to the rear, panels and straps with it. A new one goes on over dry thread, as in the build; do its proof load again.",
             "The pylon: the wing, the tail adapter, the rods, and the guides behind it first. The guides are cut off, and printed again. It comes off to the rear.",
-            "The motor mount twists out of its thread. The brick: saw its foam tape through with a thread. The spinner: warm the shaft with a soldering iron, and push it out with a wire through the nose. The motor comes off with the spinner on: its plate's two screws are behind the spinner's nose holes."]
+            "The motor mount twists out of its thread. The brick: the shell's top off, the shelf cut free at its four tabs, and the foam tape sawn through with a thread. The spinner: warm the shaft with a soldering iron, and push it out with a wire through the nose. The motor comes off with the spinner on: its plate's two screws are behind the spinner's nose holes."]
 
 
 def notes(params) -> list:
@@ -208,7 +208,7 @@ def kit(params) -> list:
     return [("thin CA and toothpicks", "one bottle"), ("clear tape, 19 mm", "a roll"), ("sharp knife, tweezers, flat screwdriver 3 mm, 240 paper", "one each"),
             (f"balsa splints, {SPLINT['sheet']:.1f} x {SPLINT['depth']:g} x {SPLINT['length']:.0f} mm", "4"), (f"trailing-edge strip, {TE_SPLINT:.0f} mm", "2"), ("rib-cap strip, 60 mm", "2"),
             (f"{tail.rod_diameter:g} mm carbon rod, {ROD_SPLINT:.0f} mm; thread", "2; 1 m"), (f"wing screws, M{s['front']['d']:g} and M{s['rear']['d']:g}", "2 and 1"),
-            ("blades, their pins, elastic, a band for the cell", "a pair, two, one, one"), ("film", "150 x 150 mm")]
+            ("blades, their pins, elastic, adhesive velcro for the cell", "a pair, two, one, one patch"), ("film", "150 x 150 mm")]
 
 
 def page(params, perf) -> dict | None:

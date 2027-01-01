@@ -136,13 +136,13 @@ SEEN = [
     (r"vtail_horn_", "Printed parts", "tail", "print"), (r"vtail_mount", "Printed parts", "tail", "foamed print"),
     (r"pushrod_guide_", "Printed parts", "boom", "print"), (r"pushrod_wire_", "Boom and pushrods", "boom", "steel"), (r"pushrod_|boom$", "Boom and pushrods", "boom", "carbon"),
     (r"wing_mount", "Printed parts", "boom", "foamed print"), (r"root_block", "Printed parts", "wing", "foamed print"),
-    (r"motor_(plate|mount)", "Printed parts", "pod", "print"), (r"avionics_mount", "Printed parts", "pod", "foamed print"), (r"pod_|belly_glass", "Pod shell", "pod", "foamed print"),
-    (r"wing_screw_", "Screws, inserts and bands", "wing", "plastic"), (r"wing_insert_", "Screws, inserts and bands", "boom", "brass"), (r".*_insert", "Screws, inserts and bands", "pod", "brass"),
-    (r".*_screws", "Screws, inserts and bands", "pod", "plastic"), (r"motor_bolts", "Screws, inserts and bands", "pod", "steel"),
-    (r"cell_band_|blade_elastic_", "Screws, inserts and bands", "pod", "rubber"), (r"battery_stop", "Screws, inserts and bands", "pod", "balsa"),
-    (r"motor$", "Motor, battery and electronics", "pod", "aluminium"), (r"brick", "Motor, battery and electronics", "pod", "board"), (r"battery$", "Motor, battery and electronics", "pod", "cell"),
-    (r"spinner_yoke|propeller_blade_|antenna_sleeve", "Motor, battery and electronics", "pod", "plastic"), (r"propeller_hub", "Motor, battery and electronics", "pod", "print"),
-    (r"wires|antenna$", "Motor, battery and electronics", "pod", "wire"),
+    (r"motor_(plate|mount)", "Printed parts", "pod", "print"), (r"avionics_mount|battery_shelf", "Printed parts", "pod", "foamed print"), (r"pod_|belly_glass", "Pod shell", "pod", "foamed print"), (r"hatch_", "Pod shell", "pod", "film"),
+    (r"wing_screw_", "Screws, inserts and elastic", "wing", "plastic"), (r"wing_insert_", "Screws, inserts and elastic", "boom", "brass"),
+    (r".*_screws", "Screws, inserts and elastic", "pod", "plastic"), (r"motor_bolts", "Screws, inserts and elastic", "pod", "steel"),
+    (r"blade_elastic_", "Screws, inserts and elastic", "pod", "rubber"), (r"battery_velcro", "Motor, battery and electronics", "pod", "soft foam"), (r"cell_tongue", "Motor, battery and electronics", "pod", "film"),
+    (r"motor$", "Motor, battery and electronics", "pod", "aluminium"), (r"brick$", "Motor, battery and electronics", "pod", "board"), (r"battery$", "Motor, battery and electronics", "pod", "cell"),
+    (r"propeller_blade_|antenna_sleeve|battery_plug", "Motor, battery and electronics", "pod", "plastic"), (r"spinner_yoke", "Motor, battery and electronics", "pod", "print"), (r"propeller_pins", "Motor, battery and electronics", "pod", "steel"),
+    (r"brick_lead|cell_lead|antenna$", "Motor, battery and electronics", "pod", "wire"),
 ]
 
 

@@ -28,16 +28,17 @@ ITEMS = {
     "vtail_mount": ("tail", r"(vtail_strap/|printed/vtail_mount)", r"^Glue the panels' tabs", (r"Detail: tail adapter",), True, ()),
     "linkages": ("control", r"(linkage/|printed/(vtail_horn|pushrod_guide))", r"^Cut two 0\.7 mm carbon rods", (r"Detail: tail adapter",), False, ("pushrods", "throws")),
     "brick": ("control", r"(bought/brick|wiring/antenna$)", r"^Brick on the tray", (r"^Pod, full size", r"Detail: pod across"), False, ("brick",)),
-    "battery": ("propulsion", r"bought/battery", r"^Cell in:", (r"^Pod, full size", r"Detail: pod across"), False, ("battery",)),
+    "battery": ("propulsion", r"bought/battery$", r"^Out: throttle shut", (r"^Pod, full size", r"Detail: pod across"), False, ("battery",)),
     "motor": ("propulsion", r"bought/motor$", r"^Bolt the motor to its plate", (r"^Pod, full size", r"Detail: propeller"), False, ("motor-choice", "motor-tilt", "motor")),
     "motor_bolts": ("propulsion", r"bought/motor_bolts", r"^Turn one M2 x 4 bolt", (r"^Pod, full size",), False, ()),
     "propeller": ("propulsion", r"propeller/", r"^Propeller \(sheet", (r"Detail: propeller",), False, ("propeller",)),
-    "pod": ("body", r"(printed/(motor_|avionics_|wing_mount|root_block)|wiring/(wires|antenna_sleeve))", r"^Motor mount on the boom", (r"^Pod, full size", r"Detail: wing mount"), True, ("wing-mount",)),
+    "pod": ("body", r"(printed/(motor_|avionics_|battery_shelf|wing_mount|root_block)|bought/battery_plug|wiring/(brick_lead|cell_lead|antenna_sleeve))", r"^Motor mount on the boom", (r"^Pod, full size", r"Detail: wing mount"), True, ("wing-mount",)),
     "pod_shell": ("body", r"printed/pod_", r"^Shell, bottom half", (r"^Pod, full size", r"Detail: pod across"), False, ()),
     "boom": ("body", r"boom/", r"^Boom: ", (r"General arrangement",), True, ("boom", "tail-arm")),
     "glue": ("allowance", r"(brace|fastening)/", r"^Join, standing", (r"Mass and CG", r"Detail: root joint"), False, ("glue", "brace")),
     "ballast": ("allowance", r"$^", r"^Only if the slide runs out", (), False, ("cg",)),
 }
+SMALL_PARTS = hw.wing_screws_mass + hw.pod_fastenings_mass + hw.boom_glue_mass  # [kg] As `feather.mass` has them in its glue
 BUZZARD, AVIATION = ("https://www.buzzardmodels.com/4gram1spro-brick", "its seller’s page"), ("https://www.modelaviation.com/balsa", "balsa’s grades")
 
 
@@ -80,8 +81,8 @@ def _texts(params: dict, page: dict) -> dict:
         "motor_bolts": ("Four M2 × 4 pan-head screws of steel that hold the motor on its plate.", "weighed", "Weighed: 0.075 g each", None, 0.05, "Another make’s heads (judged)", None),
         "propeller": (f"Two folding blades, {inches[0]:.3g} × {inches[1]:.3g} in{named}, on steel pins in one print that is spinner, yoke and hub, glued on the motor’s shaft. The blades fold back in the glide.", "judged",
                       f"The blades’ {1e3 * hinged:.1f} g are HyperFlight’s listed 1.8 g for a pair of 5.5 × 3.3 in, in proportion to the area, as no seller gives a smaller pair’s mass; the print, its pins and its glue are computed", None, 0.10, "A moulded pair this small may weigh a few tenths of a gram more or less. Weigh it", None),
-        "pod": ("What holds the motor, the electronics and the wing on the boom, and the wires between them. Five prints: the motor’s plate and its mount, the tray for the brick and the cell, the pylon under the wing, and the block inside the wing that the pylon is screwed to.", "computed", f"An earlier set of prints, with {1e3 * hw.mounts_growth_mass:.1f} g for a taller pylon and its block, a slot for this cell, and 0.85 g of wires and plugs (judged)", None, *foamed),
-        "pod_shell": (f"The printed fairing round the motor’s mount, the brick and the cell, in foamed PLA, {mm(shell, 1)} thick, in two halves with a tail cone and a hatch below.", "computed", f"Its outer area times {mm(shell, 1)} of {hw.lw_pla_density:.0f} kg/m³, and {1e3 * hw.pod_shell_fittings_mass:.1f} g of lips and tongues", None, *foamed),
+        "pod": ("What holds the motor, the electronics and the wing on the boom, and the wires between them. Six prints: the motor’s plate and its mount, the tray for the brick, the shelf over it for the cell, the pylon under the wing, and the block inside the wing that the pylon is screwed to.", "computed", f"An earlier set of prints, with {1e3 * hw.mounts_growth_mass:.1f} g for a taller pylon and its block, a shelf for this cell, and {1e3 * hw.pod_wires_mass:.2f} g of wires and plugs (judged)", None, *foamed),
+        "pod_shell": (f"The printed fairing round the motor’s mount, the brick and the cell, in foamed PLA, {mm(shell, 1)} thick, in two halves with a tail cone, and a hatch on top for the cell.", "computed", f"Its outer area times {mm(shell, 1)} of {hw.lw_pla_density:.0f} kg/m³, and {1e3 * hw.pod_shell_fittings_mass:.1f} g of lips and tongues", None, *foamed),
         "boom": (f"A Skyshark Zero Air tapered carbon tube, as sold {1e3 * hw.boom_length_max:.0f} mm long, {mm(hw.boom_outer_diameter_front, 1)} across in front and {mm(hw.boom_outer_diameter_rear, 1)} at the tail.", "weighed", "Weighed: 7.0 g for the whole tube. Its maker gives 7.5 g, kite shops 6.8 to 7", ("https://www.skysharktubes.com/pt-series.html", "its maker’s page"), 0.03, "Between one tube and the next, by what the shops list", None),
         "glue": ("What the parts above leave out, as a builder can expect it: glue, the joint of the wing’s halves, screws and small parts, tape. It is not a margin for surprises: none is added.", "judged", f"Judged: {100 * hw.wing_glue_fraction[params['wing_construction']]:.0f}% of the wing’s parts for glue (some six joints a rib of 10 mg each), and allowances for the joint and for the small parts", None, 0.40, "An allowance for what is not drawn is the least sure of all (judged)", None),
         "ballast": ("Lead in the nose. The optimizer may add it, and has left it at nothing.", "computed", "The optimizer’s own variable", None, 0.0, "", None),
@@ -99,7 +100,7 @@ def _pieces(params: dict, page: dict, mine: dict) -> dict:
     return dict(
         pod=[*drawn, ("more in the model than in the CAD", mass["pod"] - sum(m for _, m, _ in drawn), False)],
         glue=[("glue in the wing", wing * hw.wing_glue_fraction[kind], False), ("the joint of the wing’s halves, and its tips", hw.wing_joint_mass[kind], False),
-              ("small parts of pod and tail, and their glue", hw.airframe_extras_mass, False), ("tape where it touches the ground", hw.wear_tape_mass, False)],
+              ("small parts of pod and tail, and their glue", SMALL_PARTS, False), ("tape where it touches the ground", hw.wear_tape_mass, False)],
         vtail=[("core", area * core, True), ("skins, with their resin", area * skins, True), ("hinge tape and glue", area * hw.vtail_fittings_areal_density, False)],
         propeller=[("propeller_blades", hinged, True), ("spinner_yoke", mass["propeller"] - hinged, True)],
         wing_dbox=[("sheet", mass["wing_dbox"] - sealer, True), ("dope", sealer, False)],
@@ -133,8 +134,8 @@ def sold_as(row: dict, stock: list) -> list:
                  abs(float((t := re.search(r" ([\d.]+) (mm|um)", r["parts"]))[1]) * (1e-3 if t[2] == "um" else 1) - n) < 0.006]
     elif row["kind"] == "printed":
         found = [k for k, r in enumerate(stock) if r["parts"] == f"{row['material']} filament"]
-    elif row["parts"] == "wires":
-        found = [k for k, r in enumerate(stock) if r["parts"].startswith(("hook-up wire", "plug and lead"))]
+    elif row["parts"] in ("brick_lead", "cell_lead"):
+        found = [k for k, r in enumerate(stock) if r["parts"].startswith("hook-up wire")]
     else:
         found = [k for k, r in enumerate(stock) if (name := r["parts"].removesuffix(", a pair")) in what or name.startswith(row["material"]) and what.removeprefix(row["material"] + " ") in name]
     return found
@@ -190,7 +191,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     sealer, tabs = 1e-3 * pk["totals"]["sealer_g"], 1e-3 * (pk["totals"]["cad_as_cut_g"] - pk["totals"]["cad_flown_g"] + pk["totals"]["sealer_g"])
     at = lambda q: (q["x"], 0, q["z"])  # noqa: E731
     undrawn = [(sealer, at(by["wing_dbox"]["cad"])), (-tabs, at(by["wing_ribs"]["cad"])), (left["glue in the wing"], wing), (max(hw.wing_joint_mass[params["wing_construction"]] - brace, 0), (params["wing_chords"][0] / 2, 0, 0)),
-               (max(hw.airframe_extras_mass - small, 0), (middle, 0, geo.boom_z)), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z)), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
+               (max(SMALL_PARTS - small, 0), (middle, 0, geo.boom_z)), (hw.wear_tape_masses["tail"], (params["x_tail"], 0, geo.boom_z)), (hw.wear_tape_masses["tips"], (tip, 0, by["wing_trailing_edge"]["z"])),
                (pieces["vtail"][2][1] - sum(1e-3 * r["mass_total_g"] for _, r in flown if r["group"] == "hinge"), at(by["vtail"])), (max(by["linkages"]["mass"] - by["linkages"]["cad"]["mass"], 0), at(by["linkages"]["cad"]))]
     drawn = _sum([(q["cad"]["mass"], at(q["cad"])) for q in items if q["cad"]] + undrawn)
     balance = sequence.balance(params)
@@ -201,7 +202,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     rows = {r[0]: r[2] for r in pk["what_if"]}
     return dict(
         groups=GROUPS, items=items, band=dict(mass=band[0], x=band[1]), inertia={k: float(getattr(masses, k)) for k in ("Ixx", "Iyy", "Izz", "Ixz")},
-        cad=dict(mass=drawn[0], x=drawn[1][0], z=drawn[1][2], shifts=shifts[:4], slide=1e-3 * np.array(balance["slide"]), per_slide=balance["per_slide"], cell=geo.battery_slide),
+        cad=dict(mass=drawn[0], x=drawn[1][0], z=drawn[1][2], shifts=shifts[:4], slide=1e-3 * np.array(balance["slide"]), per_slide=balance["per_slide"], cell=geo.battery_room),
         moves=[dict(where=where, x=x, shift=1e-3 * (x - cg[0]) / (total + 1e-3), ballast=(x - cg[0]) / (cg[0] - params["x_nose"])) for where, x in places], wing_chord=perf["wing_mac"],
         sink_per_gram=(rows["All-up mass +5 g"] - rows["All-up mass -3 g"]) / 8 if "All-up mass +5 g" in rows else None,
     )
