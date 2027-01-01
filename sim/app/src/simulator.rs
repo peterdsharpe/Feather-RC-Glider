@@ -410,7 +410,7 @@ impl Simulator {
         // From a hand as it is thrown; high up, in the glide of that speed
         let gliding = if height > 3.0 { airplane::trimmed_at(self.launch, 0.0, self.ground.as_ref(), &self.air, self.time) } else { None };
         self.airplane = gliding.unwrap_or_else(|| Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time));
-        self.assist = Assist::new(self.assist.help, self.assist.speed);
+        self.assist = self.assist.anew();
         self.shown.forget(usize::MAX);
         self.past.clear();
         self.cameras.launched(heading.to_radians());
@@ -469,13 +469,14 @@ impl Simulator {
         found.map_or(vec![], |(p, climb)| [p.x, p.y, climb].map(|v| v as f32).to_vec())
     }
 
-    /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s].
-    pub fn set_help(&mut self, level: u32, speed: f64) {
+    /// How the sticks are helped: 0 not at all, 1 what shakes is damped, 2 a bank and a speed are held, `speed` with the stick let go [m/s]. `gyro`: the sensitivity of the board's
+    /// stabilizer, which damps, 0 to 125.
+    pub fn set_help(&mut self, level: u32, speed: f64, gyro: f64) {
         let help = [Help::None, Help::Damped, Help::Held][level.min(2) as usize];
         if help != self.assist.help {
             self.assist = Assist::new(help, speed);
         }
-        self.assist.speed = speed;
+        (self.assist.speed, self.assist.gyro) = (speed, gyro);
     }
 
     /// What is drawn over the world: "air" (what rises and sinks), "wind", "forces", "trail".

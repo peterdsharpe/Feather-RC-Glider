@@ -19,13 +19,16 @@
 .fly .pfd .zones i { position: absolute; }
 .fly .pfd .line { display: flex; gap: 14px; justify-content: center; margin-top: 3px; color: var(--ink2); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .fly .pfd .line b { color: var(--ink); font-weight: 600; }
-.fly .rail { position: absolute; right: 10px; top: 10px; width: 276px; max-height: calc(100% - 20px); overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 6px; }
-.fly .pane > button { display: flex; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; padding: 5px 10px; font-size: 13px; font-weight: 600; text-align: left; }
-.fly .pane > button span { font-weight: 500; font-variant-numeric: tabular-nums; }
-.fly .pane > button::after { content: "+"; color: var(--ink3); font-weight: 400; } .fly .pane.open > button::after { content: "−"; }
-.fly .pane > button span { margin-left: auto; }
-.fly .pane:not(.open) > :not(button) { display: none; }
-.fly .pane p { margin: 0; padding: 2px 10px 8px; color: var(--ink2); font-size: 12px; line-height: 1.4; }
+.fly .rail { position: absolute; right: 10px; top: 10px; width: 276px; max-height: calc(100% - 20px); overflow: hidden auto; scrollbar-width: none; display: flex; flex-direction: column; gap: 4px; }
+.fly .rail.more { scrollbar-width: thin; padding-right: 12px; margin-right: -8px; } /* Not even the smallest diagrams fit */
+.fly .pane { position: relative; flex: none; }
+.fly .pane > button, .fly .chips button { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; padding: 2px 9px; font-size: 12.5px; line-height: 17px; font-weight: 600; text-align: left; white-space: nowrap; }
+.fly .pane > button span, .fly .chips button span { margin-left: auto; font-weight: 500; font-variant-numeric: tabular-nums; } .fly .pane > button span { color: var(--ink2); font-size: 12px; }
+.fly .pane > button::after { content: "−"; color: var(--ink3); font-weight: 400; } .fly .chips button::after { content: "+"; color: var(--ink3); font-weight: 400; }
+.fly .chips { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; flex: none; } .fly .chips button.glass { min-width: 0; border: 1px solid color-mix(in srgb, var(--rule) 60%, transparent); background: color-mix(in srgb, var(--bg) 80%, transparent); }
+.fly .rail [hidden] { display: none; }
+.fly .pane p { margin: 0; padding: 2px 10px 6px; color: var(--ink2); font-size: 12px; line-height: 1.4; }
+.fly .pane .zoom { position: absolute; left: 5px; top: 25px; display: flex; gap: 2px; } .fly .pane .zoom span { width: 6px; } .fly .pane .zoom button { min-width: 22px; padding: 0 5px; font-size: 12px; line-height: 18px; background: color-mix(in srgb, var(--bg) 75%, transparent); } .fly .pane .zoom button[aria-pressed=true] { background: color-mix(in srgb, var(--a) 30%, var(--panel)); }
 .fly .sticks { position: absolute; left: 10px; bottom: 10px; padding: 7px 9px 5px; color: var(--ink2); font-size: 11.5px; text-align: center; }
 .fly .sticks button { font-size: 12px; padding: 1px 7px; margin-top: 3px; }
 .fly .tell { position: absolute; left: 10px; top: 10px; width: min(330px, calc(100% - 300px)); display: grid; gap: 6px; justify-items: start; }
