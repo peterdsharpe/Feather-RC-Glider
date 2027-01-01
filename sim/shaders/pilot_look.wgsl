@@ -87,7 +87,7 @@ fn eye_light(v: Out) -> vec3f {
 
 @vertex fn vs_hair(v: Vertex) -> Out {
   var o = placed(v);
-  o.sun = sun_visibility_simple(o.rel, normalize(o.normal), vec2u(0u));
+  o.sun = sun_visibility_simple(o.rel, normalize(o.normal), vec2u(0u)) * cloud_light(o.rel) * terrain_shadow(o.rel);
   return o;
 }
 fn hair_light(v: Out, t: Strand) -> vec3f {
@@ -98,7 +98,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   n = normalize(n - way * dot(n, way));
   let across = cross(way, n);
   n = normalize(n + across * t.round_ * 0.5);
-  let sun = vec4f(sun_light(v.rel) * cloud_light(v.rel) * terrain_shadow(v.rel), v.sun);
+  let sun = vec4f(sun_light(v.rel), v.sun);
   let open = v.tint.a;
   let tint = v.tint.rgb * v.tint.rgb * (0.4 + 1.2 * t.tone);
   let h = normalize(l + view);
@@ -145,6 +145,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   if (v.kind == LASH) { return shown(v, vec3f(0.006, 0.005, 0.004) * sky_irradiance(vec3f(0.0, 0.0, 1.0)), lash(v, g)); }
   if (v.way.w == 0.5 && v.what.y > 0.9) { return shown(v, hair_light(v, Strand(1.0, 0.1, 0.0)) * 0.25, 1.0); }
   let t = strand(v, g);
+  if (t.cover < 0.04) { discard; }
   return shown(v, hair_light(v, t), t.cover);
 }
 // Clear lenses: a faint mirror of the sky, of a greenish coat, and the sun's glint
