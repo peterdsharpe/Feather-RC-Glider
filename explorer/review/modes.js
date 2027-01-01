@@ -70,13 +70,13 @@
     div.appendChild(box);
     const cell = () => box.appendChild(document.createElement('div'));
     const few = n ? [speeds[0], checked, 7] : speeds;
-    locus(cell(), { title: 'Lengthwise: the phugoid, and the short period far to its left', x: [-54, 6], y: [-0.9, 5.4], zeta: [0.9], lines: [ghost('short_period'), own('short_period'), own('phugoid')],
+    locus(cell(), { title: 'Longitudinal: the phugoid, and the short period far to its left', x: [-54, 6], y: [-0.9, 5.4], zeta: [0.9], lines: [ghost('short_period'), own('short_period'), own('phugoid')],
       marks: [['short_period', [speeds[0], 7], { only: 0 }], ['short_period', [7], { only: 1 }]], names: [[-33, 1.5, 'Short period'], [-3, 4.3, 'Phugoid'], [-14, 4.9, 'without the air’s mass', t.ink3]] });
-    locus(cell(), { title: 'Lengthwise, closer: the phugoid', x: [-1.65, 1.05], y: [-0.25, 3.5], zeta: [0.1, 0.3, 0.5], lines: [light('phugoid'), own('phugoid')].filter(Boolean),
+    locus(cell(), { title: 'Longitudinal, closer: the phugoid', x: [-1.65, 1.05], y: [-0.25, 3.5], zeta: [0.1, 0.3, 0.5], lines: [light('phugoid'), own('phugoid')].filter(Boolean),
       marks: [['phugoid', few, { dx: 20, dy: 0 }]], names: [[0.52, 0.5, 'grows', t.b]] });
-    locus(cell(), { title: 'Sideways: the roll mode, far to the left of the others', x: [-212, 14], y: [-1.3, 9], zeta: [], lines: [ghost('roll_subsidence'), own('roll_subsidence'), own('dutch_roll'), own('spiral')],
+    locus(cell(), { title: 'Lateral: the roll mode, far to the left of the others', x: [-212, 14], y: [-1.3, 9], zeta: [], lines: [ghost('roll_subsidence'), own('roll_subsidence'), own('dutch_roll'), own('spiral')],
       marks: [['roll_subsidence', n ? [7] : [speeds[0], ms.speed, checked], {}]], names: [[-52, 2, 'Roll'], [-150, 1.2, 'Roll, without the air’s mass', t.ink3], [-26, 6, 'Dutch roll'], [-6, -0.8, 'Spiral']] });
-    locus(cell(), { title: 'Sideways, closer: Dutch roll and spiral', x: [-8.6, 1.2], y: [-0.6, 7.6], zeta: [0.3, 0.5, 0.7], lines: [light('dutch_roll'), own('dutch_roll'), light('spiral'), own('spiral')].filter(Boolean),
+    locus(cell(), { title: 'Lateral, closer: Dutch roll and spiral', x: [-8.6, 1.2], y: [-0.6, 7.6], zeta: [0.3, 0.5, 0.7], lines: [light('dutch_roll'), own('dutch_roll'), light('spiral'), own('spiral')].filter(Boolean),
       marks: [['dutch_roll', few, { dx: 20, dy: -4 }], ['spiral', [speeds[0]], {}], ['spiral', [7], {}]], names: [[-5.4, 6.9, 'Dutch roll'], [-0.6, 1.3, 'Spiral'], [0.62, 2.6, 'grows', t.b]] });
   }
 
