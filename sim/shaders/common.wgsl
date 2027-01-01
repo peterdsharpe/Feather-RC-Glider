@@ -21,7 +21,7 @@ struct Globals {
   clock: vec4f,             // Time [s, wraps at 4096], frame number (wraps at 65536), hour, day of the year
   wind: vec4f,              // Mean wind at 10 m, x and y [m/s]; the gusts' rms; side of the wind map [m]
   weather: vec4f,           // Cloud cover, cloud base [m, world z], visibility [m], sun's elevation [rad]
-  wind_map: vec4f,          // The wind map's lower left corner, world x and y [m]; the light's gain by night (night_gain)
+  wind_map: vec4f,          // The wind map's lower left corner, world x and y [m]; the light's gain by night (night_gain); the shadow cascades that this frame draws, a bit each
   cascades: array<mat4x4f, 4>, // rel to each shadow cascade's clip, xy and depth
   cascade_far: vec4f,       // To what distance each goes [m]
   cascade_texel: vec4f,     // Size of each one's texel on the ground [m]
