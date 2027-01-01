@@ -89,8 +89,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         mass_props["pod"] = point(mounts, (x_nose + params["wing_chords"][0]) / 2)
     mass_props["pod_shell"] = point(
         hw.lw_pla_density * hw.pod_shell_thickness * geo.pod_wetted_area(params) + (hw.pod_shell_fittings_mass if ours else 0.0),
-        x_nose + 0.427 * pod["end"],  # Its centroid in the CAD, with its lips and tongues
-        z=(pod["z_top"] + pod["z_bottom"]) / 2 - 0.7e-3,
+        x_nose + 0.421 * pod["end"],  # Its centroid in the CAD, with its lips and tongues
+        z=(pod["z_top"] + pod["z_bottom"]) / 2 - 0.4e-3,
     )
 
     ### Boom: a tapered tube from the motor mount's socket to the tail, balanced as its wall thickens

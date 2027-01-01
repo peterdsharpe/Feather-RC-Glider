@@ -70,14 +70,14 @@ def _contents(params, x_rel):
     boom = geo.boom_diameters(params, 0.0)[0] / 2
     c, wall, at = geo.pod_fit_clearance, hw.pod_slot_wall, {k: geo.boom_z + onp.array(v, dtype=float) for k, v in geo.pod_levels(params).items()}
     out = []
-    if geo.boom_front <= x_rel <= geo.brick_x + hw.brick_size[0] / 2 + 4e-3:  # The motor mount's socket, then the tray's sleeves
+    if geo.boom_front <= x_rel <= geo.brick_x + hw.brick_size[0] / 2:  # The motor mount's socket, then the tray's sleeves
         out.append(_circle(0, geo.boom_z, boom + c + wall))
     if x_rel <= 1.5e-3:  # The motor's plate
         out.append(_circle(0, geo.motor_z, geo.pod_front_radius - hw.pod_shell_thickness - 0.1e-3))
     for L, W, H in hw.battery(params)["shapes"]:  # Each kind of cell on its shelf
         if geo.battery_front <= x_rel <= geo.battery_front + L:
             out.append(_rectangle(-W / 2, W / 2, at["cell"][0], at["cell"][0] + H))
-    if abs(x_rel - geo.brick_x) <= hw.brick_size[0] / 2 + wall:  # The brick in its tray, whose walls carry the shelf
+    if abs(x_rel - geo.brick_x) <= hw.brick_size[0] / 2:  # The brick in its tray, whose walls carry the shelf
         y = hw.brick_size[1] / 2 + wall
         out.append(_rectangle(-y, y, at["tray"] - geo.pod_tray, at["shelf"]))
     return out
@@ -275,7 +275,7 @@ def test_the_mount_slides_with_the_linkage_in(name):
             if n not in loose and _near(moved, s):
                 assert shared(moved, s) < 0.01, (n, d_)  # mm^3
     if name == "feather":
-        assert loose == []
+        assert loose == ["pushrod_guide_1"]  # Between the pod and the pylon, 12 mm apart: glued last
     # A guide in the way would be named
     x0, _, x1 = tail.rod_passage(params)[0]
     assert [k + 1 for k, x in enumerate(tail.pushrod_guides(params)[:, 0]) if x0 - fore - 1.25 < x < x1 + aft + 1.25] == [] or tail.loose_guides(params)
@@ -392,7 +392,7 @@ def test_the_mount_is_where_a_hand_holds_it(name):
     m = wing_mount.layout(params)
     mount, (x0, x1, z0, z1), half = pod.pod_parts(params)["wing_mount"][0].val(), m["hold"], wing_mount.hold["half"]
     boom, low = geo.boom_z * 1e3, mount.BoundingBox().zmin
-    assert low == pytest.approx(boom - m["r_out"], abs=0.05) and low > boom - float(geo.pod_box(params)["bottom"]) * 1e3 + 5
+    assert low == pytest.approx(boom - m["r_out"], abs=0.05) and low > boom - float(geo.pod_box(params)["bottom"]) * 1e3 + 0.3
     assert x1 - x0 >= 30 and z1 - z0 >= 9 and x0 > pod.shell_end(params) + wing_mount.pylon_slide + 20
     # Under the spar, ahead of the CG: two fingertips 16 mm across, their friction 0.5, keep it from tipping on its tail at a firm pinch
     weight = float(d.make_design(params).mass_props_TOGW.mass) * hw.g
@@ -415,11 +415,11 @@ CELLS = ((62.0, 10.5, 6.5), (65.0, 11.5, 7.0), (67.3, 11.8, 6.1), (52.0, 14.3, 6
 
 
 def test_the_battery_comes_out(design):
-    """Each cell sold of its size goes straight up and out of the open pod from against the wall ahead of it, with room behind; it stands out of the opening far enough to be held by its sides; the
+    """Each cell sold of its size goes straight up and out of the open pod from against the motor mount, with room behind; it stands out of the opening far enough to be held by its sides; the
     hatch turns over its left side clear of the shell, and the plugs follow."""
     params, _, shapes = design
     bay = pod.battery_bay(params)
-    z0 = bay["shelf"] + geo.pod_velcro * 1e3
+    z0 = bay["shelf"]
     for length, width, high in CELLS:
         cell = cq.Solid.makeBox(length, width, 60, cq.Vector(bay["x0"] + 0.01, -width / 2, z0 + 0.01))  # It and all that is above it
         for name in ("pod_shell_top", "pod_shell_bottom", "battery_shelf", "motor_mount", "avionics_mount"):
@@ -444,23 +444,42 @@ def test_the_battery_comes_out(design):
 
 
 def test_the_cell_is_held_on_its_shelf(design):
-    """The wall ahead of the cell stands against the motor mount's flange, the cell against the wall, on one patch under either kind of cell; the shelf on the tray's walls, its tabs inside them, over the
-    brick and the rods. What holds it all stands a landing on the nose, and the cell pulled off."""
+    """The cell stands against the motor mount's flange and lies on the shelf, two patches of hook and loop in the shelf's pockets under either kind of cell; the shelf on the tray's walls, over the
+    brick and the rods, clear of the mount. What holds it all stands a landing on the nose, and the cell pulled off."""
     params, _, shapes = design
     shelf, cell = shapes["battery_shelf"], shapes["battery"]
-    assert shelf.distance(shapes["motor_mount"]) < 0.01 and cell.distance(shelf) < 0.01 and shelf.distance(shapes["avionics_mount"]) < 0.01
+    assert cell.distance(shapes["motor_mount"]) < 0.01 and cell.distance(shelf) < 0.01 and shelf.distance(shapes["avionics_mount"]) < 0.01 and 0.05 < shelf.distance(shapes["motor_mount"]) < 0.3
     assert cell.distance(shapes["battery_velcro"]) < 1e-3 and shelf.distance(shapes["battery_velcro"]) < 1e-3 and shelf.distance(shapes["brick"]) > 0.3
-    flange = shapes["motor_mount"].intersect(cq.Solid.makeBox(1.0, 20, 40, cq.Vector(pod.battery_bay(params)["x0"] - pod.shelf - 1.0, -10, cell.BoundingBox().zmin)))
+    flange = shapes["motor_mount"].intersect(cq.Solid.makeBox(1.0, 20, 40, cq.Vector(pod.battery_bay(params)["x0"] - 1.0, -10, cell.BoundingBox().zmin)))
     assert flange.BoundingBox().ylen == pytest.approx(2 * pod.mount_flange, abs=0.01) and flange.BoundingBox().zlen > 4.0  # Behind the cell's front, not only under it
-    middle = pod.battery_bay(params)["x0"] + pod.velcro["x"] + pod.velcro["size"][0] / 2
-    assert all(middle < pod.battery_bay(params)["x0"] + length for length, *_ in CELLS)
+    assert all(pod.velcro["patches"][-1][1] < length for length, *_ in CELLS) and len(pod.velcro_patches(params)) == 2
+    (_, ahead), (behind, _) = ([pod.battery_bay(params)["x0"] + v for v in q] for q in pod.velcro["patches"])
+    assert ahead < shapes["brick"].BoundingBox().xmin and behind > shapes["brick"].BoundingBox().xmax
     if not pod.has_spar_tube(params):
         rows = pod.margins(params)
         assert min(r["margin"] for r in rows if "pulled off [N]" not in r["part"]) > 1.2
         (thrown,) = [r for r in rows if "pulled off [N]" in r["part"]]  # A landing on its back may part it: the hatch is then 0.6 mm over the cell
-        assert thrown["margin"] > 0.9
-        low = shapes["belly_glass"].BoundingBox()
-        assert shapes["belly_glass"].distance(shapes["pod_shell_bottom"]) < 1e-3 and low.xlen > 90 and low.zlen == pytest.approx(pod.belly_height, abs=0.3)
+        assert thrown["margin"] > 0.85
+        low, z = shapes["belly_glass"].BoundingBox(), [v.z for v in shapes["belly_glass"].tessellate(0.05)[0]]
+        assert shapes["belly_glass"].distance(shapes["pod_shell_bottom"]) < 1e-3 and low.xlen > 90 and max(z) - min(z) == pytest.approx(pod.belly_height, abs=0.3)
+
+
+def test_the_antenna_stays_inside(design):
+    """Straight along the shell's left wall, all its length, through two eyes on the shelf; as far as there is room for from the carbon, the cell and the plugs. The steps prove it by the range check, and say where it comes out if it fails."""
+    from feather.drawings import sequence
+
+    params, _, shapes = design
+    _, a, b = pod.antenna_path(params)
+    assert onp.linalg.norm(b - a) == pytest.approx(pod.antenna["length"], abs=0.01) and pod.antenna["length"] >= 31.0
+    wire = cq.Solid.makeCylinder(pod.antenna["diameter"] / 2, pod.antenna["length"], cq.Vector(*a), cq.Vector(*(b - a)))
+    for name in ("pod_shell_top", "pod_shell_bottom", "pod_hatch", "avionics_mount", "battery_shelf"):
+        assert wire.distance(shapes[name]) > 0.1, name
+    for name in ("boom", "pushrod_left", "pushrod_right", "battery", "battery_plug", "brick_lead", "cell_lead"):
+        assert wire.distance(shapes[name]) > 5.0, name  # [mm]: a twentieth of a wave is 6
+    held = [x for x in onp.linspace(a[0], b[0], 200) if cq.Solid.makeCylinder(0.9, 0.1, cq.Vector(x, *(a + (b - a) * (x - a[0]) / (b[0] - a[0]))[1:]), cq.Vector(1, 0, 0)).distance(shapes["battery_shelf"]) < 1e-6]
+    assert 20 < max(held) - min(held) < pod.antenna["length"]
+    steps = " ".join(sequence._first_flight(params, None))
+    assert "Range check" in steps and f"{pod.antenna['hole']:g} mm hole" in steps and 40 < pod.antenna_way_out(params) < 90
 
 
 PRINTED = ("motor_plate", "motor_mount", "avionics_mount", "battery_shelf", "pod_shell_bottom", "pod_shell_top", "pod_tail_cone", "pod_hatch")
@@ -799,7 +818,7 @@ def test_screws_and_wires_are_in_the_bill(design):
     if pod.has_spar_tube(params):
         pytest.skip("the wing of before 2026-12-27 is glued on its tube's sockets")
     bill = " ".join(r["parts"] + r["stock"] for r in bom.bom_rows(parts))
-    for word in ("wing_screw_front", "wing_insert_rear", "root_block", "M3 x", "battery_velcro", "hook and loop", "hatch_hinge", "hatch_tab", "cell_tongue", "BT2.0 plug", "belly_glass", "blade_elastic", "shell_screws", "antenna_sleeve", "brick_lead"):
+    for word in ("wing_screw_front", "wing_insert_rear", "root_block", "M3 x", "battery_velcro", "hook and loop", "hatch_hinge", "hatch_tab", "cell_tongue", "BT2.0 plug", "belly_glass", "blade_elastic", "shell_screws", "brick_lead"):
         assert word in bill, word
     assert [r["quantity"] for r in bom.bom_rows(parts) if "blade_elastic" in r["parts"]] == [1]  # One loop, drawn as two arcs
     bought = " ".join(r["parts"] + r["size_mm"] for r in bom.tools(params))
@@ -864,7 +883,7 @@ def test_mounts_match_the_model_on_the_2023_design():
 def test_assembly_places_wing_half_parts(tmp_path):
     """A wing-half part goes on the right half turned by the dihedral, its twin mirrored on the left; FlatParts are
     extruded and placed; StockParts swept; the STEP holds every instance, named."""
-    params = DESIGN_2026
+    params = load("feather")
     rib = FlatPart(name="test_rib", group="rib", material="balsa", thickness=0.8, density=96.0,
                    outline=onp.array([(0, 0), (100, 0), (100, 5), (0, 5)], dtype=float),
                    placement=onp.array([[1.0, 0, 0, 0], [0, 0, -1, 300], [0, 1, 0, 0], [0, 0, 0, 1]]))

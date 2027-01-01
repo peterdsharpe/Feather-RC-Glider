@@ -544,10 +544,10 @@ def test_build_sequence(name):
     # The first flight, by the design's own numbers, and the page's limits
     last, t, lim, first = part["First flight"][1], sequence.trim_clicks(params, perf), sequence.flight_limits(params, perf), sequence.first_trim(params, perf)
     v, LD = first["speed"], first["LD"]
-    assert len(last) == (19 if leans else 16) and 1.2 * perf["speed"] < v < lim["checked"] and f"at {v:.1f} m/s" in last[6] and f"most {v / 2:.1f} m/s" in last[4]
-    assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[12] and f"never over {lim['never']:.1f}" in last[12]
-    assert f"{(1 - sequence.WIND) * v:.1f} in the most wind" in last[6] and f"{sequence.HAND * LD:.0f} m ahead, {(1 - sequence.WIND) * sequence.HAND * LD:.0f} in that wind" in last[6]  # The air meets it as fast in both
-    quick, slow = (float(q) for q in re.search(r"Pass: ([\d.]+) to ([\d.]+) s, twice", last[7]).groups())  # The speed is timed, not guessed
+    assert len(last) == (20 if leans else 17) and 1.2 * perf["speed"] < v < lim["checked"] and f"at {v:.1f} m/s" in last[7] and f"most {v / 2:.1f} m/s" in last[5]
+    assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[13] and f"never over {lim['never']:.1f}" in last[13]
+    assert f"{(1 - sequence.WIND) * v:.1f} in the most wind" in last[7] and f"{sequence.HAND * LD:.0f} m ahead, {(1 - sequence.WIND) * sequence.HAND * LD:.0f} in that wind" in last[7]  # The air meets it as fast in both
+    quick, slow = (float(q) for q in re.search(r"Pass: ([\d.]+) to ([\d.]+) s, twice", last[8]).groups())  # The speed is timed, not guessed
     assert 0.9 * v < sequence.MARKS / slow < v < sequence.MARKS / quick < 1.1 * v and 0.1 < t["step"] < 0.5
 
 

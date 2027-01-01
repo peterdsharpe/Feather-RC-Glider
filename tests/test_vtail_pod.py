@@ -112,9 +112,9 @@ def test_pod_holds_the_cell(capacity_mAh):
     boom = float(geo.boom_diameters(p, 0.0)[0])
     assert pod["width"] >= max(W, hw.brick_size[1])
     assert pod["z_bottom"] <= geo.boom_z - boom / 2 - hw.pod_slot_wall - hw.pod_shell_thickness + 1e-9
-    assert float(at["brick"][0]) >= boom / 2 + geo.pod_tray and float(at["shelf"]) - geo.pod_shelf > float(at["brick"][1]) and float(at["cell"][0]) > float(at["shelf"])
+    assert float(at["brick"][0]) >= boom / 2 + geo.pod_tray and float(at["shelf"]) - geo.pod_shelf > float(at["brick"][1]) and float(at["cell"][0]) == float(at["shelf"]) > float(at["pocket"]) > float(at["tray"])
     assert pod["z_top"] >= geo.boom_z + float(at["cell"][0]) + max(cell[2] for cell in cells) + hw.pod_shell_thickness
-    assert float(geo.battery_x(p)) - float(hw.battery(p)["size"][0]) / 2 == pytest.approx(geo.battery_front)  # Whatever the cell, against the one wall
+    assert float(geo.battery_x(p)) - float(hw.battery(p)["size"][0]) / 2 == pytest.approx(geo.battery_front)  # Whatever the cell, against the motor mount
     assert all(geo.battery_front + cell[0] + geo.battery_room <= pod["length"] + 1e-9 for cell in cells)
     assert geo.brick_x + hw.brick_size[0] / 2 <= pod["length"]
     if capacity_mAh == 150:  # Near the cells of 150 mAh sold (E-flite 37.5 x 12.2 x 5.5, Lectron Pro 38 x 12 x 7 mm)

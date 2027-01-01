@@ -272,8 +272,8 @@ def stock_to_buy(params, parts) -> list[dict]:
             total = sum(p.length() * copies(p) for p in found) + extra
             n = int(np.ceil(total / size))
             out.append((found[0].stock.partition(",")[0], f"{size:.0f} long", f"{use}: {total:.0f} in all", _with_spare(n) if stock == "music wire" else n))
-    if covers([p for p in flown if p.name in ("brick_lead", "cell_lead", "antenna_sleeve")]):
-        out.append(("hook-up wire, PVC, 1.2 mm across (26 AWG)", "300 long", "the leads, if the brick's or the motor's are short; its insulation is the antenna's sleeve", 1))
+    if covers([p for p in flown if p.name in ("brick_lead", "cell_lead")]):
+        out.append(("hook-up wire, PVC, 1.2 mm across (26 AWG)", "300 long", "the leads, if the brick's or the motor's are short", 1))
     ### What is printed, the jig too
     for material in dict.fromkeys(p.material for p in parts if getattr(p, "printed", False)):
         mine = covers([p for p in parts if getattr(p, "printed", False) and p.material == material])
