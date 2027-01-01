@@ -2,7 +2,7 @@
 Make the figures of the README, from the final design, designs/feather.json.
 
     uv run python make_figures.py               # figures/glide.png, mass.png and span.png: about 10 minutes, nearly all for the glides
-    uv run python make_figures.py <package>     # And figures/feather.jpg, from the 3D view of its design package (make_package.py)
+    uv run python make_figures.py <package>     # And from its design package (make_package.py): figures/feather.jpg, of its 3D view, and one-page.png, its first drawing
 
 span.png draws figures/span_sweep.csv, which says where it comes from. All have a white ground, to be read in GitHub's dark mode too.
 """
@@ -30,12 +30,12 @@ DRAG_ERROR = 1.2  # Of NeuralFoil on the wing's sections (judged: at these Reyno
 
 def glides() -> dict:
     """The trimmed glides over speed (`performance.speed_polar`): the final design in ordinary and very smooth air, and in ordinary air
-    with `DRAG_ERROR`; and the 2023 design's."""
-    feather, old = (d.load_params(DESIGNS / f"{name}.json") for name in ("feather", "design_2023"))
+    with `DRAG_ERROR`."""
+    feather = d.load_params(DESIGNS / "feather.json")
     out = dict(ordinary=performance.speed_polar(feather), smooth=performance.speed_polar(feather, n_crit=11.0))
     with performance.airfoil_error(feather, drag=DRAG_ERROR):
         out["more_drag"] = performance.speed_polar(feather)
-    return dict(out, old=performance.speed_polar(old))
+    return out
 
 
 def plot_glides(polars: dict, path: Path) -> None:
@@ -45,7 +45,6 @@ def plot_glides(polars: dict, path: Path) -> None:
     at = {k: (v[ok := np.isfinite(s)], s[ok]) for k, (v, s) in at.items()}
     v = np.linspace(max(at[k][0][0] for k in ("ordinary", "more_drag")), 4.75, 200)
     ax.fill_between(v, *(np.interp(v, *at[k]) for k in ("ordinary", "more_drag")), color=BLUE, alpha=0.18, linewidth=0)
-    ax.plot(*at["old"], color=GRAY, linewidth=1.8)
     ax.plot(*at["smooth"], "--", color=ORANGE, linewidth=1.8)
     ax.plot(*at["ordinary"], color=BLUE, linewidth=2.4)
     least = polars["ordinary"]["min_sink"]
@@ -58,7 +57,6 @@ def plot_glides(polars: dict, path: Path) -> None:
     name("Feather, ordinary air", "ordinary", 2.75, (0, -8), BLUE, va="top")
     name(f"with {DRAG_ERROR - 1:.0%} more airfoil drag", "more_drag", 4.1, (-8, 4), BLUE, ha="right", alpha=0.75)
     name("very smooth air", "smooth", 2.12, (-6, 22), ORANGE, ha="left")
-    name("2023 design (1 m span)", "old", 4.2, (0, -10), "#69717d", va="top")
     ax.set(xlim=(1.9, 4.75), ylim=(0, 0.95), xlabel="Airspeed [m/s]", ylabel="Sink rate [m/s]", title="Straight glides, trimmed, motor off (computed)")
     fig.savefig(path)
     plt.close(fig)
@@ -137,6 +135,14 @@ def plot_airplane(package: Path, path: Path) -> None:
     picture.resize((1600, round(1600 * picture.height / picture.width)), Image.LANCZOS).save(path, quality=88)
 
 
+def one_page(package: Path, path: Path) -> None:
+    """The package's first drawing, the airplane on one page, in the few grays that it has."""
+    from PIL import Image
+
+    sheet = Image.open(package / "drawings" / "sheet_01.png").convert("RGBA")
+    Image.alpha_composite(Image.new("RGBA", sheet.size, "white"), sheet).convert("L").quantize(16).save(path, optimize=True)
+
+
 def main(package: Path | None = None) -> None:
     FIGURES.mkdir(exist_ok=True)
     with plt.rc_context(STYLE):
@@ -145,6 +151,7 @@ def main(package: Path | None = None) -> None:
         plot_glides(glides(), FIGURES / "glide.png")
     if package:
         plot_airplane(package, FIGURES / "feather.jpg")
+        one_page(package, FIGURES / "one-page.png")
 
 
 if __name__ == "__main__":

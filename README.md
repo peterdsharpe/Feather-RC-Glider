@@ -10,6 +10,10 @@ motor, then glides with the propeller folded, on calm mornings and in weak therm
 **[The design's page](https://peterdsharpe.github.io/Feather-RC-Glider/)** has the airplane in 3D, the drawings, the CAD, the files to cut and
 print, the build in steps, and the analysis.
 
+![Feather on one page: front, top and side views with their dimensions, the wing's airfoil, and the main numbers](figures/one-page.png)
+
+This is the first of [the drawings](https://peterdsharpe.github.io/Feather-RC-Glider/drawings/drawings.pdf).
+
 | | |
 |---|---|
 | Span | 1.49 m along the wing, 1.45 m from tip to tip |
@@ -81,7 +85,7 @@ Key design constraints (`Settings` in
 
 ## How sure it is
 
-![Sink rate against speed: the final design with its uncertainty, in ordinary and very smooth air, and the 2023 design](figures/glide.png)
+![Sink rate against speed: the design with its uncertainty, in ordinary and very smooth air](figures/glide.png)
 
 | What | Why it is uncertain | What to do first |
 |---|---|---|
@@ -130,7 +134,7 @@ To go back to an older one, mark its release as the latest (`gh release edit <ta
 
 | Path | What it holds |
 |---|---|
-| [designs/](designs) | The final design, `feather.json`, with what the model computes for it (`.performance.json`), its settings (`.settings.json`), and the optimum it was made of, `feather_solved.json`, whose body stands 14 mm farther aft; and the 2023 design |
+| [designs/](designs) | The final design, `feather.json`, with what the model computes for it (`.performance.json`), its settings (`.settings.json`), and the optimum it was made of, `feather_solved.json`, whose body stands 14 mm farther aft |
 | [feather/](feather) | The model: geometry, hardware, mass, structure, propulsion, and the optimization problem ([design.py](feather/design.py)) |
 | [feather/analysis/](feather/analysis) | Analyses of a finished design: glides, stability, climb, structure, and checks against other methods |
 | [feather/cad/](feather/cad), [feather/drawings/](feather/drawings) | The CAD, in CadQuery, and the drawings |
@@ -141,16 +145,6 @@ To go back to an older one, mark its release as the latest (`gh release edit <ta
 
 The code can also model other ways to build the wing (covered on both sides, with a foam nose, or molded), which were
 compared before this one was chosen.
-
-## The 2023 design
-
-The first Feather had a span of 1 m, a wing of cast foam, and a printed V-tail. Two wings were cast in 3D-printed molds:
-one would not release cleanly, and the other got too much foam, which forced the mold open and made it heavy. By
-today's model, that design would weigh 73 g and sink at 0.34 m/s, more than the drawing's own estimates.
-
-![The 2023 design](docs/history/feather-2023.png)
-
-([One-page PDF](docs/history/feather-2023.pdf), and a [photo of the first casting](docs/history/2023-expanding-foam-attempt.jpg).)
 
 ## License
 

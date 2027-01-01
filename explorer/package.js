@@ -292,7 +292,10 @@
       ['Work', `about ${f(allHours, 0)} hours for the wing`],
     ])}<p>${tabLink('shape', 'See it in 3D')} · ${pk.simulator ? `${tabLink('fly', 'Fly it')} · ` : ''}${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')}</p></div></div>`);
     if (sizes()) block(el, sizes());
-    block(el, `<div class="two"><div><h2>Flying limits</h2>${facts(flyingLimits())}</div><div><h2>Test these first</h2>${facts(testFirst())}<p>${tabLink('assumptions', 'What else could be wrong')}</p></div></div>`);
+    // The airplane on one page: the first of the drawings
+    const [file, title] = pk.sheets[0];
+    block(el, `<div class="two onepage"><div><h2>On one page</h2><a href="${href(file)}"><img src="${href(file)}" alt="${esc(title)}: front, top and side views with their dimensions, the wing’s airfoil, and the main numbers"></a><p class="meta">The first of ${tabLink('drawings', 'the drawings')}. Click it to read it at full size.</p></div>
+      <div><h2>Flying limits</h2>${facts(flyingLimits())}<h2>Test these first</h2>${facts(testFirst())}<p>${tabLink('assumptions', 'What else could be wrong')}</p></div></div>`);
     if (otherWings()) block(el, otherWings());
   };
   // The limits that the optimizer pushed against

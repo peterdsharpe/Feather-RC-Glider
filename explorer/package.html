@@ -37,6 +37,8 @@ table.facts { min-width: 0; } table.facts th { white-space: nowrap; color: var(-
 details.more { border-top: 1px solid var(--rule); margin-top: 28px; padding-top: 10px; }
 details.more > summary { cursor: pointer; font-weight: 600; font-size: 17px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 36px; align-items: start; }
+@media (min-width: 901px) { .onepage { grid-template-columns: minmax(0, 11fr) minmax(0, 9fr); } }
+.onepage img { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--rule); border-radius: 8px; }
 @media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } }
 .top svg { display: block; width: 100%; height: auto; }
 .top text { font: 13px system-ui, "Segoe UI", Roboto, Arial, sans-serif; fill: var(--ink2); }
