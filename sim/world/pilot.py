@@ -697,7 +697,8 @@ def hands(parts, man, body, skin):
         rows = np.array([[middle + way * (h * half * (1 + (0.9 * max(np.cos(x), 0) ** 3 if steel else 0))) + (np.cos(x) * u + np.sin(x) * v) * (radius - 0.0002 + r * thick) for h, r in profile] for x in angle])
         tint = (0.46, 0.46, 0.47) if steel else (0.95, 0.62, 0.22)
         around = np.cross(rows[1, 2] - rows[0, 2], rows[0, 3] - rows[0, 2]) @ (rows[0, 2] - middle)
-        parts.sheet("metal", rows, tint=tint, number=0.3 if steel else 0.18, own=1.0, flip=around < 0)
+        smooth = np.array([[way * a + (np.cos(x) * u + np.sin(x) * v) * np.sqrt(1 - a * a) for a in (-1, -0.8, -0.3, 0.3, 0.8, 1)] for x in angle]).reshape(-1, 3)
+        parts.sheet("metal", rows, normal=smooth, tint=tint, number=0.3 if steel else 0.18, own=1.0, flip=around < 0)
         if steel:
             turn = np.stack([v, way, u], 1)
             if np.linalg.det(turn) < 0:
