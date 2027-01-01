@@ -13,7 +13,7 @@ from feather import geometry as geo
 from feather import hardware as hw
 
 ROOT = Path(__file__).resolve().parents[1]
-FINAL = ("feather", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one, its body 13 mm farther forward than it was solved, for the longer pod
+FINAL = ("feather", "A_gentle_small")  # Wing A, which Peter picked: the solve of 2026-12-30, and a smaller one, its body 25 mm farther forward than it was solved, for the longer pod
 
 
 BLADES = dict(propeller_diameter=4.7 * 0.0254, propeller_pitch=2.4 * 0.0254, propeller_chord=13e-3)  # Those chosen, on a design from before there was a choice
