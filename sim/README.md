@@ -32,6 +32,8 @@ gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run -
 The valley's files (`assets/world-*`) come from `world/`, on a machine with 32 GB of memory and 30 GB of disk: `python fetch.py` (17 GB from swisstopo, into `raw/`), then
 `heights.py`, `materials.py`, `clumps.py`, `colors.py`, `cover.py`, `stones.py` and `props.py`, in that order; they write to `out/` (`world.json` too: the origin from `heights.py`, the through road's axis from `cover.py`). Python needs geopandas, pyogrio,
 rasterio, scipy, scikit-image, numba, pillow (12 or later, for AVIF), opencv-python-headless and fast-simplification.
+The pilot (`assets/pilot*`) is Peter Sharpe, at his own request: `pilot_face.py` fits a head to his photos, `pilot_skin.py` takes its skin from them (both are given the photos' folder; the photos are
+in no repository), and `pilot.py` adds his body, clothes, hair and glasses (`pilot_hair.py`). They need mediapipe and matplotlib besides, 2 GB of memory and some ten minutes.
 The trees (`assets/plants-trees.bin.gz`): `trees.py`, ten minutes and 6 GB from swisstopo, format at its head; what they and the
 meadow look like has no files, it is grown when the simulator starts.
 

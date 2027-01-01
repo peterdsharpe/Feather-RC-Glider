@@ -1,5 +1,5 @@
-//! What stands on the ground but plants: houses, posts, walls, fences, cows, and the pilot with his things (sim/world/props.py), a group for each
-//! square of the land. The pilot turns after the airplane, and the ribbon on its rod flies in the wind that blows there.
+//! What stands on the ground but plants: houses, posts, walls, fences, cows, and the pilot's things (sim/world/props.py), a group for each square of the
+//! land. The ribbon on its rod flies in the wind that blows there.
 
 use glam::{DMat4, DVec3, Mat4, Vec3, Vec3Swizzles, Vec4, Vec4Swizzles};
 
@@ -15,10 +15,7 @@ pub const SHADERS: &[Source] = &[OPAQUE, SHADOW];
 const OPAQUE: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "props.wgsl", "props_opaque.wgsl");
 const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "props.wgsl", "props_shadow.wgsl");
 
-/// Where the pilot's head turns, and the tip of the ribbon's rod (sim/world/pilot.py and `camp` in props.py) [m].
-const NECK: f64 = 1.559;
-/// How near his head must be for its finer mesh [m]: at 12 the coarser one's edges are 2 pixels long.
-const FINE: f32 = 12.0;
+/// The tip of the ribbon's rod (`camp` in sim/world/props.py) [m].
 const ROD: DVec3 = DVec3::new(3.0, 5.0, 1.88);
 /// Bytes of a vertex and of an instance's place: `Place` in shaders/props.wgsl, at the uniform's own steps.
 const VERTEX: usize = 28;
@@ -44,7 +41,7 @@ struct Cow {
 }
 
 struct Group {
-    /// 0: where it was made; 1 to 3: the pilot, his head, the ribbon; none: a cow, drawn once for each.
+    /// 0: where it was made; 1: the ribbon; none: a cow, drawn once for each.
     place: Option<u32>,
     first: u32,
     /// Indices of things as large as each of `SIZES`, the first ones of the group's; the first number is of them all.
@@ -54,8 +51,6 @@ struct Group {
     seen: bool,
     /// Distance to the camera [m].
     far: f32,
-    /// Whether it is the finer one of two.
-    fine: bool,
     /// In which shadow cascades some of it falls.
     shades: [bool; 4],
 }
@@ -85,10 +80,7 @@ pub struct Props {
     /// The groups by their distance.
     order: Vec<usize>,
     cows: Vec<Cow>,
-    heading: f64,
-    gaze: f64,
     air: Vec4,
-    before: Option<[DMat4; 3]>,
     /// The ground's height at the rod [m].
     rod: f64,
     /// Size at 1 m of the smallest thing that is drawn, and in each shadow cascade [m].
@@ -111,14 +103,13 @@ fn read(file: &[u8]) -> Option<Parts<'_>> {
             let float = |k: usize| number(row + 24 + 4 * k).map(f32::from_bits);
             let name = std::str::from_utf8(file.get(row..row + 16)?).ok()?.trim_end_matches('\0');
             Some(Group {
-                place: if name.starts_with("cow") { None } else { Some(["", "pilot", "head", "ribbon"].iter().position(|n| *n == name.trim_end_matches(" far")).unwrap_or(0) as u32) },
+                place: if name.starts_with("cow") { None } else { Some((name == "ribbon") as u32) },
                 first: number(row + 16)?,
                 counts: [number(row + 20)?; 9],
                 low: Vec3::new(float(0)?, float(1)?, float(2)?),
                 high: Vec3::new(float(3)?, float(4)?, float(5)?),
                 seen: false,
                 far: 0.0,
-                fine: !name.ends_with(" far"),
                 shades: [false; 4],
             })
         })
@@ -144,7 +135,7 @@ impl Props {
         let file = assets.take("world-props.bin").unwrap_or_default();
         let (vertices, indices, groups, cows) = read(&file).unwrap_or((&[0; VERTEX], &[0; 4], vec![], vec![]));
         let place = gpu.layout("place", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::UNIFORM_AT]);
-        let places = gpu.empty_buffer("places", (4 + cows.len() as u64) * PLACE, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
+        let places = gpu.empty_buffer("places", (2 + cows.len() as u64) * PLACE, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let size = std::num::NonZeroU64::new(size_of::<Place>() as u64);
         let group = gpu.group("place", &place, &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &places, offset: 0, size })]);
         let attributes = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Float32x2, 3 => Unorm8x4, 4 => Uint8x4];
@@ -165,10 +156,7 @@ impl Props {
             order: (0..groups.len()).collect(),
             groups,
             cows,
-            heading: 1.0,
-            gaze: 0.0,
             air: Vec4::ZERO,
-            before: None,
             pixel: 0.0,
             texels: [0.0; 4],
             rod: assets.ground.as_deref().map_or(0.0, |g| flight::Ground::height(g, ROD.x, ROD.y)),
@@ -187,34 +175,13 @@ pub(crate) fn within(sides: &[Vec4; 4], eye: Vec3, low: Vec3, high: Vec3) -> boo
     !sides.iter().any(|p| p.dot((Vec3::select(p.xyz().cmpgt(Vec3::ZERO), high, low) - eye).extend(1.0)) < 0.0)
 }
 
-/// Goes toward an angle by at most a step [rad], the short way.
-fn turn_to(from: f64, to: f64, most: f64) -> f64 {
-    from + ((to - from + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI).clamp(-most, most)
-}
-
 impl Layer for Props {
     fn name(&self) -> &'static str {
         "props"
     }
     fn prepare(&mut self, frame: &mut Frame) {
         let scene = frame.scene;
-        let (feet, throws) = scene.pilot;
-        let toward = scene.airplane.position - feet - DVec3::Z * NECK;
-        let (azimuth, up) = (toward.x.atan2(toward.y), toward.z.atan2(toward.x.hypot(toward.y)));
-        let faces = if toward.length() < 1.5 { throws } else { azimuth }; // In his hand it is beside him
-        let pace = if scene.camera.cut { f64::MAX } else { scene.dt };
-        // His eyes and head lead; the feet follow once the neck has turned far
-        let apart = turn_to(0.0, faces - self.heading, f64::MAX);
-        if apart.abs() > 0.5 || pace == f64::MAX {
-            self.heading = turn_to(self.heading, faces, 1.2 * pace);
-        }
-        self.gaze = turn_to(self.gaze, turn_to(0.0, azimuth - self.heading, 1.1), (3.0 * pace).min(9.0));
-        let body = DMat4::from_translation(feet) * DMat4::from_rotation_z(-self.heading);
-        let head = body * DMat4::from_translation(DVec3::Z * NECK) * DMat4::from_rotation_z(-self.gaze) * DMat4::from_rotation_x((0.75 * up).clamp(-0.5, 0.75));
-        let rod = DMat4::from_translation(ROD + DVec3::Z * self.rod);
-        let now = [body, head, rod];
         let eye = scene.camera.position;
-        let before = self.before.replace(now).filter(|_| !scene.camera.cut).unwrap_or(now);
         // The wind at the ribbon, from the map if it reaches there
         let at = (ROD.xy() - glam::DVec2::from_array(scene.wind_corner)) / (crate::scene::WIND_SIDE / crate::scene::WIND_MAP as f64);
         let side = crate::scene::WIND_MAP as f64 - 1.0;
@@ -233,9 +200,8 @@ impl Layer for Props {
             (self.air.z, self.air.w) = (0.0, 0.0);
         }
         let rel = |m: DMat4| (DMat4::from_translation(-eye) * m).as_mat4();
-        let still = rel(DMat4::IDENTITY);
-        let mut all = vec![Place { now: still, before: still, air: self.air, air_before }];
-        all.extend((0..3).map(|i| Place { now: rel(now[i]), before: rel(before[i]), air: self.air, air_before }));
+        let (still, rod) = (rel(DMat4::IDENTITY), rel(DMat4::from_translation(ROD + DVec3::Z * self.rod)));
+        let mut all = vec![still, rod].into_iter().map(|now| Place { now, before: now, air: self.air, air_before }).collect::<Vec<_>>();
         all.extend(self.cows.iter().map(|c| {
             let [air, air_before] = [self.air, air_before].map(|a| Vec4::new(c.turn, 0.0, 0.0, a.w));
             Place { now: rel(c.place), before: rel(c.place), air, air_before }
@@ -255,21 +221,12 @@ impl Layer for Props {
         let part = if frame.quality.level == Level::Ultra { 0.5 } else { 1.0 };
         self.pixel = part * 2.0 * frame.globals.lens.x / frame.globals.size.y;
         self.texels = (frame.globals.cascade_texel * part).to_array();
-        let two = self.groups.iter().any(|g| !g.fine);
         for g in &mut self.groups {
-            let own = g.place.unwrap_or(0) as usize;
-            if own > 0 {
-                let middle = [feet, feet, ROD][own - 1].as_vec3();
-                (g.low, g.high) = (middle - Vec3::splat(2.5), middle + Vec3::splat(2.5));
+            if g.place == Some(1) {
+                (g.low, g.high) = (ROD.as_vec3() - Vec3::splat(2.5), ROD.as_vec3() + Vec3::splat(2.5));
             }
             (g.seen, g.far) = look(g.low, g.high);
             g.shades = cascades.map(|c| within(&c, eye, g.low, g.high));
-            // From inside his head he is not to be seen
-            if own == 2 {
-                let fine = g.far < FINE || !two;
-                (g.seen, g.shades) = if fine == g.fine { (g.seen, g.shades) } else { (false, [false; 4]) };
-            }
-            g.seen &= own != 1 && own != 2 || (eye - (feet + DVec3::Z * 1.7).as_vec3()).length() > 0.45;
         }
         // The near ones first, as they hide the others
         self.order.sort_by(|a, b| self.groups[*a].far.total_cmp(&self.groups[*b].far));
@@ -290,7 +247,7 @@ impl Layer for Props {
         }
         for (i, c) in self.cows.iter().enumerate().filter(|(_, c)| c.far < reach.min(600.0)) {
             let g = &self.groups[c.group.min(self.groups.len() - 1)];
-            pass.set_bind_group(2, &self.group, &[(4 + i as u32) * PLACE as u32]);
+            pass.set_bind_group(2, &self.group, &[(2 + i as u32) * PLACE as u32]);
             g.draw(pass, self.texels[cascade]);
         }
     }
@@ -306,7 +263,7 @@ impl Layer for Props {
         }
         for (i, c) in self.cows.iter().enumerate().filter(|(_, c)| c.seen) {
             let g = &self.groups[c.group.min(self.groups.len() - 1)];
-            pass.set_bind_group(1, &self.group, &[(4 + i as u32) * PLACE as u32]);
+            pass.set_bind_group(1, &self.group, &[(2 + i as u32) * PLACE as u32]);
             g.draw(pass, self.pixel * c.far);
         }
     }
