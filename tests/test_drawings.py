@@ -560,9 +560,9 @@ def test_the_first_flights_take_the_simulator_s_trims():
     mix, m = next(s for s in text if "Mix the throttle" in s), found["mix"]
     assert f"{m['elevator']:g} deg at 60% throttle, NO MORE" in mix and 0 < m["elevator"] < m["too_much"]
     # Never the whole difference of the climb's and the glide's trims: with that it dives (the simulator, 2027-01-01)
-    assert m["elevator"] + m["trim_off"] < found["climb60"]["elevator"] - found["fast"]["elevator"]
+    assert m["trim_off"] >= 1.5 and m["elevator"] + m["trim_off"] < found["climb60"]["elevator"] - found["fast"]["elevator"]
     air = text.index(next(s for s in text if s.startswith("The mix, 50 m up")))
-    assert f"some {m['peak']} deg, and settles near {m['nose']}" in text[air] and "take 0.5 deg off" in text[air + 1] and "Only if it rises past 45 deg, add 0.5" in text[air + 1]
+    assert f"some {m['peak']:.0f} deg and settles near {5 * round(m['nose'] / 5)}, in a wide circle" in text[air] and "take 0.5 deg off" in text[air + 1] and "Only if it rises past 45 deg, add 0.5" in text[air + 1]
     assert not any("1 deg more" in s for s in text)
     wind, step = next(s for s in text if s.startswith("In any wind")), sequence.trim_clicks(params, perf)["step"]
     ours, theirs = (int(v) for v in re.search(r"(\d+) clicks down from there \((\d+) in the simulator", wind).groups())

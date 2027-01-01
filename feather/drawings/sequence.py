@@ -645,12 +645,12 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
 
 
 def _mix(params, hands_off=None) -> list:
-    """The steps for the throttle's mix to the elevator, if the simulator has flown one (`hands_off`: <design>.hands_off.json). It is not what the climb's trim asks beyond the glide's: that climb holds itself
-    only when slowed, and with so much mix the airplane dives as the motor starts. Too little only lifts the nose."""
+    """The steps for the throttle's mix to the elevator, if the simulator has flown one (`hands_off`: <design>.hands_off.json). It is not what the climb's trim asks beyond the glide's: the elevator of that climb
+    trims a faster one too, which does not hold, and with so much mix the airplane gets past it as the motor starts, and dives. Too little only lifts the nose."""
     if params.get("motor_down") is None or not (hands_off or {}).get("mix"):
         return []
     m = hands_off["mix"]
-    return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, NO MORE. With {m['too_much']:g} deg it dives into the ground in the simulator.",
+    return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, NO MORE. With {m['too_much']:g} deg, an error of the glide's trim counted in, it dives into the ground in the simulator.",
             "The spinner off, open the throttle. Pass: both ruddervators go down by that, by the card, and come back."]
 
 
@@ -692,12 +692,12 @@ def _first_flight(params, perf, hands_off=None) -> list:
         "Use power only once the glide is trimmed: half throttle, a few seconds, from the same launch; longer once the motor stays cool.",
         f"The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['never']:.1f}, or what the D-box's twist test allows.{pull} Nothing on board measures speed.",
         *([] if params.get("motor_down") is None else [
-            *([f"The mix, 50 m up, wings level, trimmed for {mix['from_speed']:.0f} m/s, the stick let go: open the throttle to {mix['throttle']:.0%} in 5 s. Pass: the nose rises to some {mix['peak']:.0f} deg, and settles near {mix['nose']:.0f}.",
+            *([f"The mix, 50 m up, wings level, trimmed for {mix['from_speed']:.0f} m/s, the stick let go: open the throttle to {mix['throttle']:.0%} in 5 s. Pass: the nose rises to some {mix['peak']:.0f} deg and settles near {5 * round(mix['nose'] / 5)}, in a wide circle, {'right' if mix['turn'] > 0 else 'left'} in the simulator.",
                "It does not rise, or the speed builds up: throttle closed, pull gently, and take 0.5 deg off the mix. Only if it rises past 45 deg, add 0.5."] if mix else []),
-            "The motor's side: 60% throttle, high up, the stick centered. Which way does it turn? Pass: straight for 5 s. If not, and only if it glides straight, land and shim the motor.",
+            "To climb straight at 60%, hold the wings level with the rudder, and ease the stick forward: let go, it circles. Only if that takes more than a little rudder, and it glides straight, land and shim the motor.",
             f"Climb at 60% throttle. At full power{gusts} it does not hold itself: it goes over unless you fly it." + (" Close the throttle over 2 s." if mix else "") + ("" if fast else " In any wind trim it for 3 m/s, a little faster than least sink: slower, gusts stall it."),
-            f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, the motor's leads through its gap, its thick side (notched) on the side it turned to, and the same screws back.",
-            f"Fly it again. Still that way: the {pod.shims[-1]:g} deg shim."]),
+            f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, the motor's leads through its gap, its thick side (notched) on the side it turns to, and the same screws back.",
+            f"Fly it again. Still much rudder: the {pod.shims[-1]:g} deg shim."]),
     ]
 
 
