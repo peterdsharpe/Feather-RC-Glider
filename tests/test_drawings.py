@@ -482,7 +482,7 @@ def test_build_sequence(name):
     wing = sum(float(m.mass) for k, m in masses.items() if k.startswith("wing_"))
     assert 0.02 < 1 - b["per_slide"] - wing / sum(float(m.mass) for m in masses.values()) < 0.13  # Its glue and its mount go with it
     assert all(f"{b['x']:.1f} mm aft of the root's leading edge" in text[at(w)] for w in ("Slide the mount, wing and all", "CG once more"))
-    assert all(f"{x:.0f}" in text[at("Mark the guides' middles")] for x in tail.guide_distances(params)) and "loose" not in text[at("Glue the guides on the boom")]
+    assert all(f"{x:.0f}" in text[at("Mark the guides' middles")] for x in tail.guide_distances(params)) and ("loose" in text[at("Glue the guides on the boom")]) == bool(tail.loose_guides(params, sequence.GLUE_ROOM)) == any(re.match(r"Glue guides? [\d and]+ now", t) for t in text)
     # The joint is proved at the limit load's moment, and a trial joint breaks above the ultimate moment times the fitting factor
     proof, brace = builtup.proof_load(params), builtup._brace(params)
     assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(brace["moment"]) and f"{proof['mass'] * 1e3:.0f} g" in text[at("Proof-load the joint")] and "block's rear hole" in text[at("Proof-load the joint") - 1]
