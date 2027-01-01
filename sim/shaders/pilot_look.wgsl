@@ -27,7 +27,8 @@ fn skin_light(v: Out, albedo: vec3f, n: vec3f, fine: vec3f, rough: f32, thin: f3
   // Ears and nostrils glow against the light
   let through = saturate(0.35 - 0.8 * dot(n, l)) * (0.4 + 0.6 * pow(saturate(dot(-l, view)), 2.0));
   c += thin * through * vec3f(0.30, 0.055, 0.020) / PI * sun.rgb * mix(0.35, 1.0, sun.w);
-  // Two kinds of gloss: of the skin, and of the oil on it
+  // Two kinds of gloss: of the skin, and of the oil on it; hairs that lie over it, brows and roots, hide it
+  let bare = mix(0.15, 1.0, smoothstep(0.015, 0.14, luminance(albedo)));
   let h = normalize(l + view);
   let nv = max(dot(fine, view), 0.03);
   let nl = saturate(dot(fine, l));
@@ -35,10 +36,10 @@ fn skin_light(v: Out, albedo: vec3f, n: vec3f, fine: vec3f, rough: f32, thin: f3
   let f = 0.028 + 0.972 * pow(1.0 - saturate(dot(view, h)), 5.0);
   let a = rough * rough;
   let b = a * 0.35;
-  c += (0.80 * ggx(nh, a) * smith(nl, nv, a) + 0.20 * ggx(nh, b) * smith(nl, nv, b)) * f * nl * sun.rgb * sun.w;
+  c += (0.80 * ggx(nh, a) * smith(nl, nv, a) + 0.20 * ggx(nh, b) * smith(nl, nv, b)) * f * nl * sun.rgb * sun.w * bare;
   let share = mirror_share(rough, nv);
   let hidden = saturate(open * 1.3 - 0.1);
-  c += (0.028 * share.x + share.y * 0.75) * sky_reflection(reflect(-view, fine), rough) * hidden * hidden;
+  c += (0.028 * share.x + share.y * 0.75) * sky_reflection(reflect(-view, fine), rough) * hidden * hidden * bare;
   return c;
 }
 

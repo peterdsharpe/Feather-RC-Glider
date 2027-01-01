@@ -97,7 +97,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
             // They shine as one head of hair, not each for itself
             let normal = across.cross(way) * 0.35 + up * 0.65;
             for side in [-1.0, 1.0] {
-                let place = *p + across * (side * half * (1.0 - 0.45 * v * v));
+                let place = *p + across * (side * half * (1.0 - 0.75 * v * v));
                 let small = |v: Vec3, scale: f32| v.to_array().map(|x| (x * scale).clamp(-32767.0, 32767.0).round() as i16);
                 let [x, y, z] = small(place, 32767.0 / 2.0);
                 let n = (normal + across * (side * 0.22)).normalize_or(up).to_array().map(|x| (x * 127.0).round() as i8);
@@ -275,6 +275,8 @@ struct Show {
     fine: bool,
     /// With the light of skin, eyes and hair.
     looked_at: bool,
+    /// Its shadow from the finer mesh, in the nearest cascade.
+    sharp: bool,
     shades: [bool; 4],
 }
 
@@ -383,6 +385,7 @@ impl Layer for Pilot {
         self.show = Show {
             seen: !inside && within(&sides_of(&frame.globals.view_proj_plain), eye, low, high),
             fine,
+            sharp: fine && !modest,
             looked_at: far < if modest { LOOKED_AT_LOW } else { LOOKED_AT } && fine,
             shades: frame.globals.cascades.map(|c| within(&sides_of(&c), eye, low, high)),
         };
@@ -396,7 +399,7 @@ impl Layer for Pilot {
         pass.set_pipeline(&self.shadow);
         pass.set_bind_group(2, &self.shadow_group, &[]);
         self.take(pass);
-        self.some(pass, if self.show.fine && cascade == 0 { &[0, 1, 2] } else { &[5] });
+        self.some(pass, if self.show.sharp && cascade == 0 { &[0, 1, 2] } else { &[5] });
     }
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
         if self.show.seen {

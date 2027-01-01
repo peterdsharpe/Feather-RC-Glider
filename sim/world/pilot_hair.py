@@ -117,7 +117,7 @@ def strips(line, width, tilt):
     across /= np.maximum(np.linalg.norm(across, axis=2, keepdims=True), 1e-6)
     tilt = tilt[:, None, None]
     across = across * np.cos(tilt) + np.cross(across, way) * np.sin(tilt)
-    half = width[:, None, None] / 2 * (1 - 0.45 * np.linspace(0, 1, line.shape[1])[None, :, None] ** 2)
+    half = width[:, None, None] / 2 * (1 - 0.75 * np.linspace(0, 1, line.shape[1])[None, :, None] ** 2)
     return np.stack([line - across * half, line + across * half], 2)
 
 
