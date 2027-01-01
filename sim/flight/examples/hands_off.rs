@@ -17,7 +17,7 @@ const MINUTE: f64 = 60.0;
 /// Samples a second: of the flights, and of the small disturbances that the slow modes are taken from (`check.poles` counts on this).
 const RATE: f64 = 20.0;
 const MODES_RATE: f64 = 240.0;
-/// The speed of the best climb at 60% throttle, over that at full: 3.47 m/s to 4.05 by the design's model (`VALIDATION.md`).
+/// The speed of the best climb at 60% throttle, over that at full: 3.47 m/s to 4.05 by the first design's model.
 const GENTLE: f64 = 0.86;
 const SEEDS: u64 = 8;
 const CALM: StillAir = StillAir { elevation: 0.0 };
@@ -159,15 +159,31 @@ fn main() {
         }
     }
     // The throttle set to 60% at once in the faster glide, the stick let go, with more and more of a mix to the elevator [deg, trailing edges down]: the glide's trim right, a
-    // degree off either way, and in wind
+    // degree and a half off either way, in wind, and with a pilot who keeps the heading by the rudder alone
     if let Some((_, glide, a)) = &states[1].trim {
         let at = DVec3::Z * states[1].from;
         let in_trim = a.telemetry(&CALM, &FlatGround);
         for mix in (0..=12).map(|k| k as f64 / 2.0) {
             let with = move |off: f64| Controls { elevator: glide.elevator - (mix + off).to_radians() / ELEVATOR_THROW, throttle: 0.6, ..*glide };
-            for off in [-1.0, 0.0, 1.0] {
+            for off in [-1.5, 0.0, 1.5] {
                 jobs.push(Box::new(move || (format!("mix/{mix}/{off}"), strays(&fly(a.taken_to(at, [0.0; 3], &CALM, 0.0), &with(off), &CALM, MINUTE, RATE), &in_trim, 0.0))));
             }
+            jobs.push(Box::new(move || {
+                let mut a = a.taken_to(at, [0.0; 3], &CALM, 0.0);
+                let mut flight = vec![in_trim];
+                for k in 1..=(60.0 * MINUTE) as usize {
+                    let t = a.telemetry(&CALM, &FlatGround);
+                    let bank = (0.5 * wrapped(in_trim.heading as f64 - t.heading as f64)).clamp(-15.0, 15.0);
+                    a.step(1.0 / 60.0, &Controls { rudder: (0.04 * (bank - t.bank as f64) - 0.015 * t.yaw_rate as f64).clamp(-1.0, 1.0), ..with(0.0) }, &CALM, &FlatGround);
+                    if k % 3 == 0 {
+                        flight.push(a.telemetry(&CALM, &FlatGround));
+                    }
+                    if is_down(&t) {
+                        break;
+                    }
+                }
+                (format!("mix/{mix}/straight"), strays(&flight, &in_trim, 0.0))
+            }));
             for seed in 0..SEEDS {
                 jobs.push(Box::new(move || (format!("mix/{mix}/wind 2/{seed}"), strays(&in_wind(a, &with(0.0), 2.0, seed, at), &in_trim, 0.0))));
             }

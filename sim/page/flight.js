@@ -7,7 +7,7 @@ window.FeatherSimulator = (function () {
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
   // What the build steps trim it for in wind and under power [m/s, at sea level]: at least sink, gusts stall it (sim/tables/hands_off.py)
   const TRIMMED = 3;
-  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 2° of down elevator at 60%.'], ['Damped', 'The same, and swoops and rolls die out by themselves, and the wings come back level.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
+  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 1.5° of down elevator at 60%.'], ['Damped', 'The same, and swoops and rolls die out by themselves, and the wings come back level.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };

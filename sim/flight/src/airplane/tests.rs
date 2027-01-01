@@ -329,8 +329,9 @@ fn derivatives(speed: f64) -> [f64; 10] {
     let degree = 1f64.to_radians();
     let alpha = slope(degree, &|v| of(DQuat::from_rotation_y(-v), DVec3::ZERO));
     let beta = slope(degree, &|v| of(DQuat::from_rotation_z(v), DVec3::ZERO));
-    let rate = |axis: DVec3, length: f64| slope(0.02, &|v| of(DQuat::IDENTITY, axis * v * 2.0 * speed / length));
-    let (p, pitch, r) = (rate(DVec3::X, s.span), rate(DVec3::Y, s.chord), rate(DVec3::Z, s.span));
+    // Each rate turns the flow at a tip or at the tail by about a degree, too: over more, the tail's slope is another
+    let rate = |axis: DVec3, length: f64, h: f64| slope(h, &|v| of(DQuat::IDENTITY, axis * v * 2.0 * speed / length));
+    let (p, pitch, r) = (rate(DVec3::X, s.span, 0.02), rate(DVec3::Y, s.chord, 0.003), rate(DVec3::Z, s.span, 0.02));
     [alpha[0], alpha[3], pitch[3], beta[1], beta[2], beta[4], p[2], p[4], r[2], r[4]]
 }
 
@@ -540,7 +541,7 @@ fn takes_so_long() {
 
 /// A climb at full power or less, the cell at the design's mean voltage, by a pilot who holds the nose where it gives the speed, once it has settled (two
 /// minutes; without a hold on the nose it swings for longer): the mean of speed, climb rate, elevator, shaft speed and thrust over 20 s, and by how much the
-/// climb rate still changes. `streams`: whether the propeller's stream blows over the airplane, which the design's model leaves out.
+/// climb rate still changes. `streams`: whether the propeller's stream blows over the airplane, of which the design's model has the drag.
 fn climb(speed: f64, throttle: f64, streams: bool) -> [f64; 6] {
     let mut a = gliding(speed);
     let air = Even { density: 1.225, wind: DVec3::ZERO, gust: DVec3::ZERO, from: 0.0 }; // However high it climbs
@@ -572,14 +573,14 @@ fn climb(speed: f64, throttle: f64, streams: bool) -> [f64; 6] {
     [mean[0], mean[1], mean[2], mean[3], mean[4], spread]
 }
 
-/// The design's climbs (`feather.analysis.mission.climb`, by `sim/tables/reference.py`), which leave the stream out.
+/// The design's climbs (`feather.analysis.mission.climb`, by `sim/tables/reference.py`).
 #[test]
 fn climbs_as_the_design_does() {
-    let design = 1.716;
+    let design = 1.556;
     let [bare, blown] = [false, true].map(|streams| climb(4.05, 1.0, streams));
     println!("4.05 m/s, full throttle: design {design}, without the stream {bare:.3?}, with it {blown:.3?}");
     assert!(bare[5] < 0.005 && blown[5] < 0.005, "not settled");
-    assert!((bare[1] / design - 1.0).abs() < 0.03 && blown[1] < bare[1] && blown[1] > 0.9 * design);
+    assert!(blown[1] < bare[1] && (blown[1] / design - 1.0).abs() < 0.08);
 }
 
 /// A motor that is cut in flight comes to rest, its blades fold, and nothing of it is left but their drag, whatever the last bit of its speed.

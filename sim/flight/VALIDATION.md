@@ -100,20 +100,20 @@ so it climbs 0.05 to 0.09 m/s slower: the page's climbs are the careful ones.
 Faster always asks for more elevator down, up to 5.5 m/s. But each metre a second asks for less than the one before: with speed the wing's tips twist down (1.4° at 3.3 m/s, 3.3° at 4.7), which takes lift from the swept wing's rear and pushes the nose up. That
 takes half of the margin at 4.5 m/s. `asb.get_modes`, and any static margin of a wing of one shape, leaves it out. From 4 to 5.5 m/s half a degree of elevator is all there is between the speeds.
 
-The derivatives about the center of gravity, each from flows a degree to either side of the trim (the design's are local slopes, which wander more with speed):
+The derivatives about the center of gravity. The simulator's are from flows a degree to either side of the trim, at the wing and at the tail; the design's are slopes at a point (`asb.get_modes`'s), which wander with each kink of the sections' lift:
 
 | | CLa | Cma | Cmq | CYb | Clb | Cnb | Clp | Cnp | Clr | Cnr |
 |---|---|---|---|---|---|---|---|---|---|---|
 | 2.6 m/s, design | 5.33 | -1.17 | -11.09 | -0.53 | -0.21 | 0.11 | -0.42 | -0.04 | 0.11 | -0.11 |
-| simulator | 5.35 | -0.83 | -4.96 | -0.40 | -0.24 | 0.07 | -0.48 | -0.03 | 0.17 | -0.08 |
+| simulator | 5.35 | -0.83 | -8.12 | -0.40 | -0.24 | 0.07 | -0.48 | -0.03 | 0.17 | -0.08 |
 | 3.3 m/s, design | 5.21 | -1.19 | -10.89 | -0.54 | -0.24 | 0.11 | -0.56 | -0.02 | 0.08 | -0.11 |
-| simulator | 5.22 | -0.82 | -4.96 | -0.36 | -0.23 | 0.05 | -0.53 | -0.03 | 0.10 | -0.07 |
+| simulator | 5.22 | -0.82 | -8.27 | -0.36 | -0.23 | 0.05 | -0.53 | -0.03 | 0.10 | -0.07 |
 | 4.2 m/s, design | 5.94 | -1.21 | -8.49 | -0.48 | -0.26 | 0.07 | -0.73 | -0.03 | 0.03 | -0.08 |
-| simulator | 5.45 | -0.91 | -5.36 | -0.36 | -0.23 | 0.05 | -0.56 | -0.04 | 0.05 | -0.07 |
+| simulator | 5.45 | -0.91 | -8.16 | -0.36 | -0.23 | 0.05 | -0.56 | -0.04 | 0.05 | -0.07 |
 
-**The wing's are the design's; the tail does less here:** half of the damping in pitch (Cmq) and two thirds of the restoring moments (Cma, Cnb). The static margin -Cma/CLa is 15% of the chord at 2.6 m/s, against the design's 22% by the same slopes.
-Its panels have a chord of 40 to 61 mm, a Reynolds number of about 10,000, and fly near the middle of their lift curve, where NeuralFoil's slope for a plate changes within a degree; the design takes it at one point, the simulator over what the disturbance
-covers. Nobody has measured such a plate there. What is said here of stability is by the smaller of the two.
+The wing's agree. The tail's depend on how large the motion is, in both models: its thin plates, at a Reynolds number of some 10,000, are steepest within a fraction of a degree of no lift. Over the same swing they agree: at 2.6 m/s Cmq is -5.2 by the design and -5.0 here for ±7° at
+the tail, as in a real swoop, and Cma over ±1° is -0.86 and -0.83. At 3.3 m/s the simulator's Cma stays a fifth to a quarter smaller, and its Cnb a third or more at all speeds: of the two, it is the more careful about stability. The static margin along the trims is 16% by the design's own secant and 15% here.
+Nobody has measured such a plate at this size.
 
 ### With the sticks held
 
@@ -128,24 +128,44 @@ covers. Nobody has measured such a plate there. What is said here of stability i
 | Climb, full throttle | 3.51 | -1.63 | 9.4, -1.0 | 0 of 5 | 0 of 8 | 0 of 8 |
 
 - **At least sink, gusts stall it again and again:** it flies within a few tenths of a metre a second of the stall. At 3 m/s it stays, for 0.05 m/s more sink.
-- **At full power it goes over by its nose,** the nose's motion doubling in 0.8 s. The stream over the wing's root and the tail lifts the nose more the slower it flies, and the wing's twist takes the margin that would have borne it. At 60% it stays.
+- **At full power a wing drops first:** a bank of 1° doubles in about 2 s, the turn tightens, and then the nose falls and it dives. A push in speed alone dies out.
+- **At 60% it stays, but not in 4 m/s of wind:** there all eight flights end in a dive, 53 to 76° down.
 
 ### The throttle's mix to the elevator
 
 From the glide at 3 m/s, the stick let go, the throttle is set to 60% at once, and with it so much elevator down; for a minute, in calm air:
 
-| Mix [deg] | The glide's trim exact | 1° too little down | 1° too much down |
+| Mix [deg] | The glide's trim exact | 1.5° too little down | 1.5° too much down |
 |---|---|---|---|
-| 0 | climbs, nose to 35° | climbs, 39° | climbs, 32° |
-| 1 | climbs, 32° | climbs, 35° | climbs, 28° |
-| **2** | **climbs, 28°** | **climbs, 32°** | **climbs, 22°** |
-| 2.5 | climbs, 25° | climbs, 30° | dives |
-| 3 | climbs, 22° | climbs, 28° | dives |
-| 3.5 | dives | climbs, 25° | dives |
+| 0 | climbs, nose to 35° | climbs, 40° | climbs, 30° |
+| 1 | climbs, 32° | climbs, 37° | climbs, 25° |
+| **1.5** | **climbs, 30°** | **climbs, 35°** | **climbs, 22°** |
+| 2 | climbs, 28° | climbs, 34° | dives |
+| 2.5 | climbs, 25° | climbs, 32° | dives |
+| 3 | climbs, 22° | climbs, 30° | dives |
+| 3.5 | dives | climbs, 28° | dives |
 
-Too little mix only lifts the nose, and the airplane finds its climb by itself, at 3.6 m/s with the nose 16° up; too much is a dive, to 57° down and 10 m/s. The elevator that trims the climb at 3 m/s (8.1°, 3.5 more than the glide's) is too much already: that climb holds itself
-toward the slower side and not toward the faster. So the mix is the most that allows for a trim a degree off: 2° at 60%, half as much at 30%. In 2 m/s of wind all eight flights with it climb on, two of them after a stall of a second. How fast the throttle opens, up to 3 s, changes the
-nose by less than a degree. From least sink, and not 3 m/s, the nose goes to 40° and the wing stalls for a moment. At full throttle the same mix (3.3°) leads to 32° and then to a shallow climb at 7 m/s or to a dive: no mix was found that holds it.
+Too little mix only lifts the nose, and the airplane finds its climb by itself; too much is a dive, to 57° down and 10 m/s. The reason is a second trim. The elevator that holds the climb at 60% is 8.1° at 3.0 m/s, 8.4° at 3.8, and falls again to 7.9° at 5.4: so one and the same stick has two speeds, and at the faster the nose no longer
+comes up by itself. With 3.5° of mix (8.1° in all) the airplane passes 5 m/s within two seconds of the throttle, and that trim with it.
+
+So the mix is the most that allows for a trim a degree and a half off: **1.5° at 60%**, half of it at 30%. How sure that is, by what the model is least sure of; the limit is that of mix and trim error together, 3.3° as modeled:
+
+| | Dives from [deg] |
+|---|---|
+| The propeller's stream half, three quarters, five quarters as strong | 2.7, 3.0, 3.8 |
+| The glide trimmed for 2.8, 3.2, 3.4, 3.5 m/s in place of 3.0 | 4.3, 2.6, 2.1, 1.9 |
+| The center of gravity 2 mm aft, 2 mm forward | 3.1, 3.6 |
+| The motor canted 6 to 12° | 3.2 to 3.45 |
+| The tail's lift slope 20% less or more, or its kink smoothed | 3.3 to 3.6 |
+| At 1,350 m; in very smooth air | 3.5; 3.4 |
+
+With 1.5° and the stick let go:
+
+- The nose goes to 30° and settles at 16°, at 1.9 to 4.7 m/s on the way, and it climbs at 0.8 m/s. How fast the throttle opens, up to 3 s, changes the nose by less than a degree. In 2 m/s of wind all eight flights climb on, two of them after stalls of a second or so.
+- **It climbs in a circle,** to the right, at 16° of bank, one turn in 10 s. A tilt of the shaft by 2° to either side does not change that. The circle is part of what holds it: kept straight by the rudder alone it swings between 1.0 and 4.7 m/s and stalls again and again, for this elevator trims straight flight at
+  some 2.5 m/s. To climb straight, the pilot has to ease the stick forward as well.
+- From least sink, and not 3 m/s, the nose goes past 40° and the wing stalls for a moment.
+- At full throttle the same mix (2.5°) lifts the nose to 42°, and the airplane flies on at 6 m/s, near its top speed. More mix leads to a dive: none was found that holds full power.
 
 Rudder alone, 10° at once, lifts the nose by 0.3° in the first second at 2.4 m/s and by 3.0° at 3 m/s; then it falls by 2°. (The first design's nose rose by 7°, with 12° of rudder, its tail set at a steeper angle to the flow.)
 
@@ -171,7 +191,7 @@ and is in this file's history (`git show 688b8a6:sim/flight/VALIDATION.md`). Wha
 
 - The shaft ran 29 mm under the center of gravity. Canted 9° down, its line passes 7 mm over it. More cant than that helps no further: the stream goes with the shaft, up under the wing's root and over the tail.
 - It needs no tilt to the side. The P-factor is worth 0.1° of rudder; the torque asks for 0.5 to 0.8° one way and the stream's swirl for 1.5 to 1.8° the other. That sum of large parts is the least sure number here, so the sign of a tilt has to come from the
-  first flights. The final design turns slowly to the right in the climb, at some 15° of bank, with the rudder let go.
+  first flights. The final design circles to the right in the climb with the rudder let go (above).
 - A static margin of 16% and more, and more dihedral, let the climb at 60% hold itself; at full power only ten points more with a flatter tail did.
 
 ## Against closed forms

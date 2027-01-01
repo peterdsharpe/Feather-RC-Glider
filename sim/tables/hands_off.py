@@ -125,9 +125,10 @@ def leaves(flight, trim):
 
 def mix_of(raw):
     """The elevator to mix in with the throttle [deg at 60%, trailing edges down]: the most with which it climbs on, the stick let go, as the throttle is opened at
-    once in the glide at 3 m/s, though the glide's trim is a degree off. Too little only lifts the nose; too much is a dive, with the trim of the steady climb at
-    that speed already: that climb holds itself only toward the slower side. What it does with that mix, the least that is too much with the trim right, and how
-    high the nose goes with none. None: nothing holds it."""
+    once in the glide at 3 m/s, though the glide's trim is a degree and a half off: what a pilot who cannot see his speed gets wrong, and the model its stream. Too
+    little only lifts the nose; too much is a dive, for the stick that holds the climb at 3 m/s holds a second speed as well, at which the nose no longer comes
+    up by itself. What it does with that mix: the nose, speeds and climb; its circle, `turn` [deg/s], and its speeds where the pilot keeps it `straight` by the
+    rudder alone; then the least that is too much with the trim right, and how high the nose goes with none. None: nothing holds it."""
     trims, flights = raw["trims"], raw["flights"]
     glide, climb = trims["fast"], trims["climb60"]
     if not glide or not climb:
@@ -138,15 +139,15 @@ def mix_of(raw):
         if kind == "mix":
             f["fails"] = leaves(f, climb)
             flown.setdefault(float(of[0]), {})[of[1]] = f
-    good = [m for m, f in flown.items() if not any(f[off]["fails"] for off in ("-1", "0", "1"))]
+    good = [m for m, f in flown.items() if not any(f[off]["fails"] for off in ("-1.5", "0", "1.5"))]
     if not good:
         return None
     best = max(good)
     f, bad = flown[best]["0"], [m for m, f in flown.items() if m > best and f["0"]["fails"]]
     windy = [f["fails"] for k, f in flown[best].items() if k.startswith("wind")]
     stall = sum(bool(w) and "stall" in w for w in windy)  # It climbs on after them
-    return dict(elevator=best, throttle=0.6, from_speed=round(glide["speed"], 2), trim_off=1.0, peak=round(glide["pitch"] + f["worst"][2], 1), nose=round(glide["pitch"] + f["end"][2], 1),
-                slowest=round(f["speeds"][0], 2), fastest=round(f["speeds"][1], 2), climb=round(-f["sink"], 2), speed=round(glide["speed"] + f["end"][0], 2),
+    return dict(elevator=best, throttle=0.6, from_speed=round(glide["speed"], 2), trim_off=1.5, peak=round(glide["pitch"] + f["worst"][2], 1), nose=round(glide["pitch"] + f["end"][2], 1),
+                slowest=round(f["speeds"][0], 2), fastest=round(f["speeds"][1], 2), climb=round(-f["sink"], 2), speed=round(glide["speed"] + f["end"][0], 2), turn=round(abs(f["worst"][3]) / f["seconds"], 1), straight=[round(v, 2) for v in flown[best]["straight"]["speeds"]],
                 wind_2=[sum(not w for w in windy) + stall, len(windy)], wind_2_stall=stall, too_much=min(bad) if bad else None, without=round(glide["pitch"] + flown[0.0]["0"]["worst"][2], 1))
 
 
@@ -241,6 +242,7 @@ def rows(r):
         m = r["mix"]
         yield "THROTTLE MIXED TO ELEVATOR", f"{m['elevator']:.1f} deg at 60%" + (f", {m['too_much']:.1f} dives" if m["too_much"] else "")
         yield "  nose at most, and after", f"{m['peak']:.0f}, {m['nose']:.0f} deg ({m['without']:.0f} without)"
+        yield "  it circles; kept straight", f"{m['turn']:.0f} deg/s; {m['straight'][0]:.1f} to {m['straight'][1]:.1f} m/s"
         yield "  speeds; 2 m/s of wind", f"{m['slowest']:.1f} to {m['fastest']:.1f} m/s; {m['wind_2'][0]} of {m['wind_2'][1]} climb on, {m['wind_2_stall']} with a stall"
     for speed in ("2.4", "3.0"):
         if f"rudder at {speed}" in r:
