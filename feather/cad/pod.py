@@ -586,7 +586,7 @@ def motor_mount(params: dict) -> cq.Workplane:
     plate = lambda points, angle=0.0: (cq.Workplane("XZ", origin=(0, mount_web / 2, z_boom)).polyline(points).close().extrude(mount_web)  # noqa: E731
                                        .rotate((0, 0, z_boom), (1, 0, z_boom), angle))  # A web on the boom's axis, by its x and its distance from that axis
     in_web = r_bore + wall / 2  # Where a web ends in the socket's wall
-    under = lambda x: shell_height(params, x, 1) - shell_pad - 0.4 - z_boom  # The most that stays under the shell's pads and lips  # noqa: E731
+    under = lambda x: shell_height(params, x, 1) - shell_pad - 0.7 - z_boom  # The most that stays under the shell's pads and lips  # noqa: E731
     (x_top, _), (x_low, _) = (shell_screw_place(params, up) for up in (1, -1))
     x_flange = x_stop - wall - mount_flange
     high, low = min(cell_top - 1.5 - z_boom, under(x_flange)), shelf_ - shelf - z_boom
@@ -614,7 +614,7 @@ def motor_mount(params: dict) -> cq.Workplane:
     for side in (1, -1):
         ear = _rod(x0, x0 + mount_ear, side * plate_screw_y, z, plate_boss).union(_box(x0, x0 + mount_ear, *sorted((side * plate_screw_y, side * (r_out + 2))), z - plate_boss, z + plate_boss))
         ring = ring.union(ear.intersect(_rod(x0 - 1, x0 + 20, 0, z, r_out)))
-    body = body.union(_leaning(params, ring).intersect(shell_loft(params, shell_wall + 0.1)))  # The shaft's axis climbs behind the plate, and the shell's does not
+    body = body.union(_leaning(params, ring).intersect(shell_loft(params, shell_wall + 0.15)))  # The shaft's axis climbs behind the plate, and the shell's does not
     nose = cq.Workplane().add(cq.Solid.makeCone(r_socket - wall, r_socket, wall, cq.Vector(x_boom - wall, 0, z_boom), cq.Vector(1, 0, 0)))
     body = body.union(nose).union(_rod(x_boom, x1, 0, z_boom, r_socket)).cut(_rod(x_boom, x1 + 1, 0, z_boom, r_bore))
     # The screws cut their thread

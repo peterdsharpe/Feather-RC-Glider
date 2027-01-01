@@ -38,7 +38,7 @@ def short(params: dict, perf: dict) -> dict:
         "motor": ("Motor or hand launch", f"A motor: {climb:.1f} of {g * q['mass']:.1f} g with its propeller and cell",
                   "It climbs on its own, so no part has to survive a discus launch. No trade between the two was computed."),
         "motor-choice": ("Motor", f"Happymodel EX1103, {hw.motor_kv} rpm/V, {grams('motor'):.2f} g",
-                         f"On hand and sold with the receiver; at full throttle the airplane climbs {q['climb_rate']:.2f} m/s on it, just over the 1.5 m/s asked."),
+                         f"On hand and sold with the receiver; at full throttle the airplane climbs {q['climb_rate']:.2f} m/s on it."),
         "propeller": ("Propeller", f"Folding, {inches[0]:.3g} × {inches[1]:.3g} in, {grams('propeller'):.1f} g with its spinner",
                       f"Small and of low pitch, so that the motor turns fast, where it wastes less; folded it has {1e4 * float(blades.folded_drag_area(p)):.1f} cm² of drag area; the rigid one sold with the motor has {1e4 * hw.propeller_drag_area:.0f}, and no brake to stop it."),
         "battery": ("Cell", f"1S LiPo, {p['battery_capacity'] / 3.6:.0f} mAh, {grams('battery'):.1f} g",

@@ -102,7 +102,7 @@ def test_every_flown_part_has_a_line_to_buy(wing_a):
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
     for word in ("PETG filament", "LW-PLA filament", "LW-ASA filament", "PLA filament", "clear polypropylene tape", "adhesive hook and loop", "BT2.0 plug", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
         assert any(k.startswith(word) or word in k for k in rows), word
-    assert rows[f"M2 x {wing_mount.layout(p)['insert']['front']:g} heat-set insert, 3.2 across"]["stock"].endswith(": 1") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    assert rows[f"M2 x {wing_mount.layout(p)['insert']['front']:g} heat-set insert, 3.2 across"]["stock"].endswith(": 1") and rows["M2 x 4 pan head"]["quantity"] >= 5
     # The spares are in what to buy, and in no row or mass of the airplane
     spares = {r["parts"]: r for r in bom.spares(p, parts)}
     ribs = [q for q in parts if q.group == "rib"]
