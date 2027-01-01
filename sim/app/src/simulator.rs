@@ -344,8 +344,8 @@ impl Simulator {
             self.mapped.0 = corner;
         }
         let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
-        let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
-        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines, paint };
+        let thermals = || self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
+        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals: &thermals, lines, paint };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
         self.drawn.push_back(now());

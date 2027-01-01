@@ -230,7 +230,6 @@ impl Layer for Sky {
             made: Vec4::new(if whole { 1.0 } else { 0.0 }, view_row as f32, if low_setting { 1.0 } else { 0.0 }, 0.0),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
-        gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &scene.thermals, scene.wind.truncate(), scene.time)));
         self.night.prepare(gpu, scene);
 
         let mut step = |label: &str, work: &dyn Fn(&mut wgpu::ComputePass)| {
@@ -246,6 +245,7 @@ impl Layer for Sky {
             });
         }
         if turn(0) {
+            gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &(scene.thermals)(), scene.wind.truncate(), scene.time)));
             step("map", &|pass| self.map.run(pass, MAP_SIDE / 8, MAP_SIDE / 8 / part, 1));
             step("shadow", &|pass| self.shadow.run(pass, self.sizes.shadow / 8, self.sizes.shadow / 8 / part, 1));
         }
