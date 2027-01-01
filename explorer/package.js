@@ -3,7 +3,7 @@
 'use strict';
 (function () {
   const { TABS, kit } = window.Explorer;
-  const { F, $, esc, ok, f, sig, pct, get, minOf, maxOf, narrow, theme, rgba, na, block, table: plainTable, row, card, axis, base, label, vline, hline, range, chart, plotDiv, line, mark, CONFIG, keys, robustness, partName, worst, memberName, memberText, series, GEOMETRIC, TASKS, constructionText, KIND_NAME, KIND_TEXT } = kit;
+  const { F, $, esc, ok, f, sig, pct, get, minOf, maxOf, narrow, theme, rgba, na, block, table: plainTable, row, card, axis, base, label, vline, hline, range, chart, plotDiv, line, mark, CONFIG, keys, robustness, partName, worst, memberName, series, TASKS, constructionText, KIND_NAME, KIND_TEXT } = kit;
   const d = F.designs[F.order[0]], P = d.params, p = d.performance, pk = d.package, L = pk.limits, mix = (pk.hands_off || {}).mix;
   const K = keys(d), R = pk.repairs;
   const air = [['polar', 'ordinary air', 'a', 'solid'], ['polar_smooth', 'very smooth air', 'b', 'dash']].filter(q => d[q[0]]);
@@ -206,7 +206,7 @@
     return [
       s ? `<b>The servos’ push.</b> Nobody publishes it. Each must lift ${f(s.test, 0)} g over ${f(s.needed_stroke, 1)} mm: ${SERVO}.` : '',
       cut.small ? `<b>Cutting the ribs.</b> ${f(cut.small, 0)} of the ${f(cut.all, 0)} pieces are narrower than the 0.75 in that Cricut advises for its knife.` : '',
-      '<b>Flutter of the V-tail,</b> on its tape hinges: not computed.',
+      `<b>Flutter of the V-tail,</b> on its tape hinges: ${get(d, 'review', 'sizing') ? atLink('strength', 'tail-flutter', 'a first estimate only') : 'not computed'}.`,
       `<b>Landings:</b> only the wing’s mount is sized for them, on judged loads.`,
       weakness ? `<b>The limit load.</b> The wing was meant for ${f(L.n_limit, 1)} g with a factor of 1.5, but ${weakness}. What that leaves is ${f(pull.limit_load, 1)} g.` : '',
       pk.handling ? `<b>Hands:</b> ${f(pk.handling.tip, 0)} g on a wing tip breaks the outer spar${pk.handling.tip <= 1e3 * K.mass ? `, and the airplane weighs ${f(1e3 * K.mass, 0)} g` : ''}. ${tabLink('repairs', 'Repairs')} has the loads of the other parts.` : '',
@@ -354,6 +354,7 @@
   TABS.performance = el => {
     const t = theme();
     const color = c => (c === 'a' ? t.a : t.b);
+    extra(el, 'performance', 'first');
     block(el, `<h2>Straight glides</h2>`, div => {
       if (!air.length) { div.insertAdjacentHTML('beforeend', na(d, 'polar', 'The glides')); return; }
       const mk = (title, key, extra) => ({
@@ -373,7 +374,8 @@
         const edge = (i, j) => (V[j] == null ? V[i] : V[i] + (V[j] - V[i]) * (L.confidence_min - d[k].confidence[i]) / (d[k].confidence[j] - d[k].confidence[i])); // Between the last doubtful speed and the next
         return out.map(([a, b]) => ({ type: 'rect', x0: edge(V.indexOf(a), V.indexOf(a) - 1), x1: edge(V.indexOf(b), V.indexOf(b) + 1), y0: 0, y1: 1, yref: 'domain', fillcolor: rgba(color(c), 0.13), line: { width: 0 }, layer: 'below' }));
       });
-      const shaded = q => ({ ...q, shapes: [...doubtful, ...(q.shapes || [])] });
+      const critical = (on => (on ? on(['sink', 'glide', 'climb', 'maneuvering']) : { shapes: [], ann: [] }))(window.Review.speeds); // explorer/review/envelope.js
+      const shaded = (q, i) => ({ ...q, shapes: [...doubtful, ...critical.shapes, ...(q.shapes || [])], ann: [...(i ? [] : critical.ann), ...(q.ann || [])] });
       div.insertAdjacentHTML('beforeend', whichAir());
       chart(plotDiv(div), { xtitle: 'Airspeed [m/s]', panelPx: narrow() ? 190 : 230, x: { range: [0.96 * minOf(air.map(([k]) => d[k].speed)), vmax] }, mr: narrow() ? 20 : 135, panels: [
         mk(`Sink rate [m/s]${doubtful.length && !narrow() ? '; shaded: the airfoil model is unsure' : ''}`, 'sink_rate', { traces: [...pts, ...mins], y: { range: inside('sink_rate') }, h: 1.3 }),
@@ -521,59 +523,19 @@
 
   ///// Structure
 
-  const member = k => memberName(k).replace(/^TE strip/, 'trailing-edge strip');
-  // Members whose limit is the load itself at which they buckle, go slack, or break, in the glide or the dive: no factor of safety on it (feather.constructions.constraints)
-  const NO_FACTOR = ['dbox_buckling_1g', 'dbox_shear_buckling', 'covering_taut_1g', 'te_strip_strength', 'te_strip_buckling'];
   TABS.strength = el => {
-    const t = theme(), c = d.construction, b = get(d, 'structure', 'boom') || {}, j = pk.joint, mount = get(pk, 'mount', 'worst');
-    const members = Object.keys(get(c, 'members', 'margins') || {}).filter(k => k !== GEOMETRIC);
-    const used = [
-      ...members.map(k => [`Wing: ${member(k)}${NO_FACTOR.includes(k) ? ' (no factor)' : ''}`, dc(k), `${memberText(k)}${NO_FACTOR.includes(k) ? '. No factor of safety: at 100% it gives way' : ''}`]),
-      ...(j ? [['the glue', 'bond'], ['the plate', 'plate']].map(([what, k]) => [`Root joint: ${what.slice(4)}`, j[`${k}_asked`] / j[`${k}_margin`], `${upper(what)} at the ultimate load times ${f(j.fitting_factor, 2)}, with ${f(j[`${k}_asked`], 2)} times that asked of ${k === 'bond' ? 'a judged' : 'its'} ${f(j[`${k}_strength`] / 1e6, 0)} MPa`, j[`${k}_margin`] < 1]) : []),
-      ...(mount ? [[`Wing’s mount: ${mount.part.replace(/ \[.*\]/, '').replace(/'/g, '’')}`, 1 / mount.margin, `${upper(mount.case)}: the part of the mount nearest its strength, at the ultimate load times 1.15`, mount.margin < 1]] : []),
-      ['Wing: divergence speed', ok(ae.divergence_speed) ? required / ae.divergence_speed : null, 'The speed required over the vortex lattice’s divergence speed'],
-      ['Wing: flutter speed', ok(ae.flutter_speed) ? required / ae.flutter_speed : null, 'The speed required over the flutter speed'],
-      ['Boom: twist, full rudder', p.boom_twist / L.boom_twist_max, `The optimizer’s twist over the ${f(L.boom_twist_max, 0)}° allowed`],
-      ['Boom: strength', maxOf(Object.values(b.failure_indices || {})), 'The highest failure index under full ruddervator'],
-      ['V-tail: panels', maxOf(p.vtail_sheet_loads || []), 'Stalled at the dive speed'],
-      ['V-tail: control reversal', required / p.tail_reversal_speed, 'The speed required over the reversal speed'],
-      ['V-tail: sockets', p.vtail_adapter_bearing, 'Bearing in the printed adapter at the ultimate tail load'],
-    ].filter(q => ok(q[1])).sort((a, q) => q[1] - a[1]);
     extra(el, 'strength', 'first');
-    block(el, '<h2>How much of each limit is used</h2>', div => {
-      const named = q => `${q[0].includes('mount') ? 'the ' : ''}${esc(q[0].replace(/ \(no factor\)$/, '').replace(/^Wing: /, 'the wing’s ').replace(/^(Root joint|Boom): /, m => `the ${m.slice(0, -2).toLowerCase()}’s `).replace(/^V-tail: /, 'the V-tail’s ').replace(/^Wing’s mount: (.*)/, 'wing’s mount ($1)'))}`;
-      const over = used.filter(q => q[1] > 1.005).map(q => `${named(q)} ${q[3] === false ? 'has less margin than was asked' : q[3] ? 'is over its strength' : 'is over its limit'} (${pct(q[1])}%)`), at = used.filter(q => q[1] > 1 && q[1] <= 1.005 && f(100 * q[1], 1) !== '100.0'), soft = pk.soft_balsa, diverging = used.find(q => q[0] === 'Wing: divergence speed');
-      div.insertAdjacentHTML('beforeend', `<p>${over.length ? `<span class="bad">${upper(over.join('; '))}.</span> ` : at.length ? `Nothing is over its limit by more than the optimizer’s tolerance of 0.5%: ${list(at.map(q => `${named(q)} (${pct(q[1])}%)`))}. ` : 'Nothing is over its limit. '}${soft && diverging ? `The wing’s divergence is at ${pct(diverging[1])}% with balsa’s nominal stiffness: sheet ${f(100 * (1 - soft.share), 0)}% softer brings it from ${f(ae.divergence_speed, 1)} down to ${falls(soft.divergence_speed)} (${boxTest} measures it). ` : ''}${dc('rib_cap_wrinkling') > 0.95 ? `The rib caps’ wrinkling rests on the film’s tension, which is assumed: measure it on a frame before you cover the wing (${tabLink('assumptions', 'Assumptions')}). ` : ''}What stands near 100% sizes the airplane. The gray parts are as strong as they are because of the stock sold, or for stiffness.</p>${DBOX ? `<p><b>The D-box,</b> the closed nose of the wing. ${DBOX} The bars marked “no factor” reach 100% where the part itself gives way.</p>` : ''}`);
-      bars(div, used.map(q => ({ name: q[0], value: 100 * q[1], text: `${f(100 * q[1], q[1] > 0.9 ? 1 : 0)}%`, color: q[1] > 1.005 ? t.b : q[1] > 0.95 ? t.a : rgba(t.ctx, 0.75), hover: esc(q[2]) })), 'Share of the limit used [%]', t, { clear: 100, shapes: [{ type: 'line', x0: 100, x1: 100, y0: 0, y1: 1, yref: 'paper', line: { color: t.b, width: 1.2 } }] });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Each bar is a load over the strength that meets it, a speed that must be reached over the speed computed, or a stiffness or cutting limit over what the design has. The ultimate load is ${f(L.n_ultimate, 2)} g: a limit of ${f(L.n_limit, 1)} g times 1.5 (CS-22).${j ? ` The root joint’s bars take ${f(j.fitting_factor, 2)} times that, as a fitting, and the margins asked over its judged strengths: ${f(j.plate_asked, 2)} for the plate, ${f(j.bond_asked, 1)} for the glue. Sheet ${sheet(/root joint|brace/i)} has the margins themselves.` : ''}${ok(dc('rib_joint_bend')) ? ` The rib joint’s bar has a factor of 1.5 in it as well, for a judged strength: the drawings’ table of the rib joint gives the share of the strength itself, as “kink”.` : ''} Aeroelastic speeds must reach ${f(L.aeroelastic_margin, 1)} times the dive speed of ${f(p.dive_speed, 1)} m/s: ${f(required, 1)} m/s.</p>`);
-    });
     extra(el, 'strength', 'after-limits');
-    if (c) block(el, '<h2>What sizes each part of the wing</h2>', div => {
-      const sv = c.settings, v = c.variables, mm = (x, n = 2) => `${f(1e3 * x, n)} mm`;
-      const parts = [
-        ['Spar caps', `${esc(stock(sv.cap_stock))}, ${f(layers, 0)} layer${layers > 1 ? 's' : ''} at the root`, ['cap_compressive_strength', 'cap_buckling_on_web', 'caps_fit'], layers <= 1 ? 'one layer is the least there is' : 'its layers follow the bending moment'],
-        ['Spar web', `${mm(sv.web_sheet)} balsa, grain upright`, ['web_shear_strength', 'web_shear_buckling'], 'cut from the riblets’ sheet'],
-        ['D-box', `${mm(sv.dbox_sheet)} balsa sheet`, ['dbox_buckling_1g', 'dbox_shear_buckling'], 'it gives the wing its stiffness in twist, against divergence'],
-        ['Ribs', `${mm(sv.rib_sheet)} balsa, every ${mm(v.rib_spacing, 0)}`, ['rib_tail_strength', 'rib_tail_shear', 'rib_tail_depth', 'rib_joint_bend'], 'their spacing trades weight and hours against the film’s sag'],
-        ['Rib caps', `carbon, ${mm(v.rib_cap_thickness)} thick`, ['rib_tail_strength', 'rib_cap_wrinkling', 'rib_tail_sideways'], 'stock size'],
-        ['Trailing-edge strip', `${esc(stock(sv.te_strip))}`, ['te_strip_strength', 'te_strip_buckling', 'te_strip_tipping'], 'stock size'],
-        ['Film', `Mylar, ${f(1e6 * sv.mylar, 1)} µm`, ['covering_taut_1g'], 'stock size'],
-      ].map(([name, what, checks, otherwise]) => {
-        const has = checks.filter(k => get(c, 'members', 'margins', k) != null && k !== GEOMETRIC);
-        if (!has.length) return '';
-        const sizing = has.filter(k => dc(k) > 0.95).sort((a, b) => dc(b) - dc(a)), top = has.reduce((a, k) => (dc(k) > dc(a) ? k : a));
-        return row([name, words(what), words(sizing.length ? `<b>${esc(sizing.map(member).join('; '))}</b>` : esc(otherwise)), `${f(100 * dc(top), 0)}% (${esc(member(top))})`]);
-      });
-      div.insertAdjacentHTML('beforeend', table(['Part', 'As built', 'What sizes it', num('Its most used limit')], parts));
-    });
+    const soft = pk.soft_balsa;
+    if (DBOX) block(el, `<h2>The D-box</h2><p>The D-box is the closed nose of the wing. ${DBOX}${soft ? ` Softer balsa also lets the wing twist off sooner: ${f(100 * (1 - soft.share), 0)}% softer brings that from ${f(ae.divergence_speed, 1)} down to ${falls(soft.divergence_speed)} (${boxTest} measures it).` : ''}</p>${dc('rib_cap_wrinkling') > 0.95 ? `<p>The rib caps’ wrinkling rests on the film’s tension, which is assumed: measure it on a frame before you cover the wing (${tabLink('assumptions', 'Assumptions')}).</p>` : ''}`);
     const tipInDive = (get(d, 'structure', 'dive_twist', 'one_g') || []).slice(-1)[0];
-    if (ok(maneuvering)) block(el, `<h2>Full up elevator</h2><p>Above <b>${f(maneuvering, 1)} m/s</b>, don’t pull full up elevator (${f(L.ruddervator_travel, 0)}°). There the wing’s most lift reaches the ${limitLoad}. The lift grows with the square of the speed. Slower than that, the wing stalls first.${ok(get(pk, 'never', 'gentle')) ? ` Until the wing has flown, pull it only below <b>${f(pk.never.gentle, 1)} m/s</b>: above that it buckles the D-box’s sheet.` : ''} Computed on the wing without its twist, and without the relief of the pitching itself (${link('analysis/full_elevator.csv', 'the load factor by speed')}).</p>`);
+    if (ok(maneuvering)) block(el, `<h2>Full up elevator</h2><p>Above <b>${f(maneuvering, 1)} m/s</b>, don’t pull full up elevator (${f(L.ruddervator_travel, 0)}°). There the wing’s most lift reaches the ${limitLoad}. The lift grows with the square of the speed. Slower than that, the wing stalls first.${ok(get(pk, 'never', 'gentle')) ? ` Until the wing has flown, pull it only below <b>${f(pk.never.gentle, 1)} m/s</b>: above that it buckles the D-box’s sheet.` : ''} Computed on the wing without its twist, and without the relief of the pitching itself, which is large (${atLink('strength', 'vn', 'with it')}; ${link('analysis/full_elevator.csv', 'the load factor by speed')}).</p>`);
     block(el, `<h2>Twist and divergence</h2><div class="cards">
       ${card('Tip twist at least sink', minus(p.twist[p.twist.length - 1], 2), 'deg', 'by the air’s load; nose up is positive')}
       ${card('Tip twist, fastest', minus((p.envelope_twists || []).flat().slice(-1)[0], 2), 'deg', `at ${f(maxOf(p.envelope_speeds), 1)} m/s`)}
       ${ok(tipInDive) ? card('Tip twist at the dive speed', minus(tipInDive, 0), 'deg', `at ${f(p.dive_speed, 1)} m/s and 1 g: too much, see below`) : ''}
       ${card('Divergence speed', f(ae.divergence_speed, 1), 'm/s', `vortex lattice; ${f(required, 1)} m/s required`)}
-      ${card('Flutter speed of the wing', f(ae.flutter_speed, 1), 'm/s', 'the same method; the tail’s is not computed')}</div>
+      ${card('Flutter speed of the wing', f(ae.flutter_speed, 1), 'm/s', `the same method, on a rigid tail; ${atLink('strength', 'tail-flutter', 'the tail’s')} is estimated below`)}</div>
       <p>The optimizer’s own divergence speed, by a simpler method, is ${f(required / Math.sqrt(1 - p.wing_divergence_margin), 1)} m/s${p.wing_divergence_margin < 1 - 0.99 / L.divergence_speed_ratio ** 2 ? `, at its limit: it is held ${f(100 * (L.divergence_speed_ratio - 1), 0)}% above the speed required, as it reads above the vortex lattice` : ''}. ${get(pk, 'never', 'speed') < p.dive_speed ? `Both with balsa 25% softer and with the lift 3% of the chord farther forward, it would diverge at ${f(pk.never.divergence, 1)} m/s: so the page’s limit for the pilot is ${f(pk.never.speed, 1)} m/s, not the dive speed of ${f(p.dive_speed, 1)} that the wing was sized for.` : `Treat the dive speed of ${f(p.dive_speed, 1)} m/s as one never to exceed.`}</p>${ok(tipInDive) ? `<p>In a dive the wing twists nose-down toward its tips. The model’s ${f(Math.abs(tipInDive), 0)}° at ${f(p.dive_speed, 1)} m/s overstates it: its lift is linear in the angle, so the tips keep loading where real ones would stall. The wing does twist a lot there, but the number is no forecast. The D-box’s load in a dive rests on the same model.</p>` : ''}`);
     extra(el, 'strength', 'before-more');
     more(el, 'More: bending, each member along the span, twist at every speed, the boom', box => TABS.structure(box, d));
