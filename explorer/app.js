@@ -41,7 +41,12 @@
   const KIND_TEXT = { A: 'built up, bottom open', "A'": 'built up, bottom covered', H: 'foam nose, built-up aft', "B'": 'molded, carbon tissue', B: 'molded, glass' };
   const kindOf = d => get(d, 'params', 'wing_construction');
   const isNew = d => KINDS.includes(kindOf(d));
-  const partName = n => String(n).replace(/_/g, ' ').replace(/\bdtube\b/g, 'D-tube').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^brick$/, 'receiver, ESC, and servos').replace(/^./, c => c.toUpperCase());
+  // A part's name as read: the mass model's items, and the CAD's parts
+  const PART_NAMES = {
+    wing_spar_caps: 'Spar caps', wing_web: 'Spar web', wing_dbox: 'D-box', wing_leading_edge: 'Leading-edge strip and rod', wing_ribs: 'Ribs', wing_riblets: 'Riblets', wing_rib_caps: 'Rib caps', wing_trailing_edge: 'Trailing-edge strip',
+    wing_covering: 'Film', vtail: 'V-tail panels', vtail_mount: 'Tail adapter', linkages: 'Pushrods, guides, and horns', brick: 'Receiver, ESC, and servos', propeller: 'Propeller and spinner', pod: 'Mounts and wires', glue: 'Growth: glue, joints, small parts',
+  };
+  const partName = n => PART_NAMES[n] || String(n).replace(/_/g, ' ').replace(/^le (?=strip|rod)/, 'leading-edge ').replace(/^te (?=strip|splice)/, 'trailing-edge ').replace(/^web\b/, 'spar web').replace(/^vtail mount/, 'tail adapter').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^./, c => c.toUpperCase());
   const narrow = () => document.documentElement.clientWidth < 640;
 
   function theme() {
@@ -697,43 +702,10 @@
     const groupNames = { wing: 'Wing', tail: 'V-tail', fuselage: 'Pod and boom', avionics: 'Brick and battery', propulsion: 'Motor and propeller', spar: 'Spar' };
     const div = block(el, '<h2>3D model</h2>'), box = document.createElement('div');
     div.appendChild(box);
-    try { new FeatherViewer(box, d.mesh, { dark: matchMedia('(prefers-color-scheme: dark)').matches, groupNames, partName }); } catch (e) {
+    try { new FeatherViewer(box, d.mesh, { dark: matchMedia('(prefers-color-scheme: dark)').matches, groupNames, partName, more: p => (window.Review && window.Review.partEntry ? window.Review.partEntry(p) : '') }); } catch (e) {
       console.warn(e);
       box.innerHTML = '<div class="na">The 3D view needs WebGL 2, which this browser does not offer or has turned off.</div>';
     }
-  };
-
-  // Mass
-  TABS.mass = (el, d) => {
-    const m = d.mass;
-    if (!m) { el.insertAdjacentHTML('beforeend', na(d, 'mass', 'The mass breakdown')); return; }
-    const t = theme();
-    const parts = [...m.parts].sort((a, b) => a.mass - b.mass);
-    block(el, `<h2>Mass: ${f(1e3 * m.total, 1)} g</h2>
-      <div class="cards">${card('All-up mass', f(1e3 * m.total, 2), 'g')}${card('CG, x', f(1e3 * m.cg[0], 1), 'mm', `from the wing's root leading edge; z ${f(1e3 * m.cg[2], 1)} mm`)}${card('Inertia I<sub>xx</sub>, I<sub>yy</sub>, I<sub>zz</sub>', `${sig(1e3 * m.inertia.Ixx, 3)}, ${sig(1e3 * m.inertia.Iyy, 3)}, ${sig(1e3 * m.inertia.Izz, 3)}`, 'g·m²', 'about the CG')}</div>`);
-    block(el, '', div => {
-      const nar = narrow();
-      const bar = { type: 'bar', orientation: 'h', x: parts.map(p => 1e3 * p.mass), y: parts.map(p => partName(p.name)), marker: { color: t.a }, text: parts.map(p => `${f(1e3 * p.mass, 2)} g`), textposition: 'outside', cliponaxis: false, textfont: { color: t.ink }, hovertemplate: '%{y}: %{x:.2f} g<extra></extra>' };
-      const height = 60 + 26 * parts.length;
-      Plotly.react(plotDiv(div), [bar], base(t, {
-        height, margin: { l: nar ? 150 : 250, r: 60, t: 10, b: 46 }, bargap: 0.3,
-        xaxis: axis(t, 'Mass [g]', { range: [0, 1.15e3 * maxOf(parts.map(p => p.mass))] }),
-        yaxis: axis(t, null, { automargin: true, ticks: '', showline: false, tickfont: { size: nar ? 11 : 13 } }),
-      }), CONFIG);
-    });
-    block(el, '<h2>Where the mass sits</h2>', div => {
-      const area = parts.map(p => 6 + 40 * Math.sqrt(p.mass / maxOf(parts.map(q => q.mass))));
-      const traces = [{ type: 'scatter', mode: 'markers', x: parts.map(p => p.x), y: parts.map(p => p.z), marker: { size: area, color: rgba(t.a, 0.35), line: { color: t.a, width: 1 } }, text: parts.map(p => `${partName(p.name)}: ${f(1e3 * p.mass, 2)} g`), hovertemplate: '%{text}<br>x %{x:.3f} m, z %{y:.3f} m<extra></extra>' },
-        mark(m.cg[0], m.cg[2], t.b, 'CG', { marker: { symbol: 'circle-cross-open', size: 14, color: t.b, line: { width: 2, color: t.b } } })];
-      const big = [...parts].sort((a, b) => b.mass - a.mass).slice(0, 5);
-      const ann = big.map(p => label(p.x, p.z, esc(partName(p.name)), t.ink2, { yanchor: 'bottom', yshift: 10, xanchor: 'center', xshift: 0, font: { size: 11, color: t.ink2 } }));
-      ann.push(label(m.cg[0], m.cg[2], 'CG', t.b, { yanchor: 'top', yshift: -10, xanchor: 'center', xshift: 0 }));
-      chart(plotDiv(div), { xtitle: 'x [m]', panels: [{ title: 'z [m]', traces, ann, y: { range: range(parts.map(p => p.z).concat([m.cg[2]]), 0.5) } }], panelPx: 260 });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">Side view of each part's CG, the area of its marker in proportion to its mass; the five heaviest are named.</p>`);
-    });
-    const rows = [...m.parts].sort((a, b) => b.mass - a.mass).map(p => row([esc(partName(p.name)), f(1e3 * p.mass, 2), pct(p.mass / m.total), f(1e3 * p.x, 1), f(1e3 * p.y, 1), f(1e3 * p.z, 1)]));
-    rows.push(row(['<b>Total, at the CG</b>', `<b>${f(1e3 * m.total, 2)}</b>`, '100.0', `<b>${f(1e3 * m.cg[0], 1)}</b>`, f(1e3 * m.cg[1], 1), f(1e3 * m.cg[2], 1)]));
-    block(el, `<h2>Masses and positions</h2>${table(['Part', { text: 'Mass [g]', cls: 'num' }, { text: 'Share [%]', cls: 'num' }, { text: 'x [mm]', cls: 'num' }, { text: 'y [mm]', cls: 'num' }, { text: 'z [mm]', cls: 'num' }], rows)}`);
   };
 
   // Aerodynamics
