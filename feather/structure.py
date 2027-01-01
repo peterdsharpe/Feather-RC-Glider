@@ -357,7 +357,8 @@ def flexibility(ws: dict) -> dict:
     with no force at the tip, and no slip at the plane of symmetry, where the halves' strips and root ribs are glued to each other. The matrix is positive
     definite and depends on the wing alone. The film stays taut: its shear flow in flight at 1 g is a fifth of its tension. Once it goes slack, the strip drops out,
     and the wing then washes out with lift. So it does with the halves' aft sections apart (`constructions.Settings.te_joined`): the strip's force is then
-    nothing at the center too.
+    nothing at the center too. Do not trust `divergence_margin` there: it finds no divergence where finite elements of the walls, whose D-box also warps by itself, find
+    it at 14 to 80 m/s on three wings. And the film has to end free with the strip: glued to root ribs that are glued to each other, it holds the strip's end.
     """
     cell, eta, L = ws["section"]["cell"], np.array(ws["eta"], dtype=float), ws["half_span"]
     te = hw.cap_stocks[ws["settings"].te_strip]
