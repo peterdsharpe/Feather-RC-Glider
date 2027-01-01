@@ -233,7 +233,7 @@
     ok(maneuvering) ? ['Full up elevator', `${ok(get(pk, 'never', 'gentle')) ? `only below ${f(pk.never.gentle, 1)} m/s, where the nose’s sheet starts to buckle; never above ${f(maneuvering, 1)}, where it can break the wing` : `only below ${f(maneuvering, 1)} m/s: faster, it can overload the wing`} (${tabLink('strength', 'Structure')})`] : null,
     ok(K.stall) ? ['Stall', `at ${f(K.stall, 1)} m/s${turnStall ? `, and at ${f(turnStall.speed, 1)} in a ${f(L.turn_bank_angle, 0)}° turn, the ${turnStall.half} wing first` : ''}. ${get(pk, 'low_lift', 'stall') > K.stall ? `It may come as early as ${f(pk.low_lift.stall, 1)} (${tabLink('assumptions', 'Assumptions')})` : 'The real one may come at a little more speed'}`] : null,
     ['Balance', `${cg} behind the wing root’s leading edge`],
-    pk.hands_off ? ['Climb', `at 60% throttle: at full power it goes over unless you fly it${pk.hands_off.climb60.wind_4[0] < pk.hands_off.climb60.wind_4[1] / 2 ? ', and in a wind of 4 m/s at 60% too' : ''}`] : null,
+    pk.hands_off ? ['Climb', `at 60% throttle: at full power, the stick let go, it passes its top speed within seconds or goes over${pk.hands_off.climb60.wind_4[0] < pk.hands_off.climb60.wind_4[1] / 2 ? '. In a wind of 4 m/s it needs you at 60% too' : ''}`] : null,
     pk.hands_off ? ['In wind', `trim for ${f(pk.hands_off.fast.speed, 0)} m/s: at least sink, gusts stall it (${tabLink('steady', 'Stability')})`] : slowMotions() ? ['Hands on the sticks', slowMotions()] : null,
     pk.handling && pk.handling.tip <= 1e3 * K.mass ? ['On the ground', `never rest it on a wing tip: its own weight there breaks the outer spar (${tabLink('repairs', 'Repairs')})`] : null,
   ].filter(Boolean);
