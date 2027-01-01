@@ -226,7 +226,7 @@ mounts_growth_mass, pod_shell_fittings_mass = 0.94e-3, 0.24e-3
 # Where those are (feather/cad on wing A): the pylon and the block in the wing stay with the wing, so far ahead of its spar; the motor's plate and mount (1.40), the
 # brick's tray (0.42), the cell's shelf (0.50) and the wires (0.40) go with the pod, so far behind x_nose and over the boom's axis
 wing_mount_mass, wing_mount_x_spar, pod_mounts_x, pod_mounts_z = 2.78e-3, -15.6e-3, 31.8e-3, 8.2e-3
-# And by how much more it weighs [kg/m], and how far lower its center lies, a meter farther from the wing to the boom than `boom_drop` (feather/cad, from 8 to 23 mm, at 0 to 5 deg of the wing's angle, which changes its mass by under 0.02 g a degree)
+# And by how much more it weighs [kg/m], and how far lower its center lies, a meter farther from the wing to the boom than `boom_drop` (feather/cad, from 8 to 23 mm, at 0 to 5 deg of the wing's angle, which adds about 0.02 g a degree and is left out)
 wing_mount_mass_per_height, wing_mount_z_per_height = 0.072, -0.44
 wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 wing_mount_front_screw = 0.075  # Over the root chord (judged: where the D-box is deep, behind the leading-edge strip)
