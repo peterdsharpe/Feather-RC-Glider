@@ -50,25 +50,43 @@ ROOT = Path(__file__).parent
 PRINTED = "print"
 PICTURE = "feather.jpg"  # The airplane's, on the Summary and on links to the page, if the folder has it (make_site.py)
 SITE = "https://peterdsharpe.github.io/Feather-RC-Glider/"  # Where make_site.py's copy of a package is published
-# How the 3D view groups the CAD's parts (`feather.cad.parts` groups), by its names on the page
-VIEW_GROUPS = {
-    "Film": ("film",),
-    "D-box sheets": ("dbox",),
-    "Foam and skins": ("core", "skin"),
-    "Ribs and riblets": ("rib", "riblet", "rib_cap"),
-    "Spar, leading and trailing edge": ("spar_cap", "web", "brace", "le_strip", "te_strip"),
-    "V-tail": ("vtail_panel", "vtail_skin", "hinge"),
-    "Boom and pushrods": ("boom", "linkage"),
-    "Printed parts": ("printed",),
-    "Motor, battery and electronics": ("bought", "propeller", "wiring", "fastening"),
-}
-WING_GROUPS = ("film", "dbox", "core", "skin", "rib", "riblet", "rib_cap", "spar_cap", "web", "brace", "le_strip", "te_strip")
-# What a part looks like in the 3D view (`LOOKS` of explorer/viewer.js), by its material; else a plain plastic
+# What the 3D view says of a part, by its "group/name" in the CAD, the first that matches: the group it is shown and hidden with, and the assembly it
+# belongs to ("wing", "boom", "pod" or "tail"), which a view goes to and which comes apart together (`_exploded`). A part that none matches is an error
+SCREWS = "Screws, inserts and bands"
+IN_VIEW = [
+    (r"film/", "Film", "wing"),
+    (r"dbox/", "D-box sheets", "wing"),
+    (r"(core|skin)/", "Foam and skins", "wing"),
+    (r"(rib|riblet|rib_cap)/", "Ribs and riblets", "wing"),
+    (r"(spar_cap|web|brace|le_strip|te_strip)/", "Spar, leading and trailing edge", "wing"),
+    (r"(vtail_panel|vtail_skin|vtail_strap|hinge)/", "V-tail", "tail"),
+    (r"(boom|linkage)/", "Boom and pushrods", "boom"),
+    (r"printed/root_block", "Printed parts", "wing"),
+    (r"printed/(wing_mount|pushrod_guide)", "Printed parts", "boom"),
+    (r"printed/vtail_", "Printed parts", "tail"),
+    (r"printed/pod_|fastening/belly_glass", "Pod shell", "pod"),
+    (r"printed/(motor|avionics)_", "Printed parts", "pod"),
+    (r"fastening/wing_screw", SCREWS, "wing"),
+    (r"fastening/wing_insert", SCREWS, "boom"),
+    (r"fastening/|bought/motor_bolts", SCREWS, "pod"),
+    (r"(bought|propeller|wiring)/", "Motor, battery and electronics", "pod"),
+]
+# What a part looks like there (`LOOKS` of explorer/viewer.js), by its material
 LOOKS = {
     "balsa": "balsa", "carbon": "carbon", "7075-T6 aluminium": "aluminium", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
-    "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
-    "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
+    "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "PETG": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "brass": "brass",
+    "nylon": "plastic", "plastic": "plastic", "bought": "plastic", "electronics": "board", "LiPo": "cell", "rubber": "rubber", "elastic": "rubber", "soft foam": "soft foam",
+    "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
+
+
+def in_view(part) -> tuple:
+    """(group, place, look) of a part in the 3D view."""
+    found = next((q[1:] for q in IN_VIEW if re.match(q[0], f"{part.group}/{part.name}")), None)
+    if found is None or part.material not in LOOKS:
+        raise ValueError(f"The 3D view does not know {part.group}/{part.name}, of {part.material}: add it to IN_VIEW or LOOKS in {__name__}")
+    # (The belly's glass is one clear ply: what shows is the hatch under it)
+    return *found, "film" if part.group == "film" else LOOKS["LW-PLA"] if part.name == "belly_glass" else LOOKS[part.material]
 
 
 ##### The 3D view: the CAD's own parts, as light meshes
@@ -233,14 +251,6 @@ def _grain(params: dict, part) -> list | None:
     return (grain / max(np.linalg.norm(grain), 1e-9)).round(4).tolist()
 
 
-def _places(parts: list, boxes) -> list:
-    """Which of the airplane's assemblies each part belongs to: "wing", "boom", "pod" or "tail" (what sits past the boom's middle)."""
-    boom = next((box for p, box in zip(parts, boxes) if p.group == "boom"), None)
-    aft = np.inf if boom is None else boom[:, 0].mean()
-    return ["wing" if p.group in WING_GROUPS else "boom" if p.group in ("boom", "linkage") else "tail" if box[:, 0].mean() > aft else "pod"
-            for p, box in zip(parts, boxes)]
-
-
 def _first(parts: list, k: int) -> int:
     """The index of the first of the parts named as part `k`: the same part in its first state (`cad_mesh`)."""
     return next(q for q, part in enumerate(parts) if part.name == parts[k].name)
@@ -275,7 +285,7 @@ def _exploded(parts: list, meshes: list, places: list, gap: float = 14.0) -> lis
             placed.append((box, dz))
         if up > 0:
             top = max(q[1, 2] + dz for q, dz in placed) if placed else 0.0
-    layers = dict(film=(0, 95), dbox=(-45, 60), riblet=(-25, 30), rib_cap=(0, 16), skin=(0, 40))
+    layers = dict(film=(0, 95), dbox=(-45, 60), riblet=(-25, 30), rib_cap=(0, 16), skin=(0, 40), fastening=(0, 80), printed=(0, -25))  # (The screws, and the block they go through)
     for k, part in enumerate(parts):
         if places[k] == "wing":
             aft, off = layers.get(part.group, (0, 0))
@@ -338,23 +348,20 @@ def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
     "folded") shows in that state only."""
     from feather.cad import bom
 
-    groups = {g: name for name, members in VIEW_GROUPS.items() for g in members}
     meshes = [part_mesh(params, _as_cut(part)) for part in parts]
-    places = _places(parts, [np.array([points.min(axis=0), points.max(axis=0)]) for points, _ in meshes])
+    shown = [in_view(part) for part in parts]
+    places = [place for _, place, _ in shown]
     entries = []
-    for k, (part, (points, faces), place, move) in enumerate(zip(parts, meshes, places, _exploded(parts, meshes, places))):
+    for k, (part, (points, faces), (group, place, look), move) in enumerate(zip(parts, meshes, shown, _exploded(parts, meshes, places))):
         kind, stock, size = bom.describe(parts[_first(parts, k)])
         row = next((k + 1 for k, r in enumerate(rows) if (r["group"], r["kind"], r["material"], r["stock"], r["size_mm"]) == (part.group, kind, part.material, stock, size)
                     and abs(r["mass_each_g"] - 1e3 * part.mass()) < 0.011), None)
-        look = "film" if part.group == "film" else LOOKS.get(part.material.split(" ")[0] if part.material not in LOOKS else part.material, "plastic")
-        if part.name == "belly_glass":  # One clear ply: what shows is the hatch under it
-            look = LOOKS["LW-PLA"]
         inside = place == "wing" and part.group not in ("film", "dbox", "skin", "core")
         entries.append(dict(
-            name=part.name, group=groups.get(part.group, "Motor, battery and electronics"), place=place, look=look, points=points / 1e3, faces=faces, explode=move / 1e3,
+            name=part.name, group=group, place=place, look=look, points=points / 1e3, faces=faces, explode=move / 1e3,
             mirror=part.mirrored_twin, material=part.material, mass=1e3 * float(part.mass()), stock=stock, size=size, row=row,
             count=None if row is None else rows[row - 1]["quantity"], grain=_grain(params, part) if look in ("balsa", "bamboo", "carbon") else None,
-            state=getattr(part, "state", None), thin=getattr(part, "thickness", None) or min(part.section) if inside else None))
+            state=getattr(part, "state", None), thin=(getattr(part, "thickness", None) or min(getattr(part, "section", None) or [0]) or None) if inside else None))
     return explorer.pack_mesh(entries)
 
 
