@@ -443,6 +443,12 @@ def divergence_dynamic_pressure(ws: dict, lift_slope):
 ##### The tail
 
 
+def vtail_areal_density(params: dict):
+    """Of the panels [kg/m^2]: of a core as thick as at their centroid of area (`geometry.vtail_core_thickness`), which is its mean."""
+    along = vtail_area_centroid(params) / params["vtail_panel_span"]
+    return vtail_panel(params, geo.vtail_core_thickness(params, along))["areal_density"]
+
+
 def vtail_panel(params: dict, core_thickness) -> dict:
     """The V-tail's sheet (`hardware.vtail_cores`, `hardware.vtail_skins`) with a core `core_thickness` thick:
     its thickness [m], areal density with the fittings [kg/m^2], and per unit of width [N m^2 / m] its stiffness
@@ -513,7 +519,8 @@ def _vtail_twist(params: dict, core_thickness, panel: dict, lift, couple):
     # The mean of 1 / chord over a cell is one over its ends' logarithmic mean: here by Polya and Szego's
     # approximation, within 1% up to a ratio of 10, and without its 0 / 0 at equal ends
     log_mean = 2 / 3 * (c[1:] * c[:-1]) ** 0.5 + (c[1:] + c[:-1]) / 6
-    GJ = vtail_panel(params, core_thickness)["torsional_stiffness"] * hinge * log_mean
+    tapered = geo.vtail_core_thickness(params, s / params["vtail_panel_span"]) / params["vtail_sheet_thickness"]
+    GJ = vtail_panel(params, core_thickness * tapered)["torsional_stiffness"] * hinge * log_mean
     return np.dot(outboard.T, (torque * ds - moment * axis_step) / GJ)
 
 
@@ -580,7 +587,7 @@ def vtail_sheet_loads(params: dict, dynamic_pressure) -> dict:
     c0, c1 = panel["chord_edges"][:-1], panel["chord_edges"][1:]
     centroid = panel["s"] + panel["ds"] * (c1 - c0) / (6 * (c0 + c1))
     moment = pressure * (np.dot(outboard, panel["area"] * centroid) - panel["s_stations"] * np.dot(outboard, panel["area"]))
-    t = params["vtail_sheet_thickness"]
+    t = geo.vtail_core_thickness(params, panel["s_stations"] / params["vtail_panel_span"])
     curvature = moment / (
         params["vtail_hinge_fraction"] * panel["chord_stations"] * vtail_panel(params, t)["bending_stiffness"]
     )
@@ -663,7 +670,7 @@ def plain_vtail(params: dict, dive_speed: float) -> dict:
     out["x_tail"] += float(geo.make_vtail(params).aerodynamic_center()[0] - geo.make_vtail(out).aerodynamic_center()[0])
     if geo.vtail_moving_root(out) > geo.vtail_moving_root_limit(out) or np.min(geo.vtail_ruddervator_clearance(out)[2:]) < 0:
         raise ValueError("The plain V-tail's ruddervators do not clear each other by the panel's next station")
-    out["vtail_areal_density"] = vtail_panel(out, out["vtail_sheet_thickness"])["areal_density"]
+    out["vtail_areal_density"] = vtail_areal_density(out)
     return out
 
 

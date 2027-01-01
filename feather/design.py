@@ -674,7 +674,7 @@ def _problem(
             if settings.battery_free:  # From the start's cell, or the capacity of the pack on hand
                 start = {"battery_capacity": hw.battery_capacity, **start}
                 variable("battery_capacity", *hw.battery_capacity_bounds, scale=hw.battery_capacity)
-            p["vtail_areal_density"] = structure.vtail_panel(p, p["vtail_sheet_thickness"])["areal_density"]
+            p["vtail_areal_density"] = structure.vtail_areal_density(p)
         elif settings.variant != "new_wing":
             raise ValueError(f"Unknown variant {settings.variant!r}")
         stations = geo.wing_stations(p)

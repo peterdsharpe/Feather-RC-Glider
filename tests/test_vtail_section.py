@@ -51,3 +51,18 @@ def test_boom_is_held_by_the_pylon():
     from feather.cad import wing_mount
 
     assert geo.wing_mount_end(PARAMS) * 1e3 == pytest.approx(wing_mount.layout(PARAMS)["x_tail"], abs=1.0)
+
+
+def test_a_core_sanded_thinner_toward_the_tip():
+    """Each station's section and strength are its own thickness's; the panel weighs its mean; nothing changes where the tip is as thick as the root."""
+    from feather import structure
+
+    same, thin = ({**PARAMS, "vtail_tip_sheet_thickness": t} for t in (3e-3, 1.5e-3))
+    q = 60.0
+    for key, loads in structure.vtail_sheet_loads(PARAMS, q).items():
+        assert loads == pytest.approx(structure.vtail_sheet_loads(same, q)[key], rel=1e-12)
+        assert np.all(structure.vtail_sheet_loads(thin, q)[key][1:] > loads[1:])
+    assert structure.tail_panel_reversal_dynamic_pressure(thin, 3e-3) < structure.tail_panel_reversal_dynamic_pressure(PARAMS, 3e-3)
+    assert structure.vtail_areal_density(PARAMS) == pytest.approx(PARAMS["vtail_areal_density"]) and structure.vtail_areal_density(thin) < structure.vtail_areal_density(same) - 0.015
+    tip = geo.make_vtail(thin).xsecs[0].airfoil.stations[-1]
+    assert tip.max_thickness() == pytest.approx(1.554e-3 / PARAMS["vtail_chords"][-1], rel=0.08)

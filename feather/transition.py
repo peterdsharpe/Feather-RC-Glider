@@ -43,12 +43,12 @@ def _as_measured(aero: dict, is_tail=1.0) -> dict:
 
 class TailSection(asb.Airfoil):
     """The V-tail's section, with its own n_crit, lift and drag (`hardware.vtail_section_n_crit`), and a free lower side, whatever the analysis takes for the rest of the airplane.
-    `section`: a function of the chord [m] that gives its `asb.KulfanAirfoil`. `OpenBottomBuildup` takes each station's; other analyses, which would not blend two stations' own methods, take that at `chord`, the
-    panel's mean, all along. `outline`, a plain airfoil, stands for it in areas and masses. `beside_open_bottom`: an analysis that forgets the wing's transition is an error."""
+    `stations`: the `asb.KulfanAirfoil` at each of the tail's cross-sections, which `OpenBottomBuildup` takes; other analyses, which would not blend two stations' own methods, take `airfoil`, the panel's mean,
+    all along. `outline`, a plain airfoil, stands for it in areas and masses. `beside_open_bottom`: an analysis that forgets the wing's transition is an error."""
 
-    def __init__(self, section, chord, outline: asb.Airfoil, beside_open_bottom: bool = False):
+    def __init__(self, airfoil: asb.KulfanAirfoil, stations: list, outline: asb.Airfoil, beside_open_bottom: bool = False):
         super().__init__(name="V-tail's sheet", coordinates=outline.coordinates)
-        self.section, self.airfoil, self.beside_open_bottom = section, section(chord), beside_open_bottom
+        self.airfoil, self.stations, self.beside_open_bottom = airfoil, stations, beside_open_bottom
 
     def get_aero_from_neuralfoil(self, *, xtr_lower=None, n_crit=None, **kwargs):
         if xtr_lower is None and self.beside_open_bottom:  # AeroSandbox leaves out the default, 1
@@ -118,8 +118,8 @@ class OpenBottomBuildup(SharedDragBuildup):
             if free[-1]:
                 wing = copy.copy(wing)
                 wing.xsecs = [copy.copy(xsec) for xsec in wing.xsecs]
-                for xsec in wing.xsecs:
-                    xsec.airfoil = xsec.airfoil.section(xsec.chord)
+                for xsec, airfoil in zip(wing.xsecs, wing.xsecs[0].airfoil.stations, strict=True):
+                    xsec.airfoil = airfoil
             plain.append(wing)
         strips = super()._get_wing_strips(plain)
         if strips is not None:
