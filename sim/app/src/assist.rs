@@ -57,8 +57,8 @@ struct Gains {
 }
 
 const HELD: Gains = Gains {
-    speed: 12.5, speed_kept: 1.5, pitch: 0.15, pitching: 0.008, lift: 0.6, thrust: 0.85, turn: 0.2, bank: 0.16, yawing: 0.0165, bank_kept: 0.008,
-    heading: 0.43, heading_most: 8.0, lead: 0.3, banked: 0.03, rough: 4.0, given_back: 0.43,
+    speed: 12.0, speed_kept: 0.69, pitch: 0.16, pitching: 0.0064, lift: 0.64, thrust: 1.0, turn: 0.2, bank: 0.3, yawing: 0.015, bank_kept: 0.0054,
+    heading: 0.3, heading_most: 4.0, lead: 0.21, banked: 0.032, rough: 2.5, given_back: 0.4,
 };
 
 /// The most bank that the held stick asks for [deg], and how far it moves the speed to the slow side, where the stall is, and to the fast [m/s].
@@ -71,9 +71,9 @@ const CLIMBS: f64 = 1.6;
 /// How fast the throttle opens and closes [1/s].
 const OPENS: f64 = 1.5;
 const CLOSES: f64 = 0.8;
-/// The lift coefficient from which the stick is eased forward (the wing has 1.04), and the speed at which the weight takes one of 1 at sea level, squared [m^2/s^2].
+/// The lift coefficient from which the stick is eased forward (the wing has 1.02), and the speed at which the weight takes one of 1 at sea level, squared [m^2/s^2].
 const MOST_LIFT: f64 = 0.92;
-const LOADING: f64 = 4.37;
+const LOADING: f64 = 4.22;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Assist {

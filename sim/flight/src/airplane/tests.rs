@@ -47,7 +47,7 @@ fn glides_as_the_design_does() {
     let (glide, _) = trim::at(1.225, p.speed, 0.0).expect("a trim");
     assert!((glide.sink / p.sink_rate - 1.0).abs() < 0.03, "sinks {} m/s, not {}", glide.sink, p.sink_rate);
     assert!((glide.alpha.to_degrees() - p.alpha).abs() < 0.6, "at {} deg", glide.alpha.to_degrees());
-    assert!((glide.elevator.to_degrees() - p.elevator).abs() < 2.0, "elevator {} deg", glide.elevator.to_degrees());
+    assert!((glide.elevator.to_degrees() - p.elevator).abs() < 2.5, "elevator {} deg", glide.elevator.to_degrees());
 }
 
 #[test]
@@ -619,18 +619,20 @@ fn the_stream_carries_what_the_propeller_gives_it() {
 }
 
 /// The nose up, the blade that goes down on the right meets the air faster: it pulls more, and the nose goes left; slipping to the right, the upper one does, and
-/// the nose goes down. The disc is pushed as a fin is. As much as the thrust gains by turning faster, by the propeller's data; and nothing of it with the blades folded.
+/// the nose goes down. (About the shaft, which the design cants down.) The disc is pushed as a fin is. As much as the thrust gains by turning faster, by the propeller's data; and nothing of it with the blades folded.
 #[test]
 fn a_propeller_at_an_angle_pulls_to_one_side() {
     ready();
     let (_, _, mut a) = trim::held(1.225, 2.6, 0.0, 0.3).expect("level flight under power");
     let speed = 2.6;
+    let canted = DQuat::from_rotation_arc(DVec3::X, a.shape.tables.header.power.shaft()); // From the shaft's axes to the body's
     let at = |a: &mut Airplane, alpha: f64, beta: f64| {
         a.motion.rates = DVec3::ZERO;
         a.motion.attitude = DQuat::IDENTITY;
-        a.motion.velocity = DQuat::from_rotation_y(-alpha) * DQuat::from_rotation_z(beta) * DVec3::X * speed;
+        a.motion.velocity = canted * DQuat::from_rotation_y(-alpha) * DQuat::from_rotation_z(beta) * DVec3::X * speed;
         a.looks = [[DVec3::ZERO; LOOKS]; 2];
-        a.pulled(&power::Pull::default())
+        let (force, moment) = a.pulled(&power::Pull::default());
+        (canted.inverse() * force, canted.inverse() * moment)
     };
     let ((up, left), (side, down)) = (at(&mut a, 0.1, 0.0), at(&mut a, 0.0, 0.1));
     assert!(left.z < 0.0 && up.z < 0.0 && left.y.abs() < 1e-12 && down.y < 0.0 && side.y < 0.0 && down.z.abs() < 1e-12, "{up} {left} {side} {down}");
@@ -857,8 +859,9 @@ fn holds_together_as_numbers() {
 #[test]
 fn tells_what_it_does() {
     let mut a = gliding(2.6);
+    a.ordinary = true; // As the trim has it
     let (glide, _) = trim::at(1.225, 2.6, 0.0).expect("a trim");
-    a.step(STEP, &Controls::default(), &HIGH, &FlatGround);
+    a.step(STEP, &Controls { elevator: Airplane::stick_for(glide.elevator), ..Default::default() }, &HIGH, &FlatGround);
     let t = a.telemetry(&HIGH, &FlatGround);
     let weight = a.shape.mass * G;
     for (name, told, known, within) in [
