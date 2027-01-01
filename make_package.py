@@ -760,7 +760,7 @@ def limits(params: dict, settings: dict | None = None) -> dict:
     from feather import structure
     from feather.drawings import sequence
 
-    s = d.Settings(**(settings or {}))
+    s = d.saved_settings(settings or {})
     return dict(
         LD_min=s.LD_min, static_margin_min=s.static_margin_min, speed_margin_min=s.speed_margin_min, climb_rate_min=s.climb_rate_min, total_ascent_min=s.total_ascent_min,
         dutch_roll_decay_min=s.dutch_roll_decay_min, turn_deflection_max=s.turn_deflection_max, spiral_time_to_double_min=s.spiral_time_to_double_min, vtail_aspect_ratio_2023=geo.vtail_aspect_ratio_2023, vtail_aspect_ratio_max=s.vtail_aspect_ratio_bounds[1],

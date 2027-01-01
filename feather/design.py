@@ -533,6 +533,12 @@ class Settings:
     tip_thickness_penalty: float = 1.0  # Per (mm of thickness below tip_thickness_preferred)^2
 
 
+def saved_settings(saved: dict) -> Settings:
+    """The settings of a design's <name>.settings.json. One solved for an earlier problem may name settings that are gone: those are left out."""
+    fields = Settings.__dataclass_fields__
+    return Settings(**{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in fields})
+
+
 def _slow_lateral_margin(airplane, op_point, mass_props, aero, flight_path_angle, growth):
     """
     Above zero if no slow lateral motion (the spiral) grows faster than `growth` [1/s] on a path that climbs by `flight_path_angle` [deg], where asb.get_modes takes
