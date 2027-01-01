@@ -1081,8 +1081,7 @@ def _te_parts(params) -> list:
     path, ups = _te_path(params)
     d = np.diff(path, axis=0)
     d /= np.linalg.norm(d, axis=1)[:, None]
-    g = _dihedral(params)
-    planes = np.vstack([[0.0, np.cos(g), -np.sin(g)], d[:-1] + d[1:], [0.0, 1.0, 0.0]])  # The plane of symmetry, the mitres, the tip
+    planes = np.insert(_ends(params), 1, d[:-1] + d[1:], axis=0)  # The plane of symmetry, the mitres, the tip
     common = dict(material="carbon", stock=sv.te_strip, section=(te["width"] * MM, te["height"] * MM), density=te["mass_per_length"] / te["area"])
     out = [StockPart(name=f"te_strip_{k + 1}", group="te_strip", path=path[a:b + 1], up=ups[a:b + 1], ends=planes[[a, b]], **common,
                      label=f"trailing-edge strip, rib {a} to {b}, laid flat, in one length; cut to the plane of symmetry, the mitres and the tip")
@@ -1487,6 +1486,12 @@ def _from_symmetry(params, path) -> np.ndarray:
     return path
 
 
+def _ends(params) -> np.ndarray:
+    """The normals of the planes [half's frame] that a strip along the whole half is cut to: of symmetry, and across the span at its tip."""
+    g = _dihedral(params)
+    return np.array([[0.0, np.cos(g), -np.sin(g)], [0.0, 1.0, 0.0]])
+
+
 def _circle_xy(p1, p2, r1, r2, ref):
     """The point at distances r1, r2 from p1, p2 on the side of line p1-p2 away from `ref` (or left of p1->p2)."""
     d = np.linalg.norm(p2 - p1)
@@ -1777,7 +1782,7 @@ def _build(params):
             parts.append(StockPart(
                 name=f"spar_cap_{side}_{k + 1}", group="spar_cap", material="carbon", stock=sv.cap_stock,
                 section=(cap["width"] * MM,) if cap.get("bundled") else (cap["width"] * MM, cap["height"] * MM),
-                density=cap_density, path=path, up=np.array(ups),
+                density=cap_density, path=path, up=np.array(ups), ends=None if cap.get("bundled") else _ends(params),
                 label=f"spar cap {side}, layer {k + 1}: {y_end:.1f} mm from the root"))
 
     # Web: between the stacks' inner faces, in pieces as long along the spar line as the Cricut cuts across a sheet
@@ -1906,7 +1911,7 @@ def _build(params):
             ups.append(st.normal_to_3d(np.array([0.0, 1.0])))
         parts.append(StockPart(
             name="le_strip", group="le_strip", material="balsa", stock=f"{a_le:.2f} mm sq hard balsa (1/16 in)",
-            section=(a_le, a_le), density=balsa, path=_from_symmetry(params, path), up=np.array(ups),
+            section=(a_le, a_le), density=balsa, path=_from_symmetry(params, path), up=np.array(ups), ends=_ends(params),
             label="leading-edge strip, front corners sanded to the D-box's inside"))
         cracks = [f"{u:.1f} ({abs(a):.1f} deg {'aft' if a > 0 else 'forward'})" for _, u, a in turns(parts[-1])]
         parts[-1].label += f"; cracked where it turns, at {', '.join(cracks)} from the root" if cracks else "; bent round the edge's turns by hand, not cracked"

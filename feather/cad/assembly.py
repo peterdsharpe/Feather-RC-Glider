@@ -123,39 +123,62 @@ def _bends(points, tol: float = 0.01) -> onp.ndarray:
     return onp.array(sorted(keep))
 
 
-def stock_shape(part: StockPart) -> cq.Shape:
-    """A StockPart [mm]: its section (a round, or a rectangle whose height is along `up`) along its path, in one solid, mitred where the path bends (a closed path: a ring); its ends square, or cut to the
-    planes `ends`."""
+def stock_rings(part: StockPart, tolerance: float = 0.01, sides: int = 24) -> tuple:
+    """A StockPart's outline (M, 3) [mm] at each bend of its path, to `tolerance`, in the plane that halves the bend, as its pieces are mitred; a round as a prism of `sides` and as much
+    area; and whether the path is a loop, as a rubber band's, whose last ring is its first."""
     path = onp.asarray(part.path, dtype=float)
-    k = _bends(path if part.heights is None else onp.column_stack([path, part.heights]))
-    path, steps = path[k], onp.diff(path[k], axis=0)
-    steps = steps / onp.linalg.norm(steps, axis=1)[:, None]
+    keep = onp.append(True, onp.linalg.norm(onp.diff(path, axis=0), axis=1) > 1e-6)  # No point twice
+    keep[-1] = True
+    heights = onp.full(len(path), part.section[-1]) if part.heights is None else onp.asarray(part.heights, dtype=float)
+    ups = onp.tile([0.0, 0.0, 1.0], (len(path), 1)) if part.up is None else onp.asarray(part.up, dtype=float)
+    path, heights, ups = path[keep], heights[keep], ups[keep]
+    some = _bends(onp.hstack([path, heights[:, None], 5 * ups]), tolerance)
+    path, heights, ups = path[some], heights[some], ups[some]
+    steps = onp.diff(path, axis=0)
+    steps /= onp.linalg.norm(steps, axis=1, keepdims=True)
     loop = onp.linalg.norm(path[-1] - path[0]) < 1e-6
-    ends = part.ends if part.ends is not None else [steps[-1] + steps[0]] * 2 if loop else [steps[0], steps[-1]]
-    normals = [ends[0], *(steps[:-1] + steps[1:]), ends[1]]
+    before, after = onp.vstack([steps[-1:] if loop else steps[:1], steps]), onp.vstack([steps, steps[:1] if loop else steps[-1:]])
+    cut = before + after  # The normals of the planes that the pieces meet in
+    turned_back = onp.linalg.norm(cut, axis=1) < 0.2
+    cut[turned_back] = after[turned_back]
+    if part.ends is not None:
+        cut[[0, -1]] = part.ends
+    rings, rings_up = [], onp.zeros(3)
+    for k, (p, up, h) in enumerate(zip(path, ups, heights)):
+        d = before[k]
+        if onp.linalg.norm(onp.cross(up, d)) < 1e-6:  # Any normal there; the last one's, if it has one
+            up = rings_up if k else onp.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else onp.array([0, 1.0, 0])
+        up = up - (up @ d) * d
+        up /= onp.linalg.norm(up)
+        up = -up if k and up @ rings_up < 0 else up  # Half a turn leaves the section as it is, and the piece untwisted
+        side = onp.cross(up, d)
+        if len(part.section) == 1:
+            angle = onp.linspace(0, 2 * onp.pi, sides, endpoint=False)
+            ring = part.section[0] / 2 * onp.sqrt(2 * onp.pi / sides / onp.sin(2 * onp.pi / sides)) * (onp.cos(angle)[:, None] * side + onp.sin(angle)[:, None] * up)
+        else:
+            ring = onp.array([a * part.section[0] / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+        ring = ring - onp.outer(ring @ cut[k] / (d @ cut[k]), d) if abs(d @ cut[k]) > 0.2 else ring
+        rings.append(p + ring)
+        # The section's height direction carried round the bend, for a path that turns onto it
+        rings_up = up - (up @ after[k]) * after[k] if onp.linalg.norm(onp.cross(up, after[k])) > 1e-6 else -d
+    if loop:
+        rings[-1] = min((onp.roll(rings[0], k, axis=0) for k in (0, len(rings[0]) // 2)), key=lambda ring: onp.linalg.norm(ring - rings[-1]))
+    return onp.array(rings), loop
+
+
+def stock_shape(part: StockPart) -> cq.Shape:
+    """A StockPart [mm]: its section (a round, or a rectangle whose height is along `up`) along its path, in one solid, mitred where the path bends (`stock_rings`)."""
+    path = onp.asarray(part.path, dtype=float)
     if len(part.section) == 1 and len(path) == 2:
-        return cq.Solid.makeCylinder(part.section[0] / 2, float(onp.linalg.norm(path[1] - path[0])), cq.Vector(*path[0]), cq.Vector(*steps[0]))
-    if len(part.section) == 1:
-        angles = onp.linspace(0, 2 * onp.pi, 24, endpoint=False)
-        shape = part.section[0] / 2 * onp.stack([onp.cos(angles), onp.sin(angles)], axis=1) * onp.sqrt(onp.pi / (12 * onp.sin(onp.pi / 12)))  # A prism of as much area
-        heights = onp.ones(len(path))
+        return cq.Solid.makeCylinder(part.section[0] / 2, float(onp.linalg.norm(path[1] - path[0])), cq.Vector(*path[0]), cq.Vector(*(path[1] - path[0])))
+    rings, loop = stock_rings(part)
+    if loop:  # A ring of ruled faces, which a loft does not close
+        corners = [[cq.Vector(*q) for q in [*ring, ring[0]]] for ring in rings]
+        faces = [cq.Face.makeRuledSurface(cq.Edge.makeLine(a[n], a[n + 1]), cq.Edge.makeLine(b[n], b[n + 1])) for a, b in zip(corners, corners[1:]) for n in range(len(rings[0]))]
+        solid = cq.Solid.makeSolid(cq.Shell.makeShell(faces))
     else:
-        width, height = part.section
-        shape = onp.array([(-1, -1), (1, -1), (1, 1), (-1, 1)]) / 2 * [width, 1.0]
-        heights = onp.full(len(path), height) if part.heights is None else onp.asarray(part.heights, dtype=float)[k]
-    wires, up, last = [], onp.array((0, 0, 1.0) if abs(steps[0][2]) < 0.9 else (1.0, 0, 0)), steps[0]
-    for i, (p, n, h) in enumerate(zip(path, normals, heights)):
-        d = steps[min(i, len(steps) - 1)]
-        up = onp.asarray(part.up, dtype=float)[k[i]] if part.up is not None else up - onp.dot(up, d) / (1 + onp.dot(last, d)) * (last + d)  # Or any normal, turned with the path
-        up, last = up - onp.dot(up, d) * d, d
-        up = up / onp.linalg.norm(up)
-        ring = p + shape[:, :1] * onp.cross(up, d) + shape[:, 1:] * h * up
-        ring = ring + ((p - ring) @ n / (d @ n))[:, None] * d  # Along the segment, to the plane that cuts it there
-        wires.append(cq.Wire.makePolygon([cq.Vector(*q) for q in ring], close=True))
-    if not loop:
-        return cq.Solid.makeLoft(wires, True)
-    half = len(wires) // 2
-    return cq.Solid.makeLoft(wires[:half + 1], True).fuse(cq.Solid.makeLoft([*wires[half:-1], wires[0]], True)).Solids()[0]
+        solid = cq.Solid.makeLoft([cq.Wire.makePolygon([cq.Vector(*q) for q in ring], close=True) for ring in rings], True)
+    return solid if solid.Volume() > 0 else cq.Shape.cast(solid.wrapped.Reversed())  # (Some come inside out)
 
 
 def part_shape(part) -> cq.Shape:

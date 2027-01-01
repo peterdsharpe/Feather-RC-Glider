@@ -130,44 +130,10 @@ def _tube(rings, closed: bool, caps: bool):
 
 def _swept(part):
     """(points, triangles) [mm] of a `StockPart`, in its frame: its section along its path, mitred where the path bends."""
-    path = np.asarray(part.path, dtype=float)
-    keep = np.append(True, np.linalg.norm(np.diff(path, axis=0), axis=1) > 1e-6)  # No point twice
-    keep[-1] = True
-    heights = np.full(len(path), part.section[-1]) if part.heights is None else np.asarray(part.heights, dtype=float)
-    ups = np.tile([0.0, 0.0, 1.0], (len(path), 1)) if part.up is None else np.asarray(part.up, dtype=float)
-    path, heights, ups = path[keep], heights[keep], ups[keep]
-    some = _kept(np.hstack([path, heights[:, None], 5 * ups]), 0.02)
-    path, heights, ups = path[some], heights[some], ups[some]
-    steps = np.diff(path, axis=0)
-    steps /= np.linalg.norm(steps, axis=1, keepdims=True)
-    loop = np.linalg.norm(path[-1] - path[0]) < 1e-6  # As a rubber band: its last piece meets its first
-    before, after = np.vstack([steps[-1:] if loop else steps[:1], steps]), np.vstack([steps, steps[:1] if loop else steps[-1:]])
-    cut = before + after  # The normals of the planes that the pieces meet in
-    turned_back = np.linalg.norm(cut, axis=1) < 0.2
-    cut[turned_back] = after[turned_back]
-    if part.ends is not None:
-        cut[[0, -1]] = part.ends
-    rings, rings_up = [], np.zeros(3)
-    for k, (p, up, h) in enumerate(zip(path, ups, heights)):
-        d = before[k]
-        if np.linalg.norm(np.cross(up, d)) < 1e-6:  # Any normal there, as `assembly.stock_shape`; the last one's, if it has one
-            up = rings_up if k else np.array([1.0, 0, 0]) if abs(d[0]) < 0.9 else np.array([0, 1.0, 0])
-        up = up - (up @ d) * d
-        up /= np.linalg.norm(up)
-        up = -up if k and up @ rings_up < 0 else up  # Half a turn leaves the section as it is, and the piece untwisted
-        side = np.cross(up, d)
-        if len(part.section) == 1:
-            angle = np.linspace(0, 2 * np.pi, 20, endpoint=False)
-            ring = part.section[0] / 2 * (np.cos(angle)[:, None] * side + np.sin(angle)[:, None] * up)
-        else:
-            ring = np.array([a * part.section[0] / 2 * side + b * h / 2 * up for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
-        ring = ring - np.outer(ring @ cut[k] / (d @ cut[k]), d) if abs(d @ cut[k]) > 0.2 else ring
-        rings.append(p + ring)
-        # The section's height direction carried round the bend, for a path that turns onto it
-        rings_up = up - (up @ after[k]) * after[k] if np.linalg.norm(np.cross(up, after[k])) > 1e-6 else -d
-    if loop:
-        rings[-1] = min((np.roll(rings[0], k, axis=0) for k in (0, len(rings[0]) // 2)), key=lambda ring: np.linalg.norm(ring - rings[-1]))
-    return _tube(np.array(rings), closed=True, caps=not loop)
+    from feather.cad import assembly
+
+    rings, loop = assembly.stock_rings(part, tolerance=0.02, sides=20)
+    return _tube(rings, closed=True, caps=not loop)
 
 
 def part_mesh(params: dict, part, tolerance: float = 0.02, angle: float = 0.22):

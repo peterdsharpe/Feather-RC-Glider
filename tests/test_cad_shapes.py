@@ -12,14 +12,15 @@ from feather.cad import assembly, package  # noqa: E402
 from feather.cad.parts import SolidPart, StockPart  # noqa: E402
 
 EDGE, FACE, LINE = 0.1, 0.05, 1e3 * hw.print_wall_min  # [mm, mm^2, mm]
-GLUE = 0.03  # Two parts reach into each other by no more, in the mean over where they do [mm]: glue, or a strip pressed into balsa
+GLUE = 0.1  # Two parts reach into each other by no more, in the mean over where they do [mm]: glue, a strip pressed into balsa, or a rib's square edge on a swept strip
 # {start of a part's name: why}. Keep these short: a name here hides every later fault of that kind in the part
 SEVERAL = dict(film_top="a film is drawn as a surface", motor_bolts="four bolts", plate_screws="two screws", shell_screws="three screws")
 SMALL = dict(
     te_splice="its corners and ends are sanded to nothing", rib_cap="its aft end is sanded to a feather", le_strip="a groove for a rod of 0.5 mm", jig_nose_gauge="a nose of 0.5 mm radius",
     jig_cradle="a joint across a wing's surface of many strips", jig_rest_te="a pocket that runs out at its top")
 INSIDE = {("le_strip", "dbox"): "sanded to the sheets once it is glued", ("le_strip", "rib"): "as the sheets",
-          ("dbox", "rib_cap"): "pressed into the sheet over the spar caps", ("dbox", "rib_joint"): "as the caps"}
+          ("dbox", "rib_cap"): "pressed into the sheet over the spar caps", ("dbox", "rib_joint"): "as the caps",
+          ("rib_cap_00", "spar_cap"): "the strip turns from the leaning rib's edge flat onto the spar cap"}
 TO_MEND = ("motor_mount", "avionics_mount", "pod_", "spinner_yoke", "propeller_blade", "belly_glass", "vtail_mount", "vtail_strap", "cell_band")  # Parts that do not pass yet: take a name out once it does
 
 
