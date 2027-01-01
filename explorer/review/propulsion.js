@@ -60,7 +60,7 @@
   // Climb and height per charge over the diameter: the best that could be made, and what is on sale
   function diameters(div) {
     const t = theme(), q = r.choices, n = narrow(), own = now, mine = W.diameter / 0.0254;
-    const at = { cam: { xanchor: 'left', yanchor: 'bottom', xshift: 7, yshift: 3 }, haoye: { xanchor: 'left', yanchor: 'top', xshift: 4, yshift: -7 }, flatter: { xanchor: 'right', yanchor: 'bottom', xshift: -4, yshift: 6 }, angelwing: { xanchor: 'right', yanchor: 'bottom', xshift: -4, yshift: 6 }, hyperflight: { xanchor: 'left', yanchor: 'bottom', xshift: 4, yshift: 6 } };
+    const at = { cam: { xanchor: 'left', yanchor: 'bottom', xshift: 7, yshift: 3 }, haoye: { xanchor: 'left', yanchor: 'top', xshift: 4, yshift: -7 }, flatter: { xanchor: 'right', yanchor: 'middle', xshift: -8, yshift: 0 }, angelwing: { xanchor: 'right', yanchor: 'bottom', xshift: -4, yshift: 6 }, hyperflight: { xanchor: 'left', yanchor: 'bottom', xshift: 4, yshift: 6 } };
     const short = { cam: 'CAM 4.7 × 2.4', haoye: 'Haoye 4.5 × 3', flatter: '4.5 × 3, 3° flatter', angelwing: '4.1 × 2', hyperflight: '5.5 × 3.3' };
     const panel = (title, key, range) => ({
       title, y: { range }, shapes: [vline(mine, t.ctx)],
@@ -79,7 +79,7 @@
 
   function choicesTable() {
     return table(['Blades', num('Climb, full throttle [m/s]'), num('Height per charge [m]'), num('Current [A]'), num('Shaft [rpm]'), num('Throttle of most height [%]'), num('Climb there [m/s]'), num('Height there [m]')],
-      r.choices.blades.map(q => row([words(q.name + ' in'), f(q.full.climb_rate, 2), f(q.full.ascent, 0), f(q.full.current, 1), thousands(100 * Math.round(q.full.rpm / 100)), f(100 * q.high.throttle, 0), f(q.high.climb_rate, 2), f(q.high.ascent, 0)])))
+      r.choices.blades.map(q => row([q.name + ' in', f(q.full.climb_rate, 2), f(q.full.ascent, 0), f(q.full.current, 1), thousands(100 * Math.round(q.full.rpm / 100)), f(100 * q.high.throttle, 0), f(q.high.climb_rate, 2), f(q.high.ascent, 0)])))
       + '<p class="meta">All by the same model, with one outline for all blades: no maker gives theirs.</p>';
   }
 
@@ -95,7 +95,7 @@
       traces: [dots('winding'), dots('gear'), ...sold.map(q => mark(q.ascent, q.climb_rate, t.ink2, q.name, { marker: { size: 10, symbol: 'diamond', color: t.ink2 } })), mark(now.ascent, now.climb_rate, t.b, 'as designed', { marker: { size: 13, color: t.b } })],
       ann: [
         label(now.ascent, now.climb_rate, '<b>as designed</b>', t.b, { yanchor: 'top', xanchor: 'left', xshift: 8, yshift: -4 }),
-        tick('gear', 2, n ? 'gear 2 : 1' : 'geared 2 : 1', { xanchor: 'left', yanchor: 'bottom', xshift: 4, yshift: 2 }), tick('winding', 4000, n ? '4,000 rpm/V' : 'same motor, wound for 4,000 rpm/V', { xanchor: 'left', xshift: 7 }),
+        tick('gear', 2, n ? 'gear 2 : 1' : 'geared 2 : 1', { xanchor: 'left', yanchor: 'bottom', xshift: 6, yshift: 8 }), tick('winding', 4000, n ? '4,000 rpm/V' : 'same motor, wound for 4,000 rpm/V', { xanchor: 'left', xshift: 7 }),
         ...sold.map(q => label(q.ascent, q.climb_rate, named[q.key], t.ink2, { yanchor: 'bottom', xanchor: 'center', xshift: 0, yshift: 7 }))],
     }], panelPx: n ? 330 : 400, mr: n ? 14 : 30 });
     div.insertAdjacentHTML('beforeend', `<p class="meta">Up and to the right is better. Dotted lines: the ${f(r.asked.climb_rate, 1)} m/s and ${f(r.asked.ascent, 0)} m asked. Each curve changes one thing: dashed, a gear; finely dotted, the turns of the winding. Diamonds: bigger motors that are sold. All on this design’s propeller and ${mAh(C.capacity)} mAh cell.</p>`);
@@ -162,16 +162,16 @@
     block(el, `<h2 id="better-drive">Why this propeller, and this motor</h2>
       <p>The motor came with the receiver, ESC and servos, as one set, and is on hand. So the propeller was chosen for it. A motor wastes least when it turns fast, and a small propeller of low pitch lets it. Height per charge grows as the diameter shrinks, until the propeller itself gets too poor.</p>`, diameters);
     block(el, `<ul class="plain">
-        <li><b>Chosen: ${W.sold.length ? esc(W.sold[0].name.replace(/ x /g, ' × ')) : `${inch(W.diameter)} × ${inch(W.pitch)} in`}.</b> ${f(now.climb_rate, 2)} m/s and ${f(now.ascent, 0)} m at full throttle. HyperFlight’s 5.5 × 3.3 in, the first choice, climbs at ${f(old.full.climb_rate, 2)} m/s, but only ${f(old.full.ascent, 0)} m.</li>
+        <li><b>Chosen: ${W.sold.length ? esc(W.sold[0].name.replace(/ x /g, ' × ')) : `${inch(W.diameter)} × ${inch(W.pitch)} in`}.</b> ${f(now.climb_rate, 2)} m/s and ${f(now.ascent, 0)} m at full throttle. HyperFlight’s larger 5.5 × 3.3 in climb at ${f(old.full.climb_rate, 2)} m/s, but only ${f(old.full.ascent, 0)} m.</li>
         <li><b>Pitch counts as much as diameter.</b> The 4.5 × 3 in blades give ${f(sold_.full.ascent, 0)} m as they are sold, and ${f(flat.full.ascent, 0)} m when they stand 3° flatter. They are the second choice, on a spinner printed with its cheeks turned by that much.</li>
         <li><b>Molded, not printed.</b> Printed blades can have any size, but UIUC’s printed ones had more drag. The best would climb ${f(best('printed').ascent, 0)} m, and the chosen ones ${f(cam.full.ascent, 0)}.</li>
         <li><b>Smaller than what is sold.</b> The best molded blade would be ${f(best('molded').diameter, 1)} in and climb ${f(best('molded').ascent, 0)} m, at ${f(best('molded').climb_rate, 2)} m/s. No blade that folds back was found under 4.1 in.</li></ul>${choicesTable()}
       <p>To buy: ${W.sold.map((q, k) => `${k ? 'second choice, ' : ''}${esc(q.name.replace(/ x /g, ' × '))} (${q.shops.map(x => `<a href="${esc(x.url)}">${esc(x.name)}</a>`).join(', ')})`).join('; ') || 'blades of this size'}.</p>`);
     block(el, '<h3 id="other-drives">Would another drive do better?</h3>', others);
     block(el, `<ul class="plain">
-        <li><b>A gear</b> gains most. At 2 : 1 the climb is ${f(g2.climb_rate, 2)} m/s, with ${f(g2.ascent, 0)} m per charge. At 3 : 1 the drive reaches ${pc(g3.motor_efficiency)}%, but one cell no longer turns the motor fast enough: ${f(g3.climb_rate, 2)} m/s. The gear’s ${pc(r.gear.efficiency)}% and ${f(1e3 * r.gear.mass, 1)} g are judged, and no gear for this motor was found on sale.</li>
-        <li><b>A lower K<sub>v</sub> alone</b> does not do it. The heat in the winding for a given torque depends on the motor’s copper and magnets, not on its turns: ${f(winding, 1)} W at this climb’s torque, at any K<sub>v</sub>. Fewer amperes save only in the ESC and leads, and one cell then lacks the voltage: wound for ${thousands(low.kv)} rpm/V it would climb at ${f(low.climb_rate, 2)} m/s.</li>
-        <li><b>A bigger motor</b> has more copper: the F1404 reaches ${pc(big.motor_efficiency)}% with this propeller. But it weighs ${f(1e3 * big.more, 1)} g more, and the smaller cell saves only ${f(1e3 * (big.saved + big.more), 1)} g. It buys climb, not sink. Its idle current is the maker’s at 10 V, which is likely too much here.</li></ul>${drivesTable()}`);
+        <li><b>A gear</b> gains the most height. At 2 : 1 the climb is ${f(g2.climb_rate, 2)} m/s, with ${f(g2.ascent, 0)} m per charge. At 3 : 1 the drive reaches ${pc(g3.motor_efficiency)}%, but one cell no longer turns the motor fast enough: ${f(g3.climb_rate, 2)} m/s. The gear’s ${pc(r.gear.efficiency)}% and ${f(1e3 * r.gear.mass, 1)} g are judged, and no gear for this motor was found on sale.</li>
+        <li><b>A lower K<sub>v</sub> alone</b> does not do it. The heat in the winding for a given torque depends on the motor’s copper and magnets, not on its turns: ${f(winding, 1)} W at this climb’s torque, at any K<sub>v</sub>. Fewer amperes save only in the ESC and leads, and one cell then lacks the voltage: wound for ${thousands(low.kv)} rpm/V it would climb at ${f(low.climb_rate, 2)} m/s, and ${f(low.ascent, 0)} m.</li>
+        <li><b>A bigger motor</b> has more copper: the F1404 reaches ${pc(big.motor_efficiency)}% with this propeller, and ${f(big.ascent, 0)} m. But it turns it slower, for a climb of ${f(big.climb_rate, 2)} m/s, and weighs ${f(1e3 * big.more, 1)} g more. Its idle current is the maker’s at 10 V, which is likely too much here.</li></ul>${drivesTable()}`);
     more(el, 'More: how this was computed, and what it leaves out', box => { box.innerHTML = `<p>Each drive and each propeller goes through the same equations as the design’s: motor model, cell, and the propeller’s blade elements. Its climb rate comes from the climbs already computed for this airplane, at the same airspeed and the same thrust, times the ratio of weights. What the propeller’s stream adds in drag is counted anew for its disc. The heights differ a little from ${tabLink('performance', 'Performance')}, whose climb is the optimizer’s own.</p>
       <p>Left out: the trim at another weight or balance, and the spinner’s share of a smaller disc. The ${f(M.resistance - M.winding, 1)} Ω ahead of the winding is taken as the same for every motor.</p><p>Also sold for one cell is the AP-05, of 5,000 rpm/V and 5.7 g. Its maker gives the same static thrust with the same test propeller as this motor’s, and no resistance, so it cannot be computed.</p>`; }, 'better-drive-method');
 
