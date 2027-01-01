@@ -7,7 +7,7 @@ import numpy as np
 ORIGIN = (2712030, 1194420)
 HALF = (512, 3072, 12288, 49152)  # Half of a side [m]
 CELLS = (2048, 3072, 2048, 2048)  # Heights along a side
-STEP = (0.01, 0.05, 0.05, 0.05)  # What a height is rounded to [m]; how far off it may be once packed: sim/pack/src/layouts.rs
+STEP = (0.0055, 0.025, 0.05, 0.05)  # What a height is rounded to [m]; how far off it may be once packed: sim/pack/src/layouts.rs
 RAW, OUT = Path("raw"), Path("out")
 
 

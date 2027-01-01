@@ -1,5 +1,5 @@
 """What the aerial picture shows and what is drawn as a thing of its own, or not at all, goes out of the ground's color: stones on the meadow, which
-come back as stones, and cars by the houses, which have driven off. After colors.py and cover.py: out/world-color-0.avif and -1, and
+come back as stones, and cars by the houses, which have driven off. After colors.py and cover.py: out/world-color-0-*.avif and -1-*, and
 out/world-stones.bin: rows of four f32, the largest first: x and y, world axes, the greatest width [m], and a turn about the vertical [rad], all in
 steps of 1/64, the width of 1/128."""
 import cv2, numpy as np
@@ -81,7 +81,7 @@ if __name__ == "__main__":
         r, g, b = np.moveaxis(color, -1, 0)
         leaf = (np.clip((0.95 - r / g) / 0.15, 0, 1) * np.clip((0.7 - b / g) / 0.15, 0, 1))[..., None]
         color = color * (1 + leaf * np.array([0.14, -0.01, 0.28], np.float32))
-        save(k, color, (66, 60)[k])
+        save(k, color, (65, 59)[k])
         if k == 0:
             for name, (x, y) in {"church": (-440, -300), "meadow": (-60, -20)}.items():
                 i, j = round((y + half) / pixel), round((x + half) / pixel)
