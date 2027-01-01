@@ -858,15 +858,15 @@ fn holds_together_as_numbers() {
 /// In a steady glide what the telemetry says follows from each other and from the trim.
 #[test]
 fn tells_what_it_does() {
-    let mut a = gliding(2.6);
+    let mut a = gliding(3.0);
     a.ordinary = true; // As the trim has it
-    let (glide, _) = trim::at(1.225, 2.6, 0.0).expect("a trim");
+    let (glide, _) = trim::at(1.225, 3.0, 0.0).expect("a trim");
     a.step(STEP, &Controls { elevator: Airplane::stick_for(glide.elevator), ..Default::default() }, &HIGH, &FlatGround);
     let t = a.telemetry(&HIGH, &FlatGround);
     let weight = a.shape.mass * G;
     for (name, told, known, within) in [
-        ("airspeed", t.airspeed as f64, 2.6, 0.01), ("climb", t.climb_rate as f64, -glide.sink, 0.005), ("drag's loss", t.drag_loss_rate as f64, -glide.sink, 0.01),
-        ("alpha", t.alpha as f64, glide.alpha.to_degrees(), 0.05), ("lift", t.lift as f64, weight * (glide.sink / 2.6f64).asin().cos(), 0.02 * weight), ("load factor", t.load_factor as f64, 1.0, 0.03),
+        ("airspeed", t.airspeed as f64, 3.0, 0.01), ("climb", t.climb_rate as f64, -glide.sink, 0.005), ("drag's loss", t.drag_loss_rate as f64, -glide.sink, 0.01),
+        ("alpha", t.alpha as f64, glide.alpha.to_degrees(), 0.05), ("lift", t.lift as f64, weight * (glide.sink / 3f64).asin().cos(), 0.02 * weight), ("load factor", t.load_factor as f64, 1.0, 0.03),
         ("drag's parts", (t.cd_wing_profile + t.cd_induced + t.cd_tail + t.cd_body) as f64, t.cd as f64, 0.002), ("lift over drag", t.lift_to_drag as f64, (t.cl / t.cd) as f64, 1e-3),
         ("height", t.height as f64, 1000.0, 0.01), ("altitude", t.altitude as f64, 0.0, 1.0), ("ruddervator", t.ruddervator_left as f64, glide.elevator.to_degrees(), 1.0),
     ] {
