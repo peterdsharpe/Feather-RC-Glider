@@ -17,10 +17,11 @@ A saved file is of one design: it has the key of its parameters, and another des
 import hashlib
 import importlib
 import json
+import pkgutil
 from pathlib import Path
 
 SAVED = Path(__file__).parents[2] / "designs" / "review"
-TOPICS = ()  # In the order they are computed; each a module of this package
+TOPICS = sorted(m.name for m in pkgutil.iter_modules(__path__) if m.name != "__main__")
 
 
 def key(params: dict) -> str:
