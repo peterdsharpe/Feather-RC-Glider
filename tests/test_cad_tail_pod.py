@@ -95,9 +95,9 @@ def test_ruddervators_clear_at_full_travel(parts, deflections):
     params, shapes = parts
     moving, fixed = {}, {"boom": assembly.boom(params), "vtail_mount": shapes["vtail_mount"]}
     for side, sign in zip((1, -1), deflections):
-        panel = tail.vtail_panel(params, side, sign * tail.travel).val().Solids()
+        panel = tail.vtail_panel(params, side, sign * tail.travel(params)).val().Solids()
         fixed[f"fixed_{side}"], moving[f"ruddervator_{side}"] = panel
-        moving[f"horn_{side}"] = tail.vtail_horn(params, side, sign * tail.travel).val()
+        moving[f"horn_{side}"] = tail.vtail_horn(params, side, sign * tail.travel(params)).val()
     glued = {("horn_1", "ruddervator_1"), ("horn_-1", "ruddervator_-1")}
     pairs = [(a, b) for a in moving for b in fixed] + [(a, b) for a in moving for b in moving if a < b]
     for a, b in pairs:
@@ -194,9 +194,9 @@ def final(request):
 
 
 NEXT = dict(vtail_hinge_fraction=0.5, vtail_tip_sheet_thickness=1.5e-3, vtail_nose_length=6e-3, vtail_incidence=-3.0)  # A slimmer tail, its core thinned to the tip, its nose long
-# Its leading edge slopes and its trailing edge nearly not: both parts' chords straight, 36 to 12 mm ahead of the hinge and 24 to 18 behind
+# Its leading edge slopes and its trailing edge nearly not: both parts' chords straight, 36 to 12 mm ahead of the hinge and 24 to 18 behind; with a travel and horns of its own
 _ETA = geo.vtail_stations({})
-EDGES = dict(NEXT, vtail_chords=(0.060 - 0.030 * _ETA).tolist(), vtail_hinge_fraction=((0.036 - 0.024 * _ETA) / (0.060 - 0.030 * _ETA)).tolist())
+EDGES = dict(NEXT, vtail_chords=(0.060 - 0.030 * _ETA).tolist(), vtail_hinge_fraction=((0.036 - 0.024 * _ETA) / (0.060 - 0.030 * _ETA)).tolist(), vtail_travel=21.0, horn_arm=6.2e-3)
 TAILS = {"feather": {}, "unequal edges": EDGES, "38 deg": dict(NEXT, vtail_dihedral=38.0), "50 deg": dict(NEXT, vtail_dihedral=50.0), "leading edge up": dict(vtail_incidence=2.0)}
 
 
@@ -238,8 +238,8 @@ def test_the_ruddervators_clear_everything(feather):
     for deflections in ((1, 1), (-1, -1), (1, -1), (1.12, 1.12)):
         moving = {}
         for side, share in zip((1, -1), deflections):
-            fixed[f"fixed {side}"], ruddervator = tail.vtail_panel(feather, side, share * tail.travel).val().Solids()
-            moving[side] = (ruddervator, tail.vtail_horn(feather, side, share * tail.travel).val())
+            fixed[f"fixed {side}"], ruddervator = tail.vtail_panel(feather, side, share * tail.travel(feather)).val().Solids()
+            moving[side] = (ruddervator, tail.vtail_horn(feather, side, share * tail.travel(feather)).val())
             for name, other in fixed.items():
                 if name != f"fixed {side}" and "strap" not in name:  # (Those lie on the mount)
                     assert ruddervator.distance(other) > 0.45, (name, deflections)
@@ -301,8 +301,27 @@ def test_the_servo_s_load_is_the_cad_s(final):
     """What the optimizer takes for it (`structure.servo_load`), against the rod as it lies: its way per degree, and its friction."""
     q = tail.pushrod_loads(final, PERF)
     assert q["friction"] == pytest.approx(hw.pushrod_friction, abs=0.02)
-    for key, speed, deflection in (("full", 4.7, tail.travel), ("dive", PERF["dive_speed"], 9.3)):
+    for key, speed, deflection in (("full", 4.7, tail.travel(final)), ("dive", PERF["dive_speed"], 9.3)):
         assert float(structure.servo_load(final, speed, deflection)) - hw.pushrod_friction == pytest.approx(q[key], rel=0.1)
+
+
+def test_travel_and_horns_are_the_design_s():
+    """Another travel and arm: the horn's hole over the hinge at that height, its way and the servo's stroke, the bevel past the travel, the play, and the force against the same torque."""
+    usual = d.load_params(Path(__file__).resolve().parents[1] / "designs/feather.json")
+    params = {**usual, "vtail_travel": 20.0, "horn_arm": 6e-3}
+    for p, arm, travel in ((usual, 8.0, 25.0), (params, 6.0, 20.0)):
+        assert (tail.travel(p), tail.horn_hole_arm(p), tail.bevel(p)) == pytest.approx((travel, arm, travel + 5))
+        horn = tail.vtail_horn_flat(p).val()
+        assert horn.isValid() and horn.BoundingBox().zmax == pytest.approx(tail.hinge_z(p) + arm + 1.6, abs=1e-3)
+        up, fixed = tail.vtail_horn_flat(p, travel).val(), tail.vtail_panel_flat(p).val().Solids()[0]
+        assert up.distance(fixed) == pytest.approx(min(1e3 * float(geo.horn_clearance(p)), 0.8), abs=0.01)  # (Its foot's front edge, with the longer arm)
+        q = tail.pushrod_loads(p, PERF)
+        assert q["stroke"] == pytest.approx(2 * arm * np.sin(np.radians(travel)), rel=0.02)
+        assert q["play"] == pytest.approx(np.degrees(2 * 0.02 / arm), rel=0.03)
+        assert q["full"] == pytest.approx(float(structure.servo_load(p, 4.7, travel)) - hw.pushrod_friction, rel=0.1)
+        assert q["buckling"] > q["dive_full"]
+    less = d.make_design(usual).mass_props_TOGW.mass - d.make_design(params).mass_props_TOGW.mass
+    assert less == pytest.approx(2 * 9.5e-6, rel=1e-6) and d.exposed_drag_area(usual) - d.exposed_drag_area(params) == pytest.approx(2 / 8 * 0.3e-4)
 
 
 def test_pushrods_move_and_hold_the_ruddervators(final):
@@ -316,12 +335,12 @@ def test_pushrods_move_and_hold_the_ruddervators(final):
     assert q["buckling"] > max(1.5 * q["full"], 1.5 * q["dive"], q["dive_full"])
     assert q["give"] < (4 if final["wing_construction"] == "A'" else 2) and q["glide"] < 0.1 * q["full"]  # The ruddervators of A' are the widest
     # The moment about the hinge by the horn's arm, to the rod's slant
-    assert q["full"] * tail.horn_hole_arm == pytest.approx(float(tail.air_moment(final, 4.7, tail.travel)), rel=0.25)
+    assert q["full"] * tail.horn_hole_arm(final) == pytest.approx(float(tail.air_moment(final, 4.7, tail.travel(final))), rel=0.25)
     # A pinned strut, by hand
     x = np.sort(np.r_[tail.servo_x(final), tail.rod_passage(final)[0], tail.pushrod_guides(final)[:, 0], tail.horn_hole(final)[0]])  # Each place that holds the rod
     assert np.diff(x).max() <= tail.guide_spacing + 1e-6 and q["buckling"] >= np.pi**2 * 130e9 * np.pi * 0.7e-3**4 / 64 / 0.0951**2
     # The rod keeps its length as the horn swings, and lies on the last guide: no play there
-    for deflection in (-tail.travel, 0.0, tail.travel):
+    for deflection in (-tail.travel(final), 0.0, tail.travel(final)):
         path = tail.pushrod_paths(final, deflection)[1]
         assert np.linalg.norm(np.diff(path, axis=0), axis=1).sum() == pytest.approx(np.linalg.norm(np.diff(tail.pushrod_paths(final)[1], axis=0), axis=1).sum(), abs=0.1)
         assert path[-1] == pytest.approx(tail.horn_hole(final, 1, deflection))
@@ -338,7 +357,7 @@ def test_pushrods_clear_everything(final):
     guides = [v for k, v in parts.items() if k.startswith("pushrod_guide")]
     assert len(guides) == len(tail.pushrod_guides(final)) and all(g.isValid() and len(g.Solids()) == 1 and g.distance(boom) < 0.2 for g in guides)
     along = lambda q: np.vstack([np.linspace(a, b, 9) for a, b in zip(q, q[1:])])  # noqa: E731
-    for deflection in (-tail.travel, 0.0, tail.travel):
+    for deflection in (-tail.travel(final), 0.0, tail.travel(final)):
         panels = [tail.vtail_panel(final, side, deflection).val() for side in (1, -1)]
         for side, path in tail.pushrod_paths(final, deflection).items():
             wire = cq.Wire.makePolygon([cq.Vector(*q) for q in path])

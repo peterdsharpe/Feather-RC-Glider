@@ -212,7 +212,7 @@ def servos(params, performance):
 
     loads = cad.pushrod_loads(params, performance)
     return dict(
-        travel=np.radians(hw.ruddervator_travel), lever=cad.horn_hole_arm * 1e-3, play=np.radians(loads["play"]),
+        travel=np.radians(geo.ruddervator_travel(params)), lever=cad.horn_hole_arm(params) * 1e-3, play=np.radians(loads["play"]),
         compliance=np.radians(loads["give"]) / max(loads["dive"], 1e-9) if loads["dive"] else 0.0,  # [rad per N in the rod]
         friction=loads["friction"], hinge_moment=structure.hinge_moment_coefficient(hinge_fraction(params)),
         steps=1024.0,  # Of the receiver's 10-bit word over the stroke (judged)

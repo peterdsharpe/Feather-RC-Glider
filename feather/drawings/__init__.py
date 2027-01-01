@@ -1229,7 +1229,7 @@ def sheet_vtail(params, perf, ctx):
     hx, hy = tail.horn_station(params)  # hx is where the foot starts, aft of the hinge
     fx, fy, _ = tail.horn_foot
     page.polygon(P(*tail.horn_plan(params).T), fill="#999999", lw=THIN, zorder=6)
-    horn = f"horn foot {fx:g} x {fy:g}; its hole, {tail.horn_hole_diameter:g} dia,\nis over the hinge, {tail.horn_hole_arm:g} from the taped outer face"
+    horn = f"horn foot {fx:g} x {fy:g}; its hole, {tail.horn_hole_diameter:g} dia,\nis over the hinge, {tail.horn_hole_arm(params):.3g} from the taped outer face"
     at = P(xmax + 5, hy + 10)  # Under the panel, however slim that is; the taper's beside it
     page.leader(P(hx + fx / 2, hy), at, horn)
     x_strap = [v - params["x_tail"] * MM + h for v in tail.strap_stations(params)]
@@ -1266,8 +1266,8 @@ def sheet_vtail(params, perf, ctx):
         page.text((x_name, P(xmax + 5, yy)[1]), name, rotation=90, ha="center", va="top", size=FONT - 1.5, zorder=6, bbox=dict(fc="w", ec="none", pad=0.3))  # Under the panel, at its line's foot
     a = tail.adapter(params)
     rows = [["tab root / fixed root, Y", f"{y_tab:.2f} / {y_fixed:.2f}"], ["ruddervator root, Y: at the hinge / at the rear", f"{y_hinge:.2f} / {y_moving:.2f}"],
-            ["hinge gap", f"{tail.hinge_gap:g}"], ["bevel, back from the outer face", f"{tail.bevel:g} deg, {tail.bevel_width(params):.2f} at the inner"],
-            ["travel", f"+/- {tail.travel:g} deg"],
+            ["hinge gap", f"{tail.hinge_gap:g}"], ["bevel, back from the outer face", f"{tail.bevel(params):.3g} deg, {tail.bevel_width(params):.2f} at the inner"],
+            ["travel", f"+/- {tail.travel(params):.3g} deg"],
             *([["blank over the outline: front, root, tip / trailing edge", f"{tail.blank_margin:g} / 0"]] if skinned else []),
             ["adapter bore radius / wall / outer radius", f"{a['bore_radius']:.2f} / {a['wall']:.2f} / {a['outer_radius']:.2f}"],
             ["adapter socket across cheeks", f"{a['socket_thickness']:.2f}"],

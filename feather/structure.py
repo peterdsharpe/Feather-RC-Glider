@@ -642,7 +642,7 @@ def ruddervator_hinge_moment(params: dict, speed, deflection):
 def servo_load(params: dict, speed, deflection):
     """What a servo has to push with [N] to hold a ruddervator `deflection` [deg] from its panel's plane at `speed` [m/s] and move it on: against the air (`ruddervator_hinge_moment`), by the
     horn's arm, which is over the hinge at 0, and the rod's friction."""
-    air = ruddervator_hinge_moment(params, speed, deflection) / (hw.horn_hole_arm * np.cosd(deflection))
+    air = ruddervator_hinge_moment(params, speed, deflection) / (geo.horn_arm(params) * np.cosd(deflection))
     return (air**2 + 1e-3**2) ** 0.5 + hw.pushrod_friction  # (Either way, smoothly, to 1 mN)
 
 

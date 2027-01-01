@@ -85,7 +85,7 @@ def own(name: str, params: dict, perf: dict, settings) -> float:
     if name in SETTING and name != "tail_volume":
         return getattr(settings, SETTING[name])
     if name == "hinge":  # Of the panel's whole area, where it differs along it
-        return float(np.average(np.ones(geo.vtail_n_stations) * geo.vtail_hinge_fraction(params), weights=np.gradient(geo.vtail_stations(params)) * geo.vtail_chords(params)))
+        return float(geo.vtail_mean_hinge(params))
     if name in HELD and not name.startswith("battery"):
         return params[HELD[name]]
     return dict(
@@ -381,7 +381,7 @@ def tenths(settings: dict, perf: dict) -> dict:
         LD=of("LD_min"), roll_control=of("roll_control_min"), turn_sideslip=of("turn_sideslip_max"), static_margin=of("static_margin_min"), speed_margin=of("speed_margin_min"), boom_twist=of("boom_twist_max"),
         boom_length=0.1 * perf["boom_length"], confidence=of("confidence_min"), design_confidence=of("design_confidence_min"), leading_edge_radius=0.1, trim_deflection=of("trim_deflection_max"),
         climb_rate=of("climb_rate_min"), total_ascent=None, stall_progression=of("stall_progression_min"), turn_deflection=of("turn_deflection_max"), rudder_pitch=of("rudder_pitch_max"), horizontal_tail_volume=of("horizontal_tail_volume_min"),
-        vtail_aspect_ratio_max=0.1 * settings.get("vtail_aspect_ratio_bounds", d.Settings.vtail_aspect_ratio_bounds)[1], vtail_adapter_bearing=0.1, vtail_sheet_strength=0.1, servo_load=0.1, battery_current=0.1 * hw.battery(dict(battery_capacity=3.6 * 300))["current_max"])
+        vtail_aspect_ratio_max=0.1 * settings.get("vtail_aspect_ratio_bounds", d.Settings.vtail_aspect_ratio_bounds)[1], vtail_adapter_bearing=0.1, vtail_sheet_strength=0.1, servo_load=0.1, servo_stroke=0.1, horn_clearance=0.1, vtail_tip_push=0.1, rudder_force=of("roll_control_min"), linkage_play=of("linkage_play_max"), battery_current=0.1 * hw.battery(dict(battery_capacity=3.6 * 300))["current_max"])
 
 
 def multipliers(perf: dict, settings: dict, least: float, most: int = 12) -> list:

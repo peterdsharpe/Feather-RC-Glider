@@ -32,6 +32,8 @@ Parameters (keys of `params`):
     vtail_rear_taper             Optional: how far ahead of the trailing edge the sanding of its rear starts [m]
     vtail_hinge_fraction         Of each V-tail chord ahead of the ruddervators' straight hinge line [-]: a number, or one at each of
                                  `vtail_stations`, where the panel's two edges are independent lines (`vtail_hinge_fraction`)
+    vtail_travel                 Optional: of each ruddervator, either way [deg] (`ruddervator_travel`)
+    horn_arm                     Optional: of the pushrod's hole in each horn, from the hinge [m] (`horn_arm`)
     vtail_adapter_wall           Of the printed tail adapter (`vtail_adapter`) [m]
     vtail_tab_depth              Of each panel's root tab in its socket in the adapter [m]
     vtail_dihedral               [deg]
@@ -599,6 +601,35 @@ def vtail_hinge_fraction(params: dict, along=None):
     return at(fixed) / at([chords[k] for k in range(len(eta))])
 
 
+def vtail_mean_hinge(params: dict):
+    """`vtail_hinge_fraction` of the panel's whole area: the fixed part's share of it."""
+    h = vtail_hinge_fraction(params)
+    if np.length(h) == 1:
+        return h
+    return np.trapezoid(h * vtail_chords(params), vtail_stations(params)) / np.trapezoid(vtail_chords(params), vtail_stations(params))
+
+
+def ruddervator_travel(params: dict):
+    """Of each ruddervator, either way [deg]."""
+    return params.get("vtail_travel", hw.ruddervator_travel)
+
+
+def horn_arm(params: dict):
+    """Of the pushrod, from the hinge's axis, normal to the panel [m]."""
+    return params.get("horn_arm", hw.horn_arm)
+
+
+def horn_clearance(params: dict):
+    """How far the head of a horn's fin stays off the fixed part's inner face [m], its ruddervator at full travel into the V: its lower front corner swings over the hinge, down on that."""
+    half, travel = hw.horn_top / 2, ruddervator_travel(params)
+    return (horn_arm(params) - half) * np.cosd(travel) - half * np.sind(travel) - vtail_sheet_thickness(params)
+
+
+def vtail_bevel(params: dict):
+    """Of the ruddervator's leading edge, from the sheet's normal, back from the taped face [deg]: past its travel."""
+    return ruddervator_travel(params) + hw.vtail_bevel_margin
+
+
 def vtail_root_chord(params: dict, s):
     """The chord [m] at `s` along the panel's span from the boom axis, for `s` between the root and the next station
     (as the adapter and the ruddervator's root are): straight between them."""
@@ -692,12 +723,12 @@ def vtail_sheet_text(params: dict) -> str:
 
 def vtail_ruddervator_clearance(params: dict):
     """
-    At each of `vtail_stations`, how far [m] the ruddervator's trailing edge there, deflected `hw.ruddervator_travel`
+    At each of `vtail_stations`, how far [m] the ruddervator's trailing edge there, deflected by its travel (`ruddervator_travel`)
     into the V, clears the plane of symmetry, and so the other ruddervator, by more than `hw.ruddervator_gap` (as
     feather/cad/tail.py builds it). Linear between the stations, as the chords are.
     """
     aft = (1 - vtail_hinge_fraction(params)) * vtail_chords(params)
-    t, travel = vtail_sheet_thickness(params), hw.ruddervator_travel
+    t, travel = vtail_sheet_thickness(params), ruddervator_travel(params)
     incidence, dihedral = params["vtail_incidence"], params["vtail_dihedral"]
     x = aft * np.cosd(travel) - t / 2 * np.sind(travel)  # From the hinge
     z = aft * np.sind(travel) + t / 2 * np.cosd(travel)
@@ -744,7 +775,7 @@ def vtail_least_chords(params: dict) -> tuple:
     """The least chord [m] of a ruddervator, and of the fixed part ahead of it, that can be made, at the panel's tip: half the hinge's tape or the bevel, whichever is
     wider, and the sanded rear; half the tape and the rounded front."""
     tape, thick = hw.vtail_hinge_tape_width / 2, vtail_sheet_thickness(params, 1.0)
-    bevel = thick * onp.tan(onp.radians(hw.vtail_bevel))
+    bevel = thick * np.tand(vtail_bevel(params))
     return np.softmax(tape, bevel, softness=1e-4) + params.get("vtail_rear_taper", hw.vtail_rear_taper), tape + params.get("vtail_nose_length", thick / 2)
 
 
@@ -752,7 +783,7 @@ def vtail_horn_room(params: dict):
     """How much of each ruddervator's chord where its trailing edge starts [m] is left over by the bevel, the horn's foot behind it, flat on the skin, and the sanded rear behind that (feather/cad/tail.py)."""
     s = vtail_moving_ends(params)[1]
     chord = (1 - vtail_hinge_fraction(params, s / params["vtail_panel_span"])) * vtail_root_chord(params, s)
-    bevel = vtail_sheet_thickness(params) * onp.tan(onp.radians(hw.vtail_bevel)) + hw.vtail_horn_clearance
+    bevel = vtail_sheet_thickness(params) * np.tand(vtail_bevel(params)) + hw.vtail_horn_clearance
     return chord - bevel - hw.horn_foot_length - params.get("vtail_rear_taper", hw.vtail_rear_taper)
 
 

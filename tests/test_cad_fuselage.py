@@ -169,7 +169,7 @@ def _sanded(params, part):
     and, of a skinned core, the taper to the trailing edge, 10 mm long whatever the chord: a quarter of a narrow, thick ruddervator."""
     t, skin = tail.panel_thickness(params), hw.vtail_skins.get(params.get("vtail_skin"))
     t_skin = skin["thickness"] * 1e3 if skin else 0.0
-    core, slope = t - 2 * t_skin, onp.tan(onp.radians(tail.bevel))
+    core, slope = t - 2 * t_skin, onp.tan(onp.radians(tail.bevel(params)))
     _, y_fixed, _ = tail.root_stations(params)
     fixed = "_fixed_" in part.name
     if part.group == "vtail_skin":

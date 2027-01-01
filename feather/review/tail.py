@@ -80,7 +80,7 @@ def cut(params: dict, perf: dict) -> dict:
     root = [(x, tail.moving_cut(params, x), half) for x in np.linspace(hinge + tail.hinge_gap / 2 + tail.bevel_width(params), aft(edge), 30)]
     root += [(x, tail.moving_cut(params, x), -half) for x in np.linspace(hinge + tail.hinge_gap / 2, aft(edge), 30)]
     gap = lambda throw, q=params: 2 * float(np.min(_turned(q, root, throw)[:, 1]))  # noqa: E731
-    throws = np.linspace(tail.travel, 60, 351)
+    throws = np.linspace(tail.travel(params), 60, 351)
     gaps = np.array([gap(v) for v in throws])
     touch = float(throws[np.argmax(gaps < 0)]) if np.any(gaps < 0) else None
     panel = structure.vtail_panel(params, params["vtail_sheet_thickness"])
@@ -95,9 +95,9 @@ def cut(params: dict, perf: dict) -> dict:
     face = [(hinge + tail.hinge_gap / 2, start, -half), (aft(edge), edge, -half), (aft(edge), edge, half), (hinge + tail.hinge_gap / 2 + tail.bevel_width(params), tail.moving_cut(params, hinge + tail.bevel_width(params)), half)]
     sheet = [(aft(edge), edge, half), (aft(reach), reach, half), (hinge, reach, half), (hinge, start, half)]
     zero = [0, 0, geo.boom_z * MM]
-    behind = {k: {name: (_turned(params, pts, throw) - zero)[:, 1:] for name, pts in (("face", face), ("sheet", sheet))} for k, throw in (("up", tail.travel), ("straight", 0.0))}
-    return dict(start=[start, edge], angle=float(np.degrees(np.arctan2(edge - start, c_f))), gain=gain, share=gain / (moving - gain), chord=c_f, gap=gap(tail.travel), touch=touch, travel=tail.travel,
-                per_degree=dict(throw=gap(tail.travel) - gap(tail.travel + 1), v=gap(tail.travel) - gap(tail.travel, dict(params, vtail_dihedral=params["vtail_dihedral"] + 1))),
+    behind = {k: {name: (_turned(params, pts, throw) - zero)[:, 1:] for name, pts in (("face", face), ("sheet", sheet))} for k, throw in (("up", tail.travel(params)), ("straight", 0.0))}
+    return dict(start=[start, edge], angle=float(np.degrees(np.arctan2(edge - start, c_f))), gain=gain, share=gain / (moving - gain), chord=c_f, gap=gap(tail.travel(params)), touch=touch, travel=tail.travel(params),
+                per_degree=dict(throw=gap(tail.travel(params)) - gap(tail.travel(params) + 1), v=gap(tail.travel(params)) - gap(tail.travel(params), dict(params, vtail_dihedral=params["vtail_dihedral"] + 1))),
                 corner=dict(length=loose * MM, frequency=3.516 / (2 * np.pi) * (stiff / (areal * loose**4)) ** 0.5, bend=MM * pressure * loose**4 / (8 * stiff)), pieces=pieces, behind=behind,
                 horn=tail.horn_plan(params) - [hinge, 0], sockets=tail.root_stations(params)[1], reach=reach)
 
@@ -115,6 +115,6 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     horns = None
     if saved:
         link = tail.pushrod_loads(params, perf)
-        horns = dict(saved, names={k: dict(name=name, minutes=minutes) for k, (name, _, minutes) in horn.WAYS.items()}, foot=tail.horn_foot, arm=tail.horn_hole_arm, test=horn.PULL_TEST, stall=horn.SERVO_STALL,
+        horns = dict(saved, names={k: dict(name=name, minutes=minutes) for k, (name, _, minutes) in horn.WAYS.items()}, foot=tail.horn_foot, arm=tail.horn_hole_arm(params), test=horn.PULL_TEST, stall=horn.SERVO_STALL,
                      air=link["dive_full"], buckling=link["buckling"], reach=horn.reach(), strength=dict(foam=horn.FOAM_TENSION, fin=horn.FIN_STRENGTH, skin=horn.SKIN_STRENGTH), toughness=horn.TOUGHNESS)
     return dict(mount=mount(params, perf), cut=cut(params, perf), horns=horns)

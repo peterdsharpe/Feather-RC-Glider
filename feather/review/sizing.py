@@ -98,7 +98,7 @@ def _play(params: dict, page: dict, saved: dict) -> dict:
     air = np.array([float(tail.air_moment(params, v, a)) for v, a in zip(V, e)])
     k = next((k for k in range(len(V) - 1) if air[k] < weight <= air[k + 1]), None)
     return dict(weight=weight, speed=None if k is None else float(np.interp(weight, air[k : k + 2], V[k : k + 2])), degrees=link["play"],
-                friction=link["friction"] * tail.horn_hole_arm, twist=saved["twist_per_play"]["ratio"] * link["play"] / 2)
+                friction=link["friction"] * tail.horn_hole_arm(params), twist=saved["twist_per_play"]["ratio"] * link["play"] / 2)
 
 
 ##### Along the span
@@ -190,7 +190,7 @@ def _boom(params: dict, perf: dict, page: dict, along: dict) -> dict:
     per_moment = max(b["failure_indices"]["axial_strength"], b["failure_indices"]["buckling"]) / b["bending_moment"]
     case = tail * arm(x[0])
     return dict(
-        torque=torque, twist_model=float(np.degrees(torque * model)), twist=float(np.degrees(torque * compliance)), longer=compliance / model, optimizer=perf["boom_twist"], throw=20.0, travel=hw.ruddervator_travel,
+        torque=torque, twist_model=float(np.degrees(torque * model)), twist=float(np.degrees(torque * compliance)), longer=compliance / model, optimizer=perf["boom_twist"], throw=20.0, travel=geo.ruddervator_travel(params),
         tail_stalled=dict(force=tail, arm=arm(x[0]), moment=case, stress=case / (np.pi / 64 * (outer**4 - inner**4)) * outer / 2, strength=structures.BOOM_STRENGTH, share=case * per_moment, speed=perf["dive_speed"]),
         elevator=dict(force=b["lift"], moment=b["bending_moment"], speed=b["speed"]), heave=b["heave"],
     )

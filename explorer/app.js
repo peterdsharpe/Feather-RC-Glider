@@ -9,7 +9,7 @@
   const staticMarginMin = d => get(d, 'package', 'limits', 'static_margin_min') ?? 0.08; // What the design's optimization held, or feather.design.Settings's
   const CLIMB_RATE_MIN = 1.5; // [m/s], feather.design.Settings.climb_rate_min
   const TURN_SIDESLIP_MAX = 10; // [deg], feather.design.Settings.turn_sideslip_max
-  const RUDDERVATOR_TRAVEL = 25; // [deg] each way, feather.hardware.ruddervator_travel
+  const travel = d => get(d, 'params', 'vtail_travel') ?? 25; // [deg] of each ruddervator, either way, feather.geometry.ruddervator_travel
   const RHO = 1.225; // [kg/m^3], asb.Atmosphere() at sea level, as the analyses fly
   let shownTab = null;
   const rendered = {}; // tab id -> the state it was drawn for
@@ -337,14 +337,14 @@
   const dipShapes = (bands, t) => bands.map(b => ({ type: 'rect', x0: b[0], x1: b[1], y0: 0, y1: 1, yref: 'domain', fillcolor: rgba(t.b, 0.18), line: { width: 0 }, layer: 'below' }));
   const dipLabels = (bands, t) => bands.map((b, k) => label((b[0] + b[1]) / 2, 0, 'lift dip', t.b, { yref: 'domain', yanchor: 'bottom', xanchor: 'center', xshift: 0, yshift: 2 + 14 * (k % 2) }));
   // An elevator axis [deg] clipped to the ruddervators' travel, with the travel marked where it shows
-  function travelAxis(panel, r, t) {
+  function travelAxis(d, panel, r, t) {
     if (!r) return;
-    const T = RUDDERVATOR_TRAVEL, lo = Math.max(r[0], -T - 2), hi = Math.min(r[1], T + 2);
+    const T = travel(d), lo = Math.max(r[0], -T - 2), hi = Math.min(r[1], T + 2);
     panel.y = { range: [lo, hi] };
     for (const v of [-T, T]) {
       if (v < lo || v > hi) continue;
       panel.shapes = (panel.shapes || []).concat([hline(v, t.ctx, 'dash')]);
-      panel.ann = (panel.ann || []).concat([label(1, v, `ruddervator travel ${v > 0 ? '+' : '−'}${T}°`, t.ink2, { xref: 'domain', xanchor: 'right', yanchor: v > 0 ? 'top' : 'bottom', xshift: -2 })]);
+      panel.ann = (panel.ann || []).concat([label(1, v, `ruddervator travel ${v > 0 ? '+' : '−'}${f(T, 0)}°`, t.ink2, { xref: 'domain', xanchor: 'right', yanchor: v > 0 ? 'top' : 'bottom', xshift: -2 })]);
     }
   }
   // A speed range to draw the elevator over: the slow end of the curve to 3 times the min-sink speed
@@ -360,9 +360,9 @@
     const idx = b.map((_, k) => k).filter(k => ok(m.sink_rate[k]));
     if (!idx.length) return `${who} trim found no steady turn at any bank.`;
     const throw_ = k => Math.abs(m.elevator[k] || 0) + Math.abs(m.rudder[k] || 0); // Of one ruddervator: elevator plus rudder
-    const why = k => (throw_(k) >= 0.95 * RUDDERVATOR_TRAVEL
-      ? `where the ruddervators reach their ±${RUDDERVATOR_TRAVEL}° travel (elevator plus rudder ${f(throw_(k), 1)}°)`
-      : `with elevator plus rudder at ${f(throw_(k), 1)}° of the ruddervators’ ±${RUDDERVATOR_TRAVEL}°: past it no steady turn trims at any speed below the stall`);
+    const why = k => (throw_(k) >= 0.95 * travel(d)
+      ? `where the ruddervators reach their ±${f(travel(d), 0)}° travel (elevator plus rudder ${f(throw_(k), 1)}°)`
+      : `with elevator plus rudder at ${f(throw_(k), 1)}° of the ruddervators’ ±${f(travel(d), 0)}°: past it no steady turn trims at any speed below the stall`);
     const lo = idx[0], hi = idx[idx.length - 1];
     let text = `${who} curves run from ${f(b[lo], 0)}° to ${f(b[hi], 0)}° bank.`;
     if (hi < b.length - 1) text += ` They end at ${f(b[hi], 0)}°, ${why(hi)}.`;
@@ -765,7 +765,7 @@
         free: true, xtitle: 'Airspeed [m/s]', x: { range: lcSpeedRange([lc], get(pol, 'min_sink', 'speed')) },
       };
       const stallA = get(pol, 'stall', 'alpha');
-      travelAxis(p2, range(lc.elevator.map((v, k) => (lc.speed[k] <= p2.x.range[1] && (!ok(stallA) || lc.alpha[k] <= stallA) ? v : null)), 0.05), t);
+      travelAxis(d, p2, range(lc.elevator.map((v, k) => (lc.speed[k] <= p2.x.range[1] && (!ok(stallA) || lc.alpha[k] <= stallA) ? v : null)), 0.05), t);
       chart(plotDiv(div), { panels: [p1, p2], gap: 84, panelPx: narrow() ? 190 : 230 });
       const dipText = bands.length
         ? `<span class="b">C<sub>L</sub> falls as α rises</span> over ${bands.map(b => `${f(b[0], 2)}–${f(b[1], 2)}°`).join(', ')}, below the curve's highest C<sub>L</sub> (${f(CLmax, 3)} at ${f(alphaMax, 2)}°): there the elevator–speed relation has a flat spot or turns back.`

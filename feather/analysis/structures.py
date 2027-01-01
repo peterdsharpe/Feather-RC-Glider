@@ -94,7 +94,7 @@ def limit_load_factor(perf: dict, loads: dict, speed_ratio: float = 2.0, gust_ve
 
 def full_elevator(dsn: d.Design, speeds=None) -> dict:
     """
-    The load factor that full up elevator (`hw.ruddervator_travel`) can pull, by airspeed, and the maneuvering speed: the
+    The load factor that full up elevator (`geometry.ruddervator_travel`) can pull, by airspeed, and the maneuvering speed: the
     fastest [m/s] at which it stays within the spar's limit, `N_LIMIT_MIN`. Below that speed the wing stalls first.
 
     Quasi-steady, without the pitch rate's relief: the airplane pitches up as long as its moment about the CG is nose-up, so
@@ -103,7 +103,7 @@ def full_elevator(dsn: d.Design, speeds=None) -> dict:
     """
     speeds = np.arange(2.0, 12.01, 0.5) if speeds is None else np.array(speeds, dtype=float)
     mass_props = dsn.mass_props_TOGW
-    airplane = dsn.airplane.with_control_deflections(deflections_deg={"Elevator": -hw.ruddervator_travel})
+    airplane = dsn.airplane.with_control_deflections(deflections_deg={"Elevator": -geo.ruddervator_travel(dsn.params)})
     airplane.xyz_ref = list(mass_props.xyz_cg)
     alpha = np.arange(-6.0, 21.0, 0.5)
     load_factor = []
@@ -563,9 +563,9 @@ def rib_beams(dsn: d.Design, perf: dict) -> dict:
 ##### Tail boom
 
 
-def tail_boom(dsn: d.Design, perf: dict, deflection: float = hw.ruddervator_travel, speed_ratio: float = 2.0, margin: float = FACTOR_OF_SAFETY) -> dict:
+def tail_boom(dsn: d.Design, perf: dict, deflection: float = None, speed_ratio: float = 2.0, margin: float = FACTOR_OF_SAFETY) -> dict:
     """
-    The tail boom under the largest tail loads: full ruddervator throw (`deflection` [deg]) as elevator and as rudder, at `speed_ratio` times the min-sink speed and the trim
+    The tail boom under the largest tail loads: full ruddervator throw (`deflection` [deg], by default the design's travel) as elevator and as rudder, at `speed_ratio` times the min-sink speed and the trim
     angle of attack there. Tail forces from AeroBuildup on the V-tail alone (no downwash, which would
     lower them). The forces, moments, stresses and failure indices are times `margin`; the deflections
     and the twist are at the loads themselves, as `feather.design`'s boom_twist requirement takes them (a
@@ -578,6 +578,7 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = hw.ruddervator_trav
     failure indices of `TubeSection` at the clamp.
     """
     params = dsn.params
+    deflection = geo.ruddervator_travel(params) if deflection is None else deflection
     x_clamp = float(geo.wing_mount_end(params))
     x_tail = params["x_tail"]
     x_nose = params["x_nose"]
@@ -786,7 +787,7 @@ def main(path: str = "designs/design_2023.json"):  # A wing on a tube spar: its 
         f"  spar stress at ultimate {ult['spar_stress_max'] / 1e6:.0f} MPa of {hw.spar_flexural_strength / 1e6:.0f}; "
         f"{structure_name}, where it carries bending: stress {ult['wing_stress_ratio_max']:.2f} of its strength",
         "",
-        f"Tail boom at {boom['speed']:.1f} m/s, full {hw.ruddervator_travel:g} deg ruddervator, x{FACTOR_OF_SAFETY}: elevator lift {boom['lift']:.3f} N, "
+        f"Tail boom at {boom['speed']:.1f} m/s, full {geo.ruddervator_travel(params):.3g} deg ruddervator, x{FACTOR_OF_SAFETY}: elevator lift {boom['lift']:.3f} N, "
         f"tail moves {1e3 * boom['heave']:.1f} mm; rudder side force {boom['side_force']:.3f} N, sideways {1e3 * boom['sideways']:.1f} mm, "
         f"torque {1e3 * boom['torque']:.2f} N mm, twist {boom['twist']:.2f} deg",
         f"  root stress {boom['stress'] / 1e6:.0f} MPa; failure indices "

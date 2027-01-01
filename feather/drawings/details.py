@@ -732,7 +732,7 @@ def sheet_tail_linkage(params, perf, ctx):
         c_, s_ = np.cos(np.radians(deg)), np.sin(np.radians(deg))
         return (np.asarray(p) - [0, z_h]) @ np.array([[c_, s_], [-s_, c_]]) + [0, z_h]
 
-    for deg in (tail.travel, -tail.travel):
+    for deg in (tail.travel(params), -tail.travel(params)):
         for poly in (moving, horn):
             page.ax.add_patch(mpatches.Polygon(L(turned(poly, deg)), closed=True, fc="none", ec=dr.DIM, lw=dr.THIN, ls=(0, (3, 2)), zorder=2))
     page.polygon(L(fixed), lw=dr.THIN * 1.5, fill=FILL["balsa"], zorder=3)
@@ -752,9 +752,9 @@ def sheet_tail_linkage(params, perf, ctx):
     page.text(L([-16, z_hole + 8]), "Hinge and horn, section, 4:1 (inside of the V up)", weight="bold")
     page.leader(L(rod["pushrod_right"][-1] - [1, 0]), L([-14, z_hole + 4.4]), f"{tail.rod_diameter:g} carbon rod")
     page.leader(L([-1.0, z_hole + 0.1]), L([3, z_hole + 4.0]), f"{tail.wire_diameter:g} music wire, a Z through the horn's hole")
-    page.dimension(L([15, z_h]), L([15, z_hole]), -0.25, f"{tail.horn_hole_arm:g} arm")
+    page.dimension(L([15, z_h]), L([15, z_hole]), -0.25, f"{tail.horn_hole_arm(params):.3g} arm")
     for sign in (1, -1):
-        page.angle(L([0, z_h]), s4 * 23.5, 0, sign * tail.travel, f"{tail.travel:g}°")
+        page.angle(L([0, z_h]), s4 * 23.5, 0, sign * tail.travel(params), f"{tail.travel(params):.3g}°")
     # A guide, from ahead and from the side, 4:1; the front wire from above, 4:1
     guides, y_g = tail.pushrod_guides(params), L([0, z_h])[1] - 2.35
     _, rod_y, rod_up = tail.rod_passage(params)

@@ -148,7 +148,7 @@ def throw_text(params, perf=None) -> str:
     into, out = tail.rod_travel(params, 0.0)
     trim = float((perf or {}).get("elevator", np.nan))
     way = f"; the trim for least sink, {abs(trim):.1f} deg {'out of' if trim >= 0 else 'into'} the V, is {abs(tail.rod_slide(params, -trim)):.2f} mm {'aft' if trim >= 0 else 'forward'}" if np.isfinite(trim) else ""
-    return (f"+/-{tail.travel:g} deg from the fixed panel's plane, where the servo is centered: it draws the rod {into:.1f} mm forward to full throw into the V, and pushes it "
+    return (f"+/-{tail.travel(params):.3g} deg from the fixed panel's plane, where the servo is centered: it draws the rod {into:.1f} mm forward to full throw into the V, and pushes it "
             f"{out:.1f} mm aft to full throw out{way}")
 
 
@@ -647,7 +647,7 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
     """The steps for the pushrods, before the airplane is balanced: the wing's mount still slides on the boom, with the rods in its passages."""
     guides, first = tail.pushrod_guides(params), first_trim(params, perf, hands_off) if perf and "envelope_speeds" in perf else None
     rod = next(p for p in tail.pushrod_parts(params) if p.name == "pushrod_right").length()
-    deg, ahead, loose = np.degrees(1 / tail.horn_hole_arm), tail.guide_distances(params), tail.loose_guides(params, GLUE_ROOM)
+    deg, ahead, loose = np.degrees(1 / tail.horn_hole_arm(params)), tail.guide_distances(params), tail.loose_guides(params, GLUE_ROOM)
     step = trim_clicks(params, perf)["step"] if perf and "envelope_speeds" in perf else tail.trim_step * deg
     ahead_of = guides[0, 0] < tail.passage_end(params)  # Of the wing's mount: guide 1 goes on from the front, once the rods are through
     into, out = tail.rod_travel(params, 0.0)
@@ -664,7 +664,7 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
         f"Glue the guides on the boom with slow epoxy, at their marks, in line from above.{apart} Pass: the rods slide by a few grams.",
         "Servos centered, trims at zero, V-tail mix on. Tape both ruddervators in the plane of their fixed panels.",
         f"Bend the front wires: a hook through the servo's hole, then a V {tail.adjuster[2]:g} mm high, lying flat. Hook them in, and bind and CA them to the rods as they lie. Peel the tape. Pass: neither ruddervator moves.",
-        f"Throws: set {tail.travel:g} deg either way on the transmitter. Pass: the servo draws the rod {into:.1f} mm forward to full throw into the V, and pushes it {out:.1f} mm aft to full throw out.",
+        f"Throws: set {tail.travel(params):.3g} deg either way on the transmitter. Pass: the servo draws the rod {into:.1f} mm forward to full throw into the V, and pushes it {out:.1f} mm aft to full throw out.",
         *([f"Set a low rate too, for the first flights: elevator {LOW_RATE[0]:g} deg up and {LOW_RATE[1]:g} down, the rudder whole."] if hands_off else []),
         "Move the sticks. Pass: up elevator, both into the V; right rudder, the right one down and the left one up.",
         (f"Set the trim for a glide at {first['speed']:.1f} m/s by the sub-trim and a card cut to its angle. Pass: {abs(first['elevator']):.1f} deg {'out of' if first['elevator'] >= 0 else 'into'} the V"
@@ -871,10 +871,10 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
         *_tail_skins(params, sheets),
         f"Cut the panels out (templates/, or {_sheet(sheets, 'V-tail panel, full size')}, 1:1), and part them at the hinge.",
         f"Check each ruddervator's slanting root: {toed[0]:.1f} mm from the boom's axis at the hinge, {toed[1]:.1f} at the trailing edge. Pass: within 0.3 mm. Farther out does no harm; farther in, the two can meet.",
-        f"Bevel the ruddervator's leading edge {tail.bevel:g} deg back from its OUTER face. Pass: {tail.bevel_width(params):.1f} mm at the inner one.",
+        f"Bevel the ruddervator's leading edge {tail.bevel(params):.3g} deg back from its OUTER face. Pass: {tail.bevel_width(params):.1f} mm at the inner one.",
         ("Trim the skins at the front edge, and round it lightly" if params.get("vtail_nose_length") else "Sand the panels' front edges to a half circle") + ", but not the tabs', and the tips until no longer sharp. Leave the trailing edges, but for whiskers.",
         "Wipe thin epoxy on the bare foam, the bevels' too, the panels apart, before any tape. Overnight. Pass: no drop stands on the hinge's edges.",
-        f"Lay both pieces outer face up, {tail.hinge_gap:g} mm apart, and tape them there, on that face only. Pass: the ruddervator falls freely {tail.travel:g} deg either way.",
+        f"Lay both pieces outer face up, {tail.hinge_gap:g} mm apart, and tape them there, on that face only. Pass: the ruddervator falls freely {tail.travel(params):.3g} deg either way.",
         f"Drill the horns' holes to {tail.horn_hole_diameter:g} mm. Pass: the wire turns in them without shake.",
         "Abrade the horns' feet and the skin under them with 240 paper, until both are dull, no more.",
         "Glue the horns with slow epoxy on the inner faces (inside the V), their foot just behind the bevel, the hole over the hinge. Pass: a thin bead comes out all round. Overnight.",

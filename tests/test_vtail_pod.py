@@ -383,7 +383,7 @@ def test_ruddervators_clear_each_other(chords, dihedral, incidence):
 
     def clear(s, aft):
         """The least |y| [m] of the deflected ruddervator at s, `aft` of the hinge, over the gap: both faces."""
-        turn, half = onp.radians(hw.ruddervator_travel), float(geo.vtail_sheet_thickness(p)) / 2
+        turn, half = onp.radians(geo.ruddervator_travel(p)), float(geo.vtail_sheet_thickness(p)) / 2
         points = [geo.vtail_point(p, s, aft * onp.cos(turn) - z * onp.sin(turn), aft * onp.sin(turn) + z * onp.cos(turn)) for z in (-half, half)]
         return min(float(q[1]) for q in points) - hw.ruddervator_gap
 

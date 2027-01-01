@@ -94,7 +94,7 @@ def short(params: dict, perf: dict) -> dict:
                      f"With both up, only their trailing edges come close to each other; cut so, each has {toed['gain']:.1f} cm² more than with a square root, and fills the wake of the tail’s adapter."),
         "tail-mount": ("Rear end of the tail’s adapter", f"Flat, {rear['face']:.0f} mm²", f"Its drag is at most {rear['ways']['toed']['most']:.2f} cm²; a boat-tail over it would weigh {rear['ways']['boat_tail']['mass']:.2f} g, at the worst place for the balance, and cost more sink than it saves."),
         "horns": ("Horns", f"Printed, each glued on the skin by a foot of {tail.horn_foot[0]:.0f} × {tail.horn_foot[1]:.0f} mm", "The foot is wide enough that a knock breaks the horn’s fin before it tears the skin off the foam."),
-        "throws": ("Throws", f"±{hw.ruddervator_travel:.0f}° for each ruddervator", f"No study is on record; the design turn uses {throw:.1f}° of it."),
+        "throws": ("Throws", f"±{geo.ruddervator_travel(p):.0f}° for each ruddervator", f"{'Sized with the airplane' if 'vtail_travel' in p else 'No study is on record'}; the design turn uses {throw:.1f}° of it."),
         "tail-incidence": ("Tail incidence", f"{p['vtail_incidence']:.1f}° to the boom".replace("-", "−"), "Set so that the ruddervators stand near neutral in slow flight, where a rudder input then hardly moves the nose up or down."),
         "pushrods": ("Linkage", f"Two 0.7 mm carbon rods in printed guides, {grams('linkages'):.2f} g", "Rods push and pull, so the servos hold no spring force in the glide; buckling sets how close the guides stand."),
         "cg": ("Balance point", f"{mm * q['x_cg']:.1f} mm behind the root’s leading edge", "A newer AeroSandbox leaves the optimum too little static margin, so pod, boom and tail stand farther forward than the optimizer had them."),
@@ -176,6 +176,7 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
     whether the built design `missed` it (from `held`, if that was computed)."""
     import numpy as np
 
+    from feather import design as d
     from feather import geometry as geo
     from feather import hardware as hw
     from feather import structure
@@ -197,6 +198,7 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
     eased = lambda x, step, digits=2, unit="": f"{x:.{digits}f} → {x + step:.{digits}f}{unit}"  # noqa: E731
     L = Limit
     P, H, M, A, W, T = "Performance", "Handling", "Airfoil model", "Shape of the wing", "Strength and stiffness of the wing", "Tail and boom"
+    grams = lambda force: f"{1e3 * float(force) / hw.g:.0f} g"  # noqa: E731
     tip_least, hinge, cut = geo.vtail_least_chords(params), _hinge(params), geo.vtail_moving_ends(params)[1]  # [m]
     at_root = (1 - geo.vtail_hinge_fraction(params, cut / params["vtail_panel_span"])) * geo.vtail_root_chord(params, cut)
     rows = dict(
@@ -219,7 +221,7 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         stall_margin=L(H, "Lift left at 0.9 V₀, of the airplane’s weight", "≥ 0", say(least("stall_margin"), ".1%"), "it must fly there", "physics"),
         stall_margin_turn=L(H, "Lift left in the turn flown 10% slower, of the weight", "≥ 0", say(least("stall_margin_turn"), ".1%"), "the turn as far above its stall as the glide", "judged"),
         trim_deflection=L(H, "Elevator to trim, glides and climb", f"≤ {s.trim_deflection_max:.0f}°", say(least("trim_deflection", s.trim_deflection_max, -1), ".1f", "°"), "leaves throw to steer with", "judged"),
-        turn_deflection=L(H, f"Elevator plus rudder in the {s.turn_bank_angle:.0f}° turn", f"≤ {s.turn_deflection_max:.0f}°", f"{abs(q['turn_elevator']) + abs(q['turn_rudder']):.1f}°", f"judged: {hw.ruddervator_travel:.0f}° is the travel" + (f". The built design was allowed {allowed:.0f}°" if allowed != s.turn_deflection_max else ""), "judged", 1.0, eased(s.turn_deflection_max, 1, 0, "°")),
+        turn_deflection=L(H, f"Elevator plus rudder in the {s.turn_bank_angle:.0f}° turn", f"≤ {s.turn_deflection_max + geo.ruddervator_travel(params) - hw.ruddervator_travel:.0f}°", f"{abs(q['turn_elevator']) + abs(q['turn_rudder']):.1f}°", f"judged: {geo.ruddervator_travel(params):.0f}° is the travel" + (f". The built design was allowed {allowed:.0f}°" if allowed != s.turn_deflection_max else ""), "judged", 1.0, eased(s.turn_deflection_max, 1, 0, "°")),
         turn_sideslip=L(H, "Sideslip in the turn", f"≤ {s.turn_sideslip_max:.0f}°", f"{abs(q['turn_sideslip']):.1f}°", "where the model is trusted; no study on record", "judged", 1.0, eased(s.turn_sideslip_max, 1, 0, "°")),
         confidence=L(M, "NeuralFoil’s confidence, every surface, in every glide, both airs, and the turn", f"≥ {s.confidence_min:.1f}", say(least("confidence", s.confidence_min), ".2f"), "AeroSandbox’s advice: below 0.8 do not trust", "judged", 0.01, eased(s.confidence_min, -0.01)),
         design_confidence=L(M, "NeuralFoil’s confidence for the wing at V₀", f"≥ {s.design_confidence_min:.1f}", f"{q['wing_confidence']:.2f}", "AeroSandbox’s advice", "judged"),
@@ -249,7 +251,7 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         wing_te_strip_strength=L(W, "Trailing-edge strip between ribs", "holds the film’s pull", used("wing_te_strip_strength"), "physics", "physics"),
         wing_te_strip_buckling=L(W, "Trailing-edge strip between ribs, buckling", "holds the film’s pull", used("wing_te_strip_buckling"), "physics", "physics"),
         boom_length=L(T, "Length of the boom", f"≤ {mm * s.boom_length_max:.0f} mm", f"{mm * q['boom_length']:.0f} mm", "the tube on hand", "stock", 0.01, "10 mm longer"),
-        boom_twist=L(T, f"Twist of the boom under {s.boom_twist_rudder:.0f}° of rudder at {top}", f"≤ {s.boom_twist_max:.0f}°", f"{q['boom_twist']:.1f}°", "then 9% of the rudder’s force pitches the airplane", "judged", 1.0, eased(s.boom_twist_max, 1, 0, "°")),
+        boom_twist=L(T, f"Twist of the boom under {d.twisting_rudder(params, s):.0f}° of rudder at {top}", f"≤ {s.boom_twist_max:.0f}°", f"{q['boom_twist']:.1f}°", "then 9% of the rudder’s force pitches the airplane", "judged", 1.0, eased(s.boom_twist_max, 1, 0, "°")),
         vtail_aspect_ratio_max=L(T, "Aspect ratio of the tail", f"≤ {s.vtail_aspect_ratio_bounds[1] * geo.vtail_aspect_ratio_2023:.1f}", f"{q['vtail_aspect_ratio']:.1f}", "twice the 2023 tail’s, a stand-in for flutter", "judged", 1 / geo.vtail_aspect_ratio_2023, eased(s.vtail_aspect_ratio_bounds[1] * geo.vtail_aspect_ratio_2023, 1, 1)),
         vtail_aspect_ratio_min=L(T, "Aspect ratio of the tail, at the least", f"≥ {s.vtail_aspect_ratio_bounds[0] * geo.vtail_aspect_ratio_2023:.1f}", f"{q['vtail_aspect_ratio']:.1f}", "keeps the solver in bounds", "judged"),
         vtail_taper=L(T, "Tail no wider at the tip than at the root", "≤ 1", f"{params['vtail_chords'][-1] / params['vtail_chords'][0]:.2f}", "the model does not see how the chord is spread", "judged"),
@@ -258,6 +260,11 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         vtail_sheet_strength=L(T, "Tail panels in bending and torsion", "the tail stalled at the dive speed × 1.5", f"{100 * max(q['vtail_sheet_loads']):.0f}% used", "CS 22.337 and 22.303", "rule"),
         vtail_root=L(T, "Room at the tail’s root for the adapter’s tabs", "≥ 0", "holds", "geometry", "physics"),
         vtail_ruddervators_clear=L(T, "Ruddervators clear of each other at full throw", "≥ 1 mm", "holds", "geometry", "physics"),
+        vtail_tip_push=L(T, "Push on a tail panel’s tip that breaks it", f"≥ {grams(s.vtail_tip_push_min)}", grams(structure.vtail_tip_push(params)), "a hand, a door frame, a landing on its back", "judged", 0.1, "a tenth less"),
+        rudder_force=L(H, "The same, with the force of full rudder over that of 42% of the chord at 25°", f"≥ {s.roll_control_min:.2f}", "—" if "rudder_force" not in q else f"{q['roll_control'] * q['rudder_force']:.3f}", "a small rudder, or one that moves little, turns the airplane less than the fin says", "judged", 0.01, eased(s.roll_control_min, -0.01)),
+        servo_stroke=L(T, "Stroke of each servo, full throw to full throw", f"≤ {mm * hw.servo_stroke:.0f} mm", f"{2 * mm * geo.horn_arm(params) * np.sin(np.radians(geo.ruddervator_travel(params))):.1f} mm", "judged from others of its kind, to be measured first", "judged", 0.1, "10% more stroke"),
+        horn_clearance=L(T, "Each horn off the fixed part, its ruddervator full up", f"≥ {mm * hw.ruddervator_gap / 2:.1f} mm", f"{mm * float(geo.horn_clearance(params)):.1f} mm", "geometry", "physics", 0.1, "0.05 mm less"),
+        linkage_play=L(T, "Play of each ruddervator in its linkage", f"≤ {s.linkage_play_max:g}°", f"{np.degrees(2 * hw.hole_play / geo.horn_arm(params)):.2f}°", "within it nothing holds it against flutter", "judged", 0.1 * s.linkage_play_max, "10% more"),
         vtail_horn_room=L(T, "Ruddervator at its root: room for the bevel, the horn’s foot and the sanded rear", f"≥ {1e3 * (at_root - geo.vtail_horn_room(params)):.0f} mm", f"{1e3 * at_root:.0f} mm", "the foot is glued flat on the skin", "physics"),
         servo_load=L(T, f"Push of each servo: full throw at {top}, the turn’s throw, and the glides’ elevator at the dive speed", f"≤ {hw.servo_force:.1f} N at stall, over {hw.servo_margin:g}", "—" if "servo_loads" not in q else f"{100 * max(q['servo_loads']):.0f}% used", "the servos’ force is not published: judged from others of their kind, to be tested first", "judged", 0.1, "10% more force"),
         vtail_tip_ruddervator=L(T, "Ruddervator at its tip: room for the hinge’s tape and the sanded rear", f"≥ {1e3 * tip_least[0]:.0f} mm", f"{1e3 * (1 - hinge[-1]) * params['vtail_chords'][-1]:.0f} mm", "what can be cut, sanded and taped", "physics"),
@@ -379,7 +386,7 @@ def _unknowns(p: dict, s) -> tuple:
         ("the wing’s outline", [("span", 1), ("dihedral", 1), ("sweep", 1), ("the chord at each rib", len(p["wing_chords"])), ("the twist at each rib but the root’s", len(p["wing_twists"]) - 1)]),
         ("its airfoils", [(f"the shapes of the root’s and the tip’s section, each by {sides[0]} weights above, {sides[1]} below and one at the nose", 2 * (sum(sides) + 1))]),
         ("its structure", [("the spar’s place on the chord", 1), *([("the thickness of the rib caps", 1)] if free("rib_cap_thickness") else [])]),
-        ("the tail", [("angle", 1), ("incidence", 1), *([("the chords of the fixed part and of the ruddervator at its root and tip", 4)] if len(_hinge(p)) > 1 else [("the chords at its root and tip", 2)]), ("the panels’ span", 1), ("two sizes of the printed adapter", 2), *([("the thickness of its core", 1)] if free("vtail_sheet_thickness") else [])]),
+        ("the tail", [("angle", 1), ("incidence", 1), *([("the chords of the fixed part and of the ruddervator at its root and tip", 4)] if len(_hinge(p)) > 1 else [("the chords at its root and tip", 2)]), ("the panels’ span", 1), ("two sizes of the printed adapter", 2), *([("the thickness of its core", 1)] if free("vtail_sheet_thickness") else []), *([("the ruddervators’ travel", 1)] if "vtail_travel" in p and free("vtail_travel") else []), *([("the horns’ length", 1)] if "horn_arm" in p and free("horn_arm") else [])]),
         ("the balance", [("where the pod and the tail stand on the boom", 2), ("ballast, which it never took" if p["ballast_mass"] < 1e-4 else "ballast", 1), *([("the boom’s thickness", 1)] if free("boom_scale") else [])]),
         ("the power", [*([("the cell’s size", 1)] if free("battery_capacity", s.battery_free) else []), *[(what, 1) for k, what in (("diameter", "the propeller’s diameter"), ("pitch", "its pitch"), ("chord", "its blades’ widest chord")) if free(f"propeller_{k}", s.propeller_free)]]),
     ]
@@ -448,17 +455,18 @@ def _strip_lines(params: dict, perf: dict) -> dict:
 def _boom_twist(params: dict, perf: dict) -> dict:
     """The boom's twist [deg] at the optimizer's rudder and at the full travel, by its own method: the tail's moment about the boom at each (`structures.tail_boom`)."""
     from feather import design as d
-    from feather import hardware as hw
+    from feather import geometry as geo
     from feather.analysis import structures
     from feather.cad import wing_mount
 
-    design, asked = d.make_design(params), optimum()[2].boom_twist_rudder
-    boom = {x: structures.tail_boom(design, perf, deflection=x) for x in (asked, hw.ruddervator_travel)}
+    (solved, _, settings), travel = optimum(), geo.ruddervator_travel(params)
+    design, asked = d.make_design(params), d.twisting_rudder(solved, settings)
+    boom = {x: structures.tail_boom(design, perf, deflection=x) for x in (asked, travel)}
     torques, index = {x: abs(b["torque"]) for x, b in boom.items()}, boom[asked]["failure_indices"]
     # And its strength with the tail at its stall at the dive speed, as the wing's mount is sized for: the bending's index grows with the moment
     stalled = wing_mount.loads(params, perf["dive_speed"])["pitch"]
     return dict(strength=max(index.values()), stalled=stalled, stalled_strength=max(index["axial_strength"], index["buckling"]) * stalled / boom[asked]["bending_moment"],
-        rudder=asked, twist=perf["boom_twist"], travel=hw.ruddervator_travel, at_travel=perf["boom_twist"] * torques[hw.ruddervator_travel] / torques[asked])
+        rudder=asked, twist=perf["boom_twist"], travel=travel, at_travel=perf["boom_twist"] * torques[travel] / torques[asked])
 
 
 def pylon_tails(params: dict, perf: dict) -> dict:

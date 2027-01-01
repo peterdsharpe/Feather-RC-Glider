@@ -720,11 +720,11 @@ def limits(params: dict, settings: dict | None = None) -> dict:
     s = d.saved_settings(settings or {})
     return dict(
         LD_min=s.LD_min, static_margin_min=s.static_margin_min, speed_margin_min=s.speed_margin_min, climb_rate_min=s.climb_rate_min, total_ascent_min=s.total_ascent_min,
-        dutch_roll_decay_min=s.dutch_roll_decay_min, turn_deflection_max=s.turn_deflection_max, spiral_time_to_double_min=s.spiral_time_to_double_min, vtail_aspect_ratio_2023=geo.vtail_aspect_ratio_2023, vtail_aspect_ratio_max=s.vtail_aspect_ratio_bounds[1],
+        dutch_roll_decay_min=s.dutch_roll_decay_min, turn_deflection_max=s.turn_deflection_max + geo.ruddervator_travel(params) - hw.ruddervator_travel, spiral_time_to_double_min=s.spiral_time_to_double_min, vtail_aspect_ratio_2023=geo.vtail_aspect_ratio_2023, vtail_aspect_ratio_max=s.vtail_aspect_ratio_bounds[1],
         turn_bank_angle=s.turn_bank_angle, stall_progression_min=s.stall_progression_min, turn_sideslip_max=s.turn_sideslip_max, boom_twist_max=s.boom_twist_max,
         trim_deflection_max=s.trim_deflection_max, short_period_damping_min=s.short_period_damping_min,
         dutch_roll_damping_min=s.dutch_roll_damping_min, roll_control_min=s.roll_control_min, confidence_min=s.confidence_min,
-        design_confidence_min=s.design_confidence_min, ruddervator_travel=hw.ruddervator_travel, n_ultimate=structure.N_ULTIMATE,
+        design_confidence_min=s.design_confidence_min, ruddervator_travel=geo.ruddervator_travel(params), n_ultimate=structure.N_ULTIMATE,
         n_limit=structure.N_LIMIT, cg_tolerance=sequence.CG_TOLERANCE, aeroelastic_margin=structure.AEROELASTIC_MARGIN, divergence_speed_ratio=structure.DIVERGENCE_SPEED_RATIO, step_drag_coefficient=hw.step_drag_coefficient,
         lw_pla_density=hw.lw_pla_density, lw_asa_softens=hw.lw_asa_softens, lw_pla_softens=hw.lw_pla_softens, rib_tail_depth_min=hw.rib_tail_depth_min, leading_edge_radius_min=hw.leading_edge_radius_min, cricut_piece_min=hw.cricut_piece_min, smooth_n_crit=explorer.SMOOTH_N_CRIT,
     )
@@ -807,7 +807,7 @@ def _csv(path: Path, columns: dict) -> None:
 
 def write_tables(d: dict, out: Path) -> None:
     """The page's main curves and tables as CSV, the units in the columns' names."""
-    from feather import hardware as hw
+    from feather import geometry as geo
 
     for key, name in (("polar", "glide_ordinary_air"), ("polar_smooth", "glide_very_smooth_air")):
         q, st = d.get(key), (d.get("stability_over_speed") or {}).get(key)
@@ -829,10 +829,11 @@ def write_tables(d: dict, out: Path) -> None:
         _csv(out / "full_elevator.csv", {"speed_m_s": e["speed"], "load_factor_g": e["load_factor"]})
     if d.get("circling"):
         c = d["circling"]["midday"]
+        travel = geo.ruddervator_travel(d["params"])
         thrown = [None if e is None else abs(e) + abs(r) for e, r in zip(c["elevator"], c["rudder"])]  # Of the ruddervator that has both
         _csv(out / "turn.csv", {"bank_deg": c["bank_angle"], "speed_m_s": c["speed"], "sink_rate_m_s": c["sink_rate"], "radius_m": c["radius"],
                                 "elevator_deg": c["elevator"], "rudder_deg": c["rudder"], "sideslip_deg": c["sideslip"], "ruddervator_deg": thrown,
-                                f"within_the_ruddervators_{hw.ruddervator_travel:g}_deg": [None if t is None else "yes" if t <= hw.ruddervator_travel else "NO" for t in thrown]})
+                                f"within_the_ruddervators_{travel:.3g}_deg": [None if t is None else "yes" if t <= travel else "NO" for t in thrown]})
     if d.get("mass"):
         m = d["mass"]["parts"]
         _csv(out / "mass.csv", {"part": [q["name"] for q in m], "mass_g": [1e3 * q["mass"] for q in m],

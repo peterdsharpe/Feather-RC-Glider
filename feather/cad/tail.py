@@ -55,12 +55,9 @@ MM = 1e3  # Millimeters per meter
 ### Panel, in mm. Balsa comes in sheets of stock thickness, so the thickness does not scale with the panel;
 # nor do the hardware-driven sizes (horn, clearances).
 hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the tape (judged)
-bevel = hw.vtail_bevel  # Of the ruddervator's leading edge, from the sheet's normal, back from the taped face [deg]
-travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
 gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
 horn_thickness = 1.2  # Spanwise: it breaks between its printed layers before its foot comes off the skin
-horn_hole_arm = hw.horn_hole_arm * MM  # Of the pushrod, from the hinge axis, normal to the panel
-horn_top = 3.2  # Width of the fin round the hole
+horn_top = hw.horn_top * MM  # Width of the fin round the hole
 horn_foot = (hw.horn_foot_length * MM, 9.0, 0.6)  # Chordwise, spanwise and thick, its corners round (`horn_corner`): as wide as that, a knock breaks the fin before the foot tears the skin off the core (`feather.analysis.horn`)
 horn_corner = 3.5  # Radius: what is left straight in front is wider than the fin
 
@@ -71,7 +68,7 @@ wire_diameter = 0.5  # Music wire, of each rod's two ends
 wire_density, wire_modulus = 7850.0, 200e9  # [kg/m^3], [Pa]
 horn_hole_diameter = wire_diameter  # Printed undersize, drilled to the wire
 rod_friction = 0.25  # Of a carbon rod on printed PLA (judged)
-hole_play = 0.02  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire (judged)
+hole_play = hw.hole_play * MM  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire
 rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judged: 1 MPa in the glue at 13 N)
 rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
 guide_spacing = 95.0  # The most between guides: what keeps a rod from buckling (`pushrod_loads`)
@@ -79,7 +76,7 @@ guide_bore = 1.0  # Slides on the rod, which leans on one side of it
 last_guide_shift = (1.0, 2.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
 guide_wall, guide_length = 0.6, 2.5  # Round the bores, and along the boom (judged)
 guide_foot = 1.5  # Half width of a guide's web at the boom's axis, short of the boom's sides (judged)
-servo_stroke = 7.0  # The least of the brick's linear servos, end to end (judged from Spektrum's like ones, 7 to 9 mm: MEASURE it, Buzzard publishes none)
+servo_stroke = hw.servo_stroke * MM  # The least of the brick's linear servos, end to end
 adjuster = (4.0, 8.0, 3.0)  # The V in the front wire: where it starts and ends behind the brick, and how far it stands out
 adjuster_range = 1.0  # What squeezing or opening the V gives, either way (judged)
 trim_step = 0.035  # Of the rod, a click of the transmitter's trim: 0.5% of the stroke (judged)
@@ -121,6 +118,14 @@ def taper_line(params: dict) -> tuple:
     """How far behind the hinge line [mm] the core's taper starts, at the ruddervator's root and at the tip: `te_taper` ahead of the trailing edge."""
     ys, x_le, chord = planform(params)
     return tuple(float(onp.interp(y, ys, x_le + chord)) - float(hinge_x(params)) - te_taper for y in (root_stations(params)[2], ys[-1]))
+
+
+travel, bevel = geo.ruddervator_travel, geo.vtail_bevel  # Of the design [deg]
+
+
+def horn_hole_arm(params: dict) -> float:
+    """Of the pushrod, from the hinge axis, normal to the panel [mm]."""
+    return float(geo.horn_arm(params)) * MM
 
 
 def printed_mass(part: cq.Workplane, density: float) -> float:
@@ -200,12 +205,12 @@ def hinge_z(params: dict) -> float:
 
 def bevel_width(params: dict) -> float:
     """How far back the ruddervator's bevel reaches on its inner face [mm] from its leading edge on the taped one."""
-    return panel_thickness(params) * float(np.tand(bevel))
+    return panel_thickness(params) * float(np.tand(bevel(params)))
 
 
 def horn_hole_z(params: dict) -> float:
     """Z of the hole for the pushrod [mm] in the panel's flat frame: `horn_hole_arm` from the hinge axis."""
-    return hinge_z(params) + horn_hole_arm
+    return hinge_z(params) + horn_hole_arm(params)
 
 
 def horn_station(params: dict) -> tuple:
@@ -294,7 +299,7 @@ def formed_sections(params: dict, piece: str, layer: str) -> list:
         else:
             x0 = h + hinge_gap / 2
             x1 = float(onp.interp(y_moving if y is None else y, ys, x_le + chord))
-            x2, slope = x1 - te_taper, onp.tan(onp.radians(bevel))
+            x2, slope = x1 - te_taper, onp.tan(onp.radians(bevel(params)))
             at = lambda x: moving_cut(params, x) if y is None else y  # noqa: B023, E731
             H2 = float(half(at(x2)))
             r2, H0 = H2 - t_skin, float(half(at(x0 + bevel_width(params))))
@@ -468,7 +473,7 @@ def servo_x(params: dict) -> float:
 def horn_hole(params: dict, side: int = 1, deflection: float = 0.0) -> onp.ndarray:
     """The middle of a horn's hole [mm] in geometry axes, its ruddervator deflected `deflection` [deg] into the V."""
     d = onp.radians(deflection)
-    x, z = -horn_hole_arm * onp.sin(d), hinge_z(params) + horn_hole_arm * onp.cos(d)  # It is over the hinge at 0
+    x, z = -horn_hole_arm(params) * onp.sin(d), hinge_z(params) + horn_hole_arm(params) * onp.cos(d)  # It is over the hinge at 0
     return (panel_matrix(params, side) @ onp.array([float(hinge_x(params)) + x, horn_station(params)[1], z, 1.0]))[:3]
 
 
@@ -497,7 +502,7 @@ def rod_slide(params: dict, deflection: float) -> float:
 def rod_travel(params: dict, trim: float) -> tuple:
     """(pull, push): how far a servo draws its rod forward to full throw into the V, and pushes it aft to full throw out [mm], from
     where the ruddervator stands `trim` [deg] out of the V."""
-    return rod_slide(params, -trim) - rod_slide(params, travel), rod_slide(params, -travel) - rod_slide(params, -trim)
+    return rod_slide(params, -trim) - rod_slide(params, travel(params)), rod_slide(params, -travel(params)) - rod_slide(params, -trim)
 
 
 def _rod_beam(params: dict, side: int = 1, deflection: float = 0.0):
@@ -565,7 +570,7 @@ def pushrod_loads(params: dict, perf: dict) -> dict:
 
     bend = _rod_bow(params)
     buckling = onp.pi**2 * bend["EI"] / onp.max(bend["lengths"]) ** 2
-    out = dict(glide=force(slow, trim), full=force(fast, travel), dive=force(dive, most), dive_full=force(dive, travel), buckling=float(buckling))
+    out = dict(glide=force(slow, trim), full=force(fast, travel(params)), dive=force(dive, most), dive_full=force(dive, travel(params)), buckling=float(buckling))
     # A strut bowed by b shortens by pi^2 b^2 / 4 L, and its bow grows as 1 / (1 - P / Pe)
     P, L = out["dive"], bend["lengths"]
     grows = onp.sum(onp.pi**2 * bend["bow"] ** 2 / (4 * L) * ((1 - P / (onp.pi**2 * bend["EI"] / L**2)) ** -2 - 1))
@@ -709,7 +714,7 @@ def parts(params: dict) -> list:
                     placement=placement,
                     marks=[m * [1.0, mirror] for m in marks],
                     label=f"V-tail {piece}, {name}" + (f", {suffix[1:].replace('_', ' ')}" if suffix else "")
-                    + (f"; bevel its leading edge {bevel:g} deg, back from the outer face" if marks else ""),
+                    + (f"; bevel its leading edge {bevel(params):.3g} deg, back from the outer face" if marks else ""),
                     mean_thickness=None if suffix else thickness - panel_thickness(params) + panel_thickness(params, _centroid(outline)),
                     formed=[p @ panel_matrix(params, side)[:3, :3].T + panel_matrix(params, side)[:3, 3]
                             for p in formed_sections(params, piece, suffix[1:].split("_")[0] or "core")],

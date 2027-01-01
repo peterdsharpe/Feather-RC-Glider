@@ -457,9 +457,13 @@ lw_asa_strength = 8.9e6  # LW-ASA's, as foamed (260 deg C, 45% flow), 8.91 MPa (
 # deg, at low confidence. One-third of the ruddervator's throw at V_D (CS 22.423) adds less than stall does.
 vtail_lift_coefficient_max = 0.9
 ultimate_factor = 1.5  # CS 22.303
-ruddervator_travel = 25.0  # Each way [deg]
+ruddervator_travel = 25.0  # Each way [deg], where the design has no params["vtail_travel"]
 # What moves each ruddervator: a linear servo of the brick, by a pushrod to a horn, whose hole is over the hinge (feather/cad/tail.py)
-horn_hole_arm = 8e-3  # From the hinge's axis, normal to the panel: `ruddervator_travel` either way takes 6.8 mm of a servo's stroke
+horn_arm = 8e-3  # From the hinge's axis, normal to the panel, where the design has no params["horn_arm"]: 25 deg either way take 6.8 mm of a servo's stroke
+horn_top = 3.2e-3  # Width of a horn's fin round its hole
+servo_stroke = 7e-3  # The least of such servos, end to end (judged from Spektrum's like ones, 7 to 9 mm: MEASURE it, Buzzard publishes none)
+hole_play = 0.02e-3  # Of the wire in the horn's and the servo's holes, each, once drilled to the wire (judged)
+horn_mass_per_arm, horn_drag_per_arm = 9.5e-3, 0.3e-4 / 8e-3  # Of both horns, for each meter more of arm [kg/m, m^2/m]: a fin 3.2 mm wide and 1.2 thick of PLA; its share of `exposed_drag_areas`
 horn_foot_length, vtail_horn_clearance = 10e-3, 0.2e-3  # Of the horn's foot, along the chord, on the flat of the ruddervator; and from there to its bevel, the hinge's half gap included
 pushrod_friction = 0.03  # Of a rod, bent over its guides [N]: 0.023 to 0.029 by the CAD (feather/cad/tail.py: `pushrod_loads`)
 # At stall [N]: 80 g, as Spektrum's linear servos in such bricks. Judged, to be measured first of all (feather/drawings/sequence.py, `_servos`): Buzzard publishes none. What the air and the friction ask, times
@@ -474,7 +478,7 @@ vtail_rear_taper, vtail_rear_thickness = 10e-3, 0.5e-3
 # lift is a tenth too high. Its drag is below the measured by 0.02, most of it those plates' square front edges (judged): a tenth more.
 vtail_section_n_crit, vtail_section_lift, vtail_section_drag = 4.0, 0.9, 1.1
 ruddervator_gap = 1e-3  # Clearance around moving parts, total
-vtail_hinge_tape_width, vtail_bevel = 6e-3, 30.0  # [m] Of the clear tape on the hinge; [deg] of the ruddervator's leading edge, from the sheet's normal, back from the taped face (judged: 5 past the travel)
+vtail_hinge_tape_width, vtail_bevel_margin = 6e-3, 5.0  # [m] Of the clear tape on the hinge; [deg] by which the bevel of the ruddervator's leading edge, back from the taped face, passes its travel (judged)
 
 ##### The wing constructions of feather.constructions (2026-12-27): A, A' (built up), H (hybrid), B', B (molded).
 # Sources (read 2026-12-27):

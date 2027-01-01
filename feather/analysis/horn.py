@@ -97,7 +97,7 @@ def horn(params: dict) -> dict:
     skin = hw.vtail_skins["glass"]["thickness"] * 1e3
     depth = tail.horn_base(params) - zero - 2 * skin
     return dict(outline=tail.horn_outline(params) - [0, zero + 2 * skin], front=x - hinge, length=length, width=width, thickness=thickness, corner=tail.horn_corner, fin=tail.horn_thickness,
-                arm=tail.horn_hole_arm - 2 * skin, depth=depth, inboard=y - float(tail.moving_cut(params, x + length / 2)))
+                arm=tail.horn_hole_arm(params) - 2 * skin, depth=depth, inboard=y - float(tail.moving_cut(params, x + length / 2)))
 
 
 def solve(made: dict, unbonded: float = 0.0, fine: float = 1.0) -> dict:
@@ -266,9 +266,10 @@ def ways(params: dict) -> dict:
 
 def loads_at_failure(result: dict, params: dict) -> dict:
     """{case: {"foam", "skin", "fin": force at the hole that breaks it [N]}}: the rod's pull or push at three deflections, a knock on the fin's top from either side, and a pull straight off the panel."""
-    from feather.cad.tail import travel
+    from feather import geometry as geo
 
     strength = dict(foam=FOAM_TENSION, skin=SKIN_STRENGTH, fin=FIN_STRENGTH)
+    travel = float(geo.ruddervator_travel(params))
     rod = {f"rod {deg:+.0f}".replace("+0", "0"): [s * rod_force(params, deg) for s in (1, -1)] for deg in (-travel, 0.0, travel)}
     out = {}
     for case, forces in {**rod, "knock": [KNOCK, -KNOCK], "off": [np.array([0.0, 0, 1])]}.items():
