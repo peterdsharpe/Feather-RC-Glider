@@ -327,20 +327,20 @@ def save_params(params: dict, path: Path) -> None:
     )
 
 
-def parasite_drag_area(params: dict, speed=None):
+def parasite_drag_area(params: dict, speed=None, sideslip=0.0):
     """
     The drag area [m^2] that AeroBuildup leaves out: the propeller, stopped or folded, and the motor and
-    brick standing in the flow (see `feather.hardware`); what holds and moves the wing and the tail (`exposed_drag_area`); and at `speed` [m/s], the faces of a built-up wing's
+    brick standing in the flow (see `feather.hardware`); what holds and moves the wing and the tail, at `sideslip` [deg] (`exposed_drag_area`); and at `speed` [m/s], the faces of a built-up wing's
     rib tails under an open bottom (`constructions.rib_drag_area`), in laminar skin friction.
     """
     propeller = blades.folded_drag_area(params) if params["folding_propeller"] else hw.propeller_drag_area
-    return propeller + hw.pod_excrescence_drag_area + exposed_drag_area(params) + rib_drag_area(params, speed)
+    return propeller + hw.pod_excrescence_drag_area + exposed_drag_area(params, sideslip) + rib_drag_area(params, speed)
 
 
-def exposed_drag_area(params: dict) -> float:
+def exposed_drag_area(params: dict, sideslip=0.0):
     """The drag area [m^2] of the mounts, the horns, the pushrods and their guides (`hardware.exposed_drag_areas`),
-    on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
-    return sum(hw.exposed_drag_areas.values()) if is_2026_construction(params) else 0.0
+    with what the wing's pylon adds at `sideslip` [deg], on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
+    return sum(hw.exposed_drag_areas.values()) + hw.wing_pylon_side_area * np.sind(sideslip) ** 2 if is_2026_construction(params) else 0.0
 
 
 def rib_drag_area(params: dict, speed=None):
@@ -734,8 +734,8 @@ def _problem(
     weight = mass_props.mass * hw.g
     weight_ref = float(np.ravel(opti.value(weight, opti.initial()))[0])  # [N], a fixed scale for requirements in force
 
-    def drag_area(velocity):  # [m^2], beyond AeroBuildup's (`parasite_drag_area`)
-        return parasite_drag_area(p, velocity)
+    def drag_area(op_point):  # [m^2], beyond AeroBuildup's (`parasite_drag_area`)
+        return parasite_drag_area(p, op_point.velocity, op_point.beta_deg)
 
     ### The wing's shape in flight: bent by its 1 g load (the same in every condition), and twisted by
     # each condition's dynamic pressure, lift and pitching moment. Both are unknowns of their own, equal to
@@ -787,8 +787,7 @@ def _problem(
         return deformed_airplane(design, twist, deflection, camber), twist
 
     def lift_to_drag(trim):
-        velocity = trim.op_point.velocity
-        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity))
+        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(trim.op_point))
         return trim.aero["L"] / drag
 
     def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, n_crit=9.0, **kwargs):
@@ -809,7 +808,7 @@ def _problem(
             [
                 trim.op_point.alpha_deg == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
-                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity)
+                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(trim.op_point)
             ]
         )
         return trim, gamma, twist
@@ -1027,7 +1026,7 @@ def _problem(
         has_spar = np.flatnonzero(wing_structure["has_spar"]).tolist()
         shares = np.flatnonzero(wing_structure["shares"][:-1]).tolist()  # Not at the tip, where the moment is zero
         spar_room = wing_structure["depth"] - p["spar_diameters"] - 2 * wing_structure["cover"]
-    CD_min = envelope[-1].aero["CD"] + drag_area(speed * ratios[-1]) / wing_area
+    CD_min = envelope[-1].aero["CD"] + parasite_drag_area(p, speed * ratios[-1]) / wing_area
     dive_speed = structure.dive_speed(mass_props.mass, wing_area, CD_min)
     aeroelastic_q = 0.5 * structure.RHO * (structure.AEROELASTIC_MARGIN * dive_speed) ** 2
     tail_reversal_q = structure.tail_panel_reversal_dynamic_pressure(p, p["vtail_sheet_thickness"])

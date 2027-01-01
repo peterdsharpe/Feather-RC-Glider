@@ -71,7 +71,7 @@ def build_up(design, glide: dict, bank: float = 0.0, n_crit: float = 9.0) -> dic
         wing_profile=profile(wing), wing_induced=of_wing + in_wing, step=q * step, ribs=q * ribs,
         tail_profile=profile(tail), tail_induced=of_tail + in_tail,
         body=sum(profile(b) for b in aero["fuselage_aero_components"]) + float(aero["D_induced"]) - of_wing - of_tail,
-        small=q * (d.parasite_drag_area(design.params, glide["speed"]) - step - ribs),
+        small=q * (d.parasite_drag_area(design.params, glide["speed"], glide.get("sideslip", 0.0)) - step - ribs),
     )
     weight = design.mass_props_TOGW.mass * hw.g
     sink = {k: v * glide["speed"] / weight for k, v in drag.items()}

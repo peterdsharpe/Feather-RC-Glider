@@ -459,13 +459,13 @@ def pylon_tails(params: dict, perf: dict) -> dict:
 
     from feather import geometry as geo
     from feather import hardware as hw
-    from feather.cad import wing_mount
+    from feather.cad import builtup, wing_mount
 
     s, half = wing_mount.layout(params), wing_mount.half_width(params)
-    low, high, x0, x1, flat = geo.boom_z * 1e3 + s["r_out"], s["z_tail"], s["x_aft"], s["x_tail"], s["hold"][1]
+    low, high, x0, x1 = geo.boom_z * 1e3 + s["r_out"], s["z_tail"], s["x_aft"], s["x_tail"]
     z = np.linspace(low, high, 9)
     nu, out = asb.Atmosphere().kinematic_viscosity(), {}
-    for name, end, top in (("upright", x1 + 0 * z, wing_mount.tail_wall), ("sloping", x1 - (z - low) / (high - low) * (x1 - x0), wing_mount.seat)):
+    for name, end, top in (("upright", x1 + 0 * z, wing_mount.pylon_wall), ("sloping", x1 - (z - low) / (high - low) * (x1 - x0), wing_mount.seat)):
         rows = []
         for h, e in zip(z, end):
             x = s["x_nose"] + (e - s["x_nose"]) * (1 - np.cos(np.linspace(0, np.pi, 90))) / 2
@@ -478,11 +478,16 @@ def pylon_tails(params: dict, perf: dict) -> dict:
         # Its walls behind the seat, as `wing_mount.pylon` has them
         x, mid = np.linspace(x0, x1, 200), 0.5 * (low + high)
         tall = np.interp(x, end[::-1], z[::-1]) - low if name == "sloping" else high - low + 0 * x
-        sides = 2 * np.trapezoid(tall * np.where((x < flat) | (name == "sloping"), wing_mount.pylon_wall, wing_mount.tail_wall) * np.hypot(1, np.gradient(half(x, mid), x)), x)
+        sides = 2 * np.trapezoid(tall * wing_mount.pylon_wall * np.hypot(1, np.gradient(half(x, mid), x)), x)
         lid = 2 * np.trapezoid(half(x, low + tall), x) * top * (np.hypot(x1 - x0, high - low) / (x1 - x0) if name == "sloping" else 1.0)
         out[name] = dict(glide=glide, turn=turn, hoerner=hoerner, blunt=blunt if name == "sloping" else 0.0, mass=(sides + lid) * 1e-6 * hw.lw_asa_density, end=np.c_[end, z].tolist(), rear=np.c_[half(end, z), z].tolist())
+    # The sleeve: one printed line thick between its rings of glue in place of two, by mass and by the twist that it takes ('thinner' [g], 'twisted': the margins as it is and so thinned); and
+    # 'rear' [N mm]: the twist that reaches its rear ring, as it is, and by the sleeve alone, as behind a slope
+    load, ring = builtup.FITTING_FACTOR * wing_mount.loads(params, perf["dive_speed"])["roll"] * 1e3, np.pi * (s["r_out"] ** 2 - (s["r_out"] - 1e3 * hw.print_wall_min) ** 2)
     X = np.linspace(s["x_nose"], x0, 20)
     return dict(out, seat=np.c_[X, wing_mount.seat_height(params, X)].tolist(), x_nose=s["x_nose"], x_tail=x1, x_spar=s["x_spar"], boom=[geo.boom_z * 1e3 - s["r_out"], low], top=high, sideslip=abs(perf["turn_sideslip"]),
+                twisted=[sum(wing_mount.twist_strength(params, t)) / load for t in (wing_mount.wall, 1e3 * hw.print_wall_min)], thinner=ring * (x1 - s["x_nose"] - 2 * wing_mount.glue_ring) * 1e-6 * hw.lw_asa_density,
+                rear=[wing_mount.twist_strength(params)[1], np.pi * (s["r_out"] - wing_mount.wall / 2) ** 2 * wing_mount.wall * hw.lw_asa_strength * 1e-6], built=[1e3 * hw.wing_mount_mass, 1e4 * hw.exposed_drag_areas["wing_mount"]], modeled=1e4 * (hw.exposed_drag_areas["wing_mount"] + hw.wing_pylon_side_area * np.sin(np.radians(perf["turn_sideslip"])) ** 2),
                 sink_per_area=[0.5 * 1.225 * perf[k] ** 3 * 1e-4 / (perf["mass"] * hw.g) * 1e3 for k in ("speed", "turn_speed")])
 
 

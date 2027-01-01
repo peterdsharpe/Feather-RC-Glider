@@ -348,7 +348,7 @@ def test_the_pylon_closes_to_an_upright_edge_under_the_ribs(name):
     for z in (0.0, 4.0, m["z_tail"] - 0.5):  # Its half width at heights over the sleeve, every 2 mm behind the hold
         x = onp.append(onp.arange(m["hold"][1] + 1, m["x_tail"] - 0.2, 2.0), m["x_tail"] - 0.1)
         half = onp.array([cq.Solid.makeBox(0.1, 20, 0.1, cq.Vector(q, 0, z)).intersect(mount).BoundingBox().ymax for q in x])
-        assert onp.all(onp.diff(half) < 1e-3) and onp.all(-onp.diff(half) < 0.5 * onp.diff(x)) and half[-1] == pytest.approx(wing_mount.tail_wall, abs=0.05), (z, half)
+        assert onp.all(onp.diff(half) < 1e-3) and onp.all(-onp.diff(half) < 0.5 * onp.diff(x)) and half[-1] == pytest.approx(wing_mount.tail_edge / 2, abs=0.05), (z, half)
 
 
 @pytest.mark.parametrize("name", FINAL)
@@ -371,6 +371,12 @@ def test_wing_mount_holds_every_load(name):
     (rings,) = [r for r in rows if r["part"].startswith("sleeve's two glue rings [")]
     r = m["r_out"] - pod.wall
     assert rings["strength"] == pytest.approx(2 * 2 * onp.pi * r**2 * wing_mount.glue_ring * hw.lw_asa_strength * 0.5e-6) and rings["margin"] > 2 * 1.5
+    # And the pylon takes it to them in twist, by both ways together
+    (twisted,) = [r for r in rows if r["part"].startswith("pylon, twisted")]
+    assert twisted["strength"] == pytest.approx(sum(wing_mount.twist_strength(params))) and twisted["margin"] > 1.5 and twisted["load"] == rings["load"]
+    # Round the sleeve alone it would be 2 pi r^2 t of shear; a sleeve of one line takes less than one of two, and at least as much as half the walls
+    alone, (thin, whole) = onp.pi * (r + 0.5 * pod.wall) ** 2 * pod.wall * hw.lw_asa_strength * 1e-6, (wing_mount.twist_strength(params, t) for t in (0.4, pod.wall))
+    assert min(whole) > alone and all(0.5 * b < a < b for a, b in zip(thin, whole))
     # The joint's proof load hangs from the block's rear hole
     (proof,) = [r for r in rows if r["case"].startswith("proof load")]
     assert proof["margin"] > 10 and "block's glue" in proof["part"]

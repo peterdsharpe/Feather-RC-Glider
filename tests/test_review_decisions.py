@@ -103,14 +103,17 @@ def test_the_boom_twists_more_at_full_travel(page):
 
 
 def test_the_pylons_tail(built):
-    """Upright, it is lighter and has no more drag than with a slope, by either method; and its figure's outlines are as high as the strut and as wide as its plan."""
+    """Upright, it has no more drag than with a slope, by either method, and weighs little more, and takes more twist to the rear ring of glue; and its figure's outlines are as high as the strut and as wide as its plan."""
     tails = decisions.pylon_tails(*built)
     up, slope = tails["upright"], tails["sloping"]
-    assert up["mass"] < slope["mass"] and up["glide"] < 1.03 * slope["glide"] and up["hoerner"] < slope["hoerner"] and up["turn"] < slope["turn"]
+    assert up["mass"] < slope["mass"] + 0.15 and tails["rear"][0] > 1.3 * tails["rear"][1] and up["glide"] < 1.03 * slope["glide"] and up["hoerner"] < slope["hoerner"] and up["turn"] < slope["turn"]
     low, x1 = tails["boom"][1], tails["x_tail"]
     assert all(x == x1 for x, _ in up["end"]) and slope["end"][0] == [x1, low] and slope["end"][-1][1] == tails["top"]
     width, z = np.array(slope["rear"]).T
     assert slope["blunt"] == pytest.approx(2 * np.trapezoid(width, z) / 100, rel=1e-6)
     from feather import hardware as hw
 
+    # In the turn the model counts less than the sections, which stall as the low strut does not; and the sleeve of one line, for a third of a gram, would take a quarter of the margin
+    assert 1e4 * hw.exposed_drag_areas["wing_mount"] + 0.2 < tails["modeled"] < 0.7 * up["turn"]
+    assert tails["thinner"] < 0.4 and 1 < tails["twisted"][1] < 0.8 * tails["twisted"][0]
     assert up["hoerner"] < 1e4 * hw.exposed_drag_areas["wing_mount"] + 0.05 and up["glide"] == pytest.approx(1e4 * hw.exposed_drag_areas["wing_mount"], abs=0.1)

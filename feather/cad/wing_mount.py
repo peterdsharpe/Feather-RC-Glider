@@ -63,7 +63,7 @@ front_screw_x = 0.075  # Over the root chord (judged: where the D-box is deep, b
 pylon_front = geo.wing_mount_front  # Of the root chord: its nose behind the wing's (judged)
 pylon_tail = hw.wing_pylon_tail * MM  # Behind the spar
 pylon_wall = 0.8  # Two extrusion lines (judged)
-tail_wall = hw.print_wall_min * MM  # One line, behind the fingers' flats, where the pylon only closes round the boom and the air; its rear edge is two of them, side by side
+tail_edge = 2 * hw.print_wall_min * MM  # Of its rear edge: its two sides' outer lines, side by side (one line each from the flats on would save 0.13 g, 0.1 mm/s of sink, and dent)
 seat = 1.0  # Of its top, under the wing (judged)
 insert_wall = 1.8  # Of the post round each insert, from the seat down to the sleeve (judged)
 passage_y = 3.0  # Of the pushrods' passages, either side of the plane of symmetry (judged: clear of the front insert)
@@ -164,6 +164,21 @@ def loads(params: dict, dive_speed: float = 10.0) -> dict:
     )
 
 
+def twist_strength(params: dict, sleeve: float = wall) -> tuple:
+    """The moment about the boom [N mm] that the pylon takes to its front ring of glue, and to its rear one, its sleeve `sleeve` [mm] thick between them: as tubes of thin walls (Bredt) at
+    the shear strength, half the tensile, at the least section of each way: round the whole, and, with what the sides have left, round the strut's hollow over the sleeve."""
+    s, half, z_boom, out = layout(params), half_width(params), geo.boom_z * MM, []
+    r, t = s["r_out"] - wall / 2, min(sleeve, pylon_wall)
+    for x0, x1 in ((s["x_front"] + screws["front"]["insert"][0] / 2 + insert_wall, s["hold"][0]), (s["hold"][1], s["x_tail"] - glue_ring)):
+        flows = []
+        for x in onp.linspace(x0, x1, 15):
+            z = onp.linspace(z_boom, s["z_tail"] if x > s["x_aft"] else float(seat_height(params, x)), 30) - pylon_wall / 2
+            whole = 2 * onp.trapezoid(half(x, z) - pylon_wall / 2, z) + onp.pi / 2 * r**2
+            flows.append(t * whole + min(pylon_wall - t, sleeve) * (whole - onp.pi * r**2))
+        out.append(float(2 * min(flows) * 0.5 * hw.lw_asa_strength * 1e-6))
+    return tuple(out)
+
+
 def margins(params: dict, dive_speed: float = 10.0) -> list:
     """
     [dict(case, load, part, stress [N or Pa, as strength], strength, margin)], the least of each case first: strength over load, `builtup.FITTING_FACTOR` on every load.
@@ -185,7 +200,7 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
     lean = f * q["lift"] * (q["x_rest"] - s["x_nose"]) / (s["x_rear"] - s["x_nose"])
     pitch = {"rear": f * q["pitch"] * 1e3 / (s["x_rear"] - s["x_nose"] - 2.0), "front": f * q["pitch"] * 1e3 / (s["x_aft"] - s["x_front"] - 2.0)}
     yaw, nose = f * q["yaw"] * 1e3 / base, f * q["nose"]
-    neck = (s["hold"][1] - s["x_nose"]) * pylon_wall + (s["x_tail"] - s["hold"][1]) * tail_wall  # Of the pylon's two side walls that carry the roll down to the sleeve (half their length) [mm^2]
+    neck = (s["x_tail"] - s["x_nose"]) * pylon_wall  # Of the pylon's two side walls that carry the roll down to the sleeve (half their length) [mm^2]
     brace = builtup._brace(params)
     tongue = 2 * block_half[1] * brace["height"]  # Of the block's glue on the brace [mm^2]
     glued = 2 * (2 * block_half[1] * block_ahead + block_half[0] * 2 * (s["x_rear"] - block_ahead - s["x_front"] + block_half[0]))  # On both sheets [mm^2]
@@ -203,6 +218,7 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
         ("tip pushed up or down", roll, "block's glue on the brace", tongue * 1e-6 * 0.5 * hw.lw_pla_strength),
         ("tip pushed up or down", f * q["roll"] / (2 * (s["r_out"] - 0.5 * wall) * 1e-3), "pylon's side walls", neck / 2 * 1e-6 * hw.lw_asa_strength),
         ("tip pushed up or down", f * q["roll"] * 1e3, "sleeve's two glue rings [N mm]", rings * r * 1e-6 * 0.5 * hw.lw_asa_strength),
+        ("tip pushed up or down", f * q["roll"] * 1e3, "pylon, twisted to its rings [N mm]", sum(twist_strength(params))),
         ("tip caught or pushed back", yaw, "front screw, sheared", holds["front"]["shear"]),
         ("tip caught or pushed back", yaw, "block's glue on the sheets, front", 2 * (2 * block_half[0]) ** 2 * 1e-6 * hw.balsa_shear_strength),
         ("nose first", nose, "both screws, sheared", holds["front"]["shear"] + holds["rear"]["shear"]),
@@ -343,7 +359,7 @@ def _plan(params) -> tuple:
     front, half = block_half
     knots = onp.array([[0.0, 0.0], [0.06, 0.45], [0.25, 0.8], [1.0, 1.0]]) * [b - a, front]
     x = [*(a + knots[:, 0]), s["x_rear"] - block_ahead, x_s, x_s + 0.3 * (e - x_s), e]
-    y = [*knots[:, 1], 0.95 * half, half, 0.78 * half, tail_wall]
+    y = [*knots[:, 1], 0.95 * half, half, 0.78 * half, tail_edge / 2]
     curve = PchipInterpolator(x, y)
     X = onp.unique(onp.r_[a + (b - a) * onp.linspace(0, 1, 14) ** 2, onp.linspace(b, e, 60), curve.solve(hold["half"], extrapolate=False)].round(6))  # And where the flats begin and end
     top = curve(X)
@@ -375,7 +391,7 @@ def seat_height(params: dict, x):
 def pylon(params: dict) -> cq.Workplane:
     """
     The pylon [mm], in LW-ASA: a hollow strut with walls of `pylon_wall`, a post round each insert, its top (`seat` thick) the wing's lower
-    surface from its nose to just behind the spar, and level from there to its upright rear edge, under the root ribs; behind the fingers' flats one line thick; the sleeve on the boom; the passages; the web between the fingers (`hold`).
+    surface from its nose to just behind the spar, and level from there to its upright rear edge, under the root ribs; the sleeve on the boom; the passages; the web between the fingers (`hold`).
     It prints standing on its nose, without supports.
     """
     s, z_boom = layout(params), geo.boom_z * MM
@@ -393,7 +409,7 @@ def pylon(params: dict) -> cq.Workplane:
         x = [onp.r_[a, X[(X > a + 0.2) & (X < b - 0.2)], b] for a, b in zip(ends, ends[1:])]
         steep = onp.gradient(top, X) ** 2
         wires = []
-        foot = [(z_boom, 0)] if inset else [(z_boom + on_sleeve[0], 0), (z_boom + on_sleeve[1], 0)]
+        foot = [(z_boom + on_sleeve[1] + pylon_wall / 2, 0)] if inset else [(z_boom + on_sleeve[0], 0), (z_boom + on_sleeve[1], 0)]  # Inside, no lower than leaves the sides their wall where they come in
         for z, f in (*foot, (s["hold"][3], 0), (z_seat, 1), (high, 1)):  # Off the sleeve, upright to the flare, and past the seat
             sides = []
             for part in x:
@@ -412,12 +428,12 @@ def pylon(params: dict) -> cq.Workplane:
 
     sleeve = _rod(s["x_nose"], s["x_tail"], 0, z_boom, s["r_out"])
     body = strut(0.0, s["x_nose"], s["x_tail"], 0.0)
-    (x0, x1, z0, z1), x2 = s["hold"], float(onp.interp(-2 * tail_wall, -top[X > s["x_spar"]], X[X > s["x_spar"]]))  # Up to where the sides meet
+    (x0, x1, z0, z1), x2 = s["hold"], float(onp.interp(-pylon_wall - tail_edge / 2, -top[X > s["x_spar"]], X[X > s["x_spar"]]))  # Up to where the sides meet
     after, before = (s[f"x_{k}"] + sign * (screws[k]["insert"][0] / 2 + insert_wall) for k, sign in (("front", 1), ("rear", -1)))  # The posts round the inserts
     pressed = s["x_rear"] - block_ahead  # The flare is solid where the wing's roll presses on it
     web = _box(x0, x1, -20, 20, s["z_web"] - pylon_wall / 2, s["z_web"] + pylon_wall / 2)
     for room in ((pylon_wall, after, pressed, seat), (pylon_wall, pressed, before, seat, 0), (pylon_wall, 2 * s["x_rear"] - before, s["x_aft"], seat, 0),
-                 (pylon_wall, s["x_aft"], x1, tail_wall), (tail_wall, x1, x2, tail_wall)):  # Nothing presses on its top behind the seat
+                 (pylon_wall, s["x_aft"], x2, pylon_wall)):  # Nothing presses on its top behind the seat
         body = body.cut(strut(*room).cut(sleeve).cut(web))
     body = body.union(sleeve)
     z2 = z_boom - s["r_out"] + 0.3  # Between the fingers the flat goes on round the sleeve
