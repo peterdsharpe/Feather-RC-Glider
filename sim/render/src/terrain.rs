@@ -27,6 +27,8 @@ const MATERIALS: [&str; 15] =
 /// The finest tiles' side [m], and squares along any tile's, at the low level and at the others (terrain.wgsl).
 const FINEST: f64 = 16.0;
 const SQUARES: [u32; 2] = [16, 32];
+/// How many of its sides away a tile is still drawn: under 4.2 one begins to go over into the next before its neighbor has come to it (the test below).
+const REACH: f64 = 4.5;
 /// Of the largest tiles, nine of which cover the widest square, over the finest.
 const LEVELS: u32 = 11;
 /// West and south edge of the middle one of the nine [m]: half a tile from the origin, and on the finest heights.
@@ -316,8 +318,7 @@ impl Layer for Terrain {
         let eye = frame.scene.camera.position;
         let under = self.heights.as_deref().map_or(0.0, |g| g.height(eye.x, eye.y));
         // A long lens sees farther tiles larger
-        let fine = [5.0, 6.5][self.look];
-        let detail = fine * (0.45 / (frame.scene.camera.fov / 2.0).tan()).clamp(1.0, 3.0);
+        let detail = REACH * (0.45 / (frame.scene.camera.fov / 2.0).tan()).clamp(1.0, 3.0);
         let rows = frame.globals.view_proj_plain.transpose();
         let sides = [rows.w_axis + rows.x_axis, rows.w_axis - rows.x_axis, rows.w_axis + rows.y_axis, rows.w_axis - rows.y_axis];
         let (heights, spans) = (&self.heights, &mut self.spans);
@@ -466,7 +467,7 @@ mod tests {
     #[test]
     fn tiles_cover_the_land_once_and_go_over_into_one_another() {
         for (eye, over) in [(DVec3::new(3.0, -8.0, 1.7), 1.7), (DVec3::new(-740.0, 1210.0, 900.0), 420.0)] {
-            let tiles = choose(eye, over, 5.0, 32, &[], |_, _, _| (0.0, 100.0));
+            let tiles = choose(eye, over, REACH, 32, &[], |_, _, _| (0.0, 100.0));
             let area: f64 = tiles.iter().map(|t| (t.step as f64 * 32.0).powi(2)).sum();
             assert!((area / (3.0 * side(LEVELS)).powi(2) - 1.0).abs() < 1e-9 && tiles.len() < 1500, "{}", tiles.len());
             let at = |x: f32, y: f32| tiles.iter().find(|t| (0.0..t.step * 32.0).contains(&(x - t.corner[0])) && (0.0..t.step * 32.0).contains(&(y - t.corner[1])));
