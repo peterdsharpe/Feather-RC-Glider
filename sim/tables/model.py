@@ -15,6 +15,8 @@ from pathlib import Path
 
 import numpy as np
 
+from feather import geometry as geo
+
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "sim" / "assets"
 CREASE = np.cos(np.radians(32))  # Faces that meet at more than this have an edge between them, as in explorer/viewer.js
@@ -59,12 +61,11 @@ def read(data, p):
     return points, np.frombuffer(data, "<u2" if p["n"][0] < 65536 else "<u4", p["n"][1], p["at"][1]).reshape(-1, 3).astype(int)
 
 
-def lean(design, mesh, boom):
-    """How the motor's shaft stands: (down [rad], right [rad], the point of the boom's axis about which it is turned), as `feather.geometry.motor_turn` has
+def lean(design, mesh):
+    """How the motor's shaft stands: (down [rad], right [rad], the point of its axis in the motor's plate, about which it is turned), as `feather.geometry.motor_turn` has
     it. The parts that turn with the propeller are read as if it stood along the boom (`read`); the renderer leans them after they have turned."""
     down, right = (np.radians(float(design["params"].get(k) or 0.0)) for k in ("motor_down", "motor_right"))
-    front = boom[boom[:, 0] < boom[:, 0].min() + 1e-3]
-    at = np.array([design["params"]["x_nose"], 0.0, (front[:, 2].min() + front[:, 2].max()) / 2])
+    at = np.array([design["params"]["x_nose"], 0.0, geo.motor_z])
     (cd, sd), (cr, sr) = ((np.cos(a), np.sin(a)) for a in (down, right))
     for p in mesh["parts"]:
         if re.search(TURNS, p["name"]):
@@ -332,7 +333,7 @@ def main():
     design = page["designs"][page["order"][0]]
     mesh = design["mesh"]
     data = base64.b64decode(mesh["bytes"])
-    down, right, stands = lean(design, mesh, read(data, next(p for p in mesh["parts"] if p["name"] == "boom"))[0])
+    down, right, stands = lean(design, mesh)
     parts = unpack(mesh)
     named = {p["name"]: p for p in parts}
     spar, rod = named["spar_cap_top_1"]["points"], named["le_rod"]["points"]

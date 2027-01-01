@@ -85,7 +85,7 @@ def test_the_thrust_line_in_the_climb():
     for down in (0.0, 9.0):
         dsn = d.make_design({**plain, "motor_down": down, "motor_right": 0.0})
         cg, c, turn = dsn.mass_props_TOGW, found[down], np.radians(down)
-        arm = (cg.z_cg - geo.boom_z) * np.cos(turn) - (cg.x_cg - plain["x_nose"]) * np.sin(turn)  # [m]
+        arm = (cg.z_cg - geo.motor_z) * np.cos(turn) - (cg.x_cg - plain["x_nose"]) * np.sin(turn)  # [m]
         assert arm > 0.02 if down == 0 else abs(arm) < 0.015
         airplane = dsn.airplane.with_control_deflections(deflections_deg={"Elevator": float(c.elevator[0, 0])})
         airplane.xyz_ref = list(cg.xyz_cg)
