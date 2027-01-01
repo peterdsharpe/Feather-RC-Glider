@@ -37,7 +37,7 @@
   const required = L.aeroelastic_margin * p.dive_speed;
   const ae = get(d, 'structure', 'aeroelastic') || {};
   const sinkOf = key => get(d, key, 'min_sink', 'sink_rate');
-  const dc = k => worst(d.construction)[k]; // A wing member's highest demand over capacity along the span
+  const dc = k => (k === 'rib_joint_bend' && get(pk, 'rib_joint', 'used')) || worst(d.construction)[k]; // A wing member's highest demand over capacity along the span; the ribs' joint as drawn, as on its sheet
   // The speeds the airplane was designed for, a little faster for the charts. Below the slowest, within a few percent of
   // the stall, the lift curve bends and the derivatives mean little
   const slowest = Math.min(p.speed, ...(p.envelope_speeds || [])), fastest = 1.08 * maxOf(p.envelope_speeds || [2 * p.speed]);
@@ -549,7 +549,7 @@
       div.insertAdjacentHTML('beforeend', table(['Part', 'As built', 'What sizes it', num('Its most used limit')], parts));
     });
     const tipInDive = (get(d, 'structure', 'dive_twist', 'one_g') || []).slice(-1)[0];
-    if (ok(maneuvering)) block(el, `<h2>Full up elevator</h2><p>Above <b>${f(maneuvering, 1)} m/s</b>, don’t pull full up elevator (${f(L.ruddervator_travel, 0)}°). There the wing’s most lift reaches the ${limitLoad}. The lift grows with the square of the speed. Slower than that, the wing stalls first. Computed on the wing without its twist, and without the relief of the pitching itself (${link('analysis/full_elevator.csv', 'the load factor by speed')}).</p>`);
+    if (ok(maneuvering)) block(el, `<h2>Full up elevator</h2><p>Above <b>${f(maneuvering, 1)} m/s</b>, don’t pull full up elevator (${f(L.ruddervator_travel, 0)}°). There the wing’s most lift reaches the ${limitLoad}. The lift grows with the square of the speed. Slower than that, the wing stalls first.${ok(get(pk, 'never', 'gentle')) ? ` Until the wing has flown, pull it only below <b>${f(pk.never.gentle, 1)} m/s</b>: above that it buckles the D-box’s sheet.` : ''} Computed on the wing without its twist, and without the relief of the pitching itself (${link('analysis/full_elevator.csv', 'the load factor by speed')}).</p>`);
     block(el, `<h2>Twist and divergence</h2><div class="cards">
       ${card('Tip twist at least sink', minus(p.twist[p.twist.length - 1], 2), 'deg', 'by the air’s load; nose up is positive')}
       ${card('Tip twist, fastest', minus((p.envelope_twists || []).flat().slice(-1)[0], 2), 'deg', `at ${f(maxOf(p.envelope_speeds), 1)} m/s`)}
