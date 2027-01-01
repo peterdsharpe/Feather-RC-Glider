@@ -85,7 +85,7 @@
     };
     const arrived = async p => {
       const [name, , scripts] = p, pieces = [];
-      for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
+      for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`) || '')); waiting.delete(`${name}/${k}`); }
       const blob = new Blob(pieces);
       if (!await sound(p, blob)) throw new Error(`${FOLDER}${name} arrived broken. Check the connection, and start again.`);
       return blob;
