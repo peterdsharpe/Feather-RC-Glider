@@ -53,7 +53,7 @@ CONTOURS = {
 }
 # What he looks like while he watches his glider: the beginning of a smile, the lids over the top of the iris as in photo 77, the left brow lower as always
 CALM = dict(browDown_L=0.30, browDown_R=0.18, mouthSmile_L=0.42, mouthSmile_R=0.36, mouthPucker=0.36, mouthRollUpper=0.05, mouthRollLower=0.05, noseSneer_L=0.16, noseSneer_R=0.18, cheekSquint_L=0.14,
-            cheekSquint_R=0.14, eyeSquint_L=0.22, eyeSquint_R=0.24, eyeBlink_L=0.25, eyeBlink_R=0.28, jawOpen=-0.075)
+            cheekSquint_R=0.14, eyeSquint_L=0.22, eyeSquint_R=0.24, eyeBlink_L=0.25, eyeBlink_R=0.28, jawOpen=-0.092)
 
 # MediaPipe's numbers: the face's outline, which slides over the skin as the head turns, and the lips
 OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]

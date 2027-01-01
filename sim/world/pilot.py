@@ -600,7 +600,7 @@ def zipper_and_hood(parts, q, tri, line, trunk):
         parts.tube("metal", l[-3:] + (0, 0, -0.004), 0.0029, 7, tint=(0.12, 0.12, 0.125), number=0.35)
 
 
-def under_it(parts, man, body):
+def under_it(parts, man, body, neck):
     """The T-shirt, where the hoodie leaves it to be seen, its collar knitted."""
     p, uv, faces, _ = man.wear("clothes/male_casualsuit06/male_casualsuit06", body)
     faces = np.concatenate(list(faces.values()))
@@ -608,26 +608,33 @@ def under_it(parts, man, body):
     used, index = np.unique(quads[..., 0], return_inverse=True)
     q, quads = q[used], index.reshape(-1, 4)
     n = smooth(q, quads)
+    whole = triangles(quads)
+    line = q[max((l for l in rim(whole, q) if q[l, 2].min() > 1.42 and np.abs(q[l, 0]).max() < 0.13), key=len)]  # About the neck
     q = q - n * 0.0045 * np.clip((1.50 - q[:, 2:]) / 0.03, 0, 1)
     q[:, 1] -= 0.009 * np.clip((1.47 - q[:, 2]) / 0.05, 0, 1) * (q[:, 1] > 0)
     seen = np.where(q[:, 2] < 1.49, 0.014 + 0.062 * np.clip((q[:, 2] - ZIP) / 0.12, 0, 1) ** 0.8 - np.abs(q[:, 0]), 0.1)  # In the hoodie's opening
     collar = 1 - np.hypot(q[:, 0] / 0.080, (q[:, 1] - 0.010) / 0.090)
     seen = np.where(q[:, 2] > 1.47, np.maximum(0.08 * collar, np.where(q[:, 2] < 1.49, seen, -1)), seen)
-    seen = np.where((q[:, 1] < 0.03) & (q[:, 2] < 1.50), -0.01, seen)
-    tri, q = cut(triangles(quads), np.minimum(q[:, 2] - (ZIP - 0.02), np.minimum(0.105 - np.abs(q[:, 0]), seen)), q)
+    seen = np.where((q[:, 1] < 0.03) & (q[:, 2] < 1.50) | (q[:, 1] < -0.03), -0.01, seen)
+    tri, q = cut(whole, np.minimum(q[:, 2] - (ZIP - 0.02), np.minimum(0.105 - np.abs(q[:, 0]), seen)), q)
     parts.add("cotton", q, tri, uv=np.c_[q[:, 0] * 2 + 0.5, (q[:, 2] - 1.2) * 2], tint=WHITE, number=0.85)
-    lines = [l for l in rim(tri, q) if q[l, 2].min() > 1.42]
-    line = q[max(lines, key=len)]
     line = eased(along_rim(np.r_[line, line[:1]], 65), 4)[:-1]
     middle = line.mean(0)
     out = line - middle
     out[:, 2] = 0
     out /= np.linalg.norm(out, axis=1, keepdims=True)
-    line = line - out * 0.005 + (0, 0, 0.004)  # Close about the neck
+    # Close about the neck
+    turn, far = np.arctan2(out[:, 1], out[:, 0]), np.linalg.norm((line - middle)[:, :2], axis=1)
+    skin = np.array([max((np.linalg.norm(p[:2] - middle[:2]) for p in neck[np.abs(neck[:, 2] - z) < 0.010] if abs((np.arctan2(p[1] - middle[1], p[0] - middle[0]) - a + np.pi) % (2 * np.pi) - np.pi) < 0.12), default=0.0) for a, z in zip(turn, line[:, 2])])
+    far = np.clip(skin + 0.0035, far - 0.012, far + 0.012)
+    for _ in range(4):
+        far = 0.25 * np.roll(far, 1) + 0.5 * far + 0.25 * np.roll(far, -1)
+    line = np.c_[middle[:2] + out[:, :2] * far[:, None], line[:, 2] + 0.003]
     up = np.array([0, 0, 1.0])
     rows = np.stack([line + out * 0.008 - up * 0.019, line + out * 0.0035 - up * 0.008, line + out * 0.0022 + up * 0.001, line - out * 0.0004 + up * 0.003, line - out * 0.002 + up * 0.0, line - out * 0.0015 - up * 0.008], 1)
     rows = np.r_[rows, rows[:1]]
-    parts.sheet("cotton", rows, tint=WHITE, number=0.85, own=1.0, flip=True)
+    x, y = (line - middle)[:, :2].T
+    parts.sheet("cotton", rows, tint=WHITE, number=0.85, own=1.0, flip=(x * np.roll(y, -1) - y * np.roll(x, -1)).sum() > 0)
 
 
 def legs_and_shoes(parts, man, body):
@@ -900,7 +907,7 @@ def main():
     at = (man.at("eye.L") + man.at("eye.R")) / 2 * (0, 1, 1) + (0, 0.004, 0)
     h, cards = head(parts, at)
     hoodie(parts, man, body)
-    under_it(parts, man, body)
+    under_it(parts, man, body, h["v"][:11248] + at)
     legs_and_shoes(parts, man, body)
     hands(parts, man, body, h["skin"])
     transmitter(parts)

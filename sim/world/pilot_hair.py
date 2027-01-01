@@ -41,10 +41,10 @@ def flow(u):
     away = u - WHORL
     front = step(u[:, 1], -0.20, 0.45) * step(u[:, 2], 0.12, 0.50)
     brow = step(u[:, 1], 0.40, 0.75) * step(u[:, 2], 0.05, 0.28)
-    right = step(u[:, 0], PARTING - 0.12, PARTING + 0.10)
+    right = step(u[:, 0], PARTING - 0.25, PARTING + 0.22)  # Over a broad strip: no bare line
     d = away / np.maximum(np.linalg.norm(away, axis=1, keepdims=True), 1e-6)
     over, beside = front * right, front * (1 - right)
-    d = d * (1 - 0.50 * over - 0.42 * brow * right)[:, None] + np.outer(0.95 * over + 0.45 * brow * right, (1, 0.0, 0)) + np.outer(1.1 * beside, (-0.75, -0.55, -0.2))
+    d = d * (1 - 0.50 * over - 0.42 * brow * right)[:, None] + np.outer(0.95 * over + 0.45 * brow * right, (1, 0.0, 0)) + np.outer(0.75 * beside, (-0.75, -0.55, -0.2))
     low = step(-u[:, 2], -0.35, 0.15)
     d += np.outer((0.9 + 1.6 * step(u[:, 1], -0.05, 0.25)) * low, (0, -0.10, -1.0))
     swirl = np.cross(u, WHORL)  # About the whorl itself it goes round
@@ -67,7 +67,7 @@ def growth(u):
 POINTS = 6  # Of a card's middle line
 
 
-def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0):
+def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0, crossing=0):
     """Strips that follow the hair: each one's middle line (count, POINTS, 3), its width [m], how it is tilted about that line [rad], a number of its own, and how
     near it is to the outside (0 to 1)."""
     points = POINTS
@@ -79,6 +79,8 @@ def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0):
     long = long * rng.uniform(0.72, 1.12, count)
     layer = rng.uniform(*layers, count) ** 0.7
     bend = 0.26 * (clump - 0.5) + rng.normal(0, 0.09 + 0.35 * stray, count)
+    # Crosswise where all others part: about the whorl, and along the parting
+    bend += rng.normal(0, 1.0, count) * np.exp(-((np.linalg.norm(u - WHORL, axis=1) / 0.24) ** 2)) + rng.normal(0, 0.45, count) * np.exp(-(((u[:, 0] - PARTING) / 0.10) ** 2)) * step(u[:, 1], -0.2, 0.3) * step(u[:, 2], 0.3, 0.6)
     curl = rng.normal(0, 0.12 + 0.5 * stray, count)
     lift = high * layer + 0.0006
     # None goes far beyond where hair grows: a little over the brow, hardly over the ears and the nape
@@ -89,7 +91,11 @@ def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0):
         over = np.where((over == 1.0) & (scalp.at(way)[1] < 0.35), k / 8, over)
     beyond = 0.003 + 0.007 * step(u[:, 1], 0.45, 0.7) * step(u[:, 2], 0.2, 0.5)
     long = np.maximum(np.minimum(long, long * over + beyond), 0.007)
-    line, ways = [], []
+    # The last ones lie straight across the whorl, as all others go away from it
+    straight = np.arange(count) >= count - crossing
+    long = np.where(straight, 0.040, long)
+    course = -flow(u)
+    line = []
     for k in range(points):
         s = k / (points - 1)
         far, grown = scalp.at(u)
@@ -100,7 +106,9 @@ def cards(rng, scalp, roots, count, width, layers=(0.30, 1.0), stray=0.0):
         w = flow(u)
         a = bend * (0.4 + s) + curl * s * s
         w = w * np.cos(a)[:, None] + np.cross(u, w) * np.sin(a)[:, None]
-        ways.append(w)
+        course = course - u * (course * u).sum(1, keepdims=True)
+        course /= np.linalg.norm(course, axis=1, keepdims=True)
+        w = np.where(straight[:, None], course, w)
         u = u + w * (long / (points - 1) / far)[:, None]
         u /= np.linalg.norm(u, axis=1, keepdims=True)
     line = np.stack(line, 1)
@@ -160,11 +168,11 @@ def hair(parts, places, tri, grown, turns, at, count=4600):
     for n, width, layers, stray in ((count, 0.0085, (0.25, 1.0), 0.0), (count // 14, 0.005, (0.85, 1.10), 0.30)):
         roots = scattered(rng, places, tri, grown, n)
         if not stray:  # More about the whorl, from where all others go away
-            d = WHORL + rng.normal(0, 0.10, (90, 3))
+            d = WHORL + rng.normal(0, 0.09, (170, 3))
             d /= np.linalg.norm(d, axis=1, keepdims=True)
             roots = np.r_[roots, MIDDLE + d * scalp.at(d)[0][:, None]]
         m = len(roots)
-        line, width, tilt, own, layer = cards(rng, scalp, roots, m, width, layers, stray)
+        line, width, tilt, own, layer = cards(rng, scalp, roots, m, width, layers, stray, 0 if stray else 170)
         sides = strips(line, width, tilt) + at
         k = np.arange(m * POINTS * 2).reshape(m, POINTS, 2)
         quads = np.stack([k[:, :-1, 0], k[:, :-1, 1], k[:, 1:, 1], k[:, 1:, 0]], -1).reshape(-1, 4)

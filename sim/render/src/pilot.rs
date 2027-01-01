@@ -101,7 +101,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
                 let small = |v: Vec3, scale: f32| v.to_array().map(|x| (x * scale).clamp(-32767.0, 32767.0).round() as i16);
                 let [x, y, z] = small(place, 32767.0 / 2.0);
                 let n = (normal + across * (side * 0.22)).normalize_or(up).to_array().map(|x| (x * 127.0).round() as i8);
-                let w = small(way, 32767.0);
+                let w = small(way - up * (0.7 * way.dot(up)), 32767.0); // For its gloss as if it lay flat, so that one card's goes on in the next one's
                 vertices.push(Vertex {
                     place: [x, y, z, 0],
                     normal: [n[0], n[1], n[2], 0],
@@ -233,9 +233,9 @@ impl Manner {
         // What is only a little aside he sees with his eyes alone
         let share = |a: f64, free: f64| a.signum() * (a.abs() - free).max(0.0);
         self.head[0].follow((share(left, 0.10) * 0.92).clamp(-1.05, 1.05), 4.5 * quick, dt);
-        self.head[1].follow((share(up, 0.06) * 0.85).clamp(-0.45, 0.60), 4.5 * quick, dt);
+        self.head[1].follow((share(up, 0.06) * 0.85).clamp(-0.60, 0.60), 4.5 * quick, dt);
         for (k, want) in [left, up].into_iter().enumerate() {
-            let want = (want - self.head[k].at).clamp([-0.55, -0.45][k], [0.55, 0.38][k]);
+            let want = (want - self.head[k].at).clamp([-0.55, -0.30][k], [0.55, 0.38][k]);
             self.eyes[k] += (want - self.eyes[k]).clamp(-9.0 * whole.min(1.0), 9.0 * whole.min(1.0));
         }
         if self.time > self.blinks + 0.25 {
@@ -249,7 +249,7 @@ impl Manner {
         // Lids fall in a tenth of a second and rise in two; they follow a look up or down, too
         let since = t - self.blinks;
         let blink = if (0.0..0.10).contains(&since) { (since / 0.08).min(1.0) } else if (0.10..0.25).contains(&since) { 1.0 - ((since - 0.10) / 0.15).powf(0.7) } else { 0.0 };
-        let lids = (-0.55 * self.eyes[1]).clamp(-0.22, 0.35);
+        let lids = (-0.5 * self.eyes[1]).clamp(-0.20, 0.12);
         let lids = lids + (1.0 - lids) * blink;
         // He breathes some 14 times a minute, not evenly
         let breath = 0.0035 * ((t * 1.47 + 0.9 * wander(t * 0.11, 7.0)).sin() + 0.2 * (t * 2.94).sin()) * (1.0 + 0.3 * wander(t * 0.07, 8.0));
