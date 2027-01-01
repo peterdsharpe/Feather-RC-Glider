@@ -11,7 +11,7 @@ struct Out {
   @location(2) normal: vec3f,
   @location(3) uv: vec2f,
   @location(4) tint: vec4f,
-  @location(5) way: vec4f,  // Of a strand; or toward the camera in the eye's axes; or as x how far the cloth has folds. And the second of its numbers
+  @location(5) way: vec4f,  // Of a strand; or toward the camera in the eye's axes. And the second of its numbers
   @location(6) what: vec2f, // How far it goes with the head, and the first of its numbers
   @location(7) @interpolate(flat) kind: u32,
   @location(8) sun: f32,    // Of hair close by: the share of its light that no shadow takes
@@ -21,7 +21,6 @@ fn placed(v: Vertex) -> Out {
   let was = (pilot.before.body * vec4f(held(v, pilot.before), 1.0)).xyz;
   let kind = kind_of(v);
   var way = vec3f(0.0);
-  if (kind == HOODIE) { way.x = v.moved.x; }
   if (kind == HAIR) { way = facing(v.moved.xyz, v, pilot.now); }
   if (kind == EYE) {
     way = vec3f(dot(-rel, facing(vec3f(1.0, 0.0, 0.0), v, pilot.now)), dot(-rel, facing(vec3f(0.0, 1.0, 0.0), v, pilot.now)), dot(-rel, facing(vec3f(0.0, 0.0, 1.0), v, pilot.now)));

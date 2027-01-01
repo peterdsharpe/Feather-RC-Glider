@@ -18,9 +18,9 @@ fn finished(v: Out, s: Surface, g: Grain) -> GBuffer {
   let cloth = textureSample(cloth_shape, samp, v.uv).xy * 2.0 - 1.0;
   var s = surface(v.tint.rgb * v.tint.rgb, n, v.what.y);
   if (v.kind == HOODIE || v.kind == CHINO) {
-    s.normal = bent(n, g, cloth * vec2f(-1.0, 1.0) * select(1.2, 2.0 * v.way.x, v.kind == HOODIE));
     let near = 1.0 - smoothstep(0.0005, 0.0016, pixel);
     if (v.kind == CHINO) { // Twill
+      s.normal = bent(n, g, cloth * vec2f(-1.2, 1.2));
       s.albedo *= (1.0 + 0.10 * sin((v.uv.x + v.uv.y) * 3600.0) * near) * (0.94 + 0.12 * soft_noise(v.uv * 60.0));
     } else { // A smooth, fine knit; its gray borders have ribs
       s.albedo *= mix(0.97 + 0.06 * soft_noise(v.uv * 1900.0) * near, 1.0 + 0.16 * sin(v.uv.x * 1500.0) * near, own);
