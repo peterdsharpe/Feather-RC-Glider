@@ -220,7 +220,7 @@ def welded(quads, p, uv):
 
 def cut(tri, value, *fields):
     """What of triangles lies where a value at their corners is over 0, cut straight through those on the line; the fields are met halfway."""
-    v = np.where(value == 0, 1e-9, value)
+    v = np.where(np.abs(value) < 2e-4, 2e-4, value)  # No slivers: where the line all but meets a corner, that is inside
     fields, out, new, made = [list(f) for f in fields], [], {}, len(v)
 
     def between(a, b):
@@ -450,10 +450,7 @@ def worn_as(p, tri, v, uv, pieces):
         places.append(p[used]), spots.append(best[1]), out.append(index.reshape(-1, 3) + count)
         count += len(used)
     places, out = np.concatenate(places), np.concatenate(out)
-    # How near a place is to where two pieces meet: there the picture's folds fade out
-    same, number = np.unique(np.round(places * 2e4).astype(int), axis=0, return_inverse=True, return_counts=True)[1:]
-    seam = cKDTree(places[number[same.ravel()] > 1]) if (number > 1).any() else None
-    return places, out, np.concatenate(spots), np.clip(seam.query(places)[0] / 0.055, 0, 1) if seam else np.ones(len(places))
+    return places, out, np.concatenate(spots)
 
 
 def along_rim(line, n):
@@ -467,6 +464,73 @@ def eased(line, times=3):
     return line
 
 
+def draped(p, quads, rest, body, skin, still, steps=320):
+    """Cloth that hangs on his body: places that quads join, pulled to the lengths it is cut to (`rest`: by how much more than it has here) by weight and by what is under it
+    (position based dynamics; Mueller and others, 2007). `still`: what is sewn or gathered (0 to 1)."""
+    import numba
+    from scipy.spatial import cKDTree
+
+    edges = np.unique(np.sort(np.concatenate([quads[:, k] for k in ([0, 1], [1, 2], [2, 3], [3, 0], [0, 2], [1, 3])]), axis=1), axis=0)
+    # Across two quads it resists being bent
+    beside = {}
+    for a, b in np.sort(np.concatenate([quads[:, k] for k in ([0, 1], [1, 2], [2, 3], [3, 0])]), axis=1).tolist():
+        beside.setdefault(a, set()).add(b), beside.setdefault(b, set()).add(a)
+    joined = {tuple(e) for e in edges.tolist()}
+    far = []
+    for v, ns in beside.items():
+        ns = sorted(ns)
+        for i, a in enumerate(ns):
+            for b in ns[i + 1 :]:
+                if (a, b) not in joined and np.dot(p[a] - p[v], p[b] - p[v]) < -0.7 * np.linalg.norm(p[a] - p[v]) * np.linalg.norm(p[b] - p[v]):
+                    far.append((a, b))
+    all_ = np.r_[edges, np.array(far)]
+    long = np.linalg.norm(p[all_[:, 0]] - p[all_[:, 1]], axis=1) * (1 + 0.5 * (rest[all_[:, 0]] + rest[all_[:, 1]]))
+    stiff = np.r_[np.full(len(edges), 0.9), np.full(len(far), 0.10)]
+    order = np.random.default_rng(3).permutation(len(all_))
+    all_, long, stiff = all_[order], long[order], stiff[order]
+    free = 1 - still
+
+    @numba.njit(cache=True)
+    def pull(x, edges, long, stiff, free):
+        for e in range(len(edges)):
+            a, b = edges[e]
+            w = free[a] + free[b]
+            if w < 1e-6:
+                continue
+            d0, d1, d2 = x[b, 0] - x[a, 0], x[b, 1] - x[a, 1], x[b, 2] - x[a, 2]
+            l = (d0 * d0 + d1 * d1 + d2 * d2) ** 0.5
+            k = stiff[e] * (l - long[e]) / max(l, 1e-9) / w
+            x[a, 0] += free[a] * k * d0; x[a, 1] += free[a] * k * d1; x[a, 2] += free[a] * k * d2
+            x[b, 0] -= free[b] * k * d0; x[b, 1] -= free[b] * k * d1; x[b, 2] -= free[b] * k * d2
+
+    tree, x = cKDTree(body), p + np.random.default_rng(4).normal(0, 0.0012, p.shape) * free[:, None]
+    was = p.copy()
+    for step_ in range(steps):
+        v = (x - was) * 0.90
+        was = x.copy()
+        x = x + v + np.array([0, 0, -9.81]) * (1 / 120) ** 2 * 0.35 * free[:, None]
+        for _ in range(6):
+            pull(x, all_, long, stiff, free)
+        if step_ % 2 == 0 or step_ > steps - 5:
+            near, i = tree.query(x, k=4)
+            w = 1 / (near + 1e-4) ** 2
+            w /= w.sum(1, keepdims=True)
+            m, at = (skin[i] * w[..., None]).sum(1), (body[i] * w[..., None]).sum(1)
+            m /= np.maximum(np.linalg.norm(m, axis=1, keepdims=True), 1e-9)
+            inside = 0.0045 - ((x - at) * m).sum(1)
+            x = x + m * (np.clip(inside, 0, 0.02) * free)[:, None]
+            off = x - p  # Nowhere farther than cloth of this cut can go
+            size = np.linalg.norm(off, axis=1, keepdims=True)
+            x = p + off * np.minimum(1, 0.030 / np.maximum(size, 1e-9))
+    a, b = np.array(edges).T  # The finest creases, of one edge, are the method's and not the cloth's
+    for _ in range(3):
+        sums, count = np.zeros_like(x), np.zeros(len(x))
+        np.add.at(sums, a, x[b]), np.add.at(sums, b, x[a]), np.add.at(count, a, 1), np.add.at(count, b, 1)
+        x = x + 0.45 * free[:, None] * (sums / count[:, None] - x)
+    print("cloth:", len(p), "places", f"{np.linalg.norm(x - p, axis=1).mean() * 1000:.1f} mm moved, edges {1000 * np.median(long):.1f} mm")
+    return x
+
+
 def hoodie(parts, man, body):
     shirt, spots, faces, _ = man.wear("clothes/male_casualsuit03/male_casualsuit03", body)
     pieces = [f for f in islands(np.concatenate(list(faces.values())), spots) if len(f) > 100 and not (shirt[f[..., 0], 2].min() < 0.5)]
@@ -474,14 +538,35 @@ def hoodie(parts, man, body):
     faces = np.concatenate(list(faces.values()))
     top = [f for f in islands(faces, uv) if p[f[..., 0], 2].max() > 1.2]
     trunk = np.repeat([np.ptp(p[f[..., 0], 2]) > 0.5 for f in top], [len(f) for f in top])  # Not the sleeves
-    q, _, quads = finer(p, uv, np.concatenate(top))
-    trunk = np.unique(quads[np.repeat(trunk, 4)][..., 0])
+    q, _, quads = finer(p, uv, np.concatenate(top), 2)
+    trunk = np.unique(quads[np.repeat(trunk, 16)][..., 0])
     used, index = np.unique(quads[..., 0], return_inverse=True)
     trunk = np.isin(used, trunk).astype(float)
     q, quads = q[used], index.reshape(-1, 4)
     n = smooth(q, quads)
     q = q + n * (0.0035 + 0.010 * np.exp(-(((q[:, 2:] - 1.02) / 0.07) ** 2)) * (np.abs(q[:, :1]) < 0.24))  # Loose, and bunched over its hem
+    # It hangs in folds, most where there is too much of it: about the elbows, over the hem, under the arms
+    fat = np.full(len(q), 0.045) + 0.05 * np.exp(-(((q[:, 2] - 1.06) / 0.06) ** 2)) * trunk
+    still = np.maximum(eased_step(q[:, 2], 1.34, 1.50), eased_step(-q[:, 2], -1.02, -0.99) * trunk)
+    still = np.maximum(still, trunk * (q[:, 1] > 0.02) * eased_step(-np.abs(q[:, 0]), -0.055, -0.018))  # And its zipper keeps it straight
+    for side in "LR":
+        elbow, wrist, shoulder = (man.at(f"{b}.{side}") for b in ("lowerarm01", "wrist", "upperarm01"))
+        fat += (1 - trunk) * 0.07 * np.exp(-((np.linalg.norm(q - elbow, axis=1) / 0.075) ** 2)) + 0.03 * np.exp(-((np.linalg.norm(q - shoulder + (0, 0, 0.07), axis=1) / 0.08) ** 2))
+        way = (elbow - wrist) / np.linalg.norm(elbow - wrist)
+        d = (q - wrist) @ way
+        beside = np.linalg.norm(q - wrist - np.outer(d, way), axis=1) < 0.09
+        fat += 0.06 * beside * np.exp(-(((d - 0.085) / 0.03) ** 2))  # Pushed up a little over the cuffs
+        still = np.maximum(still, beside * (d < 0.2) * eased_step(-d, -0.075, -0.06))
+    flesh = man.faces["body"][..., 0]
+    q = draped(q, quads, fat, body[: flesh.max() + 1], smooth(body, flesh)[: flesh.max() + 1], still)
     tri = triangles(quads)
+    # To be drawn it needs not as many places as its folds needed to form; but it is lit as if it had them
+    import fast_simplification
+    from scipy.spatial import cKDTree
+
+    fine, facing = cKDTree(q), smooth(q, quads)
+    q, tri = fast_simplification.simplify(q.astype(np.float32), tri.astype(np.int32), 0.55)
+    q, trunk = q.astype(float), trunk[fine.query(q)[1]]
     # The sleeves end with the wrists, in cuffs; the body in a hem
     neck = man.at("neck01")
     reach = np.full(len(q), 1.0)
@@ -504,10 +589,12 @@ def hoodie(parts, man, body):
     opening = np.minimum(wedge, ring)
     tri, q, reach, hem, trunk = cut(tri, opening, q, reach, hem, trunk)
     border = np.minimum(reach - 0.052, hem)
-    for value, tint, rough in ((border, ORANGE, 0.66), (-border, GRAY, 0.8)):
+    for value, tint, rough in ((border, ORANGE, 0.62), (-border, GRAY, 0.8)):
         t, place = cut(tri, value, q)
-        place, t, spot, folds = worn_as(place, t, shirt, spots, pieces)
-        parts.add("hoodie", place, t, uv=spot, tint=tint, number=rough, own=float(tint is GRAY), moved=folds[:, None] * [0.0 if tint is GRAY else 0.05, 0, 0])
+        place, t, spot = worn_as(place, t, shirt, spots, pieces)
+        d, i = fine.query(place, k=4)
+        up = (facing[i] / (d + 0.002)[..., None] ** 2).sum(1)
+        parts.add("hoodie", place, t, normal=up / np.linalg.norm(up, axis=1, keepdims=True), uv=spot, tint=tint, number=rough, own=float(tint is GRAY))
     lines = rim(tri, q)
     line = max((l for l in lines if q[l, 2].min() > 1.3), key=len)
     line = q[line]
@@ -584,18 +671,16 @@ def zipper_and_hood(parts, q, tri, line, trunk):
     rows = flat_.reshape(rows.shape)
     band = (fine > 0.24) & (fine < 0.44)
     first, last = np.where(band)[0][[0, -1]]
-    for a, b, tint, rough in ((0, first, ORANGE * 0.92, 0.7), (first, last, GRAY, 0.8), (last, len(fine) - 1, ORANGE, 0.66)):
+    for a, b, tint, rough in ((0, first, ORANGE * 0.92, 0.6), (first, last, GRAY, 0.8), (last, len(fine) - 1, ORANGE, 0.62)):
         part = rows[:, a : b + 1]
         u = np.stack(np.meshgrid(t, fine[a : b + 1], indexing="ij"), -1).reshape(-1, 2) * [0.38, 0.10] + [0.57, 0.845]  # A sleeve's folds
-        parts.sheet("hoodie", part, uv=u, tint=tint, number=rough, own=float(tint is GRAY), moved=(0.04, 0, 0))
+        parts.sheet("hoodie", part, uv=u, tint=tint, number=rough, own=float(tint is GRAY))
     # Its cord's two ends
     for s, i in ((-1, 9), (1, n - 10)):
         a = rows[i, 12] + out[i] * 0.002
         z = np.linspace(0, 1, 14)
         x = a[0] + s * 0.004 * np.sin(3 * z)
-        l = front.on(np.c_[x, np.zeros(14), a[2] - 0.006 - (0.155 if s > 0 else 0.135) * z], 0.0042)
-        l[0] = a
-        l[1] = 0.5 * (l[0] + l[2]) + (0, 0.004, 0)
+        l = front.on(np.c_[x, np.zeros(14), a[2] - 0.022 - (0.139 if s > 0 else 0.119) * z], 0.0042)
         parts.tube("plain", l, 0.0023, 7, tint=GRAY * 1.3, number=0.85)
         parts.tube("metal", l[-3:] + (0, 0, -0.004), 0.0029, 7, tint=(0.12, 0.12, 0.125), number=0.35)
 
@@ -610,9 +695,12 @@ def under_it(parts, man, body, neck):
     n = smooth(q, quads)
     whole = triangles(quads)
     line = q[max((l for l in rim(whole, q) if q[l, 2].min() > 1.42 and np.abs(q[l, 0]).max() < 0.13), key=len)]  # About the neck
-    q = q - n * 0.0045 * np.clip((1.50 - q[:, 2:]) / 0.03, 0, 1)
+    from scipy.spatial import cKDTree
+
+    near = np.clip(1 - cKDTree(along_rim(np.r_[line, line[:1]], 200)).query(q)[0] / 0.030, 0, 1)[:, None]
+    q = q - n * np.maximum(0.0045 * np.clip((1.50 - q[:, 2:]) / 0.03, 0, 1), 0.0060 * np.minimum(1, 2 * near))  # Under the hoodie, and under its collar
     q[:, 1] -= 0.009 * np.clip((1.47 - q[:, 2]) / 0.05, 0, 1) * (q[:, 1] > 0)
-    seen = np.where(q[:, 2] < 1.49, 0.014 + 0.062 * np.clip((q[:, 2] - ZIP) / 0.12, 0, 1) ** 0.8 - np.abs(q[:, 0]), 0.1)  # In the hoodie's opening
+    seen = np.where(q[:, 2] < 1.49, 0.006 + 0.062 * np.clip((q[:, 2] - ZIP) / 0.12, 0, 1) ** 0.8 - np.abs(q[:, 0]), 0.1)  # In the hoodie's opening
     collar = 1 - np.hypot(q[:, 0] / 0.080, (q[:, 1] - 0.010) / 0.090)
     seen = np.where(q[:, 2] > 1.47, np.maximum(0.08 * collar, np.where(q[:, 2] < 1.49, seen, -1)), seen)
     seen = np.where((q[:, 1] < 0.03) & (q[:, 2] < 1.50) | (q[:, 1] < -0.03), -0.01, seen)
@@ -634,7 +722,7 @@ def under_it(parts, man, body, neck):
     wide = np.maximum(far, np.linalg.norm((seam - middle)[:, :2], axis=1))  # Over the cloth's edge, or over the neck where that is farther out
     ring = lambda r, z: np.c_[middle[:2] + out[:, :2] * r[:, None], z]
     low, high = np.minimum(seam[:, 2], line[:, 2]), line[:, 2]
-    rows = np.stack([ring(wide + 0.0065, low - 0.013), ring(wide + 0.0055, low - 0.006), ring(wide + 0.0035, (low + high) / 2), ring(far + 0.0015, high + 0.003), ring(far - 0.0005, high + 0.002), ring(far - 0.0010, high - 0.001)], 1)
+    rows = np.stack([ring(wide + 0.0040, low - 0.012), ring(wide + 0.0040, low - 0.006), ring(wide + 0.0030, (low + high) / 2), ring(far + 0.0015, high + 0.003), ring(far - 0.0005, high + 0.002), ring(far - 0.0010, high - 0.001)], 1)
     rows = np.r_[rows, rows[:1]]
     way = np.stack([out * a + up * b for a, b in ((1, 0), (1, 0.3), (0.8, 0.6), (0.2, 1), (-0.8, 0.6), (-1, 0))], 1)
     way = np.r_[way, way[:1]].reshape(-1, 3)
@@ -811,7 +899,7 @@ def head(parts, at, file="pilot-head.npz"):
         ends = []
         for y, z in ((e[e[:, 2] > top - 0.012][:, 1].max() - 0.002, top - 0.003), (e[np.abs(e[:, 2] - top + 0.020) < 0.004][:, 1].min() + 0.004, top - 0.020)):
             near = k[np.argsort(np.hypot(k[:, 1] - y, k[:, 2] - z) + (np.abs(k[:, 0]) < 0.04))[:8]]
-            ends.append((s * (np.abs(near[:, 0]).mean() + 0.0025), y, z))
+            ends.append((s * (np.abs(near[:, 0]).mean() + 0.0045), y, z))
         temples.append(ends)
     pilot_hair.glasses(parts, at, temples)
     return h, cards
@@ -935,6 +1023,7 @@ def main():
     spot = np.clip((far["uv"] * s).astype(int), 0, s - 1)
     textured = skin & (far["own"][:, 0] > 0.5)
     far["tint"][textured] = lit[spot[textured, 1], spot[textured, 0]]
+    far["tint"][far["kind"][:, 0] == KINDS["eye"]] = (0.10, 0.065, 0.05)  # Under his lids mostly the iris
     far["kind"][:] = KINDS["plain"]
     far["number"][:] = np.maximum(far["number"], 0.45)
     data = packed(a, tri, far, far_tri, h, at, man.at("neck02") + (0, 0.004, 0.012)) + np.uint32(len(cards) // 42).tobytes() + cards
