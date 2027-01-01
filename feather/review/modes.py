@@ -226,6 +226,15 @@ def control(design, perf: dict) -> dict:
     return dict(glides=rows, travel=travel, turn=dict(speed=V, bank=bank, sideslip=perf["turn_sideslip"], elevator=e, rudder=r, used=abs(e) + abs(r), left=left))
 
 
+def climb(design, perf: dict) -> dict:
+    """The spiral of the climb at full power [1/s], at its speed [m/s] and path [deg], and what it would be in level flight; the propeller's own effects left out."""
+    speed, gamma = perf["climb_speed"], float(np.degrees(np.arcsin(perf["climb_rate"] / perf["climb_speed"])))
+    airplane, op_point = at(design, speed, perf["climb_alpha"], perf["climb_elevator"]), asb.OperatingPoint(velocity=speed, alpha_deg=perf["climb_alpha"])
+    aero, air = st.derivatives(pf.analysis(design.params), airplane, op_point), st.apparent_mass(airplane)
+    spiral = lambda path: st.roots(*st.linear_system(airplane, op_point, design.mass_props_TOGW, aero, path, air))["spiral"][0].real  # noqa: E731
+    return dict(speed=speed, gamma=gamma, spiral=spiral(gamma), spiral_level=spiral(0.0))
+
+
 def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     over = page.get("stability_over_speed") or {}
     if saved is None or "roots" not in (over.get("polar") or {}):  # Not computed for this design, or a package analyzed before the roots were kept
@@ -251,7 +260,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
         reference=dict(area=airplane.s_ref, chord=airplane.c_ref, span=airplane.b_ref, density=density, gravity=hw.g, cg=[float(x) for x in mass.xyz_cg], steps=st.STEPS),
         mass=dict(mass=number(mass.mass), **{k: number(getattr(mass, k)) for k in ("Ixx", "Iyy", "Izz", "Ixz")}),
         air=dict(heave=air[2, 2], heave_wing=alone[2, 2], side=air[1, 1], Ixx=air[3, 3], Iyy=air[4, 4], Izz=air[5, 5], Ixz=air[3, 5], matrix=air),
-        glides=cases, control={**saved["control"], "turns": turns},
+        glides=cases, climb=climb(design, perf), control={**saved["control"], "turns": turns},
         volumes=dict(horizontal=perf["horizontal_tail_volume"], vertical=perf["vertical_tail_volume"], fin=number(structure.fin_effectiveness(params)), B=perf["spiral_parameter"], B_CL=perf["roll_control_CL"],
                      B_least_sink=perf["spiral_parameter"] * perf["roll_control_CL"] / perf["CL"], CL=perf["CL"], roll_control=perf["roll_control"],
                      arm=number(design.vtail.aerodynamic_center()[0] - mass.x_cg), tail_area=number(design.vtail.area()),

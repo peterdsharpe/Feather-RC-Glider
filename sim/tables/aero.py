@@ -132,7 +132,9 @@ def wing(params, design, performance):
     """The wing: its stations' geometry, its mass along the span, its modes, and what its spar and sheets carry."""
     ws = dsn.wing_structure_of(params)
     eta, chord = np.asarray(ws["eta"], dtype=float), np.asarray(ws["chord"], dtype=float)
-    half, x_spar = params["span"] / 2, params["spar_x_over_c"]
+    # The simulator's wing twists about one straight axis, which it takes to be its spar: the one that stands for the D-box with its film and trailing-edge strip
+    beam = structure.on_one_axis(ws, float(structure.helmbold(design.wing.aspect_ratio())))
+    half, x_spar = params["span"] / 2, beam["spar_x_over_c"]
     mass, x_mass = (np.asarray(v, dtype=float) for v in structure.mass_per_length(ws))
     glue = 1 + hw.wing_glue_fraction[params["wing_construction"]]
     # Each part's distance from the section's center of mass, and a twelfth of what it spreads over: of the covering and the ribs, the aft section
@@ -145,8 +147,8 @@ def wing(params, design, performance):
         return np.interp(fine, eta, np.asarray(values, dtype=float))
 
     along = fine * half * ws["spar_length_factor"]
-    bends, slopes, k_bend = beam_modes((along, at(ws["EI"])), (along, at(mass) * glue), 2)
-    twists, _, k_twist = beam_modes((along, at(ws["GJ"])), (along, at(about_spar) * glue), 1)
+    bends, slopes, k_bend = beam_modes((along, at(beam["EI"])), (along, at(mass) * glue), 2)
+    twists, _, k_twist = beam_modes((along, at(beam["GJ"])), (along, at(about_spar) * glue), 1)
     pick = lambda rows: [np.interp(eta, fine, row) for row in rows]  # noqa: E731
 
     # What bending moment each station carries: at the ultimate load, the members' shares of their limits u, of the margins (1 - u) / (1 + u)
@@ -157,7 +159,7 @@ def wing(params, design, performance):
     capacity = np.where(moment > 1e-3 * moment[0], moment / np.maximum(used, 1e-3), 0)
     capacity = np.maximum.accumulate(capacity[::-1])[::-1]
     settings, variables = dsn.constructions.settings_of(params), dsn.constructions.variables_of(params)
-    ribs, step = constructions.rib_drag_coefficients(geo.wing_airfoil_at(params, eta), chord, 1.0, settings, variables, x_spar)
+    ribs, step = constructions.rib_drag_coefficients(geo.wing_airfoil_at(params, eta), chord, 1.0, settings, variables, params["spar_x_over_c"])
     sec = ws["section"]
     return dict(
         half_span=half, dihedral=np.radians(params["wing_dihedral"]), sweep=np.radians(params.get("wing_sweep", 0.0)), x_spar=x_spar,

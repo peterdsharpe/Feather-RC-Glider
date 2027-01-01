@@ -507,7 +507,7 @@ def balance_moved(design: Path, perf: dict) -> dict | None:
 
 def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) -> dict:
     """The wing's 'divergence_speed' [m/s], as `structures.wing_aeroelasticity` has it for the page, with balsa of `share` of the
-    shear modulus that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself. The wing diverges
+    moduli that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself. The wing diverges
     where the twist that its lift makes, over GJ, less the spar's bend in sweep, over EI, grows by itself: so 1 / V^2 is linear in
     1 / share, through this speed and the one as modeled."""
     from feather import design as d
@@ -521,13 +521,14 @@ def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) ->
 
 
 def lift_ahead(params: dict, min_sink: dict, by: float = 0.03) -> dict:
-    """The wing's 'divergence_speed' [m/s] as `soft_balsa` has it, with its lift `by` [chords] farther ahead of the spar: 3% (judged), as far as the page's own
-    static margin moves from speed to speed. The arm it twists the wing by is only from the quarter chord to the spar."""
+    """The wing's 'divergence_speed' [m/s] as `soft_balsa` has it, with its lift `by` [chords] farther ahead: 3% (judged), as far as the page's own
+    static margin moves from speed to speed. The arm it twists the wing by is only from the quarter chord to the axis of twist (`structure.on_one_axis`)."""
     from feather import design as d
     from feather.analysis import structures
 
     condition = dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"])
-    return dict(by=by, arm=params["spar_x_over_c"] - 0.25, divergence_speed=structures.divergence_speed(d.make_design(params), condition, lift_ahead=by))
+    ahead = structures.wing_aeroelasticity(d.make_design(params), condition, lift_ahead=by)
+    return dict(by=by, arm=ahead["axis_x_over_c"] - 0.25, divergence_speed=ahead["divergence_speed"])
 
 
 def pull_up(data: dict) -> dict | None:

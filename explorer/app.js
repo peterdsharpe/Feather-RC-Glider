@@ -1018,7 +1018,7 @@
         sp('Tail roll divergence speed', p.tail_roll_divergence_speed),
       ];
       let html = table(['Speed', { text: 'Speed [m/s]', cls: 'num' }, { text: 'Required, 1.2 V<sub>D</sub> [m/s]', cls: 'num' }, { text: 'Ratio [–]', cls: 'num' }], rows, 'narrow');
-      html += `<p class="meta">V<sub>D</sub>, the dive speed: ${f(p.dive_speed, 2)} m/s. Flutter and divergence from AeroSandbox's AeroelasticAnalysis (vortex lattice, a beam on the spar axis); its inviscid tip twist at min sink, ${f(ae.tip_twist_inviscid, 2)}°, is about twice the viscous one.</p>`;
+      html += `<p class="meta">V<sub>D</sub>, the dive speed: ${f(p.dive_speed, 2)} m/s. Flutter and divergence from AeroSandbox's AeroelasticAnalysis (vortex lattice, a beam on one straight axis${ok(ae.axis_x_over_c) ? `, at ${f(100 * ae.axis_x_over_c, 0)}% of the chord` : ''}); its inviscid tip twist at min sink, ${f(ae.tip_twist_inviscid, 2)}°, is about twice the viscous one.</p>`;
       const b = s.boom;
       if (b) {
         const fi = b.failure_indices || {};

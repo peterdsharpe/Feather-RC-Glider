@@ -39,7 +39,8 @@ def compute(params: dict, perf: dict) -> dict:
     slow, fast = np.arange(0.5, 12.6, 0.25), np.arange(13.0, 61.0, 1.0)
     speeds = np.concatenate([slow, fast])
 
-    ahead = _axes(params)[0]
+    ws = d.wing_structure_of(params)
+    one_axis = structure.on_one_axis(ws, float(structure.helmbold(d.make_design(params).wing.aspect_ratio())))["spar_x_over_c"]
 
     def onset(airplane, held, damping=0.0):
         at = flutter.onset(speeds, airplane.roots(speeds, held, damping))
@@ -77,7 +78,7 @@ def compute(params: dict, perf: dict) -> dict:
         by_rod=[dict(share=s, **(onset(frame, s * rod) or dict(speed=None, frequency=None))) for s in (0.0, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0, 10.0)],
         cases=[dict(name=n, on=onset(a, rod, z), off=onset(a, 0.0, z)) for n, a, z in (
             ("As built", frame, 0.0), ("With 2% of critical damping in the structure", frame, 0.02), ("The boom 30% softer in twist", flutter.Airplane(params, boom=0.7), 0.0), ("The tail’s panels half as stiff", flutter.Airplane(params, skin=0.5), 0.0),
-            ("The wing’s axis of twist where the sheet’s bending puts it", flutter.Airplane(params, axis=ahead), 0.0),
+            ("The wing’s axis of twist where the D-box alone would have it", flutter.Airplane(params, axis=float(np.mean(one_axis - ws["shear_center_x_over_c"]))), 0.0),
             ("Each ruddervator balanced about its hinge, by a weight at the middle of its span", flutter.Airplane(params, balance=1.0), 0.0),
             ("The same, the weight next to the horn", flutter.Airplane(params, balance=1.0, at_span=0.1), 0.0))],
         one_off=onset(frame, np.array([0.0, rod])), balance=dict(weight=flutter.Airplane(params, balance=1.0, arm=0.015).flap[0]["weight"], arm=0.015),
@@ -135,10 +136,14 @@ def axis_of_twist(section: dict, sheet: bool = True) -> np.ndarray:
     return np.array(out)
 
 
-def _axes(params: dict) -> tuple:
-    ws = d.wing_structure_of(params)
+def _axes(params: dict, ws: dict) -> tuple:
+    """Of the D-box alone, of the wing (where a lift spread as at 1 g twists a station by nothing; at the root, as at the next one), and of the D-box whose sheet has buckled: ahead of the spar, in chords."""
     section = dict(ws["section"], airfoils=geo.wing_airfoil_at(params, ws["eta"]), x_spar=params["spar_x_over_c"])
-    return axis_of_twist(section), axis_of_twist(section, sheet=False)
+    load = np.asarray(structure.lift_per_length(ws, 1.0), float)
+    per_lift, per_torque = structure._twist_per_lift(ws) @ load, structure._flexibility_of(ws)["twist_torque"] @ (load * ws["chord"])
+    wing = 0.25 + per_lift[1:] / per_torque[1:]
+    f = params["spar_x_over_c"]
+    return f - np.asarray(ws["shear_center_x_over_c"], float), f - np.append(wing[:1], wing), axis_of_twist(section, sheet=False)
 
 
 def _along(params: dict, perf: dict, page: dict) -> dict:
@@ -146,11 +151,12 @@ def _along(params: dict, perf: dict, page: dict) -> dict:
     from feather.cad import wing_mount
 
     ws, members = d.wing_structure_of(params), page["construction"]["members"]
-    sec, (axis, axis_caps) = ws["section"], _axes(params)
+    sec, (axis, axis_wing, axis_caps) = ws["section"], _axes(params, ws)
     M, V, n = np.array(members["moment_1g"]), np.array(members["shear_1g"]), members["n_ultimate"]
-    EI, caps = np.array(ws["EI"], float), np.array(sec["EI_ultimate"], float)
+    beam = structure.on_one_axis(ws, float(structure.helmbold(d.make_design(params).wing.aspect_ratio())))
+    EI, caps = np.array(beam["EI"], float), np.array(sec["EI_ultimate"], float)  # With what the trailing-edge strip takes of the bending
     buckles = np.array([(1 - g) / (1 + g) for g in members["margins"]["dbox_buckling_1g"]])  # Of the sheet's stress, at 1 g
-    bend = lambda curvature: structure.deflection(dict(ws, EI=1.0), curvature)  # noqa: E731
+    bend = lambda curvature: structure.deflection(dict(beam, EI=1.0), curvature)  # noqa: E731
     # Past its buckling the sheet carries what it carried there, and the caps the rest
     held = (1 - caps / EI) * M / np.maximum(buckles, 1e-6)
     after = lambda g: np.where(g * buckles > 1, (g * M - held) / caps, g * M / EI)  # noqa: E731
@@ -162,7 +168,7 @@ def _along(params: dict, perf: dict, page: dict) -> dict:
     I = np.pi / 64 * (outer**4 - inner**4)
     return dict(
         y=ws["y"], chord=ws["chord"], shear=V, moment=M, torque_dive=np.array(perf["torque_dive"]), n_ultimate=n, EI=EI, EI_caps=caps, GJ=np.array(ws["GJ"], float),
-        axis=axis, axis_caps=axis_caps, arm=params["spar_x_over_c"] - 0.25, cap_gap=float((np.ravel(sec["z_cap_top"]) - np.ravel(sec["z_cap_bottom"]))[0]),
+        axis=axis, axis_wing=axis_wing, axis_caps=axis_caps, one_axis=float(beam["spar_x_over_c"]), strip_force=float(members["strip_force_1g"][0]), arm=params["spar_x_over_c"] - 0.25, cap_gap=float((np.ravel(sec["z_cap_top"]) - np.ravel(sec["z_cap_bottom"]))[0]),
         EA_cap=float(hw.carbon_youngs_modulus * np.ravel(sec["A_cap"] * np.ones(1))[0]), buckles=1 / np.maximum(buckles, 1e-3), deflection=bends,
         boom=dict(x=x, EI=hw.boom_youngs_modulus * I, GJ=hw.boom_shear_modulus * 2 * I, clamp=at, clamp_model=x0, outer=outer),
     )
