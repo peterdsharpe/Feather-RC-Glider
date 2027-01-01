@@ -53,22 +53,52 @@ impl Step {
     }
 }
 
+/// The steps that the low level has simple ones for.
+struct Main {
+    lighting: Step,
+    temporal: Step,
+    post: Step,
+}
+
+impl Main {
+    fn new(gpu: &Gpu, layouts: &Layouts, set: &[(&str, f64)]) -> Self {
+        use bind::{DEPTH, TEXTURE};
+        Self {
+            lighting: Step::new(gpu, layouts, "lighting", LIGHTING, "fs", set, &[TEXTURE, TEXTURE, TEXTURE, DEPTH, bind::ARRAY, TEXTURE], &[HDR]),
+            temporal: Step::new(gpu, layouts, "temporal", TEMPORAL, "fs", set, &[TEXTURE, TEXTURE, TEXTURE, DEPTH], &[HDR]),
+            post: Step::new(gpu, layouts, "post", POST, "fs", set, &[TEXTURE; 3], screen(gpu)),
+        }
+    }
+}
+
+/// What only the levels over the low one need: made when the first of them is asked for, as an integrated card takes two seconds to compile it.
+struct Full {
+    main: Main,
+    lens: Step,
+}
+
+/// The format of what is shown, as a pass's only target.
+fn screen(gpu: &Gpu) -> &'static [wgpu::TextureFormat] {
+    match gpu.screen {
+        wgpu::TextureFormat::Rgba8Unorm => &[wgpu::TextureFormat::Rgba8Unorm],
+        wgpu::TextureFormat::Rgba16Float => &[wgpu::TextureFormat::Rgba16Float],
+        _ => &[wgpu::TextureFormat::Bgra8Unorm],
+    }
+}
+
 pub struct Picture {
     /// The low level: for graphics in a processor, whose memory is slow. What is averaged over time has the size of the picture as rendered, not of
-    /// the canvas, light from around is looked for at a quarter of it, and `simple` steps take the place of theirs.
-    pub low: bool,
+    /// the canvas, light from around is looked for at a quarter of it, and the `simple` steps take the place of the `full` ones.
+    low: bool,
     depths_first: Step,
     depths_next: Step,
     occlusion: Step,
     settle: Step,
-    /// These two and `post`: the full one, and the simple one.
-    lighting: [Step; 2],
-    temporal: [Step; 2],
-    lens: Step,
+    simple: Main,
+    full: Option<Full>,
     glare_first: Step,
     glare_down: Step,
     glare_up: Step,
-    post: [Step; 2],
     stretch: Step,
     meter_layout: wgpu::BindGroupLayout,
     meter: wgpu::ComputePipeline,
@@ -97,7 +127,7 @@ pub struct Targets {
     settle_groups: [wgpu::BindGroup; 2],
     lighting_groups: [wgpu::BindGroup; 2],
     temporal_groups: [wgpu::BindGroup; 2],
-    lens_groups: [wgpu::BindGroup; 2],
+    lens_groups: Option<[wgpu::BindGroup; 2]>,
     /// By where the picture then is: in one of the two histories, or past the lens.
     glare_first: [wgpu::BindGroup; 3],
     glare_groups: Vec<wgpu::BindGroup>,
@@ -113,30 +143,33 @@ impl Picture {
     pub fn new(gpu: &Gpu, layouts: &Layouts) -> Self {
         use bind::{DEPTH, EXACT, TEXTURE};
         let step = |label, source, fs: &str, bindings: &[wgpu::BindingType], targets| Step::new(gpu, layouts, label, source, fs, &[], bindings, targets);
-        let both = |label, source, bindings: &[wgpu::BindingType], targets| [&[][..], &[("SIMPLE", 1.0)]].map(|set| Step::new(gpu, layouts, label, source, "fs", set, bindings, targets));
         let meter_layout = gpu.layout("meter", wgpu::ShaderStages::COMPUTE, &[bind::WRITE, TEXTURE]);
-        let screen: &[_] = match gpu.screen {
-            wgpu::TextureFormat::Rgba8Unorm => &[wgpu::TextureFormat::Rgba8Unorm],
-            wgpu::TextureFormat::Rgba16Float => &[wgpu::TextureFormat::Rgba16Float],
-            _ => &[wgpu::TextureFormat::Bgra8Unorm],
-        };
         Self {
-            low: false,
+            low: true,
             depths_first: step("depths", DEPTHS, "first", &[DEPTH], &[R32Float]),
             depths_next: step("depths", DEPTHS, "next", &[DEPTH, EXACT], &[R32Float]),
             occlusion: step("around", OCCLUSION, "fs", &[EXACT, TEXTURE, TEXTURE], &[HDR, HDR]),
             settle: step("around, settled", SETTLE, "fs", &[TEXTURE; 5], &[HDR, HDR]),
-            lighting: both("lighting", LIGHTING, &[TEXTURE, TEXTURE, TEXTURE, DEPTH, bind::ARRAY, TEXTURE], &[HDR]),
-            temporal: both("temporal", TEMPORAL, &[TEXTURE, TEXTURE, TEXTURE, DEPTH], &[HDR]),
-            lens: step("lens", LENS, "fs", &[TEXTURE, TEXTURE, DEPTH], &[HDR]),
+            simple: Main::new(gpu, layouts, &[("SIMPLE", 1.0)]),
+            full: None,
             glare_first: step("glare", GLARE, "first", &[TEXTURE], &[HDR]),
             glare_down: step("glare", GLARE, "down", &[TEXTURE], &[HDR]),
             glare_up: step("glare", GLARE, "up", &[TEXTURE, TEXTURE], &[HDR]),
-            post: both("post", POST, &[TEXTURE; 3], screen),
-            stretch: step("stretch", POST, "stretch", &[TEXTURE], screen),
+            stretch: step("stretch", POST, "stretch", &[TEXTURE], screen(gpu)),
             meter: gpu.compute("meter", METER, &[&layouts.world, &meter_layout], "count"),
             meter_layout,
         }
+    }
+
+    /// At the low level from now on, or at one over it: then the targets are others too.
+    pub fn set_low(&mut self, gpu: &Gpu, layouts: &Layouts, low: bool) {
+        self.low = low;
+        if !low && self.full.is_none() {
+            self.full = Some(Full { main: Main::new(gpu, layouts, &[]), lens: Step::new(gpu, layouts, "lens", LENS, "fs", &[], &[bind::TEXTURE, bind::TEXTURE, bind::DEPTH], &[HDR]) });
+        }
+    }
+    fn main(&self) -> &Main {
+        self.full.as_ref().filter(|_| !self.low).map_or(&self.simple, |full| &full.main)
     }
 
     /// `kept`: the targets before, whose last frames go on being used if the canvas has the same size.
@@ -178,11 +211,11 @@ impl Picture {
         Targets {
             occlusion_group: self.occlusion.group(gpu, &[T(&all_depths), T(&g[1]), T(&down[0])]),
             settle_groups: [1, 0].map(|last: usize| self.settle.group(gpu, &[T(&raw[0]), T(&raw[1]), T(&around[last][0]), T(&around[last][1]), T(&g[3])])),
-            lighting_groups: [0, 1].map(|k: usize| self.lighting[0].group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&view(&both_around[k])), T(&history[1 - k])])),
-            temporal_groups: [1, 0].map(|last: usize| self.temporal[0].group(gpu, &[T(&lit), T(&history[last]), T(&g[3]), T(&depth)])),
-            lens_groups: [0, 1].map(|k: usize| self.lens.group(gpu, &[T(&history[k]), T(&g[3]), T(&depth)])),
+            lighting_groups: [0, 1].map(|k: usize| self.simple.lighting.group(gpu, &[T(&g[0]), T(&g[1]), T(&g[2]), T(&depth), T(&view(&both_around[k])), T(&history[1 - k])])),
+            temporal_groups: [1, 0].map(|last: usize| self.simple.temporal.group(gpu, &[T(&lit), T(&history[last]), T(&g[3]), T(&depth)])),
+            lens_groups: self.full.as_ref().map(|full| [0, 1].map(|k: usize| full.lens.group(gpu, &[T(&history[k]), T(&g[3]), T(&depth)]))),
             glare_first: pictures.map(|p| self.glare_first.group(gpu, &[T(p)])),
-            post_groups: pictures.map(|p| self.post[0].group(gpu, &[T(p), T(&up[0]), T(&g[3])])),
+            post_groups: pictures.map(|p| self.simple.post.group(gpu, &[T(p), T(&up[0]), T(&g[3])])),
             stretch_group: self.stretch.group(gpu, &[T(&shown)]),
             meter_group: gpu.group("meter", &self.meter_layout, &[eye.meter.as_entire_binding(), T(&down[METERED])]),
             metered: sizes[METERED],
@@ -198,18 +231,19 @@ impl Picture {
         self.occlusion.run(encoder, world, &t.occlusion_group, &t.raw.each_ref());
         self.settle.run(encoder, world, &t.settle_groups[k], &t.around[k].each_ref());
         times.mark(encoder, "around");
-        self.lighting[self.low as usize].run(encoder, world, &t.lighting_groups[k], &[&t.lit]);
+        self.main().lighting.run(encoder, world, &t.lighting_groups[k], &[&t.lit]);
         times.mark(encoder, "lighting");
     }
 
     /// From the lit picture to the screen. `lens`: something is out of focus, or moves enough for the shutter to show.
     #[allow(clippy::too_many_arguments)]
     pub fn finish(&self, encoder: &mut wgpu::CommandEncoder, times: &mut Times, world: &wgpu::BindGroup, t: &Targets, k: usize, lens: bool, eye: &mut Eye, screen: &wgpu::TextureView) {
-        self.temporal[self.low as usize].run(encoder, world, &t.temporal_groups[k], &[&t.history[k]]);
+        self.main().temporal.run(encoder, world, &t.temporal_groups[k], &[&t.history[k]]);
         times.mark(encoder, "temporal");
-        let picture = if lens { 2 } else { k };
-        if lens {
-            self.lens.run(encoder, world, &t.lens_groups[k], &[&t.seen]);
+        let lens = self.full.as_ref().zip(t.lens_groups.as_ref()).filter(|_| lens);
+        let picture = if lens.is_some() { 2 } else { k };
+        if let Some((full, groups)) = lens {
+            full.lens.run(encoder, world, &groups[k], &[&t.seen]);
             times.mark(encoder, "lens");
         }
         self.glare_first.run(encoder, world, &t.glare_first[picture], &[&t.down[0]]);
@@ -229,7 +263,7 @@ impl Picture {
             pass.dispatch_workgroups(t.metered.0.div_ceil(8), t.metered.1.div_ceil(8), 1);
         }
         eye.copy(encoder);
-        self.post[self.low as usize].run(encoder, world, &t.post_groups[picture], &[if self.low { &t.shown } else { screen }]);
+        self.main().post.run(encoder, world, &t.post_groups[picture], &[if self.low { &t.shown } else { screen }]);
         if self.low {
             self.stretch.run(encoder, world, &t.stretch_group, &[screen]);
         }

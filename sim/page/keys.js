@@ -8,9 +8,9 @@
     w: ['steer', 'nose down'], s: ['steer', 'nose up'], a: ['steer', 'left'], d: ['steer', 'right'],
     arrowup: ['steer', 'nose down', '↑'], arrowdown: ['steer', 'nose up', '↓'], arrowleft: ['steer', 'left', '←'], arrowright: ['steer', 'right', '→'],
     shiftleft: ['motor', 'more power', 'Shift'], controlleft: ['motor', 'less power', 'Ctrl'], x: ['motor', 'motor off'], ' ': ['motor', 'launch, then hold it to climb', 'Space'],
-    c: ['mouse', 'by mouse'], 1: ['see', 'ground'], 2: ['see', 'chase'], 3: ['see', 'onboard'], 4: ['see', 'around'], f: ['see', 'forces'], r: ['see', 'air'], p: ['time', 'pause'], b: ['time', 'go back'],
+    c: ['mouse', 'by mouse'], 1: ['see', 'ground'], 2: ['see', 'chase'], 3: ['see', 'onboard'], 4: ['see', 'around'], t: ['steer', 'gyro'], f: ['see', 'forces'], r: ['see', 'air'], p: ['time', 'pause'], b: ['time', 'go back'],
   };
-  const MORE = [['E', 'more power'], ['Q', 'less'], ['Z', 'full power: only “Assisted” holds it'], ['.', 'trim nose up'], [',', 'nose down'], ['T', 'trim anew'], ['O', 'one step forward'], ['V', 'next view'], ['+ −', 'zoom'], ['H', 'hide the instruments'], ['L', 'lessons'], ['J', 'debrief'], ['N', 'sound'], ['M', 'full screen'], ['K', 'this keyboard']];
+  const MORE = [['E', 'more power'], ['Q', 'less'], ['Z', 'full power: only “Aided” holds it'], ['.', 'trim nose up'], [',', 'nose down'], ['/', 'trim anew'], ['O', 'one step forward'], ['V', 'next view'], ['+ −', 'zoom'], ['H', 'hide the instruments'], ['L', 'lessons'], ['J', 'debrief'], ['N', 'sound'], ['M', 'full screen'], ['K', 'this keyboard']];
   const KINDS = [['steer', 'Steer'], ['motor', 'Motor'], ['mouse', 'Mouse'], ['see', 'See'], ['time', 'Time']];
   const U = 58; // [px] From key to key
   // Rows of [key, its width in keys]; null: a gap
@@ -45,7 +45,7 @@
       if (!on) return this.stage.focus({ preventScroll: true });
       const el = this.keyed = document.createElement('div');
       el.className = 'glass keys';
-      el.innerHTML = `<button type="button" class="close" data-do="keys" title="Key Esc">Close</button><div class="kinds">${KINDS.map(([kind, name]) => `<span class="${kind}">${name}</span>`).join('')}</div>${keyboard()}<div class="bar">${this.ready ? `<button type="button" data-do="throw"><b>Launch</b> ${Flight.cap('motor', 'Space')}</button>` : ''}</div>
+      el.innerHTML = `<button type="button" class="close" data-do="keys" title="Key Esc">Close</button><div class="kinds">${KINDS.map(([kind, name]) => `<span class="${kind}">${name}</span>`).join('')}</div>${keyboard()}<div class="bar">${this.ready ? `<button type="button" data-do="throw"><b>Launch</b> ${Flight.cap('motor', 'Space')}</button>` : ''}${this.before ? '' : `<button type="button" data-do="full">Full screen ${Flight.cap('see', 'M')}</button>`}</div>
         <details><summary>More keys</summary><p>${MORE.map(([k, v]) => `<span><kbd>${k}</kbd> ${v}</span>`).join('')}</p></details>`;
       this.stage.append(el);
     },

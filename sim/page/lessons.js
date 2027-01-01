@@ -62,7 +62,7 @@
       },
     },
     {
-      id: 'stall', name: 'Stall and recovery', aim: 'Stall the wing three times, and recover each time with little height lost.', help: 1, why: '“Assisted” prevents stalls, so this lesson uses “Damped”.',
+      id: 'stall', name: 'Stall and recovery', aim: 'Stall the wing three times, and recover each time with little height lost.', help: 1, why: '“Aided” prevents stalls, so this lesson uses “Damped”.',
       watch: 'The red part of the airspeed scale, and “Along the span”: where the blue line passes the red one, the wing is stalled.', weather: CALM, start: { height: 70 }, least: true, view: 'chase', last: 200, open: ['span'],
       hint: (t, s) => (s.m.in ? 'Stalled: stick forward (↑), level the wings, and let it gather speed.' : t.airspeed > 1.25 * s.known.stall ? `Pull the stick back slowly (↓), and keep pulling. ${s.m.falls ? `${s.m.falls.length} of 3 done.` : ''}` : 'Nearly there. Keep pulling (↓).'),
       step: (t, s) => {
@@ -77,7 +77,7 @@
     },
     {
       id: 'climb', name: 'Climb and glide', aim: 'Climb to 40 m with the motor, close the throttle, and settle into a glide.',
-      watch: 'The nose rises as the motor starts: ease it down (↑). With “Assisted” Feather climbs straight; otherwise it circles to the right, unless you hold the wings level (← →) and keep the stick a little forward. Level off before you close the throttle. Climb at 60%: only “Assisted” holds full power.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
+      watch: 'The nose rises as the motor starts: ease it down (↑). With “Aided” Feather climbs straight; otherwise it circles to the right, unless you hold the wings level (← →) and keep the stick a little forward. Level off before you close the throttle. Climb at 60%: only “Aided” holds full power.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
       hint: (t, s) => (s.m.top ? (speed(t, s.trimmed, 0.9) || 'Good: let go of the stick. It finds its glide by itself.') : t.above_launch > 40 ? 'High enough: level the nose, and close the throttle.' : t.throttle < 0.5 ? 'Open the throttle: hold Space.' : t.airspeed < 2.2 ? 'Too steep: stick forward (↑).' : t.airspeed > 5.2 ? 'Too flat: stick back (↓).' : `Climbing. ${fix(40 - t.above_launch, 0)} m to go.`),
       step: (t, s) => { if (!s.m.top && t.above_launch > 38 && t.throttle < 0.05) s.m.top = { time: t.time, used: t.charge_used }; if (s.m.top) held(s, t, Math.abs(t.airspeed - s.trimmed) < 0.45); return s.m.top ? 0.7 + 0.03 * (s.m.held || 0) : clamp(0.7 * t.above_launch / 40, 0, 0.7); },
       over: (t, s) => s.m.held >= 10 || down(t),
@@ -85,7 +85,7 @@
     },
     {
       id: 'thermal', name: 'Finding a thermal', aim: 'Gain 20 m in rising air, without the motor. The green mark on the heading scale leads you to it.', lift: true, guide: true,
-      watch: 'The hollow mark beside “Energy rate”: it shows whether the air itself rises. When it goes up, wait two seconds and circle. While the lift grows, bank less; when it fades, bank more. Key X draws the air’s motion.', weather: { hour: 10.5, wind_speed: 0.5, turbulence: 0.5, thermals: 1 }, start: { height: 100 }, view: 'chase', last: 800, open: ['energy', 'map'],
+      watch: 'The hollow mark beside “Energy rate”: it shows whether the air itself rises. When it goes up, wait two seconds and circle. While the lift grows, bank less; when it fades, bank more. Key R draws the air’s motion.', weather: { hour: 10.5, wind_speed: 0.5, turbulence: 0.5, thermals: 1 }, start: { height: 100 }, view: 'chase', last: 800, open: ['energy', 'map'],
       hint: (t, s) => { const p = s.recent(4), was = mean(p.slice(0, 15), 'netto'), now = mean(p.slice(-12), 'netto'), turns = Math.abs(t.bank) > 12; return t.throttle > 0.05 ? 'Without the motor: close the throttle.' : s.thermal && !(now > 0.3) ? 'Steer to the green mark on the heading scale: the air rises there.' : now > 0.12 && !turns ? 'Rising air: circle here.' : turns && now > was + 0.12 ? 'The lift grows: a little less bank.' : turns && now < was - 0.12 ? 'The lift fades: more bank, back to where it was strong.' : turns && now > 0.1 ? 'Good: keep circling.' : turns && now < -0.1 ? 'Sinking air: fly straight, and look elsewhere.' : 'Fly straight, and watch for rising air: over dry, sunny ground, and downwind of it.'; },
       step: (t, s) => { s.m.low = Math.min(s.m.low ?? t.energy, t.energy); if (t.throttle > 0.05) s.m.low = t.energy; s.m.gain = Math.max(s.m.gain || 0, t.energy - s.m.low); return clamp(s.m.gain / 20, 0, 1); },
       over: (t, s) => s.m.gain >= 20 || down(t),

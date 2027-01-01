@@ -879,7 +879,7 @@ def write_tables(d: dict, out: Path) -> None:
 
 def introduction(d: dict) -> str:
     """What it is, in one line: under the page's name, and where a search or a shared link shows it."""
-    return f"A {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g electric RC glider, designed for the lowest sink rate"
+    return f"A peak-performance, {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g RC motor-glider"
 
 
 def _head(title: str, about: str) -> str:
@@ -906,21 +906,21 @@ def simulator(out: Path) -> dict | None:
     (folder / "page.js").write_text(f"window.featherModule = () => {{\n{(module / 'app.js').read_text()}\nreturn wasm_bindgen;\n}};\n{page}")
     assets = SIMULATOR / "assets"
     names = [str(p.relative_to(assets)) for p in sorted(assets.rglob("*")) if p.is_file() and not p.name.startswith(".")] if assets.is_dir() else []
-    parts, whole = [["page", (folder / "page.js").stat().st_size, 1]], hashlib.sha256((folder / "page.js").read_bytes())
+    mark = lambda data: hashlib.sha256(data).hexdigest()[:12]  # Of what is in it: what a visitor has from an earlier release is not loaded again
+    parts = [["page", (folder / "page.js").stat().st_size, 1, mark((folder / "page.js").read_bytes())]]
     for name, path in [("app.wasm", module / "app_bg.wasm"), *((n, assets / n) for n in names)]:
         data = path.read_bytes()
-        whole.update(data)
         pieces = [data[k : k + SCRIPT_BYTES] for k in range(0, len(data), SCRIPT_BYTES)] or [b""]
         for k, piece in enumerate(pieces):
             script = folder / (f"{name}.{k}.js" if len(pieces) > 1 else f"{name}.js")
             script.parent.mkdir(parents=True, exist_ok=True)
             script.write_text(f"FEATHER_SIM.put({json.dumps(name)},{k},\"{base64.b64encode(piece).decode()}\")")
-        parts.append([name, len(data), len(pieces)])
-    about = dict(parts=parts, bytes=sum(p[1] for p in parts), version=whole.hexdigest()[:12])
+        parts.append([name, len(data), len(pieces), mark(data)])
+    about = dict(parts=parts, bytes=sum(p[1] for p in parts))
     still, credits = SIMULATOR / "page" / "still.jpg", SIMULATOR / "CREDITS.md"
     if still.exists():
         shutil.copy(still, folder / still.name)
-        about["still"] = still.name
+        about["still"] = f"{still.name}?{mark(still.read_bytes())}"
     if credits.exists():  # Its paragraphs, whose first words are bold
         about["credits"] = [re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escape(line)) for line in credits.read_text().splitlines() if line and not line.startswith("#")]
     return about
@@ -950,8 +950,8 @@ def write_page(out: Path) -> Path:
     html = (explorer.SOURCE / "page.html").read_text()
     for mark, text in {
         "<!--BODY-->": (explorer.SOURCE / "package.html").read_text(),
-        "<!--HEAD-->": _head("Feather", line),
-        "<!--TITLE-->": "Feather",
+        "<!--HEAD-->": _head("Feather by Peter Sharpe", line),
+        "<!--TITLE-->": "Feather <small>by Peter Sharpe</small>",
         "<!--LEAD-->": f'<p class="lead">{line}</p>',
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
         "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),

@@ -286,7 +286,7 @@ impl Renderer {
         breathe().await;
         let eye = Eye::new(&gpu);
         let mut picture = Picture::new(&gpu, &layouts);
-        picture.low = quality.level == Level::Low;
+        picture.set_low(&gpu, &layouts, quality.level == Level::Low);
         breathe().await;
         let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, quality.level, assets))];
         breathe().await;
@@ -329,7 +329,7 @@ impl Renderer {
             self.shared.shadow = shadow_map(&self.gpu, quality.level);
             self.cascade_views = cascade_views(&self.shared.shadow);
             self.drawn = [None; 4];
-            self.picture.low = quality.level == Level::Low;
+            self.picture.set_low(&self.gpu, &self.layouts, quality.level == Level::Low);
             [self.world, self.land] = world_groups(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
         if quality.level != before.level || quality.scale != before.scale {
@@ -486,14 +486,14 @@ impl Renderer {
             clock: Vec4::new((scene.time % 4096.0) as f32, (self.frame % 65536) as f32, scene.weather.hour as f32, scene.weather.day as f32),
             wind: Vec4::new(scene.wind.x as f32, scene.wind.y as f32, scene.gust as f32, WIND_SIDE as f32),
             weather: Vec4::new(scene.weather.cloud_cover as f32, scene.weather.cloud_base as f32, scene.weather.visibility as f32 * 1000.0, sun.z.asin() as f32),
-            wind_map: Vec4::new(scene.wind_corner[0] as f32, scene.wind_corner[1] as f32, gain as f32, 0.0),
+            wind_map: Vec4::new(scene.wind_corner[0] as f32, scene.wind_corner[1] as f32, gain as f32, (0..4).map(|k| (self.due[k] as u32) << k).sum::<u32>() as f32),
             cascades,
             cascade_far: Vec4::from_array(CASCADES.map(|v| v as f32)),
             cascade_texel: Vec4::from_array(texels),
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power * gain),
             picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
-            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.picture.low { 4.0 } else { 2.0 }),
+            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.quality.level == Level::Low { 4.0 } else { 2.0 }),
             white: white.as_vec3().extend(1.0),
         }
     }

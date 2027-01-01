@@ -37,20 +37,22 @@
 .fly kbd[class] { display: inline-block; min-width: 1.7em; padding: 1px 6px; font: 600 12.5px system-ui, sans-serif; line-height: 1.35; text-align: center; color: var(--kind); background: color-mix(in srgb, var(--kind) 14%, var(--bg)); border: 1px solid var(--kind); border-bottom-width: 2.5px; border-radius: 5px; }
 .fly .keyboard { display: block; width: 100%; height: auto; } .fly .keyboard rect, .fly .keyboard path { fill: none; stroke: color-mix(in srgb, var(--ink) 16%, transparent); stroke-width: 1.2; }
 .fly .keyboard g > rect, .fly .keyboard g > path { fill: color-mix(in srgb, var(--kind) 15%, var(--bg)); stroke: var(--kind); stroke-width: 1.8; } .fly .keyboard g.down > rect { fill: var(--kind); } .fly .keyboard g.down > text { fill: var(--bg) !important; }
-.fly .keyboard text { font: 500 11px system-ui, sans-serif !important; fill: var(--ink) !important; text-anchor: middle; } .fly .keyboard .name { font: 700 17px system-ui, sans-serif !important; fill: var(--kind) !important; } .fly .keyboard .by { text-anchor: start; font-size: 12.5px !important; } .fly .keyboard .wheel { stroke-width: 4; stroke-linecap: round; }
-.fly .keys { position: absolute; z-index: 4; left: 50%; top: 46%; transform: translate(-50%, -50%); width: min(960px, calc(100% - 24px)); padding: 12px 18px 14px; background: color-mix(in srgb, var(--bg) 93%, transparent); } .fly .keys .close { float: right; } .fly .keys .bar { justify-content: center; margin: 10px 0 0; }
+.fly .stage:has(> .keys) .tell { display: none; } .fly .keyboard text { font: 500 10.5px system-ui, sans-serif !important; fill: var(--ink) !important; text-anchor: middle; } .fly .keyboard .name { font: 700 17px system-ui, sans-serif !important; fill: var(--kind) !important; } .fly .keyboard .by { text-anchor: start; font-size: 12.5px !important; } .fly .keyboard .wheel { stroke-width: 4; stroke-linecap: round; }
+.fly .stage:has(> .keys) :is(.pfd, .sticks, .shades) { display: none; } .fly .keys { position: absolute; z-index: 4; left: 50%; bottom: 12px; transform: translateX(-50%); width: min(960px, calc(100% - 24px)); padding: 12px 18px 14px; background: color-mix(in srgb, var(--bg) 93%, transparent); } .fly .keys .close { float: right; } .fly .keys .bar { justify-content: center; margin: 10px 0 0; }
 .fly .kinds { display: flex; gap: 18px; margin: 2px 0 10px; font-size: 14px; font-weight: 600; } .fly .kinds span { color: var(--kind); } .fly .kinds span::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; background: var(--kind); }
 .fly .keys details { margin-top: 8px; color: var(--ink2); font-size: 13px; } .fly .keys details p { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; } .fly .keys details kbd { padding: 0 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); font: 600 12px system-ui, sans-serif; }
 .fly .modes { display: flex; margin-top: 5px; } .fly .glass .modes button { flex: 1 1 auto; margin-top: 0; padding: 2px 7px; font-size: 12px; }
 .fly .top select { border-radius: 0 6px 6px 0; margin-left: -1px; padding: 3px 4px; font-size: 14px; }
-.fly .launch, .fly .keys .bar button { font-size: 16px; padding: 6px 16px; } .fly .caps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .fly .caps span { margin-right: 9px; }
+.fly .shades { display: none; position: absolute; right: 10px; bottom: 10px; padding: 3px 10px; font-size: 12.5px; } .fly.airy .shades { display: block; } .fly .shades i { display: inline-block; width: 16px; height: 4px; margin: 0 2px 3px 0; border-radius: 2px; background: #1f8fe8; } .fly .shades i + i { margin-left: 9px; background: #f0761a; }
+.fly .launch, .fly .keys .bar button { font-size: 16px; padding: 6px 16px; } .fly .caps { display: flex; align-items: center; gap: 4px; white-space: nowrap; } .fly .caps span { margin-right: 9px; }
 .fly .sticks { position: absolute; left: 10px; bottom: 10px; display: grid; justify-items: center; padding: 7px 8px 7px; color: var(--ink2); font-size: 11.5px; text-align: center; }
 .fly .sticks button { font-size: 12px; padding: 1px 7px; margin-top: 3px; }
 .fly .tell { position: absolute; left: 10px; top: 10px; width: min(330px, calc(100% - 300px)); display: grid; gap: 6px; justify-items: start; }
 .fly .tell > * { padding: 9px 13px; font-size: 14px; } .fly .tell h3 { font-size: 15px; } .fly .tell p { margin: 3px 0; } .fly .tell .hint { font-weight: 600; } .fly .tell .bar { margin: 6px 0 0; font-size: 13px; }
 .fly .tell .aim { color: var(--ink2); }
 .fly .tell meter { width: 100%; height: 8px; }
-.fly .mousing { position: absolute; left: 10px; bottom: 106px; padding: 6px 11px; font-size: 13px; font-weight: 600; background: var(--bg); }
+.fly .cross { position: absolute; left: 50%; top: 50%; z-index: 2; pointer-events: none; } .fly .cross svg { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; overflow: visible; fill: none; stroke: #fff; stroke-width: 1.8; opacity: 0.75; filter: drop-shadow(0 0 1.5px #000a); } .fly .cross svg:first-child { opacity: 0.4; }
+.fly .cross p { position: absolute; width: max-content; transform: translateX(-50%); top: 60px; margin: 0; padding: 6px 4px 6px 11px; font-size: 13px; animation: 6s forwards gone; } @keyframes gone { 80% { opacity: 1; } to { opacity: 0; } }
 .fly .middle { position: absolute; z-index: 3; background: color-mix(in srgb, var(--bg) 94%, transparent); left: 50%; top: 34%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 16px; text-align: center; max-width: 80%; }
 .fly .middle button { margin: 6px 3px 0; }
 .fly .tip { position: absolute; z-index: 5; max-width: 270px; padding: 7px 11px; font-size: 13px; pointer-events: none; background: var(--bg); }
@@ -105,5 +107,6 @@
 @media (max-width: 950px) { .fly.thumbs .rail { display: none; } }
 @media (max-width: 500px) { .fly.thumbs .pfd { zoom: 0.68; } .fly.thumbs .tell { width: calc(100% - 20px); } }
 @media (max-height: 500px) { .fly.thumbs .pfd { zoom: 0.62; } .fly.thumbs .tell { top: 8px; width: 210px; } .fly.thumbs .pfd { left: auto; right: 8px; transform: none; } .fly.thumbs.folded .pfd { top: 78px; } .fly.thumbs.folded .tell { top: 8px; } .fly.thumbs .tell:has([data-do=throw]) { width: 48%; } .fly.thumbs .tell small { display: none; } }
-.fly.thumbs .forces { display: none; } /* Its choices are in the options too */
+.fly.thumbs:not(.paused) .forces, .fly.thumbs .forces table { display: none; } /* Its choices, while the flight waits */ .fly.thumbs.paused .stage:has(.forces) :is(.middle, .tell), .fly.thumbs :is(kbd, [data-do=keys]) { display: none; }
+.fly .top button:disabled { opacity: 0.45; cursor: default; } .fly:not(.thumbs) .sheet .row small { display: none; } /* They are tips there */ .fly .sheet [data-tip] { cursor: help; text-decoration: underline dotted var(--ink3); text-underline-offset: 3px; }
 @media print { .fly { display: none; } }

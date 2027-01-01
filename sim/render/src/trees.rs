@@ -72,7 +72,7 @@ struct Pictures {
     color: wgpu::Texture,
     normal: wgpu::Texture,
     drawn: [wgpu::Texture; 2],
-    depth: wgpu::TextureView,
+    depth: wgpu::Texture,
     /// By how many mips the drawn ones are larger.
     finer: u32,
 }
@@ -83,7 +83,7 @@ impl Pictures {
         let kept = |format, by: u32| gpu.texture(label, (w >> by, h >> by, layers), D2, mips - by, format, U::TEXTURE_BINDING | U::COPY_DST);
         let (big_w, big_h) = (w << finer, h << finer);
         let drawn = |format| gpu.texture(label, (big_w, big_h, 1), D2, mips + finer, format, U::TEXTURE_BINDING | U::COPY_SRC | U::RENDER_ATTACHMENT);
-        let depth = view(&gpu.texture(label, (big_w, big_h, 1), D2, 1, DEPTH, U::RENDER_ATTACHMENT));
+        let depth = gpu.texture(label, (big_w, big_h, 1), D2, 1, DEPTH, U::RENDER_ATTACHMENT);
         Self { coarser, color: kept(Rgba8UnormSrgb, 0), normal: kept(Rgba8Unorm, coarser), drawn: [drawn(Rgba8UnormSrgb), drawn(Rgba8Unorm)], depth, finer }
     }
 
@@ -99,7 +99,7 @@ impl Pictures {
                 label: Some("pictures"),
                 color_attachments: &[on(&color, ground(clear.x as f64, clear.y as f64, clear.z as f64, 0.0)), on(&normal, ground(0.5, 0.5, 0.5, 0.5))],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
+                    view: &view(&self.depth),
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
@@ -118,6 +118,14 @@ impl Pictures {
             }
             gpu.queue.submit([encoder.finish()]);
         }
+    }
+}
+
+impl Pictures {
+    /// All layers are there: both pictures as they are kept, squeezed. What they were drawn into is freed at once: it is half of all the memory that the start takes.
+    fn done(self, gpu: &Gpu) -> [wgpu::TextureView; 2] {
+        self.drawn.iter().chain([&self.depth]).for_each(wgpu::Texture::destroy);
+        [self.color, self.normal].map(|t| gpu.squeezed(t).create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }))
     }
 }
 
@@ -215,7 +223,6 @@ impl Trees {
 
         // The sprays' pictures
         let texture = wgpu::BindingResource::TextureView;
-        let whole = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let sprays = Pictures::new(gpu, "sprays", (SPRAY_SIDE, SPRAY_SIDE), SPRAYS as u32, 1, 0, SPRAY_SIDE.ilog2() + 1);
         let dab = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
         let pipeline = picture_pipeline(gpu, "sprays", SPRAY, &[], wgpu::VertexBufferLayout { array_stride: size_of::<Dab>() as u64, step_mode: VertexStepMode::Vertex, attributes: &dab });
@@ -227,7 +234,7 @@ impl Trees {
                 pass.draw(0..dabs.len() as u32, 0..1);
             });
         }
-        let spray_views = [whole(&sprays.color), whole(&sprays.normal)];
+        let spray_views = sprays.done(gpu);
 
         // The trees' pictures from afar
         let vertex = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Unorm16x2, 5 => Uint8x4];
@@ -253,7 +260,7 @@ impl Trees {
                 pass.draw_indexed(mesh[2]..mesh[2] + mesh[0], mesh[3] as i32, 0..FRAMES * FRAMES);
             });
         }
-        let far_views = [whole(&far.color), whole(&far.normal)];
+        let far_views = far.done(gpu);
 
         let cull_layout = gpu.layout("trees' choice", S::COMPUTE, &[bind::UNIFORM, bind::READ, bind::WRITE, bind::WRITE]);
         let layout = gpu.layout("trees", S::VERTEX_FRAGMENT, &[bind::UNIFORM, bind::READ, bind::ARRAY, bind::ARRAY, bind::READ]);

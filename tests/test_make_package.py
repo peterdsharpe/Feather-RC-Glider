@@ -177,12 +177,14 @@ def test_the_simulator_as_scripts(tmp_path, monkeypatch):
     monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "sim"))
     monkeypatch.setattr(make_package, "SCRIPT_BYTES", 1000)
     about = make_package.simulator(tmp_path)
-    parts = {name: (size, scripts) for name, size, scripts in about["parts"]}
+    parts = {name: (size, scripts) for name, size, scripts, _ in about["parts"]}
     assert parts["far/b.bin"] == (2560, 3) and parts["app.wasm"] == (6, 1) and about["bytes"] == sum(q[0] for q in parts.values())
     texts = [(tmp_path / "feather-sim" / "far" / f"b.bin.{k}.js").read_text() for k in range(3)]
     found = [re.fullmatch(r'FEATHER_SIM\.put\("far/b\.bin",(\d),"(.*)"\)', q) for q in texts]
     assert [q[1] for q in found] == ["0", "1", "2"] and b"".join(base64.b64decode(q[2]) for q in found) == bytes(range(256)) * 10
-    assert make_package.simulator(tmp_path)["version"] == about["version"]
+    (tmp_path / "sim" / "assets" / "far" / "b.bin").write_bytes(b"new")
+    marks = [{q[0]: q[3] for q in a["parts"]} for a in (about, make_package.simulator(tmp_path))]
+    assert [name for name in marks[0] if marks[0][name] != marks[1][name]] == ["far/b.bin"]  # The others need not be loaded anew
     monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "none", built=False))
     with pytest.raises(SystemExit, match="would lose the tab"):  # A package that has it, in a checkout that has not built it
         make_package.simulator(tmp_path)
@@ -213,8 +215,9 @@ async function fly() {
   const flight = $('.fly').viewer, sim = window.standIn;
   out.level = sim.level;
   out.files = Object.fromEntries([...sim.files].map(([k, v]) => [k, v.length]));
-  key('Enter'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
+  key(' '); key(' ', 'keyup'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
   out.instruments = $('.pfd .line').textContent;
+  key('p'); out.space = [flight.paused]; key(' '); out.space.push(flight.paused, flight.controls.motor); key(' ', 'keyup'); key('t'); out.gyro = [flight.helped]; key('t'); out.gyro.push(flight.helped); flight.help(2);
   key('f'); await wait(0.5); const card = $('.forces'), box = card.getBoundingClientRect(); out.forces = [card.innerText, sim.forced, box.top >= $('.tell').getBoundingClientRect().bottom && box.bottom <= $('.sticks').getBoundingClientRect().top];
   $('.forces [data-wall=shear]').click(); out.chosen = [sim.forced, JSON.parse(localStorage.getItem('feather-sim.prefs')).wall]; key('f'); out.forces_gone = !$('.forces');
   sim.slow = true; await wait(1); out.slow = $('.slow').textContent; $('.slow button').click(); await wait(1); out.slow_again = !!$('.slow');
@@ -230,13 +233,13 @@ async function fly() {
 
   // The keys are the flight's again once a panel is closed; the stall lesson brings its own help and its diagram; in the hand there is no speed
   $('.bar [data-sheet=settings]').focus(); flight.sheet('settings'); flight.shut(); flight.pause(false); out.focus = document.activeElement === flight.stage;
-  flight.teach('stall'); await frames(20); out.stall = [flight.helped, flight.prefs.help, $('.tell').textContent]; key('Enter'); await frames(20); out.span = !!flight.t.span; flight.act('leave'); out.left = flight.helped; key('Enter'); await frames(3);
+  flight.teach('stall'); await frames(20); out.stall = [flight.helped, flight.prefs.help, $('.tell').textContent]; key(' '); key(' ', 'keyup'); await frames(20); out.span = !!flight.t.span; flight.act('leave'); out.left = flight.helped; key(' '); key(' ', 'keyup'); await frames(3);
 
   // A transmitter that no one has set up: axis 2 turns, axis 0 (its other way round) is the elevator, axis 3 the throttle
   const axes = [0.1, 0, 0, -0.9], pad = { id: 'Transmitter (Vendor: 1)', connected: true, mapping: '', axes, buttons: [] };
   navigator.getGamepads = () => [pad];
   await frames(3); out.unknown = sim.sticks.slice();
-  flight.sheet('controls'); $('[data-setup]').click();
+  flight.sheet('settings'); $('[data-setup]').click();
   const move = async (k, v, rest) => { axes[k] = v; await wait(1.2); if (rest != null) { axes[k] = rest; await wait(1.2); } };
   await wait(2.4); await move(0, -0.8, 0.1); await move(2, 1, 0); await move(3, 0.9, -0.9); await wait(0.5);
   for (const [k, v] of [[0, 0.9], [2, -1], [3, 0.9], [3, -0.9]]) await move(k, v); axes[0] = 0.1; axes[2] = 0; await frames(3);
@@ -246,7 +249,7 @@ async function fly() {
   axes[0] = 0.1; axes[2] = 0; axes[3] = -0.9; await frames(4); out.pad_rest = sim.sticks.slice();
   out.saved = Object.keys(JSON.parse(localStorage.getItem('feather-sim.devices')));
 
-  flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key('Enter'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
+  flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key(' '); key(' ', 'keyup'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
   flight.sheet('debrief'); out.debrief = $('.sheet').textContent; flight.shut();
   key('m'); out.full = $('.fly').classList.contains('full'); key('Escape'); out.left_full = $('.fly').classList.contains('full');
   sim.lost = true; await wait(1.5); out.lost = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent];
@@ -257,7 +260,7 @@ async function left(out) {
   for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
   const flight = $('.fly').viewer, sim = window.standIn;
   out.simpler = sim.level; out.once = localStorage.getItem('feather-sim.once');
-  key('Enter'); await frames(3);
+  key(' '); key(' ', 'keyup'); await frames(3);
   const drawn = sim.drawn;
   document.querySelector('[role=tab][aria-controls=summary]').click(); await wait(1); out.away = sim.drawn - drawn < 5 && flight.paused;
   await wait(61); out.freed = sim.freed; out.again = !!$('#fly [data-start]');
@@ -268,10 +271,12 @@ const soFar = JSON.parse(sessionStorage.getItem('so far'));
 """
 
 
-def test_the_tab_fly(tmp_path, monkeypatch):
-    """The tab in a browser, on a stand-in for the module: nothing loads before Start; keys and a transmitter that is set up here move
-    the sticks; a lesson is judged; and a tab that is left stands still, then frees the graphics card."""
+def _in_tab_fly(script, tmp_path, monkeypatch, served=False):
+    """What `script` puts into <pre id="found"> of the page whose tab "Fly" has a stand-in for the module; a function, for each visit of the same visitor."""
+    import functools
+    import http.server
     import subprocess
+    import threading
 
     import make_renders
 
@@ -290,12 +295,28 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 }, __proto__: GPUAdapter.prototype }) } });" \
            "window.GPUAdapter = class { async requestDevice() { let lose; return { lost: new Promise(done => { lose = done; }), lose }; } };" \
            "window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout;</script>"  # (The browser draws nothing in virtual time)
-    page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{FLY}</script></body>"))
-    run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", page.as_uri()],
-                         capture_output=True, text=True, timeout=300)
-    found = re.search(r'<pre id="found">(.*?)</pre>', run.stdout, re.S)
-    assert found, run.stderr[-2000:]
-    seen = json.loads(html.unescape(found[1]))
+    page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{script}</script></body>"))
+    address = page.as_uri()
+    if served:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=tmp_path))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        address = f"http://127.0.0.1:{server.server_port}/{page.name}"
+
+    def visit():
+        run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", address],
+                             capture_output=True, text=True, timeout=300)
+        found = re.search(r'<pre id="found">(.*?)</pre>', run.stdout, re.S)
+        assert found, run.stderr[-2000:]
+        seen = json.loads(html.unescape(found[1]))
+        return seen
+
+    return visit
+
+
+def test_the_tab_fly(tmp_path, monkeypatch):
+    """The tab in a browser, on a stand-in for the module: nothing loads before Start; keys and a transmitter that is set up here move
+    the sticks; a lesson is judged; and a tab that is left stands still, then frees the graphics card."""
+    seen = _in_tab_fly(FLY, tmp_path, monkeypatch)()
     assert "error" not in seen, seen["error"]
     assert not seen["before"]["loaded"] and "MB" in seen["before"]["says"]
     assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
@@ -310,7 +331,8 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
     assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]
     assert seen["keys"][:2] == [1, 1] and seen["let_go"][:2] == [0, 0]
-    assert "launch" in seen["instruments"] and "battery" in seen["instruments"]
+    assert "launch" in seen["instruments"] and "sea" in seen["instruments"]
+    assert seen["space"] == [True, False, False] and seen["gyro"] == [1, 0]  # Space goes on, without the motor; T: damped, none
     assert all(q in seen["forces"][0] for q in ("10 cm of the curtain: 0.2 N", "+680", "−20", "5 Pa", "16%")) and seen["forces"][1:] == [["lift", "pressure"], True]
     assert seen["chosen"] == [["lift", "shear"], "shear"] and seen["forces_gone"]
     assert seen["unknown"][:2] == [0, 0] and "Move every stick" in seen["asked"]
@@ -319,6 +341,20 @@ def test_the_tab_fly(tmp_path, monkeypatch):
     assert "First glide" in seen["lesson"] and "Glided" in seen["judged"] and "asked: at least 14 m" in seen["judged"]
     assert "Mean airspeed" in seen["debrief"] and seen["full"] and not seen["left_full"]
     assert seen["away"] and seen["freed"] and seen["again"]
+
+
+def test_a_second_visit_loads_no_file_again(tmp_path, monkeypatch):
+    """Over http the browser keeps the simulator's files, and the page says so; from a folder (above) it cannot."""
+    visit = _in_tab_fly("""(async () => {
+  const $ = q => document.querySelector(q), until = async f => { for (let k = 0; k < 3000 && !f(); k++) await fetch('README.txt?' + k); }; // (The browser's time stands still only while it loads)
+  location.hash = 'tab=fly'; await until(() => $('[data-say]')); const first = performance.now(); await until(() => /still here/.test($('[data-say]').textContent) || performance.now() > first + 300); const says = $('[data-say]').textContent;
+  $('[data-start]').click(); await until(() => $('.fly.flying'));
+  const keys = async () => (await (await caches.open('feather-sim')).keys()).length; let n = 0; await until(() => { keys().then(q => { n = q; }); return n > 2; });
+  return { says, flying: !!$('.fly.flying'), asked: performance.getEntriesByType('resource').map(r => r.name).filter(n => /feather-sim.*[.]js/.test(n)).length };
+})().catch(e => ({ error: String(e) })).then(out => document.body.append(Object.assign(document.createElement('pre'), { id: 'found', textContent: JSON.stringify(out) })));""", tmp_path, monkeypatch, served=True)
+    first, second = visit(), visit()
+    assert first["flying"] and "Downloads" in first["says"] and first["asked"] > 3
+    assert second["flying"] and "still here" in second["says"] and second["asked"] == 1  # The page's own code
 
 
 def _page_data():
@@ -396,11 +432,11 @@ def test_page_is_one_offline_file(tmp_path, monkeypatch):
     assert shown["designs"]["x"]["note"] == "</script>"
     assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]
     before_scripts = html[: html.index("<script>")]  # What a slow line and a shared link show first
-    line = "A 1.50 m, 70 g electric RC glider, designed for the lowest sink rate"
-    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather</title>" in html and f'name="description" content="{line}"' in html
+    line = "A peak-performance, 1.50 m, 70 g RC motor-glider"
+    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather by Peter Sharpe</title>" in html and f'name="description" content="{line}"' in html
     assert 'property="og:image" content="https://' in before_scripts
     top = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[html.index("<main>") : html.index('<div role="tablist"')])).strip()
-    assert top == f"Feather {line}" and "<a " not in html[html.index("<main>") : html.index('<div role="tablist"')]  # Its name and one line, then the tabs
+    assert top == f"Feather by Peter Sharpe {line}" and "<a " not in html[html.index("<main>") : html.index('<div role="tablist"')]  # Its name and one line, then the tabs
     assert shown["designs"]["x"]["package"]["picture"] is None  # None in the folder
 
 
