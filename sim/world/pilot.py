@@ -899,7 +899,7 @@ def head(parts, at, file="pilot-head.npz"):
         ends = []
         for y, z in ((e[e[:, 2] > top - 0.012][:, 1].max() - 0.002, top - 0.003), (e[np.abs(e[:, 2] - top + 0.020) < 0.004][:, 1].min() + 0.004, top - 0.020)):
             near = k[np.argsort(np.hypot(k[:, 1] - y, k[:, 2] - z) + (np.abs(k[:, 0]) < 0.04))[:8]]
-            ends.append((s * (np.abs(near[:, 0]).mean() + 0.0025), y, z))
+            ends.append((s * (np.abs(near[:, 0]).mean() + 0.0045), y, z))
         temples.append(ends)
     pilot_hair.glasses(parts, at, temples)
     return h, cards

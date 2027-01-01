@@ -99,7 +99,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
             // They shine as one head of hair, not each for itself
             let normal = across.cross(way) * 0.45 + up * 0.55;
             for side in [-1.0, 1.0] {
-                let place = *p + across * (side * half * (1.0 - 0.75 * v * v));
+                let place = *p + across * (side * half * (1.0 - 0.88 * v * v));
                 let small = |v: Vec3, scale: f32| v.to_array().map(|x| (x * scale).clamp(-32767.0, 32767.0).round() as i16);
                 let [x, y, z] = small(place, 32767.0 / 2.0);
                 let n = (normal + across * (side * 0.22)).normalize_or(up).to_array().map(|x| (x * 127.0).round() as i8);

@@ -3,8 +3,9 @@
     python pilot_skin.py <folder with his photos>
 
 Each photo is laid on the model's picture of a face (UV), its light taken out by what an even sky and sun would make of the head's shape, and all are put
-together: the broad tones of all, the fine ones of whichever shows a place best. Photo 77, close by and without his glasses, gives the brows and the eyes'
-surroundings, mirrored for his left half. What the laugh, the glasses, the hair and the clothes have left there is taken out again.
+together: the broad tones of those in soft light, the fine ones of whichever shows a place best. His brows and what is round his eyes come from nine photos at
+once, through his glasses. Then only what must be is changed: gaps, the neck, the inside of the lips, the shadows of the rims; each step was measured by how
+well a face recognizer still knows him, as it is easy to smooth away what makes him himself.
 
 Writes out/pilot-skin.avif (color), pilot-skin-shape.avif (slopes of pores and stubble, and roughness), pilot-cloth.avif (the clothes' folds, from MakeHuman's),
 and adds to out/pilot-head.npz where his hair grows."""
@@ -302,10 +303,10 @@ def brows_and_lids(a, lids):
     hairs = cv2.resize(hairs, (SIDE, SIDE // 3), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     cover = np.zeros((SIDE, SIDE), np.float32)
     cover[: len(hairs)] = np.clip(hairs * 1.25, 0, 1)
-    shade = np.clip(0.25 * blurred(near, 1.8 * UNIT), 0, 1)[..., None]
+    shade = np.clip(0.20 * blurred(near, 1.8 * UNIT), 0, 1)[..., None]
     dark = np.array([0.014, 0.010, 0.008], np.float32)
     a = a * (1 - shade) + shade * np.array([0.055, 0.038, 0.030], np.float32)
-    a = a * (1 - 0.6 * cover[..., None]) + 0.6 * cover[..., None] * dark
+    a = a * (1 - 0.8 * cover[..., None]) + 0.8 * cover[..., None] * dark
     edge = np.zeros((SIDE, SIDE), np.float32)
     for line in lids:
         cv2.polylines(edge, [np.round(line * 8).astype(np.int32)], False, 1, int(1.2 * UNIT), cv2.LINE_AA, 3)
@@ -369,6 +370,8 @@ def mended(a, cover, inside):
         for s in (-1, 1):
             cv2.polylines(line, [np.round(np.array([(240 + s * (240 - x), y) for x, y in q]) * UNIT).astype(np.int32)], False, 255, int(wide * UNIT), cv2.LINE_AA)
     brow = about_his_brows(4)
+    own = about_his_brows(0)[..., None] * 0.35  # A little lighter between the hairs that are drawn over it
+    a = a * (1 - own) + own * np.maximum(a, 0.16 * SKIN)
     line = blurred(line / 255, 0.8 * UNIT) * (1 - about_his_brows(0))
     a = a * (1 - line[..., None]) + blurred(filled(a, line < 0.02), 1.5 * UNIT) * (1 + 0.02 * grain(1.6) + 0.015 * grain(5))[..., None] * line[..., None]
     # The stubble's hairs are gray brown in any light, not golden
@@ -386,6 +389,10 @@ def mended(a, cover, inside):
     edge = np.maximum(edge, 0.5 * blurred(LENSES, 4 * UNIT)[..., None])  # And none about his eyes
     tone = SKIN / light(SKIN) * (1 - dark) + np.array([1.10, 0.99, 0.90], np.float32) * dark
     a = a * (1 - edge) + edge * l * tone
+    # His lips are rose, not orange
+    rose = np.clip(1.3 * blurred(LIPS, 3 * UNIT), 0, 1)[..., None]
+    l = light(a)[..., None]
+    a = a * (1 - 0.75 * rose) + 0.75 * rose * l * np.clip(a / l, (1.28, 0.70, 0.50), (1.62, 0.88, 0.95)) * np.array([1.0, 0.98, 1.12], np.float32)
     # Within the lips, where teeth were, their own red goes on, with its fine furrows
     ring = (cv2.dilate(inner.astype(np.uint8), np.ones((29, 29))) > 0) & ~inner & (np.abs(X - 240) < 30)
     whole = blurred(cv2.dilate(inner.astype(np.uint8), np.ones((9, 9))), 1.3 * UNIT)[..., None]
