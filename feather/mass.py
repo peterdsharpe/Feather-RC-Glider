@@ -58,8 +58,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     adapter = geo.vtail_adapter(params)
     mass_props["vtail_mount"] = point(adapter["mass"], (adapter["x_front"] + adapter["x_back"]) / 2)
     linkages = hw.pushrods_mass if ours else hw.linkages_mass
-    # The rods from the brick to the horns, whose ends, guides and horns are toward the tail (feather/cad: 0.38 of the boom ahead of its end)
-    mass_props["linkages"] = point(linkages, x_tail - (0.38 if ours else 0.5) * (x_tail - x_nose))
+    # The rods from the brick to the horns, whose ends, guides and horns are toward the tail (feather/cad: 0.36 of the boom ahead of its end)
+    mass_props["linkages"] = point(linkages, x_tail - (0.36 if ours else 0.5) * (x_tail - x_nose))
 
     ### Pod: motor, propeller, brick (receiver, ESC and servos), battery and the printed mounts
     ahead = geo.motor_turn(params)[:, 0]  # Along the shaft, which can lean, from where it meets the boom's axis at x_nose

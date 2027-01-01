@@ -21,7 +21,7 @@ SMALL = dict(
 INSIDE = {("le_strip", "dbox"): "sanded to the sheets once it is glued", ("le_strip", "rib"): "as the sheets",
           ("dbox", "rib_cap"): "pressed into the sheet over the spar caps", ("dbox", "rib_joint"): "as the caps",
           ("rib_cap_00", "spar_cap"): "the strip turns from the leaning rib's edge flat onto the spar cap"}
-TO_MEND = ("pod_", "hatch_", "cell_tongue", "brick_lead", "spinner_yoke", "propeller_blade", "vtail_mount", "vtail_strap")  # Parts that do not pass yet: take a name out once it does
+TO_MEND = ("pod_", "hatch_", "cell_tongue", "brick_lead", "spinner_yoke", "propeller_blade")  # Parts that do not pass yet: take a name out once it does
 
 
 def named(name, listed):

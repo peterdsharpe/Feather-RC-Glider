@@ -11,7 +11,7 @@ Each panel is cut from the design's sheet (`params["vtail_sheet_thickness"]`, an
 `vtail_hinge_fraction` of each chord ahead of it. It is placed as the model places it (`geometry.vtail_point`):
 the sheet's mid-plane turned about the hinge line, which crosses the boom's axis at x_tail, by `vtail_incidence`
 and then by `vtail_dihedral`. The panel is cut in two along the hinge line, into the fixed part, with a root tab
-that is glued into the tail adapter, and the ruddervator, hinged by tape over the 0.2 mm gap between them on the outer
+that is glued into the tail adapter, and the ruddervator, its root toed in to clear the other one (`moving_ends`), hinged by tape over the 0.2 mm gap between them on the outer
 face alone (tape on both faces would have to stretch: the surface turns about one of them), its leading edge beveled
 back from that face so that it swings +/- 25 deg about it. A horn printed in PLA, glued on the ruddervator inside the V, its
 hole over the hinge, is pushed and pulled by a carbon rod from its servo in the brick (`pushrod_paths`): both ways, so there is
@@ -21,9 +21,9 @@ against one side of the guides, without play. Its ends are of music wire, bent t
 the front one, squeezed or opened with pliers, sets the length.
 
 The mount is the tail adapter of `geometry.vtail_adapter`: a printed LW-ASA sleeve over the rear end of the boom,
-which stops at the hinge line, with a socket for each panel's root tab, as deep as the tab and as long as the fixed
-part's root chord. The print is only the jig that sets the panels' angles, faired round below and ramped in front so that
-nothing catches grass. The load goes past it in two plies of glass (`strap_paths`): one from each panel's outer face under the
+with a socket for each panel's root tab, as deep as the tab and as long as the fixed
+part's root chord. It is one form of a few smooth faces (`mount_sections`), closed in front by a ramp round the boom so that
+nothing catches grass, and flat behind, just ahead of the ruddervators, whose roots fill most of its wake. The print is only the jig that sets the panels' angles. The load goes past it in two plies of glass (`strap_paths`): one from each panel's outer face under the
 boom to the other's, one from inner face to inner face over it (`strap_margins`).
 
 `parts(params)` returns every part of the tail as `feather.cad.parts` types, in the airplane's frame: the panels' core
@@ -58,10 +58,11 @@ hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the ta
 bevel = hw.vtail_bevel  # Of the ruddervator's leading edge, from the sheet's normal, back from the taped face [deg]
 travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
 gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
-horn_thickness = 1.2  # Spanwise
+horn_thickness = 1.2  # Spanwise: it breaks between its printed layers before its foot comes off the skin
 horn_hole_arm = 8.0  # Of the pushrod, from the hinge axis, normal to the panel: `travel` either way takes 6.8 mm of a servo's stroke
 horn_top = 3.2  # Width of the fin round the hole
-horn_foot = (10.0, 5.0, 0.6)  # Chordwise, spanwise and thick: the face glued to the balsa
+horn_foot = (10.0, 9.0, 0.6)  # Chordwise, spanwise and thick, its corners round (`horn_corner`): as wide as that, a knock breaks the fin before the foot tears the skin off the core (`feather.analysis.horn`)
+horn_corner = 3.5  # Radius: what is left straight in front is wider than the fin
 
 ### Pushrods, in mm
 rod_diameter = 0.7  # Pultruded carbon
@@ -75,7 +76,7 @@ rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judg
 rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
 guide_spacing = 95.0  # The most between guides: what keeps a rod from buckling (`pushrod_loads`)
 guide_bore = 1.0  # Slides on the rod, which leans on one side of it
-last_guide_shift = (1.0, 3.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
+last_guide_shift = (1.0, 2.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
 guide_wall, guide_length = 0.6, 2.5  # Round the bores, and along the boom (judged)
 guide_foot = 1.5  # Half width of a guide's web at the boom's axis, short of the boom's sides (judged)
 servo_stroke = 7.0  # The least of the brick's linear servos, end to end (judged from Spektrum's like ones, 7 to 9 mm: MEASURE it, Buzzard publishes none)
@@ -87,10 +88,12 @@ trim_step = 0.035  # Of the rod, a click of the transmitter's trim: 0.5% of the 
 slot_clearance = hw.vtail_socket_clearance * MM  # Of each socket on the sheet's thickness, total
 glue_ring = 10.0  # Of the epoxy round the boom, along it, at the front of the sleeve alone: warmed, or cut round, it lets go; behind it dry thread takes up the play (judged; `strap_margins`)
 adapter_ramp = 8.0  # Of the fairing ahead of the sockets, down to the boom (judged)
+strap_bend = 4.0  # The least radius that the strap between the panels is bent to, lying in the V (judged)
 
 ### Straps, in mm: one ply each of the wing's glass cloth, its threads along and across the strap (`hardware.glass_ply`)
 strap_lap = hw.vtail_strap_lap * MM  # On each panel past its socket
 strap_edge = 1.0  # Short of the panel's leading edge
+strap_drawn = 0.12  # Its thickness in the CAD, for the eye: the ply is four times thinner
 strap_strength = 0.67 * 440e6  # In tension, threads along it: woven glass at 50% fibre by volume [PC, from memory: check], at 2/3 for a hand layup's 35%, as `hardware.vtail_skins`
 bond_strength = 3e6  # Of epoxy on sanded carbon or glass, pulled or sheared [Pa] (judged, low)
 
@@ -125,9 +128,9 @@ def printed_mass(part: cq.Workplane, density: float) -> float:
     return part.val().Volume() * 1e-9 * density
 
 
-def panel_thickness(params: dict) -> float:
-    """Of each V-tail panel [mm]: the sheet's, with its skins."""
-    return float(geo.vtail_sheet_thickness(params)) * MM
+def panel_thickness(params: dict, y=0.0) -> float:
+    """Of each V-tail panel [mm]: the sheet's, with its skins, `y` [mm] out along the panel: all that it loses on the way to the tip is sanded off its inner face, so that the hinge stays straight."""
+    return float(geo.vtail_sheet_thickness(params, y / (params["vtail_panel_span"] * MM))) * MM
 
 
 def adapter(params: dict) -> dict:
@@ -163,12 +166,25 @@ def root_stations(params: dict):
     Where each panel starts, along its span from the boom axis [mm]: (y_tab, y_fixed, y_moving).
 
     The root tab runs from y_tab, the sleeve's surface, to y_fixed, in its socket; the fixed part of the panel
-    starts at y_fixed; the ruddervator starts at y_moving (`geometry.vtail_moving_root`), far enough out that,
+    starts at y_fixed; the ruddervator's trailing edge starts at y_moving (`moving_ends`), far enough out that,
     deflected `travel` degrees into the V, it clears the plane of symmetry (and so the other ruddervator) by `gap`
     with the chord it has there.
     """
     a = adapter(params)
-    return a["tab_root"], a["tab_tip"], float(geo.vtail_moving_root(params)) * MM
+    return a["tab_root"], a["tab_tip"], moving_ends(params)[1]
+
+
+def moving_ends(params: dict) -> tuple:
+    """Where the ruddervator's root starts along the panel's span [mm], at the hinge and at the trailing edge (`geometry.vtail_moving_ends`): one straight cut between them."""
+    return tuple(float(v) * MM for v in geo.vtail_moving_ends(params))
+
+
+def moving_cut(params: dict, x) -> float:
+    """y [mm] of the ruddervator's root cut at `x` in the panel's flat frame."""
+    ys, x_le, chord = planform(params)
+    y0, y1 = moving_ends(params)
+    x0 = float(hinge_x(params)) + hinge_gap / 2
+    return y0 + (y1 - y0) * (x - x0) / (float(onp.interp(y1, ys, x_le + chord)) - x0)
 
 
 def tab_x(params: dict) -> tuple:
@@ -196,19 +212,33 @@ def horn_hole_z(params: dict) -> float:
 
 def horn_station(params: dict) -> tuple:
     """Where the horn's foot starts on the ruddervator [mm], in the panel's flat frame: (x, y) of its center; behind the
-    bevel."""
-    _, _, y_moving = root_stations(params)
-    y = y_moving + gap + horn_foot[1] / 2
-    return float(hinge_x(params, y)) + max(gap, hinge_gap / 2 + bevel_width(params) + 0.1), y
+    bevel, and as near the boom as the ruddervator's root cut and the fin, past the sockets, allow."""
+    x = float(hinge_x(params)) + max(gap, hinge_gap / 2 + bevel_width(params) + 0.1)
+    return x, max(moving_cut(params, x + horn_foot[0]) + (gap + horn_foot[1]) / 2, root_stations(params)[1] + gap + horn_thickness / 2)
+
+
+def horn_plan(params: dict) -> onp.ndarray:
+    """The outline of the horn's foot [mm], in the panel's flat frame: (N, 2), closed."""
+    (x, y), (length, width, _), r = horn_station(params), horn_foot, horn_corner
+    a = onp.radians(onp.linspace(0, 90, 7))
+    turn = [onp.stack([onp.cos(a + k * onp.pi / 2), onp.sin(a + k * onp.pi / 2)], 1) * r for k in range(4)]
+    middles = [(length - r, width / 2 - r), (r, width / 2 - r), (r, r - width / 2), (length - r, r - width / 2)]
+    points = onp.vstack([arc + m for arc, m in zip(turn, middles)]) + [x, y]
+    return onp.vstack([points, points[:1]])
+
+
+def horn_base(params: dict) -> float:
+    """Z of the ruddervator's inner face under the horn [mm], in the panel's flat frame."""
+    return hinge_z(params) + panel_thickness(params, horn_station(params)[1])
 
 
 def horn_outline(params: dict) -> onp.ndarray:
     """The horn's fin, from the side [mm]: (x aft of the hinge, z in the panel's flat frame). It leans forward, so that its
     hole is over the hinge and moves alike either way."""
-    x0, t = horn_station(params)[0] - float(hinge_x(params)), panel_thickness(params)
+    x0, z = horn_station(params)[0] - float(hinge_x(params)), horn_base(params)
     top = horn_hole_z(params) + 1.6
-    return onp.array([(x0, t / 2), (x0 + horn_foot[0], t / 2), (x0 + horn_foot[0], t / 2 + horn_foot[2]),
-                      (horn_top / 2, top), (-horn_top / 2, top), (-horn_top / 2, top - horn_top), (x0, t / 2 + 2 * horn_foot[2])])
+    return onp.array([(x0, z), (x0 + horn_foot[0], z), (x0 + horn_foot[0], z + horn_foot[2]),
+                      (horn_top / 2, top), (-horn_top / 2, top), (-horn_top / 2, top - horn_top), (x0, z + 2 * horn_foot[2])])
 
 
 def outlines(params: dict) -> dict:
@@ -216,8 +246,7 @@ def outlines(params: dict) -> dict:
     The cut outlines of the right panel in its flat frame [mm], as closed polygons {name: [(x, y), ...]}:
     the fixed part with its root tab, and the ruddervator. Each runs along the hinge, half the gap from it.
 
-    Between the socket's mouth (y_fixed) and the ruddervator's root (y_moving) there is nothing behind the hinge, where the adapter ends too:
-    a corner there would hang loose behind it (until 2026-12-30 it did: 2 to 3% of the panel, which the model's `geometry.make_vtail` still has).
+    The ruddervator's root is toed in (`moving_ends`): it runs on past the fixed part's, behind the adapter, as far as the other ruddervator lets it.
     """
     ys, x_le, chord = planform(params)
     y_tab, y_fixed, y_moving = root_stations(params)
@@ -228,53 +257,61 @@ def outlines(params: dict) -> dict:
     # The root tab is the fixed part's root, carried in to the sleeve's surface
     fixed = [(x_tab[0], y_tab), (h - hinge_gap / 2, y_tab)]
     fixed += [(h - hinge_gap / 2, ys[-1])] + out(y_fixed, x_le)[::-1]
-    ruddervator = [(h + hinge_gap / 2, y_moving), (h + hinge_gap / 2, ys[-1])] + out(y_moving, x_te)[::-1]
+    ruddervator = [(h + hinge_gap / 2, moving_ends(params)[0]), (h + hinge_gap / 2, ys[-1])] + out(y_moving, x_te)[::-1]
     return {"fixed": fixed, "ruddervator": ruddervator}
 
 
 def formed_sections(params: dict, piece: str, layer: str) -> list:
     """
     The closed sections [mm, the right panel's flat frame], (N, 3) each, root to tip, of a panel's `piece` ("fixed", "ruddervator") as it flies, of its `layer`: "core",
-    "outer" or "inner" (the skins, on -Z and +Z; without skins the core is the whole panel). The front edge is a half circle, but the tab's, which stays square in its socket; the
-    ruddervator's front is beveled (`bevel`); its rear is sanded off evenly from both faces over the last `te_taper` to `te_thickness`, and the skins close over that.
+    "outer" or "inner" (the skins, on -Z and +Z; without skins the core is the whole panel). The outer face is flat; a core that thins toward the tip (`panel_thickness`) does so on the
+    inner one. The front edge is a half circle, or the half ellipse `vtail_nose_length` long, sanded before the skins go on, but the tab's, which stays square in its socket; the
+    ruddervator's front is beveled (`bevel`), its root section is the toed-in cut; its rear is sanded off evenly from both faces over the last `te_taper` to `te_thickness`, and the skins close over that.
     """
     ys, x_le, chord = planform(params)
     y_tab, y_fixed, y_moving = root_stations(params)
-    half = panel_thickness(params) / 2
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
     t_skin = skin["thickness"] * MM if skin else 0.0
-    h, out = float(hinge_x(params)), []
+    h, out, long = float(hinge_x(params)), [], params.get("vtail_nose_length")
     a = onp.radians(onp.linspace(-90, 90, 19))
-    square = onp.stack([1 - onp.cos(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a))), onp.sin(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a)))], 1)
-    round_ = onp.stack([1 - onp.cos(a), onp.sin(a)], 1)
-    r = half - t_skin  # Of the core
+    unit = onp.stack([1 - onp.cos(a), onp.sin(a)], 1)  # A half circle; and a square, its points at the same angles
+    square = 1 - onp.cos(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a))), onp.sin(a) / onp.maximum(onp.abs(onp.cos(a)), onp.abs(onp.sin(a)))
+    b = onp.radians(onp.linspace(30 if long else 78, 90, 7))  # Of the nose, as far forward as the skins go: a round one is sanded after them
+    half = lambda y: geo.vtail_sheet_thickness(params, onp.asarray(y) / ys[-1]) * MM / 2  # noqa: E731
     if piece == "fixed":
-        stations = [(y_tab, square), (y_fixed, square), (y_fixed + 1.0, round_)] + [(y, round_) for y in ys[ys > y_fixed + 1.5]]
+        stations = [(y_tab, False), (y_fixed, False), (y_fixed + 1.0, True)] + [(y, True) for y in ys[ys > y_fixed + 1.5]]
     else:
-        stations = [(y, None) for y in onp.r_[y_moving, ys[ys > y_moving]]]
+        stations = [(None, None)] + [(y, None) for y in ys[ys > y_moving]]
     for y, nose in stations:
         if piece == "fixed":
+            H = float(half(y))
+            r, n = H - t_skin, long * MM if long else H
             x0, x1 = float(onp.interp(max(y, y_fixed), ys, x_le)), h - hinge_gap / 2
             if layer == "core":
-                p = onp.vstack([[x0, 0] + nose * [half, half], [[x1, half], [x1, -half]]])
-                p[:, 1] = onp.clip(p[:, 1], -r, r)
+                p = onp.vstack([[x0, 0] + (unit * [n, r] if nose else onp.stack(square, 1) * [H, r]), [[x1, r], [x1, -r]]])
             else:
-                x0 += 0.8 * half if nose is round_ else 0.0  # Sanded away ahead of there
-                p = onp.array([[x0, r], [x0, half], [x1, half], [x1, r]])
+                front = onp.stack([x0 + n * (1 - onp.cos(b)), onp.sin(b)], 1) if nose else onp.stack([onp.linspace(x0, x0 + n, len(b)), onp.ones(len(b))], 1)
+                p = onp.vstack([front * [1, r], [[x1, r], [x1, H]], front[::-1] * [1, H]])
+            y = onp.full(len(p), y)
         else:
-            x0, x1 = h + hinge_gap / 2, float(onp.interp(y, ys, x_le + chord))
+            x0 = h + hinge_gap / 2
+            x1 = float(onp.interp(y_moving if y is None else y, ys, x_le + chord))
             x2, slope = x1 - te_taper, onp.tan(onp.radians(bevel))
-            z_te = te_thickness / 2 if skin else r  # A bare sheet's edge is only rounded off by hand
-            back = lambda z: x0 + (z + half) * slope  # The bevel  # noqa: E731
+            at = lambda x: moving_cut(params, x) if y is None else y  # noqa: B023, E731
+            H2 = float(half(at(x2)))
+            r2, H0 = H2 - t_skin, float(half(at(x0 + bevel_width(params))))
+            r0 = H0 - t_skin
+            z_te = te_thickness / 2 if skin else r2  # A bare sheet's edge is only rounded off by hand
+            back = lambda z: x0 + (z + H0) * slope  # The bevel  # noqa: B023, E731
             if layer == "core":
-                p = onp.array([[back(-r), -r], [x2, -r], [x1, -z_te], [x1, z_te], [x2, r], [back(r), r]])
+                p = onp.array([[back(-r0), -r0], [x2, -r2], [x1, -z_te], [x1, z_te], [x2, r2], [back(r0), r0]])
             else:
-                p = onp.array([[back(r), r], [x2, r], [x1, z_te], [x1, z_te + t_skin], [x2, half], [back(half), half]])
-                if layer == "outer":
-                    p = onp.array([[back(-r), r], [x2, r], [x1, z_te], [x1, z_te + t_skin], [x2, half], [x0, half]])
+                lip = back(r0) if layer == "inner" else back(-r0)  # Of the skin's edge at the bevel, on the core and on its own face
+                p = onp.array([[lip, r0], [x2, r2], [x1, z_te], [x1, z_te + t_skin], [x2, H2], [back(H0) if layer == "inner" else x0, H0]])
+            y = at(p[:, 0]) * onp.ones(len(p))
         if layer == "outer":
             p = p * [1.0, -1.0]
-        out.append(onp.c_[p[:, 0], onp.full(len(p), y), p[:, 1]])
+        out.append(onp.c_[p[:, 0], y, p[:, 1] + half(y) - half(0.0)])  # The outer face at the hinge's height all along
     return out
 
 
@@ -291,18 +328,17 @@ def vtail_panel_flat(params: dict, deflection: float = 0.0) -> cq.Workplane:
     One (right) V-tail panel in its flat frame [mm]: X aft from the root leading edge, Y along the span from
     the boom axis, Z normal to the sheet, toward the inside of the V, with the mid-plane at Z = 0. A compound
     of two solids: the fixed part with its root tab, and the ruddervator, its leading edge beveled,
-    deflected `deflection` [deg] toward +Z. The left panel is its mirror image in Y.
+    deflected `deflection` [deg] toward +Z. The left panel is its mirror image in Y. As thick all over as at the root, its edges square: for the clearances.
     """
     t = panel_thickness(params)
     ys, _, _ = planform(params)
-    _, _, y_moving = root_stations(params)
     plates = {k: cq.Workplane("XY").polyline(v).close().extrude(t / 2, both=True) for k, v in outlines(params).items()}
 
     ### Bevel: a wedge off the ruddervator's leading edge, from nothing at the taped (outer) face
     x, z = float(hinge_x(params)) + hinge_gap / 2, hinge_z(params)
     wedge = cq.Workplane("XZ", origin=(0, ys[-1] + 1, 0)).polyline(
         [(x - 1, z), (x, z), (x + bevel_width(params), z + t), (x + bevel_width(params), z + t + 1), (x - 1, z + t + 1)])
-    ruddervator = plates["ruddervator"].cut(wedge.close().extrude(ys[-1] - y_moving + 2))
+    ruddervator = plates["ruddervator"].cut(wedge.close().extrude(ys[-1] - moving_ends(params)[0] + 2))
     ruddervator = _deflect(ruddervator, params, deflection)
     return cq.Workplane("XY").add(cq.Compound.makeCompound([plates["fixed"].val(), ruddervator.val()]))
 
@@ -313,10 +349,9 @@ def vtail_horn_flat(params: dict, deflection: float = 0.0) -> cq.Workplane:
     with the hole for the pushrod, `horn_hole_arm` from the hinge axis and over it. Deflected with the ruddervator; at
     zero deflection it stands on its foot, as printed. The left horn is its mirror image.
     """
-    t = panel_thickness(params)
     x0, y = horn_station(params)
     length, width, thickness = horn_foot
-    foot = cq.Workplane("XY").box(length, width, thickness, centered=(False, True, False)).translate((x0, y, t / 2))
+    foot = cq.Workplane("XY").box(length, width, thickness, centered=(False, True, False)).edges("|Z").fillet(horn_corner).translate((x0, y, horn_base(params)))
     h = float(hinge_x(params))
     fin = cq.Workplane("XZ", origin=(h, y + horn_thickness / 2, 0)).polyline(horn_outline(params).tolist()).close().extrude(horn_thickness)
     hole = (
@@ -386,13 +421,19 @@ def _ccw(points, mirror: int = 1) -> onp.ndarray:
     return pts if onp.dot(x, onp.roll(y, -1)) - onp.dot(y, onp.roll(x, -1)) > 0 else pts[::-1]
 
 
+def _centroid(outline) -> float:
+    """y [mm] of the centroid of a closed polygon's area."""
+    x, y = onp.array(outline, dtype=float).T
+    cross = x * onp.roll(y, -1) - onp.roll(x, -1) * y
+    return float(onp.sum((y + onp.roll(y, -1)) * cross) / 3 / onp.sum(cross))
+
+
 def bevel_marks(params: dict) -> list:
     """Polylines [mm, flat frame] of the ruddervator's bevel: its leading edge (the hinge, half the gap aft) on the taped
     outer face, and the line on the inner face to which it is sanded (`bevel_width`, as `vtail_panel_flat` cuts it)."""
     ys, _, _ = planform(params)
-    _, _, y_moving = root_stations(params)
     x_le = float(hinge_x(params)) + hinge_gap / 2
-    return [onp.array([(x, y_moving), (x, ys[-1])]) for x in (x_le, x_le + bevel_width(params))]
+    return [onp.array([(x, moving_cut(params, x)), (x, ys[-1])]) for x in (x_le, x_le + bevel_width(params))]
 
 
 def air_moment(params: dict, speed, deflection):
@@ -402,9 +443,9 @@ def air_moment(params: dict, speed, deflection):
     unit of span. It is an upper bound: at these Reynolds numbers NeuralFoil's pressures on a flapped NACA 0003 give 60 to 90%
     of it. The panel's own angle to the flow is left out: in a trimmed glide it is opposite to the deflection, and relieves it.
     """
-    y, y_moving = planform(params)[0], root_stations(params)[2]
-    along = onp.linspace(y_moving, y[-1], 101)
-    c_f = (1 - params["vtail_hinge_fraction"]) * onp.interp(along, y, planform(params)[2])
+    y, (y0, y1) = planform(params)[0], moving_ends(params)
+    along = onp.r_[onp.linspace(y0, y1, 21)[:-1], onp.linspace(y1, y[-1], 101)]
+    c_f = (1 - params["vtail_hinge_fraction"]) * onp.interp(along, y, planform(params)[2]) * onp.clip((along - y0) / max(y1 - y0, 1e-6), 0, 1)
     q = 0.5 * structure.RHO * onp.asarray(speed) ** 2
     return q * hinge_moment_coefficient(params["vtail_hinge_fraction"]) * onp.radians(deflection) * onp.trapezoid(c_f**2, along) * 1e-6
 
@@ -575,7 +616,7 @@ def guide_distances(params: dict) -> onp.ndarray:
 
 def print_front(params: dict) -> float:
     """x of the tail adapter's foremost edge [mm], where its ramp meets the boom: the one that a rule can be laid against."""
-    return adapter(params)["x_front"] - adapter_ramp
+    return _adapter_layout(params)["x_front"] - adapter_ramp
 
 
 def loose_guides(params: dict, slid: float = 0.0) -> list:
@@ -600,7 +641,10 @@ def pushrod_guide(params: dict, x: float, y: float, z: float) -> cq.Workplane:
     body = body.union(plane.polyline([(-y, high), (y, high), (guide_foot, 0), (-guide_foot, 0)]).close().extrude(guide_length))
     body = body.faces("<X").edges().fillet(0.4)
     body = body.cut(pod._boom_bore(params, x0, x0 + guide_length))
-    body = body.intersect(cq.Workplane("XY").box(20, 20, 20, centered=(True, True, False)).translate((x, 0, zb + 0.8)))
+    # Its foot ends where it is still over a line thick beside the boom, and not in two knife edges farther round
+    up, around = onp.linspace(0, high, 400), pod.boom_radius(params, x0) + pod.clearance
+    beside = guide_foot + (y - guide_foot) * up / high - onp.sqrt(onp.clip(around**2 - up**2, 0, None))
+    body = body.intersect(cq.Workplane("XY").box(20, 20, 20, centered=(True, True, False)).translate((x, 0, zb + float(up[onp.argmax(beside > 0.55)]))))
     return body.cut(plane.pushPoints([(y, high), (-y, high)]).circle(guide_bore / 2).extrude(guide_length))
 
 
@@ -666,7 +710,6 @@ def parts(params: dict) -> list:
         sheets += [(params["vtail_skin"], t_skin, rho, -t / 2, diag, "_outer_skin"),
                    (params["vtail_skin"], t_skin, rho, t / 2 - t_skin, diag, "_inner_skin")]
     ys, _, _ = planform(params)
-    _, _, y_moving = root_stations(params)
     h = float(hinge_x(params))
     tape = hinge_tape
     def tape_outline(y0):
@@ -688,19 +731,20 @@ def parts(params: dict) -> list:
                     marks=[m * [1.0, mirror] for m in marks],
                     label=f"V-tail {piece}, {name}" + (f", {suffix[1:].replace('_', ' ')}" if suffix else "")
                     + (f"; bevel its leading edge {bevel:g} deg, back from the outer face" if marks else ""),
+                    mean_thickness=None if suffix else thickness - panel_thickness(params) + panel_thickness(params, _centroid(outline)),
                     formed=[p @ panel_matrix(params, side)[:3, :3].T + panel_matrix(params, side)[:3, 3]
                             for p in formed_sections(params, piece, suffix[1:].split("_")[0] or "core")],
                 ))
         mirror, placement = _flat_placement(params, side, -t / 2 - tape["thickness"])
         out.append(FlatPart(
             name=f"vtail_hinge_tape_{name}", group="hinge", material="tape", thickness=tape["thickness"],
-            density=tape["density"], outline=_ccw(tape_outline(y_moving), mirror), grain=None, mirrored_twin=False,
+            density=tape["density"], outline=_ccw(tape_outline(root_stations(params)[1] + 1.0), mirror), grain=None, mirrored_twin=False,
             frame="airplane", placement=placement, label="Hinge tape, on the outer face only (judged: clear tape)",
         ))
         m = panel_matrix(params, side)
         horn = vtail_horn(params, side)
         bed = onp.eye(4)
-        bed[2, 3] = -t / 2  # The horn's foot on the panel's face, z = t/2 in the flat frame
+        bed[2, 3] = -horn_base(params)  # The horn's foot on the panel's face
         flip = onp.diag([1.0, -1.0, 1.0, 1.0]) if side < 0 else onp.eye(4)
         out.append(SolidPart(
             name=f"vtail_horn_{name}", group="printed", material="PLA", density=_pla_density(), shape=horn,
@@ -709,7 +753,7 @@ def parts(params: dict) -> list:
         ))
     mount = vtail_mount(params)
     bed = onp.eye(4)
-    bed[:3, :3] = [[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]]  # Standing on its closed rear end: x -> -z
+    bed[:3, :3] = [[0.0, 0, 1], [0, 1, 0], [-1, 0, 0]]  # Standing on its flat rear end: x -> -z
     from feather.cad.pod import _transformed  # Here, as pod imports this module
 
     bb = _transformed(mount, bed).BoundingBox()
@@ -753,115 +797,132 @@ def _across(params: dict, x: float, s, face: float) -> onp.ndarray:
 def _adapter_layout(params: dict) -> dict:
     """The adapter's stations and faces [mm]: x_front and x_back of its sockets, the half thickness of a slot and of a socket, and the
     socket's tip along the panel."""
-    a, x_tail = adapter(params), params["x_tail"] * MM
+    a = adapter(params)
     half = (panel_thickness(params) + slot_clearance) / 2
-    return dict(a, x_front=a["x_front"] - gap / 2, x_back=x_tail + gap / 2 + a["wall"], slot=half, socket=half + a["wall"], tip=a["tab_tip"], root=a["tab_root"] - a["wall"])
+    return dict(a, x_front=a["x_front"] - gap / 2, slot=half, socket=half + a["wall"], tip=a["tab_tip"])
 
 
-def _upper_arc(params: dict, x: float, n: int = 25) -> onp.ndarray:
-    """(y, z) [mm] from the boom's axis of the fairing between the two panels' inner faces, across the boom at `x`: an arc from tip to tip of the
-    sockets, tangent to both panels there, or flatter where that would cut into the sleeve."""
-    q = _adapter_layout(params)
-    y, z = _across(params, x, q["tip"], q["socket"])[0]
-    low = max(z - y * onp.tan(onp.radians(params["vtail_dihedral"]) / 2), q["outer_radius"] + 0.05)
-    drop = z - low
-    if drop < 0.1:
-        return onp.stack([onp.linspace(y, -y, n), onp.full(n, z)], axis=1)
-    r = (y**2 + drop**2) / (2 * drop)
-    t = onp.linspace(1, -1, n) * onp.arcsin(min(y / r, 1.0))
-    return onp.stack([r * onp.sin(t), low + r * (1 - onp.cos(t))], axis=1)
+def _meet(p, u, height) -> onp.ndarray:
+    """Where the line through `p` along `u` reaches z = `height`, in the plane across the boom."""
+    return p + u * (height - p[1]) / u[1]
 
 
-def _hull(sections: list) -> onp.ndarray:
-    """The points of the hull [mm] of plane sections across the boom: [(x, [(y, z), ...])]."""
-    return onp.vstack([onp.c_[onp.full(len(p), x), p] for x, p in sections])
+def mount_sections(params: dict, x, wall: float = 0.0) -> dict:
+    """
+    The adapter's outline across the boom at `x` [mm], in (y, z) from its axis, its right half: `below`, from the tip of the socket's outer face, straight to where it meets
+    the sleeve's underside, then the control points of the cubic that rounds it off under the boom; `above`, the control points of the cubic from the tip of the
+    socket's inner face to the bottom of the V: tangent to the panel, and bent to no less than `strap_bend`, or resting on the sleeve where that stands higher. With `wall`, that of its inside, so much smaller.
+    Between its two ends the outline's points run straight: that makes each of its faces one ruled surface. The straps lie on it (`strap_paths`).
+    """
+    q, (i, d) = _adapter_layout(params), onp.radians([params["vtail_incidence"], params["vtail_dihedral"]])
+    r, face = q["outer_radius"] - wall, q["socket"] - wall
+
+    def ends(x):
+        along = onp.array([onp.cos(d), onp.sin(d)])
+        ### Below: the line from the tip to the sleeve, or to the socket's own corner, if that stands out farther
+        tip, corner = _across(params, x, [q["tip"] - wall, q["tab_root"]], -face)
+        reach = onp.hypot(*tip)
+        t = onp.arctan2(tip[1], tip[0]) - onp.arccos(r / reach)
+        touch = r * onp.array([onp.cos(t), onp.sin(t)])
+        if onp.cross(onp.r_[touch - tip, 0], onp.r_[corner - tip, 0])[2] > 0:
+            touch = corner
+        u = (touch - tip) / onp.linalg.norm(touch - tip)
+        bottom = onp.array([0.0, -r])
+        m = _meet(touch, u, -r)
+        below = onp.array([touch, touch + 0.64 * (m - touch), bottom + 0.64 * (m - bottom), bottom])
+        ### Above: an arc tangent to both panels, as low as the bend allows
+        edge = _across(params, x, q["tip"], q["socket"])[0]
+        apex = q["socket"] / onp.cos(i) - (x - params["x_tail"] * MM) * onp.tan(i)
+        low = max(apex / onp.cos(d) + strap_bend * (1 / onp.cos(d) - 1), q["outer_radius"] + 0.05)
+        m, v = _meet(edge, -along, low), onp.array([0.0, low])
+        if onp.linalg.norm(m - edge) < m[0] or m[0] < 0:  # No room for the tangent: the circle through the tip
+            h = edge[1] - low
+            m, reach = onp.array([edge[0] - (edge[0] ** 2 + h**2) / (2 * edge[0]), low]), (0.64, 0.64)
+        else:
+            reach = (0.8, 0.95)
+        if wall:  # Both tangents, a wall lower
+            u = (m - edge) / onp.linalg.norm(m - edge)
+            edge, v = edge + wall * onp.array([-u[1], u[0]]) + wall * u, v - [0, wall]
+            m = _meet(edge, u, v[1])
+        above = onp.array([edge, edge + reach[0] * (m - edge), v + reach[1] * (m - v), v])
+        return tip, below, above
+
+    f = (x - q["x_front"]) / (q["x_back"] - q["x_front"])
+    return {k: (1 - f) * a + f * b for k, a, b in zip(("tip", "below", "above"), ends(q["x_front"]), ends(q["x_back"]))}
 
 
-def _hull_solid(points: onp.ndarray) -> cq.Solid:
-    """The convex solid through `points` [mm]."""
-    from scipy.spatial import ConvexHull
-
-    hull = ConvexHull(points, qhull_options="Qt")
-    middle, faces = points.mean(0), []
-    for tri in hull.simplices:
-        p = points[tri]
-        if onp.dot(onp.cross(p[1] - p[0], p[2] - p[0]), p[0] - middle) < 0:
-            p = p[::-1]
-        faces.append(cq.Face.makeFromWires(cq.Wire.makePolygon([cq.Vector(*v) for v in p], close=True)))
-    return cq.Solid.makeSolid(cq.Shell.makeShell(faces))
+def _bezier(points, t) -> onp.ndarray:
+    """A cubic's points at `t`, by its four control points."""
+    t = onp.atleast_1d(t)[:, None]
+    return sum(c * t**k * (1 - t) ** (3 - k) * p for k, (c, p) in enumerate(zip((1, 3, 3, 1), points)))
 
 
-def _lofted(params, x0, section0, x1, section1) -> cq.Solid:
-    """A ruled solid [mm] between two like polygons across the boom, (y, z) from its axis."""
-    zb = geo.boom_z * MM
-    wires = [cq.Wire.makePolygon([cq.Vector(x, y, zb + z) for y, z in p], close=True) for x, p in ((x0, section0), (x1, section1))]
-    return cq.Solid.makeLoft(wires, ruled=True)
+def _outline_wire(x: float, section: dict) -> cq.Wire:
+    """The closed outline at `x` [mm] of a section as `mount_sections` gives it, both halves: eight edges, from the right socket's mouth on, clockwise from behind."""
+    at = lambda p, side: cq.Vector(x, side * p[0], geo.boom_z * MM + p[1])  # noqa: E731
+    curve = lambda c, side: cq.Edge.makeBezier([at(p, side) for p in c])  # noqa: E731
+    line = lambda a, b, side: cq.Edge.makeLine(at(a, side), at(b, side))  # noqa: E731
+    tip, below, above = section["tip"], section["below"], section["above"]
+    mouth = section.get("mouth")  # A curve there, on the boom
+    right = [curve(mouth, 1) if mouth is not None else line(above[0], tip, 1), curve(section["side"], 1) if "side" in section else line(tip, below[0], 1), curve(below, 1)]
+    left = [curve(below[::-1], -1), curve(section["side"][::-1], -1) if "side" in section else line(below[0], tip, -1), curve(mouth[::-1], -1) if mouth is not None else line(tip, above[0], -1)]
+    return cq.Wire.assembleEdges([*right, *left, curve(above, -1), curve(above[::-1], 1)])
 
 
-def _fairing_sections(params: dict, inside: bool = False) -> list:
-    """The sections [(x, points)] whose hull is the adapter's underside: the sleeve round the boom and the sockets' outer faces, and in
-    front the boom's surface alone; or that of its inside, a wall smaller."""
-    q = _adapter_layout(params)
-    w = q["wall"] if inside else 0.0
-    t = onp.linspace(0, 2 * onp.pi, 37)[:-1]
-    ring = onp.stack([onp.cos(t), onp.sin(t)], axis=1)
-    out = []
-    for x in (q["x_front"], q["x_back"]):
-        right = onp.vstack([_across(params, x, [q["root"], q["tip"]], -q["socket"] + w), _across(params, x, q["tip"], q["socket"])])
-        out.append((x, onp.vstack([ring * (q["outer_radius"] - w), right, right * [-1, 1]])))
-    return [(q["x_front"] - adapter_ramp + 2 * w, ring * (q["bore_radius"] + 0.02 + (0 if inside else 0.05)))] + out
+def _ring_section(params: dict, r: float) -> dict:
+    """A circle round the boom, divided as the outline of `mount_sections` at the sockets' front is: what the ramp closes to."""
+    d = onp.radians(params["vtail_dihedral"])
+
+    def arc(t0, t1):
+        k = 4 / 3 * onp.tan((t1 - t0) / 4)
+        (a, da), (b, db) = ((r * onp.array([onp.cos(t), onp.sin(t)]), r * k * onp.array([-onp.sin(t), onp.cos(t)])) for t in (t0, t1))
+        return onp.array([a, a + da, b - db, b])
+
+    return dict(above=arc(d + 0.25, onp.pi / 2), mouth=arc(d + 0.25, d - 0.25), side=arc(d - 0.25, -onp.pi / 4), below=arc(-onp.pi / 4, -onp.pi / 2), tip=None)
 
 
 def vtail_mount(params: dict) -> cq.Workplane:
     """
-    The tail adapter in geometry axes [mm] (`geometry.vtail_adapter`): a sleeve over the rear end of the boom, its
-    bore stopping at the boom's end, x_tail, and closed behind it, with a socket for each panel's root tab (at the
-    panel's dihedral and incidence). A skin as thick as its walls rounds it off below, from socket to socket under the boom, and
-    in front, down to the boom; another fills the V between the sockets with an arc, so that the straps lie without a sharp corner.
+    The tail adapter in geometry axes [mm] (`geometry.vtail_adapter`): a sleeve over the rear end of the boom, open behind, where the boom's end stands out of it up to
+    the hinge line, with a socket for each panel's root tab (at the panel's dihedral and incidence), open behind too. One skin round them all, a wall thick
+    (`mount_sections`): under the boom from socket to socket, and between them an arc on which the strap lies without a sharp corner; in front it closes to the boom.
+    Its rear face is flat: it stands on it on the printer, and a boat-tail would weigh more than its drag is worth (`feather.review.tail`).
     """
     q = _adapter_layout(params)
-    x_front, x_back, w, tip = q["x_front"], q["x_back"], q["wall"], q["tip"]
-    x_tail, zb = params["x_tail"] * MM, geo.boom_z * MM
-    x_tab = tab_x(params)
-    up = onp.array([0, 0, zb])
+    x0, x1, w, tip = q["x_front"], q["x_back"], q["wall"], q["tip"]
+    zb, x_tab, ramp = geo.boom_z * MM, tab_x(params), x0 - adapter_ramp
 
-    def slab(s0, s1, n0, n1, a=x_front, b=x_back):
-        """Between two stations along the right panel's span and two faces off its mid-plane, from x = a to b."""
-        ends = [onp.vstack([_across(params, x, [s0, s1], n0), _across(params, x, [s1, s0], n1)]) for x in (a, b)]
-        return cq.Workplane().add(_lofted(params, a, ends[0], b, ends[1]))
+    def loft(*wires):
+        return cq.Workplane().add(cq.Solid.makeLoft(list(wires), ruled=True))
 
-    def both(shape):
-        return shape.union(shape.mirror("XZ"))
+    def slab(s0, s1, n, a, b):
+        """Between two stations along the right panel's span, `n` off its mid-plane either way, from x = a to b."""
+        wires = [cq.Wire.makePolygon([cq.Vector(x, y, zb + z) for y, z in onp.vstack([_across(params, x, [s0, s1], -n), _across(params, x, [s1, s0], n)])], close=True) for x in (a, b)]
+        return loft(*wires)
 
-    outside = cq.Workplane().add(_hull_solid(_hull(_fairing_sections(params)) + up))
-    skin = outside.cut(cq.Workplane().add(_hull_solid(_hull(_fairing_sections(params, inside=True)) + up)))
-    for side in (1, -1):  # Only what lies outside both panels
-        above = slab(0, 40, -q["slot"], 60, x_front - adapter_ramp - 1, x_back + 1)
-        skin = skin.cut(above if side > 0 else above.mirror("XZ"))
-    ### The sockets: their cheeks run on in to the sleeve
-    sockets = slab(-3, tip, -q["socket"], q["socket"]).cut(slab(-4, q["root"], -q["slot"], q["slot"], x_front - 1, x_back - w))
-    sockets = both(sockets).intersect(outside)
-    ### The arc between the panels, closed behind, and ramped down to the boom in front
-    def valley(x, drop):
-        low = _across(params, x, 0.0, q["socket"])[0]  # On the cheeks' inner planes, which meet in the plane of symmetry
-        z = max(low[1] - low[0] * onp.tan(onp.radians(params["vtail_dihedral"])), -q["bore_radius"])
-        return onp.vstack([_upper_arc(params, x), [(0.0, z)]]) - [0, drop]
+    def body(wall, a, b, r, x_ring):
+        """The outline's solid from x = a to b, and ahead of it the ramp, down to a circle of radius r at `x_ring`. In pieces along x, which changes no surface: a mesh of one long
+        twisted face cuts its corners, by a third of a wall."""
+        wires = [_outline_wire(x, mount_sections(params, x, wall)) for x in onp.linspace(a, b, 9)]
+        return loft(_outline_wire(x_ring, _ring_section(params, r)), wires[0]), loft(*wires)
 
-    def nose(r):  # On the boom, ahead of it
-        t = onp.radians(onp.linspace(70, -70, 25))
-        return onp.vstack([onp.stack([r * onp.sin(t), r * onp.cos(t)], axis=1), [(0.0, 0.0)]])
+    def cylinder(r, a, b):
+        return cq.Workplane("YZ", origin=(a, 0, zb)).circle(r).extrude(b - a)
 
-    top = cq.Workplane().add(_lofted(params, x_front, valley(x_front, 0), x_back, valley(x_back, 0)))
-    top = top.union(cq.Workplane().add(_lofted(params, x_front - adapter_ramp, nose(q["bore_radius"] + 0.07), x_front, valley(x_front, 0))))
-    top = top.cut(cq.Workplane().add(_lofted(params, x_front, valley(x_front, w), x_back - w, valley(x_back - w, w))))
-    top = top.cut(cq.Workplane().add(_lofted(params, x_front - adapter_ramp, nose(q["bore_radius"] - w), x_front, valley(x_front, w))))
-    sleeve = cq.Workplane("YZ", origin=(x_front, 0, zb)).circle(q["outer_radius"]).extrude(x_back - x_front)
-    mount = sleeve.union(skin).union(sockets).union(top)
+    nose, main = body(0.0, x0, x1, q["outer_radius"], ramp)
+    hollow_nose, _ = body(1.6 * w, x0, x1, q["bore_radius"] - 0.1, ramp + w)  # A wall square to the ramp, which slopes by some 50 deg
+    _, hollow = body(w, x0, x1 - w, q["bore_radius"], ramp)
+    ### The hollow less what stands in it: the sleeve, and the sockets with their front walls
+    inside = cylinder(q["outer_radius"], x0, x1)
+    for side in (1, -1):
+        socket = slab(q["tab_root"] - w, tip + 1, q["socket"], x0, x1)
+        inside = inside.union(socket if side > 0 else socket.mirror("XZ"))
+    mount = nose.cut(hollow_nose).union(main.cut(hollow.cut(inside)))
     ### The slots, in the panel's flat frame, and the boom's bore
     slot = cq.Workplane("XY").box(x_tab[1] - x_tab[0] + gap, 40, 2 * q["slot"], centered=(False, False, True)).translate((x_tab[0] - gap / 2, q["tab_root"], 0))
     for side in (1, -1):
         mount = mount.cut(panel_to_geometry(slot, params, side))
-    return mount.cut(cq.Workplane("YZ", origin=(x_front - 20, 0, zb)).circle(q["bore_radius"]).extrude(x_tail - x_front + 20))
+    return mount.cut(cylinder(q["bore_radius"], ramp - 1, x1 + 1)).clean()
 
 
 def strap_stations(params: dict) -> tuple:
@@ -874,23 +935,10 @@ def strap_paths(params: dict, x: float) -> dict:
     The straps' runs across the boom at `x`, {"outer", "inner"}: (N, 2) of (y, z) [mm] from the boom's axis, from the right panel to the
     left: over `strap_lap` of its face, the socket's cheek, then round under the sleeve, or along the arc between the panels.
     """
-    from scipy.spatial import ConvexHull
-
-    q, t = _adapter_layout(params), panel_thickness(params) / 2
+    q, t, section = _adapter_layout(params), panel_thickness(params) / 2, mount_sections(params, x)
     lap = [q["tip"] + strap_lap, q["tip"] + 0.8]
-    ### The underside's section at x: the hull of every line between its sections (`_fairing_sections`)
-    points = []
-    sections = _fairing_sections(params)
-    for (xa, a), (xb, b) in ((sections[0], sections[2]), (sections[1], sections[2])):
-        f = (x - xa) / (xb - xa)
-        points.append(((1 - f) * a[:, None] + f * b[None]).reshape(-1, 2))
-    points = onp.vstack(points)
-    hull = points[ConvexHull(points).vertices]  # Counterclockwise
-    tip = _across(params, x, q["tip"], -q["socket"])[0]
-    k, end = (int(onp.argmin(onp.linalg.norm(hull - p, axis=1))) for p in (tip * [-1, 1], tip))
-    under = hull[onp.arange(k, k + (end - k) % len(hull) + 1) % len(hull)][::-1]  # From the right socket's tip down and round to the left's
-    f = (x - q["x_front"]) / (q["x_back"] - q["x_front"])
-    arc = (1 - f) * _upper_arc(params, q["x_front"]) + f * _upper_arc(params, q["x_back"])
+    u = onp.linspace(0, 1, 13)
+    under, arc = (onp.vstack([half, half[-2::-1] * [-1, 1]]) for half in (onp.vstack([section["tip"], _bezier(section["below"], u)]), _bezier(section["above"], u)))
     out = {}
     for name, face, middle in (("outer", -t, under), ("inner", t, arc)):
         ends = _across(params, x, lap, face)
@@ -899,8 +947,8 @@ def strap_paths(params: dict, x: float) -> dict:
 
 
 def straps(params: dict) -> dict:
-    """The two straps {name: (shape, area)} [mm, mm^2], each drawn 0.1 mm thick on what it lies on."""
-    thick, x = 0.1, onp.linspace(*strap_stations(params), 7)
+    """The two straps {name: (shape, area)} [mm, mm^2], each drawn `strap_drawn` thick on what it lies on."""
+    thick, x = strap_drawn, onp.linspace(*strap_stations(params), 7)
     u, out = onp.linspace(0, 1, 41), {}
     for name in ("outer", "inner"):
         rings, lengths = [], []
@@ -996,12 +1044,10 @@ def templates(params: dict, out_dir: Path = Path("build/cad/templates")) -> list
     out_dir.mkdir(parents=True, exist_ok=True)
     _, y_fixed, _ = root_stations(params)
     x_tab = tab_x(params)
-    (x_horn, y_horn), (length, width, _) = horn_station(params), horn_foot
     cuts = list(outlines(params).values())
     marks = {
         "socket": [(x_tab[0], y_fixed), (x_tab[1], y_fixed)],
-        "horn": [(x_horn, y_horn - width / 2), (x_horn + length, y_horn - width / 2),
-                 (x_horn + length, y_horn + width / 2), (x_horn, y_horn + width / 2), (x_horn, y_horn - width / 2)],
+        "horn": [tuple(map(float, p)) for p in horn_plan(params)],
     }
     note = f"Feather V-tail panel, right (left: turn over), 1:1 [mm]: {geo.vtail_sheet_text(params)}"
 

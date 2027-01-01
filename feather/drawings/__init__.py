@@ -1209,7 +1209,8 @@ def sheet_vtail(params, perf, ctx):
     page = Page("V-tail panel, full size", size, "1:1")
     s = 1 / IN
     t = tail.panel_thickness(params)
-    page.heading(f"V-tail panel at 1:1 (right; the left is its mirror image): {t:.2f} mm thick",
+    t_tip = tail.panel_thickness(params, tail.planform(params)[0][-1])
+    page.heading(f"V-tail panel at 1:1 (right; the left is its mirror image): {t:.2f} mm thick" + ("" if t - t_tip < 0.01 else f" at the boom's axis, {t_tip:.2f} at the tip"),
                  "Panel's flat frame: X aft from the root LE (down the sheet), Y along the span from the boom's axis (right).\n"
                  f"Sheet: {geo.vtail_sheet_text(params)}. Hinge: tape on the outer face only.")
     o = np.array([EDGE + 0.55, page.top - 1.2 + s * pts[:, 0].min()])  # Under the breakpoints' Y, and those under the heading
@@ -1224,10 +1225,10 @@ def sheet_vtail(params, perf, ctx):
     page.line([P(h, 0), P(h, ys[-1] + 3)], lw=THIN, ls=(0, (8, 2, 1, 2)), zorder=5)
     page.text(P(h, ys[-1] + 4), "hinge", va="center", size=FONT - 1)
     y_tab, y_fixed, y_moving = tail.root_stations(params)
-    hx, hy = tail.horn_station(params)
+    y_hinge, _ = tail.moving_ends(params)
+    hx, hy = tail.horn_station(params)  # hx is where the foot starts, aft of the hinge
     fx, fy, _ = tail.horn_foot
-    page.polygon(P(np.array([hx, hx + fx, hx + fx, hx]),  # hx is where the foot starts, aft of the hinge
-                   np.array([hy - fy / 2, hy - fy / 2, hy + fy / 2, hy + fy / 2])), fill="#999999", lw=THIN, zorder=6)
+    page.polygon(P(*tail.horn_plan(params).T), fill="#999999", lw=THIN, zorder=6)
     horn = f"horn foot {fx:g} x {fy:g}; its hole, {tail.horn_hole_diameter:g} dia,\nis over the hinge, {tail.horn_hole_arm:g} from the taped outer face"
     at = P(xmax + 5, hy + 10)  # Under the panel, however slim that is; the taper's beside it
     page.leader(P(hx + fx / 2, hy), at, horn)
@@ -1235,15 +1236,16 @@ def sheet_vtail(params, perf, ctx):
     y_strap = y_fixed + tail.strap_lap
     page.line(P(np.array([x_strap[0], x_strap[0], x_strap[1], x_strap[1]]), np.array([y_fixed, y_strap, y_strap, y_fixed])), color="#2080a0", lw=1.0, ls=(0, (4, 2)), zorder=6)
     page.leader(P(x_strap[0] + 6, y_strap), P(x_strap[0] + 4, y_strap + 14), f"glass straps, both faces:\nto Y {y_strap:.1f}")
-    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand the front edges and tips round; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
+    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand the front edges and tips round; not the tab's" if not params.get("vtail_nose_length") else f"core's front edge sanded to a half ellipse {params['vtail_nose_length'] * MM:g} long,\nbefore the skins; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
     skinned = hw.vtail_skins.get(params.get("vtail_skin")) is not None
     if skinned:  # The core's taper, before the skins: from the hinge, as the blank's other edges are cut off later
         a, b = tail.taper_line(params)
+        thick = f"{params['vtail_sheet_thickness'] * MM:.1f} thick" if t - t_tip < 0.01 else "its full thickness"
         page.line(P([h + a, h + b], [y_moving, ys[-1]]), color="#b03030", lw=THIN * 1.5, ls=(0, (6, 2)), zorder=6)
         at = at + [CHAR * max(map(len, horn.split("\n"))) + 0.4, 0]
         y_t = (at[0] - 0.15 - o[0]) / s
         page.leader(P(h + float(np.interp(y_t, [y_moving, ys[-1]], [a, b])), y_t), at,
-                    f"core sanded, before the skins, from {t - 2 * hw.vtail_skins[params['vtail_skin']]['thickness'] * MM:.1f} thick at this line\nto {tail.te_thickness:g} at the edge; the line is behind the hinge by {a:.1f}"
+                    f"core sanded, before the skins, from {thick} at this line\nto {tail.te_thickness:g} at the edge; the line is behind the hinge by {a:.1f}"
                     + ("" if abs(a - b) < 0.05 else f"\nat the ruddervator's root, {b:.1f} at the tip"))
     page.dimension(P(xmax, y_tab), P(xmax, ys[-1]), -1.25, f"{ys[-1] - y_tab:.1f}", text_side=1)
     page.dimension(P(np.interp(y_moving, ys, x_le), y_moving), P(np.interp(y_moving, ys, x_le + chord), y_moving),
@@ -1258,12 +1260,12 @@ def sheet_vtail(params, perf, ctx):
     tab = np.asarray(out["fixed"], float)[:, 0]  # The piece as cut, as the bill has it: from its front, short of the hinge's gap
     page.dimension(P(tab.min(), y_tab), P(tab.max(), y_tab), -0.15, f"{np.ptp(tab):.1f}")
     x_name = -np.inf
-    for yy, name in ((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root")):
+    for yy, name in ((y_tab, "tab root"), (y_fixed, "fixed root"), (y_moving, "ruddervator root, rear")):
         page.line([P(pts[:, 0].min() - 4, yy), P(xmax + 4, yy)], color=DIM, lw=THIN, ls=(0, (2, 2)))
         x_name = max(P(0, yy)[0], x_name + 0.12)  # Beside its neighbour, where their lines are closer than their letters are high
         page.text((x_name, P(xmax + 5, yy)[1]), name, rotation=90, ha="center", va="top", size=FONT - 1.5, zorder=6, bbox=dict(fc="w", ec="none", pad=0.3))  # Under the panel, at its line's foot
     a = tail.adapter(params)
-    rows = [["tab root / fixed root / ruddervator root, Y", f"{y_tab:.2f} / {y_fixed:.2f} / {y_moving:.2f}"],
+    rows = [["tab root / fixed root, Y", f"{y_tab:.2f} / {y_fixed:.2f}"], ["ruddervator root, Y: at the hinge / at the rear", f"{y_hinge:.2f} / {y_moving:.2f}"],
             ["hinge gap", f"{tail.hinge_gap:g}"], ["bevel, back from the outer face", f"{tail.bevel:g} deg, {tail.bevel_width(params):.2f} at the inner"],
             ["travel", f"+/- {tail.travel:g} deg"],
             *([["blank over the outline: front, root, tip / trailing edge", f"{tail.blank_margin:g} / 0"]] if skinned else []),

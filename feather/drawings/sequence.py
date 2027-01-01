@@ -14,6 +14,7 @@ from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
 from feather import repairs, structure
+from feather.analysis.horn import PULL_TEST
 from feather.cad import bom, builtup, jig, nesting, pod, tail, wing_mount
 
 MM = 1e3
@@ -599,12 +600,15 @@ def _tail_skins(params, sheets) -> list:
     a, b = tail.taper_line(params)
     back = f"{a:.1f} mm" if abs(a - b) < 0.05 else f"{a:.1f} (root) to {b:.1f} mm (tip)"
     epoxy = (skin["areal_density"] - dry) / dry
+    tip, long = params.get("vtail_tip_sheet_thickness", params["vtail_sheet_thickness"]) * MM, params.get("vtail_nose_length")
     return [f"Cut a {thick:.2g} mm {core} blank for each panel, its rear edge ON the outline's trailing edge, {tail.blank_margin:g} mm over the outline at the front, the root and the tip. Draw the hinge line on it. Two more, for spares.",
             f"Sand the core's rear from both faces, evenly, from a line {back} behind the hinge line to the edge ({_sheet(sheets, 'V-tail panel, full size')}), the block on a strip of tape at the line. Pass: {tail.te_thickness:g} mm thick at the edge.",
+            *([f"Sand the core thinner from the boom's axis, {thick:.2g} mm, to the tip, {tip:.2g}, all off its inner face: the block rides on two strips that taper so, one at the front edge and one behind, and the outer face lies flat on the board. Pass: within 0.1 mm at the root, the middle and the tip."] if tip < thick else []),
+            *([f"Sand the core's front edge from both faces to a half ellipse {long * MM:.0f} mm long. Pass: it fits a card cut to it."] if long else []),
             f"Cut two plies of {bom.cloth(name)} for each blank, on the bias (threads at +-45 deg to the hinge), {tail.blank_margin:g} mm over its rear edge.",
             f"Wet each ply on a waxed Mylar sheet with laminating epoxy: weigh the cloth, mix {epoxy:.1f} times that, and blot the rest.",
             "Lay the core between two plies, both faces at once, so that it stays flat. Put it between two flat boards that end at the taper's line, soft foam over and under the taper.",
-            f"Load the boards evenly with {tail.LAYUP_PRESSURE * np.prod(tail.blank(params)) * 1e-6 / hw.g:.0f} kg a panel, overnight; with boards for one, four nights with the spares. Peel it and weigh it. Pass: {(hw.vtail_cores[core]['density'] * params['vtail_sheet_thickness'] + 2 * skin['areal_density']) * 1e3:.0f} g/m^2; much more, and it was too wet.",
+            f"Load the boards evenly with {tail.LAYUP_PRESSURE * np.prod(tail.blank(params)) * 1e-6 / hw.g:.0f} kg a panel, overnight; with boards for one, four nights with the spares. Peel it and weigh it. Pass: {(hw.vtail_cores[core]['density'] * geo.vtail_core_thickness(params, 0.5) + 2 * skin['areal_density']) * 1e3:.0f} g/m^2; much more, and it was too wet.",
             f"Trim the skins to the core at the trailing edge, and take no more off there. Pass: {tail.te_thickness + 2 * skin['thickness'] * MM:.2f} mm thick."]
 
 
@@ -787,7 +791,7 @@ def print_settings(params, perf=None) -> list:
                wing_mount="standing on its nose; walls of two lines, the posts and the web between them solid; 5 mm brim, no supports",
                pod_shell_bottom="standing on its nose edge; one line, no infill, no floor or roof; 5 mm brim",
                pod_shell_top="as the bottom half", pod_tail_cone="on its wide end; one line; 5 mm brim", pod_hatch="on its front edge; one line; 5 mm brim",
-               vtail_mount=f"standing on its closed rear end; walls of one line, no infill, its hollows left empty, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid",
+               vtail_mount=f"standing on its flat rear end; walls of one line, no infill, its hollows left empty, its walls {tail.adapter(params)['wall']:.1f} mm", vtail_horn="on its foot; solid",
                pushrod_guide="standing on their rear faces, in a row, front to rear; solid")
     if not pod.has_spar_tube(params):
         how["root_block"] = "on its right end; solid, as its dummy (jig/)"
@@ -840,6 +844,7 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
     seat = len(wing) + PARTS.index("Balance, then glue the wing's mount") - len(WING_PARTS) + 1
     b, m, loose = balance(params), wing_mount.layout(params), tail.loose_guides(params, GLUE_ROOM)
     fore, aft = b["slide"]
+    toed = tail.moving_ends(params)
     ring = [(tail.adapter(params)["x_front"] - params["x_tail"] * MM) * -1 - k for k in (tail.glue_ring, 0)]  # The tail adapter's glue, ahead of the boom's end [mm]
     out = wing
     out.append(("Pod and boom", [
@@ -864,17 +869,20 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
     out.append(("Tail, hinges and horns", [
         *_tail_skins(params, sheets),
         f"Cut the panels out (templates/, or {_sheet(sheets, 'V-tail panel, full size')}, 1:1), and part them at the hinge.",
+        f"Check each ruddervator's slanting root: {toed[0]:.1f} mm from the boom's axis at the hinge, {toed[1]:.1f} at the trailing edge. Pass: within 0.3 mm. Farther out does no harm; farther in, the two can meet.",
         f"Bevel the ruddervator's leading edge {tail.bevel:g} deg back from its OUTER face. Pass: {tail.bevel_width(params):.1f} mm at the inner one.",
-        "Sand the panels' front edges to a half circle, but not the tabs', and the tips until no longer sharp. Leave the trailing edges, but for whiskers.",
+        ("Trim the skins at the front edge, and round it lightly" if params.get("vtail_nose_length") else "Sand the panels' front edges to a half circle") + ", but not the tabs', and the tips until no longer sharp. Leave the trailing edges, but for whiskers.",
         "Wipe thin epoxy on the bare foam, the bevels' too, the panels apart, before any tape. Overnight. Pass: no drop stands on the hinge's edges.",
         f"Lay both pieces outer face up, {tail.hinge_gap:g} mm apart, and tape them there, on that face only. Pass: the ruddervator falls freely {tail.travel:g} deg either way.",
         f"Drill the horns' holes to {tail.horn_hole_diameter:g} mm. Pass: the wire turns in them without shake.",
-        "Abrade the horns' feet and the skin under them with 240 paper. Glue them with slow epoxy on the inner faces (inside the V), their foot just behind the bevel, the hole over the hinge. Overnight.",
-        *([f"Pull each horn by a loop of thread through its hole, along the rod's line, with {tail.servo_test_load(params, perf):.0f} g forward, then aft, its panel held flat: the servos' test load. Pass: it does not move."] if perf and "dive_speed" in perf else []),
+        "Abrade the horns' feet and the skin under them with 240 paper, until both are dull, no more.",
+        "Glue the horns with slow epoxy on the inner faces (inside the V), their foot just behind the bevel, the hole over the hinge. Pass: a thin bead comes out all round. Overnight.",
+        f"Pull each horn by a loop of thread through its hole, its panel held flat: {PULL_TEST['rod']} g along the rod's line, forward, then aft; then {PULL_TEST['side']} g to either side. Pass: nothing moves or ticks.",
         f"Do the last sanding now, before the tail is glued: make the panels' faces and the print dull, {tail.strap_lap:.0f} mm past the sockets, and the panels' tabs.",
         "Glue the panels' tabs into the adapter's sockets with slow epoxy: the print sets their angles. Overnight.",
         f"Screw the wing on as in step {seat}.1. Turn it level with the brick's tray, and tape its mount to the boom so.",
-        "Slip the adapter on the boom, its end at the bore's bottom, and turn it. Pass: seen from behind, both panels stand alike to the wing.",
+        f"Slip the adapter on the boom until the boom stands {tail.gap / 2:g} mm out of its rear face, and turn it. Pass: seen from behind, both panels stand alike to the wing.",
+        "Push both ruddervators to full throw into the V. Pass: 1 mm or more between their roots. If not, shave the slanting edges with a sharp knife.",
         f"Mark its place on the boom, and take it off. Wind dry sewing thread on the boom's last {ring[0] - 3:.0f} mm, in open turns. Pass: the adapter goes on snug, and does not rock.",
         f"Brush slow epoxy round the boom from {ring[0]:.0f} to {ring[1]:.0f} mm ahead of its end, no more, so that the adapter can come off again. Push it on, turning, to its marks, and sight it as before. Overnight.",
         "Sight the tail again, the ring cured, the wing level with the tray. Pass: both panels stand alike to the wing. If not, warm the ring until it lets go, turn the adapter, and glue it again.",

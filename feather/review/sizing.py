@@ -214,9 +214,12 @@ def _prices() -> dict:
 
 
 def _parts(params: dict, perf: dict, page: dict, along: dict, boom: dict, saved: dict) -> list:
+    from feather import review
+    from feather.analysis import horn
     from feather.cad import tail
 
     pk, L, price = page["package"], page["package"]["limits"], _prices()
+    horns = (review.saved("tail", params) or {}).get("ways", {}).get("foot", {}).get("fails")
     margins, sv = page["construction"]["members"]["margins"], constructions.settings_of(params)
     grams = lambda *names: 1e3 * sum(q["mass"] for q in page["mass"]["parts"] if q["name"] in names)  # noqa: E731
     bought = lambda *names: sum(r["mass_total_g"] for r in pk["bom"] if r["use"] == "flown" and r["parts"].startswith(names))  # Of the CAD  # noqa: E731
@@ -281,6 +284,9 @@ def _parts(params: dict, perf: dict, page: dict, along: dict, boom: dict, saved:
         ("Pushrods", f"carbon rod, {tail.rod_diameter:.1f} mm, guides at most {tail.guide_spacing:.0f} mm apart", grams("linkages"), [
             A(f"Full throw at {VD:.1f} m/s, times 1.5", "buckles between guides", "strength", hw.ultimate_factor * (link["dive_full"] + link["friction"]) / link["buckling"]),
             A(lap, "the tail flutters", "stiffness", saved["needed"][f"{required:.2f}"] / saved["rod"])], None, f"a finger buckles one at {hand['rod']:.0f} g", None),
+        *([("Horns, on the tail’s skin", f"printed PLA, a foot of {tail.horn_foot[0]:.0f} × {tail.horn_foot[1]:.0f} mm in epoxy", None, [
+            A("A knock that breaks its fin", "its foot tears the foam under the skin", "handling", horns["knock"]["fin"] / horns["knock"]["foam"]),
+            A(f"A stalled servo, {horn.SERVO_STALL:.0f} N", "its foot tears the foam under the skin", "strength", horn.SERVO_STALL / min(v["foam"] for k, v in horns.items() if k.startswith("rod")))], None, "a narrower foot tears before the fin breaks", None)] if horns else []),
         ("Pod’s shell", f"printed PLA, {mm(hw.pod_shell_thickness, 1)}", grams("pod_shell"), [], "made", "one line of the printer’s nozzle", None),
         ("Ballast", "none", 0.0, [], None, None, None),
     ]

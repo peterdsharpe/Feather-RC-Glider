@@ -170,7 +170,7 @@ def _sanded(params, part):
     t, skin = tail.panel_thickness(params), hw.vtail_skins.get(params.get("vtail_skin"))
     t_skin = skin["thickness"] * 1e3 if skin else 0.0
     core, slope = t - 2 * t_skin, onp.tan(onp.radians(tail.bevel))
-    _, y_fixed, y_moving = tail.root_stations(params)
+    _, y_fixed, _ = tail.root_stations(params)
     fixed = "_fixed_" in part.name
     if part.group == "vtail_skin":
         section = part.thickness * (0.4 * t if fixed else slope * t_skin if "_outer" in part.name else slope * core)
@@ -178,7 +178,7 @@ def _sanded(params, part):
         section = (2 - onp.pi / 2) * (t / 2) ** 2
     else:
         section = slope * core * (core / 2 + t_skin) + (tail.te_taper * (core - tail.te_thickness) / 2 if skin else 0.0)
-    return section * (params["vtail_panel_span"] * 1e3 - (y_fixed if fixed else y_moving))
+    return section * (params["vtail_panel_span"] * 1e3 - (y_fixed if fixed else tail.moving_ends(params)[1 if skin else 0]))
 
 
 def test_parts_are_valid(design):
@@ -196,7 +196,7 @@ def test_parts_are_valid(design):
             if part.formed is None:
                 assert shape.Volume() == pytest.approx(part.area() * part.thickness, rel=1e-6), part.name
             else:  # A panel's, its edges sanded
-                assert shape.Volume() == pytest.approx(part.area() * part.thickness - _sanded(params, part), rel=0.01), part.name
+                assert shape.Volume() == pytest.approx(part.mass() / part.density * 1e9 - _sanded(params, part), rel=0.01), part.name
         elif isinstance(part, StockPart):
             assert min(part.section) > 0 and part.length() > 0, part.name
         else:
@@ -815,7 +815,7 @@ def test_print_placements(design):
             bed = assembly.move(assembly.part_shape(part), m)
             assert bed.BoundingBox().zmin == pytest.approx(0, abs=1e-6), part.name
     horn = {p.name: p for p in parts}["vtail_horn_right"]
-    flat = tail.vtail_horn_flat(params).val().translate(cq.Vector(0, 0, -tail.panel_thickness(params) / 2))
+    flat = tail.vtail_horn_flat(params).val().translate(cq.Vector(0, 0, -tail.horn_base(params)))
     on_bed = assembly.move(horn.shape.val(), horn.print_placement)
     assert on_bed.cut(flat).Volume() < 1e-3 * flat.Volume()
 

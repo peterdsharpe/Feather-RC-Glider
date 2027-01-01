@@ -522,11 +522,11 @@ def test_build_sequence(name):
     assert hollow == pytest.approx(min(light[k][1] for k in (0, jig.joining_rib(params))), abs=0.006) and hollow < 0.5
     assert "softens near 60 C" in text[at("Set the iron")] and "never over the cradle" in text[at("Shrink the two halves")]
     # What a builder's review asked for (2026-12-31): no sanding once the tail is in glue, a night after each gluing, and the tail sighted after each
-    in_order("Glue them with slow epoxy on the inner faces", "Pull each horn", "Do the last sanding now", "Glue the panels' tabs", "Screw the wing on", "Brush slow epoxy round the boom", "Sight the tail again", "Lay the inner strap", "Sight the tail a last time", "Proof-load the tail")
+    in_order("Glue the horns with slow epoxy on the inner faces", "Pull each horn", "Do the last sanding now", "Glue the panels' tabs", "Screw the wing on", "Brush slow epoxy round the boom", "Sight the tail again", "Lay the inner strap", "Sight the tail a last time", "Proof-load the tail")
     assert not any("Sand" in step or "sanding" in step for step in part["Tail, hinges and horns"][1][part["Tail, hinges and horns"][1].index(text[at("Glue the panels' tabs")]):])
     assert all(step.startswith("[overnight] ") == bool(re.search("overnight|both have set", step, re.IGNORECASE)) for step in text)
-    assert all(text[at(w)].startswith("[overnight]") for w in ("Glue them with slow epoxy on the inner faces", "Glue the panels' tabs", "Brush slow epoxy round the boom", "Lay the inner strap", "Glue each brace to the back", "Close the box on the jig", "Join, standing on the tabs", "g at each rib, no more"))
-    assert f"with {tail.servo_test_load(params, perf):.0f} g forward, then aft" in text[at("Pull each horn")]
+    assert all(text[at(w)].startswith("[overnight]") for w in ("Glue the horns with slow epoxy on the inner faces", "Glue the panels' tabs", "Brush slow epoxy round the boom", "Lay the inner strap", "Glue each brace to the back", "Close the box on the jig", "Join, standing on the tabs", "g at each rib, no more"))
+    assert f"{sequence.PULL_TEST['rod']} g along the rod's line, forward, then aft" in text[at("Pull each horn")] and sequence.PULL_TEST["rod"] >= tail.servo_test_load(params, perf)
     # The wing's screw holes: marked while the block shows them, and drilled there
     m = wing_mount.layout(params)
     in_order("Nick the root edges", "Join, standing on the tabs", "Drill the wing's two screw holes at the nicks")

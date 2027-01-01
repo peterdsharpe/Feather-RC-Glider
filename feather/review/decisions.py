@@ -14,7 +14,7 @@ CARDS = {
     "Concept and power": ["motor", "motor-choice", "propeller", "battery", "brick", "motor-tilt"],
     "Wing shape": ["span", "chord", "concave-chord", "sweep", "rib-bays", "washout", "dihedral", "airfoils"],
     "Wing structure": ["open-bottom", "dbox", "spar", "spar-position", "ribs", "trailing-edge", "film", "brace", "wing-mount"],
-    "Tail and controls": ["vtail", "vtail-angle", "tail-arm", "boom", "vtail-shape", "vtail-panels", "hinge", "throws", "tail-incidence", "pushrods"],
+    "Tail and controls": ["vtail", "vtail-angle", "tail-arm", "boom", "vtail-shape", "vtail-panels", "hinge", "tail-cut", "throws", "tail-incidence", "tail-mount", "pushrods", "horns"],
     "Balance, handling, loads": ["cg", "handling", "turn", "load-factor", "dive-speed", "glue", "jig"],
 }
 
@@ -24,9 +24,11 @@ def short(params: dict, perf: dict) -> dict:
     from feather import blades, constructions, structure
     from feather import geometry as geo
     from feather import hardware as hw
-    from feather.cad import builtup, pod
+    from feather.cad import builtup, pod, tail
+    from feather.review.tail import cut, mount
 
     p, q, mm, g, asked = params, perf, 1e3, 1e3, optimum()[2]
+    toed, rear = cut(p, q), mount(p, q)
     inches = pod.in_inches(p)
     stock, ribs = constructions.settings_of(p), len(p["wing_station_eta"]) - 1
     share = lambda key: 100 * max((1 - m) / (1 + m) for m in q[key])  # noqa: E731  (`constructions._margin`'s form)
@@ -86,6 +88,10 @@ def short(params: dict, perf: dict) -> dict:
         "vtail-panels": ("Tail panels", f"{mm * p['vtail_sheet_thickness']:.0f} mm Rohacell 31 under {g * hw.skin_cloths['glass'][0]:.0f} g/m² glass at ±45°, {grams('vtail'):.1f} g",
                          "Handling sets the core: 2 mm would fly as well, but a push at the tip breaks it sooner."),
         "hinge": ("Hinge line", f"At {100 * p['vtail_hinge_fraction']:.0f}% of the chord, straight, square to the boom", "Inherited from an earlier tail and held; never optimized for this airplane."),
+        "tail-cut": ("Ruddervators’ roots", f"Toed in by {toed['angle']:.0f}°: {toed['start'][0]:.1f} mm from the boom’s axis at the hinge, {toed['start'][1]:.1f} at the trailing edge",
+                     f"With both up, only their trailing edges come close to each other; cut so, each has {toed['gain']:.1f} cm² more than with a square root, and fills the wake of the tail’s adapter."),
+        "tail-mount": ("Rear end of the tail’s adapter", f"Flat, {rear['face']:.0f} mm²", f"Its drag is at most {rear['ways']['toed']['most']:.2f} cm²; a boat-tail over it would weigh {rear['ways']['boat_tail']['mass']:.2f} g, at the worst place for the balance, and cost more sink than it saves."),
+        "horns": ("Horns", f"Printed, each glued on the skin by a foot of {tail.horn_foot[0]:.0f} × {tail.horn_foot[1]:.0f} mm", "The foot is wide enough that a knock breaks the horn’s fin before it tears the skin off the foam."),
         "throws": ("Throws", f"±{hw.ruddervator_travel:.0f}° for each ruddervator", f"No study is on record; the design turn uses {throw:.1f}° of it."),
         "tail-incidence": ("Tail incidence", f"{p['vtail_incidence']:.1f}° to the boom".replace("-", "−"), "Set so that the ruddervators stand near neutral in slow flight, where a rudder input then hardly moves the nose up or down."),
         "pushrods": ("Linkage", f"Two 0.7 mm carbon rods in printed guides, {grams('linkages'):.2f} g", "Rods push and pull, so the servos hold no spring force in the glide; buckling sets how close the guides stand."),

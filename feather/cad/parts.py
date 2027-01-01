@@ -57,6 +57,7 @@ class FlatPart:
     # sanded to a shape (a V-tail panel), the flat sheet's; `feather.cad.builtup.formed_shape` makes its shape
     formed: list | None = None
     cut_by: object = None  # A CadQuery Shape in `frame` that takes a bite out of it once it is in place (a screw's head, an outline to trim to)
+    mean_thickness: float | None = None  # [mm] Of a sheet that is sanded to a taper over its face, as `formed` has it
 
     def area(self) -> float:
         """[mm^2], the outline less its holes."""
@@ -64,7 +65,7 @@ class FlatPart:
 
     def mass(self) -> float:
         """[kg] of one copy."""
-        return self.area() * self.thickness * 1e-9 * self.density
+        return self.area() * (self.mean_thickness or self.thickness) * 1e-9 * self.density
 
 
 @dataclass
