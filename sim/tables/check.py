@@ -113,7 +113,7 @@ def main(flights, reference, package, picture):
     for d in f["derivatives"]:
         other = min(r["glides"], key=lambda g: abs(g["speed"] - d["speed"]))["derivatives"]
         print(f"| {d['speed']} m/s, design | " + " | ".join(f"{other[n]:.2f}" for n in names) + " |")
-        print(f"| simulator | " + " | ".join(f"{v:.2f}" for v in d["of"]) + " |")
+        print("| simulator | " + " | ".join(f"{v:.2f}" for v in d["of"]) + " |")
     print(f"\nMost lift coefficient at a Reynolds number of 24,000: {f['most_lift']:.3f}")
 
     import matplotlib.pyplot as plt
