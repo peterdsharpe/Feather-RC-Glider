@@ -6,22 +6,24 @@
   const rnd = (a, b) => a + Math.random() * (b - a);
 
   class Sound {
-    constructor() { this.on = false; this.vario = true; this.volume = 0.8; }
+    constructor() { this.on = this.wanted = false; this.vario = true; this.volume = 0.8; }
 
-    // By a click, as browsers ask for
+    // A browser that has seen no click or key yet lets it wait for one: then asked again
     async start() {
       if (!this.ctx) this.build();
+      this.wanted = true;
       await this.ctx.resume();
+      if (!this.wanted || !this.ctx) return;
       this.on = true;
       this.master.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.1);
     }
     stop() {
-      this.on = false;
+      this.on = this.wanted = false;
       if (!this.ctx) return;
       this.master.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
       setTimeout(() => { if (!this.on && this.ctx) this.ctx.suspend(); }, 250);
     }
-    close() { if (this.ctx) this.ctx.close(); this.ctx = null; this.on = false; }
+    close() { if (this.ctx) this.ctx.close(); this.ctx = null; this.on = this.wanted = false; }
 
     build() {
       const x = this.ctx = new AudioContext({ latencyHint: 'interactive' });

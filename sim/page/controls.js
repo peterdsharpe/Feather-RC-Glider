@@ -23,7 +23,7 @@
   class Controls {
     constructor(stage) {
       this.stage = stage;
-      this.set = read('controls', { mode: 2, turn: 'aileron', expo: 0.3, rate: 1, dead: 0.03 });
+      this.set = read('controls', { mode: 2, turn: 'aileron', expo: 0.3, rate: 1, deadZone: 0 });
       this.devices = read('devices', {});
       this.down = new Set();
       this.key = { elevator: 0, rudder: 0 };
@@ -66,7 +66,7 @@
       return clamp(m.way * off / Math.max(0.05, off > 0 ? m.high - m.middle : m.middle - m.low));
     }
     shape(v) { // The dead middle, then softer about it and full at the end
-      const { dead, expo } = this.set, a = Math.max(0, Math.abs(v) - dead) / (1 - dead);
+      const { deadZone: dead, expo } = this.set, a = Math.max(0, Math.abs(v) - dead) / (1 - dead);
       return Math.sign(v) * ((1 - expo) * a + expo * a ** 3);
     }
     pads() { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(p => p && p.connected && p.axes.length > 1); }
