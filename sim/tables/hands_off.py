@@ -9,7 +9,7 @@ air and in the gusts of 2 and 4 m/s of wind; and this judges the flights by a pi
     sim/tables/hands_off.py design.json [more.json ...] [--feather CHECKOUT] [--out result.json]
 
 Each design needs its `.performance.json` beside it. Its tables are made on the cluster (three minutes for any number of designs, by one job; kept, so that they are
-made once) with the `feather/` of the checkout that the design's file lies in, or of `--feather`. The flights are flown here (15 s a design on 24 cores), by
+made once) with the `feather/` of the checkout that the design's file lies in, or of `--feather`. The flights are flown here (a minute a design on 24 cores), by
 `sim/flight/examples/hands_off.rs`. It works from any folder; what it makes on the way is in `.scratch/hands-off/` of the checkout that this file is in.
 """
 
@@ -126,8 +126,7 @@ def leaves(flight, trim):
 def mix_of(raw):
     """The elevator to mix in with the throttle [deg at 60%, trailing edges down]: the most with which it climbs on, the stick let go, as the throttle is opened at
     once in the glide at 3 m/s, though the glide's trim is two degrees off: what a pilot who cannot see his speed gets wrong, and the model its stream and margin. Too
-    little only lifts the nose; too much is a dive, for the stick that holds the climb at 3 m/s holds a second speed as well, at which the nose no longer comes
-    up by itself. What it does with that mix: the nose, speeds and climb; its circle, `turn` [deg/s], and its speeds where the pilot keeps it `straight` by the
+    little only lifts the nose; too much is a dive, where the glide's trim and the mix are more than any speed asks for at 60% throttle (`most`). What it does with that mix: the nose, speeds and climb; its circle, `turn` [deg/s], and its speeds where the pilot keeps it `straight` by the
     rudder alone; then the least that is too much with the trim right, and how high the nose goes with none. None: nothing holds it."""
     trims, flights = raw["trims"], raw["flights"]
     glide, climb = trims["fast"], trims["climb60"]
@@ -139,6 +138,7 @@ def mix_of(raw):
         if kind == "mix":
             f["fails"] = leaves(f, climb)
             flown.setdefault(float(of[0]), {})[of[1]] = f
+    most = max(e for _, e in raw["powered"])
     good = [m for m, f in flown.items() if not any(f[off]["fails"] for off in ("-2", "0", "2"))]
     if not good:
         return None
@@ -148,7 +148,7 @@ def mix_of(raw):
     stall = sum(bool(w) and "stall" in w for w in windy)  # It climbs on after them
     return dict(elevator=best, throttle=0.6, from_speed=round(glide["speed"], 2), trim_off=2.0, peak=round(glide["pitch"] + f["worst"][2], 1), nose=round(glide["pitch"] + f["end"][2], 1),
                 slowest=round(f["speeds"][0], 2), fastest=round(f["speeds"][1], 2), climb=round(-f["sink"], 2), speed=round(glide["speed"] + f["end"][0], 2), turn=round(abs(f["worst"][3]) / f["seconds"], 1), straight=[round(v, 2) for v in flown[best]["straight"]["speeds"]],
-                wind_2=[sum(not w for w in windy) + stall, len(windy)], wind_2_stall=stall, too_much=min(bad) if bad else None, without=round(glide["pitch"] + flown[0.0]["0"]["worst"][2], 1))
+                wind_2=[sum(not w for w in windy) + stall, len(windy)], wind_2_stall=stall, too_much=min(bad) if bad else None, most=round(most, 1), without=round(glide["pitch"] + flown[0.0]["0"]["worst"][2], 1))
 
 
 def judged(raw):

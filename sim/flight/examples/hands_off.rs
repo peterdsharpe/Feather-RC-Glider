@@ -214,5 +214,7 @@ fn main() {
         json!({"speed": t.speed, "sink": t.sink, "bank": t.bank.to_degrees(), "pitch": shown.pitch, "alpha": t.alpha.to_degrees(), "beta": t.beta.to_degrees(),
             "elevator": t.elevator.to_degrees(), "rudder": t.rudder.to_degrees(), "stick": c.elevator, "stalled": shown.stalled_left + shown.stalled_right, "CL": t.cl})
     }))).collect();
-    println!("{}", json!({"trims": trims, "flights": *out.lock().expect("all jobs are done")}));
+    // The elevator that trims 60% throttle, over speed [m/s, deg]: with more than its most, no steady flight is left
+    let powered: Vec<_> = (0..16).filter_map(|k| held(SEA_LEVEL, 2.6 + 0.2 * k as f64, 0.0, 0.6)).map(|(s, _, _)| [s.speed, s.elevator.to_degrees()]).collect();
+    println!("{}", json!({"trims": trims, "powered": powered, "flights": *out.lock().expect("all jobs are done")}));
 }
