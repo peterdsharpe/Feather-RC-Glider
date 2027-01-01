@@ -6,7 +6,6 @@ from pathlib import Path
 
 import aerosandbox as asb
 import aerosandbox.numpy as np
-import casadi as cas
 import numpy as onp
 import pytest
 
@@ -52,14 +51,10 @@ def test_hinge_is_straight_and_unswept(name):
     """The model's hinge points, at every section, lie on one line normal to x, through the boom's axis at x_tail."""
     p = load(name)
     vtail = geo.make_vtail(p)
-    points = []
-    for i, xsec in enumerate(vtail.xsecs):
-        le = onp.asarray(vtail._compute_xyz_of_WingXSec(i, 0, 0), dtype=float)
-        te = onp.asarray(vtail._compute_xyz_of_WingXSec(i, 1, 0), dtype=float)
-        points.append(le + p["vtail_hinge_fraction"] * (te - le))
+    points = onp.array(vtail.mesh_line(p["vtail_hinge_fraction"], 0, add_camber=False), dtype=float)
+    for xsec in vtail.xsecs:
         if xsec.control_surfaces:
             assert xsec.control_surfaces[0].hinge_point == p["vtail_hinge_fraction"]
-    points = onp.array(points)
     direction = [0, float(np.cosd(p["vtail_dihedral"])), float(np.sind(p["vtail_dihedral"]))]
     off_line = points - [p["x_tail"], 0, geo.boom_z] - onp.outer(points[:, 1] / direction[1], direction)
     assert onp.abs(off_line).max() < 1e-5  # m: AeroSandbox turns each section in a frame of its own, to microns
@@ -233,9 +228,8 @@ def test_no_nan_at_vanishing_chords(chords):
             *structure.vtail_sheet_loads(p, Q_DIVE).values(),
             np.array([structure.tail_panel_reversal_dynamic_pressure(p, t), structure.tail_panel_divergence_margin(p, t, Q_DIVE)]),
         ])
-        opti.minimize(np.sum(outputs))  # `opti.x` has only the unknowns that the objective or a constraint uses
-        jacobian = opti.array(cas.jacobian(opti.casadi(outputs), opti.casadi(opti.x)))
-        assert np.shape(jacobian) == (np.size(outputs), len(chords) + 2)
+        jacobian = np.concatenate([np.reshape(opti.jacobian(outputs, p[name]), -1) for name in ("vtail_chords", "vtail_panel_span", "vtail_tab_depth")])
+        assert np.size(jacobian) == np.size(outputs) * (len(chords) + 2)
         assert onp.isfinite(onp.asarray(opti.value(outputs, opti.initial()), dtype=float)).all()
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
 
@@ -305,8 +299,7 @@ def test_a_chord_that_outgrows_the_clearance():
         opti = asb.Opti()
         p["vtail_chords"] = opti.variable(init_guess=onp.array(chords))
         out = np.concatenate([np.array([geo.vtail_moving_root(p) - geo.vtail_moving_root_limit(p)]), geo.vtail_ruddervator_clearance(p)[2:]])
-        opti.minimize(np.sum(out))  # `opti.x` has only the unknowns that the objective or a constraint uses
-        jacobian = opti.array(cas.jacobian(opti.casadi(out), opti.casadi(opti.x)))
+        jacobian = opti.jacobian(out, p["vtail_chords"])
         assert np.shape(jacobian) == (np.size(out), len(chords))
         value = onp.asarray(opti.value(out, opti.initial()), dtype=float)
         assert onp.isfinite(onp.asarray(opti.value(jacobian, opti.initial()), dtype=float)).all()
@@ -334,8 +327,8 @@ def test_problem_builds_and_iterates():
     perf = json.loads((ROOT / "tests/data/design_2026.performance.json").read_text())
     opti, _, outputs = d._problem(d.Settings(variant="clean_sheet"), p, free=True, guess=perf)
     sol = opti.solve(
-        max_iter=1, behavior_on_failure="return_last", verbose=False,
-        options={"ipopt.hessian_approximation": "limited-memory"},
+        max_iter=1, on_failure="last", verbose=False,
+        exact_hessian=False,
     )
     assert sol.stats()["iter_count"] == 1
     assert onp.isfinite(float(sol(outputs["sink_rate"])))

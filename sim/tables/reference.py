@@ -43,12 +43,8 @@ def glide(design, speed, guess, n_crit=9.0, modes=True):
     analysis = pf.analysis(params, n_crit=n_crit)(airplane=airplane, op_point=at)
     aero = analysis.run_with_stability_derivatives()
     q = number(at.dynamic_pressure())
-
-    class Trim:  # What `induced_drag_correction` reads of a trim
-        op_point, mass_props = at, mass
-    Trim.aero = aero
-    correction, line = dsn.induced_drag_correction(design, Trim, twist, camber)
-    out = dict(g, twist_tip=float(twist[-1]), camber_root=float(camber[0]), q=q, correction=number(correction), induced=number(line["D"]), span_efficiency=number(line["e"]))
+    induced = dsn.wing_induced(params, aero["wing_aero_components"][0], at)
+    out = dict(g, twist_tip=float(twist[-1]), camber_root=float(camber[0]), q=q, induced=number(induced["D"]), span_efficiency=number(induced["e"]))
     for name, c in (("wing", aero["wing_aero_components"][0]), ("tail", aero["wing_aero_components"][1]), ("body", aero["fuselage_aero_components"][0])):
         out[name] = dict(L=number(c.L), D=number(c.D), M=number(c.M_b[1] if hasattr(c, "M_b") else c.M_g[1]))
     out["extra_drag_area"] = number(dsn.parasite_drag_area(params, speed))
@@ -69,13 +65,9 @@ def turn(design, speed, bank, guess):
     airplane.xyz_ref = list(mass.xyz_cg)
     at = handling.steady_turn(speed, g["alpha"], g["sideslip"], bank, g["gamma"])
     aero = pf.analysis(design.params)(airplane=airplane, op_point=at).run()
-
-    class Trim:
-        op_point, mass_props = at, mass
-    Trim.aero = aero
-    correction, line = dsn.induced_drag_correction(design, Trim, twist, camber)
+    induced = dsn.wing_induced(design.params, aero["wing_aero_components"][0], at)
     parts = zip(("wing", "tail", "body"), [*aero["wing_aero_components"], *aero["fuselage_aero_components"]])
-    return dict(g, bank=bank, q=number(at.dynamic_pressure()), correction=number(correction), induced=number(line["D"]), span_efficiency=number(line["e"]),
+    return dict(g, bank=bank, q=number(at.dynamic_pressure()), induced=number(induced["D"]), span_efficiency=number(induced["e"]),
                 D=number(aero["D"]), D_induced=number(aero["D_induced"]) if "D_induced" in aero else None, **{k: dict(L=number(c.L), D=number(c.D)) for k, c in parts})
 
 

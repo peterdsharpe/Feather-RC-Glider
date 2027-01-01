@@ -69,50 +69,21 @@ def each(function, cases) -> list:
 ##### On Feather's own sections
 
 
-class _Record(transition._TransitionStack):
-    """`stack`, which keeps what NeuralFoil was last asked of its strips, and its answer."""
-
-    def __init__(self, stack, last: dict):
-        self.__dict__.update(stack.__dict__)
-        self._last = last
-
-    def _get_lift_with_derivatives(self, *args, **kwargs):
-        return None  # As `performance._ErringStack`
-
-    def get_aero_from_neuralfoil(self, **kwargs):
-        aero_ = super().get_aero_from_neuralfoil(**kwargs)
-        self._last.update(i=self._indices, alpha=kwargs["alpha_deg"], Re=kwargs["Re"], cl=aero_["CL"], cd=aero_["CD"])
-        return aero_
-
-
 def strips_of(design, glide: dict, bank: float = 0.0) -> tuple:
     """What NeuralFoil gives of the strips of (the wing, the V-tail) in a trimmed glide, as AeroBuildup asks it: angle of attack [deg], Reynolds number, c_l and
     c_d; with each strip's place along the half-span (negative: the left half) and the sink rate that its drag makes [m/s]. In a straight glide the left half's are
     the right one's."""
     op, airplane, *_ = aero.flow(design, glide, bank)
-    last, kept = {}, {}
-
-    class Recording(transition.OpenBottomBuildup):
-        def _get_wing_strips(self, wings):
-            strips = super()._get_wing_strips(wings)
-            strips.airfoils = _Record(strips.airfoils, last)
-            kept["strips"] = strips
-            return strips
-
-    parts, strips = transition.wing_analysis(design.params, Recording, model_size="medium")(airplane, op).run()["wing_aero_components"], kept["strips"]
-    along = np.array(op.compute_freestream_velocity_geometry_axes(), dtype=float)
-    n_wing = len(parts[0].sectional_loads)
-    found = {k: np.asarray(last[k], dtype=float) for k in ("alpha", "Re", "cl", "cd")}
-    out = []
-    for first, part, span, dihedral in ((0, parts[0], design.params["span"] / 2, "wing_dihedral"), (n_wing, parts[1], design.params["vtail_panel_span"], "vtail_dihedral")):
-        own = (last["i"] >= first) & (last["i"] < first + len(part.sectional_loads))
-        i = np.asarray(last["i"])[own]
-        xyz = np.array([part.sectional_loads[k - first][1] for k in i], dtype=float)
-        speed = np.linalg.norm(along + np.array(op.compute_rotation_velocity_geometry_axes(xyz)), axis=1)
-        drag = 0.5 * float(op.atmosphere.density()) * speed**2 * np.asarray(strips.area)[i] * found["cd"][own]
-        both_halves = 1 if bank else 2
-        out.append(dict({k: v[own] for k, v in found.items()}, eta=(xyz[:, 1] + float(design.mass_props_TOGW.y_cg)) / span / np.cos(np.radians(design.params[dihedral])),
-                        sink=both_halves * drag * speed / (design.mass_props_TOGW.mass * 9.81)))
+    sections, kept = aero.sections_recorded(design.params)
+    parts = asb.AeroBuildup(airplane, op, model_size="medium", section_model=sections).run()["wing_aero_components"]
+    every = 1 if bank else 2  # In symmetric flight it asks for the right half's only
+    out, first = [], 0
+    for part, wing in zip(parts, airplane.wings):
+        strips = {k: v[::every] for k, v in aero.strips(wing).items()}
+        own = slice(first, first := first + len(strips["eta"]))
+        found, speed = {k: np.asarray(v, dtype=float)[own] for k, v in kept.items()}, aero.speeds(op, part)[::every]
+        drag = 0.5 * float(op.atmosphere.density()) * speed**2 * strips["width"] * strips["chord"] * found["cd"]
+        out.append(dict(found, eta=strips["eta"], sink=every * drag * speed / (design.mass_props_TOGW.mass * 9.81)))
     return tuple(out)
 
 
@@ -238,8 +209,8 @@ SHOWN = ("Goe 417a", "AG12", "AG16", "E387 (C)")  # Whose polars are drawn
 
 
 def _avl(wing, op, CL: float, Cl: float, xyz_ref, strips: int = 4) -> dict:
-    """AVL on `wing` alone in the flight `op`, at the lift coefficient `CL` and the rolling moment `Cl` (body axes), which a roll rate makes: it acts as the twist of
-    `handling.induced_drag`, from tip to tip. With `strips` a panel between two stations: the induced drag coefficient in the Trefftz plane, and along the
+    """AVL on `wing` alone in the flight `op`, at the lift coefficient `CL` and the rolling moment `Cl` (body axes), which a roll rate makes: it acts as a linear
+    twist from tip to tip. With `strips` a panel between two stations: the induced drag coefficient in the Trefftz plane, and along the
     right half y [m] and c c_l [m]."""
     wing.analysis_specific_options = {asb.AVL: dict(wing_level_spanwise_spacing=False, chordwise_resolution=10)}
     for xsec in wing.xsecs:
@@ -253,7 +224,7 @@ def _avl(wing, op, CL: float, Cl: float, xyz_ref, strips: int = 4) -> dict:
 
 def in_three_dimensions(design, glides: dict) -> dict:
     """The induced drag of the wing alone, bent and twisted as it flies, at the lift and the rolling moment that it carries, as its span efficiency on the span from
-    tip to tip: by the design's lifting line, AVL, and, straight ahead, AeroSandbox's vortex lattice."""
+    tip to tip: by AeroBuildup's lifting line, AVL, and, straight ahead, AeroSandbox's vortex lattice."""
     p, out = design.params, {}
     flat, mass = p["span"] * np.cos(np.radians(p["wing_dihedral"])), design.mass_props_TOGW
     for name, (glide, bank, _) in glides.items():
@@ -262,7 +233,8 @@ def in_three_dimensions(design, glides: dict) -> dict:
         q, s = float(op.dynamic_pressure()), float(wing.area())
         in_trim = transition.wing_analysis(p, model_size="medium")(airplane, op).run()["wing_aero_components"][0]
         CL, Cl = float(in_trim.L) / q / s, -float(in_trim.M_g[0]) / q / s / float(wing.span())
-        line, mine = aero.loading(design, glide, bank, strips_per_panel=4), aero.build_up(design, glide, bank)["e"]
+        line = aero.loading(design, glide, bank)
+        alone = transition.wing_analysis(p, model_size="medium")(asb.Airplane(wings=[wing], xyz_ref=airplane.xyz_ref), op).run()["wing_aero_components"][0]
 
         def e(CL, CDi):
             return CL**2 * s / (np.pi * flat**2 * CDi)
@@ -278,28 +250,18 @@ def in_three_dimensions(design, glides: dict) -> dict:
         if not bank:  # At the same lift, which is nearly linear in the angle
             (low, _), (high, _) = lattice(0.0), lattice(5.0)
             vlm = lattice(5 * (CL - low) / (high - low))
-        out[name] = dict(speed=float(op.velocity), CL=CL, lifting_line=mine, avl=e(avl["CL"], avl["CDi"]), vortex_lattice=None if bank else e(*vlm),
+        out[name] = dict(speed=float(op.velocity), CL=CL, lifting_line=float(d.wing_induced(p, alone, op)["e"]), avl=e(avl["CL"], avl["CDi"]), vortex_lattice=None if bank else e(*vlm),
                          load=dict(avl=dict(eta=avl["y"] / (flat / 2), ccl=avl["ccl"]), line=dict(eta=line["eta"], ccl=line["cl"] * line["chord"])))
     return out
 
 
-def sections_at_the_lifting_lines_lift(design, glide: dict, bank: float = 0.0, flight_Re: bool = False) -> float:
-    """The sink rate [m/s] that the wing sections' drag would make at the lift coefficients of the lifting line, which fall off at the tips, and the Reynolds numbers of
-    the air that each meets. AeroBuildup, in the design's drag, has neither: no fall toward the tips, and in a turn every section at the airplane's own speed
-    (`flight_Re`)."""
-    line, stations = aero.loading(design, glide, bank), geo.wing_stations(design.params)
-    nu = float(asb.Atmosphere().kinematic_viscosity())
-    eta = np.abs(line["eta"])
-    near = np.abs(stations[:, None] - eta).argmin(axis=0)
-    angles, speed = np.arange(-4.0, 12.01, 0.25), np.asarray(line["Re"]) * nu / line["chord"]
-    cd = []
-    for i, cl, chord, Re in zip(near, line["cl"], line["chord"], line["Re"]):
-        nf = design.air_sections[i].get_aero_from_neuralfoil(alpha_deg=angles, Re=glide["speed"] * chord / nu if flight_Re else Re, xtr_lower=transition.lower_transition(design.params), model_size="medium")
-        cd.append(drag_at(dict(alpha=angles, CL=nf["CL"], CD=nf["CD"]), cl, 4.0)[0])
-    edges = np.unique(np.round(np.concatenate([[0], np.cumsum(np.repeat(np.diff(stations) / 2, 2))]), 9))
-    width = np.interp(eta, (edges[1:] + edges[:-1]) / 2, np.diff(edges)) * design.params["span"] / 2
-    assert abs(np.sum(width) / design.params["span"] - 1) < 1e-6
-    return float(np.sum(0.5 * asb.Atmosphere().density() * speed**3 * line["chord"] * width * np.array(cd)) / (design.mass_props_TOGW.mass * 9.81))
+def sections_by_lifting_line(design, glide: dict, bank: float = 0.0) -> float:
+    """The sink rate [m/s] that the wing sections' drag would make at the lift coefficients of `aero.lifting_line`, which fall off at the tips, and the Reynolds numbers of
+    the air that each meets. AeroBuildup, in the design's drag, keeps more lift at the tips, and in a turn has every section at the airplane's own speed."""
+    op, airplane, *_ = aero.flow(design, glide, bank)
+    lift = float(transition.wing_analysis(design.params, model_size="medium")(airplane, op).run()["wing_aero_components"][0].L)
+    s = aero.lifting_line(design, op, airplane, lift)
+    return float(np.sum(0.5 * op.atmosphere.density() * s["speed"] ** 3 * s["area"] * s["cd"]) / (design.mass_props_TOGW.mass * 9.81))
 
 
 def compute(params: dict, perf: dict) -> dict:
@@ -343,5 +305,5 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict | Non
     design = d.make_design(params)
     glides = dict(min_sink=(aero.design_glide(perf), 0.0), turn=(aero.design_glide(perf, "turn_"), d.Settings().turn_bank_angle))
     highest = {name: {code: float(np.max(np.array(q["CL"])[to_stall(q["CL"])])) for code, q in pair.items()} for name, pair in saved["panel"]["polars"].items()}
-    return dict(saved, statistics=statistics(saved), panel_highest=highest, lifting_lines_lift={k: dict(own=aero.build_up(design, *q)["sink"]["wing_profile"], there=sections_at_the_lifting_lines_lift(design, *q),
-                                                   flight_Re=sections_at_the_lifting_lines_lift(design, *q, flight_Re=True)) for k, q in glides.items()})
+    return dict(saved, statistics=statistics(saved), panel_highest=highest, lifting_lines_lift={
+        k: dict(own=aero.build_up(design, *q)["sink"]["wing_profile"], there=sections_by_lifting_line(design, *q)) for k, q in glides.items()})

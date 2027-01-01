@@ -25,29 +25,6 @@ from feather import hardware as hw
 from feather import structure
 
 
-def rod(mass, start, end) -> asb.MassProperties:
-    """A thin, straight rod of uniform density between two points [x, y, z]."""
-    d = [end[i] - start[i] for i in range(3)]
-    length_squared = d[0] ** 2 + d[1] ** 2 + d[2] ** 2
-    k = mass / 12
-
-    def inertia(i, j):  # Of a rod about its center: m/12 * (L^2 * delta_ij - d_i * d_j)
-        return k * ((length_squared if i == j else 0) - d[i] * d[j])
-
-    return asb.MassProperties(
-        mass=mass,
-        x_cg=(start[0] + end[0]) / 2,
-        y_cg=(start[1] + end[1]) / 2,
-        z_cg=(start[2] + end[2]) / 2,
-        Ixx=inertia(0, 0),
-        Iyy=inertia(1, 1),
-        Izz=inertia(2, 2),
-        Ixy=inertia(0, 1),
-        Iyz=inertia(1, 2),
-        Ixz=inertia(0, 2),
-    )
-
-
 def point(mass, x, z=geo.boom_z, y=0.0) -> asb.MassProperties:
     return asb.MassProperties(mass=mass, x_cg=x, y_cg=y, z_cg=z)
 
@@ -118,7 +95,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     ### Boom: a tapered tube from the nose to the tail
     along = np.linspace(0, 1, 11)
     outer, inner = geo.boom_diameters(params, along)
-    mass_props["boom"] = rod(
+    mass_props["boom"] = asb.mass_properties_of_rod(
         hw.boom_density * (x_tail - x_nose) * np.trapezoid(np.pi / 4 * (outer**2 - inner**2), along),
         [x_nose, 0, geo.boom_z],
         [x_tail, 0, geo.boom_z],
@@ -158,7 +135,7 @@ def wing_parts(params: dict, ws: dict = None) -> dict:
             a, b = (
                 geo.wing_point(params, eta[i], geo.wing_leading_edge_x(params, chord[i], eta[i]) + x_over_c[i] * chord[i]) for i in (k, k + 1)
             )
-            part = part + rod(mass, a, b) + rod(mass, [a[0], -a[1], a[2]], [b[0], -b[1], b[2]])
+            part = part + asb.mass_properties_of_rod(mass, a, b) + asb.mass_properties_of_rod(mass, [a[0], -a[1], a[2]], [b[0], -b[1], b[2]])
         out[name] = part
     return out
 

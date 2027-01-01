@@ -6,7 +6,6 @@ import dataclasses
 import json
 from pathlib import Path
 
-import casadi as cas
 import numpy as onp
 import pytest
 
@@ -25,9 +24,7 @@ def test_problem_builds_with_a_finite_jacobian():
     params.update(cs.initial_variables(len(geo.wing_stations(params))))
     guess = json.loads((DATA / "design_2026.performance.json").read_text())
     opti, design, outputs = d._problem(optimize.SETTINGS, params, free=True, guess=guess)
-    # AeroSandbox 5's unknowns are its own arrays: CasADi differentiates their translation (`opti.casadi`), and
-    # `opti.array` brings the result back, to evaluate at the start
-    jacobian = onp.asarray(opti.value(opti.array(cas.jacobian(opti.casadi(opti.g), opti.casadi(opti.x))), opti.initial()),
+    jacobian = onp.asarray(opti.value(opti.jacobian(opti.g, opti.x), opti.initial()),
                            dtype=float)
     assert onp.isfinite(jacobian).all()
     assert 5 < float(opti.value(outputs["build_hours"], opti.initial())) < 40
@@ -49,10 +46,10 @@ def test_cap_ends_are_unknowns():
     opti, design, outputs = d._problem(settings, params, free=True, guess=guess)
     assert "cap_layers" not in design.params and opti.nx == n_held + 2
     assert {"cap_ends_in_order", "wing_cap_compressive_strength_at_cap_ends"} <= set(outputs["_requirements"])
-    x, ends, g = opti.casadi(opti.x), opti.casadi(design.params["cap_ends"]), opti.casadi(opti.g)
-    value = lambda e: onp.asarray(opti.value(opti.array(e), opti.initial()), dtype=float)  # noqa: E731
-    columns = onp.argmax(onp.abs(value(cas.jacobian(ends, x))), axis=1)
-    slopes = value(cas.jacobian(g, x))[:, columns]
+    ends = design.params["cap_ends"]
+    value = lambda e: onp.asarray(opti.value(e, opti.initial()), dtype=float)  # noqa: E731
+    columns = onp.argmax(onp.abs(value(opti.jacobian(ends, opti.x))), axis=1)
+    slopes = value(opti.jacobian(opti.g, opti.x))[:, columns]
     assert onp.allclose(value(ends).ravel(), [0.5, 0.0]) and onp.isfinite(slopes).all()
     order = 3  # Rows of cap_ends_in_order, which move with the ends whatever the wing does
     assert onp.all((onp.abs(slopes) > 1e-6).sum(axis=0) > order + 20)

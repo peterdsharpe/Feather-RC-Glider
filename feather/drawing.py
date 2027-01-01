@@ -200,18 +200,14 @@ def _mirror(pts):
 
 def _wing_planform(wing):
     """Leading- and trailing-edge points of the right half of a wing, root to tip, each (n, 3)."""
-    n = len(wing.xsecs)
-    le = np.array([wing._compute_xyz_of_WingXSec(i, 0, 0) for i in range(n)], dtype=float)
-    te = np.array([wing._compute_xyz_of_WingXSec(i, 1, 0) for i in range(n)], dtype=float)
+    le, te = (np.array(wing.mesh_line(x, 0, add_camber=False), dtype=float) for x in (0, 1))
     return le, te
 
 
 def _wing_sections(wing):
     """The airfoil of each cross-section of the right half, in 3D, as a list of (m, 3) arrays."""
     sections = []
-    for i, xsec in enumerate(wing.xsecs):
-        xg, _, zg = wing._compute_frame_of_WingXSec(i)
-        le = np.asarray(wing._compute_xyz_of_WingXSec(i, 0, 0), dtype=float)
+    for xsec, le, xg, zg in zip(wing.xsecs, *geo.xsec_frames(wing)):
         c = xsec.airfoil.coordinates * float(xsec.chord)
         sections.append(le + np.outer(c[:, 0], xg) + np.outer(c[:, 1], zg))
     return sections
@@ -220,9 +216,8 @@ def _wing_sections(wing):
 def _front_outline(wing):
     """The outline of the right half of a wing seen from the front: polygon in (y, z) as (m, 3) [m]."""
     upper, lower = [], []
-    for i, sec in enumerate(_wing_sections(wing)):
-        _, _, zg = wing._compute_frame_of_WingXSec(i)
-        h = sec @ np.asarray(zg, dtype=float)
+    for sec, zg in zip(_wing_sections(wing), geo.xsec_frames(wing)[2]):
+        h = sec @ zg
         upper.append(sec[np.argmax(h)])
         lower.append(sec[np.argmin(h)])
     return np.array(upper + lower[::-1])

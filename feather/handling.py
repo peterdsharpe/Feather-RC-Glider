@@ -260,10 +260,7 @@ def lifting_line(
     between 2 and 4 strips a panel). "weissinger": each strip's control point lies a c / (4 pi) behind its bound
     vortex, with a its lift slope per radian, and the flow is tangent there to the section's zero-lift line: in 2D its
     own bound vortex then gives c_l = a (alpha - alpha_0) exactly (Weissinger's 3/4-chord rule for a = 2 pi; AVL
-    corrects the lift slope the same way, CLAF), and the 3D flow of a swept or kinked line converges. With it, the
-    dict also holds `gamma` and `gamma_per_alpha`, the strips' circulation [m^2/s] (right half, then left) and its
-    change per degree, and `trefftz`, the normal velocity far downstream at each strip per unit circulation of each,
-    for the induced drag (`induced_drag`).
+    corrects the lift slope the same way, CLAF), and the 3D flow of a swept or kinked line converges.
 
     Returns a dict: `eta` (strip centers), `width` (of the strips) [m], `chord` [m] and, per half
     ("right", "left"): `cl`, `cl_per_alpha` [1/deg], `speed` [m/s] and `alpha` (geometric) [deg] at the
@@ -322,36 +319,18 @@ def lifting_line(
     alpha = np.concatenate([flow["right"]["alpha"], flow["left"]["alpha"]])
     d_alpha = np.concatenate([flow_up["right"]["alpha"], flow_up["left"]["alpha"]]) - alpha
     columns = (np.reshape(speed * cc / 2, (m, 1)) @ onp.ones((1, m))).T  # CasADi does not broadcast
-    # An antisymmetric twist, as of ailerons: +eta deg on the right half, -eta deg on the left, for `induced_drag`
-    anti = onp.concatenate([s["centers"], -s["centers"]])
     if collocation == "quarter":
         # c_l,i - slope_i (180/pi) / V_i sum_j A_ij V_j c_j c_l,j / 2 = slope_i (alpha_i - alpha_0,i)
         rows = np.reshape(slope * 180 / onp.pi / speed, (m, 1)) @ onp.ones((1, m))
         M = onp.eye(m) - rows * A * columns
-        rhs = np.stack([slope * (alpha - alpha_0), slope * d_alpha, slope * anti], axis=1)
+        rhs = np.stack([slope * (alpha - alpha_0), slope * d_alpha], axis=1)
     else:
         # Tangency at the control points: sum_j A_ij V_j c_j c_l,j / 2 = -V_i (alpha_i - alpha_0,i) pi/180
         M = A * columns
-        rhs = np.stack([-speed * (alpha - alpha_0) * onp.pi / 180, -speed * d_alpha * onp.pi / 180,
-                        -speed * anti * onp.pi / 180], axis=1)
+        rhs = np.stack([-speed * (alpha - alpha_0) * onp.pi / 180, -speed * d_alpha * onp.pi / 180], axis=1)
     solution = np.linalg.solve(M, rhs)
-    cl, cl_per_alpha, cl_per_anti = solution[:, 0], solution[:, 1], solution[:, 2]
+    cl, cl_per_alpha = solution[:, 0], solution[:, 1]
     out = dict(eta=s["centers"], width=width, chord=c)
-    if collocation == "weissinger":
-        # Far downstream (the Trefftz plane) the trailing legs are infinite lines and the bound legs are gone
-        far = [1e3 * half_span + 0 * yc, *field[1:]]
-        far = [np.concatenate([far[0], far[0]]), far[1], far[2]]
-        induced_far = calculate_induced_velocity_horseshoe(
-            *[np.reshape(np.dot(repeat, f), (-1, 1)) for f in far],
-            *[np.reshape(np.dot(tile, e), (-1, 1)) for e in left_ends],
-            *[np.reshape(np.dot(tile, e), (-1, 1)) for e in right_ends],
-            vortex_core_radius=1e-6 * half_span,
-            trailing_vortex_core_radius=1e-12 * half_span,  # Not widened far downstream (`lifting_line`)
-        )
-        out["trefftz"] = sum(np.reshape(induced_far[k], (m, m)) * np.reshape(np.dot(repeat, normal[k]), (m, m)) for k in range(3))
-        out["gamma"] = speed * cc / 2 * cl
-        out["gamma_per_alpha"] = speed * cc / 2 * cl_per_alpha
-        out["gamma_per_anti"] = speed * cc / 2 * cl_per_anti
     for k, name in enumerate(("right", "left")):
         part = slice(k * n, (k + 1) * n)
         out[name] = dict(
@@ -512,84 +491,6 @@ def section_cl(
         out[s] = dict(cl=sol["cl"][part], cl_max=sol["cl_max"][part], margin=sol["cl_max"][part] - sol["cl"][part],
                       Re=sol["Re"][part])
     return out
-
-
-def induced_drag(
-    op_point: asb.OperatingPoint,
-    eta,
-    half_span,
-    chord,
-    twist,
-    dihedral,
-    airfoil: asb.Airfoil,
-    x=0.0,
-    xyz_ref=(0.0, 0.0, 0.0),
-    zero_lift_shift=0.0,
-    lift=None,
-    rolling_moment=None,
-    strips_per_panel: int = 2,
-    model_size: str = "medium",
-    law: dict = None,
-) -> dict:
-    """
-    The wing's induced drag in the flight of `op_point` (see `lifting_line` for the wing's arguments; `x` is the
-    quarter chord's), from the linear lifting line with Weissinger's collocation and each section's attached lift law
-    from NeuralFoil at its own Reynolds number (`_linear_law`, or `law`: lift_slope and zero_lift_alpha, each 2N, right
-    half then left), the stations' zero-lift angles shifted by `zero_lift_shift` [deg] (by the aft section's flex,
-    say); the drag in the Trefftz plane, from the strips' circulation. This sees what the spanwise load does: twist, taper, a
-    waist in the planform, and the slow inner wing of a turn, which AeroBuildup (4.5.0) does not: it takes the induced
-    drag from a span efficiency of the planform (on a wing with 6.6 deg of washout and a waist near the tip, 0.94 where
-    the vortex lattice found 0.60 and this 0.62).
-
-    With `lift` [N] (both halves, each in its own plane), the drag at that lift: the lifting line's circulation is
-    affine in its angle of attack, so its lift is too and its drag quadratic, and the angle at which its lift is `lift`
-    follows from its lift slope, never from a lift that can pass through zero; the drag is taken there. With
-    `rolling_moment` [N m] too (about the x axis through the root, positive raising the right half), an antisymmetric
-    twist (as of ailerons, `lifting_line`) is added until the lifting line's rolling moment is that: in a trimmed
-    turn, the moment that the wing carries there. Without it, the lifting line's own response to the trim's sideslip
-    and rates, which differs from the trim's model, left it a rolling moment that nothing balances, whose drag ran
-    away at odd iterates (a span efficiency of 0.026 in a turn). So the drag belongs to the lift that a trim carries, not to the lifting line's own lift at the
-    trim's angle of attack (its lift law is a secant over 0-4 deg).
-
-    Returns D [N], L (the strips' lift, both halves, each in its own plane) [N], e, Oswald's span efficiency
-    L^2 / (q pi (2 half_span)^2 D) [-], and delta, the shift of the angle of attack [deg].
-    """
-    eta = onp.asarray(eta, dtype=float)
-    N = len(eta)
-    x = _at_stations(x, N)
-    if law is None:
-        nu = op_point.atmosphere.kinematic_viscosity()
-        stations = local_flow(op_point, eta, half_span, twist, dihedral, x + chord / 2, xyz_ref)
-        Re = np.concatenate([stations[s]["speed"] * chord / nu for s in SIDES])
-        law = _linear_law(airfoil, Re, model_size)
-    halves = (slice(0, N), slice(N, 2 * N))
-    shift = _at_stations(zero_lift_shift, N)
-    ll = lifting_line(
-        op_point, eta, half_span, chord, twist, dihedral,
-        lift_slope=[law["lift_slope"][h] for h in halves],
-        zero_lift_alpha=[law["zero_lift_alpha"][h] + shift for h in halves],
-        x=x, xyz_ref=xyz_ref, strips_per_panel=strips_per_panel, collocation="weissinger",
-    )
-    rho = op_point.atmosphere.density()
-    width = np.concatenate([ll["width"], ll["width"]])
-    speed = np.concatenate([ll[s]["speed"] for s in SIDES])
-    arm = onp.concatenate([ll["eta"], -ll["eta"]]) * half_span  # Along each half, signed: the lift's rolling arm
-    force = rho * speed * width  # Lift per unit circulation, strip by strip (Kutta and Joukowski)
-    L0, L1, La = (np.sum(force * ll[k]) for k in ("gamma", "gamma_per_alpha", "gamma_per_anti"))
-    M0, M1, Ma = (np.sum(force * arm * ll[k]) for k in ("gamma", "gamma_per_alpha", "gamma_per_anti"))
-    delta, anti = 0.0, 0.0
-    if lift is not None and rolling_moment is None:
-        delta = (lift - L0) / L1
-    elif lift is not None:  # Both: L1 and Ma carry the determinant, La and M1 vanish in straight flight
-        det = L1 * Ma - La * M1
-        delta = ((lift - L0) * Ma - La * (rolling_moment - M0)) / det
-        anti = (L1 * (rolling_moment - M0) - M1 * (lift - L0)) / det
-    gamma = ll["gamma"] + delta * ll["gamma_per_alpha"] + anti * ll["gamma_per_anti"]
-    # In the Trefftz plane: D = -(rho / 2) sum_i Gamma_i w_i width_i, w the normal velocity there
-    D = -0.5 * rho * np.sum(gamma * width * np.dot(ll["trefftz"], gamma))
-    L = L0 + delta * L1 + anti * La
-    q = op_point.dynamic_pressure()
-    return dict(D=D, L=L, e=L**2 / (q * np.pi * (2 * half_span) ** 2 * D), delta=delta, anti=anti)
 
 
 def stall_margins(

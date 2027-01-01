@@ -16,13 +16,13 @@ PARTS = ("wing_profile", "wing_induced", "step", "ribs", "tail_profile", "tail_i
 FASTEST = 7.0  # [m/s]
 
 
-def flow(design, glide: dict, bank: float):
-    """(operating point, airplane as it is bent, twisted and trimmed there, the wing's twist, its aft section's turn) of a glide with
+def flow(design, glide: dict, bank: float, rigid: bool = False):
+    """(operating point, airplane as it is bent, twisted and trimmed there, or if `rigid` as built, the wing's twist, its aft section's turn) of a glide with
     the keys of `performance.speed_polar`'s points: in a turn, with its rates."""
     structure = d.wing_structure_of(design.params)
     weight, load_factor = design.mass_props_TOGW.mass * hw.g, 1 / np.cos(np.radians(bank))
     twist, camber = d.flight_shape(design, structure, glide["speed"], glide["alpha"], load_factor, weight=weight)
-    airplane = d.deformed_airplane(design, twist, d.bend(structure, weight), camber).with_control_deflections(
+    airplane = (design.airplane if rigid else d.deformed_airplane(design, twist, d.bend(structure, weight), camber)).with_control_deflections(
         deflections_deg={"Elevator": glide["elevator"], "Rudder": glide.get("rudder", 0.0)})
     airplane.xyz_ref = list(design.mass_props_TOGW.xyz_cg)
     return handling.steady_turn(glide["speed"], glide["alpha"], glide.get("sideslip", 0.0), bank, glide["gamma"]), airplane, twist, camber
@@ -44,10 +44,12 @@ def build_up(design, glide: dict, bank: float = 0.0, n_crit: float = 9.0) -> dic
     The drag of each part [N] in a trimmed glide of the page (`flow`), which is solved nowhere here: so `sink`, the sum of the
     parts' drags times the speed over the weight, checks the glide's own sink rate.
 
+    The wing and the tail each have their own induced drag and half of what they cause each other (Munk), as AeroBuildup's wake gives them.
+
     A part's drag is the power that it takes from the flight over the airspeed: in a turn, its force at its place, so with its moment times the
     rates. The moments of the whole trimmed airplane balance, so the parts still add up to the drag.
     """
-    op, airplane, twist, camber = flow(design, glide, bank)
+    op, airplane, *_ = flow(design, glide, bank)
     aero = transition.wing_analysis(design.params, model_size="medium", n_crit=n_crit)(airplane, op).run()
     wing, tail = aero["wing_aero_components"]
     along = np.array(op.compute_freestream_velocity_geometry_axes(), dtype=float) / op.velocity
@@ -58,19 +60,16 @@ def build_up(design, glide: dict, bank: float = 0.0, n_crit: float = 9.0) -> dic
         return float(np.dot(np.ravel(part.F_g), along) - np.dot(np.ravel(part.M_g), rates) / op.velocity)
 
     def induced(part):  # [N], of each strip, and what the rotation makes of it
-        strips = np.ravel(part.sectional_D_induced).astype(float)
-        rotation = op.compute_rotation_velocity_geometry_axes(np.array([xyz for _, xyz in part.sectional_loads], dtype=float))
+        strips = np.asarray(part.strip_D_induced, dtype=float)
+        rotation = op.compute_rotation_velocity_geometry_axes(np.asarray(part.strip_positions, dtype=float))
         return float(np.sum(strips)), float(np.sum(strips * (np.asarray(rotation) @ along))) / op.velocity
 
-    trim = type("Trim", (), dict(aero=aero, op_point=op, mass_props=design.mass_props_TOGW))
-    _, line = d.induced_drag_correction(design, trim, twist, camber)
     q, s = float(op.dynamic_pressure()), float(airplane.s_ref)
     (of_wing, in_wing), (of_tail, in_tail) = induced(wing), induced(tail)
-    shared = [float(w.shared_induced_drag) for w in (wing, tail)]
     step, ribs = rib_and_step_areas(design.params, glide["speed"])
     drag = dict(
-        wing_profile=profile(wing), wing_induced=float(line["D"]) + in_wing, step=q * step, ribs=q * ribs,
-        tail_profile=profile(tail), tail_induced=of_tail + in_tail + shared[0],
+        wing_profile=profile(wing), wing_induced=of_wing + in_wing, step=q * step, ribs=q * ribs,
+        tail_profile=profile(tail), tail_induced=of_tail + in_tail,
         body=sum(profile(b) for b in aero["fuselage_aero_components"]) + float(aero["D_induced"]) - of_wing - of_tail,
         small=q * (d.parasite_drag_area(design.params, glide["speed"]) - step - ribs),
     )
@@ -79,7 +78,7 @@ def build_up(design, glide: dict, bank: float = 0.0, n_crit: float = 9.0) -> dic
     lift = op.convert_axes(0, 0, -1, from_axes="wind", to_axes="geometry")
     return dict(
         speed=glide["speed"], sink=sink, total=sum(sink.values()), page=glide["sink_rate"], drag=drag, CD={k: v / q / s for k, v in drag.items()},
-        CL=float(aero["CL"]), e=float(line["e"]), mutual=sum(shared) * glide["speed"] / weight,  # [m/s] of the tail's `tail_induced`, what it and the wing cause each other
+        CL=float(aero["CL"]), e=float(d.wing_induced(design.params, wing, op)["e"]),
         tail_lift=float(np.dot(np.ravel(tail.F_g), np.ravel(lift))) / (weight / np.cos(np.radians(bank))),  # Over the airplane's
     )
 
@@ -190,40 +189,77 @@ def compute(params: dict, perf: dict) -> dict:
 ##### Along the span
 
 
-def loading(design, glide: dict, bank: float = 0.0, rigid: bool = False, roll: bool = True, strips_per_panel: int = 2) -> dict:
+def strips(wing) -> dict:
+    """AeroBuildup's strips of a symmetric `wing`, two to each section between two stations, a right one before its mirror image on the left: eta (negative on the left),
+    width and mean chord [m]."""
+    le, chord = np.array([x.xyz_le for x in wing.xsecs], dtype=float), np.array([x.chord for x in wing.xsecs], dtype=float)
+    length = np.diff(le[:, 1:], axis=0)
+    edges = np.concatenate([[0], np.cumsum(np.hypot(*length.T))])
+    middle = np.stack([0.75 * edges[:-1] + 0.25 * edges[1:], 0.25 * edges[:-1] + 0.75 * edges[1:]], axis=1).ravel()
+    sides = np.tile([1, -1], len(middle))
+    return dict(eta=np.repeat(middle, 2) / edges[-1] * sides, width=np.repeat(np.diff(edges) / 2, 4), chord=np.repeat(np.interp(middle, edges, chord), 2))
+
+
+def speeds(op, part) -> np.ndarray:
+    """The speed of the air against each strip of AeroBuildup's results `part` [m/s]: in a turn they differ along the span."""
+    along = np.array(op.compute_freestream_velocity_geometry_axes(), dtype=float)
+    return np.linalg.norm(along + np.array(op.compute_rotation_velocity_geometry_axes(np.asarray(part.strip_positions, dtype=float)), dtype=float), axis=1)
+
+
+def sections_recorded(params: dict) -> tuple:
+    """(a `section_model` for an analysis of the airplane of `params`, as `transition.section_model`, a dict of what it was last asked and answered): at the angles at
+    which the analysis then takes the strips' drag."""
+    sections, last = transition.section_model(params), {}
+
+    def recorded(airfoil, **inputs):
+        found = sections(airfoil, **inputs)
+        last.update(alpha=inputs["alpha_deg"], Re=inputs["Re"], cl=found["CL"], cd=found["CD"])
+        return found
+
+    return recorded, last
+
+
+def lifting_line(design, op, airplane, lift: float) -> dict:
     """
-    The wing's load along the span as the design's induced drag has it (`design.induced_drag_correction`, `handling.induced_drag`): the lifting line at the
-    lift, and with `roll` the rolling moment, that the wing carries in the trimmed `glide`. `rigid`: with its built-in twist only. Of each strip, from the
-    left tip to the right: eta, c_l, the circulation over that of an ellipse at the center with the same lift, Reynolds number, the downwash's angle
+    The strips of the wing of `airplane` alone, from the left tip to the right, in AeroSandbox's lifting line, at the angle of attack near `op`'s at which the
+    wing lifts `lift` [N]: y, chord [m], area [m^2], the speed of the air against each [m/s], Reynolds number, angle of attack [deg], c_l, c_d, and the
+    downwash's angle [deg], half of that two spans behind. Each has the lift and the drag that NeuralFoil gives at its own angle and Reynolds number.
+    """
+    op, alone, found = op.copy(), asb.Airplane(wings=[airplane.wings[0]], xyz_ref=airplane.xyz_ref), []
+    for _ in range(4):  # By secants: the lift is nearly linear in the angle
+        sections, last = sections_recorded(design.params)
+        line = asb.LiftingLine(alone, op, model_size="medium", spanwise_resolution=2, spanwise_spacing_function=np.linspace, section_model=sections)
+        found.append((op.alpha_deg, float(line.run()["L"])))
+        if abs(found[-1][1] / lift - 1) < 1e-3:
+            break
+        slope = (found[-1][1] - found[-2][1]) / (found[-1][0] - found[-2][0]) if len(found) > 1 else found[-1][1] / 10
+        op.alpha_deg = op.alpha_deg + (lift - found[-1][1]) / slope
+    lean, middle = np.radians(design.params["wing_dihedral"]), np.asarray(line.vortex_centers, dtype=float)
+    far = np.asarray(line.get_induced_velocity_at_points(middle + [2 * design.params["span"], 0, 0]), dtype=float)
+    down = far[:, 1] * np.sign(middle[:, 1]) * np.sin(lean) - far[:, 2] * np.cos(lean)  # Square to each half
+    strips = dict({k: np.asarray(v, dtype=float) for k, v in last.items()}, y=middle[:, 1], chord=line.chords, area=line.areas)
+    strips["speed"] = strips["Re"] * op.atmosphere.kinematic_viscosity() / strips["chord"]
+    strips["downwash"] = np.degrees(down / 2 / strips["speed"])
+    order = np.argsort(strips["y"])
+    return {k: v[order] for k, v in strips.items()}
+
+
+def loading(design, glide: dict, bank: float = 0.0, rigid: bool = False) -> dict:
+    """
+    The wing's load along the span by `lifting_line`, at the lift that the wing carries in the trimmed `glide`. `rigid`: with its built-in twist only. Of each strip,
+    from the left tip to the right: eta, c_l, the circulation over that of an ellipse at the center with the same lift, Reynolds number, the downwash's angle
     [deg, half of it far behind], and the section's highest c_l by NeuralFoil there. In a turn to the right, the right half is the inner one.
     """
-    p = design.params
-    op, airplane, twist, camber = flow(design, glide, bank)
-    if rigid:
-        twist, camber = 0.0, None
-    wing = transition.wing_analysis(p, model_size="medium")(airplane, op).run()["wing_aero_components"][0]
-    eta, chords = geo.wing_stations(p), d.air_chords(p)
-    airfoils = d.mean_chord_airfoils(p, design.wing.mean_aerodynamic_chord())
-    args = dict(x=geo.wing_leading_edge_x(p, geo.wing_chords(p), eta) + chords / 4, xyz_ref=design.mass_props_TOGW.xyz_cg)
-    place = (op, eta, p["span"] / 2, chords, geo.wing_twists(p) + twist, p["wing_dihedral"])
-    stations = handling.local_flow(op, eta, p["span"] / 2, place[4], p["wing_dihedral"], args["x"] + chords / 2, args["xyz_ref"])
-    nu = op.atmosphere.kinematic_viscosity()
-    law = handling._linear_law(airfoils, np.concatenate([stations[s]["speed"] * chords / nu for s in handling.SIDES]), "medium")
-    shift = 0.0 if camber is None else -d.flap_effectiveness(p["spar_x_over_c"]) * np.asarray(camber)
-    trim = handling.induced_drag(*place, airfoils, **args, zero_lift_shift=shift, lift=float(wing.L) / np.cos(np.radians(p["wing_dihedral"])),
-                                 rolling_moment=float(wing.M_g[0]) if roll else None, strips_per_panel=strips_per_panel, law=law)
-    n = len(eta)
-    line = handling.lifting_line(*place, lift_slope=[law["lift_slope"][:n], law["lift_slope"][n:]], zero_lift_alpha=[a + shift for a in (law["zero_lift_alpha"][:n], law["zero_lift_alpha"][n:])],
-                                 **args, strips_per_panel=strips_per_panel, collocation="weissinger")
-    gamma = line["gamma"] + trim["delta"] * line["gamma_per_alpha"] + trim["anti"] * line["gamma_per_anti"]
-    speed, chord = np.concatenate([line[s]["speed"] for s in handling.SIDES]), np.concatenate([line["chord"]] * 2)
-    Re = speed * chord / nu
-    cl_max = np.concatenate([handling.section_cl_max([airfoils[int(i)] for i in near], Re[half])["cl_max"] for half in (slice(0, len(line["eta"])), slice(len(line["eta"]), None))
-                             for near in [np.abs(eta[:, None] - line["eta"]).argmin(axis=0)]])
-    ellipse = trim["L"] / (op.atmosphere.density() * op.velocity * np.pi / 4 * p["span"])  # The circulation at the center [m^2/s]
-    order = np.argsort(y := np.concatenate([line["eta"], -line["eta"]]))
-    return dict(eta=y[order], cl=(2 * gamma / speed / chord)[order], load=(gamma / ellipse)[order], Re=Re[order], cl_max=np.asarray(cl_max)[order], chord=chord[order],
-                downwash=np.degrees(-(line["trefftz"] @ gamma) / 2 / speed)[order], e=float(trim["e"]), D=float(trim["D"]), L=float(trim["L"]))
+    op, airplane, *_ = flow(design, glide, bank)
+    lift = float(transition.wing_analysis(design.params, model_size="medium")(airplane, op).run()["wing_aero_components"][0].L)
+    s = lifting_line(design, op, flow(design, glide, bank, rigid)[1], lift)
+    lean, span = np.cos(np.radians(design.params["wing_dihedral"])), design.params["span"]
+    eta = s["y"] / (span / 2 * lean)
+    sections = d.mean_chord_airfoils(design.params, design.wing.mean_aerodynamic_chord())
+    nearest = np.abs(geo.wing_stations(design.params)[:, None] - np.abs(eta)).argmin(axis=0)
+    ellipse = lift / lean / (op.atmosphere.density() * op.velocity * np.pi / 4 * span)  # The circulation at the center [m^2/s]
+    return dict(eta=eta, load=s["cl"] * s["speed"] * s["chord"] / 2 / ellipse, cl_max=np.asarray(handling.section_cl_max([sections[i] for i in nearest], s["Re"])["cl_max"]),
+                **{k: s[k] for k in ("cl", "Re", "chord", "downwash")})
 
 
 def shapes(design) -> dict:

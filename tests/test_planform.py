@@ -33,7 +33,7 @@ def hot_wired() -> dict:
 
 def section_points(wing: asb.Wing, x_over_c: float) -> onp.ndarray:
     """The point at `x_over_c` of each section's (twisted) chord line, (n, 3) [m]."""
-    return onp.array([wing._compute_xyz_of_WingXSec(i, x_nondim=x_over_c, z_nondim=0) for i in range(len(wing.xsecs))], dtype=float)
+    return onp.array(wing.mesh_line(x_over_c, 0, add_camber=False), dtype=float)
 
 
 def distance_from_line(points: onp.ndarray) -> onp.ndarray:
@@ -208,9 +208,9 @@ def test_optimization_builds_and_iterates():
     assert np.is_symbolic(design.params["wing_chords"]) and np.is_symbolic(design.params["spar_x_over_c"])
     sol = opti.solve(
         max_iter=1,
-        behavior_on_failure="return_last",
+        on_failure="last",
         verbose=False,
-        options={"ipopt.hessian_approximation": "limited-memory"},
+        exact_hessian=False,
     )
     stats = sol.stats()
     assert stats["iter_count"] == 1 and stats["return_status"] == "Maximum_Iterations_Exceeded"

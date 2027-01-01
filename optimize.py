@@ -49,9 +49,9 @@ WING_A = dataclasses.replace(
 # sticks held, the nose's rise at full power grows slowest at 9. To the side it wants 1 to 2 deg left, of unsure sign: none, and shims for the first flights (`pod.motor_shim`)
 MOTOR = dict(motor_down=9.0, motor_right=0.0)
 
-# [m] The pod, the boom and the tail go this far forward under the finished wing, and the CG 9.1 mm with them, to 100 mm behind the root's leading edge. AeroBuildup of the pinned
-# AeroSandbox gives the optimum 16% of static margin; the newest gives it 2.6 to 5% along its trim curve at 3.6 to 4.7 m/s, and at least 8% with the CG moved so (v5 at f5708674, and its
-# nonlinear lifting line, 2027-01-01). It costs 5 mm/s of sink in the glide and 7 in the turn by this model, and in the simulator the airplane then climbs at 60% throttle by itself in
+# [m] The pod, the boom and the tail go this far forward under the finished wing, and the CG 9.1 mm with them, to 100 mm behind the root's leading edge. The saved
+# optimum was found with AeroSandbox 6378e966, whose AeroBuildup gave it 16% of static margin; since f5708674 it gives 2.6 to 5% along the trim curve at 3.6 to 4.7 m/s, and at least 8% with the CG moved
+# so, as its nonlinear lifting line does (2027-01-01). An optimum found with the present one has its margins as it is, and needs no move. It costs 5 mm/s of sink in the glide and 7 in the turn by this model, and in the simulator the airplane then climbs at 60% throttle by itself in
 # 22 of 24 flights in 4 m/s of wind, and circles in 21 of 24 in 2 m/s. Its turn asks 23 deg of a ruddervator's 25.
 BODY_FORWARD = 0.0143
 MOVED = dict(turn_deflection_max=24.0)  # What `WING_A` asks, where the moved design may miss it
