@@ -100,16 +100,21 @@
   "sink_4": 2.6309
  },
  "mix": {
-  "elevator": 2.0,
+  "elevator": 1.5,
   "throttle": 0.6,
   "from_speed": 3.0,
-  "trim_off": 1.0,
-  "peak": 27.6,
-  "nose": 16.5,
-  "slowest": 2.16,
-  "fastest": 4.89,
-  "climb": 0.8,
-  "speed": 3.63,
+  "trim_off": 1.5,
+  "peak": 30.1,
+  "nose": 16.4,
+  "slowest": 1.93,
+  "fastest": 4.7,
+  "climb": 0.78,
+  "speed": 3.67,
+  "turn": 36.7,
+  "straight": [
+   1.0,
+   4.68
+  ],
   "wind_2": [
    8,
    8
