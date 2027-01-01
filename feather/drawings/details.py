@@ -173,7 +173,7 @@ def sheet_pod_sections(params, perf, ctx):
             page.dimension(Q([-y1, z_lo - 3]), Q([y1, z_lo - 3]), -0.1, f"slot {2 * y1:.1f}", text_side=1)
         if k == 3 and "belly_glass" in labels[title]:
             low = _slab(shapes["belly_glass"], x - 0.02, x + 0.02).BoundingBox().zmin + labels[title]["belly_glass"]
-            page.leader(Q([4, low + 0.1]), Q([4, low]) + [0.35, -0.4], "glass on the hatch's outside, one ply")
+            page.leader(Q([-8, low + 0.1]), Q([-8, low]) + [0.35, -0.4], "glass on the hatch's outside, one ply")
         if k == 2:
             page.dimension(Q([-y_line, z_lo + 8]), Q([y_line, z_lo + 8]), -0.1, f"rods {2 * y_line:.1f} apart", text_side=1)
     # What the colors are, by swatches
@@ -299,7 +299,7 @@ def sheet_root_joint(params, perf, ctx):
     root = builtup.station(params, 0.0)
     g = np.radians(params["wing_dihedral"])
     part = next(p for p in builtup.parts(params) if p.name == "dihedral_brace")
-    uv = (np.c_[np.asarray(part.outline), np.zeros(len(part.outline)), np.ones(len(part.outline))] @ part.placement.T)[:, 1:3]  # In the airplane's y and z
+    uv = (np.c_[np.asarray(part.outline), np.full(len(part.outline), part.thickness / 2), np.ones(len(part.outline))] @ part.placement.T)[:, 1:3]  # In the airplane's y and z, halfway through it, where the caps are drawn
     y_s = b["y0"]  # Where the plane of symmetry meets the half at the spar's height: both halves are drawn from there
     reach = min(b["arm"] + 12.0, 32.0)
     ahead, behind = 9.2 + max(0.0, -b["slope"] * reach), 11.0 + max(0.0, b["slope"] * reach - 9.0)
@@ -390,7 +390,7 @@ def sheet_root_joint(params, perf, ctx):
         f"less behind and more in front; a bevel would gain 0.2 mm of depth, and take filing two slopes on each of two plates.",
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
         f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade its edges and the caps just before they are glued, wipe them, and work the epoxy in at once: aluminium skins over within minutes, and bare on carbon, damp, it corrodes, so a film of epoxy goes between them everywhere. It goes into the right half on the "
-        "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 120)
+        "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 190)
     return [page]
 
 
