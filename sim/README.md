@@ -44,6 +44,8 @@ meadow look like has no files, it is grown when the simulator starts.
 
 `make_package.py` puts the module and every file of `assets/` into `feather-sim/` of the package as scripts that carry them as text, since a page
 opened from a folder may not fetch; `make_site.py` takes them along. `page/fly.js` is in the page itself: the picture, the button, the loading.
+The simulator is made while its files still arrive (`load` there, `Renderer::new`): `make_package.py` has them in the order in which they are waited for, and workers unpack them
+(`page/unpack.js`).
 The rest of `page/` comes with the module: `controls.js` (keys, mouse, touch, joysticks and their setting up), `instruments.js`, `sound.js`,
 `lessons.js`, `flight.js` (the loop and what the pilot asks for), `keys.js` (the drawn keyboard, which the first flight opens with), `sheets.js` (weather, settings, lessons, debrief), and `forces.js` (the card of the forces' view, whose arrows, curtains and colors are in `app/src/forces.rs`). The help with the
 sticks is in the module (`app/src/assist.rs`), as it acts between two pictures. `page/still.jpg` is a picture of `shot.py`.
