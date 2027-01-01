@@ -142,6 +142,9 @@
   const kind = (path, what) => [what, path.endsWith('.zip') ? 'zipped' : '', pk.large[path] ? size(pk.large[path]) : ''].filter(Boolean).join(', ');
   $('#foot').innerHTML = `By <a href="https://peterdsharpe.github.io">Peter Sharpe</a> · <a href="${REPOSITORY}">Code on GitHub</a>, at ${esc(pk.commit)} · Design: <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, code: MIT`;
 
+  // The design tabs as one document (make_review_pdf.py), once it is made
+  const reviewPdf = pk.folders['design-review.pdf'] ? link('design-review.pdf', 'The design review as a PDF') : '';
+
   ///// Summary
 
   // Seen from above, nose up, in the page's colors
@@ -660,7 +663,7 @@
   ///// Drawings
 
   TABS.drawings = el => {
-    block(el, `<h2>${pk.sheets.length} sheets</h2><p>${link('drawings/drawings.pdf', `All sheets as one PDF${pk.large['drawings/drawings.pdf'] ? ` (${size(pk.large['drawings/drawings.pdf'])})` : ''}`)}, and ${link(cad.assembly, `the airplane’s CAD (${kind(cad.assembly, 'STEP')})`)}. Dimensioned in mm, for letter paper unless a sheet says otherwise. A sheet opens as a picture.</p>
+    block(el, `<h2>${pk.sheets.length} sheets</h2><p>${link('drawings/drawings.pdf', `All sheets as one PDF${pk.large['drawings/drawings.pdf'] ? ` (${size(pk.large['drawings/drawings.pdf'])})` : ''}`)}, and ${link(cad.assembly, `the airplane’s CAD (${kind(cad.assembly, 'STEP')})`)}. Dimensioned in mm, for letter paper unless a sheet says otherwise. A sheet opens as a picture.</p>${reviewPdf ? `<p>${reviewPdf}: the design tabs of this page as one document.</p>` : ''}
       <div class="sheets">${pk.sheets.map(([file, title], k) => `<a href="${href(file)}"><img loading="lazy" alt="Sheet ${k + 1}: ${esc(title)}" src="${href(file)}">${k + 1}. ${esc(title)}</a>`).join('')}</div>`);
     allFiles(el);
   };
@@ -717,5 +720,5 @@
 
   // A link to one thing of a tab, by its element's id
   const atLink = (tab, id, text) => `<a href="#tab=${tab}&at=${id}">${text}</a>`;
-  window.Review = { add, TABS, kit, d, P, p, pk, L, K, S, R: d.review || {}, air, table, num, words, facts, link, href, tabLink, atLink, step, buildPart, sheet, more, bars, upper, minus, list, files, whichAir, dotted, slowest, fastest, LIMIT, REPOSITORY };
+  window.Review = { add, TABS, kit, d, P, p, pk, L, K, S, R: d.review || {}, air, table, num, words, facts, link, href, tabLink, atLink, step, buildPart, sheet, more, bars, upper, minus, list, files, whichAir, dotted, slowest, fastest, LIMIT, REPOSITORY, reviewPdf };
 })();

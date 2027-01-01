@@ -70,5 +70,14 @@ thead th.num { white-space: normal; }
   table.stack td:empty { display: none; }
   table.stack td[data-name]::before { content: attr(data-name) ": "; color: var(--ink2); }
 }
+/* The design tabs as one document (explorer/review/print.js): as wide as the paper, each part on a new page, its headings numbered */
+html.print main { width: 700px; max-width: 700px; padding: 0; margin: 0; counter-reset: part; }
+html.print [role=tablist], html.print .modebar, html.print summary::marker { display: none; }
+html.print [role=tabpanel] { counter-increment: part; counter-reset: section; break-before: page; }
+html.print h1.part::before { content: counter(part) "  "; }
+html.print h2 { counter-increment: section; break-after: avoid; } html.print [role=tabpanel] h2::before { content: counter(part) "." counter(section) "  "; }
+html.print h3, html.print summary { break-after: avoid; } html.print tr, html.print .card, html.print .plot, html.print svg { break-inside: avoid; }
+html.print .scroll { overflow: visible; background: none; } html.print table { font-size: 11.5px; } html.print td.wrap { min-width: 0; }
+html.print p, html.print li { orphans: 3; widows: 3; } html.print img.sheet { display: block; width: 100%; margin-top: 18px; border: 1px solid var(--rule); }
 /*FLY*/
 </style>

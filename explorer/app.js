@@ -42,6 +42,8 @@
   const kindOf = d => get(d, 'params', 'wing_construction');
   const isNew = d => KINDS.includes(kindOf(d));
   const partName = n => String(n).replace(/_/g, ' ').replace(/\bdtube\b/g, 'D-tube').replace(/\bdbox\b/g, 'D-box').replace(/\bvtail\b/g, 'V-tail').replace(/^brick$/, 'receiver, ESC, and servos').replace(/^./, c => c.toUpperCase());
+  // On paper (explorer/review/print.js) a chart shares its page with the words round it [px]
+  const PAGE = () => (document.documentElement.classList.contains('print') ? 680 : Infinity);
   const narrow = () => document.documentElement.clientWidth < 640;
 
   function theme() {
@@ -162,7 +164,7 @@
     const weights = spec.panels.map(p => p.h || 1);
     const total = weights.reduce((a, b) => a + b, 0);
     const panelPx = spec.panelPx || (nar ? 170 : 210);
-    const height = spec.height || Math.round(mt + mb + panelPx * total + gap * (n - 1));
+    const height = Math.min(spec.height || Math.round(mt + mb + panelPx * total + gap * (n - 1)), PAGE());
     const plotH = height - mt - mb;
     const unit = (plotH - gap * (n - 1)) / total;
     const layout = base(t, { height, margin: { l: ml, r: mr, t: mt, b: mb } });

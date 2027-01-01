@@ -3,7 +3,7 @@ The public copy of a design package: the zip that .github/workflows/pages.yml pu
 
     uv run python make_site.py build/feather build/feather.zip
 
-The package (make_package.py) stays as it is. In the copy the large CAD files are zipped, the drawings' pictures have fewer
+The package (make_package.py) stays as it is, but for its design review as a PDF, which needs a Chromium too (make_review_pdf.py). In the copy the large CAD files are zipped, the drawings' pictures have fewer
 colors, and the page has a picture of the airplane, drawn from the package's 3D view, which needs a Chromium (make_renders.py).
 The zip goes to a GitHub release and never into Git: README.md, "Publishing the page".
 """
@@ -18,6 +18,7 @@ from PIL import Image
 
 import make_figures
 import make_package
+import make_review_pdf
 
 ZIPPED = ("cad/assembly.step", "cad/parts", "analysis/avl")  # Large, or many small files that go together
 
@@ -26,6 +27,7 @@ def make(package: Path, target: Path) -> Path:
     """The site of the design package at `package`, as the zip `target`, in which all is in one folder of the zip's own name."""
     if str(Path.home()) in (package / "README.txt").read_text():
         raise SystemExit(f"{package} names a folder of this computer, on its drawings too: make it again with today's make_package.py")
+    make_review_pdf.make(package)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         site = Path(tmp) / target.stem
         shutil.copytree(package, site)

@@ -406,6 +406,7 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
         (package / path).write_text(text)
     (package / "drawings").mkdir()
     image.new("RGBA", (40, 30), "red").save(package / "drawings" / "sheet_01.png")
+    monkeypatch.setattr(make_site.make_review_pdf, "make", lambda package: (package / "design-review.pdf").write_text("%PDF"))
     monkeypatch.setattr(make_site.make_figures, "plot_airplane", lambda package, path: image.new("RGB", (160, 70)).save(path))
     with pytest.raises(SystemExit, match="names a folder of this computer"):
         make_site.make(package, tmp_path / "feather.zip")
@@ -413,7 +414,7 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
     with zipfile.ZipFile(make_site.make(package, tmp_path / "feather.zip")) as z:
         names = {q for q in z.namelist() if not q.endswith("/")}
         html = z.read("feather/index.html").decode()
-    assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
+    assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "design-review.pdf", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
     assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
     assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "sim", "x"]
 

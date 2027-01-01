@@ -827,6 +827,7 @@ FOLDERS = {
     "hotwire": "the foam cores' cuts (CSV)",
     "cad": "the airplane (assembly) and each flown part (parts), as STEP, and masses.txt (the CAD's masses against the model's)",
     "feather-sim": "the flight simulator of the page's tab Fly",
+    "design-review.pdf": "the page's design tabs as one document: why the airplane is as it is, and the numbers to check it with",
     "analysis": "the numbers behind the page (JSON, CSV), the design's own two files, and avl (AVL and XFLR5)",
     "LICENSE.txt": "Creative Commons Attribution 4.0: build it, change it, and share it, and name Peter Sharpe. What the simulator loads keeps its own (the page's tab Fly)",
 }

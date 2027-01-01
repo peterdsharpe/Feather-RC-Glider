@@ -110,6 +110,7 @@ html:has(.viewer.full) { overflow: hidden; }
 footer { margin-top: 44px; border-top: 1px solid var(--rule); padding-top: 12px; }
 
 @media (max-width: 600px) { main { padding: 18px 12px 48px; } h1 { font-size: 25px; } table { font-size: 14px; } th, td { padding: 5px 6px; } }
+@page { size: letter; margin: 15mm 15mm 17mm; @bottom-right { content: counter(page); font: 9pt system-ui, sans-serif; color: #666; } }
 @media print { [role=tablist] { display: none; } [role=tabpanel][hidden] { display: block; } main { max-width: none; padding: 0; } .card, figure, tr { break-inside: avoid; } }
 </style>
 </head>
@@ -165,6 +166,7 @@ tabs.forEach((tab, i) => {
   };
 });
 fromHash();
+if (hashParams().has('print') && window.Review) Review.print();
 const follow = () => { const tab = fromHash(); if (!toPlace(hashParams().get('at'))) toTop(tab); };
 if (hashParams().get('at')) follow();
 addEventListener('hashchange', follow);
