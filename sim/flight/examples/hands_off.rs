@@ -158,14 +158,14 @@ fn main() {
             jobs.push(Box::new(move || (format!("{}/wind {wind}/{seed}", s.name), strays(&in_wind(a, controls, wind, seed, at), &in_trim, turning))));
         }
     }
-    // The throttle set to 60% at once in the faster glide, the stick let go, with more and more of a mix to the elevator [deg, trailing edges down]: the glide's trim right, a
-    // degree and a half off either way, in wind, and with a pilot who keeps the heading by the rudder alone
+    // The throttle set to 60% at once in the faster glide, the stick let go, with more and more of a mix to the elevator [deg, trailing edges down]: the glide's trim right,
+    // or two degrees off either way; in wind; and with a pilot who keeps the heading by the rudder alone
     if let Some((_, glide, a)) = &states[1].trim {
         let at = DVec3::Z * states[1].from;
         let in_trim = a.telemetry(&CALM, &FlatGround);
         for mix in (0..=12).map(|k| k as f64 / 2.0) {
             let with = move |off: f64| Controls { elevator: glide.elevator - (mix + off).to_radians() / ELEVATOR_THROW, throttle: 0.6, ..*glide };
-            for off in [-1.5, 0.0, 1.5] {
+            for off in [-2.0, 0.0, 2.0] {
                 jobs.push(Box::new(move || (format!("mix/{mix}/{off}"), strays(&fly(a.taken_to(at, [0.0; 3], &CALM, 0.0), &with(off), &CALM, MINUTE, RATE), &in_trim, 0.0))));
             }
             jobs.push(Box::new(move || {
