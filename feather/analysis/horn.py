@@ -211,10 +211,10 @@ def reach() -> float:
 
 def _greatest(at, size, stress, side, tension) -> float:
     """The greatest of `tension` of the cells' `stress`, averaged over a box with sides `side` [mm] round each of the 150 where it is highest by itself."""
-    weight, out = np.prod(size, axis=1), 0.0
+    half, out = np.maximum(side, 1e-3) / 2, 0.0
     for c in np.argsort(-tension(stress))[:150]:
-        box = np.all(np.abs(at - at[c]) < np.array(side) / 2 + 0.05, axis=1)
-        out = max(out, float(tension((stress[box] * weight[box, None]).sum(0) / weight[box].sum())))
+        inside = np.prod(np.clip(np.minimum(at + size / 2, at[c] + half) - np.maximum(at - size / 2, at[c] - half), 0, None), axis=1)  # Of each cell, in the box
+        out = max(out, float(tension((stress * inside[:, None]).sum(0) / inside.sum())))
     return out
 
 
