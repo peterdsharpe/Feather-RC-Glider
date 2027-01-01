@@ -460,14 +460,14 @@ def test_build_sequence(name):
     assert not any(w in step for step in text for w in ("margin", "MPa", "N mm", "washout"))
     assert sum("Pass: " in step for step in text) > 60
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
-    in_order("First the servos", "Read the brick's current idle", "Measure each servo's stroke", "from each arm", "Make a trial cut", "Make a trial root joint", "Glue it first as the wing's right half", "Then as its left half", "Load the trial root joint", "until the trial rib breaks", "until the rib folds",
+    in_order("Set the brick up by USB", "First the servos", "Try the mix", "Read the brick's current idle", "Measure each servo's stroke", "from each arm", "Make a trial cut", "Make a trial root joint", "Glue it first as the wing's right half", "Then as its left half", "Load the trial root joint", "until the trial rib breaks", "until the rib folds",
              "Print jig_fit_coupon", "the two rails", "Bottom D-box sheets first", "Rib tails down", "Try every rib against its incidence gauge", "Only then glue the tails", "Glue in the rib noses", "Saw two braces", "At once set it in slow epoxy",
              "Top cap into the notches", "Lay a sandbag on the right half's top cap", "straightedge laid across two ribs", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
              "Join, standing on the tabs", "The twist, first check", "The halves against each other", "Drill the wing's two screw holes", "Cut the tabs off", "Bottom rib caps on", "At once turn the wing over", "The twist, second check", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
              "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Wipe thin epoxy on the bare foam", "Lay both pieces outer face up", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
-             "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the trim for a glide", "Shell's top on", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
+             "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the trim for a glide", "The gyro calms gusts", "Put channel 5", "tip the nose up by hand", "Turn the nose quickly to the right", "Switch the gyro off", "Shell's top on", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
              "Slide the mount, wing and all", "its roll", "spread slow epoxy round the boom", "alike to both tail panels", "round the sleeve's rear edge", "Glue the cell's stop", "Range check", "Failsafe", "Controls, seen from behind", "CG once more", "Wait for calm air", "Launch into the wind",
-             "Trim it for", "Slow, or it stalls", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "trim up 2 clicks")
+             "Trim it for", "Slow, or it stalls", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "trim up 2 clicks", "try the gyro")
     # What is covered later is abraded, wiped and chamfered while it can be reached
     in_order("Abrade the inner face of all four spar caps", "Glue the bottom spar cap", "lower front corner", "upper front corner", "Close the box on the jig")
     assert f"leaning {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")] and "no CA, into the brace's top and bottom edges" in text[at("Work slow epoxy")]
@@ -509,6 +509,9 @@ def test_build_sequence(name):
     assert f"as in step {part[sequence.PARTS[-2]][0]}.1" in text[at("Screw the wing on")] and part[sequence.PARTS[-2]][1][0].startswith("Seat the wing")
     q = tail.pushrod_loads(params, perf)  # One load of the servos' test, friction in it
     assert f"Hang {tail.servo_test_load(params, perf):.0f} g" in text[at("from each arm")] and tail.servo_test_load(params, perf) >= 1.5 * (max(q["full"], q["dive"]) + q["friction"]) / 9.81e-3
+    # The gyro's check by hand: nose up asks for down elevator, nose right for left rudder, as the sticks' check has them (out of the V is down)
+    assert "both into the V; right rudder, the right one down and the left one up" in text[at("Move the sticks")]
+    assert "both trailing edges go down" in text[at("tip the nose up by hand")] and "the left trailing edge goes down and the right one up" in text[at("Turn the nose quickly to the right")]
     # No mix from the throttle before the simulator has flown one
     leans = "motor_down" in params
     assert not any("Mix the throttle" in s for s in text) and leans == any("shim the motor" in s for s in text)
@@ -541,7 +544,7 @@ def test_build_sequence(name):
     # The first flight, by the design's own numbers, and the page's limits
     last, t, lim, first = part["First flight"][1], sequence.trim_clicks(params, perf), sequence.flight_limits(params, perf), sequence.first_trim(params, perf)
     v, LD = first["speed"], first["LD"]
-    assert len(last) == (18 if leans else 15) and 1.2 * perf["speed"] < v < lim["checked"] and f"at {v:.1f} m/s" in last[6] and f"most {v / 2:.1f} m/s" in last[4]
+    assert len(last) == (19 if leans else 16) and 1.2 * perf["speed"] < v < lim["checked"] and f"at {v:.1f} m/s" in last[6] and f"most {v / 2:.1f} m/s" in last[4]
     assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[12] and f"never over {lim['never']:.1f}" in last[12]
     assert f"{(1 - sequence.WIND) * v:.1f} in the most wind" in last[6] and f"{sequence.HAND * LD:.0f} m ahead, {(1 - sequence.WIND) * sequence.HAND * LD:.0f} in that wind" in last[6]  # The air meets it as fast in both
     quick, slow = (float(q) for q in re.search(r"Pass: ([\d.]+) to ([\d.]+) s, twice", last[7]).groups())  # The speed is timed, not guessed
@@ -567,7 +570,7 @@ def test_the_first_flights_take_the_simulator_s_trims():
     assert first["theirs"] < first["elevator"] < first["ours"] and any(f"{first['elevator']:.1f} deg out of the V, between our two models'" in s for s in text)
     # Power only after the glide is timed, turned, saved and landed; near the ground little of it, and at once; the mix is judged from higher up
     first_flights = ("Low rate on", "Trim it for", "Slow, or it stalls", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "Learn this before any power", "First power",
-                     "Leave the motor on", "Next flight, leave", "There, open to", "If the nose went past", "After 20 s", "To climb straight", "Back to 3.0 m/s before any power")
+                     "Leave the motor on", "Next flight, leave", "There, open to", "If the nose went past", "After 20 s", "To climb straight", "Back to 3.0 m/s before any power", "try the gyro")
     order = [text.index(next(s for s in text if w in s)) for w in first_flights]
     step = {w: text[k] for w, k in zip(first_flights, order)}
     assert order == sorted(order) and f"already at {found['first']['throttle']:.0%}" in step["First power"] and found["first"]["throttle"] < m["throttle"] and found["first"]["lowest"] > 1

@@ -311,7 +311,8 @@ def tools(params) -> list[dict]:
            ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
            ("weights, 10 to 200 g", "the servos' push, the tail's and the trials' loads; for the root joint's, water in a bag", "a set"),
            ("multimeter, to 1 A", "the brick's current", "one"),
-           ("transmitter that binds to the brick: sold for DSMX/DSM2, S-FHSS, FrSky or AFHDS, as ordered", "V-tail mix, sub-trim, failsafe; the range check", "one"),
+           ("transmitter that binds to the brick: sold for DSMX/DSM2, S-FHSS, FrSky or AFHDS, as ordered", "a mix of two channels, sub-trim, failsafe; a switch with three positions for the gyro; the range check", "one"),
+           ("USB tool MXUSB-PG02, with the cord for the brick's M.BUS port, and a Windows computer", "the brick's aircraft type, the gyro's directions and sensitivities", "one"),
            ("charger for one LiPo cell, with its plug", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),
            ("hobby knife and spare blades", "sheets, tape, film, the prints' whiskers", "one"),
            ("soldering iron, fine tip", "the motor's leads", "one")]
