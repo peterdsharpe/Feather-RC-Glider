@@ -292,7 +292,7 @@ def sheet_wing_mount(params, perf, ctx):
         f"- The seat is {2 * wing_mount.block_half[1]:.0f} wide under the spar, where the wing's roll presses on it", "- Nothing of the mount touches film, trailing edge or a rib's tail",
         f"- Two straight holes, {pod.linkage_hole:g} dia, {2 * wing_mount.passage_y:g} apart at z {m['z_line']:.1f}, pass the tail's pushrods",
         f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last, in a ring {wing_mount.glue_ring:g} long at each end and nowhere between: it can come off again",
-        "- The block: glued to the brace first, then into the right half; the holes through the sheets are drilled from its own, the halves joined"], 84)
+        "- The block: glued to the brace first, then into the right half; the holes through the sheets are drilled from its own, the halves joined"], 98)
     return [page]
 
 

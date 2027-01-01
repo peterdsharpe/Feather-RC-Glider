@@ -445,13 +445,11 @@ def pylon(params: dict) -> cq.Workplane:
     after, before = (s[f"x_{k}"] + sign * (screws[k]["insert"][0] / 2 + insert_wall) for k, sign in (("front", 1), ("rear", -1)))  # The posts round the inserts
     pressed = s["x_rear"] - block_ahead  # The flare is solid where the wing's roll presses on it
     web = cq.Workplane().newObject([cq.Compound.makeCompound([_box(x0, x1, -20, 20, z - pylon_wall / 2, z + pylon_wall / 2).val() for z in s["z_web"]])])
-    for room in ((pylon_wall, after, pressed, seat), (pylon_wall, pressed, before, seat, 0), (pylon_wall, 2 * s["x_rear"] - before, s["x_aft"], seat, 0),
-                 (pylon_wall, s["x_aft"], x2, pylon_wall)):  # Nothing presses on its top behind the seat
-        body = body.cut(strut(*room).cut(sleeve).cut(web))
-    for a, b, k in ((s["x_nose"] + 1.5 * pylon_wall, after, "front"), (before, 2 * s["x_rear"] - before, "rear")):
-        floor = s["z_insert"][k] - s["insert"][k] - post_floor
-        if floor - z_boom - s["r_out"] > 3.0:  # (judged: lower, it is not worth its walls)
-            body = body.cut(strut(pylon_wall, a, b + 0.05, seat, 0).intersect(_box(a - 1, b + 1, -20, 20, z_boom, floor)).cut(sleeve).cut(web))
+    floor = {k: z if (z := s["z_insert"][k] - s["insert"][k] - post_floor) - z_boom - s["r_out"] > 3.0 else -high for k in screws}  # Of each post; a low pylon's stand on the sleeve (judged: under 3 mm, a hollow is not worth its walls)
+    nose = s["x_nose"] + 1.5 * pylon_wall if floor["front"] > z_boom else after
+    for (*room, post), k in zip(((pylon_wall, nose, pressed, seat, 1, after), (pylon_wall, pressed, s["x_aft"], seat, 0, 2 * s["x_rear"] - before), (pylon_wall, s["x_aft"], x2, pylon_wall, 1, 0)), ("front", "rear", None)):
+        hollow = strut(*room).cut(sleeve).cut(web)  # Nothing presses on its top behind the seat
+        body = body.cut(hollow if k is None or post == room[1] else hollow.cut(_box(s["x_nose"] - 1 if k == "front" else before, post, -20, 20, floor[k], high)))
     body = body.union(sleeve)
     z2 = z_boom - s["r_out"] + 0.3  # Between the fingers the flat goes on round the sleeve
     corner = [(z_boom + on_sleeve[1], hold["half"]), (z0, hold["half"]), (z2, hold["half"] - z0 + z2)]

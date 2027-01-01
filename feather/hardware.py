@@ -227,13 +227,13 @@ mounts_growth_mass, pod_shell_fittings_mass = 0.94e-3, 0.24e-3
 # brick's tray (0.42), the cell's shelf (0.50) and the wires (0.40) go with the pod, so far behind x_nose and over the boom's axis
 wing_mount_mass, wing_mount_x_spar, pod_mounts_x, pod_mounts_z = 2.78e-3, -15.6e-3, 31.8e-3, 8.2e-3
 # And by how much more it weighs [kg/m], and how far lower its center lies, a meter farther from the wing to the boom than `boom_drop` (feather/cad, from 8 to 23 mm, at 0 to 5 deg of the wing's angle, which changes its mass by under 0.02 g a degree)
-wing_mount_mass_per_height, wing_mount_z_per_height = 0.066, -0.44
+wing_mount_mass_per_height, wing_mount_z_per_height = 0.072, -0.44
 wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 wing_mount_front_screw = 0.075  # Over the root chord (judged: where the D-box is deep, behind the leading-edge strip)
 pushrod_guide_height = 1.8e-3  # Of the guides' tops over the boom's skin, the rods' 0.8 lower (feather/cad/tail.py)
 # What the root asks over the boom (`constructions.root_over_boom`). Its lower side behind the pylon, over the guides: 1.2 mm is half a degree of its angle at the trailing edge, the most that the jig passes (`cad.jig.TWIST`), 1.0
-# the boom, bent up by the tail's greatest limit load at the dive speed, and 0.2 the mount's play on it. In flight the air and the film bend the ribs' tails up, away from it. A hand's 30 g
-# on the root's trailing edge closes it: the boom then holds the tail, which would bend on and break. And its lower side at the mount's front screw, over the sleeve: 3 mm of thread, 0.5 to cut the screw to, 0.2 that the seat slopes
+# the boom, bent up by the tail's greatest limit load at the dive speed, and 0.2 the mount's play on it. In flight the air bends the ribs' tails up, away from it. A hand's 30 g
+# on the root's trailing edge closes it, and the boom then holds the two tails there, which alone would bend 11 mm and break at 120 g: more room would protect less. And its lower side at the mount's front screw, over the sleeve: 3 mm of thread, 0.5 to cut the screw to, 0.2 that the seat slopes
 wing_tail_room, wing_front_seat = 2.4e-3, 3.7e-3
 pod_slot_wall = 0.8e-3  # Of the pod's printed sleeves, sockets and trays: two lines
 motor_plate_thickness = 1.5e-3  # Of the motor's plate, in PETG (judged; 0.8 mm of PLA in 2023)

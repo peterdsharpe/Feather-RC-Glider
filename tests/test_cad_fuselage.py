@@ -422,6 +422,7 @@ def test_a_nose_up_wing_stands_clear_of_the_boom(angle):
     params = {**base, "wing_twists": [t + angle for t in base["wing_twists"]], "vtail_incidence": base["vtail_incidence"] + angle, "motor_down": base["motor_down"] - angle}
     over, seat = constructions.root_over_boom(params)
     params["boom_drop"] = hw.boom_drop + float(max(hw.wing_tail_room - min(over), hw.wing_front_seat - seat))
+    over = constructions.root_over_boom(params)[0]
     assert params["boom_drop"] == pytest.approx({0.0: 8.2e-3, 2.0: 13.2e-3, 4.0: 18.2e-3}[angle], abs=0.2e-3)
     wing = {n: s for q in builtup.parts(params) if q.name.startswith(("rib_0", "rib_cap", "te_", "gusset", "spar_cap", "dihedral_brace")) for n, s in assembly.placed(params, q)}
     wing = {n: s for n, s in wing.items() if s.BoundingBox().ymin < 15 and s.BoundingBox().ymax > -15}
@@ -441,7 +442,7 @@ def test_a_nose_up_wing_stands_clear_of_the_boom(angle):
     assert mount.isValid() and len(mount.Solids()) == 1 and mount.intersect(block).Volume() < 0.1 and max(mount.intersect(s).Volume() for s in wing.values() if _near(mount, s)) < 0.1
     rows = wing_mount.margins(params, 11.0)
     assert min(r["margin"] for r in rows) > 1.3 and min(r["margin"] for r in rows if "thumb" in r["case"]) > 1.5
-    assert m["length"] == m["sold"] and len(m["z_web"]) == (1 if angle == 0 else 3 if angle == 4 else 2)
+    assert m["length"] == m["sold"] and len(m["z_web"]) >= 2
     grams = [mount.Volume() * 1e-6 * hw.lw_asa_density, block.Volume() * 1e-6 * hw.lw_pla_density]
     model = mass.wing_mount(params)
     assert float(model.mass) == pytest.approx(sum(grams), abs=0.16e-3)

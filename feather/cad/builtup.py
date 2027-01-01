@@ -810,8 +810,9 @@ def _brace_edges(params, x, t, y1, glue=BRACE_GLUE, n=17):
     rise = rise[2] / rise[1]
     out = []
     for upper, pick, sign in ((True, np.min, -1), (False, np.max, 1)):
-        z = np.array([[st.stack_inner(upper, st.xs + np.array([-1.0, 1.0])) for st in sts]])[0]  # Straight across the chord
-        z0, dz = z.mean(axis=1), (z[:, 1] - z[:, 0]) / 2
+        at = np.array([st.to_half(np.stack([st.xs + np.array([-1.0, 1.0]), st.stack_inner(upper, st.xs + np.array([-1.0, 1.0]))], axis=1)) for st in sts])  # Straight across the chord, which the twist turns
+        dz = (at[:, 1, 1] - at[:, 0, 1]) / (at[:, 1, 0] - at[:, 0, 0])
+        z0 = at[:, 0, 1] + dz * (x_spar - at[:, 0, 0])
         edge = []
         for i in range(n):  # The point's distance behind the spar line stays as the half slides
             off = x[i] + np.array([-0.5, 0.5]) * t - x_spar[i] + sign * lean * sts[0].h_web / 2
@@ -878,8 +879,9 @@ def brace_gap(params) -> float:
     """The mean thickness [mm] of the glue between each edge of the brace and its cap: the caps close in on one another across it, and the corner that comes nearest one has `BRACE_GLUE`."""
     brace, root = _brace(params), station(params, 0.0)
     _, top, bottom = _brace_edges(params, brace["x"], brace["thickness"], brace["y1"], n=2)
-    x = root.xs + brace["x"] - root.x_spar + np.array([-0.5, 0.5]) * brace["thickness"]
-    return float(np.mean([root.stack_inner(True, x) - top[0], bottom[0] - root.stack_inner(False, x)]))
+    x = brace["x"] + np.array([-0.5, 0.5]) * brace["thickness"]
+    caps = [np.interp(x, *root.to_half(np.stack([along, root.stack_inner(upper, along)], axis=1)).T) for upper in (True, False) for along in [root.xs + np.linspace(-9.0, 9.0, 3)]]
+    return float(np.mean([caps[0] - top[0], bottom[0] - caps[1]]))
 
 
 def _brace_way(params, brace, y) -> np.ndarray:
@@ -1136,7 +1138,7 @@ def _root_gusset(params, brace):
         return station(params, y).x_spar + _brace_way(params, brace, y)[1]
 
     end = station(params, y_end)
-    x_end = end.x_spar + end.t_web / 2
+    x_end = float(end.to_half(np.array([[end.xs + end.t_web / 2, end.stack_inner(upper, end.xs)] for upper in (True, False)]))[:, 0].max())  # Of the web, which leans as its section does
     y_face = t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g)  # At the rib's top
     x_in = max(behind(y_face), x_end + (behind(y1) - x_end) * (y_end - y_face) / GUSSET_LAP)
     u_hat = np.array([x_end - x_in, y_end - y_face, 0.0])
