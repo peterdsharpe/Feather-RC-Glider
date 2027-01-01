@@ -23,6 +23,8 @@ continuous design variables (a dict, `initial_variables`):
     cap_layers         [-]  layers of cap stock in each spar cap, at each station (a relaxed integer); or, where a
                             design has them, params["cap_ends"] [-]: where each layer above the first ends, as a
                             fraction of the half-span (`cap_layers_of_ends` gives the layers at the stations)
+    dbox_skin_end      [-]  where the D-box's stronger skin (`Settings.dbox_sheet_inboard`, `dbox_glass`) ends, as a fraction of
+                            the half-span, in a design whose settings have one; 'skin_share' at the stations follows from it
     rib_cap_thickness  [m]  of the carbon caps on the rib tails (A, A', H)
 
 Everything evaluates with floats and inside an `asb.Opti` problem: aerosandbox.numpy throughout, no branch
@@ -61,12 +63,17 @@ class Settings:
     construction: str = "A"
     cap_stock: str = "strip 0.3 x 3 mm"  # `hw.cap_stocks`
     dbox_sheet: float = hw.balsa_sheet_stocks[0]  # 1/64 in
+    # From the root to params["dbox_skin_end"] the D-box can have a stronger skin (`_skin`): a thicker sheet, or a ply of light glass at 45 deg on the
+    # outside of the "top", the "bottom" or "both", in place of the dope. The CAD and the build's steps do not know them yet (`built_as_drawn`)
+    dbox_sheet_inboard: float | None = None
+    dbox_glass: str | None = None
     rib_sheet: float = hw.balsa_sheet_stocks[3]  # 1/16 in: of 1/32 in, a rib folds sideways under 22 to 58 g at the trailing edge (`structures.rib_beams`)
     riblet_sheet: float = hw.balsa_sheet_stocks[1]  # 1/32 in: the riblets', and the gussets'
     web_sheet: float = hw.balsa_sheet_stocks[1]  # 1/32 in, vertical grain
     riblet_depth: float = 1.5e-3  # Of a riblet strip, cut from its sheet (judged)
     mylar: float = 7.5e-6  # Film thickness, `hw.mylar_films`
     te_strip: str = "strip 0.3 x 3 mm"  # Carbon trailing edge (A, A', H), laid flat: stiff in the chord's plane
+    te_joined: bool = True  # The halves' aft sections glued to each other at the center; if not, strip, film and root ribs' tails end free there (`structure.flexibility`)
     le_strip_area: float = (1 / 16 * 0.0254) ** 2  # A hard balsa strip the D-box wraps, sanded round (judged)
     rib_tab_height: float = 10e-3  # Of the jig tabs below each rib, cut off after (judged)
     foam: str = "EPS"  # `hw.foam_cores` (H, B', B)
@@ -279,14 +286,34 @@ def _sheet(E, t, arcs, c):
             E * t * c**3 * sum(a["S2"] for a in arcs))
 
 
+_FACES = dict(top="nose_upper", bottom="nose_lower")  # Of the D-box, and their arcs in `profile`
+
+
+def _skin(settings: Settings, share=0.0) -> dict:
+    """
+    The skin of the D-box of A and A' where the stronger one covers `share` of a station (`_covered`): its balsa 'sheet' [m], and of the 'top' and the 'bottom'
+    the stiffness along the span 'Et', that in shear 'Gt' [N/m], and the share 'ply' that has glass. The ply's own (`hw.vtail_skins`) add to the sheet's, at the
+    sheet's middle: on its outside it encloses more, which would add some 15% to GJ at 0.4 mm of sheet.
+    """
+    sheet, ply = settings.dbox_sheet, hw.vtail_skins["glass"]
+    if settings.dbox_sheet_inboard is not None:
+        sheet = sheet + share * (settings.dbox_sheet_inboard - sheet)
+    out = dict(sheet=sheet)
+    for face in ("top", "bottom"):
+        on = share if settings.dbox_glass in (face, "both") else 0.0
+        out[face] = dict(ply=on, Et=hw.balsa_youngs_modulus * sheet + on * ply["youngs_modulus"] * ply["thickness"],
+                         Gt=hw.balsa_shear_modulus * sheet + on * ply["shear_modulus"] * ply["thickness"])
+    return out
+
+
 _NOSE = 1 - onp.cos(onp.linspace(0, onp.pi / 2, 21))  # Of the D-box's walls: x over the spar's, denser where the nose is round
 _ALONG = range(5, 21, 3)  # Where along them each sheet's strain is taken, from a twentieth of the way to the spar
 
 
-def nose_cell(airfoil, chord, x_spar, settings: Settings, stack, cap_area, cap_width) -> dict:
+def nose_cell(airfoil, chord, x_spar, settings: Settings, stack, cap_area, cap_width, skin_share=0.0) -> dict:
     """
     The D-box of A and A' at a station, as thin walls (each sheet at its own mid-line; the web, square to the chord, at the spar; spar caps
-    `stack` [m] high and `cap_width` wide), and what ties the trailing-edge strip to it. One sum round the walls gives all of it:
+    `stack` [m] high and `cap_width` wide; `skin_share` as `_skin` has it), and what ties the trailing-edge strip to it. One sum round the walls gives all of it:
 
     - 'GJ' [N m^2], Bredt and Batho's: the walls' compliance ds / (G t) is none where the caps back the sheets;
     - 'EI' [N m^2] for a load square to the chord line, of a wing that is free to bend fore and aft as well. The sheets rise from the nose to the spar, so
@@ -308,7 +335,9 @@ def nose_cell(airfoil, chord, x_spar, settings: Settings, stack, cap_area, cap_w
     """
     sv, c = settings, chord
     te = hw.cap_stocks[sv.te_strip]
-    E, G, t = hw.balsa_youngs_modulus, hw.balsa_shear_modulus, sv.dbox_sheet
+    E, G, skin = hw.balsa_youngs_modulus, hw.balsa_shear_modulus, _skin(sv, skin_share)
+    t = skin["sheet"]
+    Et, Gt = (np.concatenate([skin["bottom"][k] * onp.ones(len(_NOSE) - 1), skin["top"][k] * onp.ones(len(_NOSE) - 1)]) for k in ("Et", "Gt"))
     x = np.concatenate([onp.zeros(1), x_spar * _NOSE[1:]])
     zu, zl, n = airfoil.upper_coordinates(x)[:, 1], airfoil.lower_coordinates(x)[:, 1], len(_NOSE)
     # From the spar forward along the bottom, and back along the top
@@ -327,7 +356,7 @@ def nose_cell(airfoil, chord, x_spar, settings: Settings, stack, cap_area, cap_w
     x_s = x_spar * c
     swept = (x[:-1] - x_s) * dz - z[:-1] * dx  # About the web's foot on the chord line: twice the area of each wall's sector
     backed = _softplus(ds[-1] - cap_width / 2, 1e-4) / ds[-1]  # Of the last wall of each sheet, what lies ahead of the cap
-    slip = ds / (G * t) * np.concatenate([np.reshape(backed, (1,)), onp.ones(2 * n - 4), np.reshape(backed, (1,))])
+    slip = ds / Gt * np.concatenate([np.reshape(backed, (1,)), onp.ones(2 * n - 4), np.reshape(backed, (1,))])
     twice_area, compliance = np.sum(swept), np.sum(slip) + _softplus(h_web, 1e-4) / (G * sv.web_sheet)
     rate = twice_area / compliance
     w = np.concatenate([onp.zeros(1), np.cumsum(swept - rate * slip)])
@@ -336,13 +365,13 @@ def nose_cell(airfoil, chord, x_spar, settings: Settings, stack, cap_area, cap_w
     rod = hw.cap_stocks[hw.leading_edge_rod]["area"] * hw.carbon_youngs_modulus + E * sv.le_strip_area
     EA_cap = hw.carbon_youngs_modulus * cap_area
     z_caps = np.array([z[0] + (t + stack) / 2, z[-1] - (t + stack) / 2])
-    EA = np.concatenate([E * t * ds, np.array([EA_cap, EA_cap, rod])])
+    EA = np.concatenate([Et * ds, np.array([EA_cap, EA_cap, rod])])
     at = [np.concatenate([xm, np.array([x_s, x_s, x[n - 1]])]), np.concatenate([zm, z_caps, z[n - 1:n]]),
           np.concatenate([(w[1:] + w[:-1]) / 2, np.array([w[0], w[-1], w[n - 1]])])]
     total = np.sum(EA)
     x0, z0, w0 = (np.sum(EA * v) / total for v in at)
     xe, ze, we = at[0] - x0, at[1] - z0, at[2] - w0
-    Ixx, Izz, Ixz = np.sum(EA * xe**2), np.sum(EA * ze**2) + np.sum(E * t * ds * dz**2) / 12, np.sum(EA * xe * ze)
+    Ixx, Izz, Ixz = np.sum(EA * xe**2), np.sum(EA * ze**2) + np.sum(Et * ds * dz**2) / 12, np.sum(EA * xe * ze)
     Ixw, Izw, det = np.sum(EA * xe * we), np.sum(EA * ze * we), Ixx * Izz - Ixz**2
     fzz, fxz, fxx = Ixx / det, -Ixz / det, Izz / det  # Curvatures per moment
     pole_x, pole_z = fzz * Izw + fxz * Ixw, fxz * Izw + fxx * Ixw  # How far the shear center lies behind the web's foot, and under it
@@ -381,26 +410,40 @@ def nose_cells(airfoil, chord, x_spar, settings: Settings, *caps) -> dict:
     return geo.per_station(lambda s: nose_cell(s[0], s[1], x_spar, settings, *s[2:]), [(a, chord[i], *(v[i] for v in caps)) for i, a in enumerate(airfoils)])
 
 
-def _shear_buckling_flow(D_width, D_length, width):
+def _plate(t, ply=0.0) -> dict:
+    """A balsa sheet `t` thick as a plate, with the share `ply` of a ply of glass at 45 deg on one face: its stiffnesses in bending [N m], 'along' the grain, 'across' it
+    and 'D3' (Poisson's terms left out, which add to it), each about the two layers' own neutral plane, and 'stretch_across' [N/m]."""
+    glass = hw.vtail_skins["glass"]
+
+    def bending(balsa, other):
+        a, b = balsa * t, ply * other * glass["thickness"]
+        return balsa * t**3 / 12 + b * glass["thickness"] ** 2 / 12 + a * b / (a + b) * ((t + glass["thickness"]) / 2) ** 2
+
+    E_T = hw.balsa_transverse_ratio * hw.balsa_youngs_modulus
+    return dict(along=bending(hw.balsa_youngs_modulus, glass["youngs_modulus"]), across=bending(E_T, glass["youngs_modulus"]),
+                D3=2 * bending(hw.balsa_shear_modulus, glass["shear_modulus"]), stretch_across=E_T * t + ply * glass["youngs_modulus"] * glass["thickness"])
+
+
+def _shear_buckling_flow(D_width, D_length, width, D3=None):
     """The shear flow [N/m] at which a long strip `width` wide, its edges simply supported, buckles, specially
     orthotropic (Seydel; Lekhnitskii): 4 (D_w^3 D_l)^(1/4) (8.125 + 5.045 / theta) / width^2, theta = sqrt(D_w D_l) / D_3
-    >= 1, of balsa's plate stiffnesses across it and along it [N m], D_3 = 2 G t^3 / 12, whose ratio to them is balsa's."""
-    theta = (hw.balsa_transverse_ratio**0.5) * hw.balsa_youngs_modulus / (2 * hw.balsa_shear_modulus)
+    >= 1, of balsa's plate stiffnesses across it and along it [N m], D_3 = 2 G t^3 / 12, whose ratio to them is balsa's, or
+    `D3`. Glass on the sheet (`_plate`) leaves theta at 1.16 or more."""
+    theta = (hw.balsa_transverse_ratio**0.5) * hw.balsa_youngs_modulus / (2 * hw.balsa_shear_modulus) if D3 is None else (D_width * D_length) ** 0.5 / D3
     return 4 * (D_width**3 * D_length) ** 0.25 * (8.125 + 5.045 / theta) / width**2
 
 
-def _dbox_shear_buckling_flow(t, width, riblet_spacing):
+def _dbox_shear_buckling_flow(t, width, riblet_spacing, ply=0.0):
     """
-    The shear flow [N/m] at which a flat panel of the D-box's sheet buckles, `riblet_spacing` long (its grain, spanwise)
+    The shear flow [N/m] at which a flat panel of the D-box's sheet (and `ply`, `_plate`) buckles, `riblet_spacing` long (its grain, spanwise)
     and `width` wide, simply supported: the long strip's (`_shear_buckling_flow`) for the spacing alone and for the width
     alone, joined as (N_a^1.3 + N_b^1.3)^(1/1.3). Within -8% and +4% of a double sine series over spacings of 10-500 mm
     and widths of 20-100 mm, at any thickness (tests/test_constructions.py). The curvature, left out, adds: on the top
     sheet (radius about half the chord) about 2% with riblets a third of the width apart, up to 4 times the flow without riblets.
     """
-    D_L = hw.balsa_youngs_modulus * t**3 / 12
-    D_T = hw.balsa_transverse_ratio * D_L
-    by_spacing = _shear_buckling_flow(D_L, D_T, riblet_spacing)
-    by_width = _shear_buckling_flow(D_T, D_L, width)
+    D = _plate(t, ply)
+    by_spacing = _shear_buckling_flow(D["along"], D["across"], riblet_spacing, D["D3"])
+    by_width = _shear_buckling_flow(D["across"], D["along"], width, D["D3"])
     return (by_spacing**1.3 + by_width**1.3) ** (1 / 1.3)
 
 
@@ -584,7 +627,9 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
     f_spar, f_le, f_te = (lf.get(k, 1.0) * ones for k in ("spar", "leading_edge", "trailing_edge"))
     # Skin over the caps: the D-box sheet (A, A'), the ply on the nose (H) or the molded skin (B', B)
     skin = sv.skin
-    t_skin = sv.dbox_sheet if kind in _BUILT_UP else skin["thickness"]
+    share = variables.get("skin_share", 0.0)  # Of the D-box's stronger skin, where the settings have one (`variables_of`)
+    dbox_skin = _skin(sv, share)
+    t_skin = dbox_skin["sheet"] if kind in _BUILT_UP else skin["thickness"]
     # A cap's height and width: strips stack (n high, one wide); rods bundle side by side (one high, n wide), as
     # many as a fraction of one rod's height while n < 1, smoothly, so that a cap the solve does not want has none
     if cap.get("bundled", False):
@@ -615,15 +660,17 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
     nose_arc = (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * c
 
     if kind in _BUILT_UP:
-        t = sv.dbox_sheet
-        cell = nose_cells(airfoil, c, x_spar, sv, stack, A_cap, cap_width)
+        t = t_skin
+        cell = nose_cells(airfoil, c, x_spar, sv, stack, A_cap, cap_width, *([share] if "skin_share" in variables else []))
         EI, GJ, cell_area = cell["EI"], cell["GJ"], cell["area"]
         z_na_u, EI_u = _sum_bending(caps)
         s, a = variables["rib_spacing"], variables["riblet_spacing"]
         riblets_per_bay = _softplus(s / a - 1, 0.05)
         rib_area = (prof["nose"]["A"] + prof["aft"]["A"]) * c**2
         parts.update(
-            dbox=((hw.balsa_density * t + hw.dbox_sealer_areal_density) * nose_arc,  # Its sheet and the dope that seals it
+            # Its sheet, and the dope that seals it, or the glass
+            dbox=((hw.balsa_density * t + hw.dbox_sealer_areal_density) * nose_arc
+                  + (hw.vtail_skins["glass"]["areal_density"] - hw.dbox_sealer_areal_density) * c * sum(dbox_skin[face]["ply"] * prof[arc]["S0"] for face, arc in _FACES.items()),
                   (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
             leading_edge=((hw.balsa_density * sv.le_strip_area + hw.cap_stocks[hw.leading_edge_rod]["mass_per_length"]) * f_le, 0.005 * ones),
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,
@@ -635,8 +682,9 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         # The sheet's panels end at riblets or ribs, whichever are closer together
         panel = _smooth_min([a + 0 * c, s + 0 * c], 0.02)
         out.update(cell=cell, riblets_per_bay=riblets_per_bay, cell_area=cell_area,
-                   dbox_shear_buckling_flow=_dbox_shear_buckling_flow(t, x_spar * c, panel),
-                   dbox_buckling_stress=_dbox_buckling_stress(t, x_spar * c, _nose_radius(airfoil, x_spar) * c, panel))
+                   dbox_shear_buckling_flow=_smooth_min([_dbox_shear_buckling_flow(t, x_spar * c, panel, dbox_skin[face]["ply"]) for face in _FACES], 0.005)
+                   if sv.dbox_glass in ("top", "bottom") else _dbox_shear_buckling_flow(t, x_spar * c, panel, dbox_skin["top"]["ply"]),
+                   dbox_buckling_stress=_dbox_buckling_stress(t, x_spar * c, _nose_radius(airfoil, x_spar) * c, panel, dbox_skin["top"]["ply"]))
     elif kind == "H":
         foam = hw.foam_cores[sv.foam]
         E_f = 2 * foam["shear_modulus"] * 1.3  # Isotropic, nu 0.3
@@ -741,7 +789,7 @@ def _nose_radius(airfoil, x_spar):
     return x_spar**2 / (8 * _softplus(sag, 1e-4) + 1e-6)
 
 
-def _dbox_buckling_stress(t, width, radius, riblet_spacing):
+def _dbox_buckling_stress(t, width, radius, riblet_spacing, ply=0.0):
     """
     The compressive stress [Pa] at which the D-box's top sheet buckles between riblets `riblet_spacing` apart
     (its loaded edges), its unloaded edges at the leading edge and the spar `width` apart, curved to `radius`.
@@ -751,14 +799,15 @@ def _dbox_buckling_stress(t, width, radius, riblet_spacing):
     `structure.sheet_buckling_stress`; a panel shorter than b (E_L / E_T)^(1/4) buckles in one half-wave, which adds
     pi^2 t^2 / 12 (sqrt(E_L) / a - sqrt(E_T) a / b^2)^2. So the sum, with that term's positive part (smooth), is
     exact for short and long panels, and a little low between whole numbers of half-waves. Plus 0.3 of the
-    orthotropic cylinder's stress, which allows for imperfections (Bruhn, C9). The grain runs spanwise.
+    orthotropic cylinder's stress, which allows for imperfections (Bruhn, C9). The grain runs spanwise. With `ply` (`_plate`) it is the same
+    of the two layers' stiffnesses (t^3 E / 12 is D), as the balsa's stress at the strain at which they buckle.
     """
-    E_L = hw.balsa_youngs_modulus
-    E_T = hw.balsa_transverse_ratio * E_L
+    D, E_L = _plate(t, ply), hw.balsa_youngs_modulus
     a, b = riblet_spacing, width
-    short = _softplus(E_L**0.5 / a - E_T**0.5 * a / b**2, 0.01 * E_L**0.5 / b)
-    flat = np.pi**2 * t**2 / 12 * ((2 * (E_L * E_T) ** 0.5 + 4 * hw.balsa_shear_modulus) / b**2 + short**2)
-    return flat + 0.3 * t / radius * (E_L * E_T / 3) ** 0.5
+    short = _softplus(D["along"]**0.5 / a - D["across"]**0.5 * a / b**2, 0.01 * D["along"]**0.5 / b)
+    flat = np.pi**2 * ((2 * (D["along"] * D["across"]) ** 0.5 + 2 * D["D3"]) / b**2 + short**2)
+    glass = hw.vtail_skins["glass"]
+    return (flat + 0.3 * 2 / radius * (D["along"] * D["stretch_across"]) ** 0.5) / (t + ply * glass["youngs_modulus"] * glass["thickness"] / E_L)
 
 
 ##### Constraints
@@ -1044,6 +1093,7 @@ TASK_MINUTES = dict(
     cap_layer=(8, "per layer of spar cap: cut, sand 220 grit [R&G], glue on with its end staggered (judged)"),
     web_piece=(3, "per web piece (one sheet's width of span): glue to the caps and its neighbour (judged)"),
     dbox_m=(40, "per m of span: wet and form the 1/64 in sheet, glue to LE, riblets and caps, top and bottom (judged)"),
+    dbox_step=(5, "per joint in the D-box's sheet where its thickness changes, at a rib: taper the thicker one's inside over some 10 mm, glue (judged)"),
     le_m=(20, "per m: glue the LE strip, sand it round (judged)"),
     te_m=(10, "per m: glue the carbon TE strip to the rib tails (judged)"),
     sanding_m2=(60, "per m^2 of planform: sand the frame true before covering (judged)"),
@@ -1120,6 +1170,14 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
         cut_area = cut_area + n_riblets * _trap(chord, eta) * x_spar * 1.2 * (sv.riblet_depth + 2e-3)
         task("riblet", n_riblets)
         task("dbox_m", span)
+        if "skin_share" in variables:
+            share = variables["skin_share"] + 0 * eta
+            if sv.dbox_sheet_inboard is not None:
+                task("dbox_step", 4)
+            if sv.dbox_glass:  # Cut at 45 deg, wet on film, blot, lay on the sheet on the jig, peel ply; no dope there
+                faces = [arc for face, arc in _FACES.items() if sv.dbox_glass in (face, "both")]
+                task("ply_half", 2)
+                task("ply_m2", _span_integral(share * sum(prof[arc]["S0"] for arc in faces) * chord, eta, half_span))
         task("le_m", span)
         task("sanding_m2", planform_area)
         dbox_pieces = 2 * 2 * half_span / hw.cutting_mat[1]  # Top and bottom, 24 in pieces (fractional)
@@ -1328,6 +1386,23 @@ def cap_end_constraints(params: dict, ws: dict, moment_1g, shear_1g, n_ultimate,
             **{f"{k}_at_cap_ends": 1 - present * (1 - inboard[k]) for k in _HURT_BY_LAYERS}}
 
 
+def skin_end_constraints(params: dict, ws: dict, moment_1g, torque_dive, strip_force_1g) -> dict:
+    """
+    The D-box's two requirements on its sheet (`constraints`, >= 0) just outboard of where its stronger skin ends (params["dbox_skin_end"]), named
+    "..._at_skin_end": the stations beside it count that skin in part (`_covered`). The loads there lie between the stations', linearly.
+    """
+    if not has_stronger_skin(params):
+        return {}
+    hat = _covered(params.get("dbox_skin_end", 1.0), onp.asarray(ws["eta"], dtype=float))[1]
+    at = lambda v: np.array([np.sum(hat * v)])  # noqa: E731
+    variables = {**variables_of(params), "skin_share": onp.zeros(1)}
+    variables["cap_layers"] = at(variables["cap_layers"])
+    sec = section([geo.wing_airfoil_at(params, params.get("dbox_skin_end", 1.0))], at(ws["chord"]), ws["settings"], variables, params["spar_x_over_c"])
+    moment = at(moment_1g)
+    found = constraints(sec, variables, moment, 0 * moment, 0 * moment, 0 * moment, at(torque_dive), at(strip_force_1g))
+    return {f"{k}_at_skin_end": found[k] for k in ("dbox_buckling_1g", "dbox_shear_buckling")}
+
+
 ##### The wing, for feather.design and feather.mass
 
 
@@ -1339,12 +1414,31 @@ def settings_of(params: dict) -> Settings:
     return Settings(construction=params["wing_construction"], **(params.get("construction_settings") or {}))
 
 
+def has_stronger_skin(params: dict) -> bool:
+    """Whether the D-box has another skin from the root to params["dbox_skin_end"] (`_skin`)."""
+    sv = settings_of(params)
+    if sv.dbox_glass not in (None, "top", "bottom", "both"):
+        raise ValueError(f"Glass on the D-box's {sv.dbox_glass!r}: one of 'top', 'bottom' and 'both'")
+    return sv.construction in _BUILT_UP and (sv.dbox_sheet_inboard is not None or sv.dbox_glass is not None)
+
+
+def built_as_drawn(params: dict) -> None:
+    """Stops what draws, cuts or explains the wing of a design with a choice that only the sizing knows: nothing may leave it out silently."""
+    sv = settings_of(params)
+    if has_stronger_skin(params) or not sv.te_joined:
+        raise NotImplementedError(f"The CAD, the drawings and the build's steps have no D-box with a stronger skin inboard ({sv.dbox_sheet_inboard=}, {sv.dbox_glass=}) and no halves apart at the trailing edge ({sv.te_joined=})")
+
+
 def variables_of(params: dict) -> dict:
     """The construction's continuous design variables, from params (a list, as a saved design's, as an array); the caps'
     layers at the stations from where they end, if the design says so (params["cap_ends"], `cap_layers_of_ends`)."""
     if "cap_ends" in params:
         params = {**params, "cap_layers": cap_layers_of_ends(params["cap_ends"], geo.wing_stations(params))}
-    return {k: onp.asarray(params[k], dtype=float) if isinstance(params[k], (list, tuple)) else params[k] for k in VARIABLES}
+    skin = {}
+    if has_stronger_skin(params):
+        eta = onp.asarray(geo.wing_stations(params), dtype=float)
+        skin = dict(skin_share=_covered(params.get("dbox_skin_end", 1.0), eta)[0] / _covered(1.0, eta)[0])
+    return skin | {k: onp.asarray(params[k], dtype=float) if isinstance(params[k], (list, tuple)) else params[k] for k in VARIABLES}
 
 
 def wing_structure(params: dict) -> dict:
