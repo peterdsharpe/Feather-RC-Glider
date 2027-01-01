@@ -104,6 +104,7 @@ def _placement_span(x0, v):
 
 def parts(params: dict) -> list:
     """Stand-in parts of the whole airplane (wing half, fuselage, tail)."""
+    con.built_as_drawn(params)
     sv = con.settings_of(params)
     kind = sv.construction
     out = []

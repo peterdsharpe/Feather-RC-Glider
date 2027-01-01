@@ -702,6 +702,9 @@ def _problem(
             elif "cap_layers" not in settings.held:
                 p["cap_layers"] = opti.variable(init_guess=np.fmax(np.array(p["cap_layers"], dtype=float), 1.02),
                                                 log_transform=True, lower=1.0)
+            if constructions.has_stronger_skin(p):
+                start = {"dbox_skin_end": 0.5, **start}
+                variable("dbox_skin_end", 0.0, 1.0)
         else:
             # The spar's diameter at each station that it reaches (`structure.SPAR_END`); none beyond
             n_spar = int(np.sum(stations <= structure.SPAR_END + 1e-9))
@@ -1165,6 +1168,7 @@ def _problem(
             construction_constraints.update(
                 constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE, strip_force_1g)
             )
+        construction_constraints.update(constructions.skin_end_constraints(p, wing_structure, moment_1g, torque_dive, strip_force_1g))
         build = constructions.build(eta, chords, p["span"] / 2, geo.wing_airfoil_at(p, eta), construction_settings,
                                     construction_variables, x_spar)
         build_hours = build["hours"]

@@ -235,7 +235,8 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     before it was, without the D-box's shear margin). Returns, at the wing's stations: 'eta', 'y' [m], 'moment_1g'
     [N m], 'shear_1g' [N], 'strip_force_1g' [N] (of a wing whose trailing-edge strip bends with it, `structure.flexibility`), 'n_ultimate', 'aft_moment_ultimate' [N m/m], and 'margins' {constraint: 1 - demand /
     capacity} (`constructions.constraints`, >= 0 where the member holds); and of a design that says where its cap layers
-    end (params["cap_ends"]), 'y_cap_ends' [m] and 'margins_at_cap_ends' (`constructions.cap_end_constraints`) there.
+    end (params["cap_ends"]), 'y_cap_ends' [m] and 'margins_at_cap_ends' (`constructions.cap_end_constraints`) there; of one whose D-box has a stronger
+    skin inboard, 'margins_at_skin_end' (`constructions.skin_end_constraints`).
     """
     from feather import constructions
 
@@ -261,6 +262,9 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
         at_ends = dict(y_cap_ends=np.array(params["cap_ends"], dtype=float) * ws["half_span"],
                        margins_at_cap_ends={k.removesuffix("_at_cap_ends"): v for k, v in constructions.cap_end_constraints(
                            params, ws, moment_1g, shear_1g, structure.N_ULTIMATE, strip_force_1g).items()})
+    if "torque_dive" in perf and constructions.has_stronger_skin(params):
+        at_ends["margins_at_skin_end"] = {k.removesuffix("_at_skin_end"): v for k, v in constructions.skin_end_constraints(
+            params, ws, moment_1g, np.array(perf["torque_dive"], dtype=float), strip_force_1g).items()}
     return dict(eta=ws["eta"], y=ws["y"], moment_1g=moment_1g, shear_1g=shear_1g, **({} if strip_force_1g is None else dict(strip_force_1g=strip_force_1g)), n_ultimate=structure.N_ULTIMATE,
                 aft_moment_ultimate=aft, margins=margins, **at_ends)
 

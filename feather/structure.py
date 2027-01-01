@@ -355,8 +355,10 @@ def flexibility(ws: dict) -> dict:
         integral of N^2 (1 / EA + a) / 2 + b M N + s N'^2 / 2 + (T - w N')^2 / (2 GJ),
 
     with no force at the tip, and no slip at the plane of symmetry, where the halves' strips and root ribs are glued to each other. The matrix is positive
-    definite and depends on the wing alone. The film stays taut: its shear flow in flight at 1 g is a fifth of its tension. Once it goes slack, or if the
-    strips' ends come apart at the center, the strip drops out, and the wing then washes out with lift.
+    definite and depends on the wing alone. The film stays taut: its shear flow in flight at 1 g is a fifth of its tension. Once it goes slack, the strip drops out,
+    and the wing then washes out with lift. So it does with the halves' aft sections apart (`constructions.Settings.te_joined`): the strip's force is then
+    nothing at the center too. Do not trust `divergence_margin` there: it finds no divergence where finite elements of the walls, whose D-box also warps by itself, find
+    it at 14 to 80 m/s on three wings. And the film has to end free with the strip: glued to root ribs that are glued to each other, it holds the strip's end.
     """
     cell, eta, L = ws["section"]["cell"], np.array(ws["eta"], dtype=float), ws["half_span"]
     te = hw.cap_stocks[ws["settings"].te_strip]
@@ -376,10 +378,11 @@ def flexibility(ws: dict) -> dict:
     moment = ws["spar_length_factor"] * L**2 * np.dot(from_tip, from_tip)
     stiffness = L * np.diag(weight * (1 / (hw.carbon_youngs_modulus * te["area"]) + cell["strip_own"])) + np.dot(
         rise.T, np.dot(np.diag((np.dot(mean, cell["strip_slip"]) + coupling * warping) / (L * step)), rise))
-    free = slice(0, n - 1)  # No force at the tip
+    first = 0 if ws["settings"].te_joined else 1
+    free = slice(first, n - 1)  # No force at the tip
 
     def strip(right):  # The force [N] for each column of the energy's linear part
-        return np.concatenate([np.linalg.solve(stiffness[free, free], right[free, :]), np.zeros((1, n))], axis=0)
+        return np.concatenate([*([np.zeros((1, n))] * first), np.linalg.solve(stiffness[free, free], right[free, :]), np.zeros((1, n))], axis=0)
 
     N_load = strip(-np.dot(np.diag(L * weight * cell["strip_bending"]), moment))
     N_torque = strip(np.dot(rise.T, np.dot(np.diag(coupling), np.dot(mean, torque))))
