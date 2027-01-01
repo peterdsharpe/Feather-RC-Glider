@@ -72,9 +72,10 @@ propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
 # A folding propeller removes nearly all of that drag. None is sold to fit the EX1103's bare 1.5 mm shaft as
 # a tractor, so: HyperFlight's Sugar Glider assembly, 5.5 x 3.3 in blades in a printed 25.5 mm spinner,
 # 4.2 g [HF] (made to bolt to a motor's bell with two M2 screws), on a small hub that grips the shaft and
-# carries those threads: 0.5 g with its screws, an estimate. Folded back, the blades lie some 13 to 17 deg off the axis
+# carries those threads: 0.5 g with its screws, an estimate. Folded back, the blades lie some 10 to 17 deg off the shaft
 # (feather/cad/pod.py, `fold_angle`: their wide roots' trailing edges touch the pod first), which is more than the 1.5% of the drag of stopped
-# ones that a full-scale propeller's add [X-57]: 0.6 cm^2, an estimate, of plates of 10 cm^2 and aspect ratio 0.2 at 14 deg (slender-wing lift and
+# ones that a full-scale propeller's add [X-57]: 0.6 cm^2, an estimate, of plates of 10 cm^2 and aspect ratio 0.2 at 14 deg to the air, on top and under the belly alike
+# with the shaft 9 deg down and the pod 5 deg up (slender-wing lift and
 # its cross-flow, C_N = pi/2 AR a + 2 sin^2 a, 0.5 cm^2) and their friction.
 folding_propeller_mass = 4.2e-3 + 0.5e-3
 folding_propeller_drag_area = 0.6e-4
@@ -83,15 +84,18 @@ folding_propeller_drag_area = 0.6e-4
 # third of the airspeed, 0.2 cm^2), and the receiver's 30 mm of antenna, 0.5 mm thick, trailing at 45 deg (0.1 cm^2). An estimate. Until
 # 2026-12-30 1.2 cm^2, for a motor and a brick in the open: the one now runs inside the spinner, the other inside the shell.
 pod_excrescence_drag_area = 0.3e-4  # m^2
+# For the propeller's stream (`propulsion.stream_drag`): the smooth pod's and boom's friction, as AeroBuildup has it on wing A in the climb, and its root
+# section's profile drag there by NeuralFoil (cl 0.9)
+pod_friction_drag_area = 1.7e-4  # m^2
+wing_drag_coefficient_in_climb = 0.02
 # What else stands in the air on the designs of `feather.constructions`, and is in no aerodynamic model (Peter, 2026-12-30): drag
 # areas [m^2] at about 2.3 m/s, on the CAD's frontal areas (wing A at 1.43 m). ESTIMATES: no data for such small parts was looked up.
 # Cylinders across the flow by White's fit, 1 + 10 Re^(-2/3), at their own Reynolds numbers (30 to 460); the tail's in `tail_mount`; the rods' friction
 # along their length as on a thin cylinder. Their sum is likely 2.4 cm^2, between 1.6 and 3.5
 exposed_drag_areas = dict(
     # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut four times as long as it is thick and rounded in front, at 0.4 (0.25 to
-    # 0.6: at its length's Re of 13,000 the flow leaves its rear), and the grip under it, a plate of 40 x 18 mm: friction on both faces, 0.2 more for its
-    # thickness: 0.5 and 0.3 (0.2 for that of 36 x 11 until 2026-12-30)
-    wing_mount=0.8e-4,
+    # 0.6: at its length's Re of 13,000 the flow leaves its rear). The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
+    wing_mount=0.5e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
     # The V-tail's trailing edges, 0.55 mm thick where the model's NACA 0003 has 0.06: Hoerner's base drag, 0.135 Cf^(-1/3) (h / c)^(4/3) with both faces'
@@ -187,9 +191,9 @@ pushrods_mass = 1.75e-3
 # The motor's plate and mount (PETG), the avionics and wing mounts (LW-PLA): 4.68 g as solid prints of feather/cad for the 2023
 # design (4.15 g until 2026-12-30, with the motor glued in for good), plus 0.85 g of wires and connectors (estimated). 2023 estimate: 7 g.
 pod_mass = 5.5e-3
-# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon with its grip (2.25 g) and the block in the wing (0.6) for the 2023
+# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (1.9 g) and the block in the wing (0.9) for the 2023
 # saddle, the bosses for the shell's screws; and what the shell has besides its wall: the lip, the tongues, the pads (feather/cad on the 1.5 m wing A, 2026-12-30)
-mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3
+mounts_growth_mass, pod_shell_fittings_mass = 1.1e-3, 0.2e-3  # As before the grip went, 0.35 g: the CAD weighed 0.2 more, and the sides that a hand holds took the rest
 # Of that, the avionics mount's battery slot for the pack on hand: its two sides and floor, 0.8 mm of LW-PLA, along
 # the cell and its travel (feather/cad/pod.py). A design's own cell gets its own slot (feather.mass).
 pod_slot_wall = 0.8e-3
@@ -224,6 +228,11 @@ wing_joint_mass = dict(
 #   antenna's routing, the linkages' exits, and the glue of the boom into the pod and of the tail into its
 #   mount:
 airframe_extras_mass = 1.1e-3  # An estimate
+# - Clear tape where the airplane touches the ground (0.05 mm of polypropylene with its adhesive, as the hinges'), on what a
+#   landing wears: [mm] under the tail adapter, and at the tips' rear corners, both together. The pod's belly has its glass (feather/cad/pod.py)
+wear_tape = dict(tail=(20.0, 45.0), tips=(60.0, 15.0))  # (judged)
+wear_tape_masses = {k: a * b * 1e-6 * 0.05e-3 * 1200.0 for k, (a, b) in wear_tape.items()}  # [kg]
+wear_tape_mass = sum(wear_tape_masses.values())
 
 ##### Materials
 
@@ -239,6 +248,11 @@ foam_shear_strength = 0.22e6 * _foam_scaling  # [NIST]; 0.207 MPa at 32 kg/m^3 [
 foam_shear_modulus = 2.5e6 * _foam_scaling
 
 lw_pla_density = 0.40e3  # Foamed colorFabb LW-PLA as printed [2023]: the vendor's lowest, 0.40-1.24 g/cm^3
+# The same maker's foaming ASA, for the wing's pylon and the tail adapter, each of which loses the airplane if it creeps in a hot
+# car: as light at its lowest (0.40-1.07 g/cm^3), but it bears heat to 96 deg C where LW-PLA's glass transition is at 55-60 (both by
+# ColorFabb's data sheets, colorfabb.com/media/datasheets/tds/colorfabb/TDS_E_ColorFabb_LW-ASA.pdf and ..._LW-PLA.pdf):
+lw_asa_density = 0.40e3
+lw_pla_softens, lw_asa_softens = 55.0, 96.0  # [deg C]
 
 ##### How the wing is built: each design names one of these in params["wing_construction"] (masses in
 # feather.mass, airfoil rules in feather.design):
@@ -400,7 +414,7 @@ vtail_planform = dict(
     y_le=np.array([0, 2, 4, 5, 5.58, 6]) * u.inch,
     chord=np.array([2.75, 2.50, 2.06, 1.72, 1.36, 0.75]) * u.inch,
 )
-### The tail adapter (geometry.vtail_adapter, feather/cad/tail.py): a printed LW-PLA sleeve over the boom's end, with
+### The tail adapter (geometry.vtail_adapter, feather/cad/tail.py): a printed LW-ASA sleeve over the boom's end, with
 # a socket for each panel's root tab. Its wall and the tab's depth are design parameters (params["vtail_adapter_wall"]
 # and params["vtail_tab_depth"]), sized by `structure.vtail_adapter_margins` for the ultimate tail load:
 vtail_mount_bore_clearance = 0.1e-3  # Radial, on the boom's outer diameter: a slip fit for a glued joint
@@ -409,6 +423,7 @@ vtail_socket_clearance = 0.2e-3  # Of each socket on the sheet's thickness, tota
 # LW-PLA's tensile strength as foamed (250 deg C, 45% flow), 10.8 MPa (ColorFabb TDS); its density as printed is
 # `lw_pla_density`
 lw_pla_strength = 10.8e6
+lw_asa_strength = 8.9e6  # LW-ASA's, as foamed (260 deg C, 45% flow), 8.91 MPa (ColorFabb TDS)
 # The panel's lift coefficient at the ultimate tail load: it cannot lift more than at its stall. Thin flat plates at
 # Re 20-60k stall at CL 0.8-0.9 (Laitone 1997; Pelletier and Mueller 2000); NeuralFoil gives NACA 0003 0.93 at 25
 # deg, at low confidence. One-third of the ruddervator's throw at V_D (CS 22.423) adds less than stall does.
@@ -463,6 +478,23 @@ rib_cap_thickness_min = 0.1e-3
 # apart or be crushed" [KBlade]; its stated floor, about a pencil's width, is for the thicker woods, and 1/32 in balsa
 # rib tails in practice run to about a millimetre at the trailing-edge stock.
 rib_tail_depth_min = 1.0e-3
+# Behind the spar, over which an open bottom's rib turns from the airfoil's lower side into its own even fall in depth
+# (`constructions.rib_edge`): judged, as short as keeps the pull of the joint strip that bends with it at half its glue's strength (`structures.rib_joints`)
+rib_edge_bend = 6e-3
+rib_joint_lap = 4e-3  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves (feather/cad/builtup.py; `structures.rib_beams` checks it)
+# The plate that joins the wing's halves, on edge between the spar caps (feather/cad/builtup.py, where each is explained; all judged)
+# 7075-T6 aluminium (as rolled plate, T651), alike in every direction: the brace is a shallow V, whose arms run some 13 deg off any one line. A 0/90 carbon plate has
+# 500 MPa along its fibres and some 320 there (Tsai-Hill, with 85 MPa of shear between them: judged). The least that AMS-QQ-A-250/12 asks of plate 1/4 to 1/2 in thick is
+# 78 ksi, and 67 ksi of yield (from memory: check on the certificate; merchants' sheets give 540 and 465 MPa at the most, Smiths Metal Centres, 7075)
+brace_strength = 538e6  # [Pa]
+brace_yield = 462e6  # [Pa] Past it, it stays bent: above the ultimate load too
+brace_density = 2810.0  # [kg/m^3]
+brace_margin = 1.25  # The least on the strength (judged)
+brace_bond_strength = 10e6  # Of epoxy on abraded carbon and aluminium [Pa] (judged)
+brace_glue = 0.05e-3  # Its thickness at the corner of each edge that comes nearest its cap [m] (judged)
+fitting_factor = 1.15  # On a fitting's load (CS 22.625)
+brace_plate_max = 5e-3  # The thickest plate that the optimizer counts on [m]
+joint_margin = 1.5  # On a glued joint's judged strength at the ultimate load, as on the brace's bond (judged)
 # The sharpest leading edge [m, radius] the build holds: an ASSUMPTION (judged), 0.5 mm, to check on a coupon: what a
 # balsa leading-edge strip keeps when sanded and handled without denting, and what 25 g/m^2 glass or carbon tissue
 # drapes over wet. Sharper noses also stall abruptly from the leading edge, which the section model does not see.

@@ -13,7 +13,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
 
 - the outer surface is the station's airfoil (`geometry.wing_airfoil_at`) at its chord, sampled as
   `wing.section` samples it but more densely (`N_SURFACE`), with no trailing-edge thickening (a carbon strip
-  makes the trailing edge here, not foam);
+  makes the trailing edge here, not foam). Behind the spar caps of an open bottom (A, H) its lower
+  side is the ribs' own lower edge (`constructions.rib_edge`): their depth falls evenly to the trailing-edge strip;
 - skins lie inside it: an inset of the outer contour normal to the surface, by the D-box sheet (A, A') or the skin
   (H's ply, B' and B's molded skin, `Settings.skin`) over the nose and the spar caps, and by the rib caps'
   thickness on the rib tails;
@@ -27,7 +28,7 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
 - the web (`Settings.web_sheet`, grain vertical) is centered on the spar line between the stacks' inner faces, from
   the brace's end to where they leave it `WEB_DEPTH_MIN`; outboard of there a strip of the leading edge's 1/16 in square
   balsa, grain along the span, sanded to a wedge, fills the gap between the caps (`web_span`);
-- ribs (`Settings.rib_sheet`, grain along the chord) are cut apart at the web into a nose (A, A': from the leading-
+- ribs (`Settings.rib_sheet`, grain along the chord; the riblets and gussets are of `Settings.riblet_sheet`) are cut apart at the web into a nose (A, A': from the leading-
   edge strip's aft face to the web's front face) and a tail (from the web's aft face, or the brace's, to the
   trailing-edge strip's front edge, `constructions._rib_tail_gate`), notched for the caps;
 - the D-box (`Settings.dbox_sheet`, grain spanwise) runs from the leading edge, where the top and bottom sheets
@@ -40,9 +41,10 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   (judged shape); the rib noses butt against its aft face (a flat seat);
 - the trailing-edge strip (`Settings.te_strip`, carbon) lies flat over the last of the chord, on the mean line
   from its point at the strip's front edge to the trailing edge's (it stands proud of a trailing edge thinner than
-  the strip, under the film). It does not bend edgewise, and the trailing edge turns at the ribs: one straight length a bay,
-  mitred where two meet on a rib, and under each such joint a splice of the same strip, which carries the bending of the
-  films' pull across it (`te_splices`). The leading-edge strip, of balsa, is cracked where it turns (`turns`);
+  the strip, under the film). It runs on through a rib where it springs into place, as where the trailing edge runs nearly
+  straight on (`te_runs`); elsewhere it is mitred on the rib, and under each such joint a splice of the same strip carries the
+  bending of the films' pull across it (`te_splices`). The leading-edge strip, of balsa, and the rod ahead of it bend round
+  the edge's turns, and are cracked, or cut, only at those too sharp for that (`turns`);
 - the root rib has no nose: the wing mount's block fills the D-box there, across both halves (`wing_mount.root_block`), and the root
   rib caps' strips end on it;
 - the root rib's tail stands behind the brace's way in, clear of the caps: a balsa gusset behind the brace, `_root_gusset`,
@@ -56,7 +58,8 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   spar caps' aft edge (or the brace's aft face) onto the trailing-edge strip. Their aft ends are sanded to a scarf on
   the inside (`Station.rib_cap_thickness_at`): from full thickness where the balsa ends (too thin to cut, `DEPTH_MIN`,
   or `RIB_CAP_SCARF` ahead of the strip) to what the section leaves above and below the strip at its front edge, and
-  then to nothing, lapped on the strip and glued to it (under an inner rib they end at its front edge, on the splice);
+  then to nothing, lapped on the strip and glued to it (under a joint of the strip they end at its front edge, on the splice; under an
+  open bottom all the bottom ones do, as the rib's end is deeper than the strip, which lies close under the top cap);
 - the films (Mylar, `Settings.mylar`) cover the top aft of the spar caps (A, H) and the bottom too (A'), cut with a
   `FILM_GLUE_MARGIN` all round (judged).
 
@@ -74,10 +77,9 @@ A and A' the D-box's bottom sheet lies under them, in the jig's cradle, and on H
 edges set each rib's height and twist; each tab's cut-off line is a mark on its rib (along the rib's lower edge).
 `tabs(params)` lists them. They come off after the halves are joined, standing on them; then the bottom rib caps go on.
 
-Dihedral joint: a carbon plate brace (judged: carbon, not 1/32 in plywood, because the caps meet end to end in the
-plane of symmetry and the brace alone carries the root's ultimate bending moment across it; between the caps the
-brace is only as deep as the web, where 1/32 in birch ply would see some 150 MPa on Feather's 0.76 N m, and
-carbon plate takes 500 MPa), standing on edge between the stacks' inner faces in the web's place (the web starts at its
+Dihedral joint: a brace of 7075-T6 aluminium plate (not plywood, because the caps meet end to end in the
+plane of symmetry and the brace alone carries the root's ultimate bending moment across it, only as deep as the web: some
+340 MPa on Feather; and not carbon plate, whose fibres its arms would cross: `hw.brace_strength`), standing on edge between the stacks' inner faces in the web's place (the web starts at its
 ends), its edges glued to the caps' inner faces with epoxy. Two things size it, at the root's ultimate moment
 (`feather.structure`), times `FITTING_FACTOR`: its section modulus, at `BRACE_STRENGTH` with a margin of `BRACE_MARGIN`; and
 its bond, which takes each cap's force (that moment over the caps' distance) through the area where the brace's edge lies on
@@ -105,7 +107,7 @@ from feather.cad.parts import MM, FlatPart, StockPart, _polygon_area
 
 N_SURFACE = 241  # Points on each surface of a section (`wing.section` has 60; the offsets want more near the nose)
 N_ARC = 81  # Points across a developed sheet (D-box, film) at each station
-TAB_WIDTH = 4.0  # Of a jig tab, along the chord [mm] (judged: five rib-sheet thicknesses, stiff to stand on)
+TAB_WIDTH = 4.0  # Of a jig tab, along the chord [mm] (judged: stiff to stand on)
 TAB_X_TAIL = 0.75  # Of the chord, the tail tab's center (judged: far aft for a long base, where the tail is deep)
 TAB_GAP = 4.5  # The front tab's front edge behind the spar caps [mm] (judged: the jig's rail wall, and its cradle clear)
 TAB_GAP_MIN = 2.1  # Of it, on a tail too short for both tabs [mm] (judged: the cradle then ends under the caps)
@@ -113,32 +115,35 @@ TAB_APART = 3.5  # Least between a rib's two tabs [mm] (judged: the jig's two ra
 TAB_EDGE = 0.5  # A tab keeps this far from the end of its rib's balsa [mm] (judged)
 TAB_OVERLAP = 0.25  # Of the rib's local depth, how far a tab's rectangle reaches into the rib to fuse with it (judged)
 FILM_GLUE_MARGIN = 5.0  # All round a film's pattern [mm] (judged, as the brief says)
+FILM_LINE = 20e-3  # [kg/m^2] Of dry film adhesive where it is brushed on (judged)
 DEPTH_MIN = 0.05  # Thinner than this [mm], a rib tail is not cut (judged: the Cricut's knife can't)
 # The shallowest web that is cut, its grain vertical: as the shallowest rib tail (judged there: 1.0 mm)
 WEB_DEPTH_MIN = hw.rib_tail_depth_min * MM
-WEB_PIECE_MIN = 10.0  # A last web piece shorter than this [mm] is not cut: the wedge starts at the last joint (judged)
+WEB_PIECE_MAX = 30.0  # Of a web piece along the span [mm] (judged: longer, a strip 1 to 2 mm high with its grain across it snaps on its way off the mat)
+WEDGE_MIN = 0.3  # Thinner than this [mm] the wedge outboard of the web is not sanded: epoxy with microballoons fills the rest (judged)
+FILLER_DENSITY = 700.0  # [kg/m^3] Of that epoxy (judged)
 RIB_CAP_SCARF = 3.0  # Of the rib caps' aft ends ahead of the trailing-edge strip, at least [mm] (judged: 10:1 or so)
 JOINT_RAMP = 8.0  # Behind the spar caps, over which a top rib cap sinks under the D-box's sheet [mm] (judged: a slope of 1:30)
-JOINT_LAP = 4.0  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves [mm] (`structures.rib_beams` checks it)
+JOINT_LAP = hw.rib_joint_lap * MM
 JOINT_STEP = 8.0  # Ahead of the spar caps, over which cap and joint strip sink into the edges of the nose [mm] (judged, as JOINT_RAMP)
 JOINT_NOSE = 2.0  # From the leading-edge strip to their front ends [mm] (judged: clear of its glue and its sanding)
 ROOT_STRIP = 1.0  # How far the root ribs' run on ahead of the spar caps, on the block there [mm] (judged: clear of the wing's rear screw)
 LE_ROD_GLUE = 0.01  # Between the leading edge's rod and its groove [mm] (judged: thin CA)
 CORNER = 8.0  # Legs of the gusset in the tip's rear corner [mm] (judged, as TAIL_GUSSET)
 SLIVER = 0.05  # Pieces of a boolean smaller than this [mm^2] are dropped
-BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Carbon plate as sold [mm] (judged: common stock)
-BRACE_STRENGTH = 500e6  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
-BRACE_MARGIN = 1.25  # The least margin of its bending on that strength, `FITTING_FACTOR` in it (judged: for the plate's scatter and its filing)
-BRACE_DENSITY = hw.carbon_density  # [kg/m^3]
+BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Sheet and plate as sold [mm] (judged: common stock)
+BRACE_STRENGTH = hw.brace_strength  # In tension, as in bending [Pa]
+BRACE_MARGIN = hw.brace_margin  # The least margin of its bending on that strength, `FITTING_FACTOR` in it (judged: for its filing)
+BRACE_DENSITY = hw.brace_density  # [kg/m^3]
 BRACE_ARM = 3.0  # Of the brace along each half, in web depths, at least (judged: Saint-Venant, the load spreads)
 BRACE_ARM_MAX = 40.0  # [mm] (judged: ahead of the first riblets and ribs)
-# Of slow-setting epoxy on abraded carbon, the mean over the overlap at the ultimate load [Pa]. Judged: a third of the
+# Of slow-setting epoxy on abraded carbon and aluminium, the mean over the overlap at the ultimate load [Pa]. Judged: a third of the
 # 31 MPa lap shear of a toughened epoxy (3M DP420) on etched aluminium (its data sheet, from memory: check), for a
 # hand-abraded, uneven glue line and the shear's peaks at the overlap's ends. CA is brittle and takes no gap: not here.
-BRACE_BOND_STRENGTH = 10e6
+BRACE_BOND_STRENGTH = hw.brace_bond_strength
 # The least margin of that bond: its strength is judged, one half's is made blind, and nothing else holds the wing together.
-BRACE_BOND_MARGIN = 1.5  # (judged)
-BRACE_GLUE = 0.05  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
+BRACE_BOND_MARGIN = hw.joint_margin
+BRACE_GLUE = hw.brace_glue * 1e3  # Of epoxy at the corner of each of its edges that comes nearest the cap, once home [mm] (judged: it slides in without wiping it off); `brace_gap` has the mean
 BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
 GUSSET_LAP = 8.0  # Of the root rib's gusset on the web, outboard of the brace's end [mm] (judged: three web depths)
 TAIL_GUSSET = 8.0  # Of the gussets of a rib tail outboard of the web, along the rib and along the caps [mm] (judged: as GUSSET_LAP)
@@ -146,7 +151,8 @@ GUSSET_RAISED = 1.0  # Its lower edge above the lower surface, behind the caps [
 SPLICE_ARM = 3.0  # Of a trailing-edge splice either side of its joint, in strip widths, at least (judged, as BRACE_ARM)
 SPLICE_FEATHER = 5.0  # Of each end of a splice, sanded to nothing [mm] (judged)
 SPLICE_ARM_MAX = 20.0  # [mm] (judged)
-FITTING_FACTOR = 1.15  # On a fitting's load, whose strength no test proves (CS 22.625)
+LE_GLUE = 0.1  # The most that the glue fills between the leading edge's strip or rod and its seat [mm] (judged)
+FITTING_FACTOR = hw.fitting_factor  # On a fitting's load, whose strength no test proves (CS 22.625)
 _CACHE, _BRACES = {}, {}
 
 
@@ -456,10 +462,17 @@ class Station:
         self.x_spar = float(geo.spar_x(params, eta)) * MM
         self.xs = params["spar_x_over_c"] * self.c
         airfoil = geo.wing_airfoil_at(params, eta)  # The station's own
+        self.cap = hw.cap_stocks[self.sv.cap_stock]
+        self.bundled = bool(self.cap.get("bundled", False))
+        w_full = self.cap["width"] * MM * (max(1, len(cap_layer_ends(params))) if self.bundled else 1)
+        self.x_cap_front = self.xs - w_full / 2  # Of the widest stack (at the root), so that the D-box ends one way
+        self.x_cap_aft = self.xs + w_full / 2
         u = (1 - np.cos(np.linspace(0, np.pi, N_SURFACE))) / 2
+        for corner in C.wing_lower_side(params, eta, u, self.x_cap_aft / self.c)[1]:  # A point where the ribs' lower edge changes
+            u[np.argmin(np.abs(u - corner))] = corner
         self.x_over_c = u
         up = np.stack([u * self.c, airfoil.upper_coordinates(u)[:, 1] * self.c], axis=1)
-        lo = np.stack([u * self.c, airfoil.lower_coordinates(u)[:, 1] * self.c], axis=1)
+        lo = np.stack([u * self.c, C.wing_lower_side(params, eta, u, self.x_cap_aft / self.c)[0] * self.c], axis=1)
         self.outer_upper, self.outer_lower = up, lo
         self.contour = np.vstack([up[::-1], lo[1:]])  # Counterclockwise, open at the trailing edge
         self._insets = {}
@@ -467,15 +480,13 @@ class Station:
         self.n_layers = layers_at(params, y) if n_layers is None else n_layers
         variables = dict(C.variables_of(params), cap_layers=float(self.n_layers))
         self.model = C.section(airfoil, np.array([self.c / MM]), self.sv, variables, params["spar_x_over_c"])  # Of one station
-        self.cap = hw.cap_stocks[self.sv.cap_stock]
         self.t_skin = float(self.model["t_skin"]) * MM
         self.t_web = self.sv.web_sheet * MM
-        self.t_rib = self.sv.rib_sheet * MM
+        self.t_rib, self.t_riblet = self.sv.rib_sheet * MM, self.sv.riblet_sheet * MM
         self.t_rc = float(C.variables_of(params)["rib_cap_thickness"]) * MM
         te = hw.cap_stocks[self.sv.te_strip]
         self.te_w, self.te_h = te["width"] * MM, te["height"] * MM
         self.x_te = self.c - self.te_w  # The rib tail's end: the trailing-edge strip's front edge
-        self.bundled = bool(self.cap.get("bundled", False))
         # Strips stack n high, one wide; rods bundle n wide, one high (the model's rule; its smooth rods_high is
         # 1 at whole n >= 2, and 0.97 at n = 1, where a rod is one rod high)
         if self.bundled:
@@ -484,9 +495,6 @@ class Station:
         else:
             self.stack = self.cap["height"] * MM * self.n_layers
             self.cap_width = self.cap["width"] * MM if self.n_layers else 0.0
-        w_full = self.cap["width"] * MM * (max(1, len(cap_layer_ends(params))) if self.bundled else 1)
-        self.x_cap_front = self.xs - w_full / 2  # Of the widest stack (at the root), so that the D-box ends one way
-        self.x_cap_aft = self.xs + w_full / 2
 
     # Insets of the outer contour
     def inset(self, d):
@@ -655,8 +663,11 @@ class Station:
 
     def te_strip(self):
         """(center, along, normal) of the trailing-edge strip in the chord frame: laid flat on the mean line of the
-        last of the chord, from its point at the strip's front edge to the trailing edge's."""
+        last of the chord, from its point at the strip's front edge to the trailing edge's; or, where the rib's end is deeper than
+        the strip because it has a depth of its own (an open bottom), from close under the top rib cap, which laps it."""
         a = np.array([self.x_te, 0.5 * (self.z_upper(0, self.x_te) + self.z_lower(0, self.x_te))])
+        if not self.sv.bottom_covered:
+            a[1] = self.z_upper(0, self.x_te) - self.t_rc - self.te_h / 2
         b = np.array([self.c, 0.5 * (self.z_upper(0, self.c) + self.z_lower(0, self.c))])
         e = (b - a) / np.linalg.norm(b - a)
         return a + e * self.te_w / 2, e, np.array([-e[1], e[0]])
@@ -674,7 +685,9 @@ class Station:
         """A rib cap: (points on the outer surface it follows from x' `x_start` aft, its thickness there [mm], the outward
         normals). Full thickness to the scarf; from there evenly to what the surface leaves over the trailing-edge strip at
         its front edge; and over the strip, what it leaves, to where that is nothing. Never past the section's middle. Without
-        `lap` it ends at the strip's front edge: under an inner rib, on the splice there (`te_splices`)."""
+        `lap` it ends at the strip's front edge: under a joint of the strip, on the splice there (`te_splices`). So does every bottom
+        one of an open bottom, whose ribs end deeper than the strip."""
+        lap = lap and (upper or self.sv.bottom_covered)
         m, e, _ = self.te_strip()
         sign = 1 if upper else -1
         z = self.z_upper if upper else self.z_lower
@@ -687,6 +700,7 @@ class Station:
 
         x_s = self.rib_cap_scarf(x_tail_end)
         over = np.linspace(self.x_te, self.c - 1e-6, 40)
+        over = over[(over == self.x_te) | (over > self.x_te + self.t_rc / 2)]  # The section turns there, and a thick cap's inside would fold
         room = np.flatnonzero(over_strip(over) >= 0.02)  # Beyond the last, feathered out: thinner than a glue line [mm]
         over = over[: room[-1] + 1] if len(room) and lap else over[:1]
         b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_s)[:, 0]
@@ -709,6 +723,7 @@ class Station:
         x_start = self.le_square()[1] + JOINT_NOSE if x_start is None else x_start
         b = _between(self.inset(0.0)[0 if upper else 1], x_start, x_end)
         x = np.union1d(b[:, 0], knots[knots > x_start])
+        x = x[np.r_[True, np.diff(x) > 1e-6]]  # (The section has a point at the spar cap's aft edge too)
         z = (self.z_upper if upper else self.z_lower)(0.0, x)
         nrm = np.stack([-np.gradient(z, x), np.ones(len(x))], axis=1) * (1 if upper else -1)
         nrm /= np.linalg.norm(nrm, axis=1)[:, None]
@@ -802,7 +817,7 @@ def _brace(params):
     """The dihedral brace [mm]: its thickness, arm (each side, from the plane of symmetry), y0 and y1 (that plane and the
     arm's end, in the half's frame at the spar's height), x (its middle plane's), height (at the middle) and bond_area
     [mm^2]; and what it carries: moment [N m] at the root, ultimate, stress [Pa] and force [N] in each cap at that moment, and
-    plate_margin and bond_margin, both with `FITTING_FACTOR`. The lightest plate whose margins are at least `BRACE_MARGIN` and
+    plate_margin and bond_margin (and yield_margin, past which the plate stays bent), all with `FITTING_FACTOR`. The lightest plate whose margins are at least `BRACE_MARGIN` and
     `BRACE_BOND_MARGIN`."""
     from feather import mass as mass_model
     from feather import structure
@@ -835,7 +850,7 @@ def _brace(params):
         d = max(float(np.interp(y_sym, ys, (top - bottom).mean(axis=1))) / np.hypot(1.0, lean), DEPTH_MIN)  # Square to its edges, in the plane of symmetry: the filed outline's
         stress = moment / (t * d**2 / 6) * 1e9
         return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y1, moment=moment, height=d, x=x, slope=slope, lean=lean, forward=forward,
-                    stress=stress, plate_margin=BRACE_STRENGTH / (FITTING_FACTOR * stress), force=force, bond_area=area,
+                    stress=stress, plate_margin=BRACE_STRENGTH / (FITTING_FACTOR * stress), yield_margin=hw.brace_yield / (FITTING_FACTOR * stress), force=force, bond_area=area,
                     bond_margin=BRACE_BOND_STRENGTH * area * 1e-6 / (FITTING_FACTOR * force))
 
     arms = np.arange(np.ceil(2 * BRACE_ARM * h) / 2, BRACE_ARM_MAX + 0.1, 0.5)
@@ -851,6 +866,14 @@ def _brace(params):
     return out
 
 
+def brace_gap(params) -> float:
+    """The mean thickness [mm] of the glue between each edge of the brace and its cap: the caps close in on one another across it, and the corner that comes nearest one has `BRACE_GLUE`."""
+    brace, root = _brace(params), station(params, 0.0)
+    _, top, bottom = _brace_edges(params, brace["x"], brace["thickness"], brace["y1"], n=2)
+    x = root.xs + brace["x"] - root.x_spar + np.array([-0.5, 0.5]) * brace["thickness"]
+    return float(np.mean([root.stack_inner(True, x) - top[0], bottom[0] - root.stack_inner(False, x)]))
+
+
 def _brace_way(params, brace, y) -> np.ndarray:
     """The room [mm behind the spar line, front and aft] that the brace takes at span y on its way in along the caps: that of
     all of it that passes there."""
@@ -862,14 +885,20 @@ def _brace_way(params, brace, y) -> np.ndarray:
 def brace_note(params) -> str:
     """The dihedral brace's loads and margins at the root's ultimate moment, for its label and the notes."""
     b = _brace(params)
-    plate = (f"{FITTING_FACTOR} x {b['stress'] / 1e6:.0f} MPa in the plate against {BRACE_STRENGTH / 1e6:.0f} (judged), margin "
+    plate = (f"{FITTING_FACTOR} x {b['stress'] / 1e6:.0f} MPa in the plate against {BRACE_STRENGTH / 1e6:.0f}, margin "
              f"{b['plate_margin']:.2f} (at least {BRACE_MARGIN:g})")
     bond = (f"each cap's {FITTING_FACTOR} x {b['force']:.0f} N through {b['bond_area']:.1f} mm^2 of epoxy at {BRACE_BOND_STRENGTH / 1e6:.0f} MPa "
             f"(judged), margin {b['bond_margin']:.2f} (at least {BRACE_BOND_MARGIN:g})")
     first, then = (plate, bond) if b["plate_margin"] <= b["bond_margin"] else (bond, plate)
-    weak = b["bond_margin"] < BRACE_BOND_MARGIN or b["plate_margin"] < BRACE_MARGIN
+    weak = weak_joint(params)
     return (f"root ultimate moment {b['moment']:.2f} N m, with {FITTING_FACTOR} for a fitting (CS 22.625): {first}; {then}"
             + ("; TOO WEAK: no flat plate carries it with those margins" if weak else ""))
+
+
+def weak_joint(params) -> list:
+    """[(part, margin, the least asked)] of the root joint's parts that are under it, to the two decimals that the sheets give."""
+    b = _brace(params)
+    return [(part, m, least) for part, m, least in (("the brace's plate", b["plate_margin"], BRACE_MARGIN), ("the brace's glue on the caps", b["bond_margin"], BRACE_BOND_MARGIN)) if np.round(m, 2) < least]
 
 
 def brace_trial_depth(params) -> float:
@@ -892,18 +921,93 @@ def sealer_mass(params) -> float:
     return sum(p.area() * (2 if p.mirrored_twin else 1) for p in parts(params) if p.group == "dbox") * 1e-6 * hw.dbox_sealer_areal_density
 
 
-def turns(path) -> list:
-    """[(k, distance along it [mm], turn [deg])] of each inner point of a path (N, 3) where it turns by a degree or more; the
-    turn is positive aft, going outboard."""
-    path = np.asarray(path, dtype=float)
-    steps = np.diff(path, axis=0)
+def turns(part) -> list:
+    """[(k, distance along it [mm], turn [deg])] of each inner point of the path of a leading edge's strip or rod where it turns too sharply to bend round, so that it is
+    cracked or cut there; the turn is positive aft, going outboard. Glued all along, it may leave a corner by what the glue fills: an arc of radius R does by R t^2 / 8 at a turn t [rad],
+    so R is 8 `LE_GLUE` / t^2, and its outer fibres take E a / (2 R), a its thickness: at most their strength over `hw.ultimate_factor`."""
+    E, strength = dict(balsa=(hw.balsa_youngs_modulus, hw.balsa_bending_strength), carbon=(hw.carbon_youngs_modulus, hw.carbon_compressive_strength))[part.material]
+    most = np.degrees(np.sqrt(16 * LE_GLUE * strength / hw.ultimate_factor / (E * part.section[0])))
+    steps = np.diff(np.asarray(part.path, dtype=float), axis=0)
     along = np.cumsum(np.linalg.norm(steps, axis=1))
     turn = np.degrees(np.diff(np.arctan2(steps[:, 0], steps[:, 1])))
-    return [(k + 1, float(along[k]), float(turn[k])) for k in range(len(turn)) if abs(turn[k]) >= 1.0]
+    return [(k + 1, float(along[k]), float(turn[k])) for k in range(len(turn)) if abs(turn[k]) > most]
+
+
+def _te_spring(params):
+    """What springing the trailing-edge strip into place asks of it, as a function of the ribs a and b that it runs between in one length: a dict of first and last (a and b),
+    length [mm], and, as shares of what they may be, strength, sideways and twist.
+
+    Held at the ribs and free between, it takes the shape of the natural cubic spline through them, whose curvature gives its bending moments, edgewise and flatwise, and their
+    slopes' jumps the forces on the ribs, whose tails give way to them. Strength: its stress times `hw.ultimate_factor`, the films' pull on it in service added (w s^2 / 12, as in
+    `te_splices`), over its strength. Sideways: before the film holds it, it must not pop out of its plane between two ribs, its edgewise moment over pi / s sqrt(E I_flat G J), as if a
+    bay carried its larger end moment throughout (Timoshenko and Gere, Sec. 6.3; 1.75 times safer where the moment falls to nothing at the other rib). Twist: how far it turns a
+    rib's tail, a cantilever from the spar, over what passes in the build (`jig.TWIST`)."""
+    from scipy.interpolate import CubicSpline
+
+    from feather.cad import jig
+
+    sv = C.settings_of(params)
+    te = hw.cap_stocks[sv.te_strip]
+    w, h = te["width"] * MM, te["height"] * MM
+    E = hw.carbon_youngs_modulus * 1e-6  # [N/mm^2]
+    edgewise, flatwise = E * h * w**3 / 12, E * w * h**3 / 12
+    GJ = hw.spar_shear_modulus * 1e-6 * w * h**3 / 3 * (1 - 0.63 * h / w)  # (Pultruded as the tubes)
+    path, ups = _te_path(params)
+    s = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+    pull = (2 if sv.bottom_covered else 1) * hw.mylar_shrink_stress * sv.mylar / MM  # [N/mm]
+    ws, ribs = C.wing_structure(params), rib_stations(params)
+    section = ws["section"]
+    # A rib tail's length [mm], and how far a force square to the chord moves its end [mm/N]
+    tail = np.asarray(section["L_aft"], dtype=float) * MM
+    give = C._aft_load_integral(section["EI_rib_tail"], section["L_aft"], section["rib_tail_gate"], tip_share=1.0) * section["L_aft"] * tail
+    tail, give = (np.interp(ribs / _half_span(params), np.asarray(ws["eta"], dtype=float), q) for q in (tail, give))
+    square = np.array([station(params, y).normal_to_3d(np.array([0.0, 1.0])) for y in ribs])
+
+    def sprung(a, b):
+        k, bays = slice(a, b + 1), np.diff(s[a:b + 1])
+        n = len(bays) + 1
+        # Its curvature at the ribs [1/mm] by where they hold it, and by the moments there the forces that they hold it with
+        bend = CubicSpline(s[k], np.eye(n), bc_type="natural")(s[k], 2) if n > 2 else np.zeros((2, 2))
+        jumps = np.diff(np.vstack([np.zeros(n), np.diff(np.eye(n), axis=0) / bays[:, None], np.zeros(n)]), axis=0)
+
+        def held(at):  # (moments edgewise and flatwise, forces on the strip square to the chords)
+            flat = np.sum((bend @ at) * ups[k], axis=1)[:, None] * ups[k]
+            edge = edgewise * (bend @ at - flat)
+            return edge, flatwise * flat, np.sum(jumps @ (edge + flatwise * flat) * square[k], axis=1)
+
+        # The tails give way until they push as hard as the strip
+        stiffness = np.stack([held(np.eye(n)[:, [i]] * square[k][i])[2] for i in range(n)], axis=1)
+        moved = np.linalg.solve(np.eye(n) + give[k][:, None] * stiffness, -give[k] * held(path[k])[2])
+        edge, over, _ = held(path[k] + moved[:, None] * square[k])
+        edge, over = np.linalg.norm(edge, axis=1), np.linalg.norm(over, axis=1)
+        stress = (edge + pull * np.max(bays) ** 2 / 12) / (h * w**2 / 6) + over / (w * h**2 / 6)
+        return dict(first=a, last=b, length=float(s[b] - s[a]), strength=float(np.max(stress) * 1e6 * hw.ultimate_factor / hw.carbon_compressive_strength),
+                    sideways=float(np.max(np.maximum(edge[1:], edge[:-1]) * bays) / (np.pi * np.sqrt(flatwise * GJ))),
+                    twist=float(np.degrees(np.max(np.abs(moved) / tail[k])) / jig.TWIST[0]))
+
+    return sprung
+
+
+def te_runs(params) -> list:
+    """The trailing-edge strip's lengths, root to tip: `_te_spring`'s dicts. As few as can be, each sprung into place through the ribs between its ends within its limits, and no longer
+    than a strip as sold; among equals, those that are sprung the least."""
+    from feather.cad import bom
+
+    sprung = _te_spring(params)
+    best = [(0, 0.0, [])]  # Of the strip as far as each rib: (lengths, the sum of their squared shares, the lengths)
+    for b in range(1, len(rib_stations(params))):
+        ways = []
+        for a in range(b):
+            run = sprung(a, b)
+            share = max(run["strength"], run["sideways"], run["twist"])
+            if b == a + 1 or share <= 1 and run["length"] <= bom.CARBON_LENGTH - bom.KERF:
+                ways.append((best[a][0] + 1, best[a][1] + share**2, best[a][2] + [run]))
+        best.append(min(ways, key=lambda q: q[:2]))
+    return best[-1][2]
 
 
 def te_splices(params) -> list:
-    """The splices under the trailing-edge strip's joints, one at each inner rib: dicts of rib (its number), y, turn [deg],
+    """The splices under the trailing-edge strip's joints, one at each rib where two of its lengths meet (`te_runs`): dicts of rib (its number), y, turn [deg],
     arm (either side of the joint), moment [N m], stress [Pa], margin, bond_stress [Pa] (at the bond's worst corner) and bond_margin.
 
     The films pull the strip forward, a beam fixed at the ribs: w s^2 / 12 at each, w the films' tension (as
@@ -921,7 +1025,7 @@ def te_splices(params) -> list:
     steps = np.diff(path, axis=0)
     bays = np.linalg.norm(steps, axis=1)
     out = []
-    for i in range(1, len(path) - 1):
+    for i in (run["last"] for run in te_runs(params)[:-1]):
         half = np.arccos(np.clip(np.dot(steps[i - 1], steps[i]) / (bays[i - 1] * bays[i]), -1, 1)) / 2
         moment = pull * (max(bays[i - 1], bays[i]) / MM) ** 2 / 12
         load = moment * hw.ultimate_factor * FITTING_FACTOR
@@ -963,7 +1067,7 @@ def _te_path(params):
 
 
 def _te_parts(params) -> list:
-    """The trailing-edge strip's lengths, one a bay, and the splices under their joints (`te_splices`)."""
+    """The trailing-edge strip's lengths (`te_runs`), and the splices under their joints (`te_splices`)."""
     sv = C.settings_of(params)
     te = hw.cap_stocks[sv.te_strip]
     path, ups = _te_path(params)
@@ -972,8 +1076,9 @@ def _te_parts(params) -> list:
     g = _dihedral(params)
     planes = np.vstack([[0.0, np.cos(g), -np.sin(g)], d[:-1] + d[1:], [0.0, 1.0, 0.0]])  # The plane of symmetry, the mitres, the tip
     common = dict(material="carbon", stock=sv.te_strip, section=(te["width"] * MM, te["height"] * MM), density=te["mass_per_length"] / te["area"])
-    out = [StockPart(name=f"te_strip_{k + 1}", group="te_strip", path=path[k:k + 2], up=ups[k:k + 2], ends=planes[k:k + 2], **common,
-                     label=f"trailing-edge strip, bay {k + 1}, laid flat; its ends mitred on the ribs") for k in range(len(d))]
+    out = [StockPart(name=f"te_strip_{k + 1}", group="te_strip", path=path[a:b + 1], up=ups[a:b + 1], ends=planes[[a, b]], **common,
+                     label=f"trailing-edge strip, rib {a} to {b}, laid flat, in one length; cut to the plane of symmetry, the mitres and the tip")
+           for k, (a, b) in enumerate((run["first"], run["last"]) for run in te_runs(params))]
     for s in te_splices(params):
         i = s["rib"]
         along = (d[i - 1] + d[i]) / np.linalg.norm(d[i - 1] + d[i])
@@ -1013,11 +1118,11 @@ def _outside_strips(p, width, arm, up, along, height):
 
 
 def _root_gusset(params, brace):
-    """The gusset [FlatPart] of the root rib's tail, which the brace's way in keeps off the spar: rib sheet on edge, its grain
+    """The gusset [FlatPart] of the root rib's tail, which the brace's way in keeps off the spar: the riblets' sheet on edge, its grain
     along it, from the rib's outboard face, close behind the brace, to the web's aft face `GUSSET_LAP` outboard of the brace's
     end, between the planes of the caps' inner faces, so that it lies glued between the caps where it reaches them."""
     g, root = _dihedral(params), station(params, 0.0)
-    t, y1 = root.t_rib, brace["y1"]
+    t, t_rib, y1 = root.t_riblet, root.t_rib, brace["y1"]
     y_end = y1 + GUSSET_LAP
 
     def behind(y):  # The brace's way in, in x
@@ -1025,7 +1130,7 @@ def _root_gusset(params, brace):
 
     end = station(params, y_end)
     x_end = end.x_spar + end.t_web / 2
-    y_face = t / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g)  # At the rib's top
+    y_face = t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g)  # At the rib's top
     x_in = max(behind(y_face), x_end + (behind(y1) - x_end) * (y_end - y_face) / GUSSET_LAP)
     u_hat = np.array([x_end - x_in, y_end - y_face, 0.0])
     length = np.linalg.norm(u_hat)
@@ -1041,7 +1146,7 @@ def _root_gusset(params, brace):
         tops.append(at[0, 1])
         bottoms.append(at[1, 1])
     p = np.vstack([np.stack([us, bottoms], axis=1), np.stack([us, tops], axis=1)[::-1]])
-    p[[0, -1], 0] = (t / np.cos(g) + p[[0, -1], 1] * np.tan(g) - y_face) / u_hat[1]  # Its end on the leaning rib
+    p[[0, -1], 0] = (t_rib / np.cos(g) + p[[0, -1], 1] * np.tan(g) - y_face) / u_hat[1]  # Its end on the leaning rib
     return FlatPart(name="root_gusset", group="brace", material="balsa", thickness=t, density=hw.balsa_density, outline=_ccw(_dedupe(p)), grain=(1.0, 0.0),
                     label="root gusset: the root rib's tail to the web and the caps, behind the brace; grain along it",
                     placement=_placement([x_in, y_face, 0.0], u_hat, [0.0, 0.0, 1.0]))
@@ -1069,7 +1174,7 @@ def _root_fillet(params, brace):
     y0 = root.t_rib / np.cos(g) + root.to_half(np.array([root.xs, root.z_upper(0.0, root.xs)]))[1] * np.tan(g) + 0.1
     y0 = max(y0, hw.rib_cap_width * MM + 0.1)  # Clear of the root rib's cap
     slope = (b[0] - a[0]) / (b[1] - a[1])
-    t = C.settings_of(params).dbox_sheet * MM if root.kind != "H" else root.t_rib
+    t = C.settings_of(params).dbox_sheet * MM if root.kind != "H" else root.t_riblet
 
     def on(x, y):  # Of the surface over the half's (x, y)
         st = station(params, y)
@@ -1078,9 +1183,9 @@ def _root_fillet(params, brace):
 
     front = lambda y: float(station(params, y).to_half(np.array([[station(params, y).x_cap_aft, 0.0]]))[0, 0]) + 0.1  # noqa: E731
     y1 = b[1]
-    while front(y1) > b[0] + root.t_rib + slope * (y1 - b[1]) - 0.5 and y1 > y0 + 2:  # Where the gusset's aft face passes under the sheet's edge
+    while front(y1) > b[0] + gusset.thickness + slope * (y1 - b[1]) - 0.5 and y1 > y0 + 2:  # Where the gusset's aft face passes under the sheet's edge
         y1 -= 0.25
-    aft = lambda y: a[0] + slope * (y - a[1]) + root.t_rib  # noqa: E731
+    aft = lambda y: a[0] + slope * (y - a[1]) + gusset.thickness  # noqa: E731
     p = np.array([on(front(y0), y0), on(aft(y0), y0), on(aft(y1), y1), on(front(y1), y1)])
     u = (p[3] - p[0]) / np.linalg.norm(p[3] - p[0])
     w = np.cross(p[1] - p[0], u)
@@ -1095,19 +1200,23 @@ def _root_fillet(params, brace):
 def _corner_gusset(params):
     """The gusset [FlatPart] in the rear corner of the tip, between its rib and the trailing-edge strip, flat and halfway up: what a hand or a branch pulls at first."""
     hs, st = _half_span(params), station(params, _half_span(params))
-    y0 = hs - 2 * st.t_rib
+    y0 = hs - st.t_rib
     st0, st1 = station(params, y0), station(params, y0 - CORNER)
 
     def at(s, x):
         return s.to_3d(np.array([[x, (s.z_upper(0.0, x) + s.z_lower(0.0, x)) / 2]]))[0]
 
-    p = np.array([at(st0, st0.x_te), at(st0, st0.x_te - CORNER), at(st1, st1.x_te)])
+    def on_strip(s):  # The middle of the strip's front edge
+        m, e, _ = s.te_strip()
+        return m - e * s.te_w / 2
+
+    p = np.array([st0.to_3d(on_strip(st0)[None])[0], at(st0, st0.x_te - CORNER), st1.to_3d(on_strip(st1)[None])[0]])
     u = (p[1] - p[0]) / np.linalg.norm(p[1] - p[0])
     w = np.cross(u, p[2] - p[0])
     w /= np.linalg.norm(w)
     v = np.cross(w, u)
-    room = max(st.te_h, float(st0.z_upper(st.t_rc, st0.x_te) - st0.z_lower(st.t_rc, st0.x_te)))
-    sheets = [st.t_rib, C.settings_of(params).dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_rib]  # Those in use: none is bought for it
+    room = max(st.te_h, 2 * float(min(st0.z_upper(0.0, st0.x_te) - on_strip(st0)[1], on_strip(st0)[1] - st0.z_lower(0.0, st0.x_te))))
+    sheets = [st.t_riblet, C.settings_of(params).dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_riblet]  # Those in use: none is bought for it
     fits = [t for t in sheets if t <= room]
     t = max(fits) if fits else room
     outline = np.stack([(p - p[0]) @ u, (p - p[0]) @ v], axis=1)
@@ -1119,7 +1228,7 @@ def _corner_gusset(params):
 def _tail_gussets(params, ribs) -> list:
     """The gussets [FlatPart] of the rib tails that reach no web: outboard of it the wedge, or nothing, is between the caps, and
     the tail only butts on their aft edges. A triangle lies flat in each corner of tail and caps, halfway up the tail, in glue
-    along both, its grain along its long side: of the thickest sheet of the ribs' and the D-box's that goes in between the caps
+    along both, its grain along its long side: of the thickest sheet of the riblets' and the D-box's that goes in between the caps
     to the wedge, or, where neither does, against the caps' aft edges."""
     sv = C.settings_of(params)
     _, web_to, fill_to = web_span(params)
@@ -1129,7 +1238,7 @@ def _tail_gussets(params, ribs) -> list:
         i, y, st = r["index"], r["y"], r["station"]
         if y <= web_to or st.n_layers == 0:
             continue
-        faces = {"inner": y - (2 * st.t_rib if i == len(ribs) - 1 else st.t_rib / 2), "outer": y + st.t_rib / 2}
+        faces = {"inner": y - (st.t_rib if i == len(ribs) - 1 else st.t_rib / 2), "outer": y + st.t_rib / 2}
         for side, y0 in faces.items():
             y1 = y0 + TAIL_GUSSET * (1 if side == "outer" else -1)
             if y1 > _half_span(params) or max(y0, y1) > cap_layer_ends(params)[0]:
@@ -1137,7 +1246,7 @@ def _tail_gussets(params, ribs) -> list:
             a, b = station(params, y0), station(params, y1)
             room = min(a.h_web, b.h_web) if max(y0, y1) <= fill_to else 0.0
             x2 = a.x_cap_aft + TAIL_GUSSET
-            sheets = [st.t_rib, sv.dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_rib]
+            sheets = [st.t_riblet, sv.dbox_sheet * MM] if st.kind in ("A", "A'") else [st.t_riblet]
             sheets = [t for t in sheets if t <= a.z_upper(0.0, x2) - a.z_lower(0.0, x2)] or [min(sheets)]  # No thicker than the tail
             fits = [t for t in sheets if t <= room]
             t = max(fits or sheets)
@@ -1175,12 +1284,47 @@ def film_pull(params) -> float:
     return max(0.0, tension * max(curvature) * float(rib_stations(params)[1]) * 1e-3)
 
 
+def film_line_mass(params) -> float:
+    """What the film's adhesive weighs in a line on the top cap of every rib between the root's and the tip's, both halves [kg]: under what the mass model's figure
+    (`hw.mylar_adhesive_areal_density`, for the frame's edges) can tell."""
+    lengths = [st.x_te - st.x_cap_aft for st in (station(params, float(y)) for y in rib_stations(params)[1:-1])]
+    return 2 * float(np.sum(lengths)) / MM * hw.rib_cap_width * FILM_LINE
+
+
 def web_span(params) -> tuple:
-    """(y0, y1, y2) [mm]: the web runs from y0, the brace's end, to y1, where the caps leave it `WEB_DEPTH_MIN` (or the
-    last joint of its pieces, as long as the Cricut cuts across a sheet, within `WEB_PIECE_MIN` of there), and the sanded wedge from there to
-    y2, the caps' end, or where they meet."""
-    hs = _half_span(params)
-    y0, y_end = _brace(params)["y1"], float(cap_layer_ends(params)[0])
+    """(y0, y1, y2) [mm]: the web runs from y0, just clear of the brace's end, to y1, where the caps leave it `WEB_DEPTH_MIN`, and the sanded wedge from there to
+    y2, the caps' end, or where they leave it `WEDGE_MIN`."""
+    y0, (y1, y2, _) = _web_start(params), _gap_ends(params)
+    return y0, y1, y2
+
+
+def _web_start(params) -> float:
+    """Where the web starts along the half [mm]: its end, cut square to a swept spar, clears the brace's."""
+    brace = _brace(params)
+    return brace["y1"] + station(params, 0.0).t_web / 2 * abs(np.sin(np.arctan(brace["slope"])))
+
+
+def web_filler(params) -> tuple:
+    """(y0, y1, mass) [mm, kg]: where thickened epoxy fills between the caps, from the wedge's end to theirs or to where they meet, and what it weighs in both halves."""
+    _, y0, y1 = _gap_ends(params)
+    if y1 < y0 + 1:
+        return y0, y0, 0.0
+    y = np.linspace(y0, y1, 50)
+    area = np.trapezoid([max(station(params, q).h_web, 0.0) for q in y], y) * np.sqrt(C.settings_of(params).le_strip_area) * MM  # As wide as the wedge
+    return y0, y1, 2 * float(area) * 1e-9 * FILLER_DENSITY
+
+
+def web_note(params) -> str:
+    """Why the web is in short pieces, and what their joints cost: for the spar's sheet."""
+    pieces = [p for p in parts(params) if p.name.startswith("web_") and p.group == "web" and isinstance(p, FlatPart)]
+    long = max(float(np.ptp(p.outline[:, 0])) for p in pieces)
+    return (f"The web is in {len(pieces)} pieces a half, {long:.0f} long: with its grain upright, a longer one snaps coming off the mat (judged). A butt between two, glued with CA, costs no strength: the shear crosses it along the grain, "
+            f"as it crosses every other upright line of the web, and CA holds more than the balsa. Left dry, it would: each piece's ends then carry less over about its own height, some {station(params, 0.0).h_web / long:.0%} of its length")
+
+
+def _gap_ends(params) -> tuple:
+    """Where along the half [mm] the gap between the caps first is under `WEB_DEPTH_MIN`, `WEDGE_MIN` and `DEPTH_MIN`, or the caps' end."""
+    y0, y_end = _web_start(params), float(cap_layer_ends(params)[0])
     y = np.unique(np.r_[np.linspace(y0, y_end, 400), cap_layer_ends(params)[1:] + 1e-3])
     y = y[(y >= y0) & (y <= y_end)]
     h = np.array([Station(params, q).h_web for q in y])
@@ -1192,13 +1336,7 @@ def web_span(params) -> tuple:
         k = low[0]
         return y0 if k == 0 else float(np.interp(-depth, [-h[k - 1], -h[k]], [y[k - 1], y[k]]))
 
-    y1 = until(WEB_DEPTH_MIN)
-    along = np.hypot(station(params, hs).x_spar - station(params, 0.0).x_spar, hs)
-    width = ROOM[1] * hs / along
-    joint = width * np.floor(y1 / width)
-    if y1 < y_end and y1 - max(joint, y0) < WEB_PIECE_MIN:
-        y1 = max(joint, y0)
-    return y0, y1, until(DEPTH_MIN)
+    return until(WEB_DEPTH_MIN), until(WEDGE_MIN), until(DEPTH_MIN)
 
 
 def _rib_body(st: Station, brace=None, wedge=False):
@@ -1306,12 +1444,13 @@ def _ribs(params, brace):
     """Each rib: its station, its pieces' outlines in the half frame (x, z) before the tabs."""
     ribs = []
     _, web_to, _ = web_span(params)
+    spliced = {q["rib"] for q in te_splices(params)}
     for i, y in enumerate(rib_stations(params)):
         st = station(params, y)
         dist = y - (st.t_rib if i else 0.0)
         body = _rib_body(st, brace if (brace is not None and dist < brace["y1"]) else None, y > web_to and st.n_layers > 0)
         pieces = {k: st.to_half(v) for k, v in body.items() if k in ("nose", "tail") and v is not None}
-        ribs.append(dict(index=i, y=y, station=st, pieces=pieces, body=body, spliced=0 < i < len(rib_stations(params)) - 1))
+        ribs.append(dict(index=i, y=y, station=st, pieces=pieces, body=body, spliced=i in spliced))
     return ribs
 
 
@@ -1546,11 +1685,6 @@ def _build(params):
                 if i == 0 and piece == "nose":  # The block across the root is in its place (`wing_mount.root_block`)
                     continue
                 extra["rib_area"] += abs(_area(outline)) * stretch
-                if i == n - 1:  # The tip's, doubled: a second one on its inboard face
-                    grain = (np.cos(st.t), -np.sin(st.t))
-                    parts.append(FlatPart(name=f"rib_{i:02d}_{piece}_double", group="rib", material="balsa", thickness=st.t_rib, density=balsa, outline=outline, grain=grain,
-                                          label=f"rib {i:02d} {piece}, its double, on the inboard face", placement=_placement([0.0, y - st.t_rib, 0.0], [1, 0, 0], [0, 0, 1])))
-                    extra["rib_area"] += abs(_area(outline))
                 marks = []
                 for xc, w in _tab_places(st, outline) if piece == "tail" else ():
                     outline, mark = _with_tab(outline, xc, z_board, w)
@@ -1580,9 +1714,9 @@ def _build(params):
                     up=st.normal_to_3d(nrm), heights=t_cap,
                     label=f"rib {i:02d} joint strip, {length:.0f} mm: under the bottom spar cap, along the nose's lower edge, and {seg[-1, 0] - r['body']['x_rib_caps']:.1f} mm of the tail's, under its bottom cap"
                     if stem == "rib_joint" else f"rib {i:02d} {side} cap" + (", on over the spar cap and along the nose" if side == "top" and "joint" in r["body"] else "")
-                          + f", its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
+                          + (", its aft end flush with the rib's" if side == "bottom" and not sv.bottom_covered else f", its aft {seg[-1, 0] - st.rib_cap_scarf(r['body']['x_tail_end']):.1f} mm "
                           f"sanded to a scarf on the inside: {t_cap[seg[:, 0] <= st.x_te + 1e-9][-1]:.2f} mm at the TE strip's front, "
-                          + ("lapped on it" if side == "top" or not r["spliced"] else "where it ends on the splice")))
+                          + ("lapped on it" if side == "top" or not r["spliced"] else "where it ends on the splice"))))
         extra["ribs"] = ribs
 
     # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps
@@ -1603,9 +1737,9 @@ def _build(params):
                 free = np.stack([x, limit(np.interp(x, deep[:, 0], deep[:, 1]), mid)], axis=1)
                 outline = st.to_half(_ccw(np.vstack([free, seat[::-1]])))
                 parts.append(FlatPart(
-                    name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_rib, density=balsa,
+                    name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_riblet, density=balsa,
                     outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d} {side}, y = {y:.1f} mm",
-                    placement=_placement([0.0, y + st.t_rib / 2, 0.0], [1, 0, 0], [0, 0, 1])))
+                    placement=_placement([0.0, y + st.t_riblet / 2, 0.0], [1, 0, 0], [0, 0, 1])))
 
     # Spar caps: each layer from the plane of symmetry to its end, top and bottom
     ends = cap_layer_ends(params)
@@ -1642,11 +1776,11 @@ def _build(params):
     p0, p1 = np.array([root.x_spar, 0.0]), np.array([tip.x_spar, hs])
     along = np.linalg.norm(p1 - p0)
     u_hat = np.array([(p1 - p0)[0], (p1 - p0)[1], 0.0]) / along
-    width = ROOM[1]
     eps = 1e-3
     web_from, web_to, fill_to = web_span(params)
+    joints = np.linspace(web_from, web_to, 1 + max(1, int(np.ceil((web_to - web_from) * along / hs / WEB_PIECE_MAX - 1e-6)))) * along / hs  # Of the web's pieces, all as long
     y_web = np.unique(np.r_[np.linspace(0, hs, 97), np.asarray(geo.wing_stations(params)) * hs, ends - eps, ends + eps,
-                            np.arange(0, along, width) * hs / along, web_from, web_to])
+                            joints * hs / along, web_from, web_to])
     y_web = y_web[(y_web >= 0) & (y_web <= hs)]
     tops, bots = [], []
     for y in y_web:
@@ -1656,8 +1790,7 @@ def _build(params):
     tops, bots = np.array(tops), np.array(bots)
     u_all = y_web * along / hs
     extra["web_area"] = 0.0
-    for m, u0 in enumerate(np.arange(0, along, width)):
-        u1 = min(u0 + width, along)
+    for m, (u0, u1) in enumerate(zip(joints, joints[1:])):
         k = (u_all >= u0 - 1e-9) & (u_all <= u1 + 1e-9)
         u, top, bot = u_all[k] - u0, tops[k], bots[k]
         ok = np.r_[False, (y_web[k] >= web_from) & (y_web[k] <= web_to) & (top - bot > DEPTH_MIN), False].astype(int)
@@ -1713,9 +1846,9 @@ def _build(params):
     outline = _ccw((outline - [0.0, z_mid]) / [1.0, np.cos(a_b)])  # In its leaning plane, from its middle
     aft, up = np.array([np.cos(a_b), 0.0, np.sin(a_b)]), np.array([-np.sin(a_b), 0.0, np.cos(a_b)])
     parts.append(FlatPart(
-        name="dihedral_brace", group="brace", material="carbon_plate", thickness=t_b, density=BRACE_DENSITY,
-        outline=outline, grain=(1.0, 0.0), mirrored_twin=False, frame="airplane",
-        label=(f"dihedral brace, {t_b} mm carbon plate, {2 * arm:.0f} mm long, on edge between the caps, {BRACE_GLUE:g} mm of glue at each; its edges "
+        name="dihedral_brace", group="brace", material="7075-T6 aluminium", thickness=t_b, density=BRACE_DENSITY,
+        outline=outline, grain=None, mirrored_twin=False, frame="airplane",
+        label=(f"dihedral brace, {t_b:g} mm 7075-T6 aluminium plate, {2 * arm:.0f} mm long, on edge between the caps, {brace_gap(params):.1f} mm of glue at each; its edges "
                f"square, it leans {abs(np.degrees(a_b)):.1f} deg {'forward' if a_b > 0 else 'aft'}, as the caps do; " + brace_note(params)),
         placement=_placement(np.array([brace["x"] - brace["forward"] * brace["y0"], 0.0, z_mid]) - aft * t_b / 2, [0, 1, 0], up)))
     extra["brace"], extra["web_span"] = brace, (web_from, web_to, fill_to)
@@ -1765,13 +1898,15 @@ def _build(params):
         parts.append(StockPart(
             name="le_strip", group="le_strip", material="balsa", stock=f"{a_le:.2f} mm sq hard balsa (1/16 in)",
             section=(a_le, a_le), density=balsa, path=_from_symmetry(params, path), up=np.array(ups),
-            label="leading-edge strip, front corners sanded to the D-box's inside; cracked where it turns, at " + (", ".join(
-                f"{u:.1f} ({abs(a):.1f} deg {'aft' if a > 0 else 'forward'})" for _, u, a in turns(_from_symmetry(params, path))) or "no point") + " from the root"))
+            label="leading-edge strip, front corners sanded to the D-box's inside"))
+        cracks = [f"{u:.1f} ({abs(a):.1f} deg {'aft' if a > 0 else 'forward'})" for _, u, a in turns(parts[-1])]
+        parts[-1].label += f"; cracked where it turns, at {', '.join(cracks)} from the root" if cracks else "; bent round the edge's turns by hand, not cracked"
         rod = hw.cap_stocks[hw.leading_edge_rod]
         path = _from_symmetry(params, [st.to_3d(st.le_rod()[0][None, :])[0] for st in (station(params, y) for y in y_le)])
         parts.append(StockPart(
             name="le_rod", group="le_strip", material="carbon", stock=hw.leading_edge_rod, section=(rod["width"] * MM,), density=rod["mass_per_length"] / rod["area"], path=path, up=np.tile([0.0, 0.0, 1.0], (len(path), 1)),
-            label="leading edge's rod, flush in a groove filed along the seam of the D-box's sheets; in lengths that butt where it turns"))
+            label="leading edge's rod, flush in a groove filed along the seam of the D-box's sheets"))
+        parts[-1].label += "; in lengths that butt where it turns" if turns(parts[-1]) else "; bent round the edge's turns, not cut"
         if sv.dbox_sheet * MM < rod["width"] * MM:  # It reaches into the strip
             parts[-2].cut_by = solid_of(replace(parts[-1], section=(rod["width"] * MM + 2 * LE_ROD_GLUE,)))
     if ribbed:
@@ -1861,7 +1996,7 @@ def section_layers(params, y) -> list:
         x0 = st.xs + brace["x"] - brace["forward"] * y - st.x_spar - brace["thickness"] / 2
         bw = st.web_polygon(x0, x0 + brace["thickness"])
         if bw is not None:
-            out.append(("brace", "carbon_plate", to(_ccw(bw))))
+            out.append(("brace", "7075-T6 aluminium", to(_ccw(bw))))
     elif y <= fill_to:
         half = (st.t_web if y <= web_to else np.sqrt(sv.le_strip_area) * MM) / 2
         web = st.web_polygon(st.xs - half, st.xs + half)
@@ -1876,7 +2011,7 @@ def section_layers(params, y) -> list:
                 out.append(("rib_cap", "carbon", to(_ccw(np.vstack([seg, (seg - nrm * t_cap[:, None])[::-1]])))))
         if kind in ("A", "A'") and not near:
             for p in b["parts"]:
-                if p.group == "riblet" and abs(p.placement[1, 3] - st.t_rib / 2 - y) <= st.t_rib:
+                if p.group == "riblet" and abs(p.placement[1, 3] - st.t_riblet / 2 - y) <= st.t_riblet:
                     out.append(("riblet", "balsa", p.outline))
         out.append(("te_strip", "carbon", to(st.te_strip_polygon())))
         t_m = sv.mylar * MM
@@ -1921,7 +2056,7 @@ def mass_check(params) -> list:
     """(group, the CAD's mass of both halves [kg], the model's [kg]) for each group of this module's parts. The ribs'
     are as built (their tabs cut off), the films' as covering (their glue margins are a row of their own, 'film
     margin', which the model leaves out); the brace's model mass is the joint's allowance (`hw.wing_joint_mass`,
-    which also covers the tips and the doubled root ribs)."""
+    which also covers the tips)."""
     b = _build(params)
     ws = C.wing_structure(params)
     sec = ws["section"]
@@ -1979,8 +2114,8 @@ def mass_reasons(params) -> dict:
                 + ("; and the tops run on along the noses, with a joint strip under each bottom one, which the model does not have" if sv.construction in ("A", "A'") else ""),
         film="the covered area: from the caps' aft edge (the model's: the spar line) to the trailing edge",
         **{"film margin": f"the {FILM_GLUE_MARGIN:.0f} mm glue margin all round each pattern (judged), not in the model"},
-        brace="the brace, the ribs' gussets and the trailing edge's splices, against the model's allowance for the whole joint, "
-              "the tips and the doubled root ribs",
+        brace="the brace, the ribs' gussets and the trailing edge's splices, against the model's allowance for the whole joint "
+              "and the tips",
     )
     return why
 
@@ -2051,7 +2186,7 @@ def export_step(params, path, groups=None):
     import cadquery as cq
 
     colors = dict(rib="burlywood", riblet="burlywood", web="peru", dbox="wheat", le_strip="sienna", te_strip="black",
-                  spar_cap="gray20", rib_cap="gray30", brace="gray40", film="lightblue")
+                  spar_cap="gray20", rib_cap="gray30", brace="gray80", film="lightblue")
     asm = cq.Assembly(name="builtup_half")
     g = _dihedral(params)
     for p in parts(params):

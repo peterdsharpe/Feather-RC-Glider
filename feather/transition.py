@@ -18,6 +18,7 @@ import copy
 import functools
 
 import aerosandbox as asb
+import aerosandbox.numpy as np
 import numpy as onp
 from aerosandbox.aerodynamics.aero_3D.airfoil_stack import _AirfoilStack
 
@@ -63,9 +64,27 @@ class _TransitionStack(_AirfoilStack):
         return super().get_aero_from_neuralfoil(xtr_lower=is_free + (1 - is_free) * xtr_lower, **kwargs)
 
 
-class OpenBottomBuildup(asb.AeroBuildup):
+class SharedDragBuildup(asb.AeroBuildup):
     """
-    AeroBuildup with the wing's `xtr_lower`, and the lower sides of `FreeTransitionAirfoil`s free. `asb.AeroBuildup` gives
+    AeroBuildup that also gives each wing's share of the induced drag that the wings cause each other: `shared_induced_drag` [N] of
+    each of its "wing_aero_components", in the Trefftz plane, as its `sectional_D_induced` has it beside the wing's own. By Munk,
+    two wings have equal shares of what they cause each other; a tail that pushes down gives the wing a gain.
+    """
+
+    def _wings_aerodynamics(self, wings, strips=None):
+        strips = self._get_wing_strips(wings) if strips is None else strips
+        components = super()._wings_aerodynamics(wings, strips)
+        if len(wings) > 1:
+            circulation = np.concatenate([np.array(list(c.sectional_circulations)) for c in components])
+            drag = self.op_point.atmosphere.density() * circulation * (strips.drag_influence @ circulation)
+            for component, columns in zip(components, strips.slices):
+                component.shared_induced_drag = np.sum(drag[columns], axis=0)
+        return components
+
+
+class OpenBottomBuildup(SharedDragBuildup):
+    """
+    `SharedDragBuildup` with the wing's `xtr_lower`, and the lower sides of `FreeTransitionAirfoil`s free. `asb.AeroBuildup` gives
     the same, but calls such an airfoil's own method apart from the other strips', for both halves of the airplane also in
     symmetric flight: the optimizer's Jacobian then took more memory than a workstation has. Here all strips stay in one
     call. (Its `_get_wing_strips` is private to AeroSandbox; tests/test_transition.py tells if it changes.)
@@ -96,6 +115,6 @@ def lower_transition(params: dict):
 def wing_analysis(params: dict, method=asb.AeroBuildup, **kwargs):
     """`method`, one of AeroSandbox's analyses of an airplane at an operating point, for the airplane of `params` or a part
     of it: with the wing's lower side turbulent from `lower_transition` on, and the tail's free."""
-    if has_open_bottom(params) and method is asb.AeroBuildup:
-        method = OpenBottomBuildup
+    if method is asb.AeroBuildup:
+        method = OpenBottomBuildup if has_open_bottom(params) else SharedDragBuildup
     return functools.partial(method, xtr_lower=lower_transition(params), **kwargs)

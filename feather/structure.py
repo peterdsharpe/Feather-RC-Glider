@@ -616,7 +616,7 @@ def vtail_adapter_margins(params: dict, dynamic_pressure) -> dict:
       core, crushed across its thickness (`hardware.vtail_cores`), carries it;
     - cheeks: the socket's two cheeks, glued to the tab, carry m in bending, as plates of the wall's thickness t_w
       either side of the sheet t: the stress m (t/2 + t_w) / I, I = 2 (t_w^3 / 12 + t_w ((t + t_w) / 2)^2), within
-      LW-PLA's strength (`hardware.lw_pla_strength`).
+      LW-ASA's strength (`hardware.lw_asa_strength`).
     """
     adapter = geo.vtail_adapter(params)
     lift = hw.ultimate_factor * dynamic_pressure * hw.vtail_lift_coefficient_max * geo.vtail_panel_area(params)
@@ -626,7 +626,7 @@ def vtail_adapter_margins(params: dict, dynamic_pressure) -> dict:
     I = 2 * (t_w**3 / 12 + t_w * ((t + t_w) / 2) ** 2)
     return dict(
         bearing=6 * moment / (core["compressive_strength"] * d**2),
-        cheeks=moment * (t / 2 + t_w) / (I * hw.lw_pla_strength),
+        cheeks=moment * (t / 2 + t_w) / (I * hw.lw_asa_strength),
     )
 
 
@@ -702,6 +702,17 @@ def boom_bending_stiffness(params: dict):
     """The tail boom's EI [N m^2], at its mean diameter (`geometry.boom_diameters`)."""
     D, d = geo.boom_diameters(params, 0.5)
     return hw.boom_youngs_modulus * np.pi / 64 * (D**4 - d**4)
+
+
+def fin_effectiveness(params: dict):
+    """
+    The V-tail's side force per unit of area and sideslip, over that of the 2023 tail (Drela's Allegro panel, for whose like his
+    Vv B is a rule). In sideslip the panels lift opposite ways and the load at their joint is zero, so that each works as a wing
+    of its own aspect ratio, half the tail's: 2 pi A / (A + 8), for A = `geometry.vtail_aspect_ratio`. From A = 4 to 11 the ratio is
+    within 5% of the vortex lattice's.
+    """
+    A, A_2023 = geo.vtail_aspect_ratio(params), geo.vtail_aspect_ratio_2023
+    return A / (A + 8) * (A_2023 + 8) / A_2023
 
 
 def tail_flex_factor(params: dict, dynamic_pressure, tail_lift_slope, tail_area, tail_arm):

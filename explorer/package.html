@@ -1,8 +1,7 @@
 <!-- The body of a design package's page: make_package.py puts it into page.html's frame. -->
 <main>
-<h1 id="title">Feather</h1>
-<p class="lead" id="lead"></p>
-<p class="meta" id="built"></p>
+<h1><!--TITLE--></h1>
+<!--LEAD-->
 
 <div role="tablist" aria-label="Sections">
   <button role="tab" aria-controls="summary">Summary</button>
@@ -12,23 +11,27 @@
   <button role="tab" aria-controls="strength">Structure</button>
   <button role="tab" aria-controls="masshours">Mass and hours</button>
   <button role="tab" aria-controls="build">Build</button>
-  <button role="tab" aria-controls="drawings">Drawings</button>
+  <button role="tab" aria-controls="repairs">Repairs</button>
+  <button role="tab" aria-controls="drawings">Drawings and files</button>
   <button role="tab" aria-controls="assumptions">Assumptions</button>
 </div>
 
-<section role="tabpanel" id="summary"></section>
+<section role="tabpanel" id="summary"><p class="meta">Loading. This page needs JavaScript.</p></section>
 <section role="tabpanel" id="shape"></section>
 <section role="tabpanel" id="performance"></section>
 <section role="tabpanel" id="steady"></section>
 <section role="tabpanel" id="strength"></section>
 <section role="tabpanel" id="masshours"></section>
 <section role="tabpanel" id="build"></section>
+<section role="tabpanel" id="repairs"></section>
 <section role="tabpanel" id="drawings"></section>
 <section role="tabpanel" id="assumptions"></section>
 
 <footer id="foot"></footer>
 </main>
 <style>
+.hero { display: block; width: 100%; height: auto; background: #fff; border-radius: 8px; }
+table.facts { min-width: 0; } table.facts th { white-space: nowrap; color: var(--ink2); padding-left: 0; }
 details.more { border-top: 1px solid var(--rule); margin-top: 28px; padding-top: 10px; }
 details.more > summary { cursor: pointer; font-weight: 600; font-size: 17px; }
 .two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 36px; align-items: start; }
@@ -41,7 +44,7 @@ ol.steps { padding-left: 34px; } ol.steps li { margin: 7px 0; max-width: 84ch; }
 .sheets a { color: var(--ink); text-decoration: none; font-size: 14px; } .sheets a:hover { text-decoration: underline; }
 .sheets img { display: block; width: 100%; height: 230px; object-fit: contain; object-position: center; background: #fff; border: 1px solid var(--rule); border-radius: 6px; margin-bottom: 6px; }
 .mats { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); } .mats img { height: 170px; } .mats a { color: var(--a); text-decoration: underline; }
-td.wrap { min-width: 16em; max-width: 60ch; }
+td.wrap { min-width: 16em; max-width: 60ch; } #repairs td.wrap { min-width: 11em; } #repairs td.left { text-align: left; white-space: normal; min-width: 8em; }
 @media (max-width: 600px) { td.wrap { min-width: 11em; } }
 .files { columns: 260px; font-size: 14px; padding-left: 18px; } .files li { overflow-wrap: anywhere; }
 code { overflow-wrap: anywhere; }

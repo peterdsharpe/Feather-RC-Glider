@@ -91,19 +91,20 @@ def test_rails_and_rests_clear_the_ribs(a_strip):
 
 
 def test_rest_carries_the_trailing_edge_strip(a_strip):
-    """The TE rest's top is the strip's lower face, on the section's mean line; there is no rest under the LE strip or the
+    """The TE rest's top is the strip's lower face, which lies close under the top rib cap; there is no rest under the LE strip or the
     spar cap, which lie on the D-box's bottom sheet in its cradle."""
     rests = {r.name: r for r in jig._rests(a_strip, jig._rails(a_strip))}
     assert set(rests) == {"jig_rest_te"}
     te = hw.cap_stocks[jig.settings(a_strip).te_strip]
     for i, y in enumerate(jig.rib_stations(a_strip)[:3]):
         x, zu, zl = jig.outer_section(a_strip, y)
-        z = np.interp(x[-1] - te["width"] * 1e3 / 2, x, (zu + zl) / 2) - te["height"] * 1e3 / 2
-        assert np.sort(rests["jig_rest_te"].sections[i + 1][:, 1])[2] == pytest.approx(z, abs=1e-9)
+        front = np.interp(x[-1] - te["width"] * 1e3, x, zu) - (a_strip["rib_cap_thickness"] + te["height"] / 2) * 1e3
+        z = (front + (zu[-1] + zl[-1]) / 2) / 2 - te["height"] * 1e3 / 2
+        assert np.sort(rests["jig_rest_te"].sections[i + 1][:, 1])[2] == pytest.approx(z, abs=0.05)  # (Its middle a little further up its slope)
 
 
 def test_the_rest_holds_the_tails_while_the_splices_cure(a_strip):
-    """Under each rib the rest has a pocket: the splice fits in it over its slip of foam, pressed to half, and on both sides of it the strip lies on the rest; at the root and the tip the bottom rib cap's lap does."""
+    """Under each rib the rest has a pocket: the splice fits in it over its slip of foam, pressed to half, and on both sides of it the strip lies on the rest; where there is no splice, the rib's end does."""
     from feather.cad import assembly, builtup
 
     rails = jig._rails(a_strip)
@@ -264,7 +265,7 @@ def _gauge_is_the_ribs_lower_edge(a_strip, i, y, g):
 
 def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
     """With a tip airfoil of its own (`geometry.wing_airfoil_at`), each rib's lower edge, and so its gauge and the
-    rails under it, is its station's airfoil's lower surface."""
+    rails under it, is its station's airfoil's lower surface to the spar, and its rib's own lower edge behind it."""
     p = copy.deepcopy(a_strip)
     p["wing_tip_airfoil_upper_weights"] = (1.3 * np.asarray(p["wing_airfoil_upper_weights"], dtype=float)).tolist()
     p["wing_tip_airfoil_lower_weights"] = (0.7 * np.asarray(p["wing_airfoil_lower_weights"], dtype=float)).tolist()
@@ -281,7 +282,9 @@ def test_tip_airfoil_gauges_and_rails_follow_each_station(a_strip):
         x_le = float(jig.geo.wing_leading_edge_x(p, c / 1e3, y / hs)) * 1e3
         u = (1 - np.cos(np.linspace(0, np.pi, jig.wing.n_points))) / 2  # `wing.section`'s points
         u = u[u < 0.5]  # Ahead of its trailing-edge thickening
-        expected = af.lower_coordinates(u)[:, 1] * c
+        expected = jig.con.wing_lower_side(p, y / hs, u)[0] * c
+        nose = u < p["spar_x_over_c"]
+        assert np.allclose(expected[nose], af.lower_coordinates(u[nose])[:, 1] * c)
         assert np.allclose(jig.lower_edge(p, y, x_le + u * c), expected, atol=1e-6), i
         root = jig.geo.make_wing_airfoil(p).lower_coordinates(u)[:, 1] * c
         assert i < len(ys) - 1 or np.abs(expected - root).max() > 0.05  # At the tip, not the root's airfoil
@@ -320,7 +323,7 @@ def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):
     gauge = next(p for p in a_parts if p.name == "jig_root_fence").shape
     bb = gauge.BoundingBox()
     for z in (zb + 1, zb + 10):
-        y_face = jig.rib_y_at(a_strip, 0, z) - jig.rib_sheet(a_strip) / 2
+        y_face = jig.rib_y_at(a_strip, 0, z) - jig.rib_sheet(a_strip) / 2 / np.cos(g)
         x = (bb.xmin + bb.xmax) / 2
         assert _inside(gauge, (x, y_face - 0.02, z)) and not _inside(gauge, (x, y_face + 0.02, z))
     # The joining jig stands both halves on their tabs, at the dihedral: each tab of the root ribs in a pocket of the root
@@ -451,8 +454,8 @@ def test_nesting_refuses_a_part_longer_than_a_sheet():
 
 def test_mats_fit_the_cricut(a_strip):
     """Of the real wing's mats (the reviewed ones held 12 in of sheets, and web pieces cut to their edges): the wood at most
-    11 in wide, every cut inside the 10.5 x 23.5 in that the knife blade cuts and 1/4 in inside its own sheet; a web piece as
-    long as that leaves, 88 mm; and the sheets that are too thin for Cricut's list also full size, to cut by hand."""
+    11 in wide, every cut inside the 10.5 x 23.5 in that the knife blade cuts and 1/4 in inside its own sheet; a web piece short
+    enough to come off the mat whole; and the sheets that are too thin for Cricut's list also full size, to cut by hand."""
     from feather.cad import builtup
 
     parts = builtup.parts(a_strip)
@@ -466,7 +469,10 @@ def test_mats_fit_the_cricut(a_strip):
             assert pl.outline[:, 1].min() >= y0 + 6.35 - 1e-6 and pl.outline[:, 1].max() <= y0 + m.sheet_widths[pl.sheet] - 6.35 + 1e-6, pl.name
             assert pl.outline[:, 0].min() >= 6.35 - 1e-6 and pl.outline[:, 0].max() <= m.size[0] - 6.35 + 1e-6, pl.name
     webs = [np.ptp(p.outline[:, 0]) for p in parts if p.group == "web" and isinstance(p, FlatPart)]
-    assert max(webs) == pytest.approx(88.0) and nesting.ROOM[1] == 88.0
+    assert max(webs) <= builtup.WEB_PIECE_MAX + 1e-6 and nesting.ROOM[1] == 88.0
+    for m in mats:  # The sheets to lay on it, as the bill counts them
+        n = m.sheets_used()
+        assert f"{n} sheet{'s' if n > 1 else ''} of wood on the mat" in nesting.legend(m)
     dbox = [p for p in parts if p.group == "dbox"]
     assert dbox and not nesting.on_cricuts_list(dbox[0].thickness)
     by_hand = {pl.part.name for m in nesting.pattern_sheets(parts) for pl in m.placed}

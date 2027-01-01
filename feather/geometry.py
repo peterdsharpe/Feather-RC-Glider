@@ -33,6 +33,7 @@ Parameters (keys of `params`):
     vtail_dihedral               [deg]
     vtail_incidence              Of both panels, positive with the leading edge up [deg]
     x_nose                       Front face of the motor mount, where the boom starts [m]
+    motor_down, motor_right      How far the shaft's front leans down and to the right (`motor_turn`); 0 if absent [deg]
     x_tail                       Rear end of the boom [m]
 """
 
@@ -87,6 +88,22 @@ pod_corner = 0.55  # Where the brick's corners stand on it: (y / half width)^sha
 # 25,000 on the pod's length) and leaves any useful boat-tail before its end (Thwaites's method, .scratch/prop/boat_tail.py): a longer
 # one only makes the wake smaller. 12 deg: steeper than some 15 to 18 deg nothing follows, longer ones cost as much friction (judged)
 pod_boat_tail_deg = 12.0
+
+
+def motor_turn(params: dict, share=1.0):
+    """
+    The rotation (3 x 3) of the motor and all that is square to its shaft, about where the shaft's axis meets the boom's at x_nose, by `share` of the design's
+    `motor_down` and `motor_right`: as the simulator tilts it, down first. The propeller's pull is along minus its first column.
+    """
+    down, right = (np.radians(share * float(params.get(key) or 0.0)) for key in ("motor_down", "motor_right"))
+    (cd, sd), (cr, sr) = ((np.cos(a), np.sin(a)) for a in (down, right))
+    return np.array([[cr * cd, sr, -cr * sd], [-sr * cd, cr, sr * sd], [sd, 0.0, cd]])
+
+
+def pod_turn_share(x):
+    """How much of the motor's lean (`motor_turn`) the pod's cross-section `x` [m] behind x_nose has: all of it at its front, square to the shaft behind the
+    spinner's rim, and none from the battery's slot on."""
+    return 1 - _ease(np.fmax(np.fmin(x / battery_slot_front, 1), 0))
 
 
 def battery_x(params: dict):
@@ -337,6 +354,17 @@ def spar_x(params: dict, eta=0.0):
     return x[0] if scalar else x
 
 
+def chord_bends(params: dict):
+    """
+    How the chord turns along the span, over the root chord: its slope over eta in the root's bay, then the change of slope at
+    each inner break. None above zero: a chord that never grows outward, and is concave, d2c/dy2 <= 0 (Peter, 2026-12-31).
+    """
+    chords, eta = params["wing_chords"], onp.asarray(params["wing_station_eta"], dtype=float)
+    chords = chords if np.is_symbolic(chords) else onp.asarray(chords, dtype=float)
+    slopes = (chords[1:] - chords[:-1]) / onp.diff(eta)
+    return np.concatenate([slopes[:1], slopes[1:] - slopes[:-1]]) / chords[0]
+
+
 def wing_roughness(params: dict):
     """
     Of the planform's breaks: the sums of the squared second differences of the chords over the root chord
@@ -545,7 +573,7 @@ def vtail_aspect_ratio(params: dict):
 
 def vtail_adapter(params: dict) -> dict:
     """
-    The tail adapter: a printed LW-PLA sleeve over the boom's end that holds both panels at their dihedral and
+    The tail adapter: a printed LW-ASA sleeve over the boom's end that holds both panels at their dihedral and
     incidence. Its bore takes the boom's end, which stops at the hinge line, so that the sleeve holds the whole root
     of each panel's fixed part and the ruddervators swing behind it. A socket for each panel's root tab stands out
     of the sleeve along the panel's span; its two cheeks clamp the tab, glued, from the sleeve to the tab's depth.
@@ -590,7 +618,7 @@ def vtail_adapter(params: dict) -> dict:
         tab_length=tab_length,
         x_front=x_back - length,
         x_back=x_back,
-        mass=hw.lw_pla_density * (sleeve + sockets + skins) + hw.glass_ply["areal_density"] * straps,
+        mass=hw.lw_asa_density * (sleeve + sockets + skins) + hw.glass_ply["areal_density"] * straps,
     )
 
 
@@ -743,13 +771,25 @@ def make_fuselage(params: dict) -> asb.Fuselage:
     def circle(x, r, z=boom_z):
         return asb.FuselageXSec(xyz_c=[x, 0, z], radius=r)
 
+    def leaning(xsec, share, x=0.0):
+        """`xsec` turned with the motor, by `share` of its lean, about the boom's axis `x` behind x_nose."""
+        turn = motor_turn(params, share)
+        arm = [xsec.xyz_c[0] - x_nose - x, 0, xsec.xyz_c[2] - boom_z]
+        at = [sum(turn[i, k] * arm[k] for k in (0, 2)) for i in range(3)]
+        return asb.FuselageXSec(xyz_c=[x_nose + x + at[0], at[1], boom_z + at[2]], xyz_normal=turn[:, 0], width=xsec.width, height=xsec.height, shape=xsec.shape)
+
     x_end = pod_box(params)["x3"]
+    spinner = [circle(x_nose - spinner_gap - spinner_length * (1 - f), spinner_diameter / 2 * spinner_profile(f), motor_z) for f in (0.0, 0.05, 0.2, 0.45, 0.7)]
+    shell = pod_xsecs(params)
+    if params.get("motor_down") or params.get("motor_right"):
+        front = [f * pod_box(params)["x0"] for f in onp.linspace(0, 1, 9)]  # As `pod_xsecs` has them
+        spinner = [leaning(q, 1.0) for q in spinner]
+        shell = [leaning(q, pod_turn_share(x), x) for x, q in zip(front, shell)] + shell[len(front):]
     return asb.Fuselage(
         name="Pod and boom",
         xsecs=[
-            *[circle(x_nose - spinner_gap - spinner_length * (1 - f), spinner_diameter / 2 * spinner_profile(f), motor_z)
-              for f in (0.0, 0.05, 0.2, 0.45, 0.7)],
-            *pod_xsecs(params),
+            *spinner,
+            *shell,
             circle(x_nose + x_end + 1e-3, boom_diameters(params, x_end / (params["x_tail"] - x_nose))[0] / 2),
             circle(params["x_tail"], boom_diameters(params, 1.0)[0] / 2),
         ],

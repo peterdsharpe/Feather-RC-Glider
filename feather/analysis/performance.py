@@ -456,6 +456,9 @@ def optimum(params, kind="min_sink", alpha_max=None, start: dict = None, n_crit:
     )
 
 
+POLAR_REACH = 3.0  # The fastest glide of `speed_polar`, in minimum-sink speeds (judged)
+
+
 def speed_polar(params, speeds=None, n_crit: float = 9.0) -> dict:
     """
     Trimmed straight glides over airspeed: the speed polar, at NeuralFoil's `n_crit` (`optimum`).
@@ -480,7 +483,7 @@ def speed_polar(params, speeds=None, n_crit: float = 9.0) -> dict:
     for point in points.values():
         point.pop("trim")
     if speeds is None:
-        speeds = np.geomspace(1.02 * stall_point["speed"], 3 * points["min_sink"]["speed"], 30)
+        speeds = np.geomspace(1.02 * stall_point["speed"], POLAR_REACH * points["min_sink"]["speed"], 30)
     speeds = np.array(speeds, dtype=float)
     found = {}
     middle = int(np.searchsorted(speeds, points["min_sink"]["speed"]))

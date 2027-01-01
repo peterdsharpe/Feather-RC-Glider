@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import aerosandbox as asb
 import numpy as np
 import pytest
 
@@ -50,6 +51,15 @@ def test_speed_polar_in_smooth_air_and_its_stability(params):
     expected = json.loads(Path(pf.DESIGN_2023).with_suffix(".performance.json").read_text())
     assert result["static_margin"][0] == pytest.approx(expected["static_margin"], abs=0.03)
     assert result["short_period_damping"][0] > 0.3
+    # The speed margin is what the elevator's slope along the trimmed glides says
+    slow, fast = (pf.speed_polar(params, speeds=[V]) for V in (3.27, 3.53))
+    design = pf._design(params)
+    airplane, op_point = design.airplane, asb.OperatingPoint(velocity=3.4, alpha_deg=float(ordinary["alpha"][0]))
+    airplane.xyz_ref = list(design.mass_props_TOGW.xyz_cg)
+    Cm = [float(np.ravel(pf.analysis(params)(airplane=airplane.with_control_deflections(deflections_deg={"Elevator": float(ordinary["elevator"][0]) + e}),
+                                             op_point=op_point).run()["Cm"])[0]) for e in (-0.5, 0.5)]
+    slope = (fast["elevator"][0] - slow["elevator"][0]) / (slow["CL"][0] - fast["CL"][0])
+    assert result["speed_margin"][0] == pytest.approx((Cm[0] - Cm[1]) * slope, abs=0.02)
     assert result["phugoid_eigenvalue"][0] * result["phugoid_damping"][0] < 0  # A mode that grows has a negative damping ratio
     missing = st.over_speed(params, dict(speed=[2.0], alpha=[np.nan], elevator=[np.nan]))
     assert np.isnan(missing["static_margin"][0])

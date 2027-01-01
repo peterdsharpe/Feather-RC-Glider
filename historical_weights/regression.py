@@ -50,7 +50,7 @@ if __name__ == "__main__":
         f"  (at 1 m: {fit(1.0) * 1e3:.1f} g)"
     )
 
-    designs = sys.argv[1:] or [str(ROOT / "designs" / "feather_A.json")]
+    designs = sys.argv[1:] or [str(ROOT / "designs" / "feather.json")]
 
     fig, ax = plt.subplots(figsize=(6, 4.5))
     plt.loglog(span, mass_wing * 1e3, ".", color="gray", alpha=0.6, markersize=8)

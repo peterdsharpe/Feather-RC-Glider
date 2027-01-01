@@ -14,8 +14,7 @@ Assumptions:
 - The propeller follows the UIUC CT and CP versus J data [UIUC], interpolated linearly. The GWS's were
   taken at 9047 rpm (the folding one's: `feather.propulsion`); at lower rpm, CT is scaled down by (rpm / 9047)^0.1 for the lower Reynolds
   number (an estimate: low-Re propeller data drop a few percent in CT for a 20% drop in rpm).
-- The thrust acts along the flight path. No propwash reaches the wing (the propeller is ahead of a
-  stick pod). In the glide, the stopped propeller's drag is in `feather.design`'s sink rate.
+- The thrust acts along the motor's shaft, if the design says how it stands (`propulsion.with_thrust_line`), else along the flight path. The propeller's stream adds drag to what stands in it (`propulsion.stream_drag`), no lift. In the glide, the stopped propeller's drag is in `feather.design`'s sink rate.
 - Climbs are steady: no time or energy for the transition from launch to climb or climb to glide.
 - The receiver, flight controller and servos draw `avionics_current` all the time, an estimate.
 
@@ -242,6 +241,7 @@ def climb(
         hw.pod_excrescence_drag_area + d.exposed_drag_area(dsn.params) + d.rib_drag_area(dsn.params, V.ravel()))
     power = powertrain(T, V, battery_voltage=battery_voltage, battery_resistance=hw.battery(dsn.params)["resistance"],
                        folding=dsn.params["folding_propeller"])
+    pod_drag = pod_drag + propulsion.stream_drag(dsn.params, power["thrust"].ravel())
     mass_props = dsn.mass_props_TOGW
     analysis = transition.wing_analysis(dsn.params, model_size=model_size)
 
@@ -252,7 +252,7 @@ def climb(
             mass_props=mass_props,
             controls=["Elevator"],
             thrust=power["thrust"].ravel() - pod_drag,
-            analysis=analysis,
+            analysis=propulsion.with_thrust_line(analysis, dsn.params, mass_props, power["thrust"].ravel()),
         )
     except asb.Trim.TrimError as error:  # Some points have no trim: NaN there, and the rest as found
         trim = error.trim
@@ -288,9 +288,13 @@ def best_climb_rate(c: Climb, row: int = 0) -> dict:
     return _condition(c, row, j)
 
 
-def least_energy_climb(c: Climb) -> dict:
-    """The throttle and airspeed of the grid that gain height for the least battery energy."""
-    i, j = onp.unravel_index(onp.nanargmin(c.energy_per_height), c.energy_per_height.shape)
+HANDS_OFF_THROTTLE = 0.6  # The most at which the airplane climbs by itself, its sticks held (the simulator's flights, 2026-12-31): at full throttle it goes over
+
+
+def least_energy_climb(c: Climb, most: float = 1.0) -> dict:
+    """The throttle, at `most` that much, and airspeed of the grid that gain height for the least battery energy."""
+    energy = onp.where(c.throttle[:, None] <= most + 1e-9, c.energy_per_height, onp.nan)
+    i, j = onp.unravel_index(onp.nanargmin(energy), energy.shape)
     return _condition(c, int(i), int(j))
 
 

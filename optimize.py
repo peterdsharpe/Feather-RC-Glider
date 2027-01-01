@@ -1,13 +1,13 @@
 """
-Optimize Feather: wing A (built up, film on top only, its bottom open) from the saved design, designs/feather_A.json, for the settings
+Optimize Feather: wing A (built up, film on top only, its bottom open) from the saved design, designs/feather.json, for the settings
 of `WING_A`, and compare the result with it.
 
     uv run python optimize.py             # About 35 minutes: on a machine with memory to spare, not a shared one
     uv run python optimize.py --polish    # Then again with the exact Hessian, which can find a little less sink
 
-First with the riblets' spacing and the tail's core free, then again with a whole number of riblets and a core thickness that is sold.
-Keeps both results in build/runs/ (feather_A_free, feather_A) and prints how the second compares with the saved design. To adopt it,
-copy build/runs/feather_A.* to designs/ and make its package again (make_package.py). Another start can end a percent or so apart: before
+First with the riblets' spacing free, then again with a whole number of riblets.
+Keeps both results in build/runs/ (feather_free, feather) and prints how the second compares with the saved design. To adopt it,
+copy build/runs/feather.* to designs/ and make its package again (make_package.py). Another start can end a percent or so apart: before
 you trust a small difference, start from another design too (--start).
 """
 
@@ -32,10 +32,22 @@ SETTINGS = d.Settings(variant="clean_sheet")  # The requirements, with the V-tai
 # lands at 1.53 m, on a curve so flat (0.22 m/s per m^2) that 0.7 mm/s for each 10 cm takes it to about 1.50 m, which he likes and which
 # goes through doors more easily: calibrate it again if he wants another span, not if the models move it. The twist's smoothing is ten
 # times the default: at that, the first rib stood 0.7 to 2.2 deg above its neighbours, for less gain than one start differs from the next.
-# The tube, the cell and the rib caps are held as they are sold; `rib_bays` is a count.
+# The tube, the cell, the rib caps and the tail's 3 mm core are held as they are sold; 2 mm would sink 0.4 mm/s less, but a push of
+# 61 g at a tail's tip breaks it, not 92. `rib_bays` is a count: with
+# fewer than 7 the film's pull tips the trailing-edge strip over between ribs (`structures.te_strip_tipping_factor`: 0.65 of it at 5, 1.9 at 7).
+# Peter wants to fly it with the stick held, power on and off, straight and circling, in wind, and gave 5 to 10 mm/s of sink for it (2026-12-31). These cost 6.7 mm/s of the
+# objective over the limits before them. Chosen among 18 designs by the simulator's hands-off flights: this one climbs at 60% throttle and circles by itself in 2 m/s of wind.
+# With the tail's trim nearer neutral (`rudder_pitch_max` 1.0) the nose keeps still with the rudder at 3 m/s too, for 3 mm/s more, and it circles worse.
+HANDS_OFF = dict(
+    static_margin_min=0.16, speed_margin_min=0.08, spiral_time_to_double_min=-4.0, mode_speed_ratios=(0.9, 1.4, 2.0), rudder_pitch_max=1.6,
+    turn_deflection_max=21.0)  # The turn's up-elevator comes on top of a trim near neutral: 21 of the 25 deg of travel
 WING_A = dataclasses.replace(
-    SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.7, 2.0),
-    extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=5, held=("boom_scale", "battery_capacity", "rib_cap_thickness"))
+    SETTINGS, hours_weight=1e-3, span_weight=7e-3, twist_roughness_weight=1e-4, objective_speed_ratios=(0.9, 1.0, 1.1, 1.25, 1.4), objective_weights=(1, 1, 1, 1, 0.5), speed_ratios=(0.9, 1.4, 1.55, 1.7, 2.0),
+    extra_n_crits=(11.0,), total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, **HANDS_OFF, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
+
+# How the motor stands [deg], where the start does not say: held, as no model here sees what it is for. Peter's simulator flew 0 to 12 deg down (2026-12-31): with the
+# sticks held, the nose's rise at full power grows slowest at 9. To the side it wants 1 to 2 deg left, of unsure sign: none, and shims for the first flights (`pod.motor_shim`)
+MOTOR = dict(motor_down=9.0, motor_right=0.0)
 
 
 def optimize(settings: d.Settings, start: dict, guess: dict, name: str, polish: bool = False):
@@ -73,7 +85,7 @@ def of_stock(params: dict, settings: d.Settings) -> tuple:
     sold = hw.vtail_core_stocks[params["vtail_core"]]
     thickness = next((t for t in sold if t >= params["vtail_sheet_thickness"] - 0.1e-3), sold[-1])
     return (dict(params, riblet_spacing=params["rib_spacing"] / (riblets + 1), vtail_sheet_thickness=thickness),
-            dataclasses.replace(settings, riblets_per_bay=riblets, held=(*settings.held, "vtail_sheet_thickness")))
+            dataclasses.replace(settings, riblets_per_bay=riblets, held=tuple(dict.fromkeys((*settings.held, "vtail_sheet_thickness")))))
 
 
 def save(name: str, design: d.Design, performance: dict, directory: Path) -> None:
@@ -102,18 +114,18 @@ def report(saved: dict, new: dict) -> None:
 
 
 def main(start: Path, polish: bool) -> None:
-    params, guess = d.load_params(start), json.loads(start.with_suffix(".performance.json").read_text())
-    design, performance = optimize(WING_A, params, guess, "feather_A_free")
+    params, guess = {**MOTOR, **d.load_params(start)}, json.loads(start.with_suffix(".performance.json").read_text())
+    design, performance = optimize(WING_A, params, guess, "feather_free")
     params, settings = of_stock(design.params, WING_A)
-    design, performance = optimize(settings, params, performance, "feather_A", polish)
+    design, performance = optimize(settings, params, performance, "feather", polish)
     changed = {f.name: v for f in dataclasses.fields(settings) if (v := getattr(settings, f.name)) != f.default}
-    (RUNS / "feather_A.settings.json").write_text(json.dumps(changed, indent=1) + "\n")  # As make_package.py reads them
-    report(json.loads((DESIGNS / "feather_A.performance.json").read_text()), performance)
+    (RUNS / "feather.settings.json").write_text(json.dumps(changed, indent=1) + "\n")  # As make_package.py reads them
+    report(json.loads((DESIGNS / "feather.performance.json").read_text()), performance)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--start", type=Path, default=DESIGNS / "feather_A.json", help="the design to start from (.json, its .performance.json beside it)")
+    parser.add_argument("--start", type=Path, default=DESIGNS / "feather.json", help="the design to start from (.json, its .performance.json beside it)")
     parser.add_argument("--polish", action="store_true", help="solve the second stage again with the exact Hessian: more memory and time")
     args = parser.parse_args()
     main(args.start, args.polish)
