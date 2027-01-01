@@ -219,9 +219,9 @@ async function fly() {
   flight.sheet('options'); out.picture = $('[data-now]').textContent; $('[data-picture=medium]').click(); out.own = [sim.own, JSON.parse(localStorage.getItem('feather-sim.prefs')).picture]; $('[data-picture=""]').click(); flight.shut(); flight.pause(false);
 
   // The diagrams share the height that there is; each says its value, open or folded; the map keeps the pilot's own zoom
-  for (const p of flight.panes) p.open(true); await wait(0.5);
+  for (const p of flight.panes) { p.open(true); p.canvas.el.click(); } await wait(0.5); // With all that they teach, too
   const rail = $('.rail'), heights = () => flight.panes.map(p => p.canvas.h);
-  out.least = [rail.classList.contains('more'), heights().every((h, k) => h === flight.panes[k].h[0])]; for (const p of flight.panes.slice(3, 6)) p.open(false); await wait(0.5);
+  out.least = [rail.classList.contains('more'), heights().every((h, k) => h === flight.panes[k].h[0])]; for (const p of flight.panes) p.canvas.el.click(); for (const p of flight.panes.slice(3, 6)) p.open(false); await wait(0.5);
   out.fits = [rail.scrollHeight <= rail.clientHeight, flight.panes.every(p => p.canvas.h >= p.h[0] && p.canvas.h <= p.h[1]), heights().some((h, k) => h > flight.panes[k].h[0]), flight.panes.every(p => p.head.textContent && p.head.textContent === p.value.textContent)];
   $('[data-map="1.4"]').click(); out.zoomed = JSON.parse(localStorage.getItem('feather-sim.prefs')).map; $('[data-map="0"]').click(); out.auto = JSON.parse(localStorage.getItem('feather-sim.prefs')).map;
   const far = [0, 1, 2, 3].map(() => { flight.last += 100; return flight.reach('far', [0, 1], [3], [0, 2])[1]; }); flight.last += 1e5; out.reach = [far, flight.reach('far', [0, 1], [3], [0, 2])[0]];
