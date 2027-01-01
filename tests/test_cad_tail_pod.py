@@ -147,7 +147,7 @@ def test_templates(tmp_path):
     assert (box.ymin, box.ymax) == pytest.approx((tail.root_stations(params)[0], ys[-1]))
     assert box.xmax == pytest.approx(flat.BoundingBox().xmax)
     marks = cq.importers.importDXF(str(dxf), include=["horn"]).faces().vals()
-    assert [f.Area() for f in marks] == pytest.approx([tail.horn_foot[0] * tail.horn_foot[1]])
+    assert [f.Area() for f in marks] == pytest.approx([tail.horn_foot[0] * tail.horn_foot[1] - (4 - np.pi) * tail.horn_corner**2], rel=0.01)
 
 
 def test_panel_planform_matches_the_model():
@@ -285,7 +285,10 @@ def test_pushrods_move_and_hold_the_ruddervators(final):
         path = tail.pushrod_paths(final, deflection)[1]
         assert np.linalg.norm(np.diff(path, axis=0), axis=1).sum() == pytest.approx(np.linalg.norm(np.diff(tail.pushrod_paths(final)[1], axis=0), axis=1).sum(), abs=0.1)
         assert path[-1] == pytest.approx(tail.horn_hole(final, 1, deflection))
-    assert q["lean"] > 0.3 * q["dive"] and q["stress"] < 500e6
+    # Its bend holds it against one side of the last guide, harder than its load at the dive speed can push it off there: that load times the angle by which the rod turns in the guide
+    at = np.vstack([tail.pushrod_guides(final)[-2:], tail.horn_hole(final)])
+    a, b = (v / np.linalg.norm(v) for v in np.diff(at, axis=0))
+    assert q["lean"] > 1.2 * q["dive"] * np.linalg.norm(b - a) and q["stress"] < 500e6
 
 
 def test_pushrods_clear_everything(final):

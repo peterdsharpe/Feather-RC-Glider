@@ -58,11 +58,11 @@ hinge_gap = 0.2  # Between the fixed part and the ruddervator, bridged by the ta
 bevel = 30.0  # Of the ruddervator's leading edge, from the sheet's normal, back from the taped face [deg] (judged: 5 past the travel)
 travel = hw.ruddervator_travel  # Of each ruddervator, either way [deg]
 gap = hw.ruddervator_gap * MM  # Clearance around moving parts, total
-horn_thickness = 1.2  # Spanwise
+horn_thickness = 1.2  # Spanwise: it breaks between its printed layers before its foot comes off the skin
 horn_hole_arm = 8.0  # Of the pushrod, from the hinge axis, normal to the panel: `travel` either way takes 6.8 mm of a servo's stroke
 horn_top = 3.2  # Width of the fin round the hole
 horn_foot = (10.0, 9.0, 0.6)  # Chordwise, spanwise and thick, its corners round (`horn_corner`): as wide as that, a knock breaks the fin before the foot tears the skin off the core (`feather.analysis.horn`)
-horn_corner = 2.0  # Radius
+horn_corner = 4.0  # Radius
 
 ### Pushrods, in mm
 rod_diameter = 0.7  # Pultruded carbon
@@ -76,7 +76,7 @@ rod_lap = 12.0  # Of each wire end along its rod, bound with thread and CA (judg
 rod_overhang = 8.0  # Of the bare wire from the rod's end to the horn's hole (judged)
 guide_spacing = 95.0  # The most between guides: what keeps a rod from buckling (`pushrod_loads`)
 guide_bore = 1.0  # Slides on the rod, which leans on one side of it
-last_guide_shift = (1.0, 3.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
+last_guide_shift = (1.0, 2.0)  # Of the last guide's bores from the others', out and up: the rod's bend then goes over two guides, and stays off the boom and the other rod (judged)
 guide_wall, guide_length = 0.6, 2.5  # Round the bores, and along the boom (judged)
 guide_foot = 1.5  # Half width of a guide's web at the boom's axis, short of the boom's sides (judged)
 servo_stroke = 7.0  # The least of the brick's linear servos, end to end (judged from Spektrum's like ones, 7 to 9 mm: MEASURE it, Buzzard publishes none)
@@ -214,6 +214,16 @@ def horn_station(params: dict) -> tuple:
     bevel, and as near the boom as the ruddervator's root cut and the fin, past the sockets, allow."""
     x = float(hinge_x(params)) + max(gap, hinge_gap / 2 + bevel_width(params) + 0.1)
     return x, max(moving_cut(params, x + horn_foot[0]) + (gap + horn_foot[1]) / 2, root_stations(params)[1] + gap + horn_thickness / 2)
+
+
+def horn_plan(params: dict) -> onp.ndarray:
+    """The outline of the horn's foot [mm], in the panel's flat frame: (N, 2), closed."""
+    (x, y), (length, width, _), r = horn_station(params), horn_foot, horn_corner
+    a = onp.radians(onp.linspace(0, 90, 7))
+    turn = [onp.stack([onp.cos(a + k * onp.pi / 2), onp.sin(a + k * onp.pi / 2)], 1) * r for k in range(4)]
+    middles = [(length - r, width / 2 - r), (r, width / 2 - r), (r, r - width / 2), (length - r, r - width / 2)]
+    points = onp.vstack([arc + m for arc, m in zip(turn, middles)]) + [x, y]
+    return onp.vstack([points, points[:1]])
 
 
 def horn_base(params: dict) -> float:
@@ -1024,12 +1034,10 @@ def templates(params: dict, out_dir: Path = Path("build/cad/templates")) -> list
     out_dir.mkdir(parents=True, exist_ok=True)
     _, y_fixed, _ = root_stations(params)
     x_tab = tab_x(params)
-    (x_horn, y_horn), (length, width, _) = horn_station(params), horn_foot
     cuts = list(outlines(params).values())
     marks = {
         "socket": [(x_tab[0], y_fixed), (x_tab[1], y_fixed)],
-        "horn": [(x_horn, y_horn - width / 2), (x_horn + length, y_horn - width / 2),
-                 (x_horn + length, y_horn + width / 2), (x_horn, y_horn + width / 2), (x_horn, y_horn - width / 2)],
+        "horn": [tuple(map(float, p)) for p in horn_plan(params)],
     }
     note = f"Feather V-tail panel, right (left: turn over), 1:1 [mm]: {geo.vtail_sheet_text(params)}"
 
