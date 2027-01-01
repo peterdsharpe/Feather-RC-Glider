@@ -712,12 +712,13 @@ def shared(a, b) -> float:
 
 
 def _untucked(part, shape, d_):
-    """A half of the shell, `d_` [mm] on its way off: its free end swings out (the top by 4.5 deg, past the spinner), then it is drawn out of its other end, then away."""
+    """A half of the shell, `d_` [mm] on its way off: its front swings out, past the spinner (`pod.half_tilts`), then it is drawn forward out of the cone, then away."""
     up = {"pod_shell_top": 1, "pod_shell_bottom": -1}[part]
-    box = shape.BoundingBox()
-    pivot = cq.Vector(box.xmax, 0, 0.5 * (box.zmin + box.zmax))
-    out = shape.rotate(pivot, pivot + cq.Vector(0, 1, 0), min(d_, 8.0) / 8.0 * {1: 4.5, -1: 3.0}[up] * up)
-    return out.translate(cq.Vector(-min(max(d_ - 8.0, 0.0) / 2, 3.0), 0, up * max(d_ - 16.0, 0.0)))
+    points = onp.array([v.toTuple() for v in shape.tessellate(0.1)[0]])
+    rear = points[points[:, 0] > points[:, 0].max() - 0.5]
+    pivot = cq.Vector(rear[:, 0].max(), 0, (rear[:, 2].min() + rear[:, 2].max()) / 2)
+    out = shape.rotate(pivot, pivot + cq.Vector(0, 1, 0), min(d_, 8.0) / 8.0 * pod.half_tilts[up] * up)
+    return out.translate(cq.Vector(-min(max(d_ - 8.0, 0.0) / 2, pod.half_drawn), 0, up * max(d_ - 16.0, 0.0)))
 
 
 @pytest.mark.parametrize("name", FINAL)
