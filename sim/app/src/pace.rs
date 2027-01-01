@@ -135,10 +135,12 @@ impl Pace {
     }
 
     /// Share of the time of the last `n` pictures that was lost by those that came late. (Of the time, not of their number: Firefox says so seldom
-    /// that pictures are done that a slow card's come in bursts with long gaps.)
+    /// that pictures are done that a slow card's come in bursts with long gaps.) The longest is left out: one is a hitch, of another program or the browser.
     fn late(&self, n: usize) -> f64 {
         let (last, wait) = (&self.gaps[self.gaps.len().saturating_sub(n)..], self.wait(self.at));
-        last.iter().filter(|&&g| g > 1.4 * wait).map(|g| g - wait).sum::<f64>() / last.iter().sum::<f64>().max(1.0)
+        let hitch = last.iter().fold(0.0f64, |a, &g| a.max(g));
+        let lost = |g: f64| if g > 1.4 * wait { g - wait } else { 0.0 };
+        (last.iter().map(|&g| lost(g)).sum::<f64>() - lost(hitch)) / (last.iter().sum::<f64>() - hitch).max(1.0)
     }
     /// The graphics card's time for a picture [ms], once there are enough of them to say: the middle one of the last `n`, as
     /// another program may have had the card in the middle of a pass. Where it does not tell, the pace has to do: late, it is what passes between two
@@ -357,6 +359,14 @@ mod tests {
         assert!(held.iter().filter(|s| s.3 > 1.4 * SIXTY).count() < held.len() / 20 || held.iter().all(|s| s.3 < 51.0));
         assert!(flown.shown.iter().filter(|s| s.0 > 55000.0).all(|s| s.1 == Level::High), "and back in a while");
         assert!(flown.changes < 14, "{}", flown.changes);
+    }
+
+    /// Another program has the card for half a second, once every ten: no reason for a plainer picture.
+    #[test]
+    fn a_hitch_changes_nothing() {
+        let mut pace = Pace::new(None, Level::High, 1.0, true);
+        let flown = fly(&mut pace, 60.0, |t| of(if t % 10.0 > 9.0 && t % 10.0 < 9.018 { 480.0 } else { 6.0 }));
+        assert!(flown.after(5.0).1 > 450.0 && flown.shown.iter().all(|s| s.1 == Level::High && s.2 > 0.99), "{} changes", flown.changes);
     }
 
     #[test]
