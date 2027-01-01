@@ -34,6 +34,7 @@ from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
 from feather import propulsion
+from feather import transition
 
 PAGE = (8.5, 11.0)  # Letter, portrait [in]
 MARGIN = 0.45  # [in]
@@ -234,7 +235,7 @@ def vtail_root_section(params: dict):
     s = float(geo.vtail_adapter(params)["tab_tip"])
     c = float(geo.vtail_root_chord(params, s))
     h = params["vtail_hinge_fraction"]
-    xz = geo.vtail_airfoil.coordinates * c
+    xz = np.asarray((geo.vtail_section(params, c) if transition.has_sheet_tail(params) else geo.vtail_airfoil).coordinates, dtype=float) * c
     return np.array([np.asarray(geo.vtail_point(params, s, x - h * c, z), dtype=float) for x, z in xz])
 
 

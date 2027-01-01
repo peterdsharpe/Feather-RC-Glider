@@ -9,8 +9,8 @@ AeroSandbox's analyses take one `xtr_lower` for the whole airplane, the V-tail t
 drops an airfoil's own. So:
 
 - `wing_analysis` makes every analysis of the airplane, with the wing's `xtr_lower`;
-- the V-tail beside an open bottom has an airfoil that stays free (`FreeTransitionAirfoil`), and that raises an error in an
-  analysis that was not made so, which would silently leave the wing's flow laminar;
+- the V-tail's sections (`TailSection`) stay free, with their own n_crit and their lift and drag by measurement (`hardware.vtail_section_n_crit`), and beside an open
+  bottom raise an error in an analysis that was not made so, which would silently leave the wing's flow laminar;
 - the wing's sections analyzed alone have the transition themselves (`OpenBottomAirfoil`).
 """
 
@@ -22,23 +22,38 @@ import aerosandbox.numpy as np
 import numpy as onp
 from aerosandbox.aerodynamics.aero_3D.airfoil_stack import _AirfoilStack
 
+from feather import hardware as hw
+
 
 def has_open_bottom(params: dict) -> bool:
     """Whether the wing's bottom is open behind the spar (constructions A and H)."""
     return params.get("wing_construction") in ("A", "H")
 
 
-class FreeTransitionAirfoil(asb.Airfoil):
-    """`airfoil`, with a free lower side whatever the analysis takes for the rest of the airplane."""
+def has_sheet_tail(params: dict) -> bool:
+    """Whether the V-tail's panels are cut from sheet (the designs of `feather.constructions`; the 2023 one's are printed)."""
+    return params.get("wing_construction") in ("A", "A'", "H", "B'", "B")
 
-    def __init__(self, airfoil: asb.Airfoil):
-        super().__init__(name=airfoil.name, coordinates=airfoil.coordinates)
-        self.airfoil = airfoil
 
-    def get_aero_from_neuralfoil(self, *, xtr_lower=None, **kwargs):
-        if xtr_lower is None:  # AeroSandbox leaves out the default, 1
+def _as_measured(aero: dict, is_tail=1.0) -> dict:
+    """NeuralFoil's `aero` of a tail's section, its lift and drag by the measurement (`hardware.vtail_section_lift`); `is_tail`: 0 leaves a strip as it is."""
+    lift, drag = (1 + is_tail * (f - 1) for f in (hw.vtail_section_lift, hw.vtail_section_drag))
+    return {**aero, "CL": aero["CL"] * lift, "CM": aero["CM"] * lift, "CD": aero["CD"] * drag}
+
+
+class TailSection(asb.Airfoil):
+    """The V-tail's section, with its own n_crit, lift and drag (`hardware.vtail_section_n_crit`), and a free lower side, whatever the analysis takes for the rest of the airplane.
+    `section`: a function of the chord [m] that gives its `asb.KulfanAirfoil`. `OpenBottomBuildup` takes each station's; other analyses, which would not blend two stations' own methods, take that at `chord`, the
+    panel's mean, all along. `outline`, a plain airfoil, stands for it in areas and masses. `beside_open_bottom`: an analysis that forgets the wing's transition is an error."""
+
+    def __init__(self, section, chord, outline: asb.Airfoil, beside_open_bottom: bool = False):
+        super().__init__(name="V-tail's sheet", coordinates=outline.coordinates)
+        self.section, self.airfoil, self.beside_open_bottom = section, section(chord), beside_open_bottom
+
+    def get_aero_from_neuralfoil(self, *, xtr_lower=None, n_crit=None, **kwargs):
+        if xtr_lower is None and self.beside_open_bottom:  # AeroSandbox leaves out the default, 1
             raise ValueError("This analysis leaves the flow under the open-bottomed wing laminar: use `transition.wing_analysis`.")
-        return self.airfoil.get_aero_from_neuralfoil(**kwargs)
+        return _as_measured(self.airfoil.get_aero_from_neuralfoil(n_crit=hw.vtail_section_n_crit, **kwargs))
 
 
 class OpenBottomAirfoil(asb.KulfanAirfoil):
@@ -53,15 +68,21 @@ class OpenBottomAirfoil(asb.KulfanAirfoil):
 
 
 class _TransitionStack(_AirfoilStack):
-    """`stack`, the airfoils of an airplane's strips, those at `is_free` with a free lower side."""
+    """`stack`, the airfoils of an airplane's strips, those at `is_free` a `TailSection`'s."""
 
     def __init__(self, stack: _AirfoilStack, is_free):
         self.__dict__.update(stack.__dict__)
         self._is_free = onp.asarray(is_free, dtype=float)
 
-    def get_aero_from_neuralfoil(self, *, xtr_lower, **kwargs):
+    def _get_lift_with_derivatives(self, *args, **kwargs):
+        return None  # AeroSandbox's shortcut round the method below, which it then calls
+
+    def get_aero_from_neuralfoil(self, *, xtr_lower, n_crit=9.0, **kwargs):
         is_free = self._is_free[self._indices]  # `take` picks the strips
-        return super().get_aero_from_neuralfoil(xtr_lower=is_free + (1 - is_free) * xtr_lower, **kwargs)
+        if not onp.any(is_free):
+            return super().get_aero_from_neuralfoil(xtr_lower=xtr_lower, n_crit=n_crit, **kwargs)
+        own = lambda wing, tail: is_free * tail + (1 - is_free) * wing  # noqa: E731
+        return _as_measured(super().get_aero_from_neuralfoil(xtr_lower=own(xtr_lower, 1.0), n_crit=own(n_crit, hw.vtail_section_n_crit), **kwargs), is_free)
 
 
 class SharedDragBuildup(asb.AeroBuildup):
@@ -84,7 +105,7 @@ class SharedDragBuildup(asb.AeroBuildup):
 
 class OpenBottomBuildup(SharedDragBuildup):
     """
-    `SharedDragBuildup` with the wing's `xtr_lower`, and the lower sides of `FreeTransitionAirfoil`s free. `asb.AeroBuildup` gives
+    `SharedDragBuildup` with the wing's `xtr_lower`, and the V-tail's `TailSection`s as they are. `asb.AeroBuildup` gives
     the same, but calls such an airfoil's own method apart from the other strips', for both halves of the airplane also in
     symmetric flight: the optimizer's Jacobian then took more memory than a workstation has. Here all strips stay in one
     call. (Its `_get_wing_strips` is private to AeroSandbox; tests/test_transition.py tells if it changes.)
@@ -93,12 +114,12 @@ class OpenBottomBuildup(SharedDragBuildup):
     def _get_wing_strips(self, wings):
         plain, free = [], []
         for wing in wings:
-            free.append(isinstance(wing.xsecs[0].airfoil, FreeTransitionAirfoil))
+            free.append(isinstance(wing.xsecs[0].airfoil, TailSection))
             if free[-1]:
                 wing = copy.copy(wing)
                 wing.xsecs = [copy.copy(xsec) for xsec in wing.xsecs]
                 for xsec in wing.xsecs:
-                    xsec.airfoil = xsec.airfoil.airfoil
+                    xsec.airfoil = xsec.airfoil.section(xsec.chord)
             plain.append(wing)
         strips = super()._get_wing_strips(plain)
         if strips is not None:
@@ -116,5 +137,5 @@ def wing_analysis(params: dict, method=asb.AeroBuildup, **kwargs):
     """`method`, one of AeroSandbox's analyses of an airplane at an operating point, for the airplane of `params` or a part
     of it: with the wing's lower side turbulent from `lower_transition` on, and the tail's free."""
     if method is asb.AeroBuildup:
-        method = OpenBottomBuildup if has_open_bottom(params) else SharedDragBuildup
+        method = OpenBottomBuildup if has_open_bottom(params) or has_sheet_tail(params) else SharedDragBuildup
     return functools.partial(method, xtr_lower=lower_transition(params), **kwargs)

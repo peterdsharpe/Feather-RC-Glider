@@ -706,6 +706,20 @@ def test_mass_check(design):
     assert cad == pytest.approx(model, rel=0.03)
 
 
+def test_balances_where_the_model_does():
+    """The parts outside the wing, where the CAD has them, move the airplane's CG by less than 1 mm from the model's, and none by more than half of that: once the model had the mounts and the wires 84 mm too
+    far aft, 8 mm of CG. The same with the body slid under the wing: each part goes with what it is fixed to."""
+    saved = load("feather")
+    for by in (0.0, 0.015):
+        params = {**saved, **{k: saved[k] + by for k in ("x_nose", "x_tail", "ballast_x")}}
+        balance = assembly.balance_check(params)
+        shift, whole = balance.pop("shift"), float(d.make_design(params).mass_props_TOGW.mass)
+        assert abs(shift) < 0.7e-3, by  # The wing's own parts differ by 0.7 mm more
+        for name, (cad, x, model, x_model) in balance.items():
+            assert abs(cad * (x - x_model)) / whole < 0.5e-3, (name, by, x, x_model)
+            assert cad == pytest.approx(model, abs=0.7e-3), name
+
+
 def test_mounts_match_the_model_on_the_2023_design():
     """hardware.pod_mass holds the 2023 design's prints: the CAD's mounts are within 5 % of them there."""
     params = load("design_2023")

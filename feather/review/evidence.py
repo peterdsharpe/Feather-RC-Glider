@@ -18,6 +18,7 @@ import numpy as np
 
 from feather import design as d
 from feather import geometry as geo
+from feather import hardware as hw
 from feather import transition
 from feather.analysis import validation
 from feather.review import aero
@@ -133,7 +134,7 @@ def with_xfoil(design, glides: dict) -> dict:
         nearest = [design.air_sections[int(np.argmin(np.abs(stations - abs(e))))] for e in wing["eta"]]
         out[name] = dict(
             wing=dict(wing, ratio=each(ratio, [(s, Re, n_crit, x, cl, a) for s, Re, cl, a in zip(nearest, wing["Re"], wing["cl"], wing["alpha"])])),
-            **({} if bank else dict(tail=dict(tail, ratio=each(ratio, [(geo.vtail_airfoil, Re, n_crit, 1.0, abs(cl), abs(a)) for Re, cl, a in zip(tail["Re"], tail["cl"], tail["alpha"])])))))  # Symmetric
+            **({} if bank else dict(tail=dict(tail, ratio=each(ratio, [(geo.vtail_section(design.params, float(design.vtail.mean_aerodynamic_chord())), Re, hw.vtail_section_n_crit, 1.0, abs(cl), abs(a)) for Re, cl, a in zip(tail["Re"], tail["cl"], tail["alpha"])])))))  # Symmetric
         for part in out[name].values():
             r = np.array(part["ratio"])
             known = np.isfinite(r)

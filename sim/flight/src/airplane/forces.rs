@@ -232,7 +232,7 @@ pub fn loads(shape: &Shape, m: &Motion, around: &Around, setting: &Setting, out:
         let mut drag = drag + (drag - 0.02).max(0.0) * ((on.sqrt() - f.sqrt()) / 2.0 - (on - f) / 4.0);
         let moment = static_moment + lift * 0.135 * (f - on); // The center of pressure moves back with the separation (Leishman and Beddoes, K1)
         if is_wing {
-            drag += s.rib_drag / speed.max(0.3).sqrt();
+            drag += s.rib_drag / speed.max(0.3).sqrt() + s.step_drag;
         }
         let part = if is_wing { (i >= WING / 2) as usize } else { 2 + (i >= WING + PANEL) as usize };
         if !setting.whole[part] {

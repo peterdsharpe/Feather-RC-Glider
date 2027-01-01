@@ -11,6 +11,7 @@ import pytest
 from feather import constructions as cs
 from feather import design as d
 from feather import geometry as geo
+from feather import hardware as hw
 from feather import handling
 from feather import transition
 
@@ -30,7 +31,9 @@ def drags(aero) -> np.ndarray:  # Of the wing and of the tail [N]
 
 @pytest.mark.parametrize("construction", ["A", "H"])
 @pytest.mark.parametrize("op_point", [OP, asb.OperatingPoint(velocity=3.3, alpha_deg=4.0, beta_deg=3.0, r=0.5)], ids=["straight", "turn"])
-def test_wing_forced_and_tail_free(construction, op_point):
+def test_wing_forced_and_tail_free(construction, op_point, monkeypatch):
+    for name, value in dict(n_crit=9.0, lift=1.0, drag=1.0).items():  # NeuralFoil's own, as AeroSandbox's analyses have it
+        monkeypatch.setattr(hw, f"vtail_section_{name}", value)
     params = built_as(construction)
     airplane = d.make_design(params).airplane.with_control_deflections(deflections_deg={"Elevator": -5.0, "Rudder": 3.0})
     x_spar = params["spar_x_over_c"]
@@ -39,7 +42,7 @@ def test_wing_forced_and_tail_free(construction, op_point):
     # AeroSandbox's own, with the tail's plain airfoil: nothing forced, and everything
     plain, wings = airplane.copy(), [wing.copy() for wing in airplane.wings]
     for xsec in wings[1].xsecs:
-        xsec.airfoil = geo.vtail_airfoil
+        xsec.airfoil = geo.vtail_section(params, xsec.chord)
     plain.wings = wings
     free, forced = (drags(asb.AeroBuildup(plain, op_point, model_size="medium", xtr_lower=x).run()) for x in (1.0, x_spar))
     assert forced[0] > 1.01 * free[0]
@@ -49,8 +52,8 @@ def test_wing_forced_and_tail_free(construction, op_point):
     tail = drags(transition.wing_analysis(params, model_size="medium")(tails[0], op_point).run())
     free_tail, forced_tail = (drags(asb.AeroBuildup(tails[1], op_point, model_size="medium", xtr_lower=x).run()) for x in (1.0, x_spar))
     assert tail == pytest.approx(free_tail, rel=1e-9) and abs(forced_tail / free_tail - 1) > 0.003
-    # The tail's own method, which the other analyses call, gives the same
-    assert aero == pytest.approx(drags(asb.AeroBuildup(airplane, op_point, model_size="medium", xtr_lower=x_spar).run()), rel=1e-9)
+    # The tail's own method, which the other analyses call, gives nearly the same: at the panel's mean chord all along
+    assert aero == pytest.approx(drags(asb.AeroBuildup(airplane, op_point, model_size="medium", xtr_lower=x_spar).run()), rel=0.03)
     # An analysis that leaves the wing free is an error, not a silence
     for method in (asb.AeroBuildup, asb.LiftingLine):
         with pytest.raises(ValueError, match="laminar"):
@@ -76,8 +79,11 @@ def test_wing_sections_forced():
 def test_other_constructions_stay_free():
     params = built_as("A'")
     analysis = transition.wing_analysis(params, model_size="medium")
-    assert analysis.func is transition.SharedDragBuildup and analysis.keywords["xtr_lower"] == 1
-    assert type(d.make_design(params).vtail.xsecs[0].airfoil) is asb.Airfoil
+    assert analysis.func is transition.OpenBottomBuildup and analysis.keywords["xtr_lower"] == 1
+    airplane = d.make_design(params).airplane  # Its tail's own method, in AeroSandbox's analysis, gives nearly the same (at its mean chord), and asks for no transition
+    assert drags(analysis(airplane, OP).run()) == pytest.approx(drags(asb.AeroBuildup(airplane, OP, model_size="medium").run()), rel=0.03)
+    printed = d.load_params(DESIGN.parent.parent.parent / "designs" / "design_2023.json")
+    assert transition.wing_analysis(printed).func is transition.SharedDragBuildup and type(d.make_design(printed).vtail.xsecs[0].airfoil) is asb.Airfoil
     assert type(d.mean_chord_airfoil(params, 0.15)) is asb.KulfanAirfoil
 
 

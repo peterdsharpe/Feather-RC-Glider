@@ -288,6 +288,46 @@ def mass_check(params: dict, parts: list = None) -> list:
     return rows
 
 
+def balance_check(params: dict, parts: list = None) -> dict:
+    """
+    Where the CAD's parts outside the wing balance, against the mass model: {item of the model: (CAD [kg], its x [m], model [kg], its x [m])}, of "small parts" those screws, bands and glass that the model has in
+    its glue; and "shift", how far [m] the CG of the whole airplane would move if each item were where the CAD has it. What an item has beyond the CAD's drawn parts (glue, hinge tape) is taken where the model has it. The
+    propeller is left out: the CAD draws it with its blades open, the model folded.
+    """
+    parts = fuselage_parts(params) if parts is None else parts
+    props = mass_model.make_mass_props(params, geo.make_airplane(params), dsn.wing_structure_of(params))
+    whole = mass_model.total(props)
+    x_nose, x_mount = params["x_nose"], params["spar_x_over_c"] * params["wing_chords"][0] + hw.wing_mount_x_spar
+    small = mass_model.point(hw.wing_screws_mass, x_mount) + mass_model.point(hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x)
+
+    def item(part):
+        if part.group in ("vtail_panel", "vtail_skin", "hinge"):
+            return "vtail"
+        if part.group in ("boom", "vtail_strap", "fastening"):
+            return dict(boom="boom", vtail_strap="vtail_mount", fastening="small parts")[part.group]
+        for start, name in (("pod_", "pod_shell"), ("vtail_mount", "vtail_mount"), ("vtail_horn", "linkages"), ("pushrod", "linkages"), ("motor_bolts", "motor_bolts"), ("motor_", "pod"), ("avionics_mount", "pod"),
+                            ("wing_mount", "pod"), ("root_block", "pod"), ("wires", "pod"), ("antenna", "pod"), ("motor", "motor"), ("brick", "brick"), ("battery", "battery")):
+            if part.name.startswith(start):
+                return name
+        return None
+
+    drawn = {}
+    for part in parts:
+        if (name := item(part)) is None:
+            continue
+        for _, shape in placed(params, part):
+            m, x = drawn.get(name, (0.0, 0.0))
+            drawn[name] = (m + part.mass(), x + part.mass() * cq.Shape.centerOfMass(shape).x / MM)
+    out, shift = {}, 0.0
+    for name, (m, moment) in drawn.items():
+        model = small if name == "small parts" else props[name]
+        mass, x = float(model.mass), float(model.x_cg)
+        out[name] = (m, moment / m, mass, x)
+        shift += moment - m * float(whole.x_cg) - min(m, mass) * (x - float(whole.x_cg))
+    out["shift"] = shift / float(whole.mass)
+    return out
+
+
 def mass_report(params: dict, parts: list = None) -> str:
     """`mass_check` as a table [g], the printed parts at 100 % infill, with each part's own mass after it."""
     parts = fuselage_parts(params) if parts is None else parts

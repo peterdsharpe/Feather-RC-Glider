@@ -894,10 +894,10 @@ def air_section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SP
     return _refit(airfoil, zu_air, zl_air, f"{airfoil.name} as built ({kind})")
 
 
-def rib_drag_coefficient(airfoil, chord, speed, settings: Settings, variables: dict, x_spar=X_SPAR):
+def rib_drag_coefficients(airfoil, chord, speed, settings: Settings, variables: dict, x_spar=X_SPAR) -> tuple:
     """
     The drag that an open bottom (A, H) adds to the section the air sees (`air_section`), as a section drag
-    coefficient on the chord. Zero where the bottom is covered or molded (A', B', B), where only the films' sag shows
+    coefficient on the chord: (the ribs', the step's). Zero where the bottom is covered or molded (A', B', B), where only the films' sag shows
     the ribs.
 
     - The rib tails' exposed faces: both faces of each rib below the film, in laminar skin friction (Blasius, mean
@@ -906,11 +906,16 @@ def rib_drag_coefficient(airfoil, chord, speed, settings: Settings, variables: d
       out, `hardware.step_drag_coefficient` h / c.
     """
     if settings.construction not in ("A", "H"):
-        return 0 * chord
+        return 0 * chord, 0 * chord
     prof = profile(airfoil, x_spar, chord, settings, variables)
     L = (1 - x_spar) * chord
     cf = 1.328 / (speed * L / NU_AIR) ** 0.5
-    return 2 * cf * prof["aft"]["A"] * chord / variables["rib_spacing"] + hw.step_drag_coefficient * prof["depth"]
+    return 2 * cf * prof["aft"]["A"] * chord / variables["rib_spacing"], hw.step_drag_coefficient * prof["depth"]
+
+
+def rib_drag_coefficient(*args, **kwargs):
+    """The sum of `rib_drag_coefficients`."""
+    return sum(rib_drag_coefficients(*args, **kwargs))
 
 
 ##### Peter's hands-on hours
@@ -1291,16 +1296,16 @@ def wing_lower_side(params: dict, eta: float, x_over_c, x_aft=None):
             onp.array([x_aft, x_aft + hw.rib_edge_bend / chord, 1 - hw.cap_stocks[sv.te_strip]["width"] / chord]))
 
 
-def rib_drag_area(params: dict, speed):
+def rib_drag_area(params: dict, speed) -> tuple:
     """
-    The drag area [m^2] of the rib tails' exposed faces under an open bottom (A, H; zero otherwise), both halves,
-    at `speed` [m/s]: `rib_drag_coefficient` on each station's chord, along the span.
+    The drag areas [m^2] under an open bottom (A, H; zero otherwise), both halves, at `speed` [m/s]: of the rib tails'
+    exposed faces, and of the step behind the spar (`rib_drag_coefficients` on each station's chord, along the span).
     """
     sv = settings_of(params)
     if sv.construction not in ("A", "H"):
-        return 0.0
+        return 0.0, 0.0
     eta = geo.wing_stations(params)
     chord = geo.wing_chords(params)
-    cd = rib_drag_coefficient(geo.wing_airfoil_at(params, eta), chord, speed, sv, variables_of(params), params["spar_x_over_c"])
-    return _span_integral(cd * chord, eta, params["span"] / 2)  # Both halves
+    parts = rib_drag_coefficients(geo.wing_airfoil_at(params, eta), chord, speed, sv, variables_of(params), params["spar_x_over_c"])
+    return tuple(_span_integral(cd * chord, eta, params["span"] / 2) for cd in parts)  # Both halves
 

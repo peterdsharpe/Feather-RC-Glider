@@ -83,8 +83,10 @@ pub struct Wing {
     /// The aft section: turned by its film [rad, trailing edge up], and by the air [rad per N m/m].
     pub aft_turn: Vec<f64>,
     pub aft_compliance: Vec<f64>,
-    /// The ribs' and the open bottom's drag coefficient at 1 m/s; it goes as V^-1/2.
+    /// The ribs' drag coefficient at 1 m/s, which goes as V^-1/2, and the open bottom's step's, which does not (older tables have it in the ribs').
     pub rib_drag: Vec<f64>,
+    #[serde(default)]
+    pub step_drag: Vec<f64>,
     /// The bending moment that breaks each station [N m], and the most that the design is flown to.
     pub moment_capacity: Vec<f64>,
     pub moment_limit: Vec<f64>,

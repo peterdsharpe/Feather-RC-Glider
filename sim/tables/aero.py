@@ -83,11 +83,12 @@ def wing_sections(params):
 
 
 def tail_sections(params):
-    """The same of the tail's plate, without the last, by deflection, angle and Reynolds number."""
+    """The same of the tail's sheet at its mean chord, without the last, by deflection, angle and Reynolds number."""
+    section = geo.tail_airfoil(params)
     out = np.zeros((3, len(DEFLECTION), len(ALPHA), len(TAIL_RE)))
     for k, deflection in enumerate(DEFLECTION):
         flap = asb.ControlSurface(name="ruddervator", hinge_point=params["vtail_hinge_fraction"], deflection_deg=deflection)
-        aero = grid(geo.vtail_airfoil.to_kulfan_airfoil(), TAIL_RE, control_surfaces=[flap])
+        aero = grid(section, TAIL_RE, xtr_lower=1.0, control_surfaces=[flap])
         out[:, k] = aero["CL"], np.sqrt(aero["CD"]), aero["CM"]
     return out
 
@@ -155,7 +156,7 @@ def wing(params, design, performance):
     capacity = np.where(moment > 1e-3 * moment[0], moment / np.maximum(used, 1e-3), 0)
     capacity = np.maximum.accumulate(capacity[::-1])[::-1]
     settings, variables = dsn.constructions.settings_of(params), dsn.constructions.variables_of(params)
-    ribs = constructions.rib_drag_coefficient(geo.wing_airfoil_at(params, eta), chord, 1.0, settings, variables, x_spar)
+    ribs, step = constructions.rib_drag_coefficients(geo.wing_airfoil_at(params, eta), chord, 1.0, settings, variables, x_spar)
     sec = ws["section"]
     return dict(
         half_span=half, dihedral=np.radians(params["wing_dihedral"]), sweep=np.radians(params.get("wing_sweep", 0.0)), x_spar=x_spar,
@@ -164,14 +165,14 @@ def wing(params, design, performance):
         mass=mass * glue, x_mass=x_mass, inertia=(inertia + spread) * glue,
         bend=pick(bends), bend_slope=pick(slopes), bend_stiffness=k_bend, torsion=pick(twists), torsion_stiffness=k_twist,
         aft_turn=np.asarray(sec["covering_te_rotation"], dtype=float) * np.ones(len(eta)), aft_compliance=np.asarray(sec["aft_compliance"], dtype=float),
-        rib_drag=np.asarray(ribs, dtype=float), moment_capacity=capacity, moment_limit=moment / structure.FACTOR_OF_SAFETY,
+        rib_drag=np.asarray(ribs, dtype=float), step_drag=np.asarray(step, dtype=float), moment_capacity=capacity, moment_limit=moment / structure.FACTOR_OF_SAFETY,
     )
 
 
 def tail(params, performance):
     """The V-tail's panels, its boom, the horns' rods and what they carry."""
     tab = geo.vtail_adapter(params)
-    span, x_wing = params["vtail_panel_span"], params["wing_chords"][0]
+    span, x_wing = params["vtail_panel_span"], float(geo.wing_mount_end(params))
     along = (np.linspace(x_wing, params["x_tail"], 41) - params["x_nose"]) / (params["x_tail"] - params["x_nose"])
     outer, inner = (np.asarray(v, dtype=float) for v in geo.boom_diameters(params, along))
     EI = hw.boom_youngs_modulus * np.pi / 64 * (outer**4 - inner**4)

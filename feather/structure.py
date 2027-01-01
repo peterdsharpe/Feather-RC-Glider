@@ -669,10 +669,10 @@ def plain_vtail(params: dict, dive_speed: float) -> dict:
 
 def boom_torsional_compliance(params: dict):
     """
-    The twist [rad] per unit of torque [N m] of the tail boom from the end of the wing mount (the trailing
-    edge of the wing's root) to the tail (`geometry.boom_diameters`), in shear modulus `hw.boom_shear_modulus`.
+    The twist [rad] per unit of torque [N m] of the tail boom from the end of the wing mount (`geometry.wing_mount_end`)
+    to the tail (`geometry.boom_diameters`), in shear modulus `hw.boom_shear_modulus`.
     """
-    x0, x1 = params["wing_chords"][0], params["x_tail"]
+    x0, x1 = geo.wing_mount_end(params), params["x_tail"]
     s = np.linspace(0, 1, 9)
     along = (x0 + s * (x1 - x0) - params["x_nose"]) / (params["x_tail"] - params["x_nose"])  # 0 at the nose
     outer, inner = geo.boom_diameters(params, along)
@@ -718,8 +718,8 @@ def fin_effectiveness(params: dict):
 def tail_flex_factor(params: dict, dynamic_pressure, tail_lift_slope, tail_area, tail_arm):
     """
     The fraction of its rigid lift slope that the tail keeps on the flexible boom, 1 / (1 + q S a L^2 /
-    (2 EI)): the boom, a cantilever from the wing's trailing edge at the root, turns its tip by
-    F L^2 / (2 EI) under the tail's lift F at the tail arm L.
+    (2 EI)): the boom, a cantilever from the wing's mount, turns its tip by
+    F L^2 / (2 EI) under the tail's lift F at L behind that, `tail_arm`.
     """
     EI = boom_bending_stiffness(params)
     return 1 / (1 + dynamic_pressure * tail_area * tail_lift_slope * tail_arm**2 / (2 * EI))
