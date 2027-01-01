@@ -223,7 +223,7 @@ def lifting_line(design, op, airplane, lift: float) -> dict:
     """
     The strips of the wing of `airplane` alone, from the left tip to the right, in AeroSandbox's lifting line, at the angle of attack near `op`'s at which the
     wing lifts `lift` [N]: y, chord [m], area [m^2], the speed of the air against each [m/s], Reynolds number, angle of attack [deg], c_l, c_d, and the
-    downwash's angle [deg], half of that two spans behind. Each has the lift and the drag that NeuralFoil gives at its own angle and Reynolds number.
+    downwash's angle [deg]. Each has the lift and the drag that NeuralFoil gives at its own angle and Reynolds number.
     """
     op, alone, found = op.copy(), asb.Airplane(wings=[airplane.wings[0]], xyz_ref=airplane.xyz_ref), []
     for _ in range(4):  # By secants: the lift is nearly linear in the angle
@@ -234,12 +234,14 @@ def lifting_line(design, op, airplane, lift: float) -> dict:
             break
         slope = (found[-1][1] - found[-2][1]) / (found[-1][0] - found[-2][0]) if len(found) > 1 else found[-1][1] / 10
         op.alpha_deg = op.alpha_deg + (lift - found[-1][1]) / slope
-    lean, middle = np.radians(design.params["wing_dihedral"]), np.asarray(line.vortex_centers, dtype=float)
-    far = np.asarray(line.get_induced_velocity_at_points(middle + [2 * design.params["span"], 0, 0]), dtype=float)
-    down = far[:, 1] * np.sign(middle[:, 1]) * np.sin(lean) - far[:, 2] * np.cos(lean)  # Square to each half
-    strips = dict({k: np.asarray(v, dtype=float) for k, v in last.items()}, y=middle[:, 1], chord=line.chords, area=line.areas)
+    strips = dict({k: np.asarray(v, dtype=float) for k, v in last.items()}, y=np.asarray(line.vortex_centers[:, 1], dtype=float), chord=line.chords, area=line.areas)
     strips["speed"] = strips["Re"] * op.atmosphere.kinematic_viscosity() / strips["chord"]
-    strips["downwash"] = np.degrees(down / 2 / strips["speed"])
+    # Glauert's series: a circulation sum(A_n sin(n t)) at y = -cos(t) b / 2 has the downwash sum(n A_n sin(n t)) / (2 b sin(t)). Read from the strips' own vortices,
+    # it would jump at each joint of short and long ones
+    half = design.params["span"] / 2 * np.cos(np.radians(design.params["wing_dihedral"]))
+    t, n = np.arccos(-strips["y"] / half)[:, None], np.arange(1, 13)
+    series = np.linalg.lstsq(np.sin(n * t), strips["cl"] * strips["speed"] * strips["chord"] / 2, rcond=None)[0]
+    strips["downwash"] = np.degrees(np.sum(n * series * np.sin(n * t) / np.sin(t), axis=1) / (4 * half) / strips["speed"])
     order = np.argsort(strips["y"])
     return {k: v[order] for k, v in strips.items()}
 
