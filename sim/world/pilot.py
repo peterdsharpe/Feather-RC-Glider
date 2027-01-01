@@ -1,21 +1,20 @@
-"""The pilot, standing with his transmitter: a man of about 38 from MakeHuman's base mesh, clothes, shoes, hair and skin (all CC0), put into his pose here by the bones that come with them;
-hat, sunglasses and transmitter are ours. He faces north from the origin of his own axes; his head is a group of its own, to turn after the glider (sim/render/src/props.rs)."""
+"""The pilot, standing with his transmitter: Peter Sharpe, for whom Feather was designed and who asked for his own likeness here. His head comes from
+pilot_face.py (a face model fitted to his photos), hair and glasses from pilot_hair.py; his body from MakeHuman's base mesh, clothes and shoes (CC0), put into
+his pose by the bones that come with them: a zipped hoodie with its hood down, made here from a shirt, over a T-shirt, chinos, sneakers, and two rings.
+
+Writes out/pilot.bin.gz, as sim/render/src/pilot.rs reads it. He faces north from the origin of his own axes: x to his right, y ahead, z up [m]."""
 import io, json, zipfile
 
 import numpy as np
 from PIL import Image
 
-from colors import linear
 from fetch import get
-from layers import RAW
-from shapes import Mesh, finer, smooth
+from layers import OUT, RAW, write
+from shapes import finer, smooth
 
 CORE = "https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/"
 MORE = "https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip"
-LEATHER = np.array([0.070, 0.046, 0.030])  # Oiled, brown (judged)
-SCALE = 0.1025  # From MakeHuman's decimetres to a man of 1.80 m in his shoes
-SOLE = 0.022
-SHIRT, TROUSERS, FELT, RIBBON = np.array([0.105, 0.118, 0.112]), np.array([0.088, 0.074, 0.052]), np.array([0.235, 0.185, 0.120]), np.array([0.035, 0.024, 0.016])
+TALL, SOLE = 1.78, 0.026  # Himself, and what is under his heels [m]
 
 
 def core(name: str) -> str:
@@ -57,33 +56,16 @@ def picture(name: str) -> np.ndarray:
     return np.asarray(Image.open(io.BytesIO(more(name))).convert("RGBA").resize((1024, 1024), Image.BOX))
 
 
-def put(mesh, p, uv, quads, tint, skin, number, bumps=None):
-    """Smooth triangles; `tint` of the place, the normal and the place on the picture gives a color for each vertex."""
-    used, index = np.unique(quads.reshape(-1, 2), axis=0, return_inverse=True)
-    index = index.reshape(-1, 4)
-    n = smooth(p, quads[..., 0])
-    place, normal, spot = p[used[:, 0]], n[used[:, 0]], uv[used[:, 1]]
-    if bumps is not None:  # The picture of normals, by the way the picture lies on the shape
-        side = np.zeros_like(place)
-        d, s = place[index], spot[index]
-        e1, e2, a, b = d[:, 1] - d[:, 0], d[:, 2] - d[:, 0], s[:, 1] - s[:, 0], s[:, 2] - s[:, 0]
-        along = (e1 * b[:, 1:] - e2 * a[:, 1:]) * np.sign(a[:, :1] * b[:, 1:] - b[:, :1] * a[:, 1:])
-        np.add.at(side, index.ravel(), np.repeat(along, 4, axis=0))
-        side -= normal * (side * normal).sum(1, keepdims=True)
-        side /= np.maximum(np.linalg.norm(side, axis=1, keepdims=True), 1e-12)
-        x, y, z = (look_up(bumps, spot)[:, :3] / 127.5 - 1).T[:, :, None]
-        normal = side * x + np.cross(normal, side) * y + normal * np.maximum(z, 0.3)
-    mesh.add(place, normal, np.c_[np.arctan2(place[:, 1], place[:, 0]) * 0.15, place[:, 2]], np.concatenate([index[:, [0, 1, 2]], index[:, [0, 2, 3]]]), skin, tint=tint(place, normal, spot), number=number)
-
-
 class Man:
     def __init__(self):
         self.places, self.uv, self.faces = shape(core("3dobjs/base.obj"))
-        for part, name in ((0.75, "caucasian-male-young"), (0.25, "caucasian-male-old"), (1, "universal-male-young-averagemuscle-averageweight")):
-            for line in core(f"targets/macrodetails/{name}.target").splitlines():
+        for part, name in ((0.5, "caucasian-male-young"), (0.5, "asian-male-young"), (0.6, "universal-male-young-averagemuscle-averageweight"), (0.4, "universal-male-young-averagemuscle-minweight")):
+            for line in core(f"targets/macrodetails/{name}.target").splitlines():  # 30 years old, half Korean and half Scottish, slim
                 if line and line[0] != "#":
                     k, *d = line.split()
                     self.places[int(k)] += part * np.array(d, float)
+        tall = np.ptp(self.places[:13380, 1])
+        self.scale = TALL / tall
         bones = json.loads(core("rigs/default.mhskel"))
         middle = lambda joint: self.places[bones["joints"][joint]].mean(0)
         self.parent = {b: v["parent"] for b, v in bones["bones"].items()}
@@ -91,11 +73,10 @@ class Man:
         self.weights = json.loads(core("rigs/default_weights.mhw"))["weights"]
         self.turn = {}
 
-    @staticmethod
-    def turned(p):
-        """To our axes, a sole's thickness over the ground; the base mesh stands with its soles 8.183 dm under its middle, and its neck a little before it."""
+    def turned(self, p):
+        """To our axes, a sole's thickness over the ground; the base mesh has its neck a little before its middle."""
         p = np.atleast_2d(p)
-        return np.squeeze(np.c_[-p[:, 0], p[:, 2] - 0.14, p[:, 1] + 8.183] * SCALE + (0, 0, SOLE))
+        return np.squeeze(np.c_[-p[:, 0], p[:, 2] - 0.14, p[:, 1] - self.places[:13380, 1].min()] * self.scale + (0, 0, SOLE))
 
     def of(self, bone):
         """The turn of a bone, its own or the one that it hangs on."""
@@ -163,87 +144,36 @@ class Man:
             x = a / np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-9)
             z = n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
             return np.stack([x, np.cross(z, x), z], 2)
-        off = np.c_[-d[:, 0], d[:, 2], d[:, 1]] * SCALE
+        off = np.c_[-d[:, 0], d[:, 2], d[:, 1]] * self.scale
         moved = np.where((r[:, 4:6] == 0).all(1)[:, None], off, np.einsum("nij,nkj,nk->ni", frame(body), frame(rest), off))
         return (body[i] * w).sum(1) + moved, *shape(more(name + ".obj").decode())[1:], np.array(hidden, int)
 
 
-def transmitter(body, at, turn):
-    body.box(at(0, 0, 0), (0.088, 0.082, 0.021), "plain", turn, tint=(0.028, 0.028, 0.030), number=0.45)
-    body.box(at(0, 0, 0.004), (0.080, 0.088, 0.014), "plain", turn, tint=(0.05, 0.05, 0.053), number=0.4)
-    body.box(at(0, -0.045, 0.021), (0.036, 0.019, 0.002), "glass", turn, number=0.2)
-    for s in (-1, 1):
-        body.lathe(at(s * 0.05, 0.022, 0.016), [(0.021, 0), (0.02, 0.006), (0, 0.007)], "plain", 16, tint=(0.09, 0.09, 0.09), number=0.4)
-        body.tube([at(s * 0.05, 0.022, 0.02), at(s * 0.05, 0.024, 0.045)], [0.0028, 0.004], "plain", 8, tint=(0.5, 0.5, 0.5), number=0.3)
-    body.tube([at(0.03, 0.085, 0.01), at(0.03, 0.12, 0.05), at(0.03, 0.13, 0.17)], [0.006, 0.005, 0.0045], "plain", 8, tint=(0.02, 0.02, 0.02), number=0.5)
 
 
-def glasses(head, eyes, ears):
-    """Dark ones: two lenses bent about the face, a rim, a bridge, and bars to the ears."""
-    middle, rim = eyes.mean(0), dict(tint=(0.012, 0.011, 0.010), number=0.25)
-    front = middle[1] + 0.017
-    on = lambda x, z: np.array([x, front - (x * x) / (2 * 0.075), middle[2] + z])
-    a = np.linspace(0, 2 * np.pi, 33)
-    for s in (-1, 1):
-        outline = lambda r: [on(s * (0.0345 + r * 0.0275 * np.sign(np.cos(x)) * abs(np.cos(x)) ** 0.8), -0.002 + r * (0.0205 - 0.002 * np.cos(x)) * np.sign(np.sin(x)) * abs(np.sin(x)) ** 0.8) for x in a]
-        rings = np.array([outline(r) for r in (0.02, 0.4, 0.75, 1.0)])
-        tri = [v for i in range(3) for j in range(32) for v in ((i * 33 + j, i * 33 + 33 + j, i * 33 + 34 + j), (i * 33 + j, i * 33 + 34 + j, i * 33 + j + 1))]
-        p = rings.reshape(-1, 3)
-        head.add(p, np.c_[p[:, 0] / 0.075, np.ones(len(p)), (p[:, 2] - middle[2]) / 0.12], p[:, [0, 2]], tri, "plain", tint=(0.008, 0.008, 0.010), number=0.06)
-        head.tube(rings[-1], 0.0016, "plain", 6, caps=False, **rim)
-        ear = ears[(s > 0) * 1]
-        head.tube([on(s * 0.0625, 0.010), (ear[0] * 0.93, on(0.0625, 0)[1] - 0.025, middle[2] + 0.010), (ear[0] * 0.97, ear[1], ear[2]), (ear[0] * 0.95, ear[1] - 0.022, ear[2] - 0.02)], [0.0026, 0.0022, 0.002, 0.0022], "plain", 6, **rim)
-    head.tube([on(-0.0085, 0.006), on(0, 0.0095), on(0.0085, 0.006)], 0.0017, "plain", 6, **rim)
+##### His pose, and what he wears
+
+def rotation(x, angle):
+    """About an axis."""
+    a = np.asarray(x, float) / np.linalg.norm(x)
+    k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]])
+    return np.eye(3) + np.sin(angle) * k + (1 - np.cos(angle)) * k @ k
 
 
-def hat(head, middle, wide, deep):
-    """Of felt, with a brim against the sun: its crown pinched in front and creased along the top, about an ellipse round the head [m]."""
-    n = 96
-    a = np.linspace(0, 2 * np.pi, n + 1)
-    c, s = np.cos(a), np.sin(a)
-    front = lambda t: np.exp(-(((np.mod(a - np.pi / 2 + np.pi, 2 * np.pi) - np.pi) - t) / 0.42) ** 2)
-    wave = 0.0025 * np.sin(3 * a + 0.7) + 0.0018 * np.sin(5 * a + 2.0)
-    rows = []
-
-    def brim(out, under):
-        lift = 0.016 * c**2 - 0.013 * np.maximum(s, 0) ** 2 + 0.003 * np.maximum(-s, 0)  # Down before the eyes, up at the sides
-        r = 0.068 * out
-        return np.stack([(wide + r) * c, (deep + r) * s, (lift * 1.3 + wave) * out**1.5 - under], 1)
-
-    for out in (0.0, 0.3, 0.6, 0.85, 0.97):  # Below from the head outward, round the edge, and back above
-        rows.append(brim(out, 0.0035))
-    for out in (1.0, 0.97, 0.85, 0.6, 0.3, 0.06):
-        rows.append(brim(out, 0.0015 if out == 1.0 else 0.0))
-    for part, up in ((1.0, 0.002), (1.012, 0.003), (1.005, 0.015), (0.998, 0.027), (0.986, 0.028), (0.975, 0.043), (0.955, 0.059), (0.93, 0.074), (0.895, 0.085), (0.83, 0.093), (0.70, 0.097), (0.52, 0.098), (0.34, 0.098), (0.17, 0.098), (0.0, 0.098)):
-        x, y = part * wide * c, part * deep * s
-        high = np.clip((up - 0.03) / 0.055, 0, 1)
-        pinch = 0.017 * high * (front(0.62) + front(-0.62)) * part
-        top = np.clip((0.97 - part) / 0.2, 0, 1)
-        dent = top * 0.024 * np.exp(-((x / 0.030) ** 2)) * np.clip(1.1 - (y / deep) ** 2 * 0.6, 0, 1) + 0.010 * top * (y / deep < 0) * (y / deep) ** 2
-        rows.append(np.stack([x - pinch * c, y - pinch * s, up * (1 + 0.05 * s) - dent + 0.4 * wave * high], 1))
-    p = np.concatenate(rows)
-    p[:, 2] -= 0.10 * p[:, 1]  # A little into the forehead
-    m, k = n + 1, np.arange(len(rows) - 1)[:, None] * (n + 1) + np.arange(n)
-    quads = np.stack([k, k + 1, k + m + 1, k + m], -1).reshape(-1, 4)
-    p = p.reshape(len(rows), m, 3)
-    p[:, -1] = p[:, 0]
-    weld = np.arange(len(rows) * m).reshape(-1, m)
-    weld[:, -1] = weld[:, 0]
-    row = np.repeat(np.arange(len(rows)), m)
-    q = weld.ravel()[quads]
-    band = (row >= 12) & (row <= 14)
-    uv = np.c_[band, np.zeros(len(row))].astype(float)
-    put(head, p.reshape(-1, 3) + middle, uv, np.stack([q, quads], -1), lambda place, normal, spot: np.where(spot[:, :1] > 0.5, RIBBON, FELT) * (1.0 - 0.12 * np.clip(-normal[:, 2:], 0, 1)), "cloth", 0.4)
+HOLD, TILT = np.array([0.0, 0.335, 1.105]), 0.55  # The transmitter's middle, and how far its far edge is up [rad]
 
 
-def groups():
-    man = Man()
-    # His arms: the hands before him at the height of his belt, palms toward one another, the elbows let down
-    hold = np.array([0.0, 0.335, 1.115])
+def on_transmitter(u, v, w):
+    """From its own axes: to the right, away from him, out of its face."""
+    return HOLD + rotation((1, 0, 0), TILT) @ np.array([u, v, w])
+
+
+def pose(man):
+    """His hands hold the transmitter at the height of his belt, thumbs on the sticks, the elbows let down; the feet apart, one a little ahead, toes out."""
     for side, s in (("L", -1), ("R", 1)):
         man.spin(f"clavicle.{side}", (0, 1, 0), s * 0.06)
         shoulder, elbow, wrist = (f"{b}.{side}" for b in ("upperarm01", "lowerarm01", "wrist"))
-        a, target = man.at(shoulder), hold + (s * 0.128, -0.105, -0.01)
+        a, target = man.at(shoulder), HOLD + (s * 0.128, -0.105, -0.01)
         l1, l2 = np.linalg.norm(man.head[elbow] - man.head[shoulder]), np.linalg.norm(man.head[wrist] - man.head[elbow])
         d = target - a
         far = np.linalg.norm(d)
@@ -253,123 +183,747 @@ def groups():
         joint = a + d / far * x + out / np.linalg.norm(out) * np.sqrt(max(l1**2 - x**2, 0))
         man.aim(shoulder, elbow, joint - a)
         man.aim(elbow, wrist, target - joint)
+
         # The hand by its own axes: fingers, and the way from the last to the first of them
         def axes(f, a):
             f = f / np.linalg.norm(f)
             a = a - f * (a @ f)
             a = a / np.linalg.norm(a)
             return np.stack([f, a, np.cross(f, a)], 1)
+
         knuckle = lambda k: man.head[f"finger{k}-1.{side}"]
         rest = axes(knuckle(3) - man.head[wrist], knuckle(2) - knuckle(5))
         fingers, across = np.array([-s * 0.22, 0.95, 0.12]), np.array([s * 0.25, 0.0, 1.0])
         hand = axes(fingers, across) @ rest.T
         man.turn[wrist] = hand
-        fore = man.turn[elbow]
-        u, _, v = np.linalg.svd(fore + hand)
+        u, _, v = np.linalg.svd(man.turn[elbow] + hand)
         man.turn[f"lowerarm02.{side}"] = u @ v
         palm = np.array([-s, 0.0, 0.25])
         for k in (2, 3, 4, 5):
             for part, angle in ((1, 0.62), (2, 0.85), (3, 0.5)):
                 man.spin(f"finger{k}-{part}.{side}", np.cross(fingers, palm), angle)
-        tilt = 0.55
-        turn = np.array([[1, 0, 0], [0, np.cos(tilt), -np.sin(tilt)], [0, np.sin(tilt), np.cos(tilt)]])
-        at = lambda u, v, w: hold + turn @ np.array([u, v, w])
-        man.aim(f"finger1-2.{side}", f"finger1-3.{side}", at(s * 0.062, 0.0, 0.055) - man.at(f"finger1-2.{side}"))
-        man.aim(f"finger1-3.{side}", f"finger1-2.{side}", man.at(f"finger1-3.{side}") - at(s * 0.05, 0.022, 0.05))
-    for side, s in (("L", -1), ("R", 1)):  # Feet apart, toes out
-        man.aim(f"upperleg01.{side}", f"lowerleg01.{side}", (s * 0.045, 0.03, -0.98))
-        man.aim(f"lowerleg01.{side}", f"foot.{side}", (s * 0.03, -0.03, -0.98))
+        man.aim(f"finger1-2.{side}", f"finger1-3.{side}", on_transmitter(s * 0.062, 0.0, 0.055) - man.at(f"finger1-2.{side}"))
+        man.aim(f"finger1-3.{side}", f"finger1-2.{side}", man.at(f"finger1-3.{side}") - on_transmitter(s * 0.05, 0.022, 0.05))
+        man.aim(f"upperleg01.{side}", f"lowerleg01.{side}", (s * 0.045, 0.03 + 0.03 * s, -0.98))
+        man.aim(f"lowerleg01.{side}", f"foot.{side}", (s * 0.03, -0.03 + 0.03 * s, -0.98))
         man.turn[f"foot.{side}"] = np.eye(3)
-        man.spin(f"foot.{side}", (0, 0, 1), -s * 0.15)
-    p = man.posed()
-    p[:, 2] += SOLE - p[man.faces["body"][..., 0].ravel(), 2].min()
+        man.spin(f"foot.{side}", (0, 0, 1), -s * 0.17)
+
+
+##### Cutting and sewing
+
+def triangles(quads):
+    return np.concatenate([quads[:, [0, 1, 2]], quads[:, [0, 2, 3]]])
+
+
+def welded(quads, p, uv):
+    """A vertex for each pair of a place and a place on the picture: places, both their numbers, and quads."""
+    used, index = np.unique(quads.reshape(-1, 2), axis=0, return_inverse=True)
+    return p[used[:, 0]], used[:, 0], uv[used[:, 1]], index.reshape(-1, 4)
+
+
+def cut(tri, value, *fields):
+    """What of triangles lies where a value at their corners is over 0, cut straight through those on the line; the fields are met halfway."""
+    v = np.where(value == 0, 1e-9, value)
+    fields, out, new, made = [list(f) for f in fields], [], {}, len(v)
+
+    def between(a, b):
+        nonlocal made
+        k = (min(a, b), max(a, b))
+        if k not in new:
+            t = v[a] / (v[a] - v[b])
+            for f in fields:
+                f.append(f[a] * (1 - t) + f[b] * t)
+            new[k] = made
+            made += 1
+        return new[k]
+
+    inside = v[tri] > 0
+    out.append(tri[inside.all(1)])
+    for t, s in zip(tri[inside.any(1) & ~inside.all(1)], inside[inside.any(1) & ~inside.all(1)]):
+        k = int(np.argmax(s)) if s.sum() == 1 else int(np.argmin(s))  # The corner that is alone
+        a, b, c = t[k], t[(k + 1) % 3], t[(k + 2) % 3]
+        ab, ac = between(a, b), between(a, c)
+        out.append(np.array([[a, ab, ac]] if s.sum() == 1 else [[ab, b, c], [ab, c, ac]]))
+    tri = np.concatenate(out)
+    used, index = np.unique(tri, return_inverse=True)
+    return index.reshape(-1, 3), *(np.array(f)[used] for f in fields)
+
+
+def rim(tri, p):
+    """The longest edge that only one triangle has, as a line of vertices in their order."""
+    same = np.unique(np.round(p * 2e4).astype(int), axis=0, return_inverse=True)[1].ravel()
+    first = {}
+    for i, s in enumerate(same):
+        first.setdefault(s, i)
+    e = same[tri][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    keys = {(a, b) for a, b in e}
+    follow = {a: b for a, b in e if (b, a) not in keys}
+    lines = []
+    while follow:
+        a = next(iter(follow))
+        line = [a]
+        while line[-1] in follow:
+            line.append(follow.pop(line[-1]))
+        lines.append([first[s] for s in line])
+    return lines
+
+
+class Front:
+    """Where a garment is along one direction, over the plane across it: to lay something on it."""
+
+    def __init__(self, p, tri, way, step=0.002):
+        import numba
+
+        self.way = way / np.linalg.norm(way)
+        self.x = np.cross(self.way, (0, 0, 1.0))
+        self.x /= np.linalg.norm(self.x)
+        self.z = np.cross(self.x, self.way)
+        q = np.c_[p @ self.x, p @ self.z]
+        self.low, self.step = q.min(0) - 0.01, step
+        n = ((np.ptp(q, axis=0) + 0.02) / step).astype(int) + 1
+        self.depth = _raster((q - self.low) / step, p @ self.way, tri, n[0], n[1])
+
+    def on(self, p, over=0.0):
+        """Places moved along the way to lie `over` the garment, where there is some."""
+        q = (np.c_[p @ self.x, p @ self.z] - self.low) / self.step - 0.5
+        import scipy.ndimage as nd
+
+        d = nd.map_coordinates(nd.gaussian_filter(np.where(self.depth > -1e8, self.depth, 0), 1) / np.maximum(nd.gaussian_filter((self.depth > -1e8).astype(float), 1), 1e-3), q.T, order=1, mode="nearest")
+        return p + np.outer(d + over - p @ self.way, self.way)
+
+
+def _raster(q, d, tri, w, h):
+    import numba
+
+    global _fill
+    if "_fill" not in globals():
+        @numba.njit(cache=True)
+        def _fill(q, d, tri, w, h):
+            z = np.full((w, h), -1e9)
+            for t in tri:
+                a, b, c = q[t[0]], q[t[1]], q[t[2]]
+                area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+                if abs(area) < 1e-9:
+                    continue
+                for i in range(max(int(min(a[0], b[0], c[0]) - 0.5), 0), min(int(max(a[0], b[0], c[0]) + 1), w)):
+                    for j in range(max(int(min(a[1], b[1], c[1]) - 0.5), 0), min(int(max(a[1], b[1], c[1]) + 1), h)):
+                        x, y = i + 0.5, j + 0.5
+                        u = ((b[0] - x) * (c[1] - y) - (b[1] - y) * (c[0] - x)) / area
+                        v = ((c[0] - x) * (a[1] - y) - (c[1] - y) * (a[0] - x)) / area
+                        if u >= -1e-3 and v >= -1e-3 and 1 - u - v >= -1e-3:
+                            z[i, j] = max(z[i, j], u * d[t[0]] + v * d[t[1]] + (1 - u - v) * d[t[2]])
+            return z
+    return _fill(q, d, np.asarray(tri), w, h)
+
+
+##### What the file has
+
+KINDS = dict(hoodie=0, chino=1, cotton=2, plain=3, metal=4, hand=5, skin=6, eye=7, hair=8, lash=9, lens=10)  # As in shaders/pilot.wgsl
+
+
+class Parts:
+    """Vertices with all that the shader wants of them, and triangles by kind."""
+
+    FIELDS = dict(place=3, normal=3, uv=2, tint=3, number=1, turns=1, moved=3, own=1)
+
+    def __init__(self):
+        self.all, self.triangles, self.count = [], [], 0
+
+    def add(self, kind, place, tri, normal=None, uv=0.0, tint=(1, 1, 1), number=0.5, turns=0.0, moved=0.0, own=0.0):
+        """`number`: one of the kind's own, mostly its roughness; `turns`: how far it goes with the head; `moved`: by a blink, or a strand's direction [m]; `own`: another one."""
+        place, tri = np.asarray(place, float), np.asarray(tri, int).reshape(-1, 3)
+        n = len(place)
+        normal = smooth_triangles(place, tri) if normal is None else normal
+        given = dict(place=place, normal=normal, uv=uv, tint=tint, number=number, turns=turns, moved=moved, own=own)
+        self.all.append({k: np.broadcast_to(np.reshape(v, (n, -1)) if np.ndim(v) and len(np.atleast_1d(v)) == n and n > 4 else np.asarray(v, float), (n, w)).astype(float) for (k, v), w in zip(given.items(), self.FIELDS.values())} | dict(kind=np.full((n, 1), KINDS[kind])))
+        self.triangles.append(tri + self.count)
+        self.count += n
+
+    def strip(self, kind, middle, normal, width, tint, **k):
+        """A flat band along a line on a surface."""
+        middle, normal = np.asarray(middle, float), np.asarray(normal, float)
+        way = np.gradient(middle, axis=0)
+        across = np.cross(way, normal)
+        across /= np.linalg.norm(across, axis=1, keepdims=True)
+        half = (np.broadcast_to(width, len(middle)) / 2)[:, None]
+        rows = np.stack([middle - across * half, middle - across * half * 0.8 + normal * 0.0012, middle + across * half * 0.8 + normal * 0.0012, middle + across * half], 1)
+        self.sheet(kind, rows, tint=tint, **k)
+
+    def sheet(self, kind, rows, closed=False, uv=None, flip=False, **k):
+        """A grid of places, (rows, columns, 3)."""
+        a, b = rows.shape[:2]
+        i = np.arange(a * b).reshape(a, b)
+        j = np.roll(i, -1, 1) if closed else i[:, 1:]
+        i, j = (i, j) if closed else (i[:, :-1], j)
+        q = np.stack([i[:-1], j[:-1], j[1:], i[1:]], -1).reshape(-1, 4)
+        tri = triangles(q if not flip else q[:, ::-1])
+        u = np.stack(np.meshgrid(np.linspace(0, 1, a), np.linspace(0, 1, b), indexing="ij"), -1).reshape(-1, 2) if uv is None else uv
+        self.add(kind, rows.reshape(-1, 3), tri, uv=u, **k)
+
+    def tube(self, kind, line, radius, sides=8, caps=True, **k):
+        line, radius = np.asarray(line, float), np.broadcast_to(np.asarray(radius, float), len(line))
+        way = np.gradient(line, axis=0)
+        way /= np.linalg.norm(way, axis=1, keepdims=True)
+        x = np.cross((0, 0, 1.0) if abs(way[0][2]) < 0.9 else (1.0, 0, 0), way[0])
+        rows = []
+        for p, d, r in zip(line, way, radius):
+            x = x - d * (x @ d)
+            x /= np.linalg.norm(x)
+            a = np.arange(sides) / sides * 2 * np.pi
+            rows.append(p + r * (np.outer(np.cos(a), x) + np.outer(np.sin(a), np.cross(d, x))))
+        rows = np.array(rows)
+        if caps:
+            rows = np.concatenate([np.repeat(line[:1, None], sides, 1), rows, np.repeat(line[-1:, None], sides, 1)])
+        self.sheet(kind, rows, closed=True, **k)
+
+    def box(self, kind, center, half, turn, round_=0.15, **k):
+        """A box with its edges rounded off."""
+        u = np.array([-1, -1 + round_, 1 - round_, 1.0])
+        for axis in range(3):
+            for s in (-1, 1):
+                a, b = np.meshgrid(u, u, indexing="ij")
+                q = np.zeros((4, 4, 3))
+                q[..., axis], q[..., (axis + 1) % 3], q[..., (axis + 2) % 3] = s, a, b
+                inner = np.clip(q, -1 + round_, 1 - round_)
+                least = min(half) / np.array(half)  # As round one way as the other
+                inner = np.clip(q, -1 + round_ * least, 1 - round_ * least)
+                d = (q - inner) / (round_ * least)
+                d /= np.maximum(np.linalg.norm(d, axis=-1, keepdims=True), 1e-9)
+                p = (inner + d * round_ * least) * half
+                self.add(kind, (p @ np.asarray(turn).T + center).reshape(-1, 3), triangles(np.array([[i * 4 + j, i * 4 + j + 4, i * 4 + j + 5, i * 4 + j + 1][:: int(s)] for i in range(3) for j in range(3)])), normal=(d @ np.asarray(turn).T).reshape(-1, 3), **k)
+
+    def joined(self):
+        return {k: np.concatenate([a[k] for a in self.all]) for k in [*self.FIELDS, "kind"]}, np.concatenate(self.triangles)
+
+
+def smooth_triangles(p, tri):
+    """Normals by angles' mean, the same for all vertices at one place."""
+    same = np.unique(np.round(p * 2e4).astype(int), axis=0, return_inverse=True)[1].ravel()
+    k = np.cross(p[tri[:, 1]] - p[tri[:, 0]], p[tri[:, 2]] - p[tri[:, 0]])
+    n = np.zeros((same.max() + 1, 3))
+    for i in range(3):
+        np.add.at(n, same[tri[:, i]], k)
+    return (n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-15))[same]
+
+
+##### His clothes
+
+ORANGE, GRAY, WHITE, TAN = np.array([0.80, 0.085, 0.010]), np.array([0.040, 0.041, 0.045]), np.array([0.74, 0.74, 0.73]), np.array([0.44, 0.27, 0.145])
+ZIP = 1.375  # Up to where the hoodie is closed [m]
+
+
+def islands(faces, uv):
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    q = faces[..., 1]
+    e = np.r_[q[:, :2], q[:, 1:3], q[:, 2:]]
+    c = connected_components(coo_matrix((np.ones(len(e)), e.T), (len(uv),) * 2), directed=False)[1][q[:, 0]]
+    return [faces[c == k] for k in np.unique(c)]
+
+
+def worn_as(p, tri, v, uv, pieces):
+    """A picture's places for triangles that have none, from the pieces of another garment that lies there: new vertices, their triangles and places on the picture."""
+    from scipy.spatial import cKDTree
+
+    fields = []
+    for f in pieces:
+        t = np.concatenate([f[:, [0, 1, 2]], f[:, [0, 2, 3]]])
+        fields.append((v[t[..., 0]], uv[t[..., 1]], cKDTree(v[t[..., 0]].mean(1))))
+    middle = p[tri].mean(1)
+    which = np.argmin([tree.query(middle)[0] for *_, tree in fields], axis=0)
+    places, spots, out, count = [], [], [], 0
+    for k, (corner, spot, tree) in enumerate(fields):
+        t = tri[which == k]
+        if not len(t):
+            continue
+        used, index = np.unique(t, return_inverse=True)
+        near = tree.query(p[used], k=6)[1]
+        best = None
+        for j in range(6):
+            a, b, c = (corner[near[:, j], i] for i in range(3))
+            e1, e2, d = b - a, c - a, p[used] - a
+            d11, d12, d22, h1, h2 = (e1 * e1).sum(1), (e1 * e2).sum(1), (e2 * e2).sum(1), (d * e1).sum(1), (d * e2).sum(1)
+            det = d11 * d22 - d12**2
+            s, r = (d22 * h1 - d12 * h2) / det, (d11 * h2 - d12 * h1) / det
+            w = np.stack([1 - s - r, s, r], 1)
+            out_ = np.maximum(-w, 0).sum(1)
+            w = np.clip(w, -0.6, 1.6)
+            w /= w.sum(1, keepdims=True)
+            u = (spot[near[:, j]] * w[..., None]).sum(1)
+            best = (out_, u) if best is None else (np.minimum(best[0], out_), np.where((out_ < best[0] - 1e-6)[:, None], u, best[1]))
+        places.append(p[used]), spots.append(best[1]), out.append(index.reshape(-1, 3) + count)
+        count += len(used)
+    return np.concatenate(places), np.concatenate(out), np.concatenate(spots)
+
+
+def along_rim(line, n):
+    s = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    return np.stack([np.interp(np.linspace(0, s[-1], n), s, line[:, k]) for k in range(3)], 1)
+
+
+def eased(line, times=3):
+    for _ in range(times):
+        line = np.r_[line[:1], 0.25 * line[:-2] + 0.5 * line[1:-1] + 0.25 * line[2:], line[-1:]]
+    return line
+
+
+def hoodie(parts, man, body):
+    shirt, spots, faces, _ = man.wear("clothes/male_casualsuit03/male_casualsuit03", body)
+    pieces = [f for f in islands(np.concatenate(list(faces.values())), spots) if len(f) > 100 and not (shirt[f[..., 0], 2].min() < 0.5)]
+    p, uv, faces, _ = man.wear("clothes/male_casualsuit02/male_casualsuit02", body)
+    faces = np.concatenate(list(faces.values()))
+    top = [f for f in islands(faces, uv) if p[f[..., 0], 2].max() > 1.2]
+    trunk = np.repeat([np.ptp(p[f[..., 0], 2]) > 0.5 for f in top], [len(f) for f in top])  # Not the sleeves
+    q, _, quads = finer(p, uv, np.concatenate(top))
+    trunk = np.unique(quads[np.repeat(trunk, 4)][..., 0])
+    used, index = np.unique(quads[..., 0], return_inverse=True)
+    trunk = np.isin(used, trunk).astype(float)
+    q, quads = q[used], index.reshape(-1, 4)
+    n = smooth(q, quads)
+    q = q + n * (0.006 + 0.012 * np.exp(-(((q[:, 2:] - 1.02) / 0.07) ** 2)) * (np.abs(q[:, :1]) < 0.24))  # Loose, and bunched over its hem
+    tri = triangles(quads)
+    # The sleeves end with the wrists, in cuffs; the body in a hem
     neck = man.at("neck01")
-    print("his neck turns at", neck.round(3))
+    reach, wrist_of = np.full(len(q), 1.0), np.zeros(len(q))
+    for side in "LR":
+        wrist, elbow = man.at(f"wrist.{side}"), man.at(f"lowerarm01.{side}")
+        way = (elbow - wrist) / np.linalg.norm(elbow - wrist)
+        d = (q - wrist) @ way
+        near = (np.linalg.norm(q - wrist - np.outer(d, way), axis=1) < 0.09) & (d < 0.2)
+        reach = np.where(near, d, reach)
+        sleeve = near & (d < 0.10)
+        axis = wrist + np.outer(d, way)
+        q = np.where(sleeve[:, None], axis + (q - axis) * (1 - 0.16 * np.clip((0.085 - d) / 0.03, 0, 1))[:, None], q)
+    hem = np.where(reach < 0.5, 1.0, q[:, 2] - 0.985)
+    q[:, :2] *= 1 - 0.035 * np.clip(-hem / 0.02, 0, 1)[:, None]
+    # Open at the top: a wedge down to where the zipper's slider is, and round the neck
+    wide = 0.004 + 0.062 * np.clip((q[:, 2] - ZIP) / 0.12, 0, 1) ** 0.8
+    wedge = np.where((q[:, 1] > neck[1]) & (q[:, 2] > ZIP - 0.03), np.abs(q[:, 0]) - wide, 0.1)
+    ring = np.hypot(q[:, 0] / 0.082, (q[:, 1] - neck[1] - 0.012) / 0.088) - 1
+    ring = np.where(q[:, 2] > 1.42, ring * 0.085, 0.1)
+    opening = np.minimum(wedge, ring)
+    tri, q, reach, hem, trunk = cut(tri, opening, q, reach, hem, trunk)
+    border = np.minimum(reach - 0.052, hem)
+    for value, tint, rough in ((border, ORANGE, 0.55), (-border, GRAY, 0.75)):
+        t, place = cut(tri, value, q)
+        place, t, spot = worn_as(place, t, shirt, spots, pieces)
+        parts.add("hoodie", place, t, uv=spot, tint=tint, number=rough, own=float(tint is GRAY))
+    lines = rim(tri, q)
+    line = max((l for l in lines if q[l, 2].min() > 1.3), key=len)
+    line = q[line]
+    start = int(np.argmin(line[:, 2] + 0.2 * np.abs(line[:, 0])))
+    line = np.roll(line, -start, 0)
+    line = np.r_[line, line[:1]]
+    if line[len(line) // 4, 0] > 0:
+        line = line[::-1]  # From the zipper up his left side, round the nape, and down the right
+    line = eased(along_rim(line, 97), 2)
+    print("the neckline:", line[::12].round(3).tolist())
+    zipper_and_hood(parts, man, q, tri, line, tri[(trunk[tri] > 0.99).all(1)])
+    return q, tri
 
-    body, head, far, ribbon = Mesh(), Mesh(), Mesh(), Mesh()  # `far`: his head for afar, without what is finer there
-    folder = "clothes/male_casualsuit01/male_casualsuit01"
-    suit, spots, faces, hidden = man.wear(folder, p)
+
+def zipper_and_hood(parts, man, q, tri, line, trunk):
+    front, back = (Front(q, trunk, np.array([0, s, 0])) for s in (1.0, -1.0))
+    z = np.linspace(0.945, ZIP + 0.006, 60)
+    flat = lambda x, z, over: front.on(np.c_[np.full(len(z), x), np.zeros(len(z)), z], over)
+    toward = np.tile([0, 1.0, 0.1], (60, 1))
+    parts.strip("plain", flat(0.0, z, 0.0025), toward, 0.024, GRAY, number=0.8)
+    parts.strip("metal", flat(0.0, z, 0.0042), toward, 0.0052, (0.10, 0.10, 0.105), number=0.35, own=0.5)
+    pull = flat(0.0, np.array([ZIP - 0.030, ZIP - 0.015, ZIP + 0.004]), 0.009)
+    parts.tube("metal", pull, [0.0022, 0.0035, 0.004], 8, tint=(0.18, 0.18, 0.19), number=0.3)
+    for s in (-1, 1):  # Pockets with zippers of their own
+        a, b = np.array([s * 0.112, 0, 1.125]), np.array([s * 0.158, 0, 1.005])
+        t = np.linspace(0, 1, 16)[:, None]
+        l = front.on(a * (1 - t) + b * t, 0.0015)
+        n = np.tile([s * 0.5, 0.85, 0.0], (16, 1))
+        parts.strip("plain", l, n, 0.013, GRAY, number=0.8)
+        parts.strip("metal", l + n * 0.0013, n, 0.004, (0.10, 0.10, 0.105), number=0.35, own=0.5)
+    # The hood. Along the neckline its cut across: up from the seam, over its rim, and down outside; before the throat a low standing edge, on the back a pouch
+    n = len(line)
+    t = np.linspace(0, 1, n)
+    from scipy.interpolate import PchipInterpolator
+
+    low = np.array([(0.001, -0.010), (0.000, 0.008), (-0.001, 0.020), (0.0015, 0.028), (0.006, 0.0285), (0.0095, 0.021), (0.0100, 0.010), (0.0095, 0.0), (0.0085, -0.008), (0.006, -0.011), (0.003, -0.011)])
+    high = np.array([(0.004, -0.030), (-0.002, 0.008), (-0.003, 0.026), (0.006, 0.036), (0.022, 0.032), (0.042, 0.016), (0.056, -0.014), (0.058, -0.070), (0.050, -0.135), (0.034, -0.172), (0.012, -0.160)])
+    k = np.linspace(0, 1, len(low))
+    fine = np.linspace(0, 1, 34)
+    low, high = PchipInterpolator(k, low)(fine), PchipInterpolator(k, high)(fine)
+    # Its seam lies highest at the nape, and dips over the shoulders
+    round_ = np.clip((np.minimum(t, 1 - t) - 0.17) / 0.12, 0, 1)
+    line = line.copy()
+    line[:, 2] += round_ * (1.532 + 0.010 * np.cos(2 * np.pi * (t - 0.5) * 1.6) - line[:, 2])
+    middle = np.array([0, line[n // 2, 1] * 0.5 + line[:, 1].max() * 0.5 - 0.02, 0])
+    out = line - middle
+    out[:, 2] = 0
+    out /= np.linalg.norm(out, axis=1, keepdims=True)
+    share = np.clip((np.minimum(t, 1 - t) - 0.13) / 0.27, 0, 1)
+    share = share * share * (3 - 2 * share)
+    begins = np.clip(np.minimum(t, 1 - t) / 0.05, 0, 1) ** 0.6
+    rows = []
+    for i in range(n):
+        c = low * (1 - share[i]) * [1, begins[i]] + high * share[i]
+        sag = np.sin(np.pi * np.clip((fine - 0.42) / 0.55, 0, 1))
+        fold = share[i] * sag * (0.0035 * np.sin(31 * t[i] + 1.1 + 2 * fine) + 0.0045 * np.sin(26 * fine + 9 * (t[i] - 0.5) ** 2 * 8) * np.exp(-(((t[i] - 0.5) / 0.16) ** 2)) + 0.002 * np.sin(67 * t[i] - 9 * fine))
+        p = line[i] + np.outer(c[:, 0] + fold, out[i]) + np.outer(c[:, 1], (0, 0, 1.0))
+        hang = np.clip(-c[:, 1] / 0.18, 0, 1) * share[i]
+        p[:, 0] *= 1 - 0.42 * hang  # Its tip runs together
+        p[:, 1] = p[:, 1] * (1 - 0.6 * hang) + (line[n // 2, 1] - 0.9 * (c[:, 0] + fold)) * 0.6 * hang
+        rows.append(p)
+    rows = np.array(rows)
+    for _ in range(2):
+        rows[1:-1] = 0.25 * rows[:-2] + 0.5 * rows[1:-1] + 0.25 * rows[2:]
+    # Nowhere into the back or the shoulders
+    flat_ = rows.reshape(-1, 3)
+    on_back = back.on(flat_, 0.003)
+    down = (np.tile(fine, n) > 0.40) & (flat_[:, 1] < line[n // 2, 1] + 0.03)
+    flat_[:, 1] = np.where(down, np.minimum(flat_[:, 1], on_back[:, 1]), flat_[:, 1])
+    above = Front(q, tri, np.array([1e-4, 0, 1.0]))
+    lying = above.on(flat_, 0.002)
+    side = (np.tile(fine, n) > 0.4) & ~down
+    flat_[:, 2] = np.where(side, np.maximum(flat_[:, 2], np.minimum(lying[:, 2], flat_[:, 2] + 0.02)), flat_[:, 2])
+    rows = flat_.reshape(rows.shape)
+    band = (fine > 0.24) & (fine < 0.44)
+    first, last = np.where(band)[0][[0, -1]]
+    for a, b, tint, rough in ((0, first, ORANGE * 0.92, 0.6), (first, last, GRAY, 0.75), (last, len(fine) - 1, ORANGE, 0.55)):
+        part = rows[:, a : b + 1]
+        u = np.stack(np.meshgrid(t, fine[a : b + 1], indexing="ij"), -1).reshape(-1, 2) * [0.04, 0.03] + [0.95, 0.965]  # Where the picture is flat
+        parts.sheet("hoodie", part, uv=u, tint=tint, number=rough, own=float(tint is GRAY))
+    # Its cord's two ends
+    rng = np.random.default_rng(3)
+    for s, i in ((-1, 9), (1, n - 10)):
+        a = rows[i, 12] + out[i] * 0.002
+        z = np.linspace(0, 1, 14)
+        x = a[0] + s * 0.004 * np.sin(3 * z)
+        l = front.on(np.c_[x, np.zeros(14), a[2] - 0.006 - (0.155 if s > 0 else 0.135) * z], 0.0042)
+        l[0] = a
+        l[1] = 0.5 * (l[0] + l[2]) + (0, 0.004, 0)
+        parts.tube("plain", l, 0.0023, 7, tint=GRAY * 1.3, number=0.85)
+        parts.tube("metal", l[-3:] + (0, 0, -0.004), 0.0029, 7, tint=(0.12, 0.12, 0.125), number=0.35)
+
+
+def under_it(parts, man, body, head):
+    """The T-shirt, where the hoodie leaves it to be seen, its collar knitted."""
+    p, uv, faces, _ = man.wear("clothes/male_casualsuit06/male_casualsuit06", body)
     faces = np.concatenate(list(faces.values()))
-    belt = man.at("upperleg01.L")[2] + 0.075
-    cloth, shade, bumps = (picture(folder + k) for k in ("_diffuse.png", "_ao.png", "_normal.png"))
+    q, _, quads = finer(p, uv, faces[(p[faces[..., 0], 2] > 1.25).all(1) & (np.abs(p[faces[..., 0], 0]) < 0.17).all(1)])
+    used, index = np.unique(quads[..., 0], return_inverse=True)
+    q, quads = q[used], index.reshape(-1, 4)
+    n = smooth(q, quads)
+    q = q - n * 0.0045 * np.clip((1.50 - q[:, 2:]) / 0.03, 0, 1)
+    q[:, 1] -= 0.009 * np.clip((1.47 - q[:, 2]) / 0.05, 0, 1) * (q[:, 1] > 0)
+    seen = np.where(q[:, 2] < 1.49, 0.020 + 0.085 * np.clip((q[:, 2] - ZIP) / 0.115, 0, 1) - np.abs(q[:, 0]), 0.1)  # In the hoodie's opening
+    seen = np.where((q[:, 1] < 0.03) & (q[:, 2] < 1.50), -0.01, seen)
+    tri, q = cut(triangles(quads), np.minimum(q[:, 2] - (ZIP - 0.02), np.minimum(0.105 - np.abs(q[:, 0]), seen)), q)
+    parts.add("cotton", q, tri, uv=np.c_[q[:, 0] * 2 + 0.5, (q[:, 2] - 1.2) * 2], tint=WHITE, number=0.85)
+    lines = [l for l in rim(tri, q) if q[l, 2].min() > 1.42]
+    line = q[max(lines, key=len)]
+    line = eased(along_rim(np.r_[line, line[:1]], 65), 4)[:-1]
+    middle = line.mean(0)
+    out = line - middle
+    out[:, 2] = 0
+    out /= np.linalg.norm(out, axis=1, keepdims=True)
+    up = np.array([0, 0, 1.0])
+    rows = np.stack([line + out * 0.003 - up * 0.014, line + out * 0.0035 - up * 0.008, line + out * 0.0022 + up * 0.001, line - out * 0.0004 + up * 0.003, line - out * 0.002 + up * 0.0, line - out * 0.0015 - up * 0.008], 1)
+    rows = np.r_[rows, rows[:1]]
+    parts.sheet("cotton", rows, tint=WHITE, number=0.85, own=1.0, flip=True)
+    return middle
 
-    def dyed(place, normal, spot):
-        c = linear(look_up(cloth, spot)[:, :3])
+
+def legs_and_shoes(parts, man, body):
+    p, uv, faces, _ = man.wear("clothes/male_casualsuit03/male_casualsuit03", body)
+    for f in islands(np.concatenate(list(faces.values())), uv):
+        if p[f[..., 0], 2].min() < 0.5:
+            q, spot, quads = finer(p, uv, f)
+            place, _, at, index = welded(quads, q, spot)
+            parts.add("chino", place, triangles(index), uv=at, tint=TAN, number=0.8)
+    p, uv, faces, _ = man.wear("clothes/shoes06/shoes06", body)
+    look = np.asarray(Image.open(io.BytesIO(more("clothes/shoes06/shoes06_diffuse.png"))).convert("RGB").resize((512, 512), Image.BOX)).astype(float) / 255
+    for f in islands(np.concatenate(list(faces.values())), uv):
+        if len(f) < 200 and p[f[..., 0], 2].max() > 0.2:  # Socks
+            q, spot, quads = finer(p, uv, f)
+            place, _, at, index = welded(quads, q, spot)
+            parts.add("cotton", place, triangles(index), uv=at, tint=GRAY, number=0.9)
+            continue
+        q, spot, quads = finer(p, uv, f)
+        place, _, at, index = welded(quads, q, spot)
+        c = look_up(look, at)
         light = c.mean(1, keepdims=True)
-        legs = place[:, 2:] < belt
-        dye = np.where(legs, TROUSERS * light / np.median(light[legs]), SHIRT * light / np.median(light[~legs]))
-        return dye * (0.45 + 0.55 * look_up(shade, spot)[:, :1] / 255.0)
+        black = 0.010 + 0.045 * np.clip(light - 0.12, 0, 1) ** 1.3
+        sole = np.clip((0.030 - place[:, 2:]) / 0.006, 0, 1)
+        parts.add("plain", place, triangles(index), uv=at, tint=black * (1 - sole) + 0.50 * sole, number=0.62 + 0.2 * sole)
 
-    put(body, suit, spots, faces, dyed, "cloth", 0.5, bumps)
-    shoes, spots, faces, _ = man.wear("clothes/shoes01/shoes01", p)
-    leather = picture("clothes/shoes01/shoes01_diffuse.png")
 
-    def brown(place, normal, spot):  # Walking shoes: the picture's are red
-        light = linear(look_up(leather, spot)[:, :3]).mean(1, keepdims=True)
-        return LEATHER * np.clip(light / np.median(light), 0.3, 2.5)
+##### His hands, and what is in and on them
 
-    faces = np.concatenate(list(faces.values()))
-    faces = faces[(shoes[faces[..., 0], 2] < 0.14).all(1)]  # What the trousers hide would come through them
-    put(body, shoes, spots, faces, brown, "plain", 0.6)
-
-    # His skin where it shows: hands, neck, and the head, whose finer mesh carries the picture's lips, stubble and brows
-    paint = picture("skins/middleage_caucasian_male/middleage_lightskinned_male_diffuse.png")
-    skin = man.faces["body"]
-    away = np.zeros(len(p), bool)
-    away[hidden] = True
-    shown = ~away[skin[..., 0]].any(1)
-    z, x = p[skin[..., 0], 2], np.abs(p[skin[..., 0], 0])
-    arms = np.zeros(len(p))
+def hands(parts, man, body, skin):
+    faces = man.faces["body"]
+    share = np.zeros(len(body))
     for b, w in man.weights.items():
         if b.startswith(("wrist", "finger", "metacarpal", "lowerarm02")):
             w = np.array(w)
-            arms[w[:, 0].astype(int)] += w[:, 1]
-    hands = (arms[skin[..., 0]] > 0.3).all(1)
-    top = (z.min(1) > neck[2] - 0.03) & (x.max(1) < 0.2) & ~hands
-    chest = shown & (z.min(1) > 1.25) & (z.max(1) < neck[2] + 0.02) & ~hands & (x.max(1) < 0.2)
-    ruddy = lambda place, normal, spot: linear(look_up(paint, spot)[:, :3]) * (0.62, 0.59, 0.58)  # Some sun in it
-    put(body, p, man.uv, np.concatenate([skin[hands & shown], skin[chest]]), ruddy, "skin", 0.5)
-    q, uv, quads = finer(p - neck, man.uv, skin[top])
-    put(head, q, uv, quads, ruddy, "skin", 0.45)
-    put(far, p - neck, man.uv, skin[top], ruddy, "skin", 0.45)
-    eyes = []
-    for side in "rl":
-        ball = man.faces[f"helper-{side}-eye"]
-        eyes.append((p[ball[..., 0]] - neck).max((0, 1)) * (0, 1, 0) + (p[ball[..., 0]] - neck).mean((0, 1)) * (1, 0, 1))
-        put(head, p - neck, man.uv, ball, lambda place, normal, spot: np.full((len(place), 3), 0.25), "plain", 0.2)
-    flat = q[np.unique(quads[..., 0])]
-    ears = []
+            share[w[:, 0].astype(int)] += w[:, 1]
+    q, uv, quads = finer(body, man.uv, faces[(share[faces[..., 0]] > 0.3).all(1)])
+    place, _, at, index = welded(quads, q, uv)
+    paint = np.asarray(Image.open(io.BytesIO(more("skins/young_asian_male/young_lightskinned_male_diffuse.png"))).convert("RGB").resize((2048, 2048), Image.BOX)).astype(float) / 255 if False else None
+    parts.add("hand", place, triangles(index), uv=at, tint=skin * (0.93, 0.88, 0.86), number=0.5)
+    # Rings on his ring fingers: gold on the left; on the right his school's, of steel, with its broad bezel
+    for side in "LR":
+        a, b = man.at(f"finger4-1.{side}"), man.at(f"finger4-2.{side}")
+        way = (b - a) / np.linalg.norm(b - a)
+        middle = a + (b - a) * 0.50
+        near = place[np.abs((place - middle) @ way) < 0.004]
+        near = near[np.linalg.norm(near - middle, axis=1) < 0.016]
+        middle = middle + (lambda d: d - way * (d @ way))(0.5 * (near.max(0) + near.min(0)) - middle)
+        radius = np.percentile(np.linalg.norm(np.cross(near - middle, way), axis=1), 80)
+        back = man.turn[f"wrist.{side}"] @ (np.cross(man.head[f"finger3-1.{side}"] - man.head[f"wrist.{side}"], man.head[f"finger2-1.{side}"] - man.head[f"finger5-1.{side}"]) * (1 if side == "L" else -1))
+        u = way * 0 + (back - way * (back @ way))
+        u /= np.linalg.norm(u)
+        v = np.cross(way, u)
+        angle = np.linspace(0, 2 * np.pi, 33)
+        steel = side == "R"
+        half, thick = (0.0026, 0.0016) if steel else (0.0021, 0.0014)
+        profile = np.array([(-1, 0), (-1, 0.7), (-0.6, 1), (0.6, 1), (1, 0.7), (1, 0)])
+        rows = np.array([[middle + way * (h * half * (1 + (0.9 * max(np.cos(x), 0) ** 3 if steel else 0))) + (np.cos(x) * u + np.sin(x) * v) * (radius - 0.0002 + r * thick) for h, r in profile] for x in angle])
+        tint = (0.46, 0.46, 0.47) if steel else (0.95, 0.62, 0.22)
+        parts.sheet("metal", rows, tint=tint, number=0.3 if steel else 0.18, own=1.0)
+        if steel:
+            turn = np.stack([v, way, u], 1)
+            if np.linalg.det(turn) < 0:
+                turn[:, 0] *= -1
+            parts.box("metal", middle + u * (radius + 0.0016), (0.0058, 0.0048, 0.0014), turn, 0.5, tint=(0.40, 0.40, 0.41), number=0.34, own=1.0, uv=(0.25, 0.25))
+            parts.box("metal", middle + u * (radius + 0.0031), (0.0042, 0.0032, 0.0005), turn, 0.6, tint=(0.30, 0.30, 0.31), number=0.42, own=1.0, uv=(0.25, 0.25))
+
+
+def transmitter(parts):
+    at, turn = on_transmitter, rotation((1, 0, 0), TILT)
+    parts.box("plain", at(0, 0, 0), (0.088, 0.082, 0.021), turn, 0.35, tint=(0.022, 0.022, 0.024), number=0.5)
+    parts.box("plain", at(0, 0, 0.004), (0.080, 0.088, 0.014), turn, 0.35, tint=(0.05, 0.05, 0.053), number=0.45)
+    parts.box("lens", at(0, -0.045, 0.0215), (0.036, 0.019, 0.0016), turn, 0.3, tint=(0.02, 0.03, 0.035), number=0.1) if False else parts.box("plain", at(0, -0.045, 0.0215), (0.036, 0.019, 0.0016), turn, 0.3, tint=(0.020, 0.030, 0.034), number=0.12)
     for s in (-1, 1):
-        level = flat[(np.abs(flat[:, 2] - eyes[0][2]) < 0.03) & (flat[:, 1] < eyes[0][1] - 0.06)]
-        ear = level[np.argmax(level[:, 0] * s)]
-        close = flat[(np.abs(flat[:, 0]) > abs(ear[0]) - 0.012) & (flat[:, 0] * s > 0) & (np.abs(flat[:, 1] - ear[1]) < 0.04) & (np.abs(flat[:, 2] - ear[2]) < 0.05)]
-        ears.append(np.array([ear[0] - s * 0.008, close[:, 1].max() - 0.008, close[:, 2].max() - 0.012]))
-    glasses(head, np.array(eyes), ears)
-    # The hat sits on the skull's widest line over the ears; the hair is pressed flat beneath it
-    line = eyes[0][2] + 0.045
-    round_ = flat[np.abs(flat[:, 2] - line) < 0.008]
-    middle = np.array([0, (round_[:, 1].max() + round_[:, 1].min()) / 2, line])
-    wide, deep = np.abs(round_[:, 0]).max() + 0.009, np.ptp(round_[:, 1]) / 2 + 0.009
-    hat(head, middle, wide, deep)
-    hair, spots, faces, _ = man.wear("hair/short02/short02", p)
-    hair, faces = hair - neck, np.concatenate(list(faces.values()))
-    beyond = np.hypot(hair[:, 0] / wide, (hair[:, 1] - middle[1]) / deep) / 0.97
-    under = np.clip((hair[:, 2] - (line - 0.03)) / 0.03, 0, 1)[:, None]
-    flat_ = np.c_[hair[:, 0] / np.maximum(beyond, 1), middle[1] + (hair[:, 1] - middle[1]) / np.maximum(beyond, 1), hair[:, 2]]
-    hair = hair * (1 - under) + flat_ * under
-    strands = picture("hair/short02/short02_diffuse.png")
-    thick = look_up(strands, spots[faces[..., 1]].reshape(-1, 2))[:, 3].reshape(-1, 4).mean(1) > 90
-    thick &= hair[faces[..., 0], 2].min(1) < line
-    put(head, hair, spots, faces[thick], lambda place, normal, spot: 0.35 * linear(look_up(strands, spot)[:, :3]) * (1.0, 0.9, 0.8), "cloth", 0.4)
-    rest = list(zip(head.vertices, head.indices, np.cumsum([0] + [len(v) for v in head.vertices])))[1:]
-    for v, i, start in rest:  # The rest of it as it is
-        far.vertices.append(v), far.indices.append(i - np.uint32(start) + np.uint32(far.count))
-        far.count += len(v)
-    transmitter(body, at, turn)
-    # The ribbon: its place is made in the shader, by the wind; u along it, v across, both 0 to 1
-    n = 48
-    uv = np.array([(i / n, j) for i in range(n + 1) for j in (0, 1)], float)
-    tri = [t for i in range(n) for t in ((2 * i, 2 * i + 1, 2 * i + 3), (2 * i, 2 * i + 3, 2 * i + 2))]
-    ribbon.add(np.c_[uv, np.zeros(len(uv))], (0, 0, 1), uv, tri, "ribbon", tint=(0.70, 0.06, 0.02), number=0.5)
-    print("the pilot:", body.count, "and", head.count, "or", far.count, "vertices")
-    return {"pilot": body, "head": head, "head far": far, "ribbon": ribbon}
+        parts.tube("plain", [at(s * 0.05, 0.022, 0.016), at(s * 0.05, 0.022, 0.0225)], [0.0215, 0.020], 24, tint=(0.09, 0.09, 0.09), number=0.4)
+        parts.tube("metal", [at(s * 0.05, 0.022, 0.02), at(s * 0.05, 0.023, 0.038), at(s * 0.05, 0.0235, 0.041), at(s * 0.05, 0.024, 0.047)], [0.0026, 0.0026, 0.0045, 0.0042], 10, tint=(0.5, 0.5, 0.5), number=0.3)
+        parts.tube("metal", [at(s * 0.066, 0.064, 0.016), at(s * 0.066, 0.066, 0.030)], [0.0022, 0.0028], 8, tint=(0.5, 0.5, 0.5), number=0.3)
+    parts.tube("plain", [at(0.03, 0.085, 0.01), at(0.03, 0.12, 0.05), at(0.03, 0.13, 0.17)], [0.006, 0.005, 0.0045], 10, tint=(0.02, 0.02, 0.02), number=0.55)
+
+
+##### His head, and all of it in one file
+
+def eased_step(x, a, b):
+    t = np.clip((x - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def lashes(parts, place, tri, spot, blink):
+    """Of the model's strips two along each upper lid and one along each lower one, and not so long: his are short."""
+    strips = np.round((spot[:, :, 1].mean(1) - 0.084) / 0.167).astype(int)
+    from scipy.spatial import cKDTree
+
+    skin = cKDTree(place[:9409])
+    for k in (5, 4, 2):
+        for side in (0, 1):
+            m = (strips == k) & (np.floor((spot[:, :, 0].mean(1) - 6.0) * 2) == side)
+            used, index = np.unique(np.c_[tri[m].ravel(), spot[m].reshape(-1, 2)], axis=0, return_inverse=True)
+            i, t = used[:, 0].astype(int), (used[:, 1:] - used[:, 1:].min(0)) / np.ptp(used[:, 1:], axis=0)
+            far = skin.query(place[i])[0]
+            if far[t[:, 1] < 0.1].mean() > far[t[:, 1] > 0.9].mean():
+                t[:, 1] = 1 - t[:, 1]
+            # Toward the root on the same way along the lid
+            root = t[:, 1] < 0.05
+            order = np.argsort(t[root, 0])
+            at = np.stack([np.interp(t[:, 0], t[root, 0][order], place[i][root][order, j]) for j in range(3)], 1)
+            lower = k < 3
+            p = at + (place[i] - at) * (0.5 if lower else 0.72)
+            parts.add("lash", p, index.reshape(-1, 3), uv=t, tint=(0.008, 0.006, 0.005), number=float(lower), turns=1.0, moved=blink[i])
+
+
+def head(parts, at, file="pilot-head.npz"):
+    """The head that pilot_face.py has made, its eyes, lashes, hair and glasses; `at`: where the middle between his eyes is."""
+    import pilot_hair
+
+    h = np.load(OUT / file)
+    place, tri, spots, part = h["v"], h["F"], h["T"], h["M"]
+    names = [str(m) for m in h["mats"]]
+    rest, uv = h["rest"], h["vt"]
+    skin_color = h["skin"]
+    # How far each place goes with the head: the neck twists between its root and the jaw
+    turns = eased_step(rest[:, 1] + 0.45 * (rest[:, 2] - 2.0), -13.0, -6.2)
+    grown, ears = h["grown"], h["ears"]
+    face = part == names.index("M_Face")
+    behind = (part == names.index("M_BackHead")) & (tri.max(1) < 11248)
+    low = place[:, 2] + at[2] > 1.455  # The rest is under the T-shirt
+    drawn = lambda f: f[low[f].all(1)]
+    normal = smooth_triangles(place[:11248], tri[(face | behind)])
+    normal = np.r_[normal, np.zeros((len(place) - 11248, 3))]
+    # Where the neck goes into the collar it must be within it
+    slim = eased_step(-(place[:, 2] + at[2]), -1.525, -1.48)[:, None]
+    place = place + at
+    place = place - normal * 0.006 * slim
+    corners, where = np.c_[tri[face].ravel(), spots[face].ravel()], low[tri[face]].all(1)
+    used, index = np.unique(corners, axis=0, return_inverse=True)
+    i = used[:, 0]
+    parts.add("skin", place[i], index.reshape(-1, 3)[where], normal=normal[i], uv=np.c_[uv[used[:, 1], 0], 1 - uv[used[:, 1], 1]], number=np.where(ears[i], 1.0, 0.0)[:, None], turns=turns[i, None], moved=h["blink"][i], own=1.0)
+    t = drawn(tri[behind])
+    used, index = np.unique(t, return_inverse=True)
+    hairy = eased_step(grown[used], 0.25, 0.75)[:, None]
+    parts.add("skin", place[used], index.reshape(-1, 3), normal=normal[used], tint=skin_color * (0.90, 0.87, 0.86) * (1 - hairy) + np.array([0.030, 0.025, 0.022]) * hairy, number=0.5, turns=turns[used, None])
+    dark = tri[(part == names.index("M_BackHead")) & (tri.min(1) >= 13294) & (tri.max(1) < 14062)]  # Behind the lids
+    used, index = np.unique(dark, return_inverse=True)
+    parts.add("skin", place[used], index.reshape(-1, 3), tint=(0.25, 0.09, 0.07), number=0.5, turns=1.0, moved=h["blink"][used])
+    for k, name in enumerate(("M_ScleraLeft", "M_ScleraRight")):
+        used, index = np.unique(tri[part == names.index(name)], return_inverse=True)
+        p = place[used]
+        out = (p - at - h["eyes"][k]) / h["r"][k]
+        front = (out[index.reshape(-1, 3)][..., 1] > 0.1).any(1)
+        parts.add("eye", p, index.reshape(-1, 3)[front], normal=out / np.linalg.norm(out, axis=1, keepdims=True), uv=out[:, [0, 2]] / 2.4 + 0.5, number=0.1, turns=1.0, own=float(k))
+    lashes(parts, place, tri[part == names.index("M_EyeLashes")], uv[spots[part == names.index("M_EyeLashes")]], h["blink"])
+    # Hair stands on the skin that has some, the ears left out
+    t = tri[(face | behind)]
+    t = t[~ears[t].any(1)]
+    a = len(parts.all)
+    scalp = pilot_hair.hair(parts, h["v"][:11248], t, grown, at)
+    from scipy.spatial import cKDTree
+
+    tree = cKDTree(h["v"][:11248])
+    for g in parts.all[a:]:  # And goes with it: as much as the place where it grows
+        if g["kind"][0, 0] == KINDS["hair"] and g["own"].std() > 0:
+            root = g["place"].reshape(-1, 14, 3)[:, 0]
+            g["turns"] = np.repeat(turns[tree.query(root - at)[1]], 14)[:, None]
+        else:
+            g["turns"] = turns[:11248, None]
+    temples = []
+    v, over = h["v"][:11248], ears
+    for s in (-1, 1):
+        e = v[over & (v[:, 0] * s > 0)]
+        top = e[np.argmax(e[:, 2])]
+        ahead = e[e[:, 2] > top[2] - 0.012][:, 1].max()
+        a = np.array([0, ahead - 0.002, top[2] - 0.003])
+        k = v[~over]
+        k = k[(k[:, 0] * s > 0) & (np.hypot(k[:, 1] - a[1], k[:, 2] - a[2]) < 0.008)]
+        a[0] = s * (np.abs(k[:, 0]).max() + 0.0015)
+        temples.append(a)
+    pilot_hair.glasses(parts, at, temples)
+    return h
+
+
+def open_to_light(place, normal, tri, middles=((0, 0, 0.9, 1.05), (0, -0.02, 1.64, 0.27)), ways=220, side=900, dense=None):
+    """The share of light from all around that reaches each place, by drawing the whole from many sides. `middles`: a sphere for each step of fineness."""
+    i = np.arange(ways) + 0.5
+    z = 1 - 2 * i / ways
+    a = np.pi * (1 + 5**0.5) * i
+    open_ = np.ones(len(place))
+    for x0, y0, z0, r in middles:
+        sum_, most = np.zeros(len(place)), np.zeros(len(place))
+        near = np.linalg.norm(place - (x0, y0, z0), axis=1) < r
+        for d in np.stack([np.sqrt(1 - z * z) * np.cos(a), np.sqrt(1 - z * z) * np.sin(a), z], 1):
+            e1 = np.cross(d, (0, 0, 1.0) if abs(d[2]) < 0.9 else (1.0, 0, 0))
+            e1 /= np.linalg.norm(e1)
+            e2 = np.cross(d, e1)
+            q = np.c_[(place - (x0, y0, z0)) @ e1, (place - (x0, y0, z0)) @ e2] / (2 * r) * side + side / 2
+            depth = place @ d
+            m = _raster(q, depth, tri, side, side)
+            k = np.clip(q.astype(int), 0, side - 1)
+            seen = depth > m[k[:, 0], k[:, 1]] - 3.5 * r / side
+            w = np.clip(normal @ d, 0, 1)
+            # What shines on from below is the meadow, darker than the sky
+            w = w * (0.65 + 0.35 * d[2])
+            sum_ += w * seen
+            most += w
+        open_ = np.where(near, sum_ / np.maximum(most, 1e-9), open_)
+    return open_
+
+
+def packed(a, tri, far, far_tri, h, at, neck):
+    """32 bytes a vertex (sim/render/src/pilot.rs): place / 2 m and one number (4 i16), normal (4 i8), place on the picture (2 u16), tint's root and how open
+    it is to the sky (4 u8), kind, how far it goes with the head, and its two numbers (4 u8), and its move with a blink or the way of its strands, / 5 cm (4 i16)."""
+    import struct
+
+    def rows(a):
+        v = np.zeros(len(a["place"]), dtype=[("p", "<i2", 4), ("n", "i1", 4), ("t", "<u2", 2), ("c", "u1", 4), ("k", "u1", 4), ("m", "<i2", 4)])
+        v["p"][:, :3] = np.round(a["place"] / 2 * 32767)
+        v["p"][:, 3] = np.round(np.clip(a["breath"][:, 0], 0, 1) * 32767)
+        v["n"][:, :3] = np.round(a["normal"] * 127)
+        v["t"] = np.round(np.clip(a["uv"], 0, 1) * 65535)
+        v["c"][:, :3] = np.round(np.sqrt(np.clip(a["tint"], 0, 1)) * 255)
+        v["c"][:, 3] = np.round(np.clip(a["open"][:, 0], 0, 1) * 255)
+        v["k"] = np.c_[a["kind"][:, 0], *(np.round(np.clip(a[k][:, 0], 0, 1) * 255) for k in ("turns", "number", "own"))]
+        v["m"][:, :3] = np.round(np.clip(a["moved"] / 0.05, -1, 1) * 32767)
+        return v
+
+    kind = a["kind"][tri[:, 0], 0]
+    groups = [np.isin(kind, [KINDS[k] for k in ks]) for ks in (("hoodie", "chino", "cotton", "plain", "metal"), ("skin", "hand", "eye"), ("hair",), ("lash",), ("lens",))]
+    lists, table, first = [], [], 0
+    near = len(a["place"])
+    for g in [tri[k] for k in groups] + [far_tri + near]:
+        table.append((first, 3 * len(g)))
+        lists.append(g.astype("<u4").ravel())
+        first += 3 * len(g)
+    vertices = np.r_[rows(a), rows(far)]
+    print("the pilot:", near, "vertices,", first // 3, "triangles:", [c // 3 for _, c in table])
+    eyes = [(*(e + at), r) for e, r in zip(h["eyes"], h["r"])]
+    return struct.pack("<3I", len(vertices), first, len(table)) + vertices.tobytes() + np.concatenate(lists).tobytes() + b"".join(struct.pack("<2I", *t) for t in table) + struct.pack("<12f", *neck, 0.0, *eyes[0], *eyes[1])
+
+
+def coarse(a, tri, parts_of, share=0.09):
+    """For afar: each part with fewer triangles, its picture's color in its vertices."""
+    import fast_simplification
+    from scipy.spatial import cKDTree
+
+    out, triangles_, count = [], [], 0
+    for k in np.unique(parts_of):
+        t = tri[parts_of[tri[:, 0]] == k]
+        kind = a["kind"][t[0, 0], 0]
+        if kind in (KINDS["lash"], KINDS["lens"]) or (kind == KINDS["hair"] and a["own"][t[0, 0], 0] != 0.5) or kind == KINDS["metal"]:
+            continue
+        used, index = np.unique(t, return_inverse=True)
+        p, t = a["place"][used], index.reshape(-1, 3)
+        same, at, back = np.unique(np.round(p * 1e4).astype(int), axis=0, return_index=True, return_inverse=True)
+        t = back.ravel()[t]
+        t = t[(t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])]
+        if len(t) > 400:
+            q, t = fast_simplification.simplify(p[at].astype(np.float32), t.astype(np.int32), 1 - max(share, 300 / len(t)))
+        else:
+            q = p[at]
+        i = used[cKDTree(p).query(q)[1]]
+        out.append({f: a[f][i] for f in a} | dict(place=q.astype(float)))
+        triangles_.append(t + count)
+        count += len(q)
+    far = {f: np.concatenate([o[f] for o in out]) for f in a}
+    return far, np.concatenate(triangles_)
+
+
+def main():
+    man = Man()
+    pose(man)
+    body = man.posed()
+    body[:, 2] += SOLE - 0.004 - body[man.faces["body"][..., 0].ravel(), 2].min()
+    parts = Parts()
+    at = (man.at("eye.L") + man.at("eye.R")) / 2 * (0, 1, 1) + (0, 0.004, 0)
+    h = head(parts, at)
+    q, tri = hoodie(parts, man, body)
+    under_it(parts, man, body, None)
+    legs_and_shoes(parts, man, body)
+    hands(parts, man, body, h["skin"])
+    transmitter(parts)
+    a, tri = parts.joined()
+    which = np.repeat(np.arange(len(parts.all)), [len(x["place"]) for x in parts.all])
+    solid = ~np.isin(a["kind"][tri[:, 0], 0], [KINDS["lens"], KINDS["lash"]])
+    a["open"] = open_to_light(a["place"], a["normal"], tri[solid])[:, None]
+    chest = np.exp(-(((a["place"][:, 2] - 1.27) / 0.13) ** 2)) * np.clip((a["place"][:, 1] + 0.05) / 0.12, 0, 1) * (np.abs(a["place"][:, 0]) < 0.17) * (a["place"][:, 1] < 0.19)
+    a["breath"] = np.where(np.isin(a["kind"][:, 0], [KINDS["skin"], KINDS["hair"], KINDS["eye"], KINDS["lash"], KINDS["lens"], KINDS["hand"]]), 0, chest)[:, None]
+    far, far_tri = coarse(a, tri, which)
+    skin = far["kind"][:, 0] == KINDS["skin"]
+    lit = np.load(OUT / "pilot-albedo.npy").astype(float)
+    s = lit.shape[0]
+    spot = np.clip((far["uv"] * s).astype(int), 0, s - 1)
+    textured = skin & (far["own"][:, 0] > 0.5)
+    far["tint"][textured] = lit[spot[textured, 1], spot[textured, 0]]
+    far["kind"][:] = KINDS["plain"]
+    far["number"][:] = np.maximum(far["number"], 0.45)
+    data = packed(a, tri, far, far_tri, h, at, man.at("neck02") + (0, 0.004, 0.012))
+    write("pilot.bin", data)
+
+
+if __name__ == "__main__":
+    main()
