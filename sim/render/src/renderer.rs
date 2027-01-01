@@ -231,11 +231,12 @@ impl Renderer {
     /// an error of its, as of a file, ends it. `meanwhile` is called when only the land's files are waited for. What is asked of the GPU may still be going
     /// on when this is done.
     pub async fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets, tell: Tell<'_>, meanwhile: impl FnOnce()) -> Result<Self, String> {
-        const STEPS: f64 = 8.0;
-        let mut step = 0.0;
+        // Each step is done twice: here, and some time later on the GPU, which is not waited for until nothing else is left to do
+        const STEPS: f64 = 7.0;
+        let mut asked: Vec<std::pin::Pin<Box<dyn Future<Output = ()>>>> = vec![];
         let mut breathe = async || {
-            step += 1.0;
-            tell(step / STEPS).await
+            asked.push(Box::pin(gpu.done()));
+            tell(asked.len() as f64 / STEPS / 2.0).await
         };
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::NEAREST, bind::COMPARISON, bind::TEXTURE];
@@ -319,8 +320,11 @@ impl Renderer {
         breathe().await?;
         materials.fill(&gpu, assets).await?;
         breathe().await?;
+        for (step, done) in (1..).zip(asked) {
+            done.await;
+            tell((STEPS + step as f64) / STEPS / 2.0).await?;
+        }
         ground.fill(&gpu, &shared.ground, assets).await?;
-        breathe().await?;
         // As they are drawn: the ground last, as most of it is hidden by what stands on it
         let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(sky), Box::new(props)];
         layers.extend(pilot.map(|p| Box::new(p) as _));

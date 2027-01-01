@@ -173,7 +173,7 @@ impl Simulator {
         }
         let scale = if level == Level::Low { 0.5 * most } else { most }; // The first pictures too take their time
         let told = |share| {
-            mark(&format!("{:.0}/8", share * 8.0));
+            mark(&format!("{:.0}%", share * 100.0));
             tell(share * MADE)
         };
         let renderer = Renderer::new(gpu, size, Quality { scale, level }, files, &told, airplane::ready).await?;
