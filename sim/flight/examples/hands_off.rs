@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use flight::air::{Atmosphere, StillAir};
-use flight::airplane::{self, RUDDER_THROW, Steady, held};
+use flight::airplane::{self, ELEVATOR_THROW, RUDDER_THROW, Steady, held};
 use flight::{Air, Airplane, Controls, FlatGround, Telemetry, Weather};
 use glam::DVec3;
 use serde_json::{Value, json};
@@ -42,6 +42,14 @@ fn fly(mut a: Airplane, controls: &Controls, air: &dyn Air, seconds: f64, rate: 
         }
     }
     out
+}
+
+/// A minute in a wind: under clouds and without thermals, the wind's own gusts; at sea level, the nose at another eighth of the circle to the wind for each seed.
+fn in_wind(a: &Airplane, controls: &Controls, wind: f64, seed: u64, at: DVec3) -> Vec<Telemetry> {
+    let weather = Weather { hour: 5.0, cloud_cover: 1.0, cloud_base: 2500.0, thermals: 0.0, temperature: 15.0, wind_speed: wind, wind_from: 0.0, ..Weather::default() };
+    let sea = |name: &str| (name == "world.json").then(|| br#"{"origin": [0, 0, 0]}"#.to_vec());
+    let air = Atmosphere::new(&sea, &FlatGround, &weather, 100 + seed);
+    fly(a.taken_to(at, [(seed as f64 * 45.0).to_radians(), 0.0, 0.0], &air, 0.0), controls, &air, MINUTE, RATE)
 }
 
 fn is_down(t: &Telemetry) -> bool {
@@ -147,14 +155,22 @@ fn main() {
             }));
         }
         for (wind, seed) in [2.0, 4.0].into_iter().flat_map(|w| (0..SEEDS).map(move |k| (w, k))) {
-            jobs.push(Box::new(move || {
-                // Under clouds and without thermals, the wind's own gusts; at sea level, the nose at another eighth of the circle to the wind for each seed
-                let weather = Weather { hour: 5.0, cloud_cover: 1.0, cloud_base: 2500.0, thermals: 0.0, temperature: 15.0, wind_speed: wind, wind_from: 0.0, ..Weather::default() };
-                let sea = |name: &str| (name == "world.json").then(|| br#"{"origin": [0, 0, 0]}"#.to_vec());
-                let air = Atmosphere::new(&sea, &FlatGround, &weather, 100 + seed);
-                let a = a.taken_to(at, [(seed as f64 * 45.0).to_radians(), 0.0, 0.0], &air, 0.0);
-                (format!("{}/wind {wind}/{seed}", s.name), strays(&fly(a, controls, &air, MINUTE, RATE), &in_trim, turning))
-            }));
+            jobs.push(Box::new(move || (format!("{}/wind {wind}/{seed}", s.name), strays(&in_wind(a, controls, wind, seed, at), &in_trim, turning))));
+        }
+    }
+    // The throttle set to 60% at once in the faster glide, the stick let go, with more and more of a mix to the elevator [deg, trailing edges down]: the glide's trim right, a
+    // degree off either way, and in wind
+    if let Some((_, glide, a)) = &states[1].trim {
+        let at = DVec3::Z * states[1].from;
+        let in_trim = a.telemetry(&CALM, &FlatGround);
+        for mix in (0..=12).map(|k| k as f64 / 2.0) {
+            let with = move |off: f64| Controls { elevator: glide.elevator - (mix + off).to_radians() / ELEVATOR_THROW, throttle: 0.6, ..*glide };
+            for off in [-1.0, 0.0, 1.0] {
+                jobs.push(Box::new(move || (format!("mix/{mix}/{off}"), strays(&fly(a.taken_to(at, [0.0; 3], &CALM, 0.0), &with(off), &CALM, MINUTE, RATE), &in_trim, 0.0))));
+            }
+            for seed in 0..SEEDS {
+                jobs.push(Box::new(move || (format!("mix/{mix}/wind 2/{seed}"), strays(&in_wind(a, &with(0.0), 2.0, seed, at), &in_trim, 0.0))));
+            }
         }
     }
     // Ten degrees of rudder at once, the elevator held

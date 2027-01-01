@@ -1,6 +1,8 @@
 //! Help for whoever is learning: what lies between the pilot's sticks and the airplane's.
 //!
-//! It moves the same sticks as the pilot, through the same servos, sixty times a second, by what a small flight controller can know: the attitude, heading
+//! One thing is there without any help, as the build steps have it set on the transmitter: the throttle is mixed to the elevator (`MIX`).
+//!
+//! The help moves the same sticks as the pilot, through the same servos, sixty times a second, by what a small flight controller can know: the attitude, heading
 //! and rates (gyro and accelerometer), the load, the airspeed, the air's density, and the thrust, by the motor's speed and the airspeed.
 //!
 //! "Held" has two loops, state feedbacks as a linear-quadratic regulator has them for the flight's own answers to small sticks at 2.4 to 4.5 m/s, then moved by a
@@ -9,14 +11,19 @@
 //! holds a bank, that of the stick, or with the stick let go the one that brings the heading back. How fast it banks is the airplane's own limit: the first
 //! second of a turn is flown at full rudder.
 
-use flight::{Controls, Telemetry};
+use flight::{airplane::ELEVATOR_THROW, Controls, Telemetry};
+
+/// The throttle's mix to the elevator at so much throttle, and even from none: trailing edges down by so much [deg]. The most that still climbs, the stick let go,
+/// with the trim a degree off: `mix` of `sim/tables/hands_off.py`. Half as much again, and the airplane dives.
+const MIX: f64 = 2.0;
+const MIX_AT: f64 = 0.6;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Help {
-    /// The sticks are the control surfaces.
+    /// The sticks are the control surfaces, with the transmitter's mix.
     #[default]
     None,
-    /// The sticks are the control surfaces, and what shakes the airplane is damped: slow rolls and swoops die out, and the motor does not pull the nose up.
+    /// The same, and what shakes the airplane is damped: slow rolls and swoops die out.
     Damped,
     /// The sideways stick asks for a bank and the other for a speed, and both are held; let go, the heading is.
     Held,
@@ -106,15 +113,17 @@ impl Assist {
         let turning = (9.81 * bank.clamp(-40.0, 40.0).to_radians().tan() / airspeed).to_degrees();
         let pitching = t.pitch_rate as f64 - turning * bank.to_radians().sin();
         let yawing = t.yaw_rate as f64 - turning;
+        // The transmitter's mix; the holding knows the thrust by itself
+        let mixed = pilot.elevator - (MIX * pilot.throttle / MIX_AT).to_radians() / ELEVATOR_THROW;
         match self.help {
-            Help::None => *pilot,
+            Help::None => Controls { elevator: mixed.clamp(-1.0, 1.0), ..*pilot },
             Help::Damped => {
                 let over = pitch - 40.0 * push.max(0.0); // A climb's slope apart
                 let level = self.level.get_or_insert(over);
                 *level = (*level + (over - *level) * dt / 4.0).clamp(-8.0, 8.0);
                 Controls {
-                    elevator: (pilot.elevator - 0.4 * push - 0.015 * pitching - 0.04 * (over - *level)).clamp(-1.0, 1.0),
-                    rudder: (pilot.rudder + 0.1 * push - 0.006 * yawing - 0.012 * bank * (1.0 - pilot.rudder.abs())).clamp(-1.0, 1.0),
+                    elevator: (mixed - 0.15 * push - 0.015 * pitching - 0.04 * (over - *level)).clamp(-1.0, 1.0),
+                    rudder: (pilot.rudder + 0.05 * push - 0.006 * yawing - 0.02 * bank * (1.0 - pilot.rudder.abs())).clamp(-1.0, 1.0),
                     ..*pilot
                 }
             }
@@ -238,8 +247,8 @@ mod tests {
         move |s| Controls { rudder: if (from..to).contains(&s) { rudder } else { 0.0 }, ..Default::default() }
     }
 
-    fn motor(until: f64) -> impl Fn(f64) -> Controls {
-        move |s| Controls { throttle: if (0.5..until).contains(&s) { 1.0 } else { 0.0 }, ..Default::default() }
+    fn motor(throttle: f64, until: f64) -> impl Fn(f64) -> Controls {
+        move |s| Controls { throttle: if (0.5..until).contains(&s) { throttle } else { 0.0 }, ..Default::default() }
     }
 
     #[test]
@@ -271,12 +280,12 @@ mod tests {
 
     #[test]
     fn it_climbs_on_the_motor_and_glides_on_when_it_stops() {
-        let t = fly(Help::Held, thrown(&AIR), 30.0, motor(12.0));
+        let t = fly(Help::Held, thrown(&AIR), 30.0, motor(1.0, 12.0));
         let slowest = t.iter().map(|t| t.airspeed).fold(9.0, f32::min);
         println!("up to {:.1} m; the slowest {slowest:.2} m/s; 6 s after the motor {:.2} m/s, at last {:.2}", at(&t, 13.0).height, at(&t, 18.0).airspeed, t[t.len() - 1].airspeed);
         assert!(at(&t, 13.0).height > 18.0 && t.iter().all(|t| t.pitch < 40.0 && t.bank.abs() < 8.0));
         assert!(slowest > 2.3 && (at(&t, 18.0).airspeed - 2.5).abs() < 0.35 && (t[t.len() - 1].airspeed - 2.5).abs() < 0.15 && stalled(&t) == 0.0);
-        let t = fly(Help::Held, thrown(&AIR), 20.0, |s| Controls { rudder: key(4.0, 8.0, 1.0)(s).rudder, ..motor(12.0)(s) });
+        let t = fly(Help::Held, thrown(&AIR), 20.0, |s| Controls { rudder: key(4.0, 8.0, 1.0)(s).rudder, ..motor(1.0, 12.0)(s) });
         assert!(at(&t, 7.9).bank > 14.0 && t.iter().all(|t| t.bank.abs() < 32.0) && stalled(&t) == 0.0, "a turn on the motor: {} deg", at(&t, 7.9).bank);
     }
 
@@ -348,14 +357,35 @@ mod tests {
         assert!(t[(8.0 / DT) as usize..].iter().all(|t| t.bank.abs() < 5.0 && (t.pitch - 2.0).abs() < 5.0));
     }
 
-    /// With nothing but the motor's key, from the throw on, and as it is let go.
+    /// With nothing but the motor's key, from the throw on, and as it is let go; and at full throttle.
     #[test]
     fn damped_the_motor_alone_climbs() {
-        let t = fly(Help::Damped, thrown(&AIR), 40.0, motor(20.0));
-        let most = t.iter().map(|t| t.pitch).fold(0.0, f32::max);
-        println!("pitch {most:.0} deg at most, bank {:.0}, up to {:.1} m, the slowest {:.2} m/s, stalled {:.1} s, at last {:.2} m/s", t.iter().map(|t| t.bank.abs()).fold(0.0, f32::max), at(&t, 21.0).height, t.iter().map(|t| t.airspeed).fold(9.0, f32::min), stalled(&t), t[t.len() - 1].airspeed);
-        assert!(at(&t, 21.0).height > 25.0 && most < 45.0 && t.iter().all(|t| t.bank.abs() < 15.0));
-        assert!((t[t.len() - 1].airspeed - 2.5).abs() < 0.5);
+        for (throttle, height, steepest, lean) in [(MIX_AT, 14.0, 30.0, 22.0), (1.0, 30.0, 42.0, 35.0)] {
+            let t = fly(Help::Damped, thrown(&AIR), 40.0, motor(throttle, 20.0));
+            let [pitch, bank] = [|t: &Telemetry| t.pitch, |t: &Telemetry| t.bank.abs()].map(|f| t.iter().map(f).fold(0.0, f32::max));
+            println!("throttle {throttle}: pitch {pitch:.0} deg at most, bank {bank:.0}, up to {:.1} m, the slowest {:.2} m/s, stalled {:.1} s, at last {:.2} m/s", at(&t, 21.0).height, t.iter().map(|t| t.airspeed).fold(9.0, f32::min), stalled(&t), t[t.len() - 1].airspeed);
+            assert!(at(&t, 21.0).height > height && pitch < steepest && bank < lean && stalled(&t) == 0.0);
+            assert!((t[t.len() - 1].airspeed - 2.5).abs() < 0.5);
+        }
+    }
+
+    /// The transmitter's mix as the build steps have it, at sea level: trimmed for 3 m/s, the stick let go, the throttle set at once; and the trim a degree off. And what the mix is not to be.
+    #[test]
+    fn alone_it_climbs_with_the_mix_and_the_trim_a_degree_off() {
+        ready();
+        let (_, glide, a) = airplane::held(1.225, 3.0, 0.0, 0.0).expect("a glide");
+        let air = StillAir { elevation: 0.0 };
+        let climb = |more: f64| fly_late(Assist::new(Help::None, 3.0), 0, a.taken_to(glam::DVec3::Z * 40.0, [0.0; 3], &air, 0.0), &air, &FlatGround, 31.0, |s| {
+            Controls { elevator: glide.elevator - more.to_radians() / ELEVATOR_THROW, throttle: if s < 1.0 { 0.0 } else { MIX_AT }, ..glide }
+        });
+        for off in [-1.0, 0.0, 1.0] {
+            let t = climb(off);
+            let [pitch, fast] = [|t: &Telemetry| t.pitch, |t: &Telemetry| t.airspeed].map(|f| t.iter().map(f).fold(0.0, f32::max));
+            println!("{off:+} deg: pitch {pitch:.0} deg at most, up to {fast:.1} m/s, from 40 m to {:.0}", t[t.len() - 1].height);
+            assert!(t[t.len() - 1].height > 55.0 && pitch < 35.0 && fast < 6.5);
+        }
+        let t = climb(1.5); // With the trim exact, 1.5 deg of mix too much does the same
+        assert!(t[t.len() - 1].height < 40.0, "it climbs with 3.5 deg, to {} m: the build steps are too careful", t[t.len() - 1].height);
     }
 
     /// What a pilot would hold against such gains, the less the better: in rough air the speed's swings, stalls, banks and wandering, and in calm air a turn that

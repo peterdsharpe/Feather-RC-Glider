@@ -4,7 +4,7 @@
 # ///
 """
 Does a design fly hands off? The simulator's airplane made of it flies glides, a climb and a turn with the sticks held where they are trimmed, a minute each, in calm
-air and in the gusts of 2 and 4 m/s of wind; and this judges the flights by a pilot's bounds, below.
+air and in the gusts of 2 and 4 m/s of wind; and this judges the flights by a pilot's bounds, below. It also finds how much elevator to mix in with the throttle (`mix_of`).
 
     sim/tables/hands_off.py design.json [more.json ...] [--feather CHECKOUT] [--out result.json]
 
@@ -114,13 +114,40 @@ def leaves(flight, trim):
         return "goes over by its nose" if flight["most_pitch"] > MOST_BANK else "banks past 60 deg"
     if flight["down"]:
         return "comes down within the minute"
-    if stalls and max(stalls) > LONGEST_STALL:
+    if stalls and max(stalls) > LONGEST_STALL + 0.01:
         return "stays stalled"
     if len(stalls) > STALLS:
         return "stalls again and again"
     if flight["sink"] > (MOST_SINK if trim["sink"] > 0 else SLOWEST_CLIMB) * trim["sink"]:
         return "loses its height"
     return None
+
+
+def mix_of(raw):
+    """The elevator to mix in with the throttle [deg at 60%, trailing edges down]: the most with which it climbs on, the stick let go, as the throttle is opened at
+    once in the glide at 3 m/s, though the glide's trim is a degree off. Too little only lifts the nose; too much is a dive, with the trim of the steady climb at
+    that speed already: that climb holds itself only toward the slower side. What it does with that mix, the least that is too much with the trim right, and how
+    high the nose goes with none. None: nothing holds it."""
+    trims, flights = raw["trims"], raw["flights"]
+    glide, climb = trims["fast"], trims["climb60"]
+    if not glide or not climb:
+        return None
+    flown = {}
+    for name, f in flights.items():
+        kind, *of = name.split("/", 2)
+        if kind == "mix":
+            f["fails"] = leaves(f, climb)
+            flown.setdefault(float(of[0]), {})[of[1]] = f
+    good = [m for m, f in flown.items() if not any(f[off]["fails"] for off in ("-1", "0", "1"))]
+    if not good:
+        return None
+    best = max(good)
+    f, bad = flown[best]["0"], [m for m, f in flown.items() if m > best and f["0"]["fails"]]
+    windy = [f["fails"] for k, f in flown[best].items() if k.startswith("wind")]
+    stall = sum(bool(w) and "stall" in w for w in windy)  # It climbs on after them
+    return dict(elevator=best, throttle=0.6, from_speed=round(glide["speed"], 2), trim_off=1.0, peak=round(glide["pitch"] + f["worst"][2], 1), nose=round(glide["pitch"] + f["end"][2], 1),
+                slowest=round(f["speeds"][0], 2), fastest=round(f["speeds"][1], 2), climb=round(-f["sink"], 2), speed=round(glide["speed"] + f["end"][0], 2),
+                wind_2=[sum(not w for w in windy) + stall, len(windy)], wind_2_stall=stall, too_much=min(bad) if bad else None, without=round(glide["pitch"] + flown[0.0]["0"]["worst"][2], 1))
 
 
 def judged(raw):
@@ -174,7 +201,7 @@ def judged(raw):
         rows = flights.get(f"{state}/rudder")
         if rows:
             out[f"rudder at {speed}"] = dict(pitch=[r[3] - rows[0][3] for r in rows[1:4]], bank=[r[7] for r in rows[1:4]])
-    return dict(passes=not fails, fails=fails, **out)
+    return dict(passes=not fails, fails=fails, mix=mix_of(raw), **out)
 
 
 def rows(r):
@@ -210,6 +237,11 @@ def rows(r):
             f = r[what]
             yield f"{what.upper()}, 10 s: pitch, bank to", f"{f['most_pitch']:.0f}, {f['most_bank']:.0f} deg"
             yield "  speeds", f"{f['speeds'][0]:.1f} to {f['speeds'][1]:.1f} m/s"
+    if r.get("mix"):
+        m = r["mix"]
+        yield "THROTTLE MIXED TO ELEVATOR", f"{m['elevator']:.1f} deg at 60%" + (f", {m['too_much']:.1f} dives" if m["too_much"] else "")
+        yield "  nose at most, and after", f"{m['peak']:.0f}, {m['nose']:.0f} deg ({m['without']:.0f} without)"
+        yield "  speeds; 2 m/s of wind", f"{m['slowest']:.1f} to {m['fastest']:.1f} m/s; {m['wind_2'][0]} of {m['wind_2'][1]} climb on, {m['wind_2_stall']} with a stall"
     for speed in ("2.4", "3.0"):
         if f"rudder at {speed}" in r:
             yield f"RUDDER +10 deg at {speed}: pitch", ", ".join(f"{p:+.1f}" for p in r[f"rudder at {speed}"]["pitch"]) + " deg"

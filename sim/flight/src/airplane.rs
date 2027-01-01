@@ -99,7 +99,7 @@ const ACROSS: usize = 9;
 /// The wind that all of the airplane shares follows the air at its center of gravity in this time [s]; what is faster is a gust, which the wing feels as one.
 const WIND_TIME: f64 = 0.5;
 /// Of the sticks: how far the ruddervators go for all of either one [rad]; together they reach their stops at `Servo::travel`.
-const ELEVATOR_THROW: f64 = 0.35;
+pub const ELEVATOR_THROW: f64 = 0.35;
 pub const RUDDER_THROW: f64 = 0.35;
 
 static SHAPE: OnceLock<Arc<Shape>> = OnceLock::new();
