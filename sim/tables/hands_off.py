@@ -177,16 +177,16 @@ def judged(raw):
             if motion and -DOUBLES < motion["halves"] < 0:
                 fails.append(f"{name}: a motion doubles in {-motion['halves']:.1f} s")
         for wind in WINDS:
-            rows = [flights[f"{state}/wind {wind}/{k}"] for k in range(8)]
+            rows = [f for name, f in flights.items() if name.startswith(f"{state}/wind {wind}/")]
             for f in rows:
                 f["fails"] = leaves(f, trim)
             bad = [f["fails"] for f in rows if f["fails"]]
             rms = np.sqrt(np.mean([np.square(f["rms"]) for f in rows], 0))
             worst = np.max(np.abs([f["worst"] for f in rows]), 0)
-            got[f"wind {wind}"] = dict(stay=8 - len(bad), rms=list(rms), worst=list(worst), sink=float(np.mean([f["sink"] for f in rows])), flights=rows,
+            got[f"wind {wind}"] = dict(stay=len(rows) - len(bad), rms=list(rms), worst=list(worst), sink=float(np.mean([f["sink"] for f in rows])), flights=rows,
                                        stalls=float(np.mean([len(f["stalls"]) for f in rows])), stalled=max([0.0, *(s for f in rows for s in f["stalls"])]))
             if bad:
-                fails.append(f"{name}, {wind} m/s: {len(bad)} of 8: {max(set(bad), key=bad.count)}")
+                fails.append(f"{name}, {wind} m/s: {len(bad)} of {len(rows)}: {max(set(bad), key=bad.count)}")
         change = trim["elevator"] - level["elevator"] if level else 0
         if abs(change) > TRIM_CHANGE:
             fails.append(f"{name}: elevator {change:+.1f} deg from the glide")
@@ -227,7 +227,7 @@ def rows(r):
         yield "  calm, very smooth: speed, sink", f"{t['speed'] + s['calm']['very smooth']['end'][0]:.2f} m/s, {1000 * s['calm']['very smooth']['sink']:.0f} mm/s"
         for wind in WINDS:
             w = s[f"wind {wind}"]
-            yield f"  wind {wind} m/s: stay", f"{w['stay']} of 8"
+            yield f"  wind {wind} m/s: stay", f"{w['stay']} of {len(w['flights'])}"
             yield "    sink, stalls a minute", f"{1000 * w['sink']:.0f} mm/s, {w['stalls']:.1f} (to {w['stalled']:.1f} s)"
             yield "    speed rms, worst [m/s]", f"{w['rms'][0]:.2f}, {w['worst'][0]:.1f}"
             yield "    bank; pitch [deg]", f"{w['rms'][1]:.0f}, {w['worst'][1]:.0f}; {w['rms'][2]:.0f}, {w['worst'][2]:.0f}"

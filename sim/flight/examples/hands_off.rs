@@ -19,7 +19,8 @@ const RATE: f64 = 20.0;
 const MODES_RATE: f64 = 240.0;
 /// The speed of the best climb at 60% throttle, over that at full: 3.47 m/s to 4.05 by the first design's model.
 const GENTLE: f64 = 0.86;
-const SEEDS: u64 = 8;
+/// Winds of one strength: three at each eighth of the circle. (With eight in all, a change of the servo's give by a hundredth of a degree moved a count from 8 to 5.)
+const SEEDS: u64 = 24;
 const CALM: StillAir = StillAir { elevation: 0.0 };
 
 struct State {
