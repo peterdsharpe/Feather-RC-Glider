@@ -794,9 +794,9 @@ def pod_xsecs(params: dict) -> list:
     x0, x1, x2, x3 = (box[k] for k in ("x0", "x1", "x2", "x3"))
     front = dict(top=pod_front_radius + axis, bottom=pod_front_radius - axis, half_width=pod_front_radius)
 
-    def section(x, swell, sides, ends):  # Its top, its bottom, its half width and its exponent: from the spinner to the box by `swell` of their ways, and on to the boom by `sides` and `ends`
+    def section(x, swell, sides, ends):  # Its top, its bottom, its half width and its exponent: from the spinner to the box by `swell` of their ways, and on to the boom by `sides` and `ends`, the bottom late: the shell's tongues pass under the boom there
         up, down, half = (front[k] + _ease(f) * (box[k] - front[k]) for k, f in zip(front, swell))
-        closing = [v + (r_end - v) * _ease(f) for v, f in zip((up, down, half), (ends, ends, sides))]
+        closing = [v + (r_end - v) * _ease(f) for v, f in zip((up, down, half), (ends, max(ends - 0.6, 0) / 0.4, sides))]
         return asb.FuselageXSec(xyz_c=[x_nose + x, 0, boom_z + (closing[0] - closing[1]) / 2], width=2 * closing[2], height=closing[0] + closing[1],
                                 shape=2 + (pod_shape - 2) * _ease(swell[2]) * (1 - _ease(ends)))
 
