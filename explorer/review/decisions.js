@@ -212,18 +212,18 @@
   const fullPower = key => { const c = get(d, 'power', 'climb'), x = d.power.fastest; return c ? c.power[key][c.throttle.indexOf(x.throttle)][c.airspeed.indexOf(x.airspeed)] : null; };
   INSIDE['motor-choice'] = el => rows(el, {
     sets: 'It was at hand, weighed, and is sold in one set with the receiver. The climb was then a limit for the airplane, not a reason to look for a motor.',
-    tried: 'None. A motor with a lower speed constant, or a gear, was not sized.',
-    changed: `At full throttle it turns ${pct(fullPower('motor_efficiency'), 0)}% of its electric power into shaft power, so it is a poor match for this propeller. A better match would save charge and heat, and could save cell mass. The climb of ${f(p.climb_rate, 2)} m/s does not hold the optimum back.`,
+    tried: 'Bigger motors, other windings and a gear, by the same model, on this airplane as it is. None was sized with the airplane.',
+    changed: `At full throttle it turns ${pct(fullPower('motor_efficiency'), 0)}% of its electric power into shaft power, and the propeller was chosen small to let it turn fast. What a gear or a bigger motor would change is on ${atLink('propulsion', 'other-drives', 'Propulsion')}.`,
     sure: 'Mass: weighed. Resistance: fitted to one published static test, with another propeller. Heat in the pod: not computed.', see: [tabLink('propulsion', 'Propulsion'), sheetLink(/propeller/)],
   });
 
   INSIDE.propeller = el => {
     const A = D.drag_areas, drag = get(d, 'polar', 'min_sink'), q = 0.5 * 1.225 * drag.speed ** 2, sink = a => 1e3 * q * a * 1e-4 * drag.speed / (K.mass * G);
     rows(el, {
-      sets: `The drag of a stopped propeller. By its drag area alone, the rigid 5 × 3 in one adds ${f(sink(A.rigid_propeller), 0)} mm/s to the least sink; folded, this one adds ${f(sink(A.folded), 1)}. It is fitted by a printed hub, as no folding tractor propeller is sold for a bare 1.5 mm shaft.`,
-      tried: 'A smaller folding pusher, a ready spinner of 25 mm, and printed blades: read about, not computed.',
+      sets: `The drag of a stopped propeller. By its drag area alone, the rigid 5 × 3 in one adds ${f(sink(A.rigid_propeller), 0)} mm/s to the least sink; folded, this one adds ${f(sink(A.folded), 1)}. Its diameter and pitch are for the height per charge. One print is its spinner, yoke and hub, as no folding tractor propeller is sold for a bare 1.5 mm shaft.`,
+      tried: `Blades of 4.1 to 5.5 in that are sold, and printed ones: ${atLink('propulsion', 'better-drive', 'climb and height of each')}. Printed ones lose more to drag than a free choice of size gains.`,
       changed: `With twice the drag of all small parts (${f(A.small, 1)} cm² as modeled), the least sink rises by ${f(1e3 * (pk.what_if.find(r => /small parts/.test(r[0]))[2] - drag.sink_rate), 0)} mm/s.`,
-      sure: 'The folded drag is an estimate by hand. The thrust data are of folding propellers of 9 in, brought to this size.', see: [tabLink('propulsion', 'Propulsion'), sheetLink(/propeller/), tabLink('assumptions', 'Assumptions')],
+      sure: 'The folded drag is an estimate by hand. The thrust is by blade elements fitted to measured small propellers; the bench test checks it.', see: [tabLink('propulsion', 'Propulsion'), sheetLink(/propeller/), tabLink('assumptions', 'Assumptions')],
     });
   };
 

@@ -21,12 +21,13 @@ CARDS = {
 
 def short(params: dict, perf: dict) -> dict:
     """{id: (title, value, the reason in one sentence)} of every decision, from the design's own numbers."""
-    from feather import constructions, structure
+    from feather import blades, constructions, structure
     from feather import geometry as geo
     from feather import hardware as hw
-    from feather.cad import builtup
+    from feather.cad import builtup, pod
 
     p, q, mm, g = params, perf, 1e3, 1e3
+    inches = pod.in_inches(p)
     stock, ribs = constructions.settings_of(p), len(p["wing_station_eta"]) - 1
     share = lambda key: 100 * max((1 - m) / (1 + m) for m in q[key])  # noqa: E731  (`constructions._margin`'s form)
     brace, root, tip = builtup._brace(p), geo.wing_airfoil_at(p, 0.0), geo.wing_airfoil_at(p, 1.0)
@@ -38,8 +39,8 @@ def short(params: dict, perf: dict) -> dict:
                   "It climbs on its own, so no part has to survive a discus launch. No trade between the two was computed."),
         "motor-choice": ("Motor", f"Happymodel EX1103, {hw.motor_kv} rpm/V, {grams('motor'):.2f} g",
                          f"On hand and sold with the receiver; at full throttle the airplane climbs {q['climb_rate']:.2f} m/s on it, just over the 1.5 m/s asked."),
-        "propeller": ("Propeller", f"Folding, 5.5 × 3.3 in, {grams('propeller'):.1f} g with its spinner and hub",
-                      f"Folded it has {1e4 * hw.folding_propeller_drag_area:.1f} cm² of drag area; the rigid one sold with the motor has {1e4 * hw.propeller_drag_area:.0f}, and no brake to stop it."),
+        "propeller": ("Propeller", f"Folding, {inches[0]:.3g} × {inches[1]:.3g} in, {grams('propeller'):.1f} g with its spinner",
+                      f"Small and of low pitch, so that the motor turns fast, where it wastes less; folded it has {1e4 * float(blades.folded_drag_area(p)):.1f} cm² of drag area; the rigid one sold with the motor has {1e4 * hw.propeller_drag_area:.0f}, and no brake to stop it."),
         "battery": ("Cell", f"1S LiPo, {p['battery_capacity'] / 3.6:.0f} mAh, {grams('battery'):.1f} g",
                     f"A size that several makers sell, held while the rest was optimized; one charge climbs {q['total_ascent']:.0f} m at full throttle where 300 m was asked."),
         "brick": ("Receiver, speed controller, servos, gyro", f"One board, {hw.brick_name}, {grams('brick'):.1f} g",
@@ -508,7 +509,7 @@ def dihedral_line(params: dict, perf: dict, angles=(0, 3, 6, 9, 12, 15, 18), rat
 def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
     import numpy as np
 
-    from feather import constructions, structure
+    from feather import blades, constructions, structure
     from feather import design as d
     from feather import geometry as geo
     from feather import hardware as hw
@@ -527,7 +528,7 @@ def data(params: dict, perf: dict, page: dict, saved: dict | None) -> dict:
         z_cg=float(mass.z_cg), motor_z=geo.motor_z, boom_z=geo.boom_z, tail_arm=_tail_arm(params, perf), fin_effectiveness=float(structure.fin_effectiveness(params)), nose_radii=_nose_radii(params),
         cell_per_100=hw.battery(dict(battery_capacity=360 + params["battery_capacity"]))["mass"] - hw.battery(params)["mass"],
         tail_lift=[_tail_lift(solved, solved_perf), _tail_lift(params, perf)], weight=perf["mass"] * hw.g,
-        drag_areas=dict(small=1e4 * (sum(hw.exposed_drag_areas.values()) + hw.pod_excrescence_drag_area + hw.folding_propeller_drag_area), rigid_propeller=1e4 * hw.propeller_drag_area, folded=1e4 * hw.folding_propeller_drag_area),
+        drag_areas=dict(small=1e4 * (sum(hw.exposed_drag_areas.values()) + hw.pod_excrescence_drag_area + float(blades.folded_drag_area(params))), rigid_propeller=1e4 * hw.propeller_drag_area, folded=1e4 * float(blades.folded_drag_area(params))),
         films=[dict(t=t, mass=m, saved=(hw.mylar_films[constructions.settings_of(params).mylar] - m) * perf["mass_wing_covering"] / (hw.mylar_films[constructions.settings_of(params).mylar] + hw.mylar_adhesive_areal_density)) for t, m in hw.mylar_films.items()],
         tail_moment_of_twist=float(np.sin(np.radians(settings.boom_twist_max))), brace=dict(mass=hw.brace_density, alloy_strength=hw.brace_strength),
     )

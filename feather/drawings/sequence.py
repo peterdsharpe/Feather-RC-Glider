@@ -674,15 +674,31 @@ def _mix(params, hands_off=None) -> list:
             f"Spinner and both blades off, low rate on: open to {m['throttle']:.0%}. Pass: both ruddervators go down by that, by the card, and come back. Mark {hands_off['first']['throttle']:.0%} and {m['throttle']:.0%} beside the throttle's stick."]
 
 
+def static_test(params) -> dict:
+    """What the propeller is to pull on the bench, by the model: {"pull" [g], "current" [A], "rpm", "least" [g]}, standing still, full throttle, the cell at its mean voltage; under `least` the blades are worse than the model lets any be."""
+    from feather import blades
+    from feather.analysis import mission
+
+    at = mission.powertrain(1.0, 0.0, battery_resistance=hw.battery(params)["resistance"], folding=blades.of(params))
+    return dict(pull=float(at["thrust"]) / hw.g * 1e3, current=float(at["battery_current"]), rpm=float(at["rpm"]), least=5 * np.floor(0.86 * float(at["thrust"]) / hw.g * 1e3 / 5))
+
+
 def _propeller(params, sheets) -> list:
     if not params["folding_propeller"]:
         return ["Propeller, once the motor's direction is checked: press it on the shaft."]
-    return [f"Propeller ({_sheet(sheets, 'Detail: propeller')}): drill the printed hub to slide on the 1.5 mm shaft, and abrade the shaft.",
-            "Hold the spinner on the hub. Pass: its two holes meet the hub's. If not, drill the hub through them.",
-            "Glue the hub on the shaft with slow epoxy, against the bell, no glue on the bell or behind it. Overnight.",
-            "Put the blades on their pins, curved face forward, and the spinner on with its two M2 screws, short of the bell. Pass: the blades fall back by their own weight.",
-            "Tie one loop of thin elastic thread round both blades' roots, just outside the pins, across the spinner. Pass: it just folds both blades from any angle. Renew it when it slackens.",
-            "Balance the propeller on the shaft. Run it up at arm's length, out of its plane. Pass: both blades swing out by themselves, and nothing shakes."]
+    size, buy, test = pod.blades.sizes(params), pod.blades_to_buy(params), static_test(params)
+    long = float(size["propeller_diameter"]) / 2 * MM - pod.blade_hinge(params)
+    pair = next(p.mass() for p in pod.parts(params) if p.name == "propeller_blade_1") * 2e3
+    return [f"Propeller ({_sheet(sheets, 'Detail: propeller')}): measure both blades from the hole's middle to the tip. Pass: {long:.0f} mm, 2 more or less. If they are longer or shorter, print the spinner with its pins as much farther in or out (`propeller_pins`).",
+            f"Weigh the blades. Pass: about {pair:.1f} g the pair, and alike to 0.01 g: sand the heavier one's tip.",
+            f"Drill the spinner's five holes by hand, {pod.motor_shaft_diameter + 2 * pod.prop_hub_fit:g} mm for the shaft and {pod.blade_pin:g} for the pins. Pass: it slides on the shaft, and the pins want a push.",
+            f"Abrade the shaft. Glue the spinner on it with slow epoxy, its rim on {geo.spinner_gap * MM:g} mm of card laid on the motor's plate, no glue near the bell. Overnight. Pass: it turns freely, its rim as far off all round.",
+            "Push each blade on its pin, curved face forward, the pin flush with both cheeks, a touch of thin CA on its ends. Pass: the blade falls back by its own weight, and stops level with the disc.",
+            "Tie one loop of thin elastic thread: in the groove behind the pins, and across the front of both blades' roots, just outside the cheeks. Pass: it just folds both blades from any angle. Renew it when it slackens.",
+            "Turn the propeller by hand, the shell's top laid on. Pass: folded, the blades lie on the shell at every angle, and touch neither each other nor the boom.",
+            "Bench test: stand the boom, nose up, in a bottle of sand on a kitchen scale. Goggles on, nobody in the propeller's plane. Run it slowly. Pass: both blades swing out by themselves, and nothing shakes.",
+            f"Full throttle for 10 s, the cell half charged, a multimeter's 10 A range in its lead. The scale's reading falls by the pull. Pass: {test['least']:.0f} g or more at about {test['current']:.1f} A; the model has {test['pull']:.0f} g, at {round(test['rpm'], -3):,.0f} rpm.",
+            *([f"Only with less pull: the {buy[1]['name']} blades, on the other spinner ({abs(buy[1]['turn'] - buy[0]['turn']):g} deg flatter). Warm the shaft with a soldering iron, and push it out with a {pod.prop_hub_vent:g} mm wire through the nose. Same test; keep the better pair."] if buy else [])]
 
 
 def _first_flight(params, perf, hands_off=None) -> list:
@@ -723,7 +739,7 @@ def _first_flight(params, perf, hands_off=None) -> list:
                f"To climb straight, hold the wings level with the rudder, and ease the stick forward: a third of its low-rate travel, with {mix['elevator']:g} deg of mix never over half. By the rudder alone it stalls. Speed builds: let go."] if mix else []),
             f"Climb at 60% throttle. At full power{gusts} it does not hold itself: let go, it goes over, or past its top speed within seconds.",
             f"Only if a straight climb takes much rudder, and it glides straight, shim the motor: the {pod.shims[0]:g} deg wedge, its thick side (notched) on the side it turns to. Still much rudder: the {pod.shims[-1]:g} deg one.",
-            "For that, the spinner off, the plate's two screws out, the wedge behind the plate, the motor's leads through its gap, and the same screws back."]),
+            "For that, the plate's two screws out, with a 3 mm driver through the spinner's nose, the wedge behind the plate, the motor's leads through its gap, and the same screws back."]),
         f"Write down the clicks for {speed:.1f} m/s. Later, high up, motor off, in calm air: trim up 2 clicks at a time for the least sink, near {perf['speed']:.1f} m/s. It mushes: 4 down.",
         f"Back to {speed:.1f} m/s before any power, and in wind: at least sink gusts stall it, and the motor lifts its nose too far.",
     ]
@@ -745,8 +761,8 @@ def print_settings(params, perf=None) -> list:
            f"Check it first: an open box 20 x 20 x 20 mm, one 0.4 mm wall, no floor, must weigh {box:.2f} g; trim the flow, then the temperature. Solid "
            "PLA would make these parts three times as heavy",
            f"LW-ASA, of the same maker, for the wing's mount and the tail adapter, foamed to {hw.lw_asa_density / 1e3:.2f} too: it stands {hw.lw_asa_softens:.0f} C, LW-PLA {hw.lw_pla_softens:.0f} to 60, and a hot car would let either part creep. {LW_ASA_START}. The same box, the same weight. White, not black",
-           f"Solid PLA (horns, pushrods' guides, propeller hub: foamed, the hub could shed the propeller): {PLA_START}",
-           f"Solid PETG (the motor's plate and mount: at full throttle motor, ESC and leads give {heat} of heat, and PLA softens near 60 C, PETG near 80): 240 C, bed 80 C, little fan"]
+           f"Solid PLA (horns, pushrods' guides): {PLA_START}",
+           f"Solid PETG (the motor's plate and mount, the spinner, which ASA serves too: at full throttle motor, ESC and leads give {heat} of heat, and PLA softens near 60 C, PETG near 80): 240 C, bed 80 C, little fan"]
     how = dict(motor_plate="flat; solid", motor_mount="on its ring; solid, no supports", avionics_mount="tray up; walls of two lines, solid; supports under the tray's overhang",
                battery_shelf="standing on the wall ahead of the cell; solid, no supports; 5 mm brim",
                wing_mount="standing on its nose; walls of two lines, the posts and the web between them solid; 5 mm brim, no supports",
@@ -759,7 +775,7 @@ def print_settings(params, perf=None) -> list:
     if params.get("motor_down") is not None:
         how["motor_shim"] = "flat face down, 0.1 mm layers; solid"
     if params["folding_propeller"]:
-        how["propeller_hub"] = "on its flat face; solid"
+        how["spinner_yoke"] = "on its nose; solid, walls of 0.4 mm lines, 0.15 mm layers, 5 mm brim, no supports; the one for the second blades likewise"
     return out + ["; ".join(f"{k}: {v}".replace("; ", ", ") for k, v in how.items())]
 
 

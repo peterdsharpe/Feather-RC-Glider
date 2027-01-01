@@ -11,11 +11,12 @@ same two numbers for all, as for blades never tested, within 12 to 16%. Two stat
 
 What the fit says of blades: molded ones of 0.8 to 1 mm (GWS, E-flite) have 0.77 to 0.93 of the mean drag, UIUC's printed 9% thick ones (DA4002) 1.06 to 1.22.
 
-Parameters of a design (all or none; without them the propeller is the 5.5 x 3.3 in one, as `propulsion.folding_propeller_data` has it):
+Parameters of a design (the first three or none; without them the propeller is the 5.5 x 3.3 in one, as `propulsion.folding_propeller_data` has it):
     propeller_diameter  [m]
     propeller_pitch     [m] Of the helix that the blades' chords lie on, at every radius
     propeller_chord     [m] The widest
     propeller_blades    "molded" (the default) or "printed": the section's drag
+    propeller_pins      [m] Of each blade's pin from the axis (`PIN`, if it is not given): what sets the diameter that a bought blade, of its own length, comes to
 
 Sources:
     [Drela] M. Drela, "QPROP Formulation", MIT, 2006: http://web.mit.edu/drela/Public/web/qprop/qprop_theory.pdf
@@ -35,7 +36,7 @@ from feather import hardware as hw
 rho, nu = 1.225, 1.46e-5
 COUNT = 2
 KEYS = ("propeller_diameter", "propeller_pitch", "propeller_chord")
-DEFAULTS = dict(propeller_diameter=5.5 * 0.0254, propeller_pitch=3.3 * 0.0254, propeller_chord=13.3e-3)  # Today's blades [hardware: HF; feather/cad/pod.py]
+DEFAULTS = dict(propeller_diameter=5.5 * 0.0254, propeller_pitch=3.3 * 0.0254, propeller_chord=13.3e-3)  # HyperFlight's [hardware: HF; feather/cad/pod.py]
 
 ### The section, by the fit: the angle of no lift and the slope [rad], the greatest lift and how it grows with (chord / radius)^2 in the turning flow, and the drag, all at Re 20,000
 NO_LIFT, SLOPE = onp.radians(-1.95), 5.22
@@ -46,18 +47,27 @@ QUALITY = dict(molded=0.9, printed=1.15)  # On DRAG: the fit's, between GWS's an
 # exp(7 (t / c - 0.09)): a quarter more at 10 mm. NeuralFoil's trend for cambered plates of one thickness at Re 15,000, between its 15% and 30% for 12% thick
 THICK, THICK_GROWTH = 0.09, 7.0
 
-### The blade: HyperFlight's outline (feather/cad/pod.py, `blade_sections`), over the widest chord, along the blade from its pin (0) to its tip (1)
-PIN = 13e-3  # [m] Of each pin from the axis, as in today's yoke
+# The fit's errors (rms) in CT and CP, static and in flight, over its 26 propellers: with each one's own angle of no lift and drag, and blind, as for blades that nobody has tested
+FIT = dict(propellers=26, own=(0.07, 0.06, 0.04, 0.03), blind=(0.12, 0.14, 0.15, 0.16), motor_tests=0.13)  # And how much more the motor's two static tests pull
+
+### The blade: HyperFlight's outline (feather/cad/pod.py, `blade_outline`), over the widest chord, along the blade from its pin (0) to its tip (1)
+PIN = 13e-3  # [m] Of each pin from the axis
 ALONG, WIDTH = (0.045, 0.08, 0.12, 0.17, 0.22, 0.32, 0.475, 0.63, 0.77, 0.88, 0.95, 0.99), (0.29, 0.48, 0.81, 0.95, 1.0, 0.95, 0.82, 0.73, 0.65, 0.53, 0.37, 0.18)
 _at = 0.045 + 0.945 * onp.sin(onp.pi / 2 * onp.linspace(0, 1, 14))  # The stations, closer together towards the tip
 _width = onp.interp(_at, ALONG, WIDTH)
+
+
+def sizes(params: dict) -> dict:
+    """The size of a design's folding propeller: its own, or that of the one of data."""
+    own = {k: params[k] for k in (*KEYS, "propeller_blades", "propeller_pins") if params.get(k) is not None}
+    return {**DEFAULTS, "propeller_blades": "molded", "propeller_pins": PIN, **own}
 
 
 def of(params: dict):
     """What the powertrain is to turn (`propulsion`'s and `mission`'s argument `folding`): the rigid propeller (False), the folding one of data (True), or a dict of the design's own."""
     if not params["folding_propeller"] or params.get("propeller_diameter") is None:
         return bool(params["folding_propeller"])
-    return dict({k: params.get(k, DEFAULTS[k]) for k in KEYS}, propeller_blades=params.get("propeller_blades", "molded"))
+    return sizes(params)
 
 
 def section(alpha, reynolds, chord_over_radius, quality=1.0):
@@ -79,8 +89,8 @@ def quality(propeller: dict):
 
 def outline(propeller: dict):
     """(radius, chord, angle to the disc [rad], tip's radius) at the stations of the blade."""
-    tip = propeller["propeller_diameter"] / 2
-    r = PIN + (tip - PIN) * _at
+    tip, pin = propeller["propeller_diameter"] / 2, propeller.get("propeller_pins", PIN)
+    r = pin + (tip - pin) * _at
     return r, propeller["propeller_chord"] * _width, np.arctan(propeller["propeller_pitch"] / (2 * np.pi * r)), tip
 
 
@@ -111,17 +121,17 @@ def elements(r, chord, beta, tip, along, n, quality=1.0):
 
 
 @functools.lru_cache(maxsize=256)
-def _table(diameter, pitch, chord, blades):
+def _table(diameter, pitch, chord, blades, pins):
     J, n = onp.linspace(0, 1.4, 57), onp.geomspace(15, 420, 9)
     JJ, N = onp.meshgrid(J, n, indexing="ij")
-    propeller = dict(propeller_diameter=diameter, propeller_pitch=pitch, propeller_chord=chord, propeller_blades=blades)
+    propeller = dict(propeller_diameter=diameter, propeller_pitch=pitch, propeller_chord=chord, propeller_blades=blades, propeller_pins=pins)
     T, Q, _ = elements(*outline(propeller), (JJ * N * diameter).ravel(), N.ravel(), quality(propeller))
     return J, onp.log(n), (T / (rho * N.ravel() ** 2 * diameter**4)).reshape(JJ.shape), (2 * onp.pi * Q / (rho * N.ravel() ** 2 * diameter**5)).reshape(JJ.shape)
 
 
 def coefficients(J, rpm, propeller: dict):
     """CT and CP of a propeller (`of`), interpolated in a table of the blade elements over J = V / (n D) up to 1.4 and 900 to 25,000 rpm."""
-    J_at, n_at, *tables = _table(*(float(propeller[k]) for k in KEYS), propeller["propeller_blades"])
+    J_at, n_at, *tables = _table(*(float(propeller[k]) for k in KEYS), propeller["propeller_blades"], float(propeller.get("propeller_pins", PIN)))
     J, n = onp.broadcast_arrays(onp.clip(J, 0, J_at[-1]), onp.clip(onp.log(onp.maximum(rpm, 1e-3) / 60), n_at[0], n_at[-1]))
     i, k = (onp.clip(onp.searchsorted(at, x) - 1, 0, len(at) - 2) for at, x in ((J_at, J), (n_at, n)))
     a, b = (J - J_at[i]) / (J_at[i + 1] - J_at[i]), (n - n_at[k]) / (n_at[k + 1] - n_at[k])
@@ -144,7 +154,7 @@ def size(params: dict):
     p = of(params)
     if not isinstance(p, dict):
         return 1.0
-    return p["propeller_chord"] * (p["propeller_diameter"] / 2 - PIN) / (DEFAULTS["propeller_chord"] * (DEFAULTS["propeller_diameter"] / 2 - PIN))
+    return p["propeller_chord"] * (p["propeller_diameter"] / 2 - p["propeller_pins"]) / (DEFAULTS["propeller_chord"] * (DEFAULTS["propeller_diameter"] / 2 - PIN))
 
 
 def mass(params: dict):
@@ -152,6 +162,15 @@ def mass(params: dict):
     if not isinstance(of(params), dict):
         return hw.folding_propeller_mass
     return hw.folding_yoke_mass + hw.folding_blades_mass * size(params)
+
+
+def center_x(params: dict):
+    """Of the mass of the folding propeller, its blades folded [m] behind the motor's face, along the shaft."""
+    p = of(params)
+    if not isinstance(p, dict):
+        return hw.folding_propeller_x
+    hinged = hw.folding_blades_mass * size(params)  # Each blade's own center is 0.34 of its length behind its pin (feather/cad/pod.py)
+    return (hw.folding_yoke_mass * hw.folding_yoke_x + hinged * (hw.folding_pin_x + 0.34 * (p["propeller_diameter"] / 2 - p["propeller_pins"]))) / (hw.folding_yoke_mass + hinged)
 
 
 def folded_drag_area(params: dict):
