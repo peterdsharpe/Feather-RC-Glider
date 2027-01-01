@@ -42,6 +42,27 @@ def test_points_start_next_to_the_optimum(optimum):
     assert len(grid) == 25 and all(near is None or near in grid for near in grid.values())
 
 
+def test_the_shares_of_a_campaign_are_all_of_it(optimum):
+    params, settings, perf = optimum
+    shares = [sweeps.share(k, 8, params, perf, settings) for k in range(1, 9)]
+    assert sorted(sum(shares, [])) == sorted(["map", *sweeps.VALUES])
+
+
+def test_a_point_under_the_optimum_is_told():
+    row = lambda value, objective, **more: dict(value=value, objective=objective, met=True, **more)  # noqa: E731
+    optimum = row(1.0, 0.26, optimum=True)
+    assert sweeps.least(dict(LD_min=[row(0.5, 0.25), optimum]), [], optimum) is None  # Easier limits may well give less
+    assert sweeps.least(dict(LD_min=[optimum, row(1.5, 0.25)]), [], optimum)["value"] == 1.5
+    assert sweeps.least(dict(span=[row(0.5, 0.25), optimum], rib_bays=[row(0.5, 0.2), optimum]), [], optimum)["sweep"] == "span"
+
+
+def test_points_that_stopped_short_are_marked():
+    row = lambda value, objective, **more: dict(value=value, objective=objective, met=True, **more)  # noqa: E731
+    rows = [row(0.8, 0.25), row(1.0, 0.26, optimum=True), row(1.2, 0.27)]  # A longer boom may not cost anything
+    sweeps.mark_short("boom_length", rows, 5e-4)
+    assert [q.get("short") for q in rows] == [False, None, True]
+
+
 def test_the_page_has_words_for_each_sweep():
     script = (ROOT / "explorer" / "review" / "sweeps.js").read_text()
     named = re.findall(r"^    (\w+): \{ title:", script, re.M)

@@ -6,7 +6,9 @@
   const { ok, f, esc, theme, rgba, narrow, block, row, axis, base, label, plotDiv, minOf, maxOf, CONFIG } = kit;
   const D = R.sweeps;
   if (!D) return;
-  const best = D.optimum, mm = x => 1e3 * x;
+  // The objective in its own unit, and the sinks in mm/s where it is a sink; else (points) in percent of themselves
+  const best = D.optimum, mm = x => 1e3 * x, O = D.objective, ob = x => O.scale * x, asSink = O.unit === 'mm/s', SINK = asSink ? 'mm/s' : '%', UNIT = asSink ? 'mm/s' : `${O.unit}; sinks: %`;
+  const points = x => `${signed(x)} ${O.unit}`;
   const signed = (x, n = 1) => `${x < -0.5 * 10 ** -n ? '−' : x >= 0.5 * 10 ** -n ? '+' : ''}${f(Math.abs(x), n)}`;
 
   // Each choice: its axis, its values in the axis's unit, and what is held or asked. `own`: the objective itself is another one along it, so only the sinks are drawn.
@@ -31,11 +33,11 @@
     hinge: { title: 'Ruddervators’ hinge [% of the tail’s chord]', by: 100, digits: 0, say: 'held' },
     battery_capacity: { title: 'Cell [mAh]', digits: 0, say: 'held, with the climb and the height per charge asked as they are' },
     battery_eased: { title: 'Cell [mAh], no height per charge asked', digits: 0, say: 'held, with a climb of 0.5 m/s asked and no height per charge' },
-    drive: { title: 'Efficiency of motor and controller, over today’s', digits: 1, say: 'held, the current less in proportion, the cell free' },
-    height_per_charge: { title: 'Height climbed per charge, at least [m]', digits: 0, say: 'asked, the cell free' },
+    drive: { title: 'Efficiency of motor and controller, over today’s', digits: 1, say: 'held, the current less in proportion. The cell is free here, also at 1.0, from which it counts' },
+    height_per_charge: { title: 'Height climbed per charge, at least [m]', digits: 0, say: 'asked. The cell is free here, also at today’s value, from which it counts' },
     static_margin_min: { title: 'Static margin, at least [%]', by: 100, digits: 0, say: 'asked' },
     speed_margin_min: { title: 'Speed stability, at least [%]', by: 100, digits: 0, say: 'asked: the static margin along the trimmed glides' },
-    roll_control_min: { title: 'Roll control V<sub>v</sub>B, at least', digits: 3, say: 'asked' },
+    roll_control_min: { title: 'Roll control V<sub>v</sub>B, at least', digits: 3, say: 'asked', prices: true },
     turn_bank_angle: { title: 'Bank of the design turn [deg]', digits: 0, say: 'held', own: true },
     turn_sideslip: { title: 'Sideslip in the turn, at most [deg]', digits: 1, say: 'asked' },
     LD_min: { title: 'Glide ratio at every speed, at least', digits: 1, say: 'asked, up to twice the speed of least sink' },
@@ -58,51 +60,52 @@
   const rowsOf = name => D.sweeps[name] || [];
   const at = (q, name) => (SWEEPS[name].by || 1) * q.value;
   const straightOf = (q, s) => (s.smooth ? q.least_sink : q.straight);
-  // The change of each from the optimum [mm/s]
+  // The change from the optimum, of the objective (`O.unit`) and of a sink (`SINK`)
   const changes = name => {
-    const s = SWEEPS[name], rows = rowsOf(name), zero = rows.find(q => q.optimum), met = rows.filter(q => q.met);
-    return { s, rows, met, zero, of: (get, q) => mm(get(q) - get(zero)) };
+    const s = SWEEPS[name], rows = rowsOf(name), zero = rows.find(q => q.optimum), met = rows.filter(q => q.met && !q.short);
+    const sunk = (get, q) => (asSink ? mm(get(q) - get(zero)) : 100 * (get(q) / get(zero) - 1));
+    return { s, rows, met, zero, sunk, cost: q => ob(q.objective - zero.objective) };
   };
-  // Which limits got dearer from the optimum to the last point of a side that meets every limit: [name, gain of a tenth there [m/s]]
+  // Which limits got dearer from the optimum to the last point of a side that meets every limit: [name, gain of a tenth there]
   const dearer = (q, zero) => {
     const then = Object.fromEntries(zero.limits.map(([k, , g]) => [k, g || 0]));
-    return q.limits.filter(([k, , g]) => g && g > 3e-4 && g > 1.25 * (then[k] || 0)).map(([k, , g]) => [k, g - (then[k] || 0)]).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => short(k));
+    return q.limits.filter(([k, , g]) => g && ob(g) > 0.3 && g > 1.25 * (then[k] || 0)).map(([k, , g]) => [k, g - (then[k] || 0)]).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => short(k));
   };
   const note = name => {
-    const { s, met, rows, zero, of } = changes(name), i = met.indexOf(zero), x = q => f(at(q, name), s.digits);
+    const { s, met, rows, zero, sunk, cost: costs } = changes(name), i = met.indexOf(zero), x = q => f(at(q, name), s.digits);
     const side = (q, where) => {
       if (!q) return '';
-      const cost = s.own ? `glide ${signed(of(r => straightOf(r, s), q))}, turn ${signed(of(r => r.turn, q))} mm/s` : `${signed(of(r => r.objective, q))} mm/s`, more_ = dearer(q, zero);
-      return `<b>${where} ${x(q)}:</b> ${cost}${more_.length ? `; dearer there: ${list(more_)}` : ''}. `;
+      const cost = s.own ? `glide ${signed(sunk(r => straightOf(r, s), q))}, turn ${signed(sunk(r => r.turn, q))} ${SINK}` : points(costs(q)), more_ = dearer(q, zero);
+      return `<b>${where} ${x(q)}:</b> ${cost}${more_.length ? `; limits that cost more there: ${list(more_)}` : ''}. `;
     };
-    const lost = rows.filter(q => !q.met);
-    return side(i > 0 ? met[0] : null, 'At') + side(i < met.length - 1 ? met[met.length - 1] : null, 'At') + (lost.length ? `No design that meets every limit was found at ${list(lost.map(x))}.` : '');
+    const lost = rows.filter(q => !q.met), short_ = rows.filter(q => q.short);
+    return side(i > 0 ? met[0] : null, 'At') + side(i < met.length - 1 ? met[met.length - 1] : null, 'At') + (lost.length ? `No design that meets every limit was found at ${list(lost.map(x))}. ` : '') + (short_.length ? `At ${list(short_.map(x))} the optimizer stopped short: a stricter limit gave a better airplane, which meets this one too.` : '');
   };
 
   function sweep(el, name, o = {}) {
     if (name === 'wing_sweep') name = 'sweep';
     if (!SWEEPS[name] || rowsOf(name).length < 2) return;
-    const { s, rows, met, zero, of } = changes(name), t = theme(), n = narrow(), X = q => at(q, name);
+    const { s, rows, met, zero, sunk, cost } = changes(name), t = theme(), n = narrow(), X = q => at(q, name);
     const box = document.createElement('div');
     box.innerHTML = `<h3 style="margin-bottom:2px">${s.title}</h3>`;
     el.appendChild(box);
-    const LINES = [
-      ...(s.own ? [] : [['objective', q => q.objective, t.ink, 'solid', 2.6]]),
-      [s.smooth ? 'least sink' : 'glide', q => straightOf(q, s), t.a, 'solid', 1.8], ['turn', q => q.turn, t.a, 'dot', 1.8]];
-    const all = met.flatMap(q => LINES.map(([, get]) => of(get, q)));
+    const LINES = [ // [what, its change, itself in words, color, dash, width]
+      ...(s.own ? [] : [['objective', cost, q => `${f(ob(q.objective), 1)} ${O.unit}`, t.ink, 'solid', 2.6]]),
+      ...[[s.smooth ? 'least sink' : 'glide', q => straightOf(q, s), 'solid'], ['turn', q => q.turn, 'dot']].map(([what, get, dash]) => [what, q => sunk(get, q), q => `${f(mm(get(q)), 1)} mm/s`, t.a, dash, 1.8])];
+    const all = met.flatMap(q => LINES.map(([, get]) => get(q)));
     const lo = Math.min(-0.5, minOf(all)), hi = Math.max(1, maxOf(all)), pad = 0.1 * (hi - lo), Y = [lo - pad, hi + (rows.length > met.length ? 2.6 : 1) * pad];
     const xs = rows.map(X), x0 = minOf(xs), x1 = maxOf(xs), dx = x1 - x0;
-    const traces = LINES.map(([what, get, color, dash, width]) => ({
-      type: 'scatter', mode: 'lines+markers', x: met.map(X), y: met.map(q => of(get, q)), line: { color, width, dash }, marker: { color, size: met.map(q => (q === zero ? 9 : 5)) },
-      customdata: met.map(q => `${f(X(q), s.digits)}: ${what} ${f(mm(get(q)), 1)} mm/s<br>${f(1e3 * q.mass, 1)} g, span ${f(q.span, 2)} m, area ${f(100 * q.wing_area, 1)} dm²<br>${q.limits.filter(r => r[2]).slice(0, 4).map(r => `${short(r[0])}: ${f(mm(r[2]), 1)}`).join('<br>')}`),
+    const traces = LINES.map(([what, get, say, color, dash, width]) => ({
+      type: 'scatter', mode: 'lines+markers', x: met.map(X), y: met.map(get), line: { color, width, dash }, marker: { color, size: met.map(q => (q === zero ? 9 : 5)) },
+      customdata: met.map(q => `${f(X(q), s.digits)}: ${what} ${say(q)}<br>${f(1e3 * q.mass, 1)} g, span ${f(q.span, 2)} m, area ${f(100 * q.wing_area, 1)} dm²<br>${q.limits.filter(r => r[2]).slice(0, 4).map(r => `${short(r[0])}: ${f(ob(r[2]), 1)}`).join('<br>')}`),
       hovertemplate: '%{customdata}<extra></extra>',
     }));
-    const lost = rows.filter(q => !q.met);
-    if (lost.length) traces.push({ type: 'scatter', mode: 'markers', x: lost.map(X), y: lost.map(() => hi + 1.5 * pad), marker: { symbol: 'circle-open', size: 10, color: t.b, line: { width: 2, color: t.b } }, customdata: lost.map(q => `${f(X(q), s.digits)}: no design meets every limit<br>the nearest misses one by ${q.violation > 0.1 ? f(q.violation, 1) : q.violation.toPrecision(1)}`), hovertemplate: '%{customdata}<extra></extra>' });
+    const lost = rows.filter(q => !met.includes(q)), why = q => (q.short ? 'the optimizer stopped short' : `no design meets every limit<br>the nearest misses one by ${q.violation > 0.1 ? f(q.violation, 1) : q.violation.toPrecision(1)}`), shade = lost.map(q => (q.short ? t.ink3 : t.b));
+    if (lost.length) traces.push({ type: 'scatter', mode: 'markers', x: lost.map(X), y: lost.map(() => hi + 1.5 * pad), marker: { symbol: 'circle-open', size: 10, color: shade, line: { width: 2, color: shade } }, customdata: lost.map(q => `${f(X(q), s.digits)}: ${why(q)}`), hovertemplate: '%{customdata}<extra></extra>' });
     // The lines' names at the end where they stand farther apart, none over another
-    const ends = [met[0], met[met.length - 1]], spread = q => Math.abs(of(LINES[LINES.length - 1][1], q) - of(LINES[0][1], q)), right = spread(ends[1]) >= spread(ends[0]);
+    const ends = [met[0], met[met.length - 1]], spread = q => Math.abs(LINES[LINES.length - 1][1](q) - LINES[0][1](q)), right = spread(ends[1]) >= spread(ends[0]);
     const end = right ? ends[1] : ends[0], height = o.height || (n ? 210 : 230), gap = (Y[1] - Y[0]) * 15 / (height - 70);
-    const names = LINES.map(([what, get, color]) => ({ what, color, y: of(get, end) })).sort((a, b) => a.y - b.y);
+    const names = LINES.map(([what, get, , color]) => ({ what, color, y: get(end) })).sort((a, b) => a.y - b.y);
     for (let k = 1; k < names.length; k++) names[k].y = Math.max(names[k].y, names[k - 1].y + gap);
     const over = Math.max(0, names[names.length - 1].y - Y[1] + gap / 2);
     names.forEach(q => { q.y -= over; });
@@ -110,7 +113,7 @@
     Plotly.react(plotDiv(box), traces, base(t, {
       height, margin: { l: 50, r: 8, t: 8, b: 30 },
       xaxis: axis(t, null, { range: [x0 - (right ? 0.05 * dx : room), x1 + (right ? room : 0.05 * dx)]}),
-      yaxis: axis(t, null, { range: Y, zeroline: true, title: { text: 'Change [mm/s]', standoff: 4, font: { color: t.ink2, size: 12 } } }),
+      yaxis: axis(t, null, { range: Y, zeroline: true, title: { text: `Change [${UNIT}]`, standoff: 4, font: { color: t.ink2, size: 12 } } }),
       shapes: [{ type: 'line', x0: X(zero), x1: X(zero), y0: 0, y1: 1, yref: 'paper', line: { color: t.ctx, width: 1, dash: 'dot' } }, ...(ok(built) ? [{ type: 'line', x0: built * (s.by || 1), x1: built * (s.by || 1), y0: 0, y1: 1, yref: 'paper', line: { color: t.b, width: 1, dash: 'dash' } }] : [])],
       annotations: [...names.map(q => label(X(end), q.y, q.what, q.color, { xanchor: right ? 'left' : 'right', xshift: right ? 8 : -8 })),
         ...(ok(built) ? [label(built * (s.by || 1), 1, 'built', t.b, { yref: 'paper', yanchor: 'top', xanchor: built > zero.value ? 'left' : 'right', xshift: built > zero.value ? 3 : -3 })] : [])],
@@ -119,15 +122,15 @@
     if (s.prices || o.prices) prices(box, name);
   }
 
-  // What each limit costs along a sweep: the gain of easing it by a tenth [mm/s], by the optimizer's multipliers
+  // What each limit costs along a sweep: the gain of easing it by a tenth, by the optimizer's multipliers
   function prices(box, name) {
     const { s, met, zero } = changes(name), t = theme(), n = narrow(), x = met.map(q => at(q, name)), colors = [t.ink, t.a, t.b, t.ink2, rgba(t.a, 0.6)], dashes = ['solid', 'solid', 'solid', 'dash', 'dash'];
-    const gain = (q, k) => mm((q.limits.find(r => r[0] === k) || [0, 0, 0])[2] || 0), names = [...new Set(met.flatMap(q => q.limits.map(r => r[0])))];
+    const gain = (q, k) => ob((q.limits.find(r => r[0] === k) || [0, 0, 0])[2] || 0), names = [...new Set(met.flatMap(q => q.limits.map(r => r[0])))];
     const top = names.map(k => [k, maxOf(met.map(q => gain(q, k))) - minOf(met.map(q => gain(q, k)))]).sort((a, b) => b[1] - a[1]).slice(0, n ? 4 : 5).filter(q => q[1] > 0.5).map(q => q[0]);
     if (met.length < 3 || !top.length) return;
-    box.insertAdjacentHTML('beforeend', '<p style="margin:6px 0 0"><b>What easing each limit by a tenth would gain [mm/s]</b></p>');
+    box.insertAdjacentHTML('beforeend', `<p style="margin:6px 0 0"><b>What easing each limit by a tenth would gain [${O.unit}]</b></p>`);
     const lines = top.map((k, i) => ({ k, xs: x, ys: met.map(q => gain(q, k)), text: short(k), color: colors[i] }));
-    kit.chart(plotDiv(box), { panels: [{ traces: lines.map((q, i) => ({ type: 'scatter', mode: 'lines+markers', x, y: q.ys, line: { color: q.color, width: 1.8, dash: dashes[i] }, marker: { size: 4, color: q.color }, hovertemplate: `${q.text}: %{y:.1f} mm/s<extra></extra>` })), labels: lines, y: { rangemode: 'tozero' }, shapes: [kit.vline(at(zero, name), t.ctx)] }], panelPx: n ? 150 : 160, mr: n ? 120 : 170, mt: 8, mb: 30 });
+    kit.chart(plotDiv(box), { panels: [{ traces: lines.map((q, i) => ({ type: 'scatter', mode: 'lines+markers', x, y: q.ys, line: { color: q.color, width: 1.8, dash: dashes[i] }, marker: { size: 4, color: q.color }, hovertemplate: `${q.text}: %{y:.1f} ${O.unit}<extra></extra>` })), labels: lines, y: { rangemode: 'tozero' }, shapes: [kit.vline(at(zero, name), t.ctx)] }], panelPx: n ? 150 : 160, mr: n ? 165 : 185, mt: 8, mb: 30 });
   }
 
   const GROUPS = [
@@ -137,20 +140,29 @@
     ['What is asked of its flight', ['static_margin_min', 'speed_margin_min', 'roll_control_min', 'LD_min', 'turn_sideslip', 'divergence']],
     ['The objective', ['turn_weight', 'turn_bank_angle', 'n_crit']],
   ];
+  // How far apart the starts of one point end: of the points with more than one that meet every limit, the median and the largest distance from the best
+  const scatter = () => {
+    const apart = Object.values(D.sweeps).flat().filter(q => q.met && q.others).map(q => maxOf((q.others || []).filter(r => r[1] < 5e-3).map(r => ob(r[0] - q.objective)).concat(-1))).filter(x => x >= 0).sort((a, b) => a - b);
+    return apart.length < 5 ? '' : `Each point has up to three starts, and the best is shown. They end ${f(apart[Math.floor(apart.length / 2)], 1)} ${O.unit} apart in the median and ${f(apart[Math.floor(0.9 * apart.length)], 1)} or less in nine of ten, so steps of that size mean nothing.`;
+  };
+  const under = () => {
+    const q = D.least, s = q && SWEEPS[q.sweep];
+    return q && ob(best.objective - q.objective) > 0.3 ? ` The optimum is not quite the least: the best design found that keeps all its limits is ${f(ob(best.objective - q.objective), 1)} ${O.unit} under it${s ? ` (${s.title.replace(/ \[.*/, '').replace(/^./, c => c.toLowerCase())} ${f((s.by || 1) * q.value, s.digits)})` : ''}. So a gain of that size on one side of a curve can be the optimizer’s and not the choice’s.` : '';
+  };
   const GRID = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:18px 30px';
-  const READ = `Each point is a whole airplane, optimized again with one choice held at another value. Zero is the optimum. Black: the objective, which is half the mean sink of the straight glides and half that of the design turn, with ${f(1e3 * L.hours_weight || 1, 0)} mm/s for each hour of work on the wing and 0.7 mm/s for each 10 cm of span. Blue: the glides (solid) and the turn (dotted). An open circle: no design that meets every limit was found. Two starts of one point end up to about 1 mm/s apart, so smaller steps mean nothing.`;
+const READ = `Each point is a whole airplane, optimized again with one choice held at another value. Zero is the optimum. Black: the objective [${O.unit}], ${list(O.terms)}. Blue: the glides (solid) and the turn (dotted)${asSink ? '' : ', in percent of the optimum’s sink'}. An open circle: no design that meets every limit was found (orange), or the optimizer stopped short of one that is known to do better (gray). ${scatter()}${under()}`;
 
   // The sink over span and wing area, both held
   function sizeMap(el) {
     const pts = D.grid.filter(q => q.met), t = theme(), n = narrow();
-    if (pts.length < 8) return;
+    if (pts.length < 4) return;
     const u = (a => a.filter((x, k) => a.indexOf(x) === k).sort((x, y) => x - y)), xs = u(D.grid.map(q => q.value[0])), ys = u(D.grid.map(q => q.value[1]));
-    const cost = q => mm(q.objective - best.objective), find = (b, S) => pts.find(q => q.value[0] === b && q.value[1] === S);
+    const cost = q => ob(q.objective - best.objective), find = (b, S) => pts.find(q => q.value[0] === b && q.value[1] === S);
     const z = ys.map(S => xs.map(b => { const q = find(b, S); return q ? cost(q) : null; })), lost = D.grid.filter(q => !q.met);
     const ratios = [5, 7, 9, 12, 15], b0 = xs[0], b1 = xs[xs.length - 1], S0 = 100 * ys[0], S1 = 100 * ys[ys.length - 1], pad = [0.06 * (b1 - b0), 0.08 * (S1 - S0)];
     const curve = AR => { const b = Array.from({ length: 60 }, (_, k) => b0 - pad[0] + k / 59 * (b1 - b0 + 2 * pad[0])); return { b, S: b.map(x => 100 * x * x / AR) }; };
     Plotly.react(plotDiv(el), [
-      { type: 'contour', x: xs, y: ys.map(S => 100 * S), z, colorscale: [[0, rgba(t.a, 0.34)], [1, rgba(t.a, 0.02)]], contours: { start: 2, end: 60, size: n ? 8 : 4, coloring: 'fill', showlines: true }, line: { color: rgba(t.a, 0.5), width: 1, smoothing: 0.6 }, showscale: false, hoverinfo: 'skip', connectgaps: false },
+      ...(pts.length < 0.7 * D.grid.length || D.grid.length < 15 ? [] : [{ type: 'contour', x: xs, y: ys.map(S => 100 * S), z, colorscale: [[0, rgba(t.a, 0.34)], [1, rgba(t.a, 0.02)]], contours: { start: 2, end: 60, size: n ? 8 : 4, coloring: 'fill', showlines: true }, line: { color: rgba(t.a, 0.5), width: 1, smoothing: 0.6 }, showscale: false, hoverinfo: 'skip', connectgaps: false }]),
       ...ratios.map(AR => ({ type: 'scatter', mode: 'lines', x: curve(AR).b, y: curve(AR).S, line: { color: t.ctx, width: 1, dash: 'dot' }, hoverinfo: 'skip' })),
       { type: 'scatter', mode: 'markers+text', x: pts.map(q => q.value[0]), y: pts.map(q => 100 * q.value[1]), text: pts.map(q => signed(cost(q), 0)), textposition: 'top center', textfont: { color: t.ink, size: n ? 11 : 13 }, marker: { size: 6, color: t.ink2 }, cliponaxis: false,
         customdata: pts.map(q => `span ${f(q.value[0], 2)} m, area ${f(100 * q.value[1], 1)} dm², aspect ratio ${f(q.wing_aspect_ratio, 1)}<br>glides ${f(mm(q.straight), 0)}, turn ${f(mm(q.turn), 0)} mm/s, ${f(1e3 * q.mass, 0)} g, C<sub>L</sub> ${f(q.CL, 2)}<br>dearest: ${q.limits.filter(r => r[2]).slice(0, 3).map(r => short(r[0])).join(', ')}`), hovertemplate: '%{customdata}<extra></extra>' },
@@ -195,17 +207,17 @@
 
   function slopes(el) {
     const rows = [['roll_control_min', 'roll_control', 0.01, 'for each 0.01'], ['static_margin_min', 'static_margin', 0.01, 'for each 1% of the chord'], ['boom_length', 'boom_length', 0.01, 'for each 10 mm'], ['LD_min', 'LD', 0.1, 'for each 0.1'], ['speed_margin_min', 'speed_margin', 0.01, 'for each 1%'], ['vtail_aspect_ratio', 'vtail_aspect_ratio_max', 1 / L.vtail_aspect_ratio_2023, 'for each 1 of the aspect ratio']].map(([name, k, step, text]) => {
-      const met = rowsOf(name).filter(q => q.met), i = met.findIndex(q => q.optimum), limit = best.limits.find(q => q[0] === k);
-      if (i < 1 || i > met.length - 2 || !limit) return null;
-      const side = (a, b) => mm(Math.abs(b.objective - a.objective) / Math.abs(b.value - a.value)) * step;
-      return row([upper(short(k)), f(mm(limit[1]) * step, 2), f(side(met[i - 1], met[i]), 2), f(side(met[i], met[i + 1]), 2), text]);
+      const met = changes(name).met, i = met.findIndex(q => q.optimum), limit = best.limits.find(q => q[0] === k);
+      if (met.length < 3 || i < 0 || !limit) return null;
+      const side = (a, b) => ob(Math.sign(k.includes('max') || k === 'boom_length' ? -1 : 1) * (b.objective - a.objective) / Math.abs(b.value - a.value)) * step;
+      return row([upper(short(k)), f(ob(limit[1]) * step, 2), i ? minus(side(met[i - 1], met[i]), 2) : '', i < met.length - 1 ? minus(side(met[i], met[i + 1]), 2) : '', text]);
     }).filter(Boolean);
-    if (rows.length) block(el, `<h3>The optimizer’s slopes against the sweeps</h3><p>At an optimum each limit has a Lagrange multiplier: what the objective would gain if the limit were a little easier. The sweeps check them: the step from the optimum to the next point below, and to the next above.</p>${table(['Limit', num('Multiplier [mm/s]'), num('Sweep, below [mm/s]'), num('Sweep, above [mm/s]'), 'Unit'], rows)}`);
+    if (rows.length) block(el, `<h3>The optimizer’s slopes against the sweeps</h3><p>At an optimum each limit has a Lagrange multiplier: what the objective would gain if the limit were a little easier. The sweeps check them: the step from the optimum to the next point below, and to the next above.</p>${table(['Limit', num(`Multiplier [${O.unit}]`), num(`Sweep, below [${O.unit}]`), num(`Sweep, above [${O.unit}]`), 'Unit'], rows)}`);
   }
 
   const all = el => {
     block(el, `<p>${READ}</p>`);
-    if (D.grid.length) block(el, '<h3 id="span-and-area">The wing’s size: what other spans and areas cost [mm/s]</h3>', div => {
+    if (D.grid.filter(q => q.met).length > 3) block(el, '<h3 id="span-and-area">The wing’s size: what other spans and areas cost [' + O.unit + ']</h3>', div => {
       sizeMap(div);
       div.insertAdjacentHTML('beforeend', `<p class="meta">Each dot is an airplane with that span b and area S, all else optimized again, and the change of the objective from the optimum. Dotted: equal aspect ratios b²/S, b along the wing.</p>`);
     });
