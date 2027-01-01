@@ -27,6 +27,7 @@ WING_PARTS = ("Bench tests", "Trial pieces", "Jig", "D-box and ribs", "Joining t
 PARTS = (*WING_PARTS, "Pod and boom", "Tail, hinges and horns", "Linkage", "Balance, then glue the wing's mount", "First flight")  # Of the build, in their order: the linkage before the balance, for it weighs behind the CG
 WIND = 0.5  # Of the glide's speed, the most for a first flight (judged: it always makes headway home, and a gust as strong leaves it under the fastest glide checked)
 HAND = 1.8  # [m] Over the ground, of a launch (judged)
+CLIMBED = 10.0  # [m] From which the throttle is opened beyond the first power's (judged: a fall from a closed throttle takes some 3 m)
 LOW_RATE = (15.0, 5.0)  # [deg] Of the elevator, up and down, for the first flights (judged: a 25 deg turn asks some 14 up from the trim at 3 m/s; full up can buckle the D-box above `gentle`, and much down with the motor on dives)
 MIX_STEP = 0.5  # [deg] By which the throttle's mix is changed in flight, and the most that it may be raised (the simulator: near the ground 2.5 deg comes down where 1 deg climbs away, 2027-01-01)
 MARKS = 10.0  # [m] Between the two marks that the first glides are timed over (judged: the glide from the hand is some 23 m, its first 8 m not yet steady)
@@ -667,7 +668,7 @@ def _mix(params, hands_off=None) -> list:
         return []
     m = hands_off["mix"]
     return [f"Mix the throttle to the elevator, trailing edges down (out of the V), in proportion: {m['elevator']:g} deg at {m['throttle']:.0%} throttle, and never over {m['elevator'] + MIX_STEP:g}. With more, and a glide trimmed too fast, it dives into the ground in the simulator.",
-            "The spinner off, open the throttle. Pass: both ruddervators go down by that, by the card, and come back."]
+            f"Spinner and both blades off, low rate on: open to {m['throttle']:.0%}. Pass: both ruddervators go down by that, by the card, and come back. Mark {hands_off['first']['throttle']:.0%} and {m['throttle']:.0%} beside the throttle's stick."]
 
 
 def _propeller(params, sheets) -> list:
@@ -687,6 +688,7 @@ def _first_flight(params, perf, hands_off=None) -> list:
     out = [
         "Range check, outdoors, the antenna standing as installed, the transmitter in its range-check mode at its manual's distance. Turn the airplane every way, then again with the motor running. Pass: no servo stutters.",
         "Failsafe: hold it by its mount, the motor running slowly, and switch the transmitter off. Pass: the motor stops, and stays off. If not, bind again with the throttle closed.",
+        *(["Low rate on, for all of this part."] if hands_off else []),
         "Controls, seen from behind, moved at the transmitter. Pass: stick back, both trailing edges up; stick right, the right one down, the left one up; at rest, both at the glide's trim.",
         f"CG once more, with the cell that flies. Pass: {x:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g}.",
     ]
@@ -696,26 +698,30 @@ def _first_flight(params, perf, hands_off=None) -> list:
     speed, reach, clicks = first["speed"], HAND * first["LD"], max(1, round(1.0 / trim_clicks(params, perf)["step"]))
     slow, quick = (MARKS / (k * speed) for k in (0.93, 1.07))
     pull = f" Full up elevator: until the wing has flown, only under {lim['gentle']:.1f}, where the D-box's sheet stays flat; over {lim['maneuvering']:.1f}, never, and calm air only." if np.isfinite(lim["maneuvering"]) else ""
-    mix, gusts = (hands_off or {}).get("mix"), " or in 4 m/s of wind" if hands_off and not hands_off["climb60"]["wind_4"][0] else ""
+    mix, power, gusts = (hands_off or {}).get("mix"), (hands_off or {}).get("first"), " or in 4 m/s of wind" if hands_off and not hands_off["climb60"]["wind_4"][0] else ""
     return out + [
         f"Wait for calm air, over long grass: smoke drifts, leaves hang still. Pass: wind at most {WIND * speed:.1f} m/s, half the glide's speed (judged).",
         f"Set two marks {MARKS:.0f} m apart, the first {MARKS - 2:.0f} m ahead of you, and film the glides from the side with a phone. In still air {MARKS / speed:.1f} s between them is {speed:.1f} m/s.",
         f"Launch into the wind by the mount, motor off, wings level, nose slightly down: push, no throw. Run at {speed:.1f} m/s in a calm, {(1 - WIND) * speed:.1f} in the most wind. Pass: it lands about {reach:.0f} m ahead, {(1 - WIND) * reach:.0f} in that wind.",
-        f"Trim it for {speed:.1f} m/s, {clicks} clicks a launch: down if it is slow or stalls, up if it is fast or dives. Pass: {quick:.1f} to {slow:.1f} s between the marks, twice, in still air. Past {3 * clicks} clicks, look for a wrong CG or a twist.",
+        f"Trim it for {speed:.1f} m/s. Time it only when smoke rises straight up, one glide each way, and average the two. Pass: {quick:.1f} to {slow:.1f} s between the marks, twice.",
+        f"Slow, or it stalls: {clicks} clicks down. Fast, or it dives, or it lands before the second mark: {clicks} up. Past {3 * clicks} clicks, look for a wrong CG or a twist.",
         "Turn it, from the same launch: a third of the rudder, and a little up elevator. Pass: it banks gently, and comes level once you let go. If it does not turn, or steepens by itself, look for a twist.",
-        "If it mushes, or a wing drops: throttle closed, rudder centered, the stick a little forward. Once it flies, pull gently, never full.",
+        "In a glide, if it mushes or a wing drops: rudder centered, the stick a little forward. Once it flies, pull gently, never full.",
         "Land it straight into the wind, motor off, wings level, at this trim, into long grass. Do not hold it off.",
         f"The limits: first flights at most {lim['checked']:.1f} m/s; never over {lim['never']:.1f}, or what the D-box's twist test allows.{pull} Nothing on board measures speed.",
         *([] if params.get("motor_down") is None else [
-            *([f"First power, only with the glide timed so: the same launch, nose level, the motor already at {hands_off['first']['throttle']:.0%} as it leaves the hand, nobody beside the propeller. Pass: it climbs away, its nose at most {5 * np.ceil(hands_off['first']['peak'] / 5):.0f} deg up.",
+            *([f"Learn this before any power. Nose high and slow: let go of the stick, leave the throttle. Nose down and faster: throttle closed at once, pull gently, never full, land, and take {MIX_STEP:g} deg off the mix.",
+               f"First power, only with the glide timed so: the same launch, nose level, the motor already at {power['throttle']:.0%} as it leaves the hand, nobody beside the propeller. Pass: it climbs away, its nose at most {5 * np.ceil(power['peak'] / 5):.0f} deg up.",
                "Leave the motor on for 5 s at least, unless it dives: closed sooner, it has no height to glide from. Then close it over 2 s, and land.",
-               f"From 10 m up, open to {mix['throttle']:.0%} over 5 s, the stick let go. Pass: the nose rises to 25 to 45 deg and settles near {5 * round(mix['nose'] / 5)}, in a wide circle. Land after 20 s, and feel how warm the motor is.",
-               f"The nose goes past 45 deg: {MIX_STEP:g} deg more mix, {mix['elevator'] + MIX_STEP:g} at most. It does not rise, or the speed builds up: throttle closed, pull gently, never full, and take {MIX_STEP:g} deg off."] if mix else []),
-            "To climb straight, hold the wings level with the rudder" + (f", and ease the stick forward too, by {hands_off['climb60']['elevator'] - hands_off['fast']['elevator'] - mix['elevator']:.1f} deg at most: by the rudder alone it stalls" if mix else "") + ". Only if that takes much rudder, and it glides straight, shim the motor.",
+               f"Next flight, leave {power['throttle']:.0%} on for some {5 * round(4 * CLIMBED / power['rise_20s']):.0f} s, to {CLIMBED:.0f} m. It circles by itself. Steer with a third of the rudder at most, and bank no more than 20 deg.",
+               f"There, open to {mix['throttle']:.0%} over 5 s, the stick let go. Pass: the nose rises to {5 * np.ceil(mix['peak'] / 5):.0f} deg at most, and settles near {5 * round(mix['nose'] / 5)}. Past that: land, then {MIX_STEP:g} deg more mix, {mix['elevator'] + MIX_STEP:g} at most.",
+               "After 20 s close it over 2 s. It glides for a minute or more: wide turns, the last 5 m straight into the wind. Feel how warm the motor is before the next climb.",
+               f"To climb straight, hold the wings level with the rudder, and ease the stick forward: a third of its low-rate travel, with {mix['elevator']:g} deg of mix never over half. By the rudder alone it stalls. Speed builds: let go."] if mix else []),
             f"Climb at 60% throttle. At full power{gusts} it does not hold itself: let go, it goes over, or past its top speed within seconds.",
-            f"The shim: spinner off, the plate's two screws out, the {pod.shims[0]:g} deg wedge behind the plate, the motor's leads through its gap, its thick side (notched) on the side it turns to, and the same screws back.",
-            f"Fly it again. Still much rudder: the {pod.shims[-1]:g} deg shim."]),
-        f"Later, high up and in calm air, trim up 2 clicks at a time for the least sink, at about {perf['speed']:.1f} m/s. It mushes: 4 clicks down. In wind go back to {speed:.1f} m/s: slower, gusts stall it.",
+            f"Only if a straight climb takes much rudder, and it glides straight, shim the motor: the {pod.shims[0]:g} deg wedge, its thick side (notched) on the side it turns to. Still much rudder: the {pod.shims[-1]:g} deg one.",
+            "For that, the spinner off, the plate's two screws out, the wedge behind the plate, the motor's leads through its gap, and the same screws back."]),
+        f"Write down the clicks for {speed:.1f} m/s. Later, high up, motor off, in calm air: trim up 2 clicks at a time for the least sink, near {perf['speed']:.1f} m/s. It mushes: 4 down.",
+        f"Back to {speed:.1f} m/s before any power, and in wind: at least sink gusts stall it, and the motor lifts its nose too far.",
     ]
 
 
