@@ -84,12 +84,15 @@ def test_page_margins_are_the_optimizers(ends):
 
 
 def test_wing_a_starts_from_the_saved_design():
-    """What optimize.py solves first, `WING_A` with the riblets' spacing free, starts from the saved design as it was saved, its requirements
-    met; and the settings of its last stage are those the saved design was solved with."""
-    start = DESIGNS / "feather.json"
+    """What optimize.py solves first, `WING_A` with the riblets' spacing free, starts from the saved optimum as it was saved, its requirements
+    met; and the settings of its last stage are those the saved optimum was solved with. The design to build is that one, its body moved."""
+    start = DESIGNS / "feather_solved.json"
     params, guess = d.load_params(start), json.loads(start.with_suffix(".performance.json").read_text())
     stocked, settings = optimize.of_stock(params, optimize.WING_A)
     assert stocked == params  # Already of whole riblets and a core that is sold
+    built = d.load_params(DESIGNS / "feather.json")
+    for key, value in optimize.body_forward(params, optimize.BODY_FORWARD).items():
+        assert value == built[key] if isinstance(value, (str, bool, dict)) or value is None else onp.allclose(value, built[key]), key
     saved = json.loads(start.with_suffix(".settings.json").read_text())
     assert d.Settings(**{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items()}) == settings
     opti, design, outputs = d._problem(optimize.WING_A, params, free=True, guess=guess)

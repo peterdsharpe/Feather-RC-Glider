@@ -480,7 +480,7 @@ def test_build_sequence(name):
     # The wing moved aft by the slide, all else in place: the CG relative to the wing, by the model's own masses
     masses = d.make_design(params).mass_props
     wing = sum(float(m.mass) for k, m in masses.items() if k.startswith("wing_"))
-    assert 1 - b["per_slide"] == pytest.approx(wing / sum(float(m.mass) for m in masses.values()), abs=0.06)  # Its glue too
+    assert 0.02 < 1 - b["per_slide"] - wing / sum(float(m.mass) for m in masses.values()) < 0.13  # Its glue and its mount go with it
     assert all(f"{b['x']:.1f} mm aft of the root's leading edge" in text[at(w)] for w in ("Slide the mount, wing and all", "CG once more"))
     assert all(f"{x:.0f}" in text[at("Glue the guides on the boom")] for x in tail.guide_distances(params)) and "loose" not in text[at("Glue the guides on the boom")]
     # The joint is proved at the limit load's moment, and a trial joint breaks above the ultimate moment times the fitting factor
