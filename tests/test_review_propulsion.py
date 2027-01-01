@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from feather import blades
 from feather import design as d
 from feather import hardware as hw
 from feather.analysis import mission
@@ -16,9 +17,10 @@ DESIGNS = Path(__file__).parents[1] / "designs"
 @pytest.fixture(scope="module")
 def given():
     """The design, and a page of it whose climbs have a plain drag, not AeroBuildup's: quick, and as consistent."""
-    params, perf = d.load_params(DESIGNS / "feather.json"), json.loads((DESIGNS / "feather.performance.json").read_text())
+    small = dict(propeller_diameter=4.7 * 0.0254, propeller_pitch=2.4 * 0.0254, propeller_chord=13e-3)
+    params, perf = {**d.load_params(DESIGNS / "feather.json"), **small}, json.loads((DESIGNS / "feather.performance.json").read_text())
     mass, throttle, speed = perf["mass"], [1.0, 0.8, 0.6, 0.4], np.linspace(2.2, 6.0, 20)
-    power = mission.powertrain(np.array(throttle)[:, None], speed[None, :], battery_resistance=hw.battery(params)["resistance"], folding=True)
+    power = mission.powertrain(np.array(throttle)[:, None], speed[None, :], battery_resistance=hw.battery(params)["resistance"], folding=blades.of(params))
     drag = np.broadcast_to(0.006 * speed**2, power["thrust"].shape)
     rate = (power["thrust"] - drag) * speed / (mass * hw.g)
 
@@ -56,6 +58,18 @@ def test_motor_and_propeller_meet_where_the_climb_is(data):
         run = data["climbs"][k]
         for torque in (data["motors"][k]["torque"], data["flights"][flight]["torque"]):
             assert np.interp(run["rpm"], data["rpm"], torque) == pytest.approx(run["torque"], rel=5e-3)
+
+
+def test_the_chosen_blades_are_on_the_chart_as_the_design_flies_them(data):
+    """The design's own blades among those on sale climb as the design does; 4.7 in at a low pitch beats 5.5 in, and molded blades beat printed ones at every diameter."""
+    q, now = {b["key"]: b for b in data["choices"]["blades"]}, data["drives"][0]
+    assert q["cam"]["full"]["ascent"] == pytest.approx(now["ascent"], rel=1e-6) and q["cam"]["full"]["climb_rate"] == pytest.approx(now["climb_rate"], rel=1e-6)
+    assert q["cam"]["full"]["ascent"] > 1.1 * q["hyperflight"]["full"]["ascent"] and q["flatter"]["full"]["ascent"] > q["haoye"]["full"]["ascent"]
+    assert all(b["high"]["ascent"] >= b["full"]["ascent"] for b in q.values())
+    for molded, printed in zip(*(data["choices"]["lines"][k] for k in ("molded", "printed"))):
+        assert molded["ascent"] > printed["ascent"] and molded["climb_rate"] > printed["climb_rate"] - 0.02
+    assert review.flatter(4.5, 3.0, 0.0) == pytest.approx(3.0) and 2.3 < review.flatter(4.5, 3.0, 3.0) < 2.5
+    assert data["propeller"]["sold"][0]["shops"][0]["url"].startswith("https://")
 
 
 def test_a_gear_is_a_motor_of_a_lower_kv():

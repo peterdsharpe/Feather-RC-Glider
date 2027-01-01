@@ -6,6 +6,7 @@ import re
 
 import numpy as np
 
+from feather import blades
 from feather import design as d
 from feather import geometry as geo
 from feather import hardware as hw
@@ -54,6 +55,10 @@ def _texts(params: dict, page: dict) -> dict:
     carbon = (0.10, f"The strip’s sellers list {1e3 * strip['mass_per_length']:.1f} g/m; its section at {hw.carbon_density:.0f} kg/m³ would weigh {100 * by_strip:.0f}% more. Spar caps and trailing edge are of the same strip (judged)", "strip")
     foamed = (0.15, f"Foamed filament prints at {hw.lw_pla_density:.0f} kg/m³ at its lightest, and heavier if the nozzle is cooler, so the error is more likely upward. All foamed prints share it (judged)", "foamed prints")
     sheet = f"the sheet’s volume at {hw.balsa_density:.0f} kg/m³ (6 lb/ft³, light rib stock)"
+    from feather.cad import pod
+
+    inches, bought, hinged = pod.in_inches(params), pod.blades_to_buy(params), float(hw.folding_blades_mass * blades.size(params))
+    named = f" ({bought[0]['name'].rpartition(' in')[0].replace(' x ', ' × ')} in)" if bought else ""
     skin = hw.vtail_skins[params["vtail_skin"]] if params.get("vtail_skin") else dict(areal_density=0)
     shell = hw.pod_shell_thickness
     return {
@@ -73,7 +78,8 @@ def _texts(params: dict, page: dict) -> dict:
         "battery": (f"One lithium-polymer cell (1S) of {battery['capacity'] / 3.6:.0f} mAh, about {' × '.join(f'{1e3 * q:.0f}' for q in battery['size'])} mm. Several makers sell this size.", "maker’s figure", "A straight line through the listed or weighed masses of 26 cells of 100 to 600 mAh: 0.64 g, and 24.7 g for each Ah", None, 0.71e-3 / mass["battery"], "The scatter of those cells about the line (root mean square). Weigh the cell before you buy a second", None),
         "motor": (f"Happymodel EX1103, a brushless motor of {hw.motor_kv} rpm/V, {1e3 * hw.motor_diameter:.1f} mm across and {1e3 * hw.motor_length:.0f} mm long with its shaft. It drives the propeller directly. Its resistance, with the controller and the leads, is taken as {hw.motor_resistance} Ω.", "weighed", "Weighed, with its three wires", BUZZARD, 0.05e-3 / mass["motor"], "The scale’s last digit, and how long the wires are cut (judged)", None),
         "motor_bolts": ("Four M2 × 4 pan-head screws of steel that hold the motor on its plate.", "weighed", "Weighed: 0.075 g each", None, 0.05, "Another make’s heads (judged)", None),
-        "propeller": ("HyperFlight folding blades, 5.5 × 3.3 in, in a 25.5 mm spinner, on a printed hub on the motor’s shaft. The blades fold back in the glide.", "maker’s figure", "HyperFlight’s 4.2 g for spinner and blades; the hub with its two screws, 0.5 g, is judged", None, 0.06, "The hub is not weighed", None),
+        "propeller": (f"Two folding blades, {inches[0]:.3g} × {inches[1]:.3g} in{named}, on steel pins in one print that is spinner, yoke and hub, glued on the motor’s shaft. The blades fold back in the glide.", "judged",
+                      f"The blades’ {1e3 * hinged:.1f} g are HyperFlight’s listed 1.8 g for a pair of 5.5 × 3.3 in, in proportion to the area, as no seller gives a smaller pair’s mass; the print, its pins and its glue are computed", None, 0.10, "A moulded pair this small may weigh a few tenths of a gram more or less. Weigh it", None),
         "pod": ("What holds the motor, the electronics and the wing on the boom, and the wires between them. Five prints: the motor’s plate and its mount, the tray for the brick and the cell, the pylon under the wing, and the block inside the wing that the pylon is screwed to.", "computed", f"An earlier set of prints, with {1e3 * hw.mounts_growth_mass:.1f} g for a taller pylon and its block, a slot for this cell, and 0.85 g of wires and plugs (judged)", None, *foamed),
         "pod_shell": (f"The printed fairing round the motor’s mount, the brick and the cell, in foamed PLA, {mm(shell, 1)} thick, in two halves with a tail cone and a hatch below.", "computed", f"Its outer area times {mm(shell, 1)} of {hw.lw_pla_density:.0f} kg/m³, and {1e3 * hw.pod_shell_fittings_mass:.1f} g of lips and tongues", None, *foamed),
         "boom": (f"A Skyshark Zero Air tapered carbon tube, as sold {1e3 * hw.boom_length_max:.0f} mm long, {mm(hw.boom_outer_diameter_front, 1)} across in front and {mm(hw.boom_outer_diameter_rear, 1)} at the tail.", "weighed", "Weighed: 7.0 g for the whole tube. Its maker gives 7.5 g, kite shops 6.8 to 7", ("https://www.skysharktubes.com/pt-series.html", "its maker’s page"), 0.03, "Between one tube and the next, by what the shops list", None),
@@ -89,13 +95,13 @@ def _pieces(params: dict, page: dict, mine: dict) -> dict:
     area, core = mass["vtail"] / params["vtail_areal_density"], hw.vtail_cores[params["vtail_core"]]["density"] * params["vtail_sheet_thickness"]
     skins = 2 * hw.vtail_skins[params["vtail_skin"]]["areal_density"] if params.get("vtail_skin") else 0.0
     drawn = [(r["parts"], 1e-3 * r["mass_total_g"], True) for r in mine["pod"] if r["mass_total_g"] > 0.05]
-    sealer = 1e-3 * page["package"]["totals"]["sealer_g"]
+    sealer, hinged = 1e-3 * page["package"]["totals"]["sealer_g"], float(hw.folding_blades_mass * blades.size(params))
     return dict(
         pod=[*drawn, ("more in the model than in the CAD", mass["pod"] - sum(m for _, m, _ in drawn), False)],
         glue=[("glue in the wing", wing * hw.wing_glue_fraction[kind], False), ("the joint of the wing’s halves, and its tips", hw.wing_joint_mass[kind], False),
               ("small parts of pod and tail, and their glue", hw.airframe_extras_mass, False), ("tape where it touches the ground", hw.wear_tape_mass, False)],
         vtail=[("core", area * core, True), ("skins, with their resin", area * skins, True), ("hinge tape and glue", area * hw.vtail_fittings_areal_density, False)],
-        propeller=[("spinner_yoke", 2.4e-3, True), ("propeller_blades", 1.8e-3, True), ("propeller_hub", hw.folding_propeller_mass - 4.2e-3, True)],
+        propeller=[("propeller_blades", hinged, True), ("spinner_yoke", mass["propeller"] - hinged, True)],
         wing_dbox=[("sheet", mass["wing_dbox"] - sealer, True), ("dope", sealer, False)],
     )
 
