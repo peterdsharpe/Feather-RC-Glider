@@ -334,7 +334,7 @@ def test_dihedral_gauge_and_joining_jig_set_the_dihedral(a_strip, a_parts):
     t, k = jig.rib_sheet(a_strip), jig.joining_rib(a_strip)
     for x0, x1 in ribs[0]:
         for y_air in (-t / 2, t / 2):  # Both halves' tabs, side by side in the plane of symmetry
-            z = zb / np.cos(g)
+            z = zb / np.cos(g) + abs(y_air) * np.tan(g)  # Their feet are beveled to the halves' datum planes
             for x in (x0 + 0.1, x1 - 0.1):
                 assert _inside(block, (x, y_air, z - 0.02)) and not _inside(block, (x, y_air, z + 0.02))
             assert _inside(block, (x0 - 0.3, y_air, z + 1)) and _inside(block, (x1 + 0.3, y_air, z + 1))  # Its walls

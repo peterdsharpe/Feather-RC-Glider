@@ -1773,10 +1773,11 @@ def _build(params):
         extra["ribs"] = ribs
 
     # Riblets (A, A'): noses of thinner balsa, holed
+    web_from, web_to, fill_to = web_span(params)
     if built_up:
         for k, y in enumerate(riblet_stations(params)):
             st = station(params, y)
-            nose = _nose(st, _web_room(st, brace if y < brace["y1"] else None, y > web_span(params)[1] and st.n_layers > 0))
+            nose = _nose(st, _web_room(st, brace if y < brace["y1"] else None, y > web_to and st.n_layers > 0))
             parts.append(FlatPart(
                 name=f"riblet_{k:03d}", group="riblet", material="balsa", thickness=st.t_riblet, density=balsa,
                 outline=st.to_half(nose), holes=[st.to_half(h) for h in _riblet_hole(st)], grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d}, y = {y:.1f} mm",
@@ -1818,7 +1819,6 @@ def _build(params):
     along = np.linalg.norm(p1 - p0)
     u_hat = np.array([(p1 - p0)[0], (p1 - p0)[1], 0.0]) / along
     eps = 1e-3
-    web_from, web_to, fill_to = web_span(params)
     joints = np.linspace(web_from, web_to, 1 + max(1, int(np.ceil((web_to - web_from) * along / hs / WEB_PIECE_MAX - 1e-6)))) * along / hs  # Of the web's pieces, all as long
     y_web = np.unique(np.r_[np.linspace(0, hs, 97), np.asarray(geo.wing_stations(params)) * hs, ends - eps, ends + eps,
                             joints * hs / along, web_from, web_to])
