@@ -22,6 +22,19 @@ def test_exposed_parts_are_in_the_drag():
     assert d.parasite_drag_area(params) == pytest.approx(hw.folding_propeller_drag_area + hw.pod_excrescence_drag_area + extra)
 
 
+def test_the_pylon_drags_more_in_sideslip():
+    """By a smooth and even function of the angle, in numbers and in symbols; 0.2 to 0.5 cm^2 more at 10 deg, as a wing of its aspect ratio, and in the turn's sink by as much."""
+    import aerosandbox as asb
+
+    params = d.load_params(DATA / "A_h1_b4_x.json")
+    straight, slipping = d.parasite_drag_area(params, 2.5), d.parasite_drag_area(params, 2.5, 10.0)
+    assert 0.2e-4 < slipping - straight < 0.5e-4 and d.parasite_drag_area(params, 2.5, -10.0) == pytest.approx(slipping)
+    opti = asb.Opti()
+    beta = opti.variable(init_guess=10.0)
+    assert float(opti.value(d.parasite_drag_area(params, 2.5, beta), opti.initial())) == pytest.approx(slipping)
+    assert d.exposed_drag_area(d.load_params(DATA.parents[1] / "designs" / "design_2023.json"), 10.0) == 0
+
+
 def test_every_exposed_part_of_the_cad_has_an_item():
     pytest.importorskip("cadquery")
     from feather import drawings

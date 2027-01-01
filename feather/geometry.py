@@ -600,7 +600,7 @@ def vtail_aspect_ratio(params: dict):
 def vtail_adapter(params: dict) -> dict:
     """
     The tail adapter: a printed LW-ASA sleeve over the boom's end that holds both panels at their dihedral and
-    incidence. Its bore takes the boom's end, which stops at the hinge line, so that the sleeve holds the whole root
+    incidence. It ends half of `hw.ruddervator_gap` ahead of the hinge line, where the boom ends, so that it holds the root
     of each panel's fixed part and the ruddervators swing behind it. A socket for each panel's root tab stands out
     of the sleeve along the panel's span; its two cheeks clamp the tab, glued, from the sleeve to the tab's depth.
     The sheet's chord turns about the hinge line, which crosses the boom's axis, and so off the span only across the
@@ -613,7 +613,7 @@ def vtail_adapter(params: dict) -> dict:
     the boom) and the mass [kg] of the print and the straps:
         bore_radius, outer_radius, wall, socket_thickness (across the cheeks), tab_root (s where the tab starts,
         at the sleeve's surface), tab_tip (s where the fixed part's free root edge is), tab_length (chordwise, the
-        fixed part's root: from its leading edge to the hinge), x_front, x_back (the sleeve's ends), mass.
+        fixed part's root: from its leading edge as far as the sockets go), x_front, x_back (the sleeve's ends), mass.
     """
     wall = params["vtail_adapter_wall"]
     bore = boom_diameters(params, 1.0)[0] / 2 + hw.vtail_mount_bore_clearance
@@ -621,18 +621,20 @@ def vtail_adapter(params: dict) -> dict:
     tab_root = outer
     tab_tip = tab_root + params["vtail_tab_depth"]
     h = params["vtail_hinge_fraction"]
-    tab_length = h * vtail_root_chord(params, tab_tip)
+    behind = hw.ruddervator_gap / 2  # The hinge, off the adapter's rear face
+    tab_length = h * vtail_root_chord(params, tab_tip) - behind
     thickness = vtail_sheet_thickness(params)
     socket = thickness + hw.vtail_socket_clearance + 2 * wall
-    length = tab_length * np.cosd(params["vtail_incidence"]) + 2 * wall  # Along the boom, with a wall at each end
-    x_back = params["x_tail"] + wall
-    ### The solid: the sleeve, its end cap, and two sockets, each a box across the cheeks from the boom's axis out to
+    length = tab_length * np.cosd(params["vtail_incidence"]) + wall  # Along the boom, with a wall in front
+    x_back = params["x_tail"] - behind
+    ### The solid: the sleeve and two sockets, each a box across the cheeks from the boom's axis out to
     # the tab's tip, less the bore inside it and the slot
-    sleeve = np.pi * (outer**2 - bore**2) * length + np.pi * bore**2 * wall
+    sleeve = np.pi * (outer**2 - bore**2) * length
     sockets = 2 * (socket * length * (tab_tip - bore) - (thickness + hw.vtail_socket_clearance) * tab_length * (tab_tip - tab_root))
-    ### Two skins that round it off, below and between the panels, each about as wide as both sockets; and the straps, a ply below and
-    # one between, from `hw.vtail_strap_lap` out on one panel to as far on the other, short of the panel's edge and the hinge's tape
-    skins = 2 * 2 * tab_tip * wall * length
+    ### The skin that rounds it off below and between the panels and closes it in front (feather/cad/tail.py: `mount_sections`): the more of it, the farther the
+    # incidence sets the sockets beside the sleeve at the front; fitted to the CAD, from no incidence to 7 deg. And the straps, a ply below and one between, from
+    # `hw.vtail_strap_lap` out on one panel to as far on the other, short of the panel's edge and the hinge's tape
+    skins = wall * length * (2 * tab_tip + 4.6 * length * (np.tand(params["vtail_incidence"]) ** 2 + 1e-4) ** 0.5)
     straps = 2 * 2 * (tab_tip + hw.vtail_strap_lap) * (tab_length - 4.5e-3)
     return dict(
         bore_radius=bore,
@@ -684,24 +686,34 @@ def vtail_ruddervator_clearance(params: dict):
     return vtail_stations(params) * params["vtail_panel_span"] * np.cosd(dihedral) - z * np.sind(dihedral) - hw.ruddervator_gap
 
 
-def vtail_moving_root(params: dict):
+def vtail_moving_ends(params: dict) -> tuple:
     """
-    Where each ruddervator starts, along the panel's span from the boom axis [m]: past the tail adapter's socket
-    (`vtail_adapter`), and where its trailing edge, deflected into the V, clears the other ruddervator
+    Where each ruddervator starts, along the panel's span from the boom axis [m], at its hinge line and at its trailing edge: a straight cut between the two,
+    toed in, as a point of the ruddervator rises the more out of the panel the farther it is behind the hinge. At the hinge it starts just outside the tail adapter's sleeve
+    (`vtail_adapter`, which ends ahead of it); at the trailing edge, where that, deflected into the V, clears the other ruddervator
     (`vtail_ruddervator_clearance`): with the chord it has there, between the root's and the next station's. Where
     the chord grows too fast to clear by the next station, at that station (smoothly), past `vtail_moving_root_limit`;
     `design` requires that it clears at every station outboard too.
     """
     at_axis, at_next = [vtail_ruddervator_clearance(params)[k] for k in (0, 1)]  # Below zero (the axis), and above
     clears = -at_axis / (np.softmax(0.0, at_next, softness=1e-4) - at_axis)  # Of the way to the next station
-    return np.softmax(vtail_adapter(params)["tab_tip"], clears * vtail_stations(params)[1] * params["vtail_panel_span"],
-                      softness=1e-4)
+    hinge = vtail_adapter(params)["outer_radius"] + hw.ruddervator_gap / 2
+    return hinge, np.softmax(hinge, clears * vtail_stations(params)[1] * params["vtail_panel_span"], softness=1e-4)
+
+
+def vtail_moving_root(params: dict):
+    """Where a ruddervator cut square to the hinge would start [m], with the area of the one cut from `vtail_moving_ends`: for the models, whose strips are square to it."""
+    return sum(vtail_moving_ends(params)) / 2
+
+
+def vtail_root_end(params: dict):
+    """How far out the panel's root reaches [m]: to the end of the adapter's sockets and of the ruddervator's cut, whichever is farther (smoothly)."""
+    return np.softmax(vtail_adapter(params)["tab_tip"], vtail_moving_ends(params)[1], softness=1e-4)
 
 
 def vtail_moving_root_limit(params: dict):
-    """The farthest out a ruddervator may start [m]: `hw.ruddervator_gap` short of the panel's next station, up to
-    which the root's chord is straight (`vtail_root_chord`). `design` requires it, and with it that the adapter's tab,
-    which ends inboard of the ruddervator, lies in the panel."""
+    """The farthest out the root may reach (`vtail_root_end`) [m]: `hw.ruddervator_gap` short of the panel's next station, up to
+    which the root's chord is straight (`vtail_root_chord`). `design` requires it."""
     return vtail_stations(params)[1] * params["vtail_panel_span"] - hw.ruddervator_gap
 
 

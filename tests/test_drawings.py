@@ -417,7 +417,7 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
     if any(p.name.startswith("gusset_") for p in parts):
         assert "Gussets at rib" in next(s for s in flat if "Spar schedule" in s)
     from feather import repairs
-    sheet = " ".join(next(s for s in flat if "Repairs: what breaks" in s).split())
+    sheet = " ".join(" ".join(s.split()) for s in flat if "Repairs: what breaks" in s or "Repairs (continued)" in s)  # The table runs on
     assert all(r["part"].replace(",", "").split()[0] in sheet for r in repairs.table(params, perf)) and "Before each flight" in " ".join(s for s in flat if "Repairs" in s)
     glue = dr._model_masses(params)["glue"] * 1e3
     mass = " ".join(next(s for s in flat if "Mass and CG" in s).split())
@@ -465,7 +465,7 @@ def test_build_sequence(name):
              "Top cap into the notches", "Lay a sandbag on the right half's top cap", "straightedge laid across two ribs", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
              "Join, standing on the tabs", "The twist, first check", "The halves against each other", "Drill the wing's two screw holes", "Cut the tabs off", "Bottom rib caps on", "At once turn the wing over", "The twist, second check", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
              "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Wipe thin epoxy on the bare foam", "Lay both pieces outer face up", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
-             "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the trim for a glide", "Cut the plug off the brick's lead", "Shelf on the tray", "Lay the hatch in the shell's top", "Hinge: ", "Tab: ", "The gyro calms gusts", "Put channel 5", "tip the nose up by hand", "Turn the nose quickly to the right", "Switch the gyro off", "Shell's top on", "Each cell, once", "Out: throttle shut", "In: fingers clear", "Shut the hatch", "Shake test", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
+             "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Mark the guides' middles", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the trim for a glide", "Cut the plug off the brick's lead", "Shelf on the tray", "Lay the hatch in the shell's top", "Hinge: ", "Tab: ", "The gyro calms gusts", "Put channel 5", "tip the nose up by hand", "Turn the nose quickly to the right", "Switch the gyro off", "Shell's top on", "Each cell, once", "Out: throttle shut", "In: fingers clear", "Shut the hatch", "Shake test", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
              "Slide the mount, wing and all", "its roll", "spread slow epoxy round the boom", "alike to both tail panels", "round the sleeve's rear edge", "Range check", "Failsafe", "Controls, seen from behind", "CG once more", "Wait for calm air", "Launch into the wind",
              "Trim it for", "Slow, or it stalls", "Turn it, from the same launch", "a wing drops", "Land it straight", "The limits", "trim up 2 clicks", "try the gyro")
     # What is covered later is abraded, wiped and chamfered while it can be reached
@@ -482,7 +482,7 @@ def test_build_sequence(name):
     wing = sum(float(m.mass) for k, m in masses.items() if k.startswith("wing_"))
     assert 0.02 < 1 - b["per_slide"] - wing / sum(float(m.mass) for m in masses.values()) < 0.13  # Its glue and its mount go with it
     assert all(f"{b['x']:.1f} mm aft of the root's leading edge" in text[at(w)] for w in ("Slide the mount, wing and all", "CG once more"))
-    assert all(f"{x:.0f}" in text[at("Glue the guides on the boom")] for x in tail.guide_distances(params)) and ("loose" in text[at("Glue the guides on the boom")]) == bool(tail.loose_guides(params, sequence.GLUE_ROOM))
+    assert all(f"{x:.0f}" in text[at("Mark the guides' middles")] for x in tail.guide_distances(params)) and ("loose" in text[at("Glue the guides on the boom")]) == bool(tail.loose_guides(params, sequence.GLUE_ROOM)) == any(re.match(r"Glue guides? [\d and]+ now", t) for t in text)
     # The joint is proved at the limit load's moment, and a trial joint breaks above the ultimate moment times the fitting factor
     proof, brace = builtup.proof_load(params), builtup._brace(params)
     assert proof["mass"] * 9.81 / 2 * proof["y"] * 1e-3 * 1.5 == pytest.approx(brace["moment"]) and f"{proof['mass'] * 1e3:.0f} g" in text[at("Proof-load the joint")] and "block's rear hole" in text[at("Proof-load the joint") - 1]
@@ -522,11 +522,11 @@ def test_build_sequence(name):
     assert hollow == pytest.approx(min(light[k][1] for k in (0, jig.joining_rib(params))), abs=0.006) and hollow < 0.5
     assert "softens near 60 C" in text[at("Set the iron")] and "never over the cradle" in text[at("Shrink the two halves")]
     # What a builder's review asked for (2026-12-31): no sanding once the tail is in glue, a night after each gluing, and the tail sighted after each
-    in_order("Glue them with slow epoxy on the inner faces", "Pull each horn", "Do the last sanding now", "Glue the panels' tabs", "Screw the wing on", "Brush slow epoxy round the boom", "Sight the tail again", "Lay the inner strap", "Sight the tail a last time", "Proof-load the tail")
+    in_order("Glue the horns with slow epoxy on the inner faces", "Pull each horn", "Do the last sanding now", "Glue the panels' tabs", "Screw the wing on", "Brush slow epoxy round the boom", "Sight the tail again", "Lay the inner strap", "Sight the tail a last time", "Proof-load the tail")
     assert not any("Sand" in step or "sanding" in step for step in part["Tail, hinges and horns"][1][part["Tail, hinges and horns"][1].index(text[at("Glue the panels' tabs")]):])
     assert all(step.startswith("[overnight] ") == bool(re.search("overnight|both have set", step, re.IGNORECASE)) for step in text)
-    assert all(text[at(w)].startswith("[overnight]") for w in ("Glue them with slow epoxy on the inner faces", "Glue the panels' tabs", "Brush slow epoxy round the boom", "Lay the inner strap", "Glue each brace to the back", "Close the box on the jig", "Join, standing on the tabs", "g at each rib, no more"))
-    assert f"with {tail.servo_test_load(params, perf):.0f} g forward, then aft" in text[at("Pull each horn")]
+    assert all(text[at(w)].startswith("[overnight]") for w in ("Glue the horns with slow epoxy on the inner faces", "Glue the panels' tabs", "Brush slow epoxy round the boom", "Lay the inner strap", "Glue each brace to the back", "Close the box on the jig", "Join, standing on the tabs", "g at each rib, no more"))
+    assert f"{sequence.PULL_TEST['rod']} g along the rod's line, forward, then aft" in text[at("Pull each horn")] and sequence.PULL_TEST["rod"] >= tail.servo_test_load(params, perf)
     # The wing's screw holes: marked while the block shows them, and drilled there
     m = wing_mount.layout(params)
     in_order("Nick the root edges", "Join, standing on the tabs", "Drill the wing's two screw holes at the nicks")

@@ -9,7 +9,6 @@
   const row = (name, key, what) => `<tr data-tip="${name}|${what}"><th>${name}</th><td data-n="${key}"></td></tr>`;
 
   Object.assign(Flight.prototype, {
-    // The two choices: on the card, and in the options, where a small screen has no card
     forcesChoices() { return `<div class="of">Along the span ${seg('along', ALONG, this.prefs.along)}</div><div class="of">On the surface ${seg('wall', WALL, this.prefs.wall)}</div>`; },
     forcesCard(on) {
       const { box, prefs } = this;

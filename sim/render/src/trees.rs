@@ -42,6 +42,31 @@ struct Forest {
     bins: [UVec4; BINS],
 }
 
+/// What the pictures of sprays and of trees from afar are drawn with: asked for ahead of its use, as in terrain.rs.
+pub struct Tools {
+    sprays: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    afar: wgpu::RenderPipeline,
+}
+
+const CORNER: wgpu::VertexBufferLayout = wgpu::VertexBufferLayout {
+    array_stride: size_of::<Vertex>() as u64,
+    step_mode: wgpu::VertexStepMode::Vertex,
+    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Unorm16x2, 5 => Uint8x4],
+};
+
+impl Tools {
+    pub fn new(gpu: &Gpu) -> Self {
+        let dab = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
+        let layout = gpu.layout("trees from afar", wgpu::ShaderStages::VERTEX_FRAGMENT, &[bind::SAMPLER, bind::UNIFORM, bind::ARRAY, bind::ARRAY, bind::UNIFORM]);
+        Self {
+            sprays: picture_pipeline(gpu, "sprays", SPRAY, &[], wgpu::VertexBufferLayout { array_stride: size_of::<Dab>() as u64, step_mode: wgpu::VertexStepMode::Vertex, attributes: &dab }),
+            afar: picture_pipeline(gpu, "trees from afar", BAKE, &[&layout], CORNER),
+            layout,
+        }
+    }
+}
+
 pub struct Trees {
     forest: Forest,
     count: u32,
@@ -72,7 +97,7 @@ struct Pictures {
     color: wgpu::Texture,
     normal: wgpu::Texture,
     drawn: [wgpu::Texture; 2],
-    depth: wgpu::TextureView,
+    depth: wgpu::Texture,
     /// By how many mips the drawn ones are larger.
     finer: u32,
 }
@@ -83,7 +108,7 @@ impl Pictures {
         let kept = |format, by: u32| gpu.texture(label, (w >> by, h >> by, layers), D2, mips - by, format, U::TEXTURE_BINDING | U::COPY_DST);
         let (big_w, big_h) = (w << finer, h << finer);
         let drawn = |format| gpu.texture(label, (big_w, big_h, 1), D2, mips + finer, format, U::TEXTURE_BINDING | U::COPY_SRC | U::RENDER_ATTACHMENT);
-        let depth = view(&gpu.texture(label, (big_w, big_h, 1), D2, 1, DEPTH, U::RENDER_ATTACHMENT));
+        let depth = gpu.texture(label, (big_w, big_h, 1), D2, 1, DEPTH, U::RENDER_ATTACHMENT);
         Self { coarser, color: kept(Rgba8UnormSrgb, 0), normal: kept(Rgba8Unorm, coarser), drawn: [drawn(Rgba8UnormSrgb), drawn(Rgba8Unorm)], depth, finer }
     }
 
@@ -99,7 +124,7 @@ impl Pictures {
                 label: Some("pictures"),
                 color_attachments: &[on(&color, ground(clear.x as f64, clear.y as f64, clear.z as f64, 0.0)), on(&normal, ground(0.5, 0.5, 0.5, 0.5))],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.depth,
+                    view: &view(&self.depth),
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
@@ -118,6 +143,14 @@ impl Pictures {
             }
             gpu.queue.submit([encoder.finish()]);
         }
+    }
+}
+
+impl Pictures {
+    /// All layers are there: both pictures as they are kept, squeezed. What they were drawn into is freed at once: it is half of all the memory that the start takes.
+    fn done(self, gpu: &Gpu) -> [wgpu::TextureView; 2] {
+        self.drawn.iter().chain([&self.depth]).for_each(wgpu::Texture::destroy);
+        [self.color, self.normal].map(|t| gpu.squeezed(t).create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }))
     }
 }
 
@@ -140,34 +173,29 @@ fn picture_pipeline(gpu: &Gpu, label: &str, source: Source, layouts: &[&wgpu::Bi
     })
 }
 
-/// The surveyed trees: how many, side of their square, height above the sea of their zero and its step, and the records.
-fn read(assets: &mut Assets) -> Option<(u32, [f32; 3], Vec<u8>)> {
-    let bytes = assets.take("plants-trees.bin")?;
-    let word = |i: usize| bytes.get(4 * i..4 * i + 4).and_then(|b| b.try_into().ok());
-    let count = u32::from_le_bytes(word(0)?);
-    let numbers = [f32::from_le_bytes(word(1)?), f32::from_le_bytes(word(2)?), f32::from_le_bytes(word(3)?)];
-    let mut records = bytes.get(16..16 + count as usize * 8)?.to_vec();
-    // The survey takes a steeple for a spruce: none stand on a roof, on the road or in the stream
-    if let Some(ground) = assets.ground.as_deref() {
-        let place = |r: &[u8], i: usize| (u16::from_le_bytes([r[i], r[i + 1]]) as f64 / 65536.0 - 0.5) * numbers[0] as f64;
-        let free = |r: &[u8]| !matches!(flight::Ground::surface(ground, place(r, 0), place(r, 2)), flight::Surface::Roof | flight::Surface::Asphalt | flight::Surface::Water);
-        records = records.chunks_exact(8).filter(|r| free(r)).flatten().copied().collect();
-    }
-    Some((records.len() as u32 / 8, numbers, records))
-}
+/// Step of a foot's height [m], and what stands for the lowest [m].
+const STEP: f32 = 0.05;
+const LOWEST: f32 = -1000.0;
 
-/// Height above the sea of the world's origin [m].
-fn origin_height(assets: &Assets) -> Option<f32> {
-    let text = std::str::from_utf8(assets.get("world.json")?).ok()?;
-    text.split("\"origin\"").nth(1)?.split('[').nth(1)?.split(']').next()?.split(',').nth(2)?.trim().parse().ok()
+/// The surveyed trees: how many, the side of their square, and the records as `tree_of` in shaders/trees.wgsl reads them: place, and the foot's height.
+fn read(assets: &mut Assets) -> Option<(u32, f32, Vec<u8>)> {
+    let bytes = assets.take("plants-trees.bin")?;
+    let side = f32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?);
+    let ground = assets.ground.as_deref();
+    let records: Vec<[u8; 8]> = bytes.get(8..)?.as_chunks::<6>().0.iter().filter_map(|&[x0, x1, y0, y1, height, crown]| {
+        let [x, y] = [[x0, x1], [y0, y1]].map(|v| (u16::from_le_bytes(v) as f64 / 65536.0 - 0.5) * side as f64);
+        // The survey takes a steeple for a spruce: none stand on a roof, on the road or in the stream
+        let free = ground.is_none_or(|g| !matches!(flight::Ground::surface(g, x, y), flight::Surface::Roof | flight::Surface::Asphalt | flight::Surface::Water));
+        let [z0, z1] = (((ground.map_or(0.0, |g| flight::Ground::height(g, x, y)) as f32 - LOWEST) / STEP).round() as u16).to_le_bytes();
+        free.then_some([x0, x1, y0, y1, z0, z1, height, crown])
+    }).collect();
+    Some((records.len() as u32, side, records.into_flattened()))
 }
 
 impl Trees {
-    /// None until the survey is there.
-    pub fn new(gpu: &Gpu, layouts: &Layouts, level: Level, assets: &mut Assets) -> Option<Self> {
+    /// Grown before the survey is there, and the ground that it stands on: none without these.
+    pub async fn new(gpu: &Gpu, layouts: &Layouts, tools: Tools, level: Level, assets: &mut Assets) -> Result<Option<Self>, String> {
         use wgpu::{BufferUsages as U, ShaderStages as S, VertexStepMode};
-        let height = origin_height(assets).unwrap_or(1349.0);
-        let (count, [side, low, step], records) = read(assets)?;
         let grown = trees_grow::trees();
 
         // The meshes in one buffer, and each bin's draw
@@ -205,35 +233,27 @@ impl Trees {
             let reach = |f: fn(&Vertex) -> f32| t.levels[0].vertices.iter().map(f).fold(0.0, f32::max);
             *s = Vec4::new(t.height, t.radius, reach(|v| v.p[2]), reach(|v| v.p[0].hypot(v.p[1])));
         }
-        let forest = Forest { place: Vec4::new(side, low - height, step, count as f32), view: Vec4::ZERO, shapes, bins };
+        let mut forest = Forest { place: Vec4::ZERO, view: Vec4::ZERO, shapes, bins };
         let uniform = gpu.buffer("forest", bytemuck::bytes_of(&forest), U::UNIFORM | U::COPY_DST);
         let vertices = gpu.buffer("trees", bytemuck::cast_slice(&vertices), U::VERTEX);
         let indices = gpu.buffer("trees", bytemuck::cast_slice(&indices), U::INDEX);
-        let trees = gpu.buffer("trees' places", &records, U::STORAGE);
         let counts = gpu.empty_buffer("trees' counts", zero.len() as u64 * 20, U::STORAGE | U::INDIRECT | U::COPY_DST);
         let instances = gpu.empty_buffer("trees drawn", all as u64 * INSTANCE, U::STORAGE | U::VERTEX);
 
         // The sprays' pictures
         let texture = wgpu::BindingResource::TextureView;
-        let whole = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let sprays = Pictures::new(gpu, "sprays", (SPRAY_SIDE, SPRAY_SIDE), SPRAYS as u32, 1, 0, SPRAY_SIDE.ilog2() + 1);
-        let dab = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x4];
-        let pipeline = picture_pipeline(gpu, "sprays", SPRAY, &[], wgpu::VertexBufferLayout { array_stride: size_of::<Dab>() as u64, step_mode: VertexStepMode::Vertex, attributes: &dab });
         for (i, (dabs, mean)) in trees_grow::sprays().iter().enumerate() {
             let buffer = gpu.buffer("spray", bytemuck::cast_slice(dabs), U::VERTEX);
             sprays.layer(gpu, i as u32, *mean, |pass| {
-                pass.set_pipeline(&pipeline);
+                pass.set_pipeline(&tools.sprays);
                 pass.set_vertex_buffer(0, buffer.slice(..));
                 pass.draw(0..dabs.len() as u32, 0..1);
             });
         }
-        let spray_views = [whole(&sprays.color), whole(&sprays.normal)];
+        let spray_views = sprays.done(gpu);
 
         // The trees' pictures from afar
-        let vertex = wgpu::vertex_attr_array![0 => Float32x3, 1 => Snorm8x4, 2 => Snorm8x4, 3 => Snorm8x4, 4 => Unorm16x2, 5 => Uint8x4];
-        let vertex = wgpu::VertexBufferLayout { array_stride: size_of::<Vertex>() as u64, step_mode: VertexStepMode::Vertex, attributes: &vertex };
-        let bake_layout = gpu.layout("trees from afar", S::VERTEX_FRAGMENT, &[bind::SAMPLER, bind::UNIFORM, bind::ARRAY, bind::ARRAY, bind::UNIFORM]);
-        let pipeline = picture_pipeline(gpu, "trees from afar", BAKE, &[&bake_layout], vertex.clone());
         let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor { mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, mipmap_filter: wgpu::MipmapFilterMode::Linear, ..Default::default() });
         // A frame's width, half its height [px]
         let frame = if level == Level::Low { 64 } else { 160 };
@@ -242,18 +262,23 @@ impl Trees {
             let shape = gpu.buffer("shape", bytemuck::cast_slice(&[i as u32, 0, 0, 0]), U::UNIFORM);
             let group = gpu.group(
                 "trees from afar",
-                &bake_layout,
+                &tools.layout,
                 &[wgpu::BindingResource::Sampler(&sampler), uniform.as_entire_binding(), texture(&spray_views[0]), texture(&spray_views[1]), shape.as_entire_binding()],
             );
             far.layer(gpu, i as u32, glam::vec3(0.04, 0.065, 0.02), |pass| {
-                pass.set_pipeline(&pipeline);
+                pass.set_pipeline(&tools.afar);
                 pass.set_bind_group(0, &group, &[]);
                 pass.set_vertex_buffer(0, vertices.slice(..));
                 pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(mesh[2]..mesh[2] + mesh[0], mesh[3] as i32, 0..FRAMES * FRAMES);
             });
         }
-        let far_views = [whole(&far.color), whole(&far.normal)];
+        let far_views = far.done(gpu);
+
+        assets.need_ground().await?;
+        let Some((count, side, records)) = read(assets) else { return Ok(None) };
+        forest.place = Vec4::new(side, LOWEST, STEP, count as f32);
+        let trees = gpu.buffer("trees' places", &records, U::STORAGE);
 
         let cull_layout = gpu.layout("trees' choice", S::COMPUTE, &[bind::UNIFORM, bind::READ, bind::WRITE, bind::WRITE]);
         let layout = gpu.layout("trees", S::VERTEX_FRAGMENT, &[bind::UNIFORM, bind::READ, bind::ARRAY, bind::ARRAY, bind::READ]);
@@ -264,13 +289,13 @@ impl Trees {
         let placed = |first| [(first, wgpu::VertexFormat::Uint32, 0), (first + 1, wgpu::VertexFormat::Float32, 4), (first + 2, wgpu::VertexFormat::Float32x2, 8)].map(|(shader_location, format, offset)| wgpu::VertexAttribute { shader_location, format, offset });
         let (placed_near, placed_far) = (placed(6), placed(0));
         let instance = |attributes| Some(wgpu::VertexBufferLayout { array_stride: INSTANCE, step_mode: VertexStepMode::Instance, attributes });
-        let near_buffers = [Some(vertex), instance(&placed_near)];
+        let near_buffers = [Some(CORNER), instance(&placed_near)];
         let far_buffers = [instance(&placed_far), NUMBERED];
         let strip = wgpu::PrimitiveTopology::TriangleStrip;
         let into = Into::Shadow;
         let opaque = [&layouts.land, &layout];
         let shadow = [&layouts.plain, &layouts.cascade, &layout];
-        Some(Self {
+        Ok(Some(Self {
             forest,
             count,
             cull: gpu.compute("trees' choice", CULL, &[&layouts.land, &cull_layout], "main"),
@@ -289,7 +314,7 @@ impl Trees {
             vertices,
             indices,
             numbers,
-        })
+        }))
     }
 
     /// Bins one after another: meshes, or pictures from afar.

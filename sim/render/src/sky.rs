@@ -119,6 +119,8 @@ pub struct Sky {
     /// How far the wind has carried the clouds [m].
     drift: DVec2,
     map: Pass,
+    /// Makes the noise that the clouds are made of, in the first frame.
+    make_noise: Option<Pass>,
     /// Those of the clear air, for its visibility.
     clear: [Pass; 2],
     sky_view: Pass,
@@ -150,10 +152,7 @@ impl Sky {
         let map_view = view(&gpu.target("cloud map", (MAP_SIDE, MAP_SIDE), HDR, U::STORAGE_BINDING));
         let named = gpu.empty_buffer("clouds with names", size_of::<Named>() as u64, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let noise = view(&gpu.texture("cloud noise", (NOISE_SIDE, NOISE_SIDE, NOISE_SIDE), wgpu::TextureDimension::D3, 1, wgpu::TextureFormat::Rgba8Unorm, U::STORAGE_BINDING | U::TEXTURE_BINDING));
-        let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        let groups = NOISE_SIDE / 4;
-        make.pass(NOISE, "make", &[], &[(0, OUT_BYTES, t(&noise))]).run(&mut encoder.begin_compute_pass(&Default::default()), groups, groups, groups);
-        gpu.queue.submit([encoder.finish()]);
+        let make_noise = Some(make.pass(NOISE, "make", &[], &[(0, OUT_BYTES, t(&noise))]));
 
         let multiple = view(&gpu.target("multiple", (32, 32), HDR, U::STORAGE_BINDING));
         let [transmittance, sky_view, aerial, shadow] = [&shared.transmittance, &shared.sky_view, &shared.aerial, &shared.cloud_shadow].map(view);
@@ -193,7 +192,7 @@ impl Sky {
         let light = make.pass(DOME, "light", &[6, 7], &[(0, bind::UNIFORM, cloudy.as_entire_binding()), (4, bind::TEXTURE, t(&open)), (5, bind::WRITE, shared.sky_light.as_entire_binding())]);
         let night = Night::new(gpu, layouts, assets);
         Self {
-            sizes, cloudy, named, drift: DVec2::ZERO, map, clear, sky_view, aerial, shadow, depths, skyline, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
+            sizes, cloudy, named, drift: DVec2::ZERO, map, make_noise, clear, sky_view, aerial, shadow, depths, skyline, trace, resolve, next, clouds: [shared.clouds.clone(), shared.cloud_span.clone()], dome, blur, light, night,
             made_for: None, frame: 0,
         }
     }
@@ -230,7 +229,6 @@ impl Layer for Sky {
             made: Vec4::new(if whole { 1.0 } else { 0.0 }, view_row as f32, if low_setting { 1.0 } else { 0.0 }, 0.0),
         };
         gpu.queue.write_buffer(&self.cloudy, 0, bytemuck::bytes_of(&cloudy));
-        gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &scene.thermals, scene.wind.truncate(), scene.time)));
         self.night.prepare(gpu, scene);
 
         let mut step = |label: &str, work: &dyn Fn(&mut wgpu::ComputePass)| {
@@ -239,6 +237,9 @@ impl Layer for Sky {
                 times.mark(frame.encoder, label);
             }
         };
+        if let Some(noise) = self.make_noise.take() {
+            step("cloud noise", &|pass| noise.run(pass, NOISE_SIDE / 4, NOISE_SIDE / 4, NOISE_SIDE / 4));
+        }
         if self.made_for.is_none_or(|m| m[0] != w.visibility) {
             step("clear air", &|pass| {
                 self.clear[0].run(pass, 256 / 8, 64 / 8, 1);
@@ -246,6 +247,7 @@ impl Layer for Sky {
             });
         }
         if turn(0) {
+            gpu.queue.write_buffer(&self.named, 0, bytemuck::bytes_of(&clouds::named(w, &(scene.thermals)(), scene.wind.truncate(), scene.time)));
             step("map", &|pass| self.map.run(pass, MAP_SIDE / 8, MAP_SIDE / 8 / part, 1));
             step("shadow", &|pass| self.shadow.run(pass, self.sizes.shadow / 8, self.sizes.shadow / 8 / part, 1));
         }

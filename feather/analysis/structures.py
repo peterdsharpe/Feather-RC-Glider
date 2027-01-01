@@ -233,7 +233,7 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     `structure.N_ULTIMATE` for the ultimate load, and the aft section's ultimate moment about the spar that the
     optimizer found (perf['aft_moment_ultimate']), and its torque at the dive speed (perf['torque_dive']; a performance saved
     before it was, without the D-box's shear margin). Returns, at the wing's stations: 'eta', 'y' [m], 'moment_1g'
-    [N m], 'shear_1g' [N], 'n_ultimate', 'aft_moment_ultimate' [N m/m], and 'margins' {constraint: 1 - demand /
+    [N m], 'shear_1g' [N], 'strip_force_1g' [N] (of a wing whose trailing-edge strip bends with it, `structure.flexibility`), 'n_ultimate', 'aft_moment_ultimate' [N m/m], and 'margins' {constraint: 1 - demand /
     capacity} (`constructions.constraints`, >= 0 where the member holds); and of a design that says where its cap layers
     end (params["cap_ends"]), 'y_cap_ends' [m] and 'margins_at_cap_ends' (`constructions.cap_end_constraints`) there.
     """
@@ -246,11 +246,11 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     load_1g = structure.lift_per_length(ws, weight) - hw.g * mass_per_length
     moment_1g = structure.bending_moment(ws, load_1g)
     from_tip, _ = structure._cumulative_matrices(ws["eta"])
-    shear_1g = ws["half_span"] * np.dot(from_tip, load_1g)
+    shear_1g, strip_force_1g = ws["half_span"] * np.dot(from_tip, load_1g), structure.strip_force(ws, load_1g)
     aft = np.array(perf["aft_moment_ultimate"], dtype=float)
     margins = constructions.constraints(ws["section"], constructions.variables_of(params), moment_1g,
                                         structure.N_ULTIMATE * moment_1g, structure.N_ULTIMATE * shear_1g, aft,
-                                        np.array(perf["torque_dive"], dtype=float) if "torque_dive" in perf else None)
+                                        np.array(perf["torque_dive"], dtype=float) if "torque_dive" in perf else None, strip_force_1g)
     sec = ws["section"]
     if "te_strip" in sec:  # By each station's length of film; the count of ribs decides it (`design.Settings.rib_bays`), so not the optimizer's
         factors = [te_strip_tipping_factor(params["rib_spacing"], sec["films"] * sec["film_tension"], float(L), sec["te_strip"])
@@ -260,8 +260,8 @@ def construction_margins(dsn: d.Design, perf: dict) -> dict:
     if "cap_ends" in params:
         at_ends = dict(y_cap_ends=np.array(params["cap_ends"], dtype=float) * ws["half_span"],
                        margins_at_cap_ends={k.removesuffix("_at_cap_ends"): v for k, v in constructions.cap_end_constraints(
-                           params, ws, moment_1g, shear_1g, structure.N_ULTIMATE).items()})
-    return dict(eta=ws["eta"], y=ws["y"], moment_1g=moment_1g, shear_1g=shear_1g, n_ultimate=structure.N_ULTIMATE,
+                           params, ws, moment_1g, shear_1g, structure.N_ULTIMATE, strip_force_1g).items()})
+    return dict(eta=ws["eta"], y=ws["y"], moment_1g=moment_1g, shear_1g=shear_1g, **({} if strip_force_1g is None else dict(strip_force_1g=strip_force_1g)), n_ultimate=structure.N_ULTIMATE,
                 aft_moment_ultimate=aft, margins=margins, **at_ends)
 
 
@@ -650,18 +650,18 @@ def tail_boom(dsn: d.Design, perf: dict, deflection: float = hw.ruddervator_trav
 
 def wing_aeroelasticity(dsn: d.Design, condition: dict, lift_ahead: float = 0.0) -> dict:
     """
-    Divergence and flutter speeds [m/s] of the wing from `asb.AeroelasticAnalysis` (vortex lattice;
-    beam on the spar axis, at params["spar_x_over_c"]; V-tail rigid), with the stiffness and mass of
+    Divergence and flutter speeds [m/s] of the wing from `asb.AeroelasticAnalysis` (vortex lattice; a
+    beam on one straight axis, `structure.on_one_axis`'s; V-tail rigid), with the stiffness and mass of
     `structure.wing`, at the trimmed `condition`. Its static twist ('tip_twist_inviscid' [deg]) rests on
     inviscid moments, about twice the viscous ones here (see the module's docstring). `lift_ahead` [chords]: how much
-    farther ahead of the spar axis the lift acts than the lattice has it, as the axis moved back by as much.
+    farther ahead of the axis the lift acts than the lattice has it, as the axis moved back by as much.
     """
     airplane, op_point = val.trimmed(dsn, condition)
     wing = airplane.wings[0].subdivide_sections(2)
     airplane = airplane.copy()
     airplane.wings = [wing, *airplane.wings[1:]]
     params = dsn.params
-    ws = d.wing_structure_of(params)
+    ws = structure.on_one_axis(d.wing_structure_of(params), float(structure.helmbold(dsn.wing.aspect_ratio())))
     eta_s = np.array(ws["eta"], dtype=float)
     eta = np.array([xs.xyz_le[1] for xs in wing.xsecs], dtype=float) / (
         params["span"] / 2 * np.cosd(params["wing_dihedral"])
@@ -673,7 +673,7 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict, lift_ahead: float = 0.0)
         op_point=op_point,
         EI=np.interp(eta, eta_s, np.array(ws["EI"], dtype=float)),
         GJ=np.interp(eta, eta_s, np.array(ws["GJ"], dtype=float)),
-        axis_x_over_c=params["spar_x_over_c"] + lift_ahead,
+        axis_x_over_c=ws["spar_x_over_c"] + lift_ahead,
         mass_per_length=np.interp(eta, eta_s, mass),
         mass_x_over_c=float(np.sum(mass * np.array(x_cg, dtype=float)) / np.sum(mass)),
         spanwise_resolution=16,
@@ -685,20 +685,21 @@ def wing_aeroelasticity(dsn: d.Design, condition: dict, lift_ahead: float = 0.0)
         flutter_speed=float(analysis.get_flutter_speed()),
         tip_twist_inviscid=float(np.asarray(aero["twist_deg"])[-1]),
         GJ_root=float(ws["GJ"][0]),
+        axis_x_over_c=float(ws["spar_x_over_c"]),
     )
 
 
-BAD_CASE = dict(balsa=0.75, lift_ahead=0.03)  # A quarter softer balsa, and the lift 3% of the chord farther ahead, as far as the page's own static margin moves from speed to speed (judged)
+BAD_CASE = dict(balsa=0.75, lift_ahead=0.03)  # A quarter softer balsa, along its grain and in shear, and the lift 3% of the chord farther ahead, as far as the page's own static margin moves from speed to speed (judged)
 
 
 def divergence_speed(dsn: d.Design, condition: dict, balsa: float = 1.0, lift_ahead: float = 0.0) -> float:
-    """The wing's divergence speed [m/s] (`wing_aeroelasticity`) with `balsa` times the shear modulus that the model takes, and its lift `lift_ahead` [chords] farther ahead."""
-    kept = hw.balsa_shear_modulus
-    hw.balsa_shear_modulus = balsa * kept
+    """The wing's divergence speed [m/s] (`wing_aeroelasticity`) with `balsa` times the moduli that the model takes, and its lift `lift_ahead` [chords] farther ahead."""
+    kept = hw.balsa_youngs_modulus, hw.balsa_shear_modulus
+    hw.balsa_youngs_modulus, hw.balsa_shear_modulus = (balsa * k for k in kept)
     try:
         return wing_aeroelasticity(dsn, condition, lift_ahead=lift_ahead)["divergence_speed"]
     finally:
-        hw.balsa_shear_modulus = kept
+        hw.balsa_youngs_modulus, hw.balsa_shear_modulus = kept
 
 
 def dive_twist(dsn: d.Design, perf: dict) -> dict:

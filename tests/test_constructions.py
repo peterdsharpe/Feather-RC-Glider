@@ -51,13 +51,22 @@ def total_mass(sec):
     return 2 * HALF * onp.trapezoid(sec["mass_per_length"], ETA)
 
 
+def level_EI(sec):
+    """Of the caps and the sheets [N m^2], these on the airfoil itself, about a level axis."""
+    caps = [(EA := hw.carbon_youngs_modulus * sec["A_cap"], EA * sec[k], EA * sec[k] ** 2) for k in ("z_cap_top", "z_cap_bottom")]
+    sheets = cs._sheet(hw.balsa_youngs_modulus, sec["t_skin"], [sec["profile"][k] for k in ("nose_upper", "nose_lower")], sec["chord"])
+    return cs._sum_bending([*caps, sheets])[1]
+
+
 def test_built_up_root_matches_napkin():
     """napkin.py, at the root with one layer of 0.3 x 3 mm strip: D-box alone EI 2.63 N m^2, caps 3.16, together
     5.79; the caps 7.09 mm apart; 0.16 GPa in the caps at 0.99 N m."""
     sec = cs.section(AIRFOIL, CHORD, cs.Settings("A"), variables(1.0))
     assert sec["z_cap_top"][0] - sec["z_cap_bottom"][0] == pytest.approx(7.09e-3, abs=0.02e-3)
     assert sec["EI_ultimate"][0] == pytest.approx(3.16, rel=0.01)
-    assert sec["EI"][0] - sec["EI_ultimate"][0] == pytest.approx(2.63, rel=0.03)  # Off-centre D-box, about its own axis
+    level = level_EI(sec)[0]
+    assert level - sec["EI_ultimate"][0] == pytest.approx(2.63, rel=0.03)  # Off-centre D-box, about its own axis
+    assert 0.5 * level < sec["EI"][0] < level  # As the axis leans with the sheets
     con = cs.constraints(sec, variables(1.0), **{**loads(sec), "moment_ultimate": 0.99 * onp.ones(len(ETA))})
     g = con["cap_compressive_strength"][0]  # (C - D) / (C + D): demand over capacity is (1 - g) / (1 + g)
     sigma = (1 - g) / (1 + g) * hw.carbon_compressive_strength
@@ -729,6 +738,68 @@ def test_twist_moves_the_lift():
         assert onp.allclose(st.twist(ws, q, -0.08, 0.6, 1.0, a), onp.degrees(exact), atol=0.01 * onp.degrees(abs(exact).max()))
         assert onp.allclose(st.torque(ws, q, -0.08, 0.6, 1.0, a), torque, atol=0.01 * abs(torque).max())
     assert st.twist(ws, 3.4, 0.0, 0.0, 0.0, a)[-1] < -0.01
+
+
+A_GENTLE = d.load_params(Path(__file__).parent / "data" / "A_gentle_small.json")
+
+
+def test_the_cell_against_shear_flows():
+    """The D-box's shear center, found from its warping, is that of the shear flows of a load that bends it without a twist (`review.sizing.shear_centre`, another
+    sum over the same walls), and with limp sheets it lies within a few hundredths of the chord of the web. Its lean takes some four tenths off its stiffness in bending."""
+    from feather.review import sizing
+
+    sv, x_spar = cs.settings_of(A_GENTLE), A_GENTLE["spar_x_over_c"]
+    ws = cs.wing_structure(A_GENTLE)
+    for i in (0, 7):
+        airfoil, c, t = geo.wing_airfoil_at(A_GENTLE, ws["eta"])[i], float(ws["chord"][i]), sv.dbox_sheet
+        cell = cs.nose_cell(airfoil, c, x_spar, sv, 0.3e-3, 0.9e-6, 3e-3)
+        x = x_spar * (1 - onp.cos(onp.linspace(0, onp.pi / 2, 101)))
+        wall = c * onp.vstack([airfoil.upper_coordinates(x)[::-1], airfoil.lower_coordinates(x)[1:]])
+        along = onp.gradient(wall, axis=0)
+        wall = wall + onp.c_[along[:, 1], -along[:, 0]] / onp.hypot(*along.T)[:, None] * t / 2 * onp.r_[0, onp.ones(len(wall) - 2), 0][:, None] * -1
+        wall[[0, -1], 1] += [-t - 0.15e-3, t + 0.15e-3]  # At the caps, which carry the most there
+        length = onp.hypot(*onp.diff(wall, axis=0).T)
+        slip = length / (hw.balsa_shear_modulus * t)
+        slip[[0, -1]] = 0  # About as long as the cap's half backs
+        cap = hw.carbon_youngs_modulus * 0.9e-6
+        web = cell["h_web"] / (hw.balsa_shear_modulus * sv.web_sheet)
+        sheets = hw.balsa_youngs_modulus * t * length
+        sheets[[99, 100]] += (hw.cap_stocks[hw.leading_edge_rod]["area"] * hw.carbon_youngs_modulus + hw.balsa_youngs_modulus * sv.le_strip_area) / 2
+        ahead = sizing.shear_centre(wall, [cap, *sheets, cap], slip, web) / c
+        assert x_spar - cell["shear_center"] == pytest.approx(ahead, abs=0.01) and 0.05 < ahead < 0.2
+        limp = sizing.shear_centre(wall, [cap, *(1e-9 * length), cap], slip, web) / c
+        assert 0 < limp < 0.04
+    assert 0.5 < (ws["EI"] / level_EI(ws["section"]))[0] < 0.7
+
+
+@pytest.mark.parametrize("name, lift, couple, rise", [
+    ("A_gentle_small", (0.105, 0.343, 0.624, 1.037), (1.067, 2.233, 3.329, 4.496), 3.747),
+    ("A_h1_b4_x", (0.048, 0.329, 1.090, 2.530), (0.749, 1.485, 2.557, 4.045), 3.452)])
+def test_twist_against_walls(name, lift, couple, rise):
+    """
+    The wing's twist [deg] at a quarter, a half, three quarters and the whole of the half-span, under 0.6 N of lift at the quarter chord, and under a couple of 1 N/m^2 times the
+    chord squared; and how far the lift raises its tip [mm]. Against finite elements of the same walls, film and strips, every point of each section free along
+    the span, its shape kept, with the wing's taper, sweep and airfoils (75 bays, 60 walls). Without the strip the lift washes the wing out.
+    """
+    p = d.load_params(Path(__file__).parent / "data" / f"{name}.json")
+    ws = cs.wing_structure(p)
+    at, load = [0.25, 0.5, 0.75, 1.0], st.lift_per_length(ws, 0.6)
+    twist = lambda t: onp.interp(at, ws["eta"], onp.degrees(t))  # noqa: E731
+    onp.testing.assert_allclose(twist(st._twist_per_lift(ws) @ load), lift, atol=0.1 * max(lift))
+    onp.testing.assert_allclose(twist(st._flexibility_of(ws)["twist_torque"] @ ws["chord"]**2), couple, atol=0.1 * max(couple))
+    assert 1e3 * st.deflection(ws, st.bending_moment(ws, load), st.strip_force(ws, load))[-1] == pytest.approx(rise, rel=0.05)
+    cell = ws["section"]["cell"]
+    limp = {**ws, "section": {**ws["section"], "cell": {**cell, "strip_slip": 1e6 * cell["strip_slip"]}}}  # A film that carries no shear
+    assert twist(st._twist_per_lift(limp) @ load)[-1] < twist(st._twist_per_lift(ws) @ load)[-1] - 1
+
+
+def test_one_axis_for_the_analyses_that_know_no_other():
+    ws = cs.wing_structure(A_GENTLE)
+    beam = st.on_one_axis(ws, 5.0)
+    assert divergence_speed(beam, 5.0) == pytest.approx(divergence_speed(ws, 5.0), rel=1e-3)
+    load = st.lift_per_length(ws, 0.6)
+    assert st.deflection(beam, st.bending_moment(ws, load))[-1] == pytest.approx(st.deflection(ws, st.bending_moment(ws, load), st.strip_force(ws, load))[-1])
+    assert st.on_one_axis(ROUND_14, 5.0) is ROUND_14
 
 
 def test_te_strip_tipping():

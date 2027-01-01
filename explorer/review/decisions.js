@@ -379,7 +379,7 @@
     q.line([X(xs), Z(c.z_cap_top)], [X(xs), Z(c.z_cap_bottom)], { c: 'var(--ink)', w: 1.5 });
     const qx = 0.25 * c.chord, foot = base + 20;
     q.arrow([X(qx), Z(c.z_cap_top) - 4], [X(qx), Z(c.z_cap_top) - 46], { c: 'var(--b)', w: 2 }).text([X(qx) - 7, Z(c.z_cap_top) - 34], 'lift', { at: 'end', c: 'var(--b)' });
-    q.text([X(xs) + 8, Z(c.z_cap_top) - 16], narrow() ? `spar, ${pct(P.spar_x_over_c, 0)}%` : `spar and twist axis, ${pct(P.spar_x_over_c, 0)}% of the chord`, { c: 'var(--ink)' });
+    q.text([X(xs) + 8, Z(c.z_cap_top) - 16], narrow() ? `spar, ${pct(P.spar_x_over_c, 0)}%` : `spar, ${pct(P.spar_x_over_c, 0)}% of the chord`, { c: 'var(--ink)' });
     q.dim([X(qx), foot - 2], [X(xs), foot - 2], '').text([X(xs) + 6, foot + 2], `arm ${f(mm(xs - qx), 0)} mm`);
     q.text([X(0.04 * c.chord), foot + 24], narrow() ? 'D-box: closed' : 'D-box: closed balsa, stiff in twist', { c: 'var(--a)' }).text([X(0.97 * c.chord), foot + 24], narrow() ? 'film on top, open below' : 'film on top, open below: the ribs’ tails stand in the air', { at: 'end' });
     if (o.tail) { const m = low.filter(v => v[0] > 0.9 * c.chord)[0]; q.text([X(0.97 * c.chord), foot + 42], `rib’s depth falls evenly to ${f(mm(L.rib_tail_depth_min), 0)} mm`, { at: 'end', c: 'var(--ink3)' }); if (!m) return ''; }
@@ -409,7 +409,7 @@
     block(el, '<h3>What moving the spar does, all else held</h3>', div => { chart(plotDiv(div), { xtitle: 'Spar position [% of the chord]', panelPx: narrow() ? 160 : 180, mr: 24, panels: [
       { title: `Divergence speed [m/s]; dotted: the ${f(D.lines.required, 1)} required`, y: { range: [0, 26] }, traces: [line(x, q.speed, t.a, { mode: 'lines+markers' })], shapes: [hline(D.lines.required, t.ctx), vline(here, t.ctx)], ann: [label(here, 24, 'the design', t.ink2)] },
       { title: 'Change of the least sink, by drag alone [mm/s]', traces: [line(x, q.sink.map(v => 1e3 * v), t.b, { mode: 'lines+markers' })], shapes: [hline(0, t.ctx), vline(here, t.ctx)] }] });
-      div.insertAdjacentHTML('beforeend', `<p class="meta">By the optimizer’s strip theory. At ${f(x[0], 0)}% the wing does not diverge: the lift, at 25%, then has almost no arm.</p>`); });
+      div.insertAdjacentHTML('beforeend', `<p class="meta">By the optimizer’s strip theory. The lift acts at 25%. What it twists the wing about is not the spar itself (${atLink('strength', 'loads-along', 'the axis of twist')}), but moves with it.</p>`); });
     sweep(el, 'spar_x_over_c');
     rows(el, { sets: 'Drag pulls the spar aft: ahead of it the lower side is closed and its flow can stay laminar, behind it the step makes it turbulent. Divergence, and the depth left for the web at the tip, hold it forward.', changed: 'Aft of about a third of the chord it would need a thicker nose sheet.', sure: 'Where the lift acts is the weak number: 3% of the chord farther forward takes the vortex lattice’s divergence to ' + f(pk.lift_ahead.divergence_speed, 1) + ' m/s.', see: [atLink('design', 'why-dbox', 'the D-box'), tabLink('strength', 'Structure')] });
   };
@@ -447,14 +447,15 @@
       q.path([...Array(25).keys()].map(i => { const a = i / 12 * Math.PI, r = (t.boom[1] - t.boom[0]) / 2; return [yc + k * r * Math.cos(a), Z((t.boom[0] + t.boom[1]) / 2 + r * Math.sin(a))]; }), { w: 1 });
       return q.text([yc, 14], n ? 'rear' : blunt ? `${f(v.blunt, 1)} cm² face the rear` : 'from behind', { at: 'middle', c: blunt ? 'var(--b)' : undefined }).html();
     };
-    const u = t.upright, o = t.sloping, sum = v => [v.glide, v.hoerner].map(x => x * t.sink_per_area[0] / 2 + v.turn * t.sink_per_area[1] / 2 + (ok(perGram) ? perGram * v.mass : 0)), less = sum(o).map((x, i) => x - sum(u)[i]).sort((a, b) => a - b);
+    const u = t.upright, o = t.sloping, more = [v => v.glide, v => v.hoerner].map(x => (x(u) - x(o)) * t.sink_per_area[0] + (ok(perGram) ? perGram * (u.mass - o.mass) : 0)).sort((a, b) => a - b);
     block(el, `<h3>Its tail: upright, or sloping down to the boom</h3>${figure('As built: as high as the ribs allow, closing to an edge', view(u, 'upright'))}${figure('Cut by a slope from the seat’s end to the boom', view(o, 'sloping'))}
       ${table(['Pylon', num('Drag area in the glide, NeuralFoil [cm²]'), num('by Hoerner’s data [cm²]'), num(`Turn, ${f(t.sideslip, 0)}° of sideslip, NeuralFoil [cm²]`), num('Mass behind the seat [g]')], [['Upright', u], ['Sloping', o]].map(([name, v]) => row([name, f(v.glide, 2), f(v.hoerner, 2), f(v.turn, 2), f(v.mass, 2)])))}
-      <p>With the upright tail the airplane sinks ${f(less[0], 1)} to ${f(less[1], 1)} mm/s less, in the mean of glide and turn. It is lighter too: a slope needs a wide lid, and behind the fingers’ flats the upright sides are one printed line thick. The two methods differ on the slope: NeuralFoil lets the flow close behind a blunt end, and Hoerner’s measured base drag does not. At this size the layer is laminar, and by XFoil it leaves the upright sides before their end: an edge alone does not keep the flow on.</p>
-      <p class="meta">Both are sums over level slices of the strut between boom and wing, each as a section of its own. Left out: the flow down the slope, the corners with boom and ribs, and the open bottom of the wing above. The ribs’ tails do not touch the pylon, so it cannot push on them.</p>`);
+      <p>In the glide the two sink alike: the upright tail by ${signed(more[0], 2)} to ${signed(more[1], 2)} mm/s against the sloping one, its mass counted. The methods differ on the slope: NeuralFoil lets the flow close behind a blunt end, and Hoerner’s measured base drag does not. What decides is strength. A wing tip pushed up or down twists the pylon on the boom. Upright sides and roof take ${f(t.rear[0], 0)} N·mm of that to the rear ring of glue; behind a slope the sleeve alone takes ${f(t.rear[1], 0)}.</p>
+      <p>Sides, roof and sleeve are two printed lines thick. A sleeve of one line between its two rings of glue would save at most ${f(t.thinner, 1)} g${ok(perGram) ? `, or ${f(t.thinner * perGram, 1)} mm/s` : ''}, but the margin in twist would fall from ${f(t.twisted[0], 1)} to ${f(t.twisted[1], 1)}, and a finger would dent it onto the boom. So it stays.</p>
+      <p class="meta">Both are sums over level slices of the strut between boom and wing, each as a section of its own, as if it were endless. For the two shapes side by side that will do. But the strut is ten times as long as it is high, so at a sideslip the air goes under it, and the sections’ stall does not come: the model of the airplane counts ${f(t.modeled, 1)} cm² in the turn, by the drag of very low wings. Left out: the flow down the slope, the corners with boom and ribs, and the open bottom of the wing above. The ribs’ tails do not touch the pylon, so it cannot push on them.</p>`);
   };
   INSIDE['wing-mount'] = el => {
-    block(el, `${comparison(['Mount', 'Mass [g]', 'Drag area [cm²]', { wide: 'What a crash breaks first' }], runs.mounts.map(r => [r[0], f(r[1], 1), f(r[2], 1), words(r[3])]))}<p class="meta">Drawn and weighed in CAD for an earlier wing of 1.43 m.</p>`);
+    block(el, `${comparison(['Mount', 'Mass [g]', 'Drag area [cm²]', { wide: 'What a crash breaks first' }], runs.mounts.map(r => [r[0], f(r[1], 1), f(r[2], 1), words(r[3])]))}<p class="meta">Drawn and weighed in CAD for an earlier wing of 1.43 m. The chosen one, as built here, has ${f(D.pylon_tails.built[0], 1)} g and ${f(D.pylon_tails.built[1], 1)} cm².</p>`);
     pylonTails(el);
     rows(el, { sets: 'The load goes into the plate at the spar, and nothing crosses the thin trailing edge. The M2 screw in front is meant to break before the wing. The pylon is also what the hand holds.', changed: 'It slides 10 mm either way on the boom, so the balance is set with no ballast, and is glued last.', sure: 'Crash and handling loads are judged; so are most of its sizes.', see: [sheetLink(/wing mount/), tabLink('repairs', 'Repairs')] });
   };
@@ -498,6 +499,83 @@
       changed: `2 mm would sink ${f(-c[0], 1)} mm/s less. Each gram back there needs more than two in the nose.`, sure: 'The foam’s strength is from memory of its data sheet and is to be checked.', see: [sheetLink(/^V-tail panel/), tabLink('repairs', 'Repairs')] });
   };
   INSIDE.hinge = el => { const h = runs.hinge; rows(el, { sets: 'An older tail’s value. The line is straight and square to the boom, so one strip of tape is the whole hinge.', tried: `Freed on the older, rectangular tail it went to about ${pct(h[0], 0)}% and gained ${h[1]} to ${h[2]} mm/s, for a third to two thirds more hinge moment.`, changed: 'More ruddervator gives more force for a degree, and loads the servos more.', sure: 'Not optimized for this airplane.', see: [sheetLink(/^V-tail panel/)] }); };
+  ///// The tail's small parts (feather/review/tail.py)
+
+  const T = R.tail, perTailGram = T && perGram ? perGram * (1 + T.mount.ballast) : null;
+  INSIDE['tail-cut'] = el => {
+    if (!T) return;
+    const c = T.cut, fore = minOf(c.pieces.fixed.map(v => v[0])), w = narrow() ? 340 : 420, k = (w - 4) / (c.chord - fore + 3), plan = drawing(w, k * (c.reach + 1) + 22, 'The right panel’s root from above, in its own plane');
+    // Plan: across the page the chord, up the span
+    const at = v => [2 + k * (v[0] - fore + 1), k * (c.reach + 1 - v[1])], fixed = c.pieces.fixed, moving = c.pieces.ruddervator, H = k * (c.reach + 1);
+    plan.poly(fixed.map(at), { c: 'var(--ink2)', fill: 'var(--context)' }).poly(moving.map(at), { c: 'var(--a)', fill: 'var(--a)' });
+    const edge = moving[moving.length - 1];
+    plan.poly(c.horn.map(at), { c: 'var(--b)', fill: 'var(--b)', a: 0.3 });
+    plan.line(at([0, edge[1]]), at(edge), { dash: '5 4', c: 'var(--b)' }).line([0, H], [w, H], { c: 'var(--ink3)', w: 1, dash: '10 4 2 4' }).text([4, H + 15], 'boom’s axis', { c: 'var(--ink3)' });
+    plan.line(at([fore, c.sockets]), at([0, c.sockets]), { c: 'var(--ink3)', w: 1, dash: '3 3' }).text([at([fore + 1, 0])[0], at([0, c.sockets])[1] + 15], 'in its socket', { c: 'var(--ink3)' });
+    plan.text(at([0.7 * fore, 32]), 'fixed part').text(at([4, 32]), 'ruddervator', { c: 'var(--a)' }).text(at([2, Math.max(...c.horn.map(v => v[1])) + 1.5]), 'horn’s foot', { c: 'var(--b)' });
+    // From behind, both up
+    const w2 = narrow() ? 340 : 300, k2 = narrow() ? 5.6 : 5, cx = w2 / 2, back = drawing(w2, k2 * 47 + 6, 'Both ruddervators from behind, at full throw into the V'), Y = v => 22 + k2 * (42 - v);
+    back.line([cx, 20], [cx, k2 * 47 + 4], { c: 'var(--ink3)', w: 1, dash: '10 4 2 4' });
+    for (const side of [1, -1]) {
+      const pt = v => [cx + side * k2 * v[0], Y(v[1])];
+      back.poly(c.behind.straight.sheet.map(pt), { c: 'var(--ink3)', fill: 'none', w: 0.8, dash: '3 3' }).poly(c.behind.up.sheet.map(pt), { c: 'var(--a)', fill: 'var(--a)' }).poly(c.behind.up.face.map(pt), { c: 'var(--a)', fill: 'var(--a)', a: 0.5 });
+    }
+    back.text([cx, 13], `${f(c.gap, 1)} mm between them`, { c: 'var(--ink)', at: 'middle' });
+    block(el, `<div class="two"><div>${figure('The root, in the panel’s plane', plan.html(), `To scale. Dashed in orange: a square cut that clears as well. The toed-in one gives each ruddervator ${f(c.gain, 1)} cm² more, ${f(100 * c.share, 1)}% of it.`)}</div>
+      <div>${figure(`From behind, both ${f(c.travel, 0)}° up`, back.html(), 'To scale. Dark: the cut itself. Dotted: both straight.')}</div></div>`);
+    rows(el, {
+      sets: `The gap with both up. A point of a ruddervator rises out of its panel in proportion to how far it is behind the hinge, and, in a V, comes closer to the other one by as much. At the hinge nothing moves, so there it may run in to the adapter’s sleeve. Both down they part, and with full rudder one goes down as the other goes up.`,
+      tried: 'A square cut. It is no easier: either is one cut with a knife, along the template’s line.',
+      changed: `A degree more of throw takes ${f(c.per_degree.throw, 1)} mm of the ${f(c.gap, 1)}, and a V that is a degree steeper on both sides ${f(c.per_degree.v, 1)}.${c.touch ? ` They touch at ${f(c.touch, 0)}°.` : ''}`,
+      sure: `The corner inboard of the socket has no tape over ${f(c.corner.length, 0)} mm. It is a sandwich as stiff as the rest: the air of the dive bends it by less than a thousandth of a millimeter, and its own frequency is ${f(c.corner.frequency / 1e3, 0)} kHz.`, see: [sheetLink(/^V-tail panel/), atLink('design', 'why-tail-mount', 'the adapter’s rear end')],
+    });
+  };
+  INSIDE['tail-mount'] = el => {
+    if (!T) return;
+    const m = T.mount, w = narrow() ? 330 : 400, k = w / 31, h = k * (m.high + 7), low = Math.min(...m.outline.map(v => v[1])), at = (v, side = 1) => [w / 2 + side * k * v[0], h - k * (v[1] - low + 1.2)], q = drawing(w, h, 'The adapter’s rear face from behind, with the ruddervators’ front edges that stand behind it');
+    q.poly(m.outline.map(v => at(v)), { fill: 'var(--b)', c: 'var(--b)' });
+    for (const side of [1, -1]) q.poly(m.sheets[0].map(v => at(v, side)), { c: 'var(--a)', fill: 'var(--a)', a: 0.75 });
+    const [cx, cy] = at([0, 0]), R_ = k * m.boom[0];
+    q.path([...Array(41).keys()].map(i => [cx + R_ * Math.cos(Math.PI * i / 20), cy + R_ * Math.sin(Math.PI * i / 20)]), { w: 1 }).text([cx, cy + 4], 'boom', { at: 'middle' });
+    q.text([4, 16], 'blue: covered by the ruddervators', { c: 'var(--a)' });
+    const NAMES = { toed: 'Flat, as built', square: 'Flat, with ruddervators cut square', cone: `A cone of ${f(m.slope, 0)}° behind the boom, between the ruddervators`, boat_tail: `A boat-tail of ${f(m.slope, 0)}° over the whole face, and shorter ruddervators` };
+    const sink = a => 1e3 * m.sink_per_area * a, cost = x => (perTailGram && x.mass ? perTailGram * x.mass : 0);
+    block(el, `${figure('The rear face, from behind', q.html(), `To scale. ${f(m.face, 0)} mm² in all, of which the ruddervators’ front edges, half a millimeter behind it, cover ${f(m.face - m.ways.toed.base, 0)}.`)}
+      <h3>What a fairing would save, and cost</h3>${comparison(['Rear end', 'Face left [mm²]', 'Its drag area [cm²], and at most', 'Sink from that [mm/s]', 'It weighs [g]', 'Sink from that [mm/s]'],
+      Object.entries(m.ways).map(([id, x]) => [NAMES[id], f(x.base, 0), `${f(x.drag, 2)}, ${f(x.most, 2)}`, `${f(sink(x.drag), 2)}, ${f(sink(x.most), 2)}`, x.mass ? f(x.mass, 2) : '', x.mass && perTailGram ? f(cost(x), 2) : '']))}
+      <p class="meta">Drag: Hoerner’s base drag of a body, 0.029 / √(C<sub>f</sub>A/S), with the friction’s drag area ahead of it, C<sub>f</sub>A = ${f(m.friction, 1)} cm². It is small as the boom’s laminar boundary layer, some ${f(m.boundary, 0)} mm thick here by a flat plate’s rule, is as thick as the face is high. “At most” has no boundary layer, and a pressure 0.2 of the dynamic pressure below the air’s all over the face. Mass: one printed line thick${perTailGram ? `; a gram at the tail asks for ${f(m.ballast, 1)} more in the nose, and costs ${f(perTailGram, 1)} mm/s in all` : ''}.</p>`);
+    rows(el, {
+      sets: `The face costs ${f(sink(m.ways.toed.drag), 2)} mm/s of sink by Hoerner’s rule and ${f(sink(m.ways.toed.most), 2)} at most.${perTailGram ? ` A boat-tail costs ${f(cost(m.ways.boat_tail), 2)} by its weight, a cone behind the boom ${f(cost(m.ways.cone), 2)} for the ${f(sink(m.ways.toed.drag - m.ways.cone.drag), 2)} to ${f(sink(m.ways.toed.most - m.ways.cone.most), 2)} that it saves.` : ''} So nothing is added.`, tried: 'Closing the wake with what is there: the ruddervators run in behind the face.',
+      changed: 'A flat end is also what the part stands on when it is printed, without supports.', sure: 'The base drag is uncertain by a factor of several, but even the most that it can be is too little to matter.', see: [sheetLink(/tail adapter/), atLink('design', 'why-tail-cut', 'the ruddervators’ roots')],
+    });
+  };
+  INSIDE.horns = el => {
+    const h = T && T.horns;
+    if (!h) return;
+    const ids = Object.keys(h.ways), least = x => Object.entries(x).reduce((a, b) => (b[1] < a[1] ? b : a)), most = 0.16, grams = n => `${f(Math.round(1000 * n / G / 10) * 10, 0)} g`;
+    const picture = id => {
+      const s_ = h.ways[id].section, w = narrow() ? 165 : 226, k = w / 14, top = 6.2, out = [];
+      s_.cells.forEach(([y, z, dy, dz], i) => {
+        if (z + dz / 2 > top) return;
+        const m = s_.material[i], c = m === 1 ? `color-mix(in srgb, var(--b) ${f(100 * Math.min(1, s_.tension[i] / most), 0)}%, var(--rule2))` : m === 2 ? 'var(--a)' : 'var(--context)';
+        out.push(`<rect x="${f(k * (y - dy / 2 + 7), 2)}" y="${f(k * (top - z - dz / 2), 2)}" width="${f(k * dy + 0.3, 2)}" height="${f(k * dz + 0.3, 2)}" fill="${c}"/>`);
+      });
+      const H = k * (top + 0.9);
+      return `<figure style="margin:0;max-width:${w}px"><p class="dgt" style="min-height:4.1em;display:flex;align-items:flex-end">${h.names[id].name}</p><svg class="dg" viewBox="0 0 ${f(w, 0)} ${f(H, 0)}" style="max-width:${f(w, 0)}px" role="img" aria-label="Section: ${h.names[id].name}">${out.join('')}</svg></figure>`;
+    };
+    block(el, `<h3>What a knock from the side does to the foam</h3><div style="display:grid;grid-template-columns:repeat(${narrow() ? 2 : 3},minmax(0,1fr));gap:10px 14px;max-width:760px">${ids.map(picture).join('')}</div>
+      <p class="meta">Sections across the span, 1.4 mm behind the front of the foot, 14 mm wide; the force is at the hole, to the right, ${f(h.arm, 0)} mm over the panel’s outer face. Gray: the printed horn. Blue: epoxy. Orange: the foam’s tension, full at ${f(most, 2)} MPa for each newton.</p>
+      ${comparison(['How the horn is held', 'A knock tears the foam at [N]', 'the skin at [N]', 'breaks the fin at [N]', 'Pulled straight off at [N]', 'The rod tears it off at [N]', 'Adds, a side [g]', 'Work for both [min]'],
+        ids.map(id => { const q = h.ways[id].fails, rod = Math.min(...Object.entries(q).filter(([c]) => /^rod/.test(c)).map(([, v]) => Math.min(v.foam, v.skin))), b = least(q.knock)[0], n = key => (b === key ? `<b>${f(q.knock[key], 1)}</b>` : f(q.knock[key], 1)); return [h.names[id].name, n('foam'), n('skin'), n('fin'), f(Math.min(q.off.foam, q.off.skin), 1), f(rod, 1), h.ways[id].adds ? f(h.ways[id].adds, 3) : '', h.names[id].minutes ? f(h.names[id].minutes, 0) : '']; }))}
+      <p class="meta">Linear finite elements of foam, both skins, glue, foot and fin (feather/analysis/horn.py). The foam tears where its tension, averaged over ${f(h.reach, 1)} mm, reaches ${f(h.strength.foam, 1)} MPa; that length follows from a toughness of ${f(h.toughness, 2)} MPa√m (judged). The skin holds ${f(h.strength.skin, 0)} MPa, the fin ${f(h.strength.fin, 0)} between its printed layers (judged). In bold: what gives way first.</p>`);
+    const q = h.ways.foot.fails, n = h.ways.narrow.fails, rod = Math.min(...Object.entries(q).filter(([c]) => /^rod/.test(c)).map(([, v]) => v.foam));
+    rows(el, {
+      sets: `Hands, not the air. At full throw at the dive speed the rod pulls with ${f(h.air, 1)} N; a stalled servo with some ${f(h.stall, 0)} N (judged); pushed, the rod buckles at ${f(h.buckling, 1)}. It takes ${f(rod, 0)} N along the rod to tear the foot off. A knock from the side bends the horn over its narrow side, and there a foot 5 mm wide tears the foam at about the load that breaks the fin. With the wide one the fin goes first, at ${f(q.knock.fin, 1)} N (${grams(q.knock.fin)}), and the skin stays whole.`,
+      tried: `The other ways in the table. The fin through a slot, as discus-launched gliders have it, holds the foam best, but the slot weakens the skin round it, and it is a cut that can go through the outer skin.`,
+      changed: `A strip of the foot’s edge 1 mm wide that never took the glue starts to run at ${f(h.unbonded.foot, 0)} N; on the narrow foot at ${f(h.unbonded.narrow, 0)}.`,
+      sure: `The foam’s strength is from memory of its data sheet, and the toughness is judged from like foams. So each horn is pulled before it flies: ${h.test.rod} g along its rod, both ways, and ${h.test.side} g from either side. The sun does not load it: the rods hold no spring force, so nothing creeps.`, see: [sheetLink(/tail adapter/), tabLink('repairs', 'Repairs')],
+    });
+  };
   INSIDE.throws = el => rows(el, { sets: `Judged. The ${f(L.turn_bank_angle, 0)}° turn takes ${f(Math.abs(p.turn_elevator), 1)}° up and ${f(Math.abs(p.turn_rudder), 1)}° of rudder, which add up on one side to ${f(Math.abs(p.turn_elevator) + Math.abs(p.turn_rudder), 1)}° and leave ${f(L.ruddervator_travel - Math.abs(p.turn_elevator) - Math.abs(p.turn_rudder), 1)}°.`,
     changed: `More throw would allow steeper turns, in which the model has the flow behind the hinge separate. It would also raise what full up elevator can do to the wing: above ${f(get(pk, 'pull_up', 'speed'), 1)} m/s that already overloads it.`, sure: 'Not studied.', see: [tabLink('steady', 'Stability'), tabLink('strength', 'Structure')] });
   INSIDE['tail-incidence'] = el => {

@@ -206,7 +206,7 @@ def bend(wing_structure: dict, weight):
     """The wing's deflection at its stations [m] at 1 g, for an airplane of weight `weight` [N]."""
     mass, _ = structure.mass_per_length(wing_structure)
     load = structure.lift_per_length(wing_structure, weight) - hw.g * mass
-    return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load))
+    return structure.deflection(wing_structure, structure.bending_moment(wing_structure, load), structure.strip_force(wing_structure, load))
 
 
 def section_aero(design: "Design", velocity, alpha, load_factor, model_size="medium", weight=None):
@@ -327,20 +327,20 @@ def save_params(params: dict, path: Path) -> None:
     )
 
 
-def parasite_drag_area(params: dict, speed=None):
+def parasite_drag_area(params: dict, speed=None, sideslip=0.0):
     """
     The drag area [m^2] that AeroBuildup leaves out: the propeller, stopped or folded, and the motor and
-    brick standing in the flow (see `feather.hardware`); what holds and moves the wing and the tail (`exposed_drag_area`); and at `speed` [m/s], the faces of a built-up wing's
+    brick standing in the flow (see `feather.hardware`); what holds and moves the wing and the tail, at `sideslip` [deg] (`exposed_drag_area`); and at `speed` [m/s], the faces of a built-up wing's
     rib tails under an open bottom (`constructions.rib_drag_area`), in laminar skin friction.
     """
     propeller = blades.folded_drag_area(params) if params["folding_propeller"] else hw.propeller_drag_area
-    return propeller + hw.pod_excrescence_drag_area + exposed_drag_area(params) + rib_drag_area(params, speed)
+    return propeller + hw.pod_excrescence_drag_area + exposed_drag_area(params, sideslip) + rib_drag_area(params, speed)
 
 
-def exposed_drag_area(params: dict) -> float:
+def exposed_drag_area(params: dict, sideslip=0.0):
     """The drag area [m^2] of the mounts, the horns, the pushrods and their guides (`hardware.exposed_drag_areas`),
-    on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
-    return sum(hw.exposed_drag_areas.values()) if is_2026_construction(params) else 0.0
+    with what the wing's pylon adds at `sideslip` [deg], on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
+    return sum(hw.exposed_drag_areas.values()) + hw.wing_pylon_side_area * np.sind(sideslip) ** 2 if is_2026_construction(params) else 0.0
 
 
 def rib_drag_area(params: dict, speed=None):
@@ -539,6 +539,17 @@ def saved_settings(saved: dict) -> Settings:
     return Settings(**{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items() if k in fields})
 
 
+def modes_on_path(airplane, op_point, mass_props, aero, flight_path_angle) -> dict:
+    """
+    `asb.get_modes` of the airplane on a path that climbs by `flight_path_angle` [deg], from its stability derivatives `aero`. asb.get_modes takes level flight, where
+    the bank changes by the roll rate alone; on a slope it changes by p + r tan(the angle). In terms of that sum, which takes p's place, the moments that go with
+    the yaw rate are Clr - Clp tan and Cnr - Cnp tan. In a glide it steadies the spiral a little; in the climb at full power it turns one that halves in about a second
+    into one that doubles in 2.6 (the whole equations of motion, `analysis.stability.linear_system`; 2.8 by this: tests/test_review_modes.py).
+    """
+    slope = np.tand(flight_path_angle)
+    return asb.get_modes(airplane, op_point, mass_props, {**aero, "Clr": aero["Clr"] - aero["Clp"] * slope, "Cnr": aero["Cnr"] - aero["Cnp"] * slope}, g=hw.g)
+
+
 def _slow_lateral_margin(airplane, op_point, mass_props, aero, flight_path_angle, growth):
     """
     Above zero if no slow lateral motion (the spiral) grows faster than `growth` [1/s] on a path that climbs by `flight_path_angle` [deg], where asb.get_modes takes
@@ -734,8 +745,8 @@ def _problem(
     weight = mass_props.mass * hw.g
     weight_ref = float(np.ravel(opti.value(weight, opti.initial()))[0])  # [N], a fixed scale for requirements in force
 
-    def drag_area(velocity):  # [m^2], beyond AeroBuildup's (`parasite_drag_area`)
-        return parasite_drag_area(p, velocity)
+    def drag_area(op_point):  # [m^2], beyond AeroBuildup's (`parasite_drag_area`)
+        return parasite_drag_area(p, op_point.velocity, op_point.beta_deg)
 
     ### The wing's shape in flight: bent by its 1 g load (the same in every condition), and twisted by
     # each condition's dynamic pressure, lift and pitching moment. Both are unknowns of their own, equal to
@@ -787,8 +798,7 @@ def _problem(
         return deformed_airplane(design, twist, deflection, camber), twist
 
     def lift_to_drag(trim):
-        velocity = trim.op_point.velocity
-        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(velocity))
+        drag = (trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area(trim.op_point))
         return trim.aero["L"] / drag
 
     def glide(velocity, init_gamma, init_alpha, load_factor=1.0, init_twist=None, n_crit=9.0, **kwargs):
@@ -809,7 +819,7 @@ def _problem(
             [
                 trim.op_point.alpha_deg == alpha,
                 # No power: the thrust is the drag that AeroBuildup leaves out, as along the body axis
-                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(velocity)
+                trim.thrust == -trim.op_point.dynamic_pressure() * drag_area(trim.op_point)
             ]
         )
         return trim, gamma, twist
@@ -984,15 +994,13 @@ def _problem(
         static_margins = np.array(  # And in the climb, faster than most of them (the propeller's own effects left out)
             [static_margin if trim is design_point else static_margin_at(trim) for trim in glides] + [static_margin_at(climb)]
         )
-    modes = asb.get_modes(
-        design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
-    )
+    modes = modes_on_path(design_point.airplane, design_point.op_point, mass_props, aero, gamma)
     all_modes = [modes]
     if free:
-        for ratio, trim in zip(settings.speed_ratios, envelope):
+        for ratio, trim, path in zip(settings.speed_ratios, envelope, envelope_gammas):
             if ratio in settings.mode_speed_ratios:
                 derivatives = analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
-                all_modes.append(asb.get_modes(trim.airplane, trim.op_point, mass_props, derivatives, g=hw.g))
+                all_modes.append(modes_on_path(trim.airplane, trim.op_point, mass_props, derivatives, path))
 
     climb_spiral = None
     if free and settings.climb_spiral_time_to_double_min is not None:
@@ -1027,7 +1035,7 @@ def _problem(
         has_spar = np.flatnonzero(wing_structure["has_spar"]).tolist()
         shares = np.flatnonzero(wing_structure["shares"][:-1]).tolist()  # Not at the tip, where the moment is zero
         spar_room = wing_structure["depth"] - p["spar_diameters"] - 2 * wing_structure["cover"]
-    CD_min = envelope[-1].aero["CD"] + drag_area(speed * ratios[-1]) / wing_area
+    CD_min = envelope[-1].aero["CD"] + parasite_drag_area(p, speed * ratios[-1]) / wing_area
     dive_speed = structure.dive_speed(mass_props.mass, wing_area, CD_min)
     aeroelastic_q = 0.5 * structure.RHO * (structure.AEROELASTIC_MARGIN * dive_speed) ** 2
     tail_reversal_q = structure.tail_panel_reversal_dynamic_pressure(p, p["vtail_sheet_thickness"])
@@ -1111,6 +1119,7 @@ def _problem(
         moment_1g = structure.bending_moment(wing_structure, load_1g)
         from_tip, _ = structure._cumulative_matrices(wing_structure["eta"])
         shear_1g = wing_structure["half_span"] * np.dot(from_tip, load_1g)
+        strip_force_1g = structure.strip_force(wing_structure, load_1g)
         # The aft section's load about the spar at the ultimate load, the worse of: the limit load factor at the stall
         # (each station's lift, times the aft section's share of a section's moment at the stall onset, by NeuralFoil
         # at the mean chord), and the dive speed's dynamic pressure on the aft load of the envelope's fastest speed
@@ -1145,7 +1154,7 @@ def _problem(
         torque_dive = np.softmax(*[(t**2 + 1e-4**2) ** 0.5 for t in torques], softness=1e-3)
         construction_constraints = constructions.constraints(
             wing_structure["section"], construction_variables, moment_1g, structure.N_ULTIMATE * moment_1g,
-            structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive,
+            structure.N_ULTIMATE * shear_1g, aft_ultimate, torque_dive, strip_force_1g,
         )
         x_spar_line = geo.wing_leading_edge_x(p, chords, eta) + x_spar * chords
         root_joint = constructions.root_joint_depth(
@@ -1153,7 +1162,7 @@ def _problem(
             (x_spar_line[-1] - x_spar_line[0]) / (p["span"] / 2), p["wing_dihedral"], x_spar)
         if "cap_ends" in p:
             construction_constraints.update(
-                constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE)
+                constructions.cap_end_constraints(p, wing_structure, moment_1g, shear_1g, structure.N_ULTIMATE, strip_force_1g)
             )
         build = constructions.build(eta, chords, p["span"] / 2, geo.wing_airfoil_at(p, eta), construction_settings,
                                     construction_variables, x_spar)
@@ -1327,7 +1336,7 @@ def _problem(
             # iterate shrinks to nothing sends the ratio to infinity
             requirements["vtail_sheet_strength"] = constructions._margin(1, vtail_sheet_loads, 1e-6) >= 0
             # The ruddervator starts, and the adapter's tab ends, short of the panel's next station
-            requirements["vtail_root"] = (geo.vtail_moving_root_limit(p) - geo.vtail_moving_root(p)) / p["vtail_panel_span"] >= 0
+            requirements["vtail_root"] = (geo.vtail_moving_root_limit(p) - geo.vtail_root_end(p)) / p["vtail_panel_span"] >= 0
             # From there out, the ruddervators clear each other at full throw (at the next station by `vtail_root`)
             # No wider at the tip than at the root: AeroBuildup does not resolve how the chord is spread along the panel, and the
             # lighter adapter of a narrow root (round 14: 76 mm at the root, 170 at the tip) is no reason to trust it there. The

@@ -170,7 +170,7 @@ def _sanded(params, part):
     t, skin = tail.panel_thickness(params), hw.vtail_skins.get(params.get("vtail_skin"))
     t_skin = skin["thickness"] * 1e3 if skin else 0.0
     core, slope = t - 2 * t_skin, onp.tan(onp.radians(tail.bevel))
-    _, y_fixed, y_moving = tail.root_stations(params)
+    _, y_fixed, _ = tail.root_stations(params)
     fixed = "_fixed_" in part.name
     if part.group == "vtail_skin":
         section = part.thickness * (0.4 * t if fixed else slope * t_skin if "_outer" in part.name else slope * core)
@@ -178,7 +178,7 @@ def _sanded(params, part):
         section = (2 - onp.pi / 2) * (t / 2) ** 2
     else:
         section = slope * core * (core / 2 + t_skin) + (tail.te_taper * (core - tail.te_thickness) / 2 if skin else 0.0)
-    return section * (params["vtail_panel_span"] * 1e3 - (y_fixed if fixed else y_moving))
+    return section * (params["vtail_panel_span"] * 1e3 - (y_fixed if fixed else tail.moving_ends(params)[1 if skin else 0]))
 
 
 def test_parts_are_valid(design):
@@ -196,7 +196,7 @@ def test_parts_are_valid(design):
             if part.formed is None:
                 assert shape.Volume() == pytest.approx(part.area() * part.thickness, rel=1e-6), part.name
             else:  # A panel's, its edges sanded
-                assert shape.Volume() == pytest.approx(part.area() * part.thickness - _sanded(params, part), rel=0.01), part.name
+                assert shape.Volume() == pytest.approx(part.mass() / part.density * 1e9 - _sanded(params, part), rel=0.01), part.name
         elif isinstance(part, StockPart):
             assert min(part.section) > 0 and part.length() > 0, part.name
         else:
@@ -348,7 +348,7 @@ def test_the_pylon_closes_to_an_upright_edge_under_the_ribs(name):
     for z in (0.0, 4.0, m["z_tail"] - 0.5):  # Its half width at heights over the sleeve, every 2 mm behind the hold
         x = onp.append(onp.arange(m["hold"][1] + 1, m["x_tail"] - 0.2, 2.0), m["x_tail"] - 0.1)
         half = onp.array([cq.Solid.makeBox(0.1, 20, 0.1, cq.Vector(q, 0, z)).intersect(mount).BoundingBox().ymax for q in x])
-        assert onp.all(onp.diff(half) < 1e-3) and onp.all(-onp.diff(half) < 0.5 * onp.diff(x)) and half[-1] == pytest.approx(wing_mount.tail_wall, abs=0.05), (z, half)
+        assert onp.all(onp.diff(half) < 1e-3) and onp.all(-onp.diff(half) < 0.5 * onp.diff(x)) and half[-1] == pytest.approx(wing_mount.tail_edge / 2, abs=0.05), (z, half)
 
 
 @pytest.mark.parametrize("name", FINAL)
@@ -371,6 +371,12 @@ def test_wing_mount_holds_every_load(name):
     (rings,) = [r for r in rows if r["part"].startswith("sleeve's two glue rings [")]
     r = m["r_out"] - pod.wall
     assert rings["strength"] == pytest.approx(2 * 2 * onp.pi * r**2 * wing_mount.glue_ring * hw.lw_asa_strength * 0.5e-6) and rings["margin"] > 2 * 1.5
+    # And the pylon takes it to them in twist, by both ways together
+    (twisted,) = [r for r in rows if r["part"].startswith("pylon, twisted")]
+    assert twisted["strength"] == pytest.approx(sum(wing_mount.twist_strength(params))) and twisted["margin"] > 1.5 and twisted["load"] == rings["load"]
+    # Round the sleeve alone it would be 2 pi r^2 t of shear; a sleeve of one line takes less than one of two, and at least as much as half the walls
+    alone, (thin, whole) = onp.pi * (r + 0.5 * pod.wall) ** 2 * pod.wall * hw.lw_asa_strength * 1e-6, (wing_mount.twist_strength(params, t) for t in (0.4, pod.wall))
+    assert min(whole) > alone and all(0.5 * b < a < b for a, b in zip(thin, whole))
     # The joint's proof load hangs from the block's rear hole
     (proof,) = [r for r in rows if r["case"].startswith("proof load")]
     assert proof["margin"] > 10 and "block's glue" in proof["part"]
@@ -834,7 +840,7 @@ def test_print_placements(design):
             bed = assembly.move(assembly.part_shape(part), m)
             assert bed.BoundingBox().zmin == pytest.approx(0, abs=1e-6), part.name
     horn = {p.name: p for p in parts}["vtail_horn_right"]
-    flat = tail.vtail_horn_flat(params).val().translate(cq.Vector(0, 0, -tail.panel_thickness(params) / 2))
+    flat = tail.vtail_horn_flat(params).val().translate(cq.Vector(0, 0, -tail.horn_base(params)))
     on_bed = assembly.move(horn.shape.val(), horn.print_placement)
     assert on_bed.cut(flat).Volume() < 1e-3 * flat.Volume()
 

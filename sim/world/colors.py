@@ -1,4 +1,5 @@
-"""The ground's albedo from swisstopo's aerial pictures: out/world-color-<layer>.avif, rows from south to north as the heights (layers.py).
+"""The ground's albedo from swisstopo's aerial pictures: out/world-color-<layer>-<piece>.avif, rows from south to north as the heights (layers.py), in
+pieces that a browser decodes side by side.
 
 A picture is lit: its light is worked out from the heights and taken away. The sun's place at the flight is the one whose shadows fit the
 picture best; how much more light the lit side of a shadow's edge has than the dark one gives the sky's share, by color. What the surface model
@@ -217,12 +218,25 @@ def from_mosaic(name, half, n):
     return resized(cut, n)
 
 
+PIECE = 2048  # Side of a piece at the most [px]
+
+
 def save(layer, albedo, quality):
+    """In pieces row by row, as sim/render/src/terrain.rs puts them together."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    rows = np.array_split((srgb(albedo) * 255 + 0.5).astype(np.uint8), -(-len(albedo) // PIECE))
+    pieces = [piece for row in rows for piece in np.array_split(row, len(rows), axis=1)]
+    files = [OUT / f"world-color-{layer}-{k}.avif" for k in range(len(pieces))]
+    with ProcessPoolExecutor() as pool:
+        list(pool.map(encoded, pieces, files, [quality] * len(files)))
+    print("layer", layer, len(files), "pieces,", round(sum(f.stat().st_size for f in files) / 1e6, 2), "MB", flush=True)
+
+
+def encoded(picture, path, quality):
     from PIL import Image
 
-    f = OUT / f"world-color-{layer}.avif"
-    Image.fromarray((srgb(albedo) * 255 + 0.5).astype(np.uint8)).save(f, quality=quality, speed=4, subsampling="4:2:0")
-    print(f, round(f.stat().st_size / 1e6, 2), "MB", flush=True)
+    Image.fromarray(picture).save(path, quality=quality, speed=0, subsampling="4:2:0")  # (The slowest: 3% smaller than at 4, and as good at a step of quality less)
 
 
 if __name__ == "__main__":
@@ -292,5 +306,5 @@ if __name__ == "__main__":
         if k <= 1:
             np.save(RAW / f"clean-{k}.npy", albedo.astype(np.float16))  # stones.py saves these two
         else:
-            save(k, albedo, (54, 56)[k - 2])
+            save(k, albedo, (53, 55)[k - 2])
         cv2.imwrite(str(OUT / f"look-{k}.jpg"), cv2.resize((srgb(albedo) * 255).astype(np.uint8), (900, 900), interpolation=cv2.INTER_AREA)[::-1, :, ::-1], [1, 75])

@@ -100,7 +100,7 @@ wing_drag_coefficient_in_climb = 0.02
 exposed_drag_areas = dict(
     # The wing's pylon, 1.3 cm^2 from ahead with its sleeve, a strut six times as long as it is thick, rounded in front and closing to an upright edge: slice by slice 0.28 by
     # Hoerner's data to 0.44 by NeuralFoil, at its length's Re of 15,000 (`feather.review.decisions.pylon_tails`), and the sleeve's friction. Its tail sloped down to the boom until
-    # 2027-01-01, and it had 0.5. In a turn at 10 deg of sideslip it has 1.3 by NeuralFoil, which no model counts. The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
+    # 2027-01-01, and it had 0.5. Straight ahead: `wing_pylon_side_area` adds the sideslip's. The grip under it, a fin of 40 x 18 mm, had 0.3 more until 2026-12-31: a hand holds the pylon itself
     wing_mount=0.4e-4,
     # The tail's, of 2026-12-30 (1.3 cm^2, likely 0.8 to 1.9), on the CAD's frontal areas:
     tail_mount=0.5e-4,  # 1.4 cm^2 outside the boom and the panels, at 0.35: ramped in front, rounded below
@@ -111,6 +111,12 @@ exposed_drag_areas = dict(
     pushrods=0.3e-4,  # Two of 0.7 mm: friction, half in the boom's boundary layer; the climb to the horns and the wire ends across the flow
     pushrod_guides=0.2e-4,  # 6 or 7 of some 0.2 cm^2 in the boom's boundary layer, 7 to 10 mm thick, at a fifth to a third of the dynamic pressure, at 0.5
 )
+# In sideslip the pylon has, besides, this area times the sine of the angle, squared: its side above the sleeve, 98 x 10.6 mm, at a coefficient of 1 (0.3 cm^2 at 10 deg; likely 0.1 to 0.5).
+# Ten times as long as it is high, between wing and boom, it is no section in two dimensions, whose stall would add 0.9 (NeuralFoil and, where it converges, XFoil): the air goes under it. It is
+# half of a wing of aspect ratio 0.22, or with the boom 0.38, of which the wing above is the mirror. Those have, at 10 deg, 0.1 and 0.3 more by AeroBuildup; 0.05 and 0.17 of induced drag by vortex
+# lattice, and 0.1 to 0.2 of crossflow (2 sin^3 a) besides; 0.2 and 0.5 by pi/2 AR a + 2 sin^2 a with no suction at the nose. Left out: the turn's yaw, 1 deg more at the pylon, and the slower air under the wing.
+# Its side force, 1 to 3 cm^2 there, is under 1% of the lift, and its yaw under 1% of the tail's: in no model. AeroBuildup has the crossflow of the pod and the boom; the rods and the horns have under 0.1 cm^2 each
+wing_pylon_side_area = 10.4e-4  # [m^2]
 propeller_diameter = 5 * u.inch
 propeller_pitch = 3 * u.inch
 propeller_static_thrust_test = dict(  # GWS EP-5030 on the EX1103 6000 kV, 1S [Buzzard]
@@ -210,12 +216,12 @@ pod_mass = 4.55e-3
 # Of that, the wires: the plug that the cells are sold with, 0.34 g, soldered on in place of the brick's own, and solder and shrink tube on its two joints. The motor's three leads are in `motor_mass`, the brick's lead in
 # `brick_mass`, the cell's in the cell's (until 2027-01-01 0.85 g stood here for them once more)
 pod_wires_mass = 0.40e-3
-# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (2.06 g) and the block in the wing (0.60) for the 2023
+# On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (2.18 g) and the block in the wing (0.60) for the 2023
 # saddle (1.83); and what the shell has besides its wall: its lips, the tongues, the pads (feather/cad on the 1.49 m wing A)
-mounts_growth_mass, pod_shell_fittings_mass = 0.82e-3, 0.24e-3
+mounts_growth_mass, pod_shell_fittings_mass = 0.94e-3, 0.24e-3
 # Where those are (feather/cad on wing A): the pylon and the block in the wing stay with the wing, so far ahead of its spar; the motor's plate and mount (1.40), the
 # brick's tray (0.42), the cell's shelf (0.50) and the wires (0.40) go with the pod, so far behind x_nose and over the boom's axis
-wing_mount_mass, wing_mount_x_spar, pod_mounts_x, pod_mounts_z = 2.66e-3, -17.1e-3, 31.8e-3, 8.2e-3
+wing_mount_mass, wing_mount_x_spar, pod_mounts_x, pod_mounts_z = 2.78e-3, -15.6e-3, 31.8e-3, 8.2e-3
 wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 pod_slot_wall = 0.8e-3  # Of the pod's printed sleeves, sockets and trays: two lines
 motor_plate_thickness = 1.5e-3  # Of the motor's plate, in PETG (judged; 0.8 mm of PLA in 2023)
@@ -586,6 +592,7 @@ carbon_tissue = dict(areal_density=34e-3, thickness=0.03e-3, youngs_modulus=2e9,
 # 3.5-4.5 GPa for Mylar A).
 mylar_films = {5e-6: 6.8e-3, 7.5e-6: 10.2e-3, 10e-6: 13.6e-3, 12.5e-6: 20.4e-3}  # thickness: kg/m^2
 mylar_youngs_modulus = 4e9
+mylar_shear_modulus = mylar_youngs_modulus / 2.6  # Alike in every direction, Poisson's ratio 0.3
 # The tension shrinking leaves in it is an ASSUMPTION, 3 MPa, to measure on a frame: it sets how far the wing may bend before the
 # film on top goes slack, and it presses on the rib caps and the trailing-edge strip.
 mylar_shrink_stress = 3e6

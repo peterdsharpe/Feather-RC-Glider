@@ -1,6 +1,7 @@
 """The CAD package's totals and README (feather.cad.package, feather.cad.bom, feather.drawings.mass_totals)."""
 
 import csv
+import re
 from pathlib import Path
 
 import numpy as np
@@ -129,7 +130,7 @@ def test_a_weak_joint_or_mount_stops_the_package(tmp_path, monkeypatch):
     monkeypatch.setattr(builtup, "_brace", lambda params: {**brace, "plate_margin": 1.24})
     monkeypatch.setattr(wing_mount, "margins", lambda *_: [{**rows[0], "margin": 0.97}, *rows[1:]])
     assert "TOO WEAK" in builtup.brace_note(p)
-    with pytest.raises(ValueError, match="the brace's plate, margin 1.24, at least 1.25.*" + rows[0]["part"] + ".*0.97"):
+    with pytest.raises(ValueError, match="the brace's plate, margin 1.24, at least 1.25.*" + re.escape(rows[0]["part"]) + ".*0.97"):
         package.build(p, {}, tmp_path / "x")
     assert not (tmp_path / "x").exists()
     monkeypatch.setattr(drawings, "package_parts", lambda params: ([], True))  # Past the check, a study goes on

@@ -1,5 +1,5 @@
 [workspace]
-members = ["flight", "render", "app"]
+members = ["pack", "flight", "render", "app"]
 resolver = "3"
 
 [workspace.package]

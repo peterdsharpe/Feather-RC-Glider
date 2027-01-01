@@ -14,7 +14,7 @@ CARDS = {
     "Concept and power": ["motor", "motor-choice", "propeller", "battery", "brick", "motor-tilt"],
     "Wing shape": ["span", "chord", "concave-chord", "sweep", "rib-bays", "washout", "dihedral", "airfoils"],
     "Wing structure": ["open-bottom", "dbox", "spar", "spar-position", "ribs", "trailing-edge", "film", "brace", "wing-mount"],
-    "Tail and controls": ["vtail", "vtail-angle", "tail-arm", "boom", "vtail-shape", "vtail-panels", "hinge", "throws", "tail-incidence", "pushrods"],
+    "Tail and controls": ["vtail", "vtail-angle", "tail-arm", "boom", "vtail-shape", "vtail-panels", "hinge", "tail-cut", "throws", "tail-incidence", "tail-mount", "pushrods", "horns"],
     "Balance, handling, loads": ["cg", "handling", "turn", "load-factor", "dive-speed", "glue", "jig"],
 }
 
@@ -24,9 +24,11 @@ def short(params: dict, perf: dict) -> dict:
     from feather import blades, constructions, structure
     from feather import geometry as geo
     from feather import hardware as hw
-    from feather.cad import builtup, pod
+    from feather.cad import builtup, pod, tail
+    from feather.review.tail import cut, mount
 
     p, q, mm, g, asked = params, perf, 1e3, 1e3, optimum()[2]
+    toed, rear = cut(p, q), mount(p, q)
     inches = pod.in_inches(p)
     stock, ribs = constructions.settings_of(p), len(p["wing_station_eta"]) - 1
     share = lambda key: 100 * max((1 - m) / (1 + m) for m in q[key])  # noqa: E731  (`constructions._margin`'s form)
@@ -86,6 +88,10 @@ def short(params: dict, perf: dict) -> dict:
         "vtail-panels": ("Tail panels", f"{mm * p['vtail_sheet_thickness']:.0f} mm Rohacell 31 under {g * hw.skin_cloths['glass'][0]:.0f} g/m² glass at ±45°, {grams('vtail'):.1f} g",
                          "Handling sets the core: 2 mm would fly as well, but a push at the tip breaks it sooner."),
         "hinge": ("Hinge line", f"At {100 * p['vtail_hinge_fraction']:.0f}% of the chord, straight, square to the boom", "Inherited from an earlier tail and held; never optimized for this airplane."),
+        "tail-cut": ("Ruddervators’ roots", f"Toed in by {toed['angle']:.0f}°: {toed['start'][0]:.1f} mm from the boom’s axis at the hinge, {toed['start'][1]:.1f} at the trailing edge",
+                     f"With both up, only their trailing edges come close to each other; cut so, each has {toed['gain']:.1f} cm² more than with a square root, and fills the wake of the tail’s adapter."),
+        "tail-mount": ("Rear end of the tail’s adapter", f"Flat, {rear['face']:.0f} mm²", f"Its drag is at most {rear['ways']['toed']['most']:.2f} cm²; a boat-tail over it would weigh {rear['ways']['boat_tail']['mass']:.2f} g, at the worst place for the balance, and cost more sink than it saves."),
+        "horns": ("Horns", f"Printed, each glued on the skin by a foot of {tail.horn_foot[0]:.0f} × {tail.horn_foot[1]:.0f} mm", "The foot is wide enough that a knock breaks the horn’s fin before it tears the skin off the foam."),
         "throws": ("Throws", f"±{hw.ruddervator_travel:.0f}° for each ruddervator", f"No study is on record; the design turn uses {throw:.1f}° of it."),
         "tail-incidence": ("Tail incidence", f"{p['vtail_incidence']:.1f}° to the boom".replace("-", "−"), "Set so that the ruddervators stand near neutral in slow flight, where a rudder input then hardly moves the nose up or down."),
         "pushrods": ("Linkage", f"Two 0.7 mm carbon rods in printed guides, {grams('linkages'):.2f} g", "Rods push and pull, so the servos hold no spring force in the glide; buckling sets how close the guides stand."),
@@ -391,7 +397,7 @@ def _tail_lift(params: dict, perf: dict) -> float:
 
     from feather import transition
 
-    V, alpha, elevator, airplane = _glides(params, perf, (1.0,))[0]
+    V, alpha, elevator, airplane, _ = _glides(params, perf, (1.0,))[0]
     airplane = airplane.with_control_deflections(deflections_deg=dict(Elevator=elevator))
     return float(transition.wing_analysis(params, model_size="medium")(airplane=airplane, op_point=asb.OperatingPoint(velocity=V, alpha_deg=alpha)).run()["wing_aero_components"][1].L)
 
@@ -453,13 +459,13 @@ def pylon_tails(params: dict, perf: dict) -> dict:
 
     from feather import geometry as geo
     from feather import hardware as hw
-    from feather.cad import wing_mount
+    from feather.cad import builtup, wing_mount
 
     s, half = wing_mount.layout(params), wing_mount.half_width(params)
-    low, high, x0, x1, flat = geo.boom_z * 1e3 + s["r_out"], s["z_tail"], s["x_aft"], s["x_tail"], s["hold"][1]
+    low, high, x0, x1 = geo.boom_z * 1e3 + s["r_out"], s["z_tail"], s["x_aft"], s["x_tail"]
     z = np.linspace(low, high, 9)
     nu, out = asb.Atmosphere().kinematic_viscosity(), {}
-    for name, end, top in (("upright", x1 + 0 * z, wing_mount.tail_wall), ("sloping", x1 - (z - low) / (high - low) * (x1 - x0), wing_mount.seat)):
+    for name, end, top in (("upright", x1 + 0 * z, wing_mount.pylon_wall), ("sloping", x1 - (z - low) / (high - low) * (x1 - x0), wing_mount.seat)):
         rows = []
         for h, e in zip(z, end):
             x = s["x_nose"] + (e - s["x_nose"]) * (1 - np.cos(np.linspace(0, np.pi, 90))) / 2
@@ -472,11 +478,16 @@ def pylon_tails(params: dict, perf: dict) -> dict:
         # Its walls behind the seat, as `wing_mount.pylon` has them
         x, mid = np.linspace(x0, x1, 200), 0.5 * (low + high)
         tall = np.interp(x, end[::-1], z[::-1]) - low if name == "sloping" else high - low + 0 * x
-        sides = 2 * np.trapezoid(tall * np.where((x < flat) | (name == "sloping"), wing_mount.pylon_wall, wing_mount.tail_wall) * np.hypot(1, np.gradient(half(x, mid), x)), x)
+        sides = 2 * np.trapezoid(tall * wing_mount.pylon_wall * np.hypot(1, np.gradient(half(x, mid), x)), x)
         lid = 2 * np.trapezoid(half(x, low + tall), x) * top * (np.hypot(x1 - x0, high - low) / (x1 - x0) if name == "sloping" else 1.0)
         out[name] = dict(glide=glide, turn=turn, hoerner=hoerner, blunt=blunt if name == "sloping" else 0.0, mass=(sides + lid) * 1e-6 * hw.lw_asa_density, end=np.c_[end, z].tolist(), rear=np.c_[half(end, z), z].tolist())
+    # The sleeve: one printed line thick between its rings of glue in place of two, by mass and by the twist that it takes ('thinner' [g], 'twisted': the margins as it is and so thinned); and
+    # 'rear' [N mm]: the twist that reaches its rear ring, as it is, and by the sleeve alone, as behind a slope
+    load, ring = builtup.FITTING_FACTOR * wing_mount.loads(params, perf["dive_speed"])["roll"] * 1e3, np.pi * (s["r_out"] ** 2 - (s["r_out"] - 1e3 * hw.print_wall_min) ** 2)
     X = np.linspace(s["x_nose"], x0, 20)
     return dict(out, seat=np.c_[X, wing_mount.seat_height(params, X)].tolist(), x_nose=s["x_nose"], x_tail=x1, x_spar=s["x_spar"], boom=[geo.boom_z * 1e3 - s["r_out"], low], top=high, sideslip=abs(perf["turn_sideslip"]),
+                twisted=[sum(wing_mount.twist_strength(params, t)) / load for t in (wing_mount.wall, 1e3 * hw.print_wall_min)], thinner=ring * (x1 - s["x_nose"] - 2 * wing_mount.glue_ring) * 1e-6 * hw.lw_asa_density,
+                rear=[wing_mount.twist_strength(params)[1], np.pi * (s["r_out"] - wing_mount.wall / 2) ** 2 * wing_mount.wall * hw.lw_asa_strength * 1e-6], built=[1e3 * hw.wing_mount_mass, 1e4 * hw.exposed_drag_areas["wing_mount"]], modeled=1e4 * (hw.exposed_drag_areas["wing_mount"] + hw.wing_pylon_side_area * np.sin(np.radians(perf["turn_sideslip"])) ** 2),
                 sink_per_area=[0.5 * 1.225 * perf[k] ** 3 * 1e-4 / (perf["mass"] * hw.g) * 1e3 for k in ("speed", "turn_speed")])
 
 
@@ -526,20 +537,20 @@ def held(params: dict, perf: dict, settings) -> dict:
 
 
 def _glides(params: dict, perf: dict, ratios) -> list:
-    """(speed, alpha, elevator, airplane as it flies there without deflections) at the optimizer's glides of `ratios` times the least-sink speed."""
+    """(speed, alpha, elevator, airplane as it flies there without deflections, path angle) at the optimizer's glides of `ratios` times the least-sink speed."""
     import aerosandbox.numpy as np
 
     from feather import design as d
 
     design, structure = d.make_design(params), d.wing_structure_of(params)
     V = [perf["speed"], *perf["envelope_speeds"], *perf["polar_speeds"]]
-    alphas, elevators = ([perf[k], *perf[f"envelope_{k}s"], *perf[f"polar_{k}s"]] for k in ("alpha", "elevator"))
+    alphas, elevators, gammas = ([perf[k], *perf[f"envelope_{k}s"], *perf[f"polar_{k}s"]] for k in ("alpha", "elevator", "gamma"))
     out = []
     for ratio in ratios:
         i = int(np.argmin(np.abs(np.array(V) / perf["speed"] - ratio)))
         twist, camber = d.flight_shape(design, structure, V[i], alphas[i], 1.0)
         airplane = d.deformed_airplane(design, twist, np.array(perf["deflection"]), camber)
-        out.append((V[i], alphas[i], elevators[i], airplane))
+        out.append((V[i], alphas[i], elevators[i], airplane, gammas[i]))
     return out
 
 
@@ -594,7 +605,7 @@ def tail_map(params: dict, perf: dict, angles=(30, 32, 34, 36, 38, 40, 42, 46, 4
         for size in sizes:
             other = dict(params, vtail_dihedral=float(angle), vtail_chords=(np.array(params["vtail_chords"]) * size**0.5).tolist(), vtail_panel_span=params["vtail_panel_span"] * size**0.5)
             tail = geo.make_vtail(other)
-            rows["static_margin"].append(min(margin(tail, *glide) for glide in glides))
+            rows["static_margin"].append(min(margin(tail, *glide[:4]) for glide in glides))
             rows["roll_control"].append(float(asked * size * np.sind(angle) ** 2))  # Its arm and its aspect ratio are held
             rows["boom_twist"].append(float(perf["boom_twist"] * torque(tail) / base))
         for k, v in rows.items():
@@ -607,7 +618,6 @@ def dihedral_line(params: dict, perf: dict, angles=(0, 3, 6, 9, 12, 15, 18), rat
     import aerosandbox as asb
 
     from feather import design as d
-    from feather import hardware as hw
     from feather import transition
 
     analysis, out = transition.wing_analysis(params, model_size="medium"), dict(angles=[*angles, params["wing_dihedral"]], ratios=list(ratios), spiral=[])
@@ -615,12 +625,12 @@ def dihedral_line(params: dict, perf: dict, angles=(0, 3, 6, 9, 12, 15, 18), rat
     mass = d.make_design(params).mass_props_TOGW
     for angle in out["angles"]:
         row = []
-        for V, alpha, elevator, airplane in _glides(dict(params, wing_dihedral=float(angle)), perf, ratios):
+        for V, alpha, elevator, airplane, gamma in _glides(dict(params, wing_dihedral=float(angle)), perf, ratios):
             airplane = airplane.with_control_deflections(deflections_deg=dict(Elevator=elevator))
             airplane.xyz_ref = list(mass.xyz_cg)
             op_point = asb.OperatingPoint(velocity=V, alpha_deg=alpha)
             aero = analysis(airplane=airplane, op_point=op_point).run_with_stability_derivatives()
-            row.append(float(asb.get_modes(airplane, op_point, mass, aero, g=hw.g)["spiral"]["eigenvalue_real"]))
+            row.append(float(d.modes_on_path(airplane, op_point, mass, aero, gamma)["spiral"]["eigenvalue_real"]))
         out["spiral"].append(row)
     return out
 

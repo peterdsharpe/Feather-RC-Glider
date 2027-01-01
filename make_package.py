@@ -32,6 +32,7 @@ import contextlib
 import csv
 import dataclasses
 import functools
+import gzip
 import hashlib
 import json
 import re
@@ -462,7 +463,7 @@ def balance_moved(design: Path, perf: dict) -> dict | None:
 
 def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) -> dict:
     """The wing's 'divergence_speed' [m/s], as `structures.wing_aeroelasticity` has it for the page, with balsa of `share` of the
-    shear modulus that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself. The wing diverges
+    moduli that the model takes; and 'at_dive_speed', the share with which it is the dive speed itself. The wing diverges
     where the twist that its lift makes, over GJ, less the spar's bend in sweep, over EI, grows by itself: so 1 / V^2 is linear in
     1 / share, through this speed and the one as modeled."""
     from feather import design as d
@@ -476,13 +477,14 @@ def soft_balsa(params: dict, perf: dict, min_sink: dict, share: float = 0.75) ->
 
 
 def lift_ahead(params: dict, min_sink: dict, by: float = 0.03) -> dict:
-    """The wing's 'divergence_speed' [m/s] as `soft_balsa` has it, with its lift `by` [chords] farther ahead of the spar: 3% (judged), as far as the page's own
-    static margin moves from speed to speed. The arm it twists the wing by is only from the quarter chord to the spar."""
+    """The wing's 'divergence_speed' [m/s] as `soft_balsa` has it, with its lift `by` [chords] farther ahead: 3% (judged), as far as the page's own
+    static margin moves from speed to speed. The arm it twists the wing by is only from the quarter chord to the axis of twist (`structure.on_one_axis`)."""
     from feather import design as d
     from feather.analysis import structures
 
     condition = dict(velocity=min_sink["speed"], alpha=min_sink["alpha"], elevator=min_sink["elevator"])
-    return dict(by=by, arm=params["spar_x_over_c"] - 0.25, divergence_speed=structures.divergence_speed(d.make_design(params), condition, lift_ahead=by))
+    ahead = structures.wing_aeroelasticity(d.make_design(params), condition, lift_ahead=by)
+    return dict(by=by, arm=ahead["axis_x_over_c"] - 0.25, divergence_speed=ahead["divergence_speed"])
 
 
 def pull_up(data: dict) -> dict | None:
@@ -776,7 +778,7 @@ def other_wings(paths: list, note: str = "") -> dict:
 
 
 SIMULATOR = Path(__file__).parent / "sim"
-SIMULATOR_PAGE = ("controls", "instruments", "sound", "lessons", "flight", "sheets", "forces")  # Of sim/page, in the order they need one another
+SIMULATOR_PAGE = ("controls", "instruments", "sound", "lessons", "flight", "sheets", "forces", "keys")  # Of sim/page, in the order they need one another
 SCRIPT_BYTES = 6_000_000  # The most that one of its scripts carries: the page tells how far it is after each
 FOLDERS = {
     "index.html": "the design on one page: open this first",
@@ -849,7 +851,7 @@ def write_tables(d: dict, out: Path) -> None:
 
 def introduction(d: dict) -> str:
     """What it is, in one line: under the page's name, and where a search or a shared link shows it."""
-    return f"A {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g electric RC glider, designed for the lowest sink rate"
+    return f"A peak-performance, {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g RC motor-glider"
 
 
 def _head(title: str, about: str) -> str:
@@ -876,21 +878,24 @@ def simulator(out: Path) -> dict | None:
     (folder / "page.js").write_text(f"window.featherModule = () => {{\n{(module / 'app.js').read_text()}\nreturn wasm_bindgen;\n}};\n{page}")
     assets = SIMULATOR / "assets"
     names = [str(p.relative_to(assets)) for p in sorted(assets.rglob("*")) if p.is_file() and not p.name.startswith(".")] if assets.is_dir() else []
-    parts, whole = [["page", (folder / "page.js").stat().st_size, 1]], hashlib.sha256((folder / "page.js").read_bytes())
-    for name, path in [("app.wasm", module / "app_bg.wasm"), *((n, assets / n) for n in names)]:
-        data = path.read_bytes()
-        whole.update(data)
+    (folder / "unpack.js").write_bytes((module / "unpack.js").read_bytes())
+    mark = lambda data: hashlib.sha256(data).hexdigest()[:12]  # Of what is in it: what a visitor has from an earlier release is not loaded again
+    # As the simulator waits for them (sim/render/src/renderer.rs)
+    order = ["app.wasm", "page-", "flight-", "flow-", "sky-", "model-", "pilot", "world-heights-", "world-cover", "plants-", "world.json", "air-", "world-props", "world-stones", "(?!world-color-)", ""]
+    names.sort(key=lambda name: next(k for k, q in enumerate(order) if re.match(q, name)))
+    parts = [[name, (folder / f"{name}.js").stat().st_size, 1, mark((folder / f"{name}.js").read_bytes())] for name in ("page", "unpack")]
+    for name, data in [("app.wasm.gz", gzip.compress((module / "app_bg.wasm").read_bytes(), 9, mtime=0)), *((n, (assets / n).read_bytes()) for n in names)]:
         pieces = [data[k : k + SCRIPT_BYTES] for k in range(0, len(data), SCRIPT_BYTES)] or [b""]
         for k, piece in enumerate(pieces):
             script = folder / (f"{name}.{k}.js" if len(pieces) > 1 else f"{name}.js")
             script.parent.mkdir(parents=True, exist_ok=True)
             script.write_text(f"FEATHER_SIM.put({json.dumps(name)},{k},\"{base64.b64encode(piece).decode()}\")")
-        parts.append([name, len(data), len(pieces)])
-    about = dict(parts=parts, bytes=sum(p[1] for p in parts), version=whole.hexdigest()[:12])
+        parts.append([name, len(data), len(pieces), mark(data)])
+    about = dict(parts=parts, bytes=sum(p[1] for p in parts))
     still, credits = SIMULATOR / "page" / "still.jpg", SIMULATOR / "CREDITS.md"
     if still.exists():
         shutil.copy(still, folder / still.name)
-        about["still"] = still.name
+        about["still"] = f"{still.name}?{mark(still.read_bytes())}"
     if credits.exists():  # Its paragraphs, whose first words are bold
         about["credits"] = [re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escape(line)) for line in credits.read_text().splitlines() if line and not line.startswith("#")]
     return about
@@ -920,8 +925,8 @@ def write_page(out: Path) -> Path:
     html = (explorer.SOURCE / "page.html").read_text()
     for mark, text in {
         "<!--BODY-->": (explorer.SOURCE / "package.html").read_text(),
-        "<!--HEAD-->": _head("Feather", line),
-        "<!--TITLE-->": "Feather",
+        "<!--HEAD-->": _head("Feather by Peter Sharpe", line),
+        "<!--TITLE-->": "Feather <small>by Peter Sharpe</small>",
         "<!--LEAD-->": f'<p class="lead">{line}</p>',
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
         "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),

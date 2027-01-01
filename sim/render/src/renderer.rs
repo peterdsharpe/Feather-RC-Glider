@@ -72,7 +72,7 @@ pub struct Shared {
 }
 
 impl Shared {
-    fn new(gpu: &Gpu, quality: Quality, assets: &mut Assets) -> Self {
+    fn new(gpu: &Gpu, quality: Quality) -> Self {
         use wgpu::{TextureDimension::D3, TextureUsages as U};
         let sizes = sky::sizes(quality.level);
         let made = U::STORAGE_BINDING | U::RENDER_ATTACHMENT | U::COPY_DST;
@@ -87,7 +87,7 @@ impl Shared {
             cloud_span: gpu.target("cloud span", sizes.clouds, HDR, U::COPY_DST),
             sky_dome: gpu.texture("sky dome", (sky::DOME_SIDE, sky::DOME_SIDE, 1), wgpu::TextureDimension::D2, sky::DOME_MIPS, HDR, U::STORAGE_BINDING | U::TEXTURE_BINDING),
             wind: gpu.target("wind", (WIND_MAP, WIND_MAP), wgpu::TextureFormat::Rg16Float, U::COPY_DST),
-            ground: terrain::Textures::new(gpu, quality.level, assets),
+            ground: terrain::Textures::new(gpu, quality.level, crate::grass::clumps(gpu)),
         }
     }
 }
@@ -222,18 +222,23 @@ pub struct Renderer {
     last: Option<Last>,
 }
 
+/// Told how much is done, 0 to 1, of something long; while it is waited for the browser may go on, and an error ends what goes on.
+pub type Tell<'a> = &'a dyn Fn(f64) -> std::pin::Pin<Box<dyn Future<Output = Result<(), String>> + 'a>>;
+
 impl Renderer {
-    /// `tell`: how much of it is done, 0 to 1, each time that the browser may go on meanwhile.
-    pub async fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets, tell: &dyn Fn(f64)) -> Self {
-        const STEPS: f64 = 9.0;
-        let step = std::cell::Cell::new(0.0);
-        let breathe = async || {
-            step.set(step.get() + 1.0);
-            tell(step.get() / STEPS);
-            gpu.breathe().await;
+    /// Made while its files still come (`Assets::need`): first what needs none, before all the pipelines that the rest is
+    /// made with, and the slowest ones. `tell`: how much of it is done, 0 to 1;
+    /// an error of its, as of a file, ends it. `meanwhile` is called when only the land's files are waited for. What is asked of the GPU may still be going
+    /// on when this is done.
+    pub async fn new(gpu: Gpu, out: (u32, u32), quality: Quality, assets: &mut Assets, tell: Tell<'_>, meanwhile: impl FnOnce()) -> Result<Self, String> {
+        // Each step is done twice: here, and some time later on the GPU, which is not waited for until nothing else is left to do
+        const STEPS: f64 = 7.0;
+        let mut asked: Vec<std::pin::Pin<Box<dyn Future<Output = ()>>>> = vec![];
+        let mut breathe = async || {
+            asked.push(Box::pin(gpu.done()));
+            tell(asked.len() as f64 / STEPS / 2.0).await
         };
         let all = wgpu::ShaderStages::VERTEX_FRAGMENT | wgpu::ShaderStages::COMPUTE;
-        let shared = Shared::new(&gpu, quality, assets);
         let common = [bind::UNIFORM, bind::SAMPLER, bind::SAMPLER, bind::NEAREST, bind::COMPARISON, bind::TEXTURE];
         let light = [
             bind::TEXTURE, bind::TEXTURE, bind::UNIFORM, bind::VOLUME, bind::DEPTH_ARRAY, bind::TEXTURE, bind::TEXTURE, bind::EXACT, bind::TEXTURE, bind::TEXTURE, bind::TEXTURE,
@@ -273,7 +278,6 @@ impl Renderer {
         gpu.write(&noise, 0, 0, include_bytes!("blue_noise.bin"));
         let fixed = Fixed { globals, samplers, noise: view(&noise) };
         let plain = gpu.group("plain", &layouts.plain, &fixed.resources());
-        let [world, land] = world_groups(&gpu, &layouts, &fixed, &shared);
 
         let cascade_buffer = gpu.empty_buffer("cascades", 4 * 256, wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST);
         let cascade_group = gpu.group(
@@ -281,37 +285,57 @@ impl Renderer {
             &layouts.cascade,
             &[wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &cascade_buffer, offset: 0, size: std::num::NonZeroU64::new(80) })],
         );
-        let cascade_views = cascade_views(&shared.shadow);
 
-        breathe().await;
+        let level = quality.level;
+        terrain::tools(&gpu);
+        let tools = crate::trees::Tools::new(&gpu);
+        let materials = Materials::new(&gpu, level);
+        let begun = terrain::Begun::new(&gpu, &layouts, level, &materials);
         let eye = Eye::new(&gpu);
         let mut picture = Picture::new(&gpu, &layouts);
-        picture.low = quality.level == Level::Low;
-        breathe().await;
-        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, quality.level, assets))];
-        breathe().await;
-        let materials = Materials::new(&gpu, quality.level, assets);
-        layers.push(Box::new(Props::new(&gpu, &layouts, &materials, assets)));
-        layers.push(Box::new(crate::stones::Stones::new(&gpu, &layouts, &materials, assets)));
-        breathe().await;
-        layers.push(Box::new(Airplane::new(&gpu, &layouts, assets)));
-        breathe().await;
-        layers.push(Box::new(crate::grass::Grass::new(&gpu, &layouts, quality.level)));
-        layers.push(Box::new(AirLines::new(&gpu, &layouts)));
-        breathe().await;
-        if let Some(trees) = crate::trees::Trees::new(&gpu, &layouts, quality.level, assets) {
-            layers.push(Box::new(trees));
+        picture.set_low(&gpu, &layouts, level == Level::Low);
+        breathe().await?;
+        let shared = Shared::new(&gpu, quality);
+        let [world, land] = world_groups(&gpu, &layouts, &fixed, &shared);
+        let cascade_views = cascade_views(&shared.shadow);
+        assets.need(&["sky-moon.jpg", "sky-milkyway.jpg"]).await?;
+        let sky = Sky::new(&gpu, &layouts, &types, world_resources(&fixed, &shared, &world_views(&shared)), &shared, level, assets);
+        breathe().await?;
+        let (grass, lines) = (crate::grass::Grass::new(&gpu, &layouts, level), AirLines::new(&gpu, &layouts));
+        assets.need(&["model-feather.bin", "model-balsa.webp"]).await?;
+        let airplane = Airplane::new(&gpu, &layouts, assets);
+        assets.need(&crate::pilot::FILES).await?;
+        let pilot = crate::pilot::Pilot::new(&gpu, &layouts, assets);
+        breathe().await?;
+        meanwhile();
+        let trees = crate::trees::Trees::new(&gpu, &layouts, tools, level, assets).await?;
+        breathe().await?;
+        assets.need(&["world.json"]).await?;
+        assets.ground.as_deref().inspect(|ground| shared.ground.fill(&gpu, ground));
+        let ground = Terrain::new(&gpu, begun, level, &shared.ground, &materials, assets);
+        breathe().await?;
+        assets.need(&["world-props.bin", "world-stones.bin"]).await?;
+        let props = Props::new(&gpu, &layouts, &materials, assets);
+        let stones = crate::stones::Stones::new(&gpu, &layouts, &materials, assets);
+        breathe().await?;
+        materials.fill(&gpu, assets).await?;
+        breathe().await?;
+        for (step, done) in (1..).zip(asked) {
+            done.await;
+            tell((STEPS + step as f64) / STEPS / 2.0).await?;
         }
-        breathe().await;
-        // Last, as most of it is hidden by what stands on it
-        layers.push(Box::new(Terrain::new(&gpu, &layouts, quality.level, &shared.ground, &materials, assets)));
-        breathe().await;
+        ground.fill(&gpu, &shared.ground, assets).await?;
+        // As they are drawn: the ground last, as most of it is hidden by what stands on it
+        let mut layers: Vec<Box<dyn Layer>> = vec![Box::new(sky), Box::new(props)];
+        layers.extend(pilot.map(|p| Box::new(p) as _));
+        layers.extend([Box::new(stones) as _, Box::new(airplane) as _, Box::new(grass) as _, Box::new(lines) as Box<dyn Layer>]);
+        layers.extend(trees.map(|t| Box::new(t) as _));
+        layers.push(Box::new(ground));
         let targets = picture.targets(&gpu, &eye, out, quality.scale, None);
         let times = Times::new(&gpu);
-        breathe().await;
-        Self {
+        Ok(Self {
             gpu, shared, layouts, layers, quality, fixed, times, detail: false, plain, world, land, cascade_buffer, cascade_group, cascade_views, drawn: [None; 4], due: [true; 4], picture, targets, eye, still: false, frame: 0, last: None,
-        }
+        })
     }
 
     pub fn resize(&mut self, out: (u32, u32), scale: f32) {
@@ -326,7 +350,7 @@ impl Renderer {
             self.shared.shadow = shadow_map(&self.gpu, quality.level);
             self.cascade_views = cascade_views(&self.shared.shadow);
             self.drawn = [None; 4];
-            self.picture.low = quality.level == Level::Low;
+            self.picture.set_low(&self.gpu, &self.layouts, quality.level == Level::Low);
             [self.world, self.land] = world_groups(&self.gpu, &self.layouts, &self.fixed, &self.shared);
         }
         if quality.level != before.level || quality.scale != before.scale {
@@ -483,14 +507,14 @@ impl Renderer {
             clock: Vec4::new((scene.time % 4096.0) as f32, (self.frame % 65536) as f32, scene.weather.hour as f32, scene.weather.day as f32),
             wind: Vec4::new(scene.wind.x as f32, scene.wind.y as f32, scene.gust as f32, WIND_SIDE as f32),
             weather: Vec4::new(scene.weather.cloud_cover as f32, scene.weather.cloud_base as f32, scene.weather.visibility as f32 * 1000.0, sun.z.asin() as f32),
-            wind_map: Vec4::new(scene.wind_corner[0] as f32, scene.wind_corner[1] as f32, gain as f32, 0.0),
+            wind_map: Vec4::new(scene.wind_corner[0] as f32, scene.wind_corner[1] as f32, gain as f32, (0..4).map(|k| (self.due[k] as u32) << k).sum::<u32>() as f32),
             cascades,
             cascade_far: Vec4::from_array(CASCADES.map(|v| v as f32)),
             cascade_texel: Vec4::from_array(texels),
             cascade_depth: Vec4::from_array(depths),
             light: four(light, power * gain),
             picture: Vec4::new(self.quality.level as u8 as f32, still as u8 as f32, night as f32, c.aperture as f32),
-            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.picture.low { 4.0 } else { 2.0 }),
+            focus: Vec4::new(c.focus as f32, brighter as f32, (h / self.targets.out.1 as f64) as f32, if self.quality.level == Level::Low { 4.0 } else { 2.0 }),
             white: white.as_vec3().extend(1.0),
         }
     }

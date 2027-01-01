@@ -200,7 +200,7 @@ def sheet_pod_sections(params, perf, ctx):
 
 
 MOUNTS = (  # The wing mounts that were weighed (2026-12-30, on the 1.43 m wing A; less the fin that each had for a grip): what, grams, drag area [cm^2], seconds to take the wing off, what a crash breaks first
-    ("two nylon screws through a block at the spar (this one)", "2.7 g", "0.5", "20", "a tip caught: the M2 screw"),
+    ("two nylon screws through a block at the spar (chosen)", "2.7 g", "0.5", "20", "a tip caught: the M2 screw"),
     ("one M3 screw, a 2 mm pin in front", "2.6 g", "0.5", "15", "as above, the pin; but nose-up loads 4 times the pull on the one screw"),
     ("band, from hooks at the spar", "2.3 g", "1.4", "10", "nothing: it gives; but the wing shifts on its seat, and no fixed incidence"),
 )
@@ -275,7 +275,7 @@ def sheet_wing_mount(params, perf, ctx):
     page.text((x_t, y_t - 0.18), "\n".join(rows), size=dr.FONT - 1.5, va="top")
     q = wing_mount.loads(params, perf.get("dive_speed", 10.0))
     y_t -= 0.35 + len(rows) * 0.125
-    page.text((x_t, y_t), "Mounts compared (estimates)", weight="bold")
+    page.text((x_t, y_t), f"Mounts compared on an earlier wing, of 1.43 m (estimates). This one now: {hw.wing_mount_mass * 1e3:.1f} g, {hw.exposed_drag_areas['wing_mount'] * 1e4:.1f} cm^2", weight="bold")
     y_t -= 0.18
     for what, grams, drag, seconds, first in MOUNTS:
         lines = textwrap.wrap(f"- {what}: {grams}; drag area {drag} cm^2; wing off in {seconds} s. Breaks first: {first}", 92)
@@ -810,6 +810,8 @@ def sheet_tail_linkage(params, perf, ctx):
         page.text(q - [0, 0.12], f"{name}\nx {x:.1f}{ahead.get(name, '')}", ha=ha, size=dr.FONT - 0.5)
     low = R([x_b[0], zb - 15])[1] - 0.12 - 3.4 * dr.LINE * (1 + np.isfinite(ends[1]))  # Of the lowest row of labels
     notes = [f"- Throws: {sequence.throw_text(params, perf)}"]
+    length, width, thick = tail.horn_foot
+    notes += [f"- Horns: a foot of {length:g} x {width:g} x {thick:g}, its corners {tail.horn_corner:g} round, in slow epoxy on the abraded skin. Pull each with {sequence.PULL_TEST['rod']} g along its rod, both ways, and {sequence.PULL_TEST['side']} g to either side"]
     if "dive_speed" in perf:
         q = tail.pushrod_loads(params, perf)
         notes += [f"- A rod carries {q['glide']:.2f} N in the glide, {q['full']:.2f} at full throw at {q['fast_speed']:.1f} m/s, {q['dive']:.2f} at the glides' most trim at the dive speed, {q['dive_full']:.2f} at full throw there (thin-airfoil theory, "

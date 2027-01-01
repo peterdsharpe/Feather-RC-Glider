@@ -17,8 +17,10 @@ Requirements, from CS-22, the European rules for sailplanes, by analogy [CS22]:
   tail panels, up to 1.2 times the design dive speed V_D (CS 22.629), with V_D from CS 22.335(f).
 - Static stability up to V_D, with the tail boom's flex.
 
-Strip theory throughout: each station of the wing carries its own load, and twists about the spar,
-which is straight (`geometry.spar_x`), at the same fraction of every chord; its sweep counts in the wing's divergence.
+Strip theory throughout: each station of the wing carries its own load, and twists about its elastic axis: of the
+constructions A and A', the shear center of the D-box (`constructions.nose_cell`), and with the trailing-edge strip, which the
+film drives (`flexibility`); of the others, the spar, which is straight (`geometry.spar_x`), at the same fraction of every
+chord. The spar's sweep counts in the twist of A and A', and in every wing's divergence.
 The lift is spread along the span as Schrenk's approximation says, for the torque with what the twist moves of it
 (`torque`), and the sections' pitching moment comes from NeuralFoil.
 
@@ -26,6 +28,7 @@ The lift is spread along the span as Schrenk's approximation says, for the torqu
 """
 
 import aerosandbox.numpy as np
+from scipy.optimize import brentq
 
 from feather import geometry as geo
 from feather import hardware as hw
@@ -327,12 +330,106 @@ def bending_moment(ws: dict, load):
     return ws.get("spar_length_factor", 1.0) * L * np.dot(from_tip, shear)
 
 
-def deflection(ws: dict, moment):
-    """The deflection [m] normal to the wing at the stations, under the bending moment `moment`."""
+def deflection(ws: dict, moment, strip_force=None):
+    """The deflection [m] normal to the wing at the stations, under the bending moment `moment`, and of a wing whose trailing-edge
+    strip takes part of it, under the `strip_force` that goes with it."""
     _, from_root = _cumulative_matrices(ws["eta"])
     L = ws["half_span"]
-    slope = L * np.dot(from_root, moment / ws["EI"])
+    curvature = moment / ws["EI"]
+    if strip_force is not None:
+        curvature = curvature + ws["section"]["cell"]["strip_bending"] * strip_force
+    slope = L * np.dot(from_root, curvature)
     return L * np.dot(from_root, slope)
+
+
+def flexibility(ws: dict) -> dict:
+    """
+    How a half wing of construction A or A' bends and twists: matrices that take a load per unit span [N/m] at the D-box's shear center ('..._load'), or a
+    nose-up torque per unit span [N m/m] ('..._torque'), at the stations, to what they make there, the root clamped: 'twist' [rad, nose-up, in the
+    flow's direction], the D-box's own torque 'cell' [N m], and the trailing-edge strip's force 'strip' [N, in tension].
+
+    The strip is a flange, and the taut film its shear web: it lies low and far aft, so that a bent wing pulls it, and its force twists the D-box as it
+    grows (`constructions.nose_cell`). The film's shear is soft, so the force does not follow the sections' strains: a strip of EA on a film L deep would
+    take (EA L / (G t))^(1/2), more than a half wing, to do so. Hence one unknown along the span, by the least complementary energy of D-box, strip and film,
+
+        integral of N^2 (1 / EA + a) / 2 + b M N + s N'^2 / 2 + (T - w N')^2 / (2 GJ),
+
+    with no force at the tip, and no slip at the plane of symmetry, where the halves' strips and root ribs are glued to each other. The matrix is positive
+    definite and depends on the wing alone. The film stays taut: its shear flow in flight at 1 g is a fifth of its tension. Once it goes slack, or if the
+    strips' ends come apart at the center, the strip drops out, and the wing then washes out with lift.
+    """
+    cell, eta, L = ws["section"]["cell"], np.array(ws["eta"], dtype=float), ws["half_span"]
+    te = hw.cap_stocks[ws["settings"].te_strip]
+    n = len(eta)
+    from_tip, from_root = _cumulative_matrices(eta)
+    step = np.diff(eta)
+    weight = np.concatenate([step, np.zeros(1)]) / 2 + np.concatenate([np.zeros(1), step]) / 2
+    rise = np.eye(n)[1:] - np.eye(n)[:-1]  # Of a quantity over each bay
+    mean = (np.eye(n)[1:] + np.eye(n)[:-1]) / 2
+    along = np.tril(np.ones((n, n - 1)), -1)  # Sums the bays from the root to each station
+    bays = np.stack([(eta[1:] - eta[:-1] > 0) * (mean[:, k] > 0) for k in range(n)], axis=1) * 1.0
+    to_stations = bays.T / np.sum(bays.T, axis=1)[:, None]
+
+    compliance, warping = np.dot(mean, 1 / ws["GJ"]), np.dot(mean, cell["strip_warping"])
+    coupling = compliance * warping
+    torque = L * from_tip
+    moment = ws["spar_length_factor"] * L**2 * np.dot(from_tip, from_tip)
+    stiffness = L * np.diag(weight * (1 / (hw.carbon_youngs_modulus * te["area"]) + cell["strip_own"])) + np.dot(
+        rise.T, np.dot(np.diag((np.dot(mean, cell["strip_slip"]) + coupling * warping) / (L * step)), rise))
+    free = slice(0, n - 1)  # No force at the tip
+
+    def strip(right):  # The force [N] for each column of the energy's linear part
+        return np.concatenate([np.linalg.solve(stiffness[free, free], right[free, :]), np.zeros((1, n))], axis=0)
+
+    N_load = strip(-np.dot(np.diag(L * weight * cell["strip_bending"]), moment))
+    N_torque = strip(np.dot(rise.T, np.dot(np.diag(coupling), np.dot(mean, torque))))
+    wash = np.sind(ws["wing_sweep"]) * L * from_root
+
+    def twist_by(N, T):
+        return np.dot(L * from_root, np.dot(np.diag(1 / ws["GJ"]), T)) - np.dot(along, np.dot(np.diag(coupling), np.dot(rise, N)))
+
+    def cell_torque(N, T):
+        return T - np.dot(to_stations, np.dot(np.diag(warping / (L * step)), np.dot(rise, N)))
+
+    return dict(
+        strip_load=N_load, strip_torque=N_torque,
+        twist_load=twist_by(N_load, 0 * torque) - np.dot(wash, np.dot(np.diag(1 / ws["EI"]), moment) + np.dot(np.diag(cell["strip_bending"]), N_load)),
+        twist_torque=twist_by(N_torque, torque) - np.dot(wash, np.dot(np.diag(cell["strip_bending"]), N_torque)),
+        cell_load=cell_torque(N_load, 0 * torque), cell_torque=cell_torque(N_torque, torque),
+    )
+
+
+def _flexibility_of(ws: dict) -> dict:
+    """`flexibility`, kept in `ws` for as long as its stiffnesses are the same."""
+    if "_flexibility" not in ws or any(ws["_flexibility"][k] is not ws[k] for k in ("EI", "GJ", "section")):
+        ws["_flexibility"] = dict(flexibility(ws), EI=ws["EI"], GJ=ws["GJ"], section=ws["section"])
+    return ws["_flexibility"]
+
+
+def strip_force(ws: dict, load):
+    """The force [N, in tension] in the trailing-edge strip of a wing of construction A or A' that bends under `load` [N/m] (`flexibility`); None for the others."""
+    return np.dot(_flexibility_of(ws)["strip_load"], load) if "shear_center_x_over_c" in ws else None
+
+
+def _twist_per_lift(ws: dict):
+    """The elastic twist [rad] at the stations per lift per unit span [N/m] at their quarter chords, of a wing of construction A or A'."""
+    flex = _flexibility_of(ws)
+    return flex["twist_load"] + np.dot(flex["twist_torque"], np.diag((ws["shear_center_x_over_c"] - 0.25) * ws["chord"]))
+
+
+def _flight_loads(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope) -> tuple:
+    """Of a wing of construction A or A', per unit span at the stations: the load [N/m] and the torque about the D-box's shear center [N m/m], as `torque` says."""
+    flex, c, axis = _flexibility_of(ws), ws["chord"], ws["shear_center_x_over_c"]
+    mass, x_cg = mass_per_length(ws)
+    per_lift, weight = _twist_per_lift(ws), load_factor * hw.g * mass
+    spread = lift_per_length(ws, lift)
+    couple = dynamic_pressure * c**2 * Cm + weight * (x_cg - axis) * c
+    by_planform = np.dot(per_lift, spread) - np.dot(flex["twist_load"], weight) + np.dot(flex["twist_torque"], couple)
+    moved = 0 * spread
+    for _ in range(TWIST_TERMS + 1):
+        local_twist = np.radians(ws["twists"]) + by_planform + np.dot(per_lift, moved)
+        moved = dynamic_pressure * c * lift_slope * (local_twist - _trapezoid(local_twist * c, ws["eta"]) / _trapezoid(c, ws["eta"]))
+    return spread + moved - weight, couple + (spread + moved) * (axis - 0.25) * c
 
 
 # Terms of the lift that the twist moves, in `torque`: each is about q / q_D of the one before, with q_D the dynamic
@@ -343,9 +440,9 @@ TWIST_TERMS = 8
 
 def torque(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope):
     """
-    The torque about the spar [N m, nose-up positive] at the stations, of the sections' pitching moment about their
+    The torque on the wing's spar, or on the D-box of A and A' [N m, nose-up positive], at the stations, of the sections' pitching moment about their
     quarter chord (`Cm`), their lift there (`lift` [N], both halves), and the weight of the structure at its centroid,
-    times `load_factor`.
+    times `load_factor`. Of A and A', about the D-box's shear center, less what the trailing-edge strip takes off it (`flexibility`).
 
     The lift is spread by `lift_per_length`, plus what the twist, built in (ws["twists"]) and elastic, moves along the
     span at the same total, since the airplane trims to it: by strip theory, dynamic pressure x chord x `lift_slope`
@@ -355,6 +452,10 @@ def torque(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope):
     No section stalls in it. At V_D the wings of round 14 twist by 14 to 34 deg: with the lift coefficients held within
     -0.8 and 1.2, the torque of two of them there is a quarter to a half less outboard, and 10 to 17% more at the root.
     """
+    if "shear_center_x_over_c" in ws:
+        flex = _flexibility_of(ws)
+        load, couple = _flight_loads(ws, dynamic_pressure, Cm, lift, load_factor, lift_slope)
+        return np.dot(flex["cell_load"], load) + np.dot(flex["cell_torque"], couple)
     from_tip, from_root = _cumulative_matrices(ws["eta"])
     L = ws["half_span"]
     c = ws["chord"]
@@ -374,7 +475,11 @@ def torque(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope):
 
 
 def twist(ws: dict, dynamic_pressure, Cm, lift, load_factor, lift_slope):
-    """The elastic twist [deg] of the stations, nose-up positive, under `torque`. The root is clamped."""
+    """The elastic twist [deg] of the stations, nose-up positive, under `torque`, and of A and A' under their bending too (`flexibility`). The root is clamped."""
+    if "shear_center_x_over_c" in ws:
+        flex = _flexibility_of(ws)
+        load, couple = _flight_loads(ws, dynamic_pressure, Cm, lift, load_factor, lift_slope)
+        return 180 / np.pi * (np.dot(flex["twist_load"], load) + np.dot(flex["twist_torque"], couple))
     _, from_root = _cumulative_matrices(ws["eta"])
     total = torque(ws, dynamic_pressure, Cm, lift, load_factor, lift_slope)
     return 180 / np.pi * ws["half_span"] * np.dot(from_root, total / ws["GJ"])
@@ -401,8 +506,10 @@ def _twist_of_twist(ws: dict, lift_slope, local_twist):
     The elastic twist [rad, nose-up, in the flow's direction] at the stations, per Pa of dynamic pressure, under the
     lift that a twist `local_twist` [rad] makes by strip theory, at the quarter chord, with the root clamped. The spar,
     swept by ws["wing_sweep"], turns the wing by its torsion, and, bending up, turns a swept-back wing nose-down (and
-    one swept forward nose-up) by the sine of the sweep.
+    one swept forward nose-up) by the sine of the sweep. (Of A and A', as `flexibility` has it.)
     """
+    if "shear_center_x_over_c" in ws:
+        return np.dot(_twist_per_lift(ws), lift_slope * ws["chord"] * local_twist)
     from_tip, from_root = _cumulative_matrices(ws["eta"])
     L, sweep = ws["half_span"], ws["wing_sweep"]
     load = lift_slope * ws["chord"] * local_twist
@@ -438,6 +545,24 @@ def divergence_dynamic_pressure(ws: dict, lift_slope):
     """The wing's divergence dynamic pressure [Pa], at which `divergence_margin` is 0 (the ratio in it goes as the
     dynamic pressure); negative where the wing never diverges."""
     return 1 / (1 - divergence_margin(ws, lift_slope, 1.0))
+
+
+def on_one_axis(ws: dict, lift_slope) -> dict:
+    """
+    `ws` (numbers) as a beam that twists about one straight axis, at ws["spar_x_over_c"] of every chord, for the analyses that know no other (the vortex
+    lattice's, the flutter's). It is `ws` itself but for A and A', whose strip makes them no such beam: their GJ, with the EI that bends the tip as far under a
+    lift at 1 g, and the axis about which the wing then diverges at the same speed by strip theory as it does by `flexibility`.
+    """
+    if "shear_center_x_over_c" not in ws:
+        return ws
+    load = lift_per_length(ws, 1.0)
+    moment = bending_moment(ws, load)
+    stiffer = float(deflection(ws, moment)[-1] / deflection(ws, moment, strip_force(ws, load))[-1])
+    beam = {k: v for k, v in ws.items() if k not in ("shear_center_x_over_c", "_flexibility")}
+    beam["EI"] = ws["EI"] * stiffer
+    wanted = float(divergence_margin(ws, lift_slope, 1.0))
+    beam["spar_x_over_c"] = brentq(lambda x: float(divergence_margin({**beam, "spar_x_over_c": x}, lift_slope, 1.0)) - wanted, 0.0, 0.9)
+    return beam
 
 
 ##### The tail
@@ -531,17 +656,17 @@ def tail_panel_reversal_dynamic_pressure(params: dict, sheet_thickness):
     mouth of its socket.
 
     By thin-airfoil theory a ruddervator's lift effectiveness is CL_delta = 2 (pi - theta + sin theta), with cos theta
-    = 2 hinge - 1, and its moment about the quarter chord Cm_delta = -sin(theta) (1 - cos theta) / 2 [Abbott and von
-    Doenhoff, Sec. 8.4]. At reversal the twist's lift cancels the ruddervator's, so that this couple alone turns the
+    = 1 - 2 hinge (0 behind a hinge at the trailing edge, 2 pi at the leading one), and its moment about the quarter
+    chord Cm_delta = -sin(theta) (1 - cos theta) / 2 [Abbott and von Doenhoff, Sec. 8.4]. At reversal the twist's lift cancels the ruddervator's, so that this couple alone turns the
     panel, whatever the axis (a couple has no arm) and the lift slope (it scales both lifts alike): the twist, averaged
     by the chord, is then -CL_delta / (2 pi) per radian of deflection. The twist comes from its compliance
     (`_vtail_twist`), so a soft neck lowers the speed, to zero as it vanishes. For a rigid panel on a torsion spring
     this is exact [Bisplinghoff, Ashley and Halfman, Sec. 8-3]; against the solution of the panel's strip equations,
-    which lets the lifts cancel only in sum, it is within 5% in speed on a uniform panel, and below it on a tapered
-    one (design_2026: 21.3 against 27.0 m/s), whose axis, swept aft, washes the nose-down twist out again.
+    which lets the lifts cancel only in sum, it is within 5% in speed on a uniform panel, and about a fifth below it on
+    a tapered one (design_2026), whose axis, swept aft, washes the nose-down twist out again.
     """
     panel = _vtail_free_panel(params)
-    theta = np.arccos(1 - 2 * (1 - params["vtail_hinge_fraction"]))
+    theta = np.arccos(1 - 2 * params["vtail_hinge_fraction"])
     CL_delta = 2 * (np.pi - theta + np.sin(theta))
     couple = np.sin(theta) * (1 - np.cos(theta)) / 2 * panel["area"] * panel["chord"]
     twist = _vtail_twist(params, sheet_thickness, panel, 0 * couple, couple)
@@ -668,7 +793,7 @@ def plain_vtail(params: dict, dive_speed: float) -> dict:
     least("vtail_tab_depth", np.arange(1e-3, 0.1, 0.1e-3), lambda: vtail_adapter_margins(out, q)["bearing"] <= 1)
     least("vtail_adapter_wall", np.arange(hw.print_wall_min, 5e-3, 0.05e-3), lambda: vtail_adapter_margins(out, q)["cheeks"] <= 1)
     out["x_tail"] += float(geo.make_vtail(params).aerodynamic_center()[0] - geo.make_vtail(out).aerodynamic_center()[0])
-    if geo.vtail_moving_root(out) > geo.vtail_moving_root_limit(out) or np.min(geo.vtail_ruddervator_clearance(out)[2:]) < 0:
+    if geo.vtail_root_end(out) > geo.vtail_moving_root_limit(out) or np.min(geo.vtail_ruddervator_clearance(out)[2:]) < 0:
         raise ValueError("The plain V-tail's ruddervators do not clear each other by the panel's next station")
     out["vtail_areal_density"] = vtail_areal_density(out)
     return out

@@ -7,9 +7,8 @@ use flight::Ground as _;
 use glam::{DVec3, Vec2, Vec3, Vec4, Vec4Swizzles};
 
 use crate::{
-    assets::Picture,
     frame::{Frame, Layer, Layouts},
-    gpu::{bind, view, wgsl, Draw, Gpu, Into, Source, HDR},
+    gpu::{bind, view, wgsl, Draw, Gpu, Source, HDR},
     renderer::{begin, Level},
     Assets,
 };
@@ -27,12 +26,20 @@ const MATERIALS: [&str; 15] =
 /// The finest tiles' side [m], and squares along any tile's, at the low level and at the others (terrain.wgsl).
 const FINEST: f64 = 16.0;
 const SQUARES: [u32; 2] = [16, 32];
+/// How many of its sides away a tile is still drawn: under 4.2 one begins to go over into the next before its neighbor has come to it (the test below).
+const REACH: f64 = 4.5;
 /// Of the largest tiles, nine of which cover the widest square, over the finest.
 const LEVELS: u32 = 11;
 /// West and south edge of the middle one of the nine [m]: half a tile from the origin, and on the finest heights.
 const CORNER: f64 = -16384.0 + 0.25;
 
-/// What every pass can read of the ground (shaders/world.wgsl).
+/// Cells along a side of the heights, and of the pictures the side [px] and how many pieces it is in: sim/world/layers.py and colors.py.
+const CELLS: [u32; 4] = [2048, 3072, 2048, 2048];
+const COLORS: [(u32, usize); 4] = [(4096, 2), (6144, 3), (3072, 2), (2048, 1)];
+const COVER: u32 = 2048;
+const MATERIAL: u32 = 1024;
+
+/// What every pass can read of the ground (shaders/world.wgsl). There from the start, and filled as the files come.
 pub struct Textures {
     pub height: [wgpu::Texture; 2],
     pub color: [wgpu::Texture; 2],
@@ -43,28 +50,24 @@ pub struct Textures {
 }
 
 impl Textures {
-    /// The maps from the files, plain ones for those that are not there.
-    pub fn new(gpu: &Gpu, level: Level, assets: &mut Assets) -> Self {
-        let height = [0, 1].map(|k| heights(gpu, assets.ground.as_deref().and_then(|g| g.layers().get(k))));
-        let color = [0, 1].map(|k| picture_or(gpu, level, assets.take_picture(&format!("world-color-{k}.avif"))));
-        let cover = match assets.ground.as_deref().map(|g| g.cover()).filter(|c| !c.is_empty()) {
-            Some(bytes) => {
-                let side = (bytes.len() / 4).isqrt() as u32;
-                let t = gpu.target("ground cover", (side, side), wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_DST);
-                gpu.write(&t, 0, 0, bytes);
-                t
-            }
-            None => plain(gpu, "ground cover", wgpu::TextureFormat::Rgba8Unorm, &[1, 255, 255, 0]),
-        };
+    pub fn new(gpu: &Gpu, level: Level, meadow: wgpu::Texture) -> Self {
         let side = if level == Level::Low { 768 } else { 1536 };
         let made = wgpu::TextureUsages::STORAGE_BINDING;
         Self {
-            height,
-            color,
-            cover,
+            height: [0, 1].map(|k| heights(gpu, CELLS[k])),
+            color: [0, 1].map(|k| kept(gpu, "ground", level, (COLORS[k].0, 1), true)),
+            cover: gpu.target("ground cover", (COVER, COVER), wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::COPY_DST),
             shade: gpu.texture("ground shade", (side, side, 2), wgpu::TextureDimension::D2, 1, HDR, made | wgpu::TextureUsages::TEXTURE_BINDING),
-            meadow: crate::grass::clumps(gpu),
+            meadow,
             open: gpu.target("ground open", (side, side), wgpu::TextureFormat::Rgba8Unorm, made),
+        }
+    }
+
+    /// The heights and the cover.
+    pub fn fill(&self, gpu: &Gpu, ground: &flight::ground::Terrain) {
+        self.height.iter().zip(ground.layers()).for_each(|(t, layer)| fill_heights(gpu, t, layer));
+        if !ground.cover().is_empty() {
+            gpu.write(&self.cover, 0, 0, ground.cover());
         }
     }
 }
@@ -73,83 +76,60 @@ impl Textures {
 pub struct Materials {
     pub layout: wgpu::BindGroupLayout,
     pub group: wgpu::BindGroup,
+    textures: [wgpu::Texture; 2],
 }
 
 impl Materials {
-    pub fn new(gpu: &Gpu, level: Level, assets: &mut Assets) -> Self {
-        let mut array = |kind: &str, srgb| {
-            let pictures: Vec<_> = MATERIALS.iter().filter_map(|name| assets.take_picture(&format!("world-{name}-{kind}.avif"))).collect();
-            if pictures.len() == MATERIALS.len() {
-                gpu.squeezed(lighter(gpu, level, gpu.pictures("materials", &pictures.iter().collect::<Vec<_>>(), srgb)))
-            } else {
-                let format = if srgb { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm };
-                plain(gpu, "materials", format, &[128, 128, 128, 128])
-            }
-        };
-        let textures = [array("color", true), array("shape", false)];
+    pub fn new(gpu: &Gpu, level: Level) -> Self {
+        let textures = [true, false].map(|color| kept(gpu, "materials", level, (MATERIAL, MATERIALS.len() as u32), color));
         let views = textures.each_ref().map(|t| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() }));
         let layout = gpu.layout("materials", wgpu::ShaderStages::FRAGMENT, &[bind::ARRAY; 2]);
         let group = gpu.group("materials", &layout, &views.each_ref().map(wgpu::BindingResource::TextureView));
-        Self { layout, group }
+        Self { layout, group, textures }
+    }
+
+    /// Each of them as it comes.
+    pub async fn fill(&self, gpu: &Gpu, assets: &mut Assets) -> Result<(), String> {
+        for (layer, name) in (0..).zip(MATERIALS) {
+            for (texture, kind) in self.textures.iter().zip(["color", "shape"]) {
+                let file = format!("world-{name}-{kind}.avif");
+                assets.need(&[&file]).await?;
+                if let Some(picture) = assets.take_picture(&file) {
+                    gpu.keep(gpu.picture("material", &picture, kind == "color"), texture, layer);
+                }
+            }
+        }
+        Ok(())
     }
 }
 
-/// A texture of one texel.
-fn plain(gpu: &Gpu, label: &str, format: wgpu::TextureFormat, texel: &[u8]) -> wgpu::Texture {
-    let t = gpu.target(label, (1, 1), format, wgpu::TextureUsages::COPY_DST);
-    gpu.write(&t, 0, 0, texel);
-    t
+/// A texture for `Gpu::keep` to fill, its sides and layers: at the low level without the largest mip, which is three quarters of its memory.
+fn kept(gpu: &Gpu, label: &str, level: Level, (side, layers): (u32, u32), color: bool) -> wgpu::Texture {
+    let side = if level == Level::Low { side / 2 } else { side };
+    let format = gpu.kept_as(if color { wgpu::TextureFormat::Rgba8UnormSrgb } else { wgpu::TextureFormat::Rgba8Unorm }, (side, side));
+    gpu.texture(label, (side, side, layers), wgpu::TextureDimension::D2, side.ilog2() + 1, format, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST)
 }
 
-fn picture_or(gpu: &Gpu, level: Level, picture: Option<Picture>) -> wgpu::Texture {
-    picture.map_or_else(|| plain(gpu, "ground", wgpu::TextureFormat::Rgba8UnormSrgb, &[62, 84, 38, 255]), |p| gpu.squeezed(lighter(gpu, level, gpu.picture("ground", &p, true))))
+/// Heights with seven mips.
+fn heights(gpu: &Gpu, cells: u32) -> wgpu::Texture {
+    gpu.texture("ground height", (cells, cells, 1), wgpu::TextureDimension::D2, 7, wgpu::TextureFormat::R32Float, wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING)
 }
 
-/// At the low level a texture without its largest mip, a quarter of the memory.
-fn lighter(gpu: &Gpu, level: Level, picture: wgpu::Texture) -> wgpu::Texture {
-    if level > Level::Low || picture.mip_level_count() < 3 {
-        return picture;
-    }
-    let (w, h, layers) = (picture.width() / 2, picture.height() / 2, picture.depth_or_array_layers());
-    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
-    let small = gpu.texture("half", (w, h, layers), wgpu::TextureDimension::D2, picture.mip_level_count() - 1, picture.format(), usage);
-    let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    for mip in 0..small.mip_level_count() {
-        let size = wgpu::Extent3d { width: (w >> mip).max(1), height: (h >> mip).max(1), depth_or_array_layers: layers };
-        let at = |texture, mip_level| wgpu::TexelCopyTextureInfo { texture, mip_level, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All };
-        encoder.copy_texture_to_texture(at(&picture, mip + 1), at(&small, mip), size);
-    }
-    gpu.queue.submit([encoder.finish()]);
-    picture.destroy();
-    small
-}
-
-/// Heights with their mips, each the mean of four; one flat texel if there are none.
-fn heights(gpu: &Gpu, layer: Option<&flight::ground::Heights>) -> wgpu::Texture {
-    let Some(layer) = layer else { return plain(gpu, "ground height", wgpu::TextureFormat::R32Float, &[0; 4]) };
+/// Each mip is the mean of four of the one before.
+fn fill_heights(gpu: &Gpu, t: &wgpu::Texture, layer: &flight::ground::Heights) {
     let mut n = layer.cells;
-    let mips = 7.min(n.ilog2());
-    let t = gpu.texture(
-        "ground height",
-        (n as u32, n as u32, 1),
-        wgpu::TextureDimension::D2,
-        mips,
-        wgpu::TextureFormat::R32Float,
-        wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-    );
-    gpu.write(&t, 0, 0, bytemuck::cast_slice(&layer.values));
+    gpu.write(t, 0, 0, bytemuck::cast_slice(&layer.values));
     let mut values = std::borrow::Cow::Borrowed(&layer.values);
-    for mip in 1..mips {
+    for mip in 1..t.mip_level_count() {
         let half = n / 2;
         let mut next = Vec::with_capacity(half * half);
         for y in 0..half {
             let (a, b) = (&values[2 * y * n..][..2 * half], &values[(2 * y + 1) * n..][..2 * half]);
             next.extend(a.as_chunks::<2>().0.iter().zip(b.as_chunks::<2>().0).map(|(a, b)| (a[0] + a[1] + b[0] + b[1]) / 4.0));
         }
-        gpu.write(&t, mip, 0, bytemuck::cast_slice(&next));
+        gpu.write(t, mip, 0, bytemuck::cast_slice(&next));
         (values, n) = (std::borrow::Cow::Owned(next), half);
     }
-    t
 }
 
 /// A tile of the ground as `Tile` in terrain.wgsl.
@@ -194,12 +174,38 @@ impl Look {
     }
 }
 
-pub struct Terrain {
-    /// Of the low level and of the others, each made when it is first asked for.
+/// Its pipelines, which need no file and take the longest of all to compile.
+pub struct Begun {
+    /// Of the low level, which a flight may have to fall back to at once, and of the others, made when it is first asked for.
     looks: [Option<Look>; 2],
-    /// Which of them this frame is drawn in.
-    look: usize,
     layouts: [wgpu::BindGroupLayout; 3],
+    shade_layout: wgpu::BindGroupLayout,
+    /// The sun's shadow whole, a slice of it, and the open sky.
+    shade: [wgpu::ComputePipeline; 3],
+}
+
+impl Begun {
+    pub fn new(gpu: &Gpu, layouts: &Layouts, level: Level, materials: &Materials) -> Self {
+        let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
+        let mut types = vec![(0, both, bind::READ), (1, wgpu::ShaderStages::VERTEX, bind::EXACT), (2, wgpu::ShaderStages::VERTEX, bind::EXACT)];
+        types.extend((3..9).map(|i| (i, both, bind::TEXTURE)));
+        types.push((9, wgpu::ShaderStages::FRAGMENT, bind::READ));
+        let own = [layouts.land.clone(), gpu.layout_of("ground", &types), materials.layout.clone()];
+        let types = [bind::ARRAY, bind::storage(HDR, wgpu::TextureViewDimension::D2Array), bind::storage(wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureViewDimension::D2)];
+        let shade_layout = gpu.layout("shade", wgpu::ShaderStages::COMPUTE, &types);
+        Self {
+            looks: [true, false].map(|low| (low || level > Level::Low).then(|| Look::new(gpu, own.each_ref(), low))),
+            layouts: own,
+            shade: ["sun", "some", "open"].map(|entry| gpu.compute("shade", SHADE, &[&layouts.plain, &shade_layout], entry)),
+            shade_layout,
+        }
+    }
+}
+
+pub struct Terrain {
+    begun: Begun,
+    /// Which of the looks this frame is drawn in.
+    look: usize,
     group: wgpu::BindGroup,
     materials: wgpu::BindGroup,
     tiles: wgpu::Buffer,
@@ -208,46 +214,46 @@ pub struct Terrain {
     spans: HashMap<(u32, i32, i32), (f32, f32)>,
     heights: Option<std::rc::Rc<flight::ground::Terrain>>,
     shade: Shade,
+    /// The pictures of the two widest squares.
+    color: [wgpu::Texture; 2],
 }
 
 impl Terrain {
-    pub fn new(gpu: &Gpu, layouts: &Layouts, level: Level, shared: &Textures, materials: &Materials, assets: &mut Assets) -> Self {
+    /// Once the heights are there, in `shared` too.
+    pub fn new(gpu: &Gpu, begun: Begun, level: Level, shared: &Textures, materials: &Materials, assets: &Assets) -> Self {
         let ground = assets.ground.clone();
         let layer = |k: usize| ground.as_deref().and_then(|g| g.layers().get(k));
-        let far = [2, 3].map(|k| heights(gpu, layer(k)));
-        let color = [2, 3].map(|k| picture_or(gpu, level, assets.take_picture(&format!("world-color-{k}.avif"))));
+        let far = [2, 3].map(|k| {
+            let t = heights(gpu, CELLS[k]);
+            layer(k).inspect(|l| fill_heights(gpu, &t, l));
+            t
+        });
+        let color = [2, 3].map(|k| kept(gpu, "ground", level, (COLORS[k].0, 1), true));
         let all = [&shared.height[0], &shared.height[1], &far[0], &far[1]];
-        let normals: Vec<_> = all.iter().enumerate().map(|(k, t)| lighter(gpu, level, normals(gpu, t, layer(k).map_or(1.0, |l| l.half as f32)))).collect();
-        let both = wgpu::ShaderStages::VERTEX_FRAGMENT;
-        let mut types = vec![(0, both, bind::READ), (1, wgpu::ShaderStages::VERTEX, bind::EXACT), (2, wgpu::ShaderStages::VERTEX, bind::EXACT)];
-        types.extend((3..9).map(|i| (i, both, bind::TEXTURE)));
-        types.push((9, wgpu::ShaderStages::FRAGMENT, bind::READ));
-        let layout = gpu.layout_of("ground", &types);
+        let normals: Vec<_> = all.iter().enumerate().map(|(k, t)| normals(gpu, level, t, layer(k).map_or(1.0, |l| l.half as f32))).collect();
         let tiles = gpu.empty_buffer("tiles", (MOST_TILES * size_of::<Tile>()) as u64, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
         let views: Vec<_> = far.iter().chain(&normals).chain(&color).map(view).collect();
         let mut resources = vec![tiles.as_entire_binding()];
         resources.extend(views.iter().map(wgpu::BindingResource::TextureView));
         let road = gpu.buffer("road", bytemuck::cast_slice(&through_road(assets).unwrap_or(vec![1e6; 4])), wgpu::BufferUsages::STORAGE);
         resources.push(road.as_entire_binding());
-        let group = gpu.group("ground", &layout, &resources);
+        let group = gpu.group("ground", &begun.layouts[1], &resources);
+        let shade = Shade::new(gpu, &begun.shade_layout, shared, &all);
+        Self { begun, look: (level > Level::Low) as usize, group, materials: materials.group.clone(), tiles, count: 0, spans: HashMap::new(), heights: ground, shade, color }
+    }
 
-        let shade = Shade::new(gpu, layouts, shared, &all);
-        let layouts = [layouts.land.clone(), layout, materials.layout.clone()];
-        let mut looks = [None, None];
-        let look = (level > Level::Low) as usize;
-        looks[look] = Some(Look::new(gpu, layouts.each_ref(), look == 0));
-        Self {
-            looks,
-            look,
-            layouts,
-            group,
-            materials: materials.group.clone(),
-            tiles,
-            count: 0,
-            spans: HashMap::new(),
-            heights: ground,
-            shade,
+    /// The pictures of all four squares, each as it comes.
+    pub async fn fill(&self, gpu: &Gpu, shared: &Textures, assets: &mut Assets) -> Result<(), String> {
+        for (k, texture) in shared.color.iter().chain(&self.color).enumerate() {
+            let files: Vec<_> = (0..COLORS[k].1.pow(2)).map(|piece| format!("world-color-{k}-{piece}.avif")).collect();
+            assets.need(&files).await?;
+            let pieces: Vec<_> = files.iter().filter_map(|file| assets.take_picture(file)).collect();
+            if pieces.len() == files.len() {
+                gpu.keep(gpu.pieces("ground", &pieces, true), texture, 0);
+                gpu.done().await; // One at a time: each takes a fifth of a gigabyte until then
+            }
         }
+        Ok(())
     }
 }
 
@@ -312,12 +318,11 @@ impl Layer for Terrain {
     }
     fn prepare(&mut self, frame: &mut Frame) {
         self.look = (frame.quality.level > Level::Low) as usize;
-        self.looks[self.look].get_or_insert_with(|| Look::new(frame.gpu, self.layouts.each_ref(), self.look == 0));
+        self.begun.looks[self.look].get_or_insert_with(|| Look::new(frame.gpu, self.begun.layouts.each_ref(), self.look == 0));
         let eye = frame.scene.camera.position;
         let under = self.heights.as_deref().map_or(0.0, |g| g.height(eye.x, eye.y));
         // A long lens sees farther tiles larger
-        let fine = [5.0, 6.5][self.look];
-        let detail = fine * (0.45 / (frame.scene.camera.fov / 2.0).tan()).clamp(1.0, 3.0);
+        let detail = REACH * (0.45 / (frame.scene.camera.fov / 2.0).tan()).clamp(1.0, 3.0);
         let rows = frame.globals.view_proj_plain.transpose();
         let sides = [rows.w_axis + rows.x_axis, rows.w_axis - rows.x_axis, rows.w_axis + rows.y_axis, rows.w_axis - rows.y_axis];
         let (heights, spans) = (&self.heights, &mut self.spans);
@@ -326,10 +331,10 @@ impl Layer for Terrain {
         });
         self.count = tiles.len() as u32;
         frame.gpu.queue.write_buffer(&self.tiles, 0, bytemuck::cast_slice(&tiles));
-        self.shade.prepare(frame);
+        self.shade.prepare(frame, &self.begun.shade);
     }
     fn opaque(&self, pass: &mut wgpu::RenderPass) {
-        let Some(look) = &self.looks[self.look] else { return };
+        let Some(look) = &self.begun.looks[self.look] else { return };
         pass.set_pipeline(&look.pipeline);
         pass.set_bind_group(1, &self.group, &[]);
         pass.set_bind_group(2, &self.materials, &[]);
@@ -338,8 +343,8 @@ impl Layer for Terrain {
     }
 }
 
-/// Slopes east and north of a square of heights, with mips: what the ground's normals are made of.
-fn normals(gpu: &Gpu, heights: &wgpu::Texture, half: f32) -> wgpu::Texture {
+/// Slopes east and north of a square of heights, with mips: what the ground's normals are made of. At the low level without the largest mip.
+fn normals(gpu: &Gpu, level: Level, heights: &wgpu::Texture, half: f32) -> wgpu::Texture {
     let n = heights.width();
     let slopes = gpu.texture(
         "ground slopes",
@@ -352,15 +357,38 @@ fn normals(gpu: &Gpu, heights: &wgpu::Texture, half: f32) -> wgpu::Texture {
     let cell = Vec2::splat(2.0 * half / n as f32);
     fill(gpu, NORMALS, &[&view(heights)], &slopes, bytemuck::bytes_of(&[cell, cell]));
     gpu.mips(&slopes);
-    slopes
+    if level > Level::Low {
+        return slopes;
+    }
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
+    let small = gpu.texture("half", (n / 2, n / 2, 1), wgpu::TextureDimension::D2, n.ilog2(), slopes.format(), usage);
+    gpu.keep(slopes, &small, 0);
+    small
+}
+
+/// What textures are made with, asked for ahead of its use (`Gpu::tool`): a pipeline that is used before it is there is compiled twice, and all waits for it.
+pub fn tools(gpu: &Gpu) {
+    use wgpu::TextureFormat::*;
+    for format in [Rgba8UnormSrgb, Rgba8Unorm, Rg16Float, R16Float] {
+        gpu.tool(crate::assets::MIPS[0], &crate::assets::MIPS_READ, format);
+    }
+    filler(gpu, NORMALS, 1, Rg16Float);
+    filler(gpu, COARSE, 3, R16Float);
+    for format in [Rgba8UnormSrgb, Rgba8Unorm].map(|format| (format, gpu.kept_as(format, (MATERIAL, MATERIAL)))) {
+        if format.0 != format.1 {
+            gpu.squeezing(format.1);
+        }
+    }
+}
+
+/// What `fill` draws with, from so many textures.
+fn filler(gpu: &Gpu, source: Source, from: usize, format: wgpu::TextureFormat) -> (wgpu::BindGroupLayout, wgpu::RenderPipeline) {
+    gpu.tool(source, &[&[bind::UNIFORM][..], &vec![bind::EXACT; from]].concat(), format)
 }
 
 /// Draws one pass over the first mip and layer of a texture from others, with sixteen bytes of numbers.
 fn fill(gpu: &Gpu, source: Source, from: &[&wgpu::TextureView], to: &wgpu::Texture, numbers: &[u8]) {
-    let mut types = vec![bind::UNIFORM];
-    types.extend(from.iter().map(|_| bind::EXACT));
-    let layout = gpu.layout("fill", wgpu::ShaderStages::FRAGMENT, &types);
-    let pipeline = gpu.draw(Draw { label: "fill", source, layouts: &[&layout], into: Into::Target(to.format()), ..Default::default() });
+    let (layout, pipeline) = filler(gpu, source, from.len(), to.format());
     let uniform = gpu.buffer("fill", numbers, wgpu::BufferUsages::UNIFORM);
     let mut resources = vec![uniform.as_entire_binding()];
     resources.extend(from.iter().map(|v| wgpu::BindingResource::TextureView(v)));
@@ -386,9 +414,6 @@ fn fill(gpu: &Gpu, source: Source, from: &[&wgpu::TextureView], to: &wgpu::Textu
 
 /// The mountains' shadow over the valley, made anew as the sun moves on, and the sky's share that they leave.
 struct Shade {
-    sun: wgpu::ComputePipeline,
-    some: wgpu::ComputePipeline,
-    open: wgpu::ComputePipeline,
     group: wgpu::BindGroup,
     side: u32,
     light: Option<DVec3>,
@@ -402,7 +427,7 @@ const SUN_MOVES: f64 = 0.0009;
 const SLICES: u32 = 16;
 
 impl Shade {
-    fn new(gpu: &Gpu, layouts: &Layouts, shared: &Textures, heights: &[&wgpu::Texture; 4]) -> Self {
+    fn new(gpu: &Gpu, layout: &wgpu::BindGroupLayout, shared: &Textures, heights: &[&wgpu::Texture; 4]) -> Self {
         // Heights that can be filtered, coarse ones, of the second to the fourth square
         let coarse = gpu.texture(
             "coarse heights",
@@ -415,17 +440,13 @@ impl Shade {
         let views = [1, 2, 3].map(|k| view(heights[k]));
         fill(gpu, COARSE, &views.each_ref(), &coarse, &[0; 16]);
         gpu.mips(&coarse);
-        let storage = wgpu::TextureViewDimension::D2Array;
-        let types = [bind::ARRAY, bind::storage(HDR, storage), bind::storage(wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureViewDimension::D2)];
-        let layout = gpu.layout("shade", wgpu::ShaderStages::COMPUTE, &types);
-        let array = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(storage), ..Default::default() });
+        let array = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let (from, to, open) = (array(&coarse), array(&shared.shade), view(&shared.open));
-        let group = gpu.group("shade", &layout, &[&from, &to, &open].map(wgpu::BindingResource::TextureView));
-        let pipeline = |entry| gpu.compute("shade", SHADE, &[&layouts.plain, &layout], entry);
-        Self { sun: pipeline("sun"), some: pipeline("some"), open: pipeline("open"), group, side: shared.open.width(), light: None, left: 0 }
+        let group = gpu.group("shade", layout, &[&from, &to, &open].map(wgpu::BindingResource::TextureView));
+        Self { group, side: shared.open.width(), light: None, left: 0 }
     }
 
-    fn prepare(&mut self, frame: &mut Frame) {
+    fn prepare(&mut self, frame: &mut Frame, [sun, some, open]: &[wgpu::ComputePipeline; 3]) {
         let light = frame.globals.light.xyz().as_dvec3();
         let moved = self.light.map_or(f64::MAX, |l| l.distance(light));
         if moved > SUN_MOVES {
@@ -444,15 +465,15 @@ impl Shade {
         pass.set_bind_group(1, &self.group, &[]);
         let groups = self.side.div_ceil(8);
         if moved == f64::MAX {
-            pass.set_pipeline(&self.open);
+            pass.set_pipeline(open);
             pass.dispatch_workgroups(groups, groups, 1);
         }
         if moved > 20.0 * SUN_MOVES {
-            pass.set_pipeline(&self.sun);
+            pass.set_pipeline(sun);
             pass.dispatch_workgroups(groups, groups, 2);
             self.left = 0;
         } else {
-            pass.set_pipeline(&self.some);
+            pass.set_pipeline(some);
             pass.dispatch_workgroups(groups, groups.div_ceil(SLICES), 2);
             self.left -= 1;
         }
@@ -466,7 +487,7 @@ mod tests {
     #[test]
     fn tiles_cover_the_land_once_and_go_over_into_one_another() {
         for (eye, over) in [(DVec3::new(3.0, -8.0, 1.7), 1.7), (DVec3::new(-740.0, 1210.0, 900.0), 420.0)] {
-            let tiles = choose(eye, over, 5.0, 32, &[], |_, _, _| (0.0, 100.0));
+            let tiles = choose(eye, over, REACH, 32, &[], |_, _, _| (0.0, 100.0));
             let area: f64 = tiles.iter().map(|t| (t.step as f64 * 32.0).powi(2)).sum();
             assert!((area / (3.0 * side(LEVELS)).powi(2) - 1.0).abs() < 1e-9 && tiles.len() < 1500, "{}", tiles.len());
             let at = |x: f32, y: f32| tiles.iter().find(|t| (0.0..t.step * 32.0).contains(&(x - t.corner[0])) && (0.0..t.step * 32.0).contains(&(y - t.corner[1])));

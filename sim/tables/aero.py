@@ -1,7 +1,7 @@
 """
-The airplane as the simulator flies it, from the design: `sim/assets/flight-tables.bin.gz`.
+The airplane as the simulator flies it, from the design: `flight-tables.bin`, for sim/pack.
 
-    python -W ignore sim/tables/aero.py .scratch/flight-tables.bin.gz && mv .scratch/flight-tables.bin.gz sim/assets/   # Some minutes, on 8 cores with 16 GB
+    python -W ignore sim/tables/aero.py [sim/tables/out/flight-tables.bin]   # Some minutes, on 8 cores with 16 GB
 
 Everything comes from `designs/feather.json`, its `.performance.json` and `feather`'s models: the sections that the air sees, by NeuralFoil
 (turbulent under the wing behind the spar), over the full circle; the masses and stiffnesses; the pod, by its outline; the motor, the cell and
@@ -9,7 +9,6 @@ the propeller; the limits. The file: the length of a JSON header (u32, little-en
 the order of the header's "tables". `sim/flight/src/airplane/tables.rs` reads it.
 """
 
-import gzip
 import json
 import struct
 import sys
@@ -132,7 +131,9 @@ def wing(params, design, performance):
     """The wing: its stations' geometry, its mass along the span, its modes, and what its spar and sheets carry."""
     ws = dsn.wing_structure_of(params)
     eta, chord = np.asarray(ws["eta"], dtype=float), np.asarray(ws["chord"], dtype=float)
-    half, x_spar = params["span"] / 2, params["spar_x_over_c"]
+    # The simulator's wing twists about one straight axis, which it takes to be its spar: the one that stands for the D-box with its film and trailing-edge strip
+    beam = structure.on_one_axis(ws, float(structure.helmbold(design.wing.aspect_ratio())))
+    half, x_spar = params["span"] / 2, beam["spar_x_over_c"]
     mass, x_mass = (np.asarray(v, dtype=float) for v in structure.mass_per_length(ws))
     glue = 1 + hw.wing_glue_fraction[params["wing_construction"]]
     # Each part's distance from the section's center of mass, and a twelfth of what it spreads over: of the covering and the ribs, the aft section
@@ -145,8 +146,8 @@ def wing(params, design, performance):
         return np.interp(fine, eta, np.asarray(values, dtype=float))
 
     along = fine * half * ws["spar_length_factor"]
-    bends, slopes, k_bend = beam_modes((along, at(ws["EI"])), (along, at(mass) * glue), 2)
-    twists, _, k_twist = beam_modes((along, at(ws["GJ"])), (along, at(about_spar) * glue), 1)
+    bends, slopes, k_bend = beam_modes((along, at(beam["EI"])), (along, at(mass) * glue), 2)
+    twists, _, k_twist = beam_modes((along, at(beam["GJ"])), (along, at(about_spar) * glue), 1)
     pick = lambda rows: [np.interp(eta, fine, row) for row in rows]  # noqa: E731
 
     # What bending moment each station carries: at the ultimate load, the members' shares of their limits u, of the margins (1 - u) / (1 + u)
@@ -157,7 +158,7 @@ def wing(params, design, performance):
     capacity = np.where(moment > 1e-3 * moment[0], moment / np.maximum(used, 1e-3), 0)
     capacity = np.maximum.accumulate(capacity[::-1])[::-1]
     settings, variables = dsn.constructions.settings_of(params), dsn.constructions.variables_of(params)
-    ribs, step = constructions.rib_drag_coefficients(geo.wing_airfoil_at(params, eta), chord, 1.0, settings, variables, x_spar)
+    ribs, step = constructions.rib_drag_coefficients(geo.wing_airfoil_at(params, eta), chord, 1.0, settings, variables, params["spar_x_over_c"])
     sec = ws["section"]
     return dict(
         half_span=half, dihedral=np.radians(params["wing_dihedral"]), sweep=np.radians(params.get("wing_sweep", 0.0)), x_spar=x_spar,
@@ -295,7 +296,7 @@ def contacts(params):
     return [dict(name=n, at=at, kind=kind) for n, at, kind in points]
 
 
-def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz", saved=DESIGN):
+def main(out=ROOT / "sim" / "tables" / "out" / "flight-tables.bin", saved=DESIGN):
     """`saved`: the design's file, with its `.performance.json` beside it."""
     params = dsn.load_params(saved)
     performance = json.loads(saved.with_suffix(".performance.json").read_text())
@@ -324,11 +325,10 @@ def main(out=ROOT / "sim" / "assets" / "flight-tables.bin.gz", saved=DESIGN):
     head += b" " * (-(len(head) + 4) % 4)
     data = struct.pack("<I", len(head)) + head + blob
     out.parent.mkdir(parents=True, exist_ok=True)
-    whole = gzip.compress(data, 9, mtime=0)
     part = out.with_name(out.name + ".part")
-    part.write_bytes(whole)
+    part.write_bytes(data)
     part.replace(out)
-    print(f"{out}: {len(whole) / 1e3:.0f} kB, {len(data) / 1e3:.0f} unzipped; header {len(head) / 1e3:.0f}")
+    print(f"{out}: {len(data) / 1e3:.0f} kB; header {len(head) / 1e3:.0f}")
 
 
 if __name__ == "__main__":

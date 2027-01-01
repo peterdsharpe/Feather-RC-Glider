@@ -22,6 +22,7 @@ SHELL_PINCH, NOSE_PRESS = 120.0, 150.0  # [g] That crack the pod's shell between
 MYLAR_STRENGTH = 170e6  # [Pa] Of the film, in tension (polyester film's data sheets, 170 to 230)
 BOOM_CROSS_STRENGTH = 50e6  # [Pa] Of the boom's wall, bent across its fibres (judged; it could be off by a factor of two)
 SHAFT = dict(diameter=1.5, strength=1000e6, arm=10.0)  # [mm, Pa, mm] The motor's: hardened steel, pushed sideways so far ahead of its bearing (judged)
+HORN_KNOCK = 580.0  # [g] At a horn's hole, sideways, that breaks its fin (`feather.analysis.horn`)
 FINGER = 15.0  # [mm] Of the boom, that a hard pinch bends (judged)
 HOT = 80.0  # [deg C] Of the hot air that softens a ring of room-cured epoxy, and spares the carbon and LW-ASA (judged)
 SPLINT = dict(length=60.0, depth=3.0, sheet=hw.balsa_sheet_stocks[1] * MM, lap=15.0)  # [mm] Beside a broken rib, 30 past the break each way; and of new carbon over a broken rib cap, each way
@@ -115,7 +116,7 @@ def _grams(params) -> dict:
         film=(PATCH**2 * tape, 0.8 * c), nose=(40 * 25 * (constructions.settings_of(params).dbox_sheet * MM * balsa + glass), 0.2 * c),
         tip=(60 * te["mass_per_length"] + 0.13, 0.5 * c), root=(0.3, 0.5 * c), edge=(TE_SPLINT * te["mass_per_length"] + CA, c),
         shell=(20 * 40 * tape, params["x_nose"] / 2), rod=(ROD_SPLINT * np.pi / 4 * tail.rod_diameter**2 * tail.rod_density * 1e-6 + CA, (c + tail_x) / 2),
-        crease=(CA, tail_x), panel=(2 * 40 * 50 * glass + 0.05, tail_x), pylon=(15 * 40 * glass + 0.03, 0.5 * c),
+        crease=(CA, tail_x), horn=(0.15, tail_x), panel=(2 * 40 * 50 * glass + 0.05, tail_x), pylon=(15 * 40 * glass + 0.03, 0.5 * c),
         boom=(PLUG * (2 * np.pi * r * 3 * glass + np.pi / 4 * (2 * r * 0.85) ** 2 * 0.3 * carbon), (c + tail_x) / 2))
 
 
@@ -149,6 +150,8 @@ def table(params, perf) -> list:
         ("Pod's shell, hatch", f"A pinch of {one(SHELL_PINCH)}; a hard landing on the nose", "2 to 4 a season", "Nothing: the shell carries no load. If the hatch's tab lets go, the hatch swings open, on its hinge; the cell stays on its velcro", "Tape; for the hatch a turn of tape round the pod", "Fit the spare half, a new hinge or tab", "3 min; a new half 10 min", "shell"),
         ("Pushrod, servo", f"Lifted by the boom, grass on a ruddervator: a rod buckles at {one(q['rod'])}, or {one(q['ruddervator'])} at the ruddervator's rear edge", "once a season", "One ruddervator hangs loose: land at once. Found by wiggling both",
          f"{ROD_SPLINT:.0f} mm of the same rod beside the break, between two guides and 5 mm clear of both, bound with thread and thin CA. Check both throws", "A stripped servo means a new brick", "15 min; a brick 45 min", "rod"),
+        ("Horn", f"A knock from the side while the tail is handled, or a rod caught: {one(HORN_KNOCK)} breaks its fin; the foot stays on the skin", "every other season", "One ruddervator hangs loose: land at once. A cracked fin is found by wiggling both",
+         "", "Cut the stub flush with the foot and sand it dull. Glue a spare horn on it with slow epoxy, its hole over the hinge, and pull it as in the build. Check both throws: they are a little less. Never pry the foot off: the skin comes with it", "15 min and a night", "horn"),
         ("Hinge tape", "Age, damp, dirt, heat", "once a season", "Flutter, or the ruddervator is lost. A corner lifts", "Peel it off, clean the glass and dry it. New tape on the outer face, the ruddervator straight. Pass: it falls freely", "", "10-15 min", None),
         ("Tail panel, creased", f"A door frame, landing on its back: {one(q['tail_tip'])} at its tip", "once a season", "If the crease folds in flight, control is lost. Felt: the panel gives",
          "Skin whole, panel straight: prick the crease along its length, let thin CA soak in, hold it flat until hard. Pass: as stiff as the other panel", "", "10 min", "crease"),

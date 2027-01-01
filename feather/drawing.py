@@ -246,7 +246,7 @@ def vtail_adapter_side_outline(params: dict):
     z_boom = geo.boom_z
     corners = [
         np.asarray(geo.vtail_point(params, s, x, z), dtype=float)
-        for s in (0.0, a["tab_tip"]) for x in (-h * c - w, w) for z in (-half, half)
+        for s in (0.0, a["tab_tip"]) for x in (-h * c - w, -hw.ruddervator_gap / 2) for z in (-half, half)
     ]
     corners += [np.array([x, 0, z_boom + z]) for x in (a["x_front"], a["x_back"]) for z in (-a["outer_radius"], a["outer_radius"])]
     pts = np.array(corners)

@@ -56,6 +56,24 @@ def test_roots_by_name(plank):
     assert np.isnan(st.damping_ratio([complex(0.3), complex(-1)]))  # One grows, one does not
 
 
+def test_the_climb_s_spiral(plank):
+    """Feather at full power, 4.05 m/s and 25 deg up: another program's whole equations of motion, nonlinear and differenced, have a spiral that doubles in 2.56 s,
+    where level flight's have one that halves in 1.05. `linear_system` has the same, `design.modes_on_path` within a tenth, in a glide too."""
+    from feather import design as d
+
+    aero = dict(CL=0.2574, CD=0.0305, CLa=5.1315, CDa=-0.0715, Cma=-0.7251, CLq=6.3224, CDq=-0.4084, Cmq=-4.5915, CYb=-0.2723, Clb=-0.2356, Cnb=0.0555,
+                CYp=-0.3623, Clp=-0.5294, Cnp=-0.0375, CYr=0.1584, Clr=0.0990, Cnr=-0.0742)
+    feather = plank.copy()
+    feather.s_ref, feather.c_ref, feather.b_ref = 0.25389, 0.17819, 1.48906
+    mass = asb.MassProperties(mass=0.068146, Ixx=3.3291e-3, Iyy=4.6042e-3, Izz=7.5729e-3, Ixz=-3.9746e-4)
+    at = asb.OperatingPoint(velocity=4.05, alpha_deg=0.424)
+    spiral = lambda gamma: d.modes_on_path(feather, at, mass, aero, gamma)["spiral"]["eigenvalue_real"]  # noqa: E731
+    whole = lambda gamma: st.roots(*st.linear_system(feather, at, mass, aero, gamma))["spiral"][0].real  # noqa: E731
+    assert spiral(0.0) == pytest.approx(-0.658, rel=0.01) and whole(0.0) == pytest.approx(spiral(0.0))
+    assert whole(25.27) == pytest.approx(0.2707, rel=0.03) and spiral(25.27) == pytest.approx(0.2707, rel=0.1)
+    assert spiral(-4.5) == pytest.approx(whole(-4.5), rel=0.1) and spiral(-4.5) < spiral(0.0)
+
+
 def test_a_roll_dies_out_later_with_the_wake(plank):
     now, late = (modes.roll_dies_out(-0.5, 8e-3, plank, AT, late) for late in (False, True))
     rate = AT.dynamic_pressure() * plank.s_ref * plank.b_ref**2 / (2 * AT.velocity) * 0.5 / 8e-3

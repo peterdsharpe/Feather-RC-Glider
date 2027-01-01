@@ -120,7 +120,7 @@ def _solve_glides(design, speeds, controls, bank_angle, mass_props, guess: dict 
             opti.set_initial(trim.op_point.beta_deg, guess.get("sideslip", 0.0))
         for control in controls:
             opti.set_initial(trim.deflections_deg[control], guess.get(control, 0.0))
-    drag_area = dsn_module.parasite_drag_area(design.params, speeds)
+    drag_area = dsn_module.parasite_drag_area(design.params, speeds, trim.op_point.beta_deg)
     opti.subject_to(trim.thrust == -trim.op_point.dynamic_pressure() * drag_area)
     if alpha_max is not None:
         opti.subject_to(trim.op_point.alpha_deg <= alpha_max)
@@ -151,7 +151,6 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
     each on its own deformed one (AeroSandbox's analyses take one geometry at a time).
     """
     weight = mass_props.mass * hw.g
-    drag_area = dsn_module.parasite_drag_area(design.params, speeds)
     n = max(np.length(speeds), np.length(bank_angle), len(mass_props))
     gamma = np.full(n, -4.0) if n > 1 else -4.0
     airplane = design.airplane
@@ -165,7 +164,7 @@ def _iterate_glides(design, speeds, controls, bank_angle, mass_props) -> dict:
             flight_path_angle_deg=gamma,
             analysis=analysis(design.params),
         )
-        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area
+        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * dsn_module.parasite_drag_area(design.params, speeds, trim.op_point.beta_deg)
         new_gamma = -np.degrees(np.arcsin(drag / weight))
         if np.max(np.abs(new_gamma - gamma)) < 1e-3:  # [deg]
             break
@@ -191,7 +190,6 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
     """One glide on the deformed wing, iterated from the flight path angle and angle of attack [deg]
     of the undeformed one."""
     weight = mass_props.mass * hw.g
-    drag_area = dsn_module.parasite_drag_area(design.params, speed)
     wing_structure = dsn_module.wing_structure_of(design.params)
     deflection = dsn_module.bend(wing_structure, weight)
     for _ in range(10):
@@ -205,7 +203,7 @@ def _deformed_glide(design, speed, controls, bank_angle, mass_props, gamma, alph
             flight_path_angle_deg=gamma,
             analysis=analysis(design.params),
         )
-        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * drag_area
+        drag = trim.aero["D"] + trim.op_point.dynamic_pressure() * dsn_module.parasite_drag_area(design.params, speed, trim.op_point.beta_deg)
         new_gamma = -np.degrees(np.arcsin(drag / weight))
         new_alpha = trim.op_point.alpha_deg
         converged = abs(new_gamma - gamma) < 1e-3 and abs(new_alpha - alpha) < 1e-3  # [deg]
