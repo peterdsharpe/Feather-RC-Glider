@@ -460,19 +460,19 @@ def test_build_sequence(name):
     assert not any(w in step for step in text for w in ("margin", "MPa", "N mm", "washout"))
     assert sum("Pass: " in step for step in text) > 60
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
-    in_order("First the servos", "Read the brick's current idle", "Measure each servo's stroke", "from each arm", "Make a trial cut", "Make a trial root joint", "Load the trial root joint", "until the trial rib breaks", "until the rib folds",
-             "Print jig_fit_coupon", "the two rails", "Bottom D-box sheets first", "Rib tails down", "Try every rib against its incidence gauge", "Only then glue the tails", "Glue in the rib noses", "File two braces", "Set the brace in slow epoxy",
-             "Top cap into the notches", "straightedge laid across two ribs", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
-             "Join, standing on the tabs", "The twist, first check", "Drill the wing's two screw holes", "Cut the tabs off", "Bottom rib caps on", "At once turn the wing over", "The twist, second check", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
-             "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
+    in_order("First the servos", "Read the brick's current idle", "Measure each servo's stroke", "from each arm", "Make a trial cut", "Make a trial root joint", "Glue it first as the wing's right half", "Then as its left half", "Load the trial root joint", "until the trial rib breaks", "until the rib folds",
+             "Print jig_fit_coupon", "the two rails", "Bottom D-box sheets first", "Rib tails down", "Try every rib against its incidence gauge", "Only then glue the tails", "Glue in the rib noses", "Saw two braces", "At once set it in slow epoxy",
+             "Top cap into the notches", "Lay a sandbag on the right half's top cap", "straightedge laid across two ribs", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
+             "Join, standing on the tabs", "The twist, first check", "The halves against each other", "Drill the wing's two screw holes", "Cut the tabs off", "Bottom rib caps on", "At once turn the wing over", "The twist, second check", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
+             "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Wipe thin epoxy on the bare foam", "Lay both pieces outer face up", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
              "Straps, which carry", "Proof-load the tail", "Fit the linkage before the balance", "Glue the guides on the boom", "Servos centered", "Throws: ", "Set the glide's trim", "Shell's top on", "Seat the wing", "Marks, with a fine felt pen", "Clear tape, ", "Put everything on board", "Measure the CG",
              "Slide the mount, wing and all", "its roll", "spread slow epoxy round the boom", "alike to both tail panels", "round the sleeve's rear edge", "Glue the cell's stop", "Range check", "Failsafe", "Controls, seen from behind", "CG once more", "Wait for calm air", "Launch into the wind",
              "Trim, one change a launch", "Use power only")
     # What is covered later is abraded, wiped and chamfered while it can be reached
     in_order("Abrade the inner face of all four spar caps", "Glue the bottom spar cap", "lower front corner", "upper front corner", "Close the box on the jig")
-    assert f"leaning {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")] and "no CA, on the brace's top and bottom edges" in text[at("Spread slow epoxy")]
+    assert f"leaning {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")] and "no CA, into the brace's top and bottom edges" in text[at("Work slow epoxy")]
     assert "notch in the cradle's shelf" in text[at("Glue in the bottom riblets")] and "root fence off" in text[at("In each pocket of the rest")]
-    assert f"{builtup._brace(params)['height']:.2f} mm deep at the middle" in text[at("File two braces")]
+    assert f"{builtup._brace(params)['height']:.2f} mm deep at the middle" in text[at("Saw two braces")]
     # The balance
     b = sequence.balance(params)
     assert b["x"] == pytest.approx(float(d.make_design(params).mass_props_TOGW.x_cg) * 1e3)
@@ -491,11 +491,15 @@ def test_build_sequence(name):
     first = re.search(r"Expect the (plate|glue) first", note)[1]
     promised = {part: float(re.search(rf"the {part} (?:first, )?at about ([\d.]+) kg", note)[1]) for part in ("plate", "glue")}
     assert kg * 9.81 / 2 * sequence.TRIAL_ARM * 1e-3 == pytest.approx(builtup.FITTING_FACTOR * brace["moment"], rel=0.03)
-    assert promised["plate"] / kg == pytest.approx(brace["plate_margin"], rel=0.05)
+    assert promised["plate"] / kg == pytest.approx(brace["yield_margin"], rel=0.05) and "stays bent" in note  # Aluminium: it bends for good before it breaks
     # The glue's force is the moment over the caps' distance, which is the wing's: so what goes first is the same
-    assert f"{builtup.station(params, 0.0).h_web:.2f} deep, as far apart as the wing's" in text[at("Make its two stubs of spar")]
-    assert promised["glue"] / kg == pytest.approx(brace["bond_margin"], rel=0.05) and f"the {first} should go first, as in the wing" in text[at("Note what broke")]
-    assert first == ("plate" if brace["plate_margin"] <= brace["bond_margin"] else "glue")
+    t, root = sequence.trial_joint(params), builtup.station(params, 0.0)
+    assert f"{t['apart']:.2f} deep, which leaves the wing's gap for the glue" in text[at("Make its two stubs of spar")] and t["apart"] - t["deep"] == pytest.approx(2 * builtup.brace_gap(params))
+    glue = kg * 9.81 / 2 * sequence.TRIAL_ARM / (t["apart"] + root.stack) / (t["into"] * min(brace["thickness"], root.cap_width))  # [MPa]
+    assert glue == pytest.approx(builtup.FITTING_FACTOR * brace["force"] / brace["bond_area"], rel=0.03)
+    assert all(f"{t['gap']:.1f} mm of" in s for s in (text[at("Glue it first as the wing's right half")], text[at("At once set it in slow epoxy")], note))
+    assert promised["glue"] / kg == pytest.approx(brace["bond_margin"], rel=0.05) and f"the {first} should go first, as in the wing" in text[at("Note what gave")]
+    assert first == ("plate" if brace["yield_margin"] <= brace["bond_margin"] else "glue")
     assert f"{builtup.brace_trial_depth(params):.2f} mm deep, as the brace is at its middle" in text[at("Make a trial root joint")]  # As weak as the real plate at its weakest
     assert f"margin {brace['bond_margin']:.2f}" in builtup.brace_note(params)
     assert float(re.search(r"at least ([\d.]+) m long", text[at("Choose a flat surface")])[1]) >= params["span"] and "the top sheet's aft 5 mm" in text[at("The film's adhesive")]
@@ -513,7 +517,7 @@ def test_build_sequence(name):
     # The twist has a number, and is checked joined, off its tabs, and covered
     light = jig.twist_light(params)
     assert all(", ".join(f"{g:.2f}" for g, _ in light) in text[at(w)] for w in ("second check", "last check")) and jig.TWIST == (0.25, 0.5)
-    hollow = float(re.search(r"no hollow over ([\d.]+) mm", text[at("Choose a flat surface")])[1])
+    hollow = float(re.search(r"no hollow over ([\d.]+) mm", text[at("Lay a straightedge as long along it")])[1])
     assert hollow == pytest.approx(min(light[k][1] for k in (0, jig.joining_rib(params))), abs=0.006) and hollow < 0.5
     assert "softens near 60 C" in text[at("Set the iron")] and "never over the cradle" in text[at("Shrink the two halves")]
     # What a builder's review asked for (2026-12-31): no sanding once the tail is in glue, a night after each gluing, and the tail sighted after each
@@ -534,14 +538,49 @@ def test_build_sequence(name):
     # What gives as the film pulls harder than assumed is what the page's limits say
     from make_package import film_limits
     over = [tension for member, tension in film_limits(params, perf)["limits"] if tension and member.startswith(("te_strip", "rib_cap_wrinkling")) and member != "rib_cap_wrinkling_limit"]
-    bow = re.search(r"at ([\d.]+) mm, the (rib caps|trailing-edge strip)", text[at("Glue film to those two only")])
+    bow = re.search(r"at ([\d.]+) mm the (rib caps|trailing-edge strip)'s factor of 1.5", text[at("Glue film to those two only")])
     assert float(bow[1]) == pytest.approx(min(over) / film_limits(params, perf)["assumed"] * sequence.film_frame(params)["bow"] * 1e3, abs=0.06)
     # The first flight, by the design's own numbers, and the page's limits
     last, t, lim = part["First flight"][1], sequence.trim_clicks(params, perf), sequence.flight_limits(params, perf)
-    assert len(last) == (12 if leans else 8) and f"at {perf['speed']:.1f} m/s" in last[5] and f"most {perf['speed'] / 2:.1f} m/s" in last[4]
-    assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[7] and f"never over {lim['dive']:.1f}" in last[7]
+    assert len(last) == (14 if leans else 9) and f"at {perf['speed']:.1f} m/s" in last[5] and f"most {perf['speed'] / 2:.1f} m/s" in last[4]
+    assert lim["checked"] == max(perf["envelope_speeds"]) and lim["dive"] == perf["dive_speed"] and f"at most {lim['checked']:.1f} m/s" in last[8] and f"never over {lim['never']:.1f}" in last[8]
     assert f"{(1 - sequence.WIND) * perf['speed']:.1f} in the most wind" in last[5] and f"{sequence.HAND * perf['LD']:.0f} m ahead, {(1 - sequence.WIND) * sequence.HAND * perf['LD']:.0f} in that wind" in last[5]  # The air meets it as fast in both
     assert f"{t['down']} click" in last[6] and 1 <= t["down"] <= t["most"] and 0.1 < t["step"] < 0.5
+
+
+def test_the_first_flights_take_the_simulator_s_trims():
+    """With what the simulator found of the design: in wind it is trimmed for the faster glide, in clicks from least sink; the throttle's mix starts from its trims there, which have the propeller's stream on
+    the tail, and says once how far the two models are apart. The speed never to exceed is the bad case's, and the D-box's twist test can raise it, never past the design's."""
+    from feather import structure
+    from feather.analysis import structures
+    from feather.drawings import sequence
+
+    params, perf, src = load("A")
+    found = json.loads(src.with_suffix(".hands_off.json").read_text())
+    text = [s for _, steps in sequence.build_sequence(params, perf, hands_off=found) for s in steps]
+    words = [len(step.removeprefix("[overnight] ").split()) for step in text]
+    assert np.mean(np.array(words) <= 40) > 0.88 and max(n for n, s in zip(words, text) if "The twist, " not in s) <= 50
+    mix, m = next(s for s in text if "Mix the throttle" in s), sequence.power_mix(params, perf, found)
+    assert m["start"] == found["climb60"]["elevator"] - found["fast"]["elevator"] and m["low"] < m["start"] <= m["high"] and m["from_speed"] == found["fast"]["speed"]
+    assert f"{m['start']:.1f} deg at 60%, for a glide at 3 m/s" in mix and mix.count(f"{m['low']:.1f} to {m['high']:.1f}") == 1
+    wind, step = next(s for s in text if s.startswith("In any wind")), sequence.trim_clicks(params, perf)["step"]
+    ours, theirs = (int(v) for v in re.search(r"(\d+) clicks down from there \((\d+) in the simulator", wind).groups())
+    assert theirs == round((found["fast"]["elevator"] - found["glide"]["elevator"]) / step) and 6 < ours < theirs
+    assert sum("m/s of wind" in s and "does not hold itself" in s for s in text) == 1
+    # Never faster than
+    lim, condition = sequence.flight_limits(params, perf), dict(velocity=perf["speed"], alpha=perf["alpha"], elevator=perf["elevator"])
+    assert lim["divergence"] == pytest.approx(structures.divergence_speed(d.make_design(params), condition, **structures.BAD_CASE))
+    assert lim["checked"] <= lim["never"] <= lim["divergence"] / structure.AEROELASTIC_MARGIN and lim["never"] < lim["dive"]
+    shares, speeds = zip(*lim["measured"])
+    assert shares[0] == structures.BAD_CASE["balsa"] and speeds[0] == lim["never"] and list(speeds) == sorted(speeds) and speeds[-1] <= lim["dive"]
+    full = structures.full_elevator(d.make_design(params))
+    sheet = np.asarray(structures.construction_margins(d.make_design(params), perf)["margins"]["dbox_buckling_1g"])
+    assert np.interp(lim["gentle"], full["speed"], full["load_factor"]) == pytest.approx(1 / np.max((1 - sheet) / (1 + sheet)), rel=0.05) and lim["gentle"] < lim["maneuvering"]
+    assert any(f"only under {lim['gentle']:.1f}" in s and f"over {lim['maneuvering']:.1f}, never" in s for s in text)
+    mark = next(s for s in text if s.startswith("Write on the wing how fast"))
+    rise = 300 * np.radians(sequence.box_twist(params)["twist"])
+    assert f"{speeds[0]:.1f} m/s up to {rise / shares[0]:.0f} mm" in mark and all(f"{v:.1f} at {rise / share:.0f}" in mark for share, v in lim["measured"][1:])
+    assert not any(f"{lim['dive']:.1f} m/s" in s for s in text)  # The design's own is no speed to fly at
 
 
 def _wing_steps(params):

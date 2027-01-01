@@ -68,9 +68,9 @@ def weak_parts(params: dict, perf: dict) -> list:
     return out
 
 
-def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print, weak: bool = False) -> dict:
+def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print, weak: bool = False, hands_off: dict | None = None) -> dict:
     """Writes the design's package to `out_dir` (see the module's docstring); returns {what: [paths]}. ValueError, before anything is written, if a part of the
-    root joint or the wing's mount is too weak (`weak_parts`), unless `weak`, for a study that is not to be built from."""
+    root joint or the wing's mount is too weak (`weak_parts`), unless `weak`, for a study that is not to be built from. `hands_off`: as `drawings.make_package`."""
     if (failing := weak_parts(params, perf)) and not weak:
         raise ValueError("Too weak to build, so no package: " + "; ".join(failing) + ". For a study only: weak=True, or --weak")
     out = Path(out_dir)
@@ -124,7 +124,7 @@ def build(params: dict, perf: dict, out_dir, source: str = "<params>", log=print
     written["hotwire"] = hotwire.write_cuts(params, out / "hotwire") if params["wing_construction"] in FOAM else []
     log(f"  {name}: {len(mats)} mats, patterns, hot-wire cuts ({time.time() - t0:.0f} s)")
 
-    written["drawings"] = drawings.make_package(params, perf, parts, out / "drawings" / name, source=source)
+    written["drawings"] = drawings.make_package(params, perf, parts, out / "drawings" / name, source=source, hands_off=hands_off)
     log(f"  {name}: drawings, {len(written['drawings']) - 1} sheets ({time.time() - t0:.0f} s)")
     rows = bom.bom_rows(parts)
     totals = drawings.mass_totals(params, parts)

@@ -85,7 +85,7 @@ Limits are kept for what makes it fly, hold together, and be buildable (`Setting
 |---|---|---|
 | Airfoil drag | The wing flies at a Reynolds number of about 27,000, where NeuralFoil's error is not known. With 20% more drag, the least sink is 0.20 m/s | Time glides in calm air |
 | Servos | Their force is not published. Each must push 60 g over 6.6 mm; that is 1.5 times the computed load | Hang the weight on them before building anything |
-| Root joint | The strengths of its carbon plate and glue are estimates | Load a trial joint until it breaks |
+| Root joint | The strength of its glue is an estimate | Load a trial joint until it breaks |
 | Wing twist in a dive | It diverges at 12.3 m/s, just above the 12.2 m/s asked. Balsa 25% softer lowers that to 10.4 m/s | Measure the finished D-box in twist |
 | Pitch stability | The static margin was held at the speeds checked. Near 2.6 m/s, between two of them, it falls to about 4%. At 2.8 to 2.9 m/s the nose can drift off its trim, by the model at most 0.5° | Correct early, with small inputs |
 | Weight | 5 g more costs 4 mm/s. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 11 mm/s | Weigh every part |

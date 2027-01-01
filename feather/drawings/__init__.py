@@ -74,7 +74,7 @@ REDUCE = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 15, 20]  # Drafting scales 1:n
 ENLARGE = [10, 8, 5, 4, 3, 2, 1]  # n:1
 GAP = 8.0  # Between drawn parts at 1:1 [mm] (layout)
 COLORS = dict(rib="#e8c98f", riblet="#d9b46a", web="#c9a26b", dbox="#f0dca8", le_strip="#b8894a", spar_cap="#333333",
-              rib_cap="#555555", te_strip="#444444", brace="#707070", printed="#e8c0a0", film="#4a90d9", core="#c8e6c9", skin="#8fbc8f", template="#dddddd")
+              rib_cap="#555555", te_strip="#444444", brace="#cdd3da", printed="#e8c0a0", film="#4a90d9", core="#c8e6c9", skin="#8fbc8f", template="#dddddd")
 CONSTRUCTION = drawing.WING_2026
 PLAIN = dict(dbox="D-box sheets", le_strip="leading-edge strip", printed="screw block", spar_cap="spar caps", brace="dihedral brace", rib="ribs", rib_cap="rib caps", riblet="riblets",
              film="film", te_strip="trailing-edge strip", web="web", core="foam core", skin="skin")  # The parts' groups in words
@@ -197,8 +197,7 @@ TO_CHECK = (
     ("cad.jig", "FIT", "a jig pocket wider than the rib's sheet", lambda v: f"{v:g} mm", "foamed plastic comes out differently on each printer", "print the fit coupon first"),
     ("cad.bom", "CARBON_LENGTH", "carbon strip and rod, as sold", lambda v: f"{v:g} mm", "the usual length", "if yours is shorter, count the pieces again"),
     ("cad.bom", "SPOILAGE", "stock bought beyond what the parts take", lambda v: f"{v:.0%}", "room for spoiled pieces", "buy more if it is your first balsa wing"),
-    ("hardware", "brace_strength", "the brace's carbon plate, in bending", lambda v: f"{v / 1e6:g} MPa", "data sheets give 500 to 600", "load the trial root joint before you build the wing"),
-    ("hardware", "brace_bond_strength", "slow epoxy on abraded carbon, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "the same trial; abrade, and no CA there"),
+        ("hardware", "brace_bond_strength", "slow epoxy on abraded carbon and aluminium, in shear", lambda v: f"{v / 1e6:g} MPa", "a third of a good epoxy's data sheet: a hand-made joint", "load the trial root joint before you build the wing"),
     ("cad.tail", "bond_strength", "epoxy on sanded carbon or glass, at the tail", lambda v: f"{v / 1e6:g} MPa", "set low", "proof-load the tail"),
     ("cad.wing_mount", "nylon_strength", "the wing's nylon screws, in tension", lambda v: f"{v / 1e6:g} MPa", "data sheets give 80 dry, 50 to 60 in moist air", "snug, no more; change a screw that has stretched"),
     ("cad.wing_mount", "tip_strike", "a landing on a wing's tip", lambda v: f"{v['speed']:g} m/s, stopped in {v['stop'] * MM:g} mm", "a load that the wing mount is checked for", "a much harder one breaks the front screw first: carry spares"),
@@ -863,7 +862,7 @@ def _layer_name(group, material) -> str:
     """A section's layer in words: the part, and what it is of."""
     part = {("le_strip", "carbon"): "nose rod", ("printed", "LW-PLA"): "screw block"}.get((group, material), {**PLAIN, "rib": "rib", "riblet": "riblet", "rib_cap": "rib cap",
             "spar_cap": "spar cap", "dbox": "D-box sheet"}.get(group, group))
-    return f"{part} ({dict(carbon_plate='carbon plate', mylar='Mylar').get(material, material)}{', printed' if group == 'printed' else ''})"
+    return f"{part} ({dict(mylar='Mylar').get(material, material)}{', printed' if group == 'printed' else ''})"
 
 
 def _draw_layers(page, layers, Q, window=None):
@@ -1044,8 +1043,12 @@ def sheet_spar(params, perf, ctx):
                      fill=COLORS["le_strip"], lw=THIN)
         page.text((x_root + s * (y0 + y1) / 2, yw + 0.125), "wedge", ha="center", va="center", size=FONT - 1.5)
     header = ["face", "layer", "stock", "from y", "to y", "length", "stagger", "mass g", "part"]
+    if any(r[6] for r in rows):  # More than one layer a cap
+        title = "Cap layers [mm] (stagger: to the next layer's end)"
+    else:
+        header, rows, title = [h for h in header if h != "stagger"], [r[:6] + r[7:] for r in rows], "Caps [mm]"
     y_t = yw - 0.3 - 0.11 * (below > 1)
-    bottom = _table(page, (EDGE, y_t), header, rows, title="Cap layers [mm] (stagger: to the next layer's end)")
+    bottom = _table(page, (EDGE, y_t), header, rows, title=title)
     wrows = []
     for k, p in enumerate(webs):
         y0, y1 = _flat_span(p)
@@ -1408,8 +1411,7 @@ def sheet_pod(params, perf, ctx):
             *([["motor's shaft: down in front / to the right; shims, either way", f"{params['motor_down']:g} / {params.get('motor_right') or 0:g} deg; " + " and ".join(f"{v:g}" for v in pod.shims) + " deg"]]
               if params.get("motor_down") is not None else []),
             ["CG range by the battery's travel", f"{x_cg - dx:.1f} .. {x_cg + dx:.1f}"],
-            ["neutral point x; static margin, at the design speed", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"],
-            ["the least static margin of all speeds", "lower: on the design page"]]
+            ["neutral point x; static margin, at the design speed", f"{perf['x_np'] * MM:.1f}; {perf['static_margin']:.1%} MAC"]]
     _table(page, (EDGE, page.bottom + LINE * (len(rows) + 1)), ["pod", "mm"], rows)
     srows = [[f"S{k + 1}", f"{xq:.1f}", f"{xq - xs_[0][0]:.1f}", f"{zq:.1f}", f"{wq:.1f}", f"{hq:.1f}", f"{e:g}"]
              for k, (xq, zq, wq, hq, e) in enumerate(xs_)]
@@ -1543,7 +1545,7 @@ def _sheet_joining(params, parts) -> list:
         for side in (1, -1):
             for x in (le, te):
                 page.line(T(np.stack([x, side * y_ * np.cos(g), 0 * x], axis=1)), color=DIM, lw=THIN, zorder=2)
-    page.text((EDGE + 1.8, F(np.array([0, 0, hi[2]]))[1] + 0.12), f"From behind, 1:{n:g}", weight="bold")  # Clear of the first stand's balloon
+    page.text(F(np.array([0, lo[1] + 40, hi[2]])) + [0.15, 0.12], f"From behind, 1:{n:g}", weight="bold")  # Right of the first stand, 40 wide, and of its balloon
     page.text((EDGE, T(np.array([lo[0], 0, 0]))[1] + 0.12), f"From above, 1:{n:g}", weight="bold")
     page.dimension(F(np.array([0, lo[1], lo[2]])), F(np.array([0, hi[1], lo[2]])), -0.2, f"{hi[1] - lo[1]:.1f}", text_side=1)
     page.dimension(F(np.array([0, hi[1], lo[2]])), F(np.array([0, hi[1], hi[2]])), -0.2, f"{hi[2] - lo[2]:.1f}", text_side=1)
@@ -1906,7 +1908,7 @@ def sheet_notes(params, perf, ctx):
     check, widths = to_check_rows(kind, ctx["standin"]), (44, 28, 46, 40)
     if perf and "aft_moment_ultimate" in perf and kind in ("A", "A'"):  # What the wing bears the other way, beside the row on fore and aft
         q, k = repairs.loads(params, perf), next(k for k, row in enumerate(check) if row[0].startswith("a push on a wing's tip"))
-        check.insert(k + 1, ["a push on a wing's tip, up or down", f"{q['tip']:.0f} g break the outer spar, {q['root']:.0f} g the root joint", "computed, from the spar's and the joint's own margins", "never lift or press it by a tip"])
+        check.insert(k + 1, ["a push on a wing's tip, up or down", f"{repairs.rounded(q['tip'])} g break the outer spar, {repairs.rounded(q['root'])} g the root joint", "computed, from the spar's and the joint's own margins", "never lift or press it by a tip"])
     judged = [head := _columns([["what", "value", "why", "what to do"]], widths)[0], *_columns(check, widths)]
     if ctx["standin"]:
         judged.append(f"Stand-in parts (feather.drawings.standin; the CAD lanes' modules absent): tabs {standin.TAB_WIDTH:g} mm "
@@ -1917,7 +1919,7 @@ def sheet_notes(params, perf, ctx):
     for title, items in (("Materials", mats), ("Adhesives (judged: usual practice)", adhesives),
                          ("Printing the parts that fly", sequence.print_settings(params, perf)),
                          *((f"Build sequence {n + 1}: {title}", [f"{n + 1}.{i + 1} {step}" for i, step in enumerate(steps)])
-                           for n, (title, steps) in enumerate(sequence.build_sequence(params, perf, ctx.get("sheets")))),
+                           for n, (title, steps) in enumerate(sequence.build_sequence(params, perf, ctx.get("sheets"), ctx.get("hands_off")))),
                          ("Judged, not measured: what to check yourself", judged)):
         for j, it in enumerate([None] + items):
             lines = [title] if it is None else it if isinstance(it, list) else textwrap.wrap(it, int(page.width / CHAR) - 8)
@@ -1981,19 +1983,19 @@ SHEETS = [sheet_general, sheet_plan, sheet_ribs, sheet_sections, sheet_spar, she
 
 
 def make_package(params: dict, perf: dict, parts: list, path, source: str = "<params>", standin_parts: bool = False,
-                 png: bool = True) -> list[Path]:
+                 png: bool = True, hands_off: dict | None = None) -> list[Path]:
     """
     Draws the design's package from its `params`, its `perf` (`feather.design.analyze`'s outputs) and its `parts`
     (every module's, mm), and writes `path` (.pdf) and a PNG per sheet beside it (<stem>_<nn>.png). Returns the paths.
     `source`: the params file, named in the title blocks; `standin_parts`: whether the parts are stand-ins (the notes
-    say so).
+    say so); `hands_off`: what the simulator found of the design (<design>.hands_off.json), for the steps.
     """
     path = Path(path).with_suffix(".pdf")
     path.parent.mkdir(parents=True, exist_ok=True)
     meta = dict(design=Path(source).stem if source != "<params>" else "design", name=drawing.plain_name(params),
                 date=datetime.date.today().isoformat(),
                 commit=git_commit(), standin=standin_parts)
-    ctx = dict(parts=parts, meta=meta, standin=standin_parts)
+    ctx = dict(parts=parts, meta=meta, standin=standin_parts, hands_off=hands_off)
     pages = []
     for f in SHEETS:
         ctx["sheets"] = {p.title: k + 1 for k, p in reversed(list(enumerate(pages)))}  # The first of each title, for the notes, which come last

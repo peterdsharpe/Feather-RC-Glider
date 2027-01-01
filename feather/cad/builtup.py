@@ -77,10 +77,9 @@ A and A' the D-box's bottom sheet lies under them, in the jig's cradle, and on H
 edges set each rib's height and twist; each tab's cut-off line is a mark on its rib (along the rib's lower edge).
 `tabs(params)` lists them. They come off after the halves are joined, standing on them; then the bottom rib caps go on.
 
-Dihedral joint: a carbon plate brace (judged: carbon, not 1/32 in plywood, because the caps meet end to end in the
-plane of symmetry and the brace alone carries the root's ultimate bending moment across it; between the caps the
-brace is only as deep as the web, where 1/32 in birch ply would see some 150 MPa on Feather's 0.76 N m, and
-carbon plate takes 500 MPa), standing on edge between the stacks' inner faces in the web's place (the web starts at its
+Dihedral joint: a brace of 7075-T6 aluminium plate (not plywood, because the caps meet end to end in the
+plane of symmetry and the brace alone carries the root's ultimate bending moment across it, only as deep as the web: some
+340 MPa on Feather; and not carbon plate, whose fibres its arms would cross: `hw.brace_strength`), standing on edge between the stacks' inner faces in the web's place (the web starts at its
 ends), its edges glued to the caps' inner faces with epoxy. Two things size it, at the root's ultimate moment
 (`feather.structure`), times `FITTING_FACTOR`: its section modulus, at `BRACE_STRENGTH` with a margin of `BRACE_MARGIN`; and
 its bond, which takes each cap's force (that moment over the caps' distance) through the area where the brace's edge lies on
@@ -132,19 +131,19 @@ ROOT_STRIP = 1.0  # How far the root ribs' run on ahead of the spar caps, on the
 LE_ROD_GLUE = 0.01  # Between the leading edge's rod and its groove [mm] (judged: thin CA)
 CORNER = 8.0  # Legs of the gusset in the tip's rear corner [mm] (judged, as TAIL_GUSSET)
 SLIVER = 0.05  # Pieces of a boolean smaller than this [mm^2] are dropped
-BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Carbon plate as sold [mm] (judged: common stock)
-BRACE_STRENGTH = hw.brace_strength  # Of 0/90 carbon plate along a fiber direction [Pa] (judged: 500-600 MPa in data sheets)
-BRACE_MARGIN = hw.brace_margin  # The least margin of its bending on that strength, `FITTING_FACTOR` in it (judged: for the plate's scatter and its filing)
-BRACE_DENSITY = hw.carbon_density  # [kg/m^3]
+BRACE_PLATES = (0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0)  # Sheet and plate as sold [mm] (judged: common stock)
+BRACE_STRENGTH = hw.brace_strength  # In tension, as in bending [Pa]
+BRACE_MARGIN = hw.brace_margin  # The least margin of its bending on that strength, `FITTING_FACTOR` in it (judged: for its filing)
+BRACE_DENSITY = hw.brace_density  # [kg/m^3]
 BRACE_ARM = 3.0  # Of the brace along each half, in web depths, at least (judged: Saint-Venant, the load spreads)
 BRACE_ARM_MAX = 40.0  # [mm] (judged: ahead of the first riblets and ribs)
-# Of slow-setting epoxy on abraded carbon, the mean over the overlap at the ultimate load [Pa]. Judged: a third of the
+# Of slow-setting epoxy on abraded carbon and aluminium, the mean over the overlap at the ultimate load [Pa]. Judged: a third of the
 # 31 MPa lap shear of a toughened epoxy (3M DP420) on etched aluminium (its data sheet, from memory: check), for a
 # hand-abraded, uneven glue line and the shear's peaks at the overlap's ends. CA is brittle and takes no gap: not here.
 BRACE_BOND_STRENGTH = hw.brace_bond_strength
 # The least margin of that bond: its strength is judged, one half's is made blind, and nothing else holds the wing together.
 BRACE_BOND_MARGIN = hw.joint_margin
-BRACE_GLUE = hw.brace_glue * 1e3  # Of epoxy between each of its edges and the cap, once home [mm] (judged: it slides in without wiping it off)
+BRACE_GLUE = hw.brace_glue * 1e3  # Of epoxy at the corner of each of its edges that comes nearest the cap, once home [mm] (judged: it slides in without wiping it off); `brace_gap` has the mean
 BRACE_ROOM = 0.1  # Between its faces and the root ribs [mm] (judged)
 GUSSET_LAP = 8.0  # Of the root rib's gusset on the web, outboard of the brace's end [mm] (judged: three web depths)
 TAIL_GUSSET = 8.0  # Of the gussets of a rib tail outboard of the web, along the rib and along the caps [mm] (judged: as GUSSET_LAP)
@@ -818,7 +817,7 @@ def _brace(params):
     """The dihedral brace [mm]: its thickness, arm (each side, from the plane of symmetry), y0 and y1 (that plane and the
     arm's end, in the half's frame at the spar's height), x (its middle plane's), height (at the middle) and bond_area
     [mm^2]; and what it carries: moment [N m] at the root, ultimate, stress [Pa] and force [N] in each cap at that moment, and
-    plate_margin and bond_margin, both with `FITTING_FACTOR`. The lightest plate whose margins are at least `BRACE_MARGIN` and
+    plate_margin and bond_margin (and yield_margin, past which the plate stays bent), all with `FITTING_FACTOR`. The lightest plate whose margins are at least `BRACE_MARGIN` and
     `BRACE_BOND_MARGIN`."""
     from feather import mass as mass_model
     from feather import structure
@@ -851,7 +850,7 @@ def _brace(params):
         d = max(float(np.interp(y_sym, ys, (top - bottom).mean(axis=1))) / np.hypot(1.0, lean), DEPTH_MIN)  # Square to its edges, in the plane of symmetry: the filed outline's
         stress = moment / (t * d**2 / 6) * 1e9
         return dict(thickness=t, arm=float(arm), y0=y_sym, y1=y1, moment=moment, height=d, x=x, slope=slope, lean=lean, forward=forward,
-                    stress=stress, plate_margin=BRACE_STRENGTH / (FITTING_FACTOR * stress), force=force, bond_area=area,
+                    stress=stress, plate_margin=BRACE_STRENGTH / (FITTING_FACTOR * stress), yield_margin=hw.brace_yield / (FITTING_FACTOR * stress), force=force, bond_area=area,
                     bond_margin=BRACE_BOND_STRENGTH * area * 1e-6 / (FITTING_FACTOR * force))
 
     arms = np.arange(np.ceil(2 * BRACE_ARM * h) / 2, BRACE_ARM_MAX + 0.1, 0.5)
@@ -867,6 +866,14 @@ def _brace(params):
     return out
 
 
+def brace_gap(params) -> float:
+    """The mean thickness [mm] of the glue between each edge of the brace and its cap: the caps close in on one another across it, and the corner that comes nearest one has `BRACE_GLUE`."""
+    brace, root = _brace(params), station(params, 0.0)
+    _, top, bottom = _brace_edges(params, brace["x"], brace["thickness"], brace["y1"], n=2)
+    x = root.xs + brace["x"] - root.x_spar + np.array([-0.5, 0.5]) * brace["thickness"]
+    return float(np.mean([root.stack_inner(True, x) - top[0], bottom[0] - root.stack_inner(False, x)]))
+
+
 def _brace_way(params, brace, y) -> np.ndarray:
     """The room [mm behind the spar line, front and aft] that the brace takes at span y on its way in along the caps: that of
     all of it that passes there."""
@@ -878,7 +885,7 @@ def _brace_way(params, brace, y) -> np.ndarray:
 def brace_note(params) -> str:
     """The dihedral brace's loads and margins at the root's ultimate moment, for its label and the notes."""
     b = _brace(params)
-    plate = (f"{FITTING_FACTOR} x {b['stress'] / 1e6:.0f} MPa in the plate against {BRACE_STRENGTH / 1e6:.0f} (judged), margin "
+    plate = (f"{FITTING_FACTOR} x {b['stress'] / 1e6:.0f} MPa in the plate against {BRACE_STRENGTH / 1e6:.0f}, margin "
              f"{b['plate_margin']:.2f} (at least {BRACE_MARGIN:g})")
     bond = (f"each cap's {FITTING_FACTOR} x {b['force']:.0f} N through {b['bond_area']:.1f} mm^2 of epoxy at {BRACE_BOND_STRENGTH / 1e6:.0f} MPa "
             f"(judged), margin {b['bond_margin']:.2f} (at least {BRACE_BOND_MARGIN:g})")
@@ -1839,9 +1846,9 @@ def _build(params):
     outline = _ccw((outline - [0.0, z_mid]) / [1.0, np.cos(a_b)])  # In its leaning plane, from its middle
     aft, up = np.array([np.cos(a_b), 0.0, np.sin(a_b)]), np.array([-np.sin(a_b), 0.0, np.cos(a_b)])
     parts.append(FlatPart(
-        name="dihedral_brace", group="brace", material="carbon_plate", thickness=t_b, density=BRACE_DENSITY,
-        outline=outline, grain=(1.0, 0.0), mirrored_twin=False, frame="airplane",
-        label=(f"dihedral brace, {t_b} mm carbon plate, {2 * arm:.0f} mm long, on edge between the caps, {BRACE_GLUE:g} mm of glue at each; its edges "
+        name="dihedral_brace", group="brace", material="7075-T6 aluminium", thickness=t_b, density=BRACE_DENSITY,
+        outline=outline, grain=None, mirrored_twin=False, frame="airplane",
+        label=(f"dihedral brace, {t_b:g} mm 7075-T6 aluminium plate, {2 * arm:.0f} mm long, on edge between the caps, {brace_gap(params):.1f} mm of glue at each; its edges "
                f"square, it leans {abs(np.degrees(a_b)):.1f} deg {'forward' if a_b > 0 else 'aft'}, as the caps do; " + brace_note(params)),
         placement=_placement(np.array([brace["x"] - brace["forward"] * brace["y0"], 0.0, z_mid]) - aft * t_b / 2, [0, 1, 0], up)))
     extra["brace"], extra["web_span"] = brace, (web_from, web_to, fill_to)
@@ -1989,7 +1996,7 @@ def section_layers(params, y) -> list:
         x0 = st.xs + brace["x"] - brace["forward"] * y - st.x_spar - brace["thickness"] / 2
         bw = st.web_polygon(x0, x0 + brace["thickness"])
         if bw is not None:
-            out.append(("brace", "carbon_plate", to(_ccw(bw))))
+            out.append(("brace", "7075-T6 aluminium", to(_ccw(bw))))
     elif y <= fill_to:
         half = (st.t_web if y <= web_to else np.sqrt(sv.le_strip_area) * MM) / 2
         web = st.web_polygon(st.xs - half, st.xs + half)
@@ -2179,7 +2186,7 @@ def export_step(params, path, groups=None):
     import cadquery as cq
 
     colors = dict(rib="burlywood", riblet="burlywood", web="peru", dbox="wheat", le_strip="sienna", te_strip="black",
-                  spar_cap="gray20", rib_cap="gray30", brace="gray40", film="lightblue")
+                  spar_cap="gray20", rib_cap="gray30", brace="gray80", film="lightblue")
     asm = cq.Assembly(name="builtup_half")
     g = _dihedral(params)
     for p in parts(params):

@@ -546,6 +546,8 @@ def test_brace_carries_the_root_by_its_bond_and_its_bending(name):
     assert depth == pytest.approx(brace["height"], abs=0.08)  # What its top and bottom stand ahead and behind takes a little more
     assert np.ptp(np.degrees([np.arctan(brace["lean"]), *(np.arctan(np.diff(root.stack_inner(up, xs)) / (2 * t))[0] for up in (True, False))])) < 12
     assert brace["plate_margin"] == pytest.approx(b.BRACE_STRENGTH / (b.FITTING_FACTOR * brace["stress"]))  # The fitting's factor on the plate as on the glue
+    gap = (root.stack_inner(True, xs.mean()) - root.stack_inner(False, xs.mean()) - brace["height"] * np.hypot(1, brace["lean"])) / 2
+    assert b.brace_gap(p) == pytest.approx(gap, abs=0.05) and b.brace_gap(p) > b.BRACE_GLUE  # The glue, on the mean of each edge
     trial = b.brace_trial_depth(p) * 1e-3  # A trial joint's plate, square-edged, is as deep
     assert 6 * brace["moment"] / (brace["thickness"] * 1e-3 * trial**2) == pytest.approx(brace["stress"])
     lower, higher = sorted([brace["plate_margin"], brace["bond_margin"]])
@@ -575,7 +577,7 @@ def test_each_half_slides_onto_the_brace(name, bays, span):
     brace = b._brace(p)
     (part,) = [q for q in b.parts(p) if q.name == "dihedral_brace"]
     assert brace["bond_margin"] >= 1.5 and brace["plate_margin"] >= 1.25 and "TOO WEAK" not in part.label
-    assert part.mass() + 4 * brace["bond_area"] * 0.2 * 1.2e-9 < 0.7 * b.hw.wing_joint_mass[p["wing_construction"]]  # 0.2 mm of epoxy; the rest for the tips
+    assert part.mass() + 4 * brace["bond_area"] * 0.2 * 1.2e-9 < (0.7 if name == "feather" else 1.0) * b.hw.wing_joint_mass[p["wing_construction"]]  # 0.2 mm of epoxy; the rest for the tips (the older wings', planned with lighter carbon, nearly fill it)
     plate = assembly.part_shape(part)
     assert plate.isValid() and plate.Volume() == pytest.approx(part.area() * part.thickness)  # Its edges square
     near = [q for q in b.parts(p) if q.group in ("spar_cap", "web", "dbox", "rib", "rib_cap", "riblet", "le_strip") or q.name == "root_gusset"]

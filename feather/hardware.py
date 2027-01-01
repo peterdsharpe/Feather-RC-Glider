@@ -483,10 +483,15 @@ rib_tail_depth_min = 1.0e-3
 rib_edge_bend = 6e-3
 rib_joint_lap = 4e-3  # Of a bottom rib cap on its joint strip, or as much as the front jig tab leaves (feather/cad/builtup.py; `structures.rib_beams` checks it)
 # The plate that joins the wing's halves, on edge between the spar caps (feather/cad/builtup.py, where each is explained; all judged)
-brace_strength = 500e6  # Of carbon plate in bending [Pa] (judged)
-brace_margin = 1.25  # The least on it (judged)
-brace_bond_strength = 10e6  # Of epoxy on abraded carbon [Pa] (judged)
-brace_glue = 0.05e-3  # Its thickness at each edge [m] (judged)
+# 7075-T6 aluminium (as rolled plate, T651), alike in every direction: the brace is a shallow V, whose arms run some 13 deg off any one line. A 0/90 carbon plate has
+# 500 MPa along its fibres and some 320 there (Tsai-Hill, with 85 MPa of shear between them: judged). The least that AMS-QQ-A-250/12 asks of plate 1/4 to 1/2 in thick is
+# 78 ksi, and 67 ksi of yield (from memory: check on the certificate; merchants' sheets give 540 and 465 MPa at the most, Smiths Metal Centres, 7075)
+brace_strength = 538e6  # [Pa]
+brace_yield = 462e6  # [Pa] Past it, it stays bent: above the ultimate load too
+brace_density = 2810.0  # [kg/m^3]
+brace_margin = 1.25  # The least on the strength (judged)
+brace_bond_strength = 10e6  # Of epoxy on abraded carbon and aluminium [Pa] (judged)
+brace_glue = 0.05e-3  # Its thickness at the corner of each edge that comes nearest its cap [m] (judged)
 fitting_factor = 1.15  # On a fitting's load (CS 22.625)
 brace_plate_max = 5e-3  # The thickest plate that the optimizer counts on [m]
 joint_margin = 1.5  # On a glued joint's judged strength at the ultimate load, as on the brace's bond (judged)
