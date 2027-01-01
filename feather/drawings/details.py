@@ -180,7 +180,7 @@ def sheet_pod_sections(params, perf, ctx):
         page.ax.add_patch(mpatches.Rectangle((dr.EDGE, y - 0.02), 0.22, 0.13, fc=fills[name], ec="k", lw=dr.THIN))
         page.text((dr.EDGE + 0.32, y), text)
         y -= 0.21
-    l, w, h = pod.velcro["size"]
+    (l, w), h = pod.velcro["size"], geo.pod_velcro * MM
     _note(page, (dr.EDGE + 5.4, page.bottom + 3.05), [
         f"- Hatch: x {bay['hatch'][0]:.1f} to {bay['hatch'][1]:.1f}, all above z {bay['sill']:.1f}; round its opening a lip {pod.shell_wall:g} thick, {pod.shell_lip:g} up inside it, {pod.shell_lip_gap:g} of room",
         f"- Hinge: tape {pod.hinge_tape['length']:g} x {pod.hinge_tape['width']:g}; tab {pod.hatch_tab['width']:g} wide at x {x_tab:.1f}, behind the folded blades, on a film that stays on the shell",

@@ -84,7 +84,7 @@ linkage_hole = 1.5  # Diameter of the pushrods' passages [mm] (`feather.cad.wing
 ### The battery bay [mm]
 brick_tape = geo.pod_brick_tape * MM
 shelf = geo.pod_shelf * MM  # Of the cell's shelf over the brick, and of the wall ahead of the cell
-velcro = dict(size=(20.0, 10.0, geo.pod_velcro * MM), x=26.0, density=300.0, shear=29.0, pull=4.9)  # One patch of adhesive hook and loop, along, across and high, engaged; its middle behind the cell's front, under either kind of cell (judged); what it
+velcro = dict(size=(20.0, 10.0), x=26.0, density=300.0, shear=29.0, pull=4.9)  # One patch of adhesive hook and loop, along, across and high, engaged; its middle behind the cell's front, under either kind of cell (judged); what it
 # holds [N/cm^2] along the patch and straight off it: 3M's figures for its thin kind (SJ3506 on SJ3507), which is good for 25 closures; the woven nylon kind, for thousands, is taken to hold as much (judged)
 shelf_tab = 2.5  # By which the shelf's four tabs reach down inside the tray's walls, a drop of CA on each (judged)
 plug_name = "BT2.0"  # 9 A by BETAFPV, whose 300 mAh cells have it, and others'; PH2.0, 4.5 A, is the other kind
@@ -249,9 +249,13 @@ def _section_turns(params: dict, x) -> onp.ndarray:
 def shell_section(params: dict, x: float, inset: float = 0.0, n: int = 48) -> list:
     """The points [mm] of the pod shell's cross-section at x [mm], evenly round it, `inset` [mm] inside its outer surface: inset 0 is
     that surface, `shell_wall` its inner one."""
-    z, a, b, e = shell_curves(params, x)
+    z, a, b, e = (float(v) for v in shell_curves(params, x))
+    if inset:  # Square to the wall, which slopes: more across the boom than it is thick
+        (z0, a0, b0, _), (z1, a1, b1, _) = (shell_curves(params, x + v) for v in (-0.1, 0.1))
+        side, top, low = (inset * (1 + (float(v) / 0.2) ** 2) ** 0.5 for v in (a1 - a0, z1 + b1 - z0 - b0, z1 - b1 - z0 + b0))
+        z, a, b = z + (low - top) / 2, a - side, b - (low + top) / 2
     t = onp.linspace(0, 2 * onp.pi, n, endpoint=False)
-    r = (onp.abs(onp.cos(t) / (a - inset)) ** e + onp.abs(onp.sin(t) / (b - inset)) ** e) ** (-1 / e)
+    r = (onp.abs(onp.cos(t) / a) ** e + onp.abs(onp.sin(t) / b) ** e) ** (-1 / e)
     if not motor_lean(params):
         return [cq.Vector(float(x), float(v), float(w)) for v, w in zip(r * onp.cos(t), z + r * onp.sin(t))]
     at = onp.array([x, 0.0, geo.motor_z * MM])
@@ -709,8 +713,8 @@ def battery_shelf(params: dict) -> cq.Workplane:
         for a, b in ((x_tray + 0.2, x_tray + 2.6), (x1 + 0.2, x_end - 0.1)):  # The tabs inside the tray's walls
             out = out.union(_box(a, b, *sorted((side * (half - 2 * wall - 0.1), side * (half - wall - 0.1))), z1 - shelf - shelf_tab, z1 - 0.1))
     _, w, h = (float(v) * MM for v in hw.battery(params)["size"])
-    high = z1 + velcro["size"][2] + h - 1.0  # Under the lip round the hatch's opening
-    out = out.union(cq.Workplane("YZ", origin=(x0, 0, 0)).polyline([(-half, z1 - shelf), (half, z1 - shelf), (half, z1 + 1.5), (w / 2 + 2.0, z1 + velcro["size"][2] + 1), (w / 2 - 0.5, high), (0.5 - w / 2, high), (-w / 2 - 2.0, z1 + velcro["size"][2] + 1), (-half, z1 + 1.5)]).close().extrude(shelf))
+    high = z1 + geo.pod_velcro * MM + h - 1.0  # Under the lip round the hatch's opening
+    out = out.union(cq.Workplane("YZ", origin=(x0, 0, 0)).polyline([(-half, z1 - shelf), (half, z1 - shelf), (half, z1 + 1.5), (w / 2 + 2.0, z1 + geo.pod_velcro * MM + 1), (w / 2 - 0.5, high), (0.5 - w / 2, high), (-w / 2 - 2.0, z1 + geo.pod_velcro * MM + 1), (-half, z1 + 1.5)]).close().extrude(shelf))
     out = out.intersect(narrow)
     # The scoop: down behind the brick at 45 deg, level, and up again at 45 deg; its sides turned up
     t, drop, x_up = well["wall"], z1 - z_well, bay["hatch"][1] - 3.0
@@ -724,7 +728,7 @@ def battery_shelf(params: dict) -> cq.Workplane:
 
 def velcro_patch(params: dict) -> cq.Workplane:
     """The one patch of hook and loop under the cell [mm], engaged."""
-    (l, w, h), bay = velcro["size"], battery_bay(params)
+    (l, w), h, bay = velcro["size"], geo.pod_velcro * MM, battery_bay(params)
     x = bay["x0"] + velcro["x"]
     return _box(x - l / 2, x + l / 2, -w / 2, w / 2, bay["shelf"], bay["shelf"] + h)
 
@@ -764,7 +768,7 @@ def margins(params: dict) -> list:
     dsn = design.make_design(params)
     m, mass, cell = dsn.mass_props, float(dsn.mass_props_TOGW.mass), hw.battery(params)
     ahead = sum(float(m[k].mass) for k in ("motor", "motor_bolts", "propeller"))
-    (l, w, _), push, area = velcro["size"], float(cell["mass"]) * hit, velcro["size"][0] * velcro["size"][1] * 1e-2  # [cm^2]
+    (l, w), push, area = velcro["size"], float(cell["mass"]) * hit, velcro["size"][0] * velcro["size"][1] * 1e-2  # [cm^2]
     width, high = (float(v) * MM for v in cell["size"][1:])
     nose, rise = (mass - ahead) * hit, (geo.motor_z - geo.boom_z) * MM
     r, r_out = boom_radius(params, boom_front(params)), boom_radius(params, boom_front(params)) + clearance + wall
@@ -1295,7 +1299,7 @@ def parts(params: dict) -> list:
     if has_spar_tube(params):
         return out
     out += wing_mount.parts(params)
-    l, w, h = velcro["size"]
+    l, w = velcro["size"]
     out.append(SolidPart(name="battery_velcro", group="fastening", material="hook and loop", density=velcro["density"], shape=velcro_patch(params), mirrored_twin=False, frame="airplane",
                          label=f"adhesive hook and loop, woven nylon, {l:g} x {w:g} mm: hook on the shelf, loop on each cell"))
     tape = f"clear tape {hinge_tape['thickness']:g} mm"
@@ -1315,7 +1319,7 @@ def parts(params: dict) -> list:
                           density=blade_elastic["density"], path=path, mirrored_twin=False, frame="airplane", label="folds the blades") for k, path in blade_elastic_paths(params).items()]
     ### The wires: the brick's lead and the cell's to the plugs between them, which have the mass of all the model's wires, the motor's three leads with them
     # and the receiver's antenna, whose mass is the brick's
-    out.append(SolidPart(name="battery_plug", group="wiring", material="plug", density=0, shape=plug_shape(params), mirrored_twin=False, frame="airplane", mass_override=plug["mass"],
+    out.append(SolidPart(name="battery_plug", group="bought", material="plug", density=0, shape=plug_shape(params), mirrored_twin=False, frame="airplane", mass_override=plug["mass"],
                          label=f"{plug_name} plug, male, for a lead of 22 AWG: soldered on the brick's lead in place of its own; drawn joined with the cell's"))
     paths, d = lead_paths(params), cell_lead
     length = sum(float(onp.sum(onp.linalg.norm(onp.diff(q, axis=0), axis=1))) for q in paths.values())

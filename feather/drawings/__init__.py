@@ -205,7 +205,7 @@ TO_CHECK = (
     ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
     ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
-    ("cad.pod", "velcro", "the battery's one patch of hook and loop", lambda v: f"{v['size'][0]:g} x {v['size'][1]:g} mm, {geo.pod_velcro * 1e3:g} high", "the maker's figures for its strength; its height is a guess", "measure it engaged; shake it: the battery may not move"),
+    ("cad.pod", "velcro", "the battery's one patch of hook and loop", lambda v: f"{v['size'][0]:g} x {v['size'][1]:g} mm", "a maker's figures for its strength; its height under the cell is a guess", "measure it engaged; shake it: the battery may not move"),
     ("cad.pod", "plug", "the battery's two plugs, joined", lambda v: " x ".join(f"{q:g}" for q in v["size"]) + " mm", "each from its seller's page; how deep they join is a guess", "they must lie in the scoop, clear of the hatch"),
     ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess", "weigh the books; try it on an offcut"),
     ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "the ruddervator must fall freely"),
