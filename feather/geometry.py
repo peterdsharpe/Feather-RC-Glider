@@ -35,7 +35,7 @@ Parameters (keys of `params`):
     vtail_tab_depth              Of each panel's root tab in its socket in the adapter [m]
     vtail_dihedral               [deg]
     vtail_incidence              Of both panels, positive with the leading edge up [deg]
-    boom_drop                    Optional: how far the boom's axis lies below the root's chord line at the spar [m]; 8 mm without it
+    boom_drop                    Optional: how far the boom's axis lies below the root's chord line at the spar [m]; `hardware.boom_drop` without it
     x_nose                       Front face of the motor mount, where the boom starts [m]
     motor_down, motor_right      How far the shaft's front leans down and to the right (`motor_turn`); 0 if absent [deg]
     x_tail                       Rear end of the boom [m]
@@ -100,7 +100,12 @@ pod_boat_tail_deg = 15.4
 
 def boom_z(params: dict):
     """z of the boom's axis [m], `boom_drop` below the root's chord line at the spar, about which the root turns to the wing's angle on the boom (wing_twists[0]). Pod, motor and tail go with it."""
-    return -params.get("boom_drop", 8e-3)
+    return -params.get("boom_drop", hw.boom_drop)
+
+
+def wing_pylon_height(params: dict):
+    """Of the pylon's strut from its sleeve to the wing [m]: on the mean of its length as good as the same at any angle of the wing, which turns about the spar."""
+    return hw.wing_pylon_height + (-boom_z(params) - hw.boom_drop)
 
 
 def motor_z(params: dict):

@@ -1407,6 +1407,26 @@ def wing_lower_side(params: dict, eta: float, x_over_c, x_aft=None):
             onp.array([x_aft, x_aft + hw.rib_edge_bend / chord, 1 - hw.cap_stocks[sv.te_strip]["width"] / chord]))
 
 
+def root_over_boom(params: dict) -> tuple:
+    """
+    How high the wing's root stands over what runs under it [m], in the plane of symmetry, at its built-in angle: (its lower side behind the pylon over the tops of the pushrods' guides, at
+    places from there to the trailing-edge strip's front, where a nose-up root is lowest; its lower side at the mount's front screw over the sleeve). `design` asks `hardware.wing_tail_room` and
+    `hardware.wing_front_seat` of them.
+    """
+    chord, f, airfoil = params["wing_chords"][0], params["spar_x_over_c"], geo.wing_airfoil_at(params, 0.0)
+    sv, t = settings_of(params), params["wing_twists"][0]
+    first, last = f + hw.wing_pylon_tail / chord, 1 - hw.cap_stocks[sv.te_strip]["width"] / chord
+    aft = first + (last - first) * onp.linspace(0, 1, 5)
+    front = np.array([hw.wing_mount_front_screw])
+
+    def over_axis(x, z):  # The boom's, turned about the spar, and where the halves meet
+        return (z * np.cosd(t) - (x - f) * np.sind(t)) * chord / np.cosd(params["wing_dihedral"]) - geo.boom_z(params)
+
+    lower = rib_edge(airfoil, aft, chord, sv, variables_of(params), f) if sv.construction in ("A", "H") else airfoil.lower_coordinates(aft)[:, 1]
+    boom = geo.boom_diameters(params, (geo.wing_mount_front * chord - params["x_nose"]) / (params["x_tail"] - params["x_nose"]))[0] / 2
+    return over_axis(aft, lower) - boom - hw.pushrod_guide_height, over_axis(front, airfoil.lower_coordinates(front)[:, 1])[0] - boom - geo.pod_fit_clearance - hw.pod_slot_wall
+
+
 def rib_drag_area(params: dict, speed) -> tuple:
     """
     The drag areas [m^2] under an open bottom (A, H; zero otherwise), both halves, at `speed` [m/s]: of the rib tails'

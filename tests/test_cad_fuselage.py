@@ -411,6 +411,46 @@ def test_the_mount_is_where_a_hand_holds_it(name):
     assert "HOLD" in sequence.hold_text(params).upper() and "NOT by the pod" in sequence.hold_text(params)
 
 
+@pytest.mark.parametrize("angle", (0.0, 2.0, 4.0))
+def test_a_nose_up_wing_stands_clear_of_the_boom(angle):
+    """At each angle of the wing on the boom, the boom as far below it as the model's requirements ask: nothing of the wing comes nearer to the guides, the rods or the boom than they say; the
+    mount is one sound solid that fits the wing and holds its loads; and it weighs, and stands as high in the air, as the model has it."""
+    from feather import constructions, mass
+    from feather.cad import builtup
+
+    base = load("feather")
+    params = {**base, "wing_twists": [t + angle for t in base["wing_twists"]], "vtail_incidence": base["vtail_incidence"] + angle, "motor_down": base["motor_down"] - angle}
+    over, seat = constructions.root_over_boom(params)
+    params["boom_drop"] = hw.boom_drop + float(max(hw.wing_tail_room - min(over), hw.wing_front_seat - seat))
+    assert params["boom_drop"] == pytest.approx({0.0: 8.2e-3, 2.0: 13.2e-3, 4.0: 18.2e-3}[angle], abs=0.2e-3)
+    wing = {n: s for q in builtup.parts(params) if q.name.startswith(("rib_0", "rib_cap", "te_", "gusset", "spar_cap", "dihedral_brace")) for n, s in assembly.placed(params, q)}
+    wing = {n: s for n, s in wing.items() if s.BoundingBox().ymin < 15 and s.BoundingBox().ymax > -15}
+    shapes = {n: s for p in assembly.fuselage_parts(params) if p.name.startswith(("pushrod", "wing_mount", "root_block", "boom")) for n, s in assembly.placed(params, p)}
+    mount, block = shapes.pop("wing_mount"), shapes.pop("root_block")
+    least = {"pushrod_guide": hw.wing_tail_room, "pushrod_r": hw.wing_tail_room + 0.7e-3, "pushrod_l": hw.wing_tail_room + 0.7e-3, "boom": hw.wing_tail_room + 1.7e-3}
+    near = 1e3
+    for name, shape in shapes.items():
+        room = next((v for k, v in least.items() if name.startswith(k)), None)
+        if room is not None and shape.BoundingBox().xmin < 1e3 * params["wing_chords"][0]:
+            near = min(near, apart := min(q.distance(shape) for q in wing.values()))
+            assert apart > 1e3 * room - 0.2, (name, apart)
+    x, high = wing_mount.tail_height(params)
+    assert x > 1e3 * params["wing_chords"][0] - 6 and high == pytest.approx(1e3 * (min(over) + hw.pushrod_guide_height), abs=0.35)
+    # The mount
+    m = wing_mount.layout(params)
+    assert mount.isValid() and len(mount.Solids()) == 1 and mount.intersect(block).Volume() < 0.1 and max(mount.intersect(s).Volume() for s in wing.values() if _near(mount, s)) < 0.1
+    rows = wing_mount.margins(params, 11.0)
+    assert min(r["margin"] for r in rows) > 1.3 and min(r["margin"] for r in rows if "thumb" in r["case"]) > 1.5
+    assert m["length"] == m["sold"] and len(m["z_web"]) == (1 if angle == 0 else 3 if angle == 4 else 2)
+    grams = [mount.Volume() * 1e-6 * hw.lw_asa_density, block.Volume() * 1e-6 * hw.lw_pla_density]
+    model = mass.wing_mount(params)
+    assert float(model.mass) == pytest.approx(sum(grams), abs=0.16e-3)
+    assert float(model.z_cg) * 1e3 == pytest.approx((grams[0] * mount.Center().z + grams[1] * block.Center().z) / sum(grams), abs=0.8)
+    along = onp.linspace(m["x_nose"], m["x_tail"], 60)
+    top = onp.where(along > m["x_aft"], m["z_tail"], wing_mount.seat_height(params, along))
+    assert onp.mean(top) - 1e3 * geo.boom_z(params) - m["r_out"] == pytest.approx(1e3 * geo.wing_pylon_height(params), abs=2.2)
+
+
 CELLS = ((62.0, 10.5, 6.5), (65.0, 11.5, 7.0), (67.3, 11.8, 6.1), (52.0, 14.3, 6.4))  # [mm] Of 300 mAh, as sold (the third: BETAFPV's)
 
 

@@ -338,9 +338,16 @@ def parasite_drag_area(params: dict, speed=None, sideslip=0.0):
 
 
 def exposed_drag_area(params: dict, sideslip=0.0):
-    """The drag area [m^2] of the mounts, the horns, the pushrods and their guides (`hardware.exposed_drag_areas`),
-    with what the wing's pylon adds at `sideslip` [deg], on the constructions of 2026-12-27, whose CAD they are; 0 on earlier designs."""
-    return sum(hw.exposed_drag_areas.values()) + hw.wing_pylon_side_area * np.sind(sideslip) ** 2 if is_2026_construction(params) else 0.0
+    """The drag area [m^2] of the mounts, the horns, the pushrods and their guides (`exposed_drag_areas`)."""
+    return sum(exposed_drag_areas(params, sideslip).values())
+
+
+def exposed_drag_areas(params: dict, sideslip=0.0) -> dict:
+    """`hardware.exposed_drag_areas` [m^2], the wing's pylon as high as the design has it and with what it adds at `sideslip` [deg], on the constructions of 2026-12-27, whose CAD they are; none on earlier designs."""
+    if not is_2026_construction(params):
+        return {}
+    high, strut, lift = geo.wing_pylon_height(params) / hw.wing_pylon_height, hw.wing_pylon_strut_share, hw.wing_pylon_lift_share
+    return dict(hw.exposed_drag_areas, wing_mount=hw.exposed_drag_areas["wing_mount"] * (1 + strut * (high - 1)) + hw.wing_pylon_side_area * high * (1 + lift * (high - 1)) * np.sind(sideslip) ** 2)
 
 
 def rib_drag_area(params: dict, speed=None):
@@ -526,7 +533,7 @@ class Settings:
     rib_edge_weight: float = 4000.0
     wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
     free_sweep: bool = True  # The sweep free between those bounds, or held at the start's
-    free_wing_angle: bool = False  # The wing's angle on the boom free (its root's twist), or held at the start's
+    free_wing_angle: bool = False  # The wing's angle on the boom (its root's twist) and its height over it (`boom_drop`) free, or held at the start's
     divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D
 
     ### A minor preference for ease of build, in points
@@ -620,6 +627,9 @@ def _problem(
             p["wing_twists"] = np.concatenate([np.array(start["wing_twists"][:held], dtype=float), opti.variable(init_guess=np.array(start["wing_twists"][held:], dtype=float))])
         else:  # The start's planform, scaled
             p["wing_chords"] = opti.variable(init_guess=1.0) * np.array(start["wing_chords"], dtype=float)
+        if settings.free_wing_angle:  # And how far the boom lies below the wing, which the root's trailing edge asks for (`constructions.root_over_boom`)
+            start = {"boom_drop": hw.boom_drop, **start}
+            variable("boom_drop", lower=0, scale=1e-2)
         variable("spar_x_over_c", 0, 1)  # Between the leading and the trailing edge
         if settings.free_planform and settings.free_sweep:
             p["wing_sweep"] = opti.variable(init_guess=start.get("wing_sweep", 0.0), lower=settings.wing_sweep_bounds[0],
@@ -1228,12 +1238,16 @@ def _problem(
                 pitches.append((analysis(airplane=turned, op_point=trim.op_point).run()["Cm"] - trim.aero["Cm"]) / elevator_power)
             rudder_pitches = np.array(pitches)  # [deg]
             requirements.update(rudder_pitch=np.abs(rudder_pitches) <= settings.rudder_pitch_max)
+        if settings.free_wing_angle:
+            root_tail, root_seat = constructions.root_over_boom(p)
         requirements.update(
             wing_chords=p["wing_chords"] >= 0,
             **({"wing_chords_concave": geo.chord_bends(p) <= 0} if settings.chords_concave and settings.free_planform else {}),
             boom_length=boom_length <= settings.boom_length_max,
             # The pod's shell ends on the boom ahead of the wing's mount; under the wing's leading edge it is down to the boom:
             pod_clearance=p["x_nose"] + geo.pod_size(p)["end"] + 1e-3 + geo.wing_mount_slide - geo.wing_mount_front * p["wing_chords"][0] <= 0,
+            # A nose-up root's trailing edge stands clear of what runs along the boom, and its front screw has its thread over the sleeve, each as a share of what it asks:
+            **(dict(boom_clearance=root_tail / hw.wing_tail_room >= 1, mount_screw=root_seat / hw.wing_front_seat >= 1) if settings.free_wing_angle else {}),
             static_margin=static_margins >= settings.static_margin_min,  # At every glide
             static_margin_dive=static_margin_dive >= 0,
             spiral=np.array([m["spiral"]["eigenvalue_real"] for m in all_modes]) <= np.log(2) / settings.spiral_time_to_double_min,

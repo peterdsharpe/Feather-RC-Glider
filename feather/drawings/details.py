@@ -12,8 +12,10 @@ import numpy as np
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.colors import to_rgb
 
+from feather import design
 from feather import geometry as geo
 from feather import hardware as hw
+from feather import mass
 from feather.cad import assembly, builtup, jig, pod, tail, wing_mount
 from feather.drawings import sequence
 
@@ -275,7 +277,7 @@ def sheet_wing_mount(params, perf, ctx):
     page.text((x_t, y_t - 0.18), "\n".join(rows), size=dr.FONT - 1.5, va="top")
     q = wing_mount.loads(params, perf.get("dive_speed", 10.0))
     y_t -= 0.35 + len(rows) * 0.125
-    page.text((x_t, y_t), f"Mounts compared on an earlier wing, of 1.43 m (estimates). This one now: {hw.wing_mount_mass * 1e3:.1f} g, {hw.exposed_drag_areas['wing_mount'] * 1e4:.1f} cm^2", weight="bold")
+    page.text((x_t, y_t), f"Mounts compared on an earlier wing, of 1.43 m (estimates). This one now: {float(mass.wing_mount(params).mass) * 1e3:.1f} g, {float(design.exposed_drag_areas(params)['wing_mount']) * 1e4:.1f} cm^2", weight="bold")
     y_t -= 0.18
     for what, grams, drag, seconds, first in MOUNTS:
         lines = textwrap.wrap(f"- {what}: {grams}; drag area {drag} cm^2; wing off in {seconds} s. Breaks first: {first}", 92)
@@ -285,7 +287,8 @@ def sheet_wing_mount(params, perf, ctx):
         f"- Loads: a tip pushed up or down with all that the spar holds, {q['roll']:.2f} N m; a tip pushed fore or aft with {wing_mount.handling_force:g} N, or caught at {wing_mount.tip_strike['speed']:g} m/s and stopped in "
         f"{wing_mount.tip_strike['stop'] * MM:.0f} mm, {q['yaw']:.2f} N m; the tail at its stall at the dive speed, {q['pitch']:.2f} N m; the nose stopped from {wing_mount.nose_strike['speed']:g} m/s in {wing_mount.nose_strike['stop'] * MM:.0f} mm, {q['nose']:.0f} N (judged)",
         "- " + sequence.hold_text(params),
-        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high; a web between them at z {m['z_web']:.1f} takes a pinch of {wing_mount.pinch_force:g} N. A light push on a wing's tip turns the airplane in the fingers: steady it with the other hand",
+        f"- The hold: flat sides {2 * wing_mount.hold['half']:.1f} apart, {z1 - z0:.1f} high; {'webs' if len(m['z_web']) > 1 else 'a web'} between them at z {' and '.join(f'{z:.1f}' for z in m['z_web'])} take{'' if len(m['z_web']) > 1 else 's'} a pinch of {wing_mount.pinch_force:g} N. A light push on a wing's tip turns the airplane in the fingers: steady it with the other hand",
+        f"- The wing on the boom: its root's chord {params['wing_twists'][0]:.1f} deg nose up, {-zb:.1f} over the boom's axis at the spar; its trailing edge's lower side then {wing_mount.tail_height(params)[1]:.1f} over the boom (a ruler there checks it)",
         f"- The seat is {2 * wing_mount.block_half[1]:.0f} wide under the spar, where the wing's roll presses on it", "- Nothing of the mount touches film, trailing edge or a rib's tail",
         f"- Two straight holes, {pod.linkage_hole:g} dia, {2 * wing_mount.passage_y:g} apart at z {m['z_line']:.1f}, pass the tail's pushrods",
         f"- Bore: {pod.clearance:g} radial clearance on the boom; it slides {wing_mount.slide_range(params)[0]:.0f} forward, {wing_mount.slide_range(params)[1]:.0f} aft. Glue the sleeve last, in a ring {wing_mount.glue_ring:g} long at each end and nowhere between: it can come off again",

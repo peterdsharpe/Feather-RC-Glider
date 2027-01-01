@@ -222,7 +222,7 @@ def body(params, design):
     def item(name, x, area, z=geo.boom_z(params), folds=False):
         items.append(dict(name=name, at=[x, 0, z], area=area, folds=folds))
 
-    exposed = hw.exposed_drag_areas if dsn.is_2026_construction(params) else {}
+    exposed = dsn.exposed_drag_areas(params)
     x_wing, x_tail = 0.35 * params["wing_chords"][0], params["x_tail"]
     item("folded propeller", params["x_nose"], hw.folding_propeller_drag_area if params["folding_propeller"] else hw.propeller_drag_area, folds=True)
     item("cooling air", params["x_nose"] + 0.05, hw.pod_excrescence_drag_area)

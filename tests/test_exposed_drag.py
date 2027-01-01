@@ -35,6 +35,21 @@ def test_the_pylon_drags_more_in_sideslip():
     assert d.exposed_drag_area(d.load_params(DATA.parents[1] / "designs" / "design_2023.json"), 10.0) == 0
 
 
+def test_a_boom_farther_below_the_wing():
+    """8 mm where a design does not say; then pod, motor and tail go down with it, and its pylon is higher: heavier, and more drag, above all in sideslip."""
+    from feather import geometry as geo, mass
+
+    params = d.load_params(DATA.parents[1] / "designs" / "feather.json")
+    low = {**params, "boom_drop": 18e-3}
+    assert "boom_drop" not in params and geo.boom_z(params) == -8e-3 and d.exposed_drag_areas(params) == hw.exposed_drag_areas
+    a, b = (d.make_design(p) for p in (params, low))
+    moved = lambda design: [design.airplane.fuselages[0].xsecs[0].xyz_c[2], design.airplane.fuselages[0].xsecs[-1].xyz_c[2], design.vtail.xsecs[0].xyz_le[2], *(design.mass_props[k].z_cg for k in ("motor", "battery", "boom", "vtail"))]  # noqa: E731
+    assert all(float(x - y) == pytest.approx(10e-3, abs=1e-9) for x, y in zip(moved(a), moved(b)))
+    assert float(mass.wing_mount(params).mass) == hw.wing_mount_mass and float(b.mass_props_TOGW.mass - a.mass_props_TOGW.mass) == pytest.approx(0.66e-3, abs=1e-5)
+    more = [1e4 * (d.exposed_drag_area(low, beta) - d.exposed_drag_area(params, beta)) for beta in (0.0, 10.0)]
+    assert 0.25 < more[0] < 0.4 and 0.6 < more[1] - more[0] < 0.9  # [cm^2]
+
+
 def test_every_exposed_part_of_the_cad_has_an_item():
     pytest.importorskip("cadquery")
     from feather import drawings

@@ -85,7 +85,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     ### The printed mounts and wires (`hardware.pod_mass`; the cell's shelf weighs as much under any cell, as the plugs' scoop makes up for a short one), and the pod's shell, over its wetted area
     pod, mounts = geo.pod_size(params), hw.pod_mass
     if ours:  # Those of the pod with it, the wing's with the wing
-        mass_props["pod"] = point(mounts + hw.mounts_growth_mass - hw.wing_mount_mass, x_nose + hw.pod_mounts_x, geo.boom_z(params) + hw.pod_mounts_z) + point(hw.wing_mount_mass, x_mount, z=-1.5e-3)
+        mass_props["pod"] = point(mounts + hw.mounts_growth_mass - hw.wing_mount_mass, x_nose + hw.pod_mounts_x, geo.boom_z(params) + hw.pod_mounts_z) + wing_mount(params)
     else:
         mass_props["pod"] = on_boom(mounts, (x_nose + params["wing_chords"][0]) / 2)
     mass_props["pod_shell"] = point(
@@ -124,6 +124,12 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         mass_props["glue"] = mass_props["glue"] + on_boom(tape["tail"], x_tail) + sum(
             (asb.MassProperties(mass=tape["tips"] / 2, x_cg=tip[0], y_cg=side * tip[1], z_cg=tip[2]) for side in (1, -1)), asb.MassProperties(mass=0))
     return mass_props
+
+
+def wing_mount(params: dict) -> asb.MassProperties:
+    """Of the wing's pylon and its block, on the constructions of `feather.constructions`: the more, the farther the boom lies below the wing."""
+    higher = -geo.boom_z(params) - hw.boom_drop
+    return point(hw.wing_mount_mass + hw.wing_mount_mass_per_height * higher, params["spar_x_over_c"] * params["wing_chords"][0] + hw.wing_mount_x_spar, -1.5e-3 + hw.wing_mount_z_per_height * higher)
 
 
 def wing_parts(params: dict, ws: dict = None) -> dict:
