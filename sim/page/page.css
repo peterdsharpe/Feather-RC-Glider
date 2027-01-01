@@ -43,14 +43,16 @@
 .fly .keys details { margin-top: 8px; color: var(--ink2); font-size: 13px; } .fly .keys details p { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; } .fly .keys details kbd { padding: 0 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); font: 600 12px system-ui, sans-serif; }
 .fly .modes { display: flex; margin-top: 5px; } .fly .glass .modes button { flex: 1 1 auto; margin-top: 0; padding: 2px 7px; font-size: 12px; }
 .fly .top select { border-radius: 0 6px 6px 0; margin-left: -1px; padding: 3px 4px; font-size: 14px; }
-.fly .launch, .fly .keys .bar button { font-size: 16px; padding: 6px 16px; } .fly .caps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .fly .caps span { margin-right: 9px; }
+.fly .shades { display: none; position: absolute; right: 10px; bottom: 10px; padding: 3px 10px; font-size: 12.5px; } .fly.airy .shades { display: block; } .fly .shades i { display: inline-block; width: 16px; height: 4px; margin: 0 2px 3px 0; border-radius: 2px; background: #1f8fe8; } .fly .shades i + i { margin-left: 9px; background: #f0761a; }
+.fly .launch, .fly .keys .bar button { font-size: 16px; padding: 6px 16px; } .fly .caps { display: flex; align-items: center; gap: 4px; white-space: nowrap; } .fly .caps span { margin-right: 9px; }
 .fly .sticks { position: absolute; left: 10px; bottom: 10px; display: grid; justify-items: center; padding: 7px 8px 7px; color: var(--ink2); font-size: 11.5px; text-align: center; }
 .fly .sticks button { font-size: 12px; padding: 1px 7px; margin-top: 3px; }
 .fly .tell { position: absolute; left: 10px; top: 10px; width: min(330px, calc(100% - 300px)); display: grid; gap: 6px; justify-items: start; }
 .fly .tell > * { padding: 9px 13px; font-size: 14px; } .fly .tell h3 { font-size: 15px; } .fly .tell p { margin: 3px 0; } .fly .tell .hint { font-weight: 600; } .fly .tell .bar { margin: 6px 0 0; font-size: 13px; }
 .fly .tell .aim { color: var(--ink2); }
 .fly .tell meter { width: 100%; height: 8px; }
-.fly .mousing { position: absolute; left: 10px; bottom: 106px; padding: 6px 11px; font-size: 13px; font-weight: 600; background: var(--bg); }
+.fly .aim { position: absolute; left: 50%; top: 50%; z-index: 2; pointer-events: none; } .fly .aim svg { position: absolute; left: -20px; top: -20px; width: 40px; height: 40px; overflow: visible; fill: none; stroke: #fff; stroke-width: 1.8; opacity: 0.75; filter: drop-shadow(0 0 1.5px #000a); } .fly .aim svg:first-child { opacity: 0.4; }
+.fly .aim p { position: absolute; width: max-content; transform: translateX(-50%); top: 60px; margin: 0; padding: 6px 4px 6px 11px; font-size: 13px; animation: 6s forwards gone; } @keyframes gone { 80% { opacity: 1; } to { opacity: 0; } }
 .fly .middle { position: absolute; z-index: 3; background: color-mix(in srgb, var(--bg) 94%, transparent); left: 50%; top: 34%; transform: translate(-50%, -50%); padding: 14px 22px; font-size: 16px; text-align: center; max-width: 80%; }
 .fly .middle button { margin: 6px 3px 0; }
 .fly .tip { position: absolute; z-index: 5; max-width: 270px; padding: 7px 11px; font-size: 13px; pointer-events: none; background: var(--bg); }

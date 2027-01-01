@@ -1,24 +1,24 @@
-//! The air and the flight made visible, as lines in the world: what rises and sinks, the wind, the trail. The forces: forces.rs.
+//! The air and the flight made visible, as lines in the world: how it moves, and the trail. The forces: forces.rs.
 
 use flight::{Air, Ground, Pose};
 use glam::DVec3;
 use render::scene::{Form, Line};
 
-/// Linear colors: rising or gaining, sinking or losing, wind, lift, weight, drag, thrust.
+/// Linear colors: rising or gaining, sinking or losing, lift, weight, drag, thrust.
 const RISE: [f32; 3] = [1.0, 0.36, 0.02];
 const SINK: [f32; 3] = [0.05, 0.5, 1.0];
-const WIND: [f32; 3] = [0.75, 0.85, 0.95];
 pub const LIFT: [f32; 3] = [0.25, 0.85, 0.35];
 pub const WEIGHT: [f32; 3] = [0.9, 0.9, 0.9];
 pub const DRAG: [f32; 3] = [1.0, 0.16, 0.1];
 pub const THRUST: [f32; 3] = [1.0, 0.72, 0.1];
 
 /// How far from the airplane the air is shown [m]: sideways, up and down.
-const REACH: [f64; 2] = [34.0, 16.0];
-const BITS: usize = 1500;
-/// How long a bit of air is followed [s], and how much of its way its streak shows [s].
-const LIFE: f64 = 5.0;
-const STREAK: f64 = 1.5;
+const REACH: [f64; 2] = [48.0, 22.0];
+const BITS: usize = 1600;
+/// How long a bit of air is followed [s]; and how often its way is marked [s], of which its streak shows the last marks.
+const LIFE: f64 = 6.0;
+const MARK: f64 = 0.5;
+const MARKS: usize = 3;
 
 #[derive(Clone, Copy)]
 struct Bit {
@@ -26,12 +26,14 @@ struct Bit {
     /// The air there when it was last asked, every tenth picture: over so wide a space each asking takes 10 us [m/s].
     v: DVec3,
     age: f64,
+    /// Where it was, the latest first, and since when.
+    way: [DVec3; MARKS],
+    since: f64,
 }
 
 #[derive(Default)]
 pub struct Shown {
     pub air: bool,
-    pub wind: bool,
     pub forces: bool,
     pub trail: bool,
     /// A ring to land in: x, y, radius [m].
@@ -84,59 +86,64 @@ impl Shown {
             }
         }
         if self.air {
-            self.streaks(&mut lines, here, air, ground, time, dt);
+            self.streaks(&mut lines, here, eye, air, ground, time, dt);
         } else {
             self.bits.clear();
-        }
-        if self.wind {
-            let step = 7.0;
-            let middle = (here / step).round() * step;
-            for i in -4..=4 {
-                for j in -4..=4 {
-                    let p = DVec3::new(middle.x + i as f64 * step, middle.y + j as f64 * step, here.z);
-                    if p.z > ground.height(p.x, p.y) + 0.2 {
-                        let fade = 1.0 - ((p - here).length() / (4.6 * step)) as f32;
-                        arrow(&mut lines, p, air.drift(p, time), WIND, 3.0, fade.max(0.0).sqrt(), DVec3::ZERO);
-                    }
-                }
-            }
         }
         lines
     }
 
-    /// Bits of air that drift with it, each with the way of its last second and a half behind it: orange where it rises, blue where it sinks.
-    fn streaks(&mut self, lines: &mut Vec<Line>, here: DVec3, air: &dyn Air, ground: &dyn Ground, time: f64, dt: f64) {
+    /// Bits of air that go with it, each with its way of the last second and a half behind it, thicker toward its head: orange where it rises, blue where it sinks, and pale where
+    /// it only drifts. There are more of them near the airplane, and where the air goes up or down, so that a thermal shows from afar.
+    #[allow(clippy::too_many_arguments)]
+    fn streaks(&mut self, lines: &mut Vec<Line>, here: DVec3, eye: DVec3, air: &dyn Air, ground: &dyn Ground, time: f64, dt: f64) {
         while self.bits.len() < BITS {
             let age = self.random() * LIFE;
-            self.bits.push(Bit { at: DVec3::splat(f64::MAX), v: DVec3::ZERO, age });
+            self.bits.push(Bit { at: DVec3::splat(f64::MAX), v: DVec3::ZERO, age, way: [DVec3::ZERO; MARKS], since: 0.0 });
         }
         let dt = dt.min(0.1);
         self.turn = (self.turn + 1) % 10;
         for i in 0..BITS {
             let mut b = self.bits[i];
             let off = b.at - here;
-            let new = b.age > LIFE || off.x.abs() > REACH[0] || off.y.abs() > REACH[0] || off.z.abs() > REACH[1];
-            if new {
-                let r = [self.random(), self.random(), self.random()].map(|v| 2.0 * v - 1.0);
-                b.at = here + DVec3::new(r[0] * REACH[0], r[1] * REACH[0], r[2] * REACH[1]);
-                b.age = if b.age > LIFE { 0.0 } else { b.age };
-                let floor = ground.height(b.at.x, b.at.y);
-                if b.at.z < floor + 0.2 {
-                    b.at.z = floor + 0.2 + self.random() * REACH[1];
+            if b.age > LIFE || off.truncate().length() > REACH[0] || off.z.abs() > REACH[1] {
+                // Of three places the one where the air goes up or down the most, most of the time
+                let mut best = -1.0;
+                for _ in 0..3 {
+                    let (far, (s, c)) = (REACH[0] * self.random().powf(0.65), (self.random() * std::f64::consts::TAU).sin_cos());
+                    let mut at = here + DVec3::new(far * s, far * c, (2.0 * self.random() - 1.0) * REACH[1]);
+                    at.z = at.z.max(ground.height(at.x, at.y) + 0.2 + 2.0 * self.random());
+                    let v = air.drift(at, time);
+                    let weight = (0.15 + (v.z.abs() / 0.5).min(1.0)) * self.random();
+                    if weight > best {
+                        (best, b.at, b.v) = (weight, at, v);
+                    }
                 }
-            }
-            if new || i % 10 == self.turn {
+                b.age = if b.age > LIFE { 0.0 } else { b.age };
+                (b.way, b.since) = (std::array::from_fn(|k| b.at - b.v * MARK * (k + 1) as f64), MARK);
+            } else if i % 10 == self.turn {
                 b.v = air.drift(b.at, time);
             }
-            let v = b.v;
-            b.at += v * dt;
+            b.at += b.v * dt;
             b.age += dt;
+            b.since += dt;
+            if b.since >= MARK {
+                b.way.rotate_right(1);
+                (b.way[0], b.since) = (b.at, b.since % MARK);
+            }
             self.bits[i] = b;
-            let near = 1.0 - ((b.at - here).with_z(0.0).length() / REACH[0]).min(1.0);
-            let shown = (std::f64::consts::PI * (b.age / LIFE).min(1.0)).sin() * near.powf(0.5).min(1.0);
-            let strong = (0.25 + 1.6 * v.z.abs()).min(1.0);
-            let color = gain(v.z as f32, 0.3);
-            lines.push(Line { from: b.at - v * STREAK, to: b.at, color, width: [1.0, 3.6], opacity: [0.0, (shown * strong) as f32], moved: v * dt, form: Form::World });
+            let near = 1.0 - ((b.at - here).truncate().length() / REACH[0]).min(1.0);
+            let clear = (((b.at - eye).length() - 1.5) / 4.0).clamp(0.0, 1.0); // Not in the eyes of who looks
+            let shown = (std::f64::consts::PI * (b.age / LIFE).min(1.0)).sin() * near.sqrt() * clear * (0.35 + 2.0 * b.v.z.abs()).min(1.0);
+            let color = gain(b.v.z as f32, 0.3);
+            // Its marks move on along its way as its head does, so that the streak keeps its length
+            let back = (b.since / MARK).min(1.0);
+            let place = |k: usize| if k == 0 { b.at } else if k < MARKS { b.way[k - 1] } else { b.way[k - 2].lerp(b.way[k - 1], 1.0 - back) };
+            let strong = |k: usize| (shown * (1.0 - (k as f64 / MARKS as f64).powi(2))) as f32;
+            let wide = |k: usize| 4.6 - 3.8 * k as f32 / MARKS as f32;
+            for k in 0..MARKS {
+                lines.push(Line { from: place(k + 1), to: place(k), color, width: [wide(k + 1), wide(k)], opacity: [strong(k + 1), strong(k)], moved: if k == 0 { b.v * dt } else { DVec3::ZERO }, form: Form::World });
+            }
         }
     }
 }

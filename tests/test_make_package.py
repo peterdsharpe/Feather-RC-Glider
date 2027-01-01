@@ -236,7 +236,7 @@ async function fly() {
   const axes = [0.1, 0, 0, -0.9], pad = { id: 'Transmitter (Vendor: 1)', connected: true, mapping: '', axes, buttons: [] };
   navigator.getGamepads = () => [pad];
   await frames(3); out.unknown = sim.sticks.slice();
-  flight.sheet('controls'); $('[data-setup]').click();
+  flight.sheet('settings'); $('[data-setup]').click();
   const move = async (k, v, rest) => { axes[k] = v; await wait(1.2); if (rest != null) { axes[k] = rest; await wait(1.2); } };
   await wait(2.4); await move(0, -0.8, 0.1); await move(2, 1, 0); await move(3, 0.9, -0.9); await wait(0.5);
   for (const [k, v] of [[0, 0.9], [2, -1], [3, 0.9], [3, -0.9]]) await move(k, v); axes[0] = 0.1; axes[2] = 0; await frames(3);
@@ -396,11 +396,11 @@ def test_page_is_one_offline_file(tmp_path, monkeypatch):
     assert shown["designs"]["x"]["note"] == "</script>"
     assert shown["designs"]["x"]["package"]["files"]["cut"] == ["cut/mat 1.svg"]
     before_scripts = html[: html.index("<script>")]  # What a slow line and a shared link show first
-    line = "A 1.50 m, 70 g electric RC glider, designed for the lowest sink rate"
-    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather</title>" in html and f'name="description" content="{line}"' in html
+    line = "A peak-performance, 1.50 m, 70 g RC motor-glider"
+    assert "<!--" not in html[: html.index("<style>")] and "<title>Feather by Peter Sharpe</title>" in html and f'name="description" content="{line}"' in html
     assert 'property="og:image" content="https://' in before_scripts
     top = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html[html.index("<main>") : html.index('<div role="tablist"')])).strip()
-    assert top == f"Feather {line}" and "<a " not in html[html.index("<main>") : html.index('<div role="tablist"')]  # Its name and one line, then the tabs
+    assert top == f"Feather by Peter Sharpe {line}" and "<a " not in html[html.index("<main>") : html.index('<div role="tablist"')]  # Its name and one line, then the tabs
     assert shown["designs"]["x"]["package"]["picture"] is None  # None in the folder
 
 

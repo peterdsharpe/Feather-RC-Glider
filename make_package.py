@@ -879,7 +879,7 @@ def write_tables(d: dict, out: Path) -> None:
 
 def introduction(d: dict) -> str:
     """What it is, in one line: under the page's name, and where a search or a shared link shows it."""
-    return f"A {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g electric RC glider, designed for the lowest sink rate"
+    return f"A peak-performance, {2 * d['geometry']['wing'][-1]['le'][1]:.2f} m, {1e3 * d['mass']['total']:.0f} g RC motor-glider"
 
 
 def _head(title: str, about: str) -> str:
@@ -950,8 +950,8 @@ def write_page(out: Path) -> Path:
     html = (explorer.SOURCE / "page.html").read_text()
     for mark, text in {
         "<!--BODY-->": (explorer.SOURCE / "package.html").read_text(),
-        "<!--HEAD-->": _head("Feather", line),
-        "<!--TITLE-->": "Feather",
+        "<!--HEAD-->": _head("Feather by Peter Sharpe", line),
+        "<!--TITLE-->": "Feather <small>by Peter Sharpe</small>",
         "<!--LEAD-->": f'<p class="lead">{line}</p>',
         "/*PLOTLY*/": (Path(plotly.__file__).parent / "package_data" / "plotly.min.js").read_text(),
         "/*THREE*/": (explorer.SOURCE / "vendor" / "three.min.js").read_text(),

@@ -29,11 +29,13 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       this.ratio = r;
       [this.el.width, this.el.height] = [Math.round(this.w * r), Math.round(this.h * r)];
     }
-    begin() { this.sharpen(); const { g, ratio: r } = this; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, this.w, this.h); return g; }
+    begin() { this.sharpen(); const { g, ratio: r } = this; g.written = null; g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, this.w, this.h); return g; }
   }
   // `over`: the ground's color, to stand out by from the lines that it crosses
   function text(g, s, x, y, color, { size = 11, weight = 400, align = 'left', base = 'middle', over } = {}) {
-    g.font = `${weight} ${size}px ${FONT}`; g.fillStyle = color; g.textAlign = align; g.textBaseline = base;
+    const font = `${weight} ${size}px ${FONT}`;
+    if (g.written !== font) g.font = g.written = font; // (Each setting is read anew by the browser)
+    g.fillStyle = color; g.textAlign = align; g.textBaseline = base;
     if (over) { g.strokeStyle = over; g.lineWidth = 3; g.lineJoin = 'round'; g.globalAlpha = 0.75; g.strokeText(s, x, y); g.globalAlpha = 1; }
     g.fillText(s, x, y);
   }
@@ -42,7 +44,8 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
     g.strokeStyle = color; g.lineWidth = width; g.setLineDash(dash); g.lineJoin = 'round'; g.stroke(); g.setLineDash([]);
   }
   const dot = (g, x, y, r, color, ring) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = color; g.fill(); if (ring) { g.strokeStyle = ring; g.lineWidth = 1.5; g.stroke(); } };
-  const inside = (g, x, y, w, h, f) => { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); f(); g.restore(); };
+  const back = g => { g.restore(); g.written = null; };
+  const inside = (g, x, y, w, h, f) => { g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); f(); back(g); };
 
   ///// The row at the bottom: airspeed, attitude and heading, height, energy rate
 
@@ -109,7 +112,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
           stroke(g, [[-r, -p * px], [r, -p * px]], c.ink2, 1);
           if (p % 20 === 0) text(g, String(Math.abs(p)), r + 4, -p * px, c.ink2, { size: 10 });
         }
-        g.restore();
+        back(g);
         // The bank's scale: fixed, its pointer turns
         for (const a of [-60, -45, -30, -15, 0, 15, 30, 45, 60]) { const s = Math.sin(a * DEG), q = Math.cos(a * DEG), R = 58; stroke(g, [[cx + R * s, cy - R * q], [cx + (R + (a % 30 ? 4 : 7)) * s, cy - (R + (a % 30 ? 4 : 7)) * q]], c.ink, a ? 1 : 2); }
         const b = clamp(t.bank, -75, 75) * DEG, s = Math.sin(b), q = Math.cos(b);
@@ -146,7 +149,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         const a = Math.atan2(t.wind_x, t.wind_y) - t.heading * DEG, ax = x + 17, ay = 40;
         g.save(); g.translate(ax, ay); g.rotate(a);
         stroke(g, [[0, 8], [0, -4]], c.ink, 1.8); g.beginPath(); g.moveTo(0, -9); g.lineTo(-4, -2); g.lineTo(4, -2); g.fillStyle = c.ink; g.fill();
-        g.restore();
+        back(g);
         text(g, `${fix(speed, 1)}`, ax + 12, ay, c.ink, { size: 11 });
       }
     }
@@ -184,9 +187,29 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
   }
   // The last seconds as a fading line of dots
   function trail(g, c, past, at) {
-    const n = past.length;
-    past.forEach((p, k) => { const [x, y] = at(p); g.globalAlpha = 0.08 + 0.5 * (k / n) ** 2; dot(g, x, y, 1.7, c.b); });
+    const n = past.length, steps = 6;
+    g.fillStyle = c.b;
+    for (let s = 0; s < steps; s++) {
+      g.beginPath();
+      for (let k = Math.floor(n * s / steps); k < Math.floor(n * (s + 1) / steps); k++) { const [x, y] = at(past[k]); g.moveTo(x + 1.7, y); g.arc(x, y, 1.7, 0, 7); }
+      g.globalAlpha = 0.08 + 0.5 * ((s + 1) / steps) ** 2; g.fill();
+    }
     g.globalAlpha = 1;
+  }
+  // The track of the last three minutes for the map, in meters: by its age, whether the energy grew, and how fast, one path for each. Made anew as the log grows
+  const AGES = 4, WIDTHS = 5;
+  function track(S) {
+    const { log, prefs: { ground } } = S, last = log[log.length - 1], was = S.track;
+    if (was && was.last === last && was.ground === ground) return was;
+    const past = S.recent(180), paths = Array.from({ length: 2 * AGES * WIDTHS }, () => null), at = p => (ground ? [p.x, p.y] : [p.x - p.blown_x, p.y - p.blown_y]);
+    let before = -1;
+    for (let k = 1; k < past.length; k++) {
+      const v = past[k].vario, i = 2 * (WIDTHS * Math.floor(AGES * k / past.length) + Math.min(WIDTHS - 1, Math.floor(WIDTHS * Math.abs(v)))) + (v > 0), path = paths[i] || (paths[i] = new Path2D());
+      if (i !== before) path.moveTo(...at(past[k - 1]));
+      path.lineTo(...at(past[k]));
+      before = i;
+    }
+    return (S.track = { last, ground, paths });
   }
   function arrow(g, [x, y], [u, v], color) {
     const far = Math.hypot(u - x, v - y), [a, b] = [(u - x) / far, (v - y) / far], r = Math.min(7, far);
@@ -333,17 +356,22 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
       },
     },
     {
-      id: 'map', name: 'Map', short: 'Map', h: [104, 210],
+      id: 'map', name: 'Map', short: 'Map', each: true, h: [104, 210],
       teaches: 'The flight seen from above, north up, with the airplane in the middle: orange where it gained energy, blue where it lost energy, and wider where that went faster. To center a thermal, move the circle toward the wide orange part. “Air” draws the track in the air, as if there were no wind, so that a circle stays a circle: thermals drift with the wind too. “Ground” draws it over the ground. “Auto” zooms to the last 20 seconds of the flight. The wheel, − and + set a zoom of your own.',
       now: t => `${fix(t.distance, 0)} m away`,
       draw(g, c, w, h, t, S) {
-        const px = Math.min(w, h) / 2 / S.mapped(t), X = x => w / 2 + (x - t.x) * px, Y = y => h / 2 - (y - t.y) * px, step = round(w / px, 5), at = p => { const [x, y] = S.tracked(p, t); return [X(x), Y(y)]; };
+        const px = Math.min(w, h) / 2 / S.mapped(t), X = x => w / 2 + (x - t.x) * px, Y = y => h / 2 - (y - t.y) * px, step = round(w / px, 5);
         for (const v of steps(t.x - w / 2 / px, t.x + w / 2 / px, step)) stroke(g, [[X(v), 0], [X(v), h]], c.rule, 0.6);
         for (const v of steps(t.y - h / 2 / px, t.y + h / 2 / px, step)) stroke(g, [[0, Y(v)], [w, Y(v)]], c.rule, 0.6);
-        const past = S.recent(180), points = past.map(at), near = ([x, y]) => Math.abs(x - w / 2) < w && Math.abs(y - h / 2) < h;
-        g.lineCap = 'round';
-        for (let k = 1; k < past.length; k++) if (near(points[k])) { g.globalAlpha = 0.25 + 0.75 * (k / past.length) ** 2; stroke(g, [points[k - 1], points[k]], past[k].vario > 0 ? c.b : c.a, 1 + 4 * Math.min(1, Math.abs(past[k].vario))); }
-        g.globalAlpha = 1; g.lineCap = 'butt';
+        g.save(); g.lineCap = g.lineJoin = 'round';
+        g.transform(px, 0, 0, -px, w / 2 + (S.prefs.ground ? -t.x : t.blown_x - t.x) * px, h / 2 - (S.prefs.ground ? -t.y : t.blown_y - t.y) * px);
+        track(S).paths.forEach((path, i) => {
+          if (!path) return;
+          const k = i >> 1, age = Math.floor(k / WIDTHS);
+          g.globalAlpha = 0.25 + 0.75 * ((age + 1) / AGES) ** 2; g.strokeStyle = i % 2 ? c.b : c.a; g.lineWidth = (1.4 + 4 * (k % WIDTHS) / WIDTHS) / px;
+          g.stroke(path);
+        });
+        back(g);
         // A place: itself, or where it lies and how far, if it is off the map
         const place = (x, y, name, color, shape) => {
           const dx = X(x) - w / 2, dy = Y(y) - h / 2, out = Math.max(Math.abs(dx) / (w / 2 - 7), Math.abs(dy) / (h / 2 - (dy > 0 ? 20 : 7)));
@@ -354,7 +382,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
         };
         place(0, 0, 'launch', c.ink, (x, y) => { stroke(g, [[x - 6, y], [x + 6, y]], c.ink, 1.5); stroke(g, [[x, y - 6], [x, y + 6]], c.ink, 1.5); });
         if (S.target) place(S.target.x, S.target.y, 'ring', c.good, (x, y) => { g.beginPath(); g.arc(x, y, Math.max(3, S.target.r * px), 0, 7); g.strokeStyle = c.good; g.lineWidth = 1.6; g.stroke(); });
-        g.save(); g.translate(w / 2, h / 2); g.rotate(t.heading * DEG); g.beginPath(); g.moveTo(0, -8); g.lineTo(5, 6); g.lineTo(0, 3); g.lineTo(-5, 6); g.closePath(); g.fillStyle = c.ink; g.fill(); g.strokeStyle = c.bg; g.lineWidth = 1; g.stroke(); g.restore();
+        g.save(); g.translate(w / 2, h / 2); g.rotate(t.heading * DEG); g.beginPath(); g.moveTo(0, -8); g.lineTo(5, 6); g.lineTo(0, 3); g.lineTo(-5, 6); g.closePath(); g.fillStyle = c.ink; g.fill(); g.strokeStyle = c.bg; g.lineWidth = 1; g.stroke(); back(g);
         text(g, 'N', w - 12, 10, c.ink, { weight: 700, align: 'center' });
         stroke(g, [[10, h - 8], [10 + step * px, h - 8]], c.ink, 2); text(g, `${fix(step, places(step))} m`, 15 + step * px, h - 8, c.ink2, { size: 10.5 });
       },

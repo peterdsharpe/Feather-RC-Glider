@@ -497,11 +497,10 @@ impl Simulator {
         (self.assist.speed, self.assist.gyro) = (speed, gyro);
     }
 
-    /// What is drawn over the world: "air" (what rises and sinks), "wind", "forces", "trail".
+    /// What is drawn over the world: "air" (how it moves), "forces", "trail".
     pub fn show(&mut self, what: &str, on: bool) {
         match what {
             "air" => self.shown.air = on,
-            "wind" => self.shown.wind = on,
             "forces" => self.shown.forces = on,
             "trail" => self.shown.trail = on,
             _ => {}
