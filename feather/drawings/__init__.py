@@ -1924,8 +1924,8 @@ def sheet_notes(params, perf, ctx):
         for j, it in enumerate([None] + items):
             lines = [title] if it is None else it if isinstance(it, list) else textwrap.wrap(it, int(page.width / CHAR) - 8)
             if y - LINE * len(lines) < page.bottom:  # Run on to another sheet
-                page = Page("Notes (continued)", LETTER, "none")
-                page.heading("Notes (continued)")
+                page = Page(f"Notes: {title[0].lower() + title[1:]}", LETTER, "none")
+                page.heading(f"Notes: {title[0].lower() + title[1:]}" + (" (continued)" if it is not None else ""))
                 pages.append(page)
                 y = page.top - 0.5
             for k, ln in enumerate(lines):

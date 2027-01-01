@@ -688,7 +688,7 @@ def tail_roll_moment_per_q(params: dict, flow_angle):
     antisymmetric load on them, at their spanwise centroid of area r, makes a moment
     -2 r S_panel a sin(Gamma) flow_angle theta. Its lift slope a = 2 pi A / (A + 4), for the antisymmetric
     loading of lifting-line theory, is within 13% of the vortex lattice method and 27% of AeroBuildup, above
-    both (.scratch/spar-2026-12-27/tail_roll_check.py). The panels' incidence and ruddervators roll with them,
+    both. The panels' incidence and ruddervators roll with them,
     so their part of the tail's load does not change with the roll.
     """
     radius = vtail_area_centroid(params)

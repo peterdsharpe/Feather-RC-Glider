@@ -918,8 +918,8 @@ def rib_drag_coefficient(airfoil, chord, speed, settings: Settings, variables: d
 # Minutes of Peter's own hands-on time per unit of each task. Gluing counts and cure does not; Cricut files are
 # ours (nested cut files), but loading a mat, changing sheets, weeding and cleaning up count; machine runs of
 # more than 5-10 min do not (a Cricut mat of balsa: many passes, 15-30 min), short ones that need him do (a
-# hot-wire pass of 1-2 min). Sources: .scratch/research-2026-12-27b/build-hours.md, labels D (stated), S
-# (search snippet), I or "judged" (ours).
+# hot-wire pass of 1-2 min). From builders' reports: labels D (stated), S (a search's
+# snippet), I or "judged" (ours).
 TASK_MINUTES = dict(
     setup=(90, "per wing: print the plan, true the building board, fix the jig rails (judged)"),
     cricut_mat=(10, "per mat: tape sheets on, load, unload, weed, sort the parts (judged)"),

@@ -539,7 +539,7 @@ def induced_drag(
     say); the drag in the Trefftz plane, from the strips' circulation. This sees what the spanwise load does: twist, taper, a
     waist in the planform, and the slow inner wing of a turn, which AeroBuildup (4.5.0) does not: it takes the induced
     drag from a span efficiency of the planform (on a wing with 6.6 deg of washout and a waist near the tip, 0.94 where
-    the vortex lattice found 0.60 and this 0.62; .scratch/induced-2026-12-28).
+    the vortex lattice found 0.60 and this 0.62).
 
     With `lift` [N] (both halves, each in its own plane), the drag at that lift: the lifting line's circulation is
     affine in its angle of attack, so its lift is too and its drag quadratic, and the angle at which its lift is `lift`

@@ -725,4 +725,4 @@ def test_hands_off_summary_counts_the_flights_that_stayed():
     assert h.summary({k: state for k in h.STATES} | {"mix": dict(elevator=2.0)})["mix"] == dict(elevator=2.0)
     saved = json.loads((ROOT / "designs" / "feather.hands_off.json").read_text())
     perf = json.loads((ROOT / "designs" / "feather.performance.json").read_text())
-    assert set(saved) == {*h.STATES, "mix"} and saved["glide"]["speed"] == pytest.approx(perf["speed"], rel=0.02)  # Of this design, not of another
+    assert set(saved) == {*h.STATES, "mix", "first"} and saved["glide"]["speed"] == pytest.approx(perf["speed"], rel=0.02)  # Of this design, not of another

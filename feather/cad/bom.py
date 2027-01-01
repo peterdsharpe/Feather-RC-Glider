@@ -235,7 +235,7 @@ def stock_to_buy(params, parts) -> list[dict]:
         (long, apart), n = (sequence.trial_joint(params)[k] for k in ("long", "apart")), sum(copies(p) for p in plates) + 1  # And the trial joint's
         w_all = max(w, long)
         out.append((f"{plates[0].material} plate, {plates[0].thickness:g} mm" + (" or 3/16 in" if plates[0].thickness == 5 else "") + ", T651 as good, no other alloy", f"{np.ceil((w_all + 10) / 10) * 10:.0f} x {np.ceil(_with_spare(n) * (h + 3) / 10) * 10:.0f}",
-                    f"brace and dummy: {n - 1} strips {w:.0f} x {h:.0f}; trial joint: one {long:.0f} x {h:.0f}", 1))
+                    f"brace and dummy: {n - 1} strips {np.ceil(w):.0f} x {np.ceil(h):.0f}; trial joint: one {np.ceil(long):.0f} x {np.ceil(h):.0f}", 1))
         root = builtup.station(params, 0.0)
         out.append((f"hardwood strip, {root.cap_width:.0f} x {np.ceil(apart):.0f} mm, spruce", "300 long", f"the trial joint: 2 of {trial:.0f}, planed to {apart:.2f} high", 1))
     films = covers([p for p in flat if p.group == "film"])
@@ -311,7 +311,7 @@ def tools(params) -> list[dict]:
            ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
            ("weights, 10 to 200 g", "the servos' push, the tail's and the trials' loads; for the root joint's, water in a bag", "a set"),
            ("multimeter, to 1 A", "the brick's current", "one"),
-           ("transmitter that binds to the brick (its listing has the protocol)", "V-tail mix, sub-trim, failsafe; the range check", "one"),
+           ("transmitter that binds to the brick: sold for DSMX/DSM2, S-FHSS, FrSky or AFHDS, as ordered", "V-tail mix, sub-trim, failsafe; the range check", "one"),
            ("charger for one LiPo cell, with its plug", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),
            ("hobby knife and spare blades", "sheets, tape, film, the prints' whiskers", "one"),
            ("soldering iron, fine tip", "the motor's leads", "one")]

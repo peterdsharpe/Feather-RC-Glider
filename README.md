@@ -34,8 +34,8 @@ printed.
 
 Small RC gliders are usually thrown, or spun by a wing tip and released. Such a discus launch goes high, but it
 loads the airframe to about 30 g, and that costs weight. With a motor, no part has to survive a launch. The
-motor comes with Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick): one board
-with a receiver, a speed controller, and two servos.
+motor comes with Buzzard Models' [4gram 1S PRO-BRICK](https://www.buzzardmodels.com/4gram1spro-brick): the motor, and
+one board with a receiver, a speed controller, and two servos (the Crossover-RX MXL-RX62E, here “the brick”).
 
 ## What it is optimized for
 
@@ -60,8 +60,8 @@ Key design constraints (`Settings` in
 [feather/design.py](feather/design.py)):
 
 - **Glide:** a glide ratio of at least 6 from 0.9 to 2 times the speed of least sink, and in the turn.
-- **Handling:** it is to fly with the sticks held, so that the pilot can look for thermals. The static margin is at least
-  18%; the airplane comes back to its trimmed speed; a bank left alone fades; a wag of the tail dies out within a swing;
+- **Handling:** it is to fly with the sticks held, so that the pilot can look for thermals. The static margin was held at
+  16%; the airplane comes back to its trimmed speed; a bank left alone fades, except close to the stall; a wag of the tail dies out within a swing;
   rudder hardly moves the nose up or down; and the stall starts inboard in straight flight. These limits cost about
   9 mm/s of sink in the glide and 16 mm/s in the turn.
 - **Climb:** at least 1.5 m/s, and 300 m from one charge at full throttle.
@@ -89,8 +89,8 @@ Key design constraints (`Settings` in
 | Servos | Their force is not published. Each must push 30 g over 6.7 mm; that is at least 1.5 times the computed load | Hang the weight on them before building anything |
 | Root joint | The strength of its glue is an estimate | Load a trial joint until it breaks |
 | Wing twist in a dive | It diverges at 12.4 m/s, just above the 12.1 m/s asked. With balsa 25% softer, and the lift 3% of the chord farther forward, that is 8.4 m/s: so never faster than 6.9 m/s | Measure the finished D-box in twist |
-| Balance | How much margin is left at a CG depends on the model. Where the optimizer put it, 109 mm behind the root's leading edge, a newer AeroSandbox leaves 3 to 5% at 3.6 to 4.7 m/s; at 100 mm, where the design has it, at least 8% | Balance it at 100 mm; later, move the CG aft in small steps |
-| Flying by itself | In the simulator, with the sticks held for a minute in a wind of 2 m/s, it kept a glide at 3 m/s and a climb at 60% throttle in 24 of 24 flights, and a 25° turn in 21. In 4 m/s it kept the climb in 22, the glide in 16, and the turn in 1. At full throttle it goes out of control, and at its least sink gusts stall it | Trim for 3 m/s in wind, and climb at 60% |
+| Balance | How much margin is left at a CG depends on the model. Where the optimizer put it, 109 mm behind the root's leading edge, a newer AeroSandbox leaves 3 to 5% at 3.6 to 4.7 m/s; at 100 mm, where the design has it, at least 8% in ordinary air. In very smooth air the older one gives 4% at worst | Balance it at 100 mm; later, move the CG aft in small steps |
+| Flying by itself | In the simulator, with the sticks held for a minute in a wind of 2 m/s, it kept a glide at 3 m/s and a climb at 60% throttle, each with a trim of its own, in 24 of 24 flights, and a 25° turn in 21. In 4 m/s it kept the climb in 22, the glide in 16, and the turn in 1. At full throttle it goes out of control, and at its least sink gusts stall it | Trim for 3 m/s in wind, and climb at 60% |
 | Weight | 5 g more costs 4 mm/s of sink. One weighed wing of this size came out twice as heavy as the sum of its parts; that would cost 13 mm/s | Weigh every part |
 | Motor heat, tail flutter, and landing loads | Mostly not computed | Climb in short bursts, and dive in small steps |
 
