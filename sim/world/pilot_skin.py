@@ -141,6 +141,19 @@ def framed(model, sheet, picture, camera, person, stand, head):
     return mask[q[:, 1], q[:, 0]] / np.float32(255)
 
 
+# His brows, by the photos: the middle line of each from its inner end outward, half its breadth, and which way its hairs grow there [degrees from outward up]
+BROW = np.array([(222, 102.1, 3.6, 62), (215, 100.2, 5.2, 46), (204, 97.2, 5.9, 26), (190, 94.4, 6.0, 13), (173, 91.8, 5.6, 5), (156, 90.4, 4.9, -4), (141, 92.0, 4.0, -13), (127, 96.2, 2.8, -24), (112, 102.2, 1.4, -30)], float)
+
+
+def about_his_brows(more):
+    """The area of both of them, and by `more` round them."""
+    out = np.zeros((SIDE, SIDE), np.float32)
+    for x, y, r, _ in BROW:
+        for s in (-1, 1):
+            cv2.circle(out, (int((240 + s * (240 - x)) * UNIT), int(y * UNIT)), int((r + more) * UNIT), 1, -1)
+    return blurred(cv2.morphologyEx(out, cv2.MORPH_CLOSE, np.ones((61, 61))), 1.5 * UNIT)
+
+
 def through_his_lenses(sheet, photos):
     """His brows and what is round his eyes, from all photos at once: the median of those on which no rim hides a place, which leaves out what the lenses mirror. And where that is."""
     i = np.where(LENSES[sheet.on] > 0.02)[0]
@@ -160,13 +173,14 @@ def through_his_lenses(sheet, photos):
     with np.errstate(all="ignore"):
         order = np.argsort(np.where(np.isfinite(all_[..., 0]), light(np.nan_to_num(all_)), np.inf), 0)
     a = np.zeros((len(i), 3), np.float32)  # By how light they are the middle three
+    which = 0.5 - 0.36 * about_his_brows(1.5)[sheet.on][i]  # Of his brows a darker one: the lenses only ever make them lighter
     for k in (-1, 0, 1):
-        pick = np.clip((count - 1) // 2 + k * (count > 3), 0, None)
+        pick = np.clip(np.round((count - 1) * which).astype(int) + k * (count > 3), 0, np.maximum(count - 1, 0))
         a += np.nan_to_num(all_[order[pick, np.arange(len(i))], np.arange(len(i))]) / 3
     color, weight = np.zeros((len(sheet.y), 3), np.float32), np.zeros(len(sheet.y), np.float32)
     color[i], weight[i] = a * (tone / much)[:, None], np.clip((count - 1.5) / 2, 0, 1)
     color, weight = sheet.picture(color), sheet.picture(weight)
-    return blurred(color * weight[..., None], 3) / np.maximum(blurred(weight, 3), 0.05)[..., None], weight * LENSES
+    return blurred(color * weight[..., None], 2) / np.maximum(blurred(weight, 2), 0.05)[..., None], weight * LENSES
 
 
 def harmonics(n):
@@ -243,8 +257,6 @@ def together(sheet, photos):
     return melted(bands), np.clip(weight * 4, 0, 1)
 
 
-# His brows by that median: the middle line of each from its inner end outward, half its breadth, and which way its hairs grow there [degrees from outward up]
-BROW = np.array([(222, 102.1, 3.6, 62), (215, 100.2, 5.2, 46), (204, 97.2, 5.9, 26), (190, 94.4, 6.0, 13), (173, 91.8, 5.6, 5), (156, 90.4, 4.9, -4), (141, 92.0, 4.0, -13), (127, 96.2, 2.8, -24), (112, 102.2, 1.4, -30)], float)
 
 
 def brows_and_lids(a, lids):
@@ -279,7 +291,7 @@ def brows_and_lids(a, lids):
     aside = np.abs(x - 240)
     hump = lambda a, middle, wide: np.exp(-(((a - middle) / wide) ** 2))
     dense = 0.95 * hump(y, 236, 11) * step(-aside, -66, -46) + 0.9 * hump(aside, 62, 9) * hump(y, 262, 26) + 0.9 * hump(y, 309, 8) * step(-aside, -44, -20)
-    dense = np.maximum(dense, (0.62 * step(y, 285, 325) + 0.50 * step(aside, 60, 110) * step(y, 225 + 0.1 * aside, 300)) * step(-aside, -142, -112))
+    dense = np.maximum(dense, (0.62 * step(y, 285, 325) + 0.50 * step(aside, 60, 110) * step(y, 225 + 0.1 * aside, 300)) * step(-aside, -142, -112)) * step(-y, -349, -322)
     take = (rng.random(len(x)) < dense) & (LIPS[(y * UNIT).astype(int), (x * UNIT).astype(int)] < 0.25)
     for cx, cy, a_ in zip(x[take], y[take], aside[take]):
         way, long = np.radians(rng.normal(0, 16)) + np.sign(cx - 240) * np.radians(8 + 0.18 * a_) * (cy < 290), rng.uniform(1.2, 3.4)
@@ -290,10 +302,10 @@ def brows_and_lids(a, lids):
     hairs = cv2.resize(hairs, (SIDE, SIDE // 3), interpolation=cv2.INTER_AREA).astype(np.float32) / 255
     cover = np.zeros((SIDE, SIDE), np.float32)
     cover[: len(hairs)] = np.clip(hairs * 1.25, 0, 1)
-    shade = np.clip(0.84 * blurred(near, 1.8 * UNIT), 0, 1)[..., None]
+    shade = np.clip(0.25 * blurred(near, 1.8 * UNIT), 0, 1)[..., None]
     dark = np.array([0.014, 0.010, 0.008], np.float32)
     a = a * (1 - shade) + shade * np.array([0.055, 0.038, 0.030], np.float32)
-    a = a * (1 - 0.92 * cover[..., None]) + 0.92 * cover[..., None] * dark
+    a = a * (1 - 0.6 * cover[..., None]) + 0.6 * cover[..., None] * dark
     edge = np.zeros((SIDE, SIDE), np.float32)
     for line in lids:
         cv2.polylines(edge, [np.round(line * 8).astype(np.int32)], False, 1, int(1.2 * UNIT), cv2.LINE_AA, 3)
@@ -301,8 +313,9 @@ def brows_and_lids(a, lids):
     return a * (1 - edge) + edge * np.array([0.055, 0.032, 0.026], np.float32)
 
 
-def mended(a, cover, inside):
+def mended(a, cover, inside, k=None):
     """The picture as the calm face wants it."""
+    k = dict(color=1, gloss=0.2, folds=1, nose=1, sides=1, beard=1, edge=1, tone=1) | (k or {})
     rng = np.random.default_rng(5)
     grain = lambda x, y=0: (lambda g: g / g.std())(cv2.GaussianBlur(rng.normal(size=(SIDE, SIDE)).astype(np.float32), (0, 0), sigmaX=x, sigmaY=y or x))
     aside = np.abs(X - 240)
@@ -324,7 +337,7 @@ def mended(a, cover, inside):
     r, b = low[..., 0] / low[..., 1], low[..., 1] / low[..., 2]
     fix = np.stack([np.clip(r, 1.28, 1.72) / r, np.ones_like(r), b / np.clip(b, 1.12, 1.42)], 2)
     fix /= (light(low * fix) / light(low))[..., None]
-    a = a * (fix * (1 - near_mouth) + near_mouth)
+    a = a * (1 + k['color'] * (fix * (1 - near_mouth) + near_mouth - 1))
     skin = np.median(a[(aside < 100) & ((Y < 85) & (Y > 45) | (Y > 190) & (Y < 240) & (aside > 60))], 0)
     # The neck: one tone, into which the stubble's fades down; the ears: one tone, with half of their own shading
     neck, fading = step(Y, 322, 346)[..., None], step(-Y, -400, -345)[..., None]
@@ -336,44 +349,42 @@ def mended(a, cover, inside):
     ear = blurred((aside > 190) & (Y > 150) & (Y < 262), 10)[..., None]
     a = a * (1 - ear) + skin * np.array([1.0, 0.84, 0.80]) * (0.55 + 0.45 * np.clip(light(a) / light(skin), 0.3, 1.3))[..., None] * ear
     # The photos' gloss: no broad tone much brighter than the skin round it
-    a = a / np.clip(light(blurred(a, 20)) / np.maximum(light(blurred(a, 110)) * 1.10, 1e-3), 1, 3)[..., None]
-    a = a / np.maximum(light(blurred(a, 8)) / (light(skin) * 1.12), 1)[..., None]
+    a = a / np.clip(light(blurred(a, 20)) / np.maximum(light(blurred(a, 110)) * 1.10, 1e-3), 1, 3)[..., None] ** k['gloss']
+    a = a / np.maximum(light(blurred(a, 8)) / (light(skin) * 1.12), 1)[..., None] ** k['gloss']
     # What is left of the laugh's folds beside nose and mouth and under the eyes
     folds = 0.8 * both([(140, 215), (174, 180), (198, 196), (190, 236), (168, 262), (160, 305), (134, 300)], 9) + 0.6 * both([(118, 150), (205, 150), (190, 190), (130, 190)], 8)
-    a = a * (1 + np.clip(folds, 0, 1)[..., None] * (np.clip(blurred(a, 50) / np.maximum(blurred(a, 6), 1e-3), 0.6, 1.8) - 1))
+    a = a * (1 + k['folds'] * np.clip(folds, 0, 1)[..., None] * (np.clip(blurred(a, 50) / np.maximum(blurred(a, 6), 1e-3), 0.6, 1.8) - 1))
     # The creases about his nose are in its shape, not in its skin
     nose = both([(184, 202), (203, 174), (240, 192), (240, 238), (210, 244), (184, 238)], 7)
     even = filled(a, (1 - np.clip(nose * 1.2, 0, 1)) * (light(a) > 0.2))
-    a = a * (1 + nose[..., None] * (np.clip((0.6 * blurred(even, 25) + 0.4 * blurred(a, 40)) / np.maximum(blurred(a, 4), 1e-3), 0.5, 2.5) - 1))
+    a = a * (1 + k['nose'] * nose[..., None] * (np.clip((0.6 * blurred(even, 25) + 0.4 * blurred(a, 40)) / np.maximum(blurred(a, 4), 1e-3), 0.5, 2.5) - 1))
     # The same broad tones left and right: what differs is the photos' light
     hair = blurred(light(blurred(a, 12)) < 0.45 * light(skin), 10)[..., None]
     hair, low = np.maximum(hair, hair[:, ::-1]), blurred(a, 22)
-    a = a * (1 + (np.clip(0.5 * (low + low[:, ::-1]) / np.maximum(low, 1e-3), 0.6, 1.6) - 1) * (1 - np.clip(1.5 * hair, 0, 1)))
+    a = a * (1 + k['sides'] * (np.clip(0.5 * (low + low[:, ::-1]) / np.maximum(low, 1e-3), 0.6, 1.6) - 1) * (1 - np.clip(1.5 * hair, 0, 1)))
     a = a * (1 + (0.025 * grain(1.6) + 0.02 * grain(9)) * (1 - t[..., 0] * (1 - neck[..., 0])))[..., None]  # Gaps have grain too
     a = (a * (SKIN / skin)).astype(np.float32)
-    # Where his brows are drawn anew, skin alone; and no dark tones about the eyes but what his glasses' photos agree on
-    brow = np.zeros((SIDE, SIDE), np.float32)
-    for x, y, r, _ in BROW:
+    # His glasses throw the same thin shadows in all photos: where they lie, the skin beside them
+    line = np.zeros((SIDE, SIDE), np.uint8)
+    for q, wide in (([(119, 114), (120, 133), (125, 152), (133, 171), (148, 189), (172, 198), (192, 194), (207, 178), (219, 156), (227, 134), (226, 124)], 7), ([(213, 139), (214, 147)], 9), ([(60, 139), (121, 137)], 6)):
         for s in (-1, 1):
-            cv2.circle(brow, (int((240 + s * (240 - x)) * UNIT), int(y * UNIT)), int((r + 6) * UNIT), 1, -1)
-    for x, y in ((122, 110), (116, 118), (112, 108)):  # And what the rims have left beside their ends
-        for s in (-1, 1):
-            cv2.circle(brow, (int((240 + s * (240 - x)) * UNIT), int(y * UNIT)), int(8 * UNIT), 1, -1)
-    brow = blurred(cv2.morphologyEx(brow, cv2.MORPH_CLOSE, np.ones((61, 61))), 1.5 * UNIT)
-    a = a * (1 - brow[..., None]) + blurred(filled(a, (brow < 0.05) * (light(a) > 0.26)), 2 * UNIT) * brow[..., None]
+            cv2.polylines(line, [np.round(np.array([(240 + s * (240 - x), y) for x, y in q]) * UNIT).astype(np.int32)], False, 255, int(wide * UNIT), cv2.LINE_AA)
+    brow = about_his_brows(4)
+    line = blurred(line / 255, 0.8 * UNIT) * (1 - about_his_brows(0))
+    a = a * (1 - line[..., None]) + blurred(filled(a, line < 0.02), 1.5 * UNIT) * (1 + 0.02 * grain(1.6) + 0.015 * grain(5))[..., None] * line[..., None]
     # The stubble's hairs are gray brown in any light, not golden
     low = blurred(a, 2.2 * UNIT)
     clear = (light(a) / np.maximum(light(low), 1e-3))[..., None]
-    beard = (np.clip(BEARD * 1.4 + np.clip((aside - 120) / 20, 0, 1) * (Y > 200) * step(-Y, -350, -325), 0, 1) * (1 - np.clip(1.4 * LIPS, 0, 1)) * np.clip((Y - 195) / 20, 0, 1))[..., None]
+    beard = (np.clip(BEARD * 1.4 + np.clip((aside - 120) / 20, 0, 1) * (Y > 200) * step(-Y, -350, -325), 0, 1) * (1 - np.clip(1.4 * LIPS, 0, 1)) * np.clip((Y - 195) / 20, 0, 1))[..., None] * k['beard']
     a = a * (1 - beard) + beard * low * np.clip(clear, 0.25, 1.5) ** np.array([1.10, 1.0, 0.88], np.float32) * np.array([0.76, 0.84, 0.92], np.float32)
     # No trace of the lenses' edges
-    edge = np.clip(6 * blurred(np.abs(blurred(LENSES, 1.5 * UNIT) - 0.5) < 0.47, 1.5 * UNIT), 0, 1)[..., None] * (1 - beard) * (1 - np.clip(8 * blurred(brow, 4), 0, 1))[..., None] * (Y > 60)[..., None] * (1 - np.clip(1.5 * hair, 0, 1))
+    edge = np.clip(6 * blurred(np.abs(blurred(LENSES, 1.5 * UNIT) - 0.5) < 0.47, 1.5 * UNIT), 0, 1)[..., None] * (1 - beard) * (1 - np.clip(8 * blurred(brow, 4), 0, 1))[..., None] * (Y > 60)[..., None] * (1 - np.clip(1.5 * hair, 0, 1)) * k['edge']
     a = a * (1 - edge) + edge * blurred(a, 5 * UNIT) * (1 + 0.02 * grain(1.6) + 0.015 * grain(5))[..., None]
     # Nor is skin red where his hair begins over it
     l = light(a)[..., None]
     dark = np.clip(1 - l / (0.8 * light(SKIN)), 0, 1)
     edge = (np.clip(np.maximum((104 - Y) / 20, (aside - 125) / 15), 0, 1) * (Y < 215) * (1 - np.clip(8 * blurred(brow, 4), 0, 1)))[..., None] * 0.9
-    edge = np.maximum(edge, 0.75 * blurred(LENSES, 4 * UNIT)[..., None])  # And none about his eyes
+    edge = k['tone'] * np.maximum(edge, 0.75 * blurred(LENSES, 4 * UNIT)[..., None])  # And none about his eyes
     tone = SKIN / light(SKIN) * (1 - dark) + np.array([1.10, 0.99, 0.90], np.float32) * dark
     a = a * (1 - edge) + edge * l * tone
     # Within the lips, where teeth were, their own red goes on, with its fine furrows
