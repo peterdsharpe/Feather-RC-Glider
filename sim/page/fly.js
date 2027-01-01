@@ -54,55 +54,63 @@
     return out;
   }
 
-  // Everything the simulator needs, by name: bytes, pictures decoded, and the module compiled; each as soon as it is here. `tell(share, what)` as it goes
-  async function load(tell, ended) {
-    const waiting = new Map(), files = new Map(), cache = await kept(), unpacked = [];
+  // Everything the simulator needs, each file on its way at once: `files` is a Map of names to promises of bytes, of pictures decoded, and of the module
+  // compiled; `code` is fulfilled when the page's scripts have run, and `all` when nothing is missing. It is rejected with the first that failed, or once
+  // `ended()`, and so are then all that are still to come. `tell(share, what)` as they arrive
+  function load(tell, ended) {
+    const waiting = new Map(), files = new Map(), jobs = new Map(), nameOf = p => p[0].replace(/\.pack$/, '.bin').replace(/\.gz$/, '');
     window.FEATHER_SIM = { put: (name, part, text) => waiting.set(`${name}/${part}`, text) };
-    const code = have.parts.filter(p => CODE[p[0]] && !window[CODE[p[0]]]).map(p => [p, script(`${p[0]}.js`, p[3])]), reader = Promise.all(code.filter(([p]) => p[0] === 'unpack').map(c => c[1]));
+    const code = have.parts.filter(p => CODE[p[0]] && !window[CODE[p[0]]]).map(p => [p, script(`${p[0]}.js`, p[3])]);
+    for (const p of have.parts.filter(p => !CODE[p[0]])) {
+      const file = new Promise((done, failed) => jobs.set(p, { done, failed }));
+      file.catch(() => {}); // Heard by who waits for it, and by `all`
+      files.set(nameOf(p), file);
+    }
     const unpack = async (name, blob) => {
-      if (/\.(jpg|png|webp|avif)$/.test(name)) return files.set(name, await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }));
-      if (name.endsWith('.wasm.gz')) return files.set(name.slice(0, -3), await WebAssembly.compile(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()));
+      if (/\.(jpg|png|webp|avif)$/.test(name)) return createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      if (name.endsWith('.wasm.gz')) return WebAssembly.compile(await new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (!name.endsWith('.pack')) return files.set(name, bytes);
-      await reader;
-      files.set(name.replace(/pack$/, 'bin'), await window.featherUnpack(name, bytes));
+      if (!name.endsWith('.pack')) return bytes;
+      await Promise.all(code.map(c => c[1]));
+      return window.featherUnpack(name, bytes);
     };
-    const ready = (name, blob) => { const done = unpack(name, blob); done.catch(() => {}); unpacked.push(done); }; // Heard below
     const arrived = async p => {
       const [name, , scripts] = p, pieces = [];
       for (let k = 0; k < scripts; k++) { pieces.push(await bytesOf(waiting.get(`${name}/${k}`))); waiting.delete(`${name}/${k}`); }
-      const blob = new Blob(pieces);
-      cache.keep(p, blob);
-      ready(name, blob);
+      return new Blob(pieces);
     };
-    const news = (await Promise.all(have.parts.filter(p => !CODE[p[0]]).map(async p => {
-      const blob = cache.here.has(p[0]) && await cache.of(p), here = blob && blob.size === p[1];
-      if (here) ready(p[0], blob);
-      return here ? null : p;
-    }))).filter(Boolean);
-    const all = [...news, ...code.map(c => c[0])].reduce((sum, p) => sum + p[1], 0), missing = new Map(news.map(p => [p, p[2]]));
-    const scripts = news.flatMap(p => Array.from({ length: p[2] }, (_, k) => [p, k]));
-    let got = 0;
-    const more = bytes => { got += bytes; tell(Math.min(1, got / all), all > 1e6 ? `${f(got / 1e6, 0)} of ${f(all / 1e6, 0)} MB` : 'Unpacking'); };
-    const next = async () => {
-      for (let s; !ended() && (s = scripts.shift());) {
-        const [p, k] = s, [name, bytes, count, mark] = p;
-        await script(count > 1 ? `${name}.${k}.js` : `${name}.js`, mark);
-        missing.set(p, missing.get(p) - 1);
-        if (!missing.get(p)) await arrived(p); // Each file as soon as all of it is here
-        more(bytes / count);
-      }
+    const run = async () => {
+      const cache = await kept(), ready = (p, blob) => unpack(p[0], blob).then(jobs.get(p).done, jobs.get(p).failed);
+      const had = await Promise.all([...jobs.keys()].map(async p => [p, cache.here.has(p[0]) && await cache.of(p)])), here = ([p, blob]) => blob && blob.size === p[1];
+      had.filter(here).sort((a, b) => b[0][1] - a[0][1]).forEach(q => ready(...q)); // The largest first, as they share the processor
+      const news = had.filter(q => !here(q)).map(q => q[0]);
+      const bytes = [...news, ...code.map(c => c[0])].reduce((sum, p) => sum + p[1], 0), missing = new Map(news.map(p => [p, p[2]]));
+      const scripts = news.flatMap(p => Array.from({ length: p[2] }, (_, k) => [p, k]));
+      let got = 0;
+      const more = n => { got += n; tell(got < bytes - 1 ? got / bytes : 1, `${f(got / 1e6, 0)} of ${f(bytes / 1e6, 0)} MB`); };
+      const next = async () => {
+        for (let s; !ended() && (s = scripts.shift());) {
+          const [p, k] = s, [name, bytes, count, mark] = p;
+          await script(count > 1 ? `${name}.${k}.js` : `${name}.js`, mark);
+          missing.set(p, missing.get(p) - 1);
+          if (!missing.get(p)) { // Each file as soon as all of it is here
+            const blob = await arrived(p);
+            cache.keep(p, blob);
+            ready(p, blob);
+          }
+          more(bytes / count);
+        }
+      };
+      await Promise.all([...code.map(([p, done]) => done.then(() => more(p[1]))), ...Array.from({ length: AT_ONCE }, next)]);
+      if (ended()) throw 'stopped';
+      performance.mark('feather loaded');
+      await Promise.all(files.values());
+      performance.mark('feather unpacked');
+      cache.old();
     };
-    await Promise.all([...code.map(([p, run]) => run.then(() => more(p[1]))), ...Array.from({ length: AT_ONCE }, next)]);
-    if (ended()) return null;
-    tell(1, 'Unpacking');
-    performance.mark('feather loaded');
-    await Promise.all(unpacked);
-    window.featherUnpack.end();
-    cache.old();
-    delete window.FEATHER_SIM;
-    performance.mark('feather unpacked');
-    return files;
+    const all = run();
+    all.catch(e => jobs.forEach(job => job.failed(e))).then(() => { if (window.featherUnpack) window.featherUnpack.end(); delete window.FEATHER_SIM; });
+    return { files, all, code: Promise.all(code.map(c => c[1])) };
   }
 
   TABS.fly = el => {
@@ -154,14 +162,19 @@
       viewer.stays = true; // Not drawn anew by a change of the window's size, while it loads
       try {
         performance.mark('feather start');
-        const files = await load((share, what) => { bar.value = share; say.textContent = what; }, () => gone);
-        if (!files || gone) return;
-        say.textContent = 'Building the valley';
-        await new Promise(requestAnimationFrame);
-        await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back, tell: share => { bar.value = share; } });
+        navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }).catch(() => {}); // Awake by when the module asks
+        let share = [1, 0], failed = false; // Of the files, and of what is made of them meanwhile
+        const show = what => { bar.value = share[0] < 1 ? (2 * share[0] + share[1]) / 3 : share[1]; say.textContent = share[0] < 1 ? what : 'Building the valley'; };
+        const { files, all, code } = load((loaded, what) => { share[0] = loaded; show(what); }, () => gone);
+        all.catch(() => { failed = true; });
+        const begin = async () => {
+          await code;
+          if (!gone) await window.FeatherSimulator.start(box, { files, design: d, kit, ended: back, gone: () => gone || failed, tell: made => { share[1] = made; show(say.textContent); } });
+        };
+        await Promise.all([all, begin()]); // Whichever fails first
       } catch (e) {
-        console.error(e);
         if (gone) return;
+        console.error(e);
         if (/^(lost|picture): /.test(String(e))) back(null, null, String(e));
         else if (start && /adapter/i.test(String(e))) back('The graphics driver stopped, and the browser now offers no graphics card. Close all of its windows, open it again, and start once more.');
         else back(`${/adapter|WebGPU/i.test(String(e)) ? `${NEEDS} It said: ` : 'It could not start: '}${String((e && e.message) || e)}`);

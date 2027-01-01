@@ -1,7 +1,7 @@
 //! A packed file: how long it was, then its parts one after another, each as a head of numbers and its own stream.
 
 use crate::coder::{Coder, Reader, Writer};
-use crate::{corners::corners, cover::cover, heights::heights, planes::planes, rows::rows, text::text, trees::trees};
+use crate::{corners::corners, cover::cover, heights::{heights, Tolerance}, planes::planes, rows::rows, text::text, trees::trees};
 
 /// What a part of a file holds. The bytes are as in the file before it was packed, little endian.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,7 +13,7 @@ pub enum Part {
     /// A mesh's triangles, how many, each three u32.
     Corners(usize),
     /// Rows of u16, so many a side; and how far off each may be.
-    Heights(usize, usize),
+    Heights(usize, Tolerance),
     /// Planes of i16, so many a side, and how many.
     Planes(usize, usize),
     /// Four bytes to a cell, so many cells a side: what covers it, and three distances.
@@ -104,7 +104,7 @@ impl Part {
                 (1, [*width, *count, columns.len()].into_iter().chain(columns).collect())
             }
             Part::Corners(n) => (2, vec![*n]),
-            Part::Heights(n, off) => (3, vec![*n, *off]),
+            Part::Heights(n, t) => (3, vec![*n, t.flat as usize, t.slope as usize, t.steep as usize]),
             Part::Planes(n, count) => (4, vec![*n, *count]),
             Part::Cover(n) => (5, vec![*n]),
             Part::Trees(n) => (6, vec![*n]),
@@ -128,7 +128,7 @@ impl Part {
                 Part::Table(width, count, columns.collect::<Option<_>>()?)
             }
             2 => Part::Corners(number()?),
-            3 => Part::Heights(number()?, number()?),
+            3 => Part::Heights(number()?, Tolerance { flat: number()? as u16, slope: number()? as u16, steep: number()? as u16 }),
             4 => Part::Planes(number()?, number()?),
             5 => Part::Cover(number()?),
             6 => Part::Trees(number()?),
@@ -159,7 +159,7 @@ impl Part {
                 }
             }
             Part::Corners(_) => each(bytes, |b| u32::from_le_bytes(b), |v| v.to_le_bytes(), |v| corners(c, v)),
-            Part::Heights(n, off) => each(bytes, |b| u16::from_le_bytes(b), |v| v.to_le_bytes(), |v| heights(c, *n, *off as u16, v)),
+            Part::Heights(n, tolerance) => each(bytes, |b| u16::from_le_bytes(b), |v| v.to_le_bytes(), |v| heights(c, *n, *tolerance, v)),
             Part::Planes(n, _) => each(bytes, |b| i16::from_le_bytes(b) as i32, |v| (v as i16).to_le_bytes(), |v| planes(c, *n, v)),
             Part::Cover(n) => {
                 for k in 0..4 {

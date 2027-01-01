@@ -466,7 +466,10 @@ dependencies = [
  "bytemuck",
  "flight",
  "glam",
+ "js-sys",
  "naga",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
 ]

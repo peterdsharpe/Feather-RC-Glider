@@ -19,7 +19,7 @@ try {
     const bytes = new Uint8Array(await answer.arrayBuffer());
     return name.endsWith('.pack') ? featherUnpack(name, bytes) : bytes;
   };
-  const files = new Map(await Promise.all(list.map(async name => [name.replace(/pack$/, 'bin'), await load(name)])));
+  const files = new Map(list.map(name => [name.replace(/pack$/, 'bin'), load(name)]));
   await wasm_bindgen({ module_or_path: '/dist/app_bg.wasm' });
   const { Simulator } = wasm_bindgen;
   window.told = [];

@@ -1,6 +1,11 @@
 //! What is in each of the simulator's files, by its name: as the Python that writes it says.
 
 use crate::file::{packed, Column, Kind::{self, *}, Part};
+use crate::heights::Tolerance;
+
+/// How far off the land's heights may be, where it is flat and on slopes of more than `STEEP`, from the square where one lands to the far mountains [m].
+const HEIGHTS: [(f32, f32); 4] = [(0.009, 0.014), (0.04, 0.09), (0.18, 0.38), (0.43, 0.93)];
+const STEEP: f32 = 0.3;
 
 /// Packs a file `<name>.bin`, and gives what will come back of it too. None if its bytes are not what its name says.
 pub fn pack(name: &str, bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
@@ -24,8 +29,12 @@ pub fn pack(name: &str, bytes: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
             parts.extend([Part::Text(100), table(cards, 42, (bytes.len() - cards) / 42, &[(0, 18, I16), (36, 6, U8)])?]);
             parts
         }
-        // Everywhere within 1.5 cm where one lands, 7.5 cm farther out, and 0.3 and 0.8 m on the mountains
-        "world-heights-0" | "world-heights-1" | "world-heights-2" | "world-heights-3" => vec![Part::Text(16), Part::Heights(number(0)?, [1, 1, 6, 16][name.as_bytes()[14] as usize - 48])],
+        "world-heights-0" | "world-heights-1" | "world-heights-2" | "world-heights-3" => {
+            let [half, step] = [1, 2].map(|i| number(i).map_or(0.0, |v| f32::from_bits(v as u32)));
+            let (cells, (flat, slope)) = (number(0)?, HEIGHTS[name.as_bytes()[14] as usize - 48]);
+            let steps = |off: f32| (off / step - 0.5).max(0.0) as u16; // The step has taken half of one already
+            vec![Part::Text(16), Part::Heights(cells, Tolerance { flat: steps(flat), slope: steps(slope), steep: (STEEP * 4.0 * half / cells as f32 / step) as u16 })]
+        }
         "world-cover" => vec![Part::Cover((bytes.len() / 4).isqrt())],
         "world-stones" => vec![table(0, 16, bytes.len() / 16, &[(0, 2, F32), (8, 1, F32), (12, 1, F32)])?],
         "plants-trees" => vec![Part::Trees(number(0)?)],
@@ -113,14 +122,14 @@ mod tests {
 
     #[test]
     fn heights_stay_within_their_tolerance_and_smooth_ones_smooth() {
-        for (layer, off) in [(0, 1), (2, 6)] {
+        for (layer, step, off) in [(0, 0.0055f32, 2), (2, 0.05, 7)] {
             let (n, mut seed) = (192usize, 3);
             let height = |i: usize, noise: u32| {
                 let (x, y) = ((i % n) as f64 / 30.0, (i / n) as f64 / 40.0);
                 (20000.0 + 4000.0 * x.sin() * y.cos()) as u16 + if i % n > 100 { (noise % 200) as u16 } else { 0 }
             };
             let all: Vec<u16> = (0..n * n).map(|i| height(i, dice(&mut seed))).collect();
-            let file = [vec![n as u8, 0, 0, 0], vec![0; 12], all.iter().flat_map(|v| v.to_le_bytes()).collect()].concat();
+            let file = [vec![n as u8, 0, 0, 0], 50f32.to_le_bytes().to_vec(), step.to_le_bytes().to_vec(), vec![0; 4], all.iter().flat_map(|v| v.to_le_bytes()).collect()].concat();
             let name = format!("world-heights-{layer}");
             same(&name, &file);
             let back = unpack(&pack(&name, &file).expect("heights").0).expect("heights");

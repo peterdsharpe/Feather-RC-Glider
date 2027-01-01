@@ -2,16 +2,16 @@
 
 use std::{
     collections::VecDeque,
-    rc::Rc,
+    pin::Pin,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
         Arc, Mutex, PoisonError,
     },
 };
 
-use flight::{air::Atmosphere, airplane, ground, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
+use flight::{air::Atmosphere, airplane, Airplane, Controls, FlatGround, Ground, Launch, Telemetry, Weather};
 use glam::DVec3;
-use render::{gpu::Gpu, probe, scene, Assets, Level, Quality, Renderer, Scene};
+use render::{gpu::Gpu, probe, scene, Assets, Level, Quality, Renderer, Scene, Tell};
 use wasm_bindgen::prelude::*;
 
 use crate::{
@@ -98,30 +98,20 @@ fn error(e: impl std::fmt::Display) -> JsValue {
 
 #[wasm_bindgen]
 impl Simulator {
-    /// `assets`: a Map of names to Uint8Arrays and, of pictures, ImageBitmaps; `most` and `own`: as for `hold_pace`, which goes on from the start;
-    /// `small`: little memory for textures, as in a phone. The land's pictures stay as fine as the first level has them: that is found by a quick
-    /// trial of the graphics card. `tell` is called with how much of the start is done, 0 to 1. Rejects where the browser has no WebGPU.
+    /// `assets`: a Map of names to promises of Uint8Arrays and, of pictures, ImageBitmaps, which may still be on their way; `most` and `own`: as for
+    /// `hold_pace`, which goes on from the start; `small`: little memory for textures, as in a phone. The land's pictures stay as fine as the first level
+    /// has them: that is found by a quick trial of the graphics card. `tell` is called with how much of the start is done, 0 to 1; what it
+    /// promises is waited for, so that the browser has its turns, and what it throws ends the start. Rejects with that, with what a file's promise was rejected with, and where the browser has no WebGPU; the graphics card is then free again.
     pub async fn create(canvas: web_sys::HtmlCanvasElement, assets: js_sys::Map, most: f32, own: Option<String>, small: bool, tell: Option<js_sys::Function>) -> Result<Simulator, JsValue> {
         console_error_panic_hook::set_once();
-        let tell = |share: f64| {
-            if let Some(tell) = &tell {
-                let _ = tell.call1(&JsValue::NULL, &share.into());
-            }
+        let tell = |share: f64| -> Pin<Box<dyn Future<Output = Result<(), String>>>> {
+            let told = tell.as_ref().map_or(Ok(JsValue::UNDEFINED), |tell| tell.call1(&JsValue::NULL, &share.into()));
+            Box::pin(async {
+                let waited = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&told.unwrap_or_else(|e| js_sys::Promise::reject(&e).into()))).await;
+                waited.map(|_| ()).map_err(|e| e.as_string().unwrap_or_else(|| "stopped".into()))
+            })
         };
-        let mut files = Assets::default();
-        assets.for_each(&mut |value, key| {
-            let name = key.as_string().unwrap_or_default();
-            match value.dyn_into::<web_sys::ImageBitmap>() {
-                Ok(picture) => files.put_picture(&name, picture),
-                Err(bytes) => files.put(&name, js_sys::Uint8Array::new(&bytes).to_vec()),
-            }
-        });
-        mark("files taken");
-        let tables = files.take("flight-tables.bin").ok_or_else(|| error("the airplane's tables are missing: flight-tables.pack"))?;
-        flight::airplane::load(&tables).map_err(error)?;
-        if let Some(Err(e)) = files.take("flow-tables.bin").map(|tables| flight::airplane::load_flow(&tables)) {
-            web_sys::console::warn_1(&e.into()); // Only the surface's colors need it
-        }
+        let mut files = Assets::coming(assets);
         let size = (canvas.width().max(8), canvas.height().max(8));
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor { backends: wgpu::Backends::BROWSER_WEBGPU, ..wgpu::InstanceDescriptor::new_without_display_handle() });
         let surface = instance.create_surface(wgpu::SurfaceTarget::Canvas(canvas)).map_err(error)?;
@@ -152,10 +142,22 @@ impl Simulator {
         let mut config = surface.get_default_config(&adapter, size.0, size.1).ok_or_else(|| error("this canvas cannot be drawn to"))?;
         config.format = config.format.remove_srgb_suffix();
         surface.configure(&device, &config);
-        let gpu = Gpu { device, queue, screen: config.format };
-        files.ground = ground::Terrain::read(&mut |name| if name.starts_with("world") { files.take(name) } else { files.get(name).map(<[u8]>::to_vec) }).map(Rc::new);
-        let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
-        mark("ground read");
+        mark("graphics card");
+        let card = device.clone();
+        let made = Self::made(Gpu::new(device, queue, config.format), surface, config, size, &mut files, (most, own, small), (lost, wrong), &tell).await;
+        made.map_err(|e| {
+            card.destroy();
+            error(e)
+        })
+    }
+}
+
+type Shared = (Arc<AtomicBool>, Arc<Mutex<Option<String>>>);
+
+impl Simulator {
+    /// All but the graphics card: first what needs no file.
+    #[allow(clippy::too_many_arguments)]
+    async fn made(gpu: Gpu, surface: wgpu::Surface<'static>, config: wgpu::SurfaceConfiguration, size: (u32, u32), files: &mut Assets, (most, own, small): (f32, Option<String>, bool), (lost, wrong): Shared, tell: Tell<'_>) -> Result<Self, String> {
         let own = own.filter(|own| !own.is_empty()).map(|own| Level::named(&own));
         let (level, trial) = match own {
             Some(level) => (level, 0.0),
@@ -163,13 +165,21 @@ impl Simulator {
             None => probe::level(&gpu, &now).await,
         };
         mark("trial");
+        files.need(&["flight-tables.bin", "flow-tables.bin"]).await?;
+        let tables = files.take("flight-tables.bin").ok_or("the airplane's tables are missing: flight-tables.pack")?;
+        flight::airplane::load(&tables)?;
+        if let Some(Err(e)) = files.take("flow-tables.bin").map(|tables| flight::airplane::load_flow(&tables)) {
+            web_sys::console::warn_1(&e.into()); // Only the surface's colors need it
+        }
         let scale = if level == Level::Low { 0.5 * most } else { most }; // The first pictures too take their time
-        let renderer = Renderer::new(gpu, size, Quality { scale, level }, &mut files, &|share| {
-            mark(&format!("{:.0}/9", share * 9.0));
-            tell(share * MADE);
-        })
-        .await;
+        let told = |share| {
+            mark(&format!("{:.0}/8", share * 8.0));
+            tell(share * MADE)
+        };
+        let renderer = Renderer::new(gpu, size, Quality { scale, level }, files, &told, airplane::ready).await?;
         mark("renderer");
+        files.need(&["world.json", "air-wind.bin"]).await?;
+        let ground: Box<dyn Ground> = files.ground.clone().map_or_else(|| Box::new(FlatGround) as _, |g| Box::new(g) as _);
         let weather = Weather::default();
         let air = Atmosphere::new(&|name| files.get(name).map(<[u8]>::to_vec), ground.as_ref(), &weather, 1);
         let launch = Launch { height: 1.8, speed: 2.4, pitch: -0.05, heading: 1.0, ..Default::default() };
@@ -182,16 +192,13 @@ impl Simulator {
         mark("air");
         pipelines().await;
         mark("pipelines");
-        made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await;
-        if let Some(text) = made.wrong() {
-            return Err(error(format!("picture: {text}")));
-        }
-        Ok(made)
+        made.warm_up(&|share| tell(MADE + share * (1.0 - MADE))).await?;
+        made.wrong().map_or(Ok(made), |text| Err(format!("picture: {text}")))
     }
 
     /// Draws some frames of every kind before anyone sees them: a pipeline is only then compiled to its end, and a texture only then brought to the
     /// graphics card, when something is first drawn with it. The last ones are as the flight begins, so that light and exposure have settled.
-    async fn warm_up(&mut self, tell: &dyn Fn(f64)) {
+    async fn warm_up(&mut self, tell: Tell<'_>) -> Result<(), String> {
         const FRAMES: usize = 4; // The far shadows' turns come round in as many
         const TRIED: [usize; 2] = [8, 24]; // More where only the clock tells, and that to 100 ms
         let mut told = true;
@@ -205,8 +212,8 @@ impl Simulator {
             for _ in 0..FRAMES {
                 self.draw(1.0 / 60.0);
             }
-            tell((i + 1) as f64 / kinds.len() as f64);
-            self.renderer.gpu.breathe().await; // (Once a kind: Firefox says that all is done only ten times a second)
+            tell((i + 1) as f64 / kinds.len() as f64).await?;
+            self.renderer.gpu.done().await; // (Once a kind: Firefox says that all is done only ten times a second)
         }
         mark("frames");
         self.set_view("chase");
@@ -221,7 +228,7 @@ impl Simulator {
                 for _ in 0..n {
                     self.draw(1.0 / 60.0);
                 }
-                self.renderer.gpu.breathe().await;
+                self.renderer.gpu.done().await;
                 let took: Vec<_> = self.renderer.took().into_iter().skip(2).filter(|&ms| ms > 0.0).collect(); // The first two pay for a change
                 // By the clock, or by the card's own account if that is less: of pictures one upon another its times overlap, and a browser may tell
                 // late that all is done
@@ -240,6 +247,7 @@ impl Simulator {
             self.follow_pace();
         }
         (self.shown, self.cameras) = (Shown::default(), Cameras::default());
+        Ok(())
     }
 
     fn wrong(&self) -> Option<String> {
@@ -251,6 +259,10 @@ impl Simulator {
         }
     }
 
+}
+
+#[wasm_bindgen]
+impl Simulator {
     /// Flies on to `now` [ms, as requestAnimationFrame gives it] and draws.
     pub fn frame(&mut self, now: f64) {
         let dt = self.last.map_or(0.0, |last| ((now - last) / 1000.0).clamp(0.0, 0.1));
