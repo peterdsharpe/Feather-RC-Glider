@@ -5,7 +5,7 @@ from scipy.spatial import cKDTree
 
 MIDDLE = np.array([0.0, -0.085, 0.030])  # Of his skull
 WHORL = np.array([0.10, -0.52, 0.85]) / np.linalg.norm([0.10, -0.52, 0.85])  # Where his hair turns round on the crown: from there it lies all ways
-BLACK = np.array([0.0100, 0.0078, 0.0070])
+BLACK = np.array([0.0108, 0.0080, 0.0068])
 
 # His lenses' outline by his photos: its distance from the middle every 7.5 degrees, from toward the nose round over the brow [mm]; and where the middles are
 OUTLINE = [23.3, 22.9, 22.6, 22.4, 22.3, 22.2, 22.2, 22.4, 22.8, 23.0, 22.8, 22.5, 22.3, 22.4, 22.6, 23.0, 23.2, 23.1, 23.1, 23.2, 23.4, 23.5, 23.5, 23.5, 23.7, 24.1, 24.5, 25.0, 25.5, 25.6, 25.5, 25.0, 24.4, 23.7, 23.1, 22.7, 22.6, 22.6, 22.9, 23.3, 23.8, 24.3, 24.6, 24.9, 25.1, 25.0, 24.5, 23.9]

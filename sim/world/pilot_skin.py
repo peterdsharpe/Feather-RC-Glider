@@ -412,7 +412,7 @@ def grown(h, a):
         ear = v[ears & (v[:, 0] * s > 0)]
         top = ear[:, 2].max()
         ahead = ear[ear[:, 2] > top - 0.03][:, 1].max()
-        down = (top + 0.004 - v[:, 2]) / 0.045
+        down = (top + 0.004 - v[:, 2]) / 0.036
         wide = 0.026 * (1 - 0.62 * np.clip(down, 0, 1))
         burn = step(v[:, 1] - ahead + 0.004, 0, 0.004) * step(ahead + 0.001 + wide - v[:, 1], -0.002, 0.002) * (down > -0.6) * step(-down, -1.10, -0.85) * (v[:, 0] * s > 0.05) * ~ears
         out = np.maximum(out, burn)

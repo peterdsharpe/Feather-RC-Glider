@@ -88,7 +88,7 @@ fn strips(cards: &[[u8; CARD]], skull: Vec3, first: u32) -> (Vec<Vertex>, Vec<u3
         let half = width as f32 / 255.0 * 0.01;
         let (s, c) = ((tilt as f32 / 255.0 - 0.5) * std::f32::consts::TAU).sin_cos();
         let shade = 0.85 + 0.3 * own as f32 / 255.0;
-        let tint = [0.0100, 0.0078, 0.0070].map(|v: f32| ((v * shade).sqrt() * 255.0).round() as u8);
+        let tint = [0.0108, 0.0080, 0.0068].map(|v: f32| ((v * shade).sqrt() * 255.0).round() as u8);
         let base = first + vertices.len() as u32;
         for (i, p) in line.iter().enumerate() {
             let v = i as f32 / (POINTS - 1) as f32;

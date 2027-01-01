@@ -116,7 +116,7 @@ fn hair_light(v: Out, t: Strand) -> vec3f {
   c += tint / PI * (side * sun.rgb * sun.w + sky_irradiance(n) * open);
   // The sky in them
   let up = normalize(reflect(-view, n) - way * dot(reflect(-view, n), way) * 0.6);
-  c += 0.020 * (0.5 + 1.0 * t.tone) * sky_reflection(up, 0.45) * open * open;
+  c += vec3f(0.013, 0.011, 0.0095) * (0.5 + 1.0 * t.tone) * sky_reflection(up, 0.45) * open * open;
   // And what comes through their edge from behind
   c += vec3f(0.20, 0.10, 0.048) * pow(saturate(dot(-l, view)), 6.0) * 0.35 * sun.rgb * sun.w * open * (0.3 + 0.7 * smoothstep(0.5, 1.0, v.uv.y));
   return c;
