@@ -1,0 +1,65 @@
+balsa_1.59_1: balsa 1.587 mm; grain along x on every part (arrow 'no': too small to carry one)
+2 sheets of wood on the mat, side by side, 597 long and 102, 102 mm wide from y = 0, all four sides taped (at most 6 mm of tape on the wood); every cut 6.35 mm inside its sheet
+40 of its 60 parts are narrower than the 19 mm that Cricut advises: only after the trial cut
+codes: L left half's mirror twin, N nose, R rib, S spare, T tail; numbers as in the part's name (R03N: rib_03_nose)
+code  part  sheet  x_min  y_min  x_max  y_max [mm]  label  arrow
+R00TL  rib_00_tail_L  1  6.5  6.5  142.3  28.1  on_the_part  yes
+SR00TL  spare_rib_00_tail_L  1  6.5  19.0  142.3  40.6  on_the_part  yes
+R00T  rib_00_tail  1  6.5  41.5  142.3  63.1  on_the_part  yes
+SR00T  spare_rib_00_tail  1  6.5  60.0  142.3  81.6  on_the_part  yes
+R01T  rib_01_tail  1  6.5  73.0  142.7  93.8  on_the_part  yes
+R01TL  rib_01_tail_L  1  98.5  31.0  234.7  51.8  on_the_part  yes
+SR01T  spare_rib_01_tail  1  139.5  69.5  275.7  90.3  on_the_part  yes
+SR01TL  spare_rib_01_tail_L  1  139.0  6.5  275.2  27.3  on_the_part  yes
+R02T  rib_02_tail  1  140.0  57.0  272.7  77.5  on_the_part  yes
+SR02T  spare_rib_02_tail  1  230.5  19.0  363.2  39.5  on_the_part  yes
+R02TL  rib_02_tail_L  1  237.0  27.0  369.7  47.5  on_the_part  yes
+SR02TL  spare_rib_02_tail_L  1  267.5  74.0  400.2  94.5  on_the_part  yes
+R03TL  rib_03_tail_L  1  269.5  48.0  398.7  68.5  on_the_part  yes
+SR03TL  spare_rib_03_tail_L  1  357.0  68.5  486.2  89.0  on_the_part  yes
+R03T  rib_03_tail  1  323.0  6.5  452.2  27.0  on_the_part  yes
+SR03T  spare_rib_03_tail  1  366.5  28.0  495.7  48.5  on_the_part  yes
+R04TL  rib_04_tail_L  1  362.0  44.0  478.8  64.0  on_the_part  yes
+SR04TL  spare_rib_04_tail_L  1  442.0  54.0  558.8  74.0  on_the_part  yes
+R04T  rib_04_tail  1  415.0  74.5  531.8  94.5  on_the_part  yes
+SR04T  spare_rib_04_tail  1  456.0  6.5  572.8  26.5  on_the_part  yes
+R05T  rib_05_tail  1  486.5  45.5  582.9  64.2  on_the_part  yes
+R05TL  rib_05_tail_L  1  492.5  21.0  588.9  39.7  on_the_part  yes
+R06T  rib_06_tail  1  269.5  68.0  346.5  85.6  on_the_part  yes
+SR06T  spare_rib_06_tail  1  509.5  76.0  586.5  93.6  on_the_part  yes
+R07T  rib_07_tail  1  17.5  13.5  75.2  29.8  on_the_part  yes
+SR07T  spare_rib_07_tail  1  17.5  38.5  75.2  54.8  on_the_part  yes
+R07TL  rib_07_tail_L  1  18.5  69.5  76.2  85.8  on_the_part  yes
+SR07TL  spare_rib_07_tail_L  1  60.0  18.0  117.7  34.3  on_the_part  yes
+SR04NL  spare_rib_04_nose_L  1  150.5  21.1  204.3  29.8  beside  yes
+R05NL  rib_05_nose_L  1  151.0  35.1  194.7  42.3  beside  yes
+SR05NL  spare_rib_05_nose_L  1  176.0  76.6  219.7  83.8  beside  yes
+R05N  rib_05_nose  1  267.0  10.1  310.7  17.3  beside  yes
+SR05N  spare_rib_05_nose  1  281.5  56.6  325.2  63.8  beside  yes
+R01NL  rib_01_nose_L  1  288.0  23.5  350.9  33.5  on_the_part  yes
+SR01NL  spare_rib_01_nose_L  1  372.0  21.0  434.9  31.0  on_the_part  yes
+R02NL  rib_02_nose_L  1  373.0  11.5  434.2  21.3  on_the_part  yes
+SR02NL  spare_rib_02_nose_L  1  416.5  32.5  477.7  42.3  on_the_part  yes
+R06N  rib_06_nose  1  90.0  69.1  124.6  74.8  beside  yes
+SR06N  spare_rib_06_nose  1  185.0  40.6  219.6  46.3  beside  yes
+R06NL  rib_06_nose_L  1  144.5  55.1  179.1  60.8  beside  yes
+SR06NL  spare_rib_06_nose_L  1  407.5  48.1  442.1  53.8  beside  yes
+R04N  rib_04_nose  1  501.5  12.5  555.3  21.2  on_the_part  yes
+R04NL  rib_04_nose_L  1  192.0  62.0  245.8  70.7  on_the_part  yes
+R07N  rib_07_nose  1  59.5  43.6  85.1  47.8  beside  no
+SR07N  spare_rib_07_nose  1  151.5  70.1  177.1  74.3  beside  no
+R07NL  rib_07_nose_L  1  98.5  80.1  124.1  84.3  beside  no
+SR07NL  spare_rib_07_nose_L  1  196.5  30.1  222.1  34.3  beside  no
+SR05T  spare_rib_05_tail  2  6.5  108.1  102.9  126.8  on_the_part  yes
+SR05TL  spare_rib_05_tail_L  2  6.5  128.6  102.9  147.3  on_the_part  yes
+R06TL  rib_06_tail_L  2  6.5  147.6  83.5  165.2  on_the_part  yes
+SR06TL  spare_rib_06_tail_L  2  6.5  154.1  83.5  171.7  on_the_part  yes
+R01N  rib_01_nose  2  6.5  171.1  69.4  181.1  on_the_part  yes
+SR01N  spare_rib_01_nose  2  6.5  181.1  69.4  191.1  on_the_part  yes
+R02N  rib_02_nose  2  68.5  183.1  129.7  192.9  on_the_part  yes
+SR02N  spare_rib_02_nose  2  70.0  174.1  131.2  183.9  on_the_part  yes
+R03N  rib_03_nose  2  73.0  108.1  132.6  117.7  on_the_part  yes
+SR03N  spare_rib_03_nose  2  81.5  155.6  141.1  165.2  on_the_part  yes
+R03NL  rib_03_nose_L  2  90.5  144.6  150.1  154.2  on_the_part  yes
+SR03NL  spare_rib_03_nose_L  2  98.5  118.1  158.1  127.7  on_the_part  yes
+SR04N  spare_rib_04_nose  2  81.5  164.1  135.3  172.8  on_the_part  yes

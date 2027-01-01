@@ -1,0 +1,306 @@
+group,parts,use,kind,material,stock,size_mm,quantity,mass_each_g,mass_total_g
+rib,rib_00_tail,flown,cut,balsa,1.59 mm sheet,135.8 x 21.6,2,0.059,0.118
+rib_cap,rib_cap_00_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 144.6,2,0.029,0.058
+rib_cap,rib_cap_00_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 136.1,2,0.027,0.055
+rib_cap,rib_joint_00,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 10.9,2,0.002,0.004
+rib,rib_01_nose,flown,cut,balsa,1.59 mm sheet,62.9 x 9.9,2,0.051,0.102
+rib,rib_01_tail,flown,cut,balsa,1.59 mm sheet,136.1 x 20.8,2,0.057,0.115
+rib_cap,rib_cap_01_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 200.6,2,0.040,0.081
+rib_cap,rib_cap_01_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 135.4,2,0.027,0.055
+rib_cap,rib_joint_01,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 67.3,2,0.014,0.027
+rib,rib_02_nose,flown,cut,balsa,1.59 mm sheet,61.2 x 9.8,2,0.046,0.093
+rib,rib_02_tail,flown,cut,balsa,1.59 mm sheet,132.7 x 20.5,2,0.056,0.112
+rib_cap,rib_cap_02_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 195.5,2,0.039,0.078
+rib_cap,rib_cap_02_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 132.0,2,0.027,0.053
+rib_cap,rib_joint_02,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 65.7,2,0.013,0.026
+rib,rib_03_nose,flown,cut,balsa,1.59 mm sheet,59.6 x 9.8,2,0.042,0.085
+rib,rib_03_tail,flown,cut,balsa,1.59 mm sheet,129.3 x 20.3,2,0.055,0.109
+rib_cap,rib_cap_03_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 190.2,2,0.038,0.076
+rib_cap,rib_cap_03_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 128.5,2,0.026,0.052
+rib_cap,rib_joint_03,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 64.0,2,0.013,0.026
+rib,rib_04_nose,flown,cut,balsa,1.59 mm sheet,53.8 x 9.1,2,0.033,0.065
+rib,rib_04_tail,flown,cut,balsa,1.59 mm sheet,116.8 x 19.5,2,0.048,0.097
+rib_cap,rib_cap_04_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 171.7,2,0.034,0.069
+rib_cap,rib_cap_04_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 116.1,2,0.023,0.047
+rib_cap,rib_joint_04,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 58.2,2,0.012,0.023
+rib,rib_05_nose,flown,cut,balsa,1.59 mm sheet,43.6 x 7.7,2,0.021,0.041
+rib,rib_05_tail,flown,cut,balsa,1.59 mm sheet,96.4 x 18.1,2,0.040,0.079
+rib_cap,rib_cap_05_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 143.1,2,0.029,0.057
+rib_cap,rib_cap_05_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 96.7,2,0.019,0.039
+rib_cap,rib_joint_05,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 49.1,2,0.010,0.020
+rib,rib_06_nose,flown,cut,balsa,1.59 mm sheet,34.6 x 6.3,2,0.012,0.023
+rib,rib_06_tail,flown,cut,balsa,1.59 mm sheet,77.1 x 16.8,2,0.032,0.065
+rib_cap,rib_cap_06_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 114.6,2,0.023,0.046
+rib_cap,rib_cap_06_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 77.3,2,0.016,0.031
+rib_cap,rib_joint_06,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 40.0,2,0.008,0.016
+rib,rib_07_nose,flown,cut,balsa,1.59 mm sheet,25.5 x 4.9,2,0.005,0.011
+rib,rib_07_tail,flown,cut,balsa,1.59 mm sheet,57.8 x 15.6,2,0.026,0.052
+rib_cap,rib_cap_07_top,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 86.0,2,0.017,0.034
+rib_cap,rib_cap_07_bottom,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 58.0,2,0.012,0.023
+rib_cap,rib_joint_07,flown,stock,carbon,carbon strip 1.0 x 0.13 mm (1 x 0.13 mm),L 30.9,2,0.006,0.012
+riblet,riblet_000_top,flown,cut,balsa,0.794 mm sheet,62.8 x 9.2,2,0.007,0.014
+riblet,riblet_000_bottom,flown,cut,balsa,0.794 mm sheet,62.8 x 8.5,2,0.007,0.014
+riblet,riblet_001_top,flown,cut,balsa,0.794 mm sheet,62.3 x 9.0,2,0.007,0.014
+riblet,riblet_001_bottom,flown,cut,balsa,0.794 mm sheet,62.3 x 8.4,2,0.007,0.014
+riblet,riblet_002_top,flown,cut,balsa,0.794 mm sheet,61.2 x 8.9,2,0.007,0.014
+riblet,riblet_002_bottom,flown,cut,balsa,0.794 mm sheet,61.2 x 8.4,2,0.007,0.014
+riblet,riblet_003_top,flown,cut,balsa,0.794 mm sheet,60.7 x 8.8,2,0.007,0.014
+riblet,riblet_003_bottom,flown,cut,balsa,0.794 mm sheet,60.7 x 8.4,2,0.007,0.014
+riblet,riblet_004_top,flown,cut,balsa,0.794 mm sheet,59.6 x 8.7,2,0.007,0.014
+riblet,riblet_004_bottom,flown,cut,balsa,0.794 mm sheet,59.6 x 8.4,2,0.007,0.014
+riblet,riblet_005_top,flown,cut,balsa,0.794 mm sheet,59.0 x 8.7,2,0.007,0.014
+riblet,riblet_005_bottom,flown,cut,balsa,0.794 mm sheet,59.0 x 8.4,2,0.007,0.014
+riblet,riblet_006_top,flown,cut,balsa,0.794 mm sheet,56.6 x 8.4,2,0.006,0.013
+riblet,riblet_006_bottom,flown,cut,balsa,0.794 mm sheet,56.6 x 8.3,2,0.006,0.013
+riblet,riblet_007_top .. riblet_007_bottom (2),flown,cut,balsa,0.794 mm sheet,54.6 x 8.2,4,0.006,0.025
+riblet,riblet_008_top,flown,cut,balsa,0.794 mm sheet,49.6 x 7.5,2,0.006,0.011
+riblet,riblet_008_bottom,flown,cut,balsa,0.794 mm sheet,49.6 x 7.6,2,0.006,0.011
+riblet,riblet_009_top,flown,cut,balsa,0.794 mm sheet,46.6 x 7.1,2,0.005,0.010
+riblet,riblet_009_bottom,flown,cut,balsa,0.794 mm sheet,46.6 x 7.2,2,0.005,0.010
+riblet,riblet_010_top,flown,cut,balsa,0.794 mm sheet,40.6 x 6.3,2,0.004,0.009
+riblet,riblet_010_bottom,flown,cut,balsa,0.794 mm sheet,40.6 x 6.5,2,0.004,0.009
+riblet,riblet_011_top,flown,cut,balsa,0.794 mm sheet,37.6 x 5.9,2,0.004,0.008
+riblet,riblet_011_bottom,flown,cut,balsa,0.794 mm sheet,37.6 x 6.1,2,0.004,0.008
+riblet,riblet_012_top,flown,cut,balsa,0.794 mm sheet,31.6 x 5.0,2,0.003,0.005
+riblet,riblet_012_bottom,flown,cut,balsa,0.794 mm sheet,31.6 x 5.4,2,0.003,0.005
+riblet,riblet_013_top,flown,cut,balsa,0.794 mm sheet,28.6 x 4.6,2,0.002,0.004
+riblet,riblet_013_bottom,flown,cut,balsa,0.794 mm sheet,28.5 x 4.9,2,0.002,0.004
+spar_cap,spar_cap_top_1,flown,stock,carbon,strip 0.3 x 3 mm (3 x 0.3 mm),L 751.8,2,0.902,1.804
+spar_cap,spar_cap_bottom_1,flown,stock,carbon,strip 0.3 x 3 mm (3 x 0.3 mm),L 752.4,2,0.903,1.806
+web,web_00,flown,cut,balsa,0.794 mm sheet,28.8 x 2.33-2.28,2,0.005,0.010
+web,web_01,flown,cut,balsa,0.794 mm sheet,28.8 x 2.28-2.24,2,0.005,0.010
+web,web_02,flown,cut,balsa,0.794 mm sheet,28.8 x 2.24-2.19,2,0.005,0.010
+web,web_03,flown,cut,balsa,0.794 mm sheet,28.8 x 2.19-2.15,2,0.005,0.010
+web,web_04,flown,cut,balsa,0.794 mm sheet,28.8 x 2.15-2.11,2,0.005,0.009
+web,web_05,flown,cut,balsa,0.794 mm sheet,28.8 x 2.11-2.06,2,0.005,0.009
+web,web_06,flown,cut,balsa,0.794 mm sheet,28.8 x 2.06-2.02,2,0.004,0.009
+web,web_07,flown,cut,balsa,0.794 mm sheet,28.8 x 2.02-1.98,2,0.004,0.009
+web,web_08,flown,cut,balsa,0.794 mm sheet,28.8 x 1.98-1.94,2,0.004,0.009
+web,web_09,flown,cut,balsa,0.794 mm sheet,28.8 x 1.94-1.89,2,0.004,0.008
+web,web_10,flown,cut,balsa,0.794 mm sheet,28.8 x 1.89-1.83,2,0.004,0.008
+web,web_11,flown,cut,balsa,0.794 mm sheet,28.8 x 1.83-1.73,2,0.004,0.008
+web,web_12,flown,cut,balsa,0.794 mm sheet,28.8 x 1.73-1.64,2,0.004,0.007
+web,web_13,flown,cut,balsa,0.794 mm sheet,28.8 x 1.64-1.54,2,0.003,0.007
+web,web_14,flown,cut,balsa,0.794 mm sheet,28.8 x 1.54-1.42,2,0.003,0.006
+web,web_15,flown,cut,balsa,0.794 mm sheet,28.8 x 1.42-1.28,2,0.003,0.006
+web,web_16,flown,cut,balsa,0.794 mm sheet,28.8 x 1.28-1.14,2,0.003,0.005
+web,web_17,flown,cut,balsa,0.794 mm sheet,28.8 x 1.14-1.00,2,0.002,0.005
+web,web_wedge,flown,stock,balsa,1.59 mm sq hard balsa (1/16 in) (1.59 x 1.59 mm),L 152.4,2,0.015,0.030
+brace,dihedral_brace,flown,cut,7075-T6 aluminium,5 mm sheet,26.8 x 4.4,1,0.649,0.649
+dbox,dbox_top_0,flown,cut,balsa,0.397 mm sheet,334.8 x 68.6,2,0.814,1.628
+dbox,dbox_top_1,flown,cut,balsa,0.397 mm sheet,443.0 x 63.6,2,0.801,1.602
+dbox,dbox_bottom_0,flown,cut,balsa,0.397 mm sheet,335.0 x 68.1,2,0.810,1.619
+dbox,dbox_bottom_1,flown,cut,balsa,0.397 mm sheet,442.9 x 63.0,2,0.795,1.591
+le_strip,le_strip,flown,stock,balsa,1.59 mm sq hard balsa (1/16 in) (1.59 x 1.59 mm),L 761.2,2,0.184,0.368
+le_strip,le_rod,flown,stock,carbon,rod 0.5 mm (dia 0.5 mm),L 761.2,2,0.206,0.411
+brace,root_gusset,flown,cut,balsa,0.794 mm sheet,19.9 x 2.1,2,0.002,0.005
+brace,root_fillet,flown,cut,balsa,0.397 mm sheet,13.9 x 2.7,2,0.001,0.002
+brace,tip_corner_gusset,flown,cut,balsa,0.397 mm sheet,8.3 x 8.0,2,0.001,0.002
+brace,gusset_05_inner,flown,cut,balsa,0.794 mm sheet,10.0 x 8.0,2,0.003,0.005
+brace,gusset_05_outer,flown,cut,balsa,0.794 mm sheet,8.7 x 8.0,2,0.003,0.005
+brace,gusset_06_inner,flown,cut,balsa,0.397 mm sheet,10.0 x 8.0,2,0.001,0.003
+brace,gusset_06_outer,flown,cut,balsa,0.397 mm sheet,8.7 x 8.0,2,0.001,0.003
+brace,gusset_07_inner,flown,cut,balsa,0.794 mm sheet,9.3 x 8.0,2,0.002,0.005
+te_strip,te_strip_1,flown,stock,carbon,strip 0.3 x 3 mm (3 x 0.3 mm),L 321.6,2,0.386,0.772
+te_strip,te_strip_2,flown,stock,carbon,strip 0.3 x 3 mm (3 x 0.3 mm),L 106.5,2,0.128,0.256
+te_strip,te_strip_3,flown,stock,carbon,strip 0.3 x 3 mm (3 x 0.3 mm),L 319.2,2,0.383,0.766
+brace,te_splice_03 .. te_splice_04 (2),flown,stock,carbon,strip 0.3 x 3 mm (3 x 0.3 mm),L 18.0,4,0.022,0.086
+film,film_top,flown,cut,mylar,0.0075 mm sheet,772.9 x 150.8,2,1.149,2.297
+jig_rail,jig_rail_front_1,tooling,printed,LW-PLA,,36.7 x 191.7 x 6.0,2,4.516,9.033
+jig_rail,jig_rail_front_2 .. jig_rail_front_3 (2),tooling,printed,LW-PLA,,40.0 x 196.0 x 6.0,4,4.536,18.145
+jig_rail,jig_rail_front_4,tooling,printed,LW-PLA,,40.1 x 189.6 x 6.0,2,4.462,8.924
+jig_rail,jig_rail_rear_1,tooling,printed,LW-PLA,,35.6 x 190.5 x 6.0,2,4.489,8.978
+jig_rail,jig_rail_rear_2,tooling,printed,LW-PLA,,33.4 x 195.3 x 6.0,2,4.525,9.050
+jig_rail,jig_rail_rear_3,tooling,printed,LW-PLA,,20.8 x 196.1 x 6.0,2,4.555,9.109
+jig_rail,jig_rail_rear_4,tooling,printed,LW-PLA,,18.5 x 189.8 x 6.0,2,4.483,8.966
+jig_cradle,jig_cradle_1,tooling,printed,LW-PLA,,110.9 x 189.2 x 17.8,2,18.807,37.615
+jig_cradle,jig_cradle_2,tooling,printed,LW-PLA,,108.6 x 203.2 x 17.5,2,18.749,37.498
+jig_cradle,jig_cradle_3,tooling,printed,LW-PLA,,103.4 x 202.9 x 17.1,2,15.960,31.919
+jig_cradle,jig_cradle_4,tooling,printed,LW-PLA,,90.1 x 194.0 x 15.8,2,11.739,23.478
+jig_rest,jig_rest_te_1,tooling,printed,LW-PLA,,31.0 x 190.5 x 12.1,2,6.733,13.467
+jig_rest,jig_rest_te_2,tooling,printed,LW-PLA,,27.5 x 193.5 x 12.9,2,6.940,13.880
+jig_rest,jig_rest_te_3,tooling,printed,LW-PLA,,10.9 x 194.2 x 13.4,2,7.416,14.832
+jig_rest,jig_rest_te_4,tooling,printed,LW-PLA,,12.2 x 188.1 x 13.8,2,7.670,15.340
+jig_incidence_gauge,jig_incidence_gauge_00,tooling,printed,LW-PLA,,140.8 x 6.2 x 18.5,2,1.630,3.260
+jig_incidence_gauge,jig_incidence_gauge_01,tooling,printed,LW-PLA,,140.1 x 2.0 x 18.2,2,1.613,3.225
+jig_incidence_gauge,jig_incidence_gauge_02,tooling,printed,LW-PLA,,136.6 x 2.0 x 18.0,2,1.588,3.176
+jig_incidence_gauge,jig_incidence_gauge_03,tooling,printed,LW-PLA,,133.2 x 2.0 x 17.8,2,1.570,3.140
+jig_incidence_gauge,jig_incidence_gauge_04,tooling,printed,LW-PLA,,120.7 x 2.0 x 17.3,2,1.406,2.812
+jig_incidence_gauge,jig_incidence_gauge_05,tooling,printed,LW-PLA,,101.4 x 2.0 x 16.3,2,1.113,2.226
+jig_incidence_gauge,jig_incidence_gauge_06,tooling,printed,LW-PLA,,82.1 x 2.0 x 15.4,2,0.848,1.696
+jig_incidence_gauge,jig_incidence_gauge_07,tooling,printed,LW-PLA,,62.8 x 2.0 x 14.5,2,0.586,1.173
+jig_root_fence,jig_root_fence,tooling,printed,LW-PLA,,162.4 x 30.5 x 24.2,2,7.876,15.752
+jig_dummy_brace,jig_dummy_brace,tooling,cut,7075-T6 aluminium,5 mm sheet,26.8 x 4.4,1,0.649,0.649
+jig_dummy_brace,jig_dummy_block,tooling,printed,LW-PLA,,63.4 x 13.8 x 11.7,1,0.594,0.594
+jig_fit_coupon,jig_fit_coupon,tooling,printed,LW-PLA,,44.0 x 16.1 x 6.0,1,1.490,1.490
+jig_nose_gauge,jig_nose_gauge_00 .. jig_nose_gauge_02 (3),tooling,printed,LW-PLA,,14.0 x 2.0 x 17.3,3,0.171,0.513
+jig_nose_gauge,jig_nose_gauge_03,tooling,printed,LW-PLA,,14.1 x 2.0 x 17.3,1,0.169,0.169
+jig_nose_gauge,jig_nose_gauge_04,tooling,printed,LW-PLA,,14.1 x 2.0 x 17.2,1,0.166,0.166
+jig_nose_gauge,jig_nose_gauge_05,tooling,printed,LW-PLA,,14.2 x 2.0 x 16.7,1,0.162,0.162
+jig_nose_gauge,jig_nose_gauge_06,tooling,printed,LW-PLA,,14.3 x 2.0 x 16.3,1,0.158,0.158
+jig_nose_gauge,jig_nose_gauge_07,tooling,printed,LW-PLA,,14.4 x 2.0 x 15.7,1,0.153,0.153
+jig_web_square,jig_web_square,tooling,printed,LW-PLA,,12.6 x 20.0 x 14.5,4,0.923,3.693
+jig_joining,jig_joining_root,tooling,printed,LW-PLA,,89.9 x 40.0 x 8.0,1,7.377,7.377
+jig_box_saddle,box_saddle,tooling,cut,soft_foam,40 mm sheet,105.5 x 161.1,2,19.484,38.968
+jig_joining,jig_tip_stand,tooling,printed,LW-PLA,,43.4 x 40.0 x 175.6,2,14.735,29.471
+jig_motor_shim,motor_shim_1deg,tooling,printed,PETG,,1.0 x 21.3 x 21.3,1,0.077,0.077
+jig_motor_shim,motor_shim_2deg,tooling,printed,PETG,,1.3 x 21.3 x 21.3,1,0.095,0.095
+jig_board_plan,board_plan,tooling,cut,paper,0.1 mm sheet,254.9 x 744.5,2,10.158,20.315
+printed,motor_plate,flown,printed,PETG,PETG at 1.27 g/cm^3 (settings: notes),4.8 x 21.3 x 21.3,1,0.419,0.419
+printed,motor_mount,flown,printed,PETG,PETG at 1.27 g/cm^3 (settings: notes),16.4 x 22.1 x 21.5,1,0.845,0.845
+printed,avionics_mount,flown,printed,LW-PLA,LW-PLA foamed at 0.40 g/cm^3 (settings: notes),72.6 x 25.9 x 18.7,1,1.771,1.771
+printed,wing_mount,flown,printed,LW-ASA,LW-ASA foamed at 0.40 g/cm^3 (settings: notes),97.9 x 16.0 x 20.3,1,2.057,2.057
+printed,pod_shell_bottom,flown,printed,LW-PLA,LW-PLA foamed at 0.40 g/cm^3 (settings: notes),110.4 x 29.5 x 13.9,1,0.651,0.651
+printed,pod_shell_top,flown,printed,LW-PLA,LW-PLA foamed at 0.40 g/cm^3 (settings: notes),112.1 x 29.5 x 16.7,1,0.843,0.843
+printed,pod_tail_cone,flown,printed,LW-PLA,LW-PLA foamed at 0.40 g/cm^3 (settings: notes),21.9 x 14.2 x 15.6,1,0.106,0.106
+printed,pod_hatch,flown,printed,LW-PLA,LW-PLA foamed at 0.40 g/cm^3 (settings: notes),80.4 x 21.9 x 5.2,1,0.309,0.309
+boom,boom,flown,bought,carbon,"Skyshark Zero Air tapered carbon tube, as bought (826 mm), cut to 821.7 mm",821.7 x 6.7 x 6.7,1,6.967,6.967
+bought,motor,flown,bought,motor,Happymodel EX1103 6000 kV,17.0 x 13.5 x 15.1,1,4.490,4.490
+bought,motor_bolts,flown,bought,steel,"4 x M2 x 4 pan head, no longer: the windings are behind the holes",7.0 x 10.3 x 10.4,1,0.300,0.300
+bought,brick,flown,bought,electronics,"Crossover-RX MXL-RX62E, the brick: receiver, 5 A ESC, two linear servos; sold with the motor as Buzzard Models' 4gram 1S PRO-BRICK",32.0 x 24.2 x 7.9,1,4.300,4.300
+bought,battery,flown,bought,LiPo,"1S LiPo 300 mAh, 51.8 x 14.3 x 6.4 mm",51.8 x 14.3 x 6.4,1,8.050,8.050
+propeller,spinner_yoke,flown,bought,bought,"HyperFlight SG-SPINNER, 25.5 mm, folding",20.4 x 31.4 x 25.5,1,2.400,2.400
+propeller,propeller_hub,flown,printed,PLA,"solid PLA, with the spinner's two M2 screws",4.2 x 9.0 x 9.3,1,0.500,0.500
+propeller,propeller_blade_1,flown,bought,bought,"HyperFlight HF55X33, 5.5 x 3.3 in, of a pair",5.6 x 58.5 x 14.1,1,0.900,0.900
+propeller,propeller_blade_2,flown,bought,bought,"HyperFlight HF55X33, 5.5 x 3.3 in, of a pair",8.3 x 58.5 x 12.9,1,0.900,0.900
+printed,root_block,flown,printed,LW-PLA,LW-PLA foamed at 0.40 g/cm^3 (settings: notes),63.4 x 13.8 x 11.7,1,0.594,0.594
+fastening,wing_screw_front,flown,bought,nylon,"M2 x 10 nylon, slotted, countersunk (DIN 963)",3.8 x 3.8 x 10.0,1,0.040,0.040
+fastening,wing_insert_front,flown,bought,brass,"M2 x 3 heat-set insert, 3.2 across",3.2 x 3.2 x 3.0,1,0.100,0.100
+fastening,wing_screw_rear,flown,bought,nylon,"M3 x 10 nylon, slotted, countersunk (DIN 963)",5.5 x 5.5 x 10.0,1,0.091,0.091
+fastening,wing_insert_rear,flown,bought,brass,"M3 x 4 heat-set insert, 4.2 across",4.2 x 4.2 x 4.0,1,0.220,0.220
+fastening,cell_band_front .. cell_band_rear (2),flown,stock,rubber,"contest rubber 1/16 in, tied in a loop 49 mm round, slack (1.26 x 0.87 mm)",L 78.3,2,0.080,0.160
+fastening,battery_stop,flown,stock,balsa,"balsa block 13 x 6 mm, end grain fore and aft (13.3 x 5.85 mm)",L 10.0,1,0.116,0.116
+fastening,belly_glass,flown,bought,glass,"one ply of 25 g/m^2 glass in epoxy on the hatch's outside, 19 cm^2",78.7 x 21.9 x 5.2,1,0.094,0.094
+fastening,plate_screws,flown,bought,nylon,"2 x M2 x 6 nylon, pan head: the motor's plate to its mount",7.8 x 21.8 x 4.0,1,0.067,0.067
+fastening,shell_screws,flown,bought,nylon,"3 x M2 x 6 nylon, countersunk: the shell's top, its bottom and the hatch",92.8 x 3.8 x 24.3,1,0.055,0.055
+fastening,hatch_insert,flown,bought,brass,"M2 x 3 heat-set insert, 3.2 across, in the shell's bottom half: the hatch's screw goes into it",3.2 x 3.2 x 3.0,1,0.100,0.100
+fastening,blade_elastic_top .. blade_elastic_bottom (2),flown,stock,elastic,"elastic thread 0.6 mm, one loop round both blades' roots (dia 0.6 mm)",L 31.0,1,0.019,0.019
+wiring,wires,flown,stock,wire,"wires and connectors: the cell's lead and UMX plug, the motor's 3 leads (dia 1.5 mm)",L 26.1,1,0.850,0.850
+wiring,antenna_sleeve,flown,made,plastic,,6.6 x 6.6 x 1.2,1,0.010,0.010
+wiring,antenna,flown,stock,wire,the receiver's own antenna (dia 0.5 mm),L 40.6,1,0.000,0.000
+vtail_panel,vtail_fixed_right .. vtail_fixed_left (2),flown,cut,rohacell,3 mm sheet,34.8 x 276.9,2,0.777,1.554
+vtail_panel,vtail_ruddervator_right .. vtail_ruddervator_left (2),flown,cut,rohacell,3 mm sheet,25.1 x 264.5,2,0.532,1.064
+vtail_skin,vtail_fixed_right_outer_skin .. vtail_fixed_left_inner_skin (4),flown,cut,glass,"25 g/m^2 E-glass, style 106, 0.027 mm cured",34.8 x 276.9,4,0.364,1.457
+vtail_skin,vtail_ruddervator_right_outer_skin .. vtail_ruddervator_left_inner_skin (4),flown,cut,glass,"25 g/m^2 E-glass, style 106, 0.027 mm cured",25.1 x 264.5,4,0.249,0.998
+hinge,vtail_hinge_tape_right .. vtail_hinge_tape_left (2),flown,cut,tape,0.05 mm sheet,6.0 x 264.5,2,0.095,0.190
+printed,vtail_horn_right .. vtail_horn_left (2),flown,printed,PLA,PLA at 1.24 g/cm^3 (settings: notes),14.2 x 6.7 x 6.8,2,0.102,0.204
+printed,vtail_mount,flown,printed,LW-ASA,LW-ASA foamed at 0.40 g/cm^3 (settings: notes),44.5 x 24.3 x 12.3,1,0.570,0.570
+vtail_strap,vtail_strap_outer,flown,made,glass,"25 g/m^2 E-glass, style 106",30.2 x 40.7 x 17.8,1,0.071,0.071
+vtail_strap,vtail_strap_inner,flown,made,glass,"25 g/m^2 E-glass, style 106",30.2 x 36.2 x 13.5,1,0.056,0.056
+linkage,pushrod_right .. pushrod_left (2),flown,stock,carbon,pultruded carbon rod 0.7 mm (dia 0.7 mm),L 749.0,2,0.461,0.922
+linkage,pushrod_wire_front_right .. pushrod_wire_front_left (2),flown,stock,music wire,music wire 0.5 mm (dia 0.5 mm),L 25.3,2,0.039,0.078
+linkage,pushrod_wire_rear_right .. pushrod_wire_rear_left (2),flown,stock,music wire,music wire 0.5 mm (dia 0.5 mm),L 24.9,2,0.038,0.077
+printed,pushrod_guide_1,flown,printed,PLA,PLA at 1.24 g/cm^3 (settings: notes),2.5 x 8.2 x 2.7,1,0.045,0.045
+printed,pushrod_guide_2,flown,printed,PLA,PLA at 1.24 g/cm^3 (settings: notes),2.5 x 8.2 x 2.9,1,0.048,0.048
+printed,pushrod_guide_3,flown,printed,PLA,PLA at 1.24 g/cm^3 (settings: notes),2.5 x 8.2 x 3.0,1,0.049,0.049
+printed,pushrod_guide_4 .. pushrod_guide_5 (2),flown,printed,PLA,PLA at 1.24 g/cm^3 (settings: notes),2.5 x 8.2 x 3.1,2,0.051,0.102
+printed,pushrod_guide_6,flown,printed,PLA,PLA at 1.24 g/cm^3 (settings: notes),2.5 x 8.2 x 3.2,1,0.053,0.053
+printed,pushrod_guide_7,flown,printed,PLA,PLA at 1.24 g/cm^3 (settings: notes),2.5 x 10.2 x 6.3,1,0.124,0.124
+spare,"ribs, one whole set",spare,made,balsa,1.59 mm sheet,"on the same mats (cut/), their codes with an S before",30,,1.17
+spare,"tail panels, one pair",spare,made,rohacell,"the same core and layup, made with the first pair",as the V-tail's drawing,2,,5.07
+spare,carbon strip 0.3 x 3 mm,spare,made,carbon,for splints and patches,L 150,4,,
+spare,carbon strip 1.0 x 0.13 mm,spare,made,carbon,for splints and patches,L 500,1,,
+spare,wing_mount,spare,made,LW-ASA,printed twice,,1,,2.06
+spare,pod_shell,spare,made,LW-PLA,printed twice,,2,,1.49
+spare,pod_hatch,spare,made,LW-PLA,printed twice,,1,,0.31
+spare,propeller_hub,spare,made,PLA,printed twice,,1,,0.50
+spare,vtail_horn,spare,made,PLA,printed twice,,2,,0.20
+spare,vtail_mount,spare,made,LW-ASA,printed twice,,1,,0.57
+spare,pushrod_guide,spare,made,PLA,printed twice,,7,,0.42
+stock to buy,"Skyshark Zero Air tapered carbon tube, as bought (826 mm)",bought,bought,,boom: 1,,1,,
+stock to buy,Happymodel EX1103 6000 kV,bought,bought,,motor: 1,,1,,
+stock to buy,M2 x 4 pan head,bought,bought,,"motor bolts, and two for the spinner's hub: 6",,8,,
+stock to buy,"Crossover-RX MXL-RX62E, the brick",bought,bought,,brick: 1,,1,,
+stock to buy,"1S LiPo 300 mAh, 51.8 x 14.3 x 6.4 mm",bought,bought,,battery: 1,,1,,
+stock to buy,"HyperFlight SG-SPINNER, 25.5 mm, folding",bought,bought,,spinner yoke: 1,,1,,
+stock to buy,"HyperFlight HF55X33, 5.5 x 3.3 in, a pair",bought,bought,,propeller blade: 1,,1,,
+stock to buy,"M2 x 10 nylon, slotted, countersunk (DIN 963)",bought,bought,,wing screw: 1,,3,,
+stock to buy,"M2 x 3 heat-set insert, 3.2 across",bought,bought,,"wing insert, hatch insert: 2",,3,,
+stock to buy,"M3 x 10 nylon, slotted, countersunk (DIN 963)",bought,bought,,wing screw: 1,,2,,
+stock to buy,"M3 x 4 heat-set insert, 4.2 across",bought,bought,,wing insert: 1,,2,,
+stock to buy,"M2 x 6 nylon, pan head",bought,bought,,plate screws: 2,,3,,
+stock to buy,"M2 x 6 nylon, countersunk",bought,bought,,shell screws: 3,,4,,
+stock to buy,"balsa sheet, 0.40 mm (1/64 in)",bought,bought,,"the mats take 8 sheets, cut to 597, 2 of them also to 76 wide",102 x 914,10,,
+stock to buy,"balsa sheet, 0.79 mm (1/32 in)",bought,bought,,"the mats take 1 sheets, cut to 597",102 x 914,2,,
+stock to buy,"balsa sheet, 1.59 mm (1/16 in)",bought,bought,,"the mats take 2 sheets, cut to 597",102 x 914,3,,
+stock to buy,carbon strip 1.0 x 0.13 mm,bought,bought,,"49 pieces, 5.53 m in all, out of 6",1000 long,8,,
+stock to buy,carbon strip 0.3 x 3 mm,bought,bought,,"22 pieces, 5.49 m in all, out of 6, with the trial joint's caps",1000 long,8,,
+stock to buy,1.59 mm sq hard balsa,bought,bought,,"4 pieces, 1.83 m in all, out of 3",914 long,4,,
+stock to buy,carbon rod 0.5 mm,bought,bought,,"2 pieces, 1.52 m in all, out of 2",1000 long,3,,
+stock to buy,pultruded carbon rod 0.7 mm,bought,bought,,"2 pieces, 1.50 m in all, out of 2",1000 long,3,,
+stock to buy,"7075-T6 aluminium plate, 5 mm or 3/16 in, T651 as good, no other alloy",bought,bought,,brace and dummy: 2 strips 27 x 5; trial joint: one 31 x 5,50 x 30,1,,
+stock to buy,"hardwood strip, 3 x 3 mm, spruce",bought,bought,,"the trial joint: 2 of 80, planed to 2.09 high",300 long,1,,
+stock to buy,"Mylar film, 7.5 um",bought,bought,,"2 pieces, with 20 all round to hold",820 x 200,3,,
+stock to buy,"25 g/m^2 E-glass, style 106",bought,bought,,"0.11 m^2 of parts and spares; as much again for bias, edges, spoilage",m^2,0.3,,
+stock to buy,"rohacell sheet, 3 mm",bought,bought,,"the V-tail's core and a spare pair's: 0.055 m^2, pieces to 277 long; half again",m^2,0.09,,
+stock to buy,"clear polypropylene tape, 0.05 mm",bought,bought,,"the ruddervators' hinges: 2 of 265 x 6, cut from wider; what touches the ground; repairs",a roll,1,,
+stock to buy,music wire 0.5 mm,bought,bought,,"the pushrods' ends, and 50 to hold each by while it is bent: 300 in all",914 long,2,,
+stock to buy,contest rubber 1/16 in,bought,bought,,"the cell's two bands, with the ends to tie; spares: 357 in all",1000 long,1,,
+stock to buy,elastic thread 0.6 mm,bought,bought,,folds the blades; renew it when it slackens: 262 in all,1000 long,1,,
+stock to buy,balsa block 13 x 6 mm,bought,bought,,"the cell's stop, cut to length at the balance; or glued up of sheet",50 long,1,,
+stock to buy,"hook-up wire, PVC, 1.2 mm across (26 AWG)",bought,bought,,"the leads, if the brick's or the motor's are short; its insulation is the antenna's sleeve",300 long,1,,
+stock to buy,"plug and lead to fit the cell (UMX, Molex 1.25)",bought,bought,,"the brick's, if it comes with another",,1,,
+stock to buy,LW-PLA filament,bought,bought,,"347 g of parts and spares, the jig's among them",g,530,,
+stock to buy,PETG filament,bought,bought,,"1 g of parts and spares, the jig's among them",g,10,,
+stock to buy,LW-ASA filament,bought,bought,,5 g of parts and spares,g,10,,
+stock to buy,PLA filament,bought,bought,,2 g of parts and spares,g,10,,
+consumable,thin CA,used up,bought,,"caps to web and ribs, rib caps, the pushrods' ends over their thread, the boom's ends",one 10 g bottle,as needed,,
+consumable,"slow epoxy, 30 min or more",used up,bought,,"brace, root ribs, TE splices, bottom rib caps' front ends, pylon and block, hub, tail's adapter, horns, rod guides",2 x 15 g,as needed,,
+consumable,microballoons,used up,bought,,thicken the epoxy that fills between the caps beyond the web's wedge: 0.02 g with it stays on,a spoonful,as needed,,
+consumable,aliphatic wood glue,used up,bought,,D-box sheets and balsa joints,about 10 g,as needed,,
+consumable,"clear nitrate dope and its thinner, 1:1",used up,bought,,seals the bare D-box: 0.7 g stays on,50 ml,as needed,,
+consumable,"packing tape, 50 mm",used up,bought,,on the cradles' tops: glue lets go,3 m,as needed,,
+consumable,heat-activated film adhesive (brush-on),used up,bought,,"the film's frame, and a thin line on every rib's top cap (0.03 g there)",30 ml,as needed,,
+consumable,"low-tack tape, 12 mm",used up,bought,,"holds sheets, plan and jig",one roll,as needed,,
+consumable,"laminating epoxy, thin, slow",used up,bought,,"the skins' layups, the tail's straps: no more than 0.8 g to each g of cloth",30 g mixed,as needed,,
+consumable,"Mylar release sheet, 0.1-0.2 mm",used up,bought,,under and over the layups; wiped with release wax,0.5 m^2,as needed,,
+consumable,release wax,used up,bought,,the Mylar sheets of the layups,a little,as needed,,
+consumable,"thin release film, 0.01 mm",used up,bought,,"one wrap round the dummy brace, one round its block; no wax near the joint",40 x 180 mm,as needed,,
+consumable,"sewing thread, polyester",used up,bought,,"binds the wires on the pushrods' ends; the boom's two ends, in the motor mount and the tail adapter",2 m,as needed,,
+consumable,"double-sided foam tape, 1 mm",used up,bought,,brick on its tray: its solder joints sink into it; slips under the bottom rib caps' ends and TE splices while they cure,300 x 20 mm,as needed,,
+consumable,"solder, 0.5 mm, with flux",used up,bought,,"the motor's three leads to the brick; the cell's plug, if it needs one",a little,as needed,,
+consumable,"abrasive paper, 120 and 240",used up,bought,,"bonds abraded, the brace's among them; bevels (wear a mask: carbon dust)",2 sheets each,as needed,,
+consumable,"alcohol (isopropyl), lint-free cloth",used up,bought,,wipes the carbon and the aluminium before they are glued,50 ml,as needed,,
+tool,"flat boards, 0.2 mm true",kept,bought,,one for each half's jig: both stand while the film is shrunk in turns,2 of 845 x 350 mm,,,
+tool,Cricut Maker with its knife blade,kept,bought,,the balsa (cut/),mat 12 x 24 in,,,
+tool,1.0 mm drill,kept,bought,,its shank tries the nose gauges' slots,one,,,
+tool,"sandbags, 0.5 kg, long and thin",kept,bought,,"press the D-box into its cradle, end to end",7,,,
+tool,"small weights, 15 g each (sand in twists of film)",kept,bought,,"the trailing edge on its rest, one at each rib, while the bottom caps' glue cures",8,,,
+tool,"two light sticks, 300 mm",kept,bought,,show the D-box's twist: weigh them,2,,,
+tool,flat surface for the joining (a table),kept,bought,,"both halves stand on it, tip to tip; shims under the stands",1550 x 300 mm,,,
+tool,"printer, 0.4 mm nozzle, its bed to 100 C, closed",kept,bought,,"the jig, the pod, the mounts, the horns; LW-ASA warps in a draft, and smells: air the room",bed 220 x 220 mm,,,
+tool,carbon cutting: razor saw or diamond disk,kept,bought,,"strips, rib caps, the boom (wear a mask; wet it)",one,,,
+tool,hacksaw with a fine blade,kept,bought,,the brace's aluminium plate,one,,,
+tool,flat needle files and a sanding block,kept,bought,,"the brace's outline, the strips' mitres, scarfs, the nose",a set,,,
+tool,"scales, 0.01 g",kept,bought,,each part against the bill; resin; the CG,two,,,
+tool,"straightedge, square, calipers",kept,bought,,"straightness, the leading edge's groove, the web, stock as bought","one each; the straightedge 1550 mm, such as an aluminium box section: turned over on the table, it must show the same",,,
+tool,"M2 pan-head driver, 1.5 and 1.6 mm drills",kept,bought,,"motor, propeller hub",one each,,,
+tool,M2 tap and its holder,kept,bought,,"the motor mount's four holes, for nylon screws",one,,,
+tool,"flat screwdriver, 3 mm; 2.2, 3.2 mm drills, a countersink",kept,bought,,the wing's two nylon screws,one each,,,
+tool,"0.5 and 1.0 mm drills, a pin vise, fine flat pliers",kept,bought,,"the horns' holes, the pushrods' guides, their wire ends",one each,,,
+tool,"weights, 10 to 200 g",kept,bought,,"the servos' push, the tail's and the trials' loads; for the root joint's, water in a bag",a set,,,
+tool,"multimeter, to 1 A",kept,bought,,the brick's current,one,,,
+tool,"transmitter that binds to the brick: sold for DSMX/DSM2, S-FHSS, FrSky or AFHDS, as ordered",kept,bought,,"V-tail mix, sub-trim, failsafe; the range check",one,,,
+tool,"charger for one LiPo cell, with its plug",kept,bought,,"at most 0.3 A, one hour's charge",one,,,
+tool,hobby knife and spare blades,kept,bought,,"sheets, tape, film, the prints' whiskers",one,,,
+tool,"soldering iron, fine tip",kept,bought,,the motor's leads,one,,,
+tool,flat boards for the tail's layup,kept,bought,,"a panel between them, its Mylar sheets on it: four nights with the spare pair, or two with twice the boards and weights",2 of 327 x 105 mm,,,
+tool,"weights for it (books, water)",kept,bought,,5 kPa on one panel; twice that for two side by side,10 kg,,,
+tool,covering iron and its thermometer,kept,bought,,tacks and shrinks the film,one,,,
+tool,"towels, a sheet of card",kept,bought,,"under the wing and over the jig, which softens near 60 C, while the film is ironed","2, 1",,,
+tool,"soft foam blocks, 60 mm and offcuts to press the rib caps; clothes-pegs; an M3 x 20 steel screw, its nut and washer",kept,bought,,the joined wing's rests; the root ribs; the proof load hangs from it,"4, 4, 1",,,
+tool,"box for the airplane, of corrugated plastic or card",kept,bought,,"carries it, and is its stand while the cell is changed",inside 1500 x 940 x 290 mm,,,
+tool,"soft foam, 40 mm",kept,bought,,the box's two saddles (templates/),2 of 105 x 161 mm,,,
+tool,thin CA and toothpicks,kept,bought,,"the repair kit, in the airplane's box",one bottle,,,
+tool,"clear tape, 19 mm",kept,bought,,"the repair kit, in the airplane's box",a roll,,,
+tool,"sharp knife, tweezers, flat screwdriver 3 mm, 240 paper",kept,bought,,"the repair kit, in the airplane's box",one each,,,
+tool,"balsa splints, 0.8 x 3 x 60 mm",kept,bought,,"the repair kit, in the airplane's box",4,,,
+tool,"trailing-edge strip, 30 mm",kept,bought,,"the repair kit, in the airplane's box",2,,,
+tool,"rib-cap strip, 60 mm",kept,bought,,"the repair kit, in the airplane's box",2,,,
+tool,"0.7 mm carbon rod, 30 mm; thread",kept,bought,,"the repair kit, in the airplane's box",2; 1 m,,,
+tool,"wing screws, M2 and M3",kept,bought,,"the repair kit, in the airplane's box",2 and 1,,,
+tool,"blades, elastic, a band for the cell",kept,bought,,"the repair kit, in the airplane's box","a pair, one, one",,,
+tool,film,kept,bought,,"the repair kit, in the airplane's box",150 x 150 mm,,,
+TOTAL,"flown rows, as cut (the ribs with their jig tabs)",flown,,,,,,,64.339
+TOTAL,"flown, as built (the tabs cut off, a bare D-box sealed): the CAD mass of masses.txt and README.txt",flown,,,,,,,64.683
+TOTAL,the mass model's all-up mass (glue and ballast included),flown,,,,,,,66.936

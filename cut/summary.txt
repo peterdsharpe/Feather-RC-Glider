@@ -1,0 +1,16 @@
+material  thickness [mm]  mats  sheets  parts  utilization (of the sheets used)
+balsa              0.397     3       8     16  37%
+balsa              0.794     1       1    100  10%
+balsa              1.587     1       2     60  13%
+nested here: 5 mats
+  0.397 mm, pieces by group (both halves): brace 8, dbox 8
+  0.794 mm, pieces by group (both halves): brace 8, riblet 56, web 36
+  1.587 mm, pieces by group (both halves): rib 30, spare rib 30
+the hours model's estimates (feather.constructions), for comparison: 5 mats by its shelf packing (cricut_mats_packed), 2.18 by area (build's smooth cricut_mats, 70% nesting judged)
+  1.587 mm: 16 pieces, 2 sheets, 1 mats
+  0.794 mm: 72 pieces, 2 sheets, 1 mats
+  0.397 mm: 8 pieces, 8 sheets, 3 mats
+  Its pieces differ from the CAD's: it packs each part's bounding box in shelves (the CAD nests the
+  outlines), counts a rib as one piece (the CAD cuts A and A' ribs into a nose and a tail at the web),
+  and one web piece per sheet width of span (the CAD: one per 88 mm along the spar line); and it counts three
+  4 in sheets a mat, cut to their edges, where Cricut's knife blade takes 11 in of wood and stays 1/4 in inside each.

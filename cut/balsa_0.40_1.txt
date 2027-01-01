@@ -1,0 +1,17 @@
+balsa_0.40_1: balsa 0.397 mm; grain along x on every part (arrow 'no': too small to carry one)
+3 sheets of wood on the mat, side by side, 597 long and 102, 102, 76 mm wide from y = 0, all four sides taped (at most 6 mm of tape on the wood); every cut 6.35 mm inside its sheet
+0.40 mm balsa is not on Cricut's list for the knife blade: try one part first, or cut them all by hand from templates/balsa_0.40_1.svg, printed at full size
+8 of its 11 parts are narrower than the 19 mm that Cricut advises: only after the trial cut
+codes: B bottom, C corner, D dbox, F fillet, G gusset, I inner, L left half's mirror twin, O outer, R root, T tip, T top; numbers as in the part's name (R03N: rib_03_nose)
+code  part  sheet  x_min  y_min  x_max  y_max [mm]  label  arrow
+DT0L  dbox_top_0_L  1  6.5  6.5  341.3  75.1  on_the_part  yes
+G06OL  gusset_06_outer_L  1  6.7  81.1  17.7  87.5  beside  yes
+G06O  gusset_06_outer  1  6.5  10.1  17.4  16.5  beside  yes
+TCG  tip_corner_gusset  1  16.5  86.1  28.0  91.7  beside  yes
+TCGL  tip_corner_gusset_L  1  27.0  81.6  38.5  87.2  beside  yes
+G06I  gusset_06_inner  1  37.5  82.6  50.3  88.0  beside  yes
+G06IL  gusset_06_inner_L  1  48.5  89.1  61.3  94.5  beside  yes
+RF  root_fillet  1  51.5  80.5  65.4  83.2  beside  yes
+RFL  root_fillet_L  1  61.5  88.5  75.4  91.2  beside  yes
+DT0  dbox_top_0  2  6.5  108.1  341.3  176.7  on_the_part  yes
+DB1L  dbox_bottom_1_L  3  6.5  209.7  449.4  272.7  on_the_part  yes

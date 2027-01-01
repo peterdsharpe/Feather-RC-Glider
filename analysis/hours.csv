@@ -1,0 +1,29 @@
+task,hours,count,minutes_each,in_the_design_s_hours
+setup,1.5,1.0,90.0,yes
+join,1.0,1.0,60.0,yes
+rib,1.0,15.0,4.0,yes
+tab_removal,0.25,15.0,1.0,yes
+rib_cap,1.0,30.0,2.0,yes
+te_m,0.24817595407935386,1.489055724476123,10.0,yes
+cover_panel,1.0,2.0,30.0,yes
+cover_m2,0.17372116718325661,0.17372116718325661,60.0,yes
+riblet,1.4,56.0,1.5,yes
+dbox_m,0.9927038163174154,1.489055724476123,40.0,yes
+le_m,0.4963519081587077,1.489055724476123,20.0,yes
+sanding_m2,0.25395237085617617,0.25395237085617617,60.0,yes
+cap_layer,0.5333333333333333,4.0,8.0,yes
+web_piece,0.7328030140138401,14.656060280276803,3.0,yes
+cricut_mat,0.36317129740227777,2.179027784413667,10.0,yes
+"Servos: measure stroke, idle current, and what they lift",0.75,1.0,45.0,no
+"Trial cut of the smallest pieces, a leading edge, and a rib’s tail",0.75,1.0,45.0,no
+"Trial root joint: cut, glue in two goes, and load it",1.25,1.0,75.0,no
+"Trial rib joint: glue it, clamp it to a board, and load it",0.75,1.0,45.0,no
+"Trial rib tail: glue it, film it, and load it",0.75,1.0,45.0,no
+"Trial frame of film: shrink it, and measure the strip’s bow",0.3333333333333333,1.0,20.0,no
+"The brace and its dummy: saw, file and fit",1.0,1.0,60.0,no
+A splice under a joint of the trailing-edge strip,0.3333333333333333,4.0,5.0,no
+"A joint strip under the bottom spar cap, at each rib: cut, press in, glue",0.2,16.0,0.75,no
+Proof load of the root joint,0.25,1.0,15.0,no
+Sand and dope the D-box,0.4166666666666667,1.0,25.0,no
+"Measure each half's D-box in twist, under a weight",0.3333333333333333,1.0,20.0,no
+A second root rib: the estimate above counts only one,0.15,1.0,9.0,no

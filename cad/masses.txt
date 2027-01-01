@@ -1,0 +1,46 @@
+item                                                                   CAD g    model g  CAD/model - 1
+spar_cap                                                               3.610      3.619  -0.2%
+web                                                                    0.175      0.168  +4.3%
+dbox                                                                   7.116      6.958  +2.3%
+le_strip                                                               0.779      0.780  -0.0%
+te_strip                                                               1.793      1.793  +0.0%
+rib                                                                    0.849      1.055  -19.4%
+riblet                                                                 0.312      0.355  -12.1%
+rib_cap                                                                1.010      0.656  +54.1%
+film                                                                   2.087      2.119  -1.5%
+film margin                                                            0.210      0.000  
+brace                                                                  0.765      1.000  -23.5%
+motor, avionics and wing mounts, and the wing's block                  5.686      5.891  -3.5%
+wires and connectors                                                   0.850      0.850  +0.0%
+wing's and shell's screws and inserts, bands, stop, belly's glass      1.062      0.000  
+pod shell and hatch                                                    1.909      1.917  -0.4%
+boom                                                                   6.967      6.998  -0.4%
+motor                                                                  4.490      4.490  +0.0%
+motor bolts                                                            0.300      0.300  +0.0%
+propeller                                                              4.700      4.700  +0.0%
+brick                                                                  4.300      4.300  +0.0%
+battery                                                                8.050      8.050  +0.0%
+V-tail sheet (core and skins)                                          5.073      5.294  -4.2%
+V-tail tape hinges                                                     0.190      0.568  -66.5%
+tail adapter and its straps                                            0.698      0.716  -2.6%
+pushrods, their guides and horns                                       1.702      1.750  -2.7%
+glue                                                                              3.608  
+ballast                                                                           0.002  
+total                                                                 64.683     66.936
+CAD total: the flown parts as built. As cut (the BOM's rows, the ribs with their jig tabs) they weigh 64.339 g: 0.332 g of tabs and of whatever the rows leave out; the D-box's sealer, 0.676 g, is in the total and in no part.
+CAD all up: 66.466 g, the flown parts with the model's glue and ballast, less the brace and the wing's screws, which the model counts in its glue: -0.471 g on the model's.
+model total: feather.mass's all-up mass (its items sum to 66.936 g). The model column sums to 67.937 g, +1.001 g:
+the brace's row takes the joint's allowance (1.000 g, hardware.wing_joint_mass), which the model counts in its glue.
+Differences over 2%, and why:
+web: the brace stands in its place at the root, and outboard of where it is 1 mm deep a wedge of 1/16 in square balsa twice as wide
+dbox: the model's sheet ends at the spar line, the CAD's at the caps' aft edge, and is developed on the mid-surface of the swept, tapered nose
+rib: 8 ribs a half (the root and the tip included) against the model's half-span / spacing = 7.0; and as built (tabs cut off), less the leading-edge strip's seat, the web and brace, the caps' notches, the sheet and rib caps over its edges and the trailing-edge strip's zone, which the model's solid section counts
+riblet: 2 stations a bay against the model's smooth count, one under each sheet, each from the leading-edge strip to the caps' front edge where the model's run the whole nose arc, top and bottom
+rib_cap: 8 ribs a half against 7.0 (as the ribs), each onto the trailing-edge strip where the model's runs the whole aft length; and the tops run on along the noses, with a joint strip under each bottom one, which the model does not have
+brace: the brace, the ribs' gussets and the trailing edge's splices, against the model's allowance for the whole joint and the tips
+motor, avionics and wing mounts, and the wing's block: the model takes the 2023 design's prints, 4.7 g, less 0.85 g of wires, and 1.1 g for the pylon and the wing's block; it does not scale with the root chord or the boom
+V-tail sheet (core and skins): 272.7 cm^2 of sheet against the model's 283.9: 3.8 inside the sleeve's radius (3.1 mm), where the model's panels run to the boom's axis, 7.4 aft of the hinge inboard of the ruddervators and in the hinge gap
+V-tail tape hinges: the model's allowance also holds the glue, which is not drawn
+tail adapter and its straps: geometry.vtail_adapter's mass takes the two fairing skins and the straps by their widths, and leaves out the ramp in front
+pushrods, their guides and horns: model: hardware.pushrods_mass, with their glue; on the designs before 2026-12-27, hardware.linkages_mass, a 2023 estimate
+
