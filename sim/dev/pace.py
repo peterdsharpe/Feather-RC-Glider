@@ -1,7 +1,7 @@
 """What a visitor gets from the tab Fly of a package on this machine: frames a second in each 5 s of a flight, the level and size that the page
 settles on, and the time of each pass on the GPU.
 
-    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/pace.py build/feather-fly [--intel] [--size 2560x1440] [--level low] [--seconds 25]"""
+    python sim/dev/pace.py build/feather-fly [--intel] [--size 2560x1440] [--level low] [--seconds 25]"""
 import argparse, sys
 from pathlib import Path
 

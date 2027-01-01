@@ -48,7 +48,7 @@ laminar bubble lasts longer. Between the two airs the model goes evenly, up to g
 | 30 | 3.09 | 3.11 | 0.307 | 0.371 | +20.6% | -13.3, 13.1, 11.5 | -14.0, -8.5, 26.8 |
 | 35 | 3.26 | 3.27 | 0.350 | 0.376 | +7.6% | -16.9, 12.4, 12.5 | -17.6, -7.3, 26.4 |
 
-At the nearest speeds that the simulator was flown at, in steps of a few hundredths. Up to 25° the sink agrees to 3% and the controls to 4°. Steeper than some 28° the clean turn asks for more than the ruddervators have: elevator and rudder together 26° at 30° of bank by the design too, where their stops are at 25°. What the
+At the nearest speeds that the simulator was flown at, in steps of a few hundredths. Up to 25° the sink agrees to 3% and the controls to 4.4°. Steeper than some 28° the clean turn asks for more than the ruddervators have: elevator and rudder together 26° at 30° of bank by the design too, where their stops are at 25°. What the
 simulator finds there is a sideslip of 26° that rolls the airplane into its dihedral, and sinks 8 to 20% more. At 40° it finds no steady turn.
 
 ### Climbs, the cell at 3.7 V
@@ -130,22 +130,22 @@ real swoop, where the slope at a point gave -11. Cma here is a fifth to a third 
 
 ### The throttle's mix to the elevator
 
-From the glide at 3 m/s, the stick let go, the throttle is set to 60% at once, and with it so much elevator down; for a minute, in calm air:
+From the glide at 3 m/s, the stick let go, the throttle is set to 60% at once, and with it so much elevator down; for a minute, in calm air, with a full battery, which is the worst for the nose:
 
-| Mix [deg] | The glide's trim exact | 2° too little down | 2° too much down |
+| Mix [deg] | The glide's trim exact | 3.5° too little down | 3.5° too much down |
 |---|---|---|---|
-| 0 | climbs, nose to 36° | climbs, 44° | climbs, 29° |
-| 1 | climbs, 33° | climbs, 39° | climbs, 24° |
-| 2 | climbs, 29° | climbs, 36° | climbs, 18° |
-| **2.5** | **climbs, 27°** | **climbs, 35°** | **climbs, 13°** |
-| 3 | climbs, 24° | climbs, 33° | dives |
-| 4 | climbs, 18° | climbs, 29° | dives |
-| 5 | dives | climbs, 24° | dives |
+| 0 | climbs, nose to 36° | climbs, 49°, stalls | climbs, 21° |
+| **1** | **climbs, 33°** | **climbs, 45°, stalls** | **climbs, 13°** |
+| 1.5 | climbs, 31° | climbs, 44° | dives |
+| 2.5 | climbs, 27° | climbs, 39° | dives |
+| 4 | climbs, 18° | climbs, 35° | dives |
+| 5 | dives | climbs, 31° | dives |
 
 Too little mix only lifts the nose, and the airplane finds its climb by itself; too much is a dive, to 56° down and 10 m/s. The reason: at 60% throttle the elevator that trims it rises with speed, 5.3° at 3.0 m/s, 6.3° at 3.6 and 7.0° at 4.4, but no further than 7.1°, from 4.6 m/s on. With more than that there is no steady flight, and it dives. The
 glide's own trim at 3 m/s is 2.5°, so 4.6° are left for the mix and a wrong trim together.
 
-So the mix is the most that allows for a trim two degrees off: **2.5° at 60%**, half of it at 30%. How sure that is, by what the model is least sure of; the limit is that of mix and trim error together, 4.7° as modeled:
+So the mix is the most that allows for a trim three and a half degrees off, two for a pilot who cannot see his speed, and one and a half as the design's trim and this one differ by 1.8° and no flight has told yet which is right: **1° at 60%**, half of it at 30%. How sure the limit is, by what the model is least sure of; it is that of mix and trim error together, 4.7° as
+modeled:
 
 | | Dives from [deg] |
 |---|---|
@@ -156,12 +156,16 @@ So the mix is the most that allows for a trim two degrees off: **2.5° at 60%**,
 | The tail's lift slope 20% more or less; its kink smoothed | 4.2, 5.6; 5.2 to 5.4 |
 | At 1,350 m; in very smooth air | 4.8; 4.8 |
 
-With 2.5° and the stick let go:
+With 1° and the stick let go:
 
-- The nose goes to 27° and settles at 16°, at 2.3 to 4.9 m/s on the way, and it climbs at 0.8 m/s. In 2 m/s of wind all 24 flights climb on, none stalls.
-- **It climbs in a circle,** to the right, at some 16° of bank, one turn in 11 s. A tilt of the shaft by 2° to either side does not change that much. Kept straight by the rudder alone it swings, between 2.1 and 4.9 m/s, and does not stall; a little forward stick makes it smoother.
-- From least sink, where the glide's trim is 5° further up, the nose goes past 40°.
+- The nose goes to 33° and settles at 17°, at 1.7 to 4.7 m/s on the way, with a full battery. It climbs at 0.8 m/s with that, and at 0.63 m/s at the cell's mean voltage. In 2 m/s of wind all 24 flights climb on, none stalls.
+- **It climbs in a circle,** to the right, one turn in 8 s at 3.8 m/s. With the shaft tilted 2° to the left it circles to the left, and climbs slower; 2° to the right changes little.
+- Kept straight by the rudder alone it swings between 1.4 and 4.4 m/s and stalls again and again (not with 1.5° or more): to climb straight, the pilot has to hold the stick a little forward as well.
+- From least sink, where the glide's trim is 5° further up, the nose goes past 45°.
 - No mix was found that holds full power.
+
+Near the ground, from the hand at 1.8 m: with this mix and 45% throttle, the motor running at it as the airplane leaves the hand, the nose level to 5° up, it climbs away with a glide trimmed anywhere from 2.7 to 3.5 m/s: never under 1.4 m, the nose at most 27° up, 1.5 to 4.6 m/s, 7.7 m higher or more after 20 s. Thrown at 2.5 m/s, nose 8° down, or
+with a wing 10° low it still climbs, and is never under 0.5 m. Mixed 2.5° with the trim for 3.5 m/s it comes down within four seconds. Opening the throttle over some seconds costs height there, as it glides down meanwhile; at 50 m it keeps the speed down.
 
 Rudder alone, 10° at once, now lowers the nose: by 4° in the first second at 2.4 and at 3 m/s, and at 3 m/s by 12° after two, with the bank. (The first design's nose rose by 7°, with 12° of rudder, its tail set at a steeper angle to the flow.)
 

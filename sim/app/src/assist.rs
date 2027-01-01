@@ -14,8 +14,8 @@
 use flight::{airplane::ELEVATOR_THROW, Controls, Telemetry};
 
 /// The throttle's mix to the elevator at so much throttle, and even from none: trailing edges down by so much [deg]. The most that still climbs, the stick let go,
-/// with the trim two degrees off: `mix` of `sim/tables/hands_off.py`. Half of it too little only lifts the nose; twice as much is a dive.
-const MIX: f64 = 2.5;
+/// with the trim three and a half degrees off: `mix` of `sim/tables/hands_off.py`. Too little only lifts the nose; five degrees are a dive.
+const MIX: f64 = 1.0;
 const MIX_AT: f64 = 0.6;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -71,7 +71,7 @@ const CLIMBS: f64 = 1.6;
 /// How fast the throttle opens and closes [1/s].
 const OPENS: f64 = 1.5;
 const CLOSES: f64 = 0.8;
-/// The lift coefficient from which the stick is eased forward (the wing has 1.02), and the speed at which the weight takes one of 1 at sea level, squared [m^2/s^2].
+/// The lift coefficient from which the stick is eased forward (the wing has 1.01), and the speed at which the weight takes one of 1 at sea level, squared [m^2/s^2].
 const MOST_LIFT: f64 = 0.92;
 const LOADING: f64 = 4.22;
 
@@ -122,7 +122,7 @@ impl Assist {
                 let level = self.level.get_or_insert(over);
                 *level = (*level + (over - *level) * dt / 4.0).clamp(-8.0, 8.0);
                 Controls {
-                    elevator: (mixed - 0.1 * push - 0.015 * pitching - 0.04 * (over - *level)).clamp(-1.0, 1.0),
+                    elevator: (mixed - 0.36 * push - 0.015 * pitching - 0.04 * (over - *level)).clamp(-1.0, 1.0),
                     rudder: (pilot.rudder + 0.05 * push - 0.006 * yawing - 0.02 * bank * (1.0 - pilot.rudder.abs())).clamp(-1.0, 1.0),
                     ..*pilot
                 }
@@ -369,7 +369,7 @@ mod tests {
         }
     }
 
-    /// The transmitter's mix as the build steps have it, at sea level: trimmed for 3 m/s, the stick let go, the throttle set at once; and the trim two degrees off. And what the mix is not to be.
+    /// The transmitter's mix as the build steps have it, at sea level: trimmed for 3 m/s, the stick let go, the throttle set at once; and the trim three and a half degrees off. And what the mix is not to be.
     #[test]
     fn alone_it_climbs_with_the_mix_and_the_trim_off() {
         ready();
@@ -378,13 +378,13 @@ mod tests {
         let climb = |more: f64| fly_late(Assist::new(Help::None, 3.0), 0, a.taken_to(glam::DVec3::Z * 40.0, [0.0; 3], &air, 0.0), &air, &FlatGround, 31.0, |s| {
             Controls { elevator: glide.elevator - more.to_radians() / ELEVATOR_THROW, throttle: if s < 1.0 { 0.0 } else { MIX_AT }, ..glide }
         });
-        for off in [-2.0, 0.0, 2.0] {
+        for off in [-3.5, 0.0, 3.5] {
             let t = climb(off);
             let [pitch, fast] = [|t: &Telemetry| t.pitch, |t: &Telemetry| t.airspeed].map(|f| t.iter().map(f).fold(0.0, f32::max));
             println!("{off:+} deg: pitch {pitch:.0} deg at most, up to {fast:.1} m/s, from 40 m to {:.0}", t[t.len() - 1].height);
-            assert!(t[t.len() - 1].height > 50.0 && pitch < 35.0 && fast < 6.9);
+            assert!(t[t.len() - 1].height > 44.0 && pitch < 50.0 && fast < 7.1);
         }
-        let t = climb(2.5); // With the trim exact, 2.5 deg of mix too much does the same
+        let t = climb(4.0); // With the trim exact, 4 deg of mix too much does the same
         assert!(t[t.len() - 1].height < 40.0, "it climbs with 5 deg, to {} m: the build steps are too careful", t[t.len() - 1].height);
     }
 

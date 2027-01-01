@@ -1,7 +1,7 @@
 """
 The simulator's flights against the design's own model, as tables for `sim/flight/VALIDATION.md` and a picture:
 
-    /path/to/svg.sh 'python -W ignore sim/tables/reference.py .scratch/reference.json'              # the design's, on the cluster
+    python -W ignore sim/tables/reference.py .scratch/reference.json                                 # the design's: its head says what it needs
     FLIGHTS=$PWD/.scratch/flights.json cargo test -p flight flights -- --ignored                    # the simulator's, from sim/
     python sim/tables/check.py .scratch/flights.json .scratch/reference.json build/feather/analysis .scratch/check.jpg
 
