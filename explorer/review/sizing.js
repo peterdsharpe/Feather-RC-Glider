@@ -58,7 +58,7 @@
       two('Shear at the limit load [N]', A.shear.map(v => v * L.n_limit), null, `${f(L.n_limit, 1)} g`),
       two('Bending moment at the limit load [N·mm]', mm(A.moment).map(v => v * L.n_limit), null, `${f(L.n_limit, 1)} g`),
       two('Torque on the D-box at the dive speed, size [N·mm]', mm(A.torque_dive), null, `${f(p.dive_speed, 1)} m/s`),
-      two('Bending stiffness EI [N·m²]', A.EI, A.EI_caps, 'caps, sheet and trailing-edge strip, to the sheet’s buckling', 'caps alone'),
+      two('Bending stiffness EI [N·m²]', A.EI, A.EI_caps, nar ? `the whole, to ${f(buckled, 1)} g` : 'caps, sheet and trailing-edge strip, to the sheet’s buckling', 'caps alone'),
       two('Twisting stiffness GJ [N·m²]', A.GJ, null, 'the closed D-box'),
       two('Axis of twist, ahead of the spar [% of the chord]', A.axis_wing.map(v => 100 * v), A.axis.map(v => 100 * v), 'the wing', 'the D-box alone', { shapes: [hline(100 * A.arm, t.ctx)], y: { range: [Math.min(0, 100 * Math.min(...A.axis_wing) - 2), 100 * maxOf(A.axis) + 3] } }),
     ].map((q, k) => (k === 5 ? { ...q, ann: [label(y[0], 100 * A.axis[0], 'the D-box alone', t.b, { yanchor: 'bottom' }), label(y[low], 100 * A.axis_wing[low], 'the wing', t.a, { xanchor: 'right', yanchor: 'top' }), label(y[y.length - 1], 100 * A.arm, 'quarter chord, near where the lift acts', t.ink2, { xanchor: 'right', yanchor: 'top' })] } : q)) });

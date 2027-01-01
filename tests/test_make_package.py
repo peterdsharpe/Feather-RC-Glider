@@ -798,12 +798,13 @@ def test_soft_balsa_diverges_sooner(gentle, monkeypatch):
     from feather import hardware as hw
 
     params, perf = gentle
-    kept, at = hw.balsa_shear_modulus, {k: perf[k] for k in ("speed", "alpha", "elevator")}
+    kept, at = (hw.balsa_shear_modulus, hw.balsa_youngs_modulus), {k: perf[k] for k in ("speed", "alpha", "elevator")}
     soft = make_package.soft_balsa(params, perf, at)
-    assert hw.balsa_shear_modulus == kept
+    assert (hw.balsa_shear_modulus, hw.balsa_youngs_modulus) == kept
 
     def speed(share):
-        monkeypatch.setattr(hw, "balsa_shear_modulus", share * kept)
+        for name, modulus in zip(("balsa_shear_modulus", "balsa_youngs_modulus"), kept):
+            monkeypatch.setattr(hw, name, share * modulus)
         return structures.wing_aeroelasticity(d.make_design(params), dict(velocity=at["speed"], alpha=at["alpha"], elevator=at["elevator"]))["divergence_speed"]
 
     # As the root of the stiffness, or more: the swept spar's bending sheds load, and gets no softer
