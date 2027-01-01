@@ -526,6 +526,7 @@ class Settings:
     rib_edge_weight: float = 4000.0
     wing_sweep_bounds: tuple = (-20.0, 30.0)  # Of the planform's straight line [deg]: wide, so that never binds
     free_sweep: bool = True  # The sweep free between those bounds, or held at the start's
+    free_wing_angle: bool = False  # The wing's angle on the boom free (its root's twist), or held at the start's
     divergence_requirement: bool = True  # The wing's torsional divergence held to 1.2 V_D
 
     ### A minor preference for ease of build, in points
@@ -612,12 +613,11 @@ def _problem(
     if free:
         variable("wing_dihedral", 0, 30)
         if settings.free_planform:
-            # The chord and the built-in twist at each of the planform's breaks. The root's twist is the datum: a
-            # twist of the whole wing is the same as an incidence of the tail and the body, which they have.
+            # The chord and the built-in twist at each of the planform's breaks, from the boom's axis. The root's twist is then the wing's angle on the boom,
+            # by which pod and boom meet the air at least sink; held, it is the datum. The motor's tilt to the boom stays the start's: the simulator sets it
             variable("wing_chords")
-            p["wing_twists"] = np.concatenate(
-                [np.array(start["wing_twists"][:1], dtype=float), opti.variable(init_guess=np.array(start["wing_twists"][1:]))]
-            )
+            held = 0 if settings.free_wing_angle else 1
+            p["wing_twists"] = np.concatenate([np.array(start["wing_twists"][:held], dtype=float), opti.variable(init_guess=np.array(start["wing_twists"][held:], dtype=float))])
         else:  # The start's planform, scaled
             p["wing_chords"] = opti.variable(init_guess=1.0) * np.array(start["wing_chords"], dtype=float)
         variable("spar_x_over_c", 0, 1)  # Between the leading and the trailing edge

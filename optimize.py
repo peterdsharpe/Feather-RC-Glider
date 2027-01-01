@@ -58,7 +58,7 @@ HANDS_OFF = dict(
     turn_deflection_max=21.0)  # The turn's up-elevator comes on top of a trim near neutral: 21 of the 25 deg of travel
 WING_A = dataclasses.replace(
     SETTINGS, **POINTS, twist_roughness_weight=4e-2, speed_ratios=(0.9, 1.4, 1.55, 1.7, 2.0),
-    extra_n_crits=(11.0,), climb_rate_min=1.0, total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, **HANDS_OFF, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
+    extra_n_crits=(11.0,), climb_rate_min=1.0, total_ascent_min=300.0, boom_length_max=hw.boom_length_max, rib_bays=7, free_wing_angle=True, **HANDS_OFF, held=("boom_scale", "battery_capacity", "rib_cap_thickness", "vtail_sheet_thickness"))
 
 # How the motor stands [deg], where the start does not say: held, as no model here sees what it is for. Peter's simulator flew 0 to 12 deg down (2026-12-31): with the
 # sticks held, the nose's rise at full power grows slowest at 9. To the side it wants 1 to 2 deg left, of unsure sign: none, and shims for the first flights (`pod.motor_shim`)
