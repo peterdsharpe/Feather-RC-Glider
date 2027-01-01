@@ -249,7 +249,8 @@ def mass_check(params: dict, parts: list = None) -> list:
 
     area = geo.make_vtail(params).area()  # Both panels, to the boom's axis [m^2]
     fittings = hw.vtail_fittings_areal_density * area
-    mounts = ["motor_plate", "motor_mount", "avionics_mount", "wing_mount", "root_block"]
+    mounts = ["motor_plate", "motor_mount", "avionics_mount", "battery_shelf", "wing_mount", "root_block"]
+    wires = ["battery_plug", "brick_lead", "cell_lead"]
     propeller = [p.name for p in parts if p.group == "propeller"]
     a = tail.adapter(params)
     ### The sheet's area, the CAD's against the model's (both panels, mm^2), and where they differ: inside the sleeve's
@@ -264,13 +265,13 @@ def mass_check(params: dict, parts: list = None) -> list:
     shell_note = "with the lip between its halves, their tongues and pads, less the pushrods' holes" if any(p.name.startswith("pod_shell") for p in parts) else "no shell"
     rows = [
         ("motor, avionics and wing mounts, and the wing's block", total(mounts), model["pod"] - pod_wires_mass,
-         "the model takes the 2023 design's prints, 4.7 g, less 0.85 g of wires, and 1.1 g for the pylon and the wing's block; "
+         "the model takes the 2023 design's prints, and what the pylon and the wing's block weigh over its saddle; "
          "it does not scale with the root chord or the boom"),
-        ("wires and connectors", total(["wires"]), pod_wires_mass if "wires" in cad else 0.0, "the model's allowance"),
-        ("wing's and shell's screws and inserts, bands, stop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,
+        ("wires and connectors", total(wires), pod_wires_mass if "brick_lead" in cad else 0.0, "the model's allowance"),
+        ("wing's and shell's screws and inserts, the hatch's tape, hook and loop, belly's glass", total([p.name for p in parts if p.group == "fastening"]), 0.0,
          "the model has them in its glue"),
         ("pod shell and hatch", total(["pod_shell_bottom", "pod_shell_top", "pod_tail_cone", "pod_hatch"]), model["pod_shell"], shell_note),
-        ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
+        ("boom", total(["boom"]), model["boom"], "from the motor mount's socket"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),
         ("propeller", total(propeller), model["propeller"], "bought"),
@@ -290,7 +291,7 @@ def mass_check(params: dict, parts: list = None) -> list:
 
 def balance_check(params: dict, parts: list = None) -> dict:
     """
-    Where the CAD's parts outside the wing balance, against the mass model: {item of the model: (CAD [kg], its x [m], model [kg], its x [m])}, of "small parts" those screws, bands and glass that the model has in
+    Where the CAD's parts outside the wing balance, against the mass model: {item of the model: (CAD [kg], its x [m], model [kg], its x [m])}, of "small parts" those screws, tapes and glass that the model has in
     its glue; and "shift", how far [m] the CG of the whole airplane would move if each item were where the CAD has it. What an item has beyond the CAD's drawn parts (glue, hinge tape) is taken where the model has it. The
     propeller is left out: the CAD draws it with its blades open, the model folded.
     """
@@ -298,7 +299,7 @@ def balance_check(params: dict, parts: list = None) -> dict:
     props = mass_model.make_mass_props(params, geo.make_airplane(params), dsn.wing_structure_of(params))
     whole = mass_model.total(props)
     x_nose, x_mount = params["x_nose"], params["spar_x_over_c"] * params["wing_chords"][0] + hw.wing_mount_x_spar
-    small = mass_model.point(hw.wing_screws_mass, x_mount) + mass_model.point(hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x)
+    small = mass_model.point(hw.wing_screws_mass, x_mount) + mass_model.point(hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x, geo.boom_z + hw.pod_fastenings_z)
 
     def item(part):
         if part.group in ("vtail_panel", "vtail_skin", "hinge"):
@@ -306,7 +307,7 @@ def balance_check(params: dict, parts: list = None) -> dict:
         if part.group in ("boom", "vtail_strap", "fastening"):
             return dict(boom="boom", vtail_strap="vtail_mount", fastening="small parts")[part.group]
         for start, name in (("pod_", "pod_shell"), ("vtail_mount", "vtail_mount"), ("vtail_horn", "linkages"), ("pushrod", "linkages"), ("motor_bolts", "motor_bolts"), ("motor_", "pod"), ("avionics_mount", "pod"),
-                            ("wing_mount", "pod"), ("root_block", "pod"), ("wires", "pod"), ("antenna", "pod"), ("motor", "motor"), ("brick", "brick"), ("battery", "battery")):
+                            ("wing_mount", "pod"), ("root_block", "pod"), ("battery_shelf", "pod"), ("battery_plug", "pod"), ("brick_lead", "pod"), ("cell_lead", "pod"), ("antenna", "pod"), ("motor", "motor"), ("brick", "brick"), ("battery", "battery")):
             if part.name.startswith(start):
                 return name
         return None

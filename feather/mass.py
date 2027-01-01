@@ -40,8 +40,7 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     x_nose = params["x_nose"]
     x_tail = params["x_tail"]
     boom_front = geo.boom_diameters(params, 0.0)[0]
-    boom_top = geo.boom_z + boom_front / 2
-    boom_bottom = geo.boom_z - boom_front / 2
+    levels = geo.pod_levels(params)
 
     ours = params["wing_construction"] in constructions.CONSTRUCTIONS
     x_mount = params["spar_x_over_c"] * params["wing_chords"][0] + hw.wing_mount_x_spar  # Of the pylon and its block
@@ -74,21 +73,21 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         **on_shaft(geo.folding_propeller_x if params["folding_propeller"] else geo.propeller_x),
     )
     mass_props["brick"] = point(
-        hw.brick_mass, x_nose + geo.brick_x, z=boom_top + geo.pod_tray + geo.pod_brick_tape + hw.brick_size[2] / 2
+        hw.brick_mass, x_nose + geo.brick_x, z=geo.boom_z + (levels["brick"][0] + levels["brick"][1]) / 2
     )
     battery = hw.battery(params)
     mass_props["battery"] = point(
         battery["mass"],
         x_nose + geo.battery_x(params),
-        z=boom_bottom - geo.pod_tray - geo.pod_fit_clearance - battery["size"][2] / 2,
+        z=geo.boom_z + (levels["cell"][0] + levels["cell"][1]) / 2,
     )
-    ### The printed mounts and wires (`hardware.pod_mass`), with a slot for the design's own cell in place of that
+    ### The printed mounts and wires (`hardware.pod_mass`), with a shelf for the design's own cell in place of that
     # for the pack on hand, and the pod's shell, over its wetted area
     pod = geo.pod_size(params)
-    slot_on_hand = geo.pod_size({**params, "battery_capacity": None})["slot_area"]
-    mounts = hw.pod_mass + hw.lw_pla_density * hw.pod_slot_wall * (pod["slot_area"] - slot_on_hand)
+    shelf_on_hand = geo.pod_size({**params, "battery_capacity": None})["shelf_area"]
+    mounts = hw.pod_mass + hw.lw_pla_density * hw.pod_shelf_share * geo.pod_shelf * (pod["shelf_area"] - shelf_on_hand)
     if ours:  # Those of the pod with it, the wing's with the wing
-        mass_props["pod"] = point(mounts + hw.mounts_growth_mass - hw.wing_mount_mass, x_nose + hw.pod_mounts_x) + point(hw.wing_mount_mass, x_mount, z=-1.5e-3)
+        mass_props["pod"] = point(mounts + hw.mounts_growth_mass - hw.wing_mount_mass, x_nose + hw.pod_mounts_x, geo.boom_z + hw.pod_mounts_z) + point(hw.wing_mount_mass, x_mount, z=-1.5e-3)
     else:
         mass_props["pod"] = point(mounts, (x_nose + params["wing_chords"][0]) / 2)
     mass_props["pod_shell"] = point(
@@ -97,15 +96,16 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
         z=(pod["z_top"] + pod["z_bottom"]) / 2,
     )
 
-    ### Boom: a tapered tube from the nose to the tail, balanced as its wall thickens
-    along = np.linspace(0, 1, 11)
+    ### Boom: a tapered tube from the motor mount's socket to the tail, balanced as its wall thickens
+    start = geo.boom_front / (x_tail - x_nose)
+    along = start + (1 - start) * np.linspace(0, 1, 11)
     outer, inner = geo.boom_diameters(params, along)
     section = np.pi / 4 * (outer**2 - inner**2)
     if ours:
-        x = [x_nose + s * (x_tail - x_nose) for s in np.linspace(0, 1, 11)]
+        x = [x_nose + geo.boom_front + s * (x_tail - x_nose - geo.boom_front) for s in np.linspace(0, 1, 11)]
         mass_props["boom"] = total({k: asb.mass_properties_of_rod(hw.boom_density * (x[k + 1] - x[k]) * (section[k] + section[k + 1]) / 2, [x[k], 0, geo.boom_z], [x[k + 1], 0, geo.boom_z]) for k in range(10)})
     else:
-        mass_props["boom"] = asb.mass_properties_of_rod(hw.boom_density * (x_tail - x_nose) * np.trapezoid(section, along), [x_nose, 0, geo.boom_z], [x_tail, 0, geo.boom_z])
+        mass_props["boom"] = asb.mass_properties_of_rod(hw.boom_density * (x_tail - x_nose) * np.trapezoid(section, along), [x_nose + geo.boom_front, 0, geo.boom_z], [x_tail, 0, geo.boom_z])
 
     mass_props["ballast"] = point(params["ballast_mass"], params["ballast_x"])
 
@@ -119,8 +119,8 @@ def make_mass_props(params: dict, airplane: asb.Airplane, wing_structure: dict =
     if not ours:
         mass_props["glue"] = mass_props["glue"] + point(hw.airframe_extras_mass, (x_nose + params["wing_chords"][0]) / 2)
     else:  # And the tape on what a landing wears
-        for mass, x in ((hw.wing_screws_mass, x_mount), (hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x), *((hw.boom_glue_mass / 3, x) for x in (x_nose + hw.pod_mounts_x, x_mount, x_tail))):
-            mass_props["glue"] = mass_props["glue"] + point(mass, x)
+        for mass, x, z in ((hw.wing_screws_mass, x_mount, 0.0), (hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x, hw.pod_fastenings_z), *((hw.boom_glue_mass / 3, x, 0.0) for x in (x_nose + geo.boom_front, x_mount, x_tail))):
+            mass_props["glue"] = mass_props["glue"] + point(mass, x, geo.boom_z + z)
         tape = hw.wear_tape_masses
         tip = geo.wing_point(params, 1.0, geo.wing_leading_edge_x(params, params["wing_chords"][-1], 1.0) + params["wing_chords"][-1])
         mass_props["glue"] = mass_props["glue"] + point(tape["tail"], x_tail) + sum(

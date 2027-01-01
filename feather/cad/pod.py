@@ -40,6 +40,7 @@ from feather.cad.parts import SolidPart, StockPart
 from feather.cad.tail import MM, printed_mass
 
 pla_density = 1.24e3  # Solid PLA, for parts that must be stiff [kg/m^3] (NatureWorks Ingeo 4043D data sheet)
+petg_strength = 45.0  # Of solid PETG, printed [MPa] (judged: its data sheet has 47 in the layers, and less across them, where these loads press)
 petg_density = 1.27e3  # Solid PETG, beside the motor: it softens near 80 C, PLA near 60 [kg/m^3] (Prusament PETG data sheet)
 
 wall = hw.pod_slot_wall * MM  # Of sleeves, sockets and trays [mm]: the model's (`geometry.pod_xsecs` holds them)
@@ -58,10 +59,13 @@ motor_head_room = 2.0  # Between the plate and the boom's front end, for the bol
 plate_fit = 0.15  # Between the plate's rim and the shell (judged)
 plate_screw_y = 9.0  # Of the plate's two nylon M2 x 6 screws, from ahead, beside the motor (judged): the motor comes off with its plate
 plate_screw = dict(head=(3.8, 1.5), length=6.0, density=1150.0)  # Nylon 6/6
-plate_boss = 1.9  # Radius of the mount's bosses for them
+plate_boss = 2.0  # Radius of the mount's ears for them, and of its posts for the shell's screws
 plate_window = (7.3, 10.0)  # Inner and outer radius of the plate's windows, for the cooling air and the leads (judged)
-mount_ring = (1.0, 1.5)  # Of the mount's ring inside the shell's front: its width and length (judged)
-mount_web = 0.8  # Thickness of its four webs
+mount_ring = (1.4, 1.6)  # Of the mount's ring inside the shell's front: its width and length (judged)
+mount_ear = 6.2  # Length of its ears
+mount_web = 0.8  # Thickness of its web and of its two struts
+mount_flange = 3.5  # Half width of the web's rear edge, behind which the wall ahead of the cell stands (judged)
+mount_pocket = 7.0  # Radius of the room behind the plate for the bolts' heads and the shaft's end, at its bottom: they reach 6.5
 
 ### The motor's shims: wedges between its plate and the mount, to lean the shaft a little more, whichever way each is turned
 shims = (1.0, 2.0)  # [deg]
@@ -69,31 +73,37 @@ shim_least = 0.6  # Where it is thinnest [mm] (judged: three layers)
 shim_gap = 3.0  # In its ring, for the motor's leads, 1.2 across, one after another [mm] (judged): they are soldered to the brick by then
 
 ### Avionics mount [mm]
-tray = geo.pod_tray * MM  # Floor under the brick, and roof over the battery
-lip = geo.pod_lip * MM  # Height of the rims that locate the brick
-battery_slide = geo.battery_slide * MM  # Either way, to set the CG
-sleeve_collar = 7.0  # Length of its four collars on the boom, at the ends of the slot and of the tray (judged)
-battery_window = 3.0  # Lips left either side of the window in the bottom of the battery slot
-band_hook = (4.0, 1.6)  # Of the hooks on the slot's walls for the cell's bands: along x, and out from the wall (judged)
+tray = geo.pod_tray * MM  # Floor under the brick
+lip = 2.5  # Height of the rim across the tray's front
+sleeve_collar = 7.0  # Length of its two collars on the boom, at the ends of the tray (judged)
+mount_socket = 12.0  # Length of the motor mount's socket on the boom; the avionics mount stands against its end
 
 linkage_hole = 1.5  # Diameter of the pushrods' passages [mm] (`feather.cad.wing_mount`)
 
 ### The battery bay [mm]
 brick_tape = geo.pod_brick_tape * MM
-# The cell hangs in two loops of contest rubber, each from a hook on one of the slot's walls, under the cell, to the other's
-cell_band = dict(width=1.6, thickness=1.1, density=930.0, stretch=1.6)  # 1/16 in contest rubber (judged stretch: some 1 N in each strand)
-hatch_reach = 3.0  # Of the hatch beyond the slot's walls, for a finger at the bands' hooks (judged)
-hatch_gap = 0.2  # Round the hatch in its opening (judged)
-hatch_tail = 7.3  # Of the hatch behind the cell's travel, for its screw (judged)
-hatch_insert_wall = 1.5  # Of the boss round the insert that the hatch's screw goes into (judged: it carries the hatch alone, against the wing's 1.8)
-hatch_hook = 1.6  # Of its two hooks over the opening's front edge (judged)
-belly_ply = dict(glass=0.025, resin=0.025)  # On the hatch, which lands: one ply of 25 g/m^2 glass and as much epoxy [kg/m^2] (judged)
-shell_lip = 1.5  # Of the bottom half's lip above the parting, inside the top half, and of its foot below (judged)
-shell_lip_gap = 0.1  # Between the lip and the top half (judged)
+shelf = geo.pod_shelf * MM  # Of the cell's shelf over the brick, and of the wall ahead of the cell
+velcro = dict(size=(20.0, 10.0, geo.pod_velcro * MM), x=26.0, density=300.0, shear=29.0, pull=4.9)  # One patch of adhesive hook and loop, along, across and high, engaged; its middle behind the cell's front, under either kind of cell (judged); what it
+# holds [N/cm^2] along the patch and straight off it: 3M's figures for its thin kind (SJ3506 on SJ3507), which is good for 25 closures; the woven nylon kind, for thousands, is taken to hold as much (judged)
+shelf_tab = 2.5  # By which the shelf's four tabs reach down inside the tray's walls, a drop of CA on each (judged)
+plug_name = "BT2.0"  # 9 A by BETAFPV, whose 300 mAh cells have it, and others'; PH2.0, 4.5 A, is the other kind
+plug = dict(size=(15.0, 6.0, 4.2), mass=0.34e-3, cycles=30)  # A pair of BT2.0 plugs, 10.5 and 8.3 long, joined (how deep: judged); the mass of the brick's half, as the cell's is weighed with the cell (BETAFPV's page of BT2.0 connectors); and the matings that the
+# brick's own plug is rated for, a Molex PicoBlade (Molex, part 532610471)
+well = dict(floor=10.0, wall=0.6, half=8.5)  # Of the scoop behind the brick in which the plugs lie, over the rods and the servos' arms: its floor over the boom's axis, its thickness and half its width (judged)
+cell_lead = 1.5  # Of a lead's two wires, drawn as one
+hatch_ahead, hatch_behind = 1.8, 6.0  # Of the hatch ahead of the cell's front, and behind its room, for two fingers at the plugs (judged)
+hatch_gap = 0.2  # Round the hatch in its opening, but along its sides, where it stands on the shell's edge (judged)
+hinge_tape = dict(width=12.0, length=42.0, thickness=0.05, density=1200.0)  # Clear tape along the left side of the hatch, where it is straight (judged)
+hatch_tab = dict(width=12.0, down=8.0, over=9.0, film=16.0)  # Of the tape that shuts it on the right: along x, down the shell, over the hatch, and the smooth film under it that stays on the shell (judged)
+belly_ply = dict(glass=0.025, resin=0.025)  # On the belly, which lands: one ply of 25 g/m^2 glass and as much epoxy [kg/m^2] (judged)
+belly_height = 2.5  # Of that ply's edges over the pod's lowest line (judged)
+parting = 7.0  # Of the shell's two halves, over the boom's axis: low enough that the top one still reaches into the tail cone (judged)
+shell_lip = 1.5  # Of the lips inside the shell, at the halves' parting and round the hatch's opening, past the edge and behind it (judged)
+shell_lip_gap = 0.15  # Between a lip and what goes over it (judged)
 ### The shell's tail cone and screws [mm]
 tongue, tongue_gap = 2.0, 0.15  # Of the halves' rear ends in the cone: length, and room all round (judged: before they are drawn out the top half tilts 4.5 deg, past the spinner, the bottom one 3 deg)
 exit_width = 2.2  # Of the rods' holes in the cone: also the cooling air's way out, 0.5 cm^2 in all (judged; `hardware.pod_excrescence_drag_area` has 0.3 of stream)
-shell_screw = dict(d=2.0, head=(3.8, 1.2), length=6.0, density=1140.0)  # Nylon M2 x 6, countersunk (DIN 963): one each for the shell's top, its bottom and the hatch
+shell_screw = dict(d=2.0, head=(3.8, 1.2), length=6.0, density=1140.0)  # Nylon M2 x 6, countersunk (DIN 963): one each for the shell's top and its bottom
 shell_pad = 1.0  # Thickness of the shell round each (judged)
 antenna = dict(diameter=0.5, length=31.0, hole=1.4)  # The receiver's, its bare quarter wave at 2.4 GHz, and its hole (judged: Buzzard gives none)
 antenna_sleeve = dict(outer=1.2, length=8.0, density=1400.0)  # PVC insulation off hook-up wire, a drop of CA to the shell's bottom half, which does not hold PTFE (judged)
@@ -132,8 +142,7 @@ blade_sections = np.array([
 blade_camber = 0.05  # Of its chord, hollow aft (judged)
 blade_fold_clearance = 0.3  # Of the folded blades from the shell, at the least, where they are drawn (judged: in flight they touch it)
 blade_elastic = dict(diameter=0.6, density=1100.0)  # Of the thread that pulls the blades back (`blade_elastic_paths`)
-# The model's wires and connectors, inside `hardware.pod_mass` with the mounts
-pod_wires_mass = 0.85e-3
+pod_wires_mass = hw.pod_wires_mass
 
 
 def _once(build):
@@ -216,7 +225,7 @@ def shell_curves(params: dict, x) -> tuple:
 
 
 def _section_turns(params: dict, x) -> onp.ndarray:
-    """The rotations (N, 3, 3) of the shell's cross-sections at x [mm] about the boom's axis: its front stands square to the motor's shaft (`geometry.pod_turn_share`)."""
+    """The rotations (N, 3, 3) of the shell's cross-sections at x [mm] about the shaft's height: its front stands square to the motor's shaft (`geometry.pod_turn_share`)."""
     share = geo.pod_turn_share(onp.atleast_1d(x) / MM - params["x_nose"])
     at = onp.linspace(0, 1, 41)
     table = onp.array([geo.motor_turn(params, s) for s in at])  # Between two of them a point is within 1e-4 mm of its place
@@ -231,29 +240,29 @@ def shell_section(params: dict, x: float, inset: float = 0.0, n: int = 48) -> li
     r = (onp.abs(onp.cos(t) / (a - inset)) ** e + onp.abs(onp.sin(t) / (b - inset)) ** e) ** (-1 / e)
     if not motor_lean(params):
         return [cq.Vector(float(x), float(v), float(w)) for v, w in zip(r * onp.cos(t), z + r * onp.sin(t))]
-    at = onp.array([x, 0.0, geo.boom_z * MM])
-    flat = onp.stack([0 * t, r * onp.cos(t), z - geo.boom_z * MM + r * onp.sin(t)], axis=1)
+    at = onp.array([x, 0.0, geo.motor_z * MM])
+    flat = onp.stack([0 * t, r * onp.cos(t), z - geo.motor_z * MM + r * onp.sin(t)], axis=1)
     return [cq.Vector(*(float(v) for v in p)) for p in at + flat @ _section_turns(params, x)[0].T]
 
 
 def shell_depth(params: dict, points, outset: float = 0.0) -> tuple:
     """For each of `points` (N, 3) [mm], the x of the shell's cross-section that it lies in, and under 1 where it is inside the outer surface, or `outset` [mm] outside it."""
-    p = onp.asarray(points, dtype=float) - [0.0, 0.0, geo.boom_z * MM]
+    p = onp.asarray(points, dtype=float) - [0.0, 0.0, geo.motor_z * MM]
     x = p[:, 0].copy()
     for _ in range(12 if motor_lean(params) else 0):  # The section's plane through the point: it leans less, the further aft it is
         normal = _section_turns(params, x)[:, :, 0]
         x = p[:, 0] + (p[:, 1] * normal[:, 1] + p[:, 2] * normal[:, 2]) / normal[:, 0]
     flat = onp.einsum("ni,nij->nj", p - onp.stack([x, 0 * x, 0 * x], axis=1), _section_turns(params, x)) if motor_lean(params) else p
     z, a, b, e = shell_curves(params, x)
-    z = z - geo.boom_z * MM
+    z = z - geo.motor_z * MM
     return x, onp.abs(flat[:, 1] / (a + outset)) ** e + onp.abs((flat[:, 2] - z) / (b + outset)) ** e
 
 
 def shell_height(params: dict, x: float, up: int) -> float:
     """z [mm] of the shell's outer surface at x [mm] on its top (`up` 1) or its bottom (-1), in the plane of symmetry."""
     high = onp.linspace(3.0, 40.0, 3701)
-    inside = shell_depth(params, onp.stack([0 * high + x, 0 * high, geo.boom_z * MM + up * high], axis=1))[1] < 1
-    return geo.boom_z * MM + up * float(high[inside][-1])
+    inside = shell_depth(params, onp.stack([0 * high + x, 0 * high, geo.motor_z * MM + up * high], axis=1))[1] < 1
+    return geo.motor_z * MM + up * float(high[inside][-1])
 
 
 def _loft(sections: list) -> cq.Solid:
@@ -290,7 +299,7 @@ def pod_shell(params: dict) -> cq.Workplane:
     The pod's shell [mm], in LW-PLA, `hardware.pod_shell_thickness` thick: the model's outer surface (`geometry.pod_xsecs`) less the
     same, one wall inside it. Open in front, where the motor's plate and the mount's ring fill it, `geometry.spinner_gap` behind the
     spinner's rim and just inside it; behind, it ends on the boom as a plain ring. The pushrods leave it, and the cooling air,
-    through two round-ended holes in the top of its tail (`rod_exits`); the antenna through a hole at the parting. It prints as two halves
+    through two round-ended holes in the top of its tail (`rod_exits`); the antenna through a hole at the parting; the battery through the hatch's opening in its top. It prints as two halves
     (`shell_halves`) and the tail cone behind them (`tail_cone`).
     """
     shell = shell_wall_between(params, 0.0, shell_wall)
@@ -314,9 +323,10 @@ def tail_cone_range(params: dict) -> tuple:
     """x [mm] of the tail cone's front edge, of the ends of the halves' tongues in it, and of its holes' front and rear ends: as far aft as the
     rods still pass under the tongues, and from there to where they are clear above the cone."""
     _, y, height = tail.rod_passage(params)
-    rod, xs = onp.hypot(y, height), onp.linspace(battery_slot(params)[1], shell_end(params), 600)
+    rod, xs = onp.hypot(y, height), onp.linspace(battery_bay(params)["hatch"][1], shell_end(params), 600)
     low = onp.min([_surface_radius(params, xs, v, 2 * shell_wall + tongue_gap) for v in (-1.0, 0.0, 1.0)], axis=0)
-    x_tongue = float(xs[onp.nonzero(low > rod + tail.rod_diameter / 2 + 0.4)[0][-1]])
+    z, _, b, _ = shell_curves(params, xs)
+    x_tongue = float(xs[onp.nonzero((low > rod + tail.rod_diameter / 2 + 0.4) & (z + b > parting_z(params) + 4.0))[0][-1]])  # And the top half is still that high there
     high = onp.max([_surface_radius(params, xs, v) for v in (-exit_width / 2, 0.0, exit_width / 2)], axis=0)
     x_out = float(xs[onp.nonzero(high > rod - tail.rod_diameter / 2 - 0.4)[0][-1]])
     return x_tongue - tongue, x_tongue, x_tongue + 0.8, min(x_out + exit_width / 2, shell_end(params) - 1.5)
@@ -342,11 +352,10 @@ def tail_cone(params: dict) -> cq.Workplane:
 
 def parting_z(params: dict) -> float:
     """
-    z [mm] of the level plane through the boom's axis along which the shell's halves part. The sections are widest within 2.5 mm of it, and
-    their sides so upright there that they are no wider than 0.01 mm more: each half goes on and comes off straight up or down, past
-    everything the shell holds.
+    z [mm] of the level plane along which the shell's halves part, `parting` over the boom's axis. The sides are so upright there that the lower half is no
+    wider than 0.05 mm more round the brick: each half goes on and comes off straight up or down, past everything the shell holds.
     """
-    return geo.boom_z * MM
+    return geo.boom_z * MM + parting
 
 
 def _below_parting(params: dict, raised: float = 0.0) -> cq.Workplane:
@@ -354,10 +363,10 @@ def _below_parting(params: dict, raised: float = 0.0) -> cq.Workplane:
     return _box(params["x_nose"] * MM - 5, shell_end(params) + 5, -100, 100, -200, parting_z(params) + raised)
 
 
-def lip_range(params: dict) -> tuple:
-    """x0 and x1 [mm] of the lip between the shell's halves: along the brick and the cell."""
-    x0, x1, _, _, _ = battery_slot(params)
-    return x0 + 0.5, x1 - 0.5
+def lip_ranges(params: dict) -> list:
+    """x0 and x1 [mm] of the two pieces of the lip between the shell's halves: ahead of the brick's tray, whose walls back the halves' edges along it, and behind it."""
+    x0, x1 = tray_range(params)
+    return [(params["x_nose"] * MM + 8.0, x0 - 0.5), (x1 + 0.5, tail_cone_range(params)[0] - 3.0)]
 
 
 @_once
@@ -365,49 +374,41 @@ def shell_halves(params: dict) -> dict:
     """
     The shell's two halves as printed [mm], {"pod_shell_bottom", "pod_shell_top"}, parted along `parting_z`, from the nose to the tail
     cone. Each is held at both ends: behind, a tongue goes into the cone (`tail_cone`); in front, one countersunk nylon screw
-    (`shell_screw`) holds it to the motor's mount. The bottom one goes on from below, with the battery's hatch in it. The top one comes off, for the brick, the
+    (`shell_screw`) holds it to the motor's mount. The bottom one goes on from below; it is whole, and lands. The top one has the battery's hatch in it, and comes off in a repair, for the brick, the
     motor's leads and the rods at the servos: screw out, its front lifted past the spinner's rim, and forward out of the cone. It sits over a lip that stands
-    `shell_lip` above the parting inside it, along the box (`lip_range`; `shell_lip_gap` of room). Neither is glued.
+    `shell_lip` above the parting inside it (`lip_ranges`; `shell_lip_gap` of room). Neither is glued. A lip like it stands all round the hatch's opening.
     """
     below = _below_parting(params)
-    x0, x1 = lip_range(params)
     x_cone, x_tongue, _, _ = tail_cone_range(params)
     front = _box(params["x_nose"] * MM - 5, x_cone - tongue_gap, -50, 50, -100, 50)
     whole = pod_shell(params).intersect(front)
 
     band = _below_parting(params, shell_lip).cut(_below_parting(params, -shell_lip))
-    lip_ = shell_wall_between(params, shell_wall + shell_lip_gap, 2 * shell_wall + shell_lip_gap, x0, x1).intersect(band)
-    foot = shell_wall_between(params, shell_wall - 0.15, shell_wall + shell_lip_gap + 0.1, x0, x1).intersect(band).intersect(below)  # Joins it to the wall
+    lips = None
+    for x0, x1 in lip_ranges(params):
+        lip_ = shell_wall_between(params, shell_wall + shell_lip_gap, 2 * shell_wall + shell_lip_gap, x0, x1).intersect(band)
+        foot = shell_wall_between(params, shell_wall - 0.15, shell_wall + shell_lip_gap + 0.1, x0, x1).intersect(band).intersect(below)  # Joins it to the wall
+        lips = lip_.union(foot) if lips is None else lips.union(lip_).union(foot)
     into = shell_wall_between(params, shell_wall + tongue_gap, 2 * shell_wall + tongue_gap, x_cone - 2.5, x_tongue)
     into = into.union(shell_wall_between(params, shell_wall - 0.15, shell_wall + tongue_gap + 0.1, x_cone - 2.5, x_cone - tongue_gap))
     whole = whole.union(into)
-    bottom = whole.intersect(below).union(lip_.union(foot).cut(_antenna_hole(params)))
+    bottom = whole.intersect(below).union(lips.cut(_antenna_hole(params)))
     out = {}
-    for name, half, up in (("pod_shell_bottom", bottom, -1), ("pod_shell_top", whole.cut(below), 1)):
+    for name, half, up in (("pod_shell_bottom", bottom, -1), ("pod_shell_top", whole.cut(below).union(_hatch_lip(params)), 1)):
         x, z = shell_screw_place(params, up)
         out[name] = _countersunk(params, half, x, z, up)
-    x, z, block = _hatch_boss(params)
-    across, long, _ = hatch_insert(params)
-    out["pod_shell_bottom"] = out["pod_shell_bottom"].union(block).cut(cq.Workplane("XY", origin=(x, 0, z - 3)).circle(across / 2).extrude(3 + long))
-    out["pod_shell_bottom"] = out["pod_shell_bottom"].cut(cq.Workplane("XY", origin=(x, 0, z)).circle(shell_screw["d"] / 2 + 0.1).extrude(20))
     return out
 
 
 def shell_screw_place(params: dict, up: int) -> tuple:
     """x and z [mm] of the head's face of the screw on top (`up` 1) or below (-1): through the shell into the motor mount's boss there, as far behind
     the leaning plate as on a straight one."""
-    x = float(shaft_points(params, [(params["x_nose"] * MM + motor_plate + mount_ring[1] + 2.4, 0.0, geo.motor_z * MM + up * geo.pod_front_radius * MM)])[0, 0])
+    behind = motor_plate + mount_ring[1] + (4.8 if up > 0 else 3.2)  # On top clear of the room for the bolts' heads, below of the boom's socket, for any lean to 12 deg
+    x = float(shaft_points(params, [(params["x_nose"] * MM + behind, 0.0, geo.motor_z * MM + up * geo.pod_front_radius * MM)])[0, 0])
     if not motor_lean(params):
         z, _, b, _ = shell_curves(params, x)
         return x, float(z + up * (b - 0.15))
     return x, shell_height(params, x, up) - up * 0.15
-
-
-def hatch_screw_place(params: dict) -> tuple:
-    """x and z [mm] of the face of the hatch's screw: behind the cell's travel, up into the bottom half's boss."""
-    x = battery_slot(params)[1] + hatch_tail - 3.4
-    z, _, b, _ = shell_curves(params, x)
-    return x, float(z - b + 0.15)
 
 
 def _countersunk(params: dict, piece: cq.Workplane, x: float, z: float, up: int) -> cq.Workplane:
@@ -418,28 +419,6 @@ def _countersunk(params: dict, piece: cq.Workplane, x: float, z: float, up: int)
     cone = cq.Solid.makeCone(r, r_head + 2, r_head + 2 - r, cq.Vector(x, 0, z - up * (r_head - r)), cq.Vector(0, 0, up))
     shaft = cq.Workplane("XY", origin=(x, 0, z - 5)).circle(r).extrude(10)
     return piece.union(pad).cut(shaft).cut(cq.Workplane().add(cone))
-
-
-def _hatch_boss(params: dict) -> tuple:
-    """x of the hatch's screw and z of its insert's mouth [mm], and the boss that holds the insert: it grows from the bottom half's wall behind the opening, over the hatch's end."""
-    x, _ = hatch_screw_place(params)
-    x1 = battery_slot(params)[1] + hatch_tail
-    z, _, b, _ = shell_curves(params, x)
-    z0 = float(z - b) + shell_pad
-    a = hatch_insert(params)[0] / 2 + hatch_insert_wall
-    block = _box(x - a, x1 + 3.0, -a, a, z0 - 5, z0 + shell_screw["length"] - shell_pad + 0.6)
-    over = shell_loft(params, shell_pad + 0.1, x - 6, x1 + 6).union(shell_loft(params, shell_wall - 0.15, x1 + 0.2, x1 + 6))
-    r = hatch_insert(params)[0] / 2
-    mouth = max(float(z - b) for z, _, b, _ in (shell_curves(params, q) for q in (x - r, x, x + r))) + shell_pad + 0.1  # Flush at the higher side of the sloping boss
-    return x, mouth, block.intersect(over)
-
-
-def hatch_insert(params: dict) -> tuple:
-    """(across, long, mass [kg]) of the brass insert [mm] that the hatch's screw goes into: the same as the wing's front one, as the screw comes out at every charge."""
-    from feather.cad import wing_mount
-
-    s = wing_mount.screws["front"]
-    return (*s["insert"], s["insert_mass"])
 
 
 def _screws_shape(places) -> cq.Workplane:
@@ -455,36 +434,71 @@ def _screws_shape(places) -> cq.Workplane:
 
 
 def shell_screws(params: dict) -> cq.Workplane:
-    """The three nylon screws [mm] that hold the shell's top, its bottom and the hatch."""
-    return _screws_shape([(*shell_screw_place(params, 1), 1), (*shell_screw_place(params, -1), -1), (*hatch_screw_place(params), -1)])
+    """The two nylon screws [mm] that hold the shell's top and its bottom."""
+    return _screws_shape([(*shell_screw_place(params, 1), 1), (*shell_screw_place(params, -1), -1)])
 
 
-def _hatch_box(params: dict, gap: float = 0.0) -> cq.Workplane:
-    """The battery bay's opening [mm]: below the slot, along the cell and its travel and `hatch_tail` behind it, and `hatch_reach` wider than the slot's walls,
-    its corners rounded; `gap` smaller all round."""
-    x0, x1, y1, z0, z1 = battery_slot(params)
-    y1, x1 = y1 + wall + hatch_reach, x1 + hatch_tail
-    return _box(x0 + gap, x1 - gap, -y1 + gap, y1 - gap, z0 - 50, z0 + 3.0).edges("|Z").fillet(1.0)
+def _hatch_box(params: dict, grow: float = 0.0, up: float = 0.0) -> cq.Workplane:
+    """The hatch's opening [mm]: all above its sill, from just ahead of the cell to behind its room, its lower corners rounded; `grow` larger all round, its sill `up` higher still."""
+    bay = battery_bay(params)
+    x0, x1 = bay["hatch"]
+    z = bay["sill"] - grow + up
+    return _box(x0 - grow, x1 + grow, -40, 40, z, z + 60).edges("|Y and <Z").fillet(2.0)
+
+
+def _hatch_lip(params: dict) -> cq.Workplane:
+    """The lip [mm] all round inside the opening's edge, which the hatch goes over and lies on: it sets the hatch level, and keeps it from sliding."""
+    x0, x1 = battery_bay(params)["hatch"]
+    x0, x1 = x0 - shell_lip, x1 + shell_lip
+    frame, hole = _hatch_box(params, shell_lip).cut(_hatch_box(params, -shell_lip)), _hatch_box(params)
+    lip_ = shell_wall_between(params, shell_wall + shell_lip_gap, 2 * shell_wall + shell_lip_gap, x0, x1).intersect(frame)
+    return lip_.union(shell_wall_between(params, shell_wall - 0.15, shell_wall + shell_lip_gap + 0.1, x0, x1).intersect(frame).cut(hole))  # Its foot
 
 
 def pod_hatch(params: dict) -> cq.Workplane:
-    """The hatch [mm]: the piece of the shell that closes the battery bay's opening. Two hooks in front reach over the opening's edge and one
-    nylon screw behind (`hatch_screw_place`) holds it. It carries nothing but the ground."""
-    x0, _, yi, z0, _ = battery_slot(params)
-    out = shell_wall_between(params, 0.0, shell_wall).intersect(_hatch_box(params, hatch_gap))
-    for side in (1, -1):
-        y = side * (yi + wall + 1.1)
-        here = _box(x0 - hatch_hook, x0 + 2.5, y - 0.8, y + 0.8, z0 - 30, z0 + 4)
-        hook = shell_wall_between(params, shell_wall + 0.1, shell_wall + 0.7, x0 - hatch_hook, x0 + 2.5).intersect(here)
-        root = shell_wall_between(params, shell_wall - 0.15, shell_wall + 0.2, x0 + hatch_gap + 0.1, x0 + 2.5).intersect(here)
-        out = out.union(hook).union(root)
-    x, z = hatch_screw_place(params)
-    return _countersunk(params, out, x, z, -1)
+    """The hatch [mm]: the piece of the shell over the battery, as deep as the cell stands out of its opening, so that its bent sides make it stiff; a second line along their lower edges. Tape
+    along its left side is its hinge (`hatch_tapes`), a tab of tape on the right shuts it. It carries nothing."""
+    x0, x1 = battery_bay(params)["hatch"]
+    box = _hatch_box(params, -hatch_gap, 0.05 - hatch_gap)
+    sides = _box(x0 + 8, x1 - 8, -40, 40, battery_bay(params)["sill"] + shell_lip + 0.1, battery_bay(params)["sill"] + shell_lip + 1.3)
+    return shell_wall_between(params, 0.0, shell_wall).intersect(box).union(shell_wall_between(params, shell_wall - 0.15, 2 * shell_wall, x0, x1).intersect(sides))
+
+
+def hatch_hinge(params: dict) -> tuple:
+    """Two points [mm] on the axis that the hatch turns about: its lower left edge, along the tape."""
+    x, z = params["x_nose"] * MM + (geo.pod_swell[2] + geo.brick_x) / 2 * MM, battery_bay(params)["sill"]
+    c, a, b, e = shell_curves(params, x)
+    y = -float(a * (1 - onp.abs((z - c) / b) ** e) ** (1 / e)) - hinge_tape["thickness"]
+    return cq.Vector(x, y, z), cq.Vector(x + 1, y, z)
+
+
+def open_hatch(params: dict, shape, angle: float = 165.0):
+    """A shape that goes with the hatch [mm], where it is with the hatch open by `angle` [deg]: over the left side, where it lies on the folded blade."""
+    return shape.rotate(*hatch_hinge(params), angle)
+
+
+def hatch_tapes(params: dict) -> dict:
+    """The hatch's tape [mm]: {"hatch_hinge": along its left side, half on the shell, "hatch_film": smooth film that stays on the shell's right side, "hatch_tab": from the hatch down on that film}. The tab
+    stands behind the tips of the folded blades."""
+    t, sill = hinge_tape["thickness"], battery_bay(params)["sill"]
+    xh = params["x_nose"] * MM + geo.pod_swell[2] * MM + 2.0
+    x = tab_x(params)
+    skin = lambda k, x0, x1: shell_wall_between(params, -(k + 1) * t, -k * t, x0, x1)  # noqa: E731
+    w, h = hatch_tab["width"] / 2, hatch_tab["film"] / 2
+    return dict(hatch_hinge=skin(0, xh, xh + hinge_tape["length"]).intersect(_box(xh, xh + hinge_tape["length"], -40, 0, sill - hinge_tape["width"] / 2, sill + hinge_tape["width"] / 2 - 1.5)),
+                hatch_film=skin(0, x - h, x + h).intersect(_box(x - h, x + h, 0, 40, sill - hatch_tab["down"] - 2, sill - 0.3)),
+                hatch_tab=skin(1, x - w, x + w).intersect(_box(x - w, x + w, battery_bay(params)["half"] - hatch_tab["over"], 40, sill - hatch_tab["down"], sill + 40)))
+
+
+def tab_x(params: dict) -> float:
+    """x [mm] of the middle of the hatch's tab: behind the folded blades."""
+    return battery_bay(params)["hatch"][1] - 8.0 - hatch_tab["film"] / 2
 
 
 def belly_glass(params: dict) -> cq.Workplane:
-    """The ply of glass on the hatch's outside [mm], 0.04 mm thick, on which the airplane lands."""
-    return shell_wall_between(params, -0.04, 0.0).intersect(_hatch_box(params, hatch_gap))
+    """The ply of glass on the belly's outside [mm], 0.04 mm thick, on which the airplane lands: under the shell's bottom half, behind its screw."""
+    x0, x1 = params["x_nose"] * MM + 9.0, tail_cone_range(params)[0] - 0.5
+    return shell_wall_between(params, -0.04, 0.0, x0, x1).intersect(_box(x0, x1, -40, 40, -100, geo.boom_z * MM - float(geo.pod_box(params)["bottom"]) * MM + belly_height))
 
 
 def motor_plate_part(params: dict) -> cq.Workplane:
@@ -538,43 +552,59 @@ def shim_thickness(params: dict, lean: float) -> tuple:
 
 def motor_mount(params: dict) -> cq.Workplane:
     """
-    The motor mount [mm], in PETG, behind the motor's plate: a ring inside the shell's front, on which the plate and the shell's halves
-    sit, two bosses for the plate's screws, and four webs from them back to a socket on the boom's front end. The boom goes in it with a
+    The motor mount [mm], in PETG, behind the motor's plate. In front a ring inside the shell, with an ear for each of the plate's screws, its face square to the motor's shaft; behind, and below the shaft,
+    a socket for the boom's front end, closed in front, so that a nose-in goes straight into the boom's end. An upright web in the middle joins them, a strut goes from each ear to the socket, and a post on
+    the web above and below takes the shell's screws. At its rear the web widens into a flange, against which the wall ahead of the cell stands. The boom goes in the socket with a
     wrap of thread and one drop of CA, so that a twist breaks it out again.
     """
     _, z, x_nose = motor_axis(params)
-    x0, x1 = x_nose + motor_plate, x_nose + geo.battery_slot_front * MM - wall
-    r_bore = boom_radius(params, x_nose) + clearance
+    z_boom, x_boom = geo.boom_z * MM, boom_front(params)
+    x0, x1, x_stop = x_nose + motor_plate, x_boom + mount_socket, x_nose + geo.battery_front * MM - shelf
+    r_bore = boom_radius(params, x_boom) + clearance
     r_socket, r_out = r_bore + wall, geo.pod_front_radius * MM - shell_wall
-    leaning = lambda shape: _leaning(params, shape)  # What is square to the shaft; the socket is on the boom  # noqa: E731
-    mount = leaning(_rod(x0, x0 + mount_ring[1], 0, z, r_out + 1).cut(_rod(x0 - 1, x0 + 5, 0, z, r_out - mount_ring[0])))
-    mount = mount.union(_rod(boom_front(params), x1, 0, z, r_socket))
-    ahead = 4.0 if motor_lean(params) else 0.0  # The webs start that far ahead of the ring's face, and are cut to it
-    for turn, (y_w, z_w) in enumerate(((1, 0), (0, 1), (-1, 0), (0, -1))):
-        x_ring = float(shaft_points(params, [(x0 + mount_ring[1], y_w * (r_out + 1), z + z_w * (r_out + 1))])[0, 0])
-        web = [(x0 - ahead, 0), (x0 - ahead, r_out + 1), (x_ring, r_out + 1), (x1, r_socket - 0.1), (x1, 0)]
-        w = cq.Workplane("XY", origin=(0, 0, -mount_web / 2)).polyline(web).close().extrude(mount_web)
-        mount = mount.union(w.rotate((0, 0, 0), (1, 0, 0), 90 * turn).translate((0, 0, z)))
+    at = geo.pod_levels(params)
+    shelf_, cell_top = ((geo.boom_z + float(v)) * MM for v in (at["shelf"], at["cell"][1]))
+    plate = lambda points, angle=0.0: (cq.Workplane("XZ", origin=(0, mount_web / 2, z_boom)).polyline(points).close().extrude(mount_web)  # noqa: E731
+                                       .rotate((0, 0, z_boom), (1, 0, z_boom), angle))  # A web on the boom's axis, by its x and its distance from that axis
+    in_web = r_bore + wall / 2  # Where a web ends in the socket's wall
+    under = lambda x: shell_height(params, x, 1) - shell_pad - 0.3 - z_boom  # The most that stays under the shell's pads and lips  # noqa: E731
+    (x_top, _), (x_low, _) = (shell_screw_place(params, up) for up in (1, -1))
+    x_flange = x_stop - wall - mount_flange
+    high, low = min(cell_top - 1.5 - z_boom, under(x_flange)), shelf_ - shelf - z_boom
+    (xa, _, za), (xb, _, zb) = (shaft_points(params, [(x0 + 0.7 * mount_ring[1], 0, z + up * (r_out - mount_ring[0] / 2))])[0] - [0, 0, z_boom] for up in (-1, 1))  # In the ring, below and above
+    # The upright web: its top edge under the shell, its rear one down the flange and on down to the socket's end; the leads pass through a hole in it
+    web = plate([(xa, za), (x_low, za - 1.0), (x_boom, wall - r_socket), (x_boom, in_web), (x1, in_web), (x_stop, low), (x_stop, high), (x_flange, high), (x_top, under(x_top)), (xb, zb)])
+    hole = [(x_boom - 4.5, r_socket + 2.0), (x_stop, r_socket + 2.0), (x_flange + 0.5, low - 1.2), (x_boom - 4.5, low - 1.2)]
+    web = web.cut(cq.Workplane("XZ", origin=(0, 5, z_boom)).polyline(hole).close().extrude(10).edges("|Y").fillet(0.8))
+    flange = [(x_stop, -mount_flange), (x_stop, mount_flange), (x_stop - wall, mount_flange), (x_flange, 0), (x_stop - wall, -mount_flange)]
+    web = web.union(cq.Workplane("XY", origin=(0, 0, shelf_ - shelf)).polyline(flange).close().extrude(z_boom + high - shelf_ + shelf))
+    for up in (1, -1):  # Its posts, each long enough to close the end of its screw's hole, under the shell's pad
+        x_s, z_s = shell_screw_place(params, up)
+        post = cq.Workplane("XY", origin=(x_s, 0, min(z_s, z_s - up * (shell_screw["length"] + 1.5)))).circle(plate_boss).extrude(shell_screw["length"] + 1.5)
+        web = web.union(post.intersect(shell_loft(params, shell_pad + 0.1, x_s - 4, x_s + 4)))
+    # Hollow behind the bolts' heads and the shaft's end, at 45 deg to the ring
+    deep = motor_head_room
+    web = web.cut(_leaning(params, cq.Workplane().add(cq.Solid.makeCone(mount_pocket + deep + 1, mount_pocket, deep + 1, cq.Vector(x0 - 1, 0, z), cq.Vector(1, 0, 0)))))
+    # The struts, from inside the ears to the socket
+    body = web
     for side in (1, -1):
-        mount = mount.union(leaning(_rod(x0, x0 + plate_screw["length"], side * plate_screw_y, z, plate_boss)))
-    for up in (1, -1):  # The shell's screws, above and below
-        x_s, _ = shell_screw_place(params, up)
-        clear = motor_bolt_square / 2 + motor_bolt_head[0] / 2 + 0.3 if ahead else 0.0  # Of the motor's bolts, nearer on top where the plate leans
-        mount = mount.union(cq.Workplane("XY", origin=(x_s, 0, z + up * clear)).circle(plate_boss).extrude(up * (14 - clear)))
-    for up in (1, -1):
-        x_s, _ = shell_screw_place(params, up)
-        pad = cq.Workplane("XY", origin=(x_s, 0, z)).circle(shell_screw["head"][0] / 2 + 1.3).extrude(up * 20)
-        mount = mount.cut(pad.cut(shell_loft(params, shell_pad + 0.4, x_s - 4, x_s + 4)))
-    if ahead:
-        mount = mount.cut(leaning(_box(x0 - 20, x0, -30, 30, z - 30, z + 30)))
-    mount = mount.intersect(cq.Workplane().add(shell_inside(params)))
+        (xa, y, za), (xb, _, _) = shaft_points(params, [(x0 + v, side * plate_screw_y, z) for v in (3.2, 4.4)]) - [0, 0, z_boom]
+        arm = float(onp.hypot(y, za))
+        body = body.union(plate([(xa, arm), (xb, arm), (x1, in_web), (x_boom, in_web), (xa, arm - 1.2)], float(onp.degrees(onp.arctan2(-y, za)))))
+    ring = _rod(x0, x0 + mount_ring[1], 0, z, r_out).cut(_rod(x0 - 1, x0 + 5, 0, z, r_out - mount_ring[0]))
+    for side in (1, -1):
+        ear = _rod(x0, x0 + mount_ear, side * plate_screw_y, z, plate_boss).union(_box(x0, x0 + mount_ear, *sorted((side * plate_screw_y, side * (r_out + 2))), z - plate_boss, z + plate_boss))
+        ring = ring.union(ear.intersect(_rod(x0 - 1, x0 + 20, 0, z, r_out)))
+    body = body.union(_leaning(params, ring))
+    nose = cq.Workplane().add(cq.Solid.makeCone(r_socket - wall, r_socket, wall, cq.Vector(x_boom - wall, 0, z_boom), cq.Vector(1, 0, 0)))
+    body = body.union(nose).union(_rod(x_boom, x1, 0, z_boom, r_socket)).cut(_rod(x_boom, x1 + 1, 0, z_boom, r_bore))
+    # The screws cut their thread
+    for side in (1, -1):
+        body = body.cut(_leaning(params, _rod(x0 - 1, x0 + mount_ear - 1.0, side * plate_screw_y, z, 0.8)))
     for up in (1, -1):
         x_s, z_s = shell_screw_place(params, up)
-        mount = mount.cut(cq.Workplane("XY", origin=(x_s, 0, min(z_s, z_s - up * (shell_screw["length"] + 0.5)))).circle(0.8).extrude(shell_screw["length"] + 0.5))
-    for side in (1, -1):
-        mount = mount.cut(leaning(_rod(x0 - 1, x0 + plate_screw["length"], side * plate_screw_y, z, 0.8)))  # M2 cuts its thread
-    mount = mount.cut(leaning(_rod(x0 - 1, boom_front(params) + 1, 0, z, motor_shaft_hole / 2 + 0.2)))
-    return mount.cut(_rod(boom_front(params), x1 + 1, 0, z, r_bore))
+        body = body.cut(cq.Workplane("XY", origin=(x_s, 0, min(z_s, z_s - up * (shell_screw["length"] + 0.5)))).circle(0.8).extrude(shell_screw["length"] + 0.5))
+    return body.clean()
 
 
 def motor_bolt_axes(params: dict) -> list:
@@ -613,58 +643,125 @@ def plate_screws(params: dict) -> cq.Workplane:
 def avionics_layout(params: dict) -> dict:
     """
     Where the brick and battery go [mm]: {"brick": (x0, x1, z0, z1), "battery": (x0, x1, z0, z1)}, the
-    battery (the design's cell, `hardware.battery`) at the middle of its travel, with the same heights as in
+    battery (the design's cell, `hardware.battery`) with its front against the shelf's wall, at the same heights as in
     `feather.mass`.
     """
-    x_nose = params["x_nose"] * MM
-    z_boom = geo.boom_z * MM
-    r = boom_radius(params, x_nose)
-    z_tray = z_boom + r + tray
-    L, _, H = (s * MM for s in hw.brick_size)
-    l, _, h = (float(s) * MM for s in hw.battery(params)["size"])
-    xb, xp = x_nose + geo.brick_x * MM, x_nose + float(geo.battery_x(params)) * MM
-    z1 = z_boom - r - tray - clearance
-    return {
-        "brick": (xb - L / 2, xb + L / 2, z_tray + brick_tape, z_tray + brick_tape + H),
-        "battery": (xp - l / 2, xp + l / 2, z1 - h, z1),
-    }
+    x_nose, z_boom = params["x_nose"] * MM, geo.boom_z * MM
+    at = geo.pod_levels(params)
+    L, l = hw.brick_size[0] * MM, float(hw.battery(params)["size"][0]) * MM
+    xb, x0 = x_nose + geo.brick_x * MM, x_nose + geo.battery_front * MM
+    return {"brick": (xb - L / 2, xb + L / 2, *(z_boom + float(z) * MM for z in at["brick"])), "battery": (x0, x0 + l, *(z_boom + float(z) * MM for z in at["cell"]))}
 
 
-def battery_slot(params: dict) -> tuple:
-    """The battery's slot [mm]: x0, x1 (the cell and its travel), its inner half width, and the z of its bottom and top."""
-    x0, x1, z0, z1 = avionics_layout(params)["battery"]
-    return (x0 - battery_slide, x1 + battery_slide, float(hw.battery(params)["size"][1]) * MM / 2 + 2 * clearance,
-            z0 - 2 * clearance, z1)
+def battery_bay(params: dict) -> dict:
+    """The battery's bay [mm]: `x0`, where a cell's front stands, and `x1`, the end of the longest one and the room behind it; `shelf`, the z of its floor; `hatch`, the x of the opening's ends, `sill`, the z of its
+    lower edge, and `half`, half the shell's width."""
+    x0 = params["x_nose"] * MM + geo.battery_front * MM
+    x1 = params["x_nose"] * MM + float(geo.pod_size(params)["length"]) * MM
+    at = geo.pod_levels(params)
+    return dict(x0=x0, x1=x1, shelf=(geo.boom_z + float(at["shelf"])) * MM, hatch=(x0 - hatch_ahead, x1 + hatch_behind), sill=(geo.boom_z + float(at["sill"])) * MM, half=float(geo.pod_box(params)["half_width"]) * MM)
 
 
-def cell_band_stations(params: dict) -> list:
-    """The x [mm] of the two rubber bands under the cell: on it wherever it stands in its travel."""
-    x0, x1, z0, z1 = avionics_layout(params)["battery"]
-    half = band_hook[0] / 2 + 1.6  # Of a band's two strands and what is between them
-    apart = max((x1 - x0) / 2 - battery_slide - half, half)
-    return [(x0 + x1) / 2 - apart, (x0 + x1) / 2 + apart]
+def tray_range(params: dict) -> tuple:
+    """x0 and x1 [mm] of the avionics mount: from the motor mount's socket to behind the brick."""
+    return boom_front(params) + mount_socket, avionics_layout(params)["brick"][1] + 4.0
 
 
-def cell_band_paths(params: dict) -> dict:
-    """The paths [mm] of the two loops of rubber that hold the cell up, as stretched: round one hook, under the cell, round the other."""
-    _, _, yi, _, zi1 = battery_slot(params)
-    z_cell = avionics_layout(params)["battery"][2]
-    thin = cell_band["stretch"] ** -0.5
-    half, out = cell_band["thickness"] * thin / 2, {}
-    y, z, z_hook = yi + wall + half + 0.05, z_cell - half - 0.02, zi1 + tray + 0.5 + half + 0.05
-    for name, x in zip(("front", "rear"), cell_band_stations(params)):
-        dx = band_hook[0] / 2 + cell_band["width"] * thin / 2 + 0.05  # Its two strands, either side of the hooks
-        side = [(-y, z_hook), (-y, z + 0.9), (0.9 - y, z), (y - 0.9, z), (y, z + 0.9), (y, z_hook)]  # Round the walls' lower edges
-        out[f"cell_band_{name}"] = onp.array([(x - dx, *q) for q in side] + [(x + dx, *q) for q in side[::-1]] + [(x - dx, *side[0])])
-    return out
+def battery_shelf(params: dict) -> cq.Workplane:
+    """
+    The cell's shelf [mm], in LW-PLA: a floor over the brick on the walls of its tray, four tabs inside them, with windows for the ESC's cooling air ahead of the velcro and behind it; the wall that every cell's front stands
+    against, itself against the motor mount's flange; and behind the brick a scoop, over the servos and the rods, in which the plugs lie. It prints standing on that wall. Glued with a drop of thin CA at each
+    tab: a knife takes it off, for the brick.
+    """
+    bay, z_boom = battery_bay(params), geo.boom_z * MM
+    x0, x1, z1 = bay["x0"] - shelf, avionics_layout(params)["brick"][1] + wall, bay["shelf"]
+    x_tray, x_end = tray_range(params)
+    half = hw.brick_size[1] * MM / 2 + wall
+    out = _box(x0, x_end, -half, half, z1 - shelf, z1)
+    z_well, y = z_boom + well["floor"], well["half"]
+    xv0, xv1 = (bay["x0"] + velcro["x"] + side * (velcro["size"][0] / 2 + 1.5) for side in (-1, 1))
+    for a, b in ((bay["x0"] + 2.5, xv0), (xv1, x1 - 2.5)):  # Windows, three ahead of the patch and three behind it; beside it the floor is whole, to hold
+        for y0, y1 in ((-half + 2.5, -5.5), (-4.0, 4.0), (5.5, half - 2.5)):
+            out = out.cut(_box(a, b, y0, y1, z1 - 5, z1 + 5))
+    for side in (1, -1):  # Its edges, turned up: what makes it stiff along
+        out = out.union(_box(x0, x_end, *sorted((side * (half - shelf), side * half)), z1 - 0.1, z1 + 1.5))
+        for a, b in ((x_tray + 0.3, x_tray + 3.0), (x1 + 0.2, x_end - 0.1)):  # The tabs inside the tray's walls
+            out = out.union(_box(a, b, *sorted((side * (half - 2 * wall - 0.1), side * (half - wall - 0.1))), z1 - shelf - shelf_tab, z1 - 0.1))
+    _, w, h = (float(v) * MM for v in hw.battery(params)["size"])
+    high = z1 + velcro["size"][2] + h
+    out = out.union(cq.Workplane("YZ", origin=(x0, 0, 0)).polyline([(-half, z1 - shelf), (half, z1 - shelf), (half, z1 + 1.5), (w / 2 + 2.0, z1 + velcro["size"][2] + 1), (w / 2 + 0.5, high), (-w / 2 - 0.5, high), (-w / 2 - 2.0, z1 + velcro["size"][2] + 1), (-half, z1 + 1.5)]).close().extrude(shelf))
+    # The scoop: down behind the brick at 45 deg, level, and up again at 45 deg; its sides turned up
+    t, drop, x_up = well["wall"], z1 - z_well, bay["hatch"][1] - 3.0
+    rise = bay["sill"] - 2.0 - z_well
+    line = [(x_end - 0.5, z1), (x_end - 0.5 + drop, z_well), (x_up - rise, z_well), (x_up, z_well + rise)]
+    scoop = cq.Workplane("XZ", origin=(0, y, 0)).polyline([*line, *((a, b - t) for a, b in line[::-1])]).close().extrude(2 * y)
+    sides = cq.Workplane("XZ", origin=(0, y, 0)).polyline([(x_end - 0.5, z1 + 1.5), (x_end - 0.5 + drop - 3, z_well + 4.5), (x_up - rise + 3, z_well + 4.5), (x_up, z_well + rise + 0.2), line[3], *((a, b - 0.1) for a, b in line[2::-1])]).close().extrude(2 * y)
+    scoop = scoop.union(sides.cut(_box(x_end - 20, x_up + 20, -y + t, y - t, z_well - 50, z1 + 50)))
+    return out.union(scoop).intersect(shell_loft(params, shell_wall + 0.25))
 
 
-def battery_stop(params: dict) -> onp.ndarray:
-    """The path [mm] of the balsa block between the slot's front wall and the cell, which carries the cell in a nose-in: cut to the length
-    that balances the airplane, here to the middle of the cell's travel."""
-    x0, _, _, _, _ = battery_slot(params)
-    x1, _, z0, z1 = avionics_layout(params)["battery"]
-    return onp.array([(x0, 0.0, (z0 + z1) / 2), (x1, 0.0, (z0 + z1) / 2)])
+def velcro_patch(params: dict) -> cq.Workplane:
+    """The one patch of hook and loop under the cell [mm], engaged."""
+    (l, w, h), bay = velcro["size"], battery_bay(params)
+    x = bay["x0"] + velcro["x"]
+    return _box(x - l / 2, x + l / 2, -w / 2, w / 2, bay["shelf"], bay["shelf"] + h)
+
+
+def plug_shape(params: dict) -> cq.Workplane:
+    """The joined plugs of the cell's lead and the brick's [mm], where they lie in the scoop behind the cell."""
+    (l, w, h), bay = plug["size"], battery_bay(params)
+    z = geo.boom_z * MM + well["floor"]
+    x = bay["hatch"][1] - 3.0 - (bay["sill"] - 2.0 - z) + 1.0  # Against the foot of the scoop's rear slope
+    return _box(x - l, x, -w / 2, w / 2, z, z + h)
+
+
+def cell_tongue(params: dict) -> cq.Workplane:
+    """The tongue of tape [mm] on top of the cell, free behind it: to pull the cell off its velcro by, from behind."""
+    _, x1, _, z1 = avionics_layout(params)["battery"]
+    return _box(x1 - 25, x1, -5, 5, z1, z1 + 0.05).union(_box(x1, x1 + 0.05, -5, 5, z1 - 6, z1 + 0.05)).union(_box(x1, x1 + 5, -5, 5, z1 - 6.05, z1 - 6))
+
+
+def lead_paths(params: dict) -> dict:
+    """The paths [mm] of the brick's lead and of the cell's to the plugs between them."""
+    q, lay = plug_shape(params).val().BoundingBox(), avionics_layout(params)
+    z, (_, xb, zb, _), (_, xc, zc, hc) = (q.zmin + q.zmax) / 2, lay["brick"], lay["battery"]
+    y = well["half"] + 2.0
+    return dict(brick_lead=onp.array([(xb + 1.0, y, zb + 4), (xb + 8, y, zb + 4.5), (q.xmin - 9, y - 0.5, q.zmax + 2.0), (q.xmin - 4, y - 4.5, q.zmax + 1.6), (q.xmin - 0.2, 1.0, z)]),
+                cell_lead=onp.array([(xc + 0.9, 3.0, (zc + hc) / 2), (xc + 4, 3.0, (zc + hc) / 2), (q.xmax + 2.6, 2.5, q.zmax + 3.5), (q.xmax + 2.6, 1.5, z + 1.8), (q.xmax + 0.2, 1.0, z)]))
+
+
+def margins(params: dict) -> list:
+    """
+    What the pod's layout stands: [dict(case, part, load [N or N mm], strength, margin)], the smallest margin first. `wing_mount.nose_strike` stops the airplane by its nose, and its cell sideways or upside down as fast; the cell's hook and loop, pulled
+    straight off the shelf with all that it holds (a pull on the tongue, from one end, takes less).
+    """
+    from feather.cad import wing_mount
+    from feather import design
+
+    hit = wing_mount.nose_strike["speed"] ** 2 / 2 / wing_mount.nose_strike["stop"]  # [m/s^2], the mean
+    dsn = design.make_design(params)
+    m, mass, cell = dsn.mass_props, float(dsn.mass_props_TOGW.mass), hw.battery(params)
+    ahead = sum(float(m[k].mass) for k in ("motor", "motor_bolts", "propeller"))
+    (l, w, _), push, area = velcro["size"], float(cell["mass"]) * hit, velcro["size"][0] * velcro["size"][1] * 1e-2  # [cm^2]
+    width, high = (float(v) * MM for v in cell["size"][1:])
+    nose, rise = (mass - ahead) * hit, (geo.motor_z - geo.boom_z) * MM
+    r, r_out = boom_radius(params, boom_front(params)), boom_radius(params, boom_front(params)) + clearance + wall
+    at = geo.pod_levels(params)
+    # The mount's web where the hole for the leads is: two flanges, the thrust's line between them
+    upper = float(at["shelf"]) * MM - shelf - 1.2, float(at["shelf"]) * MM + 5.0
+    lower = -r_out, r_out + 2.0
+    top, low = sum(upper) / 2, sum(lower) / 2
+    flange = nose * max((rise - low) / (top - low) / (upper[1] - upper[0]), (top - rise) / (top - low) / (lower[1] - lower[0])) / mount_web  # [MPa]
+    pull = velcro["pull"] * area
+    beside = hw.brick_size[1] * MM / 2 - w / 4  # From the tray's wall to the middle of half the patch
+    rows = [
+        ("nose first", "the web of the motor mount [MPa]", flange, petg_strength), ("nose first", "the socket's front on the boom's end [MPa]", nose / (onp.pi * (r**2 - (geo.boom_diameters(params, 0.0)[1] * MM / 2) ** 2)), petg_strength),
+        ("nose first", "the boom in the socket, as the motor is above it [MPa]", 6 * nose * rise / (2 * r * mount_socket**2), petg_strength),
+        ("nose first", "the wall ahead of the cell, past its flange [MPa]", push / width * max(width / 2 - mount_flange, 0.1) ** 2 / 2 / (high * shelf**2 / 6), hw.lw_pla_strength * 1e-6),
+        ("sideways", "the cell's hook and loop, in shear [N]", push, velcro["shear"] * area), ("on its back", "the cell's hook and loop, pulled off [N]", push, pull),
+        ("the cell pulled off", "the shelf, bent between the tray's walls [MPa]", pull / 2 * beside / ((l + 3) * shelf**2 / 6), hw.lw_pla_strength * 1e-6),
+        ("the cell pulled off", "the shelf's four tabs, their glue [MPa]", pull / (4 * shelf_tab * 2.7), hw.lw_pla_strength * 1e-6 / 2)]
+    return sorted((dict(case=c, part=p, load=float(a), strength=float(b), margin=float(b / a)) for c, p, a, b in rows), key=lambda q: q["margin"])
 
 
 def antenna_path(params: dict) -> onp.ndarray:
@@ -693,47 +790,22 @@ def _antenna_hole(params: dict) -> cq.Workplane:
 
 def avionics_mount(params: dict) -> cq.Workplane:
     """
-    The avionics mount [mm], in LW-PLA: four collars on the boom carrying a tray for the brick on top and, below, a slot,
-    open at the bottom, in which the battery slides `battery_slide` either way to trim the CG. The cell goes in from
-    below, through the shell's hatch (`pod_hatch`). Two rubber bands hold it up, from hooks on the slot's walls through notches in them
-    (`cell_band_paths`); a block ahead of it (`battery_stop`) stands against the slot's front wall, and that against the motor's mount.
-    (On the wings with a spar tube, of before 2026-12-27, the slot has a floor.)
+    The avionics mount [mm], in LW-PLA: two collars on the boom carrying a tray for the brick, whose side walls are as high as the brick and carry the cell's shelf (`battery_shelf`), with a window each for the air.
     """
-    lay = avionics_layout(params)
-    bx0, bx1, bz0, _ = lay["brick"]
-    bz0 -= brick_tape
-    px0, px1, yi, zi0, zi1 = battery_slot(params)
-    W = hw.brick_size[1] * MM
-    z_boom = geo.boom_z * MM
-    x0, x1 = min(bx0, px0 - wall), max(bx1, px1)
+    bx0, bx1, bz0, bz1 = avionics_layout(params)["brick"]
+    x0, x1 = tray_range(params)
+    floor, W = bz0 - brick_tape, hw.brick_size[1] * MM
+    z_boom, high = geo.boom_z * MM, bz1 + geo.pod_shelf_gap * MM
     r_bore = boom_radius(params, x0) + clearance
-
-    sleeve = None
-    for x in (x0, bx0 - wall, bx1 + wall - sleeve_collar, x1 - sleeve_collar):
-        collar = _rod(x, x + sleeve_collar, 0, z_boom, r_bore + wall)
-        sleeve = collar if sleeve is None else sleeve.union(collar)
-    brick_tray = _box(bx0 - wall, bx1 + wall, -W / 2 - wall, W / 2 + wall, bz0 - tray - 0.5, bz0)
-    brick_tray = brick_tray.union(  # Rims along both sides and across the front
-        _box(bx0 - wall, bx1 + wall, -W / 2 - wall, W / 2 + wall, bz0 - 0.01, bz0 + lip).cut(
-            _box(bx0, bx1 + 2 * wall, -W / 2, W / 2, bz0 - 1, bz0 + lip + 1)
-        )
-    )
+    out = _rod(x0, x0 + sleeve_collar, 0, z_boom, r_bore + wall).union(_rod(x1 - sleeve_collar, x1, 0, z_boom, r_bore + wall))
+    out = out.union(_box(x0, x1, -W / 2 - wall, W / 2 + wall, floor - tray - 0.5, floor))
+    for side in (1, -1):
+        out = out.union(_box(x0, x1, *sorted((side * W / 2, side * (W / 2 + wall))), floor - 0.5, high).cut(_box(bx0 + 4, bx1 - 4, -30, 30, floor + 2.5, high - 2.0)))
+    out = out.union(_box(bx0 - wall, bx0, -W / 2, W / 2, floor - 0.1, floor + lip))  # A rim across the front
     _, y_rod, height = tail.rod_passage(params)  # In the tray's rear edge, room for the pushrods' ends as the servos move them
     for y in (y_rod, -y_rod):
-        brick_tray = brick_tray.cut(_box(bx1 - tail.servo_stroke / 2 - 0.5, bx1 + 2 * wall, y - linkage_hole / 2, y + linkage_hole / 2, z_boom + height - linkage_hole / 2, bz0 + 0.1))
-    slot = _box(px0 - wall, px1, -yi - wall, yi + wall, zi0 - wall, zi1 + tray + 0.5)
-    slot = slot.cut(_box(px0, px1 + 1, -yi, yi, zi0, zi1))
-    if has_spar_tube(params):
-        slot = slot.cut(_box(px0 + 4, px1 - 4, -yi + battery_window, yi - battery_window, zi0 - wall - 1, zi0 + 0.1))
-    else:
-        slot = slot.cut(_box(px0, px1 + 1, -yi, yi, zi0 - wall - 1, zi0 + 0.1))
-        along, out = band_hook
-        for x in cell_band_stations(params):
-            hooks = _box(x - along / 2, x + along / 2, -yi - wall - out, yi + wall + out, zi1 - 1.0, zi1 + tray + 0.5)
-            slot = slot.union(hooks.cut(_box(x - along, x + along, -yi, yi, zi1 - 5, zi1)))
-            slot = slot.cut(_box(x - along / 2 - 1.5, x + along / 2 + 1.5, -yi - wall - 1, yi + wall + 1, zi0 - wall - 1, zi0 + 2 * clearance + 0.6))
-    slot = slot.intersect(cq.Workplane().add(shell_inside(params)))
-    return sleeve.union(brick_tray).union(slot).cut(_boom_bore(params, x0, x1))
+        out = out.cut(_box(bx1 - tail.servo_stroke / 2 - 0.5, x1 + wall, y - linkage_hole / 2, y + linkage_hole / 2, z_boom + height - linkage_hole / 2, floor + 0.1))
+    return out.cut(_boom_bore(params, x0, x1)).intersect(shell_loft(params, shell_wall + 0.1))
 
 
 def shell_end(params: dict) -> float:
@@ -757,6 +829,7 @@ def pod_parts(params: dict) -> dict:
         "motor_plate": (motor_plate_part(params), petg_density),
         "motor_mount": (motor_mount(params), petg_density),
         "avionics_mount": (avionics_mount(params), hw.lw_pla_density),
+        "battery_shelf": (battery_shelf(params), hw.lw_pla_density),
         "wing_mount": (wing_mount.mount(params), hw.lw_asa_density),
         **{k: (v, hw.lw_pla_density) for k, v in shell_halves(params).items()},
         "pod_tail_cone": (tail_cone(params), hw.lw_pla_density),
@@ -775,9 +848,8 @@ def _tube(start, end, r_out, r_in=0.0) -> cq.Shape:
 
 
 def boom_front(params: dict) -> float:
-    """Where the boom starts [mm]: behind the motor's plate and its bolts' heads, the lower ones of which stand farther back where the plate leans (the model's boom starts at x_nose)."""
-    reach = motor_bolt_square / 2 + motor_bolt_head[0] / 2
-    return params["x_nose"] * MM + motor_plate + motor_head_room + reach * float(onp.sin(onp.radians(motor_lean(params))))
+    """Where the boom starts [mm], in the motor mount's socket (`geometry.boom_front`)."""
+    return (params["x_nose"] + geo.boom_front) * MM
 
 
 def boom_stock(params: dict) -> str:
@@ -1038,8 +1110,8 @@ def parts(params: dict) -> list:
     Every part of the pod and boom, in the airplane's frame (geometry axes, mm), as `feather.cad.parts` types:
     the printed motor's plate and mount, avionics mount, wing mount and shell (each with its pose on the printer's bed), the
     boom, the motor and its bolts, the propeller, the brick (with its receiver, ESC and two linear servos), the
-    battery with its bands and its stop, the wing's screws and block, and the wires (one length for all of them, with the
-    mass `hardware.pod_mass` allows them). The pushrods are the tail's (`tail.pushrod_parts`).
+    battery with its shelf, its hook and loop and its plug, the wing's screws and block, and the wires (the battery's leads, with the
+    mass `hardware.pod_mass` allows all of them). The pushrods are the tail's (`tail.pushrod_parts`).
     """
     from feather.cad import wing_mount
 
@@ -1047,7 +1119,7 @@ def parts(params: dict) -> list:
     unlean = onp.asarray(geo.motor_turn(params)).T
     poses = {  # How each prints (judged): the motor mount and the shell standing on their front faces, the others
         # upright, as drawn
-        "motor_plate": X_UP, "motor_mount": X_UP, "pod_shell_bottom": X_UP, "pod_shell_top": X_UP, "pod_tail_cone": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3) if has_spar_tube(params) else X_UP, "pod_hatch": X_UP,
+        "motor_plate": X_UP, "motor_mount": X_UP, "pod_shell_bottom": X_UP, "pod_shell_top": X_UP, "pod_tail_cone": X_UP, "avionics_mount": onp.eye(3), "wing_mount": onp.eye(3) if has_spar_tube(params) else X_UP, "pod_hatch": X_UP, "battery_shelf": X_UP,
     }
     out = [
         SolidPart(name=k, group="printed", material="PETG" if density == petg_density else "LW-ASA" if k == "wing_mount" else "LW-PLA", density=density,
@@ -1086,40 +1158,34 @@ def parts(params: dict) -> list:
     if has_spar_tube(params):
         return out
     out += wing_mount.parts(params)
-    for name, path in cell_band_paths(params).items():
-        around = float(onp.sum(onp.linalg.norm(onp.diff(path, axis=0), axis=1))) / cell_band["stretch"]
-        thin = cell_band["stretch"] ** -0.5
-        out.append(StockPart(name=name, group="fastening", material="rubber", stock=f"contest rubber 1/16 in, tied in a loop {around:.0f} mm round, slack",
-                             section=(cell_band["width"] * thin, cell_band["thickness"] * thin), density=cell_band["density"], path=path, mirrored_twin=False,
-                             up=_across(path, (1.0, 0.0, 0.0)), frame="airplane", label="holds the cell up, from hook to hook"))
-    stop = battery_stop(params)
-    _, w, h = (float(v) * MM for v in cell["size"])
-    out.append(StockPart(name="battery_stop", group="fastening", material="balsa", stock=f"balsa block {w - 1:.0f} x {h - 0.5:.0f} mm, end grain fore and aft", section=(w - 1, h - 0.5),
-                         density=150.0, path=stop, up=onp.tile([0.0, 0.0, 1.0], (2, 1)), mirrored_twin=False, frame="airplane",
-                         label="between the slot's front wall and the cell; cut to length when the airplane balances"))
+    l, w, h = velcro["size"]
+    out.append(SolidPart(name="battery_velcro", group="fastening", material="hook and loop", density=velcro["density"], shape=velcro_patch(params), mirrored_twin=False, frame="airplane",
+                         label=f"adhesive hook and loop, woven nylon, {l:g} x {w:g} mm: hook on the shelf, loop on each cell"))
+    tape = f"clear tape {hinge_tape['thickness']:g} mm"
+    for name, label in dict(hatch_hinge=f"{tape}, {hinge_tape['length']:g} x {hinge_tape['width']:g} mm: the hatch's hinge, along its left side", hatch_film=f"{tape}, smooth: stays on the shell under the hatch's tab",
+                            hatch_tab=f"{tape}, {hatch_tab['width']:g} mm wide, its end folded over: shuts the hatch", cell_tongue=f"{tape}, 10 mm wide: to pull the cell by, one on each cell").items():
+        out.append(SolidPart(name=name, group="fastening", material="tape", density=hinge_tape["density"], shape=cell_tongue(params) if name == "cell_tongue" else hatch_tapes(params)[name], mirrored_twin=False, frame="airplane", label=label))
     glass = belly_glass(params)
     area = glass.val().Volume() / 0.04
     out.append(SolidPart(name="belly_glass", group="fastening", material="glass", density=0, shape=glass, mirrored_twin=False, frame="airplane",
-                         mass_override=sum(belly_ply.values()) * area * 1e-6, label=f"one ply of 25 g/m^2 glass in epoxy on the hatch's outside, {area / 100:.0f} cm^2"))
+                         mass_override=sum(belly_ply.values()) * area * 1e-6, label=f"one ply of 25 g/m^2 glass in epoxy on the belly's outside, {area / 100:.0f} cm^2"))
     out.append(SolidPart(name="plate_screws", group="fastening", material="nylon", density=plate_screw["density"], shape=plate_screws(params), mirrored_twin=False,
                          frame="airplane", label=f"2 x M2 x {plate_screw['length']:g} nylon, pan head: the motor's plate to its mount"))
     out.append(SolidPart(name="shell_screws", group="fastening", material="nylon", density=shell_screw["density"], shape=shell_screws(params), mirrored_twin=False,
-                         frame="airplane", label=f"3 x M2 x {shell_screw['length']:g} nylon, countersunk: the shell's top, its bottom and the hatch"))
-    x, z, _ = _hatch_boss(params)
-    across, long, m = hatch_insert(params)
-    out.append(SolidPart(name="hatch_insert", group="fastening", material="brass", density=0, shape=_tube((x, 0, z), (x, 0, z + long), across / 2, shell_screw["d"] / 2), mirrored_twin=False,
-                         frame="airplane", mass_override=m, label=f"M2 x {long:g} heat-set insert, {across:g} across, in the shell's bottom half: the hatch's screw goes into it"))
+                         frame="airplane", label=f"2 x M2 x {shell_screw['length']:g} nylon, countersunk: the shell's top and its bottom"))
     if params["folding_propeller"]:
         out += [StockPart(name=k, group="fastening", material="elastic", stock=f"elastic thread {blade_elastic['diameter']:g} mm, one loop round both blades' roots", section=(blade_elastic["diameter"],),
                           density=blade_elastic["density"], path=path, mirrored_twin=False, frame="airplane", label="folds the blades") for k, path in blade_elastic_paths(params).items()]
-    ### The wires: the battery's lead and plug and the motor's three leads, drawn as one straight length behind the brick, where the plug lies;
+    ### The wires: the brick's lead and the cell's to the plugs between them, which have the mass of all the model's wires, the motor's three leads with them
     # and the receiver's antenna, whose mass is the brick's
-    x_b, x_s = avionics_layout(params)["brick"][1], battery_slot(params)[1]
-    path = onp.array([(x_b + 1.5, 6.5, geo.boom_z * MM), (x_s - 2.0, 6.5, geo.boom_z * MM)])
-    length, d = float(path[1, 0] - path[0, 0]), 1.5
-    out.append(StockPart(name="wires", group="wiring", material="wire", stock="wires and connectors: the cell's lead and UMX plug, the motor's 3 leads",
-                         section=(d,), density=pod_wires_mass / (onp.pi * d**2 / 4 * length * 1e-9), path=path, mirrored_twin=False,
-                         frame="airplane", label="drawn as one length; the mass is the model's allowance"))
+    out.append(SolidPart(name="battery_plug", group="wiring", material="plug", density=0, shape=plug_shape(params), mirrored_twin=False, frame="airplane", mass_override=plug["mass"],
+                         label=f"{plug_name} plug, male, for a lead of 22 AWG: soldered on the brick's lead in place of its own; drawn joined with the cell's"))
+    paths, d = lead_paths(params), cell_lead
+    length = sum(float(onp.sum(onp.linalg.norm(onp.diff(q, axis=0), axis=1))) for q in paths.values())
+    for name, path in paths.items():
+        out.append(StockPart(name=name, group="wiring", material="wire", stock="wires: the brick's and the cell's leads, the motor's 3",
+                             section=(d,), density=(pod_wires_mass - plug["mass"]) / (onp.pi * d**2 / 4 * length * 1e-9), path=path, mirrored_twin=False,
+                             frame="airplane", label="drawn as one; the mass is the model's allowance for all the wires"))
     out.append(SolidPart(name="antenna_sleeve", group="wiring", material="plastic", density=antenna_sleeve["density"], shape=antenna_sleeve_shape(params), mirrored_twin=False,
                          frame="airplane", label=f"PVC insulation off hook-up wire, {antenna_sleeve['length']:g} mm, round the antenna where it leaves the shell"))
     out.append(StockPart(name="antenna", group="wiring", material="wire", stock="the receiver's own antenna", section=(antenna["diameter"],), density=1e-3,

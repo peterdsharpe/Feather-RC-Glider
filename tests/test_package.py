@@ -10,7 +10,7 @@ pytest.importorskip("cadquery")
 
 from feather import design as d  # noqa: E402
 from feather import drawings  # noqa: E402
-from feather.cad import bom, package, pod, wing_mount  # noqa: E402
+from feather.cad import bom, package, wing_mount  # noqa: E402
 from feather.cad.parts import FlatPart  # noqa: E402
 
 
@@ -100,10 +100,9 @@ def test_every_flown_part_has_a_line_to_buy(wing_a):
     """The stock list is built from the flown parts: each printed plastic, tape, rubber and wire has its line, and a part of a stuff that has none stops the package."""
     p, parts = wing_a
     rows = {r["parts"]: r for r in bom.stock_to_buy(p, parts)}
-    for word in ("PETG filament", "LW-PLA filament", "LW-ASA filament", "PLA filament", "clear polypropylene tape", "contest rubber", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
+    for word in ("PETG filament", "LW-PLA filament", "LW-ASA filament", "PLA filament", "clear polypropylene tape", "adhesive hook and loop", "BT2.0 plug", "elastic thread", "hook-up wire", "heat-set insert", "Happymodel", "LiPo", "rohacell sheet", "Skyshark"):
         assert any(k.startswith(word) or word in k for k in rows), word
-    same = wing_mount.layout(p)["insert"]["front"] == pod.hatch_insert(p)[1]  # As long as the hatch's, if the pylon has the room
-    assert rows["M2 x 3 heat-set insert, 3.2 across"]["stock"].endswith(": 2" if same else ": 1") and rows["M2 x 4 pan head"]["quantity"] >= 6
+    assert rows[f"M2 x {wing_mount.layout(p)['insert']['front']:g} heat-set insert, 3.2 across"]["stock"].endswith(": 1") and rows["M2 x 4 pan head"]["quantity"] >= 6
     # The spares are in what to buy, and in no row or mass of the airplane
     spares = {r["parts"]: r for r in bom.spares(p, parts)}
     ribs = [q for q in parts if q.group == "rib"]

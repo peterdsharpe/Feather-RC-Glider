@@ -67,7 +67,7 @@ WING_GROUPS = ("film", "dbox", "core", "skin", "rib", "riblet", "rib_cap", "spar
 LOOKS = {
     "balsa": "balsa", "carbon": "carbon", "7075-T6 aluminium": "aluminium", "carbon_tissue": "carbon", "mylar": "film", "tape": "film", "glass": "glass",
     "LW-PLA": "foamed print", "LW-ASA": "foamed print", "PLA": "print", "motor": "aluminium", "steel": "steel", "music wire": "steel", "electronics": "board", "LiPo": "cell",
-    "rubber": "rubber", "soft foam": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
+    "rubber": "rubber", "soft foam": "soft foam", "hook and loop": "soft foam", "wire": "wire", "rohacell": "foam", "EPS": "foam", "XPS": "foam",
 }
 
 
@@ -347,7 +347,7 @@ def cad_mesh(params: dict, parts: list, rows: list = ()) -> dict:
         row = next((k + 1 for k, r in enumerate(rows) if (r["group"], r["kind"], r["material"], r["stock"], r["size_mm"]) == (part.group, kind, part.material, stock, size)
                     and abs(r["mass_each_g"] - 1e3 * part.mass()) < 0.011), None)
         look = "film" if part.group == "film" else LOOKS.get(part.material.split(" ")[0] if part.material not in LOOKS else part.material, "plastic")
-        if part.name == "belly_glass":  # One clear ply: what shows is the hatch under it
+        if part.name == "belly_glass":  # One clear ply: what shows is the shell under it
             look = LOOKS["LW-PLA"]
         inside = place == "wing" and part.group not in ("film", "dbox", "skin", "core")
         entries.append(dict(

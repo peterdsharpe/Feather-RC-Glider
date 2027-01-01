@@ -26,7 +26,7 @@ def page():
     from make_explorer import _mass
 
     design = d.make_design(PARAMS)
-    bom = [_row("bought", "motor", "bought", "motor", "Happymodel EX1103 6000 kV", 4.49), _row("printed", "motor_mount", "printed", "PETG", "", 0.8), _row("wiring", "wires", "stock", "wire", "wires", 0.85),
+    bom = [_row("bought", "motor", "bought", "motor", "Happymodel EX1103 6000 kV", 4.49), _row("printed", "motor_mount", "printed", "PETG", "", 0.8), _row("wiring", "brick_lead", "stock", "wire", "wires", 0.85),
            _row("rib", "rib_01_tail", "cut", "balsa", "1.59 mm sheet", 1.1), _row("dbox", "dbox_top_0", "cut", "balsa", "0.397 mm sheet", 6.4), _row("linkage", "pushrod_right", "stock", "carbon", "pultruded carbon rod 0.7 mm (dia 0.7 mm)", 1.0),
            _row("brace", "dihedral_brace", "cut", "7075-T6 aluminium", "5 mm sheet", 0.6)]
     points = np.array([[0, 0, 0], [65535, 0, 0], [0, 65535, 0], [0, 0, 65535]], dtype="<u2").tobytes()

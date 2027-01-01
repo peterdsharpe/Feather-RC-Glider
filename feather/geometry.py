@@ -60,10 +60,11 @@ vtail_aspect_ratio_2023 = float(
 )
 
 
-### The pod, relative to x_nose: the propeller and the motor in its spinner ahead, the motor's axis on the boom's, the brick on
-# top of the boom behind the motor and the battery below it (sizes in `pod_box`, built in feather/cad/pod.py).
+### The pod, relative to x_nose: the propeller and the motor in its spinner ahead, the boom along the pod's bottom, the brick on its tray
+# on top of the boom, and the battery on a shelf over the brick, under a hatch in the pod's top (sizes in `pod_box`, built in feather/cad/pod.py). Above, for
+# it is changed with the airplane upright: gravity holds the cell on its shelf, no landing touches the hatch, and the belly is whole.
 motor_x = -0.3 * 25.4e-3  # Center of the motor
-motor_z = boom_z  # Axis of the motor: the boom's, so that brick, boom and cell stand behind the spinner; 8.95 mm above it until 2026-12-30
+motor_z = boom_z + 9e-3  # Axis of the motor: so far over the boom's that the pod stands centered behind the spinner, its top and its bottom swelling alike (judged)
 propeller_x = -0.7 * 25.4e-3  # Of the rigid propeller of before 2026-12-27
 spinner_diameter = 25.5e-3  # HyperFlight's SG-SPINNER, a hollow cone that encloses the motor [HF]
 spinner_length = 18e-3  # Of its cone (judged from HyperFlight's photographs: some 0.7 of its diameter)
@@ -71,28 +72,33 @@ spinner_gap = 0.8e-3  # Between its rim, which turns, and the pod's front (judge
 pod_front_radius = spinner_diameter / 2 - 1.55e-3  # The pod stands this far inside the spinner's rim: just behind it the folded blades' trailing
 # edges reach in to 11 mm from the axis, and on a pod as wide as the spinner they would stand off at 31 deg, not 17 (feather/cad/pod.py, `fold_angle`)
 folding_propeller_x = -0.5e-3  # Center of mass, blades folded: 2.4 g of spinner at -9 mm, 1.8 g of blades at +13, 0.5 g of hub at -12
-battery_slot_front = 17.0e-3  # The slot starts behind the motor mount: its 1.5 mm plate, 2 mm for the bolts' heads, a 12.7 mm boom socket and the slot's own end wall
-brick_x = battery_slot_front + 10.2e-3 + hw.brick_size[0] / 2  # Center of the brick: far enough aft for the motor's leads ahead of it, and for the shell
-# to swell slowly, out of the way of the folded blades (judged)
-pod_tray = 1e-3  # Printed floor under the brick, and roof over the battery, on the boom
-pod_fit_clearance = 0.1e-3  # Of the battery in its slot, on each side (as of bores on the boom)
-battery_slide = 10e-3  # Of the battery in its slot, either way, to set the CG
+boom_front = 12.0e-3  # Where the boom starts, in the motor mount's socket: as soon as the shell, which starts round the motor, is deep enough for it
+battery_front = 17.0e-3  # Where the cell's front stands, whatever its size, against the shelf's wall and that against the motor mount: the CG repeats at each change
+battery_room = 6e-3  # Behind the longest cell, for a fingertip, its lead, and to trim the CG (judged)
+battery_sill = 4.0e-3  # Of the hatch's lower edge over the shelf: the cell stands out of its opening, to be held by its sides (judged)
+brick_x = 27.2e-3 + hw.brick_size[0] / 2  # Center of the brick: far enough aft for the motor's leads ahead of it
+pod_tray = 1e-3  # Printed floor under the brick, on the boom
+pod_shelf = 1.2e-3  # Printed floor under the cell, over the brick, and wall ahead of the cell: it stands the pull that parts the hook and loop (feather/cad/pod.py, `margins`)
+pod_shelf_gap = 0.5e-3  # Of air between the brick and the shelf (judged)
+pod_velcro = 3.0e-3  # Of hook and loop, engaged, under the cell (judged: MEASURE it; thin kinds have 2)
+pod_fit_clearance = 0.1e-3  # Radial, of bores on the boom
 wing_mount_front = 0.025  # Where the wing's mount starts, over the root's chord, behind its leading edge (feather/cad/wing_mount.py)
 wing_mount_slide = 0.01  # How far it slides on the boom, either way, to set the CG before it is glued: the shell ends that far ahead of it
 pod_brick_tape = 1.0e-3  # Foam tape under the brick, whose lower side has solder joints
-pod_brick_room = pod_brick_tape + 0.4e-3  # Between the tray and the shell, beside the brick's own height (judged)
-pod_lip = 2.5e-3  # Of the rims on the brick's tray that locate it, a printed wall outside it (feather/cad/pod.py)
+pod_room = 0.6e-3  # Over the cell, and beside the tray, to the shell (judged)
+pod_front_sections = 14  # Of `pod_xsecs`, up to where the shell is full
 pod_shape = 4.0  # The shell's superellipse exponent round the brick and the cell: 2 is round (judged: at 4 the box is smallest, `pod_box`)
-pod_corner = 0.55  # Where the brick's corners stand on it: (y / half width)^shape there (judged: near the least perimeter)
-# The mean slope of the boat-tail's lower side, behind the cell; its steepest is 1.5 times it. The flow is laminar (Re 16,000 to
+pod_corner = 0.55  # Where the corners of a cell as wide as the brick stand on it: (y / half width)^shape there (judged: near the least perimeter)
+pod_swell = (20e-3, 12e-3, 26e-3)  # From the motor's plate to where the shell's top, its bottom and its sides are full: over the cell's front, under the boom's, and beside the brick
+# The mean slope of the boat-tail's upper side, behind the cell; its steepest is 1.5 times it. The flow is laminar (Re 16,000 to
 # 25,000 on the pod's length) and leaves any useful boat-tail before its end (Thwaites's method): a longer
-# one only makes the wake smaller. 12 deg: steeper than some 15 to 18 deg nothing follows, longer ones cost as much friction (judged)
-pod_boat_tail_deg = 12.0
+# one only makes the wake smaller. 19 deg, as the pod has to end ahead of the wing's mount (judged)
+pod_boat_tail_deg = 19.0
 
 
 def motor_turn(params: dict, share=1.0):
     """
-    The rotation (3 x 3) of the motor and all that is square to its shaft, about where the shaft's axis meets the boom's at x_nose, by `share` of the design's
+    The rotation (3 x 3) of the motor and all that is square to its shaft, about where the shaft's axis meets its plate at x_nose, by `share` of the design's
     `motor_down` and `motor_right`: as the simulator tilts it, down first. The propeller's pull is along minus its first column.
     """
     down, right = (np.radians(share * float(params.get(key) or 0.0)) for key in ("motor_down", "motor_right"))
@@ -102,54 +108,56 @@ def motor_turn(params: dict, share=1.0):
 
 def pod_turn_share(x):
     """How much of the motor's lean (`motor_turn`) the pod's cross-section `x` [m] behind x_nose has: all of it at its front, square to the shaft behind the
-    spinner's rim, and none from the battery's slot on."""
-    return 1 - _ease(np.fmax(np.fmin(x / battery_slot_front, 1), 0))
+    spinner's rim, and none from the cell's front on."""
+    return 1 - _ease(np.fmax(np.fmin(x / battery_front, 1), 0))
 
 
 def battery_x(params: dict):
-    """The battery's center, relative to x_nose [m], at the middle of its travel in the slot."""
-    return battery_slot_front + battery_slide + hw.battery(params)["size"][0] / 2
+    """The battery's center, relative to x_nose [m]: its front against the shelf's wall."""
+    return battery_front + hw.battery(params)["size"][0] / 2
+
+
+def pod_levels(params: dict) -> dict:
+    """
+    The heights over the boom's axis [m] of what the pod holds: `brick` and `cell`, each its bottom and its top, `tray` and `shelf`, the tops of their floors, `sill`, the
+    hatch's lower edge, and `bottom`, of the sleeves on the boom (negative).
+    """
+    tray = boom_diameters(params, 0.0)[0] / 2 + pod_tray
+    brick = (tray + pod_brick_tape, tray + pod_brick_tape + hw.brick_size[2])
+    shelf = brick[1] + pod_shelf_gap + pod_shelf
+    cell = (shelf + pod_velcro, shelf + pod_velcro + hw.battery(params)["size"][2])
+    return dict(tray=tray, brick=brick, shelf=shelf, cell=cell, sill=shelf + battery_sill, bottom=-(boom_diameters(params, 0.0)[0] / 2 + pod_fit_clearance + hw.pod_slot_wall))
 
 
 def pod_box(params: dict) -> dict:
     """
-    The shell round the brick and the cell, and how far it runs. Inside its wall it is a superellipse of exponent `pod_shape`, on
-    which the brick's upper corners and the lower corners of the cell's slot stand. Relative to x_nose and to the boom's axis [m]:
-    x0 and x1 (where it is full: the brick on its tray), x2 (the slot's end), x3 (the shell's end, on the boom); half_width, top
-    and bottom (of the shell, both positive); at x2, half_width_2 and bottom_2; end_radius, at x3; and slot_width, slot_bottom (half, the cell's slot
-    with its walls and floor).
+    The shell round the brick and the cell, and how far it runs. Inside its wall it is a superellipse of exponent `pod_shape`, on which the lower corners of the brick's
+    tray and the cell's upper ones stand, and the boom's sleeves at its bottom. Relative to x_nose and to the boom's axis [m]:
+    x0 (where it is full), x1 (the brick's tray ends, and the sides begin to close), x2 (near the cell's end: the top and the bottom begin to), x3 (the shell's end, on the boom);
+    half_width, top and bottom (of the shell, both positive) and end_radius, at x3.
     """
     n, shell, wall = pod_shape, hw.pod_shell_thickness, hw.pod_slot_wall
-    L, W, H = hw.battery(params)["size"]
-    boom = boom_diameters(params, 0.0)[0] / 2
-    x0, x1 = brick_x - hw.brick_size[0] / 2 - wall, brick_x + hw.brick_size[0] / 2 + wall
-    # The shell is full where the brick begins, or, for a cell as wide as the brick, whose corners stand on it too, where the slot begins
-    wide = ((W / 2 + 2 * pod_fit_clearance + wall) / (hw.brick_size[1] / 2)) ** 8
-    x0 = x0 - (x0 - battery_slot_front) * wide / (1 + wide)
-    x2 = np.softmax(x1, battery_slot_front + L + 2 * battery_slide, softness=1e-3)
-    slot_width = W / 2 + 2 * pod_fit_clearance + wall
-    slot_bottom = boom + pod_tray + H + 3 * pod_fit_clearance + wall
-    brick_width, brick_top = hw.brick_size[1] / 2 + 2 * pod_fit_clearance, boom + pod_tray + hw.brick_size[2] + pod_brick_room
+    cells = hw.battery(params)["shapes"]
+    at = pod_levels(params)
+    x1 = brick_x + hw.brick_size[0] / 2 + wall
+    x2 = np.softmax(x1, battery_front + cells[0][0] - 3.5e-3, softness=1e-3)  # The longest
+    low, widest = at["bottom"], cells[-1][1] / 2 / pod_corner ** (1 / n)
+    tray_width, tray_low = hw.brick_size[1] / 2 + wall + pod_fit_clearance, at["tray"] - pod_tray
 
-    def reach(y, a):  # Of the superellipse over its half height, at y
+    def reach(y, a):  # Of the superellipse over its half height, at y; and across it, over its half width, at z
         return (1 - (y / a) ** n) ** (1 / n)
 
-    a = np.softmax(brick_width, slot_width, softness=0.5e-3) / pod_corner ** (1 / n)
-    b = (brick_top + slot_bottom) / (reach(brick_width, a) + reach(slot_width, a))
-    center = brick_top - b * reach(brick_width, a)
+    a = np.softmax(tray_width, widest, softness=0.5e-3)
+    for _ in range(3):  # Each makes the other a little larger
+        heights = [(at["shelf"] + pod_velcro + H + pod_room - low) / (1 + reach(W / 2, a)) for _, W, H in cells]
+        b = heights[0] if len(cells) == 1 else np.softmax(*heights, softness=0.05e-3)
+        center = low + b
+        a = np.softmax(tray_width / reach(center - tray_low, b), widest, softness=0.5e-3)
     top, bottom = center + b, b - center
     # Where it ends, its bore on the boom and its wall, printed whole: a turn of tape covers the edge
     r_end = boom_diameters(params, x2 / (params["x_tail"] - params["x_nose"]))[0] / 2 + pod_fit_clearance + shell
-    # At the slot's end the top and the sides have begun to close towards the boom, and the slot's corners still stand on the shell
-    x3 = x2 + (bottom + shell - r_end) / np.tand(pod_boat_tail_deg)
-    closed = _ease((x2 - x1) / (x3 - x1))
-    a2 = np.softmax(slot_width / 0.3 ** (1 / n), a + (r_end - a) * closed, softness=0.5e-3)
-    a2 = np.softmin(a, a2, softness=0.5e-3)
-    top_2 = (top + shell) + (r_end - top - shell) * closed - shell
-    b2 = (top_2 + slot_bottom) / (1 + reach(slot_width, a2))
-    bottom_2 = np.softmax(bottom, 2 * b2 - top_2, softness=0.1e-3)
-    return dict(x0=x0, x1=x1, x2=x2, x3=x3, half_width=a + shell, top=top + shell, bottom=bottom + shell, half_width_2=a2 + shell,
-                bottom_2=bottom_2 + shell, slot_width=slot_width, slot_bottom=slot_bottom, end_radius=r_end)
+    x3 = x2 + (top + shell - r_end) / np.tand(pod_boat_tail_deg)
+    return dict(x0=max(pod_swell), x1=x1, x2=x2, x3=x3, half_width=a + shell, top=top + shell, bottom=bottom + shell, end_radius=r_end)
 
 
 def _ease(f):
@@ -159,22 +167,20 @@ def _ease(f):
 
 def pod_size(params: dict) -> dict:
     """
-    The pod's box round the brick on top of the boom and the cell in its slot below it, in its printed shell (`pod_box`). Returns
-    [m]: length (from x_nose to the end of the cell's travel), end (of the shell, on the boom), width, height, z_top and z_bottom
-    (of the shell), and slot_area: of the battery slot's two sides and floor, along the cell and its travel, for its mass.
+    The pod's box round the brick on top of the boom and the cell on its shelf over it, in its printed shell (`pod_box`). Returns
+    [m]: length (from x_nose to the end of the cell's room), end (of the shell, on the boom), width, height, z_top and z_bottom
+    (of the shell), and shelf_area: of the cell's shelf, for its mass.
     """
-    L, W, H = hw.battery(params)["size"]
+    L = hw.battery(params)["shapes"][0][0]  # The longest kind
     box = pod_box(params)
-    cell_height = H + 3 * pod_fit_clearance  # Below the roof, and twice that above the floor (feather/cad/pod.py)
-    cell_width = W + 4 * pod_fit_clearance
     return dict(
-        length=box["x2"] + hw.pod_shell_thickness,
+        length=battery_front + L + battery_room,
         end=box["x3"],
         width=2 * box["half_width"],
         height=box["top"] + box["bottom"],
         z_top=boom_z + box["top"],
         z_bottom=boom_z - box["bottom"],
-        slot_area=(2 * cell_height + cell_width) * (L + 2 * battery_slide),
+        shelf_area=2 * box["half_width"] * (L + battery_room),
     )
 
 
@@ -781,41 +787,24 @@ def pod_xsecs(params: dict) -> list:
     The cross-sections of the pod's shell (`pod_box`), outer surface, from the motor's plate at x_nose, where it is round and just
     inside the spinner's rim ahead of it, to where it ends on the boom. Its top, its bottom, its half width and its exponent are each a curve
     along x whose slope is continuous, level at the front, round the box and on the boom: it swells from the spinner's circle to the
-    box round the brick, narrows behind the brick on its top and sides over the cell's length, and closes with a boat-tail behind the
-    cell. Close enough together that straight lines between them stay within 0.1 mm of the curves.
+    box (`pod_swell`), its sides close from the brick's end on, and its top and bottom from the cell's, down to the boom. Close enough together that straight lines
+    between them stay within 0.1 mm of the curves.
     """
     x_nose, box = params["x_nose"], pod_box(params)
-    r_front, r_end = pod_front_radius, box["end_radius"]
+    r_end, axis = box["end_radius"], motor_z - boom_z
     x0, x1, x2, x3 = (box[k] for k in ("x0", "x1", "x2", "x3"))
+    front = dict(top=pod_front_radius + axis, bottom=pod_front_radius - axis, half_width=pod_front_radius)
 
-    def cubic(f, y0, y1, slope1):
-        """From y0, level, to y1 with `slope1` (per f)."""
-        return y0 + (y1 - y0) * _ease(f) + slope1 * (f**3 - f**2)
+    def section(x, swell, sides, ends):  # Its top, its bottom, its half width and its exponent: from the spinner to the box by `swell` of their ways, and on to the boom by `sides` and `ends`
+        up, down, half = (front[k] + _ease(f) * (box[k] - front[k]) for k, f in zip(front, swell))
+        closing = [v + (r_end - v) * _ease(f) for v, f in zip((up, down, half), (ends, ends, sides))]
+        return asb.FuselageXSec(xyz_c=[x_nose + x, 0, boom_z + (closing[0] - closing[1]) / 2], width=2 * closing[2], height=closing[0] + closing[1],
+                                shape=2 + (pod_shape - 2) * _ease(swell[2]) * (1 - _ease(ends)))
 
-    fall = (r_end - box["half_width"]) / (x3 - x1)  # The sides' mean slope behind the brick
-    sections = []  # x, top, bottom, half width, exponent
-    for f in onp.linspace(0, 1, 9):  # From the spinner to the box
-        e = _ease(f)
-        sections.append((f * x0, *(r_front + e * (box[k] - r_front) for k in ("top", "bottom", "half_width")), 2 + e * (pod_shape - 2)))
-    for f in (0.25, 0.5, 0.75):
-        sections.append((x0 + f * (x1 - x0), box["top"], box["bottom"], box["half_width"], pod_shape))
-
-    def top(x):
-        return box["top"] + (r_end - box["top"]) * _ease((x - x1) / (x3 - x1))
-
-    for f in onp.linspace(0, 1, 6)[:-1]:  # Behind the brick, along the cell
-        x = x1 + f * (x2 - x1)
-        sections.append((x, top(x), box["bottom"] + (box["bottom_2"] - box["bottom"]) * _ease(f),
-                         cubic(f, box["half_width"], box["half_width_2"], fall * (x2 - x1)), pod_shape))
-    for f in onp.linspace(0, 1, 9):  # The boat-tail
-        x = x2 + f * (x3 - x2)
-        # The same cubic from its other end: level on the boom
-        half_width = r_end + (box["half_width_2"] - r_end) * _ease(1 - f) + fall * (x3 - x2) * f * (1 - f) ** 2
-        sections.append((x, top(x), box["bottom_2"] + (r_end - box["bottom_2"]) * _ease(f), half_width, pod_shape + (2 - pod_shape) * _ease(f)))
-    return [
-        asb.FuselageXSec(xyz_c=[x_nose + x, 0, boom_z + (up - down) / 2], width=2 * half, height=up + down, shape=shape)
-        for x, up, down, half, shape in sections
-    ]
+    sections = [section(x, [min(x / q, 1) for q in pod_swell], 0, 0) for x in x0 * onp.linspace(0, 1, pod_front_sections)]
+    sections += [section(x0 + f * (x1 - x0), (1, 1, 1), 0, 0) for f in (1 / 3, 2 / 3)]
+    sections += [section(x, (1, 1, 1), (x - x1) / (x3 - x1), 0) for x in (x1 + f * (x2 - x1) for f in (0, 0.25, 0.5, 0.75))]
+    return sections + [section(x2 + f * (x3 - x2), (1, 1, 1), (x2 + f * (x3 - x2) - x1) / (x3 - x1), f) for f in onp.linspace(0, 1, 11)]
 
 
 def pod_wetted_area(params: dict):
@@ -835,17 +824,17 @@ def make_fuselage(params: dict) -> asb.Fuselage:
         return asb.FuselageXSec(xyz_c=[x, 0, z], radius=r)
 
     def leaning(xsec, share, x=0.0):
-        """`xsec` turned with the motor, by `share` of its lean, about the boom's axis `x` behind x_nose."""
+        """`xsec` turned with the motor, by `share` of its lean, about the shaft's height `x` behind x_nose."""
         turn = motor_turn(params, share)
-        arm = [xsec.xyz_c[0] - x_nose - x, 0, xsec.xyz_c[2] - boom_z]
+        arm = [xsec.xyz_c[0] - x_nose - x, 0, xsec.xyz_c[2] - motor_z]
         at = [sum(turn[i, k] * arm[k] for k in (0, 2)) for i in range(3)]
-        return asb.FuselageXSec(xyz_c=[x_nose + x + at[0], at[1], boom_z + at[2]], xyz_normal=turn[:, 0], width=xsec.width, height=xsec.height, shape=xsec.shape)
+        return asb.FuselageXSec(xyz_c=[x_nose + x + at[0], at[1], motor_z + at[2]], xyz_normal=turn[:, 0], width=xsec.width, height=xsec.height, shape=xsec.shape)
 
     x_end = pod_box(params)["x3"]
     spinner = [circle(x_nose - spinner_gap - spinner_length * (1 - f), spinner_diameter / 2 * spinner_profile(f), motor_z) for f in (0.0, 0.05, 0.2, 0.45, 0.7)]
     shell = pod_xsecs(params)
     if params.get("motor_down") or params.get("motor_right"):
-        front = [f * pod_box(params)["x0"] for f in onp.linspace(0, 1, 9)]  # As `pod_xsecs` has them
+        front = [q.xyz_c[0] - x_nose for q in shell[:pod_front_sections]]
         spinner = [leaning(q, 1.0) for q in spinner]
         shell = [leaning(q, pod_turn_share(x), x) for x, q in zip(front, shell)] + shell[len(front):]
     return asb.Fuselage(

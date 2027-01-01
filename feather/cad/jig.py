@@ -102,7 +102,7 @@ TWIST = (0.25, 0.5)  # [deg] A rib may stand off the design's angle, and the mos
 WEB_SQUARE = 20.0  # [mm] Along the span, of a web square (judged)
 WEB_SQUARES = 4  # A half's set (judged)
 # The airplane's box, which is its stand at the field: two saddles of soft foam under the wing's nose, a rib each side
-SADDLE = dict(thick=40.0, wall=12.0, lip=4.0, behind=30.0, drop=15.0, hand=60.0)  # [mm] Along the span; ahead of the leading edge, and above it; behind the spar, and how far below the wing there, clear of ribs and film; under the pod, for a hand at the hatch (judged)
+SADDLE = dict(thick=40.0, wall=12.0, lip=4.0, behind=30.0, drop=15.0, under=15.0)  # [mm] Along the span; ahead of the leading edge, and above it; behind the spar, and how far below the wing there, clear of ribs and film; under the pod (judged)
 BOX_ROOM = 20.0  # [mm] Round the airplane in its box, all ways but down (judged)
 
 
@@ -989,7 +989,7 @@ def saddle(params) -> FlatPart:
     st, g = _builtup().station(params, y), np.radians(dihedral(params))
     x = np.linspace(0.0, st.x_cap_aft, 40)
     under = st.to_half(np.stack([x, st.z_lower(0.0, x)], axis=1))
-    floor = (_belly(params) - a["hand"] - y * np.sin(g)) / np.cos(g)  # In the half's frame there
+    floor = (_belly(params) - a["under"] - y * np.sin(g)) / np.cos(g)  # In the half's frame there
     (x0, z0), (x1, z1) = under[0], under[-1]
     p = np.vstack([[[x0 - a["wall"], floor], [x1 + a["behind"], floor], [x1 + a["behind"], z1 - a["drop"]], [x1, z1 - a["drop"]]], under[::-1], [[x0, z0 + a["lip"]], [x0 - a["wall"], z0 + a["lip"]]]])
     p = p[np.r_[True, np.linalg.norm(np.diff(p, axis=0), axis=1) > 1e-6]] - [0.0, floor]
@@ -1002,7 +1002,7 @@ def box_size(params) -> tuple:
     from feather.cad import tail
 
     g, v = np.radians(dihedral(params)), np.radians(params["vtail_dihedral"])
-    low = _belly(params) - SADDLE["hand"]
+    low = _belly(params) - SADDLE["under"]
     high = max(half_span(params) * np.sin(g) + 10, geo.boom_z * MM + params["vtail_panel_span"] * MM * np.sin(v))
     length = params["x_tail"] * MM + (1 - params["vtail_hinge_fraction"]) * tail.planform(params)[2].max() - params["x_nose"] * MM + 40.0  # And the spinner ahead of the motor
     return tuple(float(np.ceil(q / 10) * 10) for q in (2 * half_span(params) * np.cos(g) + 2 * BOX_ROOM, length + 2 * BOX_ROOM, high - low + BOX_ROOM))

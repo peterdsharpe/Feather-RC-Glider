@@ -31,7 +31,7 @@ BONES = [("ruddervator_left|horn_left", 2), ("ruddervator_right|horn_right", 3),
 TURNS = "|".join(pattern for pattern, bone in BONES if bone in (6, 7, 8))  # With the propeller
 BREAK = 0.10  # Where the boom breaks, if it does: right behind what holds it to the wing [m]
 # Not to be seen from afar: what the pod or the D-box hides, or what is under 3 mm
-HIDDEN = re.compile("motor_plate|motor_mount|avionics_mount|motor_bolts|brick|battery|insert|screw|elastic|root_block|root_fillet|gusset|web|dihedral_brace|riblet|splice|joint|cell_band|belly_glass|ruddervator_\\w+_skin|fixed_\\w+_skin|guide")
+HIDDEN = re.compile("motor_plate|motor_mount|avionics_mount|motor_bolts|brick|battery|insert|screw|elastic|root_block|root_fillet|gusset|web|dihedral_brace|riblet|splice|joint|cell_|hatch_(hinge|film|tab)|belly_glass|ruddervator_\\w+_skin|fixed_\\w+_skin|guide")
 
 # What gives way to its ribbon where it is thinner than some pixels: the wing's rear edge
 THIN = re.compile("te_")
