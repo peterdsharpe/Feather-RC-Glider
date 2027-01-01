@@ -446,9 +446,7 @@ def test_page_is_one_offline_file(tmp_path, monkeypatch):
 
 
 def test_the_site_of_a_package(tmp_path, monkeypatch):
-    """make_site.py: one zip with the large files zipped, whose page knows them; and none of a package that names this computer."""
-    import zipfile
-
+    """make_site.py: a copy with the large files zipped, whose page knows them, and the same each time; none of a package that names this computer."""
     import make_site
 
     image = pytest.importorskip("PIL.Image")
@@ -463,14 +461,43 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
     image.new("RGBA", (40, 30), "red").save(package / "drawings" / "sheet_01.png")
     monkeypatch.setattr(make_site.make_figures, "plot_airplane", lambda package, path: image.new("RGB", (160, 70)).save(path))
     with pytest.raises(SystemExit, match="names a folder of this computer"):
-        make_site.make(package, tmp_path / "feather.zip")
+        make_site.make(package, tmp_path / "site")
     (package / "README.txt").write_text("from x.json")
-    with zipfile.ZipFile(make_site.make(package, tmp_path / "feather.zip")) as z:
-        names = {q for q in z.namelist() if not q.endswith("/")}
-        html = z.read("feather/index.html").decode()
-    assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
-    assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
-    assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "sim", "x"]
+    files = lambda: {str(q.relative_to(tmp_path / "site")): q.read_bytes() for q in make_site.make(package, tmp_path / "site").rglob("*") if q.is_file()}
+    first = files()
+    html = first["index.html"].decode()
+    assert set(first) == {".nojekyll", "README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png"}
+    assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and f'"zip":"{make_site.ALL}"' in html and '"cad/parts.zip"' in html
+    assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["sim", "site", "x"]
+    (package / "cad" / "assembly.step").touch()  # A new date alone is nothing to upload
+    assert files() == first
+    with pytest.raises(SystemExit, match="something else"):  # Whose files would be lost
+        make_site.make(package, package)
+
+
+def test_the_site_is_pushed_to_its_branch(tmp_path):
+    """make_site.publish: a commit on the branch for each change, none where there is none, and the checkout as it was."""
+    import subprocess
+
+    import make_site
+
+    git = lambda *args, at="here": subprocess.run(["git", "-c", "user.name=x", "-c", "user.email=x@x", *args], cwd=tmp_path / at, check=True, capture_output=True, text=True).stdout.strip()
+    site = tmp_path / "site"
+    for folder in ("there", "here", "site"):
+        (tmp_path / folder).mkdir()
+    git("init", "--bare", at="there")
+    git("init"), git("config", "user.name", "x"), git("config", "user.email", "x@x"), git("remote", "add", "origin", str(tmp_path / "there"))
+    git("commit", "--allow-empty", "-m", "code")
+    (site / ".gitignore").write_text("*.html")  # Nothing is left out
+    (site / "index.html").write_text("one")
+    first = make_site.publish(site, tmp_path / "here")
+    assert first and make_site.publish(site, tmp_path / "here") is None
+    (site / "index.html").write_text("two")
+    (site / ".gitignore").unlink()
+    second = make_site.publish(site, tmp_path / "here")
+    assert git("log", "--format=%H", make_site.BRANCH, at="there").split() == [second, first]
+    assert git("show", f"{second}:index.html", at="there") == "two" and git("ls-tree", "--name-only", second, at="there") == "index.html"
+    assert git("status", "--porcelain") == "" and git("branch", "--list", make_site.BRANCH) == ""
 
 
 def test_other_wings_come_from_their_files(tmp_path):

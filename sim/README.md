@@ -13,7 +13,7 @@ WebGPU. Rust, compiled to WebAssembly.
 | `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather.json`, and the air's pressure and friction on its surface (`flow.py`); the valley from swisstopo's open data |
 | `page/` | The tab: controls, instruments, settings, sound, lessons |
 | `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone. `tab.py`: pictures of the page's tab. `pace.py`: how many frames a second a visitor gets, what each pass costs, and what the start is spent on; `firefox.py`: the same pace in Firefox, also with a card made slower |
-| `assets/` | What the Python writes and the module loads. Not in git: built, or taken from the last release |
+| `assets/` | What the Python writes and the module loads. Not in `master`: built, or taken out of the page's `feather-sim/` (branch `gh-pages`), whose scripts carry them as base64 |
 
 ```bash
 sim/build.sh fast      # seconds: for looking at a change. Without "fast": for publishing
