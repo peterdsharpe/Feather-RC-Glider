@@ -24,7 +24,8 @@ sim/build.sh && uv run --extra explorer python make_package.py designs/feather.j
 $PY sim/dev/tab.py build/feather 'flight.throwIt(); await wait(3)' out.jpg
 # Does a design fly hands off, in calm air and in wind? Any design's file, several side by side; its head says what it needs
 sim/tables/hands_off.py designs/feather.json --out result.json
-# The airplane's steady flight for the page's diagrams, when its tables have changed (a minute)
+# After a change of the design, the first four in this order: its tables (head of sim/tables/aero.py), its steady flight for the page's diagrams (a minute, below), the gains of the help
+# (`search` in app/src/assist.rs) with MIX of hands_off.py, its looks (sim/tables/model.py), and flight/VALIDATION.md (sim/tables/check.py)
 gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
 ```
 

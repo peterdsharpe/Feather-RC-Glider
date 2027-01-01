@@ -16,6 +16,7 @@
   const KEYS = {
     elevator: { arrowdown: 1, s: 1, arrowup: -1, w: -1 }, rudder: { arrowright: 1, d: 1, arrowleft: -1, a: -1 }, throttle: { e: 1, pageup: 1, q: -1, pagedown: -1 },
   };
+  const CLIMB = 0.6; // The throttle of the motor's key: at more, the airplane does not hold itself (sim/tables/hands_off.py), and the build steps climb at this
   const FULL_MOUSE = 260; // [px] From the middle to a full stick
   const TRIM = 0.02;
 
@@ -31,7 +32,7 @@
       this.pad = null; // The device in use: { id, elevator, rudder, throttle, named }
       this.throttle = 0;
       this.reach = 1; // How far a key pushes the stick
-      this.full = false; // The motor's key is held
+      this.motor = false; // Its key is held
       this.trim = { elevator: 0, rudder: 0 };
       this.now = { elevator: 0, rudder: 0, throttle: 0 };
       this.pressed = new Set();
@@ -98,20 +99,20 @@
       }
       this.throttle = clamp(this.throttle + want('throttle') * 0.8 * dt, 0, 1);
       for (const q of ['elevator', 'rudder']) this.now[q] = clamp(this.set.rate * (stick[q] + this.key[q] + this.mouse[q] + this.touch[q]) + this.trim[q]);
-      this.now.throttle = this.full ? 1 : this.throttle;
+      this.now.throttle = this.motor ? Math.max(CLIMB, this.throttle) : this.throttle;
       return this.now;
     }
 
     ///// Keys, mouse, touch
 
     keyDown(k) {
-      if (k === ' ') this.full = true;
+      if (k === ' ') this.motor = true;
       else if (Object.values(KEYS).some(m => k in m)) this.down.add(k);
       else return false;
       return true;
     }
-    keyUp(k) { if (k === ' ') this.full = false; this.down.delete(k); }
-    letGo() { this.down.clear(); this.full = false; Object.assign(this.mouse, { held: false, elevator: 0, rudder: 0 }); Object.assign(this.touch, { elevator: 0, rudder: 0 }); }
+    keyUp(k) { if (k === ' ') this.motor = false; this.down.delete(k); }
+    letGo() { this.down.clear(); this.motor = false; Object.assign(this.mouse, { held: false, elevator: 0, rudder: 0 }); Object.assign(this.touch, { elevator: 0, rudder: 0 }); }
     moveMouse(dx, dy) { // Toward you is back
       this.mouse.rudder = clamp(this.mouse.rudder + dx / FULL_MOUSE);
       this.mouse.elevator = clamp(this.mouse.elevator + dy / FULL_MOUSE);

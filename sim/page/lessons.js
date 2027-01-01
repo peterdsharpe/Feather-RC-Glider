@@ -1,7 +1,7 @@
 // The lessons, in a flight school's order. A lesson sets the day and the start, says each moment what to do (`hint`), knows when it is
 // over (`over`), and judges by numbers (`judge`: rows of [what, yours, asked, good]). `s` is the flight: s.log, ten moments a second;
 // s.known, the airplane's own curve at this density; s.m, the lesson's own notes, new with each try. `help`: the only help with the sticks that it can be
-// flown with, and `why`. `again`: what changes once it has been passed. flight.js runs them.
+// flown with, and `why`. `least`: trimmed for least sink, and not for wind and the motor. `again`: what changes once it has been passed. flight.js runs them.
 'use strict';
 (window.FeatherParts = window.FeatherParts || {}).LESSONS = (function () {
   const { fix, clamp } = window.FeatherParts;
@@ -18,7 +18,7 @@
   return [
     {
       id: 'glide', name: 'First glide', aim: 'Launch Feather level, and let it glide straight ahead until it lands.',
-      watch: 'The airspeed. A good launch is just as fast as the airplane glides.', weather: CALM, start: { height: 1.8, pitch: -3 }, view: 'pilot', last: 40,
+      watch: 'The airspeed. A good launch is just as fast as the airplane glides.', weather: CALM, start: { height: 1.8, pitch: -3 }, least: true, view: 'pilot', last: 40,
       hint: (t, s) => (t.time < 1.5 ? 'Hands off: let it find its speed.' : Math.abs(t.bank) > 12 ? `It leans ${t.bank > 0 ? 'right: a touch of left (←)' : 'left: a touch of right (→)'}.` : speed(t, s.known.least.V, 0.35) || 'Good. Small corrections, then let go again.'),
       over: t => down(t),
       judge: (s, t) => {
@@ -28,7 +28,7 @@
     },
     {
       id: 'speed', name: 'Speed and least sink', aim: 'Hold the speed of least sink for 20 seconds.',
-      watch: 'The S on the airspeed scale, and the orange dot on “Sink over airspeed”. The stick sets the speed: back is slower. After each change, wait for the speed to settle.', weather: CALM, start: { height: 45 }, view: 'chase', last: 150, open: ['sink'],
+      watch: 'The S on the airspeed scale, and the orange dot on “Sink over airspeed”. The stick sets the speed: back is slower. After each change, wait for the speed to settle.', weather: CALM, start: { height: 45 }, least: true, view: 'chase', last: 150, open: ['sink'],
       hint: (t, s) => speed(t, s.known.least.V, 0.18) || `Good. Hold it: ${fix(20 - (s.m.held || 0), 0)} s more.`,
       step: (t, s) => clamp(held(s, t, Math.abs(t.airspeed - s.known.least.V) < 0.2) / 20, 0, 1),
       over: (t, s) => s.m.held >= 20 || down(t),
@@ -51,7 +51,7 @@
     },
     {
       id: 'turns', name: 'Steady turns', aim: 'Circle twice at a steady bank of 20 to 30°, without losing more height than you must.',
-      watch: 'The bank angle, and the airspeed: a turn needs a little more of it than straight flight.', weather: CALM, start: { height: 50 }, view: 'chase', last: 150, open: ['sink'],
+      watch: 'The bank angle, and the airspeed: a turn needs a little more of it than straight flight.', weather: CALM, start: { height: 50 }, least: true, view: 'chase', last: 150, open: ['sink'],
       hint: (t, s) => { const b = Math.abs(t.bank); return b < 17 ? 'More bank: stick into the turn (→ or ←).' : b > 33 ? 'Less bank: stick out of the turn for a moment.' : speed(t, s.known.least.V * Math.sqrt(t.turning), 0.4) || `Steady. ${fix(Math.max(0, 720 - Math.abs(s.m.turned || 0)) / 360, 1)} circles to go.`; },
       step: (t, s) => { const h = t.heading; if (s.m.was != null) { const d = ((h - s.m.was + 540) % 360) - 180; s.m.turned = Math.abs(t.bank) > 10 ? (s.m.turned || 0) + d : 0; } s.m.was = h; return clamp(Math.abs(s.m.turned || 0) / 720, 0, 1); },
       over: (t, s) => Math.abs(s.m.turned || 0) >= 720 || down(t),
@@ -63,7 +63,7 @@
     },
     {
       id: 'stall', name: 'Stall and recovery', aim: 'Stall the wing three times, and recover each time with little height lost.', help: 1, why: '“Held” prevents stalls, so this lesson uses “Damped”.',
-      watch: 'The red part of the airspeed scale, and “Along the span”: where the blue line passes the red one, the wing is stalled.', weather: CALM, start: { height: 70 }, view: 'chase', last: 200, open: ['span'],
+      watch: 'The red part of the airspeed scale, and “Along the span”: where the blue line passes the red one, the wing is stalled.', weather: CALM, start: { height: 70 }, least: true, view: 'chase', last: 200, open: ['span'],
       hint: (t, s) => (s.m.in ? 'Stalled: stick forward (↑), level the wings, and let it gather speed.' : t.airspeed > 1.25 * s.known.stall ? `Pull the stick back slowly (↓), and keep pulling. ${s.m.falls ? `${s.m.falls.length} of 3 done.` : ''}` : 'Nearly there. Keep pulling (↓).'),
       step: (t, s) => {
         const m = s.m; m.falls = m.falls || [];
@@ -76,12 +76,12 @@
       judge: s => { const q = s.m.falls || [], worst = Math.max(...q, 0); return [['Stalls recovered', String(q.length), '3', q.length >= 3], ['Most height lost in one', m1(worst), 'under 1.5 m', q.length > 0 && worst < 1.5]]; },
     },
     {
-      id: 'climb', name: 'Climb and glide', aim: 'Climb to 50 m with the motor, close the throttle, and settle into a glide.',
-      watch: 'The motor pulls the nose up. Hold it down (↑) so that you climb at about 4 m/s, and level off before you close the throttle.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
-      hint: (t, s) => (s.m.top ? (speed(t, s.known.least.V, 0.35) || 'Good: hold this glide.') : t.above_launch > 50 ? 'High enough: level the nose, and close the throttle.' : t.throttle < 0.5 ? 'Open the throttle: hold Space, or press E for part power.' : t.airspeed < 2.8 ? 'Too steep: stick forward (↑).' : t.airspeed > 5.4 ? 'Too flat: stick back (↓).' : `Climbing. ${fix(50 - t.above_launch, 0)} m to go.`),
-      step: (t, s) => { if (!s.m.top && t.above_launch > 48 && t.throttle < 0.05) s.m.top = { time: t.time, used: t.charge_used }; if (s.m.top) held(s, t, Math.abs(t.airspeed - s.known.least.V) < 0.45); return s.m.top ? 0.7 + 0.03 * (s.m.held || 0) : clamp(0.7 * t.above_launch / 50, 0, 0.7); },
+      id: 'climb', name: 'Climb and glide', aim: 'Climb to 40 m with the motor, close the throttle, and settle into a glide.',
+      watch: 'The nose rises as the motor starts, and settles at about 16°, climbing at some 3.5 to 4 m/s. Ease it with the stick, and level off before you close the throttle. Climb at 60%: at full power it does not hold itself.', weather: CALM, start: { height: 1.8, pitch: 5 }, view: 'chase', last: 150, open: ['motor', 'energy'],
+      hint: (t, s) => (s.m.top ? (speed(t, s.trimmed, 0.35) || 'Good: hold this glide.') : t.above_launch > 40 ? 'High enough: level the nose, and close the throttle.' : t.throttle < 0.5 ? 'Open the throttle: hold Space.' : t.airspeed < 2.6 ? 'Too steep: stick forward (↑).' : t.airspeed > 5.2 ? 'Too flat: stick back (↓).' : `Climbing. ${fix(40 - t.above_launch, 0)} m to go.`),
+      step: (t, s) => { if (!s.m.top && t.above_launch > 38 && t.throttle < 0.05) s.m.top = { time: t.time, used: t.charge_used }; if (s.m.top) held(s, t, Math.abs(t.airspeed - s.trimmed) < 0.45); return s.m.top ? 0.7 + 0.03 * (s.m.held || 0) : clamp(0.7 * t.above_launch / 40, 0, 0.7); },
       over: (t, s) => s.m.held >= 10 || down(t),
-      judge: s => { const p = s.log.filter(q => q.throttle > 0.3), v = p.length > 1 ? (p[p.length - 1].z - p[0].z) / (p[p.length - 1].time - p[0].time) : NaN; return [['Reached 50 m', s.m.top ? `after ${s0(s.m.top.time)}` : 'no', 'yes', !!s.m.top], ['Mean climb', ms(v), 'at least 1 m/s', v >= 1], ['Charge used', s.m.top ? `${fix(s.m.top.used, 1)} mAh` : '–', '', true], ['Steady glide after', s0(s.m.held || 0), '10 s', s.m.held >= 10]]; },
+      judge: s => { const p = s.log.filter(q => q.throttle > 0.3), v = p.length > 1 ? (p[p.length - 1].z - p[0].z) / (p[p.length - 1].time - p[0].time) : NaN; return [['Reached 40 m', s.m.top ? `after ${s0(s.m.top.time)}` : 'no', 'yes', !!s.m.top], ['Mean climb', ms(v), 'at least 0.5 m/s', v >= 0.5], ['Charge used', s.m.top ? `${fix(s.m.top.used, 1)} mAh` : '–', '', true], ['Steady glide after', s0(s.m.held || 0), '10 s', s.m.held >= 10]]; },
     },
     {
       id: 'thermal', name: 'Finding a thermal', aim: 'Gain 20 m in rising air, without the motor. The green mark on the heading scale leads you to it.', lift: true, guide: true,

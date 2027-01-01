@@ -5,7 +5,9 @@ window.FeatherSimulator = (function () {
   const { Controls, Pfd, PANES, PANE_WIDTH, Canvas, colors, fix, signed, clamp, Sound, LESSONS } = window.FeatherParts;
   const { read, keep } = Controls, DEG = Math.PI / 180;
   const VIEWS = [['pilot', 'Ground', 'From where you stand'], ['chase', 'Chase', 'From behind the airplane'], ['onboard', 'Onboard', 'From the airplane'], ['orbit', 'Around', 'Close to the airplane: drag to go round it']];
-  const HELP = [['On your own', 'The sticks move the ruddervators directly.'], ['Damped', 'The sticks move the ruddervators. Swoops and rolls die out by themselves, the wings come back level, and the motor does not pull the nose up.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
+  // What the build steps trim it for in wind and under power [m/s, at sea level]: at least sink, gusts stall it (sim/tables/hands_off.py)
+  const TRIMMED = 3;
+  const HELP = [['On your own', 'The sticks move the ruddervators, as the real transmitter does: the throttle mixes in 2° of down elevator at 60%.'], ['Damped', 'The same, and swoops and rolls die out by themselves, and the wings come back level.'], ['Held', 'Sideways, the stick sets the bank. Up and down, it sets the speed. Let go: the wings come level, and the airplane returns to its heading and to the trim speed.']];
   const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 4];
   // The first weather that a newcomer gets: an early morning in July, nearly calm
   const FIRST = { hour: 7.5, wind_speed: 0.5, wind_from: 65, turbulence: 0.5, thermals: 0.3, cloud_cover: 0.15 };
@@ -26,6 +28,7 @@ window.FeatherSimulator = (function () {
       Object.assign(this, { box, design, kit, ended, sim, canvas, card, table });
       this.prefs = read('prefs', { view: 'chase', help: 2, volume: 0.8, vario: true, zoom: true, air: false, wind: false, forces: false, trail: true, picture: '', panes: { energy: true, sink: true, lift: innerHeight > 860 } });
       this.dihedral = (design.params || {}).wing_dihedral;
+      this.never = ((design.package || {}).never || {}).speed; // [m/s at sea level] Never faster, as the Summary has it
       this.weather = { ...JSON.parse(sim.weather()), ...read('weather', FIRST) };
       this.passed = read('lessons', {});
       this.start = { speed: null, pitch: -3, height: 1.8 }; // No speed: as the wind asks
@@ -66,7 +69,7 @@ window.FeatherSimulator = (function () {
         <div class="stage" tabindex="0" role="application" aria-label="Flight simulator">
           <div class="over"><div class="tell"></div><div class="rail"></div>
             <div class="glass sticks"></div><div class="glass pfd"><div class="zones"></div><div class="line"></div></div></div></div>
-        <p class="meta panel">Keys: ↑ ↓ ← → or W A S D move the stick (↓ is back, nose up). Space is full motor, E and Q move the throttle. Enter launches, P pauses, B goes back in time. 1 to 4 change the view, + and − zoom, and dragging looks around. All keys are listed under Controls.</p>`;
+        <p class="meta panel">Keys: ↑ ↓ ← → or W A S D move the stick (↓ is back, nose up). Space runs the motor at 60%, E and Q move the throttle. Enter launches, P pauses, B goes back in time. 1 to 4 change the view, + and − zoom, and dragging looks around. All keys are listed under Controls.</p>`;
       this.stage = this.$('.stage');
       this.stage.prepend(this.canvas);
       this.canvas.style.cssText = '';
@@ -119,9 +122,10 @@ window.FeatherSimulator = (function () {
 
     // In the hand, before the throw; a lesson's start may be in the air
     prepare() {
-      const s = this.lesson ? { speed: null, pitch: -3, ...this.lesson.start } : this.start, high = s.height > 3, [east, north, gusts] = this.sim.air_at_hand(), known = this.known;
+      if (!this.known) this.sense(0);
+      const s = this.lesson ? { speed: null, pitch: -3, ...this.lesson.start } : this.start, high = s.height > 3, [east, north, gusts] = this.sim.air_at_hand();
       // As a pilot throws: into the wind, and faster in gusts
-      const speed = s.speed || (known ? known.least.V : 2.45) + Math.min(1, 1.5 * gusts);
+      const speed = s.speed || this.trimmed + Math.min(1, 1.5 * gusts);
       this.heading = Math.hypot(east, north) > 0.05 ? (Math.atan2(-east, -north) / DEG + 360) % 360 : 60; // (No wind: along the valley)
       const lift = this.lesson && this.lesson.lift ? this.sim.wait_for_lift(s.height) : [];
       if (lift.length) this.heading = lift[0]; // Toward a thermal that is there
@@ -138,6 +142,7 @@ window.FeatherSimulator = (function () {
       this.big('');
       this.sense(0);
       this.sense(0);
+      if (!(Math.abs(this.trimmedFor - this.trimmed) < 0.05)) this.trimTo(); // Else the pilot's own trim stays
       const L = this.lesson;
       const help = `<span class="seg">${HELP.map(([n, what], k) => `<button type="button" data-help="${k}" aria-pressed="${this.helped === k}" title="${what}">${n}</button>`).join('')}</span><br><small>${L && L.help != null ? L.why : HELP[this.helped][1]}</small>`;
       this.asked = `${L ? `<h3>${L.name}</h3><p>${L.aim}</p><p class="aim"><b>Watch:</b> ${L.watch}</p>` : '<h3>Ready to launch</h3>'}<p>${Math.hypot(east, north) > 0.05 ? `Wind ${fix(Math.hypot(east, north), 1)} m/s, from ${['north', 'northeast', 'east', 'southeast', 'south', 'southwest', 'west', 'northwest'][Math.round(this.heading / 45) % 8]}: you launch straight into it.` : 'No wind.'}</p><p>Help with the sticks: ${help}</p><div class="bar"><button type="button" data-do="throw"><b>${high ? 'Fly' : 'Launch'}</b> (Enter)</button>${L ? '<button type="button" data-do="leave">Leave the lesson</button>' : '<button type="button" data-sheet="lessons">Lessons</button><button type="button" data-sheet="launch">How to launch</button>'}</div>`;
@@ -155,7 +160,7 @@ window.FeatherSimulator = (function () {
       this.prefs.throws = (this.prefs.throws || 0) + 1;
       this.save();
       this.short = !this.lesson && this.prefs.throws <= 4 ? 12 : 0; // [s] For how long a newcomer sees what the keys do
-      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also gives full motor.</p>' : `<p>Hold <b>Space</b> for the motor${this.helped ? '' : ', with <b>↑</b> to keep the nose down'}. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
+      if (this.short) this.tell(this.thumbs ? '<p>Left thumb: up is more motor. Right thumb: sideways turns, up is faster, down is slower.</p>' : this.controls.pad && this.controls.pad.known ? '<p>Fly with your sticks. <b>Space</b> also runs the motor.</p>' : `<p>Hold <b>Space</b> for the motor: its nose rises at first, then settles. <b>← →</b> turn. <b>↑</b> is faster, <b>↓</b> slower.</p>`);
       if (this.lesson && this.lesson.open) for (const p of this.panes) p.show(this.lesson.open.includes(p.id)); // Those that it is about; the pilot's own come back after it
     }
 
@@ -179,7 +184,7 @@ window.FeatherSimulator = (function () {
       const curve = this.polar(0, t.density), least = curve.reduce((a, q) => (q.sink < a.sink ? q : a)), glide = curve.reduce((a, q) => (q.V / q.sink > a.V / a.sink ? q : a));
       const bank = 5 * Math.round(Math.abs(this.smooth.bank || 0) / 5), speed = Math.max(0.3, Math.hypot(t.vx, t.vy)), headwind = -((this.smooth.wx || 0) * t.vx + (this.smooth.wy || 0) * t.vy) / speed;
       const go = curve.filter(q => q.V > headwind + 0.15).reduce((a, q) => (!a || (q.V - headwind) / q.sink > (a.V - headwind) / a.sink ? q : a), null);
-      this.known = { curve, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral };
+      this.known = { curve, least, glide, stall: curve[0].V * 0.985, best: glide.CL / glide.CD, go: go && { V: go.V, sink: go.sink, wind: headwind }, banked: bank >= 10 ? { bank, curve: this.polar(bank, t.density) } : null, dihedral: this.dihedral, never: (this.never || 99) * Math.sqrt(1.225 / t.density) };
     }
     sense(dt) {
       const v = this.sim.telemetry(), t = this.t, names = this.names, s = this.smooth;
@@ -388,15 +393,18 @@ window.FeatherSimulator = (function () {
       this.helped = level;
       if (own && !(this.lesson && this.lesson.help != null)) this.prefs.help = level;
       this.controls.reach = [0.6, 0.7, 1][level]; // A key is all or nothing: too much for the surfaces themselves
-      this.sim.set_help(level, this.trimSpeed || (this.known ? this.known.least.V : 2.4));
+      if (this.known) this.trimTo();
       this.save();
     }
     showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); this.save(); }
     noise(on) { if (on) this.sound.start(); else this.sound.stop(); const b = this.$('[data-do=sound]'); b.textContent = on ? 'Sound off' : 'Sound on'; }
-    // The elevator trim that flies at `speed` with the stick let go
-    trimTo(speed = this.trimSpeed || this.known.least.V) {
+    // The speed to fly at with the stick let go: the pilot's, or that of the build steps; of least sink where the help holds it, and in lessons about it
+    get trimmed() { return this.trimSpeed || (this.helped === 2 || (this.lesson && this.lesson.least) ? this.known.least.V : TRIMMED * Math.sqrt(1.225 / this.t.density)); }
+    // The elevator trim for it; what holds the speed by itself needs none
+    trimTo(speed = this.trimmed) {
       const q = this.known.curve, k = q.findIndex(p => p.V >= speed), a = q[Math.max(0, k - 1)], b = q[Math.max(0, k)], s = b.V > a.V ? (speed - a.V) / (b.V - a.V) : 0;
-      this.controls.trim.elevator = clamp(a.elevator + (b.elevator - a.elevator) * s, -0.8, 0.8);
+      this.trimmedFor = speed;
+      this.controls.trim.elevator = this.helped === 2 ? 0 : clamp(a.elevator + (b.elevator - a.elevator) * s, -0.8, 0.8);
       this.sim.set_help(this.helped, speed);
     }
     setWeather(some) {
