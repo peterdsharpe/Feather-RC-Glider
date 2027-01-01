@@ -21,7 +21,7 @@ Each part says which frame its shape or placement is in (`frame`: "wing_half", "
 not placed). `feather.cad.package` mirrors wing-half parts to the left half and turns both by the dihedral.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 
@@ -58,6 +58,18 @@ class FlatPart:
     formed: list | None = None
     cut_by: object = None  # A CadQuery Shape in `frame` that takes a bite out of it once it is in place (a screw's head, an outline to trim to)
     mean_thickness: float | None = None  # [mm] Of a sheet that is sanded to a taper over its face, as `formed` has it
+    # Of a part whose edges are sanded to a slant (the root rib's): how far its lower face's outline (w = 0) lies off `outline`, its upper face's [mm]
+    slant: tuple | None = None
+
+    def as_cut(self) -> "FlatPart":
+        """The part as its sheet is cut, square, before its edges are sanded to their `slant`: room for both faces' outlines."""
+        if self.slant is None:
+            return self
+        from feather.cad import builtup  # Here, as it imports this module
+
+        upper = np.asarray(self.outline, dtype=float)
+        both = builtup._bool("fuse", builtup._face(upper), builtup._face(upper + self.slant))
+        return replace(self, outline=builtup._outlines(both)[0], slant=None)
 
     def area(self) -> float:
         """[mm^2], the outline less its holes."""

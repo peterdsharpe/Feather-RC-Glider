@@ -98,12 +98,15 @@ def move(shape: cq.Shape, m) -> cq.Shape:
 
 
 def flat_shape(part: FlatPart) -> cq.Shape:
-    """A FlatPart's sheet [mm]: its outline less its holes, from w = 0 to its thickness, placed by `placement`."""
+    """A FlatPart's sheet [mm]: its outline less its holes, from w = 0 to its thickness, placed by `placement`; its edges square, or at its `slant`."""
     def wire(points):
         return cq.Wire.makePolygon([cq.Vector(float(u), float(v), 0) for u, v in points], close=True)
 
     face = cq.Face.makeFromWires(wire(part.outline), [wire(h) for h in part.holes])
-    solid = cq.Solid.extrudeLinear(face, cq.Vector(0, 0, part.thickness))
+    if part.slant is None:
+        solid = cq.Solid.extrudeLinear(face, cq.Vector(0, 0, part.thickness))
+    else:
+        solid = cq.Solid.extrudeLinear(face.moved(cq.Location(cq.Vector(0, 0, part.thickness))), cq.Vector(*map(float, part.slant), -part.thickness))
     return solid if part.placement is None else move(solid, part.placement)
 
 

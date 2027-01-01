@@ -393,7 +393,69 @@ def sheet_root_joint(params, perf, ctx):
         f"Each half's caps are swept {np.degrees(np.arctan((xs[-1] - xs[0]) / reach)):.1f} deg and rise {params['wing_dihedral']:.2f} deg; the plate "
         f"is straight, {x_b - x_0:.2f} behind the caps' middle at the plane of symmetry, and crosses it halfway along each arm. Abrade it, wipe it, and at once lay one ply of {hw.light_glass} over each long edge in slow epoxy: aluminium skins over within minutes, and bare on carbon, damp, it corrodes. It goes into the right half on the "
         "jig; the left half slides on along its caps when the halves are joined. Proof-load the joint before covering (notes).", sequence.trial_joint_note(params) + "."], 190)
-    return [page]
+    return [page] + ([_root_ribs(params)] if params["wing_construction"] in dr.RIBBED else [])
+
+
+def _root_ribs(params):
+    """The two root ribs' beveled edges: a section across them as they stand in the airplane, and how the guide bevels them."""
+    from feather import drawings as dr
+
+    st, g, c = builtup.station(params, 0.0), np.radians(params["wing_dihedral"]), builtup.root_strip(params)
+    t, rise, width, t_rc = st.t_rib, st.t_rib * np.tan(g), hw.rib_cap_width * MM, st.t_rc
+    page = dr.Page("Detail: root ribs", dr.TABLOID, "as noted")
+    page.heading(f"Root ribs: their edges beveled {params['wing_dihedral']:.1f} deg, so that strips and film lie flat on them",
+                 "The two ribs stand upright, back to back, in the plane of symmetry; each half's surface leans against them by the dihedral.")
+    x = st.x_cap_aft + 0.4 * (st.x_te - st.x_cap_aft)
+    low, top = float(st.z_lower(0.0, x)) + t_rc, float(st.z_upper(0.0, x)) - t_rc
+    low, top = low / np.cos(g), top / np.cos(g)  # Up the plane of symmetry
+    reach = 3.6
+    lo, hi = np.array([-reach, low - 0.9]), np.array([reach, top + reach * np.tan(g) + 0.5])
+    n = 20
+    s = n / dr.IN
+    o = np.array([page.size[0] / 2, page.top - 0.95]) - s * np.array([0.0, hi[1]])
+    P = lambda y, z: o + s * np.array([y, z])  # noqa: E731
+    page.text((dr.EDGE, page.top - 0.7), f"Across both ribs {x:.0f} mm behind the leading edge, from behind, {dr._scale_text(n, True)}", weight="bold")
+    along, up = np.array([np.cos(g), np.sin(g)]), np.array([-np.sin(g), np.cos(g)])  # Of the right half's surface, and out of it
+    for side in (1, -1):
+        M = lambda q: P(side * q[0], q[1])  # noqa: B023, E731
+        for cut in (((0, top), (0, top + rise), (t, top + rise)), ((0, low), (t, low), (t, low + rise))):
+            page.line([M(q) for q in cut], lw=dr.THIN, ls=(0, (3, 2)), zorder=6)
+        page.polygon([M(q) for q in ((0, low), (t, low + rise), (t, top + rise), (0, top))], lw=dr.OUTLINE, fill=FILL["balsa"], zorder=3)
+        for z, out in ((top, up), (low, -up)):
+            m = np.array([t / 2, z + rise / 2])
+            page.polygon([M(m + a * width / 2 * along + b * t_rc * out) for a, b in ((-1, 0), (1, 0), (1, 1), (-1, 1))], lw=dr.THIN, fill="#333333", zorder=5)
+        film = np.array([0.0, top]) + t_rc * up / np.cos(g) * 1.15
+        page.line([M(film), M(film + along * (reach - 0.3) / np.cos(g))], color=dr.COLORS["film"], lw=2 * dr.OUTLINE, zorder=4)
+    page.line([P(0, lo[1]), P(0, hi[1])], color=dr.DIM, lw=dr.THIN, ls=(0, (6, 2, 1, 2)), zorder=8)
+    at = P(t, 0)[0] + 0.35  # The labels, beside the ribs, under the film
+    page.leader(P(3.0, top + 3.0 * np.tan(g) + t_rc), [at, P(0, top)[1] + 0.05], "film, glued on bevel and strip")
+    page.leader(P(t / 2 + 0.45 * width, top + rise * 0.72 + t_rc / 2), [at, P(0, top)[1] - 0.25], f"top strip, {width:g} x {t_rc:.2f}, flat on the bevel")
+    page.leader(P(t / 2 + 0.45 * width, low + rise * 0.72 - t_rc / 2), [at, P(0, low)[1] - 0.1], "bottom strip, the same, on its joint strip ahead")
+    page.leader(P(-0.25 * t, top + rise), [dr.EDGE, P(0, top)[1] - 0.25], "dashed: as cut, square")
+    page.dimension(P(-t, lo[1] + 0.3), P(0, lo[1] + 0.3), -0.12, f"{t:.2f}")
+    # The guide
+    y_b = o[1] + s * lo[1] - 0.75
+    w, deep, h = jig.BEVEL_GUIDE
+    n2, s2 = dr._enlarge(np.array([45.0, h + 3]), (page.width - 1.0, 1.9))
+    o2 = np.array([dr.EDGE + 0.4 + 16 * s2, y_b - 0.35 - s2 * h])
+    G = lambda y, z: o2 + s2 * np.array([y, z])  # noqa: E731
+    page.text((dr.EDGE, y_b), f"The bevel guide on the table, seen along the rib, {dr._scale_text(n2, True)}", weight="bold")
+    page.line([G(-16, 0), G(deep + 4, 0)], lw=dr.OUTLINE * 1.5)
+    tan = np.tan(g)
+    page.polygon([G(-15, 0), G(-3, 0), G(-3, t), G(-15, t)], lw=dr.THIN, fill="#eeeeee", zorder=3)
+    page.polygon([G(-14, t), G(t * tan, t), G(2 * t * tan, 2 * t), G(-14, 2 * t)], lw=dr.OUTLINE, fill=FILL["balsa"], zorder=4)
+    page.polygon([G(0, 0), G(deep, 0), G(deep, h), G(h * tan, h)], lw=dr.OUTLINE, fill="#9db8d6", zorder=3)
+    page.leader(G(t * tan, 1.5 * t), G(deep + 3, 1.5 * t), "the root rib, its edge sanded to the guide")
+    page.leader(G(-9, 0.5 * t), G(-16, h * 0.5), "a scrap of its sheet")
+    page.leader(G(0.8 * h * tan, 0.8 * h), G(deep + 3, h - 2), "240 paper on the leaning face")
+    _note(page, (dr.EDGE, o2[1] - 0.45), [
+        f"Why: cut square, the rib would meet strips and film at one corner only, {rise:.2f} mm under them at the other. With both edges beveled the same way, {rise:.2f} mm over the sheet's {t:.2f}, the surface, its two strips and the film "
+        "lie flat on it, the tabs' feet stand flat on the board, and the incidence gauge fits along the whole thickness.",
+        "How: the top edge with the cut-off marks down, the bottom edge and the tabs' feet with the marks up. Ink the edge first: when the ink has just gone the bevel reaches from corner to corner.",
+        f"The strips lie in the wing's surface, so that they bend a little edgewise as well: {c['bow']:.1f} mm sideways over their length, {c['radius'] / MM:.1f} m of radius at the tightest, {c['stress'] / 1e6:.0f} MPa at their edges "
+        f"(the carbon takes {hw.carbon_compressive_strength / 1e6:.0f}). {c['force'] / hw.g * 1e3:.0f} g at the middle holds them so until the CA has set. The bevel is {t / np.cos(g):.2f} wide, the strip {width:g}.",
+        f"The other ribs stand square to the span. There the surface leans by the taper alone, 0.1 mm over a rib's sheet at most, near the nose; the D-box sheets' root edges stay square too, {2 * st.t_skin * np.tan(g):.2f} mm apart on their lower side: glue fills both."], 190)
+    return page
 
 
 def sheet_rib_joint(params, perf, ctx):

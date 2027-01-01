@@ -393,31 +393,109 @@ def test_mass_check(design):
 
 
 @pytest.mark.parametrize("name", ["A_strip", "A1_strip", "tip", "stock", "thin"])
-def test_riblets_under_both_sheets(name):
-    """At each riblet station one riblet on the D-box's top sheet and one on its bottom sheet: each `riblet_depth`
-    deep (or to the middle of a nose shallower than two), its outer edge on the inside of its sheet, clear of the
-    leading-edge strip and of the caps; the two never cross."""
+def test_riblets_hold_both_sheets(name):
+    """At each riblet station one riblet, in one piece from the D-box's top sheet to its bottom sheet and from the leading-edge strip to the web, or to the caps where there is none;
+    clear of the spar caps, its grain along the chord; its hole, where the nose is deep enough for one, leaves `riblet_depth` of balsa above and below, and twice that ahead and behind."""
     p = DESIGNS[name]()
     riblets = [q for q in b.parts(p) if q.group == "riblet"]
     n = b.riblets_per_bay(p) * (len(b.rib_stations(p)) - 1)
-    assert n > 0 and sorted(q.name for q in riblets) == sorted(f"riblet_{k:03d}_{s}" for k in range(n) for s in ("top", "bottom"))
-    by = {q.name: q for q in riblets}
-    for k in range(0, n, 4):
-        pair = [by[f"riblet_{k:03d}_{s}"] for s in ("top", "bottom")]
-        y = pair[0].placement[1, 3] - pair[0].thickness / 2
-        assert np.allclose(pair[0].placement, pair[1].placement)
+    assert n > 0 and [q.name for q in riblets] == [f"riblet_{k:03d}" for k in range(n)]
+    web_to, brace = b.web_span(p)[1], b._brace(p)
+    for q, y in list(zip(riblets, b.riblet_stations(p)))[::-3]:
+        assert np.isclose(q.placement[1, 3] - q.thickness / 2, y)
         st = b.station(p, y)
-        depth = st.sv.riblet_depth * 1e3
-        for i, q in enumerate(pair):
-            pts = b._unturn(q.outline, st.t, st.x_spar, st.xs)
-            assert pts[:, 0].min() >= st.le_square()[1] - 1e-6 and pts[:, 0].max() <= st.x_cap_front + 1e-6
-            off = _distance_to_polyline(pts, st.inset(st.t_skin)[i])
-            on = off < 1e-6
-            length = np.linalg.norm(np.roll(pts, -1, axis=0) - pts, axis=1)
-            assert np.isclose(length[on & np.roll(on, -1)].sum() / length.sum(), 0.5, atol=0.05), q.name  # One edge of the two
-            assert _inside(pts, st.contour, 1e-3).all()
-            assert off.max() < depth + 0.02, q.name
-        assert _overlap(*(q.outline for q in pair)) < 1e-6
+        rim = st.sv.riblet_depth * 1e3
+        pts, seat = b._unturn(q.outline, st.t, st.x_spar, st.xs), st.le_square()[1]
+        assert pts[:, 0].min() == pytest.approx(seat, abs=0.02)
+        behind = b._brace_way(p, brace, y)[0] if y < brace["y1"] else -st.t_web / 2
+        assert pts[:, 0].max() == pytest.approx(st.x_cap_front if y > web_to else st.xs + behind, abs=0.02)
+        x = np.linspace(seat + 0.3, st.x_cap_front - 0.3, 25)
+        ring = np.vstack([pts, pts[:1]])
+        for surface in (st.z_upper, st.z_lower):  # Its edges on the insides of both sheets
+            assert _distance_to_polyline(np.stack([x, surface(st.t_skin, x)], axis=1), ring).max() < 0.02, q.name
+        assert _inside(pts, st.contour, 1e-3).all() and b._simple(q.outline)
+        for cap in (*st.cap_layer_polygons(True), *st.cap_layer_polygons(False)):
+            assert _overlap(pts, cap) < 0.01, q.name
+        assert q.grain == pytest.approx((np.cos(st.t), -np.sin(st.t)))
+        deep = (st.z_upper(st.t_skin, x) - st.z_lower(st.t_skin, x)).max()
+        assert not q.holes or deep > 2 * rim
+        for hole in q.holes:
+            h = b._unturn(hole, st.t, st.x_spar, st.xs)
+            assert b._area(h) < 0 and _inside(h, pts, 1e-6).all() and _distance_to_polyline(h, ring).min() > rim - 0.03, q.name
+            assert h[:, 0].min() >= seat + 2 * rim - 0.01 and h[:, 0].max() <= st.x_cap_front - 2 * rim + 0.01 and np.ptp(h[:, 0]) >= b.RIBLET_HOLE
+        assert b.solid_of(q).Volume() == pytest.approx(q.area() * q.thickness) and len(b.solid_of(q).Solids()) == 1
+    if name == "thin":  # The final design: holes inboard, none near the tip
+        assert riblets[0].holes and not riblets[-1].holes
+
+
+@pytest.mark.parametrize("name", ["A_strip", "A1_strip", "H_strip", "stock", "thin"])
+def test_root_ribs_edges_strips_and_film_lie_flat_on_each_other(name):
+    """The root rib stands in the plane of symmetry, and the wing's surface leans against it by the dihedral: its edges are beveled by that, top, bottom and tabs' feet, so that at
+    both of its faces they are as far under the surface as its strip is thick, the strip and the film lie flat on them, and its feet flat on the board, all within 0.03 mm."""
+    from feather.cad import assembly, jig
+
+    p = DESIGNS[name]()
+    parts, st, g = {q.name: q for q in b.parts(p)}, b.station(p, 0.0), np.radians(p["wing_dihedral"])
+    rib = parts["rib_00_tail"]
+    out = np.array([0.0, np.cos(g), -np.sin(g)])  # Square to the rib, outboard
+    solid = assembly.part_shape(rib)
+    assert solid.isValid() and solid.Volume() == pytest.approx(rib.area() * rib.thickness)
+    corners = np.array([v.toTuple() for v in solid.Vertices()])
+    off = corners @ out
+    assert np.all((np.abs(off) < 1e-6) | (np.abs(off - st.t_rib) < 1e-6)) and np.ptp(off) > 1
+    low, high = b._build(p)["extra"]["ribs"][0]["body"]["x_rib_caps"] + b.JOINT_RAMP + 1, st.x_te - b.RIB_CAP_SCARF - 1
+
+    def under(points, side):  # How far under the surface, square to it [mm]: as the half's sections have it, whatever their y
+        q = b._unturn(points[:, [0, 2]], st.t, st.x_spar, st.xs)
+        on = np.stack([q[:, 0], np.interp(q[:, 0], *st.inset(0.0)[0 if side == "top" else 1].T)], axis=1)
+        return (on - q)[:, 1] * (1 if side == "top" else -1) * np.cos(np.arctan([st.slope(0.0, x, side == "top") for x in q[:, 0]])), q[:, 0]
+
+    for face in (0.0, st.t_rib):
+        d_top, x = under(corners[np.abs(off - face) < 1e-6], "top")
+        k = (d_top < 1.0) & (x > low) & (x < high)
+        assert k.sum() > 3 and np.abs(d_top[k] - st.t_rc).max() < 0.03
+        feet = corners[(np.abs(off - face) < 1e-6) & (corners[:, 2] < b.board_z(p) + 0.5)]
+        assert len(feet) == 4 and np.allclose(feet[:, 2], b.board_z(p), atol=1e-6)
+    for side in ("top", "bottom"):  # The strips: four corners across, the outer two in the surface, the inner two on the rib
+        rings, _ = assembly.stock_rings(parts[f"rib_cap_00_{side}"])
+        for a in range(4):
+            depth, x = under(rings[:, a], side)
+            k = (x > low) & (x < high)
+            assert k.sum() > 2 and np.minimum(np.abs(depth[k]), np.abs(depth[k] - st.t_rc)).max() < 0.03, side
+        middle = (rings.mean(axis=1) @ out)[1:-1]
+        assert np.abs(middle - st.t_rib / 2).max() < 0.05  # Along the middle of the edge
+        strip = assembly.part_shape(parts[f"rib_cap_00_{side}"])
+        assert strip.intersect(assembly.part_shape(assembly.without_tabs(rib))).Volume() < 0.02 * strip.Volume()
+    film = np.array(parts["film_top"].formed[0])  # From the plane of symmetry
+    assert np.abs(under(film, "top")[0]).max() < 0.03 and np.abs(film @ out).max() < 1e-6
+    # Cut square with room for both faces, and nothing to spare
+    cut = rib.as_cut()
+    lower = np.asarray(rib.outline) + rib.slant
+    for outline in (rib.outline, lower):
+        assert _inside(np.asarray(outline), cut.outline, 1e-6).all()
+    assert b._simple(cut.outline) and cut.area() - rib.area() == pytest.approx(rib.slant[1] * np.ptp(rib.outline[:, 0]), rel=0.02)
+    bend = b.root_strip(p)
+    assert bend["bow"] < 1.5 and b.hw.ultimate_factor * bend["stress"] < 0.2 * b.hw.carbon_compressive_strength and bend["force"] < 0.05
+    # The guide's face touches the hollow of the lower edge all along
+    x = np.linspace(low, high, 30)
+    z = np.polynomial.Polynomial.fit(x, st.z_lower(0.0, x), 4)
+    assert 1 / np.abs(z.deriv(2)(x)).max() > jig.BEVEL_CROWN
+
+
+def test_the_other_ribs_need_no_bevel():
+    """Away from the root the surface leans against the ribs, and they against the strips along the span, by the taper and the sweep alone: cut square, they are off by less than the glue fills."""
+    p, t = thin(), b.station(thin(), 0.0).t_rib
+    y = b.rib_stations(p)
+    for a, c in zip(y[:-1], y[1:]):
+        one, two = b.station(p, a), b.station(p, c)
+        for side in (0, 1):
+            u = np.linspace(0.02, 0.97, 80)
+            f = (one.z_upper, two.z_upper) if side == 0 else (one.z_lower, two.z_lower)
+            q, r = one.to_half(np.stack([u * one.c, f[0](0.0, u * one.c)], 1)), two.to_half(np.stack([u * two.c, f[1](0.0, u * two.c)], 1))
+            lean = ((r - q)[:, 1] - np.gradient(q[:, 1], q[:, 0]) * (r - q)[:, 0]) / (c - a)
+            assert np.abs(lean).max() * t < 0.15
+        ends = [(s.to_half([0.0, 0.0])[0], s.x_spar, s.to_half([s.c, 0.0])[0]) for s in (one, two)]
+        assert np.abs(np.subtract(*ends) / (c - a)).max() * t / 2 < 0.2  # Either side of a rib's middle, at the leading edge, the web and the trailing edge
 
 
 def test_whole_riblets_and_bays():
@@ -436,8 +514,8 @@ def test_whole_riblets_and_bays():
         packed = C.cricut_mats_packed(eta, geo.wing_chords(q), half, geo.wing_airfoil_at(q, eta), C.settings_of(q), C.variables_of(q))
         return packed[C.settings_of(q).rib_sheet][0] + packed[C.settings_of(q).riblet_sheet][0]
 
-    for bays, n in ((3, 6), (4, 6), (7, 4)):  # Both halves, and under both sheets
-        assert pieces(bays, n) - pieces(1, 0) == 2 * (bays - 1) + 2 * 2 * n * bays
+    for bays, n in ((3, 6), (4, 6), (7, 4)):  # Both halves
+        assert pieces(bays, n) - pieces(1, 0) == 2 * (bays - 1) + 2 * n * bays
 
 
 def test_board_and_tabs():

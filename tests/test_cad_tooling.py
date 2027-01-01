@@ -191,7 +191,7 @@ def test_the_half_lifts_off_the_jig(a_strip):
 def test_every_printed_part_fits_the_bed(a_parts):
     printed = [p for p in a_parts if getattr(p, "printed", False)]
     assert {p.group for p in printed} >= {"jig_rail", "jig_rest", "jig_cradle", "jig_incidence_gauge", "jig_root_fence",
-                                          "jig_fit_coupon", "jig_web_square", "jig_joining", "jig_nose_gauge"}
+                                          "jig_fit_coupon", "jig_bevel_guide", "jig_web_square", "jig_joining", "jig_nose_gauge"}
     for p in printed:
         shape = p.shape
         assert shape.isValid(), p.name

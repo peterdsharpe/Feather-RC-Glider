@@ -204,7 +204,7 @@ def test_package_legible(name, changes, tmp_path, monkeypatch):
         assert all(w in bill for w in ("rohacell", "1.5 mm sheet", "25 g/m^2 E-glass, style 106", "nitrate dope", "slow epoxy", "foam tape"))
         half = params["span"] / 2e-3
         assert f"D-box joints at y {half / 2:.1f}" in sheets["Wing half plan ("] and f"cap layers end at y {half / 2:.1f}" in sheets["Wing half plan ("]
-        assert "riblets: 48 a half" in sheets["Wing half plan ("]
+        assert "riblets: 24 a half" in sheets["Wing half plan ("]
     assert any("Foam:" in s for s in flat) == (kind in ("H", "B'", "B"))  # The foam sheet only where there is foam
     assert any("Ribs at 1:1" in s for s in flat) == (kind in ("A", "A'", "H"))
     for word in ("Wing half plan", "Section at the root", "Spar schedule", "Bill of materials", "Mass and CG", "Notes"):
@@ -399,15 +399,14 @@ def test_riblets_and_notes(tmp_path, monkeypatch):
         assert len(riblets) == sum(p.group == "riblet" for p in parts) > 0
         table = " ".join(s for s in flat if "Riblet table" in s)
         for r in riblets:
-            first = next(q for q in riblets if q["y"] == r["y"])  # The row of a station has its first riblet's; the other is as long, but for hundredths
-            assert f"{r['y']:.1f}" in table and f"{first['x1'] - first['x0']:.1f}" in table and r["x1"] - r["x0"] == pytest.approx(first["x1"] - first["x0"], abs=0.05)
+            assert f"{r['y']:.1f}" in table and f"{r['x1'] - r['x0']:.1f}" in table
     notes = " ".join(s for s in flat if "Notes: " in s or "Notes (continued)" in s)
     # The judged numbers to check, in words and with the source's values; no module's or variable's name; a long one runs on to a second line
     assert all(row[0][:36] in notes and row[1] in notes for row in dr.to_check_rows("A")) and "0.25 deg; 0.5 at the most" in notes
     assert not re.search(r"\b(cad|hw|hardware|constructions|feather)\.[a-z_]", notes), "a code name"
     # The steps name the sheets by their numbers
     assert "'Ribs, full size'" in notes and sum("Ribs, full size" in texts(f) for f in pages) > 1  # (Several sheets: by their title)
-    for title in ("Detail: edge strips", "Detail: root joint", "V-tail panel, full size"):
+    for title in ("Detail: edge strips", "Detail: root joint", "Detail: root ribs", "V-tail panel, full size"):
         number = next(k + 1 for k, f in enumerate(pages) if title in texts(f))
         assert re.search(rf"sheet\s+{number}\b", notes), title
     assert 'the sheet "' not in " ".join(notes.split())
@@ -461,7 +460,7 @@ def test_build_sequence(name):
     assert sum("Pass: " in step for step in text) > 60
     # The servos before anything is built: the one test that can stop the design (Peter's reviewer, 2026-12-30)
     in_order("Set the brick up by USB", "First the servos", "Try the mix", "Read the brick's current idle", "Measure each servo's stroke", "from each arm", "Make a trial cut", "Make a trial root joint", "Glue it first as the wing's right half", "Then as its left half", "Load the trial root joint", "until the trial rib breaks", "until the rib folds",
-             "Print jig_fit_coupon", "the two rails", "Bottom D-box sheets first", "Rib tails down", "Try every rib against its incidence gauge", "Only then glue the tails", "Glue in the rib noses", "Saw two braces", "Abrade both braces", "Hold a multimeter from the brace", "Set it in slow epoxy, no CA",
+             "Print jig_fit_coupon", "Bevel the two root ribs", "the two rails", "Bottom D-box sheets first", "Rib tails down", "Try every rib against its incidence gauge", "Only then glue the tails", "Glue in the rib noses", "Saw two braces", "Abrade both braces", "Hold a multimeter from the brace", "Set it in slow epoxy, no CA",
              "Top cap into the notches", "Lay a sandbag on the right half's top cap", "straightedge laid across two ribs", "Close the box on the jig", "Off the jig", "Measure how stiff the closed D-box", "Then sand the nose round", "Dry-fit the halves",
              "Join, standing on the tabs", "The twist, first check", "The halves against each other", "Drill the wing's two screw holes", "Cut the tabs off", "Bottom rib caps on", "At once turn the wing over", "The twist, second check", "Proof-load the joint", "Seal the bare D-box", "First try the iron and the film on a frame",
              "Cover the top aft", "Shrink the two halves in turns", "The twist, last check", "Motor mount on the boom", "Shell, top half", "Bevel the ruddervator", "Sand the panels' front edges", "Wipe thin epoxy on the bare foam", "Lay both pieces outer face up", "Glue the panels' tabs", "Screw the wing on", "Wind dry sewing thread on the boom", "Brush slow epoxy round the boom",
@@ -471,7 +470,7 @@ def test_build_sequence(name):
     # What is covered later is abraded, wiped and chamfered while it can be reached
     in_order("Abrade the inner face of all four spar caps", "Glue the bottom spar cap", "lower front corner", "upper front corner", "Close the box on the jig")
     assert f"leaning {params['wing_dihedral']:.2f} deg" in text[at("Rib tails down")] and "no CA, into the brace's top and bottom edges" in text[at("Work slow epoxy")]
-    assert "notch in the cradle's shelf" in text[at("Glue in the bottom riblets")] and "root fence off" in text[at("In each pocket of the rest")]
+    assert "notch in the cradle's shelf" in text[at("Glue in the riblets")] and "root fence off" in text[at("In each pocket of the rest")]
     assert f"{builtup._brace(params)['height']:.2f} mm deep at the middle" in text[at("Saw two braces")]
     # The balance
     b = sequence.balance(params)

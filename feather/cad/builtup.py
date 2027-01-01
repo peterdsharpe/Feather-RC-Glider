@@ -64,10 +64,14 @@ built-in twist, as `feather.cad.wing.section` and the loft turn it:
   `FILM_GLUE_MARGIN` all round (judged).
 
 Ribs: `rib_stations`. The root rib stands in the plane of symmetry as the dihedral puts it (canted by the
-dihedral in the half's frame, its back face on that plane), so that it meets its twin's; the tip is the last rib
+dihedral in the half's frame, its back face on that plane), so that it meets its twin's: it is higher than the section by
+1 / cos(dihedral), and the wing's surface leans against it by the dihedral. Its edges, cut square with room for it (`FlatPart.as_cut`), are beveled
+by as much, its tabs' feet too (`FlatPart.slant`; `jig`'s bevel guide), and its strips and the film lie flat on them, in the surface: the strips bend a little
+edgewise for that (`root_strip`). The other ribs, and the D-box sheets' root edges, stay square: the taper and the sweep leave at most 0.15 mm
+between a rib's edge and what lies on it, and at the ends of a rib up to 0.2 mm either side of its middle, where the glue, or a stroke with a sanding stick, takes it up. The tip is the last rib
 (judged: the model's planform ends square at the tip chord, and a tip block would add mass and span that it does
-not count). Riblets (A, A'): round(s / riblet_spacing) - 1 stations in each bay, evenly spaced, with
-one riblet under the D-box's top sheet and one on its bottom sheet at each (the same shear flow runs in both).
+not count). Riblets (A, A'): round(s / riblet_spacing) - 1 in each bay, evenly spaced: noses as the ribs', of thinner balsa and without carbon, in one piece
+between the D-box's two sheets (the same shear flow runs in both), with a hole where the nose is deep enough (`_riblet_hole`).
 
 Jig tabs (`feather.cad.jig`): every rib's tail is cut with two tabs that stand on the building board, the plane
 z = `board_z(params)` of the half's frame: rectangles `TAB_WIDTH` wide along x, with vertical sides (in the half's
@@ -127,6 +131,8 @@ JOINT_RAMP = 8.0  # Behind the spar caps, over which a top rib cap sinks under t
 JOINT_LAP = hw.rib_joint_lap * MM
 JOINT_STEP = 8.0  # Ahead of the spar caps, over which cap and joint strip sink into the edges of the nose [mm] (judged, as JOINT_RAMP)
 JOINT_NOSE = 2.0  # From the leading-edge strip to their front ends [mm] (judged: clear of its glue and its sanding)
+RIBLET_HOLE = 10.0  # The shortest hole that a riblet is cut with, along the chord [mm] (judged: it saves 1 mg), where it is `Settings.riblet_hole` high
+RIBLET_POST = 3.0  # And ahead of it and behind, at least [mm] (judged: twice that, as the grain crosses there)
 ROOT_STRIP = 1.0  # How far the root ribs' run on ahead of the spar caps, on the block there [mm] (judged: clear of the wing's rear screw)
 LE_ROD_GLUE = 0.01  # Between the leading edge's rod and its groove [mm] (judged: thin CA)
 CORNER = 8.0  # Legs of the gusset in the tip's rear corner [mm] (judged, as TAIL_GUSSET)
@@ -1346,24 +1352,33 @@ def _gap_ends(params) -> tuple:
     return until(WEB_DEPTH_MIN), until(WEDGE_MIN), until(DEPTH_MIN)
 
 
-def _rib_body(st: Station, brace=None, wedge=False):
-    """The rib at station st, in its chord frame: {'nose': outline or None, 'tail': outline}, apart by the web, or by the
+def _web_room(st: Station, brace=None, wedge=False) -> np.ndarray:
+    """What keeps the nose and the tail of the rib at st apart [mm behind the spar line, front and aft]: the web, or the
     brace's way in (`_brace_way`), or, where the caps leave too little room for a web (`WEB_DEPTH_MIN`; only the wedge is between them, or nothing: a rib cut to go
-    in there would end in a spur too thin to cut), by the caps; and where its caps start and its balsa ends."""
+    in there would end in a spur too thin to cut), the caps."""
+    return np.array([-0.5, 0.5]) * (st.x_cap_aft - st.x_cap_front if wedge else st.t_web) if brace is None else _brace_way(st.params, brace, st.y)
+
+
+def _less_caps(st: Station, face) -> np.ndarray:
+    """The outline of what the spar caps leave of a face."""
+    for n in (st.cap_notch(True), st.cap_notch(False)):
+        face = face if n is None else _bool("cut", face, _face(n))
+    return _outlines(face)[0]
+
+
+def _nose(st: Station, room):
+    """A rib's nose, or a riblet, at st [chord frame]: between the D-box's sheets, from the leading-edge strip to what stands `room` (`_web_room`) about the spar line."""
+    face = st.inset_face(st.t_skin, st.le_square()[1], st.xs + room[0])
+    return None if face is None else _less_caps(st, face)
+
+
+def _rib_body(st: Station, brace=None, wedge=False):
+    """The rib at station st, in its chord frame: {'nose': outline or None, 'tail': outline}, apart by `_web_room`; and where its caps start and its balsa ends."""
     kind = st.kind
     out = {}
-    notches = [n for n in (st.cap_notch(True), st.cap_notch(False)) if n is not None]
-
-    def less_caps(face):
-        for n in notches:
-            face = _bool("cut", face, _face(n))
-        return face
-
-    x_web = np.array([-0.5, 0.5]) * (st.x_cap_aft - st.x_cap_front if wedge else st.t_web) if brace is None else _brace_way(st.params, brace, st.y)
+    x_web = _web_room(st, brace, wedge)
     if kind in ("A", "A'"):
-        square, x_seat = st.le_square()
-        nose = st.inset_face(st.t_skin, x_seat, st.xs + x_web[0])
-        out["nose"] = _outlines(less_caps(nose))[0] if nose is not None else None
+        out["nose"] = _nose(st, x_web)
     x_front = st.xs + x_web[1]
     over_caps = st.inset_face(st.t_skin, x_front, st.x_cap_aft)
     x_aft = max(st.x_cap_aft, x_front)  # Where the rib caps start
@@ -1377,7 +1392,7 @@ def _rib_body(st: Station, brace=None, wedge=False):
         x_end = xg[max(thin[0] - 1, 0)]
         aft = st.inset_face(st.t_rc, x_aft, x_end)
     tail = over_caps if aft is None else (aft if over_caps is None else _bool("fuse", over_caps, aft))
-    out["tail"] = _outlines(less_caps(tail))[0]
+    out["tail"] = _less_caps(st, tail)
     out["x_tail_end"] = x_end
     out["x_rib_caps"] = x_aft
     if kind in ("A", "A'"):  # The top cap's way to the nose, and the joint strip's, which ends ahead of the front tab
@@ -1392,6 +1407,31 @@ def _rib_body(st: Station, brace=None, wedge=False):
                 face = _bool("cut", face, _face(_ccw(np.vstack([seg + nrm, (seg - nrm * t[:, None])[::-1]]))))
             out[piece] = _outlines(face)[0]
     return out
+
+
+def root_strip(params) -> dict:
+    """What the root rib's top strip takes to lie flat on the rib's beveled edge, in the wing's surface, which leans by the dihedral against the plane that the rib bows in:
+    `bow` [mm], how far it has to go sideways between its ends; `radius` [mm], the tightest of that bend; `stress` [Pa], of it, at its edges; `force` [N], at its middle, holds it so."""
+    st, g, w = station(params, 0.0), _dihedral(params), hw.rib_cap_width * MM
+    x = np.linspace(st.x_cap_aft, st.x_te, 60)
+    z = np.polynomial.Polynomial.fit(x, st.z_upper(0.0, x), 4)  # (Smooth: the section is a polyline)
+    curvature = float(np.abs(z.deriv(2)(x) / (1 + z.deriv(1)(x) ** 2) ** 1.5).max()) * np.sin(g)
+    length = x[-1] - x[0]
+    bow = float(np.abs(z(x) - np.interp(x, x[[0, -1]], z(x[[0, -1]]))).max()) * np.tan(g)
+    E = hw.carbon_youngs_modulus * 1e-6  # [N/mm^2]
+    return dict(bow=bow, radius=1 / curvature, stress=E * w / 2 * curvature * 1e6, force=48 * E * st.t_rc * w**3 / 12 * bow / length**3)
+
+
+def _riblet_hole(st: Station) -> list:
+    """The hole in a riblet's outline [chord frame, clockwise], in a list; none where it would be shorter than `RIBLET_HOLE`."""
+    rim = st.t_skin + st.sv.riblet_depth * MM
+    x = np.linspace(st.le_square()[1] + RIBLET_POST, st.x_cap_front - RIBLET_POST, 400)
+    top, bottom = st.z_upper(rim, x), st.z_lower(rim, x)
+    k = np.flatnonzero((top - bottom >= st.sv.riblet_hole * MM) & (x > st.inset(rim)[0][0, 0]))
+    if len(k) == 0 or x[k[-1]] - x[k[0]] < RIBLET_HOLE:
+        return []
+    k = slice(k[0], k[-1] + 1)
+    return [np.vstack([np.stack([x[k], top[k]], axis=1), np.stack([x[k], bottom[k]], axis=1)[::-1]])]
 
 
 def _carbon(r) -> list:
@@ -1710,14 +1750,13 @@ def _build(params):
                     name=f"rib_{i:02d}_{piece}", group="rib", material="balsa", thickness=st.t_rib, density=balsa,
                     outline=uv, grain=tuple(grain / np.linalg.norm(grain)),
                     marks=[m * [1.0, stretch] for m in marks],
-                    label=f"rib {i:02d} {piece}, y = {y:.1f} mm" + (" (root, canted by the dihedral)" if i == 0 else ""),
-                    placement=T))
+                    label=f"rib {i:02d} {piece}, y = {y:.1f} mm" + (" (root, canted by the dihedral, its edges beveled by as much)" if i == 0 else ""),
+                    placement=T, slant=(0.0, st.t_rib * np.tan(g)) if i == 0 else None))
             # Rib caps, top and bottom of the tail, and the strips that carry them past the spar
             for stem, side, (seg, t_cap, nrm) in _carbon(r):
                 path, up = st.to_3d(seg - nrm * t_cap[:, None] / 2, canted=(i == 0)), st.normal_to_3d(nrm)
-                if i == 0:  # On the rib's mid-plane, and flat on its edge, which leans with it
-                    path += st.t_rib / 2 * np.array([0.0, np.cos(g), -np.sin(g)])
-                    up = up[:, :1] * [1.0, 0.0, 0.0] + up[:, 2:] * [0.0, np.sin(g), np.cos(g)]
+                if i == 0:  # Along the middle of the rib's edge, in the surface: flat on the bevel
+                    path[:, 1] += st.t_rib / 2 / np.cos(g)
                 elif i == n - 1:
                     path[:, 1] -= st.t_rib / 2
                 length = float(np.sum(np.linalg.norm(np.diff(path, axis=0), axis=1)))
@@ -1733,27 +1772,15 @@ def _build(params):
                           + ("lapped on it" if side == "top" or not r["spliced"] else "where it ends on the splice"))))
         extra["ribs"] = ribs
 
-    # Riblets (A, A'), on the inside of the D-box's top and bottom sheets, from the leading-edge strip to the spar caps
+    # Riblets (A, A'): noses of thinner balsa, holed
     if built_up:
-        depth = sv.riblet_depth * MM
         for k, y in enumerate(riblet_stations(params)):
             st = station(params, y)
-            _, x_seat = st.le_square()
-            for i, side in enumerate(("top", "bottom")):
-                seat = _between(st.inset(st.t_skin)[i], x_seat, st.x_cap_front)  # Its edge against the sheet
-                x = seat[:, 0]
-                mid = 0.5 * (st.z_upper(st.t_skin, x) + st.z_lower(st.t_skin, x))  # Which neither side's crosses
-                # Its free edge `depth` deeper, from this surface alone (the section's inset ends where the two cross)
-                whole = _offset(st.contour, st.t_skin + depth)
-                deep = whole[N_SURFACE - 1 :: -1] if side == "top" else whole[N_SURFACE - 1 :]
-                deep = deep[np.r_[True, deep[1:, 0] > np.maximum.accumulate(deep[:, 0])[:-1]]]  # Not the nose's loop
-                limit = np.maximum if side == "top" else np.minimum
-                free = np.stack([x, limit(np.interp(x, deep[:, 0], deep[:, 1]), mid)], axis=1)
-                outline = st.to_half(_ccw(np.vstack([free, seat[::-1]])))
-                parts.append(FlatPart(
-                    name=f"riblet_{k:03d}_{side}", group="riblet", material="balsa", thickness=st.t_riblet, density=balsa,
-                    outline=outline, grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d} {side}, y = {y:.1f} mm",
-                    placement=_placement([0.0, y + st.t_riblet / 2, 0.0], [1, 0, 0], [0, 0, 1])))
+            nose = _nose(st, _web_room(st, brace if y < brace["y1"] else None, y > web_span(params)[1] and st.n_layers > 0))
+            parts.append(FlatPart(
+                name=f"riblet_{k:03d}", group="riblet", material="balsa", thickness=st.t_riblet, density=balsa,
+                outline=st.to_half(nose), holes=[st.to_half(h) for h in _riblet_hole(st)], grain=(np.cos(st.t), -np.sin(st.t)), label=f"riblet {k:03d}, y = {y:.1f} mm",
+                placement=_placement([0.0, y + st.t_riblet / 2, 0.0], [1, 0, 0], [0, 0, 1])))
 
     # Spar caps: each layer from the plane of symmetry to its end, top and bottom
     ends = cap_layer_ends(params)
@@ -1944,7 +1971,7 @@ def _build(params):
 
     for part in parts:  # No steps or edges that only a computer sees
         if isinstance(part, FlatPart) and part.formed is None:
-            part.outline = _decimate(part.outline)
+            part.outline, part.holes = _decimate(part.outline), [_decimate(h) for h in part.holes]
     out = dict(parts=parts, board_z=z_board, tabs=tab_list, extra=extra, brace=brace)
     if len(_CACHE) > 8:
         _CACHE.clear()
@@ -1970,6 +1997,16 @@ def formed_shape(part):
 
 
 ##### Sections, for the drawings
+
+
+def _around(outline, holes):
+    """One closed polygon round a part and its holes, joined to each by a cut at its front."""
+    out = np.asarray(outline, dtype=float)
+    for h in holes:
+        k = int(np.argmin(h[:, 0]))
+        i = int(np.argmin(np.linalg.norm(out - h[k], axis=1)))
+        out = np.vstack([out[: i + 1], np.roll(h, -k, axis=0), h[k : k + 1], out[i:]])
+    return out
 
 
 def section_layers(params, y) -> list:
@@ -2029,7 +2066,7 @@ def section_layers(params, y) -> list:
         if kind in ("A", "A'") and not near:
             for p in b["parts"]:
                 if p.group == "riblet" and abs(p.placement[1, 3] - st.t_riblet / 2 - y) <= st.t_riblet:
-                    out.append(("riblet", "balsa", p.outline))
+                    out.append(("riblet", "balsa", _around(p.outline, p.holes)))
         out.append(("te_strip", "carbon", to(st.te_strip_polygon())))
         t_m = sv.mylar * MM
         x0 = st.x_cap_aft - FILM_GLUE_MARGIN
@@ -2163,16 +2200,14 @@ def _matrix_location(T):
 
 def solid_of(part):
     """A CadQuery shape of a part of this module, in its frame [mm]."""
-    import cadquery as cq
+    from feather.cad import assembly
 
     if getattr(part, "cut_by", None) is not None:
         return solid_of(replace(part, cut_by=None)).cut(part.cut_by)
     if isinstance(part, FlatPart):
         if part.formed is not None:
             return formed_shape(part)
-        face = _face(part.outline)
-        solid = cq.Solid.extrudeLinear(face, cq.Vector(0, 0, part.thickness))
-        return solid.moved(_matrix_location(part.placement))
+        return assembly.flat_shape(part)
     if isinstance(part, StockPart):
         path, up = np.asarray(part.path, float), np.asarray(part.up, float)
         if len(path) > 30:  # Enough for a solid model of a curved strip

@@ -18,7 +18,7 @@ is too thin for Cricut's list (the D-box's), to cut by hand if the blade tears i
   layers (DXF: CUT, SCORE, TEXT).
 - `pattern_sheets(parts)`: the hand-cut flat parts, one full-size sheet per material and thickness, written with
   the same writers.
-- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007T: riblet 7 on the top sheet; W03L: web piece 3 of the left
+- Labels: each copy carries its short `code` (R03N: rib 3's nose; RL007: riblet 7; W03L: web piece 3 of the left
   half), `TEXT_HEIGHTS` high, on the part; a part too small for it is nested with a box beside it, `LABEL_GAP` off,
   where the label goes with a leader to the part. The grain arrow goes on the part where it fits.
 - `legend(mat)`: the codes' key, and every copy on a mat: its code, name, place, and where its label and arrow are.
@@ -310,7 +310,7 @@ def nest(parts, materials=CRICUT_MATERIALS) -> list:
     groups = {}
     for p in parts:
         if isinstance(p, FlatPart) and p.material in materials:
-            groups.setdefault((p.material, round(p.thickness, 4)), []).append(p)
+            groups.setdefault((p.material, round(p.thickness, 4)), []).append(p.as_cut())
     mats = []
     for (material, thickness), group in sorted(groups.items()):
         mats += _nest_group(material, thickness, group, hw.cricut_wood[1] * MM, [w * MM for w in SHEETS])
@@ -426,7 +426,7 @@ def pattern_sheets(parts) -> list:
     groups = {}
     for p in parts:
         if isinstance(p, FlatPart) and not (p.material in CRICUT_MATERIALS and on_cricuts_list(p.thickness)):
-            groups.setdefault((p.material, round(p.thickness, 4)), []).append(p)
+            groups.setdefault((p.material, round(p.thickness, 4)), []).append(p.as_cut())
     out = []
     for (material, thickness), group in sorted(groups.items()):
         placed, v = [], PATTERN_GAP

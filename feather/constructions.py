@@ -19,7 +19,7 @@ Every function takes the wing's stations as arrays (`chord` [m], root to tip), t
 continuous design variables (a dict, `initial_variables`):
 
     rib_spacing        [m]  between ribs (A, A', H)
-    riblet_spacing     [m]  between the riblets under the D-box's top and bottom sheets (A, A'); the ribs count as riblets
+    riblet_spacing     [m]  between the riblets, the D-box's ribs of thinner balsa, holed (A, A'); the ribs count as riblets
     cap_layers         [-]  layers of cap stock in each spar cap, at each station (a relaxed integer); or, where a
                             design has them, params["cap_ends"] [-]: where each layer above the first ends, as a
                             fraction of the half-span (`cap_layers_of_ends` gives the layers at the stations)
@@ -64,7 +64,8 @@ class Settings:
     rib_sheet: float = hw.balsa_sheet_stocks[3]  # 1/16 in: of 1/32 in, a rib folds sideways under 22 to 58 g at the trailing edge (`structures.rib_beams`)
     riblet_sheet: float = hw.balsa_sheet_stocks[1]  # 1/32 in: the riblets', and the gussets'
     web_sheet: float = hw.balsa_sheet_stocks[1]  # 1/32 in, vertical grain
-    riblet_depth: float = 1.5e-3  # Of a riblet strip, cut from its sheet (judged)
+    riblet_depth: float = 1.5e-3  # Of the balsa above and below a riblet's hole, its grain along it (judged: a knife cuts a strip so narrow, and fingers hold it)
+    riblet_hole: float = 1.5e-3  # The least height of that hole (judged: the knife turns in it)
     mylar: float = 7.5e-6  # Film thickness, `hw.mylar_films`
     te_strip: str = "strip 0.3 x 3 mm"  # Carbon trailing edge (A, A', H), laid flat: stiff in the chord's plane
     le_strip_area: float = (1 / 16 * 0.0254) ** 2  # A hard balsa strip the D-box wraps, sanded round (judged)
@@ -200,7 +201,7 @@ def profile(airfoil, x_spar=X_SPAR, chord=None, settings: Settings = None, varia
     The airfoil's geometry at unit chord, for the sections: the nose (leading edge to spar) and aft (spar to
     trailing edge) arcs of each surface (`_arc`), the solid nose and whole section (area 'A', first moment
     'Q' and second moment 'I0' of z about the chord line, 'Ax' of x), the surfaces at the spar, the highest
-    point of the nose, and the thickness along the aft section at `_XI`. With a list of airfoils, one at each
+    point of the nose, the thickness along it, and that along the aft section at `_XI`. With a list of airfoils, one at each
     station (`geometry.wing_airfoil_at`), each of these is an array along the stations (`geometry.per_station`).
     With the `chord` [m] (at each station), and the construction's `settings` and `variables`, the lower side behind the spar is
     that of the ribs as they are cut: `rib_edge`'s if the bottom is open.
@@ -237,6 +238,7 @@ def profile(airfoil, x_spar=X_SPAR, chord=None, settings: Settings = None, varia
         )
 
     thickness_aft = [zua[i] - zla[i] for i in range(len(_XI))]
+    thickness_nose = [zun[i] - zln[i] for i in range(_N_NOSE)]
     return dict(
         x_spar=x_spar,
         nose_upper=_arc(xn, zun),
@@ -252,6 +254,7 @@ def profile(airfoil, x_spar=X_SPAR, chord=None, settings: Settings = None, varia
         z_nose_top=_smooth_max([zun[i] for i in range(_N_NOSE)], 0.005),
         z_aft_top=_smooth_max([zua[i] for i in range(len(_XI))], 0.005),
         thickness_aft=thickness_aft,
+        thickness_nose=thickness_nose,
         # Heights of the rib's outline (a cambered rib's bounding box on the sheet), whole and aft of the spar
         z_range=_smooth_max([zuf[i] for i in range(n_full)], 0.005) + _smooth_max([-zlf[i] for i in range(n_full)], 0.005),
         z_range_aft=_smooth_max([zua[i] for i in range(len(_XI))], 0.005) + _smooth_max([-zla[i] for i in range(len(_XI))], 0.005),
@@ -259,6 +262,20 @@ def profile(airfoil, x_spar=X_SPAR, chord=None, settings: Settings = None, varia
         aft_length=1 - x_spar,
         **(dict(rib_tail=_open_rib_tail(airfoil, chord, settings, variables, x_spar)) if own_edge else {}),
     )
+
+
+def _riblet_area(prof, c, settings: Settings) -> tuple:
+    """(area [m^2], its centroid [-] along the chord) of a riblet, less its hole, in a chord c: what the sheets and the leading-edge strip leave of the nose; `Settings.riblet_depth`
+    stays above and below the hole, which is where that leaves it `riblet_hole` high (a smooth step)."""
+    sv, along = settings, onp.asarray(np.cosspace(0, 1, _N_NOSE), dtype=float)
+    balsa = []
+    for thickness in prof["thickness_nose"]:
+        depth = _softplus(thickness * c - 2 * sv.dbox_sheet, 0.1e-3)
+        hole = depth - 2 * sv.riblet_depth
+        balsa.append(depth - hole * _sigmoid((hole - sv.riblet_hole) / 0.1e-3))
+    steps = [((balsa[i] + balsa[i + 1]) / 2 * (b - a), (a + b) / 2) for i, (a, b) in enumerate(zip(along, along[1:]))]  # (Over the spar's distance)
+    area = sum(h for h, _ in steps)
+    return _softplus(area * prof["x_spar"] * c - sv.le_strip_area, 1e-6), prof["x_spar"] * sum(h * x for h, x in steps) / area
 
 
 ##### Sections
@@ -622,15 +639,14 @@ def section(airfoil, chord, settings: Settings, variables: dict, x_spar=X_SPAR, 
         s, a = variables["rib_spacing"], variables["riblet_spacing"]
         riblets_per_bay = _softplus(s / a - 1, 0.05)
         rib_area = (prof["nose"]["A"] + prof["aft"]["A"]) * c**2
+        riblet_area, riblet_x = _riblet_area(prof, c, sv)
         parts.update(
             dbox=((hw.balsa_density * t + hw.dbox_sealer_areal_density) * nose_arc,  # Its sheet and the dope that seals it
                   (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
             leading_edge=((hw.balsa_density * sv.le_strip_area + hw.cap_stocks[hw.leading_edge_rod]["mass_per_length"]) * f_le, 0.005 * ones),
             ribs=(hw.balsa_density * sv.rib_sheet * rib_area / s,
                   (prof["nose"]["Ax"] + prof["aft"]["Ax"]) / (prof["nose"]["A"] + prof["aft"]["A"]) * ones),
-            # Under both sheets: the same shear flow runs in each (`constraints`' dbox_shear_buckling)
-            riblets=(hw.balsa_density * sv.riblet_sheet * sv.riblet_depth * nose_arc * riblets_per_bay / s,
-                     (prof["nose_upper"]["Sx"] + prof["nose_lower"]["Sx"]) / (prof["nose_upper"]["S0"] + prof["nose_lower"]["S0"]) * ones),
+            riblets=(hw.balsa_density * sv.riblet_sheet * riblet_area * riblets_per_bay / s, riblet_x),
         )
         # The sheet's panels end at riblets or ribs, whichever are closer together
         panel = _smooth_min([a + 0 * c, s + 0 * c], 0.02)
@@ -1039,7 +1055,7 @@ TASK_MINUTES = dict(
     cricut_mat=(10, "per mat: tape sheets on, load, unload, weed, sort the parts (judged)"),
     rib=(4, "per rib: free it, sand its edges, seat its tabs in the jig, glue to web, D-box and TE (judged)"),
     rib_cap=(2, "per cap: cut a carbon strip to length, sand, glue on the rib's edge (judged; Joyner's practice)"),
-    riblet=(1.5, "per riblet: seat and glue under a sheet of the D-box (judged)"),
+    riblet=(2, "per riblet, one for both sheets: free it and its hole, seat it, glue it to the LE strip, the bottom sheet, the cap and the web (judged)"),
     tab_removal=(1, "per rib: cut the jig tabs off and sand flush (judged)"),
     cap_layer=(8, "per layer of spar cap: cut, sand 220 grit [R&G], glue on with its end staggered (judged)"),
     web_piece=(3, "per web piece (one sheet's width of span): glue to the caps and its neighbour (judged)"),
@@ -1116,8 +1132,8 @@ def build(eta, chord, half_span, airfoil, settings: Settings, variables: dict, x
                      films=2 * (2 if sv.bottom_covered else 1))
     if kind in _BUILT_UP:
         a = variables["riblet_spacing"]
-        n_riblets = 2 * span / s * _softplus(s / a - 1, 0.05)  # Under the top and the bottom sheet
-        cut_area = cut_area + n_riblets * _trap(chord, eta) * x_spar * 1.2 * (sv.riblet_depth + 2e-3)
+        n_riblets = span / s * _softplus(s / a - 1, 0.05)
+        cut_area = cut_area + _span_integral(x_spar * chord * (prof["z_range"] * chord + 2e-3), eta, half_span) * n_riblets / span
         task("riblet", n_riblets)
         task("dbox_m", span)
         task("le_m", span)
@@ -1192,8 +1208,7 @@ def cricut_mats_packed(eta, chord, half_span, airfoil, settings: Settings, varia
         if kind in _BUILT_UP:
             per_bay = max(int(round(float(y[1]) / float(variables["riblet_spacing"]))) - 1, 0)
             for yi, c in zip(y[:-1], onp.interp(y[:-1] / half_span, eta, chord)):
-                rise = at(prof["z_nose_top"], yi) * c + settings.riblet_depth
-                parts.setdefault(settings.riblet_sheet, []).extend([(1.1 * x_spar * c, rise)] * 2 * 2 * per_bay)  # Top and bottom, both halves
+                parts.setdefault(settings.riblet_sheet, []).extend([(x_spar * c, at(prof["z_range"], yi) * c)] * 2 * per_bay)  # Both halves
             n_dbox = 2 * 2 * int(onp.ceil(half_span / hw.cutting_mat[1]))
             parts.setdefault(settings.dbox_sheet, []).extend([(hw.cutting_mat[1] - gap, hw.balsa_sheet_width - gap)] * n_dbox)
     # Web pieces: a sheet's width of span each, their grain up the depth
