@@ -31,7 +31,20 @@
 .fly .rail [hidden] { display: none; }
 .fly .pane p { margin: 0; padding: 2px 10px 6px; color: var(--ink2); font-size: 12px; line-height: 1.4; }
 .fly .pane .zoom { position: absolute; left: 5px; top: 25px; display: flex; gap: 2px; } .fly .pane .zoom span { width: 6px; } .fly .pane .zoom button { min-width: 22px; padding: 0 5px; font-size: 12px; line-height: 18px; background: color-mix(in srgb, var(--bg) 75%, transparent); } .fly .pane .zoom button[aria-pressed=true] { background: color-mix(in srgb, var(--a) 30%, var(--panel)); }
-.fly .sticks { position: absolute; left: 10px; bottom: 10px; padding: 7px 9px 5px; color: var(--ink2); font-size: 11.5px; text-align: center; }
+/* A color for each thing that the keys are for (keys.js) */
+.fly { --steer: #1f6fc4; --motor: #d0570a; --mouse: #7a4cc0; --see: #1b7f4c; --time: #6a7480; } @media (prefers-color-scheme: dark) { .fly { --steer: #63aef5; --motor: #ff9a4d; --mouse: #b99cf2; --see: #52c48a; --time: #9aa5b1; } }
+.fly .steer { --kind: var(--steer); } .fly .motor { --kind: var(--motor); } .fly .mouse { --kind: var(--mouse); } .fly .see { --kind: var(--see); } .fly .time { --kind: var(--time); }
+.fly kbd[class] { display: inline-block; min-width: 1.7em; padding: 1px 6px; font: 600 12.5px system-ui, sans-serif; line-height: 1.35; text-align: center; color: var(--kind); background: color-mix(in srgb, var(--kind) 14%, var(--bg)); border: 1px solid var(--kind); border-bottom-width: 2.5px; border-radius: 5px; }
+.fly .keyboard { display: block; width: 100%; height: auto; } .fly .keyboard rect, .fly .keyboard path { fill: none; stroke: color-mix(in srgb, var(--ink) 16%, transparent); stroke-width: 1.2; }
+.fly .keyboard g > rect, .fly .keyboard g > path { fill: color-mix(in srgb, var(--kind) 15%, var(--bg)); stroke: var(--kind); stroke-width: 1.8; } .fly .keyboard g.down > rect { fill: var(--kind); } .fly .keyboard g.down > text { fill: var(--bg) !important; }
+.fly .keyboard text { font: 500 11px system-ui, sans-serif !important; fill: var(--ink) !important; text-anchor: middle; } .fly .keyboard .name { font: 700 17px system-ui, sans-serif !important; fill: var(--kind) !important; } .fly .keyboard .by { text-anchor: start; font-size: 12.5px !important; } .fly .keyboard .wheel { stroke-width: 4; stroke-linecap: round; }
+.fly .keys { position: absolute; z-index: 4; left: 50%; top: 46%; transform: translate(-50%, -50%); width: min(960px, calc(100% - 24px)); padding: 12px 18px 14px; background: color-mix(in srgb, var(--bg) 93%, transparent); } .fly .keys .close { float: right; } .fly .keys .bar { justify-content: center; margin: 10px 0 0; }
+.fly .kinds { display: flex; gap: 18px; margin: 2px 0 10px; font-size: 14px; font-weight: 600; } .fly .kinds span { color: var(--kind); } .fly .kinds span::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-right: 6px; border-radius: 3px; background: var(--kind); }
+.fly .keys details { margin-top: 8px; color: var(--ink2); font-size: 13px; } .fly .keys details p { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 0; } .fly .keys details kbd { padding: 0 6px; border: 1px solid var(--rule); border-radius: 4px; background: var(--panel); font: 600 12px system-ui, sans-serif; }
+.fly .modes { display: flex; margin-top: 5px; } .fly .glass .modes button { flex: 1 1 auto; margin-top: 0; padding: 2px 7px; font-size: 12px; }
+.fly .top select { border-radius: 0 6px 6px 0; margin-left: -1px; padding: 3px 4px; font-size: 14px; }
+.fly .launch, .fly .keys .bar button { font-size: 16px; padding: 6px 16px; } .fly .caps { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; } .fly .caps span { margin-right: 9px; }
+.fly .sticks { position: absolute; left: 10px; bottom: 10px; display: grid; justify-items: center; padding: 7px 8px 7px; color: var(--ink2); font-size: 11.5px; text-align: center; }
 .fly .sticks button { font-size: 12px; padding: 1px 7px; margin-top: 3px; }
 .fly .tell { position: absolute; left: 10px; top: 10px; width: min(330px, calc(100% - 300px)); display: grid; gap: 6px; justify-items: start; }
 .fly .tell > * { padding: 9px 13px; font-size: 14px; } .fly .tell h3 { font-size: 15px; } .fly .tell p { margin: 3px 0; } .fly .tell .hint { font-weight: 600; } .fly .tell .bar { margin: 6px 0 0; font-size: 13px; }
@@ -82,7 +95,6 @@
 @media (max-width: 640px) {
   .fly .stage { height: min(78vh, 150vw); } .fly .rail { width: 172px; } .fly .sheet { inset: 6px; width: auto; } .fly .sheet .row { grid-template-columns: 8em minmax(0, 1fr) 5em; } .fly .tell { width: calc(100% - 196px); }
 }
-.fly.full > .panel, .fly.thumbs > .panel { display: none !important; } /* The keys: also under Controls */
 .fly.full { grid-template-rows: auto minmax(0, 1fr); }
 /* Under the thumbs: the row of instruments small and at the top, what is asked under it, and the rest left to the debrief */
 .fly.thumbs .sticks { display: none; } .fly.thumbs .pfd { bottom: auto; top: 6px; zoom: 0.72; }

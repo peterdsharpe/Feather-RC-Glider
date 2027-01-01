@@ -14,7 +14,7 @@
     4: ['throttle', 'aileron', 'elevator', 'rudder'],
   };
   const KEYS = {
-    elevator: { arrowdown: 1, s: 1, arrowup: -1, w: -1 }, rudder: { arrowright: 1, d: 1, arrowleft: -1, a: -1 }, throttle: { e: 1, pageup: 1, q: -1, pagedown: -1 },
+    elevator: { arrowdown: 1, s: 1, arrowup: -1, w: -1 }, rudder: { arrowright: 1, d: 1, arrowleft: -1, a: -1 }, throttle: { shiftleft: 1, e: 1, pageup: 1, controlleft: -1, q: -1, pagedown: -1 },
   };
   const CLIMB = 0.6; // The throttle of the motor's key: at more, the airplane does not hold itself (sim/tables/hands_off.py), and the build steps climb at this
   const FULL_MOUSE = 260; // [px] From the middle to a full stick
@@ -105,9 +105,10 @@
 
     ///// Keys, mouse, touch
 
+    moves(k) { return k === ' ' || Object.values(KEYS).some(m => k in m); }
     keyDown(k) {
       if (k === ' ') this.motor = true;
-      else if (Object.values(KEYS).some(m => k in m)) this.down.add(k);
+      else if (this.moves(k)) this.down.add(k);
       else return false;
       return true;
     }

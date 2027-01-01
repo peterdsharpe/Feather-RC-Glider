@@ -15,8 +15,7 @@ pub const SHADERS: &[Source] = &[OPAQUE, SHADOW];
 const OPAQUE: Source = wgsl!("common.wgsl", "world.wgsl", "materials.wgsl", "props.wgsl", "props_opaque.wgsl");
 const SHADOW: Source = wgsl!("common.wgsl", "shadow_view.wgsl", "props.wgsl", "props_shadow.wgsl");
 
-/// Where the pilot stands and his head turns, and the tip of the ribbon's rod (sim/world/pilot.py and `camp` in props.py) [m].
-const PILOT: DVec3 = DVec3::new(-0.4, -0.3, 0.0);
+/// Where the pilot's head turns, and the tip of the ribbon's rod (sim/world/pilot.py and `camp` in props.py) [m].
 const NECK: f64 = 1.559;
 /// How near his head must be for its finer mesh [m]: at 12 the coarser one's edges are 2 pixels long.
 const FINE: f32 = 12.0;
@@ -90,7 +89,8 @@ pub struct Props {
     gaze: f64,
     air: Vec4,
     before: Option<[DMat4; 3]>,
-    feet: [f64; 2],
+    /// The ground's height at the rod [m].
+    rod: f64,
     /// Size at 1 m of the smallest thing that is drawn, and in each shadow cascade [m].
     pixel: f32,
     texels: [f32; 4],
@@ -171,7 +171,7 @@ impl Props {
             before: None,
             pixel: 0.0,
             texels: [0.0; 4],
-            feet: [PILOT, ROD].map(|p| assets.ground.as_deref().map_or(0.0, |g| flight::Ground::height(g, p.x, p.y))),
+            rod: assets.ground.as_deref().map_or(0.0, |g| flight::Ground::height(g, ROD.x, ROD.y)),
         }
     }
 }
@@ -198,22 +198,23 @@ impl Layer for Props {
     }
     fn prepare(&mut self, frame: &mut Frame) {
         let scene = frame.scene;
-        let feet = PILOT.with_z(self.feet[0]);
+        let (feet, throws) = scene.pilot;
         let toward = scene.airplane.position - feet - DVec3::Z * NECK;
         let (azimuth, up) = (toward.x.atan2(toward.y), toward.z.atan2(toward.x.hypot(toward.y)));
+        let faces = if toward.length() < 1.5 { throws } else { azimuth }; // In his hand it is beside him
         let pace = if scene.camera.cut { f64::MAX } else { scene.dt };
         // His eyes and head lead; the feet follow once the neck has turned far
-        let apart = turn_to(0.0, azimuth - self.heading, f64::MAX);
+        let apart = turn_to(0.0, faces - self.heading, f64::MAX);
         if apart.abs() > 0.5 || pace == f64::MAX {
-            self.heading = turn_to(self.heading, azimuth, 1.2 * pace);
+            self.heading = turn_to(self.heading, faces, 1.2 * pace);
         }
         self.gaze = turn_to(self.gaze, turn_to(0.0, azimuth - self.heading, 1.1), (3.0 * pace).min(9.0));
         let body = DMat4::from_translation(feet) * DMat4::from_rotation_z(-self.heading);
         let head = body * DMat4::from_translation(DVec3::Z * NECK) * DMat4::from_rotation_z(-self.gaze) * DMat4::from_rotation_x((0.75 * up).clamp(-0.5, 0.75));
-        let rod = DMat4::from_translation(ROD + DVec3::Z * self.feet[1]);
+        let rod = DMat4::from_translation(ROD + DVec3::Z * self.rod);
         let now = [body, head, rod];
         let eye = scene.camera.position;
-        let before = self.before.replace(now).unwrap_or(now);
+        let before = self.before.replace(now).filter(|_| !scene.camera.cut).unwrap_or(now);
         // The wind at the ribbon, from the map if it reaches there
         let at = (ROD.xy() - glam::DVec2::from_array(scene.wind_corner)) / (crate::scene::WIND_SIDE / crate::scene::WIND_MAP as f64);
         let side = crate::scene::WIND_MAP as f64 - 1.0;

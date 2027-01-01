@@ -218,7 +218,7 @@ async function fly() {
   key('f'); await wait(0.5); const card = $('.forces'), box = card.getBoundingClientRect(); out.forces = [card.innerText, sim.forced, box.top >= $('.tell').getBoundingClientRect().bottom && box.bottom <= $('.sticks').getBoundingClientRect().top];
   $('.forces [data-wall=shear]').click(); out.chosen = [sim.forced, JSON.parse(localStorage.getItem('feather-sim.prefs')).wall]; key('f'); out.forces_gone = !$('.forces');
   sim.slow = true; await wait(1); out.slow = $('.slow').textContent; $('.slow button').click(); await wait(1); out.slow_again = !!$('.slow');
-  flight.sheet('options'); out.picture = $('[data-now]').textContent; $('[data-picture=medium]').click(); out.own = [sim.own, JSON.parse(localStorage.getItem('feather-sim.prefs')).picture]; $('[data-picture=""]').click(); flight.shut(); flight.pause(false);
+  flight.sheet('settings'); out.picture = $('[data-now]').textContent; $('[data-picture=medium]').click(); out.own = [sim.own, JSON.parse(localStorage.getItem('feather-sim.prefs')).picture]; $('[data-picture=""]').click(); flight.shut(); flight.pause(false);
 
   // The diagrams share the height that there is; each says its value, open or folded; the map keeps the pilot's own zoom
   for (const p of flight.panes) { p.open(true); p.canvas.el.click(); } await wait(0.5); // With all that they teach, too
@@ -229,7 +229,7 @@ async function fly() {
   const far = [0, 1, 2, 3].map(() => { flight.last += 100; return flight.reach('far', [0, 1], [3], [0, 2])[1]; }); flight.last += 1e5; out.reach = [far, flight.reach('far', [0, 1], [3], [0, 2])[0]];
 
   // The keys are the flight's again once a panel is closed; the stall lesson brings its own help and its diagram; in the hand there is no speed
-  $('.bar [data-sheet=options]').focus(); flight.sheet('options'); flight.shut(); flight.pause(false); out.focus = document.activeElement === flight.stage;
+  $('.bar [data-sheet=settings]').focus(); flight.sheet('settings'); flight.shut(); flight.pause(false); out.focus = document.activeElement === flight.stage;
   flight.teach('stall'); await frames(20); out.stall = [flight.helped, flight.prefs.help, $('.tell').textContent]; key('Enter'); await frames(20); out.span = !!flight.t.span; flight.act('leave'); out.left = flight.helped; key('Enter'); await frames(3);
 
   // A transmitter that no one has set up: axis 2 turns, axis 0 (its other way round) is the elevator, axis 3 the throttle

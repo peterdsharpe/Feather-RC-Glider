@@ -32,16 +32,16 @@ impl Follower {
 
 /// The eyes of someone who stands behind the launch and to its left [m back, left, and over the ground].
 const EYES: [f64; 3] = [3.2, 1.4, 1.68];
+/// Where the pilot stands from his airplane, held out by his right hand [m back, left]: its tail passes beside his head.
+const PILOT: [f64; 2] = [0.5, 0.34];
 
 pub struct Cameras {
     view: View,
     /// How the pilot has turned the view [rad] and zoomed it.
     turn: [f64; 2],
     zoom: f64,
-    /// Whether the ground view's glasses keep the airplane at a size to see its attitude by.
-    pub auto_zoom: bool,
-    /// Where they stand, x and y [m].
-    eyes: [f64; 2],
+    /// Which way the airplane is thrown [rad], from the origin.
+    heading: f64,
     /// Where the eyes look (a direction), what the chase camera hangs on, and which way is behind it (a direction).
     gaze: Follower,
     anchor: Follower,
@@ -57,7 +57,7 @@ pub struct Cameras {
 impl Default for Cameras {
     fn default() -> Self {
         let none = Follower { at: DVec3::ZERO, rate: DVec3::ZERO };
-        Self { view: View::Chase, turn: [0.0; 2], zoom: 1.0, auto_zoom: true, eyes: [-EYES[0], EYES[1]], gaze: none, anchor: none, behind: none, size: 1.0, cut: true, position: DVec3::ZERO, velocity: DVec3::ZERO, right: DVec3::X }
+        Self { view: View::Chase, turn: [0.0; 2], zoom: 1.0, heading: 0.0, gaze: none, anchor: none, behind: none, size: 1.0, cut: true, position: DVec3::ZERO, velocity: DVec3::ZERO, right: DVec3::X }
     }
 }
 
@@ -77,9 +77,17 @@ impl Cameras {
     }
     /// A new flight, from the origin toward a heading [rad].
     pub fn launched(&mut self, heading: f64) {
-        let (s, c) = heading.sin_cos();
-        self.eyes = [-EYES[0] * s - EYES[1] * c, -EYES[0] * c + EYES[1] * s];
-        self.cut = true;
+        (self.heading, self.cut) = (heading, true);
+    }
+    /// So far back from the launch and to its left, on the ground.
+    fn behind_launch(&self, [back, left]: [f64; 2], ground: &dyn Ground) -> DVec3 {
+        let (s, c) = self.heading.sin_cos();
+        let (x, y) = (-back * s - left * c, -back * c + left * s);
+        DVec3::new(x, y, ground.height(x, y))
+    }
+    /// The pilot's feet, and the way that he throws it.
+    pub fn pilot(&self, ground: &dyn Ground) -> (DVec3, f64) {
+        (self.behind_launch(PILOT, ground), self.heading)
     }
 
     /// `velocity`: the airplane's over the ground [m/s].
@@ -89,8 +97,7 @@ impl Cameras {
         // Which way it goes, level: by its path, or by its nose while it hardly moves
         let level = |v: DVec3| v.with_z(0.0);
         let course = (level(velocity) + level(nose) * 0.8).normalize_or(self.behind.at.normalize_or(DVec3::Y));
-        let [x, y] = self.eyes;
-        let eyes = DVec3::new(x, y, ground.height(x, y) + EYES[2]);
+        let eyes = self.behind_launch([EYES[0], EYES[1]], ground) + DVec3::Z * EYES[2];
         let (toward, far) = ((pose.position - eyes).normalize_or(DVec3::Y), (pose.position - eyes).length().max(0.3));
         let size = (1.5 / far / 0.16).clamp(0.05, 0.75); // [rad] A sixth of the picture's height to the span
         if cut {
@@ -115,7 +122,7 @@ impl Cameras {
         };
         let mut camera = match self.view {
             View::Pilot => {
-                let fov = if self.auto_zoom { self.size } else { 0.75 } / self.zoom;
+                let fov = self.size / self.zoom; // As by glasses that keep the airplane at a size to see its attitude by
                 let mut c = Camera::looking(eyes, eyes + self.gaze.at.normalize_or(toward) * far, fov.clamp(0.02, 1.2));
                 c.turn = DQuat::from_rotation_z(-self.turn[0]) * c.turn * DQuat::from_rotation_x(self.turn[1]);
                 c

@@ -13,6 +13,8 @@ pub struct Scene {
     pub camera: Camera,
     pub weather: Weather,
     pub airplane: Pose,
+    /// Where the pilot's feet are, and which way he throws it [rad].
+    pub pilot: (DVec3, f64),
     /// The gusts' rms at 10 m [m/s], and the mean wind there, world axes [m/s].
     pub gust: f64,
     pub wind: DVec3,

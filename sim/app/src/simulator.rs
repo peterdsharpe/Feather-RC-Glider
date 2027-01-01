@@ -344,7 +344,7 @@ impl Simulator {
         }
         let meadow = DVec3::new(0.0, 0.0, self.ground.height(0.0, 0.0) + 10.0);
         let thermals = self.air.thermals(self.time).iter().map(|t| render::Thermal { x: t.x, y: t.y, strength: t.strength, lean: t.lean, top: t.top, chance: t.chance }).collect();
-        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines, paint };
+        let scene = Scene { time: self.time, dt, camera, weather: self.weather.clone(), airplane: pose, pilot: self.cameras.pilot(self.ground.as_ref()), gust: self.air.gust_rms(meadow), wind: self.air.mean_wind(meadow), wind_map, wind_corner: corner, thermals, lines, paint };
         self.renderer.render(&scene, &texture.texture.create_view(&Default::default()));
         self.renderer.gpu.queue.present(texture);
         self.drawn.push_back(now());
@@ -418,14 +418,20 @@ impl Simulator {
     /// Thrown from the pilot's hand, or flying already: at `height` over the ground [m], `speed` through the air [m/s], pitch and heading [deg].
     pub fn launch(&mut self, height: f64, speed: f64, pitch: f64, heading: f64) {
         self.launch = Launch { height, speed, pitch: pitch.to_radians(), heading: heading.to_radians(), ..Default::default() };
+        self.cameras.launched(heading.to_radians());
+        self.hold(speed);
+    }
+
+    /// Another speed for the throw that is to come [m/s].
+    pub fn hold(&mut self, speed: f64) {
+        self.launch.speed = speed;
         // From a hand as it is thrown; high up, in the glide of that speed
-        let gliding = if height > 3.0 { airplane::trimmed_at(self.launch, 0.0, self.ground.as_ref(), &self.air, self.time) } else { None };
+        let gliding = if self.launch.height > 3.0 { airplane::trimmed_at(self.launch, 0.0, self.ground.as_ref(), &self.air, self.time) } else { None };
         self.airplane = gliding.unwrap_or_else(|| Airplane::launched(self.launch, self.ground.as_ref(), &self.air, self.time));
         self.assist = self.assist.anew();
         self.shown.forget(usize::MAX);
         self.forces.forget();
         self.past.clear();
-        self.cameras.launched(heading.to_radians());
         self.sense();
     }
 
@@ -519,9 +525,6 @@ impl Simulator {
     /// The forces' numbers and scales, as JSON, of the last picture that showed them: null before.
     pub fn forces(&self) -> String {
         self.forces.told()
-    }
-    pub fn set_auto_zoom(&mut self, on: bool) {
-        self.cameras.auto_zoom = on;
     }
 
     /// Along the wing from the left tip (-1) to the right (1): the place, the angle of attack, and the one that stalls it [deg].

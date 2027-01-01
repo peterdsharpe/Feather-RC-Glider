@@ -32,6 +32,6 @@ let wasm_bindgen = (function () {
     close() { this.closed = true; }
     free() { this.freed = this.closed; }
   }
-  for (const k of ['set_weather', 'set_view', 'set_auto_zoom', 'set_help', 'set_speed', 'worked', 'show', 'mark', 'resize', 'look']) Simulator.prototype[k] = () => {};
+  for (const k of ['set_weather', 'set_view', 'hold', 'set_help', 'set_speed', 'worked', 'show', 'mark', 'resize', 'look']) Simulator.prototype[k] = () => {};
   return Object.assign(async () => {}, { Simulator });
 })();

@@ -2,7 +2,7 @@
 // of flight.js.
 'use strict';
 (function () {
-  const { Flight, SPEEDS, GYRO, HELP, UNITS, KEEP, sun, clock, most } = window.FeatherSimulator, { Controls, LESSONS, fix, signed, clamp } = window.FeatherParts, { keep } = Controls;
+  const { Flight, GYRO, UNITS, KEEP, sun, clock, most } = window.FeatherSimulator, { Controls, LESSONS, fix, signed, clamp } = window.FeatherParts, { keep } = Controls;
   const DEG = Math.PI / 180;
   // A slider with its name, value and what it does. `show`: the value as text
   const slider = (id, label, value, min, max, step, show, help) => `<label class="row"><span>${label}</span><input type="range" data-set="${id}" min="${min}" max="${max}" step="${step}" value="${value}"><output>${show(value)}</output>${help ? `<small>${help}</small>` : ''}</label>`;
@@ -37,32 +37,6 @@
       el.querySelectorAll('[data-tick]').forEach(q => { q.onchange = () => f(q.dataset.tick, q.checked); });
     },
 
-    ///// How to throw
-
-    launchSheet(el) {
-      const s = { ...this.start, speed: this.start.speed || Math.round(10 * this.thrown.speed) / 10 }, W = 460, H = 190, hand = [90, 118], px = 62; // [px per m/s]
-      el.insertAdjacentHTML('beforeend', `<h2>How to launch</h2><p>Drag from the hand: the longer the arrow, the faster the launch. A good one is level, and as fast as the airplane glides. Let go to launch. You face the wind, now ${fix(this.thrown.wind, 1)} m/s at your hand${this.thrown.gusts > 0.15 ? `, with gusts of ${fix(2 * this.thrown.gusts, 1)} m/s: launch a little faster` : ''}.</p>
-        <svg class="throw" viewBox="0 0 ${W} ${H}"><path d="M0 172H${W}" stroke="var(--rule)" stroke-width="2"/><circle cx="66" cy="78" r="9" fill="var(--context)"/><path d="M66 88V134M66 134L56 170M66 134L76 170M66 98L${hand}" stroke="var(--context)" stroke-width="5" stroke-linecap="round" fill="none"/><g data-glider></g><text x="${W - 10}" y="22" text-anchor="end" data-throw></text></svg>
-        ${slider('speed', 'Speed', s.speed, 1.2, 5, 0.1, v => `${fix(v, 1)} m/s`)}${slider('pitch', 'Angle', s.pitch, -20, 30, 1, v => `${signed(v, 0)}°`)}
-        <h3>Or start in the air</h3><div class="choices">${choices('height', [[1.8, 'From the hand'], [20, '20 m'], [50, '50 m'], [100, '100 m'], [200, '200 m']], s.height)}</div>
-        <div class="choices"><button type="button" data-do="throw"><b>${s.height > 3 ? 'Fly' : 'Launch'}</b></button></div>`);
-      const svg = el.querySelector('svg'), show = () => {
-        const a = s.pitch * DEG, l = s.speed * px, [x, y] = hand, tip = [x + l * Math.cos(a), y - l * Math.sin(a)];
-        svg.querySelector('[data-glider]').innerHTML = `<path d="M${hand}L${tip}" stroke="var(--b)" stroke-width="3" stroke-dasharray="6 4"/><g transform="translate(${tip}) rotate(${-s.pitch})"><path d="M-6 -7L2 4L10 -4L4 -9Z" fill="var(--b)" transform="rotate(45)"/></g><g transform="translate(${x} ${y - 7}) rotate(${-s.pitch})"><path d="M16 0H-52" stroke="var(--ink)" stroke-width="2.4"/><path d="M10 -4H-9L-7 -7H8Z" fill="var(--a)"/><path d="M-52 0L-60 -11H-52L-44 0Z" fill="var(--a)"/></g>`;
-        svg.querySelector('[data-throw]').textContent = `${fix(s.speed, 1)} m/s, ${signed(s.pitch, 0)}°`;
-        for (const [k, v, t] of [['speed', s.speed, `${fix(s.speed, 1)} m/s`], ['pitch', s.pitch, `${signed(s.pitch, 0)}°`]]) { const q = el.querySelector(`[data-set=${k}]`); q.value = v; q.parentNode.querySelector('output').textContent = t; }
-      };
-      const again = () => { this.lesson = null; this.start = { ...s }; this.prepare(); };
-      show();
-      this.listen(el, (k, v) => { s[k] = v; show(); again(); });
-      el.querySelectorAll('[data-height]').forEach(b => { b.onclick = () => { s.height = +b.dataset.height; again(); this.sheet('launch'); this.sheet('launch'); }; });
-      let held = false;
-      const at = e => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W - hand[0], y = hand[1] - (e.clientY - r.top) / r.height * H; s.speed = Math.round(10 * clamp(Math.hypot(x, y) / px, 1.2, 5)) / 10; s.pitch = Math.round(clamp(Math.atan2(y, Math.max(1, x)) / DEG, -20, 30)); s.height = 1.8; show(); };
-      svg.onpointerdown = e => { held = true; svg.setPointerCapture(e.pointerId); at(e); };
-      svg.onpointermove = e => held && at(e);
-      svg.onpointerup = () => { if (held) { held = false; again(); this.throwIt(); } };
-    },
-
     ///// The weather
 
     weatherSheet(el, draw) {
@@ -91,22 +65,20 @@
     ///// The controls
 
     controlsSheet(el, draw) {
-      const C = this.controls, s = C.set, pads = C.pads(), names = { elevator: 'elevator', rudder: 'turn', throttle: 'throttle' }, at = C.layout().map(q => names[q] || 'nothing');
+      const C = this.controls, s = C.set, pads = C.pads(), names = { elevator: 'elevator', rudder: 'turn', throttle: 'throttle' }, at = C.layout().map(q => names[q] || 'nothing'), share = v => `${fix(100 * v, 0)}%`;
       el.insertAdjacentHTML('beforeend', `<h2>Controls</h2>
-        <h3>Help with the sticks</h3>${choices('help', HELP.map(([n, what], k) => [k, n, what]), this.helped)}<p><small>${HELP[this.helped][1]}</small></p>
-        ${slider('trim', 'Trim speed', +this.trimmed.toFixed(2), 2.1, 5, 0.05, v => `${fix(v, 2)} m/s`, 'The speed that the airplane flies when you let go of the stick. “Held” holds it. Otherwise key T trims the elevator for it, and the period and comma keys trim by hand. Least sink is slower, but there gusts stall it, and the motor lifts the nose further.')}
-        ${slider('gyro', 'Gyro sensitivity', this.prefs.gyro ?? GYRO, 0, 125, 5, v => fix(v, 0), 'Of “Damped”. The stabilizer SR3X on Feather’s receiver board (MXL-RX62E-G) has it from 0 to 125, in two sets that a switch on the transmitter chooses between: 45 and 65 as it comes. How far 100 moves the surfaces is not published. Here it is 0.6% of full stick for each degree per second, as in FlightStab, a similar stabilizer whose code is public.')}
         <h3>Joystick, gamepad, or RC transmitter</h3>
         ${pads.length ? pads.map((p, k) => `<p><b>${this.kit.esc(Controls.name(p.id))}</b> ${C.devices[p.id] ? 'is set up.' : p.mapping === 'standard' ? 'works as it is.' : 'is not set up yet.'} <button type="button" data-setup="${k}">${C.devices[p.id] || p.mapping === 'standard' ? 'Set it up again' : 'Set it up'}</button>${C.devices[p.id] ? ` <button type="button" data-turn="elevator" data-pad="${k}">Reverse elevator</button> <button type="button" data-turn="rudder" data-pad="${k}">Reverse turn</button>` : ''}</p>${C.map(p) ? this.buttonsOf(p, k) : ''}`).join('') : '<p>None found. Plug it into USB, then move a stick or press a button: the browser shows it only after that. An RC transmitter must be in joystick mode (with EdgeTX or OpenTX, choose “USB Joystick (HID)” when you plug it in).</p>'}
-        <h3>Which stick does what</h3><p>${choices('mode', [1, 2, 3, 4].map(m => [m, `Mode ${m}`]), s.mode)}</p><p>Turn with ${choices('stick', [['aileron', 'the aileron stick'], ['rudder', 'the rudder stick']], s.turn)}</p><p><small>Left stick: up and down ${at[0]}, sideways ${at[1]}. Right stick: up and down ${at[2]}, sideways ${at[3]}. This is for gamepads and for the sticks on a touch screen. Feather has no ailerons: its V-tail turns it.</small></p>
-        ${slider('rate', 'Full travel', s.rate, 0.3, 1, 0.05, v => `${fix(100 * v, 0)}%`, 'How far the control surfaces move at full stick.')}${slider('expo', 'Expo', s.expo, 0, 0.9, 0.05, v => `${fix(100 * v, 0)}%`, 'Makes the stick gentler near the middle, and the same at full stick.')}${slider('deadZone', 'Dead zone', s.deadZone, 0, 0.15, 0.01, v => `${fix(100 * v, 0)}%`, 'For sticks that do not quite return to the middle.')}
-        <h3>Mouse</h3><p>Hold the right button and move the mouse: it is the stick, as far as you move it from where you pressed. <button type="button" data-do="mouse">Fly by mouse</button> (C) does the same without holding a button. Esc or C ends it. Meanwhile the wheel is the throttle; otherwise it zooms.</p>
-        <h3>Keys</h3><table>${[['↑ ↓ ← →, or W A S D', 'The stick: ↓ is back, nose up'], ['Space', 'Motor at 60% while held'], ['E, Q', 'Throttle up, down. Only “Held” holds full power: otherwise the airplane can pass its top speed within seconds'], ['. ,', 'Trim nose up, down'], ['T', 'Trim the elevator for the trim speed'], ['Enter', 'Launch'], ['P, O', 'Pause; one step forward'], ['B', 'Go back in time while held'], ['1 to 4, V', 'Views'], ['+ −', 'Zoom'], ['X', 'Show the air'], ['F', 'Show the forces'], ['C', 'Fly by mouse'], ['H', 'Instruments on or off'], ['L, J', 'Lessons, debrief'], ['N', 'Sound'], ['M', 'Full screen']].map(([k, v]) => `<tr><td><kbd>${k}</kbd></td><td>${v}</td></tr>`).join('')}</table>`);
+        ${pads.length || this.thumbs ? `<p>${choices('mode', [1, 2, 3, 4].map(m => [m, `Mode ${m}`]), s.mode)} Turn with ${choices('stick', [['aileron', 'the aileron stick'], ['rudder', 'the rudder stick']], s.turn)}<br><small>Left stick: up and down ${at[0]}, sideways ${at[1]}. Right stick: up and down ${at[2]}, sideways ${at[3]}. Feather has no ailerons: its V-tail turns it.</small></p>
+        ${slider('expo', 'Expo', s.expo, 0, 0.9, 0.05, share, 'Makes the stick gentler near the middle, and the same at full stick.')}${slider('deadZone', 'Dead zone', s.deadZone, 0, 0.15, 0.01, share, 'For sticks that do not quite return to the middle.')}` : ''}
+        <h3>Airplane</h3>
+        ${slider('trim', 'Trim speed', +this.trimmed.toFixed(2), 2.1, 5, 0.05, v => `${fix(v, 2)} m/s`, 'The speed that it flies when you let go of the stick. “Assisted” holds it; otherwise the elevator is trimmed for it. Least sink is slower, but there gusts stall it, and the motor lifts the nose further.')}
+        ${slider('rate', 'Full travel', s.rate, 0.3, 1, 0.05, share, 'How far the control surfaces move at full stick.')}
+        ${slider('gyro', 'Gyro sensitivity', this.prefs.gyro ?? GYRO, 0, 125, 5, v => fix(v, 0), 'Of “Damped”. The stabilizer SR3X on Feather’s receiver board (MXL-RX62E-G) has it from 0 to 125, in two sets that a switch on the transmitter chooses between: 45 and 65 as it comes. How far 100 moves the surfaces is not published. Here it is 0.6% of full stick for each degree per second, as in FlightStab, a similar stabilizer whose code is public.')}`);
       this.listen(el, (k, v) => { if (k === 'trim') { this.trimSpeed = v; this.trimTo(v); return `${fix(v, 2)} m/s`; } if (k === 'gyro') { this.prefs.gyro = v; this.sim.set_help(this.helped, this.trimmedFor, v); this.save(); return fix(v, 0); } s[k] = v; C.save(); return `${fix(100 * v, 0)}%`; });
       const on = (name, f) => el.querySelectorAll(`[data-${name}]`).forEach(b => { b.onclick = () => { f(b.dataset[name], b); draw(); }; });
       on('mode', v => { s.mode = +v; C.save(); this.rethumb(); }); on('stick', v => { s.turn = v; C.save(); this.rethumb(); });
       on('turn', (q, b) => { const m = C.devices[pads[+b.dataset.pad].id][q]; m.way *= -1; C.save(); });
-      el.querySelectorAll('[data-help]').forEach(b => { b.onclick = e => { e.stopPropagation(); this.help(+b.dataset.help); if (this.ready) this.prepare(); draw(); }; });
       el.querySelectorAll('[data-setup]').forEach(b => { b.onclick = () => { this.setup = new Controls.Setup(C, pads[+b.dataset.setup].id); this.setupShown = null; }; });
       el.querySelectorAll('[data-button]').forEach(q => { q.onchange = () => { const p = pads[+q.dataset.pad], m = { ...C.map(p), buttons: { ...C.map(p).buttons } }; if (q.value === '') delete m.buttons[q.dataset.button]; else m.buttons[q.dataset.button] = +q.value; C.devices[p.id] = m; C.save(); }; });
       const seen = pads.map(p => p.id).join();
@@ -135,25 +107,17 @@
 
     ///// Options
 
-    optionsSheet(el, draw) {
+    settingsSheet(el, draw) {
       const p = this.prefs;
-      el.insertAdjacentHTML('beforeend', `<h2>Options</h2>
-        <h3>Shown in the world</h3>${tick('air', 'The air (X)', p.air, 'Streaks that drift with the air, each as long as its last 1.5 seconds: orange where the air rises, blue where it sinks.')}${tick('wind', 'The wind', p.wind, 'Arrows at the airplane’s height, one meter long for each m/s.')}${tick('forces', 'The forces (F)', p.forces, 'Lift of the wing, the tail and the body (green) and weight (white), one meter long for each newton. Drag (red) and thrust (yellow), ten meters for each newton. Also how the load is spread along the span, and what the air does to the surface:')}${this.forcesChoices()}${tick('trail', 'The trail', p.trail, 'The path of the last two minutes: orange where the airplane gained energy, blue where it lost energy.')}
-        <h3>Time</h3>${choices('pace', SPEEDS.map(v => [v, `${v}×`]), this.pace)}
-        <h3>View</h3>${tick('zoom', 'In the view from the ground, zoom in on the airplane automatically', p.zoom)}
+      el.insertAdjacentHTML('beforeend', `<h2>Settings</h2>
         <h3>Picture</h3>${choices('picture', [['', 'Automatic'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High'], ['ultra', 'Ultra']], p.picture)}<p><small><span data-now>${this.pictured()}</span><br>${p.picture ? 'The number of pixels follows' : 'The level and the number of pixels follow'} what your graphics card can draw in time. The ground stays as detailed as when the simulator started: to change that, end it and start again.</small></p>
         <h3>Sound</h3>${slider('volume', 'Volume', p.volume, 0, 1, 0.05, v => `${fix(100 * v, 0)}%`)}${tick('vario', 'A tone for the energy rate', p.vario, 'Like a variometer in a glider: it beeps while the airplane gains energy, faster and higher the more it gains, and hums low when it loses much.')}
-        <h3>Instruments</h3>${this.panes.map(q => tick(`pane-${q.id}`, q.name, p.panes[q.id], q.teaches)).join('')}
         <p><button type="button" data-do="end">End the simulator</button></p>`);
       this.listen(el, (k, v) => {
-        if (k.startsWith('pane-')) this.panes.find(q => q.id === k.slice(5)).open(v);
-        else if (k === 'zoom') { p.zoom = v; this.sim.set_auto_zoom(v); }
-        else if (k === 'volume') { p.volume = this.sound.volume = v; if (this.sound.on) this.sound.start(); this.save(); return `${fix(100 * v, 0)}%`; }
-        else if (k === 'vario') p.vario = this.sound.vario = v;
-        else this.showIn(k, v);
+        if (k === 'volume') { p.volume = this.sound.volume = v; if (this.sound.on) this.sound.start(); this.save(); return `${fix(100 * v, 0)}%`; }
+        p.vario = this.sound.vario = v;
         this.save();
       });
-      el.querySelectorAll('[data-pace]').forEach(b => { b.onclick = () => { this.pace = +b.dataset.pace; draw(); }; });
       el.querySelectorAll('[data-picture]').forEach(b => { b.onclick = () => { p.picture = b.dataset.picture; this.sim.hold_pace(p.picture, most(this.canvas.width, this.canvas.height)); this.watch(); this.save(); draw(); }; });
     },
 
