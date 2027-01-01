@@ -4,6 +4,8 @@ import ast
 import base64
 import copy
 import dataclasses
+import gzip
+import html
 import json
 import re
 from pathlib import Path
@@ -155,6 +157,153 @@ def test_a_picture_of_the_view(tmp_path):
     assert np.ptp(columns) / np.ptp(rows) == pytest.approx(3, rel=0.03) and np.ptp(columns) == pytest.approx(300 / 1.1, abs=4)
 
 
+def _simulator(folder, built=True):
+    """A simulator (`make_package.SIMULATOR`) whose module is a stand-in without a graphics card: tests/data/simulator_standin.js."""
+    folder.mkdir()
+    (folder / "page").symlink_to(ROOT / "sim" / "page")
+    if built:
+        (folder / "dist").mkdir()
+        (folder / "dist" / "app.js").write_text((ROOT / "tests" / "data" / "simulator_standin.js").read_text())
+        (folder / "dist" / "app_bg.wasm").write_bytes(b"module")
+        (folder / "assets" / "far").mkdir(parents=True)
+        (folder / "assets" / "world-a.bin.gz").write_bytes(gzip.compress(b"heights"))
+        (folder / "assets" / "far" / "b.bin").write_bytes(bytes(range(256)) * 10)
+    return folder
+
+
+def test_the_simulator_as_scripts(tmp_path, monkeypatch):
+    """Each of the simulator's files as scripts of at most SCRIPT_BYTES, which together say it again."""
+    monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "sim"))
+    monkeypatch.setattr(make_package, "SCRIPT_BYTES", 1000)
+    about = make_package.simulator(tmp_path)
+    parts = {name: (size, scripts) for name, size, scripts in about["parts"]}
+    assert parts["far/b.bin"] == (2560, 3) and parts["app.wasm"] == (6, 1) and about["bytes"] == sum(q[0] for q in parts.values())
+    texts = [(tmp_path / "feather-sim" / "far" / f"b.bin.{k}.js").read_text() for k in range(3)]
+    found = [re.fullmatch(r'FEATHER_SIM\.put\("far/b\.bin",(\d),"(.*)"\)', q) for q in texts]
+    assert [q[1] for q in found] == ["0", "1", "2"] and b"".join(base64.b64decode(q[2]) for q in found) == bytes(range(256)) * 10
+    assert make_package.simulator(tmp_path)["version"] == about["version"]
+    monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "none", built=False))
+    assert make_package.simulator(tmp_path) is None
+
+
+FLY = """
+const frames = n => new Promise(done => { const step = () => (n-- > 0 ? requestAnimationFrame(step) : done()); step(); });
+const wait = s => new Promise(done => setTimeout(done, 1000 * s));
+const key = (k, type = 'keydown') => document.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true }));
+const $ = q => document.querySelector(q);
+async function fly() {
+  const out = {};
+  document.querySelector('[role=tab][aria-controls=fly]').click();
+  out.before = { loaded: !!window.FeatherSimulator, says: $('#fly [data-say]').textContent };
+  // A browser that refuses a shader, and one that shows nothing: no dead scene, but a way out
+  out.fails = [];
+  for (const how of ['refused', 'blank']) {
+    window.standInFails = how; $('#fly [data-start]').click();
+    for (let k = 0; k < 200 && !$('[data-copy]'); k++) await wait(0.05);
+    out.fails.push([$('#fly [data-say]').textContent, $('[data-copy]').dataset.copy, !!$('.fly.flying')]); $('[data-copy]').remove();
+  }
+  window.standInFails = 'lost'; $('#fly [data-start]').click(); await wait(1); out.lost_early = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent, !!$('[data-copy]')];
+  Explorer.TABS.fly($('#fly'));
+  window.standInFails = null; $('#fly [data-start]').click();
+  for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
+  if (!$('.fly.flying')) throw new Error($('#fly').textContent);
+  const flight = $('.fly').viewer, sim = window.standIn;
+  out.level = sim.level;
+  out.files = Object.fromEntries([...sim.files].map(([k, v]) => [k, v.length]));
+  key('Enter'); await frames(3); key('ArrowRight'); key('ArrowDown'); await wait(1); out.keys = sim.sticks.slice(); key('ArrowRight', 'keyup'); key('ArrowDown', 'keyup'); await wait(1); out.let_go = sim.sticks.slice();
+  out.instruments = $('.pfd .line').textContent;
+  sim.slow = true; await wait(1); out.slow = $('.slow').textContent; $('.slow button').click(); await wait(1); out.slow_again = !!$('.slow');
+  flight.sheet('options'); out.picture = $('[data-now]').textContent; $('[data-picture=medium]').click(); out.own = [sim.own, JSON.parse(localStorage.getItem('feather-sim.prefs')).picture]; $('[data-picture=""]').click(); flight.shut(); flight.pause(false);
+
+  // The keys are the flight's again once a panel is closed; the stall lesson brings its own help and its diagram; in the hand there is no speed
+  $('.bar [data-sheet=options]').focus(); flight.sheet('options'); flight.shut(); flight.pause(false); out.focus = document.activeElement === flight.stage;
+  flight.teach('stall'); await frames(20); out.stall = [flight.helped, flight.prefs.help, $('.tell').textContent]; key('Enter'); await frames(20); out.span = !!flight.t.span; flight.act('leave'); out.left = flight.helped; key('Enter'); await frames(3);
+
+  // A transmitter that no one has set up: axis 2 turns, axis 0 (its other way round) is the elevator, axis 3 the throttle
+  const axes = [0.1, 0, 0, -0.9], pad = { id: 'Transmitter (Vendor: 1)', connected: true, mapping: '', axes, buttons: [] };
+  navigator.getGamepads = () => [pad];
+  await frames(3); out.unknown = sim.sticks.slice();
+  flight.sheet('controls'); $('[data-setup]').click();
+  const move = async (k, v, rest) => { axes[k] = v; await wait(1.2); if (rest != null) { axes[k] = rest; await wait(1.2); } };
+  await wait(2.4); await move(0, -0.8, 0.1); await move(2, 1, 0); await move(3, 0.9, -0.9); await wait(0.5);
+  for (const [k, v] of [[0, 0.9], [2, -1], [3, 0.9], [3, -0.9]]) await move(k, v); axes[0] = 0.1; axes[2] = 0; await frames(3);
+  out.asked = $('.sheet .hint') && $('.sheet .hint').textContent;
+  $('[data-ready]').click(); flight.shut(); flight.pause(false);
+  axes[0] = -0.8; axes[2] = -1; axes[3] = 0; await frames(4); out.pad = sim.sticks.slice();
+  axes[0] = 0.1; axes[2] = 0; axes[3] = -0.9; await frames(4); out.pad_rest = sim.sticks.slice();
+  out.saved = Object.keys(JSON.parse(localStorage.getItem('feather-sim.devices')));
+
+  flight.teach('glide'); await frames(2); out.lesson = $('.tell').textContent; key('Enter'); sim.low = true; await wait(6); out.judged = $('.middle').textContent;
+  flight.sheet('debrief'); out.debrief = $('.sheet').textContent; flight.shut();
+  key('m'); out.full = $('.fly').classList.contains('full'); key('Escape'); out.left_full = $('.fly').classList.contains('full');
+  sim.lost = true; await wait(1.5); out.lost = [$('#fly [data-say]').textContent, $('#fly [data-start]').textContent];
+  sessionStorage.setItem('so far', JSON.stringify(out)); $('#fly [data-start]').click(); // It loads the page again, and starts by itself
+  await new Promise(() => {});
+}
+async function left(out) {
+  for (let k = 0; k < 200 && !$('.fly.flying'); k++) await wait(0.05);
+  const flight = $('.fly').viewer, sim = window.standIn;
+  out.simpler = sim.level; out.once = localStorage.getItem('feather-sim.once');
+  key('Enter'); await frames(3);
+  const drawn = sim.drawn;
+  document.querySelector('[role=tab][aria-controls=summary]').click(); await wait(1); out.away = sim.drawn - drawn < 5 && flight.paused;
+  await wait(61); out.freed = sim.freed; out.again = !!$('#fly [data-start]');
+  return out;
+}
+const soFar = JSON.parse(sessionStorage.getItem('so far'));
+(soFar ? left(soFar) : fly()).catch(e => ({ error: String(e && e.stack || e) })).then(out => { document.body.append(Object.assign(document.createElement('pre'), { id: 'found', textContent: JSON.stringify(out) })); });
+"""
+
+
+def test_the_tab_fly(tmp_path, monkeypatch):
+    """The tab in a browser, on a stand-in for the module: nothing loads before Start; keys and a transmitter that is set up here move
+    the sticks; a lesson is judged; and a tab that is left stands still, then frees the graphics card."""
+    import subprocess
+
+    import make_renders
+
+    pytest.importorskip("plotly")
+    try:
+        browser = make_renders.browser()
+    except SystemExit:
+        pytest.skip("No Chromium here")
+    monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "sim"))
+    (tmp_path / "analysis").mkdir()
+    V = [2.1, 2.4, 2.8, 3.5, 4.5]
+    data = _page_data()
+    data["designs"]["x"]["polar"] = dict(speed=V, sink_rate=[0.23, 0.18, 0.2, 0.31, 0.6], LD=[9, 13, 14, 11, 7.5], CL=[0.98, 0.76, 0.55, 0.35, 0.21], elevator=[4, 5, 6, 6, 7])
+    (tmp_path / "analysis" / "page.json").write_text(json.dumps(data))
+    page = make_package.write_page(tmp_path)
+    card = "<script>Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => ({ info: { vendor: 'nvidia' }, limits: { maxTextureDimension2D: 16384 }, __proto__: GPUAdapter.prototype }) } });" \
+           "window.GPUAdapter = class { async requestDevice() { let lose; return { lost: new Promise(done => { lose = done; }), lose }; } };" \
+           "window.requestAnimationFrame = f => setTimeout(() => f(performance.now()), 16); window.cancelAnimationFrame = clearTimeout;</script>"  # (The browser draws nothing in virtual time)
+    page.write_text(page.read_text().replace("<head>", "<head>" + card).replace("</body>", f"<script>{FLY}</script></body>"))
+    run = subprocess.run([browser, "--headless", "--no-sandbox", "--enable-unsafe-swiftshader", f"--user-data-dir={tmp_path}/profile", "--window-size=1400,900", "--virtual-time-budget=200000", "--dump-dom", page.as_uri()],
+                         capture_output=True, text=True, timeout=300)
+    found = re.search(r'<pre id="found">(.*?)</pre>', run.stdout, re.S)
+    assert found, run.stderr[-2000:]
+    seen = json.loads(html.unescape(found[1]))
+    assert "error" not in seen, seen["error"]
+    assert not seen["before"]["loaded"] and "MB" in seen["before"]["says"]
+    assert seen["files"] == {"world-a.bin": 7, "far/b.bin": 2560}  # The module's own bytes are gone from it
+    for (says, error, flying), what in zip(seen["fails"], ("Validation Error", "one color")):
+        assert "Edge may work" in says and "Chrome " in says and what in error and "Mozilla" in error and not flying
+    assert seen["focus"] and seen["stall"][:2] == [1, 2] and "prevents stalls" in seen["stall"][2] and seen["span"] and seen["left"] == 2
+    assert "graphics driver stopped" in seen["lost_early"][0] and seen["lost_early"][1:] == ["Reload the page", False]
+    assert "settings are kept" in seen["lost"][0] and seen["lost"][1] == "Reload the page" and seen["simpler"] == "medium" and seen["once"] == "{}"
+    assert seen["level"] == ""  # No level of the visitor's own: the module finds one
+    assert "plug it in" in seen["slow"] and not seen["slow_again"]  # Said once
+    assert "1200 × 700" in seen["picture"] and "nvidia" in seen["picture"] and seen["own"] == ["medium", "medium"]
+    assert seen["keys"][:2] == [1, 1] and seen["let_go"][:2] == [0, 0]
+    assert "launch" in seen["instruments"] and "battery" in seen["instruments"]
+    assert seen["unknown"][:2] == [0, 0] and "Move every stick" in seen["asked"]
+    assert seen["pad"] == pytest.approx([1, -1, 0.5], abs=0.03) and seen["pad_rest"] == pytest.approx([0, 0, 0], abs=0.03)
+    assert seen["saved"] == ["Transmitter (Vendor: 1)"]
+    assert "First glide" in seen["lesson"] and "Glided" in seen["judged"] and "asked: at least 14 m" in seen["judged"]
+    assert "Mean airspeed" in seen["debrief"] and seen["full"] and not seen["left_full"]
+    assert seen["away"] and seen["freed"] and seen["again"]
+
+
 def _page_data():
     """The least that a page.json has."""
     x = dict(name="x", note="</script>", package=dict(what_if=[["Drag of the wing’s airfoils, +20%", "", 0.25, 2.0, None]]), params=dict(folding_propeller=True), geometry=dict(wing=[dict(le=[0, 0.75, 0])]),
@@ -214,7 +363,8 @@ def test_the_view_full_screen(window):
     assert left["camera"][:2] == pytest.approx(folded["camera"][:2]) and left["camera"][:2] != pytest.approx(page["camera"][:2])  # Seen from where it was turned to
 
 
-def test_page_is_one_offline_file(tmp_path):
+def test_page_is_one_offline_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "sim", built=False))
     (tmp_path / "analysis").mkdir()
     (tmp_path / "cut").mkdir()
     (tmp_path / "cut" / "mat 1.svg").write_text("<svg/>")
@@ -245,6 +395,7 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
 
     image = pytest.importorskip("PIL.Image")
     pytest.importorskip("plotly")
+    monkeypatch.setattr(make_package, "SIMULATOR", _simulator(tmp_path / "sim", built=False))
     package = tmp_path / "x"
     for path, text in {"cad/assembly.step": "ISO", "cad/parts/rib/rib_00.step": "ISO", "cad/masses.txt": "", "analysis/avl/x.avl": "", "analysis/page.json": json.dumps(_page_data()),
                        "README.txt": f"from {Path.home()}/x.json"}.items():
@@ -261,7 +412,7 @@ def test_the_site_of_a_package(tmp_path, monkeypatch):
         html = z.read("feather/index.html").decode()
     assert names == {f"feather/{q}" for q in ("README.txt", "index.html", "feather.jpg", "cad/assembly.zip", "cad/parts.zip", "cad/masses.txt", "analysis/avl.zip", "analysis/page.json", "drawings/sheet_01.png")}
     assert '"picture":{"src":"feather.jpg","width":160,"height":70}' in html and '"zip":"feather.zip"' in html and '"cad/parts.zip"' in html
-    assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "x"]
+    assert (package / "cad" / "assembly.step").exists() and sorted(q.name for q in tmp_path.iterdir()) == ["feather.zip", "sim", "x"]
 
 
 def test_other_wings_come_from_their_files(tmp_path):

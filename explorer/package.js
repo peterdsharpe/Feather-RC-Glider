@@ -233,7 +233,7 @@
     ok(maneuvering) ? ['Full up elevator', `${ok(get(pk, 'never', 'gentle')) ? `only below ${f(pk.never.gentle, 1)} m/s, where the nose’s sheet starts to buckle; never above ${f(maneuvering, 1)}, where it can break the wing` : `only below ${f(maneuvering, 1)} m/s: faster, it can overload the wing`} (${tabLink('strength', 'Structure')})`] : null,
     ok(K.stall) ? ['Stall', `at ${f(K.stall, 1)} m/s${turnStall ? `, and at ${f(turnStall.speed, 1)} in a ${f(L.turn_bank_angle, 0)}° turn, the ${turnStall.half} wing first` : ''}. ${get(pk, 'low_lift', 'stall') > K.stall ? `It may come as early as ${f(pk.low_lift.stall, 1)} (${tabLink('assumptions', 'Assumptions')})` : 'The real one may come at a little more speed'}`] : null,
     ['Balance', `${cg} behind the wing root’s leading edge`],
-    pk.hands_off ? ['Climb', `at 60% throttle: at full power it goes over unless you fly it${pk.hands_off.climb60.wind_4[0] < pk.hands_off.climb60.wind_4[1] / 2 ? ', and in a wind of 4 m/s at 60% too' : ''}`] : null,
+    pk.hands_off ? ['Climb', `at 60% throttle: at full power, the stick let go, it passes its top speed within seconds or goes over${pk.hands_off.climb60.wind_4[0] < pk.hands_off.climb60.wind_4[1] / 2 ? '. In a wind of 4 m/s it needs you at 60% too' : ''}`] : null,
     pk.hands_off ? ['In wind', `trim for ${f(pk.hands_off.fast.speed, 0)} m/s: at least sink, gusts stall it (${tabLink('steady', 'Stability')})`] : slowMotions() ? ['Hands on the sticks', slowMotions()] : null,
     pk.handling && pk.handling.tip <= 1e3 * K.mass ? ['On the ground', `never rest it on a wing tip: its own weight there breaks the outer spar (${tabLink('repairs', 'Repairs')})`] : null,
   ].filter(Boolean);
@@ -290,7 +290,7 @@
       ['Battery', `one ${f(p.battery_capacity / 3.6, 0)} mAh LiPo cell`],
       ['Radio', esc((pk.bom.find(r => r.parts === 'brick') || {}).stock || 'a receiver, a speed controller, and two servos in one')],
       ['Work', `about ${f(allHours, 0)} hours for the wing`],
-    ])}<p>${tabLink('shape', 'See it in 3D')} · ${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')}</p></div></div>`);
+    ])}<p>${tabLink('shape', 'See it in 3D')} · ${pk.simulator ? `${tabLink('fly', 'Fly it')} · ` : ''}${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')}</p></div></div>`);
     if (sizes()) block(el, sizes());
     block(el, `<div class="two"><div><h2>Flying limits</h2>${facts(flyingLimits())}</div><div><h2>Test these first</h2>${facts(testFirst())}<p>${tabLink('assumptions', 'What else could be wrong')}</p></div></div>`);
     if (otherWings()) block(el, otherWings());
@@ -302,7 +302,7 @@
   };
   // Every file, for the Drawings tab. A folder opens as a list only from a disk; on the web its files are in the tab that is about them, or here
   const allFiles = el => {
-    const local = location.protocol === 'file:', about = { cut: 'build', print: 'build', templates: 'build', jig: 'build', hotwire: 'build' };
+    const local = location.protocol === 'file:', about = { cut: 'build', print: 'build', templates: 'build', jig: 'build', hotwire: 'build', 'feather-sim': 'fly' };
     const where = k => (!pk.files[k] || local ? link(k + (pk.files[k] ? '/' : ''), k) : about[k] ? tabLink(about[k], k) : k);
     const listed = k => (local || !pk.files[k] || about[k] || k === 'drawings' ? '' : `<br>${files(k).map(q => link(q, `${q.slice(k.length + 1)}${pk.large[q] ? ` (${size(pk.large[q])})` : ''}`)).join(' · ')}`);
     block(el, `<h2>All files</h2>${pk.zip ? `<p><a href="${REPOSITORY}/releases/latest/download/${pk.zip}">All of it as one zip</a>, about ${size(Object.values(pk.bytes).reduce((a, n) => a + n, 0))} unzipped, with this page.</p>` : ''}${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([where(k), words(esc(v) + listed(k)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : ''])))}`);

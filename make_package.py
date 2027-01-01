@@ -16,6 +16,7 @@ replaced once the new one is complete):
     jig/                    the building jig's parts, printed/ and others
     hotwire/                each foam core's cuts (constructions with foam only)
     cad/                    assembly.step, parts/ (each flown part), and masses.txt (the CAD's masses against the model's)
+    feather-sim/            the flight simulator of the tab Fly, if it has been built (sim/build.sh)
     analysis/               the numbers behind the page: the design's own two files, page.json (all that the page draws),
                             tables as CSV, and avl/ (AVL and XFLR5 files)
 
@@ -26,15 +27,18 @@ from the analysis/page.json of a package already made, for work on the page itse
 
 import copy
 import argparse
+import base64
 import contextlib
 import csv
 import dataclasses
 import functools
+import hashlib
 import json
 import re
 import shutil
 import tempfile
 import time
+from html import escape
 from pathlib import Path
 from urllib.parse import quote
 
@@ -796,6 +800,9 @@ def other_wings(paths: list, note: str = "") -> dict:
 ##### The folder
 
 
+SIMULATOR = Path(__file__).parent / "sim"
+SIMULATOR_PAGE = ("controls", "instruments", "sound", "lessons", "flight", "sheets")  # Of sim/page, in the order they need one another
+SCRIPT_BYTES = 6_000_000  # The most that one of its scripts carries: the page tells how far it is after each
 FOLDERS = {
     "index.html": "the design on one page: open this first",
     "bill-of-materials.csv": "every part, with what to buy or cut it from",
@@ -806,6 +813,7 @@ FOLDERS = {
     "jig": "the building jig's parts (printed/: STL)",
     "hotwire": "the foam cores' cuts (CSV)",
     "cad": "the airplane (assembly) and each flown part (parts), as STEP, and masses.txt (the CAD's masses against the model's)",
+    "feather-sim": "the flight simulator of the page's tab Fly",
     "analysis": "the numbers behind the page (JSON, CSV), the design's own two files, and avl (AVL and XFLR5)",
 }
 
@@ -862,12 +870,44 @@ def introduction(d: dict) -> str:
 
 def _head(title: str, about: str) -> str:
     """The page's title, its icon, and what a shared link shows (addresses in full, as those readers want them)."""
-    from html import escape
-
     icon = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M1 13l15-5 15 5v4l-15-2-15 2zM15 4h2v22h-2zM10 25h12v3H10z' fill='#0b66a8'/></svg>"
     tags = {"og:type": "website", "og:url": SITE, "og:title": title, "og:description": about, "og:image": SITE + PICTURE, "og:image:alt": "The airplane, drawn from its CAD", "twitter:card": "summary_large_image"}
     return "\n".join([f"<title>{escape(title)}</title>", f'<meta name="description" content="{escape(about)}">', '<meta name="author" content="Peter Sharpe">',
                       *(f'<meta property="{k}" content="{escape(v)}">' for k, v in tags.items()), f'<link rel="icon" href="data:image/svg+xml,{quote(icon)}">'])
+
+
+def simulator(out: Path) -> dict | None:
+    """The flight simulator (sim/README.md) as out/feather-sim: the module and each of its files as a script that carries it as text, since a
+    page opened from a folder may not fetch. Gives what the page has to know of them; None where the simulator has not been built."""
+    module = SIMULATOR / "dist"
+    if not (module / "app.js").exists():
+        return None
+    folder = out / "feather-sim"
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir()
+    page = "".join((SIMULATOR / "page" / f"{name}.js").read_text() for name in SIMULATOR_PAGE)
+    # A module of its own to each start, so that a flight that ended leaves no memory behind
+    (folder / "page.js").write_text(f"window.featherModule = () => {{\n{(module / 'app.js').read_text()}\nreturn wasm_bindgen;\n}};\n{page}")
+    assets = SIMULATOR / "assets"
+    names = [str(p.relative_to(assets)) for p in sorted(assets.rglob("*")) if p.is_file() and not p.name.startswith(".")] if assets.is_dir() else []
+    parts, whole = [["page", (folder / "page.js").stat().st_size, 1]], hashlib.sha256((folder / "page.js").read_bytes())
+    for name, path in [("app.wasm", module / "app_bg.wasm"), *((n, assets / n) for n in names)]:
+        data = path.read_bytes()
+        whole.update(data)
+        pieces = [data[k : k + SCRIPT_BYTES] for k in range(0, len(data), SCRIPT_BYTES)] or [b""]
+        for k, piece in enumerate(pieces):
+            script = folder / (f"{name}.{k}.js" if len(pieces) > 1 else f"{name}.js")
+            script.parent.mkdir(parents=True, exist_ok=True)
+            script.write_text(f"FEATHER_SIM.put({json.dumps(name)},{k},\"{base64.b64encode(piece).decode()}\")")
+        parts.append([name, len(data), len(pieces)])
+    about = dict(parts=parts, bytes=sum(p[1] for p in parts), version=whole.hexdigest()[:12])
+    still, credits = SIMULATOR / "page" / "still.jpg", SIMULATOR / "CREDITS.md"
+    if still.exists():
+        shutil.copy(still, folder / still.name)
+        about["still"] = still.name
+    if credits.exists():  # Its paragraphs, whose first words are bold
+        about["credits"] = [re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", escape(line)) for line in credits.read_text().splitlines() if line and not line.startswith("#")]
+    return about
 
 
 def write_page(out: Path) -> Path:
@@ -885,6 +925,7 @@ def write_page(out: Path) -> Path:
     d["package"]["folders"] = {k: v for k, v in FOLDERS.items() if (out / k).exists() or k == "index.html"}
     d["package"]["bytes"] = {k: sum((out / f).stat().st_size for f in names) for k, names in files.items()}
     d["package"]["large"] = {f: n for names in files.values() for f in names if (n := (out / f).stat().st_size) > 1e6}
+    d["package"]["simulator"] = simulator(out)
     d["package"]["pull_up"] = pull_up(d)
     if names := unnamed(d):
         raise SystemExit(f"The page has no words for {', '.join(names)}: add them to LIMIT in explorer/package.js or MEMBERS in explorer/app.js")
@@ -901,7 +942,8 @@ def write_page(out: Path) -> Path:
         "/*VIEWER*/": (explorer.SOURCE / "viewer.js").read_text(),
         "/*DATA*/": "window.FEATHER = " + json.dumps(data, allow_nan=False, separators=(",", ":")).replace("</", "<\\/") + ";",
         "/*APP*/": (explorer.SOURCE / "app.js").read_text(),
-        "/*PACKAGE*/": (explorer.SOURCE / "package.js").read_text(),
+        "/*PACKAGE*/": (explorer.SOURCE / "package.js").read_text() + "</script>\n<script>" + (SIMULATOR / "page" / "fly.js").read_text(),
+        "/*FLY*/": (SIMULATOR / "page" / "page.css").read_text(),
     }.items():
         html = html.replace(mark, text)
     (out / "index.html").write_text(html)

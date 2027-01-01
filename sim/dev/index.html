@@ -1,0 +1,32 @@
+<!doctype html><meta charset="utf-8"><title>Feather simulator, bare</title>
+<style>html, body { margin: 0; height: 100%; background: #000; overflow: hidden; } canvas { display: block; width: 100vw; height: 100vh; }</style>
+<canvas id="view"></canvas>
+<script src="/dist/app.js"></script>
+<script type="module">
+// The module alone, without the page's instruments: for looking at the world. ?level=low: made for a small GPU.
+const canvas = document.getElementById('view'), query = new URLSearchParams(location.search);
+canvas.width = innerWidth; canvas.height = innerHeight;
+if (query.has('least')) { // As on a graphics card that gives only what WebGPU promises
+  const ask = GPUAdapter.prototype.requestDevice;
+  GPUAdapter.prototype.requestDevice = function () { return ask.call(this); };
+}
+try {
+  const list = await fetch('/assets/list.json').then(r => (r.ok ? r.json() : [])).catch(() => []);
+  const load = async name => {
+    const answer = await fetch('/assets/' + name);
+    if (/\.(jpg|png|webp|avif)$/.test(name)) return createImageBitmap(await answer.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+    const body = name.endsWith('.gz') ? answer.body.pipeThrough(new DecompressionStream('gzip')) : answer.body;
+    return new Uint8Array(await new Response(body).arrayBuffer());
+  };
+  const files = new Map(await Promise.all(list.map(async name => [name.replace(/\.gz$/, ''), await load(name)])));
+  await wasm_bindgen({ module_or_path: '/dist/app_bg.wasm' });
+  const { Simulator } = wasm_bindgen;
+  window.told = [];
+  window.sim = await Simulator.create(canvas, files, 1, query.get('level') ?? 'high', false, share => told.push([Math.round(performance.now()), share]));
+  sim.set_quality(query.get('level') ?? 'high', 1); // This, whatever it takes
+  window.names = Simulator.telemetry_names().split(' ');
+  window.read = () => Object.fromEntries([...sim.telemetry()].map((v, i) => [names[i], v]));
+  if (!query.has('still')) { const go = t => { sim.frame(t); requestAnimationFrame(go); }; requestAnimationFrame(go); }
+  window.ready = true;
+} catch (e) { window.failed = String(e && e.stack || e); console.error(e); }
+</script>
