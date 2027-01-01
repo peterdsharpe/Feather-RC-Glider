@@ -1,7 +1,7 @@
 """
 The simulator's flights against the design's own model, as tables for `sim/flight/VALIDATION.md` and a picture:
 
-    /path/to/svg.sh 'python -W ignore sim/tables/reference.py .scratch/reference.json'              # the design's, on the cluster
+    python -W ignore sim/tables/reference.py .scratch/reference.json                                 # the design's: its head says what it needs
     FLIGHTS=$PWD/.scratch/flights.json cargo test -p flight flights -- --ignored                    # the simulator's, from sim/
     python sim/tables/check.py .scratch/flights.json .scratch/reference.json build/feather/analysis .scratch/check.jpg
 
@@ -72,7 +72,10 @@ def main(flights, reference, package, picture):
     print("\n| Bank [deg] | Speed [m/s]: design | simulator | Sink: design | simulator | | Elevator, rudder, sideslip [deg]: design | simulator |\n|---|---|---|---|---|---|---|---|")
     for t, m in zip(turns, f["turns"]):
         # At the design's speed, or else at the nearest where one is found; the least sink of those
-        found = m["at"] or min((q for q in m["near"] if q), key=lambda q: abs(q[0]["speed"] - t["speed_m_s"]))
+        found = m["at"] or min((q for q in m["near"] if q), key=lambda q: abs(q[0]["speed"] - t["speed_m_s"]), default=None)
+        if not found:
+            print(f"| {t['bank_deg']:.0f} | {t['speed_m_s']:.2f} | no steady turn found |")
+            continue
         near, sink = found[0], found[0]["sink"]
         print(f"| {t['bank_deg']:.0f} | {t['speed_m_s']:.2f} | {near['speed']:.2f} | {t['sink_rate_m_s']:.3f} | {sink:.3f} | {100 * (sink / t['sink_rate_m_s'] - 1):+.1f}% | {t['elevator_deg']:.1f}, {t['rudder_deg']:.1f}, "
               f"{t['sideslip_deg']:.1f} | {near['elevator']:.1f}, {near['rudder']:.1f}, {near['beta']:.1f} |")

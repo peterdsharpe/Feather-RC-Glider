@@ -1,7 +1,7 @@
 """Pictures of the tab Fly as a visitor has it, on this machine's GPU (dev/chrome.py): the page of a design package with the simulator in it
 (make_package.py, --page-only for a change of sim/page or of the module).
 
-    /home/psharpe/gh/aerozoo-talk/.venv/bin/python sim/dev/tab.py build/feather [--size 1280x720] [--dark] [--full] [--phone] [--file] 'JS' out.jpg ['JS' out.jpg ...]
+    python sim/dev/tab.py build/feather [--size 1280x720] [--dark] [--full] [--phone] [--file] 'JS' out.jpg ['JS' out.jpg ...]
 
 starts the simulator, then runs each script (`flight` is the page's; it may await) and takes a picture after half a second."""
 import argparse, os, sys

@@ -1,7 +1,7 @@
 """
 The airplane as the simulator flies it, from the design: `sim/assets/flight-tables.bin.gz`.
 
-    /path/to/svg.sh -c 8 -m 16G 'python -W ignore sim/tables/aero.py .scratch/flight-tables.bin.gz' && mv .scratch/flight-tables.bin.gz sim/assets/
+    python -W ignore sim/tables/aero.py .scratch/flight-tables.bin.gz && mv .scratch/flight-tables.bin.gz sim/assets/   # Some minutes, on 8 cores with 16 GB
 
 Everything comes from `designs/feather.json`, its `.performance.json` and `feather`'s models: the sections that the air sees, by NeuralFoil
 (turbulent under the wing behind the spar), over the full circle; the masses and stiffnesses; the pod, by its outline; the motor, the cell and

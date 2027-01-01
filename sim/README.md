@@ -17,7 +17,7 @@ WebGPU. Rust, compiled to WebAssembly.
 ```bash
 sim/build.sh fast      # seconds: for looking at a change. Without "fast": for publishing
 cargo test --workspace # from sim/: the flight's checks, and every shader parsed and validated
-PY=/home/psharpe/gh/aerozoo-talk/.venv/bin/python # Any with playwright
+PY=python # One that has playwright
 $PY sim/dev/shot.py out.jpg --view chase --weather '{"hour": 18}' --fly 5
 # The tab, in the page of a design package that is there already: build/feather/index.html opens from its folder, without a server
 sim/build.sh && uv run --extra explorer python make_package.py designs/feather.json build/feather --page-only

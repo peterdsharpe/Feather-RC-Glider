@@ -1,6 +1,6 @@
 """The mean wind over the valley, for `sim/flight/src/air/`: `air-wind.bin.gz`.
 
-    ../.scratch/svg.sh -c 72 -m 80G -t 2:00:00 'bash sim/world/wind.sh'     # On the cluster: the terrain, then all twelve cases at once
+    bash sim/world/wind.sh                                                 # The terrain, then all twelve cases at once: two hours on 72 cores with 80 GB
     python sim/world/wind.py pack                                          # Here: .scratch/wind/*.npz into assets/air-wind.bin.gz
 
 It solves the Reynolds-averaged equations of incompressible flow over swissALTI3D's terrain, 9.6 x 9.6 km at 60 m and from the

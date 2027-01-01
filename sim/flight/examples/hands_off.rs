@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use flight::air::{Atmosphere, StillAir};
 use flight::airplane::{self, ELEVATOR_THROW, RUDDER_THROW, Steady, held};
-use flight::{Air, Airplane, Controls, FlatGround, Telemetry, Weather};
+use flight::{Air, Airplane, Controls, FlatGround, Launch, Telemetry, Weather};
 use glam::DVec3;
 use serde_json::{Value, json};
 
@@ -19,7 +19,8 @@ const RATE: f64 = 20.0;
 const MODES_RATE: f64 = 240.0;
 /// The speed of the best climb at 60% throttle, over that at full: 3.47 m/s to 4.05 by the first design's model.
 const GENTLE: f64 = 0.86;
-const SEEDS: u64 = 8;
+/// Winds of one strength: three at each eighth of the circle. (With eight in all, a change of the servo's give by a hundredth of a degree moved a count from 8 to 5.)
+const SEEDS: u64 = 24;
 const CALM: StillAir = StillAir { elevation: 0.0 };
 
 struct State {
@@ -158,14 +159,14 @@ fn main() {
             jobs.push(Box::new(move || (format!("{}/wind {wind}/{seed}", s.name), strays(&in_wind(a, controls, wind, seed, at), &in_trim, turning))));
         }
     }
-    // The throttle set to 60% at once in the faster glide, the stick let go, with more and more of a mix to the elevator [deg, trailing edges down]: the glide's trim right, a
-    // degree and a half off either way, in wind, and with a pilot who keeps the heading by the rudder alone
+    // The throttle set to 60% at once in the faster glide, the stick let go, with more and more of a mix to the elevator [deg, trailing edges down]: the glide's trim right,
+    // or three and a half off either way; in wind; and with a pilot who keeps the heading by the rudder alone
     if let Some((_, glide, a)) = &states[1].trim {
         let at = DVec3::Z * states[1].from;
         let in_trim = a.telemetry(&CALM, &FlatGround);
         for mix in (0..=12).map(|k| k as f64 / 2.0) {
             let with = move |off: f64| Controls { elevator: glide.elevator - (mix + off).to_radians() / ELEVATOR_THROW, throttle: 0.6, ..*glide };
-            for off in [-1.5, 0.0, 1.5] {
+            for off in [-3.5, 0.0, 3.5] {
                 jobs.push(Box::new(move || (format!("mix/{mix}/{off}"), strays(&fly(a.taken_to(at, [0.0; 3], &CALM, 0.0), &with(off), &CALM, MINUTE, RATE), &in_trim, 0.0))));
             }
             jobs.push(Box::new(move || {
@@ -184,6 +185,12 @@ fn main() {
                 }
                 (format!("mix/{mix}/straight"), strays(&flight, &in_trim, 0.0))
             }));
+            if let Some((_, _, climbing)) = &states[3].trim { // From the climb, whose cell is at its mean voltage: once it has settled
+                jobs.push(Box::new(move || {
+                    let flight = fly(climbing.taken_to(at, [0.0; 3], &CALM, 0.0), &with(0.0), &CALM, 1.5 * MINUTE, RATE);
+                    (format!("mix/{mix}/half empty"), strays(&flight[flight.len() / 3..], &in_trim, 0.0))
+                }));
+            }
             for seed in 0..SEEDS {
                 jobs.push(Box::new(move || (format!("mix/{mix}/wind 2/{seed}"), strays(&in_wind(a, &with(0.0), 2.0, seed, at), &in_trim, 0.0))));
             }
@@ -213,5 +220,15 @@ fn main() {
         json!({"speed": t.speed, "sink": t.sink, "bank": t.bank.to_degrees(), "pitch": shown.pitch, "alpha": t.alpha.to_degrees(), "beta": t.beta.to_degrees(),
             "elevator": t.elevator.to_degrees(), "rudder": t.rudder.to_degrees(), "stick": c.elevator, "stalled": shown.stalled_left + shown.stalled_right, "CL": t.cl})
     }))).collect();
-    println!("{}", json!({"trims": trims, "flights": *out.lock().expect("all jobs are done")}));
+    // The first power, from the hand: 45% with the motor running as it leaves the hand, mixed by 1 deg at 60%, for glide trims about 3 m/s
+    let first: Vec<_> = [2.7, 3.0, 3.3, 3.5].into_iter().filter_map(|v| held(SEA_LEVEL, v, 0.0, 0.0)).flat_map(|(_, c, _)| [0f64, 5.0].map(|up| {
+        let mut a = Airplane::launched(Launch { height: 1.8, speed: 3.0, pitch: up.to_radians(), ..Default::default() }, &FlatGround, &CALM, 0.0);
+        a.ordinary = true;
+        let flight = fly(a, &Controls { elevator: c.elevator - 0.75f64.to_radians() / ELEVATOR_THROW, rudder: 0.0, throttle: 0.45 }, &CALM, 20.0, RATE);
+        let over = |f: fn(&Telemetry) -> f32, most: bool| flight.iter().skip(1).map(f).fold(if most { f32::MIN } else { f32::MAX }, if most { f32::max } else { f32::min });
+        json!({"lowest": over(|t| t.height, false), "peak": over(|t| t.pitch, true), "slowest": over(|t| t.airspeed, false), "fastest": over(|t| t.airspeed, true), "rise": flight.last().map(|t| t.height - 1.8), "down": flight.last().is_some_and(is_down)})
+    })).collect();
+    // The elevator that trims 60% throttle, over speed [m/s, deg]: with more than its most, no steady flight is left
+    let powered: Vec<_> = (0..16).filter_map(|k| held(SEA_LEVEL, 2.6 + 0.2 * k as f64, 0.0, 0.6)).map(|(s, _, _)| [s.speed, s.elevator.to_degrees()]).collect();
+    println!("{}", json!({"trims": trims, "powered": powered, "first": first, "flights": *out.lock().expect("all jobs are done")}));
 }
