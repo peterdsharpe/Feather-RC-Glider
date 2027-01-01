@@ -86,9 +86,9 @@ folding_propeller_x = -0.5e-3  # Of the whole of HyperFlight's, folded: 2.4 g of
 folding_propeller_drag_area = 0.6e-4
 # Of the pod, what AeroBuildup's smooth body leaves out: the air drawn through it to cool the motor and the ESC, which enters at the
 # spinner's holes and leaves at the pushrods' notch (some 0.3 cm^2 of stream, stopped inside: up to twice that in drag, but at a
-# third of the airspeed, 0.2 cm^2), and the receiver's 30 mm of antenna, 0.5 mm thick, trailing at 45 deg (0.1 cm^2). An estimate. Until
-# 2026-12-30 1.2 cm^2, for a motor and a brick in the open: the one now runs inside the spinner, the other inside the shell.
-pod_excrescence_drag_area = 0.3e-4  # m^2
+# third of the airspeed, 0.2 cm^2). An estimate. Until 2026-12-30 1.2 cm^2, for a motor and a brick in the open: the one now runs inside the spinner, the other inside the shell;
+# and until 2027-01-01 0.1 more for the receiver's antenna, which now lies inside the shell.
+pod_excrescence_drag_area = 0.2e-4  # m^2
 # For the propeller's stream (`propulsion.stream_drag`): the smooth pod's and boom's friction, as AeroBuildup has it on wing A in the climb, and its root
 # section's profile drag there by NeuralFoil (cl 0.9)
 pod_friction_drag_area = 1.7e-4  # m^2
@@ -204,17 +204,18 @@ linkages_mass = 1.0e-3  # As built in 2023: two lines, their guides and horns
 # On the designs of `feather.constructions`: two 0.7 mm carbon pushrods (0.9 g), their wire ends, guides and horns, as feather/cad/tail.py
 # has them, 1.7 g with 7 guides (1.45 until 2026-12-30), and their glue
 pushrods_mass = 1.75e-3
-# The motor's plate and mount (PETG), the brick's tray, the cell's shelf and the wing's mount (LW-PLA): 5.2 g as solid prints of feather/cad for the 2023
+# The motor's plate and mount (PETG), the brick's tray, the cell's shelf and the wing's mount (LW-PLA): 4.15 g as solid prints of feather/cad for the 2023
 # design, and the wires. 2023 estimate: 7 g.
-pod_mass = 6.3e-3
-# Of that, the wires: 0.85 g of them and of connectors (estimated in 2023), and 0.25 more for the plug that the cells are sold with, 0.34 in place of the brick's own
-pod_wires_mass = 1.1e-3
+pod_mass = 4.55e-3
+# Of that, the wires: the plug that the cells are sold with, 0.34 g, soldered on in place of the brick's own, and solder and shrink tube on its two joints. The motor's three leads are in `motor_mass`, the brick's lead in
+# `brick_mass`, the cell's in the cell's (until 2027-01-01 0.85 g stood here for them once more)
+pod_wires_mass = 0.40e-3
 # On the designs of `feather.constructions`, what their mounts weigh over those: the pylon (2.06 g) and the block in the wing (0.60) for the 2023
 # saddle (1.83); and what the shell has besides its wall: its lips, the tongues, the pads (feather/cad on the 1.49 m wing A)
-mounts_growth_mass, pod_shell_fittings_mass = 0.82e-3, 0.33e-3
-# Where those are (feather/cad on wing A): the pylon and the block in the wing stay with the wing, so far ahead of its spar; the motor's plate and mount (1.80), the
-# brick's tray (0.81), the cell's shelf (0.76) and the wires (1.10) go with the pod, so far behind x_nose and over the boom's axis
-wing_mount_mass, wing_mount_x_spar, pod_mounts_x, pod_mounts_z = 2.66e-3, -17.1e-3, 37.2e-3, 9.9e-3
+mounts_growth_mass, pod_shell_fittings_mass = 0.82e-3, 0.24e-3
+# Where those are (feather/cad on wing A): the pylon and the block in the wing stay with the wing, so far ahead of its spar; the motor's plate and mount (1.40), the
+# brick's tray (0.42), the cell's shelf (0.50) and the wires (0.40) go with the pod, so far behind x_nose and over the boom's axis
+wing_mount_mass, wing_mount_x_spar, pod_mounts_x, pod_mounts_z = 2.66e-3, -17.1e-3, 31.8e-3, 8.2e-3
 wing_pylon_tail = 36.0e-3  # From the spar to the pylon's rear end, which holds the boom (judged: its sides close at 10 to 15 deg)
 pod_slot_wall = 0.8e-3  # Of the pod's printed sleeves, sockets and trays: two lines
 motor_plate_thickness = 1.5e-3  # Of the motor's plate, in PETG (judged; 0.8 mm of PLA in 2023)
@@ -249,7 +250,7 @@ wing_joint_mass = dict(
 airframe_extras_mass = 1.1e-3  # An estimate, on the designs before `feather.constructions`
 # On those, what the CAD draws: the wing's two nylon screws with their inserts, at the pylon; and the cell's hook and loop, the hatch's tape, the glass on the belly, the plate's and the shell's
 # screws, so far behind x_nose and over the boom's axis. And the glue that holds the boom in the motor's mount, in the pylon and in the tail's adapter, a third each (judged)
-wing_screws_mass, pod_fastenings_mass, pod_fastenings_x, pod_fastenings_z, boom_glue_mass = 0.45e-3, 0.50e-3, 40.2e-3, 10.2e-3, 0.5e-3
+wing_screws_mass, pod_fastenings_mass, pod_fastenings_x, pod_fastenings_z, boom_glue_mass = 0.45e-3, 0.48e-3, 39.4e-3, 7.9e-3, 0.5e-3
 # - Clear tape where the airplane touches the ground (0.05 mm of polypropylene with its adhesive, as the hinges'), on what a
 #   landing wears: [mm] under the tail adapter, and at the tips' rear corners, both together. The pod's belly has its glass (feather/cad/pod.py)
 wear_tape = dict(tail=(20.0, 45.0), tips=(60.0, 15.0))  # (judged)

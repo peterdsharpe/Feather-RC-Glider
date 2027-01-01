@@ -224,7 +224,7 @@ def body(params, design):
     exposed = hw.exposed_drag_areas if dsn.is_2026_construction(params) else {}
     x_wing, x_tail = 0.35 * params["wing_chords"][0], params["x_tail"]
     item("folded propeller", params["x_nose"], hw.folding_propeller_drag_area if params["folding_propeller"] else hw.propeller_drag_area, folds=True)
-    item("cooling air and antenna", params["x_nose"] + 0.05, hw.pod_excrescence_drag_area)
+    item("cooling air", params["x_nose"] + 0.05, hw.pod_excrescence_drag_area)
     for name, x in dict(wing_mount=x_wing, tail_mount=x_tail - 0.03, tail_edges=x_tail, horns=x_tail, pushrods=(x_wing + x_tail) / 2, pushrod_guides=(x_wing + x_tail) / 2).items():
         if name in exposed:
             item(name.replace("_", " "), x, exposed[name])

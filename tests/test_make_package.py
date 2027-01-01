@@ -141,7 +141,7 @@ SEEN = [
     (r".*_screws", "Screws, inserts and elastic", "pod", "plastic"), (r"motor_bolts", "Screws, inserts and elastic", "pod", "steel"),
     (r"blade_elastic_", "Screws, inserts and elastic", "pod", "rubber"), (r"battery_velcro", "Motor, battery and electronics", "pod", "soft foam"), (r"cell_tongue", "Motor, battery and electronics", "pod", "film"),
     (r"motor$", "Motor, battery and electronics", "pod", "aluminium"), (r"brick$", "Motor, battery and electronics", "pod", "board"), (r"battery$", "Motor, battery and electronics", "pod", "cell"),
-    (r"propeller_blade_|antenna_sleeve|battery_plug", "Motor, battery and electronics", "pod", "plastic"), (r"spinner_yoke", "Motor, battery and electronics", "pod", "print"), (r"propeller_pins", "Motor, battery and electronics", "pod", "steel"),
+    (r"propeller_blade_|battery_plug", "Motor, battery and electronics", "pod", "plastic"), (r"spinner_yoke", "Motor, battery and electronics", "pod", "print"), (r"propeller_pins", "Motor, battery and electronics", "pod", "steel"),
     (r"brick_lead|cell_lead|antenna$", "Motor, battery and electronics", "pod", "wire"),
 ]
 

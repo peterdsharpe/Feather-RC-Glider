@@ -205,7 +205,7 @@ TO_CHECK = (
     ("cad.wing_mount", "handling_force", "a push on a wing's tip, fore or aft ONLY", lambda v: f"{v:g} N ({v / hw.g * 1e3:.0f} g)", "a load that the wing mount is checked for", "up or down is another matter: next row"),
     ("cad.jig", "TWIST", "a rib's angle off the plan's", lambda v: f"{v[0]:g} deg; {v[1]:g} at the most", "1 to 2 deg of twist from the build was ruled out", "each rib's gauge (rib table): the light under it"),
     ("drawings.sequence", "CG_TOLERANCE", "the CG, either way", lambda v: f"{v:g} mm", "about 0.5% of the mean chord of static margin", "slide the wing until it balances there"),
-    ("cad.pod", "velcro", "the battery's one patch of hook and loop", lambda v: f"{v['size'][0]:g} x {v['size'][1]:g} mm", "a maker's figures for its strength; its height under the cell is a guess", "measure it engaged; shake it: the battery may not move"),
+    ("cad.pod", "velcro", "the battery's two patches of hook and loop", lambda v: " and ".join(f"{b - a:.1f}" for a, b in v["patches"]) + f" x {v['width']:g} mm", "a maker's figures for its strength; its height under the cell is a guess", "measure it engaged; shake it: the battery may not move"),
     ("cad.pod", "plug", "the battery's two plugs, joined", lambda v: " x ".join(f"{q:g}" for q in v["size"]) + " mm", "each from its seller's page; how deep they join is a guess", "they must lie in the scoop, clear of the hatch"),
     ("cad.tail", "LAYUP_PRESSURE", "on the tail's skins while they cure", lambda v: f"{round(v / hw.g / 10, -1):.0f} g on each cm^2", "a guess", "weigh the books; try it on an offcut"),
     ("cad.tail", "hinge_gap", "between tail and ruddervator", lambda v: f"{v:g} mm", "the tape bridges it", "the ruddervator must fall freely"),
@@ -1311,7 +1311,7 @@ def sheet_pod(params, perf, ctx):
     page = Page("Pod, full size", TABLOID, "1:1")
     s = 1 / IN
     page.heading("Pod at 1:1, side view (airplane frame: x aft from the wing root LE, z up)",
-                 "The cell always stands against the wall ahead of it, so the CG repeats; dashed: the room behind it. The wing's place on the boom sets the CG (notes). Parts by their names in the bill and the files.")
+                 "The cell always stands against the motor mount, so the CG repeats; dashed: the room behind it. The wing's place on the boom sets the CG (notes). Parts by their names in the bill and the files.")
     zs = outline[outline[:, 0] <= x_end][:, 2]
     m = dsn.mass_props_TOGW
     x_cg, z_cg = m.x_cg * MM, m.z_cg * MM
@@ -1334,11 +1334,13 @@ def sheet_pod(params, perf, ctx):
         page.line(Q([[x_cut, zr[0]], [x_cut, zr[1]]]), lw=THIN, ls=(0, (6, 2)), zorder=6)
         page.text(Q([x_cut, geo.boom_z * MM - 7]) + [-0.03, 0], f"view broken: the\nroot chord runs\non to x {root[0][-1]:.1f}"
                   + ("" if cg_in_view else f";\nthe CG lies beyond it, at x {x_cg:.1f}, z {z_cg:.1f}"),
-                  ha="right", va="top", size=FONT - 1)
+                  ha="right", va="top", size=FONT - 1, zorder=8, bbox=dict(fc="w", ec="none", pad=0.5))
     lay = pod.avionics_layout(params)
     for name, (a, b, c, e) in lay.items():
         page.polygon(Q([[a, c], [b, c], [b, e], [a, e]]), lw=THIN, fill="#d0d0ff" if name == "battery" else "#ffd0d0", zorder=4)
-        page.text(Q([a + (b - a) * (0.25 if name == "battery" else 0.5), (c + e) / 2]), name, ha="center", va="center", size=FONT - 1, zorder=6, bbox=dict(fc="#d0d0ff" if name == "battery" else "#ffd0d0", ec="none", pad=0.3))
+    named = lambda name, x, z: page.text(Q([x, z]), name, ha="center", va="center", size=FONT - 1, zorder=8, bbox=dict(fc="#d0d0ff" if name == "battery" else "#ffd0d0", ec="none", pad=0.3))  # noqa: E731
+    a, b, c, e = lay["brick"]
+    named("brick", (a + b) / 2, (c + e) / 2)
     a, b, c, e = lay["battery"]
     bay = pod.battery_bay(params)
     page.polygon(Q([[a, c], [bay["x1"], c], [bay["x1"], e], [a, e]]), lw=THIN, fill="none", zorder=5)
@@ -1355,6 +1357,9 @@ def sheet_pod(params, perf, ctx):
         x_in = next((x for x in at if all(abs(x - q) > 4 for q in taken)), at[0])  # In its middle, or off it where another's dot is
         taken.append(x_in)
         shown.append((hull[:, 1].mean(), Q([x_in, _hull_top(hull, x_in)]), Q([x_in, -_hull_top(hull * [1, -1], x_in)]), label))
+    a, b, c, e = lay["battery"]
+    lines = [*taken, *(x_nose + float(geo.pod_box(params)[k]) * MM for k in ("x0", "x1", "x2"))]  # The leaders' feet, and the sections' lines
+    named("battery", max(np.linspace(a + 7, b - 7, 60), key=lambda x: min(abs(x - q) for q in lines)), (c + e) / 2)
     # The shell: its cross-sections (geometry.pod_xsecs) where its curves begin and end, its length and its greatest height
     box = geo.pod_box(params)
     xs_ = []

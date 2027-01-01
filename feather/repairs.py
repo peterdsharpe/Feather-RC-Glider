@@ -157,7 +157,7 @@ def table(params, perf) -> list:
         ("Pylon, the wing's mount", f"A crash; wear at the screws; heat over {soft}", "once in 10 seasons", "A crack through both sides loses the wing. The wing rocks", "", "CA in the crack, one ply of glass across it; or take it off and fit the spare", "20 min; a new one 1-2 h", "pylon"),
         ("Boom", f"A foot, a door; a pinch of {one(q['boom_pinch'])} under the wing; {one(q['boom_side'])} sideways at the tail", "once in 5 seasons", "Lost in the air. Listen for a rattle when it is tapped", "",
          f"A close-fitting carbon plug, {PLUG:.0f} mm, in slow epoxy, and three turns of glass outside. Sight the tail against the wing before it sets. Or a new boom", "1 h and a night; a new one 2-3 h", "boom"),
-        ("Antenna, cell", "The bare wire snags; the cell's lead is pulled, or the cell is dented", "every other season, each", "Lost range is lost control. Found only by the range check", "Throw a dented cell away", "Solder on a wire as long as the first", "20 min", None),
+        ("Antenna, cell", "The wire bent or broken in a repair of the pod; the cell's lead is pulled, or the cell is dented", "every other season, each", "Lost range is lost control. Found only by the range check", "Throw a dented cell away", "Solder on a wire as long as the first", "20 min", None),
     ]
     keys = ("part", "cause", "often", "then", "field", "home", "time")
     return [dict(zip(keys, r[:7]), grams=None if r[7] is None else float(g[r[7]][0]), ballast=None if r[7] is None else float(g[r[7]][0] * ballast(params, g[r[7]][1]))) for r in rows]
@@ -187,7 +187,7 @@ def taking_apart(params) -> list:
             f"Warm a ring with hot air until the epoxy gives, about {HOT:.0f} C (judged; it starts to soften at some {hw.lw_pla_softens:.0f}): LW-ASA stands {hw.lw_asa_softens:.0f}. Twist, and draw the part off. If it holds, run a thin blade round the ring; the boom's fibres lie under it, so cut no deeper.",
             "The tail adapter: unhook the rods at the horns first. It comes off to the rear, panels and straps with it. A new one goes on over dry thread, as in the build; do its proof load again.",
             "The pylon: the wing, the tail adapter, the rods, and the guides behind it first. The guides are cut off, and printed again. It comes off to the rear.",
-            "The motor mount twists out of its thread. The brick: the shell's top off, the shelf cut free at its four tabs, and the foam tape sawn through with a thread. The spinner: warm the shaft with a soldering iron, and push it out with a wire through the nose. The motor comes off with the spinner on: its plate's two screws are behind the spinner's nose holes."]
+            "The motor mount twists out of its thread. The brick: the shell's top off, the shelf cut free at its four corners, and the foam tape sawn through with a thread. The spinner: warm the shaft with a soldering iron, and push it out with a wire through the nose. The motor comes off with the spinner on: its plate's two screws are behind the spinner's nose holes."]
 
 
 def notes(params) -> list:
@@ -208,7 +208,7 @@ def kit(params) -> list:
     return [("thin CA and toothpicks", "one bottle"), ("clear tape, 19 mm", "a roll"), ("sharp knife, tweezers, flat screwdriver 3 mm, 240 paper", "one each"),
             (f"balsa splints, {SPLINT['sheet']:.1f} x {SPLINT['depth']:g} x {SPLINT['length']:.0f} mm", "4"), (f"trailing-edge strip, {TE_SPLINT:.0f} mm", "2"), ("rib-cap strip, 60 mm", "2"),
             (f"{tail.rod_diameter:g} mm carbon rod, {ROD_SPLINT:.0f} mm; thread", "2; 1 m"), (f"wing screws, M{s['front']['d']:g} and M{s['rear']['d']:g}", "2 and 1"),
-            ("blades, their pins, elastic, adhesive velcro for the cell", "a pair, two, one, one patch"), ("film", "150 x 150 mm")]
+            ("blades, their pins, elastic, adhesive velcro for the cell", "a pair, two, one, two patches"), ("film", "150 x 150 mm")]
 
 
 def page(params, perf) -> dict | None:

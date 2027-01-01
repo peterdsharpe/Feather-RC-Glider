@@ -72,15 +72,15 @@ spinner_gap = 0.8e-3  # Between its rim, which turns, and the pod's front (judge
 pod_front_radius = spinner_diameter / 2 - 1.55e-3  # The pod stands this far inside the spinner's rim: just behind it the folded blades' trailing
 # edges reach in to 11 mm from the axis, and on a pod as wide as the spinner they would stand off at 31 deg, not 17 (feather/cad/pod.py, `fold_angle`)
 boom_front = 12.0e-3  # Where the boom starts, in the motor mount's socket: as soon as the shell, which starts round the motor, is deep enough for it
-battery_front = 17.0e-3  # Where the cell's front stands, whatever its size, against the shelf's wall and that against the motor mount: the CG repeats at each change
+battery_front = 17.0e-3  # Where the cell's front stands, whatever its size, against the motor mount: the CG repeats at each change
 battery_room = 6e-3  # Behind the longest cell, for a fingertip, its lead, and to trim the CG (judged)
 battery_plugs = 16e-3  # Of the pod's full height behind the brick, for the cell's plugs in their scoop, however short the cell (judged)
-battery_sill = 4.0e-3  # Of the hatch's lower edge over the shelf: the cell stands out of its opening, to be held by its sides (judged)
+battery_sill = 2.0e-3  # Of the hatch's lower edge over the shelf: the cell stands out of its opening, to be held by its sides (judged)
 brick_x = 27.2e-3 + hw.brick_size[0] / 2  # Center of the brick: far enough aft for the motor's leads ahead of it
-pod_tray = 1e-3  # Printed floor under the brick, on the boom
-pod_shelf = 1.2e-3  # Printed floor under the cell, over the brick, and wall ahead of the cell: it stands the pull that parts the hook and loop (feather/cad/pod.py, `margins`)
+pod_tray = 1e-3  # Printed floor under the brick, beside the boom and level with its top
+pod_shelf = 0.8e-3  # Printed floor under the cell, over the brick
 pod_shelf_gap = 0.5e-3  # Of air between the brick and the shelf (judged)
-pod_velcro = 3.0e-3  # Of hook and loop, engaged, under the cell (judged: MEASURE it; thin kinds have 2)
+pod_velcro = 3.0e-3  # Of hook and loop, engaged, in pockets of the shelf ahead of the brick and behind it, so that the cell lies on the shelf itself (judged: MEASURE it; thin kinds have 2, or 0.84 and last some 25 closings)
 pod_fit_clearance = 0.1e-3  # Radial, of bores on the boom
 wing_mount_front = 0.025  # Where the wing's mount starts, over the root's chord, behind its leading edge (feather/cad/wing_mount.py)
 wing_mount_slide = 0.01  # How far it slides on the boom, either way, to set the CG before it is glued: the shell ends that far ahead of it
@@ -92,8 +92,10 @@ pod_corner = 0.55  # Where the corners of a cell as wide as the brick stand on i
 pod_swell = (20e-3, 12e-3, 26e-3)  # From the motor's plate to where the shell's top, its bottom and its sides are full: over the cell's front, under the boom's, and beside the brick
 # The mean slope of the boat-tail's upper side, behind the cell; its steepest is 1.5 times it. The flow is laminar (Re 16,000 to
 # 25,000 on the pod's length) and leaves any useful boat-tail before its end (Thwaites's method): a longer
-# one only makes the wake smaller. 19 deg, as the pod has to end ahead of the wing's mount (judged)
-pod_boat_tail_deg = 19.0
+# one only makes the wake smaller. 15.4 deg, as the pod has to end ahead of the wing's mount (judged)
+# The wake runs over the middle 40 mm of the wing, 3.6% of its lift. By strip theory, with the deficit of the pod's drag spread over the wake (5% less speed) and that strip turbulent from its front on, it costs some 0.5 mm/s of
+# sink (0.2 to 0.9), and within 0.1 as much behind a pod 4 mm taller or with its cell under the boom; what the flow leaves behind the boat-tail drags some 0.4 mm/s more (0.2 to 0.6, Hoerner's base drag)
+pod_boat_tail_deg = 15.4
 
 
 def motor_turn(params: dict, share=1.0):
@@ -113,20 +115,20 @@ def pod_turn_share(x):
 
 
 def battery_x(params: dict):
-    """The battery's center, relative to x_nose [m]: its front against the shelf's wall."""
+    """The battery's center, relative to x_nose [m]: its front against the motor mount."""
     return battery_front + hw.battery(params)["size"][0] / 2
 
 
 def pod_levels(params: dict) -> dict:
     """
-    The heights over the boom's axis [m] of what the pod holds: `brick` and `cell`, each its bottom and its top, `tray` and `shelf`, the tops of their floors, `sill`, the
-    hatch's lower edge, and `bottom`, of the sleeves on the boom (negative).
+    The heights over the boom's axis [m] of what the pod holds: `brick` and `cell`, each its bottom and its top, `tray` and `shelf`, the tops of their floors, `pocket`, of the
+    floors under the hook and loop, `sill`, the hatch's lower edge, and `bottom`, of the sleeves on the boom (negative).
     """
-    tray = boom_diameters(params, 0.0)[0] / 2 + pod_tray
+    tray = boom_diameters(params, 0.0)[0] / 2
     brick = (tray + pod_brick_tape, tray + pod_brick_tape + hw.brick_size[2])
     shelf = brick[1] + pod_shelf_gap + pod_shelf
-    cell = (shelf + pod_velcro, shelf + pod_velcro + hw.battery(params)["size"][2])
-    return dict(tray=tray, brick=brick, shelf=shelf, cell=cell, sill=shelf + battery_sill, bottom=-(boom_diameters(params, 0.0)[0] / 2 + pod_fit_clearance + hw.pod_slot_wall))
+    cell = (shelf, shelf + hw.battery(params)["size"][2])
+    return dict(tray=tray, brick=brick, shelf=shelf, pocket=shelf - pod_velcro, cell=cell, sill=shelf + battery_sill, bottom=-(boom_diameters(params, 0.0)[0] / 2 + pod_fit_clearance + hw.pod_slot_wall))
 
 
 def pod_box(params: dict) -> dict:
@@ -149,7 +151,7 @@ def pod_box(params: dict) -> dict:
 
     a = np.softmax(tray_width, widest, softness=0.5e-3)
     for _ in range(3):  # Each makes the other a little larger
-        heights = [(at["shelf"] + pod_velcro + H + pod_room - low) / (1 + reach(W / 2, a)) for _, W, H in cells]
+        heights = [(at["shelf"] + H + pod_room - low) / (1 + reach(W / 2, a)) for _, W, H in cells]
         b = heights[0] if len(cells) == 1 else np.softmax(*heights, softness=0.05e-3)
         center = low + b
         a = np.softmax(tray_width / reach(center - tray_low, b), widest, softness=0.5e-3)
