@@ -273,7 +273,7 @@ def mass_check(params: dict, parts: list = None) -> list:
         ("boom", total(["boom"]), model["boom"], "starts behind the motor plate; the model's at x_nose"),
         ("motor", total(["motor"]), model["motor"], "bought"),
         ("motor bolts", total(["motor_bolts"]), model["motor_bolts"], "bought"),
-        ("propeller", total(propeller), model["propeller"], "bought"),
+        ("propeller", total(propeller), model["propeller"], "bought blades, in proportion to their area, on a printed spinner; the model has its glue too"),
         ("brick", total(["brick"]), model["brick"], "bought"),
         ("battery", total(["battery"]), model["battery"], "bought"),
         ("V-tail sheet (core and skins)", total([p.name for p in parts if p.group in ("vtail_panel", "vtail_skin")]),

@@ -971,7 +971,7 @@ def parts(params) -> list:
         printed("jig_tip_stand", "jig_joining", stand, frame="airplane", label="Tip stand (the left half's is its mirror)")
     from feather.cad import pod
 
-    out += pod.shim_parts(params)
+    out += pod.shim_parts(params) + pod.yoke_parts(params)
     out.append(board_plan(params))
     return out
 

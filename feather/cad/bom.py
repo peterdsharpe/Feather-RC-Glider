@@ -69,7 +69,7 @@ def consumables(params) -> list[dict]:
     skin = hw.vtail_skins.get(params.get("vtail_skin"))
     splices = builtup.te_splices(params)
     out = [("thin CA", "caps to web and ribs, rib caps, the pushrods' ends over their thread, the boom's ends", "one 10 g bottle"),
-           ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + ("bottom rib caps' front ends, " if built_up else "") + "pylon and block, hub, tail's adapter, horns, rod guides", "2 x 15 g")]
+           ("slow epoxy, 30 min or more", "brace, root ribs, " + ("TE splices, " if splices else "") + ("bottom rib caps' front ends, " if built_up else "") + "pylon and block, the spinner on the motor's shaft, tail's adapter, horns, rod guides", "2 x 15 g")]
     if (filler := builtup.web_filler(params)[2]) > 0:
         out.append(("microballoons", f"thicken the epoxy that fills between the caps beyond the web's wedge: {filler * 1e3:.2f} g with it stays on", "a spoonful"))
     if built_up:
@@ -121,7 +121,7 @@ def _shop(part) -> tuple[str, int]:
     return (several[2], int(several[1])) if several else (label, 1)
 
 
-SPARE_PRINTS = ("pod_shell_", "pod_hatch", "wing_mount", "vtail_mount", "vtail_horn_", "pushrod_guide_", "propeller_hub")  # Made twice (judged: what breaks, wears, or is cut off in a repair)
+SPARE_PRINTS = ("pod_shell_", "pod_hatch", "wing_mount", "vtail_mount", "vtail_horn_", "pushrod_guide_", "spinner_yoke")  # Made twice (judged: what breaks, wears, or is cut off in a repair)
 
 
 def spare_parts(parts) -> list:
@@ -199,11 +199,16 @@ def stock_to_buy(params, parts) -> list[dict]:
         whole[what][2].append(p.name)
     for what, (n, group, names) in whole.items():
         if "propeller_blade_1" in names:
-            what, n = what + ", a pair", 1
+            from feather.cad import pod
+
+            buy = pod.blades_to_buy(params)
+            if buy:
+                other = buy[1]
+                out.append((f"{other['name']} folding blades, a pair: the second choice", "", "if the bench test of the first ones fails; sold by " + ", ".join(shop for shop, _ in other["shops"]), 1))
+                names = ["the propeller's blades, and a spare pair; sold by " + ", ".join(shop for shop, _ in buy[0]["shops"])]
+            what, n = what.partition(", of a pair")[0] + ", a pair", 2
         small = bool(re.match(r"M\d", what))
         need = ", ".join(dict.fromkeys(re.sub(r"_\d+$|_(front|rear)$", "", k).replace("_", " ") for k in names))
-        if "motor_bolts" in names and any(p.name == "propeller_hub" for p in flown):
-            n, need = n + 2, need + ", and two for the spinner's hub"
         out.append((what, "", f"{need}: {n}", _with_spare(n) + ("wing_screw_front" in names) if small else n))  # (The front one is meant to break first: `repairs.kit` has two)
     ### Sheets
     sheets, narrow = {}, {}
@@ -305,12 +310,12 @@ def tools(params) -> list[dict]:
            ("flat needle files and a sanding block", "the brace's outline, the strips' mitres, scarfs, the nose", "a set"),
            ("scales, 0.01 g", "each part against the bill; resin; the CG", "two"),
            ("straightedge, square, calipers", "straightness, the leading edge's groove, the web, stock as bought", "one each; the straightedge " + (f"{joining_length(params):.0f} mm, such as an aluminium box section: turned over on the table, it must show the same" if ribbed else "1 m")),
-           ("M2 pan-head driver, 1.5 and 1.6 mm drills", "motor, propeller hub", "one each"),
+           ("M2 pan-head driver, its shaft at most 3 mm; 1.5 and 1.6 mm drills", "motor, spinner", "one each"),
            ("M2 tap and its holder", "the motor mount's four holes, for nylon screws", "one"),
            ("flat screwdriver, 3 mm; 2.2, 3.2 mm drills, a countersink", "the wing's two nylon screws", "one each"),
            ("0.5 and 1.0 mm drills, a pin vise, fine flat pliers", "the horns' holes, the pushrods' guides, their wire ends", "one each"),
            ("weights, 10 to 200 g", "the servos' push, the tail's and the trials' loads; for the root joint's, water in a bag", "a set"),
-           ("multimeter, to 1 A", "the brick's current", "one"),
+           ("multimeter, to 10 A", "the brick's current, and the motor's", "one"),
            ("transmitter that binds to the brick: sold for DSMX/DSM2, S-FHSS, FrSky or AFHDS, as ordered", "V-tail mix, sub-trim, failsafe; the range check", "one"),
            ("charger for one LiPo cell, with its plug", f"at most {float(hw.battery(params)['capacity']) / 3600:.1f} A, one hour's charge", "one"),
            ("hobby knife and spare blades", "sheets, tape, film, the prints' whiskers", "one"),
@@ -356,7 +361,7 @@ def describe(part) -> tuple[str, str, str]:
     shape = None if part.shape is None else part.shape.val() if hasattr(part.shape, "val") else part.shape
     size = "" if shape is None else " x ".join(f"{v:.1f}" for v in extent(shape))
     stock = part.label if bought else cloth(part.material) or ""
-    if part.printed and part.group == "propeller":
+    if part.group == "propeller":
         stock = part.label
     if part.group == "printed":
         stock = f"{part.material} {'foamed ' if part.material.startswith('LW-') else ''}at {part.density / 1e3:.2f} g/cm^3 (settings: notes)"

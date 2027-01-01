@@ -78,9 +78,11 @@ propeller_drag_area = 1.0 * propeller_blade_area  # In the glide [m^2]
 # with the shaft 9 deg down and the pod 5 deg up (slender-wing lift and
 # its cross-flow, C_N = pi/2 AR a + 2 sin^2 a, 0.5 cm^2) and their friction.
 folding_propeller_mass = 4.2e-3 + 0.5e-3
-# A design with its own propeller (`feather.blades`) has HyperFlight's blades in proportion to their area, and a spinner printed in one piece with its yoke and its
-# hub: 1.5 g of solid PETG with a wall of 0.8 mm (1,214 mm^3, by feather/cad/pod.py, `_spinner`), 0.15 of hub, two steel pins of 1.5 x 8 mm, 0.2, and glue
-folding_blades_mass, folding_yoke_mass = 1.8e-3, 1.9e-3
+# A design with its own propeller (`feather.blades`) has HyperFlight's blades in proportion to their area (no seller gives a smaller pair's mass), and a spinner printed in one piece with its yoke and its
+# hub: 2.29 g of solid PETG (feather/cad/pod.py, `_spinner`), two steel pins of 1.5 x 6.6 mm, 0.18, and glue, 0.03. Their center of mass is so far behind the motor's face
+folding_blades_mass, folding_yoke_mass, folding_yoke_x = 1.8e-3, 2.5e-3, -9.7e-3
+folding_pin_x = -4.2e-3  # Of the blades' pins
+folding_propeller_x = -0.5e-3  # Of the whole of HyperFlight's, folded: 2.4 g of spinner at -9 mm, 1.8 g of blades at +13, 0.5 g of hub at -12
 folding_propeller_drag_area = 0.6e-4
 # Of the pod, what AeroBuildup's smooth body leaves out: the air drawn through it to cool the motor and the ESC, which enters at the
 # spinner's holes and leaves at the pushrods' notch (some 0.3 cm^2 of stream, stopped inside: up to twice that in drag, but at a
@@ -129,6 +131,7 @@ battery_mass = 4.61e-3  # [2023]
 battery_size = (38e-3, 12e-3, 7e-3)  # Of the Lectron Pro 160 mAh, which is similar [Buzzard]
 battery_capacity = 150e-3 * 3600  # Coulombs (150 mAh)
 battery_voltage_nominal = 3.7
+battery_voltage_full = 4.2  # Of a fresh LiPo cell
 battery_resistance = 0.15  # Estimated: new 1S packs of 150-260 mAh measure 0.1-0.2 ohm
 battery_usable_fraction = 0.8  # Of the rated capacity, to leave margin for age and cold: an estimate
 # Or a 1S LiPo cell whose capacity the optimizer sizes (params["battery_capacity"] [C]), after 33 cells sold for

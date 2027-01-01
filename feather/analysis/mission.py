@@ -91,7 +91,6 @@ def powertrain(
     folding=False,
     motor_kv=hw.motor_kv,
     no_load_current=hw.motor_no_load_current,
-    diameter=None,
     blades=(1.0, 1.0),
 ):
     """
@@ -101,7 +100,7 @@ def powertrain(
     `battery_voltage` is the open-circuit voltage of the cell [V]; `folding`: with the folding propeller, or a design's own (`feather.blades.of`). The rpm at which the motor torque
     [Drela] equals the propeller torque [UIUC] is found by bisection.
 
-    For other drives (feather.review.propulsion): `motor_kv` [rpm/V] and `no_load_current` [A] of another motor, `diameter` [m] of a propeller of the same shape,
+    For other drives (feather.review.propulsion): `motor_kv` [rpm/V] and `no_load_current` [A] of another motor,
     and `blades`, what its CT and CP are times the data's. A gear of ratio G that passes a share e of the torque is a motor of Kv / G whose propeller has CP / e.
 
     Returns a dict of arrays, SI units: "rpm", "J", "thrust" [N], "motor_current", "motor_voltage",
@@ -115,14 +114,13 @@ def powertrain(
         onp.asarray(throttle, dtype=float), onp.asarray(airspeed, dtype=float)
     )
     kv = motor_kv * np.pi / 30  # [rad/s/V]
-    D0 = propulsion.diameter_of(folding)
-    D = D0 if diameter is None else diameter
+    D = propulsion.diameter_of(folding)
     resistance = motor_resistance + throttle**2 * battery_resistance  # Seen by the motor
 
     def state(n):  # n: revolutions per second
         rpm = 60 * n
         J = airspeed / onp.maximum(n * D, 1e-9)
-        CT, CP = (x * k for x, k in zip(propeller_coefficients(J, rpm * (D / D0) ** 2, folding), blades))  # (The data's rpm stands for a Reynolds number, n D^2)
+        CT, CP = (x * k for x, k in zip(propeller_coefficients(J, rpm, folding), blades))
         motor_current = (throttle * battery_voltage - 2 * np.pi * n / kv) / resistance
         motor_torque = (motor_current - no_load_current) / kv
         propeller_torque = CP / (2 * np.pi) * rho * n**2 * D**5
