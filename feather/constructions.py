@@ -293,7 +293,8 @@ def _skin(settings: Settings, share=0.0) -> dict:
     """
     The skin of the D-box of A and A' where the stronger one covers `share` of a station (`_covered`): its balsa 'sheet' [m], and of the 'top' and the 'bottom'
     the stiffness along the span 'Et', that in shear 'Gt' [N/m], and the share 'ply' that has glass. The ply's own (`hw.vtail_skins`) add to the sheet's, at the
-    sheet's middle: on its outside it encloses more, which would add some 15% to GJ at 0.4 mm of sheet.
+    sheet's middle; on its outside it encloses more, which would add some 15% to GJ at the root of a wing with both faces glassed, and more outboard. Its 148 N/mm in
+    shear are 157 by the weight of its fibres from the 8 GPa that [PC] gives woven glass at 45 deg, half of it fibre (performance-composites.com, read 2027-01-01).
     """
     sheet, ply = settings.dbox_sheet, hw.vtail_skins["glass"]
     if settings.dbox_sheet_inboard is not None:
