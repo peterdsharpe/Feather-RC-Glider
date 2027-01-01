@@ -1220,7 +1220,8 @@ def sheet_vtail(params, perf, ctx):
         page.polygon(P(poly[:, 0], poly[:, 1]), fill=COLORS["rib"] if name == "fixed" else "#f4e4c0", lw=THIN * 1.5)
     ys, x_le, chord = (np.asarray(a, float) for a in tail.planform(params))
     h, xmax = float(tail.hinge_x(params)), pts[:, 0].max()
-    for name, x in (("fixed", 0.65 * h), ("ruddervator", h + 0.22 * (xmax - h))):  # Either side of the hinge
+    front = float(np.interp(0.62 * ys[-1], ys, x_le))  # Of the fixed part, where its words stand
+    for name, x in (("fixed", front + 0.8 * (h - front)), ("ruddervator", h + 0.22 * (xmax - h))):  # Either side of the hinge
         page.text(P(x, 0.62 * ys[-1]), name, ha="center", va="center", size=FONT - 0.5, zorder=6)
     page.line([P(h, 0), P(h, ys[-1] + 3)], lw=THIN, ls=(0, (8, 2, 1, 2)), zorder=5)
     page.text(P(h, ys[-1] + 4), "hinge", va="center", size=FONT - 1)
@@ -1236,7 +1237,7 @@ def sheet_vtail(params, perf, ctx):
     y_strap = y_fixed + tail.strap_lap
     page.line(P(np.array([x_strap[0], x_strap[0], x_strap[1], x_strap[1]]), np.array([y_fixed, y_strap, y_strap, y_fixed])), color="#2080a0", lw=1.0, ls=(0, (4, 2)), zorder=6)
     page.leader(P(x_strap[0] + 6, y_strap), P(x_strap[0] + 4, y_strap + 14), f"glass straps, both faces:\nto Y {y_strap:.1f}")
-    page.text(P(h * 0.3, 0.62 * ys[-1]), "sand the front edges and tips round; not the tab's" if not params.get("vtail_nose_length") else f"core's front edge sanded to a half ellipse {params['vtail_nose_length'] * MM:g} long,\nbefore the skins; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
+    page.text(P(front + 0.36 * (h - front), 0.62 * ys[-1]), "sand the front edges and tips round; not the tab's" if not params.get("vtail_nose_length") else f"core's front edge sanded to a half ellipse {params['vtail_nose_length'] * MM:g} long,\nbefore the skins; not the tab's", ha="center", va="center", size=FONT - 0.5, zorder=6)
     skinned = hw.vtail_skins.get(params.get("vtail_skin")) is not None
     if skinned:  # The core's taper, before the skins: from the hinge, as the blank's other edges are cut off later
         a, b = tail.taper_line(params)
