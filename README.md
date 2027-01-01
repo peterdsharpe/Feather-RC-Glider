@@ -65,7 +65,7 @@ Key design constraints (`Settings` in
 
 - **Glide:** a glide ratio of at least 6 from 0.9 to 2 times the speed of least sink, and in the turn.
 - **Handling:** it is to fly with the sticks held, so that the pilot can look for thermals. The static margin was held at
-  16%; the airplane comes back to its trimmed speed; a bank left alone fades, except close to the stall; a wag of the tail dies out within a swing;
+  16% of the chord in the optimization, and balancing the airplane at 100 mm instead of 109 mm raises it to 23% at least sink; the airplane comes back to its trimmed speed; a bank left alone fades, except close to the stall; a wag of the tail dies out within a swing;
   rudder hardly moves the nose up or down; and the stall starts inboard in straight flight. These limits cost about
   9 mm/s of sink in the glide and 16 mm/s in the turn.
 - **Climb:** at least 1.5 m/s, and 300 m from one charge at full throttle.
