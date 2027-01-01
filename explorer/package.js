@@ -25,6 +25,9 @@
   const link = (path, text) => `<a href="${href(path)}">${esc(text || path)}</a>`;
   const tabLink = (id, text) => `<a href="#tab=${id}">${text}</a>`;
   const atLink = (tab, id, text) => `<a href="#tab=${tab}&at=${id}">${text}</a>`; // To one thing of a tab, by its element's id
+  // Text as a link to an item's entry on the tab Mass (feather/review/parts.py)
+  const items = get(d, 'review', 'parts', 'items') || [], itemOf = Object.fromEntries(items.flatMap(q => q.bom.map(k => [k, q.name])));
+  const toPart = (name, text) => (items.some(q => q.name === name) ? `<a href="#tab=masshours&at=part-${name}">${text}</a>` : text);
   const files = folder => pk.files[folder] || [];
   const size = b => (b > 1e6 ? `${f(b / 1e6, b > 1e7 ? 0 : 1)} MB` : `${f(b / 1e3, 0)} kB`);
   const upper = q => q.replace(/^./, c => c.toUpperCase());
@@ -69,11 +72,11 @@
   const step = (text, where) => {
     const n = pk.sequence.findIndex(q => q[1].some(s => text.test(s)));
     const [a, b] = n < 0 ? where : [n + 1, pk.sequence[n][1].findIndex(s => text.test(s)) + 1];
-    return tabLink('build', `Build, part ${a}, step ${b}`);
+    return `<a href="#tab=build&at=build-${a}-${b}">Build, part ${a}, step ${b}</a>`;
   };
   const sheet = title => pk.sheets.findIndex(q => title.test(q[1])) + 1;
   const servoTest = step(/from each arm/i, [1, 5]), jointTest = step(/load the trial root joint/i, [1, 14]), trialCut = step(/trial cut/i, [1, 6]), boxTest = step(/how stiff the closed D-box/i, [1, 14]);
-  const buildPart = title => tabLink('build', `Build, part ${part(title)}`);
+  const buildPart = title => `<a href="#tab=build&at=build-${part(title)}">Build, part ${part(title)}</a>`;
   // The fastest speed at which the optimizer checked the design, and the fastest glide computed at all, with NeuralFoil's
   // confidence there: [speed, confidence]
   const checked = maxOf(p.envelope_speeds || [2 * p.speed]);
@@ -284,12 +287,12 @@
     </div>`);
     const picture = pk.picture ? `<img class="hero" src="${pk.picture.src}" width="${pk.picture.width}" height="${pk.picture.height}" alt="The airplane, drawn from its CAD">` : topView();
     block(el, `<div class="two"><div class="top">${picture}</div><div>${facts([
-      ['Wing', P.wing_construction === 'A' ? 'balsa ribs, cut on a vinyl cutter, on a carbon and balsa spar; film on the top only' : KIND_TEXT[P.wing_construction]],
-      ['Tail', 'a V-tail on a carbon boom; its two ruddervators do all the steering'],
-      ['Motor', `EX1103${P.folding_propeller ? ', with a folding propeller' : ''}`],
-      ['Battery', `one ${f(p.battery_capacity / 3.6, 0)} mAh LiPo cell`],
-      ['Radio', 'Crossover-RX MXL-RX62E: receiver, 5 A speed controller, and two linear servos in one'],
-      ['Work', `about ${f(allHours, 0)} hours for the wing`],
+      [items.length ? '<a href="#tab=masshours&at=mass-wing">Wing</a>' : 'Wing', P.wing_construction === 'A' ? 'balsa ribs, cut on a vinyl cutter, on a carbon and balsa spar; film on the top only' : KIND_TEXT[P.wing_construction]],
+      [toPart('vtail', 'Tail'), 'a V-tail on a carbon boom; its two ruddervators do all the steering'],
+      [toPart('motor', 'Motor'), `Happymodel EX1103${P.folding_propeller ? `, with a ${toPart('propeller', 'folding propeller')}` : ''}`],
+      [toPart('battery', 'Battery'), `one ${f(p.battery_capacity / 3.6, 0)} mAh LiPo cell`],
+      [toPart('brick', 'Radio'), 'Crossover-RX MXL-RX62E: receiver, 5 A speed controller, and two linear servos in one'],
+      ['<a href="#tab=build&at=hours">Work</a>', `about ${f(allHours, 0)} hours for the wing`],
     ])}<p>${tabLink('shape', 'See it in 3D')} · ${pk.simulator ? `${tabLink('fly', 'Fly it')} · ` : ''}${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')} · ${tabLink('design', 'Review the design')}</p></div></div>`);
     if (sizes()) block(el, sizes());
     // The airplane on one page: the first of the drawings
@@ -554,35 +557,23 @@
     more(el, 'More: bending, each member along the span, twist at every speed, the boom', box => TABS.structure(box, d));
   };
 
-  ///// Mass and hours
+  ///// Mass (explorer/review/parts.js)
 
-  TABS.masshours = el => {
-    const t = theme(), tot = pk.totals;
-    const kinds = [[/^wing/, 'wing', t.a], [/^vtail|^link/, 'tail and control', t.b], [/^motor|^prop|^brick|^battery/, 'bought equipment', t.ink2], [/./, 'pod, boom, and allowance for glue and small parts', t.ctx]];
-    const kind = n => kinds.find(k => k[0].test(n));
-    const parts = [...d.mass.parts].filter(q => q.mass > 5e-6).sort((a, b) => b.mass - a.mass);
-    const sum = k => parts.filter(q => kind(q.name) === k).reduce((s, q) => s + q.mass, 0);
-    block(el, `<h2>All-up mass ${f(1e3 * d.mass.total, 1)} g</h2><p>${kinds.map(k => `<b style="color:${k[2]}">${k[1]}</b> ${f(1e3 * sum(k), 1)} g`).join(' · ')}</p>`, div => {
-      const name = q => (q.name === 'glue' ? 'Growth: glue, joints, small parts' : q.name === 'pod' ? 'Mounts and wires' : partName(q.name.replace(/^wing_/, 'wing: ')));
-      bars(div, parts.map(q => ({ name: name(q), value: 1e3 * q.mass, text: `${f(1e3 * q.mass, 2)} g`, color: kind(q.name)[2], hover: `${esc(name(q))}: ${f(1e3 * q.mass, 2)} g, ${pct(q.mass / d.mass.total)}% of the airplane` })), 'Mass [g]', t);
-      div.insertAdjacentHTML('beforeend', `<p class="meta">The mass model’s figures. The parts drawn in CAD weigh ${f(tot.cad_flown_g, 1)} g; with the model’s glue the CAD’s airplane is ${f(tot.cad_all_up_g, 1)} g (${link('cad/masses.txt', 'part by part')}). The growth is what the parts leave out; no margin for the unexpected is added.</p>`);
-    });
+  TABS.masshours = el => { extra(el, 'masshours', 'first'); extra(el, 'masshours', 'before-more'); };
+
+  ///// Build
+
+  TABS.build = el => {
+    const t = theme();
+    block(el, `<h2>Build sequence</h2><p>In this order, because later steps close off earlier ones. The words are those of the drawings’ notes; parts have the same names in the drawings, the cut files, and the jig. The “brick” is the receiver, ESC, and servos in one unit. “Judged” marks an estimate that no source or test backs.</p>` +
+      pk.sequence.map(([title, steps], n) => `<details class="more" id="build-${n + 1}" ${n ? '' : 'open'}><summary>${n + 1}. ${esc(title)}</summary><ol class="steps">${steps.map((s, k) => `<li id="build-${n + 1}-${k + 1}">${esc(s).replace('Pass: ', '<b>Pass:</b> ')}</li>`).join('')}</ol></details>`).join(''));
     const h = get(d, 'construction', 'hours');
-    if (h) block(el, `<h2>Hands-on hours for the wing: about ${f(allHours, 0)} h</h2>`, div => {
+    if (h) block(el, `<h2 id="hours">Hands-on hours for the wing: about ${f(allHours, 0)} h</h2>`, div => {
       const items = Object.entries(h.breakdown).filter(q => q[1] > 1e-6).sort((a, b) => b[1] - a[1]);
       bars(div, items.map(([k, v]) => ({ name: TASKS[k] || k, value: v, text: `${f(v, 1)} h`, color: t.a, hover: `${esc(TASKS[k] || k)}: ${sig(h.counts[k], 3)} × ${h.minutes[k][0]} min, ${esc(h.minutes[k][1])}` })), 'Hands-on time [h]', t);
       div.insertAdjacentHTML('beforeend', `<p class="meta">Both halves: ${f(h.total, 1)} h in the chart${leftOut.length ? `, and ${f(leftOutHours, 1)} h in the table below` : ''}. Glue curing and the Cricut cutting on its own are not counted. The minutes per task are estimates; tap or hover over a bar for its count. Not estimated: the tail, the pod and boom, and the 3D prints, the jig’s included.</p>`);
       if (leftOut.length) div.insertAdjacentHTML('beforeend', `<h3>The other ${f(leftOutHours, 1)} h</h3><p>The optimizer’s estimate, which the chart shows, has no time for these. The minutes are judged.</p>` + table(['Task', num('Number'), num('Minutes each'), num('Hours')], leftOut.map(([what, n, m]) => row([esc(what), String(n), sig(m, 2), f(n * m / 60, 1)]))));
     });
-    extra(el, 'masshours', 'before-more');
-    more(el, 'More: where each mass sits', box => TABS.mass(box, d));
-  };
-
-  ///// Build
-
-  TABS.build = el => {
-    block(el, `<h2>Build sequence</h2><p>In this order, because later steps close off earlier ones. The words are those of the drawings’ notes; parts have the same names in the drawings, the cut files, and the jig. The “brick” is the receiver, ESC, and servos in one unit. “Judged” marks an estimate that no source or test backs.</p>` +
-      pk.sequence.map(([title, steps], n) => `<details class="more" ${n ? '' : 'open'}><summary>${n + 1}. ${esc(title)}</summary><ol class="steps">${steps.map(s => `<li>${esc(s).replace('Pass: ', '<b>Pass:</b> ')}</li>`).join('')}</ol></details>`).join(''));
     const stem = q => q.replace(/^.*\//, '').replace(/\.[^.]*$/, '');
     const mats = files('cut').filter(q => q.endsWith('.png'));
     block(el, `<h2>Cut on the Cricut: ${mats.length} mats</h2><div class="sheets mats">${mats.map(q => `<div><a href="${href(q)}"><img loading="lazy" alt="Mat ${esc(stem(q))}" src="${href(q)}"></a>${esc(stem(q).replace(/^balsa_([\d.]+)_(\d+)$/, 'Balsa $1 mm, mat $2'))}: ${['svg', 'dxf', 'txt'].filter(x => pk.files.cut.includes(`cut/${stem(q)}.${x}`)).map(x => link(`cut/${stem(q)}.${x}`, x === 'txt' ? 'legend' : x.toUpperCase())).join(' · ')}</div>`).join('')}</div><p class="meta">${link('cut/summary.txt', 'The mats and what is on them')}. Cricut Design Space takes the SVG; check its size after import.</p>`);
@@ -603,17 +594,17 @@
       const b = m[2].split('_'), shared = m[1].split('_').filter(q => b.includes(q)).join(' ').replace(/fixed/, 'fixed panel');
       return `${shared.replace(/\bvtail\b/, 'V-tail')}s (${m[3]})`;
     };
-    const group = (title, rows) => (rows.length ? `<h3>${title}</h3>` + table(['Part', 'What it is', num('Size [mm]'), num('Number'), num('Mass, all [g]')], rows.map(r => row([esc(partName(together(r.parts)).replace(/^Le strip/, 'Leading-edge strip').replace(/^Te strip/, 'Trailing-edge strip')), words(esc(made(r))), esc(r.size_mm), String(r.quantity), f(r.mass_total_g, 2)]))) : '');
+    const group = (title, rows) => (rows.length ? `<h3>${title}</h3>` + table(['Part', 'What it is', num('Size [mm]'), num('Number'), num('Mass, all [g]')], rows.map(r => row([toPart(r.item, esc(partName(together(r.parts)))), words(esc(made(r))), esc(r.size_mm), String(r.quantity), f(r.mass_total_g, 2)]))) : '');
     // Rows that differ only in size (ribs, riblets) as one: the drawings and the CSV have each
     const merge = rows => {
       const by = {};
       for (const r of rows) (by[[r.group, r.kind, r.material, buy(r)]] = by[[r.group, r.kind, r.material, buy(r)]] || []).push(r);
       return Object.values(by).map(q => (q.length < 3 || !ALIKE.includes(q[0].group) ? q : [{ ...q[0], parts: `${q[0].group} (${q.length} sizes)`, size_mm: 'see CSV', quantity: q.reduce((s, r) => s + r.quantity, 0), mass_total_g: q.reduce((s, r) => s + r.mass_total_g, 0) }])).flat();
     };
-    const flown = kind => merge(pk.bom.filter(r => r.use === 'flown' && r.kind === kind));
-    if (pk.stock) block(el, `<h2>Stock to buy</h2><p>For the flown parts, the spares, the trial root joint, and the jig, with a margin for spoilage.</p>${table(['Stock', num('Buy'), 'Of [mm, unless it says]', 'What the parts take'], pk.stock.map(r => row([esc(r.parts), String(r.quantity), esc(r.size_mm), words(esc(r.stock))])))}`);
+    const flown = kind => merge(pk.bom.map((r, k) => ({ ...r, item: itemOf[k] })).filter(r => r.use === 'flown' && r.kind === kind));
+    if (pk.stock) block(el, `<h2 id="stock-to-buy">Stock to buy</h2><p>For the flown parts, the spares, the trial root joint, and the jig, with a margin for spoilage.</p>${table(['Stock', num('Buy'), 'Of [mm, unless it says]', 'What the parts take', 'For'], pk.stock.map((r, k) => row([`<span id="stock-${k + 1}">${esc(r.parts)}</span>`, String(r.quantity), esc(r.size_mm), words(esc(r.stock)), words(items.filter(q => q.stock.includes(k)).map(q => toPart(q.name, esc(partName(q.name)))).join(' · '))])))}`);
     if (pk.spares) block(el, `<h2>Spares to make with the rest</h2><p>While the mats, the layup, and the printer are set up. They are in the stock to buy, and in no mass of the airplane.</p>${table(['Spare', 'Of', num('Size [mm]'), num('Number'), num('Mass, all [g]')], pk.spares.map(r => row([esc(partName(r.parts)), words(esc(`${r.material}: ${r.stock}`)), esc(r.size_mm), String(r.quantity), esc(r.mass_total_g)])))}`);
-    block(el, `<h2>Bill of materials</h2><p>${link('bill-of-materials.csv', 'Every row as CSV')}. Glues, solvents, and tapes other than the hinges’ are only in the CSV. A maker’s name means that part was chosen; no prices were collected, and there is no list of shops.${pk.totals.cad_as_cut_g ? ` The flown rows weigh ${f(pk.totals.cad_as_cut_g, 1)} g, as cut. As built the same parts weigh ${f(pk.totals.cad_flown_g, 1)} g (Mass and hours): ${f(pk.totals.sealer_g, 1)} g of dope on the D-box comes on, and the ribs’ jig tabs come off.` : ''}${P.folding_propeller ? ' The propeller is HyperFlight’s 5.5 × 3.3 in folding blades in a 25.5 mm spinner, on a hub on the motor’s shaft.' : ''}${P.vtail_skin ? ` The tail’s ${esc(P.vtail_skin)} skins are one layer of ${{ glass: '25 g/m² cloth', carbon: '20 g/m² spread tow' }[P.vtail_skin] || 'cloth'} a side, laid at ±45°.` : ''}</p>${group('Buy', flown('bought'))}${group('Cut to length', flown('stock'))}${group('Cut from sheet', flown('cut'))}${group('Print', flown('printed'))}${group('Make', flown('made'))}`);
+    block(el, `<h2 id="bill-of-materials">Bill of materials</h2><p>${link('bill-of-materials.csv', 'Every row as CSV')}. Glues, solvents, and tapes other than the hinges’ are only in the CSV. A maker’s name means that part was chosen; no prices were collected, and there is no list of shops.${pk.totals.cad_as_cut_g ? ` The flown rows weigh ${f(pk.totals.cad_as_cut_g, 1)} g, as cut. As built the same parts weigh ${f(pk.totals.cad_flown_g, 1)} g (${tabLink('masshours', 'Mass')}): ${f(pk.totals.sealer_g, 1)} g of dope on the D-box comes on, and the ribs’ jig tabs come off.` : ''}${P.folding_propeller ? ' The propeller is HyperFlight’s 5.5 × 3.3 in folding blades in a 25.5 mm spinner, on a hub on the motor’s shaft.' : ''}${P.vtail_skin ? ` The tail’s ${esc(P.vtail_skin)} skins are one layer of ${{ glass: '25 g/m² cloth', carbon: '20 g/m² spread tow' }[P.vtail_skin] || 'cloth'} a side, laid at ±45°.` : ''}</p>${group('Buy', flown('bought'))}${group('Cut to length', flown('stock'))}${group('Cut from sheet', flown('cut'))}${group('Print', flown('printed'))}${group('Make', flown('made'))}`);
   };
 
   ///// Repairs (feather/repairs.py)
@@ -681,7 +672,7 @@
       ['The thinnest rib tail that can be cut', `${f(1e3 * L.rib_tail_depth_min, 1)} mm of balsa (judged)`, dc('rib_tail_depth') === undefined ? 'Every rib is this deep at its rear end, and deeper from there to the spar: a deeper end costs next to nothing' : dc('rib_tail_depth') > 0.95 ? 'The ribs are at this limit: thicker tails cost sink' : 'The ribs are thicker than this', 'Cut a tapered trial strip'],
       ['Hours', `About ${f(allHours, 0)} h for the wing, from judged minutes per task`, 'The choice of rib and riblet spacing rests on them', 'Time the first half'],
     ];
-    block(el, `<h2>What each number does if it is wrong</h2><p>“Judged” marks an estimate that no source or test backs.</p>${table(['Assumption', 'Value', 'If it is wrong', 'How to find out'], what.map(q => row([q[0], ...q.slice(1).map(x => words(x))])))}<p class="meta">Each “if” flies the finished design as it is, trimmed again at its new speed of least sink. The design rests on many more judged numbers, mostly small sizes and clearances. These are the ones found to matter most.</p>`);
+    block(el, `<h2 id="if-wrong">What each number does if it is wrong</h2><p>“Judged” marks an estimate that no source or test backs.</p>${table(['Assumption', 'Value', 'If it is wrong', 'How to find out'], what.map(q => row([q[0], ...q.slice(1).map(x => words(x))])))}<p class="meta">Each “if” flies the finished design as it is, trimmed again at its new speed of least sink. The design rests on many more judged numbers, mostly small sizes and clearances. These are the ones found to matter most.</p>`);
     extra(el, 'assumptions', 'before-methods');
     block(el, `<h2>How the numbers were made</h2><p>The airplane was optimized as a whole for least sink, half in a straight glide and half in the turn, with the wing’s shape, structure, mass, and hours in one model. The aerodynamics are AeroSandbox’s AeroBuildup with NeuralFoil, and a lifting line for the wing’s induced drag, on the wing as it bends and twists in flight. The glides, turns, climbs, and structure on this page were computed again from the finished design, by the same models (the charts of the climb by a simpler one). That checks the optimizer’s arithmetic. It does not test the models against a real airplane.</p>`);
     const site = (url, text) => `<a href="${url}">${text}</a>`;

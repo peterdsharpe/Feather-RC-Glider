@@ -77,7 +77,7 @@ COLORS = dict(rib="#e8c98f", riblet="#d9b46a", web="#c9a26b", dbox="#f0dca8", le
               rib_cap="#555555", te_strip="#444444", brace="#cdd3da", printed="#e8c0a0", film="#4a90d9", core="#c8e6c9", skin="#8fbc8f", template="#dddddd")
 CONSTRUCTION = drawing.WING_2026
 PLAIN = dict(dbox="D-box sheets", le_strip="leading-edge strip", printed="screw block", spar_cap="spar caps", brace="dihedral brace", rib="ribs", rib_cap="rib caps", riblet="riblets",
-             film="film", te_strip="trailing-edge strip", web="web", core="foam core", skin="skin")  # The parts' groups in words
+             film="film", te_strip="trailing-edge strip", web="spar web", glue="growth: glue, joints, small parts", core="foam core", skin="skin")  # The parts' groups in words
 RIBBED, FOAM = ("A", "A'", "H"), ("H", "B'", "B")
 POD_REACH = 30.0  # [mm] Ahead of the motor's face, the pod sheet draws (the spinner and the propeller's hub; layout)
 

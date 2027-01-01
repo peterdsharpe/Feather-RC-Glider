@@ -387,7 +387,7 @@ window.FeatherViewer = (function () {
         const d = this.ortho ? distance : Math.max(distance - it.sphere.center.clone().sub(at).dot(back) - it.sphere.radius, 0.3 * distance);
         const px = it.sphere.radius / (d * TAN) * this.size[1] / 2, mm = this.size[1] / 2 / (d * TAN); // Pixels: the part's radius; a millimeter
         const o = it.lit ? 1 : Math.min(1, Math.max(0, (px - 5) / 30)) * Math.min(0.72, 0.16 + 0.12 * mm) * Math.min(1, Math.max(0, ((it.part.thin || 99) * mm - 1.5) / 3));
-        it.lines.visible = o > 0.02 && !(this.quick && !it.lit);
+        it.lines.visible = o > 0.02 && !it.faint && !(this.quick && !it.lit);
         it.lines.material.opacity = o;
       }
     }
@@ -401,6 +401,17 @@ window.FeatherViewer = (function () {
       const hits = ray.intersectObjects(meshes, false).filter(h => !this.section || this.plane.distanceToPoint(h.point) >= 0);
       const hit = (film && hits.find(h => !h.object.userData.item.film)) || hits[0];
       return hit ? { item: hit.object.userData.item, point: hit.point } : null;
+    }
+
+    // Only `items` as they are, the rest faint and without edges; of null all as they are
+    single(items) {
+      for (const it of this.items) {
+        const faint = it.faint = !!items && !items.includes(it), m = it.object.material;
+        if (it.film) { it.object.visible = !faint; continue; }
+        Object.assign(m, { transparent: faint, opacity: faint ? 0.1 : 1, depthWrite: !faint, needsUpdate: true });
+        it.object.castShadow = !faint;
+        it.object.renderOrder = faint ? 4 : 0;
+      }
     }
 
     light(item, color) {
@@ -431,8 +442,9 @@ window.FeatherViewer = (function () {
   const AXES = [['x', 'fore and aft'], ['y', 'across the span'], ['z', 'up and down']];
 
   class FeatherViewer {
-    constructor(el, mesh, { dark = false, groupNames = {}, partName = n => n } = {}) {
+    constructor(el, mesh, { dark = false, groupNames = {}, partName = n => n, more = () => '' } = {}) {
       this.el = el;
+      this.more = more; // (A part of the mesh to what else to say of it, as HTML)
       this.partName = partName;
       const groups = [...new Set(mesh.parts.map(p => p.group))];
       const states = [...new Set(mesh.parts.map(p => p.state).filter(Boolean))], places = new Set(mesh.parts.map(p => p.place));
@@ -578,7 +590,7 @@ window.FeatherViewer = (function () {
           this.change();
         },
         hide: () => { if (!this.selected) return; stage.hidden.add(this.selected); this.select(null); stage.settle(); const n = [...stage.hidden].filter(q => q.part).length, b = $('[data-do=show]'); b.hidden = false; b.textContent = n > 1 ? `Show the ${n} hidden parts` : 'Show the hidden part'; this.change(); },
-        show: () => { for (const q of [...stage.hidden]) if (q.part) stage.hidden.delete(q); $('[data-do=show]').hidden = true; stage.settle(); this.change(); },
+        show: () => { this.single(null); for (const q of [...stage.hidden]) if (q.part) stage.hidden.delete(q); $('[data-do=show]').hidden = true; stage.settle(); this.change(); },
         focus: item => { if (!item) return; const { az, el: e } = this.goal; this.fitted = null; const v = stage.fit([item.now], az, e, 1.5); v.distance = Math.max(v.distance, 25); this.go(v); },
         reset: () => { this.select(null); say.show(); stage.hidden.clear(); el.querySelectorAll('[data-group]').forEach(b => (b.checked = true)); $('[data-do=axis]').value = ''; say.section(); say.explode(0); if (stage.states.length) say.state(stage.states[0]); stage.settle(); say.view('iso'); },
         png: () => this.save(),
@@ -721,6 +733,22 @@ window.FeatherViewer = (function () {
       this.change();
     }
 
+    // Only the parts of the mesh that `is` says yes to, from near, the rest faint; of null, all again
+    single(is) {
+      const { stage } = this, items = is && stage.items.filter(it => it.group.visible && is(it.part));
+      if (!items && !this.alone) return;
+      this.alone = !!items;
+      stage.single(items);
+      this.el.querySelector('[data-do=show]').hidden = !items;
+      if (items) {
+        this.el.querySelector('[data-do=show]').textContent = 'Show all parts alike';
+        this.fitted = null;
+        const place = stage.fit(items.map(it => it.now), VIEWS.iso.az, VIEWS.iso.el, 1.3);
+        this.go({ ...place, distance: Math.max(place.distance, 50 / TAN) }, true); // (Of a small one, 50 mm round it too)
+      }
+      this.change();
+    }
+
     // What the part under the pointer is, else the selected one
     tell() {
       const item = this.hovered || this.selected, box = this.about;
@@ -729,7 +757,7 @@ window.FeatherViewer = (function () {
       const p = item.part, side = p.mirror ? (item.mirrored ? ', left' : ', right') : '';
       const grams = p.mass == null ? '' : p.mass < 0.1 ? `${(1e3 * p.mass).toFixed(0)} mg` : `${p.mass.toFixed(2)} g`;
       const made = [p.stock, p.size && `${p.size} mm`].filter(Boolean).join('; ').replace(/m\^2/g, 'm²').replace(/m\^3/g, 'm³');
-      box.innerHTML = `<b>${esc(this.partName(p.name))}${side}</b>${p.material ? `<br>${esc([p.material.replace(/_/g, ' '), grams].filter(Boolean).join(', '))}` : ''}${made ? `<br><span>${esc(made)}</span>` : ''}${p.row ? `<br><span>Row ${p.row} of the bill of materials, ${p.count} in all</span>` : ''}`;
+      box.innerHTML = `<b>${esc(this.partName(p.name))}${side}</b>${p.material ? `<br>${esc([p.material.replace(/_/g, ' '), grams].filter(Boolean).join(', '))}` : ''}${made ? `<br><span>${esc(made)}</span>` : ''}${p.row ? `<br><span>Row ${p.row} of the bill of materials, ${p.count} in all</span>` : ''}${this.hovered && this.hovered !== this.selected ? '' : this.more(p)}`;
     }
 
     // The view as it is, on the page's background, as sharp as at rest
@@ -763,6 +791,26 @@ window.FeatherViewer = (function () {
       this.watch.disconnect();
       cancelAnimationFrame(this.frame);
       this.stage.dispose();
+    }
+
+    // One small picture after another of a few parts, the rest faint: `picture(is, width, height)` gives a PNG's data URL
+    static painter(mesh, dark = false) {
+      const stage = new Stage(mesh, { dark, canvas: document.createElement('canvas') });
+      return {
+        picture(is, width, height) {
+          const items = stage.items.filter(it => it.group.visible && is(it.part)), box = new T.Box3();
+          for (const it of items) box.union(it.now);
+          // From a third of the airplane's length or more, or a small part floats in nothing
+          const center = box.getCenter(new T.Vector3()), half = Math.max(box.getSize(new T.Vector3()).length() / 2, 60) / Math.sqrt(3);
+          const near = new T.Box3().setFromCenterAndSize(center, new T.Vector3(2 * half, 2 * half, 2 * half));
+          stage.single(items);
+          for (const it of stage.items) stage.light(it, items.includes(it) ? '#ff8a1f' : null);
+          stage.resize(width, height, 2);
+          stage.draw(stage.fit([box.getSize(new T.Vector3()).length() > 200 ? box : near], VIEWS.iso.az, VIEWS.iso.el, 1.15));
+          return stage.renderer.domElement.toDataURL('image/png');
+        },
+        dispose: () => stage.dispose(),
+      };
     }
 
     // {name: a PNG's data URL} of `shots`: { name: { view, width, height, explode, ortho, state, hide: [groups], background } }, transparent

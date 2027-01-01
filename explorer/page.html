@@ -86,7 +86,7 @@ figcaption { max-width: 80ch; margin-top: 8px; }
 .viewer .stage:active { cursor: grabbing; }
 .viewer canvas { display: block; width: 100%; height: 100%; }
 .viewer .about { position: absolute; left: 12px; top: 12px; max-width: min(340px, calc(100% - 24px)); padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--bg) 88%, transparent); border: 1px solid var(--rule); font-size: 14px; line-height: 1.45; pointer-events: none; }
-.viewer .about span { color: var(--ink2); }
+.viewer .about span { color: var(--ink2); } .viewer .about a { pointer-events: auto; }
 .viewer .triad { position: absolute; left: 8px; bottom: 8px; width: 84px; height: 84px; pointer-events: none; } .viewer .triad text { font: 600 13px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
 .viewer .scale { position: absolute; right: 16px; bottom: 14px; height: 8px; border: 2px solid var(--ink2); border-top: 0; pointer-events: none; } .viewer .scale span { position: absolute; right: 0; bottom: 8px; font-size: 13px; color: var(--ink2); white-space: nowrap; }
 @media screen and (prefers-color-scheme: dark) { .viewer .stage { background: radial-gradient(ellipse at 50% 38%, #3a4049 0%, #2a2e35 55%, #1c1f24 100%); } }
@@ -157,7 +157,7 @@ const fromHash = () => {
   return tab;
 };
 tabs.forEach((tab, i) => {
-  tab.onclick = () => { show(tab); toTop(tab); writeHash({ tab: panel(tab).id, at: null }); };
+  tab.onclick = () => { show(tab); toTop(tab); writeHash({ tab: panel(tab).id, at: null, part: null }); };
   tab.onkeydown = e => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (!step) return;
@@ -170,6 +170,7 @@ if (hashParams().has('print') && window.Review) Review.print();
 const follow = () => { const tab = fromHash(); if (!toPlace(hashParams().get('at'))) toTop(tab); };
 if (hashParams().get('at')) follow();
 addEventListener('hashchange', follow);
+addEventListener('click', e => { const a = e.target.closest('a[href^="#"]'); if (a && a.getAttribute('href') === location.hash) follow(); }); // The same link again, its fold closed meanwhile
 </script>
 </body>
 </html>

@@ -13,7 +13,7 @@
   <button role="tab" aria-controls="steady">Stability</button>
   <button role="tab" aria-controls="strength">Structure</button>
   <button role="tab" aria-controls="propulsion">Propulsion</button>
-  <button role="tab" aria-controls="masshours">Mass and hours</button>
+  <button role="tab" aria-controls="masshours">Mass</button>
   <button role="tab" aria-controls="build">Build</button>
   <button role="tab" aria-controls="repairs">Repairs</button>
   <button role="tab" aria-controls="drawings">Drawings</button>
@@ -58,6 +58,18 @@ td.wrap { min-width: 16em; max-width: 60ch; } #repairs td.wrap { min-width: 11em
 @media (max-width: 600px) { td.wrap { min-width: 11em; } }
 .files { columns: 260px; font-size: 14px; padding-left: 18px; } .files li { overflow-wrap: anywhere; }
 code { overflow-wrap: anywhere; }
+/* The mass chart: a row is a link to its part's entry; a bar of several pieces has a gap between them */
+.massbars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 2px 12px; max-width: 1000px; margin: 14px 0; font-size: 15px; }
+.massbars a { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; padding: 3px 0; color: var(--ink); text-decoration: none; border-radius: 4px; }
+.massbars a:hover { background: var(--panel); } .massbars a:hover .name, .massbars a:focus-visible .name { text-decoration: underline; }
+.massbars .bar { display: flex; gap: 2px; height: 15px; } .massbars i { display: block; height: 100%; min-width: 1px; } .massbars .g { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .massbars { grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr) max-content; gap: 2px 8px; font-size: 14px; } .massbars a { min-height: 34px; } }
+details.part { margin-top: 0; padding: 8px 0; } details.part > summary { font-size: 16px; } details.part > summary span { font-weight: 400; color: var(--ink2); } details.part[open] { padding-bottom: 18px; }
+.entry { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 400px); gap: 4px 32px; align-items: start; } .entry img { width: 100%; height: auto; display: block; }
+@media (max-width: 900px) { .entry { grid-template-columns: minmax(0, 1fr); } }
+tr.group td { padding-top: 14px; }
+.entry ~ h3 { margin-top: 22px; } h3[id^=mass-] { margin-top: 26px; }
+tr.piece th { padding-left: 22px; font-weight: 400; color: var(--ink2); } tr.piece td { color: var(--ink2); }
 thead th.num { white-space: normal; }
 /* A table, or the row of tabs, wider than its place fades at the edge it goes on past */
 .scroll, [role=tablist] { background: linear-gradient(to right, var(--bg) 30%, transparent) left / 40px 100% no-repeat local, linear-gradient(to left, var(--bg) 30%, transparent) right / 40px 100% no-repeat local, linear-gradient(to right, color-mix(in srgb, var(--ink) 22%, transparent), transparent) left / 14px 100% no-repeat scroll, linear-gradient(to left, color-mix(in srgb, var(--ink) 22%, transparent), transparent) right / 14px 100% no-repeat scroll; }
