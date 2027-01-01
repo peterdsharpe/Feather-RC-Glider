@@ -8,6 +8,7 @@ open, drawn at the width of the paper (explorer/review/print.js).
 """
 
 import argparse
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -28,6 +29,8 @@ def make(package: Path) -> Path:
             capture_output=True, text=True, timeout=1200)
     if not out.exists():
         raise RuntimeError(f"The browser printed nothing: {run.stderr[-2000:]}")
+    # No date, so that the same page prints the same file, and a push uploads it only when it has changed (make_site.py)
+    out.write_bytes(re.sub(rb"(?<=Date \(D:)\d{14}", b"20000101000000", out.read_bytes()))
     make_package.write_page(package)
     return out
 

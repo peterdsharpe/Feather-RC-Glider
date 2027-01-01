@@ -64,7 +64,7 @@ impl Default for Weather {
 impl Weather {
     pub const FIELDS: &'static [Field] = &[
         field("hour", "Time of day", "h", [4.0, 21.0, 0.25], "Solar time: the sun stands in the south at 12. The clock in Urnerboden shows about 1 h 25 min more in summer."),
-        field("day", "Day of the year", "", [90.0, 300.0, 1.0], "196 is July 15. The day sets how high the sun climbs, and so how much it heats the ground."),
+        field("day", "Day of the year", "", [90.0, 300.0, 1.0], "It sets how high the sun climbs, and so how much it heats the ground."),
         field("wind_speed", "Wind", "m/s", [0.0, 8.0, 0.1], "The mean wind 10 m above the launch point; it is weaker behind trees and houses. Feather glides at about 2.5 m/s: a stronger wind carries it away."),
         field("wind_from", "Wind from", "deg", [0.0, 360.0, 5.0], "Clockwise from north. Along the valley is 65 (up from Linthal) or 245 (down from the Klausen pass)."),
         field("turbulence", "Turbulence", "", [0.0, 2.0, 0.05], "1 is natural for this wind and this sun, 0 is smooth air."),
@@ -73,13 +73,14 @@ impl Weather {
         field("cloud_base", "Cloud base", "m", [300.0, 3000.0, 50.0], "Height above the meadow. It is low in moist air, and the thermals end there."),
         field("visibility", "Visibility", "km", [2.0, 150.0, 1.0], "How far you can see through the haze."),
         field("temperature", "Temperature", "deg C", [-10.0, 32.0, 1.0], "At 2 m above the meadow. Warm air is thinner: with 10 degrees more, the glider flies and sinks 2% faster."),
-        field("seed", "Another day", "", [1.0, 99.0, 1.0], "Each number gives other gusts and thermals in the same weather."),
+        field("seed", "Other gusts", "", [1.0, 99.0, 1.0], "Each number gives other gusts and thermals, in the same weather."),
     ];
 
-    /// Days to fly in, by the names pilots have for them; and what each teaches.
+    /// Days to fly in, by the names pilots have for them; and what each teaches. The first is for the first flight.
     pub fn presets() -> Vec<(&'static str, Weather, &'static str)> {
         let of = |hour, wind_speed, wind_from, cloud_cover, cloud_base, temperature| Weather { hour, wind_speed, wind_from, cloud_cover, cloud_base, temperature, ..Self::default() };
         vec![
+            ("Gentle morning", Weather { turbulence: 0.5, thermals: 0.3, ..of(7.5, 0.5, 65.0, 0.15, 1500.0, 17.0) }, "A little mist, a light breeze, and hardly a gust: good for first flights."),
             ("Dawn calm", of(5.5, 0.2, 245.0, 0.05, 2000.0, 7.0), "The air is still. The glider shows its own sink, and every mistake of its pilot."),
             ("First thermals", of(8.5, 0.5, 65.0, 0.1, 1300.0, 13.0), "The first thermals are small, narrow, and gentle: turn tightly."),
             ("Strong midday", of(12.5, 1.0, 65.0, 0.35, 1700.0, 21.0), "Wide lift up to the clouds, and strong sink between them: fly fast through it."),

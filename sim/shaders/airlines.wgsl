@@ -43,7 +43,8 @@ struct V {
 struct Out { @location(0) color: vec4f, @location(1) motion: vec2f };
 @fragment fn fs(v: V) -> Out {
   var cover = clamp(v.across.y + 0.5 - abs(v.across.x), 0.0, 1.0) * v.color.a;
-  var color = v.color.rgb;
+  // Darker at its edges, to be seen on snow and mist as on a forest
+  var color = v.color.rgb * mix(0.22, 1.0, clamp(0.6 * v.across.y + 0.5 - abs(v.across.x), 0.0, 1.0));
   if (v.form.x > 1.5) {
     let off = length(v.across);
     cover = clamp(v.form.y + 0.5 - off, 0.0, 1.0) * v.color.a;

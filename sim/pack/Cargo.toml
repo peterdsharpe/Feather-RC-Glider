@@ -1,0 +1,8 @@
+[package]
+name = "pack"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]

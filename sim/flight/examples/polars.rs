@@ -1,8 +1,7 @@
 //! Steady flight by the flight model, straight and in turns, at the densities that the air over the valley has: for the page's diagrams. It takes
 //! seconds for each, so it is done ahead.
 //!
-//!     gunzip -c sim/assets/flight-tables.bin.gz > tables.bin
-//!     cargo run --release -p flight --example polars -- tables.bin > sim/assets/page-polars.json
+//!     cargo run --release -p flight --example polars -- tables/out/flight-tables.bin > assets/page-polars.json # From sim/
 //!
 //! `polars[density][bank]` are rows of speed [m/s], sink [m/s], lift and drag coefficients, and the elevator stick (back positive), in ordinary air; `smooth` are
 //! the same in very smooth air, at the same speeds. The flight's `smooth` in the telemetry says where between the two it flies.

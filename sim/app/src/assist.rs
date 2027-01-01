@@ -184,14 +184,13 @@ mod tests {
     const DT: f64 = 1.0 / 60.0;
     const TRIMMED: f64 = 3.0 * 1.066; // 3 m/s at sea level, in the air of `AIR`
 
-    fn unzipped(name: &str) -> Option<Vec<u8>> {
-        let path = format!("{}/../assets/{name}.gz", env!("CARGO_MANIFEST_DIR"));
-        std::process::Command::new("gunzip").args(["-c", &path]).output().ok().filter(|o| o.status.success()).map(|o| o.stdout)
+    fn asset(name: &str) -> Option<Vec<u8>> {
+        pack::unpack(&std::fs::read(format!("{}/../assets/{}", env!("CARGO_MANIFEST_DIR"), name.replace(".bin", ".pack"))).ok()?)
     }
 
     fn ready() {
         static ONCE: std::sync::Once = std::sync::Once::new();
-        ONCE.call_once(|| airplane::load(&unzipped("flight-tables.bin").expect("sim/assets/flight-tables.bin.gz")).expect("tables"));
+        ONCE.call_once(|| airplane::load(&asset("flight-tables.bin").expect("sim/assets/flight-tables.pack")).expect("tables"));
     }
 
     fn thrown(air: &dyn Air) -> Airplane {
@@ -311,11 +310,11 @@ mod tests {
     #[ignore = "prints"]
     fn gyro() {
         ready();
-        let ground = Terrain::read(&mut |n| unzipped(n)).expect("the valley");
+        let ground = Terrain::read(&mut |n| asset(n)).expect("the valley");
         for gyro in [0.0, 45.0, 65.0, 100.0, 125.0, 250.0, 500.0] {
             let with = |speed| Assist { gyro, ..Assist::new(Help::Damped, speed) };
             for (name, weather) in days() {
-                let air = Atmosphere::new(&unzipped, &ground, &weather, 1);
+                let air = Atmosphere::new(&asset, &ground, &weather, 1);
                 let flights = alone(with(2.5), &air, &ground, 8);
                 let rms = |f: &dyn Fn(&Telemetry) -> f32| (flights.iter().flatten().map(|t| f(t).powi(2)).sum::<f32>() / flights.iter().map(Vec::len).sum::<usize>() as f32).sqrt();
                 println!("gyro {gyro}, {name}: speed, rms, stalled s/min, off heading {:.2?}; rms bank {:.1}, pitch rate {:.1}, yaw rate {:.1}, sideslip {:.1}", kept(&flights), rms(&|t| t.bank), rms(&|t| t.pitch_rate), rms(&|t| t.yaw_rate), rms(&|t| t.beta));
@@ -358,9 +357,9 @@ mod tests {
     #[test]
     fn left_alone_in_rough_air_it_keeps_its_speed_and_its_way() {
         ready();
-        let ground = Terrain::read(&mut |n| unzipped(n)).expect("the valley");
+        let ground = Terrain::read(&mut |n| asset(n)).expect("the valley");
         for ((name, weather), [spread, stalls, away]) in days().into_iter().zip([[0.25, 0.5, 25.0], [0.35, 1.0, 40.0], [0.45, 2.0, 55.0]]) {
-            let air = Atmosphere::new(&unzipped, &ground, &weather, 1);
+            let air = Atmosphere::new(&asset, &ground, &weather, 1);
             let of = |help: Help| kept(&alone(Assist::new(help, 2.5), &air, &ground, 6));
             let held = of(Help::Held);
             println!("{name}: speed, its rms, seconds stalled a minute, rms off the heading: Held {held:.2?}, Damped {:.2?}, alone {:.2?}", of(Help::Damped), of(Help::None));
@@ -467,14 +466,14 @@ mod tests {
             |g| &mut g.yawing, |g| &mut g.bank_kept, |g| &mut g.heading, |g| &mut g.heading_most, |g| &mut g.lead, |g| &mut g.banked, |g| &mut g.rough, |g| &mut g.given_back,
         ];
         ready();
-        let ground = Terrain::read(&mut |n| unzipped(n)).expect("the valley");
+        let ground = Terrain::read(&mut |n| asset(n)).expect("the valley");
         let seconds = std::env::var("SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(300);
         let end = std::time::Instant::now() + std::time::Duration::from_secs(seconds);
         let best = std::sync::Mutex::new((f64::INFINITY, HELD));
         std::thread::scope(|scope| for worker in 0..3u64 {
             let (ground, best) = (&ground, &best);
             scope.spawn(move || {
-                let airs: Vec<_> = days().iter().map(|(_, w)| Atmosphere::new(&unzipped, ground, w, 1)).collect();
+                let airs: Vec<_> = days().iter().map(|(_, w)| Atmosphere::new(&asset, ground, w, 1)).collect();
                 let mut seed = 7919 * worker + 17;
                 let mut random = || {
                     seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);

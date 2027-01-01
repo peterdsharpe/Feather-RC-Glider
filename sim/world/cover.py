@@ -1,4 +1,4 @@
-"""What covers the ground within a kilometre of the origin, a metre a cell, rows from south to north: out/world-cover.bin.gz, four bytes a cell.
+"""What covers the ground within a kilometre of the origin, a metre a cell, rows from south to north: out/world-cover.bin, four bytes a cell.
   1. one of KINDS (COVER_ in sim/shaders/world.wgsl, `Surface` in sim/flight/src/ground.rs);
   2. distance to the edge of a paved road and 3. to a stream's: 128 at it, more outside, a decimetre a step;
   4. height of a roof over the ground, a decimetre a step.

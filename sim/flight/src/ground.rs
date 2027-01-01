@@ -65,32 +65,14 @@ pub const LAYERS: usize = 4;
 pub const SEAM: f64 = 0.1;
 
 impl Heights {
-    /// A file `world-heights-<layer>.bin`; its head says how it is packed.
+    /// A file `world-heights-<layer>.bin`: cells along a side (u32), half a side, a step and the height of 0 steps [m] (f32); then the heights in steps (u16).
     pub fn read(file: &[u8]) -> Option<Self> {
         let number = |i: usize| file.get(i * 4..i * 4 + 4).and_then(|b| b.try_into().ok());
         let cells = u32::from_le_bytes(number(0)?) as usize;
         let [half, step, offset] = [1, 2, 3].map(|i| number(i).map(f32::from_le_bytes));
         let (half, step, offset) = (half?, step?, offset?);
-        let packed = file.get(16..)?;
-        if cells < 2 || packed.len() != 2 * cells * cells {
-            return None;
-        }
-        let (low, high) = packed.split_at(cells * cells);
-        let mut values = vec![0f32; cells * cells];
-        let mut before = vec![0i32; cells + 1]; // The row to the south, and a 0 west of it
-        for (y, row) in values.chunks_exact_mut(cells).enumerate() {
-            let (mut west, mut southwest) = (0i32, 0i32);
-            for (x, value) in row.iter_mut().enumerate() {
-                let i = y * cells + x;
-                let z = low[i] as u32 | (high[i] as u32) << 8;
-                let south = before[x + 1];
-                west = west + south - southwest + ((z >> 1) as i32 ^ -((z & 1) as i32));
-                southwest = south;
-                before[x + 1] = west;
-                *value = west as f32 * step + offset;
-            }
-        }
-        Some(Self { cells, half: half as f64, values })
+        let steps = file.get(16..)?.as_chunks::<2>().0;
+        (cells >= 2 && steps.len() == cells * cells).then(|| Self { cells, half: half as f64, values: steps.iter().map(|s| u16::from_le_bytes(*s) as f32 * step + offset).collect() })
     }
 
     /// Between the four heights around a place inside the square.
@@ -126,14 +108,14 @@ impl Trees {
     fn read(file: &[u8]) -> Option<Self> {
         let side = f32::from_le_bytes(file.get(4..8)?.try_into().ok()?);
         let mut found: Vec<(usize, [f32; 4])> = file
-            .get(16..)?
-            .as_chunks::<8>()
+            .get(8..)?
+            .as_chunks::<6>()
             .0
             .iter()
             .filter_map(|r| {
                 let place = |i: usize| u16::from_le_bytes([r[i], r[i + 1]]) as f32 / 65536.0 * side - side / 2.0;
                 let (x, y) = (place(0), place(2));
-                Some((Self::cell(x as f64, y as f64)?, [x, y, r[6] as f32 * 0.2, (r[7] & 31) as f32 * 0.25]))
+                Some((Self::cell(x as f64, y as f64)?, [x, y, r[4] as f32 * 0.2, (r[5] & 31) as f32 * 0.25]))
             })
             .collect();
         found.sort_by_key(|t| t.0);
@@ -255,21 +237,12 @@ impl Ground for Terrain {
 mod tests {
     use super::*;
 
-    /// As heights.py packs them.
-    fn packed(cells: usize, half: f32, step: f32, height: impl Fn(f64, f64) -> f64) -> Vec<u8> {
+    /// As heights.py writes them.
+    fn file_of(cells: usize, half: f32, step: f32, height: impl Fn(f64, f64) -> f64) -> Vec<u8> {
         let place = |i: usize| (i as f64 + 0.5) * 2.0 * half as f64 / cells as f64 - half as f64;
-        let q = |x: isize, y: isize| if x < 0 || y < 0 { 0 } else { (height(place(x as usize), place(y as usize)) / step as f64).round() as i32 };
-        let mut file = [(cells as u32).to_le_bytes(), half.to_le_bytes(), step.to_le_bytes(), 0f32.to_le_bytes()].concat();
-        let z: Vec<u32> = (0..(cells * cells) as isize)
-            .map(|i| {
-                let (x, y) = (i % cells as isize, i / cells as isize);
-                let r = q(x, y) - q(x - 1, y) - q(x, y - 1) + q(x - 1, y - 1);
-                ((r << 1) ^ (r >> 31)) as u32
-            })
-            .collect();
-        file.extend(z.iter().map(|z| *z as u8));
-        file.extend(z.iter().map(|z| (*z >> 8) as u8));
-        file
+        let head = [(cells as u32).to_le_bytes(), half.to_le_bytes(), step.to_le_bytes(), (-10f32).to_le_bytes()].concat();
+        let steps = (0..cells * cells).map(|i| ((height(place(i % cells), place(i / cells)) + 10.0) / step as f64).round() as u16);
+        head.into_iter().chain(steps.flat_map(u16::to_le_bytes)).collect()
     }
 
     /// Against the survey's own heights: `check.txt` has lines of x, y and height, read from swissALTI3D's files apart from sim/world/heights.py.
@@ -277,13 +250,12 @@ mod tests {
     #[ignore = "needs the valley's files and check.txt; and a stopwatch"]
     fn the_valley_is_as_surveyed_and_quick() {
         let assets = format!("{}/../assets", env!("CARGO_MANIFEST_DIR"));
-        let unzipped = |name: &str| std::process::Command::new("gunzip").args(["-c", &format!("{assets}/{name}.gz")]).output().ok().filter(|o| o.status.success()).map(|o| o.stdout);
-        let ground = Terrain::read(&mut |name| unzipped(name)).expect("the valley's files");
+        let ground = Terrain::read(&mut |name| pack::unpack(&std::fs::read(format!("{assets}/{}", name.replace(".bin", ".pack"))).ok()?)).expect("the valley's files");
         let check = std::fs::read_to_string(std::env::var("CHECK").expect("CHECK: the path of check.txt")).expect("check.txt");
         let points: Vec<Vec<f64>> = check.lines().map(|l| l.split(' ').filter_map(|v| v.parse().ok()).collect()).collect();
         let worst = points.iter().map(|p| (ground.height(p[0], p[1]) - p[2]).abs()).fold(0.0, f64::max);
         println!("{} places, at most {worst:.4} m off; {} trees within 2 km", points.len(), ground.trees.all.len());
-        assert!(worst < 0.0051 + 0.005); // A step of a centimetre, and the origin's height to a centimetre
+        assert!(worst < 0.015 + 0.005); // As far as they are packed within (sim/pack/src/layouts.rs), and the origin's height to a centimetre
         let start = std::time::Instant::now();
         let (n, mut sum) = (2_000_000, 0.0);
         for i in 0..n {
@@ -302,9 +274,9 @@ mod tests {
     #[test]
     fn a_tree_stands_where_the_file_has_it() {
         let place = |v: f64| (((v + 6000.0) / 12000.0 * 65536.0).round() as u16).to_le_bytes();
-        let mut file = [2u32.to_le_bytes(), 12000f32.to_le_bytes(), [0; 4], [0; 4]].concat();
+        let mut file = [2u32.to_le_bytes(), 12000f32.to_le_bytes()].concat();
         for (x, y) in [(100.0, -50.0), (-300.0, 700.0)] {
-            file.extend([place(x), place(y), [0, 0], [100, 12]].concat()); // 20 m high, 3 m about
+            file.extend([place(x), place(y), [100, 12]].concat()); // 20 m high, 3 m about
         }
         let trees = Trees::read(&file).expect("two trees");
         assert!(trees.at(100.0, -50.0) > 19.0 && trees.at(102.0, -50.0) > 5.0 && trees.at(104.0, -50.0) == 0.0 && trees.at(-300.0, 700.0) > 19.0);
@@ -314,7 +286,7 @@ mod tests {
     #[test]
     fn a_slope_comes_back_as_it_was_and_layers_join() {
         let slope = |x: f64, y: f64| 0.2 * x - 0.1 * y + 3.0;
-        let files = [packed(64, 16.0, 0.01, slope), packed(64, 96.0, 0.05, |x, y| slope(x, y) + 2.0)];
+        let files = [file_of(64, 16.0, 0.01, slope), file_of(64, 96.0, 0.05, |x, y| slope(x, y) + 2.0)];
         let ground = Terrain::read(&mut |name| files.get(name.strip_prefix("world-heights-")?.strip_suffix(".bin")?.parse::<usize>().ok()?).cloned()).expect("two layers");
         for (x, y) in [(0.0, 0.0), (3.3, -7.1), (-14.0, 2.0)] {
             assert!((ground.height(x, y) - slope(x, y)).abs() < 0.011, "{x} {y}");

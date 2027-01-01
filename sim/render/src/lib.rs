@@ -12,6 +12,7 @@ pub mod gpu;
 pub mod grass;
 mod grass_heads;
 pub mod picture;
+pub mod pilot;
 pub mod probe;
 pub mod trees;
 mod trees_grow;
@@ -25,7 +26,7 @@ pub mod terrain;
 pub mod times;
 
 pub use assets::Assets;
-pub use renderer::{Level, Quality, Renderer};
+pub use renderer::{Level, Quality, Renderer, Tell};
 pub use scene::{Camera, Scene, Thermal};
 
 /// Every shader of the crate, for the test that parses them without a browser.
@@ -37,6 +38,7 @@ pub fn shaders() -> Vec<gpu::Source> {
         sky::SHADERS,
         terrain::SHADERS,
         props::SHADERS,
+        pilot::SHADERS,
         stones::SHADERS,
         squeeze::SHADERS,
         airplane::SHADERS,

@@ -308,7 +308,7 @@
     const local = location.protocol === 'file:', about = { cut: 'build', print: 'build', templates: 'build', jig: 'build', hotwire: 'build', 'feather-sim': 'fly' };
     const where = k => (!pk.files[k] || local ? link(k + (pk.files[k] ? '/' : ''), k) : about[k] ? tabLink(about[k], k) : k);
     const listed = k => (local || !pk.files[k] || about[k] || k === 'drawings' ? '' : `<br>${files(k).map(q => link(q, `${q.slice(k.length + 1)}${pk.large[q] ? ` (${size(pk.large[q])})` : ''}`)).join(' · ')}`);
-    block(el, `<h2>All files</h2>${pk.zip ? `<p><a href="${REPOSITORY}/releases/latest/download/${pk.zip}">All of it as one zip</a>, about ${size(Object.values(pk.bytes).reduce((a, n) => a + n, 0))} unzipped, with this page.</p>` : ''}${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([where(k), words(esc(v) + listed(k)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : ''])))}`);
+    block(el, `<h2>All files</h2>${pk.zip ? `<p><a href="${pk.zip}">All of it as one zip</a>, about ${size(Object.values(pk.bytes).reduce((a, n) => a + n, 0))} unzipped, with this page.</p>` : ''}${table(['Where', 'What', num('Files'), num('Size')], Object.entries(pk.folders).filter(([k]) => k !== 'index.html').map(([k, v]) => row([where(k), words(esc(v) + listed(k)), pk.files[k] ? String(pk.files[k].length) : '1', pk.bytes[k] ? size(pk.bytes[k]) : ''])))}`);
   };
 
   ///// 3D and three-view

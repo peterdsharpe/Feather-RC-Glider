@@ -6,13 +6,15 @@ use glam::{DMat3, DQuat, DVec3};
 /// Latitude of the site [rad]: Urnerboden, 46.89 N.
 pub const LATITUDE: f64 = 0.81838;
 
-pub struct Scene {
+pub struct Scene<'a> {
     /// [s], and since the last frame.
     pub time: f64,
     pub dt: f64,
     pub camera: Camera,
     pub weather: Weather,
     pub airplane: Pose,
+    /// Where the pilot's feet are, and which way he throws it [rad].
+    pub pilot: (DVec3, f64),
     /// The gusts' rms at 10 m [m/s], and the mean wind there, world axes [m/s].
     pub gust: f64,
     pub wind: DVec3,
@@ -20,8 +22,8 @@ pub struct Scene {
     /// `wind_corner`, over `WIND_SIDE` metres. Empty: the last one stays.
     pub wind_map: Vec<[f32; 2]>,
     pub wind_corner: [f64; 2],
-    /// The day's thermals, whose tops carry the cumulus.
-    pub thermals: Vec<Thermal>,
+    /// The day's thermals, whose tops carry the cumulus: asked for only when the clouds' map is drawn.
+    pub thermals: &'a dyn Fn() -> Vec<Thermal>,
     /// Drawn over the world: the air made visible, forces, trails.
     pub lines: Vec<Line>,
     /// What the air does to the airplane's surface, in colors on it.
