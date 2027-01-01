@@ -1,0 +1,46 @@
+# The flight simulator
+
+Feather in a real valley, in a tab of the design's page: a rigid body with a flexing wing in an air that has wind, turbulence and thermals, drawn by
+WebGPU. Rust, compiled to WebAssembly.
+
+| Where | What |
+|---|---|
+| `flight/` | The flight, without a browser: the airplane, the air, the ground, the telemetry. Its axes and units are at the head of `flight/src/lib.rs`. How far it can be trusted: `flight/VALIDATION.md` |
+| `render/` | The picture: `renderer.rs` makes a frame; what stands in the world are `Layer`s (`frame.rs`), a file each |
+| `shaders/` | WGSL. It has no imports: a shader is a list of these files (`wgsl!` in `render/src/gpu.rs`), and `common.wgsl` and `world.wgsl` come first |
+| `app/` | What JavaScript sees (`Simulator`), and the cameras |
+| `tables/`, `world/` | Python: the airplane's aerodynamic tables from `designs/feather.json`; the valley from swisstopo's open data |
+| `page/` | The tab: controls, instruments, settings, sound, lessons |
+| `dev/` | `shot.py`: a picture and the numbers from this machine's GPU, without the page. `index.html`: the module alone. `tab.py`: pictures of the page's tab. `pace.py`: how many frames a second a visitor gets, what each pass costs, and what the start is spent on; `firefox.py`: the same pace in Firefox, also with a card made slower |
+| `assets/` | What the Python writes and the module loads. Not in git: built, or taken from the last release |
+
+```bash
+sim/build.sh fast      # seconds: for looking at a change. Without "fast": for publishing
+cargo test --workspace # from sim/: the flight's checks, and every shader parsed and validated
+PY=/home/psharpe/gh/aerozoo-talk/.venv/bin/python # Any with playwright
+$PY sim/dev/shot.py out.jpg --view chase --weather '{"hour": 18}' --fly 5
+# The tab, in the page of a design package that is there already: build/feather/index.html opens from its folder, without a server
+sim/build.sh && uv run --extra explorer python make_package.py designs/feather.json build/feather --page-only
+$PY sim/dev/tab.py build/feather 'flight.throwIt(); await wait(3)' out.jpg
+# Does a design fly hands off, in calm air and in wind? Any design's file, several side by side; its head says what it needs
+sim/tables/hands_off.py designs/feather.json --out result.json
+# After a change of the design, the first four in this order: its tables (head of sim/tables/aero.py), its steady flight for the page's diagrams (a minute, below), the gains of the help
+# (`search` in app/src/assist.rs) with MIX of hands_off.py, its looks (sim/tables/model.py), and flight/VALIDATION.md (sim/tables/check.py)
+gunzip -c sim/assets/flight-tables.bin.gz > tables.bin && (cd sim && cargo run --release -p flight --example polars -- ../tables.bin > assets/page-polars.json)
+```
+
+The valley's files (`assets/world-*`) come from `world/`, on a machine with 32 GB of memory and 30 GB of disk: `python fetch.py` (17 GB from swisstopo, into `raw/`), then
+`heights.py`, `materials.py`, `clumps.py`, `colors.py`, `cover.py`, `stones.py` and `props.py`, in that order; they write to `out/` (`world.json` too: the origin from `heights.py`, the through road's axis from `cover.py`). Python needs geopandas, pyogrio,
+rasterio, scipy, scikit-image, numba, pillow (12 or later, for AVIF), opencv-python-headless and fast-simplification.
+The trees (`assets/plants-trees.bin.gz`): `trees.py`, ten minutes and 6 GB from swisstopo, format at its head; what they and the
+meadow look like has no files, it is grown when the simulator starts.
+
+### The page's part
+
+`make_package.py` puts the module and every file of `assets/` into `feather-sim/` of the package as scripts that carry them as text, since a page
+opened from a folder may not fetch; `make_site.py` takes them along. `page/fly.js` is in the page itself: the picture, the button, the loading.
+The rest of `page/` comes with the module: `controls.js` (keys, mouse, touch, joysticks and their setting up), `instruments.js`, `sound.js`,
+`lessons.js`, `flight.js` (the loop and what the pilot asks for), and `sheets.js` (weather, controls, options, lessons, debrief). The help with the
+sticks is in the module (`app/src/assist.rs`), as it acts between two pictures. `page/still.jpg` is a picture of `shot.py`.
+
+Light has real units: illuminance in klx, luminance in kcd/m². Depth is reversed. Positions in shaders are relative to the camera.
