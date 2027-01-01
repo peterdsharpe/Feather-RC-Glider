@@ -237,7 +237,7 @@ def glasses(parts, at, ears):
         out = (outline - middle) / np.linalg.norm(outline - middle, axis=1, keepdims=True)
         ahead = np.array([0, 1.0, 0])
         # The rim: gold round the lens, its front enamelled black
-        for off, across, deep, tint, rough in ((0.0000, 0.0006, 0.0011, gold, 0.25), (0.0006, 0.00062, 0.0004, black, 0.35)):
+        for off, across, deep, tint, rough in ((0.0000, 0.00045, 0.0010, gold, 0.25), (0.00045, 0.00046, 0.0004, black, 0.35)):
             angle = np.arange(8) / 8 * 2 * np.pi
             rows = np.array([p + o * across * np.cos(t) + ahead * (deep * np.sin(t) + off * 1.6) for t in angle for p, o in zip(outline, out)]).reshape(8, 96, 3).transpose(1, 0, 2)
             rows = np.r_[rows, rows[:1]] + at

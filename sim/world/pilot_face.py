@@ -55,7 +55,7 @@ CONTOURS = {
 }
 # What he looks like while he watches his glider: as in photo 113, the one in which he smiles with his mouth closed, a little less so, as much on either side, with open eyes, and his lips as thin as they are there
 CALM, LESS = "113", 0.80
-OPEN = dict(eyeBlink_L=0.16, eyeBlink_R=0.18, eyeSquint_L=0.26, eyeSquint_R=0.28, eyeWide_L=0.0, eyeWide_R=0.0, browDown_L=0.36, browDown_R=0.30, browOuterUp_L=0.0, browOuterUp_R=0.0,
+OPEN = dict(eyeBlink_L=0.20, eyeBlink_R=0.22, eyeSquint_L=0.40, eyeSquint_R=0.42, eyeWide_L=0.0, eyeWide_R=0.0, browDown_L=0.36, browDown_R=0.30, browOuterUp_L=0.0, browOuterUp_R=0.0,
             mouthRollLower=0.50, mouthRollUpper=0.45)
 
 # How his nose differs from what the landmarks say: where (on either side), how wide round that, and how far it goes [cm, the model's axes]

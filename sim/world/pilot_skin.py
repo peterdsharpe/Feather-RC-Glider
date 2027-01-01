@@ -313,9 +313,8 @@ def brows_and_lids(a, lids):
     return a * (1 - edge) + edge * np.array([0.055, 0.032, 0.026], np.float32)
 
 
-def mended(a, cover, inside, k=None):
-    """The picture as the calm face wants it."""
-    k = dict(color=1, gloss=0.2, folds=1, nose=1, sides=1, beard=1, edge=1, tone=1) | (k or {})
+def mended(a, cover, inside):
+    """The picture as the calm face wants it, changed no more than it must be: each step was measured by how well a face recognizer still knows him."""
     rng = np.random.default_rng(5)
     grain = lambda x, y=0: (lambda g: g / g.std())(cv2.GaussianBlur(rng.normal(size=(SIDE, SIDE)).astype(np.float32), (0, 0), sigmaX=x, sigmaY=y or x))
     aside = np.abs(X - 240)
@@ -337,7 +336,7 @@ def mended(a, cover, inside, k=None):
     r, b = low[..., 0] / low[..., 1], low[..., 1] / low[..., 2]
     fix = np.stack([np.clip(r, 1.28, 1.72) / r, np.ones_like(r), b / np.clip(b, 1.12, 1.42)], 2)
     fix /= (light(low * fix) / light(low))[..., None]
-    a = a * (1 + k['color'] * (fix * (1 - near_mouth) + near_mouth - 1))
+    a = a * (fix * (1 - near_mouth) + near_mouth)
     skin = np.median(a[(aside < 100) & ((Y < 85) & (Y > 45) | (Y > 190) & (Y < 240) & (aside > 60))], 0)
     # The neck: one tone, into which the stubble's fades down; the ears: one tone, with half of their own shading
     neck, fading = step(Y, 322, 346)[..., None], step(-Y, -400, -345)[..., None]
@@ -349,19 +348,19 @@ def mended(a, cover, inside, k=None):
     ear = blurred((aside > 190) & (Y > 150) & (Y < 262), 10)[..., None]
     a = a * (1 - ear) + skin * np.array([1.0, 0.84, 0.80]) * (0.55 + 0.45 * np.clip(light(a) / light(skin), 0.3, 1.3))[..., None] * ear
     # The photos' gloss: no broad tone much brighter than the skin round it
-    a = a / np.clip(light(blurred(a, 20)) / np.maximum(light(blurred(a, 110)) * 1.10, 1e-3), 1, 3)[..., None] ** k['gloss']
-    a = a / np.maximum(light(blurred(a, 8)) / (light(skin) * 1.12), 1)[..., None] ** k['gloss']
+    a = a / np.clip(light(blurred(a, 20)) / np.maximum(light(blurred(a, 110)) * 1.10, 1e-3), 1, 3)[..., None] ** 0.1
+    a = a / np.maximum(light(blurred(a, 8)) / (light(skin) * 1.12), 1)[..., None] ** 0.1
     # What is left of the laugh's folds beside nose and mouth and under the eyes
     folds = 0.8 * both([(140, 215), (174, 180), (198, 196), (190, 236), (168, 262), (160, 305), (134, 300)], 9) + 0.6 * both([(118, 150), (205, 150), (190, 190), (130, 190)], 8)
-    a = a * (1 + k['folds'] * np.clip(folds, 0, 1)[..., None] * (np.clip(blurred(a, 50) / np.maximum(blurred(a, 6), 1e-3), 0.6, 1.8) - 1))
+    a = a * (1 + 0.4 * np.clip(folds, 0, 1)[..., None] * (np.clip(blurred(a, 50) / np.maximum(blurred(a, 6), 1e-3), 0.6, 1.8) - 1))
     # The creases about his nose are in its shape, not in its skin
     nose = both([(184, 202), (203, 174), (240, 192), (240, 238), (210, 244), (184, 238)], 7)
     even = filled(a, (1 - np.clip(nose * 1.2, 0, 1)) * (light(a) > 0.2))
-    a = a * (1 + k['nose'] * nose[..., None] * (np.clip((0.6 * blurred(even, 25) + 0.4 * blurred(a, 40)) / np.maximum(blurred(a, 4), 1e-3), 0.5, 2.5) - 1))
+    a = a * (1 + 0.35 * nose[..., None] * (np.clip((0.6 * blurred(even, 25) + 0.4 * blurred(a, 40)) / np.maximum(blurred(a, 4), 1e-3), 0.5, 2.5) - 1))
     # The same broad tones left and right: what differs is the photos' light
     hair = blurred(light(blurred(a, 12)) < 0.45 * light(skin), 10)[..., None]
     hair, low = np.maximum(hair, hair[:, ::-1]), blurred(a, 22)
-    a = a * (1 + k['sides'] * (np.clip(0.5 * (low + low[:, ::-1]) / np.maximum(low, 1e-3), 0.6, 1.6) - 1) * (1 - np.clip(1.5 * hair, 0, 1)))
+    a = a * (1 + (np.clip(0.5 * (low + low[:, ::-1]) / np.maximum(low, 1e-3), 0.6, 1.6) - 1) * (1 - np.clip(1.5 * hair, 0, 1)))
     a = a * (1 + (0.025 * grain(1.6) + 0.02 * grain(9)) * (1 - t[..., 0] * (1 - neck[..., 0])))[..., None]  # Gaps have grain too
     a = (a * (SKIN / skin)).astype(np.float32)
     # His glasses throw the same thin shadows in all photos: where they lie, the skin beside them
@@ -375,16 +374,16 @@ def mended(a, cover, inside, k=None):
     # The stubble's hairs are gray brown in any light, not golden
     low = blurred(a, 2.2 * UNIT)
     clear = (light(a) / np.maximum(light(low), 1e-3))[..., None]
-    beard = (np.clip(BEARD * 1.4 + np.clip((aside - 120) / 20, 0, 1) * (Y > 200) * step(-Y, -350, -325), 0, 1) * (1 - np.clip(1.4 * LIPS, 0, 1)) * np.clip((Y - 195) / 20, 0, 1))[..., None] * k['beard']
+    beard = (np.clip(BEARD * 1.4 + np.clip((aside - 120) / 20, 0, 1) * (Y > 200) * step(-Y, -350, -325), 0, 1) * (1 - np.clip(1.4 * LIPS, 0, 1)) * np.clip((Y - 195) / 20, 0, 1))[..., None]
     a = a * (1 - beard) + beard * low * np.clip(clear, 0.25, 1.5) ** np.array([1.10, 1.0, 0.88], np.float32) * np.array([0.76, 0.84, 0.92], np.float32)
     # No trace of the lenses' edges
-    edge = np.clip(6 * blurred(np.abs(blurred(LENSES, 1.5 * UNIT) - 0.5) < 0.47, 1.5 * UNIT), 0, 1)[..., None] * (1 - beard) * (1 - np.clip(8 * blurred(brow, 4), 0, 1))[..., None] * (Y > 60)[..., None] * (1 - np.clip(1.5 * hair, 0, 1)) * k['edge']
+    edge = np.clip(6 * blurred(np.abs(blurred(LENSES, 1.5 * UNIT) - 0.5) < 0.47, 1.5 * UNIT), 0, 1)[..., None] * (1 - beard) * (1 - np.clip(8 * blurred(brow, 4), 0, 1))[..., None] * (Y > 60)[..., None] * (1 - np.clip(1.5 * hair, 0, 1))
     a = a * (1 - edge) + edge * blurred(a, 5 * UNIT) * (1 + 0.02 * grain(1.6) + 0.015 * grain(5))[..., None]
     # Nor is skin red where his hair begins over it
     l = light(a)[..., None]
     dark = np.clip(1 - l / (0.8 * light(SKIN)), 0, 1)
     edge = (np.clip(np.maximum((104 - Y) / 20, (aside - 125) / 15), 0, 1) * (Y < 215) * (1 - np.clip(8 * blurred(brow, 4), 0, 1)))[..., None] * 0.9
-    edge = k['tone'] * np.maximum(edge, 0.75 * blurred(LENSES, 4 * UNIT)[..., None])  # And none about his eyes
+    edge = np.maximum(edge, 0.5 * blurred(LENSES, 4 * UNIT)[..., None])  # And none about his eyes
     tone = SKIN / light(SKIN) * (1 - dark) + np.array([1.10, 0.99, 0.90], np.float32) * dark
     a = a * (1 - edge) + edge * l * tone
     # Within the lips, where teeth were, their own red goes on, with its fine furrows
