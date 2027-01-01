@@ -427,7 +427,8 @@ def rib_xz(part: FlatPart, uv) -> np.ndarray:
     uv = np.asarray(uv, dtype=float)
     P = None if part.placement is None else np.asarray(part.placement, dtype=float)
     if P is not None and abs(P[0, 0]) > 0.99 and P[2, 1] > 0.9:
-        return np.stack([P[0, 3] + P[0, 0] * uv[:, 0], P[2, 3] + uv[:, 1]], axis=1)
+        z = P[2, 3] + (0 if part.slant is None else part.thickness * np.cross(P[:3, 0], P[:3, 1])[2])  # Of the face that the outline is on
+        return np.stack([P[0, 3] + P[0, 0] * uv[:, 0], z + uv[:, 1]], axis=1)
     return to_frame(part, uv)[:, [0, 2]]
 
 
@@ -753,7 +754,7 @@ def sheet_ribs(params, perf, ctx):
     x_cursor, y_cursor, row_h = None, None, 0
     s = 1 / IN
     sub = (f"{sv.rib_sheet * MM:.3g} mm ({Fraction(round(sv.rib_sheet / 0.0254 * 64), 64)} in) balsa, grain along the chord (arrow). "
-           "Each rib as it stands on the building board (dashed): its tabs' feet on the board.\nRib 0 is drawn as it is cut; the red line is where its upper edge is sanded to on the face with the marks (Detail: root joint).")
+           "Each rib as it stands on the building board (dashed): its tabs' feet on the board.\nRib 0 is drawn as it is cut, its strips where they lie once its edges are beveled (Detail: root ribs).")
     builtup = _lane("builtup")
     if sv.construction in ("A", "A'") and builtup is not None and hasattr(builtup, "station"):
         # The nose's front: the LE strip's aft face (its seat), from the airfoil's LE along the chord
@@ -789,8 +790,6 @@ def sheet_ribs(params, perf, ctx):
         Q = lambda pts: origin + s * np.asarray(pts)  # noqa: E731
         for p in r["pieces"]:
             page.polygon(Q(rib_xz(p, p.as_cut().outline)), lw=THIN * 1.5, fill=COLORS["rib"], zorder=3)
-            if p.slant is not None:
-                page.line(Q(rib_xz(p, np.vstack([p.outline, p.outline[:1]]))), color="#b03030", lw=THIN, zorder=4)
             for hole in p.holes:
                 page.polygon(Q(rib_xz(p, hole)), lw=THIN, fill="w", zorder=4)
             for m in p.marks:
@@ -809,7 +808,7 @@ def sheet_ribs(params, perf, ctx):
             page.dimension(Q([lo[0], hi[1]]), Q([xsp, hi[1]]), 0.1, f"spar {xsp - lo[0]:.1f}")
         for p in _of(ctx["parts"], "rib_cap", kind=StockPart):  # The carbon on its edges
             if p.name.startswith((f"rib_cap_{r['n']:02d}_", f"rib_joint_{r['n']:02d}")):
-                page.line(Q(np.asarray(p.path)[:, [0, 2]]), color="#b03030" if "joint" in p.name else "k", lw=OUTLINE, zorder=6)
+                page.line(Q(np.asarray(p.path)[:, [0, 2]] / [1.0, np.asarray(r["pieces"][0].placement)[2, 1]]), color="#b03030" if "joint" in p.name else "k", lw=OUTLINE, zorder=6)
         for (xt, wt), ht in zip(r["tabs"], r["tab_heights"]):
             page.dimension(Q([xt + wt / 2, zb]), Q([xt + wt / 2, zb + ht]), -0.12, f"{ht:.1f}")
         x_cursor += need_w
