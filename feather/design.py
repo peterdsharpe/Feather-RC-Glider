@@ -533,6 +533,17 @@ class Settings:
     tip_thickness_penalty: float = 1.0  # Per (mm of thickness below tip_thickness_preferred)^2
 
 
+def modes_on_path(airplane, op_point, mass_props, aero, flight_path_angle) -> dict:
+    """
+    `asb.get_modes` of the airplane on a path that climbs by `flight_path_angle` [deg], from its stability derivatives `aero`. asb.get_modes takes level flight, where
+    the bank changes by the roll rate alone; on a slope it changes by p + r tan(the angle). In terms of that sum, which takes p's place, the moments that go with
+    the yaw rate are Clr - Clp tan and Cnr - Cnp tan. In a glide it steadies the spiral a little; in the climb at full power it turns one that halves in about a second
+    into one that doubles in 2.6 (the whole equations of motion, `analysis.stability.linear_system`; 2.8 by this: tests/test_review_modes.py).
+    """
+    slope = np.tand(flight_path_angle)
+    return asb.get_modes(airplane, op_point, mass_props, {**aero, "Clr": aero["Clr"] - aero["Clp"] * slope, "Cnr": aero["Cnr"] - aero["Cnp"] * slope}, g=hw.g)
+
+
 def _slow_lateral_margin(airplane, op_point, mass_props, aero, flight_path_angle, growth):
     """
     Above zero if no slow lateral motion (the spiral) grows faster than `growth` [1/s] on a path that climbs by `flight_path_angle` [deg], where asb.get_modes takes
@@ -978,15 +989,13 @@ def _problem(
         static_margins = np.array(  # And in the climb, faster than most of them (the propeller's own effects left out)
             [static_margin if trim is design_point else static_margin_at(trim) for trim in glides] + [static_margin_at(climb)]
         )
-    modes = asb.get_modes(
-        design_point.airplane, design_point.op_point, mass_props, aero, g=hw.g
-    )
+    modes = modes_on_path(design_point.airplane, design_point.op_point, mass_props, aero, gamma)
     all_modes = [modes]
     if free:
-        for ratio, trim in zip(settings.speed_ratios, envelope):
+        for ratio, trim, path in zip(settings.speed_ratios, envelope, envelope_gammas):
             if ratio in settings.mode_speed_ratios:
                 derivatives = analysis(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
-                all_modes.append(asb.get_modes(trim.airplane, trim.op_point, mass_props, derivatives, g=hw.g))
+                all_modes.append(modes_on_path(trim.airplane, trim.op_point, mass_props, derivatives, path))
 
     climb_spiral = None
     if free and settings.climb_spiral_time_to_double_min is not None:
