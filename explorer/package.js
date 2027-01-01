@@ -290,7 +290,7 @@
       ['Battery', `one ${f(p.battery_capacity / 3.6, 0)} mAh LiPo cell`],
       ['Radio', esc((pk.bom.find(r => r.parts === 'brick') || {}).stock || 'a receiver, a speed controller, and two servos in one')],
       ['Work', `about ${f(allHours, 0)} hours for the wing`],
-    ])}<p>${tabLink('shape', 'See it in 3D')} · ${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')}</p></div></div>`);
+    ])}<p>${tabLink('shape', 'See it in 3D')} · ${pk.simulator ? `${tabLink('fly', 'Fly it')} · ` : ''}${tabLink('build', 'Build it')} · ${tabLink('drawings', 'Drawings and files')}</p></div></div>`);
     if (sizes()) block(el, sizes());
     block(el, `<div class="two"><div><h2>Flying limits</h2>${facts(flyingLimits())}</div><div><h2>Test these first</h2>${facts(testFirst())}<p>${tabLink('assumptions', 'What else could be wrong')}</p></div></div>`);
     if (otherWings()) block(el, otherWings());
