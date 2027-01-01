@@ -786,10 +786,10 @@ def head(parts, at, file="pilot-head.npz"):
     beside = (at_rim[near] * (w / w.sum(1, keepdims=True))[..., None]).sum(1)
     fade = np.exp(-d[:, :1] / 0.03)
     even = beside * fade + skin_color * (0.90, 0.87, 0.86) * (1 - fade)
-    parts.add("skin", place[used], index.reshape(-1, 3), normal=normal[used], tint=even * (1 - hairy) + np.array([0.030, 0.025, 0.022]) * hairy, number=0.5, turns=turns[used, None])
-    dark = tri[(part == names.index("M_BackHead")) & (tri.min(1) >= 13294) & (tri.max(1) < 14062)]  # Behind the lids
-    used, index = np.unique(dark, return_inverse=True)
-    parts.add("skin", place[used], index.reshape(-1, 3), tint=(0.25, 0.09, 0.07), number=0.5, turns=1.0, moved=h["blink"][used])
+    parts.add("skin", place[used], index.reshape(-1, 3), normal=normal[used], tint=even * (1 - hairy) + np.array([0.030, 0.025, 0.022]) * hairy, number=0.0, turns=turns[used, None])
+    for first, last, tint in ((11248, 13294, (0.05, 0.014, 0.011)), (13294, 14062, (0.25, 0.09, 0.07))):  # Behind the lips, and behind the lids
+        used, index = np.unique(tri[(part == names.index("M_BackHead")) & (tri.min(1) >= first) & (tri.max(1) < last)], return_inverse=True)
+        parts.add("skin", place[used], index.reshape(-1, 3), tint=tint, number=0.0, turns=1.0, moved=h["blink"][used])
     for k, name in enumerate(("M_ScleraLeft", "M_ScleraRight")):
         used, index = np.unique(tri[part == names.index(name)], return_inverse=True)
         p = place[used]
