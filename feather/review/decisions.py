@@ -225,6 +225,7 @@ def requirements(params: dict, perf: dict, built: dict | None = None) -> dict:
         wing_chords_concave=L(A, "Chord: never wider outboard, and concave", "d²c/dy² ≤ 0", "holds", "asked", "asked", 0.05, "a bend of 5% of the root’s chord per half-span"),
         leading_edge_radius=L(A, "Radius of the nose, root and tip", f"≥ {mm * hw.leading_edge_radius_min:.1f} mm", f"{mm * min(_nose_radii(params)):.2f} mm", "what sanded balsa keeps", "judged", 0.2, eased(mm * hw.leading_edge_radius_min, -0.2 * mm * hw.leading_edge_radius_min, 1, " mm")),
         airfoil_top_convex=L(A, "No hollow in the upper side", "curvature ≤ 0", "holds", "the film would bridge it", "physics"),
+        airfoil_nose_bottom_convex=L(A, "No hollow in the lower side ahead of the spar", "curvature ≥ 0", "holds", "the sheet would lift off it where its glue lets go", "judged"),
         airfoil_surfaces_apart=L(A, "Upper and lower side apart", "> 0", "holds", "a section that can be cut", "physics"),
         wing_rib_tail_depth=L(A, "Depth of the rib tails’ balsa", f"≥ {mm * hw.rib_tail_depth_min:.1f} mm", f"{mm * hw.rib_tail_depth_min:.1f} mm at the tip", "the thinnest that the knife cuts", "judged", 0.04, "1.0 → 0.9 mm"),
         wing_caps_fit=L(A, "Room for the web between the spar caps", "≥ 0", "0 at the tip", "geometry", "physics", 0.1 / (0.05 * mm * params["wing_chords"][-1]), "0.1 mm less"),

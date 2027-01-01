@@ -384,6 +384,7 @@ class Settings:
     # by 3 to 6 mm at the first rib, to score on the tip-stall rule, and the tip was 6 mm longer than the bay inboard of it led to
     chords_concave: bool = True
     convex_top: bool = True  # No hollow in the upper side, which the film spans (`geometry.upper_curvature`)
+    convex_nose_bottom: bool = False  # Nor in the lower side ahead of the spar, whose sheet would lift off a hollow if its glue let go
     free_planform: bool = True
     # The span: free between these bounds, or fixed at `span`
     free_span: bool = True
@@ -1289,6 +1290,10 @@ def _problem(
                 x = CONVEX_TOP_X
                 requirements["airfoil_top_convex"] = np.concatenate([
                     geo.upper_curvature(a, x) * x**1.5 for a in shape_airfoils]) <= 0
+            if settings.convex_nose_bottom and settings.free_airfoil:  # To where the start has its spar
+                x = CONVEX_TOP_X[CONVEX_TOP_X < float(start["spar_x_over_c"]) + 0.01]
+                requirements["airfoil_nose_bottom_convex"] = np.concatenate([
+                    geo.upper_curvature(a, x, lower=True) * x**1.5 for a in shape_airfoils]) >= 0
             # The nose no sharper than the build holds (`hw.leading_edge_radius_min`), at the root and at the tip, each
             # at its own chord: round 12's optimum had 0.06% of the chord (0.12 mm at the root), riding a 2-degree spike
             # of NeuralFoil's polar at its confidence floor

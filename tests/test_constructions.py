@@ -835,3 +835,13 @@ def test_root_joint_depth(name):
     if brace["thickness"] <= hw.brace_plate_max * 1e3 and brace["plate_margin"] >= hw.brace_margin and brace["bond_margin"] >= hw.joint_margin:
         assert spare > -1e-4
     assert spare + needed == pytest.approx(brace["height"] * 1e-3, abs=2e-4) and spare + needed < root.h_web * 1e-3
+
+
+def test_curvature_of_both_sides():
+    """What holds the top, and the nose's bottom, free of hollows is the second derivative of the sides as they are drawn."""
+    airfoil = geo.wing_airfoil_at(d.load_params(ROOT / "designs/feather.json"), 0.0)
+    x, h = onp.array([0.1, 0.2, 0.5]), 5e-3
+    upper, lower = (lambda c: (c[: len(c) // 2 + 1][::-1], c[len(c) // 2 :]))(airfoil.to_airfoil(n_coordinates_per_side=4001).coordinates)
+    for side, is_lower in ((upper, False), (lower, True)):
+        y = lambda q: onp.interp(q, side[:, 0], side[:, 1])  # noqa: B023, E731
+        assert onp.ravel(geo.upper_curvature(airfoil, x, lower=is_lower)) == pytest.approx((y(x + h) - 2 * y(x) + y(x - h)) / h**2, rel=0.03, abs=0.01)
