@@ -72,3 +72,10 @@ def test_held_by():
 def test_saved(params):
     saved = review.saved("sizing", params)
     assert saved["needed"] and max(saved["needed"].values()) < 0.02 * saved["rod"]
+
+
+def test_balance_cures_the_free_tail_where_it_moves(params):
+    """A balanced ruddervator does not swing with the boom's twist, if its weight is out where the panel moves as much; next to the horn it is not."""
+    speeds = np.arange(1.0, 12.0, 0.5)
+    onset = lambda at: flutter.onset(speeds, flutter.Airplane(params, balance=1.0, at_span=at).roots(speeds, 0.0))  # noqa: E731
+    assert onset(0.5) is None and onset(0.1)[0] < 4

@@ -78,8 +78,9 @@ def compute(params: dict, perf: dict) -> dict:
         cases=[dict(name=n, on=onset(a, rod, z), off=onset(a, 0.0, z)) for n, a, z in (
             ("As built", frame, 0.0), ("With 2% of critical damping in the structure", frame, 0.02), ("The boom 30% softer in twist", flutter.Airplane(params, boom=0.7), 0.0), ("The tail’s panels half as stiff", flutter.Airplane(params, skin=0.5), 0.0),
             ("The wing’s axis of twist where the sheet’s bending puts it", flutter.Airplane(params, axis=ahead), 0.0),
-            ("The ruddervators balanced about their hinges", flutter.Airplane(params, balance=1.0), 0.0))],
-        one_off=onset(frame, np.array([0.0, rod])), weight=flutter.Airplane(params, balance=1.0).flap[0]["weight"],
+            ("Each ruddervator balanced about its hinge, by a weight at the middle of its span", flutter.Airplane(params, balance=1.0), 0.0),
+            ("The same, the weight next to the horn", flutter.Airplane(params, balance=1.0, at_span=0.1), 0.0))],
+        one_off=onset(frame, np.array([0.0, rod])), balance=dict(weight=flutter.Airplane(params, balance=1.0, arm=0.015).flap[0]["weight"], arm=0.015),
         needed=needed, twist_per_play=dict(speed=V, ratio=float(twist), frequency=float(w[worst].imag / (2 * np.pi)), growth=float(w[worst].real)),
         flap={k: float(v) for k, v in frame.flap[0].items()}, goland=flutter.goland(), clamped_divergence=flutter.clamped_divergence(frame, rod), mass=float(total @ frame.M[:-2, :-2] @ total),
     )

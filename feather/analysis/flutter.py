@@ -193,12 +193,13 @@ class Airplane(Frame):
     """
     The whole airplane, free in space; its two control surfaces are the ruddervators, right and left.
 
-    `balance`: how much of each ruddervator's moment of mass about its hinge a weight ahead of it takes away (0 to 1), `arm` [m] ahead. `skin`: times the
+    `balance`: how much of each ruddervator's moment of mass about its hinge one weight takes away (0 to 1), `arm` [m] ahead of it and
+    `at_span` of the way along it. `skin`: times the
     stiffness of the tail's panels; `boom`: of the boom's in twist; `axis` [chords]: how far ahead
     of the spar the wing's axis of twist is, at `structure`'s stations; `clamp` [m]: where the boom becomes free, by default where the wing's mount ends in the CAD.
     """
 
-    def __init__(self, params: dict, clamp: float = None, balance: float = 0.0, arm: float = 0.015, skin: float = 1.0, boom: float = 1.0, axis=0.0,
+    def __init__(self, params: dict, clamp: float = None, balance: float = 0.0, arm: float = 0.015, at_span: float = 0.5, skin: float = 1.0, boom: float = 1.0, axis=0.0,
                  n_wing: int = 10, n_boom: int = 10, n_panel: int = 8):
         from feather.cad import wing_mount
 
@@ -286,9 +287,10 @@ class Airplane(Frame):
                 flap = dict(mass=flap["mass"] + m, moment=flap["moment"] + m * c_f / 2, inertia=flap["inertia"] + m * c_f**2 / 3)
                 last = here
             if balance:
-                weight, root_s = balance * flap["moment"] / arm, moving + 0.1 * (b_tail - moving)
-                near = self._node(point(root_s, 0.0), on=len(self.T) - n_panel)  # The panel's first free node
-                self._mass((near, near), point(root_s, 0.0), point(root_s, -arm), weight, 0.0, k, -arm, normal)
+                weight, s_at = balance * flap["moment"] / arm, moving + at_span * (b_tail - moving)
+                nearest = int(np.clip(round((s_at - mouth) / (b_tail - mouth) * n_panel), 1, n_panel))
+                near = len(self.T) - n_panel - 1 + nearest
+                self._mass((near, near), axis(s[nearest]), point(s_at, -arm), weight, 0.0, k, -arm, normal)
                 flap["weight"] = weight
             self.flap.append(flap)
         self._assemble()
