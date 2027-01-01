@@ -85,7 +85,7 @@ linkage_hole = 1.5  # Diameter of the pushrods' passages [mm] (`feather.cad.wing
 ### The battery bay [mm]
 brick_tape = geo.pod_brick_tape * MM
 shelf = geo.pod_shelf * MM  # Of the cell's shelf over the brick
-velcro = dict(patches=((0.3, 8.6), (43.8, 51.7)), width=11.0, density=300.0, shear=29.0, pull=4.9)  # Two patches of adhesive hook and loop: from where to where behind the cell's front, ahead of the brick and behind it, under either kind of cell; what they
+velcro = dict(patches=((0.3, 8.6), (43.8, 51.7)), width=11.0, density=300.0, shear=29.0, pull=4.9)  # Two patches of adhesive hook and loop: from where to where behind the cell's front, ahead of the brick and behind it, under either kind of cell (judged); what they
 # hold [N/cm^2] along them and straight off them: 3M's figures for its thin kind (SJ3506 on SJ3507), which is good for 25 closures; the woven nylon kind, for thousands, is taken to hold as much (judged)
 pocket = dict(wall=0.6, room=0.2)  # Of the shelf's pockets round them: their walls, and the room beside a patch
 plug_name = "BT2.0"  # 9 A by BETAFPV, whose 300 mAh cells have it, and others'; PH2.0, 4.5 A, is the other kind
@@ -99,6 +99,7 @@ hatch_gap = 0.2  # Round the hatch in its opening, but along its sides, where it
 hinge_tape = dict(width=12.0, length=42.0, thickness=0.05, density=1200.0)  # Clear tape along the left side of the hatch, where it is straight (judged)
 hatch_tab = dict(width=12.0, down=8.0, over=9.0, film=16.0)  # Of the tape that shuts it on the right: along x, down the shell, over the hatch, and the smooth film under it that stays on the shell (judged)
 belly_ply = dict(glass=0.025, resin=0.025)  # On the belly, which lands: one ply of 25 g/m^2 glass and as much epoxy [kg/m^2] (judged)
+belly_drawn = 0.08  # The ply as it is drawn: twice as thick as it is, as the 3D view's points are rounded
 belly_height = 2.5  # Of that ply's edges over the pod's lowest line (judged)
 parting = 7.0  # Of the shell's two halves, over the boom's axis: low enough that the top one still reaches into the tail cone (judged)
 shell_lip = 1.5  # Of the lips inside the shell, at the halves' parting and round the hatch's opening, past the edge and behind it (judged)
@@ -418,12 +419,14 @@ def shell_halves(params: dict) -> dict:
         lip_ = shell_wall_between(params, shell_wall + shell_lip_gap, 2 * shell_wall + shell_lip_gap, x0, x1).intersect(band)
         foot = shell_wall_between(params, shell_wall - 0.15, shell_wall + shell_lip_gap + 0.1, x0, x1).intersect(band).intersect(below)  # Joins it to the wall
         lips = lip_.union(foot) if lips is None else lips.union(lip_).union(foot)
-    into = shell_wall_between(params, shell_wall + tongue_gap, 2 * shell_wall + tongue_gap, x_cone - 2.5, x_tongue)
-    into = into.union(shell_wall_between(params, shell_wall - 0.15, shell_wall + tongue_gap + 0.1, x_cone - 2.5, x_cone - tongue_gap))
-    whole = whole.union(into)
-    bottom = whole.intersect(below).union(lips)
+    # The tongues: what fits in the cone, and ahead of it reaches into the wall, hollowed out half by half (cut whole, some designs' came out as no valid solid)
+    solid = shell_loft(params, shell_wall + tongue_gap).intersect(_box(x_cone - tongue_gap - 0.01, x_tongue, -50, 50, -100, 50))
+    solid = solid.union(shell_loft(params, shell_wall - 0.15).intersect(_box(x_cone - 2.5, x_cone - tongue_gap, -50, 50, -100, 50)))
+    hollow = shell_loft(params, 2 * shell_wall + tongue_gap)
+    bottom = whole.intersect(below).union(solid.intersect(below).cut(hollow)).union(lips)
+    top = whole.cut(below).union(solid.cut(below).cut(hollow)).union(_hatch_lip(params))
     out = {}
-    for name, half, up in (("pod_shell_bottom", bottom, -1), ("pod_shell_top", whole.cut(below).union(_hatch_lip(params)), 1)):
+    for name, half, up in (("pod_shell_bottom", bottom, -1), ("pod_shell_top", top, 1)):
         x, z = shell_screw_place(params, up)
         out[name] = _countersunk(params, half, x, z, up)
     return out
@@ -525,9 +528,9 @@ def tab_x(params: dict) -> float:
 
 
 def belly_glass(params: dict) -> cq.Workplane:
-    """The ply of glass on the belly's outside [mm], 0.04 mm thick, on which the airplane lands: under the shell's bottom half, behind its screw."""
+    """The ply of glass on the belly's outside [mm], drawn `belly_drawn` thick, on which the airplane lands: under the shell's bottom half, behind its screw."""
     x0, x1 = params["x_nose"] * MM + 9.0, tail_cone_range(params)[0] - 0.5
-    return shell_wall_between(params, -0.04, 0.0, x0, x1).intersect(_box(x0, x1, -40, 40, -100, geo.boom_z * MM - float(geo.pod_box(params)["bottom"]) * MM + belly_height))
+    return shell_wall_between(params, -belly_drawn, 0.0, x0, x1).intersect(_box(x0, x1, -40, 40, -100, geo.boom_z * MM - float(geo.pod_box(params)["bottom"]) * MM + belly_height))
 
 
 def motor_plate_part(params: dict) -> cq.Workplane:
@@ -1340,7 +1343,7 @@ def parts(params: dict) -> list:
                             hatch_tab=f"{tape}, {hatch_tab['width']:g} mm wide, its end folded over: shuts the hatch", cell_tongue=f"{tape}, 10 mm wide: to pull the cell by, one on each cell").items():
         out.append(SolidPart(name=name, group="fastening", material="tape", density=hinge_tape["density"], shape=cell_tongue(params) if name == "cell_tongue" else hatch_tapes(params)[name], mirrored_twin=False, frame="airplane", label=label))
     glass = belly_glass(params)
-    area = glass.val().Volume() / 0.04
+    area = glass.val().Volume() / belly_drawn
     out.append(SolidPart(name="belly_glass", group="fastening", material="glass", density=0, shape=glass, mirrored_twin=False, frame="airplane",
                          mass_override=sum(belly_ply.values()) * area * 1e-6, label=f"one ply of 25 g/m^2 glass in epoxy on the belly's outside, {area / 100:.0f} cm^2"))
     out.append(SolidPart(name="plate_screws", group="fastening", material="nylon", density=plate_screw["density"], shape=plate_screws(params), mirrored_twin=False,

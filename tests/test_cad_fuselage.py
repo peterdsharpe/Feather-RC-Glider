@@ -877,7 +877,7 @@ def test_mounts_match_the_model_on_the_2023_design():
 def test_assembly_places_wing_half_parts(tmp_path):
     """A wing-half part goes on the right half turned by the dihedral, its twin mirrored on the left; FlatParts are
     extruded and placed; StockParts swept; the STEP holds every instance, named."""
-    params = DESIGN_2026
+    params = load("feather")
     rib = FlatPart(name="test_rib", group="rib", material="balsa", thickness=0.8, density=96.0,
                    outline=onp.array([(0, 0), (100, 0), (100, 5), (0, 5)], dtype=float),
                    placement=onp.array([[1.0, 0, 0, 0], [0, 0, -1, 300], [0, 1, 0, 0], [0, 0, 0, 1]]))
