@@ -347,7 +347,7 @@ def balance_check(params: dict, parts: list = None) -> dict:
     props = mass_model.make_mass_props(params, geo.make_airplane(params), dsn.wing_structure_of(params))
     whole = mass_model.total(props)
     x_nose, x_mount = params["x_nose"], params["spar_x_over_c"] * params["wing_chords"][0] + hw.wing_mount_x_spar
-    small = mass_model.point(hw.wing_screws_mass, x_mount) + mass_model.point(hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x, geo.boom_z + hw.pod_fastenings_z)
+    small = mass_model.point(hw.wing_screws_mass, x_mount, geo.boom_z(params)) + mass_model.point(hw.pod_fastenings_mass, x_nose + hw.pod_fastenings_x, geo.boom_z(params) + hw.pod_fastenings_z)
 
     def item(part):
         if part.group in ("vtail_panel", "vtail_skin", "hinge"):

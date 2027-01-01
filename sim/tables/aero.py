@@ -188,7 +188,7 @@ def tail(params, performance):
     panel_load = hw.ultimate_factor * q_dive * hw.vtail_lift_coefficient_max * geo.vtail_panel_area(params)
     root_moment = panel_load * (structure.vtail_area_centroid(params) - tab["tab_tip"])
     return dict(
-        x_hinge=params["x_tail"], z_hinge=geo.boom_z, span=span, dihedral=np.radians(params["vtail_dihedral"]), incidence=np.radians(params["vtail_incidence"]),
+        x_hinge=params["x_tail"], z_hinge=geo.boom_z(params), span=span, dihedral=np.radians(params["vtail_dihedral"]), incidence=np.radians(params["vtail_incidence"]),
         hinge_fraction=params["vtail_hinge_fraction"], moving_root=geo.vtail_moving_root(params), s=np.asarray(geo.vtail_stations(params)) * span,
         chord=np.asarray(geo.vtail_chords(params), dtype=float), areal_density=params["vtail_areal_density"], mount_mass=tab["mass"],
         root_moment_capacity=root_moment / max(float(adapter["bearing"]), float(adapter["cheeks"])),
@@ -219,7 +219,7 @@ def body(params, design):
     z = [float(s.xyz_c[2]) for s in fuselage.xsecs]
     items = []
 
-    def item(name, x, area, z=geo.boom_z, folds=False):
+    def item(name, x, area, z=geo.boom_z(params), folds=False):
         items.append(dict(name=name, at=[x, 0, z], area=area, folds=folds))
 
     exposed = hw.exposed_drag_areas if dsn.is_2026_construction(params) else {}
@@ -261,7 +261,7 @@ def power(params):
     else:
         diameter, data, data_rpm = propulsion.propellers[propeller]
     return dict(
-        axis_z=geo.motor_z, x=params["x_nose"] - geo.spinner_gap, kv=hw.motor_kv * np.pi / 30, resistance=hw.motor_resistance, no_load_current=hw.motor_no_load_current,
+        axis_z=geo.motor_z(params), x=params["x_nose"] - geo.spinner_gap, kv=hw.motor_kv * np.pi / 30, resistance=hw.motor_resistance, no_load_current=hw.motor_no_load_current,
         avionics_current=hw.avionics_current, capacity=battery["capacity"], battery_resistance=battery["resistance"], voltage=hw.battery_voltage_nominal,
         diameter=diameter, J=data["J"], CT=data["CT"], CP=data["CP"], data_rpm=data_rpm, reynolds_exponent=exponent,
         folding=bool(params["folding_propeller"]), blades_mass=(hinged := hw.folding_blades_mass * blades.size(params)), hub_mass=blades.mass(params) - hinged, motor_mass=hw.motor_mass,
@@ -282,8 +282,8 @@ def mount(params, performance):
 def contacts(params):
     """What touches the ground first: the airplane's outermost points [m], in geometry axes."""
     pod, x_nose = geo.pod_box(params), params["x_nose"]
-    points = [("nose", [x_nose - geo.spinner_gap - geo.spinner_length, 0, geo.motor_z], "nose")]
-    points += [("pod", [x_nose + pod[k], 0, geo.boom_z - pod["bottom"]], "belly") for k in ("x0", "x2")]
+    points = [("nose", [x_nose - geo.spinner_gap - geo.spinner_length, 0, geo.motor_z(params)], "nose")]
+    points += [("pod", [x_nose + pod[k], 0, geo.boom_z(params) - pod["bottom"]], "belly") for k in ("x0", "x2")]
     from feather.cad import wing_mount
 
     mount = wing_mount.layout(params)
@@ -291,8 +291,8 @@ def contacts(params):
         x0, x1, z0 = (float(v) * 1e-3 for v in mount["grip"])
         points += [("grip", [x, 0, z0], "belly") for x in (x0 + wing_mount.grip["rake"] * 1e-3, x1)]
     else:
-        points += [("sleeve", [float(mount[k]) * 1e-3, 0, geo.boom_z - float(mount["r_out"]) * 1e-3], "belly") for k in ("x_nose", "x_tail")]
-    points += [("tail", [params["x_tail"], 0, geo.boom_z - float(geo.vtail_adapter(params)["outer_radius"])], "tail")]
+        points += [("sleeve", [float(mount[k]) * 1e-3, 0, geo.boom_z(params) - float(mount["r_out"]) * 1e-3], "belly") for k in ("x_nose", "x_tail")]
+    points += [("tail", [params["x_tail"], 0, geo.boom_z(params) - float(geo.vtail_adapter(params)["outer_radius"])], "tail")]
     return [dict(name=n, at=at, kind=kind) for n, at, kind in points]
 
 

@@ -1077,7 +1077,7 @@ def _problem(
     # AeroBuildup on the tail alone, at the trim's angle of attack, without downwash (as
     # analysis.structures.tail_boom), times the boom's compliance
     tail_alone = asb.Airplane(
-        wings=[design.vtail], xyz_ref=[root_chord, 0, geo.boom_z], s_ref=1, c_ref=1, b_ref=1
+        wings=[design.vtail], xyz_ref=[root_chord, 0, geo.boom_z(p)], s_ref=1, c_ref=1, b_ref=1
     ).with_control_deflections(deflections_deg={"Rudder": settings.boom_twist_rudder})
     rudder_moment = analysis(
         airplane=tail_alone,

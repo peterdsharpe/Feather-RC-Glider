@@ -13,7 +13,7 @@ Parameters (keys of `params`):
                                  tip (1); fixed for a design: ribs for a built-up wing, panel breaks for a hot-wired
                                  one. Between them the edges are straight (see `make_wing`).
     wing_chords                  At the stations [m]
-    wing_twists                  Built-in twist at the stations, nose-up, about the spar [deg]
+    wing_twists                  Built-in twist at the stations, nose-up, about the spar [deg], from the boom's axis: the root's is the wing's angle on the boom
     spar_x_over_c                The spar's chord fraction, the same at every station [-]
     wing_analysis_eta            Optional: the grid on which the wing is analyzed (`wing_stations`)
     wing_dihedral                Of each half of the wing, which is flat (a "V") [deg]
@@ -35,6 +35,7 @@ Parameters (keys of `params`):
     vtail_tab_depth              Of each panel's root tab in its socket in the adapter [m]
     vtail_dihedral               [deg]
     vtail_incidence              Of both panels, positive with the leading edge up [deg]
+    boom_drop                    Optional: how far the boom's axis lies below the root's chord line at the spar [m]; 8 mm without it
     x_nose                       Front face of the motor mount, where the boom starts [m]
     motor_down, motor_right      How far the shaft's front leans down and to the right (`motor_turn`); 0 if absent [deg]
     x_tail                       Rear end of the boom [m]
@@ -49,7 +50,6 @@ from feather import hardware as hw
 from feather.transition import TailSection, has_sheet_tail
 
 wing_n_stations = 11  # Of the analysis grid, by default: closer together toward the tip
-boom_z = -8e-3  # Height of the boom's axis below the wing's root chord line [m]
 vtail_n_stations = 6  # Of each V-tail panel, root to tip
 # A thin section: in the air of the 2023 design, whose panels are printed, and only an outline (for drawings, areas and masses) of those cut from sheet, which have `vtail_section`
 vtail_airfoil = asb.Airfoil("naca0003")
@@ -64,7 +64,7 @@ vtail_aspect_ratio_2023 = float(
 # on top of the boom, and the battery on a shelf over the brick, under a hatch in the pod's top (sizes in `pod_box`, built in feather/cad/pod.py). Above, for
 # it is changed with the airplane upright: gravity holds the cell on its shelf, no landing touches the hatch, and the belly is whole.
 motor_x = -0.3 * 25.4e-3  # Center of the motor
-motor_z = boom_z + 9e-3  # Axis of the motor: so far over the boom's that the pod stands centered behind the spinner, its top and its bottom swelling alike (judged)
+motor_over_boom = 9e-3  # Axis of the motor: so far over the boom's that the pod stands centered behind the spinner, its top and its bottom swelling alike (judged)
 propeller_x = -0.7 * 25.4e-3  # Of the rigid propeller of before 2026-12-27
 spinner_diameter = 25.5e-3  # A hollow cone that encloses the motor; printed, as wide as HyperFlight's SG-SPINNER [HF]
 spinner_length = 18e-3  # Of its cone (judged from HyperFlight's photographs: some 0.7 of its diameter)
@@ -96,6 +96,16 @@ pod_swell = (20e-3, 12e-3, 26e-3)  # From the motor's plate to where the shell's
 # The wake runs over the middle 40 mm of the wing, 3.6% of its lift. By strip theory, with the deficit of the pod's drag spread over the wake (5% less speed) and that strip turbulent from its front on, it costs some 0.5 mm/s of
 # sink (0.2 to 0.9), and within 0.1 as much behind a pod 4 mm taller or with its cell under the boom; what the flow leaves behind the boat-tail drags some 0.4 mm/s more (0.2 to 0.6, Hoerner's base drag)
 pod_boat_tail_deg = 15.4
+
+
+def boom_z(params: dict):
+    """z of the boom's axis [m], `boom_drop` below the root's chord line at the spar, about which the root turns to the wing's angle on the boom (wing_twists[0]). Pod, motor and tail go with it."""
+    return -params.get("boom_drop", 8e-3)
+
+
+def motor_z(params: dict):
+    """z of the motor's axis where it meets its plate [m]."""
+    return boom_z(params) + motor_over_boom
 
 
 def motor_turn(params: dict, share=1.0):
@@ -180,8 +190,8 @@ def pod_size(params: dict) -> dict:
         end=box["x3"],
         width=2 * box["half_width"],
         height=box["top"] + box["bottom"],
-        z_top=boom_z + box["top"],
-        z_bottom=boom_z - box["bottom"],
+        z_top=boom_z(params) + box["top"],
+        z_bottom=boom_z(params) - box["bottom"],
     )
 
 
@@ -570,7 +580,7 @@ def vtail_point(params: dict, s, x, z=0.0):
     chordwise = [np.cosd(i), np.sind(i) * np.sind(dihedral), -np.sind(i) * np.cosd(dihedral)]
     spanwise = [0, np.cosd(dihedral), np.sind(dihedral)]
     normal = [np.sind(i), -np.cosd(i) * np.sind(dihedral), np.cosd(i) * np.cosd(dihedral)]
-    origin = [params["x_tail"], 0, boom_z]
+    origin = [params["x_tail"], 0, boom_z(params)]
     return [origin[k] + s * spanwise[k] + x * chordwise[k] + z * normal[k] for k in range(3)]
 
 
@@ -812,14 +822,14 @@ def pod_xsecs(params: dict) -> list:
     between them stay within 0.1 mm of the curves.
     """
     x_nose, box = params["x_nose"], pod_box(params)
-    r_end, axis = box["end_radius"], motor_z - boom_z
+    r_end, axis = box["end_radius"], motor_z(params) - boom_z(params)
     x0, x1, x2, x3 = (box[k] for k in ("x0", "x1", "x2", "x3"))
     front = dict(top=pod_front_radius + axis, bottom=pod_front_radius - axis, half_width=pod_front_radius)
 
     def section(x, swell, sides, ends):  # Its top, its bottom, its half width and its exponent: from the spinner to the box by `swell` of their ways, and on to the boom by `sides` and `ends`, the bottom late: the shell's tongues pass under the boom there
         up, down, half = (front[k] + _ease(f) * (box[k] - front[k]) for k, f in zip(front, swell))
         closing = [v + (r_end - v) * _ease(f) for v, f in zip((up, down, half), (ends, max(ends - 0.6, 0) / 0.4, sides))]
-        return asb.FuselageXSec(xyz_c=[x_nose + x, 0, boom_z + (closing[0] - closing[1]) / 2], width=2 * closing[2], height=closing[0] + closing[1],
+        return asb.FuselageXSec(xyz_c=[x_nose + x, 0, boom_z(params) + (closing[0] - closing[1]) / 2], width=2 * closing[2], height=closing[0] + closing[1],
                                 shape=2 + (pod_shape - 2) * _ease(swell[2]) * (1 - _ease(ends)))
 
     sections = [section(x, [min(x / q, 1) for q in pod_swell], 0, 0) for x in x0 * onp.linspace(0, 1, pod_front_sections)]
@@ -841,18 +851,18 @@ def make_fuselage(params: dict) -> asb.Fuselage:
     """
     x_nose = params["x_nose"]
 
-    def circle(x, r, z=boom_z):
+    def circle(x, r, z=boom_z(params)):
         return asb.FuselageXSec(xyz_c=[x, 0, z], radius=r)
 
     def leaning(xsec, share, x=0.0):
         """`xsec` turned with the motor, by `share` of its lean, about the shaft's height `x` behind x_nose."""
         turn = motor_turn(params, share)
-        arm = [xsec.xyz_c[0] - x_nose - x, 0, xsec.xyz_c[2] - motor_z]
+        arm = [xsec.xyz_c[0] - x_nose - x, 0, xsec.xyz_c[2] - motor_z(params)]
         at = [sum(turn[i, k] * arm[k] for k in (0, 2)) for i in range(3)]
-        return asb.FuselageXSec(xyz_c=[x_nose + x + at[0], at[1], motor_z + at[2]], xyz_normal=turn[:, 0], width=xsec.width, height=xsec.height, shape=xsec.shape)
+        return asb.FuselageXSec(xyz_c=[x_nose + x + at[0], at[1], motor_z(params) + at[2]], xyz_normal=turn[:, 0], width=xsec.width, height=xsec.height, shape=xsec.shape)
 
     x_end = pod_box(params)["x3"]
-    spinner = [circle(x_nose - spinner_gap - spinner_length * (1 - f), spinner_diameter / 2 * spinner_profile(f), motor_z) for f in (0.0, 0.05, 0.2, 0.45, 0.7)]
+    spinner = [circle(x_nose - spinner_gap - spinner_length * (1 - f), spinner_diameter / 2 * spinner_profile(f), motor_z(params)) for f in (0.0, 0.05, 0.2, 0.45, 0.7)]
     shell = pod_xsecs(params)
     if params.get("motor_down") or params.get("motor_right"):
         front = [q.xyz_c[0] - x_nose for q in shell[:pod_front_sections]]

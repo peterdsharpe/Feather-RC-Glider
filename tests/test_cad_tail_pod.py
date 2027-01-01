@@ -224,7 +224,7 @@ def test_the_mount_is_one_clean_form(feather):
             away = away / np.linalg.norm(away, axis=1)[:, None] * (1 if curve == "above" else -1)
             inside = p + away * q["wall"] / 2 * np.sign(np.sum(away * (np.array([0, 0]) - p), axis=1))[:, None]
             for y, z in inside:
-                assert mount.isInside(cq.Vector(x, y, geo.boom_z * 1e3 + z), 0.03), (x, curve, y, z)
+                assert mount.isInside(cq.Vector(x, y, geo.boom_z(feather) * 1e3 + z), 0.03), (x, curve, y, z)
     straps = sum(area for _, area in tail.straps(feather).values()) * 1e-6 * hw.glass_ply["areal_density"]
     assert printed_mass(tail.vtail_mount(feather), hw.lw_asa_density) + straps == pytest.approx(float(geo.vtail_adapter(feather)["mass"]), rel=0.05)
 
@@ -311,7 +311,7 @@ def test_pushrods_clear_everything(final):
             for q in along(path):  # And over the inner strap, across the boom at each point
                 if x0 <= q[0] <= x1:
                     strap = along(tail.strap_paths(final, q[0])["inner"])
-                    assert np.min(np.linalg.norm(strap - [q[1], q[2] - geo.boom_z * 1e3], axis=1)) > tail.rod_diameter / 2 + 0.2
+                    assert np.min(np.linalg.norm(strap - [q[1], q[2] - geo.boom_z(final) * 1e3], axis=1)) > tail.rod_diameter / 2 + 0.2
     for side in ("right", "left"):
         assert max(g.intersect(parts[f"pushrod_{side}"]).Volume() for g in guides) < 0.05
         horn = tail.vtail_horn(final, 1 if side == "right" else -1).val()

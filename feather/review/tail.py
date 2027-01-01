@@ -94,7 +94,7 @@ def cut(params: dict, perf: dict) -> dict:
     # Seen from behind, both up: each one's root face and its trailing edge
     face = [(hinge + tail.hinge_gap / 2, start, -half), (aft(edge), edge, -half), (aft(edge), edge, half), (hinge + tail.hinge_gap / 2 + tail.bevel_width(params), tail.moving_cut(params, hinge + tail.bevel_width(params)), half)]
     sheet = [(aft(edge), edge, half), (aft(reach), reach, half), (hinge, reach, half), (hinge, start, half)]
-    zero = [0, 0, geo.boom_z * MM]
+    zero = [0, 0, geo.boom_z(params) * MM]
     behind = {k: {name: (_turned(params, pts, throw) - zero)[:, 1:] for name, pts in (("face", face), ("sheet", sheet))} for k, throw in (("up", tail.travel), ("straight", 0.0))}
     return dict(start=[start, edge], angle=float(np.degrees(np.arctan2(edge - start, c_f))), gain=gain, share=gain / (moving - gain), chord=c_f, gap=gap(tail.travel), touch=touch, travel=tail.travel,
                 per_degree=dict(throw=gap(tail.travel) - gap(tail.travel + 1), v=gap(tail.travel) - gap(tail.travel, dict(params, vtail_dihedral=params["vtail_dihedral"] + 1))),

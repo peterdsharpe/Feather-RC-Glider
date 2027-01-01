@@ -176,12 +176,12 @@ def blades_as_drawn(params: dict) -> dict:
 
 def thrust_line(params: dict, cg, thrust: float, mass: float) -> dict:
     """The thrust's moment about the CG [N m], nose up positive, and how far over the CG its line passes [m], with the shaft 0 to 12 deg down (`propulsion.with_thrust_line` has the same)."""
-    nose, z = params["x_nose"] - cg[0], geo.motor_z - cg[2]
+    nose, z = params["x_nose"] - cg[0], geo.motor_z(params) - cg[2]
     downs = np.arange(0.0, 13.0)
     turns = [geo.motor_turn(dict(params, motor_down=a)) for a in downs]
     moment = np.array([z * (-thrust * t[0, 0]) - nose * (-thrust * t[2, 0]) for t in turns])
     own = int(round(params["motor_down"]))
-    return dict(down=downs, moment=moment, over=-moment / thrust, as_cg=moment / (mass * hw.g), own=own, motor_z=geo.motor_z)
+    return dict(down=downs, moment=moment, over=-moment / thrust, as_cg=moment / (mass * hw.g), own=own, motor_z=geo.motor_z(params))
 
 
 def data(params, perf, page, saved=None) -> dict | None:

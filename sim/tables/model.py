@@ -65,7 +65,7 @@ def lean(design, mesh):
     """How the motor's shaft stands: (down [rad], right [rad], the point of its axis in the motor's plate, about which it is turned), as `feather.geometry.motor_turn` has
     it. The parts that turn with the propeller are read as if it stood along the boom (`read`); the renderer leans them after they have turned."""
     down, right = (np.radians(float(design["params"].get(k) or 0.0)) for k in ("motor_down", "motor_right"))
-    at = np.array([design["params"]["x_nose"], 0.0, geo.motor_z])
+    at = np.array([design["params"]["x_nose"], 0.0, geo.motor_z(design["params"])])
     (cd, sd), (cr, sr) = ((np.cos(a), np.sin(a)) for a in (down, right))
     for p in mesh["parts"]:
         if re.search(TURNS, p["name"]):

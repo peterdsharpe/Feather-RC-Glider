@@ -143,7 +143,7 @@ def sheet_pod_sections(params, perf, ctx):
     x_brick, x_cell, x_plug = pod.tray_range(params)[0] + 1.0, bay["x0"] + 46.0, (q.xmin + q.xmax) / 2
     x_tail, x_tab = sum(pod.tail_cone_range(params)[2:]) / 2, pod.tab_x(params)  # In the rods' holes, and through the hatch's tab
     y_line, z_line = tail.pushrod_paths(params)[1][0][1:]
-    xb, zb = pod.boom_radius(params, x_brick), geo.boom_z * MM
+    xb, zb = pod.boom_radius(params, x_brick), geo.boom_z(params) * MM
     s = 2 / dr.IN
     top = page.top - 1.0
     z_hi, z_lo = float(geo.pod_size(params)["z_top"]) * MM, float(geo.pod_size(params)["z_bottom"]) * MM
@@ -189,7 +189,7 @@ def sheet_pod_sections(params, perf, ctx):
         f"- Tail cone from x {pod.tail_cone_range(params)[0]:.1f}: both halves reach {pod.tongue:g} into it, {pod.tongue_gap:g} of room; two holes {pod.exit_width:g} wide over the pushrods, z {z_line:.1f}",
         f"- Screws: nylon M2 x {pod.shell_screw['length']:g}, countersunk: top at x {pod.shell_screw_place(params, 1)[0]:.1f}, bottom at x {pod.shell_screw_place(params, -1)[0]:.1f}",
         f"- Antenna: {pod.antenna['length']:g} straight inside the shell's left wall, through two eyes on the shelf, from x {pod.antenna_path(params)[1, 0]:.1f}, z {pod.antenna_path(params)[1, 2]:.1f}",
-        f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_shelf_gap * MM:g} of air over it; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}; the motor's {(geo.motor_z - geo.boom_z) * MM:g} over it"], 74)
+        f"- Brick: {pod.brick_tape:g} of foam tape under it, {geo.pod_shelf_gap * MM:g} of air over it; boom {2 * xb:.1f} dia there, its axis at z {zb:.1f}; the motor's {(geo.motor_z(params) - geo.boom_z(params)) * MM:g} over it"], 74)
     x_t, y_t = dr.EDGE + 10.6, page.bottom + 3.05
     hit = wing_mount.nose_strike
     page.text((x_t, y_t), f"What it stands (stopped from {hit['speed']:g} m/s in {hit['stop'] * MM:g} mm, judged; mean loads)", weight="bold")
@@ -218,7 +218,7 @@ def sheet_wing_mount(params, perf, ctx):
     by = {p.name: p for p in ctx["parts"]}
     mount = by["wing_mount"].shape.val()
     m = wing_mount.layout(params)
-    zb = geo.boom_z * MM
+    zb = geo.boom_z(params) * MM
     fills = dict(root_block="#9db8d6", dihedral_brace="#e2e6ea", wing_screw_front="#f4f4f4", wing_screw_rear="#f4f4f4", wing_insert_front="#d8b13a", wing_insert_rear="#d8b13a")
     inner = {k: assembly.part_shape(by[k]) for k in fills}
     boom = _slab(pod.boom(params), 0.0, m["x_tail"] + 4)
@@ -664,7 +664,7 @@ def sheet_propeller(params, perf, ctx):
 def sheet_tail_linkage(params, perf, ctx):
     from feather import drawings as dr
 
-    a, zb = tail.adapter(params), geo.boom_z * MM
+    a, zb = tail.adapter(params), geo.boom_z(params) * MM
     mount = tail.vtail_mount(params).val()
     laid = {k: v[0] for k, v in tail.straps(params).items()}
     bb = mount.BoundingBox()

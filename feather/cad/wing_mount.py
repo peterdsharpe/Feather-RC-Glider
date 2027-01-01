@@ -92,7 +92,7 @@ def layout(params: dict) -> dict:
     from feather.cad import builtup
 
     root, brace = builtup.station(params, 0.0), builtup._brace(params)
-    c, z_boom = root.c, geo.boom_z * MM
+    c, z_boom = root.c, geo.boom_z(params) * MM
     x_spar = root.x_spar + brace["slope"] * brace["y0"]  # Where the dihedral puts the plane of symmetry
     x = dict(front=front_screw_x * c, rear=x_spar - root.cap_width / 2 - block_behind)
     x_nose = max(pylon_front * c, pod.shell_end(params) + 1.0)
@@ -167,7 +167,7 @@ def loads(params: dict, dive_speed: float = 10.0) -> dict:
 def twist_strength(params: dict, sleeve: float = wall) -> tuple:
     """The moment about the boom [N mm] that the pylon takes to its front ring of glue, and to its rear one, its sleeve `sleeve` [mm] thick between them: as tubes of thin walls (Bredt) at
     the shear strength, half the tensile, at the least section of each way: round the whole, and, with what the sides have left, round the strut's hollow over the sleeve."""
-    s, half, z_boom, out = layout(params), half_width(params), geo.boom_z * MM, []
+    s, half, z_boom, out = layout(params), half_width(params), geo.boom_z(params) * MM, []
     r, t = s["r_out"] - wall / 2, min(sleeve, pylon_wall)
     for x0, x1 in ((s["x_front"] + screws["front"]["insert"][0] / 2 + insert_wall, s["hold"][0]), (s["hold"][1], s["x_tail"] - glue_ring)):
         flows = []
@@ -205,7 +205,7 @@ def margins(params: dict, dive_speed: float = 10.0) -> list:
     tongue = 2 * block_half[1] * brace["height"]  # Of the block's glue on the brace [mm^2]
     glued = 2 * (2 * block_half[1] * block_ahead + block_half[0] * 2 * (s["x_rear"] - block_ahead - s["x_front"] + block_half[0]))  # On both sheets [mm^2]
     # The pinch: the side wall between the sleeve and the web, held at both, under a fingertip's middle
-    bent = 2 * pinch_force / (pinch_pad[0] * pinch_pad[1]) * (s["z_web"] - pylon_wall / 2 - geo.boom_z * MM) ** 2 / 2 / pylon_wall**2 * 1e6  # [Pa]
+    bent = 2 * pinch_force / (pinch_pad[0] * pinch_pad[1]) * (s["z_web"] - pylon_wall / 2 - geo.boom_z(params) * MM) ** 2 / 2 / pylon_wall**2 * 1e6  # [Pa]
     r = s["r_out"] - wall
     rings = 2 * onp.pi * r * 2 * glue_ring  # Of its glue on the boom [mm^2]
     rows = [
@@ -394,7 +394,7 @@ def pylon(params: dict) -> cq.Workplane:
     surface from its nose to just behind the spar, and level from there to its upright rear edge, under the root ribs; the sleeve on the boom; the passages; the web between the fingers (`hold`).
     It prints standing on its nose, without supports.
     """
-    s, z_boom = layout(params), geo.boom_z * MM
+    s, z_boom = layout(params), geo.boom_z(params) * MM
     X, top, low = _plan(params)
     wide = X[top > hold["half"] - 1e-6]
     bends = onp.array([wide[0], wide[-1]])  # Where the sides come to the fingers' flats
@@ -509,7 +509,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
     """
     c = params["wing_chords"][0] * MM
     x0, x1 = saddle_x[0] * c, saddle_x[1] * c
-    z_boom = geo.boom_z * MM
+    z_boom = geo.boom_z(params) * MM
     r_out = boom_radius(params, x0) + clearance + wall
     z_peg = z_boom - r_out - peg_diameter / 2
     z_bottom = z_peg - peg_diameter / 2
@@ -553,7 +553,7 @@ def tube_saddle(params: dict) -> cq.Workplane:
 
 def _finish_wing_mount(params, saddle, bores, x0, x1, z_peg, r_out):
     """The saddle with its pegs, the passages for the pushrods, the boom's bore and the spar's (`bores`, or None)."""
-    z_boom = geo.boom_z * MM
+    z_boom = geo.boom_z(params) * MM
     s, t = saddle_width / 2, saddle_wall
     pegs = None
     for xp in (x0 + t / 2, x1 - t / 2):  # Through the front and rear ribs

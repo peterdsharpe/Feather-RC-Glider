@@ -979,7 +979,7 @@ def parts(params) -> list:
 
 def _belly(params) -> float:
     """z [mm] of the pod's lowest line, the airplane's lowest."""
-    return (geo.boom_z - float(geo.pod_box(params)["bottom"])) * MM
+    return (geo.boom_z(params) - float(geo.pod_box(params)["bottom"])) * MM
 
 
 def saddle(params) -> FlatPart:
@@ -1004,7 +1004,7 @@ def box_size(params) -> tuple:
 
     g, v = np.radians(dihedral(params)), np.radians(params["vtail_dihedral"])
     low = _belly(params) - SADDLE["under"]
-    high = max(half_span(params) * np.sin(g) + 10, geo.boom_z * MM + params["vtail_panel_span"] * MM * np.sin(v))
+    high = max(half_span(params) * np.sin(g) + 10, geo.boom_z(params) * MM + params["vtail_panel_span"] * MM * np.sin(v))
     length = params["x_tail"] * MM + (1 - params["vtail_hinge_fraction"]) * tail.planform(params)[2].max() - params["x_nose"] * MM + 40.0  # And the spinner ahead of the motor
     return tuple(float(np.ceil(q / 10) * 10) for q in (2 * half_span(params) * np.cos(g) + 2 * BOX_ROOM, length + 2 * BOX_ROOM, high - low + BOX_ROOM))
 

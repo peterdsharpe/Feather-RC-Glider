@@ -243,7 +243,7 @@ def vtail_adapter_side_outline(params: dict):
     a = {k: float(v) for k, v in geo.vtail_adapter(params).items()}
     c = float(geo.vtail_root_chord(params, a["tab_tip"]))
     h, w, half = params["vtail_hinge_fraction"], a["wall"], a["socket_thickness"] / 2
-    z_boom = geo.boom_z
+    z_boom = geo.boom_z(params)
     corners = [
         np.asarray(geo.vtail_point(params, s, x, z), dtype=float)
         for s in (0.0, a["tab_tip"]) for x in (-h * c - w, -hw.ruddervator_gap / 2) for z in (-half, half)
@@ -575,7 +575,7 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
 
     ### Boom length, below the side view
     x_nose, x_tail = params["x_nose"], params["x_tail"]
-    z_boom = geo.boom_z
+    z_boom = geo.boom_z(params)
     below = max(side([0, 0, z_boom])[1] - side([0, 0, lo[2]])[1] + 0.05, 0.33)  # Its text clear of the neutral point's
     from feather.cad import pod as cad_pod  # The drawn boom's own front end
 
@@ -622,8 +622,8 @@ def general_arrangement(params: dict, perf: dict, title: str = "Feather Motor-Gl
         from feather.cad import wing_mount
 
         m = {k: np.asarray(v) / 1e3 for k, v in wing_mount.layout(params).items() if not isinstance(v, dict)}
-        z0 = geo.boom_z - m["r_out"]
-        sheet.polygon(side(np.array([[x, 0, z] for x, z in ((m["x_nose"], z0), (m["x_tail"], z0), (m["x_tail"], m["z_tail"]), (m["x_aft"], m["z_tail"]), (m["x_nose"], geo.boom_z + m["r_out"]))])), lw=THIN * 1.5, zorder=4)
+        z0 = geo.boom_z(params) - m["r_out"]
+        sheet.polygon(side(np.array([[x, 0, z] for x, z in ((m["x_nose"], z0), (m["x_tail"], z0), (m["x_tail"], m["z_tail"]), (m["x_aft"], m["z_tail"]), (m["x_nose"], geo.boom_z(params) + m["r_out"]))])), lw=THIN * 1.5, zorder=4)
         x0, x1, z0, z1 = m["hold"]
         sheet.polygon(side(np.array([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]])), lw=THIN, fill="none", zorder=5)
         pod.append(([(x0 + x1) / 2, 0, (z0 + z1) / 2], "HOLD HERE, by the mount;\nnot by pod, nose sheet,\ntrailing edge or film"))
