@@ -566,6 +566,7 @@ glass_ply = dict(areal_density=45e-3, thickness=0.027e-3, youngs_modulus=14e9, s
 # What to buy for each skin (`glass_ply`, `carbon_tissue`, `vtail_skins`): its dry weight [kg/m^2], its name, and more.
 skin_cloths = dict(glass=(25e-3, "E-glass, style 106", "plain weave, 0.75 oz/yd^2"), carbon=(20e-3, "carbon spread tow", "+-45 deg"),
                    carbon_tissue=(17e-3, "carbon tissue", "a veil, 0.5 oz/yd^2"))
+light_glass = f"{1e3 * skin_cloths['glass'][0]:.0f} g/m^2 glass"  # In the texts: on the brace's edges too, between its aluminium and the carbon
 # Carbon tissue (non-woven veil), about 17 g/m^2 (0.5 oz/yd^2), vacuum-bagged in about its weight of resin, as
 # Bauer's molded wings (precedents.md). Its modulus is an assumption, the napkin's (2 GPa), to measure: a
 # random-mat laminate at Vf of about 0.15 might reach 5-10 GPa. Shear modulus as isotropic, nu 0.33.

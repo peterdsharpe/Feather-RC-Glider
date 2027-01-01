@@ -240,9 +240,9 @@ def _trials(params, sheets, perf=None) -> list:
         out.append(f"Cut a spare rib tail down to {hw.rib_tail_depth_min * MM:.1f} mm deep, the thinnest of the wing's, and handle it. Pass: it does not split.")
     out += [f"Make a trial root joint, straight. Saw and file its plate from the brace's {thick:g} mm 7075-T6 aluminium, {t['long']:.0f} mm long, edges square. Pass: {t['deep']:.2f} mm deep, as the brace is at its middle.",
             f"Make its two stubs of spar: {TRIAL_ARM + 20:.0f} mm of cap over and under a hardwood strip {root.cap_width:.0f} mm wide and {t['apart']:.2f} deep, which leaves the wing's gap for the glue. The strip stops {t['into']:.1f} mm short of one end.",
-            "Abrade the plate and the stubs' caps just before they are glued, wipe them, and work slow epoxy into both at once: aluminium skins over within minutes.",
+            f"Glass the plate's long edges as the brace's: abrade it, wipe it, and at once one ply of {hw.light_glass} over each in slow epoxy, for aluminium skins over within minutes. Overnight. Then scuff glass and caps, and wipe them.",
             f"Glue it first as the wing's right half: {t['into']:.1f} mm of the plate between the first stub's caps, {t['gap']:.1f} mm of glue at each edge, a weight over it. Pass: epoxy squeezes out along both edges. Overnight.",
-            "Then as its left half, whose caps are closed by then: epoxy on the plate's other end, abraded and wiped again, and inside the finished second stub. Slide that on wet, to 1 mm from the first. Overnight.",
+            "Then as its left half, whose caps are closed by then: epoxy on the plate's other end, wiped again, and inside the finished second stub. Slide that on wet, to 1 mm from the first. Overnight.",
             f"Load the trial root joint: supports {TRIAL_ARM:.0f} mm either side of the gap, weight hung from its middle until it gives. Pass: it carries {t['needed']:.1f} kg. Under that, no wing with this joint.",
             f"Note what gave: {t['breaks'][0][1]} should go first, as in the wing ({_sheet(sheets, 'Detail: root joint')}){': bent for good' if t['breaks'][0][1] == 'the plate' else ''}. If {t['breaks'][1][1]} did, find out why: a shiny face, a gap in the glue, a nick."]
     if built_up:
@@ -314,11 +314,12 @@ def _wing_ribbed(params, perf, sheets) -> list:
     root_joint, strips = _sheet(sheets, "Detail: root joint"), _sheet(sheets, "Detail: edge strips")
     abrade = f"Abrade the inner face of {'all four' if box else 'both'} spar caps over their last {np.ceil(brace['arm']) + 3:.0f} mm at the root with 240 paper, and wipe them with alcohol. Tape over the last {np.floor(brace['arm'] - 1):.0f} mm, the tape's end hanging out at the root to pull it by: the brace is glued there."
     fit = [f"Saw two braces from the {brace['thickness']:g} mm aluminium, and file them alike to the outline on {root_joint} (templates/), their edges square to their faces. Pass: {brace['height']:.2f} mm deep at the middle, square to the edges.",
+           f"Abrade both braces and wipe them. At once lay one ply of {hw.light_glass} over each long edge, 1 mm round onto the faces, in slow epoxy, under release film and a weight: it keeps the aluminium off the carbon. Overnight.",
            "Glue each brace to the back of a printed root block (root_block, jig_dummy_block) with slow epoxy, both abraded just before and wiped, their middles in line. The block's back sets its lean. Overnight.",
-           "Pull the caps' tape off. Slide each brace in from the root, along the caps, " + ("the top cap dry in its notches" if box else "between two offcuts of cap held on the web") + ". Sand the block where it binds. Pass: it stops with its middle at the root's face.",
+           "Pull the caps' tape off. Slide each brace in from the root, along the caps, " + ("the top cap dry in its notches" if box else "between two offcuts of cap held on the web") + ". Sand the block where it binds. Pass: it stops with its middle at the root's face, and a multimeter finds no contact from the brace to either cap's abraded end.",
            "Keep the better one for the wing. Sand the other until it goes in with one wrap of thin release film taped to it: the dummy. No wax, for the caps are glued there."]
     notch = " through the fence's notch" if box else ""
-    slot = [f"In the RIGHT half, abrade and wipe the brace and the caps' ends. At once set it in slow epoxy, no CA, so that aluminium nowhere touches carbon: {builtup.brace_gap(params):.1f} mm of it at each edge, half of the brace's {2 * brace['arm']:.0f} mm standing out{notch}.",
+    slot = [f"In the RIGHT half, scuff the brace's glass, not through it, and the caps' ends, and wipe them. Set it in slow epoxy, no CA: {builtup.brace_gap(params):.1f} mm of it at each edge, half of the brace's {2 * brace['arm']:.0f} mm standing out{notch}.",
             f"Its block goes with it, in slow epoxy on the bottom {'sheet and against the LE strip' if box else 'skin'}.",
             "In the LEFT half, put the dummy in its film, with its block, in the same place. No glue touches either, now or later."]
     gusset = "Glue the root gusset (RG) on edge behind the brace, from the web and the caps to the root rib's face."
@@ -430,7 +431,7 @@ def _wing_ribbed(params, perf, sheets) -> list:
         f"Choose a flat surface at least {bom.joining_length(params) / MM:.2f} m long, such as a table.",
         f"Lay a straightedge as long along it, across it at each stand, and along both its diagonals, which alone show a twist. Pass: no hollow over {hollow:.2f} mm. If not, shim the stands with paper.",
         f"Set the joining stand (jig_joining_root) at its middle, and a tip stand each side under rib {i:02d}, its middle {y_stand:.1f} mm from the plane of symmetry.",
-        "Wipe the left caps' abraded ends with alcohol, now that the dummy is out. Abrade the brace's edges and faces just before the glue, and wipe them: aluminium skins over within minutes.",
+        "Wipe the left caps' abraded ends with alcohol, now that the dummy is out. Scuff the brace's glass, not through it, and its bare faces, and wipe them just before the glue.",
         "Work slow epoxy, no CA, into the brace's top and bottom edges, a film of it on its faces too. Spread it inside the left caps, round the block, on the left sheets' inside there, and on the root ribs.",
         "Join, standing on the tabs: slide the left half on in the hands, then set both down, the root ribs' tabs in the joining stand's pockets. Clothes-pegs on the root ribs; overnight. Pass: no gap under any tab.",
         f"The twist, first check, the joint cured, the wing on its stands. Pass: no gap over {first:.2f} mm under either tab of rib {i:02d}, on either side. Up to {limit * first:.2f}, note the side for the film's shrinking. Over that, make the joint again.",
@@ -649,6 +650,7 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
         f"Cut two {tail.rod_diameter:g} mm carbon rods. Pass: {rod:.0f} mm long.",
         f"Bend the rear wires, a Z each ({_sheet(sheets, 'Detail: tail adapter and linkage')}), and turn them into the horns' holes, from the V's middle outward.",
         f"Slide guides {2 if ahead_of else 1} to {len(guides)} on both rods, in their order on the print's bed, the tall one last, at the rods' rear. Lead the rods from behind through the wing mount's passages" + (", guide 1" if ahead_of else "") + " and the tail cone's two holes.",
+        "Scuff both ends of each rod, seal them with thin CA, and let it set: on bare carbon, damp, steel wire rusts.",
         f"Lay each rod's end beside its horn's wire, {tail.rod_lap:.0f} mm of it. Bind them with thread and wet it with thin CA.",
         "Glue the guides on the boom with slow epoxy, in line from above, their middles " + ", ".join(f"{x:.0f}" for x in ahead) + f" mm ahead of the tail print's foremost edge.{apart} Pass: the rods slide by a few grams.",
         "Servos centered, trims at zero, V-tail mix on. Tape both ruddervators in the plane of their fixed panels.",
