@@ -97,7 +97,7 @@ def compare_airfoil(
 
     Returns a list of dicts, one per (Re, Ncrit), each with 'Re', 'n_crit', and 'xfoil',
     'neuralfoil_medium', 'neuralfoil_large', each a dict of arrays 'alpha' [deg], 'CL', 'CD', 'CM'
-    (about the quarter chord) and 'endurance' (CL^1.5 / CD). Each NeuralFoil dict also has
+    (about the quarter chord), 'Top_Xtr' and 'Bot_Xtr' (transition, x/c) and 'endurance' (CL^1.5 / CD). Each NeuralFoil dict also has
     'cd_optimism': (CD_xfoil - CD_neuralfoil) / CD_xfoil, positive where NeuralFoil's drag is lower.
     """
     alphas = np.asarray(alphas, dtype=float)
@@ -119,7 +119,7 @@ def compare_airfoil(
             polars = [xf.alpha(sweep) for sweep in (up, down) if len(sweep)]
             xfoil = {
                 k: np.concatenate([pol["alpha_deg" if k == "alpha" else k] for pol in polars])
-                for k in ("alpha", "CL", "CD", "CM")
+                for k in ("alpha", "CL", "CD", "CM", "Top_Xtr", "Bot_Xtr")
             }
             order = np.argsort(xfoil["alpha"])
             xfoil = {k: v[order] for k, v in xfoil.items()}
@@ -134,6 +134,8 @@ def compare_airfoil(
                     CL=np.asarray(nf["CL"]),
                     CD=np.asarray(nf["CD"]),
                     CM=np.asarray(nf["CM"]),
+                    Top_Xtr=np.asarray(nf["Top_Xtr"]),
+                    Bot_Xtr=np.asarray(nf["Bot_Xtr"]),
                     confidence=np.asarray(nf["analysis_confidence"]),
                 )
                 nf["endurance"] = np.maximum(nf["CL"], 0) ** 1.5 / nf["CD"]
