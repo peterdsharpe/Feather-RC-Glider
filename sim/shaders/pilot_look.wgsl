@@ -26,7 +26,7 @@ fn skin_light(v: Out, albedo: vec3f, n: vec3f, fine: vec3f, rough: f32, thin: f3
   c += albedo / PI * sky_irradiance(normalize(n + 0.5 * fine)) * mix(vec3f(open), to_and_fro(open, albedo), 0.45);
   // Ears and nostrils glow against the light
   let through = saturate(0.35 - 0.8 * dot(n, l)) * (0.4 + 0.6 * pow(saturate(dot(-l, view)), 2.0));
-  c += thin * through * vec3f(0.30, 0.055, 0.020) / PI * sun.rgb * mix(0.35, 1.0, sun.w);
+  c += thin * through * vec3f(0.15, 0.042, 0.020) / PI * sun.rgb * mix(0.35, 1.0, sun.w);
   // Two kinds of gloss: of the skin, and of the oil on it; hairs that lie over it, brows and roots, hide it
   let bare = mix(0.15, 1.0, smoothstep(0.015, 0.14, luminance(albedo)));
   let h = normalize(l + view);
@@ -65,7 +65,7 @@ fn eye_light(v: Out) -> vec3f {
   let angle = atan2(p.y, p.x);
   let fiber = soft_noise(vec2f(angle * 22.0 + 90.0, d * 9.0)) * 0.6 + soft_noise(vec2f(angle * 61.0 + 300.0, d * 14.0)) * 0.4;
   let t = saturate((d - pupil) / (iris - pupil));
-  var brown = mix(vec3f(0.085, 0.040, 0.016), vec3f(0.040, 0.019, 0.010), t) * (0.55 + 0.95 * fiber);
+  var brown = mix(vec3f(0.120, 0.060, 0.026), vec3f(0.062, 0.031, 0.016), t) * (0.55 + 0.95 * fiber);
   brown *= 1.0 - 0.75 * smoothstep(0.72, 1.0, t);
   brown *= smoothstep(pupil - 0.02, pupil + 0.03, d);
   let white = mix(vec3f(0.62, 0.55, 0.50), vec3f(0.55, 0.36, 0.30), smoothstep(0.45, 0.95, abs(q.x)));

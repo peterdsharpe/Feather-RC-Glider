@@ -61,7 +61,7 @@ def growth(u):
     temple = step(u[:, 1], 0.05, 0.35) * step(-u[:, 2], -0.35, 0.0)
     long = 0.038 + 0.034 * top - 0.020 * nape - 0.006 * brow * top - 0.012 * temple
     high = 0.0135 + 0.0145 * top - 0.0110 * nape - 0.0070 * temple - 0.004 * brow
-    return long, high
+    return long, high - 0.0060 * step(np.abs(u[:, 0]), 0.45, 0.85) * step(u[:, 2], -0.35, 0.05)  # Close at the sides
 
 
 def divided(u):
