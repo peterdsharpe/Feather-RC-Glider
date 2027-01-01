@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import optimize
 from feather import design as d
 from feather import review
 from feather.review import decisions
@@ -46,11 +47,37 @@ def test_prices_are_the_multipliers_times_their_steps(page):
     assert page["requirements"]["static_margin"]["price"] == pytest.approx(1e3 * 0.01 * sum(solved["multiplier_static_margin"]))
 
 
-def test_the_objective_is_the_sum_of_its_terms(page):
+def test_the_objective_s_words_and_weights(page):
+    """Each term of the optimizer's has its words; the weights are its settings'; and an airplane solved for an earlier objective is given no points of today's."""
     o = page["objective"]
-    assert sum(v for _, v in o["terms"]) == pytest.approx(o["total"])
-    assert 0 <= dict(o["terms"])["smoothing"] < 1  # [mm/s] What is left once the named terms are taken
-    assert o["count"] == 61
+    assert o["count"] == 61 and all(t["what"] and t["why"].endswith(".") and t["basis"] for t in o["terms"])
+    assert o["earlier"] == (not decisions.in_points(decisions.optimum()[1])) and all((t["points"] is None) == o["earlier"] for t in o["terms"])
+    costs = {t["key"]: t["costs"] for t in o["terms"]}
+    assert costs["hours"] == optimize.POINTS["points_per_hour"] and costs["span"] == pytest.approx(0.1 * optimize.POINTS["points_per_span"])
+    assert o["point"] * (costs["straight"] + costs["turn"]) == pytest.approx(1)  # [points for 1 mm/s in both]
+    # Calm air and wind, as `optimize` has them
+    for k, flown in (("calm", optimize.CALM), ("windy", optimize.WINDY)):
+        assert [q[k] for q in o["speeds"]] == pytest.approx((flown / 2).tolist(), abs=2e-3) and o["spread"][k][2] == pytest.approx(0.5, abs=2e-3)
+
+
+def test_the_objective_of_a_design_solved_in_points(built, monkeypatch):
+    """Its terms are the optimizer's own, and its multipliers, in points, are priced by what a point is worth there."""
+    perf = dict(built[1], objective_sink_rate=0.25, turn_sink_rate=0.25, objective=5.0, **{f"points_{k}": 1.0 for k in decisions.TERMS})
+    params, solved, _ = decisions.optimum()
+    monkeypatch.setattr(decisions, "optimum", lambda: (params, {**perf, **{k: v for k, v in solved.items() if k.startswith("multiplier_")}}, optimize.WING_A))
+    o = decisions.objective(perf)
+    assert not o["earlier"] and o["total"] == 5.0 and all(t["points"] == 1.0 for t in o["terms"])
+    assert decisions.point(perf) == pytest.approx(0.0025)
+    q = decisions.requirements(built[0], perf)["roll_control"]
+    assert q["points"] == pytest.approx(0.01 * solved["multiplier_roll_control"]) and q["price"] == pytest.approx(2.5 * q["points"])
+
+
+def test_saved_settings_of_an_earlier_problem():
+    """Settings that are gone are left out; and every term of the optimizer's objective has a name on the page."""
+    assert d.saved_settings(dict(hours_weight=0.001, speed_ratios=[0.9, 2.0])) == d.Settings(speed_ratios=(0.9, 2.0))
+    source = (ROOT / "feather" / "design.py").read_text()
+    terms = re.findall(r"^        (\w+)=", source[source.index("    points = dict("):source.index("    if foam_wing:\n        points[")], re.M)
+    assert set(terms) | {"smoothing"} == set(decisions.TERMS)
 
 
 def test_what_the_built_design_misses(page):

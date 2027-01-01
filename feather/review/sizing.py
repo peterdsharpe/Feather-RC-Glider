@@ -18,7 +18,7 @@ from feather import geometry as geo
 from feather import hardware as hw
 
 AT_LIMIT = 0.95  # Of a limit used, from which it counts as what holds the part at its size
-PRICED = 1e-6  # [m/s] of the objective: the optimizer's gain by a tenth more of a limit, over which that limit is active
+PRICED = 1e-6  # [m/s] of sink: the optimizer's gain by a tenth more of a limit, over which that limit is active
 
 
 ##### Flutter
@@ -206,9 +206,11 @@ def held_by(checks: list, gauge: str | None) -> list:
 
 
 def _prices() -> dict:
-    """{requirement: what the optimizer's objective [m/s] gains if it is eased by a tenth of itself}, by its multipliers at the optimum; the wing's members' are per unit of their margin."""
+    """{requirement: what the sink [m/s], straight and in the turn alike, gains if it is eased by 1}, by the optimizer's multipliers at the optimum; the wing's members' are per unit of their margin."""
+    from feather.review import decisions
+
     perf = json.loads((Path(__file__).parents[2] / "designs" / "feather_solved.performance.json").read_text())
-    return {k[11:]: float(np.sum(np.abs(np.ravel(v)))) for k, v in perf.items() if k.startswith("multiplier_")}
+    return {k[11:]: decisions.multiplier_unit(perf) * float(np.sum(np.abs(np.ravel(v)))) for k, v in perf.items() if k.startswith("multiplier_")}
 
 
 def _parts(params: dict, perf: dict, page: dict, along: dict, boom: dict, saved: dict) -> list:

@@ -91,7 +91,7 @@ def test_wing_a_starts_from_the_saved_design():
     for key, value in optimize.body_forward(params, optimize.BODY_FORWARD).items():
         assert value == built[key] if isinstance(value, (str, bool, dict)) or value is None else onp.allclose(value, built[key]), key
     saved = json.loads(start.with_suffix(".settings.json").read_text())
-    assert d.Settings(**{k: tuple(v) if isinstance(v, list) else v for k, v in saved.items()}) == settings
+    assert d.saved_settings(saved) == settings
     opti, design, outputs = d._problem(optimize.WING_A, params, free=True, guess=guess)
     x0 = opti.initial()
     g, low, high = (onp.ravel(onp.asarray(opti.value(e, x0), dtype=float)) for e in (opti.g, opti.lbg, opti.ubg))

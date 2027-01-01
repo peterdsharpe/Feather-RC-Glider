@@ -25,7 +25,7 @@ TRIAL_RIB = 60.0  # [mm] Behind the spar, where the trial rib's weight hangs (ju
 GLUE_ROOM = 20.0  # [mm] That the wing's mount is slid aft of its place while the boom gets its glue (judged)
 TRIAL_ARM = 60.0  # [mm] From the trial root joint to each support (judged: with no D-box to hold them, longer caps fold sideways first)
 WING_PARTS = ("Bench tests", "Trial pieces", "Jig", "D-box and ribs", "Joining the halves", "Bottom rib caps and proof load", "Film")  # Of a ribbed wing
-PARTS = (*WING_PARTS, "Pod and boom", "Tail, hinges and horns", "Linkage", "Balance, then glue the wing's mount", "First flight")  # Of the build, in their order: the linkage before the balance, for it weighs behind the CG
+PARTS = (*WING_PARTS, "Pod and boom", "Tail, hinges and horns", "Linkage", "Gyro", "Balance, then glue the wing's mount", "First flight")  # Of the build, in their order: the linkage before the balance, for it weighs behind the CG
 WIND = 0.5  # Of the glide's speed, the most for a first flight (judged: it always makes headway home, and a gust as strong leaves it under the fastest glide checked)
 HAND = 1.8  # [m] Over the ground, of a launch (judged)
 CLIMBED = 10.0  # [m] From which the throttle is opened beyond the first power's (judged: a fall from a closed throttle takes some 3 m)
@@ -610,7 +610,9 @@ def _servos(params, perf) -> list:
     """The servos' test, before anything is built: whether they move the rods far and hard enough, and what the brick draws."""
     into, out = tail.rod_travel(params, 0.0)
     _, y, up = tail.rod_passage(params)
-    steps = ["First the servos, before anything is built: bind the brick to its transmitter, the motor unplugged. Put a multimeter in one lead of a charged cell.",
+    steps = ["Set the brick up by USB (the tool MXUSB-PG02, in the port M.BUS): aircraft type V-Tail-Normal, mounting Horizontal. No cell plugged in, the transmitter off: power from both can damage the brick. Press Save, then Disconnect. Pass: connected again, it still says so.",
+             "First the servos, before anything is built: bind the brick to its transmitter, the motor unplugged. Put a multimeter in one lead of a charged cell.",
+             "Try the mix, the transmitter's own V-tail mix off. Pass: elevator moves both servos the same way, rudder moves them opposite ways. If each stick moves one servo only, the transmitter has to mix.",
              f"Read the brick's current idle. Pass: about {hw.avionics_current * MM:.0f} mA. Much more means less climb.",
              f"Measure each servo's stroke with calipers, end to end at full travel. Pass: {into + out:.1f} mm or more, what the tail needs ({tail.servo_stroke:g} is assumed: its maker gives none). With less, the tail's throws shrink in proportion.",
              f"Measure where each servo's arm stands: drawn {y:g} mm either side of the middle, {up:.1f} above the boom's axis. Bush its hole to the {tail.wire_diameter:g} mm wire, with CA round a waxed wire."]
@@ -665,6 +667,19 @@ def _pushrods(params, perf, sheets, hands_off=None) -> list:
     ]
 
 
+def _gyro() -> list:
+    """The steps for the brick's gyro (SR3X), once the ruddervators move. It works against every turning, about the pitch axis through the elevator's channel and about the yaw axis through the rudder's; it knows no level and holds no
+    trim. Sources: Crossover-RX, "MXL-RX62E V3.0" and the MXUSB-PG02's instructions (buzzardmodels.com); MinimumRC, "Gyro Instruction"; RC Groups, thread 4021993. What a sensitivity does to the surfaces is published nowhere."""
+    return [
+        "The gyro calms gusts, and the airplane flies without it. Turn by the rudder's channel, where it steadies the yaw: mix the aileron stick to the rudder in the transmitter. Pass: that stick moves the ruddervators as the rudder does.",
+        "Put channel 5 on a switch with three positions. Pass: the brick's blue light is off, steady, then blinking: gyro off, low and high. As it comes, low is 45% and high 65%.",
+        "Gyro on high, motor unplugged, sticks at rest: tip the nose up by hand, quickly. Pass: while it turns, both trailing edges go down. If up, reverse the gyro's Y axis by USB, as on the bench.",
+        "Turn the nose quickly to the right. Pass: while it turns, the left trailing edge goes down and the right one up, as with left rudder. If not, reverse the gyro's Z axis the same way.",
+        "Switch the gyro off, and keep it off for the balance, the trim and the first flights. Pass: turned by hand, the ruddervators stand still.",
+        "Shell's top on, and its screw. Move each ruddervator by hand, lightly, the servos on. Pass: it may give, and does not click.",
+    ]
+
+
 def _mix(params, hands_off=None) -> list:
     """The steps for the throttle's mix to the elevator, if the simulator has flown one (`hands_off`: <design>.hands_off.json). It is not what the climb's trim asks beyond the glide's: past the most
     elevator that any speed asks for at that throttle (`most`) the airplane finds no steady flight, and dives, and the glide's trim may be wrong too. Too little only lifts the nose."""
@@ -709,7 +724,7 @@ def _first_flight(params, perf, hands_off=None) -> list:
         "Range check, outdoors, the antenna standing as installed, the transmitter in its range-check mode at its manual's distance. Turn the airplane every way, then again with the motor running. Pass: no servo stutters.",
         "Failsafe: hold it by its mount, the motor running slowly, and switch the transmitter off. Pass: the motor stops, and stays off. If not, bind again with the throttle closed.",
         *(["Low rate on, for all of this part."] if hands_off else []),
-        "Controls, seen from behind, moved at the transmitter. Pass: stick back, both trailing edges up; stick right, the right one down, the left one up; at rest, both at the glide's trim.",
+        "Controls, seen from behind, moved at the transmitter, the gyro off. Pass: stick back, both trailing edges up; stick right, the right one down, the left one up; at rest, both at the glide's trim.",
         f"CG once more, with the cell that flies. Pass: {x:.1f} mm aft of the root's leading edge, +/-{CG_TOLERANCE:g}.",
     ]
     if not perf or "envelope_speeds" not in perf:
@@ -743,6 +758,7 @@ def _first_flight(params, perf, hands_off=None) -> list:
             "For that, the plate's two screws out, with a 3 mm driver through the spinner's nose, the wedge behind the plate, the motor's leads through its gap, and the same screws back."]),
         f"Write down the clicks for {speed:.1f} m/s. Later, high up, motor off, in calm air: trim up 2 clicks at a time for the least sink, near {perf['speed']:.1f} m/s. It mushes: 4 down.",
         f"Back to {speed:.1f} m/s before any power, and in wind: at least sink gusts stall it, and the motor lifts its nose too far.",
+        "Later, for wind, try the gyro: high up, motor off, on low. Pass: it flies as before, and no surface shakes. If one shakes, off at once, and set a lower sensitivity. In a turn it needs more stick.",
     ]
 
 
@@ -840,8 +856,8 @@ def build_sequence(params, perf=None, sheets=None, hands_off=None) -> list:
     ]))
     out.append((f"Linkage: {linkage_text(params)}", [
         *_pushrods(params, perf, sheets, hands_off),
-        "Shell's top on, and its screw. Move each ruddervator by hand, lightly, the servos on. Pass: it may give, and does not click.",
     ]))
+    out.append(("Gyro", _gyro()))
     out.append(("Balance, then glue the wing's mount", [
         "Seat the wing on the pylon, where it lies one way only. " + screws_text(params) + ". Snug, and no more: nylon.",
         f"Hold it and launch it by the wing's mount, thumb and finger on its flat sides under the spar, x {m['hold'][0]:.0f} to {m['hold'][1]:.0f}, between the ridges. Not by the pod, the nose, the trailing edge, the ribs' tails or the film ({_sheet(sheets, 'Detail: wing mount')}).",
