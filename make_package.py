@@ -850,7 +850,14 @@ def write_tables(d: dict, out: Path) -> None:
             _csv(out / f"{name}.csv", {
                 "speed_m_s": q["speed"], "sink_rate_m_s": q["sink_rate"], "L_over_D": q["LD"], "CL": q["CL"], "alpha_deg": q["alpha"],
                 "elevator_deg": q["elevator"], "neuralfoil_confidence": q["confidence"],
-                **({k: v for k, v in st.items() if k != "speed"} if st else {}),
+                **({k: v for k, v in st.items() if k != "speed" and not isinstance(v, dict)} if st else {}),
+            })
+        if q and st and "roots" in st:  # To check the modes with, in other codes
+            _csv(out / f"modes_{name.removeprefix('glide_')}.csv", {
+                "speed_m_s": st["speed"], "alpha_deg": q["alpha"], "elevator_deg": q["elevator"], "path_angle_deg": q["gamma"],
+                **{f"{mode}{'_without_air' if 'without' in key else ''}_{j + 1}_{part}": [v[j][i] for v in values]
+                   for key in ("roots", "roots_without_air") for mode, values in st[key].items() for j in range(len(values[0])) for i, part in enumerate(("real_1_s", "imaginary_rad_s"))},
+                **{f"{k}_per_rad" if len(k) == 3 and k[-1] in "abpqr" else k: v for k, v in st["derivatives"].items()},
             })
     if (d.get("structure") or {}).get("full_elevator"):
         e = d["structure"]["full_elevator"]

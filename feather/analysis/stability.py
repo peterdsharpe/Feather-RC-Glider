@@ -2,6 +2,9 @@
 Stability of a Feather design: its dynamic modes, its neutral point by three aerodynamic methods,
 and its static margin and elevator trim over the CG position.
 
+The modes are those of the whole linearized equations of motion (`linear_system`): on the glide's path, with the mass of the air that moves
+with the airplane, and with derivatives over finite steps (`derivatives`).
+
 Everything is evaluated at the trimmed glide of minimum sink (see
 `feather.analysis.performance.optimum`), with AeroBuildup (NeuralFoil "medium") unless noted.
 Static margins are fractions of the wing's mean aerodynamic chord (`airplane.c_ref`); positive is
@@ -98,34 +101,164 @@ def pitch_wander(method, airplane, op_point, reach=2.0, step=0.1) -> float:
     return float(max(ends))
 
 
+# The steps of `derivatives`, as far as gusts and a pilot's corrections go: each changes the angle of attack on most of the wing, or of the tail, by about a degree
+STEPS = dict(alpha_deg=ALPHA_STEP, beta_deg=2.0, p=0.035, q=0.005, r=0.035)  # The rates as p b / 2V, q c / 2V, r b / 2V
+
+
+def derivatives(method, airplane, op_point, steps=STEPS) -> dict:
+    """
+    The coefficients at a glide, wings level, and their derivatives in AeroSandbox's names, axes and units (`asb.get_linearized_dynamics`), as secants
+    over +-`steps`. With the derivatives at the point, the roll damping jumped by half from one speed of a polar to the next: NeuralFoil's lift curves have
+    kinks at these Reynolds numbers. (By symmetry one side is enough for those sideways.)
+    """
+    V = op_point.velocity
+
+    def run(**change):
+        at = copy.copy(op_point)
+        for name, value in change.items():
+            length = dict(p=airplane.b_ref, q=airplane.c_ref, r=airplane.b_ref).get(name)
+            setattr(at, name, getattr(op_point, name) + value if length is None else value * 2 * V / length)
+        aero = method(airplane=airplane, op_point=at).run()
+        return {k: float(np.ravel(aero[k])[0]) for k in ("CL", "CD", "CY", "Cl", "Cm", "Cn")}
+
+    out = run()
+    for name, short, coefficients in (("alpha_deg", "a", ("CL", "CD", "Cm")), ("q", "q", ("CL", "CD", "Cm"))):
+        low, high = run(**{name: -steps[name]}), run(**{name: steps[name]})
+        per = 2 * (np.radians(steps[name]) if name == "alpha_deg" else steps[name])
+        out.update({f"{c}{short}": (high[c] - low[c]) / per for c in coefficients})
+    for name, short in (("beta_deg", "b"), ("p", "p"), ("r", "r")):
+        high = run(**{name: steps[name]})
+        per = np.radians(steps[name]) if name == "beta_deg" else steps[name]
+        out.update({f"{c}{short}": high[c] / per for c in ("CY", "Cl", "Cn")})
+    return out
+
+
+def _plate(aspect_ratio: float) -> float:
+    """The air that a flat plate takes along, over that of strips of an endless one: Lamb's elliptic plate, 1 / E, of the same aspect ratio."""
+    slender = 4 / (np.pi * aspect_ratio)  # The ellipse's axes, short over long
+    angle = (np.arange(400) + 0.5) / 400 * np.pi / 2
+    return float(1 / (np.mean(np.sqrt(1 - (1 - slender**2) * np.sin(angle) ** 2)) * np.pi / 2))
+
+
+def apparent_mass(airplane, strips: int = 8):
+    """
+    The mass of the air that moves with the airplane, over its density [m^3, m^4, m^5]: a 6x6 matrix for the accelerations (u, v, w, p, q, r) in body
+    axes (x forward, y right, z down) about `airplane.xyz_ref`. Each strip of wing and tail takes along pi c^2 / 4 per span, normal to its chord, at the
+    middle of the chord, and pi c^4 / 128 about that (Theodorsen), times `_plate`; the body, its cross-section (Munk). As `sim/flight/src/airplane/shape.rs`.
+    """
+    def to_body(points):
+        return (np.array(points, dtype=float) - np.array(airplane.xyz_ref, dtype=float)) * [-1, 1, -1]
+
+    air = np.zeros((6, 6))
+
+    def add(normal, place, mass):
+        row = np.concatenate([normal, np.cross(place, normal)])
+        air[:] += mass * np.outer(row, row)
+
+    f = (np.arange(strips) + 0.5) / strips
+    for wing in airplane.wings:
+        lead, trail = (to_body(wing.mesh_line(x_nondim=x, add_camber=False)) for x in (0.0, 1.0))
+        found = []
+        for k in range(len(lead) - 1):
+            along = (lead[k + 1] + trail[k + 1] - lead[k] - trail[k]) / 2 / strips
+            for s in f:
+                a, b = (q[k] + s * (q[k + 1] - q[k]) for q in (lead, trail))
+                for side in ([1, 1, 1], [1, -1, 1]) if wing.symmetric else ([1, 1, 1],):
+                    chord, outward = (b - a) * side, along * side
+                    c = np.linalg.norm(chord)
+                    normal = np.cross(chord, outward)
+                    found.append(((a + b) / 2 * side, normal / np.linalg.norm(normal), np.cross(normal, chord) / np.linalg.norm(normal) / c, c, np.linalg.norm(normal) / c))
+        area = sum(c * width for *_, c, width in found)
+        share = _plate(wing.span() ** 2 / area)
+        for place, normal, axis, c, width in found:
+            add(normal, place, share * np.pi * c**2 / 4 * width)
+            air[3:, 3:] += share * np.pi * c**4 / 128 * width * np.outer(axis, axis)
+    for body in airplane.fuselages:
+        areas, places = [float(x.xsec_area()) for x in body.xsecs], to_body([x.xyz_c for x in body.xsecs])
+        for k in range(len(places) - 1):
+            for normal in np.eye(3)[1:]:
+                add(normal, (places[k] + places[k + 1]) / 2, (areas[k] + areas[k + 1]) / 2 * abs(places[k + 1][0] - places[k][0]))
+    return air
+
+
+def linear_system(airplane, op_point, mass_props, aero, gamma=0.0, air=None) -> tuple:
+    """
+    The matrices A of d(state)/dt = A @ state in stability axes, for [u, w, q, theta] and for [v, p, r, phi]: `asb.get_linearized_dynamics`, whole and with the
+    product of inertia, on a path that climbs by `gamma` [deg], and with the mass of the air (`apparent_mass`) if `air` is given. The air adds to the
+    masses only. What its momentum does as the airplane turns is in the derivatives, but for a force along the chord, of the second order in the angle of attack.
+    """
+    level = asb.get_linearized_dynamics(airplane, op_point, mass_props, aero, g=hw.g)
+    along, across = np.array(level["A_longitudinal"], dtype=float), np.array(level["A_lateral"], dtype=float)
+    along[0, 3], along[1, 3] = -hw.g * np.cosd(gamma), -hw.g * np.sind(gamma)
+    across[0, 3], across[3, 2] = hw.g * np.cosd(gamma), np.tand(gamma)
+    if air is not None:
+        ca, sa = np.cosd(op_point.alpha_deg), np.sind(op_point.alpha_deg)
+        turn = np.kron(np.eye(2), np.array([[ca, 0, sa], [0, 1, 0], [-sa, 0, ca]]))  # Body to stability axes
+        own = np.zeros((6, 6))
+        own[:3, :3] = mass_props.mass * np.eye(3)
+        own[3:, 3:] = np.array(mass_props.inertia_tensor, dtype=float) * [[1, -1, 1], [-1, 1, -1], [1, -1, 1]]  # From geometry axes, half a turn about y
+        own = turn @ own @ turn.T
+        both = own + op_point.atmosphere.density() * turn @ air @ turn.T
+        for A, i in ((along, [0, 2, 4]), (across, [1, 3, 5])):
+            A[:3] = np.linalg.solve(both[np.ix_(i, i)], own[np.ix_(i, i)] @ A[:3])
+    return along, across
+
+
+def roots(along, across) -> dict:
+    """
+    The eigenvalues [1/s] of `linear_system`'s matrices by mode: two each of the short period (the faster pair), the phugoid, and the Dutch roll, one of
+    the roll and of the spiral. In a pair, that with the positive imaginary part comes first, or else the less stable.
+    """
+    def ordered(values):
+        return sorted((complex(v) for v in values), key=lambda v: (-v.imag, -v.real))
+
+    pitch = sorted(np.linalg.eigvals(along), key=lambda v: (abs(v), v.real))
+    side = sorted(np.linalg.eigvals(across), key=lambda v: (abs(v), v.real))
+    if abs(side[0].imag) > 1e-9:  # Roll and spiral have met in a slow swing, or the Dutch roll is the slowest
+        pair, real = [v for v in side if abs(v.imag) > 1e-9][:2], sorted((v for v in side if abs(v.imag) <= 1e-9), key=abs)
+        side = [real[0], *pair, real[1]] if real else side
+    return dict(short_period=ordered(pitch[2:]), phugoid=ordered(pitch[:2]), roll_subsidence=[complex(side[3])], dutch_roll=ordered(side[1:3]), spiral=[complex(side[0])])
+
+
+def damping_ratio(pair) -> float:
+    """Of a mode of two eigenvalues: above 1 if it does not swing, NaN if one of the two grows and the other does not."""
+    product = (pair[0] * pair[1]).real
+    return float(-(pair[0] + pair[1]).real / (2 * product**0.5)) if product > 0 else np.nan
+
+
 def modes(params, min_sink: dict = None) -> list:
     """
-    The rigid-body modes at the minimum-sink trim, from `asb.get_modes` with AeroBuildup's
-    stability derivatives about the CG.
+    The rigid-body modes at the minimum-sink trim (`linear_system`, `roots`), with the air's mass.
 
-    Returns a list with one dict per mode: mode (name), eigenvalue (complex) [1/s], damping_ratio,
+    Returns a list with one dict per mode: mode (name), eigenvalue (complex, of a pair the less stable) [1/s], damping_ratio,
     frequency [Hz] (damped, of the imaginary part), time_constant [s] (-1/Re, for a decaying mode,
     else None) and time_to_double [s] (ln 2/Re, for a growing mode, else None).
     """
     design = pf._design(params)
     min_sink = pf.optimum(design, "min_sink") if min_sink is None else min_sink
     trim = min_sink["trim"]
-    aero = pf.analysis(design.params)(airplane=trim.airplane, op_point=trim.op_point).run_with_stability_derivatives()
-    result = asb.get_modes(trim.airplane, trim.op_point, design.mass_props_TOGW, aero, g=hw.g)
+    aero = _on_the_glide(derivatives(pf.analysis(design.params), trim.airplane, trim.op_point), min_sink["gamma"])
+    found = roots(*linear_system(trim.airplane, trim.op_point, design.mass_props_TOGW, aero, min_sink["gamma"], apparent_mass(trim.airplane)))
     table = []
-    for name, mode in result.items():
-        re, im = float(mode["eigenvalue_real"]), float(mode["eigenvalue_imag"])
+    for name in MODE_LABELS:
+        value = max(found[name], key=lambda v: (v.real, v.imag))
+        re, im = value.real, value.imag
         table.append(
             dict(
                 mode=name,
-                eigenvalue=complex(re, im),
-                damping_ratio=float(mode["damping_ratio"]),
+                eigenvalue=value,
+                damping_ratio=damping_ratio(found[name]) if len(found[name]) == 2 else float(-np.sign(re)),
                 frequency=abs(im) / (2 * np.pi),
                 time_constant=-1 / re if re < 0 else None,
                 time_to_double=np.log(2) / re if re > 0 else None,
             )
         )
     return table
+
+
+def _on_the_glide(aero: dict, gamma: float) -> dict:
+    """`aero` with the drag that the glide's path has, which also holds that of the small parts and the lifting line's correction (`performance`)."""
+    return {**aero, "CD": -aero["CL"] * np.tand(gamma)}
 
 
 def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
@@ -137,7 +270,8 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
     what `Settings.speed_margin_min` holds between the glides. The others hold the shape.
 
     Returns a dict of arrays over polar["speed"], NaN where the polar is: speed [m/s], static_margin (secants over
-    +-`ALPHA_STEP`), short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
+    +-`ALPHA_STEP`), derivatives (a dict, as `derivatives`, CD as on the glide), roots and roots_without_air (dicts by mode, the real and the imaginary part of
+    each of its eigenvalues [1/s], with and without the air's mass); and of the former short_period_damping, dutch_roll_damping, phugoid_damping (ratios; an overdamped mode's is 1),
     roll_eigenvalue, spiral_eigenvalue, and phugoid_eigenvalue and dutch_roll_eigenvalue (their real parts) [1/s]: above zero the mode grows; and, where the slow
     pitching mode is no oscillation but leaves the trim, pitch_wander [deg] (`pitch_wander`), else NaN.
     """
@@ -149,6 +283,9 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
     names = ("speed_margin", "static_margin", "short_period_damping", "dutch_roll_damping", "phugoid_damping", "roll_eigenvalue", "spiral_eigenvalue",
              "phugoid_eigenvalue", "dutch_roll_eigenvalue", "pitch_wander")
     out = {name: np.full(len(polar["speed"]), np.nan) for name in names}
+    by_mode = {k: {m: np.full((len(polar["speed"]), n, 2), np.nan) for m, n in dict(short_period=2, phugoid=2, roll_subsidence=1, dutch_roll=2, spiral=1).items()}
+               for k in ("roots", "roots_without_air")}
+    derived = {}
     for i, (speed, alpha, elevator) in enumerate(zip(polar["speed"], polar["alpha"], polar["elevator"])):
         if not np.isfinite(alpha):
             continue
@@ -159,18 +296,24 @@ def over_speed(params, polar: dict, n_crit: float = 9.0) -> dict:
         op_point = asb.OperatingPoint(velocity=speed, alpha_deg=alpha)
         secant = _alpha_derivatives(method, airplane, op_point)
         out["speed_margin"][i] = _speed_margin(design, wing_structure, deflection, method, speed, alpha, elevator)
-        aero = method(airplane=airplane, op_point=op_point).run_with_stability_derivatives()
-        mode = asb.get_modes(airplane, op_point, mass_props, aero, g=hw.g)
+        aero = derivatives(method, airplane, op_point)
+        gamma = float(polar["gamma"][i])
+        aero = _on_the_glide(aero, gamma)
+        for k, v in aero.items():
+            derived.setdefault(k, np.full(len(polar["speed"]), np.nan))[i] = v
+        for key, air in (("roots", apparent_mass(airplane)), ("roots_without_air", None)):
+            mode = roots(*linear_system(airplane, op_point, mass_props, aero, gamma, air))
+            for name, values in mode.items():
+                by_mode[key][name][i] = [(v.real, v.imag) for v in values]
+        slow = {name: by_mode["roots"][name][i][:, 0].max() for name in MODE_LABELS}
         out["static_margin"][i] = float(-secant["Cma"] / secant["CLa"])
         for name in ("short_period", "dutch_roll", "phugoid"):
-            out[f"{name}_damping"][i] = float(mode[name]["damping_ratio"])
-        out["roll_eigenvalue"][i] = float(mode["roll_subsidence"]["eigenvalue_real"])
-        out["spiral_eigenvalue"][i] = float(mode["spiral"]["eigenvalue_real"])
-        out["phugoid_eigenvalue"][i] = float(mode["phugoid"]["eigenvalue_real"])
-        out["dutch_roll_eigenvalue"][i] = float(mode["dutch_roll"]["eigenvalue_real"])
+            out[f"{name}_damping"][i] = damping_ratio([complex(*v) for v in by_mode["roots"][name][i]])
+        for name, mode in (("roll", "roll_subsidence"), ("spiral", "spiral"), ("phugoid", "phugoid"), ("dutch_roll", "dutch_roll")):
+            out[f"{name}_eigenvalue"][i] = slow[mode]
         if out["phugoid_eigenvalue"][i] > 0 and np.isnan(out["phugoid_damping"][i]):
             out["pitch_wander"][i] = pitch_wander(method, airplane, op_point)
-    return dict(speed=np.array(polar["speed"], dtype=float), **out)
+    return dict(speed=np.array(polar["speed"], dtype=float), **out, derivatives=derived, **by_mode)
 
 
 def format_modes(table: list) -> str:

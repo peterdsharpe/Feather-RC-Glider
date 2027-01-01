@@ -382,7 +382,7 @@
   function modesNote(d) {
     const modes = get(d, 'stability', 'modes');
     if (!modes) return '';
-    const out = ['Rigid-body modes at the minimum-sink trim (AeroBuildup\'s stability derivatives); a pair of complex roots shows as λ = Re ± Im·i. Time to half (or, in parentheses, to double): ln 2 / |Re λ|.'];
+    const out = ['Rigid-body modes at the minimum-sink trim (AeroBuildup\'s derivatives, the mass of the air that moves along); a pair of complex roots shows as λ = Re ± Im·i. Time to half (or, in parentheses, to double): ln 2 / |Re λ|.'];
     const over = modes.filter(m => ['phugoid', 'short_period', 'dutch_roll'].includes(m.mode) && !(Math.abs(get(m, 'eigenvalue', 'imag')) > 1e-9));
     if (over.length) out.push(`${over.map(m => ({ phugoid: 'The phugoid', short_period: 'The short period', dutch_roll: 'The Dutch roll' })[m.mode]).join(' and ')} ${over.length > 1 ? 'are' : 'is'} overdamped: two real roots, of which the table shows the slower.`);
     const ph = modes.find(m => m.mode === 'phugoid');
@@ -391,7 +391,7 @@
     const V = get(d, 'polar', 'min_sink', 'speed') ?? get(d, 'performance', 'speed');
     if (im > 1e-9 && ok(m) && ok(S) && ok(c) && ok(V)) {
       const T = 2 * Math.PI / im, TL = Math.PI * Math.SQRT2 * V / G, mu = 2 * m / (RHO * S * c);
-      out.push(`<b>The phugoid is slow:</b> its period, ${f(T, 2)} s, is ${f(T / TL, 1)} times Lanchester's π√2·V/g = ${f(TL, 2)} s at V = ${f(V, 2)} m/s. Lanchester's period holds for a heavy airplane; this one is light for its wing: its relative density μ = 2m/(ρ S c̄) is ${f(mu, 1)}, where full-size airplanes run 20–100. At so low a μ the pitch damping couples into the phugoid and lengthens it. Not a bug: for the 2026 design (3.64 s against 1.22 s) it was checked against AeroSandbox's linearized matrix.`);
+      out.push(`<b>The phugoid is slow:</b> its period, ${f(T, 2)} s, is ${f(T / TL, 1)} times Lanchester's π√2·V/g = ${f(TL, 2)} s at V = ${f(V, 2)} m/s. Lanchester's period holds for a heavy airplane; this one is light for its wing: its relative density μ = 2m/(ρ S c̄) is ${f(mu, 1)}, where full-size airplanes run 20–100. At so low a μ the pitch damping couples into the phugoid and lengthens it.`);
     }
     return `<p class="meta">${out.join(' ')}</p>`;
   }
@@ -907,8 +907,8 @@
       const lo = Math.min(...xs), hi = Math.max(...xs), span = Math.max(hi - lo, 0.2 * np.mac);
       chart(plotDiv(div), { xtitle: 'Neutral point and CG, x from the wing root\'s leading edge [m]', panels: [{ title: '', traces, ann, shapes, y: { range: [-0.7, methods.length - 0.3], showticklabels: false, ticks: '', showgrid: false, zeroline: false } }], height: 90 + 34 * methods.length, mt: 10, x: { range: [lo - 0.15 * span, hi + 0.6 * span] } });
       const rows = methods.map(m => row([names[m] || m, f(np[m].x_np, 4), pct(np[m].static_margin), f(np[m].CLa, 2), f(np[m].Cma, 3), f(get(np[m], 'wing', 'CLa'), 2), f(get(np[m], 'tail', 'CLa'), 3), f(np[m].tail_efficiency, 2)]));
-      div.insertAdjacentHTML('beforeend', table(['Method', { text: 'x<sub>np</sub> [m]', cls: 'num' }, { text: 'Static margin [%]', cls: 'num' }, { text: 'C<sub>Lα</sub> [1/rad]', cls: 'num' }, { text: 'C<sub>mα</sub> [1/rad]', cls: 'num' }, { text: 'Wing C<sub>Lα</sub>', cls: 'num' }, { text: 'Tail C<sub>Lα</sub>', cls: 'num' }, { text: 'Tail efficiency', cls: 'num' }], rows) +
-        `<p class="meta">Secants over ±1° at the minimum-sink trim, moments about the CG (x<sub>cg</sub> ${f(np.x_cg, 4)} m, MAC ${f(np.mac, 4)} m). Tail efficiency: the tail's lift slope in the airplane over its slope alone. The vortex lattice has no fuselage.</p>`);
+      div.insertAdjacentHTML('beforeend', table(['Method', { text: 'x<sub>np</sub> [m]', cls: 'num' }, { text: 'Static margin [%]', cls: 'num' }, { text: 'C<sub>Lα</sub> [1/rad]', cls: 'num' }, { text: 'C<sub>mα</sub> [1/rad]', cls: 'num' }, { text: 'Wing C<sub>Lα</sub>', cls: 'num' }, { text: 'Tail C<sub>Lα</sub>', cls: 'num' }, { text: 'Tail’s lift slope, in the airplane over alone', cls: 'num' }], rows) +
+        `<p class="meta">Secants over ±1° at the minimum-sink trim, moments about the CG (x<sub>cg</sub> ${f(np.x_cg, 4)} m, MAC ${f(np.mac, 4)} m). The last column is not the downwash: without the wing the tail flies at another angle, where its thin section has another lift slope. The vortex lattice has no fuselage.</p>`);
     });
     block(el, '<h2>CG range</h2>', div => {
       const cg = st && st.cg_range;
