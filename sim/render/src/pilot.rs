@@ -25,11 +25,8 @@ const SKULL: Vec3 = Vec3::new(0.0, -0.085, 0.030);
 const HAIR: u8 = 8;
 /// How near he must be for his finer mesh [m]: farther off, the coarse one's edges are some 2 pixels long.
 const FINE: f32 = 11.0;
-/// And for the light of his skin and hair.
-const LOOKED_AT: f32 = 8.0;
-/// The same at the low level.
+/// The same at the low level. As long as he is fine he has the light of skin, eyes and hair, too: without it his eyes are blank.
 const FINE_LOW: f32 = 6.0;
-const LOOKED_AT_LOW: f32 = 1.2;
 /// His eyes over the ground, and how near the camera may come to them before he is not drawn [m].
 const EYES: f64 = 1.66;
 const INSIDE: f32 = 0.22;
@@ -275,8 +272,6 @@ impl Manner {
 struct Show {
     seen: bool,
     fine: bool,
-    /// With the light of skin, eyes and hair.
-    looked_at: bool,
     /// Its shadow from the finer mesh, in the nearest cascade.
     sharp: bool,
     shades: [bool; 4],
@@ -390,7 +385,6 @@ impl Layer for Pilot {
             seen: !inside && within(&sides_of(&frame.globals.view_proj_plain), eye, low, high),
             fine,
             sharp: fine && !modest,
-            looked_at: far < if modest { LOOKED_AT_LOW } else { LOOKED_AT } && fine,
             shades: frame.globals.cascades.map(|c| within(&sides_of(&c), eye, low, high)),
         };
         // From afar he is thinner than a texel of the farthest shadows
@@ -417,7 +411,7 @@ impl Layer for Pilot {
         }
     }
     fn glass(&self, pass: &mut wgpu::RenderPass) {
-        if self.show.seen && self.show.looked_at {
+        if self.show.seen && self.show.fine {
             pass.set_bind_group(1, &self.group, &[]);
             self.take(pass);
             for (pipeline, which) in [(&self.skin, &[1][..]), (&self.hair, &[2, 3]), (&self.lens, &[4])] {

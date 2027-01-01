@@ -1023,6 +1023,7 @@ def main():
     spot = np.clip((far["uv"] * s).astype(int), 0, s - 1)
     textured = skin & (far["own"][:, 0] > 0.5)
     far["tint"][textured] = lit[spot[textured, 1], spot[textured, 0]]
+    far["tint"][far["kind"][:, 0] == KINDS["eye"]] = (0.10, 0.065, 0.05)  # Under his lids mostly the iris
     far["kind"][:] = KINDS["plain"]
     far["number"][:] = np.maximum(far["number"], 0.45)
     data = packed(a, tri, far, far_tri, h, at, man.at("neck02") + (0, 0.004, 0.012)) + np.uint32(len(cards) // 42).tobytes() + cards
