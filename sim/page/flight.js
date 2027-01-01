@@ -66,6 +66,7 @@ window.FeatherSimulator = (function () {
         <div class="bar top"><span class="seg" role="group" aria-label="Views">${VIEWS.map(([k, n, what], i) => `<button type="button" data-view="${k}" title="${what}. Key ${i + 1}">${n}</button>`).join('')}</span>
           <span class="seg"><button type="button" data-do="again" title="Key Enter">Launch</button><button type="button" data-do="pause" title="Key P">Pause</button><button type="button" data-do="back" title="Go back five seconds in time. Key B: hold it to go further">Back 5 s</button></span>
           <span class="seg"><button type="button" data-sheet="lessons" title="Key L">Lessons</button><button type="button" data-sheet="weather">Weather</button><button type="button" data-sheet="controls">Controls</button><button type="button" data-sheet="options">Options</button><button type="button" data-sheet="debrief" title="Key J">Debrief</button></span>
+          <button type="button" data-do="forces" title="What the air does to the airplane, and where. Key F">Forces</button>
           <button type="button" data-do="sound" title="Key N">Sound on</button>
           <span class="keep"><button type="button" data-do="fold" aria-expanded="true">Hide controls</button><button type="button" data-do="full" title="Key M">Full screen</button></span></div>
         <div class="stage" tabindex="0" role="application" aria-label="Flight simulator">
@@ -451,7 +452,7 @@ window.FeatherSimulator = (function () {
       if (this.known) this.trimTo();
       this.save();
     }
-    showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); if (what === 'forces') this.forcesCard(on); this.save(); }
+    showIn(what, on) { this.prefs[what] = on; this.sim.show(what, on); if (what === 'forces') { this.forcesCard(on); this.$('.top [data-do=forces]').setAttribute('aria-pressed', on); } this.save(); }
     noise(on) { this.prefs.sound = on; this.save(); if (on) this.sound.start(); else this.sound.stop(); this.$('[data-do=sound]').textContent = on ? 'Sound off' : 'Sound on'; }
     // The speed to fly at with the stick let go: the pilot's, or that of the build steps; of least sink where the help holds it, and in lessons about it
     get trimmed() { return this.trimSpeed || (this.helped === 2 || (this.lesson && this.lesson.least) ? this.known.least.V : TRIMMED * Math.sqrt(1.225 / this.t.density)); }

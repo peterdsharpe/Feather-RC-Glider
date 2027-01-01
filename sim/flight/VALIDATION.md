@@ -187,7 +187,7 @@ torque is 4.3 about the roll axis.
 ### The motor's cant, and what else the first design taught
 
 The design of 2026-12-31 held its speed above 3.3 m/s hardly at all (a margin of 0 to 4%), lifted its nose with rudder, and left every climb by its nose within ten seconds. Why, cause by cause, and what each angle of the motor does, was worked out on that design
-and is in this file's history (`git show 688b8a6:sim/flight/VALIDATION.md`). What it came to:
+and is in this file's history (`git show 08211ed:sim/flight/VALIDATION.md`). What it came to:
 
 - The shaft ran 29 mm under the center of gravity. Canted 9° down, its line passes 8 mm over it. More cant than that helps no further: the stream goes with the shaft, up under the wing's root and over the tail.
 - It needs no tilt to the side. The P-factor is worth 0.1° of rudder; the torque asks for 0.5 to 0.8° one way and the stream's swirl for 1.5 to 1.8° the other. That sum of large parts is the least sure number here, so the sign of a tilt has to come from the

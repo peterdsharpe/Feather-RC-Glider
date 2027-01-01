@@ -266,7 +266,7 @@ Object.assign(window.FeatherParts = window.FeatherParts || {}, (function () {
             stroke(g, p.map(q => [X(q.CD), Y(q.CL)]), c.a, 2);
             const best = p.reduce((a, q) => (q.CL / q.CD > a.CL / a.CD ? q : a)), per = best.CD / best.CL;
             stroke(g, [[X(0), Y(0)], [X(3 * per), Y(3)]], c.ink2, 1, [5, 4]);
-            text(g, `best ${fix(k.best, 1)}`, X(0.95 * per) - 5, Y(0.95), c.ink2, { size: 10.5, align: 'right' });
+            text(g, `best ${fix(k.best, 1)}`, Math.max(X(0.95 * per) - 5, box.x + 52), Y(0.95), c.ink2, { size: 10.5, align: 'right' });
           }
           trail(g, c, past, q => [X(q.cd), Y(q.cl)]);
         });

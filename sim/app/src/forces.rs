@@ -195,15 +195,10 @@ impl Forces {
             }
             draw(&points, if range.start < WING { 4 } else { 3 });
         }
-        // The body's stretches, each with one load over all of it; its drag downward, as it lies along the flow itself
-        if along != Along::Induced {
-            let mut points = vec![];
-            for s in &seen.body {
-                let load = if along == Along::Lift { s.lift } else { seen.up * -s.drag } * each;
-                let n = (s.ends[0].distance(s.ends[1]) / 0.03).ceil().max(1.0) as usize;
-                points.extend((0..=n).map(|k| (s.ends[0].lerp(s.ends[1], k as f64 / n as f64), load)));
-            }
-            draw(&points, 1);
+        // The body by the middles of its stretches, with no load before its nose and behind its end; its drag downward, as it lies along the flow itself
+        if let (Some(first), Some(last), true) = (seen.body.first(), seen.body.last(), along != Along::Induced) {
+            let middles = seen.body.iter().map(|s| (s.ends[0].lerp(s.ends[1], 0.5), if along == Along::Lift { s.lift } else { seen.up * -s.drag } * each));
+            draw(&[(first.ends[0], none)].into_iter().chain(middles).chain([(last.ends[1], none)]).collect::<Vec<_>>(), 5);
         }
     }
 
