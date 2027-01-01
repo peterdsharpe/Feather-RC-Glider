@@ -160,7 +160,7 @@ With 2.5° and the stick let go:
 
 - The nose goes to 27° and settles at 16°, at 2.3 to 4.9 m/s on the way, and it climbs at 0.8 m/s. In 2 m/s of wind all 24 flights climb on, none stalls.
 - **It climbs in a circle,** to the right, at some 16° of bank, one turn in 11 s. A tilt of the shaft by 2° to either side does not change that much. Kept straight by the rudder alone it swings, between 2.1 and 4.9 m/s, and does not stall; a little forward stick makes it smoother.
-- From least sink, and not 3 m/s, the nose goes higher and the wing stalls for a moment.
+- From least sink, where the glide's trim is 5° further up, the nose goes past 40°.
 - No mix was found that holds full power.
 
 Rudder alone, 10° at once, now lowers the nose: by 4° in the first second at 2.4 and at 3 m/s, and at 3 m/s by 12° after two, with the bank. (The first design's nose rose by 7°, with 12° of rudder, its tail set at a steeper angle to the flow.)
@@ -185,7 +185,7 @@ torque is 4.3 about the roll axis.
 The design of 2026-12-31 held its speed above 3.3 m/s hardly at all (a margin of 0 to 4%), lifted its nose with rudder, and left every climb by its nose within ten seconds. Why, cause by cause, and what each angle of the motor does, was worked out on that design
 and is in this file's history (`git show 688b8a6:sim/flight/VALIDATION.md`). What it came to:
 
-- The shaft ran 29 mm under the center of gravity. Canted 9° down, its line passes 7 mm over it. More cant than that helps no further: the stream goes with the shaft, up under the wing's root and over the tail.
+- The shaft ran 29 mm under the center of gravity. Canted 9° down, its line passes 8 mm over it. More cant than that helps no further: the stream goes with the shaft, up under the wing's root and over the tail.
 - It needs no tilt to the side. The P-factor is worth 0.1° of rudder; the torque asks for 0.5 to 0.8° one way and the stream's swirl for 1.5 to 1.8° the other. That sum of large parts is the least sure number here, so the sign of a tilt has to come from the
   first flights. The final design circles to the right in the climb with the rudder let go (above).
 - More static margin and more dihedral let the climb at 60% hold itself; at full power only a good deal more of both did.
